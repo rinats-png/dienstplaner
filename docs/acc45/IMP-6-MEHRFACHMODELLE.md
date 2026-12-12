@@ -200,6 +200,8 @@ eigene Entsprechung (sie steht in der SSOT-Notiz zu IMP-7 als Punkt (e)).
 | 7 | Art. 15 DSGVO: Auskunft/`LUECKEN_SELBST` für `schichtmodellZuordnungen` (rechtliche Einschätzung, gehört zu Frage 4) | **offen**, rechtliche Einschätzung nötig |
 | 8 | `/api/wiederherstellen` umgeht den historischen Schutz; hingenommen nur, solange die Zuordnungen keine Planwirkung haben | **offen**, Voraussetzung vor Frage 6 |
 
+> Stand 2026-12-12: Die Zeilen 6 bis 8 sind überholt. Die Fragen sind entschieden und hinter Schalter gebaut (`ENTSCHEIDUNGSLISTE.md` P2-25 bis P2-31); die Schalter bleiben aus.
+
 ## Oberfläche: Pflege für Planung, Leitung, Kundenrolle (Branch `acc45/imp/imp-6-ui`, 2026-11-20)
 
 Abschnitt „Schichtmodelle je Person“ in der Ansicht „Schichtfolge“ (`src/ansichten/schichtmodelle.jsx`), sichtbar nur bei

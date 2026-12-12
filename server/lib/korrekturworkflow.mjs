@@ -30,6 +30,7 @@ import { korrekturAnhaengen, pauseFuerKorrektur, geplant24Stunden, zeitumstellun
 import { berlinZeitpunkt } from "./zeiterfassung.mjs";
 import { istStand } from "./istdaten.mjs";
 import { kalendertagEcht, UNGUELTIGER_KALENDERTAG } from "./betriebszeit.mjs";
+import { schreibwegPruefen } from "./zeitmodell.mjs";
 
 export const ANTRAG_RUECKBLICK_TAGE = 62;
 /** N3 (WP-14b): Text bei einem Ende nach „jetzt“ — die Oberfläche zeigt ihn am Feld „Ende“ (W9-B6). */
@@ -64,7 +65,7 @@ const wer = (w) => ({ personId: w && w.personId !== undefined ? w.personId : nul
  * @param {{selbstKlaerung?: boolean, klaerungBis?: string}} [opt]  W78 F4: keine andere Person darf den Antrag entscheiden (Ein-Personen-Betrieb,
  *   vom Server geprüft) — der Antrag bleibt „offen – Klärung“, bis der Betreiber ihn freigibt oder er zurückgezogen wird.
  *   W193 (F12 C, nur mit Schalter vom Server gesetzt): klaerungBis — Monat, dessen Abschluss die Klärungsfrist beendet
- * @returns {{status: number, grund: string, art?: string} | {mandant: object, eintrag: object, antrag: object}}
+ * @returns {{status: number, grund: string, art?: string, code?: string} | {mandant: object, eintrag: object, antrag: object}}
  */
 export function antragStellen(m, von, rumpf, jetzt, id, heute, opt = {}) {
   const { datum, start, ende } = rumpf || {};
@@ -75,7 +76,7 @@ export function antragStellen(m, von, rumpf, jetzt, id, heute, opt = {}) {
   if (datum > heute) return { status: 422, grund: "Für künftige Tage gibt es keine Korrektur." };
   if (datum < tagPlus(heute, -ANTRAG_RUECKBLICK_TAGE))
     return { status: 422, grund: `Ein Korrekturantrag geht höchstens ${ANTRAG_RUECKBLICK_TAGE} Tage zurück — danach klärt es die Leitung.` };
-  if (!UHR.test(String(start || "")) || !UHR.test(String(ende || "")))
+  if (typeof start !== "string" || typeof ende !== "string" || !UHR.test(start) || !UHR.test(ende))
     return { status: 422, grund: "Beginn und Ende als Uhrzeit (HH:MM) angeben." };
   const pauseRoh = rumpf.pause;
   const pauseGegeben = pauseRoh !== undefined && pauseRoh !== null && String(pauseRoh) !== "";
@@ -100,6 +101,9 @@ export function antragStellen(m, von, rumpf, jetzt, id, heute, opt = {}) {
   const stempel = (m.einstempeln || {})[schluessel];
   if (!objekt(stempel))
     return { status: 404, grund: "An diesem Tag gibt es keinen Stempel von dir. Eine Zeit ohne Stempel bestätigst du unter „Zeiten bestätigen“." };
+  /* ZEIT-B Schritt 3 (fail-closed): an einen Stempel mit unbekanntem Zeitmodell wird kein Antrag angehängt. */
+  const zm = schreibwegPruefen(stempel, String(datum));
+  if ("code" in zm) return { status: 409, code: zm.code, art: zm.code, grund: zm.grund };
   const bisher = Array.isArray(stempel.antraege) ? stempel.antraege : [];
   if (bisher.some((a) => a && a.status === "offen"))
     return { status: 409, grund: "Für diesen Tag liegt schon ein offener Antrag vor." };

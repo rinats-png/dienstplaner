@@ -19,6 +19,8 @@ import { readFileSync } from "node:fs";
 
 /** Ganze Zeilen in src/App.jsx (wie APP_PIN_ZEILEN). */
 export const RAHMEN_APP_ZEILEN = Object.freeze([
+  /* Eigensperre 12.12.: Karte „Eigenen Zugang sperren“ — Import; die Einhängung steht in EIGENSPERRE_EINHAENGUNG. */
+  'import { EigenenZugangSperren } from "./ansichten/eigenzugang.jsx";',
   'import { rahmenStil } from "./app/rahmen-stil.js";',
   "${rahmenStil()}",
   /* W7 (Koordinator 2026-12-03): Betriebsrat-Modulsicht einhängen — Import und eine Ansichtszeile, ohne Stil (+2 Zeilen). */
@@ -85,6 +87,12 @@ const KONTO_NACHTRAG = JSON.parse(readFileSync(new URL("./fixtures/rahmen-konto-
  *  pruefungen/entwuerfe-p18-10c-beschaeftigte.test.js). */
 const BETRIEB_APP_NACHTRAG = JSON.parse(readFileSync(new URL("./fixtures/betrieb-app-nachtrag.json", import.meta.url), "utf8"));
 
+/** Eigensperre 12.12.: zwei Zeilen nach den Einladungen (kein Stil, keine Form-/Farbliterale). */
+const EIGENSPERRE_EINHAENGUNG = `              && <Einladungen sitz={sitz} />}
+            {aktiveView === "personal" && sitz.person && sitz.person.rolle === "leitung" && !(SP.zugangsdaten() || {}).demo
+              && <EigenenZugangSperren onAbmelden={akt.abmelden} />}
+`;
+
 /** Nimmt die Rahmenstellen einer Datei zurück; jede Stelle muss genau einmal vorkommen. */
 export function ohneRahmenNachtrag(datei, text) {
   let t = text;
@@ -95,6 +103,8 @@ export function ohneRahmenNachtrag(datei, text) {
     }
   }
   if (datei === "src/App.jsx") {
+    if (t.split(EIGENSPERRE_EINHAENGUNG).length !== 2) throw new Error("Eigensperre-Einhängung in App.jsx nicht genau einmal");
+    t = t.replace(EIGENSPERRE_EINHAENGUNG, () => "              && <Einladungen sitz={sitz} />}\n");
     for (const [neu, alt] of BETRIEB_APP_NACHTRAG) {
       if (t.split(neu).length !== 2) throw new Error(`Betrieb-Nachtrag in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);
       t = t.replace(neu, () => alt);

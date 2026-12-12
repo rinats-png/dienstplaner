@@ -1,4 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
+import { zweiterZeiten } from "../lib/format.js";
 import { useState, useMemo } from "react";
 import { besetzung, ersatzVorschlaege, rangGruende, sollAnzeige, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
 import { Zelle } from "../ui/leisten.jsx";
@@ -30,7 +31,7 @@ export function Ersatzliste({ sitz, datum, dienstId, akt, onFertig }) {
         <Zelle da={da} size={38} />
         <div style={{ flex: 1, minWidth: 160 }}>
           <div style={{ fontSize: 15, fontWeight: 600 }}>{da.name} · {fKurz(datum)}</div>
-          <div style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>{da.start}–{da.ende} · {da.ort}</div>
+          <div style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>{da.start}–{da.ende}{zweiterZeiten(da)} · {da.ort}</div>
         </div>
         <div style={{ textAlign: "right" }}>
           <div style={{ fontSize: 22, fontWeight: 650, color: b.bedarfOffen ? C.dim : b.diff < 0 ? C.danger : C.ok, ...NUM }}>
@@ -107,7 +108,7 @@ export function Ersatzliste({ sitz, datum, dienstId, akt, onFertig }) {
         <div style={{ marginTop: 20, paddingTop: 16, borderTop: `1px solid ${C.lineSoft}` }}>
           <Lab style={{ marginBottom: 6 }}>Nur mit Abweichung · {gesperrt.length}</Lab>
           <div style={{ fontSize: 12, color: C.dimmer, marginBottom: 8, lineHeight: 1.45 }}>
-            CENTRIC sperrt niemanden. Wer hier steht, verletzt eine Regel; vor dem Einteilen zeigt der Warndialog, welche.</div>
+            Wer hier steht, verletzt eine Regel; vor dem Einteilen zeigt der Warndialog, welche. Manche Regeln, etwa Schutzvorschriften, gesetzliche Qualifikation oder Ruhezeit unter 11 Stunden, lassen sich nicht bestätigen.</div>
           {(alleGesperrt ? gesperrt : gesperrt.slice(0, 5)).map((x) => (
             <div key={x.person.id} style={{ display: "flex", gap: 10, padding: "6px 0", fontSize: 12.5, alignItems: "center", flexWrap: "wrap" }}>
               <span style={{ color: C.dim, minWidth: 150 }}>{x.person.nachname}, {x.person.vorname}</span>

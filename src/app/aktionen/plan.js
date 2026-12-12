@@ -1,13 +1,14 @@
 /* WP-39: Aktionen aus dem Aktionsobjekt `akt` in src/App.jsx (AppInnen), Text unveraendert.
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
-import { einheitAm, imDienst, planDienst, schichtfolgeOffen } from "../../../server/lib/fachpruefung.mjs";
-import { darfEinheit, vorlauf, istFreigegeben, personTag, schutzSperre, abwesenheitAm, bestaetigungVermerken, abwArt, abwesenheitTagAufheben, freigabeStand, planAbbild, EXPORT_STAND, lohnexportRueckfrage, VORLAGEN, genehmigungsStand, antragUmsetzen, eintrittPruefen, eintrittUebernehmen } from "../../lib/fachlogik.js";
-import { uid } from "../../lib/format.js";
+import { einheitAm, einheitDienst, imDienst, schichtfolgeAm, schichtfolgeOffen, planDienst } from "../../../server/lib/fachpruefung.mjs";
+import { darfEinheit, vorlauf, istFreigegeben, personTag, schutzSperre, abwesenheitAm, bestaetigungVermerken, abwArt, abwesenheitTagAufheben, freigabeStand, planAbbild, EXPORT_STAND, lohnexportRueckfrage, VORLAGEN, genehmigungsStand, antragUmsetzen, eintrittPruefen, eintrittUebernehmen, eintrittVerlegung } from "../../lib/fachlogik.js";
+import { uid, zweiterZeiten } from "../../lib/format.js";
 import { REGELSTAND, addDays } from "../../regelwerk.js";
 import { baueMitteilung } from "../../lib/zustellung.js";
 import { fKurz, heute, MON } from "../../lib/datum.js";
 import * as SP from "../../speicher.js";
 import { sofortOderKlassisch } from "../../lib/sofortweg.js";
+import { genehmigungVeraltet, abwesenheitHinweis, eintragHinweis, bewusstBestaetigt } from "../../lib/veraltet.js";
 import { einsatzBeantworten, zelleSetzen } from "../../lib/entwurfsweg.js";
 import { einteilungenImZeitraum, mitFreigabeSchreiben, vorGestern, HINDERNIS_TEXT } from "../../lib/abwesenheit-einteilungen.js";
 import { korrekturMeldung } from "../../ansichten/korrekturen.jsx";
@@ -22,6 +23,7 @@ import { krankRolle } from "../../lib/berechtigung.js";
 import { mitModellen, mitZuordnungen, mitFassungen, modelleMitDienstart, darfSchichtmodelle } from "../../lib/schichtmodelle-pflege.js";
 import { schichtmodellPflegeAn } from "../../lib/schichtmodell-schalter.js";
 import { nurVergangenVerwendet } from "../../lib/dienstart-archiv.js";
+import { behalten } from "../../lib/mitteilungsliste.js";
 
 /** Datenreview PR #130 (5): Zugehörigkeit null-sicher sortieren — ab null/leer („von Anfang an“) vor jedem
  *  Datum, gleiche Werte in der bisherigen Reihenfolge (stabile Sortierung, deterministisch). Nicht exportiert:
@@ -30,18 +32,43 @@ const abSchluessel = (z) => (z && typeof z.ab === "string" ? z.ab : "");
 const zugehoerigkeitSortiert = (liste) => [...liste]
   .sort((a, b) => (abSchluessel(a) < abSchluessel(b) ? -1 : abSchluessel(a) > abSchluessel(b) ? 1 : 0));
 
+/* Der erneute Versuch nach einem Fehler trägt dieselbe clientEventId (war die erste Meldung doch gespeichert, kommt
+   derselbe Fall zurück statt eines zweiten); erst der Erfolg verbraucht sie. Nur im Speicher des Reiters. */
+const krankKennungen = new Map();
+
+/* Anträge, deren Speichern noch nicht bestätigt ist (nur im Speicher des Reiters). */
+const antragLaeufe = new Map();
+const ANTRAG_OFFEN = "Noch nicht gespeichert — die Angaben bleiben hier stehen. Bitte erneut senden.";
+/* Spätestens dann ist der Knopf wieder frei (länger als SCHREIBEN_ZEITGRENZE). */
+const ANTRAG_WARTEN_MAX = 60000;
+/** Antwort des nächsten Sendeversuchs: true oder { fehler }. */
+const antragAntwort = (lauf) => new Promise((ja) => {
+  let uhr = null;
+  const f = (r) => { clearTimeout(uhr); lauf.warten.delete(f); ja(r); };
+  uhr = setTimeout(() => f({ fehler: ANTRAG_OFFEN }), ANTRAG_WARTEN_MAX);
+  lauf.warten.add(f);
+});
+const antragMelden = (lauf, r) => { for (const f of [...lauf.warten]) f(r); };
+
 export function aktionenPlan(k) {
   const { jetzt, mUpd, melde, ref, serverstandNachladen, setKrank, setView, setVorbelegung, sitz, upd, wer } = k;
   /* `akt` ist beim Aufbau noch nicht fertig: Glieder erst beim Aufruf aus k lesen. */
   const akt = { get stempelKorrigieren() { return k.akt.stempelKorrigieren; } };
+  /* „genehmigt“, „abgelehnt“, „freigegeben“ erst, wenn der Server den Stand mit der Änderung angenommen hat. Bis dahin
+     meldet bei einem Fehlschlag nur die Leiste „Nicht gespeichert“; gelingt ein erneutes Senden, folgt die Meldung. */
+  const meldeNachSpeichern = (text, mid, erkennt) => SP.bestaetigungErwarten(
+    (b) => (b.mandanten || []).some((m) => m.id === mid && erkennt(m)), () => melde(text), () => {});
   /* RB-2: Krankmeldung ohne Recht zur endgültigen Bestätigung — über den Server, Status „eingegangen“. */
   const krankMeldenServer = async (pid, von, bis, notiz) => {
+    /* clientEventId (Review RB-2, L1): eine Netzwiederholung liefert denselben Fall statt eines zweiten. */
+    const angabe = JSON.stringify([sitz.mandant.id, sitz.person && sitz.person.id, pid, von, bis, notiz || ""]);
+    if (!krankKennungen.has(angabe)) krankKennungen.set(angabe, uid("km"));
     try {
-      /* clientEventId (Review RB-2, L1): eine Netzwiederholung liefert denselben Fall statt eines zweiten. */
-      const erg = await SP.krankmeldung("melden", { personId: pid, von, bis, ...(notiz ? { notiz } : {}), clientEventId: uid("km") });
+      const erg = await SP.krankmeldung("melden", { personId: pid, von, bis, ...(notiz ? { notiz } : {}), clientEventId: krankKennungen.get(angabe) });
+      krankKennungen.delete(angabe);
       await serverstandNachladen((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
         : { ...m, krankmeldungen: [{ id: erg.fall.id, personId: pid, von, bis, ...(notiz ? { notiz } : {}), status: erg.fall.status },
-          ...(m.krankmeldungen || [])] }) }));
+          ...(m.krankmeldungen || []).filter((f) => !f || f.id !== erg.fall.id)] }) }));
       melde("Krankmeldung eingegangen · wirksam, sobald Planung oder Leitung sie endgültig bestätigt.");
       return true;
     } catch (e) {
@@ -91,7 +118,7 @@ export function aktionenPlan(k) {
           if (istFreigegeben(m, d.slice(0, 7))) {
             const nam = (x) => x === "-" || !x ? "frei" : (m.dienstarten.find((y) => y.id === x) || {}).name || x;
             next = { ...next, nachrichten: [baueMitteilung(next, pid, "planGeaendert", `Dienst am ${fKurz(d)} geändert`,
-              `${nam(vorher)} → ${nam(nachher)}${vl < 14 ? ` · ${vl} Tage Vorlauf` : ""}`, "meine", d), ...(next.nachrichten || [])].slice(0, 400) };
+              `${nam(vorher)} → ${nam(nachher)}${vl < 14 ? ` · ${vl} Tage Vorlauf` : ""}`, "meine", d), ...(next.nachrichten || [])].filter(behalten) };
           }
         }
         return next;
@@ -161,21 +188,23 @@ export function aktionenPlan(k) {
         const p = m.personen.find((x) => x.id === pid);
         const betroffen = [];
         for (let d = von; d <= bis; d = addDays(d, 1)) if (personTag(m, p, d).dienstId) betroffen.push(d);
-        const plan = m.personen.filter((x) => ["leitung", "planer"].includes(x.rolle)
-          || (x.rolle === "subplaner" && x.bereich === einheitAm(p, von)));
+        /* Nicht an Ausgeschiedene, Gesperrte oder Anonymisierte (wie krankEmpfaenger am Server). */
+        const plan = m.personen.filter((x) => imDienst(x, heute()) && !x.anonym && (["leitung", "planer"].includes(x.rolle)
+          || (x.rolle === "subplaner" && x.bereich === einheitAm(p, von))));
         const nachr = plan.map((x) => baueMitteilung(m, x.id, "planGeaendert",
           `Krankmeldung: ${p.vorname} ${p.nachname}`,
           `${fKurz(von)} bis ${fKurz(bis)} · ${betroffen.length} betroffene Dienste${notiz ? ` · ${notiz}` : ""}`,
           "lage")).filter(Boolean);
         melde(`Krankmeldung erfasst · ${betroffen.length} betroffene Dienste.`);
         return { ...m, abwesenheiten: [...m.abwesenheiten, { id: uid("a"), personId: pid, art: "krank", von, bis, notiz }],
-          nachrichten: [...nachr, ...(m.nachrichten || [])].slice(0, 400) };
+          nachrichten: [...nachr, ...(m.nachrichten || [])].filter(behalten) };
       }, "Krankmeldung erfasst"),
       setzeEinsprung: (pid, d, dienstId, best) => sofortOderKlassisch(k, "einsprung", { pid, d, dienstId, best }, () => mUpd((m0) => {
         let m = m0;
         const p = m.personen.find((x) => x.id === pid);
         const da = m.dienstarten.find((x) => x.id === dienstId);
         if (!p) { melde("Person nicht gefunden."); return m; }
+        if (!imDienst(p, d)) { melde(`${p.vorname} ${p.nachname} ist am ${fKurz(d)} nicht beschäftigt. Nichts geändert.`); return m; }
         const sperre = schutzSperre(m, p, d, da);
         if (sperre) { melde(`Nicht möglich: ${sperre.text}.`); return m; }
         /* Eine bestehende Abwesenheit schlägt jede Einteilung — sonst wird
@@ -205,16 +234,17 @@ export function aktionenPlan(k) {
             ? `${p.vorname} ${p.nachname} für ${fKurz(d)} umgeteilt.`
             : `${p.vorname} ${p.nachname} für ${fKurz(d)} eingeteilt.`);
         m = bestaetigungVermerken(m, best, wer(), "einsprung");
-        if (nachrAbw.length) m = { ...m, nachrichten: [...nachrAbw, ...(m.nachrichten || [])].slice(0, 400) };
+        if (nachrAbw.length) m = { ...m, nachrichten: [...nachrAbw, ...(m.nachrichten || [])].filter(behalten) };
         return { ...m,
           abweichungen: { ...m.abweichungen, [`${pid}|${d}`]: dienstId },
           einspruenge: [{ id: uid("s"), personId: pid, datum: d, dienstId, zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }) }, ...(m.einspruenge || [])].slice(0, 500),
           aenderungen: [{ id: uid("c"), personId: pid, datum: d, von: "-", nach: dienstId,
             zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }), regelstand: REGELSTAND.version, vorlauf: vorlauf(d) }, ...(m.aenderungen || [])].slice(0, 800),
           nachrichten: [baueMitteilung(m, pid, "planGeaendert", `Zusätzlicher Dienst am ${fKurz(d)}`,
-            `${da ? da.name : dienstId} · ${da ? `${da.start}–${da.ende}` : ""} · als Ersatz eingeteilt`, "meine", d), ...(m.nachrichten || [])].slice(0, 400) };
+            `${da ? da.name : dienstId} · ${da ? `${da.start}–${da.ende}${zweiterZeiten(da)}` : ""} · als Ersatz eingeteilt`, "meine", d), ...(m.nachrichten || [])].filter(behalten) };
       }, "Ersatz eingeteilt")),
       freigeben: (ym2) => mUpd((m) => {
+        const zeit = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
         const alt = freigabeStand(m, ym2);
         const stand = (alt ? alt.stand : 0) + 1;
         const wer = `${sitz.person.vorname} ${sitz.person.nachname}`;
@@ -224,10 +254,12 @@ export function aktionenPlan(k) {
             stand === 1 ? "Der Plan ist ab sofort verbindlich."
               : `Stand ${stand} — der Plan wurde nach Änderungen erneut freigegeben.`,
             "meine")).filter(Boolean);
-        melde(`Plan freigegeben · Stand ${stand}.`);
-        return { ...m, freigaben: { ...(m.freigaben || {}), [ym2]: { stand, zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }), durch: wer } },
+        meldeNachSpeichern(`Plan freigegeben · Stand ${stand}.`, m.id, (x) => {
+          const f = (x.freigaben || {})[ym2];
+          return !!f && f.stand === stand && f.zeit === zeit && f.durch === wer; });
+        return { ...m, freigaben: { ...(m.freigaben || {}), [ym2]: { stand, zeit, durch: wer } },
           planstaende: { ...(m.planstaende || {}), [ym2]: planAbbild(m, ym2) },
-          nachrichten: [...nachr, ...(m.nachrichten || [])].slice(0, 400) };
+          nachrichten: [...nachr, ...(m.nachrichten || [])].filter(behalten) };
       }, "Plan freigegeben"),
       /* Die eigene Zeit bestätigt der Server über einen eigenen Weg und sagt,
          ob es geklappt hat; erst dann wird hier nachgezogen. Vorher verschwand
@@ -411,23 +443,34 @@ export function aktionenPlan(k) {
         if (!e || nurKorrekturGrund(e.grund)) return;      // WP-14b: Herbstnacht ebenso
         return akt.stempelKorrigieren(pid, d, e.start, e.ende, bestaetigungsGrund(e));
       },
-      bestaetigeZeit: async (pid, d, start, ende, grund) => {
+      bestaetigeZeit: async (pid, d, start, ende, grund, zweiterAbschnitt, pause) => {
         if (!sitz.person || pid !== sitz.person.id) {
           /* Gestempelter Tag: nur als Korrektur (WP-06). */
           if ((sitz.mandant.einstempeln || {})[`${pid}|${d}`])
-            return akt.stempelKorrigieren(pid, d, start, ende, grund || "Zeit durch die Leitung bestätigt");
-          mUpd((m) => ({ ...m,
-            erfassung: { ...(m.erfassung || {}), [`${pid}|${d}`]: { start, ende, bestaetigt: true, grund: grund || "" } } }), null);
+            return akt.stempelKorrigieren(pid, d, start, ende, grund || "Zeit durch die Leitung bestätigt", pause, zweiterAbschnitt);
+          mUpd((m) => {
+            /* Freigegebene Selbstauskunft: Der Antrag bleibt am Eintrag (der Server lässt ihn nicht entfernen), die Korrektur
+               ist als solche gekennzeichnet; Pause und „ungeplant“ bleiben, soweit nicht neu angegeben. */
+            const alt = (m.erfassung || {})[`${pid}|${d}`] || {};
+            const bleibt = alt.selbstauskunft ? { selbstauskunft: alt.selbstauskunft, korrigiert: true,
+              ...(alt.pause !== undefined ? { pause: alt.pause } : {}), ...(alt.ungeplant === true ? { ungeplant: true } : {}) } : {};
+            return { ...m, erfassung: { ...(m.erfassung || {}), [`${pid}|${d}`]: { ...bleibt, start, ende, bestaetigt: true, grund: grund || "",
+              ...(pause === undefined || pause === null || pause === "" ? {} : { pause: Number(pause) }),
+              ...(zweiterAbschnitt ? { zweiterAbschnitt } : {}) } } };
+          }, null);
           return;
         }
         try {
-          const erg = await SP.zeitBestaetigen(d, start, ende, grund);
+          const erg = await SP.zeitBestaetigen(d, start, ende, grund, undefined, zweiterAbschnitt);
           upd((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
             : { ...m, erfassung: { ...(m.erfassung || {}), [`${pid}|${d}`]: erg.eintrag } }) }));
           /* W193 Nacharbeit: den Hinweis des Servers zeigen (Klärungsfall, Frist), sonst den festen Text. */
           melde(erg && typeof erg.hinweis === "string" && erg.hinweis ? erg.hinweis : "Zeit beantragt — sie zählt nach der Freigabe durch die Leitung (WP-15).");
+          return true;
         } catch (e) {
           melde(e.message || "Die Zeit ließ sich nicht bestätigen.");
+          /* Der Grund auch zurück ins Blatt „Tatsächliche Zeit“, damit die Angaben dort stehen bleiben. */
+          return { fehler: e.message || "Die Zeit ließ sich nicht bestätigen." };
         }
       },
       setzeEinschraenkung: (pid, k, v) => mUpd((m) => ({ ...m, personen: m.personen.map((p) => p.id === pid
@@ -449,6 +492,8 @@ export function aktionenPlan(k) {
           melde((e && e.message) || "Die Aufgabe ließ sich nicht erledigen.");
         }
       },
+      /* Postfach: Sprung zur betroffenen Ansicht (nur Ziele aus mitteilungsSprung, also aus der eigenen Navigation). */
+      mitteilungAnsehen: (ansicht) => { setView(ansicht); k.setDetail(null); },
       alleGelesen: () => mUpd((m) => ({ ...m, nachrichten: (m.nachrichten || []).map((n) =>
         n.personId === sitz.person.id ? { ...n, gelesen: true } : n) }), null),
       loescheAbweichung: (pid, d) => zelleSetzen(k, { pid, d, zurueck: true }, () => mUpd((m) => { const ab = { ...m.abweichungen }; delete ab[`${pid}|${d}`]; return { ...m, abweichungen: ab }; }, null)),
@@ -516,7 +561,9 @@ export function aktionenPlan(k) {
         zugehoerigkeit: [{ ab: e.wert, einheitId: f.einheitId }], eintritt: e.wert, austritt: null,
         wochenstunden: f.wochenstunden, urlaubsanspruch: f.urlaubsanspruch, urlaubsuebertrag: 0, stundenuebertrag: 0,
         qualifikationen: [], einfuehrung: { erledigt: false, schritt: 0 }, rolle: f.rolle,
-        bereich: ["leitung", "planer", "betriebsrat"].includes(f.rolle) ? "ALLE" : f.einheitId, status: "aktiv" }] }),
+        bereich: ["leitung", "planer", "betriebsrat"].includes(f.rolle) ? "ALLE" : f.einheitId, status: "aktiv",
+        /* Entscheidung 2026-12-12: gewählte Arbeitstage als Arbeitszeitverteilung ab Eintritt (ohne Eintritt ab heute). */
+        ...(Array.isArray(f.arbeitstage) && f.arbeitstage.length ? { arbeitszeitverteilung: [{ ab: e.wert || heute(), tage: [...f.arbeitstage] }] } : {}) }] }),
         `${f.vorname} ${f.nachname} angelegt als ${rolle(f.rolle).label}`);
         /* ANW-T03-2: sichtbare Bestätigung, mit der Folge für die Planung. */
         melde(`${f.vorname} ${f.nachname} wurde angelegt.${e.wert === null ? " Eintritt fehlt: noch nicht planbar."
@@ -524,19 +571,41 @@ export function aktionenPlan(k) {
       },
       /* Datenreview PR #130 (2): Eintritt bearbeiten — leer behält das bestehende Datum, gültig wird übernommen,
          ungültig ist ein Fehler (eintrittUebernehmen). */
-      setzeEintritt: (pid, roh) => mUpd((m) => {
-        const p = m.personen.find((x) => x.id === pid); if (!p) return m;
-        const r = eintrittUebernehmen(p, roh);
-        if (!r.ok) { melde(r.fehler); return m; }
-        if (r.wert === (p.eintritt === undefined ? null : p.eintritt)) return m;
-        /* W9-B3: Ein vorverlegter Eintritt verlegt den Beginn der ersten Zugehörigkeit mit, wenn sie später begann — sonst gehört die
-           Person dazwischen keiner Schichtgruppe an (Selbststart: Zugehörigkeit ab Starttag). Spätere Abschnitte bleiben. */
-        const zug = Array.isArray(p.zugehoerigkeit) ? p.zugehoerigkeit : null;
-        const erste = zug && zug.length ? zug.reduce((a, z) => (String(z.ab || "") < String(a.ab || "") ? z : a)) : null;
-        const zugehoerigkeit = r.wert && erste && erste.ab && erste.ab > r.wert
-          ? zug.map((z) => (z === erste ? { ...z, ab: r.wert } : z)) : p.zugehoerigkeit;
-        return { ...m, personen: m.personen.map((x) => (x.id === pid ? { ...x, eintritt: r.wert, ...(zug ? { zugehoerigkeit } : {}) } : x)) };
-      }, "Eintritt geändert"),
+      setzeEintritt: (pid, roh) => {
+        /* Review W14 L-1: Reicht die Verlegung der ersten Zugehörigkeit in einen Monat mit freigegebenem Plan, wird zuerst
+           nachgefragt (Dienste dieser Monate ändern sich). Ohne Zusage bleibt alles, wie es war. */
+        const vorher = sitz && sitz.mandant && Array.isArray(sitz.mandant.personen) ? sitz.mandant.personen.find((x) => x.id === pid) : null;
+        const rv = vorher ? eintrittUebernehmen(vorher, roh) : null;
+        const plan = rv && rv.ok ? eintrittVerlegung(vorher, rv.wert, sitz.mandant.freigaben) : null;
+        let freigabeBestaetigt = false;
+        if (plan && plan.freigegeben.length) {
+          const monate = plan.freigegeben.map((ym) => monatText(ym)).join(", ");
+          const ja = typeof window !== "undefined" && typeof window.confirm === "function" && window.confirm(
+            `Der Eintritt verlegt die erste Zugehörigkeit von ${fKurz(plan.von)} auf ${fKurz(plan.auf)}. Davon ist der freigegebene Plan `
+            + `für ${monate} betroffen: Dienste ab ${fKurz(plan.auf)} werden neu berechnet. Trotzdem ändern?`);
+          if (!ja) { melde("Eintritt nicht geändert: Die Verlegung reicht in einen freigegebenen Monat."); return; }
+          freigabeBestaetigt = true;
+        }
+        mUpd((m) => {
+          const p = m.personen.find((x) => x.id === pid); if (!p) return m;
+          const r = eintrittUebernehmen(p, roh);
+          if (!r.ok) { melde(r.fehler); return m; }
+          if (r.wert === (p.eintritt === undefined ? null : p.eintritt)) return m;
+          /* W9-B3: Ein vorverlegter Eintritt verlegt den Beginn der ersten Zugehörigkeit mit, wenn sie später begann — sonst gehört die
+             Person dazwischen keiner Schichtgruppe an (Selbststart: Zugehörigkeit ab Starttag). Spätere Abschnitte bleiben. */
+          const v = eintrittVerlegung(p, r.wert, m.freigaben);
+          /* Fail-safe: Ohne Zusage nie in einen freigegebenen Monat verlegen (etwa wenn der Stand sich inzwischen geändert hat). */
+          if (v && v.freigegeben.length && !freigabeBestaetigt) {
+            melde("Eintritt nicht geändert: Die Verlegung reicht in einen freigegebenen Monat."); return m; }
+          const zug = Array.isArray(p.zugehoerigkeit) ? p.zugehoerigkeit : null;
+          const erste = v && zug ? zug.find((z) => z.ab === v.von) : null;
+          const zugehoerigkeit = erste ? zug.map((z) => (z === erste ? { ...z, ab: r.wert } : z)) : p.zugehoerigkeit;
+          /* L-1: nicht still — der Hinweis nennt die Verlegung und ab wann die Dienste neu berechnet werden. */
+          if (v) melde(`${`${p.vorname || ""} ${p.nachname || ""}`.trim() || "Person"}: Eintritt ${fKurz(r.wert)} — erste Zugehörigkeit von `
+            + `${fKurz(v.von)} auf ${fKurz(v.auf)} verlegt, Dienste ab ${fKurz(v.auf)} neu berechnet.`);
+          return { ...m, personen: m.personen.map((x) => (x.id === pid ? { ...x, eintritt: r.wert, ...(zug ? { zugehoerigkeit } : {}) } : x)) };
+        }, "Eintritt geändert");
+      },
       setzeRolle: (pid, r) => mUpd((m) => {
         const p = m.personen.find((x) => x.id === pid);
         const leitungen = m.personen.filter((x) => x.rolle === "leitung" && x.status === "aktiv" && !x.austritt);
@@ -567,6 +636,9 @@ export function aktionenPlan(k) {
         ? { ...p, qualifikationen: p.qualifikationen.includes(qid) ? p.qualifikationen.filter((x) => x !== qid) : [...p.qualifikationen, qid] } : p) }), null),
       /* `wahl` kommt aus der Rückfrage (einteilungsfrage.jsx): `freigeben` = die freizugebenden Einteilungen, [] = stehen lassen. */
       neueAbwesenheit: (pid, art, von, bis, wahl) => {
+        /* Doppelabwesenheit nur bewusst; mit `wahl` ist die Frage schon beantwortet. */
+        const hinweis = !wahl && eintragHinweis(stand(), [pid], art, von, bis);
+        if (hinweis && !bewusstBestaetigt(hinweis)) { melde("Abwesenheit nicht eingetragen."); return; }
         if (!wahl && erstFragen({ pid, art, von, bis })) return;
         mitFreigabeSchreiben(k, (m) => ({ ...m, abwesenheiten: [...m.abwesenheiten,
           { id: uid("a"), personId: pid, art, von, bis, notiz: "" }] }), gewaehlt(wahl), "Abwesenheit eingetragen");
@@ -593,14 +665,34 @@ export function aktionenPlan(k) {
 
          Gefunden wird über Person, Art und Zeitraum, nicht über die
          Kennung: Die ist bei jedem Klick eine neue. */
+      /* „Antrag abgesendet.“ erst, wenn der Server den Stand mit dem Antrag angenommen hat. Liefert true oder { fehler }.
+         Erneutes Senden eines noch nicht gespeicherten Antrags legt keinen zweiten an, sondern sendet ihn noch einmal. */
       stelleAntrag: (a) => {
-        const schonDa = (sitz.mandant.anfragen || []).some((x) => x.personId === sitz.person.id
+        const mid = sitz.mandant.id;
+        const schluessel = JSON.stringify([mid, sitz.person.id, a.typ || "abwesenheit", a.art, a.von, a.bis]);
+        const schonDa = (stand().anfragen || []).find((x) => x.personId === sitz.person.id
           && x.status === "offen" && (x.typ || "abwesenheit") === (a.typ || "abwesenheit")
           && x.art === a.art && x.von === a.von && x.bis === a.bis);
-        if (schonDa) { melde("Dieser Antrag liegt bereits offen vor."); return; }
-        mUpd((m) => ({ ...m, anfragen: [{ id: uid("r"), personId: sitz.person.id, status: "offen",
+        const wartend = antragLaeufe.get(schluessel);
+        if (schonDa) {
+          if (!wartend || wartend.id !== schonDa.id) { melde("Dieser Antrag liegt bereits offen vor."); return Promise.resolve(true); }
+          const antwort = antragAntwort(wartend);
+          const nichts = () => antragMelden(wartend, { fehler: ANTRAG_OFFEN });
+          if (Object.keys(a).some((f) => JSON.stringify(a[f]) !== JSON.stringify(schonDa[f])))
+            mUpd((m) => ({ ...m, anfragen: m.anfragen.map((x) => (x.id === wartend.id ? { ...x, ...a } : x)) }), null);
+          else if (SP.ausstehend()) SP.nochmalSchreiben().then((r) => { if (r && (r.nichts || r.gesperrt || r.fremd)) nichts(); }, nichts);
+          else if (!SP.schreibenAusstehend()) nichts();
+          return antwort;
+        }
+        const lauf = { id: uid("r"), warten: new Set() };
+        antragLaeufe.set(schluessel, lauf);
+        const antwort = antragAntwort(lauf);
+        SP.bestaetigungErwarten((b) => (b.mandanten || []).some((m) => m.id === mid && (m.anfragen || []).some((x) => x.id === lauf.id)),
+          () => { if (antragLaeufe.get(schluessel) === lauf) antragLaeufe.delete(schluessel); melde("Antrag abgesendet."); antragMelden(lauf, true); },
+          () => antragMelden(lauf, { fehler: ANTRAG_OFFEN }));
+        mUpd((m) => ({ ...m, anfragen: [{ id: lauf.id, personId: sitz.person.id, status: "offen",
           erstellt: jetzt(), antwort: "", ...a }, ...m.anfragen] }), "Antrag gestellt");
-        melde("Antrag abgesendet."); },
+        return antwort; },
       zieheAntragZurueck: (id) => mUpd((m) => ({ ...m, anfragen: m.anfragen.filter((a) => a.id !== id) }), "Antrag zurückgezogen"),
       /* Review W10 M-12 (a): Zusage und Absage über den Server (POST /api/einsatz-zusagen bzw. -absagen), nie über den
          PUT — der verwarf sie für Beschäftigte still. Status, Abweichung und Einspringer-Eintrag setzt der Server. */
@@ -609,37 +701,46 @@ export function aktionenPlan(k) {
         /* Erst die letzte Stufe trägt die Abwesenheit ein — nur dann wird nach Einteilungen gefragt. */
         const m0 = stand();
         const a0 = (m0.anfragen || []).find((x) => x.id === id);
-        if (ja && !wahl && a0 && a0.typ === "abwesenheit" && a0.status === "offen"
-          && genehmigungsStand(m0, { ...a0, freigaben: [...(a0.freigaben || []), {}] }).fertig
-          && erstFragen({ antragId: id, pid: a0.personId, art: a0.art, von: a0.von, bis: a0.bis, text })) return;
-        /* Inzwischen anders entschieden, während die Frage offen war. */
-        if (wahl && (!a0 || a0.status !== "offen")) { melde("Der Antrag ist inzwischen entschieden. Nichts geändert."); return; }
+        /* Entschieden wird nur ein offener Antrag: ein zweites Mal (Sammelauswahl, Rückfrage offen) trüge die Abwesenheit
+           doppelt ein, tauschte Dienste zurück oder ließe sie trotz „abgelehnt“ stehen. */
+        if (!a0 || a0.status !== "offen") { melde("Der Antrag ist inzwischen entschieden. Nichts geändert."); return; }
+        const veraltet = ja ? genehmigungVeraltet(m0, a0) : null;
+        if (veraltet) { melde(veraltet); return; }
+        if (ja && !wahl && a0.typ === "abwesenheit"
+          && genehmigungsStand(m0, { ...a0, freigaben: [...(a0.freigaben || []), {}] }).fertig) {
+          const hinweis = abwesenheitHinweis(m0, a0);
+          if (hinweis && !bewusstBestaetigt(hinweis)) { melde("Nicht genehmigt, der Antrag bleibt offen."); return; }
+          if (erstFragen({ antragId: id, pid: a0.personId, art: a0.art, von: a0.von, bis: a0.bis, text })) return;
+        }
         mitFreigabeSchreiben(k, (m) => {
-        const a = m.anfragen.find((x) => x.id === id); if (!a || (wahl && a.status !== "offen")) return m;
+        const a = m.anfragen.find((x) => x.id === id); if (!a || a.status !== "offen") return m;
         const wer = `${sitz.person.vorname} ${sitz.person.nachname}`;
         const jetzt = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
+        const entschieden = (status) => (x) => (x.anfragen || []).some((y) => y.id === id && y.status === status
+          && y.entschieden === jetzt && y.durch === wer);
         // Mehrstufige Genehmigung: erst wenn alle Stufen erteilt sind, gilt der
         // Antrag als genehmigt. Eine Ablehnung beendet den Vorgang sofort.
         if (ja) {
           const freigaben = [...(a.freigaben || []), { von: wer, zeit: jetzt }];
           const st = genehmigungsStand(m, { ...a, freigaben });
           if (!st.fertig) {
-            melde(`Mitgezeichnet. Es fehlt noch ${st.offen === 1 ? "eine Freigabe" : `${st.offen} Freigaben`} durch ${st.naechste}.`);
+            meldeNachSpeichern(`Mitgezeichnet. Es fehlt noch ${st.offen === 1 ? "eine Freigabe" : `${st.offen} Freigaben`} durch ${st.naechste}.`,
+              m.id, (x) => (x.anfragen || []).some((y) => y.id === id && (y.freigaben || []).some((f) => f.von === wer && f.zeit === jetzt)));
             return { ...m, anfragen: m.anfragen.map((x) => x.id === id ? { ...x, freigaben } : x) };
           }
           const erg = antragUmsetzen(m, a);
-          melde(`Antrag genehmigt${(a.freigaben || []).length ? " — alle Stufen erteilt" : ""}.`);
+          meldeNachSpeichern(`Antrag genehmigt${(a.freigaben || []).length ? " — alle Stufen erteilt" : ""}.`, m.id, entschieden("genehmigt"));
           return { ...erg, anfragen: erg.anfragen.map((x) => x.id === id
             ? { ...x, status: "genehmigt", freigaben, entschieden: jetzt, durch: wer, antwort: text || "" } : x),
             nachrichten: [baueMitteilung(m, a.personId, "antragEntschieden", "Antrag genehmigt", `${abwArt(a.art).label} ${fKurz(a.von)} wurde genehmigt.`, "meine"),
-              ...(erg.nachrichten || [])].slice(0, 400) };
+              ...(erg.nachrichten || [])].filter(behalten) };
         }
-        melde("Antrag abgelehnt.");
+        meldeNachSpeichern("Antrag abgelehnt.", m.id, entschieden("abgelehnt"));
         return { ...m, anfragen: m.anfragen.map((x) => x.id === id
           ? { ...x, status: "abgelehnt", entschieden: jetzt, durch: wer, antwort: text || "" } : x),
           /* W8 (2026-12-03): wie die Genehmigung antragEntschieden — nicht planGeaendert (dringend, Betreff „Dienstplan geändert“, E-13). */
           nachrichten: [baueMitteilung(m, a.personId, "antragEntschieden", "Antrag abgelehnt", `${abwArt(a.art).label} ${fKurz(a.von)} wurde abgelehnt.${text ? " " + text : ""}`, "meine"),
-            ...(m.nachrichten || [])].slice(0, 400) };
+            ...(m.nachrichten || [])].filter(behalten) };
         }, gewaehlt(wahl), "Antrag entschieden");
       },
   };

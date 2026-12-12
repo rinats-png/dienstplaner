@@ -1,0 +1,58 @@
+# E-DEPLOY-1a (M1): Gegenprobe zur Installation des Tors. Rechnet für einen Commit der ersten Elternlinie von main
+# denselben Baum (tor/lib/baum-bauen.sh) und dieselbe Prüfsumme (tor/lib/baum-hash.sh), die installieren.sh auf dem
+# Server ausgibt. Der Betreiber vergleicht „tor-baum=…“ beider Seiten am Handy. Keine Geheimnisse, keine Umgebung,
+# keine Verbindung zum Server; nur lesen.
+name: "Tor: Prüfsumme"
+run-name: "tor-pruefsumme ${{ inputs.commit }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "Commit, aus dem installiert wird (40 Hex, erste Elternlinie von main)"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tor-pruefsumme
+  cancel-in-progress: false
+
+jobs:
+  pruefsumme:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          path: steuerung
+      - name: Commit prüfen, Baum anlegen, Prüfsumme
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Eingabe commit ist keine volle Commit-Kennung"; exit 1; }
+          rc=0
+          bash steuerung/tor/lib/auf-main.sh steuerung "$COMMIT" refs/remotes/origin/main || rc=$?
+          ((rc == 0)) || { echo "::error::Commit liegt nicht auf der ersten Elternlinie von main"; exit 1; }
+          git -C steuerung worktree add -q --detach "$RUNNER_TEMP/quelle" "$COMMIT"
+          bash "$RUNNER_TEMP/quelle/tor/lib/baum-bauen.sh" "$RUNNER_TEMP/quelle" "$RUNNER_TEMP/baum"
+          baum="$(bash steuerung/tor/lib/baum-hash.sh "$RUNNER_TEMP/baum")"
+          [[ "$baum" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Prüfsumme nicht ermittelbar"; exit 1; }
+          {
+            echo "### Tor-Baum für $COMMIT"
+            echo
+            echo "tor-baum=$baum"
+            echo
+            echo '```'
+            bash steuerung/tor/lib/baum-hash.sh --liste "$RUNNER_TEMP/baum"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+          echo "tor-baum=$baum"

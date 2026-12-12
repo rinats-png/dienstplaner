@@ -160,6 +160,7 @@ export function Lohnausgabe({ sitz, ym, akt }) {
             einem Stundenkonto im Plus. Solange der Monat nicht geplant ist, bleibt die
             Aufstellung leer.
           </div>) : (
+          <Scrollbereich label="Lohnarten des Monats">
           <table className="raster">
             <thead><tr>{["Lohnart", "Bezeichnung", "Personen", "Stunden"].map((h, i) => (
               <th key={i} style={{ textAlign: i >= 2 ? "right" : "left" }}>{h}</th>))}</tr></thead>
@@ -179,7 +180,8 @@ export function Lohnausgabe({ sitz, ym, akt }) {
               <td style={{ textAlign: "right", fontWeight: 700, ...NUM }}>
                 {n2(saetze.reduce((a, z) => a + z.stunden, 0))}</td>
             </tr></tfoot>
-          </table>)}
+          </table>
+          </Scrollbereich>)}
         <div style={{ padding: "14px 20px", fontSize: 12.5, color: C.dim, lineHeight: 1.6 }}>
           <b style={{ color: C.text }}>Die CSV-Datei</b> enthält je Person und Lohnart eine Zeile
           mit Stunden, sortiert nach Personalnummer. Sie ist kein amtliches DATEV-Importformat,

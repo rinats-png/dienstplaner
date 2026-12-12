@@ -32,6 +32,7 @@ import { RechtFenster } from "../src/rechtstexte.jsx";
 import { kontrastVon } from "../src/gestalt/lesbar.js";
 import { v4AlsAltePalette, V4_UEBERLAGERUNG, V4_SCHATTEN } from "../src/v4/tokens.js";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, sha256 } from "./v4-radiusstufen.mjs";
+import { ohneZugangstoer } from "./zugangstoer-nachtrag.mjs";
 import { neuW107, ohneNeuW107, befundeNeuW107 } from "./w107-nachtrag.mjs";   // W107: Zuordnung nach dem ersten Navigationsweg
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -130,10 +131,12 @@ const RE_ATTRIBUT = /\b(id|htmlFor|type|name|autoComplete|autoFocus|autoCapitali
 const attributeIn = (text) => [...text.matchAll(RE_ATTRIBUT)].map((m) => `${m[1]}=${m[2]}`);
 /** Basis b9ab081a (git show, LF): Anzahl und SHA-256 der Attributliste je sicherheitsrelevanter Datei. */
 const ATTRIBUTE_BASIS = {
-  [MAIN]: [39, "35dafb58599dca7109602bc23e780c0f3c7b0bde5fb2f5443fbda1117fb9c24e"],
+  [MAIN]: [40, "73807bc50a0a65ffb80b976a698c12af079713edd8fc6d8a783a1b627f004604"],
   /* Pin-Neubasierung 2026-12-02: Betreiber-Ersteinrichtung des zweiten Faktors in der Anmeldemaske (Betreiberentscheidung),
      nur Logik, keine Form-/Farbwerte. betreiber-2fa.jsx: 9 → 10 Attribute (neues Hinweisfeld, Attributliste neu gemessen). */
-  [ZF]: [10, "c13e0662da949ace85c24c639b6c54c0982f97d4a1d53b6561966ca1def2bb9c"],
+  /* Pin-Neubasierung 2026-12-11 (Nr. 47, geführte 2FA-Einrichtung): betreiber-2fa.jsx 10 → 11 Attribute — genau eines neu, `disabled={!abgelegt}`
+     am Knopf „Weiter“ (kein Weiter vor dem Haken „Wiederherstellungscodes abgelegt“); die übrigen zehn unverändert in Reihenfolge. */
+  [ZF]: [11, "bb6ef8839109e18b91fc3f9d9dc6a7162b4166cedffa77b32b0ad121e262a370"],
   /* Pin-Neubasierung 2026-12-03 (W6c, I.11): Hinweis „Träger nicht benachrichtigt" in der Freigabe — 50 → 51 (role="alert"). */
   [VERLUST]: [51, "8be40f89b266ae55e8ec6837269ba0f5f66fb3e232cb0d801eb04a48f33d4e04"],
   [ANMELDUNG]: [1, "1bef8392e6dae3a3727c6548c17c852965d385dd2a019294291344e070c54cb2"],
@@ -200,12 +203,30 @@ const ATTRIBUTE_BASIS = {
    Form-/Farbliterale. Prüfung: pruefungen/w74-selbststart-modus.test.js.
    Pin-Neubasierung 2026-12-10 (A1-Bedingung Entwurfskennzeichnung, Zweig recht1/r3-bedingungen): rechtstexte.jsx nur Text im
    Entwurfshinweis — „öffentlich einsehbar“ statt „nicht veröffentlicht“ (die Texte sind ohne Konto abrufbar), „Vor einer
-   abschließenden Fassung“ statt „Vor der Veröffentlichung“. Keine Form-/Farbwerte, Inline-Stile und Attributliste unverändert. */
+   abschließenden Fassung“ statt „Vor der Veröffentlichung“. Keine Form-/Farbwerte, Inline-Stile und Attributliste unverändert.
+   Pin-Neubasierung 2026-12-11 (D-01 Vorschlag A, Zweig rel3/kandidat-1112): rechtstexte.jsx zeigt nur die in
+   src/rechtstexte-anzeige.js freigegebenen Texte (ALLE_RECHTSTEXTE gefiltert) und nennt die zurückgehaltenen in einem
+   kleinen Hinweis unter der Auswahl (ein neuer Inline-Stil, nur Token-Farbe C.dimmer, keine Form-/Farbliterale).
+   Prüfung: pruefungen/rechtstexte-anzeige.test.js.
+   Pin-Neubasierung 2026-12-11 (SELBSTSTART-1, Option B, B1): main.jsx — SelbstStarten und Einstieg fragen GET /starten/modus,
+   zeigen „Selbst starten“ / „Betrieb anlegen und testen“ und das Formular nur bei Angebot, passendem Rechtstextstand und freien
+   Pflichttexten, ergänzen das Zustimmungsfeld (EinwilligungFeld aus konto.jsx, id selbst-einwilligung: Attribute 39 → 40) samt
+   Rechtsfenster und senden die Zustimmung im Rumpf; Absenden ohne Zustimmung zeigt einen Hinweis am Feld (EINWILLIGUNG_FEHLT) statt eines
+   stumm gesperrten Knopfs (disabled ohne !angenommen). Keine Form-/Farbwerte, keine neuen Inline-Stile (die Stile des Felds stehen
+   in konto.jsx). Prüfung: pruefungen/selbststart-oberflaeche.test.js.
+   Pin-Neubasierung 2026-12-12 (WP-40, Zweig fertig/a11y-1212): main.jsx — beide Abfragen von GET /starten/modus lesen auch den
+   Rumpf einer Absage (403 bei geschlossenem Selbststart); ungelesen blieb die Anfrage offen. Nur Logik, keine Form-/Farbwerte,
+   keine Inline-Stile, Attributliste unverändert. Prüfung: pruefungen/wcag-wp40.test.js. */
 const NEUBASIS_SHA256 = {
-  "src/rechtstexte.jsx": "c05873aed6ae942a84bd9197dc379e5d4fa0b56e496dfa44fa203117c374c396",
+  "src/rechtstexte.jsx": "2505eb8a0e46ceab956fd9bb3bee9d7e26671d03e37018f8bc29d165103688ce",
   "src/verlustweg.jsx": "ecd2a9f16d57deca5e25b86e0106a98b16a20e29dc2677d4a2b4bc4732017998",
-  "src/main.jsx": "d3c9b5feeb6f1cadb6728685c78f0daef120974e56196ecc7ff0f235c013edf5",
-  "src/betreiber-2fa.jsx": "63cceaf7965766dc3d13c87c586f0ebc9d9364efddd24e39b8d260b7b023b75c",
+  "src/main.jsx": "afab057b3c4849d07a0067ead8f2bd06d4dd1e6bd27732a96565a28d84f755e4",
+  /* Pin-Neubasierung 2026-12-11 (Nr. 47, geführte 2FA-Einrichtung): betreiber-2fa.jsx bindet die Bausteine aus src/komponenten/faktor-assistent.jsx ein
+     (Einführung, QR-Code, Fehlerhilfe, Verwahrung der Wiederherstellungscodes, Abschluss) — in den zwei Dateien der Zeile nur Logik und
+     Einbindung, keine Form-/Farbwerte, keine neuen Inline-Stile (Zahl 335 oben: −2), Radiusstufen unverändert. Die Bausteine selbst liegen
+     außerhalb der Zählung (src/komponenten/ wird vom Inventar nicht erfasst) und tragen Inline-Stile; feste Werte dort nur die Farben der
+     QR-Fläche (#fff, #000: ein QR-Code braucht hellen Grund und dunkle Module unabhängig vom Thema), Radien über Tokens. Prüfung: pruefungen/faktor-assistent-inhalt.test.js. */
+  "src/betreiber-2fa.jsx": "6a3eadb03fe29e1f1e57833fa4522d352ebcc01e6c39e77f5035e0380d72ce46",
 };
 
 /** Basis b9ab081a: Anzahl „transition“ je Datei (ohne Kommentare). */
@@ -223,6 +244,34 @@ const ohneAnwNachtrag = (datei, t) => {
   return teile.join(ANW_MAILSATZ[1]);
 };
 
+/** Zwischenabnahme C-3 (11.12.2026, cca3cc55): Die Anmeldeseite hat ein main-Element (<main> statt <div> um den Inhalt). Nur der Tag;
+ *  die Rückrechnung setzt öffnendes und schließendes Tag je genau einmal zurück. Prüfung: pruefungen/zwischenabnahme-nachbesserung.test.js. */
+const C3_LANDMARKE = [
+  ['<main style={{ width: "min(680px, 100%)", margin: "0 auto" }}>', '<div style={{ width: "min(680px, 100%)", margin: "0 auto" }}>'],
+  ["        {fuss}\n      </main>\n", "        {fuss}\n      </div>\n"],
+];
+const ohneC3Landmarke = (datei, t) => {
+  if (datei !== "src/main.jsx") return t;
+  return C3_LANDMARKE.reduce((x, [neu, alt]) => {
+    if (x.split(neu).length !== 2) throw new Error("C-3-Nachtrag in main.jsx nicht genau einmal: " + neu.slice(0, 60));
+    return x.replace(neu, () => alt);
+  }, t);
+};
+
+/** Zwischenabnahme (11.12.2026, fa4c2d4e, axe scrollable-region-focusable): blätterbare Tabellen und Textblöcke der Rechtstexte sind per
+ *  Tastatur erreichbar. Nur Attribute; die Rückrechnung entfernt sie je genau einmal. */
+const BLAETTERBAR = [
+  ' role="region" aria-label="Tabelle, seitlich blätterbar" tabIndex={0}',
+  ' role="region" aria-label="Textblock, seitlich blätterbar" tabIndex={0}',
+];
+const ohneBlaetterbar = (datei, t) => {
+  if (datei !== "src/rechtstexte.jsx") return t;
+  return BLAETTERBAR.reduce((x, neu) => {
+    if (x.split(neu).length !== 2) throw new Error("Blätterbar-Nachtrag in rechtstexte.jsx nicht genau einmal: " + neu.trim());
+    return x.replace(neu, "");
+  }, t);
+};
+
 /** Heutiger Quelltext einer Datei mit den alten Werten der Tabellen zurückgesetzt. Der Hinweis der Rollenwahl
  *  (anmeldung.jsx, vorher "0 8px 8px 0") trägt die Stufe in den zwei Langformen der rechten Ecken: Die Kurzform
  *  "0 var(…) var(…) 0" begänne nicht mit var( und zählte im Inventar weiter als Literal (RE_FORM_LITERAL). */
@@ -230,7 +279,7 @@ const RE_STUFE = /borderTopRightRadius: "var\(--v4-r-([a-z]+)\)", borderBottomRi
 function rueckgerechnet(datei, tabelle = EINSTIEG_ZUORDNUNG, farben = FARB_ZUORDNUNG) {
   const stellen = tabelle[datei] || [];
   let i = 0;
-  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, lies(datei)))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
+  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, lies(datei))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
     if (oben) {
       const a = stellen[i++], b = stellen[i++];
       return a && b && a.stufe === oben && b.stufe === unten ? `borderRadius: "0 ${a.alt}px ${b.alt}px 0"` : m;
@@ -278,8 +327,13 @@ describe("V4-3b Einstieg: Messung", () => {
     /* Pin-Neubasierung 2026-12-02 (Betreiber-Ersteinrichtung des zweiten Faktors, nur Logik): 289 → 290, ein neues Hinweisfeld mit Inline-Stil in betreiber-2fa.jsx. */
     /* W74 (Z14/B3-3): 290 → 292, zwei Hinweisfelder in SelbstStarten (main.jsx). */
     /* W107: 292 → 349, +57 Inline-Stile aus src/konto.jsx (Datei neu in der Zeile, nicht geändert). */
-    expect(e.inlineStil).toBe(349);
-    expect(e.dialog).toBe(5);
+    /* D-01 Vorschlag A (11.12.2026): 349 → 350, Hinweis auf zurückgehaltene Rechtstexte in rechtstexte.jsx. */
+    /* Nr. 47 (11.12.2026, geführte 2FA-Einrichtung): 349 → 335 (ohne D-01: +1 → zusammen 336), −12 in src/konto.jsx (45 statt 57) und −2 in src/betreiber-2fa.jsx: die Anzeige von
+       Schlüssel und Wiederherstellungscodes steht jetzt im Baustein src/komponenten/faktor-assistent.jsx (nicht in der Zeile). */
+    expect(e.inlineStil).toBe(336);
+    /* SELBSTSTART-1 (Option B): 5 → 7, je ein Rechtsfenster zum Lesen der Pflichttexte im Registrierungsformular (src/konto.jsx) und in der Selbststart-Maske (src/main.jsx);
+       sonst unverändert (die Stile der Zustimmung stehen als Hilfsfunktionen, keine neuen Inline-Stile, keine neue Datei). */
+    expect(e.dialog).toBe(7);
     expect(inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort())
       .toEqual([...HAUPTANSICHT_DATEIEN.Einstieg].sort());
     /* Je Datei: übrig nur die begründeten Ausnahmen. */
@@ -341,7 +395,7 @@ describe("V4-3b Einstieg: Messung", () => {
        autoCapitalize, inputMode, role, aria-*, placeholder, disabled, required, pattern, maxLength, minLength,
        tabIndex, onSubmit, onKeyDown), auf der Basis b9ab081a mit git show gemessen und hier fest eingetragen. */
     for (const [d, [n, summe]] of Object.entries(ATTRIBUTE_BASIS)) {
-      const a = attributeIn(ohneImeNachtrag(d, lies(d)));   // IME-sicheres Enter (W3) genau einmal zurück, v4-rahmen-nachtrag.mjs
+      const a = attributeIn(ohneImeNachtrag(d, ohneZugangstoer(d, lies(d))));   // IME-sicheres Enter (W3) genau einmal zurück, v4-rahmen-nachtrag.mjs
       expect(a, d).toHaveLength(n);
       expect(sha256(JSON.stringify(a)), `${d}: Attribute gleich der Basis`).toBe(summe);
     }

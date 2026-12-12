@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as SP from "../speicher.js";
 import { Btn, Card, CardHead, Inp, Lab, Sel } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
@@ -77,6 +77,13 @@ export function einladungAusAdresse(win) {
   } catch { return null; }
 }
 
+/** Aus der Eingabe das Token: Wer den ganzen Link ins Feld einfügt, meint die Einladung darin. */
+export function einladungAusEingabe(eingabe) {
+  const t = String(eingabe || "").trim();
+  const i = t.indexOf(`#${FRAGMENT}`);
+  return (i >= 0 && tokenAusFragment(t.slice(i))) || t;
+}
+
 /** Einmal abholen: Danach ist das mitgebrachte Token aus dem Speicher der Seite. */
 export function mitgebrachteEinladung() {
   const t = mitgebracht;
@@ -109,8 +116,14 @@ const BESTAETIGUNG = {
   passwort: { label: "Passwort", typ: "password", hinweis: "Zur Bestätigung dein Passwort eingeben." },
 };
 
+/** Was nach einem Fehlschlag stehen bleibt: Ein nur einmal gezeigter Code geht nicht verloren, wenn der Server
+    abgelehnt hat oder es um eine andere Person ging. Ist der Ausgang für dieselbe Person offen (`fehler.offen`),
+    kann er schon ungültig sein und verschwindet. */
+export const nachFehlschlag = (gezeigt, wahl, fehler) =>
+  (gezeigt && !(fehler && fehler.offen && gezeigt.fuer === wahl) ? gezeigt : null);
+
 /** Die Liste der Einladungen — nur Metadaten. */
-export function EinladungsListe({ liste, neu = 0, onWiderrufen, laeuft }) {
+export function EinladungsListe({ liste, neu = 0, onWiderrufen, onSperren = null, laeuft }) {
   if (!Array.isArray(liste) || !liste.length) return null;
   return (
     <div style={{ marginTop: 18 }}>
@@ -132,7 +145,9 @@ export function EinladungsListe({ liste, neu = 0, onWiderrufen, laeuft }) {
               <td>{STATUS_TEXT[e.status] || e.status}{e.am && e.status !== "offen" ? ` (${bisText(Date.parse(e.am))})` : ""}
                 {e.neu ? " · neu" : ""}{e.ersetzt ? " · durch neuere ersetzt" : ""}</td>
               <td>{e.status === "offen" && onWiderrufen && (
-                <Btn size="sm" disabled={laeuft} onClick={() => onWiderrufen(e.id)}>Widerrufen</Btn>)}</td>
+                <Btn size="sm" disabled={laeuft} onClick={() => onWiderrufen(e.id)}>Widerrufen</Btn>)}
+                {e.status === "eingeloest" && onSperren && (
+                  <Btn size="sm" disabled={laeuft} onClick={() => onSperren(e)}>Zugang sperren</Btn>)}</td>
             </tr>))}
         </tbody>
       </table>
@@ -148,6 +163,7 @@ export function Einladungen({ sitz, api = SP }) {
   const [frage, setFrage] = useState(null);          // B1: welche Bestätigung der Server verlangt
   const [antwort, setAntwort] = useState("");
   const [liste, setListe] = useState(null);
+  const [hinweis, setHinweis] = useState(null);
   const [faktorcode, setFaktorcode] = useState(null);   // E-16: einmal gezeigt, nur im Zustand der Maske
 
   const laden = async () => {
@@ -163,15 +179,17 @@ export function Einladungen({ sitz, api = SP }) {
   /* Einladung oder (E-16) Code für den zweiten Faktor: derselbe Bestätigungsweg (B1). */
   const ausstellen = async (art = "einladung") => {
     if (!wahl || laeuft) return;
-    setLaeuft(true); setFehler(null); setErgebnis(null); setFaktorcode(null);
+    setLaeuft(true); setFehler(null);
     try {
       const best = frage && antwort.trim() ? { [frage]: antwort.trim() } : undefined;
-      if (art === "faktor") setFaktorcode(await api.faktorcodeAusstellen(wahl, best));
-      else { setErgebnis(await api.einladungAusstellen(wahl, best)); laden(); }
+      if (art === "faktor") setFaktorcode({ ...await api.faktorcodeAusstellen(wahl, best), fuer: wahl });
+      else { setErgebnis({ ...await api.einladungAusstellen(wahl, best), fuer: wahl }); laden(); }
       setFrage(null); setAntwort("");
     } catch (e) {
       if (e && e.status === 403 && e.bestaetigung && BESTAETIGUNG[e.bestaetigung]) setFrage(e.bestaetigung);
       setFehler(String((e && e.message) || e));
+      (art === "faktor" ? setFaktorcode : setErgebnis)((gezeigt) => nachFehlschlag(gezeigt, wahl, e));
+      if (e && e.offen) laden();
     } finally { setLaeuft(false); setAntwort(""); }
   };
 
@@ -179,7 +197,22 @@ export function Einladungen({ sitz, api = SP }) {
     if (laeuft) return;
     setLaeuft(true); setFehler(null);
     try { await api.einladungWiderrufen(id); await laden(); }
-    catch (e) { setFehler(String((e && e.message) || e)); }
+    catch (e) { setFehler(String((e && e.message) || e)); await laden(); }
+    finally { setLaeuft(false); }
+  };
+
+  /* Auch für den Fall, dass der Code beim Einlösen nie ankam: sperren, dann neu einladen. */
+  const sperren = async (e) => {
+    if (laeuft) return;
+    if (typeof window !== "undefined" && window.confirm && !window.confirm(`Den Zugang sperren, der mit der Einladung für ${
+      (e.person && e.person.name) || "diese Person"} entstanden ist? Der Code gilt danach nie wieder und die Person wird `
+      + "abgemeldet. Anschließend kannst du sie neu einladen.")) return;
+    setLaeuft(true); setFehler(null); setHinweis(null);
+    try {
+      const r = await api.zugangSperren({ einladung: e.id });
+      setHinweis(r && r.gesperrt ? "Zugang gesperrt. Du kannst die Person jetzt neu einladen."
+        : "Kein Zugang gesperrt — vielleicht war er schon gesperrt.");
+    } catch (x) { setFehler(String((x && x.message) || x)); }
     finally { setLaeuft(false); }
   };
 
@@ -227,7 +260,9 @@ export function Einladungen({ sitz, api = SP }) {
             Eine neue Einladung für dieselbe Person macht diese ungültig.</div>
         </div>)}
       {faktorcode && <FaktorcodeErgebnis ergebnis={faktorcode} onVerbergen={() => setFaktorcode(null)} />}
-      {liste && <EinladungsListe liste={liste.einladungen} neu={liste.neuEingeloest} onWiderrufen={widerrufen} laeuft={laeuft} />}
+      {hinweis && <p role="status" className="leise">{hinweis}</p>}
+      {liste && <EinladungsListe liste={liste.einladungen} neu={liste.neuEingeloest} onWiderrufen={widerrufen}
+        onSperren={api.zugangSperren ? sperren : null} laeuft={laeuft} />}
     </Card>);
 }
 
@@ -253,28 +288,45 @@ export function FaktorcodeErgebnis({ ergebnis, onVerbergen }) {
 export function EinladungEinstieg({ api = SP, F = C }) {
   const [vorgabe] = useState(() => mitgebrachteEinladung());
   const [offen, setOffen] = useState(!!vorgabe);
+  /* Schließen verwirft die Ansicht samt Code: während des Einlösens gar nicht, danach erst nach Rückfrage. */
+  const lage = useRef(null);
+  const umschalten = () => {
+    if (offen && !darfSchliessen(lage.current, typeof window !== "undefined" ? window : null)) return;
+    lage.current = null;
+    setOffen((o) => !o);
+  };
   return (
     <div style={{ marginTop: 18, maxWidth: 430 }}>
-      <button onClick={() => setOffen((o) => !o)} aria-expanded={offen}
+      <button onClick={umschalten} aria-expanded={offen}
         style={{ border: "none", background: "transparent", color: F.accent, fontFamily: "inherit",
           fontSize: 13.5, fontWeight: 600, cursor: "pointer", padding: 0 }}>
         {offen ? "Einladung schließen" : "Ich habe eine Einladung"}</button>
-      {offen && <EinladungAnnehmen api={api} F={F} vorgabe={vorgabe || ""} />}
+      {offen && <EinladungAnnehmen api={api} F={F} vorgabe={vorgabe || ""} onLage={(l) => { lage.current = l; }} />}
     </div>);
 }
 
-export function EinladungAnnehmen({ api = SP, F = C, vorgabe = "" }) {
+/** Darf der aufgeklappte Bereich zu? `lage`: null | "laeuft" | "code". */
+export function darfSchliessen(lage, win) {
+  if (lage === "laeuft") return false;
+  if (lage !== "code" || !win || typeof win.confirm !== "function") return true;
+  return win.confirm("Hast du den Zugangscode notiert? Er wird nicht noch einmal angezeigt.");
+}
+
+/* Eine Einladung gilt genau einmal: Ging die Antwort mit dem Code verloren, hilft nur eine neue von der Leitung. */
+export const VERLORENE_ANTWORT = " Brach beim Einlösen die Verbindung ab, bitte die Leitung, den Zugang zu sperren und dich neu einzuladen.";
+
+export function EinladungAnnehmen({ api = SP, F = C, vorgabe = "", onLage = (_lage) => {} }) {
   const [einladung, setEinladung] = useState(vorgabe);
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState(null);
   const [ergebnis, setErgebnis] = useState(null);
 
   const annehmen = async () => {
-    const e = einladung.trim();
+    const e = einladungAusEingabe(einladung);
     if (!e || laeuft) return;
-    setLaeuft(true); setFehler(null);
-    try { setErgebnis(await api.einladungAnnehmen(e)); setEinladung(""); }
-    catch (x) { setFehler(String((x && x.message) || x)); }
+    setLaeuft(true); setFehler(null); onLage("laeuft");
+    try { setErgebnis(await api.einladungAnnehmen(e)); setEinladung(""); onLage("code"); }
+    catch (x) { setFehler(String((x && x.message) || x) + VERLORENE_ANTWORT); onLage(null); }
     finally { setLaeuft(false); }
   };
 

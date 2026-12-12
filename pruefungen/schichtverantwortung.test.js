@@ -24,7 +24,7 @@ const bestand = () => ({
   version: 9, stand: 1, session: null,
   mandanten: [{
     id: "m1", name: "Haus", einheiten: [{ id: "e1", name: "WB 1" }, { id: "e2", name: "WB 2" }],
-    dienstarten: [{ id: "F", name: "Früh" }],
+    dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30 }],
     personen: [person("s1", "Sami", "subplaner", "e1", { email: "s@x.de" }),
       person("a1", "Anna", "mitarbeiter", "e1", { email: "a@x.de" }),
       person("b1", "Bert", "mitarbeiter", "e2", { email: "b@x.de" }),

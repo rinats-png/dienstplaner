@@ -14,6 +14,7 @@
 
 import { brutto, bruttoAm, dauerAm, pausePflicht, pausenAnwesenheit, pausenLuecke, ruhezeitStunden, ruhezeitLage, HOECHST_TAG } from "./regelwerk.mjs";
 import { alterAm, zweiterAbschnittLage } from "./schutzpruefung.mjs";
+import { dienstAm } from "./fachpruefung.mjs";
 
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const UHR = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -71,11 +72,14 @@ export function uhrDauerAbweichend(datum, start, ende, minuten) {
 
 /**
  * WP-14b (M1): Ein Abweisungsgrund, wie er ins Betriebsprotokoll (Spur) darf — die Spur liest der Betreiber.
- * Uhrzeiten fallen heraus (Ist-Zeiten sind Personendaten); der Rest des Satzes bleibt als Grund lesbar.
+ * Uhrzeiten, Tage und Person|Tag-Schlüssel fallen heraus (Ist-Zeiten sind Personendaten; WP-16b); der Rest des Satzes bleibt als Grund lesbar.
  * @param {unknown} grund
  * @returns {string}
  */
-export const spurGrund = (grund) => String(grund ?? "").replace(/\b([01]?\d|2[0-3]):[0-5]\d\b/g, "…").slice(0, 300);
+export const spurGrund = (grund) => String(grund ?? "")
+  .replace(/[^\s|:]+\|\d{4}-\d{2}-\d{2}/g, "…")                         // WP-16b: weder Person|Tag
+  .replace(/\d{4}-\d{2}-\d{2}/g, "…")                                    // noch ein bloßer Tag; ein Monat (JJJJ-MM) bleibt
+  .replace(/\b([01]?\d|2[0-3]):[0-5]\d\b/g, "…").slice(0, 300);
 
 /** WP-14b (M1): Hinweise im Protokoll nur als Anzahl — nie die Kennungen (MUTTERSCHUTZ, JUGENDSCHUTZ: Art. 9). */
 export const spurHinweise = (hinweise) => {
@@ -131,8 +135,15 @@ export function regelHinweise(m, personId, datum, ist) {
   const noetigRuhe = ruheLage.stunden;
   const ruheHinweis = ruheLage.hinweis ? ` ${ruheLage.hinweis}.` : "";
   const nachbar = (t) => {
-    const e = erf[`${personId}|${t}`];
-    if (!(objekt(e) && e.bestaetigt === true && UHR.test(String(e.start)) && UHR.test(String(e.ende)))) return null;
+    let e = erf[`${personId}|${t}`];
+    if (!(objekt(e) && e.bestaetigt === true)) return null;
+    /* „Wie geplant“ bestätigt (Beginn und Ende leer) ist die Planzeit, samt zweitem Abschnitt — wie in istdaten.mjs. */
+    if (!e.start && !e.ende && p) {
+      const id = dienstAm(m, p, t);
+      const da = id ? (m.dienstarten || []).find((x) => x && String(x.id) === String(id)) : null;
+      if (da) e = da;
+    }
+    if (!(UHR.test(String(e.start)) && UHR.test(String(e.ende)))) return null;
     /* Mit zweitem Abschnitt (W56, Review Nr. 2): ruhezeitStunden rechnet ab dessen Ende. */
     return objekt(e.zweiterAbschnitt) ? { start: e.start, ende: e.ende, zweiterAbschnitt: { start: e.zweiterAbschnitt.start, ende: e.zweiterAbschnitt.ende } }
       : { start: e.start, ende: e.ende };

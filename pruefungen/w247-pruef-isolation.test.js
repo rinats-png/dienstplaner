@@ -28,8 +28,8 @@ if (!RAEUME) console.warn("W247: ÜBERSPRUNGEN — keine unprivilegierten Namens
 const ohneKommentare = (t) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*(\/\/|#).*$/gm, "");
 const SCHLUESSEL = /CENTRIC_LAUSCHADRESSE: "127\.0\.0\.1"/g;
 /* Startstellen: Prozessaufruf (auch die Helfer „starte“), dessen Argumente server.mjs nennen; Argumentlisten der
-   e2e-Testumgebungen (…ServerArgumente); Shellzeile „node … server.mjs“. Bloße Dateilisten zählen nicht. */
-const STARTS = /(?:\b(?:spawn|spawnSync|fork|execFile|execFileSync|starte)\((?!\s*["']git["'])|ServerArgumente = \(\) => \[)[^;]*?["'`]server\.mjs["'`]/g;
+   e2e-Testumgebungen (…ServerArgumente); Shellzeile „node … server.mjs“. Bloße Dateilisten zählen nicht (auch nicht als Argument von git oder tar). */
+const STARTS = /(?:\b(?:spawn|spawnSync|fork|execFile|execFileSync|starte)\((?!\s*["'](?:git|tar)["'])|ServerArgumente = \(\) => \[)[^;]*?["'`]server\.mjs["'`]/g;
 const SHELLSTART = /^[^#\n]*\bnode\b[^\n]*(?<![\w-])server\.mjs\b/gm;
 /* Offenes Lauschen: ausdrücklich 0.0.0.0/:: oder ohne Adresse (Node nimmt dann alle Schnittstellen). */
 const OFFEN = /\.listen\(\s*[\w.]+\s*(?:\)|,\s*(?:\(|function\b|["'](?:0\.0\.0\.0|::)["']))/g;

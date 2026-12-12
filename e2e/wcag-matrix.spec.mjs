@@ -126,7 +126,10 @@ const zweiBilder = (page) => page.evaluate(() => new Promise((r) => requestAnima
 
 async function themaSetzen(page, thema) {
   await page.emulateMedia({ colorScheme: thema === "dunkel" ? "dark" : "light" });
-  await expect.poll(() => page.evaluate(() => document.documentElement.getAttribute("data-thema"))).toBe(thema);
+  /* Der Wechsel rendert die Ansicht neu. „Prüfung“ blockierte dabei den Hauptthread unter Last bis zu 17 s (Ursache: ein
+     Übergang an jedem Element bei reduzierter Bewegung, behoben 12.12.2026). Die Grenze bleibt als Reserve für ausgelastete
+     Läufer über der 5-s-Vorgabe von expect.poll; zugesichert wird unverändert dasselbe Thema. */
+  await expect.poll(() => page.evaluate(() => document.documentElement.getAttribute("data-thema")), { timeout: 60_000 }).toBe(thema);
 }
 
 test.describe("W35: WCAG 2.2 AA je Rolle × Breite × Thema (axe, 2.5.8, 2.4.11, 1.4.10)", () => {

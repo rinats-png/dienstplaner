@@ -15,7 +15,7 @@
    ========================================================================== */
 import { Icon } from "../gestalt/icons.jsx";
 import { klickbar } from "../ui/bausteine.jsx";
-import { n1 } from "../lib/format.js";
+import { n1, zweiterZeiten } from "../lib/format.js";
 import { fKurz, DOW, MON } from "../lib/datum.js";
 import { dow } from "../regelwerk.js";
 import { ersatzVorschlaege } from "../lib/fachlogik.js";
@@ -292,8 +292,13 @@ export function BereitschaftUebersicht({ m, plan, ab, darfEinteilen, oeffneTag }
     </div>
     <div className="uv uv-4">
       {u.woche.map((t) => (
-        <section key={t.datum} className="uv-k uv-tag" aria-label={`${DOW[dow(t.datum)]} ${fKurz(t.datum)}`}
-          {...klickbar(() => oeffneTag(t.datum))}>
+        <section key={t.datum} className="uv-k uv-tag"
+          {...(!t.besetzt && darfEinteilen
+            /* Mit eigenem Knopf „Person einteilen“ darf die Karte kein Knopf sein (verschachtelt, axe nested-interactive); die Maus
+               öffnet den Tag weiter über die Karte, die Tastatur über den Knopf. */
+            ? { "aria-label": `${DOW[dow(t.datum)]} ${fKurz(t.datum)}`, onClick: () => oeffneTag(t.datum) }
+            /* Als Knopf trägt sie ihren Namen aus dem Inhalt (ein kürzerer aria-label verletzt „Beschriftung im Namen“, 2.5.3). */
+            : klickbar(() => oeffneTag(t.datum)))}>
           <div className="uv-zeile-k">
             <div className="datum"><small>{DOW[dow(t.datum)]}</small><b>{fKurz(t.datum)}</b></div>
             <span className={`uv-pill ${t.besetzt ? "ok" : "rot"}`}>{t.besetzt ? "besetzt" : "nicht besetzt"}</span>
@@ -302,7 +307,7 @@ export function BereitschaftUebersicht({ m, plan, ab, darfEinteilen, oeffneTag }
             <div key={`${e.da.id}|${p.id}`} className="person">
               <span className="uv-ava">{kuerzelVon(p)}</span>
               <span><b>{`${p.vorname} ${p.nachname}`}</b>
-                <small>{k === 0 ? `erreichbar ${e.da.start || ""}–${e.da.ende || ""}` : "Rückfallebene"}</small></span>
+                <small>{k === 0 ? `erreichbar ${e.da.start || ""}–${e.da.ende || ""}${zweiterZeiten(e.da)}` : "Rückfallebene"}</small></span>
             </div>)))}
           {!t.besetzt && darfEinteilen && (
             <button type="button" className="uv-knopf" onClick={(ev) => { ev.stopPropagation(); oeffneTag(t.datum); }}>

@@ -13,7 +13,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Card, CardHead, Btn, Sel, Inp, Field, Pill, Kpi, KpiRow } from "../ui/bausteine.jsx";
 import { Sheet } from "../ui/leisten.jsx";
-import { IMPORT_ACCEPT } from "./import-datei.jsx";
+import { IMPORT_ACCEPT, ImportFuss } from "./import-datei.jsx";
 import { erzeugeSchichtAblauf, SCHICHT_AKTION_TEXT, konfliktText, befundeText, zeitraumFehler } from "../lib/import-schicht-ablauf.js";
 
 function Meldung({ z }) {
@@ -26,7 +26,7 @@ function Wahl({ z, a }) {
       <Meldung z={z} />
       <p>Excel-Datei (.xlsx, .xls) oder CSV/TSV-Datei mit einer Modelltabelle (Modell, Tag, Dienst; eine Zeile je Zyklustag, „-“ für frei)
         und optional einem zweiten Blatt mit Zuordnungen (Personalnummer, Modell, Beginn, Versatz). Die Datei wird nur zum Lesen an den Server
-        gesendet und nicht gespeichert. Nichts wird übernommen, bevor Sie die geprüfte Vorschau ausdrücklich bestätigt haben.</p>
+        gesendet und nicht gespeichert. Nichts wird übernommen, bevor du die geprüfte Vorschau ausdrücklich bestätigt hast.</p>
       <Field label="Datei mit Schichtmodellen">
         <input type="file" accept={IMPORT_ACCEPT} disabled={z.laeuft}
           onChange={(e) => { const d = e.target.files && e.target.files[0]; if (d) a.hochladen(d); }} />
@@ -152,10 +152,10 @@ export function ImportSchicht({ schnittstelle, onClose, nachUebernahme }) {
   const a = useMemo(() => erzeugeSchichtAblauf(schnittstelle), [schnittstelle]);
   const [z, setZ] = useState(a.zustand());
   useEffect(() => a.abonnieren(setZ), [a]);
-  const schliessen = () => { a.verwerfen(); onClose(); };
+  const schliessen = () => { const r = a.beenden(); if (!r.zu) return; onClose(); if (r.neuLaden && nachUebernahme) nachUebernahme(); };
   return (
-    <Sheet open onClose={schliessen} titel="Schichtmodelle aus Datei importieren" width={900}>
+    <Sheet open onClose={schliessen} titel="Schichtmodelle aus Datei importieren" width={900} erledigt={z.schritt === "fertig"}>
       <ImportSchichtAnsicht z={z} a={a} onClose={onClose} nachUebernahme={nachUebernahme} />
-      {z.schritt !== "fertig" && <p><Btn kind="quiet" onClick={schliessen}>Abbrechen</Btn></p>}
+      <ImportFuss z={z} onSchliessen={schliessen} />
     </Sheet>);
 }

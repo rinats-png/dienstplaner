@@ -1,4 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
+import { zweiterZeiten } from "../lib/format.js";
 import { useState } from "react";
 import { darfEntscheiden, hindernisse, personTag } from "../lib/fachlogik.js";
 import { einheitAm, imDienst } from "../../server/lib/fachpruefung.mjs";
@@ -10,6 +11,7 @@ import { darf } from "../lib/berechtigung.js";
 import { Leitraster } from "../gestalt/ansichten.jsx";
 import { C } from "../farben.js";
 import { Zelle, Sheet } from "../ui/leisten.jsx";
+import { useEntwurf } from "../ui/dialogfokus.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { NUM } from "../ui/thema.js";
 
@@ -22,7 +24,7 @@ export function Tauschboerse({ sitz, akt }) {
   const ich = sitz.person;
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
   const [neu, setNeu] = useState(false);
-  const [f, setF] = useState({ datum: "", partnerId: "", text: "" });
+  const [f, setF, leeren] = useEntwurf({ datum: "", partnerId: "", text: "" });
   const boerse = m.anfragen.filter((a) => a.typ === "tausch" && a.status === "offen" && !a.partnerId);
   /* Wer über Anträge der Einheit entscheiden darf, sieht auch deren
      Tauschvorgänge — nicht nur die eigenen (Entscheidung C7). Es ist eine
@@ -69,7 +71,7 @@ export function Tauschboerse({ sitz, akt }) {
                       {fLang(a.von)}{da ? ` · ${da.name}` : ""}</div>
                     <div style={{ fontSize: 12.5, color: C.dim, marginTop: 2 }}>
                       {p ? `${p.vorname} ${p.nachname}` : "?"} sucht Tausch
-                      {da ? ` · ${da.start}–${da.ende}` : ""}
+                      {da ? ` · ${da.start}–${da.ende}${zweiterZeiten(da)}` : ""}
                     </div>
                   </div>
                   <Pill size="sm" tone={(a.interessenten || []).length ? "accent" : "neutral"}>
@@ -142,7 +144,8 @@ export function Tauschboerse({ sitz, akt }) {
 
         </>} />
 
-      <Sheet open={neu} onClose={() => setNeu(false)} titel="Tauschgesuch einstellen" width={560}>
+      <Sheet open={neu} onClose={() => setNeu(false)} titel="Tauschgesuch einstellen" width={560}
+        onVerwerfen={() => { leeren(); setNeu(false); }}>
         <div style={{ display: "grid", gap: 15 }}>
           <Field label="Dienst, den du abgeben möchtest">
             <Sel value={f.datum} onChange={(e) => setF({ ...f, datum: e.target.value })}>
@@ -162,7 +165,7 @@ export function Tauschboerse({ sitz, akt }) {
           <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
             <Btn kind="quiet" onClick={() => setNeu(false)}>Abbrechen</Btn>
             <Btn kind="primary" disabled={!f.datum} onClick={() => {
-              akt.stelleAntrag({ typ: "tausch", von: f.datum, bis: f.datum,
+              akt.stelleAntrag({ typ: "tausch", von: f.datum, bis: f.datum, dienstId: personTag(m, ich, f.datum).dienstId,
                 partnerId: f.partnerId || null, text: f.text, interessenten: [] });
               setF({ datum: "", partnerId: "", text: "" }); setNeu(false); }}>Einstellen</Btn>
           </div>

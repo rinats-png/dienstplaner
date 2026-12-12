@@ -201,3 +201,37 @@ Branch `acc45/security/wp23b-nachtrag`. Je Befund zuerst rot (Sonde gegen `besta
 - **Sondereinsätze und Planfreigabe** (N1, siehe oben).
 - **Wirkung einer Rücknahme auf schon gesehene Monate** (Mitteilung an Betroffene, Regel für „in Kraft“) bleibt offen; die
   Leitung kann eine Freigabe über die API zurücknehmen, die Oberfläche bietet es nicht an.
+
+## Nachtrag Option C, Auslieferungswege (2026-12-12)
+
+Prüfung aller Wege, auf denen ein Entwurfstag (nach heute, Monat nicht freigegeben) an Beschäftigte, Betriebsrat oder Kundenrolle
+gehen könnte. Basis: `rel4/kandidat-1112`, Zweig `fertig/wp23-1212`.
+
+| Weg | Beschäftigte vorher | jetzt |
+|---|---|---|
+| `GET /api/bestand`: `abweichungen`, `postenPlan`, `bereichsPlan`, `bereitschaft`, `funktionsPlan`, `objekte`, `unterschreitungen` | gefiltert (WP-23, 23b) | unverändert |
+| `einsatzbereiche` (Tageszuordnung, eigene Einträge) | Entwurfstage gingen hinaus | gefiltert (`eigenOhneEntwurf`) |
+| `ausschreibungen`: eigene Vergabe (`vergebenAn`, `vergebenZeit`) | ging hinaus (N1, offen) | am Entwurfstag `null` |
+| `sondereinsaetze` (eigene Zuteilung) | ging hinaus (N1, offen) | Entwurfstage fehlen (ohne gültiges `datum` unverändert) |
+| `nachrichten` mit Tag eines Entwurfs oder Planmitteilung ohne Veröffentlichungsbezug (Freigabemodell) | gingen in der Sicht hinaus (nur Push/Mail waren gesperrt) | gefiltert, Regel `betrifftEntwurf` wie Zustellung |
+| Kalender-Feed, `bestand/teile`, `bestand/monat`, Fenster, vom Server gerechneter Dienst | auf der Sicht gerechnet | unverändert (bereits dicht); Entscheidung jetzt zentral `entwurfVerbergenFuer` |
+| Push/Mail | allgemeiner Text ohne Tag/Dienst, Entwurfstage übersprungen | unverändert |
+| Selbstauskunft, Export, Sicherung | eigene Daten bzw. Leitung (Beschluss 04.12.2026 Nr. 4) | unverändert |
+| `rotationen` (eigene Einträge) | nicht gefiltert | unverändert; am Code geprüft, kein Entwurfsinhalt (siehe unten) |
+
+**Rotationen (Prüfung 2026-12-12).** Die Einträge sind Zuordnungen zur Organisationseinheit über einen Zeitraum (wie eine
+künftige `zugehoerigkeit`): Sie gehören zu keinem Monatsplan, kennen keinen Entwurfsstand und gelten mit dem Speichern.
+Einziger Pflegeweg ist die Rotationsmaske der Leitung (`rotation-pflege.js`). In der Sicht für Beschäftigte ändert eine
+Rotation nur das Feld `rotationen` (eigene Einträge, RECHTEMATRIX „Rotationen“); `abweichungen`, `einsatzbereiche` und die
+Zugehörigkeit bleiben gleich, die Überlagerung (`betriebMitEinsatz`) wirkt nur für Schichtverantwortung und Schreibgrenzen.
+Keine Codeänderung. Die tagesgenaue Sicht (RO-3) ist davon unberührt.
+
+**Betriebsrat.** `BR_ENTWURF_VERBERGEN = false` (`planfreigabe.mjs`): bis zur Rechtsentscheidung (H-32, Mitbestimmung
+§ 87 BetrVG) unverändert. Mit `true` gilt für ihn dieselbe Regel in Sicht (`abweichungen`, `einsatzbereiche`,
+`unterschreitungen`, `aenderungen`, Vergabe), `sichtEntwuerfe`, Kalender-Feed, vom Server gerechneten Dienst und
+Betriebsrat-Auswertung. Keine Umgebungsvariable.
+**Kundenrolle** (Altrolle, Vollschreibweg) plant selbst und sieht den Entwurf (Vorlage 2.7).
+
+Tests: `pruefungen/wp23-option-c.test.js` (15, in `pruefung:entwuerfe`), feste Uhr. Gegen den Stand ohne Änderung 9 von 15 rot
+(je Weg); angepasst und begründet: `rechtematrix.test.js` (eigene Vergabe und Sondereinsatz am Entwurfstag jetzt nicht mehr
+sichtbar, vergangener Sondereinsatz als Gegenprobe), `kalender-feed-live.test.js` (Quellprüfung nennt `entwurfVerbergenFuer`).

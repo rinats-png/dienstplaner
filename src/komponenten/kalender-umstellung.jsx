@@ -77,5 +77,5 @@ export function KalenderUmstellung({ neuErzeugen, melde }) {
   }, [runde]);
   return (
     <KalenderUmstellungHinweis stand={stand}
-      onNeu={neuErzeugen ? async () => { await neuErzeugen(); if (melde) melde("Neuer Link erzeugt. Bitte im Kalender neu abonnieren."); setRunde((x) => x + 1); } : undefined} />);
+      onNeu={neuErzeugen ? async () => { if (await neuErzeugen() !== false && melde) melde("Neuer Link erzeugt. Bitte im Kalender neu abonnieren."); setRunde((x) => x + 1); } : undefined} />);
 }

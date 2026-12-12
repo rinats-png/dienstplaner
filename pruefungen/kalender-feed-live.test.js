@@ -390,9 +390,9 @@ describe("Entwurfsregel des Feeds = Sicht (planfreigabe.mjs)", () => {
   const TAGE = 204;                                                           // 205 Tage: heute bis heute + 204
   const ROLLEN = ["mitarbeiter", "betriebsrat", "subplaner", "planer", "leitung", undefined];
 
-  it("Quelle: kalenderfeed.mjs nimmt planFreigabeAktiv/istEntwurfstag aus planfreigabe.mjs und führt keine eigene Fassung", async () => {
+  it("Quelle: kalenderfeed.mjs nimmt entwurfVerbergenFuer/istEntwurfstag aus planfreigabe.mjs und führt keine eigene Fassung", async () => {
     const quelle = await readFile(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "server", "lib", "kalenderfeed.mjs"), "utf8");
-    expect(quelle).toMatch(/import \{[^}]*\bplanFreigabeAktiv\b[^}]*\bistEntwurfstag\b[^}]*\} from "\.\/planfreigabe\.mjs"/);
+    expect(quelle).toMatch(/import \{(?=[^}]*\bentwurfVerbergenFuer\b)(?=[^}]*\bistEntwurfstag\b)[^}]*\} from "\.\/planfreigabe\.mjs"/);
     expect(quelle.replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/freigaben|planFreigabePflicht|MONAT_FORM/);
   });
 

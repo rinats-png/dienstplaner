@@ -1,6 +1,9 @@
-# N-13: Vorbereitung der Entlastung von GitHub Actions (nur Vorschlag, nichts geändert)
+# N-13: Entlastung von GitHub Actions (umgesetzt auf Zweig `n13/actions-entlastung`, NICHT in acc45 integriert)
 
-Stand 06.12.2026. Grundlage: `ENTSCHEIDUNG-BETREIBER-2026-12-06.md` N-13, `F39-PRIVATES-REPO.md`. **Keine** Änderung an Workflows, Rulesets oder Pflichtprüfungen,
+Stand 06.12.2026 (abends). **Umsetzung** auf `n13/actions-entlastung` (Betreiberfreigabe zur Umsetzung im isolierten Zweig vom 06.12.). Die **Integration in `acc45`/`main` ist nicht freigegeben**
+(der Push-Filter würde nach der Integration sofort für alle abgeleiteten Zweige gelten); sie bleibt eine Betreiberentscheidung. Opus-Review 06.12.: „nein, vorerst“ wegen eines roten Pins
+(`release-kandidat.test.js`) und des Präfixes bei `workflow_call`; beides behoben. Ein Zweig ohne PR bekommt künftig keinen CI-Lauf mehr (nur lokale Prüfung); `release/rc-*` läuft über den Entwurfs-PR.
+`betrieb-deploy.yml` bleibt auf `push: **` (doppelter Lauf je PR bleibt dort bestehen, bewusst nicht angefasst). Gruppen: festes Präfix je Datei statt `github.workflow`. Grundlage: `ENTSCHEIDUNG-BETREIBER-2026-12-06.md` N-13, `F39-PRIVATES-REPO.md`. **Keine** Änderung an Workflows, Rulesets oder Pflichtprüfungen,
 keine Privatisierung von Repository oder Registry (nur mit gesonderter Betreiberbestätigung).
 
 ## 1. Ist

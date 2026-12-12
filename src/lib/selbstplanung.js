@@ -1,10 +1,10 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { imDienst } from "../../server/lib/fachpruefung.mjs";
-import { pad, addDays, dim_, dauer, fenster, ruhezeitWirksam } from "../regelwerk.js";
-import { heute, MON } from "./datum.js";
-import { sperrtArt, ruhezeitStufe } from "../warnstufen.js";
-import { mindestFuer } from "../../server/lib/isteinfrieren.mjs";
-import { sollStunden, hindernisBefunde } from "./fachlogik.js";
+import { selbstEintragPruefen, ruhezeitVerletzt } from "../../server/lib/selbstplanung-sperre.mjs";
+import { pad, dim_, dauer } from "../regelwerk.js";
+import { MON } from "./datum.js";
+import { mindestFuer, mindestTagOffen } from "../../server/lib/isteinfrieren.mjs";
+import { sollStunden } from "./fachlogik.js";
 import { istArchiviert } from "./dienstart-archiv.js";
 
 
@@ -32,19 +32,8 @@ export const SELBSTPLAN_STATUS = {
     text: "In den Plan übernommen." },
 };
 
-/**
- * Reicht die Ruhezeit zwischen zwei Diensten an aufeinanderfolgenden Tagen?
- * Nutzt dasselbe Zeitfenster wie die Prüfung — sonst würden Selbstplanung
- * und Prüfung zu verschiedenen Ergebnissen kommen.
- */
-export function ruhezeitVerletzt(m, davor, danach, datumDavor) {
-  const d1 = datumDavor || heute();
-  const d2 = addDays(d1, 1);
-  const [, ende1] = fenster(d1, davor);
-  const [start2] = fenster(d2, danach);
-  const ruhe = (start2 - ende1) / 60;
-  return ruhe < ruhezeitWirksam((m.einstellungen || {}).ruhezeit);   // nie unter 11 h (regelwerk.mjs)
-}
+/* Ruhezeit und die sperrenden Regeln stehen in server/lib/selbstplanung-sperre.mjs: Der Server prüft mit derselben Funktion. */
+export { ruhezeitVerletzt };
 
 /**
  * Darf für diesen Monat eine Runde geöffnet werden? null oder die Meldung (W9-B5, 2026-12-03).
@@ -60,6 +49,24 @@ export function rundeSperre(m, monat) {
   return `Für ${name} gab es schon eine Runde (${stand}). Eine zweite Runde für denselben Monat ist nicht vorgesehen — `
     + "einzelne Dienste kannst du über „Offene Schichten“ ausschreiben.";
 }
+
+/** RB-P217 (Review #530 H-1): Soll eines Dienstes an einem Tag für die Selbstplanung. `mindestFuer` liefert bei
+    unvollständigem `mindest` (Altdaten, Tagesfeld fehlt) NaN; hier zählt ein nicht festgelegter Bedarf als 0
+    (kein Deckel, nichts „offen“), nie als NaN. Gemeldet wird er über `bedarfOffen` in der Lage der Runde — es
+    wird kein Ersatzwert erfunden, und die Besetzungsrechnung des Servers bleibt unverändert (P2-17 offen). */
+function sollTag(m, da, datum) {
+  const n = mindestFuer(m, da, datum);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+/**
+ * Die andere Dienstart, mit der die Person an dem Tag des Eintrags ausdrücklich eingeteilt ist (Einspringen, Tausch,
+ * Planung), sonst null. Die Übernahme überschreibt das nicht; der Warndialog zeigt es vorher.
+ */
+export const belegtDurch = (m, e) => {
+  const w = (m.abweichungen || {})[`${e.personId}|${e.datum}`];
+  return w && w !== e.dienstId ? m.dienstarten.find((x) => x.id === w) || null : null;
+};
 
 /** Die laufende Selbstplanungsrunde, falls es eine gibt. */
 export const laufendeRunde = (m) =>
@@ -104,73 +111,18 @@ export function selbstplanStand(m, runde, personId) {
 
 /**
  * Darf sich diese Person an diesem Tag für diesen Dienst eintragen?
- * Prüft dieselben Regeln wie die Ersatzsuche — plus die Grenzen der Runde.
+ * Sperren und Regelhinweise kommen aus selbstEintragPruefen (Browser und Server); dazu die Hinweise der Runde.
  */
 export function darfSelbstEintragen(m, runde, personId, datum, dienstId) {
-  const p = m.personen.find((x) => x.id === personId);
-  if (!p) return { darf: false, grund: "Person unbekannt" };
-  /* W189 (F31 a): keine neue Einteilung mit einer archivierten Dienstart. */
-  if (istArchiviert((m.dienstarten || []).find((d) => d && d.id === dienstId))) return { darf: false, grund: "die Dienstart ist archiviert" };
-  if (!runde || runde.status !== "offen")
-    return { darf: false, grund: "die Runde läuft nicht" };
-  if (datum.slice(0, 7) !== runde.monat)
-    return { darf: false, grund: "liegt außerhalb des Planungsmonats" };
-  if (!imDienst(p, datum)) return { darf: false, grund: "an diesem Tag nicht beschäftigt" };
-
-  const schon = (runde.eintraege || []).find((e) =>
-    e.personId === personId && e.datum === datum);
-  if (schon) return { darf: false, grund: "an diesem Tag schon eingetragen" };
-
-  const da = m.dienstarten.find((x) => x.id === dienstId);
-  if (!da) return { darf: false, grund: "Dienstart unbekannt" };
-
-  /* Seit E-19 hindert keine Regel die Eintragung. Was dagegen spricht,
-     wird als Hinweis mitgegeben; die Person darf sich trotzdem eintragen,
-     und die Planung entscheidet bei der Übernahme mit dem Warndialog. */
-  const hinweise = [];
-
-  /* Ruhezeit gegen die eigenen bisherigen Eintragungen prüfen — nicht nur
-     gegen den bestehenden Plan. Sonst trägt sich jemand Nacht und Früh
-     hintereinander ein, ohne es zu merken. */
-  const eigene = (runde.eintraege || []).filter((e) => e.personId === personId);
-  const vortag = eigene.find((e) => e.datum === addDays(datum, -1));
-  if (vortag) {
-    const dv = m.dienstarten.find((x) => x.id === vortag.dienstId);
-    if (dv && ruhezeitVerletzt(m, dv, da, addDays(datum, -1)))
-      hinweise.push("zu wenig Ruhezeit nach dem Vortag");
-  }
-  const folgetag = eigene.find((e) => e.datum === addDays(datum, 1));
-  if (folgetag) {
-    const df = m.dienstarten.find((x) => x.id === folgetag.dienstId);
-    if (df && ruhezeitVerletzt(m, da, df, datum))
-      hinweise.push("zu wenig Ruhezeit vor dem Folgetag");
-  }
-
-  /* Unter 11 Stunden zu den eigenen Eintragungen sperrt (SPERR_REGELN.ruhezeitGesetz,
-     Review H1): Bei der Übernahme wird gegen den Plan geprüft, nicht gegen die
-     übrigen Eintragungen derselben Runde. */
-  const ruheGesetz = (dA, daA, daB) => {
-    const [, aEnde] = fenster(dA, daA);
-    const [bStart] = fenster(addDays(dA, 1), daB);
-    return ruhezeitStufe((bStart - aEnde) / 60, m.einstellungen.ruhezeit) === "recht";
-  };
-  const dvG = vortag && m.dienstarten.find((x) => x.id === vortag.dienstId);
-  const dfG = folgetag && m.dienstarten.find((x) => x.id === folgetag.dienstId);
-  if (sperrtArt("ruhezeitGesetz") && ((dvG && ruheGesetz(addDays(datum, -1), dvG, da)) || (dfG && ruheGesetz(datum, da, dfG))))
-    return { darf: false, grund: "weniger als 11 Stunden Ruhezeit zu deiner anderen Eintragung (§ 5 ArbZG)" };
-
-  /* Abwesenheit, Qualifikationen, Ruhezeit zum Plan — dieselbe Prüfung wie
-     sonst. Ein sperrender Befund (SPERR_REGELN) hindert die Eintragung. */
-  const bef = hindernisBefunde(m, p, datum, da);
-  const sperre = bef.find((b) => b.sperrt);
-  if (sperre) return { darf: false, grund: sperre.text };
-  hinweise.push(...bef.map((b) => b.text));
+  const pruef = selbstEintragPruefen(m, runde, personId, datum, dienstId);
+  if (pruef.grund !== null) return { darf: false, grund: pruef.grund };
+  const { da, hinweise } = pruef;
 
   /* Ist der Dienst schon voll? Über die Mindestbesetzung hinaus soll sich
      niemand eintragen, ohne es zu wissen. */
   const drin = (runde.eintraege || []).filter((e) =>
     e.datum === datum && e.dienstId === dienstId).length;
-  const soll = mindestFuer(m, da, datum);
+  const soll = sollTag(m, da, datum);
   if (runde.deckelung !== false && soll > 0 && drin >= soll)
     hinweise.push("dieser Dienst ist bereits gedeckt");
 
@@ -194,9 +146,11 @@ export function selbstplanLage(m, runde) {
     const dienste = m.dienstarten.filter((da) => !da.posten && !istArchiviert(da)).map((da) => {
       const drin = (runde.eintraege || []).filter((e) =>
         e.datum === d && e.dienstId === da.id).length;
-      const soll = mindestFuer(m, da, d);
+      const soll = sollTag(m, da, d);
       return { dienst: da, drin, soll, fehlt: Math.max(0, soll - drin),
-        gedeckt: soll > 0 && drin >= soll };
+        gedeckt: soll > 0 && drin >= soll,
+        /* RB-P217: Bedarf an diesem Tag nicht festgelegt — rein zur Kennzeichnung, ändert keine Zahl. */
+        bedarfOffen: mindestTagOffen(m, da, d) };
     });
     out.push({ datum: d, dienste,
       offen: dienste.reduce((s, x) => s + x.fehlt, 0) });

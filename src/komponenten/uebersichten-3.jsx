@@ -13,6 +13,7 @@
 import { Icon } from "../gestalt/icons.jsx";
 import { Seg } from "../ui/bausteine.jsx";
 import { fKurz, DOW } from "../lib/datum.js";
+import { zweiterZeiten } from "../lib/format.js";
 import { abwArt } from "../lib/fachlogik.js";
 import { addDays, dow, pad } from "../regelwerk.js";
 import { lesbar } from "../ui/thema.js";
@@ -116,9 +117,9 @@ export function ZeitachseWoche({ zeilen, heuteD, jetztMin, oeffneTag, aus }) {
                   <button key={t.key} type="button"
                     className={`uv-za-band${t.ton ? ` ${t.ton}` : ""}${t.fortsetzung ? " weiter" : ""}`}
                     style={{ left: pct(t.von), width: pct(t.bis - t.von), top: t.lage * LAGE_H, "--f": t.da.farbe,
-                      color: lesbar(t.da.farbe) }}
-                    aria-label={`${t.text ? `${t.text} · ` : ""}${t.da.name} ${t.da.start}–${t.da.ende}${t.fortsetzung ? " (vom Vortag)" : ""} · ${fKurz(z.datum)} öffnen`}
-                    title={`${t.da.name} ${t.da.start}–${t.da.ende}`}
+                      color: lesbar(t.da.farbe, 6) }}
+                    aria-label={`${t.text ? `${t.text} · ` : ""}${t.da.name} ${t.da.start}–${t.da.ende}${zweiterZeiten(t.da)}${t.fortsetzung ? " (vom Vortag)" : ""} · ${fKurz(z.datum)} öffnen`}
+                    title={`${t.da.name} ${t.da.start}–${t.da.ende}${zweiterZeiten(t.da)}`}
                     onClick={() => oeffneTag(z.datum)}>{t.text}</button>))}
                 {heute && zeigtJetzt && <span className="uv-za-jetzt" style={{ left: pct(jetztMin) }} />}
               </div>
@@ -182,7 +183,7 @@ export function PlanWoche({ m, woche, heuteD, blaettern, waehle, fest }) {
             <span className="datum"><small>{DOW[dow(x.datum)]}</small><b>{Number(x.datum.slice(8))}</b></span>
             {da ? (<>
               <span className="uv-pw-dienst" style={{ "--f": da.farbe, color: lesbar(da.farbe) }}>{da.name}</span>
-              <span className="uv-leise">{da.start}–{da.ende}{da.ort ? ` · ${da.ort}` : ""}</span>
+              <span className="uv-leise">{da.start}–{da.ende}{zweiterZeiten(da)}{da.ort ? ` · ${da.ort}` : ""}</span>
             </>) : <span className="uv-leise">{x.abwesenheit ? abwArt(x.abwesenheit.art).label
               : x.t && x.t.quelle === "entwurf" ? "noch nicht veröffentlicht" : "frei"}</span>}
             {da && fest(x.datum) && <span className="uv-pill still">{FEST_EINGEPLANT_TEXT}</span>}

@@ -15,7 +15,7 @@ import * as SP from "../speicher.js";
 import { Btn, Card, CardHead, Lab, Pill, Sel } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
-import { fDatum } from "../lib/datum.js";
+import { fDatum, zeitpunktText } from "../lib/datum.js";
 import { ROLLENBEZEICHNUNG } from "../lib/rollen.js";
 
 const ART = { ohnePerson: "ohne Person", platzhalter: "Platzhalterperson" };
@@ -94,7 +94,7 @@ function BrVorbereitung({ v, einheiten, api, nachher }) {
     <Card data-br-vorbereitung>
       <CardHead right={<Lab>{v.offen ? `${v.offen} offen` : "nichts offen"}</Lab>}>Zuständigkeiten der Vertretung vorbereiten</CardHead>
       <p className="leise">
-        Hier legen Sie vorab fest, für welche Einheit ein Betriebsratszugang ohne Person zuständig sein soll. Die Vorbereitung
+        Hier legst du vorab fest, für welche Einheit ein Betriebsratszugang ohne Person zuständig sein soll. Die Vorbereitung
         ändert heute weder Rechte noch Sicht. Wirken kann sie erst, wenn die Begrenzung gesondert freigegeben und die Festlegung
         ausdrücklich übernommen wird. Zum Speichern muss die Anmeldung frisch sein.</p>
       <table className="raster raster-stapel" aria-label="Betriebsratszugänge ohne Person">
@@ -136,6 +136,68 @@ function BrVorbereitung({ v, einheiten, api, nachher }) {
     </Card>);
 }
 
+/* E7W-LISTE: Liste der Benennungen der Vertretung für die Leitung — nur lesend, nur wenn der Server `vertretungListe` kennzeichnet
+   (CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG samt Verlustweg, Vorgabe aus). Zeigt Stand und Zeiten; keine Codes, keine Personen,
+   kein Rückrufweg (so liefert sie der Server). Benennen, Widersprechen und Gegenzeichnen bleiben bei ihren Wegen. Ohne Inline-Stile (W109).
+   `vorgabe`: ein schon geladener Stand (Prüfung des Renderns; sonst lädt die Karte selbst). */
+export const BENENNUNG_STAND = {
+  "wartet-auf-rueckruf": ["wartet auf verifizierten Rückruf", "warn"],
+  "wartet-auf-gegenzeichnung": ["wartet auf Gegenzeichnung", "warn"],
+  "wartet-auf-frist": ["Wartefrist läuft", "warn"],
+  wirksam: ["wirksam", "ok"],
+  widersprochen: ["widersprochen", "neutral"],
+  verfallen: ["verfallen", "neutral"],
+  ungueltig: ["nicht mehr gültig", "danger"],
+};
+const benennungZeit = (iso) => (iso ? zeitpunktText(iso) : "—");
+
+export function VertretungBenennungen({ api = SP, vorgabe = null }) {
+  const [liste, setListe] = useState(vorgabe);
+  const [fehler, setFehler] = useState(null);
+  const [aus, setAus] = useState(false);
+  useEffect(() => {
+    if (vorgabe) return undefined;
+    let weg = false;
+    (async () => {
+      try { const d = await api.vertretungListe(); if (!weg) { setListe(Array.isArray(d && d.benennungen) ? d.benennungen : []); setFehler(null); } }
+      catch (e) {
+        if (weg) return;
+        if (e && (e.status === 401 || e.status === 403 || e.status === 404)) setAus(true);
+        else setFehler(String((e && e.message) || e));
+      }
+    })();
+    return () => { weg = true; };
+  }, [api, vorgabe]);
+  if (aus) return null;
+  return (
+    <Card data-vertretung-liste>
+      <CardHead right={<Lab>{liste ? `${liste.length} benannt` : "…"}</Lab>}>Benennungen der Vertretung</CardHead>
+      <p className="leise">
+        Hier siehst du, welche Vertretungen für deinen Betrieb benannt wurden und wie weit sie sind. Die Liste ist nur zum Lesen;
+        sie zeigt weder Zugangscodes noch Personen. Ein Widerspruch ohne Kennung trifft alle Benennungen des Betriebs.</p>
+      {!liste && !fehler && <p role="status" className="leise">Wird geladen …</p>}
+      {liste && !liste.length && <p className="leise">Für diesen Betrieb ist keine Vertretung benannt.</p>}
+      {liste && liste.length > 0 && (
+        <table className="raster raster-stapel" aria-label="Benennungen der Vertretung">
+          <thead><tr><th scope="col">Kennung</th><th scope="col">Stand</th><th scope="col">Benannt</th><th scope="col">Frühestens wirksam</th><th scope="col">Widersprochen</th></tr></thead>
+          <tbody>
+            {liste.map((b) => {
+              const [text, ton] = BENENNUNG_STAND[b.stand] || [String(b.stand), "warn"];
+              return (
+                <tr key={b.id} data-benennung={b.id}>
+                  <td data-label="Kennung">{b.id}{b.vonMir ? " (von dir benannt)" : ""}</td>
+                  <td data-label="Stand"><Pill size="sm" tone={ton}>{text}</Pill></td>
+                  <td data-label="Benannt">{benennungZeit(b.benannt)}</td>
+                  <td data-label="Frühestens wirksam">{benennungZeit(b.wirksamFruehestens)}</td>
+                  <td data-label="Widersprochen">{benennungZeit(b.widersprochen)}</td>
+                </tr>);
+            })}
+          </tbody>
+        </table>)}
+      {fehler && <p role="alert" className="leise">{fehler}</p>}
+    </Card>);
+}
+
 /** Bestehende Einladungsmaske ansteuern (Karte „Zugang einladen“ derselben Seite). */
 const zurEinladung = (doc = typeof document !== "undefined" ? document : null) => {
   const feld = doc && doc.querySelector('[aria-label="Person für die Einladung"]');
@@ -172,7 +234,8 @@ export function ZugangsUebergang({ sitz, api = SP, oeffnePerson, vorgabe = null 
   const v = stand && stand.vertretung;
   const vorbereitung = v && Array.isArray(v.zugaenge) && v.zugaenge.length
     ? <BrVorbereitung v={v} einheiten={einheiten} api={api} nachher={laden} /> : null;
-  const brKarten = br || vorbereitung ? <>{br}{vorbereitung}</> : null;
+  const benennungen = stand && stand.vertretungListe === true ? <VertretungBenennungen api={api} /> : null;
+  const brKarten = br || vorbereitung || benennungen ? <>{br}{vorbereitung}{benennungen}</> : null;
   if (!stand || !stand.uebergang || !Array.isArray(stand.codes) || !stand.codes.length) return brKarten;
   const u = stand.uebergang;
   const personen = (sitz && sitz.mandant && Array.isArray(sitz.mandant.personen)) ? sitz.mandant.personen : [];

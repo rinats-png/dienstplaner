@@ -58,11 +58,11 @@ export const VERBESSERN_TEXTE = Object.freeze({
   ablehnenHinweis: "Die Ablehnung wird protokolliert (ohne Namen und Gründe). Der Plan bleibt unverändert.",
   /* W67 (R13): Weg „eigenen Plan trotzdem übernehmen“ (Plan-Warnen Abschn. 4.3): Freigabe über die Bestätigungsfrage mit Sammelbestätigung. */
   trotzdem: "Eigenen Plan trotzdem übernehmen: „Alle ablehnen“ wählen und den Plan wie gewohnt freigeben. "
-    + "Offene Befunde bestätigen Sie dort im Warndialog, auf Wunsch gesammelt; ein Grund ist freiwillig. Die Freigabe ist immer möglich.",
+    + "Offene Befunde bestätigst du dort im Warndialog, auf Wunsch gesammelt; ein Grund ist freiwillig. Die Freigabe ist immer möglich.",
   /* Ziel der Übernahme (WP-I9 PR-C; Entwurfsmodell, WP-23 Option C): kommt vom Server (`ziel`), nie aus einer Annahme der Oberfläche. Konservativ gilt immer: nichts wird
      automatisch veröffentlicht, niemand wird benachrichtigt; die Veröffentlichung ist ein eigener, ausdrücklicher Schritt der Leitung oder Planung. */
   zielEntwurf: "Ziel der Übernahme: der Entwurf dieses Monats. Der veröffentlichte Plan bleibt unverändert, Beschäftigte sehen davon nichts, und es wird nichts automatisch "
-    + "veröffentlicht. Veröffentlichen können Sie den Entwurf später selbst im Monatsplan unter „Veröffentlichen …“.",
+    + "veröffentlicht. Veröffentlichen kannst du den Entwurf später selbst im Monatsplan unter „Veröffentlichen …“.",
   zielPlan: "Ziel der Übernahme: der Plan dieses Monats, soweit Beschäftigte ihn noch nicht sehen (das prüft der Server). Es wird nichts automatisch veröffentlicht.",
   bestaetigenHinweisEntwurf: "Mit der Bestätigung werden genau diese Änderungen in den Entwurf eingetragen. Veröffentlicht wird nichts, Beschäftigte werden nicht benachrichtigt. "
     + "Bis zum genannten Datum lässt sich die Übernahme zurücknehmen, solange der Entwurf nicht veröffentlicht wurde.",

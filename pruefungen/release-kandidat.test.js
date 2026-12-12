@@ -606,9 +606,14 @@ describe("Aussagen zu CI-Auslösern (an Texte und Workflows gebunden)", () => {
       if (f !== "deploy.yml") expect(text, f).not.toMatch(/push:\s*true|packages:\s*write/);
     }
     // reguläre Trigger, die ein Push auf release/rc-* trifft
-    for (const f of ["pruefung.yml", "sicherheit.yml", "lieferkette.yml", "betrieb-deploy.yml"]) {
-      expect(triggerblock(lies(".github/workflows/" + f)), f).toMatch(/push:\s*\n\s*branches:\s*\["\*\*"\]/);
+    // N-13 (06.12.2026): pruefung, sicherheit, lieferkette laufen per push nur auf langlebigen Zweigen; ein release/rc-* bekommt seine Prüfung über den
+    // Entwurfs-PR nach main (pull_request), nicht über push. betrieb-deploy.yml bleibt unverändert auf allen Zweigen.
+    for (const f of ["pruefung.yml", "sicherheit.yml", "lieferkette.yml"]) {
+      const t = triggerblock(lies(".github/workflows/" + f));
+      expect(t, f).toMatch(/push:\s*\n\s*branches:\s*\["main", "integration\/\*\*", "acc45\/\*\*"\]/);
+      expect(t, f + " braucht pull_request für den Entwurfs-PR").toMatch(/^  pull_request:/m);
     }
+    expect(triggerblock(lies(".github/workflows/betrieb-deploy.yml")), "betrieb-deploy.yml").toMatch(/push:\s*\n\s*branches:\s*\["\*\*"\]/);
   });
 });
 

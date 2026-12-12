@@ -40,16 +40,66 @@ export const NICHT_BOOLESCHE_SCHALTER = Object.freeze({
   CENTRIC_PROBECONTAINER: "genau ja (sonst aus)",
   CENTRIC_ZUSTELL_SPERREN_AUFHEBEN: "ja (getrimmt, Kleinschreibung; sonst aus)",
   CENTRIC_KETTE_AUS: "genau 1 schaltet die Kette ab (sonst an)",
+  CENTRIC_ZEITMODELL: "genau 2 (ohne Leerzeichen; sonst Zeitmodell 1, Vorgabe aus)",
   CENTRIC_AUFRAEUMEN: "an | aus (Vorgabe an; nur aus schaltet ab)",
   CENTRIC_UEBERWACHUNG: "an | aus (Vorgabe an; nur aus schaltet ab)",
   CENTRIC_ZUSTELL_TAKT: "an | aus (Vorgabe an; nur aus schaltet ab)",
   CENTRIC_ZWEIFAKTOR_PFLICHT: "genau 1 (getrimmt; sonst aus, in der Produktion immer an)",
   CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT: "genau 1 (getrimmt; sonst aus)",
   CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT: "genau 1 (getrimmt; sonst aus)",
+  CENTRIC_PUSH_ANMELDUNG_SPERRE: "unbelegt, leer oder false = erlaubt; jede andere Angabe sperrt neue Push-Anmeldungen (Vorgabe erlaubt)",
+  CENTRIC_PUSH_ZUSTELLUNG_SPERRE: "unbelegt, leer oder false = aktiv; jede andere Angabe sperrt die Push-Zustellung und neue Anmeldungen (Vorgabe aktiv)",
 });
 
 export const demoAn = () => process.env.CENTRIC_DEMO === "true";
+/* ABN-S2 S2-d: /gesund prüft zusätzlich „anmeldebremse“ (Warnung und Betreiberalarm, wenn die Gesamtgrenze der
+   Anmeldung mit Zugangscode abweist). Nur genau `true` (Vorgabe AUS: die Prüfung gibt es nicht). Keine Bremsgrenze ändert sich. */
+export const anmeldebremseAlarmAn = () => process.env.CENTRIC_ALARM_ANMELDEBREMSE === "true";
 export const teilwegAn = () => process.env.CENTRIC_TEILSPEICHERUNG === "true";
+/* ZEIT-B Stufe 1 (Plan § 6.4): Zeitmodell 2 für NEUE Stempel nur bei genau "2" (keine Trimmung, keine Kleinschreibung;
+   "1", "true", " 2", "2 ", leer = Modell 1). Gelesen bei jeder Anfrage. Ein Ende folgt dem Modell seines Beginns (R-S2),
+   nicht diesem Schalter. Vor dem Einschalten: Vorbedingungen in docs/acc45/RELEASE-UNFERTIG.json (zeitmodell-2). */
+export const zeitmodellZwei = () => process.env.CENTRIC_ZEITMODELL === "2";
+/* ZEIT-D (P2-38): technische Plausibilität der Gerätezeit im Stempelweg, nur bei genau `true` (Vorgabe AUS). Wirkt nur an
+   Stempeln mit Zeitmodell 2 (plaus ist Teil von zeitStart/zeitEnde); ohne Zeitmodell 2 bleibt der Stempelweg unverändert.
+   Nie eine Absage wegen der Zeit; neue Gründe markieren GERAETEZEIT_PRUEFEN (Ist-Zeit zur Prüfung). Vor dem Einschalten:
+   RELEASE-UNFERTIG.json (zeit-plausibilitaet), insbesondere Beteiligung der Vertretung (§ 87 Abs. 1 Nr. 6 BetrVG). */
+export const zeitPlausibilitaetAn = () => process.env.CENTRIC_ZEIT_PLAUSIBILITAET === "true";
+
+/* N08C-EINSAETZE (Betreiberentscheidung 2026-12-11, C+): interne zeitabschnittsbezogene Auswertung für die Leitung
+   (GET /api/einsatzauswertung, nur lesend). Nur genau "true"; Vorgabe aus (Weg nicht eingehängt). Ist-Zeit, Monatsabschluss
+   und Lohnexport bleiben unberührt. Vor dem Einschalten: Beteiligung der Vertretung (§ 87 Abs. 1 Nr. 6 BetrVG, fachlich
+   zu prüfen) und Betreiberfreigabe. */
+export const einsatzAuswertungAn = () => process.env.CENTRIC_EINSATZ_AUSWERTUNG === "true";
+
+/* WP-I19 Teil 3: Vorschau einer Altplan-Tabelle (POST /api/altplan-vorschau, server/funktionen/altplan.mjs), nur genau `true`
+   (Vorgabe AUS: den Weg gibt es nicht). Nur Leitung, nur lesen, keine Übernahme, kein Modell. */
+export const altplanVorschauAn = () => process.env.CENTRIC_ALTPLAN_VORSCHAU === "true";
+
+/* WP-I4: Plan-Probelauf einer internen Vorgabe (POST /api/vorgaben-probelauf, lib/vorgaben-probelauf.mjs), nur genau `true`
+   (Vorgabe AUS: den Weg gibt es nicht). Nur Leitung (org.edit), nur lesen, deterministisch, kein Modell. */
+export const vorgabenProbelaufAn = () => process.env.CENTRIC_VORGABEN_PROBELAUF === "true";
+
+/* WP-I7 Rest: Wunsch, Tausche und „nicht im Plan“ im Erfüllungsbericht des Planvorschlags, nur genau `true` (Vorgabe AUS:
+   Bericht wie bisher). Nur Zählwerte mit Mindestgruppe, kein neuer Weg, kein neues Recht. */
+export const berichtWunschAn = () => process.env.CENTRIC_BERICHT_WUNSCH === "true";
+
+/* WP-I29: Frühwarnungen, Abschluss-Prüfliste und Wochenbriefing ohne KI (POST /api/leitstand-hinweise,
+   lib/leitstand-hinweise.mjs), nur genau `true` (Vorgabe AUS: den Weg gibt es nicht). Nur lesen, nur Leitung/Planung. */
+export const leitstandHinweiseAn = () => process.env.CENTRIC_LEITSTAND_HINWEISE === "true";
+
+/* --------------------------------------------------------------------------
+   EINLADUNG: NACHWEISVERSUCHE OHNE INSTALLATIONSWEITE GESAMTGRENZE (ABN-A2-Folge, Rest R-A2-1R) — Vorgabe AUS
+
+   CENTRIC_EINLADUNG_NACHWEIS_OHNE_GESAMT  Aus (Vorgabe): Fehlversuche beim Nachweis (Zugangscode, Passwort, Code aus
+                 der App) zählen je Raum UND installationsweit (40 je 10 Minuten, `einladung-nachweis:gesamt`); die
+                 Gesamtgrenze kann von Leitungen aus mindestens vier Räumen gefüllt werden, dann wartet in anderen
+                 Betrieben das Ausstellen MIT Nachweis (bis 10 Minuten). An (nur genau `true`): die Gesamtgrenze entfällt,
+                 der Rateschutz je Raum (10 je 10 Minuten, Sperre 1800 s steigend, fail-closed) bleibt unverändert.
+                 Betreiberentscheidung nötig (Bewertung SICHERHEITSBEWERTUNG-ABN-A2-S2.md §8 Nr. 2, X1): eine Grenze entfällt.
+                 Gelesen bei jeder Anfrage.
+   -------------------------------------------------------------------------- */
+export const einladungNachweisOhneGesamt = () => process.env.CENTRIC_EINLADUNG_NACHWEIS_OHNE_GESAMT === "true";
 
 /* --------------------------------------------------------------------------
    BETRIEBSRAT-PAUSE DER INTELLIGENCE (WP-I16, Betreiberentscheidung P2-8 Variante A) — Vorgabe AUS
@@ -217,6 +267,20 @@ export const planNachtragAn = () => process.env.CENTRIC_PLAN_NACHTRAG === "true"
 export const bestandStromAn = () => process.env.CENTRIC_BESTAND_STROM === "true";
 
 /* --------------------------------------------------------------------------
+   LESEFENSTER (WP-48.8, docs/acc45/WP48-TEILSPEICHERUNG.md 2.5 und 7.13) — Vorgabe AUS
+
+   CENTRIC_BESTAND_FENSTER  GET /api/bestand?von=JJJJ-MM&bis=JJJJ-MM liefert den Kern und von den Monatsfeldern nur
+                 die Monate im Fenster (dazu `fenster` und die Versionen ALLER Segmente in `teile`);
+                 GET /api/bestand/monat/JJJJ-MM lädt einen Monat nach. Nur für Rollen, die den Teilweg nutzen, und nur
+                 zusammen mit CENTRIC_TEILSPEICHERUNG (sonst ist die Antwort der volle Bestand und trägt kein `fenster`).
+                 Der ETag einer Fensterantwort ist kein gültiger Voll-PUT-Stand (Endung „-fenster“).
+                 Aus: von und bis werden ignoriert, /api/bestand/monat/… antwortet wie jeder unbekannte Pfad (404);
+                 alles byte-gleich zum bisherigen Weg.
+   Nur genau `true` schaltet ein. Eingeschaltet wird erst nach Messung und Betreiberfreigabe.
+   -------------------------------------------------------------------------- */
+export const bestandFensterAn = () => process.env.CENTRIC_BESTAND_FENSTER === "true";
+
+/* --------------------------------------------------------------------------
    PERSONALIMPORT (IMP-1…IMP-4) — Vorgabe AUS
 
    CENTRIC_IMPORT_AKTIV  alle Wege /api/import/* (upload, analyse, vorschau,
@@ -230,6 +294,19 @@ export const bestandStromAn = () => process.env.CENTRIC_BESTAND_STROM === "true"
    Nur genau `true` schaltet ein; „TRUE", „1", „yes", „true " und alles andere bleiben aus.
    -------------------------------------------------------------------------- */
 export const importAn = () => process.env.CENTRIC_IMPORT_AKTIV === "true";
+
+/* --------------------------------------------------------------------------
+   ANALYSE HISTORISCHER DIENSTPLÄNE (IMP-7) — Vorgabe AUS
+
+   CENTRIC_IMPORT_PLANMUSTER  Importart `planhistorie` in /api/import (nur zusammen mit
+                 CENTRIC_IMPORT_AKTIV): Eine Tabelle Personalnummer | Datum | Dienst wird
+                 hochgeladen und auf wiederkehrende Muster (Zykluslängen, Modellkandidaten)
+                 ausgewertet. Rein lesend: nichts wird gespeichert, kein Plan verändert, die
+                 Übernahme antwortet 422. Aus: die Art ist unbekannt (400 ART_UNBEKANNT), ein
+                 offener Vorgang dieser Art antwortet 404. Gelesen wird bei jeder Anfrage.
+   Nur genau `true` schaltet ein.
+   -------------------------------------------------------------------------- */
+export const planmusterAn = () => process.env.CENTRIC_IMPORT_PLANMUSTER === "true";
 
 /* --------------------------------------------------------------------------
    HILFE-ASSISTENT (WP-I23, F9) — Vorgabe AUS

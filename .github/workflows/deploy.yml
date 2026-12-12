@@ -1,30 +1,8 @@
-# Auslieferung als Container (WP-31).
+# Bild bauen und nach GHCR laden (WP-31). Nur von Hand (workflow_dispatch) und nur von main.
 #
-# Zwei getrennte Teile, beide nur von Hand (workflow_dispatch):
-#
-#   bild  baut das Bild, prüft es mit der Rechteprüfung gegen den laufenden
-#         Container und lädt es nach GHCR (Eingabe „bauen“, Vorgabe an).
-#   vps   liefert einen DIGEST aus — nie ein Kennzeichen, nie latest —, nur
-#         nach Freigabe in der GitHub-Umgebung „produktion“. Auf dem VPS
-#         läuft deploy/deploy.sh als Forced Command: Freigabeliste, Sperre,
-#         Pull nur dieses Digests, Sicherung, Wechsel, healthy, Smoke,
-#         Manifestabgleich, bei Fehler R0 (abschalten.sh) oder — nur auf
-#         ausdrücklichen Wunsch — Rücksprung auf „vorherig“.
-#
-# Sperrvermerk WP-03 — Stand WP-31: Die Bedingungen, unter denen der Job
-# `vps` gesperrt war (Kennzeichen statt Digest, Rollback auf ein beliebiges
-# voriges Kennzeichen, kein digest-pruefen.sh, kein R0), sind mit
-# deploy/deploy.sh behoben. Der Job ist TROTZDEM erst nutzbar, wenn der
-# Inhaber
-#   - die Umgebung „produktion“ mit Pflicht-Prüfer anlegt,
-#   - dort DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY und DEPLOY_KNOWN_HOSTS
-#     hinterlegt,
-#   - deploy.sh, deploy-smoke.mjs, deploy-abgleich.mjs auf den VPS kopiert
-#     und die Forced-Command-Zeile einträgt,
-#   - CENTRIC_VERTRAUTE_PROXYS in der Produktions-.env setzt.
-# Bis dahin gilt BEREITSTELLUNG.md Schritt 3 (von Hand, per Digest).
-# Anleitung: docs/DEPLOY-AUTOMATISIERUNG.md. Nichts davon legt dieser
-# Workflow an.
+# Dieser Workflow liefert NICHTS aus. Der frühere Job `vps` (Digest per SSH auf den VPS) ist entfernt
+# (E-DEPLOY-1a): Auf den VPS führt nur noch der Weg über das Tor (tor/) mit Freigabe des Betreibers.
+# deploy/deploy.sh bleibt für Registry-Bilder von Hand (BEREITSTELLUNG.md Schritt 3).
 name: Auslieferung
 
 on:
@@ -34,25 +12,7 @@ on:
         description: "Bild bauen, prüfen und nach GHCR laden?"
         type: boolean
         default: true
-      ausliefern:
-        description: "Einen freigegebenen Digest auf den VPS ausliefern? (braucht Freigabe in der Umgebung produktion)"
-        type: boolean
-        default: false
-      digest:
-        description: "Digest aus FREIGEGEBENE-IMAGES.md (sha256:<64 hex>), kein Tag"
-        type: string
-        default: ""
-      bei_fehler:
-        description: "Bei Fehler: r0 = Dienst anhalten (Standard); ruecksprung = auf vorherig, sonst R0"
-        type: choice
-        options: ["r0", "ruecksprung"]
-        default: "r0"
-      trocken:
-        description: "Nur Trockenlauf auf dem VPS (prüft und zeigt den Plan, ändert nichts)"
-        type: boolean
-        default: false
-  # Bewusst KEIN push-Auslöser: Ausgeliefert wird nur ein abgenommener
-  # Digest, nach menschlicher Freigabe.
+  # Bewusst KEIN push-Auslöser: ein Bild entsteht nur auf ausdrücklichen Start.
 
 # Vorgabe für alle Jobs: nur lesen. Schreibrechte bekommt nur `bild` (GHCR).
 permissions:
@@ -66,10 +26,7 @@ env:
 jobs:
   # -------------------------------------------------------------------
   # 0. Das volle Gate — dieselben Workflows, die bei jedem Push laufen.
-  #    Schlägt einer fehl, entsteht kein Bild, geht nichts nach GHCR und
-  #    läuft kein Schritt auf den VPS. Es gibt keinen Weg um das Gate:
-  #    `bild` und `vps` hängen beide daran (`vps` nicht an `bild` — er
-  #    liefert einen abgenommenen Digest aus, nicht das eben gebaute Bild).
+  #    Schlägt einer fehl, entsteht kein Bild und geht nichts nach GHCR.
   # -------------------------------------------------------------------
   pruefung:
     uses: ./.github/workflows/pruefung.yml
@@ -82,7 +39,8 @@ jobs:
   # -------------------------------------------------------------------
   bild:
     needs: [pruefung, sicherheit]
-    if: ${{ inputs.bauen }}
+    # Nur von main: kein Bild mit Paket-Schreibrecht aus einem beliebigen Zweig.
+    if: ${{ inputs.bauen && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       packages: write
@@ -177,75 +135,3 @@ jobs:
             VITE_ANWENDUNG_URL=${{ env.VITE_ANWENDUNG_URL }}
             VITE_KONTAKT_MAIL=${{ env.VITE_KONTAKT_MAIL }}
           cache-from: type=gha
-
-  # -------------------------------------------------------------------
-  # 2. Auf den VPS (WP-31) — nur mit Freigabe in der GitHub-Umgebung
-  #    „produktion“ und nur per Digest aus FREIGEGEBENE-IMAGES.md.
-  #
-  #    Unabhängig vom Bau: ausgeliefert wird nicht das eben gebaute Bild,
-  #    sondern ein Digest, der abgenommen und auf dem VPS in der
-  #    Freigabeliste als aktiv (oder vorherig) steht. deploy.sh prüft das
-  #    selbst noch einmal — dieser Job reicht nur den Digest durch.
-  #
-  #    Der SSH-Schlüssel darf auf dem VPS genau eines: deploy.sh --ssh
-  #    (Forced Command, docs/DEPLOY-AUTOMATISIERUNG.md). Was hier als Befehl
-  #    geschickt wird, prüft deploy.sh gegen eine feste Form; alles andere
-  #    wird abgewiesen.
-  #
-  #    Läuft nur, wenn (a) beim Start ausdrücklich angefordert, (b) die
-  #    Umgebung „produktion“ den Lauf freigibt (Pflicht-Prüfer in den
-  #    Repository-Einstellungen) und (c) DEPLOY_HOST dort gesetzt ist.
-  #    Nichts davon legt dieser Workflow selbst an.
-  # -------------------------------------------------------------------
-  vps:
-    needs: [pruefung, sicherheit]
-    # Nur von main (N2) — zusätzlich zur Einschränkung der Umgebung auf main.
-    if: ${{ inputs.ausliefern && github.ref == 'refs/heads/main' }}
-    permissions:
-      contents: read
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    environment: produktion
-    concurrency:
-      group: produktion
-      cancel-in-progress: false
-    env:
-      DIGEST: ${{ inputs.digest }}
-      BEI_FEHLER: ${{ inputs.bei_fehler }}
-      TROCKEN: ${{ inputs.trocken }}
-      DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
-      DEPLOY_USER: ${{ vars.DEPLOY_USER }}
-    steps:
-      - name: Eingaben prüfen (Digest, kein Tag)
-        run: |
-          set -euo pipefail
-          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::Eingabe digest ist kein Digest (sha256:<64 hex>); Tags sind nicht zulässig."; exit 1; }
-          [[ "$BEI_FEHLER" == "r0" || "$BEI_FEHLER" == "ruecksprung" ]] || { echo "::error::bei_fehler unbekannt"; exit 1; }
-          [[ -n "$DEPLOY_HOST" ]] || { echo "::error::Variable DEPLOY_HOST der Umgebung produktion fehlt"; exit 1; }
-          [[ -n "$DEPLOY_USER" ]] || { echo "::error::Variable DEPLOY_USER der Umgebung produktion fehlt"; exit 1; }
-
-      - name: SSH-Zugang (Schlüssel und festgelegter Host-Schlüssel)
-        env:
-          SCHLUESSEL: ${{ secrets.DEPLOY_SSH_KEY }}
-          HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
-        run: |
-          set -euo pipefail
-          [[ -n "$SCHLUESSEL" && -n "$HOSTS" ]] || { echo "::error::DEPLOY_SSH_KEY oder DEPLOY_KNOWN_HOSTS fehlt"; exit 1; }
-          install -d -m 700 ~/.ssh
-          printf '%s\n' "$SCHLUESSEL" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
-          printf '%s\n' "$HOSTS" > ~/.ssh/known_hosts && chmod 600 ~/.ssh/known_hosts
-
-      - name: deploy.sh auf dem VPS (Forced Command)
-        run: |
-          set -euo pipefail
-          befehl="deploy $DIGEST"
-          [[ "$TROCKEN" == "true" ]] && befehl="$befehl --trocken"
-          befehl="$befehl --bei-fehler=$BEI_FEHLER"
-          echo "Befehl: $befehl"
-          ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
-            -o UserKnownHostsFile=~/.ssh/known_hosts -o BatchMode=yes \
-            "$DEPLOY_USER@$DEPLOY_HOST" "$befehl"
-
-      - name: Schlüssel entfernen
-        if: always()
-        run: rm -f ~/.ssh/deploy

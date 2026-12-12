@@ -1,5 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useRef, useEffect } from "react";
+import { useRef } from "react";
+import { useDialogFokus } from "../ui/dialogfokus.js";
+import { Btn } from "../ui/bausteine.jsx";
 
 /* ==========================================================================
    KONFLIKT
@@ -34,12 +36,9 @@ import { useRef, useEffect } from "react";
  */
 export function Fenster({ titel, breit = 520, onClose, children }) {
   const rahmen = useRef(null);
-  useEffect(() => {
-    const f = (e) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", f);
-    if (rahmen.current) rahmen.current.focus();
-    return () => window.removeEventListener("keydown", f);
-  }, [onClose]);
+  /* Fokus hinein, Tab bleibt darin, Escape schließt, Fokus zurück. Nur beim Öffnen: Ein neues onClose je Darstellung
+     darf den Fokus nicht aus einem Feld des Fensters zurück auf den Rahmen ziehen. */
+  useDialogFokus(rahmen, true, onClose, true);
 
   return (
     <div role="dialog" aria-modal="true" aria-label={titel}
@@ -52,4 +51,15 @@ export function Fenster({ titel, breit = 520, onClose, children }) {
         {children}
       </div>
     </div>);
+}
+
+/** Rückfrage über einem Blatt mit Eingaben (useVerwerfSchutz). Escape heißt „Weiter bearbeiten“. */
+export function VerwerfFrage({ onWeiter, onVerwerfen }) {
+  return (
+    <Fenster titel="Eingaben verwerfen?" breit={400} onClose={onWeiter}>
+      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: 10, padding: 24 }}>
+        <Btn kind="quiet" onClick={onWeiter}>Weiter bearbeiten</Btn>
+        <Btn kind="danger" onClick={onVerwerfen}>Verwerfen</Btn>
+      </div>
+    </Fenster>);
 }

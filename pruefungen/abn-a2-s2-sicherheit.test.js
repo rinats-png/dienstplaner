@@ -33,12 +33,13 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vites
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { rateverzoegerungVerkuerzen } from "./hilfen/rateverzoegerung.mjs";
 
 vi.setConfig({ testTimeout: 180000, hookTimeout: 120000 });
 
 const WIRT = "127.0.0.1:3000";
 const FENSTER_MS = 600 * 1000;
-let wurzel, laden, daten, einladung, kontoSchreiben, ablageSchluessel, B, SCH;
+let wurzel, laden, daten, einladung, kontoSchreiben, ablageSchluessel, B, SCH, GESUND;
 
 let nr = 0;
 /** Eine frische IPv4-Herkunft je Aufruf (die Herkunft ist hier nie Gegenstand, außer bei ABN-S2). */
@@ -117,6 +118,7 @@ beforeAll(async () => {
   ({ kontoSchreiben } = await import("../server/lib/konten.mjs"));
   ({ ablageSchluessel } = await import("../server/lib/codes.mjs"));
   B = await import("../server/lib/bestand.mjs");
+  GESUND = await import("../server/lib/gesund.mjs");
 });
 afterAll(async () => {
   vi.useRealTimers();
@@ -251,6 +253,14 @@ describe("ABN-A2: Einladungsbremse — Rollen ohne Rollenvergabe sperren niemand
 });
 
 describe("R-A2-1 behoben: Leitungen anderer Betriebe sperren weder Einladen noch Zurückziehen noch Betreiberwege", () => {
+  /* einladungen.mjs wartet 400 ms je falschem Nachweis; hier geht es um Zähler und Sperren (über 300 falsche Nachweise
+     nacheinander). Die übrigen Blöcke (gleichzeitige Anfragen, Anmeldeflut) laufen mit der echten Dauer. */
+  let verzoegerung;
+  beforeAll(() => { verzoegerung = rateverzoegerungVerkuerzen(400); });
+  afterAll(() => {
+    verzoegerung.ende();
+    expect(verzoegerung.anzahl, "die Verzögerung je falschem Nachweis (400 ms) wurde angefordert").toBeGreaterThan(0);
+  });
   /** Vier Räume mit je einer Leitung; `alt`: Anmeldung älter als fünf Minuten (Ausstellen verlangt dann einen Nachweis). */
   async function vierLeitungen(praefix) {
     const l = [];
@@ -356,6 +366,50 @@ describe("R-A2-1 behoben: Leitungen anderer Betriebe sperren weder Einladen noch
     neuesFenster();
     const danach = await einladen(o.alt.token, { personId: "z3", bestaetigung: nachweis(o.alt) });
     expect(danach.status, danach.roh).toBe(200);
+  });
+
+  it("A2-5i Schalter CENTRIC_EINLADUNG_NACHWEIS_OHNE_GESAMT=true: vier Leitungen mit je 10 falschen Nachweisen füllen keine installationsweite Grenze — fremde Leitung mit Nachweis 200; der Rateschutz je Raum bleibt (ab der 11. Anfrage wartet auch der richtige Nachweis)", async () => {
+    process.env.CENTRIC_EINLADUNG_NACHWEIS_OHNE_GESAMT = "true";
+    try {
+      const leit = await vierLeitungen("abn-r1-i");
+      const o = await opfer("abn-r1-i-opfer", "abn-r1-i-betreiber");
+      vi.setSystemTime(Date.now() + 6 * 60 * 1000);
+      for (const s of leit) {
+        const st = [];
+        for (let i = 0; i < 10; i++) {
+          st.push((await einladen(s.token, { personId: "z1",
+            bestaetigung: { zugangscode: `FALS-CHXX-${String(i).padStart(4, "0")}` } })).status);
+        }
+        expect(st).toEqual(Array(10).fill(403));
+        /* Je Raum unverändert: der 11. Aufruf löst die Sperre aus, auch der richtige Nachweis wartet (1800 s). */
+        expect((await einladen(s.token, { personId: "z1", bestaetigung: { zugangscode: "FALS-CHXX-9999" } })).status).toBe(429);
+        const richtig = await einladen(s.token, { personId: "z1", bestaetigung: nachweis(s) });
+        expect(richtig.status).toBe(429);
+        expect(Number(richtig.retryAfter)).toBeGreaterThan(1700);
+      }
+      const mit = await einladen(o.alt.token, { personId: "z1", bestaetigung: nachweis(o.alt) });
+      expect(mit.status, `fremde Leitung bleibt frei: ${mit.roh}`).toBe(200);
+      /* Der Schalter gilt nur bei genau `true`: "TRUE" und "1" lassen die Gesamtgrenze wirken (Gegenprobe unten). */
+    } finally { delete process.env.CENTRIC_EINLADUNG_NACHWEIS_OHNE_GESAMT; }
+  });
+
+  it("A2-5j Schalter nur bei genau `true`: \"TRUE\", \"1\", \"ja\" und leer lassen die Gesamtgrenze für Nachweise wirken (Vorgabe aus)", async () => {
+    for (const wert of ["TRUE", "1", "ja", "", " true"]) {
+      neuesFenster();
+      process.env.CENTRIC_EINLADUNG_NACHWEIS_OHNE_GESAMT = wert;
+      try {
+        const tag = `abn-r1-j${nr}`;
+        const leit = await vierLeitungen(tag);
+        const o = await opfer(`${tag}-opfer`, `${tag}-betreiber`);
+        vi.setSystemTime(Date.now() + 6 * 60 * 1000);
+        for (const s of leit) {
+          for (let i = 0; i < 10; i++)
+            await einladen(s.token, { personId: "z1", bestaetigung: { zugangscode: `FALS-CHXX-${String(i).padStart(4, "0")}` } });
+        }
+        const mit = await einladen(o.alt.token, { personId: "z1", bestaetigung: nachweis(o.alt) });
+        expect(mit.status, `Wert „${wert}“ darf den Schalter nicht einschalten`).toBe(429);
+      } finally { delete process.env.CENTRIC_EINLADUNG_NACHWEIS_OHNE_GESAMT; }
+    }
   });
 
   it("A2-5d: Zurückziehen zählt je Betrieb — die Sperre einer Leitung trifft eine andere nicht; Einladen und Zurückziehen teilen keinen Zähler mehr", async () => {
@@ -517,6 +571,40 @@ describe("ABN-S2: Anmeldeflut aus vielen Herkünften (vorbestehend) — Ist-Verh
     expect(st.some((x) => x.token)).toBe(false);
     expect((await anmelden(codeB)).status).toBe(200);
     expect((await anmelden(codeL)).status).toBe(200);
+  });
+
+  it("S2-d1: Alarm-Prüfung „anmeldebremse“ — ohne Schalter (auch „1“, „TRUE“) gibt es sie nicht, auch während der Flut", async () => {
+    await flut(Array.from({ length: 60 }, frischeIp), 9); // 60 × 8 > 400: sicher über der Gesamtgrenze
+    for (const wert of ["", "1", "TRUE"]) {
+      vi.stubEnv("CENTRIC_ALARM_ANMELDEBREMSE", wert);
+      const z = await GESUND.zustand({ frisch: true });
+      expect(Object.keys(z.pruefungen), wert).not.toContain("anmeldebremse");
+    }
+    vi.unstubAllEnvs();
+  });
+
+  it("S2-d2: mit Schalter — Flut über die Gesamtgrenze → Warnung (nie kritisch), Alarm nennt nur die Prüfung; nach 15 min wieder ok", async () => {
+    vi.stubEnv("CENTRIC_ALARM_ANMELDEBREMSE", "true");
+    expect((await GESUND.zustand({ frisch: true })).pruefungen.anmeldebremse.stufe).toBe("ok");
+    await flut(Array.from({ length: 60 }, frischeIp), 9); // 60 × 8 > 400: sicher über der Gesamtgrenze
+    const z = await GESUND.zustand({ frisch: true });
+    expect(z.pruefungen.anmeldebremse).toMatchObject({ stufe: "warnung", fensterMinuten: 15 });
+    expect(z.pruefungen.anmeldebremse.abweisungenGesamt).toBeGreaterThanOrEqual(1);
+    const gesendet = [];
+    const geber = GESUND.alarmGeber({ entprellungMs: 0, wiederholungMs: 3600000, senden: async (n) => gesendet.push(n) });
+    await geber.beobachten({ stufe: "warnung", pruefungen: { anmeldebremse: z.pruefungen.anmeldebremse } });
+    expect(gesendet.map((n) => [n.art, n.stufe, n.betroffen])).toEqual([["alarm", "warnung", ["anmeldebremse"]]]);
+    vi.setSystemTime(Date.now() + 15 * 60 * 1000 + 1000);
+    expect((await GESUND.zustand({ frisch: true })).pruefungen.anmeldebremse.stufe).toBe("ok");
+    vi.unstubAllEnvs();
+  });
+
+  it("S2-d3: mit Schalter — Abweisungen nur je Herkunft (eine Person, viele Fehlversuche) lösen nichts aus", async () => {
+    vi.stubEnv("CENTRIC_ALARM_ANMELDEBREMSE", "true");
+    const st = await flut([frischeIp()], 12);
+    expect(st.some((x) => x.status === 429)).toBe(true);
+    expect((await GESUND.zustand({ frisch: true })).pruefungen.anmeldebremse.stufe).toBe("ok");
+    vi.unstubAllEnvs();
   });
 
   it("S2-2 Stufe 1 (Befund S-2): 45 Herkünfte × 9 falsche Codes → Betreiber-Neuanmeldung 200 (ABN-S2-a) und Einlösen 200 (ABN-S2-b, eigene Art), Leitung mit gültigem Code und bestehende Sitzungen frei; Gegenprobe: falscher Code 429; kein Zugang, kein Orakel", async () => {

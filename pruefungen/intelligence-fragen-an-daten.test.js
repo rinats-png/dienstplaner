@@ -91,8 +91,8 @@ describe("Schalter, Freigabe, Sitzung", () => {
 });
 
 describe("Katalog: jede Abfrage, genaue Ausgabe (leitung)", () => {
-  it("der Katalog ist geschlossen: fünf Abfragen mit Kennung, Titel, Beispiel und Rollen", () => {
-    expect(FRAGEN_KATALOG.map((a) => a.id)).toEqual(["besetzung_tag", "frei_am_tag", "stundenkonto", "urlaub_uebersicht", "eigene_dienste"]);
+  it("der Katalog ist geschlossen: sechs Abfragen mit Kennung, Titel, Beispiel und Rollen", () => {
+    expect(FRAGEN_KATALOG.map((a) => a.id)).toEqual(["besetzung_tag", "frei_am_tag", "stundenkonto", "urlaub_uebersicht", "eigene_dienste", "qualifikation_ablauf"]);
     expect(Object.isFrozen(FRAGEN_KATALOG)).toBe(true);
     for (const a of FRAGEN_KATALOG) { expect(a.rollen.every((r) => ["leitung", "planer", "subplaner", "mitarbeiter"].includes(r))).toBe(true); expect(a.beispiel.length).toBeGreaterThan(5); }
   });
@@ -220,7 +220,7 @@ describe("Zuordnung der Frage (Stichwörter, kein Modell)", () => {
   it("eine Frage ohne passende Abfrage: Liste der erlaubten Abfragen der Rolle, keine Daten", async () => {
     const r = await frage("Wie wird das Wetter?", "planer");
     expect(r.status).toBe("keine_passende_abfrage");
-    expect(r.verfuegbareAbfragen.map((a) => a.id)).toEqual(["besetzung_tag", "frei_am_tag", "stundenkonto", "urlaub_uebersicht", "eigene_dienste"]);
+    expect(r.verfuegbareAbfragen.map((a) => a.id)).toEqual(["besetzung_tag", "frei_am_tag", "stundenkonto", "urlaub_uebersicht", "eigene_dienste", "qualifikation_ablauf"]);
     expect(r.antwort).toBeUndefined();
   });
   it("ungültiges Datum: parameter_ungueltig, nichts berechnet", async () => {
@@ -315,6 +315,20 @@ describe("Kein Anbieter ohne Gateway, nur die bereinigte Frage, nie ein Ergebnis
       for (const v of ["@", "0151", "lena", "brandt", "weberknecht", "Früh", "Spät", "soll", "\"ist\""]) expect(roh, v).not.toContain(v);
       expect(r.modell).toEqual({ status: "fertig", text: "Die Besetzung ist knapp.", kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: true } });
       expect(r.antwort.dienste.length).toBe(3);                   // die berechnete Antwort bleibt unverändert die Antwort
+    }
+  });
+  it("Klarname oder Geburtsdatum in der Frage: das Modell wird auch für den Erklärtext nicht gefragt (C-2); Planungsdaten sperren nicht", async () => {
+    for (const zusatz of ["für Lena Brandt", "Frau Weberknecht", "geboren 12.05.1984"]) {
+      const g = spion(FERTIG);
+      const r = await frage(`${FRAGEN.besetzung_tag} ${zusatz}`, "leitung", { gateway: g });
+      expect(g.ausfuehren, zusatz).not.toHaveBeenCalled();
+      expect(r.status, zusatz).toBe("ok");
+      expect(r.modell, zusatz).toEqual({ status: "nicht_verfuegbar", text: "nicht verfügbar" });
+    }
+    for (const datum of ["04.11.2026", "2026-11-04", "04.11."]) {
+      const g = spion(FERTIG);
+      await frage(`Wie ist die Besetzung am ${datum}?`, "leitung", { gateway: g });
+      expect(g.ausfuehren, datum).toHaveBeenCalledTimes(1);
     }
   });
   it("ohne Kennzeichnung, mit Fehler oder falscher Form: „nicht verfügbar“ — der Fehlertext (mit der Frage) verlässt das Modul nie", async () => {

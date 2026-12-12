@@ -23,6 +23,7 @@
 import { bestandFuerRolle } from "../../rechte.mjs";
 import { personTag } from "../../engine/plan.mjs";
 import { mitTagesdatum } from "../../engine/zeit.mjs";
+import { addDays } from "../../regelwerk.mjs";
 import { mitMerkmalen, pruefen } from "../../engine/befunde.mjs";
 import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
 import { betriebIndexAusSitzung } from "../alias.mjs";
@@ -46,6 +47,8 @@ const tagGueltig = (s) => typeof s === "string" && TAG.test(s) && new Date(`${s}
 const tageZwischen = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
 const gleich = (a, b) => a !== null && a !== undefined && b !== null && b !== undefined && String(a) === String(b);
 const EINGABE = () => new KiFehler("KI_EINGABE", "Anfrage ungültig.");
+/** Prüftage NACH dem Altplan: Ruhezeit und Dienste/Nächte in Folge melden den späteren Tag, auch wenn ihn der letzte Altplan-Tag auslöst. */
+const nachlauf = (e) => { const n = (x) => (Number.isInteger(x) && x > 0 ? Math.min(x, 31) : 0); return Math.max(2, n(e.maxFolge) + 1, n(e.maxNachtFolge) + 1); };
 const FREI_KUERZEL = new Set(["-", "–", "frei", "off"]);
 
 /** Strenge Prüfung der Zeilen; liefert normalisierte Zeilen mit Zeilennummer. Nichts davon wird ausgegeben, geloggt oder gespeichert. */
@@ -121,6 +124,25 @@ function personZu(z, idx) {
 }
 
 /**
+ * Einstufung je Zeile, nur Zeilennummern. „sicher“ nur: Person über die Personalnummer, mit heutigem Plan vergleichbar, keine
+ * Zeitabweichung, kein neuer Befund in der Nähe (Folgegrenzen: alle Zeilen der Person). Ohne rechenbare Prüfung ist nichts sicher.
+ * Abwesenheitszeilen werden nicht übernommen und deshalb nicht eingestuft.
+ */
+function einstufen(zeilen, brauchbar, diff, befunde, rechenbarOk, zeitAbweichung, verworfen) {
+  const nah = (a, b) => Math.abs(tageZwischen(a, b)) <= 1;
+  const betroffen = (z) => befunde.some((b) => (b.personId === null ? b.datum === z.datum
+    : b.personId === String(z.personId) && (b.art === "folge" || b.art === "nachtfolge" || nah(b.datum, z.datum))));
+  const status = new Map(diff.map((d) => [d.zeile, d.status]));
+  const sicher = [], bittePruefen = [];
+  for (const z of brauchbar) {
+    const ok = rechenbarOk && z.pnr && status.get(z.nr) !== "nicht_vergleichbar" && !zeitAbweichung.has(z.nr) && !betroffen(z);
+    (ok ? sicher : bittePruefen).push(z.nr);
+  }
+  const erkannt = new Set([...sicher, ...bittePruefen]);
+  return { sicher, bittePruefen, nichtErkannt: zeilen.map((z) => z.nr).filter((nr) => verworfen.has(nr) && !erkannt.has(nr)) };
+}
+
+/**
  * @param {{
  *   sitzung: { rolle: string, person: string, bestand: string, betrieb?: number|string },
  *   anfrage: { zeilen: { personalnummer?: string, vorname?: string, nachname?: string, name?: string, datum: string, kuerzel: string, beginn?: string, ende?: string }[] },
@@ -156,21 +178,21 @@ export async function altplanVorschau(o) {
   const unbekannt = new Map();
 
   /* 1) Zuordnung je Zeile. */
-  const zugeordnet = [];
+  const zugeordnet = [], verworfen = new Set(), zeitAbw = new Set();
   for (const zl of zeilen) {
     const k = kuerzelZu(zl.kuerzel, dIdx);
     if (k.art === "abwesenheit") { z.abwesenheit++; merke(bericht.zeilenAbwesenheit, zl.nr); continue; }
     if (k.art === "unbekannt") {
-      z.unbekanntKuerzel++;
+      z.unbekanntKuerzel++; verworfen.add(zl.nr);
       /* Nie der Text: nur ein stabiler, anonymer Index je verschiedenem Kürzel (nach erstem Auftreten) mit Zeilennummern. */
       if (!unbekannt.has(zl.kuerzel)) unbekannt.set(zl.kuerzel, { index: unbekannt.size + 1, anzahl: 0, zeilen: [] });
       const u = unbekannt.get(zl.kuerzel); u.anzahl++; if (u.zeilen.length < 50) u.zeilen.push(zl.nr);
       continue;
     }
-    if (k.art === "mehrdeutig") { z.mehrdeutigKuerzel++; merke(bericht.kuerzelMehrdeutig, zl.nr); continue; }
+    if (k.art === "mehrdeutig") { verworfen.add(zl.nr); z.mehrdeutigKuerzel++; merke(bericht.kuerzelMehrdeutig, zl.nr); continue; }
     const p = personZu(zl, pIdx);
-    if (p.art === "unbekannt") { z.unbekanntePerson++; merke(bericht.zeilenOhnePerson, zl.nr); continue; }
-    if (p.art === "mehrdeutig") { z.mehrdeutigePerson++; merke(bericht.zeilenPersonMehrdeutig, zl.nr); continue; }
+    if (p.art === "unbekannt") { verworfen.add(zl.nr); z.unbekanntePerson++; merke(bericht.zeilenOhnePerson, zl.nr); continue; }
+    if (p.art === "mehrdeutig") { verworfen.add(zl.nr); z.mehrdeutigePerson++; merke(bericht.zeilenPersonMehrdeutig, zl.nr); continue; }
     zugeordnet.push({ ...zl, personId: p.id, ziel: k.art === "frei" ? "-" : k.dienstId });
   }
 
@@ -183,7 +205,7 @@ export async function altplanVorschau(o) {
   }
   const brauchbar = [];
   for (const g of nachSchluessel.values()) {
-    if (g.length > 1) { z.doppelt += g.length; for (const x of g) merke(bericht.zeilenDoppelt, x.nr); } else brauchbar.push(g[0]);
+    if (g.length > 1) { z.doppelt += g.length; for (const x of g) { verworfen.add(x.nr); merke(bericht.zeilenDoppelt, x.nr); } } else brauchbar.push(g[0]);
   }
   brauchbar.sort((a, b) => a.nr - b.nr);
   z.zugeordnet = brauchbar.length;
@@ -192,7 +214,7 @@ export async function altplanVorschau(o) {
   /* 3) Zeitabweichung (Hinweis): Zeiten im Altplan weichen von der Dienstart ab; es wird nichts angepasst. */
   for (const zl of brauchbar) {
     const da = zl.ziel === "-" ? null : r.dienstarten.find((x) => gleich(x.id, zl.ziel));
-    if (da && ((zl.beginn && da.start && zl.beginn !== da.start) || (zl.ende && da.ende && zl.ende !== da.ende))) merke(bericht.zeitAbweichung, zl.nr);
+    if (da && ((zl.beginn && da.start && zl.beginn !== da.start) || (zl.ende && da.ende && zl.ende !== da.ende))) { zeitAbw.add(zl.nr); merke(bericht.zeitAbweichung, zl.nr); }
   }
 
   /* 4) Unterschied und Konflikte gegen eine GEDACHTE Kopie (nur im Speicher). */
@@ -222,15 +244,16 @@ export async function altplanVorschau(o) {
     }
     const gedacht = { ...r, abweichungen: abw };
     const schl = (b) => `${b.datum}|${b.art}|${b.ref}`;
-    let konflikte = [], konflikteStatus = "ok";
+    let konflikte = [], alle = [], konflikteStatus = "ok";
     try {
-      const alt = new Set(pruefen(r, von, bis).map((b) => b.id));
-      konflikte = pruefen(gedacht, von, bis).filter((b) => KONFLIKT_ARTEN.has(b.art) && !alt.has(b.id))
+      const ende = addDays(bis, nachlauf(r.einstellungen));
+      const alt = new Set(pruefen(r, von, ende).map((b) => b.id));
+      alle = pruefen(gedacht, von, ende).filter((b) => KONFLIKT_ARTEN.has(b.art) && !alt.has(b.id))
         .map((b) => ({ art: b.art, datum: b.datum, personId: b.personId !== undefined ? String(b.personId) : null, ref: b.ref || null, schwere: b.schwere }))
-        .sort((a, b) => (schl(a) < schl(b) ? -1 : schl(a) > schl(b) ? 1 : 0))
-        .slice(0, ALTPLAN_GRENZEN.bericht);
-    } catch { konflikte = []; konflikteStatus = "nicht_rechenbar"; }
-    return { diff, summe, konflikte, konflikteStatus };
+        .sort((a, b) => (schl(a) < schl(b) ? -1 : schl(a) > schl(b) ? 1 : 0));
+      konflikte = alle.slice(0, ALTPLAN_GRENZEN.bericht);
+    } catch { konflikte = []; alle = []; konflikteStatus = "nicht_rechenbar"; }
+    return { diff, summe, konflikte, alle, konflikteStatus };
   }));
 
   bericht.kuerzelUnbekannt = [...unbekannt.values()].slice(0, ALTPLAN_GRENZEN.bericht);
@@ -238,6 +261,7 @@ export async function altplanVorschau(o) {
     funktion: "F7A", quelle: "berechnet", hinweis: F7A_HINWEIS, zeitraum: { von, bis },
     zusammenfassung: { verfuegbar: false, text: F7A_TEXT },
     zahlen: z,
+    einstufung: einstufen(zeilen, brauchbar, ergebnis.diff, ergebnis.alle, ergebnis.konflikteStatus === "ok", zeitAbw, verworfen),
     abwesenheit: z.abwesenheit > 0 ? { hinweis: ABWESENHEIT_HINWEIS, anzahl: z.abwesenheit } : null,
     nichtZugeordnet: bericht,
     unterschied: { summe: ergebnis.summe, zeilen: ergebnis.diff },

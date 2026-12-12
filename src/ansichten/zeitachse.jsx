@@ -1,4 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
+import { zweiterZeiten } from "../lib/format.js";
 import { useState, useMemo } from "react";
 import { heute, fLang, fDatum, fKurz, DOW } from "../lib/datum.js";
 import { addDays, montag, pad, toMin, dow } from "../regelwerk.js";
@@ -43,8 +44,8 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
     const namen = s.personen.slice(0, 3).map((p) => p.nachname).join(", ");
     return (
       <div {...klickbar(() => oeffneTag(tag),
-        `${s.da.name} ${s.da.start}–${s.da.ende}${s.fortsetzung ? " (vom Vortag)" : ""}, ${s.bedarfOffen ? besetztText(s) : `${s.anzahl} von ${s.soll} besetzt`}${namen ? ` · ${namen}` : ""}`)}
-        title={`${s.da.name} ${s.da.start}–${s.da.ende} · ${besetztText(s)}${namen ? ` · ${namen}` : ""}`}
+        `${s.da.name} ${s.da.start}–${s.da.ende}${zweiterZeiten(s.da)}${s.fortsetzung ? " (vom Vortag)" : ""}, ${s.bedarfOffen ? besetztText(s) : `${s.anzahl} von ${s.soll} besetzt`}${namen ? ` · ${namen}` : ""}`)}
+        title={`${s.da.name} ${s.da.start}–${s.da.ende}${zweiterZeiten(s.da)} · ${besetztText(s)}${namen ? ` · ${namen}` : ""}`}
         style={{ position: "absolute", top: oben, height: hoehe,
           left: `calc(${index * breite}% + 2px)`, width: `calc(${breite}% - 4px)`,
           background: `${s.da.farbe}1C`, borderLeft: `3px solid ${s.da.farbe}`,
@@ -149,8 +150,8 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
                           top: 0, bottom: 0, width: 1, background: C.lineSoft }} />))}
                       {z.da ? (
                         <div {...klickbar(() => oeffneTag(datum),
-                          `${fKurz(datum)}: ${z.da.name} ${z.da.start}–${z.da.ende}`)}
-                          title={`${z.da.name} ${z.da.start}–${z.da.ende}`}
+                          `${fKurz(datum)}: ${z.da.name} ${z.da.start}–${z.da.ende}${zweiterZeiten(z.da)}`)}
+                          title={`${z.da.name} ${z.da.start}–${z.da.ende}${zweiterZeiten(z.da)}`}
                           style={{ position: "absolute", left: `${links}%`, width: `${breite}%`,
                             top: 6, bottom: 6, borderRadius: "var(--v4-r-klein)", cursor: "pointer",
                             background: `${z.da.farbe}14`, borderLeft: `3px solid ${z.da.farbe}`,
@@ -158,7 +159,7 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
                           <span style={{ fontSize: 11.5, fontWeight: 650, color: lesbar(z.da.farbe),
                             whiteSpace: "nowrap" }}>{z.da.kurz}</span>
                           <span style={{ fontSize: 11, color: C.dim, marginLeft: 8,
-                            whiteSpace: "nowrap", ...NUM }}>{z.da.start}–{z.da.ende}</span>
+                            whiteSpace: "nowrap", ...NUM }}>{z.da.start}–{z.da.ende}{zweiterZeiten(z.da)}</span>
                         </div>
                       ) : (
                         <div style={{ position: "absolute", left: 0, right: 0, top: 12, bottom: 12,
@@ -270,7 +271,7 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
           <div key={d.id} style={{ display: "flex", alignItems: "center", gap: 9 }}>
             <span style={{ width: 14, height: 14, borderRadius: 5, background: `${d.farbe}2A`,
               borderLeft: `3px solid ${d.farbe}` }} />
-            <span style={{ fontSize: 13, color: C.dim, ...NUM }}>{d.name} · {d.start}–{d.ende}</span>
+            <span style={{ fontSize: 13, color: C.dim, ...NUM }}>{d.name} · {d.start}–{d.ende}{zweiterZeiten(d)}</span>
           </div>))}
         {modus === "tag" && <span style={{ fontSize: 12.5, color: C.dimmer, marginLeft: "auto" }}>
           Dienste über Mitternacht enden an der unteren Kante und beginnen am Folgetag oben.

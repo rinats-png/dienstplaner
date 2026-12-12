@@ -1,4 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
+import { zweiterZeiten } from "../lib/format.js";
 import { useState } from "react";
 import { C } from "../farben.js";
 import { Lab, Btn, Inp, Sel, Pill } from "../ui/bausteine.jsx";
@@ -24,14 +25,17 @@ export function Warndialog({ sitz, vorgang, onClose }) {
   const eintraege = vorgang.geprueft;
   const mehrere = eintraege.length > 1;
   const ernst = (e) => e.technisch || e.befunde.some((b) => stufeRang(b.stufe) >= 2);
+  /* `belegt` (Name der bestehenden Dienstart): Die Aktion überschreibt das nicht — sichtbar, aber nicht wählbar. */
   const [auswahl, setAuswahl] = useState(() => new Set(eintraege
-    .map((e, i) => i).filter((i) => !mehrere || !ernst(eintraege[i]))));
+    .map((e, i) => i).filter((i) => !eintraege[i].belegt && (!mehrere || !ernst(eintraege[i])))));
   const [gelesen, setGelesen] = useState(false);
   const [grundArt, setGrundArt] = useState("");
   const [grundText, setGrundText] = useState("");
   const [uebersprungen, setUebersprungen] = useState(false);
 
-  const gewaehlt = eintraege.filter((_, i) => auswahl.has(i));
+  const gewaehlt = eintraege.filter((e, i) => auswahl.has(i) && !e.belegt);
+  /* Ist alles belegt, lässt sich der Vorgang trotzdem abschließen — sonst bliebe er für immer offen. */
+  const allesBelegt = eintraege.every((e) => e.belegt);
   const alleBefunde = gewaehlt.flatMap((e) => e.befunde);
   const stufe = hoechsteStufe(alleBefunde);
   const technisch = gewaehlt.filter((e) => e.technisch || e.befunde.some((b) => b.art === "bestand"));
@@ -42,7 +46,7 @@ export function Warndialog({ sitz, vorgang, onClose }) {
   /* Rechte bleiben (E-19, Grenzen): Eine Abwesenheit hebt nur auf, wer
      Abwesenheiten pflegen darf — die Schichtverantwortung nicht. */
   const abwesenheitGesperrt = abwesend && sitz.rolle === "subplaner";
-  const kann = gewaehlt.length > 0 && !technisch.length && !geschuetzt.length && !abwesenheitGesperrt && (!recht || gelesen);
+  const kann = (gewaehlt.length > 0 || allesBelegt) && !technisch.length && !geschuetzt.length && !abwesenheitGesperrt && (!recht || gelesen);
   const knopf = recht ? "Dennoch fortfahren" : stufe === "achtung" ? "Dennoch übernehmen" : (vorgang.knopf || "Übernehmen");
   const grund = ABWEICHUNG_GRUENDE.find((g) => g.id === grundArt);
   const einzel = !mehrere ? eintraege[0] : null;
@@ -76,27 +80,31 @@ export function Warndialog({ sitz, vorgang, onClose }) {
     <Sheet open onClose={onClose} titel={vorgang.titel || "Bitte prüfen"} width={720}>
       <div style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.55, marginBottom: 16 }}>
         {mehrere
-          ? `${eintraege.filter((e) => !ernst(e)).length} von ${eintraege.length} Einträgen sind regelkonform und vorausgewählt. Einträge mit Befund kannst du einzeln dazunehmen.`
+          ? `${eintraege.filter((e) => !ernst(e) && !e.belegt).length} von ${eintraege.length} Einträgen sind regelkonform und vorausgewählt. Einträge mit Befund kannst du einzeln dazunehmen.`
           : "CENTRIC sperrt nicht. Lies, was gegen die Einteilung spricht, und entscheide: ändern oder dennoch fortfahren."}
       </div>
 
-      {eintraege.map((e, i) => (!mehrere || ernst(e) || e.befunde.length > 0) && (
+      {eintraege.map((e, i) => (!mehrere || ernst(e) || e.befunde.length > 0 || e.belegt) && (
         <div key={i} className="karte" style={{ padding: 14, marginBottom: 10 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: e.befunde.length ? 10 : 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: e.befunde.length || e.belegt ? 10 : 0 }}>
             {mehrere && (
-              <input type="checkbox" checked={auswahl.has(i)} onChange={() => umschalten(i)}
+              <input type="checkbox" checked={auswahl.has(i)} onChange={() => umschalten(i)} disabled={!!e.belegt}
                 aria-label={`${name(e)} am ${fKurz(e.datum)} übernehmen`} />)}
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 14.5, fontWeight: 600 }}>{name(e)}</div>
               <div style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>
-                {fLang(e.datum)} · {e.da ? `${e.da.name} ${e.da.start}–${e.da.ende}` : e.dienstId}</div>
+                {fLang(e.datum)} · {e.da ? `${e.da.name} ${e.da.start}–${e.da.ende}${zweiterZeiten(e.da)}` : e.dienstId}</div>
             </div>
           </div>
+          {e.belegt && (
+            <div style={{ fontSize: 13, color: C.warn, lineHeight: 1.5, marginBottom: 8 }}>
+              Konflikt: an dem Tag bereits anders eingeteilt ({e.belegt}). Die bestehende Einteilung bleibt, dieser Eintrag wird nicht übernommen.
+            </div>)}
           {e.technisch && <div style={{ fontSize: 13, color: C.danger }}>{e.technisch}</div>}
           {e.befunde.map((b, k) => <Befund key={k} b={b} />)}
         </div>))}
 
-      {mehrere && eintraege.every((e) => !ernst(e) && !e.befunde.length) && (
+      {mehrere && eintraege.every((e) => !ernst(e) && !e.befunde.length && !e.belegt) && (
         <div style={{ fontSize: 13.5, color: C.ok, marginBottom: 12 }}>Alle Einträge sind regelkonform.</div>)}
 
       {folgen.length > 0 && (

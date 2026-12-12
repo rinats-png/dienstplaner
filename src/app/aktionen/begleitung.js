@@ -1,9 +1,10 @@
 /* WP-39: Aktionen aus dem Aktionsobjekt `akt` in src/App.jsx (AppInnen), Text unveraendert.
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
+import * as SP from "../../speicher.js";
 import { handbuchLaden, handbuchDruck } from "../../lib/handbuch.js";
 import { heute, fLang } from "../../lib/datum.js";
 import { uid } from "../../lib/format.js";
-import { waehltEinheit, eigeneEinheitVon, vorlauf, abwArt, briefingText, tagesaufgaben } from "../../lib/fachlogik.js";
+import { waehltEinheit, eigeneEinheitVon, vorlauf, abwArt, briefingText, tagesaufgaben, personTag } from "../../lib/fachlogik.js";
 import { addDays, REGELSTAND } from "../../regelwerk.js";
 import { einheitAm, planDienst, schichtfolgeOffen } from "../../../server/lib/fachpruefung.mjs";
 import { lade } from "../../lib/download.js";
@@ -12,6 +13,7 @@ import { zellenSetzen, FOLGE_MEHRFACH } from "../../lib/entwurfsweg.js";
 /* W5: Die Kalenderdatei (TEXT-Werte nach RFC 5545 §3.3.11 maskiert, Zeilen gefaltet) baut src/lib/kalenderdatei.js. */
 import { kalenderDatei } from "../../lib/kalenderdatei.js";
 import { dateiTeil } from "../../lib/dateiname.js";
+import { eintragHinweis, bewusstBestaetigt, betriebJetzt } from "../../lib/veraltet.js";
 
 /* P18-9b-3: die Zellen einer Mehrfachänderung (Personen × Tage), Reihenfolge wie im bisherigen Rumpf. */
 const mehrfachZellen = (ids, von, bis, dienstId) => ids.flatMap((pid) => {
@@ -54,9 +56,14 @@ export function aktionenBegleitung(k) {
       tauschAusPlan: (d) => ((sitz.mandant.anfragen || []).some((x) => x.personId === sitz.person.id && x.typ === "tausch"
         && x.status === "offen" && x.von === d) ? melde("Für diesen Tag liegt dein Tauschgesuch bereits offen vor.") : mUpd((m) => {
         const jetzt = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
-        melde("Tauschgesuch eingestellt. Alle im Betrieb sehen es.");
-        return { ...m, anfragen: [{ id: uid("r"), personId: sitz.person.id, typ: "tausch", status: "offen",
-          partnerId: null, interessenten: [], von: d, bis: d, text: "", erstellt: jetzt }, ...m.anfragen] };
+        const id = uid("r");
+        /* Erfolg erst, wenn der Server den Stand mit dem Gesuch angenommen hat; sonst meldet die Leiste „Nicht gespeichert“. */
+        SP.bestaetigungErwarten((bestand) => (bestand.mandanten || []).some((x) => x.id === m.id && (x.anfragen || []).some((y) => y.id === id)),
+          () => melde("Tauschgesuch eingestellt. Alle im Betrieb sehen es."), () => {});
+        return { ...m, anfragen: [{ id, personId: sitz.person.id, typ: "tausch", status: "offen",
+          partnerId: null, interessenten: [], von: d, bis: d, text: "", erstellt: jetzt,
+          /* der angebotene Dienst: ändert er sich, wird nicht mehr getauscht (lib/veraltet.js) */
+          dienstId: ((ich) => (ich ? personTag(m, ich, d).dienstId : null))(m.personen.find((x) => x.id === sitz.person.id)) }, ...m.anfragen] };
       }, "Tauschgesuch eingestellt")),
       oeffneKommando: () => setKmd(true),
       oeffneWunsch: (pid) => setWunschDlg(pid || sitz.person.id),
@@ -109,11 +116,17 @@ export function aktionenBegleitung(k) {
         melde(`${aend.length} Einträge geändert.`);
         return { ...m, abweichungen: ab, aenderungen: [...aend, ...(m.aenderungen || [])].slice(0, 1200) };
       }, "Mehrere Tage geändert"), FOLGE_MEHRFACH),
-      mehrfachAbwesenheit: (ids, von, bis, art) => mUpd((m) => {
-        const neu = ids.map((pid) => ({ id: uid("a"), personId: pid, art, von, bis, notiz: "Sammeleintrag" }));
-        melde(`${neu.length}× ${abwArt(art).label} eingetragen.`);
-        return { ...m, abwesenheiten: [...m.abwesenheiten, ...neu] };
-      }, "Abwesenheit für mehrere eingetragen"),
+      /* false = bei Doppelabwesenheit nicht bestätigt, nichts eingetragen (der Dialog bleibt offen). */
+      mehrfachAbwesenheit: (ids, von, bis, art) => {
+        const hinweis = eintragHinweis(betriebJetzt(k), ids, art, von, bis);
+        if (hinweis && !bewusstBestaetigt(hinweis)) { melde("Nichts eingetragen."); return false; }
+        mUpd((m) => {
+          const neu = ids.map((pid) => ({ id: uid("a"), personId: pid, art, von, bis, notiz: "Sammeleintrag" }));
+          melde(`${neu.length}× ${abwArt(art).label} eingetragen.`);
+          return { ...m, abwesenheiten: [...m.abwesenheiten, ...neu] };
+        }, "Abwesenheit für mehrere eingetragen");
+        return true;
+      },
 
       /* --- Kalenderabo --- */
       kalenderAbo: (pid) => {

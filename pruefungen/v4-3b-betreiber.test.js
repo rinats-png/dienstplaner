@@ -85,6 +85,44 @@ const altMisch = (a, grund) => {
   return "#" + [43, 52, 64].map((c, i) => Math.round(c * a + g[i] * (1 - a)).toString(16).padStart(2, "0")).join("");
 };
 
+/** Wiederholschutz Betreiberaktionen (12.12.2026): nur Vorgangskennung und Fehlertext, kein Radius, keine Farbe. Rückwärts
+ *  angewandt; Prüfung des Inhalts: pruefungen/betreiber-vorgang.test.js. */
+const NACHTRAG_EINMAL = { datei: "src/ansichten/mandantneuanlegen.jsx", stellen: [
+  ["import { useState, useRef } from \"react\";\n",
+    "import { useState } from \"react\";\n"],
+  ["  const [angelegt, setAngelegt] = useState(null);\n  /* Wiederholschutz: Ein neuer Versuch mit denselben Angaben schickt denselben Inhalt unter derselben Vorgangskennung. */\n  const raumVorgang = useRef(null);\n  const zugangVorgang = useRef(null);\n",
+    "  const [angelegt, setAngelegt] = useState(null);\n"],
+  ["      const angaben = JSON.stringify([name.trim(), branche, anschrift, kontakt, extra]);\n      if (!angelegt && raumVorgang.current?.angaben !== angaben) {\n        const neuerBetrieb = mandantAnlegen({ name: name.trim(), branche, anschrift, kontakt, zusatzRollen: extra });\n        raumVorgang.current = { angaben, kennung: SP.vorgangKennung(), m: neuerBetrieb,\n          inhalt: { version: 5, mandanten: [neuerBetrieb], session: null,\n            tarife: db.tarife, betreiber: db.betreiber || BETREIBER_LEER, stand: 1 } };\n      }\n      const m = angelegt ? angelegt.m : raumVorgang.current.m;\n",
+    "      const m = angelegt ? angelegt.m : mandantAnlegen({ name: name.trim(), branche, anschrift, kontakt,\n        zusatzRollen: extra });\n"],
+  ["        const neu = await SP.bestandAnlegen(null, raumVorgang.current.inhalt, undefined,\n          { neu: true, vorgang: raumVorgang.current.kennung });\n",
+    "        const neu = await SP.bestandAnlegen(null, { version: 5, mandanten: [m], session: null,\n          tarife: db.tarife, betreiber: db.betreiber || BETREIBER_LEER, stand: 1 }, undefined, { neu: true });\n"],
+  ["      }\n      zugangVorgang.current ||= SP.vorgangKennung();\n",
+    "      }\n"],
+  ["        m.personen.map((p) => ({ rolle: p.rolle, personId: p.id, name: m.name })), faktor.trim(), zugangVorgang.current);\n",
+    "        m.personen.map((p) => ({ rolle: p.rolle, personId: p.id, name: m.name })), faktor.trim());\n"],
+  ["    } catch (e) {\n      /* Schon ausgeführt oder halb ausgeführt: Erst der nächste, bewusste Klick ist ein neuer Vorgang. */\n      const verbraucht = e.grund === \"schon_ausgefuehrt\" || e.grund === \"vorgang_unvollstaendig\";\n      if (verbraucht) { raumVorgang.current = null; zugangVorgang.current = null; }\n      setFehler(e.grund === \"schon_ausgefuehrt\"\n        ? `${e.message} Ein weiterer Klick erzeugt zusätzliche Codes — die früheren bleiben bestehen, bis sie gesperrt werden.`\n        : e.message);\n    }\n",
+    "    } catch (e) { setFehler(e.message); }\n"],
+] };
+
+/** Betreiber unter Störungen (12.12.2026): nur Fehlerwege und Leerzustände, kein Radius, keine Farbe. Rückwärts angewandt;
+ *  Prüfung des Inhalts: pruefungen/betreiber-stoerungen.test.js. */
+const NACHTRAG_STOER = [
+  { datei: "src/ansichten/demozugaenge.jsx", stellen: [
+    ["setListe(await SP.demosStreng())", "setListe(await SP.demos())"],
+    ["} catch (e) { await laden(); setFehler(e.message); }   // Liste zeigt, was wirklich gilt", "} catch (e) { setFehler(e.message); }"],
+    ["} catch (e) { await laden(); setFehler(e.message); }", "} catch (e) { setFehler(e.message); }"],
+    ["liste.length === 0 ? (!fehler &&\n", "liste.length === 0 ? (\n"],
+    ["(konten.zugaenge || []).length === 0 ? (!kontenFehler &&\n", "(konten.zugaenge || []).length === 0 ? (\n"],
+    ["right={konten && !kontenFehler && <Lab>", "right={konten && <Lab>"],
+  ] },
+  { datei: "src/ansichten/mandantneuanlegen.jsx", stellen: [
+    ['<Btn kind="quiet" disabled={laeuft} onClick={onFertig}>', '<Btn kind="quiet" onClick={onFertig}>'],
+  ] },
+  { datei: "src/ansichten/selbststarts.jsx", stellen: [
+    ["} catch (e) { await laden(); setFehler(e.message); }", "} catch (e) { setFehler(e.message); }"],
+  ] },
+];
+
 /** W3 (2026-12-03, offener Punkt 3 der Belegfahrt, Auftrag des Koordinators): Pilot-Anzeige in pakete.jsx — Merkmalnamen statt
  *  Kennungen und Zustandstext aus paketZustandText („Im Pilot gebucht“ statt „Nicht buchbar“). Nur Text und Import, kein Radius,
  *  keine Farbe, kein neuer Inline-Stil. Die Rückrechnung nimmt genau diese Stellen wörtlich zurück (jede genau einmal); danach
@@ -127,6 +165,14 @@ const NACHTRAG_PREISQUELLE = {
 
 /* Nachtrag Preisquelle in der Mandantenanlage (P-1, P-6): Tarifliste aus der Preisquelle statt db.tarife, Testbetrieb
    höchstens 30 Tage. Einzelersetzungen, rückwärts angewandt (wie NACHTRAG_PILOT). */
+/* § 34a GewO (12.12.2026): nur der Hinweistext zu den Nachweisen in Sicherheitsbetrieben. */
+const NACHTRAG_S34A = {
+  datei: "src/ansichten/mandantanlegen.jsx",
+  stellen: [
+    ["              Ein Nachweis mit Ablauf warnt nicht von selbst. Sicherheitsbetriebe prüfen die Nachweise nach\n              § 34a GewO von Anfang an verbindlich für Bewachungsaufgaben; verwaltende und andere nicht bewachende\n              Dienstarten ordnet die Leitung unter Nachweise entsprechend ein.\n",
+      "              Ein Nachweis mit Ablauf warnt nicht von selbst. Wer eine Qualifikation als\n              verbindlich führen will — etwa die Sachkunde nach § 34a GewO für die\n              Tätigkeiten, die sie verlangen —, setzt das unter Qualifikationen. CENTRIC\n              sperrt dann nicht, sondern warnt bei jedem Einsatz ohne sie.\n"],
+  ],
+};
 const NACHTRAG_ANLEGEN = {
   datei: "src/ansichten/mandantanlegen.jsx",
   stellen: [
@@ -157,6 +203,12 @@ const NACHTRAG_RECHNER = {
 const NACHTRAG_DETAIL = {
   datei: "src/ansichten/betreiberdetail.jsx",
   stellen: [
+    /* Nachtrag Review C-2 (P-7): der Nachlass trägt seine Art (Jahresvorauszahlung, Pilotrabatt, vereinbart) und zeigt Nachkommastellen (12,3 %). */
+    ["import { preisversionFuer } from \"../../server/lib/preise.mjs\";\nimport { nachlassProzentText } from \"../preisgestaltung.js\";\n",
+      "import { preisversionFuer } from \"../../server/lib/preise.mjs\";\n"],
+    ["<span>{{ jahresvorauszahlung: \"Jahresvorauszahlung\", pilot: \"Pilotrabatt\" }[p.gestaltung.rabattArt] || \"Vereinbarter Nachlass\"}</span>\n"
+      + "                  <span style={NUM}>−{nachlassProzentText(p.gestaltung.rabatt)}</span></div>)}",
+      "<span>Vereinbarter Nachlass</span>\n                  <span style={NUM}>−{Math.round(p.gestaltung.rabatt * 100)} %</span></div>)}"],
     ["import { paketAnzeige, leistungenAnzeige } from \"../stufen.js\";\nimport { preisversionFuer } from \"../../server/lib/preise.mjs\";\n",
       "import { paketAnzeige, leistungenAnzeige } from \"../stufen.js\";\n"],
     ["                {/* Preisquelle (P-1, P-7): Version des Vertrags, nur lesbar — gewechselt wird nur über POST /api/preisversion. */}\n"
@@ -275,6 +327,16 @@ const NACHTRAG_W89 = {
   ],
 };
 
+/* Nachtrag Tariftext (Textabgleich 11.12.2026, Beschlusslage 03.12. P-1/P-5): der Hilfetext unter „Fester Monatspreis statt Tarifrechnung“
+   nennt Grundgebühr, Zusatzplaner und Zusatzstandorte statt der abgeschafften Standortpreise und Mengenstaffel. Nur Text, kein Radius,
+   keine Farbe. Rückwärts angewandt ergibt sich der vorherige Stand byte-gleich. */
+const NACHTRAG_TARIFTEXT = {
+  datei: "src/ansichten/preisgestaltung.jsx",
+  stellen: [
+    ["Ersetzt Grundgebühr, Zusatzplaner, Zusatzstandorte und Pakete. Der Tarifwert", "Ersetzt Standortpreise, Mengenstaffel und Pakete. Der Tarifwert"],
+  ],
+};
+
 /** Heutiger Quelltext mit den alten Werten der Tabelle (und dem alten Farbliteral) zurückgesetzt. */
 function rueckgerechnet(datei) {
   const stellen = BETREIBER_ZUORDNUNG[datei];
@@ -287,7 +349,7 @@ function rueckgerechnet(datei) {
   if (datei === FARBE.datei) t = t.replace(FARBE.nachher, FARBE.vorher);
   if (datei === NACHTRAG_PILOT.datei)
     for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
-  for (const n of [NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72]) if (datei === n.datei)
+  for (const n of [NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72]) if (datei === n.datei)
     for (const [neu, alt] of n.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   t = ohneW215(datei, t);   // W215: zuerst zurück, danach greifen die älteren Nachträge wie bisher
   return { text: t, ersetzt: i };

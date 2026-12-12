@@ -117,6 +117,7 @@ export function dateiHinweiseText(hinweise, format) {
 
 const FEHLER_TEXT = {
   NETZ: "Keine Verbindung zum Server. Es wurde nichts übernommen.",
+  UEBERNAHME_OFFEN: "Keine Antwort vom Server — ob übernommen wurde, ist offen. Bitte noch einmal „Jetzt übernehmen“ wählen: Ein schon übernommener Import wird nicht doppelt angelegt.",
   DATEI_ZU_GROSS: "Die Datei ist zu groß (höchstens 10 MB).",
   ORG_EDIT_FEHLT: "Neue Einheiten, Standorte oder Qualifikationen darf nur die Leitung anlegen. Bitte vorher anlegen lassen oder die Zeile überspringen.",
   KEINE_BERECHTIGUNG: "Den Import dürfen nur Leitung und Planung verwenden.",
@@ -132,12 +133,16 @@ const FEHLER_TEXT = {
 /** Satz für den Bildschirm: bevorzugt der Server-Satz (enthält nie Werte), sonst eigener Text. */
 export const fehlerText = (r) => FEHLER_TEXT[r.code] || r.fehler || "Der Import ist fehlgeschlagen.";
 
+/** Antwort der Übernahme verloren oder ohne Aussage (Netz, Proxy, leerer Rumpf): Der Server kann geschrieben haben. */
+export const uebernahmeOffen = (r) => r.code === "NETZ" || r.code === "OHNE_INHALT" || (r.status >= 500 && r.code === "FEHLER");
+
 const anfang = () => ({
   schritt: "wahl", laeuft: false, fehler: null, fehlercode: null,
   vorgang: null, art: "personal", format: null, blaetter: [], blatt: 0, dateiHinweise: [],
   spalten: [], zuordnung: {}, fehlendePflicht: [], datensaetze: [], zaehler: null,
   entscheidungen: {}, bestaetigungen: {}, einheitenAnlegen: false,
   vorschau: null, bestaetigungscode: null, bereit: false, bestaetigt: false, ergebnis: null,
+  uebernimmt: false, ausgangOffen: false,
 });
 
 export function erzeugeAblauf(schnittstelle) {
@@ -163,7 +168,7 @@ export function erzeugeAblauf(schnittstelle) {
     return true;
   };
 
-  return {
+  const ablauf = {
     zustand: () => z,
     abonnieren: (f) => { hoerer.add(f); return () => hoerer.delete(f); },
 
@@ -224,13 +229,23 @@ export function erzeugeAblauf(schnittstelle) {
     /** Nur mit Vorschau, deren Code und ausdrücklichem Häkchen. */
     uebernehmen: () => exklusiv(async () => {
       if (z.schritt !== "vorschau" || !z.bereit || !z.bestaetigungscode || !z.bestaetigt) return false;
-      const r = await schnittstelle.uebernahme({ vorgang: z.vorgang, bestaetigung: z.bestaetigungscode });
+      setze({ uebernimmt: true });
+      let r;
+      try { r = await schnittstelle.uebernahme({ vorgang: z.vorgang, bestaetigung: z.bestaetigungscode }); }
+      finally { setze({ uebernimmt: false }); }
+      /* Antwort verloren (Netz, Proxy, unlesbarer Rumpf): Der Server kann schon geschrieben haben. */
+      if (r.ok ? !r.daten.zaehler : uebernahmeOffen(r)) {
+        setze({ fehler: fehlerText({ code: "UEBERNAHME_OFFEN" }), fehlercode: "UEBERNAHME_OFFEN", ausgangOffen: true });
+        return false;
+      }
+      /* Der erneute Versuch nach verlorener Antwort: Der Server nennt das Ergebnis — abschließen und neu laden. */
+      if (!r.ok && r.code === "BEREITS_UEBERNOMMEN" && r.mehr?.ergebnis?.zaehler) r = { ok: true, daten: r.mehr.ergebnis };
       if (!r.ok) {
         if (r.code === "VORSCHAU_VERALTET") setze({ ...verwerfeVorschau(), schritt: "pruefen" });
         setze({ fehler: fehlerText(r), fehlercode: r.code });
         return false;
       }
-      setze({ schritt: "fertig", ergebnis: r.daten.zaehler || {}, vorschau: null, bestaetigungscode: null, bereit: false,
+      setze({ schritt: "fertig", ausgangOffen: false, ergebnis: r.daten.zaehler || {}, vorschau: null, bestaetigungscode: null, bereit: false,
         datensaetze: [], entscheidungen: {}, bestaetigungen: {} });
       return true;
     }),
@@ -244,5 +259,14 @@ export function erzeugeAblauf(schnittstelle) {
       if (v && !beendet) { try { await schnittstelle.verwerfen({ vorgang: v }); } catch { /* Frist räumt auf */ } }
       return true;
     },
+    /** Blatt schließen. Eine laufende Übernahme stoppt nichts: dann bleibt es offen ({ zu: false }). `neuLaden`: Der Server
+        hat übernommen oder es ist offen — der angezeigte Stand kann veraltet sein. */
+    beenden: () => {
+      if (z.uebernimmt) return { zu: false, neuLaden: false };
+      const neuLaden = z.schritt === "fertig" || z.ausgangOffen;
+      void ablauf.verwerfen();
+      return { zu: true, neuLaden };
+    },
   };
+  return ablauf;
 }

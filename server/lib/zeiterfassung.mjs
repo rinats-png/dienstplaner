@@ -36,13 +36,32 @@
 import { pauseZuLang } from "./zeitregeln.mjs";
 import { dienstAm, imDienst } from "./fachpruefung.mjs";
 import { betriebstag, wanduhr, zeitpunktAusWanduhr, kalendertagEcht, BETRIEBSZONE } from "./betriebszeit.mjs";
+import { zweiterAbschnittLage } from "./schutzpruefung.mjs";
 
 const TAG_MS = 86400000;
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const UHRZEIT = /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/;
 export const RUECKBLICK_TAGE = 14;
 const GRUND_MAX = 500;
-const FELDER = ["start", "ende", "bestaetigt", "grund", "pause"];
+const FELDER = ["start", "ende", "bestaetigt", "grund", "pause", "zweiterAbschnitt"];
+/** GD2: Am geteilten Dienst nennt eine abweichende Angabe beide Abschnitte — sonst fiele der zweite still aus dem Ist. */
+export const ZWEITER_ABSCHNITT_FEHLT = "Bei geteiltem Dienst beide Abschnitte angeben: den zweiten mit Beginn und Ende — oder ausdrücklich „nicht gearbeitet“.";
+/**
+ * Lage eines zweiten Abschnitts (Format HH:MM, hinter dem ersten, ohne Überschneidung, höchstens 24 Stunden; über
+ * Mitternacht nur, wenn der geplante geteilte Dienst dorthin reicht) — eine Regel für Antrag und allgemeines Speichern.
+ * @param {any} start  Beginn des ersten Abschnitts
+ * @param {any} ende   Ende des ersten Abschnitts
+ * @param {any} z2     der zweite Abschnitt { start, ende }
+ * @param {{bis: number}|null} planZ2  Lage des geplanten zweiten Abschnitts (zweiterAbschnittLage) oder null
+ * @returns {string|null} der Abweisungsgrund oder null
+ */
+export function zweiterAbschnittFehler(start, ende, z2, planZ2) {
+  const lage = zweiterAbschnittLage({ start, ende, zweiterAbschnitt: z2 });
+  if (!lage) return "Der zweite Abschnitt braucht Beginn und Ende (HH:MM) hinter dem ersten, ohne Überschneidung, höchstens 24 Stunden insgesamt.";
+  /* Wie beim ersten: über Mitternacht nur, wenn der geplante Dienst dorthin reicht. */
+  if (lage.bis > 1440 && !(planZ2 && planZ2.bis > 1440)) return "Der zweite Abschnitt reicht über Mitternacht, der geplante Dienst aber nicht.";
+  return null;
+}
 /** Höchste Pause in Minuten (wie Korrektur und Antrag, WP-14; Stempeln und Selbstauskunft, WP-16). */
 export const PAUSE_MAX = 180;
 /** Beginn = Ende (0 oder 24 Stunden): eine Meldung für Selbstauskunft, Korrektur und Antrag (WP-14b M4, F8). */
@@ -150,6 +169,22 @@ export function geplanterDienst(m, p, d) {
 }
 export { imDienst };
 
+/**
+ * Zweiter Abschnitt einer Ist-Zeit gegen den geplanten Dienst dieses Tages — eine Funktion für das allgemeine Speichern
+ * (gestalt.mjs) und die Vorabprüfung der Oberfläche, damit beide dasselbe abweisen.
+ * @param {any} m  Betrieb
+ * @param {string} personId
+ * @param {string} tag
+ * @param {any} ist  { start, ende, zweiterAbschnitt }
+ * @returns {string|null} der Abweisungsgrund oder null
+ */
+export function istZweiterAbschnittFehler(m, personId, tag, ist) {
+  const person = (Array.isArray(m.personen) ? m.personen : []).find((p) => p && String(p.id) === String(personId));
+  const id = person ? geplanterDienst(m, person, tag) : null;
+  const da = id ? (m.dienstarten || []).find((x) => x && String(x.id) === String(id)) : null;
+  return zweiterAbschnittFehler(ist.start, ist.ende, ist.zweiterAbschnitt, da ? zweiterAbschnittLage(da) : null);
+}
+
 /** Läuft die Dienstart über Mitternacht (oder genau 24 Stunden)? */
 export function uebernacht(da) {
   if (!da || typeof da.start !== "string" || typeof da.ende !== "string") return false;
@@ -160,7 +195,8 @@ const minuten = (z) => Number(z.slice(0, 2)) * 60 + Number(z.slice(3, 5));
 
 /**
  * Eine neue Selbstauskunft prüfen. Gibt den bereinigten Eintrag zurück
- * oder { grund }.
+ * oder { grund }. Geteilter Dienst (GD2): Zu einer abweichenden Zeit gehört `zweiterAbschnitt` — { start, ende } oder null
+ * (nicht gearbeitet); der Eintrag trägt dann dasselbe Feld.
  */
 export function selbstauskunftPruefen(m, person, datum, wert, heute = heuteBerlin()) {
   /* P2-12 (Variante B): auch ein Tag in richtiger Form, den es nicht gibt (2026-02-30), ist kein gültiges Datum. */
@@ -181,8 +217,12 @@ export function selbstauskunftPruefen(m, person, datum, wert, heute = heuteBerli
   const mitPause = pause === undefined ? {} : { pause };
   const da = (m.dienstarten || []).find((x) => x && String(x.id) === String(dienstId));
   const anwesend = (s, e) => (minuten(e) - minuten(s) + 1440) % 1440 || 1440;
-  const { start = null, ende = null } = wert;
+  const { start = null, ende = null, zweiterAbschnitt: z2 } = wert;
+  /* GD2: geteilt ist, was die Rechnung auch bei „wie geplant“ als zweiten Abschnitt zählt (Dienstart, gültiger zweiter). */
+  const planZ2 = da ? zweiterAbschnittLage(da) : null;
+  if (!planZ2 && z2 !== undefined && z2 !== null) return { grund: "Einen zweiten Abschnitt gibt es nur beim geteilten Dienst." };
   if (start === null && ende === null) {                       // „wie geplant"
+    if (planZ2 && z2 !== undefined) return { grund: "„Wie geplant“ gilt für beide Abschnitte — Abweichungen mit den Zeiten beider Abschnitte angeben." };
     /* Gemessen an der wirklichen Dauer des Tages (Zeitumstellung, WP-14b M2) — dieselbe Regel wie die Korrektur. */
     if (pause !== undefined && da && UHRZEIT.test(String(da.start)) && UHRZEIT.test(String(da.ende)) && pauseZuLang(da.start, da.ende, pause, datum, da.zweiterAbschnitt))
       return { grund: "Die Pause muss kürzer sein als der Dienst." };
@@ -202,8 +242,14 @@ export function selbstauskunftPruefen(m, person, datum, wert, heute = heuteBerli
   if (minuten(ende) <= minuten(start) && !uebernacht(da))
     return { grund: "Das Ende liegt vor dem Beginn, der geplante Dienst läuft aber nicht über Mitternacht." };
   if (dauer > 24 * 60) return { grund: "Unplausible Dauer." };
-  if (pause !== undefined && pauseZuLang(start, ende, pause, datum)) return { grund: "Die Pause muss kürzer sein als die Anwesenheit." };
-  return { eintrag: { start, ende, bestaetigt: true, grund, ...mitPause } };
+  if (planZ2) {
+    if (z2 === undefined) return { grund: ZWEITER_ABSCHNITT_FEHLT };
+    const lageFehler = z2 === null ? null : zweiterAbschnittFehler(start, ende, z2, planZ2);
+    if (lageFehler) return { grund: lageFehler };
+  }
+  if (pause !== undefined && pauseZuLang(start, ende, pause, datum, z2)) return { grund: "Die Pause muss kürzer sein als die Anwesenheit." };
+  const mitZ2 = planZ2 ? { zweiterAbschnitt: z2 === null ? null : { start: z2.start, ende: z2.ende } } : {};
+  return { eintrag: { start, ende, bestaetigt: true, grund, ...mitPause, ...mitZ2 } };
 }
 
 /**
@@ -418,7 +464,9 @@ export const UHR_TOLERANZ_MS = 5 * 60 * 1000;
 export const OFFLINE_MAX_ALTER_MS = 48 * 60 * 60 * 1000;
 export const EREIGNIS_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 /** Markierungen, die eine Ist-Zeit aus einem Offline-Stempel zur Prüfung stellen. */
-export const OFFLINE_PRUEF_MARKIERUNGEN = Object.freeze(["GERAETEZEIT_ABWEICHEND", "OFFLINE_ALT"]);
+export const OFFLINE_PRUEF_MARKIERUNGEN = Object.freeze(["GERAETEZEIT_ABWEICHEND", "OFFLINE_ALT",
+  /* ZEIT-D: nur mit CENTRIC_ZEIT_PLAUSIBILITAET und Zeitmodell 2 gesetzt (Marke PLAUS_MARKE des Plausibilitätsmoduls); sonst nie vorhanden. */
+  "GERAETEZEIT_PRUEFEN"]);
 
 /* Review-Auflage A1: Die Erfassungszeit eines Offline-Ereignisses ist eine
    Angabe des Geräts. Flugmodus und eine zurückgestellte Geräteuhr genügen,
@@ -453,7 +501,9 @@ const zeitLesen = (x) => {
  * @param {any} rumpf  { clientEventId?, erfasstAm?, gesendetAm?, offline? }
  * @param {Date} eingang  Serverzeit beim Eintreffen
  * @returns {{ fehler: string } | { id: string|null, zeitpunkt: Date, offline: boolean,
- *   markierungen: string[], info: object|null }}
+ *   markierungen: string[], info: object|null, quelle: string }}
+ *   `quelle` (ZEIT-B Schritt 4, Plan § 2.1): woher der maßgebliche Zeitpunkt stammt — eingang | eingang_ersatz |
+ *   geraet_ungeprueft | geraet_berichtigt | geraet. Zusatzfeld außerhalb von `info`; `info` bleibt unverändert.
  */
 export function stempelEreignis(rumpf, eingang = new Date()) {
   const r = rumpf && typeof rumpf === "object" ? rumpf : {};
@@ -468,20 +518,20 @@ export function stempelEreignis(rumpf, eingang = new Date()) {
   const gesendet = zeitLesen(r.gesendetAm);
   const verzug = erfasst !== null && gesendet !== null ? gesendet - erfasst : null;
   const offline = r.offline === true || (verzug !== null && verzug > ONLINE_FENSTER_MS);
-  if (!offline) return { id, zeitpunkt: eingang, offline: false, markierungen: [], info: null };
+  if (!offline) return { id, zeitpunkt: eingang, offline: false, markierungen: [], info: null, quelle: "eingang" };
 
   const markierungen = ["OFFLINE_ERFASST"];
   const abweichend = () => { if (!markierungen.includes("GERAETEZEIT_ABWEICHEND")) markierungen.push("GERAETEZEIT_ABWEICHEND"); };
   const versatz = gesendet !== null ? ein - gesendet : null;
-  let zeit;
-  if (erfasst === null) { abweichend(); zeit = ein; }
-  else if (versatz === null) { abweichend(); zeit = erfasst; }
-  else if (Math.abs(versatz) > UHR_TOLERANZ_MS) { abweichend(); zeit = erfasst + versatz; }
-  else zeit = erfasst;
+  let zeit, quelle;
+  if (erfasst === null) { abweichend(); zeit = ein; quelle = "eingang_ersatz"; }
+  else if (versatz === null) { abweichend(); zeit = erfasst; quelle = "geraet_ungeprueft"; }
+  else if (Math.abs(versatz) > UHR_TOLERANZ_MS) { abweichend(); zeit = erfasst + versatz; quelle = "geraet_berichtigt"; }
+  else { zeit = erfasst; quelle = "geraet"; }
   /* Nie in der Zukunft (Nachprüfung): Was nach dem Eingang liegt, gilt als
      Eingang — ohne Toleranz. Markiert wird erst ab UHR_TOLERANZ_MS; darunter
      ist es ehrlicher Uhrversatz. */
-  if (zeit > ein) { if (zeit > ein + UHR_TOLERANZ_MS) abweichend(); zeit = ein; }
+  if (zeit > ein) { if (zeit > ein + UHR_TOLERANZ_MS) abweichend(); zeit = ein; quelle = "eingang_ersatz"; }
   if (ein - zeit > OFFLINE_MAX_ALTER_MS) markierungen.push("OFFLINE_ALT");
   /* Nur geprüfte Zeitpunkte werden gespeichert, nie die Rohangabe (Review L4). */
   const info = { offline: true,
@@ -489,7 +539,7 @@ export function stempelEreignis(rumpf, eingang = new Date()) {
     gesendetAm: gesendet !== null ? r.gesendetAm : null,
     eingangAm: eingang.toISOString(), versatzMs: versatz,
     zeitAm: new Date(zeit).toISOString() };
-  return { id, zeitpunkt: new Date(zeit), offline: true, markierungen, info };
+  return { id, zeitpunkt: new Date(zeit), offline: true, markierungen, info, quelle };
 }
 
 /**

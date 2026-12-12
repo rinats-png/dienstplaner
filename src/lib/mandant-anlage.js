@@ -1,5 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { RADIUS_VORGABE } from "../../server/lib/geo.mjs";
+import { s34aBranche, s34aEinrichten } from "../../server/lib/s34a.mjs";
 import { addDays, montag, ruhezeitEinstellungFehler } from "../regelwerk.js";
 import { heute } from "./datum.js";
 import { uid } from "./format.js";
@@ -128,8 +129,11 @@ export function mandantAnlegen({ name, branche, anschrift, kontakt, zusatzRollen
   const einheitId = m.einheiten[0].id;
   const rollen = [...START_ZUGAENGE.map((z) => z.rolle), ...(zusatzRollen || [])];
   const personen = rollen.map((r, i) => zugangsPerson(r, einheitId, i + 1));
-  return { ...m, personen };
+  return neuerBetrieb({ ...m, personen });
 }
+
+/** § 34a GewO (Betreiberentscheidung 12.12.2026): neue Sicherheitsbetriebe prüfen Bewachungsaufgaben verbindlich. */
+const neuerBetrieb = (m) => (s34aBranche(m.branche) ? s34aEinrichten(m, { seit: heute(), von: "anlage" }) : m);
 
 /** Alle Zugänge eines Betriebs mit ihrem Stand — für die Betreiberkonsole. */
 export function zugangsUebersicht(m) {
@@ -223,5 +227,5 @@ const br = BRANCHEN.find((b) => b[0] === f.branche) || BRANCHEN[BRANCHEN.length 
     therapie: {}, aushang: [], einstempeln: {},
     wuensche: [], tagesnotizen: {}, planstaende: {},
   };
-  return m;
+  return neuerBetrieb(m);
 }

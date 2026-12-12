@@ -9,6 +9,10 @@ import { C } from "./farben.js";
 import * as K from "./lib/konto-api.js";
 import { CODEFELD, AUSWEISFELD } from "./lib/eingabefelder.js";
 import { HILFE_MAIL } from "./kontakt.js";
+import { RechtFenster, RECHTSTEXTE, hatPlatzhalter } from "./rechtstexte.jsx";
+import { RECHTSTEXT_STAND, RECHTSTEXTE_PFLICHT } from "./lib/rechtstext-stand.js";
+import { CODES_RASTER, FaktorEinfuehrung, FaktorSchrittleiste, FaktorSchluessel, FaktorCodeHilfe, FaktorCodesVerwahren, FaktorNachEinrichtung }
+  from "./komponenten/faktor-assistent.jsx";
 
 const feldStil = (F, fehler) => ({ width: "100%", padding: "11px 13px", fontSize: 14.5, borderRadius: "var(--v4-r-mittel)",
   boxSizing: "border-box", border: `1px solid ${fehler ? F.danger : F.line}`, fontFamily: "inherit", background: F.bg, color: F.text });
@@ -25,14 +29,94 @@ function Feld({ id, label, F, fehler, ...rest }) {
     <input id={id} {...rest} style={feldStil(F, fehler)} />
   </>);
 }
-const Fehler = ({ text, F }) => text
+export const Fehler = ({ text, F }) => text
   ? <div role="alert" style={{ marginTop: 10, fontSize: 13, color: F.danger, lineHeight: 1.45 }}>{text}</div> : null;
-const Hinweis = ({ children, F }) =>
+export const Hinweis = ({ children, F }) =>
   <div role="status" style={{ marginTop: 12, fontSize: 13.5, color: F.text, lineHeight: 1.6 }}>{children}</div>;
 
+/* ------------------------- Zustimmung zu den Rechtstexten ------------------------- */
+/* SELBSTSTART-1 (Option B): Wer sich öffentlich anlegt (Konto registrieren, Selbst starten), sieht die Rechtstexte und nimmt
+   sie ausdrücklich an. Hier nur Darstellung und eine reine Prüffunktion; entschieden wird im Server
+   (server/lib/einwilligung.mjs), der die Zustimmung nur für den freigegebenen Stand annimmt.
+   Die Stile stehen als Hilfsfunktionen wie feldStil und knopfStil. */
+const einwFeldStil = () => ({ marginTop: 14 });
+const einwZeileStil = () => ({ display: "flex", alignItems: "flex-start", gap: 10 });
+const einwKaestchenStil = (F) => ({ width: 20, height: 20, marginTop: 1, accentColor: F.accent, cursor: "pointer", flexShrink: 0 });
+const einwBeschriftungStil = (F) => ({ fontSize: 13.5, lineHeight: 1.5, color: F.text, cursor: "pointer" });
+const einwLesenZeileStil = () => ({ display: "flex", gap: 18, flexWrap: "wrap", marginLeft: 30 });
+const einwLesenStil = (F) => ({ border: "none", background: "transparent", color: F.accent, fontFamily: "inherit",
+  fontSize: 13.5, fontWeight: 600, cursor: "pointer", padding: "6px 0", minHeight: 24, textDecoration: "underline" });
+const einwFehlerStil = (F) => ({ marginTop: 6, marginLeft: 30, fontSize: 13, color: F.danger, lineHeight: 1.45 });
+
+const EINW_NAME = { agb: "Allgemeine Geschäftsbedingungen", datenschutz: "Datenschutzerklärung" };
+/* Im Satz „Ich habe die …“ steht der Akkusativ. */
+const EINW_IM_SATZ = { agb: "Allgemeinen Geschäftsbedingungen", datenschutz: "Datenschutzerklärung" };
+
+/**
+ * Sind alle Pflichttexte vorhanden und ohne Platzhalter oder Entwurfsstatus? Solange nicht, bietet die Oberfläche die
+ * Anlage gar nicht erst an (zweite Sicherung neben dem Server).
+ * @param {{id: string, text: string}[]} [texte]
+ * @param {readonly string[]} [pflicht]
+ */
+export function rechtstexteFreigegeben(texte = RECHTSTEXTE, pflicht = RECHTSTEXTE_PFLICHT) {
+  return pflicht.every((id) => {
+    const t = texte.find((x) => x.id === id);
+    return !!t && typeof t.text === "string" && t.text.trim() !== "" && !hatPlatzhalter(t.text);
+  });
+}
+
+/** Hinweis, wenn Absenden ohne Zustimmung versucht wird (sichtbar am Feld, role=alert, verknüpft über aria-describedby). */
+export const EINWILLIGUNG_FEHLT = "Bitte bestätige, dass du die Allgemeinen Geschäftsbedingungen und die Datenschutzerklärung gelesen hast und sie annimmst.";
+
+/**
+ * Bietet der Server den öffentlichen Selbststart an (Antwort von GET /starten/modus) — und passt der Stand der eingebauten
+ * Texte dazu? Sonst gibt es weder Knopf noch Formular. Bei Entwurf oder Platzhaltern in den Pflichttexten ebenso nicht.
+ * @param {any} modus  Antwort des Servers oder null
+ * @param {{id: string, text: string}[]} [texte]
+ */
+export function selbststartBereit(modus, texte = RECHTSTEXTE) {
+  return !!modus && typeof modus === "object" && modus.rechtstextStand === RECHTSTEXT_STAND && rechtstexteFreigegeben(texte);
+}
+
+/** Zustimmung gesendet: die Angabe im Rumpf von POST /starten. */
+export const selbststartEinwilligung = () => ({ stand: RECHTSTEXT_STAND, texte: [...RECHTSTEXTE_PFLICHT] });
+
+/**
+ * Kästchen mit Beschriftung, je Pflichttext eine Schaltfläche zum Lesen, Fehler als Hinweis mit Verknüpfung.
+ * @param {{F?: any, id?: string, angenommen: boolean, onAendern: (b: boolean) => void, fehler?: string|null,
+ *   onLesen: (id: string) => void, pflicht?: readonly string[]}} p
+ */
+export function EinwilligungFeld({ F = C, id = "einwilligung", angenommen, onAendern, fehler = null, onLesen,
+  pflicht = RECHTSTEXTE_PFLICHT }) {
+  return (
+    <div data-einwilligung="" style={einwFeldStil()}>
+      <div style={einwZeileStil()}>
+        <input id={id} type="checkbox" checked={angenommen} onChange={(e) => onAendern(e.target.checked)}
+          aria-required="true" aria-invalid={fehler ? "true" : undefined}
+          aria-describedby={fehler ? `${id}-fehler` : undefined} style={einwKaestchenStil(F)} />
+        <label htmlFor={id} style={einwBeschriftungStil(F)}>
+          Ich habe die {pflicht.map((t) => EINW_IM_SATZ[t] || t).join(" und die ")} gelesen und nehme sie an.
+        </label>
+      </div>
+      <div style={einwLesenZeileStil()}>
+        {pflicht.map((t) => (
+          <button key={t} type="button" onClick={() => onLesen(t)} style={einwLesenStil(F)}>
+            {EINW_NAME[t] || t} lesen</button>))}
+      </div>
+      {fehler && <div id={`${id}-fehler`} role="alert" style={einwFehlerStil(F)}>{fehler}</div>}
+    </div>);
+}
+
 /* ------------------------------ Registrierung ------------------------------ */
-export function Registrieren({ F = C, api = K, onAnmelden }) {
+export function Registrieren({ F = C, api = K, onAnmelden, angebot = null, texte }) {
   const [w, setW] = useState({ email: "", vorname: "", nachname: "", betriebsname: "" });
+  /* SELBSTSTART-1: Zustimmung zu den Rechtstexten. Gesendet wird der Stand der eingebauten Texte; der Server nimmt
+     ihn nur an, wenn er dem freigegebenen entspricht. */
+  const [angenommen, setAngenommen] = useState(false);
+  const [einwFehler, setEinwFehler] = useState(null);
+  const [recht, setRecht] = useState(null);
+  const freigegeben = rechtstexteFreigegeben(texte);
+  const standPasst = !!angebot && angebot.rechtstextStand === RECHTSTEXT_STAND;
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState(null);
   const [fertig, setFertig] = useState(null);
@@ -40,9 +124,14 @@ export function Registrieren({ F = C, api = K, onAnmelden }) {
   const voll = w.email.trim() && w.vorname.trim() && w.nachname.trim() && w.betriebsname.trim();
   const senden = async (e) => {
     if (e) e.preventDefault();
-    if (!voll || laeuft) return;
+    if (!voll || laeuft || !freigegeben || !standPasst) return;
+    /* Ohne Zustimmung geht nichts hinaus; der Hinweis steht sichtbar am Feld statt eines stumm gesperrten Knopfs. */
+    if (!angenommen) { setEinwFehler(EINWILLIGUNG_FEHLT); return; }
     setLaeuft(true); setFehler(null);
-    try { const d = await api.registrieren({ ...w, email: w.email.trim() }); setFertig(d.hinweis || "E-Mail ist unterwegs."); }
+    try {
+      const d = await api.registrieren({ ...w, email: w.email.trim(),
+        einwilligung: { stand: RECHTSTEXT_STAND, texte: [...RECHTSTEXTE_PFLICHT] } });
+      setFertig(d.hinweis || "E-Mail ist unterwegs."); }
     catch (x) { setFehler(x.message); }
     finally { setLaeuft(false); }
   };
@@ -51,17 +140,24 @@ export function Registrieren({ F = C, api = K, onAnmelden }) {
       Kommt nichts an, kannst du dich mit derselben Adresse erneut registrieren — das schickt einen neuen Link.</Hinweis>
     <button type="button" style={verweisStil(F)} onClick={onAnmelden}>Zur Anmeldung</button>
   </>);
+  if (!freigegeben) return (
+    <Hinweis F={F}><span data-konto-hinweis="">Die Registrierung ist erst möglich, wenn die Rechtstexte freigegeben sind.</span></Hinweis>);
+  if (!standPasst) return (
+    <Hinweis F={F}><span data-konto-hinweis="">Die Registrierung ist derzeit nicht verfügbar. Bitte lade die Seite neu, falls sie gerade aktualisiert wurde.</span></Hinweis>);
   return (
     <form onSubmit={senden} noValidate>
       <Feld id="reg-email" label="E-Mail-Adresse" F={F} type="email" autoComplete="email" value={w.email} onChange={setze("email")} />
       <Feld id="reg-vorname" label="Vorname" F={F} autoComplete="given-name" value={w.vorname} onChange={setze("vorname")} />
       <Feld id="reg-nachname" label="Nachname" F={F} autoComplete="family-name" value={w.nachname} onChange={setze("nachname")} />
       <Feld id="reg-betrieb" label="Name des Betriebs" F={F} autoComplete="organization" value={w.betriebsname} onChange={setze("betriebsname")} />
+      <EinwilligungFeld F={F} id="reg-einwilligung" angenommen={angenommen}
+        onAendern={(b) => { setAngenommen(b); if (b) setEinwFehler(null); }} fehler={einwFehler} onLesen={setRecht} />
       <Fehler text={fehler} F={F} />
       <button type="submit" disabled={!voll || laeuft} style={knopfStil(F, voll && !laeuft)}>
         {laeuft ? "Wird gesendet …" : "Registrieren"}</button>
       <div style={{ fontSize: 12, color: F.dim, marginTop: 10, lineHeight: 1.5 }}>
         Du bekommst eine E-Mail mit einem Bestätigungslink. Danach legst du dein Passwort fest.</div>
+      {recht && <RechtFenster start={recht} onClose={() => setRecht(null)} />}
     </form>);
 }
 
@@ -105,6 +201,7 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
   const [zf, setZf] = useState(null);                      // null | "" | Code
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState(null);
+  const [faktorFehler, setFaktorFehler] = useState(null);   // Nr. 47: Fehler am Codefeld, für die Hilfen
   /* W5 zweiter Faktor: null | {code?, bis?} (Einrichtung offen) — und ob die Betriebsauswahl ihn verlangt hat. */
   const [faktor, setFaktor] = useState(null);
   const [faktorFehlt, setFaktorFehlt] = useState(false);
@@ -128,15 +225,16 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
   const anmelden = async (e) => {
     if (e) e.preventDefault();
     if (!email.trim() || !passwort || laeuft) return;
-    setLaeuft(true); setFehler(null);
+    setLaeuft(true); setFehler(null); setFaktorFehler(null);
     try {
       const mitCode = !!(zf && zf.trim());
       await api.anmelden(email.trim(), passwort, mitCode ? zf.trim() : undefined);
-      setPasswort(""); setZf(null);
       await bereiche(email.trim(), mitCode);
+      /* Erst leeren, wenn die Arbeitsbereiche da sind — sonst wären die Eingaben bei einem Fehler weg. */
+      setPasswort(""); setZf(null);
     } catch (x) {
       setFehler(x.message);
-      if (x.zweifaktor === "erforderlich" || x.zweifaktor === "falsch") setZf((v) => (v === null ? "" : v));
+      if (x.zweifaktor === "erforderlich" || x.zweifaktor === "falsch") { setZf((v) => (v === null ? "" : v)); setFaktorFehler(x); }
       if (x.zweifaktor === "wechseln") setWechselPflicht(true);
     } finally { setLaeuft(false); }
   };
@@ -214,6 +312,7 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
       {zf !== null && <Feld id="konto-zf" label="Code aus der App oder Wiederherstellungscode" F={F} {...CODEFELD}
         value={zf} onChange={(e) => setZf(e.target.value)} />}
       <Fehler text={fehler} F={F} />
+      {zf !== null && <FaktorCodeHilfe F={F} fehler={faktorFehler && faktorFehler.zweifaktor === "falsch" ? faktorFehler : null} />}
       <button type="submit" disabled={!email.trim() || !passwort || laeuft} style={knopfStil(F, email.trim() && passwort && !laeuft)}>
         {laeuft ? "Wird geprüft …" : "Anmelden"}</button>
       <button type="button" style={verweisStil(F)} data-passwort-vergessen-verweis=""
@@ -257,10 +356,16 @@ export function TestbetriebAnlegen({ F = C, api = K, gesperrt = false, onAngeleg
    sind alle Sitzungen des Kontos beendet (onFertig: neu anmelden). Kein Wert
    geht in die Adresse, in den Speicher des Browsers oder in ein Protokoll. */
 const MONO = { fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", wordBreak: "break-all" };
-const vierer = (s) => String(s || "").replace(/(.{4})/g, "$1 ").trim();
 
+/** Bestätigen ohne Antwort: Der Faktor kann schon gelten — den Eintrag in der App dann nicht löschen. */
+export const ANTWORT_OFFEN = "Ob die Bestätigung angekommen ist, ist offen: Behalte den neuen Eintrag in der App und versuche "
+  + "zuerst, dich mit Passwort und dem Code daraus anzumelden.";
+function antwortOffen(x) {
+  if (x && x.status === 0) x.message = `${x.message} ${ANTWORT_OFFEN}`;
+  throw x;
+}
 export function FaktorEinrichten({ F = C, api = K, email, code = "", bis = null, onFertig }) {
-  const [schritt, setSchritt] = useState("ausweis");   // ausweis | app | codes
+  const [schritt, setSchritt] = useState("ausweis");   // ausweis | app | codes | fertig
   const [ecode, setEcode] = useState(code || "");
   const [passwort, setPasswort] = useState("");
   const [einrichtung, setEinrichtung] = useState(null);
@@ -279,7 +384,7 @@ export function FaktorEinrichten({ F = C, api = K, email, code = "", bis = null,
     setEinrichtung({ geheimnis: d.geheimnis, otpauth: d.otpauth }); setSchritt("app");
   }); };
   const bestaetigen = (e) => { if (e) e.preventDefault(); return lauf(async () => {
-    const d = await api.faktorBestaetigen(email, passwort, ecode.trim(), appCode.trim());
+    const d = await api.faktorBestaetigen(email, passwort, ecode.trim(), appCode.trim()).catch(antwortOffen);
     setCodes(Array.isArray(d.wiederherstellung) ? d.wiederherstellung : []);
     setEinrichtung(null); setPasswort(""); setAppCode(""); setSchritt("codes");
   }); };
@@ -288,9 +393,9 @@ export function FaktorEinrichten({ F = C, api = K, email, code = "", bis = null,
   return (
     <div data-konto-faktor="" style={{ marginTop: 12, fontSize: 13.5, color: F.text, lineHeight: 1.6 }}>
       <div style={{ fontWeight: 600, fontSize: 14.5 }}>Zweiten Faktor einrichten</div>
+      <FaktorSchrittleiste F={F} schritt={schritt === "ausweis" ? "vorbereiten" : schritt} />
       {schritt === "ausweis" && (<form onSubmit={beginnen} noValidate>
-        <div style={{ color: F.dim, marginTop: 6 }}>Für die Leitung deines Betriebs braucht die Anmeldung zusätzlich einen
-          Code aus einer Authenticator-App (zum Beispiel einer App für Einmalcodes auf dem Smartphone).</div>
+        <FaktorEinfuehrung F={F} />
         {code ? (<div data-konto-ersteinrichtungscode="" style={{ marginTop: 10 }}>
           Dein Ersteinrichtungscode — er erscheint nur jetzt{bisText ? ` und gilt bis ${bisText}` : ""}. Notiere ihn, falls du die
           Einrichtung unterbrichst:
@@ -307,27 +412,23 @@ export function FaktorEinrichten({ F = C, api = K, email, code = "", bis = null,
           {laeuft ? "Einen Moment …" : "Einrichtung beginnen"}</button>
       </form>)}
       {schritt === "app" && einrichtung && (<form onSubmit={bestaetigen} noValidate>
-        <div style={{ marginTop: 6 }}>In der App ein neues Konto hinzufügen und diesen Schlüssel eingeben (erscheint nur dieses eine Mal):</div>
-        <div data-konto-geheimnis="" style={{ ...MONO, fontSize: 15, fontWeight: 600, marginTop: 4 }}>{vierer(einrichtung.geheimnis)}</div>
-        <div style={{ color: F.dim, marginTop: 6 }}>Auf dem Smartphone geht es auch über diese Adresse:{" "}
-          <a href={einrichtung.otpauth} style={{ color: F.accent }}>in der App öffnen</a></div>
-        <div style={{ ...MONO, fontSize: 11.5, color: F.dim, marginTop: 4 }}>{einrichtung.otpauth}</div>
+        <div style={{ marginTop: 6 }}>Füge CENTRIC in deiner Authenticator-App hinzu (der Schlüssel erscheint nur dieses eine Mal):</div>
+        <FaktorSchluessel F={F} geheimnis={einrichtung.geheimnis} otpauth={einrichtung.otpauth} />
         <Feld id="konto-faktor-code" label="Erster Code aus der App (sechs Ziffern)" F={F} {...CODEFELD}
           value={appCode} onChange={(e) => setAppCode(e.target.value)} />
         <Fehler text={fehler} F={F} />
         <button type="submit" disabled={laeuft || !appCode.trim()} style={knopfStil(F, !laeuft && appCode.trim())}>
           {laeuft ? "Wird geprüft …" : "Mit Code bestätigen"}</button>
+        <FaktorCodeHilfe F={F} fehler={fehler} />
       </form>)}
       {schritt === "codes" && (<div>
-        <Hinweis F={F}>Eingerichtet. Das sind deine Wiederherstellungscodes — jetzt sicher ablegen (ausdrucken oder im
-          Passwortverwalter speichern). Sie erscheinen nur dieses eine Mal; jeder gilt einmal, falls du die App verlierst.</Hinweis>
-        <div data-konto-wiederherstellung="" style={{ ...MONO, display: "grid", gridTemplateColumns: "repeat(2, max-content)",
-          gap: "4px 24px", marginTop: 8 }}>
-          {codes.map((w) => <span key={w}>{w}</span>)}</div>
-        <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 12 }}>
-          <input type="checkbox" checked={abgelegt} onChange={(e) => setAbgelegt(e.target.checked)} />
-          Ich habe die Wiederherstellungscodes sicher abgelegt.</label>
-        <button type="button" disabled={!abgelegt} onClick={onFertig} style={knopfStil(F, abgelegt)}>Weiter zur Anmeldung</button>
+        <Hinweis F={F}>Der Code stimmt. Das sind deine Wiederherstellungscodes — jetzt sicher ablegen. Sie erscheinen nur dieses eine Mal.</Hinweis>
+        <FaktorCodesVerwahren F={F} codes={codes} abgelegt={abgelegt} setAbgelegt={setAbgelegt} attrCodes={{ "data-konto-wiederherstellung": "" }} />
+        <button type="button" disabled={!abgelegt} onClick={() => { setCodes([]); setSchritt("fertig"); }} style={knopfStil(F, abgelegt)}>Weiter</button>
+      </div>)}
+      {schritt === "fertig" && (<div>
+        <FaktorNachEinrichtung F={F} art="konto" />
+        <button type="button" onClick={onFertig} style={knopfStil(F, true)}>Weiter zur Anmeldung</button>
       </div>)}
     </div>);
 }
@@ -374,7 +475,7 @@ export function EinrichtungsWeg({ F = C, onEinrichten, onAnmelden }) {
 const WECHSEL_OHNE_CODES = "Gerät gewechselt; bitte neu anmelden und danach neue Wiederherstellungscodes erzeugen.";
 export function GeraetWechseln({ F = C, api = K, email, offenVorgabe = false, onFertig }) {
   const [offen, setOffen] = useState(offenVorgabe);
-  const [schritt, setSchritt] = useState("ausweis");   // ausweis | app | codes
+  const [schritt, setSchritt] = useState("ausweis");   // ausweis | app | codes | fertig
   const [passwort, setPasswort] = useState("");
   const [appCode, setAppCode] = useState("");
   const [neu, setNeu] = useState(null);
@@ -395,7 +496,7 @@ export function GeraetWechseln({ F = C, api = K, email, offenVorgabe = false, on
   }); };
   const bestaetigen = (e) => { if (e) e.preventDefault(); return lauf(async () => {
     let d;
-    try { d = await api.faktorWechselBestaetigen(email, passwort, neuCode.trim()); }
+    try { d = await api.faktorWechselBestaetigen(email, passwort, neuCode.trim()).catch(antwortOffen); }
     catch (x) {
       if (x && x.gewechselt === true) { onFertig(WECHSEL_OHNE_CODES); return; }
       throw x;
@@ -409,6 +510,7 @@ export function GeraetWechseln({ F = C, api = K, email, offenVorgabe = false, on
   return (
     <div data-konto-wechsel="" style={{ marginTop: 12, fontSize: 13.5, color: F.text, lineHeight: 1.6 }}>
       <div style={{ fontWeight: 600, fontSize: 14.5 }}>Gerät für den zweiten Faktor wechseln</div>
+      <FaktorSchrittleiste F={F} schritt={schritt === "ausweis" ? "vorbereiten" : schritt} />
       {schritt === "ausweis" && (<form onSubmit={beginnen} noValidate>
         <div style={{ color: F.dim, marginTop: 6 }}>Du brauchst dein bisheriges Gerät noch einmal: Bestätige mit Passwort und
           dem aktuellen Code aus der bisherigen App (eben schon benutzt? dann den nächsten Code abwarten). Bis der Wechsel
@@ -423,27 +525,26 @@ export function GeraetWechseln({ F = C, api = K, email, offenVorgabe = false, on
         <button type="button" style={verweisStil(F)} onClick={zu}>Abbrechen</button>
       </form>)}
       {schritt === "app" && neu && (<form onSubmit={bestaetigen} noValidate>
-        <div style={{ marginTop: 6 }}>In der neuen App ein Konto hinzufügen und diesen Schlüssel eingeben (erscheint nur dieses
-          eine Mal; innerhalb von 15 Minuten bestätigen):</div>
-        <div data-konto-wechsel-geheimnis="" style={{ ...MONO, fontSize: 15, fontWeight: 600, marginTop: 4 }}>{vierer(neu.geheimnis)}</div>
-        <div style={{ color: F.dim, marginTop: 6 }}>Auf dem Smartphone geht es auch über diese Adresse:{" "}
-          <a href={neu.otpauth} style={{ color: F.accent }}>in der App öffnen</a></div>
+        <div style={{ marginTop: 6 }}>Füge CENTRIC in der neuen App hinzu (der Schlüssel erscheint nur dieses eine Mal; innerhalb von 15
+          Minuten bestätigen):</div>
+        <FaktorSchluessel F={F} geheimnis={neu.geheimnis} otpauth={neu.otpauth} attrGeheimnis={{ "data-konto-wechsel-geheimnis": "" }} />
         <Feld id="konto-wechsel-neu" label="Erster Code aus der neuen App (sechs Ziffern)" F={F} {...CODEFELD}
           value={neuCode} onChange={(e) => setNeuCode(e.target.value)} />
         <Fehler text={fehler} F={F} />
         <button type="submit" disabled={laeuft || !neuCode.trim()} style={knopfStil(F, !laeuft && neuCode.trim())}>
           {laeuft ? "Wird geprüft …" : "Wechsel bestätigen"}</button>
+        <FaktorCodeHilfe F={F} fehler={fehler} />
       </form>)}
       {schritt === "codes" && (<div>
         <Hinweis F={F}>Gewechselt. Das bisherige Gerät und die bisherigen Wiederherstellungscodes gelten nicht mehr. Deine neuen
           Wiederherstellungscodes — jetzt sicher ablegen, sie erscheinen nur dieses eine Mal:</Hinweis>
-        <div data-konto-wechsel-codes="" style={{ ...MONO, display: "grid", gridTemplateColumns: "repeat(2, max-content)",
-          gap: "4px 24px", marginTop: 8 }}>
-          {codes.map((w) => <span key={w}>{w}</span>)}</div>
-        <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 12 }}>
-          <input type="checkbox" checked={abgelegt} onChange={(e) => setAbgelegt(e.target.checked)} />
-          Ich habe die neuen Wiederherstellungscodes sicher abgelegt.</label>
-        <button type="button" disabled={!abgelegt} onClick={() => onFertig()} style={knopfStil(F, abgelegt)}>Weiter zur Anmeldung</button>
+        <FaktorCodesVerwahren F={F} codes={codes} abgelegt={abgelegt} setAbgelegt={setAbgelegt}
+          schalterText="Ich habe die neuen Wiederherstellungscodes sicher abgelegt." attrCodes={{ "data-konto-wechsel-codes": "" }} />
+        <button type="button" disabled={!abgelegt} onClick={() => { setCodes([]); setSchritt("fertig"); }} style={knopfStil(F, abgelegt)}>Weiter</button>
+      </div>)}
+      {schritt === "fertig" && (<div>
+        <FaktorNachEinrichtung F={F} art="konto" erfolg="Geschafft: Das neue Gerät gilt. Das bisherige Gerät und die bisherigen Wiederherstellungscodes sind ungültig." />
+        <button type="button" onClick={() => onFertig()} style={knopfStil(F, true)}>Weiter zur Anmeldung</button>
       </div>)}
     </div>);
 }
@@ -493,8 +594,7 @@ export function WiederherstellungNeu({ F = C, api = K, email }) {
       </form>) : (<div>
         <Hinweis F={F}>Deine neuen Wiederherstellungscodes — jetzt sicher ablegen. Sie erscheinen nur dieses eine Mal; die
           bisherigen gelten nicht mehr.</Hinweis>
-        <div data-konto-wh-neu-codes="" style={{ ...MONO, display: "grid", gridTemplateColumns: "repeat(2, max-content)",
-          gap: "4px 24px", marginTop: 8 }}>
+        <div data-konto-wh-neu-codes="" style={{ ...MONO, ...CODES_RASTER, marginTop: 8 }}>
           {codes.map((w) => <span key={w}>{w}</span>)}</div>
         <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 12 }}>
           <input type="checkbox" checked={abgelegt} onChange={(e) => setAbgelegt(e.target.checked)} />
@@ -507,23 +607,36 @@ export function WiederherstellungNeu({ F = C, api = K, email }) {
 /* ------------------------------- Anmeldeseite ------------------------------- */
 /** Aufklappbarer Bereich unter der Code-Anmeldung: Anmelden mit E-Mail oder Registrieren. */
 export function KontoEinstieg({ F = C, api = K, start = null }) {
-  const [modus, setModus] = useState(start);   // null | "anmelden" | "registrieren"
+  const [modus, setModus] = useState(start === "registrieren" ? null : start);   // null | "anmelden" | "registrieren"
+  /* SELBSTSTART-1: Die Registrierung wird nur angeboten, wenn der Server sie anbietet (Schalter an UND Rechtstextstand
+     freigegeben). Bis zur Antwort und bei jeder anderen Antwort gibt es weder Verweis noch Formular. */
+  const [angebot, setAngebot] = useState(null);
+  useEffect(() => {
+    let weg = false;
+    const frage = typeof api.registrierungAngebot === "function" ? api.registrierungAngebot() : Promise.resolve(null);
+    Promise.resolve(frage).then((a) => { if (!weg) setAngebot(a || null); }, () => {});
+    return () => { weg = true; };
+  }, [api]);
+  const mitRegistrierung = !!angebot;
   return (
     <div style={{ marginTop: 18, maxWidth: 430 }} data-konto-einstieg="">
       {modus === null ? (
         <div style={{ display: "flex", gap: 18, flexWrap: "wrap" }}>
           <button type="button" style={{ ...verweisStil(F), padding: 0 }} onClick={() => setModus("anmelden")}>
             Mit E-Mail und Passwort anmelden</button>
-          <button type="button" style={{ ...verweisStil(F), padding: 0 }} onClick={() => setModus("registrieren")}>
-            Konto registrieren</button>
+          {mitRegistrierung && (
+            <button type="button" style={{ ...verweisStil(F), padding: 0 }} onClick={() => setModus("registrieren")}>
+              Konto registrieren</button>)}
         </div>
       ) : (
         <div style={{ border: `1px solid ${F.line}`, borderRadius: "var(--v4-r-gross)", padding: "18px 20px" }}>
           <div style={{ fontSize: 16, fontWeight: 640 }}>{modus === "anmelden" ? "Mit E-Mail anmelden" : "Konto registrieren"}</div>
-          {modus === "anmelden" ? <KontoAnmelden F={F} api={api} /> : <Registrieren F={F} api={api} onAnmelden={() => setModus("anmelden")} />}
+          {modus === "anmelden" ? <KontoAnmelden F={F} api={api} />
+            : <Registrieren F={F} api={api} angebot={angebot} onAnmelden={() => setModus("anmelden")} />}
           <div style={{ display: "flex", gap: 18, flexWrap: "wrap" }}>
-            <button type="button" style={verweisStil(F)} onClick={() => setModus(modus === "anmelden" ? "registrieren" : "anmelden")}>
-              {modus === "anmelden" ? "Noch kein Konto? Registrieren" : "Schon registriert? Anmelden"}</button>
+            {(modus === "registrieren" || mitRegistrierung) && (
+              <button type="button" style={verweisStil(F)} onClick={() => setModus(modus === "anmelden" ? "registrieren" : "anmelden")}>
+                {modus === "anmelden" ? "Noch kein Konto? Registrieren" : "Schon registriert? Anmelden"}</button>)}
             <button type="button" style={{ ...verweisStil(F), color: F.dim }} onClick={() => setModus(null)}>Schließen</button>
           </div>
         </div>)}
@@ -556,7 +669,7 @@ export function VerifizierenSeite({ F = C, api = K, onFertig }) {
       else if (d.passwortFehlt) { setFehler("Die Adresse ist bestätigt, das Passwort lässt sich gerade nicht setzen. "
         + "Bitte registriere dich mit derselben Adresse erneut; du bekommst einen neuen Link."); setSchritt("ohne"); }
       else setSchritt("bestaetigt");
-    } catch (x) { setFehler(x.message); setSchritt("ohne"); }
+    } catch (x) { setFehler(x.message); if (!K.voruebergehend(x)) setSchritt("ohne"); }
     finally { setLaeuft(false); }
   };
   const passwortSetzen = async (e) => {
@@ -566,7 +679,7 @@ export function VerifizierenSeite({ F = C, api = K, onFertig }) {
     if (p1 !== p2) { setFehler("Die beiden Eingaben stimmen nicht überein."); return; }
     setLaeuft(true); setFehler(null);
     try { await api.erstesPasswort(fortsetzung, p1); setP1(""); setP2(""); setFortsetzung(null); setSchritt("fertig"); }
-    catch (x) { setFehler(x.message); if (x.fehler !== "passwort") setSchritt("ohne"); }
+    catch (x) { setFehler(x.message); if (x.fehler !== "passwort" && !K.voruebergehend(x)) setSchritt("ohne"); }
     finally { setLaeuft(false); }
   };
 
@@ -633,7 +746,7 @@ export function ZuruecksetzenSeite({ F = C, api = K, onFertig }) {
     if (p1 !== p2) { setFehler("Die beiden Eingaben stimmen nicht überein."); return; }
     setLaeuft(true); setFehler(null);
     try { await api.passwortZuruecksetzen(token, p1); setP1(""); setP2(""); setToken(null); setSchritt("fertig"); }
-    catch (x) { setFehler(x.message); if (x.fehler !== "passwort" && x.status !== 429) { setToken(null); setSchritt("ohne"); } }
+    catch (x) { setFehler(x.message); if (x.fehler !== "passwort" && !K.voruebergehend(x)) { setToken(null); setSchritt("ohne"); } }
     finally { setLaeuft(false); }
   };
 

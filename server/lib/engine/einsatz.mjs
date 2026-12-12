@@ -14,9 +14,9 @@
    beim Laden von fachlogik.js; ohne Haken (Server) gilt null.
    ========================================================================== */
 import { addDays, montag, toMin, dow, dauer, pad, stundengrenzeHinweis } from "../regelwerk.mjs";
-import { einteilungsBefunde, einheitAm, einheitDienst, imDienst, nachtAnteil, nachtschwelle, schichtmodellWirkungAm, schichtmodellLageTeilrolle,
+import { einteilungsBefunde, RUHE_GETEILT as RUHE_GETEILT_F, RUHE_GETEILT_BETRIEB, einheitAm, einheitDienst, imDienst, nachtAnteil, nachtschwelle, schichtmodellWirkungAm, schichtmodellLageTeilrolle,
   schichtmodellLageAm, schichtfolgeAm, landFuerEinheit } from "../fachpruefung.mjs";
-import { feiertagFuer } from "../isteinfrieren.mjs";
+import { feiertagFuer, eingefrorenerTag } from "../isteinfrieren.mjs";
 import { feiertage } from "../feiertage.mjs";
 import { ersatzruheBefunde, sonntagsfreiBefund, sonntagsArbeit, istNachtdienst } from "./befunde.mjs";
 import { istVerfuegbar, zeitraumJahr } from "../istdaten.mjs";
@@ -30,6 +30,16 @@ import { anheftungenLesen, anheftungSperrt } from "./anheften.mjs";
 /* Rang der Warnstufen (src/warnstufen.js hält dieselbe Tabelle mit Beschriftung; Test: gleicher Rang). */
 const STUFEN_RANG = { hinweis: 1, achtung: 2, recht: 3 };
 export const stufeRang = (s) => (Object.prototype.hasOwnProperty.call(STUFEN_RANG, s) ? STUFEN_RANG[s] : STUFEN_RANG.hinweis);
+
+/* Ruhezeit nach einem geteilten Dienst (§ 5 Abs. 1 ArbZG: ab Ende des letzten Abschnitts): Seit der Betreiberentscheidung
+   12.12.2026 (Abschnitt 3) meldet sie die Einsatzprüfung selbst (fachpruefung.mjs einteilungsBefunde, ruhezeitGeteilt /
+   ruhezeitGeteiltBetrieb) — eine Rechnung, Warnung mit Bestätigung, keine Sperre. Vorschläge schließen beide aus. */
+export { RUHE_GETEILT } from "../fachpruefung.mjs";
+const GETEILT = new Set([RUHE_GETEILT_F, RUHE_GETEILT_BETRIEB]);
+/** Hindert der Befund einen VORSCHLAG (Ersatzsuche, Planer)? Nie für Speichern oder Übernahme verwenden. */
+export const hindertVorschlag = (b) => stufeRang(b.stufe) >= 2 || GETEILT.has(b.regel);
+/** Ist der Befund eine Ruhezeit, die nur wegen des zweiten Abschnitts eines geteilten Dienstes fehlt? */
+export const istRuheGeteilt = (b) => !!b && GETEILT.has(b.regel);
 
 /* Haken: Regelkennung im Regelregister. Ohne Haken keine Kennung (null). */
 /* Typangabe nur für die Typprüfung (seit RB-5 liegt diese Datei im geprüften Graphen). */
@@ -126,6 +136,8 @@ export function hindernisBefunde(m, p, d, da, opt) {
       return !(b ? b.personen : []).some((y) => y.id !== x.id && !einschr(y).keinAlleindienst);
     },
     heute: heute(),
+    /* Abgeschlossene Zeiträume bleiben unverändert: kein neuer Ruhezeitbefund des geteilten Dienstes dort. */
+    eingefroren: (x, t) => eingefrorenerTag(m, x, t) !== undefined,
     /* Branchenmodule (WP-19): die Besetzung des Dienstes so, wie sie mit dieser
        Einteilung wäre. Befunde nur aus aktiven Modulen, höchstens Hinweis. */
     branchen: { personenImDienst: (t, daId) => {
@@ -150,11 +162,15 @@ export function hindernisBefunde(m, p, d, da, opt) {
   for (const b of bis(vorQualifikation.slice(1))) fachPush(b);
   if (!verfuegbarFuer(p, d, da))
     push("achtung", `nicht verfügbar (${FENSTER[fensterVon(da)].name} ${DOW[dow(d)]})`, "Verfügbarkeit der Person", "regel", "verfuegbarkeit");
-  for (const b of bis(["qualifikationGesetzlich", "qualifikationBetrieblich", "kompetenz"])) fachPush(b);
+  for (const b of bis(["qualifikationGesetzlich", "qualifikationBetrieblich", "bewachungNachweis", "kompetenz"])) fachPush(b);
   const tz = p.teilzeit;
   if (tz && tz.aktiv && tz.modus === "wochentage" && !(tz.wochentage || []).includes(dow(d)))
     push("achtung", "arbeitet an diesem Wochentag nicht", "Teilzeitvereinbarung", "regel", "teilzeit");
   for (const b of bis(["ruhezeitGesetz", "ruhezeitBetrieb", "maxDiensteWoche", "keinAlleindienst", "tagesgrenze"])) fachPush(b);
+  for (const b of fach.filter(istRuheGeteilt)) {
+    fachPush(b);
+    Object.assign(g[g.length - 1], { tag: b.tag, entspricht: b.entspricht });
+  }
   /* Branchenmodule (WP-19): Hinweise mit eigener Regelkennung aus dem Register. */
   for (const b of bis(["branche"])) push(b.stufe, b.text, b.quelle, b.art, b.regel, /** @type {any} */ (b).regelId || null);
   /* Interne Vorgaben des Betriebs (WP-I5): Muss = Achtung mit Bestätigung, Soll = Hinweis, sperrt nie; Budget je Anfrage. */
@@ -396,7 +412,8 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
     const t = personTag(m, p, d);
     if (t.dienstId) continue;                      // hat bereits Dienst
     const bef = hindernisBefunde(m, p, d, da, { vorgabenBudget, vorgabenAutomatisch, nachtraege });
-    const g = bef.filter((b) => stufeRang(b.stufe) >= 2).map((b) => b.text);
+    const g = bef.filter(hindertVorschlag).map((b) => b.text);
+    const ruheGeteilt = bef.some(istRuheGeteilt);
     if (anheftungSperrt(anh, p.id, d)) g.push(anh.ok ? "Einteilung an diesem Tag angeheftet" : "Anheftungen nicht lesbar");
     /* Befund 8 (W1-Livelauf, 2026-12-03): Wer nicht im Schichtdienst ist (Organisationsleitung, Planung, Betriebsrat …), wird nicht
        vorgeschlagen — wie in offene-schichten, planhilfen, Mehrfachplanung. Damit setzen planeMonat, Planer und Verbessern ihn nicht;
@@ -447,10 +464,10 @@ export function ersatzVorschlaege(m, d, dienstId, ctx, opt) {
     /* Weiche Schutzregeln sind seit WP-11 „Achtung" (oben in g, wie im
        Warndialog); hier nur, was nichts zu bestätigen hat: nicht Bewertbares
        und die Wochenstundengrenze (S2a). Kein Befund steht doppelt. */
-    for (const b of bef) if (b.stufe === "hinweis") gruende.push(`Hinweis: ${b.text}`);
+    for (const b of bef) if (b.stufe === "hinweis" && !istRuheGeteilt(b)) gruende.push(`Hinweis: ${b.text}`);
     const grenze = stundengrenzeHinweis(p, da, d, () => wochenStundenGeplant(m, p, d));
     if (grenze) gruende.push(`Hinweis: ${grenze.text}`);
-    out.push({ person: p, punkte: Math.round(punkte), gruende, hindernisse: g, moeglich: g.length === 0 });
+    out.push({ person: p, punkte: Math.round(punkte), gruende, hindernisse: g, moeglich: g.length === 0, ...(ruheGeteilt ? { ruheGeteilt: true } : {}) });
   }
   out.sort((a, b2) => (a.moeglich !== b2.moeglich) ? (a.moeglich ? -1 : 1) : (b2.punkte - a.punkte) || (eingabe.get(a.person) - eingabe.get(b2.person)));
   return out;

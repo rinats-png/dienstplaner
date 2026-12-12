@@ -50,6 +50,22 @@ export const AUSKUNFT_FORMAT = "centric-auskunft";
 export const AUSKUNFT_FASSUNG = 2;
 
 /**
+ * Erläuterung der Zeitfelder an Stempeln mit Zeitmodell 2 (WP-ZEIT, ZEIT-B Stufe 1; Vertrag 8.2: „Feldbeschreibung in die
+ * Auskunftserläuterung“). Die Auskunft nennt sie nur, wenn mindestens ein Stempel der Person diese Felder trägt; ohne
+ * Zeitmodell-2-Daten ist die Auskunft unverändert. Die Felder sind eigene Daten der Person (Art. 15 DSGVO).
+ */
+export const STEMPEL_ZEITFELDER_LEGENDE = Object.freeze({
+  zeitmodell: "2 = dieser Stempel trägt die Zeitfelder unten; ohne dieses Feld gilt die bisherige Erfassung (Beginn und Ende als Uhrzeit, Zeitpunkt in startAm und endeAm).",
+  zeitzone: "Zeitzone des Betriebs, nach der der Kalendertag bestimmt wurde (derzeit Europe/Berlin); nicht die Zeitzone deines Geräts, die nicht gespeichert wird.",
+  zeitzonenVersion: "Version der Zuordnung von Zeitpunkt zu Zeitzone zum Zeitpunkt des Stempelns.",
+  startKalendertag: "Betrieblicher Kalendertag des Beginns (JJJJ-MM-TT) in der Zeitzone des Betriebs.",
+  endeKalendertag: "Betrieblicher Kalendertag des Endes (JJJJ-MM-TT) in der Zeitzone des Betriebs; bei einem Dienst über Mitternacht der Folgetag.",
+  zeitStart: "Zeitangaben zum Beginn (zeitEnde: zum Ende): quelle = woher der gespeicherte Zeitpunkt stammt (eingang = Uhr des Servers beim Stempeln; geraet, geraet_berichtigt, geraet_ungeprueft, eingang_ersatz = Angaben deines Geräts beim Stempeln ohne Netz, gegebenenfalls berichtigt oder durch die Serverzeit ersetzt); eingegangenAm = Zeitpunkt, zu dem der Server das Ereignis erhielt; geraetAm, gesendetAm, versatzMs = Zeitangaben deines Geräts und deren Abstand zur Serverzeit (nur offline erfasst); aufBeginnBegrenzt = das Ende lag vor dem Beginn und wurde auf den Beginn gesetzt.",
+  plaus: "Nur falls eine technische Plausibilitätsprüfung der Gerätezeit aktiv war und etwas auffiel: gruende = Art der Auffälligkeit, deltaMs = gemessene Abweichung in Millisekunden. Zweck ist ausschließlich die Datenintegrität der Zeit; es ist keine Bewertung von Verhalten oder Leistung, und es wird nicht je Person ausgewertet. Die Leitung bestätigt eine so gekennzeichnete Zeit.",
+});
+const mitZeitfeldern = (stempel) => stempel.some((s) => s && typeof s === "object" && (s.zeitmodell !== undefined || s.zeitStart !== undefined || s.zeitEnde !== undefined));
+
+/**
  * Erklärung der Kurzfelder im eingefrorenen Ist (`istEingefroren`, WP-16; Nachtrag dritter Review N-b). Schlüssel
  * „Person|JJJJ-MM-TT" sind Tage, „Person|JJJJ-MM" Monatswerte zum Monatsabschluss.
  */
@@ -64,6 +80,8 @@ export const IST_EINGEFROREN_LEGENDE = Object.freeze({
     a: "Abwesenheitsarten des Tages",
     pl: "1 = an dem Tag war nach Schichtfolge ein Dienst geplant",
     w: "Wochenstunden für die Gutschrift der Abwesenheit",
+    gs: "Gutschrift der Abwesenheit in Stunden nach der hinterlegten Arbeitszeitverteilung (ohne Schichtfolge)",
+    vo: "1 = ohne Schichtfolge und ohne hinterlegte Arbeitszeitverteilung: Gutschrift ungeklärt",
     u: "Einheit (Wohnbereich/Abteilung) an dem Tag",
   }),
   monat: Object.freeze({
@@ -106,7 +124,7 @@ function abgewieseneStempel(w, pid) {
     if (!e || typeof e !== "object") continue;
     for (const x of eigene(e.abgewiesen, pid))
       aus.push({ monat, datum: x.datum, art: x.art, zeit: x.zeit ?? null, zeitAm: x.zeitAm ?? null, offline: !!x.offline,
-        eingegangen: x.am ?? null, anzahl: Number(x.anzahl) || 1 });
+        eingegangen: x.am ?? null, anzahl: Number(x.anzahl) || 1, ...(x.abschnitt === 2 ? { abschnitt: 2 } : {}) });
     const z = e.abgewiesenGezaehlt && typeof e.abgewiesenGezaehlt === "object" ? e.abgewiesenGezaehlt[String(pid)] : undefined;
     if (Number(z) > 0) aus.push({ monat, nurGezaehlt: Number(z) });
   }
@@ -229,12 +247,12 @@ export function auskunftQuelleLeitung(sichtM, rohM, sitzung, an = undefined) {
  * @param {object} person  der Personendatensatz aus m
  * @param {{ raum: string, erstellt: string, umfang: "selbst"|"leitung", protokoll?: object[],
  *   push?: boolean, kalender?: boolean, mailBestaetigtAm?: string|null, konto?: object|null, eigeneSicht?: object|null, zustellprotokoll?: object[]|null,
- *   berichtigungen?: object[]|null }} o
+ *   berichtigungen?: object[]|null, aenderungsstand?: object|null }} o
  *   `eigeneSicht`: derselbe Betrieb in der Sicht einer Beschäftigten (bestandFuerRolle) —
  *   aus ihr kommen die Sammlungen mit eigenen Einträgen, ohne Daten Dritter.
  */
 export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [], push = false, kalender = false, mailBestaetigtAm = null,
-  konto = null, eigeneSicht = null, zustellprotokoll = null, berichtigungen = null }) {
+  konto = null, eigeneSicht = null, zustellprotokoll = null, berichtigungen = null, aenderungsstand = null }) {
   const pid = person.id;
   const selbst = umfang === "selbst";
   const abweichungen = Object.entries(m.abweichungen || {}).filter(([k]) => eigenerSchluessel(pid)(k))
@@ -321,11 +339,14 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
         + "darf; Angaben, die nur der Person selbst zugänglich sind (z. B. Notfallkontakt, Bank-, Steuer- und "
         + "Sozialversicherungsdaten, persönliche Anzeige- und Benachrichtigungseinstellungen, Konto, Protokoll, "
         + "Push- und Kalenderstatus), fehlen — die Person erhält sie "
-        + "über ihre eigene Auskunft.",
+        + "über ihre eigene Auskunft. Das gilt auch für die Änderungsübersicht („zuletzt als gesehen markiert“): "
+        + "sie sieht nur die Person selbst.",
     drittdaten: DRITTDATEN_HINWEIS,
     verantwortlicher: { betrieb: m.name || null, betriebId: m.id || null, raum },
     zwecke: ["Dienstplanung", "Arbeitszeiterfassung (§ 16 Abs. 2 ArbZG, ggf. § 17 MiLoG)",
-      "Abwesenheitsverwaltung", "Kommunikation im Betrieb", "Sicherheit und Nachvollziehbarkeit (Protokoll)"],
+      "Abwesenheitsverwaltung", "Kommunikation im Betrieb", "Sicherheit und Nachvollziehbarkeit (Protokoll)",
+      /* WP-I24 (Art. 15 Abs. 1 lit. a): der Zweck der Änderungsübersicht nur, wenn die Auskunft den Stand nennt. */
+      ...(selbst && aenderungsstand && typeof aenderungsstand === "object" ? ["Änderungsübersicht („zuletzt als gesehen markiert“)"] : [])],
     empfaenger: "Leitung und Planung des Betriebs im Rahmen ihrer Rechte; keine Übermittlung an Dritte "
       + "außer dem technischen Betreiber (Auftragsverarbeitung). Von der Leitung erteilte Auskünfte über dich "
       + "stehen im Protokoll unten.",
@@ -341,6 +362,7 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
     ...(schichtmodelleDerPerson(m, person).length ? { schichtmodelle: schichtmodelleDerPerson(m, person) } : {}),
     ...(fassungenDerPerson(m, person) ? { schichtmodellFassungen: fassungenDerPerson(m, person) } : {}),
     stempel: stempelOhneDritte(nachTag(m.einstempeln, pid), pid),
+    ...(mitZeitfeldern(nachTag(m.einstempeln, pid)) ? { stempelZeitfelder: STEMPEL_ZEITFELDER_LEGENDE } : {}),
     istZeiten: nachTag(m.erfassung, pid),
     /* Monatsabschluss (WP-16): das eingefrorene Ist abgeschlossener Monate (Review H1) und die nach dem
        Abschluss abgewiesenen eigenen Stempel samt Zähler (Review M2). */
@@ -395,6 +417,8 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
       /* WP-30: Zustellstatus je eigener Mitteilung und Kanal — ohne Inhalt, ohne Adresse. */
       ...(Array.isArray(zustellprotokoll) ? { zustellprotokoll } : {}),
       kalenderverweis: !!kalender,
+      /* WP-I24: „zuletzt als gesehen markiert“ der Änderungsübersicht — nur Art und Zeit des Merkens (keine Zellen); fehlt, wenn nichts gespeichert ist. */
+      ...(aenderungsstand && typeof aenderungsstand === "object" ? { aenderungsstand } : {}),
       protokoll: [...protokoll].sort((a, b) => String(a.zeit).localeCompare(String(b.zeit))),
     } : {}),
   };
@@ -469,5 +493,6 @@ export async function kontoFuerAuskunft(store, sitzung) {
   if (!k) return null;
   return { email: k.email, emailVerifiziertAm: k.emailVerifiziertAm || null, status: k.status,
     erstellt: k.erstellt, aktualisiert: k.aktualisiert, passwortGeaendert: k.passwortGeaendert || null,
-    letzteAnmeldung: k.letzteAnmeldung || null, profil: k.profil || null };
+    letzteAnmeldung: k.letzteAnmeldung || null, profil: k.profil || null,
+    einwilligung: k.einwilligung || null };
 }

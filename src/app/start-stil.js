@@ -32,6 +32,8 @@ export const startStil = () => `
 .st-bereich-knopf{border:0; background:transparent; color:var(--st-text); border-radius:var(--v4-r-pille);
   padding:7px 14px; font:inherit; font-size:13.5px; cursor:pointer;}
 .st-bereich-knopf:hover{background:var(--st-still);}
+/* Telefon: Die Leiste bricht in Zeilen um; eine Pille über mehrere Zeilen würde zum Oval, das die Namen anschneidet. */
+@media (max-width: 640px){ .st-bereich, .st-bereich-knopf{border-radius:var(--v4-r-gross);} }
 .st-bereich-knopf[aria-pressed="true"]{background:var(--st-still); color:var(--st-text); font-weight:660;
   box-shadow:inset 0 0 0 1px var(--v4-steuer);}
 .st-aktionen{display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:16px; margin:0 0 16px;}
@@ -90,6 +92,12 @@ export const startStil = () => `
 .st-wert{padding:14px 16px; border-radius:var(--v4-r-gross); background:var(--st-hero-fl);}
 .st-wert small{display:block; color:var(--st-hero-leise); font-size:13px;}
 .st-wert b{display:block; font-size:20px; font-weight:600; margin-top:4px; font-variant-numeric:tabular-nums;}
+/* Telefon, lange Namen. Lagebild gestapelt auf volle Breite: mit flex-start wüchsen die Namen auf ihre Textlänge und schöben
+   die Seite breiter. Umbrechende Reiterleisten (.seg-umbruch): lange Einheitsnamen brechen im Knopf um. */
+@media (max-width: 560px){ div.dienstliste .zeile{align-items:stretch;} }
+@media (max-width: 640px){ .seg-umbruch{min-width:0; max-width:100%;} .seg-umbruch .seg button{white-space:normal; flex-shrink:1; max-width:100%;} }
+/* Telefon: drei Kacheln sind schmaler als „Eingestempelt“ – zwei nebeneinander, die letzte über die volle Breite. */
+@media (max-width: 420px){ .st-werte{grid-template-columns:repeat(2, minmax(0, 1fr));} .st-wert:last-child{grid-column:1 / -1;} }
 .st-knoepfe{display:flex; gap:10px; flex-wrap:wrap;}
 .st-held .st-glas{background:var(--st-hero-fl); border-color:transparent; color:var(--st-hero-ink);}
 .st-held .st-glas:hover{background:var(--st-hero-an); border-color:transparent; color:var(--st-hero-ink);}

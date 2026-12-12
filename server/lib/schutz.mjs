@@ -405,6 +405,12 @@ export const GRENZEN = {
   /* Bytegrenze je RAUM für Bestandsabrufe (Review 1): kurze Sperre, fail closed.
      Ein Plattenfehler am Sperreintrag sperrt den Raum kurz, nie stumm frei. */
   "lesen-raum": { versuche: 300, fenster: 60, sperre: 15, failClosed: true },
+  /* Anteil EINER Person an der Raumgrenze (Härtung 11.12.2026): höchstens die Hälfte (lesenAnteilGrenze) je Fenster.
+     Gezählt vor der Raumgrenze; was hier abgewiesen wird, zählt im Raum nicht mit. Die Sperre dauert so lang wie das
+     Fenster (60 s): Nach einer Sperre wird der Zähler geleert, eine kürzere Sperre ließe eine Person, die Retry-After
+     befolgt, mehr als die Hälfte je Minute lesen. Damit erreicht eine Person allein die Raumgrenze nicht, und die übrigen
+     Personen des Raums lesen weiter. Gezählt im Prozessspeicher (lastbremse): kein Schreibvorgang je Abruf. */
+  "lesen-raum-anteil": { versuche: 150, fenster: 60, sperre: 60 },
   /* Eigene Arten (Review 2): Vollausgabe mit Sicherungsschlüssel und die
      Betriebsrat-Auswertung dürfen nicht über dieselbe Sperre wie der Bestand laufen. */
   vollausgabe: { versuche: 300, fenster: 60, sperre: 60 },
@@ -454,8 +460,15 @@ export const GRENZEN = {
   hilfe:      { versuche: 20,  fenster: 60,   sperre: 60 },
   /* Änderungsübersicht (WP-I24): je PERSON; Anzeigen und Quittieren von Hand, 30 je Minute reichen weit. */
   planaenderungen: { versuche: 30, fenster: 60, sperre: 60 },
+  /* Altplan-Vorschau (WP-I19): je PERSON; eine Tabelle von Hand, jede Anfrage prüft den Plan, 20 je Minute reichen weit. */
+  altplanvorschau: { versuche: 20, fenster: 60, sperre: 60 },
+  /* Einsatzauswertung (N08C): je PERSON; die Leitung ruft Person und Monat von Hand ab. */
+  einsatzauswertung: { versuche: 60, fenster: 60, sperre: 60 },
   /* Ausfall-Vorschlag (WP-I20): je PERSON; jede Anfrage rechnet die Ersatzsuche, von Hand ausgelöst, 20 je Minute reichen weit. */
   ausfallvorschlag: { versuche: 20, fenster: 60, sperre: 60 },
+  /* Nachrichten-Werkstatt (WP-I30) und Fragen an Daten (WP-I31): je PERSON; Eingaben von Hand, 20 je Minute reichen weit. */
+  nachrichtenwerkstatt: { versuche: 20, fenster: 60, sperre: 60 },
+  fragendaten: { versuche: 20, fenster: 60, sperre: 60 },
   /* Sicherungen je Betrieb: sechs je Stunde reichen für jedes „vorher
      sichern“ — und niemand verdrängt damit die Wiederherstellungspunkte. */
   sicherung:  { versuche: 6,   fenster: 3600, sperre: 3600 },
@@ -557,6 +570,16 @@ export const LESEN_GROESSE_UNBEKANNT = 10_000_000;
 export function lesenGrenze(bytes) {
   const b = Number.isFinite(bytes) && bytes > 0 ? bytes : LESEN_GROESSE_UNBEKANNT;
   return Math.max(1, Math.min(GRENZEN.lesen.versuche, Math.floor(LESEN_BYTES_JE_MINUTE / b)));
+}
+
+/**
+ * Wie viele Bestandsabrufe je Minute EINE Person zur Raumgrenze beitragen darf: die Hälfte von lesenGrenze,
+ * abgerundet, nie unter 1 (Art `lesen-raum-anteil`).
+ * @param {number} [bytes]
+ * @returns {number}
+ */
+export function lesenAnteilGrenze(bytes) {
+  return Math.max(1, Math.floor(lesenGrenze(bytes) / 2));
 }
 
 /**
@@ -1326,7 +1349,7 @@ export const zuVielAntwort = (wartet) => new Response(JSON.stringify({
    Planinhalt. Nur wer (als Kürzel), was, wann, mit welchem Ausgang.
    -------------------------------------------------------------------------- */
 
-const SPUR_TAGE = 30;
+export const SPUR_TAGE = 30;
 
 /**
  * Die Adresse einer Anfrage, wie sie in ein Protokoll oder die Konsole darf:
@@ -1457,16 +1480,29 @@ export function spurFuerBetreiber(z) {
   return rest;
 }
 
-/** Alte Einträge entfernen. Wird beim Lesen gelegentlich mitgemacht. */
-export async function spurAufraeumen() {
+/**
+ * Einträge der Spur, deren Tag (UTC, erster Schlüsselteil) vor dem Stichtag `jetzt − SPUR_TAGE` liegt.
+ * `trocken`: nur zählen. Ein Fehler wird zurückgegeben, nicht verschluckt (RECHT-1 R-06): Vorher endete
+ * jeder Fehler still in `catch {}`, ein Ausfall war von „nichts fällig“ nicht zu unterscheiden.
+ * Schlüssel ohne Tag am Anfang (JJJJ-MM-TT) bleiben unberührt.
+ * @param {{ jetzt?: Date, trocken?: boolean }} [o]
+ * @returns {Promise<{ faellig: number, geloescht: number, fehler: string|null }>}
+ */
+export async function spurAufraeumen({ jetzt = new Date(), trocken = false } = {}) {
+  const erg = { faellig: 0, geloescht: 0, fehler: /** @type {string|null} */ (null) };
   try {
-    const grenze = new Date(Date.now() - SPUR_TAGE * 86400000).toISOString().slice(0, 10);
+    const grenze = new Date(jetzt.getTime() - SPUR_TAGE * 86400000).toISOString().slice(0, 10);
     const { blobs } = await spur().list();
     for (const b of blobs) {
-      const tag = b.key.split("/")[0];
-      if (tag < grenze) await spur().delete(b.key);
+      const tag = String(b.key).split("/")[0];
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(tag) || tag >= grenze) continue;
+      erg.faellig += 1;
+      if (trocken) continue;
+      await spur().delete(b.key);
+      erg.geloescht += 1;
     }
-  } catch { /* egal */ }
+  } catch (e) { erg.fehler = String((e && /** @type {any} */ (e).message) || e).slice(0, 160); }
+  return erg;
 }
 
 /* --------------------------------------------------------------------------

@@ -94,9 +94,17 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs"
     },
+    "CENTRIC_BESTAND_FENSTER": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (WP-48.8: Lesefenster GET /api/bestand?von=&bis= und GET /api/bestand/monat/JJJJ-MM, server/lib/lesefenster.mjs; nur mit CENTRIC_TEILSPEICHERUNG und nur für Rollen des Teilwegs; nur genau true)"
+    },
     "CENTRIC_IMPORT_AKTIV": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs"
+    },
+    "CENTRIC_IMPORT_PLANMUSTER": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (IMP-7: Analyse historischer Dienstpläne, nur lesend; nur zusammen mit CENTRIC_IMPORT_AKTIV; nur genau true)"
     },
     "CENTRIC_HILFE_ASSISTENT": {
       "klasse": "schalter-aus",
@@ -159,6 +167,46 @@
       "klasse": "konfiguration",
       "quelle": "server/lib/schalter.mjs (Stichtag der Planwirkung, P2-27 B; JJJJ-MM-TT; ohne gültigen Wert wirkt CENTRIC_SCHICHTMODELL_WIRKUNG nicht)"
     },
+    "CENTRIC_ZEITMODELL": {
+      "klasse": "schalter-aus",
+      "werteform": "genau 2 (ohne Leerzeichen; sonst Zeitmodell 1, Vorgabe aus)",
+      "sicherWerte": [
+        "1"
+      ],
+      "quelle": "server/lib/schalter.mjs (ZEIT-B Stufe 1, Plan 6.4: Zeitmodell 2 für neue Stempel, nur genau 2; Vorbedingungen in RELEASE-UNFERTIG.json zeitmodell-2; ein Ende folgt dem Modell seines Beginns)"
+    },
+    "CENTRIC_VORGABEN_PROBELAUF": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (WP-I4, Betreiberentscheidung 25.11. 1.5 C: Plan-Probelauf einer internen Vorgabe, POST /api/vorgaben-probelauf; nur lesen, nur org.edit; nur genau true)"
+    },
+    "CENTRIC_ALARM_ANMELDEBREMSE": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (ABN-S2 S2-d: zusätzliche Prüfung „anmeldebremse“ in /gesund mit Betreiberalarm, wenn die Gesamtgrenze der Anmeldung abweist; keine Grenze ändert sich; nur genau true)"
+    },
+    "CENTRIC_ALTPLAN_VORSCHAU": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (WP-I19 Teil 3: Vorschau einer Altplan-Tabelle, POST /api/altplan-vorschau; nur lesen, nur Leitung, keine Übernahme, kein Modell; nur genau true)"
+    },
+    "CENTRIC_BERICHT_WUNSCH": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (WP-I7 Rest: Wunschtage, Tausche und Vorgaben ohne Wirkung im Plan im Erfüllungsbericht des Planvorschlags; nur Zählwerte mit Mindestgruppe; nur genau true)"
+    },
+    "CENTRIC_LEITSTAND_HINWEISE": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (WP-I29: F11 Frühwarnungen, F12 Abschluss-Prüfliste, F4 Wochenbriefing ohne KI, POST /api/leitstand-hinweise; nur lesen, Leitung/Planung; nur genau true)"
+    },
+    "CENTRIC_ZEIT_PLAUSIBILITAET": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (ZEIT-D, P2-38: technische Plausibilität der Gerätezeit im Stempelweg, nur an Stempeln mit Zeitmodell 2; plaus im Original zeitStart/zeitEnde, Marke GERAETEZEIT_PRUEFEN bei VOR_KONTAKT/UHRSPRUNG/REIHENFOLGE; nie eine Absage; Vorbedingungen in RELEASE-UNFERTIG.json zeit-plausibilitaet; nur genau true)"
+    },
+    "CENTRIC_EINSATZ_AUSWERTUNG": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (N08C-EINSAETZE, C+: GET /api/einsatzauswertung, nur lesende zeitabschnittsbezogene Auswertung für die Leitung persönlich, je Abruf Protokollzeile; vor dem Einschalten Beteiligung der Vertretung und Betreiberfreigabe; nur genau true)"
+    },
+    "CENTRIC_ZEITMODELL_SEIT": {
+      "klasse": "konfiguration",
+      "quelle": "server/lib/zeitmodell.mjs (ZEIT-B Schritt 3, Plan 10 N4: Stichtag der Rückfallregel, JJJJ-MM-TT, erster Start eines Bildes mit Zeitmodell 2; nur gelesen, vom Betreiber zusammen mit dem ersten Einschalten gesetzt; ohne gültigen Wert gilt die Rückfallregel für alle Stempel ohne vollständige Signatur)"
+    },
     "CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE": {
       "klasse": "schalter-aus",
       "werteform": "Liste <raum>/<betrieb>=JJJJ-MM-01, getrennt durch Komma oder Leerraum; leer, unbelegt oder ungültig = kein Betrieb",
@@ -180,6 +228,10 @@
     "CENTRIC_KI_BR_PAUSE": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (WP-I16, P2-8 Variante A; nur genau true)"
+    },
+    "CENTRIC_EINLADUNG_NACHWEIS_OHNE_GESAMT": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (ABN-A2-Folge, R-A2-1R: Nachweisversuche beim Ausstellen einer Einladung ohne installationsweite Gesamtgrenze, Rateschutz je Raum bleibt; nur genau true; Betreiberentscheidung nötig)"
     },
     "CENTRIC_PRUEFLINK": {
       "klasse": "schalter-aus",
@@ -359,6 +411,22 @@
     },
     "CENTRIC_PFEFFER": {
       "klasse": "konfiguration"
+    },
+    "CENTRIC_PUSH_ANMELDUNG_SPERRE": {
+      "klasse": "standard-an",
+      "werteform": "unbelegt, leer oder false = erlaubt; jede andere Angabe sperrt neue Push-Anmeldungen (Vorgabe erlaubt)",
+      "sicherWerte": [
+        "false"
+      ],
+      "quelle": "server/lib/push-betrieb.mjs (PUSH-1: Notschalter, nur von Hand in der .env; jeder Wert außer unbelegt/leer/false sperrt, in Vorlagen nur false)"
+    },
+    "CENTRIC_PUSH_ZUSTELLUNG_SPERRE": {
+      "klasse": "standard-an",
+      "werteform": "unbelegt, leer oder false = aktiv; jede andere Angabe sperrt die Push-Zustellung und neue Anmeldungen (Vorgabe aktiv)",
+      "sicherWerte": [
+        "false"
+      ],
+      "quelle": "server/lib/push-betrieb.mjs (PUSH-1: Sicherheitsabschaltung, nur von Hand in der .env; jeder Wert außer unbelegt/leer/false sperrt, in Vorlagen nur false)"
     },
     "CENTRIC_PUSH_HOSTS": {
       "klasse": "konfiguration"

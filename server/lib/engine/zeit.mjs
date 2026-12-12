@@ -18,7 +18,16 @@ let fest = null;
 const ISO_TAG = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Heutiger betrieblicher Kalendertag JJJJ-MM-TT (oder der mit mitTagesdatum festgelegte). */
-export const heute = () => (fest !== null ? fest : betriebstag(new Date()));
+export const heute = () => (fest !== null ? fest : uhrTag());
+
+/* Je Kalenderminute nur einmal über Intl rechnen (die Prüfungen fragen je Person und Tag): Der Betriebstag wechselt nur an
+   einer vollen Minute, gleiche Minute heißt gleicher Tag. */
+let minute = null, tagDerMinute = "";
+function uhrTag() {
+  const jetzt = new Date(), n = Math.floor(jetzt.getTime() / 60000);
+  if (n !== minute) { tagDerMinute = betriebstag(jetzt); minute = n; }
+  return tagDerMinute;
+}
 
 /**
  * Führt f mit festem Tagesdatum aus (JJJJ-MM-TT). Verschachtelt erlaubt; das

@@ -53,6 +53,9 @@ export function vergebbareRollen(vergeber) {
   return Object.keys(RANG).filter((r) => r !== "betreiber" && RANG[r] < meiner);
 }
 
+/** Rollenname für Meldungen; fehlt die Angabe, steht kein „undefined“ im Text. */
+const rolleText = (r) => (typeof r === "string" && r ? `„${r}"` : "Eine fehlende Rollenangabe");
+
 /**
  * Darf `vergeber` jemandem die Rolle `ziel` geben?
  *
@@ -68,12 +71,16 @@ export function darfVergeben(vergeber, ziel, bisher) {
   if (!erlaubt.length)
     return { ok: false, grund: "Diese Rolle vergibt keine Zugänge." };
 
+  /* Fehlt die Rolle oder ist sie keine bekannte Bezeichnung, nennt der Satz das — statt „undefined" oder beliebigen
+     Text der Anfrage zu wiederholen. */
+  if (typeof ziel !== "string" || !Object.hasOwn(RANG, ziel))
+    return { ok: false, grund: "Unbekannte oder fehlende Rolle." };
   if (!erlaubt.includes(ziel))
-    return { ok: false, grund: `„${ziel}" liegt nicht unterhalb der eigenen Rolle.` };
+    return { ok: false, grund: `${rolleText(ziel)} liegt nicht unterhalb der eigenen Rolle.` };
 
   /* Die bisherige Rolle muss ebenfalls im eigenen Bereich liegen. */
   if (bisher && bisher !== ziel && !erlaubt.includes(bisher))
-    return { ok: false, grund: `„${bisher}" liegt nicht unterhalb der eigenen Rolle und lässt sich nicht ändern.` };
+    return { ok: false, grund: `${rolleText(bisher)} liegt nicht unterhalb der eigenen Rolle und lässt sich nicht ändern.` };
 
   return { ok: true, grund: null };
 }
@@ -125,7 +132,7 @@ export function pruefeRollenwechsel(alt, neu, vergeber, opt = {}) {
   for (const [id, r] of alteRollen) {
     if (neueIds.has(id)) continue;
     if (!erlaubt.includes(r))
-      return { ok: false, grund: `„${r}" liegt nicht unterhalb der eigenen Rolle und lässt sich nicht entfernen.`,
+      return { ok: false, grund: `${rolleText(r)} liegt nicht unterhalb der eigenen Rolle und lässt sich nicht entfernen.`,
         person: id };
   }
 

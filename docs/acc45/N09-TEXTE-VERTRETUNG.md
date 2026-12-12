@@ -25,6 +25,8 @@ gleichgesetzt**: Betriebsrat (Betriebsverfassungsgesetz), Personalrat (Personalv
 | `server/lib/eintragsfristen.mjs` | § 87 Abs. 1 Nr. 6 BetrVG | Kommentar | nein |
 | `server/lib/intelligence/hilfe/korpus.mjs` | § 87 Abs. 1 Nr. 6 BetrVG | Hilfetext | nein |
 | `server/lib/sicht.mjs` | § 87 BetrVG | Kommentar zu Vorgaben | nein |
+| `server/lib/planfreigabe.mjs` | § 87 BetrVG | Kommentar zur Entwurfssicht des Betriebsrats (WP-23, Rechtsentscheidung H-32 offen) | nein |
+| `server/lib/zeitplausibilitaet.mjs` | § 87 Abs. 1 Nr. 6 BetrVG | Kommentar (Voraussetzung vor dem Einschalten, ZEIT-D) | nein |
 | `server/lib/schalter.mjs` | § 80 BetrVG | Kommentar zur Geltung (F32) | nein |
 | `server/lib/modul-pflegequal.mjs` | § 43b BetrVG | Kommentar (Zitat auf Richtigkeit zu prüfen) | nein |
 | `server/lib/engine/abwesenheitsarten.mjs` | § 37 BetrVG | Abwesenheitsart Betriebsratstätigkeit | nein |

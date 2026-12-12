@@ -18,6 +18,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { mitEinw } from "./hilfen/einwilligung.mjs";
 
 let wurzel, getStore, starten, daten, bestandLesen, bestandSchreiben, alleKonten, sitzungAnlegen, betriebstag, PZ;
 let st, m;
@@ -48,7 +49,7 @@ beforeAll(async () => {
   daten = (await import("../server/funktionen/daten.mjs")).default;
   const a = await starten(new Request("http://127.0.0.1:3000/starten", { method: "POST",
     headers: { "content-type": "application/json", "x-forwarded-for": herkunft() },
-    body: JSON.stringify({ name: "W79 F1 GmbH", branche: "pflege", rollen: ["planer"] }) }));
+    body: JSON.stringify(mitEinw({ name: "W79 F1 GmbH", branche: "pflege", rollen: ["planer"] })) }));
   st = await a.json();
   expect(a.status, JSON.stringify(st)).toBe(200);
   m = (await bestandLesen(laden(), st.raum)).bestand.mandanten[0];

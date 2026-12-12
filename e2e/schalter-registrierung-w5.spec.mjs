@@ -142,13 +142,22 @@ for (const [name, groesse] of [["1440", { width: 1440, height: 900 }], ["390", {
       return;
     }
     await expect(page.locator("[data-konto-ersteinrichtungscode]")).toBeVisible();
+    /* Nr. 47: geführte Einrichtung — Schritt 1 mit Begründung und Apps, Schritt 2 mit QR-Code, Fehlerhilfe bei falschem Code */
+    await expect(page.locator('[data-faktor-schritt="vorbereiten"]')).toHaveText("Schritt 1 von 4: App holen");
+    await expect(page.locator("[data-faktor-einfuehrung]")).toContainText("Warum ein zweiter Faktor?");
     await page.locator("#konto-faktor-passwort").fill(NEU);
     await page.getByRole("button", { name: "Einrichtung beginnen" }).click();
     const geheimnis = (await page.locator("[data-konto-geheimnis]").innerText()).trim();
+    await expect(page.locator("[data-faktor-qr]")).toBeVisible();
+    await page.locator("#konto-faktor-code").fill("000000");
+    await page.getByRole("button", { name: "Mit Code bestätigen" }).click();
+    await expect(page.locator('[data-faktor-code-hilfe="falsch"]')).toBeVisible();
     await page.locator("#konto-faktor-code").fill(totp(geheimnis));
     await page.getByRole("button", { name: "Mit Code bestätigen" }).click();
     await expect(page.locator("[data-konto-wiederherstellung] span").first()).toBeVisible();
     await page.getByLabel("Ich habe die Wiederherstellungscodes sicher abgelegt.").check();
+    await page.getByRole("button", { name: "Weiter", exact: true }).click();   // Nr. 47: danach der Abschluss mit den künftigen Abläufen
+    await expect(page.locator("[data-faktor-erfolg]")).toBeVisible();
     await page.getByRole("button", { name: "Weiter zur Anmeldung" }).click();
 
     /* Z22/Z8: Anmeldung mit Passwort und Code aus der App (nächster Zeitschritt: kein Wiedergebrauch) */

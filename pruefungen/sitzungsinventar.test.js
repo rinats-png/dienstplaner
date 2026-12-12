@@ -168,9 +168,10 @@ describe("Der gemeinsame Prüfpunkt", () => {
        sieht hier, dass der neue Pfad den Prüfpunkt braucht.
        W61 (B3-2): + zugaenge-gemeinsam (Leitung, nur lesend) — liest über den zentralen Leser, Sitzung als sB = lB.sitzung.
        W198 (F32): + zugang-br-einheit (Leitung, nur mit CENTRIC_BR_GELTUNG_SERVER) — zentraler Leser, Sitzung als sE = lE.sitzung.
-       W213 (N-04 b): + zugang-br-zustaendigkeit (Leitung, nur mit CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG) — zentraler Leser, Sitzung als sZ = lZ.sitzung. */
+       W213 (N-04 b): + zugang-br-zustaendigkeit (Leitung, nur mit CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG) — zentraler Leser, Sitzung als sZ = lZ.sitzung.
+       Eigensperre (12.12.2026): + zweite Prüfung in zugang-sperren, unter der Sperrreihe des Raums — kein neuer Pfad. */
     const aufrufe = t.match(/await arbeitssitzungLesen\(/g) || [];
-    expect(aufrufe.length, "Aufrufe des zentralen Lesers in daten.mjs").toBe(9);
+    expect(aufrufe.length, "Aufrufe des zentralen Lesers in daten.mjs").toBe(10);
     /* Und jede Sitzung der Pfade davor wird aus dem Ergebnis des Lesers
        genommen, nicht anders gewonnen. */
     const sBQuellen = [...t.matchAll(/const sB = ([^;\n]+);/g)].map((m) => m[1]);

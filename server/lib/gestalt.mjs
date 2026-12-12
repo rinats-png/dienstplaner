@@ -18,7 +18,7 @@
 import { aufbewahrungFehler, aufbewahrungGeaendert } from "./aufbewahrung.mjs";
 import { kalendertagEcht, UNGUELTIGER_KALENDERTAG } from "./betriebszeit.mjs";
 import { FAELLE_TAGESFELDER } from "./krankmeldung.mjs";
-import { pauseAngabe, PAUSE_MAX } from "./zeiterfassung.mjs";
+import { pauseAngabe, PAUSE_MAX, istZweiterAbschnittFehler } from "./zeiterfassung.mjs";
 import { pauseZuLang } from "./zeitregeln.mjs";
 import { einheitenBedarfFehler } from "./einheitsbedarf.mjs";
 import { einsatzbereicheBestandFehler } from "./einsatzbereiche.mjs";
@@ -254,6 +254,15 @@ export function dienstartenAngleichen(bestand, vorher = null) {
   return n;
 }
 
+/** Uhrzeiten einer Dienstart: Beginn 00:00–23:59, Ende zusätzlich 24:00. */
+export const DIENSTART_BEGINN = /^([01]\d|2[0-3]):[0-5]\d$/;
+export const DIENSTART_ENDE = /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/;
+/** @type {Array<[string, RegExp, string]>} */
+const DIENSTART_ZEITEN = [["start", DIENSTART_BEGINN, "der Beginn"], ["ende", DIENSTART_ENDE, "das Ende"]];
+/** Leer oder fehlend ist erlaubt (wie bisher); sonst nur eine Zeichenkette in der Form des Musters. */
+const dienstartZeitGueltig = (wert, muster) => wert === undefined || wert === null || wert === ""
+  || (typeof wert === "string" && muster.test(wert));
+
 /**
  * Prüft neue und in `mindest` geänderte Dienstarten. Gibt null oder { grund, feld } zurück.
  * Eine gespeicherte Dienstart mit unverändertem `mindest` (auch einem fehlenden oder alten) wird nicht geprüft.
@@ -264,6 +273,14 @@ export function dienstartenFehler(bestand, vorher = null) {
   for (const { i, j, d, gespeichert } of dienstartenZuordnen(bestand, vorher)) {
     if (!d || typeof d !== "object" || Array.isArray(d))
       return { grund: "Eine Dienstart ist kein Objekt.", feld: `mandanten[${i}].dienstarten[${j}]` };
+    /* Beginn und Ende: Uhrzeit SS:MM (Ende auch 24:00). Nur neue oder geänderte Werte; ein gespeicherter Wert bleibt
+       unverändert speicherbar. Fehlt die Angabe (leer, null), bleibt es wie bisher. */
+    for (const [feldName, muster, wort] of DIENSTART_ZEITEN) {
+      if (gespeichert && gespeichert[feldName] === d[feldName]) continue;
+      if (!dienstartZeitGueltig(d[feldName], muster))
+        return { grund: `Bei Dienstart ${d.name || d.id || j} ist ${wort} keine Uhrzeit (SS:MM).`,
+          feld: `mandanten[${i}].dienstarten[${j}].${feldName}` };
+    }
     if (gespeichert && mindestGleich(gespeichert.mindest, d.mindest)) continue;
     const f = mindestFehler(d.mindest);
     if (f) return { grund: `Bei Dienstart ${d.name || d.id || j} ${f}.`, feld: `mandanten[${i}].dienstarten[${j}].mindest` };
@@ -426,12 +443,52 @@ export function* erfassungPauseFehlerSchritte(bestand, vorher = null) {
       if (a && Object.hasOwn(a, k) && stabil(a[k]) === stabil(e)) continue;                  // Alteintrag, unverändert
       const tag = String(k).split("|")[1] || "";
       const pause = pauseAngabe(e.pause);
+      /* N-14c-3: Eine Uhrzeit, die keine HH:MM ist (\"8:00\"), ließ pauseZuLang unten stillschweigend aus; mit Pausenangabe nicht mehr.
+         Leer, null oder fehlend heißt weiter „wie geplant“ (Zeiten der Dienstart). */
+      const uhrFalsch = (/** @type {any} */ u) => u !== undefined && u !== null && u !== "" && !UHR_ERFASSUNG.test(String(u));
+      if (uhrFalsch(e.start) || uhrFalsch(e.ende))
+        return { code: PAUSE_UNGUELTIG, feld: `mandanten[${i}].erfassung`,
+          grund: `Beginn und Ende einer Ist-Zeit (${tag}) als Uhrzeit HH:MM angeben, wenn eine Pause angegeben ist.` };
       if (pause === null || pause === undefined)
         return { code: PAUSE_UNGUELTIG, feld: `mandanten[${i}].erfassung`,
           grund: `Die Pause einer Ist-Zeit (${tag}) in ganzen Minuten angeben (0 bis ${PAUSE_MAX}).` };
       if (UHR_ERFASSUNG.test(String(e.start)) && UHR_ERFASSUNG.test(String(e.ende)) && pauseZuLang(e.start, e.ende, pause, tag, e.zweiterAbschnitt))
         return { code: PAUSE_UNGUELTIG, feld: `mandanten[${i}].erfassung`,
           grund: `Die Pause einer Ist-Zeit (${tag}) muss kürzer sein als die Anwesenheit von ${e.start} bis ${e.ende} Uhr.` };
+    }
+  }
+  return null;
+}
+
+/* --- GD2: zweiter Abschnitt einer Ist-Zeit im allgemeinen Speichern ---
+   Die Leitung trägt einen fehlenden zweiten Abschnitt über das allgemeine Speichern nach (Aktion bestaetigeZeit); Lage
+   prüfte dort nur die Oberfläche. Ein NEU geschriebener oder GEÄNDERTER zweiter Abschnitt — auch: geänderte Zeiten des
+   ersten daneben — folgt denselben Regeln wie beim Antrag (istZweiterAbschnittFehler), sonst 422. Die Pause prüft
+   erfassungPauseFehler, abgeschlossene Monate abschlussWiderspruch. Stehen Beginn, Ende und zweiter Abschnitt wie
+   gespeichert, wird nichts geprüft; Einträge ohne zweiten Abschnitt (auch null: nicht gearbeitet) bleiben außer Betracht. */
+export const ZWEITER_ABSCHNITT_UNGUELTIG = "ZWEITER_ABSCHNITT_UNGUELTIG";
+
+/**
+ * Gibt null oder { grund, feld, code } zurück.
+ * @param {any} bestand  der zu schreibende Stand
+ * @param {any} [vorher] der gespeicherte Stand (null: alles ist neu)
+ */
+export function erfassungZweiterAbschnittFehler(bestand, vorher = null) {
+  const mandanten = bestand && Array.isArray(bestand.mandanten) ? bestand.mandanten : [];
+  const altNachId = new Map((vorher && Array.isArray(vorher.mandanten) ? vorher.mandanten : [])
+    .filter((x) => x && typeof x === "object").map((x) => [x.id, x]));
+  for (let i = 0; i < mandanten.length; i++) {
+    const m = mandanten[i];
+    if (!m || typeof m !== "object" || !m.erfassung || typeof m.erfassung !== "object" || Array.isArray(m.erfassung)) continue;
+    const a = altNachId.get(m.id)?.erfassung;
+    for (const [k, e] of Object.entries(m.erfassung)) {
+      if (!e || typeof e !== "object" || e.zweiterAbschnitt === undefined || e.zweiterAbschnitt === null) continue;
+      const alt = a && typeof a === "object" && Object.hasOwn(a, k) ? a[k] : null;
+      const zeiten = (/** @type {any} */ x) => stabil([x.start ?? null, x.ende ?? null, x.zweiterAbschnitt ?? null]);
+      if (alt && typeof alt === "object" && zeiten(alt) === zeiten(e)) continue;               // unverändert
+      const [personId, tag = ""] = String(k).split("|");
+      const grund = istZweiterAbschnittFehler(m, personId, tag, e);
+      if (grund) return { code: ZWEITER_ABSCHNITT_UNGUELTIG, feld: `mandanten[${i}].erfassung`, grund: `${grund} (Ist-Zeit ${tag})` };
     }
   }
   return null;

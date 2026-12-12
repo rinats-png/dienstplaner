@@ -1,0 +1,96 @@
+{
+ "src/ansichten/fenster.jsx": [
+  [
+   "import { Btn } from \"../ui/bausteine.jsx\";\n",
+   ""
+  ],
+  [
+   "\n/** Rückfrage über einem Blatt mit Eingaben (useVerwerfSchutz). Escape heißt „Weiter bearbeiten“. */\nexport function VerwerfFrage({ onWeiter, onVerwerfen }) {\n  return (\n    <Fenster titel=\"Eingaben verwerfen?\" breit={400} onClose={onWeiter}>\n      <div style={{ display: \"flex\", flexWrap: \"wrap\", justifyContent: \"flex-end\", gap: 10, padding: 24 }}>\n        <Btn kind=\"quiet\" onClick={onWeiter}>Weiter bearbeiten</Btn>\n        <Btn kind=\"danger\" onClick={onVerwerfen}>Verwerfen</Btn>\n      </div>\n    </Fenster>);\n}\n",
+   ""
+  ]
+ ],
+ "src/ansichten/import-schicht.jsx": [
+  [
+   "    <Sheet open onClose={schliessen} titel=\"Schichtmodelle aus Datei importieren\" width={900} erledigt={z.schritt === \"fertig\"}>\n",
+   "    <Sheet open onClose={schliessen} titel=\"Schichtmodelle aus Datei importieren\" width={900}>\n"
+  ]
+ ],
+ "src/ansichten/krankmeldung.jsx": [
+  [
+   "    <Sheet open onClose={onClose} titel=\"Krankmeldung\" width={720} erledigt={schritt > 2}>\n",
+   "    <Sheet open onClose={onClose} titel=\"Krankmeldung\" width={720}>\n"
+  ]
+ ],
+ "src/ansichten/meineschichten.jsx": [
+  [
+   "        titel={antrag === \"tausch\" ? \"Tausch anfragen\" : \"Antrag stellen\"} width={560}\n        onVerwerfen={() => { setAntrag(null); setFehler(null); setForm({ art: \"urlaub\", von: heute(), bis: heute(), text: \"\" }); setTausch({ datum: \"\", partnerId: \"\", text: \"\" }); }}>\n",
+   "        titel={antrag === \"tausch\" ? \"Tausch anfragen\" : \"Antrag stellen\"} width={560}>\n"
+  ]
+ ],
+ "src/ansichten/mobil.jsx": [
+  [
+   "import { useDialogFokus, useVerwerfSchutz } from \"../ui/dialogfokus.js\";\nimport { VerwerfFrage } from \"./fenster.jsx\";\n",
+   "import { useDialogFokus } from \"../ui/dialogfokus.js\";\n"
+  ],
+  [
+   "export const MBlatt = ({ offen, onClose: zumachen, titel, children, schutz = false }) => {\n",
+   "export const MBlatt = ({ offen, onClose, titel, children }) => {\n"
+  ],
+  [
+   "  /* schutz: nur für Blätter, deren Eingaben erst beim Absenden gespeichert werden. */\n  const frage = useVerwerfSchutz(offen, zumachen);\n  const onClose = schutz ? frage.schliessen : zumachen;\n",
+   ""
+  ],
+  [
+   "  if (!offen) return null;\n  return (<>\n    <div onClick={onClose} className=\"m-blattrahmen\" role=\"dialog\" aria-modal=\"true\" aria-label={titel || \"Blatt\"}>\n",
+   "  if (!offen) return null;\n  return (\n    <div onClick={onClose} className=\"m-blattrahmen\" role=\"dialog\" aria-modal=\"true\" aria-label={titel || \"Blatt\"}>\n"
+  ],
+  [
+   "      <div ref={blattRef} tabIndex={-1} style={{ outline: \"none\" }} onClick={(e) => e.stopPropagation()} onChange={frage.merke} className=\"m-blatt\">\n",
+   "      <div ref={blattRef} tabIndex={-1} style={{ outline: \"none\" }} onClick={(e) => e.stopPropagation()} className=\"m-blatt\">\n"
+  ],
+  [
+   "    </div>\n    {frage.frage && <VerwerfFrage onWeiter={frage.weiter} onVerwerfen={frage.verwerfen} />}</>);\n",
+   "    </div>);\n"
+  ],
+  [
+   "      <MBlatt offen={!!antrag} onClose={() => { setAntrag(null); setAntragFehler(\"\"); }} titel=\"Frei beantragen\" schutz>\n",
+   "      <MBlatt offen={!!antrag} onClose={() => { setAntrag(null); setAntragFehler(\"\"); }} titel=\"Frei beantragen\">\n"
+  ]
+ ],
+ "src/ui/dialogfokus.js": [
+  [
+   "import { useEffect, useRef, useState } from \"react\";\n",
+   "import { useEffect, useRef } from \"react\";\n"
+  ],
+  [
+   "\n/* Getippte Eingaben nicht ungefragt verwerfen: Hat der Nutzer im Blatt etwas eingegeben oder geändert, fragen Escape\n   und Hintergrundklick erst nach; unberührte Blätter schließen wie bisher. erledigt: Das Blatt zeigt nach dem Absenden\n   noch ein Ergebnis — dann gibt es nichts mehr zu verwerfen. nurEntwurf (sofort speichernd): nur data-entwurf zählt. */\nexport function verwerfMerker(nurEntwurf = false) {\n  let geaendert = false;\n  return {\n    merke: (e) => { if (!nurEntwurf || e?.target?.closest?.(\"[data-entwurf]\")) geaendert = true; },\n    zuruecksetzen: () => { geaendert = false; },\n    fragt: () => geaendert,\n  };\n}\n\nexport function useVerwerfSchutz(offen, onClose, erledigt = false, onVerwerfen = null, nurEntwurf = false) {\n  const merker = useRef(null);\n  if (!merker.current) merker.current = verwerfMerker(nurEntwurf);\n  const [frage, setFrage] = useState(false);\n  if (!offen || erledigt) merker.current.zuruecksetzen();\n  useEffect(() => { if (!offen || erledigt) setFrage(false); }, [offen, erledigt]);\n  return {\n    frage: frage && offen && !erledigt,\n    merke: merker.current.merke,\n    schliessen: () => { if (merker.current.fragt()) setFrage(true); else onClose(); },\n    weiter: () => setFrage(false),\n    verwerfen: () => { setFrage(false); merker.current.zuruecksetzen(); (onVerwerfen || onClose)(); },\n  };\n}\n",
+   ""
+  ]
+ ],
+ "src/ui/leisten.jsx": [
+  [
+   "import { useVerwerfSchutz } from \"./dialogfokus.js\";\nimport { VerwerfFrage } from \"../ansichten/fenster.jsx\";\n",
+   ""
+  ],
+  [
+   "export function Sheet({ open, onClose, titel, children, width = 700, erledigt = false, onVerwerfen = null, sofort = false }) {\n",
+   "export function Sheet({ open, onClose, titel, children, width = 700 }) {\n"
+  ],
+  [
+   "  const schutz = useVerwerfSchutz(!!open, onClose, erledigt, onVerwerfen, sofort);\n  const schliessen = useRef(schutz.schliessen);\n  schliessen.current = schutz.schliessen;   // Escape: mit Eingaben erst fragen\n",
+   "  const schliessen = useRef(onClose);\n  schliessen.current = onClose;\n"
+  ],
+  [
+   "  return (<><div className=\"sheet-back\" onClick={schutz.schliessen}>\n",
+   "  return (<div className=\"sheet-back\" onClick={onClose}>\n"
+  ],
+  [
+   "      onClick={(e) => e.stopPropagation()} onChange={schutz.merke} style={{ maxWidth: width }}>\n",
+   "      onClick={(e) => e.stopPropagation()} style={{ maxWidth: width }}>\n"
+  ],
+  [
+   "    </div></div>\n    {schutz.frage && <VerwerfFrage onWeiter={schutz.weiter} onVerwerfen={schutz.verwerfen} />}</>);\n",
+   "    </div></div>);\n"
+  ]
+ ]
+}

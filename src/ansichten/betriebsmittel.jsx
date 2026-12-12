@@ -9,6 +9,7 @@ import { Icon } from "../gestalt/icons.jsx";
 import { Leitraster } from "../gestalt/ansichten.jsx";
 import { Ziehbar, Ablage } from "../ui/ziehen.jsx";
 import { Sheet } from "../ui/leisten.jsx";
+import { useEntwurf } from "../ui/dialogfokus.js";
 import { darf } from "../lib/berechtigung.js";
 import { BRANCHENMODULE } from "../../server/lib/branchenmodule.mjs";
 import { mittelSchreibbar, MODUL_NICHT_VERFUEGBAR } from "../module/altmodul-schreiben.js";
@@ -21,7 +22,7 @@ export const MITTEL_ARTEN = [["schluessel", "Schlüssel"], ["fahrzeug", "Fahrzeu
 export function Betriebsmittel({ sitz, akt, liste: register = BRANCHENMODULE }) {
   const m = sitz.mandant;
   const [neu, setNeu] = useState(false);
-  const [f, setF] = useState({ art: "schluessel", name: "", kennung: "", personId: "" });
+  const [f, setF, leeren] = useEntwurf({ art: "schluessel", name: "", kennung: "", personId: "" });
   const liste = m.betriebsmittel || [];
   const darfPflegen = darf(sitz, "staff.edit") || darf(sitz, "org.edit");
   const jeArt = Object.fromEntries(MITTEL_ARTEN.map(([id]) => [id, liste.filter((x) => x.art === id).length]));
@@ -144,7 +145,8 @@ export function Betriebsmittel({ sitz, akt, liste: register = BRANCHENMODULE }) 
       </Card>
       </>)} />
 
-      <Sheet open={neu} onClose={() => setNeu(false)} titel="Betriebsmittel anlegen" width={520}>
+      <Sheet open={neu} onClose={() => setNeu(false)} titel="Betriebsmittel anlegen" width={520}
+        onVerwerfen={() => { leeren(); setNeu(false); }}>
         <div style={{ display: "grid", gap: 16 }}>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 13 }}>
             <Field label="Art"><Sel value={f.art} onChange={(e) => setF({ ...f, art: e.target.value })}>

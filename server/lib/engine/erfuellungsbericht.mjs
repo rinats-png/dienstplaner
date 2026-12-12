@@ -45,13 +45,16 @@
    Nicht verdrahtet: keine Route, keine Oberfläche (späterer Schritt, siehe docs/acc45/WP-I8-nachweis.md).
    ========================================================================== */
 import { besetzung } from "./plan.mjs";
+import { dim_ } from "../regelwerk.mjs";
 import { lueckenUrsache, budgetNeu, LUECKEN_MAX } from "./luckenursache.mjs";
 import { nachpruefen, PLANER_GRENZE } from "./planer.mjs";
 import { planbefundAufwandHoechst, PLANBEFUND_GRENZE } from "./einsatz.mjs";
 import { verteilungAufwand, verteilungVorbereiten, verteilungBewerten, nachtZaehlen } from "./verteilung.mjs";
 import { neuesVorgabenBudget } from "../vorgabenwirkung.mjs";
 import { aktiveVorgaben } from "../vorgaben.mjs";
-import { KLEINGRUPPE_K } from "../kleingruppe.mjs";
+import { KLEINGRUPPE_K, kleingruppeK } from "../kleingruppe.mjs";
+import { wunschAufwand, wunschVorbereiten, wunschBewerten } from "./wunsch.mjs";
+import { VORGABEN_WIRKUNG_GRENZE } from "../vorgaben.mjs";
 
 /** Kategorien in der Rangfolge (kleinerer Index geht vor). */
 export const BERICHT_RANGFOLGE = Object.freeze(["gesetz", "qualifikation", "besetzung", "muss", "soll", "verteilung", "wunsch"]);
@@ -103,8 +106,22 @@ const betriebOk = (m) => istObjekt(m) && Array.isArray(m.personen) && Array.isAr
 const rangOk = (r) => istObjekt(r) && ["gesetz", "besetzung", "muss", "soll", "verteilung", "stabilitaet"]
   .every((k) => r[k] === null || (typeof r[k] === "number" && Number.isFinite(r[k]) && r[k] >= 0));
 
-/** Anzahl aktiver Vorgaben einer Stärke (ohne Verteilungsvorgaben; die stehen unter „verteilung“). Ohne Geltungsbereich gezählt. */
-const vorgabenZahl = (m, staerke) => aktiveVorgaben(m.vorgaben).filter((v) => v.staerke === staerke && v.regelart !== "verteilungsregel").length;
+/** Gilt die Vorgabe an mindestens einem Tag des Monats (gültig ab/bis, Ausnahmezeiträume; leer = unbegrenzt, wie
+    vorgabenwirkung.mjs)? Sonst zählt sie nicht: „erfüllt“ braucht eine Vorgabe, die im Monat gilt (C3). */
+function giltImMonat(v, ym) {
+  const z = istObjekt(v.ausnahmen) && Array.isArray(v.ausnahmen.zeitraeume) ? v.ausnahmen.zeitraeume : [];
+  const letzter = dim_(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1);
+  for (let t = 1; t <= letzter; t++) {
+    const d = `${ym}-${String(t).padStart(2, "0")}`;
+    if ((v.gueltigAb && d < v.gueltigAb) || (v.gueltigBis && d > v.gueltigBis)) continue;
+    if (!z.some((x) => istObjekt(x) && d >= x.von && d <= x.bis)) return true;
+  }
+  return false;
+}
+/** Anzahl der im Monat gültigen aktiven Vorgaben einer Stärke (ohne Verteilungsvorgaben; die stehen unter „verteilung“). Ohne
+    Geltungsbereich gezählt. */
+const vorgabenZahl = (m, staerke, ym) => aktiveVorgaben(m.vorgaben)
+  .filter((v) => v.staerke === staerke && v.regelart !== "verteilungsregel" && giltImMonat(v, ym)).length;
 
 /**
  * Kategorie aus der eigenen Nachprüfung (Gesetz, Muss, Soll): verletzt bei einem Befund (bei bestandener Nachprüfung nur Soll möglich;
@@ -165,6 +182,34 @@ function verteilungKategorie(m, v) {
 }
 
 /**
+ * Wunschtage je Vorgabe auf dem fertigen Stand (dieselben Funktionen wie der Planer, wunsch.mjs): nur Kennungen und Zählwerte;
+ * unter der Mindestgruppe des Betriebs keine Zahlen zu Wunschtagen. Nicht Bewertetes nie „erfüllt“.
+ */
+function wunschKategorie(m, stand, tage) {
+  const k = { kategorie: "wunsch", rang: BERICHT_RANGFOLGE.indexOf("wunsch") };
+  const aufwand = wunschAufwand(m, tage);
+  const vw = aufwand ? wunschVorbereiten(m, tage, aufwand <= BERICHT_GRENZE.verteilung) : null;
+  if (!vw) return { ...k, status: "nicht-bewertbar", grund: "keine_vorgabe", vorgaben: [] };
+  const mindest = kleingruppeK(m);
+  const vorgaben = wunschBewerten(vw, stand).regeln.map((r) => {
+    const n = zahlOk(r.personen) ? r.personen : 0, klein = n > 0 && n < mindest, bewertet = r.status === "bewertet";
+    const status = bewertet && r.nichtErfuellt > 0 ? "verletzt" : bewertet && !r.unbekannt ? "erfuellt" : "nicht-bewertbar";
+    const zahl = (x) => (klein ? null : zahlOk(x) ? x : 0);
+    return { vorgabeId: istKennung(String(r.vorgabeId)) ? String(r.vorgabeId) : null, staerke: istKennung(r.staerke) ? r.staerke : null, status,
+      ...(istKennung(r.grund) ? { grund: r.grund } : {}), erfuellt: zahl(r.erfuellt), nichtErfuellt: zahl(r.nichtErfuellt), unbekannt: zahl(r.unbekannt),
+      ...(klein ? { kleineGruppe: true } : {}), personen: n };
+  }).slice(0, VORGABEN_WIRKUNG_GRENZE.aktive);
+  let status = vorgaben.length ? "erfuellt" : "nicht-bewertbar";
+  for (const x of vorgaben) status = schlechter(status, x.status);
+  return { ...k, status, ...(status === "nicht-bewertbar" ? { grund: "wunsch_nicht_vollstaendig" } : {}), vorgaben };
+}
+
+/** Aktive Vorgaben ohne Wirkung im Plan (vorgabenNichtImPlan des Planers): nur Kennungen. */
+const nichtImPlanListe = (l) => (Array.isArray(l) ? l : [])
+  .filter((x) => istObjekt(x) && ["vorgabeId", "regelart", "staerke", "grund"].every((f) => istKennung(x[f])))
+  .slice(0, VORGABEN_WIRKUNG_GRENZE.aktive).map((x) => ({ vorgabeId: x.vorgabeId, regelart: x.regelart, staerke: x.staerke, grund: x.grund }));
+
+/**
  * Erfüllungsbericht zu einem Planvorschlag. Rein, deterministisch, wirft nie.
  * @param {any} m Bestand vor dem Planer (derselbe, mit dem planeVorschlag gerechnet hat)
  * @param {any} ergebnis Ergebnis von planeVorschlag (Status „ok“)
@@ -172,16 +217,16 @@ function verteilungKategorie(m, v) {
  *   massgeblich: { kategorie: string, status: string }, erstesProblem: { kategorie: string, status: string } | null,
  *   zusammenfassung: any, kategorien: any[], konflikte: any[] }}
  */
-export function erfuellungsbericht(m, ergebnis) {
+export function erfuellungsbericht(m, ergebnis, opt = {}) {
   try {
-    return berichtRechnen(m, ergebnis);
+    return berichtRechnen(m, ergebnis, opt && opt.wunsch === true);
   } catch {
     return nein("fehler");
   }
 }
 
 /** @param {any} m @param {any} e @returns {any} geprüfte Form: siehe erfuellungsbericht */
-function berichtRechnen(m, e) {
+function berichtRechnen(m, e, mitWunsch) {
   if (!betriebOk(m)) return nein("betrieb_ungueltig");
   if (!istObjekt(e)) return nein("ergebnis_ungueltig");
   if (e.status !== "ok") return { ok: false, grund: "kein_vorschlag", status: typeof e.status === "string" ? e.status : "unbekannt" };
@@ -335,10 +380,10 @@ function berichtRechnen(m, e) {
     ausNachpruefung("gesetz", np.gesetz, n),
     qualifikation,
     besetzungK,
-    ausNachpruefung("muss", np.muss, n, vorgabenZahl(m, "muss")),
-    ausNachpruefung("soll", sollNeu, n, vorgabenZahl(m, "soll")),
+    ausNachpruefung("muss", np.muss, n, vorgabenZahl(m, "muss", e.ym)),
+    ausNachpruefung("soll", sollNeu, n, vorgabenZahl(m, "soll", e.ym)),
     verteilungKategorie(m, verteilung),
-    { kategorie: "wunsch", rang: 6, status: "nicht-bewertbar", grund: "nicht_bewertet", vorgaben: vorgabenZahl(m, "wunsch") },
+    mitWunsch ? wunschKategorie(m, stand, tage) : { kategorie: "wunsch", rang: 6, status: "nicht-bewertbar", grund: "nicht_bewertet", vorgaben: vorgabenZahl(m, "wunsch", e.ym) },
   ];
   /* Maßgeblich: ranghöchste nicht erfüllte Kategorie. Wunsch ist nie bewertet, daher gibt es sie immer (letzte als Rückfall).
      Erstes Problem: ranghöchste Kategorie mit „verletzt“ oder „offen“ (null: keine; nicht bewertbare zählen hier nicht). */
@@ -355,6 +400,7 @@ function berichtRechnen(m, e) {
       stellen: { gesamt: stellen, voll, offen: offenB, bedarfOffen },
       qualifikation: { stellen: qualStellen, offen: qualOffen },
       eigeneEinteilungen: n,
+      ...(mitWunsch ? { getauscht: zahlOk(e.getauscht) ? e.getauscht : 0, vorgabenNichtImPlan: nichtImPlanListe(e.vorgabenNichtImPlan) } : {}),
       konflikte: { gesamt: offenFrisch.size, gelistet: konflikte.length, abgeschnitten: offenFrisch.size > konflikte.length,
         mitWegen, wegeUnvollstaendig, ursacheUnvollstaendig },
     },

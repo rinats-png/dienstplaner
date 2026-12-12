@@ -12,6 +12,7 @@
 import { useState } from "react";
 import { C } from "../farben.js";
 import { darf } from "../lib/berechtigung.js";
+import { VorgabenProbelauf } from "../komponenten/vorgaben-probelauf.jsx";
 import { Pill, Btn, Card, CardHead, Field, Inp, Sel, Leer } from "../ui/bausteine.jsx";
 import {
   VORGABEN_REGELARTEN, VORGABEN_STAERKEN, VORGABEN_GRUNDLAGEN, VORGABEN_BEZUEGE, VORGABEN_GELTUNG, VORGABEN_GRENZEN_FELD, PARAMETER_FELDER,
@@ -172,7 +173,7 @@ export function Formular({ m, start, onSpeichern, onAbbruch }) {
  */
 export function InterneVorgaben({ sitz, akt }) {
   if (!sitz || !sitz.mandant) return null;
-  if (darf(sitz, "org.edit")) return <VorgabenInnen sitz={sitz} akt={akt} lesend={false} />;
+  if (darf(sitz, "org.edit")) return <><VorgabenInnen sitz={sitz} akt={akt} lesend={false} /><VorgabenProbelauf sitz={sitz} /></>;
   if (darf(sitz, "staff.edit") && Array.isArray(sitz.mandant.vorgaben)) return <VorgabenInnen sitz={sitz} akt={akt} lesend />;
   return null;
 }
@@ -212,7 +213,7 @@ function VorgabenInnen({ sitz, akt, lesend }) {
       <div style={{ padding: 22, display: "grid", gap: 14 }}>
         <div style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.55, maxWidth: 760 }}>
           Betriebliche Regeln, die CENTRIC zusätzlich zu Gesetz und Tarif prüfen kann, etwa „zwei freie Wochenenden im Monat“. {lesend
-            ? "Sie können die Vorgaben einsehen; anlegen, testen, aktivieren und ändern darf nur die Leitung. "
+            ? "Du kannst die Vorgaben einsehen; anlegen, testen, aktivieren und ändern darf nur die Leitung. "
             : "Eine Vorgabe wird angelegt, getestet und erst dann aktiviert; eine aktive Vorgabe wird deaktiviert, nicht gelöscht. "}Sie ersetzt nie ein Gesetz. Aktive Vorgaben gelten im Planungsassistenten, in der Ersatzsuche und in der Selbstplanung: Ein Muss ist eine Achtung mit Bestätigung, ein Soll ein Hinweis; gesperrt wird nie.
           Der Test rechnet Beispielfälle durch, nicht den echten Plan.
           {Number.isFinite(grenze) && ` In dieser Preisstufe sind bis zu ${grenze} ${nachWirkung ? "gleichzeitig wirksame" : "aktive"} Vorgaben möglich.`}
@@ -232,7 +233,7 @@ function VorgabenInnen({ sitz, akt, lesend }) {
               {nb.map((v) => <li key={String(v.id)}>{`${v.name} · ${STAERKE_TEXT[v.staerke] || v.staerke} · Priorität ${v.prioritaet}`}</li>)}
             </ul>
           </div>)}
-        {liste.length === 0 && !bearbeite && <Leer titel="Noch keine Vorgaben" text={lesend ? "Die Leitung hat noch keine interne Vorgabe angelegt." : "Legen Sie die erste interne Vorgabe an."} />}
+        {liste.length === 0 && !bearbeite && <Leer titel="Noch keine Vorgaben" text={lesend ? "Die Leitung hat noch keine interne Vorgabe angelegt." : "Lege die erste interne Vorgabe an."} />}
         {liste.map((v) => {
           const t = test[v.id];
           if (!lesend && bearbeite && bearbeite.id === v.id) return <Formular key={v.id} m={m} start={bearbeite} onSpeichern={speichern} onAbbruch={() => setBearbeite(null)} />;

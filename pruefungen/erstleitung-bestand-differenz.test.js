@@ -35,6 +35,7 @@ import { fileURLToPath } from "node:url";
 import { lauf, SCHALTER, uhrgetrieben } from "./hilfen/erstleitung-bestand-szenarien.mjs";
 import { sitzungAltweg } from "../src/app/zugangssitzung.js";
 import { ROLLENBEZEICHNUNG } from "../src/lib/rollen.js";
+import { AKTUELLE_PREISVERSION } from "../server/lib/preise.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const GOLDEN = JSON.parse(readFileSync(new URL("./fixtures/erstleitung-bestand-differenz.golden.json", import.meta.url), "utf8"));
@@ -42,7 +43,7 @@ const kopie = (x) => JSON.parse(JSON.stringify(x));
 const NAMEN = Object.keys(GOLDEN.szenarien);
 const GLEICH = NAMEN.filter((k) => GOLDEN.szenarien[k].klasse === "gleich");
 const kipp = (praefix) => { const n = NAMEN.find((k) => k.startsWith(praefix)); if (!n) throw new Error(`Szenario ${praefix} fehlt`); return n; };
-const OHNE_PERSON = "Ihr Zugang ist keiner Person zugeordnet.";
+const OHNE_PERSON = "Dein Zugang ist keiner Person zugeordnet.";
 
 /* --------------------------------------------------------------------------
    BEKANNTE, DOKUMENTIERTE ABWEICHUNGEN (Bericht, Abschnitt „Befunde“).
@@ -111,7 +112,7 @@ function fachpruefungsbericht(szenario, x) {
 /** Genau zwei Formen: der gespeicherte Betrieb und die Sicht mit Preisgrundlage (Betreiber, Leitung) tragen beide Werte;
  *  die Sicht ohne Preisgrundlage (Planung, Beschäftigte, Betriebsrat …) bekommt nach der Katalogregel WEG nur die leere
  *  Liste und keine Version (sicht.mjs, wie die übrigen Vertragslisten). Jede andere Form oder ein anderer Wert ist rot. */
-const B5_VOLL = { preisversion: "2026-12-03", preisversionZustimmungen: [] };
+const B5_VOLL = { preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [] };
 const B5_WEG = { preisversionZustimmungen: [] };   // nach der Kopie (JSON) ohne den Schlüssel preisversion
 function preisfelder(szenario, x) {
   for (const f of x.b5 || []) {
@@ -138,6 +139,18 @@ function personenstempel(szenario, x) {
   expect(JSON.stringify(x), `${szenario}: B-6 nur an Personen`).not.toContain("\"angelegtAm\"");
 }
 
+/** B-7 (Betreiberentscheidung 12.12.2026): Die Anmeldung einer Leitung vermerkt `angemeldetAm` an ihrem Code
+ *  (lib/eigensperre.mjs). Genau dieses Feld an Leitungscodes fällt aus dem Vergleich; anderswo darf es nicht stehen. */
+function anmeldevermerk(szenario, x) {
+  const gehe = (o) => {
+    if (!o || typeof o !== "object") return;
+    if (o.rolle === "leitung") delete o.angemeldetAm;
+    Object.values(o).forEach(gehe);
+  };
+  gehe(x.ablage);
+  expect(JSON.stringify(x), `${szenario}: B-7 nur an Leitungscodes`).not.toContain("\"angemeldetAm\"");
+}
+
 function bereinigt(szenario, ist) {
   const x = kopie(ist);
   personenstempel(szenario, x);
@@ -145,6 +158,7 @@ function bereinigt(szenario, ist) {
   ohneStrengAngabe(szenario, x);
   bindungBeimUmschluesseln(szenario, x);
   fachpruefungsbericht(szenario, x);
+  anmeldevermerk(szenario, x);
   return x;
 }
 
@@ -163,6 +177,7 @@ function ohneRegime(x) {
   for (const s of y.schritte) if (s.rumpf && Array.isArray(s.rumpf.zugaenge))
     for (const z of s.rumpf.zugaenge) delete z.erstanmeldung;
   ohneStrengAngabe("kipp", y);
+  anmeldevermerk("kipp", y);
   return y;
 }
 

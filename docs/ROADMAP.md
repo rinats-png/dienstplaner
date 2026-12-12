@@ -6,8 +6,8 @@
 **Entwicklungsstand (automatisch):**
 <!-- AUTO:BEGIN entwicklung -->
 Stand der Entwicklung aus [`docs/acc45/work-packages.json`](acc45/work-packages.json) (erzeugt, nicht von Hand ändern):
-336 Pakete, davon 131 integriert und 8 produktiv; offener Entwicklungsaufwand 372,58–650,95 PT (ACC45 106,07–195,05, Folgepakete 38–66,4, WP-19 62,5–97,5, Intelligence 166–292). Kritischer Pfad gemeinsam 39–69 PT.
-Prognosen (optimistisch / realistisch / bei Problemen, Arbeitstage ab 2026-11-04): A ACC45-Backlog 2026-11-17 / 2026-12-07 / 2027-01-21; B technische Vollumsetzung 2026-11-24 / 2027-01-15 / 2027-04-29; C Produktionsreife 2027-01-21 / 2027-03-17 / 2027-05-21. Rechnung und Annahmen: [`docs/acc45/GESAMTPLAN.md`](acc45/GESAMTPLAN.md).
+336 Pakete, davon 138 integriert und 8 produktiv; offener Entwicklungsaufwand 371,13–647,35 PT (ACC45 104,63–191,45, Folgepakete 38–66,4, WP-19 62,5–97,5, Intelligence 166–292). Kritischer Pfad gemeinsam 39–69 PT.
+Prognosen (optimistisch / realistisch / bei Problemen, Arbeitstage ab 2026-11-04): A ACC45-Backlog 2026-11-16 / 2026-12-04 / 2027-01-19; B technische Vollumsetzung 2026-11-24 / 2027-01-14 / 2027-04-27; C Produktionsreife 2027-01-21 / 2027-03-17 / 2027-05-24. Rechnung und Annahmen: [`docs/acc45/GESAMTPLAN.md`](acc45/GESAMTPLAN.md).
 <!-- AUTO:END entwicklung -->
 
 ---
@@ -18,7 +18,7 @@ Prognosen (optimistisch / realistisch / bei Problemen, Arbeitstage ab 2026-11-04
 
 | Annahme | Wert | Status |
 |---|---|---|
-| Preis je Betrieb | Basis 89 €, Business 159 €, Enterprise 279 €; Branchenpaket +59 bis +129 € | im Code (`src/stufen.js`) |
+| Preis je Betrieb | Stand 11.10.: Basis 89 €, Business 159 €, Enterprise 279 €; Branchenpaket +59 bis +129 €. Seit 03.12.2026 (P-1 … P-7): Basis 69 €, Business 159 €, Enterprise 299 €; Branchenpaket +39 bis +129 € | im Code (`server/lib/preise.mjs`, aktuelle Preisversion 2026-12-11 mit den Rabatten und der Tarifzuordnung vom 11.12.2026; 2026-12-03 historisch) |
 | typischer Betrieb | Business + 1 Branchenpaket ≈ 240–290 € | Annahme |
 | Betriebe für 1.000–2.000 € MRR | 4–8 bei 250 €; 11–22, wenn nur Basis verkauft wird | Rechnung |
 | Gespräch → Test | 30 % | Annahme, in den ersten 10 Gesprächen messen |
@@ -27,7 +27,7 @@ Prognosen (optimistisch / realistisch / bei Problemen, Arbeitstage ab 2026-11-04
 | **Gespräche je zahlendem Betrieb** | ≈ 11 | Rechnung aus den Annahmen |
 | **Gespräche bis 2.000 € MRR** | ≈ 45–90 | Rechnung; nach 15 Gesprächen neu rechnen |
 
-**Abbruchkriterium:** Wenn nach 15 Gesprächen kein Segment eine Zahlungsbereitschaft von mindestens 89 € zeigt, ändern sich zuerst Segment oder Preis, nicht der Funktionsumfang.
+**Abbruchkriterium:** Wenn nach 15 Gesprächen kein Segment eine Zahlungsbereitschaft von mindestens dem Basispreis (seit 03.12.2026 69 €, vorher 89 €) zeigt, ändern sich zuerst Segment oder Preis, nicht der Funktionsumfang.
 
 ## 2. Regel für neue Funktionen
 
@@ -145,7 +145,7 @@ Strikte Projekttrennung: CENTRIC übernimmt nichts aus anderen Eigenprojekten (k
 ## 6. Offene Entscheidungen
 
 1. Segment (nach 10–15 Gesprächen)
-2. Preise: Code (89/159/279 €), Spezifikation D-07 (99/199/399 €), M8 (nach Mitarbeiterzahl). Bis zum Markttest gilt der Code.
+2. Preise: **entschieden am 03.12.2026** (P-1 … P-7: Basis 69 €, Business 159 €, Enterprise 299 €, bezahlt wird, wer plant); Spezifikation D-07 (99/199/399 €) und M8 (nach Mitarbeiterzahl) sind überholt.
 3. Intelligence-Kontingent: Spezifikation D-08/D-11/D-27 (sichtbares Kontingent, Warnungen, Zukauf durch die Leitung) gegen „Fair Use ohne Zahl“. Entscheidung erst in Phase 3.
 4. Repo öffentlich oder privat
 5. Marketing-Material auf Branch `marketing/material`: dort lassen oder in ein eigenes Repo verschieben

@@ -14,6 +14,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { mitEinw } from "./hilfen/einwilligung.mjs";
 
 let wurzel, getStore, handler, A, R;
 
@@ -74,7 +75,7 @@ async function anfrage(rumpf = {}, {
     headers: kopf,
     ...(methode === "GET" || methode === "HEAD"
       ? {}
-      : { body: rohRumpf !== null ? rohRumpf : JSON.stringify(rumpf) }),
+      : { body: rohRumpf !== null ? rohRumpf : JSON.stringify(pfad === "/api/registrierung" ? mitEinw(rumpf) : rumpf) }),
   });
   const antwort = await handler(req);
   let daten = null;
@@ -498,7 +499,7 @@ describe("Routing und Protokoll", () => {
     const modul = await import("../server/funktionen/registrierung.mjs");
     expect(modul.config.path).toEqual([
       "/api/registrierung", "/api/registrierung/verifizieren",
-      "/api/registrierung/passwort"]);
+      "/api/registrierung/passwort", "/api/registrierung/angebot"]);
     /* Und der Server wählt genaue Pfade vor Präfixen — sonst finge
        daten.mjs mit `/api/*` diese Routen ab. */
     const server = await readFile(new URL("../server.mjs", import.meta.url), "utf8");
@@ -545,7 +546,12 @@ describe("Routing und Protokoll", () => {
       .flatMap(([, namen, modul]) => namen.split(",")
         .map((n) => n.trim()).filter(Boolean).map((n) => `${n} aus ${modul}`));
     expect(importe.sort()).toEqual([
+      /* SELBSTSTART-1: Prüfung der Zustimmung zu den Rechtstexten — Logik in lib/einwilligung.mjs. */
+      "EINWILLIGUNG_HINWEISE aus ../lib/einwilligung.mjs",
       "HINWEISE_PROFIL aus ../lib/registrierung.mjs",
+      "RECHTSTEXTE_PFLICHT aus ../lib/einwilligung.mjs",
+      "einwilligungPruefen aus ../lib/einwilligung.mjs",
+      "rechtstextStand aus ../lib/einwilligung.mjs",
       "HINWEIS_GENERISCH aus ../lib/registrierung.mjs",
       /* W6d R1: Versand nach der Antwort und Mindestdauer — beides aus lib/, keine Registrierungslogik. */
       "START_MINDESTDAUER_MS aus ../lib/registrierung.mjs",

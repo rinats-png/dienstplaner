@@ -108,7 +108,7 @@ export const speicherHoechstMb = (/** @type {{ speicherMb: number, jungMb: numbe
 
 /** Erlaubte Optionen je Art (Werte nur boolean oder ganze Zahl; alles andere: ungültig). */
 export const RECHENARTEN = Object.freeze({
-  vorschlag: Object.freeze(["freigabe", "bericht", "startwert", "zuege", "aufwand", "maxProPerson", "vorgabenAufwand", "planbefundAufwand", "aggregate", "bloecke"]),
+  vorschlag: Object.freeze(["freigabe", "bericht", "berichtWunsch", "startwert", "zuege", "aufwand", "maxProPerson", "vorgabenAufwand", "planbefundAufwand", "aggregate", "bloecke"]),
   verbessern: Object.freeze(["startwert", "aufwand", "planbefundAufwand", "vorgabenAufwand"]),
 });
 

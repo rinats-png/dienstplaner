@@ -91,10 +91,10 @@ const KETTE = Object.freeze({
   uebertragProtokollZeilen: "K", vertretungArtProtokollZeilen: "K",
   /* M */
   abschlussWiderspruch: "M", abweichungenTeilrollen: "M", aenderungAusserhalbFenster: "M", anonymeKennungen: "M",
-  beruehrteVersionenSchritte: "M", direkteAenderungGesperrt: "M", erfassungPauseFehlerSchritte: "M",
+  beruehrteVersionenSchritte: "M", direkteAenderungGesperrt: "M", erfassungPauseFehlerSchritte: "M", erfassungZweiterAbschnittFehler: "M",
   kalendertagFehlerSchritte: "M", nachtraegeKuerzen: "M", nachtragFormFehler: "M", nachtragVermerken: "M",
   nachtragsfeldSetzen: "M", planNachtragPruefen: "M", selbstErfassungWiderspruchSchritte: "M", sichtBetrieb: "M",
-  stempelSichernSchritte: "M", stempelWiderspruchSchritte: "M", teileAnwenden: "M", teileVersionenSchritte: "M",
+  antragTagFehltSchritte: "M", stempelSichernSchritte: "M", stempelWiderspruchSchritte: "M", teileAnwenden: "M", teileVersionenSchritte: "M",
   /* U */
   fachpruefungOffen: "U", fachpruefungUebermittlungAsync: "U", sammelAnzahlSetzen: "U", schutzEntferntAnzahl: "U",
   schutzKonfliktMitteilungen: "U", strukturAenderung: "U", strukturBremse: "U",

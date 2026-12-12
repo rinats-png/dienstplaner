@@ -10,7 +10,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ausfallVorschlag, F3_TEXT, F3_HINWEIS, AUSFALL_GRENZEN } from "../server/lib/intelligence/funktionen/ausfallvorschlag.mjs";
+import { ausfallVorschlag, F3_TEXT, F3_HINWEIS, AUSFALL_GRENZEN, WEGE_GRENZEN } from "../server/lib/intelligence/funktionen/ausfallvorschlag.mjs";
 import { offenePersonenAm } from "../server/lib/klaerung.mjs";
 import { ruheIst, ruheZuNachbarn, ersatzKandidaten } from "../server/lib/engine/ersatzfakten.mjs";
 import { rechnen } from "../server/lib/engine/rechenkern.mjs";
@@ -65,6 +65,7 @@ const ERWARTET = {
     /* Leitung, Planung, Betriebsrat (nicht im Schichtdienst) sind wie in der Engine keine Kandidaten (W2 Befund 8). */
     direkt: [{ personId: "k1", name: "Karla Direkt", punkte: 8, ruheIstMin: null }],
     nahe: [{ personId: "k2", name: "Kurt Nahe", punkte: -8, hinderung: "ruhezeitGesetz", spielraumMin: 180, ruheIstMin: 480 }],
+    wege: [], abweichung: null,
   }],
 };
 
@@ -177,9 +178,9 @@ describe("Ausgabe", () => {
   it("kein Dienst am genannten Tag und unbekannte Person: neutral, ohne Kandidaten, ohne Begründung", async () => {
     const r = await lauf({ anfrage: { ausfaelle: [{ personId: "x1", von: "2026-11-05" }, { personId: "k3", von: TAG }, { personId: "nie-gehoert", von: TAG }] } }).ruf();
     expect(r.ergebnisse).toEqual([
-      { personId: "x1", datum: "2026-11-05", hinweis: F3_HINWEIS, name: "Xaver Ausfall", status: "kein_dienst", dienst: null, direkt: [], nahe: [] },
-      { personId: "k3", datum: TAG, hinweis: F3_HINWEIS, name: "Kira Krank", status: "kein_dienst", dienst: null, direkt: [], nahe: [] },
-      { personId: "nie-gehoert", datum: TAG, hinweis: F3_HINWEIS, name: null, status: "unbekannt", dienst: null, direkt: [], nahe: [] },
+      { personId: "x1", datum: "2026-11-05", hinweis: F3_HINWEIS, name: "Xaver Ausfall", status: "kein_dienst", dienst: null, direkt: [], nahe: [], wege: [], abweichung: null },
+      { personId: "k3", datum: TAG, hinweis: F3_HINWEIS, name: "Kira Krank", status: "kein_dienst", dienst: null, direkt: [], nahe: [], wege: [], abweichung: null },
+      { personId: "nie-gehoert", datum: TAG, hinweis: F3_HINWEIS, name: null, status: "unbekannt", dienst: null, direkt: [], nahe: [], wege: [], abweichung: null },
     ]);
   });
   it("Zeitraum: je Tag ein Eintrag in Tagesfolge", async () => {
@@ -242,7 +243,7 @@ describe("kein Anbieter, kein Schreiben, nur der eigene Betrieb", () => {
     expect(JSON.stringify(await nach(0).ruf())).not.toMatch(/Yvonne|Fremd|Zwei/);
     /* Betrieb 1 (anderer Betrieb): x1 gibt es dort nicht. */
     const r1 = await nach(1).ruf();
-    expect(r1.ergebnisse).toEqual([{ personId: "x1", datum: TAG, hinweis: F3_HINWEIS, name: null, status: "unbekannt", dienst: null, direkt: [], nahe: [] }]);
+    expect(r1.ergebnisse).toEqual([{ personId: "x1", datum: TAG, hinweis: F3_HINWEIS, name: null, status: "unbekannt", dienst: null, direkt: [], nahe: [], wege: [], abweichung: null }]);
     expect(await fehlerCode(nach(5).ruf())).toBe("KI_NICHT_GEFUNDEN");
     expect(await fehlerCode(nach(-1).ruf())).toBe("KI_NICHT_GEFUNDEN");
     /* Ein Betrieb in der Anfrage ändert nichts: abgelehnt (siehe Anfrage). */
@@ -287,4 +288,146 @@ describe("eine Ruhezeit-Rechnung: ruhezeit.ist", () => {
       expect(r.fakten.filter((f) => f.feld === "ruhezeit.ist" && f.person === "k2" && f.datum === tag).map((f) => f.wert)).toEqual([mitZu]);
     });
   }
+});
+
+/* Golden: die Grenzen von Ruhezeit und Dienste in Folge (Review-Hinweis #174, offen nach WP-I20 Teil 1). Festgehalten wird, was der Rechenkern an
+   den Rändern liefert, damit sich keine Grenze unbemerkt verschiebt: Eine Ruhezeit GENAU auf der Grenze ist zulässig, eine Minute darunter ist
+   ein Near-Miss mit Spielraum 1; der strengere Betriebswert heißt ruhezeitBetrieb, eine Unterschreitung des Gesetzes ruhezeitGesetz; wer schon
+   `maxFolge` Dienste in Folge hat, ist weder Kandidat noch Near-Miss (auch nicht bei zusätzlich kurzer Ruhezeit), wer eine Lücke im Lauf hat, schon. */
+describe("Golden: Ruhegrenze und Dienste in Folge", () => {
+  const T = (n) => { const d = new Date(`${TAG}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  /* Zieldienst F beginnt 06:00. Vortagsdienste enden 18:59 / 19:00 / 19:01: Ruhe 661 / 660 / 659 Minuten. */
+  const DIENSTE = [["A", "18:59"], ["B", "19:00"], ["C", "19:01"]].map(([id, ende]) => ({ id, kurz: id, name: id, start: "11:00", ende, mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } }));
+  const PERSONEN = ["a", "b", "c", "f5", "f6", "f6c", "f2"];
+  function grenzBetrieb(ruhezeit, maxFolge = 6) {
+    const b = betrieb();
+    b.einstellungen = { ruhezeit, maxFolge };
+    b.dienstarten = [...b.dienstarten, ...DIENSTE];
+    b.personen = [P("l1", "Lena", "Brandt", { rolle: "leitung", imSchichtdienst: false }), P("x1", "Xaver", "Ausfall"), ...PERSONEN.map((id) => P(id, id.toUpperCase(), "Test"))];
+    const ab = { [`x1|${TAG}`]: "F", [`a|${T(-1)}`]: "A", [`b|${T(-1)}`]: "B", [`c|${T(-1)}`]: "C" };
+    for (let i = 1; i <= 5; i++) ab[`f5|${T(-i)}`] = "F";                         // fünf in Folge: noch zulässig (maxFolge 6)
+    for (let i = 1; i <= 6; i++) ab[`f6|${T(-i)}`] = "F";                         // sechs in Folge: gesperrt
+    for (let i = 2; i <= 6; i++) ab[`f6c|${T(-i)}`] = "F";                        // sechs in Folge UND kurze Ruhe (Spät bis 19:01 am Vortag)
+    ab[`f6c|${T(-1)}`] = "C";
+    for (const i of [1, 2, 4, 5, 6]) ab[`f2|${T(-i)}`] = "F";                     // Lücke am dritten Tag davor: Lauf von zwei
+    b.abweichungen = ab; b.abwesenheiten = []; b.krankmeldungen = []; b.klaerung = []; b.notizen = {};
+    return b;
+  }
+  const kern = (ruhezeit, maxFolge) => mitTagesdatum(HEUTE, () => ersatzKandidaten(grenzBetrieb(ruhezeit, maxFolge), TAG, "F"));
+  const kurz = (l) => l.map((k) => [k.personId, k.hinderung, k.spielraumMin, k.ruheVorMin]);
+
+  it("Gesetzesgrenze 11 h: 661 und 660 Minuten zulässig, 659 ist ein Near-Miss mit Spielraum 1 (ruhezeitGesetz)", () => {
+    const r = kern(11);
+    expect(r.direkt.map((k) => k.personId).sort()).toEqual(["a", "b", "f2", "f5"]);
+    expect(kurz(r.nahe)).toEqual([["c", "ruhezeitGesetz", 1, 659]]);
+  });
+  it("strengerer Betriebswert 12 h: dieselben Dienste werden Near-Miss (ruhezeitBetrieb), nur 659 liegt unter dem Gesetz (ruhezeitGesetz); ist + Spielraum = Grenze", () => {
+    const r = kern(12);
+    expect(r.direkt.map((k) => k.personId).sort()).toEqual(["f2", "f5"]);
+    expect(kurz(r.nahe)).toEqual([["a", "ruhezeitBetrieb", 59, 661], ["b", "ruhezeitBetrieb", 60, 660], ["c", "ruhezeitGesetz", 61, 659]]);
+    for (const k of r.nahe) expect(k.ruheVorMin + k.spielraumMin).toBe(720);
+  });
+  it("Folgegrenze 6: fünf Dienste in Folge zulässig, sechs weder Kandidat noch Near-Miss (auch nicht mit kurzer Ruhe), eine Lücke im Lauf zählt neu", () => {
+    for (const ruhe of [11, 12]) {
+      const r = kern(ruhe);
+      const ids = [...r.direkt, ...r.nahe].map((k) => k.personId);
+      expect(ids, `Ruhegrenze ${ruhe}`).toEqual(expect.arrayContaining(["f5", "f2"]));
+      expect(ids, `Ruhegrenze ${ruhe}`).not.toContain("f6"); // kollision-ok: feste Personenkennung im Testdatensatz
+      expect(ids, `Ruhegrenze ${ruhe}`).not.toContain("f6c"); // kollision-ok: feste Personenkennung im Testdatensatz
+      expect(r.andere, `Ruhegrenze ${ruhe}: f6, f6c und die ausgefallene Person selbst`).toBe(3);
+    }
+    /* Die Grenze ist die Einstellung des Betriebs: mit 5 ist der Lauf von fünf schon gesperrt, mit 7 der von sechs zulässig. */
+    const fuenf = kern(11, 5), sieben = kern(11, 7);
+    expect([...fuenf.direkt, ...fuenf.nahe].map((k) => k.personId)).not.toContain("f5"); // kollision-ok: feste Personenkennung im Testdatensatz
+    expect(sieben.direkt.map((k) => k.personId)).toContain("f6");
+    expect(sieben.nahe.map((k) => k.personId)).toContain("f6c");
+  });
+  it("durch den Kern des Ausfall-Vorschlags: dieselben Grenzen in der Ausgabe (Minuten, Hinderung), ohne Folgegrund und ohne die Gesperrten", async () => {
+    const r = await lauf({ ladeBestand: async () => bestand(grenzBetrieb(12)), anfrage: { ausfaelle: [ZIEL] } }).ruf();
+    const e = r.ergebnisse[0];
+    expect(e.status).toBe("ok");
+    expect(e.nahe.map((k) => [k.personId, k.hinderung, k.spielraumMin, k.ruheIstMin])).toEqual([["a", "ruhezeitBetrieb", 59, 661], ["b", "ruhezeitBetrieb", 60, 660], ["c", "ruhezeitGesetz", 61, 659]]);
+    expect(e.direkt.map((k) => k.personId).sort()).toEqual(["f2", "f5"]);
+    const text = JSON.stringify(r);
+    expect(text).not.toMatch(/f6|F6/);
+    expect(text).not.toMatch(/folge/i);
+  });
+});
+
+/* ==========================================================================
+   Lösungswege (WP-I20, Rest der Akzeptanz): Tauschkette und „nicht lösbar ohne Regelabweichung“, nur ohne direkten Kandidaten.
+   x1 fällt am 4.11. aus (Früh). a1 hat dort Spät und kann Früh übernehmen; b1 hat am 3.11. Spät (nach 22:00, Früh 06:00 wäre
+   Ruhe 8 h), kann aber Spät übernehmen: Kette a1 → Früh, b1 → Spät. Alles erfundene Daten.
+   ========================================================================== */
+describe("Lösungswege: Tauschkette und nicht lösbar ohne Regelabweichung", () => {
+  const basis = (personen, abweichungen, extra = {}) => ({ ...betrieb(), personen: [P("l1", "Lena", "Brandt", { rolle: "leitung", imSchichtdienst: false }), ...personen],
+    abweichungen, abwesenheiten: [], krankmeldungen: [], klaerung: [], notizen: {}, ...extra });
+  const mitBetrieb = (b, o = {}) => lauf({ ladeBestand: vi.fn(async () => bestand(b)), ...o });
+  const KETTE = () => basis([P("x1", "Xaver", "Ausfall"), P("a1", "Anna", "Tausch"), P("b1", "Bert", "Spaet")],
+    { [`x1|${TAG}`]: "F", [`a1|${TAG}`]: "S", "b1|2026-11-03": "S" });
+
+  it("ohne direkten Kandidaten: eine Tauschkette aus zwei Schritten, beide von der Engine zugelassen", async () => {
+    const r = (await mitBetrieb(KETTE()).ruf()).ergebnisse[0];
+    expect(r.direkt).toEqual([]);
+    expect(r.nahe.map((k) => k.personId)).toEqual(["b1"]);
+    expect(r.abweichung).toBeNull();
+    expect(r.wege).toEqual([{ weg: "tauschkette", schritte: [
+      { personId: "a1", name: "Anna Tausch", uebernimmt: { id: "F", kurz: "F", beginn: "06:00", ende: "14:00" }, ruheIstMin: null },
+      { personId: "b1", name: "Bert Spaet", uebernimmt: { id: "S", kurz: "S", beginn: "14:00", ende: "22:00" }, ruheIstMin: 960 }] }]);
+    expect(leckt(r)).toEqual([]);
+  });
+
+  it("mit direktem Kandidaten werden keine Wege gesucht und nichts behauptet", async () => {
+    const b = basis([P("x1", "Xaver", "Ausfall"), P("a1", "Anna", "Tausch"), P("b1", "Bert", "Spaet"), P("k1", "Karla", "Direkt")],
+      { [`x1|${TAG}`]: "F", [`a1|${TAG}`]: "S", "b1|2026-11-03": "S" });
+    const r = (await mitBetrieb(b).ruf()).ergebnisse[0];
+    expect(r.direkt.map((k) => k.personId)).toEqual(["k1"]);
+    expect(r.wege).toEqual([]);
+    expect(r.abweichung).toBeNull();
+  });
+
+  it("nicht lösbar ohne Regelabweichung: nennt die Ruheregel und die fehlenden Minuten; ohne Near-Miss keine Regel", async () => {
+    const nurNahe = basis([P("x1", "Xaver", "Ausfall"), P("b1", "Bert", "Spaet")], { [`x1|${TAG}`]: "F", "b1|2026-11-03": "S" });
+    const r = (await mitBetrieb(nurNahe).ruf()).ergebnisse[0];
+    expect(r.direkt).toEqual([]);
+    expect(r.wege).toEqual([]);
+    expect(r.abweichung).toEqual({ aussage: "nicht_loesbar_ohne_regelabweichung", regel: "ruhezeitGesetz", spielraumMin: 180 });
+    const niemand = basis([P("x1", "Xaver", "Ausfall")], { [`x1|${TAG}`]: "F" });
+    expect((await mitBetrieb(niemand).ruf()).ergebnisse[0].abweichung)
+      .toEqual({ aussage: "nicht_loesbar_ohne_regelabweichung", regel: null, spielraumMin: null });
+  });
+
+  it("wer an dem Tag fehlt (offener Fall, Abwesenheit), ist weder Tauschpartner noch wird sein Grund genannt", async () => {
+    const offen = KETTE();
+    offen.krankmeldungen = [{ id: "km9", personId: "a1", von: TAG, bis: TAG, status: "eingegangen", verlauf: [], notiz: "Rücken" }];
+    offen.klaerung = [{ fallId: "km9", personId: "a1", datum: TAG, dienstId: "S", hinweis: "Besetzung klärungsbedürftig" }];
+    const r = (await mitBetrieb(offen).ruf()).ergebnisse[0];
+    expect(r.wege).toEqual([]);
+    expect(r.abweichung).toMatchObject({ regel: "ruhezeitGesetz" });
+    expect(fold(JSON.stringify(r))).not.toMatch(/ruecken|km9|a1/);
+    const abwesend = KETTE();
+    abwesend.abwesenheiten = [{ id: "u1", personId: "a1", von: TAG, bis: TAG, art: "urlaub" }];
+    expect((await mitBetrieb(abwesend).ruf()).ergebnisse[0].wege).toEqual([]);
+  });
+
+  it("deterministisch (unabhängig von der Reihenfolge im Bestand), nichts geschrieben, die Eingabe bleibt unverändert", async () => {
+    const b = KETTE();
+    const eingefroren = deepFreeze(structuredClone(bestand(b)));
+    const vorher = JSON.stringify(eingefroren);
+    const r1 = await mitBetrieb(b, { ladeBestand: async () => eingefroren }).ruf();
+    const umgekehrt = { ...b, personen: [...b.personen].reverse() };
+    const r2 = await mitBetrieb(umgekehrt).ruf();
+    expect(r2).toEqual(r1);
+    expect(JSON.stringify(eingefroren)).toBe(vorher);
+  });
+
+  it("Grenzen: höchstens WEGE_GRENZEN.wege Wege und WEGE_GRENZEN.tauschpartner geprüfte Partner je Ausfalltag", async () => {
+    const viele = [];
+    for (let i = 1; i <= 9; i += 1) viele.push(P(`a${i}`, "Anna", `T${i}`));
+    const ab = { [`x1|${TAG}`]: "F", "b1|2026-11-03": "S" };
+    for (let i = 1; i <= 9; i += 1) ab[`a${i}|${TAG}`] = "S";
+    const b = basis([P("x1", "Xaver", "Ausfall"), P("b1", "Bert", "Spaet"), ...viele], ab);
+    const r = (await mitBetrieb(b).ruf()).ergebnisse[0];
+    expect(r.wege.length).toBeLessThanOrEqual(WEGE_GRENZEN.wege);
+  });
 });

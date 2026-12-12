@@ -76,8 +76,10 @@ import { schutzEinsatz, addDays, tagUTC } from "./schutzpruefung.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
 import { BEFUND_KATALOG, sperrtBefund, befundText, SERVER_REGELN, serverSetztDurch } from "./bestaetigungen.mjs";
 import { REGEL_SPERRE_CODE, REGEL_SPERRE_FEHLER } from "./regelwerk.mjs";
-import { einteilungsBefunde, imDienst, mindestOhneFeiertag, einheitAm, einheitDienst, teilzeitDienst,
-  landFuerEinheit, planDienst, schichtmodellWirkungAktiv, schichtmodellWirkungAm, schichtmodellPlanfelder } from "./fachpruefung.mjs";
+import { S34A_REGEL, s34aAktiv, s34aFehlt } from "./s34a.mjs";
+import { einteilungsBefunde, imDienst, mindestOhneFeiertag, einheitAm, einheitDienst, teilzeitDienst, qualGueltig,
+  landFuerEinheit, planDienst, schichtmodellWirkungAktiv, schichtmodellWirkungAm, schichtmodellPlanfelder,
+  imSchichtdienstAm } from "./fachpruefung.mjs";
 
 /** Wie weit der Server mittelbare Änderungen voraus nachrechnet (Tage ab heute). */
 export const SCHUTZ_HORIZONT_TAGE = 120;
@@ -145,7 +147,7 @@ function* planStrukturSchritte(altM, neuM, zeitUm = () => false, weiter = () => 
     if (!a) return true;
     /* Review M2: auch Schutzmerkmale und Einwilligungen — wer sie ändert,
        ändert, ob bestehende Einteilungen zulässig sind. */
-    for (const f of ["zugehoerigkeit", "springer", "imSchichtdienst", "teilzeit", "wochenstunden", "eintritt", "austritt", "status",
+    for (const f of ["zugehoerigkeit", "springer", "imSchichtdienst", "schichtdienstAb", "teilzeit", "wochenstunden", "eintritt", "austritt", "status",
       "mutterschutz", "mutterschutzEinwilligungen", "geburtstag", "geburtsdatum", ...wirkung.person])
       if (!gleich(a[f], p[f])) return true;
   }
@@ -191,27 +193,26 @@ function* planrechner(m, personen, zeitUm = () => false, weiter = () => {}) {
   };
   const wirkung = schichtmodellWirkungAktiv();                               // je Planrechner einmal gelesen
   const dienste = new Map();                                                 // pid → Map(tag → id|null)
+  /** Der geplante Dienst ohne Blick auf Abwesenheiten (§ 34a: Bestand ist, was schon geplant war). */
+  const geplant = (p, d) => {
+    if (!imDienst(p, d)) return null;
+    const t = abw.get(String(p.id));
+    const ab = t ? t.get(d) : undefined;
+    if (ab !== undefined) return frei(ab) ? null : ab;
+    const eid = einheitAm(p, d);
+    /* IMP-6 Planwirkung (Vorgabe aus): je Person das zugeordnete Modell (planDienst); aus wörtlich wie bisher. */
+    return (wirkung && schichtmodellWirkungAm(d, m) ? planDienst(m, p, d, eid)   // vor dem Stichtag (P2-27): wie AUS
+      : eid && !p.springer && imSchichtdienstAm(p, d) ? teilzeitDienst(m, p, d, folgeAm(eid, d)) : null) || null;
+  };
   const am = (p, d) => {
     const pid = String(p.id);
     let je = dienste.get(pid);
     if (!je) { je = new Map(); dienste.set(pid, je); }
     let v = je.get(d);
     if (v !== undefined) return v;
-    v = null;
-    if (imDienst(p, d)) {
-      const t = abw.get(pid);
-      const ab = t ? t.get(d) : undefined;
-      let basis;
-      if (ab !== undefined) basis = frei(ab) ? null : ab;
-      else {
-        const eid = einheitAm(p, d);
-        /* IMP-6 Planwirkung (Vorgabe aus): je Person das zugeordnete Modell (planDienst); aus wörtlich wie bisher. */
-        basis = wirkung && schichtmodellWirkungAm(d, m) ? planDienst(m, p, d, eid)   // vor dem Stichtag (P2-27): wie AUS
-          : eid && !p.springer && p.imSchichtdienst !== false ? teilzeitDienst(m, p, d, folgeAm(eid, d)) : null;
-      }
-      const ab2 = basis ? fehlt.get(pid) : undefined;
-      if (basis && !(ab2 && ab2.some((a) => a.von <= d && a.bis >= d))) v = basis;
-    }
+    v = geplant(p, d);
+    const ab2 = v ? fehlt.get(pid) : undefined;
+    if (ab2 && ab2.some((a) => a.von <= d && a.bis >= d)) v = null;
     je.set(d, v);
     return v;
   };
@@ -228,7 +229,7 @@ function* planrechner(m, personen, zeitUm = () => false, weiter = () => {}) {
     .some((x) => String(x.id) !== String(p.id) && !(x.einschraenkungen && x.einschraenkungen.keinAlleindienst));
   /** Die Tage mit ausdrücklicher Einteilung einer Person (aufsteigend). */
   const abwTage = (p) => [...((abw.get(String(p.id)) || new Map()).keys())].sort();
-  return { am, tag, alleinOhnePartner, abwTage };
+  return { am, geplant, tag, alleinOhnePartner, abwTage };
 }
 
 /**
@@ -629,6 +630,8 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
     }
   }
   const struktur = [];                                                     // [Person, Tag] — mittelbar zu prüfen
+  const s34a = s34aAktiv(mNeu);
+  const spaet = [];                                                        // § 34a: [Person, Tag] hinter dem Horizont
   const strukturell = !!altM && (yield* planStrukturSchritte(mAlt, neuM, zeitUm, weiter));
   zaehler.mittelbar = strukturell;
   const horizont = Array.from({ length: SCHUTZ_HORIZONT_TAGE + 1 }, (_, i) => addDays(heute, i));
@@ -655,6 +658,12 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
       const pA = altNach.get(String(p.id));
       const personGleich = !!pA && (pA === p || gleich(pA, p));
       const allein = !!(p.einschraenkungen && p.einschraenkungen.keinAlleindienst);
+      /* § 34a: Ein Wechsel, der erst hinter dem Horizont beginnt (Eintritt, Zugehörigkeit), ist heute schon eine neue
+         Einteilung — sonst würde sie mit der Zeit ungeprüft wirksam. */
+      if (s34a && pA && (pA.eintritt !== p.eintritt || !gleich(pA.zugehoerigkeit, p.zugehoerigkeit)))
+        for (const von of [p.eintritt, ...liste(p.zugehoerigkeit).map((z) => z.ab)])
+          if (typeof von === "string" && TAG.test(von) && von > horizont[horizont.length - 1])
+            for (let i = 0; i <= SCHUTZ_HORIZONT_TAGE; i++) spaet.push([p, addDays(von, i)]);
       /* je Tag des Umfelds: derselbe Dienst mit derselben Dienstart? */
       /* je Tag nachgeben können (Review HOCH 2): eine Person kostet sonst bis zu 20 ms */
       let gleichAm = null;
@@ -663,7 +672,7 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
         for (const d of umfeld) {
           if (zeitUm()) { yield; weiter(); }
           const n = rN.am(p, d), a = rA.am(pA, d);
-          gleichAm.push(String(n) === String(a) && dienstartGleich(n));
+          gleichAm.push(String(n) === String(a) && dienstartGleich(n) && (!s34a || String(rN.geplant(p, d)) === String(rA.geplant(pA, d))));
         }
       }
       for (let i = 0; i < horizont.length; i++) {
@@ -677,7 +686,7 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
           for (let w = j - wt; ruhig && w <= j - wt + 6; w++) ruhig = gleichAm[w];
           if (ruhig && landFuerEinheit(mAlt, einheitAm(pA, d)) === landFuerEinheit(mNeu, einheitAm(p, d))) continue;
         }
-        if (!rN.am(p, d)) continue;                                          // kein Dienst: nichts zu prüfen
+        if (!rN.am(p, d) && !(s34a && rN.geplant(p, d))) continue;           // kein Dienst: nichts zu prüfen
         struktur.push([p, d]);
       }
       /* Nachprüfung 948a4ba (A2): Ändern sich die Schutzangaben, zählt der ganze
@@ -686,7 +695,7 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
         for (const d of rN.abwTage(p)) if (d > horizont[horizont.length - 1] && rN.am(p, d)) struktur.push([p, d]);
     }
   }
-  if (!zellen.size && !struktur.length) return bericht ? { bericht: { ...berichtAus(new Map(), heute), begrenzt } } : null;
+  if (!zellen.size && !struktur.length && !spaet.length) return bericht ? { bericht: { ...berichtAus(new Map(), heute), begrenzt } } : null;
 
   /* Tage mit ausdrücklichen Änderungen: dort auch die Kolleginnen mit
      „kein Alleindienst" — ihnen kann der Partner weggenommen worden sein.
@@ -712,8 +721,24 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
      ein Hinweis (etwa ein langer Dienst) nicht. */
   const zaehlt = serverSetztDurch;                                           // dieselbe Regel wie im Tagesfenster (ANW-T03-1)
 
+  /* § 34a GewO: Gesperrt wird nur eine NEUE Einteilung — der geplante Dienst ist ein anderer als vorher. Abwesenheiten
+     zählen dabei nicht: Gesundmeldung oder Urlaubsstorno über einem alten Dienst bleiben möglich, und unter einer
+     Abwesenheit entsteht kein neuer Bewachungsdienst. */
+  const bewachung = (p, d, ausdruecklich) => {
+    if (!s34a || bericht && !s34aAktiv(mAlt)) return;
+    const g = ausdruecklich !== undefined ? (frei(ausdruecklich) ? null : ausdruecklich) : rN.geplant(p, d);
+    const da = g ? daNeu.get(String(g)) : null;
+    if (!da || !imDienst(p, d)) return;
+    const pA = altNach.get(String(p.id));
+    const vorher = pA ? rA.geplant(pA, d) : null;
+    if (vorher !== null && String(vorher) === String(g)) return;
+    if (s34aFehlt(mNeu, p, da, (qid) => qualGueltig(mNeu, p, qid, d)))
+      dazu(String(p.id), d, g, { regel: S34A_REGEL, stufe: BEFUND_KATALOG[S34A_REGEL].stufe, text: befundText(S34A_REGEL) });
+  };
+
   /** Eine Einteilung prüfen; zurück kommt eine Absage oder null. */
   const zelle = (p, d, ausdruecklich) => {
+    bewachung(p, d, ausdruecklich);
     const id = ausdruecklich !== undefined ? (frei(ausdruecklich) ? null : ausdruecklich) : rN.am(p, d);
     if (!id) return null;
     const da = daNeu.get(String(id));
@@ -723,7 +748,7 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
     }
     if (!hatZeiten(da)) return null;
     zaehler.geprueft++;
-    const neu = einteilungsBefunde(mNeu, p, da, d, kN).filter((b) => zaehlt(b.regel));
+    const neu = einteilungsBefunde(mNeu, p, da, d, kN).filter((b) => zaehlt(b.regel) && b.regel !== S34A_REGEL);
     if (!neu.length) return null;
     const pid = String(p.id);
     const pA = altNach.get(pid);
@@ -750,6 +775,10 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
     if (!p) continue;
     const r = zelle(p, k.slice(i + 1), ausdruecklich);
     if (r) return r;
+  }
+  for (const [p, d] of spaet) {
+    if (zeitUm()) { yield; weiter(); }
+    bewachung(p, d, undefined);
   }
   for (const [p, d] of struktur) {
     if (zeitUm()) { yield; weiter(); }

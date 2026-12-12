@@ -841,3 +841,28 @@ describe("PR-B: Warnung — Delta-Review #623 (Ersatzruhe außerhalb der Umgebun
     expect(verbessernNeueBefunde(m, n, [paar("2026-12-10", "F", 0, 3)], { heute: "2026-11-27" })).not.toBeNull();
   });
 });
+
+describe("A1: Eingrenzung je Musterart — Entfernen kann das Muster nur über „frei“ oder lange Freiphasen verletzen", () => {
+  const muster = (parameter) => ({ ...Z("v-mus", "F", "muss", "hoechstens", 0), regelart: "musterregel", parameter });
+  const mitMuster = (parameter, extra = (x) => x) => {
+    const m = betrieb();
+    ruhezeit(m, 0, "2026-12-10");
+    return lauf(extra({ ...m, vorgaben: [muster(parameter)] }), "2026-12", "2026-12-01").aenderungen.length;
+  };
+
+  it("verbotene Folge, höchstens in Folge (höchstens 1 freier Tag danach) und Montag frei mit Diensten sperren nicht", () => {
+    for (const p of [{ art: "verbotenFolge", von: ["N"], dann: ["F"] }, { art: "hoechstensFolge", klassen: ["N"], max: 3 },
+      { art: "hoechstensFolge", klassen: ["N"], max: 3, danachFrei: 1 }, { art: "montagFrei", klassen: ["N"] }])
+      expect(mitMuster(p), JSON.stringify(p)).toBe(1);
+  });
+
+  it("fail closed: „frei“ im Muster, mindestens 2 freie Tage danach, eigene Freiklasse, unbekannte Form, Dienstart „Frei“", () => {
+    for (const p of [{ art: "verbotenFolge", von: ["frei"], dann: ["F"] }, { art: "verbotenFolge", von: ["N"], dann: ["Frei "] },
+      { art: "hoechstensFolge", klassen: ["N"], max: 3, danachFrei: 2 }, { art: "hoechstensFolge", klassen: ["frei"], max: 3 },
+      { art: "hoechstensFolge", klassen: ["N"], max: 3, frei: "X" }, { art: "montagFrei", klassen: ["N"], frei: "X" },
+      { art: "verbotenFolge", von: ["N"] }, { art: "unbekannt", klassen: ["N"] }])
+      expect(mitMuster(p), JSON.stringify(p)).toBe(0);
+    expect(mitMuster({ art: "verbotenFolge", von: ["N"], dann: ["F"] },
+      (x) => ({ ...x, dienstarten: [...x.dienstarten, { ...x.dienstarten[0], id: "da-frei", kurz: "X9", name: "Frei", mindest: undefined }] }))).toBe(0);
+  });
+});

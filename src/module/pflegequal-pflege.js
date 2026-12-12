@@ -17,7 +17,7 @@
 import { createElement as h, useState } from "react";
 import { pruefePflegeNiveaus, PFLEGE_GRUPPEN, PFLEGE_VERSORGUNG, PFLEGE_GRENZEN } from "../../server/lib/modul-pflegequal.mjs";
 import { PflegeVerteilung } from "./pflegequal.jsx";
-import { RAHMEN, FELD, EINGABE, ZEILE, UEBERSCHRIFT, knopf, liste, neueKennung, meldungZeile, statusZeile, modulSchreibeVon, NUR_LEITUNG } from "./modul-pflege.js";
+import { RAHMEN, FELD, EINGABE, ZEILE, UEBERSCHRIFT, knopf, liste, neueKennung, meldungZeile, statusZeile, modulSchreibeVon, NUR_LEITUNG, useSpeicherStatus } from "./modul-pflege.js";
 
 const GRUPPE_TEXT = Object.freeze({ fachkraft: "Fachkraft", assistenz: "Assistenz", betreuung: "Betreuung (§ 43b SGB XI)", sonstige: "Sonstige" });
 const VERSORGUNG_TEXT = Object.freeze({ "": "nicht angegeben", vollstationaer: "vollstationär", ambulant: "ambulant", beides: "beides" });
@@ -29,7 +29,7 @@ export const pflegeNiveausSchreibeVon = (k, register) => modulSchreibeVon(k, ["p
 export function PflegeNiveausPflege({ m, schreibe }) {
   const gespeichert = liste(m && m.pflegeNiveaus);
   const [entwurf, setEntwurf] = useState(gespeichert);
-  const [status, setStatus] = useState("");
+  const [status, setStatus, warte] = useSpeicherStatus();
   if (!schreibe) return h("p", { style: { margin: 0 } }, `Pflegeniveaus: ${NUR_LEITUNG}`);
   const quals = liste(m.qualifikationen).filter((q) => q.id);
   const fehler = pruefePflegeNiveaus(entwurf, liste(m.qualifikationen), gespeichert) || "";
@@ -63,9 +63,9 @@ export function PflegeNiveausPflege({ m, schreibe }) {
       knopf("Niveau hinzufügen", () => setEntwurf([...entwurf, { id: neueKennung("niv", entwurf.map((x) => x.id)), name: "", gruppe: "sonstige", versorgung: null, qualifikationen: [] }]),
         { disabled: entwurf.length >= PFLEGE_GRENZEN.niveaus })),
     meldungZeile(geaendert ? fehler : ""),
-    statusZeile(status),
+    statusZeile(geaendert ? "" : status),
     h("div", { style: ZEILE },
-      knopf("Niveaus übernehmen", () => { schreibe("pflegeNiveaus", entwurf); setStatus("Niveaus übernommen — wird gespeichert."); }, { disabled: !geaendert || !!fehler }),
+      knopf("Niveaus übernehmen", () => { schreibe("pflegeNiveaus", entwurf); warte("Niveaus übernommen — wird gespeichert.", m, "pflegeNiveaus", entwurf); }, { disabled: !geaendert || !!fehler }),
       knopf("Niveaus verwerfen", () => { setEntwurf(gespeichert); setStatus(""); }, { disabled: !geaendert })));
 }
 

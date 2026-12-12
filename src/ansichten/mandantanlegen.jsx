@@ -242,10 +242,9 @@ export function MandantAnlegen({ db, akt, onClose }) {
             <Btn size="sm" onClick={() => setz("qualifikationen", [...f.qualifikationen,
               { name: "", kurz: "", gueltigMonate: null, nachweisPflicht: false, grundlage: "" }])}>Qualifikation hinzufügen</Btn>
             <div style={{ fontSize: 12.5, color: C.dim, marginTop: 12, lineHeight: 1.55 }}>
-              Ein Nachweis mit Ablauf warnt nicht von selbst. Wer eine Qualifikation als
-              verbindlich führen will — etwa die Sachkunde nach § 34a GewO für die
-              Tätigkeiten, die sie verlangen —, setzt das unter Qualifikationen. CENTRIC
-              sperrt dann nicht, sondern warnt bei jedem Einsatz ohne sie.
+              Ein Nachweis mit Ablauf warnt nicht von selbst. Sicherheitsbetriebe prüfen die Nachweise nach
+              § 34a GewO von Anfang an verbindlich für Bewachungsaufgaben; verwaltende und andere nicht bewachende
+              Dienstarten ordnet die Leitung unter Nachweise entsprechend ein.
             </div>
           </Card>
 

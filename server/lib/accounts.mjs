@@ -331,12 +331,12 @@ class AblageFehler extends Error {
  *
  * @param {{email?: string, status?: string, passwort?: (string|null),
  *          emailVerifiziertAm?: (string|null), profil?: (object|null),
- *          selbstbedienung?: boolean}} o
+ *          selbstbedienung?: boolean, einwilligung?: (object|null)}} o
  * @returns {Promise<{ok: true, account: object}|{ok: false, grund: string}>}
  */
 export async function accountAnlegen(store, { email, status = "eingeladen",
   passwort = null, emailVerifiziertAm = null, profil = null,
-  selbstbedienung = false } = {}) {
+  selbstbedienung = false, einwilligung = null } = {}) {
   const emailNorm = mailNormieren(email);
   if (!mailBrauchbar(emailNorm)) return { ok: false, grund: "adresse" };
   if (!ACCOUNT_STATUS.includes(status)) return { ok: false, grund: "status" };
@@ -380,6 +380,10 @@ export async function accountAnlegen(store, { email, status = "eingeladen",
          Versuch genau diesen Raum wieder auf statt einen zweiten anzulegen
          (provisionierung.mjs). */
       testbetriebRaum: null,
+      /* SELBSTSTART-1: Nachweis der Zustimmung zu den Rechtstexten bei der Selbstregistrierung (einwilligung.mjs:
+         Stand, Textkennungen, Zeitpunkt). Nur mit selbstbedienung; sonst fehlt das Feld. */
+      ...(selbstbedienung && einwilligung ? { einwilligung: {
+        stand: String(einwilligung.stand), texte: [...einwilligung.texte].map(String), am: String(einwilligung.am) } } : {}),
     };
 
     /* Zwei Schreibvorgänge, und die Ablage kennt keine Transaktion. Die

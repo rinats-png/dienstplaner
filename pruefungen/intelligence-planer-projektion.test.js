@@ -102,8 +102,8 @@ describe("1. Positivliste und Wächter", () => {
     for (const f of [...PLANER_NIE_PERSONENFELDER, ...BASIS_OHNE_PERSONENFELDER]) expect(ERLAUBT.has(f), f).toBe(false);
     expect([...PLANER_NIE_PERSONENFELDER].sort()).toEqual(["gehalt", "iban", "lohn", "notiz", "notizen", "personalnummer", "sozialversicherung", "steuerId"]);
     /* Katalogfelder ohne Lesezugriff des Planers (geht nicht an den Planer). Ein neues Katalogfeld muss hier ODER auf der Positivliste stehen. */
-    const NICHT_GELESEN = ["anonymSeit", "beschaeftigungsmodell", "einarbeitung", "nachweise", "neuerZugang", "rolleSeit", "rolleVerlauf", "stundenGrenzeMonat",
-      "urlaubsanspruch", "urlaubshinweis", "urlaubsuebertrag", "wunschfrei", "zuschlaege",
+    const NICHT_GELESEN = ["anonymSeit", "beschaeftigungsmodell", "einarbeitung", "nachweise", "neuerZugang", "rolleSeit", "rolleVerlauf", "s34aRuht", "stundenGrenzeMonat",
+      "urlaubsanspruch", "urlaubshinweis", "urlaubsuebertrag", "wunschfrei", "zuschlaege", "arbeitszeitverteilung",
       "frueherePersonalnummern"];   // W204: Serverfeld der Identitätsprüfung (personalnummer.mjs), Positivliste lässt es weg
     const entschieden = new Set([...PLANER_PERSONENFELDER, ...PLANER_NIE_PERSONENFELDER, ...BASIS_OHNE_PERSONENFELDER, ...NICHT_GELESEN]);
     expect(PERSONENFELDER.filter((f) => !entschieden.has(f))).toEqual([]);

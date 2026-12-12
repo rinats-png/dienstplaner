@@ -80,6 +80,7 @@ export const INVENTAR = {
   "/api/krankmeldung": ["rb2-krankmeldung.test.js"],                // RB-2: melden, vorläufig (SV), endgültig (Planung/Leitung)
   "/api/wachbuch": ["wachbuch-endpunkt.test.js", "wachbuch-endpunkt-registry.test.js"],   // WB-1: nur anhängen; LT/PL/MA mit Posten am Tag; Modul „geplant“ → 403
   "/api/objektbericht": ["objektbericht-endpunkt.test.js"],   // WP-19.3 M-OB1: nur lesend; nur Leitung und Planung (wirksame Rolle), nur bei wirkendem Modul (sonst 403), Betrieb aus der Sitzung; keine Personenfelder, kein Text; PDF/Weitergabe nicht
+  "/api/zweiter-abschnitt-offen": ["gdalt-zweiter-abschnitt.test.js"],   // GD2-Altbestand: nur lesend, staff.edit, eigener Betrieb
   "/api/selbstauskunft-entscheiden": ["rollen-failclosed.test.js", "selbstauskunft.test.js"],   // WP-15
   "/api/bereichsprotokoll-archivieren": ["modul-bereichsplan-archiv.test.js", "modul-bereichsplan-archiv-sperre.test.js"],   // WP-19.4 E7: nur Leitung, frisch, nach Export (Prüfsumme); Entfernen gesperrt (423), solange ARCHIV_ENTFERNEN_FREIGEGEBEN nicht true
   "/api/lohnfreigabe-recht": ["s7-person-lohnfreigabe.test.js"],   // S7, W52: Einzelrecht Lohnfreigabe nur durch die Leitung (Person, zweiter Faktor, frisch), nur mit Schalter (sonst 404)
@@ -137,6 +138,7 @@ export const INVENTAR = {
   "/api/registrierung": ["registrierung-http.test.js", "si-p5-sonden.test.js"],
   "/api/registrierung/verifizieren": ["registrierung-http.test.js", "si-p5-sonden.test.js"],
   "/api/registrierung/passwort": ["passwort-http.test.js", "si-p5-sonden.test.js"],
+  "/api/registrierung/angebot": ["selbststart-vollstaendig.test.js", "si-p5-sonden.test.js"],   // SELBSTSTART-1: nur lesend; aus oder ohne freigegebenen Rechtstextstand 404
   /* E-10 Kontaktformular der Website (öffentlich, Schalter CENTRIC_KONTAKTFORMULAR, Vorgabe aus). */
   "/api/kontakt": ["kontakt-formular.test.js"],
   "/api/kontakt/marke": ["kontakt-formular.test.js"],
@@ -174,11 +176,19 @@ export const INVENTAR = {
   "/api/import/verwerfen": ["import-sonden.test.js", "import-rumpfgrenze.test.js"],     // IMP-3: wie analyse
   "/api/hilfe/status": ["hilfe-assistent-i23.test.js"],    // WP-I23: jede bekannte Rolle außer Betreiber; Schalter CENTRIC_HILFE_ASSISTENT
   "/api/hilfe/frage": ["hilfe-assistent-i23.test.js"],     // WP-I23: wie status, 404 bei Schalter aus; Frage nie gespeichert
+  "/api/einsatzauswertung": ["einsatz-auswertung-n08c.test.js"],   // N08C: nur lesend, nur Leitung persönlich; Schalter CENTRIC_EINSATZ_AUSWERTUNG aus: 404; protokolliert
+  "/api/altplan-vorschau": ["intelligence-altplan-http.test.js"],   // WP-I19: nur Vorschau, nur Leitung; Schalter CENTRIC_ALTPLAN_VORSCHAU aus: 404
+  "/api/vorgaben-probelauf": ["intelligence-vorgaben-probelauf.test.js"],   // WP-I4: nur lesend, nur org.edit; Schalter CENTRIC_VORGABEN_PROBELAUF aus: 404
+  "/api/leitstand-hinweise": ["intelligence-leitstand-hinweise.test.js"],   // WP-I29: nur lesend, Leitung/Planung (Briefing nur Leitung); Schalter CENTRIC_LEITSTAND_HINWEISE aus: 404
   "/api/planaenderungen/status": ["intelligence-aenderungen-http.test.js"],   // WP-I24: Leitung, Planung, Beschäftigte; Konstante AENDERUNGEN_AN aus: 404
   "/api/planaenderungen": ["intelligence-aenderungen-http.test.js"],          // WP-I24: Planungssicht bzw. nur eigene Änderungen; fremde Rollen 403; Betrieb ohne F15 404
   "/api/planaenderungen/gesehen": ["intelligence-aenderungen-http.test.js"],  // WP-I24: legt nur den eigenen Stand ab
   "/api/ausfallvorschlag/status": ["intelligence-ausfall-http.test.js"],   // WP-I20: nur Leitung, Planung; Konstante AUSFALL_AN aus: 404
   "/api/ausfallvorschlag": ["intelligence-ausfall-http.test.js"],          // WP-I20: Kandidaten nur gerechnet; andere Rollen 403; Betrieb ohne F3 404; nichts geschrieben
+  "/api/nachrichtenwerkstatt/status": ["intelligence-werkstatt-http.test.js"],   // WP-I30: nur Leitung, Planung; Konstante NACHRICHTENWERKSTATT_AN aus: 404
+  "/api/nachrichtenwerkstatt": ["intelligence-werkstatt-http.test.js"],          // WP-I30: Entwurf nur gerechnet, nichts gesendet; andere Rollen 403; Betrieb ohne F5 404
+  "/api/fragendaten/status": ["intelligence-werkstatt-http.test.js"],            // WP-I31: nur Leitung, Planung; Konstante FRAGENDATEN_AN aus: 404
+  "/api/fragendaten": ["intelligence-werkstatt-http.test.js"],                   // WP-I31: Antwort nur gerechnet; andere Rollen 403; Betrieb ohne F6 404; Frage nie wiederholt
 };
 
 /** Wege ohne eigene Zeile in RECHTEMATRIX.md — bewusst, mit Grund. */

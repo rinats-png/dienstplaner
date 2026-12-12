@@ -602,8 +602,9 @@ export function postenWechselImDienst(neuM, altM, dienstAm) {
     const da = dienstartVon(neuM, dienst);
     if (!postenZeitraeume(v, da)) {
       const f = dienstFenster(da);
+      const z = f && istObjekt(da.zweiterAbschnitt) ? da.zweiterAbschnitt : null;   // geteilter Dienst: beide Abschnitte nennen
       return f && f.dauer <= 1440
-        ? `Postenwechsel am ${tag}: die Zeitpunkte liegen nicht innerhalb des Dienstes (${da.start}–${da.ende} Uhr).`
+        ? `Postenwechsel am ${tag}: die Zeitpunkte liegen nicht innerhalb des Dienstes (${da.start}–${da.ende}${z ? ` · ${z.start}–${z.ende}` : ""} Uhr).`
         : `Postenwechsel am ${tag}: Beginn und Ende des Dienstes sind nicht bekannt — kein Wechsel möglich.`;
     }
   }

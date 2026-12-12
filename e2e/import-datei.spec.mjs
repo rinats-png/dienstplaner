@@ -229,7 +229,9 @@ test.describe.serial("Dateiimport Personal im Browser: CSV, XLSX, Vorschau, Übe
     await blatt.getByRole("checkbox", { name: /Ich habe die Vorschau geprüft/ }).check();
     await blatt.getByRole("button", { name: "Jetzt übernehmen" }).click();
     await expect(blatt.getByRole("status")).toContainText(/2 neu angelegt, 0 aktualisiert/);
-    await fertig(blatt);
+    /* Nach der Übernahme gibt es nichts mehr zu verwerfen: Escape schließt ohne Rückfrage. */
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Eingaben verwerfen?" })).toBeHidden();
     await expect(blatt).toBeHidden();
     await expect.poll(async () => (await mandant(C.lT)).personen.length, { timeout: 20000 }).toBe(C.anzahl + 2);
     await seiteZu(page, v);
@@ -314,6 +316,10 @@ test.describe.serial("Dateiimport Personal im Browser: CSV, XLSX, Vorschau, Übe
     await hochladen(blatt, "abbruch.csv", csv(["Nachname;Vorname;Einheit", `Abbruch-${MK};Abe;${C.einheit.name}`]));
     await expect(zeile(blatt, `Abbruch-${MK}, Abe`)).toBeVisible();
     await blatt.getByRole("button", { name: "Vorschau erstellen" }).click();
+    await expect(kennzahl(blatt, "Neu")).toHaveText("Neu1");
+    /* Vor der Übernahme fragt Escape nach; „Weiter bearbeiten“ behält die Vorschau. */
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog", { name: "Eingaben verwerfen?" }).getByRole("button", { name: "Weiter bearbeiten" }).click();
     await expect(kennzahl(blatt, "Neu")).toHaveText("Neu1");
     await blatt.getByRole("button", { name: "Abbrechen" }).click();
     await expect(blatt).toBeHidden();

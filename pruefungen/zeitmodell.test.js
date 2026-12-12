@@ -14,8 +14,8 @@
    - Gemischter Datensatz (Modell 2 mit Ende ohne endeKalendertag) → ZEITMODELL_ENDE_ALT, Ende nach Modell-1-Regel.
    - zoneZum: ohne gespeicherten Verlauf implizite Version 1 Europe/Berlin (auch an den Umstellungskanten); ein
      gespeicherter Verlauf ist in Stufe 1 unbekannt → fail-closed.
-   - Wächter: Schritt 2 hat keinen Aufrufer — keine Produktionsdatei bindet server/lib/zeitmodell.mjs ein (Schritt 3
-     ändert diesen Wächter bewusst).
+   - Wächter: nur die vorgesehenen Schreibwege binden server/lib/zeitmodell.mjs ein (Schritt 3 hat diesen Wächter
+     bewusst geändert; die Schritt-3-Tests stehen in pruefungen/zeitmodell-schreibwege.test.js).
    Prozesszonen: UTC (CI), Europe/Berlin, Pacific/Kiritimati, America/Los_Angeles — Ergebnis überall gleich.
 
    zeit-ok: Kein Test liest die Uhr; alle Zeitpunkte sind feste ISO-Literale.
@@ -318,8 +318,11 @@ describe("ZEIT-B Schritt 2: Lesekern zeitmodell.mjs", () => {
 });
 
 /* ---- Wächter: Schritt 2 ohne Aufrufer ----------------------------------------------------------------------------- */
-describe("ZEIT-B Schritt 2: zeitmodell.mjs hat keinen Aufrufer im Produktcode", () => {
-  /* Schritt 3 (Fail-closed-Wächter) bindet das Modul bewusst ein und ändert dann DIESEN Test (Plan § 4). */
+describe("ZEIT-B Schritt 3: zeitmodell.mjs hat genau die vorgesehenen Aufrufer im Produktcode", () => {
+  /* Schritt 3 (Fail-closed-Wächter) bindet das Modul bewusst ein (Plan § 4): nur die Schreibwege, die an einen Stempel
+     anhängen, und die Selbstauskunft. Schritt 4 ergänzt daten.mjs (Schreiber). Jede weitere Einbindung ist ein Befund. */
+  const ERLAUBT = ["server/funktionen/daten.mjs", "server/lib/korrekturworkflow.mjs", "server/lib/selbstauskunft.mjs",
+    "server/lib/stempelintegritaet.mjs", "werkzeug/erkennung-zeitmodell-kollision.mjs"];
   const WURZEL = fileURLToPath(new URL("..", import.meta.url));
   const SELBST = join("server", "lib", "zeitmodell.mjs");
   function dateien(dir, aus = []) {
@@ -333,13 +336,14 @@ describe("ZEIT-B Schritt 2: zeitmodell.mjs hat keinen Aufrufer im Produktcode", 
     }
     return aus;
   }
-  it("keine Datei unter server/, src/, werkzeug/, deploy/, public/ und server.mjs nennt zeitmodell.mjs", () => {
+  it("nur die vorgesehenen Dateien nennen zeitmodell.mjs (nicht src/, nicht die Leser des Ist)", () => {
     const liste = ["server", "src", "werkzeug", "deploy", "public"].flatMap((d) => dateien(d)).concat(["server.mjs"]);
     expect(liste.length).toBeGreaterThan(50);
     expect(liste).toContain(SELBST);
     const treffer = liste.filter((p) => p !== SELBST)
       .filter((p) => /zeitmodell\.mjs|\/zeitmodell["'`]/.test(readFileSync(join(WURZEL, p), "utf8")))
       .map((p) => relative(".", p).split(sep).join("/"));
-    expect(treffer).toEqual([]);
+    expect(treffer.sort()).toEqual([...ERLAUBT].sort());
+    expect(treffer.filter((p) => p.startsWith("src/"))).toEqual([]);
   });
 });

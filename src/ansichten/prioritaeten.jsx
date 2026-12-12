@@ -14,6 +14,8 @@ import { AufgabeSymbol } from "./stempeluhr.jsx";
 import { KorrekturKarte } from "./korrekturen.jsx";
 import { AenderungenKarte } from "./intelligence/Aenderungsuebersicht.jsx";
 import { AusfallKarte } from "./intelligence/AusfallVorschlag.jsx";
+import { NachrichtenWerkstattKarte } from "./intelligence/NachrichtenWerkstatt.jsx";
+import { FragenKarte } from "./intelligence/FragenAnDaten.jsx";
 import { DienstKarte } from "./dienstkarte.jsx";
 import { personTag, besetzung, offeneErfassung, useSchutzkonflikte, nachweisLage, tagesaufgaben, einrichtungsstand, belastbarkeit } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
@@ -191,6 +193,8 @@ export function Prioritaeten({ sitz, akt, gehZu, oeffneTag }) {
       {sitz.person && <KorrekturKarte sitz={sitz} akt={akt} />}
       {sitz.person && <AenderungenKarte rolle={sitz.person.rolle} />}
       {sitz.person && <AusfallKarte rolle={sitz.person.rolle} personen={m.personen} />}
+      {sitz.person && <NachrichtenWerkstattKarte rolle={sitz.person.rolle} einheiten={m.einheiten} dienstarten={m.dienstarten} />}
+      {sitz.person && <FragenKarte rolle={sitz.person.rolle} />}
 
       {/* --------------------- Alles Weitere, eingeklappt ------------- */}
       {rest.length > 0 && (

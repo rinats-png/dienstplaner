@@ -208,7 +208,7 @@ Jede Zeile ist ein Array gleicher Länge (rechteckig). Eine Zelle ist:
 |---|---|
 | `null` | leer |
 | `string` | Text (CSV: **jeder** Wert ist Text, auch Zahlen und Datumsangaben; führende Nullen bleiben) |
-| `number` | Zahl (xlsx/xls) |
+| `number` | Zahl (xlsx/xls); Ausnahme: Zahlenformat nur aus Nullen („00000“, Personalnummern) → `string` wie angezeigt |
 | `boolean` | Wahrheitswert |
 | `{ typ:"datum", roh:<Zahl>, text:<string> }` | Datumszelle: Rohwert (Excel-Seriennummer, **immer im Datumssystem 1900**) plus so angezeigter Text; IMP-1 prüft daraus Gültigkeit und Zeitzone |
 | `{ typ:"fehler", text:"#DIV/0!" }` | Fehlerzelle, nicht endliche Zahl |
@@ -286,7 +286,7 @@ auch ohne Sitzung mit **404** und `{ "fehler": "Gibt es nicht." }` (ohne `code`)
 | 401 | `NICHT_ANGEMELDET` | alle | keine Sitzung |
 | 403 | `KEINE_BERECHTIGUNG` | alle | nur Leitung und Planung mit vollem Schreibumfang; Betreiber, Rückfallrolle „kunde", Schichtverantwortung, Beschäftigte, Betriebsrat abgewiesen; auch bei der Übernahme, falls die Rolle dort nicht zulässig ist |
 | 404 | `NICHT_GEFUNDEN` | alle | kein eigener Betrieb in der Sitzung; Vorgang unbekannt oder gehört einem anderen Betrieb, Raum oder einer anderen Person |
-| 400 | `ART_UNBEKANNT` | upload | `art` weder `personal` noch `schichtzyklus` || 415 | `FORMAT_DER_ANFRAGE` | upload | Inhaltstyp nicht `application/octet-stream` |
+| 400 | `ART_UNBEKANNT` | upload | `art` weder `personal` noch `schichtzyklus` (noch `planhistorie`, solange `CENTRIC_IMPORT_PLANMUSTER` nicht `true` ist, §14) || 415 | `FORMAT_DER_ANFRAGE` | upload | Inhaltstyp nicht `application/octet-stream` |
 | 413 | `DATEI_ZU_GROSS` | upload | größer als 10 MB (Kopf `Content-Length` oder Parser) |
 | 429 | (ohne code; `fehler: "zu viele Anfragen"`, `wartet`, Kopf `Retry-After`) | upload, uebernahme; bei Art `schichtzyklus` auch analyse, vorschau | allgemeine Bremse „schreiben" |
 | 429 | `ZU_VIELE_VORGAENGE` | upload | Vorgangsgrenze (je Raum und gesamt) erreicht |
@@ -306,7 +306,8 @@ auch ohne Sitzung mit **404** und `{ "fehler": "Gibt es nicht." }` (ohne `code`)
 | 403 | `ORG_EDIT_FEHLT` | vorschau | Einheiten, Standorte oder Qualifikationen anlegen ohne Recht `org.edit` (Leitung) |
 | 422 | `PRUEFUMFANG_ZU_GROSS` | analyse, vorschau | Art `schichtzyklus`: mehr als 10.000 Datenzeilen je Blatt oder Summe der Zykluslängen über 10.000 Tage; mit Prüfzeitraum zusätzlich mehr als 20.000 geprüfte Personentage (`grenze: "pruefTage"`, `wert`, `hoechstens`; `schichtpruefung.mjs` `SCHICHT_GRENZEN`); keine Teilausgabe |
 | 403 | `KEINE_BERECHTIGUNG` | vorschau (mit Zeitraum), uebernahme | Art `schichtzyklus`: Rolle ohne `org.edit` und ohne `pattern.edit` (Schichtmodelle pflegen wie über `PUT /api/bestand`) |
-| 422 | `ZEITRAUM_UNGUELTIG` | vorschau | Art `schichtzyklus`: `von`/`bis` keine Kalenderdaten `JJJJ-MM-TT` oder `von` nach `bis` (nur eines von beiden angegeben zählt ebenfalls) |
+| 422 | `ZEITRAUM_UNGUELTIG` | vorschau | Art `schichtzyklus` und `planhistorie`: `von`/`bis` keine Kalenderdaten `JJJJ-MM-TT` oder `von` nach `bis` (nur eines von beiden angegeben zählt ebenfalls) |
+| 422 | `NUR_ANALYSE` | uebernahme | Art `planhistorie` (§14, IMP-7): historische Dienstpläne werden nur analysiert, nie übernommen; nichts geschrieben |
 | 422 | `PRUEFUNG_ZEITLIMIT`, `PRUEFUNG_SPEICHERLIMIT` | vorschau | Art `schichtzyklus`: die arbeitszeitrechtliche Prüfung im Faden überschritt Laufzeit (15 s) bzw. Speicher (128 MB); kein Teilergebnis |
 | 503 | `PRUEFUNG_SPEICHER_UNWIRKSAM` | vorschau | Speichergrenze des Fadens nicht wirksam (prozessweites `--max-old-space-size`), die Prüfung rechnet nicht (fail closed) |
 | 500 | `PRUEFUNG_FEHLGESCHLAGEN`, `PRUEFUNG_FEHLT` | vorschau | Faden abgestürzt oder Antwort außerhalb des Protokolls; `PRUEFUNG_FEHLT` nur intern (Plan ohne Prüfergebnis) |
@@ -434,3 +435,14 @@ Umsetzung: `server/lib/import/ki-schnittstelle.mjs`. Prüfung: `pruefungen/impor
 - **Nur Vorschlag:** `bestaetigt: false`, `autoAnwenden: false`. Eine Zuordnung entsteht erst mit `vorschlagUebernehmen` und ausdrücklicher Bestätigung je Spalte; danach gilt dieselbe Prüfung wie bei jeder manuellen Zuordnung.
 - Codes: `KI_AUS`, `KI_NICHT_FREIGEGEBEN`, `KI_EINGABE`, `KI_LECK`, `KI_ANBIETER`, `KI_ZEIT`, `KI_GROESSE`, `KI_PRUEFER`, `KI_LIMIT`; feste Texte, keine Anbieter- oder Dateiwerte. Die Funktion F7A des Gateways bleibt gesperrt; E-25/E-26 bleiben Bedingung jeder produktiven Anbindung.
 
+## 14. Historische Dienstpläne: Analyse wiederkehrender Muster (IMP-7, nur lesend, Vorgabe aus)
+
+Umsetzung: `server/lib/import/planmuster.mjs` (rein), eingebunden in `server/funktionen/import.mjs`. Prüfung: `pruefungen/import-planmuster-imp7.test.js` (`npm run pruefung:import-planmuster`). Ausführlich: `docs/acc45/IMP-7-PLANHISTORIE.md`.
+
+- **Schalter:** `CENTRIC_IMPORT_PLANMUSTER` (nur genau `true`, Vorgabe aus) und zusätzlich `CENTRIC_IMPORT_AKTIV`. Aus: `?art=planhistorie` antwortet 400 `ART_UNBEKANNT`; ein offener Vorgang dieser Art antwortet bei allen Schritten 404.
+- **Tabelle** (lange Form, Spalten über Überschriften erkannt oder mitgeschickt): `Personalnummer | Datum | Dienst`; Dienst = Kürzel einer Dienstart des Betriebs oder `-` (frei). Leerer Dienst, ungültiges Datum oder fehlende Personalnummer: fehlerhafte Zeile (gezählt, nie ersetzt, der Tag gilt als unbekannt). Ein Tag ohne Zeile ist unbekannt, nie frei.
+- **Weg:** `upload` (Art `planhistorie`) → `analyse` (200, `nurAnalyse: true`, `bereit` fehlt) → optional `vorschau` mit `von`/`bis` (ausgewählter Zeitraum; ohne beides die ganze Datei; ungültig 422 `ZEITRAUM_UNGUELTIG`; immer `bereit: false`, nie eine Bestätigung) → `uebernahme` antwortet immer 422 `NUR_ANALYSE`. Es wird nichts gespeichert, kein Plan und kein Bestand verändert; der Bestand bleibt byte-gleich.
+- **Nur Vergangenes:** Zeilen mit Datum ab heute (Berlin) werden gezählt (`zaehler.zukunft`), nicht ausgewertet.
+- **Antwort ohne Personendaten:** je Person eine laufende Nummer, die Kennung im eigenen Betrieb (`personId`, sonst `null`/`imBetrieb: false`), Zählwerte, Zykluslänge, Versatz und Abweichungstage; keine Namen, keine Personalnummern, keine Zelltexte, unbekannte Kürzel nur als `?1`, `?2` (Modellkandidat dann `modellFaehig: false`).
+- **Rechte:** wie jeder Import (Leitung und Planung; Subplaner, Beschäftigte, Betriebsrat, Betreiber 403); der Betrieb kommt aus der Sitzung, fremde Vorgänge sind 404.
+- **Protokoll:** `import · analysiert · Planhistorie: n Personen · m mit Muster · t Tage`, keine Namen, Nummern oder Dateinamen.

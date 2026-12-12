@@ -5,7 +5,7 @@
    unverändert herausgelöst. Die Frage „ist dieses Merkmal gebucht und nutzbar?“ (Pakete) steht in server/lib/paketliste.mjs; der
    Rechenkern nutzt sie als Vorgabe und lässt sie über einen Haken ersetzen (merkmalPruefungSetzen / mitMerkmalen).
    ========================================================================== */
-import { addDays, aufgabeGedeckt, aufgabeSchwere, ersatzruhetage, fenster, uhrversatz, alterAm, pauseGenuegt, pausenAnwesenheit, pausenLuecke, brutto, tagesgrenzeVerletzt, bruttoAm, pausePflicht, HOECHST_TAG, dow, freieSonntage, FREIE_SONNTAGE_MIN, vorsorgeFaellig, stundengrenzeAusRegeln, dauer, montag, schutzEinsatz, regelMaengel, ruhezeitLage, ruhezeitAusgenommen, RUHEZEIT_GESETZ } from "../regelwerk.mjs";
+import { addDays, aufgabeGedeckt, aufgabeSchwere, ersatzruhetage, alterAm, pauseGenuegt, pausenAnwesenheit, pausenLuecke, brutto, tagesgrenzeVerletzt, bruttoAm, pausePflicht, HOECHST_TAG, dow, freieSonntage, FREIE_SONNTAGE_MIN, vorsorgeFaellig, stundengrenzeAusRegeln, dauer, montag, schutzEinsatz, regelMaengel, ruhezeitLage, ruhezeitAusgenommen, RUHEZEIT_GESETZ, ruhezeitStunden, between, NACHT_TAGE_SCHWELLE } from "../regelwerk.mjs";
 import { kannMerkmal } from "../paketliste.mjs";
 import { geteiltInaktivZusammenfassung, geteiltSpanneBefund } from "../modul-geteilterdienst.mjs";
 import { regelwertAnwenden } from "../branchenmodule.mjs";
@@ -13,10 +13,11 @@ import { addMonate, pruefeRegel } from "../regelbaukasten.mjs";
 import { n1 } from "./textformat.mjs";
 import { jugendfreizeitAn, JUGEND_FREIZEIT_STUNDEN } from "../jarbschg13.mjs";
 import { fKurz } from "./textformat.mjs";
-import { nachtAnteil, nachtschwelle, sperreWirkt, landFuerEinheit, einheitAm, imDienst } from "../fachpruefung.mjs";
+import { nachtAnteil, nachtschwelle, sperreWirkt, landFuerEinheit, einheitAm, imDienst, qualGueltig as qualGueltigAm } from "../fachpruefung.mjs";
 import { eingefrorenerTag, feiertagFuer } from "../isteinfrieren.mjs";
 import { pruefZeitFuer, ISTDATEN_TEXT } from "../istdaten.mjs";
 import { sperrtBefund as sperrtArt } from "../bestaetigungen.mjs";
+import { s34aAktiv, s34aFehlt } from "../s34a.mjs";
 import { memo, besetzung, qualGueltig, istStunden, absIdx, personTag, abwesenheitAm, abwArt, istTag, istDauer, nachtTageImJahr, nachweisStand, aktive } from "./plan.mjs";
 
 /* Merkmalsprüfung (Pakete): Ist ein Merkmal für diesen Betrieb gebucht und nutzbar? Die Paketliste und die
@@ -86,6 +87,13 @@ export function pruefen(m, von, bis) {
           push({ art: "entgelt", schwere: "warn", datum: `${ym}-01`, ref: `${p.id}|${ym}`, personId: p.id,
             titel: `${p.nachname}: Entgeltstatus der Abwesenheit nicht geklärt`,
             text: `${n} geplante Abwesenheitstag(e) im ${ym} haben keinen geprüften Entgeltstatus. Das Stundenkonto schreibt dafür nichts gut; bitte Lohnbuchhaltung oder Tarif klären.` });
+        /* Entscheidung 2026-12-12 Nr. 1: ohne Schichtfolge und ohne Arbeitszeitverteilung keine stillen 0 h, sondern ein Befund
+           mit dem Konfigurationsweg (Personalakte → Arbeitszeitverteilung). */
+        const vo = istStunden(m, p, ym).verteilungOffen;
+        if (vo > 0)
+          push({ art: "arbeitszeitverteilung", schwere: "warn", datum: `${ym}-01`, ref: `${p.id}|${ym}|verteilung`, personId: p.id,
+            titel: `${p.nachname}: Arbeitszeitverteilung nicht hinterlegt`,
+            text: `${vo} Abwesenheitstag(e) im ${ym} ohne Schichtfolge: Ohne hinterlegte Arbeitstage ist offen, ob und wie viele Stunden gutzuschreiben sind. Bitte in der Personalakte unter „Arbeitszeitverteilung“ hinterlegen.` });
       }
     }
     const vor = addDays(von, -10);
@@ -93,21 +101,28 @@ export function pruefen(m, von, bis) {
     const ruheLage = ruhezeitLage((m.einstellungen || {}).ruhezeit);
     const ruheHinweis = ruheLage.hinweis ? ` — ${ruheLage.hinweis}` : "";
     for (const p of m.personen) {
+      /* Je Person jeden Tag nur einmal rechnen: Ruhezeit, Folge, Pausen, Sonntage, Einschränkungen u. a. fragen dieselben
+         Tage mehrfach. Gilt nur während dieses Aufrufs (m ändert sich darin nicht). */
+      const tage = new Map();
+      const tagVon = (d) => { let t = tage.get(d); if (!t) { t = personTag(m, p, d); tage.set(d, t); } return t; };
       const reihe = [];
       for (let d = vor; d <= addDays(bis, 2); d = addDays(d, 1)) {
-        const t = personTag(m, p, d);
+        const t = tagVon(d);
         if (t.dienstId) { const da = m.dienstarten.find((x) => x.id === t.dienstId);
           /* Rufbereitschaft (nur form „ruf"; ein Merker allein nicht, P5 2026-11-29) ist ausgenommen — dieselbe Funktion
              wie die Einsatzprüfung (ruhezeitAusgenommen, regelwerk.mjs); bis 2026-11-29 hier zuerst nur ruhezeitNeutral. */
           if (da && !ruhezeitAusgenommen(da)) reihe.push({ d, da }); }
       }
       for (let i = 1; i < reihe.length; i++) {
-        const [, e1] = fenster(reihe[i - 1].d, reihe[i - 1].da); const [s2] = fenster(reihe[i].d, reihe[i].da);
-        /* Über die Zeitumstellung hinweg ist die Ruhezeit eine Stunde kürzer
+        /* § 5 Abs. 1 ArbZG: Die Ruhezeit beginnt am Ende der täglichen Arbeitszeit — beim geteilten Dienst am Ende des letzten
+           Abschnitts, sie endet mit dem Beginn des ersten (ruhezeitStunden, wie die Ist-Zeit-Hinweise). Im abgeschlossenen
+           Monat bleibt die Prüfung, wie sie war (nur erster Abschnitt).
+           Über die Zeitumstellung hinweg ist die Ruhezeit eine Stunde kürzer
            oder länger, als die Uhr zeigt. Im März wurden aus elf Stunden auf
            dem Plan zehn in Wirklichkeit — ein Verstoß gegen § 5 Abs. 1 ArbZG,
            den die Prüfung nicht sah. */
-        const ruhe = (s2 - e1 + uhrversatz(e1, s2)) / 60;
+        const davor = eingefrorenerTag(m, p, reihe[i].d) === undefined ? reihe[i - 1].da : { ...reihe[i - 1].da, zweiterAbschnitt: null };
+        const ruhe = ruhezeitStunden(reihe[i - 1].d, davor, reihe[i].da, between(reihe[i - 1].d, reihe[i].d));
         if (ruhe < ruheLage.stunden && reihe[i].d >= von && reihe[i].d <= bis)
           /* Schwere = Rechtsstufe der Einsatzprüfung (ruhezeitStufe): unter 11 h gesetzlich → „danger" (die Einteilung sperrt,
              ruhezeitGesetz); ab 11 h unter einer strengeren Betriebsgrenze → „warn" (ruhezeitBetrieb, sperrt nicht). Bis
@@ -127,10 +142,10 @@ export function pruefen(m, von, bis) {
       }
       /* Nachtdienste in Folge: nachtfolgeBefunde (unten, dieselbe Rechnung wie zuvor hier; gemeinsam mit dem Planungsassistenten),
          an derselben Stelle der Ausgabe wie bisher (nach „folge“ desselben Tags). */
-      const nf = new Map(nachtfolgeBefunde(m, p, von, bis, vor).map((b) => [b.datum, b]));
+      const nf = new Map(nachtfolgeBefunde(m, p, von, bis, vor, tagVon).map((b) => [b.datum, b]));
       let lauf = 0, ab = null;
       for (let d = vor; d <= addDays(bis, 2); d = addDays(d, 1)) {
-        const t = personTag(m, p, d);
+        const t = tagVon(d);
         if (t.dienstId) {
           if (!lauf) ab = d; lauf++;
           if (lauf === m.einstellungen.maxFolge + 1 && d >= von && d <= bis)
@@ -158,7 +173,7 @@ export function pruefen(m, von, bis) {
         let da;
         if (tz) da = tz.da && !tz.da.ungeplant ? tz.da : null;
         else {
-          const t = personTag(m, p, d);
+          const t = tagVon(d);
           if (t.abwesenheit || !t.dienstId) continue;
           da = m.dienstarten.find((x) => x.id === t.dienstId);
         }
@@ -216,7 +231,7 @@ export function pruefen(m, von, bis) {
       /* Rechnung in ersatzruheBefunde und sonntagsfreiBefund (unten; gemeinsam mit dem Planungsassistenten), Ausgabe wie bisher.
          Ersatzruhe je Kalendermonat (ersatzruheMonatsweise): jede Ansicht, auch das 14-Tage-Lagebild, sagt für denselben Tag
          dasselbe wie die Monatsansicht (WP-I7 Teil 5, Review #588). */
-      const arbeitet = sonntagsArbeit(m, p);
+      const arbeitet = sonntagsArbeit(m, p, tagVon);
       for (const b of ersatzruheMonatsweise(m, p, von, bis, arbeitet)) push(b);
 
       const so = sonntagsfreiBefund(m, p, von, bis, arbeitet);
@@ -230,8 +245,10 @@ export function pruefen(m, von, bis) {
            Ein Anspruch der Beschäftigten, keine Pflicht. Der Befund sagt dem
            Betrieb, dass das Angebot fällig ist — er sperrt nie einen Einsatz,
            denn wer nicht untersucht werden will, muss nicht. */
+        /* Erst die billige Frage: Wäre das Angebot für einen Nachtarbeitnehmer überhaupt fällig? Nur dann die Nachtdienste
+           des Jahres zählen (und nur bis zur Schwelle) — 365 Tage je Person waren der größte Posten nach jeder Planänderung. */
         const vs = vorsorgeFaellig({
-          nachtTage: nachtTageImJahr(m, p, jahr),
+          nachtTage: NACHT_TAGE_SCHWELLE,
           alter: alterAm(p.geburtstag, letzterSo),
           letzte: p.nachtvorsorge || null,
           stichtag: letzterSo,
@@ -239,7 +256,7 @@ export function pruefen(m, von, bis) {
         /* Ohne Rohdaten (Sicht der Schichtverantwortung, Commit S1) gibt es
            weder Untersuchungsdatum noch Alter — und die Pflicht liegt bei
            Planung und Leitung. Kein Befund statt eines falschen. */
-        if (vs.nachtarbeitnehmer && vs.faellig && !("sichtbereich" in p))
+        if (vs.faellig && !("sichtbereich" in p) && nachtTageImJahr(m, p, jahr, NACHT_TAGE_SCHWELLE) >= NACHT_TAGE_SCHWELLE)
           push({ art: "vorsorge", schwere: "warn", datum: letzterSo, ref: `${p.id}|vs${jahr}`, personId: p.id,
             titel: `Arbeitsmedizinische Untersuchung anzubieten — ${p.nachname}`,
             text: vs.letzte
@@ -249,7 +266,7 @@ export function pruefen(m, von, bis) {
       // Personenbezogene Einschränkungen
       const ein = p.einschraenkungen || {};
       for (let d = von; d <= bis; d = addDays(d, 1)) {
-        const t = personTag(m, p, d);
+        const t = tagVon(d);
         if (!t.dienstId) continue;
         const da = m.dienstarten.find((x) => x.id === t.dienstId);
         if (!da) continue;
@@ -269,7 +286,7 @@ export function pruefen(m, von, bis) {
         const w = ein.wiedereingliederung || wNeutral;
         if (w && w.von <= d && w.bis >= d && dow(d) === 0) {
           let std = 0;
-          for (let i = 0; i < 7; i++) { const tt = personTag(m, p, addDays(d, i));
+          for (let i = 0; i < 7; i++) { const tt = tagVon(addDays(d, i));
             if (!tt.dienstId) continue; const xx = m.dienstarten.find((y) => y.id === tt.dienstId); if (xx) std += dauer(xx); }
           if (std > w.maxStundenWoche)
             push({ art: "einschraenkung", schwere: "warn", datum: d, ref: p.id, personId: p.id, neutral: !!wNeutral,
@@ -280,7 +297,7 @@ export function pruefen(m, von, bis) {
       if (ein.maxDiensteWoche) {
         for (let d = montag(von); d <= bis; d = addDays(d, 7)) {
           let n = 0;
-          for (let i = 0; i < 7; i++) if (personTag(m, p, addDays(d, i)).dienstId) n++;
+          for (let i = 0; i < 7; i++) if (tagVon(addDays(d, i)).dienstId) n++;
           if (n > ein.maxDiensteWoche)
             push({ art: "einschraenkung", schwere: EINSCHRAENKUNG_BEWERTUNG.maxDiensteWoche.schwere, datum: d < von ? von : d, ref: `${p.id}|w`, personId: p.id,
               titel: `${n} Dienste in der Woche — ${p.nachname}`,
@@ -294,7 +311,7 @@ export function pruefen(m, von, bis) {
         const st = nachweisStand(m, p, qid);
         if (st.stand !== "abgelaufen") continue;
         for (let d = von; d <= bis; d = addDays(d, 1)) {
-          const t2 = personTag(m, p, d);
+          const t2 = tagVon(d);
           if (!t2.dienstId) continue;
           const da2 = m.dienstarten.find((x) => x.id === t2.dienstId);
           if (!da2 || !(da2.mindestQual || {})[qid]) continue;
@@ -320,7 +337,7 @@ export function pruefen(m, von, bis) {
         for (const q of m.qualifikationen) {
           if (!q.harteSperre) continue;
           for (let d = von; d <= bis; d = addDays(d, 1)) {
-            const t2 = personTag(m, p, d);
+            const t2 = tagVon(d);
             if (!t2.dienstId) continue;
             const da2 = m.dienstarten.find((x) => x.id === t2.dienstId);
             if (!da2 || da2.form === "ruf") continue;
@@ -343,6 +360,19 @@ export function pruefen(m, von, bis) {
           }
         }
       }
+      /* § 34a GewO (nur wirksam mit einstellungen.s34a.aktiv): Bewachungsaufgabe ohne Nachweis — je Person der erste Tag.
+         Bestehende Pläne bleiben gespeichert; hier wird es sichtbar (server/lib/s34a.mjs). */
+      if (s34aAktiv(m)) for (let d = von; d <= bis; d = addDays(d, 1)) {
+        const t2 = personTag(m, p, d);
+        const da2 = t2.dienstId && m.dienstarten.find((x) => x.id === t2.dienstId);
+        const f = da2 && s34aFehlt(m, p, da2, (qid) => qualGueltigAm(m, p, qid, d));
+        if (!f) continue;
+        push({ art: "sperre", schwere: "danger", datum: d, ref: `${p.id}|s34a`, personId: p.id,
+          titel: `Bewachungsaufgabe ohne Nachweis nach § 34a GewO — ${p.nachname}`,
+          text: `${da2.name} am ${fKurz(d)}: es fehlt ${f.fehlt.join("; ")}${f.offen ? ". Die Dienstart ist noch nicht eingeordnet und gilt als Bewachungsaufgabe" : ""}.`,
+          quelle: "§ 34a Abs. 1a GewO", ebene: "bund" });
+        break;
+      }
       const l = (absIdx(m).get(p.id) || []).filter((a) => a.bis >= von && a.von <= bis);
       for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++)
         if (l[i].von <= l[j].bis && l[j].von <= l[i].bis)
@@ -361,7 +391,7 @@ export function pruefen(m, von, bis) {
         let da = null;
         if (tz) da = tz.da && !tz.da.ungeplant ? tz.da : null;
         else {
-          const t = personTag(m, p, d);
+          const t = tagVon(d);
           if (!t.abwesenheit && t.dienstId) da = m.dienstarten.find((x) => x.id === t.dienstId);
         }
         const roh = da && geteiltSpanneBefund(m, da, d, { auswerten: pruefeRegel });
@@ -461,11 +491,11 @@ export const istNachtdienst = (m, da) => !!da && nachtAnteil(da, m.einstellungen
  * überschreitet, wenn er in `von` … `bis` liegt. Gezählt wird ab `vor` (pruefen: zehn Tage vor `von`); ein Dienst ohne Nachtanteil über
  * der Schwelle oder ein dienstfreier Tag beendet den Lauf.
  */
-export function nachtfolgeBefunde(m, p, von, bis, vor = addDays(von, -10)) {
+export function nachtfolgeBefunde(m, p, von, bis, vor = addDays(von, -10), tagVon = (d) => personTag(m, p, d)) {
   const out = [];
   let nl = 0;
   for (let d = vor; d <= addDays(bis, 2); d = addDays(d, 1)) {
-    const t = personTag(m, p, d);
+    const t = tagVon(d);
     if (t.dienstId) {
       const da = m.dienstarten.find((x) => x.id === t.dienstId);
       nl = istNachtdienst(m, da) ? nl + 1 : 0;
@@ -478,11 +508,11 @@ export function nachtfolgeBefunde(m, p, von, bis, vor = addDays(von, -10)) {
 }
 
 /** Arbeitet die Person an diesem Tag im Sinne von § 11 ArbZG (Dienst, nicht abwesend, keine Rufbereitschaft)? Zwischenspeicher je Aufruf. */
-export function sonntagsArbeit(m, p) {
+export function sonntagsArbeit(m, p, tagVon = (d) => personTag(m, p, d)) {
   const ARBEITET = new Map();
   return (d) => {
     if (ARBEITET.has(d)) return ARBEITET.get(d);
-    const t = personTag(m, p, d);
+    const t = tagVon(d);
     const da = t.dienstId ? m.dienstarten.find((x) => x.id === t.dienstId) : null;
     const v = !t.abwesenheit && !!da && da.form !== "ruf";
     ARBEITET.set(d, v);

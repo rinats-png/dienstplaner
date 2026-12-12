@@ -110,6 +110,10 @@ export function aktionenStammdaten(k) {
       setzeJugendMehrschichtig: (an) => mUpd((m) => ({ ...m,
         einstellungen: { ...(m.einstellungen || {}), jugendschutz: { mehrschichtig: !!an } } }),
         an ? "Als mehrschichtiger Betrieb hinterlegt" : "Nicht mehr als mehrschichtiger Betrieb hinterlegt"),
+      /* § 5 Abs. 2 ArbZG: { bereich, frist, nachweis } oder null (zurücknehmen). Nur org.edit; wann und von wem, setzt der Server. */
+      setzeRuhezeitAbs2: (wert) => mUpd((m) => ({ ...m,
+        einstellungen: { ...(m.einstellungen || {}), ruhezeitAusnahmeAbs2: wert } }),
+        wert ? "Ausnahme nach § 5 Abs. 2 ArbZG eingetragen" : "Ausnahme nach § 5 Abs. 2 ArbZG zurückgenommen"),
       /* W214 (N-09): Art der Vertretung — nur org.edit (Leitung) und nur mit Schalter; Wann/Wer setzt der Server. null entfernt. */
       setzeVertretungArt: (art) => mUpd((m) => ({ ...m,
         einstellungen: { ...(m.einstellungen || {}), vertretungArt: art ? { art } : null } }),
@@ -145,7 +149,7 @@ export function aktionenStammdaten(k) {
         melde(`${neue.length} Personen übernommen.`
           + (neuE || neuQ ? ` Neu angelegt: ${neuE} Einheiten, ${neuQ} Qualifikationen.` : "")
           + (uebersprungen.length ? ` Übersprungen: ${uebersprungen.map((u) => u.fehler).join("; ")}.` : ""));
-        return { ...org.mandant, personen: [...m.personen, ...neue] };
+        return neue.length || neuE || neuQ ? { ...org.mandant, personen: [...m.personen, ...neue] } : m;
       }, "Personal importiert"),
       /* M-8: bezug = Kennung des berichtigten Eintrags (Art „berichtigung“); Wer und Wann setzt der Server. */
       dienstbuchEintrag: (datum, art, text, einheitId = null, bezug = null) => mUpd((m) => ({ ...m, dienstbuch: [

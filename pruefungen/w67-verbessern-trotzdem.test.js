@@ -23,7 +23,7 @@ const absatz = (t) => renderToStaticMarkup(h("p", null, t));
 describe("W67 R13: „eigenen Plan trotzdem übernehmen“ in der Fläche „Plan verbessern“", () => {
   it("der Text nennt den Weg: ablehnen, wie gewohnt freigeben, offene Befunde gesammelt bestätigen, Grund freiwillig, Freigabe immer möglich", () => {
     expect(VERBESSERN_TEXTE.trotzdem).toBe("Eigenen Plan trotzdem übernehmen: „Alle ablehnen“ wählen und den Plan wie gewohnt freigeben. "
-      + "Offene Befunde bestätigen Sie dort im Warndialog, auf Wunsch gesammelt; ein Grund ist freiwillig. Die Freigabe ist immer möglich.");
+      + "Offene Befunde bestätigst du dort im Warndialog, auf Wunsch gesammelt; ein Grund ist freiwillig. Die Freigabe ist immer möglich.");
   });
   it("steht bei einer Änderungsliste direkt unter dem Hinweis zur Ablehnung", () => {
     expect(html({ liste: LISTE })).toContain(absatz(VERBESSERN_TEXTE.ablehnenHinweis) + absatz(VERBESSERN_TEXTE.trotzdem));

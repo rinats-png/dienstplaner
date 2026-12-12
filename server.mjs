@@ -41,15 +41,17 @@ import { betreiberSitzungenOhneFaktorBeenden } from "./server/lib/betreiber-zwei
 import { schreibstopp, alleFrei } from "./server/lib/raumsperre.mjs";
 import { testbetriebeAufraeumen } from "./server/lib/aufraeumen.mjs";
 import { datenschutzLauf, modusAusUmgebung } from "./server/lib/datenschutzlauf.mjs";
+import { spurFristLauf } from "./server/lib/spurfrist.mjs";
 import { zustand, oeffentlich, detailErlaubt, ueberwachungStarten } from "./server/lib/gesund.mjs";
 import { nachfassen, zustellungAufraeumen } from "./server/lib/versand.mjs";
+import { pushBetriebBeobachten } from "./server/lib/push-betrieb.mjs";
 import { ereignis } from "./server/lib/gesund-zaehler.mjs";
 import { voruebergehend } from "./server/lib/bestand.mjs";
 import { bindungErneuern, zustandPruefen, zustandsVerzeichnis, zustandsVerzeichnisPruefen } from "./server/lib/schluesselepoche.mjs";
 import { widerrufbuchStart, buchGeprueft } from "./server/lib/widerrufbuch.mjs";
 import { kontobuchStart, kontobuchGeprueft, KONTOBUCH_ANKER } from "./server/lib/kontowiderrufbuch.mjs";
 import { zustandRuecksprungPruefen, KEINE_KOPIE } from "./server/lib/widerrufbuchsicherung.mjs";
-import { ENTWICKLUNGSUMGEBUNGEN } from "./server/lib/umgebung.mjs";
+import { ENTWICKLUNGSUMGEBUNGEN, pfefferStartFehler } from "./server/lib/umgebung.mjs";
 import { loeschbuchStart } from "./server/lib/loeschbuch.mjs";
 import { verlustbuchPruefen, befundText } from "./server/lib/verlustbuch.mjs";
 import { hintergrundAbwarten, HINTERGRUND_FRIST_MS } from "./server/lib/passwortzuruecksetzen.mjs";
@@ -58,12 +60,15 @@ import { vertrauteListe, herkunftBestimmen, xffOhneVertrauenMelden, adresseFuers
 /* IMP-6 Planwirkung: Quelle der Planrechnung = CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe aus; je Aufruf gelesen). */
 import "./server/lib/schichtmodell-wirkung.mjs";
 import { imWirkungsRaum } from "./server/lib/wirkungsraum.mjs";
+import { aufruferAufgelegt } from "./server/lib/aufgelegt.mjs";
 
 const PORT = Number(process.env.PORT) || 3000;
 
 /* Wem glaubt der Server X-Forwarded-For? (B-XFF-1, docs/CADDY-UND-XFF.md)
    Eine ungültige Liste hält den Start an — lieber kein Dienst als einer,
    der still jedem oder niemandem vertraut. */
+/* ABN-C1: Produktion ohne CENTRIC_PFEFFER startet nicht (vor jeder Ablage und jedem Port). */
+{ const pfefferFehler = pfefferStartFehler(); if (pfefferFehler) { console.error(pfefferFehler); process.exit(1); } }
 const VERTRAUT = vertrauteListe(process.env.CENTRIC_VERTRAUTE_PROXYS);
 if (!VERTRAUT.anzahl)
   console.warn("Herkunft: CENTRIC_VERTRAUTE_PROXYS ist leer — X-Forwarded-For wird ignoriert, es zählt "
@@ -317,6 +322,19 @@ function json(res, status, inhalt) {
    Statische Dateien und der Rückfall auf index.html
    --------------------------------------------------------------------------- */
 
+/* Für diese Endungen legt der Bau Brotli-Zwillinge an (werkzeug/br-vorkomprimieren.mjs).
+   API-Antworten laufen nie hier durch und werden nicht komprimiert. */
+const VORKOMPRIMIERT = new Set([".js", ".css", ".svg", ".html"]);
+
+/** Nennt `Accept-Encoding` br mit einem Gewicht über null? @param {string|string[]|undefined} kopf */
+function nimmtBr(kopf) {
+  return String(kopf || "").toLowerCase().split(",").some((teil) => {
+    const [name, ...angaben] = teil.split(";").map((t) => t.trim());
+    const q = angaben.find((a) => a.startsWith("q="));
+    return name === "br" && (!q || Number(q.slice(2)) > 0);
+  });
+}
+
 /** @param {string} rel  Pfad relativ zu dist/, beginnt mit "/" */
 function zwischenspeicher(rel) {
   if (rel === "/index.html" || rel === "/sw.js") return "no-cache";
@@ -343,6 +361,8 @@ async function statisch(req, res, pfad) {
 
   let datei = path.normalize(path.join(DIST, rel));
   if (datei !== DIST && !datei.startsWith(DIST + path.sep)) { json(res, 404, { fehler: "Nicht gefunden." }); return; }
+  /* Die Zwillinge sind keine eigenen Adressen. */
+  if (datei.toLowerCase().endsWith(".br")) { json(res, 404, { fehler: "Nicht gefunden." }); return; }
 
   let info = await stat(datei).catch(() => null);
   if (info && info.isDirectory()) { datei = path.join(datei, "index.html"); info = await stat(datei).catch(() => null); }
@@ -360,7 +380,15 @@ async function statisch(req, res, pfad) {
     rel = "/index.html";
   }
 
-  const etag = `W/"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}"`;
+  /* Brotli-Zwilling: nur eine Datei, die nicht älter ist als ihr Original. Bei Range bleibt es beim
+     Original — Teilbereiche einer kodierten Antwort meinen andere Bytes. */
+  const zwilling = VORKOMPRIMIERT.has(path.extname(datei).toLowerCase())
+    ? await stat(`${datei}.br`).catch(() => null) : null;
+  const hatBr = !!zwilling && zwilling.isFile() && zwilling.mtimeMs >= info.mtimeMs;
+  const alsBr = hatBr && !req.headers.range && nimmtBr(req.headers["accept-encoding"]);
+
+  const etag = `W/"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}${alsBr ? "-br" : ""}"`;
+  /** @type {import("node:http").OutgoingHttpHeaders} */
   const kopf = {
     ...SICHERHEIT,
     "content-type": INHALT[path.extname(datei).toLowerCase()] || "application/octet-stream",
@@ -368,17 +396,20 @@ async function statisch(req, res, pfad) {
     "last-modified": info.mtime.toUTCString(),
     etag,
   };
+  /* Beide Fassungen tragen Vary, sonst gäbe ein Zwischenspeicher die eine für die andere aus. */
+  if (hatBr) kopf.vary = "Accept-Encoding";
   /* WP-18 (B4): Die Einlöseseite einer Einladung gibt ihre Adresse nirgends weiter. Das Token steht im Fragment
      (nie im Referrer), die Seite wird es sofort los — und ein Referrer wird hier gar nicht erst gesendet. Caddy
      ergänzt nur fehlende Köpfe (`?Referrer-Policy`), dieser bleibt. */
   if (pfad === "/einladung") kopf["referrer-policy"] = "no-referrer";
   const gesehen = String(req.headers["if-none-match"] || "").split(",").map((e) => e.trim());
   if (gesehen.includes(etag) || gesehen.includes("*")) { res.writeHead(304, kopf); res.end(); return; }
-  kopf["content-length"] = info.size;
+  if (alsBr) kopf["content-encoding"] = "br";
+  kopf["content-length"] = alsBr ? zwilling.size : info.size;
   res.writeHead(200, kopf);
   if (req.method === "HEAD") { res.end(); return; }
   await new Promise((erfuellt, verworfen) => {
-    const strom = createReadStream(datei);
+    const strom = createReadStream(alsBr ? `${datei}.br` : datei);
     strom.on("error", verworfen);
     res.on("close", () => { strom.destroy(); erfuellt(); });
     strom.pipe(res);
@@ -574,8 +605,9 @@ const server = createServer(async (req, res) => {
     await statisch(req, res, pfad);
   } catch (e) {
     /* Hat der Aufrufer selbst aufgelegt, gibt es niemanden mehr, dem eine
-       Antwort oder ein Protokolleintrag nützen würde. */
-    if (req.destroyed || res.destroyed) return;
+       Antwort oder ein Protokolleintrag nützen würde. Nicht req.destroyed:
+       das ist nach jedem gelesenen Rumpf wahr (server/lib/aufgelegt.mjs). */
+    if (aufruferAufgelegt(req, res)) return;
     ereignis("5xx");
     /* Nie die rohe Adresse: Der Pfad eines Kalender-Feeds trägt dessen Geheimnis (WP-24, Befund 9). */
     console.error(`${new Date().toISOString()} ${req.method} ${adresseFuersProtokoll(req.url)}:`, e && e.stack ? e.stack : e);
@@ -698,6 +730,17 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
     } catch (e) {
       console.error("Datenschutzlauf fehlgeschlagen:", e && e.message ? e.message : e);
     }
+    /* RECHT-1 R-06: Spur und Herkunftskürzel im Vermerk der Nachfassliste nach 30 Tagen — täglich, unabhängig vom
+       Modus des Datenschutzlaufs. Gelöscht wird nur bei bestätigter Löschregel (AUFB-SPUR-01,
+       AUFB-SELBSTSTART-HERKUNFT-01, loeschregeln.mjs); sonst nur gezählt (lib/spurfrist.mjs). */
+    try {
+      const f = await spurFristLauf(getStore({ name: "centric", consistency: "strong" }));
+      console.log(`Spurfrist: Spur ${f.spur.loescht ? `${f.spur.geloescht} gelöscht` : `${f.spur.faellig} fällig (Regel vorläufig)`}, `
+        + `Herkunft ${f.herkunft.loescht ? `${f.herkunft.entfernt} entfernt` : `${f.herkunft.faellig} fällig (Regel vorläufig)`}`
+        + `${f.spur.fehler || f.herkunft.fehler ? `, Fehler: ${f.spur.fehler || f.herkunft.fehler}` : ""}`);
+    } catch (e) {
+      console.error("Spurfrist fehlgeschlagen:", e && e.message ? e.message : e);
+    }
     /* B-3 (b): ab Tag 61 nach der Aktivierung je Betrieb ein Hinweis an die Leitung (nur App), kein Entzug
        (lib/b3-uebergang.mjs). Ohne aktivierten Betrieb (Entwurfsmodell aus) schreibt der Lauf nichts. */
     try {
@@ -746,6 +789,8 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
    Sekunden, höchstens ein Lauf zugleich; ein Fehler nimmt den Server nicht mit.
    Schalter CENTRIC_ZUSTELL_TAKT=aus (nur für Wartung).
    --------------------------------------------------------------------------- */
+/* PUSH-1: Betriebszustand von Web Push beim Start vermerken (nur wenn nicht Normalbetrieb; lib/push-betrieb.mjs). */
+pushBetriebBeobachten();
 if ((process.env.CENTRIC_ZUSTELL_TAKT || "an").trim().toLowerCase() !== "aus") {
   let nachfassenLaeuft = false;
   const takt = async () => {

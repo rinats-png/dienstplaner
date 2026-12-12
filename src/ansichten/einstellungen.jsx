@@ -20,6 +20,7 @@ export const TOUR_OHNE_PERSON_TEXT = "Dein Zugang ist keiner Person zugeordnet. 
 import { NAV_KUNDE, ansichtErlaubt } from "../app/navigation.js";
 import { useTour } from "./tourleiste.jsx";
 import { InterneVorgaben } from "./vorgaben.jsx";
+import { RuhezeitAbs2Karte } from "../app/ruhezeit-abs2.jsx";
 import { MailBestaetigung } from "./mailbestaetigung.jsx";
 import { KiSteuerung } from "./ki-steuerung.jsx";
 import { PlanerSteuerung } from "./planer-steuerung.jsx";
@@ -47,6 +48,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
      Zugang (rolle aus dem Zugangscode), nicht die Rolle der Person im Plan. */
   const serverRolle = (SP.zugangsdaten() || {}).rolle || null;
   const [sicherungsRunde, setSicherungsRunde] = useState(0);
+  const [sichert, setSichert] = useState(false);
   /* Eine schlichte Rückmeldung am oberen Rand — die Anwendung hat dafür
      keinen eigenen Baustein, und für zwei Zeilen lohnt keiner. */
   const Hinweis = ({ children }) => <div role="status" className="toast">{children}</div>;
@@ -218,12 +220,12 @@ export function Einstellungen({ sitz, akt, gehZu }) {
               : "Abonniere deinen Plan in Apple, Google oder Outlook. Er aktualisiert sich dann von selbst — du musst nichts abtippen."}>
             <div style={{ display: "flex", gap: 9 }}>
               {p.kalenderVerweis && (
-                <Btn size="sm" onClick={() => {
-                  try { navigator.clipboard.writeText(p.kalenderVerweis); melde("Verweis kopiert."); }
+                <Btn size="sm" onClick={async () => {
+                  try { await navigator.clipboard.writeText(p.kalenderVerweis); melde("Verweis kopiert."); }
                   catch { melde("Kopieren nicht möglich."); }
                 }}>Verweis kopieren</Btn>)}
               <Btn size="sm" kind={p.kalenderVerweis ? undefined : "primary"}
-                onClick={async () => { await akt.kalenderEinrichten();
+                onClick={async () => { if (await akt.kalenderEinrichten() !== false)
                   melde(p.kalenderVerweis ? "Neuer Verweis erzeugt." : "Kalender eingerichtet."); }}>
                 {p.kalenderVerweis ? "Neu erzeugen" : "Einrichten"}</Btn>
             </div>
@@ -241,7 +243,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
             </Zeile>
             <Zeile titel="Abschalten"
               text="Der Verweis wird ungültig, abonnierte Kalender leeren sich.">
-              <Btn size="sm" onClick={async () => { await akt.kalenderLoeschen();
+              <Btn size="sm" onClick={async () => { if (await akt.kalenderLoeschen() !== false)
                 melde("Kalender abgeschaltet."); }}>Entfernen</Btn>
             </Zeile>
           </>)}
@@ -287,8 +289,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
 
           <Zeile titel="Verfügbarkeit teilen"
             text="Zeigt der Familie nur, wann du frei bist — keine Dienstart, kein Ort, kein Betriebsname.">
-            <Btn size="sm" onClick={() => { akt.verfuegbarkeitTeilen(14);
-              melde("Übersicht in die Zwischenablage kopiert."); }}>
+            <Btn size="sm" onClick={() => akt.verfuegbarkeitTeilen(14)}>
               Nächste 14 Tage</Btn>
           </Zeile>
         </Card>)}
@@ -371,13 +372,16 @@ export function Einstellungen({ sitz, akt, gehZu }) {
           </Zeile>}
           <Zeile titel="Sicherung anlegen"
             text="Legt eine Kopie des heutigen Standes an. Zurückspielen kann die Leitung unten unter „Sicherungen“.">
-            <Btn size="sm" onClick={async () => { if (await akt.sicherungAnlegen()) melde("Sicherung angelegt."); setSicherungsRunde((n) => n + 1); }}>
-              Jetzt sichern</Btn>
+            <Btn size="sm" disabled={sichert} onClick={async () => { setSichert(true);
+              try { if (await akt.sicherungAnlegen()) melde("Sicherung angelegt."); } finally { setSichert(false); }
+              setSicherungsRunde((n) => n + 1); }}>
+              {sichert ? "Wird gesichert …" : "Jetzt sichern"}</Btn>
           </Zeile>
         </Card>)}
 
       {/* WP-I4: interne Vorgaben — verwalten nur org.edit (Leitung, Kundenrolle), lesen die Planung; die Komponente und der Server entscheiden ebenso. */}
       {sitz.mandant && <InterneVorgaben sitz={sitz} akt={akt} />}
+      {sitz.mandant && <RuhezeitAbs2Karte sitz={sitz} akt={akt} />}
       {/* WP-I16 Teil 1: Steuerung und Transparenz; ohne Prozessschalter nur „nicht verfügbar“, für Beschäftigte nichts. */}
       </div>
       <div>

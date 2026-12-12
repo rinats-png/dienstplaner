@@ -14,14 +14,27 @@ import { ISTDATEN_TEXT, stundenText, pruefHinweis, pruefFallText, vormonateMitPr
 import { C } from "../farben.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { BESCHAEFTIGUNGSMODELLE, modellVon } from "../beschaeftigung.js";
-import { Einwilligungen } from "../ansichten/einwilligungen.jsx";
+import { Einwilligungen, einwilligungenOffen } from "../ansichten/einwilligungen.jsx";
 import { Hinweisband, Fehlerband } from "../gestalt/ansichten.jsx";
 import { NUM, lesbar } from "../ui/thema.js";
 import { LinienDiagramm } from "../ui/diagramme.jsx";
 import { entgeltHinweis, entgeltZusatz } from "../abwesenheitsarten.js";
 import { EinsatzregelListe } from "./einsatzregelliste.jsx";
+import { EinsatzAuswertungKarte } from "../komponenten/einsatz-auswertung.jsx";
+import { ArbeitszeitverteilungKarte } from "./arbeitszeitverteilung.jsx";
 
 
+
+/** Steht in einem Feld mit eigenem Knopf etwas noch nicht Gespeichertes? Gespeichert ist, was im Bestand steht — auch
+    nach der Rückfrage zu Einteilungen; wird sie abgebrochen, bleibt es ein Entwurf. */
+export function akteEntwurfOffen(m, p, { form, vers, eintrittRoh, einw = null }, d0) {
+  const abwesenheit = (form.art !== "urlaub" || form.von !== d0 || form.bis !== d0)
+    && !m.abwesenheiten.some((a) => a.personId === p.id && a.art === form.art && a.von === form.von && a.bis === form.bis);
+  const versetzung = (vers.einheitId !== "" || vers.ab !== d0)
+    && !p.zugehoerigkeit.some((z) => z.einheitId === vers.einheitId && z.ab === vers.ab);
+  return abwesenheit || versetzung || (eintrittRoh !== "" && eintrittRoh !== p.eintritt)
+    || (!!p.mutterschutz && einwilligungenOffen(p, einw));
+}
 
 export function Personalakte({ sitz, personId, ym, onClose, akt }) {
   const m = sitz.mandant;
@@ -31,6 +44,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
   const [fehler, setFehler] = useState(null);
   const [eintrittRoh, setEintrittRoh] = useState((p && p.eintritt) || "");
   const [eintrittFehler, setEintrittFehler] = useState(null);
+  const [einw, setEinw] = useState(null);
   if (!p) return null;
   const jahr = Number(ym.slice(0, 4)), d0 = heute();
   const e = m.einheiten.find((x) => x.id === einheitAm(p, d0));
@@ -54,7 +68,8 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
   };
 
   return (
-    <Sheet open onClose={onClose} titel={`${p.vorname} ${p.nachname}`} width={800}>
+    <Sheet open onClose={onClose} titel={`${p.vorname} ${p.nachname}`} width={800} sofort
+      erledigt={!akteEntwurfOffen(m, p, { form, vers, eintrittRoh, einw }, d0)}>
       <div style={{ display: "flex", gap: 9, alignItems: "center", marginBottom: 22, flexWrap: "wrap" }}>
         <Pill tone="accent">{e ? e.name : "ohne Zuordnung"}</Pill>{p.funktion && <Pill>{p.funktion}</Pill>}
         {(p.eintritt === null || p.eintritt === "") && <Pill tone="warn">Eintritt fehlt</Pill>}
@@ -67,10 +82,10 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
 
       {zeigt && (<>
         <KpiRow min={170}>
-          <Kpi label="Resturlaub" value={url.rest} unit="Tage" tone={url.rest < 5 ? "warn" : "ok"} sub={`${url.genommen} von ${url.anspruch} genommen`} />
+          <Kpi label="Resturlaub" value={url.rest} unit="Tage" tone={url.rest < 5 ? "warn" : "ok"} sub={`${url.genommen} von ${url.anspruch} genommen${url.verteilungOffen ? ` · ${url.verteilungOffen} davon vorläufig (Arbeitstage nicht hinterlegt)` : ""}`} />
           <Kpi label={`Stunden ${MON[Number(ym.slice(5)) - 1]}`} value={ist.nichtVerfuegbar ? "–" : sgn(ist.gesamt - soll)} unit="h"
             tone={ist.nichtVerfuegbar ? undefined : Math.abs(ist.gesamt - soll) < 7 ? "ok" : "warn"}
-            sub={ist.nichtVerfuegbar ? ISTDATEN_TEXT : `${n1(ist.gesamt)} von ${n1(soll)} h`} />
+            sub={ist.nichtVerfuegbar ? ISTDATEN_TEXT : `${n1(ist.gesamt)} von ${n1(soll)} h${ist.verteilungOffen ? ` · ${ist.verteilungOffen} Abwesenheitstag(e) ohne Arbeitszeitverteilung` : ""}`} />
           <Kpi label="Konto kumuliert" value={sgnIst(kto)} unit="h" tone={kto === null ? undefined : Math.abs(kto) < 18 ? "ok" : "warn"}
             sub={kto === null && kontoZeitraum(m, p, ym).begonnen ? ISTDATEN_TEXT : kontoStandText(m, p, ym)} />
           <Kpi label={`Nachtstunden ${jahr}`} value={n1Ist(nacht.stunden)} unit="h" sub={`${stundenText(nacht.anzahl, String)} Nachtdienste`} />
@@ -128,7 +143,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
             {/* Datenreview PR #130 (2): Eintrittsdatum bearbeiten. Ein leeres Feld überschreibt kein bestehendes
                 Datum, ein gültiges wird übernommen, ein ungültiges ist ein Fehler (eintrittUebernehmen). Ohne
                 Eintritt ist die Person an keinem Tag im Dienst (kein Plan, kein Soll, keine Abrechnung). */}
-            <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 12, alignItems: "end" }}>
+            <div data-entwurf="" style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 12, alignItems: "end" }}>
               <Field label="Eintrittsdatum"
                 hint={p.eintritt ? `Bisher ${fKurz(p.eintritt)}. Leer lassen ändert nichts.`
                   : "Eintritt fehlt: Die Person wird erst ab dem Eintrittsdatum geplant und abgerechnet."}>
@@ -190,7 +205,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
                   && "Schwerbehinderung: auf Verlangen von Mehrarbeit über acht Stunden freizustellen (§ 207 SGB IX). "}
                 Die Prüfung meldet Verstöße unter „Schutzvorschriften".
               </div>)}
-            {p.mutterschutz && <Einwilligungen p={p} akt={akt} />}
+            {p.mutterschutz && <Einwilligungen p={p} akt={akt} entwurf={einw} setEntwurf={setEinw} />}
             </>)}
 
             {p.teilzeit && p.teilzeit.aktiv && p.teilzeit.modus === "wochentage" && (
@@ -219,6 +234,8 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
                       ? `Leistet ${prof.dienste} von ${prof.gesamt} Diensten je Zyklus — das entspricht ${Math.round(prof.quote * 100)} Prozent. Die Dienste werden gleichmäßig über den Zyklus verteilt.`
                       : "Volle Rotation nach der Schichtfolge der Einheit."}
                 </div>); })()}
+            {/* Entscheidung 2026-12-12 Nr. 1: Konfigurationsweg für Beschäftigte ohne feste Schichtfolge (nur staff.edit). */}
+            {darf(sitz, "staff.edit") && <ArbeitszeitverteilungKarte m={m} p={p} akt={akt} jahr={jahr} />}
           </div>
         </div>
 
@@ -272,6 +289,8 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
           </>);
         })()}
       </Card>
+
+      <EinsatzAuswertungKarte sitz={sitz} personId={p.id} ym={ym} />
 
       <Lab style={{ marginBottom: 11 }}>Notiz zur Planung</Lab>
       <Card style={{ padding: 18, marginBottom: 22 }}>
@@ -331,7 +350,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
       {editierbar && (<>
         <div style={{ paddingTop: 20, marginTop: 14, borderTop: `1px solid ${C.lineSoft}` }}>
           <Lab style={{ marginBottom: 13 }}>Abwesenheit eintragen</Lab>
-          <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr 1fr auto", gap: 11, alignItems: "end" }}>
+          <div data-entwurf="" style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr 1fr auto", gap: 11, alignItems: "end" }}>
             <Field label="Art" hint={entgeltHinweis(abwArt(form.art)) || undefined}><Sel value={form.art} onChange={(e2) => setForm({ ...form, art: e2.target.value })}>
               {ABW.map((a) => <option key={a.id} value={a.id}>{a.label}{entgeltZusatz(a)}</option>)}</Sel></Field>
             <Field label="Von"><Inp type="date" value={form.von} onChange={(e2) => setForm({ ...form, von: e2.target.value })} /></Field>
@@ -342,7 +361,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
         </div>
         <div style={{ paddingTop: 20, marginTop: 20, borderTop: `1px solid ${C.lineSoft}` }}>
           <Lab style={{ marginBottom: 13 }}>Versetzung und Austritt</Lab>
-          <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr auto", gap: 11, alignItems: "end", marginBottom: 12 }}>
+          <div data-entwurf="" style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr auto", gap: 11, alignItems: "end", marginBottom: 12 }}>
             <Field label={`Neue ${m.einheitLabel}`}><Sel value={vers.einheitId} onChange={(e2) => setVers({ ...vers, einheitId: e2.target.value })}>
               <option value="">— wählen —</option>
               {m.einheiten.filter((x) => x.id !== einheitAm(p, d0)).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Sel></Field>

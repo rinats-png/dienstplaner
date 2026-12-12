@@ -31,11 +31,11 @@ export default [
       parserOptions: { ecmaFeatures: { jsx: true } },
     },
     plugins: { react, "react-hooks": hooks },
-    settings: { react: { version: "18.3" } },
+    settings: { react: { version: "19.3" } },
     rules: {
       ...js.configs.recommended.rules,
       ...hooks.configs.recommended.rules,
-      /* React 18 mit automatischem JSX braucht kein React im Geltungsbereich */
+      /* Das automatische JSX braucht kein React im Geltungsbereich */
       "react/react-in-jsx-scope": "off",
       /* Ohne diese Regel gilt eine Komponente, die nur im JSX vorkommt, als
          „nie benutzt": no-unused-vars kennt JSX nicht. Rund neun von zehn

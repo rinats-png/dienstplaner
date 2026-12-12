@@ -132,7 +132,7 @@ export function DatenKacheln({ tabellen, namen, akt }) {
               <div className="uv-zeile-k">
                 <span className={`uv-chip${ton ? ` ${ton}` : ""}`}><Icon n={icon} size={18} /></span>
                 <button type="button" className="uv-knopf klein" disabled={!t.length}
-                  aria-label={`${namen[k] || k} einzeln herunterladen`} onClick={() => akt.exportTabelle(k, t)}>
+                  aria-label={`CSV: ${namen[k] || k} einzeln herunterladen`} onClick={() => akt.exportTabelle(k, t)}>
                   <Icon n="export" size={14} />CSV</button>
               </div>
               <span><b className="titel">{namen[k] || k}</b><small className="uv-leise">{zahl(t.length)} {t.length === 1 ? "Zeile" : "Zeilen"}</small></span>

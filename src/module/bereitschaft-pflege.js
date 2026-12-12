@@ -26,7 +26,7 @@ import {
 } from "../../server/lib/modul-bereitschaftsdienst.mjs";
 import { BereitschaftsUebersicht } from "./bereitschaftsdienst.jsx";
 import { RAHMEN, FELD, EINGABE, ZEILE, UEBERSCHRIFT, knopf, liste, istObjekt, personName, neueKennung, meldungZeile, statusZeile,
-  modulSchreibeVon, NUR_LEITUNG, NUR_PLANUNG } from "./modul-pflege.js";
+  modulSchreibeVon, NUR_LEITUNG, NUR_PLANUNG, useSpeicherStatus } from "./modul-pflege.js";
 
 const ART_TEXT = Object.freeze({ bereitschaft: "Bereitschaftsdienst", rufbereitschaft: "Rufbereitschaft" });
 
@@ -62,7 +62,7 @@ export function BereitschaftEintragen({ m, datum, schreibe }) {
   const leerF = { person: "", stufe: stufen[0] ? stufen[0].id : "", beginn: "", ende: "", inanspruchnahmen: [] };
   const [f, setF] = useState(leerF);
   const [meldung, setMeldung] = useState("");
-  const [status, setStatus] = useState("");
+  const [status, setStatus, warte] = useSpeicherStatus();
   if (!schreibe) return h("p", { style: { margin: 0 } }, `Bereitschaft eintragen: ${NUR_PLANUNG}`);
   if (!stufen.length) return h("p", { style: { margin: 0 } }, "Zuerst Bereitschaftsstufen anlegen (Leitung).");
   const personen = liste(m.personen).filter((p) => p.status !== "ausgetreten");
@@ -75,7 +75,7 @@ export function BereitschaftEintragen({ m, datum, schreibe }) {
   const eintragen = () => {
     const r = bereitschaftEintragen(m, { ...f, stufe: stufeGewaehlt }, datum);
     if ("grund" in r) { setMeldung(r.grund); setStatus(""); return; }
-    setMeldung(""); setStatus("Bereitschaft eingetragen — wird gespeichert.");
+    setMeldung(""); warte("Bereitschaft eingetragen — wird gespeichert.", m, "bereitschaft", r.bereitschaft);
     schreibe("bereitschaft", r.bereitschaft);
     setF({ ...leerF, stufe: stufeGewaehlt });
   };
@@ -87,7 +87,7 @@ export function BereitschaftEintragen({ m, datum, schreibe }) {
       const wer = name(k.slice(0, k.lastIndexOf("|")));
       return h("li", { key: k, style: { display: "grid", gap: 4 } },
         `${wer}: ${s ? s.name : "Stufe unbekannt"}, ${e && e.beginn}–${e && e.ende}${e && Array.isArray(e.inanspruchnahmen) && e.inanspruchnahmen.length ? `, ${e.inanspruchnahmen.length} Inanspruchnahme(n)` : ""}`,
-        h("div", null, knopf(`Bereitschaft von ${wer} am ${datum} entfernen`, () => { setMeldung(""); setStatus("Entfernt — wird gespeichert."); schreibe("bereitschaft", bereitschaftEntfernen(m, k)); })));
+        h("div", null, knopf(`Bereitschaft von ${wer} am ${datum} entfernen`, () => { setMeldung(""); const neu = bereitschaftEntfernen(m, k); warte("Entfernt — wird gespeichert.", m, "bereitschaft", neu); schreibe("bereitschaft", neu); })));
     })),
     h("label", { style: FELD }, "Person",
       h("select", { "aria-label": "Person", value: f.person, style: EINGABE, onChange: (e) => setF({ ...f, person: e.target.value }) },
@@ -117,7 +117,7 @@ export function BereitschaftStufenPflege({ m, heute, schreibe }) {
   const gespeichert = liste(m && m.bereitschaftStufen);
   const [entwurf, setEntwurf] = useState(gespeichert);
   const [meldung, setMeldung] = useState("");
-  const [status, setStatus] = useState("");
+  const [status, setStatus, warte] = useSpeicherStatus();
   if (!schreibe) return h("p", { style: { margin: 0 } }, `Bereitschaftsstufen: ${NUR_LEITUNG}`);
   const gebunden = gebundeneStufen(m, heute);
   const benutzt = new Set(Object.values(istObjekt(m.bereitschaft) ? m.bereitschaft : {}).filter(istObjekt).map((e) => String(e.stufe)));
@@ -158,9 +158,9 @@ export function BereitschaftStufenPflege({ m, heute, schreibe }) {
       knopf("Stufe hinzufügen", () => setEntwurf([...entwurf, { id: neueKennung("bst", entwurf.map((x) => x.id)), name: "", art: "bereitschaft" }]),
         { disabled: entwurf.length >= BEREITSCHAFT_GRENZEN.stufen })),
     meldungZeile(meldung || (geaendert ? fehler : "")),
-    statusZeile(status),
+    statusZeile(geaendert ? "" : status),
     h("div", { style: ZEILE },
-      knopf("Stufen übernehmen", () => { schreibe("bereitschaftStufen", entwurf); setMeldung(""); setStatus("Stufen übernommen — wird gespeichert."); },
+      knopf("Stufen übernehmen", () => { schreibe("bereitschaftStufen", entwurf); setMeldung(""); warte("Stufen übernommen — wird gespeichert.", m, "bereitschaftStufen", entwurf); },
         { disabled: !geaendert || !!fehler }),
       knopf("Stufen verwerfen", () => { setEntwurf(gespeichert); setMeldung(""); setStatus(""); }, { disabled: !geaendert })));
 }

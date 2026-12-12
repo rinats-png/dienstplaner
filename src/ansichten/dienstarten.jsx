@@ -5,7 +5,7 @@ import { dauer, brutto, rufmerkerOhneForm } from "../regelwerk.js";
 import { C } from "../farben.js";
 import { Card, Lab, Btn, Inp, Sel, Field, H1, Pill } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
-import { n1 } from "../lib/format.js";
+import { n1, zweiterZeiten } from "../lib/format.js";
 import { Erklaerkasten } from "../gestalt/bausteine.jsx";
 import { DIENSTFORMEN, dienstform } from "../../server/lib/lohnrechnung.mjs";
 import { Zelle, Sheet } from "../ui/leisten.jsx";
@@ -223,9 +223,9 @@ export function Dienstarten({ sitz, akt }) {
               <div style={{ display: "flex", alignItems: "flex-start", gap: 14 }}>
                 <Zelle da={d} size={44} />
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 16.5, fontWeight: 620 }}>{d.name}</div>
+                  <div style={{ fontSize: 16.5, fontWeight: 620, overflowWrap: "anywhere" }}>{d.name}</div>
                   <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 3, ...NUM }}>
-                    {d.start}–{d.ende} · {n1(dauer(d))} h{d.pause ? ` · ${d.pause} min Pause` : ""}</div>
+                    {d.start}–{d.ende}{zweiterZeiten(d)} · {n1(dauer(d))} h{d.pause ? ` · ${d.pause} min Pause` : ""}</div>
                   <div style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>
                     {n1(nachtAnteil(d, m.einstellungen))} h Nachtanteil · {d.ort || "ohne Ort"}</div>
                 </div>
@@ -321,7 +321,7 @@ export function Dienstarten({ sitz, akt }) {
               geänderte widersprüchliche Dienstart nicht an (bestandRufmerkerFehler). */}
           <Field label="Art des Dienstes"
             hint={rufmerkerOhneForm(f)
-              ? `${dienstform(f.form).hinweis} Achtung: Diese Dienstart ist als Rufbereitschaft markiert, hat aber eine andere Art. Der Merker nimmt sie nicht von Ruhezeit und Tageshöchstarbeitszeit aus; wählen Sie „Rufbereitschaft“, wenn das gemeint ist.`
+              ? `${dienstform(f.form).hinweis} Achtung: Diese Dienstart ist als Rufbereitschaft markiert, hat aber eine andere Art. Der Merker nimmt sie nicht von Ruhezeit und Tageshöchstarbeitszeit aus; wähle „Rufbereitschaft“, wenn das gemeint ist.`
               : dienstform(f.form).hinweis}>
             <Sel value={f.form || "regel"} onChange={(e) => setF({ ...f, form: e.target.value,
               /* Die Vorschläge der Form übernehmen, solange nichts Eigenes

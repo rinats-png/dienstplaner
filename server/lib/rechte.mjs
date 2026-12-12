@@ -23,6 +23,7 @@ import { UEBERTRAG_FELD, ERSTES_UEBERTRAG_JAHR, regelFehler, regelText, startsal
   STARTSALDO_FELD, STARTSALDO_MAX, startsaldoEintrag, startsaldoSperre, startsaldoWirkung, STARTSALDO_WIRKT_NICHT_TEXT } from "./stundenkonto-uebertrag.mjs";
 import { RANG, pruefeRollenwechsel } from "./rollenvergabe.mjs";
 import { ABGELEITETE_PERSONENFELDER } from "./planungsregeln.mjs";
+import { arbeitszeitverteilungWertFehler, AZV_UNGUELTIG_CODE } from "./arbeitszeitverteilung.mjs";
 import { vorlaeufigAufgaben } from "./plan-vorlaeufig.mjs";
 import { urlaubshinweiseSchuetzen, resturlaubEinstellungZusammen } from "./resturlaub-hinweise.mjs";
 import { betriebstag as betriebstagHeute } from "./betriebszeit.mjs";
@@ -31,8 +32,11 @@ import { mitteilungenVorfiltern, mitteilungenErzeugen, NOTRUF_ARTEN as NOTRUF_NA
 import { ABWEICHUNG_GRUENDE, bestaetigungMitteilungen, BEFUND_KATALOG, sperrtBefund,
   BESTAETIGUNGEN_JE_SPEICHERN, BESTAETIGUNGEN_GESAMT, BESTAETIGUNGEN_JE_TAG, schutzKonfliktMitteilungen, schutzEntferntMitteilungen } from "./bestaetigungen.mjs";
 import { nichtUebernommenNormal } from "./selbstplanung.mjs";
+import { selbstEintragSperre } from "./selbstplanung-sperre.mjs";
 import { angebotsmarken, angeboteVerfallen } from "./einsatzangebot.mjs";
 import { freigegebeneMonate, planFreigabePflicht } from "./planfreigabe.mjs";
+import { ruhezeitAusnahmeZusammen, ABS2_FELD } from "./ruhezeit-ausnahme.mjs";
+import { freigabeRuhezeitVermerken } from "./ruhezeit-freigabe.mjs";
 import { fachpruefungUebermittlung, sperrendeBefunde, letzteLaufzeit, DIENSTART_VERWENDET_CODE } from "./schutzdurchsetzung.mjs";
 import { EINWILLIGUNG_ARTEN } from "./schutzpruefung.mjs";
 import { branchenmoduleZusammen, moduleinstellungenVerwerfen } from "./branchenmodule.mjs";
@@ -46,6 +50,7 @@ import { bestandMitBerichtigungen, berichtigungenSicht, berichtigungAusGespeiche
 import { zuschlagsregelnAusGespeichert } from "./zuschlagsregeln.mjs";
 import { einzelrechtGueltig, lohnfreigabeAusGespeichert, lohnfreigabeVerwerfen } from "./lohnfreigabe-person.mjs";
 import { paketfelderGeprueft, preisgestaltungFuerKunde } from "./paketstand.mjs";
+import { preisgestaltungVertragFehler, pilotNummernDoppelt, PREISGESTALTUNG_UNGUELTIG_CODE } from "./intelligence-buchung.mjs";
 import { preisfelderNeu, preisfelderAusGespeichert, buchungPreisversionPruefen, tarifPutPruefen, TARIF_VERLAUF_FELD }
   from "./preise.mjs";
 import { modulSchreibwegeAnwenden, bereichsprotokollPseudonymisieren, anonymeKennungen } from "./modulschreibwege.mjs";
@@ -58,9 +63,13 @@ import { textimportOrgVerweigert } from "./import/org.mjs";
 import { anlagenZusammen, anlagenWaisenschutz } from "./modul-anlagen.mjs";
 import { maschinenqualZusammen } from "./modul-maschinenqual.mjs";
 import { rotationEinheitenSchutz } from "./modul-rotation.mjs";
+import { betriebMitEinsatz } from "./einsatz-ueberlagerung.mjs";
 import { geteilterdienstZusammen } from "./modul-geteilterdienst.mjs";
 import { postenZusammen, postenWechselZusammen, postenAusnahmePruefungen, objektEinheitenSchutz } from "./modul-posten.mjs";
 import { dienstAm } from "./fachpruefung.mjs";
+import { s34aBranche, s34aEinrichten } from "./s34a.mjs";
+import { s34aZusammen } from "./s34a-rechte.mjs";
+import { s34aSchichtfolge } from "./s34a-bestand.mjs";
 import { REGEL_SPERRE_CODE } from "./regelwerk.mjs";
 import { bedarfGeaendert } from "./einheitsbedarf.mjs";
 import { einsatzbereicheSchicht, einsatzbereicheVerborgenGeschickt } from "./einsatzbereiche.mjs";
@@ -2293,9 +2302,23 @@ export function zusammenfuehren(gespeichert, uebermitteltRoh, sitzung, optionen 
   /* Ebenso die Wertform des Stundenübertrags (E-KONTO-3, Review R4). */
   const startform = ergebnis && !ergebnis.verweigert ? startsaldoWertFehler(gespeichert, ergebnis) : null;
   if (startform) ergebnis = { verweigert: startform, code: STARTSALDO_UNGUELTIG_CODE, status: 422 };
+  /* Ebenso die Wertform der Arbeitszeitverteilung (Entscheidung 2026-12-12 Nr. 1, arbeitszeitverteilung.mjs). */
+  const azvform = ergebnis && !ergebnis.verweigert ? arbeitszeitverteilungWertFehler(gespeichert, ergebnis) : null;
+  if (azvform) ergebnis = { verweigert: azvform, code: AZV_UNGUELTIG_CODE, status: 422 };
+  /* Selbstplanung: neue oder geänderte eigene Einträge mit den sperrenden Regeln des Browsers — für jede Rolle und
+     jeden Speicherweg (selbstplanung-sperre.mjs). */
+  const selbst = ergebnis && !ergebnis.verweigert ? selbstSperre(gespeichert, ergebnis, sitzung) : null;
+  if (selbst) ergebnis = { verweigert: selbst.text, code: REGEL_SPERRE_CODE };
   if (offenePruefung && ergebnis && typeof ergebnis === "object" && !ergebnis.verweigert) OFFENE_PRUEFUNG.set(ergebnis, offenePruefung);
   offenePruefung = null;
   return ergebnis;
+}
+
+function selbstSperre(gespeichert, ergebnis, sitzung) {
+  if (!sitzung || !Array.isArray(ergebnis.mandanten) || !gespeichert || typeof gespeichert !== "object") return null;
+  const altM = eigenerMandant(gespeichert, sitzung);
+  const neuM = altM ? ergebnis.mandanten.find((x) => x && x.id === altM.id) : null;
+  return neuM ? selbstEintragSperre(altM, neuM, sitzung) : null;
 }
 
 /* Review W10 H-3, L-24 (einsatzangebot.mjs): Herkunftsmarke der Einsatzanfragen (nur Sitzungen mit plan.edit, nie vom
@@ -2335,9 +2358,11 @@ export function schichtBereich(altM, sitzung) {
   const personen = new Map((Array.isArray(altM.personen) ? altM.personen : []).filter(Boolean).map((p) => [String(p.id), p]));
   const ich = sitzung.person === null || sitzung.person === undefined ? null : personen.get(String(sitzung.person));
   const eigene = ich ? eigeneEinheit(altM, ich) : null;
+  /* Rotation (WP-19.9): Einsatz und bestätigter Wechsel gelten am Tag wie die Lesesicht (einsatz-ueberlagerung.mjs). */
+  const amTag = new Map((betriebMitEinsatz(altM).personen || []).filter(Boolean).map((p) => [String(p.id), p]));
   return (pid, tag) => {
     if (ich && String(pid) === String(ich.id)) return true;
-    const p = personen.get(String(pid));
+    const p = amTag.get(String(pid));
     return !!p && !!eigene && einheitAm(p, tag) === eigene;
   };
 }
@@ -2500,6 +2525,11 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       /* Monatsabschluss (WP-16): abgeschlossen und wiedergeöffnet wird nur über POST /api/monatsabschluss —
          mitgeschickt ist er wirkungslos (auch eine veraltete Kopie überschreibt ihn nicht). */
       geschickt = abschlussAusGespeichert(ort.betrieb, geschickt);
+      /* § 34a GewO: aktivieren nur die Leitung, abschalten nie; Einordnung und Nachweise bei wirksamer Prüfung nur org.edit. */
+      const bew = s34aZusammen(ort.betrieb, geschickt, { darfOrgEdit: darf(rolle, "org.edit"), person: sitzung.person,
+        heute: betriebstagHeute(), loeschlauf: optionen.loeschlauf === true });
+      if (bew.grund) return { verweigert: bew.grund };
+      geschickt = bew.mandant;
       /* Geo-Prüfung beim Stempeln (E7): schalten darf nur die Leitung. */
       const schalter = geoSchalterZusammen(ort.betrieb, geschickt, sitzung, rolle);
       if (schalter.grund) return { verweigert: schalter.grund };
@@ -2538,6 +2568,13 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       const freigabe = planFreigabeZusammen(ort.betrieb, geschickt, sitzung, rolle);
       if (freigabe.grund) return { verweigert: freigabe.grund };
       geschickt = freigabe.mandant;
+      /* § 5 Abs. 2 ArbZG (Betreiberentscheidung 12.12.2026): Hinterlegung nur org.edit, Wer/Wann vom Server. */
+      const abs2 = ruhezeitAusnahmeZusammen(ort.betrieb, geschickt, sitzung, darf, rolle);
+      if (abs2.grund) return { verweigert: abs2.grund };
+      geschickt = abs2.mandant;
+      /* Planfreigabe (Betreiberentscheidung 12.12.2026, Abschnitt 3): bekannte Ruhezeitunterschreitungen zählt der Server
+         an jeder neuen Freigabe selbst (ruhezeit-freigabe.mjs) — nicht still als regelkonform. */
+      geschickt = freigabeRuhezeitVermerken(ort.betrieb, geschickt);
       /* Freigaben (WP-23b): Form, Entfernen nur mit org.edit, Einrasten des Schutzes. */
       const freigaben = freigabenZusammen(ort.betrieb, geschickt, sitzung, rolle);
       if (freigaben.grund) return { verweigert: freigaben.grund };
@@ -2703,6 +2740,13 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
        oder geänderte Einteilung, die schutzEinsatz sperrt, wird abgewiesen —
        nicht nur im Warndialog der Oberfläche. */
     const imBereich = umfang === SCHREIBEN_EINHEIT ? schichtBereich(ort.betrieb, sitzung) : null;
+    /* § 34a GewO: neue Personen ohne Nachweis folgen keiner Bewachungs-Schichtfolge (s34a-bestand.mjs). */
+    if (umfang === SCHREIBEN_VOLL && optionen.loeschlauf !== true) {
+      const folge = s34aSchichtfolge(ort.betrieb, geschickt, betriebstagHeute(), {
+        zulaessig: (ruhend, an) => !fachpruefungUebermittlung(ruhend, an)?.sperre,
+      });
+      geschickt = folge.konflikte.length ? schutzKonfliktMitteilungen(ort.betrieb, folge.mandant, folge.konflikte, sitzung.person) : folge.mandant;
+    }
     if (optionen.fachpruefung === "aussen") {
       offenePruefung = { alt: ort.betrieb, neu: geschickt, mandantId: geschickt.id, imBereich };
     } else {
@@ -2786,6 +2830,12 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
           /* Interne Vorgaben (WP-I4) ebenso: nur über vorgabenZusammen (org.edit), nie mit dem neuen Betrieb. */
           const neuerBetrieb = { ...kontobeginnVerwerfen(vertretungArtVerwerfen(jugendschutzVerwerfen(moduleinstellungenVerwerfen(geschickt)))) };   // W209 G2; ANW-T01-1 F6
           delete neuerBetrieb.vorgaben;
+          /* § 5 Abs. 2 ArbZG ebenso: nur über ruhezeitAusnahmeZusammen, das Wer und Wann selbst setzt. */
+          if (neuerBetrieb.einstellungen && typeof neuerBetrieb.einstellungen === "object" && ABS2_FELD in neuerBetrieb.einstellungen) {
+            const ohne = { ...neuerBetrieb.einstellungen };
+            delete ohne[ABS2_FELD];
+            neuerBetrieb.einstellungen = ohne;
+          }
           /* Anheftungen (WP-I7 Teil 6) ebenso: nur über anheftenZusammen. */
           delete neuerBetrieb.angeheftet;
           /* Rückgängig-Daten der Planvorschlag-Übernahme (WP-I7 Stufe 2) entstehen nur in der eigenen Server-Aktion (planer-aktion.mjs). */
@@ -2815,7 +2865,9 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
             });
           /* Entwurfsmodell (P18, Review M-1): weder Marke noch Versionen, Entwürfe oder Entwurfszellen. */
           /* Preisversion (W14 M-2): ein neuer Vertrag hat die aktuelle Version, keine Wechsel — nie, was der Client schickt. */
-          return paketeGeprueft(preisfelderNeu(lohnfreigabeVerwerfen(entwurfsmodellVerwerfen(kiSteuerungVerwerfen(neuerBetrieb)))), null);
+          /* § 34a GewO: auch ein über die Betreiberkonsole neu angelegter Sicherheitsbetrieb prüft von Anfang an. */
+          const geprueft = paketeGeprueft(preisfelderNeu(lohnfreigabeVerwerfen(entwurfsmodellVerwerfen(kiSteuerungVerwerfen(neuerBetrieb)))), null);
+          return s34aBranche(geprueft.branche) ? s34aEinrichten(geprueft, { seit: betriebstagHeute(), von: "anlage" }) : geprueft;
         }
         const zusammen = { ...alt };
         for (const feld of KAUFMAENNISCHE_FELDER) {
@@ -2832,7 +2884,12 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       if (t) return { verweigert: t.grund, code: t.code, status: 422 };
       const b = buchungPreisversionPruefen(m, (m && alteNachId.get(m.id)) || null);
       if (b) return { verweigert: b.grund, code: b.code, status: 422 };
+      /* Review C-3: Form der Vertragsangaben (Jahresvorauszahlung, Pilotrabatt, Intelligence) vor dem Speichern. */
+      const pf = preisgestaltungVertragFehler(m, (m && alteNachId.get(m.id)) || null);
+      if (pf) return { verweigert: pf, code: PREISGESTALTUNG_UNGUELTIG_CODE, status: 400 };
     }
+    const doppelt = pilotNummernDoppelt(aus.mandanten);
+    if (doppelt !== null) return { verweigert: `Die Pilotnummer ${doppelt} ist mehrfach vergeben.`, code: PREISGESTALTUNG_UNGUELTIG_CODE, status: 400 };
     return aus;
   }
 
@@ -3146,7 +3203,7 @@ export function imEigenenBereich(altM, ichId, pid) {
   const personen = (altM && Array.isArray(altM.personen) ? altM.personen : []).filter(Boolean);
   const ich = personen.find((p) => String(p.id) === String(ichId));
   const eigene = eigeneEinheit(altM, ich);
-  const p = personen.find((x) => String(x.id) === String(pid));
+  const p = (betriebMitEinsatz(altM).personen || []).filter(Boolean).find((x) => String(x.id) === String(pid));
   return !!(eigene && p && einheitAm(p, heuteBerlin()) === eigene);
 }
 
@@ -3390,8 +3447,10 @@ export function einheitZusammen(altM, neuM, sitzung, { einsatzVerborgen = null }
       (WP-43, wie die Lesesicht) — bis dahin galt dann der heutige Tag, und
       ein Notruf oder Antrag ohne Datum ließ sich für eine Person quittieren
       oder entscheiden, deren Eintrag die Schichtverantwortung nicht sieht. */
+  /* Rotation (WP-19.9): Einsatz und bestätigter Wechsel gelten am Tag wie die Lesesicht (einsatz-ueberlagerung.mjs). */
+  const personenAmTag = new Map((betriebMitEinsatz(altM).personen || []).filter(Boolean).map((p) => [String(p.id), p]));
   const imBereich = (pid, tag) => {
-    const p = personen.get(String(pid));
+    const p = personenAmTag.get(String(pid));
     if (!p) return false;
     return einheitAm(p, tag) === eigene;
   };
@@ -3399,7 +3458,7 @@ export function einheitZusammen(altM, neuM, sitzung, { einsatzVerborgen = null }
 
   /* Ohne Zugehörigkeit an diesem Tag (vor dem ersten Abschnitt, WP-43 N1c) eine eigene, klare Meldung. */
   const ohneEinheit = (pid, tag) => {
-    const p = personen.get(String(pid));
+    const p = personenAmTag.get(String(pid));
     return !!p && typeof tag === "string" && TAG.test(tag) && einheitAm(p, tag) === null;
   };
   const OHNE_EINHEIT = "Person ist an diesem Tag keiner Einheit zugeordnet – Zugehörigkeit prüfen.";
@@ -3465,7 +3524,7 @@ export function einheitZusammen(altM, neuM, sitzung, { einsatzVerborgen = null }
         const bekannteEinheiten = new Set((altM.einheiten || []).filter(Boolean).map((x) => String(x.id)));
         /* Wie die Sicht (Fall B): eigener Bereich, Springer und Pool am Tag. */
         const zeigeAnders = (pid, tag) => {
-          const p = personen.get(String(pid));
+          const p = personenAmTag.get(String(pid));
           return !!p && (imBereich(pid, tag) || p.springer === true || pool.has(String(einheitAm(p, tag))));
         };
         const urteil = einsatzbereicheSchicht(a, n, { eigene: String(eigene), ab: heuteBerlin(), zeigeAnders,

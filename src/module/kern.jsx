@@ -26,7 +26,7 @@
    Gespeichert wird über akt.setzeEinstellung (der gewöhnliche Schreibweg).
    Keine festen Breiten (360 px ohne Querscrollen).
    ========================================================================== */
-import { useState } from "react";
+import { useState } from "react"; import { ausnahmeAusfuehren } from "./modul-pflege.js";
 import { BRANCHENMODULE, modulEinstellung, modulZustand, modulNurLesen, MITBESTIMMUNG_HINWEIS, GRUNDLAGE_MAX,
   pruefeRegelwert, regelwertMigrieren, pruefeModulEinstellung, betrieblicheGrenzeStand, grenzeText, grundlageGueltigText,
   grenzeNichtWirksamText, GRENZE_GRUNDLAGE_ARTEN, GRENZ_TEXT_MAX } from "../../server/lib/branchenmodule.mjs";
@@ -114,7 +114,7 @@ export function AusnahmewegKarte({ m, mod, onAusfuehren, anfang }) {
   const neuWert = (feld, k, v) => setF((x) => ({ ...x, neu: { ...x.neu, [feld]: { ...((x.neu || {})[feld] || {}), [k]: v } } }));
   const art = (a) => setF((x) => ({ ...x, art: a, grund: AUSNAHME_GRUND_ARTEN[x.grund] && AUSNAHME_GRUND_ARTEN[x.grund].includes(a) ? x.grund
     : (a === "loeschung" ? "art17" : "art16") }));
-  if (erledigt) return <p role="status" style={{ margin: "8px 0 0" }}>Ausnahmeweg ausgeführt — wird gespeichert. Der Server prüft und protokolliert ihn.</p>;
+  if (erledigt) return <p role="status" style={{ margin: "8px 0 0" }}>{erledigt}</p>;
   return (
     <section aria-label={`Datenschutz-Ausnahmeweg ${mod.name}`} style={{ ...RAHMEN, marginTop: 8, display: "grid", gap: 8 }}>
       <h4 style={{ margin: 0, fontSize: 14 }}>Datenschutz-Ausnahmeweg (Art. 16/17/18 DSGVO)</h4>
@@ -156,7 +156,7 @@ export function AusnahmewegKarte({ m, mod, onAusfuehren, anfang }) {
             {angabe.ausnahme.aktenzeichen ? ` · Aktenzeichen ${angabe.ausnahme.aktenzeichen}` : ""}.
             {f.art === "loeschung" ? " Das lässt sich nicht rückgängig machen, auch nicht über eine Sicherung." : ""}</p>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button type="button" onClick={() => { onAusfuehren(angabe.ausnahme, angabe.aendern, angabe.erkennt); setErledigt(true); }}>
+            <button type="button" onClick={() => ausnahmeAusfuehren(m, angabe, onAusfuehren, setErledigt)}>
               {f.art === "loeschung" ? "Löschen bestätigen" : "Berichtigung bestätigen"}</button>
             <button type="button" onClick={() => setSchritt("formular")}>Zurück</button>
           </div>
@@ -344,7 +344,7 @@ function RegelwertZeile({ m, regel, darfSchalten, setzeRegelwert }) {
 function Oberflaechen({ m, sitz, darf, kontext, liste, akt }) {
   const dienstarten = (Array.isArray(m.dienstarten) ? m.dienstarten : []).filter((d) => d && d.id);
   const einheiten = (Array.isArray(m.einheiten) ? m.einheiten : []).filter((e) => e && e.id);
-  const [tag, setTag] = useState(heuteTag());
+  const [{ feld, tag }, setTagWahl] = useState(() => ({ feld: heuteTag(), tag: heuteTag() }));   // geleertes Datumsfeld: letzter Tag bleibt (keine Masken ohne Datum)
   const [dienstId, setDienstId] = useState(dienstarten[0] ? dienstarten[0].id : "");
   const [einheitId, setEinheitId] = useState(einheiten[0] ? einheiten[0].id : "");
   const o = { darf, liste };
@@ -368,12 +368,12 @@ function Oberflaechen({ m, sitz, darf, kontext, liste, akt }) {
       {tagE.length > 0 && (
         <div style={{ display: "grid", gap: 8 }}>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <label style={FELD}>Tag<input type="date" value={tag} onChange={(e) => setTag(e.target.value)} /></label>
+            <label style={FELD}>Tag<input type="date" value={feld} onChange={(e) => { const v = e.target.value; setTagWahl((w) => ({ feld: v, tag: v || w.tag })); }} /></label>
             <label style={FELD}>Dienst<select value={dienstId} onChange={(e) => setDienstId(e.target.value)}>
               {dienstarten.map((d) => <option key={d.id} value={d.id}>{d.name || d.id}</option>)}</select></label>
             <label style={FELD}>Einheit<select value={einheitId} onChange={(e) => setEinheitId(e.target.value)}>
               {einheiten.map((e) => <option key={e.id} value={e.id}>{e.name || e.id}</option>)}</select></label>
-          </div>
+          </div>{!feld && <p>Kein Tag gewählt — angezeigt wird weiter der {datum(tag)}.</p>}
           {tagE.map((x) => rahmen(x, x.eintrag.ansicht({ ...basis, datum: tag, dienstId, einheitId, personenImDienst: personen }), `t-${x.eintrag.modul}`))}
         </div>)}
       {da.map((x) => rahmen(x, dienstarten.map((d) => <div key={d.id}>{x.eintrag.ansicht({ ...basis, da: d })}</div>), `d-${x.eintrag.modul}`))}

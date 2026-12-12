@@ -29,6 +29,7 @@ import { maschinenqualBefunde } from "./modul-maschinenqual.mjs";
 import { geteilterdienstBefunde } from "./modul-geteilterdienst.mjs";
 import { postenBefunde } from "./modul-posten.mjs";
 import { bereichsplanBefunde } from "./modul-bereichsplan.mjs";
+import { funktionsBefunde } from "./modul-funktionsdienst.mjs";
 
 /**
  * Die Befunde aktiver Branchenmodule zu Dienstart `da` am Tag `d`.
@@ -55,5 +56,7 @@ export function branchenBefunde(m0, da, d, { personenImDienst, nachtraege, perso
     ...geteilterdienstBefunde(m, da, d, { person, dienstAm, auswerten, module }),
     ...(typeof einheitAm === "function" ? bereichsplanBefunde(m, da, d, person, personen, { auswerten, einheitAm, module }) : []),
     ...(typeof qualGueltig === "function" ? postenBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute: heute || d, module }) : []),
+    /* WP-19.8 (F2 a): Besetzung und Qualifikation im Funktionsbereich der Person — Hinweis, sperrt nie; ohne Einteilung der Person nichts. */
+    ...(typeof qualGueltig === "function" ? funktionsBefunde(m, da, d, person, personen, { auswerten, qualGueltig, heute: heute || d, module }) : []),
   ].map((b) => regelwertAnwenden(m, b, d));
 }

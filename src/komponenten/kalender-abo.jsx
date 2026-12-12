@@ -54,11 +54,11 @@ export function KalenderAbo({ p, akt, melde }) {
           try { await navigator.clipboard.writeText(v); melde("Verweis kopiert."); }
           catch { melde("Kopieren nicht möglich."); }
         }}>Verweis kopieren</Btn>
-        <Btn style={knopf} onClick={async () => { await akt.kalenderEinrichten(); melde("Neuer Verweis erzeugt."); }}>Neu erzeugen</Btn>
-        <Btn kind="quiet" style={knopf} onClick={async () => { await akt.kalenderLoeschen(); melde("Kalender abgeschaltet."); }}>Entfernen</Btn>
+        <Btn style={knopf} onClick={async () => { if (await akt.kalenderEinrichten() !== false) melde("Neuer Verweis erzeugt."); }}>Neu erzeugen</Btn>
+        <Btn kind="quiet" style={knopf} onClick={async () => { if (await akt.kalenderLoeschen() !== false) melde("Kalender abgeschaltet."); }}>Entfernen</Btn>
         <p style={{ ...absatz, fontSize: 13, marginTop: 6 }}>Entfernen macht den Verweis ungültig; abonnierte Kalender leeren sich.</p>
       </>) : (
-        <Btn kind="primary" style={knopf} onClick={async () => { await akt.kalenderEinrichten(); melde("Kalender eingerichtet."); }}>Einrichten</Btn>
+        <Btn kind="primary" style={knopf} onClick={async () => { if (await akt.kalenderEinrichten() !== false) melde("Kalender eingerichtet."); }}>Einrichten</Btn>
       )}
 
       <div style={{ borderTop: `1px solid ${C.lineSoft}`, marginTop: 20, paddingTop: 14 }}>

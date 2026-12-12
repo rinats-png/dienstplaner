@@ -525,7 +525,7 @@ export async function verlustAktion({ store, k, rumpf, aktion, id, vermerk, stan
           + "nicht schriftlich.", verlust: "verfahren" }, 403);
       if (r.grund === "rueckruf-ohne-weg")
         return json({ fehler: "In einem Fall mit Vertretung zählt ein Rückruf nur über einen hinterlegten Rückrufweg, der vor "
-          + "der Eröffnung von zwei Personen bestätigt wurde und nicht vom Träger oder von Ihnen kontrolliert wird. Ein solcher "
+          + "der Eröffnung von zwei Personen bestätigt wurde und nicht vom Träger oder von dir kontrolliert wird. Ein solcher "
           + "Weg ist nicht angegeben oder nicht vorhanden; die Identität ist dann persönlich zu prüfen.", verlust: "rueckruf-ohne-weg" }, 403);
       if (r.grund === "wartefrist")
         return json({ fehler: "Ein Fall mit Vertretung wird frühestens 24 Stunden nach der Eröffnung freigegeben. "

@@ -135,6 +135,9 @@ Gebaut hinter `CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG`. Er schaltet nur bei g
   Schnittstelle erreichbar.
 - Die Liste der Benennungen für die Leitung ist der Weg `POST /api/vertretung/liste` (E7W-LISTE, nur lesend,
   zugeordnet über die Betriebskennung). Ein Widerspruch ohne Kennung trifft weiterhin alle.
+  Die Oberfläche dazu (nur lesend, Karte „Benennungen der Vertretung“ in der Zugangsverwaltung der Leitung,
+  `src/ansichten/zugangsuebergang.jsx`) erscheint nur, wenn `GET /api/zugaenge-gemeinsam` das Kennzeichen
+  `vertretungListe` liefert (Schalter und Verlustweg an). Benennen, Widersprechen und Gegenzeichnen haben weiterhin keine Oberfläche.
 - Offen: Widersprechen, Gegenzeichnen und die Prüfung im Fall vergleichen zusätzlich die gespeicherte Stelle. Nach dem
   Umsortieren von Betrieben zeigt die Liste eine Benennung, die der Widerspruch nicht erreicht.
 

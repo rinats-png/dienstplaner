@@ -1,4 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
+import { zweiterZeiten } from "../lib/format.js";
 import { dim_, pISO, pad, dow } from "../regelwerk.js";
 import { heute, MON, DOW_LANG } from "../lib/datum.js";
 import { useState, useEffect } from "react";
@@ -92,7 +93,7 @@ export function Wochenliste({ sitz, ym, oeffneTag, bes, lage }) {
                       <Zelle da={da} size={26} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: 13.5 }}>{dienstartAnzeige(da)}</div>
-                        <div style={{ fontSize: 11.5, color: C.dimmer, ...NUM }}>{da.start}–{da.ende}</div>
+                        <div style={{ fontSize: 11.5, color: C.dimmer, ...NUM }}>{da.start}–{da.ende}{zweiterZeiten(da)}</div>
                       </div>
                       <div style={{ textAlign: "right", flexShrink: 0, minWidth: 62 }}>
                         <div style={{ fontSize: 14, ...NUM }}>

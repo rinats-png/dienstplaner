@@ -38,7 +38,7 @@ const kopfOk = (k) => istObj(k) && nichtLeer(k.raum) && nichtLeer(k.person) && k
 const zellenAnzahl = (z) => z.personen.length * (Math.round((Date.parse(`${z.bis}T00:00:00Z`) - Date.parse(`${z.von}T00:00:00Z`)) / TAG_MS) + 1);
 
 /**
- * Liest den gespeicherten Stand `{ zellen, am }` — oder null (nichts da, abgelaufen, beschädigt, fremd). Lesefehler der Ablage gehen nach oben.
+ * Liest den gespeicherten Stand `{ zellen, am }` — oder null (nichts da, abgelaufen, beschädigt, fremd: anderer Raum, andere Person, anderer Betrieb, ungültige Art). Lesefehler der Ablage gehen nach oben.
  * @param {{ get: Function }} store
  * @param {{ raum: string, person: string, betrieb: string|number, art: "voll"|"eigen" }} k
  * @param {number} [jetzt] Epoch-ms (Vorgabe: Date.now(); der Aufrufer reicht ihn in Tests ein)
@@ -73,7 +73,41 @@ export async function standSchreiben(store, k, zellen, jetzt = Date.now()) {
   return true;
 }
 
+/**
+ * Auskunft nach Art. 15 DSGVO: der eigene Eintrag ohne Zellen (nur Art und Zeit des Merkens, Ablaufzeit), oder null (nichts da,
+ * abgelaufen, beschädigt, fremd: anderer Raum, andere Person, anderer Betrieb, ungültige Art). Lesefehler der Ablage gehen nach oben. Der Aufrufer fragt nur den Eintrag der eigenen Sitzung.
+ * @returns {Promise<{ art: string, gemerktAm: string, loeschtSpaetestensAm: string } | null>}
+ */
+export async function standFuerAuskunft(store, raum, person, betrieb, jetzt = Date.now()) {
+  let d;
+  try { d = await store.get(standSchluessel(raum, person), { type: "json" }); }
+  catch (e) { if (e && (e.name === "SyntaxError")) return null; throw e; }
+  if (!istObj(d) || d.v !== STAND_VERSION || d.raum !== raum || d.person !== String(person) || String(d.betrieb) !== String(betrieb) || !STAND_ARTEN.includes(d.art)) return null;
+  const am = typeof d.am === "string" ? Date.parse(d.am) : NaN;
+  if (!Number.isFinite(am) || jetzt - am > STAND_FRIST_TAGE * TAG_MS) return null;
+  return { art: d.art, gemerktAm: new Date(am).toISOString(), loeschtSpaetestensAm: new Date(am + STAND_FRIST_TAGE * TAG_MS).toISOString() };
+}
+
 export async function standLoeschen(store, raum, person) { await store.delete(standSchluessel(raum, person)); }
+
+/**
+ * Räumt den Stand einer Person ab, die gelöscht oder anonymisiert wird (Art. 17 DSGVO): nur ein Eintrag dieses Betriebs oder ein
+ * unlesbarer; der Eintrag eines anderen Betriebs mit gleicher Personenkennung bleibt. Ein Fehler hält die Löschung der Person nicht
+ * auf (der tägliche Aufräumlauf fängt den Rest, spätestens nach STAND_FRIST_TAGE); er wird nicht verschluckt, sondern als false gemeldet.
+ * @returns {Promise<boolean>} true, wenn nichts mehr zu dieser Person und diesem Betrieb liegt
+ */
+export async function standEntfernen(store, raum, person, betrieb) {
+  const schluessel = standSchluessel(raum, person);
+  try {
+    let d, unlesbar = false;
+    try { d = await store.get(schluessel, { type: "json" }); }
+    catch (e) { if (e && e.name === "SyntaxError") unlesbar = true; else return false; }
+    if (!unlesbar && (d === null || d === undefined)) return true;
+    if (!unlesbar && istObj(d) && d.v === STAND_VERSION && String(d.betrieb) !== String(betrieb)) return true;
+    await store.delete(schluessel);
+    return true;
+  } catch { return false; }
+}
 
 /**
  * Entfernt abgelaufene oder unlesbare Einträge (eines Raums oder, ohne Raum, aller). Löscht nur erfolgreich Gelesenes, das

@@ -44,6 +44,25 @@ export const VISUELL_BESCHAEFTIGTE_BREITEN = Object.freeze([
   Object.freeze({ id: "tablet-1024", w: 1024, h: 768 }),
 ]);
 
+/** V4-4d: Die Leitung zusätzlich bei 1024 px (bis dort Menütaste mit Schublade statt Kopfzeile). */
+export const VISUELL_LEITUNG_BREITEN = Object.freeze([
+  VISUELL_BREITEN[0],
+  VISUELL_BESCHAEFTIGTE_BREITEN[1],
+  VISUELL_BREITEN[1],
+]);
+
+/** V4-4d: Rechneransicht der Beschäftigten (Umschalter „Rechneransicht“ unter „Mehr“, zurück über „Telefonansicht“ in der
+ *  Kopfzeile), nur 1280 px, im selben Lauf wie die Telefonschale. [Fläche, Ansicht, Bereich] wie in BEREICHE; nur Ansichten,
+ *  die die Rolle ohnehin hat. */
+export const VISUELL_RECHNER_BREITE = VISUELL_BREITEN[1];
+export const VISUELL_RECHNER_ANSICHTEN = Object.freeze([
+  Object.freeze(["rechner-start", "Start", "Heute"]),
+  Object.freeze(["rechner-meine", "Meine Schichten", "Heute"]),
+  Object.freeze(["rechner-boerse", "Tauschbörse", "Entscheiden"]),
+  Object.freeze(["rechner-wuensche", "Wunschdienste", "Entscheiden"]),
+  Object.freeze(["rechner-einstellungen", "Einstellungen", "Verwaltung"]),
+]);
+
 /** Pakete sind eine Ansicht der Betreiberrolle (NAV_BETREIBER). */
 export const VISUELL_BETREIBER_ANSICHT = Object.freeze(["pakete", "betreiber", "Pakete"]);
 

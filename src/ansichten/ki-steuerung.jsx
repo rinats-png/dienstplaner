@@ -61,7 +61,7 @@ export const KI_STEUERUNG_TEXTE = Object.freeze({
   verlangenOffen: "Verlangen der Vertretung: liegt der Leitung vor",
   verlangenPausiert: "Verlangen der Vertretung: Die Leitung hat pausiert",
   verlangenAbgelehnt: "Verlangen der Vertretung: Die Leitung hat abgelehnt",
-  verlangenLeitung: "Die Arbeitnehmervertretung verlangt, die Intelligence-Funktionen zu pausieren. Sie entscheiden; ohne Ihre Entscheidung pausiert nichts.",
+  verlangenLeitung: "Die Arbeitnehmervertretung verlangt, die Intelligence-Funktionen zu pausieren. Du entscheidest; ohne deine Entscheidung pausiert nichts.",
   verlangenNurLeitung: "Über die Pausierung entscheidet die Leitung.",
   verlangenPausieren: "Pausieren",
   verlangenAblehnen: "Ablehnen",

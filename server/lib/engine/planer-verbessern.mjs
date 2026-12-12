@@ -87,15 +87,13 @@ export const VERBESSERN_GRUENDE = Object.freeze(["abwesend", "sperre", "schutz",
 const DIENST_ARTEN = Object.freeze(["qualifikation", "fachkraft", "aufgabe"]);
 /** Arten, die eine Ersetzung nicht ändert bzw. die nie sperren (Regelsatz, Entgeltstatus, Angebot der Untersuchung, Urlaubsobergrenze);
     Unterbesetzung zählt über den Rang. Ist-Daten nicht bewertbar ist NICHT neutral (siehe oben). */
-const NEUTRALE_ARTEN = Object.freeze(["regelsatz", "entgelt", "vorsorge", "urlaub", "besetzung"]);
+const NEUTRALE_ARTEN = Object.freeze(["regelsatz", "entgelt", "arbeitszeitverteilung", "vorsorge", "urlaub", "besetzung"]);
 /** Rechtsstufe je Befundart (A2). Ruhezeit, Sonntagsfrei und Sperre: eigene Regel in stufeVon. Unbekannte Arten: gesetz. */
 const STUFE_ART = Object.freeze({ abwesend: "gesetz", schutz: "gesetz", nachweis: "gesetz", einschraenkung: "gesetz", ersatzruhe: "gesetz", pause: "gesetz",
   folge: "muss", nachtfolge: "muss", ueberlappung: "muss", tagesgrenze: "nichtBewertbar" });
 const STUFE_ZAHL = Object.freeze({ nichtBewertbar: 1, muss: 1, qualifikation: 2, gesetz: 2 });
 /** Was nicht bewertet ist (nie „erfüllt“, nie ein Vorteil); `ausgleichszeitraum` und `wunsch` stehen immer im Ergebnis. */
 export const VERBESSERN_NICHT_BEWERTET = Object.freeze(["soll", "verteilung", "ausgleichszeitraum", "wunsch"]);
-/** Regelarten, deren Muss eine ENTFERNTE Einteilung verletzen kann (Zählregel nur mit „mindestens“). */
-const ENTFERNEN_REGELARTEN = Object.freeze(["blockregel", "musterregel"]);
 /**
  * Obergrenzen: Personentage des Monats, Stellen (Tag × Dienst), Konflikte, Änderungen, Versuche je Konflikt, Halbweite der Umgebung;
  * Aufwand und Planbefunde = Obergrenzen des Planers (unverändert: 1 Mio Personenprüfungen, 40 Mio Personentage).
@@ -258,18 +256,37 @@ function zaehlregelWirktBeimEntfernen(m, par) {
 }
 
 /**
+ * Kann das Entfernen einer Einteilung eine Musterregel verletzen? Entfernen macht aus einem Tag „Dienst X“ → „frei“. Nicht verletzbar, wenn
+ * „frei“ in keiner Klassenliste steht, die Freiklasse die übliche ist (keine eigene) und keine Dienstart „Frei“ heißt: verbotene Folge
+ * (kein neues Paar), Montag frei (weniger Auslöser, ein freier Montag erfüllt), höchstens in Folge mit höchstens EINEM freien Tag danach
+ * (Blöcke werden nur kürzer; der entfernte Tag ist selbst der freie Tag nach dem linken Teil). Ab zwei freien Tagen danach kann ein Teilen
+ * des Blocks einen neuen Verstoß erzeugen. Alles andere (auch unbekannte Form) gilt als verletzbar (fail closed).
+ */
+function musterregelWirktBeimEntfernen(m, par) {
+  const istFrei = (x) => String(x === undefined || x === null ? "" : x).trim().toLowerCase() === "frei";
+  const ohneFrei = (l) => Array.isArray(l) && l.length > 0 && l.every((x) => typeof x === "string" && x !== "" && !istFrei(x));
+  if (m.dienstarten.some((da) => [da.id, da.kurz, da.name].some(istFrei))) return true;
+  if (par.art === "verbotenFolge") return !(ohneFrei(par.von) && ohneFrei(par.dann));
+  if (!(par.frei === undefined || par.frei === "" || par.frei === "frei") || !ohneFrei(par.klassen)) return true;
+  if (par.art === "montagFrei") return false;
+  return !(par.art === "hoechstensFolge" && [undefined, 0, 1].includes(par.danachFrei));
+}
+
+/**
  * Vorgaben, die das ENTFERNEN einer Einteilung der Person p am Tag d verletzen können (A1; vorgabenwirkung meldet nur, was eine Einteilung
- * herbeiführt): Zählregel (außer „höchstens“ × Dienst und „mindestens“ × frei), Block- und Musterregel. Übergangsweise fail closed: Fenster und Geltung werden nur ausgeschlossen,
+ * herbeiführt): Zählregel (außer „höchstens“ × Dienst und „mindestens“ × frei), Blockregel, Musterregel (siehe
+ * musterregelWirktBeimEntfernen). Übergangsweise fail closed: Fenster und Geltung werden nur ausgeschlossen,
  * wenn sie d bzw. p sicher nicht treffen (gültig ab/bis, Ausnahmen, Geltung Personen/Einheit); sonst gilt die Vorgabe als wirkend.
  * @returns {{ muss: boolean, soll: boolean }}
  */
 function entfernenVorgaben(m, p, d) {
-  /* Zählregel: siehe zaehlregelWirktBeimEntfernen; Block- und Musterregel immer (Eingrenzung offen, Nachweis). */
+  /* Zählregel und Musterregel: siehe oben; Blockregel immer. */
   let muss = false, soll = false;
   for (const v of aktiveVorgaben(m.vorgaben)) {
     const par = istObjekt(v.parameter) ? v.parameter : {};
-    if (!(ENTFERNEN_REGELARTEN.includes(v.regelart) || (v.regelart === "zaehlregel" && zaehlregelWirktBeimEntfernen(m, par)))) continue;
-    if ((typeof v.gueltigAb === "string" && d < v.gueltigAb) || (typeof v.gueltigBis === "string" && d > v.gueltigBis)) continue;
+    if (!(v.regelart === "blockregel" || (v.regelart === "musterregel" && musterregelWirktBeimEntfernen(m, par))
+      || (v.regelart === "zaehlregel" && zaehlregelWirktBeimEntfernen(m, par)))) continue;
+    if ((v.gueltigAb && d < v.gueltigAb) || (v.gueltigBis && d > v.gueltigBis)) continue;   // leer = unbegrenzt (vorgabenwirkung.mjs)
     const aus = istObjekt(v.ausnahmen) ? v.ausnahmen : {};
     if (Array.isArray(aus.personen) && aus.personen.map(String).includes(String(p.id))) continue;
     const g = istObjekt(v.geltung) ? v.geltung : {};
@@ -523,7 +540,7 @@ function verbessernRechnen(m, ym, o, anh) {
     Dienst), Regel/Bezug — nicht allein das Datum. Ersatzruhe: Art, Person, Tag (auch aus der Monatsrechnung, damit nichts doppelt zählt). */
 const identitaet = (x) => (x.art === "ersatzruhe" ? `ersatzruhe|${x.personId}|${x.datum}` : `${x.art}|${x.personId === undefined || x.personId === null ? "" : x.personId}|${x.datum}|${x.ref}`);
 /** Arten, die nur Darstellung/Statistik sind (nie Konflikt). */
-const NIE_KONFLIKT = Object.freeze(["regelsatz", "entgelt", "vorsorge"]);
+const NIE_KONFLIKT = Object.freeze(["regelsatz", "entgelt", "arbeitszeitverteilung", "vorsorge"]);
 /** Kostengrenze der Warnung (Delta-Review #623 C1): höchstens so viele Paare und Personentage je Prüfung; darüber gar nicht bewertbar (null). */
 export const WARNUNG_GRENZE = Object.freeze({ paare: 50, personenTage: 20000 });
 const SCHWERE_RANG = Object.freeze({ warn: 1, danger: 2 });
@@ -573,11 +590,16 @@ export function verbessernNeueBefunde(vorher, nachher, paare, opt) {
       for (const x of pruefen(N, a, b).filter(konflikt)) { const id = identitaet(x); if ((!altRoh.has(id) || altRoh.get(id) < SCHWERE_RANG[x.schwere]) && !gezaehlt.has(id)) zaehle(id, "sonstige"); }
       /* (2) Ersatzruhe beider Personen, ± 111 Tage je Monatsansicht. */
       const pv = new Map(vorher.personen.map((p) => [String(p.id), p])), pn = new Map(nachher.personen.map((p) => [String(p.id), p]));
+      /* Stände und Personen sind für jedes Paar dieselben: je Person und Monatsansicht nur EINMAL rechnen (Laufzeit unter der Sperre). */
+      const gerechnet = new Set();
       for (const x of paare) for (const pid of [x.wiederPersonId, x.freiPersonId]) {
         const p0 = pv.get(String(pid)), p1 = pn.get(String(pid));
         if (!p0 || !p1) { z.nichtBewertbar += 1; continue; }
+        const monate = monateUm(x.datum).filter(([f, l]) => !gerechnet.has(`${pid}|${f}|${l}`));
+        if (!monate.length) continue;
         const aV = sonntagsArbeit(V, p0), aN = sonntagsArbeit(N, p1);
-        for (const [f, l] of monateUm(x.datum)) {
+        for (const [f, l] of monate) {
+          gerechnet.add(`${pid}|${f}|${l}`);
           const altE = new Set(ersatzruheBefunde(V, p0, f, l, aV).map((y) => identitaet({ ...y, art: "ersatzruhe", personId: p0.id })));
           for (const y of ersatzruheBefunde(N, p1, f, l, aN)) { const id = identitaet({ ...y, art: "ersatzruhe", personId: p1.id }); if (!altE.has(id)) zaehle(id, "gesetz"); }
         }

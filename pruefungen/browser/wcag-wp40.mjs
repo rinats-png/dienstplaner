@@ -265,6 +265,10 @@ async function formulareMitarbeiter(pg, marke) {
     await knopf(pg, /^Einstempeln$/).click();
     await pg.getByText(/^Stempel abgelehnt:/).first().waitFor({ state: "visible", timeout: 6000 });
     await bewerteFormular(pg, `${marke} Stempel (Absage)`, null, "status");
+    /* Befund 3: Der Streifen geht nach 3 s; die Absage mit Grund muss danach am Stempelknopf stehen bleiben. */
+    await pg.getByText(/^Stempel abgelehnt:/).first().waitFor({ state: "hidden", timeout: 8000 });
+    if (await pg.getByText(/^abgelehnt: Testfall/).locator("visible=true").count()) beleg("fehlertext", `${marke} Stempel (Absage): Grund bleibt nach dem Streifen stehen`);
+    else melde("fehlertext", `${marke} Stempel (Absage): nach dem Meldungsstreifen steht kein Grund mehr in der Ansicht`);
     const k = knopf(pg, /^Zur Kenntnis$/); if (await k.count()) await k.click();
     await pg.unroute("**/api/stempeln");
   } catch (x) { await pg.unroute("**/api/stempeln").catch(() => {}); nichtGeprueft(`${marke} Stempel (Absage): ${kurz(x)}`); }
@@ -294,13 +298,19 @@ async function formulareMitarbeiter(pg, marke) {
     await knopf(pg, /^Einstempeln$/).click(); await pg.getByText("Eingestempelt").first().waitFor({ state: "visible", timeout: 20000 });
     const kb = knopf(pg, /^Korrektur beantragen$/); await kb.scrollIntoViewIfNeeded(); await kb.click();
     const grund = pg.locator('input[aria-label="Grund"]').first(); await grund.waitFor({ state: "visible", timeout: 4000 });
+    /* Gültige Zeiten (nach dem Einstempeln ist „Ende“ leer), damit der Fehler allein am Grund liegt. */
+    await pg.locator('input[aria-label="Beginn"]').first().fill("00:00");
+    await pg.locator('input[aria-label="Ende"]').first().fill("00:01");
     await grund.fill("zu kurz");
     const senden = pg.getByRole("button", { name: /^Antrag stellen$/ }).locator("visible=true").first();
-    const gesperrt = await senden.isDisabled();
-    const hilfe = await pg.evaluate(() => [...document.querySelectorAll('[role="alert"], [aria-live]')].map((e) => (e.innerText || "").trim()).filter(Boolean).join(" | "));
-    if (gesperrt && !/mindestens|Grund/i.test(hilfe)) hinweis("korrektur-ohne-text", `${marke} Korrektur: Eingabe ungültig (Grund unter 10 Zeichen), Schaltfläche deaktiviert, aber kein Fehlertext und keine Verbindung zum Feld (siehe docs/acc45/WP-40-BEFUNDE.md)`);
-    else if (!gesperrt) hinweis("korrektur", `${marke} Korrektur: Schaltfläche trotz ungültigem Grund nicht deaktiviert`);
-    else beleg("fehlertext", `${marke} Korrektur: ungültige Eingabe wird mit Text erklärt`);
+    /* Befund 2: Der Knopf bleibt bedienbar; das Senden zeigt den Fehler am Feld. */
+    if (await senden.isDisabled()) melde("fehlertext", `${marke} Korrektur: Schaltfläche deaktiviert, ohne Erklärung nach dem Absenden`);
+    else {
+      await senden.click();
+      await pg.getByRole("alert").filter({ hasText: /Grund/ }).first().waitFor({ state: "visible", timeout: 4000 }).catch(() => {});
+      await bewerteFormular(pg, `${marke} Korrektur`, null);
+      if (await grund.getAttribute("aria-invalid") !== "true") melde("fehler-verbindung", `${marke} Korrektur: Grund-Feld ohne aria-invalid`);
+    }
   } catch (x) { nichtGeprueft(`${marke} Korrektur: ${kurz(x)}`); }
 }
 async function formulareRechner(pg, rolle, marke) {

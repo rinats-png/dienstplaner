@@ -66,6 +66,7 @@ import { ketteAn } from "./kette.mjs";
 import { zweiterAbschnittLage } from "./schutzpruefung.mjs";
 import { geteilterPlanDienst } from "./modul-stempelabschnitt.mjs";
 import { synchron, TAKT } from "./nachgeben.mjs";
+import { schreibwegPruefen } from "./zeitmodell.mjs";
 
 /** Ein Grund sagt, warum — „ok" oder „Test" ist keiner (WP-06, B4). */
 export const KORREKTUR_GRUND_MIN = 10;
@@ -218,6 +219,30 @@ export function* selbstErfassungWiderspruchSchritte(altM, neuM, eigen, o = {}) {
  */
 export function stempelWiderspruch(altM, neuM, o = {}) {
   return synchron(stempelWiderspruchSchritte(altM, neuM, o));
+}
+
+/**
+ * WP-15: Ein Tag mit Selbstauskunft darf in der Übermittlung nicht ganz fehlen — sonst verschwände der Antrag ohne
+ * Entscheidung. Regel wie beim gestempelten Tag: nur wer alles sieht und den Monat unverändert kennt; verfallene Tage
+ * ausgenommen. Eigene Funktion, weil stempelWiderspruch gegen die Referenz von WP-48.6 verglichen wird.
+ * @param {any} altM @param {any} neuM
+ * @param {{heute?: string, vollSicht?: boolean, unveraendert?: Set<string>}} [o]
+ * @returns {Generator<undefined, null | {grund: string, schluessel: string}, any>}
+ */
+export function* antragTagFehltSchritte(altM, neuM, o = {}) {
+  if (!o.vollSicht || !o.unveraendert || !objekt(altM) || !objekt(altM.erfassung) || !objekt(neuM)) return null;
+  const n = neuM.erfassung;
+  if (n === undefined || n === altM.erfassung) return null;
+  const frist = o.heute ? loeschStichtag(altM, o.heute) : null;
+  const ks = Object.keys(altM.erfassung);
+  for (let i = 0; i < ks.length; i++) {
+    if ((i & MASKE) === MASKE) yield;
+    const k = ks[i], a = altM.erfassung[k], tag = tagVon(k);
+    if (!objekt(a) || a.selbstauskunft === undefined || !tag || (objekt(n) && k in n)) continue;
+    if ((frist && tag < frist) || !o.unveraendert.has(`${altM.id}::${tag.slice(0, 7)}`)) continue;
+    return { grund: "Selbstauskünfte (Anträge auf Ist-Zeit) lassen sich nicht über das Speichern entfernen.", schluessel: k };
+  }
+  return null;
 }
 
 /** Dieselbe Prüfung als Schritte (W131): für inHaeppchen (lib/nachgeben.mjs). */
@@ -611,7 +636,7 @@ export function korrekturAnhaengen(m, k, wer, jetzt, id, opt = {}) {
   const grund = typeof (k && k.grund) === "string" ? k.grund.trim() : "";
   if (typeof personId !== "string" && typeof personId !== "number") return { status: 400, grund: "Person fehlt." };
   if (!TAG.test(String(datum || ""))) return { status: 400, grund: "Tag fehlt oder ist ungültig (JJJJ-MM-TT)." };
-  if (!UHR.test(String(start || "")) || !UHR.test(String(ende || "")))
+  if (typeof start !== "string" || typeof ende !== "string" || !UHR.test(start) || !UHR.test(ende))
     return { status: 422, grund: "Beginn und Ende als Uhrzeit (HH:MM) angeben." };
   if (start === ende && !geplant24Stunden(m, personId, datum)) return { status: 422, grund: BEGINN_GLEICH_ENDE };
   if (grund.length < KORREKTUR_GRUND_MIN || grund.length > KORREKTUR_GRUND_MAX)
@@ -628,6 +653,9 @@ export function korrekturAnhaengen(m, k, wer, jetzt, id, opt = {}) {
   const stempel = (m.einstempeln || {})[schluessel];
   if (!objekt(stempel))
     return { status: 404, grund: "An diesem Tag gibt es keinen Stempel. Eine Zeit ohne Stempel trägt die Leitung in der Zeiterfassung ein." };
+  /* ZEIT-B Schritt 3 (fail-closed): ein Stempel mit einem Zeitmodell, das dieser Stand nicht kennt, wird nicht angehängt. */
+  const zm = schreibwegPruefen(stempel, String(datum));
+  if ("code" in zm) return { status: 409, code: zm.code, grund: zm.grund };
   const bisher = Array.isArray(stempel[KORREKTUREN]) ? stempel[KORREKTUREN] : [];
   if (bisher.length >= KORREKTUREN_MAX
       || bisher.reduce((a, x) => a + String((x && x.grund) || "").length, 0) + grund.length > KORREKTUREN_GRUENDE_MAX)

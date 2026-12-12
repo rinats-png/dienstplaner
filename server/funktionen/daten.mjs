@@ -1,3 +1,4 @@
+import { arbeitszeitverteilungWertFehler, AZV_UNGUELTIG_CODE } from "../lib/arbeitszeitverteilung.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { getStore } from "../lib/ablage.mjs";
 import { jugendfreizeitAn } from "../lib/jarbschg13.mjs";
@@ -5,6 +6,7 @@ import { platzhalterZugang, platzhalterPersonen } from "../lib/zugangsinventur.m
 import { abschlussPersonFehlt, ABSCHLUSS_PERSON_FEHLT, ABSCHLUSS_PERSON_TEXT } from "../lib/platzhalter.mjs";
 import { aktivePerson as aktivePersonF1 } from "../lib/personengueltig.mjs";
 import { gemeinsameZugaenge, gebundeneKonten, imBetrieb } from "../lib/b3-assistent.mjs";
+import { anderesLeitungszugangBleibt, anmeldungNachweisen, zugangssperreSchluessel } from "../lib/eigensperre.mjs";
 import { brZugangsInventur, brEinheitWert, brZielFinden, brKontoEinheit, brEinheitSetzen, brVorbereitungSetzen, brKontenGebunden, BR_EINHEIT_UNGUELTIG } from "../lib/br-einheit.mjs";
 import { vertretungInventur, brVorbereiteteEinheit } from "../lib/br-inventur.mjs";
 import { aufgabenOhnePlatzhalter } from "../lib/plan-vorlaeufig.mjs";
@@ -22,9 +24,9 @@ import { neueRaumKennung, expliziteKennungFehler } from "../lib/raumkennung.mjs"
 import { loeschbuchAn, raumFreigabe, bestandVorFreigabe } from "../lib/loeschbuch.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import { bremse, lastbremse, entlasten, vermerkeZuruecknehmen, kennung, kennungPerson, kennungBetrieb, kennungRaum, kennungCode, stempelDeckel, herkunft, herkunftErlaubt, zuVielAntwort,
-  protokoll, notbremse, notentlasten, lesenGrenze, gueltigeDurchlassen, sperrversuchZaehlen,
+  protokoll, notbremse, notentlasten, lesenGrenze, lesenAnteilGrenze, gueltigeDurchlassen, sperrversuchZaehlen,
   sperrAuswertungBeginnen, sperrAuswertungenAbwarten } from "../lib/schutz.mjs";
-import { ereignis } from "../lib/gesund-zaehler.mjs";
+import { ereignis, anmeldeflutVermerken } from "../lib/gesund-zaehler.mjs";
 import { groesseVermerken, bestandGroesseFuer, bestandGroesse, UEBER_GRENZE_TEXT } from "../lib/bestandgroesse.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { bestandFuerRolle, bestandFuerAntwort, zusammenfuehren, schreibumfang, absageText, rolleVergebbar, sitzungsRolleBekannt,
@@ -34,7 +36,7 @@ import { schutzKonfliktMitteilungen, schutzEntferntAnzahl } from "../lib/bestaet
 import { fachpruefungUebermittlungAsync, sperreAntwort, strukturAenderung, strukturBremse, letzteLaufzeit,
   wiederherstellungsPruefung, wiederherstellungsBerichtZeile, WIEDERHERSTELLEN_GRENZEN } from "../lib/schutzdurchsetzung.mjs";
 import { pruefeGestalt, schrumpfung, SICHERUNGSSCHWELLE, mandantenKennungenGeprueft, uebergabenAngleichen,
-  personenAngleichen, personenFehler, dienstartenFehler, dienstartenAngleichen, kalendertagFehlerSchritte, erfassungPauseFehlerSchritte,
+  personenAngleichen, personenFehler, dienstartenFehler, dienstartenAngleichen, kalendertagFehlerSchritte, erfassungPauseFehlerSchritte, erfassungZweiterAbschnittFehler,
   pruefeGestaltSchritte } from "../lib/gestalt.mjs";
 import { einheitenBedarfAngleichen, einheitenBedarfFehler } from "../lib/einheitsbedarf.mjs";
 import { einsatzbereicheAngleichen } from "../lib/einsatzbereiche.mjs";
@@ -51,10 +53,10 @@ import { raumLage, ersteinrichtungVermerken, neueZugaengeErlaubt, KUNDENRAUM_TEX
 import { herkunftsloseFeedsWiderrufen } from "../lib/feedwiderruf.mjs";
 import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten, kontoVereinzeln, raumUebersicht }
   from "../lib/konten.mjs";
-import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, bestandStromAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
+import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, bestandStromAn, bestandFensterAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
-  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, brZustaendigkeitVorbereitungAn, regelregisterSchreibenAn, klaerungsberichtAn, vertragsdatenAn } from "../lib/schalter.mjs";
+  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, brZustaendigkeitVorbereitungAn, regelregisterSchreibenAn, klaerungsberichtAn, vertragsdatenAn, zeitmodellZwei, zeitPlausibilitaetAn, einsatzAuswertungAn, vorgabenProbelaufAn, leitstandHinweiseAn, altplanVorschauAn } from "../lib/schalter.mjs";
 import { antragPruefen, auswirkungsvorschau, aenderungAnwenden, registerAnsicht, KARENZ_TAGE, LOESCHWIRKUNG_FREIGEGEBEN } from "../lib/regelregister.mjs";
 import { registerLesen, registerSchreiben } from "../lib/regelregister-ablage.mjs";
 import { vertragAnlegen, statusWechseln, folge as vertragFolge } from "../lib/vertragsstatus.mjs";
@@ -83,6 +85,7 @@ import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, ohneWirku
 import { stichtage } from "../lib/aufbewahrung.mjs";
 import { standortLoeschen } from "../lib/standortloeschung.mjs";
 import { nachgeben, inHaeppchen, jsonStrom, jsonBytesSchritte } from "../lib/nachgeben.mjs";
+import { fensterAusAnfrage, sichtImFenster, monatAusSicht, FENSTER_ETAG_ENDUNG } from "../lib/lesefenster.mjs";
 import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionenSchritte, sichtBetrieb, beruehrteVersionenSchritte, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen } from "../lib/teilweg.mjs";
 import { bestandLesen, bestandLesenStreng, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
   bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten } from "../lib/bestand.mjs";
@@ -101,6 +104,7 @@ import { SK_HOECHST_TAGE, SK_HOECHSTZAHL, SK_STANDARD_TAGE, SK_WARNUNG_PASSWORT,
   schluesselDerZugaenge, schluesselWiderrufen, schluesselWiderrufenWenn, widerrufText } from "../lib/sicherungsschluessel.mjs";
 import { paketfelderGeprueft } from "../lib/paketstand.mjs";
 import { paketTag } from "../lib/paketstand.mjs";
+import { PREISGESTALTUNG_UNGUELTIG_CODE } from "../lib/intelligence-buchung.mjs";
 import { preisfelderNeu, versionWechseln, buchungPreisversionPruefen, PREISVERSION_CODE, tarifWechseln, tarifwechselAngabenFehler,
   TARIFWECHSEL_CODE } from "../lib/preise.mjs";
 import { rechnungenPruefen, rechnungAltform, altformFehler } from "../lib/rechnungsausgang.mjs";
@@ -108,7 +112,7 @@ import { vertragsstandVon, paketAenderungen } from "../lib/paketstand.mjs";
 import { auswertungHolen } from "../lib/br-auswertung.mjs";
 import { bestandKleingruppeFehler, KLEINGRUPPE_UNGUELTIG_CODE } from "../lib/kleingruppe.mjs";
 import { korrekturAnhaengen, SELBSTKORREKTUR,
-  stempelWiderspruchSchritte, stempelSichernSchritte, selbstErfassungWiderspruchSchritte } from "../lib/stempelintegritaet.mjs";
+  stempelWiderspruchSchritte, antragTagFehltSchritte, stempelSichernSchritte, selbstErfassungWiderspruchSchritte } from "../lib/stempelintegritaet.mjs";
 import { antragStellen, antragEntscheiden, KORREKTUR_BETREIBER_GRUND } from "../lib/korrekturworkflow.mjs";
 import { klaerungsbericht } from "../lib/klaerungsbericht.mjs";
 import { klaerungsfristStand, klaerungFristMonat, klaerungenImMonat, KLAERUNGSFRIST_ABGELAUFEN, BETREIBERWEG_GESPERRT, NOTWEG_DATENRETTUNG, NOTWEG_GRUND,
@@ -116,15 +120,19 @@ import { klaerungsfristStand, klaerungFristMonat, klaerungenImMonat, KLAERUNGSFR
   datenrettungVermerken, datenrettungAuftragSetzen } from "../lib/korrektur-klaerungsfrist.mjs";
 import { KRANK_SCHRITTE, krankSchrittErlaubt, krankmeldungMelden, krankmeldungSchritt, krankProtokollZeilen,
   krankmeldungMitteilungen, krankBenachrichtigungZeilen } from "../lib/krankmeldung.mjs";
-import { selbstauskunftStellen, selbstauskunftEntscheiden } from "../lib/selbstauskunft.mjs";
+import { selbstauskunftStellen, selbstauskunftEntscheiden, zweiterAbschnittNachzuholen } from "../lib/selbstauskunft.mjs";
 import { schreibKontext } from "../lib/schreibkontext.mjs";
 import { abschlussSperre, abschlussWiderspruch, abschliessenSchritte, wiederoeffnen, lohnexportBestaetigen, lohnexportFreigeben, korrekturBeginnen, korrekturFreigeben, korrekturVerwerfen, abgewiesenVermerken, letzteWiederoeffnung,
   monatAbgeschlossen, MONAT_ABGESCHLOSSEN, korrekturOffen, hatOffeneKorrektur, hatLaufendeKorrektur,
   LOHNEXPORT_AN, LOHNEXPORT_AKTIONEN, LOHNEXPORT_NICHT_FREIGEGEBEN, KLAERUNG_AKTIONEN, klaerung, SELBSTKLAERUNG_HINWEIS } from "../lib/monatsabschluss.mjs";
 import { regelHinweise, uhrDauerAbweichend, spurGrund, spurHinweise, pauseZuLang } from "../lib/zeitregeln.mjs";
+import { schreibwegPruefen, zeitmodellFelder, beginnModellZwei } from "../lib/zeitmodell.mjs";
+import { plausibilitaetFuerStempel, vorherigerStempelAm, brauchtMarke, PLAUS_MARKE } from "../lib/zeitplausibilitaet.mjs";
 import { neueServermitteilungen } from "../lib/mitteilungen.mjs";
 import { bestaetigtAm, bestaetigungEntfernen } from "../lib/mailbestaetigung.mjs";
+import { standEntfernen } from "../lib/aenderungsstand.mjs";
 import { zustellen, pushSchluessel, geraetAbmelden, geraetAusRumpf, personBereinigen, zustellStatusEigene } from "../lib/versand.mjs";
+import { standFuerAuskunft } from "../lib/aenderungsstand.mjs";
 import { auskunftBauen, auskunftQuelleLeitung, protokollZurPerson, kontoFuerAuskunft, AUSKUNFT_FUER_ANDERE } from "../lib/auskunft.mjs";
 import { modulProtokollZeilen, bestandOhneModuleinstellungen, BRANCHENMODULE, bestandGrenzenFehler, GRENZE_UNGUELTIG_CODE } from "../lib/branchenmodule.mjs";
 import { bestandTarifbindungFehler, TARIFBINDUNG_UNGUELTIG_CODE } from "../lib/tarifbindung.mjs";
@@ -134,6 +142,7 @@ import { zweitesPaar, zweitesPaarFehltPruefer, zweitesPaarGrenze, erfassungZweit
 import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar, ARCHIV_ENTFERNEN_FREIGEGEBEN, ARCHIV_ENTFERNEN_GESPERRT,
   bereichsArchivBeantragen, bereichsArchivBestaetigen, bereichsArchivZurueckziehen, ARCHIV_VIER_AUGEN_PFLICHT } from "../lib/modul-bereichsplan.mjs";
 import { planerAktion, planerAktionErlaubt, rueckgaengigListeAusgeben } from "../lib/planer-aktion.mjs";
+import { probelaufAusgeben, hinweiseAusgeben } from "../lib/auswertung-aktion.mjs";
 import { ENTWURFSMODELL_AN } from "../lib/entwurfsmodell.mjs";
 import { veroeffentlichenAktion } from "../lib/plan-veroeffentlichen.mjs";
 import { entwurfSchreibenAktion, direkteAenderungGesperrt, nachtragVermerken } from "../lib/plan-entwurf.mjs";
@@ -156,6 +165,7 @@ import { datenrettungGueltig, datenrettungVerbrauchen, betriebAusSicherung } fro
 import { SICHERUNG_ROLLEN, WIEDERHERSTELLEN_ROLLEN, MARKE, sicherungAnlegen, eigenerBetrieb,
   betriebsSicherung, auszuduennen, listenEintrag, betriebWiederherstellen,
   vollausgabeBetrieb } from "../lib/sicherungen.mjs";
+import { vorgangBelegen } from "../lib/betreiber-vorgang.mjs";
 /* Sitzungen liegen in lib/sitzungen.mjs — dieselbe Logik wie vorher hier,
    nur an einer Stelle: Künftig legen auch Einladung und Passwort-Reset
    Sitzungen an, und eine zweite Kopie wäre der Anfang von zwei Wahrheiten. */
@@ -528,6 +538,19 @@ async function wirkungsbeginnBeobachtenEinmal(store, raum) {
   } catch { return false; }
 }
 
+/* Wiederholschutz (lib/betreiber-vorgang.mjs): Absage zu einer schon belegten Vorgangskennung. */
+const VORGANG_ABSAGEN = {
+  ungueltig: [400, "vorgang_ungueltig", "Ungültige Vorgangskennung. Es wurde nichts ausgeführt."],
+  abweichend: [409, "vorgang_abweichend", "Diese Vorgangskennung gehört zu anderen Angaben. Es wurde nichts ausgeführt."],
+  laeuft: [409, "vorgang_laeuft", "Dieser Vorgang läuft noch. Es wurde nichts zusätzlich ausgeführt — bitte kurz warten."],
+  offen: [409, "vorgang_unvollstaendig", "Dieser Vorgang wurde schon begonnen und nicht abgeschlossen. Es wurde nichts zusätzlich ausgeführt — bitte prüfen, was entstanden ist."],
+  voll: [429, "zu_viele_vorgaenge", "Zu viele Vorgänge in dieser Anmeldung. Es wurde nichts ausgeführt — bitte neu anmelden oder später erneut versuchen."],
+};
+const vorgangAbsage = (grund) => {
+  const [status, code, fehler] = VORGANG_ABSAGEN[grund];
+  return antwort({ fehler, grund: code }, status);
+};
+
 async function behandeln(req, context, ctx) {
   const url = new URL(req.url);
   const pfad = url.pathname.replace(/^\/api\/?/, "");
@@ -594,6 +617,17 @@ async function behandeln(req, context, ctx) {
       const faktorFrisch = await betreiberFaktorFrisch({ store, k: kZ, sitzung: sB, code: rumpf.zweifaktor });
       if (faktorFrisch.antwort) return faktorFrisch.antwort;
 
+      /* Wiederholschutz erst NACH Anmeldung, Bremse und zweitem Faktor. Codes werden nicht aufbewahrt und kein zweites
+         Mal ausgegeben: Eine Wiederholung erfährt nur, dass und wie viele Zugänge entstanden sind. */
+      const vorgangZ = vorgangBelegen({ merkmal: merkmalAus(req), weg: pfad, vorgang: rumpf.vorgang, angaben: [ziel, eintraege] });
+      if (!vorgangZ.ok) {
+        await protokoll("zugaenge", kZ, "abgewiesen", `Wiederholung: ${vorgangZ.grund}`);
+        if (vorgangZ.grund !== "fertig") return vorgangAbsage(vorgangZ.grund);
+        return antwort({ fehler: `Diese Zugänge wurden schon erzeugt (${vorgangZ.ergebnis.anzahl}). Es ist nichts Zusätzliches entstanden; die Codes erscheinen kein zweites Mal.`,
+          grund: "schon_ausgefuehrt", anzahl: vorgangZ.ergebnis.anzahl }, 409);
+      }
+      try {
+
       /* Codes gibt es nur für einen eingerichteten Raum, gebunden an die
          Kennung seines Betriebs (erstbefuellung.mjs). */
       const zielGelesen = await bestandLesen(store, ziel);
@@ -604,8 +638,10 @@ async function behandeln(req, context, ctx) {
          Schalter, auch bei unlesbarem Pausenstand (fail closed); die ganze Anfrage wird abgewiesen, nichts entsteht.
          Vor Kundenraumschutz und Ersteinrichtungsvermerk, damit eine Abweisung nichts schreibt. */
       {
-        const neueBr = eintraege.filter((e) => e.rolle === "betriebsrat").length;
         const zm = zielGelesen && zielGelesen.bestand && Array.isArray(zielGelesen.bestand.mandanten) ? zielGelesen.bestand.mandanten[bindungZ.betrieb] : null;
+        /* Auch ein Code anderer Rolle für eine Betriebsrat-Person ist ein Betriebsrat-Zugang (wirksameRolle: die Person zählt). */
+        const brPersonen = new Set((zm && Array.isArray(zm.personen) ? zm.personen : []).filter((p) => p && p.rolle === "betriebsrat").map((p) => String(p.id)));
+        const neueBr = eintraege.filter((e) => e.rolle === "betriebsrat" || (e.personId !== null && e.personId !== undefined && brPersonen.has(String(e.personId)))).length;
         if (neueBr && zm && kiBrPauseAktiv(zm.einstellungen && typeof zm.einstellungen === "object" ? zm.einstellungen : null)) {
           await protokoll("zugaenge", kZ, "abgewiesen", `Neue Betriebsrat-Zugänge bei aktiver Pause: ${neueBr}`);
           return antwort({ fehler: "Solange die Intelligence-Funktionen pausiert sind, lassen sich keine Betriebsrat-Zugänge anlegen. "
@@ -659,6 +695,7 @@ async function behandeln(req, context, ctx) {
         }
         /* Ein Schlüssel je Konto: Zwei gleichzeitige Anlagen stören
            einander nicht mehr, und kein ausgelieferter Code geht verloren. */
+        vorgangZ.beginnen();
         await kontoSchreiben(store, ablageSchluessel(code), {
           name: e.name || ziel, bestand: ziel,
           rolle: e.rolle, person: e.personId || null,
@@ -670,7 +707,9 @@ async function behandeln(req, context, ctx) {
       }
       await protokoll("einrichten", kennung(req, sB), "erfolg",
         `${erzeugt.length} Zugänge für ${ziel} (${erzeugt.map((z) => z.rolle).join(", ")})`);
+      vorgangZ.erledigt({ anzahl: erzeugt.length });
       return antwort({ ok: true, zugaenge: erzeugt });
+      } finally { vorgangZ.freigeben(); }
     }
 
     /* ------------------------ Einen Datenraum löschen ------------------
@@ -781,7 +820,9 @@ async function behandeln(req, context, ctx) {
       return antwort({ ok: true, ...gemeinsameZugaenge(gebundenG, sB.bestand, ortG, Date.now()),
         ...(brGeltungServerAn() ? { brGeltung: brZugangsInventur(gebundenG, sB.bestand, ortG, Date.now()) } : {}),
         /* W213 (N-04): Inventur der Geltungsbereiche mit Vorher-/Nachher-Vergleich, nur mit dem Vorbereitungsschalter; lesend. */
-        ...(brZustaendigkeitVorbereitungAn() ? { vertretung: vertretungInventur(gebundenG, sB.bestand, ortG, Date.now()) } : {}) });
+        ...(brZustaendigkeitVorbereitungAn() ? { vertretung: vertretungInventur(gebundenG, sB.bestand, ortG, Date.now()) } : {}),
+        /* E7W-LISTE: nur ein Kennzeichen für die Oberfläche (Liste der Benennungen, POST /api/vertretung/liste); Inhalt und Rechte beim Weg. */
+        ...(vertretungswegAn() ? { vertretungListe: true } : {}) });
     }
 
     /* ------ W213 (N-04 b): Die Kundenleitung legt die Zuständigkeit eines Betriebsratszugangs ohne Person VOR der Aktivierung fest ------
@@ -915,12 +956,22 @@ async function behandeln(req, context, ctx) {
       if (!bS.frei) { await protokoll("zugaenge", kS, "gebremst", bS.grund);
         return zuVielAntwort(bS.wartet); }
 
-      const { code, pruefsumme, id, kennung: kurz, alleDesBetriebs } = rumpf;
+      const { code, pruefsumme, id, kennung: kurz, alleDesBetriebs, einladung } = rumpf;
+      /* Eigener Zugang (Betreiberentscheidung 12.12.2026, lib/eigensperre.mjs): nur die Leitung und nur mit genau `true`. */
+      const eigenenSperren = sB.rolle === "leitung" && rumpf.eigenenSperren === true;
+      /* Der Zugang, der beim Einlösen dieser Einladung entstand — auch wenn sein Code nie ankam (verlorene Antwort). */
+      const einladungGueltig = typeof einladung === "string" && /^[A-Za-z0-9_-]{16,48}$/.test(einladung);
       const kurzGueltig = !!kurz && /^[0-9a-f]{8}$/i.test(String(kurz));
       /* Ob etwas angegeben wurde, entscheidet die Eingabe — nicht, ob es
          gefunden wurde. Sonst verriete die Antwort, ob eine Kennung existiert. */
-      if (!code && !pruefsumme && !id && !kurzGueltig && !alleDesBetriebs)
+      if (!code && !pruefsumme && !id && !kurzGueltig && !alleDesBetriebs && !einladungGueltig && !eigenenSperren)
         return antwort({ fehler: "Kein Zugang angegeben." }, 400);
+      /* Die Leitung sperrt je Raum nacheinander: Zwei gleichzeitige Sperrungen zweier Leitungen dürfen nicht beide vom
+         Zugang der jeweils anderen ausgehen. Der Betreiber (der Wiederherstellungsweg) braucht die Reihe nicht. */
+      const sperrLauf = async () => {
+      /* Erst jetzt, in der Reihe: Gilt die Sitzung noch? Wer inzwischen selbst gesperrt wurde, sperrt niemanden mehr. */
+      if (sB.rolle !== "betreiber" && !(await arbeitssitzungLesen(req, { store })).sitzung)
+        return antwort({ fehler: "Nicht angemeldet." }, 401);
       const konten = await alleKonten(store);
       const ziele = [];
 
@@ -964,12 +1015,20 @@ async function behandeln(req, context, ctx) {
       /* Die gekürzte Kennung aus /einrichten/uebersicht — die letzten acht
          Zeichen der Prüfsumme, wie bei den Verwalterkonten. Nur genau acht
          Hexzeichen; ein leerer oder kürzerer Wert träfe sonst alles. */
+      /* Der eigene Zugang samt Nachfolger (`ersetztDurch`: umgeschlüsselt, die Sitzung trägt noch den alten). */
+      const eigeneKette = new Set(sB.konto ? [sB.konto, ...kettenHuelle(konten, [sB.konto])] : []);
+      if (eigenenSperren && sB.konto) ziele.push(sB.konto);
+      if (einladungGueltig) {
+        for (const [h, k] of Object.entries(konten))
+          if (k && k.bestand === sB.bestand && k.einladung && k.einladung.id === einladung) ziele.push(h);
+      }
       if (kurzGueltig) {
         const ende = String(kurz).toLowerCase();
         /* Nicht den eigenen. Die Konsole bietet ihn nicht an, aber die
            Kennung steht in derselben Liste wie alle anderen — ein Tippfehler
-           darf nicht die Sitzung beenden, aus der man gerade sperrt. */
-        if (sB.konto && String(sB.konto).endsWith(ende))
+           darf nicht die Sitzung beenden, aus der man gerade sperrt. Für die
+           Leitung prüft das die gemeinsame Stelle unten. */
+        if (sB.rolle === "betreiber" && sB.konto && String(sB.konto).endsWith(ende))
           return antwort({ fehler: "Der eigene Zugang lässt sich nicht sperren. "
             + "Sonst steht am Ende niemand mehr bereit." }, 400);
         for (const h of Object.keys(konten)) if (h.endsWith(ende)) ziele.push(h);
@@ -978,9 +1037,9 @@ async function behandeln(req, context, ctx) {
          Fall, dass Codes in falsche Hände geraten sind. Der eigene Zugang
          bleibt bestehen, sonst sperrt man sich selbst aus. */
       if (alleDesBetriebs) {
-        const eigenerHash = sB.konto || null;
         for (const [h, k] of Object.entries(konten)) {
-          if (k && k.bestand === sB.bestand && k.rolle !== "betreiber" && h !== eigenerHash) ziele.push(h);
+          if (k && k.bestand === sB.bestand && k.rolle !== "betreiber" && !eigeneKette.has(h)
+            && ![...kettenHuelle(konten, [h])].some((x) => eigeneKette.has(x))) ziele.push(h);
         }
       }
 
@@ -993,6 +1052,35 @@ async function behandeln(req, context, ctx) {
         if (sB.rolle === "betreiber") return true;
         return imEigenenBetrieb(k);
       });
+      /* Eigene Aussperrung: nur bewusst, und nur, wenn nachweislich ein anderer nutzbarer Leitungszugang bleibt — geprüft
+         vor jeder Wirkung, für jeden Weg hierher (eigener Code, Prüfsumme, Kennung, Einladung). */
+      const gesperrtWuerden = [...erlaubt, ...kettenHuelle(konten, erlaubt)];
+      const eigenerBetroffen = sB.rolle !== "betreiber" && gesperrtWuerden.some((h) => eigeneKette.has(h));
+      if (eigenenSperren && !eigenerBetroffen)
+        return antwort({ fehler: "Hier gibt es keinen eigenen Zugangscode zu sperren.",
+          text: "Diese Sitzung stammt nicht aus einem Zugangscode dieses Betriebs. Es wurde nichts gesperrt." }, 409);
+      if (eigenerBetroffen) {
+        if (!eigenenSperren) {
+          await protokoll("zugaenge", kS, "abgewiesen", "Eigener Zugang ohne Bestätigung");
+          return antwort({ fehler: "Der eigene Zugang lässt sich nicht nebenbei sperren.",
+            text: "Das ist dein eigener Zugang. Ihn sperrst du nur bewusst unter „Eigenen Zugang sperren“. Es wurde nichts gesperrt.",
+            bestaetigung: "eigener-zugang" }, 400);
+        }
+        let bleibt;
+        try {
+          bleibt = await anderesLeitungszugangBleibt(store, { raum: sB.bestand, bestand: eigenerBestand, ort: eigenerOrt,
+            ohne: new Set([...gesperrtWuerden, ...eigeneKette]), eigenePerson: sB.person });
+        } catch {
+          return antwort({ fehler: "Gerade nicht prüfbar. Es wurde nichts gesperrt.", text: "Bitte später erneut versuchen." }, 503);
+        }
+        if (!bleibt) {
+          await protokoll("zugaenge", kS, "abgewiesen", "Eigener Zugang: kein anderer nutzbarer Leitungszugang");
+          return antwort({ fehler: "Dein Zugang bleibt bestehen: Es gibt keinen anderen nutzbaren Leitungszugang.",
+            text: "Dein Zugang bleibt bestehen, sonst käme niemand mehr in die Verwaltung. Zuerst braucht eine zweite Leitung "
+              + "einen persönlichen Zugang und muss sich einmal damit angemeldet haben. Es wurde nichts gesperrt.",
+            grund: "kein-anderer-zugang" }, 409);
+        }
+      }
       /* WP-I16: Bei aktiver Pause der Intelligence-Funktionen lassen sich Betriebsrat-Zugänge nicht zurückziehen — auch nicht
          über „alle des Betriebs“ (dann die ganze Anfrage, nichts wird gesperrt). Wie die Rollenvergabe
          (betriebsratKontenSperre): unabhängig vom Betreiberschalter; ein nicht lesbarer Bestand oder Pausenstand zählt als
@@ -1163,7 +1251,10 @@ async function behandeln(req, context, ctx) {
           widerrufWirksam: !sicherheitssperre.unvollstaendig || brWirksam() > 0, protokollVollstaendig: !sicherheitssperre.protokollLuecke,
           vorgang: sicherheitssperre.vorgang, betriebsratGesperrt: brWirksam(), betriebsratAngefragt: sicherheitssperre.ziele.length,
           gesperrt, sitzungenBeendet: beendet, schluesselBeendet }, 503);
-      return antwort({ ok: true, gesperrt, sitzungenBeendet: beendet, schluesselBeendet });
+      return antwort({ ok: true, gesperrt, sitzungenBeendet: beendet, schluesselBeendet,
+        ...(eigenerBetroffen ? { eigenerZugangGesperrt: true } : {}) });
+      };
+      return sB.rolle === "betreiber" ? sperrLauf() : unterRaumsperre(zugangssperreSchluessel(sB.bestand), sperrLauf);
     }
 
     /* --------------- Bestand für einen anderen Raum schreiben --------- */
@@ -1184,7 +1275,15 @@ async function behandeln(req, context, ctx) {
          Ohne Angabe der eigene Raum der Betreibersitzung. „leer" und „test"
          baut der Server selbst; „demo" und ein eigener Inhalt werden
          übermittelt und geprüft — Betreiber heißt nicht ungeprüft. */
-      const { bestand: zielAngabe, inhalt, vorlage, name: nameV, branche: brancheV, neu } = rumpf;
+      const { bestand: zielAngabe, inhalt, vorlage, name: nameV, branche: brancheV, neu, vorgang: vorgangB } = rumpf;
+      /* Wiederholschutz nach Anmeldung und Frische: Dieselbe Kennung liefert denselben Raum, keinen zweiten. */
+      const vorgangR = vorgangBelegen({ merkmal: merkmalAus(req), weg: pfad, vorgang: vorgangB,
+        angaben: [zielAngabe, inhalt, vorlage, nameV, brancheV, neu] });
+      if (!vorgangR.ok) {
+        await protokoll("zugaenge", kennung(req, sB), "abgewiesen", `Wiederholung Raumanlage: ${vorgangR.grund}`);
+        return vorgangR.grund === "fertig" ? antwort({ ...vorgangR.ergebnis, wiederholt: true }) : vorgangAbsage(vorgangR.grund);
+      }
+      try {
       /* S-7 (Betreiberentscheidung 03.12.): Ein neuer Raum bekommt eine zufällige technische Kennung ohne Namen. Mit
          `neu: true` vergibt der Server sie (r-…); die Betreibermaske legt nur noch so an. Eine ausdrücklich
          übergebene Kennung für einen neuen Raum prüft expliziteKennungFehler (Review W14: nie „t-“; außerhalb von
@@ -1263,6 +1362,8 @@ async function behandeln(req, context, ctx) {
       if (anonymA) return antwort({ fehler: "Der Bestand ist ungültig.", text: anonymA, code: ANONYM_UNGUELTIG_CODE }, 422);
       const startA = startsaldoWertFehler(null, neuerBestand);
       if (startA) return antwort({ fehler: "Der Bestand ist ungültig.", text: startA, code: STARTSALDO_UNGUELTIG_CODE }, 422);
+      const azvA = arbeitszeitverteilungWertFehler(null, neuerBestand);
+      if (azvA) return antwort({ fehler: "Der Bestand ist ungültig.", text: azvA, code: AZV_UNGUELTIG_CODE }, 422);
       const formA = pruefeGestalt(neuerBestand);
       if (!formA.ok) return antwort({ fehler: "Der Bestand ist ungültig.", text: formA.grund }, 422);
       /* Dienstarten (A-4): jede Dienstart braucht eine gültige Mindestbesetzung (ganze Zahlen ab 0) — sonst 422. */
@@ -1314,14 +1415,18 @@ async function behandeln(req, context, ctx) {
            kein Betrieb. */
         for (const m of neuerBestand.mandanten)
           if (m && typeof m.id === "string" && m.id) await erstleitungRegimeVermerken(store, ziel, m.id, { durch: "Betreiber" });
+        vorgangR.beginnen();
         await bestandSchreiben(store, ziel, neuerBestand, { durch: "Betreiber" });
         return true;
       });
       if (!angelegt) return antwort({ fehler: "Dieser Raum ist bereits belegt." }, 409);
       await protokoll("zugaenge", kennung(req, sB), "erfolg",
         `Raum ${ziel} eingerichtet (${vorlage || "eigener Inhalt"}, ${neuerBestand.mandanten.length} Betrieb(e))`);
-      return antwort({ ok: true, bestand: ziel, vorlage: vorlage || null,
-        mandanten: neuerBestand.mandanten.map((m) => m.id) });
+      const angelegtB = { ok: true, bestand: ziel, vorlage: vorlage || null,
+        mandanten: neuerBestand.mandanten.map((m) => m.id) };
+      vorgangR.erledigt(angelegtB);
+      return antwort(angelegtB);
+      } finally { vorgangR.freigeben(); }
     }
 
     /* ------------------------- Demozugänge auflisten ----------------- */
@@ -1508,6 +1613,7 @@ async function behandeln(req, context, ctx) {
             sperrversuchZaehlen(k, b.wartet, { ohneEigeneSperre: !!b.dimension });
             gezaehlt();
             await protokoll("anmelden", k, "gebremst", `${b.grund}${b.dimension ? ` (${b.dimension})` : ""}`);
+            if (b.dimension === "gesamt") anmeldeflutVermerken();
             return zuVielAntwort(b.wartet);
           }
           /* Die zweite Grenze im Prozessspeicher, wie bei anmelden-konto: Sie
@@ -1518,6 +1624,7 @@ async function behandeln(req, context, ctx) {
             sperrversuchZaehlen(k, nb.wartet, { ohneEigeneSperre: true });
             gezaehlt();
             await protokoll("anmelden", k, "notbremse", nb.dimension || null);
+            if (nb.dimension === "gesamt") anmeldeflutVermerken();
             return zuVielAntwort(nb.wartet);
           }
         } finally {
@@ -1529,8 +1636,8 @@ async function behandeln(req, context, ctx) {
 
       let eintrag = eintragV;
       if (!eintrag) {
-        // Gleichlange Antwortzeit, damit sich gültige und ungültige Codes
-        // nicht anhand der Dauer unterscheiden lassen.
+        // Verzögerung je unbekanntem Code: verlangsamt Rateversuche zusätzlich zur Bremse. Eine gleiche Dauer
+        // für gültige Codes ist nicht das Ziel (deren Antwort unterscheidet sich ohnehin im Status).
         await new Promise((r) => setTimeout(r, 240));
         await protokoll("anmelden", k, "abgewiesen");
         return antwort({ fehler: "Unbekannter Zugangscode.",
@@ -1699,7 +1806,7 @@ async function behandeln(req, context, ctx) {
         if (erstleitungAbgelaufen(eintrag)) {
           await protokoll("anmelden", k, "abgewiesen", "Erstanmeldung: abgelaufen");
           return antwort({ fehler: "Dieser Zugang ist abgelaufen.",
-            text: "Bitte wenden Sie sich an den Betreiber." }, 403);
+            text: "Bitte wende dich an den Betreiber." }, 403);
         }
         const el = erstleitungOffen(eintrag)
           ? await erstleitungEinloesen(store, { schluessel: fund.schluessel })
@@ -1766,6 +1873,9 @@ async function behandeln(req, context, ctx) {
         /* B-3 (Entscheidung 04.12. Nr. 6 a): ein Platzhaltercode ist nicht personengebunden (lib/platzhalter.mjs). */
         ...(platzhalterZugang(eintrag) ? { platzhalter: true } : {}),
       }, dauerFuer(eintrag.rolle));
+      /* Nachweis, dass dieser Code wirklich jemandem vorliegt (lib/eigensperre.mjs) — vor dem Umschlüsseln, damit er
+         mitwandert. */
+      await anmeldungNachweisen(store, fund.schluessel, eintrag);
       /* Über den alten Schlüssel gefunden und ein Pfeffer ist da: still
          umschlüsseln. So wandert der Bestand ohne Sammelvorgang hinüber —
          jeder Code beim ersten Anmelden nach der Umstellung. */
@@ -1956,14 +2066,26 @@ async function behandeln(req, context, ctx) {
     /* Was hinausgeht, hängt an der Rolle. Eine Pflegekraft bekommt den Plan,
        aber nicht die Anschriften und Krankheitsgründe ihrer Kolleginnen —
        siehe lib/rechte.mjs. */
-    if (pfad === "bestand" && req.method === "GET") {
+    /* WP-48.8 (lib/lesefenster.mjs, Schalter CENTRIC_BESTAND_FENSTER, Vorgabe aus): einen Monat nachladen. Aus: der Pfad
+       passt nie, die Anfrage endet unten wie jeder unbekannte Pfad (404). */
+    const lesenMonat = bestandFensterAn() && req.method === "GET" ? /^bestand\/monat\/(\d{4}-(?:0[1-9]|1[0-2]))$/.exec(pfad) : null;
+    if ((pfad === "bestand" && req.method === "GET") || lesenMonat) {
       /* Lesen je Person (WP-47b, Review 1): ein Gerät sperrt nur sich selbst. */
       const bp = await bremse("bestandlesen", kennungPerson(s));
       if (!bp.frei) return zuVielAntwort(bp.wartet);
+      /* Anteil dieser Person an der Raumgrenze (höchstens die Hälfte), vor der Raumgrenze gezählt: Eine Person allein
+         sperrt das Lesen der anderen nicht (lib/schutz.mjs, lesen-raum-anteil). */
+      const raumGroesseG = raumBytes.get(String(s.bestand))?.bytes;
+      const ba = lastbremse("lesen-raum-anteil", kennungPerson(s), lesenAnteilGrenze(raumGroesseG));
+      if (!ba.frei) return zuVielAntwort(ba.wartet);
       /* Zusätzlich die Bytegrenze je Raum: unbekannte Größe zählt streng. Kurze Sperre. */
       const bg = await bremse("lesen-raum", kennungRaum(s.bestand), undefined,
-        { versuche: lesenGrenze(raumBytes.get(String(s.bestand))?.bytes) });
+        { versuche: lesenGrenze(raumGroesseG) });
       if (!bg.frei) return zuVielAntwort(bg.wartet);
+      /* WP-48.8: das Fenster der Anfrage (nur mit Schalter; aus: von und bis werden nicht einmal gelesen). Eine
+         unvollständige oder ungültige Angabe ist ein Fehler, nie ein stiller Vollabruf. */
+      const fensterG = bestandFensterAn() && pfad === "bestand" ? fensterAusAnfrage(url.searchParams) : null;
+      if (fensterG && "fehler" in fensterG) return antwort({ fehler: "Ungültiges Fenster.", text: fensterG.fehler, code: "FENSTER_UNGUELTIG" }, 422);
       if (schichtmodellWirkungWirksam() && s.rolle !== "betreiber" && !s.nurSicherung
         && await wirkungsbeginnBeobachtenEinmal(store, s.bestand)) bestandGelesen = undefined;   // M-6: frisch lesen
       const mit = await bestandJetzt();
@@ -1975,6 +2097,7 @@ async function behandeln(req, context, ctx) {
          Die Oberfläche (src/app/zugangssitzung.js) richtet sich danach: nicht streng = bisheriger Ablauf. Nur ein
          Wahrheitswert, keine personenbezogene Angabe; am Server ermittelt, nie aus der Anfrage. */
       const strengG = s.rolle !== "betreiber" && !s.nurSicherung ? await erstleitungStreng(store, s.bestand, s.mandantId) : false;
+      if (!mit && lesenMonat) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
       if (!mit) return antwort({ bestand: null, etag: null,
         rolle: s.rolle, person: s.person, betrieb: s.betrieb, name: s.name,
         einheit: s.einheit ?? null, demo: s.demo === true, schreiben: schreibumfang(s.rolle), inhaber: stempelInhaber(s),
@@ -1983,6 +2106,16 @@ async function behandeln(req, context, ctx) {
          nur in der Antwort angeglichen — kein Schreibvorgang beim Lesen. */
       const angeglichenG = personenAngleichen(mit.bestand);
       const sichtG = bestandFuerAntwort(angeglichenG, s);
+      /* WP-48.8: ein Monat der Sicht dieser Rolle mit seiner Version (nur für Rollen des Teilwegs, nur mit Epoche).
+         Ohne Teilweg gibt es keine Versionen, mit denen sich der Monat schreiben ließe: 404, nie ein Teilergebnis. */
+      if (lesenMonat) {
+        const rohM = teilwegNutzbar(s) && mit.epoche ? eigenerMandant(angeglichenG, s) : null;
+        if (!rohM || typeof rohM.id !== "string") return antwort({ fehler: "Dieser Weg steht nicht zur Verfügung.", code: "FENSTER_NICHT_VERFUEGBAR" }, 404);
+        const monatM = lesenMonat[1];
+        return antwort({ format: TEILWEG_FORMAT, monat: monatM, mandantId: rohM.id, epoche: mit.epoche,
+          felder: monatAusSicht(sichtBetrieb(sichtG, rohM.id), monatM),
+          versionen: await inHaeppchen(beruehrteVersionenSchritte(sichtG, rohM.id, { kern: [], monate: [monatM] })) });
+      }
       /* WP-48.3: Fähigkeit der Teilspeicherung — nur mit Schalter, nur mit Epoche (ein Altbestand ohne Epoche
          bekommt sie beim nächsten vollen Schreiben), nur für Rollen, die den Teilweg nutzen dürfen. Versionen
          über die SICHT dieser Rolle, nie über verborgene Daten. */
@@ -1992,7 +2125,12 @@ async function behandeln(req, context, ctx) {
         return roh && typeof roh.id === "string"
           ? { format: TEILWEG_FORMAT, epoche: mit.epoche, versionen: await inHaeppchen(teileVersionenSchritte(sichtG, roh.id)) } : undefined;
       })() : undefined;
-      return (strom ? antwortStrom : antwort)({ bestand: sichtG, etag: mit.stand, ...(teileG ? { teile: teileG } : {}),
+      /* WP-48.8: Das Fenster gilt nur, wenn die Antwort Versionen über ALLE Segmente trägt (teileG); sonst der volle Bestand
+         ohne `fenster`. Der ETag einer Fensterantwort ist für den Voll-PUT ungültig (409 statt Monate zu verlieren). */
+      const fensterAktiv = fensterG && teileG ? fensterG : null;
+      return (strom ? antwortStrom : antwort)({ bestand: fensterAktiv ? sichtImFenster(sichtG, fensterAktiv) : sichtG,
+        etag: fensterAktiv ? `${mit.stand}${FENSTER_ETAG_ENDUNG}` : mit.stand, ...(teileG ? { teile: teileG } : {}),
+        ...(fensterAktiv ? { fenster: { von: fensterAktiv.von, bis: fensterAktiv.bis } } : {}),
         rolle: s.rolle, person: s.person, betrieb: s.betrieb, name: s.name,
         einheit: s.einheit ?? null, demo: s.demo === true, schreiben: schreibumfang(s.rolle), inhaber: stempelInhaber(s),
         /* WP-48 Frühwarnung: nur Leitung/Planer/Betreiber, nur der eigene Raum, nur Prozent und Ja/Nein. */
@@ -2003,6 +2141,16 @@ async function behandeln(req, context, ctx) {
         ...(schichtmodellPflegeAn() ? { schichtmodellPflege: true } : {}),
         /* W205 (A-7, § 13 JArbSchG, dunkel): Hinweis „Freizeit unter 12 h“ für Jugendliche in der Planprüfung der Oberfläche. */
         ...(jugendfreizeitAn() ? { jugendFreizeitHinweis: true } : {}),
+        /* ZEIT-D: Nur dann erfasst die Oberfläche die Hinweise zur Gerätezeit und zeigt der Leitung die Gründe. Nur mit
+           beiden Schaltern (plaus entsteht nur an Stempeln mit Zeitmodell 2); AUS: keine Angabe. */
+        ...(s.rolle !== "betreiber" && zeitPlausibilitaetAn() && zeitmodellZwei() ? { zeitPlausibilitaet: true } : {}),
+        /* Auswertungskarten der Oberfläche: nur Kennzeichen für die Leitung; Inhalt und Rechte beim jeweiligen Weg. */
+        ...(s.rolle === "leitung" && s.demo !== true && vorgabenProbelaufAn() ? { vorgabenProbelauf: true } : {}),
+        ...(s.rolle === "leitung" && s.demo !== true && leitstandHinweiseAn() ? { leitstandHinweise: true } : {}),
+        ...(s.rolle === "leitung" && s.demo !== true && s.person !== null && s.person !== undefined && einsatzAuswertungAn()
+          ? { einsatzAuswertung: true } : {}),
+        ...(s.rolle === "leitung" && s.demo !== true && s.person !== null && s.person !== undefined && altplanVorschauAn()
+          ? { altplanVorschau: true } : {}),
         /* W9-Lohn: eingeschaltete Lohnschalter (Vorgabe aus); fehlt die Angabe, bleibt die Oberfläche wie bisher. */
         /* W52: der Standard gilt je Betrieb — die Angabe sieht nur den eigenen Betrieb der Sitzung. */
         ...(lohnSchalterFuer(s.rolle, eigenerMandant(angeglichenG, s)) ? { lohn: lohnSchalterFuer(s.rolle, eigenerMandant(angeglichenG, s)) } : {}),
@@ -2326,7 +2474,8 @@ async function behandeln(req, context, ctx) {
         for (const [id, gesendet] of gesendetNachId) {
           await nachgeben();                                                // W128: Phasengrenze
           /* W131: in Häppchen (lib/nachgeben.mjs) — dieselbe Prüfung, die Ereignisschleife bleibt dazwischen frei. */
-          const w = await inHaeppchen(stempelWiderspruchSchritte(altNachId.get(id) || null, gesendet, voll ? stempelO : { ...stempelO, sichtbar: sichtbarIn(id) }));
+          const w = await inHaeppchen(stempelWiderspruchSchritte(altNachId.get(id) || null, gesendet, voll ? stempelO : { ...stempelO, sichtbar: sichtbarIn(id) }))
+            || await inHaeppchen(antragTagFehltSchritte(altNachId.get(id) || null, gesendet, stempelO));
           if (w) {
             /* WP-16b: Der Schlüssel (Person|Tag) steht nicht im Text der Spur; der Tag steht im eigenen Feld (nur
                Auskunft nach Art. 15), die Betreiber-Lage zeigt ihn nicht (spurFuerBetreiber). */
@@ -2441,11 +2590,20 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", ks, "abgewiesen", "stundenuebertrag: ungültige Wertform", wer);
           return antwort({ fehler: "Der Bestand ist ungültig.", text: zuSchreiben.verweigert, code: STARTSALDO_UNGUELTIG_CODE }, 422);
         }
+        if (zuSchreiben.verweigert && zuSchreiben.code === AZV_UNGUELTIG_CODE) {
+          await protokoll("schreiben", ks, "abgewiesen", "arbeitszeitverteilung: ungültige Wertform", wer);
+          return antwort({ fehler: "Der Bestand ist ungültig.", text: zuSchreiben.verweigert, code: AZV_UNGUELTIG_CODE }, 422);
+        }
         if (zuSchreiben.verweigert && zuSchreiben.code === PREISVERSION_CODE) {
           /* W59 Nr. 2: keine Rechtefrage — klare Meldung, 422. */
           await protokoll("schreiben", ks, "abgewiesen", "Buchung unter nicht aktueller Preisversion", wer);
           return antwort({ fehler: "Neue Buchungen nur unter der aktuell freigegebenen Preisversion.", text: zuSchreiben.verweigert,
             code: PREISVERSION_CODE }, 422);
+        }
+        if (zuSchreiben.verweigert && zuSchreiben.code === PREISGESTALTUNG_UNGUELTIG_CODE) {
+          /* Review C-3: ungültige Vertragsangabe (Jahresvorauszahlung, Pilotrabatt, Intelligence) — 400 mit klarer Meldung, nichts gespeichert. */
+          await protokoll("schreiben", ks, "abgewiesen", "Preisgestaltung: ungültige Vertragsangabe", wer);
+          return antwort({ fehler: "Die Vertragsangaben sind ungültig.", text: zuSchreiben.verweigert, code: PREISGESTALTUNG_UNGUELTIG_CODE }, 400);
         }
         if (zuSchreiben.verweigert && (zuSchreiben.code === TARIFWECHSEL_CODE.EIGENER_WEG || zuSchreiben.code === TARIFWECHSEL_CODE.UNBEKANNT)) {
           /* W85 F2 (dunkel): kein Rechtefall — der Tarif ändert sich nur über POST /api/tarifwechsel; 422 mit Code. */
@@ -2615,6 +2773,13 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", ks, "abgewiesen", `Gestalt: ${paS.code}`, wer);
           return antwort({ fehler: "Die Pause einer Ist-Zeit ist ungültig.", code: paS.code,
             text: `${paS.grund} Es wurde nichts geändert.`, feld: paS.feld }, 422);
+        }
+        /* GD2: Lage eines neuen oder geänderten zweiten Abschnitts wie beim Antrag — bisher prüfte sie nur die Oberfläche. */
+        const zaS = erfassungZweiterAbschnittFehler(zuSchreiben, jetzt ? jetzt.bestand : null);
+        if (zaS) {
+          await protokoll("schreiben", ks, "abgewiesen", `Gestalt: ${zaS.code}`, wer);
+          return antwort({ fehler: "Der zweite Abschnitt einer Ist-Zeit ist ungültig.", code: zaS.code,
+            text: `${zaS.grund} Es wurde nichts geändert.`, feld: zaS.feld }, 422);
         }
         /* IMP-6, Vorbedingung vor P2-4 Punkt 6 (Review #369): Ein verkürztes Schichtmodell, an dem eine Zuordnung einen
            Versatz ≥ neue Länge trägt, ist 422 MODELL_VERKUERZT_VERSATZ — kein stilles „ungültig“, kein Modulo, kein
@@ -3056,12 +3221,16 @@ async function behandeln(req, context, ctx) {
              Aufräumen. Ohne Schalter gibt es keine solchen Einträge; das Entfernen ist dann leer. */
           const anonymNeu = new Set(mNeu.personen.filter((p) => p && p.anonym === true).map((p) => String(p.id)));
           for (const p of mAlt.personen) {
-            if (p && p.anonym !== true && anonymNeu.has(String(p.id))) await bestaetigungEntfernen(store, s.bestand, mAlt.id, p.id);
+            if (p && p.anonym !== true && anonymNeu.has(String(p.id))) {
+              await bestaetigungEntfernen(store, s.bestand, mAlt.id, p.id);
+              await standEntfernen(store, s.bestand, p.id, mAlt.id);   // WP-I24: Stand „zuletzt gesehen“ der Änderungsübersicht
+            }
           }
           for (const p of mAlt.personen) {
             if (!p || da.has(String(p.id))) continue;
             const ids = (Array.isArray(mAlt.nachrichten) ? mAlt.nachrichten : []).filter((n) => n && String(n.personId) === String(p.id)).map((n) => String(n.id));
             await personBereinigen(store, s.bestand, mAlt.id, p.id, ids);
+            await standEntfernen(store, s.bestand, p.id, mAlt.id);   // WP-I24
           }
         }
       } catch (e) {
@@ -3280,8 +3449,11 @@ async function behandeln(req, context, ctx) {
              Abschluss und Stempel kommen nacheinander, nie durcheinander. */
           const sperreM = abschlussSperre(m, String(datum));
           if (sperreM) {
+            /* GD-B3: Gehört der Stempel zum zweiten Paar eines geteilten Dienstes, nennt der Vermerk den Abschnitt (Leitung). */
+            const abschnittM = zweitesPaar(m, person, String(datum), (m.einstempeln || {})[`${person.id}|${datum}`], art) ? 2 : null;
             const vermerkt = abgewiesenVermerken(m, sperreM.monat, { personId: person.id, datum: String(datum), art, zeit: uhrzeitBerlin(jetzt),
-              zeitAm: jetzt.toISOString(), offline: !!stEreignis.offline, ereignis: stEreignis.id || null, am: eingang.toISOString() });
+              zeitAm: jetzt.toISOString(), offline: !!stEreignis.offline, ereignis: stEreignis.id || null, am: eingang.toISOString(),
+              ...(abschnittM ? { abschnitt: abschnittM } : {}) });
             if (vermerkt !== m) {
               const ergV = await stempelSchreiben(vermerkt);
               if (!ergV.ok) continue;                                   // aus dem frischen Stand noch einmal
@@ -3315,6 +3487,16 @@ async function behandeln(req, context, ctx) {
              schreibt `zweiterAbschnitt` an die Ist-Zeit (erfassungZweiterAbschnitt; ungültig oder mit Kennzeichen zur
              Prüfung). Ohne wirkendes Modul oder ohne geteilten Plandienst gilt unten weiter „schon gestempelt“. */
           const paar2 = zweitesPaar(m, person, String(datum), alt, art);
+          /* ZEIT-B Schritt 3 (fail-closed, Plan § 3.6): An einen Stempel mit unbekanntem Zeitmodell (oder unerlaubter Zone bei
+             vollständiger Modell-2-Signatur) wird nichts angehängt — weder das Ende noch ein zweites Paar. Nichts gespeichert,
+             Bestand unverändert; Altdaten ohne Kollisionsfelder sind nie betroffen (Rückfallregel in zeitmodell.mjs). */
+          if (paar2 || art === "ende") {
+            const zm = schreibwegPruefen(alt, String(datum));
+            if ("code" in zm) {
+              await protokoll("schreiben", kSt, "abgewiesen", `stempeln ${art}: ${zm.code}`, { ...wer, tag: datum });
+              return antwort({ fehler: zm.grund, code: zm.code, datum: String(datum) }, 409);
+            }
+          }
           if (paar2) {
             const a2alt = alt.abschnitt2 && typeof alt.abschnitt2 === "object" ? alt.abschnitt2 : {};
             const mk2 = [...(Array.isArray(a2alt.markierungen) ? a2alt.markierungen : [])];
@@ -3365,6 +3547,13 @@ async function behandeln(req, context, ctx) {
                 pause: pause2, zweiterAbschnitt: { start: a2.start, ende: zeit } }) : [];
             if (pauseMin2 !== undefined && hinweise2.some((x) => x.code === "PAUSE")) mk2setzen("PAUSE_ZU_KURZ");
             if (pauseMin2 !== undefined) a2.pause = pauseMin2;
+            /* ZEIT-D wie beim ersten Paar (nur mit Schalter und an einem Stempel mit Zeitmodell 2): plaus am Abschnitt selbst. */
+            if (zeitPlausibilitaetAn() && beginnModellZwei(alt)) {
+              const p2 = plausibilitaetFuerStempel({ eingang, ereignis: stEreignis, rumpf, offlineSofortAus: offlineVertrauen(m),
+                vorherigerStempelAm: vorherigerStempelAm(m.einstempeln, person.id, String(datum), art, art === "start" ? alt : a2alt) });
+              if (p2.stufe === "pruefen") a2[`zeit${ph2}`] = { plaus: { gruende: [...p2.gruende], deltaMs: p2.deltaMs } };
+              if (brauchtMarke(p2)) mk2setzen(PLAUS_MARKE);
+            }
             if (mk2.length) a2.markierungen = mk2;
             const neu2 = { ...alt, abschnitt2: a2 };
             let mandant2 = { ...m, einstempeln: { ...(m.einstempeln || {}), [k]: neu2 } };
@@ -3422,6 +3611,24 @@ async function behandeln(req, context, ctx) {
           const phase = art === "start" ? "Start" : "Ende";
           if (stEreignis.id) neu[`ereignis${phase}`] = stEreignis.id;
           if (stEreignis.info) neu[`offline${phase}`] = stEreignis.info;
+          /* ZEIT-B Stufe 1 (Schritt 4, zeitmodell.mjs zeitmodellFelder): Zeitmodell 2 nur für diesen neuen Stempel — Beginn bei
+             Schalter AN (genau "2"), ein Ende folgt dem Modell seines Beginns (R-S2), nie nachgetragen an Bestehendes (R-S1).
+             Alle heutigen Felder bleiben bitgleich; die Kalendertage kommen aus genau dem Zeitpunkt, der startAm/endeAm bekommt. */
+          /* ZEIT-D (zeitplausibilitaet.mjs): nur mit CENTRIC_ZEIT_PLAUSIBILITAET, nur wenn dieser Stempel Zeitmodell 2 bekommt
+             (plaus gehört zum Original zeitStart/zeitEnde). Nie eine Absage: ein neuer Grund markiert nur GERAETEZEIT_PRUEFEN. */
+          let plausErg = null;
+          if (zeitPlausibilitaetAn()) {
+            plausErg = plausibilitaetFuerStempel({ eingang, ereignis: stEreignis, rumpf, offlineSofortAus: offlineVertrauen(m),
+              vorherigerStempelAm: vorherigerStempelAm(m.einstempeln, person.id, String(datum), art, alt) });
+          }
+          const zmF = zeitmodellFelder({ m, alt, art, schalter: zeitmodellZwei(), jetzt, eingang, ereignis: stEreignis,
+            begrenzt: jetzt.getTime() !== jetzt0.getTime(), plaus: plausErg });
+          if (!zmF.ok) {
+            await protokoll("schreiben", kSt, "abgewiesen", `stempeln ${art}: ${zmF.code}`, { ...wer, tag: datum });
+            return antwort({ fehler: zmF.grund, code: zmF.code, datum: String(datum) }, 409);
+          }
+          Object.assign(neu, zmF.felder);
+          if (plausErg && (zmF.felder.zeitStart || zmF.felder.zeitEnde) && brauchtMarke(plausErg)) markieren(PLAUS_MARKE);
 
           /* Ein langer Dienst (über geplanter Dauer + 2 h, ohne Plan 12 h;
              zeiterfassung.mjs, langerDienstGrenze) ergibt keine automatisch
@@ -4305,7 +4512,7 @@ async function behandeln(req, context, ctx) {
       if (!bZ.frei) return zuVielAntwort(bZ.wartet);
       if (s.person === null || s.person === undefined)
         return antwort({ fehler: "Dieser Zugang ist keiner Person zugeordnet." }, 400);
-      const { datum, start = null, ende = null, grund = "", pause } = rumpf || {};
+      const { datum, start = null, ende = null, grund = "", pause, zweiterAbschnitt } = rumpf || {};
 
       /* Lesen, Prüfen und Schreiben unter der Sperre des Raums, aus dem
          frisch gelesenen Stand (WP-02) — wie beim Stempeln: Eine
@@ -4339,7 +4546,8 @@ async function behandeln(req, context, ctx) {
         const fristZ = klaerungsfristAn() && /^\d{4}-\d{2}-\d{2}$/.test(String(datum ?? ""))
           && (await klaerungNoetig(store, mZ, personZ.id, heuteBerlin(), s.bestand)) ? klaerungFristMonat(String(datum)) : null;
         const rZ = selbstauskunftStellen(mZ, personZ, { personId: personZ.id, name: s.name || null, rolle: s.rolle }, String(datum),
-          { start, ende, grund, ...(pause === undefined || pause === null || pause === "" ? {} : { pause }) },
+          { start, ende, grund, ...(pause === undefined || pause === null || pause === "" ? {} : { pause }),
+            ...(zweiterAbschnitt === undefined ? {} : { zweiterAbschnitt }) },
           new Date(), `sa-${randomBytes(6).toString("hex")}`, heuteBerlin(), fristZ ? { selbstKlaerung: true, klaerungBis: fristZ } : {});
         if ("status" in rZ) {
           await protokoll("schreiben", kZ, "abgewiesen", `Zeit bestätigen: ${rZ.art ? rZ.art : rZ.status === 409 ? "schon erfasst" : spurGrund(rZ.grund)}`, { ...wer, tag: datum });
@@ -4357,6 +4565,21 @@ async function behandeln(req, context, ctx) {
         return antwort({ ok: true, datum, antrag: rZ.antrag, eintrag: rZ.eintrag, etag: ergZ.stand || null,
           ...(fristZ ? { hinweis: KLAERUNGSFRIST_HINWEIS_ANTRAG(fristZ) } : {}) });
       });
+    }
+
+    /* GD2-Altbestand: freigegebene „abweichend“-Angaben ohne zweiten Abschnitt. Nur lesend; dieselben Rechte wie die
+       Stempelkorrektur (staff.edit), nur der eigene Betrieb der Sitzung. Korrigiert wird über die vorhandenen Wege. */
+    if (pfad === "zweiter-abschnitt-offen" && req.method === "GET") {
+      const kN = kennung(req, s);
+      if (schreibumfang(s.rolle) === SCHREIBEN_NEIN || !darf(s.rolle, "staff.edit") || s.rolle === "betreiber") {
+        await protokoll("lesen", kN, "abgewiesen", `Zweiter Abschnitt offen · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Keine Berechtigung.", text: "Diese Liste sehen Leitung und Planung." }, 403);
+      }
+      const bN = await bremse("bestandlesen", kN);
+      if (!bN.frei) return zuVielAntwort(bN.wartet);
+      const mitN = await bestandLesenStreng(store, s.bestand);
+      const mN = mitN ? eigenerMandant(mitN.bestand, s) : null;
+      return antwort({ faelle: mN ? zweiterAbschnittNachzuholen(mN) : [] });
     }
 
     /* ------------- Selbstauskunft entscheiden (WP-15) -------------
@@ -5556,6 +5779,28 @@ async function behandeln(req, context, ctx) {
       return antwort(eL.daten, eL.status);
     }
 
+    /* ------ Plan-Probelauf einer internen Vorgabe (WP-I4, nur lesen) ------
+       Ohne CENTRIC_VORGABEN_PROBELAUF gibt es den Pfad nicht. Rechte und Rumpf in server/lib/auswertung-aktion.mjs. */
+    if (vorgabenProbelaufAn() && pfad === "vorgaben-probelauf" && req.method === "POST") {
+      const kP = kennung(req, s);
+      const bP = await bremse("lesen", kP);
+      if (!bP.frei) return zuVielAntwort(bP.wartet);
+      const eP = await probelaufAusgeben({ store, sitzung: s, rumpf, jetzt: new Date() });
+      await protokoll("lesen", kP, eP.ausgang, `Vorgaben-Probelauf · Rolle ${s.rolle}`, wer);
+      return antwort(eP.daten, eP.status);
+    }
+
+    /* ------ Leitstand-Hinweise ohne KI (WP-I29: Frühwarnungen, Abschluss-Prüfliste, Wochenbriefing; nur lesen) ------
+       Ohne CENTRIC_LEITSTAND_HINWEISE gibt es den Pfad nicht. Rechte und Rumpf in server/lib/auswertung-aktion.mjs. */
+    if (leitstandHinweiseAn() && pfad === "leitstand-hinweise" && req.method === "POST") {
+      const kH = kennung(req, s);
+      const bH = await bremse("lesen", kH);
+      if (!bH.frei) return zuVielAntwort(bH.wartet);
+      const eH = await hinweiseAusgeben({ store, sitzung: s, rumpf, jetzt: new Date() });
+      await protokoll("lesen", kH, eH.ausgang, `Leitstand-Hinweise · Rolle ${s.rolle}`, wer);
+      return antwort(eH.daten, eH.status);
+    }
+
     /* ------------------------------ Abmelden ------------------------- */
     if (pfad === "abmelden" && req.method === "POST") {
       /* WP-30: Die Push-Anmeldung gehört zum Gerät der angemeldeten Person.
@@ -5632,7 +5877,8 @@ async function behandeln(req, context, ctx) {
         const konto = await kontoFuerAuskunft(store, s);
         const zustellprotokoll = await zustellStatusEigene(store, s.bestand, mA, personA.id).catch(() => []);
         const mailBestaetigtAm = await bestaetigtAm(store, s.bestand, mA.id, personA).catch(() => null);   // E-9
-        zusatz = { protokoll: protokollA, push, kalender, mailBestaetigtAm, konto, eigeneSicht, zustellprotokoll };
+        const aenderungsstand = await standFuerAuskunft(store, s.bestand, personA.id, mA.id).catch(() => null);   // WP-I24
+        zusatz = { protokoll: protokollA, push, kalender, mailBestaetigtAm, konto, eigeneSicht, zustellprotokoll, aenderungsstand };
       }
       /* W81 F9: Mit Schalter wirkt der berichtigte Wert (die Sicht der Leitung trägt ihn schon, bestandFuerRolle); dazu Original
          und Berichtigung der Person aus dem gespeicherten Stand. Ohne Schalter unverändert. */

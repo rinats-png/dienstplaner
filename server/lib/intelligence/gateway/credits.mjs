@@ -29,7 +29,9 @@
    C5  Zusatzpaket: nur als Beschreibung. Es gibt hier und in limits.mjs keine Funktion, die es bucht;
        kostenpflichtig wird nichts ohne ausdrückliche Zustimmung (P-7). Die zugehörige Budgeterhöhung
        ist begrenzt: anteilig zum kleinsten Tarif (8 € je 1.000 Credits → 4 € je 500 Credits).
-       Wert UNBESTÄTIGT, vom Betreiber zu bestätigen, bevor das Paket buchbar wird.
+       Wert vom Betreiber am 11.12.2026 BESTÄTIGT (Preisversion 2026-12-11); buchbar wird das Paket erst mit der kommerziellen Freigabe.
+       Die Zahlen dieses Moduls sind eigene Konstanten (Modulgrenze: keine Importe aus server/lib/*.mjs); pruefungen/preise-intelligence-buchung.test.js
+       gleicht sie mit der Preisquelle ab und wird rot, sobald sie abweichen.
 
    ÜBERFÜHRUNG DER ALTEN EINHEITEN (IE → Credits)
    Die IE (klein 1 / mittel 3 / groß 7 nach Eingabegröße) gibt es nicht mehr. Altzähler werden beim
@@ -60,7 +62,7 @@ export const BESTAETIGUNG_AB_CREDITS = CREDITS_JE_ART.erweitert;
 export const WARNSTUFEN = tief([70, 90, 100]);
 /** C5: Zusatzpaket — vorbereitet, nicht buchbar. */
 export const ZUSATZPAKET = tief({ credits: 500, preisNettoEuro: 15, budgetErhoehungMikroEuro: 4 * MIKRO_JE_EURO,
-  status: "vorbereitet", buchbar: false, budgetErhoehungBestaetigt: false });
+  status: "vorbereitet", buchbar: false, budgetErhoehungBestaetigt: true });
 /** Überführung der Altzähler: 1 IE = 1 Credit. */
 export const IE_ZU_CREDITS = 1;
 
@@ -82,12 +84,14 @@ export function warnstufe(anteil) {
 
 /**
  * Vorabanzeige (I-3): was eine Aktion kostet und was danach bleibt. Bucht nichts.
- * @param {{ tarif: string|null, verbrauchtCredits: number, verbrauchtMikroEuro: number, credits: number, kostenMaxMikroEuro?: number }} a
+ * @param {{ tarif: string|null, grenzen?: { credits: number, budgetMikroEuro: number }|null, verbrauchtCredits: number, verbrauchtMikroEuro: number, credits: number, kostenMaxMikroEuro?: number }} a
  */
 export function vorabanzeige(a) {
   const credits = a.credits;
   const bestaetigen = credits >= BESTAETIGUNG_AB_CREDITS;
-  const tarif = tarifGueltig(a.tarif) ? TARIFE[a.tarif] : null;
+  /* `grenzen` (gebuchte Credits und Budget je Betrieb, einschließlich Zusatzpaketen; von außen aus server/lib/intelligence-buchung.mjs
+     über Limits.grenzenFuer) geht vor dem Klartarif; ohne gültigen Wert kein Tarif. */
+  const tarif = a.grenzen !== undefined && a.grenzen !== null ? a.grenzen : (tarifGueltig(a.tarif) ? TARIFE[a.tarif] : null);
   if (!tarif) {
     const lokal = credits === 0 && !(a.kostenMaxMikroEuro > 0);
     return { credits, rest: 0, restNach: 0, warnstufeNach: lokal ? 0 : 100, bestaetigen, moeglich: lokal, grund: lokal ? null : "kein_tarif" };

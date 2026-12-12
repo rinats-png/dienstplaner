@@ -65,7 +65,7 @@ was er nicht auch mit der ehrlichen Oberfläche dürfte.
 | **Selbstpflege** | Was eine beschäftigte Person an der eigenen Person ändern darf, steht als Positivliste (`SELBST_FELDER`): Erreichbarkeit, Zustellwege, Verfügbarkeit, Darstellungsvorlieben. Qualifikationen, Nachweise, Kompetenzen, Vertrag und Einschränkungen bleiben, wie die Leitung sie eingetragen hat. | `rechte.mjs` |
 | **Rollen** | Rollen serverseitig; die Rolle einer Sitzung ergibt sich aus der Person im Betrieb, nicht aus dem Code (`wirksameRolle`). Rollenwechsel nur nach Rang (`rollenvergabe.mjs`), Selbstbeförderung wird verworfen. Beschäftigten-Codes ohne Person entstehen nicht. | `rechte.mjs`, `rollenvergabe.mjs`, `einrichten.mjs` |
 | **Privilegierte Aktionen** | Zugänge sperren, Sicherungsschlüssel anlegen, Wiederherstellen, Datenraum löschen verlangen eine Anmeldung, die jünger als 20 Minuten ist (`frisch`). Betreibersitzungen laufen nach 2 h ab und werden nie im Browser gemerkt. | `daten.mjs`, `speicher.js` |
-| **Anmeldung** | Kein Kennwort, ein Zugangscode mit ~9,5·10¹⁶ Möglichkeiten. Abgelegt als HMAC-SHA256 mit Pfeffer aus der Umgebung (`CENTRIC_PFEFFER`); ohne Pfeffer als SHA-256 (Übergang). Zeitkonstanter Vergleich, gleichlange Antwortzeit für falsche Codes, keine Kontenauflistung. | `codes.mjs`, `daten.mjs` |
+| **Anmeldung** | Kein Kennwort, ein Zugangscode mit ~9,5·10¹⁶ Möglichkeiten. Abgelegt als HMAC-SHA256 mit Pfeffer aus der Umgebung (`CENTRIC_PFEFFER`); in der Auslieferung (`NODE_ENV=production`) startet der Server ohne Pfeffer nicht (ABN-C1); der ungesalzene SHA-256-Weg bleibt nur Entwicklung und Test. Zeitkonstanter Vergleich, gleichlange Antwortzeit für falsche Codes, keine Kontenauflistung. | `codes.mjs`, `daten.mjs` |
 | **Brute Force** | Bremse in drei Dimensionen (Herkunft, Zielbetrieb, Gesamt) mit steigender Sperre; optional atomar über Redis (`REDIS_REST_URL`). Anmelden 8/5 min (Fehlversuche; gelungene Anmeldungen werden bei Ziel und Gesamt zurückgenommen, WP-47), Einrichten 5/10 min, Selbststart 3/h. Lastgrenzen für ehrliche Spitzen: Stempeln 10/min je Person und Raumdeckel nach Betriebsgröße, gelungene Anmeldungen 1000/5 min je Betrieb — jede Abweisung mit `Retry-After`. | `schutz.mjs` |
 | **Sitzungen** | Zufälliges 256-Bit-Merkmal, nur der Hash liegt im Speicher. 12 h absolut, 30 min Untätigkeit, Betreiber 2 h. Abmelden löscht serverseitig; Sperren eines Zugangs beendet dessen Sitzungen. Merkmal im `sessionStorage`, nur auf Wunsch im `localStorage` (nie für Betreiber). | `daten.mjs`, `speicher.js` |
 | **Datenablage** | Dateien unter `/data` im Container (Bind-Mount, Rechte 700, Dateien 600), nur über die Funktionen erreichbar, kein Port, kein Fremddienst. Kein SQL, also keine Injektion; Schlüssel werden zu Dateinamen kodiert (kein Zeichen außer `A–Z a–z 0–9 _ -` bleibt roh, kein Schlüssel verlässt sein Verzeichnis) und aus Sitzungsdaten gebaut, nie aus freiem Text (Ausnahme: Raumname des Betreibers, geprüft gegen `^[a-z0-9][a-z0-9_-]{2,79}$`). Schreiben ist atomar (Zwischendatei, fsync, umbenennen). Form des Bestands wird vor dem Schreiben geprüft (`pruefeGestalt`); Schrumpfung über 34 % löst eine Sicherung aus. | `ablage.mjs`, `bestand.mjs`, `gestalt.mjs` |
@@ -149,6 +149,27 @@ Das Cookie heißt `__Host-centric_konto` und trägt `HttpOnly`, `Secure`,
 `SameSite=Strict`, `Path=/` und keine Domain. `Secure` steht unabhängig von
 jedem Kopf: Über eine ungesicherte Verbindung ist es damit nicht nutzbar — das
 ist Absicht und setzt voraus, dass Caddy TLS beendet.
+
+## Zweiter Faktor: Anzeige und Sicherung der Einrichtungswerte (Geführte Einrichtung, Nr. 47)
+
+Die Prüfung im Server ist unverändert: Das Geheimnis und die zehn Wiederherstellungscodes liefert er je Einrichtung genau einmal.
+Die Oberfläche (`src/komponenten/faktor-assistent.jsx`) hat dafür bewusst mehr Wege als die reine Anzeige:
+
+- **QR-Code.** Er entsteht im Browser (`src/lib/qr.js`), ohne Dienst im Netz; die Adresse mit dem Geheimnis wird nicht gesendet,
+  gespeichert oder protokolliert.
+- **Schlüssel kopieren.** Der Kopierknopf legt das Geheimnis in die Zwischenablage des Geräts, damit die Einrichtung auf demselben
+  Smartphone ohne Abtippen geht. Wer die Zwischenablage lesen kann (andere Apps, Zwischenablageverlauf des Systems), sieht es dort;
+  die Anwendung löscht sie nicht und weist darauf hin.
+- **Wiederherstellungscodes: Textdatei und „Alle kopieren“.** Das ist eine Lockerung der reinen Anzeige, damit sich die Codes
+  ausdrucken oder in einem Passwortverwalter ablegen lassen. Die Datei landet im Download-Ordner des Geräts, die Kopie in der
+  Zwischenablage; beides liegt danach außerhalb der Anwendung, das Löschen obliegt der Person (die Oberfläche sagt es).
+  Die Anwendung selbst hält die Codes nur, bis die Person den Haken „abgelegt“ gesetzt und „Weiter“ gewählt hat; danach sind sie aus
+  dem Zustand der Seite entfernt (geprüft in `pruefungen/faktor-assistent-ablauf.test.js`). Eine zweite Anzeige gibt es weiterhin nicht.
+- **Uhrzeitprüfung.** Der Knopf „Uhr dieses Geräts prüfen“ ruft `GET /api/account/sitzung` ohne Cookie auf und liest nur den Kopf
+  `Date`. Der Aufruf zählt in der Bremse `konto-sitzung` mit.
+
+Offen bleibt, was die Anwendung nicht beherrscht: Verhalten von Browser, Betriebssystem und Authenticator-Apps im Umgang mit Zwischenablage
+und Dateien. Die Oberfläche verspricht dazu nichts.
 
 ## Verbleibende Risiken
 

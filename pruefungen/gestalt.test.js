@@ -54,7 +54,10 @@ describe("Keine externen Ressourcen", () => {
       /* Regelmodule nennen ihre Rechtsquellen im Kopfkommentar */
       "src/fahrzeit.js", "src/ppprl.js", "src/ppugv.js",
       /* Regelregister: `quellenURL` je Regel (amtliche Fundstelle, reine Datenangabe, wird nie geladen) */
-      "src/regelregister.js"];
+      "src/regelregister.js",
+      /* Geführte 2FA-Einrichtung: offizielle Bezugsquellen der Authenticator-Apps (Play Store, App Store) als reine Verweise,
+         die nur ein Klick öffnet; die Anwendung lädt nichts davon (pruefungen/faktor-assistent-inhalt.test.js). */
+      "src/lib/faktor-assistent.js"];
     const funde = [];
     for (const p of QUELLEN) {
       if (ERLAUBT_DATEI.includes(rel(p))) continue;

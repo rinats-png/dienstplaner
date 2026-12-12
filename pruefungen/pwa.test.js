@@ -177,7 +177,7 @@ async function dienstarbeiter({ netz }) {
     let p = null;
     const headers = new Headers(kennung ? { authorization: `Bearer ${kennung}` } : {});
     hoerer.fetch({ request: { method, url: `https://beispiel.invalid${pfad}`, mode, headers },
-      respondWith: (x) => { p = Promise.resolve(x); p.catch(() => {}); } });
+      waitUntil: () => {}, respondWith: (x) => { p = Promise.resolve(x); p.catch(() => {}); } });
     return p;
   };
   const nachricht = async (art) => { let w = null;

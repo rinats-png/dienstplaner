@@ -35,6 +35,7 @@ import { erzeugeAblauf } from "../src/lib/import-ablauf.js";
 import { erzeugeAttrappe } from "./hilfen/import-schnittstelle-attrappe.mjs";
 import { demobestand } from "../src/lib/fachlogik.js";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, sha256 } from "./v4-radiusstufen.mjs";
+import { ohneFrage1212 } from "./frage-1212-nachtrag.mjs";   // Rückfrage nach abgeschlossenem Import (Kommentar dort)
 import { neuW107, ohneNeuW107, befundeNeuW107 } from "./w107-nachtrag.mjs";   // W107: Zuordnung nach dem ersten Navigationsweg
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -100,7 +101,31 @@ const FRIST_W188 = { datei: "src/ansichten/import-datei.jsx", zeilen: [], ersetz
     pruefungen/anw-desktop-befunde.test.js. */
 const VORSCHAU_ANW = { datei: "src/ansichten/import-datei.jsx", zeilen: [
   '            <div style={{ color: C.dim }}>Eintritt: {wert(n.eintrittAnzeige)} · Wochenstunden: {wert(n.wochenstunden).replace(".", ",")}{n.wochenstundenVorgabe ? " (Vorgabe des Betriebs)" : ""} · Funktion: {wert(n.funktion)}{n.funktionVorgabe ? " (Vorgabe)" : ""}</div>'] };
-const ABWEICHUNGEN = [EINHAENGUNG, DATEI_HINWEISE, LANDEPUNKT_W5, FRIST_W188, VORSCHAU_ANW];
+/* Zwischenabnahme 2026-12-11 (B-1, Anrede Du-Form, D-25): ein Satz im Hinweistext; gleiche Zeilenzahl, weder Radius noch Farbe. */
+const ANREDE_1112 = { datei: "src/ansichten/import-datei.jsx", zeilen: [], ersetzt: [[
+  "Nichts wird übernommen, bevor du die Vorschau ausdrücklich bestätigt hast.",
+  "Nichts wird übernommen, bevor Sie die Vorschau ausdrücklich bestätigt haben."]] };
+/* Störungsprüfung Stammdaten 12.12.2026 (pruefungen/stoerung-stammdaten.test.js): Eine laufende Übernahme lässt sich nicht
+   abbrechen — die Fußzeile sagt das und sperrt den Knopf; nach Übernahme oder offenem Ausgang lädt das Schließen neu.
+   Weder Radius noch Farbe noch Inline-Stil. */
+const FUSS_1212 = { datei: "src/ansichten/import-datei.jsx", zeilen: [], ersetzt: [
+  [[
+    "/** Fußzeile der Importblätter. Eine laufende Übernahme lässt sich nicht abbrechen — dann wird das auch nicht angeboten. */",
+    "export function ImportFuss({ z, onSchliessen }) {",
+    "  if (z.schritt === \"fertig\") return null;",
+    "  return (<>",
+    "    {z.uebernimmt && <p role=\"status\">Die Übernahme läuft auf dem Server und lässt sich nicht mehr abbrechen. Bitte auf das Ergebnis warten.</p>}",
+    "    <p><Btn kind=\"quiet\" disabled={!!z.uebernimmt} onClick={onSchliessen}>",
+    "      {z.ausgangOffen && !z.uebernimmt ? \"Schließen und Stand neu laden\" : \"Abbrechen\"}</Btn></p>",
+    "  </>);",
+    "}",
+    "",
+    "/** Blatt mit Ablauf."].join("\n"), "/** Blatt mit Ablauf."],
+  ["const schliessen = () => { const r = a.beenden(); if (!r.zu) return; onClose(); if (r.neuLaden && nachUebernahme) nachUebernahme(); };",
+    "const schliessen = () => { a.verwerfen(); onClose(); };"],
+  ["      <ImportFuss z={z} onSchliessen={schliessen} />",
+    '      {z.schritt !== "fertig" && <div style={{ display: "flex", justifyContent: "flex-start", marginTop: 16 }}>\n        <Btn kind="quiet" onClick={schliessen}>Abbrechen</Btn></div>}']] };
+const ABWEICHUNGEN = [EINHAENGUNG, DATEI_HINWEISE, LANDEPUNKT_W5, FRIST_W188, VORSCHAU_ANW, ANREDE_1112, FUSS_1212];
 
 /** Begründete Ausnahmen (V4-3d): rote Tönungen ohne Token, das Kontrast UND Fehlertönung hält. */
 const AUSNAHMEN = [
@@ -119,7 +144,7 @@ const r3 = (x) => Math.round(x * 1000) / 1000;
 function rueckgerechnet(datei) {
   const stellen = IMPORT_ZUORDNUNG[datei];
   let i = 0;
-  let t = lies(datei).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  let t = ohneFrage1212(datei, lies(datei)).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     const s = stellen[i++];
     if (!s || s.stufe !== stufe) return m;          // fällt unten über die Prüfsumme auf
     return `borderRadius: ${s.alt}`;

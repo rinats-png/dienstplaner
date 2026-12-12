@@ -117,8 +117,7 @@ export function Ablaufdiagramm({ sitz, gehZu, kompakt }) {
                 style={{ minWidth: kompakt ? 132 : 168, padding: kompakt ? "12px 13px" : "15px 16px",
                   borderRadius: "var(--v4-r-gross)", cursor: "pointer", position: "relative",
                   background: st.ok ? C.okLight : aktuell ? `${f}12` : C.bg,
-                  outline: offen === st.id ? `2px solid ${C.accent}` : aktuell ? `2px solid ${f}` : "none",
-                  opacity: st.mein ? 1 : .62 }}>
+                  outline: offen === st.id ? `2px solid ${C.accent}` : aktuell ? `2px solid ${f}` : "none" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 7 }}>
                   <span style={{ width: 20, height: 20, borderRadius: "var(--v4-r-pille)", flexShrink: 0, display: "flex",
                     alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700, ...NUM,
@@ -233,9 +232,9 @@ export const EINFUEHRUNG = {
     { titel: "Willkommen bei CENTRIC", ziel: null,
       text: "Hier findest du deinen Dienstplan, stempelst ein und stellst Anträge. Der Rundgang dauert eine Minute." },
     { titel: "Heute", ziel: null,
-      text: "Der Startbildschirm zeigt deinen Dienst des Tages mit einem großen Knopf zum Ein- und Ausstempeln. Beim Stempeln wird einmalig der Standort geprüft — gespeichert werden Ergebnis, grob gerundete Entfernung, Messgenauigkeit und Prüfort, keine Koordinate und kein Verlauf." },
+      text: "Der Startbildschirm zeigt deinen Dienst des Tages mit einem großen Knopf zum Ein- und Ausstempeln. Ist die Standortprüfung eingeschaltet, wird beim Stempeln einmalig der Standort geprüft — gespeichert werden Ergebnis, grob gerundete Entfernung, Messgenauigkeit und Prüfort, keine Koordinate und kein Verlauf." },
     { titel: "Mein Plan", ziel: null,
-      text: "Kommende Dienste als Liste oder Monatsansicht. Ein Tipp auf einen Tag öffnet die Möglichkeiten: Tausch suchen, frei beantragen oder einen Wunsch hinterlegen." },
+      text: "Kommende Dienste als Liste, Woche oder Monat. Ein Tipp auf einen Tag öffnet die Möglichkeiten: Tausch suchen, frei beantragen oder einen Wunsch hinterlegen." },
     { titel: "Anliegen", ziel: null,
       text: "Anträge, Krankmeldung, Tauschbörse und dein Stundenkonto. In der Tauschbörse stehen offene Gesuche aller — wer einspringen kann, meldet sich mit einem Tipp." },
     { titel: "Mehr", ziel: null,
@@ -351,8 +350,7 @@ export function Ablaufansicht({ sitz, akt, gehZu }) {
         <CardHead right={<Lab>Antippen für Erklärungen</Lab>}>Alle Stationen im Einzelnen</CardHead>
         {stationen.map((st, i) => (
           <div key={st.id} style={{ padding: "18px 22px",
-            borderBottom: i < stationen.length - 1 ? `1px solid ${C.lineSoft}` : "none",
-            opacity: st.mein ? 1 : .68 }}>
+            borderBottom: i < stationen.length - 1 ? `1px solid ${C.lineSoft}` : "none" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 13, flexWrap: "wrap", marginBottom: 9 }}>
               <span style={{ width: 24, height: 24, borderRadius: "var(--v4-r-pille)", flexShrink: 0, display: "flex",
                 alignItems: "center", justifyContent: "center", fontSize: 11.5, fontWeight: 700, ...NUM,
