@@ -240,6 +240,34 @@ const ohneAnwNachtrag = (datei, t) => {
   return teile.join(ANW_MAILSATZ[1]);
 };
 
+/** Zwischenabnahme C-3 (11.12.2026, cca3cc55): Die Anmeldeseite hat ein main-Element (<main> statt <div> um den Inhalt). Nur der Tag;
+ *  die Rückrechnung setzt öffnendes und schließendes Tag je genau einmal zurück. Prüfung: pruefungen/zwischenabnahme-nachbesserung.test.js. */
+const C3_LANDMARKE = [
+  ['<main style={{ width: "min(680px, 100%)", margin: "0 auto" }}>', '<div style={{ width: "min(680px, 100%)", margin: "0 auto" }}>'],
+  ["        {fuss}\n      </main>\n", "        {fuss}\n      </div>\n"],
+];
+const ohneC3Landmarke = (datei, t) => {
+  if (datei !== "src/main.jsx") return t;
+  return C3_LANDMARKE.reduce((x, [neu, alt]) => {
+    if (x.split(neu).length !== 2) throw new Error("C-3-Nachtrag in main.jsx nicht genau einmal: " + neu.slice(0, 60));
+    return x.replace(neu, () => alt);
+  }, t);
+};
+
+/** Zwischenabnahme (11.12.2026, fa4c2d4e, axe scrollable-region-focusable): blätterbare Tabellen und Textblöcke der Rechtstexte sind per
+ *  Tastatur erreichbar. Nur Attribute; die Rückrechnung entfernt sie je genau einmal. */
+const BLAETTERBAR = [
+  ' role="region" aria-label="Tabelle, seitlich blätterbar" tabIndex={0}',
+  ' role="region" aria-label="Textblock, seitlich blätterbar" tabIndex={0}',
+];
+const ohneBlaetterbar = (datei, t) => {
+  if (datei !== "src/rechtstexte.jsx") return t;
+  return BLAETTERBAR.reduce((x, neu) => {
+    if (x.split(neu).length !== 2) throw new Error("Blätterbar-Nachtrag in rechtstexte.jsx nicht genau einmal: " + neu.trim());
+    return x.replace(neu, "");
+  }, t);
+};
+
 /** Heutiger Quelltext einer Datei mit den alten Werten der Tabellen zurückgesetzt. Der Hinweis der Rollenwahl
  *  (anmeldung.jsx, vorher "0 8px 8px 0") trägt die Stufe in den zwei Langformen der rechten Ecken: Die Kurzform
  *  "0 var(…) var(…) 0" begänne nicht mit var( und zählte im Inventar weiter als Literal (RE_FORM_LITERAL). */
@@ -247,7 +275,7 @@ const RE_STUFE = /borderTopRightRadius: "var\(--v4-r-([a-z]+)\)", borderBottomRi
 function rueckgerechnet(datei, tabelle = EINSTIEG_ZUORDNUNG, farben = FARB_ZUORDNUNG) {
   const stellen = tabelle[datei] || [];
   let i = 0;
-  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, lies(datei)))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
+  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, lies(datei)))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
     if (oben) {
       const a = stellen[i++], b = stellen[i++];
       return a && b && a.stufe === oben && b.stufe === unten ? `borderRadius: "0 ${a.alt}px ${b.alt}px 0"` : m;
