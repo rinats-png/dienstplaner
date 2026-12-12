@@ -149,6 +149,17 @@ describe("WP-48-GB: je Arbeiter ein eigener Raum (e2e/umgebung.mjs arbeiterRaumW
     expect(arbeiterRaumWaehlen(ohne)).toBeNull();
     expect(ohne[ZUGAENGE_VAR]).toBe("R0");
   });
+  it("Import-Betreiber: je Arbeiter der eigene; die Import- und Selbstauskunft-Specs nutzen nicht den allgemeinen (Bremse „zugaenge“)", async () => {
+    const { arbeiterRaumWaehlen, BETREIBER_IMPORT_VAR, RAEUME_VAR } = await import("../e2e/umgebung.mjs");
+    const u = { [RAEUME_VAR]: "2", TEST_PARALLEL_INDEX: "1", [BETREIBER_IMPORT_VAR]: "I0", [`${BETREIBER_IMPORT_VAR}_1`]: "I1" };
+    arbeiterRaumWaehlen(u);
+    expect(u[BETREIBER_IMPORT_VAR]).toBe("I1");
+    for (const spec of ["import-datei", "import-datei-breite", "import-schichtzyklus", "selbstauskunft-freigabe"]) {
+      const text = readFileSync(new URL(`../e2e/${spec}.spec.mjs`, import.meta.url), "utf8");
+      expect(text, spec).toContain("BETREIBER_IMPORT_VAR");
+      expect(text, spec).not.toMatch(/\bBETREIBER_VAR\b/);
+    }
+  });
   it("Import-Seiteneffekt (Review #476, Auflage 1): im Testprozess mit TEST_PARALLEL_INDEX=1 gilt nach dem Import Raum 1", async () => {
     /* Eigener Kindprozess mit der Umgebung eines Playwright-Arbeiters: Ohne den Aufruf arbeiterRaumWaehlen() beim Import
        blieben die ungesuffixten Variablen (global-setup.mjs: Raum 0) stehen, und alle Arbeiter schrieben still wieder in

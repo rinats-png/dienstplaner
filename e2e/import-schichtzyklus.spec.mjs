@@ -16,7 +16,7 @@
      E0–E8c, T1  Fehlerzustände des Dialogs im Browser (IMPORT-RESTLISTE-2026-12.md O-4), im selben Betrieb, siehe Kommentar ab „A2: Fehlerzustände“.
    Nur Projekt 1024x768 (schreibt Daten). zeit-ok: Prüfzeitraum relativ zu „heute“ (Berlin), Laufkennung nur als eindeutiger Raumname. */
 import { test, expect, geheZu, schreibvorgaengeVerfolgen, axePruefen, zugangscode } from "./hilfen.mjs";
-import { BASIS, BETREIBER_VAR } from "./umgebung.mjs";
+import { BASIS, BETREIBER_IMPORT_VAR } from "./umgebung.mjs";
 import { abnahmeHeute } from "./zeitbasis.mjs";                       // Berliner Betriebstag nach der gemeinsamen Zeitbasis (Uhr des Testservers)
 import { mappe } from "../pruefungen/import-parser-hilfen.mjs";
 
@@ -72,7 +72,7 @@ const C = {};
 test.describe.serial("Import Schichtzyklus (A2): echter Server, Faden, Übernahme, Sichtbarkeit in der Pflege", () => {
   test.beforeAll(async ({}, testInfo) => {
     if (testInfo.project.name !== PROJEKT) return;
-    const bcode = process.env[BETREIBER_VAR];
+    const bcode = process.env[BETREIBER_IMPORT_VAR];
     if (!bcode) throw new Error("Kein Betreibercode (global-setup.mjs gelaufen?)");
     const bt = await anmeldenApi(bcode);
     const raum = `schicht-e2e-${Date.now().toString(36)}`;     // zeit-ok: nur eindeutiger Raumname je Lauf

@@ -18,7 +18,7 @@
    Schreibt Daten; je Projekt eigener Betrieb, deshalb keine Abhängigkeit zwischen den Projekten. zeit-ok: Laufkennung nur als
    eindeutiger Raumname. */
 import { test, expect, geheZu, schreibvorgaengeVerfolgen, axePruefen, anmeldenMitCode as anmelden } from "./hilfen.mjs";
-import { BASIS, BETREIBER_VAR } from "./umgebung.mjs";
+import { BASIS, BETREIBER_IMPORT_VAR } from "./umgebung.mjs";
 import { abnahmeHeute } from "./zeitbasis.mjs";
 import { tagePlus } from "../server/lib/zeiterfassung.mjs";
 
@@ -66,7 +66,7 @@ test.describe.serial("WP-15 Selbstauskunft im Browser: Antrag, Abweichung, Freig
 
   test.beforeAll(async ({}, testInfo) => {
     if (![TELEFON, DESKTOP].includes(projekt(testInfo))) return;
-    const bcode = process.env[BETREIBER_VAR];
+    const bcode = process.env[BETREIBER_IMPORT_VAR];
     if (!bcode) throw new Error("Kein Betreibercode (global-setup.mjs gelaufen?)");
     const bt = await anmeldenApi(bcode);
     const raum = `sa-e2e-${projekt(testInfo).replace(/\D/g, "")}-${Date.now().toString(36)}`;     // zeit-ok: nur eindeutiger Raumname je Lauf

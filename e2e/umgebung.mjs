@@ -44,6 +44,11 @@ export const ZUGAENGE_VAR = "CENTRIC_E2E_ZUGAENGE";
  *  nie ausgegeben). */
 export const BETREIBER_VAR = "CENTRIC_E2E_BETREIBER";
 
+/** Zweiter synthetischer Betreiber je Arbeiter-Raum, für die Import-Specs (import-datei, import-datei-breite, import-schichtzyklus)
+ *  und selbstauskunft-freigabe. Die Serverbremse „zugaenge“ zählt 10 Aufrufe je 600 s und Betreiberraum; mit nur einem Betreiber
+ *  liefen diese Specs in 429, sobald ein Arbeiter sie nach den übrigen abarbeitete (CI 12.12.2026). Die Bremse bleibt unverändert. */
+export const BETREIBER_IMPORT_VAR = "CENTRIC_E2E_BETREIBER_IMPORT";
+
 /** W238: eigener synthetischer Betreiber für die Specs, die je Lauf zwei Betriebe anlegen (abnahme-a-ablauf,
  *  lokale-abnahme-luecken), auf einem eigenen Testserver mit eigenem Datenordner. Die Serverbremse „zugaenge“ zählt je
  *  Betreiberraum (10 je 600 s) UND serverweit (40 je 600 s, alle Betreiber zusammen). Den serverweiten Zähler teilten
@@ -68,7 +73,7 @@ export const RAEUME_HOECHSTENS = 4;
 export function arbeiterRaumWaehlen(umgebung = process.env) {
   const index = umgebung.TEST_PARALLEL_INDEX;
   if (index === undefined || index === "" || umgebung[RAEUME_VAR] === undefined) return null;
-  for (const v of [ZUGAENGE_VAR, BETREIBER_VAR]) {
+  for (const v of [ZUGAENGE_VAR, BETREIBER_VAR, BETREIBER_IMPORT_VAR]) {
     const eigen = umgebung[`${v}_${index}`];
     if (eigen) umgebung[v] = eigen; else delete umgebung[v];
   }
