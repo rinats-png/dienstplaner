@@ -249,6 +249,8 @@ button.uv-zelle{cursor:pointer;}
 .uv-za-band{position:absolute; height:40px; margin-top:2px; border:0; border-radius:var(--v4-r-mittel); padding:0 10px;
   background:color-mix(in srgb, var(--f) 18%, var(--st-kachel)); font-family:inherit; font-size:12.5px; font-weight:600;
   text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer;}
+.uv-za-ohne{position:absolute; left:0; bottom:0; max-width:100%; display:flex; gap:4px; overflow-x:auto;}
+.uv-za-ohne .uv-za-band{position:static; flex:none; margin-bottom:2px;}
 .uv-za-band.weiter{background:color-mix(in srgb, var(--f) 12%, var(--st-kachel)); border:1px dashed color-mix(in srgb, var(--f) 60%, transparent);}
 .uv-za-band.rot{background:var(--uv-rot-h); color:var(--uv-rot) !important; box-shadow:inset 0 0 0 1.5px var(--uv-rot);}
 .uv-za-band.warn{box-shadow:inset 0 0 0 1.5px var(--uv-warn);}

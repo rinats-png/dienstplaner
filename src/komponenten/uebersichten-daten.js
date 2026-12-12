@@ -193,6 +193,8 @@ export const handbuchStand = (kapitel, gelesen) => (kapitel || []).map((k, i) =>
 export const bandText = (s) => (s.bedarfOffen ? besetztText(s) : !s.soll && !s.anzahl ? "kein Bedarf" : s.anzahl >= s.soll ? `${s.anzahl} Pers.`
   : s.anzahl === 0 ? "offen" : `${s.anzahl}/${s.soll} offen`);
 
+const bandTon = (s) => (s.status === "danger" ? "rot" : s.status === "warn" ? "warn" : "");
+
 /** Zeilen der Woche: spuren [{d, b: tagesband}] und das Band des Vortags (für Nachtdienste über Mitternacht).
  *  Je Tag Teile innerhalb 0–1440 Minuten mit Lage (überlappende Dienste untereinander). */
 /** E-5, Tag senkrecht: der Tag mit den Nachtdiensten des Vortags oben (0 Uhr bis Ende, `fortsetzung`), nach Beginn sortiert. */
@@ -214,7 +216,7 @@ export function wochenBand(spuren, vorher) {
     const vortag = i === 0 ? (vorher || []) : spuren[i - 1].b;
     const roh = [
       ...vortag.filter((s) => s.ueberNacht).map((s) => ({ s, von: 0, bis: s.bis - 1440, fortsetzung: true })),
-      ...b.map((s) => ({ s, von: s.von, bis: Math.min(1440, s.bis), fortsetzung: false })),
+      ...b.filter((s) => !s.ohneUhrzeit).map((s) => ({ s, von: s.von, bis: Math.min(1440, s.bis), fortsetzung: false })),
     ].filter((t) => t.bis > t.von).sort((a, c) => a.von - c.von);
     const lagen = [];
     const teile = roh.map((t) => {
@@ -223,9 +225,11 @@ export function wochenBand(spuren, vorher) {
       (lagen[l] = lagen[l] || []).push(t);
       return { key: `${t.s.da.id}${t.fortsetzung ? "-v" : ""}`, da: t.s.da, von: t.von, bis: t.bis, lage: l,
         fortsetzung: t.fortsetzung, text: t.fortsetzung ? "" : bandText(t.s),
-        ton: t.s.status === "danger" ? "rot" : t.s.status === "warn" ? "warn" : "", status: t.s.status };
+        ton: bandTon(t.s), status: t.s.status };
     });
-    return { datum: d, teile, lagen: Math.max(1, lagen.length) };
+    /* Ohne Uhrzeit kein Platz auf der Stundenachse: eigene Reihe unter den Bändern. */
+    const ohne = b.filter((s) => s.ohneUhrzeit).map((s) => ({ key: s.da.id, da: s.da, text: bandText(s), ton: bandTon(s), status: s.status }));
+    return ohne.length ? { datum: d, teile, lagen: lagen.length, ohne } : { datum: d, teile, lagen: Math.max(1, lagen.length) };
   });
 }
 

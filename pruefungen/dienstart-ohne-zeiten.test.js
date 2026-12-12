@@ -5,6 +5,13 @@ import { dienstartenFehler } from "../server/lib/gestalt.mjs";
 import { schutzEinsatz, dauer, nachtAnteil, ZEITEN_FEHLEN_TEXT } from "../server/lib/schutzpruefung.mjs";
 import { ruhezeitStunden, brutto } from "../server/lib/regelwerk.mjs";
 import { selbstEintragPruefen } from "../server/lib/selbstplanung-sperre.mjs";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { kalenderDatei } from "../src/lib/kalenderdatei.js";
+import { feedTermine } from "../server/lib/kalenderfeed.mjs";
+import { baueICS } from "../server/funktionen/kalender.mjs";
+import { wochenBand } from "../src/komponenten/uebersichten-daten.js";
+import { ZeitachseWoche } from "../src/komponenten/uebersichten-3.jsx";
 
 const MO = "2027-03-01", DI = "2027-03-02", SO = "2027-03-07";
 const person = (x = {}) => ({ id: "p1", vorname: "A", nachname: "B", status: "aktiv", eintritt: "2020-01-01", geburtsdatum: "1990-01-01", ...x });
@@ -52,4 +59,35 @@ describe("Dienstart ohne Uhrzeiten", () => {
     expect(e.hinweise).toContain(ZEITEN_FEHLEN_TEXT);
     expect(e.hinweise.join()).not.toMatch(/Ruhezeit (nach|vor)/);
   });
+});
+
+/* Zeitachse und Kalenderexport: „ohne Uhrzeit“ bzw. Ganztagstermin statt 00:00–24:00. */
+const TAG = "2026-12-08";
+const kalenderPerson = { id: "p1", vorname: "A", nachname: "B", status: "aktiv", eintritt: "2020-01-01" };
+const stempel = new Date(Date.UTC(2026, 11, 1));
+
+describe("Dienstart ohne Uhrzeiten: Anzeige", () => {
+  for (const [wort, zeiten] of [["fehlend", {}], ["null", { start: null, ende: null }], ["leer", { start: "", ende: "" }]]) {
+    const da = { id: "O", name: "Bereitschaft", kurz: "B", farbe: "#336699", ...zeiten };
+    const m = { name: "Haus", personen: [kalenderPerson], dienstarten: [da], einstellungen: {}, abweichungen: { [`p1|${TAG}`]: "O" },
+      abwesenheiten: [], zyklus: { tage: [] }, anker: TAG, einheiten: [] };
+
+    it(`${wort}: Download und Serverfeed tragen einen Ganztagstermin ohne Uhrzeit`, () => {
+      for (const ics of [kalenderDatei(m, kalenderPerson, [TAG], { stempel }), baueICS("Haus", feedTermine(m, "p1", TAG, 0), stempel)]) {
+        const termin = ics.slice(ics.indexOf("BEGIN:VEVENT"), ics.indexOf("END:VEVENT"));
+        expect(termin).toContain("DTSTART;VALUE=DATE:20261208");
+        expect(termin).toContain("DTEND;VALUE=DATE:20261209");
+        expect(termin).toContain("SUMMARY:Bereitschaft (ohne Uhrzeit)");
+        expect(termin).not.toMatch(/DT(START|END)[^\r\n]*T\d{6}/);
+      }
+    });
+
+    it(`${wort}: die Woche zeigt kein Band auf der Stundenachse`, () => {
+      const zeilen = wochenBand([{ d: TAG, b: [{ da, von: 0, bis: 1440, ohneUhrzeit: true, anzahl: 1, soll: 1, status: "ok" }] }], []);
+      expect(zeilen[0].teile).toEqual([]);
+      const html = renderToStaticMarkup(h(ZeitachseWoche, { zeilen, heuteD: TAG, jetztMin: null, oeffneTag() {} }));
+      expect(html).toContain("Bereitschaft · ohne Uhrzeit · 1 Pers.");
+      expect(html.split("</style>").pop()).not.toMatch(/undefined|null–|width:/);
+    });
+  }
 });
