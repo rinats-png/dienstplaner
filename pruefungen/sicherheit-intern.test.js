@@ -275,9 +275,9 @@ describe("SI-02 CSV-Exporte gegen Formel-Injection", () => {
     expect(b).toMatch(/csvText\(e \? e\.name : ""\)/);
   });
   it("DATEV-CSV: Textfelder über csvText", () => {
-    const b = block("function datevCSV(", 1200);
+    const b = block("function datevCSV(", 1600);
     expect(b).toMatch(/csvText\(x\.nachname\)/);
-    expect(b).toMatch(/csvText\(x\.bezeichnung\)/);
+    expect(b).toMatch(/csvText\(marke \+ x\.bezeichnung\)/);
   });
   it("Tabellen-CSV (Datenmitnahme): Text über csvText, Zahlen über csvFeld", () => {
     const b = block("function tabelleCSV(", 700);

@@ -310,7 +310,7 @@ describe("6. Oberfläche", () => {
   });
   it("Der Hinweis fehlt in der CSV-Datei, steht aber in der Rückfrage vor dem Download (immer) und in der Ersatzanzeige", async () => {
     const q = await lies("src/app/aktionen/stammdaten.js");
-    const d = q.slice(q.indexOf("exportDATEV: (ym) => {"), q.indexOf("exportLohnBlatt: (ym) => {"));
+    const d = q.slice(q.indexOf("exportDATEV: (ym, wahl) => {"), q.indexOf("exportLohnBlatt: (ym) => {"));
     /* Die Rückfrage entsteht immer (nicht nur bei einer Prüfwarnung) und beginnt mit dem Hinweis. */
     expect(d).toMatch(/const warnung = `\$\{ZUSCHLAGSBASIS_HINWEIS\}[^`]*\$\{roh \|\| "Jetzt ausgeben\?"\}`;/);
     expect(d).not.toMatch(/if \(warnung && !window\.confirm/);
@@ -329,7 +329,7 @@ describe("6. Oberfläche", () => {
     const plan = await lies("src/app/aktionen/plan.js");
     expect(plan).toMatch(/lohnexportBestaetigen: async/);
     expect(plan).toMatch(/monatKorrektur: async/);
-    expect(await lies("src/app/aktionen/stammdaten.js")).toMatch(/exportDATEV: \(ym\) => \{/);
+    expect(await lies("src/app/aktionen/stammdaten.js")).toMatch(/exportDATEV: \(ym, wahl\) => \{/);
   });
   it("Monatsplan: die Planvorschlag-Fläche nur mit PLANER_AN; Anheftungen und Verteilung bleiben (Kernwirkung)", async () => {
     const q = await lies("src/ansichten/monatsplan.jsx");

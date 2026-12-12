@@ -190,9 +190,11 @@ async function ablaeufeRechnen(praefix) {
       antworten,
       einstempeln: sha(n.einstempeln), erfassung: sha(n.erfassung), monatsabschluss: sha(n.monatsabschluss),
       abdruck: Object.fromEntries(monate.map((mon) => [mon, istAbdruck(n, mon)])),
-      /* Exporte offener Monate (Plan § 3.2 Teil B): Zeilen-Prüfsumme der Lohnausgabe und Datei. */
+      /* Exporte offener Monate (Plan § 3.2 Teil B): Zeilen-Prüfsumme der Lohnausgabe und Datei. Die Anker halten die
+         Rechnung des ganzen Monats fest, auch wo er nach der festen Uhr noch läuft: mit Planzeit, ohne deren Kennzeichen. */
       exporte: Object.fromEntries(monate.filter((mon) => !monatAbgeschlossen(m, mon))
-        .map((mon) => [mon, { zeilen: datevZeilenAbdruck(datevSaetze(m, mon)), datei: sha(datevCSV(m, mon)) }])),
+        .map((mon) => [mon, { zeilen: datevZeilenAbdruck(datevSaetze(m, mon, { mitPlan: true })),
+          datei: sha(datevCSV(m, mon, { mitPlan: true }).replaceAll("VORLÄUFIG mit Planzeit: ", "")) }])),
     };
   }
   return aus;

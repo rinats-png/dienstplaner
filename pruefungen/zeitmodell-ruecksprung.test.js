@@ -45,6 +45,8 @@ let wurzel, altDir, laden, B, sitzungAnlegen, NEU = {}, ALT = {}, FL, FL_ALT;
 const ROLLEN = { l1: "leitung", l2: "leitung", b1: "betriebsrat" };
 const person = (id) => ({ id, vorname: "V", nachname: id, rolle: ROLLEN[id] || "mitarbeiter", bereich: "e1", personalnummer: `P-${id}`,
   eintritt: "2020-01-01", wochenstunden: 20, zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] });
+/* Der Vergleich gilt der Rechnung des ganzen Monats; der Zwischenstand ohne Planzeit: lohnausgabe-unvollendet.test.js. */
+const GANZ = { mitPlan: true };
 const zeitAuf = (iso) => vi.setSystemTime(new Date(iso));
 let nr = 0;
 const anfrageMit = (handler) => async (pfad, { methode = "POST", rumpf, token } = {}) => {
@@ -135,7 +137,7 @@ describe.skipIf(!vorhanden)(`ZEIT-B Schritt 5: Rücksprung-Nachweis gegen das Bi
     for (const mon of ["2026-09", "2026-10"]) {
       expect(NEU.ma.lohnexportVergleich(m1, mon)?.status, `neu ${mon}`).toBe("gleich");
       expect(ALT.ma.lohnexportVergleich(m1, mon)?.status, `alt ${mon}`).toBe("gleich");
-      expect(FL_ALT.datevSaetze(m1, mon)).toEqual(FL.datevSaetze(m1, mon));                      // Lohnzeilen (Konten) gleich
+      expect(FL_ALT.datevSaetze(m1, mon, GANZ)).toEqual(FL.datevSaetze(m1, mon, GANZ));                      // Lohnzeilen (Konten) gleich
     }
 
     /* beide Richtungen: Korrektur beginnen im jeweils ANDEREN Bild (sonst 409 ABDRUCK_ABWEICHEND) */
@@ -168,7 +170,7 @@ describe.skipIf(!vorhanden)(`ZEIT-B Schritt 5: Rücksprung-Nachweis gegen das Bi
     expect(l).toMatchObject({ lesbar: true, regel: 2, start: "2026-11-01", ende: "2026-11-02" });
     expect(l.befunde).toEqual(bildMitSchreiber ? [] : [BEFUND.ZEITMODELL_ENDE_ALT]);
     for (const mon of ["2026-09", "2026-10", "2026-11"]) expect(ALT.ma.istAbdruck(m2, mon), mon).toBe(NEU.ma.istAbdruck(m2, mon));
-    expect(FL_ALT.datevSaetze(m2, "2026-11")).toEqual(FL.datevSaetze(m2, "2026-11"));
+    expect(FL_ALT.datevSaetze(m2, "2026-11", GANZ)).toEqual(FL.datevSaetze(m2, "2026-11", GANZ));
     /* der neue Stand schreibt am gemischten Datensatz nichts nach (R-S1): Korrektur durch die Leitung bleibt möglich */
     expect(m2.erfassung["g2|2026-11-01"]).toBeTruthy();
   }, 240000);

@@ -225,7 +225,7 @@ test.describe.serial("Lokale E2E-Abnahme Hauptfunktionen 2: Stempeln mit Pause, 
     /* bestätigen → CSV */
     rf.abbrechen(false);
     const [datei] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export", exact: true }).click()]);
-    expect(datei.suggestedFilename()).toBe(`zuschlaege_${YM}.csv`);
+    expect(datei.suggestedFilename()).toBe(`zuschlaege_VORLAEUFIG_mit_Planzeit_${YM}.csv`);
     const csv = (await readFile(await datei.path(), "utf8")).replace(/^\uFEFF/, "").split("\n");
     expect(csv[0].split(";").slice(0, 8)).toEqual(["Nachname", "Vorname", "Personalnummer", "Gearbeitet und geplant", "Nacht", "Sonntag", "Feiertag", "Samstag"]);
     const zeileVon = (n) => (csv.find((z) => z.startsWith(`${n};`)) || "").split(";");

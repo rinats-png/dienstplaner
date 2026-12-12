@@ -421,7 +421,7 @@ test.describe("Live-Prüfung Produktion", () => {
     const { ctx, page, beo } = await neuerKontext(browser, VIEWPORTS[0]);
     await anmeldenUI(page, Z.A.codes.leitung);
     beo.nehmen();
-    const KNOPF = /^(Export|Als CSV ausgeben|Alles herunterladen|Blatt zum Gegenlesen|CSV|Kalenderdatei|Einzeln|Sicherung herunterladen)$/;
+    const KNOPF = /^(Export|Als CSV ausgeben|Zwischenstand als CSV|Vorläufig mit Planzeiten ausgeben|Alles herunterladen|Blatt zum Gegenlesen|CSV|Kalenderdatei|Einzeln|Sicherung herunterladen)$/;
     const ziele = await navZiele(page);
     let gefunden = 0;
     for (let i = 0; i < ziele.length && gefunden < 10; i++) {
