@@ -316,6 +316,11 @@ Nummer) und zählen füreinander nicht als weitere Leitung. War die Nummer nur d
 Prüfung beider Personen (Nachweisart aus derselben Auswahl) fest, dass es verschiedene Personen sind; die Karte zeigt je
 Betrieb die verknüpften Einträge mit Stand. Wirkt nur für dieses Paar, auch wenn die gleiche Nummer erneut gespeichert
 wird; verfällt wie eine Klärung (Name, neuer Zugang eines der beiden, Zurücknahme). Niemand im Betrieb kann sie setzen.
+Ein nur über eine Personalnummer verknüpfter Eintrag einer anderen aktiven Leitung (mit Zugang) kann nicht zustimmen, hält
+die Pflicht aber aufrecht und führt nie zur Einpersonenausnahme — auch nicht nach mehreren Nummernänderungen (sonst könnte
+eine Leitung die andere mit sich verknüpfen und ohne Zustimmung einladen). Die Absage (403, `zweiteLeitung: "verknuepft"`)
+nennt die Auswege: Trennung durch den Betreiber oder, bei einem echten Doppeleintrag derselben Person, den Eintrag als
+ausgeschieden führen bzw. entfernen (bekannte, genehmigte Grenze). Ein Betrieb mit nur einem Leitungseintrag bleibt unverändert.
 Platzhalternummern (leer, nur Nullen oder Striche) verknüpfen nie. Raumlöschung entfernt Klärungen, Verknüpfungen und
 Trennungen des Raums.
 *Personalnummer und Pflicht:* Einträge mit gleicher Personalnummer gelten als dieselbe Person; diese Verknüpfung hält der

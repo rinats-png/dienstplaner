@@ -98,7 +98,7 @@ import { kontoZugangImBuch } from "./kontowiderrufbuch.mjs";
 import { kontoZugangPruefen } from "./accountanmeldung.mjs";
 import { mailNormieren, mailBrauchbar } from "./adressen.mjs";
 import { kontofaktorBenachrichtigen } from "./kontofaktor-benachrichtigung.mjs";
-import { klaerungStand, klaerungenDesBetriebs, getrenntVon } from "./identitaetsklaerung.mjs";
+import { klaerungStand, klaerungenDesBetriebs, getrenntVon, zugaengeDerPerson } from "./identitaetsklaerung.mjs";
 import { verknuepfungenMerken, verknuepfte, verknuepfteImBetrieb, personalnummerWirksam } from "./personenverknuepfung.mjs";
 import { ERSTEINRICHTUNG_ROLLEN, ersteinrichtungscodeAnlegen, ersteinrichtungscodesDesKontosWiderrufen }
   from "./zugangscode-ersteinrichtung.mjs";
@@ -282,7 +282,7 @@ async function kontoZustimmung(store, { z, k, kontoleitungen }) {
  * `hatte`: Die Person hatte schon einen Zugang mit zweitem Faktor. `noetig`: Dann gibt es auch eine weitere Leitung
  * (Code-Zugang oder E-Mail-Konto).
  * @returns {Promise<{hatte: boolean, noetig: boolean, erfuellt?: boolean, ohnePerson?: boolean, gebremst?: number,
- *   klaerung?: {eigene?: string, offen: Array<{name: string, grund: string}>}, zweiteUngeklaert?: boolean}>}
+ *   klaerung?: {eigene?: string, offen: Array<{name: string, grund: string}>}, zweiteUngeklaert?: boolean, verknuepft?: string[]}>}
  */
 async function zweiteLeitungPruefen(store, { sitzung: s, bestand, m, ziel, zweite, k, jetzt }) {
   const konten = await alleKontenStreng(store);
@@ -327,7 +327,17 @@ async function zweiteLeitungPruefen(store, { sitzung: s, bestand, m, ziel, zweit
   const kl = await kontoLeitungen(store, { raum: ziel.raum, m, eigenesKonto,
     passt: (person) => weitere(person) && !!aktivePerson(m, person, tag) });
   const kontoleitungen = kl.zustimmbar;
-  if (!leitungen.size && !kontoleitungen.size && !kl.haltend.size) return { hatte: true, noetig: false };
+  /* Andere aktive Leitungseinträge mit Zugang, die NUR über eine Personalnummer (festgehalten oder heute) mit der handelnden
+     oder der eingeladenen Person verknüpft sind: Sie können nicht zustimmen, halten die Pflicht aber aufrecht und führen nie
+     zur Einpersonenausnahme — sonst könnte eine Leitung die andere per Nummernänderung „mit sich verknüpfen“ und danach
+     ohne Zustimmung einladen. Auswege: Trennung durch den Betreiber; ein echter Doppeleintrag als ausgeschieden geführt. */
+  const verknuepftHaltend = [];
+  for (const id of new Set([...eigeneIds, ...zielIds])) {
+    if (id === eigene || id === String(ziel.person) || satz(id)?.rolle !== "leitung" || !aktivePerson(m, id, tag)) continue;
+    if ((await zugaengeDerPerson(store, { raum: ziel.raum, bestand, m, person: id, konten })).size)
+      verknuepftHaltend.push(personName(satz(id) || { id }));
+  }
+  if (!leitungen.size && !kontoleitungen.size && !kl.haltend.size && !verknuepftHaltend.length) return { hatte: true, noetig: false };
 
   const nicht = { hatte: true, noetig: true, erfuellt: false };
   /* Ohne eigene Person lässt sich nicht zeigen, dass die zweite Leitung jemand anderes ist. */
@@ -345,6 +355,9 @@ async function zweiteLeitungPruefen(store, { sitzung: s, bestand, m, ziel, zweit
   const eigenStand = await geklaert(eigene);
   const kandidaten = new Set([...[...leitungen.values()].filter((x) => !x.gesperrt && aktivePerson(m, x.person, tag))
     .map((x) => String(x.person)), ...[...kontoleitungen.values()].map((mi) => String(mi.person))]);
+  /* Kann niemand zustimmen außer verknüpften Einträgen: Klartext mit den Auswegen. */
+  if (!kandidaten.size && verknuepftHaltend.length)
+    return { ...nicht, verknuepft: verknuepftHaltend };
   const offen = [];
   let einer = false;
   for (const person of kandidaten) {
@@ -406,6 +419,14 @@ export function klaerungText(k) {
   if (k.offen && k.offen.length)
     teile.push(`Keine weitere Leitung ist geklärt — offen: ${k.offen.map((x) => `${x.name} (${x.grund.replace(/\.$/, "")})`).join(", ")}.`);
   return KLAERUNG_ANFANG + teile.join(" ") + " " + KLAERUNG_ENDE;
+}
+/** Variante A: Die einzige weitere Leitung ist nur über eine Personalnummer verknüpft. @param {string[]} namen */
+export function verknuepftText(namen) {
+  return `${ZWEITE_ANFANG}Für einen neuen muss eine weitere Leitung zustimmen. ${namen.join(", ")} `
+    + `${namen.length > 1 ? "sind" : "ist"} über eine Personalnummer (heute oder früher) mit dir oder der eingeladenen Person `
+    + "verknüpft und zählt deshalb nicht als weitere Person — die Pflicht bleibt trotzdem bestehen. Auswege: Der Betreiber "
+    + "stellt nach Prüfung fest, dass es verschiedene Personen sind; ist es ein doppelter Eintrag derselben Person, den "
+    + "Eintrag als ausgeschieden führen oder entfernen. Eine Änderung der Personalnummer hebt die Verknüpfung nicht auf.";
 }
 const ZWEITE_UNGEKLAERT = "Die Zustimmung kam von einer Leitung, deren Identität der Betreiber (noch) nicht bestätigt hat — "
   + "sie zählt deshalb nicht. Bitte eine geklärte Leitung zustimmen lassen oder den Betreiber um die Klärung bitten.";
@@ -742,6 +763,9 @@ export async function einladungAusstellen(store, { sitzung: s, bestand, personId
       catch { return nein(503, NICHT_LESBAR, "zweite leitung nicht prüfbar"); }
       if (z.gebremst) return { ...nein(429, "Zu viele Versuche. Bitte später erneut versuchen.", "zweite leitung gebremst"),
         wartet: z.gebremst };
+      if (z.noetig && !z.erfuellt && z.verknuepft)
+        return { ...nein(403, verknuepftText(z.verknuepft), "zweite leitung: nur verknuepfte eintraege"),
+          zweiteLeitung: "verknuepft" };
       if (z.noetig && !z.erfuellt && z.klaerung)
         return { ...nein(403, klaerungText(z.klaerung), "zweite leitung: identitaet ungeklaert"),
           zweiteLeitung: "klaerung", klaerung: z.klaerung };

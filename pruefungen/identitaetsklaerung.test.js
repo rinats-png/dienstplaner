@@ -481,11 +481,16 @@ describe("7. Trennung verknüpfter Einträge durch den Betreiber; Platzhalternum
   });
 
   it("ohne Trennung: festgehaltene Verknüpfung sperrt die Zustimmung trotz geänderter Nummer", async () => {
-    /* l2 zählt als dieselbe Person wie l1: keine weitere Leitung, also nur die Einpersonenausnahme — kein Vier-Augen-Weg. */
+    /* l2 kann nicht zustimmen, hält die Pflicht aber — nie Einpersonenausnahme; Klartext mit den Auswegen. */
     const r = await versuch();
-    expect(r.ok, JSON.stringify(r)).toBe(true);
-    expect(r.zweiteLeitung).toBe(false);
-    expect(r.ohneZweiteLeitung).toBe(true);
+    expect(r.ok, JSON.stringify(r)).toBe(false);
+    expect(r.zweiteLeitung).toBe("verknuepft");
+    expect(r.fehler).toContain("Betreiber");
+    expect(r.fehler).toContain("ausgeschieden");
+    const ohne = await L.einladungAusstellen(laden(), { sitzung: sitzung(R, "l1", l1.schl), bestand: await bestandVon(R),
+      personId: "p1", jetzt: () => ms });
+    expect(ohne.ok).toBe(false);
+    expect(ohne.zweiteLeitung).toBe("verknuepft");
   });
 
   it("niemand außer dem Betreiber mit Faktor und frischem Code; feste Auswahl; nur verknüpfte Paare", async () => {
@@ -541,5 +546,62 @@ describe("7. Trennung verknüpfter Einträge durch den Betreiber; Platzhalternum
     const p = await import("../server/lib/personenverknuepfung.mjs");
     for (const id of ["a", "c", "e"]) expect([...(await p.verknuepfte(laden(), R2, "m1", [id]))]).toEqual([id]);
     expect([...(await p.verknuepfte(laden(), R2, "m1", ["g"]))].sort()).toEqual(["g", "h"]);
+  });
+});
+
+describe("8. Umgehung über Nummernänderungen: verknüpfte Leitung hält die Pflicht", () => {
+  const ROH = (extra = {}) => [betrieb("m1", [person("l1", { personalnummer: "N-1" }), person("l2", { personalnummer: "N-2" }),
+    person("p1", { personalnummer: "N-P" }), person("p1alt", { personalnummer: "N-P" }), ...(extra.mehr || [])])];
+  const setze = async (R, id, neu) => {
+    const b = await bestandVon(R);
+    b.mandanten[0].personen = b.mandanten[0].personen.map((p) => (p.id === id ? { ...p, personalnummer: neu } : p));
+    await schreiben(R, b.mandanten);
+  };
+  const aufbau = async (R) => {
+    await schreiben(R, ROH());
+    const a = await zugang(R, "m1", "l1");
+    await zugang(R, "m1", "l2");
+    await zugang(R, "m1", "p1alt", { gesperrt: true });
+    return a;
+  };
+  const ohne = async (R, a) => L.einladungAusstellen(laden(), { sitzung: sitzung(R, "l1", a.schl), bestand: await bestandVon(R),
+    personId: "p1", jetzt: () => ms });
+
+  it("l1 verknüpft l2 mit sich (Nummer gleich, dann zurück, dann entfernt) — keine Einladung ohne Zustimmung", async () => {
+    const R = "ik-umgehung-1";
+    const a = await aufbau(R);
+    expect((await ohne(R, a)).ok).toBe(false);
+    await setze(R, "l2", "N-1");
+    expect((await ohne(R, a)).zweiteLeitung).toBe("verknuepft");
+    await setze(R, "l2", "N-2");
+    expect((await ohne(R, a)).zweiteLeitung).toBe("verknuepft");
+    await setze(R, "l2", "");
+    await setze(R, "l1", "");
+    const r = await ohne(R, a);
+    expect(r.ok).toBe(false);
+    expect(r.zweiteLeitung).toBe("verknuepft");
+  });
+
+  it("eingeladene Person mit l2 verknüpft (über Zwischenschritte) — ebenso keine Ausnahme", async () => {
+    const R = "ik-umgehung-2";
+    const a = await aufbau(R);
+    await setze(R, "p1", "N-2");
+    await setze(R, "p1", "N-P");
+    const r = await ohne(R, a);
+    expect(r.ok).toBe(false);
+    expect(r.zweiteLeitung).toBe("verknuepft");
+  });
+
+  it("Ausweg: verknüpfter Doppeleintrag als ausgeschieden geführt — dann Einpersonenausnahme wie bisher", async () => {
+    const R = "ik-umgehung-3";
+    const a = await aufbau(R);
+    await setze(R, "l2", "N-1");
+    const b = await bestandVon(R);
+    b.mandanten[0].personen = b.mandanten[0].personen.map((p) => (p.id === "l2" ? { ...p, status: "ausgeschieden",
+      austritt: "2026-01-01", zugehoerigkeit: [{ ab: "2020-01-01", bis: "2026-01-01", einheitId: "e1" }] } : p));
+    await schreiben(R, b.mandanten);
+    const r = await ohne(R, a);
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    expect(r.ohneZweiteLeitung).toBe(true);
   });
 });
