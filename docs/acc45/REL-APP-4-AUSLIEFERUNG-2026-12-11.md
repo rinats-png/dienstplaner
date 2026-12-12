@@ -111,3 +111,14 @@ Inhalt: Korrekturen aus den Durchsichten WP-16c (Monatsabschluss, Korrekturrevis
 
 Vorher: 167 Testdateien (3610 Tests) grün, Typprüfung und Lint ohne Fehler. Sicherung vor dem Wechsel: Snapshot `03781c6e…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
 Inhalt: Korrekturen aus den Durchsichten WP-15/16 (Regelhinweise bei geteiltem Dienst, Ruhezeit, Schutz offener Anträge) und WP-07b/14c; keine hängenden Anfragen mehr beim Laden; Personalansicht ohne Überbreite; Altplan-Prüfkarte und Anmeldebremsen-Alarm (Schalter aus).
+
+## REL-APP-4i – Auslieferung 12.12.2026 07:08 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `ede4c80c736d7e87ad25e36a4fbe5357b83541a1` |
+| Image-ID (Digest) | `sha256:083a851cc2fce249cea6c588bcd37a3372576b2eeb9ea1a20593aa1befdc7054` |
+| Skript sha256 | `10185b3e69000572136d18dc2a5051572ef957c14f950adeaed029939b60ba3e` |
+| Rückweg | `centric-dp:dfb9d971` (`sha256:78a5cd3e…`), Rückwegsatz `.vor-20261212T070808Z` |
+
+Sicherung vor dem Wechsel: Snapshot `3797c939…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: „abweichend“ am geteilten Dienst erfasst beide Abschnitte (bereits freigegebene Angaben werden nicht umgeschrieben; Nachtrag per Korrektur durch die Leitung); ZEIT-Geräteangaben und Hinweise für die Leitung (nur mit Zeitmodell 2 und Plausibilitätsschalter, beide aus).
