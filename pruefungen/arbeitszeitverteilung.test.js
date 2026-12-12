@@ -11,7 +11,7 @@
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { leererMandant } from "../src/lib/mandant-anlage.js";
-import { sollStunden, istStunden, pruefen } from "../src/lib/fachlogik.js";
+import { sollStunden, istStunden, pruefen, urlaubskonto } from "../src/lib/fachlogik.js";
 import { istEinfrieren } from "../server/lib/isteinfrieren.mjs";
 import { azvWertFehler, arbeitszeitverteilungWertFehler, azvTag, gutschriftGrundlage, AZV_UNGUELTIG_CODE, azvWochensumme }
   from "../server/lib/arbeitszeitverteilung.mjs";
@@ -64,6 +64,7 @@ describe("Gutschrift ohne Schichtfolge nach der Arbeitszeitverteilung", () => {
     const frei = betrieb({ person: { imSchichtdienst: true } });
     frei.m.zyklus = { wochen: 3, tage: new Array(21).fill("-") };
     expect(gutschriftHinweis(frei.m, frei.p, WOCHE[0])).toBe(HINWEIS_NUR_FREI);
+    expect(gutschriftHinweis(frei.m, { ...frei.p, arbeitszeitverteilung: [{ ab: "2026-01-01", tage: MOFR }] }, WOCHE[0])).toBeNull();
     const ohne = betrieb();
     expect(gutschriftHinweis(ohne.m, ohne.p, WOCHE[0])).toBe(HINWEIS_OHNE_VERTEILUNG);
     const mitAzv = betrieb({ person: { arbeitszeitverteilung: [{ ab: "2026-01-01", tage: MOFR }] } });
@@ -76,6 +77,47 @@ describe("Gutschrift ohne Schichtfolge nach der Arbeitszeitverteilung", () => {
     expect(html("leitung")).toContain("Keine Gutschrift");
     expect(html("mitarbeiter")).toBe("");
     expect(html("leitung", "frei")).toBe("");
+  });
+
+  describe("Schichtfolge nur aus freien Tagen (neuer Betrieb)", () => {
+    const eingeteilt = Object.fromEntries(["04", "05", "06", "07", "08"].map((t) => [`2026-05-${t}`, "F"]));
+    const frei = (person = {}) => {
+      const x = betrieb({ person: { imSchichtdienst: true, ...person }, abwesenheiten: [["urlaub", ...WOCHE]], abweichungen: eingeteilt });
+      x.m.zyklus = { wochen: 3, tage: new Array(21).fill("-") };
+      return x;
+    };
+    const azv = { arbeitszeitverteilung: [{ ab: "2026-01-01", tage: MOFR }] };
+    const stand = (x) => ({ ist: ist(x).gesamt, urlaub: urlaubskonto(x.m, x.p, 2026).genommen });
+
+    it("mit Verteilung gilt sie; ohne bleibt alles wie bisher; mit echter Folge ändert die Verteilung die Gutschrift nicht", () => {
+      expect(stand(frei(azv))).toEqual({ ist: 40, urlaub: 5 });
+      expect(stand(frei())).toEqual({ ist: 0, urlaub: 0 });
+      expect(ist(frei()).verteilungOffen).toBeUndefined();
+      const folge = frei(azv);
+      folge.m.zyklus = { tage: ["F", "-"] };
+      expect(gutschriftGrundlage(folge.m, folge.p, WOCHE[0])).toEqual({ folge: true });
+    });
+
+    it("vor und nach dem Stichtag schichtdienstAb gilt die Verteilung", () => {
+      const x = frei({ ...azv, schichtdienstAb: "2026-05-06" });
+      expect(stand(x)).toEqual({ ist: 40, urlaub: 5 });
+    });
+
+    it("abgeschlossene Monate ändern sich nicht: ohne oder vor der Regel abgeschlossen; mit der Regel abgeschlossen bleibt fest", () => {
+      const zu = (x) => { x.m.monatsabschluss = { [MAI]: { abgeschlossen: true } }; x.m.istEingefroren = istEinfrieren(x.m, MAI); return x; };
+      /* Ohne Verteilung abgeschlossen, danach hinterlegt. */
+      const alt = zu(frei());
+      const danach = { m: { ...alt.m, personen: [{ ...alt.p, ...azv }] }, p: { ...alt.p, ...azv } };
+      expect(stand(danach)).toEqual(stand(alt));
+      /* Vor dieser Regel abgeschlossen: Verteilung festgehalten (az), aber keine Gutschrift je Tag (gs). */
+      const vorher = zu(frei(azv));
+      for (const t of Object.values(vorher.m.istEingefroren)) if (t && typeof t === "object") { delete t.gs; if ("gg" in t) t.gg = t.ig = 0; }
+      expect(stand({ m: structuredClone(vorher.m), p: vorher.p })).toEqual({ ist: 0, urlaub: 0 });   // Kopie: ohne Zwischenspeicher des Abschlusses
+      /* Mit der Regel abgeschlossen: bleibt auch ohne Verteilung an der Person. */
+      const neu = zu(frei(azv));
+      const spaeter = { m: { ...neu.m, personen: [{ ...neu.p, arbeitszeitverteilung: null }] }, p: { ...neu.p, arbeitszeitverteilung: null } };
+      expect(stand(spaeter)).toEqual({ ist: 40, urlaub: 5 });
+    });
   });
 
   it("an Nicht-Arbeitstagen und Feiertagen keine Gutschrift (das Soll zählt Feiertage nicht)", () => {

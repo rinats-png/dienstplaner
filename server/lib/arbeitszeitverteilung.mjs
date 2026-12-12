@@ -25,7 +25,7 @@
    ========================================================================== */
 import { dow } from "./schutzpruefung.mjs";
 import { feiertag } from "./feiertage.mjs";
-import { einheitAm, landFuerEinheit, ohneSchichtfolge } from "./fachpruefung.mjs";
+import { einheitAm, landFuerEinheit, ohneSchichtfolge, schichtmodellWirkungAm, schichtmodellLageAm } from "./fachpruefung.mjs";
 
 export const AZV_FELD = "arbeitszeitverteilung";
 export const AZV_UNGUELTIG_CODE = "ARBEITSZEITVERTEILUNG_UNGUELTIG";
@@ -115,6 +115,20 @@ export function azvTag(p, d) {
   return { arbeitstag: e.tage.includes(wt), stunden: azvStunden(e, p.wochenstunden, wt) };
 }
 
+/** Folgt die Person am Tag der Folge des Betriebs und besteht diese nur aus freien Tagen? So beginnt jeder neue Betrieb
+    (leerbetrieb.mjs), der Dienste einzeln einteilt. @param {any} m @param {any} p @param {string} d */
+export function nurFreieFolge(m, p, d) {
+  const tage = m.zyklus && m.zyklus.tage;
+  if (!tage || !tage.length || tage.some((t) => t && t !== "-")) return false;
+  return !schichtmodellWirkungAm(d, m) || schichtmodellLageAm(m, p, d).quelle === "betrieb";
+}
+
+/** Zählt am Tag die Arbeitszeitverteilung statt der Schichtfolge? Ohne Folge immer; bei nur freier Folge allein dann,
+    wenn an der Person eine Verteilung gilt — ohne sie bleibt dort alles wie bisher. */
+export function verteilungStattFolge(m, p, d, eid = einheitAm(p, d)) {
+  return ohneSchichtfolge(m, p, d, eid) || (nurFreieFolge(m, p, d) && !!azvAm(p, d));
+}
+
 /**
  * Grundlage der Zeitgutschrift bezahlter Abwesenheit an einem Tag:
  *   { folge: true }              die Person folgt einer Schichtfolge — Gutschrift wie bisher nach dem Plan
@@ -125,7 +139,7 @@ export function azvTag(p, d) {
  */
 export function gutschriftGrundlage(m, p, d) {
   const eid = einheitAm(p, d);
-  if (!ohneSchichtfolge(m, p, d, eid)) return { folge: true };
+  if (!verteilungStattFolge(m, p, d, eid)) return { folge: true };
   const t = azvTag(p, d);
   if (!t || t.stunden === null) return { offen: true };
   if (!t.arbeitstag || feiertag(d, landFuerEinheit(m, eid))) return { stunden: 0 };
