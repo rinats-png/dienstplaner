@@ -57,6 +57,13 @@ describe("Einsatzprüfung: ab dem letzten Abschnitt, warnend", () => {
     const m = betrieb({ [`p1|${VOR}`]: "g", "p1|2027-02-10": "f" }, { dienstarten: [vor, F, lang] });
     expect(befunde(m, lang, TAG).map((b) => b.regel)).toEqual([RUHE_GETEILT, "ruhezeitGesetz"]);
   });
+  it("strengere Vorgabe (12 h): unter 11 h nur wegen des zweiten Abschnitts bleibt Warnung, keine Sperre", () => {
+    const m = betrieb({ [`p1|${VOR}`]: "g" }, { dienstarten: [{ ...G, zweiterAbschnitt: { start: "17:00", ende: "21:00" } }, F],
+      einstellungen: { maxFolge: 6, ruhezeit: 12 } });
+    const frueh = { ...G, ende: "19:00", zweiterAbschnitt: { start: "20:00", ende: "21:00" } };
+    const n = { ...m, dienstarten: [frueh, F] };
+    expect(befunde(n, F, TAG).map((b) => b.regel)).toEqual([RUHE_GETEILT]);
+  });
   it("abgeschlossener Zeitraum (k.eingefroren): kein neuer Befund", () => {
     expect(befunde(betrieb({ [`p1|${VOR}`]: "g" }), F, TAG, { eingefroren: () => true })).toEqual([]);
   });

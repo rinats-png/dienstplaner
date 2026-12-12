@@ -722,7 +722,9 @@ export function einteilungsBefunde(m, p, da, d, k) {
        gewöhnliche Bearbeitungen und Änderungen bestehender Dienstarten nicht abgewiesen werden. Vorschläge schließen
        beide aus (hindertVorschlag), die Selbstplanung sperrt (selbstplanung.js), die Planfreigabe zählt sie
        (ruhezeit-freigabe.mjs). In abgeschlossenen Zeiträumen (k.eingefroren) entsteht dieser Befund nicht. */
-  let geteiltGemeldet = false;
+  /* Je Regel höchstens ein Befund; erst der gesetzliche Verstoß beendet die Suche — ein milderer Befund zu einem
+     Nachbartag verdeckt sonst den sperrenden zum anderen. */
+  const ruheGemeldet = new Set();
   for (const off of rufbereitschaft(da) ? [] : [-2, -1, 1, 2]) {
     const dd = addDays(d, off);
     const id = k.dienstAm(p, dd);
@@ -736,20 +738,23 @@ export function einteilungsBefunde(m, p, da, d, k) {
     const lage = ruhezeitLage(einst.ruhezeit);
     const zusatz = lage.hinweis ? ` — ${lage.hinweis}` : "";
     const erster = davor.zweiterAbschnitt ? ruhezeitStunden(tagDavor, { ...davor, zweiterAbschnitt: null }, danach, Math.abs(off)) : ruhe;
-    if (ruhezeitStufe(erster, einst.ruhezeit)) {
-      push(rs === "recht" ? "ruhezeitGesetz" : "ruhezeitBetrieb",
-        `Ruhezeit ${n1(Math.max(0, ruhe))} h zum Dienst am ${fKurz(dd)}${zusatz}`,
+    if (ruhezeitStufe(erster, einst.ruhezeit) === rs) {
+      const regel = rs === "recht" ? "ruhezeitGesetz" : "ruhezeitBetrieb";
+      if (ruheGemeldet.has(regel)) continue;
+      ruheGemeldet.add(regel);
+      push(regel, `Ruhezeit ${n1(Math.max(0, ruhe))} h zum Dienst am ${fKurz(dd)}${zusatz}`,
         rs === "recht" ? "§ 5 ArbZG" : `Ruhezeit ${n1(lage.stunden)} h laut Tarif oder Betrieb`, "ruhezeit", rs);
-      break;
+      if (regel === "ruhezeitGesetz") break;
+      continue;
     }
     if (typeof k.eingefroren === "function" && k.eingefroren(p, off < 0 ? d : dd)) continue;   // abgeschlossen: unverändert
-    if (geteiltGemeldet) continue;
-    g.push({ regel: rs === "recht" ? RUHE_GETEILT : RUHE_GETEILT_BETRIEB, stufe: rs,
+    const geteiltRegel = rs === "recht" ? RUHE_GETEILT : RUHE_GETEILT_BETRIEB;
+    if (ruheGemeldet.has(geteiltRegel)) continue;
+    ruheGemeldet.add(geteiltRegel);
+    g.push({ regel: geteiltRegel, stufe: rs,
       text: `Ruhezeit ${n1(Math.max(0, ruhe))} h zum Dienst am ${fKurz(dd)} — geteilter Dienst: gerechnet ab Ende des letzten Abschnitts am ${fKurz(tagDavor)}${zusatz}`,
       quelle: rs === "recht" ? "§ 5 Abs. 1 ArbZG" : `Ruhezeit ${n1(lage.stunden)} h laut Tarif oder Betrieb`, art: "ruhezeit",
       tag: dd, stunden: ruhe, entspricht: rs === "recht" ? "ruhezeitGesetz" : "ruhezeitBetrieb" });
-    /* Nicht abbrechen: ein weiterer Nachbartag kann schon ab dem ersten Abschnitt verletzt sein (sperrt). */
-    geteiltGemeldet = true;
   }
   /* Dienste je Woche: Montag bis Sonntag, der geprüfte Tag nicht doppelt gezählt. */
   if (e.maxDiensteWoche) {
