@@ -6,7 +6,7 @@ import { uid } from "../../lib/format.js";
 import { addDays } from "../../regelwerk.js";
 import { imDienst } from "../../../server/lib/fachpruefung.mjs";
 import { baueMitteilung } from "../../lib/zustellung.js";
-import { laufendeRunde, darfSelbstEintragen, rundeSperre, belegtDurch } from "../../lib/selbstplanung.js";
+import { laufendeRunde, darfSelbstEintragen, rundeSperre, belegtDurch, ueberHoechstzahl } from "../../lib/selbstplanung.js";
 import { bestaetigungVermerken, hindernisBefunde, abwesenheitTagAufheben, personTag } from "../../lib/fachlogik.js";
 import { stufeRang } from "../../warnstufen.js";
 import { grundKennung } from "../../../server/lib/selbstplanung.mjs";
@@ -157,6 +157,7 @@ export function aktionenPlanung(k) {
         const vorgabenBudget = neuesVorgabenBudget();
         /* Entscheidung 3 (Koordinator): Bestätigungen der Sofortweg-Zellen gehen nur mit dem Sofortweg (eine je Befund und Zelle). */
         const imSofortweg = new Set();
+        const ueber = ueberHoechstzahl(m, r.eintraege || []);
         (r.eintraege || []).forEach((e, i) => {
           const p = m.personen.find((x) => x.id === e.personId);
           const da = m.dienstarten.find((x) => x.id === e.dienstId);
@@ -167,7 +168,7 @@ export function aktionenPlanung(k) {
           const ernst = bef.filter((b) => stufeRang(b.stufe) >= 2);
           const sperre = bef.find((b) => b.sperrt);
           if (sperre) { nicht.push(nichtEintrag(e, grundKennung(sperre))); return; }
-          const nehmen = gewaehlt ? gewaehlt.has(i) : ernst.length === 0;
+          const nehmen = gewaehlt ? gewaehlt.has(i) : ernst.length === 0 && !ueber[i];
           if (!nehmen) { nicht.push(nichtEintrag(e, ernst.length ? grundKennung(ernst[0]) : "auswahl")); return; }
           if (bef.some((b) => b.art === "abwesend") && best && best.abwesenheitAufheben)
             m = { ...m, abwesenheiten: abwesenheitTagAufheben(m, e.personId, e.datum).abwesenheiten };

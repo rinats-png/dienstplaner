@@ -8,7 +8,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { Warndialog } from "../src/ansichten/warndialog.jsx";
-import { belegtDurch } from "../src/lib/selbstplanung.js";
+import { belegtDurch, ueberHoechstzahl } from "../src/lib/selbstplanung.js";
 
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
@@ -65,6 +65,32 @@ describe("Selbstplanung übernehmen: belegter Tag", () => {
   it("die Ansicht reicht den Konflikt an den Dialog und öffnet ihn auch ohne sonstigen Befund", () => {
     const q = readFileSync(new URL("../src/ansichten/selbstplanung.jsx", import.meta.url), "utf8");
     expect(q).toContain("belegt: belegtDurch(m, e)?.name");
-    expect(q).toContain("immerZeigen: eintraege.some((e) => e.belegt)");
+    expect(q).toContain("immerZeigen: eintraege.some((e) => e.belegt");
+  });
+});
+
+describe("Selbstplanung übernehmen: Höchstzahl Dienste je Woche, Einträge zusammen", () => {
+  const person = (id, max) => ({ id, einschraenkungen: { maxDiensteWoche: max } });
+  const betrieb = { ...m, abwesenheiten: [], einstellungen: {}, abweichungen: { "a|2027-01-04": "F" }, personen: [person("a", 3), person("b", null)] };
+  const e = (personId, tag, dienstId = "N") => ({ personId, datum: `2027-01-${tag}`, dienstId });
+  const plan = { ...betrieb, personen: betrieb.personen.map((p) => ({ ...p, eintritt: "2020-01-01" })) };
+  it("markiert erst Plan und Einträge zusammen über der Grenze; andere Woche und Person ohne Grenze bleiben frei", () => {
+    const r = ueberHoechstzahl(plan, [e("a", "05"), e("a", "06"), e("a", "07"), e("a", "12"), e("b", "05")]);
+    expect(r.slice(0, 3)).toEqual(Array(3).fill("mit Plan und allen Einträgen der Runde 4 Dienste in der Woche, vereinbart höchstens 3"));
+    expect(r.slice(3)).toEqual([null, null]);
+    expect(ueberHoechstzahl(plan, [e("a", "05"), e("a", "06")])).toEqual([null, null]);
+  });
+  it("Dialog: markiert, nicht vorausgewählt, aber wählbar (keine Sperre durch die Markierung)", () => {
+    const html = dialog([eintrag("a", 0, { ueber: "4 Dienste" }), eintrag("b", 1)]);
+    expect(html).toContain("Höchstzahl überschritten: 4 Dienste");
+    expect(html).toContain("1 von 2 Einträgen");
+    const [k] = kaesten(html);
+    expect(k).not.toContain("checked");
+    expect(k).not.toContain("disabled");
+  });
+  it("die Ansicht reicht die Markierung an den Dialog und öffnet ihn auch ohne sonstigen Befund", () => {
+    const q = readFileSync(new URL("../src/ansichten/selbstplanung.jsx", import.meta.url), "utf8");
+    expect(q).toContain("ueber: ueber[idx]");
+    expect(q).toContain("e.belegt || e.ueber");
   });
 });
