@@ -2445,10 +2445,10 @@ export async function selbstauskunftEntscheiden(personId, datum, antragId, entsc
  * Verwalterübersicht, oder mit alleDesBetriebs sämtliche Zugänge des
  * Betriebs auf einmal — der eigene bleibt dabei bestehen.
  */
-export async function zugangSperren({ code, pruefsumme, id, kennung, alleDesBetriebs } = {}) {
+export async function zugangSperren({ code, pruefsumme, id, kennung, alleDesBetriebs, einladung, eigenenSperren } = {}) {
   /* `text` trägt den Satz, der weiterhilft — etwa, dass die Anmeldung jünger als zwanzig Minuten sein muss. */
   return betreiberSenden("/api/zugang-sperren", { method: "POST",
-    body: JSON.stringify({ code, pruefsumme, id, kennung, alleDesBetriebs: !!alleDesBetriebs }) },
+    body: JSON.stringify({ code, pruefsumme, id, kennung, alleDesBetriebs: !!alleDesBetriebs, einladung, eigenenSperren }) },
   { gueltig: (d) => d.ok === true && Number.isFinite(d.gesperrt), vorgabe: "Der Zugang konnte nicht gesperrt werden.",
     offen: "Ob der Zugang gesperrt wurde, ist offen. Bitte die Liste neu laden und prüfen, bevor du dich darauf verlässt." });
 }
