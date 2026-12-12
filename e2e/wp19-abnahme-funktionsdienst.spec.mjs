@@ -102,6 +102,12 @@ test.describe("WP-19.13 FD-8: Abnahme Funktionsdienst im Browser (Testserver, R�
     await expect(lage).not.toContainText(LERCHE.name);
     await imSichtfenster(page, ober);
     await ohneQuerscrollen(page);
+    /* Zielgröße 2.5.8: jedes Auswahlkästchen selbst mindestens 24 × 24 px. */
+    const haken = await pflege.getByRole("checkbox").evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return Math.min(r.width, r.height); }));
+    expect(haken.filter((x) => x < 24), "Auswahlkästchen unter 24 px").toEqual([]);
+    /* axe misst an der Rollposition: Was gerade unter der festen Kopfleiste liegt, gilt als verdeckt (CI 12.12.2026: ein 24-px-Kästchen
+       halb unter dem Suchknopf). Darum am Seitenanfang messen; geprüft wird weiterhin die ganze Seite. */
+    await page.evaluate(() => window.scrollTo(0, 0));
     await axePruefen(page, testInfo, "module-abnahme-funktion-leitung");
   });
 

@@ -211,7 +211,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
             {p.teilzeit && p.teilzeit.aktiv && p.teilzeit.modus === "wochentage" && (
               <div>
                 <Lab style={{ marginBottom: 8 }}>Arbeitstage</Lab>
-                <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
+                <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }} role="group" aria-label="Arbeitstage Teilzeit">
                   {DOW.map((wt, i) => {
                     const an = (p.teilzeit.wochentage || []).includes(i);
                     /* A11Y-1: Zustand für Vorlesesoftware (aria-pressed, 4.1.2) und nicht nur über die Fläche:
