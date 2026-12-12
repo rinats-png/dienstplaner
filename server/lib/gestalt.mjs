@@ -443,6 +443,12 @@ export function* erfassungPauseFehlerSchritte(bestand, vorher = null) {
       if (a && Object.hasOwn(a, k) && stabil(a[k]) === stabil(e)) continue;                  // Alteintrag, unverändert
       const tag = String(k).split("|")[1] || "";
       const pause = pauseAngabe(e.pause);
+      /* N-14c-3: Eine Uhrzeit, die keine HH:MM ist (\"8:00\"), ließ pauseZuLang unten stillschweigend aus; mit Pausenangabe nicht mehr.
+         Leer, null oder fehlend heißt weiter „wie geplant“ (Zeiten der Dienstart). */
+      const uhrFalsch = (/** @type {any} */ u) => u !== undefined && u !== null && u !== "" && !UHR_ERFASSUNG.test(String(u));
+      if (uhrFalsch(e.start) || uhrFalsch(e.ende))
+        return { code: PAUSE_UNGUELTIG, feld: `mandanten[${i}].erfassung`,
+          grund: `Beginn und Ende einer Ist-Zeit (${tag}) als Uhrzeit HH:MM angeben, wenn eine Pause angegeben ist.` };
       if (pause === null || pause === undefined)
         return { code: PAUSE_UNGUELTIG, feld: `mandanten[${i}].erfassung`,
           grund: `Die Pause einer Ist-Zeit (${tag}) in ganzen Minuten angeben (0 bis ${PAUSE_MAX}).` };
