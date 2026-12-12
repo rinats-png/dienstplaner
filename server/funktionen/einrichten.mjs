@@ -77,9 +77,6 @@ export default async (req) => {
   if (!body || typeof body !== "object" || Array.isArray(body)) body = {};
   /* WP-19.5 Nachtrag (Review #505 A1): Tiefendeckel vor jeder Verwendung des Rumpfs. */
   if (zuTief(body)) return antwort(zuTiefRumpf(), 400);
-  /* Ein Rumpf, der kein Objekt ist (null, Liste, Zahl, Text), lässt sich nicht auswerten: sauber 400, keine Ausnahme.
-     Steht vor der Schlüsselprüfung wie der Tiefendeckel; deren Reihenfolge bleibt unberührt. */
-  if (body === null || typeof body !== "object" || Array.isArray(body)) return antwort({ fehler: "Ungültiger Rumpf." }, 400);
   const { name, bestand: bestandAngabe, rolle, person, betrieb, hinweis, demo, gruppe } = body || {};
 
   /* Der Schlüssel darf im Rumpf stehen (wie bisher) oder im Kopf. GET kennt

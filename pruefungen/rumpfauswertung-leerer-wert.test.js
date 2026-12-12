@@ -1,5 +1,5 @@
 /* ==========================================================================
-   RUMPFAUSWERTUNG — ein leerer JSON-Wert (null) ist ein Fehler der Anfrage (400), keine Ausnahme des Servers (5xx)
+   RUMPFAUSWERTUNG — ein leerer JSON-Wert (null) ist ein Fehler der Anfrage (400), keine Ausnahme des Servers (5xx) (Stand 12.12.: wie ein leerer Rumpf, siehe haertung-1112.test.js)
 
    Gegen den echten Server (server.mjs, Wegwerf-Ablage, nur Loopback, freier Port). Die Reihenfolge der Prüfungen bleibt:
    Ein Rumpf ohne Schlüssel bekommt weiter 401. (Die Bremse des Wegs zählt jede Anfrage: wenige Aufrufe je Server.)
@@ -26,7 +26,8 @@ beforeAll(async () => {
   const s = await serverStarten({
     cwd: path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."),
     env: { CENTRIC_STATIK: statik, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: SCHLUESSEL,
-      NODE_ENV: "production" } });
+      /* ABN-C1: In der Auslieferung (NODE_ENV=production) verweigert der Server den Start ohne Pfeffer. */
+      CENTRIC_PFEFFER: "pfeffer-nur-zum-pruefen-0000000000", NODE_ENV: "production" } });
   ({ kind, basis: B } = s);
 }, 60000);
 
@@ -41,20 +42,20 @@ afterAll(async () => {
 
 describe("leerer JSON-Wert im Rumpf", () => {
   for (const pfad of ["/einrichten"]) {
-    it(`${pfad}: null liefert 400, nicht 5xx`, async () => {
+    it(`${pfad}: null zählt wie ein leerer Rumpf (401 ohne Schlüssel), nicht 5xx`, async () => {
       const a = await post(pfad, "null");
-      expect(a.status).toBe(400);
+      expect(a.status).toBe(401);
       expect((await a.json()).fehler).toBeTruthy();
     });
   }
 
-  it("Rumpf kein Objekt (Liste, Zahl): 400", async () => {
-    for (const r of ["[]", "42"]) expect((await post("/einrichten/verwalter", r)).status).toBe(400);
+  it("Rumpf kein Objekt (Liste, Zahl): wie leer, 401 ohne Schlüssel", async () => {
+    for (const r of ["[]", "42"]) expect((await post("/einrichten/verwalter", r)).status).toBe(401);
   });
 
-  it("null mit Schlüssel im Kopf: ebenfalls 400", async () => {
+  it("null mit Schlüssel im Kopf: wie leerer Rumpf; in der Auslieferung verlangt die Übersicht den zweiten Faktor (403), keine Ausnahme", async () => {
     const a = await post("/einrichten/uebersicht", "null", { authorization: `Bearer ${SCHLUESSEL}` });
-    expect(a.status).toBe(400);
+    expect(a.status).toBe(403);
   });
 
   it("Reihenfolge unverändert: leeres Objekt ohne Schlüssel weiter 401", async () => {

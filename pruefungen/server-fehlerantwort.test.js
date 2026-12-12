@@ -56,7 +56,8 @@ beforeAll(async () => {
   await writeFile(path.join(ordner, "server", "funktionen", "probe.mjs"), PROBE);
   const s = await serverStarten({ cwd: ordner,
     env: { CENTRIC_STATIK: statik, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: "probe-geheim",
-      NODE_ENV: "production" } });
+      /* ABN-C1: In der Auslieferung (NODE_ENV=production) verweigert der Server den Start ohne Pfeffer. */
+      CENTRIC_PFEFFER: "pfeffer-nur-zum-pruefen-0000000000", NODE_ENV: "production" } });
   ({ kind, port: PORT, basis: B } = s);
   ausgabe = s.log;
 }, 60000);
