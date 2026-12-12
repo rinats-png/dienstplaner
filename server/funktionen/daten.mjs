@@ -2042,6 +2042,8 @@ async function behandeln(req, context, ctx) {
         ...(schichtmodellPflegeAn() ? { schichtmodellPflege: true } : {}),
         /* W205 (A-7, § 13 JArbSchG, dunkel): Hinweis „Freizeit unter 12 h“ für Jugendliche in der Planprüfung der Oberfläche. */
         ...(jugendfreizeitAn() ? { jugendFreizeitHinweis: true } : {}),
+        /* Auswertungskarten der Oberfläche: nur Kennzeichen für die Leitung; Inhalt und Rechte beim jeweiligen Weg. */
+        ...(s.rolle === "leitung" && s.demo !== true && vorgabenProbelaufAn() ? { vorgabenProbelauf: true } : {}),
         /* W9-Lohn: eingeschaltete Lohnschalter (Vorgabe aus); fehlt die Angabe, bleibt die Oberfläche wie bisher. */
         /* W52: der Standard gilt je Betrieb — die Angabe sieht nur den eigenen Betrieb der Sitzung. */
         ...(lohnSchalterFuer(s.rolle, eigenerMandant(angeglichenG, s)) ? { lohn: lohnSchalterFuer(s.rolle, eigenerMandant(angeglichenG, s)) } : {}),

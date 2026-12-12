@@ -22,6 +22,7 @@ import * as PUF from "./stempelpuffer.js";
 import { mitEinmaligerAngabe } from "./module/ausnahmeweg.js";
 import { teilwegStart } from "./app/teilkonflikt.js";
 import { schichtmodellPflegeSetzen } from "./lib/schichtmodell-schalter.js";
+import { auswertungSchalterSetzen } from "./lib/auswertung-schalter.js";
 import { jugendfreizeitSetzen } from "../server/lib/jarbschg13.mjs";
 import { lohnSchalterSetzen } from "./lib/lohn-schalter.js";
 import { RUHEZEIT_UNGUELTIG_CODE, REGEL_SPERRE_CODE, eintragFestFehler, MODUL_WIRKT_NICHT_CODE } from "./regelwerk.js";
@@ -404,6 +405,8 @@ export async function lies() {
   schichtmodellPflegeSetzen(daten.schichtmodellPflege === true);
   /* W205 (§ 13 JArbSchG, dunkel): Hinweis nur, wenn der Server den Schalter meldet (fehlt die Angabe: aus). */
   jugendfreizeitSetzen(daten.jugendFreizeitHinweis === true);
+  /* Auswertungskarten der Leitung: nur, wenn der Server den jeweiligen Schalter meldet. */
+  auswertungSchalterSetzen(daten);
   /* W9-Lohn: Lohnschalter nur, wenn der Server sie meldet (fehlt die Angabe: alle aus). */
   lohnSchalterSetzen(daten.lohn);
   /* IMP-6 Planwirkung (Vorgabe aus): Die Planrechnung der Oberfläche folgt den Schichtmodellen nur, wenn der Server es
@@ -2458,6 +2461,14 @@ export async function vertretungListe() {
   const a = await fetch("/api/vertretung/liste", { method: "POST", headers: kopf(), body: "{}" });
   const d = await a.json().catch(() => ({}));
   if (!a.ok) { const f = new Error(d.fehler || "Die Benennungen konnten nicht geladen werden."); f.status = a.status; throw f; }
+  return d;
+}
+
+/* WP-I4: Plan-Probelauf einer gespeicherten Vorgabe — nur lesend (nur mit CENTRIC_VORGABEN_PROBELAUF; der Server prüft). */
+export async function vorgabenProbelauf({ id, ym }) {
+  const a = await fetch("/api/vorgaben-probelauf", { method: "POST", headers: kopf(), body: JSON.stringify({ id, ym }) });
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) { const f = new Error(d.fehler || "Der Probelauf ist gerade nicht möglich."); f.status = a.status; f.code = d.code; throw f; }
   return d;
 }
 
