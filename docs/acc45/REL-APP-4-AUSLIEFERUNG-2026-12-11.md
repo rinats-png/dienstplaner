@@ -43,3 +43,15 @@ Selbstregistrierung und Buchungen; rechtlich gesperrte Funktionen; ZEIT, Import-
 - Nachgezogen aus Verlaufs-Zweigen: Spur- und Herkunftsfrist RECHT-1 R-06 (täglicher Lauf, zählt nur; löscht erst bei bestätigter Regel), Doku-Lücke E-13 (`P18-SCHNITT.md`). Rechtsaussagen aus `w4-s9-zusagen` und `recht1a/app-rechtstexte` bewusst nicht übernommen (Prüfpunkte I-07 bis I-09).
 - CI-Hygiene nach dem ersten kombinierten Lauf (PR #745): Sollliste der Härtung um `CENTRIC_IMPORT_PLANMUSTER`, `CENTRIC_ZEITMODELL`, `CENTRIC_ZEITMODELL_SEIT`; Import-Bildprüfung mit Zustandsverzeichnis; Allowlist der Store-Links des 2FA-Assistenten; CI-Ausnahme `pruefung:import-planmuster`; Spurfrist-Test in `pruefung:server`; `RECHTSTEXT_PRUEFSUMME` nachgezogen (`FREIGEGEBENER_STAND` unberührt, Selbststart bleibt gesperrt).
 - Bekannt rot: 5 Tests in `pruefungen/selbststart-oberflaeche.test.js` erwarten freigabereife AGB-/Pflichttexte; durch D-01 Variante A sind diese Texte bewusst gesperrt. Test nicht abgeschwächt; erst nach der rechtlichen Freigabe anzupassen. Außerdem laut CI: `sicherung` (Import-Bildprüfung, nun behoben) und `skripte` (Härtungsliste, nun behoben) — Lauf nach dem Push abzuwarten.
+
+## REL-APP-4c – Auslieferung 12.12.2026 03:10 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `68842414d2e72d508a9241e5bb63078f4b265261` (Zweig `rel4/kandidat-1112`) |
+| Image-ID (Digest) | `sha256:459b0f2893f5a90b982183f848c5e0d4b24e167f3d781cf485081807262a63f1` |
+| Archiv sha256 | `88d3afdf895238d7883cbb51cec444fcbae643cf67b5e395b17b685cd446efee` |
+| Skript sha256 | `eccc4f2ad44b6b91aaa1349bde0ecee849b0e78a50b1fcc77d9b15d5b80a9293` (nur Kennungen, Tags, Digests, Verzeichnisse geändert) |
+| Rückweg | `centric-dp:a9863345` (`sha256:9ae4b715…`), Rückwegsatz `.vor-20261212T030938Z` |
+
+Sicherung vor dem Wechsel: Snapshot `7f8d957d…`, 1907 Dateien gleich, 0 abweichend/fehlend/überzählig, 6/6 Bestände. Start-/Rückwegprobe neu → alt → neu auf synthetischen Daten ohne Netz: alle healthy, Smoke 11/11. Betriebskontrolle: Container healthy, 0 Neustarts; Website, Impressum, App, `/gesund` 200; API ohne Anmeldung 401; ungültiger Code 401; Selbststart weiter gesperrt. Der tägliche Spurfrist-Lauf zählt (Spur 97, Herkunft 1 fällig) und löscht nichts, solange die Regeln vorläufig sind.
+Inhalt gegenüber 4b: Spur-/Herkunftsfrist RECHT-1 R-06 (dunkel, nur Zählung), Doku-Nachträge, Härtungsliste (Namen `CENTRIC_IMPORT_PLANMUSTER`, `CENTRIC_ZEITMODELL`, `CENTRIC_ZEITMODELL_SEIT`), Rechtstext-Prüfsumme nachgezogen, Test-/CI-Hygiene.
