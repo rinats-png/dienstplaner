@@ -411,7 +411,7 @@ const ZWEITE_OHNE_PERSON = `${ZWEITE_ANFANG}Dafür muss eine weitere Leitung zus
 /* Variante A: Klartext, welche Klärung fehlt (Namen nur aus dem eigenen Betrieb, die die Leitung ohnehin sieht). */
 const KLAERUNG_ANFANG = `${ZWEITE_ANFANG}Für einen neuen muss eine weitere Leitung zustimmen — und das zählt nur zwischen `
   + "Leitungspersonen, deren Identität der Betreiber bestätigt hat. Personalnummern klären das nicht. ";
-const KLAERUNG_ENDE = "Bitte den Betreiber um die Identitätsklärung; danach erneut einladen.";
+const KLAERUNG_ENDE = "Bitte den Betreiber um die Identitätsklärung (Betreiberkonsole, Ansicht „Selbststarts“); danach erneut einladen.";
 /** @param {{eigene?: string, offen: Array<{name: string, grund: string}>}} k */
 export function klaerungText(k) {
   const teile = [];

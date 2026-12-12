@@ -133,6 +133,7 @@ export function EinladungsListe({ liste, neu = 0, onWiderrufen, onSperren = null
         <div role="status" style={{ marginTop: 6, fontSize: 13, color: C.text }}>
           {neu === 1 ? "Eine Einladung wurde" : `${neu} Einladungen wurden`} seit deinem letzten Blick eingelöst.
           War das nicht die eingeladene Person, bitte den Zugang sperren und neu einladen.</div>)}
+      <Scrollbereich label="Einladungen dieses Betriebs, Tabelle">
       <table style={{ width: "100%", marginTop: 8, fontSize: 13, borderCollapse: "collapse" }}>
         <thead><tr style={{ textAlign: "left", color: C.dim }}>
           <th>Person</th><th>Rolle</th><th>Ausgestellt</th><th>Gültig bis</th><th>Status</th><th /></tr></thead>
@@ -158,6 +159,7 @@ export function EinladungsListe({ liste, neu = 0, onWiderrufen, onSperren = null
             </tr>))}
         </tbody>
       </table>
+      </Scrollbereich>
     </div>);
 }
 

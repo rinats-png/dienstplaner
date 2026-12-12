@@ -110,6 +110,8 @@ const NACHTRAG_LISTE = { datei: "src/ansichten/betreibermandanten.jsx", stellen:
   ["Kpi, Card, CardHead, Pill,", "Kpi, Card, Pill,"],
   ["/* Über „Neuer Mandant“ angelegte Betriebe liegen in eigenen Datenräumen, nicht in db.mandanten. */\nfunction EigeneDatenraeume({ protokoll }) {\n  const raeume = (protokoll || []).filter((p) => p && p.datenraum).map((p) => p.datenraum);\n  if (!raeume.length) return null;\n  return (\n    <Card style={{ marginTop: 20 }}>\n      <CardHead>Betriebe in eigenen Datenräumen</CardHead>\n      <div style={{ padding: \"14px var(--pad-x)\", fontSize: 13, color: C.dim, lineHeight: 1.55 }}>\n        Über „Neuer Mandant“ angelegt. Sie stehen nicht in der Liste oben und zählen nicht in die Kennzahlen.\n      </div>\n      {raeume.map((r) => (\n        <div key={r.raum} style={{ padding: \"14px var(--pad-x)\", borderTop: `1px solid ${C.lineSoft}` }}>\n          <div style={{ fontSize: 15, fontWeight: 620 }}>{r.name}</div>\n          <div style={{ fontSize: 12.5, color: C.dim, marginTop: 4 }}>\n            {(BRANCHEN.find((b) => b[0] === r.branche) || [])[1] || r.branche} · angelegt {fDatum(r.angelegt.slice(0, 10))} ·\n            {\" \"}{zahl(r.zugaenge)} Zugänge · Datenraum <code style={{ ...NUM }}>{r.raum}</code>\n          </div>\n        </div>))}\n    </Card>);\n}\n\n", ""],
   ["      <EigeneDatenraeume protokoll={db.protokoll} />\n\n", ""],
+  /* Hinweis, wo die Identitätsklärung steht (Durchspielen 12.12.2026); nur Text. */
+  [" Identitätsklärung der Leitungen: unter „Selbststarts“.", ""],
 ] };
 
 /** Betreiber unter Störungen (12.12.2026): nur Fehlerwege und Leerzustände, kein Radius, keine Farbe. Rückwärts angewandt;
