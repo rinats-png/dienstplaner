@@ -70,6 +70,7 @@
 import { loeschStichtag } from "./stempelintegritaet.mjs";
 import { synchron, TAKT, eigenSetzen, vereinigtSchritte } from "./nachgeben.mjs";
 import { kontobasis } from "./stundenkonto-beginn.mjs";
+import { geraeumtVor } from "./stundenkonto-uebertrag.mjs";
 import { IST_EINGEFROREN, istEinfrieren, istEinfrierenSchritte, istAbweichungen, zuschlagAbweichungen, FREEZE_SCHEMA, freezeStatus, datevAusFreeze, datevHinweise,
   ohneEintrittPrueffaelle, OHNE_EINTRITT_TEXT, abschlussLuecken } from "./isteinfrieren.mjs";
 import { abschlussPersonenRaeumen } from "./aufbewahrung.mjs";
@@ -638,7 +639,9 @@ export function* abschliessenSchritte(m, r, wer, jetzt, id, heute, opt = {}) {
     ereignis.revision = eintrag.revision;
     ereignis.differenz = differenz;
     if (ohneZweite) ereignis.ohneZweiteFreigabe = ohneZweite;
-    eintrag.korrektur = { ...kor, offen: false, verworfen: false, geschlossenAm: ereignis.am, differenz,
+    /* Der Vermerk gehört zu genau einem Abschluss: nach Wiederöffnen und erneutem Abschluss gilt nur, was jetzt geschah. */
+    const { ohneZweiteFreigabe: _frueher, ...korBisher } = kor;
+    eintrag.korrektur = { ...korBisher, offen: false, verworfen: false, geschlossenAm: ereignis.am, differenz,
       ...(differenz.n > 0 && !vorschau ? { freigabe: ohneZweite ? null : kor.freigabe } : {}),
       /* Review-Befund 4: die Begründung steht nur im Verlauf (Abschlussereignis); hier der Verweis darauf. */
       ...(ohneZweite ? { ohneZweiteFreigabe: { anlass: ohneZweite.anlass, verlauf: id, am: ereignis.am, wer: ereignis.wer } } : {}) };
@@ -771,6 +774,15 @@ function* ohneMonatSchritte(w, monat) {
   return aus;
 }
 
+/** Hat der Löschlauf schon Plandaten dieses Monats gelöscht? Dann rechnet ein neu geöffneter Monat aus Lücken: Das Freeze
+    (Lohnunterlage, eigene Frist) wäre verworfen und nicht mehr herstellbar. */
+function planGeraeumt(m, monat) {
+  const g = geraeumtVor(m);
+  return !!g && `${monat}-01` < g;
+}
+const PLAN_GERAEUMT_GRUND = (monat) => `Plandaten von ${monatText(monat)} sind nach der Aufbewahrungsfrist gelöscht. `
+  + "Ein erneutes Öffnen verwürfe das eingefrorene Ist unwiederbringlich — bitte mit dem Betreiber klären.";
+
 /**
  * Einen abgeschlossenen Monat wiederöffnen — mit Grund. Der Verlauf hält
  * fest, ob die Ist-Daten seit dem Abschluss unverändert sind
@@ -794,6 +806,8 @@ export function wiederoeffnen(m, r, wer, jetzt, id) {
   const verlauf = Array.isArray(alt.verlauf) ? alt.verlauf : [];
   if (verlauf.length >= ABSCHLUSS_VERLAUF_MAX)
     return { status: 409, grund: "Dieser Monat wurde so oft abgeschlossen und wiedergeöffnet, dass der Server keinen weiteren Schritt annimmt. Bitte mit der Betriebsleitung klären." };
+  if (Array.isArray(alt.revisionen) && alt.revisionen.length && planGeraeumt(m, monat))
+    return { status: 409, code: KORREKTUR_BASIS_FEHLT, grund: PLAN_GERAEUMT_GRUND(monat) };
   const abdruck = istAbdruck(m, monat);
   /* istNeu: so viele Personentage rechnen nach dem Wiederöffnen anders als eingefroren
      (Plan, Dienstart oder Abwesenheit seit dem Abschluss geändert) — ohne Personen. zuschlagNeu: so viele Personen
@@ -1013,6 +1027,16 @@ function zeilenKompakt(zeilen) {
   return { zeilen: z, bez };
 }
 
+/** Namen je Personalnummer für Zeilen, die nur in der abgelegten Revision stehen: aus dem Freeze des Monats (wie alle
+    anderen Zeilen der Ausgabe), sonst aus dem Personalstamm. Sonst änderte eine spätere Umbenennung die bestätigten Zeilen. */
+function namenJePnr(m, mon) {
+  const aus = new Map((Array.isArray(m && m.personen) ? m.personen : []).map((p) => [String(p && (p.personalnummer || p.id)),
+    [p ? p.nachname ?? null : null, p ? p.vorname ?? null : null]]));
+  for (const [k, e] of Object.entries(objekt(m && m[IST_EINGEFROREN]) ? m[IST_EINGEFROREN] : {}))
+    if (!k.startsWith("*|") && k.split("|")[1] === mon && objekt(e) && Array.isArray(e.nm)) aus.set(String(e.nm[0]), [e.nm[1] ?? null, e.nm[2] ?? null]);
+  return aus;
+}
+
 /**
  * Differenz der Lohnzeilen: neu − abgelegte Revision, je Personalnummer und Lohnart. Nur Abweichungen ab 0,01 h; die
  * Zeilen sind als Korrektur gekennzeichnet („Korrektur R2 zu R1: …“) — ein Korrekturexport, kein zweiter Vollexport.
@@ -1040,13 +1064,13 @@ function zeilenDifferenz(basis, neu, m, mon, revision) {
     e.vor = z.vorname ?? null;
     k.set(key, e);
   }
-  const stamm = new Map((Array.isArray(m && m.personen) ? m.personen : []).map((p) => [String(p && (p.personalnummer || p.id)), p]));
+  const stamm = namenJePnr(m, mon);
   const aus = [];
   for (const e of k.values()) {
     const d = rund2(e.neu - e.alt);
     if (Math.abs(d) < 0.01) continue;
-    const p = stamm.get(String(e.pnr));
-    aus.push({ personalnummer: e.pnr, nachname: e.nach ?? (p ? p.nachname ?? null : null), vorname: e.vor ?? (p ? p.vorname ?? null : null),
+    const [nach, vor] = stamm.get(String(e.pnr)) || [null, null];
+    aus.push({ personalnummer: e.pnr, nachname: e.nach ?? nach, vorname: e.vor ?? vor,
       lohnart: e.la, bezeichnung: `Korrektur R${revision} zu R${basis.revision}: ${e.bez}`, stunden: d, monat: mon });
   }
   return aus.sort(datevReihenfolge);
@@ -1061,15 +1085,14 @@ function stornoNeubuchung(basis, neu, m, mon, revision) {
   const betroffen = new Set(zeilenDifferenz(basis, neu, m, mon, revision).map((z) => String(z.personalnummer)));
   if (!betroffen.size) return [];
   const bez = objekt(basis.bez) ? basis.bez : {};
-  const stamm = new Map((Array.isArray(m && m.personen) ? m.personen : []).map((p) => [String(p && (p.personalnummer || p.id)), p]));
+  const stamm = namenJePnr(m, mon);
   const namen = new Map((Array.isArray(neu) ? neu : []).map((z) => [String(z.personalnummer), [z.nachname ?? null, z.vorname ?? null]]));
   const aus = [];
   for (const z of Array.isArray(basis.zeilen) ? basis.zeilen : []) {
     if (!Array.isArray(z) || !betroffen.has(String(z[0]))) continue;
     const st = rund2(-(Number(z[2]) || 0));
     if (Math.abs(st) < 0.01) continue;
-    const p = stamm.get(String(z[0]));
-    const [nach, vor] = namen.get(String(z[0])) || [p ? p.nachname ?? null : null, p ? p.vorname ?? null : null];
+    const [nach, vor] = namen.get(String(z[0])) || stamm.get(String(z[0])) || [null, null];
     aus.push({ personalnummer: String(z[0]), nachname: nach, vorname: vor, lohnart: String(z[1]),
       bezeichnung: `Storno R${revision} zu R${basis.revision}: ${bez[z[1]] ?? ""}`, stunden: st, monat: mon });
   }
@@ -1158,6 +1181,7 @@ export function korrekturBeginnen(m, r, wer, jetzt, id, opt = {}) {
   if (!st || st.unbekannt || !st.reproduzierbar)
     return { status: 409, code: KORREKTUR_BASIS_FEHLT,
       grund: `Der exportierte Stand von ${monatText(monat)} lässt sich nicht mehr rekonstruieren (eingefrorenes Ist gelöscht oder in einem älteren Format). Eine Korrektur ist hier nicht automatisch möglich — bitte mit dem Betreiber klären.` };
+  if (planGeraeumt(m, monat)) return { status: 409, code: KORREKTUR_BASIS_FEHLT, grund: PLAN_GERAEUMT_GRUND(monat) };
   if (istAbdruck(m, monat) !== alt.abdruck)
     return { status: 409, code: "ABDRUCK_ABWEICHEND",
       grund: `Die Ist-Daten für ${monatText(monat)} weichen von der Prüfsumme des Abschlusses ab. Eine Korrektur lässt sich so nicht beginnen.` };
@@ -1218,11 +1242,12 @@ export function korrekturFreigeben(m, r, wer, jetzt, id, heute, opt = {}) {
   /* Wer die Änderungen dieser Revision gemacht hat, gibt sie nicht frei: Autoren der Stempelkorrekturen seit Beginn und alle,
      die den Bestand seit Beginn gespeichert haben (korrekturAutorVermerken). */
   /* Hat ein Zugang ohne erkennbare Person (Code, Betreiber) Änderungen gemacht ("?"), ist nicht auszuschließen, dass dieselbe
-     Person nun persönlich freigibt — fail-closed: keine Freigabe, bis die Korrektur verworfen und neu begonnen wird. */
+     Person nun persönlich freigibt — fail-closed: keine Freigabe in dieser
+     Revision. Verwerfen hebt das nicht auf (die Änderungen bleiben stehen, ein neuer Beginn ist erst nach dem Abschluss möglich). */
   const autorenMenge = korrekturAutoren(m, monat, kor);
   if (autorenMenge.has("?"))
     return { status: 403, code: "KORREKTUR_AUTOR_UNBEKANNT",
-      grund: "An dieser Korrektur hat ein Zugang ohne erkennbare Person mitgewirkt — eine Freigabe ist nicht möglich. Die Leitung kann die Korrektur verwerfen und neu beginnen." };
+      grund: "An dieser Korrektur hat ein Zugang ohne erkennbare Person mitgewirkt — eine Freigabe ist nicht möglich, auch nicht nach dem Verwerfen. Weg: die Änderungen zurücknehmen, bis keine Lohnzeile mehr abweicht, den Monat abschließen, den leeren Korrekturexport bestätigen und eine neue Korrektur beginnen." };
   if (autorenMenge.has(ich) || [...autorenMenge].some((a) => dieselbe(m, a, ich, opt)))
     return { status: 403, code: "KORREKTUR_ZWEITE_PERSON",
       grund: "Die Freigabe gibt eine Person, die an dieser Korrektur nicht selbst mitgewirkt hat." };
