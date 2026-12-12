@@ -678,7 +678,7 @@ function SelbstStarten({ onZurueck, onFertig }) {
 /* WP-18: Einlösen einer Einladung auf der Anmeldeseite (hier statt oben, fern der Kopfzeilen anderer Arbeit). */
 import { EinladungEinstieg } from "./ansichten/einladungen.jsx";
 /* W5: Konto mit E-Mail und Passwort (Registrierung, Bestätigungslink, erstes Passwort, Arbeitsbereich) — src/konto.jsx. */
-import { KontoEinstieg, VerifizierenSeite, ZuruecksetzenSeite, EinwilligungFeld, Hinweis, selbststartBereit, selbststartEinwilligung, EINWILLIGUNG_FEHLT } from "./konto.jsx";
+import { KontoEinstieg, VerifizierenSeite, ZuruecksetzenSeite, EinwilligungFeld, Hinweis, Fehler, selbststartBereit, selbststartEinwilligung, EINWILLIGUNG_FEHLT } from "./konto.jsx";
 import { istVerifizierungsAdresse, istZuruecksetzAdresse } from "./lib/konto-api.js";
 
 function Einstieg() {
@@ -863,6 +863,9 @@ function Einstieg() {
               kein Code nötig — jede Rolle zeigt einen anderen Blickwinkel auf denselben Plan.
             </p>
 
+            {/* Sonst bliebe ein abgewiesener Demozugang (429, kein Netz) ohne jede Meldung. */}
+            <Fehler text={fehler} F={C} />
+
             {Object.entries(gruppen).map(([gruppe, liste]) => (
               <div key={gruppe} style={{ marginBottom: 30 }}>
                 <div style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: ".10em",
@@ -905,7 +908,7 @@ function Einstieg() {
               Zugang auf diesem Gerät merken
             </label>
 
-            <button onClick={() => { setMitCode(true); setBetreiber(false); }}
+            <button onClick={() => { setMitCode(true); setBetreiber(false); setFehler(null); }}
               style={{ border: "none", background: "transparent", color: C.accent, fontFamily: "inherit",
                 fontSize: 14, fontWeight: 600, cursor: "pointer", padding: "8px 0" }}>
               Ich habe einen Zugangscode

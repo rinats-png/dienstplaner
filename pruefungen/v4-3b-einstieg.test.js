@@ -32,6 +32,7 @@ import { RechtFenster } from "../src/rechtstexte.jsx";
 import { kontrastVon } from "../src/gestalt/lesbar.js";
 import { v4AlsAltePalette, V4_UEBERLAGERUNG, V4_SCHATTEN } from "../src/v4/tokens.js";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, sha256 } from "./v4-radiusstufen.mjs";
+import { ohneZugangstoer } from "./zugangstoer-nachtrag.mjs";
 import { neuW107, ohneNeuW107, befundeNeuW107 } from "./w107-nachtrag.mjs";   // W107: Zuordnung nach dem ersten Navigationsweg
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -278,7 +279,7 @@ const RE_STUFE = /borderTopRightRadius: "var\(--v4-r-([a-z]+)\)", borderBottomRi
 function rueckgerechnet(datei, tabelle = EINSTIEG_ZUORDNUNG, farben = FARB_ZUORDNUNG) {
   const stellen = tabelle[datei] || [];
   let i = 0;
-  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, lies(datei)))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
+  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, lies(datei))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
     if (oben) {
       const a = stellen[i++], b = stellen[i++];
       return a && b && a.stufe === oben && b.stufe === unten ? `borderRadius: "0 ${a.alt}px ${b.alt}px 0"` : m;
@@ -394,7 +395,7 @@ describe("V4-3b Einstieg: Messung", () => {
        autoCapitalize, inputMode, role, aria-*, placeholder, disabled, required, pattern, maxLength, minLength,
        tabIndex, onSubmit, onKeyDown), auf der Basis b9ab081a mit git show gemessen und hier fest eingetragen. */
     for (const [d, [n, summe]] of Object.entries(ATTRIBUTE_BASIS)) {
-      const a = attributeIn(ohneImeNachtrag(d, lies(d)));   // IME-sicheres Enter (W3) genau einmal zurück, v4-rahmen-nachtrag.mjs
+      const a = attributeIn(ohneImeNachtrag(d, ohneZugangstoer(d, lies(d))));   // IME-sicheres Enter (W3) genau einmal zurück, v4-rahmen-nachtrag.mjs
       expect(a, d).toHaveLength(n);
       expect(sha256(JSON.stringify(a)), `${d}: Attribute gleich der Basis`).toBe(summe);
     }

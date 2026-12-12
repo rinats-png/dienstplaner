@@ -32,6 +32,9 @@ async function antwortLesen(r) {
   return { status: r.status, ...d };
 }
 
+/** Die Meldung zu einer Absage — bei 429 mit der Wartezeit aus `text` statt nur „zu viele Anfragen“. */
+export const absageText = (a) => (a.status === 429 && a.text ? `Zu viele Versuche. ${a.text}` : a.fehler || a.text || `Fehler ${a.status}`);
+
 /** Verwalterschlüssel: /einrichten/zweifaktor. */
 async function verwalterRufen(aktion, schluessel, code) {
   const kopf = { authorization: `Bearer ${schluessel}` };
@@ -94,7 +97,7 @@ function Abschnitt({ ui, titel, feld, feldHinweis, rufen, pflichtText, erneuern 
     setLaeuft(true); setMeldung("");
     try {
       const a = await rufen(aktion, ausweis, code.trim() || undefined);
-      if (a.status === 200) nachher(a); else setMeldung(a.fehler || a.text || `Fehler ${a.status}`);
+      if (a.status === 200) nachher(a); else setMeldung(absageText(a));
     } catch { setMeldung("Keine Verbindung zum Server."); }
     finally { setLaeuft(false); setCode(""); }
   };
