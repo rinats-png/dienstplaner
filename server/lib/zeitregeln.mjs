@@ -71,11 +71,14 @@ export function uhrDauerAbweichend(datum, start, ende, minuten) {
 
 /**
  * WP-14b (M1): Ein Abweisungsgrund, wie er ins Betriebsprotokoll (Spur) darf — die Spur liest der Betreiber.
- * Uhrzeiten fallen heraus (Ist-Zeiten sind Personendaten); der Rest des Satzes bleibt als Grund lesbar.
+ * Uhrzeiten, Tage und Person|Tag-Schlüssel fallen heraus (Ist-Zeiten sind Personendaten; WP-16b); der Rest des Satzes bleibt als Grund lesbar.
  * @param {unknown} grund
  * @returns {string}
  */
-export const spurGrund = (grund) => String(grund ?? "").replace(/\b([01]?\d|2[0-3]):[0-5]\d\b/g, "…").slice(0, 300);
+export const spurGrund = (grund) => String(grund ?? "")
+  .replace(/[^\s|:]+\|\d{4}-\d{2}-\d{2}/g, "…")                         // WP-16b: weder Person|Tag
+  .replace(/\d{4}-\d{2}-\d{2}/g, "…")                                    // noch ein bloßer Tag; ein Monat (JJJJ-MM) bleibt
+  .replace(/\b([01]?\d|2[0-3]):[0-5]\d\b/g, "…").slice(0, 300);
 
 /** WP-14b (M1): Hinweise im Protokoll nur als Anzahl — nie die Kennungen (MUTTERSCHUTZ, JUGENDSCHUTZ: Art. 9). */
 export const spurHinweise = (hinweise) => {
