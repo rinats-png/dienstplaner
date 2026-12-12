@@ -1,6 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { freigabeStand, planungssicherheit, offeneAbweichungen, personTag, abwesenheitAm } from "../lib/fachlogik.js";
 import { ruhezeitUnterschreitungen } from "../../server/lib/ruhezeit-freigabe.mjs";
+import { abs2Teile } from "../../server/lib/ruhezeit-ausnahme.mjs";
 import { darf } from "../lib/berechtigung.js";
 import { pad, dim_ } from "../regelwerk.js";
 import { Card, Pill, Btn } from "../ui/bausteine.jsx";
@@ -16,13 +17,16 @@ const offeneImMonat = (m, ym) => {
 export const ruheImMonat = (m, ym) => ruhezeitUnterschreitungen(m, ym,
   { dienstAm: (p, d) => (abwesenheitAm(m, p.id, d) ? null : personTag(m, p, d).dienstId || null) });
 
+export { abs2Teile };
+
 /** Text der Rückfrage vor der Freigabe; null, wenn nichts zu nennen ist. Eine Bestätigung hier ist keine rechtliche Ausnahme. */
 export function freigabeRueckfrage(offen, offenRecht, ruhe) {
   const teile = [];
   if (ruhe.unterschreitungen) teile.push(`Im Plan stehen ${ruhe.unterschreitungen} Ruhezeit${ruhe.unterschreitungen === 1 ? "" : "en"} unter 11 Stunden (§ 5 ArbZG, `
     + "beim geteilten Dienst ab Ende des letzten Abschnitts). Sie werden an der Freigabe vermerkt und gelten nicht als regelkonform. "
-    + "Eine Bestätigung hier ist keine rechtliche Ausnahme; eine Verkürzung nach § 5 Abs. 2 ArbZG zählt nur mit hinterlegten Voraussetzungen und nachgewiesenem Ausgleich.");
-  if (ruhe.ausnahmenAbs2) teile.push(`${ruhe.ausnahmenAbs2} Verkürzung${ruhe.ausnahmenAbs2 === 1 ? "" : "en"} nach § 5 Abs. 2 ArbZG mit Ausgleich im Plan.`);
+    + "Eine Bestätigung hier ist keine rechtliche Ausnahme; eine Verkürzung nach § 5 Abs. 2 ArbZG zählt nur mit hinterlegten Voraussetzungen und erfülltem oder eingeplantem Ausgleich."
+    + abs2Teile(ruhe, ["offen", "versaeumt"]));
+  if (ruhe.ausnahmenAbs2) teile.push(`${ruhe.ausnahmenAbs2} Verkürzung${ruhe.ausnahmenAbs2 === 1 ? "" : "en"} nach § 5 Abs. 2 ArbZG${abs2Teile(ruhe, ["erfuellt", "geplant"])}.`);
   if (offen) teile.push(`Im Plan stehen ${offen} bewusst bestätigte Abweichungen${offenRecht ? `, davon ${offenRecht} gegen gesetzliche Vorgaben` : ""}. `
     + "Sie sind in der Prüfung einzeln aufgeführt.");
   return teile.length ? `${teile.join("\n\n")}\n\nPlan trotzdem freigeben?` : null;
@@ -80,7 +84,7 @@ export function Freigabeleiste({ sitz, ym, akt, ohneKnopf }) {
           {f.ruhezeit.unterschreitungen > 0
             ? `Freigegeben mit ${f.ruhezeit.unterschreitungen} Ruhezeit${f.ruhezeit.unterschreitungen === 1 ? "" : "en"} unter 11 h`
             : ""}{f.ruhezeit.unterschreitungen > 0 && f.ruhezeit.ausnahmenAbs2 > 0 ? " · " : ""}
-          {f.ruhezeit.ausnahmenAbs2 > 0 ? `${f.ruhezeit.ausnahmenAbs2} nach § 5 Abs. 2 ArbZG ausgeglichen` : ""}
+          {f.ruhezeit.ausnahmenAbs2 > 0 ? `${f.ruhezeit.ausnahmenAbs2} nach § 5 Abs. 2 ArbZG verkürzt${abs2Teile(f.ruhezeit, ["erfuellt", "geplant"])}` : ""}
         </Pill>)}
       {!ohneKnopf && <FreigabeKnopf sitz={sitz} ym={ym} akt={akt} />}
     </Card>);

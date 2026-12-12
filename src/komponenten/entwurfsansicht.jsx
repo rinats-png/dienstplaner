@@ -15,6 +15,7 @@ import { C } from "../farben.js";
 import { fKurz } from "../lib/datum.js";
 import { darf } from "../lib/berechtigung.js";
 import { Card, Btn, Pill } from "../ui/bausteine.jsx";
+import { abs2Teile } from "../../server/lib/ruhezeit-ausnahme.mjs";
 import { Bestaetigungsfrage } from "../ansichten/bestaetigungsfrage.jsx";
 import { entwurfAktiv, differenzListe, HERKUNFT_TEXT, entwurfVerwerfen, konfliktLoesen, veroeffentlichungPruefen,
   veroeffentlichen, bestaetigungenFuer, pruefungGilt } from "../lib/entwurfsansicht.js";
@@ -75,7 +76,7 @@ export function EntwurfAnsicht({ sitz, ym, kontext }) {
           {pruefung.konflikte > 0 && <div style={{ color: C.danger }}>{pruefung.konflikte} Konflikt{pruefung.konflikte === 1 ? "" : "e"} — bitte zuerst oben lösen.</div>}
           {pruefung.sperrend > 0 && <div style={{ color: C.danger }}>Eine Regel sperrt die Veröffentlichung — bitte den Entwurf ändern.</div>}
           {pruefung.ruheUnter > 0 && <div style={{ color: C.danger }}>{pruefung.ruheUnter} Ruhezeit{pruefung.ruheUnter === 1 ? "" : "en"} unter 11 Stunden (§ 5 ArbZG) — sie werden an der Veröffentlichung vermerkt und gelten nicht als regelkonform. Eine Bestätigung ist keine rechtliche Ausnahme.</div>}
-          {pruefung.ruheAbs2 > 0 && <div>{pruefung.ruheAbs2} Verkürzung{pruefung.ruheAbs2 === 1 ? "" : "en"} nach § 5 Abs. 2 ArbZG mit hinterlegten Voraussetzungen und Ausgleich im Plan.</div>}
+          {pruefung.ruheAbs2 > 0 && <div>{pruefung.ruheAbs2} Verkürzung{pruefung.ruheAbs2 === 1 ? "" : "en"} nach § 5 Abs. 2 ArbZG mit hinterlegten Voraussetzungen und erfülltem oder eingeplantem Ausgleich{abs2Teile({ abs2: pruefung.ruheAbs2Zustaende }, ["erfuellt", "geplant"])}.</div>}
           {pruefung.warnend > 0 && <div>{pruefung.warnend} Warnung{pruefung.warnend === 1 ? "" : "en"} — sie werden beim Veröffentlichen bestätigt.</div>}
           {pruefung.stammdatenGeaendert && <div>Stammdaten (etwa die Schichtfolge) haben sich seit der letzten Veröffentlichung geändert; diese Wirkung geht mit.</div>}
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 10 }}>

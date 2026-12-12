@@ -5,13 +5,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { RuhezeitAbs2Karte } from "../src/app/ruhezeit-abs2.jsx";
 import { aktionenStammdaten } from "../src/app/aktionen/stammdaten.js";
-import { ABS2_BEREICHE, ABS2_FRISTEN, abs2Hinterlegung, ruhezeitAusnahmeZusammen } from "../server/lib/ruhezeit-ausnahme.mjs";
+import { ABS2_BEREICHE, abs2Hinterlegung, ruhezeitAusnahmeZusammen } from "../server/lib/ruhezeit-ausnahme.mjs";
 
 const betrieb = (einstellungen = {}) => ({ id: "m1", matrix: null, einstellungen,
   personen: [{ id: "p1", vorname: "Lea", nachname: "Leitung" }] });
 const bild = (m, rolle = "leitung", extra = {}) => renderToStaticMarkup(h(RuhezeitAbs2Karte,
   { sitz: { rolle, person: { id: "p1", rolle, bereich: "ALLE" }, mandant: m, ...extra }, akt: {} }));
-const eintrag = { bereich: "gaststaette", frist: "vierWochen", nachweis: "Hotel", am: "2026-12-12T10:00:00.000Z", von: "p1" };
+const eintrag = { bereich: "gaststaette", nachweis: "Hotel", am: "2026-12-12T10:00:00.000Z", von: "p1" };
 
 describe("Maske § 5 Abs. 2 ArbZG", () => {
   it("nur mit org.edit sichtbar", () => {
@@ -20,14 +20,17 @@ describe("Maske § 5 Abs. 2 ArbZG", () => {
       expect(bild(betrieb(), rolle), rolle).toBe("");
   });
 
-  it("genau die Bereiche und Fristen des Moduls", () => {
+  it("genau die Bereiche des Moduls; keine Fristwahl mehr (beide Zeiträume gelten)", () => {
     const werte = [...bild(betrieb()).matchAll(/<option value="([^"]*)"/g)].map((t) => t[1]);
-    expect(werte).toEqual(["", ...Object.keys(ABS2_BEREICHE), "", ...Object.keys(ABS2_FRISTEN)]);
+    expect(werte).toEqual(["", ...Object.keys(ABS2_BEREICHE)]);
+    expect(bild(betrieb())).not.toContain("Ausgleichsfrist");
   });
 
   it("nennt Voraussetzungen und Wirkung", () => {
     const html = bild(betrieb());
-    for (const t of ["höchstens 1 Stunde", "mindestens 12 Stunden", "Kalendermonats", "vier Wochen", "Sie hebt keine Sperre auf."])
+    for (const t of ["höchstens 1 Stunde", "mindestens 12 Stunden", "Kalendermonats", "vier Wochen", "28 Kalendertage",
+      "jeder Ausgleich zählt nur einmal", "ersetzt keine gesetzliche Voraussetzung", "Ohne Ausgleich im Plan bleibt die Sperre.",
+      "erfüllt, geplant, offen oder versäumt", "Die Selbstplanung kennt die Ausnahme nicht."])
       expect(html.replace(/<!-- -->/g, ""), t).toContain(t);
     expect(html).not.toContain("Zurücknehmen");
   });

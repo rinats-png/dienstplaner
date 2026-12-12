@@ -95,8 +95,9 @@ export function selbstEintragPruefen(m, runde, personId, datum, dienstId) {
   if (sperre) return { grund: sperre.text };
   /* Betreiberentscheidung 12.12.2026 (Abschnitt 3): In der Selbstplanung bleibt Unzulässiges gesperrt — auch die
      Ruhezeit unter 11 h, die nur wegen des zweiten Abschnitts eines geteilten Dienstes fehlt (ruhezeitGeteilt; bei der
-     Leitung nur Warnung). Eine Ausnahme nach § 5 Abs. 2 ArbZG kennt die Selbstplanung nicht (keine hinterlegten Voraussetzungen). */
-  const geteilt = bef.find((b) => b.regel === "ruhezeitGeteilt");
+     Leitung nur Warnung). Eine Ausnahme nach § 5 Abs. 2 ArbZG gilt in der Selbstplanung nicht: Sie braucht die Bestätigung der Planung
+     (ruhezeitAbs2 sperrt hier; Entscheidung 12.12.2026 ab 19:00, Abschnitt 2). */
+  const geteilt = bef.find((b) => b.regel === "ruhezeitGeteilt" || b.regel === "ruhezeitAbs2");
   if (geteilt) return { grund: geteilt.text };
   hinweise.push(...bef.map((b) => b.text));
   return { grund: null, da, hinweise };
