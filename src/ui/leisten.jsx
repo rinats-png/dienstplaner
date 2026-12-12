@@ -209,7 +209,8 @@ export function Sheet({ open, onClose, titel, children, width = 700, erledigt = 
   return (<><div className="sheet-back" onClick={schutz.schliessen}>
     <div className="blatt" ref={blatt} tabIndex={-1} role="dialog" aria-modal="true"
       aria-label={typeof titel === "string" ? titel : undefined}
-      onClick={(e) => e.stopPropagation()} onChange={schutz.merke} style={{ maxWidth: width }}>
+      onClick={(e) => { e.stopPropagation(); if (e.target.closest?.("[data-aendert]")) schutz.merke(e); }}   /* Knöpfe, die einen Entwurf ändern */
+      onChange={schutz.merke} style={{ maxWidth: width }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "20px 24px",
         borderBottom: `1px solid ${C.lineSoft}` }}>
         <div style={{ fontSize: 18, fontWeight: 650, letterSpacing: "-.02em" }}>{titel}</div>

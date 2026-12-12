@@ -90,9 +90,11 @@ export const MTitel = ({ children, rubrik, rechts }) => (
 export const MBlatt = ({ offen, onClose: zumachen, titel, children, schutz = false }) => {
   /* WP-40: Fokus hinein, Tab bleibt darin, Escape schließt, Fokus zurück. */
   const blattRef = useRef(null);
-  /* schutz: nur für Blätter, deren Eingaben erst beim Absenden gespeichert werden. */
+  /* schutz: nur für Blätter, deren Eingaben erst beim Absenden gespeichert werden. "markiert": nur solange im Blatt
+     etwas als data-ungespeichert steht (Felder daneben, etwa die Tageswahl, sind keine Eingaben). */
   const frage = useVerwerfSchutz(offen, zumachen);
-  const onClose = schutz ? frage.schliessen : zumachen;
+  const onClose = !schutz ? zumachen : () => (schutz === "markiert" && !blattRef.current?.querySelector("[data-ungespeichert]")
+    ? zumachen() : frage.schliessen());
   useDialogFokus(blattRef, offen, onClose);
   if (!offen) return null;
   return (<>
@@ -735,7 +737,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
             </MKarte>))}
       </MBlatt>
 
-      <MBlatt offen={blatt === "module"} onClose={() => setBlatt(null)} titel={modulArbeitBeschriftung(sitz).titel}><ModulArbeitsplatz sitz={sitz} akt={akt} ohneTitel /></MBlatt>
+      <MBlatt offen={blatt === "module"} onClose={() => setBlatt(null)} schutz="markiert" titel={modulArbeitBeschriftung(sitz).titel}><ModulArbeitsplatz sitz={sitz} akt={akt} ohneTitel /></MBlatt>
 
       <MBlatt offen={blatt === "checkliste"} onClose={() => setBlatt(null)} titel="Checkliste">
         {(() => {

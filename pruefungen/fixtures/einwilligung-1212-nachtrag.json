@@ -1,0 +1,76 @@
+{
+ "einwilligungen.jsx": [
+  [
+   "<Btn size=\"sm\" data-aendert=\"\" onClick={() => setEntwurf([",
+   "<Btn size=\"sm\" onClick={() => setEntwurf(["
+  ],
+  [
+   "<Btn size=\"sm\" kind=\"danger\" data-aendert=\"\" onClick",
+   "<Btn size=\"sm\" kind=\"danger\" onClick"
+  ],
+  [
+   "<div data-entwurf=\"\" style={{ display: \"grid\", gap: 8 }}>\n      <Lab>",
+   "<div style={{ display: \"grid\", gap: 8 }}>\n      <Lab>"
+  ],
+  [
+   "     Art, Beginn und Ende sind Pflicht, das Ende nicht vor dem Beginn. */\n",
+   "     Art, Beginn und Ende sind Pflicht, das Ende nicht vor dem Beginn. */\n  const [entwurf, setEntwurf] = useState(null);\n"
+  ],
+  [
+   " */\nconst inhalt = (liste) => JSON.stringify((Array.isArray(liste) ? liste : []).map((e) => [e.art, e.ab || \"\", e.bis || \"\", !!e.genehmigung]));\n/** Weicht der Entwurf vom gespeicherten Stand ab? */\nexport const einwilligungenOffen = (p, entwurf) => !!entwurf && inhalt(entwurf) !== inhalt(p.mutterschutzEinwilligungen);\n\n/* Der Entwurf liegt in der Personalakte: Ihr Blatt fragt beim Schließen nach, solange er ungespeichert ist. */\nexport function Einwilligungen({ p, akt, entwurf, setEntwurf }) {",
+   " */\nexport function Einwilligungen({ p, akt }) {"
+  ],
+  [
+   "(Text unveraendert). */\nimport { Lab,",
+   "(Text unveraendert). */\nimport { useState } from \"react\";\nimport { Lab,"
+  ]
+ ],
+ "personalakte.jsx": [
+  [
+   "<Einwilligungen p={p} akt={akt} entwurf={einw} setEntwurf={setEinw} />",
+   "<Einwilligungen p={p} akt={akt} />"
+  ],
+  [
+   "erledigt={!akteEntwurfOffen(m, p, { form, vers, eintrittRoh, einw }, d0)}",
+   "erledigt={!akteEntwurfOffen(m, p, { form, vers, eintrittRoh }, d0)}"
+  ],
+  [
+   "  const [eintrittFehler, setEintrittFehler] = useState(null);\n  const [einw, setEinw] = useState(null);\n",
+   "  const [eintrittFehler, setEintrittFehler] = useState(null);\n"
+  ],
+  [
+   "  return abwesenheit || versetzung || (eintrittRoh !== \"\" && eintrittRoh !== p.eintritt)\n    || (!!p.mutterschutz && einwilligungenOffen(p, einw));\n",
+   "  return abwesenheit || versetzung || (eintrittRoh !== \"\" && eintrittRoh !== p.eintritt);\n"
+  ],
+  [
+   "export function akteEntwurfOffen(m, p, { form, vers, eintrittRoh, einw = null }, d0) {",
+   "export function akteEntwurfOffen(m, p, { form, vers, eintrittRoh }, d0) {"
+  ],
+  [
+   "import { Einwilligungen, einwilligungenOffen } from",
+   "import { Einwilligungen } from"
+  ]
+ ],
+ "leisten.jsx": [
+  [
+   "onClick={(e) => { e.stopPropagation(); if (e.target.closest?.(\"[data-aendert]\")) schutz.merke(e); }}   /* Knöpfe, die einen Entwurf ändern */\n      onChange={schutz.merke} style={{ maxWidth: width }}>",
+   "onClick={(e) => e.stopPropagation()} onChange={schutz.merke} style={{ maxWidth: width }}>"
+  ]
+ ],
+ "mobil.jsx": [
+  [
+   "<MBlatt offen={blatt === \"module\"} onClose={() => setBlatt(null)} schutz=\"markiert\" titel=",
+   "<MBlatt offen={blatt === \"module\"} onClose={() => setBlatt(null)} titel="
+  ],
+  [
+   "  /* schutz: nur für Blätter, deren Eingaben erst beim Absenden gespeichert werden. \"markiert\": nur solange im Blatt\n     etwas als data-ungespeichert steht (Felder daneben, etwa die Tageswahl, sind keine Eingaben). */\n  const frage = useVerwerfSchutz(offen, zumachen);\n  const onClose = !schutz ? zumachen : () => (schutz === \"markiert\" && !blattRef.current?.querySelector(\"[data-ungespeichert]\")\n    ? zumachen() : frage.schliessen());\n",
+   "  /* schutz: nur für Blätter, deren Eingaben erst beim Absenden gespeichert werden. */\n  const frage = useVerwerfSchutz(offen, zumachen);\n  const onClose = schutz ? frage.schliessen : zumachen;\n"
+  ]
+ ],
+ "wachbuch-eintrag.js": [
+  [
+   "return h(\"form\", { \"aria-label\": \"Wachbucheintrag\", \"data-ungespeichert\": text.trim() || begruendung.trim() ? \"\" : undefined, style: RAHMEN,",
+   "return h(\"form\", { \"aria-label\": \"Wachbucheintrag\", style: RAHMEN,"
+  ]
+ ]
+}
