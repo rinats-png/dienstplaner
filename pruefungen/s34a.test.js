@@ -1,5 +1,6 @@
 /* § 34a GewO (Betreiberentscheidung 12.12.2026, Abschnitt 4): tätigkeitsbezogene Prüfung, nur neue Einteilungen gesperrt. */
 import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
 import { s34aFehlt, s34aEinrichten, s34aAktiv } from "../server/lib/s34a.mjs";
 import { s34aZusammen } from "../server/lib/s34a-rechte.mjs";
 import { einteilungsBefunde, qualGueltig } from "../server/lib/fachpruefung.mjs";
@@ -10,6 +11,7 @@ import { istStunden, stundenkonto, personTag } from "../server/lib/engine/plan.m
 import { schutzKonfliktMitteilungen } from "../server/lib/bestaetigungen.mjs";
 import { zusammenfuehren } from "../server/lib/rechte.mjs";
 import { mandantAnlegen } from "../src/lib/mandant-anlage.js";
+import { urlaubskonto } from "../src/lib/fachlogik.js";
 
 const HEUTE = "2026-12-14";
 const neuerBetrieb = (branche = "sicherheit") => baueLeerenBetrieb({ name: "Wache", branche }).mandanten[0];
@@ -165,6 +167,20 @@ describe("§ 34a: Durchsetzung im Schreibweg", () => {
     const { schichtdienstAb, ...kopie } = nach;
     expect(s34aSchichtfolge(frei, { ...frei, personen: [kopie] }, "2027-01-05").mandant.personen[0].schichtdienstAb).toBe(HEUTE);
   });
+  it("Abwesenheit vor dem Erfassungstag: Gutschrift und Urlaubsstand nach der Arbeitszeitverteilung bleiben", () => {
+    const leer = neuerBetrieb();
+    const m = { ...leer, zyklus: { wochen: 1, tage: new Array(7).fill("F") },
+      abwesenheiten: [{ id: "a1", personId: "neu", art: "urlaub", von: "2026-11-02", bis: "2026-11-08" }] };
+    const neu = person("neu", { bereich: "e1", wochenstunden: 40, urlaubsanspruch: 30, arbeitszeitverteilung: [{ ab: "2026-01-01", tage: [0, 1, 2, 3] }] });
+    const ruht = s34aSchichtfolge(m, { ...m, personen: [neu] }, HEUTE).mandant;
+    const frei = s34aSchichtfolge(ruht, { ...ruht, personen: [mitNachweisen(m, ruht.personen[0], "zuverlaessigkeit", "unterrichtung")] }, HEUTE).mandant;
+    const [vor, nach] = [ruht.personen[0], frei.personen[0]];
+    expect(nach.schichtdienstAb).toBe(HEUTE);
+    expect(istStunden(ruht, vor, "2026-11").gutgeschrieben).toBe(40);
+    expect(istStunden(frei, nach, "2026-11")).toEqual(istStunden(ruht, vor, "2026-11"));
+    expect(stundenkonto(frei, nach, "2026-11")).toBe(stundenkonto(ruht, vor, "2026-11"));
+    expect(urlaubskonto(frei, nach, 2026)).toEqual(urlaubskonto(ruht, vor, 2026));
+  });
   it("Schreibweg: sperrt eine Schutzregel die Schichtfolge, wird der Nachweis trotzdem gespeichert", () => {
     const bestand = baueLeerenBetrieb({ name: "Wache", branche: "sicherheit" });
     const wer = { rolle: "leitung", person: "l", betrieb: 0, bereich: "ALLE" };
@@ -258,5 +274,15 @@ describe("§ 34a: Bestandsprüfung", () => {
     expect(b.personen).toEqual([expect.objectContaining({ personId: "p1", anzahl: 2, erster: HEUTE, letzter: "2027-09-01" })]);
     expect(b.offeneDienstarten.length).toBeGreaterThan(0);
     expect(JSON.stringify(m)).toBe(vorher);
+  });
+});
+
+describe("§ 34a: Bestandsbericht in der Oberfläche", () => {
+  it("nennt eine einzelne Person in der Einzahl", () => {
+    const leer = neuerBetrieb();
+    const m = { ...leer, personen: [person("p1")], abweichungen: { "p1|2999-01-01": "F" } };
+    expect(s34aBestand(m, HEUTE)).toMatchObject({ einteilungen: 1 });
+    const quelle = readFileSync(new URL("../src/ansichten/s34a.jsx", import.meta.url), "utf8");
+    expect(quelle).toContain('bericht.personen.length === 1 ? "Person" : "Personen"');
   });
 });

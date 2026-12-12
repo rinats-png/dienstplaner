@@ -43,8 +43,8 @@ function Bestand({ bericht }) {
   return (
     <div>
       <div style={{ ...text, marginBottom: 8 }}>
-        Ab heute bis {fDatum(bericht.bis)} und spätere ausdrückliche Einteilungen: <b>{bericht.einteilungen}</b> Einteilungen
-        von <b>{bericht.personen.length}</b> Personen ohne erforderlichen Nachweis.
+        Ab heute bis {fDatum(bericht.bis)} und spätere ausdrückliche Einteilungen: <b>{bericht.einteilungen}</b> {bericht.einteilungen === 1 ? "Einteilung" : "Einteilungen"}{" "}
+        von <b>{bericht.personen.length}</b> {bericht.personen.length === 1 ? "Person" : "Personen"} ohne erforderlichen Nachweis.
         {bericht.offeneDienstarten.length > 0 && ` Noch nicht eingeordnet (gelten als Bewachungsaufgabe): ${bericht.offeneDienstarten.join(", ")}.`}
       </div>
       {bericht.personen.length > 0 && (

@@ -412,11 +412,13 @@ export function planDienst(m, p, d, eid = einheitAm(p, d)) {
  */
 export function ohneSchichtfolge(m, p, d, eid = einheitAm(p, d)) {
   const ohneBetriebsfolge = () => {
-    if (!eid || p.springer || p.imSchichtdienst === false) return true;
+    if (!eid || p.springer) return true;
     const e = finde(m.einheiten, (x) => x.id === eid);
     const tage = (m.zyklus && m.zyklus.tage) || null;
     return !e || !!e.pool || !tage || !tage.length || typeof m.anker !== "string";
   };
+  /* Vor `schichtdienstAb` (§ 34a) keine Folge — sonst änderten sich Gutschrift und Urlaubsstand rückwirkend. */
+  if (!imSchichtdienstAm(p, d)) return true;
   if (!schichtmodellWirkungAm(d, m)) {
     if (serverFolgeAm(p, d)) return false;   // Teilrollen: Die Folge rechnet der Server
     return ohneBetriebsfolge();

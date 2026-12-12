@@ -2,7 +2,7 @@
 import { branchenListe } from "../../server/lib/branchen.mjs";
 import { kontiKennzahlen } from "../../server/lib/modul-kontimodelle.mjs";
 import { uid, n1, eur, zahl, n2, sgn, zweiterZeiten } from "./format.js";
-import { nachtAnteil, imDienst, einheitenImZeitraum, einheitAm, einheitDienst, nachtschwelle, zyklusLaenge, versatzTageVon, schichtfolgeAm, teilzeitImModell, ohneSchichtfolge } from "../../server/lib/fachpruefung.mjs";
+import { nachtAnteil, imDienst, einheitenImZeitraum, einheitAm, einheitDienst, nachtschwelle, zyklusLaenge, versatzTageVon, schichtfolgeAm, teilzeitImModell, ohneSchichtfolge, imSchichtdienstAm } from "../../server/lib/fachpruefung.mjs";
 import { azvTag, anspruchVorschlag } from "../../server/lib/arbeitszeitverteilung.mjs";
 import { addDays, montag, toMin, dim_, pad, AUSGLEICH_WOCHEN, ausgleichszeitraum, DURCHSCHNITT_TAG, EBENEN, fenster, arbeitsEnde, dauer, stundengrenzeHinweis, REGELSTAND, between, kompetenzStand, dauerAm, ruhezeitWirksam } from "../regelwerk.js";
 import { heute, fKurz, fDatum, MON, fLang, zeitpunktText } from "./datum.js";
@@ -2950,7 +2950,7 @@ export function planVergleich(m, ym) {
       const damals = stand[k] !== undefined ? stand[k] : null;
       const jetztAb = m.abweichungen[k];
       const eid = einheitAm(p, d);
-      const plan = schichtfolgeAm(m, p, d, () => (eid && p.imSchichtdienst !== false ? einheitDienst(m, eid, d) : null));   // IMP-6: AUS wie bisher
+      const plan = schichtfolgeAm(m, p, d, () => (eid && imSchichtdienstAm(p, d) ? einheitDienst(m, eid, d) : null));   // IMP-6: AUS wie bisher
       const alt = damals !== null ? damals : plan;
       const neu = jetztAb !== undefined ? jetztAb : plan;
       if ((alt || "-") === (neu || "-")) continue;
