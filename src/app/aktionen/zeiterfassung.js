@@ -42,7 +42,13 @@ export function aktionenZeiterfassung(k) {
              Höchstens fünf Sekunden gewartet; der Stempel hängt nicht davon ab. */
           await Promise.race([SP.schreibenAbschliessen(), new Promise((ok) => setTimeout(ok, 5000))]);
           const lauf = await SP.stempelSenden({ sofort: true });
-          const r = lauf.ergebnisse[ev.id];
+          let r = lauf.ergebnisse[ev.id];
+          /* Ein anderer Lauf (Vordergrund, Netz, Zeitgeber, zweiter Reiter) war schneller: Dann gilt der Puffer. */
+          if (!r) {
+            const da = (await SP.stempelEreignisse()).find((e) => e.id === ev.id);
+            if (da && da.zustand === "bestaetigt") return;
+            if (da && da.zustand === "abgelehnt") r = { art: "abgelehnt", grund: (da.fehler && da.fehler.grund) || "ohne Angabe" };
+          }
           if (r && r.art === "ok") { pauseHinweis(r.daten); return; }
           if (r && r.art === "abgelehnt") { melde(`Stempel abgelehnt: ${r.grund}`); return; }
           if (lauf.angehalten === "abgemeldet" || lauf.angehalten === "fremde-sitzung") {
