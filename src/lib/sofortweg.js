@@ -19,6 +19,7 @@ import { fKurz } from "./datum.js";
 import { uid } from "./format.js";
 import { REGELSTAND } from "../regelwerk.js";
 import * as SP from "../speicher.js";
+import { zuteilungVeraltet, vergabeVeraltet } from "./veraltet.js";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 
@@ -49,7 +50,7 @@ const jetztText = () => new Date().toLocaleString("de-DE", { timeZone: "Europe/B
 function tauschPlan(m, { id, interessentId }) {
   const a = (m.anfragen || []).find((x) => x.id === id);
   const pA = a && m.personen.find((x) => x.id === a.personId), pI = m.personen.find((x) => x.id === interessentId);
-  if (!a || !pA || !pI) return null;
+  if (!a || !pA || !pI || zuteilungVeraltet(m, id, interessentId, null)) return null;
   const daVon = (p) => (p ? m.dienstarten.find((x) => x.id === personTag(m, p, a.von).dienstId) : null);
   if (schutzSperre(m, pI, a.von, daVon(pA)) || schutzSperre(m, pA, a.von, daVon(pI))) return null;
   const t1 = personTag(m, pA, a.von), t2 = personTag(m, pI, a.von);
@@ -60,7 +61,7 @@ function vergabePlan(m, { asId, personId, best }) {
   const a = (m.ausschreibungen || []).find((x) => x.id === asId);
   const p = m.personen.find((x) => x.id === personId);
   const da = a && m.dienstarten.find((x) => x.id === a.dienstId);
-  if (!a || !p) return null;
+  if (!a || !p || vergabeVeraltet(m, asId, personId, best)) return null;
   if (schutzSperre(m, p, a.datum, da)) return null;
   if (abwesenheitAm(m, personId, a.datum)) {
     if (!(best && best.abwesenheitAufheben)) return null;

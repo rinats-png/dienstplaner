@@ -8,6 +8,7 @@ import { fKurz } from "../../lib/datum.js";
 import { REGELSTAND } from "../../regelwerk.js";
 import * as SP from "../../speicher.js";
 import { sofortOderKlassisch } from "../../lib/sofortweg.js";
+import { vergabeVeraltet } from "../../lib/veraltet.js";
 
 export function aktionenAusschreibung(k) {
   const { mUpd, melde, ref, sitz, wer } = k;
@@ -66,11 +67,11 @@ export function aktionenAusschreibung(k) {
       /* P18-9a: im aktivierten Betrieb über den Sofortweg (src/lib/sofortweg.js); sonst unverändert. */
       vergibSchicht: (asId, personId, best) => sofortOderKlassisch(k, "vergabe", { asId, personId, best }, () => mUpd((m0) => {
         let m = m0;
-        const a = (m.ausschreibungen || []).find((x) => x.id === asId);
-        if (!a) { melde("Ausschreibung nicht gefunden."); return m; }
+        const veraltet = vergabeVeraltet(m, asId, personId, best);
+        if (veraltet) { melde(veraltet); return m; }
+        const a = m.ausschreibungen.find((x) => x.id === asId);
         const p = m.personen.find((x) => x.id === personId);
         const da = m.dienstarten.find((x) => x.id === a.dienstId);
-        if (!p) { melde("Person nicht gefunden."); return m; }
         const sperre = schutzSperre(m, p, a.datum, da);
         if (sperre) { melde(`Nicht möglich: ${sperre.text}.`); return m; }
         /* Zwischen Bewerbung und Zuschlag können Tage liegen. Geprüft wird

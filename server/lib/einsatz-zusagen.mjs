@@ -105,6 +105,14 @@ function zusageVermerken(m, a, am) {
   return { ...m, anfragen, einspruenge };
 }
 
+/* Angefragt wird, wer frei ist: Wurde die Person inzwischen ausdrücklich anders eingeteilt (Einspringen, Tausch, Planung),
+   überschreibt die Zusage nichts. Geprüft nach der Fachprüfung — eine sperrende Regel meldet sie selbst. */
+function anderweitig(m, a, ich) {
+  const hat = istObjekt(m.abweichungen) ? m.abweichungen[`${ich.id}|${a.von}`] : undefined;
+  return hat !== a.dienstId && m.dienstarten.some((d) => istObjekt(d) && d.id === hat);
+}
+const ANDERWEITIG = "Du bist an dem Tag inzwischen für einen anderen Dienst eingeteilt. Die Planung muss entscheiden.";
+
 /* I-e: kurze Mitteilung an die anbietende Person (Planung), sofern aktiv und nicht schon vorhanden. */
 function planungMitteilen(m, a, ich, heute) {
   const an = aktivePerson(m, String(a.angebotVon), heute);
@@ -169,6 +177,7 @@ async function direktZusagen({ store, sitzung, raum, mit, m, a, ich, ym, rolle, 
   const f = await fachlich(m, kandidat, {}, sitzung, heute, { pruefmodus: false, imBereich });
   if (f.absage && f.absage.daten.code === "bestaetigung-noetig") return ab(nein("planung-entscheidet", { text: PLANUNG_ENTSCHEIDET }));
   if (f.absage) return ab(f.absage);
+  if (anderweitig(m, a, ich)) return ab(nein("planung-entscheidet", { text: ANDERWEITIG }));
   const mt = planungMitteilen(angeboteVerfallen(m, f.mandant), a, ich, heute);
   const neuM = mt.mandant;
   const neu = { ...mit.bestand, mandanten: mit.bestand.mandanten.map((x) => (x === m ? neuM : x)) };
@@ -245,6 +254,7 @@ export async function zusagenAktion({ store, sitzung, rumpf, jetzt }, an = ENTWU
     /* Warnung: kein Fehler, sondern „Planung muss entscheiden“ — ohne die Befunde (sie können andere betreffen). */
     if (f.absage && f.absage.daten.code === "bestaetigung-noetig") return ab(nein("planung-entscheidet", { text: PLANUNG_ENTSCHEIDET }));
     if (f.absage) return ab(f.absage);
+    if (anderweitig(m, a, ich)) return ab(nein("planung-entscheidet", { text: ANDERWEITIG }));
     const mt = planungMitteilen(f.mandant, a, ich, heute);
     const w = await sofortSchreiben({ store, sitzung, raum, mit, m, neuM: mt.mandant, b, am, durch: "Einsatz zugesagt" });
     if (w) return ab(w);

@@ -8,6 +8,7 @@ import { baueMitteilung } from "../../lib/zustellung.js";
 import { fKurz, heute, MON } from "../../lib/datum.js";
 import * as SP from "../../speicher.js";
 import { sofortOderKlassisch } from "../../lib/sofortweg.js";
+import { genehmigungVeraltet } from "../../lib/veraltet.js";
 import { einsatzBeantworten, zelleSetzen } from "../../lib/entwurfsweg.js";
 import { einteilungenImZeitraum, mitFreigabeSchreiben, vorGestern, HINDERNIS_TEXT } from "../../lib/abwesenheit-einteilungen.js";
 import { korrekturMeldung } from "../../ansichten/korrekturen.jsx";
@@ -201,6 +202,7 @@ export function aktionenPlan(k) {
         const p = m.personen.find((x) => x.id === pid);
         const da = m.dienstarten.find((x) => x.id === dienstId);
         if (!p) { melde("Person nicht gefunden."); return m; }
+        if (!imDienst(p, d)) { melde(`${p.vorname} ${p.nachname} ist am ${fKurz(d)} nicht beschäftigt. Nichts geändert.`); return m; }
         const sperre = schutzSperre(m, p, d, da);
         if (sperre) { melde(`Nicht möglich: ${sperre.text}.`); return m; }
         /* Eine bestehende Abwesenheit schlägt jede Einteilung — sonst wird
@@ -693,6 +695,8 @@ export function aktionenPlan(k) {
         /* Entschieden wird nur ein offener Antrag: ein zweites Mal (Sammelauswahl, Rückfrage offen) trüge die Abwesenheit
            doppelt ein, tauschte Dienste zurück oder ließe sie trotz „abgelehnt“ stehen. */
         if (!a0 || a0.status !== "offen") { melde("Der Antrag ist inzwischen entschieden. Nichts geändert."); return; }
+        const veraltet = ja ? genehmigungVeraltet(m0, a0) : null;
+        if (veraltet) { melde(veraltet); return; }
         if (ja && !wahl && a0 && a0.typ === "abwesenheit" && a0.status === "offen"
           && genehmigungsStand(m0, { ...a0, freigaben: [...(a0.freigaben || []), {}] }).fertig
           && erstFragen({ antragId: id, pid: a0.personId, art: a0.art, von: a0.von, bis: a0.bis, text })) return;

@@ -136,6 +136,7 @@ export function aktionenPlanung(k) {
         let m = m0;
         const r = (m.selbstplanung || []).find((x) => x.id === id);
         if (!r) return m;
+        if (r.status === "uebernommen") { melde("Die Runde ist bereits übernommen. Nichts geändert."); return m; }
         /* Jeder Eintrag wird zur Abweichung. Vor dem Übernehmen wird noch
            einmal geprüft — zwischen Eintragung und Übernahme können Tage
            liegen. Nichts wird mehr still verworfen: Was die Planung im
@@ -159,6 +160,9 @@ export function aktionenPlanung(k) {
           const p = m.personen.find((x) => x.id === e.personId);
           const da = m.dienstarten.find((x) => x.id === e.dienstId);
           if (!p || !da) { nicht.push(nichtEintrag(e, "fehlt")); return; }
+          /* Seit dem Eintrag ausdrücklich anders eingeteilt (Einspringen, Tausch, Planung): nicht überschreiben. */
+          const belegt = m.abweichungen[`${e.personId}|${e.datum}`];
+          if (belegt && belegt !== e.dienstId && m.dienstarten.some((x) => x.id === belegt)) { nicht.push(nichtEintrag(e, "belegt")); return; }
           const bef = hindernisBefunde(m, p, e.datum, da, { vorgabenBudget, vorgabenAutomatisch: !gewaehlt });
           const ernst = bef.filter((b) => stufeRang(b.stufe) >= 2);
           const sperre = bef.find((b) => b.sperrt);
