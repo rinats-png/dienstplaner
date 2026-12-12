@@ -112,7 +112,7 @@ export function aktionenZeiterfassung(k) {
           if (roh === "") delete neu[feld];
           else {
             const n = Number(roh);
-            if (!Number.isFinite(n) || n < 0) return m;
+            if (!Number.isFinite(n) || n < 0) { melde("Nicht gespeichert: Bitte eine Zahl ab 0 eingeben."); return m; }
             neu[feld] = Math.round(n);
           }
         }

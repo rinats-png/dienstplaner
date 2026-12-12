@@ -3,8 +3,9 @@
    Vergabe, Antrag, Urlaubswunsch, Selbstplanung, Einsatzzusage.
    Nichts wird still überschrieben, nichts verschwindet. Alles synthetisch.
    ========================================================================== */
-import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import { tauschVeraltet, zuteilungVeraltet, vergabeVeraltet, genehmigungVeraltet } from "../src/lib/veraltet.js";
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
+import { tauschVeraltet, zuteilungVeraltet, vergabeVeraltet, genehmigungVeraltet, abwesenheitHinweis } from "../src/lib/veraltet.js";
+import { aktionenPlan } from "../src/app/aktionen/plan.js";
 import { aktionenAssistenz } from "../src/app/aktionen/assistenz.js";
 import { aktionenAusschreibung } from "../src/app/aktionen/ausschreibung.js";
 import { aktionenPlanung } from "../src/app/aktionen/planung.js";
@@ -113,5 +114,59 @@ describe("Anträge, Urlaubswunsch, Selbstplanung", () => {
     const vorher = k.stand;
     aktionenPlanung(k).rundeUebernehmen("r");
     expect(k.stand).toBe(vorher);
+  });
+});
+
+describe("Hinweis mit bewusster Bestätigung", () => {
+  const fenster = (antwort) => { const confirm = vi.fn(() => antwort); vi.stubGlobal("window", { confirm }); return confirm; };
+  afterEach(() => { vi.unstubAllGlobals(); });
+  /* Bedarf 1 je Früh, a ist schon eingeteilt: Die Ausschreibung ist anderweitig gedeckt. */
+  const gedeckt = () => betrieb({ dienstarten: betrieb().dienstarten.map((d) => ({ ...d, mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } })) });
+
+  it("Überbesetzen: ohne Bestätigung bleibt alles, mit Bestätigung wird eingeteilt", () => {
+    const m = gedeckt(), k = kontext(m);
+    const nein = fenster(false);
+    aktionenAusschreibung(k).vergibSchicht("as", "c", null);
+    expect(nein.mock.calls[0][0]).toMatch(/bereits besetzt \(1 von 1\)/);
+    expect(k.stand).toBe(m);
+    fenster(true);
+    aktionenAusschreibung(k).vergibSchicht("as", "c", null);
+    expect(k.stand.abweichungen[`c|${TAG}`]).toBe("F");
+  });
+  it("noch offener Bedarf: keine Rückfrage", () => {
+    const k = kontext({ ...gedeckt(), abweichungen: {} }), frage = fenster(false);
+    aktionenAusschreibung(k).vergibSchicht("as", "c", null);
+    expect(frage).not.toHaveBeenCalled();
+    expect(k.stand.abweichungen[`c|${TAG}`]).toBe("F");
+  });
+
+  const antrag = { id: "u", typ: "abwesenheit", art: "urlaub", personId: "c", von: TAG, bis: TAG, status: "offen" };
+  const genehmige = (m) => { const k = kontext(m); aktionenPlan(k).entscheideAntrag("u", true); return k; };
+  const faelle = [
+    ["Urlaub über Krank", { abwesenheiten: [krank("c")] }, /schon abwesend: Krank/],
+    ["abgeschlossener Monat", { monatsabschluss: { "2099-05": { abgeschlossen: true } } }, /Abgeschlossen ist Mai 2099/],
+  ];
+  it.each(faelle)("Antrag, %s: abgelehnte Rückfrage lässt ihn offen", (_n, mehr, grund) => {
+    const m = betrieb({ anfragen: [antrag], ...mehr }), frage = fenster(false);
+    const k = genehmige(m);
+    expect(frage.mock.calls[0][0]).toMatch(grund);
+    expect(k.stand).toBe(m);
+    expect(k.melde.mock.calls[0][0]).toMatch(/bleibt offen/);
+  });
+  it("Krank über Urlaub ist der Regelfall: kein Hinweis", () => {
+    const m = betrieb({ abwesenheiten: [{ ...krank("c"), art: "urlaub" }] });
+    expect(abwesenheitHinweis(m, { ...antrag, art: "krank" })).toBeNull();
+    expect(abwesenheitHinweis(betrieb(), antrag)).toBeNull();
+  });
+  it("Urlaubswunsch über Krank: nur mit Bestätigung eingetragen", () => {
+    const m = betrieb({ abwesenheiten: [krank("c")],
+      urlaubsrunde: { wuensche: [{ id: "w", personId: "c", von: TAG, bis: TAG, status: "offen" }] } });
+    const k = kontext(m);
+    fenster(false);
+    aktionenAssistenz(k).wunschEntscheiden("w", true);
+    expect(k.stand).toBe(m);
+    fenster(true);
+    aktionenAssistenz(k).wunschEntscheiden("w", true);
+    expect(k.stand.abwesenheiten).toHaveLength(2);
   });
 });

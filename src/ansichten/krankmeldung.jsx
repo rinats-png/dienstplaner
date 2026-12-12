@@ -47,7 +47,7 @@ export function Krankmeldung({ sitz, akt, onClose, vorauswahl }) {
     (darf(sitz, "staff.edit") || darfEinheit(sitz, einheitAm(p, heute())) || p.id === sitz.person.id));
 
   return (
-    <Sheet open onClose={onClose} titel="Krankmeldung" width={720}>
+    <Sheet open onClose={onClose} titel="Krankmeldung" width={720} erledigt={schritt > 2}>
       {schritt <= 2 && (
         <div style={{ display: "grid", gap: 15 }}>
           <Field label="Person">

@@ -1,4 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
+import { zweiterZeiten } from "../lib/format.js";
 import { useState } from "react";
 import { C } from "../farben.js";
 import { Lab, Btn, Inp, Sel, Pill } from "../ui/bausteine.jsx";
@@ -89,7 +90,7 @@ export function Warndialog({ sitz, vorgang, onClose }) {
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 14.5, fontWeight: 600 }}>{name(e)}</div>
               <div style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>
-                {fLang(e.datum)} · {e.da ? `${e.da.name} ${e.da.start}–${e.da.ende}` : e.dienstId}</div>
+                {fLang(e.datum)} · {e.da ? `${e.da.name} ${e.da.start}–${e.da.ende}${zweiterZeiten(e.da)}` : e.dienstId}</div>
             </div>
           </div>
           {e.technisch && <div style={{ fontSize: 13, color: C.danger }}>{e.technisch}</div>}

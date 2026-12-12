@@ -1,6 +1,6 @@
 /* WP-39: Aktionen aus dem Aktionsobjekt `akt` in src/App.jsx (AppInnen), Text unveraendert.
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
-import { uid } from "../../lib/format.js";
+import { uid, zweiterZeiten } from "../../lib/format.js";
 import { darfSichBewerben } from "../../lib/offene-schichten.js";
 import { anBereichErlaubt, schutzSperre, abwesenheitAm, abwesenheitTagAufheben, bestaetigungVermerken, vorlauf } from "../../lib/fachlogik.js";
 import { baueMitteilung } from "../../lib/zustellung.js";
@@ -8,11 +8,12 @@ import { fKurz } from "../../lib/datum.js";
 import { REGELSTAND } from "../../regelwerk.js";
 import * as SP from "../../speicher.js";
 import { sofortOderKlassisch } from "../../lib/sofortweg.js";
-import { vergabeVeraltet } from "../../lib/veraltet.js";
+import { vergabeVeraltet, vergabeHinweis, bewusstBestaetigt, betriebJetzt } from "../../lib/veraltet.js";
+import { behalten } from "../../lib/mitteilungsliste.js";
 
 export function aktionenAusschreibung(k) {
   const { mUpd, melde, ref, sitz, wer } = k;
-  return {
+  const akt = {
       /* --- Offene Schichten --- */
       schreibeAus: (datum, dienstId, hinweis) => mUpd((m) => {
         if ((m.ausschreibungen || []).some((a) => a.datum === datum
@@ -34,11 +35,11 @@ export function aktionenAusschreibung(k) {
             p.id, a); return r.darf && !(r.hinweise || []).length && anBereichErlaubt(sitz, p); })
           .map((p) => baueMitteilung(m, p.id, "offeneSchicht",
             `Offene Schicht am ${fKurz(datum)}`,
-            `${da ? da.name : dienstId}${da ? ` · ${da.start}–${da.ende}` : ""}${hinweis ? ` · ${hinweis}` : ""}`,
+            `${da ? da.name : dienstId}${da ? ` · ${da.start}–${da.ende}${zweiterZeiten(da)}` : ""}${hinweis ? ` · ${hinweis}` : ""}`,
             "offene")).filter(Boolean);
         melde(`Ausgeschrieben · ${nachr.length} Personen unterrichtet.`);
         return { ...m, ausschreibungen: [a, ...(m.ausschreibungen || [])].slice(0, 500),
-          nachrichten: [...nachr, ...(m.nachrichten || [])].slice(0, 400) };
+          nachrichten: [...nachr, ...(m.nachrichten || [])].filter(behalten) };
       }, "Schicht ausgeschrieben"),
 
       bewirbDich: (asId, text) => mUpd((m) => {
@@ -89,7 +90,7 @@ export function aktionenAusschreibung(k) {
         const nachr = [
           baueMitteilung(m, personId, "planGeaendert",
             `Du hast die Schicht am ${fKurz(a.datum)}`,
-            `${da ? da.name : a.dienstId}${da ? ` · ${da.start}–${da.ende}` : ""} — du bist eingeteilt.`,
+            `${da ? da.name : a.dienstId}${da ? ` · ${da.start}–${da.ende}${zweiterZeiten(da)}` : ""} — du bist eingeteilt.`,
             "meine"),
           ...abgelehnt.filter((b) => anBereichErlaubt(sitz, m.personen.find((x) => x.id === b.personId)))
             .map((b) => baueMitteilung(m, b.personId, "antragEntschieden",
@@ -103,7 +104,7 @@ export function aktionenAusschreibung(k) {
             zeit: jetzt, regelstand: REGELSTAND.version, vorlauf: vorlauf(a.datum) }, ...(m.aenderungen || [])].slice(0, 800),
           ausschreibungen: m.ausschreibungen.map((x) => x.id !== asId ? x
             : { ...x, status: "vergeben", vergebenAn: personId, vergebenZeit: jetzt }),
-          nachrichten: [...nachr, ...(m.nachrichten || [])].slice(0, 400) };
+          nachrichten: [...nachr, ...(m.nachrichten || [])].filter(behalten) };
       }, "Offene Schicht vergeben")),
 
       ziehAusschreibungZurueck: (asId) => mUpd((m) => {
@@ -139,4 +140,13 @@ export function aktionenAusschreibung(k) {
       },
 
   };
+  /* Inzwischen anderweitig gedeckt: Überbesetzen bleibt möglich, aber nur bestätigt — vor beiden Wegen (sofort und bisher). */
+  const vergeben = akt.vergibSchicht;
+  akt.vergibSchicht = (asId, personId, best) => {
+    const m = betriebJetzt(k);
+    const hinweis = m && !vergabeVeraltet(m, asId, personId, best) && vergabeHinweis(m, asId);
+    if (hinweis && !bewusstBestaetigt(hinweis)) { melde("Nicht eingeteilt, die Ausschreibung bleibt offen."); return undefined; }
+    return vergeben(asId, personId, best);
+  };
+  return akt;
 }

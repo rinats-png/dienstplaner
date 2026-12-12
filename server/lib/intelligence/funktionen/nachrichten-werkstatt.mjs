@@ -209,7 +209,9 @@ export async function nachrichtenEntwurf(o) {
     if (!d || typeof d.start !== "string" || typeof d.ende !== "string" || !UHR.test(d.start) || !UHR.test(d.ende)) throw new KiFehler("KI_EINGABE", "Anfrage ungültig.");
     const name = typeof d.name === "string" && d.name.trim() ? d.name.trim() : (typeof d.kurz === "string" ? d.kurz.trim() : "");
     if (!name) throw new KiFehler("KI_EINGABE", "Anfrage ungültig.");
-    werte.Dienstart = name; werte.Uhrzeit = `${d.start} bis ${d.ende} Uhr`; roh.uhr = [d.start, d.ende];
+    const z = d.zweiterAbschnitt;
+    const paare = [[d.start, d.ende], ...(z && UHR.test(z.start) && UHR.test(z.ende) ? [[z.start, z.ende]] : [])];
+    werte.Dienstart = name; werte.Uhrzeit = `${paare.map(([a, b]) => `${a} bis ${b}`).join(" · ")} Uhr`; roh.uhr = paare;
   }
   let einheitId = null;
   if (v.parameter.includes("einheit")) {
@@ -271,7 +273,7 @@ export async function nachrichtenEntwurf(o) {
       const w = { ...werte };
       if (roh.datum) w.Datum = datumInSprache(sprache, roh.datum);
       if (roh.monat) w.Monat = monatInSprache(sprache, roh.monat);
-      if (roh.uhr) w.Uhrzeit = uhrzeitInSprache(sprache, roh.uhr[0], roh.uhr[1]);
+      if (roh.uhr) w.Uhrzeit = roh.uhr.map(([a, b]) => uhrzeitInSprache(sprache, a, b)).join(" · ");
       text = fuellen(u.text, w); betreff = fuellen(u.betreff, w);
       extras = { sprache, uebersetzung: { status: "vorformuliert", geprueft: false, hinweis }, original };
     } else {

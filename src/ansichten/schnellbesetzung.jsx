@@ -1,4 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
+import { zweiterZeiten } from "../lib/format.js";
 import { useState, useMemo } from "react";
 import { C } from "../farben.js";
 import { klickbar, Lab, Btn } from "../ui/bausteine.jsx";
@@ -39,7 +40,7 @@ export function Schnellbesetzung({ sitz, datum, dienstId, akt, onClose }) {
         <Zelle da={da} size={40} />
         <div style={{ flex: 1, minWidth: 170 }}>
           <div style={{ fontSize: 15.5, fontWeight: 600 }}>{da.name}</div>
-          <div style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>{fLang(datum)} · {da.start}–{da.ende} · {da.ort}</div>
+          <div style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>{fLang(datum)} · {da.start}–{da.ende}{zweiterZeiten(da)} · {da.ort}</div>
         </div>
         <div style={{ textAlign: "right" }}>
           <div style={{ fontSize: 24, fontWeight: 650, color: b.bedarfOffen ? C.dim : b.diff < 0 ? C.danger : C.ok, ...NUM }}>
@@ -117,7 +118,7 @@ export function Schnellbesetzung({ sitz, datum, dienstId, akt, onClose }) {
           <Btn kind="primary" onClick={() => versenden("whatsapp")}>Über WhatsApp</Btn>
           <Btn onClick={() => versenden("sms")}>Als SMS</Btn>
           <Btn onClick={() => versenden("mail")}>Per E-Mail</Btn>
-          <Btn kind="quiet" onClick={() => { try { navigator.clipboard.writeText(nachricht); akt.melden("Text kopiert."); }
+          <Btn kind="quiet" onClick={async () => { try { await navigator.clipboard.writeText(nachricht); akt.melden("Text kopiert."); }
             catch (e) { setText(nachricht); } }}>Text kopieren</Btn>
         </div>
         <div style={{ fontSize: 12, color: C.dimmer, marginTop: 12, lineHeight: 1.5 }}>

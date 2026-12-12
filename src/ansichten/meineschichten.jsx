@@ -106,7 +106,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
                 <div style={{ flex: 1, minWidth: 150 }}>
                   <div style={{ fontSize: 14, fontWeight: 500 }}>{fLang(a.von)}</div>
                   <div style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>
-                    {da ? `${dienstartAnzeige(da)} · ${da.start}–${da.ende} · ${n1(dauer(da))} h` : a.dienstId}</div>
+                    {da ? `${dienstartAnzeige(da)} · ${da.start}–${da.ende}${zweiterZeiten(da)} · ${n1(dauer(da))} h` : a.dienstId}</div>
                 </div>
                 <Btn size="sm" kind="ok" onClick={() => akt.beantworteEinsatz(a.id, true)}>Zusagen</Btn>
                 <Btn size="sm" kind="quiet" onClick={() => akt.beantworteEinsatz(a.id, false)}>Absagen</Btn>
@@ -233,7 +233,8 @@ export function MeineSchichten({ sitz, akt, ym }) {
       </Sheet>
 
       <Sheet open={!!antrag} onClose={() => { setAntrag(null); setFehler(null); }}
-        titel={antrag === "tausch" ? "Tausch anfragen" : "Antrag stellen"} width={560}>
+        titel={antrag === "tausch" ? "Tausch anfragen" : "Antrag stellen"} width={560}
+        onVerwerfen={() => { setAntrag(null); setFehler(null); setForm({ art: "urlaub", von: heute(), bis: heute(), text: "" }); setTausch({ datum: "", partnerId: "", text: "" }); }}>
         {antrag === "abwesenheit" ? (
           <div style={{ display: "grid", gap: 15 }}>
             <Field label="Art"><Sel value={form.art} onChange={(e) => setForm({ ...form, art: e.target.value })}>

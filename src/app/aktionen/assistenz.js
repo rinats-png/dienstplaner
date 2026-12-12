@@ -4,14 +4,15 @@ import { REGELSTAND } from "../../regelwerk.js";
 import { freigabeStand, vorlauf, schutzSperre, bestaetigungVermerken, personTag, istFreigegeben, befundeFuerEinteilung, abwesenheitAm, abwesenheitTagAufheben } from "../../lib/fachlogik.js";
 import { fKurz, heute, fDatum } from "../../lib/datum.js";
 import { einheitAm } from "../../../server/lib/fachpruefung.mjs";
-import { uid } from "../../lib/format.js";
+import { uid, zweiterZeiten } from "../../lib/format.js";
 import { baueMitteilung } from "../../lib/zustellung.js";
 import { aushangHtml } from "../../lib/aushang.js";
 import { stufeRang } from "../../warnstufen.js";
 import { sofortOderKlassisch } from "../../lib/sofortweg.js";
 import * as SP from "../../speicher.js";
-import { zuteilungVeraltet } from "../../lib/veraltet.js";
+import { zuteilungVeraltet, wunschBestaetigt } from "../../lib/veraltet.js";
 import { imDienstZeitraum } from "../../../server/lib/fachpruefung.mjs";
+import { behalten } from "../../lib/mitteilungsliste.js";
 
 export function aktionenAssistenz(k) {
   const { mUpd, melde, ref, setAssist, setAusgabe, setAusgl, setEskal, setSchnell, setWarnung, setWizard, sitz, wer } = k;
@@ -76,7 +77,7 @@ export function aktionenAssistenz(k) {
           nachrichten: [
             baueMitteilung(m, a.personId, "antragEntschieden", `Tausch am ${fKurz(a.von)} bestätigt`, `Getauscht mit ${namen(interessentId)}.`, "meine"),
             baueMitteilung(m, interessentId, "planGeaendert", `Tausch am ${fKurz(a.von)} bestätigt`, `Du übernimmst den Dienst von ${namen(a.personId)}.`, "meine"),
-            ...(m.nachrichten || [])].slice(0, 400) };
+            ...(m.nachrichten || [])].filter(behalten) };
       }, "Tausch zugeteilt")),
 
       /* --- Einrichtungsassistent --- */
@@ -124,7 +125,7 @@ export function aktionenAssistenz(k) {
         melde(`${neue.length} Einteilungen übernommen.`);
         return { ...m, abweichungen: erg.abweichungen,
           aenderungen: [...aend, ...(m.aenderungen || [])].slice(0, 800),
-          nachrichten: [...nachr, ...(m.nachrichten || [])].slice(0, 400) };
+          nachrichten: [...nachr, ...(m.nachrichten || [])].filter(behalten) };
       }, "Planungsvorschlag übernommen"),
 
       /* --- Warnen statt sperren (E-19) ---
@@ -150,12 +151,12 @@ export function aktionenAssistenz(k) {
         const jetzt = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
         const nachr = ids.map((pid) => baueMitteilung(m, pid, "einspringen",
           `Einsatzanfrage für ${fKurz(d)}`,
-          `${da ? da.name : dienstId} · ${da ? `${da.start}–${da.ende}` : ""} — bitte in „Meine Schichten" zusagen oder absagen.`,
+          `${da ? da.name : dienstId} · ${da ? `${da.start}–${da.ende}${zweiterZeiten(da)}` : ""} — bitte in „Meine Schichten" zusagen oder absagen.`,
           "meine")).filter(Boolean);
         const anf = ids.map((pid) => ({ id: uid("r"), personId: pid, typ: "einsatz", status: "offen",
           erstellt: jetzt, antwort: "", von: d, bis: d, dienstId, text: "Einsatzanfrage der Planung" }));
         melde(`Anfrage an ${ids.length} Personen versandt.`);
-        return { ...m, anfragen: [...anf, ...m.anfragen], nachrichten: [...nachr, ...(m.nachrichten || [])].slice(0, 400) };
+        return { ...m, anfragen: [...anf, ...m.anfragen], nachrichten: [...nachr, ...(m.nachrichten || [])].filter(behalten) };
       }, "Einsatzanfrage versandt"),
       dokumentiereUnterschreitung: (d, dienstId, grund) => mUpd((m) => {
         melde("Unterschreitung dokumentiert.");
@@ -188,7 +189,7 @@ export function aktionenAssistenz(k) {
           prio: w.prio, status: "offen", erstellt: new Date().toISOString() }] } }), "Urlaubswunsch eingetragen"),
       wunschLoeschen: (id) => mUpd((m) => ({ ...m, urlaubsrunde: { ...m.urlaubsrunde,
         wuensche: m.urlaubsrunde.wuensche.filter((x) => x.id !== id) } }), null),
-      wunschEntscheiden: (id, ja) => mUpd((m) => {
+      wunschEntscheiden: (id, ja) => wunschBestaetigt(k, id, ja) && mUpd((m) => {
         const w = m.urlaubsrunde.wuensche.find((x) => x.id === id);
         if (!w || w.status !== "offen") { melde("Der Wunsch ist inzwischen entschieden oder zurückgezogen. Nichts geändert."); return m; }
         const p = m.personen.find((x) => x.id === w.personId);
@@ -200,7 +201,7 @@ export function aktionenAssistenz(k) {
             : [...new Set([...(m.urlaubsrunde.vorjahrZurueck || []), w.personId])] },
           nachrichten: [baueMitteilung(m, w.personId, "antragEntschieden", `Urlaubswunsch ${ja ? "zugesagt" : "abgesagt"}`,
             `${fDatum(w.von)} bis ${fDatum(w.bis)}${ja ? "" : " · du hast bei der nächsten Runde Vorrang"}`, "antraege"),
-            ...(m.nachrichten || [])].slice(0, 400) };
+            ...(m.nachrichten || [])].filter(behalten) };
         if (ja) next = { ...next, abwesenheiten: [...next.abwesenheiten,
           { id: uid("a"), personId: w.personId, art: "urlaub", von: w.von, bis: w.bis, notiz: "aus der Jahresrunde" }] };
         melde(ja ? `Zugesagt und eingetragen: ${p.nachname}.` : `Abgesagt — ${p.nachname} erhält Vorrang bei der nächsten Runde.`);

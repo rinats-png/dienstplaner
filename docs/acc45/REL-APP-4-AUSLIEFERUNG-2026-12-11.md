@@ -333,3 +333,25 @@ Inhalt: Stempel aus einem zweiten Reiter wird nachgeladen; Nachtstunden beim get
 
 Sicherung vor dem Wechsel: Snapshot `ccfc9038…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
 Inhalt: Offene Apps behalten beim Update den Offline-Plan und bleiben während des Wechsels nutzbar; Import, „Jetzt sichern“ und Branchenmodul-Masken unter Störungen; Ruhezeit über bestätigte „wie geplant“-Tage in der Einsatzübersicht.
+
+## REL-APP-4ac – Auslieferung 12.12.2026 11:43 UTC
+| Feld | Wert |
+|---|---|
+| Commit | `3f6676905c89528c91218399ce9b104f64565d26` |
+| Image-ID (Digest) | `sha256:0694c286df97d4b8dcc40097c5dc68e0b2fd905dec9fee6618423f1b769e6d3d` |
+| Skript sha256 | `db75ad34eafdfc69ae8efaf8f15f422ac48f79262f55f2daaadc49cf769510d6` |
+| Rückweg | `centric-dp:35d1d176` (`sha256:c6e25064…`), Rückwegsatz `.vor-20261212T114258Z` |
+
+Sicherung vor dem Wechsel: Snapshot `503d0381…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401. Brotli live: Hauptskript 599.535 B (`br`) statt 821.990 B (`zstd`).
+Inhalt: Brotli-Auslieferung; veraltete Entscheidungen (Tausch, Vergabe, Wunsch) werden mit Grund abgelehnt; Fokusführung der Dialoge und Tastenkürzel; Telefondarstellung der Leitung; zweiter Abschnitt über Mitternacht; Hilfetexte berichtigt; unerwartete Anfragerümpfe werden mit 400 beantwortet.
+
+## REL-APP-4ad – Auslieferung 12.12.2026 11:52 UTC
+| Feld | Wert |
+|---|---|
+| Commit | `77cee3f291121b269a7fbd0071143a112b59520c` |
+| Image-ID (Digest) | `sha256:36a53c4c8cfa1515d1dc6c0b9ac19da4440712480a48f9c5642fdfc1d7505dee` |
+| Skript sha256 | `d746ecf30410b03d79a8316d8c36b662eeb8811ca0b8f344ec9ea3cc9c417fa3` |
+| Rückweg | `centric-dp:3f667690` (`sha256:0694c286…`), Rückwegsatz `.vor-20261212T115202Z` |
+
+Sicherung vor dem Wechsel: Snapshot `d469f0a7…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Ungelesene Mitteilungen werden nicht mehr verdrängt oder verborgen; keine Krankmeldung an Ausgeschiedene; stumme Aktionen melden ihr Ergebnis; zweiter Dienstabschnitt in Mitteilungen und Listen; Rückfrage „Eingaben verwerfen?“.
