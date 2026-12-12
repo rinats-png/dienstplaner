@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as SP from "../speicher.js";
 import { Btn, Card, CardHead, Inp, Lab, Sel } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
@@ -75,6 +75,13 @@ export function einladungAusAdresse(win) {
     if (t) mitgebracht = t;
     return t;
   } catch { return null; }
+}
+
+/** Aus der Eingabe das Token: Wer den ganzen Link ins Feld einfügt, meint die Einladung darin. */
+export function einladungAusEingabe(eingabe) {
+  const t = String(eingabe || "").trim();
+  const i = t.indexOf(`#${FRAGMENT}`);
+  return (i >= 0 && tokenAusFragment(t.slice(i))) || t;
 }
 
 /** Einmal abholen: Danach ist das mitgebrachte Token aus dem Speicher der Seite. */
@@ -253,28 +260,42 @@ export function FaktorcodeErgebnis({ ergebnis, onVerbergen }) {
 export function EinladungEinstieg({ api = SP, F = C }) {
   const [vorgabe] = useState(() => mitgebrachteEinladung());
   const [offen, setOffen] = useState(!!vorgabe);
+  /* Schließen verwirft die Ansicht samt Code: während des Einlösens gar nicht, danach erst nach Rückfrage. */
+  const lage = useRef(null);
+  const umschalten = () => {
+    if (offen && !darfSchliessen(lage.current, typeof window !== "undefined" ? window : null)) return;
+    lage.current = null;
+    setOffen((o) => !o);
+  };
   return (
     <div style={{ marginTop: 18, maxWidth: 430 }}>
-      <button onClick={() => setOffen((o) => !o)} aria-expanded={offen}
+      <button onClick={umschalten} aria-expanded={offen}
         style={{ border: "none", background: "transparent", color: F.accent, fontFamily: "inherit",
           fontSize: 13.5, fontWeight: 600, cursor: "pointer", padding: 0 }}>
         {offen ? "Einladung schließen" : "Ich habe eine Einladung"}</button>
-      {offen && <EinladungAnnehmen api={api} F={F} vorgabe={vorgabe || ""} />}
+      {offen && <EinladungAnnehmen api={api} F={F} vorgabe={vorgabe || ""} onLage={(l) => { lage.current = l; }} />}
     </div>);
 }
 
-export function EinladungAnnehmen({ api = SP, F = C, vorgabe = "" }) {
+/** Darf der aufgeklappte Bereich zu? `lage`: null | "laeuft" | "code". */
+export function darfSchliessen(lage, win) {
+  if (lage === "laeuft") return false;
+  if (lage !== "code" || !win || typeof win.confirm !== "function") return true;
+  return win.confirm("Hast du den Zugangscode notiert? Er wird nicht noch einmal angezeigt.");
+}
+
+export function EinladungAnnehmen({ api = SP, F = C, vorgabe = "", onLage = (_lage) => {} }) {
   const [einladung, setEinladung] = useState(vorgabe);
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState(null);
   const [ergebnis, setErgebnis] = useState(null);
 
   const annehmen = async () => {
-    const e = einladung.trim();
+    const e = einladungAusEingabe(einladung);
     if (!e || laeuft) return;
-    setLaeuft(true); setFehler(null);
-    try { setErgebnis(await api.einladungAnnehmen(e)); setEinladung(""); }
-    catch (x) { setFehler(String((x && x.message) || x)); }
+    setLaeuft(true); setFehler(null); onLage("laeuft");
+    try { setErgebnis(await api.einladungAnnehmen(e)); setEinladung(""); onLage("code"); }
+    catch (x) { setFehler(String((x && x.message) || x)); onLage(null); }
     finally { setLaeuft(false); }
   };
 

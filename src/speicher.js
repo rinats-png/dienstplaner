@@ -229,17 +229,29 @@ function anmeldungWechselt() {
   if (konfliktSperre) konfliktSperre = { etag: null, daten: null };
 }
 
+/* Weg ins Konto (Einladung, Code, Demo): immer eine verständliche Meldung — auch ohne Netz, bei einer Antwort ohne JSON
+   (Proxy, Neustart) und bei 429 (mit der Wartezeit). `offen`: Text, wenn keine verwertbare Antwort ankam. */
+const KEIN_NETZ = "Keine Verbindung zum Server. Bitte prüfe die Verbindung und versuche es erneut.";
+async function zugangAntwort(anfrage, vorgabe, offen = KEIN_NETZ) {
+  const fehler = (text, status) => Object.assign(new Error(text), { status });
+  let a;
+  try { a = await anfrage; } catch { throw fehler(offen, 0); }
+  let d = null;
+  try { d = await a.json(); } catch { /* keine JSON-Antwort */ }
+  if (a.ok && d) return d;
+  if (a.status === 429)
+    throw fehler(`Zu viele Versuche. ${(d && d.text) || "Bitte warte einen Moment und versuche es erneut."}`, 429);
+  if (!d && (a.ok || a.status >= 500)) throw fehler(offen, a.status);
+  const f = fehler((d && d.fehler) || vorgabe, a.status);
+  /* WP-32b: Betreibercode mit zweitem Faktor — die Maske fragt dann nach dem Code. */
+  if (d && d.zweifaktor) /** @type {any} */ (f).zweifaktor = d.zweifaktor;
+  throw f;
+}
+
 export async function anmelden(zugangscode, merken, zweifaktor) {
-  const a = await fetch("/api/anmelden", { method: "POST",
+  const d = await zugangAntwort(fetch("/api/anmelden", { method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(zweifaktor ? { zugangscode, zweifaktor } : { zugangscode }) });
-  const d = await a.json();
-  if (!a.ok) {
-    /* WP-32b: Betreibercode mit zweitem Faktor — die Maske fragt dann nach dem Code. */
-    const f = new Error(d.fehler || "Anmeldung fehlgeschlagen.");
-    if (d.zweifaktor) /** @type {any} */ (f).zweifaktor = d.zweifaktor;
-    throw f;
-  }
+    body: JSON.stringify(zweifaktor ? { zugangscode, zweifaktor } : { zugangscode }) }), "Anmeldung fehlgeschlagen.");
   await offlineCacheLeeren();   // Rollenwechsel: nichts von der vorherigen Person bleibt liegen (WP-37)
   anmeldungWechselt();
   token = d.token; name = d.name;
@@ -259,10 +271,8 @@ export async function demos() {
 
 /** Öffnet einen Demozugang ohne Code. */
 export async function demoOeffnen(id, merken) {
-  const a = await fetch("/api/demo", { method: "POST",
-    headers: { "content-type": "application/json" }, body: JSON.stringify({ id }) });
-  const d = await a.json();
-  if (!a.ok) throw new Error(d.fehler || "Demozugang nicht verfügbar.");
+  const d = await zugangAntwort(fetch("/api/demo", { method: "POST",
+    headers: { "content-type": "application/json" }, body: JSON.stringify({ id }) }), "Demozugang nicht verfügbar.");
   await offlineCacheLeeren();   // Rollenwechsel (WP-37)
   anmeldungWechselt();
   token = d.token; name = d.name;
@@ -2549,13 +2559,16 @@ export async function einladungWiderrufen(id) {
   return d;
 }
 
+/* Kommt die Antwort nicht an, kann die Einladung schon eingelöst sein — der Code ließe sich nicht noch einmal zeigen. */
+const EINLADUNG_OHNE_ANTWORT = "Die Antwort vom Server ist nicht angekommen. Bitte prüfe die Verbindung und löse die "
+  + "Einladung noch einmal ein. Heißt es dann, sie sei schon verwendet, sag deiner Organisationsleitung, dass bei dir "
+  + "kein Code angekommen ist: Vor einer neuen Einladung muss der entstandene Zugang gesperrt werden.";
+
 export async function einladungAnnehmen(einladung) {
   /* B4: kein Referrer — die Einlöseseite gibt ihre Adresse nirgends weiter (das Token stand ohnehin nur im Fragment). */
-  const a = await fetch("/api/einladung/annehmen", { method: "POST", headers: { "content-type": "application/json" },
-    referrerPolicy: "no-referrer", body: JSON.stringify({ einladung }) });
-  const d = await a.json().catch(() => ({}));
-  if (!a.ok) throw new Error(d.fehler || "Die Einladung konnte nicht eingelöst werden.");
-  return d;
+  return zugangAntwort(fetch("/api/einladung/annehmen", { method: "POST", headers: { "content-type": "application/json" },
+    referrerPolicy: "no-referrer", body: JSON.stringify({ einladung }) }),
+    "Die Einladung konnte nicht eingelöst werden.", EINLADUNG_OHNE_ANTWORT);
 }
 
 /* W223 (N-05 a): Klärungsbericht der Lohnbuchhaltung (dunkel hinter CENTRIC_KLAERUNGSBERICHT). Die Probe fragt ohne Monat: Es kommt

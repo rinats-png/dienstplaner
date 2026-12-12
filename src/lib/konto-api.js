@@ -131,8 +131,9 @@ export async function sitzung(f) {
 
 /** @returns {Promise<Array<{raum: string, name: string}>>} */
 export async function mitgliedschaften(f) {
-  const d = erfolg(await rufe("/api/account/mitgliedschaften", { methode: "GET", f }),
-    "Die Sitzung ist abgelaufen. Bitte melde dich neu an.");
+  const r = await rufe("/api/account/mitgliedschaften", { methode: "GET", f });
+  /* „Abgelaufen" nur bei 401 — ein 500 ist kein Sitzungsende. */
+  const d = erfolg(r, r.status === 401 ? "Die Sitzung ist abgelaufen. Bitte melde dich neu an." : ALLGEMEIN);
   return Array.isArray(d.mitgliedschaften) ? d.mitgliedschaften : [];
 }
 
@@ -144,6 +145,9 @@ export async function abmelden(f) {
   return erfolg(await rufe("/api/account/abmelden", { f }),
     "Die Sitzung konnte nicht vollständig beendet werden. Bitte versuche es noch einmal.");
 }
+
+/** Kein Netz, Bremse oder Serverfehler: Der Versuch lässt sich wiederholen — Eingaben und Schritt bleiben. */
+export const voruebergehend = (x) => !!x && (x.status === 0 || x.status === 429 || x.status >= 500);
 
 /** Das Token aus dem Fragment des Bestätigungslinks (`#token=…`), sonst null. */
 export function tokenAusFragment(hash) {

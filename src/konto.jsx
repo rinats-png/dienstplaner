@@ -29,7 +29,7 @@ function Feld({ id, label, F, fehler, ...rest }) {
     <input id={id} {...rest} style={feldStil(F, fehler)} />
   </>);
 }
-const Fehler = ({ text, F }) => text
+export const Fehler = ({ text, F }) => text
   ? <div role="alert" style={{ marginTop: 10, fontSize: 13, color: F.danger, lineHeight: 1.45 }}>{text}</div> : null;
 export const Hinweis = ({ children, F }) =>
   <div role="status" style={{ marginTop: 12, fontSize: 13.5, color: F.text, lineHeight: 1.6 }}>{children}</div>;
@@ -229,8 +229,9 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
     try {
       const mitCode = !!(zf && zf.trim());
       await api.anmelden(email.trim(), passwort, mitCode ? zf.trim() : undefined);
-      setPasswort(""); setZf(null);
       await bereiche(email.trim(), mitCode);
+      /* Erst leeren, wenn die Arbeitsbereiche da sind — sonst wären die Eingaben bei einem Fehler weg. */
+      setPasswort(""); setZf(null);
     } catch (x) {
       setFehler(x.message);
       if (x.zweifaktor === "erforderlich" || x.zweifaktor === "falsch") { setZf((v) => (v === null ? "" : v)); setFaktorFehler(x); }
@@ -356,6 +357,13 @@ export function TestbetriebAnlegen({ F = C, api = K, gesperrt = false, onAngeleg
    geht in die Adresse, in den Speicher des Browsers oder in ein Protokoll. */
 const MONO = { fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", wordBreak: "break-all" };
 
+/** Bestätigen ohne Antwort: Der Faktor kann schon gelten — den Eintrag in der App dann nicht löschen. */
+export const ANTWORT_OFFEN = "Ob die Bestätigung angekommen ist, ist offen: Behalte den neuen Eintrag in der App und versuche "
+  + "zuerst, dich mit Passwort und dem Code daraus anzumelden.";
+function antwortOffen(x) {
+  if (x && x.status === 0) x.message = `${x.message} ${ANTWORT_OFFEN}`;
+  throw x;
+}
 export function FaktorEinrichten({ F = C, api = K, email, code = "", bis = null, onFertig }) {
   const [schritt, setSchritt] = useState("ausweis");   // ausweis | app | codes | fertig
   const [ecode, setEcode] = useState(code || "");
@@ -376,7 +384,7 @@ export function FaktorEinrichten({ F = C, api = K, email, code = "", bis = null,
     setEinrichtung({ geheimnis: d.geheimnis, otpauth: d.otpauth }); setSchritt("app");
   }); };
   const bestaetigen = (e) => { if (e) e.preventDefault(); return lauf(async () => {
-    const d = await api.faktorBestaetigen(email, passwort, ecode.trim(), appCode.trim());
+    const d = await api.faktorBestaetigen(email, passwort, ecode.trim(), appCode.trim()).catch(antwortOffen);
     setCodes(Array.isArray(d.wiederherstellung) ? d.wiederherstellung : []);
     setEinrichtung(null); setPasswort(""); setAppCode(""); setSchritt("codes");
   }); };
@@ -488,7 +496,7 @@ export function GeraetWechseln({ F = C, api = K, email, offenVorgabe = false, on
   }); };
   const bestaetigen = (e) => { if (e) e.preventDefault(); return lauf(async () => {
     let d;
-    try { d = await api.faktorWechselBestaetigen(email, passwort, neuCode.trim()); }
+    try { d = await api.faktorWechselBestaetigen(email, passwort, neuCode.trim()).catch(antwortOffen); }
     catch (x) {
       if (x && x.gewechselt === true) { onFertig(WECHSEL_OHNE_CODES); return; }
       throw x;
@@ -661,7 +669,7 @@ export function VerifizierenSeite({ F = C, api = K, onFertig }) {
       else if (d.passwortFehlt) { setFehler("Die Adresse ist bestätigt, das Passwort lässt sich gerade nicht setzen. "
         + "Bitte registriere dich mit derselben Adresse erneut; du bekommst einen neuen Link."); setSchritt("ohne"); }
       else setSchritt("bestaetigt");
-    } catch (x) { setFehler(x.message); setSchritt("ohne"); }
+    } catch (x) { setFehler(x.message); if (!K.voruebergehend(x)) setSchritt("ohne"); }
     finally { setLaeuft(false); }
   };
   const passwortSetzen = async (e) => {
@@ -671,7 +679,7 @@ export function VerifizierenSeite({ F = C, api = K, onFertig }) {
     if (p1 !== p2) { setFehler("Die beiden Eingaben stimmen nicht überein."); return; }
     setLaeuft(true); setFehler(null);
     try { await api.erstesPasswort(fortsetzung, p1); setP1(""); setP2(""); setFortsetzung(null); setSchritt("fertig"); }
-    catch (x) { setFehler(x.message); if (x.fehler !== "passwort") setSchritt("ohne"); }
+    catch (x) { setFehler(x.message); if (x.fehler !== "passwort" && !K.voruebergehend(x)) setSchritt("ohne"); }
     finally { setLaeuft(false); }
   };
 
@@ -738,7 +746,7 @@ export function ZuruecksetzenSeite({ F = C, api = K, onFertig }) {
     if (p1 !== p2) { setFehler("Die beiden Eingaben stimmen nicht überein."); return; }
     setLaeuft(true); setFehler(null);
     try { await api.passwortZuruecksetzen(token, p1); setP1(""); setP2(""); setToken(null); setSchritt("fertig"); }
-    catch (x) { setFehler(x.message); if (x.fehler !== "passwort" && x.status !== 429) { setToken(null); setSchritt("ohne"); } }
+    catch (x) { setFehler(x.message); if (x.fehler !== "passwort" && !K.voruebergehend(x)) { setToken(null); setSchritt("ohne"); } }
     finally { setLaeuft(false); }
   };
 

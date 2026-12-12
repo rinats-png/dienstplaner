@@ -29,6 +29,7 @@ import { NichtGespeichert, Offlineleiste, SPEICHERLAGE } from "../src/ansichten/
 import { TeilwegLeiste } from "../src/ansichten/teilkonflikt.jsx";
 import { V4_RADIEN } from "../src/v4/tokens.js";
 import { ohneW2Nachtrag } from "./w2-nachtrag.mjs";
+import { ohneZugangstoer } from "./zugangstoer-nachtrag.mjs";
 import { ohneAnwT031 } from "./anw-t03-1-nachtrag.mjs";   // ANW-T03-1: Absage rückt ins Bild (Kommentar dort)   // W2 Befund 5 (Lage „regel“), bewusste Abweichung
 /** Bewusste Abweichung (W3, W1-Livelauf 2026-12-03, Auftrag des Koordinators wie W2-Befund 5): genau ein Eintrag
  *  „eintragFest“ in SPEICHERLAGE (403 UEBERGABE_UNVERAENDERLICH / DIENSTBUCH_…: der Eintrag ist fest, nicht die Rolle), dazu
@@ -79,7 +80,7 @@ const ATTRIBUTE_BASIS = {
 function rueckgerechnet(datei, tabelle = SPEICHERLAGE_ZUORDNUNG) {
   const stellen = tabelle[datei] || [];
   let i = 0;
-  const text = ohneW2Nachtrag(datei, ohneW3Lage(datei, ohneAnwT031(datei, lies(datei)))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  const text = ohneW2Nachtrag(datei, ohneW3Lage(datei, ohneAnwT031(datei, ohneZugangstoer(datei, lies(datei))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     const st = stellen[i++];
     return st && st.stufe === stufe ? `borderRadius: ${st.alt}` : m;   // Fehler fällt über die Prüfsumme auf
   });
@@ -145,7 +146,7 @@ describe("V4-3b Speicherlage: Messung", () => {
 
   it("Feld- und ARIA-Attribute (role, aria-*, Codefeld) in Reihenfolge wie auf der Basis", () => {
     for (const [d, [n, summe]] of Object.entries(ATTRIBUTE_BASIS)) {
-      const a = attributeIn(ohneW3Lage(d, ohneAnwT031(d, lies(d))));   // W3-Nachtrag (u. a. IME-sicheres Enter am Codefeld) genau einmal zurück
+      const a = attributeIn(ohneW3Lage(d, ohneAnwT031(d, ohneZugangstoer(d, lies(d)))));   // W3-Nachtrag (u. a. IME-sicheres Enter am Codefeld) genau einmal zurück
       expect(a, d).toHaveLength(n);
       expect(sha256(JSON.stringify(a)), `${d}: Attribute gleich der Basis`).toBe(summe);
     }
