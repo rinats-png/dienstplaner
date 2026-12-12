@@ -74,7 +74,19 @@ export const schreibenAusstehend = () => !!offen || unterwegs > 0 || teilOffen()
 let gespeichertBeobachter = null;
 /** @param {null | ((bestand: any) => void)} fn */
 export function beiGespeichert(fn) { gespeichertBeobachter = typeof fn === "function" ? fn : null; }
-const gespeichertMelden = (b) => { if (gespeichertBeobachter) { try { gespeichertBeobachter(b); } catch { /* egal */ } } };
+const gespeichertMelden = (b) => { bestaetigt(b); if (gespeichertBeobachter) { try { gespeichertBeobachter(b); } catch { /* egal */ } } };
+
+/* Auf die Bestätigung einer einzelnen Eingabe warten (Antrag): `erkennt` sagt, ob ein Bestand sie enthält. */
+const erwartet = new Set();
+/**
+ * @param {(bestand: any) => boolean} erkennt
+ * @param {() => void} gespeichert  einmal, sobald der Server einen Bestand mit der Eingabe angenommen hat (auch später)
+ * @param {() => void} offenGeblieben  nach jedem Sendeversuch mit der Eingabe, der nicht gespeichert hat
+ */
+export function bestaetigungErwarten(erkennt, gespeichert, offenGeblieben) { erwartet.add({ erkennt, gespeichert, offenGeblieben }); }
+const betroffen = (b) => [...erwartet].filter((w) => { try { return !!w.erkennt(b); } catch { return false; } });
+function bestaetigt(b) { for (const w of betroffen(b)) { erwartet.delete(w); try { w.gespeichert(); } catch { /* Anzeige */ } } }
+function unbestaetigt(b) { for (const w of betroffen(b)) { try { w.offenGeblieben(); } catch { /* Anzeige */ } } }
 /* W188 X1: Der Server hat beim Speichern Plandaten jenseits der Plandatenfrist nicht übernommen (200 mit `fristVerworfen` und
    `hinweis`). Genau ein Beobachter (src/app/modulstand.js): Meldung zeigen und den gespeicherten Stand nachladen. */
 let speicherhinweisBeobachter = null;
@@ -940,15 +952,17 @@ export function schreib(bestand, { durch, onKonflikt, onFehler, onGespeichert, o
      CENTRIC_PLAN_NACHTRAG); die Oberfläche fragt je Zelle nach dem Grund und ruft nachtragSenden. Kein Konflikt. */
   /* onTeilLage(zustand): Konfliktfrage oder „neu laden" auf dem Teilweg (WP-48.5); onTeilLokal(bestand): der Teilweg
      hat den lokalen Stand neu aufgesetzt, die Oberfläche übernimmt ihn. Ohne Teilweg werden beide nie gerufen. */
-  if (neuLadenSperre) return Promise.resolve();   // WP-48.5: nach Sicherung als Datei, vor dem Neuladen
+  if (neuLadenSperre) { unbestaetigt(bestand); return Promise.resolve(); }   // WP-48.5: nach Sicherung als Datei, vor dem Neuladen
   if (onFehler) letzteOnFehler = onFehler;
   /* Delta-Review #381 (10): nach dem Verwerfen einer fremden Sitzung nichts mehr annehmen, bis neu geladen ist. */
   if (fremdSperre) {
+    unbestaetigt(bestand);
     if (onFehler) { try { onFehler(FREMD_LAGE()); } catch { /* Anzeige */ } }
     return Promise.resolve({ ok: false, gesperrt: true });
   }
   /* Review #350: nach einem Löschlauf nichts mehr senden (ohne Teilweg nie gesetzt). */
   if (neuLadenPflicht) {
+    unbestaetigt(bestand);
     pflichtAufnehmen({ bestand, durch, onKonflikt, onFehler, onGespeichert, onFachbefunde, onServerstand, onTeilLage, onTeilLokal, onNachtrag });
     return Promise.resolve({ ok: false, gesperrt: true });
   }
@@ -1218,15 +1232,19 @@ function jetztSchreiben(beimSchliessen) {
      falschen Alarm aus (die eigene Änderung würde verworfen). Er wartet auf den ersten und nimmt
      dann den neuen ETag; was er schreibt, holt er erst dann aus `offen`. */
   const vorher = laufend;
+  const ausfuehren = (schliessen) => {
+    const a = offen, ergebnis = schreibenAusfuehren(schliessen);
+    return erwartet.size && a ? ergebnis.finally(() => { if (!offen) unbestaetigt(a.bestand); }) : ergebnis;
+  };
   /* Fünfter Review B-3: Beim Schließen (beforeunload/visibilitychange) wartet nichts auf einen laufenden
      Request — der Seitentod käme vor dessen Antwort. Es geht sofort hinaus (keepalive); eine Ausnahmeangabe,
      die schon unterwegs ist, hängt dank angabenUnterwegs/angenommeneAngaben nicht doppelt an. */
   if (beimSchliessen && vorher) {
-    const sofort = schreibenAusfuehren(true);
+    const sofort = ausfuehren(true);
     sofort.catch(() => {});
     return sofort;
   }
-  const lauf = vorher ? vorher.catch(() => {}).then(() => schreibenAusfuehren(beimSchliessen)) : schreibenAusfuehren(beimSchliessen);
+  const lauf = vorher ? vorher.catch(() => {}).then(() => ausfuehren(beimSchliessen)) : ausfuehren(beimSchliessen);
   laufend = lauf;
   lauf.finally(() => { if (laufend === lauf) laufend = null; });
   return lauf;
@@ -2147,6 +2165,7 @@ function meldungSenden(angabe, ersatz, anfrage) {
   const schluessel = `${token}|${angabe}`;
   const laeuft = meldungenUnterwegs.get(schluessel);
   if (laeuft) return laeuft;
+  const gesendet = token;
   const lauf = (async () => {
     const abbruch = new AbortController();
     const zeitgeber = setTimeout(() => abbruch.abort(), SCHREIBEN_ZEITGRENZE);
@@ -2155,6 +2174,8 @@ function meldungSenden(angabe, ersatz, anfrage) {
       a = await anfrage(abbruch.signal);
       try { d = await a.json(); } catch (e) { if (a.ok || abbruch.signal.aborted) throw e; }
     } catch { throw new Error(OHNE_ANTWORT); } finally { clearTimeout(zeitgeber); }
+    /* Wie in ruf(): Die Sitzung endet, die Oberfläche führt zur Anmeldung (app/sitzungsende.js). */
+    if (a.status === 401) { sitzungEndet(gesendet); throw new Error("Deine Sitzung ist beendet — nichts gespeichert. Bitte melde dich erneut an."); }
     if (!a.ok) throw new Error(d.text || d.fehler || ersatz);
     return d;
   })().finally(() => meldungenUnterwegs.delete(schluessel));
