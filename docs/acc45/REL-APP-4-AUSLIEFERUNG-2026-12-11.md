@@ -100,3 +100,14 @@ Inhalt: drei Karten für die Leitung (Probelauf, Hinweise, Einsätze im Monat; n
 
 Sicherung vor dem Wechsel: Snapshot `745d63a8…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
 Inhalt: Korrekturen aus den Durchsichten WP-16c (Monatsabschluss, Korrekturrevisionen) und WP-I8/I19 (Datumsgrenzen).
+
+## REL-APP-4h – Auslieferung 12.12.2026 06:49 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `dfb9d971424f54bbe47cc8ae375fb22fb5fba267` |
+| Image-ID (Digest) | `sha256:78a5cd3e90718a6622a01524b511e5939488bc2a56e9788dac339fed11cf6b0c` |
+| Skript sha256 | `0a8e42dfc92850f86868b1bf4146cc9db87fafcbf524389e8c82cb2c2fdce7a6` |
+| Rückweg | `centric-dp:2188f5a2` (`sha256:db5b1d1a…`), Rückwegsatz `.vor-20261212T064843Z` |
+
+Vorher: 167 Testdateien (3610 Tests) grün, Typprüfung und Lint ohne Fehler. Sicherung vor dem Wechsel: Snapshot `03781c6e…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Korrekturen aus den Durchsichten WP-15/16 (Regelhinweise bei geteiltem Dienst, Ruhezeit, Schutz offener Anträge) und WP-07b/14c; keine hängenden Anfragen mehr beim Laden; Personalansicht ohne Überbreite; Altplan-Prüfkarte und Anmeldebremsen-Alarm (Schalter aus).
