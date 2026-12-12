@@ -2044,6 +2044,9 @@ async function behandeln(req, context, ctx) {
         ...(schichtmodellPflegeAn() ? { schichtmodellPflege: true } : {}),
         /* W205 (A-7, § 13 JArbSchG, dunkel): Hinweis „Freizeit unter 12 h“ für Jugendliche in der Planprüfung der Oberfläche. */
         ...(jugendfreizeitAn() ? { jugendFreizeitHinweis: true } : {}),
+        /* ZEIT-D: Nur dann erfasst die Oberfläche die Hinweise zur Gerätezeit und zeigt der Leitung die Gründe. Nur mit
+           beiden Schaltern (plaus entsteht nur an Stempeln mit Zeitmodell 2); AUS: keine Angabe. */
+        ...(s.rolle !== "betreiber" && zeitPlausibilitaetAn() && zeitmodellZwei() ? { zeitPlausibilitaet: true } : {}),
         /* Auswertungskarten der Oberfläche: nur Kennzeichen für die Leitung; Inhalt und Rechte beim jeweiligen Weg. */
         ...(s.rolle === "leitung" && s.demo !== true && vorgabenProbelaufAn() ? { vorgabenProbelauf: true } : {}),
         ...(s.rolle === "leitung" && s.demo !== true && leitstandHinweiseAn() ? { leitstandHinweise: true } : {}),
