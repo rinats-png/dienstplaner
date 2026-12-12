@@ -200,3 +200,14 @@ Inhalt: Die Meldung zum unvollständigen zweiten Abschnitt ist mit ihren Feldern
 
 Sicherung vor dem Wechsel: Snapshot `93a10e88…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
 Inhalt: Meldewege bei Störungen (Ist-Zeit, Korrektur, Krankmeldung): Eingaben bleiben bei Fehlern erhalten, kein doppelter Krankfall durch Doppelklick, Wartezeit begrenzt mit deutscher Meldung.
+
+## REL-APP-4q – Auslieferung 12.12.2026 09:51 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `b9d9356474a56ed191cbcd889e0c908615a58092` |
+| Image-ID (Digest) | `sha256:77426aab5d8e28e74fd57d6fa87f328cd552915453def28c41c71f43fbf38a10` |
+| Skript sha256 | `66305bd323d1e5eec31207b89b81a8dbb5df1744a47cf56a280436a5e46b1278` |
+| Rückweg | `centric-dp:63d1702e` (`sha256:4d2a6bfd…`), Rückwegsatz `.vor-20261212T095104Z` |
+
+Sicherung vor dem Wechsel: Snapshot `ea6961c3…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Ist-Zeit des zweiten Abschnitts (geteilter Dienst) in CSV der Ist-Zeiten, Datenauskunft, „Mein Plan“, Dienstkarte und Korrekturen. Ohne zweiten Abschnitt unveränderte Ausgabe.
