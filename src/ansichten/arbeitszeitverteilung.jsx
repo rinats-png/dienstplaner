@@ -9,9 +9,8 @@
    ========================================================================== */
 import { useState } from "react";
 import { heute, fKurz, DOW } from "../lib/datum.js";
-import { addDays } from "../regelwerk.js";
-import { AZV_FELD, azvEintraege, azvEintragFehler, azvAm, azvStunden, azvWochensumme, anspruchVorschlag, urlaubsReferenz, gutschriftGrundlage } from "../../server/lib/arbeitszeitverteilung.mjs";
-import { ohneSchichtfolge, planDienst, zyklusLaenge } from "../../server/lib/fachpruefung.mjs";
+import { AZV_FELD, azvEintraege, azvEintragFehler, azvAm, azvStunden, azvWochensumme, anspruchVorschlag, urlaubsReferenz, gutschriftGrundlage, nurFreieFolge } from "../../server/lib/arbeitszeitverteilung.mjs";
+import { ohneSchichtfolge } from "../../server/lib/fachpruefung.mjs";
 import { entgeltStatus } from "../../server/lib/engine/abwesenheitsarten.mjs";
 import { abwArt } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
@@ -30,15 +29,12 @@ export function azvText(e, wochenstunden) {
 }
 
 export const HINWEIS_OHNE_VERTEILUNG = "Ohne Arbeitszeitverteilung wird nichts gutgeschrieben. Bitte in der Personalakte unter „Arbeitszeitverteilung“ die Arbeitstage hinterlegen.";
-export const HINWEIS_NUR_FREI = "Die Schichtfolge enthält für diese Person nur freie Tage: Für Urlaub und Krankheit werden keine Stunden gutgeschrieben und keine Urlaubstage gezählt, auch nicht mit Arbeitszeitverteilung.";
+export const HINWEIS_NUR_FREI = "Die Schichtfolge enthält nur freie Tage: Ohne Arbeitszeitverteilung werden bei Urlaub und Krankheit keine Stunden gutgeschrieben und keine Urlaubstage gezählt. Bitte in der Personalakte unter „Arbeitszeitverteilung“ die Arbeitstage hinterlegen.";
 
 /** Warum eine bezahlte Abwesenheit ab diesem Tag nichts gutschreibt (oder null). Nur Anzeige, keine Rechenregel. */
 export function gutschriftHinweis(m, p, d) {
   if (gutschriftGrundlage(m, p, d).offen) return HINWEIS_OHNE_VERTEILUNG;
-  if (ohneSchichtfolge(m, p, d)) return null;
-  const tage = Math.max(zyklusLaenge(m), 84);
-  for (let i = 0; i < tage; i++) if (planDienst(m, p, addDays(d, i))) return null;
-  return HINWEIS_NUR_FREI;
+  return !ohneSchichtfolge(m, p, d) && nurFreieFolge(m, p, d) && !azvAm(p, d) ? HINWEIS_NUR_FREI : null;
 }
 
 /** Nur für Rollen mit staff.edit: Sie bekommen die Arbeitszeitverteilung; anderen fehlt das Feld und der Hinweis wäre falsch. */
@@ -56,7 +52,7 @@ export function ArbeitszeitverteilungKarte({ m, p, akt, jahr = Number(heute().sl
   const [fehler, setFehler] = useState(/** @type {string | null} */ (null));
   const liste = azvEintraege(p);
   const jetzt = azvAm(p, heute());
-  const ohneFolge = ohneSchichtfolge(m, p, heute());
+  const ohneFolge = ohneSchichtfolge(m, p, heute()) || nurFreieFolge(m, p, heute());
   const summe = jetzt ? azvWochensumme(jetzt, p.wochenstunden) : null;
 
   const umschalten = (i) => { setFehler(null); setTage(tage.includes(i) ? tage.filter((x) => x !== i) : [...tage, i].sort((a, b) => a - b)); };
@@ -76,12 +72,9 @@ export function ArbeitszeitverteilungKarte({ m, p, akt, jahr = Number(heute().sl
   return (
     <div data-azv="">
       <Lab style={{ marginBottom: 8 }}>Arbeitszeitverteilung</Lab>
-      {!ohneFolge && gutschriftHinweis(m, p, heute()) && (
-        <Hinweisband ton="warn" titel="Keine Gutschrift" style={{ marginBottom: 10 }}>{HINWEIS_NUR_FREI}</Hinweisband>)}
       {ohneFolge && !jetzt && (
         <Hinweisband ton="warn" titel="Arbeitszeitverteilung nicht hinterlegt" style={{ marginBottom: 10 }}>
-          Diese Person folgt keiner Schichtfolge. Ohne hinterlegte Arbeitstage ist offen, ob an einem Urlaubs- oder Krankheitstag
-          Arbeitspflicht bestand — das Stundenkonto schreibt dafür nichts gut und meldet den Fall in der Prüfung.
+          {gutschriftHinweis(m, p, heute()) === HINWEIS_NUR_FREI ? HINWEIS_NUR_FREI : "Diese Person folgt keiner Schichtfolge. Ohne hinterlegte Arbeitstage ist offen, ob an einem Urlaubs- oder Krankheitstag Arbeitspflicht bestand — das Stundenkonto schreibt dafür nichts gut und meldet den Fall in der Prüfung."}
         </Hinweisband>)}
       <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.5, marginBottom: 10 }}>
         {ohneFolge

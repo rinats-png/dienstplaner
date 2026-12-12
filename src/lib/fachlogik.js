@@ -3,7 +3,7 @@ import { branchenListe } from "../../server/lib/branchen.mjs";
 import { kontiKennzahlen } from "../../server/lib/modul-kontimodelle.mjs";
 import { uid, n1, eur, zahl, n2, sgn, zweiterZeiten } from "./format.js";
 import { nachtAnteil, imDienst, einheitenImZeitraum, einheitAm, einheitDienst, nachtschwelle, zyklusLaenge, versatzTageVon, schichtfolgeAm, teilzeitImModell, ohneSchichtfolge, imSchichtdienstAm } from "../../server/lib/fachpruefung.mjs";
-import { azvTag, anspruchVorschlag } from "../../server/lib/arbeitszeitverteilung.mjs";
+import { azvTag, anspruchVorschlag, verteilungStattFolge } from "../../server/lib/arbeitszeitverteilung.mjs";
 import { addDays, montag, toMin, dim_, pad, AUSGLEICH_WOCHEN, ausgleichszeitraum, DURCHSCHNITT_TAG, EBENEN, fenster, arbeitsEnde, dauer, stundengrenzeHinweis, REGELSTAND, between, kompetenzStand, dauerAm, ruhezeitWirksam } from "../regelwerk.js";
 import { heute, fKurz, fDatum, MON, fLang, zeitpunktText } from "./datum.js";
 import { MATRIX_STD, ROLLEN, rollenName, anzahlWort } from "./rollen.js";
@@ -14,7 +14,7 @@ import { VERSION as BESTAND_VERSION } from "../migration.js";
 import { STUFEN, stufenFuer as tarifstufenFuer } from "../stufen.js";
 import { preisversionImMonat, tarifImMonat, preisRechnen, rabattEingaben } from "../../server/lib/preise.mjs";
 import { intelligenceRechnungsEingaben } from "../../server/lib/intelligence-buchung.mjs";
-import { eingefrorenerMonat, abschlussLuecke, freezeStatus, feiertagFuer, zuschlagTagAddieren, zuschlagStand, eingefrorenerBetrieb, eingefrorenFuerPerson, datevAusFreeze, datevHinweise, abschlussLuecken, abschlussLueckeText,
+import { eingefrorenerMonat, eingefrorenerTag, abschlussLuecke, freezeStatus, feiertagFuer, zuschlagTagAddieren, zuschlagStand, eingefrorenerBetrieb, eingefrorenFuerPerson, datevAusFreeze, datevHinweise, abschlussLuecken, abschlussLueckeText,
   ohneEintrittPrueffaelle, ohneEintrittFallText, OHNE_EINTRITT_TEXT, mindestWerte, mindestVorhanden, mindestLuecken, mindestUngueltig, mindestFeldStatus } from "../../server/lib/isteinfrieren.mjs";
 /* A-4: Mindestbesetzung robust lesen, ohne den Bestand zu verändern. Ein Altstand ohne mindest rechnet als 0
    (kein Absturz) und wird als „Mindestbesetzung fehlt" gezeigt (mindestVorhanden) — nie still gespeichert. */
@@ -745,7 +745,9 @@ export function urlaubskonto(m, p, jahr) {
         const zu = !!freezeStatus(m, d.slice(0, 7));
         const fm = zu ? (m.istEingefroren || {})[`${p.id}|${d.slice(0, 7)}`] : null;
         const v = azvTag(zu ? { arbeitszeitverteilung: fm ? fm.az : null } : p, d);
-        if (ohneSchichtfolge(m, p, d, eid)) {
+        /* Nur freie Folge mit Verteilung: im abgeschlossenen Monat nur, wenn der Abschluss den Tag schon so festhielt (gs). */
+        const fz = zu ? eingefrorenerTag(m, p, d) : null;
+        if (zu && !ohneSchichtfolge(m, p, d, eid) ? !!v && typeof (fz && fz.gs) === "number" : verteilungStattFolge(m, p, d, eid)) {
           if (v) zaehlt = v.arbeitstag;
           else { zaehlt = nachFolge(); if (zaehlt && !zu) verteilungOffen++; }   // vorläufig gezählt
         } else zaehlt = nachFolge() && (!v || v.arbeitstag);
