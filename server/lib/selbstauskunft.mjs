@@ -224,7 +224,9 @@ export function selbstauskunftEntscheiden(m, r, durch, jetzt, opt = {}) {
   const ist = { ...e, selbstauskunft: neuSa };
   const da = (m.dienstarten || []).find((d) => d && String(d.id) === String(geplanterDienst(m, person, String(datum))));
   const istZ = { start: e.start || (da && da.start), ende: e.ende || (da && da.ende),
-    pause: e.pause !== undefined ? e.pause : (da && Number(da.pause)) || 0 };
+    pause: e.pause !== undefined ? e.pause : (da && Number(da.pause)) || 0,
+    /* „Wie geplant“ am geteilten Dienst: auch der zweite Abschnitt wird Ist — die Hinweise zählen ihn mit. */
+    ...(!e.start && !e.ende && da && da.zweiterAbschnitt ? { zweiterAbschnitt: da.zweiterAbschnitt } : {}) };
   const hinweise = regelHinweise(m, person.id, String(datum), istZ);
   return { antrag: neuSa, eintrag: ist, hinweise, mandant: { ...m, erfassung: { ...m.erfassung, [k]: ist } } };
 }
