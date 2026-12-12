@@ -812,6 +812,9 @@ const pufferBeobachter = new Set();
 let pufferKette = Promise.resolve();
 let pufferUhr = null;
 let quittungsAbnehmer = null;
+let fremdAbnehmer = null;
+/* Von diesem Reiter selbst quittiert: kommt über quittungsAbnehmer in den Bestand. */
+const selbstBestaetigt = new Set();
 
 /** Der Inhaber der angemeldeten Sitzung — oder null (abgemeldet, ohne Person, alter Server). */
 export const stempelInhaber = () => (zugang && zugang.inhaber) || null;
@@ -888,6 +891,7 @@ export function stempelSenden({ sofort = false } = {}) {
     const inhaber = stempelInhaber();
     if (!inhaber) return { ergebnisse: {}, angehalten: "ohne-inhaber" };
     const sp = await pufferSpeicher();
+    const wartetHier = new Set(PUF.vorlaeufige().filter((e) => e && e.zustand === "wartet").map((e) => e.id));
     if (sofort)
       for (const e of await PUF.ereignisseVon(sp, inhaber))
         if (e.zustand === "wartet" && e.naechsterVersuchAm) await sp.setzen({ ...e, naechsterVersuchAm: 0 });
@@ -895,7 +899,7 @@ export function stempelSenden({ sofort = false } = {}) {
        statt eines je Stempel (Review L6). */
     const quittungen = [];
     const arbeit = () => PUF.abarbeiten(sp, inhaber, ereignisSenden,
-      { beiQuittung: (ev, daten) => { quittungen.push({ ev, daten }); } });
+      { beiQuittung: (ev, daten) => { selbstBestaetigt.add(ev.id); quittungen.push({ ev, daten }); } });
     const locks = typeof navigator !== "undefined" && navigator.locks;
     const erg = locks && typeof locks.request === "function"
       ? await locks.request("centric-stempelpuffer", arbeit) : await arbeit();
@@ -903,6 +907,11 @@ export function stempelSenden({ sofort = false } = {}) {
     /* Abgemeldet ohne dauerhaften Puffer: kein Zeitgeber (sonst 401 im Sekundentakt); nach der Anmeldung sendet lies(). */
     if (sp.dauerhaft || erg.angehalten !== "abgemeldet") pufferPlanen(liste);
     if (quittungen.length && quittungsAbnehmer) { try { quittungsAbnehmer(quittungen); } catch { /* Anzeige */ } }
+    /* Von einem anderen Reiter bestätigt: keine eigene Quittung, der eigene Bestand kennt den Stempel womöglich nicht.
+       Gemeldet im Vordergrund/bei Netz (sofort) oder wenn er hier eben noch wartete — nie aus dem Lauf nach lies(),
+       sonst könnten sich Nachladen und Senden im Kreis rufen. */
+    const fremd = liste.filter((e) => e.zustand === "bestaetigt" && !selbstBestaetigt.has(e.id) && (sofort || wartetHier.has(e.id)));
+    if (fremd.length && fremdAbnehmer) { try { fremdAbnehmer(fremd); } catch { /* Anzeige */ } }
     return erg;
   });
   pufferKette = lauf.catch(() => {});
@@ -943,11 +952,12 @@ export async function stempelVerwerfen(id) {
 /**
  * Senden bei Start, Netz und Vordergrund einrichten. `beiQuittung(liste)`
  * bekommt je Sendelauf die bestätigten Stempel ([{ ev, daten }]) — auch die
- * im Hintergrund gesendeten.
+ * im Hintergrund gesendeten. `beiFremd(ereignisse)` bekommt die von einem anderen Reiter bestätigten.
  * Gibt eine Funktion zum Abbauen zurück.
  */
-export function stempelSyncEinrichten(beiQuittung) {
+export function stempelSyncEinrichten(beiQuittung, beiFremd) {
   quittungsAbnehmer = beiQuittung || null;
+  fremdAbnehmer = beiFremd || null;
   if (typeof window === "undefined") return () => {};
   const los = () => { stempelSenden({ sofort: true }).catch(() => {}); };
   const sichtbar = () => { if (document.visibilityState === "visible") los(); };
@@ -960,6 +970,7 @@ export function stempelSyncEinrichten(beiQuittung) {
     window.removeEventListener("focus", los);
     document.removeEventListener("visibilitychange", sichtbar);
     if (quittungsAbnehmer === beiQuittung) quittungsAbnehmer = null;
+    if (fremdAbnehmer === beiFremd) fremdAbnehmer = null;
     if (pufferUhr) { clearTimeout(pufferUhr); pufferUhr = null; }
   };
 }

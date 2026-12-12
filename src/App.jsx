@@ -1664,7 +1664,8 @@ function AppInnen() {
   aktRef.current = akt;
   const [, setPufferStand] = useState(0);
   useEffect(() => SP.stempelBeobachten(() => setPufferStand((n) => n + 1)), []);
-  useEffect(() => SP.stempelSyncEinrichten((ev, d) => { if (aktRef.current) aktRef.current.stempelQuittung(ev, d); }), []);
+  useEffect(() => SP.stempelSyncEinrichten((ev, d) => { if (aktRef.current) aktRef.current.stempelQuittung(ev, d); },
+    (liste) => { if (aktRef.current) aktRef.current.stempelFremd(liste); }), []);
   usePersoenlicheWirkung(sitz, setView);
 
   /* WP-37: Verknüpfungen des Manifests (/?ansicht=meine, /?ansicht=krank).

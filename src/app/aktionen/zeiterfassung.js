@@ -1,10 +1,10 @@
 /* WP-39: Aktionen aus dem Aktionsobjekt `akt` in src/App.jsx (AppInnen), Text unveraendert.
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
 import * as SP from "../../speicher.js";
-import { stempelWarteMeldung } from "../../stempelvorgang.js";
+import { stempelFehlen, stempelWarteMeldung } from "../../stempelvorgang.js";
 
 export function aktionenZeiterfassung(k) {
-  const { mUpd, melde, ref, setNwDlg, setVerfDlg, sitz, stempelUebernehmen } = k;
+  const { mUpd, melde, ref, serverstandNachladen, setNwDlg, setVerfDlg, sitz, stempelUebernehmen } = k;
   return {
       /* --- Stempeluhr: der Server entscheidet ---
 
@@ -68,6 +68,12 @@ export function aktionenZeiterfassung(k) {
         if (!pid || !Array.isArray(liste)) return;
         stempelUebernehmen(pid, liste.filter((q) => q && q.daten)
           .map((q) => ({ datum: q.ev.datum, art: q.ev.art, erg: q.daten }))).catch(() => {});
+      },
+      /* Stempel, die ein anderer Reiter bestätigt hat: Bestand nachladen, wenn sie hier fehlen. */
+      stempelFremd: (liste) => {
+        const s = ref.current;
+        const m = s && s.session ? (s.mandanten || []).find((x) => x.id === s.session.mandantId) : null;
+        if (m && stempelFehlen(m, s.session.personId, liste)) serverstandNachladen((x) => x).catch(() => {});
       },
       stempelErneut: (id) => SP.stempelErneut(id),
       stempelVerwerfen: (id) => SP.stempelVerwerfen(id),
