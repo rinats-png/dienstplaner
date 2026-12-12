@@ -98,8 +98,8 @@ import { kontoZugangImBuch } from "./kontowiderrufbuch.mjs";
 import { kontoZugangPruefen } from "./accountanmeldung.mjs";
 import { mailNormieren, mailBrauchbar } from "./adressen.mjs";
 import { kontofaktorBenachrichtigen } from "./kontofaktor-benachrichtigung.mjs";
-import { klaerungStand, klaerungenDesBetriebs } from "./identitaetsklaerung.mjs";
-import { verknuepfungenMerken, verknuepfte } from "./personenverknuepfung.mjs";
+import { klaerungStand, klaerungenDesBetriebs, getrenntVon } from "./identitaetsklaerung.mjs";
+import { verknuepfungenMerken, verknuepfte, verknuepfteImBetrieb, personalnummerWirksam } from "./personenverknuepfung.mjs";
 import { ERSTEINRICHTUNG_ROLLEN, ersteinrichtungscodeAnlegen, ersteinrichtungscodesDesKontosWiderrufen }
   from "./zugangscode-ersteinrichtung.mjs";
 
@@ -288,7 +288,8 @@ async function zweiteLeitungPruefen(store, { sitzung: s, bestand, m, ziel, zweit
   const konten = await alleKontenStreng(store);
   const satz = (id) => (Array.isArray(m.personen) ? m.personen : []).find((x) => x && String(x.id) === id);
   /* Dieselbe Personalnummer ist dieselbe Person, auch unter zweiter Kennung. */
-  const nummer = (id) => String(satz(id)?.personalnummer || "").trim();
+  /* Platzhalter (leer, nur Nullen/Striche) sind keine Nummer (personalnummerWirksam). */
+  const nummer = (id) => personalnummerWirksam(satz(id));
   const zielNummer = nummer(ziel.person);
   /* Variante A: Die Verknüpfung über die Nummer ist serverseitig festgehalten (personenverknuepfung.mjs) — eine später
      geänderte oder entfernte Nummer, ein neu gespeicherter oder importierter Eintrag hebt sie nicht auf. Zuerst den
@@ -296,6 +297,9 @@ async function zweiteLeitungPruefen(store, { sitzung: s, bestand, m, ziel, zweit
   await verknuepfungenMerken(store, ziel.raum, bestand);
   const zielIds = await verknuepfte(store, ziel.raum, m.id, [ziel.person, ...(zielNummer
     ? (m.personen || []).filter((x) => x && nummer(String(x.id)) === zielNummer).map((x) => String(x.id)) : [])]);
+  /* Vom Betreiber festgestellt verschiedene Personen (identitaetsklaerung.mjs, Trennung): nur genau dieses Paar. */
+  for (const x of await getrenntVon(store, { raum: ziel.raum, bestand, m, person: String(ziel.person), kandidaten: zielIds, konten }))
+    zielIds.delete(x);
   let hatte = (await zugaengeMitFaktor(store, konten,
     (x) => [...zielIds].some((id) => kontoDerPerson(x, ziel.raum, bestand, m.id, id)))).size > 0;
   if (!hatte) {
@@ -308,11 +312,13 @@ async function zweiteLeitungPruefen(store, { sitzung: s, bestand, m, ziel, zweit
 
   const eigene = s.person === null || s.person === undefined || s.person === "" ? null : String(s.person);
   const tag = heuteBerlin(new Date(jetzt()));
-  const gesperrteNummern = new Set([ziel.person, eigene].filter(Boolean).map(nummer).filter(Boolean));
-  /* Festgehalten mit der handelnden Person verknüpfte Einträge zählen ebenso wenig als weitere Leitung. */
-  const eigeneIds = eigene ? await verknuepfte(store, ziel.raum, m.id, [eigene]) : new Set();
+  /* Festgehalten oder heute über die Nummer mit der handelnden Person verknüpfte Einträge zählen ebenso wenig als weitere
+     Leitung — außer der Betreiber hat das Paar ausdrücklich getrennt. Gleiche Nummer mit der eingeladenen Person: zielIds. */
+  const eigeneIds = eigene ? await verknuepfteImBetrieb(store, ziel.raum, m, eigene) : new Set();
+  if (eigene) for (const x of await getrenntVon(store, { raum: ziel.raum, bestand, m, person: eigene, kandidaten: eigeneIds, konten }))
+    eigeneIds.delete(x);
   const weitere = (person) => !zielIds.has(person) && person !== eigene && !eigeneIds.has(person)
-    && satz(person)?.rolle === "leitung" && !gesperrteNummern.has(nummer(person));
+    && satz(person)?.rolle === "leitung";
   const leitungen = await zugaengeMitFaktor(store, konten, (x) => !!x
     && x.person !== null && x.person !== undefined && weitere(String(x.person))
     && (!x.gesperrt || (x.selbstGesperrt !== true && !!aktivePerson(m, x.person, tag)))

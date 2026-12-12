@@ -392,6 +392,22 @@ export function Identitaetsklaerung({ vorgabe, api = SP } = {}) {
     } catch (e) { setFehler(e.message); } finally { setCode(""); setLaeuft(false); }
   };
 
+  const trennen = async (b, v, aktion) => {
+    const c = code.trim();
+    setFehler(null); setHinweis(null);
+    if (!c) { setFehler("Bitte zuerst den aktuellen Code aus der Authenticator-App eingeben."); return; }
+    const gewaehlt = art[`${b.mandantId}:${v.a}|${v.b}`] || "";
+    if (aktion === "trennen" && !gewaehlt) { setFehler("Bitte die Art des Nachweises wählen."); return; }
+    setLaeuft(true);
+    try {
+      await api.personenTrennen({ mandantId: b.mandantId, a: v.a, b: v.b, aktion, zweifaktor: c,
+        ...(aktion === "trennen" ? { art: gewaehlt } : {}) });
+      setHinweis(aktion === "trennen" ? `${v.aName} und ${v.bName} als verschiedene Personen festgestellt.`
+        : `Trennung von ${v.aName} und ${v.bName} zurückgenommen.`);
+      await laden();
+    } catch (e) { setFehler(e.message); } finally { setCode(""); setLaeuft(false); }
+  };
+
   return (
     <Card style={{ marginBottom: 20 }} data-identitaetsklaerung="">
       <CardHead right={<Pill size="sm" tone={offenGesamt ? "warn" : undefined}>{offenGesamt} offen</Pill>}>
@@ -439,6 +455,33 @@ export function Identitaetsklaerung({ vorgabe, api = SP } = {}) {
                   </span>
                 </li>))}
             </ul>
+            {Array.isArray(b.verknuepfungen) && b.verknuepfungen.length > 0 && (
+              <ul aria-label={`Verknüpfte Einträge ${b.betrieb || b.mandantId}`} style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 }}>
+                {b.verknuepfungen.map((v) => {
+                  const kz = `${b.mandantId}:${v.a}|${v.b}`;
+                  return (
+                    <li key={kz} data-verknuepfung={v.stand} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap",
+                      padding: "10px 0", borderTop: `1px solid ${C.lineSoft}` }}>
+                      <span style={{ fontSize: 14 }}>{v.aName} ↔ {v.bName}</span>
+                      <Pill size="sm" tone={v.stand === "getrennt" ? undefined : "warn"}>
+                        {v.stand === "getrennt" ? "verschiedene Personen" : "als dieselbe Person verknüpft"}</Pill>
+                      <span style={{ fontSize: 13, color: C.dim }}>
+                        {v.stand === "getrennt" ? `${arten[v.art] || v.art} · ${String(v.am || "").slice(0, 10)}`
+                          : "Gleiche Personalnummer (jetzt oder früher) — zählen füreinander nicht als weitere Leitung."}</span>
+                      <span style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        {v.stand !== "getrennt" && <Sel value={art[kz] || ""} aria-label={`Nachweis für ${v.aName} und ${v.bName}`}
+                          onChange={(e) => setArt({ ...art, [kz]: e.target.value })}>
+                          <option value="">Art des Nachweises …</option>
+                          {Object.entries(arten).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+                        </Sel>}
+                        {v.stand !== "getrennt" && <Btn size="sm" disabled={laeuft} onClick={() => trennen(b, v, "trennen")}
+                          aria-label={`${v.aName} und ${v.bName} als verschiedene Personen feststellen`}>Verschiedene Personen</Btn>}
+                        {v.stand === "getrennt" && <Btn size="sm" kind="quiet" disabled={laeuft} onClick={() => trennen(b, v, "zuruecknehmen")}
+                          aria-label={`Trennung von ${v.aName} und ${v.bName} zurücknehmen`}>Zurücknehmen</Btn>}
+                      </span>
+                    </li>);
+                })}
+              </ul>)}
           </section>))}
       </div>
     </Card>);

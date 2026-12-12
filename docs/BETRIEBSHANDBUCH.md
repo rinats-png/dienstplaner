@@ -310,6 +310,14 @@ denselben Namen, zeigt die Konsole einen Hinweis.
 *Verfall:* Name (Vor- oder Nachname) geändert; neuer Zugang der Person (Code, Konto oder Kontoeinladung — er könnte von
 jemand anderem eingelöst sein; technische Umschlüsselung zählt nicht); Zurücknahme durch den Betreiber bei begründetem
 Zweifel. Personalnummer ändern oder entfernen, Rolle, Sperren eines Zugangs: kein Verfall.
+*Trennung verknüpfter Einträge* (`POST /api/personentrennung {mandantId, a, b, aktion: "trennen"|"zuruecknehmen", art,
+zweifaktor}`, dieselben Schranken): Einträge gleicher Personalnummer bleiben serverseitig verknüpft (auch nach Ändern der
+Nummer) und zählen füreinander nicht als weitere Leitung. War die Nummer nur doppelt vergeben, stellt der Betreiber nach
+Prüfung beider Personen (Nachweisart aus derselben Auswahl) fest, dass es verschiedene Personen sind; die Karte zeigt je
+Betrieb die verknüpften Einträge mit Stand. Wirkt nur für dieses Paar, auch wenn die gleiche Nummer erneut gespeichert
+wird; verfällt wie eine Klärung (Name, neuer Zugang eines der beiden, Zurücknahme). Niemand im Betrieb kann sie setzen.
+Platzhalternummern (leer, nur Nullen oder Striche) verknüpfen nie. Raumlöschung entfernt Klärungen, Verknüpfungen und
+Trennungen des Raums.
 *Personalnummer und Pflicht:* Einträge mit gleicher Personalnummer gelten als dieselbe Person; diese Verknüpfung hält der
 Server außerhalb des Bestands fest (`server/lib/personenverknuepfung.mjs`, nur Kennungspaare) — bei jedem Schreiben des
 Bestands aus dem alten und dem neuen Stand (PUT, Import, Rücksicherung, alle Serverwege) und bei jeder Prüfung der zweiten

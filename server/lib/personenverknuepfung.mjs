@@ -21,7 +21,15 @@ import { unterRaumsperre } from "./raumsperre.mjs";
 const PRAEFIX = "personenverknuepfung:";
 const schluessel = (raum, mandantId) => PRAEFIX + createHash("sha256")
   .update(JSON.stringify(["verknuepfung", String(raum), String(mandantId)])).digest("hex");
-const nummer = (p) => String(p?.personalnummer ?? "").trim();
+/* Offensichtliche Platzhalter (leer, nur Nullen, Striche, Leerraum) verknüpfen nichts: Sie bezeichnen keine Person, sondern
+   „keine Nummer“ — mehrere Einträge damit wären sonst auf Dauer eine Person (Aussperrung der zweiten Leitung). */
+const PLATZHALTER = /^[\s0\-\u2010-\u2015_]*$/u;
+/** Wirksame Personalnummer oder "" (Platzhalter). */
+export const personalnummerWirksam = (p) => {
+  const n = String(p?.personalnummer ?? "").trim();
+  return PLATZHALTER.test(n) ? "" : n;
+};
+const nummer = personalnummerWirksam;
 
 /** Kanten (sortierte Kennungspaare „a\u0000b“) aus gleicher Personalnummer, je Betrieb. */
 function kantenAus(bestand) {
@@ -79,4 +87,12 @@ export async function verknuepfte(store, raum, mandantId, ids) {
     }
   }
   return aus;
+}
+
+/** Mit `person` verknüpfte Kennungen im Betrieb `m`: festgehalten oder heute gleiche (wirksame) Nummer, einschließlich `person`. */
+export async function verknuepfteImBetrieb(store, raum, m, person) {
+  const p = (Array.isArray(m?.personen) ? m.personen : []).find((x) => x && String(x.id) === String(person));
+  const n = nummer(p);
+  return verknuepfte(store, raum, m.id, [String(person), ...(n
+    ? m.personen.filter((x) => x && nummer(x) === n).map((x) => String(x.id)) : [])]);
 }

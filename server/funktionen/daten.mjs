@@ -176,7 +176,9 @@ import { sitzungsSpeicher as sitzungen,
   from "../lib/sitzungen.mjs";
 import { standardEinfuehren, standardWiederherstellen, quittungAusstellen } from "../lib/lohn-standard.mjs";
 import { selbeIdentitaet, gleicheIdentitaet, einzelrechtAendern, betreiberFreigabeEntscheiden, betreiberFreigabeRumpf, KENNUNG_FORM } from "../lib/lohnfreigabe-vergabe.mjs";
-import { klaerungenDesBetriebs, klaerungBestaetigen, klaerungZuruecknehmen, betreiberKuerzel, NACHWEIS_ARTEN } from "../lib/identitaetsklaerung.mjs";
+import { klaerungenDesBetriebs, klaerungBestaetigen, klaerungZuruecknehmen, betreiberKuerzel, NACHWEIS_ARTEN,
+  trennungStand, trennungBestaetigen, trennungZuruecknehmen } from "../lib/identitaetsklaerung.mjs";
+import { verknuepfteImBetrieb } from "../lib/personenverknuepfung.mjs";
 import { eigenkontakte, EIGENKONTAKT_MELDUNG } from "../lib/lohnfreigabe-eigenkontakt.mjs";
 import { einzelrechtGueltig, einzelrechtStand, einzelrechtVergabeMs, personAngelegtMs, EINZELRECHT_ROLLEN,
   MINDESTALTER_TAGE, WARTEN_TAGE, lohnfreigabeVerwerfen, lohnfreigabeAusGespeichert, widerrufPruefwert, personAktiv } from "../lib/lohnfreigabe-person.mjs";
@@ -5100,8 +5102,23 @@ async function behandeln(req, context, ctx) {
         for (const mI of (mitI && mitI.bestand && Array.isArray(mitI.bestand.mandanten) ? mitI.bestand.mandanten : [])) {
           if (!mI || typeof mI !== "object" || typeof mI.id !== "string") continue;
           const leitungen = await klaerungenDesBetriebs(store, { raum: s.bestand, bestand: mitI.bestand, m: mI });
+          /* Verknüpfte Einträge je Leitung mit Zugang (festgehalten oder gleiche Nummer) und ob der Betreiber sie getrennt hat. */
+          const verknuepfungen = [];
+          const gesehen = new Set();
+          const nameI = (id) => { const p = (mI.personen || []).find((x) => x && String(x.id) === id);
+            return p ? [p.vorname, p.nachname].filter(Boolean).join(" ").trim() || id : "Nicht mehr in der Personalliste"; };
+          for (const l of leitungen) {
+            for (const x of await verknuepfteImBetrieb(store, s.bestand, mI, l.person)) {
+              if (x === l.person) continue;
+              const schl = [l.person, x].sort().join("\u0000");
+              if (gesehen.has(schl)) continue;
+              gesehen.add(schl);
+              const st = await trennungStand(store, { raum: s.bestand, bestand: mitI.bestand, m: mI, a: l.person, b: x });
+              verknuepfungen.push({ a: l.person, aName: l.name, b: x, bName: nameI(x), ...st });
+            }
+          }
           betriebe.push({ mandantId: mI.id, betrieb: typeof mI.name === "string" ? mI.name : "",
-            offen: leitungen.filter((x) => x.stand !== "geklaert").length, leitungen });
+            offen: leitungen.filter((x) => x.stand !== "geklaert").length, leitungen, verknuepfungen });
         }
         return antwort({ betriebe, arten: NACHWEIS_ARTEN });
       } catch {
@@ -5154,6 +5171,57 @@ async function behandeln(req, context, ctx) {
         } catch {
           await protokoll("zugang", kJ, "fehler", "Identitätsklärung: Ablage nicht lesbar oder schreibbar", wer);
           return antwort({ fehler: "Die Klärung ließ sich gerade nicht speichern. Nichts geändert — bitte erneut versuchen." }, 503);
+        }
+      });
+    }
+
+    /* Trennung verknüpfter Einträge (Variante A): Der Betreiber stellt fest, dass zwei über die Personalnummer verknüpfte
+       Einträge verschiedene Personen sind (identitaetsklaerung.mjs). Dieselben Schranken wie die Klärung; Spur ohne Kennung. */
+    if (pfad === "personentrennung" && req.method === "POST") {
+      const kT = kennung(req, s);
+      if (s.rolle !== "betreiber" || s.demo === true || s0.zweifaktor !== true) {
+        await protokoll("zugang", kT, "abgewiesen", `Personentrennung · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Verknüpfte Einträge trennt nur der Betreiber mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
+      }
+      if (!frisch(s)) return neuAnmelden();
+      const bT = await bremse("schreiben", kT);
+      if (!bT.frei) return zuVielAntwort(bT.wartet);
+      const rT = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      const erlaubtT = ["mandantId", "a", "b", "aktion", "art", "zweifaktor"];
+      if (Object.keys(rT).some((x) => !erlaubtT.includes(x)) || typeof rT.mandantId !== "string" || typeof rT.a !== "string"
+        || typeof rT.b !== "string" || (rT.aktion !== "trennen" && rT.aktion !== "zuruecknehmen")
+        || (rT.aktion === "trennen" && !Object.prototype.hasOwnProperty.call(NACHWEIS_ARTEN, String(rT.art)))
+        || (rT.aktion === "zuruecknehmen" && rT.art !== undefined))
+        return antwort({ fehler: "Angaben: mandantId, a, b, aktion (trennen oder zuruecknehmen), beim Trennen art aus der "
+          + "Auswahl, und ein frischer Code (zweifaktor). Keine weiteren Felder.", arten: NACHWEIS_ARTEN }, 400);
+      const faktorT = await betreiberFaktorFrisch({ store, k: kT, sitzung: s0, code: rT.zweifaktor });
+      if (faktorT.antwort) return faktorT.antwort;
+      if (faktorT.aktiv !== true) {
+        await protokoll("zugang", kT, "abgewiesen", "Personentrennung: kein zweiter Faktor eingerichtet", wer);
+        return antwort({ fehler: "Das Trennen braucht einen eingerichteten zweiten Faktor und einen frischen Code aus der App.",
+          zweifaktor: "einrichten" }, 403);
+      }
+      return await unterRaumsperre(`@einladung:${s.bestand}`, async () => {
+        try {
+          const mitT = await bestandLesenStreng(store, s.bestand);
+          const mT = (mitT && mitT.bestand && Array.isArray(mitT.bestand.mandanten) ? mitT.bestand.mandanten : [])
+            .find((x) => x && typeof x === "object" && x.id === rT.mandantId);
+          if (!mT) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+          const vonT = betreiberKuerzel(s0);
+          const r = rT.aktion === "trennen"
+            ? await trennungBestaetigen(store, { raum: s.bestand, bestand: mitT.bestand, m: mT, a: rT.a, b: rT.b, art: rT.art, von: vonT,
+              verknuepft: await verknuepfteImBetrieb(store, s.bestand, mT, rT.a) })
+            : await trennungZuruecknehmen(store, { raum: s.bestand, m: mT, a: rT.a, b: rT.b, von: vonT });
+          if (!r.ok) {
+            await protokoll("zugang", kT, "abgewiesen", `Personentrennung ${rT.aktion}: ${r.status} · Betrieb ${mT.id}`, wer);
+            return antwort({ fehler: r.fehler }, r.status);
+          }
+          await protokoll("zugang", kT, "erfolg", `Personentrennung ${rT.aktion === "trennen" ? `festgestellt (${rT.art})` : "zurückgenommen"}`
+            + ` · Betrieb ${mT.id}`, wer);
+          return antwort({ ok: true, aktion: rT.aktion, am: r.am, ...(rT.aktion === "trennen" ? { art: rT.art } : {}) });
+        } catch {
+          await protokoll("zugang", kT, "fehler", "Personentrennung: Ablage nicht lesbar oder schreibbar", wer);
+          return antwort({ fehler: "Die Trennung ließ sich gerade nicht speichern. Nichts geändert — bitte erneut versuchen." }, 503);
         }
       });
     }

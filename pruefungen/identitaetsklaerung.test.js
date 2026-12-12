@@ -431,3 +431,115 @@ describe("6. Personalnummer ändern oder entfernen hebt die Zustimmungspflicht n
   });
 });
 
+
+describe("7. Trennung verknüpfter Einträge durch den Betreiber; Platzhalternummern", () => {
+  const R = "ik-trennung";
+  let tB, codeB, tL, l1, l2, l2code;
+  const nummerSetzen = async (id, neu) => {
+    const b = await bestandVon(R);
+    b.mandanten[0].personen = b.mandanten[0].personen.map((p) => (p.id === id ? { ...p, personalnummer: neu } : p));
+    await schreiben(R, b.mandanten);
+  };
+  const versuch = async () => L.einladungAusstellen(laden(), { sitzung: sitzung(R, "l1", l1.schl), bestand: await bestandVon(R),
+    personId: "p1", zweiteLeitung: { zugangscode: l2code, zweifaktor: l2.code() }, jetzt: () => ms });
+  const senden = (rumpf) => anfrage("/api/personentrennung", { token: tB, rumpf: { mandantId: "m1", a: "l1", b: "l2", ...rumpf } });
+  beforeAll(async () => {
+    /* l1 und l2: verschiedene Personen, die einmal dieselbe (doppelt vergebene) Nummer trugen. */
+    await schreiben(R, [betrieb("m1", [person("l1", { personalnummer: "DOPPELT" }), person("l2", { personalnummer: "DOPPELT" }),
+      person("p1", { personalnummer: "PN-p1" }), person("p1alt", { personalnummer: "PN-p1" })])]);
+    l1 = await zugang(R, "m1", "l1");
+    l2 = await zugang(R, "m1", "l2");
+    {
+      /* Echter Code für l2 (Umschlüsselung wie im Betrieb, siehe zustimmungMitSchluessel). */
+      const CODESm = await import("../server/lib/codes.mjs");
+      const roh = await K.kontoLesenStreng(laden(), l2.schl);
+      l2code = "IKT0-PRUE-0002";
+      const neu = CODESm.ablageSchluessel(l2code);
+      await K.kontoSchreiben(laden(), neu, { ...roh });
+      await K.kontoSchreiben(laden(), l2.schl, { ...roh, ersetztDurch: neu });
+      const alt = await laden().get(`zweifaktor:${BZ.rollenZweifaktorId(l2.schl)}`, { type: "json" });
+      await laden().setJSON(`zweifaktor:${BZ.rollenZweifaktorId(neu)}`, { ...alt,
+        geheimnis: ZF.verschluesseln(ZF.entschluesseln(alt.geheimnis, BZ.rollenZweifaktorId(l2.schl)), BZ.rollenZweifaktorId(neu)) });
+    }
+    await zugang(R, "m1", "p1alt", { gesperrt: true });
+    await klaeren(R, "l1");
+    await klaeren(R, "l2");
+    await nummerSetzen("l2", "PN-l2");
+    nr += 1;
+    const schl = `pruef-ik-tbetreiber-${nr}`;
+    await K.kontoSchreiben(laden(), schl, { bestand: R, rolle: "betreiber", person: null, betrieb: 0, mandantId: null,
+      name: "Betreiber", angelegt: "2026-01-01T00:00:00.000Z" });
+    const id = BZ.betreiberZweifaktorId(schl);
+    const ein = await ZF.zweifaktorBeginnen(laden(), id, { name: "Betreiber" });
+    const geheim = ZF.base32Dekodieren(ein.geheimnis);
+    await ZF.zweifaktorBestaetigen(laden(), id, ZF.hotp(geheim, ZF.schrittZu(ms)), ms);
+    codeB = () => { weiter(); return ZF.hotp(geheim, ZF.schrittZu(ms)); };
+    tB = (await sitzungAnlegen({ bestand: R, name: "Betreiber", rolle: "betreiber", person: null, betrieb: 0, mandantId: null,
+      einheit: null, konto: schl, zweifaktor: true }, 24 * 3600 * 1000)).token;
+    tL = (await sitzungAnlegen({ bestand: R, name: "V l1", rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m1",
+      einheit: null, konto: l1.schl, zweifaktor: true }, 24 * 3600 * 1000)).token;
+  });
+
+  it("ohne Trennung: festgehaltene Verknüpfung sperrt die Zustimmung trotz geänderter Nummer", async () => {
+    /* l2 zählt als dieselbe Person wie l1: keine weitere Leitung, also nur die Einpersonenausnahme — kein Vier-Augen-Weg. */
+    const r = await versuch();
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    expect(r.zweiteLeitung).toBe(false);
+    expect(r.ohneZweiteLeitung).toBe(true);
+  });
+
+  it("niemand außer dem Betreiber mit Faktor und frischem Code; feste Auswahl; nur verknüpfte Paare", async () => {
+    expect((await anfrage("/api/personentrennung", { token: tL, rumpf: { mandantId: "m1", a: "l1", b: "l2", aktion: "trennen",
+      art: "ausweis-video", zweifaktor: "000000" } })).status).toBe(403);
+    expect((await anfrage("/api/personentrennung", { rumpf: { mandantId: "m1", a: "l1", b: "l2", aktion: "trennen" } })).status).toBe(401);
+    expect((await senden({ aktion: "trennen", art: "frei", zweifaktor: codeB() })).status).toBe(400);
+    expect((await senden({ aktion: "trennen", art: "ausweis-video", grund: "x", zweifaktor: codeB() })).status).toBe(400);
+    expect([401, 403]).toContain((await senden({ aktion: "trennen", art: "ausweis-video", zweifaktor: "123456" })).status);
+    expect((await senden({ aktion: "trennen", art: "ausweis-video", b: "p1", zweifaktor: codeB() })).status).toBe(409);
+    const l = await anfrage("/api/identitaetsklaerungen", { methode: "GET", token: tB });
+    expect(l.betriebe[0].verknuepfungen).toEqual([expect.objectContaining({ a: "l1", b: "l2", stand: "verknuepft" })]);
+    expect(l.roh).not.toContain("pruef-ik");
+  });
+
+  it("Trennung: Zustimmung zählt; gilt auch bei erneut gespeicherter gleicher Nummer; nur für das Paar", async () => {
+    const t = await senden({ aktion: "trennen", art: "ausweis-vor-ort", zweifaktor: codeB() });
+    expect(t.status, t.roh).toBe(200);
+    const l = await anfrage("/api/identitaetsklaerungen", { methode: "GET", token: tB });
+    expect(l.betriebe[0].verknuepfungen[0]).toMatchObject({ stand: "getrennt", art: "ausweis-vor-ort" });
+    await nummerSetzen("l2", "DOPPELT");
+    const r = await versuch();
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    expect(r.zweiteLeitung).toBe(true);
+    /* Die Verknüpfung p1/p1alt bleibt: Pflicht weiterhin erforderlich (eben erfüllt durch l2). */
+    const p = await import("../server/lib/personenverknuepfung.mjs");
+    expect([...(await p.verknuepfte(laden(), R, "m1", ["p1"]))].sort()).toEqual(["p1", "p1alt"]);
+  });
+
+  it("Verfall: neuer Zugang eines der beiden; Name geändert; Zurücknahme", async () => {
+    const IKm = IK;
+    const st = async () => IKm.trennungStand(laden(), { raum: R, bestand: await bestandVon(R), m: await mVon(R), a: "l1", b: "l2" });
+    expect((await st()).stand).toBe("getrennt");
+    const neu = await zugang(R, "m1", "l2");
+    expect(await st()).toEqual({ stand: "verknuepft", grund: IKm.GRUND.zugang });
+    await K.kontoSchreiben(laden(), neu.schl, null).catch(() => {});
+    expect((await senden({ aktion: "trennen", art: "ausweis-video", zweifaktor: codeB() })).status).toBe(200);
+    const b = await bestandVon(R);
+    b.mandanten[0].personen = b.mandanten[0].personen.map((p) => (p.id === "l1" ? { ...p, nachname: "Anders" } : p));
+    await schreiben(R, b.mandanten);
+    expect(await st()).toEqual({ stand: "verknuepft", grund: IKm.GRUND.name });
+    expect((await senden({ aktion: "trennen", art: "ausweis-video", zweifaktor: codeB() })).status).toBe(200);
+    expect((await senden({ aktion: "zuruecknehmen", zweifaktor: codeB() })).status).toBe(200);
+    expect(await st()).toEqual({ stand: "verknuepft", grund: IKm.GRUND.zurueck });
+    expect((await senden({ aktion: "zuruecknehmen", zweifaktor: codeB() })).status).toBe(404);
+  });
+
+  it("Platzhalternummern (leer, Nullen, Striche) verknüpfen nicht", async () => {
+    const R2 = "ik-platzhalter";
+    await schreiben(R2, [betrieb("m1", [person("a", { personalnummer: "0000" }), person("b", { personalnummer: "0000" }),
+      person("c", { personalnummer: " - " }), person("d", { personalnummer: "--" }), person("e", { personalnummer: "0" }),
+      person("f", { personalnummer: "0" }), person("g", { personalnummer: "X1" }), person("h", { personalnummer: "X1" })])]);
+    const p = await import("../server/lib/personenverknuepfung.mjs");
+    for (const id of ["a", "c", "e"]) expect([...(await p.verknuepfte(laden(), R2, "m1", [id]))]).toEqual([id]);
+    expect([...(await p.verknuepfte(laden(), R2, "m1", ["g"]))].sort()).toEqual(["g", "h"]);
+  });
+});

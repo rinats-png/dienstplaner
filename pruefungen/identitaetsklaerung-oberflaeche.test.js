@@ -32,6 +32,17 @@ describe("Betreiberkarte", () => {
     /* Nur das Codefeld ist eine Texteingabe — kein Feld für Ausweisdaten. */
     expect((html.match(/<input/g) || []).length).toBe(1);
   });
+  it("zeigt verknüpfte Einträge mit Stand und Trennweg (Variante A)", () => {
+    const html = renderToStaticMarkup(h(IK.Identitaetsklaerung, { vorgabe: { arten: ARTEN, betriebe: [{ mandantId: "m1", betrieb: "Haus A",
+      offen: 0, leitungen: [{ person: "a", name: "Vera A", stand: "geklaert", art: "ausweis-video", am: "2026-12-12T10:00:00.000Z" }],
+      verknuepfungen: [{ a: "a", aName: "Vera A", b: "b", bName: "Vera B", stand: "verknuepft", grund: "x" },
+        { a: "a", aName: "Vera A", b: "c", bName: "Vera C", stand: "getrennt", art: "ausweis-video", am: "2026-12-12T10:00:00.000Z" }] }] } }));
+    expect(html).toContain("Vera A ↔ Vera B");
+    expect(html).toContain("als dieselbe Person verknüpft");
+    expect(html).toContain("Vera A und Vera B als verschiedene Personen feststellen");
+    expect(html).toContain("Trennung von Vera A und Vera C zurücknehmen");
+  });
+
   it("ohne Leitung mit Zugang: Leerhinweis", () => {
     const html = renderToStaticMarkup(h(IK.Identitaetsklaerung, { vorgabe: { arten: ARTEN, betriebe: [{ mandantId: "m1", offen: 0, leitungen: [] }] } }));
     expect(html).toContain("Keine Leitung mit Zugang");

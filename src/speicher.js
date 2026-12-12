@@ -2582,6 +2582,12 @@ export async function identitaetKlaeren(rumpf) {
     { gueltig: (d) => d.ok === true, vorgabe: "Die Klärung ließ sich nicht speichern.",
       offen: "Ob die Klärung gespeichert wurde, ist offen. Bitte die Liste neu laden und prüfen, bevor du erneut sendest." });
 }
+/* Trennung verknüpfter Einträge (Variante A): nur Betreiber mit frischem Code; der Server prüft alles. */
+export async function personenTrennen(rumpf) {
+  return betreiberSenden("/api/personentrennung", { method: "POST", body: JSON.stringify(rumpf) },
+    { gueltig: (d) => d.ok === true, vorgabe: "Die Trennung ließ sich nicht speichern.",
+      offen: "Ob die Trennung gespeichert wurde, ist offen. Bitte die Liste neu laden und prüfen, bevor du erneut sendest." });
+}
 
 /* W89 (F2, dunkel hinter CENTRIC_TARIFWECHSEL_ZUSTIMMUNG): Tarifwechsel über den eigenen Weg — { mandantId, zu, zustimmung, ab,
    zweifaktor }; der Server prüft alles (Zustimmung, Folgemonat, Code). Fehler mit status und code wie bei der Lohnfreigabe. */

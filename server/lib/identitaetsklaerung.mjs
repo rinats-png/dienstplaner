@@ -181,3 +181,100 @@ export async function klaerungZuruecknehmen(store, { raum, m, person, von, jetzt
     vorher: { art: v.art, am: v.am } });
   return { ok: true, am };
 }
+
+/* ==========================================================================
+   TRENNUNG VERKNÜPFTER EINTRÄGE (Variante A: Die Klärung erfolgt durch den Betreiber — er darf ausdrücklich feststellen,
+   dass zwei über die Personalnummer verknüpfte Einträge verschiedene Personen sind)
+
+   Ohne diesen Weg bliebe eine einmal festgehaltene Verknüpfung (personenverknuepfung.mjs) für immer bestehen; trugen zwei
+   Leitungen einmal dieselbe (etwa doppelt vergebene) Nummer, wäre die zweite Leitungsfreigabe dauerhaft unerfüllbar.
+   - Setzen nur über den Betreiberweg (daten.mjs, POST /api/personentrennung: Betreiber, zweiter Faktor, frisch angemeldet,
+     frischer Code), Nachweisart aus NACHWEIS_ARTEN. Niemand im Betrieb kann sie setzen (nicht im Bestand).
+   - Wirkt nur für genau das bestätigte Paar (nicht für weitere Einträge derselben Nummer) und gilt auch, solange beide
+     weiter dieselbe Nummer tragen oder sie erneut gespeichert wird.
+   - Verfall wie eine Klärung: Name eines der beiden geändert, neuer Zugang eines der beiden, Eintrag fehlt, Zurücknahme.
+   ========================================================================== */
+const TPRAEFIX = "personentrennung:";
+const paar = (a, b) => (String(a) < String(b) ? [String(a), String(b)] : [String(b), String(a)]);
+const tSchluessel = (raum, mandantId, a, b) => TPRAEFIX + h("trennung", raum, mandantId, ...paar(a, b));
+const personIn = (m, id) => (Array.isArray(m?.personen) ? m.personen : []).find((x) => x && String(x.id) === String(id));
+
+/**
+ * Stand der Trennung eines Paares. Wirft bei Lesefehler.
+ * @param {any} store
+ * @param {{raum: string, bestand: any, m: any, a: string, b: string, konten?: any, mitglieder?: any[]}} o
+ * @returns {Promise<{stand: "getrennt", art: string, am: string} | {stand: "verknuepft", grund: string}>}
+ */
+export async function trennungStand(store, { raum, bestand, m, a, b, konten, mitglieder }) {
+  if (leer(a) || leer(b) || String(a) === String(b)) return { stand: "verknuepft", grund: GRUND.nie };
+  const [x, y] = paar(a, b);
+  const v = await store.get(tSchluessel(raum, m.id, x, y), { type: "json" });
+  if (!v || typeof v !== "object" || v.raum !== raum || v.mandantId !== m.id || v.a !== x || v.b !== y)
+    return { stand: "verknuepft", grund: GRUND.nie };
+  if (v.stand !== "getrennt") return { stand: "verknuepft", grund: GRUND.zurueck };
+  const kontenAlle = konten || await alleKontenStreng(store);
+  const mitgl = mitglieder || await mitgliedschaftenDesRaums(store, raum, { streng: true });
+  for (const [id, n, z] of [[x, v.nameA, v.zugaengeA], [y, v.nameB, v.zugaengeB]]) {
+    const p = personIn(m, id);
+    if (!p || n !== nameWert(p)) return { stand: "verknuepft", grund: GRUND.name };
+    const gebunden = new Set(Array.isArray(z) ? z : []);
+    for (const w of await zugaengeDerPerson(store, { raum, bestand, m, person: id, konten: kontenAlle, mitglieder: mitgl }))
+      if (!gebunden.has(w)) return { stand: "verknuepft", grund: GRUND.zugang };
+  }
+  return { stand: "getrennt", art: String(v.art), am: String(v.am) };
+}
+
+/**
+ * Die Kennungen aus `kandidaten`, die mit `person` wirksam getrennt sind. Wirft bei Lesefehler.
+ * @param {any} store
+ * @param {{raum: string, bestand: any, m: any, person: string, kandidaten: Iterable<string>, konten?: any, mitglieder?: any[]}} o
+ * @returns {Promise<Set<string>>}
+ */
+export async function getrenntVon(store, { raum, bestand, m, person, kandidaten, konten, mitglieder }) {
+  const aus = new Set();
+  for (const x of kandidaten) {
+    if (String(x) === String(person)) continue;
+    if ((await trennungStand(store, { raum, bestand, m, a: person, b: x, konten, mitglieder })).stand === "getrennt") aus.add(String(x));
+  }
+  return aus;
+}
+
+/**
+ * Betreiber stellt fest: zwei verknüpfte Einträge sind verschiedene Personen. `verknuepft`: die Menge der mit `a`
+ * verknüpften Kennungen (festgehalten oder gleiche Nummer) — nur dafür gibt es eine Trennung.
+ * @returns {Promise<{ok: true, art: string, am: string} | {ok: false, status: number, fehler: string}>}
+ */
+export async function trennungBestaetigen(store, { raum, bestand, m, a, b, art, von, verknuepft, jetzt = Date.now }) {
+  if (typeof art !== "string" || !Object.prototype.hasOwnProperty.call(NACHWEIS_ARTEN, art))
+    return { ok: false, status: 400, fehler: "Bitte eine Art des Nachweises aus der Auswahl wählen." };
+  if (typeof a !== "string" || typeof b !== "string" || !a || !b || a.length > 80 || b.length > 80 || a === b)
+    return { ok: false, status: 400, fehler: "Bitte zwei verschiedene Einträge angeben." };
+  const pa = personIn(m, a);
+  const pb = personIn(m, b);
+  if (!pa || !pb) return { ok: false, status: 404, fehler: "Einer der Einträge fehlt in diesem Betrieb." };
+  if (!verknuepft || !verknuepft.has(b))
+    return { ok: false, status: 409, fehler: "Die beiden Einträge sind nicht miteinander verknüpft." };
+  const [x, y] = paar(a, b);
+  const konten = await alleKontenStreng(store);
+  const mitglieder = await mitgliedschaftenDesRaums(store, raum, { streng: true });
+  const zug = async (id) => [...await zugaengeDerPerson(store, { raum, bestand, m, person: id, konten, mitglieder })].sort();
+  const am = new Date(jetzt()).toISOString();
+  await store.setJSON(tSchluessel(raum, m.id, x, y), { v: 1, raum, mandantId: m.id, a: x, b: y, stand: "getrennt", art, am,
+    von: String(von || ""), nameA: nameWert(personIn(m, x)), nameB: nameWert(personIn(m, y)), zugaengeA: await zug(x),
+    zugaengeB: await zug(y) });
+  return { ok: true, art, am };
+}
+
+/** Betreiber nimmt eine Trennung zurück. Ohne bestehende Trennung 404. */
+export async function trennungZuruecknehmen(store, { raum, m, a, b, von, jetzt = Date.now }) {
+  if (typeof a !== "string" || typeof b !== "string" || !a || !b || a.length > 80 || b.length > 80 || a === b)
+    return { ok: false, status: 400, fehler: "Bitte zwei verschiedene Einträge angeben." };
+  const [x, y] = paar(a, b);
+  const s = tSchluessel(raum, m.id, x, y);
+  const v = await store.get(s, { type: "json" });
+  if (!v || v.stand !== "getrennt") return { ok: false, status: 404, fehler: "Für diese Einträge liegt keine Trennung vor." };
+  const am = new Date(jetzt()).toISOString();
+  await store.setJSON(s, { v: 1, raum, mandantId: m.id, a: x, b: y, stand: "zurueckgenommen", am, von: String(von || ""),
+    vorher: { art: v.art, am: v.am } });
+  return { ok: true, am };
+}
