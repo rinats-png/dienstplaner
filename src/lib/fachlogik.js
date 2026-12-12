@@ -2,7 +2,8 @@
 import { branchenListe } from "../../server/lib/branchen.mjs";
 import { kontiKennzahlen } from "../../server/lib/modul-kontimodelle.mjs";
 import { uid, n1, eur, zahl, n2, sgn, zweiterZeiten } from "./format.js";
-import { nachtAnteil, imDienst, einheitenImZeitraum, einheitAm, einheitDienst, nachtschwelle, zyklusLaenge, versatzTageVon, schichtfolgeAm, teilzeitImModell } from "../../server/lib/fachpruefung.mjs";
+import { nachtAnteil, imDienst, einheitenImZeitraum, einheitAm, einheitDienst, nachtschwelle, zyklusLaenge, versatzTageVon, schichtfolgeAm, teilzeitImModell, ohneSchichtfolge } from "../../server/lib/fachpruefung.mjs";
+import { azvTag, anspruchVorschlag } from "../../server/lib/arbeitszeitverteilung.mjs";
 import { addDays, montag, toMin, dim_, pad, AUSGLEICH_WOCHEN, ausgleichszeitraum, DURCHSCHNITT_TAG, EBENEN, fenster, arbeitsEnde, dauer, stundengrenzeHinweis, REGELSTAND, between, kompetenzStand, dauerAm, ruhezeitWirksam } from "../regelwerk.js";
 import { heute, fKurz, fDatum, MON, fLang, zeitpunktText } from "./datum.js";
 import { MATRIX_STD, ROLLEN, rollenName, anzahlWort } from "./rollen.js";
@@ -726,7 +727,7 @@ export function ausgleichVerstoesse(m, bis) {
 
 export function urlaubskonto(m, p, jahr) {
   return memo(m, `url|${p.id}|${jahr}`, () => {
-    let genommen = 0; const zeilen = [];
+    let genommen = 0, verteilungOffen = 0; const zeilen = [];
     const gezaehlt = new Set();   // Überschneiden sich zwei Urlaube, kostet der Kalendertag nur einen Urlaubstag.
     for (const a of absIdx(m).get(p.id) || []) {
       if (!abwArt(a.art).urlaub) continue;
@@ -734,13 +735,30 @@ export function urlaubskonto(m, p, jahr) {
       for (let d = a.von; d <= a.bis; d = addDays(d, 1)) {
         if (d.slice(0, 4) !== String(jahr) || gezaehlt.has(d) || feiertagFuer(m, d, p) || !imDienst(p, d)) continue;
         /* IMP-6 Planwirkung (Vorgabe aus): bei AN zählt der Tag nach dem Modell der Person (Lücke: kein Urlaubstag); aus wie bisher. */
-        const eid = einheitAm(p, d); if (schichtfolgeAm(m, p, d, () => eid && einheitDienst(m, eid, d))) { tage++; gezaehlt.add(d); }
+        const eid = einheitAm(p, d);
+        const nachFolge = () => !!schichtfolgeAm(m, p, d, () => eid && einheitDienst(m, eid, d));
+        /* Entscheidung 2026-12-12 Nr. 2: Ein Urlaubstag nur, wo ohne Urlaub Arbeitspflicht bestanden hätte — sofern sie
+           hinterlegt ist (Arbeitszeitverteilung). Abgeschlossene Monate zählen wie bisher (keine rückwirkende Änderung).
+           Ohne Schichtfolge und ohne Verteilung: wie bisher, die so vorläufig gezählten Tage gekennzeichnet (verteilungOffen). */
+        let zaehlt;
+        if (freezeStatus(m, d.slice(0, 7))) zaehlt = nachFolge();
+        else {
+          const v = azvTag(p, d);
+          if (ohneSchichtfolge(m, p, d, eid)) {
+            if (v) zaehlt = v.arbeitstag;
+            else { zaehlt = nachFolge(); if (zaehlt) verteilungOffen++; }   // vorläufig gezählt
+          } else zaehlt = nachFolge() && (!v || v.arbeitstag);
+        }
+        if (zaehlt) { tage++; gezaehlt.add(d); }
       }
       genommen += tage; zeilen.push({ ...a, tage });
     }
     /* WP-27: Ohne Kontoangaben (Betriebsrat) kein Anspruch — nicht NaN. */
     const anspruch = typeof p.urlaubsanspruch === "number" ? p.urlaubsanspruch + (p.urlaubsuebertrag || 0) : null;
-    return { anspruch, genommen, rest: anspruch === null ? null : anspruch - genommen, zeilen };
+    /* Vorbelegung nach Arbeitstagen nur als Vorschlag — der gespeicherte Anspruch bleibt (Entscheidung Nr. 2). */
+    const vs = anspruchVorschlag(m, p, jahr);
+    return { anspruch, genommen, rest: anspruch === null ? null : anspruch - genommen, zeilen,
+      ...(verteilungOffen ? { verteilungOffen } : {}), ...(vs ? { anspruchVorschlag: vs.anspruch, arbeitstageWechsel: vs.wechsel } : {}) };
   });
 }
 

@@ -9,7 +9,7 @@
    ========================================================================== */
 import { useState } from "react";
 import { heute, fKurz, DOW } from "../lib/datum.js";
-import { AZV_FELD, azvEintraege, azvEintragFehler, azvAm, azvStunden, azvWochensumme } from "../../server/lib/arbeitszeitverteilung.mjs";
+import { AZV_FELD, azvEintraege, azvEintragFehler, azvAm, azvStunden, azvWochensumme, anspruchVorschlag, urlaubsReferenz } from "../../server/lib/arbeitszeitverteilung.mjs";
 import { ohneSchichtfolge } from "../../server/lib/fachpruefung.mjs";
 import { Lab, Field, Inp, Btn } from "../ui/bausteine.jsx";
 import { Hinweisband } from "../gestalt/ansichten.jsx";
@@ -25,7 +25,7 @@ export function azvText(e, wochenstunden) {
   return `${tage.map((t) => DOW[t]).join(", ")} · ${h === null ? "Stunden offen (Wochenstunden fehlen)" : `je ${n1(h)} h (${n1(wochenstunden)} h / ${tage.length} Tage)`}`;
 }
 
-export function ArbeitszeitverteilungKarte({ m, p, akt }) {
+export function ArbeitszeitverteilungKarte({ m, p, akt, jahr = Number(heute().slice(0, 4)) }) {
   const [ab, setAb] = useState(heute());
   const [tage, setTage] = useState(/** @type {number[]} */ ([]));
   const [jeTag, setJeTag] = useState(false);
@@ -61,7 +61,7 @@ export function ArbeitszeitverteilungKarte({ m, p, akt }) {
       <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.5, marginBottom: 10 }}>
         {ohneFolge
           ? "Gilt für Urlaub und Krankheit: An hinterlegten Arbeitstagen werden die Stunden des Tages gutgeschrieben, an anderen Tagen und an Feiertagen nichts. Ein Fünftel der Wochenstunden je Tag nur bei hinterlegten fünf Tagen."
-          : "Diese Person folgt derzeit einer Schichtfolge; Gutschrift und Urlaubstage richten sich nach ihr. Eine hinterlegte Verteilung wirkt an Tagen ohne Schichtfolge (zum Beispiel nach einem Wechsel ins Geschäftszimmer)."}
+          : "Diese Person folgt derzeit einer Schichtfolge; die Gutschrift richtet sich nach ihr. Hinterlegte Arbeitstage begrenzen die Urlaubstage auf Tage mit Arbeitspflicht (zum Beispiel Teilzeit Montag bis Mittwoch) und gelten an Tagen ohne Schichtfolge auch für die Gutschrift."}
       </div>
       {liste.length > 0 && (
         <ul style={{ listStyle: "none", padding: 0, margin: "0 0 12px", display: "grid", gap: 6 }}>
@@ -75,6 +75,22 @@ export function ArbeitszeitverteilungKarte({ m, p, akt }) {
         <div role="status" style={{ fontSize: 12.5, color: C.warn, marginBottom: 10 }}>
           Die Tagesstunden ergeben {n1(summe)} h je Woche, vertraglich sind {n1(p.wochenstunden)} h hinterlegt. Bitte prüfen.
         </div>)}
+      {(() => {
+        /* Entscheidung 2026-12-12 Nr. 2: Vorbelegung nach Arbeitstagen nur als Vorschlag; übernommen wird nur auf Klick. */
+        const vs = anspruchVorschlag(m, p, jahr);
+        if (!vs || vs.anspruch === null) return null;
+        const gleich = typeof p.urlaubsanspruch === "number" && Math.abs(p.urlaubsanspruch - vs.anspruch) < 0.005;
+        return (
+          <div role="status" style={{ fontSize: 12.5, color: gleich ? C.dim : C.warn, lineHeight: 1.5, marginBottom: 10, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+            <span style={{ flex: 1, minWidth: 220 }}>
+              Urlaubsanspruch {jahr} nach Arbeitstagen: {n1(vs.anspruch)} Tage ({vs.tage} Tage je Woche; Referenz {n1(urlaubsReferenz(m))} Tage bei fünf Tagen).
+              {" "}Hinterlegt: {typeof p.urlaubsanspruch === "number" ? `${n1(p.urlaubsanspruch)} Tage` : "nichts"}.
+              {!Number.isInteger(vs.anspruch) && " Bruchteil: eine Rundungsregel ist nicht festgelegt — bitte selbst entscheiden."}
+              {vs.wechsel && " Die Arbeitstage ändern sich im Jahr: eine anteilige Rechnung macht CENTRIC nicht, bitte Anspruch prüfen."}
+            </span>
+            {!gleich && <Btn size="sm" onClick={() => akt.setzePerson(p.id, "urlaubsanspruch", vs.anspruch)}>Anspruch übernehmen</Btn>}
+          </div>);
+      })()}
       <div style={{ display: "grid", gap: 10 }}>
         <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }} role="group" aria-label="Arbeitstage">
           {DOW.map((wt, i) => {

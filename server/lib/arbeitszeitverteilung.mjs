@@ -139,3 +139,36 @@ export function azvWochensumme(e, wochenstunden) {
   for (const wt of e.tage) { const h = azvStunden(e, wochenstunden, wt); if (h === null) return null; s += h; }
   return Math.round(s * 100) / 100;
 }
+
+/* --------------------------------------------------------------------------
+   URLAUB NACH ARBEITSTAGEN (Betreiberentscheidung 2026-12-12 Nr. 2)
+
+   Vorbelegung: betrieblicher Referenzwert der Fünftagewoche (einstellungen.urlaubsanspruch, sonst 30) × Arbeitstage / 5
+   — 5 = 30, 4 = 24, 3 = 18, 2 = 12. Wochenstunden spielen keine Rolle. Bruchteile (etwa 28 × 3 / 5 = 16,8) werden
+   NICHT gerundet: Eine Rundungsregel ist nicht festgelegt; die Leitung entscheidet beim Übernehmen.
+   Die Vorbelegung ist ein Vorschlag — ein gespeicherter Anspruch wird nie überschrieben.
+   -------------------------------------------------------------------------- */
+/** Referenzwert der Fünftagewoche. @param {any} m */
+export function urlaubsReferenz(m) {
+  const r = Number(m && m.einstellungen ? m.einstellungen.urlaubsanspruch : NaN);
+  return Number.isFinite(r) && r > 0 ? r : 30;
+}
+/** Anspruch nach Zahl der Arbeitstage (1–7), sonst null. @param {any} m @param {number} n */
+export function anspruchNachArbeitstagen(m, n) {
+  if (!Number.isInteger(n) || n < 1 || n > 7) return null;
+  return Math.round(urlaubsReferenz(m) * n / 5 * 100) / 100;
+}
+/**
+ * Vorschlag für ein Jahr: nach dem Eintrag, der am ersten Beschäftigungstag des Jahres gilt (sonst dem ersten im Jahr).
+ * wechsel: Die Arbeitstage ändern sich im Jahr — eine anteilige Rechnung macht CENTRIC nicht (Regel offen).
+ * @param {any} m @param {any} p @param {number} jahr @returns {null | { tage: number, anspruch: number | null, wechsel: boolean }}
+ */
+export function anspruchVorschlag(m, p, jahr) {
+  const von = `${jahr}-01-01`, bis = `${jahr}-12-31`;
+  const start = p && typeof p.eintritt === "string" && p.eintritt > von ? p.eintritt.slice(0, 10) : von;
+  const liste = azvEintraege(p);
+  const e = azvAm(p, start) || liste.find((x) => x.ab > start && x.ab <= bis) || null;
+  if (!e) return null;
+  const wechsel = liste.some((x) => x !== e && x.ab > start && x.ab <= bis && JSON.stringify([...x.tage].sort()) !== JSON.stringify([...e.tage].sort()));
+  return { tage: e.tage.length, anspruch: anspruchNachArbeitstagen(m, e.tage.length), wechsel };
+}
