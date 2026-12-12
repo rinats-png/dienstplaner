@@ -230,7 +230,7 @@
       "vorbedingungen": [
         "Rücksprungsperre L3 als dauerhafte Invariante (Plan 3.5): Hatte ein Bild je CENTRIC_ZEITMODELL=2, wird kein Bild älter als der Commit dieses Schritts aktiv oder vorherig; .env.vor-deploy-* nicht auf ein solches Bild zurücklegen; S-5 nur auf ein Bild ab diesem Schritt. Das Feld ist Freitext und wird nicht maschinell geprüft.",
         "T-RB-1 (pruefungen/zeitmodell-ruecksprung.test.js) grün gegen das als vorherig gelistete Bild; Kollisionsscan (werkzeug/erkennung-zeitmodell-kollision.mjs) auf einer Sicherungskopie oder die Rückfallregel mit CENTRIC_ZEITMODELL_SEIT (Plan 3.6, 10 N4); CENTRIC_ZEITMODELL_SEIT wird zusammen mit dem ersten Einschalten gesetzt.",
-        "Unabhängiges Opus-Review des Schreibers (Datenmodell, Integrität, Rücksprung) und Opus-Datenschutzreview (Sicht, Auskunft); Auskunftserläuterung der neuen Felder (ZEIT-E Rest); Staging-Lauf mit 2.",
+        "Unabhängiges Opus-Review des Schreibers (Datenmodell, Integrität, Rücksprung) und Opus-Datenschutzreview (Sicht, Auskunft); Staging-Lauf mit 2 (die Auskunftserläuterung der neuen Felder steht im Code: auskunft.mjs STEMPEL_ZEITFELDER_LEGENDE, nur bei Stempeln mit Zeitmodell 2).",
         "Betreiberinformation zur Freigabe nennt die dauerhafte Lücke: keine Gerätezeit bei Online-Stempeln bis ZEIT-D (Plan 2.3), keine Migration, Altdaten unverändert.",
         "Ausdrückliche Betreiberfreigabe des Einschaltens (CENTRIC_ZEITMODELL=2 in der Produktion)."
       ],
