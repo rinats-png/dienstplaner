@@ -179,9 +179,7 @@ import { selbeIdentitaet, gleicheIdentitaet, einzelrechtAendern, betreiberFreiga
 import { klaerungenDesBetriebs, klaerungBestaetigen, klaerungZuruecknehmen, betreiberKuerzel, NACHWEIS_ARTEN,
   trennungStand, trennungBestaetigen, trennungZuruecknehmen } from "../lib/identitaetsklaerung.mjs";
 import { verknuepfteImBetrieb } from "../lib/personenverknuepfung.mjs";
-import { alleKontenStreng } from "../lib/konten.mjs";
-import { mitgliedschaftenDesRaums } from "../lib/accounts.mjs";
-import { fremdeKlaerraeume, klaerraumPruefen, hatLeitung, fremdeSicht, KLAERRAEUME_MAX } from "../lib/klaerraeume.mjs";
+import { klaerraumPruefen, klaerListe } from "../lib/klaerraeume.mjs";
 import { eigenkontakte, EIGENKONTAKT_MELDUNG } from "../lib/lohnfreigabe-eigenkontakt.mjs";
 import { einzelrechtGueltig, einzelrechtStand, einzelrechtVergabeMs, personAngelegtMs, EINZELRECHT_ROLLEN,
   MINDESTALTER_TAGE, WARTEN_TAGE, lohnfreigabeVerwerfen, lohnfreigabeAusGespeichert, widerrufPruefwert, personAktiv } from "../lib/lohnfreigabe-person.mjs";
@@ -5101,67 +5099,11 @@ async function behandeln(req, context, ctx) {
       if (!frisch(s)) return neuAnmelden();
       const bI = await bremse("bestandlesen", kI);
       if (!bI.frei) return zuVielAntwort(bI.wartet);
-      /* Alle vom Server geführten Räume (klaerraeume.mjs): der eigene und die der Nachfassliste „selbststarts“. Konten
-         einmal je Abruf; ohne sie lässt sich nichts prüfen (503). Ein unlesbarer Raum leert die Liste nicht. */
-      let kontenI;
-      try { kontenI = await alleKontenStreng(store); } catch {
-        await protokoll("zugang", kI, "fehler", "Identitätsklärung Liste: nicht lesbar", wer);
-        return antwort({ fehler: "Die Klärungen lassen sich gerade nicht lesen. Bitte später erneut laden." }, 503);
-      }
-      const betriebe = [];
-      const nichtPruefbar = [];
-      const raeumeI = [{ raum: s.bestand, name: "", fremd: false }];
-      try {
-        const fremd = await fremdeKlaerraeume(store, s.bestand);
-        for (const x of fremd.slice(0, KLAERRAEUME_MAX)) raeumeI.push({ ...x, fremd: true });
-        if (fremd.length > KLAERRAEUME_MAX) nichtPruefbar.push({ grund: `Weitere ${fremd.length - KLAERRAEUME_MAX} Räume nicht geprüft.` });
-      } catch { nichtPruefbar.push({ grund: "Die Liste der eigenen Räume (Selbststarts) ist gerade nicht lesbar." }); }
-      for (const rI of raeumeI) {
-        try {
-          if (rI.fremd && (await store.get(`loeschung:${rI.raum}`, { type: "json" })) != null) continue;
-          const mitI = rI.fremd ? await bestandKernLesenStreng(store, rI.raum) : await bestandLesenStreng(store, rI.raum);
-          const bestandI = mitI && mitI.bestand && Array.isArray(mitI.bestand.mandanten) ? mitI.bestand : null;
-          if (!bestandI || (rI.fremd && !hatLeitung(bestandI))) continue;
-          const mitgliederI = await mitgliedschaftenDesRaums(store, rI.raum, { streng: true });
-          const ausRaum = [];
-          for (const mI of bestandI.mandanten) {
-            if (!mI || typeof mI !== "object" || typeof mI.id !== "string") continue;
-            const leitungen = await klaerungenDesBetriebs(store, { raum: rI.raum, bestand: bestandI, m: mI, konten: kontenI,
-              mitglieder: mitgliederI });
-            /* Verknüpfte Einträge je Leitung mit Zugang (festgehalten oder gleiche Nummer) und ob der Betreiber sie getrennt hat. */
-            const verknuepfungen = [];
-            const gesehen = new Set();
-            const nameI = (id) => { const p = (mI.personen || []).find((x) => x && String(x.id) === id);
-              return p ? [p.vorname, p.nachname].filter(Boolean).join(" ").trim() || id : "Nicht mehr in der Personalliste"; };
-            for (const l of leitungen) {
-              for (const x of await verknuepfteImBetrieb(store, rI.raum, mI, l.person)) {
-                if (x === l.person) continue;
-                const schl = [l.person, x].sort().join("\u0000");
-                if (gesehen.has(schl)) continue;
-                gesehen.add(schl);
-                const st = await trennungStand(store, { raum: rI.raum, bestand: bestandI, m: mI, a: l.person, b: x, konten: kontenI,
-                  mitglieder: mitgliederI });
-                verknuepfungen.push({ a: l.person, aName: l.name, b: x, bName: nameI(x), ...st });
-              }
-            }
-            if (!rI.fremd) {
-              ausRaum.push({ mandantId: mI.id, betrieb: typeof mI.name === "string" ? mI.name : "",
-                offen: leitungen.filter((x) => x.stand !== "geklaert").length, leitungen, verknuepfungen });
-              continue;
-            }
-            /* Fremder Raum: nur mit offener oder erledigter Klärung, nur Namen der Leitungen, Bezeichnung aus der Nachfassliste. */
-            const sicht = fremdeSicht(leitungen, verknuepfungen);
-            if (sicht) ausRaum.push({ raum: rI.raum, fremd: true, mandantId: mI.id, betrieb: rI.name,
-              offen: sicht.leitungen.filter((x) => x.stand !== "geklaert").length, ...sicht });
-          }
-          betriebe.push(...ausRaum);
-        } catch {
-          await protokoll("zugang", kI, "fehler", `Identitätsklärung Liste: Raum nicht lesbar${rI.fremd ? "" : " (eigener)"}`, wer);
-          nichtPruefbar.push({ ...(rI.fremd ? { raum: rI.raum, betrieb: rI.name } : { eigen: true }),
-            grund: "Nicht prüfbar: Ablage gerade nicht lesbar." });
-        }
-      }
-      return antwort({ betriebe, arten: NACHWEIS_ARTEN, ...(nichtPruefbar.length ? { nichtPruefbar } : {}) });
+      /* Alle vom Server geführten Räume (klaerraeume.mjs): der eigene und die der Nachfassliste „selbststarts“. */
+      const listeI = await klaerListe(store, s.bestand, (fremd) => protokoll("zugang", kI, "fehler",
+        fremd === null ? "Identitätsklärung Liste: nicht lesbar" : `Identitätsklärung Liste: Raum nicht lesbar${fremd ? "" : " (eigener)"}`, wer));
+      if (!listeI) return antwort({ fehler: "Die Klärungen lassen sich gerade nicht lesen. Bitte später erneut laden." }, 503);
+      return antwort({ ...listeI, arten: NACHWEIS_ARTEN });
     }
 
     if (pfad === "identitaetsklaerung" && req.method === "POST") {

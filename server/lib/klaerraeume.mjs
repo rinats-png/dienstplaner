@@ -18,7 +18,11 @@
    keine Zugänge. Ein unlesbarer Raum leert die Liste nicht, er erscheint als „nicht prüfbar“.
    ========================================================================== */
 
-import { bestandKernLesenStreng } from "./bestand.mjs";
+import { bestandKernLesenStreng, bestandLesenStreng } from "./bestand.mjs";
+import { alleKontenStreng } from "./konten.mjs";
+import { mitgliedschaftenDesRaums } from "./accounts.mjs";
+import { klaerungenDesBetriebs, trennungStand } from "./identitaetsklaerung.mjs";
+import { verknuepfteImBetrieb } from "./personenverknuepfung.mjs";
 import { SELBSTSTARTS_MAX } from "./provisionierung.mjs";
 
 const istDemo = (raum) => /^demo-/i.test(raum);
@@ -81,4 +85,67 @@ export function fremdeSicht(leitungen, verknuepfungen) {
     verknuepfungen: verk.map((v) => ({ a: v.a, aName: v.aName, b: v.b, bName: v.bName, stand: v.stand,
       ...(v.stand === "getrennt" ? { art: v.art, am: v.am } : { grund: v.grund }) })),
   };
+}
+
+/**
+ * Liste der Klärungen über alle geführten Räume für den Betreiber. `beiFehler(fremd)` führt die Spur (null: ohne Konten
+ * nichts prüfbar). Ergebnis null, wenn die Konten nicht lesbar sind (→ 503); ein unlesbarer Raum steht unter `nichtPruefbar`.
+ */
+export async function klaerListe(store, eigen, beiFehler) {
+  let kontenI;
+  try { kontenI = await alleKontenStreng(store); } catch { await beiFehler(null); return null; }
+  const betriebe = [];
+  const nichtPruefbar = [];
+  const raeumeI = [{ raum: eigen, name: "", fremd: false }];
+  try {
+    const fremd = await fremdeKlaerraeume(store, eigen);
+    for (const x of fremd.slice(0, KLAERRAEUME_MAX)) raeumeI.push({ ...x, fremd: true });
+    if (fremd.length > KLAERRAEUME_MAX) nichtPruefbar.push({ grund: `Weitere ${fremd.length - KLAERRAEUME_MAX} Räume nicht geprüft.` });
+  } catch { nichtPruefbar.push({ grund: "Die Liste der eigenen Räume (Selbststarts) ist gerade nicht lesbar." }); }
+  for (const rI of raeumeI) {
+    try {
+      if (rI.fremd && (await store.get(`loeschung:${rI.raum}`, { type: "json" })) != null) continue;
+      const mitI = rI.fremd ? await bestandKernLesenStreng(store, rI.raum) : await bestandLesenStreng(store, rI.raum);
+      const bestandI = mitI && mitI.bestand && Array.isArray(mitI.bestand.mandanten) ? mitI.bestand : null;
+      if (!bestandI || (rI.fremd && !hatLeitung(bestandI))) continue;
+      const mitgliederI = await mitgliedschaftenDesRaums(store, rI.raum, { streng: true });
+      const ausRaum = [];
+      for (const mI of bestandI.mandanten) {
+        if (!mI || typeof mI !== "object" || typeof mI.id !== "string") continue;
+        const leitungen = await klaerungenDesBetriebs(store, { raum: rI.raum, bestand: bestandI, m: mI, konten: kontenI,
+          mitglieder: mitgliederI });
+        /* Verknüpfte Einträge je Leitung mit Zugang (festgehalten oder gleiche Nummer) und ob der Betreiber sie getrennt hat. */
+        const verknuepfungen = [];
+        const gesehen = new Set();
+        const nameI = (id) => { const p = (mI.personen || []).find((x) => x && String(x.id) === id);
+          return p ? [p.vorname, p.nachname].filter(Boolean).join(" ").trim() || id : "Nicht mehr in der Personalliste"; };
+        for (const l of leitungen) {
+          for (const x of await verknuepfteImBetrieb(store, rI.raum, mI, l.person)) {
+            if (x === l.person) continue;
+            const schl = [l.person, x].sort().join("\u0000");
+            if (gesehen.has(schl)) continue;
+            gesehen.add(schl);
+            const st = await trennungStand(store, { raum: rI.raum, bestand: bestandI, m: mI, a: l.person, b: x, konten: kontenI,
+              mitglieder: mitgliederI });
+            verknuepfungen.push({ a: l.person, aName: l.name, b: x, bName: nameI(x), ...st });
+          }
+        }
+        if (!rI.fremd) {
+          ausRaum.push({ mandantId: mI.id, betrieb: typeof mI.name === "string" ? mI.name : "",
+            offen: leitungen.filter((x) => x.stand !== "geklaert").length, leitungen, verknuepfungen });
+          continue;
+        }
+        /* Fremder Raum: nur mit offener oder erledigter Klärung, nur Namen der Leitungen, Bezeichnung aus der Nachfassliste. */
+        const sicht = fremdeSicht(leitungen, verknuepfungen);
+        if (sicht) ausRaum.push({ raum: rI.raum, fremd: true, mandantId: mI.id, betrieb: rI.name,
+          offen: sicht.leitungen.filter((x) => x.stand !== "geklaert").length, ...sicht });
+      }
+      betriebe.push(...ausRaum);
+    } catch {
+      await beiFehler(rI.fremd);
+      nichtPruefbar.push({ ...(rI.fremd ? { raum: rI.raum, betrieb: rI.name } : { eigen: true }),
+        grund: "Nicht prüfbar: Ablage gerade nicht lesbar." });
+    }
+  }
+  return { betriebe, ...(nichtPruefbar.length ? { nichtPruefbar } : {}) };
 }
