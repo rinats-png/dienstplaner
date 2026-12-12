@@ -54,7 +54,7 @@ import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten,
 import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, bestandStromAn, bestandFensterAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
-  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, brZustaendigkeitVorbereitungAn, regelregisterSchreibenAn, klaerungsberichtAn, vertragsdatenAn, zeitmodellZwei } from "../lib/schalter.mjs";
+  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, brZustaendigkeitVorbereitungAn, regelregisterSchreibenAn, klaerungsberichtAn, vertragsdatenAn, zeitmodellZwei, zeitPlausibilitaetAn } from "../lib/schalter.mjs";
 import { antragPruefen, auswirkungsvorschau, aenderungAnwenden, registerAnsicht, KARENZ_TAGE, LOESCHWIRKUNG_FREIGEGEBEN } from "../lib/regelregister.mjs";
 import { registerLesen, registerSchreiben } from "../lib/regelregister-ablage.mjs";
 import { vertragAnlegen, statusWechseln, folge as vertragFolge } from "../lib/vertragsstatus.mjs";
@@ -125,6 +125,7 @@ import { abschlussSperre, abschlussWiderspruch, abschliessenSchritte, wiederoeff
   LOHNEXPORT_AN, LOHNEXPORT_AKTIONEN, LOHNEXPORT_NICHT_FREIGEGEBEN, KLAERUNG_AKTIONEN, klaerung, SELBSTKLAERUNG_HINWEIS } from "../lib/monatsabschluss.mjs";
 import { regelHinweise, uhrDauerAbweichend, spurGrund, spurHinweise, pauseZuLang } from "../lib/zeitregeln.mjs";
 import { schreibwegPruefen, zeitmodellFelder } from "../lib/zeitmodell.mjs";
+import { plausibilitaetFuerStempel, vorherigerStempelAm, brauchtMarke, PLAUS_MARKE } from "../lib/zeitplausibilitaet.mjs";
 import { neueServermitteilungen } from "../lib/mitteilungen.mjs";
 import { bestaetigtAm, bestaetigungEntfernen } from "../lib/mailbestaetigung.mjs";
 import { zustellen, pushSchluessel, geraetAbmelden, geraetAusRumpf, personBereinigen, zustellStatusEigene } from "../lib/versand.mjs";
@@ -3472,13 +3473,21 @@ async function behandeln(req, context, ctx) {
           /* ZEIT-B Stufe 1 (Schritt 4, zeitmodell.mjs zeitmodellFelder): Zeitmodell 2 nur für diesen neuen Stempel — Beginn bei
              Schalter AN (genau "2"), ein Ende folgt dem Modell seines Beginns (R-S2), nie nachgetragen an Bestehendes (R-S1).
              Alle heutigen Felder bleiben bitgleich; die Kalendertage kommen aus genau dem Zeitpunkt, der startAm/endeAm bekommt. */
+          /* ZEIT-D (zeitplausibilitaet.mjs): nur mit CENTRIC_ZEIT_PLAUSIBILITAET, nur wenn dieser Stempel Zeitmodell 2 bekommt
+             (plaus gehört zum Original zeitStart/zeitEnde). Nie eine Absage: ein neuer Grund markiert nur GERAETEZEIT_PRUEFEN. */
+          let plausErg = null;
+          if (zeitPlausibilitaetAn()) {
+            plausErg = plausibilitaetFuerStempel({ eingang, ereignis: stEreignis, rumpf, offlineSofortAus: offlineVertrauen(m),
+              vorherigerStempelAm: vorherigerStempelAm(m.einstempeln, person.id, String(datum), art, alt) });
+          }
           const zmF = zeitmodellFelder({ m, alt, art, schalter: zeitmodellZwei(), jetzt, eingang, ereignis: stEreignis,
-            begrenzt: jetzt.getTime() !== jetzt0.getTime() });
+            begrenzt: jetzt.getTime() !== jetzt0.getTime(), plaus: plausErg });
           if (!zmF.ok) {
             await protokoll("schreiben", kSt, "abgewiesen", `stempeln ${art}: ${zmF.code}`, { ...wer, tag: datum });
             return antwort({ fehler: zmF.grund, code: zmF.code, datum: String(datum) }, 409);
           }
           Object.assign(neu, zmF.felder);
+          if (plausErg && (zmF.felder.zeitStart || zmF.felder.zeitEnde) && brauchtMarke(plausErg)) markieren(PLAUS_MARKE);
 
           /* Ein langer Dienst (über geplanter Dauer + 2 h, ohne Plan 12 h;
              zeiterfassung.mjs, langerDienstGrenze) ergibt keine automatisch

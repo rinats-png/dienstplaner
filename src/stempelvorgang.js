@@ -188,6 +188,7 @@ export const MARKIERUNG_TEXT = Object.freeze({
   OFFLINE_ERFASST: "offline erfasst",
   GERAETEZEIT_ABWEICHEND: "Uhr des Geräts wich ab — Zeit zur Prüfung",
   OFFLINE_ALT: "offline erfasst, über 48 Stunden alt — zur Prüfung",
+  GERAETEZEIT_PRUEFEN: "Uhr dieses Geräts ließ sich nicht sicher zuordnen — Zeit zur Prüfung (technische Plausibilität, kein Vorwurf)",
   OFFLINE_PRUEFEN: "offline gestempelt — Ist-Zeit zur Prüfung",
   DAUER_NULL: "Beginn gleich Ende — Zeiten über die Korrektur eintragen",
   ZEITUMSTELLUNG: "Nacht der Zeitumstellung — Uhrzeiten passen nicht zur Dauer, Zeiten über die Korrektur eintragen",

@@ -175,6 +175,10 @@
       ],
       "quelle": "server/lib/schalter.mjs (ZEIT-B Stufe 1, Plan 6.4: Zeitmodell 2 für neue Stempel, nur genau 2; Vorbedingungen in RELEASE-UNFERTIG.json zeitmodell-2; ein Ende folgt dem Modell seines Beginns)"
     },
+    "CENTRIC_ZEIT_PLAUSIBILITAET": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (ZEIT-D, P2-38: technische Plausibilität der Gerätezeit im Stempelweg, nur an Stempeln mit Zeitmodell 2; plaus im Original zeitStart/zeitEnde, Marke GERAETEZEIT_PRUEFEN bei VOR_KONTAKT/UHRSPRUNG/REIHENFOLGE; nie eine Absage; Vorbedingungen in RELEASE-UNFERTIG.json zeit-plausibilitaet; nur genau true)"
+    },
     "CENTRIC_ZEITMODELL_SEIT": {
       "klasse": "konfiguration",
       "quelle": "server/lib/zeitmodell.mjs (ZEIT-B Schritt 3, Plan 10 N4: Stichtag der Rückfallregel, JJJJ-MM-TT, erster Start eines Bildes mit Zeitmodell 2; nur gelesen, vom Betreiber zusammen mit dem ersten Einschalten gesetzt; ohne gültigen Wert gilt die Rückfallregel für alle Stempel ohne vollständige Signatur)"

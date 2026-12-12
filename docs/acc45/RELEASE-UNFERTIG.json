@@ -238,6 +238,27 @@
       "ssotPakete": [
         "WP-ZEIT"
       ]
+    },
+    {
+      "id": "zeit-plausibilitaet",
+      "name": "Plausibilität der Gerätezeit im Stempelweg (WP-ZEIT, ZEIT-D)",
+      "variablen": [
+        "CENTRIC_ZEIT_PLAUSIBILITAET"
+      ],
+      "stand": "Im Code (server/lib/schalter.mjs zeitPlausibilitaetAn, server/lib/zeitplausibilitaet.mjs, server/funktionen/daten.mjs), Vorgabe AUS, nur genau true schaltet ein; wirkt nur an Stempeln mit Zeitmodell 2 (CENTRIC_ZEITMODELL=2).",
+      "gruende": [
+        "Die Prüfung ist eine technische Einrichtung, die zur Überwachung geeignet ist (§ 87 Abs. 1 Nr. 6 BetrVG): Einsatz im Betrieb mitbestimmungspflichtig (Vertrag 7.7); Betreiberentscheidung E5 begrenzt den Zweck auf Datenintegrität."
+      ],
+      "vorbedingungen": [
+        "Beteiligung der Vertretung und rechtliche Klärung (§ 87 Abs. 1 Nr. 6 BetrVG) vor der Produktivsetzung; Informationstexte für Beschäftigte und für die Mitbestimmung (E5) liegen noch nicht vor.",
+        "Voraussetzung CENTRIC_ZEITMODELL=2 samt dessen Vorbedingungen (zeitmodell-2).",
+        "Opus-Sichtbarkeitsreview (H8+): plaus liegt im Stempel und folgt den Regeln von einstempeln (nur eigene bzw. Leitung und Planung).",
+        "Clientseitig noch offen: Erfassen und Senden von letzterKontaktAm und monotonMs (ZEIT-C Rest); ohne diese Hinweise greifen nur REIHENFOLGE und die bestehenden Gründe, VOR_KONTAKT und UHRSPRUNG bleiben ohne Messung."
+      ],
+      "quelle": "docs/acc45/ZEIT-BETRIEBSTAG-VERTRAG.md Abschnitt 7; docs/acc45/ZEIT-B-STUFE1-PLAN.md Abschnitt 11.2",
+      "ssotPakete": [
+        "WP-ZEIT"
+      ]
     }
   ]
 }
