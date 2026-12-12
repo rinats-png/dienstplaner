@@ -10,7 +10,7 @@ import { rolle, ROLLEN, rollenName } from "../lib/rollen.js";
 import { imDienst, einheitAm, eintrittFehlt } from "../../server/lib/fachpruefung.mjs";
 import { H1, Btn, Card, Rubrik, klickbar, Filterleiste, Seg, Lab, Avatar, Sel, Pill, Fussleiste, Field, Inp } from "../ui/bausteine.jsx";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
-import { zahl, eur, sgnIst, n1Ist } from "../lib/format.js";
+import { zahl, eur, sgnIst, n1Ist, n1 } from "../lib/format.js";
 import { Standortwahl, Standortleiste, Sheet } from "../ui/leisten.jsx";
 import { useEntwurf } from "../ui/dialogfokus.js";
 import { C } from "../farben.js";
@@ -18,12 +18,16 @@ import { lesbar, NUM } from "../ui/thema.js";
 import { vergebbareRollen } from "../../server/lib/rollenvergabe.mjs";
 import { stundenText } from "../istdaten.js";
 import { Icon } from "../gestalt/icons.jsx";
+import { DOW } from "../lib/datum.js";
+import { urlaubsReferenz, anspruchNachArbeitstagen } from "../../server/lib/arbeitszeitverteilung.mjs";
 
 /* Datenreview PR #130 (4): Vorgabe der Einzelanlage. Kein Eintritt „heute“ und keine Funktion „Fachkraft“
    als stille Vorbelegung (leer; das Datum wird beim Speichern zu null). Wochenstunden und Urlaub sind
    Betriebsvorgaben (Einstellung Sollwochenstunden, 30 Tage) — sichtbar im Formular und mit Hinweis. */
 export const neuePersonFormular = (m) => ({ vorname: "", nachname: "", funktion: "", einheitId: m.einheiten[0].id,
-  wochenstunden: m.einstellungen.sollWochenstunden, urlaubsanspruch: 30, eintritt: "", rolle: "mitarbeiter" });
+  wochenstunden: m.einstellungen.sollWochenstunden, urlaubsanspruch: urlaubsReferenz(m), eintritt: "", rolle: "mitarbeiter",
+  /* Entscheidung 2026-12-12 Nr. 2: Arbeitstage (optional) bestimmen die Vorbelegung des Urlaubsanspruchs, nicht die Wochenstunden. */
+  arbeitstage: [], anspruchGeaendert: false });
 
 /* ================================ PERSONAL =============================== */
 export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDORTE, setStandortId = () => {} }) {
@@ -277,8 +281,23 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 13 }}>
             <Field label="Wochenstunden" hint="Vorgabe des Betriebs — bitte prüfen."><Inp type="number" step="0.5" value={f.wochenstunden} onChange={(e) => setF({ ...f, wochenstunden: Number(e.target.value) })} /></Field>
-            <Field label="Urlaubsanspruch" hint="Vorgabe 30 Tage — bitte prüfen."><Inp type="number" value={f.urlaubsanspruch} onChange={(e) => setF({ ...f, urlaubsanspruch: Number(e.target.value) })} /></Field>
+            <Field label="Urlaubsanspruch" hint={f.arbeitstage.length
+              ? `Nach ${f.arbeitstage.length} Arbeitstagen: ${n1(anspruchNachArbeitstagen(m, f.arbeitstage.length))} Tage (Referenz ${n1(urlaubsReferenz(m))} bei fünf Tagen) — bitte prüfen.`
+              : `Referenz ${n1(urlaubsReferenz(m))} Tage bei fünf Arbeitstagen — bitte prüfen.`}><Inp type="number" value={f.urlaubsanspruch} onChange={(e) => setF({ ...f, urlaubsanspruch: Number(e.target.value), anspruchGeaendert: true })} /></Field>
             <Field label="Eintritt" hint="Leer lassen, wenn noch offen: Geplant und abgerechnet wird erst ab dem Eintrittsdatum."><Inp type="date" value={f.eintritt} onChange={(e) => setF({ ...f, eintritt: e.target.value })} /></Field>
+          </div>
+          <div>
+            <Lab style={{ marginBottom: 8 }}>Arbeitstage (optional — für Urlaubstage und Gutschrift ohne Schichtfolge)</Lab>
+            <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }} role="group" aria-label="Arbeitstage">
+              {DOW.map((wt, i) => { const an = f.arbeitstage.includes(i);
+                return <button key={i} type="button" className="btn btn-sm" aria-pressed={an}
+                  style={{ background: an ? C.lineSoft : C.bg, color: an ? C.text : C.dimmer, fontWeight: 600, minWidth: 44 }}
+                  onClick={() => { const tage = an ? f.arbeitstage.filter((x) => x !== i) : [...f.arbeitstage, i].sort((a, b) => a - b);
+                    /* Vorbelegung folgt den Arbeitstagen, solange der Anspruch nicht von Hand geändert wurde. */
+                    const v = anspruchNachArbeitstagen(m, tage.length);
+                    setF({ ...f, arbeitstage: tage, urlaubsanspruch: f.anspruchGeaendert ? f.urlaubsanspruch : v === null ? urlaubsReferenz(m) : v }); }}>
+                  {an && <Icon n="haken" size={13} strokeWidth={2.4} />}{wt}</button>; })}
+            </div>
           </div>
           {/* ANW-T04-3: Folge des leeren Felds vor dem Speichern nennen; ein Datum setzt nur der ausdrückliche Klick. */}
           {!f.eintritt && <div role="status" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", fontSize: 13, color: C.warn }}>
@@ -297,7 +316,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
                 if (feld) feld.focus();
                 return;
               }
-              akt.neuePerson(f); setNeu(false); setNeuFehler(null); setF({ ...f, vorname: "", nachname: "", funktion: "", eintritt: "" });
+              akt.neuePerson(f); setNeu(false); setNeuFehler(null); setF({ ...f, vorname: "", nachname: "", funktion: "", eintritt: "", arbeitstage: [], anspruchGeaendert: false, urlaubsanspruch: urlaubsReferenz(m) });
             }}>Hinzufügen</Btn>
           </div>
         </div>

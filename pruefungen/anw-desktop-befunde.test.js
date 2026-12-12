@@ -56,7 +56,8 @@ describe("Personalliste (ANW-T03-2, T04-4, T03-7)", () => {
     const q = quelle("../src/ansichten/personal.jsx");
     expect(q).toContain("Ohne Eintritt wird die Person angelegt, aber noch nicht eingeplant.");
     expect(q).toContain("Heute als Eintritt eintragen");
-    expect(q).toContain('urlaubsanspruch: 30, eintritt: "", rolle');
+    /* Entscheidung 2026-12-12 Nr. 2: Vorgabe des Anspruchs ist der Referenzwert des Betriebs (sonst 30), Eintritt bleibt leer. */
+    expect(q).toContain('urlaubsanspruch: urlaubsReferenz(m), eintritt: "", rolle');
   });
 });
 

@@ -474,7 +474,10 @@ describe("N-3: Prüfungen gegen überlebende Mutanten", { timeout: 120000 }, () 
     const s3 = zu(roh);
     for (const q of roh.personen) {
       for (const [name, x] of [["Schema 1", s1], ["Schema 3", s3]]) {
-        expect(A.istStunden(x, p(x, q.id), OKT), `${name} ${q.id}`).toEqual(A.istStunden(roh, q, OKT));
+        /* Arbeitszeitverteilung (2026-12-12): Das Kennzeichen „ungeklärt“ (verteilungOffen) halten erst neue Abschlüsse fest;
+           ein Altabschluss (Schema 1) kennt es nicht — die Stunden sind gleich. */
+        const { verteilungOffen: _vo, ...ohneKennzeichen } = A.istStunden(roh, q, OKT); void _vo;
+        expect(A.istStunden(x, p(x, q.id), OKT), `${name} ${q.id}`).toEqual(name === "Schema 1" ? ohneKennzeichen : A.istStunden(roh, q, OKT));
         expect(A.stundenkonto(x, p(x, q.id), OKT), `${name} ${q.id}`).toBe(A.stundenkonto(roh, q, OKT));
         /* ZEIT-E / E6 (Z47): Schema 1 (Abschluss ohne eingefrorene Zuschläge, vor Rechenstand 3) wird nicht neu
            gerechnet — die Bereitschaft von a1 in der Umstellungsnacht 24./25.10. zählt dort 1 h Sonntag weniger

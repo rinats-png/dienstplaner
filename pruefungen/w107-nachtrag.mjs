@@ -30,7 +30,7 @@ export const NEU_SEIT_BASIS_W107 = Object.freeze({
     "src/ansichten/planer-vorschlag.jsx": Object.freeze([]),
     "src/ansichten/schichtmodelle.jsx": Object.freeze([]),
   }),
-  Personal: Object.freeze({ "src/ansichten/eigenzugang.jsx": Object.freeze([]), "src/ansichten/zugangsuebergang.jsx": Object.freeze([]) }),
+  Personal: Object.freeze({ "src/ansichten/arbeitszeitverteilung.jsx": Object.freeze([]), "src/ansichten/eigenzugang.jsx": Object.freeze([]), "src/ansichten/zugangsuebergang.jsx": Object.freeze([]) }),
   Import: Object.freeze({ "src/ansichten/import-schicht.jsx": Object.freeze([]) }),
   "Einstellungen/Verwaltung": Object.freeze({
     "src/ansichten/ki-steuerung.jsx": Object.freeze([]),
@@ -46,6 +46,7 @@ export const NEU_SEIT_BASIS_W107 = Object.freeze({
  *  Summe der zehn ohne konto.jsx ist 120. Ein Abbau senkt den Wert hier mit Begründung, ein Zuwachs ist rot. */
 export const INLINE_STIL_W107 = Object.freeze({
   "src/ansichten/anheftungen.jsx": 0,
+  "src/ansichten/arbeitszeitverteilung.jsx": 16,   // Arbeitszeitverteilung (12.12.2026), neue Karte der Personalakte; +2 Vorschlag Urlaubsanspruch
   "src/ansichten/import-schicht.jsx": 0,
   "src/ansichten/eigenzugang.jsx": 3,   // Eigensperre 12.12.: Kartenrumpf, Feldbeschriftung, Knopfzeile
   "src/ansichten/ki-steuerung.jsx": 30,

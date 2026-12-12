@@ -62,8 +62,8 @@ const liste = (w) => (Array.isArray(w) ? w : []);
 export const VERZEICHNIS_FELDER_EINGESCHRAENKT = Object.freeze(["v", "da", "zs", "rv"]);
 const verzeichnisEingeschraenkt = (v) => nimm(v, VERZEICHNIS_FELDER_EINGESCHRAENKT);
 /* Monatseintrag einer anderen Person im Bereich der Schichtverantwortung: Soll, Zuschläge, Nachtdienste,
-   Zugehörigkeit, Einheit — wie vor Schema 3. */
-export const MONAT_FELDER_BEREICH = Object.freeze(["s", "z", "nn", "i", "u"]);
+   Zugehörigkeit, Einheit — wie vor Schema 3; az: Arbeitstage zum Abschluss (wie arbeitszeitverteilung in BEREICH_PERSON). */
+export const MONAT_FELDER_BEREICH = Object.freeze(["s", "z", "nn", "i", "u", "az"]);
 /* Eingefrorenes Ist für Beschäftigte: eigene Einträge und das Verzeichnis des Betriebs („*|JJJJ-MM", gekürzt). */
 function eigenesIstEingefroren(w, ctx) {
   if (!w || typeof w !== "object" || Array.isArray(w)) return {};
@@ -120,7 +120,7 @@ function qualifikationenFremd(p, ctx) {
    Mutterschutz und Schwerbehinderung, die keine Ansicht der Person braucht. */
 const EIGENE_PERSON = [...PLAN, "bereich", "qualNachweise", "kompetenzNachweise",
   "einschraenkungen", "verfuegbarkeit", "wunschfrei", "stundenuebertrag", "startsaldo",
-  "urlaubsanspruch", "urlaubsuebertrag", "email", "telefon", "mobil", "anschrift",
+  "urlaubsanspruch", "urlaubsuebertrag", "arbeitszeitverteilung", "email", "telefon", "mobil", "anschrift",
   "notfallkontakt", "zustellung", "pushSchluessel", "kalenderVerweis",
   "kalenderGeheim", "kalenderStand", "weckzeit", "benachrichtigung",
   "kontrastmodus", "feldmodus", "thema", "dichte", "tour", "einfuehrung",
@@ -309,7 +309,7 @@ export const ART9_FELDER = Object.freeze({
 export const SICHTFENSTER = { vorTage: 60, nachTage: 90 };
 
 const BEREICH_PERSON = [...PLAN, "bereich", "kompetenzNachweise", "einschraenkungen",
-  "verfuegbarkeit", "wunschfrei", "stundenuebertrag", "startsaldo", "urlaubsanspruch", "urlaubsuebertrag",
+  "verfuegbarkeit", "wunschfrei", "stundenuebertrag", "startsaldo", "urlaubsanspruch", "urlaubsuebertrag", "arbeitszeitverteilung",
   "einarbeitung", "telefon", "mobil"];
 const POOL_PERSON = [...PLAN, "bereich", "kompetenzNachweise", "einschraenkungen",
   "verfuegbarkeit", "telefon", "mobil"];

@@ -87,7 +87,7 @@ export const VERBESSERN_GRUENDE = Object.freeze(["abwesend", "sperre", "schutz",
 const DIENST_ARTEN = Object.freeze(["qualifikation", "fachkraft", "aufgabe"]);
 /** Arten, die eine Ersetzung nicht ändert bzw. die nie sperren (Regelsatz, Entgeltstatus, Angebot der Untersuchung, Urlaubsobergrenze);
     Unterbesetzung zählt über den Rang. Ist-Daten nicht bewertbar ist NICHT neutral (siehe oben). */
-const NEUTRALE_ARTEN = Object.freeze(["regelsatz", "entgelt", "vorsorge", "urlaub", "besetzung"]);
+const NEUTRALE_ARTEN = Object.freeze(["regelsatz", "entgelt", "arbeitszeitverteilung", "vorsorge", "urlaub", "besetzung"]);
 /** Rechtsstufe je Befundart (A2). Ruhezeit, Sonntagsfrei und Sperre: eigene Regel in stufeVon. Unbekannte Arten: gesetz. */
 const STUFE_ART = Object.freeze({ abwesend: "gesetz", schutz: "gesetz", nachweis: "gesetz", einschraenkung: "gesetz", ersatzruhe: "gesetz", pause: "gesetz",
   folge: "muss", nachtfolge: "muss", ueberlappung: "muss", tagesgrenze: "nichtBewertbar" });
@@ -540,7 +540,7 @@ function verbessernRechnen(m, ym, o, anh) {
     Dienst), Regel/Bezug — nicht allein das Datum. Ersatzruhe: Art, Person, Tag (auch aus der Monatsrechnung, damit nichts doppelt zählt). */
 const identitaet = (x) => (x.art === "ersatzruhe" ? `ersatzruhe|${x.personId}|${x.datum}` : `${x.art}|${x.personId === undefined || x.personId === null ? "" : x.personId}|${x.datum}|${x.ref}`);
 /** Arten, die nur Darstellung/Statistik sind (nie Konflikt). */
-const NIE_KONFLIKT = Object.freeze(["regelsatz", "entgelt", "vorsorge"]);
+const NIE_KONFLIKT = Object.freeze(["regelsatz", "entgelt", "arbeitszeitverteilung", "vorsorge"]);
 /** Kostengrenze der Warnung (Delta-Review #623 C1): höchstens so viele Paare und Personentage je Prüfung; darüber gar nicht bewertbar (null). */
 export const WARNUNG_GRENZE = Object.freeze({ paare: 50, personenTage: 20000 });
 const SCHWERE_RANG = Object.freeze({ warn: 1, danger: 2 });

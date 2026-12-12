@@ -561,7 +561,9 @@ export function aktionenPlan(k) {
         zugehoerigkeit: [{ ab: e.wert, einheitId: f.einheitId }], eintritt: e.wert, austritt: null,
         wochenstunden: f.wochenstunden, urlaubsanspruch: f.urlaubsanspruch, urlaubsuebertrag: 0, stundenuebertrag: 0,
         qualifikationen: [], einfuehrung: { erledigt: false, schritt: 0 }, rolle: f.rolle,
-        bereich: ["leitung", "planer", "betriebsrat"].includes(f.rolle) ? "ALLE" : f.einheitId, status: "aktiv" }] }),
+        bereich: ["leitung", "planer", "betriebsrat"].includes(f.rolle) ? "ALLE" : f.einheitId, status: "aktiv",
+        /* Entscheidung 2026-12-12: gewählte Arbeitstage als Arbeitszeitverteilung ab Eintritt (ohne Eintritt ab heute). */
+        ...(Array.isArray(f.arbeitstage) && f.arbeitstage.length ? { arbeitszeitverteilung: [{ ab: e.wert || heute(), tage: [...f.arbeitstage] }] } : {}) }] }),
         `${f.vorname} ${f.nachname} angelegt als ${rolle(f.rolle).label}`);
         /* ANW-T03-2: sichtbare Bestätigung, mit der Folge für die Planung. */
         melde(`${f.vorname} ${f.nachname} wurde angelegt.${e.wert === null ? " Eintritt fehlt: noch nicht planbar."
