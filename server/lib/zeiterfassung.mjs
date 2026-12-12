@@ -418,7 +418,9 @@ export const UHR_TOLERANZ_MS = 5 * 60 * 1000;
 export const OFFLINE_MAX_ALTER_MS = 48 * 60 * 60 * 1000;
 export const EREIGNIS_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 /** Markierungen, die eine Ist-Zeit aus einem Offline-Stempel zur Prüfung stellen. */
-export const OFFLINE_PRUEF_MARKIERUNGEN = Object.freeze(["GERAETEZEIT_ABWEICHEND", "OFFLINE_ALT"]);
+export const OFFLINE_PRUEF_MARKIERUNGEN = Object.freeze(["GERAETEZEIT_ABWEICHEND", "OFFLINE_ALT",
+  /* ZEIT-D: nur mit CENTRIC_ZEIT_PLAUSIBILITAET und Zeitmodell 2 gesetzt (Marke PLAUS_MARKE des Plausibilitätsmoduls); sonst nie vorhanden. */
+  "GERAETEZEIT_PRUEFEN"]);
 
 /* Review-Auflage A1: Die Erfassungszeit eines Offline-Ereignisses ist eine
    Angabe des Geräts. Flugmodus und eine zurückgestellte Geräteuhr genügen,

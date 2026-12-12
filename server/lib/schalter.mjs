@@ -57,6 +57,11 @@ export const teilwegAn = () => process.env.CENTRIC_TEILSPEICHERUNG === "true";
    "1", "true", " 2", "2 ", leer = Modell 1). Gelesen bei jeder Anfrage. Ein Ende folgt dem Modell seines Beginns (R-S2),
    nicht diesem Schalter. Vor dem Einschalten: Vorbedingungen in docs/acc45/RELEASE-UNFERTIG.json (zeitmodell-2). */
 export const zeitmodellZwei = () => process.env.CENTRIC_ZEITMODELL === "2";
+/* ZEIT-D (P2-38): technische Plausibilität der Gerätezeit im Stempelweg, nur bei genau `true` (Vorgabe AUS). Wirkt nur an
+   Stempeln mit Zeitmodell 2 (plaus ist Teil von zeitStart/zeitEnde); ohne Zeitmodell 2 bleibt der Stempelweg unverändert.
+   Nie eine Absage wegen der Zeit; neue Gründe markieren GERAETEZEIT_PRUEFEN (Ist-Zeit zur Prüfung). Vor dem Einschalten:
+   RELEASE-UNFERTIG.json (zeit-plausibilitaet), insbesondere Beteiligung der Vertretung (§ 87 Abs. 1 Nr. 6 BetrVG). */
+export const zeitPlausibilitaetAn = () => process.env.CENTRIC_ZEIT_PLAUSIBILITAET === "true";
 
 /* --------------------------------------------------------------------------
    EINLADUNG: NACHWEISVERSUCHE OHNE INSTALLATIONSWEITE GESAMTGRENZE (ABN-A2-Folge, Rest R-A2-1R) — Vorgabe AUS

@@ -1,18 +1,19 @@
 /* ==========================================================================
-   ZEIT-D (P2-38, Rest): technische Plausibilität der Gerätezeit — REINE REGELFUNKTION, nicht verdrahtet.
+   ZEIT-D (P2-38, Rest): technische Plausibilität der Gerätezeit — Regelfunktion und Aufbereitung der Eingaben.
 
    Quelle: docs/acc45/ZEIT-BETRIEBSTAG-VERTRAG.md Abschnitt 7 (Regeln, Stufen, Texte). Zweck ausschließlich Datenintegrität
    (Betreiberentscheidung E5): keine Verhaltens- oder Leistungsbewertung, keine Häufigkeitsauswertung je Person, keine
    Ablehnung eines gültigen Stempels wegen der Zeit (Datenverlust ist schlimmer als ein Prüffall). Eine abweichende
    Gerätezeitzone ist nie auffällig (sie wird nicht übertragen). Keine Koordinaten, keine Geräte-ID, kein Freitext.
 
-   Stand: vorbereitet und geprüft; NICHT in den Schreibweg eingehängt. Vor dem Einhängen (plaus im Stempel, Marke
-   GERAETEZEIT_PRUEFEN, OFFLINE_PRUEF_MARKIERUNGEN) sind zu klären: Beteiligung der Vertretung (§ 87 Abs. 1 Nr. 6 BetrVG),
-   Informationstexte für Beschäftigte, Einstellbarkeit je Betrieb (E4), Opus-Review der Sichtbarkeit (H8+).
-   Die Schwellen sind Vorgaben im Code (Grenzen aus dem Vertrag), keine Betriebseinstellung.
-   Nichts hier liest die Uhr oder schreibt Daten.
+   Stand: eingehängt in den Stempelweg (daten.mjs) NUR hinter CENTRIC_ZEIT_PLAUSIBILITAET (genau true, Vorgabe aus,
+   schalter.mjs) und nur für Ereignisse mit Zeitmodell 2 (plaus ist Teil des Originals zeitStart/zeitEnde, Vertrag 7.3).
+   Ohne Schalter bleibt der Stempelweg bitgleich. Vor dem Einschalten im Betrieb (RELEASE-UNFERTIG.json zeit-plausibilitaet):
+   Beteiligung der Vertretung (§ 87 Abs. 1 Nr. 6 BetrVG), Informationstexte für Beschäftigte, Opus-Review der Sichtbarkeit (H8+).
+   Die Schwellen sind Vorgaben im Code (Grenzen aus dem Vertrag), keine Betriebseinstellung (E4).
+   Nichts in diesem Modul liest die Uhr, die Umgebung oder schreibt Daten.
    ========================================================================== */
-import { UHR_TOLERANZ_MS, OFFLINE_MAX_ALTER_MS, OFFLINE_SOFORT_MS } from "./zeiterfassung.mjs";
+import { UHR_TOLERANZ_MS, OFFLINE_MAX_ALTER_MS, OFFLINE_SOFORT_MS, tagePlus } from "./zeiterfassung.mjs";
 
 /** Schwellen mit Grenzen (Vertrag 7.2). Einstellbar nur nach E4; hier nur die Vorgaben. */
 export const PLAUS_SCHWELLEN = Object.freeze({
@@ -74,3 +75,82 @@ export function plausibilitaet(e, schwellen = PLAUS_SCHWELLEN) {
   const uniq = PLAUS_GRUENDE.filter((g) => gr.includes(g));
   return { stufe: uniq.length ? "pruefen" : "unauffaellig", gruende: uniq, deltaMs: uniq.length ? delta : null };
 }
+
+/* --------------------------------------------------------------------------
+   Aufbereitung für den Stempelweg (hinter CENTRIC_ZEIT_PLAUSIBILITAET)
+   -------------------------------------------------------------------------- */
+
+/** Kennzeichen für die NEUEN Gründe (Vertrag 7.3); die übrigen Gründe haben ihre Marken (GERAETEZEIT_ABWEICHEND, OFFLINE_ALT, Verspätung). */
+export const PLAUS_MARKE = "GERAETEZEIT_PRUEFEN";
+export const PLAUS_NEUE_GRUENDE = Object.freeze(["VOR_KONTAKT", "UHRSPRUNG", "REIHENFOLGE"]);
+const JAHR_MS = 366 * 24 * 60 * 60 * 1000;
+const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/;
+
+/**
+ * Optionale Hinweise des Geräts (letzter Kontakt zum Server, monotone Dauer seit dann). Nur gültige Werte; alles andere
+ * (fremder Typ, Zukunft, unlesbar, negativ, über ein Jahr) wird verworfen — es gibt weder Absage noch Marke wegen der Hinweise selbst.
+ * Die Hinweise werden nicht gespeichert (Datenminimierung, E5).
+ * @param {any} rumpf @param {number} eingangMs
+ * @returns {{letzterKontaktAm: string|null, monotonMs: number|null}}
+ */
+export function plausHinweise(rumpf, eingangMs) {
+  const r = rumpf && typeof rumpf === "object" ? rumpf : {};
+  let kontakt = null;
+  if (typeof r.letzterKontaktAm === "string" && ISO.test(r.letzterKontaktAm)) {
+    const t = Date.parse(r.letzterKontaktAm);
+    if (Number.isFinite(t) && t <= eingangMs && eingangMs - t <= JAHR_MS) kontakt = r.letzterKontaktAm;
+  }
+  const mono = typeof r.monotonMs === "number" && Number.isFinite(r.monotonMs) && r.monotonMs >= 0 && r.monotonMs <= JAHR_MS ? r.monotonMs : null;
+  return { letzterKontaktAm: kontakt, monotonMs: kontakt === null ? null : mono };
+}
+
+/**
+ * Zeitpunkt des vorherigen Stempelereignisses derselben Person (für REIHENFOLGE): bei einem Ende der Beginn desselben Stempels,
+ * bei einem Beginn das späteste Ereignis der Stempel dieser Person an den drei Tagen davor und am Tag selbst. Nur lesend.
+ * @param {Record<string, any>|undefined} einstempeln @param {string} personId @param {string} datum @param {"start"|"ende"} art @param {any} alt
+ * @returns {string|null}
+ */
+export function vorherigerStempelAm(einstempeln, personId, datum, art, alt) {
+  if (art === "ende") return alt && typeof alt.startAm === "string" ? alt.startAm : null;
+  if (!einstempeln || typeof einstempeln !== "object" || !/^\d{4}-\d{2}-\d{2}$/.test(String(datum))) return null;
+  const ab = tagePlus(String(datum), -3);
+  let spaet = null;
+  for (const [k, e] of Object.entries(einstempeln)) {
+    if (!e || typeof e !== "object" || !k.startsWith(`${personId}|`)) continue;
+    const tag = k.slice(String(personId).length + 1);
+    if (tag < ab || tag > String(datum)) continue;
+    for (const f of [e.startAm, e.endeAm]) {
+      const t = typeof f === "string" ? Date.parse(f) : NaN;
+      if (Number.isFinite(t) && (spaet === null || t > spaet)) spaet = t;
+    }
+  }
+  return spaet === null ? null : new Date(spaet).toISOString();
+}
+
+/**
+ * Bewertet ein Stempelereignis aus dem Ergebnis von stempelEreignis (zeiterfassung.mjs). Online ist die Ereigniszeit der Eingang.
+ * Offline wird die vom Server berichtigte Ereigniszeit aus Geräteangabe und Versatz gebildet (vor dem Kappen auf den Eingang,
+ * damit ZUKUNFT messbar bleibt).
+ * @param {{eingang: Date, ereignis: {info: any, quelle?: string}, rumpf?: any, offlineSofortAus?: boolean, vorherigerStempelAm?: string|null}} p
+ */
+export function plausibilitaetFuerStempel({ eingang, ereignis, rumpf, offlineSofortAus = false, vorherigerStempelAm: vorher = null }) {
+  const info = ereignis && ereignis.info && typeof ereignis.info === "object" ? ereignis.info : null;
+  const h = plausHinweise(rumpf, eingang.getTime());
+  const offline = info !== null && info.offline === true;
+  let ereignisAm = eingang.toISOString();
+  if (offline) {
+    const g = zeit(info.geraetAm);
+    if (g === null) ereignisAm = null;
+    else {
+      const v = typeof info.versatzMs === "number" && Number.isFinite(info.versatzMs) ? info.versatzMs : 0;
+      ereignisAm = new Date(Math.abs(v) > UHR_TOLERANZ_MS ? g + v : g).toISOString();
+    }
+  }
+  return plausibilitaet({
+    eingegangenAm: eingang.toISOString(), geraetAm: offline ? info.geraetAm : null, gesendetAm: offline ? info.gesendetAm : null,
+    ereignisAm, offline, offlineSofortAus, letzterKontaktAm: h.letzterKontaktAm, monotonMs: h.monotonMs, vorherigerStempelAm: vorher,
+  });
+}
+
+/** Muss der Stempel die Marke GERAETEZEIT_PRUEFEN tragen? Nur bei einem der neuen Gründe. */
+export const brauchtMarke = (p) => !!p && p.stufe === "pruefen" && p.gruende.some((g) => PLAUS_NEUE_GRUENDE.includes(g));

@@ -291,13 +291,15 @@ export const ZEITQUELLEN = Object.freeze(["eingang", "eingang_ersatz", "geraet_u
 /**
  * @param {{
  *   m: object, alt: unknown, art: "start"|"ende", schalter: boolean, jetzt: Date, eingang: Date,
- *   ereignis: {quelle: string, info: any}, begrenzt?: boolean }} p
+ *   ereignis: {quelle: string, info: any}, begrenzt?: boolean, plaus?: {stufe: string, gruende: string[], deltaMs: number|null}|null }} p
  *   m: der Betrieb (für zoneZum); alt: der bestehende Stempel des Schlüssels (leer bei Beginn);
  *   jetzt: der Zeitpunkt, der startAm/endeAm bekommt (nach dem Klemmen); eingang: Serverzeit beim Eintreffen;
- *   ereignis: Ergebnis von stempelEreignis (quelle, info); begrenzt: das Ende wurde auf den Beginn begrenzt.
+ *   ereignis: Ergebnis von stempelEreignis (quelle, info); begrenzt: das Ende wurde auf den Beginn begrenzt;
+ *   plaus (ZEIT-D, nur mit CENTRIC_ZEIT_PLAUSIBILITAET): Ergebnis von plausibilitaet(); nur "pruefen" wird als zeitX.plaus
+ *   {gruende, deltaMs} gespeichert (Vertrag 7.3, keine Koordinaten, keine Geräte-ID, kein Freitext), sonst nichts.
  * @returns {{ok: true, felder: Record<string, any>} | {ok: false, code: string, grund: string}}
  */
-export function zeitmodellFelder({ m, alt, art, schalter, jetzt, eingang, ereignis, begrenzt = false }) {
+export function zeitmodellFelder({ m, alt, art, schalter, jetzt, eingang, ereignis, begrenzt = false, plaus = null }) {
   const keine = { ok: /** @type {const} */ (true), felder: {} };
   const e = istDatensatz(alt) ? alt : null;
   const folgtBeginn = art === "ende" && e !== null && Boolean(e.start);
@@ -319,6 +321,8 @@ export function zeitmodellFelder({ m, alt, art, schalter, jetzt, eingang, ereign
     eingegangenAm: eingang.toISOString(),
     ...(info ? { geraetAm: info.geraetAm ?? null, gesendetAm: info.gesendetAm ?? null, versatzMs: info.versatzMs ?? null } : {}),
     ...(art === "ende" && begrenzt ? { aufBeginnBegrenzt: true } : {}),
+    ...(plaus && plaus.stufe === "pruefen" && Array.isArray(plaus.gruende) && plaus.gruende.length
+      ? { plaus: { gruende: [...plaus.gruende], deltaMs: plaus.deltaMs ?? null } } : {}),
   };
   const tag = betriebstag(jetzt, zone);
   return art === "start"

@@ -50,6 +50,22 @@ export const AUSKUNFT_FORMAT = "centric-auskunft";
 export const AUSKUNFT_FASSUNG = 2;
 
 /**
+ * Erläuterung der Zeitfelder an Stempeln mit Zeitmodell 2 (WP-ZEIT, ZEIT-B Stufe 1; Vertrag 8.2: „Feldbeschreibung in die
+ * Auskunftserläuterung“). Die Auskunft nennt sie nur, wenn mindestens ein Stempel der Person diese Felder trägt; ohne
+ * Zeitmodell-2-Daten ist die Auskunft unverändert. Die Felder sind eigene Daten der Person (Art. 15 DSGVO).
+ */
+export const STEMPEL_ZEITFELDER_LEGENDE = Object.freeze({
+  zeitmodell: "2 = dieser Stempel trägt die Zeitfelder unten; ohne dieses Feld gilt die bisherige Erfassung (Beginn und Ende als Uhrzeit, Zeitpunkt in startAm und endeAm).",
+  zeitzone: "Zeitzone des Betriebs, nach der der Kalendertag bestimmt wurde (derzeit Europe/Berlin); nicht die Zeitzone deines Geräts, die nicht gespeichert wird.",
+  zeitzonenVersion: "Version der Zuordnung von Zeitpunkt zu Zeitzone zum Zeitpunkt des Stempelns.",
+  startKalendertag: "Betrieblicher Kalendertag des Beginns (JJJJ-MM-TT) in der Zeitzone des Betriebs.",
+  endeKalendertag: "Betrieblicher Kalendertag des Endes (JJJJ-MM-TT) in der Zeitzone des Betriebs; bei einem Dienst über Mitternacht der Folgetag.",
+  zeitStart: "Zeitangaben zum Beginn (zeitEnde: zum Ende): quelle = woher der gespeicherte Zeitpunkt stammt (eingang = Uhr des Servers beim Stempeln; geraet, geraet_berichtigt, geraet_ungeprueft, eingang_ersatz = Angaben deines Geräts beim Stempeln ohne Netz, gegebenenfalls berichtigt oder durch die Serverzeit ersetzt); eingegangenAm = Zeitpunkt, zu dem der Server das Ereignis erhielt; geraetAm, gesendetAm, versatzMs = Zeitangaben deines Geräts und deren Abstand zur Serverzeit (nur offline erfasst); aufBeginnBegrenzt = das Ende lag vor dem Beginn und wurde auf den Beginn gesetzt.",
+  plaus: "Nur falls eine technische Plausibilitätsprüfung der Gerätezeit aktiv war und etwas auffiel: gruende = Art der Auffälligkeit, deltaMs = gemessene Abweichung in Millisekunden. Zweck ist ausschließlich die Datenintegrität der Zeit; es ist keine Bewertung von Verhalten oder Leistung, und es wird nicht je Person ausgewertet. Die Leitung bestätigt eine so gekennzeichnete Zeit.",
+});
+const mitZeitfeldern = (stempel) => stempel.some((s) => s && typeof s === "object" && (s.zeitmodell !== undefined || s.zeitStart !== undefined || s.zeitEnde !== undefined));
+
+/**
  * Erklärung der Kurzfelder im eingefrorenen Ist (`istEingefroren`, WP-16; Nachtrag dritter Review N-b). Schlüssel
  * „Person|JJJJ-MM-TT" sind Tage, „Person|JJJJ-MM" Monatswerte zum Monatsabschluss.
  */
@@ -344,6 +360,7 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
     ...(schichtmodelleDerPerson(m, person).length ? { schichtmodelle: schichtmodelleDerPerson(m, person) } : {}),
     ...(fassungenDerPerson(m, person) ? { schichtmodellFassungen: fassungenDerPerson(m, person) } : {}),
     stempel: stempelOhneDritte(nachTag(m.einstempeln, pid), pid),
+    ...(mitZeitfeldern(nachTag(m.einstempeln, pid)) ? { stempelZeitfelder: STEMPEL_ZEITFELDER_LEGENDE } : {}),
     istZeiten: nachTag(m.erfassung, pid),
     /* Monatsabschluss (WP-16): das eingefrorene Ist abgeschlossener Monate (Review H1) und die nach dem
        Abschluss abgewiesenen eigenen Stempel samt Zähler (Review M2). */
