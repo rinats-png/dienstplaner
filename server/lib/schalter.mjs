@@ -63,6 +63,12 @@ export const zeitmodellZwei = () => process.env.CENTRIC_ZEITMODELL === "2";
    RELEASE-UNFERTIG.json (zeit-plausibilitaet), insbesondere Beteiligung der Vertretung (§ 87 Abs. 1 Nr. 6 BetrVG). */
 export const zeitPlausibilitaetAn = () => process.env.CENTRIC_ZEIT_PLAUSIBILITAET === "true";
 
+/* N08C-EINSAETZE (Betreiberentscheidung 2026-12-11, C+): interne zeitabschnittsbezogene Auswertung für die Leitung
+   (GET /api/einsatzauswertung, nur lesend). Nur genau "true"; Vorgabe aus (Weg nicht eingehängt). Ist-Zeit, Monatsabschluss
+   und Lohnexport bleiben unberührt. Vor dem Einschalten: Beteiligung der Vertretung (§ 87 Abs. 1 Nr. 6 BetrVG, fachlich
+   zu prüfen) und Betreiberfreigabe. */
+export const einsatzAuswertungAn = () => process.env.CENTRIC_EINSATZ_AUSWERTUNG === "true";
+
 /* --------------------------------------------------------------------------
    EINLADUNG: NACHWEISVERSUCHE OHNE INSTALLATIONSWEITE GESAMTGRENZE (ABN-A2-Folge, Rest R-A2-1R) — Vorgabe AUS
 
