@@ -33,7 +33,7 @@ import { ABWEICHUNG_GRUENDE, bestaetigungMitteilungen, BEFUND_KATALOG, sperrtBef
 import { nichtUebernommenNormal } from "./selbstplanung.mjs";
 import { angebotsmarken, angeboteVerfallen } from "./einsatzangebot.mjs";
 import { freigegebeneMonate, planFreigabePflicht } from "./planfreigabe.mjs";
-import { ruhezeitAusnahmeZusammen } from "./ruhezeit-ausnahme.mjs";
+import { ruhezeitAusnahmeZusammen, ABS2_FELD } from "./ruhezeit-ausnahme.mjs";
 import { freigabeRuhezeitVermerken } from "./ruhezeit-freigabe.mjs";
 import { fachpruefungUebermittlung, sperrendeBefunde, letzteLaufzeit, DIENSTART_VERWENDET_CODE } from "./schutzdurchsetzung.mjs";
 import { EINWILLIGUNG_ARTEN } from "./schutzpruefung.mjs";
@@ -2799,6 +2799,12 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
           /* Interne Vorgaben (WP-I4) ebenso: nur über vorgabenZusammen (org.edit), nie mit dem neuen Betrieb. */
           const neuerBetrieb = { ...kontobeginnVerwerfen(vertretungArtVerwerfen(jugendschutzVerwerfen(moduleinstellungenVerwerfen(geschickt)))) };   // W209 G2; ANW-T01-1 F6
           delete neuerBetrieb.vorgaben;
+          /* § 5 Abs. 2 ArbZG ebenso: nur über ruhezeitAusnahmeZusammen, das Wer und Wann selbst setzt. */
+          if (neuerBetrieb.einstellungen && typeof neuerBetrieb.einstellungen === "object" && ABS2_FELD in neuerBetrieb.einstellungen) {
+            const ohne = { ...neuerBetrieb.einstellungen };
+            delete ohne[ABS2_FELD];
+            neuerBetrieb.einstellungen = ohne;
+          }
           /* Anheftungen (WP-I7 Teil 6) ebenso: nur über anheftenZusammen. */
           delete neuerBetrieb.angeheftet;
           /* Rückgängig-Daten der Planvorschlag-Übernahme (WP-I7 Stufe 2) entstehen nur in der eigenen Server-Aktion (planer-aktion.mjs). */

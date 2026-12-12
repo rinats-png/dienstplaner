@@ -9,7 +9,7 @@ import { describe, it, expect } from "vitest";
 import { ABS2_BEREICHE, abs2Hinterlegung, istAbs2Verkuerzung, abs2Ausgleiche, abs2Erfuellt, ruhezeitAusnahmeZusammen, ABS2_FELD }
   from "../server/lib/ruhezeit-ausnahme.mjs";
 import { ruhezeitUnterschreitungen, freigabeRuhezeitVermerken } from "../server/lib/ruhezeit-freigabe.mjs";
-import { darf } from "../server/lib/rechte.mjs";
+import { darf, zusammenfuehren } from "../server/lib/rechte.mjs";
 import { freigabeRueckfrage } from "../src/ansichten/freigabeleiste.jsx";
 
 const HINTERLEGT = { bereich: "krankenhaus", frist: "kalendermonat", nachweis: "Krankenhaus nach § 107 SGB V", am: "2027-01-01T00:00:00.000Z", von: "l1" };
@@ -59,6 +59,15 @@ describe("§ 5 Abs. 2 ArbZG: Voraussetzungen exakt nach Gesetz", () => {
       { person: "l1" }, darf, "leitung").grund).toMatch(/§ 5 Abs. 2/);
     const gespeichert = { einstellungen: { [ABS2_FELD]: HINTERLEGT } };
     expect(ruhezeitAusnahmeZusammen(gespeichert, { einstellungen: {} }, { person: "p9" }, darf, "planer").mandant.einstellungen[ABS2_FELD]).toEqual(HINTERLEGT);
+  });
+});
+
+describe("§ 5 Abs. 2: kein Umweg über das Anlegen eines Betriebs", () => {
+  it("eine mitgeschickte Hinterlegung samt Wer/Wann fällt beim neu angelegten Betrieb weg", () => {
+    const neu = { id: "neu", name: "N", personen: [], dienstarten: [], einstellungen: { maxFolge: 6, [ABS2_FELD]: HINTERLEGT } };
+    const r = zusammenfuehren({ version: 9, mandanten: [] }, { version: 9, mandanten: [neu] }, { rolle: "betreiber" });
+    const m = (r.bestand || r).mandanten.find((x) => x.id === "neu");
+    expect(m.einstellungen).toEqual({ maxFolge: 6 });
   });
 });
 
