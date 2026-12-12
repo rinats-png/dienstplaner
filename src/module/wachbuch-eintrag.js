@@ -162,7 +162,7 @@ export function WachbuchEintrag({ k }) {
     }
   };
   const aendern = (setter) => (ev) => { setter(ev.target.value); setKennung(""); };
-  return h("form", { "aria-label": "Wachbucheintrag", style: RAHMEN, onSubmit: (ev) => { ev.preventDefault(); absenden(); } },
+  return h("form", { "aria-label": "Wachbucheintrag", "data-ungespeichert": text.trim() || begruendung.trim() ? "" : undefined, style: RAHMEN, onSubmit: (ev) => { ev.preventDefault(); absenden(); } },
     h("strong", null, spaet ? "Nachtrag nach Ablauf der Frist" : nurNachtrag ? "Nachtrag zu einem Eintrag" : "Neuer Eintrag"),
     h("p", { style: { margin: 0 } }, WACHBUCH_FRIST_HINWEIS),
     h("label", { style: FELD }, "Objekt",

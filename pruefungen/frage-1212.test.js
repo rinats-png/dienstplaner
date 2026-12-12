@@ -36,7 +36,7 @@ describe("Rückfrage „Eingaben verwerfen?“: nur bei Ungespeichertem, und Ver
     /* Ein gespeicherter Bereich verdeckt den Entwurf in einem anderen nicht. */
     expect(offen({ form, vers }, { abwesenheiten: [{ personId: "p1", ...form }] })).toBe(true);
 
-    expect(SRC("personalakte.jsx")).toContain("erledigt={!akteEntwurfOffen(m, p, { form, vers, eintrittRoh }, d0)}");
+    expect(SRC("personalakte.jsx")).toContain("erledigt={!akteEntwurfOffen(m, p, { form, vers, eintrittRoh, einw }, d0)}");
   });
 
   it("Dateiimport: nach abgeschlossenem Import wird nicht gefragt", () => {
