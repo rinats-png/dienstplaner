@@ -2472,6 +2472,15 @@ export async function vorgabenProbelauf({ id, ym }) {
   return d;
 }
 
+/* WP-I29: Frühwarnungen, Abschluss-Prüfliste, Wochenbriefing ohne KI — nur lesend (nur mit CENTRIC_LEITSTAND_HINWEISE;
+   der Server prüft). `ym` nur für die Abschluss-Prüfliste. */
+export async function leitstandHinweise({ art, ym }) {
+  const a = await fetch("/api/leitstand-hinweise", { method: "POST", headers: kopf(), body: JSON.stringify({ art, ...(ym ? { ym } : {}) }) });
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) { const f = new Error(d.fehler || "Die Hinweise sind gerade nicht verfügbar."); f.status = a.status; f.code = d.code; throw f; }
+  return d;
+}
+
 /* WP-18 (B2): Liste der Einladungen des eigenen Betriebs — nur Metadaten, nie das Token. */
 export async function einladungenListe() {
   const a = await fetch("/api/einladung/liste", { method: "POST", headers: kopf(), body: "{}" });
