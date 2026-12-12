@@ -410,3 +410,13 @@ Inhalt: Betreiberansichten melden bei verlorener oder leerer Antwort keinen fals
 
 Sicherung vor dem Wechsel: Snapshot `33c08aca…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401. Vorab: betroffene Vitest-Dateien in drei Teilen (16.550 grün, 6 v4-Stiltabellen rot, mit dem Handbuch-Commit behoben und nachgeprüft: 148 Dateien, 4125 Tests grün).
 Inhalt: Ruhezeit beim geteilten Dienst ab dem letzten Abschnitt (Warnung, Hinweis bei Freigabe, Hinterlegung § 5 Abs. 2 mit Maske); eigener Leitungszugang bewusst sperrbar (nach der Umstellung muss sich die zweite Leitung einmal neu anmelden); Korrektur „Verwerfen + Neubeginn“; keine Mitteilungen zu nicht freigegebenen Monaten; Rückfrage „Eingaben verwerfen?“ korrigiert, auch bei Einwilligungen; Betrieb anlegen und Zugänge erzeugen wiederholungssicher; schnellere Planansichten; Handbuch und Hilfe nachgeführt.
+
+## REL-APP-4aj – Auslieferung 12.12.2026 (Nachmittag)
+| Feld | Wert |
+|---|---|
+| Commit | `385738e03ad4a6b2011217f31eb1a1e8cc7432c0` |
+| Image-ID (Digest) | `sha256:7c0f2d446ef142a43aa561b117f810cbc1263755c2dae9f8f06a50b3426f1610` |
+| Rückweg | `centric-dp:0a2f3777` (`sha256:9568b483…`), Rückwegsatz `.vor-20261212T134103Z` |
+
+Sicherung vor dem Wechsel mit Wiederherstellungsprobe (1911 gleich, 0 abweichend), Probe neu → alt → neu, Betriebskontrolle healthy, 0 Neustarts, 200/200/200, API ohne Anmeldung 401. Vorab: 377 Testdateien in drei Teilen, ein veralteter Quelltext-Vergleich angepasst.
+Inhalt: Der Server prüft Selbsteinträge in der Selbstplanung selbst; Karte „Eigenen Zugang sperren“ und Einwilligungen auf Telefon und per Tastatur bedienbar; „Zelle setzen“ bei großem Team schneller.
