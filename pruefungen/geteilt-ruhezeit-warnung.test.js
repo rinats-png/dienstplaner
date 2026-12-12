@@ -24,8 +24,9 @@ const betrieb = (abweichungen = { [`p1|${VOR}`]: "GZ" }, extra = {}) => ({
 const zelle = (d, wert, pid = "p1") => ({ pid, d, wert });
 
 describe("Ruhezeit-Warnung beim geteilten Dienst", () => {
-  it("Ausgangslage: Die Einteilungsprüfung meldet nichts — Warndialog und Tagesfenster schweigen", () => {
-    expect(befundeFuerEinteilung(betrieb(), "p1", TAG, "FZ").befunde.filter((b) => b.art === "ruhezeit")).toEqual([]);
+  it("Ausgangslage: Die Einteilungsprüfung liefert nur einen Hinweis — Warndialog und Tagesfenster schweigen", () => {
+    const r = befundeFuerEinteilung(betrieb(), "p1", TAG, "FZ").befunde.filter((b) => b.art === "ruhezeit");
+    expect(r.map((b) => [b.regel, b.stufe, b.sperrt])).toEqual([["ruhezeitGeteilt", "hinweis", false]]);
   });
 
   it("warnt in beide Richtungen; 8 h ab dem zweiten Abschnitt", () => {
