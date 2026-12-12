@@ -357,6 +357,13 @@ const NACHTRAG_PUSH1 = [
   ["setPushBereit(!!(w && w.vapid) && !(w && w.pushAnmeldung === false))", "setPushBereit(!!(w && w.vapid))"],
 ];
 
+/** Bewusste Abweichung (Kontobeginn, 2026-12-12): Hinweis am Stundenkonto, wenn kein Kontobeginn hinterlegt ist — Import und
+ *  eine Zeile vor dem Kontoblatt. Die jüngste Änderung: Sie wird zuerst zurückgenommen. Prüfung: kontobeginn-hinweis.test.js. */
+const NACHTRAG_KONTOBEGINN = [
+  ['import { KontobeginnHinweis } from "../komponenten/kontobeginn-hinweis.jsx";\n', ""],
+  ['        {Number.isFinite(ktoJetzt) && <KontobeginnHinweis sitz={sitz} akt={akt} person={ich} ym={heute().slice(0, 7)} />}\n', ""],
+];
+
 /** Heutiger mobil.jsx-Quelltext mit den alten Werten der Tabelle zurückgesetzt (und dem Nachtrag zurückgenommen). */
 /** Bewusste Abweichung (Postfach, 2026-12-12): Mitteilungen neueste zuerst, Ungelesenes nie durch die Kürzung auf 30
  *  verdeckt, Knopf „Ansehen“ zum Reiter. Kein Radius, keine Farbe, kein Inline-Stil. Die jüngste Änderung: Sie wird vor
@@ -377,6 +384,10 @@ function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
   let heutig = ohneAbschnitt2(MOBIL, ohneStoerungAntrag(MOBIL, ohneZeittext(MOBIL, ohneVerwerfen1212(MOBIL, ohneAbweichend(MOBIL, lies(MOBIL))))));   // jüngste Änderung: vor allen älteren Nachträgen
+  for (const [neu, alt] of NACHTRAG_KONTOBEGINN) {
+    if (heutig.split(neu).length !== 2) throw new Error("Nachtrag Kontobeginn nicht genau einmal: " + neu.slice(0, 60));
+    heutig = heutig.replace(neu, () => alt);
+  }
   for (const [neu, alt] of NACHTRAG_POSTFACH) {
     if (heutig.split(neu).length !== 2) throw new Error("Nachtrag Postfach nicht genau einmal: " + neu.slice(0, 60));
     heutig = heutig.replace(neu, () => alt);

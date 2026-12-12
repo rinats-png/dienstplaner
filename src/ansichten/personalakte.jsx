@@ -3,6 +3,7 @@ import { useState } from "react";
 import { heute, fKurz, MON, DOW } from "../lib/datum.js";
 import { einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { kontoStandText, kontoVerlaufImJahr } from "../lib/kontostand.js";
+import { KontobeginnHinweis } from "../komponenten/kontobeginn-hinweis.jsx";
 import { kontoZeitraum, urlaubskonto, istStunden, sollStunden, stundenkonto, nachtJahr, darfEinheit, kontoSichtbar, abwArt, teilzeitProfil, kontoVerlauf, ABW, eintrittUebernehmen } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
 import { pad, alterAm } from "../regelwerk.js";
@@ -90,6 +91,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
             sub={kto === null && kontoZeitraum(m, p, ym).begonnen ? ISTDATEN_TEXT : kontoStandText(m, p, ym)} />
           <Kpi label={`Nachtstunden ${jahr}`} value={n1Ist(nacht.stunden)} unit="h" sub={`${stundenText(nacht.anzahl, String)} Nachtdienste`} />
         </KpiRow>
+        {kto !== null && <KontobeginnHinweis sitz={sitz} akt={akt} person={p} ym={ym} onWeg={onClose} style={{ marginTop: 14 }} />}
         <div style={{ margin: "24px 0" }}>
           <Lab style={{ marginBottom: 11 }}>Nachtarbeit im Jahresverlauf</Lab>
           {/* A11Y-2: eine Grafik mit Namen (alle Monatswerte); die Spalten sind aria-hidden (keine doppelte Ansage).

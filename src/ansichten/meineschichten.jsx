@@ -3,6 +3,7 @@ import { useState } from "react";
 import { heute, fKurz, fLang, DOW } from "../lib/datum.js";
 import { istStunden, sollStunden, urlaubskonto, stundenkonto, kontoZeitraum, offeneErfassung, freigabeStand, abwArt, kontoVerlauf, personTag, ABW } from "../lib/fachlogik.js";
 import { kontoStandText } from "../lib/kontostand.js";
+import { KontobeginnHinweis } from "../komponenten/kontobeginn-hinweis.jsx";
 import { addDays, dauer, dow } from "../regelwerk.js";
 import { einheitAm, nachtAnteil, imDienst } from "../../server/lib/fachpruefung.mjs";
 import { H1, Btn, Card, CardHead, Pill, Lab, Field, Inp, Sel } from "../ui/bausteine.jsx";
@@ -93,6 +94,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
         { label: "Resturlaub", wert: url.rest, einheit: "Tage", ton: url.rest < 5 ? "warn" : "ok", sub: `von ${url.anspruch} Tagen` },
         { label: "Nachtstunden", wert: n1Ist(ist.nacht), einheit: "h",
           sub: ist.nichtVerfuegbar ? ISTDATEN_TEXT : `${ist.naechte} Nachtdienste im Monat` }]} />
+      {kto !== null && <KontobeginnHinweis sitz={sitz} akt={akt} person={ich} ym={ym} />}
 
       {einsatz.length > 0 && (
         <Card style={{ marginBottom: 16, borderColor: C.danger, borderWidth: 2 }}>

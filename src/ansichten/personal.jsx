@@ -1,6 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { ALLE_STANDORTE, einheitenAmStandort, personAmStandort, urlaubskonto, stundenkonto, nachtJahr, mehrereStandorte, kontoSichtbar, sollStunden, abwesenheitAm, abwArt, nachweisLage } from "../lib/fachlogik.js";
 import { Kennzahlen } from "../gestalt/ansichten.jsx";
+import { KontobeginnHinweis } from "../komponenten/kontobeginn-hinweis.jsx";
 import { useState, useEffect, useMemo } from "react";
 import { heute, fKurz, MON as MONATE } from "../lib/datum.js";
 import { darf } from "../lib/berechtigung.js";
@@ -120,6 +121,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
         kennzahlen.mitKonto > 0 && { label: "Mehrarbeit", wert: `+${n1Ist(kennzahlen.plus.reduce((s, k) => s + k, 0))}`, einheit: "h",
           sub: `auf ${kennzahlen.plus.length} Personen` },
       ]} />
+      {kennzahlen.mitKonto > 0 && <KontobeginnHinweis sitz={sitz} akt={akt} ym={ym} />}
 
       {darf(sitz, "staff.edit") && m.personen.filter((p) => !p.austritt && gelistet(p)).length <= 1 && (
         <Card style={{ padding: 28, marginBottom: 22 }}>
