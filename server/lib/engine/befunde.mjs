@@ -5,7 +5,7 @@
    unverändert herausgelöst. Die Frage „ist dieses Merkmal gebucht und nutzbar?“ (Pakete) steht in server/lib/paketliste.mjs; der
    Rechenkern nutzt sie als Vorgabe und lässt sie über einen Haken ersetzen (merkmalPruefungSetzen / mitMerkmalen).
    ========================================================================== */
-import { istAbs2Verkuerzung, abs2Lage, abs2Heute, ABS2_ZUSTAENDE } from "../ruhezeit-ausnahme.mjs";
+import { istAbs2Verkuerzung, abs2Lage, abs2Heute, abs2PersonAusgeschlossen, ABS2_ZUSTAENDE } from "../ruhezeit-ausnahme.mjs";
 import { addDays, aufgabeGedeckt, aufgabeSchwere, ersatzruhetage, alterAm, pauseGenuegt, pausenAnwesenheit, pausenLuecke, brutto, tagesgrenzeVerletzt, bruttoAm, pausePflicht, HOECHST_TAG, dow, freieSonntage, FREIE_SONNTAGE_MIN, vorsorgeFaellig, stundengrenzeAusRegeln, dauer, montag, schutzEinsatz, regelMaengel, ruhezeitLage, ruhezeitAusgenommen, RUHEZEIT_GESETZ, ruhezeitStunden, between, NACHT_TAGE_SCHWELLE } from "../regelwerk.mjs";
 import { kannMerkmal } from "../paketliste.mjs";
 import { geteiltInaktivZusammenfassung, geteiltSpanneBefund } from "../modul-geteilterdienst.mjs";
@@ -131,7 +131,7 @@ export function pruefen(m, von, bis) {
         {
           /* § 5 Abs. 2 ArbZG (Entscheidung 12.12.2026 ab 19:00, Abschnitt 2): Zustand des Ausgleichs sichtbar. Trägt die
              Ausnahme (erfüllt oder geplant) → Warnung; offen oder versäumt bleibt Rechtsverstoß. „geplant“ heißt nie erfüllt. */
-          const lage = ruhe < RUHEZEIT_GESETZ && istAbs2Verkuerzung(ruhe)
+          const lage = ruhe < RUHEZEIT_GESETZ && istAbs2Verkuerzung(ruhe) && !abs2PersonAusgeschlossen(p, reihe[i].d)
             ? abs2Lage(m.einstellungen, (t) => tagVon(t).dienstId || null, (id) => m.dienstarten.find((x) => x.id === id), reihe[i].d, abs2Heute()) : null;
           const abs2Text = lage && lage.zustand ? ` — § 5 Abs. 2 ArbZG: Ausgleich ${ABS2_ZUSTAENDE[lage.zustand]}${lage.ausgleich ? ` (Ruhe bis ${fKurz(lage.ausgleich)})` : ` (Frist bis ${fKurz(/** @type {string} */ (lage.fristende))})`}` : "";
           push({ art: "ruhezeit", schwere: ruhe < RUHEZEIT_GESETZ && !(lage && lage.erfuellt) ? "danger" : "warn", datum: reihe[i].d, ref: p.id, personId: p.id,

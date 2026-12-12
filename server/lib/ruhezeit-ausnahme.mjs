@@ -39,7 +39,7 @@
 
    Rein: keine Ablage, keine Uhr außer dem mitgegebenen Tag.
    ========================================================================== */
-import { between, addDays, RUHEZEIT_GESETZ, ruhezeitStunden, ruhezeitAusgenommen } from "./regelwerk.mjs";
+import { between, addDays, RUHEZEIT_GESETZ, ruhezeitStunden, ruhezeitAusgenommen, alterAm } from "./regelwerk.mjs";
 
 /** Die Bereiche des § 5 Abs. 2 ArbZG, wörtlich. Schlüssel → Bezeichnung. */
 export const ABS2_BEREICHE = Object.freeze({
@@ -84,6 +84,17 @@ export function abs2Hinterlegung(einstellungen) {
   if (typeof a.am !== "string" || !a.am || a.von === undefined || a.von === null)
     return { gueltig: false, grund: "Entscheidung nicht dokumentiert (wer, wann)" };
   return { gueltig: true, bereich: a.bereich, nachweis: a.nachweis.trim() };
+}
+
+/** Gilt § 5 Abs. 2 ArbZG für diese Person am Tag `tag` gar nicht? Grund oder null. Jugendliche: das ArbZG gilt nicht
+    (§ 18 Abs. 2 ArbZG), § 13 JArbSchG verlangt 12 h ohne diese Ausnahme. Mutterschutz: § 4 Abs. 2 MuSchG verlangt
+    11 h ununterbrochen, ohne Verkürzung. Dort bleibt die Elf-Stunden-Sperre. @param {any} p @param {string} tag */
+export function abs2PersonAusgeschlossen(p, tag) {
+  if (!istObjekt(p)) return null;
+  if (p.mutterschutz) return "Mutterschutz: § 4 Abs. 2 MuSchG lässt keine Verkürzung der elf Stunden zu";
+  const alter = alterAm(p.geburtstag || p.geburtsdatum, tag);
+  if (alter !== null && alter < 18) return "Jugendliche: § 5 Abs. 2 ArbZG gilt nicht (§ 18 Abs. 2 ArbZG, § 13 JArbSchG)";
+  return null;
 }
 
 /** Liegt die Ruhezeit im Bereich einer Verkürzung nach Absatz 2 (mindestens 10 h, unter 11 h)? */

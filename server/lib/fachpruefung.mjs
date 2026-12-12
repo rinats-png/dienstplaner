@@ -33,7 +33,7 @@ import { BEFUND_KATALOG } from "./bestaetigungen.mjs";
 import { anzuwendendesModell, modellLage, modellVerzeichnisGemerkt, modellTageAm, BETRIEB_MODELL, ZUORDNUNG_FELD, WIRKUNG_FELDER } from "./schichtmodell-kern.mjs";
 import { branchenBefunde } from "./branchenbefunde.mjs";
 import { s34aFehlt, S34A_REGEL } from "./s34a.mjs";
-import { istAbs2Verkuerzung, abs2Lage, abs2Heute, ABS2_REGEL } from "./ruhezeit-ausnahme.mjs";
+import { istAbs2Verkuerzung, abs2Lage, abs2Heute, abs2PersonAusgeschlossen, ABS2_REGEL } from "./ruhezeit-ausnahme.mjs";
 
 const liste = (w) => (Array.isArray(w) ? w : []).filter((x) => x && typeof x === "object");
 /** Das erste Objekt einer Liste, das passt — ohne Zwischenliste (Laufzeit, WP-22). */
@@ -778,7 +778,7 @@ export function einteilungsBefunde(m, p, da, d, k) {
       /* § 5 Abs. 2 ArbZG (Entscheidung 12.12.2026 ab 19:00, Abschnitt 2): Bei hinterlegter Ausnahme, höchstens einer
          Stunde Verkürzung und erfülltem oder eingeplantem Ausgleich (mit dieser Einteilung gerechnet) hebt die Ausnahme
          die Sperre auf — es bleibt ein bestätigungspflichtiger Befund (ruhezeitAbs2). Sonst bleibt die Sperre. */
-      if (rs === "recht" && istAbs2Verkuerzung(ruhe) && !ruheGemeldet.has(ABS2_REGEL)) {
+      if (rs === "recht" && istAbs2Verkuerzung(ruhe) && !ruheGemeldet.has(ABS2_REGEL) && !abs2PersonAusgeschlossen(p, off < 0 ? d : dd)) {
         const a2 = abs2Lage(einst, (t) => (t === d ? da.id : k.dienstAm(p, t)), (id) => finde(m.dienstarten, (x) => x.id === id),
           off < 0 ? d : dd, typeof k.heute === "string" ? k.heute : abs2Heute());
         if (a2 && a2.erfuellt) {

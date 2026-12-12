@@ -225,3 +225,19 @@ describe("Planfreigabe: Zustände getrennt, geplant nie als erfüllt, jeder Ausg
     expect(pruefErgebnis({ ...d, ruhezeit: { unterschreitungen: 0, ausnahmenAbs2: 1 } }).ruheAbs2Zustaende).toBeNull();
   });
 });
+
+describe("Jugendliche und Mutterschutz: keine Verkürzung nach § 5 Abs. 2 ArbZG", () => {
+  const mit = (extra) => { const m = betrieb(MIT_AUSGLEICH); m.personen = [{ ...p, ...extra }]; return m; };
+  const ruheP = (m, da, d) => einteilungsBefunde(m, m.personen[0], da, d, { heute: "2027-02-01",
+    dienstAm: (_, t) => (m.abweichungen[`p1|${t}`] || null), alleinOhnePartner: () => false }).filter((b) => /ruhezeit/i.test(b.regel));
+  it("Einteilung: Sperre bleibt trotz Hinterlegung und Ausgleich", () => {
+    expect(ruheP(mit({ geburtsdatum: "2010-06-01" }), F, "2027-02-09").map((x) => x.regel)).toEqual(["ruhezeitGesetz"]);
+    expect(ruheP(mit({ mutterschutz: true }), F, "2027-02-09").map((x) => x.regel)).toEqual(["ruhezeitGesetz"]);
+    expect(ruheP(mit({ geburtsdatum: "1990-06-01" }), F, "2027-02-09").map((x) => x.regel)).toEqual([ABS2_REGEL]);
+  });
+  it("Planfreigabe: zählt als Unterschreitung, nicht als Ausnahme", () => {
+    const m = mit({ mutterschutz: true });
+    Object.assign(m.abweichungen, { "p1|2027-02-09": "f" });
+    expect(ruhezeitUnterschreitungen(m, "2027-02", { heute: "2027-02-01" })).toMatchObject({ unterschreitungen: 1, ausnahmenAbs2: 0 });
+  });
+});

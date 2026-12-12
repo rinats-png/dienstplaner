@@ -21,7 +21,7 @@
    ========================================================================== */
 import { addDays, RUHEZEIT_GESETZ } from "./regelwerk.mjs";
 import { dienstAm as dienstAmServer } from "./fachpruefung.mjs";
-import { abs2Hinterlegung, abs2Zuordnung, abs2Zustand, abs2Ruhen, abs2Heute } from "./ruhezeit-ausnahme.mjs";
+import { abs2Hinterlegung, abs2Zuordnung, abs2Zustand, abs2Ruhen, abs2Heute, abs2PersonAusgeschlossen } from "./ruhezeit-ausnahme.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -53,7 +53,8 @@ export function ruhezeitUnterschreitungen(m, ym, k = {}) {
     const ausgleich = h.gueltig ? abs2Zuordnung(ruhen) : new Map();
     ruhen.forEach((r, i) => {
       if (r.stunden >= RUHEZEIT_GESETZ || r.tag < anfang || r.tag > ende) return;
-      const abs2 = abs2Zustand(h, r.stunden, r.tag, ausgleich.has(i) ? ausgleich.get(i) : null, heute);
+      const aus2 = h.gueltig ? abs2PersonAusgeschlossen(p, r.tag) : null;      // Jugendliche, Mutterschutz: keine Ausnahme
+      const abs2 = abs2Zustand(aus2 ? { gueltig: false, grund: aus2 } : h, r.stunden, r.tag, ausgleich.has(i) ? ausgleich.get(i) : null, heute);
       if (abs2.erfuellt) aus.ausnahmenAbs2++; else aus.unterschreitungen++;
       if (abs2.zustand) aus.abs2[abs2.zustand]++;
       aus.liste.push({ personId: p.id, tag: r.tag, vorTag: r.vorTag, stunden: Math.round(r.stunden * 10) / 10, geteilt: r.geteilt, abs2 });
