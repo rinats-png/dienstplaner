@@ -93,9 +93,9 @@ export const INVENTAR = {
   "/api/vertrag-aendern": ["w215-vertraege-endpunkt.test.js"],   // W215 (N-07 c), dunkel wie /api/vertraege: Anlegen und Übergang, frischer Code, Pflichtvermerk
   "/api/klaerungsbericht": ["w212-klaerungsbericht-endpunkt.test.js"],   // W212 N-05 a, dunkel (CENTRIC_KLAERUNGSBERICHT): aus 404; an: nur wer den Lohnexport freigeben darf, eigener Betrieb, nur lesend
   "/api/lohnfreigabe-wartend": ["w72-freigabeansicht.test.js"],
-  "/api/identitaetsklaerungen": ["identitaetsklaerung.test.js"],   // Variante A (12.12.2026 19:00 Nr. 6): offene Klärungen je Betrieb, nur Betreiber mit zweitem Faktor
-  "/api/personentrennung": ["identitaetsklaerung.test.js"],   // Variante A: Betreiber trennt verknüpfte Einträge, feste Auswahl, frischer Code
-  "/api/identitaetsklaerung": ["identitaetsklaerung.test.js"],     // Variante A: Bestätigen/Zurücknehmen, feste Auswahl, frischer Code   // W72: Liste der wartenden Vergaben ohne Namen, nur Betreiber mit zweitem Faktor, nur lesend, no-store; nur mit Schalter (sonst 404)
+  "/api/identitaetsklaerungen": ["identitaetsklaerung.test.js", "identitaetsklaerung-raeume.test.js"],   // Variante A (12.12.2026 19:00 Nr. 6): offene Klärungen je Betrieb, auch in eigenen Räumen (Liste selbststarts), nur Betreiber mit zweitem Faktor
+  "/api/personentrennung": ["identitaetsklaerung.test.js", "identitaetsklaerung-raeume.test.js"],   // Variante A: Betreiber trennt verknüpfte Einträge, feste Auswahl, frischer Code
+  "/api/identitaetsklaerung": ["identitaetsklaerung.test.js", "identitaetsklaerung-raeume.test.js"],     // Variante A: Bestätigen/Zurücknehmen, feste Auswahl, frischer Code   // W72: Liste der wartenden Vergaben ohne Namen, nur Betreiber mit zweitem Faktor, nur lesend, no-store; nur mit Schalter (sonst 404)
   "/api/lohnfreigabe-freigabeansicht": ["w62-w59-nacharbeit.test.js"],   // W62 (Nacharbeit W59 Nr. 1): Name und selbst bestätigter Kontakt der Zielperson, nur Betreiber mit frischem Code, nur lesend
   "/api/lohnfreigabe-betreiberfreigabe": ["w59-lohnrecht-betreiber.test.js"],   // W59 (Entscheidung 04.12. 11:00 Nr. 1): Betreiberfreigabe des Einzelrechts bei genau einer Leitung; nur Betreiber, frischer Code, vermerkter Nachweis; nur mit Schalter (sonst 404)
   "/api/lohnfreigabe-standard": ["s7-person-lohnfreigabe.test.js"],   // S7, W52: Einführung des Lohn-Standards je Betrieb nur durch den Betreiber (zweiter Faktor, frisch), ohne Umgebungswert 404

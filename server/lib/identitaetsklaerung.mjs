@@ -130,10 +130,13 @@ const anzeigeName = (p) => [p?.vorname, p?.nachname].filter(Boolean).join(" ").t
 /**
  * Die Klärungen eines Betriebs: jede aktive Leitungsperson mit Zugang, Stand und Grund. `gleicherName`: ein weiterer
  * Leitungseintrag desselben Betriebs trägt denselben Namen (Hinweis für den Betreiber, keine Wirkung). Wirft bei Lesefehler.
+ * @param {any} store
+ * @param {{raum: string, bestand: any, m: any, jetzt?: () => number, konten?: any, mitglieder?: any[]}} o
  */
-export async function klaerungenDesBetriebs(store, { raum, bestand, m, jetzt = Date.now }) {
-  const konten = await alleKontenStreng(store);
-  const mitglieder = await mitgliedschaftenDesRaums(store, raum, { streng: true });
+export async function klaerungenDesBetriebs(store, { raum, bestand, m, jetzt = Date.now, konten: kontenVorab, mitglieder: mitgliederVorab }) {
+  /* Vorab gelesen (Liste über viele Räume): einmal je Abruf bzw. Raum statt je Betrieb. */
+  const konten = kontenVorab || await alleKontenStreng(store);
+  const mitglieder = mitgliederVorab || await mitgliedschaftenDesRaums(store, raum, { streng: true });
   const personen = await leitungenMitZugang(store, { raum, bestand, m, jetzt, konten, mitglieder });
   const namen = personen.map((p) => anzeigeName(p).toLowerCase());
   const aus = [];
