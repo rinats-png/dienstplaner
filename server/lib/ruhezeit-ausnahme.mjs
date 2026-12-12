@@ -47,7 +47,7 @@ export const ABS2_FRISTEN = Object.freeze({ kalendermonat: "innerhalb eines Kale
 export const ABS2_NORM = "§ 5 Abs. 2 ArbZG";
 export const ABS2_FELD = "ruhezeitAusnahmeAbs2";
 const VIER_WOCHEN_TAGE = 28;
-const NACHWEIS_MAX = 300;
+export const ABS2_NACHWEIS_MAX = 300;
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 
@@ -141,7 +141,7 @@ export function ruhezeitAusnahmeZusammen(altM, neuM, sitzung, darf, rolle, jetzt
   if (!darf(rolle, "org.edit")) return zurueck();
   if (g === null) { delete e[ABS2_FELD]; return { mandant: { ...neuM, einstellungen: e } }; }
   if (!istObjekt(g) || !Object.prototype.hasOwnProperty.call(ABS2_BEREICHE, g.bereich) || !Object.prototype.hasOwnProperty.call(ABS2_FRISTEN, g.frist)
-    || typeof g.nachweis !== "string" || !g.nachweis.trim() || g.nachweis.length > NACHWEIS_MAX)
+    || typeof g.nachweis !== "string" || !g.nachweis.trim() || g.nachweis.length > ABS2_NACHWEIS_MAX)
     return { grund: "Ausnahme nach § 5 Abs. 2 ArbZG: erwartet werden ein Bereich des Gesetzes, die Ausgleichsfrist und ein Nachweis." };
   e[ABS2_FELD] = { bereich: g.bereich, frist: g.frist, nachweis: g.nachweis.trim(), am: jetzt.toISOString(),
     von: sitzung && sitzung.person !== undefined ? sitzung.person : null };
