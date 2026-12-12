@@ -14,6 +14,7 @@
    beim Laden von fachlogik.js; ohne Haken (Server) gilt null.
    ========================================================================== */
 import { addDays, montag, toMin, dow, dauer, pad, stundengrenzeHinweis } from "../regelwerk.mjs";
+import { ohneZeiten } from "../schutzpruefung.mjs";
 import { einteilungsBefunde, RUHE_GETEILT as RUHE_GETEILT_F, RUHE_GETEILT_BETRIEB, einheitAm, einheitDienst, imDienst, nachtAnteil, nachtschwelle, schichtmodellWirkungAm, schichtmodellLageTeilrolle,
   schichtmodellLageAm, schichtfolgeAm, landFuerEinheit } from "../fachpruefung.mjs";
 import { feiertagFuer, eingefrorenerTag } from "../isteinfrieren.mjs";
@@ -84,7 +85,7 @@ export const fensterVon = (da) => {
  */
 export function verfuegbarFuer(p, datum, da) {
   const v = p.verfuegbarkeit;
-  if (!v || !v.aktiv || !v.raster) return true;
+  if (!v || !v.aktiv || !v.raster || ohneZeiten(da)) return true;
   const idx = dow(datum) * 3 + fensterVon(da);
   return v.raster[idx] !== false;
 }

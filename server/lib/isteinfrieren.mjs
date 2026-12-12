@@ -35,7 +35,7 @@ import { synchron, vereinigtSchritte } from "./nachgeben.mjs";
 import { einheitAm, imDienst, einheitDienst, teilzeitDienst, landFuerEinheit, nachtAnteil, nachtschwelle, eintrittFehlt,
   planDienst, schichtmodellWirkungAm, imSchichtdienstAm } from "./fachpruefung.mjs";
 import { between, dow, addDays, toMin, fenster, uhrversatz, dim_, pad, dauerAm } from "./regelwerk.mjs";
-import { zweiterAbschnittLage } from "./schutzpruefung.mjs";
+import { zweiterAbschnittLage, ohneZeiten } from "./schutzpruefung.mjs";
 import { gewertet, abwHoechste, abwBezahlt, LOHNARTEN_STD, RECHEN_STAND } from "./lohnrechnung.mjs";
 import { zeitpunktAusWanduhr } from "./betriebszeit.mjs";
 import { feiertag } from "./feiertage.mjs";
@@ -287,6 +287,7 @@ export const berlinZeitpunkt = (datum, minuten) => zeitpunktAusWanduhr(datum, mi
  * Wanduhr-Teilung von damals (nur für abgeschlossene Altmonate, zuschlagStand).
  */
 export function tagesanteile(datum, da, stand = RECHEN_STAND) {
+  if (ohneZeiten(da)) return [];
   const s = toMin(da.start);
   let e = toMin(da.ende);
   if (e <= s) e += 1440;

@@ -14,7 +14,7 @@
    Betriebsvereinbarungen können strenger sein; deren Werte kommen aus den
    Einstellungen des Betriebs und überschreiben die Vorgaben.
    ========================================================================== */
-import { pad, iso, pISO, addDays, tagUTC, dow, toMin, dauer, zweiterAbschnittLage, NACHT_VON, NACHT_BIS, nachtMinuten, istNachtdienst, alterAm, schutzBefunde, schutzEinsatz, EINSATZREGEL_TEXTE, regelBefunde, schutzBefundeFuer, jugendMehrschichtig } from "./schutzpruefung.mjs";
+import { pad, iso, pISO, addDays, tagUTC, dow, toMin, dauer, zweiterAbschnittLage, ohneZeiten, NACHT_VON, NACHT_BIS, nachtMinuten, istNachtdienst, alterAm, schutzBefunde, schutzEinsatz, EINSATZREGEL_TEXTE, regelBefunde, schutzBefundeFuer, jugendMehrschichtig } from "./schutzpruefung.mjs";
 /* Die Schutzprüfung und ihre Zeit-Helfer stehen seit WP-11 in
    server/lib/schutzpruefung.mjs — eine Fassung für Oberfläche und Server. */
 export { pad, iso, pISO, addDays, dow, toMin, dauer, NACHT_VON, NACHT_BIS, nachtMinuten, istNachtdienst, alterAm, schutzBefunde, schutzEinsatz, EINSATZREGEL_TEXTE, regelBefunde, schutzBefundeFuer, jugendMehrschichtig };
@@ -88,6 +88,7 @@ export const montag = (s) => addDays(s, -dow(s));
 
 /** Anwesenheit von Beginn bis Ende, ohne Pausenabzug. */
 export function brutto(d) {
+  if (ohneZeiten(d)) return 0;
   let x = toMin(d.ende) - toMin(d.start);
   if (x <= 0) x += 1440;
   return x / 60;
@@ -99,6 +100,7 @@ export function brutto(d) {
  */
 export function fenster(datum, d) {
   const basis = between("2000-01-01", datum) * 1440;
+  if (ohneZeiten(d)) return [basis, basis];
   const start = basis + toMin(d.start);
   let ende = basis + toMin(d.ende);
   if (ende <= start) ende += 1440;
@@ -480,6 +482,7 @@ export function arbeitsEnde(datum, d) {
 }
 
 export function ruhezeitStunden(datumDavor, dienstDavor, dienstDanach, tageSpaeter = 1) {
+  if (ohneZeiten(dienstDavor) || ohneZeiten(dienstDanach)) return Infinity;   // ohne Uhrzeiten nicht bewertbar (Befund: Schutzprüfung)
   const ende = arbeitsEnde(datumDavor, dienstDavor);
   const [start] = fenster(addDays(datumDavor, tageSpaeter), dienstDanach);
   /* In der Nacht der Zeitumstellung ist die Ruhezeit eine Stunde kürzer

@@ -10,7 +10,7 @@
    zusätzlich mit Rückfrage. Sichtbar nur mit aktivem Übergang (Entwurfsmodell aktiviert, heute dunkel) und
    mindestens einem gemeinsamen Code.
    ========================================================================== */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as SP from "../speicher.js";
 import { Btn, Card, CardHead, Lab, Pill, Sel } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
@@ -24,6 +24,18 @@ const BR_ART = { einheit: "Einheit", alle: "Alle Einheiten", keine: "nicht festg
 /* `Card` hat keinen Innenabstand: Die Texte der Vertretungskarten rücken hier vom Rand ab; die Tabellen bringen ihren
    eigenen Zellenabstand mit und bleiben randbündig. */
 const Rand = ({ children }) => <div style={{ padding: "0 var(--pad-x)" }}>{children}</div>;
+
+/* Ein deaktivierter oder entfernter Knopf verliert den Fokus an <body>. Nach dem Lauf geht er an das Ziel, das die Aktion
+   hinterlegt hat — nur, wenn er wirklich verloren ist (wer inzwischen woanders steht, bleibt dort). */
+function useFokusZurueck(laeuft) {
+  const ziel = useRef(null);
+  useEffect(() => {
+    if (laeuft || !ziel.current) return;
+    const el = ziel.current(); ziel.current = null;
+    if (el && (!document.activeElement || document.activeElement === document.body)) el.focus();
+  }, [laeuft]);
+  return ziel;
+}
 
 /* W198 (F32): Geltungsbereich der Betriebsratscodes ohne Person — nur, wenn der Server `brGeltung` liefert
    (CENTRIC_BR_GELTUNG_SERVER). Die Leitung wählt je Code eine Einheit oder „Alle Einheiten“; der Server prüft und protokolliert. */
@@ -81,9 +93,13 @@ function BrVorbereitung({ v, einheiten, api, nachher }) {
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState(null);
   const [meldung, setMeldung] = useState("");
+  const ziel = useFokusZurueck(laeuft);
+  const statusRef = useRef(null);
   const einheitName = (id) => (id === "ALLE" ? BR_ART.alle : (einheiten.find((e) => e.id === id) || {}).name || "unbekannte Einheit");
-  const speichern = async (z, wert) => {
+  const speichern = async (z, wert, knopf) => {
     if (laeuft) return;
+    /* Nach Erfolg bleibt der Knopf gesperrt (nichts geändert): dann die Auswahl derselben Zeile. */
+    ziel.current = () => (knopf.isConnected ? (knopf.disabled ? knopf.closest("tr").querySelector("select") : knopf) : statusRef.current);
     setLaeuft(true); setFehler(null); setMeldung("");
     try {
       await api.brZustaendigkeitSetzen({ kennung: z.kennung, einheit: wert === "" ? null : wert });
@@ -126,7 +142,7 @@ function BrVorbereitung({ v, einheiten, api, nachher }) {
                       <option value="ALLE">Alle Einheiten</option>
                     </Sel>{" "}
                     <Btn size="sm" disabled={laeuft || neu === bisher} aria-label={`Speichern: Zuständigkeit …${z.kennung}`}
-                      onClick={() => speichern(z, neu)}>Speichern</Btn></>}
+                      onClick={(e) => speichern(z, neu, e.currentTarget)}>Speichern</Btn></>}
                 </td>
               </tr>);
           })}
@@ -136,7 +152,7 @@ function BrVorbereitung({ v, einheiten, api, nachher }) {
         {unklarePersonen > 0 && <p className="leise">
           Personengebundene Betriebsratszugänge ohne eindeutige Einheit der Person: {unklarePersonen}. Für sie wird hier nichts
           festgelegt; die Einheit steht an der Person.</p>}
-        <p role="status" className="leise">{meldung}</p>
+        <p role="status" className="leise" tabIndex={-1} ref={statusRef}>{meldung}</p>
         {fehler && <p role="alert" className="leise">{fehler}</p>}
       </Rand>
     </Card>);
@@ -226,6 +242,9 @@ export function ZugangsUebergang({ sitz, api = SP, oeffnePerson, vorgabe = null 
   const [stand, setStand] = useState(vorgabe);
   const [fehler, setFehler] = useState(null);
   const [laeuft, setLaeuft] = useState(false);
+  const [meldung, setMeldung] = useState("");
+  const ziel = useFokusZurueck(laeuft);
+  const statusRef = useRef(null);
 
   const laden = async () => {
     try { setStand(await api.gemeinsameZugaenge()); setFehler(null); }
@@ -244,19 +263,24 @@ export function ZugangsUebergang({ sitz, api = SP, oeffnePerson, vorgabe = null 
     ? <BrVorbereitung v={v} einheiten={einheiten} api={api} nachher={laden} /> : null;
   const benennungen = stand && stand.vertretungListe === true ? <VertretungBenennungen api={api} /> : null;
   const brKarten = br || vorbereitung || benennungen ? <>{br}{vorbereitung}{benennungen}</> : null;
-  if (!stand || !stand.uebergang || !Array.isArray(stand.codes) || !stand.codes.length) return brKarten;
+  /* Bleibt stehen, wenn mit dem letzten Code die ganze Karte verschwindet. */
+  const status = <p role="status" className="leise" tabIndex={-1} ref={statusRef}>{meldung}</p>;
+  if (!stand || !stand.uebergang || !Array.isArray(stand.codes) || !stand.codes.length)
+    return meldung ? <><Card><Rand>{status}</Rand></Card>{brKarten}</> : brKarten;
   const u = stand.uebergang;
   const personen = (sitz && sitz.mandant && Array.isArray(sitz.mandant.personen)) ? sitz.mandant.personen : [];
   const personVon = (id) => personen.find((x) => x && String(x.id) === String(id)) || null;
   const name = (id) => { const p = personVon(id); return p ? `${p.vorname || ""} ${p.nachname || ""}`.trim() : null; };
 
-  const sperren = async (c) => {
+  const sperren = async (c, knopf) => {
     if (laeuft) return;
+    /* Mit der Zeile verschwindet der Knopf: dann die Meldung (nicht der nächste „Sperren“-Knopf). */
+    ziel.current = () => (knopf.isConnected ? knopf : statusRef.current);
     const rolle = ROLLENBEZEICHNUNG[c.rolle] || c.rolle;
     if (typeof window !== "undefined" && window.confirm
       && !window.confirm(`Gemeinsamen Code (${rolle}, Kennung …${c.kennung}) jetzt sperren? Wer ihn noch nutzt, ist danach abgemeldet.`)) return;
-    setLaeuft(true); setFehler(null);
-    try { await api.zugangSperren({ kennung: c.kennung }); await laden(); }
+    setLaeuft(true); setFehler(null); setMeldung("");
+    try { await api.zugangSperren({ kennung: c.kennung }); await laden(); setMeldung(`Gemeinsamer Code …${c.kennung} gesperrt.`); }
     catch (e) { setFehler(String((e && e.message) || e)); }
     finally { setLaeuft(false); }
   };
@@ -290,11 +314,12 @@ export function ZugangsUebergang({ sitz, api = SP, oeffnePerson, vorgabe = null 
                 <td style={NUM}>{c.kennung ? `…${c.kennung}` : "älterer Code"}</td>
                 <td style={{ textAlign: "right" }}>
                   {c.person && oeffnePerson && personVon(c.person) && <Btn size="sm" onClick={() => oeffnePerson(personVon(c.person).id)}>Person öffnen</Btn>}{" "}
-                  {c.kennung ? <Btn size="sm" disabled={laeuft} onClick={() => sperren(c)}>Sperren</Btn> : null}</td>
+                  {c.kennung ? <Btn size="sm" disabled={laeuft} onClick={(e) => sperren(c, e.currentTarget)}>Sperren</Btn> : null}</td>
               </tr>))}
           </tbody>
         </table>
         {fehler && <div role="alert" style={{ marginTop: 8, fontSize: 13, color: C.danger }}>{fehler}</div>}
+        {status}
         <Lab style={{ marginTop: 18 }}>Schritte zum persönlichen Zugang</Lab>
         <ol style={{ margin: "8px 0 0", paddingLeft: 20, fontSize: 13.5, lineHeight: 1.6, color: C.text, maxWidth: "70ch" }}>
           {SCHRITTE.map((s) => (
