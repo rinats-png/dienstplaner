@@ -3720,9 +3720,18 @@ export function lohnPruefZeilen(m, ym) {
  * gelöscht (A-3), Übertrag ohne Jahresbezug (A-4).
  */
 export const freezeGeloescht = (m, ym) => { const st = freezeStatus(m, ym); return !!st && st.grund === "geloescht"; };
+/** WP-16c: Während einer Korrektur ist der Monat offen — die Ausgabe trägt dann alle Werte, nicht die Differenz. */
+function korrekturLaeuftZeilen(m, ym) {
+  const e = m && m.monatsabschluss && m.monatsabschluss[ym];
+  const k = e && e.korrektur;
+  if (!k || (k.offen !== true && k.verworfen !== true)) return [];
+  return [`ACHTUNG: Der Lohnexport dieses Monats (Revision ${k.vonRevision}) ist bereits bestätigt, eine Korrektur läuft. `
+    + "Diese Ausgabe enthält alle Werte, nicht nur die Differenz — nicht an das Lohnbüro geben (sonst doppelt abgerechnet). "
+    + "Der Korrekturexport entsteht nach dem Abschluss.", ""];
+}
 export function freezeZeilen(m, ym) {
   const h = datevHinweise(m, ym);
-  if (!h) return [];
+  if (!h) return korrekturLaeuftZeilen(m, ym);
   const name = (x) => `  ${x.nachname || "?"}, ${x.vorname || "?"} (${x.personalnummer})`;
   const aus = [];
   /* Bestätigte Ausgabe gegen die heutige (A-3): Zeilen-Prüfsumme vergleichen, gelöschten Freeze benennen. */
