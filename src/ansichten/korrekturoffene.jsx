@@ -12,6 +12,7 @@ import { zweitesPaarFehltPruefer } from "../../server/lib/modul-stempelabschnitt
 import { ZeitFormular, monatGesperrt } from "./korrekturen.jsx";
 import { zweiterAbschnittLage } from "../../server/lib/schutzpruefung.mjs";
 import { pauseZuLang } from "../../server/lib/zeitregeln.mjs";
+import { istZweiterAbschnittFehler } from "../../server/lib/zeiterfassung.mjs";
 import * as SP from "../speicher.js";
 
 /** Hinweis im Formular beim fehlenden zweiten Paar (GD-B2): was die Leitung tun kann. */
@@ -103,11 +104,22 @@ export function KorrekturOffene({ sitz, ym, akt, offenStart = null }) {
     </div>);
 }
 
-/** Prüfung vor der Korrektur eines Falls aus dem Altbestand: null oder der Fehlertext (der allgemeine Speicherweg prüft die Lage nicht). */
-export function nachholFehler(datum, v) {
+/**
+ * Prüfung vor der Korrektur eines Falls aus dem Altbestand: null oder der Fehlertext. Ohne Stempel geht die Zeit über das
+ * allgemeine Speichern — dann vorab dieselbe Prüfung wie der Server, auch über Mitternacht: Eine erst beim Speichern
+ * abgewiesene Zeit bliebe im Bestand stehen und hielte jedes weitere Speichern auf. Mit Stempel prüft die Stempelkorrektur
+ * selbst und antwortet sofort; dort genügt die Lage.
+ */
+export function nachholFehler(datum, v, { m, personId } = {}) {
   const z = v.zweiterAbschnitt;
-  if (z && !zweiterAbschnittLage({ start: v.start, ende: v.ende, zweiterAbschnitt: z }))
-    return "Der zweite Abschnitt muss hinter dem ersten liegen, ohne Überschneidung, höchstens 24 Stunden insgesamt.";
+  if (z) {
+    const ist = { start: v.start, ende: v.ende, zweiterAbschnitt: z };
+    if (m && !(m.einstempeln || {})[`${personId}|${datum}`]) {
+      const grund = istZweiterAbschnittFehler(m, personId, datum, ist);
+      if (grund) return grund;
+    } else if (!zweiterAbschnittLage(ist))
+      return "Der zweite Abschnitt muss hinter dem ersten liegen, ohne Überschneidung, höchstens 24 Stunden insgesamt.";
+  }
   if (v.pause !== "" && v.pause !== undefined) {
     const p = Number(v.pause);
     if (!(Number.isInteger(p) && p >= 0 && p <= 180) || pauseZuLang(v.start, v.ende, p, datum, z))
@@ -161,7 +173,7 @@ export function ZweiterAbschnittOffen({ sitz, akt, start = [] }) {
               <ZeitFormular start={f.start} ende={f.ende} pause={f.pause === undefined ? "" : f.pause} zweiter={{ start: "", ende: "" }}
                 knopf="Korrektur speichern" onAbbrechen={() => setOffen(null)}
                 onSenden={async (v) => {
-                  const fehler = nachholFehler(f.datum, v);
+                  const fehler = nachholFehler(f.datum, v, { m, personId: f.personId });
                   if (fehler) return { fehler };
                   if (await akt.bestaetigeZeit(person ? person.id : f.personId, f.datum, v.start, v.ende, v.grund, v.zweiterAbschnitt, v.pause) !== false)
                     setOffen(null);

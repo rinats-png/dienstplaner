@@ -18,8 +18,7 @@
 import { aufbewahrungFehler, aufbewahrungGeaendert } from "./aufbewahrung.mjs";
 import { kalendertagEcht, UNGUELTIGER_KALENDERTAG } from "./betriebszeit.mjs";
 import { FAELLE_TAGESFELDER } from "./krankmeldung.mjs";
-import { pauseAngabe, PAUSE_MAX, zweiterAbschnittFehler, geplanterDienst } from "./zeiterfassung.mjs";
-import { zweiterAbschnittLage } from "./schutzpruefung.mjs";
+import { pauseAngabe, PAUSE_MAX, istZweiterAbschnittFehler } from "./zeiterfassung.mjs";
 import { pauseZuLang } from "./zeitregeln.mjs";
 import { einheitenBedarfFehler } from "./einheitsbedarf.mjs";
 import { einsatzbereicheBestandFehler } from "./einsatzbereiche.mjs";
@@ -464,7 +463,7 @@ export function* erfassungPauseFehlerSchritte(bestand, vorher = null) {
 /* --- GD2: zweiter Abschnitt einer Ist-Zeit im allgemeinen Speichern ---
    Die Leitung trägt einen fehlenden zweiten Abschnitt über das allgemeine Speichern nach (Aktion bestaetigeZeit); Lage
    prüfte dort nur die Oberfläche. Ein NEU geschriebener oder GEÄNDERTER zweiter Abschnitt — auch: geänderte Zeiten des
-   ersten daneben — folgt denselben Regeln wie beim Antrag (zweiterAbschnittFehler), sonst 422. Die Pause prüft
+   ersten daneben — folgt denselben Regeln wie beim Antrag (istZweiterAbschnittFehler), sonst 422. Die Pause prüft
    erfassungPauseFehler, abgeschlossene Monate abschlussWiderspruch. Stehen Beginn, Ende und zweiter Abschnitt wie
    gespeichert, wird nichts geprüft; Einträge ohne zweiten Abschnitt (auch null: nicht gearbeitet) bleiben außer Betracht. */
 export const ZWEITER_ABSCHNITT_UNGUELTIG = "ZWEITER_ABSCHNITT_UNGUELTIG";
@@ -488,10 +487,7 @@ export function erfassungZweiterAbschnittFehler(bestand, vorher = null) {
       const zeiten = (/** @type {any} */ x) => stabil([x.start ?? null, x.ende ?? null, x.zweiterAbschnitt ?? null]);
       if (alt && typeof alt === "object" && zeiten(alt) === zeiten(e)) continue;               // unverändert
       const [personId, tag = ""] = String(k).split("|");
-      const person = (Array.isArray(m.personen) ? m.personen : []).find((p) => p && String(p.id) === personId);
-      const id = person ? geplanterDienst(m, person, tag) : null;
-      const da = id ? (m.dienstarten || []).find((x) => x && String(x.id) === String(id)) : null;
-      const grund = zweiterAbschnittFehler(e.start, e.ende, e.zweiterAbschnitt, da ? zweiterAbschnittLage(da) : null);
+      const grund = istZweiterAbschnittFehler(m, personId, tag, e);
       if (grund) return { code: ZWEITER_ABSCHNITT_UNGUELTIG, feld: `mandanten[${i}].erfassung`, grund: `${grund} (Ist-Zeit ${tag})` };
     }
   }

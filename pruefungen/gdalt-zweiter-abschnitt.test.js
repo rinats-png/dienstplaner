@@ -13,6 +13,7 @@ import path from "node:path";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ALT_ANGELEGT, alterZugang } from "./entscheidende-alt.mjs";
+import { erfassungZweiterAbschnittFehler } from "../server/lib/gestalt.mjs";
 import { zweiterAbschnittNachzuholen } from "../server/lib/selbstauskunft.mjs";
 import { istZeitFuer } from "../server/lib/istdaten.mjs";
 import { ZweiterAbschnittOffen, nachholFehler } from "../src/ansichten/korrekturoffene.jsx";
@@ -155,5 +156,22 @@ describe("GD2-Altbestand: Oberfläche", () => {
     expect(nachholFehler(TAG, { ...v, zweiterAbschnitt: { start: "11:00", ende: "20:00" } })).toMatch(/hinter dem ersten/);
     expect(nachholFehler(TAG, { ...v, zweiterAbschnitt: { start: "16:00", ende: "20:00" } })).toBeNull();
     expect(nachholFehler(TAG, { ...v, zweiterAbschnitt: null })).toBeNull();
+  });
+
+  it("über Mitternacht bei Plan am selben Tag: die Oberfläche weist ab, was das Speichern des Servers abweist", () => {
+    const v = { start: "06:00", ende: "10:00", pause: "", zweiterAbschnitt: { start: "16:00", ende: "01:00" } };
+    const eintrag = { ...alt(), start: v.start, ende: v.ende, zweiterAbschnitt: v.zweiterAbschnitt };
+    const server = erfassungZweiterAbschnittFehler({ mandanten: [mit(eintrag)] }, { mandanten: [betrieb()] });
+    expect(server.code).toBe("ZWEITER_ABSCHNITT_UNGUELTIG");
+    const oben = nachholFehler(TAG, v, { m: betrieb(), personId: "a1" });
+    expect(oben).toMatch(/über Mitternacht/);
+    expect(server.grund).toBe(`${oben} (Ist-Zeit ${TAG})`);
+    /* Plan reicht über Mitternacht: beide nehmen an. */
+    const nachts = { dienstarten: [{ ...GET, zweiterAbschnitt: { start: "18:00", ende: "02:00" } }, FRUEH] };
+    expect(nachholFehler(TAG, v, { m: betrieb(nachts), personId: "a1" })).toBeNull();
+    expect(erfassungZweiterAbschnittFehler({ mandanten: [{ ...mit(eintrag), ...nachts }] }, { mandanten: [betrieb(nachts)] })).toBeNull();
+    /* Gestempelter Tag: Die Stempelkorrektur kennt die Regel nicht und antwortet selbst — nicht strenger als sie. */
+    const gestempelt = betrieb({ einstempeln: { [`a1|${TAG}`]: { start: "06:00", ende: "10:00" } } });
+    expect(nachholFehler(TAG, v, { m: gestempelt, personId: "a1" })).toBeNull();
   });
 });
