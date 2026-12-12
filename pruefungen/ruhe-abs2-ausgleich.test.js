@@ -135,6 +135,40 @@ describe("Einteilung: Ausnahme hebt die Sperre nur mit erfülltem oder eingeplan
   });
 });
 
+describe("strengere Vorgabe von Tarif oder Betrieb (über 11 h) bleibt neben der Ausnahme bestehen", () => {
+  const streng = { [ABS2_FELD]: H, ruhezeit: 12 };
+  const F1130 = { id: "f1130", name: "Früh 8:30", kurz: "F8", start: "08:30", ende: "14:30", pause: 0 };
+  it("Einteilung: ruhezeitAbs2 hebt nur die gesetzliche Sperre auf, ruhezeitBetrieb wird zusätzlich gemeldet wie ohne Ausnahme", () => {
+    const b = ruhe(betrieb(MIT_AUSGLEICH, streng), F, "2027-02-09");
+    expect(b.map((x) => x.regel)).toEqual([ABS2_REGEL, "ruhezeitBetrieb"]);
+    expect(b[1]).toMatchObject({ stufe: "achtung", quelle: "Ruhezeit 12,0 h laut Tarif oder Betrieb" });
+    /* Vergleich ohne Ausnahme: 11,5 h unter der Vorgabe 12 h → derselbe Betriebsbefund. */
+    const m = { ...betrieb(MIT_AUSGLEICH, streng), dienstarten: [S, F, F1130] };
+    expect(ruhe(m, F1130, "2027-02-09").map((x) => [x.regel, x.stufe])).toEqual([["ruhezeitBetrieb", "achtung"]]);
+  });
+  it("ohne strengere Vorgabe kein Betriebsbefund", () => {
+    expect(ruhe(betrieb(MIT_AUSGLEICH), F, "2027-02-09").map((x) => x.regel)).toEqual([ABS2_REGEL]);
+  });
+  it("Server: beide Befunde brauchen ihre Bestätigung; nur die Ausnahme bestätigt reicht nicht", () => {
+    const alt = betrieb(MIT_AUSGLEICH, streng);
+    const neu = { ...alt, abweichungen: { ...alt.abweichungen, "p1|2027-02-09": "f" } };
+    const r = fachpruefungUebermittlung(alt, neu, "2027-02-01");
+    expect(r && r.sperre).toBeFalsy();
+    expect(r.warnungen[0].befunde.map((x) => x.regel).sort()).toEqual(["ruhezeitAbs2", "ruhezeitBetrieb"]);
+    const nurAbs2 = { id: "b1", personId: "p1", datum: "2027-02-09", befunde: [{ regel: ABS2_REGEL }] };
+    expect(fachpruefungUebermittlung(alt, { ...neu, bestaetigungen: [nurAbs2] }, "2027-02-01").warnungen[0].befunde.map((x) => x.regel)).toEqual(["ruhezeitBetrieb"]);
+    const beide = { ...nurAbs2, befunde: [{ regel: ABS2_REGEL }, { regel: "ruhezeitBetrieb" }] };
+    expect(fachpruefungUebermittlung(alt, { ...neu, bestaetigungen: [beide] }, "2027-02-01")).toBeNull();
+  });
+  it("Selbstplanung sperrt; Freigabe zählt wie bisher nur die gesetzliche Einordnung", () => {
+    const runde = { id: "r", monat: "2027-02", status: "offen", eintraege: [] };
+    expect(darfSelbstEintragen(betrieb(MIT_AUSGLEICH, streng), runde, "p1", "2027-02-09", "f")).toMatchObject({ darf: false });
+    const plan = { ...MIT_AUSGLEICH, "p1|2027-02-09": "f" };
+    expect(ruhezeitUnterschreitungen(betrieb(plan, streng), "2027-02", { heute: "2027-02-01" }))
+      .toMatchObject(ruhezeitUnterschreitungen(betrieb(plan), "2027-02", { heute: "2027-02-01" }));
+  });
+});
+
 describe("Server, Selbstplanung, Ist-Erfassung", () => {
   const heute = "2027-02-01";
   it("Server: mit Ausgleich verlangt die Einteilung eine Bestätigung (409), keine Sperre; ohne Ausgleich 403", () => {

@@ -32,7 +32,8 @@
    Wirkung:
    - Einteilung (fachpruefung.mjs): Eine Verkürzung, deren Ausgleich erfüllt oder eingeplant ist, sperrt nicht mehr
      (ruhezeitGesetz), sondern verlangt als „ruhezeitAbs2“ die Bestätigung der Planung im Warndialog; der Server setzt das
-     durch. Ohne Ausgleich im Plan, über eine Stunde oder ohne Hinterlegung bleibt die Sperre. Die Selbstplanung kennt die
+     durch. Ohne Ausgleich im Plan, über eine Stunde oder ohne Hinterlegung bleibt die Sperre. Eine strengere Vorgabe von
+     Tarif oder Betrieb (über 11 h) ersetzt sie nicht: ruhezeitBetrieb wird daneben gemeldet wie ohne Ausnahme. Die Selbstplanung kennt die
      Ausnahme nicht (sperrt weiter), Vorschläge und der Planungsassistent nutzen sie nicht.
    - Planfreigabe (ruhezeit-freigabe.mjs): als Ausnahme gezählt nur „erfuellt“ und „geplant“, getrennt ausgewiesen.
 

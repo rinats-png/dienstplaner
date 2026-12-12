@@ -779,13 +779,20 @@ export function einteilungsBefunde(m, p, da, d, k) {
          Stunde Verkürzung und erfülltem oder eingeplantem Ausgleich (mit dieser Einteilung gerechnet) hebt die Ausnahme
          die Sperre auf — es bleibt ein bestätigungspflichtiger Befund (ruhezeitAbs2). Sonst bleibt die Sperre. */
       if (rs === "recht" && istAbs2Verkuerzung(ruhe) && !ruheGemeldet.has(ABS2_REGEL)) {
-        const lage = abs2Lage(einst, (t) => (t === d ? da.id : k.dienstAm(p, t)), (id) => finde(m.dienstarten, (x) => x.id === id),
+        const a2 = abs2Lage(einst, (t) => (t === d ? da.id : k.dienstAm(p, t)), (id) => finde(m.dienstarten, (x) => x.id === id),
           off < 0 ? d : dd, typeof k.heute === "string" ? k.heute : abs2Heute());
-        if (lage && lage.erfuellt) {
+        if (a2 && a2.erfuellt) {
           ruheGemeldet.add(ABS2_REGEL);
           g.push({ regel: ABS2_REGEL, stufe: "achtung", art: "ruhezeit", quelle: "§ 5 Abs. 2 ArbZG",
-            text: `Ruhezeit ${n1(Math.max(0, ruhe))} h zum Dienst am ${fKurz(dd)} — verkürzt nach § 5 Abs. 2 ArbZG, Ausgleich ${lage.zustand === "erfuellt" ? "erfüllt" : "geplant"} (Ruhe bis ${fKurz(/** @type {string} */ (lage.ausgleich))})${zusatz}`,
-            zustand: lage.zustand, ausgleich: lage.ausgleich });
+            text: `Ruhezeit ${n1(Math.max(0, ruhe))} h zum Dienst am ${fKurz(dd)} — verkürzt nach § 5 Abs. 2 ArbZG, Ausgleich ${a2.zustand === "erfuellt" ? "erfüllt" : "geplant"} (Ruhe bis ${fKurz(/** @type {string} */ (a2.ausgleich))})${zusatz}`,
+            zustand: a2.zustand, ausgleich: a2.ausgleich });
+          /* Die Ausnahme hebt nur die gesetzliche Elf-Stunden-Sperre auf. Eine strengere Vorgabe von Tarif oder Betrieb
+             (über 11 h) bleibt daneben bestehen und wird gemeldet wie ohne Ausnahme (ruhezeitBetrieb, Achtung). */
+          if (lage.stunden > RUHEZEIT_GESETZ && !ruheGemeldet.has("ruhezeitBetrieb")) {
+            ruheGemeldet.add("ruhezeitBetrieb");
+            push("ruhezeitBetrieb", `Ruhezeit ${n1(Math.max(0, ruhe))} h zum Dienst am ${fKurz(dd)} — unter der Vorgabe von ${n1(lage.stunden)} h${zusatz}`,
+              `Ruhezeit ${n1(lage.stunden)} h laut Tarif oder Betrieb`, "ruhezeit", "achtung");
+          }
           continue;
         }
       }
