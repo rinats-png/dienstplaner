@@ -21,9 +21,18 @@ export const W2_NACHTRAG = Object.freeze({
       + "      + \"dem letzten Speichern. Plane die Einteilung so um, dass die Regel eingehalten ist — das nächste Speichern nimmt \"\n"
       + "      + \"dann alle Änderungen mit. Sonst: die nicht gespeicherten Änderungen verwerfen und neu laden; vorher bei Bedarf als \"\n"
       + "      + \"Datei sichern.\",\n"
+      /* Erststart 12.12.2026: eigener Text der Leiste, wenn der Nachweis nach § 34a fehlt. */
+      + "    /* § 34a: „umplanen\" hilft nicht, wenn noch niemand einen Nachweis hat (neuer Betrieb, erste Schichtfolge) — den Weg\n"
+      + "       dorthin nennen. Erst verwerfen: Solange die Änderung aussteht, scheitert auch das Speichern der Nachweise. */\n"
+      + "    textS34a: \"Der Server hat die Einteilung geprüft und abgewiesen, weil ein Nachweis nach § 34a GewO fehlt. Das liegt \"\n"
+      + "      + \"nicht an deiner Rolle. Gespeichert wurde nichts, auch keine andere Änderung seit dem letzten Speichern. So geht es \"\n"
+      + "      + \"weiter: zuerst die Änderungen verwerfen und neu laden. Dann erfasst die Leitung unter Team → Nachweise die Nachweise \"\n"
+      + "      + \"der betroffenen Personen oder ordnet dort eine Dienstart ohne Bewachung als „Keine Bewachungsaufgabe“ ein. \"\n"
+      + "      + \"Danach die Änderung wiederholen.\",\n"
       + "    verwerfen: true,\n"
       + "  },\n",
     ""],
+    ["{l.textS34a && String(lage.text || \"\").includes(\"§ 34a\") ? l.textS34a : l.text}</p>", "{l.text}</p>"],
   ]),
 });
 

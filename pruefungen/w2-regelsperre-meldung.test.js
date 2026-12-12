@@ -88,6 +88,16 @@ describe("Oberfläche: Lage „regel“ statt „keinRecht“", () => {
     expect(html).toContain("Ruhezeit &lt;b&gt;unter&lt;/b&gt; 11 Stunden.");
     expect(html).not.toContain("Noch einmal senden");
   });
+
+  it("§ 34a: nennt den Weg zu den Nachweisen statt „umplanen“ (neuer Betrieb, erste Schichtfolge)", async () => {
+    const L = await import("../src/ansichten/speicherlage.jsx");
+    const text = "Einteilung am 2026-12-12 nicht möglich: Nachweis nach § 34a GewO für die Bewachungsaufgabe fehlt.";
+    const html = renderToStaticMarkup(h(L.NichtGespeichert, { lage: { art: "regel", text }, melde: () => {}, aufGeloest: () => {} }));
+    expect(html).toContain("Team → Nachweise");
+    expect(html).toContain("Keine Bewachungsaufgabe");
+    expect(html).toContain(text);
+    expect(html).not.toContain("Plane die Einteilung so um");
+  });
 });
 
 /* 12.12.2026: Antrag scheitert am Netz, „erneut senden“ im Blatt gelingt — die Leiste geht mit. Echter Client und echte Aktion. */
