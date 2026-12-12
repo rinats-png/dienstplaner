@@ -59,6 +59,19 @@ export const teilwegAn = () => process.env.CENTRIC_TEILSPEICHERUNG === "true";
 export const zeitmodellZwei = () => process.env.CENTRIC_ZEITMODELL === "2";
 
 /* --------------------------------------------------------------------------
+   EINLADUNG: NACHWEISVERSUCHE OHNE INSTALLATIONSWEITE GESAMTGRENZE (ABN-A2-Folge, Rest R-A2-1R) — Vorgabe AUS
+
+   CENTRIC_EINLADUNG_NACHWEIS_OHNE_GESAMT  Aus (Vorgabe): Fehlversuche beim Nachweis (Zugangscode, Passwort, Code aus
+                 der App) zählen je Raum UND installationsweit (40 je 10 Minuten, `einladung-nachweis:gesamt`); die
+                 Gesamtgrenze kann von Leitungen aus mindestens vier Räumen gefüllt werden, dann wartet in anderen
+                 Betrieben das Ausstellen MIT Nachweis (bis 10 Minuten). An (nur genau `true`): die Gesamtgrenze entfällt,
+                 der Rateschutz je Raum (10 je 10 Minuten, Sperre 1800 s steigend, fail-closed) bleibt unverändert.
+                 Betreiberentscheidung nötig (Bewertung SICHERHEITSBEWERTUNG-ABN-A2-S2.md §8 Nr. 2, X1): eine Grenze entfällt.
+                 Gelesen bei jeder Anfrage.
+   -------------------------------------------------------------------------- */
+export const einladungNachweisOhneGesamt = () => process.env.CENTRIC_EINLADUNG_NACHWEIS_OHNE_GESAMT === "true";
+
+/* --------------------------------------------------------------------------
    BETRIEBSRAT-PAUSE DER INTELLIGENCE (WP-I16, Betreiberentscheidung P2-8 Variante A) — Vorgabe AUS
 
    CENTRIC_KI_BR_PAUSE  Schreibrecht des Betriebsrats, die Intelligence-Funktionen seines Betriebs zu PAUSIEREN

@@ -153,6 +153,14 @@ Regeln für `einladung-nachweis`: gezählt **vor** dem Vergleich (kein Rennfenst
 
 **Aus PR #277 übernommen / nicht übernommen.** Übernommen: X-Z (`zugang-sperren` je Betrieb ohne Gesamtgrenze), `kennungBetrieb`, gelungene Einladungen nicht mehr in `WEITERE.zugaenge`, die Nachweis-Erkennung (`mitNachweis`). Nicht übernommen (Folgepaket, Grenzwerte = Betreiberentscheidung): Rateschutz je **Person** (`einladung-nachweis` 10 je Person, Raum 25), Kontingente `einladung-ausstellen` 30 je Person und `einladung-betrieb` 40 je Betrieb (R-A2-2), Entlastung des Personenzählers, `GLEICHZEITIG_DICHT`, X1, G1/G3/G5.
 
+### 3.6 Nachtrag 2026-12-12: Rest R-A2-1R hinter Schalter (BREMSE-1 C)
+
+Stand der Prüfung am Code (Zweig `rel4/kandidat-1112`): ABN-S2-b (§4.6, eigene Art `einladung-annehmen`, Gesamt 200 je 300 s, F5 04.12.) und ABN-S2-a für Stufe 1 (§4.7) sind umgesetzt und durch `pruefungen/abn-a2-s2-sicherheit.test.js` gebunden (34 Prüfungen grün vor diesem Nachtrag). Offen waren R-A2-1R, R-A2-2 und der Rest von S2-a (Stufe 2).
+
+**R-A2-1R.** Neuer Schalter `CENTRIC_EINLADUNG_NACHWEIS_OHNE_GESAMT` (`server/lib/schalter.mjs`, Vorgabe aus, nur genau `true`; `docs/BETRIEBSHANDBUCH.md`, `docs/acc45/RELEASE-SCHALTER.json`). Aus: Verhalten unverändert. An: Nachweisversuche beim Ausstellen zählen nur je Raum, die installationsweite Gesamtgrenze `einladung-nachweis:gesamt` entfällt; Raumzähler, Sperre, Steigerung und fail-closed bleiben. Damit können Leitungen anderer Betriebe das Ausstellen mit Nachweis nicht mehr verzögern. Es entfällt eine Grenze, deshalb ist das Einschalten eine Betreiberentscheidung (X1, §8 Nr. 2); der Schalter bleibt bis dahin aus. Prüfungen A2-5i (an: Wirkung und Rateschutz je Raum) und A2-5j (nur genau `true` schaltet ein).
+
+**Weiterhin offen, nur mit Betreiberentscheidung (Grenzwerte):** R-A2-2 (Leitung erreicht nach 10 Aufrufen je 10 Minuten die Raumgrenze; Kontingente und Rateschutz je Person aus #277, §8 Nr. 2a), Stufe 2 von ABN-S2-a (eigene Gesamtgrenze für gültige Betreibercodes, §4.7 Rest) und die Betriebsmaßnahmen S2-d/S2-e (außerhalb des Repositorys).
+
 ---
 
 ## 4. ABN-S2

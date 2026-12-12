@@ -358,6 +358,50 @@ describe("R-A2-1 behoben: Leitungen anderer Betriebe sperren weder Einladen noch
     expect(danach.status, danach.roh).toBe(200);
   });
 
+  it("A2-5i Schalter CENTRIC_EINLADUNG_NACHWEIS_OHNE_GESAMT=true: vier Leitungen mit je 10 falschen Nachweisen füllen keine installationsweite Grenze — fremde Leitung mit Nachweis 200; der Rateschutz je Raum bleibt (ab der 11. Anfrage wartet auch der richtige Nachweis)", async () => {
+    process.env.CENTRIC_EINLADUNG_NACHWEIS_OHNE_GESAMT = "true";
+    try {
+      const leit = await vierLeitungen("abn-r1-i");
+      const o = await opfer("abn-r1-i-opfer", "abn-r1-i-betreiber");
+      vi.setSystemTime(Date.now() + 6 * 60 * 1000);
+      for (const s of leit) {
+        const st = [];
+        for (let i = 0; i < 10; i++) {
+          st.push((await einladen(s.token, { personId: "z1",
+            bestaetigung: { zugangscode: `FALS-CHXX-${String(i).padStart(4, "0")}` } })).status);
+        }
+        expect(st).toEqual(Array(10).fill(403));
+        /* Je Raum unverändert: der 11. Aufruf löst die Sperre aus, auch der richtige Nachweis wartet (1800 s). */
+        expect((await einladen(s.token, { personId: "z1", bestaetigung: { zugangscode: "FALS-CHXX-9999" } })).status).toBe(429);
+        const richtig = await einladen(s.token, { personId: "z1", bestaetigung: nachweis(s) });
+        expect(richtig.status).toBe(429);
+        expect(Number(richtig.retryAfter)).toBeGreaterThan(1700);
+      }
+      const mit = await einladen(o.alt.token, { personId: "z1", bestaetigung: nachweis(o.alt) });
+      expect(mit.status, `fremde Leitung bleibt frei: ${mit.roh}`).toBe(200);
+      /* Der Schalter gilt nur bei genau `true`: "TRUE" und "1" lassen die Gesamtgrenze wirken (Gegenprobe unten). */
+    } finally { delete process.env.CENTRIC_EINLADUNG_NACHWEIS_OHNE_GESAMT; }
+  });
+
+  it("A2-5j Schalter nur bei genau `true`: \"TRUE\", \"1\", \"ja\" und leer lassen die Gesamtgrenze für Nachweise wirken (Vorgabe aus)", async () => {
+    for (const wert of ["TRUE", "1", "ja", "", " true"]) {
+      neuesFenster();
+      process.env.CENTRIC_EINLADUNG_NACHWEIS_OHNE_GESAMT = wert;
+      try {
+        const tag = `abn-r1-j${nr}`;
+        const leit = await vierLeitungen(tag);
+        const o = await opfer(`${tag}-opfer`, `${tag}-betreiber`);
+        vi.setSystemTime(Date.now() + 6 * 60 * 1000);
+        for (const s of leit) {
+          for (let i = 0; i < 10; i++)
+            await einladen(s.token, { personId: "z1", bestaetigung: { zugangscode: `FALS-CHXX-${String(i).padStart(4, "0")}` } });
+        }
+        const mit = await einladen(o.alt.token, { personId: "z1", bestaetigung: nachweis(o.alt) });
+        expect(mit.status, `Wert „${wert}“ darf den Schalter nicht einschalten`).toBe(429);
+      } finally { delete process.env.CENTRIC_EINLADUNG_NACHWEIS_OHNE_GESAMT; }
+    }
+  });
+
   it("A2-5d: Zurückziehen zählt je Betrieb — die Sperre einer Leitung trifft eine andere nicht; Einladen und Zurückziehen teilen keinen Zähler mehr", async () => {
     const [a, b] = await vierLeitungen("abn-r1-d");
     const za = [];

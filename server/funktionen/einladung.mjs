@@ -1,5 +1,6 @@
 import { getStore } from "../lib/ablage.mjs";
 import { bremse, vermerkeZuruecknehmen, eigeneVermerkeZuruecknehmen, kennung, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { einladungNachweisOhneGesamt } from "../lib/schalter.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { bestandLesenStreng } from "../lib/bestand.mjs";
 import { wirksameRolle } from "../lib/rechte.mjs";
@@ -147,7 +148,8 @@ export default async (req) => {
           .some((x) => typeof best[x] === "string" && best[x] !== "");
         let bn = null;
         if (mitNachweis) {
-          bn = await bremse("einladung-nachweis", k);
+          /* ABN-A2-Folge (R-A2-1R): hinter dem Schalter zählt der Nachweis nur je Raum, nicht installationsweit. */
+          bn = await bremse("einladung-nachweis", k, undefined, { nurHerkunft: einladungNachweisOhneGesamt() });
           if (!bn.frei) {
             /* Abgewiesen, also nicht verglichen: auch der Gesamtvermerk dieses Aufrufs zurück (Review #536, R-A2-1R).
                Sonst ließen parallele Anfragen EINER Leitung, die alle an der eigenen Sperre abprallen, ihre
