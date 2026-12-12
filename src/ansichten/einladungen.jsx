@@ -333,6 +333,65 @@ export function Einladungen({ sitz, api = SP }) {
     </Card>);
 }
 
+/* --------------------------------------------------------------------------
+   ZUGANGSLISTE (Entscheidung 12.12.2026 19:00 Nr. 6) — eigene Liste für die Leitung: alle Zugänge dieses Betriebs
+   (Zugangscode, E-Mail-Konto, offene Einladung) mit Stand, Rolle und Person, dazu der Vermerk „ohne zweite
+   Zustimmung" mit Grund. Nur Anzeige; was darin steht und wer sie sieht, entscheidet der Server
+   (server/lib/einladungen.mjs, zugangsliste). Codes, Adressen oder Prüfwerte liefert er nie.
+   -------------------------------------------------------------------------- */
+
+export const ZUGANG_ART = { code: "Zugangscode", konto: "E-Mail-Konto", einladung: "Einladung" };
+export const ZUGANG_STAND = { aktiv: "aktiv", gesperrt: "gesperrt", ausstehend: "ausstehend" };
+
+/** Die Zeilen der Zugangsliste — reine Anzeige der Serverantwort. */
+export function ZugangslisteTabelle({ zugaenge }) {
+  if (!Array.isArray(zugaenge) || !zugaenge.length)
+    return <p className="leise" data-zugangsliste-leer="">In diesem Betrieb gibt es noch keine Zugänge.</p>;
+  return (
+    <table data-zugangsliste="" style={{ width: "100%", marginTop: 8, fontSize: 13, borderCollapse: "collapse" }}>
+      <thead><tr style={{ textAlign: "left", color: C.dim }}>
+        <th>Person</th><th>Rolle</th><th>Art</th><th>Stand</th><th>Seit</th></tr></thead>
+      <tbody>
+        {zugaenge.map((z, i) => (
+          <tr key={i} data-stand={z.stand} data-art={z.art} style={{ borderTop: `1px solid ${C.line}` }}>
+            <td>{z.person ? z.person.name : "ohne Person"}</td>
+            <td>{ROLLENBEZEICHNUNG[z.rolle] || z.rolle}</td>
+            <td>{ZUGANG_ART[z.art] || z.art}</td>
+            <td>{ZUGANG_STAND[z.stand] || z.stand}
+              {z.entzogen ? " · entzogen" : ""}{z.selbstGesperrt ? " · selbst gesperrt" : ""}
+              {z.gesperrtAm ? ` (${bisText(Date.parse(z.gesperrtAm))})` : ""}
+              {z.art === "einladung" && z.bis ? ` · gültig bis ${bisText(z.bis)}` : ""}
+              {z.ohneZweiteZustimmung && (
+                <div data-ohne-zweite-zustimmung="" style={{ fontSize: 12, color: C.dim, maxWidth: "28ch", overflowWrap: "anywhere" }}>
+                  Ohne zweite Zustimmung: {z.ohneZweiteZustimmung.grund}</div>)}</td>
+            <td>{z.seit ? bisText(Date.parse(z.seit)) : ""}</td>
+          </tr>))}
+      </tbody>
+    </table>);
+}
+
+export function Zugangsliste({ api = SP }) {
+  const [daten, setDaten] = useState(null);
+  const [fehler, setFehler] = useState(null);
+  const laden = async () => {
+    if (!api.zugangsliste) return;
+    setFehler(null);
+    try { setDaten(await api.zugangsliste()); } catch (e) { setFehler(String((e && e.message) || e)); }
+  };
+  useEffect(() => { laden(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <Card style={{ marginTop: 16 }}>
+      <CardHead>Zugänge dieses Betriebs</CardHead>
+      <p style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.6, margin: "0 0 8px", maxWidth: "70ch" }}>
+        Alle Zugänge zu diesem Betrieb: aktive, gesperrte und ausstehende — mit Rolle und Person. Codes, Adressen und
+        Anmeldedaten stehen hier nie.</p>
+      <Btn size="sm" onClick={laden} data-zugangsliste-laden="">Aktualisieren</Btn>
+      {fehler && <div role="alert" style={{ marginTop: 10, fontSize: 13, color: C.danger }}>{fehler}</div>}
+      {daten && <ZugangslisteTabelle zugaenge={daten.zugaenge} />}
+      {daten && daten.gekuerzt && <p className="leise">Die Liste ist gekürzt.</p>}
+    </Card>);
+}
+
 /** E-16: der ausgestellte Ersteinrichtungscode — genau jetzt, danach nie wieder. Ohne eigene Form (kein Radius). */
 export function FaktorcodeErgebnis({ ergebnis, onVerbergen }) {
   return (

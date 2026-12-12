@@ -1138,11 +1138,13 @@ export async function mitgliedschaftenDesAccounts(store, accountId, wahl = {}) {
  * wird übersprungen — der Index darf keine zweite Wahrheit erzählen.
  * @param {object} store
  * @param {string} raum
- * @param {{nurAktive?: boolean}} [wahl]
+ * @param {{nurAktive?: boolean, streng?: boolean}} [wahl]
  * @returns {Promise<object[]>}
  */
 export async function mitgliedschaftenDesRaums(store, raum, wahl = {}) {
-  const { nurAktive = false } = wahl;
+  /* `streng`: ein Lesefehler der Liste wird weitergereicht statt als „keine Mitgliedschaften" zu gelten
+     (Zugangsliste der Leitung: lieber 503 als eine stille Lücke). */
+  const { nurAktive = false, streng = false } = wahl;
   if (typeof raum !== "string" || !raum) return [];
   const aus = [];
   try {
@@ -1154,7 +1156,7 @@ export async function mitgliedschaftenDesRaums(store, raum, wahl = {}) {
       if (nurAktive && m.status !== "aktiv") continue;
       aus.push(m);
     }
-  } catch { /* keine Mitgliedschaften */ }
+  } catch (e) { if (streng) throw e; /* sonst: keine Mitgliedschaften */ }
   return aus.sort((a, b) => String(a.accountId).localeCompare(String(b.accountId)));
 }
 

@@ -8,7 +8,7 @@ import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { einladungAusstellen, einladungEinloesen, einladungenListe, einladungWiderrufen, frischeBestaetigung,
-  einladungRechtePruefen, faktorcodeAusstellen, GRUND_ABGESCHALTET } from "../lib/einladungen.mjs";
+  einladungRechtePruefen, faktorcodeAusstellen, zugangsliste, GRUND_ABGESCHALTET } from "../lib/einladungen.mjs";
 
 /* ==========================================================================
    EINLADUNGEN (WP-18)
@@ -26,6 +26,11 @@ import { einladungAusstellen, einladungEinloesen, einladungenListe, einladungWid
      POST /api/einladung/liste       Leitung: Einladungen des eigenen Betriebs, nur Metadaten (nie das Token)
                                      → { einladungen: [{ id, person, rolle, ausgestellt, bis, status, am? }],
                                          neuEingeloest }
+     POST /api/einladung/zugaenge    Leitung (Entscheidung 12.12.2026 19:00 Nr. 6): Zugangsliste des eigenen Betriebs,
+                                     nur lesend → { zugaenge: [{ art: code|konto|einladung, stand: aktiv|gesperrt|
+                                       ausstehend, rolle, person: {id, name}|null, seit?, bis?, gesperrtAm?,
+                                       selbstGesperrt?, entzogen?, ohneZweiteZustimmung?: { grund } }], gekuerzt }
+                                     — ohne Codes, Prüfwerte, Token, Adressen, Faktorangaben, fremde Betriebe
      POST /api/einladung/widerrufen  Leitung: { id } → { ok, widerrufen: true }; danach Einlösen 410
      POST /api/einladung/faktorcode  Leitung (E-16): Ersteinrichtungscode für das KONTO einer Person des eigenen
                                      Betriebs (Leitung, Planung, Kunde), damit sie den zweiten Faktor am Konto
@@ -78,7 +83,7 @@ async function rumpfLesen(req) {
 const nichtLesbar = () => antwort({ fehler: "Der Betrieb lässt sich gerade nicht lesen. Bitte später erneut versuchen." }, 503);
 
 const SITZUNGSWEGE = new Set(["/api/einladung", "/api/einladung/liste", "/api/einladung/widerrufen",
-  "/api/einladung/faktorcode"]);
+  "/api/einladung/faktorcode", "/api/einladung/zugaenge"]);
 
 /**
  * Sitzung, Bremse, Bestand und M1 für die Wege der Leitung.
@@ -122,7 +127,7 @@ export default async (req) => {
       /* ABN-A2 (docs/acc45/SICHERHEITSBEWERTUNG-ABN-A2-S2.md): Ausstellen zählt VOR der Rollenprüfung nur gegen
          `schreiben` je PERSON (Lastgrenze, keine Gesamtgrenze) — wer ohne Recht hämmert, bremst nur sich selbst. */
       const ausstellen = pfad === "/api/einladung" || pfad === "/api/einladung/faktorcode";
-      const bremsArt = pfad === "/api/einladung/liste" ? "lesen" : "schreiben";
+      const bremsArt = pfad === "/api/einladung/liste" || pfad === "/api/einladung/zugaenge" ? "lesen" : "schreiben";
       const l = await leitungSitzung(req, ablage, pfad.slice(5), bremsArt, ausstellen);
       if ("antwort" in l) return l.antwort;
       const { s, k, bestand, wer } = l;
@@ -222,6 +227,16 @@ export default async (req) => {
         return antwort({ ok: true, einladungen: e.einladungen, neuEingeloest: e.neuEingeloest });
       }
 
+      /* ---------------------------- Zugangsliste ----------------------------- */
+      if (pfad === "/api/einladung/zugaenge") {
+        const z = await zugangsliste(ablage, { sitzung: s, bestand });
+        if (!z.ok) {
+          await protokoll("einladung", k, "abgewiesen", z.grund, wer);
+          return antwort({ fehler: z.fehler }, z.status);
+        }
+        return antwort({ ok: true, zugaenge: z.zugaenge, gekuerzt: z.gekuerzt });
+      }
+
       /* ---------------------------- Widerrufen ------------------------------- */
       const e = await einladungWiderrufen(ablage, { sitzung: s, bestand, id: rumpf.id });
       if (!e.ok) {
@@ -272,4 +287,4 @@ export default async (req) => {
 };
 
 export const config = { path: ["/api/einladung", "/api/einladung/liste", "/api/einladung/widerrufen",
-  "/api/einladung/faktorcode", "/api/einladung/annehmen"] };
+  "/api/einladung/faktorcode", "/api/einladung/zugaenge", "/api/einladung/annehmen"] };
