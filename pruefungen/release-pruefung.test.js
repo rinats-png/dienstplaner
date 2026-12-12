@@ -1779,6 +1779,8 @@ describe("v4-r1 G8: ssotPakete nur mit belegtem Schalter-Standard AUS", () => {
     CENTRIC_ABSCHLUSS_OHNE_SPERRE: { fn: "abschlussOhneSperreAn", vor: { CENTRIC_ABSCHLUSS_SEGMENTWEISE: "true" } },
     CENTRIC_SCHICHTMODELL_PFLEGE: { fn: "schichtmodellPflegeAn" },
     CENTRIC_SCHICHTMODELL_WIRKUNG: { fn: "schichtmodellWirkungAn" },
+    CENTRIC_ZEITMODELL: { fn: "zeitmodellZwei", an: "2" },              // WP-ZEIT ZEIT-B: nur genau 2 schaltet ein
+    CENTRIC_ZEIT_PLAUSIBILITAET: { fn: "zeitPlausibilitaetAn" },        // WP-ZEIT ZEIT-D
   };
   const mitSsot = UNFERTIG.funktionen.filter((f) => Array.isArray(f.ssotPakete) && f.ssotPakete.length);
   const variablen = [...new Set(mitSsot.flatMap((f) => f.variablen))];
@@ -1805,13 +1807,13 @@ describe("v4-r1 G8: ssotPakete nur mit belegtem Schalter-Standard AUS", () => {
   it("Standard AUS: ungesetzt und verstümmelte Werte → aus; nur genau true → an (Gegenprobe)", async () => {
     const s = await import("../server/lib/schalter.mjs");
     for (const v of variablen) {
-      const { fn, vor = {} } = ABFRAGE[v];
+      const { fn, vor = {}, an = "true" } = ABFRAGE[v];
       expect(typeof s[fn], fn).toBe("function");
       Object.assign(process.env, vor);
       expect(s[fn](), `${v} ungesetzt`).toBe(false);
       for (const w of ["", "1", "TRUE", " true", "true ", "an", "yes", "on"]) { process.env[v] = w; expect(s[fn](), `${v}=${JSON.stringify(w)}`).toBe(false); }
-      process.env[v] = "true";
-      expect(s[fn](), `${v}=true`).toBe(true);
+      process.env[v] = an;
+      expect(s[fn](), `${v}=${an}`).toBe(true);
       delete process.env[v];
       for (const k of Object.keys(vor)) delete process.env[k];
     }
