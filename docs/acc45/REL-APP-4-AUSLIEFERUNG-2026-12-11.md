@@ -178,3 +178,14 @@ Inhalt: **React 19.3.1** (DEP-3), vom Betreiber freigegeben. Vorher: volle Brows
 
 Sicherung vor dem Wechsel: Snapshot `179f6ad6…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
 Inhalt: Zeitplausibilität (Schalter weiterhin aus): kein `UHRSPRUNG` mehr durch Ruhezustand, zweites Dienstpaar wird geprüft. Ohne Schalter keine Verhaltensänderung.
+
+## REL-APP-4o – Auslieferung 12.12.2026 08:49 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `87866711ee0f0876a46ee9a415345cfacbd8f835` |
+| Image-ID (Digest) | `sha256:6e0177f817441c92b8e6517da60a4af3f42361e79c4a18e90f9b65a5732e6ad1` |
+| Skript sha256 | `549bfea9f6c0cc464a352b0bcf337dc6a7ec5c289c43011c781d952c2b37bb32` |
+| Rückweg | `centric-dp:98403aed` (`sha256:c5163687…`), Rückwegsatz `.vor-20261212T084903Z` |
+
+Sicherung vor dem Wechsel: Snapshot `49887c5f…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Die Meldung zum unvollständigen zweiten Abschnitt ist mit ihren Feldern verbunden (WCAG 3.3.1).
