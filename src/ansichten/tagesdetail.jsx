@@ -126,7 +126,7 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
       <div style={{ fontSize: 12.5, color: C.dimmer, marginBottom: 12, lineHeight: 1.5 }}>
         {darf(sitz, "plan.edit.unit") ? ZIEHEN_TEXT : NUR_ANSICHT_TEXT}
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 22 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(230px, 100%), 1fr))", gap: 22 }}>
         {[["Eingeteilt", e.personen, true], ["Verfügbar", frei, false]].map(([titel, liste, drin]) => (
           <Ablage key={titel} id={`spalte:${drin ? "drin" : "frei"}`}
             nimmt={(l) => l.art === "person" && (drin ? l.dienstId !== aktiv : !!l.dienstId)}
