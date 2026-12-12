@@ -6,6 +6,7 @@ import { uid, n1, eur, zahl, n2, sgn, zweiterZeiten, istPlatzhalterName } from "
 import { nachtAnteil, imDienst, einheitenImZeitraum, einheitAm, einheitDienst, nachtschwelle, zyklusLaenge, versatzTageVon, schichtfolgeAm, teilzeitImModell, ohneSchichtfolge, imSchichtdienstAm } from "../../server/lib/fachpruefung.mjs";
 import { azvTag, anspruchVorschlag, verteilungStattFolge } from "../../server/lib/arbeitszeitverteilung.mjs";
 import { anspruchImJahr } from "../../server/lib/urlaubsanspruch.mjs";
+import { stempelAbgleich } from "../../server/lib/selbstauskunft.mjs";
 import { addDays, montag, toMin, dim_, pad, AUSGLEICH_WOCHEN, ausgleichszeitraum, DURCHSCHNITT_TAG, EBENEN, fenster, arbeitsEnde, dauer, stundengrenzeHinweis, REGELSTAND, between, kompetenzStand, dauerAm, ruhezeitWirksam } from "../regelwerk.js";
 import { heute, fKurz, fDatum, MON, fLang, zeitpunktText } from "./datum.js";
 import { MATRIX_STD, ROLLEN, rollenName, anzahlWort } from "./rollen.js";
@@ -1289,6 +1290,9 @@ export const offeneErfassung = (m, p, bis) => {
     /* WP-15: Ein abgelehnter oder zurückgezogener Antrag lässt sich neu stellen; offen/freigegeben/erfasst nicht. */
     const erf = m.erfassung && m.erfassung[`${p.id}|${d}`];
     if (erf && !(erf.selbstauskunft && ["abgelehnt", "zurueckgezogen"].includes(erf.selbstauskunft.status))) continue;
+    /* Gestempelter Tag (auch: laufender Nachtdienst, vergessenes Gehen): Die Selbstauskunft lehnt der Server ab —
+       „Zeiten bestätigen“ führte nur in diese Absage. Dieselbe Regel wie dort; der Weg ist die Korrektur am Stempel. */
+    if (!stempelAbgleich(m, p.id, d).ok) continue;
     out.push(d);
   }
   return out;
