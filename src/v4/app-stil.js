@@ -170,6 +170,8 @@ html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var
 :root[data-v4-app] .hinweisfeld.warn{background:var(--v4-warn-light); color:var(--v4-warn);}
 :root[data-v4-app] .hinweisfeld.danger{background:var(--v4-danger-light); color:var(--v4-danger);}
 :root[data-v4-app] .hinweisfeld svg{flex-shrink:0; margin-top:2px;}
+/* Auswertungskarten der Leitung: Abstand zu den Nachbarkarten ohne Inline-Stil. */
+:root[data-v4-app] .auswertung-karte{margin-top:16px; margin-bottom:16px;}
 :root[data-v4-app] .zeilenkacheln{display:flex; flex-direction:column; gap:8px; padding:0 22px 22px;}
 :root[data-v4-app] .zeilenkachel{display:flex; align-items:center; gap:12px; padding:12px 14px; border-radius:var(--v4-r-mittel);
   background:var(--v4-flaeche-still); min-width:0; flex-wrap:wrap;}

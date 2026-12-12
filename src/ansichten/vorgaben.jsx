@@ -12,6 +12,7 @@
 import { useState } from "react";
 import { C } from "../farben.js";
 import { darf } from "../lib/berechtigung.js";
+import { VorgabenProbelauf } from "../komponenten/vorgaben-probelauf.jsx";
 import { Pill, Btn, Card, CardHead, Field, Inp, Sel, Leer } from "../ui/bausteine.jsx";
 import {
   VORGABEN_REGELARTEN, VORGABEN_STAERKEN, VORGABEN_GRUNDLAGEN, VORGABEN_BEZUEGE, VORGABEN_GELTUNG, VORGABEN_GRENZEN_FELD, PARAMETER_FELDER,
@@ -172,7 +173,7 @@ export function Formular({ m, start, onSpeichern, onAbbruch }) {
  */
 export function InterneVorgaben({ sitz, akt }) {
   if (!sitz || !sitz.mandant) return null;
-  if (darf(sitz, "org.edit")) return <VorgabenInnen sitz={sitz} akt={akt} lesend={false} />;
+  if (darf(sitz, "org.edit")) return <><VorgabenInnen sitz={sitz} akt={akt} lesend={false} /><VorgabenProbelauf sitz={sitz} /></>;
   if (darf(sitz, "staff.edit") && Array.isArray(sitz.mandant.vorgaben)) return <VorgabenInnen sitz={sitz} akt={akt} lesend />;
   return null;
 }
