@@ -458,3 +458,9 @@ Inhalt: § 34a GewO – neue Sicherheits- und Leitstellenbetriebe prüfen Bewach
 - Inhalt: Leitungen mit E-Mail-Konto zählen als zweite Leitung und können zustimmen (Betreiberentscheidung 12.12.2026); zwei Zugänge derselben Person zählen nicht; entfällt die Zustimmung, steht der Grund am Vorgang.
 - Prüfungen: Typen 0, Bau, Verdrahtung, Lint 0 Fehler, 113 betroffene Testdateien grün, unabhängige Sicherheitsgegenprüfung ohne Befund, Browserprobe 390 px isoliert.
 - Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
+
+## 4ap — 12.12.2026, 18:06 Uhr (MEZ)
+- Bild `centric-dp:300b3fd1`, Commit `300b3fd1`, Digest `sha256:dd015af8ad7f698694bcd769f7c47e794d6b9f067e8a40addfd5a9cbb650af49`; Rückweg `centric-dp:f5b0ec28`, Satz `.vor-20261212T170607Z`.
+- Inhalt: Monatswahl in den Abrechnungsdaten (Vormonat abschließbar); kein „Rückgängig“ nach Server-Aktionen; Meldung bei zu kurzem Grund beim Verwerfen einer Korrektur.
+- Prüfungen: Typen 0, Bau, Verdrahtung, Lint 0 Fehler, 174 betroffene Testdateien grün, Browserdurchgang isoliert.
+- Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
