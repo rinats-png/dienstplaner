@@ -17,6 +17,11 @@ const NACHTRAG = Object.freeze({
     ["csvDatei([kopf, ...reihen]), \"text/csv;charset=utf-8\")", "[kopf, ...reihen].join(\"\\n\"), \"text/csv;charset=utf-8\")"],
     ["aktRef.current.stempelQuittung(ev, d); },\n    (liste) => { if (aktRef.current) aktRef.current.stempelFremd(liste); }), []);", "aktRef.current.stempelQuittung(ev, d); }), []);"],
   ],
+  /* 12.12.2026: Handbuch bietet bei fehlendem Nachladeteil „Seite neu laden“ (+1 Zeile). */
+  "src/ansichten/handbuch.jsx": [
+    ["          text=\"Der Inhalt wird beim Öffnen geholt. Entweder ist die Verbindung abgebrochen, oder inzwischen gibt es eine neue Fassung der Anwendung – dann hilft „Seite neu laden“. Alles andere ist davon nicht betroffen.\"\n          aktion={<><Btn kind=\"primary\" onClick={() => { setLadefehler(null); handbuchLaden()\n            .then(setAlle).catch(() => setLadefehler(true)); }}>Erneut versuchen</Btn>{\" \"}\n            <Btn onClick={() => window.location.reload()}>Seite neu laden</Btn></>} />\n",
+      "          text=\"Der Inhalt wird beim Öffnen geholt; dabei ist die Verbindung abgebrochen. Alles andere in der Anwendung ist davon nicht betroffen.\"\n          aktion={<Btn kind=\"primary\" onClick={() => { setLadefehler(null); handbuchLaden()\n            .then(setAlle).catch(() => setLadefehler(true)); }}>Erneut versuchen</Btn>} />\n"],
+  ],
 });
 
 export function ohneRuheWarnung(datei, text) {
