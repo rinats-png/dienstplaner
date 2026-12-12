@@ -77,6 +77,10 @@ export const vorgabenProbelaufAn = () => process.env.CENTRIC_VORGABEN_PROBELAUF 
    Bericht wie bisher). Nur Zählwerte mit Mindestgruppe, kein neuer Weg, kein neues Recht. */
 export const berichtWunschAn = () => process.env.CENTRIC_BERICHT_WUNSCH === "true";
 
+/* WP-I29: Frühwarnungen, Abschluss-Prüfliste und Wochenbriefing ohne KI (POST /api/leitstand-hinweise,
+   lib/leitstand-hinweise.mjs), nur genau `true` (Vorgabe AUS: den Weg gibt es nicht). Nur lesen, nur Leitung/Planung. */
+export const leitstandHinweiseAn = () => process.env.CENTRIC_LEITSTAND_HINWEISE === "true";
+
 /* --------------------------------------------------------------------------
    EINLADUNG: NACHWEISVERSUCHE OHNE INSTALLATIONSWEITE GESAMTGRENZE (ABN-A2-Folge, Rest R-A2-1R) — Vorgabe AUS
 
