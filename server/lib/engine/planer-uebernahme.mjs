@@ -129,11 +129,13 @@ export const PLANER_NIE_PERSONENFELDER = Object.freeze(["iban", "steuerId", "soz
  * am Betrieb, nachweise nur als Parametername, wunschfrei nur im Kommentar). `planungsregeln` ist abgeleitet (planungsregeln.mjs), wird aber
  * gelesen, wenn es vorliegt. `vorname`/`nachname` stehen in Befundtexten der Ausgabe. Jedes andere Feld — auch ein künftiges — geht NICHT an
  * den Planer; liest ihn eine Regel, muss es hier eingetragen werden (Wächter: Aufzeichnung der Lesezugriffe in der Prüfung).
+ * `arbeitszeitverteilung` (Betreiberentscheidung 12.12. 19:00 Nr. 1): für die Gutschrift bei Urlaub und Krankheit; nur in den
+ * Rechenfaden des Servers und den Fingerabdruck (Hash), nie an externe Anbieter; die Lesesicht der Rollen (sicht.mjs) bleibt.
  */
 export const PLANER_PERSONENFELDER = Object.freeze(["id", "vorname", "nachname", "funktion", "rolle", "bereich", "sichtbereich", "planungsregeln", "status",
   "anonym", "zugehoerigkeit", "eintritt", "austritt", "imSchichtdienst", "schichtdienstAb", "springer", "teilzeit", "wochenstunden", "stundenuebertrag", "startsaldo", "qualifikationen",
   "qualNachweise", "kompetenzNachweise", "einschraenkungen", "verfuegbarkeit", "schutz", "mutterschutz", "mutterschutzEinwilligungen", "schwerbehindert",
-  "nachtvorsorge", "geburtstag", "geburtsdatum", "schichtmodellZuordnungen"]);
+  "nachtvorsorge", "geburtstag", "geburtsdatum", "schichtmodellZuordnungen", "arbeitszeitverteilung"]);
 const PLANER_FELD = new Set(PLANER_PERSONENFELDER);
 /**
  * Schlüssel, die in Einträgen VERSCHACHTELTER Listen zugelassener Personenfelder (z. B. `kompetenzNachweise[].durch` = Name der eintragenden

@@ -15,7 +15,10 @@ import { sollStunden, istStunden, pruefen, urlaubskonto } from "../src/lib/fachl
 import { istEinfrieren } from "../server/lib/isteinfrieren.mjs";
 import { azvWertFehler, arbeitszeitverteilungWertFehler, azvTag, gutschriftGrundlage, AZV_UNGUELTIG_CODE, azvWochensumme }
   from "../server/lib/arbeitszeitverteilung.mjs";
-import { zusammenfuehren } from "../server/lib/rechte.mjs";
+import { zusammenfuehren, bestandFuerRolle } from "../server/lib/rechte.mjs";
+import { projektionFuerFaden } from "../server/lib/planer-auftrag.mjs";
+import { PLANER_PERSONENFELDER } from "../server/lib/engine/planer-uebernahme.mjs";
+import { readFileSync, readdirSync } from "node:fs";
 import { VERSION } from "../src/migration.js";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -224,5 +227,48 @@ describe("Wertform und Schreibweg", () => {
     const alt = bestand({ arbeitszeitverteilung: "kaputt" });
     expect(arbeitszeitverteilungWertFehler(alt, structuredClone(alt))).toBeNull();
     expect(arbeitszeitverteilungWertFehler(null, alt)).toBeTruthy();
+  });
+});
+
+/* Betreiberentscheidung 12.12. 19:00 Nr. 1: Die Verteilung geht an den Rechenfaden des Planers, sonst an niemanden zusätzlich. */
+describe("Verteilung bei nur freier Folge: freie Tage, Planer-Projektion", () => {
+  const nurFrei = (person) => {
+    const tage = ["09", "10", "11", "12", "13", "14", "15", "16", "17"].map((t) => `2026-05-${t}`);
+    const x = betrieb({ person: { imSchichtdienst: true, ...person }, abwesenheiten: [["urlaub", "2026-05-11", "2026-05-17"]],
+      abweichungen: Object.fromEntries(tage.slice(2).map((d) => [d, "F"])) });   // Dienste auch am Feiertag und Wochenende eingeteilt
+    x.m.zyklus = { wochen: 3, tage: new Array(21).fill("-") };
+    return x;
+  };
+  const azv = { wochenstunden: 24, arbeitszeitverteilung: [{ ab: "2026-01-01", tage: [0, 2, 3] }] };
+
+  it("Nicht-Arbeitstage der Verteilung und Feiertage: keine Gutschrift, kein Urlaubstag; Arbeitstage genau einmal", () => {
+    const x = nurFrei(azv);
+    for (const d of ["2026-05-12", "2026-05-14", "2026-05-16", "2026-05-17"])   // Di, Himmelfahrt, Sa, So
+      expect(gutschriftGrundlage(x.m, x.p, d), d).toEqual({ stunden: 0 });
+    expect(ist(x)).toMatchObject({ gutgeschrieben: 16, gesamt: 16 });   // Mo, Mi je 8 h — nicht zusätzlich der eingeteilte Dienst
+    expect(urlaubskonto(x.m, x.p, 2026).genommen).toBe(2);   // Mo, Mi; der Feiertag (Do) verbraucht keinen Urlaubstag
+  });
+
+  it("der Planerfaden rechnet wie der Server und erhält von der Person kein weiteres Feld", () => {
+    const x = nurFrei({ ...azv, iban: "DE00", notiz: "n" });
+    const b = projektionFuerFaden(x.m);
+    expect(b.personen[0].arbeitszeitverteilung).toEqual(azv.arbeitszeitverteilung);
+    expect(Object.keys(b.personen[0]).filter((k) => !PLANER_PERSONENFELDER.includes(k))).toEqual([]);
+    expect(istStunden(b, b.personen[0], MAI)).toEqual(ist(x));
+  });
+
+  it("Lesesicht unverändert: fremde Personen (Beschäftigte, Betriebsrat) und Springer-Pool ohne Verteilung", () => {
+    const x = nurFrei(azv);
+    for (const rolle of ["mitarbeiter", "betriebsrat"])
+      expect(bestandFuerRolle({ mandanten: [x.m] }, { rolle, person: "andere", mandantId: x.m.id }).mandanten[0].personen[0], rolle)
+        .not.toHaveProperty("arbeitszeitverteilung");
+  });
+
+  it("nichts an externe Anbieter: die KI-Wege kennen weder Feld noch Planerprojektion", () => {
+    const wurzel = new URL("../server/lib/intelligence/", import.meta.url);
+    const dateien = readdirSync(wurzel, { recursive: true }).filter((f) => String(f).endsWith(".mjs"));
+    expect(dateien.length).toBeGreaterThan(20);
+    for (const f of dateien)
+      expect(readFileSync(new URL(String(f), wurzel), "utf8"), String(f)).not.toMatch(/arbeitszeitverteilung|planer-auftrag|planer-uebernahme|PLANER_PERSONENFELDER/);
   });
 });
