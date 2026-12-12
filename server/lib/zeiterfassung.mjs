@@ -169,6 +169,22 @@ export function geplanterDienst(m, p, d) {
 }
 export { imDienst };
 
+/**
+ * Zweiter Abschnitt einer Ist-Zeit gegen den geplanten Dienst dieses Tages — eine Funktion für das allgemeine Speichern
+ * (gestalt.mjs) und die Vorabprüfung der Oberfläche, damit beide dasselbe abweisen.
+ * @param {any} m  Betrieb
+ * @param {string} personId
+ * @param {string} tag
+ * @param {any} ist  { start, ende, zweiterAbschnitt }
+ * @returns {string|null} der Abweisungsgrund oder null
+ */
+export function istZweiterAbschnittFehler(m, personId, tag, ist) {
+  const person = (Array.isArray(m.personen) ? m.personen : []).find((p) => p && String(p.id) === String(personId));
+  const id = person ? geplanterDienst(m, person, tag) : null;
+  const da = id ? (m.dienstarten || []).find((x) => x && String(x.id) === String(id)) : null;
+  return zweiterAbschnittFehler(ist.start, ist.ende, ist.zweiterAbschnitt, da ? zweiterAbschnittLage(da) : null);
+}
+
 /** Läuft die Dienstart über Mitternacht (oder genau 24 Stunden)? */
 export function uebernacht(da) {
   if (!da || typeof da.start !== "string" || typeof da.ende !== "string") return false;
