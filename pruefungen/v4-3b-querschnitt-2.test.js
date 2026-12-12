@@ -30,6 +30,7 @@
 
    Keine Uhr im Prüfwert, kein Netz.
    ========================================================================== */
+import { ohneLuecken1212 } from "./luecken-1212-nachtrag.mjs";   // 12.12.: kleine Lücken aus den Browserdurchgängen, Kommentar dort
 import { ohneTausch1212 } from "./tausch-1212-nachtrag.mjs";   // 12.12.: Tauschbörse am Telefon, Zähler offene Schichten, „ohne Uhrzeit“
 import { ohneZeittext } from "./zeittext-nachtrag.mjs";   // 12.12.: zweiter Abschnitt in Zeittexten, Kommentar dort
 import { ohneSchriftNachtrag } from "./v4-schrift-nachtrag.js";   // V4-Tokens Version 2: Instrument Sans (Kommentar dort)
@@ -271,6 +272,7 @@ function ohneAppPin(datei, text) {
 /** Heutiger Quelltext einer Datei mit den alten Werten der Tabelle zurückgesetzt. Stufen aus Teil 1 (schon auf der
  *  Basis a9e524e5) bleiben stehen; gezählt werden nur die ersetzten Stellen. */
 function rueckgerechnet(datei, tabelle = QUERSCHNITT2_ZUORDNUNG, text = lies(datei)) {
+  text = ohneLuecken1212(datei, text);
   const stellen = tabelle[datei] || [];
   let i = 0, ersetzt = 0;
   const aus = ohneSchriftNachtrag(ohneW8Nachtrag(datei, ohneRahmenNachtrag(datei, ohneAppPin(datei, ohneW3Handbuch(datei, ohneW35Scroll(datei, ohneW61Uebergang(datei, ohneW110Kopfband(datei, ohneW153Hinweis(datei, ohneW196Nachtrag(datei, ohneW197Nachtrag(datei, ohneW203Vertretung(datei, ohneW209(datei, ohneW214(datei, ohneAnwT031(datei, ohneAbwesenheitEinteilungen(datei, ohnePerf1212(datei, ohneRuheWarnung(datei, ohneFokus1212(datei, ohneZeittext(datei, ohneVerwerfen1212(datei, ohneTausch1212(datei, text)))))))))))))))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {

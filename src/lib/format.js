@@ -28,4 +28,8 @@ export const zweiterZeiten = (x, strich = "–") => {
   const z = x && x.zweiterAbschnitt && typeof x.zweiterAbschnitt === "object" ? x.zweiterAbschnitt : null;
   return z && z.start && z.ende ? ` · ${z.start}${strich}${z.ende}` : "";
 };
+/** Person, die nur einen Zugang trägt und noch keinen Namen hat („Zugang 2“, „Planung (bitte umbenennen)“). Nur für die
+    Anzeige des Einrichtungsstands — Rechte und Schutzregeln hängen am Zugang, nie am Namen. */
+export const istPlatzhalterName = (p) => !String(p.vorname || "").trim()
+  && /^Zugang \d+$|\(bitte umbenennen\)$/.test(String(p.nachname || ""));
 export const uid = (p) => `${p}_${Math.random().toString(36).slice(2, 9)}`;

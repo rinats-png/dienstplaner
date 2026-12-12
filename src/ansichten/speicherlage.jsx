@@ -172,6 +172,17 @@ export const SPEICHERLAGE = {
   },
 };
 
+/** § 34a-Absage zum Lesen: Name der betroffenen Person (aus `ziel`, nur wenn sie im eigenen Bestand steht) und das Datum
+    in deutscher Schreibweise. Nur Anzeige — Prüfung und Servertext bleiben. */
+export function absageAnzeige(text, ziel, personen) {
+  const t = String(text || "");
+  if (!t.includes("§ 34a")) return t;
+  const p = ziel && (personen || []).find((x) => String(x.id) === String(ziel.personId));
+  const name = p ? [p.vorname, p.nachname].filter(Boolean).join(" ") : "";
+  return t.replace(/Einteilung am (\d{4})-(\d{2})-(\d{2})/,
+    (_, jahr, monat, tag) => `Einteilung${name ? ` von ${name}` : ""} am ${tag}.${monat}.${jahr}`);
+}
+
 /** Rückfrage vor dem Verwerfen (Review #354, Auflage 1). Abbrechen: nichts geschieht (der Auftrag bleibt ausstehend,
     kein Neuladen). Bestätigen: gescheiterter und wartender Auftrag verworfen, dann neu laden.
     @returns {boolean} verworfen */
@@ -223,7 +234,7 @@ let zuletztGezeigt = null;
 const absageSchluessel = (lage) => (lage && ABSAGE_ARTEN.includes(lage.art)
   ? `${lage.art}|${lage.text || ""}|${lage.grund || ""}|${lage.bereich || ""}|${lage.ziel ? `${lage.ziel.personId}|${lage.ziel.datum}` : ""}` : null);
 
-export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null }) {
+export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null, personen = [] }) {
   const [laeuft, setLaeuft] = useState(false);
   const kasten = useRef(/** @type {HTMLDivElement | null} */ (null));
   const gezeigt = useRef(/** @type {string | null} */ (null));
@@ -318,7 +329,7 @@ export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null })
       {typeof lage.grund === "string" && lage.grund && <p style={{ fontSize: 13.5, lineHeight: 1.6, margin: "0 0 14px",
         maxWidth: "72ch", overflowWrap: "anywhere" }}>Begründung: {lage.grund}</p>}
       {l.verwerfen && (lage.bereich || lage.text) && <p style={{ fontSize: 13.5, lineHeight: 1.6, margin: "0 0 14px", maxWidth: "72ch" }}>
-        {lage.bereich ? <>Bereich: <strong>{lage.bereich}</strong>. </> : null}{lage.text}</p>}
+        {lage.bereich ? <>Bereich: <strong>{lage.bereich}</strong>. </> : null}{absageAnzeige(lage.text, lage.ziel, personen)}</p>}
       <div style={{ display: "flex", gap: 9, flexWrap: "wrap", alignItems: "center" }}>
         {l.konflikt && onKonflikt && !ohneAbsage && <Btn kind="primary" size="sm" onClick={onKonflikt}>Konflikt entscheiden</Btn>}
         {/* Review #382 A-a: ohne gültige Absage nichts zu entscheiden — sichern, dann verwerfen und neu laden. */}

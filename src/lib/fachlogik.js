@@ -1,7 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { branchenListe } from "../../server/lib/branchen.mjs";
 import { kontiKennzahlen } from "../../server/lib/modul-kontimodelle.mjs";
-import { uid, n1, eur, zahl, n2, sgn, zweiterZeiten } from "./format.js";
+import { uid, n1, eur, zahl, n2, sgn, zweiterZeiten, istPlatzhalterName } from "./format.js";
 import { nachtAnteil, imDienst, einheitenImZeitraum, einheitAm, einheitDienst, nachtschwelle, zyklusLaenge, versatzTageVon, schichtfolgeAm, teilzeitImModell, ohneSchichtfolge, imSchichtdienstAm } from "../../server/lib/fachpruefung.mjs";
 import { azvTag, anspruchVorschlag, verteilungStattFolge } from "../../server/lib/arbeitszeitverteilung.mjs";
 import { anspruchImJahr } from "../../server/lib/urlaubsanspruch.mjs";
@@ -3262,11 +3262,14 @@ export function briefingText(sitz) {
    ========================================================================== */
 export function einrichtungsstand(m) {
   const aktivP = m.personen.filter((p) => imDienst(p, heute()));
-  const imDienstP = aktivP.filter((p) => p.imSchichtdienst !== false);
+  const schicht = aktivP.filter((p) => p.imSchichtdienst !== false);
+  const imDienstP = schicht.filter((p) => !istPlatzhalterName(p));
   const schritte = [
     { id: "personal", ziel: "personal", erledigt: imDienstP.length >= 2,
       titel: "Personal anlegen",
-      text: imDienstP.length === 0 ? "Noch niemand im Bestand — Liste einlesen oder einzeln anlegen"
+      text: imDienstP.length === 0
+        ? (schicht.length ? "Bisher nur Zugänge ohne Namen — Namen eintragen, Liste einlesen oder einzeln anlegen"
+          : "Noch niemand im Bestand — Liste einlesen oder einzeln anlegen")
         : `${imDienstP.length} Person${imDienstP.length === 1 ? "" : "en"} im Schichtdienst` },
     { id: "rollen", ziel: "personal", erledigt: aktivP.some((p) => ["planer", "subplaner"].includes(p.rolle)),
       titel: "Zugangsarten vergeben",

@@ -1,6 +1,6 @@
 /* WP-39: Aktionen aus dem Aktionsobjekt `akt` in src/App.jsx (AppInnen), Text unveraendert.
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
-import { uid, zweiterZeiten } from "../../lib/format.js";
+import { uid, zeitText } from "../../lib/format.js";
 import { darfSichBewerben } from "../../lib/offene-schichten.js";
 import { anBereichErlaubt, schutzSperre, abwesenheitAm, abwesenheitTagAufheben, bestaetigungVermerken, vorlauf } from "../../lib/fachlogik.js";
 import { baueMitteilung } from "../../lib/zustellung.js";
@@ -23,7 +23,7 @@ export function aktionenAusschreibung(k) {
         const da = m.dienstarten.find((x) => x.id === dienstId);
         const a = { id: uid("as"), datum, dienstId, hinweis: hinweis || "", status: "offen",
           erstellt: new Date().toISOString(),
-          durch: `${sitz.person.vorname} ${sitz.person.nachname}`,
+          durch: [sitz.person.vorname, sitz.person.nachname].filter(Boolean).join(" "),
           bewerbungen: [], vergebenAn: null };
         /* Nur die unterrichten, die sich tatsächlich bewerben dürfen —
            eine Mitteilung über einen Dienst, den man nicht nehmen kann,
@@ -35,7 +35,7 @@ export function aktionenAusschreibung(k) {
             p.id, a); return r.darf && !(r.hinweise || []).length && anBereichErlaubt(sitz, p); })
           .map((p) => baueMitteilung(m, p.id, "offeneSchicht",
             `Offene Schicht am ${fKurz(datum)}`,
-            `${da ? da.name : dienstId}${da ? ` · ${da.start}–${da.ende}${zweiterZeiten(da)}` : ""}${hinweis ? ` · ${hinweis}` : ""}`,
+            `${da ? da.name : dienstId}${da ? ` · ${zeitText(da)}` : ""}${hinweis ? ` · ${hinweis}` : ""}`,
             "offene")).filter(Boolean);
         melde(`Ausgeschrieben · ${nachr.length} Personen unterrichtet.`);
         return { ...m, ausschreibungen: [a, ...(m.ausschreibungen || [])].slice(0, 500),
@@ -90,7 +90,7 @@ export function aktionenAusschreibung(k) {
         const nachr = [
           baueMitteilung(m, personId, "planGeaendert",
             `Du hast die Schicht am ${fKurz(a.datum)}`,
-            `${da ? da.name : a.dienstId}${da ? ` · ${da.start}–${da.ende}${zweiterZeiten(da)}` : ""} — du bist eingeteilt.`,
+            `${da ? da.name : a.dienstId}${da ? ` · ${zeitText(da)}` : ""} — du bist eingeteilt.`,
             "meine", a.datum),
           ...abgelehnt.filter((b) => anBereichErlaubt(sitz, m.personen.find((x) => x.id === b.personId)))
             .map((b) => baueMitteilung(m, b.personId, "antragEntschieden",

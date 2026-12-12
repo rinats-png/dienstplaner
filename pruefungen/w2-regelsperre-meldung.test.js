@@ -95,7 +95,7 @@ describe("Oberfläche: Lage „regel“ statt „keinRecht“", () => {
     const html = renderToStaticMarkup(h(L.NichtGespeichert, { lage: { art: "regel", text }, melde: () => {}, aufGeloest: () => {} }));
     expect(html).toContain("Team → Nachweise");
     expect(html).toContain("Keine Bewachungsaufgabe");
-    expect(html).toContain(text);
+    expect(html).toContain(text.replace("2026-12-12", "12.12.2026"));
     expect(html).not.toContain("Plane die Einteilung so um");
   });
 });

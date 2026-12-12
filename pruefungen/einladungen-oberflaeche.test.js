@@ -57,7 +57,7 @@ describe("Eingehängt", () => {
   });
   it("main.jsx: auf der Anmeldeseite", async () => {
     const t = await readFile(new URL("../src/main.jsx", import.meta.url), "utf8");
-    expect(t).toContain("<EinladungEinstieg F={C} />");
+    expect(t).toContain("<EinladungEinstieg F={C} onAnmelden={zurAnmeldung} />");
   });
   it("speicher.js: beide Wege gehen an die Serverpfade", async () => {
     const t = await readFile(new URL("../src/speicher.js", import.meta.url), "utf8");
