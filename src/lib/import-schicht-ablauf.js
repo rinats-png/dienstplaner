@@ -14,6 +14,8 @@
    Keine Personendaten: Der Server liefert Modelle nur als Nummer und Zuordnungen nur als Zeilennummer.
    ========================================================================== */
 
+import { uebernahmeOffen, fehlerText } from "./import-ablauf.js";
+
 export const SCHICHT_AKTIONEN = Object.freeze(["uebernehmen", "ueberspringen", "klaeren"]);
 export const SCHICHT_AKTION_TEXT = Object.freeze({
   uebernehmen: "Übernehmen",
@@ -71,7 +73,8 @@ export function zeitraumFehler(von, bis) {
  */
 export function erzeugeSchichtAblauf(s, { heute = heuteLokal } = {}) {
   const start = () => { const von = plusTage(heute(), 1); return { schritt: "wahl", laeuft: false, fehler: null, vorgang: null, analyse: null,
-    von, bis: plusTage(von, 27), modelle: {}, entscheidungen: {}, vorschau: null, bestaetigt: false, ergebnis: null }; };
+    von, bis: plusTage(von, 27), modelle: {}, entscheidungen: {}, vorschau: null, bestaetigt: false, ergebnis: null,
+    uebernimmt: false, ausgangOffen: false }; };
   let z = start();
   const hoerer = new Set();
   const setze = (neu) => { z = { ...z, ...neu }; for (const h of hoerer) h(z); };
@@ -85,7 +88,7 @@ export function erzeugeSchichtAblauf(s, { heute = heuteLokal } = {}) {
     if (!r.ok) { setze({ fehler: r.fehler, bestaetigt: false, ...(r.status === 404 ? { schritt: "wahl", vorgang: null } : {}) }); return; }
     setze({ schritt: "vorschau", vorschau: r.daten, modelle, entscheidungen, bestaetigt: false });
   };
-  return {
+  const ablauf = {
     zustand: () => z,
     abonnieren: (h) => { hoerer.add(h); return () => hoerer.delete(h); },
     hochladen: (datei) => laufen(async () => {
@@ -118,10 +121,27 @@ export function erzeugeSchichtAblauf(s, { heute = heuteLokal } = {}) {
     uebernehmen: () => laufen(async () => {
       const v = z.vorschau;
       if (!v || !v.bereit || !z.bestaetigt || typeof v.bestaetigung !== "string") return;
-      const r = await s.uebernahme({ vorgang: z.vorgang, bestaetigung: v.bestaetigung });
-      if (!r.ok) { setze({ fehler: r.fehler, bestaetigt: false }); return; }
-      setze({ schritt: "fertig", ergebnis: r.daten.zaehler || {}, vorschau: null, analyse: null });
+      setze({ uebernimmt: true });
+      let r;
+      try { r = await s.uebernahme({ vorgang: z.vorgang, bestaetigung: v.bestaetigung }); }
+      finally { setze({ uebernimmt: false }); }
+      /* Antwort verloren: Vorschau und Häkchen bleiben, der erneute Versuch nennt das Ergebnis. */
+      if (r.ok ? !r.daten.zaehler : uebernahmeOffen(r)) { setze({ fehler: fehlerText({ code: "UEBERNAHME_OFFEN" }), ausgangOffen: true }); return; }
+      if (!r.ok && r.code === "BEREITS_UEBERNOMMEN" && r.mehr?.ergebnis?.zaehler) r = { ok: true, daten: r.mehr.ergebnis };
+      if (!r.ok) {
+        setze({ fehler: r.fehler, bestaetigt: false, ...(r.code === "VORSCHAU_VERALTET" ? { schritt: "zeitraum", vorschau: null } : {}) });
+        return;
+      }
+      setze({ schritt: "fertig", ausgangOffen: false, ergebnis: r.daten.zaehler || {}, vorschau: null, analyse: null });
     }),
     verwerfen: () => { const v = z.vorgang; if (v && z.schritt !== "fertig") void s.verwerfen({ vorgang: v }); z = start(); for (const h of hoerer) h(z); },
+    /** Blatt schließen, wie im Personalimport (import-ablauf.js, beenden). */
+    beenden: () => {
+      if (z.uebernimmt) return { zu: false, neuLaden: false };
+      const neuLaden = z.schritt === "fertig" || z.ausgangOffen;
+      ablauf.verwerfen();
+      return { zu: true, neuLaden };
+    },
   };
+  return ablauf;
 }

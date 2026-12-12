@@ -47,6 +47,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
      Zugang (rolle aus dem Zugangscode), nicht die Rolle der Person im Plan. */
   const serverRolle = (SP.zugangsdaten() || {}).rolle || null;
   const [sicherungsRunde, setSicherungsRunde] = useState(0);
+  const [sichert, setSichert] = useState(false);
   /* Eine schlichte Rückmeldung am oberen Rand — die Anwendung hat dafür
      keinen eigenen Baustein, und für zwei Zeilen lohnt keiner. */
   const Hinweis = ({ children }) => <div role="status" className="toast">{children}</div>;
@@ -371,8 +372,10 @@ export function Einstellungen({ sitz, akt, gehZu }) {
           </Zeile>}
           <Zeile titel="Sicherung anlegen"
             text="Legt eine Kopie des heutigen Standes an. Zurückspielen kann die Leitung unten unter „Sicherungen“.">
-            <Btn size="sm" onClick={async () => { if (await akt.sicherungAnlegen()) melde("Sicherung angelegt."); setSicherungsRunde((n) => n + 1); }}>
-              Jetzt sichern</Btn>
+            <Btn size="sm" disabled={sichert} onClick={async () => { setSichert(true);
+              try { if (await akt.sicherungAnlegen()) melde("Sicherung angelegt."); } finally { setSichert(false); }
+              setSicherungsRunde((n) => n + 1); }}>
+              {sichert ? "Wird gesichert …" : "Jetzt sichern"}</Btn>
           </Zeile>
         </Card>)}
 

@@ -13,7 +13,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Card, CardHead, Btn, Sel, Inp, Field, Pill, Kpi, KpiRow } from "../ui/bausteine.jsx";
 import { Sheet } from "../ui/leisten.jsx";
-import { IMPORT_ACCEPT } from "./import-datei.jsx";
+import { IMPORT_ACCEPT, ImportFuss } from "./import-datei.jsx";
 import { erzeugeSchichtAblauf, SCHICHT_AKTION_TEXT, konfliktText, befundeText, zeitraumFehler } from "../lib/import-schicht-ablauf.js";
 
 function Meldung({ z }) {
@@ -152,10 +152,10 @@ export function ImportSchicht({ schnittstelle, onClose, nachUebernahme }) {
   const a = useMemo(() => erzeugeSchichtAblauf(schnittstelle), [schnittstelle]);
   const [z, setZ] = useState(a.zustand());
   useEffect(() => a.abonnieren(setZ), [a]);
-  const schliessen = () => { a.verwerfen(); onClose(); };
+  const schliessen = () => { const r = a.beenden(); if (!r.zu) return; onClose(); if (r.neuLaden && nachUebernahme) nachUebernahme(); };
   return (
     <Sheet open onClose={schliessen} titel="Schichtmodelle aus Datei importieren" width={900}>
       <ImportSchichtAnsicht z={z} a={a} onClose={onClose} nachUebernahme={nachUebernahme} />
-      {z.schritt !== "fertig" && <p><Btn kind="quiet" onClick={schliessen}>Abbrechen</Btn></p>}
+      <ImportFuss z={z} onSchliessen={schliessen} />
     </Sheet>);
 }
