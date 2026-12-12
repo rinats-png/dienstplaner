@@ -21,6 +21,10 @@ import { ROLLENBEZEICHNUNG } from "../lib/rollen.js";
 const ART = { ohnePerson: "ohne Person", platzhalter: "Platzhalterperson" };
 const BR_ART = { einheit: "Einheit", alle: "Alle Einheiten", keine: "nicht festgelegt", unbekannt: "unbekannte Einheit", mehrdeutig: "mehrdeutig (Einheit „ALLE“)" };
 
+/* `Card` hat keinen Innenabstand: Die Texte der Vertretungskarten rücken hier vom Rand ab; die Tabellen bringen ihren
+   eigenen Zellenabstand mit und bleiben randbündig. */
+const Rand = ({ children }) => <div style={{ padding: "0 var(--pad-x)" }}>{children}</div>;
+
 /* W198 (F32): Geltungsbereich der Betriebsratscodes ohne Person — nur, wenn der Server `brGeltung` liefert
    (CENTRIC_BR_GELTUNG_SERVER). Die Leitung wählt je Code eine Einheit oder „Alle Einheiten“; der Server prüft und protokolliert. */
 function BrGeltung({ br, api, nachher }) {
@@ -39,9 +43,9 @@ function BrGeltung({ br, api, nachher }) {
   return (
     <Card data-br-geltung>
       <CardHead right={<Lab>{br.offen ? `${br.offen} offen` : "alle festgelegt"}</Lab>}>Betriebsratszugänge ohne Person</CardHead>
-      <p className="leise">
+      <Rand><p className="leise">
         Ein Betriebsratszugang ohne Person sieht Einzelpersonendaten nur für den eingeräumten Geltungsbereich: eine Einheit
-        oder alle Einheiten. Ohne Festlegung sieht er keine. Die Änderung gilt ab der nächsten Anmeldung.</p>
+        oder alle Einheiten. Ohne Festlegung sieht er keine. Die Änderung gilt ab der nächsten Anmeldung.</p></Rand>
       <table className="raster">
         <thead><tr><th>Kennung</th><th>Geltungsbereich</th><th>Seit</th><th /></tr></thead>
         <tbody>
@@ -61,7 +65,7 @@ function BrGeltung({ br, api, nachher }) {
             </tr>))}
         </tbody>
       </table>
-      {fehler && <p role="alert" className="leise">{fehler}</p>}
+      {fehler && <Rand><p role="alert" className="leise">{fehler}</p></Rand>}
     </Card>);
 }
 
@@ -93,10 +97,10 @@ function BrVorbereitung({ v, einheiten, api, nachher }) {
   return (
     <Card data-br-vorbereitung>
       <CardHead right={<Lab>{v.offen ? `${v.offen} offen` : "nichts offen"}</Lab>}>Zuständigkeiten der Vertretung vorbereiten</CardHead>
-      <p className="leise">
+      <Rand><p className="leise">
         Hier legst du vorab fest, für welche Einheit ein Betriebsratszugang ohne Person zuständig sein soll. Die Vorbereitung
         ändert heute weder Rechte noch Sicht. Wirken kann sie erst, wenn die Begrenzung gesondert freigegeben und die Festlegung
-        ausdrücklich übernommen wird. Zum Speichern muss die Anmeldung frisch sein.</p>
+        ausdrücklich übernommen wird. Zum Speichern muss die Anmeldung frisch sein.</p></Rand>
       <table className="raster raster-stapel" aria-label="Betriebsratszugänge ohne Person">
         <thead><tr><th scope="col">Kennung</th><th scope="col">Heute eingeräumt</th><th scope="col">Vorbereitet</th><th scope="col">Ändern</th></tr></thead>
         <tbody>
@@ -128,11 +132,13 @@ function BrVorbereitung({ v, einheiten, api, nachher }) {
           })}
         </tbody>
       </table>
-      {unklarePersonen > 0 && <p className="leise">
-        Personengebundene Betriebsratszugänge ohne eindeutige Einheit der Person: {unklarePersonen}. Für sie wird hier nichts
-        festgelegt; die Einheit steht an der Person.</p>}
-      <p role="status" className="leise">{meldung}</p>
-      {fehler && <p role="alert" className="leise">{fehler}</p>}
+      <Rand>
+        {unklarePersonen > 0 && <p className="leise">
+          Personengebundene Betriebsratszugänge ohne eindeutige Einheit der Person: {unklarePersonen}. Für sie wird hier nichts
+          festgelegt; die Einheit steht an der Person.</p>}
+        <p role="status" className="leise">{meldung}</p>
+        {fehler && <p role="alert" className="leise">{fehler}</p>}
+      </Rand>
     </Card>);
 }
 
@@ -172,11 +178,13 @@ export function VertretungBenennungen({ api = SP, vorgabe = null }) {
   return (
     <Card data-vertretung-liste>
       <CardHead right={<Lab>{liste ? `${liste.length} benannt` : "…"}</Lab>}>Benennungen der Vertretung</CardHead>
-      <p className="leise">
-        Hier siehst du, welche Vertretungen für deinen Betrieb benannt wurden und wie weit sie sind. Die Liste ist nur zum Lesen;
-        sie zeigt weder Zugangscodes noch Personen. Ein Widerspruch ohne Kennung trifft alle Benennungen des Betriebs.</p>
-      {!liste && !fehler && <p role="status" className="leise">Wird geladen …</p>}
-      {liste && !liste.length && <p className="leise">Für diesen Betrieb ist keine Vertretung benannt.</p>}
+      <Rand>
+        <p className="leise">
+          Hier siehst du, welche Vertretungen für deinen Betrieb benannt wurden und wie weit sie sind. Die Liste ist nur zum Lesen;
+          sie zeigt weder Zugangscodes noch Personen. Ein Widerspruch ohne Kennung trifft alle Benennungen des Betriebs.</p>
+        {!liste && !fehler && <p role="status" className="leise">Wird geladen …</p>}
+        {liste && !liste.length && <p className="leise">Für diesen Betrieb ist keine Vertretung benannt.</p>}
+      </Rand>
       {liste && liste.length > 0 && (
         <table className="raster raster-stapel" aria-label="Benennungen der Vertretung">
           <thead><tr><th scope="col">Kennung</th><th scope="col">Stand</th><th scope="col">Benannt</th><th scope="col">Frühestens wirksam</th><th scope="col">Widersprochen</th></tr></thead>
@@ -194,7 +202,7 @@ export function VertretungBenennungen({ api = SP, vorgabe = null }) {
             })}
           </tbody>
         </table>)}
-      {fehler && <p role="alert" className="leise">{fehler}</p>}
+      {fehler && <Rand><p role="alert" className="leise">{fehler}</p></Rand>}
     </Card>);
 }
 
