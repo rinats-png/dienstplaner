@@ -23,6 +23,7 @@ import * as W from "../werkzeug/pilot-seeds.mjs";
 import { pruefeGestalt, personenFehler } from "../server/lib/gestalt.mjs";
 import { pruefeObjekte, pruefePostenPlan } from "../server/lib/modul-posten.mjs";
 import { rechnen } from "../server/lib/engine/rechenkern.mjs";
+import { pruefen } from "../server/lib/engine/befunde.mjs";
 import { antragEntscheiden } from "../server/lib/korrekturworkflow.mjs";
 import { offenePunkte } from "../server/lib/monatsabschluss.mjs";
 import { modulAktiv } from "../server/lib/branchenmodule.mjs";
@@ -218,6 +219,12 @@ describe("S7 Rechenkern über den Seeds", () => {
     expect(kz(r, "plan.stunden")).toBeGreaterThan(0);
     /* Die gewollten Ausgangslagen der Szenarien erscheinen als Befund (nicht verborgen). */
     expect(kz(r, "plan.unterbesetzt")).toBeGreaterThanOrEqual(1);
+  });
+  it("SD-S: § 34a ist wie bei jedem neuen Sicherheitsbetrieb wirksam; ohne Nachweis eingeteilt ist nur MA-S12 (PS-S-02)", () => {
+    const m = S();
+    expect(m.einstellungen.s34a.aktiv).toBe(true);
+    const ohne = pruefen(m, START, tagPlus(START, 27)).filter((b) => b.art === "sperre" && String(b.ref).endsWith("|s34a"));
+    expect(ohne.map((b) => `${b.personId}|${b.datum}`)).toEqual([`MA-S12|${tagPlus(START, 1)}`]);
   });
   it("keine Ruhezeitverletzung im Plan (11 h), Springer-Szenario ausgenommen nur dort, wo es bewusst gesetzt ist", () => {
     for (const bau of [P, S]) {
