@@ -229,6 +229,10 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (WP-I16, P2-8 Variante A; nur genau true)"
     },
+    "CENTRIC_ZUGANG_ZWEITE_LEITUNG": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (Altregister I.10: neue Einladung nach früherem Zugang mit zweitem Faktor nur mit Zustimmung einer weiteren Leitung, falls es eine gibt; nur genau true; Betreiberentscheidung und Oberfläche nötig)"
+    },
     "CENTRIC_EINLADUNG_NACHWEIS_OHNE_GESAMT": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (ABN-A2-Folge, R-A2-1R: Nachweisversuche beim Ausstellen einer Einladung ohne installationsweite Gesamtgrenze, Rateschutz je Raum bleibt; nur genau true; Betreiberentscheidung nötig)"

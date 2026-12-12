@@ -85,7 +85,9 @@ import { heuteBerlin } from "./zeiterfassung.mjs";
 import { betriebFuerNeuenCode, stelleDerKennung, codeBindung } from "./erstbefuellung.mjs";
 import { bindungEntwertet } from "./betriebsfolge.mjs";
 import { unterRaumsperre } from "./raumsperre.mjs";
-import { rollenPflicht, rollenFaktorFrisch, rollenFaktorEingerichtet } from "./betreiber-zweifaktor.mjs";
+import { rollenPflicht, rollenFaktorFrisch, rollenFaktorEingerichtet, rollenZweifaktorId } from "./betreiber-zweifaktor.mjs";
+import { zweifaktorStand } from "./zweifaktor.mjs";
+import { zugangZweiteLeitungAn } from "./schalter.mjs";
 import { accountLesenPerId } from "./accounts.mjs";
 import { passwortPruefen } from "./passwoerter.mjs";
 import { passwortAbgeloestImBuch } from "./kontowiderrufbuch.mjs";
@@ -175,6 +177,63 @@ function kontoDerPerson(k, raum, bestand, mandantId, person) {
 export async function aktiverZugangVorhanden(store, { raum, bestand, mandantId, person }) {
   const konten = await alleKontenStreng(store);
   return Object.values(konten).some((k) => kontoDerPerson(k, raum, bestand, mandantId, person) && !k.gesperrt);
+}
+
+/* --------------------------------------------------------------------------
+   ZWEITE LEITUNG BEIM NEUEN ZUGANG (I.10, Schalter CENTRIC_ZUGANG_ZWEITE_LEITUNG, Vorgabe aus)
+
+   Hatte eine Person schon einen Zugang mit zweitem Faktor, ersetzt eine neue Einladung auch diesen Faktor. Mit dem
+   Schalter braucht sie dann den Zugangscode und einen frischen Code aus der App einer WEITEREN Leitung des Betriebs
+   (nicht die ausstellende, nicht die Zielperson). „Weitere Leitung" heißt: in der Personalliste aktiv und mit einem —
+   auch inzwischen gesperrten — Zugang mit zweitem Faktor, damit vorheriges Sperren die Bedingung nicht aufhebt. Gibt es
+   keine, bleibt der bisherige Weg. Lesefehler bei Konten und Faktoren werden weitergereicht (fail-closed).
+   -------------------------------------------------------------------------- */
+
+/** Alle Zugänge (auch gesperrte) mit eingerichtetem zweitem Faktor: Schlüssel → Konto. */
+async function zugaengeMitFaktor(store, konten, passt) {
+  const aus = new Map();
+  for (const [schl, k] of Object.entries(konten)) {
+    if (!passt(k)) continue;
+    if (k.zweiterFaktor === true || (await zweifaktorStand(store, rollenZweifaktorId(schl))).aktiv) aus.set(schl, k);
+  }
+  return aus;
+}
+
+/**
+ * @returns {Promise<{noetig: false}|{noetig: true, erfuellt: boolean}>}
+ */
+async function zweiteLeitungPruefen(store, { sitzung: s, bestand, m, ziel, zweite, k, jetzt }) {
+  const konten = await alleKontenStreng(store);
+  const dieser = (person) => (x) => kontoDerPerson(x, ziel.raum, bestand, m.id, person);
+  let zielHatte = (await zugaengeMitFaktor(store, konten, dieser(ziel.person))).size > 0;
+  if (!zielHatte) {
+    for (const mi of await mitgliedschaftenDesRaums(store, ziel.raum, { nurAktive: false })) {
+      if (!mi || mi.mandantId !== m.id || String(mi.person || "") !== ziel.person) continue;
+      if (await kontoFaktorAktiv(store, String(mi.accountId))) { zielHatte = true; break; }
+    }
+  }
+  if (!zielHatte) return { noetig: false };
+
+  const eigene = s.person === null || s.person === undefined || s.person === "" ? null : String(s.person);
+  const tag = heuteBerlin(new Date(jetzt()));
+  /* Dieselbe Personalnummer ist dieselbe Person, auch unter zweiter Kennung. */
+  const nummer = (id) => String(aktivePerson(m, id, tag)?.personalnummer || "").trim();
+  const gesperrteNummern = new Set([ziel.person, eigene].filter(Boolean).map(nummer).filter(Boolean));
+  const weitere = (person) => person !== ziel.person && person !== eigene
+    && aktivePerson(m, person, tag)?.rolle === "leitung" && !gesperrteNummern.has(nummer(person));
+  const leitungen = await zugaengeMitFaktor(store, konten, (x) => !!x && x.rolle === "leitung"
+    && x.person !== null && x.person !== undefined && weitere(String(x.person))
+    && kontoDerPerson(x, ziel.raum, bestand, m.id, x.person));
+  if (!leitungen.size) return { noetig: false };
+
+  const z = zweite && typeof zweite === "object" ? /** @type {any} */ (zweite) : {};
+  const code = typeof z.zugangscode === "string" ? z.zugangscode.trim() : "";
+  /* Ohne eigene Person lässt sich nicht zeigen, dass die zweite Leitung jemand anderes ist. */
+  if (!eigene || !code) return { noetig: true, erfuellt: false };
+  const schl = [ablageSchluessel(code), altHash(code)].find((h) => leitungen.has(h));
+  if (!schl || schl === s.konto || leitungen.get(schl).gesperrt) return { noetig: true, erfuellt: false };
+  const f = await rollenFaktorFrisch({ store, k, sitzung: { konto: schl }, code: z.zweifaktor });
+  return { noetig: true, erfuellt: f.ok === true };
 }
 
 /* --------------------------------------------------------------------------
@@ -466,12 +525,14 @@ function jeKonto(accountId, arbeit) {
  * Die frische Bestätigung (B1) prüft der Endpunkt vorher (frischeBestaetigung).
  *
  * @param {object} store  Ablage „centric"
- * @param {{sitzung: any, bestand: any, personId: unknown, rolle?: unknown, jetzt?: () => number}} o
+ * @param {{sitzung: any, bestand: any, personId: unknown, rolle?: unknown, zweiteLeitung?: unknown, k?: string,
+ *   jetzt?: () => number}} o
  * @returns {Promise<{ok: true, id: string, einladung: string, bis: number, ausgestellt: string,
- *   person: {id: string, name: string}, rolle: string}
- *   | {ok: false, status: number, fehler: string, grund: string}>}
+ *   person: {id: string, name: string}, rolle: string, zweiteLeitung: boolean}
+ *   | {ok: false, status: number, fehler: string, grund: string, zweiteLeitung?: string}>}
  */
-export async function einladungAusstellen(store, { sitzung: s, bestand, personId, rolle, jetzt = Date.now }) {
+export async function einladungAusstellen(store, { sitzung: s, bestand, personId, rolle, zweiteLeitung, k = "",
+  jetzt = Date.now }) {
   const v = leitungPruefen(s, bestand);
   if (!v.ok) return /** @type {Nein} */ (v);
   const { m, vergeber } = v;
@@ -500,6 +561,18 @@ export async function einladungAusstellen(store, { sitzung: s, bestand, personId
           + "für einen neuen bitte den alten zuerst sperren.", "zugang vorhanden");
     } catch { return nein(503, NICHT_LESBAR, "konten nicht lesbar"); }
 
+    let bestaetigtZweit = false;
+    if (zugangZweiteLeitungAn()) {
+      let z;
+      try { z = await zweiteLeitungPruefen(store, { sitzung: s, bestand, m, ziel, zweite: zweiteLeitung, k, jetzt }); }
+      catch { return nein(503, NICHT_LESBAR, "zweite leitung nicht prüfbar"); }
+      if (z.noetig && !z.erfuellt)
+        return { ...nein(403, "Diese Person hatte schon einen Zugang mit zweitem Faktor. Für einen neuen muss eine weitere "
+          + "Leitung mit ihrem Zugangscode und einem frischen Code aus der App zustimmen.", "zweite leitung fehlt"),
+          zweiteLeitung: "erforderlich" };
+      bestaetigtZweit = z.noetig;
+    }
+
     const am = new Date(jetzt()).toISOString();
     try {
       /* Ältere offene Einladungen dieser Person werden widerrufen (Grund „ersetzt"). Zusätzlich entwertet die
@@ -522,7 +595,7 @@ export async function einladungAusstellen(store, { sitzung: s, bestand, personId
         mandantId: ziel.mandantId, betrieb: ziel.betrieb, person: ziel.person, rolle: p.rolle,
         von: s.person ?? null, ausgestellt: am, bis, nr, tokenSchluessel: schluessel });
       return { ok: true, id, einladung: token, bis, ausgestellt: am,
-        person: { id: ziel.person, name: personName(p) }, rolle: p.rolle };
+        person: { id: ziel.person, name: personName(p) }, rolle: p.rolle, zweiteLeitung: bestaetigtZweit };
     } catch { return nein(503, NICHT_LESBAR, "ablage beim ausstellen"); }
   });
 }

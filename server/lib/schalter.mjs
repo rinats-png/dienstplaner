@@ -101,6 +101,11 @@ export const leitstandHinweiseAn = () => process.env.CENTRIC_LEITSTAND_HINWEISE 
    -------------------------------------------------------------------------- */
 export const einladungNachweisOhneGesamt = () => process.env.CENTRIC_EINLADUNG_NACHWEIS_OHNE_GESAMT === "true";
 
+/* I.10: Neuer Zugang (Einladung) für eine Person, deren früherer Zugang einen zweiten Faktor hatte, braucht den
+   Zugangscode und frischen Code aus der App einer weiteren Leitung (lib/einladungen.mjs). Nur genau `true` (Vorgabe AUS:
+   Einladung wie bisher). Vor dem Einschalten: Betreiberentscheidung und Eingabefelder in der Oberfläche. */
+export const zugangZweiteLeitungAn = () => process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG === "true";
+
 /* --------------------------------------------------------------------------
    BETRIEBSRAT-PAUSE DER INTELLIGENCE (WP-I16, Betreiberentscheidung P2-8 Variante A) — Vorgabe AUS
 

@@ -145,7 +145,9 @@ export default async (req) => {
         const best = rumpf.bestaetigung && typeof rumpf.bestaetigung === "object" ? rumpf.bestaetigung : {};
         /* Streng: Jede nicht leere Zeichenkette gilt als Nachweis und zählt als Versuch (aus PR #277). */
         const mitNachweis = ["zweifaktor", "zugangscode", "passwort"]
-          .some((x) => typeof best[x] === "string" && best[x] !== "");
+          .some((x) => typeof best[x] === "string" && best[x] !== "")
+          /* Auch der Zugangscode einer zweiten Leitung wird verglichen und zählt als Versuch. */
+          || typeof rumpf.zweiteLeitung?.zugangscode === "string";
         let bn = null;
         if (mitNachweis) {
           /* ABN-A2-Folge (R-A2-1R): hinter dem Schalter zählt der Nachweis nur je Raum, nicht installationsweit. */
@@ -189,13 +191,14 @@ export default async (req) => {
               + "und ihrem Passwort, den zweiten Faktor am Konto ein. Persönlich übergeben, nicht per E-Mail." });
         }
         const e = await einladungAusstellen(ablage, { sitzung: s, bestand,
-          personId: rumpf.personId, rolle: rumpf.rolle });
+          personId: rumpf.personId, rolle: rumpf.rolle, zweiteLeitung: rumpf.zweiteLeitung, k });
         if (!e.ok) {
           await protokoll("einladung", k, "abgewiesen", e.grund, wer);
-          return antwort({ fehler: e.fehler }, e.status);
+          return antwort({ fehler: e.fehler, ...("zweiteLeitung" in e ? { zweiteLeitung: e.zweiteLeitung } : {}) }, e.status);
         }
         /* Im Protokoll nur die Kennung der Einladung, keine Angaben zur eingeladenen Person. */
-        await protokoll("einladung", k, "erfolg", `ausgestellt (${e.rolle}) · ${e.id}`, wer);
+        await protokoll("einladung", k, "erfolg",
+          `ausgestellt (${e.rolle}) · ${e.id}${e.zweiteLeitung ? " · zweite Leitung" : ""}`, wer);
         return antwort({ ok: true, id: e.id, einladung: e.einladung, bis: e.bis, ausgestellt: e.ausgestellt,
           person: e.person, rolle: e.rolle });
       }
