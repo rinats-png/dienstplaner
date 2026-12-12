@@ -430,3 +430,13 @@ Inhalt: Der Server prüft Selbsteinträge in der Selbstplanung selbst; Karte „
 
 Sicherung vor dem Wechsel mit Wiederherstellungsprobe, Probe neu → alt → neu, Betriebskontrolle healthy, 200/200/200, API ohne Anmeldung 401.
 Inhalt: Arbeitszeitverteilung je Person (Gutschrift bei Urlaub und Krank ohne Schichtfolge, Kennzeichnung ungeklärter Fälle); Urlaubsanspruch als Vorschlag nach Arbeitstagen, Verbrauch nur an Arbeitstagen; gespeicherte Ansprüche und abgeschlossene Monate unverändert.
+
+## REL-APP-4al – Auslieferung 12.12.2026 14:14 UTC
+| Feld | Wert |
+|---|---|
+| Commit | `9aea7009be048df85844691bac4fbac8a4c8d284` |
+| Image-ID (Digest) | `sha256:77f5c8e434237aa8f512812cd9fb260b44903d13753a12b38768efb56efc61f7` |
+| Rückweg | `centric-dp:b88843e9` (`sha256:1984266e…`), Rückwegsatz `.vor-20261212T141331Z` |
+
+Sicherung vor dem Wechsel mit Wiederherstellungsprobe (1911 gleich, 0 abweichend), Probe neu → alt → neu, Betriebskontrolle healthy, 200/200/200, API ohne Anmeldung 401. Vorab: 496 Testdateien in drei Teilen grün.
+Inhalt: § 34a GewO – neue Sicherheits- und Leitstellenbetriebe prüfen Bewachungsaufgaben verbindlich; Pflege der Nachweise unter Team → Nachweise; Bestandsbetriebe zuerst mit Bestandsprüfung und bewusster Aktivierung; Schichtfolge nach Erfassen der Nachweise erst ab diesem Tag.
