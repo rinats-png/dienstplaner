@@ -344,3 +344,14 @@ Inhalt: Offene Apps behalten beim Update den Offline-Plan und bleiben während d
 
 Sicherung vor dem Wechsel: Snapshot `503d0381…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401. Brotli live: Hauptskript 599.535 B (`br`) statt 821.990 B (`zstd`).
 Inhalt: Brotli-Auslieferung; veraltete Entscheidungen (Tausch, Vergabe, Wunsch) werden mit Grund abgelehnt; Fokusführung der Dialoge und Tastenkürzel; Telefondarstellung der Leitung; zweiter Abschnitt über Mitternacht; Hilfetexte berichtigt; unerwartete Anfragerümpfe werden mit 400 beantwortet.
+
+## REL-APP-4ad – Auslieferung 12.12.2026 11:52 UTC
+| Feld | Wert |
+|---|---|
+| Commit | `77cee3f291121b269a7fbd0071143a112b59520c` |
+| Image-ID (Digest) | `sha256:36a53c4c8cfa1515d1dc6c0b9ac19da4440712480a48f9c5642fdfc1d7505dee` |
+| Skript sha256 | `d746ecf30410b03d79a8316d8c36b662eeb8811ca0b8f344ec9ea3cc9c417fa3` |
+| Rückweg | `centric-dp:3f667690` (`sha256:0694c286…`), Rückwegsatz `.vor-20261212T115202Z` |
+
+Sicherung vor dem Wechsel: Snapshot `d469f0a7…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Ungelesene Mitteilungen werden nicht mehr verdrängt oder verborgen; keine Krankmeldung an Ausgeschiedene; stumme Aktionen melden ihr Ergebnis; zweiter Dienstabschnitt in Mitteilungen und Listen; Rückfrage „Eingaben verwerfen?“.
