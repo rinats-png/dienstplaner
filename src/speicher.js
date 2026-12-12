@@ -386,6 +386,14 @@ export async function pushGeraetAuffrischen() {
 }
 
 export function abmelden(still = false) {
+  /* „Abmelden" heißt auch: vom Konto (E-Mail und Passwort) abmelden — sonst steht an einem geteilten Gerät der
+     Arbeitsbereich ohne Passwort wieder offen. Ohne Kontositzung tut der Server nichts. Nicht beim stillen Sitzungsende. */
+  if (!still) {
+    try {
+      fetch("/api/account/abmelden", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: "{}", keepalive: true })
+        .catch(() => {});
+    } catch { /* ohne Netz: die Kontositzung läuft nach ihrer Ruhezeit ab */ }
+  }
   if (!still && token) {
     /* Synchron gestartet (M1): kein await vor fetch — ein sofortiges Neuladen
        bricht die Anfrage dank keepalive nicht ab. */
