@@ -1500,3 +1500,45 @@ jetzt das neue Verhalten (die Stammdatenänderung der Leitung bleibt).
 **Weiter offen vor einer Aktivierung (unverändert aus 7.11):** Staging-Messung auf der Zielmaschine; `ablage-pruefen` auf einer
 Sicherungskopie; festgelegter Betriebsumfang (Optionen A–C); Einschalten selbst (Betreiberfreigabe); Epochenwechsel/`NEU_LADEN` im
 Browser nur gestellt (`teilkonflikt.spec.mjs`), echt nur in `wp48-speicherkern`/`wp48-teilweg`.
+
+### 7.13 WP-48.8 GET-Fenster, Server-Teil (Branch `fertig/wp48-1212`, Basis `rel4/kandidat-1112`)
+
+Stand 2026-12-12. Prüfung des Ist-Stands: Der GET-Weg lieferte bis hierher immer den vollen Bestand (Registerzeile „48.8 offen“ stimmte);
+es gab weder `von`/`bis` noch einen Monatspfad. Umgesetzt ist der **Server-Teil** hinter dem neuen Schalter `CENTRIC_BESTAND_FENSTER`
+(`bestandFensterAn()` in `server/lib/schalter.mjs`, Vorgabe **aus**, nur genau `true`). Nichts eingeschaltet; Betreiberentscheidung P1-7 (d)
+„GET-Fenster später“ und 6.3 bleiben unberührt (nur vorbereitet, nicht aktiviert).
+
+**Verhalten mit Schalter an** (`server/lib/lesefenster.mjs`, Einhängung in `server/funktionen/daten.mjs` im GET-Zweig):
+- `GET /api/bestand?von=JJJJ-MM&bis=JJJJ-MM`: Die Sicht der Rolle (`bestandFuerAntwort`, Rechte und Mandantentrennung unverändert) wird in den
+  Monatsfeldern (`MONATSFELDER`) auf die Monate von…bis (einschließlich) zugeschnitten; Schlüssel ohne erkennbaren Monat bleiben. Der Kern,
+  `rolle`, `schreiben` usw. sind unverändert, `teile.versionen` trägt die Versionen **aller** Segmente (das Schreiben braucht von Zellen außerhalb nichts),
+  dazu `fenster: {von, bis}`.
+- Das Fenster gilt nur, wenn die Antwort `teile` trägt (Teilweg an, Rolle des Teilwegs, Epoche vorhanden). Sonst (Betreiber, Rollen ohne
+  Schreibumfang, `CENTRIC_TEILSPEICHERUNG` aus) bleibt es beim vollen Bestand ohne `fenster`, mit gültigem ETag.
+- **Fail-closed für den Voll-PUT:** Der ETag einer Fensterantwort ist `<Stand>-fenster`. Der Voll-PUT akzeptiert nur Ziffern (`etagGueltig`) und antwortet
+  409 mit dem aktuellen Stand, ohne zu schreiben. Ein Voll-PUT auf Grundlage eines Ausschnitts kann so keine Monate verlieren. Der Teil-PUT braucht keinen ETag.
+- Ungültige, halbe, doppelte, verkehrte oder zu große (> 120 Monate) Angaben: 422 `FENSTER_UNGUELTIG`, nie ein stiller Vollabruf.
+- `GET /api/bestand/monat/JJJJ-MM`: die Einträge des Monats aus der Sicht der Rolle (Felder `abweichungen`, `erfassung`, `einstempeln`, …) und die Version
+  des Segments `<betrieb>::<monat>` (dieselbe wie im vollen GET), dazu `epoche`. Für Rollen ohne Teilweg und ohne Teilspeicherung 404 `FENSTER_NICHT_VERFUEGBAR`,
+  ungültiger Monat 404 wie jeder unbekannte Pfad. Dieselben Lesebremsen wie `GET /api/bestand` (je Person, je Raum).
+- Nur lesend: Kein Pfad schreibt (Stand, Scherben und Bestand unverändert, in den Tests geprüft).
+
+**Schalter aus (Vorgabe) = bisheriges Ergebnis:** `von`/`bis` werden nicht einmal gelesen; `/api/bestand/monat/…` passt nie und endet in „Unbekannter Pfad.“ (404).
+`pruefungen/wp48-8-lesefenster.test.js` vergleicht bei Wert fehlt/`false`/`1`/`TRUE`/`yes`/` true`/`true ` für Leitung, Beschäftigte und Betreiber Status, Kopfzeilen und
+jedes Byte der Antwort mit und ohne Parameter (auch mit kaputten Parametern) und bei Schalter an ohne Parameter gegen Schalter aus für alle Rollen.
+
+**Prüfungen** (`pruefungen/wp48-8-lesefenster.test.js`, 23 Tests, in `pruefung:wp48-teilweg`): reine Logik (Grenzen einschließlich, Eingabe unverändert);
+je Rolle (Leitung, Planung, Kundenrolle, Schichtverantwortung, Beschäftigte, Demo, zweiter Betrieb) Sicht im Fenster = volle Sicht, nach Monat gefiltert (Orakel im Test),
+Versionen und Rolle gleich dem vollen GET, nie ein fremder Betrieb; Voll-PUT mit Fenster-ETag 409 und nichts geschrieben; Teil-PUT mit Versionen aus dem Fensterabruf
+gleichwertig zum Teil-PUT aus dem vollen Abruf (Zelle außerhalb des Fensters, Kernfeld) mit gleichen gespeicherten Ständen; Konflikt außerhalb des Fensters wird erkannt;
+Monatsabruf je Rolle gegen die volle Sicht. **Mutanten** (je einzeln, von Hand, danach zurückgesetzt): untere/obere Grenze strikt, ETag ohne Endung, Fenster ohne `teile`-Bedingung,
+Schalter immer an, Monatspfad ohne Rollenbedingung, kein Zuschnitt, Fehlerprüfung aus, Schlüssel ohne Monat verworfen, Monatsvergleich `<=` statt `===` — alle neun getötet.
+
+**Bewusst nicht Teil dieses Schritts (offen):**
+- **Oberfläche (`src/speicher.js`, `App.jsx`):** Die Verbraucher aus 2.5 (Stundenkonto, Ausgleichszeitraum, Nachtjahr, Urlaubskonto, Exporte, Auskunft) lesen heute die ganze
+  Historie; ohne Umbau würde ein Fenster dort falsche Zahlen liefern. Die Oberfläche fragt das Fenster deshalb nicht an. Das ist eigener Umfang (nach 2.5: 5–8 PT)
+  und braucht die Entscheidung 6.3 (P1-7 (d): später). Wer das Fenster nutzt, darf nie Voll-PUT senden (der Server erzwingt das über den ETag) und muss für Zellen außerhalb
+  des Fensters den Erwartungswert (`alt`) vorher über den Monatspfad laden.
+- **Lesezeit:** Der Server liest weiter Kern und alle Scherben (die Versionen laufen über die Sicht der Rolle). Das Fenster verkleinert die Antwort und die Verarbeitung im
+  Browser, nicht die Lesezeit des Servers; Ziel 4.4 (Lesen nur berührter Scherben, Variante C) bleibt eigener Umfang.
+- **48.9:** Staging-/produktionsnahe Messmatrix und Abnahme 4.4 Nr. 3–5 laufen nicht auf dieser Maschine; Einschalten aller WP-48-Schalter ist eine gesonderte Betreiberfreigabe.
