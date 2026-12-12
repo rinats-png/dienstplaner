@@ -131,7 +131,7 @@ export function Monatsabschluss({ sitz, ym, akt }) {
               : "Nicht gespeichert, nicht verloren: auf dem Gerät der Person sichtbar. Ist der Monat wieder offen, lässt er sich dort erneut senden."}</div>
           {abgewiesen.map((x, i) => (
             <div key={`${x.ereignis || i}`} style={{ fontSize: 12.5, ...NUM }}>
-              {name(x.personId)} · {fKurz(x.datum)} · {x.art === "start" ? "Beginn" : "Ende"} {x.zeit || ""}{x.offline ? " · offline erfasst" : ""}{x.alt ? ", erst nach über 48 Stunden gesendet" : ""}{Number(x.anzahl) > 1 ? ` · ${x.anzahl}-mal` : ""}</div>))}
+              {name(x.personId)} · {fKurz(x.datum)} · {x.art === "start" ? "Beginn" : "Ende"} {x.zeit || ""}{x.abschnitt === 2 ? " · zweiter Abschnitt" : ""}{x.offline ? " · offline erfasst" : ""}{x.alt ? ", erst nach über 48 Stunden gesendet" : ""}{Number(x.anzahl) > 1 ? ` · ${x.anzahl}-mal` : ""}</div>))}
           {gezaehlt.map(([pid, n]) => (
             <div key={`gezaehlt-${pid}`} style={{ fontSize: 12.5, color: C.dim, ...NUM }}>
               {name(pid)} · {n} weitere nur gezählt (über der Obergrenze je Person)</div>))}

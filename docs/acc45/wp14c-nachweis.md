@@ -75,3 +75,15 @@ Ergebnis: 5 von 6 Kriterien erfüllt, F6 nur über die Betreiberentscheidung. De
 von F6 an die Entscheidung anpassen oder F6a extern bestätigen lassen (Betreiber, unter 1 h); (2) P2-6 (a)/(b) und P2-16 sind nicht
 entschieden, die Restrisiken A1 bis A4 und N3 (Notiz in `work-packages.json`) sind nicht vom Betreiber angenommen (G8-Annahmetext
 `ENTSCHEIDUNGSLISTE.md`, Abschnitt E). Eine Anhebung auf INTEGRATED würde diese Annahme umgehen.
+
+## Nachtrag 2026-12-12 (Zweig `fertig/stempel-1212`)
+
+- **N3 (N-14c-3) behoben:** `erfassungPauseFehler` (gestalt.mjs) überspringt `pauseZuLang` nicht mehr still, wenn Beginn oder Ende einer NEUEN oder
+  GEÄNDERTEN Ist-Zeit mit Pausenangabe keine Uhrzeit HH:MM ist (`"8:00"`, Text, Zahl): 422 `PAUSE_UNGUELTIG`. Leer, `null` oder fehlend bleibt „wie geplant“
+  (Zeiten der Dienstart); Alteinträge und Einträge ohne Pausenangabe bleiben unverändert speicherbar. Test in `wp14c-nachbesserung.test.js` (rot ohne die
+  Änderung, grün mit). Nicht behoben: `{ ende: "06:20", pause: 30 }` ohne Beginn (die Zeiten der Dienstart sind im allgemeinen Speichern nicht aufgelöst).
+- **F6 (F6a/F6b):** nach der Entscheidung 2026-11-29 kein Code (F6a keine Sonderfunktion in V4.0; F6b Option A, bleibt Prüffall `DAUER_NULL`); das
+  festgenagelte Verhalten (Test „F6“) ist der V4.0-Stand. Die Akzeptanzformulierung „24-h-Einsatz/verwerfen“ gilt damit als entschieden, nicht als offen.
+- **Weiter offen (Entscheidung oder Daten nötig, nicht gebaut):** A1/A2 (Alteinträge mit leerer oder negativer Pause kennzeichnen): P2-16 Variante A ist
+  entschieden, verlangt aber vorab einen Erkennungslauf auf einer Sicherungskopie (nur mit Produktivdaten möglich); A3 (Kennzeichnung in den eigenen
+  Ansichten der Beschäftigten, Oberfläche, nicht ohne Browserprüfung); A4 (Abschlusssperre: P2-6 b / P2-12 Schritt 3 offen).

@@ -1852,7 +1852,7 @@ export function datenauskunft(m, personId) {
     if (!e || typeof e !== "object") continue;
     for (const x of Array.isArray(e.abgewiesen) ? e.abgewiesen : [])
       if (x && String(x.personId) === String(personId))
-        abgew.push(`  ${fDatum(x.datum)}: ${x.art === "ende" ? "Ende" : "Beginn"}${x.zeit ? ` ${x.zeit}` : ""}${x.offline ? " (offline)" : ""}${x.anzahl > 1 ? ` · ${x.anzahl}×` : ""}`);
+        abgew.push(`  ${fDatum(x.datum)}: ${x.art === "ende" ? "Ende" : "Beginn"}${x.zeit ? ` ${x.zeit}` : ""}${x.abschnitt === 2 ? " (zweiter Abschnitt)" : ""}${x.offline ? " (offline)" : ""}${x.anzahl > 1 ? ` · ${x.anzahl}×` : ""}`);
     const n = e.abgewiesenGezaehlt && Number(e.abgewiesenGezaehlt[personId]);
     if (n) abgew.push(`  ${mon}: ${n} weitere (nur gezählt)`);
   }

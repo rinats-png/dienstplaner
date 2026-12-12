@@ -9,6 +9,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { aufbauen } from "./wp16-folge-harness.mjs";
 import { spurFuerBetreiber } from "../server/lib/schutz.mjs";
+import { spurGrund } from "../server/lib/zeitregeln.mjs";
 
 const TAG_IM_TEXT = /\d{4}-\d{2}-\d{2}/;
 let h;
@@ -60,5 +61,16 @@ describe("Schreibweg Stempel-Integrität (HTTP)", () => {
     const q = await readFile(path.join(process.cwd(), "server/funktionen/daten.mjs"), "utf8");
     expect(q).not.toContain("Stempel-Integrität${");
     expect(q).not.toMatch(/protokoll\([^;]*`[^`]*\$\{(datum|geraeteDatum|zielDatum|tag)\}/);
+  });
+});
+
+describe("Abweisungsgrund im Text der Spur (Schreibweg)", () => {
+  it("spurGrund lässt weder Tag noch Person|Tag noch Uhrzeit in die Spur; Monat und Satz bleiben", () => {
+    const g = spurGrund("Zeit für a1|2026-11-02 am 2026-11-03 von 06:00 bis 14:30 nicht bestätigt (Monat 2026-11).");
+    expect(g).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+    expect(g).not.toMatch(/[|]/);
+    expect(g).not.toMatch(/\d{1,2}:\d{2}/);
+    expect(g).toContain("2026-11)");
+    expect(g).toContain("nicht bestätigt");
   });
 });
