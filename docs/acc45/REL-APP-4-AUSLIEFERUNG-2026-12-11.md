@@ -355,3 +355,14 @@ Inhalt: Brotli-Auslieferung; veraltete Entscheidungen (Tausch, Vergabe, Wunsch) 
 
 Sicherung vor dem Wechsel: Snapshot `d469f0a7…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
 Inhalt: Ungelesene Mitteilungen werden nicht mehr verdrängt oder verborgen; keine Krankmeldung an Ausgeschiedene; stumme Aktionen melden ihr Ergebnis; zweiter Dienstabschnitt in Mitteilungen und Listen; Rückfrage „Eingaben verwerfen?“.
+
+## REL-APP-4ae – Auslieferung 12.12.2026 12:02 UTC
+| Feld | Wert |
+|---|---|
+| Commit | `a3d2b57e53c2239af739d82f49c7b977b5a051b8` |
+| Image-ID (Digest) | `sha256:e56b6c559532cdd8b13117ce8872697baa5e1d3a5a4a2a53c524c8a561ca993d` |
+| Skript sha256 | `d592dccd2cccd804db0d42d0723729864f08800abc883b7dc4c6c015499a4381` |
+| Rückweg | `centric-dp:77cee3f2` (`sha256:36a53c4c…`), Rückwegsatz `.vor-20261212T120201Z` |
+
+Sicherung vor dem Wechsel: Snapshot `55638bf0…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Rückfrage bei Vergabe auf gedeckte Ausschreibung und bei Genehmigung über bestehende Abwesenheit; Protokolleintrag nur bei tatsächlicher Änderung.
