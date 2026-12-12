@@ -65,6 +65,7 @@ import { postenZusammen, postenWechselZusammen, postenAusnahmePruefungen, objekt
 import { dienstAm } from "./fachpruefung.mjs";
 import { s34aBranche, s34aEinrichten } from "./s34a.mjs";
 import { s34aZusammen } from "./s34a-rechte.mjs";
+import { s34aSchichtfolge } from "./s34a-bestand.mjs";
 import { REGEL_SPERRE_CODE } from "./regelwerk.mjs";
 import { bedarfGeaendert } from "./einheitsbedarf.mjs";
 import { einsatzbereicheSchicht, einsatzbereicheVerborgenGeschickt } from "./einsatzbereiche.mjs";
@@ -2714,6 +2715,11 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
        oder geänderte Einteilung, die schutzEinsatz sperrt, wird abgewiesen —
        nicht nur im Warndialog der Oberfläche. */
     const imBereich = umfang === SCHREIBEN_EINHEIT ? schichtBereich(ort.betrieb, sitzung) : null;
+    /* § 34a GewO: neue Personen ohne Nachweis folgen keiner Bewachungs-Schichtfolge (s34a-bestand.mjs). */
+    if (umfang === SCHREIBEN_VOLL && optionen.loeschlauf !== true) {
+      const folge = s34aSchichtfolge(ort.betrieb, geschickt, betriebstagHeute());
+      geschickt = folge.konflikte.length ? schutzKonfliktMitteilungen(ort.betrieb, folge.mandant, folge.konflikte, sitzung.person) : folge.mandant;
+    }
     if (optionen.fachpruefung === "aussen") {
       offenePruefung = { alt: ort.betrieb, neu: geschickt, mandantId: geschickt.id, imBereich };
     } else {

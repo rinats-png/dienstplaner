@@ -5,8 +5,9 @@ import { s34aZusammen } from "../server/lib/s34a-rechte.mjs";
 import { einteilungsBefunde, qualGueltig } from "../server/lib/fachpruefung.mjs";
 import { fachpruefungUebermittlung } from "../server/lib/schutzdurchsetzung.mjs";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
-import { s34aBestand } from "../server/lib/s34a-bestand.mjs";
+import { s34aBestand, s34aSchichtfolge } from "../server/lib/s34a-bestand.mjs";
 import { schutzKonfliktMitteilungen } from "../server/lib/bestaetigungen.mjs";
+import { zusammenfuehren } from "../server/lib/rechte.mjs";
 import { mandantAnlegen } from "../src/lib/mandant-anlage.js";
 
 const HEUTE = "2026-12-14";
@@ -74,11 +75,50 @@ describe("§ 34a: Durchsetzung im Schreibweg", () => {
     expect(pruefe(aus, an)).toBeNull();
     expect(pruefe(an, mit(m, { [`p1|${HEUTE}`]: "S" })).sperre).toContain("§ 34a");
   });
-  it("Personalanlage bleibt möglich; Dienste aus der Schichtfolge werden gemeldet", () => {
-    const m = { ...basis(), zyklus: { wochen: 1, tage: new Array(7).fill("F") }, personen: [] };
-    const r = pruefe(m, { ...m, personen: [person("neu")] });
-    expect(r.sperre).toBeUndefined();
+  const folge = () => ({ ...basis(), anker: HEUTE, zyklus: { wochen: 1, tage: new Array(7).fill("F") }, personen: [] });
+  it("Personalanlage bleibt möglich; ohne Nachweis ruht die Schichtfolge, auch gegen ältere Kopien", () => {
+    const m = folge();
+    const r = s34aSchichtfolge(m, { ...m, personen: [person("neu")] }, HEUTE);
+    expect(r.mandant.personen[0]).toMatchObject({ imSchichtdienst: false, s34aRuht: true });
     expect(r.konflikte).toEqual([expect.objectContaining({ personId: "neu", art: "s34a" })]);
+    expect(pruefe(m, r.mandant)).toBeNull();
+    const alt = s34aSchichtfolge(r.mandant, { ...r.mandant, personen: [person("neu")] }, HEUTE);
+    expect(alt.mandant.personen[0]).toMatchObject({ imSchichtdienst: false, s34aRuht: true });
+    const mit = mitNachweisen(m, r.mandant.personen[0], "zuverlaessigkeit", "unterrichtung");
+    const frei = s34aSchichtfolge(r.mandant, { ...r.mandant, personen: [{ ...mit, imSchichtdienst: true }] }, HEUTE);
+    expect(frei.mandant.personen[0]).toMatchObject({ imSchichtdienst: true });
+    expect(frei.mandant.personen[0].s34aRuht).toBeUndefined();
+    /* Ohne den Schritt davor sperrt die Prüfung selbst. */
+    expect(pruefe(m, { ...m, personen: [person("neu")] }).sperre).toContain("§ 34a");
+  });
+  it("Abwesenheit aufheben über altem Dienst bleibt möglich; unter Abwesenheit entsteht kein neuer", () => {
+    const weg = [{ personId: "p1", art: "krank", von: HEUTE, bis: HEUTE }];
+    const b = basis();
+    const alt = { ...mit(b, { [`p1|${HEUTE}`]: "F" }), abwesenheiten: weg };
+    expect(pruefe(alt, { ...alt, abwesenheiten: [] })).toBeNull();
+    const m = { ...folge(), personen: [person("p1", { zugehoerigkeit: [] })], abwesenheiten: weg };
+    const versetzt = { ...m, personen: [person("p1")] };
+    expect(pruefe(m, versetzt).sperre).toContain("§ 34a");
+    expect(s34aBestand(alt, HEUTE).personen[0]).toMatchObject({ anzahl: 1, abwesend: 1 });
+  });
+  it("auch ohne Zeiten an der Dienstart wird die neue Einteilung gesperrt", () => {
+    const m = basis();
+    const n = { ...m, dienstarten: m.dienstarten.map((d) => (d.id === "F" ? { ...d, start: null, ende: null } : d)) };
+    expect(pruefe(n, mit(n, { [`p1|${HEUTE}`]: "F" })).sperre).toContain("§ 34a");
+  });
+  it("ein Wechsel, der erst hinter dem Horizont beginnt, wird schon beim Speichern geprüft", () => {
+    const m = { ...folge(), personen: [person("p1", { zugehoerigkeit: [] })] };
+    expect(pruefe(m, { ...m, personen: [person("p1", { zugehoerigkeit: [{ ab: "2027-09-01", einheitId: "e1" }] })] }).sperre).toContain("§ 34a");
+  });
+  it("der Schreibweg selbst: neue Person ohne Nachweis wird gespeichert, die Schichtfolge ruht", () => {
+    const bestand = baueLeerenBetrieb({ name: "Wache", branche: "sicherheit" });
+    const b = { ...bestand, mandanten: [{ ...bestand.mandanten[0], zyklus: { wochen: 1, tage: new Array(7).fill("F") },
+      personen: [person("l", { rolle: "leitung", bereich: "ALLE", imSchichtdienst: false })] }] };
+    const neu = { ...b, mandanten: [{ ...b.mandanten[0], personen: [...b.mandanten[0].personen, person("neu", { bereich: "e1" })] }] };
+    const r = zusammenfuehren(b, neu, { rolle: "leitung", person: "l", betrieb: 0, bereich: "ALLE" });
+    expect(r.verweigert).toBeUndefined();
+    expect(r.mandanten[0].personen.find((p) => p.id === "neu")).toMatchObject({ imSchichtdienst: false, s34aRuht: true });
+    expect(r.mandanten[0].nachrichten.some((n) => n.titel.includes("§ 34a"))).toBe(true);
   });
   it("die Prüfung im Warndialog ist dieselbe", () => {
     const m = basis();
@@ -96,8 +136,27 @@ describe("§ 34a: Schreibrechte", () => {
     expect(s34aZusammen(alt, aus, { ...planung, darfOrgEdit: true }).grund).toBeTruthy();
     const ohne = { ...alt, einstellungen: { ...alt.einstellungen, s34a: undefined } };
     expect(s34aZusammen(ohne, alt, planung).grund).toBeTruthy();
-    expect(s34aZusammen(ohne, alt, { ...planung, darfOrgEdit: true }).mandant.einstellungen.s34a).toEqual({ aktiv: true, seit: HEUTE, von: "x" });
+    const leitung = { ...planung, darfOrgEdit: true };
+    expect(s34aZusammen(ohne, alt, leitung).grund).toContain("Bestätigung");
+    const ja = { ...alt, einstellungen: { ...alt.einstellungen, s34a: { aktiv: true, bestaetigt: true, von: "erfunden" } } };
+    expect(s34aZusammen(ohne, ja, leitung).mandant.einstellungen.s34a).toEqual({ aktiv: true, seit: HEUTE, von: "x", bestaetigt: true });
+    expect(s34aZusammen(alt, { ...alt, einstellungen: null }, leitung).grund).toBeTruthy();
     expect(s34aZusammen(alt, ohne, planung).mandant.einstellungen.s34a).toEqual(alt.einstellungen.s34a);
+  });
+  it("Form „Rufbereitschaft“ ist keine Hintertür", () => {
+    const ruf = { ...alt, dienstarten: alt.dienstarten.map((d) => (d.id === "F" ? { ...d, form: "ruf" } : d)) };
+    expect(s34aZusammen(alt, ruf, planung).grund).toBeTruthy();
+    expect(s34aZusammen(ruf, alt, planung).grund).toBeTruthy();
+    expect(s34aZusammen(alt, { ...alt, dienstarten: [...alt.dienstarten, { id: "R", form: "ruf" }] }, planung).grund).toBeTruthy();
+  });
+  it("Wer und Wann an Nachweisen setzt der Server", () => {
+    const k = { ...planung, darfOrgEdit: true, jetzt: "2026-12-14T08:00:00.000Z" };
+    const p = mitNachweisen(m, person("p1"), "zuverlaessigkeit");
+    p.qualNachweise = [{ ...p.qualNachweise[0], erfasstVon: "erfunden" }];
+    const gespeichert = s34aZusammen(alt, { ...alt, personen: [p] }, k).mandant;
+    expect(gespeichert.personen[0].qualNachweise[0]).toMatchObject({ erfasstVon: "x", erfasstAm: k.jetzt });
+    const nochmal = s34aZusammen(gespeichert, { ...gespeichert, personen: [p] }, { ...k, person: "y" }).mandant;
+    expect(nochmal.personen[0].qualNachweise).toEqual(gespeichert.personen[0].qualNachweise);
   });
   it("Einordnung, Nachweise und Nachweisarten ändert nur die Leitung", () => {
     const einordnung = { ...alt, dienstarten: alt.dienstarten.map((d) => ({ ...d, s34a: "keine" })) };

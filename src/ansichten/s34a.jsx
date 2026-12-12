@@ -55,7 +55,7 @@ function Bestand({ bericht }) {
               <tr key={x.personId}>
                 <td>{x.name}</td>
                 <td data-label="Wo" style={text}>{[...x.einheiten, ...x.dienstarten].join(" · ")}</td>
-                <td data-label="Zeitraum" style={text}>{fDatum(x.erster)} bis {fDatum(x.letzter)} ({x.anzahl})</td>
+                <td data-label="Zeitraum" style={text}>{fDatum(x.erster)} bis {fDatum(x.letzter)} ({x.anzahl}{x.abwesend ? `, davon ${x.abwesend} mit Abwesenheit` : ""})</td>
                 <td data-label="Es fehlt" style={text}>{x.fehlt.join("; ")}</td>
               </tr>))}</tbody>
           </table>
@@ -91,8 +91,9 @@ export function Bewachung34a({ sitz, akt }) {
       </div>
       {artenFehlen && (aktiv || pflege) && (
         <div style={block}>
-          <div style={{ ...text, marginBottom: 8 }}>Die Nachweisarten sind noch nicht vollständig angelegt.</div>
-          {pflege && aktiv && <Btn size="sm" onClick={akt.aktiviereS34a}>Nachweisarten ergänzen</Btn>}
+          <div style={{ ...text, marginBottom: 8 }}>Die Nachweisarten sind noch nicht vollständig angelegt. Damit lassen sich die
+            Nachweise erfassen, auch gleichwertige und Ausnahmen.</div>
+          {pflege && <Btn size="sm" onClick={akt.legeS34aArtenAn}>Nachweisarten anlegen</Btn>}
         </div>)}
 
       <div style={block}>
@@ -114,7 +115,7 @@ export function Bewachung34a({ sitz, akt }) {
         })}
       </div>
 
-      {pflege && aktiv && !artenFehlen && (
+      {pflege && !artenFehlen && (
         <div style={block}>
           <b style={{ fontSize: 13.5 }}>Nachweise je Person</b>
           <Scrollbereich label="Nachweise nach § 34a je Person">
@@ -145,7 +146,7 @@ export function Bewachung34a({ sitz, akt }) {
             Ich habe die Bestandsprüfung gelesen. Die Aktivierung lässt sich nicht zurücknehmen.
           </label>
           <Btn kind="primary" size="sm" disabled={!geprueft} onClick={akt.aktiviereS34a}>Verbindliche Prüfung aktivieren</Btn>
-          <div style={{ ...text, marginTop: 8 }}>Nachweise erfasst die Leitung nach der Aktivierung hier; schon vorhandene Qualifikationen mit „34a“ im Namen zählen mit.</div>
+          <div style={{ ...text, marginTop: 8 }}>Schon vorhandene Qualifikationen mit „34a“ im Namen zählen mit.</div>
         </div>)}
     </Card>);
 }

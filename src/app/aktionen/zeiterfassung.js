@@ -2,7 +2,7 @@
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
 import * as SP from "../../speicher.js";
 import { stempelFehlen, stempelWarteMeldung } from "../../stempelvorgang.js";
-import { s34aEinrichten } from "../../../server/lib/s34a.mjs";
+import { s34aArten, s34aEinrichten } from "../../../server/lib/s34a.mjs";
 import { heute } from "../../lib/datum.js";
 
 export function aktionenZeiterfassung(k) {
@@ -84,7 +84,12 @@ export function aktionenZeiterfassung(k) {
       oeffneVerfuegbarkeit: (pid) => setVerfDlg(pid || sitz.person.id),
       oeffneNachweis: (pid, qid) => setNwDlg({ pid, qid }),
       /* § 34a GewO (server/lib/s34a.mjs): aktivieren, einordnen, Nachweise — der Server prüft das Leitungsrecht. */
-      aktiviereS34a: () => mUpd((m) => s34aEinrichten(m, { seit: heute(), von: sitz.person.id }), "Prüfung nach § 34a GewO aktiv"),
+      legeS34aArtenAn: () => mUpd((m) => s34aArten(m), "Nachweisarten angelegt"),
+      /* `bestaetigt` verlangt der Server; Wann und Wer setzt er selbst. */
+      aktiviereS34a: () => mUpd((m) => {
+        const mit = s34aEinrichten(m, { seit: heute(), von: sitz.person.id });
+        return { ...mit, einstellungen: { ...mit.einstellungen, s34a: { ...mit.einstellungen.s34a, bestaetigt: true } } };
+      }, "Prüfung nach § 34a GewO aktiv"),
       setzeS34aEinordnung: (daId, art) => mUpd((m) => ({ ...m, dienstarten: m.dienstarten.map((d) => {
         if (d.id !== daId) return d;
         const { s34a: _alt, ...ohne } = d;

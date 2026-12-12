@@ -156,7 +156,7 @@ export const PERSONENFELDER = [...new Set([...EIGENE_PERSON, "mutterschutz",
   "nachtvorsorge", "rolleSeit", "rolleVerlauf", "urlaubshinweis", "geburtstag",
   "geburtsdatum", "personalnummer", "frueherePersonalnummern", "iban", "steuerId", "sozialversicherung",
   "notfall", "lohn", "gehalt", "zuschlaege", "einarbeitung", "nachweise",
-  "neuerZugang", "anonymSeit", "schutz", "sichtbereich",
+  "neuerZugang", "anonymSeit", "schutz", "sichtbereich", "s34aRuht",
   /* Mehrere Schichtmodelle je Person (IMP-6 Teil 2, schichtzuordnung.mjs): vollständig nur Planung, Leitung und
      Kundenrolle. Die eigene Person (Beschäftigte, Schichtverantwortung) sieht seit IMP-6 Q4 ihre eigenen Zuordnungen
      ohne Stempel (eigeneZuordnungen unten) — nicht über EIGENE_PERSON, weil Wann/Wer/Version nicht mitgehen. Fremde

@@ -100,13 +100,8 @@ function markeAmNamen(q) {
   return null;
 }
 
-/**
- * Richtet die Prüfung am Betrieb ein: erkennt vorhandene Nachweis-Qualifikationen, ergänzt fehlende aus dem Katalog und
- * setzt `einstellungen.s34a`. Eine pauschale Sperre (`harteSperre`) an diesen Qualifikationen entfällt — sie träfe auch
- * Verwaltung und andere nicht bewachende Tätigkeiten. Ohne Änderung an Dienstarten, Personen oder Plänen; wiederholbar.
- * @param {any} m @param {{ seit?: string|null, von?: any }} [angaben]
- */
-export function s34aEinrichten(m, { seit = null, von = null } = {}) {
+/** Nur die Nachweisarten anlegen (ohne Aktivierung): vorhandene am Namen erkennen, fehlende aus dem Katalog ergänzen. */
+export function s34aArten(m) {
   const quals = liste(m.qualifikationen).map((q) => ({ ...q }));
   const hat = new Set(quals.map((q) => q.s34a).filter(Boolean));
   for (const q of quals) {
@@ -121,8 +116,19 @@ export function s34aEinrichten(m, { seit = null, von = null } = {}) {
     ids.add(`q${n}`);
     quals.push({ ...vorlage, id: `q${n}` });
   }
-  for (const q of quals) if (q.s34a && q.harteSperre) q.harteSperre = false;
+  return { ...m, qualifikationen: quals };
+}
+
+/**
+ * Richtet die Prüfung am Betrieb ein: Nachweisarten (s34aArten) und `einstellungen.s34a`. Eine pauschale Sperre
+ * (`harteSperre`) an diesen Qualifikationen entfällt — sie träfe auch Verwaltung und andere nicht bewachende
+ * Tätigkeiten. Ohne Änderung an Dienstarten, Personen oder Plänen; wiederholbar.
+ * @param {any} m @param {{ seit?: string|null, von?: any }} [angaben]
+ */
+export function s34aEinrichten(m, { seit = null, von = null } = {}) {
+  const mit = s34aArten(m);
+  const quals = mit.qualifikationen.map((q) => (q.s34a && q.harteSperre ? { ...q, harteSperre: false } : q));
   const alt = m.einstellungen || {};
-  return { ...m, qualifikationen: quals,
+  return { ...mit, qualifikationen: quals,
     einstellungen: { ...alt, s34a: alt.s34a && alt.s34a.aktiv === true ? alt.s34a : { aktiv: true, seit, von } } };
 }

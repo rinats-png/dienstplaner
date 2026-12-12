@@ -16,6 +16,53 @@ import { addDays } from "./regelwerk.mjs";
 
 export const S34A_BESTAND_TAGE = 120;
 
+/**
+ * Neu angelegte Personen (Betreiberentscheidung 12.12.2026): Die Anlage bleibt möglich; brächte die Schichtfolge sie ohne
+ * Nachweis in Bewachungsaufgaben, wird sie nicht angewendet (`imSchichtdienst` aus, Merker `s34aRuht`) — so entsteht an
+ * keinem Tag eine wirksame Einteilung. Der Merker hält das auch gegen ältere Kopien, bis die Nachweise vorliegen.
+ * @returns {{ mandant: any, konflikte: { personId: any, datum: string, art: string }[] }}
+ */
+export function s34aSchichtfolge(alt, mandant, heute, tage = S34A_BESTAND_TAGE) {
+  const konflikte = [];
+  if (!mandant || !Array.isArray(mandant.personen)) return { mandant, konflikte };
+  const m = { ...alt, ...mandant, abweichungen: {}, abwesenheiten: [] };    // nur, was aus der Schichtfolge käme
+  if (!s34aAktiv(m)) return { mandant, konflikte };
+  const vorher = new Map((alt.personen || []).filter(Boolean).map((p) => [String(p.id), p]));
+  const dienstarten = new Map((m.dienstarten || []).map((x) => [String(x.id), x]));
+  const erster = (p) => {
+    const beginn = [heute, p.eintritt, ...(Array.isArray(p.zugehoerigkeit) ? p.zugehoerigkeit.map((z) => z && z.ab) : [])]
+      .filter((d) => typeof d === "string" && d >= heute);
+    for (const von of new Set(beginn)) for (let i = 0; i <= tage; i++) {
+      const d = addDays(von, i);
+      const id = dienstAm(m, p, d);
+      const da = id && dienstarten.get(String(id));
+      if (da && s34aFehlt(m, p, da, (qid) => qualGueltig(m, p, qid, d))) return d;
+    }
+    return null;
+  };
+  let geaendert = false;
+  const personen = mandant.personen.map((p) => {
+    if (!p || typeof p !== "object") return p;
+    const a = vorher.get(String(p.id));
+    const { s34aRuht: merker, ...ohne } = p;
+    let neu = ohne;
+    if (!a || a.s34aRuht) {
+      if (a && p.imSchichtdienst === false) neu = { ...ohne, s34aRuht: true };
+      else {
+        const d = erster(ohne);
+        if (d) {
+          neu = { ...ohne, imSchichtdienst: false, s34aRuht: true };
+          if (!a) konflikte.push({ personId: p.id, datum: d, art: "s34a" });
+        }
+      }
+    }
+    if (neu.s34aRuht === merker && neu.imSchichtdienst === p.imSchichtdienst) return p;
+    geaendert = true;
+    return neu;
+  });
+  return { mandant: geaendert ? { ...mandant, personen } : mandant, konflikte };
+}
+
 export function s34aBestand(m, heute, { tage = S34A_BESTAND_TAGE } = {}) {
   const probe = s34aAktiv(m) ? m : s34aEinrichten(m);
   const bis = addDays(heute, tage);
@@ -27,17 +74,20 @@ export function s34aBestand(m, heute, { tage = S34A_BESTAND_TAGE } = {}) {
   }
   const dienstarten = new Map((probe.dienstarten || []).map((x) => [String(x.id), x]));
   const einheiten = new Map((probe.einheiten || []).map((x) => [String(x.id), x.name]));
+  const ohneAbwesenheit = { ...probe, abwesenheiten: [] };
   const personen = [];
   for (const p of probe.personen || []) {
     if (!p || !imDienstZeitraum(p, heute, "9999-12-31")) continue;
-    const z = { personId: p.id, name: `${p.nachname || ""}, ${p.vorname || ""}`, anzahl: 0, erster: null, letzter: null,
+    const z = { personId: p.id, name: `${p.nachname || ""}, ${p.vorname || ""}`, anzahl: 0, abwesend: 0, erster: null, letzter: null,
       einheiten: new Set(), dienstarten: new Set(), fehlt: new Set() };
     for (const d of [...horizont, ...(spaeter.get(String(p.id)) || []).sort()]) {
-      const id = dienstAm(probe, p, d);
+      /* Auch Tage mit Abwesenheit: Der geplante Dienst steht dahinter und lebt mit ihr wieder auf. */
+      const id = dienstAm(ohneAbwesenheit, p, d);
       const da = id && dienstarten.get(String(id));
       const f = da && s34aFehlt(probe, p, da, (qid) => qualGueltig(probe, p, qid, d));
       if (!f) continue;
       z.anzahl++;
+      if (!dienstAm(probe, p, d)) z.abwesend++;
       if (!z.erster) z.erster = d;
       z.letzter = d;
       z.dienstarten.add(da.name);

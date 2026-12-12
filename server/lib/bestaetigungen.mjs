@@ -163,7 +163,7 @@ export function schutzKonfliktMitteilungen(altM, neuM, konflikte, ich) {
   for (const k of konflikte.slice(0, 50)) {
     const wer = personen.find((p) => gleichId(p.id, k.personId));
     for (const e of empfaenger) {
-      /* § 34a: Dienste neu angelegter Personen aus der Schichtfolge — gespeichert, aber gemeldet. */
+      /* § 34a: neu angelegte Person ohne Nachweis — die Schichtfolge ruht für sie (s34a-bestand.mjs). */
       const bew = k.art === "s34a";
       const id = `n-${bew ? "s34a" : "schutzkonflikt"}-${k.personId}-${k.datum}-${e.id}`;
       if (vorhanden.has(id)) continue;
@@ -171,7 +171,7 @@ export function schutzKonfliktMitteilungen(altM, neuM, konflikte, ich) {
       neue.push({ id, personId: e.id, art: "planGeaendert",
         titel: kuerzen(bew ? "Bewachungsaufgabe ohne Nachweis nach § 34a GewO" : "Einteilung widerspricht Schutz- oder Einsatzregel", TITEL_MAX),
         text: kuerzen(`${name(wer)} · ${bew ? "ab " : ""}${tagMitJahr(k.datum)} — ${bew
-          ? "Die Schichtfolge sieht Bewachungsaufgaben vor, ein erforderlicher Nachweis fehlt. Bitte Nachweis erfassen oder umplanen."
+          ? "Nachweis fehlt: Die Person wurde ohne Schichtfolge angelegt. Nachweis erfassen, dann „im Schichtdienst“ einschalten."
           : "Die Einteilung widerspricht einer Schutz- oder Einsatzregel der Person. Bitte umplanen."}`, TEXT_MAX),
         ziel: "pruef", zeit: jetzt.toLocaleString("de-DE", { timeZone: "Europe/Berlin" }), erstellt: jetzt.toISOString(), gelesen: false, dringend: true,
         quelle: { art: "schutzkonflikt", von: ich } });
