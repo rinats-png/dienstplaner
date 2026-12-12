@@ -217,7 +217,14 @@ gehen könnte. Basis: `rel4/kandidat-1112`, Zweig `fertig/wp23-1212`.
 | Kalender-Feed, `bestand/teile`, `bestand/monat`, Fenster, vom Server gerechneter Dienst | auf der Sicht gerechnet | unverändert (bereits dicht); Entscheidung jetzt zentral `entwurfVerbergenFuer` |
 | Push/Mail | allgemeiner Text ohne Tag/Dienst, Entwurfstage übersprungen | unverändert |
 | Selbstauskunft, Export, Sicherung | eigene Daten bzw. Leitung (Beschluss 04.12.2026 Nr. 4) | unverändert |
-| `rotationen` (eigene Einträge) | nicht gefiltert | unverändert, offen (Stammdatenfrage: Beginn der Rotation, kein Tagesplan) |
+| `rotationen` (eigene Einträge) | nicht gefiltert | unverändert; am Code geprüft, kein Entwurfsinhalt (siehe unten) |
+
+**Rotationen (Prüfung 2026-12-12).** Die Einträge sind Zuordnungen zur Organisationseinheit über einen Zeitraum (wie eine
+künftige `zugehoerigkeit`): Sie gehören zu keinem Monatsplan, kennen keinen Entwurfsstand und gelten mit dem Speichern.
+Einziger Pflegeweg ist die Rotationsmaske der Leitung (`rotation-pflege.js`). In der Sicht für Beschäftigte ändert eine
+Rotation nur das Feld `rotationen` (eigene Einträge, RECHTEMATRIX „Rotationen“); `abweichungen`, `einsatzbereiche` und die
+Zugehörigkeit bleiben gleich, die Überlagerung (`betriebMitEinsatz`) wirkt nur für Schichtverantwortung und Schreibgrenzen.
+Keine Codeänderung. Die tagesgenaue Sicht (RO-3) ist davon unberührt.
 
 **Betriebsrat.** `BR_ENTWURF_VERBERGEN = false` (`planfreigabe.mjs`): bis zur Rechtsentscheidung (H-32, Mitbestimmung
 § 87 BetrVG) unverändert. Mit `true` gilt für ihn dieselbe Regel in Sicht (`abweichungen`, `einsatzbereiche`,
