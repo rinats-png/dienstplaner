@@ -1,6 +1,22 @@
 {
  "einwilligungen.jsx": [
   [
+   "<Sel value={e.art} style={{ width: 240, maxWidth: \"100%\" }} aria-label=\"Art der Einwilligung\"",
+   "<Sel value={e.art} style={{ width: 190 }}"
+  ],
+  [
+   "<label>gültig ab <Inp type=\"date\" value={e.ab || \"\"} style={{ width: 150 }} onChange={(x) => aendere(i, \"ab\", x.target.value)} /></label>",
+   "<Inp type=\"date\" value={e.ab || \"\"} style={{ width: 150 }} aria-label=\"gültig ab\" onChange={(x) => aendere(i, \"ab\", x.target.value)} />"
+  ],
+  [
+   "<label>gültig bis <Inp type=\"date\" value={e.bis || \"\"} style={{ width: 150 }} onChange={(x) => aendere(i, \"bis\", x.target.value || null)} /></label>",
+   "<Inp type=\"date\" value={e.bis || \"\"} style={{ width: 150 }} aria-label=\"gültig bis\" onChange={(x) => aendere(i, \"bis\", x.target.value || null)} />"
+  ],
+  [
+   "<div style={{ display: \"flex\", gap: 8, flexWrap: \"wrap\" }}>\n        <Btn size=\"sm\" data-aendert=\"\"",
+   "<div style={{ display: \"flex\", gap: 8 }}>\n        <Btn size=\"sm\" data-aendert=\"\""
+  ],
+  [
    "<Btn size=\"sm\" data-aendert=\"\" onClick={() => setEntwurf([",
    "<Btn size=\"sm\" onClick={() => setEntwurf(["
   ],
