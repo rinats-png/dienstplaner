@@ -91,7 +91,7 @@ export function aktionenAusschreibung(k) {
           baueMitteilung(m, personId, "planGeaendert",
             `Du hast die Schicht am ${fKurz(a.datum)}`,
             `${da ? da.name : a.dienstId}${da ? ` · ${da.start}–${da.ende}${zweiterZeiten(da)}` : ""} — du bist eingeteilt.`,
-            "meine"),
+            "meine", a.datum),
           ...abgelehnt.filter((b) => anBereichErlaubt(sitz, m.personen.find((x) => x.id === b.personId)))
             .map((b) => baueMitteilung(m, b.personId, "antragEntschieden",
             `Schicht am ${fKurz(a.datum)} anderweitig vergeben`,
