@@ -89,3 +89,14 @@ Inhalt: N08C-Einsatzauswertung, Vorgaben-Probelauf, Erfüllungsbericht Wünsche,
 
 Sicherung vor dem Wechsel: Snapshot `8c81b5d2…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
 Inhalt: drei Karten für die Leitung (Probelauf, Hinweise, Einsätze im Monat; nur bei eingeschalteten Schaltern sichtbar), WP-I8/I9, Altplan-Vorschauweg (`CENTRIC_ALTPLAN_VORSCHAU`, aus), T20-Protokolltest.
+
+## REL-APP-4g – Auslieferung 12.12.2026 06:15 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `2188f5a291fad1f24cc1cdbd670d545704587ecb` |
+| Image-ID (Digest) | `sha256:db5b1d1a7f1549253c4d594bf4c9c01cd5a9ae0c71d7ff7d06e2cc0ca6db1179` |
+| Skript sha256 | `7407b7c53a36983f84392fdcc612173a7d49b51f71ca467761ed466c5859c1be` |
+| Rückweg | `centric-dp:a6c236cd` (`sha256:eb7ecd29…`), Rückwegsatz `.vor-20261212T061516Z` |
+
+Sicherung vor dem Wechsel: Snapshot `745d63a8…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Korrekturen aus den Durchsichten WP-16c (Monatsabschluss, Korrekturrevisionen) und WP-I8/I19 (Datumsgrenzen).

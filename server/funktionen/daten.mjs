@@ -24,7 +24,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { bremse, lastbremse, entlasten, vermerkeZuruecknehmen, kennung, kennungPerson, kennungBetrieb, kennungRaum, kennungCode, stempelDeckel, herkunft, herkunftErlaubt, zuVielAntwort,
   protokoll, notbremse, notentlasten, lesenGrenze, lesenAnteilGrenze, gueltigeDurchlassen, sperrversuchZaehlen,
   sperrAuswertungBeginnen, sperrAuswertungenAbwarten } from "../lib/schutz.mjs";
-import { ereignis } from "../lib/gesund-zaehler.mjs";
+import { ereignis, anmeldeflutVermerken } from "../lib/gesund-zaehler.mjs";
 import { groesseVermerken, bestandGroesseFuer, bestandGroesse, UEBER_GRENZE_TEXT } from "../lib/bestandgroesse.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { bestandFuerRolle, bestandFuerAntwort, zusammenfuehren, schreibumfang, absageText, rolleVergebbar, sitzungsRolleBekannt,
@@ -54,7 +54,7 @@ import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten,
 import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, bestandStromAn, bestandFensterAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
-  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, brZustaendigkeitVorbereitungAn, regelregisterSchreibenAn, klaerungsberichtAn, vertragsdatenAn, zeitmodellZwei, zeitPlausibilitaetAn, einsatzAuswertungAn, vorgabenProbelaufAn, leitstandHinweiseAn } from "../lib/schalter.mjs";
+  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, brZustaendigkeitVorbereitungAn, regelregisterSchreibenAn, klaerungsberichtAn, vertragsdatenAn, zeitmodellZwei, zeitPlausibilitaetAn, einsatzAuswertungAn, vorgabenProbelaufAn, leitstandHinweiseAn, altplanVorschauAn } from "../lib/schalter.mjs";
 import { antragPruefen, auswirkungsvorschau, aenderungAnwenden, registerAnsicht, KARENZ_TAGE, LOESCHWIRKUNG_FREIGEGEBEN } from "../lib/regelregister.mjs";
 import { registerLesen, registerSchreiben } from "../lib/regelregister-ablage.mjs";
 import { vertragAnlegen, statusWechseln, folge as vertragFolge } from "../lib/vertragsstatus.mjs";
@@ -110,7 +110,7 @@ import { vertragsstandVon, paketAenderungen } from "../lib/paketstand.mjs";
 import { auswertungHolen } from "../lib/br-auswertung.mjs";
 import { bestandKleingruppeFehler, KLEINGRUPPE_UNGUELTIG_CODE } from "../lib/kleingruppe.mjs";
 import { korrekturAnhaengen, SELBSTKORREKTUR,
-  stempelWiderspruchSchritte, stempelSichernSchritte, selbstErfassungWiderspruchSchritte } from "../lib/stempelintegritaet.mjs";
+  stempelWiderspruchSchritte, antragTagFehltSchritte, stempelSichernSchritte, selbstErfassungWiderspruchSchritte } from "../lib/stempelintegritaet.mjs";
 import { antragStellen, antragEntscheiden, KORREKTUR_BETREIBER_GRUND } from "../lib/korrekturworkflow.mjs";
 import { klaerungsbericht } from "../lib/klaerungsbericht.mjs";
 import { klaerungsfristStand, klaerungFristMonat, klaerungenImMonat, KLAERUNGSFRIST_ABGELAUFEN, BETREIBERWEG_GESPERRT, NOTWEG_DATENRETTUNG, NOTWEG_GRUND,
@@ -1519,6 +1519,7 @@ async function behandeln(req, context, ctx) {
             sperrversuchZaehlen(k, b.wartet, { ohneEigeneSperre: !!b.dimension });
             gezaehlt();
             await protokoll("anmelden", k, "gebremst", `${b.grund}${b.dimension ? ` (${b.dimension})` : ""}`);
+            if (b.dimension === "gesamt") anmeldeflutVermerken();
             return zuVielAntwort(b.wartet);
           }
           /* Die zweite Grenze im Prozessspeicher, wie bei anmelden-konto: Sie
@@ -1529,6 +1530,7 @@ async function behandeln(req, context, ctx) {
             sperrversuchZaehlen(k, nb.wartet, { ohneEigeneSperre: true });
             gezaehlt();
             await protokoll("anmelden", k, "notbremse", nb.dimension || null);
+            if (nb.dimension === "gesamt") anmeldeflutVermerken();
             return zuVielAntwort(nb.wartet);
           }
         } finally {
@@ -2047,6 +2049,8 @@ async function behandeln(req, context, ctx) {
         ...(s.rolle === "leitung" && s.demo !== true && leitstandHinweiseAn() ? { leitstandHinweise: true } : {}),
         ...(s.rolle === "leitung" && s.demo !== true && s.person !== null && s.person !== undefined && einsatzAuswertungAn()
           ? { einsatzAuswertung: true } : {}),
+        ...(s.rolle === "leitung" && s.demo !== true && s.person !== null && s.person !== undefined && altplanVorschauAn()
+          ? { altplanVorschau: true } : {}),
         /* W9-Lohn: eingeschaltete Lohnschalter (Vorgabe aus); fehlt die Angabe, bleibt die Oberfläche wie bisher. */
         /* W52: der Standard gilt je Betrieb — die Angabe sieht nur den eigenen Betrieb der Sitzung. */
         ...(lohnSchalterFuer(s.rolle, eigenerMandant(angeglichenG, s)) ? { lohn: lohnSchalterFuer(s.rolle, eigenerMandant(angeglichenG, s)) } : {}),
@@ -2370,7 +2374,8 @@ async function behandeln(req, context, ctx) {
         for (const [id, gesendet] of gesendetNachId) {
           await nachgeben();                                                // W128: Phasengrenze
           /* W131: in Häppchen (lib/nachgeben.mjs) — dieselbe Prüfung, die Ereignisschleife bleibt dazwischen frei. */
-          const w = await inHaeppchen(stempelWiderspruchSchritte(altNachId.get(id) || null, gesendet, voll ? stempelO : { ...stempelO, sichtbar: sichtbarIn(id) }));
+          const w = await inHaeppchen(stempelWiderspruchSchritte(altNachId.get(id) || null, gesendet, voll ? stempelO : { ...stempelO, sichtbar: sichtbarIn(id) }))
+            || await inHaeppchen(antragTagFehltSchritte(altNachId.get(id) || null, gesendet, stempelO));
           if (w) {
             /* WP-16b: Der Schlüssel (Person|Tag) steht nicht im Text der Spur; der Tag steht im eigenen Feld (nur
                Auskunft nach Art. 15), die Betreiber-Lage zeigt ihn nicht (spurFuerBetreiber). */

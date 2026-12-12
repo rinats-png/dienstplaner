@@ -308,7 +308,7 @@ selbst aufrufen, wird nicht verfolgt; dafür steht die Klasse der aufrufenden Fu
   `aenderungAusserhalbFenster`, `anonymeKennungen`, `beruehrteVersionenSchritte`, `direkteAenderungGesperrt`,
   `erfassungPauseFehlerSchritte`, `kalendertagFehlerSchritte`, `nachtraegeKuerzen`, `nachtragFormFehler`,
   `nachtragVermerken`, `nachtragsfeldSetzen`, `planNachtragPruefen`, `selbstErfassungWiderspruchSchritte`,
-  `sichtBetrieb`, `stempelSichernSchritte`, `stempelWiderspruchSchritte`, `teileAnwenden`, `teileVersionenSchritte`.
+  `sichtBetrieb`, `antragTagFehltSchritte`, `stempelSichernSchritte`, `stempelWiderspruchSchritte`, `teileAnwenden`, `teileVersionenSchritte`.
 - **U, Umfeld der Fachprüfung** (Auswahl enthält ± 7 Tage bzw. Strukturhorizont): `fachpruefungOffen`,
   `fachpruefungUebermittlungAsync`, `sammelAnzahlSetzen`, `schutzEntferntAnzahl`, `schutzKonfliktMitteilungen`,
   `strukturAenderung`, `strukturBremse`.

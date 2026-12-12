@@ -154,6 +154,10 @@ function sitzungEndet(gesendet) {
 /** Kennzeichen beim Schreiben: Die Oberfläche rechnet mit dem Dienst des Servers (Teilrollen, IMP-6). Ohne: keiner. */
 const schichtfolgeKopf = () => (schichtfolgeServerAktiv() ? { "x-centric-schichtfolge": "server" } : {});
 
+/* WP-40: Den Rumpf auch einer Absage lesen. Ungelesen hält der Browser die Anfrage offen (dunkle Schalter antworten
+   403/404), die Seite kommt nie zur Ruhe. */
+const rumpfVerwerfen = (a) => a.text?.().catch(() => {});
+
 async function ruf(pfad, opt = {}) {
   const gesendet = token;
   const a = await fetch(`/api/${pfad}`, { ...opt, headers: { ...kopf(), ...(opt.headers || {}) } });
@@ -246,7 +250,7 @@ export async function anmelden(zugangscode, merken, zweifaktor) {
 export async function demos() {
   try {
     const a = await fetch("/api/demos");
-    if (!a.ok) return [];
+    if (!a.ok) { await rumpfVerwerfen(a); return []; }
     return (await a.json()).demos || [];
   } catch { return []; }
 }
@@ -1859,7 +1863,7 @@ export async function zustellwerte() {
   try {
     /* W5 P-1: Seit Nachtrag B7 verlangt der Server hier eine Sitzung — ohne Kopf kam immer 401, also nie ein Schlüssel. */
     const a = await fetch("/zustellung/schluessel", { headers: kopf() });
-    if (!a.ok) return { vapid: null, mail: false, mailbestaetigung: false };
+    if (!a.ok) { await rumpfVerwerfen(a); return { vapid: null, mail: false, mailbestaetigung: false }; }
     return await a.json();
   } catch { return { vapid: null, mail: false, mailbestaetigung: false }; }
 }
@@ -1873,7 +1877,7 @@ export async function mailBestaetigungStand() {
   if ((await zustellwerte()).mailbestaetigung !== true) return null;
   try {
     const a = await fetch("/zustellung/mailbestaetigung", { headers: kopf() });
-    if (!a.ok) return null;
+    if (!a.ok) { await rumpfVerwerfen(a); return null; }
     return await a.json();
   } catch { return null; }
 }
@@ -1897,7 +1901,7 @@ export async function zustellen(nachrichten) {
   try {
     const a = await fetch("/zustellung/senden", { method: "POST", headers: kopf(),
       body: JSON.stringify({ nachrichten }) });
-    if (!a.ok) return { ergebnis: [], fehler: `Status ${a.status}` };
+    if (!a.ok) { await rumpfVerwerfen(a); return { ergebnis: [], fehler: `Status ${a.status}` }; }
     return await a.json();
   } catch (e) { return { ergebnis: [], fehler: String(e.message) }; }
 }
@@ -2345,7 +2349,7 @@ export async function modulBerichtigung(rumpf) {
 export async function kalenderUmstellung() {
   try {
     const a = await fetch("/kalender/umstellung", { headers: kopf() });
-    if (!a.ok) return null;
+    if (!a.ok) { await rumpfVerwerfen(a); return null; }
     const d = await a.json();
     return d && typeof d === "object" && typeof d.fruehestens === "string" ? d : null;
   } catch { return null; }
@@ -2378,7 +2382,7 @@ const lohnfreigabeAntwort = async (a) => {
 };
 export async function lohnfreigabeWartend() {
   const a = await fetch("/api/lohnfreigabe-wartend", { headers: kopf() });
-  if (a.status === 404) return null;
+  if (a.status === 404) { await rumpfVerwerfen(a); return null; }
   return lohnfreigabeAntwort(a);
 }
 export async function lohnfreigabeAnsicht(mandantId, kennung, zweifaktor) {
@@ -2472,6 +2476,14 @@ export async function vorgabenProbelauf({ id, ym }) {
   return d;
 }
 
+/* WP-I19: Altplan-Vorschau — nur lesend, nichts gespeichert (nur mit CENTRIC_ALTPLAN_VORSCHAU; der Server prüft). */
+export async function altplanVorschau({ tabelle, jahr }) {
+  const a = await fetch("/api/altplan-vorschau", { method: "POST", headers: kopf(), body: JSON.stringify({ tabelle, ...(jahr ? { jahr } : {}) }) });
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) { const f = new Error(d.text || d.fehler || "Die Vorschau ist gerade nicht möglich."); f.status = a.status; throw f; }
+  return d;
+}
+
 /* WP-I29: Frühwarnungen, Abschluss-Prüfliste, Wochenbriefing ohne KI — nur lesend (nur mit CENTRIC_LEITSTAND_HINWEISE;
    der Server prüft). `ym` nur für die Abschluss-Prüfliste. */
 export async function leitstandHinweise({ art, ym }) {
@@ -2528,7 +2540,7 @@ export async function klaerungsberichtLesen(monat, abdruck) {
 /* W215: Vertragsdaten und Aufbewahrungsregister in der Betreiberkonsole (beide dunkel; ohne Schalter 404 → null). */
 const dunkelLesen = async (pfad) => {
   const a = await fetch(pfad, { headers: kopf() });
-  if (a.status === 404) return null;
+  if (a.status === 404) { await rumpfVerwerfen(a); return null; }
   return lohnfreigabeAntwort(a);
 };
 export const vertraegeLesen = () => dunkelLesen("/api/vertraege");

@@ -38,7 +38,7 @@ vi.setConfig({ testTimeout: 180000, hookTimeout: 120000 });
 
 const WIRT = "127.0.0.1:3000";
 const FENSTER_MS = 600 * 1000;
-let wurzel, laden, daten, einladung, kontoSchreiben, ablageSchluessel, B, SCH;
+let wurzel, laden, daten, einladung, kontoSchreiben, ablageSchluessel, B, SCH, GESUND;
 
 let nr = 0;
 /** Eine frische IPv4-Herkunft je Aufruf (die Herkunft ist hier nie Gegenstand, außer bei ABN-S2). */
@@ -117,6 +117,7 @@ beforeAll(async () => {
   ({ kontoSchreiben } = await import("../server/lib/konten.mjs"));
   ({ ablageSchluessel } = await import("../server/lib/codes.mjs"));
   B = await import("../server/lib/bestand.mjs");
+  GESUND = await import("../server/lib/gesund.mjs");
 });
 afterAll(async () => {
   vi.useRealTimers();
@@ -561,6 +562,40 @@ describe("ABN-S2: Anmeldeflut aus vielen Herkünften (vorbestehend) — Ist-Verh
     expect(st.some((x) => x.token)).toBe(false);
     expect((await anmelden(codeB)).status).toBe(200);
     expect((await anmelden(codeL)).status).toBe(200);
+  });
+
+  it("S2-d1: Alarm-Prüfung „anmeldebremse“ — ohne Schalter (auch „1“, „TRUE“) gibt es sie nicht, auch während der Flut", async () => {
+    await flut(Array.from({ length: 60 }, frischeIp), 9); // 60 × 8 > 400: sicher über der Gesamtgrenze
+    for (const wert of ["", "1", "TRUE"]) {
+      vi.stubEnv("CENTRIC_ALARM_ANMELDEBREMSE", wert);
+      const z = await GESUND.zustand({ frisch: true });
+      expect(Object.keys(z.pruefungen), wert).not.toContain("anmeldebremse");
+    }
+    vi.unstubAllEnvs();
+  });
+
+  it("S2-d2: mit Schalter — Flut über die Gesamtgrenze → Warnung (nie kritisch), Alarm nennt nur die Prüfung; nach 15 min wieder ok", async () => {
+    vi.stubEnv("CENTRIC_ALARM_ANMELDEBREMSE", "true");
+    expect((await GESUND.zustand({ frisch: true })).pruefungen.anmeldebremse.stufe).toBe("ok");
+    await flut(Array.from({ length: 60 }, frischeIp), 9); // 60 × 8 > 400: sicher über der Gesamtgrenze
+    const z = await GESUND.zustand({ frisch: true });
+    expect(z.pruefungen.anmeldebremse).toMatchObject({ stufe: "warnung", fensterMinuten: 15 });
+    expect(z.pruefungen.anmeldebremse.abweisungenGesamt).toBeGreaterThanOrEqual(1);
+    const gesendet = [];
+    const geber = GESUND.alarmGeber({ entprellungMs: 0, wiederholungMs: 3600000, senden: async (n) => gesendet.push(n) });
+    await geber.beobachten({ stufe: "warnung", pruefungen: { anmeldebremse: z.pruefungen.anmeldebremse } });
+    expect(gesendet.map((n) => [n.art, n.stufe, n.betroffen])).toEqual([["alarm", "warnung", ["anmeldebremse"]]]);
+    vi.setSystemTime(Date.now() + 15 * 60 * 1000 + 1000);
+    expect((await GESUND.zustand({ frisch: true })).pruefungen.anmeldebremse.stufe).toBe("ok");
+    vi.unstubAllEnvs();
+  });
+
+  it("S2-d3: mit Schalter — Abweisungen nur je Herkunft (eine Person, viele Fehlversuche) lösen nichts aus", async () => {
+    vi.stubEnv("CENTRIC_ALARM_ANMELDEBREMSE", "true");
+    const st = await flut([frischeIp()], 12);
+    expect(st.some((x) => x.status === 429)).toBe(true);
+    expect((await GESUND.zustand({ frisch: true })).pruefungen.anmeldebremse.stufe).toBe("ok");
+    vi.unstubAllEnvs();
   });
 
   it("S2-2 Stufe 1 (Befund S-2): 45 Herkünfte × 9 falsche Codes → Betreiber-Neuanmeldung 200 (ABN-S2-a) und Einlösen 200 (ABN-S2-b, eigene Art), Leitung mit gültigem Code und bestehende Sitzungen frei; Gegenprobe: falscher Code 429; kein Zugang, kein Orakel", async () => {

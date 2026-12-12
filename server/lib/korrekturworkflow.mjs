@@ -76,7 +76,7 @@ export function antragStellen(m, von, rumpf, jetzt, id, heute, opt = {}) {
   if (datum > heute) return { status: 422, grund: "Für künftige Tage gibt es keine Korrektur." };
   if (datum < tagPlus(heute, -ANTRAG_RUECKBLICK_TAGE))
     return { status: 422, grund: `Ein Korrekturantrag geht höchstens ${ANTRAG_RUECKBLICK_TAGE} Tage zurück — danach klärt es die Leitung.` };
-  if (!UHR.test(String(start || "")) || !UHR.test(String(ende || "")))
+  if (typeof start !== "string" || typeof ende !== "string" || !UHR.test(start) || !UHR.test(ende))
     return { status: 422, grund: "Beginn und Ende als Uhrzeit (HH:MM) angeben." };
   const pauseRoh = rumpf.pause;
   const pauseGegeben = pauseRoh !== undefined && pauseRoh !== null && String(pauseRoh) !== "";

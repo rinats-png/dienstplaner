@@ -23,6 +23,7 @@
 import { bestandFuerRolle } from "../../rechte.mjs";
 import { personTag } from "../../engine/plan.mjs";
 import { mitTagesdatum } from "../../engine/zeit.mjs";
+import { addDays } from "../../regelwerk.mjs";
 import { mitMerkmalen, pruefen } from "../../engine/befunde.mjs";
 import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
 import { betriebIndexAusSitzung } from "../alias.mjs";
@@ -46,6 +47,8 @@ const tagGueltig = (s) => typeof s === "string" && TAG.test(s) && new Date(`${s}
 const tageZwischen = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
 const gleich = (a, b) => a !== null && a !== undefined && b !== null && b !== undefined && String(a) === String(b);
 const EINGABE = () => new KiFehler("KI_EINGABE", "Anfrage ungültig.");
+/** Prüftage NACH dem Altplan: Ruhezeit und Dienste/Nächte in Folge melden den späteren Tag, auch wenn ihn der letzte Altplan-Tag auslöst. */
+const nachlauf = (e) => { const n = (x) => (Number.isInteger(x) && x > 0 ? Math.min(x, 31) : 0); return Math.max(2, n(e.maxFolge) + 1, n(e.maxNachtFolge) + 1); };
 const FREI_KUERZEL = new Set(["-", "–", "frei", "off"]);
 
 /** Strenge Prüfung der Zeilen; liefert normalisierte Zeilen mit Zeilennummer. Nichts davon wird ausgegeben, geloggt oder gespeichert. */
@@ -243,8 +246,9 @@ export async function altplanVorschau(o) {
     const schl = (b) => `${b.datum}|${b.art}|${b.ref}`;
     let konflikte = [], alle = [], konflikteStatus = "ok";
     try {
-      const alt = new Set(pruefen(r, von, bis).map((b) => b.id));
-      alle = pruefen(gedacht, von, bis).filter((b) => KONFLIKT_ARTEN.has(b.art) && !alt.has(b.id))
+      const ende = addDays(bis, nachlauf(r.einstellungen));
+      const alt = new Set(pruefen(r, von, ende).map((b) => b.id));
+      alle = pruefen(gedacht, von, ende).filter((b) => KONFLIKT_ARTEN.has(b.art) && !alt.has(b.id))
         .map((b) => ({ art: b.art, datum: b.datum, personId: b.personId !== undefined ? String(b.personId) : null, ref: b.ref || null, schwere: b.schwere }))
         .sort((a, b) => (schl(a) < schl(b) ? -1 : schl(a) > schl(b) ? 1 : 0));
       konflikte = alle.slice(0, ALTPLAN_GRENZEN.bericht);
