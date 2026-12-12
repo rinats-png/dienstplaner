@@ -233,3 +233,14 @@ Inhalt: Ruhezeit (Befundliste, BR-Zahl `ruhezeitUnter11`) ab Ende des letzten Ab
 
 Sicherung vor dem Wechsel: Snapshot `3af46f33…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
 Inhalt: Störungsfälle der Entscheidungen (keine doppelte Entscheidung per Sammelauswahl oder Doppelklick, kein falscher Erfolg), „Antrag abgesendet“ erst nach Speichern, abgelaufene Sitzung führt bei den Meldewegen zur Anmeldung.
+
+## REL-APP-4t – Auslieferung 12.12.2026 10:17 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `a51482120b75552142a76c630001e328a74b0202` |
+| Image-ID (Digest) | `sha256:7050611fe87370d7c8ced37f7133bff39526229e571581cd7d72fdaebc43e282` |
+| Skript sha256 | `be51e0254ab899ff0dcd387c0acc1ec7733332492992e6d39951a1f11abb916c` |
+| Rückweg | `centric-dp:8eae27b6` (`sha256:14658727…`), Rückwegsatz `.vor-20261212T101702Z` |
+
+Sicherung vor dem Wechsel: Snapshot `c38abca4…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Einteilungsprüfung, Ersatzfakten, Folgenwarnung, Selbstplanung und Schichtfolge-Warnung rechnen die Ruhezeit beim geteilten Dienst ab dem letzten Abschnitt (§ 5 ArbZG). **Wirkung:** neu geschriebene Einteilungen mit zu kurzer Ruhe werden jetzt gesperrt; bestehende Stände bleiben speicherbar. Ein unveröffentlichter Entwurf mit einem solchen Paar würde beim Veröffentlichen gesperrt (laut Code, nicht nachgestellt).
