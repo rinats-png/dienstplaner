@@ -325,7 +325,7 @@ describe("V4-3b Querschnitt Teil 1: Messung", () => {
     /* WP-I7 Teil 6: + src/ansichten/anheftungen.jsx (Anzeige Anheften, 46 Zeilen, ohne Form-/Farbliterale und ohne Inline-Stile). */
     expect(NEU_SEIT_BASIS).toEqual([]);   // W107: vorher zehn Dateien, jetzt in ihren Zeilen
     expect(DATEIEN_W107.filter((d) => alle.includes(d) || d in fx.schnitte[SCHNITT].dateien)).toEqual([]);   // W107: keine der elf in Zeile oder Fixture
-    expect(DATEIEN_W107).toHaveLength(11);
+    expect(DATEIEN_W107).toHaveLength(12);   // + arbeitszeitverteilung.jsx (12.12.2026)
     for (const d of NEU_SEIT_BASIS) {
       expect(d in fx.schnitte[SCHNITT].dateien, `${d} steht nicht in der Fixture`).toBe(false);
       const x = inv.eintraege.find((y) => y.datei === d);

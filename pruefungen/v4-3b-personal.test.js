@@ -83,7 +83,7 @@ describe("V4-3b Personal: Messung", () => {
     const inv = await inventar();
     const dateien = ohneNeuW107("Personal", inv.eintraege.filter((e) => hauptansicht(e) === "Personal").map((e) => e.datei).sort());
     /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): zugangsuebergang.jsx (Team › Personal) hat keine Basis (kein alter Wert); streng geprüft in befundeNeuW107. */
-    expect(neuW107("Personal")).toEqual(["src/ansichten/zugangsuebergang.jsx"]);
+    expect(neuW107("Personal")).toEqual(["src/ansichten/arbeitszeitverteilung.jsx", "src/ansichten/zugangsuebergang.jsx"]);   // + Arbeitszeitverteilung (12.12.2026)
     expect(befundeNeuW107("Personal", inv, ladeBasisFixture(WURZEL), lies)).toEqual([]);
     expect(Object.keys(PERSONAL_ZUORDNUNG).sort()).toEqual(dateien);
     for (const [datei, stellen] of Object.entries(PERSONAL_ZUORDNUNG)) {
