@@ -1,5 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useRef, useState, useEffect } from "react";
+import { useRef, useState } from "react";
+import { useDialogFokus } from "../ui/dialogfokus.js";
 import { C } from "../farben.js";
 import { fKurz } from "../lib/datum.js";
 import { Btn } from "../ui/bausteine.jsx";
@@ -14,12 +15,7 @@ import { Btn } from "../ui/bausteine.jsx";
 export function Bestaetigungsfrage({ lage, m, onSchliessen, onBestaetigen }) {
   const rahmen = useRef(null);
   const [gelesen, setGelesen] = useState(false);
-  useEffect(() => {
-    const f = (e) => { if (e.key === "Escape") onSchliessen(); };
-    window.addEventListener("keydown", f);
-    if (rahmen.current) rahmen.current.focus();
-    return () => window.removeEventListener("keydown", f);
-  }, [onSchliessen]);
+  useDialogFokus(rahmen, true, onSchliessen, true);
   const eintraege = Array.isArray(lage && lage.fachbefunde) ? lage.fachbefunde : [];
   const recht = eintraege.some((f) => (f.befunde || []).some((b) => b.stufe === "recht"));
   const name = (pid) => { const p = (m.personen || []).find((x) => String(x.id) === String(pid)); return p ? `${p.vorname} ${p.nachname}` : "Person"; };

@@ -2199,14 +2199,15 @@ function AppInnen() {
         </Fenster>)}
       {/* W196 Ende */}
 
-      {hinweis && (
-        <div className="toast" role="status" aria-live="polite">
+      {/* Die Live-Region steht immer im Dokument (wie in der Telefonschale): eine erst mit dem Text entstehende wird oft überhört. */}
+      <div role="status" aria-live="polite">{hinweis && (
+        <div className="toast">
           <span style={{ flex: 1 }}>{hinweis}</span>
           {verlauf.current.length > 0 && (<>
             <button onClick={() => { akt.zurueck(); setHinweis(null); }}>Rückgängig</button>
             <span className="toast-uhr"><i /></span>
           </>)}
-        </div>)}
+        </div>)}</div>
     </div></BlattHinweis.Provider>);
 }
 
