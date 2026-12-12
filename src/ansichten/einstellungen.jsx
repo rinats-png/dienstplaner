@@ -20,6 +20,7 @@ export const TOUR_OHNE_PERSON_TEXT = "Dein Zugang ist keiner Person zugeordnet. 
 import { NAV_KUNDE, ansichtErlaubt } from "../app/navigation.js";
 import { useTour } from "./tourleiste.jsx";
 import { InterneVorgaben } from "./vorgaben.jsx";
+import { RuhezeitAbs2Karte } from "../app/ruhezeit-abs2.jsx";
 import { MailBestaetigung } from "./mailbestaetigung.jsx";
 import { KiSteuerung } from "./ki-steuerung.jsx";
 import { PlanerSteuerung } from "./planer-steuerung.jsx";
@@ -380,6 +381,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
 
       {/* WP-I4: interne Vorgaben — verwalten nur org.edit (Leitung, Kundenrolle), lesen die Planung; die Komponente und der Server entscheiden ebenso. */}
       {sitz.mandant && <InterneVorgaben sitz={sitz} akt={akt} />}
+      {sitz.mandant && <RuhezeitAbs2Karte sitz={sitz} akt={akt} />}
       {/* WP-I16 Teil 1: Steuerung und Transparenz; ohne Prozessschalter nur „nicht verfügbar“, für Beschäftigte nichts. */}
       </div>
       <div>

@@ -119,7 +119,10 @@ describe("Rümpfe", () => {
   });
   it("Prüfergebnis: freigebbar nur ohne sperrenden Befund und ohne Konflikt", () => {
     const d = { ok: true, aenderungen: 3, betroffene: 2, konflikte: 0, stammdatenGeaendert: false, befunde: { sperrend: 0, warnend: 1 } };
-    expect(A.pruefErgebnis(d)).toEqual({ aenderungen: 3, betroffene: 2, konflikte: 0, sperrend: 0, warnend: 1, stammdatenGeaendert: false, freigebbar: true });
+    expect(A.pruefErgebnis(d)).toEqual({ aenderungen: 3, betroffene: 2, konflikte: 0, sperrend: 0, warnend: 1, stammdatenGeaendert: false, freigebbar: true,
+      ruheUnter: 0, ruheAbs2: 0 });
+    /* Ruhezeitunterschreitungen (12.12.2026, Abschnitt 3): vom Server gezählt, sichtbar, ändern „freigebbar“ nicht. */
+    expect(A.pruefErgebnis({ ...d, ruhezeit: { unterschreitungen: 2, ausnahmenAbs2: 1 } })).toMatchObject({ ruheUnter: 2, ruheAbs2: 1, freigebbar: true });
     expect(A.pruefErgebnis({ ...d, konflikte: 1 }).freigebbar).toBe(false);
     expect(A.pruefErgebnis({ ...d, befunde: { sperrend: 1, warnend: 0 } }).freigebbar).toBe(false);
     expect(A.pruefErgebnis({}).freigebbar).toBe(false);

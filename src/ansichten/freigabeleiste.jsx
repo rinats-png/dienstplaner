@@ -1,5 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { freigabeStand, planungssicherheit, offeneAbweichungen } from "../lib/fachlogik.js";
+import { freigabeStand, planungssicherheit, offeneAbweichungen, personTag, abwesenheitAm } from "../lib/fachlogik.js";
+import { ruhezeitUnterschreitungen } from "../../server/lib/ruhezeit-freigabe.mjs";
 import { darf } from "../lib/berechtigung.js";
 import { pad, dim_ } from "../regelwerk.js";
 import { Card, Pill, Btn } from "../ui/bausteine.jsx";
@@ -9,6 +10,23 @@ const offeneImMonat = (m, ym) => {
   const [y, mo] = ym.split("-").map(Number);
   return [...offeneAbweichungen(m, `${ym}-01`, `${ym}-${pad(dim_(y, mo - 1))}`).values()];
 };
+
+/** Bekannte Ruhezeitunterschreitungen des Monats (Betreiberentscheidung 12.12.2026, Abschnitt 3) mit dem Plan der
+ *  Oberfläche; dieselbe Rechnung zählt der Server an der Freigabe (ruhezeit-freigabe.mjs). */
+export const ruheImMonat = (m, ym) => ruhezeitUnterschreitungen(m, ym,
+  { dienstAm: (p, d) => (abwesenheitAm(m, p.id, d) ? null : personTag(m, p, d).dienstId || null) });
+
+/** Text der Rückfrage vor der Freigabe; null, wenn nichts zu nennen ist. Eine Bestätigung hier ist keine rechtliche Ausnahme. */
+export function freigabeRueckfrage(offen, offenRecht, ruhe) {
+  const teile = [];
+  if (ruhe.unterschreitungen) teile.push(`Im Plan stehen ${ruhe.unterschreitungen} Ruhezeit${ruhe.unterschreitungen === 1 ? "" : "en"} unter 11 Stunden (§ 5 ArbZG, `
+    + "beim geteilten Dienst ab Ende des letzten Abschnitts). Sie werden an der Freigabe vermerkt und gelten nicht als regelkonform. "
+    + "Eine Bestätigung hier ist keine rechtliche Ausnahme; eine Verkürzung nach § 5 Abs. 2 ArbZG zählt nur mit hinterlegten Voraussetzungen und nachgewiesenem Ausgleich.");
+  if (ruhe.ausnahmenAbs2) teile.push(`${ruhe.ausnahmenAbs2} Verkürzung${ruhe.ausnahmenAbs2 === 1 ? "" : "en"} nach § 5 Abs. 2 ArbZG mit Ausgleich im Plan.`);
+  if (offen) teile.push(`Im Plan stehen ${offen} bewusst bestätigte Abweichungen${offenRecht ? `, davon ${offenRecht} gegen gesetzliche Vorgaben` : ""}. `
+    + "Sie sind in der Prüfung einzeln aufgeführt.");
+  return teile.length ? `${teile.join("\n\n")}\n\nPlan trotzdem freigeben?` : null;
+}
 
 /** Die Schaltfläche „Plan freigeben“ / „Erneut freigeben“ — nur mit plan.publish. Seit der Designreferenz (Ansicht 08)
  *  steht sie im Monatsplan rechts in der Aktionsleiste (FreigabeKnopf), die Leiste darunter zeigt nur noch den Stand. */
@@ -22,9 +40,8 @@ export function FreigabeKnopf({ sitz, ym, akt }) {
     <Btn kind={f ? "plain" : "primary"} onClick={(ev) => {
       /* Der zweite Klick eines Doppelklicks trifft „Erneut freigeben“: sonst Stand 2 und jede Mitteilung doppelt. */
       if (ev && ev.detail > 1) return;
-      if (offen.length && typeof window !== "undefined" && !window.confirm(
-        `Im Plan stehen ${offen.length} bewusst bestätigte Abweichungen${offenRecht ? `, davon ${offenRecht} gegen gesetzliche Vorgaben` : ""}. `
-        + "Sie sind in der Prüfung einzeln aufgeführt. Plan trotzdem freigeben?")) return;
+      const frage = freigabeRueckfrage(offen.length, offenRecht, ruheImMonat(m, ym));
+      if (frage && typeof window !== "undefined" && !window.confirm(frage)) return;
       akt.freigeben(ym); }}>
       {f ? "Erneut freigeben" : "Plan freigeben"}</Btn>);
 }
@@ -56,6 +73,14 @@ export function Freigabeleiste({ sitz, ym, akt, ohneKnopf }) {
         /* Die Freigabe bleibt immer möglich (E-19). Sie zeigt nur, was bewusst abweicht. */
         <Pill tone={offenRecht ? "danger" : "warn"}>
           {offen.length} bestätigte Abweichung{offen.length === 1 ? "" : "en"}{offenRecht ? `, davon ${offenRecht} ${offenRecht === 1 ? "Rechtsverstoß" : "Rechtsverstöße"}` : ""}
+        </Pill>)}
+      {f && f.ruhezeit && typeof f.ruhezeit === "object" && (f.ruhezeit.unterschreitungen > 0 || f.ruhezeit.ausnahmenAbs2 > 0) && (
+        /* Vom Server an der Freigabe vermerkt (ruhezeit-freigabe.mjs): nicht still als regelkonform. */
+        <Pill tone={f.ruhezeit.unterschreitungen > 0 ? "danger" : "warn"}>
+          {f.ruhezeit.unterschreitungen > 0
+            ? `Freigegeben mit ${f.ruhezeit.unterschreitungen} Ruhezeit${f.ruhezeit.unterschreitungen === 1 ? "" : "en"} unter 11 h`
+            : ""}{f.ruhezeit.unterschreitungen > 0 && f.ruhezeit.ausnahmenAbs2 > 0 ? " · " : ""}
+          {f.ruhezeit.ausnahmenAbs2 > 0 ? `${f.ruhezeit.ausnahmenAbs2} nach § 5 Abs. 2 ArbZG ausgeglichen` : ""}
         </Pill>)}
       {!ohneKnopf && <FreigabeKnopf sitz={sitz} ym={ym} akt={akt} />}
     </Card>);

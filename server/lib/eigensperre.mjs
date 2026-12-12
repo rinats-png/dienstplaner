@@ -86,7 +86,7 @@ async function kontoNutzbar(store, mitglied, { raum, bestand, ort, jetzt, eigene
  * Bleibt dem Betrieb ein nutzbarer Leitungszugang, wenn die Zugänge `ohne` gesperrt sind?
  *
  * @param {any} store Ablage „centric"
- * @param {{ raum: string, bestand: any, ort: { betrieb: any, index: number }, ohne: Set<string>, jetzt?: number }} o
+ * @param {{ raum: string, bestand: any, ort: { betrieb: any, index: number }, ohne: Set<string>, eigenePerson?: any, jetzt?: number }} o
  *   `ohne`: Ablageschlüssel aller Codes, die der Vorgang sperrt (mit Kette `ersetztDurch`)
  *   `eigenePerson`: wer sperrt — weitere Codes oder Konten derselben Person sind kein anderer Zugang
  * @returns {Promise<boolean>}

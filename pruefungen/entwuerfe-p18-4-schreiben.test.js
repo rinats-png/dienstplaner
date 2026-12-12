@@ -92,7 +92,8 @@ describe("P18-4 Schreiben", () => {
     expect(v).toMatchObject({ version: 4, inhalt, am: JETZT.toISOString(), von: "p1", rolle: "planer", art: "veroeffentlichung", basisStand: Number(vorher.stand) });
     expect(v.verlauf).toHaveLength(2);
     expect(v.verlauf[1]).toEqual({ version: 4, art: "veroeffentlichung", am: JETZT.toISOString(), von: "p1", inhalt, geaendert: 2, empfaenger: 2, mitwirkung: 0 });   // P18-5 c
-    expect(m.freigaben[YM]).toEqual({ stand: 4, zeit: JETZT.toISOString(), durch: null });
+    expect(m.freigaben[YM]).toEqual({ stand: 4, zeit: JETZT.toISOString(), durch: null,
+      ruhezeit: { unterschreitungen: 0, ausnahmenAbs2: 0, geprueft: JETZT.toISOString() } });   // 12.12.2026, Abschnitt 3
     expect(pruefeEntwurfsmodell(m)).toBeNull();
     expect(e.spur).toBe(`Plan veröffentlicht · Monat ${YM} · Version 4 · Rolle planer · Änderungen 2 · Betroffene 2 · Bestätigungen 0 · Mitteilungen 2`);
     expect(e.spur).not.toMatch(/a1|b1|p1|2099-05-1/);

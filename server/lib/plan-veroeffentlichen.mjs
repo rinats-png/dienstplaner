@@ -43,6 +43,7 @@ import { betriebstag } from "./betriebszeit.mjs";
 import { veroeffentlichungsMitteilungen, mitteilungenAnhaengen } from "./plan-mitteilungen.mjs";
 import { angeboteVerfallen } from "./einsatzangebot.mjs";
 import { personDerSitzung } from "./platzhalter.mjs";
+import { ruhezeitVermerk } from "./ruhezeit-freigabe.mjs";
 
 /** Codes und ihr Status. */
 export const VEROEFFENTLICHEN_STATUS = Object.freeze({
@@ -197,6 +198,9 @@ function veroeffentlichterBetrieb(m, b, { am, sitzung, basisStand, heute }) {
         ...(Number.isInteger(basisStand) && basisStand >= 0 ? { basisStand } : {}), dienstzeiten: dienstzeitenFuerVersion(m, b.v), verlauf } },
     freigaben: { ...(istObjekt(m.freigaben) ? m.freigaben : {}), [ym]: { stand: neu, zeit: am, durch: null } },
   };
+  /* Betreiberentscheidung 12.12.2026 (Abschnitt 3): bekannte Ruhezeitunterschreitungen am veröffentlichten Stand,
+     vom Server gezählt (ruhezeit-freigabe.mjs) — nicht still als regelkonform. */
+  mandant.freigaben[ym].ruhezeit = ruhezeitVermerk({ ...m, ...mandant }, ym, new Date(am));
   /* L-24: offene Einsatzangebote zu geänderten Zellen verfallen mit der Veröffentlichung. */
   return { mandant: angeboteVerfallen(m, mandant), neue: mitteilungen.map((n) => n.id) };
 }
@@ -250,9 +254,12 @@ export async function veroeffentlichenAktion({ store, sitzung, rumpf, jetzt }, a
     const e = veroeffentlichungPruefen(m, rumpf, { sitzung, heute }, an);
     if (e.status !== 200) return ab(e);
     const b = berechnen(m, rumpf, { sitzung, heute }, an);
-    const f = await fachlich(m, veroeffentlichterBetrieb(m, b, { am, sitzung, basisStand: null, heute }).mandant, rumpf, sitzung, heute, { pruefmodus: true });
+    const vb0 = veroeffentlichterBetrieb(m, b, { am, sitzung, basisStand: null, heute }).mandant;
+    const f = await fachlich(m, vb0, rumpf, sitzung, heute, { pruefmodus: true });
     if (f.absage) return ab(f.absage);
-    const d = { ...e.daten, befunde: f.befunde };
+    /* Bekannte Ruhezeitunterschreitungen (12.12.2026, Abschnitt 3): der Prüfmodus nennt die Zahl vor dem Veröffentlichen. */
+    const rz = vb0.freigaben[b.ym].ruhezeit;
+    const d = { ...e.daten, befunde: f.befunde, ruhezeit: { unterschreitungen: rz.unterschreitungen, ausnahmenAbs2: rz.ausnahmenAbs2 } };
     return { status: 200, daten: d, ausgang: "erfolg",
       spur: `Plan veröffentlichen geprüft · Monat ${d.ym} · Rolle ${rolle} · Änderungen ${d.aenderungen} · Konflikte ${d.konflikte} · Befunde sperrend ${d.befunde.sperrend} warnend ${d.befunde.warnend}` };
   }
