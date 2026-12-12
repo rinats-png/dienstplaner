@@ -89,7 +89,7 @@ export function Prioritaeten({ sitz, akt, gehZu, oeffneTag }) {
     if (p.imSchichtdienst !== false) {
       const zeiten = offeneErfassung(m, p, addDays(d0, -1)).length;
       if (zeiten)
-        l.push({ id: "zeiten", zahl: zeiten, einheit: "Tage", titel: "Zeiten bestätigen",
+        l.push({ id: "zeiten", zahl: zeiten, einheit: zeiten === 1 ? "Tag" : "Tage", titel: "Zeiten bestätigen",
           text: "Solange sie offen sind, bleibt dein Stundenkonto eine Hochrechnung.",
           ton: "warn", weg: () => gehZu("meine"), knopf: "Jetzt bestätigen" });
     }

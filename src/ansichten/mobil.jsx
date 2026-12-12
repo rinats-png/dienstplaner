@@ -349,7 +349,7 @@ export function MPlan({ sitz, akt, oeffnen, startTag, startGenutzt }) {
           zweiter Knopf im Knopf. Klick und Tastatur öffnen wie bisher die Zeiten. */}
       {offen.length > 0 && (
         <MKarte ton="warn" onClick={() => oeffnen("zeiten")}>
-          <MZeile ton="warn" zeiger links={`${offen.length} Zeiten bestätigen`}
+          <MZeile ton="warn" zeiger links={offen.length === 1 ? "1 Zeit bestätigen" : `${offen.length} Zeiten bestätigen`}
             unten="Solange offen, bleibt dein Stundenkonto eine Hochrechnung" />
         </MKarte>)}
 

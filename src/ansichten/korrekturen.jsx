@@ -18,7 +18,7 @@ import { Monatsabschluss } from "./monatsabschluss.jsx";
 import { KorrekturAntraege } from "./korrekturantraege.jsx";
 import { MonatsKorrektur } from "./monatskorrektur.jsx";
 import { SelbstauskunftFreigabe } from "./selbstauskunft.jsx";
-import { KorrekturOffene, ZweiterAbschnittOffen } from "./korrekturoffene.jsx";
+import { KorrekturOffene, ZweiterAbschnittOffen, RuheHinweise } from "./korrekturoffene.jsx";
 import { PLAUS_TEXT_LEITUNG } from "../../server/lib/zeitplausibilitaet.mjs";
 import { zeitPlausibilitaetGemeldet, plausZeilen } from "../lib/zeit-hinweise.js";
 
@@ -131,6 +131,9 @@ export function ZeitFormular({ datum, start = "", ende = "", pause = "", zweiter
     </div>);
 }
 
+/* „Ende fehlt“ nur, solange es fehlt: Eine genehmigte oder eingetragene Korrektur setzt die geltende Zeit, der Stempel bleibt. */
+const ohneEnde = (datum, e, ist) => endeFehlt(datum, e) && !(ist && ist.bestaetigt === true && ist.korrigiert === true && !!ist.ende);
+
 /**
  * Die eigenen Stempel der letzten 14 Tage mit „Korrektur beantragen“ (WP-14). Das Original bleibt;
  * der Antrag nennt Beginn, Ende, Pause und Grund, die Leitung entscheidet. Offene Anträge lassen
@@ -155,7 +158,7 @@ export function KorrekturKarte({ sitz, akt }) {
         const antraege = Array.isArray(e.antraege) ? e.antraege : [];
         const letzter = antraege[antraege.length - 1];
         const ist = (m.erfassung || {})[`${p.id}|${datum}`];
-        const marken = [...(e.markierungen || []), ...(endeFehlt(datum, e) ? ["ENDE_FEHLT"] : [])];
+        const marken = [...(e.markierungen || []), ...(ohneEnde(datum, e, ist) ? ["ENDE_FEHLT"] : [])];
         /* Monatsabschluss (WP-16): im abgeschlossenen Monat kein Antrag — der Server nimmt ihn nicht an. */
         const zu = monatGesperrt(m, datum);
         return (
@@ -257,6 +260,7 @@ export function StempelBefunde({ sitz, ym, akt }) {
       {akt && darf(sitz, "staff.edit") && <SelbstauskunftFreigabe m={m} ichId={sitz.person && sitz.person.id}
         onErgebnis={akt.uebernehmeSelbstauskunft} melde={akt.melde} />}
       <KorrekturAntraege sitz={sitz} akt={akt} />
+      <RuheHinweise sitz={sitz} ym={ym} />
       <KorrekturOffene sitz={sitz} ym={ym} akt={akt} />
       <ZweiterAbschnittOffen sitz={sitz} akt={akt} />
       {zeilen.length === 0 ? <div style={{ padding: 22, color: C.dim }}>In diesem Monat wurde nicht gestempelt.</div> : (
@@ -273,7 +277,7 @@ export function StempelBefunde({ sitz, ym, akt }) {
               <td style={{ padding: "8px 14px", ...NUM }}>{e.ende || "–"}</td>
               <td style={{ padding: "8px 14px" }}><Befund e={e} phase="Ende" /></td>
               <td style={{ padding: "8px 14px" }}>{ref && ref.name ? ref.name : "–"}</td>
-              <td style={{ padding: "8px 14px" }}>{[...(e.markierungen || []), ...(endeFehlt(datum, e) ? ["ENDE_FEHLT"] : [])].map((x) => (
+              <td style={{ padding: "8px 14px" }}>{[...(e.markierungen || []), ...(ohneEnde(datum, e, (m.erfassung || {})[`${pid}|${datum}`]) ? ["ENDE_FEHLT"] : [])].map((x) => (
                 <Pill key={x} size="sm" tone="warn">{MARKIERUNG_TEXT[x] || x}</Pill>))}
                 {mitPlaus && <PlausHinweise stempel={e} />}
                 {/* Korrekturereignisse (WP-06): das Original steht links, die
