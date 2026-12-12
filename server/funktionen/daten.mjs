@@ -1412,10 +1412,10 @@ async function behandeln(req, context, ctx) {
         if (demoGrund) return antwort({ fehler: "Das ist nicht die Demo.", text: demoGrund }, 422);
       }
       /* Übermittelter Inhalt: Serverfelder und § 34a-Stand setzt der Server („leer"/„test" baut er ohnehin selbst).
-         Die Demo behält ihre Beispielpläne ohne Pflichtprüfung. */
+         Auch für die Demo: keine Ausnahme von § 34a (ihre Testnachweise bringt sie selbst mit). */
       if (vorlage !== "leer" && vorlage !== "test")
         neuerBestand = { ...neuerBestand, mandanten: neuerBestand.mandanten.map((m) =>
-          serverfelderBeiAnlage(m, { heute: betriebstag(), s34aPflicht: vorlage !== "demo" })) };
+          serverfelderBeiAnlage(m, { heute: betriebstag() })) };
       /* „Noch nicht belegt" und das Anlegen gehören unter eine Sperre: Zwei
          gleichzeitige Anlagen desselben Raums sahen sonst beide einen freien
          Raum, und die zweite überschrieb die erste. Die Prüfung oben bleibt

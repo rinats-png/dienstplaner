@@ -61,6 +61,7 @@ import { ohneTausch1212 } from "./tausch-1212-nachtrag.mjs";   // 12.12.: Tausch
 import { ohneVerwerfen1212 } from "./verwerfen-1212-nachtrag.mjs";   // Rückfrage „Eingaben verwerfen?“ (Kommentar dort)
 import { ohneFokus1212 } from "./fokus-1212-nachtrag.mjs";   // Fokusführung der Dialoge (Kommentar dort)
 import { ohneRuheWarnung } from "./ruhewarn-nachtrag.mjs";   // App.jsx Ruhezeit-Warnung beim geteilten Dienst, +5 Zeilen, Kommentar dort
+import { ohneDemo34 } from "./demo34-nachtrag.mjs";   // App.jsx „Demo-Bestand anlegen“ mit § 34a-Testnachweisen, Zeilenzahl gleich
 import { ohneAnwT031 } from "./anw-t03-1-nachtrag.mjs";   // ANW-T03-1: Absage im Blatt (App.jsx, ui/leisten.jsx), Kommentar dort
 import { ohneW197Nachtrag } from "./w197-nachtrag.mjs";   // W197 B4: tourleiste.jsx ohne Selbststart ohne Personenbezug, +2 Zeilen, Kommentar dort   // W196 (F31 b): App.jsx Grundfeld für den Plan-Nachtrag, +29 Zeilen, Kommentar dort
 import { ohneW61Uebergang } from "./w61-nachtrag.mjs";   // W61 B3-2 (Betreiberentscheidung 04.12. Nr. 4): App.jsx +4 Zeilen, Kommentar dort
@@ -253,7 +254,7 @@ function rueckgerechnet(datei, tabelle = QUERSCHNITT_ZUORDNUNG, text = lies(date
   text = ohneLuecken1212(datei, text);
   const stellen = tabelle[datei] || [];
   let i = 0;
-  const aus = ohneSchriftNachtrag(ohneW8Nachtrag(datei, ohneRahmenNachtrag(datei, ohneAppPin(datei, ohneW35Scroll(datei, ohneW61Uebergang(datei, ohneW110Kopfband(datei, ohneW153Hinweis(datei, ohneW196Nachtrag(datei, ohneW197Nachtrag(datei, ohneW203Vertretung(datei, ohneW209(datei, ohneW214(datei, ohneAnwT031(datei, ohneAbwesenheitEinteilungen(datei, ohnePerf1212(datei, ohneRuheWarnung(datei, ohneFokus1212(datei, ohneVerwerfen1212(datei, ohneTausch1212(datei, text)))))))))))))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  const aus = ohneSchriftNachtrag(ohneW8Nachtrag(datei, ohneRahmenNachtrag(datei, ohneAppPin(datei, ohneW35Scroll(datei, ohneW61Uebergang(datei, ohneW110Kopfband(datei, ohneW153Hinweis(datei, ohneW196Nachtrag(datei, ohneW197Nachtrag(datei, ohneW203Vertretung(datei, ohneW209(datei, ohneW214(datei, ohneAnwT031(datei, ohneAbwesenheitEinteilungen(datei, ohnePerf1212(datei, ohneRuheWarnung(datei, ohneFokus1212(datei, ohneVerwerfen1212(datei, ohneTausch1212(datei, ohneDemo34(datei, text))))))))))))))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     const st = stellen[i++];
     return st && st.stufe === stufe ? `borderRadius: ${st.quelle || st.alt}` : m;   // Fehler fällt über die Prüfsumme auf
   });

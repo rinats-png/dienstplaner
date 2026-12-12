@@ -8,6 +8,8 @@
 
    § 34a GewO (Betreiberentscheidung 12.12.2026, Abschnitt 4): neue Sicherheits-
    und Leitstellenbetriebe prüfen verbindlich; Stand und Beginn setzt der Server.
+   Auch die Demo (Abschnitt 7 ab 19:00): keine Ausnahme, die übertragbar wäre —
+   sie bringt stattdessen synthetische Nachweise mit (demoAnlage()).
 
    Rein: keine Ablage.
    ========================================================================== */
@@ -34,13 +36,13 @@ const ohne = (o, felder) => (istObjekt(o) ? Object.fromEntries(Object.entries(o)
 
 /**
  * @param {any} m neu angelegter Betrieb
- * @param {{ heute: string, jetzt?: string, s34aPflicht?: boolean }} k `s34aPflicht: false` nur für die Demo (Beispielpläne)
+ * @param {{ heute: string, jetzt?: string }} k
  */
-export function serverfelderBeiAnlage(m, { heute, jetzt = new Date().toISOString(), s34aPflicht = true }) {
+export function serverfelderBeiAnlage(m, { heute, jetzt = new Date().toISOString() }) {
   if (!istObjekt(m)) return m;
   let aus = ohne(m, BETRIEB);
   /* Eine eingeschaltete Prüfung bleibt auch außerhalb der Pflichtbranchen eingeschaltet — nur ihr Stand ist der des Servers. */
-  const s34a = (s34aPflicht && s34aBranche(aus.branche)) || aus.einstellungen?.s34a?.aktiv === true;
+  const s34a = s34aBranche(aus.branche) || aus.einstellungen?.s34a?.aktiv === true;
   if (istObjekt(aus.einstellungen)) {
     const e = aus.einstellungen;
     aus.einstellungen = ohne(e, [...EINSTELLUNGEN.filter((f) => !(SCHALTER.includes(f) && e[f] === false)), "s34a"]);
