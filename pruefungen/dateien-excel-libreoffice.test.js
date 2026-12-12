@@ -70,7 +70,7 @@ describe("Exporte", () => {
       const ics = baueICS("B", [{ id: "t", titel, datum: "2026-12-02", von: "08:00", endDatum: "2026-12-02", bisZeit: "16:00" }],
         new Date("2026-12-01T10:00:00Z"));
       const gesendet = Buffer.from(ics, "utf8").toString("utf8");
-      expect(gesendet).not.toContain("�");
+      expect(gesendet).not.toContain("�"); // kollision-ok: Ersatzzeichen U+FFFD darf nirgends vorkommen
       expect(gesendet.replace(/\r\n /g, "")).toContain(`SUMMARY:${titel}`);
       for (const z of gesendet.split("\r\n")) expect(Buffer.byteLength(z)).toBeLessThanOrEqual(75);
     }

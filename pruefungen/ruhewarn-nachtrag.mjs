@@ -12,6 +12,10 @@ const NACHTRAG = Object.freeze({
     ["    return mitRuheWarnung({\n", "    return {\n"],
     ["    }, () => ((ref.current || {}).mandanten || []).find((x) => x.id === ref.current.session.mandantId) || null, setRuheWarnungen);\n", "    };\n"],
     ["      {!istBetreiber && <RuheWarnung warnungen={ruheWarnungen} onClose={() => setRuheWarnungen([])} />}\n", ""],
+    /* 12.12.2026: Betriebsrat-CSV mit BOM/CRLF (csvDatei) und Nachladen nach Stempel eines zweiten Reiters (+1 Zeile). */
+    ["import { csvFeld, csvText, csvDatei } from \"./csvfeld.js\";", "import { csvFeld, csvText } from \"./csvfeld.js\";"],
+    ["csvDatei([kopf, ...reihen]), \"text/csv;charset=utf-8\")", "[kopf, ...reihen].join(\"\\n\"), \"text/csv;charset=utf-8\")"],
+    ["aktRef.current.stempelQuittung(ev, d); },\n    (liste) => { if (aktRef.current) aktRef.current.stempelFremd(liste); }), []);", "aktRef.current.stempelQuittung(ev, d); }), []);"],
   ],
 });
 
