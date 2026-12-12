@@ -55,3 +55,15 @@ Selbstregistrierung und Buchungen; rechtlich gesperrte Funktionen; ZEIT, Import-
 
 Sicherung vor dem Wechsel: Snapshot `7f8d957d…`, 1907 Dateien gleich, 0 abweichend/fehlend/überzählig, 6/6 Bestände. Start-/Rückwegprobe neu → alt → neu auf synthetischen Daten ohne Netz: alle healthy, Smoke 11/11. Betriebskontrolle: Container healthy, 0 Neustarts; Website, Impressum, App, `/gesund` 200; API ohne Anmeldung 401; ungültiger Code 401; Selbststart weiter gesperrt. Der tägliche Spurfrist-Lauf zählt (Spur 97, Herkunft 1 fällig) und löscht nichts, solange die Regeln vorläufig sind.
 Inhalt gegenüber 4b: Spur-/Herkunftsfrist RECHT-1 R-06 (dunkel, nur Zählung), Doku-Nachträge, Härtungsliste (Namen `CENTRIC_IMPORT_PLANMUSTER`, `CENTRIC_ZEITMODELL`, `CENTRIC_ZEITMODELL_SEIT`), Rechtstext-Prüfsumme nachgezogen, Test-/CI-Hygiene.
+
+## REL-APP-4d – Auslieferung 12.12.2026 04:29 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `59b7f7b24082a18103a23bab325e3170198f5cee` |
+| Image-ID (Digest) | `sha256:e83b83ea01a8c78d9ca063699fc4301eb1c1d0edc6f72df7e2bafeb0d0794f0c` |
+| Skript sha256 | `c7f4c3cf2d23055768f8e6ad6bc4329fdccc765f63a6a02f23e55eb94ceb342a` |
+| Rückweg | `centric-dp:68842414` (`sha256:459b0f28…`), Rückwegsatz `.vor-20261212T042910Z` |
+
+Sicherung vor dem Wechsel: Snapshot `54d0551b…`, 1910 gleich, 0 abweichend/fehlend, 6 Bestände. Start-/Rückwegprobe neu → alt → neu sauber (Smoke 11/11). Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401, Selbststart gesperrt.
+Inhalt: WR-5-Tests, WP-48.8 (GET-Fenster, Schalter aus), ABN-S2/A2-Folge (Schalter aus), WP-19.9 Rotation, Stempelkette (WP-14c N3, WP-16b, GD-B3), WP-23 Option C (vier Wege geschlossen), N04/E7-W/WP-I20/I24-Oberflächen, ZEIT-D (Schalter aus), lesende Werkzeuge.
+Nicht vorausgegangen: ein vollständig grüner kombinierter CI-Lauf; die bekannten Pin- und Prüfsummenfehler waren Test-, nicht Laufzeitfehler und sind danach behoben.

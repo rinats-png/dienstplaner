@@ -231,6 +231,7 @@ Schalter gelten nur bei genau `true`. Ausnahmen lesen eine andere Werteform. Die
 | `CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT` | genau 1 (getrimmt; sonst aus) |
 | `CENTRIC_BETREIBER_ZWEIFAKTOR_PFLICHT` | genau 1 (getrimmt; sonst aus) |
 | `CENTRIC_ZEITMODELL` | genau 2 (ohne Leerzeichen; sonst Zeitmodell 1, Vorgabe aus) |
+| `CENTRIC_ZEITMODELL_SEIT` | Stichtag der Rückfallregel zum Zeitmodell 2 (ZEIT-B, Plan § 10 N4): ein Kalendertag `JJJJ-MM-TT`, der erste Start eines Bildes mit Zeitmodell 2; ohne oder mit ungültigem Wert gilt kein Stichtag. Nur zusammen mit `CENTRIC_ZEITMODELL=2`. |
 | `CENTRIC_PUSH_ANMELDUNG_SPERRE` | unbelegt, leer oder false = erlaubt; jede andere Angabe sperrt neue Push-Anmeldungen (Vorgabe erlaubt) |
 | `CENTRIC_PUSH_ZUSTELLUNG_SPERRE` | unbelegt, leer oder false = aktiv; jede andere Angabe sperrt die Push-Zustellung und neue Anmeldungen (Vorgabe aktiv) |
 
