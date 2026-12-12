@@ -155,3 +155,15 @@ Inhalt: Leitung und Planung sehen in den Stempelbefunden früher freigegebene An
 
 Sicherung vor dem Wechsel: Snapshot `37670f8e…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
 Inhalt: Der Server prüft neu geschriebene zweite Abschnitte (geteilter Dienst) auch im allgemeinen Speichern (422). CI: Stand `bbc27502` war mit allen Jobs grün.
+
+## REL-APP-4m – Auslieferung 12.12.2026 08:19 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `709d5b15ab3663a3dc97a3c3d952a810a39de186` |
+| Image-ID (Digest) | `sha256:228c157462bdef9b396421861f20af67c3e9ad51f2dcf8475e33c7e6e2609166` |
+| Skript sha256 | `509f205624285d549cf99ce2a0b8da00e7df4ae1f9f6a05322140334a9742b96` |
+| Rückweg | `centric-dp:2ada3154` (`sha256:f3108384…`), Rückwegsatz `.vor-20261212T081912Z` |
+
+Sicherung vor dem Wechsel: Snapshot `6a181dcb…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401, ausgelieferte Programmdateien laden (200).
+Inhalt: **React 19.3.1** (DEP-3), vom Betreiber freigegeben. Vorher: volle Browser-Abnahme (637 bestanden, 1 Testdatenfehler, der mit React 18 genauso auftritt), Opus-Review ohne Befund, auf dem zusammengeführten Stand 154 Testdateien (4025 Tests) grün.
+**Zurückgestellter Prüfpunkt:** Test auf einem physischen Smartphone – erfolgt in der späteren umfassenden Produktprüfung.
