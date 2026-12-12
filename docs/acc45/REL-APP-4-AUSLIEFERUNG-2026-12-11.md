@@ -488,3 +488,9 @@ Inhalt: § 34a GewO – neue Sicherheits- und Leitstellenbetriebe prüfen Bewach
 - Inhalt: Tausch/Ausschreibung (Uhrzeit, Zähler); Lohnausgabe im unvollendeten Monat ohne künftige Planzeiten, vorläufige Ausgabe gekennzeichnet; NaN-Meldung in neuen Betrieben behoben; § 34a-Absage nennt den Weg.
 - Prüfungen: Typen 0, Bau, Verdrahtung, Lint 0 Fehler, 332 betroffene Testdateien grün.
 - Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
+
+## 4au — 12.12.2026, 20:03 Uhr (MEZ)
+- Bild `centric-dp:c953c8ae`, Commit `c953c8ae`, Digest `sha256:61d339107be9684303099ea43e2626efe0cfe06cb03f60dbb0a76868d7af8824`; Rückweg `centric-dp:3708e50f`, Satz `.vor-20261212T190237Z`.
+- Inhalt: Ruhezeitausnahme § 5 Abs. 2 ArbZG mit Ausgleichszuständen (Jugendliche und Mutterschutz ausgenommen); Urlaubsanspruch nach §§ 3–6 BUrlG und § 208 SGB IX als Vorschlag; Zugangsliste für Leitungen; sieben kleine Bedienlücken.
+- Prüfungen: Typen 0, Bau, Verdrahtung, Lint 0 Fehler, 834 betroffene Testdateien (ein Inventareintrag ergänzt, eine Zeitmessung unter Last allein 6/6 grün), unabhängige Gegenprüfung der Ruhezeitausnahme.
+- Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
