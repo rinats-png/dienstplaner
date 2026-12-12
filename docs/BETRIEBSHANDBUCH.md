@@ -300,7 +300,11 @@ gültigen Angaben zu, zählt das nicht (403, ohne den Code zu verraten, erst nac
 bleibt die Einpersonenausnahme mit Grund am Vorgang, unabhängig von der Klärung.
 *Betreiberkonsole* („Selbststarts“, Karte „Identitätsklärung der Leitungen“; `GET /api/identitaetsklaerungen`,
 `POST /api/identitaetsklaerung {raum?, mandantId, person, aktion: "bestaetigen"|"zuruecknehmen", art, zweifaktor}`): nur Betreiber
-mit eingerichtetem zweitem Faktor, frisch angemeldet, frischer Code je Schritt. Je Betrieb erscheinen alle aktiven
+mit eingerichtetem zweitem Faktor, frisch angemeldet, frischer Code je Schritt. Die Liste nennt wie die
+Betreiberfreigabe (W72) keine Namen — je Betrieb nur Bezeichnung und Zahl offener Klärungen. Namen, Stände und
+Verknüpfungen zeigt erst „Öffnen“ eines Betriebs mit frischem Code (`POST /api/identitaetsklaerung-oeffnen {raum?,
+mandantId, zweifaktor}`, dieselben Schranken und dieselbe Raumprüfung, Spur); Bestätigen, Zurücknehmen und Trennen
+liefern die geöffnete Ansicht gleich mit, ohne erneutes Öffnen. Je Betrieb erscheinen alle aktiven
 Leitungspersonen mit Zugang, offen ab dem ersten Zugang (Einrichtung des Betriebs, neue Leitung). Art des Nachweises aus
 fester Auswahl (Ausweis vor Ort, Ausweis im Videogespräch ohne Aufzeichnung, persönlich bekannt, Vertretung laut Vertrag
 oder Register mit Rückruf); gespeichert werden nur Art, Datum, Kürzel des Betreiberzugangs und Prüfwerte (Name, Zugänge) —

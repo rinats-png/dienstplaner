@@ -2577,6 +2577,11 @@ export async function lohnfreigabeEntscheiden(rumpf) {
 export async function identitaetsklaerungen() {
   return lohnfreigabeAntwort(await fetch("/api/identitaetsklaerungen", { headers: kopf() }));
 }
+/* Öffnen EINES Betriebs mit frischem Code: erst dann Namen, Stände und Verknüpfungen (die Liste bleibt ohne Namen). */
+export async function identitaetOeffnen(rumpf) {
+  return lohnfreigabeAntwort(await fetch("/api/identitaetsklaerung-oeffnen", { method: "POST", headers: kopf(),
+    body: JSON.stringify(rumpf) }));
+}
 export async function identitaetKlaeren(rumpf) {
   return betreiberSenden("/api/identitaetsklaerung", { method: "POST", body: JSON.stringify(rumpf) },
     { gueltig: (d) => d.ok === true, vorgabe: "Die Klärung ließ sich nicht speichern.",

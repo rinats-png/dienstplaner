@@ -50,7 +50,7 @@ export async function fremdeKlaerraeume(store, eigen) {
 /**
  * Den Zielraum eines Schreibwegs prüfen. Ohne Angabe (oder der eigene Raum): der eigene Raum wie bisher. Sonst nur ein
  * Raum aus der Nachfassliste, kein Demoraum, keine begonnene Löschung, mit Kern. Wirft bei Lesefehler (→ 503).
- * @returns {Promise<{ok: true, raum: string, fremd: boolean} | {ok: false, status: number, fehler: string}>}
+ * @returns {Promise<{ok: true, raum: string, fremd: boolean, name?: string} | {ok: false, status: number, fehler: string}>}
  */
 export async function klaerraumPruefen(store, eigen, raum) {
   if (raum === undefined || raum === eigen) return { ok: true, raum: eigen, fremd: false };
@@ -58,11 +58,12 @@ export async function klaerraumPruefen(store, eigen, raum) {
     return { ok: false, status: 400, fehler: "Raum nur aus der Liste der Klärungen." };
   const nicht = /** @type {{ok: false, status: number, fehler: string}} */ ({ ok: false, status: 404, fehler: "Kein Betrieb vorhanden." });
   if (istDemo(raum)) return nicht;
-  if (!(await fremdeKlaerraeume(store, eigen)).some((x) => x.raum === raum)) return nicht;
+  const eintrag = (await fremdeKlaerraeume(store, eigen)).find((x) => x.raum === raum);
+  if (!eintrag) return nicht;
   if ((await store.get(LOESCHMARKE + raum, { type: "json" })) != null) return nicht;
   const kern = await bestandKernLesenStreng(store, raum);
   if (!kern || !kern.bestand || !Array.isArray(kern.bestand.mandanten)) return nicht;
-  return { ok: true, raum, fremd: true };
+  return { ok: true, raum, fremd: true, name: eintrag.name };
 }
 
 /** Hat ein Raum (Kern) überhaupt eine Leitungsperson? Billige Vorprüfung vor dem Lesen der Mitgliedschaften. */
@@ -88,64 +89,93 @@ export function fremdeSicht(leitungen, verknuepfungen) {
 }
 
 /**
- * Liste der Klärungen über alle geführten Räume für den Betreiber. `beiFehler(fremd)` führt die Spur (null: ohne Konten
- * nichts prüfbar). Ergebnis null, wenn die Konten nicht lesbar sind (→ 503); ein unlesbarer Raum steht unter `nichtPruefbar`.
+ * Klärungen EINES Betriebs mit Namen (Ansicht nach dem Öffnen). Eigener Raum: alle Leitungen mit Zugang und ihre
+ * Verknüpfungen; fremder Raum: nur über fremdeSicht (null, wenn dort nichts zu sehen ist). Wirft bei Lesefehler.
+ */
+async function betriebKlaerung(store, { raum, fremd, name, bestand, m, konten, mitglieder }) {
+  const leitungen = await klaerungenDesBetriebs(store, { raum, bestand, m, konten, mitglieder });
+  /* Verknüpfte Einträge je Leitung mit Zugang (festgehalten oder gleiche Nummer) und ob der Betreiber sie getrennt hat. */
+  const verknuepfungen = [];
+  const gesehen = new Set();
+  const nameI = (id) => { const p = (m.personen || []).find((x) => x && String(x.id) === id);
+    return p ? [p.vorname, p.nachname].filter(Boolean).join(" ").trim() || id : "Nicht mehr in der Personalliste"; };
+  for (const l of leitungen) {
+    for (const x of await verknuepfteImBetrieb(store, raum, m, l.person)) {
+      if (x === l.person) continue;
+      const schl = [l.person, x].sort().join("\u0000");
+      if (gesehen.has(schl)) continue;
+      gesehen.add(schl);
+      const st = await trennungStand(store, { raum, bestand, m, a: l.person, b: x, konten, mitglieder });
+      verknuepfungen.push({ a: l.person, aName: l.name, b: x, bName: nameI(x), ...st });
+    }
+  }
+  if (!fremd) return { mandantId: m.id, betrieb: typeof m.name === "string" ? m.name : "",
+    offen: leitungen.filter((x) => x.stand !== "geklaert").length, leitungen, verknuepfungen };
+  /* Fremder Raum: nur mit offener oder erledigter Klärung, nur Namen der Leitungen, Bezeichnung aus der Nachfassliste. */
+  const sicht = fremdeSicht(leitungen, verknuepfungen);
+  return sicht ? { raum, fremd: true, mandantId: m.id, betrieb: name, offen: sicht.leitungen.filter((x) => x.stand !== "geklaert").length,
+    ...sicht } : null;
+}
+
+/** Eintrag der Liste: ohne Personennamen (wie die Liste der Betreiberfreigabe, W72) — Bezeichnung und Zahl offener Klärungen. */
+const listenEintrag = (b) => ({ ...(b.fremd ? { raum: b.raum, fremd: true } : {}), mandantId: b.mandantId, betrieb: b.betrieb,
+  offen: b.offen });
+
+/**
+ * Liste der Klärungen über alle geführten Räume für den Betreiber — OHNE Personennamen; Namen, Stände und Verknüpfungen
+ * erst über klaerBetriebOeffnen. `beiFehler(fremd)` führt die Spur (null: ohne Konten nichts prüfbar). Ergebnis null,
+ * wenn die Konten nicht lesbar sind (→ 503); ein unlesbarer Raum steht unter `nichtPruefbar`.
  */
 export async function klaerListe(store, eigen, beiFehler) {
-  let kontenI;
-  try { kontenI = await alleKontenStreng(store); } catch { await beiFehler(null); return null; }
+  let konten;
+  try { konten = await alleKontenStreng(store); } catch { await beiFehler(null); return null; }
   const betriebe = [];
   const nichtPruefbar = [];
-  const raeumeI = [{ raum: eigen, name: "", fremd: false }];
+  const raeume = [{ raum: eigen, name: "", fremd: false }];
   try {
     const fremd = await fremdeKlaerraeume(store, eigen);
-    for (const x of fremd.slice(0, KLAERRAEUME_MAX)) raeumeI.push({ ...x, fremd: true });
+    for (const x of fremd.slice(0, KLAERRAEUME_MAX)) raeume.push({ ...x, fremd: true });
     if (fremd.length > KLAERRAEUME_MAX) nichtPruefbar.push({ grund: `Weitere ${fremd.length - KLAERRAEUME_MAX} Räume nicht geprüft.` });
   } catch { nichtPruefbar.push({ grund: "Die Liste der eigenen Räume (Selbststarts) ist gerade nicht lesbar." }); }
-  for (const rI of raeumeI) {
+  for (const r of raeume) {
     try {
-      if (rI.fremd && (await store.get(`loeschung:${rI.raum}`, { type: "json" })) != null) continue;
-      const mitI = rI.fremd ? await bestandKernLesenStreng(store, rI.raum) : await bestandLesenStreng(store, rI.raum);
-      const bestandI = mitI && mitI.bestand && Array.isArray(mitI.bestand.mandanten) ? mitI.bestand : null;
-      if (!bestandI || (rI.fremd && !hatLeitung(bestandI))) continue;
-      const mitgliederI = await mitgliedschaftenDesRaums(store, rI.raum, { streng: true });
+      if (r.fremd && (await store.get(`loeschung:${r.raum}`, { type: "json" })) != null) continue;
+      const mit = r.fremd ? await bestandKernLesenStreng(store, r.raum) : await bestandLesenStreng(store, r.raum);
+      const bestand = mit && mit.bestand && Array.isArray(mit.bestand.mandanten) ? mit.bestand : null;
+      if (!bestand || (r.fremd && !hatLeitung(bestand))) continue;
+      const mitglieder = await mitgliedschaftenDesRaums(store, r.raum, { streng: true });
       const ausRaum = [];
-      for (const mI of bestandI.mandanten) {
-        if (!mI || typeof mI !== "object" || typeof mI.id !== "string") continue;
-        const leitungen = await klaerungenDesBetriebs(store, { raum: rI.raum, bestand: bestandI, m: mI, konten: kontenI,
-          mitglieder: mitgliederI });
-        /* Verknüpfte Einträge je Leitung mit Zugang (festgehalten oder gleiche Nummer) und ob der Betreiber sie getrennt hat. */
-        const verknuepfungen = [];
-        const gesehen = new Set();
-        const nameI = (id) => { const p = (mI.personen || []).find((x) => x && String(x.id) === id);
-          return p ? [p.vorname, p.nachname].filter(Boolean).join(" ").trim() || id : "Nicht mehr in der Personalliste"; };
-        for (const l of leitungen) {
-          for (const x of await verknuepfteImBetrieb(store, rI.raum, mI, l.person)) {
-            if (x === l.person) continue;
-            const schl = [l.person, x].sort().join("\u0000");
-            if (gesehen.has(schl)) continue;
-            gesehen.add(schl);
-            const st = await trennungStand(store, { raum: rI.raum, bestand: bestandI, m: mI, a: l.person, b: x, konten: kontenI,
-              mitglieder: mitgliederI });
-            verknuepfungen.push({ a: l.person, aName: l.name, b: x, bName: nameI(x), ...st });
-          }
-        }
-        if (!rI.fremd) {
-          ausRaum.push({ mandantId: mI.id, betrieb: typeof mI.name === "string" ? mI.name : "",
-            offen: leitungen.filter((x) => x.stand !== "geklaert").length, leitungen, verknuepfungen });
-          continue;
-        }
-        /* Fremder Raum: nur mit offener oder erledigter Klärung, nur Namen der Leitungen, Bezeichnung aus der Nachfassliste. */
-        const sicht = fremdeSicht(leitungen, verknuepfungen);
-        if (sicht) ausRaum.push({ raum: rI.raum, fremd: true, mandantId: mI.id, betrieb: rI.name,
-          offen: sicht.leitungen.filter((x) => x.stand !== "geklaert").length, ...sicht });
+      for (const m of bestand.mandanten) {
+        if (!m || typeof m !== "object" || typeof m.id !== "string") continue;
+        const b = await betriebKlaerung(store, { raum: r.raum, fremd: r.fremd, name: r.name, bestand, m, konten, mitglieder });
+        if (b && b.leitungen.length) ausRaum.push(listenEintrag(b));
       }
       betriebe.push(...ausRaum);
     } catch {
-      await beiFehler(rI.fremd);
-      nichtPruefbar.push({ ...(rI.fremd ? { raum: rI.raum, betrieb: rI.name } : { eigen: true }),
+      await beiFehler(r.fremd);
+      nichtPruefbar.push({ ...(r.fremd ? { raum: r.raum, betrieb: r.name } : { eigen: true }),
         grund: "Nicht prüfbar: Ablage gerade nicht lesbar." });
     }
   }
   return { betriebe, ...(nichtPruefbar.length ? { nichtPruefbar } : {}) };
+}
+
+/**
+ * Einen Betrieb öffnen: Namen, Stände und Verknüpfungen genau dieses Betriebs. Raum nur aus der Liste, erneut geprüft
+ * (klaerraumPruefen). Fremder Raum ohne offene oder erledigte Klärung: 404 wie unbekannt. Wirft bei Lesefehler (→ 503).
+ * @returns {Promise<{ok: true, betrieb: any} | {ok: false, status: number, fehler: string}>}
+ */
+export async function klaerBetriebOeffnen(store, eigen, raum, mandantId) {
+  const z = await klaerraumPruefen(store, eigen, raum);
+  if (z.ok !== true) return /** @type {{ok: false, status: number, fehler: string}} */ (z);
+  const nicht = /** @type {{ok: false, status: number, fehler: string}} */ ({ ok: false, status: 404, fehler: "Kein Betrieb vorhanden." });
+  const mit = z.fremd ? await bestandKernLesenStreng(store, z.raum) : await bestandLesenStreng(store, z.raum);
+  const bestand = mit && mit.bestand && Array.isArray(mit.bestand.mandanten) ? mit.bestand : null;
+  const m = bestand && bestand.mandanten.find((x) => x && typeof x === "object" && x.id === mandantId);
+  if (!m) return nicht;
+  const konten = await alleKontenStreng(store);
+  const mitglieder = await mitgliedschaftenDesRaums(store, z.raum, { streng: true });
+  const b = await betriebKlaerung(store, { raum: z.raum, fremd: z.fremd, name: z.name || "", bestand, m, konten, mitglieder });
+  if (!b || !b.leitungen.length) return nicht;
+  return { ok: true, betrieb: b };
 }

@@ -94,6 +94,7 @@ export const INVENTAR = {
   "/api/klaerungsbericht": ["w212-klaerungsbericht-endpunkt.test.js"],   // W212 N-05 a, dunkel (CENTRIC_KLAERUNGSBERICHT): aus 404; an: nur wer den Lohnexport freigeben darf, eigener Betrieb, nur lesend
   "/api/lohnfreigabe-wartend": ["w72-freigabeansicht.test.js"],
   "/api/identitaetsklaerungen": ["identitaetsklaerung.test.js", "identitaetsklaerung-raeume.test.js"],   // Variante A (12.12.2026 19:00 Nr. 6): offene Klärungen je Betrieb, auch in eigenen Räumen (Liste selbststarts), nur Betreiber mit zweitem Faktor
+  "/api/identitaetsklaerung-oeffnen": ["identitaetsklaerung-raeume.test.js"],   // Liste ohne Namen (wie W72): Namen und Stände EINES Betriebs erst nach Öffnen mit frischem Code, Raum nur aus der Liste
   "/api/personentrennung": ["identitaetsklaerung.test.js", "identitaetsklaerung-raeume.test.js"],   // Variante A: Betreiber trennt verknüpfte Einträge, feste Auswahl, frischer Code
   "/api/identitaetsklaerung": ["identitaetsklaerung.test.js", "identitaetsklaerung-raeume.test.js"],     // Variante A: Bestätigen/Zurücknehmen, feste Auswahl, frischer Code   // W72: Liste der wartenden Vergaben ohne Namen, nur Betreiber mit zweitem Faktor, nur lesend, no-store; nur mit Schalter (sonst 404)
   "/api/lohnfreigabe-freigabeansicht": ["w62-w59-nacharbeit.test.js"],   // W62 (Nacharbeit W59 Nr. 1): Name und selbst bestätigter Kontakt der Zielperson, nur Betreiber mit frischem Code, nur lesend

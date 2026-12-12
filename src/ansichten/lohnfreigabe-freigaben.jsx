@@ -359,10 +359,15 @@ export function RegelregisterKarte({ vorgabe, vorschauVorgabe, antragVorgabe, fe
    kein Dokument, keine Ausweisdaten. Zurücknehmen ebenso mit frischem Code. Der Server prüft alles (daten.mjs).
    Auch Betriebe in eigenen Räumen (Selbststart): Der Raum kommt aus der Liste des Servers und geht unverändert zurück;
    dort nur Betriebe mit offener oder erledigter Klärung und nur Leitungsnamen. Nicht prüfbare Räume stehen als Hinweis.
+   Wie die Betreiberfreigabe (W72): Die Liste nennt keine Namen — nur Betrieb und Zahl offener Klärungen. Namen, Stände und
+   Verknüpfungen zeigt erst das Öffnen EINES Betriebs mit frischem Code; Bestätigen, Zurücknehmen und Trennen liefern die
+   Ansicht gleich mit (kein erneutes Öffnen, kein zweiter Code).
    -------------------------------------------------------------------------- */
 /** @param {{ vorgabe?: any, api?: any }} p Vorgabe nur für die Prüfung (serverseitiges Rendern) */
 export function Identitaetsklaerung({ vorgabe, api = SP } = {}) {
   const [daten, setDaten] = useState(vorgabe === undefined ? undefined : vorgabe);
+  /* Der geöffnete Betrieb (Namen erst hier); nie aus der Liste. */
+  const [auf, setAuf] = useState(vorgabe && vorgabe.geoeffnet ? vorgabe.geoeffnet : null);
   const [code, setCode] = useState("");
   const [art, setArt] = useState({});
   const [fehler, setFehler] = useState(null);
@@ -385,6 +390,17 @@ export function Identitaetsklaerung({ vorgabe, api = SP } = {}) {
   const wo = (b) => (b.fremd ? { raum: b.raum } : {});
   const bk = (b) => `${b.fremd ? b.raum : ""}:${b.mandantId}`;
 
+  const oeffnen = async (b) => {
+    const c = code.trim();
+    setFehler(null); setHinweis(null);
+    if (!c) { setFehler("Bitte zuerst den aktuellen Code aus der Authenticator-App eingeben."); return; }
+    setLaeuft(true);
+    try {
+      const d = await api.identitaetOeffnen({ ...wo(b), mandantId: b.mandantId, zweifaktor: c });
+      setAuf(d.betrieb || null);
+    } catch (e) { setFehler(e.message); setAuf(null); } finally { setCode(""); setLaeuft(false); }
+  };
+
   const senden = async (b, l, aktion) => {
     const c = code.trim();
     setFehler(null); setHinweis(null);
@@ -393,8 +409,9 @@ export function Identitaetsklaerung({ vorgabe, api = SP } = {}) {
     if (aktion === "bestaetigen" && !gewaehlt) { setFehler("Bitte die Art des Nachweises wählen."); return; }
     setLaeuft(true);
     try {
-      await api.identitaetKlaeren({ ...wo(b), mandantId: b.mandantId, person: l.person, aktion, zweifaktor: c,
+      const d = await api.identitaetKlaeren({ ...wo(b), mandantId: b.mandantId, person: l.person, aktion, zweifaktor: c,
         ...(aktion === "bestaetigen" ? { art: gewaehlt } : {}) });
+      setAuf(d && d.betrieb ? d.betrieb : null);
       setHinweis(aktion === "bestaetigen" ? `Identität von ${l.name} bestätigt.` : `Bestätigung für ${l.name} zurückgenommen.`);
       await laden();
     } catch (e) { setFehler(e.message); } finally { setCode(""); setLaeuft(false); }
@@ -408,8 +425,9 @@ export function Identitaetsklaerung({ vorgabe, api = SP } = {}) {
     if (aktion === "trennen" && !gewaehlt) { setFehler("Bitte die Art des Nachweises wählen."); return; }
     setLaeuft(true);
     try {
-      await api.personenTrennen({ ...wo(b), mandantId: b.mandantId, a: v.a, b: v.b, aktion, zweifaktor: c,
+      const d = await api.personenTrennen({ ...wo(b), mandantId: b.mandantId, a: v.a, b: v.b, aktion, zweifaktor: c,
         ...(aktion === "trennen" ? { art: gewaehlt } : {}) });
+      setAuf(d && d.betrieb ? d.betrieb : null);
       setHinweis(aktion === "trennen" ? `${v.aName} und ${v.bName} als verschiedene Personen festgestellt.`
         : `Trennung von ${v.aName} und ${v.bName} zurückgenommen.`);
       await laden();
@@ -425,9 +443,10 @@ export function Identitaetsklaerung({ vorgabe, api = SP } = {}) {
           Eine Zustimmung einer weiteren Leitung zählt nur zwischen Leitungspersonen, deren Identität hier bestätigt ist.
           Offen wird eine Klärung bei einer neuen Leitung, einem neuen Zugang oder einem geänderten Namen — die
           Personalnummer spielt keine Rolle. Gespeichert werden nur die Art des Nachweises, das Datum und wer bestätigt hat;
-          keine Kopie, keine Ausweisnummer.
+          keine Kopie, keine Ausweisnummer. Die Liste nennt keine Namen; die Leitungen eines Betriebs zeigt erst das Öffnen,
+          mit einem frischen Code.
         </div>
-        <Field label="Code aus der Authenticator-App (zweiter Faktor)" hint="Für jedes Bestätigen und Zurücknehmen ein neuer Code.">
+        <Field label="Code aus der Authenticator-App (zweiter Faktor)" hint="Für Öffnen, Bestätigen und Zurücknehmen je ein neuer Code.">
           <Inp {...CODEFELD} value={code} maxLength={16} onChange={(e) => setCode(e.target.value)} placeholder="6-stelliger Code"
             style={{ maxWidth: 220 }} /></Field>
         {(fehler || hinweis) && <div ref={meldung}>
@@ -438,16 +457,20 @@ export function Identitaetsklaerung({ vorgabe, api = SP } = {}) {
         {nichtPruefbar.length > 0 && <ul aria-label="Nicht prüfbar" style={{ margin: 0, paddingLeft: 18, fontSize: 13, color: C.danger, lineHeight: 1.5 }}>
           {nichtPruefbar.map((x, i) => <li key={i}>{x.eigen ? "Eigener Raum" : x.betrieb || x.raum || "Räume"}: {x.grund}</li>)}
         </ul>}
-        {betriebe.every((b) => !b.leitungen || !b.leitungen.length) ? (
+        {!betriebe.length ? (
           <Leer titel="Keine Leitung mit Zugang" text="Sobald eine Leitung einen Zugang hat, erscheint sie hier zur Klärung." />
-        ) : betriebe.filter((b) => b.leitungen && b.leitungen.length).map((b) => (
-          <section key={bk(b)} aria-label={`Betrieb ${b.betrieb || b.mandantId}`} style={{ display: "grid", gap: 8 }}>
+        ) : betriebe.map((eintrag) => { const b = auf && bk(auf) === bk(eintrag) ? auf : null; return (
+          <section key={bk(eintrag)} aria-label={`Betrieb ${eintrag.betrieb || eintrag.mandantId}`} style={{ display: "grid", gap: 8 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-              <span style={{ fontSize: 14, fontWeight: 550 }}>{b.betrieb || b.mandantId}</span>
-              <Pill size="sm" tone={b.offen ? "warn" : undefined}>{b.offen} offen</Pill>
-              {b.fremd && <Pill size="sm">eigener Raum des Betriebs</Pill>}
+              <span style={{ fontSize: 14, fontWeight: 550 }}>{eintrag.betrieb || eintrag.mandantId}</span>
+              <Pill size="sm" tone={(b || eintrag).offen ? "warn" : undefined}>{(b || eintrag).offen} offen</Pill>
+              {eintrag.fremd && <Pill size="sm">eigener Raum des Betriebs</Pill>}
+              {!b && <Btn size="sm" kind="quiet" disabled={laeuft} onClick={() => oeffnen(eintrag)}
+                aria-label={`Betrieb ${eintrag.betrieb || eintrag.mandantId} öffnen`}>Öffnen</Btn>}
+              {b && <Btn size="sm" kind="quiet" onClick={() => setAuf(null)}
+                aria-label={`Betrieb ${eintrag.betrieb || eintrag.mandantId} schließen`}>Schließen</Btn>}
             </div>
-            <ul aria-label={`Leitungen ${b.betrieb || b.mandantId}`} style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 }}>
+            {b && <ul aria-label={`Leitungen ${b.betrieb || b.mandantId}`} style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 }}>
               {b.leitungen.map((l) => (
                 <li key={l.person} data-stand={l.stand} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap",
                   padding: "10px 0", borderTop: `1px solid ${C.lineSoft}` }}>
@@ -468,8 +491,8 @@ export function Identitaetsklaerung({ vorgabe, api = SP } = {}) {
                       aria-label={`Bestätigung für ${l.name} zurücknehmen`}>Zurücknehmen</Btn>}
                   </span>
                 </li>))}
-            </ul>
-            {Array.isArray(b.verknuepfungen) && b.verknuepfungen.length > 0 && (
+            </ul>}
+            {b && Array.isArray(b.verknuepfungen) && b.verknuepfungen.length > 0 && (
               <ul aria-label={`Verknüpfte Einträge ${b.betrieb || b.mandantId}`} style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 }}>
                 {b.verknuepfungen.map((v) => {
                   const kz = `${bk(b)}:${v.a}|${v.b}`;
@@ -496,7 +519,7 @@ export function Identitaetsklaerung({ vorgabe, api = SP } = {}) {
                     </li>);
                 })}
               </ul>)}
-          </section>))}
+          </section>); })}
       </div>
     </Card>);
 }

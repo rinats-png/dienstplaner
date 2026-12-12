@@ -19,9 +19,9 @@ const ARTEN = { "ausweis-vor-ort": "Amtlicher Ausweis persönlich vorgelegt (kei
 describe("Betreiberkarte", () => {
   it("zeigt je Betrieb offene und geklärte Leitungen, Grund, Auswahl und Hinweis auf gleichen Namen", () => {
     const html = renderToStaticMarkup(h(IK.Identitaetsklaerung, { vorgabe: { arten: ARTEN, betriebe: [{ mandantId: "m1", betrieb: "Haus A",
-      offen: 1, leitungen: [
+      offen: 1 }], geoeffnet: { mandantId: "m1", betrieb: "Haus A", offen: 1, leitungen: [
         { person: "a", name: "Vera A", stand: "geklaert", art: "persoenlich-bekannt", am: "2026-12-12T10:00:00.000Z" },
-        { person: "b", name: "Vera B", stand: "offen", grund: "Neuer Zugang seit der Bestätigung.", gleicherName: true }] }] } }));
+        { person: "b", name: "Vera B", stand: "offen", grund: "Neuer Zugang seit der Bestätigung.", gleicherName: true }] } } }));
     expect(html).toContain("Identitätsklärung der Leitungen");
     expect(html).toContain("1 offen");
     expect(html).toContain("Person dem Betreiber persönlich bekannt · 2026-12-12");
@@ -34,17 +34,30 @@ describe("Betreiberkarte", () => {
   });
   it("zeigt verknüpfte Einträge mit Stand und Trennweg (Variante A)", () => {
     const html = renderToStaticMarkup(h(IK.Identitaetsklaerung, { vorgabe: { arten: ARTEN, betriebe: [{ mandantId: "m1", betrieb: "Haus A",
-      offen: 0, leitungen: [{ person: "a", name: "Vera A", stand: "geklaert", art: "ausweis-video", am: "2026-12-12T10:00:00.000Z" }],
+      offen: 0 }], geoeffnet: { mandantId: "m1", betrieb: "Haus A", offen: 0, leitungen: [{ person: "a", name: "Vera A", stand: "geklaert", art: "ausweis-video", am: "2026-12-12T10:00:00.000Z" }],
       verknuepfungen: [{ a: "a", aName: "Vera A", b: "b", bName: "Vera B", stand: "verknuepft", grund: "x" },
-        { a: "a", aName: "Vera A", b: "c", bName: "Vera C", stand: "getrennt", art: "ausweis-video", am: "2026-12-12T10:00:00.000Z" }] }] } }));
+        { a: "a", aName: "Vera A", b: "c", bName: "Vera C", stand: "getrennt", art: "ausweis-video", am: "2026-12-12T10:00:00.000Z" }] } } }));
     expect(html).toContain("Vera A ↔ Vera B");
     expect(html).toContain("als dieselbe Person verknüpft");
     expect(html).toContain("Vera A und Vera B als verschiedene Personen feststellen");
     expect(html).toContain("Trennung von Vera A und Vera C zurücknehmen");
   });
 
+  it("Liste ohne Namen (wie W72): Betrieb, Zahl offener Klärungen, Öffnen; fremder Raum gekennzeichnet; nicht prüfbar", () => {
+    const html = renderToStaticMarkup(h(IK.Identitaetsklaerung, { vorgabe: { arten: ARTEN, betriebe: [{ mandantId: "m1", betrieb: "Haus A",
+      offen: 2 }, { raum: "t-x", fremd: true, mandantId: "m1", betrieb: "Haus B", offen: 1 }],
+      nichtPruefbar: [{ raum: "t-y", betrieb: "Haus C", grund: "Nicht prüfbar: Ablage gerade nicht lesbar." }] } }));
+    expect(html).toContain("Betrieb Haus A öffnen");
+    expect(html).toContain("Betrieb Haus B öffnen");
+    expect(html).toContain("eigener Raum des Betriebs");
+    expect(html).toContain("3 offen");
+    expect(html).toContain("Haus C: Nicht prüfbar");
+    expect(html).not.toContain("bestätigen");
+    expect((html.match(/<input/g) || []).length).toBe(1);
+  });
+
   it("ohne Leitung mit Zugang: Leerhinweis", () => {
-    const html = renderToStaticMarkup(h(IK.Identitaetsklaerung, { vorgabe: { arten: ARTEN, betriebe: [{ mandantId: "m1", offen: 0, leitungen: [] }] } }));
+    const html = renderToStaticMarkup(h(IK.Identitaetsklaerung, { vorgabe: { arten: ARTEN, betriebe: [] } }));
     expect(html).toContain("Keine Leitung mit Zugang");
   });
 });

@@ -8,6 +8,7 @@
         weiteren Personen, Nummern, Adressen, Zugänge, kein Betriebsname aus dem Bestand; Demoräume nie.
      3. Mandantentrennung: Raum nur aus der Liste des Servers, erneut geprüft (nicht gelistet, Demo, Löschung begonnen,
         kein Kern, falsche Form); Betrieb eines anderen Raums; Trennung nur zwischen Leitungen; Schranken bleiben.
+     5. Liste ohne Personennamen (wie W72); Namen erst über POST /api/identitaetsklaerung-oeffnen mit frischem Code.
      4. Ein unlesbarer Raum leert die Liste nicht (nicht prüfbar); viele Räume ohne Leitung: begrenzter Aufwand.
 
    Aufruf: npx vitest run pruefungen/identitaetsklaerung-raeume.test.js
@@ -153,6 +154,8 @@ afterAll(async () => {
 const liste = () => anfrage("/api/identitaetsklaerungen", { methode: "GET", token: tB });
 const klaeren = (rumpf) => anfrage("/api/identitaetsklaerung", { token: tB,
   rumpf: { raum: SELBST, mandantId: "m1", aktion: "bestaetigen", art: "ausweis-video", zweifaktor: codeB(), ...rumpf } });
+const oeffnen = (rumpf) => anfrage("/api/identitaetsklaerung-oeffnen", { token: tB,
+  rumpf: { raum: SELBST, mandantId: "m1", zweifaktor: codeB(), ...rumpf } });
 const leitungSitzung = { bestand: SELBST, rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m1", konto: "x", name: "R l1" };
 
 describe("1. Ende zu Ende: Betrieb im eigenen Raum", () => {
@@ -188,18 +191,28 @@ describe("1. Ende zu Ende: Betrieb im eigenen Raum", () => {
 });
 
 describe("2. Sicht aus fremden Räumen: datensparsam", () => {
-  it("nur Leitungsnamen und Stand; keine weiteren Personen, Nummern, Adressen, Zugänge, kein Betriebsname aus dem Bestand", async () => {
+  it("Liste ohne Personennamen (wie W72): nur Bezeichnung, Zahl offener Klärungen, Raum", async () => {
     const l = await liste();
-    const b = l.betriebe.find((x) => x.raum === SELBST);
+    expect(l.roh).not.toContain("Rita");
+    expect(l.betriebe.find((x) => x.raum === SELBST)).toEqual({ raum: SELBST, fremd: true, mandantId: "m1", betrieb: "Haus Selbst", offen: 0 });
+    expect(l.betriebe[0]).toEqual({ mandantId: "m1", betrieb: "Betreiberhaus", offen: 2 });
+  });
+
+  it("Öffnen mit Code: nur Leitungsnamen und Stand; keine weiteren Personen, Nummern, Adressen, Zugänge, kein Betriebsname aus dem Bestand", async () => {
+    expect([401, 403]).toContain((await oeffnen({ zweifaktor: "123456" })).status);
+    expect((await oeffnen({ person: "l1" })).status).toBe(400);
+    const o = await oeffnen({});
+    expect(o.status, o.roh).toBe(200);
+    const b = o.betrieb;
     expect(Object.keys(b).sort()).toEqual(["betrieb", "fremd", "leitungen", "mandantId", "offen", "raum", "verknuepfungen"]);
     expect(b.leitungen.map((x) => x.name).sort()).toEqual(["Rita Raum-l1", "Rita Raum-l2"]);
     for (const x of b.leitungen) for (const f of Object.keys(x)) expect(["person", "name", "stand", "art", "am", "grund", "gleicherName"]).toContain(f);
-    const teil = JSON.stringify(l.betriebe.filter((x) => x.fremd));
     for (const nie of ["Raum-p1", "Raum-x9", "NR-", "geheim.example", "0170", "Interner Betriebsname", Z.l1.schl, Z.l1.zugangscode, "RK0"])
-      expect(teil).not.toContain(nie);
-    /* Der eigene Raum wie bisher. */
-    expect(l.betriebe[0]).toMatchObject({ mandantId: "m1", betrieb: "Betreiberhaus", offen: 2 });
-    expect(l.betriebe[0].fremd).toBeUndefined();
+      expect(o.roh).not.toContain(nie);
+    /* Der eigene Raum wie bisher (alle Leitungen mit Zugang, Betriebsname). */
+    const e = await oeffnen({ raum: undefined });
+    expect(e.betrieb).toMatchObject({ mandantId: "m1", betrieb: "Betreiberhaus", offen: 2 });
+    expect(e.betrieb.fremd).toBeUndefined();
   });
 
   it("Einzelbetrieb ohne Klärungsbedarf, Demo, gelöscht, nicht gelistet, ohne Kern: nicht in der Liste; doppelt gelistet: einmal", async () => {
@@ -210,14 +223,21 @@ describe("2. Sicht aus fremden Räumen: datensparsam", () => {
     expect(l.roh).not.toContain("Raum-d1");
     expect(l.roh).not.toContain("Raum-w1");
     expect(l.roh).not.toContain("Raum-f1");
+    /* Öffnen ebenso nur mit Raum aus der Liste, erneut geprüft; Einzelbetrieb ohne Klärungsbedarf wie unbekannt. */
+    for (const [raum, m] of [["t-klaer-fremd", "m7"], ["demo-klaer", "m1"], ["t-klaer-weg", "m1"], ["t-klaer-ohne-kern", "m1"],
+      ["t-klaer-einzel", "m1"]]) expect((await oeffnen({ raum, mandantId: m })).status, raum).toBe(404);
+    expect((await oeffnen({ raum: 5 })).status).toBe(400);
+    expect((await oeffnen({ mandantId: "m7" })).status).toBe(404);
+    expect((await anfrage("/api/identitaetsklaerung-oeffnen", { token: tL, rumpf: { raum: SELBST, mandantId: "m1",
+      zweifaktor: Z.l1.code() } })).status).toBe(403);
   });
 
   it("von ihm erledigte Klärung bleibt sichtbar (auch im Einzelbetrieb), damit er sie zurücknehmen kann", async () => {
     const bs = await bestandVon("t-klaer-einzel");
     expect((await IK.klaerungBestaetigen(laden(), { raum: "t-klaer-einzel", bestand: bs, m: bs.mandanten[0], person: "s1",
       art: "persoenlich-bekannt", von: "pruefung" })).ok).toBe(true);
-    const b = (await liste()).betriebe.find((x) => x.raum === "t-klaer-einzel");
-    expect(b).toMatchObject({ betrieb: "Einzelhaus", offen: 0 });
+    expect((await liste()).betriebe.find((x) => x.raum === "t-klaer-einzel")).toMatchObject({ betrieb: "Einzelhaus", offen: 0 });
+    const b = (await oeffnen({ raum: "t-klaer-einzel" })).betrieb;
     expect(b.leitungen).toEqual([expect.objectContaining({ name: "Rita Raum-s1", stand: "geklaert" })]);
   });
 });
@@ -259,12 +279,12 @@ describe("3. Mandantentrennung: Raum nur aus der Liste des Servers, erneut gepr�
       art: "ausweis-video", zweifaktor: codeB(), ...rumpf } });
     expect((await trennen({ a: "l1", b: "x9" })).status).toBe(404);
     expect((await trennen({ raum: "t-klaer-fremd", mandantId: "m7", a: "f1", b: "f2" })).status).toBe(404);
-    const v = (await liste()).betriebe.find((x) => x.raum === SELBST).verknuepfungen;
+    const v = (await oeffnen({})).betrieb.verknuepfungen;
     expect(v.map((x) => [x.a, x.b].sort().join("-"))).toEqual(["l1-l2"]);
     expect(JSON.stringify(v)).not.toContain("Raum-x9");
     const ok = await trennen({ a: "l1", b: "l2" });
     expect(ok.status, ok.roh).toBe(200);
-    expect((await liste()).betriebe.find((x) => x.raum === SELBST).verknuepfungen[0].stand).toBe("getrennt");
+    expect(ok.betrieb.verknuepfungen[0].stand).toBe("getrennt");
   });
 });
 
@@ -276,6 +296,7 @@ describe("4. Unlesbarer Raum, viele Räume", () => {
     expect(l.betriebe[0].betrieb).toBe("Betreiberhaus");
     expect(l.nichtPruefbar).toEqual([expect.objectContaining({ raum: "t-klaer-kaputt", betrieb: "Kaputthaus" })]);
     expect((await klaeren({ raum: "t-klaer-kaputt", person: "k1" })).status).toBe(503);
+    expect((await oeffnen({ raum: "t-klaer-kaputt" })).status).toBe(503);
   });
 
   it("viele Räume ohne Leitung: Liste bleibt vollständig, Aufwand begrenzt", async () => {

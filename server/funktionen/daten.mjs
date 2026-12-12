@@ -179,7 +179,7 @@ import { selbeIdentitaet, gleicheIdentitaet, einzelrechtAendern, betreiberFreiga
 import { klaerungenDesBetriebs, klaerungBestaetigen, klaerungZuruecknehmen, betreiberKuerzel, NACHWEIS_ARTEN,
   trennungStand, trennungBestaetigen, trennungZuruecknehmen } from "../lib/identitaetsklaerung.mjs";
 import { verknuepfteImBetrieb } from "../lib/personenverknuepfung.mjs";
-import { klaerraumPruefen, klaerListe } from "../lib/klaerraeume.mjs";
+import { klaerraumPruefen, klaerListe, klaerBetriebOeffnen } from "../lib/klaerraeume.mjs";
 import { eigenkontakte, EIGENKONTAKT_MELDUNG } from "../lib/lohnfreigabe-eigenkontakt.mjs";
 import { einzelrechtGueltig, einzelrechtStand, einzelrechtVergabeMs, personAngelegtMs, EINZELRECHT_ROLLEN,
   MINDESTALTER_TAGE, WARTEN_TAGE, lohnfreigabeVerwerfen, lohnfreigabeAusGespeichert, widerrufPruefwert, personAktiv } from "../lib/lohnfreigabe-person.mjs";
@@ -5085,9 +5085,10 @@ async function behandeln(req, context, ctx) {
        identitaetsklaerung.mjs. Nur der Betreiber (keine Demo) mit bestandenem zweitem Faktor in der Sitzung, frisch angemeldet.
        Räume (klaerraeume.mjs): der eigene und die der Nachfassliste „selbststarts“, Zielraum nur aus dieser Liste und
        erneut geprüft; aus fremden Räumen nur Betriebe mit offener oder erledigter Klärung und dort nur Leitungsnamen.
-       GET: je Betrieb die aktiven Leitungspersonen mit Zugang, Stand (geklärt mit Art und Datum, offen mit
-       Grund) und Zahl der offenen Klärungen — Namen, weil der Betreiber genau diese Person prüft; keine Codes, Adressen,
-       Kennungen von Zugängen. POST: bestätigen (Art aus der festen Auswahl) oder zurücknehmen, mit frischem Code aus der App;
+       GET: je Betrieb nur Bezeichnung und Zahl der offenen Klärungen, KEINE Personennamen (wie W72). Öffnen (POST
+       identitaetsklaerung-oeffnen, frischer Code): die aktiven Leitungspersonen mit Zugang, Stand (geklärt mit Art und
+       Datum, offen mit Grund) — Namen, weil der Betreiber genau diese Person prüft; keine Codes, Adressen, Kennungen von
+       Zugängen. POST: bestätigen (Art aus der festen Auswahl) oder zurücknehmen, mit frischem Code aus der App;
        ohne eingerichteten Faktor nichts (fail-closed). Kein Schalter: Der Weg selbst schaltet nichts frei, er macht die
        zweite Leitungsfreigabe erst erfüllbar. Spur ohne Personenkennung. */
     if (pfad === "identitaetsklaerungen" && req.method === "GET") {
@@ -5104,6 +5105,43 @@ async function behandeln(req, context, ctx) {
         fremd === null ? "Identitätsklärung Liste: nicht lesbar" : `Identitätsklärung Liste: Raum nicht lesbar${fremd ? "" : " (eigener)"}`, wer));
       if (!listeI) return antwort({ fehler: "Die Klärungen lassen sich gerade nicht lesen. Bitte später erneut laden." }, 503);
       return antwort({ ...listeI, arten: NACHWEIS_ARTEN });
+    }
+
+    /* Öffnen EINES Betriebs (wie die Betreiberfreigabe W72: Liste ohne Namen, Namen erst nach bewusstem Öffnen mit Code):
+       Namen, Stände und Verknüpfungen genau dieses Betriebs. Dieselben Schranken wie die Klärung, frischer Code in derselben
+       Anfrage, Raum nur aus der Liste und erneut geprüft (klaerraeume.mjs). Spur ohne Personenkennung. */
+    if (pfad === "identitaetsklaerung-oeffnen" && req.method === "POST") {
+      const kO = kennung(req, s);
+      if (s.rolle !== "betreiber" || s.demo === true || s0.zweifaktor !== true) {
+        await protokoll("zugang", kO, "abgewiesen", `Identitätsklärung öffnen · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Die Identitätsklärung sieht nur der Betreiber mit zweitem Faktor.", text: absageText(s.rolle) }, 403);
+      }
+      if (!frisch(s)) return neuAnmelden();
+      const bO = await bremse("bestandlesen", kO);
+      if (!bO.frei) return zuVielAntwort(bO.wartet);
+      const rO = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      if (Object.keys(rO).some((x) => !["raum", "mandantId", "zweifaktor"].includes(x)) || typeof rO.mandantId !== "string")
+        return antwort({ fehler: "Angaben: raum (nur aus der Liste), mandantId und ein frischer Code (zweifaktor). Keine weiteren Felder." }, 400);
+      const faktorO = await betreiberFaktorFrisch({ store, k: kO, sitzung: s0, code: rO.zweifaktor });
+      if (faktorO.antwort) return faktorO.antwort;
+      if (faktorO.aktiv !== true) {
+        await protokoll("zugang", kO, "abgewiesen", "Identitätsklärung öffnen: kein zweiter Faktor eingerichtet", wer);
+        return antwort({ fehler: "Das Öffnen braucht einen eingerichteten zweiten Faktor und einen frischen Code aus der App.",
+          zweifaktor: "einrichten" }, 403);
+      }
+      try {
+        const o = await klaerBetriebOeffnen(store, s.bestand, rO.raum, rO.mandantId);
+        if (!o.ok) {
+          await protokoll("zugang", kO, "abgewiesen", `Identitätsklärung öffnen: ${o.status}`, wer);
+          return antwort({ fehler: o.fehler }, o.status);
+        }
+        await protokoll("zugang", kO, "erfolg", `Identitätsklärung geöffnet · Betrieb ${o.betrieb.mandantId}`
+          + `${o.betrieb.fremd ? ` · Raum ${o.betrieb.raum}` : ""}`, wer);
+        return antwort({ betrieb: o.betrieb, arten: NACHWEIS_ARTEN });
+      } catch {
+        await protokoll("zugang", kO, "fehler", "Identitätsklärung öffnen: nicht lesbar", wer);
+        return antwort({ fehler: "Die Klärungen lassen sich gerade nicht lesen. Bitte später erneut versuchen." }, 503);
+      }
     }
 
     if (pfad === "identitaetsklaerung" && req.method === "POST") {
@@ -5158,7 +5196,10 @@ async function behandeln(req, context, ctx) {
           }
           await protokoll("zugang", kJ, "erfolg", `Identitätsklärung ${rJ.aktion === "bestaetigen" ? `bestätigt (${rJ.art})` : "zurückgenommen"}`
             + woJ, wer);
-          return antwort({ ok: true, aktion: rJ.aktion, am: r.am, ...(rJ.aktion === "bestaetigen" ? { art: rJ.art } : {}) });
+          /* Die geöffnete Ansicht gleich mitliefern: kein erneutes Öffnen mit einem weiteren Code. */
+          const ansichtJ = await klaerBetriebOeffnen(store, s.bestand, rJ.raum, mJ.id).catch(() => null);
+          return antwort({ ok: true, aktion: rJ.aktion, am: r.am, ...(rJ.aktion === "bestaetigen" ? { art: rJ.art } : {}),
+            ...(ansichtJ && ansichtJ.ok ? { betrieb: ansichtJ.betrieb } : {}) });
         } catch {
           await protokoll("zugang", kJ, "fehler", "Identitätsklärung: Ablage nicht lesbar oder schreibbar", wer);
           return antwort({ fehler: "Die Klärung ließ sich gerade nicht speichern. Nichts geändert — bitte erneut versuchen." }, 503);
@@ -5228,7 +5269,9 @@ async function behandeln(req, context, ctx) {
           }
           await protokoll("zugang", kT, "erfolg", `Personentrennung ${rT.aktion === "trennen" ? `festgestellt (${rT.art})` : "zurückgenommen"}`
             + woT, wer);
-          return antwort({ ok: true, aktion: rT.aktion, am: r.am, ...(rT.aktion === "trennen" ? { art: rT.art } : {}) });
+          const ansichtT = await klaerBetriebOeffnen(store, s.bestand, rT.raum, mT.id).catch(() => null);
+          return antwort({ ok: true, aktion: rT.aktion, am: r.am, ...(rT.aktion === "trennen" ? { art: rT.art } : {}),
+            ...(ansichtT && ansichtT.ok ? { betrieb: ansichtT.betrieb } : {}) });
         } catch {
           await protokoll("zugang", kT, "fehler", "Personentrennung: Ablage nicht lesbar oder schreibbar", wer);
           return antwort({ fehler: "Die Trennung ließ sich gerade nicht speichern. Nichts geändert — bitte erneut versuchen." }, 503);

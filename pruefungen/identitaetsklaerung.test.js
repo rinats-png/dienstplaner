@@ -289,13 +289,23 @@ describe("5. Betreiberweg und Zugangsliste", () => {
     expect((await anfrage("/api/identitaetsklaerungen", { methode: "GET" })).status).toBe(401);
   });
 
-  it("Liste zeigt offene Klärungen je Betrieb, ohne Zugangskennungen", async () => {
+  it("Liste zeigt offene Klärungen je Betrieb ohne Namen und Zugangskennungen; Namen erst nach Öffnen mit Code", async () => {
     const l = await anfrage("/api/identitaetsklaerungen", { methode: "GET", token: tB });
     expect(l.status, l.roh).toBe(200);
-    expect(l.betriebe[0].offen).toBe(2);
-    expect(l.betriebe[0].leitungen.map((x) => x.stand)).toEqual(["offen", "offen"]);
+    expect(l.betriebe[0]).toEqual({ mandantId: "m1", betrieb: "Haus m1", offen: 2 });
+    expect(l.roh).not.toContain("Vera");
     expect(Object.keys(l.arten)).toContain("ausweis-video");
     expect(l.roh).not.toContain("pruef-ik");
+    expect([401, 403]).toContain((await anfrage("/api/identitaetsklaerung-oeffnen", { token: tB,
+      rumpf: { mandantId: "m1", zweifaktor: "123456" } })).status);
+    expect((await anfrage("/api/identitaetsklaerung-oeffnen", { token: tL, rumpf: { mandantId: "m1", zweifaktor: "123456" } })).status)
+      .toBe(403);
+    expect((await anfrage("/api/identitaetsklaerung-oeffnen", { token: tB, rumpf: { mandantId: "m1", person: "l1",
+      zweifaktor: codeB() } })).status).toBe(400);
+    const o = await anfrage("/api/identitaetsklaerung-oeffnen", { token: tB, rumpf: { mandantId: "m1", zweifaktor: codeB() } });
+    expect(o.status, o.roh).toBe(200);
+    expect(o.betrieb.leitungen.map((x) => x.stand)).toEqual(["offen", "offen"]);
+    expect(o.roh).not.toContain("pruef-ik");
   });
 
   it("feste Auswahl, kein Freitext; Bestätigen und Zurücknehmen nur mit frischem Code", async () => {
@@ -306,10 +316,11 @@ describe("5. Betreiberweg und Zugangsliste", () => {
     expect((await senden({ aktion: "bestaetigen", art: "ausweis-video", person: "p1", zweifaktor: codeB() })).status).toBe(404);
     const ok = await senden({ aktion: "bestaetigen", art: "ausweis-video", zweifaktor: codeB() });
     expect(ok.status, ok.roh).toBe(200);
-    const l = await anfrage("/api/identitaetsklaerungen", { methode: "GET", token: tB });
-    const e = l.betriebe[0].leitungen.find((x) => x.person === "l1");
+    /* Die Antwort bringt die geöffnete Ansicht mit: kein zweites Öffnen mit weiterem Code. */
+    const e = ok.betrieb.leitungen.find((x) => x.person === "l1");
     expect(e).toMatchObject({ stand: "geklaert", art: "ausweis-video" });
-    expect(l.betriebe[0].offen).toBe(1);
+    expect(ok.betrieb.offen).toBe(1);
+    expect((await anfrage("/api/identitaetsklaerungen", { methode: "GET", token: tB })).betriebe[0].offen).toBe(1);
     /* Gespeichert: nur Art, Datum, wer und Prüfwerte. */
     const { blobs } = await laden().list({ prefix: "identitaetsklaerung:" });
     for (const b of blobs) {
@@ -501,16 +512,15 @@ describe("7. Trennung verknüpfter Einträge durch den Betreiber; Platzhalternum
     expect((await senden({ aktion: "trennen", art: "ausweis-video", grund: "x", zweifaktor: codeB() })).status).toBe(400);
     expect([401, 403]).toContain((await senden({ aktion: "trennen", art: "ausweis-video", zweifaktor: "123456" })).status);
     expect((await senden({ aktion: "trennen", art: "ausweis-video", b: "p1", zweifaktor: codeB() })).status).toBe(409);
-    const l = await anfrage("/api/identitaetsklaerungen", { methode: "GET", token: tB });
-    expect(l.betriebe[0].verknuepfungen).toEqual([expect.objectContaining({ a: "l1", b: "l2", stand: "verknuepft" })]);
+    const l = await anfrage("/api/identitaetsklaerung-oeffnen", { token: tB, rumpf: { mandantId: "m1", zweifaktor: codeB() } });
+    expect(l.betrieb.verknuepfungen).toEqual([expect.objectContaining({ a: "l1", b: "l2", stand: "verknuepft" })]);
     expect(l.roh).not.toContain("pruef-ik");
   });
 
   it("Trennung: Zustimmung zählt; gilt auch bei erneut gespeicherter gleicher Nummer; nur für das Paar", async () => {
     const t = await senden({ aktion: "trennen", art: "ausweis-vor-ort", zweifaktor: codeB() });
     expect(t.status, t.roh).toBe(200);
-    const l = await anfrage("/api/identitaetsklaerungen", { methode: "GET", token: tB });
-    expect(l.betriebe[0].verknuepfungen[0]).toMatchObject({ stand: "getrennt", art: "ausweis-vor-ort" });
+    expect(t.betrieb.verknuepfungen[0]).toMatchObject({ stand: "getrennt", art: "ausweis-vor-ort" });
     await nummerSetzen("l2", "DOPPELT");
     const r = await versuch();
     expect(r.ok, JSON.stringify(r)).toBe(true);
