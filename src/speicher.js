@@ -2242,7 +2242,9 @@ async function entscheidungSenden(weg, ersatz, rumpf) {
     if (e.message === OHNE_ANTWORT)
       throw new Error("Keine Antwort vom Server — ob gespeichert wurde, ist offen. Bitte die Seite neu laden und den Stand prüfen.");
     const f = e, d = absage;
-    if (d) { f.code = d.code || null; f.offen = d.offen || null; f.vormonate = d.vormonate || null; f.differenz = d.differenz || null; }
+    /* Der Monatsabschluss trägt wie bisher immer alle vier Angaben, die übrigen nur die vorhandenen. */
+    if (d && weg === "monatsabschluss") { f.code = d.code || null; f.offen = d.offen || null; f.vormonate = d.vormonate || null; f.differenz = d.differenz || null; }
+    else if (d) for (const k of ["code", "offen", "vormonate", "differenz"]) if (d[k]) f[k] = d[k];
     throw f;
   }
 }
