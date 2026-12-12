@@ -17,8 +17,11 @@ export const eur0 = (v) => zahlOder(v, (x) => x.toLocaleString("de-DE", { style:
 export const zahl = (v) => zahlOder(v, (x) => x.toLocaleString("de-DE"));
 /** Lage eines Dienstes zum Lesen: „06:00–10:00“, mit gespeichertem zweiten Abschnitt „06:00–10:00 · 15:00–19:00“ —
     immer, auch ohne wirkendes Modul „Geteilte Dienste“ (E-6, W13 M-1: der Abschnitt zählt weiter und darf nicht unsichtbar sein). */
-export const dienstZeiten = (da) => {
-  const z = da && da.zweiterAbschnitt && typeof da.zweiterAbschnitt === "object" ? da.zweiterAbschnitt : null;
-  return `${da.start}–${da.ende}${z && z.start && z.ende ? ` · ${z.start}–${z.ende}` : ""}`;
+export const dienstZeiten = (da) => `${da.start}–${da.ende}${zweiterZeiten(da)}`;
+/** Nur der Zusatz für den zweiten Abschnitt (Dienstart oder Ist-Zeit): „ · 15:00–19:00“, sonst leer — die Anzeige eines
+    Dienstes ohne zweiten Abschnitt bleibt damit unverändert. `strich`: wie beim ersten Abschnitt. */
+export const zweiterZeiten = (x, strich = "–") => {
+  const z = x && x.zweiterAbschnitt && typeof x.zweiterAbschnitt === "object" ? x.zweiterAbschnitt : null;
+  return z && z.start && z.ende ? ` · ${z.start}${strich}${z.ende}` : "";
 };
 export const uid = (p) => `${p}_${Math.random().toString(36).slice(2, 9)}`;

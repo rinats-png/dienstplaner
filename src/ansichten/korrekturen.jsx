@@ -5,6 +5,7 @@ import { useState, useId } from "react";
 import { C } from "../farben.js";
 import { Inp, Btn, Card, Rubrik, Pill, CardHead, Lab } from "../ui/bausteine.jsx";
 import { heute, fKurz } from "../lib/datum.js";
+import { zweiterZeiten } from "../lib/format.js";
 import { addDays } from "../regelwerk.js";
 import { endeFehlt, MARKIERUNG_TEXT, geoAnzeige } from "../stempelvorgang.js";
 import { NUM } from "../ui/thema.js";
@@ -162,7 +163,7 @@ export function KorrekturKarte({ sitz, akt }) {
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
               <span style={{ minWidth: 90, ...NUM }}>{fKurz(datum)}</span>
               <span style={{ ...NUM }}>Stempel {e.start || "–"}–{e.ende || "–"}</span>
-              {ist && ist.bestaetigt && <span style={{ color: C.dim, ...NUM }}>gilt {ist.start}–{ist.ende}{ist.pause !== undefined ? ` · Pause ${ist.pause} min` : ""}</span>}
+              {ist && ist.bestaetigt && <span style={{ color: C.dim, ...NUM }}>gilt {ist.start}–{ist.ende}{zweiterZeiten(ist)}{ist.pause !== undefined ? ` · Pause ${ist.pause} min` : ""}</span>}
               {marken.map((x) => <Pill key={x} size="sm" tone="warn">{MARKIERUNG_TEXT[x] || x}</Pill>)}
               {letzter && <Pill size="sm" tone={letzter.status === "genehmigt" ? "ok" : letzter.status === "abgelehnt" ? "danger" : "accent"}>
                 Antrag {ANTRAG_STATUS_TEXT[letzter.status] || letzter.status}</Pill>}
@@ -279,8 +280,8 @@ export function StempelBefunde({ sitz, ym, akt }) {
                     gültige Ist-Zeit nach der letzten Korrektur hier. */}
                 {Array.isArray(e.korrekturen) && e.korrekturen.length > 0 && (() => {
                   const z = e.korrekturen[e.korrekturen.length - 1];
-                  return (<span title={e.korrekturen.map((x) => `${x.wann ? new Date(x.wann).toLocaleString("de-DE", { timeZone: "Europe/Berlin" }) : ""} · ${(x.wer && x.wer.name) || "–"}: ${x.vorher ? `${x.vorher.start || "–"}–${x.vorher.ende || "–"}` : "ohne Ist-Zeit"} → ${x.nachher.start}–${x.nachher.ende} (${x.grund})${Array.isArray(x.hinweise) && x.hinweise.length ? ` · Hinweise: ${x.hinweise.map((h) => h.text).join(" ")}` : ""}`).join("\n")}><Pill size="sm" tone="accent">
-                    {`korrigiert${e.korrekturen.length > 1 ? ` (${e.korrekturen.length}×)` : ""}: ${z.nachher.start}–${z.nachher.ende}`}</Pill></span>);
+                  return (<span title={e.korrekturen.map((x) => `${x.wann ? new Date(x.wann).toLocaleString("de-DE", { timeZone: "Europe/Berlin" }) : ""} · ${(x.wer && x.wer.name) || "–"}: ${x.vorher ? `${x.vorher.start || "–"}–${x.vorher.ende || "–"}${zweiterZeiten(x.vorher)}` : "ohne Ist-Zeit"} → ${x.nachher.start}–${x.nachher.ende}${zweiterZeiten(x.nachher)} (${x.grund})${Array.isArray(x.hinweise) && x.hinweise.length ? ` · Hinweise: ${x.hinweise.map((h) => h.text).join(" ")}` : ""}`).join("\n")}><Pill size="sm" tone="accent">
+                    {`korrigiert${e.korrekturen.length > 1 ? ` (${e.korrekturen.length}×)` : ""}: ${z.nachher.start}–${z.nachher.ende}${zweiterZeiten(z.nachher)}`}</Pill></span>);
                 })()}</td>
             </tr>);
           })}</tbody>
