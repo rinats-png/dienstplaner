@@ -213,22 +213,34 @@ async function zugaengeMitFaktor(store, konten, passt) {
    aktives, bestätigtes Konto mit Passwort, schon einmal angemeldet (`letzteAnmeldung`), eingerichteter zweiter Faktor,
    aktive Mitgliedschaft in genau diesem Betrieb mit stimmender Generation, nicht im Konto-Widerrufbuch, Person laut
    Personalliste aktive Leitung (und nicht die handelnde oder eingeladene Person, auch nicht unter gleicher
-   Personalnummer). Ein entzogenes, gesperrtes oder nie benutztes Konto zählt nicht — anders als ein gesperrter Code
-   (der hält die Bedingung fest), weil Konten vor dieser Entscheidung gar nicht zählten: keine neue Aussperrung.
+   Personalnummer). Ein nie benutztes oder faktorloses Konto zählt nicht. Ein ENTZOGENES oder GESPERRTES Konto einer
+   weiterhin aktiven Leitungsperson hält die Bedingung fest wie ein gesperrter Code (`haltend`), wenn es vorher hätte
+   zählen können (bestätigt, angemeldet, Faktor eingerichtet) — sonst wäre Entziehen der Umweg um die Zustimmung.
+   Zustimmen kann es nicht. Ausgenommen wie beim Code: eine selbst vorgenommene Sperre bzw. ein eigener Austritt
+   (`selbstGesperrt`/`selbstEntzogen`) und eine als ausgeschieden geführte Person.
    Die Zustimmung verlangt Adresse und Passwort (dieselbe Prüfung wie die Anmeldung, kontoZugangPruefen) unter der
    Anmeldebremse `anmelden-konto` samt Notbremse, dazu einen frischen Code aus der App (kontoFaktorFrisch, Bremse
    `zweifaktor`, nur TOTP). Lesefehler werfen (fail-closed). */
 
-/** Konten, die als weitere Leitung zählen und zustimmen könnten: accountId → Mitgliedschaft. Wirft bei Lesefehler. */
+/**
+ * Konten weiterer Leitungen: `zustimmbar` (accountId → Mitgliedschaft) können zustimmen; `haltend` sind entzogene oder
+ * gesperrte Konten aktiver Leitungspersonen, die die Bedingung nur festhalten. Wirft bei Lesefehler.
+ */
 async function kontoLeitungen(store, { raum, m, eigenesKonto, passt }) {
-  const aus = new Map();
-  for (const mi of await mitgliedschaftenDesRaums(store, raum, { nurAktive: true })) {
-    if (!mi || mi.mandantId !== m.id || mi.status !== "aktiv") continue;
+  const aus = new Map(), haltend = new Set();
+  for (const mi of await mitgliedschaftenDesRaums(store, raum, { nurAktive: false })) {
+    if (!mi || mi.mandantId !== m.id || (mi.status !== "aktiv" && mi.status !== "entzogen")) continue;
     const id = String(mi.accountId || "");
     const person = mi.person === null || mi.person === undefined ? "" : String(mi.person);
     if (!id || id === eigenesKonto || !person || !passt(person)) continue;
     const a = await accountLesenPerId(store, id);
-    if (!a || a.status !== "aktiv" || !a.passwort || !a.emailVerifiziertAm || !a.letzteAnmeldung) continue;
+    if (!a || !a.emailVerifiziertAm || !a.letzteAnmeldung) continue;
+    const zu = mi.status === "entzogen" || a.status === "gesperrt";
+    if (zu) {
+      if (mi.selbstEntzogen !== true && a.selbstGesperrt !== true && await kontoFaktorAktiv(store, id)) haltend.add(id);
+      continue;
+    }
+    if (a.status !== "aktiv" || !a.passwort) continue;
     const lauf = await mitgliedlaufLesen(store, id, raum);
     if (!lauf.ok) throw new Error("Einladung: Mitgliedslauf nicht lesbar");
     if (!generationStimmt(mi, "generation" in lauf ? lauf.generation : null)) continue;
@@ -236,7 +248,7 @@ async function kontoLeitungen(store, { raum, m, eigenesKonto, passt }) {
     if (!(await kontoFaktorAktiv(store, id))) continue;
     aus.set(id, mi);
   }
-  return aus;
+  return { zustimmbar: aus, haltend };
 }
 
 /** Zustimmung mit Adresse, Passwort und Code aus der App. @returns {Promise<{ok: boolean, gebremst?: number}>} */
@@ -297,9 +309,10 @@ async function zweiteLeitungPruefen(store, { sitzung: s, bestand, m, ziel, zweit
     && (!x.gesperrt || (x.selbstGesperrt !== true && !!aktivePerson(m, x.person, tag)))
     && kontoDerPerson(x, ziel.raum, bestand, m.id, x.person));
   const eigenesKonto = String(s.herkunft?.accountId || "");
-  const kontoleitungen = await kontoLeitungen(store, { raum: ziel.raum, m, eigenesKonto,
+  const kl = await kontoLeitungen(store, { raum: ziel.raum, m, eigenesKonto,
     passt: (person) => weitere(person) && !!aktivePerson(m, person, tag) });
-  if (!leitungen.size && !kontoleitungen.size) return { hatte: true, noetig: false };
+  const kontoleitungen = kl.zustimmbar;
+  if (!leitungen.size && !kontoleitungen.size && !kl.haltend.size) return { hatte: true, noetig: false };
 
   const nicht = { hatte: true, noetig: true, erfuellt: false };
   /* Ohne eigene Person lässt sich nicht zeigen, dass die zweite Leitung jemand anderes ist. */
@@ -324,6 +337,8 @@ async function zweiteLeitungPruefen(store, { sitzung: s, bestand, m, ziel, zweit
 
 /** Der Grund am Vorgang, wenn die zweite Zustimmung entfällt (Einpersonenbetrieb, genehmigte Ausnahme). */
 export const GRUND_KEINE_WEITERE = "Keine weitere Leitung mit zweitem Faktor (Code oder E-Mail-Konto), die zustimmen könnte.";
+/** Der Grund, wenn der Betreiber die zweite Leitung abgeschaltet hat (CENTRIC_ZUGANG_ZWEITE_LEITUNG=aus). */
+export const GRUND_ABGESCHALTET = "Vom Betreiber abgeschaltet (CENTRIC_ZUGANG_ZWEITE_LEITUNG=aus).";
 
 /* Die Absage, wenn die Zustimmung fehlt. Bei falschen Angaben immer derselbe Satz — er verrät nicht, was nicht stimmt. */
 const ZWEITE_ANFANG = "Diese Person hatte schon einen Zugang mit zweitem Faktor. ";
@@ -660,7 +675,7 @@ export async function einladungAusstellen(store, { sitzung: s, bestand, personId
           + "für einen neuen bitte den alten zuerst sperren.", "zugang vorhanden");
     } catch { return nein(503, NICHT_LESBAR, "konten nicht lesbar"); }
 
-    let bestaetigtZweit = false, ohneZweite = false;
+    let bestaetigtZweit = false, ohneZweite = false, grundZweit = GRUND_KEINE_WEITERE;
     if (zugangZweiteLeitungAn()) {
       let z;
       try { z = await zweiteLeitungPruefen(store, { sitzung: s, bestand, m, ziel, zweite: zweiteLeitung, k, jetzt }); }
@@ -675,13 +690,20 @@ export async function einladungAusstellen(store, { sitzung: s, bestand, personId
       }
       bestaetigtZweit = z.noetig;
       ohneZweite = z.hatte && !z.noetig;
+    } else {
+      /* Schalter `aus` (Betreiber): Hatte die Person schon einen Faktor, steht der Entfall ebenso am Vorgang.
+         Nicht lesbar: lieber vermerkt als verschwiegen (der Schalter selbst sperrt nichts). */
+      let hatte = true;
+      try { hatte = (await zweiteLeitungPruefen(store, { sitzung: s, bestand, m, ziel, zweite: undefined, k, jetzt })).hatte; }
+      catch { hatte = true; }
+      if (hatte) { ohneZweite = true; grundZweit = GRUND_ABGESCHALTET; }
     }
 
     /* Entscheidung 12.12.2026 (Nachtrag): Der Entfall der zweiten Zustimmung steht am Vorgang selbst — an der
        Einladung (Liste) und am Zugang, der aus ihr entsteht (konto.einladung) —, nicht nur im Protokoll. Gesetzt nur
        hier am Server; der Rumpf kann ihn nicht setzen. */
     const vermerkZweit = bestaetigtZweit ? { zweiteLeitung: { stand: "bestaetigt" } }
-      : ohneZweite ? { zweiteLeitung: { stand: "entfallen", grund: GRUND_KEINE_WEITERE } } : {};
+      : ohneZweite ? { zweiteLeitung: { stand: "entfallen", grund: grundZweit } } : {};
     const am = new Date(jetzt()).toISOString();
     try {
       /* Ältere offene Einladungen dieser Person werden widerrufen (Grund „ersetzt"). Zusätzlich entwertet die
@@ -705,7 +727,7 @@ export async function einladungAusstellen(store, { sitzung: s, bestand, personId
         von: s.person ?? null, ausgestellt: am, bis, nr, tokenSchluessel: schluessel, ...vermerkZweit });
       return { ok: true, id, einladung: token, bis, ausgestellt: am,
         person: { id: ziel.person, name: personName(p) }, rolle: p.rolle, zweiteLeitung: bestaetigtZweit,
-        ohneZweiteLeitung: ohneZweite, ...(ohneZweite ? { ohneZweiteLeitungGrund: GRUND_KEINE_WEITERE } : {}) };
+        ohneZweiteLeitung: ohneZweite, ...(ohneZweite ? { ohneZweiteLeitungGrund: grundZweit } : {}) };
     } catch { return nein(503, NICHT_LESBAR, "ablage beim ausstellen"); }
   });
 }

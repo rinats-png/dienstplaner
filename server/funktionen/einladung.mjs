@@ -8,7 +8,7 @@ import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { einladungAusstellen, einladungEinloesen, einladungenListe, einladungWiderrufen, frischeBestaetigung,
-  einladungRechtePruefen, faktorcodeAusstellen } from "../lib/einladungen.mjs";
+  einladungRechtePruefen, faktorcodeAusstellen, GRUND_ABGESCHALTET } from "../lib/einladungen.mjs";
 
 /* ==========================================================================
    EINLADUNGEN (WP-18)
@@ -208,7 +208,8 @@ export default async (req) => {
         /* Im Protokoll nur die Kennung der Einladung, keine Angaben zur eingeladenen Person. */
         await protokoll("einladung", k, "erfolg",
           `ausgestellt (${e.rolle}) · ${e.id}${e.zweiteLeitung ? " · zweite Leitung" : ""}`
-          + `${e.ohneZweiteLeitung ? " · früherer zweiter Faktor, keine weitere Leitung" : ""}`, wer);
+          + `${e.ohneZweiteLeitung ? (e.ohneZweiteLeitungGrund === GRUND_ABGESCHALTET
+            ? " · früherer zweiter Faktor, zweite Leitung abgeschaltet" : " · früherer zweiter Faktor, keine weitere Leitung") : ""}`, wer);
         return antwort({ ok: true, id: e.id, einladung: e.einladung, bis: e.bis, ausgestellt: e.ausgestellt,
           person: e.person, rolle: e.rolle,
           ...(e.ohneZweiteLeitung ? { ohneZweiteLeitung: true, ohneZweiteLeitungGrund: e.ohneZweiteLeitungGrund } : {}) });

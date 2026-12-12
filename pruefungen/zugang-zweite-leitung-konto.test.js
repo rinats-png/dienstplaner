@@ -46,7 +46,7 @@ const anfrage = async (handler, pfad, rumpf, token) => {
 };
 
 /* Personen: Leitung, außer den Planungen p, y, q. a2 hat dieselbe Personalnummer wie a (dieselbe Person). z ist ausgeschieden. */
-const ROLLE = { p: "planer", y: "planer", q: "planer" };
+const ROLLE = { p: "planer", y: "planer", q: "planer", t4: "planer" };
 const NUMMER = { a2: "PN-a" };
 const person = (id) => ({ id, vorname: "V", nachname: `N${id}`, rolle: ROLLE[id] || "leitung", bereich: "e1",
   status: "aktiv", personalnummer: NUMMER[id] || `PN-${id}`, zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }],
@@ -61,6 +61,8 @@ const Z = {
   a: { person: "a", betrieb: 0, mandantId: "m1" }, p: { person: "p", betrieb: 0, mandantId: "m1" },
   x: { person: "x", betrieb: 1, mandantId: "m2" }, y: { person: "y", betrieb: 1, mandantId: "m2" },
   d: { person: "d", betrieb: 2, mandantId: "m3" }, q: { person: "q", betrieb: 2, mandantId: "m3" },
+  /* m4: l4 (Code-Leitung), t4 (Planung, Ziel); k4 und g4 Leitungen mit Konto — Umgehung durch Entziehen/Sperren. */
+  l4: { person: "l4", betrieb: 3, mandantId: "m4" }, t4: { person: "t4", betrieb: 3, mandantId: "m4" },
 };
 const F = {};
 /* E-Mail-Konten: Name → { id, email, geheimnis } */
@@ -151,7 +153,7 @@ beforeAll(async () => {
   B = await import("../server/lib/bestand.mjs");
   await B.bestandSchreiben(laden(), RAUM, { version: 9, stand: 1, session: null,
     mandanten: [betrieb("m1", ["a", "a2", "b", "c", "p"]), betrieb("m2", ["x", "y", "e", "g", "h", "i", "j", "z", "dz"]),
-      betrieb("m3", ["d", "k", "q"])] }, { durch: "Pruefung" });
+      betrieb("m3", ["d", "k", "q"]), betrieb("m4", ["l4", "k4", "g4", "t4"])] }, { durch: "Pruefung" });
   let i = 0;
   for (const [name, z] of Object.entries(Z)) {
     i += 1;
@@ -160,7 +162,7 @@ beforeAll(async () => {
       rolle: ROLLE[name] || "leitung", person: z.person, betrieb: z.betrieb, mandantId: z.mandantId, demo: false,
       angelegt: "2026-01-01T00:00:00.000Z" });
   }
-  for (const name of ["a", "p", "x", "y", "d", "q"]) await einrichten(name);
+  for (const name of ["a", "p", "x", "y", "d", "q", "l4", "t4"]) await einrichten(name);
   /* Demo-Leitung in m2 mit Faktorvermerk: zählt nie. */
   await K.kontoSchreiben(laden(), CODES.ablageSchluessel("ZKD0-DEMO-0001"), { name: "Demo", bestand: RAUM,
     rolle: "leitung", person: "dz", betrieb: 1, mandantId: "m2", demo: true, zweiterFaktor: true, angemeldetAm: "2026-01-02" });
@@ -170,14 +172,19 @@ beforeAll(async () => {
   await konto("aa", { person: "a" });
   await konto("a2k", { person: "a2" });
   await konto("pk", { person: "p" });
-  /* m2: lauter Konten, die nicht zählen dürfen. */
+  /* m2: lauter Konten, die nicht zählen dürfen. Entzogen/gesperrt ohne Faktor: hätten nie zählen können, halten also
+     nichts fest; das entzogene Konto der ausgeschiedenen Person z ebenso wenig. */
   await konto("nie", { person: "e", mandantId: "m2", betrieb: 1, angemeldet: false });
   await konto("ohnefaktor", { person: "g", mandantId: "m2", betrieb: 1, faktor: false });
-  await konto("entzogen", { person: "h", mandantId: "m2", betrieb: 1 });
+  await konto("entzogen", { person: "h", mandantId: "m2", betrieb: 1, faktor: false });
   await A.mitgliedschaftEntziehen(laden(), KO.entzogen.id, RAUM);
-  await konto("gesperrt", { person: "i", mandantId: "m2", betrieb: 1 });
+  await konto("gesperrt", { person: "i", mandantId: "m2", betrieb: 1, faktor: false });
   await A.accountSperren(laden(), KO.gesperrt.id);
   await konto("ausgeschieden", { person: "z", mandantId: "m2", betrieb: 1 });
+  await A.mitgliedschaftEntziehen(laden(), KO.ausgeschieden.id, RAUM);
+  /* m4 */
+  await konto("k4", { person: "k4", mandantId: "m4", betrieb: 3 });
+  await konto("g4", { person: "g4", mandantId: "m4", betrieb: 3 });
   /* m3: k mit Konto (Bremse). */
   await konto("k", { person: "k", mandantId: "m3", betrieb: 2 });
 });
@@ -299,6 +306,36 @@ describe("3. und 4. Betrieb ohne nutzbare weitere Leitung (m2), Sichtbarkeit", (
     expect(ohne.status, ohne.roh).toBe(403);
     const mit = await einladen(t, "x", "y", perKonto("nie"));
     expect(mit.status, mit.roh).toBe(200);
+  });
+});
+
+describe("Umgehung: Konto einer anderen aktiven Leitung entziehen oder sperren (m4)", () => {
+  it("entzogen bzw. gesperrt hält die Pflicht fest; zustimmen kann es nicht", async () => {
+    const t = await angemeldet("l4");
+    await sperren(t, "t4");
+    const vorher = await einladen(t, "l4", "t4");
+    expect(vorher.status, vorher.roh).toBe(403);
+    await A.mitgliedschaftEntziehen(laden(), KO.k4.id, RAUM);
+    await A.accountSperren(laden(), KO.g4.id);
+    const nachher = await einladen(t, "l4", "t4");
+    expect(nachher.status, nachher.roh).toBe(403);
+    expect(nachher.zweiteLeitung).toBe("erforderlich");
+    for (const name of ["k4", "g4"]) {
+      const r = await einladen(t, "l4", "t4", perKonto(name));
+      expect(r.status, `${name}: ${r.roh}`).toBe(403);
+      expect(r.einladung).toBeUndefined();
+    }
+  });
+});
+
+describe("Keine Auskunft über Adressen", () => {
+  it("unbekannte Adresse und falsches Passwort: dieselbe Antwort", async () => {
+    const t = await angemeldet("a");
+    const unbekannt = await einladen(t, "a", "p", { email: "gibt-es-nicht@example.invalid", passwort: PW, zweifaktor: "123456" });
+    const falsch = await einladen(t, "a", "p", perKonto("b", { passwort: "falsch-falsch-falsch" }));
+    expect(unbekannt.status).toBe(falsch.status);
+    expect(unbekannt.fehler).toBe(falsch.fehler);
+    expect(unbekannt.zweiteLeitung).toBe(falsch.zweiteLeitung);
   });
 });
 

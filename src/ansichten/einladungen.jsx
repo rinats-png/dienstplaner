@@ -145,7 +145,7 @@ export function EinladungsListe({ liste, neu = 0, onWiderrufen, onSperren = null
               <td>{STATUS_TEXT[e.status] || e.status}{e.am && e.status !== "offen" ? ` (${bisText(Date.parse(e.am))})` : ""}
                 {e.neu ? " · neu" : ""}{e.ersetzt ? " · durch neuere ersetzt" : ""}
                 {e.zweiteLeitung && e.zweiteLeitung.stand === "entfallen" && (
-                  <div data-zweite-entfallen="" style={{ fontSize: 12, color: C.dim }}>
+                  <div data-zweite-entfallen="" style={{ fontSize: 12, color: C.dim, maxWidth: "24ch", overflowWrap: "anywhere" }}>
                     Ohne Zustimmung einer weiteren Leitung: {e.zweiteLeitung.grund}</div>)}
                 {e.zweiteLeitung && e.zweiteLeitung.stand === "bestaetigt" && (
                   <div data-zweite-bestaetigt="" style={{ fontSize: 12, color: C.dim }}>
