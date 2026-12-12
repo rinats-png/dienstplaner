@@ -458,7 +458,7 @@ function SelbstStarten({ onZurueck, onFertig }) {
   const bereit = selbststartBereit(modus);
   useEffect(() => {
     let weg = false;
-    fetch("/starten/modus").then((a) => (a.ok ? a.json() : null))
+    fetch("/starten/modus").then((a) => a.json().then((d) => (a.ok ? d : null)))
       .then((d) => { if (weg) return; setModus(d || null); if (d && d.personengebunden === true) setNurLeitung(true); },
         () => { if (!weg) setModus(null); });
     return () => { weg = true; };
@@ -714,7 +714,7 @@ function Einstieg() {
   const [selbstOffen, setSelbstOffen] = useState(false);
   useEffect(() => {
     let weg = false;
-    fetch("/starten/modus").then((a) => (a.ok ? a.json() : null))
+    fetch("/starten/modus").then((a) => a.json().then((d) => (a.ok ? d : null)))
       .then((d) => { if (!weg) setSelbstOffen(selbststartBereit(d)); }, () => {});
     return () => { weg = true; };
   }, []);
