@@ -366,7 +366,7 @@ html[data-v4-app] .untertitel{max-width:820px;}
 /* Persönliche Einstellung „Bewegung reduzieren“ (src/app/persoenliche-wirkung.js, Wurzelklasse an <html>): dieselben
    Regeln wie die beiden prefers-reduced-motion-Blöcke (App.jsx und oben); die Systemeinstellung wirkt unabhängig davon. */
 html.weniger-bewegung *{animation-duration:.01ms !important; animation-iteration-count:1 !important;
-  transition-duration:.01ms !important;}
+  transition-property:none !important; transition-duration:.01ms !important;}
 html.weniger-bewegung .toast-uhr i{animation:none; opacity:.5;}
 html.weniger-bewegung .toast{animation:none;}
 html.weniger-bewegung .sheet-back{animation:none;}

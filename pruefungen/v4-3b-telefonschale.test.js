@@ -28,6 +28,7 @@ import { inventar, jeHauptansicht, hauptansicht, ohneKommentare, globalerStil } 
 import { MobilSchale, MKarte, MBlatt, M_TABS } from "../src/ansichten/mobil.jsx";
 import { demobestand } from "../src/lib/fachlogik.js";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, sha256, basisText } from "./v4-radiusstufen.mjs";
+import { ohnePerf1212 } from "./perf-1212-nachtrag.mjs";   // Themenwechsel „Prüfung“: Übergänge und Befundzeilen, Kommentar dort
 import { ohneW110Kopfband } from "./w110-nachtrag.mjs";   // W110 Kopfband (Koordinator 04.12.): gestalt/stil.js +12 Zeilen, Kommentar dort
 import { ohneW136Lasttext } from "./w136-nachtrag.mjs";   // W136 c′ (Koordinator 05.12.): mobil.jsx Lasttext, 3 Stellen, Kommentar dort
 import { ohneW161Entwurf } from "./w161-nachtrag.mjs";   // W161 (Koordinator 05.12., zu W160 B2): mobil.jsx Monatskachel „noch nicht veröffentlicht“, 1 Stelle, Kommentar dort
@@ -413,7 +414,7 @@ function rueckgerechnetMobil() {
 
 /** Heutiger stil.js-Quelltext mit den alten Werten zurückgesetzt. */
 function rueckgerechnetStil(tabelle = STIL_ZUORDNUNG) {
-  let t = ohneW110Kopfband(STIL, lies(STIL));   // W110 Kopfband: Nachtrag pruefungen/w110-nachtrag.mjs, danach wie bisher
+  let t = ohneW110Kopfband(STIL, ohnePerf1212(STIL, lies(STIL)));   // W110 Kopfband: Nachtrag pruefungen/w110-nachtrag.mjs, danach wie bisher
   for (const s of tabelle) t = t.split(s.nachher).join(s.vorher);
   return t;
 }
