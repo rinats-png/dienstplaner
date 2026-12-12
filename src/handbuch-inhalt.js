@@ -411,11 +411,12 @@ export const HANDBUCH = [
     abschnitte: [
       {
         titel: "Sachkunde nach § 34a",
-        text: "Wie CENTRIC die Qualifikation berücksichtigt.",
+        text: "Wie CENTRIC Bewachungsaufgaben prüft.",
         schritte: [
-          "Die Branchenvorlage legt Unterrichtung und Sachkundeprüfung nach § 34a als Qualifikationen an.",
+          "Die Branchenvorlage legt Zuverlässigkeit, Unterrichtung, Sachkundeprüfung und gleichwertige Nachweise nach § 34a an.",
           "Unter Verwaltung → Dienstarten bei „Davon mit Qualifikation“ eintragen, wie viele Personen je Dienst sie brauchen. Die Prüfung meldet, wenn sie fehlen.",
-          "Als „gesetzlich zwingend“ je Person kennzeichnen lässt sich eine Qualifikation in der Oberfläche zurzeit nicht. Ob jemand die Tätigkeit ausüben darf, prüft der Betrieb selbst.",
+          "Unter Team → Nachweise ordnet die Leitung jede Dienstart ein: keine Bewachungsaufgabe, Unterrichtung genügt oder Sachkundeprüfung. Nicht eingeordnet gilt als Bewachungsaufgabe.",
+          "Bei wirksamer Prüfung wird eine neue Einteilung ohne erforderlichen Nachweis abgewiesen. Neue Sicherheitsbetriebe starten damit; bestehende aktivieren sie nach der Bestandsprüfung selbst.",
         ],
         merke: "Die Verantwortung für den Einsatz bleibt beim Arbeitgeber.",
       },

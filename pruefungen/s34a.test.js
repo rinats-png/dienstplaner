@@ -6,6 +6,7 @@ import { einteilungsBefunde, qualGueltig } from "../server/lib/fachpruefung.mjs"
 import { fachpruefungUebermittlung } from "../server/lib/schutzdurchsetzung.mjs";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
 import { s34aBestand } from "../server/lib/s34a-bestand.mjs";
+import { schutzKonfliktMitteilungen } from "../server/lib/bestaetigungen.mjs";
 import { mandantAnlegen } from "../src/lib/mandant-anlage.js";
 
 const HEUTE = "2026-12-14";
@@ -118,6 +119,15 @@ describe("§ 34a: Bestandsbetrieb einrichten", () => {
     expect(marke(e, "sachkunde")).toMatchObject({ id: "q1", harteSperre: false });
     expect(new Set(e.qualifikationen.map((q) => q.id)).size).toBe(e.qualifikationen.length);
     expect(s34aEinrichten(e).qualifikationen).toEqual(e.qualifikationen);
+  });
+});
+
+describe("§ 34a: Konfliktmitteilung", () => {
+  it("lässt den Namen unverändert; „ab“ steht nur beim § 34a-Hinweis vor dem Datum", () => {
+    const m = { personen: [person("p1", { vorname: "Zainab", nachname: "Ali" }), person("l", { rolle: "leitung" })], nachrichten: [] };
+    const text = (art) => schutzKonfliktMitteilungen(m, m, [{ personId: "p1", datum: HEUTE, art }], "l").nachrichten[0].text;
+    expect(text(undefined)).toContain("Zainab Ali · 14.12.2026");
+    expect(text("s34a")).toContain("Zainab Ali · ab 14.12.2026");
   });
 });
 
