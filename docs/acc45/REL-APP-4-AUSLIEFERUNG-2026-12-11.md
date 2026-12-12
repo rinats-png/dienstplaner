@@ -311,3 +311,14 @@ Inhalt: Stempeln bei Störungen (keine falsche Meldung „offline gespeichert“
 
 Sicherung vor dem Wechsel: Snapshot `5db025c5…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
 Inhalt: Ersatzsuche, Lückenursache, Planer und „Monat füllen“ berücksichtigen den zweiten Dienstabschnitt (nur Hinweis, `ruhezeitGeteilt`, sperrt nicht).
+
+## REL-APP-4aa – Auslieferung 12.12.2026 11:29 UTC
+| Feld | Wert |
+|---|---|
+| Commit | `36ce613a7a1bad20ebbca01ca9a997ab9aad80b1` |
+| Image-ID (Digest) | `sha256:ec4dabe925d14fe5cf9e84885cdde2430d2054b1b47f49cfa1463dcda0e402a6` |
+| Skript sha256 | `620c009c7514699238f5e20293926bf7717f299dc68026439ae46412fd56fbbb` |
+| Rückweg | `centric-dp:20ae125a` (`sha256:308f6c07…`), Rückwegsatz `.vor-20261212T112831Z` |
+
+Sicherung vor dem Wechsel: Snapshot `3485898e…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Stempel aus einem zweiten Reiter wird nachgeladen; Nachtstunden beim geteilten Dienst an Zeitumstellungstagen; Import/Export mit Excel- und LibreOffice-Dateien; Ruhezeit in der Einsatzübersicht bei geteilten Tagen; überlappende Urlaube kosten jeden Tag nur einmal.
