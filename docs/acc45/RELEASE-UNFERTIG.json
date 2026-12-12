@@ -253,7 +253,7 @@
         "Beteiligung der Vertretung und rechtliche Klärung (§ 87 Abs. 1 Nr. 6 BetrVG) vor der Produktivsetzung; Informationstexte für Beschäftigte und für die Mitbestimmung (E5) liegen noch nicht vor.",
         "Voraussetzung CENTRIC_ZEITMODELL=2 samt dessen Vorbedingungen (zeitmodell-2).",
         "Opus-Sichtbarkeitsreview (H8+): plaus liegt im Stempel und folgt den Regeln von einstempeln (nur eigene bzw. Leitung und Planung).",
-        "Clientseitig noch offen: Erfassen und Senden von letzterKontaktAm und monotonMs (ZEIT-C Rest); ohne diese Hinweise greifen nur REIHENFOLGE und die bestehenden Gründe, VOR_KONTAKT und UHRSPRUNG bleiben ohne Messung."
+        "Geräte-Hinweise (letzterKontaktAm, monotonMs) sind clientseitig gebaut; Nachweis auf echten Geräten (Ruhezustand, Uhrverstellung) steht aus."
       ],
       "quelle": "docs/acc45/ZEIT-BETRIEBSTAG-VERTRAG.md Abschnitt 7; docs/acc45/ZEIT-B-STUFE1-PLAN.md Abschnitt 11.2",
       "ssotPakete": [

@@ -167,3 +167,14 @@ Inhalt: Der Server prüft neu geschriebene zweite Abschnitte (geteilter Dienst) 
 Sicherung vor dem Wechsel: Snapshot `6a181dcb…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401, ausgelieferte Programmdateien laden (200).
 Inhalt: **React 19.3.1** (DEP-3), vom Betreiber freigegeben. Vorher: volle Browser-Abnahme (637 bestanden, 1 Testdatenfehler, der mit React 18 genauso auftritt), Opus-Review ohne Befund, auf dem zusammengeführten Stand 154 Testdateien (4025 Tests) grün.
 **Zurückgestellter Prüfpunkt:** Test auf einem physischen Smartphone – erfolgt in der späteren umfassenden Produktprüfung.
+
+## REL-APP-4n – Auslieferung 12.12.2026 08:39 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `98403aede0555c0c62bc6a995a9bef1a6f722432` |
+| Image-ID (Digest) | `sha256:c5163687d8d2ad5b2e9d7702fc94056bc012f95df05b5a3fc9b124d9a83ffb79` |
+| Skript sha256 | `78035c753007fde7bdacbe80a449f3880eff712eaa068118978abcd131d8b705` |
+| Rückweg | `centric-dp:709d5b15` (`sha256:228c1574…`), Rückwegsatz `.vor-20261212T083909Z` |
+
+Sicherung vor dem Wechsel: Snapshot `179f6ad6…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Zeitplausibilität (Schalter weiterhin aus): kein `UHRSPRUNG` mehr durch Ruhezustand, zweites Dienstpaar wird geprüft. Ohne Schalter keine Verhaltensänderung.
