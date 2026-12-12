@@ -1,3 +1,4 @@
+// zeit-ok: Alter der Spur wird relativ zu jetzt in ganzen Tagen gebildet (Abstand weit von der Grenze); die Fristlogik selbst bekommt den Stichtag übergeben.
 /* ==========================================================================
    RECHT-1 R-06: Spur und Herkunftskürzel nach 30 Tagen — täglich, unabhängig vom Modus des Datenschutzlaufs,
    aber nur bei bestätigter Löschregel (S-8). Vorgabe heute: beide Regeln vorläufig → der tägliche Lauf zählt nur;

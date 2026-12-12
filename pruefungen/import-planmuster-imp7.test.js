@@ -1,3 +1,4 @@
+// zeit-ok: misst nur die Laufzeit der Analyse (Obergrenze 3 s), kein Kalendertag und keine Tagesgrenze.
 /* ==========================================================================
    IMP-7 — Historische Dienstpläne: Analyse wiederkehrender Muster (nur lesend, hinter CENTRIC_IMPORT_PLANMUSTER)
 
@@ -248,8 +249,10 @@ async function neuerRaum() {
   return { raum, t };
 }
 const roh = async (raum) => { const r = await B.bestandLesen(laden(), raum); return { stand: r.stand, json: JSON.stringify(r.bestand) }; };
+/* Der Server rechnet mit dem echten Berliner Tag (heuteBerlin); die Zeile „heute“ der Endpunkt-Probe muss ihn treffen. */
+const HEUTE_ECHT = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(new Date());
 const DATEI = () => mappe({ Historie: [KOPF, ...zeilenVon("PN-1001-Q", WOCHE, { tage: 70 }), ...zeilenVon("PN-FREMD", ["F", "S", "N", "-"], { tage: 40 }),
-  ["PN-1001-Q", HEUTE, "F"], ["PN-1001-Q", "2027-02-01", "S"]] });
+  ["PN-1001-Q", HEUTE_ECHT(), "F"], ["PN-1001-Q", "2027-02-01", "S"]] });
 const GEHEIM = ["PN-1001-Q", "PN-FREMD", "Testperson", "example.invalid", "historie.xlsx"];
 const ohneGeheimes = (x, wo) => { const s = JSON.stringify(x); for (const g of GEHEIM) expect(s, `${wo}: ${g}`).not.toContain(g); };
 
