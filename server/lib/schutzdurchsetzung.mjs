@@ -76,6 +76,7 @@ import { schutzEinsatz, addDays, tagUTC } from "./schutzpruefung.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
 import { BEFUND_KATALOG, sperrtBefund, befundText, SERVER_REGELN, serverSetztDurch } from "./bestaetigungen.mjs";
 import { REGEL_SPERRE_CODE, REGEL_SPERRE_FEHLER } from "./regelwerk.mjs";
+import { S34A_REGEL } from "./s34a.mjs";
 import { einteilungsBefunde, imDienst, mindestOhneFeiertag, einheitAm, einheitDienst, teilzeitDienst,
   landFuerEinheit, planDienst, schichtmodellWirkungAktiv, schichtmodellWirkungAm, schichtmodellPlanfelder } from "./fachpruefung.mjs";
 
@@ -738,7 +739,15 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
       if (neu.some((b) => !vorher.has(b.regel))) ausgabe.konflikte.push({ personId: p.id, datum: d, dienstId: id });
       return null;
     }
-    for (const b of neu) if (!vorher.has(b.regel)) dazu(pid, d, id, { regel: b.regel, stufe: BEFUND_KATALOG[b.regel].stufe, text: neutralerText(b.regel) });
+    /* § 34a GewO (Betreiberentscheidung 12.12.2026): Gesperrt wird nur eine NEUE Einteilung — was mit derselben Dienstart
+       schon stand, nie (keine rückwirkende Sperre beim Aktivieren, Umordnen oder Ändern von Nachweisen; die Planprüfung zeigt
+       es). Ein Dienstwechsel ist eine neue Einteilung, auch wenn der alte Dienst schon ohne Nachweis war. Personalanlage bleibt
+       möglich: Dienste, die eine neu angelegte Person nur aus der Schichtfolge bekommt, werden gemeldet statt abgewiesen. */
+    const bew = neu.some((b) => b.regel === S34A_REGEL) && (!pA || String(idA) !== String(id));
+    if (bew && !pA && ausdruecklich === undefined) {
+      if (!ausgabe.konflikte.some((k) => k.art === "s34a" && String(k.personId) === pid)) ausgabe.konflikte.push({ personId: p.id, datum: d, dienstId: id, art: "s34a" });
+    } else if (bew) dazu(pid, d, id, { regel: S34A_REGEL, stufe: BEFUND_KATALOG[S34A_REGEL].stufe, text: befundText(S34A_REGEL) });
+    for (const b of neu) if (b.regel !== S34A_REGEL && !vorher.has(b.regel)) dazu(pid, d, id, { regel: b.regel, stufe: BEFUND_KATALOG[b.regel].stufe, text: neutralerText(b.regel) });
     /* Review M2: dieselbe Einteilung wie vorher, die Person hat sich (nicht nur im Schutz) geändert. */
     if (pA && String(idA) === String(id) && !gleich(pA, p) && funde.has(`${pid}|${d}`)) funde.get(`${pid}|${d}`).bestehend = true;
     return null;

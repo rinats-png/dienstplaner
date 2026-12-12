@@ -14,6 +14,7 @@
      schutz/schutzWeich/…     die eine Schutzprüfung (schutzEinsatz)
      keineNacht               Einschränkung an der Person (Nachtfenster des Betriebs)
      qualifikation…           verbindliche Qualifikation fehlt (gesetzlich/betrieblich)
+     bewachungNachweis        Bewachungsaufgabe ohne Nachweis nach § 34a GewO
      kompetenz                Einweisung je Gerät (§ 4 MPBetreibV, § 12 BetrSichV)
      ruhezeit…                Ruhezeit zu den Diensten zwei Tage davor und danach
      maxDiensteWoche          Einschränkung an der Person
@@ -31,6 +32,7 @@ import { pad, pISO, addDays, dow, between, montag, fenster, verbindlichkeit, feh
 import { BEFUND_KATALOG } from "./bestaetigungen.mjs";
 import { anzuwendendesModell, modellLage, modellVerzeichnisGemerkt, modellTageAm, BETRIEB_MODELL, ZUORDNUNG_FELD, WIRKUNG_FELDER } from "./schichtmodell-kern.mjs";
 import { branchenBefunde } from "./branchenbefunde.mjs";
+import { s34aFehlt, S34A_REGEL } from "./s34a.mjs";
 
 const liste = (w) => (Array.isArray(w) ? w : []).filter((x) => x && typeof x === "object");
 /** Das erste Objekt einer Liste, das passt — ohne Zwischenliste (Laufzeit, WP-22). */
@@ -693,6 +695,10 @@ export function einteilungsBefunde(m, p, da, d, k) {
         q.grundlage || v.label, "qualifikation", v.gesetzlich ? "recht" : "achtung");
     }
   }
+  /* § 34a GewO: nur Bewachungsaufgaben, Nachweise gültig am Tag der Einteilung (server/lib/s34a.mjs). */
+  const bew = s34aFehlt(m, p, da, (qid) => qualGueltig(m, p, qid, d));
+  if (bew) push(S34A_REGEL, `Für die Bewachungsaufgabe fehlt: ${bew.fehlt.join("; ")}${bew.offen ? " (Dienstart noch nicht eingeordnet, gilt als Bewachungsaufgabe)" : ""}`,
+    "§ 34a Abs. 1a GewO", "qualifikation", "recht");
   /* Kompetenzen, die diese Dienstart voraussetzt (Einweisung je Gerät). */
   for (const f of fehlendeKompetenzen(m.kompetenzen, p.kompetenzNachweise, da.id, d,
     (bmId) => { const bm = liste(m.betriebsmittel).find((x) => x.id === bmId); return bm ? bm.name : null; }))

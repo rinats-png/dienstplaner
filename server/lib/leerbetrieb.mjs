@@ -17,6 +17,7 @@
    ========================================================================== */
 
 import { MATRIX } from "./rechte.mjs";
+import { s34aBranche, s34aEinrichten } from "./s34a.mjs";
 import { brancheVon, einheitLabel, qualifikationenFuer, dienstartenFuer, quoteFuer, paketFuer }
   from "./branchen.mjs";
 import { paketFuerNeubuchung } from "./paketstand.mjs";
@@ -190,7 +191,8 @@ export function baueLeerenBetrieb({ name, branche, email, land, raum, laeuftAb, 
     tarife: [],
     rechnungen: [],
     protokoll: [],
-    mandanten: [mandant],
+    /* § 34a GewO (Betreiberentscheidung 12.12.2026): neue Sicherheitsbetriebe prüfen Bewachungsaufgaben verbindlich. */
+    mandanten: [s34aBranche(br) ? s34aEinrichten(mandant, { seit: betriebstag(jetzt), von: "anlage" }) : mandant],
     /* Ohne Sitzung landet der Zugang auf der Rollenauswahl; die Anmeldung
        setzt sie anhand der Rolle im Zugangscode. */
     session: null,

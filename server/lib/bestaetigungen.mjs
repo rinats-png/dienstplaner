@@ -56,6 +56,8 @@ export const BEFUND_KATALOG = Object.freeze({
   keinAlleindienst: { text: "darf nicht allein eingeteilt werden", quelle: "Einsatzeinschränkung", stufe: "recht", sperrt: true, schutz: true },
   maxDiensteWoche: { text: "Höchstzahl Dienste je Woche erreicht", quelle: "Einsatzeinschränkung", stufe: "recht", sperrt: true, schutz: true },
   qualifikationGesetzlich: { text: "gesetzlich verbindliche Qualifikation fehlt", quelle: "Rechtsvorschrift", stufe: "recht", sperrt: true },
+  /* § 34a GewO (Betreiberentscheidung 12.12.2026): Bewachungsaufgabe ohne erforderlichen Nachweis (server/lib/s34a.mjs). */
+  bewachungNachweis: { text: "Nachweis nach § 34a GewO für die Bewachungsaufgabe fehlt", quelle: "§ 34a GewO", stufe: "recht", sperrt: true },
   kompetenz: { text: "Einweisung am Gerät fehlt", quelle: "§ 4 MPBetreibV / § 12 BetrSichV", stufe: "recht", sperrt: true },
   ruhezeitGesetz: { text: "Ruhezeit unter 11 Stunden", quelle: "§ 5 ArbZG", stufe: "recht", sperrt: true },
   /* Geteilter Dienst: Ruhezeit ab dem zweiten Abschnitt — nur Hinweis (engine/einsatz.mjs), die Einsatzprüfung bleibt unberührt. */
@@ -83,7 +85,7 @@ export const BEFUND_KATALOG = Object.freeze({
     schutzWeich (Nachprüfung WP-11): etwa ein Einsatz 20–23 Uhr ab 16 Jahren
     ohne Einstellung „mehrschichtig" — Achtung, bestätigungspflichtig. */
 export const SERVER_REGELN = Object.freeze(["bestand", "schutz", "schutzWeich", "keineNacht", "keinAlleindienst", "maxDiensteWoche",
-  "qualifikationGesetzlich", "qualifikationBetrieblich", "kompetenz", "ruhezeitGesetz", "ruhezeitBetrieb",
+  "qualifikationGesetzlich", "qualifikationBetrieblich", "bewachungNachweis", "kompetenz", "ruhezeitGesetz", "ruhezeitBetrieb",
   "untergrenze"]);                                                            // lange Dienste: nur ein Hinweis (Nutzerentscheidung)
 /** Setzt der Server diesen Befund durch (sperrend oder nur mit Bestätigung)? Wie `zaehlt` in schutzdurchsetzung.mjs. */
 export const serverSetztDurch = (regel) => SERVER_REGELN.includes(regel)
@@ -156,11 +158,16 @@ export function schutzKonfliktMitteilungen(altM, neuM, konflikte, ich) {
   for (const k of konflikte.slice(0, 50)) {
     const wer = personen.find((p) => gleichId(p.id, k.personId));
     for (const e of empfaenger) {
-      const id = `n-schutzkonflikt-${k.personId}-${k.datum}-${e.id}`;
+      /* § 34a: Dienste neu angelegter Personen aus der Schichtfolge — gespeichert, aber gemeldet. */
+      const bew = k.art === "s34a";
+      const id = `n-${bew ? "s34a" : "schutzkonflikt"}-${k.personId}-${k.datum}-${e.id}`;
       if (vorhanden.has(id)) continue;
       vorhanden.add(id);
-      neue.push({ id, personId: e.id, art: "planGeaendert", titel: kuerzen("Einteilung widerspricht Schutz- oder Einsatzregel", TITEL_MAX),
-        text: kuerzen(`${name(wer)} · ${tagMitJahr(k.datum)} — Die Einteilung widerspricht einer Schutz- oder Einsatzregel der Person. Bitte umplanen.`, TEXT_MAX),
+      neue.push({ id, personId: e.id, art: "planGeaendert",
+        titel: kuerzen(bew ? "Bewachungsaufgabe ohne Nachweis nach § 34a GewO" : "Einteilung widerspricht Schutz- oder Einsatzregel", TITEL_MAX),
+        text: kuerzen(`${name(wer)} · ab ${tagMitJahr(k.datum)} — ${bew
+          ? "Die Schichtfolge sieht Bewachungsaufgaben vor, ein erforderlicher Nachweis fehlt. Bitte Nachweis erfassen oder umplanen."
+          : "Die Einteilung widerspricht einer Schutz- oder Einsatzregel der Person. Bitte umplanen."}`.replace(bew ? "" : "ab ", ""), TEXT_MAX),
         ziel: "pruef", zeit: jetzt.toLocaleString("de-DE", { timeZone: "Europe/Berlin" }), erstellt: jetzt.toISOString(), gelesen: false, dringend: true,
         quelle: { art: "schutzkonflikt", von: ich } });
     }

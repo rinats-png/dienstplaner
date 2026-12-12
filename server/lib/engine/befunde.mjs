@@ -13,10 +13,11 @@ import { addMonate, pruefeRegel } from "../regelbaukasten.mjs";
 import { n1 } from "./textformat.mjs";
 import { jugendfreizeitAn, JUGEND_FREIZEIT_STUNDEN } from "../jarbschg13.mjs";
 import { fKurz } from "./textformat.mjs";
-import { nachtAnteil, nachtschwelle, sperreWirkt, landFuerEinheit, einheitAm, imDienst } from "../fachpruefung.mjs";
+import { nachtAnteil, nachtschwelle, sperreWirkt, landFuerEinheit, einheitAm, imDienst, qualGueltig as qualGueltigAm } from "../fachpruefung.mjs";
 import { eingefrorenerTag, feiertagFuer } from "../isteinfrieren.mjs";
 import { pruefZeitFuer, ISTDATEN_TEXT } from "../istdaten.mjs";
 import { sperrtBefund as sperrtArt } from "../bestaetigungen.mjs";
+import { s34aAktiv, s34aFehlt } from "../s34a.mjs";
 import { memo, besetzung, qualGueltig, istStunden, absIdx, personTag, abwesenheitAm, abwArt, istTag, istDauer, nachtTageImJahr, nachweisStand, aktive } from "./plan.mjs";
 
 /* Merkmalsprüfung (Pakete): Ist ein Merkmal für diesen Betrieb gebucht und nutzbar? Die Paketliste und die
@@ -345,6 +346,19 @@ export function pruefen(m, von, bis) {
             break;
           }
         }
+      }
+      /* § 34a GewO (nur wirksam mit einstellungen.s34a.aktiv): Bewachungsaufgabe ohne Nachweis — je Person der erste Tag.
+         Bestehende Pläne bleiben gespeichert; hier wird es sichtbar (server/lib/s34a.mjs). */
+      if (s34aAktiv(m)) for (let d = von; d <= bis; d = addDays(d, 1)) {
+        const t2 = personTag(m, p, d);
+        const da2 = t2.dienstId && m.dienstarten.find((x) => x.id === t2.dienstId);
+        const f = da2 && s34aFehlt(m, p, da2, (qid) => qualGueltigAm(m, p, qid, d));
+        if (!f) continue;
+        push({ art: "sperre", schwere: "danger", datum: d, ref: `${p.id}|s34a`, personId: p.id,
+          titel: `Bewachungsaufgabe ohne Nachweis nach § 34a GewO — ${p.nachname}`,
+          text: `${da2.name} am ${fKurz(d)}: es fehlt ${f.fehlt.join("; ")}${f.offen ? ". Die Dienstart ist noch nicht eingeordnet und gilt als Bewachungsaufgabe" : ""}.`,
+          quelle: "§ 34a Abs. 1a GewO", ebene: "bund" });
+        break;
       }
       const l = (absIdx(m).get(p.id) || []).filter((a) => a.bis >= von && a.von <= bis);
       for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++)

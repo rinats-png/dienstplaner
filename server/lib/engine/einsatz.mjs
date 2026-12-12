@@ -174,7 +174,7 @@ export function hindernisBefunde(m, p, d, da, opt) {
   for (const b of bis(vorQualifikation.slice(1))) fachPush(b);
   if (!verfuegbarFuer(p, d, da))
     push("achtung", `nicht verfügbar (${FENSTER[fensterVon(da)].name} ${DOW[dow(d)]})`, "Verfügbarkeit der Person", "regel", "verfuegbarkeit");
-  for (const b of bis(["qualifikationGesetzlich", "qualifikationBetrieblich", "kompetenz"])) fachPush(b);
+  for (const b of bis(["qualifikationGesetzlich", "qualifikationBetrieblich", "bewachungNachweis", "kompetenz"])) fachPush(b);
   const tz = p.teilzeit;
   if (tz && tz.aktiv && tz.modus === "wochentage" && !(tz.wochentage || []).includes(dow(d)))
     push("achtung", "arbeitet an diesem Wochentag nicht", "Teilzeitvereinbarung", "regel", "teilzeit");
