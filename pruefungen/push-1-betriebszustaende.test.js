@@ -99,7 +99,8 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   setzen({});
-  await rm(wurzel, { recursive: true, force: true });
+  /* Nachlaufende Spureinträge dürfen das Aufräumen nicht scheitern lassen (ENOTEMPTY in der CI). */
+  await rm(wurzel, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 beforeEach(() => { post.mails.length = 0; post.pushes.length = 0; setzen({}); PB.pushBetriebZuruecksetzenFuerPruefungen(); });
 afterEach(() => { setzen({}); });
