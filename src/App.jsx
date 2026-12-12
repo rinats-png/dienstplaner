@@ -1500,7 +1500,7 @@ function AppInnen() {
            bestandFuerRolle). Ohne den Rückfall auf die leere Liste brach
            hier jede Änderung einer beschäftigten Person — „next.protokoll
            is not iterable" — und am Telefon ging kein Antrag mehr hinaus. */
-        return text ? { ...next, protokoll: [{ id: uid("l"), zeit: new Date().toLocaleString("de-DE"), text }, ...(next.protokoll || [])].slice(0, 200) } : next;
+        return text && next !== m ? { ...next, protokoll: [{ id: uid("l"), zeit: new Date().toLocaleString("de-DE"), text }, ...(next.protokoll || [])].slice(0, 200) } : next;   // abgewiesen: kein Eintrag
       }) };
     });
     const bLog = (s, text) => ({ ...s, protokoll: [{ id: uid("l"), zeit: new Date().toLocaleString("de-DE"), text }, ...(s.protokoll || [])].slice(0, 300) });
