@@ -261,3 +261,12 @@ Beide Punkte standen als „vor `KI_STEUERUNG_PROZESS` zu erledigen“. Kein neu
 Lokal (TZ=UTC, `--maxWorkers=2`): `intelligence-steuerung*`, `sicherungen*`, `wiederherstellen*`, `w71-schalter-ausnahmen`, `rechtematrix*` 16 Dateien, 1135 Tests grün; `npm run pruefung:typen` grün. **Weiter offen:** #716-C4 (gepinnte Karte `src/ansichten/ki-steuerung.jsx` zeigt die System-Sperre nicht; Pin-Antrag), unabhängiges Review (Datenintegrität/Mandantentrennung: Opus).
 
 **Vermerk vor dem Einschalten von `KI_STEUERUNG_PROZESS` (Review `sammel/intel-1112`, Befund 4, nicht gebaut):** Für #716-C2 fehlt ein Test über den echten Handler (Wiederherstellen über `server/funktionen/daten.mjs`, Wiederherstellungsweg mit unlesbaren Einstellungen: GET, Wiederherstellen, GET, Aufheben mit Stempel). Bisher geprüft ist nur `betriebWiederherstellen` direkt. Zu bauen, bevor der Schalter eingeschaltet wird.
+
+## Nachtrag 12.12.2026 (Zweig `fertig/intel-1212`; lokal getestet, nicht unabhängig reviewt)
+
+- `POST /api/zugaenge` bei aktiver Pause: auch ein Code anderer Rolle für eine Betriebsrat-Person wird abgewiesen (die wirksame Rolle folgt der Person).
+  Damit ist der frühere Punkt „nicht umgesetzt“ aus Teil 3 erledigt. Test `intelligence-steuerung-zugaenge.test.js` (rot → grün).
+- #716-C2: Test über den echten Handler nachgeholt (`intelligence-steuerung-unlesbar.test.js`: GET, Wiederherstellen, GET, Aufheben mit Stempel; schlägt ohne die
+  System-Sperre in `sicherungen.mjs` fehl). Keine Codeänderung.
+- Weiter offen: #716-C4 (Pin-Antrag Karte `ki-steuerung.jsx`), Betreiber-Notschalter je Betrieb bzw. Opus-Stufe (braucht Betreiberschreibweg und Entscheidung),
+  rechtliche Prüfung und Wiederaktivierungsregeln, Vier-Augen für Betriebsrat-Konten.
