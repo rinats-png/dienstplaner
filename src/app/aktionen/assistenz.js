@@ -4,7 +4,7 @@ import { REGELSTAND } from "../../regelwerk.js";
 import { freigabeStand, vorlauf, schutzSperre, bestaetigungVermerken, personTag, istFreigegeben, befundeFuerEinteilung, abwesenheitAm, abwesenheitTagAufheben } from "../../lib/fachlogik.js";
 import { fKurz, heute, fDatum } from "../../lib/datum.js";
 import { einheitAm } from "../../../server/lib/fachpruefung.mjs";
-import { uid } from "../../lib/format.js";
+import { uid, zweiterZeiten } from "../../lib/format.js";
 import { baueMitteilung } from "../../lib/zustellung.js";
 import { aushangHtml } from "../../lib/aushang.js";
 import { stufeRang } from "../../warnstufen.js";
@@ -151,7 +151,7 @@ export function aktionenAssistenz(k) {
         const jetzt = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
         const nachr = ids.map((pid) => baueMitteilung(m, pid, "einspringen",
           `Einsatzanfrage für ${fKurz(d)}`,
-          `${da ? da.name : dienstId} · ${da ? `${da.start}–${da.ende}` : ""} — bitte in „Meine Schichten" zusagen oder absagen.`,
+          `${da ? da.name : dienstId} · ${da ? `${da.start}–${da.ende}${zweiterZeiten(da)}` : ""} — bitte in „Meine Schichten" zusagen oder absagen.`,
           "meine")).filter(Boolean);
         const anf = ids.map((pid) => ({ id: uid("r"), personId: pid, typ: "einsatz", status: "offen",
           erstellt: jetzt, antwort: "", von: d, bis: d, dienstId, text: "Einsatzanfrage der Planung" }));

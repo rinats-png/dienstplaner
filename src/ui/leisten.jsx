@@ -6,7 +6,7 @@ import { Sel, Pill, Btn } from "./bausteine.jsx";
 import { heute } from "../lib/datum.js";
 import { useMemo, useRef, useEffect, useState, createContext, useContext } from "react";
 import { NUM, lesbar } from "./thema.js";
-import { zahl } from "../lib/format.js";
+import { zahl, zweiterZeiten } from "../lib/format.js";
 import { anzahlWort } from "../lib/rollen.js";
 import { Icon } from "../gestalt/icons.jsx";
 
@@ -95,7 +95,7 @@ export function Zelle({ da, abw, size = 28, blass }) {
   if (!da) return <div style={{ width: size, height: size, borderRadius: Math.round(size * .3),
     background: "rgba(20,20,25,.045)", display: "flex", alignItems: "center", justifyContent: "center",
     color: C.dimmer, fontSize: 13 }}>·</div>;
-  return <div title={`${da.name} ${da.start}–${da.ende}`} 
+  return <div title={`${da.name} ${da.start}–${da.ende}${zweiterZeiten(da)}`} 
     style={{ width: size, height: size, borderRadius: Math.round(size * .3), display: "flex", alignItems: "center",
       justifyContent: "center", background: blass ? `${da.farbe}18` : `${da.farbe}22`, color: lesbar(da.farbe, 5.4),
       fontSize: size < 24 ? 10 : 12, fontWeight: 700, ...NUM }}>{da.kurz}</div>;

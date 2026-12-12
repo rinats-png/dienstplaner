@@ -2,7 +2,7 @@
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
 import { einheitAm, einheitDienst, imDienst, schichtfolgeAm, schichtfolgeOffen, planDienst } from "../../../server/lib/fachpruefung.mjs";
 import { darfEinheit, vorlauf, istFreigegeben, personTag, schutzSperre, abwesenheitAm, bestaetigungVermerken, abwArt, abwesenheitTagAufheben, freigabeStand, planAbbild, EXPORT_STAND, lohnexportRueckfrage, VORLAGEN, genehmigungsStand, antragUmsetzen, eintrittPruefen, eintrittUebernehmen, eintrittVerlegung } from "../../lib/fachlogik.js";
-import { uid } from "../../lib/format.js";
+import { uid, zweiterZeiten } from "../../lib/format.js";
 import { REGELSTAND, addDays } from "../../regelwerk.js";
 import { baueMitteilung } from "../../lib/zustellung.js";
 import { fKurz, heute, MON } from "../../lib/datum.js";
@@ -241,7 +241,7 @@ export function aktionenPlan(k) {
           aenderungen: [{ id: uid("c"), personId: pid, datum: d, von: "-", nach: dienstId,
             zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }), regelstand: REGELSTAND.version, vorlauf: vorlauf(d) }, ...(m.aenderungen || [])].slice(0, 800),
           nachrichten: [baueMitteilung(m, pid, "planGeaendert", `Zusätzlicher Dienst am ${fKurz(d)}`,
-            `${da ? da.name : dienstId} · ${da ? `${da.start}–${da.ende}` : ""} · als Ersatz eingeteilt`, "meine", d), ...(m.nachrichten || [])].filter(behalten) };
+            `${da ? da.name : dienstId} · ${da ? `${da.start}–${da.ende}${zweiterZeiten(da)}` : ""} · als Ersatz eingeteilt`, "meine", d), ...(m.nachrichten || [])].filter(behalten) };
       }, "Ersatz eingeteilt")),
       freigeben: (ym2) => mUpd((m) => {
         const zeit = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });

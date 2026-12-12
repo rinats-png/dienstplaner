@@ -14,7 +14,7 @@ import { NUM, lesbar } from "../ui/thema.js";
 import { C } from "../farben.js";
 import { feiertag } from "../../server/lib/feiertage.mjs";
 import { mehrzahl } from "../lib/rollen.js";
-import { n2, n1 } from "../lib/format.js";
+import { n2, n1, zweiterZeiten } from "../lib/format.js";
 import { darf } from "../lib/berechtigung.js";
 import { KrankmeldungenOffen } from "./krankmeldungen-offen.jsx";
 import { LeitstandHinweise } from "../komponenten/leitstand-hinweise.jsx";
@@ -133,7 +133,7 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
                 <Zelle da={d} size={24} />
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <div className="name">{d.name}</div>
-                  <div className="zeit" style={NUM}>{d.start}–{d.ende}</div>
+                  <div className="zeit" style={NUM}>{d.start}–{d.ende}{zweiterZeiten(d)}</div>
                 </div>
                 {b.soll > 0 && (b.diff < 0
                   ? <Pill size="sm" tone={b.status === "danger" ? "danger" : "warn"}>{Math.abs(b.diff)} offen</Pill>
@@ -169,7 +169,7 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
                     </div>
                     <div className="chips">
                       {g.personen.map(({ person: p, da }) => (
-                        <Namenschip key={p.id} title={da ? `${da.name} ${da.start}–${da.ende}` : undefined}
+                        <Namenschip key={p.id} title={da ? `${da.name} ${da.start}–${da.ende}${zweiterZeiten(da)}` : undefined}
                           avatar={<Avatar person={p} size="sm" style={{ width: 24, height: 24, fontSize: 10 }} />}
                           rechts={da ? <span className="kurz">{da.kurz}</span> : null}>
                           {p.nachname}, {(p.vorname || " ").slice(0, 1)}.</Namenschip>))}

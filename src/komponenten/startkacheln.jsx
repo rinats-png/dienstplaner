@@ -25,7 +25,7 @@ import { imDienst, einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { darf } from "../lib/berechtigung.js";
 import { ansichtErlaubt } from "../app/navigation.js";
 import { planerZustand } from "../lib/planer-oberflaeche.js";
-import { n1 } from "../lib/format.js";
+import { n1, zweiterZeiten } from "../lib/format.js";
 import { wanduhr } from "../../server/lib/betriebszeit.mjs";
 import { bereichsLageTag, besetzungEinheit, pruefenEinheit, aktiveInEinheit, bereichsEinheiten, einheitHatBedarf, einheitVon,
   einsatzEinheitAm }
@@ -250,7 +250,7 @@ export function HeuteImDienst({ sitz, lage, d0, oeffneTag }) {
             <div key={b.da.id} className="st-zeile">
               <span className="st-punkt" style={{ background: b.da.farbe }} aria-hidden="true" />
               <span className="name">{b.da.name}</span>
-              {b.da.start && <span className="zeit">{b.da.start}–{b.da.ende}</span>}
+              {b.da.start && <span className="zeit">{b.da.start}–{b.da.ende}{zweiterZeiten(b.da)}</span>}
               <span className="st-leute" aria-label={`${b.anzahl} eingeteilt`}>
                 {b.personen.slice(0, 5).map((p) => <span key={p.id} className="st-ava" title={`${p.vorname} ${p.nachname}`}>{kuerzel(p)}</span>)}
               </span>

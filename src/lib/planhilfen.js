@@ -3,7 +3,7 @@ import { ISTDATEN_TEXT } from "../istdaten.js";
 import { einheitAm, imDienst } from "../../server/lib/fachpruefung.mjs";
 import { addDays, montag, dauer, fenster, arbeitsEnde, stundengrenzeHinweis, istNachtdienst } from "../regelwerk.js";
 import { heute, fLang, fKurz } from "./datum.js";
-import { n1, sgn } from "./format.js";
+import { n1, sgn, zweiterZeiten } from "./format.js";
 import { stufeRang, ruhezeitStufe } from "../warnstufen.js";
 import { pruefeSchicht as ppugvPruefen } from "../ppugv.js";
 import { abwesenheitAm, personTag, kontoPrognose, pruefen, wochenStundenGeplant, hindernisBefunde, istFachkraft } from "./fachlogik.js";
@@ -143,8 +143,8 @@ export function folgenPruefen(m, person, datum, dienstId) {
     const rs = ruhezeitStufe(ruhe, m.einstellungen.ruhezeit);
     hinweise.push({ art: rs === "recht" ? "danger" : rs ? "warn" : "info",
       text: off > 0
-        ? `Am Folgetag ${fKurz(dd)} bereits ${other.name} (${other.start}–${other.ende}) — Ruhezeit ${n1(Math.max(0, ruhe))} h`
-        : `Am Vortag ${fKurz(dd)} bereits ${other.name} (${other.start}–${other.ende}) — Ruhezeit ${n1(Math.max(0, ruhe))} h` });
+        ? `Am Folgetag ${fKurz(dd)} bereits ${other.name} (${other.start}–${other.ende}${zweiterZeiten(other)}) — Ruhezeit ${n1(Math.max(0, ruhe))} h`
+        : `Am Vortag ${fKurz(dd)} bereits ${other.name} (${other.start}–${other.ende}${zweiterZeiten(other)}) — Ruhezeit ${n1(Math.max(0, ruhe))} h` });
   }
   // Dienste in Folge nach der Einteilung
   let serie = 1;
@@ -176,7 +176,7 @@ export function anfrageText(m, datum, dienstId, fehlt) {
     `${m.name} — kurzfristige Dienstanfrage`,
     ``,
     `${fLang(datum)}`,
-    `${da ? `${da.name}, ${da.start} bis ${da.ende} Uhr` : dienstId}`,
+    `${da ? `${da.name}, ${da.start} bis ${da.ende}${zweiterZeiten(da, " bis ")} Uhr` : dienstId}`,
     da && da.ort ? `Ort: ${da.ort}` : ``,
     fehlt > 0 ? `Es fehlen ${fehlt} Personen.` : `Verstärkung gesucht.`,
     ``,

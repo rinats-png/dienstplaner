@@ -6,7 +6,7 @@ import { C } from "../farben.js";
 import { klickbar, Card, CardHead, Lab, Btn, Inp, Sel, Field, Kpi, Pill } from "../ui/bausteine.jsx";
 import { lesbar, NUM } from "../ui/thema.js";
 import { DOW, heute, fDatum } from "../lib/datum.js";
-import { n1, n2, uid } from "../lib/format.js";
+import { n1, n2, uid, zweiterZeiten } from "../lib/format.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { Schritte, ModellVorschau } from "../ui/diagramme.jsx";
 import { Ziehbar, Ablage } from "../ui/ziehen.jsx";
@@ -327,7 +327,7 @@ export function Assistent2({ sitz, akt, onClose }) {
             <div className="reiterreihe" style={{ padding: "0 22px", marginBottom: 0 }}>
               {dienste.map((d) => (
                 <Ziehbar key={d.id} onClick={() => setPinsel(d.id)}
-                  nutzlast={{ art: "dienstart", dienstId: d.id, beschriftung: d.name, farbe: d.farbe, zeit: `${d.start}–${d.ende}` }}>
+                  nutzlast={{ art: "dienstart", dienstId: d.id, beschriftung: d.name, farbe: d.farbe, zeit: `${d.start}–${d.ende}${zweiterZeiten(d)}` }}>
                   <span className="btn btn-sm"
                     style={{ background: pinsel === d.id ? `${d.farbe}22` : C.bg,
                       color: pinsel === d.id ? d.farbe : C.dim, fontWeight: 600 }}>{d.kurz}</span>
