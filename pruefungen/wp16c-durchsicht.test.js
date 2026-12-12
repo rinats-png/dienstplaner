@@ -97,8 +97,9 @@ describe("Durchsicht WP-16c", { timeout: 120000 }, () => {
     const absage = korrekturFreigeben(g, { monat: OKT }, L2, JETZT, "kf-1", HEUTE);
     expect(absage.code).toBe("KORREKTUR_AUTOR_UNBEKANNT");
     const verworfen = gut(korrekturVerwerfen(g, { monat: OKT, grund: "Neu beginnen wegen Zugang" }, L1, JETZT, "kv-1")).mandant;
-    /* „verwerfen und neu beginnen“ geht nicht: */
-    expect(beginnen(verworfen, "fehler", {}, "kb-2").status).toBe(409);
+    /* Verwerfen und Neubeginn hebt die Sperre nicht auf, solange die Änderung wirkt: */
+    const erneut = gut(beginnen(verworfen, "fehler", {}, "kb-2")).mandant;
+    expect(korrekturFreigeben(erneut, { monat: OKT }, L2, JETZT, "kf-3", HEUTE).code).toBe("KORREKTUR_AUTOR_UNBEKANNT");
     expect(korrekturFreigeben(verworfen, { monat: OKT }, L2, JETZT, "kf-2", HEUTE).code).toBe("KORREKTUR_AUTOR_UNBEKANNT");
     expect(absage.grund).not.toMatch(/verwerfen und neu beginnen/);
     expect(absage.grund).toMatch(/zurücknehmen/);

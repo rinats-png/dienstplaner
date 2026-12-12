@@ -1165,6 +1165,8 @@ export function korrekturBeginnen(m, r, wer, jetzt, id, opt = {}) {
   if (!wer || wer.personId === undefined || wer.personId === null || String(wer.personId) === "")
     return { status: 403, code: "KORREKTUR_PERSON_NOETIG", grund: "Eine Korrektur nach dem Lohnexport beginnt eine erkennbare Person — dieser Zugang ist keiner Person zugeordnet." };
   const alt = abschlussEintrag(m, monat);
+  if (alt && alt.abgeschlossen !== true && objekt(alt.korrektur) && alt.korrektur.verworfen === true && alt.korrektur.offen !== true)
+    return korrekturNeuBeginnen(m, alt, { monat, grund, anlass, exportform }, wer, jetzt, id, opt);
   if (!alt || alt.abgeschlossen !== true)
     return { status: 409, grund: alt && laeuft(alt.korrektur)
       ? `Für ${monatText(monat)} läuft schon eine Korrekturrevision.` : `Der Monat ${monatText(monat)} ist nicht abgeschlossen.` };
@@ -1220,6 +1222,42 @@ export function korrekturBeginnen(m, r, wer, jetzt, id, opt = {}) {
 }
 
 /**
+ * Neubeginn nach dem Verwerfen (Betreiberentscheidung 12.12.2026 Nr. 5). Dieselbe Revision; abgelegte Revisionen, Verlauf und
+ * abgewiesene Stempel bleiben. Beginn, Anlass, Exportform und Freigabe sind neu.
+ * Grenze durch die Zweitperson-Regel: Es gibt keinen Schnappschuss des Ist — Änderungen des verworfenen Vorgangs bleiben stehen.
+ * Die Mitwirkenden (samt "?" und den beim Beginn festgehaltenen Freigabeberechtigten) werden deshalb nur zurückgesetzt, wenn
+ * der Stand wieder genau der bestätigten Revision entspricht (Ist-Prüfsumme gleich, keine Lohnzeile); sonst gehen sie in den
+ * neuen Vorgang über. Wer den verworfenen Vorgang nur begonnen hat, ohne etwas zu ändern, ist in jedem Fall wieder frei.
+ */
+function korrekturNeuBeginnen(m, alt, { monat, grund, anlass, exportform }, wer, jetzt, id, opt) {
+  const vorher = alt.korrektur;
+  const basis = Array.isArray(alt.revisionen) && alt.revisionen.length ? alt.revisionen[alt.revisionen.length - 1] : null;
+  if (!basis || basis.revision !== vorher.vonRevision)
+    return { status: 409, code: KORREKTUR_BASIS_FEHLT,
+      grund: `Der exportierte Stand von ${monatText(monat)} ist nicht abgelegt. Eine Korrektur ist hier nicht automatisch möglich — bitte mit dem Betreiber klären.` };
+  const verlauf = Array.isArray(alt.verlauf) ? alt.verlauf : [];
+  if (verlauf.length >= ABSCHLUSS_VERLAUF_MAX)
+    return { status: 409, grund: "Dieser Monat wurde so oft geändert, dass der Server keinen weiteren Schritt annimmt. Bitte mit der Betriebsleitung klären." };
+  if (planGeraeumt(m, monat)) return { status: 409, code: KORREKTUR_BASIS_FEHLT, grund: PLAN_GERAEUMT_GRUND(monat) };
+  /* Nicht berechenbar (null) zählt als wirksam. */
+  const ohneWirkung = korrekturFingerabdruck(m, monat) === `${basis.abdruck}:${datevZeilenAbdruck([])}`;
+  const autoren = ohneWirkung ? [] : [...korrekturAutoren(m, monat, { ...vorher, wer: null })];
+  let berechtigte = Array.isArray(opt.freigabeBerechtigte) ? opt.freigabeBerechtigte.map(String) : null;
+  if (!ohneWirkung && berechtigte)
+    berechtigte = Array.isArray(vorher.freigabeBerechtigte) ? [...new Set([...vorher.freigabeBerechtigte.map(String), ...berechtigte])] : null;
+  const formFeld = exportform === "storno" || opt.storno === true ? { exportform } : {};
+  const ereignis = { id, art: "korrektur-beginn", am: jetzt.toISOString(), wer: werForm(wer), grund, anlass, revision: alt.revision,
+    vonRevision: vorher.vonRevision, abdruck: basis.abdruck, neubeginn: true,
+    mitwirkende: ohneWirkung ? "zurueckgesetzt" : "uebernommen", ...formFeld };
+  const eintrag = { ...alt, abgeschlossen: false, am: ereignis.am, wer: ereignis.wer,
+    korrektur: { offen: true, id, am: ereignis.am, wer: ereignis.wer, anlass, vonRevision: vorher.vonRevision, freigabe: null, ...formFeld,
+      ...(autoren.length ? { autoren } : {}), ...(!ohneWirkung && vorher.autorenVoll ? { autorenVoll: true } : {}),
+      ...(berechtigte ? { freigabeBerechtigte: berechtigte } : {}) },
+    verlauf: [...verlauf, ereignis] };
+  return { ereignis, eintrag, mandant: { ...m, [ABSCHLUSS_FELD]: { ...m[ABSCHLUSS_FELD], [monat]: eintrag } } };
+}
+
+/**
  * Die Differenz einer offenen Korrekturrevision freigeben (zweite Person). Gebunden an die heutige Differenz und den
  * heutigen Ist-Stand: Ohne `differenz` im Rumpf kommt 409 KORREKTUR_DIFFERENZ_FEHLT mit der Vorschau (die Person sieht,
  * was sie freigibt); jede weitere Änderung macht die Freigabe ungültig.
@@ -1243,11 +1281,11 @@ export function korrekturFreigeben(m, r, wer, jetzt, id, heute, opt = {}) {
      die den Bestand seit Beginn gespeichert haben (korrekturAutorVermerken). */
   /* Hat ein Zugang ohne erkennbare Person (Code, Betreiber) Änderungen gemacht ("?"), ist nicht auszuschließen, dass dieselbe
      Person nun persönlich freigibt — fail-closed: keine Freigabe in dieser
-     Revision. Verwerfen hebt das nicht auf (die Änderungen bleiben stehen, ein neuer Beginn ist erst nach dem Abschluss möglich). */
+     Revision. Verwerfen und Neubeginn heben das nicht auf, solange die Änderungen wirken (korrekturNeuBeginnen). */
   const autorenMenge = korrekturAutoren(m, monat, kor);
   if (autorenMenge.has("?"))
     return { status: 403, code: "KORREKTUR_AUTOR_UNBEKANNT",
-      grund: "An dieser Korrektur hat ein Zugang ohne erkennbare Person mitgewirkt — eine Freigabe ist nicht möglich, auch nicht nach dem Verwerfen. Weg: die Änderungen zurücknehmen, bis keine Lohnzeile mehr abweicht, den Monat abschließen, den leeren Korrekturexport bestätigen und eine neue Korrektur beginnen." };
+      grund: "An dieser Korrektur hat ein Zugang ohne erkennbare Person mitgewirkt — eine Freigabe ist nicht möglich, auch nicht nach Verwerfen und Neubeginn, solange die Änderungen wirken. Weg: die Änderungen zurücknehmen, bis keine Lohnzeile mehr abweicht, den Monat abschließen, den leeren Korrekturexport bestätigen und eine neue Korrektur beginnen." };
   if (autorenMenge.has(ich) || [...autorenMenge].some((a) => dieselbe(m, a, ich, opt)))
     return { status: 403, code: "KORREKTUR_ZWEITE_PERSON",
       grund: "Die Freigabe gibt eine Person, die an dieser Korrektur nicht selbst mitgewirkt hat." };
@@ -1369,6 +1407,7 @@ export function korrekturAutorVermerken(altM, neuM, personId) {
  * Person. Die Sperren (Selbstauskunft, Wiederherstellen) fallen weg; die Freigabe ist ungültig; die Revision N bleibt abgelegt.
  * Die Änderungen am Ist bleiben stehen (es gibt keinen Schnappschuss des Ist) — der Monat bleibt offen, und der nächste
  * Abschluss prüft die Differenz zur exportierten Revision weiter (Freigabe durch eine unbeteiligte Person nötig).
+ * Danach ist ein Neubeginn möglich (korrekturBeginnen).
  */
 export function korrekturVerwerfen(m, r, wer, jetzt, id) {
   const monat = r && r.monat;
