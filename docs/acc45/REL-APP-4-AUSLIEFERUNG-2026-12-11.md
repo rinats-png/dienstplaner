@@ -144,3 +144,14 @@ Inhalt: Themenwechsel in „Prüfung“ rund 0,15 s statt mehrerer Sekunden (Pr�
 
 Sicherung vor dem Wechsel: Snapshot `b10a3331…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
 Inhalt: Leitung und Planung sehen in den Stempelbefunden früher freigegebene Angaben am geteilten Dienst, denen der zweite Abschnitt fehlt, und können sie nachtragen (nur lesende Erkennung, keine Datenänderung ohne Eingabe). Grenze: Auf diesem Nachtragsweg prüft nur die Oberfläche Lage und Pause des zweiten Abschnitts.
+
+## REL-APP-4l – Auslieferung 12.12.2026 07:51 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `2ada31540e06540030c358417583651a1d455d64` |
+| Image-ID (Digest) | `sha256:f3108384bb3b6d4026b68f60ee88c66a3cc0dbd26602839e3c35144837fedf30` |
+| Skript sha256 | `d32c29983f133c1136b339123634d7848d58e649fdfd62e3be5c11d147adb785` |
+| Rückweg | `centric-dp:500f4688` (`sha256:5f5b53b8…`), Rückwegsatz `.vor-20261212T075107Z` |
+
+Sicherung vor dem Wechsel: Snapshot `37670f8e…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Der Server prüft neu geschriebene zweite Abschnitte (geteilter Dienst) auch im allgemeinen Speichern (422). CI: Stand `bbc27502` war mit allen Jobs grün.
