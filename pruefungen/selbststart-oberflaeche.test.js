@@ -19,7 +19,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as K from "../src/lib/konto-api.js";
 import { RECHTSTEXT_REVISION, RECHTSTEXT_PRUEFSUMME, RECHTSTEXT_STAND, RECHTSTEXTE_PFLICHT } from "../src/lib/rechtstext-stand.js";
-import { RECHTSTEXTE } from "../src/rechtstexte.jsx";
+import { RECHTSTEXTE, ALLE_RECHTSTEXTE } from "../src/rechtstexte.jsx";
 import { Registrieren, KontoEinstieg, EinwilligungFeld, rechtstexteFreigegeben, selbststartBereit, selbststartEinwilligung, EINWILLIGUNG_FEHLT } from "../src/konto.jsx";
 import { RECHTSTEXTE_PFLICHT as SERVER_PFLICHT, FREIGEGEBENER_STAND } from "../server/lib/einwilligung.mjs";
 
@@ -31,7 +31,9 @@ const attrappe = (status, rumpf, werfen = false) => {
   return { f, aufrufe };
 };
 /** Texte ohne Platzhalter: so sehen freigegebene Texte aus. */
-const FREI = RECHTSTEXTE.map((t) => ({ ...t, text: "Sauberer Text ohne offene Angaben." }));
+/* D-01 (Variante A): Angezeigt werden nur Impressum und Datenschutz; die AGB bleiben Entwurf und sind daher nicht in RECHTSTEXTE.
+   Die Freigabelogik wird gegen die vollständige Sammlung geprüft (alle Texte sauber), die heutige Sperre gegen RECHTSTEXTE. */
+const FREI = ALLE_RECHTSTEXTE.map((t) => ({ ...t, text: "Sauberer Text ohne offene Angaben." }));
 
 describe("Stand der eingebauten Rechtstexte", () => {
   it("die Prüfsumme gehört zu den fünf ausgespielten Texten in der Reihenfolge der Anwendung", () => {
@@ -55,7 +57,7 @@ describe("Stand der eingebauten Rechtstexte", () => {
 
   it("Pflichttexte in Oberfläche und Server gleich, und beide gibt es als Rechtstext", () => {
     expect([...RECHTSTEXTE_PFLICHT]).toEqual([...SERVER_PFLICHT]);
-    for (const id of RECHTSTEXTE_PFLICHT) expect(RECHTSTEXTE.some((t) => t.id === id), id).toBe(true);
+    for (const id of RECHTSTEXTE_PFLICHT) expect(ALLE_RECHTSTEXTE.some((t) => t.id === id), id).toBe(true);
   });
 
   it("Freigabeprüfung: Entwurf, Platzhalter und fehlende Texte sperren; nur saubere Pflichttexte geben frei", () => {
