@@ -100,6 +100,17 @@ const STAPLER = {
     + "Unterweisung jährlich",
 };
 
+/* § 34a GewO (Betreiberentscheidung 12.12.2026): gleichwertige Nachweise und Ausnahmen — was darunter fällt, stellt der
+   Betrieb fest und nennt die Fundstelle (server/lib/s34a.mjs). Am Ende des Katalogs, damit bestehende Kennungen bleiben. */
+const GLEICHWERTIG_34A = [
+  { name: "Gleichwertiger Nachweis oder Ausnahme — Unterrichtung", kurz: "GLU", s34a: "gleichUnterrichtung",
+    ebene: "bund", bezug: "taetigkeit", gueltigMonate: null, nachweisPflicht: true, fachkraft: false,
+    grundlage: "§ 34a GewO in Verbindung mit der BewachV — anerkannte Nachweise und Ausnahmen; Fundstelle angeben" },
+  { name: "Gleichwertiger Nachweis oder Ausnahme — Sachkunde", kurz: "GLS", s34a: "gleichSachkunde",
+    ebene: "bund", bezug: "taetigkeit", gueltigMonate: null, nachweisPflicht: true, fachkraft: false,
+    grundlage: "§ 34a GewO in Verbindung mit der BewachV — anerkannte Nachweise und Ausnahmen; Fundstelle angeben" },
+];
+
 /** Nummeriert einen Katalog durch: q1, q2, … */
 const katalog = (eintraege) => eintraege.map((q, i) => ({ id: `q${i + 1}`, ...q }));
 
@@ -170,15 +181,15 @@ export const BRANCHEN = [
     paket: "sicherheit",
     qualifikationen: katalog([
       /* Vorbelegt ist die Unterrichtung, nicht die Sachkunde — siehe oben. */
-      { name: "Unterrichtung § 34a GewO", kurz: "UNT",
+      { name: "Unterrichtung § 34a GewO", kurz: "UNT", s34a: "unterrichtung",
         ebene: "bund", bezug: "taetigkeit", gueltigMonate: null, nachweisPflicht: true, fachkraft: true,
         grundlage: "§ 34a Abs. 1a GewO, §§ 4 ff. BewachV — mindestens 40 Unterrichtsstunden, "
           + "genügt für die meisten Bewachungstätigkeiten" },
-      { name: "Sachkundeprüfung § 34a GewO", kurz: "SK",
+      { name: "Sachkundeprüfung § 34a GewO", kurz: "SK", s34a: "sachkunde",
         ebene: "bund", bezug: "taetigkeit", gueltigMonate: null, nachweisPflicht: false, fachkraft: false,
         grundlage: "§ 34a Abs. 1a Satz 2 GewO — nur für die dort genannten Tätigkeiten, etwa Kontrollgänge im "
           + "öffentlichen Verkehrsraum, Schutz vor Ladendieben und Bewachung im Einlassbereich" },
-      { name: "Zuverlässigkeit geprüft — Status", kurz: "ZUV",
+      { name: "Zuverlässigkeit geprüft — Status", kurz: "ZUV", s34a: "zuverlaessigkeit",
         ebene: "bund", bezug: "person", gueltigMonate: 60, nachweisPflicht: true, fachkraft: false,
         nurStatus: true,
         grundlage: "§ 34a Abs. 1 Satz 3 GewO, § 8 BewachV — Regelüberprüfung durch die Behörde" },
@@ -187,13 +198,14 @@ export const BRANCHEN = [
         grundlage: "§§ 10, 28 WaffG, § 10 AWaffV — nur bei tatsächlich bewaffnetem Einsatz, "
           + "kein allgemeiner Qualifikationsnachweis des Gewerbes" },
       ERSTE_HILFE,
+      ...GLEICHWERTIG_34A,
     ]),
   },
   {
     id: "leitstelle", name: "Notruf- und Serviceleitstelle", einheit: "Wachschicht",
     gruppe: "sicherheit", paket: "sicherheit",
     qualifikationen: katalog([
-      { name: "Unterrichtung § 34a GewO", kurz: "UNT",
+      { name: "Unterrichtung § 34a GewO", kurz: "UNT", s34a: "unterrichtung",
         ebene: "bund", bezug: "taetigkeit", gueltigMonate: null, nachweisPflicht: true, fachkraft: true,
         grundlage: "§ 34a Abs. 1a GewO — auch für die Arbeit in der Notrufleitstelle" },
       { name: "Einweisung Leitstellentechnik", kurz: "LST",
@@ -204,11 +216,15 @@ export const BRANCHEN = [
       { name: "Interventionskraft", kurz: "IVK",
         ebene: "betrieb", bezug: "taetigkeit", gueltigMonate: null, nachweisPflicht: false, fachkraft: false,
         grundlage: "Betrieblich und vertraglich — Anforderungen des Auftraggebers oder Versicherers" },
-      { name: "Zuverlässigkeit geprüft — Status", kurz: "ZUV",
+      { name: "Zuverlässigkeit geprüft — Status", kurz: "ZUV", s34a: "zuverlaessigkeit",
         ebene: "bund", bezug: "person", gueltigMonate: 60, nachweisPflicht: true, fachkraft: false,
         nurStatus: true,
         grundlage: "§ 34a Abs. 1 Satz 3 GewO, § 8 BewachV" },
       ERSTE_HILFE,
+      { name: "Sachkundeprüfung § 34a GewO", kurz: "SK", s34a: "sachkunde",
+        ebene: "bund", bezug: "taetigkeit", gueltigMonate: null, nachweisPflicht: false, fachkraft: false,
+        grundlage: "§ 34a Abs. 1a Satz 2 GewO — nur für die dort genannten Tätigkeiten" },
+      ...GLEICHWERTIG_34A,
     ]),
   },
   {

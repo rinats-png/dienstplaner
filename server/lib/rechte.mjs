@@ -67,6 +67,9 @@ import { betriebMitEinsatz } from "./einsatz-ueberlagerung.mjs";
 import { geteilterdienstZusammen } from "./modul-geteilterdienst.mjs";
 import { postenZusammen, postenWechselZusammen, postenAusnahmePruefungen, objektEinheitenSchutz } from "./modul-posten.mjs";
 import { dienstAm } from "./fachpruefung.mjs";
+import { s34aBranche, s34aEinrichten } from "./s34a.mjs";
+import { s34aZusammen } from "./s34a-rechte.mjs";
+import { s34aSchichtfolge } from "./s34a-bestand.mjs";
 import { REGEL_SPERRE_CODE } from "./regelwerk.mjs";
 import { bedarfGeaendert } from "./einheitsbedarf.mjs";
 import { einsatzbereicheSchicht, einsatzbereicheVerborgenGeschickt } from "./einsatzbereiche.mjs";
@@ -2522,6 +2525,11 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       /* Monatsabschluss (WP-16): abgeschlossen und wiedergeöffnet wird nur über POST /api/monatsabschluss —
          mitgeschickt ist er wirkungslos (auch eine veraltete Kopie überschreibt ihn nicht). */
       geschickt = abschlussAusGespeichert(ort.betrieb, geschickt);
+      /* § 34a GewO: aktivieren nur die Leitung, abschalten nie; Einordnung und Nachweise bei wirksamer Prüfung nur org.edit. */
+      const bew = s34aZusammen(ort.betrieb, geschickt, { darfOrgEdit: darf(rolle, "org.edit"), person: sitzung.person,
+        heute: betriebstagHeute(), loeschlauf: optionen.loeschlauf === true });
+      if (bew.grund) return { verweigert: bew.grund };
+      geschickt = bew.mandant;
       /* Geo-Prüfung beim Stempeln (E7): schalten darf nur die Leitung. */
       const schalter = geoSchalterZusammen(ort.betrieb, geschickt, sitzung, rolle);
       if (schalter.grund) return { verweigert: schalter.grund };
@@ -2732,6 +2740,13 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
        oder geänderte Einteilung, die schutzEinsatz sperrt, wird abgewiesen —
        nicht nur im Warndialog der Oberfläche. */
     const imBereich = umfang === SCHREIBEN_EINHEIT ? schichtBereich(ort.betrieb, sitzung) : null;
+    /* § 34a GewO: neue Personen ohne Nachweis folgen keiner Bewachungs-Schichtfolge (s34a-bestand.mjs). */
+    if (umfang === SCHREIBEN_VOLL && optionen.loeschlauf !== true) {
+      const folge = s34aSchichtfolge(ort.betrieb, geschickt, betriebstagHeute(), {
+        zulaessig: (ruhend, an) => !fachpruefungUebermittlung(ruhend, an)?.sperre,
+      });
+      geschickt = folge.konflikte.length ? schutzKonfliktMitteilungen(ort.betrieb, folge.mandant, folge.konflikte, sitzung.person) : folge.mandant;
+    }
     if (optionen.fachpruefung === "aussen") {
       offenePruefung = { alt: ort.betrieb, neu: geschickt, mandantId: geschickt.id, imBereich };
     } else {
@@ -2850,7 +2865,10 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
             });
           /* Entwurfsmodell (P18, Review M-1): weder Marke noch Versionen, Entwürfe oder Entwurfszellen. */
           /* Preisversion (W14 M-2): ein neuer Vertrag hat die aktuelle Version, keine Wechsel — nie, was der Client schickt. */
-          return paketeGeprueft(preisfelderNeu(lohnfreigabeVerwerfen(entwurfsmodellVerwerfen(kiSteuerungVerwerfen(neuerBetrieb)))), null);
+          /* § 34a GewO: auch ein über die Betreiberkonsole neu angelegter Sicherheitsbetrieb prüft von Anfang an. */
+          const mit34a = s34aBranche(neuerBetrieb.branche)
+            ? s34aEinrichten(neuerBetrieb, { seit: betriebstagHeute(), von: "anlage" }) : neuerBetrieb;
+          return paketeGeprueft(preisfelderNeu(lohnfreigabeVerwerfen(entwurfsmodellVerwerfen(kiSteuerungVerwerfen(mit34a)))), null);
         }
         const zusammen = { ...alt };
         for (const feld of KAUFMAENNISCHE_FELDER) {

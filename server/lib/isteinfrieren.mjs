@@ -33,7 +33,7 @@
    ========================================================================== */
 import { synchron, vereinigtSchritte } from "./nachgeben.mjs";
 import { einheitAm, imDienst, einheitDienst, teilzeitDienst, landFuerEinheit, nachtAnteil, nachtschwelle, eintrittFehlt,
-  planDienst, schichtmodellWirkungAm } from "./fachpruefung.mjs";
+  planDienst, schichtmodellWirkungAm, imSchichtdienstAm } from "./fachpruefung.mjs";
 import { between, dow, addDays, toMin, fenster, uhrversatz, dim_, pad, dauerAm } from "./regelwerk.mjs";
 import { zweiterAbschnittLage } from "./schutzpruefung.mjs";
 import { gewertet, abwHoechste, abwBezahlt, LOHNARTEN_STD, RECHEN_STAND } from "./lohnrechnung.mjs";
@@ -152,7 +152,7 @@ export function postenBesatzung(m, eid, d, pid, merk = new Map()) {
   const out = new Set(manuell);
   if (rest === 0) { merk.set(k, out); return out; }
   const pool = liste(m.personen).filter((p) => imDienst(p, d) && einheitAm(p, d) === eid
-      && p.imSchichtdienst !== false && p.funktion !== "Schichtleitung")
+      && imSchichtdienstAm(p, d) && p.funktion !== "Schichtleitung")
     .sort((a, b) => (a.id < b.id ? -1 : 1));
   if (!pool.length) { merk.set(k, out); return out; }
   const start = Math.abs(between(m.anker, d)) % pool.length;
