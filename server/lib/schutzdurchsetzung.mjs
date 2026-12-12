@@ -78,7 +78,8 @@ import { BEFUND_KATALOG, sperrtBefund, befundText, SERVER_REGELN, serverSetztDur
 import { REGEL_SPERRE_CODE, REGEL_SPERRE_FEHLER } from "./regelwerk.mjs";
 import { S34A_REGEL, s34aAktiv, s34aFehlt } from "./s34a.mjs";
 import { einteilungsBefunde, imDienst, mindestOhneFeiertag, einheitAm, einheitDienst, teilzeitDienst, qualGueltig,
-  landFuerEinheit, planDienst, schichtmodellWirkungAktiv, schichtmodellWirkungAm, schichtmodellPlanfelder } from "./fachpruefung.mjs";
+  landFuerEinheit, planDienst, schichtmodellWirkungAktiv, schichtmodellWirkungAm, schichtmodellPlanfelder,
+  imSchichtdienstAm } from "./fachpruefung.mjs";
 
 /** Wie weit der Server mittelbare Änderungen voraus nachrechnet (Tage ab heute). */
 export const SCHUTZ_HORIZONT_TAGE = 120;
@@ -146,7 +147,7 @@ function* planStrukturSchritte(altM, neuM, zeitUm = () => false, weiter = () => 
     if (!a) return true;
     /* Review M2: auch Schutzmerkmale und Einwilligungen — wer sie ändert,
        ändert, ob bestehende Einteilungen zulässig sind. */
-    for (const f of ["zugehoerigkeit", "springer", "imSchichtdienst", "teilzeit", "wochenstunden", "eintritt", "austritt", "status",
+    for (const f of ["zugehoerigkeit", "springer", "imSchichtdienst", "schichtdienstAb", "teilzeit", "wochenstunden", "eintritt", "austritt", "status",
       "mutterschutz", "mutterschutzEinwilligungen", "geburtstag", "geburtsdatum", ...wirkung.person])
       if (!gleich(a[f], p[f])) return true;
   }
@@ -201,7 +202,7 @@ function* planrechner(m, personen, zeitUm = () => false, weiter = () => {}) {
     const eid = einheitAm(p, d);
     /* IMP-6 Planwirkung (Vorgabe aus): je Person das zugeordnete Modell (planDienst); aus wörtlich wie bisher. */
     return (wirkung && schichtmodellWirkungAm(d, m) ? planDienst(m, p, d, eid)   // vor dem Stichtag (P2-27): wie AUS
-      : eid && !p.springer && p.imSchichtdienst !== false ? teilzeitDienst(m, p, d, folgeAm(eid, d)) : null) || null;
+      : eid && !p.springer && imSchichtdienstAm(p, d) ? teilzeitDienst(m, p, d, folgeAm(eid, d)) : null) || null;
   };
   const am = (p, d) => {
     const pid = String(p.id);

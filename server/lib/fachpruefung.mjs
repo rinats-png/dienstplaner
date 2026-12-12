@@ -135,6 +135,8 @@ export function einheitDienst(m, eid, d) {
   const id = tage[i];
   return id && id !== "-" ? id : null;
 }
+/** Fährt die Person am Tag die Schichtfolge? `schichtdienstAb` (setzt der Server, s34a-bestand.mjs): davor nicht. */
+export const imSchichtdienstAm = (p, d) => p.imSchichtdienst !== false && !(p.schichtdienstAb && d < p.schichtdienstAb);
 /** Stabiler Streuwert je Person, damit Teilzeitkräfte nicht alle dieselben Tage haben. */
 function idStreu(id) {
   let h = 0;
@@ -329,7 +331,7 @@ export function wirkungsbeginnBetrieb(m, stichtag, beobachtet = null) {
  * @returns {{ art: string } & Record<string, any>}
  */
 export function schichtmodellLageAm(m, p, d) {
-  if (p.springer || p.imSchichtdienst === false) return { art: "ohne" };
+  if (p.springer || !imSchichtdienstAm(p, d)) return { art: "ohne" };
   const r = anzuwendendesModell(m, p, d);
   if (r.art === "mehrdeutig") return { art: "uneindeutig", zuordnungIds: r.zuordnungIds };
   if (r.art !== "modell") return r;
@@ -392,7 +394,7 @@ export function planDienst(m, p, d, eid = einheitAm(p, d)) {
     /* Teilrollen (Vorbedingung 1 vor AN): Dienst des Servers, nur wenn speicher.js ihn aus der Antwort gesetzt hat. */
     const s = serverFolgeAm(p, d);
     if (s) return s.plan;
-    return eid && !p.springer && p.imSchichtdienst !== false ? teilzeitDienst(m, p, d, einheitDienst(m, eid, d)) : null;
+    return eid && !p.springer && imSchichtdienstAm(p, d) ? teilzeitDienst(m, p, d, einheitDienst(m, eid, d)) : null;
   }
   const l = schichtmodellLageAm(m, p, d);
   if (l.art !== "dienst" || !l.dienstId) return null;

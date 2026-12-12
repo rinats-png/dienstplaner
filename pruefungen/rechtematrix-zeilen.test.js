@@ -89,7 +89,7 @@ const B1 = () => person("b1", "mitarbeiter", "e2", {
   pushSchluessel: { endpoint: M("PUSH-B1") }, zustellung: { planGeaendert: { mail: M("ZUSTELLUNG-B1") } },
   notiz: M("LEITUNGSNOTIZ-B1"), unbekanntesPersonenfeld: M("UNBEKANNT-PERSON"),
   /* Auflage B3: jedes übrige Feld aus PERSONENFELDER, damit jede Zuordnung geprüft wird. */
-  vorname: M("VORNAME-B1"), imSchichtdienst: true, springer: false, teilzeit: false, wochenstunden: 38.5, anonym: false,
+  vorname: M("VORNAME-B1"), imSchichtdienst: true, schichtdienstAb: "2020-01-01", springer: false, teilzeit: false, wochenstunden: 38.5, anonym: false,
   austritt: M("AUSTRITT-B1"),
   qualNachweise: [{ qualId: "pfk", ablauf: "2030-01-01", datei: M("DATEI-B1") }, { qualId: "masern", vorhanden: true }],
   kompetenzNachweise: [{ id: M("KOMPETENZ-B1") }], verfuegbarkeit: { aktiv: M("VERFUEGBARKEIT-B1") },
@@ -701,7 +701,7 @@ function einheitZeile(name) {
    ------------------------------------------------------------------------ */
 const FELD_ZEILE = {
   "Personendaten für den Plan (Name, Zugehörigkeit, Rolle, Qualifikationen …)":
-    ["vorname", "nachname", "funktion", "imSchichtdienst", "springer", "teilzeit", "wochenstunden", "anonym"],
+    ["vorname", "nachname", "funktion", "imSchichtdienst", "schichtdienstAb", "springer", "teilzeit", "wochenstunden", "anonym"],
   "Personengerüst für die Betreiberabrechnung (Rolle auch im Verlauf, Status, Ein-/Austritt, Zugehörigkeit)":
     ["id", "rolle", "status", "eintritt", "austritt", "zugehoerigkeit", "rolleSeit", "rolleVerlauf"],
   "Kontakt: Telefon, Anschrift": ["telefon", "mobil", "anschrift"],

@@ -42,7 +42,7 @@
    (Planung, Leitung, Kundenrolle) rechnen selbst und bleiben unberührt.
    docs/acc45/IMP-6-MEHRFACHMODELLE.md, „Teilrollen: vom Server gerechneter Dienst“.
    ========================================================================== */
-import { schichtmodellWirkungAktiv, schichtmodellWirkungAm, schichtmodellLageAm, planDienst, einheitAm, einheitDienst, teilzeitDienst } from "./fachpruefung.mjs";
+import { schichtmodellWirkungAktiv, schichtmodellWirkungAm, schichtmodellLageAm, planDienst, einheitAm, einheitDienst, teilzeitDienst, imSchichtdienstAm } from "./fachpruefung.mjs";
 import { schreibumfang, darf, SCHREIBEN_VOLL, eigeneEinheit, einheitAm as einheitAmRechte } from "./rechte.mjs";
 import { SICHTFENSTER } from "./sicht.mjs";
 import { addDays } from "./regelwerk.mjs";
@@ -97,10 +97,10 @@ export function schichtfolgeFuerSicht(roh, sicht, heute, fenster = SICHTFENSTER,
         /* W201 P2-29 B: kein null — derselbe Ausdruck, den die Oberfläche selbst rechnete (Folge der Einheit am Tag, Plan mit
            Teilzeit), also derselbe Wert wie bei einer Person mit gleichem Dienst aus einem eigenen Modell. */
         const eid = einheitAm(p, d);
-        const folge = eid ? einheitDienst(roh, eid, d) : null;
+        const folge = eid && imSchichtdienstAm(p, d) ? einheitDienst(roh, eid, d) : null;
         const rb = folge || "-";
         /* wie planDienst im Zweig AUS/Betriebsmodell, aber ohne die Angabe des Clients (serverFolge) zu lesen */
-        const pb = (eid ? teilzeitDienst(roh, p, d, folge) : null) || "-";
+        const pb = (folge ? teilzeitDienst(roh, p, d, folge) : null) || "-";
         reihe.push(rb === pb ? rb : [rb, pb]);
         continue;
       }

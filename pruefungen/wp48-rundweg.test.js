@@ -65,7 +65,7 @@ const person = (id, rolle, einheit, extra = {}) => ({ id, vorname: "V", nachname
 
 /** Eine Person mit jedem Feld aus sicht.mjs PERSONENFELDER (Schutzmerkmale, Kalender, Lohn …). */
 const vollePerson = (id, einheit) => person(id, "mitarbeiter", einheit, {
-  funktion: "Pflege", eintritt: "2020-01-01", austritt: null, imSchichtdienst: true, springer: false, teilzeit: false,
+  funktion: "Pflege", eintritt: "2020-01-01", austritt: null, imSchichtdienst: true, schichtdienstAb: "2020-01-01", springer: false, teilzeit: false,
   wochenstunden: 39, anonym: false, s34aRuht: false, qualNachweise: [], kompetenzNachweise: [], einschraenkungen: {},
   verfuegbarkeit: {}, wunschfrei: [], stundenuebertrag: 0, startsaldo: null, urlaubsanspruch: 30, urlaubsuebertrag: 0, mobil: "0",
   anschrift: "Weg 2", notfallkontakt: "Kontakt", zustellung: { mail: true }, pushSchluessel: null,

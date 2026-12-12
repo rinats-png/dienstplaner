@@ -20,7 +20,8 @@ export const S34A_BESTAND_TAGE = 120;
  * Neu angelegte Personen (Betreiberentscheidung 12.12.2026): Die Anlage bleibt möglich; brächte die Schichtfolge sie ohne
  * Nachweis in Bewachungsaufgaben, wird sie nicht angewendet (`imSchichtdienst` aus, Merker `s34aRuht`) — so entsteht an
  * keinem Tag eine wirksame Einteilung. Der Merker hält das auch gegen ältere Kopien, bis die Nachweise vorliegen; dann
- * gilt der Schichtdienst wieder (keine Oberfläche müsste ihn einschalten). Ein ohne Merker gespeichertes „nicht im
+ * gilt der Schichtdienst wieder (keine Oberfläche müsste ihn einschalten) — erst ab diesem Tag (`schichtdienstAb`, setzt
+ * nur der Server; davor bleiben Plan und Stundenkonto, wie sie waren). Ein ohne Merker gespeichertes „nicht im
  * Schichtdienst“ ist bewusst gesetzt und bleibt.
  * `zulaessig` hält das selbsttätige Wiederaufleben zurück, wenn andere Regeln die Einteilungen sperren — sonst ließe
  * sich der Nachweis nicht speichern.
@@ -50,11 +51,12 @@ export function s34aSchichtfolge(alt, mandant, heute, { tage = S34A_BESTAND_TAGE
   const personen = mandant.personen.map((p) => {
     if (!p || typeof p !== "object") return p;
     const a = vorher.get(String(p.id));
-    const { s34aRuht: merker, ...ohne } = p;
+    const { s34aRuht: merker, schichtdienstAb: geschickt, ...rest } = p;
+    const ohne = a && a.schichtdienstAb ? { ...rest, schichtdienstAb: a.schichtdienstAb } : rest;
     let neu = ohne;
     if (!a || a.s34aRuht) {
       /* Ruhend wird so geprüft, als wäre der Schichtdienst wieder an. */
-      const an = a ? { ...ohne, imSchichtdienst: true } : ohne;
+      const an = a ? { ...ohne, imSchichtdienst: true, schichtdienstAb: heute } : ohne;
       const d = erster(an);
       const ruhend = { ...ohne, imSchichtdienst: false, s34aRuht: true };
       const stand = (x) => ({ ...alt, ...mandant, personen: mandant.personen.map((q) => (q === p ? x : q)) });
@@ -65,7 +67,7 @@ export function s34aSchichtfolge(alt, mandant, heute, { tage = S34A_BESTAND_TAGE
     } else if (merker && p.imSchichtdienst === false && a.imSchichtdienst !== false) {
       neu = { ...ohne, imSchichtdienst: true };                              // Kopie von vor dem Wiederaufleben
     }
-    if (neu.s34aRuht === merker && neu.imSchichtdienst === p.imSchichtdienst) return p;
+    if (neu.s34aRuht === merker && neu.imSchichtdienst === p.imSchichtdienst && neu.schichtdienstAb === geschickt) return p;
     geaendert = true;
     return neu;
   });

@@ -6,6 +6,7 @@ import { einteilungsBefunde, qualGueltig } from "../server/lib/fachpruefung.mjs"
 import { fachpruefungUebermittlung } from "../server/lib/schutzdurchsetzung.mjs";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
 import { s34aBestand, s34aSchichtfolge } from "../server/lib/s34a-bestand.mjs";
+import { istStunden, stundenkonto, personTag } from "../server/lib/engine/plan.mjs";
 import { schutzKonfliktMitteilungen } from "../server/lib/bestaetigungen.mjs";
 import { zusammenfuehren } from "../server/lib/rechte.mjs";
 import { mandantAnlegen } from "../src/lib/mandant-anlage.js";
@@ -144,6 +145,25 @@ describe("§ 34a: Durchsetzung im Schreibweg", () => {
     expect(von(kopie, "neu").imSchichtdienst).toBe(true);
     const nachweise = speichern(voll, mitPerson(voll, mitNachweisen(m, von(voll, "aus"), "zuverlaessigkeit", "unterrichtung")));
     expect(von(nachweise, "aus").imSchichtdienst).toBe(false);
+  });
+  it("Nachweise wirken erst ab dem Erfassungstag: Plan, Stunden und Konto davor bleiben", () => {
+    const leer = neuerBetrieb();
+    const m = { ...leer, zyklus: { wochen: 1, tage: new Array(7).fill("F") } };
+    const ruht = s34aSchichtfolge(m, { ...m, personen: [person("neu", { bereich: "e1" })] }, HEUTE).mandant;
+    const mit = mitNachweisen(m, ruht.personen[0], "zuverlaessigkeit", "unterrichtung");
+    /* Ein vom Client gesetzter Stichtag zählt nicht. */
+    const frei = s34aSchichtfolge(ruht, { ...ruht, personen: [{ ...mit, schichtdienstAb: "2026-01-01" }] }, HEUTE).mandant;
+    const [vor, nach] = [ruht.personen[0], frei.personen[0]];
+    expect(nach).toMatchObject({ imSchichtdienst: true, schichtdienstAb: HEUTE });
+    for (const ym of ["2026-01", "2026-11"]) {
+      expect(istStunden(frei, nach, ym)).toEqual(istStunden(ruht, vor, ym));
+      expect(stundenkonto(frei, nach, ym)).toBe(stundenkonto(ruht, vor, ym));
+    }
+    expect(personTag(frei, nach, "2026-12-13").dienstId).toBeNull();
+    expect(personTag(frei, nach, HEUTE).dienstId).toBe("F");
+    /* Spätere Speicherungen behalten den Stichtag, auch aus Kopien ohne das Feld. */
+    const { schichtdienstAb, ...kopie } = nach;
+    expect(s34aSchichtfolge(frei, { ...frei, personen: [kopie] }, "2027-01-05").mandant.personen[0].schichtdienstAb).toBe(HEUTE);
   });
   it("Schreibweg: sperrt eine Schutzregel die Schichtfolge, wird der Nachweis trotzdem gespeichert", () => {
     const bestand = baueLeerenBetrieb({ name: "Wache", branche: "sicherheit" });
