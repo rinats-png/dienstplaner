@@ -65,8 +65,10 @@ export function zeitFormularFehler(v, { datum, jetzt = new Date() } = {}) {
   if ((v.grund || "").trim().length < 10) return GRUND_FEHLER;
   return null;
 }
-/** An welchem Feld steht ein Fehler? "zeit" (Beginn und Ende), "ende", "grund" oder null (nur der Hinweis im Formular). */
+export const ZWEITER_UNVOLLSTAENDIG = "Beim zweiten Abschnitt Beginn und Ende angeben — oder beide leer lassen, um ihn zu entfernen.";
+/** An welchem Feld steht ein Fehler? "zeit" (Beginn und Ende), "ende", "grund", "zweiter" (zweiter Abschnitt) oder null (nur der Hinweis im Formular). */
 export function fehlerFeld(f) {
+  if (f === ZWEITER_UNVOLLSTAENDIG) return "zweiter";
   return f === ZEIT_FEHLER ? "zeit" : f === ENDE_ZUKUNFT ? "ende" : f === GRUND_FEHLER ? "grund" : null;
 }
 /** Prüfen und senden (W9-B6): Vorabfehler → nichts senden; antwortet onSenden mit { fehler }, kommt dessen Text zurück. */
@@ -88,7 +90,7 @@ export function zweiterAusFormular(v, gezeigt) {
   if (!gezeigt) return undefined;
   const s = (v && v.z2start) || "", e = (v && v.z2ende) || "";
   if (!s && !e) return null;
-  if (!s || !e) return { fehler: "Beim zweiten Abschnitt Beginn und Ende angeben — oder beide leer lassen, um ihn zu entfernen." };
+  if (!s || !e) return { fehler: ZWEITER_UNVOLLSTAENDIG };
   return { start: s, ende: e };
 }
 
@@ -107,6 +109,7 @@ export function ZeitFormular({ datum, start = "", ende = "", pause = "", zweiter
   };
   const feld = fehlerFeld(fehler);
   const zeitFehler = feld === "zeit", endeFehler = zeitFehler || feld === "ende", grundFehler = feld === "grund";
+  const z2Feld = (wert) => feld === "zweiter" ? { "aria-invalid": wert ? undefined : "true", "aria-describedby": fehlerId } : {};
   return (
     <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end", padding: "8px 0" }}>
       <label style={{ fontSize: 12, color: C.dim }}>Beginn<br /><Inp type="time" value={v.start} onChange={set("start")} aria-label="Beginn" style={{ width: 110 }}
@@ -115,8 +118,8 @@ export function ZeitFormular({ datum, start = "", ende = "", pause = "", zweiter
         aria-invalid={endeFehler ? "true" : undefined} aria-describedby={endeFehler ? fehlerId : undefined} /></label>
       <label style={{ fontSize: 12, color: C.dim }}>Pause (min)<br /><Inp type="number" min="0" max="180" value={v.pause} onChange={set("pause")} aria-label="Pause in Minuten" style={{ width: 90 }} /></label>
       {mitZweitem && <>
-        <label style={{ fontSize: 12, color: C.dim }}>2. Abschnitt Beginn<br /><Inp type="time" value={v.z2start} onChange={set("z2start")} aria-label="2. Abschnitt Beginn" style={{ width: 110 }} /></label>
-        <label style={{ fontSize: 12, color: C.dim }}>2. Abschnitt Ende<br /><Inp type="time" value={v.z2ende} onChange={set("z2ende")} aria-label="2. Abschnitt Ende" style={{ width: 110 }} /></label>
+        <label style={{ fontSize: 12, color: C.dim }}>2. Abschnitt Beginn<br /><Inp type="time" value={v.z2start} onChange={set("z2start")} aria-label="2. Abschnitt Beginn" style={{ width: 110 }} {...z2Feld(v.z2start)} /></label>
+        <label style={{ fontSize: 12, color: C.dim }}>2. Abschnitt Ende<br /><Inp type="time" value={v.z2ende} onChange={set("z2ende")} aria-label="2. Abschnitt Ende" style={{ width: 110 }} {...z2Feld(v.z2ende)} /></label>
       </>}
       <label style={{ fontSize: 12, color: C.dim, flex: 1, minWidth: 220 }}>Grund<br /><Inp value={v.grund} onChange={set("grund")} aria-label="Grund" placeholder={grundHilfe} style={{ width: "100%" }}
         aria-invalid={grundFehler ? "true" : undefined} aria-describedby={grundFehler ? `${hinweisId} ${fehlerId}` : hinweisId} />
