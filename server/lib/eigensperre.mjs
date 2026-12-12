@@ -53,8 +53,19 @@ export async function anmeldungNachweisen(store, schluessel, eintrag) {
   } catch { /* darf keine Anmeldung scheitern lassen; beim nächsten Mal erneut */ }
 }
 
+/* Entscheidung 12.12.2026 (Nachtrag): Dieselbe Person zählt nie als „anderer“ Zugang — auch nicht unter einer
+   zweiten Kennung mit derselben Personalnummer (wie lib/einladungen.mjs bei der zweiten Leitung). */
+function dieselbePerson(ort, person, eigenePerson) {
+  if (leer(eigenePerson)) return false;
+  if (String(person) === String(eigenePerson)) return true;
+  const liste = Array.isArray(ort.betrieb?.personen) ? ort.betrieb.personen : [];
+  const nummer = (id) => String(liste.find((x) => x && String(x.id) === String(id))?.personalnummer || "").trim();
+  const eigene = nummer(eigenePerson);
+  return !!eigene && nummer(person) === eigene;
+}
+
 async function codeNutzbar(store, schluessel, k, { raum, bestand, ort, jetzt, eigenePerson }) {
-  if (!leer(eigenePerson) && String(k.person) === String(eigenePerson)) return false;
+  if (dieselbePerson(ort, k.person, eigenePerson)) return false;
   if (k.bestand !== raum || k.gesperrt || k.demo === true || k.nurSicherung || k.ersetztDurch) return false;
   if (typeof k.angemeldetAm !== "string" || !k.angemeldetAm) return false;
   if (k.laeuftAb && !(new Date(k.laeuftAb).getTime() >= jetzt)) return false;
@@ -66,7 +77,7 @@ async function codeNutzbar(store, schluessel, k, { raum, bestand, ort, jetzt, ei
 }
 
 async function kontoNutzbar(store, mitglied, { raum, bestand, ort, jetzt, eigenePerson }) {
-  if (!leer(eigenePerson) && String(mitglied.person) === String(eigenePerson)) return false;
+  if (dieselbePerson(ort, mitglied.person, eigenePerson)) return false;
   if (mitglied.mandantId !== ort.betrieb.id) return false;
   if (!leitetBetrieb(bestand, ort, mitglied.person, mitglied.rolle, jetzt)) return false;
   const id = mitglied.accountId;

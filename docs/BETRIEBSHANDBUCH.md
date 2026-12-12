@@ -271,6 +271,19 @@ falsch, ist `CENTRIC_ZUGANG_ZWEITE_LEITUNG=aus` der Notweg (Wirkung für alle Be
 Eine selbst vorgenommene Sperrung des eigenen Zugangs zählt nicht; vor dem 12.12.2026 (Nachmittag) vorgenommene
 Selbstsperrungen tragen diesen Vermerk noch nicht.
 
+**Zweite Leitung mit E-Mail-Konto (Betreiberentscheidung 12.12.2026, Nachtrag).** Zustimmen kann auch eine Leitung mit
+E-Mail-Konto: `zweiteLeitung: {email, passwort, zweifaktor}` statt `{zugangscode, zweifaktor}`. Geprüft wie bei der
+Anmeldung (Adresse und Passwort einschließlich Konto-Widerrufbuch, Bremse `anmelden-konto` samt Notbremse, danach nur ein
+Code aus der App unter der Bremse `zweifaktor`; gebremst → 429). Als weitere Leitung zählt ein Konto nur, wenn es heute
+zustimmen könnte: aktiv, bestätigt, schon einmal angemeldet, zweiter Faktor eingerichtet, aktive Mitgliedschaft genau in
+diesem Betrieb (Generation stimmt, nicht im Widerrufbuch), Person laut Personalliste aktive Leitung. Entzogene, gesperrte,
+nie benutzte, faktorlose Konten, Konten anderer Betriebe, Demo und ausgeschiedene Personen zählen nicht. Dieselbe Person
+zählt nie doppelt: nicht die handelnde, nicht die eingeladene Person, auch nicht unter einer zweiten Kennung mit derselben
+Personalnummer oder über dasselbe Konto. Entfällt die Zustimmung (keine weitere Leitung), steht das mit Grund in der
+Antwort (`ohneZweiteLeitungGrund`), an der Einladung in der Liste (`zweiteLeitung: {stand, grund}`) und am entstandenen
+Zugang (`einladung.zweiteLeitung`) — vom Server gesetzt, nicht vom Rumpf. Die Eigensperre zählt Zugänge mit derselben
+Personalnummer wie die sperrende Person ebenfalls nicht als „anderen“ Zugang.
+
 ### Anmeldesperre (SI-P7)
 
 Die Anmeldung mit Zugangscode zählt Fehlversuche je Herkunft: acht in fünf Minuten, dann Sperre (verdoppelt sich je Wiederholung bis zwei

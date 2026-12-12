@@ -92,8 +92,11 @@ import { accountLesenPerId } from "./accounts.mjs";
 import { passwortPruefen } from "./passwoerter.mjs";
 import { passwortAbgeloestImBuch } from "./kontowiderrufbuch.mjs";
 import { kontoFaktorAktiv, kontoFaktorPruefen, kontoFaktorId } from "./kontofaktor.mjs";
-import { bremse, entlasten, protokoll, GRENZEN } from "./schutz.mjs";
-import { mitgliedschaftenDesRaums } from "./accounts.mjs";
+import { bremse, notbremse, entlasten, notentlasten, protokoll, GRENZEN } from "./schutz.mjs";
+import { mitgliedschaftenDesRaums, mitgliedlaufLesen, generationStimmt, accountSchluessel } from "./accounts.mjs";
+import { kontoZugangImBuch } from "./kontowiderrufbuch.mjs";
+import { kontoZugangPruefen } from "./accountanmeldung.mjs";
+import { mailNormieren, mailBrauchbar } from "./adressen.mjs";
 import { kontofaktorBenachrichtigen } from "./kontofaktor-benachrichtigung.mjs";
 import { ERSTEINRICHTUNG_ROLLEN, ersteinrichtungscodeAnlegen, ersteinrichtungscodesDesKontosWiderrufen }
   from "./zugangscode-ersteinrichtung.mjs";
@@ -205,9 +208,66 @@ async function zugaengeMitFaktor(store, konten, passt) {
   return aus;
 }
 
+/* E-MAIL-KONTO ALS ZWEITE LEITUNG (Betreiberentscheidung 12.12.2026, Nachtrag): Es zählt die eigenständige Person,
+   nicht die Zugangsart. Ein Konto zählt nur, wenn es heute zustimmen KÖNNTE — dieselben Voraussetzungen wie ein Code:
+   aktives, bestätigtes Konto mit Passwort, schon einmal angemeldet (`letzteAnmeldung`), eingerichteter zweiter Faktor,
+   aktive Mitgliedschaft in genau diesem Betrieb mit stimmender Generation, nicht im Konto-Widerrufbuch, Person laut
+   Personalliste aktive Leitung (und nicht die handelnde oder eingeladene Person, auch nicht unter gleicher
+   Personalnummer). Ein entzogenes, gesperrtes oder nie benutztes Konto zählt nicht — anders als ein gesperrter Code
+   (der hält die Bedingung fest), weil Konten vor dieser Entscheidung gar nicht zählten: keine neue Aussperrung.
+   Die Zustimmung verlangt Adresse und Passwort (dieselbe Prüfung wie die Anmeldung, kontoZugangPruefen) unter der
+   Anmeldebremse `anmelden-konto` samt Notbremse, dazu einen frischen Code aus der App (kontoFaktorFrisch, Bremse
+   `zweifaktor`, nur TOTP). Lesefehler werfen (fail-closed). */
+
+/** Konten, die als weitere Leitung zählen und zustimmen könnten: accountId → Mitgliedschaft. Wirft bei Lesefehler. */
+async function kontoLeitungen(store, { raum, m, eigenesKonto, passt }) {
+  const aus = new Map();
+  for (const mi of await mitgliedschaftenDesRaums(store, raum, { nurAktive: true })) {
+    if (!mi || mi.mandantId !== m.id || mi.status !== "aktiv") continue;
+    const id = String(mi.accountId || "");
+    const person = mi.person === null || mi.person === undefined ? "" : String(mi.person);
+    if (!id || id === eigenesKonto || !person || !passt(person)) continue;
+    const a = await accountLesenPerId(store, id);
+    if (!a || a.status !== "aktiv" || !a.passwort || !a.emailVerifiziertAm || !a.letzteAnmeldung) continue;
+    const lauf = await mitgliedlaufLesen(store, id, raum);
+    if (!lauf.ok) throw new Error("Einladung: Mitgliedslauf nicht lesbar");
+    if (!generationStimmt(mi, "generation" in lauf ? lauf.generation : null)) continue;
+    if (await kontoZugangImBuch(store, id, { raum, generation: mi.generation })) continue;
+    if (!(await kontoFaktorAktiv(store, id))) continue;
+    aus.set(id, mi);
+  }
+  return aus;
+}
+
+/** Zustimmung mit Adresse, Passwort und Code aus der App. @returns {Promise<{ok: boolean, gebremst?: number}>} */
+async function kontoZustimmung(store, { z, k, kontoleitungen }) {
+  const norm = mailNormieren(z.email);
+  const ziel = mailBrauchbar(norm) ? accountSchluessel(norm) : null;
+  const b = await bremse("anmelden-konto", k, ziel);
+  if (!b.frei) return { ok: false, gebremst: b.wartet || 60 };
+  const n = notbremse("anmelden-konto", k);
+  if (!n.frei) return { ok: false, gebremst: n.wartet || 60 };
+  const erst = await kontoZugangPruefen(store, { email: z.email, passwort: z.passwort });
+  if (!erst.ok || !("konto" in erst) || !kontoleitungen.has(String(erst.konto.id))) {
+    await new Promise((r) => setTimeout(r, 400));
+    return { ok: false };
+  }
+  /* Nur ein Code aus der App (sechs Ziffern), kein Wiederherstellungscode — wie beim Code-Zugang. */
+  const app = typeof z.zweifaktor === "string" ? z.zweifaktor.replace(/\s/g, "") : "";
+  if (!/^\d{6}$/.test(app)) return { ok: false };
+  const f = await kontoFaktorFrisch({ store, k, sitzung: { herkunft: { accountId: String(erst.konto.id) } }, code: app });
+  if (f.ok !== true && f.status === 503) throw new Error("Einladung: zweiter Faktor nicht prüfbar");
+  if (f.ok !== true && f.status === 429) return { ok: false, gebremst: Number(/** @type {any} */ (f).wartet) || 60 };
+  if (f.ok !== true) return { ok: false };
+  await entlasten("anmelden-konto", k, b);
+  notentlasten("anmelden-konto", k);
+  return { ok: true };
+}
+
 /**
- * `hatte`: Die Person hatte schon einen Zugang mit zweitem Faktor. `noetig`: Dann gibt es auch eine weitere Leitung.
- * @returns {Promise<{hatte: boolean, noetig: boolean, erfuellt?: boolean, ohnePerson?: boolean}>}
+ * `hatte`: Die Person hatte schon einen Zugang mit zweitem Faktor. `noetig`: Dann gibt es auch eine weitere Leitung
+ * (Code-Zugang oder E-Mail-Konto).
+ * @returns {Promise<{hatte: boolean, noetig: boolean, erfuellt?: boolean, ohnePerson?: boolean, gebremst?: number}>}
  */
 async function zweiteLeitungPruefen(store, { sitzung: s, bestand, m, ziel, zweite, k, jetzt }) {
   const konten = await alleKontenStreng(store);
@@ -236,12 +296,19 @@ async function zweiteLeitungPruefen(store, { sitzung: s, bestand, m, ziel, zweit
     && x.person !== null && x.person !== undefined && weitere(String(x.person))
     && (!x.gesperrt || (x.selbstGesperrt !== true && !!aktivePerson(m, x.person, tag)))
     && kontoDerPerson(x, ziel.raum, bestand, m.id, x.person));
-  if (!leitungen.size) return { hatte: true, noetig: false };
+  const eigenesKonto = String(s.herkunft?.accountId || "");
+  const kontoleitungen = await kontoLeitungen(store, { raum: ziel.raum, m, eigenesKonto,
+    passt: (person) => weitere(person) && !!aktivePerson(m, person, tag) });
+  if (!leitungen.size && !kontoleitungen.size) return { hatte: true, noetig: false };
 
   const nicht = { hatte: true, noetig: true, erfuellt: false };
   /* Ohne eigene Person lässt sich nicht zeigen, dass die zweite Leitung jemand anderes ist. */
   if (!eigene) return { ...nicht, ohnePerson: true };
   const z = zweite && typeof zweite === "object" ? /** @type {any} */ (zweite) : {};
+  if (typeof z.email === "string" && z.email.trim()) {
+    const e = await kontoZustimmung(store, { z, k, kontoleitungen });
+    return e.gebremst ? { ...nicht, gebremst: e.gebremst } : { ...nicht, erfuellt: e.ok };
+  }
   const code = typeof z.zugangscode === "string" ? z.zugangscode.trim() : "";
   if (!code) return nicht;
   const schl = [ablageSchluessel(code), altHash(code)].find((h) => leitungen.has(h));
@@ -255,12 +322,15 @@ async function zweiteLeitungPruefen(store, { sitzung: s, bestand, m, ziel, zweit
   return { hatte: true, noetig: true, erfuellt: f.ok === true };
 }
 
+/** Der Grund am Vorgang, wenn die zweite Zustimmung entfällt (Einpersonenbetrieb, genehmigte Ausnahme). */
+export const GRUND_KEINE_WEITERE = "Keine weitere Leitung mit zweitem Faktor (Code oder E-Mail-Konto), die zustimmen könnte.";
+
 /* Die Absage, wenn die Zustimmung fehlt. Bei falschen Angaben immer derselbe Satz — er verrät nicht, was nicht stimmt. */
 const ZWEITE_ANFANG = "Diese Person hatte schon einen Zugang mit zweitem Faktor. ";
-const ZWEITE_FEHLT = `${ZWEITE_ANFANG}Für einen neuen muss eine weitere Leitung mit ihrem Zugangscode und einem frischen `
-  + "Code aus der App zustimmen.";
-const ZWEITE_FALSCH = "Die Zustimmung der weiteren Leitung wurde nicht angenommen. Bitte Zugangscode und den nächsten Code "
-  + "aus ihrer App eingeben (jeder Code gilt nur einmal). Zustimmen kann nur eine aktive Leitung mit nicht gesperrtem "
+const ZWEITE_FEHLT = `${ZWEITE_ANFANG}Für einen neuen muss eine weitere Leitung mit ihrem Zugangscode oder ihrem `
+  + "E-Mail-Konto (Adresse und Passwort) und einem frischen Code aus der App zustimmen.";
+const ZWEITE_FALSCH = "Die Zustimmung der weiteren Leitung wurde nicht angenommen. Bitte Zugangscode bzw. Adresse und "
+  + "Passwort und den nächsten Code aus ihrer App eingeben (jeder Code gilt nur einmal). Zustimmen kann nur eine aktive Leitung mit nicht gesperrtem "
   + "Zugang, nicht du selbst und nicht die eingeladene Person.";
 const ZWEITE_OHNE_PERSON = `${ZWEITE_ANFANG}Dafür muss eine weitere Leitung zustimmen. Dein Anmeldezugang ist keiner `
   + "Person zugeordnet: Bitte mit deinem persönlichen Leitungszugang anmelden und erneut einladen.";
@@ -595,8 +665,11 @@ export async function einladungAusstellen(store, { sitzung: s, bestand, personId
       let z;
       try { z = await zweiteLeitungPruefen(store, { sitzung: s, bestand, m, ziel, zweite: zweiteLeitung, k, jetzt }); }
       catch { return nein(503, NICHT_LESBAR, "zweite leitung nicht prüfbar"); }
+      if (z.gebremst) return { ...nein(429, "Zu viele Versuche. Bitte später erneut versuchen.", "zweite leitung gebremst"),
+        wartet: z.gebremst };
       if (z.noetig && !z.erfuellt) {
-        const angegeben = typeof /** @type {any} */ (zweiteLeitung)?.zugangscode === "string";
+        const zl = /** @type {any} */ (zweiteLeitung);
+        const angegeben = typeof zl?.zugangscode === "string" || typeof zl?.email === "string";
         return { ...nein(403, z.ohnePerson ? ZWEITE_OHNE_PERSON : angegeben ? ZWEITE_FALSCH : ZWEITE_FEHLT,
           "zweite leitung fehlt"), ...(z.ohnePerson ? {} : { zweiteLeitung: "erforderlich" }) };
       }
@@ -604,6 +677,11 @@ export async function einladungAusstellen(store, { sitzung: s, bestand, personId
       ohneZweite = z.hatte && !z.noetig;
     }
 
+    /* Entscheidung 12.12.2026 (Nachtrag): Der Entfall der zweiten Zustimmung steht am Vorgang selbst — an der
+       Einladung (Liste) und am Zugang, der aus ihr entsteht (konto.einladung) —, nicht nur im Protokoll. Gesetzt nur
+       hier am Server; der Rumpf kann ihn nicht setzen. */
+    const vermerkZweit = bestaetigtZweit ? { zweiteLeitung: { stand: "bestaetigt" } }
+      : ohneZweite ? { zweiteLeitung: { stand: "entfallen", grund: GRUND_KEINE_WEITERE } } : {};
     const am = new Date(jetzt()).toISOString();
     try {
       /* Ältere offene Einladungen dieser Person werden widerrufen (Grund „ersetzt"). Zusätzlich entwertet die
@@ -620,14 +698,14 @@ export async function einladungAusstellen(store, { sitzung: s, bestand, personId
       const id = randomBytes(12).toString("base64url");
       const { token, bis, schluessel } = await tokenAusstellen(store, { zweck: "einladung", nr, jetzt,
         inhalt: { art: ART, einladungId: id, bestand: ziel.raum, betrieb: ziel.betrieb, mandantId: ziel.mandantId,
-          person: ziel.person, rolle: p.rolle, von: s.person ?? null } });
+          person: ziel.person, rolle: p.rolle, von: s.person ?? null, ...vermerkZweit } });
       /* Die Metadaten für die Liste — ohne Token, ohne Namen (der kommt beim Anzeigen aus dem Bestand). */
       await store.setJSON(metaSchluessel(ziel.raum, ziel.mandantId, id), { id, raum: ziel.raum,
         mandantId: ziel.mandantId, betrieb: ziel.betrieb, person: ziel.person, rolle: p.rolle,
-        von: s.person ?? null, ausgestellt: am, bis, nr, tokenSchluessel: schluessel });
+        von: s.person ?? null, ausgestellt: am, bis, nr, tokenSchluessel: schluessel, ...vermerkZweit });
       return { ok: true, id, einladung: token, bis, ausgestellt: am,
         person: { id: ziel.person, name: personName(p) }, rolle: p.rolle, zweiteLeitung: bestaetigtZweit,
-        ohneZweiteLeitung: ohneZweite };
+        ohneZweiteLeitung: ohneZweite, ...(ohneZweite ? { ohneZweiteLeitungGrund: GRUND_KEINE_WEITERE } : {}) };
     } catch { return nein(503, NICHT_LESBAR, "ablage beim ausstellen"); }
   });
 }
@@ -637,6 +715,14 @@ export async function einladungAusstellen(store, { sitzung: s, bestand, personId
    -------------------------------------------------------------------------- */
 
 const PAUSE_BETRIEBSRAT = "Solange die Intelligence-Funktionen pausiert sind, entsteht kein neuer Betriebsrat-Zugang. Die Leitung hebt zuerst die Pause auf und lädt dann neu ein.";
+
+/** Nur die zwei bekannten Stände, nichts sonst aus der Ablage weiterreichen. */
+export function zweitStand(v) {
+  if (!v || typeof v !== "object") return null;
+  if (v.stand === "bestaetigt") return { stand: "bestaetigt" };
+  if (v.stand === "entfallen") return { stand: "entfallen", grund: typeof v.grund === "string" ? v.grund : GRUND_KEINE_WEITERE };
+  return null;
+}
 
 /** Alle Metadaten eines Betriebs. Wirft bei einem Lesefehler. */
 async function metaListe(store, raum, mandantId) {
@@ -724,6 +810,7 @@ export async function einladungenListe(store, { sitzung: s, bestand, jetzt = Dat
       rolle: e.rolle, ausgestellt: e.ausgestellt, bis: e.bis, status,
       ...(vermerk && vermerk.am ? { am: vermerk.am } : {}),
       ...(vermerk && vermerk.grund === "ersetzt" ? { ersetzt: true } : {}),
+      ...(zweitStand(e.zweiteLeitung) ? { zweiteLeitung: zweitStand(e.zweiteLeitung) } : {}),
       ...(istNeu ? { neu: true } : {}) });
   }
   aus.sort((a, b) => String(b.ausgestellt).localeCompare(String(a.ausgestellt)));
@@ -857,7 +944,7 @@ export async function einladungEinloesen(store, { einladung, bestandLesen, jetzt
         name: m.name || e.bestand, bestand: e.bestand, rolle: e.rolle, person: e.person,
         betrieb: bindung.betrieb, mandantId: bindung.mandantId,
         demo: false, gruppe: null, hinweis: null, angelegt: am,
-        einladung: { von: e.von ?? null, am, id } });
+        einladung: { von: e.von ?? null, am, id, ...(zweitStand(e.zweiteLeitung) ? { zweiteLeitung: zweitStand(e.zweiteLeitung) } : {}) } });
       const fertig = await abschluss({ ok: true });
       return { ...fertig, zugangscode: code, rolle: e.rolle, name: m.name || e.bestand, person: e.person };
     });

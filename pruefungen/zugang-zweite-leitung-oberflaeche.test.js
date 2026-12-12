@@ -104,6 +104,47 @@ describe("Einladen mit Zustimmung einer weiteren Leitung", () => {
       person: { name: "Testap Person" }, rolle: "planer", ohneZweiteLeitung: true });
     zeigen(); waehlen("ap");
     await druecken();
-    expect(text(mitAttribut(baum, "data-ohne-zweite-leitung"))).toContain("steht im Protokoll");
+    expect(text(mitAttribut(baum, "data-ohne-zweite-leitung"))).toContain("an der Einladung in der Liste und im Protokoll");
+  });
+
+  /* Betreiberentscheidung 12.12.2026 (Nachtrag): auch eine Leitung mit E-Mail-Konto stimmt zu; der Grund des
+     Entfalls steht beim Auslösen und an der Einladung. */
+  it("E-Mail-Konto als Anmeldeweg: Adresse, Passwort, Code aus der App — nur diese Angaben gehen mit", async () => {
+    api.einladungAusstellen.mockRejectedValueOnce(verlangt()).mockResolvedValueOnce({ einladung: "k".repeat(40),
+      bis: Date.UTC(2026, 11, 1), person: { name: "Testap Person" }, rolle: "planer" });
+    zeigen(); waehlen("ap");
+    await druecken();
+    mitAttribut(baum, "data-zweite-art").props.onChange({ target: { value: "konto" } }); zeigen();
+    expect(felder()).toHaveLength(3);
+    expect(felder()[1].props.type).toBe("password");
+    tippen(0, " leitung@example.invalid "); tippen(1, "geheim-geheim");
+    expect(knopf(baum, "Einladung ausstellen").props.disabled).toBe(true);
+    tippen(2, "654321");
+    expect(knopf(baum, "Einladung ausstellen").props.disabled).toBe(false);
+    await druecken();
+    expect(api.einladungAusstellen).toHaveBeenLastCalledWith("ap", undefined,
+      { email: "leitung@example.invalid", passwort: "geheim-geheim", zweifaktor: "654321" });
+  });
+
+  it("der Grund des Entfalls steht beim Auslösen", async () => {
+    api.einladungAusstellen.mockResolvedValue({ einladung: "z".repeat(40), bis: Date.UTC(2026, 11, 1),
+      person: { name: "Testap Person" }, rolle: "planer", ohneZweiteLeitung: true,
+      ohneZweiteLeitungGrund: "Keine weitere Leitung mit zweitem Faktor (Code oder E-Mail-Konto), die zustimmen könnte." });
+    zeigen(); waehlen("ap");
+    await druecken();
+    expect(text(mitAttribut(baum, "data-ohne-zweite-leitung"))).toContain("Code oder E-Mail-Konto");
+  });
+});
+
+describe("Liste: zweite Zustimmung am Vorgang", () => {
+  it("zeigt Entfall mit Grund und die erteilte Zustimmung", async () => {
+    const { EinladungsListe } = await import("../src/ansichten/einladungen.jsx");
+    const b = rendern(h(EinladungsListe, { laeuft: false, liste: [
+      { id: "e1", person: { name: "A" }, rolle: "planer", ausgestellt: "2026-12-01T00:00:00Z", bis: 1, status: "eingeloest",
+        zweiteLeitung: { stand: "entfallen", grund: "Keine weitere Leitung." } },
+      { id: "e2", person: { name: "B" }, rolle: "planer", ausgestellt: "2026-12-01T00:00:00Z", bis: 1, status: "offen",
+        zweiteLeitung: { stand: "bestaetigt" } }] }));
+    expect(text(mitAttribut(b, "data-zweite-entfallen"))).toContain("Keine weitere Leitung.");
+    expect(text(mitAttribut(b, "data-zweite-bestaetigt"))).toContain("Mit Zustimmung");
   });
 });
