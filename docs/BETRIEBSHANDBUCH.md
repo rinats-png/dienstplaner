@@ -264,6 +264,13 @@ Schalter gelten nur bei genau `true`. Ausnahmen lesen eine andere Werteform. Die
 | `CENTRIC_ALARM_ENTPRELLUNG_S` | Entprellung des Alarms | 120 | ja (auskommentiert) |
 | `CENTRIC_ALARM_WIEDERHOLUNG_S` | Erinnerung bei anhaltender Störung | 21600 | ja (auskommentiert) |
 
+**Neueinladung wartet auf eine Leitung, die nicht zustimmen kann.** Als „weitere Leitung“ zählt jede aktive Person mit
+Leitungsrolle, deren Zugangscode der Betreiber oder eine Leitung gesperrt hat, weiterhin (auch alte Sperren). Gehört diese
+Person nicht mehr zum Betrieb, führt die Leitung sie als ausgeschieden; danach zählt sie nicht mehr. Ist das fachlich
+falsch, ist `CENTRIC_ZUGANG_ZWEITE_LEITUNG=aus` der Notweg (Wirkung für alle Betriebe, anschließend wieder entfernen).
+Eine selbst vorgenommene Sperrung des eigenen Zugangs zählt nicht; vor dem 12.12.2026 (Nachmittag) vorgenommene
+Selbstsperrungen tragen diesen Vermerk noch nicht.
+
 ### Anmeldesperre (SI-P7)
 
 Die Anmeldung mit Zugangscode zählt Fehlversuche je Herkunft: acht in fünf Minuten, dann Sperre (verdoppelt sich je Wiederholung bis zwei
