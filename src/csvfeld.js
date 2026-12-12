@@ -38,3 +38,6 @@ export const csvText = (v) => {
   const t = /^[\t\r]|^\s*[=+\-@]/.test(s) ? `'${s}` : s;
   return /[,\t]/.test(t) ? `"${t.replace(/"/g, '""')}"` : csvFeld(t);
 };
+
+/** Zeilen → Dateiinhalt: BOM und CRLF, sonst zeigt Excel Umlaute zerlegt („SÃ¼d“). @param {string[]} zeilen */
+export const csvDatei = (zeilen) => "\uFEFF" + zeilen.join("\r\n");
