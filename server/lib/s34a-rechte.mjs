@@ -29,7 +29,7 @@ function nachweise(p, ids) {
 
 const inhalt = (n) => JSON.stringify([n.ablauf || null, n.datei || null, n.vorhanden === true]);
 /** Wann und wer an jedem neuen oder geänderten Nachweis nach § 34a — vom Server; Unverändertes bleibt, wie gespeichert. */
-function stempeln(alt, mandant, k) {
+export function s34aStempeln(alt, mandant, k) {
   const ids = new Set([...liste(alt.qualifikationen), ...liste(mandant.qualifikationen)]
     .filter((q) => S34A_MARKEN.includes(q.s34a)).map((q) => q.id));
   if (!ids.size || !Array.isArray(mandant.personen)) return mandant;
@@ -85,7 +85,7 @@ export function s34aZusammen(alt, geschickt, k) {
   /* Die Nachweisarten gehören auch vor der Aktivierung der Leitung — sie wirken mit ihr. */
   if (!k.darfOrgEdit && Array.isArray(mandant.qualifikationen) && marken(mandant) !== marken(alt))
     return { grund: "Die Nachweisarten nach § 34a GewO ändert nur die Leitung (org.edit)." };
-  if (!s34aAktiv(alt) || k.darfOrgEdit) return { mandant: stempeln(alt, mandant, { ...k, jetzt: k.jetzt || new Date().toISOString() }) };
+  if (!s34aAktiv(alt) || k.darfOrgEdit) return { mandant: s34aStempeln(alt, mandant, { ...k, jetzt: k.jetzt || new Date().toISOString() }) };
 
   if (Array.isArray(mandant.dienstarten)) {
     const vorher = new Map(liste(alt.dienstarten).map((d) => [String(d.id), d]));
@@ -104,5 +104,5 @@ export function s34aZusammen(alt, geschickt, k) {
       if (nachweise(p, ids) !== nachweise(vorher.get(String(p.id)), ids))
         return { grund: `${NUR_LEITUNG}Nachweise nach § 34a GewO.` };
   }
-  return { mandant: stempeln(alt, mandant, { ...k, jetzt: k.jetzt || new Date().toISOString() }) };
+  return { mandant: s34aStempeln(alt, mandant, { ...k, jetzt: k.jetzt || new Date().toISOString() }) };
 }
