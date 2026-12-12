@@ -98,6 +98,7 @@ import { kontoZugangImBuch } from "./kontowiderrufbuch.mjs";
 import { kontoZugangPruefen } from "./accountanmeldung.mjs";
 import { mailNormieren, mailBrauchbar } from "./adressen.mjs";
 import { kontofaktorBenachrichtigen } from "./kontofaktor-benachrichtigung.mjs";
+import { klaerungStand, klaerungenDesBetriebs } from "./identitaetsklaerung.mjs";
 import { ERSTEINRICHTUNG_ROLLEN, ersteinrichtungscodeAnlegen, ersteinrichtungscodesDesKontosWiderrufen }
   from "./zugangscode-ersteinrichtung.mjs";
 
@@ -251,7 +252,7 @@ async function kontoLeitungen(store, { raum, m, eigenesKonto, passt }) {
   return { zustimmbar: aus, haltend };
 }
 
-/** Zustimmung mit Adresse, Passwort und Code aus der App. @returns {Promise<{ok: boolean, gebremst?: number}>} */
+/** Zustimmung mit Adresse, Passwort und Code aus der App. @returns {Promise<{ok: boolean, gebremst?: number, person?: string}>} */
 async function kontoZustimmung(store, { z, k, kontoleitungen }) {
   const norm = mailNormieren(z.email);
   const ziel = mailBrauchbar(norm) ? accountSchluessel(norm) : null;
@@ -273,13 +274,14 @@ async function kontoZustimmung(store, { z, k, kontoleitungen }) {
   if (f.ok !== true) return { ok: false };
   await entlasten("anmelden-konto", k, b);
   notentlasten("anmelden-konto", k);
-  return { ok: true };
+  return { ok: true, person: String(kontoleitungen.get(String(erst.konto.id))?.person ?? "") };
 }
 
 /**
  * `hatte`: Die Person hatte schon einen Zugang mit zweitem Faktor. `noetig`: Dann gibt es auch eine weitere Leitung
  * (Code-Zugang oder E-Mail-Konto).
- * @returns {Promise<{hatte: boolean, noetig: boolean, erfuellt?: boolean, ohnePerson?: boolean, gebremst?: number}>}
+ * @returns {Promise<{hatte: boolean, noetig: boolean, erfuellt?: boolean, ohnePerson?: boolean, gebremst?: number,
+ *   klaerung?: {eigene?: string, offen: Array<{name: string, grund: string}>}, zweiteUngeklaert?: boolean}>}
  */
 async function zweiteLeitungPruefen(store, { sitzung: s, bestand, m, ziel, zweite, k, jetzt }) {
   const konten = await alleKontenStreng(store);
@@ -317,10 +319,38 @@ async function zweiteLeitungPruefen(store, { sitzung: s, bestand, m, ziel, zweit
   const nicht = { hatte: true, noetig: true, erfuellt: false };
   /* Ohne eigene Person lässt sich nicht zeigen, dass die zweite Leitung jemand anderes ist. */
   if (!eigene) return { ...nicht, ohnePerson: true };
+
+  /* Variante A (Entscheidung 12.12.2026 19:00 Nr. 6, Nachtrag): Zählen kann die Zustimmung nur zwischen Personen, deren
+     Identität der Betreiber bestätigt hat (identitaetsklaerung.mjs) — die auslösende UND die zustimmende. Die Pflicht
+     (`noetig`) bleibt davon unberührt. Ist schon vorher klar, dass es nicht gehen kann, sagt die Antwort im Klartext,
+     was fehlt — bevor jemand Code oder Passwort eingibt. */
+  const stand = new Map();
+  const geklaert = async (person) => {
+    if (!stand.has(person)) stand.set(person, await klaerungStand(store, { raum: ziel.raum, bestand, m, person, konten }));
+    return stand.get(person);
+  };
+  const eigenStand = await geklaert(eigene);
+  const kandidaten = new Set([...[...leitungen.values()].filter((x) => !x.gesperrt && aktivePerson(m, x.person, tag))
+    .map((x) => String(x.person)), ...[...kontoleitungen.values()].map((mi) => String(mi.person))]);
+  const offen = [];
+  let einer = false;
+  for (const person of kandidaten) {
+    const st = await geklaert(person);
+    if (st.stand === "geklaert") einer = true;
+    else offen.push({ name: personName(satz(person) || { id: person }), grund: st.grund });
+  }
+  /* Ohne jede Leitung, die heute zustimmen könnte (die Pflicht halten nur gesperrte Zugänge), bleibt die bisherige Antwort. */
+  if (eigenStand.stand !== "geklaert" || (kandidaten.size > 0 && !einer))
+    return { ...nicht, klaerung: { ...(eigenStand.stand !== "geklaert" ? { eigene: eigenStand.grund } : {}),
+      offen: einer ? [] : offen } };
+  const zweiteGeklaert = async (person) => !!person && (await geklaert(person)).stand === "geklaert";
+
   const z = zweite && typeof zweite === "object" ? /** @type {any} */ (zweite) : {};
   if (typeof z.email === "string" && z.email.trim()) {
     const e = await kontoZustimmung(store, { z, k, kontoleitungen });
-    return e.gebremst ? { ...nicht, gebremst: e.gebremst } : { ...nicht, erfuellt: e.ok };
+    if (e.gebremst) return { ...nicht, gebremst: e.gebremst };
+    if (e.ok && !(await zweiteGeklaert(e.person))) return { ...nicht, zweiteUngeklaert: true };
+    return { ...nicht, erfuellt: e.ok };
   }
   const code = typeof z.zugangscode === "string" ? z.zugangscode.trim() : "";
   if (!code) return nicht;
@@ -332,6 +362,8 @@ async function zweiteLeitungPruefen(store, { sitzung: s, bestand, m, ziel, zweit
   if (!/^\d{6}$/.test(app)) return nicht;
   const f = await rollenFaktorFrisch({ store, k, sitzung: { konto: schl }, code: app });
   if (f.ok !== true && f.status === 503) throw new Error("Einladung: zweiter Faktor nicht prüfbar");
+  /* Erst nach bestandener Prüfung verraten, dass gerade diese Person ungeklärt ist (sonst ein Orakel für Codes). */
+  if (f.ok === true && !(await zweiteGeklaert(String(leitungen.get(schl).person)))) return { ...nicht, zweiteUngeklaert: true };
   return { hatte: true, noetig: true, erfuellt: f.ok === true };
 }
 
@@ -349,6 +381,21 @@ const ZWEITE_FALSCH = "Die Zustimmung der weiteren Leitung wurde nicht angenomme
   + "Zugang, nicht du selbst und nicht die eingeladene Person.";
 const ZWEITE_OHNE_PERSON = `${ZWEITE_ANFANG}Dafür muss eine weitere Leitung zustimmen. Dein Anmeldezugang ist keiner `
   + "Person zugeordnet: Bitte mit deinem persönlichen Leitungszugang anmelden und erneut einladen.";
+
+/* Variante A: Klartext, welche Klärung fehlt (Namen nur aus dem eigenen Betrieb, die die Leitung ohnehin sieht). */
+const KLAERUNG_ANFANG = `${ZWEITE_ANFANG}Für einen neuen muss eine weitere Leitung zustimmen — und das zählt nur zwischen `
+  + "Leitungspersonen, deren Identität der Betreiber bestätigt hat. Personalnummern klären das nicht. ";
+const KLAERUNG_ENDE = "Bitte den Betreiber um die Identitätsklärung; danach erneut einladen.";
+/** @param {{eigene?: string, offen: Array<{name: string, grund: string}>}} k */
+export function klaerungText(k) {
+  const teile = [];
+  if (k.eigene) teile.push(`Deine eigene Identität: ${k.eigene}`);
+  if (k.offen && k.offen.length)
+    teile.push(`Keine weitere Leitung ist geklärt — offen: ${k.offen.map((x) => `${x.name} (${x.grund.replace(/\.$/, "")})`).join(", ")}.`);
+  return KLAERUNG_ANFANG + teile.join(" ") + " " + KLAERUNG_ENDE;
+}
+const ZWEITE_UNGEKLAERT = "Die Zustimmung kam von einer Leitung, deren Identität der Betreiber (noch) nicht bestätigt hat — "
+  + "sie zählt deshalb nicht. Bitte eine geklärte Leitung zustimmen lassen oder den Betreiber um die Klärung bitten.";
 
 /* --------------------------------------------------------------------------
    PRÜFEN, OB EINE SITZUNG FÜR DIESEN BETRIEB EINLADEN DARF
@@ -643,7 +690,7 @@ function jeKonto(accountId, arbeit) {
  *   jetzt?: () => number}} o
  * @returns {Promise<{ok: true, id: string, einladung: string, bis: number, ausgestellt: string,
  *   person: {id: string, name: string}, rolle: string, zweiteLeitung: boolean, ohneZweiteLeitung: boolean}
- *   | {ok: false, status: number, fehler: string, grund: string, zweiteLeitung?: string}>}
+ *   | {ok: false, status: number, fehler: string, grund: string, zweiteLeitung?: string, klaerung?: any}>}
  */
 export async function einladungAusstellen(store, { sitzung: s, bestand, personId, rolle, zweiteLeitung, k = "",
   jetzt = Date.now }) {
@@ -682,6 +729,12 @@ export async function einladungAusstellen(store, { sitzung: s, bestand, personId
       catch { return nein(503, NICHT_LESBAR, "zweite leitung nicht prüfbar"); }
       if (z.gebremst) return { ...nein(429, "Zu viele Versuche. Bitte später erneut versuchen.", "zweite leitung gebremst"),
         wartet: z.gebremst };
+      if (z.noetig && !z.erfuellt && z.klaerung)
+        return { ...nein(403, klaerungText(z.klaerung), "zweite leitung: identitaet ungeklaert"),
+          zweiteLeitung: "klaerung", klaerung: z.klaerung };
+      if (z.noetig && !z.erfuellt && z.zweiteUngeklaert)
+        return { ...nein(403, ZWEITE_UNGEKLAERT, "zweite leitung: zustimmende identitaet ungeklaert"),
+          zweiteLeitung: "klaerung" };
       if (z.noetig && !z.erfuellt) {
         const zl = /** @type {any} */ (zweiteLeitung);
         const angegeben = typeof zl?.zugangscode === "string" || typeof zl?.email === "string";
@@ -862,7 +915,7 @@ const vermerkOhneZweite = (v) => {
 };
 
 /**
- * @returns {Promise<{ok: true, zugaenge: Array<object>, gekuerzt: boolean}
+ * @returns {Promise<{ok: true, zugaenge: Array<any>, gekuerzt: boolean, klaerungen: Array<object>}
  *   | {ok: false, status: number, fehler: string, grund: string}>}
  */
 export async function zugangsliste(store, { sitzung: s, bestand, jetzt = Date.now }) {
@@ -877,6 +930,7 @@ export async function zugangsliste(store, { sitzung: s, bestand, jetzt = Date.no
     const p = personen.find((x) => x && String(x.id) === String(id));
     return { id: String(id), name: p ? personName(p) : "Nicht mehr in der Personalliste" };
   };
+  /** @type {any[]} */
   const aus = [];
 
   /* 1. Zugangscodes: gebunden an diesen Raum UND diesen Betrieb (dieselbe Bindung wie die Anmeldung). */
@@ -927,11 +981,22 @@ export async function zugangsliste(store, { sitzung: s, bestand, jetzt = Date.no
       ...vermerkOhneZweite(e.zweiteLeitung) });
   }
 
+  /* 4. Identitätsklärung (Variante A): je aktive Leitungsperson mit Zugang der Stand — geklärt (Art, Datum) oder offen
+     mit Grund. Nur lesend; setzen kann sie allein der Betreiber. */
+  let klaerungen;
+  try { klaerungen = await klaerungenDesBetriebs(store, { raum, bestand, m, jetzt }); }
+  catch { return nein(503, NICHT_LESBAR, "zugangsliste: klaerungen nicht lesbar"); }
+  const jeP = new Map(klaerungen.map((x) => [x.person, x.stand === "geklaert"
+    ? { stand: "geklaert", art: x.art, am: x.am } : { stand: "offen", grund: x.grund }]));
+  for (const z of aus) if (z.person && jeP.has(z.person.id)) z.identitaet = jeP.get(z.person.id);
+
   const RANG_STAND = { aktiv: 0, ausstehend: 1, gesperrt: 2 };
   aus.sort((a, b) => (RANG_STAND[a.stand] - RANG_STAND[b.stand])
     || String(a.person?.name ?? "").localeCompare(String(b.person?.name ?? ""), "de")
     || String(a.art).localeCompare(String(b.art)));
-  return { ok: true, zugaenge: aus.slice(0, ZUGANGSLISTE_MAX), gekuerzt: aus.length > ZUGANGSLISTE_MAX };
+  return { ok: true, zugaenge: aus.slice(0, ZUGANGSLISTE_MAX), gekuerzt: aus.length > ZUGANGSLISTE_MAX,
+    klaerungen: klaerungen.map((x) => ({ person: { id: x.person, name: x.name }, stand: x.stand,
+      ...(x.stand === "geklaert" ? { art: x.art, am: x.am } : { grund: x.grund }) })) };
 }
 
 /**

@@ -9,6 +9,7 @@ import { zahl } from "../lib/format.js";
 import { fKurz } from "../lib/datum.js";
 import { LohnfreigabeFreigaben } from "./lohnfreigabe-freigaben.jsx";
 import { VertragsdatenKarte, RegelregisterKarte } from "./lohnfreigabe-freigaben.jsx";
+import { Identitaetsklaerung } from "./lohnfreigabe-freigaben.jsx";
 
 /* ==========================================================================
    SELBSTSTARTS — die Nachfassliste
@@ -118,6 +119,8 @@ export function Selbststarts({ db, akt }) {
           {va.hinweis && <div style={{ fontSize: 13, color: C.dim, marginTop: 6 }}>{va.hinweis}</div>}
         </Card>))(stand.verwalterablauf)}
       {stand && <BetreibercodesHinweis lage={stand.betreibercodes} />}
+      {/* Identitätsklärung der Leitungen (Entscheidung 12.12.2026 19:00 Nr. 6, Variante A): ohne Schalter. */}
+      <Identitaetsklaerung />
       {/* W72: Betreiberfreigabe des Lohnfreigaberechts (dunkel: ohne Schalter 404, dann keine Karte). */}
       <LohnfreigabeFreigaben />
       {/* W215: Vertragsdaten und Aufbewahrungsregister (dunkel: ohne Schalter 404, dann keine Karte). */}

@@ -208,7 +208,8 @@ export default async (req) => {
         if (!e.ok) {
           await protokoll("einladung", k, "abgewiesen", e.grund, wer);
           if (e.status === 429) return zuVielAntwort(Number(/** @type {any} */ (e).wartet) || 60);
-          return antwort({ fehler: e.fehler, ...("zweiteLeitung" in e ? { zweiteLeitung: e.zweiteLeitung } : {}) }, e.status);
+          return antwort({ fehler: e.fehler, ...("zweiteLeitung" in e ? { zweiteLeitung: e.zweiteLeitung } : {}),
+            ...("klaerung" in e ? { klaerung: e.klaerung } : {}) }, e.status);
         }
         /* Im Protokoll nur die Kennung der Einladung, keine Angaben zur eingeladenen Person. */
         await protokoll("einladung", k, "erfolg",
@@ -234,7 +235,7 @@ export default async (req) => {
           await protokoll("einladung", k, "abgewiesen", z.grund, wer);
           return antwort({ fehler: z.fehler }, z.status);
         }
-        return antwort({ ok: true, zugaenge: z.zugaenge, gekuerzt: z.gekuerzt });
+        return antwort({ ok: true, zugaenge: z.zugaenge, gekuerzt: z.gekuerzt, klaerungen: z.klaerungen });
       }
 
       /* ---------------------------- Widerrufen ------------------------------- */

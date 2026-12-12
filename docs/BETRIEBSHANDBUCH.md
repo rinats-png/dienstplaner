@@ -290,6 +290,32 @@ Antwort (`ohneZweiteLeitungGrund`), an der Einladung in der Liste (`zweiteLeitun
 Zugang (`einladung.zweiteLeitung`) — vom Server gesetzt, nicht vom Rumpf. Die Eigensperre zählt Zugänge mit derselben
 Personalnummer wie die sperrende Person ebenfalls nicht als „anderen“ Zugang.
 
+**Identitätsklärung der Leitungen (Betreiberentscheidung 12.12.2026 19:00 Nr. 6, Nachtrag: Variante A).** Eine Zustimmung
+zählt nur zwischen Leitungspersonen, deren Identität der **Betreiber** bestätigt hat — die auslösende und die zustimmende
+Leitung. Eingetragene Personalnummern klären nichts (eine Person könnte sich zwei Einträge mit zwei Nummern anlegen). Die
+Pflicht selbst bleibt: Gibt es eine weitere Leitung, die zustimmen könnte, ist aber eine der beiden Seiten ungeklärt, wird
+die Einladung abgewiesen (403, `zweiteLeitung: "klaerung"`) und die Antwort nennt im Klartext, was fehlt (eigene Identität
+bzw. die offenen Leitungen mit Grund), bevor Code oder Passwort eingegeben werden. Stimmt eine ungeklärte Leitung mit
+gültigen Angaben zu, zählt das nicht (403, ohne den Code zu verraten, erst nach bestandener Prüfung). Ohne weitere Leitung
+bleibt die Einpersonenausnahme mit Grund am Vorgang, unabhängig von der Klärung.
+*Betreiberkonsole* („Selbststarts“, Karte „Identitätsklärung der Leitungen“; `GET /api/identitaetsklaerungen`,
+`POST /api/identitaetsklaerung {mandantId, person, aktion: "bestaetigen"|"zuruecknehmen", art, zweifaktor}`): nur Betreiber
+mit eingerichtetem zweitem Faktor, frisch angemeldet, frischer Code je Schritt. Je Betrieb erscheinen alle aktiven
+Leitungspersonen mit Zugang, offen ab dem ersten Zugang (Einrichtung des Betriebs, neue Leitung). Art des Nachweises aus
+fester Auswahl (Ausweis vor Ort, Ausweis im Videogespräch ohne Aufzeichnung, persönlich bekannt, Vertretung laut Vertrag
+oder Register mit Rückruf); gespeichert werden nur Art, Datum, Kürzel des Betreiberzugangs und Prüfwerte (Name, Zugänge) —
+keine Kopie, kein Freitext, keine Ausweisnummer. Der Vermerk liegt nicht im Bestand: `PUT /api/bestand`, Import,
+Rücksicherung des Bestands und die Kopie eines Betriebs setzen oder übertragen ihn nicht. Trägt eine zweite Leitung
+denselben Namen, zeigt die Konsole einen Hinweis.
+*Verfall:* Name (Vor- oder Nachname) geändert; neuer Zugang der Person (Code, Konto oder Kontoeinladung — er könnte von
+jemand anderem eingelöst sein; technische Umschlüsselung zählt nicht); Zurücknahme durch den Betreiber bei begründetem
+Zweifel. Personalnummer ändern oder entfernen, Rolle, Sperren eines Zugangs: kein Verfall. *Leitung:* Die Zugangsliste
+zeigt je Leitungsperson „Identität vom Betreiber bestätigt“ oder „Identität offen: Grund“ und darüber die offenen Klärungen.
+*Ab Auslieferung für bestehende Betriebe:* Es gibt noch keine Bestätigung; bis der Betreiber klärt, scheitert jede
+Neueinladung, die eine Zustimmung braucht, mit dem Klartext oben. Betriebe ohne weitere Leitung und alle anderen Wege sind
+nicht betroffen. Deshalb nach der Auslieferung alle offenen Klärungen der Konsole abarbeiten. Notweg wie bisher
+`CENTRIC_ZUGANG_ZWEITE_LEITUNG=aus`.
+
 ### Anmeldesperre (SI-P7)
 
 Die Anmeldung mit Zugangscode zählt Fehlversuche je Herkunft: acht in fünf Minuten, dann Sperre (verdoppelt sich je Wiederholung bis zwei

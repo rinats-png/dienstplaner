@@ -19,6 +19,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
+import { alleKlaeren } from "./identitaet-alle-klaeren.mjs";
 
 vi.setConfig({ testTimeout: 60000, hookTimeout: 120000 });
 
@@ -32,6 +33,8 @@ const weiter = (s = 30) => { jetzt += s * 1000; vi.setSystemTime(jetzt); };
 const totp = (b32) => hotp(base32Dekodieren(b32), schrittZu(jetzt));
 
 const anfrage = async (handler, pfad, rumpf, token) => {
+  /* Variante A: Identitäten geklärt wie durch den Betreiber (Prüfhilfe); die Klärung prüft identitaetsklaerung.test.js. */
+  if (pfad === "/api/einladung") await alleKlaeren(RAUM);
   nr += 1;
   const kopf = { host: WIRT, origin: `http://${WIRT}`, "content-type": "application/json",
     "x-forwarded-for": `10.68.${Math.floor(nr / 250) % 250}.${nr % 250}` };
@@ -168,7 +171,7 @@ describe("1. Inhalt für die Leitung (m1)", () => {
     expect(r.zugaenge.filter((z) => z.art === "code" && z.person && z.person.id === "a")).toHaveLength(1);
     /* Erlaubte Felder, sonst nichts. */
     const ERLAUBT = new Set(["art", "stand", "rolle", "person", "seit", "bis", "gesperrtAm", "selbstGesperrt",
-      "entzogen", "ohneZweiteZustimmung"]);
+      "entzogen", "ohneZweiteZustimmung", "identitaet"]);
     for (const z of r.zugaenge) for (const f of Object.keys(z)) expect(ERLAUBT.has(f), f).toBe(true);
   });
 

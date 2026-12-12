@@ -345,6 +345,30 @@ export function Einladungen({ sitz, api = SP }) {
 export const ZUGANG_ART = { code: "Zugangscode", konto: "E-Mail-Konto", einladung: "Einladung" };
 export const ZUGANG_STAND = { aktiv: "aktiv", gesperrt: "gesperrt", ausstehend: "ausstehend" };
 
+/** Variante A (Nachtrag 12.12.2026): Stand der Identitätsklärung einer Leitungsperson, wie der Server ihn liefert. */
+export function identitaetText(i) {
+  if (!i) return "";
+  if (i.stand === "geklaert") return `Identität vom Betreiber bestätigt${i.am ? ` (${bisText(Date.parse(i.am))})` : ""}`;
+  return `Identität offen: ${i.grund || "noch nicht vom Betreiber bestätigt."}`;
+}
+
+/** Offene Klärungen der Leitungspersonen — was fehlt, damit eine zweite Zustimmung zählt. */
+export function OffeneKlaerungen({ klaerungen }) {
+  const offen = Array.isArray(klaerungen) ? klaerungen.filter((k) => k && k.stand !== "geklaert") : [];
+  if (!Array.isArray(klaerungen)) return null;
+  if (!offen.length)
+    return <p className="leise" data-klaerungen-offen="0">Die Identität aller Leitungspersonen mit Zugang ist vom Betreiber bestätigt.</p>;
+  return (
+    <div role="note" data-klaerungen-offen={offen.length} style={{ marginTop: 10, fontSize: 13, maxWidth: "70ch" }}>
+      <p className="leise">Offene Identitätsklärung: Eine Zustimmung einer weiteren Leitung (neuer Zugang für eine Person
+        mit früherem zweitem Faktor) zählt nur zwischen Leitungspersonen, deren Identität der Betreiber bestätigt hat.
+        Personalnummern klären das nicht. Bitte den Betreiber um die Klärung — am besten jetzt, nicht erst im Eilfall.</p>
+      <ul>
+        {offen.map((k) => <li key={k.person.id}>{k.person.name}: {k.grund}</li>)}
+      </ul>
+    </div>);
+}
+
 /** Die Zeilen der Zugangsliste — reine Anzeige der Serverantwort. */
 export function ZugangslisteTabelle({ zugaenge }) {
   if (!Array.isArray(zugaenge) || !zugaenge.length)
@@ -365,7 +389,10 @@ export function ZugangslisteTabelle({ zugaenge }) {
               {z.art === "einladung" && z.bis ? ` · gültig bis ${bisText(z.bis)}` : ""}
               {z.ohneZweiteZustimmung && (
                 <div data-ohne-zweite-zustimmung="" style={{ fontSize: 12, color: C.dim, maxWidth: "28ch", overflowWrap: "anywhere" }}>
-                  Ohne zweite Zustimmung: {z.ohneZweiteZustimmung.grund}</div>)}</td>
+                  Ohne zweite Zustimmung: {z.ohneZweiteZustimmung.grund}</div>)}
+              {z.identitaet && (
+                <div data-identitaet={z.identitaet.stand} style={{ fontSize: 12, color: C.dim, maxWidth: "28ch", overflowWrap: "anywhere" }}>
+                  {identitaetText(z.identitaet)}</div>)}</td>
             <td>{z.seit ? bisText(Date.parse(z.seit)) : ""}</td>
           </tr>))}
       </tbody>
@@ -389,6 +416,7 @@ export function Zugangsliste({ api = SP }) {
         Anmeldedaten stehen hier nie.</p>
       <Btn size="sm" onClick={laden} data-zugangsliste-laden="">Aktualisieren</Btn>
       {fehler && <div role="alert" style={{ marginTop: 10, fontSize: 13, color: C.danger }}>{fehler}</div>}
+      {daten && <OffeneKlaerungen klaerungen={daten.klaerungen} />}
       {daten && <ZugangslisteTabelle zugaenge={daten.zugaenge} />}
       {daten && daten.gekuerzt && <p className="leise">Die Liste ist gekürzt.</p>}
     </Card>);

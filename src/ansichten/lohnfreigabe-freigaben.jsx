@@ -14,6 +14,8 @@
    W215 (N-07): Am Ende der Datei zwei weitere dunkle Karten derselben Betreiberkonsole (Selbststarts): Vertragsdaten je Kundenbetrieb
    (CENTRIC_VERTRAGSDATEN) und Aufbewahrungsregister (CENTRIC_REGELREGISTER_SCHREIBEN); ohne Schalter 404, dann keine Karte. Das
    Vertragsende löst keine Löschung aus (S-9 rechtlich offen); das Register wirkt nicht auf den Löschlauf und legt keine Frist fest.
+
+   Variante A (Entscheidung 12.12.2026 19:00 Nr. 6, Nachtrag): Am Ende die Karte „Identitätsklärung der Leitungen“ (ohne Schalter).
    ========================================================================== */
 import { useState, useEffect } from "react";
 import * as SP from "../speicher.js";
@@ -346,6 +348,98 @@ export function RegelregisterKarte({ vorgabe, vorschauVorgabe, antragVorgabe, fe
               {historie.map((e) => <li key={e.nr}>{e.am}: {e.regel}, Fassung {e.version}, {e.status}, gültig ab {e.gueltigAb}</li>)}
             </ol>)}
         </section>
+      </div>
+    </Card>);
+}
+
+/* --------------------------------------------------------------------------
+   IDENTITÄTSKLÄRUNG DER LEITUNGEN (Entscheidung 12.12.2026 19:00 Nr. 6, Nachtrag: Variante A) — ohne Schalter.
+   Je Betrieb die aktiven Leitungspersonen mit Zugang: geklärt (Art, Datum) oder offen mit Grund (nie bestätigt, Name
+   geändert, neuer Zugang, zurückgenommen). Bestätigen mit einer Art aus der festen Auswahl und frischem Code; kein Freitext,
+   kein Dokument, keine Ausweisdaten. Zurücknehmen ebenso mit frischem Code. Der Server prüft alles (daten.mjs).
+   -------------------------------------------------------------------------- */
+/** @param {{ vorgabe?: any, api?: any }} p Vorgabe nur für die Prüfung (serverseitiges Rendern) */
+export function Identitaetsklaerung({ vorgabe, api = SP } = {}) {
+  const [daten, setDaten] = useState(vorgabe === undefined ? undefined : vorgabe);
+  const [code, setCode] = useState("");
+  const [art, setArt] = useState({});
+  const [fehler, setFehler] = useState(null);
+  const [hinweis, setHinweis] = useState(null);
+  const [laeuft, setLaeuft] = useState(false);
+
+  const laden = async () => {
+    try { setDaten(await api.identitaetsklaerungen()); }
+    catch (e) { setFehler(e.message); setDaten({ betriebe: [], arten: {} }); }
+  };
+  useEffect(() => { if (vorgabe === undefined) laden(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (daten === null || daten === undefined) return null;
+  const betriebe = Array.isArray(daten.betriebe) ? daten.betriebe : [];
+  const arten = daten.arten && typeof daten.arten === "object" ? daten.arten : {};
+  const offenGesamt = betriebe.reduce((n, b) => n + (Number(b.offen) || 0), 0);
+
+  const senden = async (b, l, aktion) => {
+    const c = code.trim();
+    setFehler(null); setHinweis(null);
+    if (!c) { setFehler("Bitte zuerst den aktuellen Code aus der Authenticator-App eingeben."); return; }
+    const gewaehlt = art[`${b.mandantId}:${l.person}`] || "";
+    if (aktion === "bestaetigen" && !gewaehlt) { setFehler("Bitte die Art des Nachweises wählen."); return; }
+    setLaeuft(true);
+    try {
+      await api.identitaetKlaeren({ mandantId: b.mandantId, person: l.person, aktion, zweifaktor: c,
+        ...(aktion === "bestaetigen" ? { art: gewaehlt } : {}) });
+      setHinweis(aktion === "bestaetigen" ? `Identität von ${l.name} bestätigt.` : `Bestätigung für ${l.name} zurückgenommen.`);
+      await laden();
+    } catch (e) { setFehler(e.message); } finally { setCode(""); setLaeuft(false); }
+  };
+
+  return (
+    <Card style={{ marginBottom: 20 }} data-identitaetsklaerung="">
+      <CardHead right={<Pill size="sm" tone={offenGesamt ? "warn" : undefined}>{offenGesamt} offen</Pill>}>
+        Identitätsklärung der Leitungen</CardHead>
+      <div style={{ padding: "0 var(--pad-x) 18px", display: "grid", gap: 14 }}>
+        <div style={{ fontSize: 13, color: C.dim, lineHeight: 1.55 }}>
+          Eine Zustimmung einer weiteren Leitung zählt nur zwischen Leitungspersonen, deren Identität hier bestätigt ist.
+          Offen wird eine Klärung bei einer neuen Leitung, einem neuen Zugang oder einem geänderten Namen — die
+          Personalnummer spielt keine Rolle. Gespeichert werden nur die Art des Nachweises, das Datum und wer bestätigt hat;
+          keine Kopie, keine Ausweisnummer.
+        </div>
+        <Field label="Code aus der Authenticator-App (zweiter Faktor)" hint="Für jedes Bestätigen und Zurücknehmen ein neuer Code.">
+          <Inp {...CODEFELD} value={code} maxLength={16} onChange={(e) => setCode(e.target.value)} placeholder="6-stelliger Code"
+            style={{ maxWidth: 220 }} /></Field>
+        {fehler && <div role="alert" style={{ padding: "13px 16px", borderRadius: "var(--v4-r-mittel)", background: C.dangerLight,
+          color: C.danger, fontSize: 13.5, lineHeight: 1.5 }}>{fehler}</div>}
+        {hinweis && <div role="status" style={{ fontSize: 14 }}>{hinweis}</div>}
+        {betriebe.every((b) => !b.leitungen || !b.leitungen.length) ? (
+          <Leer titel="Keine Leitung mit Zugang" text="Sobald eine Leitung einen Zugang hat, erscheint sie hier zur Klärung." />
+        ) : betriebe.filter((b) => b.leitungen && b.leitungen.length).map((b) => (
+          <section key={b.mandantId} aria-label={`Betrieb ${b.betrieb || b.mandantId}`} style={{ display: "grid", gap: 8 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <span style={{ fontSize: 14, fontWeight: 550 }}>{b.betrieb || b.mandantId}</span>
+              <Pill size="sm" tone={b.offen ? "warn" : undefined}>{b.offen} offen</Pill>
+            </div>
+            <ul aria-label={`Leitungen ${b.betrieb || b.mandantId}`} style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 }}>
+              {b.leitungen.map((l) => (
+                <li key={l.person} data-stand={l.stand} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap",
+                  padding: "10px 0", borderTop: `1px solid ${C.lineSoft}` }}>
+                  <span style={{ fontSize: 14, fontWeight: 550 }}>{l.name}</span>
+                  <Pill size="sm" tone={l.stand === "geklaert" ? undefined : "warn"}>{l.stand === "geklaert" ? "geklärt" : "offen"}</Pill>
+                  <span style={{ fontSize: 13, color: C.dim }}>
+                    {l.stand === "geklaert" ? `${arten[l.art] || l.art} · ${String(l.am || "").slice(0, 10)}` : l.grund}
+                    {l.gleicherName ? " · Achtung: gleicher Name wie eine weitere Leitung dieses Betriebs" : ""}</span>
+                  <span style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    {l.stand !== "geklaert" && <Sel value={art[`${b.mandantId}:${l.person}`] || ""} aria-label={`Nachweis für ${l.name}`}
+                      onChange={(e) => setArt({ ...art, [`${b.mandantId}:${l.person}`]: e.target.value })}>
+                      <option value="">Art des Nachweises …</option>
+                      {Object.entries(arten).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+                    </Sel>}
+                    {l.stand !== "geklaert" && <Btn size="sm" disabled={laeuft} onClick={() => senden(b, l, "bestaetigen")}
+                      aria-label={`Identität von ${l.name} bestätigen`}>Bestätigen</Btn>}
+                    {l.stand === "geklaert" && <Btn size="sm" kind="quiet" disabled={laeuft} onClick={() => senden(b, l, "zuruecknehmen")}
+                      aria-label={`Bestätigung für ${l.name} zurücknehmen`}>Zurücknehmen</Btn>}
+                  </span>
+                </li>))}
+            </ul>
+          </section>))}
       </div>
     </Card>);
 }
