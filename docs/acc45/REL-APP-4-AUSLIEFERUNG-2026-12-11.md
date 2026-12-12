@@ -322,3 +322,14 @@ Inhalt: Ersatzsuche, Lückenursache, Planer und „Monat füllen“ berücksicht
 
 Sicherung vor dem Wechsel: Snapshot `3485898e…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
 Inhalt: Stempel aus einem zweiten Reiter wird nachgeladen; Nachtstunden beim geteilten Dienst an Zeitumstellungstagen; Import/Export mit Excel- und LibreOffice-Dateien; Ruhezeit in der Einsatzübersicht bei geteilten Tagen; überlappende Urlaube kosten jeden Tag nur einmal.
+
+## REL-APP-4ab – Auslieferung 12.12.2026 11:36 UTC
+| Feld | Wert |
+|---|---|
+| Commit | `35d1d176419b3f9e6a2403ca8a66aed2387e415c` |
+| Image-ID (Digest) | `sha256:c6e2506447db2bf5422713e994b40c69aea627daf197afd0c4cfea995113cbcd` |
+| Skript sha256 | `6ef1fe2729990a39f76a844d7d3b126c04221256813489f699337c7b11b923a7` |
+| Rückweg | `centric-dp:36ce613a` (`sha256:ec4dabe9…`), Rückwegsatz `.vor-20261212T113604Z` |
+
+Sicherung vor dem Wechsel: Snapshot `ccfc9038…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Offene Apps behalten beim Update den Offline-Plan und bleiben während des Wechsels nutzbar; Import, „Jetzt sichern“ und Branchenmodul-Masken unter Störungen; Ruhezeit über bestätigte „wie geplant“-Tage in der Einsatzübersicht.
