@@ -63,6 +63,10 @@ export const zeitmodellZwei = () => process.env.CENTRIC_ZEITMODELL === "2";
    RELEASE-UNFERTIG.json (zeit-plausibilitaet), insbesondere Beteiligung der Vertretung (§ 87 Abs. 1 Nr. 6 BetrVG). */
 export const zeitPlausibilitaetAn = () => process.env.CENTRIC_ZEIT_PLAUSIBILITAET === "true";
 
+/* WP-I4: Plan-Probelauf einer internen Vorgabe (POST /api/vorgaben-probelauf, lib/vorgaben-probelauf.mjs), nur genau `true`
+   (Vorgabe AUS: den Weg gibt es nicht). Nur Leitung (org.edit), nur lesen, deterministisch, kein Modell. */
+export const vorgabenProbelaufAn = () => process.env.CENTRIC_VORGABEN_PROBELAUF === "true";
+
 /* --------------------------------------------------------------------------
    EINLADUNG: NACHWEISVERSUCHE OHNE INSTALLATIONSWEITE GESAMTGRENZE (ABN-A2-Folge, Rest R-A2-1R) — Vorgabe AUS
 

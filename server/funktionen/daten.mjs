@@ -54,7 +54,7 @@ import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten,
 import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, bestandStromAn, bestandFensterAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
-  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, brZustaendigkeitVorbereitungAn, regelregisterSchreibenAn, klaerungsberichtAn, vertragsdatenAn, zeitmodellZwei, zeitPlausibilitaetAn } from "../lib/schalter.mjs";
+  modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, brZustaendigkeitVorbereitungAn, regelregisterSchreibenAn, klaerungsberichtAn, vertragsdatenAn, zeitmodellZwei, zeitPlausibilitaetAn, vorgabenProbelaufAn } from "../lib/schalter.mjs";
 import { antragPruefen, auswirkungsvorschau, aenderungAnwenden, registerAnsicht, KARENZ_TAGE, LOESCHWIRKUNG_FREIGEGEBEN } from "../lib/regelregister.mjs";
 import { registerLesen, registerSchreiben } from "../lib/regelregister-ablage.mjs";
 import { vertragAnlegen, statusWechseln, folge as vertragFolge } from "../lib/vertragsstatus.mjs";
@@ -140,6 +140,7 @@ import { zweitesPaar, zweitesPaarFehltPruefer, zweitesPaarGrenze, erfassungZweit
 import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar, ARCHIV_ENTFERNEN_FREIGEGEBEN, ARCHIV_ENTFERNEN_GESPERRT,
   bereichsArchivBeantragen, bereichsArchivBestaetigen, bereichsArchivZurueckziehen, ARCHIV_VIER_AUGEN_PFLICHT } from "../lib/modul-bereichsplan.mjs";
 import { planerAktion, planerAktionErlaubt, rueckgaengigListeAusgeben } from "../lib/planer-aktion.mjs";
+import { probelaufAusgeben } from "../lib/auswertung-aktion.mjs";
 import { ENTWURFSMODELL_AN } from "../lib/entwurfsmodell.mjs";
 import { veroeffentlichenAktion } from "../lib/plan-veroeffentlichen.mjs";
 import { entwurfSchreibenAktion, direkteAenderungGesperrt, nachtragVermerken } from "../lib/plan-entwurf.mjs";
@@ -5630,6 +5631,17 @@ async function behandeln(req, context, ctx) {
       const eL = await rueckgaengigListeAusgeben({ store, sitzung: s, rumpf, jetzt: new Date() });
       await protokoll("lesen", kL, eL.ausgang, eL.spur, wer);
       return antwort(eL.daten, eL.status);
+    }
+
+    /* ------ Plan-Probelauf einer internen Vorgabe (WP-I4, nur lesen) ------
+       Ohne CENTRIC_VORGABEN_PROBELAUF gibt es den Pfad nicht. Rechte und Rumpf in server/lib/auswertung-aktion.mjs. */
+    if (vorgabenProbelaufAn() && pfad === "vorgaben-probelauf" && req.method === "POST") {
+      const kP = kennung(req, s);
+      const bP = await bremse("lesen", kP);
+      if (!bP.frei) return zuVielAntwort(bP.wartet);
+      const eP = await probelaufAusgeben({ store, sitzung: s, rumpf, jetzt: new Date() });
+      await protokoll("lesen", kP, eP.ausgang, `Vorgaben-Probelauf · Rolle ${s.rolle}`, wer);
+      return antwort(eP.daten, eP.status);
     }
 
     /* ------------------------------ Abmelden ------------------------- */
