@@ -24,6 +24,8 @@ werkzeug/*
 !werkzeug/alarm-probe.mjs
 # Der Bau setzt die Fassung des Dienstarbeiters (vite.config.js, WP-37).
 !werkzeug/sw-fassung.mjs
+# Der Bau legt die .br-Dateien an (vite.config.js).
+!werkzeug/br-vorkomprimieren.mjs
 pruefungen
 # WP-I7/WP-I8-Abnahme: Playwright-Suite samt Testumgebung des Planers (e2e/planer-testumgebung.mjs) nie im Bau-Kontext.
 e2e
