@@ -7,7 +7,7 @@
    - Ist-Erfassung bleibt möglich.
    ========================================================================== */
 import { describe, it, expect } from "vitest";
-import { ABS2_FELD, ABS2_REGEL, abs2Hinterlegung, abs2InFrist, abs2Fristende, abs2Zuordnung, abs2Zustand, abs2Lage, istAbs2Verkuerzung }
+import { ABS2_FELD, ABS2_REGEL, ABS2_ENTFAELLT_REGEL as REGEL, abs2Hinterlegung, abs2InFrist, abs2Fristende, abs2Zuordnung, abs2Zustand, abs2Lage, istAbs2Verkuerzung }
   from "../server/lib/ruhezeit-ausnahme.mjs";
 import { ruhezeitUnterschreitungen, ruhezeitVermerk } from "../server/lib/ruhezeit-freigabe.mjs";
 import { einteilungsBefunde } from "../server/lib/fachpruefung.mjs";
@@ -239,5 +239,58 @@ describe("Jugendliche und Mutterschutz: keine Verkürzung nach § 5 Abs. 2 ArbZG
     const m = mit({ mutterschutz: true });
     Object.assign(m.abweichungen, { "p1|2027-02-09": "f" });
     expect(ruhezeitUnterschreitungen(m, "2027-02", { heute: "2027-02-01" })).toMatchObject({ unterschreitungen: 1, ausnahmenAbs2: 0 });
+  });
+});
+
+/* Entscheidung 12.12.2026: Nimmt eine spätere Einteilung einer Verkürzung ihren eingeplanten Ausgleich, wird das beim
+   Einplanen benannt — Bestätigung wie sonst, keine Sperre, der Server maßgeblich. */
+describe("entfallender Ausgleich", () => {
+  const art = (id, start, ende) => ({ id, name: id, kurz: id, start, ende, pause: 0 });
+  /* 08. Spät → 09. Lang: 10,5 h (Verkürzung). Ausgleich: die freie Zeit vom 09. bis 11. Mitte 08:30–20:00 am 10. lässt
+     davor und danach je 11,5 h — nicht verkürzt, aber auch kein Ausgleich. */
+  const ARTEN = [art("s", "13:00", "21:00"), art("l", "07:30", "21:00"), art("f", "07:30", "13:30"), art("m", "08:30", "20:00"),
+    art("k", "10:00", "14:00")];
+  const da = (id) => ARTEN.find((x) => x.id === id);
+  const PLAN = { "p1|2027-02-08": "s", "p1|2027-02-09": "l", "p1|2027-02-11": "f" };
+  const betrieb = (abw = PLAN, einst = { [ABS2_FELD]: H }) => ({ id: "m1", personen: [p], einheiten: [{ id: "e1", name: "E" }],
+    dienstarten: ARTEN, abwesenheiten: [], qualifikationen: [], anfragen: [], einstellungen: { maxFolge: 6, ...einst }, erfassung: {},
+    abweichungen: abw, freigaben: {} });
+  const befunde = (m, id, d) => einteilungsBefunde(m, p, da(id), d, { heute: "2027-02-01",
+    dienstAm: (_, t) => m.abweichungen[`p1|${t}`] || null, alleinOhnePartner: () => false }).filter((b) => b.regel === REGEL);
+  const mit = (m, tag, id) => ({ ...m, abweichungen: { ...m.abweichungen, [`p1|${tag}`]: id } });
+
+  describe("Einteilung auf den Ruheraum eines eingeplanten Ausgleichs", () => {
+    it("nennt den entfallenden Ausgleich und die Verkürzung; Achtung mit Bestätigung, keine Sperre", () => {
+      const b = befunde(betrieb(), "m", "2027-02-10");
+      expect(b).toHaveLength(1);
+      expect(b[0].text).toMatch(/Ruhe bis 11\.02\..*am 09\.02\..*Ausgleich offen, Frist bis 09\.03\./);
+      expect(b[0].stufe).toBe("achtung");
+      expect(sperrtBefund(REGEL)).toBe(false);
+      expect(serverSetztDurch(REGEL)).toBe(true);
+      expect(hindertVorschlag(b[0])).toBe(true);
+    });
+    it("kein Befund, wenn ein Ausgleich bleibt, ohne Hinterlegung oder wenn er schon fehlte", () => {
+      expect(befunde(betrieb(), "k", "2027-02-10")).toEqual([]);                                        // 13 h davor
+      expect(befunde(betrieb({ ...PLAN, "p1|2027-02-20": "f" }), "m", "2027-02-10")).toEqual([]);       // anderer Ausgleich
+      expect(befunde(betrieb(PLAN, {}), "m", "2027-02-10")).toEqual([]);
+      expect(befunde(betrieb(mit(betrieb(), "2027-02-10", "m").abweichungen), "m", "2027-02-10")).toEqual([]);   // schon eingeplant
+    });
+    it("Server: Bestätigung verlangt, mit benanntem Ausgleich; mit Bestätigung gespeichert", () => {
+      const alt = betrieb(), neu = mit(alt, "2027-02-10", "m");
+      const r = fachpruefungUebermittlung(alt, neu, "2027-02-01");
+      expect(r && r.sperre).toBeFalsy();
+      expect(r.warnungen.map((w) => [w.datum, w.befunde.map((b) => b.regel)])).toEqual([["2027-02-10", [REGEL]]]);
+      expect(r.warnungen[0].befunde[0].text).toMatch(/Ruhe bis 11\.02\./);
+      const best = { id: "b1", personId: "p1", datum: "2027-02-10", befunde: [{ regel: REGEL }] };
+      expect(fachpruefungUebermittlung(alt, { ...neu, bestaetigungen: [best] }, "2027-02-01")).toBeNull();
+    });
+    it("Server: nur an der verursachenden Einteilung, nicht an unbeteiligten desselben Speicherns", () => {
+      const alt = betrieb(), neu = mit(mit(alt, "2027-02-10", "m"), "2027-03-25", "f");
+      expect(fachpruefungUebermittlung(alt, neu, "2027-02-01").warnungen.map((w) => w.datum)).toEqual(["2027-02-10"]);
+    });
+    it("Ist-Erfassung bleibt unberührt", () => {
+      const alt = mit(betrieb(), "2027-02-10", "m");
+      expect(fachpruefungUebermittlung(alt, { ...alt, erfassung: { "p1|2027-02-10": { start: "08:30", ende: "20:00", pause: 0 } } }, "2027-02-01")).toBeNull();
+    });
   });
 });

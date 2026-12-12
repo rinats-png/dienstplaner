@@ -253,7 +253,7 @@ export const HANDBUCH = [
           "Prüfung und Planfreigabe zeigen je Verkürzung den Ausgleich: erfüllt (die Ausgleichsruhe liegt vor heute), geplant (nur im Plan), offen (noch keiner, Frist läuft) oder versäumt (Frist vorbei). Offene und versäumte zählen an der Freigabe als Ruhezeit unter elf Stunden.",
           "Die Selbstplanung, Ersatzsuche und Planungsvorschläge nutzen die Ausnahme nicht.",
         ],
-        pruefen: "Nach einer Planänderung die Prüfung ansehen: Fällt ein eingeplanter Ausgleich weg, steht die Verkürzung dort wieder rot als „Ausgleich offen“.",
+        pruefen: "Nimmt eine Einteilung einer früheren Verkürzung den Ausgleich, nennt der Warndialog beide Tage, und du bestätigst. Nach anderen Planänderungen die Prüfung ansehen: Fällt ein eingeplanter Ausgleich weg, steht die Verkürzung dort wieder rot als „Ausgleich offen“.",
         merke: "Grundlage ist der Plan, nicht die erfasste Ist-Zeit. Freigegebene Monate behalten ihren Vermerk; die Ist-Erfassung bleibt immer möglich.",
       },
       {

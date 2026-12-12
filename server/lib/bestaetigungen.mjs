@@ -69,6 +69,7 @@ export const BEFUND_KATALOG = Object.freeze({
      Stunde, Ausgleich erfüllt oder eingeplant (ruhezeit-ausnahme.mjs) — keine Sperre, aber Bestätigung der Planung; der
      Server setzt sie durch. Selbstplanung sperrt weiter (selbstplanung-sperre.mjs), Vorschläge nutzen sie nicht. */
   ruhezeitAbs2: { text: "Ruhezeit nach § 5 Abs. 2 ArbZG verkürzt (Ausgleich erfüllt oder geplant)", quelle: "§ 5 Abs. 2 ArbZG", stufe: "achtung", sperrt: false },
+  ruhezeitAbs2Ausgleich: { text: "Eingeplanter Ausgleich nach § 5 Abs. 2 ArbZG entfällt (verkürzte Ruhezeit ohne Ausgleich)", quelle: "§ 5 Abs. 2 ArbZG", stufe: "achtung", sperrt: false },
   ruhezeitGeteilt: { text: "Ruhezeit nach geteiltem Dienst unter 11 Stunden", quelle: "§ 5 ArbZG", stufe: "recht", sperrt: false },
   ruhezeitGeteiltBetrieb: { text: "Ruhezeit nach geteiltem Dienst unter der Vorgabe von Tarif oder Betrieb", quelle: "Tarif oder Betrieb", stufe: "achtung", sperrt: false },
   qualifikationBetrieblich: { text: "betrieblich verbindliche Qualifikation fehlt", quelle: "Vorgabe des Betriebs", stufe: "achtung", sperrt: false },
@@ -95,7 +96,7 @@ export const BEFUND_KATALOG = Object.freeze({
     ohne Einstellung „mehrschichtig" — Achtung, bestätigungspflichtig. */
 export const SERVER_REGELN = Object.freeze(["bestand", "schutz", "schutzWeich", "keineNacht", "keinAlleindienst", "maxDiensteWoche",
   "qualifikationGesetzlich", "qualifikationBetrieblich", "bewachungNachweis", "kompetenz", "ruhezeitGesetz", "ruhezeitBetrieb",
-  "ruhezeitAbs2", "untergrenze"]);                                                            // lange Dienste: nur ein Hinweis (Nutzerentscheidung)
+  "ruhezeitAbs2", "ruhezeitAbs2Ausgleich", "untergrenze"]);                                                            // lange Dienste: nur ein Hinweis (Nutzerentscheidung)
 /** Setzt der Server diesen Befund durch (sperrend oder nur mit Bestätigung)? Wie `zaehlt` in schutzdurchsetzung.mjs. */
 export const serverSetztDurch = (regel) => SERVER_REGELN.includes(regel)
   && (sperrtBefund(regel) || ["recht", "achtung"].includes(BEFUND_KATALOG[regel].stufe));
