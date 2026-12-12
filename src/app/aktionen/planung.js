@@ -217,7 +217,7 @@ export function aktionenPlanung(k) {
       kalenderEinrichten: async () => {
         const mm = ref.current.mandanten.find((x) => x.id === (ref.current.session || {}).mandantId);
         const pid = (ref.current.session || {}).personId;
-        if (!mm || !pid) return;
+        if (!mm || !pid) return false;
         const pp = mm.personen.find((x) => x.id === pid);
         try {
           const d = await SP.kalenderEinrichten(pid, pp && pp.kalenderGeheim);
@@ -226,21 +226,24 @@ export function aktionenPlanung(k) {
           mUpd((m) => ({ ...m, personen: m.personen.map((x) => x.id === pid
             ? { ...x, kalenderVerweis: d.verweis, kalenderGeheim: d.geheim,
                 kalenderStand: new Date().toISOString() } : x) }), null);
-        } catch (e) { melde(e.message); }
+          return true;                  // Erfolg meldet die Ansicht nur dann
+        } catch (e) { melde(e.message); return false; }
       },
       kalenderLoeschen: async () => {
         const pid = (ref.current.session || {}).personId;
         const mm = ref.current.mandanten.find((x) => x.id === (ref.current.session || {}).mandantId);
         const pp = mm && mm.personen.find((x) => x.id === pid);
+        /* Ohne Bestätigung des Servers bleibt der Verweis gültig — dann bleibt er sichtbar, „Entfernen“ lässt sich wiederholen. */
         try { if (pp && pp.kalenderGeheim) await SP.kalenderLoeschen(pp.kalenderGeheim); }
-        catch (e) { /* auch bei Fehler lokal entfernen */ }
+        catch (e) { melde("Der Kalender ist noch nicht abgeschaltet, der Verweis bleibt gültig. Bitte erneut versuchen."); return false; }
         mUpd((m) => ({ ...m, personen: m.personen.map((x) => x.id === pid
           ? { ...x, kalenderVerweis: null, kalenderGeheim: null } : x) }), null);
+        return true;
       },
       setzeWeckzeit: (teil) => mUpd((m) => ({ ...m, personen: m.personen.map((x) =>
         x.id === sitz.person.id
           ? { ...x, weckzeit: { ...WECK_STD, ...(x.weckzeit || {}), ...teil } } : x) }), null),
-      verfuegbarkeitTeilen: (tage) => {
+      verfuegbarkeitTeilen: async (tage) => {
         const mm = ref.current.mandanten.find((x) => x.id === (ref.current.session || {}).mandantId);
         const pid = (ref.current.session || {}).personId;
         if (!mm || !pid) return;
@@ -248,7 +251,13 @@ export function aktionenPlanung(k) {
         const zeilen = bild.map((t) => `${fKurz(t.datum)}  ${t.frei ? "frei" : t.lage}`);
         const text = ["Wann ich Zeit habe:", "", ...zeilen, "",
           "Erstellt mit CENTRIC · zeigt nur frei oder belegt"].join("\n");
-        try { navigator.clipboard.writeText(text); } catch { /* egal */ }
+        try {
+          await navigator.clipboard.writeText(text);
+          melde("Übersicht in die Zwischenablage kopiert.");
+        } catch {
+          k.setAusgabe({ titel: "Verfügbarkeit", inhalt: text });
+          melde("Kopieren nicht möglich — die Übersicht steht im Fenster.");
+        }
       },
 
       /* --- Betreiber: Mandanten --- */

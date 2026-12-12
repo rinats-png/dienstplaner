@@ -219,12 +219,12 @@ export function Einstellungen({ sitz, akt, gehZu }) {
               : "Abonniere deinen Plan in Apple, Google oder Outlook. Er aktualisiert sich dann von selbst — du musst nichts abtippen."}>
             <div style={{ display: "flex", gap: 9 }}>
               {p.kalenderVerweis && (
-                <Btn size="sm" onClick={() => {
-                  try { navigator.clipboard.writeText(p.kalenderVerweis); melde("Verweis kopiert."); }
+                <Btn size="sm" onClick={async () => {
+                  try { await navigator.clipboard.writeText(p.kalenderVerweis); melde("Verweis kopiert."); }
                   catch { melde("Kopieren nicht möglich."); }
                 }}>Verweis kopieren</Btn>)}
               <Btn size="sm" kind={p.kalenderVerweis ? undefined : "primary"}
-                onClick={async () => { await akt.kalenderEinrichten();
+                onClick={async () => { if (await akt.kalenderEinrichten() !== false)
                   melde(p.kalenderVerweis ? "Neuer Verweis erzeugt." : "Kalender eingerichtet."); }}>
                 {p.kalenderVerweis ? "Neu erzeugen" : "Einrichten"}</Btn>
             </div>
@@ -242,7 +242,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
             </Zeile>
             <Zeile titel="Abschalten"
               text="Der Verweis wird ungültig, abonnierte Kalender leeren sich.">
-              <Btn size="sm" onClick={async () => { await akt.kalenderLoeschen();
+              <Btn size="sm" onClick={async () => { if (await akt.kalenderLoeschen() !== false)
                 melde("Kalender abgeschaltet."); }}>Entfernen</Btn>
             </Zeile>
           </>)}
@@ -288,8 +288,7 @@ export function Einstellungen({ sitz, akt, gehZu }) {
 
           <Zeile titel="Verfügbarkeit teilen"
             text="Zeigt der Familie nur, wann du frei bist — keine Dienstart, kein Ort, kein Betriebsname.">
-            <Btn size="sm" onClick={() => { akt.verfuegbarkeitTeilen(14);
-              melde("Übersicht in die Zwischenablage kopiert."); }}>
+            <Btn size="sm" onClick={() => akt.verfuegbarkeitTeilen(14)}>
               Nächste 14 Tage</Btn>
           </Zeile>
         </Card>)}
