@@ -133,3 +133,14 @@ Inhalt: „abweichend“ am geteilten Dienst erfasst beide Abschnitte (bereits f
 
 Sicherung vor dem Wechsel: Snapshot `5b0633f3…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
 Inhalt: Themenwechsel in „Prüfung“ rund 0,15 s statt mehrerer Sekunden (Prüfergebnisse byte-gleich); geleertes Tagesfeld in den Branchenmodulen reicht kein leeres Datum mehr weiter.
+
+## REL-APP-4k – Auslieferung 12.12.2026 07:38 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `500f4688f2677d8bd70537a7e25bbdd639870824` |
+| Image-ID (Digest) | `sha256:5f5b53b89094c09262b22d71a738353d8fa5a3df88d270910d25b5b1a39dde70` |
+| Skript sha256 | `68a7cd1782a693fe7a65f0e1d129f558ea0204a3e80add9e6f7d0005fe734787` |
+| Rückweg | `centric-dp:43036633` (`sha256:29a97cf0…`), Rückwegsatz `.vor-20261212T073808Z` |
+
+Sicherung vor dem Wechsel: Snapshot `b10a3331…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Leitung und Planung sehen in den Stempelbefunden früher freigegebene Angaben am geteilten Dienst, denen der zweite Abschnitt fehlt, und können sie nachtragen (nur lesende Erkennung, keine Datenänderung ohne Eingabe). Grenze: Auf diesem Nachtragsweg prüft nur die Oberfläche Lage und Pause des zweiten Abschnitts.
