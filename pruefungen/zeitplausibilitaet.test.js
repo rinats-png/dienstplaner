@@ -62,8 +62,12 @@ describe("Plausibilität der Gerätezeit (technisch, nie ablehnend)", () => {
   it("Texte sind neutral", () => {
     for (const t of [PLAUS_TEXT_PERSON, PLAUS_TEXT_OFFLINE, PLAUS_TEXT_LEITUNG]) expect(t).not.toMatch(/Manipulation|Verdacht|Verstoß|Betrug|Fälschung/i);
   });
-  it("noch nicht verdrahtet: kein Schreibweg und keine Oberfläche importiert das Modul", () => {
-    for (const f of ["server/funktionen/daten.mjs", "server/lib/zeitmodell.mjs", "server/lib/zeiterfassung.mjs"])
+  it("verdrahtet nur über den Schalter: nur daten.mjs importiert das Modul, und der Aufruf steht hinter zeitPlausibilitaetAn(); Oberfläche und übrige Schreibwege nicht", () => {
+    for (const f of ["server/lib/zeitmodell.mjs", "server/lib/zeiterfassung.mjs", "src/stempelvorgang.js"])
       expect(readFileSync(new URL(`../${f}`, import.meta.url), "utf8")).not.toContain("zeitplausibilitaet");   // kollision-ok: Modulname
+    const daten = readFileSync(new URL("../server/funktionen/daten.mjs", import.meta.url), "utf8");
+    expect(daten).toContain("zeitplausibilitaet");   // kollision-ok: Modulname
+    expect(daten).toMatch(/if \(zeitPlausibilitaetAn\(\)\) \{\s+plausErg = plausibilitaetFuerStempel\(/);
   });
+});
 });
