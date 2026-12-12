@@ -385,7 +385,9 @@ pruef("Betriebsrat stößt keinen Versand an", sendB.status === 403, `Status ${s
     session: { mandantId: "m1", personId: "p1", rolle: "kunde" },
     mandanten: [{ id: "m1", name: "Scherbentest", einheitLabel: "Wohnbereich",
       einheiten: [{ id: "e1", name: "WB 1" }, { id: "e2", name: "WB 2" }],
-      dienstarten: [{ id: "F", kurz: "F", mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } }, { id: "S", kurz: "S", mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } }],
+      /* Mit Zeiten: Die Selbstplanung (S11) prüft den Eintrag auch auf dem Server und braucht Beginn und Ende. */
+      dienstarten: [{ id: "F", kurz: "F", start: "06:00", ende: "14:00", pause: 30, mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } },
+        { id: "S", kurz: "S", start: "14:00", ende: "22:00", pause: 30, mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } }],
       personen: [
         { id: "p1", nachname: "Kern", rolle: "subplaner",
           zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] },
