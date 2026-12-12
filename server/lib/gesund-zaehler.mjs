@@ -49,5 +49,18 @@ export function zaehlung(jetzt = Date.now(), fensterMs = FENSTER_MS) {
   return aus;
 }
 
+/* ABN-S2 S2-d: Abweisungen der Anmeldung mit Zugangscode durch die GESAMTgrenze (verteilte Flut). Eigene Liste, keine
+   Art in ARTEN — die Prüfung „fehler“ bleibt unverändert. Ausgewertet nur mit CENTRIC_ALARM_ANMELDEBREMSE (gesund.mjs). */
+/** @type {number[]} */
+const flut = [];
+export function anmeldeflutVermerken(jetzt = Date.now()) {
+  flut.push(jetzt);
+  if (flut.length > HOECHSTENS) flut.splice(0, flut.length - HOECHSTENS);
+}
+export function anmeldeflutZahl(jetzt = Date.now(), fensterMs = FENSTER_MS) {
+  while (flut.length && flut[0] <= jetzt - fensterMs) flut.shift();
+  return flut.length;
+}
+
 /** Nur für Prüfungen. */
-export function zaehlungLeeren() { for (const l of zeiten.values()) l.length = 0; }
+export function zaehlungLeeren() { for (const l of zeiten.values()) l.length = 0; flut.length = 0; }

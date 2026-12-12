@@ -257,6 +257,7 @@ Schalter gelten nur bei genau `true`. Ausnahmen lesen eine andere Werteform. Die
 | `CENTRIC_SICHERUNG_STATUS` | Pfad zur Statusdatei der Sicherung im Container (mit dem Mount in `deploy/compose.yml`) | leer (Prüfung „nicht eingerichtet“) | ja (auskommentiert) |
 | `CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS` | BE-3: Pfad zur Statusdatei der Sicherung der Widerrufbücher (`widerrufbuch-status.json`, derselbe Mount). Warnung bei gescheitertem Lauf, Rücksprung, älter als 3 h oder ungesicherter Änderung nach 90 min (feste Grenzen, `server/lib/widerrufbuchsicherung.mjs`); sperrt nie eine Anmeldung | leer (Prüfung „nicht eingerichtet“) | ja (auskommentiert) |
 | `CENTRIC_ALARM_WEBHOOK` | Alarmkanal (nur https); Geheimnis | aus | ja (auskommentiert) |
+| `CENTRIC_ALARM_ANMELDEBREMSE` | ABN-S2 S2-d: nur genau `true`. `/gesund` prüft zusätzlich `anmeldebremse`: Warnung (nie kritisch), solange in den letzten 15 Minuten eine Anmeldung mit Zugangscode an der Gesamtgrenze abgewiesen wurde; der Alarm nennt nur `anmeldebremse`. Öffentlich steht dann `{"status":"warnung"}`. Ändert keine Bremsgrenze. Zähler im Prozessspeicher (nach Neustart leer; die Protokollzeile `anmelden · gebremst` bleibt) | nicht gesetzt (aus) | ja (auskommentiert) |
 | `CENTRIC_GESUND_ZEITGRENZE_MS` | Zeitgrenze einer Zustandsprüfung (danach „Ablage kritisch: Zeitgrenze“) | 15000 | ja (auskommentiert) |
 | `CENTRIC_ALARM_ENTPRELLUNG_S` | Entprellung des Alarms | 120 | ja (auskommentiert) |
 | `CENTRIC_ALARM_WIEDERHOLUNG_S` | Erinnerung bei anhaltender Störung | 21600 | ja (auskommentiert) |
@@ -376,6 +377,13 @@ Ergebnisse dort gehen verloren; Arbeitsverzeichnis daher im Repository.
 | monatlich (automatisch) | Probe-Restore am 3. um 04:15 | [BETRIEB-SICHERUNG.md](BETRIEB-SICHERUNG.md) |
 | monatlich | Ergebnis der Probe lesen (`probe-status.json`); Verwalterkonten und Betreibercodes durchsehen (wer hat Zugang, Zwei-Faktor eingerichtet?) | [RESTORE-ANLEITUNG.md](RESTORE-ANLEITUNG.md) §4 |
 | je Release | Freigabeliste pflegen (aktiv / vorherig / gesperrt mit Grund) | [deploy/FREIGEGEBENE-IMAGES.md](../deploy/FREIGEGEBENE-IMAGES.md) |
+
+### Betriebsregel: frische Betreibersitzung vor Eingriffen (ABN-S2 S2-e)
+
+Vor jedem geplanten Eingriff (Auslieferung, Rückweg, Sperren, Wiederherstellen) meldet sich der Betreiber **zuerst** an und hält die
+Sitzung offen: Eine Betreibersitzung gilt höchstens 2 Stunden und endet nach 30 Minuten ohne Nutzung; danach neu anmelden. Eine
+Flut falscher Zugangscodes kann eine Neuanmeldung vorübergehend verzögern, eine bestehende Sitzung nicht (Restrisiko:
+`docs/acc45/SICHERHEITSBEWERTUNG-ABN-A2-S2.md`). Die Regel ist organisatorisch, kein technischer Schutz.
 
 ## 4. Auslieferung und Rückweg
 

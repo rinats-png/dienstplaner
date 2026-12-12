@@ -52,6 +52,9 @@ export const NICHT_BOOLESCHE_SCHALTER = Object.freeze({
 });
 
 export const demoAn = () => process.env.CENTRIC_DEMO === "true";
+/* ABN-S2 S2-d: /gesund prüft zusätzlich „anmeldebremse“ (Warnung und Betreiberalarm, wenn die Gesamtgrenze der
+   Anmeldung mit Zugangscode abweist). Nur genau `true` (Vorgabe AUS: die Prüfung gibt es nicht). Keine Bremsgrenze ändert sich. */
+export const anmeldebremseAlarmAn = () => process.env.CENTRIC_ALARM_ANMELDEBREMSE === "true";
 export const teilwegAn = () => process.env.CENTRIC_TEILSPEICHERUNG === "true";
 /* ZEIT-B Stufe 1 (Plan § 6.4): Zeitmodell 2 für NEUE Stempel nur bei genau "2" (keine Trimmung, keine Kleinschreibung;
    "1", "true", " 2", "2 ", leer = Modell 1). Gelesen bei jeder Anfrage. Ein Ende folgt dem Modell seines Beginns (R-S2),
