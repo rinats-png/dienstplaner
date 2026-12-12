@@ -1,6 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { imDienst } from "../../server/lib/fachpruefung.mjs";
-import { pad, addDays, dim_, dauer, fenster, arbeitsEnde, ruhezeitWirksam } from "../regelwerk.js";
+import { pad, addDays, dim_, dauer, ruhezeitStunden, ruhezeitWirksam } from "../regelwerk.js";
 import { heute, MON } from "./datum.js";
 import { sperrtArt, ruhezeitStufe } from "../warnstufen.js";
 import { mindestFuer, mindestTagOffen } from "../../server/lib/isteinfrieren.mjs";
@@ -39,10 +39,8 @@ export const SELBSTPLAN_STATUS = {
  */
 export function ruhezeitVerletzt(m, davor, danach, datumDavor) {
   const d1 = datumDavor || heute();
-  const d2 = addDays(d1, 1);
-  const ende1 = arbeitsEnde(d1, davor);   // geteilter Dienst: Ende des letzten Abschnitts
-  const [start2] = fenster(d2, danach);
-  const ruhe = (start2 - ende1) / 60;
+  /* Die eine Rechnung (regelwerk.mjs ruhezeitStunden): ab Ende des letzten Abschnitts, über Mitternacht, mit Zeitumstellung. */
+  const ruhe = ruhezeitStunden(d1, davor, danach, 1);
   return ruhe < ruhezeitWirksam((m.einstellungen || {}).ruhezeit);   // nie unter 11 h (regelwerk.mjs)
 }
 
@@ -167,11 +165,7 @@ export function darfSelbstEintragen(m, runde, personId, datum, dienstId) {
   /* Unter 11 Stunden zu den eigenen Eintragungen sperrt (SPERR_REGELN.ruhezeitGesetz,
      Review H1): Bei der Übernahme wird gegen den Plan geprüft, nicht gegen die
      übrigen Eintragungen derselben Runde. */
-  const ruheGesetz = (dA, daA, daB) => {
-    const aEnde = arbeitsEnde(dA, daA);
-    const [bStart] = fenster(addDays(dA, 1), daB);
-    return ruhezeitStufe((bStart - aEnde) / 60, m.einstellungen.ruhezeit) === "recht";
-  };
+  const ruheGesetz = (dA, daA, daB) => ruhezeitStufe(ruhezeitStunden(dA, daA, daB, 1), m.einstellungen.ruhezeit) === "recht";
   const dvG = vortag && m.dienstarten.find((x) => x.id === vortag.dienstId);
   const dfG = folgetag && m.dienstarten.find((x) => x.id === folgetag.dienstId);
   if (sperrtArt("ruhezeitGesetz") && ((dvG && ruheGesetz(addDays(datum, -1), dvG, da)) || (dfG && ruheGesetz(datum, da, dfG))))
@@ -182,6 +176,11 @@ export function darfSelbstEintragen(m, runde, personId, datum, dienstId) {
   const bef = hindernisBefunde(m, p, datum, da);
   const sperre = bef.find((b) => b.sperrt);
   if (sperre) return { darf: false, grund: sperre.text };
+  /* Betreiberentscheidung 12.12.2026 (Abschnitt 3): In der Selbstplanung bleibt Unzulässiges gesperrt — auch die
+     Ruhezeit unter 11 h, die nur wegen des zweiten Abschnitts eines geteilten Dienstes fehlt (ruhezeitGeteilt; bei der
+     Leitung nur Warnung). Eine Ausnahme nach § 5 Abs. 2 ArbZG kennt die Selbstplanung nicht (keine hinterlegten Voraussetzungen). */
+  const geteilt = bef.find((b) => b.regel === "ruhezeitGeteilt");
+  if (geteilt) return { darf: false, grund: geteilt.text };
   hinweise.push(...bef.map((b) => b.text));
 
   /* Ist der Dienst schon voll? Über die Mindestbesetzung hinaus soll sich

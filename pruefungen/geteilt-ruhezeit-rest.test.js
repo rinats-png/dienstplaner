@@ -1,5 +1,6 @@
 /* Ruhezeit nach geteiltem Dienst: Befunde und Vorschläge der Engine (§ 5 Abs. 1 ArbZG, ab Ende des letzten Abschnitts).
-   Nichts davon sperrt, verlangt eine Bestätigung oder ändert die Einsatzprüfung (fachpruefung.mjs). */
+   Seit der Betreiberentscheidung 12.12.2026 (Abschnitt 3) meldet die Einsatzprüfung (fachpruefung.mjs) den Befund selbst:
+   deutliche Warnung (Stufe recht, Bestätigung im Warndialog), keine Sperre, vom Server beim Speichern nicht durchgesetzt. */
 import { describe, it, expect } from "vitest";
 import { hindernisBefunde, ersatzVorschlaege, stufeRang, RUHE_GETEILT } from "../server/lib/engine/einsatz.mjs";
 import { ersatzKandidaten } from "../server/lib/engine/ersatzfakten.mjs";
@@ -27,21 +28,22 @@ const befunde = (m, d = TAG, dienst = m.dienstarten[1]) => hindernisBefunde(m, m
 const kurz = (l) => l.filter((b) => b.regel === RUHE_GETEILT);
 
 describe("Befund nach geteiltem Dienst", () => {
-  it("Hinweis in beide Richtungen; sperrt nie und steht nicht in der Durchsetzung", () => {
+  it("Warnung (Stufe recht) in beide Richtungen; sperrt nie und steht nicht in der Durchsetzung", () => {
     const [b] = kurz(befunde(betrieb()));
-    expect(b).toMatchObject({ stufe: "hinweis", sperrt: false, quelle: "§ 5 ArbZG", tag: VOR, entspricht: "ruhezeitGesetz" });
+    expect(b).toMatchObject({ stufe: "recht", sperrt: false, quelle: "§ 5 Abs. 1 ArbZG", tag: VOR, entspricht: "ruhezeitGesetz" });
     expect(b.text).toContain("8,0 h");
     const danach = betrieb(G, { abweichungen: { [`a|${TAG}`]: "f" } });
     expect(kurz(befunde(danach, VOR, danach.dienstarten[0]))).toHaveLength(1);
-    expect(BEFUND_KATALOG[RUHE_GETEILT]).toMatchObject({ stufe: "hinweis", sperrt: false });
+    expect(BEFUND_KATALOG[RUHE_GETEILT]).toMatchObject({ stufe: "recht", sperrt: false });
     expect(sperrtBefund(RUHE_GETEILT)).toBe(false);
     expect(SERVER_REGELN).not.toContain(RUHE_GETEILT);
-    expect(befunde(betrieb()).filter((x) => x.sperrt || stufeRang(x.stufe) >= 2)).toEqual([]);
+    expect(befunde(betrieb()).filter((x) => x.sperrt)).toEqual([]);
+    expect(befunde(betrieb()).filter((x) => stufeRang(x.stufe) >= 2).map((x) => x.regel)).toEqual([RUHE_GETEILT]);
   });
-  it("die Einsatzprüfung (Speichern) bleibt unverändert: kein Ruhezeitbefund", () => {
+  it("die Einsatzprüfung rechnet ab dem letzten Abschnitt: ruhezeitGeteilt statt der sperrenden ruhezeitGesetz", () => {
     const m = betrieb();
     const fach = einteilungsBefunde(m, m.personen[0], m.dienstarten[1], TAG, { dienstAm: (p, t) => m.abweichungen[`${p.id}|${t}`] || null });
-    expect(fach.filter((x) => /ruhezeit/.test(x.regel))).toEqual([]);
+    expect(fach.filter((x) => /ruhezeit/.test(x.regel)).map((x) => x.regel)).toEqual([RUHE_GETEILT]);
   });
   it("ohne zweiten Abschnitt bleibt alles wie zuvor", () => {
     const m = betrieb(OHNE);

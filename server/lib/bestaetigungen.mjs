@@ -58,8 +58,13 @@ export const BEFUND_KATALOG = Object.freeze({
   qualifikationGesetzlich: { text: "gesetzlich verbindliche Qualifikation fehlt", quelle: "Rechtsvorschrift", stufe: "recht", sperrt: true },
   kompetenz: { text: "Einweisung am Gerät fehlt", quelle: "§ 4 MPBetreibV / § 12 BetrSichV", stufe: "recht", sperrt: true },
   ruhezeitGesetz: { text: "Ruhezeit unter 11 Stunden", quelle: "§ 5 ArbZG", stufe: "recht", sperrt: true },
-  /* Geteilter Dienst: Ruhezeit ab dem zweiten Abschnitt — nur Hinweis (engine/einsatz.mjs), die Einsatzprüfung bleibt unberührt. */
-  ruhezeitGeteilt: { text: "Ruhezeit nach geteiltem Dienst unterschritten", quelle: "§ 5 ArbZG", stufe: "hinweis", sperrt: false },
+  /* Geteilter Dienst (Betreiberentscheidung 12.12.2026, Abschnitt 3): Die Ruhezeit läuft ab dem Ende des letzten Abschnitts.
+     Fehlt sie nur wegen des zweiten Abschnitts (fachpruefung.mjs), warnt die Einteilung deutlich und verlangt eine
+     Bestätigung; sie sperrt nicht und der Server setzt sie beim Speichern nicht durch (nicht in SERVER_REGELN) — sonst
+     blockierten Änderungen an Dienstarten in Bestandsplänen (ff9712c8). Eine Bestätigung ist keine rechtliche Ausnahme:
+     Die Planfreigabe weist solche Einteilungen weiter als Unterschreitung aus (ruhezeit-freigabe.mjs). */
+  ruhezeitGeteilt: { text: "Ruhezeit nach geteiltem Dienst unter 11 Stunden", quelle: "§ 5 ArbZG", stufe: "recht", sperrt: false },
+  ruhezeitGeteiltBetrieb: { text: "Ruhezeit nach geteiltem Dienst unter der Vorgabe von Tarif oder Betrieb", quelle: "Tarif oder Betrieb", stufe: "achtung", sperrt: false },
   qualifikationBetrieblich: { text: "betrieblich verbindliche Qualifikation fehlt", quelle: "Vorgabe des Betriebs", stufe: "achtung", sperrt: false },
   ruhezeitBetrieb: { text: "Ruhezeit unter der Vorgabe von Tarif oder Betrieb", quelle: "Tarif oder Betrieb", stufe: "achtung", sperrt: false },
   verfuegbarkeit: { text: "nicht verfügbar", quelle: "Verfügbarkeit der Person", stufe: "achtung", sperrt: false },
