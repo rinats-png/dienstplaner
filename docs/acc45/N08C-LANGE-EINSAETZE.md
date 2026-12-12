@@ -155,3 +155,11 @@ Stand: implementiert und geprüft, nicht integriert, nicht aktiviert. Es gibt ke
 - `server/lib/einsatz-schatten.mjs`: Schattenvergleich einer Person und eines Monats mit der heutigen Monatsrechnung (Abschnitt 13); schreibt nichts.
 - Prüfung: `pruefungen/einsatz-zeitabschnitte.test.js` (Teil von `pruefung:zeiterfassung`). Zuordnung zu den offenen Fällen in `w209-n08c-lange-einsaetze.test.js`: L6a, L6c, L6d, L6e, L6g hier abgedeckt; L6b und L6f gehören zum Schreibweg (N08C-REST).
 - Weiterhin offen (Fachfragen, nicht erfunden): Obergrenze der Einsatzdauer und Behandlung darüber (technische Vorgabe 72 Stunden als Befund, 14 Tage als Plausibilitätsgrenze); Pausenabzug der Vergütung (P2-23; konfigurierbar `unbezahlte` / `alle` / `keine`); Zuschlagssätze und Lohnarten (nicht Teil); weitere Betriebszonen (heute nur Europe/Berlin zugelassen); Zuordnung zum Beginntag oder zum Kalendertag (der Schatten zeigt die Abweichung).
+
+## 16. Nachtrag 2026-12-12: Auswertung für die Leitung, nur lesend (Schalter aus)
+
+Stand: implementiert und gezielt geprüft, nicht integriert, nicht aktiviert.
+
+- `GET /api/einsatzauswertung?person=…&monat=JJJJ-MM` hinter `CENTRIC_EINSATZ_AUSWERTUNG` (nur genau `true`; aus = nicht eingehängt). Nur Leitung persönlich, je Abruf eine Protokollzeile. `server/lib/einsatz-uebersicht.mjs`: je Tag bestätigte Ist-Zeit, sonst Stempel (unbestätigt), Ruhezeit ab tatsächlichem Ende, Vorschläge zur Zusammenführung, Schattenvergleich (nicht für abgeschlossene Monate). Keine Oberfläche.
+- Prüfung: `pruefungen/einsatz-auswertung-n08c.test.js` (Teil von `pruefung:zeiterfassung`).
+- Weiterhin nicht gebaut: Schreibwege (Vier-Augen-Bestätigung, Selbstbestätigung bei nur einer Leitung, Notlage; L6b, L6f). Sie ändern Ist-Zeiten; Nr. 92 verlangt davor die gesonderte Risikoprüfung, und „soweit zulässig“ (Selbstbestätigung) ist eine Rechtsfrage. Ebenso unverändert: ein über 20 Stunden offener Stempel wird nicht als ein Einsatz fortgeschrieben (nur Vorschlag).
