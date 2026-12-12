@@ -300,3 +300,14 @@ Inhalt: Beim Einteilen erscheint beim geteilten Dienst eine ausblendbare Ruhezei
 
 Sicherung vor dem Wechsel: Snapshot `519504c9…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
 Inhalt: Stempeln bei Störungen (keine falsche Meldung „offline gespeichert“, keine Sendeschleife nach abgelaufener Sitzung, kein hängender Knopf, Nachsenden nach Start); Personalimport, Sicherung und Einladungen melden offene Ergebnisse statt falscher Aussagen.
+
+## REL-APP-4z – Auslieferung 12.12.2026 11:20 UTC
+| Feld | Wert |
+|---|---|
+| Commit | `20ae125a677a318ea701e99d8843626841a77978` |
+| Image-ID (Digest) | `sha256:308f6c074d50840889ae4f886177a09e61961a25ed9ea1a4b62e171a79100f02` |
+| Skript sha256 | `6666e99bb3c36c332d38a4f71a11d139e11e83438e6279d980ad39dfaf22fe26` |
+| Rückweg | `centric-dp:9a56859b` (`sha256:919a4927…`), Rückwegsatz `.vor-20261212T111959Z` |
+
+Sicherung vor dem Wechsel: Snapshot `5db025c5…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Ersatzsuche, Lückenursache, Planer und „Monat füllen“ berücksichtigen den zweiten Dienstabschnitt (nur Hinweis, `ruhezeitGeteilt`, sperrt nicht).
