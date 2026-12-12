@@ -9,6 +9,7 @@ import { MON, heute, fKurz } from "../lib/datum.js";
 import { zahl } from "../lib/format.js";
 import { Erklaerkasten } from "../gestalt/bausteine.jsx";
 import { Sheet } from "../ui/leisten.jsx";
+import { useEntwurf } from "../ui/dialogfokus.js";
 import { darf } from "../lib/berechtigung.js";
 import { SelbstplanRunde } from "../komponenten/uebersichten.jsx";
 import { SELBSTPLAN_STATUS, laufendeRunde, selbstplanFortschritt, selbstplanLage, rundeSperre, belegtDurch } from "../lib/selbstplanung.js";
@@ -24,8 +25,8 @@ export function Selbstplanung({ sitz, akt, gehZu }) {
   const m = sitz.mandant;
   const darfFuehren = darf(sitz, "plan.edit.all") || darf(sitz, "plan.edit.unit");
   const [neu, setNeu] = useState(false);
-  const [monat, setMonat] = useState(addDays(heute(), 40).slice(0, 7));
-  const [tage, setTage] = useState(7);
+  const [monat, setMonat, leereMonat] = useEntwurf(() => addDays(heute(), 40).slice(0, 7));
+  const [tage, setTage, leereTage] = useEntwurf(7);
   const sperre = rundeSperre(m, monat);   // W9-B5: eine Runde je Monat
 
   const runden = (m.selbstplanung || []);
@@ -173,7 +174,8 @@ export function Selbstplanung({ sitz, akt, gehZu }) {
 
       {/* ---------------------- Runde öffnen ---------------------- */}
       {neu && (
-        <Sheet open onClose={() => setNeu(false)} titel="Selbstplanung öffnen" width={520}>
+        <Sheet open onClose={() => setNeu(false)} titel="Selbstplanung öffnen" width={520}
+          onVerwerfen={() => { leereMonat(); leereTage(); setNeu(false); }}>
           <div style={{ display: "grid", gap: 18 }}>
             <Field label="Für welchen Monat?"
               hint="Sinnvoll ist der übernächste — die Belegschaft braucht Zeit, und danach willst du noch planen.">
