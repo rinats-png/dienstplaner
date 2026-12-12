@@ -49,6 +49,9 @@ Woche nach der Systemuhr, der Standard hängt also vom Tag des Aufrufs ab; für 
   `OBJ-2` Baustelle nachts (`P2-Tor`), `OBJ-3` Veranstaltung (einmalig, Tag 13, sechs Posten `P3-A` bis `P3-F`, `P3-A` mit
   Sachkunde), dazu je nach Größe weitere Testobjekte `OBJ-4` ff. mit je zwei Tag- und zwei Nachtposten (60 Personen:
   fünf weitere Objekte). Verlangte Qualifikation je Posten: Unterrichtung § 34a GewO (Katalog des Produkts).
+- § 34a GewO: wie bei jedem neuen Sicherheitsbetrieb wirksam. Die Dienstarten sind als Bewachungsaufgabe eingeordnet,
+  alle im Schichtdienst haben den Statusvermerk Zuverlässigkeit (Testwert); `MA-S12` wird an Tag 2 als fehlender
+  Nachweis angezeigt (PS-S-02).
 - Personen: 16 Kernpersonen `MA-S01` bis `MA-S16` (`MA-S12` ohne Unterrichtung in Einarbeitung, `MA-S07` Erste Hilfe
   abgelaufen, `MA-S14` bis `MA-S16` Reserve), `LEI-S01`, `PLA-S01`, `BR-S01`, `SV-S1/S2` und Auffüllpersonen.
 - Plan: 28 Tage mit den Ankern: Tag 2 `MA-S12` auf `P1-Streife`; Tag 3 `MA-S03` auf `P2-Tor` (Nacht) und `MA-S14`

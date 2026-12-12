@@ -378,6 +378,8 @@ export function freigabeMonate(tage) {
 }
 
 /* ------------------------------ SD-S ------------------------------------- */
+const schichtleuteVon = (personen) => personen.filter((p) => p.imSchichtdienst !== false);
+
 function satzS(opt) {
   const { start, groesse, rnd } = opt;
   const s = SAETZE["SD-S"];
@@ -452,6 +454,14 @@ function satzS(opt) {
     personen.push(personBauen("SD-S", { id: mk(i), anzeige: `S${nn(i)}`, nr: nn(i), rolle: "mitarbeiter", einheit: gruppe(i), bereich: gruppe(i), quals,
       nachweise: quals.map((qid) => ({ qualId: qid, ablauf: qid === ER ? tagPlus(start, 90 + Math.floor(rnd() * 500)) : null, datei: null })), funktion: "Sicherheitskraft" }));
   }
+  /* § 34a GewO: Ein neuer Sicherheitsbetrieb prüft von Anfang an (baueLeerenBetrieb). Der Seed stellt einen geordnet
+     eingerichteten Betrieb dar: Dienstarten eingeordnet, Zuverlässigkeit bei allen im Schichtdienst vermerkt. MA-S12
+     bleibt ohne Unterrichtung (PS-S-02). Testwerte, keine behördliche Feststellung. */
+  for (const d of m.dienstarten) d.s34a = "bewachung";
+  for (const p of schichtleuteVon(personen)) {
+    p.qualifikationen.push(q.ZUV);
+    p.qualNachweise.push({ qualId: q.ZUV, ablauf: null, datei: null, vorhanden: true }); // reiner Statusvermerk (nurStatus)
+  }
   m.personen = personen;
 
   const abw = (nr, id, art, von, bis) => ({ id: `abw-${nr}`, personId: id, art, von: tagPlus(start, von), bis: tagPlus(start, bis), notiz: "" });
@@ -460,7 +470,7 @@ function satzS(opt) {
   for (const a of m.abwesenheiten) for (let d = a.von; d <= a.bis; d = tagPlus(d, 1)) gesperrt.add(`${a.personId}|${d}`);
 
   const hat = (qid) => (p) => p.qualifikationen.includes(qid);
-  const schichtleute = personen.filter((p) => p.imSchichtdienst !== false);
+  const schichtleute = schichtleuteVon(personen);
   const stufenFuer = (qid) => [(p) => !p.springer && hat(qid)(p), (p) => p.springer && hat(qid)(p)];
   const posten = objekte.flatMap((o) => o.posten.map((p) => ({ o, p })));
   const bedarf = (di) => {
