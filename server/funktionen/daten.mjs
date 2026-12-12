@@ -179,6 +179,9 @@ import { selbeIdentitaet, gleicheIdentitaet, einzelrechtAendern, betreiberFreiga
 import { klaerungenDesBetriebs, klaerungBestaetigen, klaerungZuruecknehmen, betreiberKuerzel, NACHWEIS_ARTEN,
   trennungStand, trennungBestaetigen, trennungZuruecknehmen } from "../lib/identitaetsklaerung.mjs";
 import { verknuepfteImBetrieb } from "../lib/personenverknuepfung.mjs";
+import { alleKontenStreng } from "../lib/konten.mjs";
+import { mitgliedschaftenDesRaums } from "../lib/accounts.mjs";
+import { fremdeKlaerraeume, klaerraumPruefen, hatLeitung, fremdeSicht, KLAERRAEUME_MAX } from "../lib/klaerraeume.mjs";
 import { eigenkontakte, EIGENKONTAKT_MELDUNG } from "../lib/lohnfreigabe-eigenkontakt.mjs";
 import { einzelrechtGueltig, einzelrechtStand, einzelrechtVergabeMs, personAngelegtMs, EINZELRECHT_ROLLEN,
   MINDESTALTER_TAGE, WARTEN_TAGE, lohnfreigabeVerwerfen, lohnfreigabeAusGespeichert, widerrufPruefwert, personAktiv } from "../lib/lohnfreigabe-person.mjs";
@@ -5082,7 +5085,9 @@ async function behandeln(req, context, ctx) {
 
     /* ------ Identitätsklärung der Leitungspersonen (Entscheidung 12.12.2026 19:00 Nr. 6, Nachtrag: Variante A) ------
        identitaetsklaerung.mjs. Nur der Betreiber (keine Demo) mit bestandenem zweitem Faktor in der Sitzung, frisch angemeldet.
-       GET: je Betrieb des eigenen Raums die aktiven Leitungspersonen mit Zugang, Stand (geklärt mit Art und Datum, offen mit
+       Räume (klaerraeume.mjs): der eigene und die der Nachfassliste „selbststarts“, Zielraum nur aus dieser Liste und
+       erneut geprüft; aus fremden Räumen nur Betriebe mit offener oder erledigter Klärung und dort nur Leitungsnamen.
+       GET: je Betrieb die aktiven Leitungspersonen mit Zugang, Stand (geklärt mit Art und Datum, offen mit
        Grund) und Zahl der offenen Klärungen — Namen, weil der Betreiber genau diese Person prüft; keine Codes, Adressen,
        Kennungen von Zugängen. POST: bestätigen (Art aus der festen Auswahl) oder zurücknehmen, mit frischem Code aus der App;
        ohne eingerichteten Faktor nichts (fail-closed). Kein Schalter: Der Weg selbst schaltet nichts frei, er macht die
@@ -5096,35 +5101,67 @@ async function behandeln(req, context, ctx) {
       if (!frisch(s)) return neuAnmelden();
       const bI = await bremse("bestandlesen", kI);
       if (!bI.frei) return zuVielAntwort(bI.wartet);
-      try {
-        const mitI = await bestandLesenStreng(store, s.bestand);
-        const betriebe = [];
-        for (const mI of (mitI && mitI.bestand && Array.isArray(mitI.bestand.mandanten) ? mitI.bestand.mandanten : [])) {
-          if (!mI || typeof mI !== "object" || typeof mI.id !== "string") continue;
-          const leitungen = await klaerungenDesBetriebs(store, { raum: s.bestand, bestand: mitI.bestand, m: mI });
-          /* Verknüpfte Einträge je Leitung mit Zugang (festgehalten oder gleiche Nummer) und ob der Betreiber sie getrennt hat. */
-          const verknuepfungen = [];
-          const gesehen = new Set();
-          const nameI = (id) => { const p = (mI.personen || []).find((x) => x && String(x.id) === id);
-            return p ? [p.vorname, p.nachname].filter(Boolean).join(" ").trim() || id : "Nicht mehr in der Personalliste"; };
-          for (const l of leitungen) {
-            for (const x of await verknuepfteImBetrieb(store, s.bestand, mI, l.person)) {
-              if (x === l.person) continue;
-              const schl = [l.person, x].sort().join("\u0000");
-              if (gesehen.has(schl)) continue;
-              gesehen.add(schl);
-              const st = await trennungStand(store, { raum: s.bestand, bestand: mitI.bestand, m: mI, a: l.person, b: x });
-              verknuepfungen.push({ a: l.person, aName: l.name, b: x, bName: nameI(x), ...st });
-            }
-          }
-          betriebe.push({ mandantId: mI.id, betrieb: typeof mI.name === "string" ? mI.name : "",
-            offen: leitungen.filter((x) => x.stand !== "geklaert").length, leitungen, verknuepfungen });
-        }
-        return antwort({ betriebe, arten: NACHWEIS_ARTEN });
-      } catch {
+      /* Alle vom Server geführten Räume (klaerraeume.mjs): der eigene und die der Nachfassliste „selbststarts“. Konten
+         einmal je Abruf; ohne sie lässt sich nichts prüfen (503). Ein unlesbarer Raum leert die Liste nicht. */
+      let kontenI;
+      try { kontenI = await alleKontenStreng(store); } catch {
         await protokoll("zugang", kI, "fehler", "Identitätsklärung Liste: nicht lesbar", wer);
         return antwort({ fehler: "Die Klärungen lassen sich gerade nicht lesen. Bitte später erneut laden." }, 503);
       }
+      const betriebe = [];
+      const nichtPruefbar = [];
+      const raeumeI = [{ raum: s.bestand, name: "", fremd: false }];
+      try {
+        const fremd = await fremdeKlaerraeume(store, s.bestand);
+        for (const x of fremd.slice(0, KLAERRAEUME_MAX)) raeumeI.push({ ...x, fremd: true });
+        if (fremd.length > KLAERRAEUME_MAX) nichtPruefbar.push({ grund: `Weitere ${fremd.length - KLAERRAEUME_MAX} Räume nicht geprüft.` });
+      } catch { nichtPruefbar.push({ grund: "Die Liste der eigenen Räume (Selbststarts) ist gerade nicht lesbar." }); }
+      for (const rI of raeumeI) {
+        try {
+          if (rI.fremd && (await store.get(`loeschung:${rI.raum}`, { type: "json" })) != null) continue;
+          const mitI = rI.fremd ? await bestandKernLesenStreng(store, rI.raum) : await bestandLesenStreng(store, rI.raum);
+          const bestandI = mitI && mitI.bestand && Array.isArray(mitI.bestand.mandanten) ? mitI.bestand : null;
+          if (!bestandI || (rI.fremd && !hatLeitung(bestandI))) continue;
+          const mitgliederI = await mitgliedschaftenDesRaums(store, rI.raum, { streng: true });
+          const ausRaum = [];
+          for (const mI of bestandI.mandanten) {
+            if (!mI || typeof mI !== "object" || typeof mI.id !== "string") continue;
+            const leitungen = await klaerungenDesBetriebs(store, { raum: rI.raum, bestand: bestandI, m: mI, konten: kontenI,
+              mitglieder: mitgliederI });
+            /* Verknüpfte Einträge je Leitung mit Zugang (festgehalten oder gleiche Nummer) und ob der Betreiber sie getrennt hat. */
+            const verknuepfungen = [];
+            const gesehen = new Set();
+            const nameI = (id) => { const p = (mI.personen || []).find((x) => x && String(x.id) === id);
+              return p ? [p.vorname, p.nachname].filter(Boolean).join(" ").trim() || id : "Nicht mehr in der Personalliste"; };
+            for (const l of leitungen) {
+              for (const x of await verknuepfteImBetrieb(store, rI.raum, mI, l.person)) {
+                if (x === l.person) continue;
+                const schl = [l.person, x].sort().join("\u0000");
+                if (gesehen.has(schl)) continue;
+                gesehen.add(schl);
+                const st = await trennungStand(store, { raum: rI.raum, bestand: bestandI, m: mI, a: l.person, b: x, konten: kontenI,
+                  mitglieder: mitgliederI });
+                verknuepfungen.push({ a: l.person, aName: l.name, b: x, bName: nameI(x), ...st });
+              }
+            }
+            if (!rI.fremd) {
+              ausRaum.push({ mandantId: mI.id, betrieb: typeof mI.name === "string" ? mI.name : "",
+                offen: leitungen.filter((x) => x.stand !== "geklaert").length, leitungen, verknuepfungen });
+              continue;
+            }
+            /* Fremder Raum: nur mit offener oder erledigter Klärung, nur Namen der Leitungen, Bezeichnung aus der Nachfassliste. */
+            const sicht = fremdeSicht(leitungen, verknuepfungen);
+            if (sicht) ausRaum.push({ raum: rI.raum, fremd: true, mandantId: mI.id, betrieb: rI.name,
+              offen: sicht.leitungen.filter((x) => x.stand !== "geklaert").length, ...sicht });
+          }
+          betriebe.push(...ausRaum);
+        } catch {
+          await protokoll("zugang", kI, "fehler", `Identitätsklärung Liste: Raum nicht lesbar${rI.fremd ? "" : " (eigener)"}`, wer);
+          nichtPruefbar.push({ ...(rI.fremd ? { raum: rI.raum, betrieb: rI.name } : { eigen: true }),
+            grund: "Nicht prüfbar: Ablage gerade nicht lesbar." });
+        }
+      }
+      return antwort({ betriebe, arten: NACHWEIS_ARTEN, ...(nichtPruefbar.length ? { nichtPruefbar } : {}) });
     }
 
     if (pfad === "identitaetsklaerung" && req.method === "POST") {
@@ -5137,12 +5174,12 @@ async function behandeln(req, context, ctx) {
       const bJ = await bremse("schreiben", kJ);
       if (!bJ.frei) return zuVielAntwort(bJ.wartet);
       const rJ = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
-      const erlaubtJ = ["mandantId", "person", "aktion", "art", "zweifaktor"];
+      const erlaubtJ = ["raum", "mandantId", "person", "aktion", "art", "zweifaktor"];
       if (Object.keys(rJ).some((x) => !erlaubtJ.includes(x)) || typeof rJ.mandantId !== "string" || typeof rJ.person !== "string"
         || (rJ.aktion !== "bestaetigen" && rJ.aktion !== "zuruecknehmen")
         || (rJ.aktion === "bestaetigen" && !Object.prototype.hasOwnProperty.call(NACHWEIS_ARTEN, String(rJ.art)))
         || (rJ.aktion === "zuruecknehmen" && rJ.art !== undefined))
-        return antwort({ fehler: "Angaben: mandantId, person, aktion (bestaetigen oder zuruecknehmen), beim Bestätigen art aus der "
+        return antwort({ fehler: "Angaben: raum (nur aus der Liste), mandantId, person, aktion (bestaetigen oder zuruecknehmen), beim Bestätigen art aus der "
           + "Auswahl, und ein frischer Code (zweifaktor). Keine weiteren Felder.", arten: NACHWEIS_ARTEN }, 400);
       const faktorJ = await betreiberFaktorFrisch({ store, k: kJ, sitzung: s0, code: rJ.zweifaktor });
       if (faktorJ.antwort) return faktorJ.antwort;
@@ -5151,22 +5188,34 @@ async function behandeln(req, context, ctx) {
         return antwort({ fehler: "Die Identitätsklärung braucht einen eingerichteten zweiten Faktor und einen frischen Code aus der App.",
           zweifaktor: "einrichten" }, 403);
       }
-      return await unterRaumsperre(`@einladung:${s.bestand}`, async () => {
+      /* Zielraum nur aus der serverseitigen Liste, hier erneut geprüft (klaerraeume.mjs); ohne Angabe der eigene Raum. */
+      let zJ;
+      try { zJ = await klaerraumPruefen(store, s.bestand, rJ.raum); } catch {
+        await protokoll("zugang", kJ, "fehler", "Identitätsklärung: Raumliste nicht lesbar", wer);
+        return antwort({ fehler: "Die Klärung ließ sich gerade nicht speichern. Nichts geändert — bitte erneut versuchen." }, 503);
+      }
+      if (!zJ.ok) {
+        await protokoll("zugang", kJ, "abgewiesen", `Identitätsklärung ${rJ.aktion}: ${zJ.status} · Raum nicht in der Liste`, wer);
+        return antwort({ fehler: zJ.fehler }, zJ.status);
+      }
+      const raumJ = zJ.raum;
+      return await unterRaumsperre(`@einladung:${raumJ}`, async () => {
         try {
-          const mitJ = await bestandLesenStreng(store, s.bestand);
+          const mitJ = await bestandLesenStreng(store, raumJ);
           const mJ = (mitJ && mitJ.bestand && Array.isArray(mitJ.bestand.mandanten) ? mitJ.bestand.mandanten : [])
             .find((x) => x && typeof x === "object" && x.id === rJ.mandantId);
           if (!mJ) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
           const vonJ = betreiberKuerzel(s0);
           const r = rJ.aktion === "bestaetigen"
-            ? await klaerungBestaetigen(store, { raum: s.bestand, bestand: mitJ.bestand, m: mJ, person: rJ.person, art: rJ.art, von: vonJ })
-            : await klaerungZuruecknehmen(store, { raum: s.bestand, m: mJ, person: rJ.person, von: vonJ });
+            ? await klaerungBestaetigen(store, { raum: raumJ, bestand: mitJ.bestand, m: mJ, person: rJ.person, art: rJ.art, von: vonJ })
+            : await klaerungZuruecknehmen(store, { raum: raumJ, m: mJ, person: rJ.person, von: vonJ });
+          const woJ = ` · Betrieb ${mJ.id}${zJ.fremd ? ` · Raum ${raumJ}` : ""}`;
           if (!r.ok) {
-            await protokoll("zugang", kJ, "abgewiesen", `Identitätsklärung ${rJ.aktion}: ${r.status} · Betrieb ${mJ.id}`, wer);
+            await protokoll("zugang", kJ, "abgewiesen", `Identitätsklärung ${rJ.aktion}: ${r.status}${woJ}`, wer);
             return antwort({ fehler: r.fehler }, r.status);
           }
           await protokoll("zugang", kJ, "erfolg", `Identitätsklärung ${rJ.aktion === "bestaetigen" ? `bestätigt (${rJ.art})` : "zurückgenommen"}`
-            + ` · Betrieb ${mJ.id}`, wer);
+            + woJ, wer);
           return antwort({ ok: true, aktion: rJ.aktion, am: r.am, ...(rJ.aktion === "bestaetigen" ? { art: rJ.art } : {}) });
         } catch {
           await protokoll("zugang", kJ, "fehler", "Identitätsklärung: Ablage nicht lesbar oder schreibbar", wer);
@@ -5187,12 +5236,12 @@ async function behandeln(req, context, ctx) {
       const bT = await bremse("schreiben", kT);
       if (!bT.frei) return zuVielAntwort(bT.wartet);
       const rT = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
-      const erlaubtT = ["mandantId", "a", "b", "aktion", "art", "zweifaktor"];
+      const erlaubtT = ["raum", "mandantId", "a", "b", "aktion", "art", "zweifaktor"];
       if (Object.keys(rT).some((x) => !erlaubtT.includes(x)) || typeof rT.mandantId !== "string" || typeof rT.a !== "string"
         || typeof rT.b !== "string" || (rT.aktion !== "trennen" && rT.aktion !== "zuruecknehmen")
         || (rT.aktion === "trennen" && !Object.prototype.hasOwnProperty.call(NACHWEIS_ARTEN, String(rT.art)))
         || (rT.aktion === "zuruecknehmen" && rT.art !== undefined))
-        return antwort({ fehler: "Angaben: mandantId, a, b, aktion (trennen oder zuruecknehmen), beim Trennen art aus der "
+        return antwort({ fehler: "Angaben: raum (nur aus der Liste), mandantId, a, b, aktion (trennen oder zuruecknehmen), beim Trennen art aus der "
           + "Auswahl, und ein frischer Code (zweifaktor). Keine weiteren Felder.", arten: NACHWEIS_ARTEN }, 400);
       const faktorT = await betreiberFaktorFrisch({ store, k: kT, sitzung: s0, code: rT.zweifaktor });
       if (faktorT.antwort) return faktorT.antwort;
@@ -5201,23 +5250,42 @@ async function behandeln(req, context, ctx) {
         return antwort({ fehler: "Das Trennen braucht einen eingerichteten zweiten Faktor und einen frischen Code aus der App.",
           zweifaktor: "einrichten" }, 403);
       }
-      return await unterRaumsperre(`@einladung:${s.bestand}`, async () => {
+      let zT;
+      try { zT = await klaerraumPruefen(store, s.bestand, rT.raum); } catch {
+        await protokoll("zugang", kT, "fehler", "Personentrennung: Raumliste nicht lesbar", wer);
+        return antwort({ fehler: "Die Trennung ließ sich gerade nicht speichern. Nichts geändert — bitte erneut versuchen." }, 503);
+      }
+      if (!zT.ok) {
+        await protokoll("zugang", kT, "abgewiesen", `Personentrennung ${rT.aktion}: ${zT.status} · Raum nicht in der Liste`, wer);
+        return antwort({ fehler: zT.fehler }, zT.status);
+      }
+      const raumT = zT.raum;
+      return await unterRaumsperre(`@einladung:${raumT}`, async () => {
         try {
-          const mitT = await bestandLesenStreng(store, s.bestand);
+          const mitT = await bestandLesenStreng(store, raumT);
           const mT = (mitT && mitT.bestand && Array.isArray(mitT.bestand.mandanten) ? mitT.bestand.mandanten : [])
             .find((x) => x && typeof x === "object" && x.id === rT.mandantId);
           if (!mT) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+          const woT = ` · Betrieb ${mT.id}${zT.fremd ? ` · Raum ${raumT}` : ""}`;
+          /* Fremder Raum: getrennt wird nur zwischen Leitungen mit Zugang (nur sie sieht der Betreiber dort). */
+          if (zT.fremd && rT.aktion === "trennen") {
+            const ids = new Set((await klaerungenDesBetriebs(store, { raum: raumT, bestand: mitT.bestand, m: mT })).map((x) => x.person));
+            if (!ids.has(rT.a) || !ids.has(rT.b)) {
+              await protokoll("zugang", kT, "abgewiesen", `Personentrennung trennen: 404${woT}`, wer);
+              return antwort({ fehler: "In diesem Raum trennt der Betreiber nur Leitungen mit Zugang." }, 404);
+            }
+          }
           const vonT = betreiberKuerzel(s0);
           const r = rT.aktion === "trennen"
-            ? await trennungBestaetigen(store, { raum: s.bestand, bestand: mitT.bestand, m: mT, a: rT.a, b: rT.b, art: rT.art, von: vonT,
-              verknuepft: await verknuepfteImBetrieb(store, s.bestand, mT, rT.a) })
-            : await trennungZuruecknehmen(store, { raum: s.bestand, m: mT, a: rT.a, b: rT.b, von: vonT });
+            ? await trennungBestaetigen(store, { raum: raumT, bestand: mitT.bestand, m: mT, a: rT.a, b: rT.b, art: rT.art, von: vonT,
+              verknuepft: await verknuepfteImBetrieb(store, raumT, mT, rT.a) })
+            : await trennungZuruecknehmen(store, { raum: raumT, m: mT, a: rT.a, b: rT.b, von: vonT });
           if (!r.ok) {
-            await protokoll("zugang", kT, "abgewiesen", `Personentrennung ${rT.aktion}: ${r.status} · Betrieb ${mT.id}`, wer);
+            await protokoll("zugang", kT, "abgewiesen", `Personentrennung ${rT.aktion}: ${r.status}${woT}`, wer);
             return antwort({ fehler: r.fehler }, r.status);
           }
           await protokoll("zugang", kT, "erfolg", `Personentrennung ${rT.aktion === "trennen" ? `festgestellt (${rT.art})` : "zurückgenommen"}`
-            + ` · Betrieb ${mT.id}`, wer);
+            + woT, wer);
           return antwort({ ok: true, aktion: rT.aktion, am: r.am, ...(rT.aktion === "trennen" ? { art: rT.art } : {}) });
         } catch {
           await protokoll("zugang", kT, "fehler", "Personentrennung: Ablage nicht lesbar oder schreibbar", wer);

@@ -299,7 +299,7 @@ bzw. die offenen Leitungen mit Grund), bevor Code oder Passwort eingegeben werde
 gültigen Angaben zu, zählt das nicht (403, ohne den Code zu verraten, erst nach bestandener Prüfung). Ohne weitere Leitung
 bleibt die Einpersonenausnahme mit Grund am Vorgang, unabhängig von der Klärung.
 *Betreiberkonsole* („Selbststarts“, Karte „Identitätsklärung der Leitungen“; `GET /api/identitaetsklaerungen`,
-`POST /api/identitaetsklaerung {mandantId, person, aktion: "bestaetigen"|"zuruecknehmen", art, zweifaktor}`): nur Betreiber
+`POST /api/identitaetsklaerung {raum?, mandantId, person, aktion: "bestaetigen"|"zuruecknehmen", art, zweifaktor}`): nur Betreiber
 mit eingerichtetem zweitem Faktor, frisch angemeldet, frischer Code je Schritt. Je Betrieb erscheinen alle aktiven
 Leitungspersonen mit Zugang, offen ab dem ersten Zugang (Einrichtung des Betriebs, neue Leitung). Art des Nachweises aus
 fester Auswahl (Ausweis vor Ort, Ausweis im Videogespräch ohne Aufzeichnung, persönlich bekannt, Vertretung laut Vertrag
@@ -307,10 +307,19 @@ oder Register mit Rückruf); gespeichert werden nur Art, Datum, Kürzel des Betr
 keine Kopie, kein Freitext, keine Ausweisnummer. Der Vermerk liegt nicht im Bestand: `PUT /api/bestand`, Import,
 Rücksicherung des Bestands und die Kopie eines Betriebs setzen oder übertragen ihn nicht. Trägt eine zweite Leitung
 denselben Namen, zeigt die Konsole einen Hinweis.
+*Betriebe in eigenen Räumen* (Selbststart, Testbetrieb über ein Konto mit Ersteinrichtung): Die Karte zeigt neben dem
+eigenen Raum die Räume der serverseitigen Nachfassliste „selbststarts“ (höchstens 500, `server/lib/klaerraeume.mjs`).
+Aus diesen Räumen erscheinen nur Betriebe mit tatsächlich offener Klärung (mindestens zwei aktive Leitungen mit Zugang,
+mindestens eine offen) oder mit vom Betreiber erledigter Klärung bzw. Trennung, und dort nur die Namen der Leitungen mit
+Zugang, ihr Stand und Verknüpfungen zwischen ihnen; Bezeichnung ist der Name aus der Nachfassliste. Keine weiteren
+Personen, keine Personalnummern, Adressen oder Zugänge. Die Schreibwege nehmen dafür `raum` an — nur einen Raum aus dieser
+Liste, bei jedem Aufruf erneut geprüft (nicht gelistet, Demoraum, begonnene Löschung oder ohne Kern: 404). Die Trennung
+gilt dort nur zwischen Leitungen mit Zugang. Ein unlesbarer Raum leert die Liste nicht, er steht als „nicht prüfbar“
+(`nichtPruefbar`). Demoräume sind ausgenommen.
 *Verfall:* Name (Vor- oder Nachname) geändert; neuer Zugang der Person (Code, Konto oder Kontoeinladung — er könnte von
 jemand anderem eingelöst sein; technische Umschlüsselung zählt nicht); Zurücknahme durch den Betreiber bei begründetem
 Zweifel. Personalnummer ändern oder entfernen, Rolle, Sperren eines Zugangs: kein Verfall.
-*Trennung verknüpfter Einträge* (`POST /api/personentrennung {mandantId, a, b, aktion: "trennen"|"zuruecknehmen", art,
+*Trennung verknüpfter Einträge* (`POST /api/personentrennung {raum?, mandantId, a, b, aktion: "trennen"|"zuruecknehmen", art,
 zweifaktor}`, dieselben Schranken): Einträge gleicher Personalnummer bleiben serverseitig verknüpft (auch nach Ändern der
 Nummer) und zählen füreinander nicht als weitere Leitung. War die Nummer nur doppelt vergeben, stellt der Betreiber nach
 Prüfung beider Personen (Nachweisart aus derselben Auswahl) fest, dass es verschiedene Personen sind; die Karte zeigt je
