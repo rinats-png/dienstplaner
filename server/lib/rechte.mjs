@@ -33,6 +33,8 @@ import { ABWEICHUNG_GRUENDE, bestaetigungMitteilungen, BEFUND_KATALOG, sperrtBef
 import { nichtUebernommenNormal } from "./selbstplanung.mjs";
 import { angebotsmarken, angeboteVerfallen } from "./einsatzangebot.mjs";
 import { freigegebeneMonate, planFreigabePflicht } from "./planfreigabe.mjs";
+import { ruhezeitAusnahmeZusammen } from "./ruhezeit-ausnahme.mjs";
+import { freigabeRuhezeitVermerken } from "./ruhezeit-freigabe.mjs";
 import { fachpruefungUebermittlung, sperrendeBefunde, letzteLaufzeit, DIENSTART_VERWENDET_CODE } from "./schutzdurchsetzung.mjs";
 import { EINWILLIGUNG_ARTEN } from "./schutzpruefung.mjs";
 import { branchenmoduleZusammen, moduleinstellungenVerwerfen } from "./branchenmodule.mjs";
@@ -2542,6 +2544,13 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       const freigabe = planFreigabeZusammen(ort.betrieb, geschickt, sitzung, rolle);
       if (freigabe.grund) return { verweigert: freigabe.grund };
       geschickt = freigabe.mandant;
+      /* § 5 Abs. 2 ArbZG (Betreiberentscheidung 12.12.2026): Hinterlegung nur org.edit, Wer/Wann vom Server. */
+      const abs2 = ruhezeitAusnahmeZusammen(ort.betrieb, geschickt, sitzung, darf, rolle);
+      if (abs2.grund) return { verweigert: abs2.grund };
+      geschickt = abs2.mandant;
+      /* Planfreigabe (Betreiberentscheidung 12.12.2026, Abschnitt 3): bekannte Ruhezeitunterschreitungen zählt der Server
+         an jeder neuen Freigabe selbst (ruhezeit-freigabe.mjs) — nicht still als regelkonform. */
+      geschickt = freigabeRuhezeitVermerken(ort.betrieb, geschickt);
       /* Freigaben (WP-23b): Form, Entfernen nur mit org.edit, Einrasten des Schutzes. */
       const freigaben = freigabenZusammen(ort.betrieb, geschickt, sitzung, rolle);
       if (freigaben.grund) return { verweigert: freigaben.grund };
