@@ -420,3 +420,13 @@ Inhalt: Ruhezeit beim geteilten Dienst ab dem letzten Abschnitt (Warnung, Hinwei
 
 Sicherung vor dem Wechsel mit Wiederherstellungsprobe (1911 gleich, 0 abweichend), Probe neu → alt → neu, Betriebskontrolle healthy, 0 Neustarts, 200/200/200, API ohne Anmeldung 401. Vorab: 377 Testdateien in drei Teilen, ein veralteter Quelltext-Vergleich angepasst.
 Inhalt: Der Server prüft Selbsteinträge in der Selbstplanung selbst; Karte „Eigenen Zugang sperren“ und Einwilligungen auf Telefon und per Tastatur bedienbar; „Zelle setzen“ bei großem Team schneller.
+
+## REL-APP-4ak – Auslieferung 12.12.2026 (Nachmittag)
+| Feld | Wert |
+|---|---|
+| Commit | `b88843e917a63cf8516aafc89ce5200596df13e4` |
+| Image-ID (Digest) | `sha256:1984266e04d8f5b95bdae11422d2937b299387fe5169e85772693b29d082cd6e` |
+| Rückweg | `centric-dp:385738e0` (`sha256:7c0f2d44…`), Rückwegsatz `.vor-20261212T135700Z` |
+
+Sicherung vor dem Wechsel mit Wiederherstellungsprobe, Probe neu → alt → neu, Betriebskontrolle healthy, 200/200/200, API ohne Anmeldung 401.
+Inhalt: Arbeitszeitverteilung je Person (Gutschrift bei Urlaub und Krank ohne Schichtfolge, Kennzeichnung ungeklärter Fälle); Urlaubsanspruch als Vorschlag nach Arbeitstagen, Verbrauch nur an Arbeitstagen; gespeicherte Ansprüche und abgeschlossene Monate unverändert.
