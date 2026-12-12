@@ -70,7 +70,7 @@ export const HANDBUCH = [
         text: "Die Werte, gegen die jede Prüfung läuft. Sie stammen aus dem Arbeitszeitgesetz und dem Tarif- oder Arbeitsvertrag.",
         schritte: [
           "Wochenarbeitszeit: die vertragliche Regelarbeitszeit einer Vollzeitkraft.",
-          "Ruhezeit zwischen zwei Diensten: gesetzlich elf Stunden. CENTRIC nimmt Werte von 11 bis 24 Stunden an; eine Verkürzung lässt sich nicht einstellen.",
+          "Ruhezeit zwischen zwei Diensten: gesetzlich elf Stunden. CENTRIC nimmt Werte von 11 bis 24 Stunden an; eine Verkürzung lässt sich hier nicht einstellen (zu § 5 Abs. 2 ArbZG siehe „Verkürzte Ruhezeit“).",
           "Höchstzahl Dienste in Folge: üblich sechs, in manchen Modellen sieben.",
           "Ausgleichsgrenze für das Stundenkonto: ab wann wird gewarnt. Vierzig Stunden sind verbreitet.",
         ],
@@ -230,6 +230,20 @@ export const HANDBUCH = [
           "Ersatzsuche und Planungsvorschläge schlagen solche Einsätze nicht vor.",
         ],
         merke: "Die Bestätigung ändert nichts an der gesetzlichen Vorgabe. Besser ist es, den Dienst zu ändern.",
+      },
+      {
+        titel: "Verkürzte Ruhezeit (§ 5 Abs. 2 ArbZG)",
+        text: "Nur in Krankenhäusern und anderen Einrichtungen zur Behandlung, Pflege und Betreuung, in Gaststätten und Beherbergung, Verkehrsbetrieben, beim Rundfunk, in Landwirtschaft und Tierhaltung darf die Ruhezeit um höchstens eine Stunde verkürzt werden — und nur, wenn jede Verkürzung durch eine andere Ruhezeit von mindestens zwölf Stunden ausgeglichen wird.",
+        schritte: [
+          "Die Leitung trägt die Ausnahme unter Verwaltung, Betrieb, „Verkürzte Ruhezeit“ ein: Bereich und Nachweis (Art der Einrichtung, rechtliche Grundlage). Wer und wann, vermerkt CENTRIC. Die Eintragung ersetzt keine gesetzliche Voraussetzung; die Branche allein genügt nicht.",
+          "Ausgleichszeitraum — so legt CENTRIC das Gesetz aus: Beide Zeiträume gelten, der günstigere zählt. Kalendermonat heißt: derselbe Kalendermonat wie die verkürzte Ruhezeit, Ausgleich davor oder danach. Vier Wochen heißt: 28 Kalendertage nach dem Ende der verkürzten Ruhezeit, nicht „ein Monat“.",
+          "Jeder Ausgleich zählt für genau eine Verkürzung. Zwei Verkürzungen brauchen zwei Ruhezeiten von mindestens zwölf Stunden.",
+          "Beim Einteilen: Ist der Ausgleich erfüllt oder im Plan eingeplant, sperrt eine Ruhezeit zwischen zehn und elf Stunden nicht; du bestätigst sie im Warndialog. Fehlt der Ausgleich im Plan oder bleibt weniger als zehn Stunden Ruhe, bleibt die Einteilung gesperrt.",
+          "Prüfung und Planfreigabe zeigen je Verkürzung den Ausgleich: erfüllt (die Ausgleichsruhe liegt vor heute), geplant (nur im Plan), offen (noch keiner, Frist läuft) oder versäumt (Frist vorbei). Offene und versäumte zählen an der Freigabe als Ruhezeit unter elf Stunden.",
+          "Die Selbstplanung, Ersatzsuche und Planungsvorschläge nutzen die Ausnahme nicht.",
+        ],
+        pruefen: "Nach einer Planänderung die Prüfung ansehen: Fällt ein eingeplanter Ausgleich weg, steht die Verkürzung dort wieder rot als „Ausgleich offen“.",
+        merke: "Grundlage ist der Plan, nicht die erfasste Ist-Zeit. Freigegebene Monate behalten ihren Vermerk; die Ist-Erfassung bleibt immer möglich.",
       },
       {
         titel: "Lücken schließen",

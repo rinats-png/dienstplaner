@@ -259,7 +259,8 @@ export async function veroeffentlichenAktion({ store, sitzung, rumpf, jetzt }, a
     if (f.absage) return ab(f.absage);
     /* Bekannte Ruhezeitunterschreitungen (12.12.2026, Abschnitt 3): der Prüfmodus nennt die Zahl vor dem Veröffentlichen. */
     const rz = vb0.freigaben[b.ym].ruhezeit;
-    const d = { ...e.daten, befunde: f.befunde, ruhezeit: { unterschreitungen: rz.unterschreitungen, ausnahmenAbs2: rz.ausnahmenAbs2 } };
+    const d = { ...e.daten, befunde: f.befunde, ruhezeit: { unterschreitungen: rz.unterschreitungen, ausnahmenAbs2: rz.ausnahmenAbs2,
+      abs2: rz.abs2 } };                                                     // Zustände der Ausgleiche (12.12.2026 ab 19:00, Abschnitt 2)
     return { status: 200, daten: d, ausgang: "erfolg",
       spur: `Plan veröffentlichen geprüft · Monat ${d.ym} · Rolle ${rolle} · Änderungen ${d.aenderungen} · Konflikte ${d.konflikte} · Befunde sperrend ${d.befunde.sperrend} warnend ${d.befunde.warnend}` };
   }

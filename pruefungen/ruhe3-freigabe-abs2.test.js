@@ -6,7 +6,7 @@
        von mindestens 12 h im Kalendermonat oder in vier Wochen; Hinterlegung nur mit org.edit, Wer/Wann vom Server.
    ========================================================================== */
 import { describe, it, expect } from "vitest";
-import { ABS2_BEREICHE, abs2Hinterlegung, istAbs2Verkuerzung, abs2Ausgleiche, abs2Erfuellt, ruhezeitAusnahmeZusammen, ABS2_FELD }
+import { ABS2_BEREICHE, abs2Hinterlegung, istAbs2Verkuerzung, abs2Zuordnung, abs2Zustand, ruhezeitAusnahmeZusammen, ABS2_FELD }
   from "../server/lib/ruhezeit-ausnahme.mjs";
 import { ruhezeitUnterschreitungen, freigabeRuhezeitVermerken } from "../server/lib/ruhezeit-freigabe.mjs";
 import { darf, zusammenfuehren } from "../server/lib/rechte.mjs";
@@ -22,7 +22,7 @@ describe("§ 5 Abs. 2 ArbZG: Voraussetzungen exakt nach Gesetz", () => {
     expect(abs2Hinterlegung({ [ABS2_FELD]: { ...HINTERLEGT, bereich: "pflege" } }).gueltig).toBe(false);
     expect(abs2Hinterlegung({ [ABS2_FELD]: { ...HINTERLEGT, nachweis: " " } }).gueltig).toBe(false);
     expect(abs2Hinterlegung({ [ABS2_FELD]: { ...HINTERLEGT, von: null } }).gueltig).toBe(false);
-    expect(abs2Hinterlegung({ [ABS2_FELD]: HINTERLEGT })).toMatchObject({ gueltig: true, bereich: "krankenhaus", frist: "kalendermonat" });
+    expect(abs2Hinterlegung({ [ABS2_FELD]: HINTERLEGT })).toMatchObject({ gueltig: true, bereich: "krankenhaus" });
   });
   it("Verkürzung höchstens eine Stunde: 10 h ja, 9,9 h nein, 11 h ist keine Verkürzung", () => {
     expect(istAbs2Verkuerzung(10)).toBe(true);
@@ -32,29 +32,28 @@ describe("§ 5 Abs. 2 ArbZG: Voraussetzungen exakt nach Gesetz", () => {
   });
   it("jeder Ausgleich (≥ 12 h, andere Ruhezeit) deckt höchstens eine Verkürzung, in der Frist", () => {
     const ruhen = [{ tag: "2027-02-03", stunden: 10 }, { tag: "2027-02-05", stunden: 10.5 }, { tag: "2027-02-10", stunden: 12 }, { tag: "2027-02-11", stunden: 11.9 }];
-    const a = abs2Ausgleiche(ruhen, "kalendermonat");
+    const a = abs2Zuordnung(ruhen);
     expect(a.get(0)).toBe("2027-02-10");
     expect(a.get(1)).toBeNull();                                               // 11,9 h gleicht nicht aus
-    /* Kalendermonat: ein Ausgleich im Folgemonat zählt nicht; vier Wochen: ja, bis 28 Tage danach. */
-    const ueber = [{ tag: "2027-02-27", stunden: 10 }, { tag: "2027-03-02", stunden: 13 }];
-    expect(abs2Ausgleiche(ueber, "kalendermonat").get(0)).toBeNull();
-    expect(abs2Ausgleiche(ueber, "vierWochen").get(0)).toBe("2027-03-02");
-    expect(abs2Ausgleiche([{ tag: "2027-02-01", stunden: 10 }, { tag: "2027-03-02", stunden: 13 }], "vierWochen").get(0)).toBeNull();
+    /* Beide Zeiträume gelten: Folgemonat innerhalb von 28 Tagen zählt (vier Wochen), danach nicht. */
+    expect(abs2Zuordnung([{ tag: "2027-02-27", stunden: 10 }, { tag: "2027-03-02", stunden: 13 }]).get(0)).toBe("2027-03-02");
+    expect(abs2Zuordnung([{ tag: "2027-02-01", stunden: 10 }, { tag: "2027-03-02", stunden: 13 }]).get(0)).toBeNull();
   });
-  it("erfüllt nur mit gültiger Hinterlegung, im Rahmen und mit Ausgleich", () => {
+  it("trägt nur mit gültiger Hinterlegung, im Rahmen und mit Ausgleich", () => {
     const h = abs2Hinterlegung({ [ABS2_FELD]: HINTERLEGT });
-    expect(abs2Erfuellt(h, 10.5, "2027-02-10").erfuellt).toBe(true);
-    expect(abs2Erfuellt(h, 10.5, null).erfuellt).toBe(false);
-    expect(abs2Erfuellt(h, 9.5, "2027-02-10").erfuellt).toBe(false);
-    expect(abs2Erfuellt(abs2Hinterlegung({}), 10.5, "2027-02-10").erfuellt).toBe(false);
+    const z = (hh, st, a) => abs2Zustand(hh, st, "2027-02-03", a, "2027-02-01").erfuellt;
+    expect(z(h, 10.5, "2027-02-10")).toBe(true);
+    expect(z(h, 10.5, null)).toBe(false);
+    expect(z(h, 9.5, "2027-02-10")).toBe(false);
+    expect(z(abs2Hinterlegung({}), 10.5, "2027-02-10")).toBe(false);
   });
   it("Schreibweg: nur org.edit; Wer und Wann vom Server; ungültige Form abgewiesen", () => {
     const alt = { einstellungen: {} };
-    const neu = { einstellungen: { [ABS2_FELD]: { bereich: "krankenhaus", frist: "vierWochen", nachweis: "Klinik", am: "gefälscht", von: "x" } } };
+    const neu = { einstellungen: { [ABS2_FELD]: { bereich: "krankenhaus", frist: "vierWochen", nachweis: "Klinik", am: "gefälscht", von: "x" } } };   // frist: verworfen
     expect(ruhezeitAusnahmeZusammen(alt, neu, { person: "p9" }, darf, "planer").mandant.einstellungen).not.toHaveProperty(ABS2_FELD);
     const jetzt = new Date("2027-01-05T10:00:00Z");
     const ok = ruhezeitAusnahmeZusammen(alt, neu, { person: "l1" }, darf, "leitung", jetzt).mandant.einstellungen[ABS2_FELD];
-    expect(ok).toEqual({ bereich: "krankenhaus", frist: "vierWochen", nachweis: "Klinik", am: jetzt.toISOString(), von: "l1" });
+    expect(ok).toEqual({ bereich: "krankenhaus", nachweis: "Klinik", am: jetzt.toISOString(), von: "l1" });
     expect(ruhezeitAusnahmeZusammen(alt, { einstellungen: { [ABS2_FELD]: { bereich: "pflege", frist: "vierWochen", nachweis: "x" } } },
       { person: "l1" }, darf, "leitung").grund).toMatch(/§ 5 Abs. 2/);
     const gespeichert = { einstellungen: { [ABS2_FELD]: HINTERLEGT } };
@@ -82,21 +81,23 @@ const betrieb = (abw, einst = {}) => ({ id: "m1", personen: [p], einheiten: [{ i
 describe("Planfreigabe: bekannte Unterschreitungen gezählt", () => {
   it("geteilter Dienst: 10,5 h zählt als Unterschreitung; mit Hinterlegung und Ausgleich ≥ 12 h als Ausnahme nach Abs. 2", () => {
     const m = betrieb({ "p1|2027-02-08": "g", "p1|2027-02-09": "f" });
-    const r = ruhezeitUnterschreitungen(m, "2027-02");
+    const r = ruhezeitUnterschreitungen(m, "2027-02", { heute: "2027-02-01" });
     expect(r).toMatchObject({ unterschreitungen: 1, ausnahmenAbs2: 0 });
     expect(r.liste[0]).toMatchObject({ tag: "2027-02-09", vorTag: "2027-02-08", stunden: 10.5, geteilt: true });
     /* Mit Hinterlegung, aber ohne Ausgleich im Plan (nur zwei Dienste, keine weitere Ruhezeit): weiter unzulässig. */
-    expect(ruhezeitUnterschreitungen(betrieb(m.abweichungen, { [ABS2_FELD]: HINTERLEGT }), "2027-02").unterschreitungen).toBe(1);
+    expect(ruhezeitUnterschreitungen(betrieb(m.abweichungen, { [ABS2_FELD]: HINTERLEGT }), "2027-02", { heute: "2027-02-01" }).unterschreitungen).toBe(1);
     /* Spät am 09. bis 21:00, Früh am 10. ab 07:30 wäre wieder 10,5 h; stattdessen Spät am 10. → 16 h Ausgleich. */
     const mitAusgleich = betrieb({ ...m.abweichungen, "p1|2027-02-10": "s" }, { [ABS2_FELD]: HINTERLEGT });
-    expect(ruhezeitUnterschreitungen(mitAusgleich, "2027-02")).toMatchObject({ unterschreitungen: 0, ausnahmenAbs2: 1 });
+    expect(ruhezeitUnterschreitungen(mitAusgleich, "2027-02", { heute: "2027-02-01" })).toMatchObject({ unterschreitungen: 0, ausnahmenAbs2: 1,
+      abs2: { erfuellt: 0, geplant: 1, offen: 0, versaeumt: 0 } });
   });
   it("Vermerk an der Freigabe: vom Server gezählt, Wert des Clients zählt nicht; unveränderte Freigabe behält ihren Vermerk", () => {
     const alt = betrieb({ "p1|2027-02-08": "g", "p1|2027-02-09": "f" });
     const jetzt = new Date("2027-02-01T08:00:00Z");
     const neu = { ...alt, freigaben: { "2027-02": { stand: 1, zeit: "x", durch: "L", ruhezeit: { unterschreitungen: 0 } } } };
     const v = freigabeRuhezeitVermerken(alt, neu, jetzt).freigaben["2027-02"];
-    expect(v).toEqual({ stand: 1, zeit: "x", durch: "L", ruhezeit: { unterschreitungen: 1, ausnahmenAbs2: 0, geprueft: jetzt.toISOString() } });
+    expect(v).toEqual({ stand: 1, zeit: "x", durch: "L", ruhezeit: { unterschreitungen: 1, ausnahmenAbs2: 0,
+      abs2: { erfuellt: 0, geplant: 0, offen: 0, versaeumt: 0 }, geprueft: jetzt.toISOString() } });
     const gespeichert = { ...alt, freigaben: { "2027-02": v } };
     const ohneVermerk = { ...alt, freigaben: { "2027-02": { stand: 1, zeit: "x", durch: "L" } } };
     expect(freigabeRuhezeitVermerken(gespeichert, ohneVermerk).freigaben["2027-02"]).toEqual(v);

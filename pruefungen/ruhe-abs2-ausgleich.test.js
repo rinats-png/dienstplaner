@@ -1,0 +1,193 @@
+/* ==========================================================================
+   Betreiberentscheidung 12.12.2026 ab 19:00, Abschnitt 2 — § 5 Abs. 2 ArbZG:
+   - erfüllter oder eingeplanter Ausgleich hebt die Elf-Stunden-Sperre auf (Bestätigung der Planung, keine Sperre);
+   - höchstens eine Stunde, nur mit Hinterlegung; Ausgleich ≥ 12 h im Kalendermonat ODER in vier Wochen (28 Tage);
+   - jeder Ausgleich nur einmal; Zustände erfüllt / geplant / offen / versäumt, geplant nie als erfüllt;
+   - Selbstplanung sperrt weiter, Vorschläge nutzen die Ausnahme nicht, Planfreigabe zählt offene/versäumte als Unterschreitung;
+   - Ist-Erfassung bleibt möglich.
+   ========================================================================== */
+import { describe, it, expect } from "vitest";
+import { ABS2_FELD, ABS2_REGEL, abs2Hinterlegung, abs2InFrist, abs2Fristende, abs2Zuordnung, abs2Zustand, abs2Lage, istAbs2Verkuerzung }
+  from "../server/lib/ruhezeit-ausnahme.mjs";
+import { ruhezeitUnterschreitungen, ruhezeitVermerk } from "../server/lib/ruhezeit-freigabe.mjs";
+import { einteilungsBefunde } from "../server/lib/fachpruefung.mjs";
+import { BEFUND_KATALOG, SERVER_REGELN, sperrtBefund, serverSetztDurch } from "../server/lib/bestaetigungen.mjs";
+import { fachpruefungUebermittlung } from "../server/lib/schutzdurchsetzung.mjs";
+import { hindertVorschlag } from "../server/lib/engine/einsatz.mjs";
+import { darfSelbstEintragen } from "../src/lib/selbstplanung.js";
+import { freigabeRueckfrage, abs2Teile } from "../src/ansichten/freigabeleiste.jsx";
+import { pruefErgebnis } from "../src/lib/entwurfsansicht.js";
+
+const H = { bereich: "krankenhaus", nachweis: "Krankenhaus, § 5 Abs. 2 ArbZG", am: "2027-01-01T00:00:00.000Z", von: "l1" };
+const HG = abs2Hinterlegung({ [ABS2_FELD]: H });
+
+describe("Ausgleichszeitraum: Kalendermonat ODER 28 Kalendertage", () => {
+  it("Kalendermonat: derselbe Monat, davor oder danach; Vormonat zählt nicht", () => {
+    expect(abs2InFrist("2027-02-03", "2027-02-01")).toBe(true);
+    expect(abs2InFrist("2027-02-03", "2027-02-28")).toBe(true);
+    expect(abs2InFrist("2027-02-03", "2027-01-31")).toBe(false);
+  });
+  it("vier Wochen: bis Tag 28 nach der Verkürzung, Tag 29 nicht (kein pauschaler Monat)", () => {
+    expect(abs2InFrist("2027-01-05", "2027-02-02")).toBe(true);              // 28 Tage
+    expect(abs2InFrist("2027-01-05", "2027-02-03")).toBe(false);             // 29 Tage
+    expect(abs2InFrist("2027-02-27", "2027-03-27")).toBe(true);
+    expect(abs2InFrist("2027-02-27", "2027-03-28")).toBe(false);
+    expect(abs2InFrist("2027-01-31", "2027-02-28")).toBe(true);              // ein Monat wäre 28.02. bis 03.03 — gezählt wird in Tagen
+    expect(abs2InFrist("2027-01-31", "2027-03-01")).toBe(false);
+  });
+  it("Fristende: der spätere der beiden Tage", () => {
+    expect(abs2Fristende("2027-01-05")).toBe("2027-02-02");
+    expect(abs2Fristende("2027-01-02")).toBe("2027-01-31");
+    expect(abs2Fristende("2027-02-01")).toBe("2027-03-01");
+  });
+  it("höchstens eine Stunde: 10 h ja, 9,99 h nein", () => {
+    expect(istAbs2Verkuerzung(10)).toBe(true);
+    expect(istAbs2Verkuerzung(9.99)).toBe(false);
+    expect(istAbs2Verkuerzung(10.99)).toBe(true);
+  });
+});
+
+describe("jeder Ausgleich nur einmal", () => {
+  it("zwei Verkürzungen, ein Ausgleich: genau eine gedeckt", () => {
+    const z = abs2Zuordnung([{ tag: "2027-02-02", stunden: 10.5 }, { tag: "2027-02-03", stunden: 10.5 }, { tag: "2027-02-10", stunden: 40 }]);
+    expect([...z.values()].filter(Boolean)).toEqual(["2027-02-10"]);
+    expect(z.get(0)).toBe("2027-02-10");
+    expect(z.get(1)).toBeNull();
+  });
+  it("größtmögliche Zuordnung: die frühe Verkürzung weicht auf den späteren Ausgleich aus", () => {
+    /* 10.01. und 31.01. konkurrieren um den Ausgleich am 20.01.; mit einem zweiten am 25.02. (nur für den 31.01. in
+       28 Tagen) sind beide gedeckt, jeder Ausgleich genau einmal. */
+    const ruhen = [{ tag: "2027-01-20", stunden: 12 }, { tag: "2027-01-31", stunden: 10 }, { tag: "2027-01-10", stunden: 10 }];
+    const z = abs2Zuordnung(ruhen);
+    expect(z.get(2)).toBe("2027-01-20");
+    expect(z.get(1)).toBeNull();
+    const zwei = abs2Zuordnung([...ruhen, { tag: "2027-02-25", stunden: 13 }]);
+    expect(new Set([zwei.get(1), zwei.get(2)])).toEqual(new Set(["2027-01-20", "2027-02-25"]));
+  });
+  it("die verkürzte Ruhe selbst und Ruhen unter 12 h gleichen nicht aus", () => {
+    expect(abs2Zuordnung([{ tag: "2027-02-02", stunden: 10.5 }, { tag: "2027-02-05", stunden: 11.99 }]).get(0)).toBeNull();
+  });
+});
+
+describe("Zustände: erfüllt, geplant, offen, versäumt", () => {
+  const z = (a, heute) => abs2Zustand(HG, 10.5, "2027-02-03", a, heute);
+  it("erfüllt nur, wenn die Ausgleichsruhe vor heute endete; am Tag selbst noch geplant", () => {
+    expect(z("2027-02-10", "2027-02-11")).toMatchObject({ erfuellt: true, zustand: "erfuellt" });
+    expect(z("2027-02-10", "2027-02-10")).toMatchObject({ erfuellt: true, zustand: "geplant" });
+    expect(z("2027-02-10", "2027-02-01").grund).toMatch(/Ausgleich geplant/);
+  });
+  it("offen bis einschließlich Fristende, danach versäumt", () => {
+    expect(abs2Fristende("2027-02-03")).toBe("2027-03-03");
+    expect(z(null, "2027-03-03")).toMatchObject({ erfuellt: false, zustand: "offen", fristende: "2027-03-03" });
+    expect(z(null, "2027-03-04")).toMatchObject({ erfuellt: false, zustand: "versaeumt" });
+  });
+  it("ohne Hinterlegung oder über eine Stunde: kein Zustand, keine Ausnahme", () => {
+    expect(abs2Zustand(abs2Hinterlegung({}), 10.5, "2027-02-03", "2027-02-10", "2027-02-01")).toMatchObject({ erfuellt: false, zustand: null });
+    expect(abs2Zustand(HG, 9.5, "2027-02-03", "2027-02-10", "2027-02-01")).toMatchObject({ erfuellt: false, zustand: null });
+  });
+});
+
+/* Plan: Spät 13–21, Früh 07:30–13:30 (10,5 h danach), Früh7 07:00 (10 h), Früh630 06:30 (9,5 h). */
+const S = { id: "s", name: "Spät", kurz: "S", start: "13:00", ende: "21:00", pause: 0 };
+const F = { id: "f", name: "Früh", kurz: "F", start: "07:30", ende: "13:30", pause: 0 };
+const F7 = { id: "f7", name: "Früh 7", kurz: "F7", start: "07:00", ende: "13:00", pause: 0 };
+const F6 = { id: "f6", name: "Früh 6:30", kurz: "F6", start: "06:30", ende: "12:30", pause: 0 };
+const L = { id: "l", name: "Lang", kurz: "L", start: "07:30", ende: "21:00", pause: 0 };
+const p = { id: "p1", vorname: "V", nachname: "N", einheitId: "e1", qualifikationen: [], rolle: "mitarbeiter" };
+const betrieb = (abw, einst = { [ABS2_FELD]: H }) => ({ id: "m1", personen: [p], einheiten: [{ id: "e1", name: "E" }], dienstarten: [S, F, F7, F6, L],
+  abwesenheiten: [], qualifikationen: [], anfragen: [], einstellungen: { maxFolge: 6, ...einst }, erfassung: {}, abweichungen: abw, freigaben: {} });
+const ruhe = (m, da, d, heute = "2027-02-01") => einteilungsBefunde(m, p, da, d, { heute,
+  dienstAm: (_, t) => (m.abweichungen[`p1|${t}`] || null), alleinOhnePartner: () => false }).filter((b) => /ruhezeit/i.test(b.regel));
+const MIT_AUSGLEICH = { "p1|2027-02-08": "s", "p1|2027-02-15": "f" };
+
+describe("Einteilung: Ausnahme hebt die Sperre nur mit erfülltem oder eingeplantem Ausgleich auf", () => {
+  it("10,5 h, Hinterlegung, Ausgleich im Plan: ruhezeitAbs2 (Achtung, Bestätigung), kein ruhezeitGesetz", () => {
+    const b = ruhe(betrieb(MIT_AUSGLEICH), F, "2027-02-09");
+    expect(b.map((x) => x.regel)).toEqual([ABS2_REGEL]);
+    expect(b[0]).toMatchObject({ stufe: "achtung", zustand: "geplant", ausgleich: "2027-02-15" });
+    expect(b[0].text).toMatch(/Ausgleich geplant/);
+    expect(sperrtBefund(ABS2_REGEL)).toBe(false);
+    expect(SERVER_REGELN).toContain(ABS2_REGEL);
+    expect(serverSetztDurch(ABS2_REGEL)).toBe(true);
+    expect(hindertVorschlag(b[0])).toBe(true);                                // Vorschläge/Assistent nutzen sie nicht
+    expect(BEFUND_KATALOG[ABS2_REGEL].quelle).toBe("§ 5 Abs. 2 ArbZG");
+  });
+  it("Ausgleich in der Vergangenheit: als erfüllt benannt", () => {
+    const m = betrieb({ "p1|2027-02-01": "f", "p1|2027-02-04": "s" });     // Ruhe bis 04.02. ≥ 12 h, Verkürzung am 05.02.
+    expect(ruhe(m, F, "2027-02-05", "2027-02-10")[0]).toMatchObject({ regel: ABS2_REGEL, zustand: "erfuellt" });
+  });
+  it("10 h ist die Grenze; 9,5 h bleibt gesperrt", () => {
+    expect(ruhe(betrieb(MIT_AUSGLEICH), F7, "2027-02-09").map((x) => x.regel)).toEqual([ABS2_REGEL]);
+    expect(ruhe(betrieb(MIT_AUSGLEICH), F6, "2027-02-09").map((x) => x.regel)).toEqual(["ruhezeitGesetz"]);
+  });
+  it("ohne Ausgleich im Plan, ohne Hinterlegung oder mit fremdem Bereich: Sperre bleibt", () => {
+    expect(ruhe(betrieb({ "p1|2027-02-08": "s" }), F, "2027-02-09").map((x) => x.regel)).toEqual(["ruhezeitGesetz"]);
+    expect(ruhe(betrieb(MIT_AUSGLEICH, {}), F, "2027-02-09").map((x) => x.regel)).toEqual(["ruhezeitGesetz"]);
+    expect(ruhe(betrieb(MIT_AUSGLEICH, { [ABS2_FELD]: { ...H, bereich: "pflege" } }), F, "2027-02-09").map((x) => x.regel)).toEqual(["ruhezeitGesetz"]);
+    expect(ruhe(betrieb(MIT_AUSGLEICH, { [ABS2_FELD]: { ...H, von: null } }), F, "2027-02-09").map((x) => x.regel)).toEqual(["ruhezeitGesetz"]);
+  });
+  it("ein schon vergebener Ausgleich trägt keine zweite Verkürzung", () => {
+    /* L 07:30–21:00 täglich: 10,5 h je Nacht. 08.→09. ist schon verkürzt und hat den einzigen Ausgleich (bis 15.02.). */
+    const m = betrieb({ "p1|2027-02-08": "l", "p1|2027-02-09": "l", "p1|2027-02-15": "l" });
+    expect(abs2Lage(m.einstellungen, (t) => m.abweichungen[`p1|${t}`] || null, (id) => m.dienstarten.find((x) => x.id === id), "2027-02-09", "2027-02-01"))
+      .toMatchObject({ erfuellt: true, ausgleich: "2027-02-15" });
+    expect(ruhe(m, L, "2027-02-10").map((x) => x.regel)).toEqual(["ruhezeitGesetz"]);
+  });
+});
+
+describe("Server, Selbstplanung, Ist-Erfassung", () => {
+  const heute = "2027-02-01";
+  it("Server: mit Ausgleich verlangt die Einteilung eine Bestätigung (409), keine Sperre; ohne Ausgleich 403", () => {
+    const alt = betrieb(MIT_AUSGLEICH);
+    const neu = { ...alt, abweichungen: { ...alt.abweichungen, "p1|2027-02-09": "f" } };
+    const r = fachpruefungUebermittlung(alt, neu, heute);
+    expect(r && r.sperre).toBeFalsy();
+    expect(r.warnungen[0].befunde.map((b) => b.regel)).toEqual([ABS2_REGEL]);
+    const best = { id: "b1", personId: "p1", datum: "2027-02-09", befunde: [{ regel: ABS2_REGEL }] };
+    expect(fachpruefungUebermittlung(alt, { ...neu, bestaetigungen: [best] }, heute)).toBeNull();
+    const ohne = betrieb({ "p1|2027-02-08": "s" });
+    expect(fachpruefungUebermittlung(ohne, { ...ohne, abweichungen: { ...ohne.abweichungen, "p1|2027-02-09": "f" } }, heute).sperre).toMatch(/Ruhezeit/);
+  });
+  it("Selbstplanung kennt die Ausnahme nicht: gesperrt", () => {
+    const runde = { id: "r", monat: "2027-02", status: "offen", eintraege: [] };
+    const aus = darfSelbstEintragen(betrieb(MIT_AUSGLEICH), runde, "p1", "2027-02-09", "f");
+    expect(aus).toMatchObject({ darf: false });
+    expect(aus.grund).toMatch(/Ruhezeit/);
+  });
+  it("Ist-Erfassung bleibt möglich: tatsächliche Zeit nach verkürzter Ruhe wird nicht abgewiesen", () => {
+    const alt = betrieb({ "p1|2027-02-08": "s", "p1|2027-02-09": "f" });
+    expect(fachpruefungUebermittlung(alt, { ...alt, erfassung: { "p1|2027-02-09": { start: "06:00", ende: "13:30", pause: 0 } } }, heute)).toBeNull();
+  });
+});
+
+describe("Planfreigabe: Zustände getrennt, geplant nie als erfüllt, jeder Ausgleich einmal", () => {
+  const plan = { "p1|2027-02-08": "s", "p1|2027-02-09": "f", "p1|2027-02-15": "f" };
+  const r = (abw, heute, einst) => ruhezeitUnterschreitungen(betrieb(abw, einst), "2027-02", { heute });
+  it("geplant vor dem Ausgleich, erfüllt danach", () => {
+    expect(r(plan, "2027-02-01")).toMatchObject({ unterschreitungen: 0, ausnahmenAbs2: 1, abs2: { geplant: 1, erfuellt: 0 } });
+    expect(r(plan, "2027-02-20")).toMatchObject({ unterschreitungen: 0, ausnahmenAbs2: 1, abs2: { geplant: 0, erfuellt: 1 } });
+  });
+  it("offen und versäumt zählen als Unterschreitung", () => {
+    const ohne = { "p1|2027-02-08": "s", "p1|2027-02-09": "f" };
+    expect(r(ohne, "2027-03-09")).toMatchObject({ unterschreitungen: 1, ausnahmenAbs2: 0, abs2: { offen: 1, versaeumt: 0 } });
+    expect(r(ohne, "2027-03-10")).toMatchObject({ unterschreitungen: 1, ausnahmenAbs2: 0, abs2: { offen: 0, versaeumt: 1 } });
+  });
+  it("zwei Verkürzungen, ein Ausgleich: eine Ausnahme, eine Unterschreitung", () => {
+    const x = r({ "p1|2027-02-08": "l", "p1|2027-02-09": "l", "p1|2027-02-10": "l", "p1|2027-02-15": "l" }, "2027-02-01");
+    expect(x).toMatchObject({ unterschreitungen: 1, ausnahmenAbs2: 1, abs2: { geplant: 1, offen: 1 } });
+  });
+  it("Vermerk mit Zuständen; Rückfrage nennt geplant und offen getrennt", () => {
+    const v = ruhezeitVermerk(betrieb(plan), "2027-02", new Date("2027-02-01T08:00:00Z"));
+    expect(v).toMatchObject({ unterschreitungen: 0, ausnahmenAbs2: 1, abs2: { geplant: 1, erfuellt: 0, offen: 0, versaeumt: 0 } });
+    const t = freigabeRueckfrage(0, 0, { unterschreitungen: 1, ausnahmenAbs2: 1, abs2: { erfuellt: 0, geplant: 1, offen: 1, versaeumt: 0 } });
+    expect(t).toMatch(/1 Ausgleich offen/);
+    expect(t).toMatch(/1 Ausgleich geplant/);
+    expect(t).not.toMatch(/erfüllt\)/);
+    expect(abs2Teile({ ausnahmenAbs2: 1 }, ["erfuellt"])).toBe("");          // alter Vermerk ohne Zustände
+  });
+  it("Entwurfsmodell: Prüfergebnis reicht die Zustände durch, alte Antworten ohne Zustände bleiben gültig", () => {
+    const d = { ok: true, aenderungen: 1, betroffene: 1, konflikte: 0, befunde: { sperrend: 0, warnend: 0 } };
+    expect(pruefErgebnis({ ...d, ruhezeit: { unterschreitungen: 0, ausnahmenAbs2: 1, abs2: { geplant: 1 } } }).ruheAbs2Zustaende).toEqual({ geplant: 1 });
+    expect(pruefErgebnis({ ...d, ruhezeit: { unterschreitungen: 0, ausnahmenAbs2: 1 } }).ruheAbs2Zustaende).toBeNull();
+  });
+});

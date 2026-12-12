@@ -289,8 +289,10 @@ export function pausenAnwesenheit(d) {
    Kalendermonats oder von vier Wochen durch eine andere Ruhezeit von
    mindestens zwölf Stunden ausgeglichen wird — keine pauschale
    Zehn-Stunden-Regel. Die Prüfung der Voraussetzungen steht in
-   ruhezeit-ausnahme.mjs (hinterlegt am Betrieb, nur org.edit) und wirkt
-   nur auf die Einordnung bei der Planfreigabe; die Grenze unten senkt sie
+   ruhezeit-ausnahme.mjs (hinterlegt am Betrieb, nur org.edit): Bei
+   erfülltem oder eingeplantem Ausgleich wird aus der Sperre der Einteilung
+   ein bestätigungspflichtiger Befund (ruhezeitAbs2, fachpruefung.mjs), die
+   Planfreigabe ordnet die Zustände ein; die Grenze unten senkt sie
    nicht (Konzept: docs/acc45/KONZEPT-ARBEITSZEIT-AUSNAHMEN.md). Darum gilt
    (Betreiberentscheidung 2026-11-29) für JEDE Ruhezeitprüfung die eine
    Rechnung ruhezeitLage: Die Einstellung des Betriebs darf die Grenze nur

@@ -33,6 +33,7 @@ import { BEFUND_KATALOG } from "./bestaetigungen.mjs";
 import { anzuwendendesModell, modellLage, modellVerzeichnisGemerkt, modellTageAm, BETRIEB_MODELL, ZUORDNUNG_FELD, WIRKUNG_FELDER } from "./schichtmodell-kern.mjs";
 import { branchenBefunde } from "./branchenbefunde.mjs";
 import { s34aFehlt, S34A_REGEL } from "./s34a.mjs";
+import { istAbs2Verkuerzung, abs2Lage, abs2Heute, ABS2_REGEL } from "./ruhezeit-ausnahme.mjs";
 
 const liste = (w) => (Array.isArray(w) ? w : []).filter((x) => x && typeof x === "object");
 /** Das erste Objekt einer Liste, das passt — ohne Zwischenliste (Laufzeit, WP-22). */
@@ -774,6 +775,20 @@ export function einteilungsBefunde(m, p, da, d, k) {
     const zusatz = lage.hinweis ? ` — ${lage.hinweis}` : "";
     const erster = davor.zweiterAbschnitt ? ruhezeitStunden(tagDavor, { ...davor, zweiterAbschnitt: null }, danach, Math.abs(off)) : ruhe;
     if (ruhezeitStufe(erster, einst.ruhezeit) === rs) {
+      /* § 5 Abs. 2 ArbZG (Entscheidung 12.12.2026 ab 19:00, Abschnitt 2): Bei hinterlegter Ausnahme, höchstens einer
+         Stunde Verkürzung und erfülltem oder eingeplantem Ausgleich (mit dieser Einteilung gerechnet) hebt die Ausnahme
+         die Sperre auf — es bleibt ein bestätigungspflichtiger Befund (ruhezeitAbs2). Sonst bleibt die Sperre. */
+      if (rs === "recht" && istAbs2Verkuerzung(ruhe) && !ruheGemeldet.has(ABS2_REGEL)) {
+        const lage = abs2Lage(einst, (t) => (t === d ? da.id : k.dienstAm(p, t)), (id) => finde(m.dienstarten, (x) => x.id === id),
+          off < 0 ? d : dd, typeof k.heute === "string" ? k.heute : abs2Heute());
+        if (lage && lage.erfuellt) {
+          ruheGemeldet.add(ABS2_REGEL);
+          g.push({ regel: ABS2_REGEL, stufe: "achtung", art: "ruhezeit", quelle: "§ 5 Abs. 2 ArbZG",
+            text: `Ruhezeit ${n1(Math.max(0, ruhe))} h zum Dienst am ${fKurz(dd)} — verkürzt nach § 5 Abs. 2 ArbZG, Ausgleich ${lage.zustand === "erfuellt" ? "erfüllt" : "geplant"} (Ruhe bis ${fKurz(/** @type {string} */ (lage.ausgleich))})${zusatz}`,
+            zustand: lage.zustand, ausgleich: lage.ausgleich });
+          continue;
+        }
+      }
       const regel = rs === "recht" ? "ruhezeitGesetz" : "ruhezeitBetrieb";
       if (ruheGemeldet.has(regel)) continue;
       ruheGemeldet.add(regel);
