@@ -34,6 +34,20 @@ const zugehoerigkeitSortiert = (liste) => [...liste]
    derselbe Fall zurück statt eines zweiten); erst der Erfolg verbraucht sie. Nur im Speicher des Reiters. */
 const krankKennungen = new Map();
 
+/* Anträge, deren Speichern noch nicht bestätigt ist (nur im Speicher des Reiters). */
+const antragLaeufe = new Map();
+const ANTRAG_OFFEN = "Noch nicht gespeichert — die Angaben bleiben hier stehen. Bitte erneut senden.";
+/* Spätestens dann ist der Knopf wieder frei (länger als SCHREIBEN_ZEITGRENZE). */
+const ANTRAG_WARTEN_MAX = 60000;
+/** Antwort des nächsten Sendeversuchs: true oder { fehler }. */
+const antragAntwort = (lauf) => new Promise((ja) => {
+  let uhr = null;
+  const f = (r) => { clearTimeout(uhr); lauf.warten.delete(f); ja(r); };
+  uhr = setTimeout(() => f({ fehler: ANTRAG_OFFEN }), ANTRAG_WARTEN_MAX);
+  lauf.warten.add(f);
+});
+const antragMelden = (lauf, r) => { for (const f of [...lauf.warten]) f(r); };
+
 export function aktionenPlan(k) {
   const { jetzt, mUpd, melde, ref, serverstandNachladen, setKrank, setView, setVorbelegung, sitz, upd, wer } = k;
   /* `akt` ist beim Aufbau noch nicht fertig: Glieder erst beim Aufruf aus k lesen. */
@@ -633,14 +647,34 @@ export function aktionenPlan(k) {
 
          Gefunden wird über Person, Art und Zeitraum, nicht über die
          Kennung: Die ist bei jedem Klick eine neue. */
+      /* „Antrag abgesendet.“ erst, wenn der Server den Stand mit dem Antrag angenommen hat. Liefert true oder { fehler }.
+         Erneutes Senden eines noch nicht gespeicherten Antrags legt keinen zweiten an, sondern sendet ihn noch einmal. */
       stelleAntrag: (a) => {
-        const schonDa = (sitz.mandant.anfragen || []).some((x) => x.personId === sitz.person.id
+        const mid = sitz.mandant.id;
+        const schluessel = JSON.stringify([mid, sitz.person.id, a.typ || "abwesenheit", a.art, a.von, a.bis]);
+        const schonDa = (stand().anfragen || []).find((x) => x.personId === sitz.person.id
           && x.status === "offen" && (x.typ || "abwesenheit") === (a.typ || "abwesenheit")
           && x.art === a.art && x.von === a.von && x.bis === a.bis);
-        if (schonDa) { melde("Dieser Antrag liegt bereits offen vor."); return; }
-        mUpd((m) => ({ ...m, anfragen: [{ id: uid("r"), personId: sitz.person.id, status: "offen",
+        const wartend = antragLaeufe.get(schluessel);
+        if (schonDa) {
+          if (!wartend || wartend.id !== schonDa.id) { melde("Dieser Antrag liegt bereits offen vor."); return Promise.resolve(true); }
+          const antwort = antragAntwort(wartend);
+          const nichts = () => antragMelden(wartend, { fehler: ANTRAG_OFFEN });
+          if (Object.keys(a).some((f) => JSON.stringify(a[f]) !== JSON.stringify(schonDa[f])))
+            mUpd((m) => ({ ...m, anfragen: m.anfragen.map((x) => (x.id === wartend.id ? { ...x, ...a } : x)) }), null);
+          else if (SP.ausstehend()) SP.nochmalSchreiben().then((r) => { if (r && (r.nichts || r.gesperrt || r.fremd)) nichts(); }, nichts);
+          else if (!SP.schreibenAusstehend()) nichts();
+          return antwort;
+        }
+        const lauf = { id: uid("r"), warten: new Set() };
+        antragLaeufe.set(schluessel, lauf);
+        const antwort = antragAntwort(lauf);
+        SP.bestaetigungErwarten((b) => (b.mandanten || []).some((m) => m.id === mid && (m.anfragen || []).some((x) => x.id === lauf.id)),
+          () => { if (antragLaeufe.get(schluessel) === lauf) antragLaeufe.delete(schluessel); melde("Antrag abgesendet."); antragMelden(lauf, true); },
+          () => antragMelden(lauf, { fehler: ANTRAG_OFFEN }));
+        mUpd((m) => ({ ...m, anfragen: [{ id: lauf.id, personId: sitz.person.id, status: "offen",
           erstellt: jetzt(), antwort: "", ...a }, ...m.anfragen] }), "Antrag gestellt");
-        melde("Antrag abgesendet."); },
+        return antwort; },
       zieheAntragZurueck: (id) => mUpd((m) => ({ ...m, anfragen: m.anfragen.filter((a) => a.id !== id) }), "Antrag zurückgezogen"),
       /* Review W10 M-12 (a): Zusage und Absage über den Server (POST /api/einsatz-zusagen bzw. -absagen), nie über den
          PUT — der verwarf sie für Beschäftigte still. Status, Abweichung und Einspringer-Eintrag setzt der Server. */

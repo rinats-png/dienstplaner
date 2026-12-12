@@ -14,7 +14,7 @@ import { DOW, MON, heute, fLang, fKurz, fDatum } from "../lib/datum.js";
 import { n1, zweiterZeiten } from "../lib/format.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { feiertag } from "../../server/lib/feiertage.mjs";
-import { SelbstauskunftStatus } from "./selbstauskunft.jsx";
+import { SelbstauskunftStatus, blattAbsenden } from "./selbstauskunft.jsx";
 import { AufgabeSymbol, GEO_HINWEIS, pauseVorgabe, PauseFeld, pauseZumStempel } from "./stempeluhr.jsx";
 import { KorrekturKarte } from "./korrekturen.jsx";
 import { Kontoblatt } from "./kontoblatt.jsx";
@@ -1168,10 +1168,11 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
               onChange={(e) => setAntrag({ ...antrag, text: e.target.value })} /></Field>
             {/* Ende vor Beginn und Überschneidungen wie in der Rechneransicht: Fehlertext im Blatt, das Blatt bleibt offen. */}
             {antragFehler && <Fehlerband id="antrag-fehler">{antragFehler}</Fehlerband>}
-            <Btn kind="primary" style={{ height: 52, borderRadius: "var(--v4-r-gross)", fontSize: 15.5 }}
+            {antrag.fehler && <Fehlerband>{antrag.fehler}</Fehlerband>}
+            <Btn kind="primary" disabled={!!antrag.sendet} style={{ height: 52, borderRadius: "var(--v4-r-gross)", fontSize: 15.5 }}
               onClick={() => { const fe = urlaubAntragFehler(m, p.id, antrag); if (fe) { setAntragFehler(fe); return; }
-                akt.stelleAntrag({ typ: "abwesenheit", art: antrag.art,
-                  von: antrag.von, bis: antrag.bis, text: antrag.text }); setAntrag(null); }}>
+                blattAbsenden(antrag, (w) => akt.stelleAntrag({ typ: "abwesenheit", art: w.art,
+                  von: w.von, bis: w.bis, text: w.text }), setAntrag); }}>
               Antrag stellen</Btn>
           </div>)}
       </MBlatt>

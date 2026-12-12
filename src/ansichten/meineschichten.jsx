@@ -8,7 +8,7 @@ import { einheitAm, nachtAnteil, imDienst } from "../../server/lib/fachpruefung.
 import { H1, Btn, Card, CardHead, Pill, Lab, Field, Inp, Sel } from "../ui/bausteine.jsx";
 import { rolle } from "../lib/rollen.js";
 import { darf } from "../lib/berechtigung.js";
-import { SelbstauskunftStatus, abweichendVorgabe, zweiterWert, ZweitesPaar, zeitAbsenden } from "./selbstauskunft.jsx";
+import { SelbstauskunftStatus, abweichendVorgabe, zweiterWert, ZweitesPaar, blattAbsenden } from "./selbstauskunft.jsx";
 import { Kennzahlen, Fehlerband } from "../gestalt/ansichten.jsx";
 import { urlaubAntragFehler } from "../lib/antragpruefung.js";
 import { n1Ist, n1, sgn, sgnIst, zweiterZeiten } from "../lib/format.js";
@@ -46,12 +46,16 @@ export function MeineSchichten({ sitz, akt, ym }) {
   const frei = freigabeStand(m, ym);
   const einheit = m.einheiten.find((e) => e.id === einheitAm(ich, heute()));
 
-  const sendeUrlaub = () => {
+  const [sendet, setSendet] = useState(false);
+  const sendeUrlaub = async () => {
     setFehler(null);
     const fe = urlaubAntragFehler(m, ich.id, form);
     if (fe) return setFehler(fe);
-    akt.stelleAntrag({ typ: "abwesenheit", art: form.art, von: form.von, bis: form.bis, text: form.text });
-    setAntrag(null); setForm({ art: "urlaub", von: heute(), bis: heute(), text: "" });
+    setSendet(true);
+    const r = await akt.stelleAntrag({ typ: "abwesenheit", art: form.art, von: form.von, bis: form.bis, text: form.text });
+    setSendet(false);
+    if (r && r.fehler) return setFehler(r.fehler);
+    setAntrag((x) => (x === "abwesenheit" ? null : x)); setForm({ art: "urlaub", von: heute(), bis: heute(), text: "" });
   };
   const sendeTausch = () => {
     setFehler(null);
@@ -218,7 +222,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
           {korrektur.fehler && <Fehlerband>{korrektur.fehler}</Fehlerband>}
           <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
             <Btn kind="quiet" onClick={() => setKorrektur(null)}>Abbrechen</Btn>
-            <Btn kind="primary" disabled={!!korrektur.sendet} onClick={() => zeitAbsenden(korrektur,
+            <Btn kind="primary" disabled={!!korrektur.sendet} onClick={() => blattAbsenden(korrektur,
               (w) => akt.bestaetigeZeit(ich.id, w.datum, w.start, w.ende, w.grund, zweiterWert(w)), setKorrektur)}>
               Bestätigen</Btn>
           </div>
@@ -243,7 +247,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
             </div>
             <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
               <Btn kind="quiet" onClick={() => setAntrag(null)}>Abbrechen</Btn>
-              <Btn kind="primary" onClick={sendeUrlaub}>Absenden</Btn></div>
+              <Btn kind="primary" disabled={sendet} onClick={sendeUrlaub}>Absenden</Btn></div>
           </div>) : (
           <div style={{ display: "grid", gap: 15 }}>
             <Field label="Dienst am" hint="Nur Tage, an denen du eingeteilt bist.">
