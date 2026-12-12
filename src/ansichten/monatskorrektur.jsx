@@ -11,6 +11,19 @@ import { zeitpunktText } from "../lib/datum.js";
 import { NUM } from "../ui/thema.js";
 import { Btn, Sel, Inp } from "../ui/bausteine.jsx";
 
+const VERWERFEN_FRAGE = "Grund für das Verwerfen der Korrektur (mindestens 10 Zeichen)";
+
+/**
+ * Fragt, bis der Grund lang genug ist oder abgebrochen wird. Ein zu kurzer Grund wurde früher ohne Meldung verschluckt.
+ * @param {(text: string, vorher: string) => string | null} frage
+ * @returns {string | null}
+ */
+export function grundErfragen(frage) {
+  let g = frage(VERWERFEN_FRAGE, "");
+  while (g !== null && g.trim().length < 10) g = frage(`Noch nicht verworfen: Der Grund ist zu kurz.\n${VERWERFEN_FRAGE}`, g);
+  return g === null ? null : g.trim();
+}
+
 /**
  * @param {{sitz: any, ym: string, akt: {monatKorrektur?: (aktion: string, monat: string, extra?: object) => Promise<any>} | null}} p
  */
@@ -48,8 +61,8 @@ export function MonatsKorrektur({ sitz, ym, akt }) {
   };
   /* Ausweg bei hängender Korrektur (nur Leitung, Grund Pflicht, keine zweite Person): Sperren fallen, Revision N bleibt. */
   const verwerfen = async () => {
-    const g = typeof window !== "undefined" ? window.prompt("Grund für das Verwerfen der Korrektur (mindestens 10 Zeichen)") : null;
-    if (g && g.trim().length >= 10) await akt.monatKorrektur("korrektur-verwerfen", ym, { grund: g.trim() });
+    const g = grundErfragen((text, vorher) => window.prompt(text, vorher));
+    if (g !== null) await akt.monatKorrektur("korrektur-verwerfen", ym, { grund: g });
   };
   return (
     <div style={{ padding: "10px 18px", borderBottom: `1px solid ${C.lineSoft}` }}>

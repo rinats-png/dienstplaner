@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { grundErfragen } from "../src/ansichten/monatskorrektur.jsx";
 /* ==========================================================================
    MONATSABSCHLUSS UND PAUSE: OBERFLÄCHE (WP-16)
 
@@ -155,5 +156,20 @@ describe("Serverwege verwerfen den Rückgängig-Verlauf", () => {
     const rumpf = appQuelle.slice(von, appQuelle.indexOf("modulstandBeobachten(serverstandNachladen", von));
     expect(rumpf).toMatch(/verlauf\.current = \[\];\s*setDb\(naechster\);/);
     expect(rumpf).toMatch(/upd\(spiegeln\);[\s\S]*setDb\(\(s\) => \{ verlauf\.current = \[\]; return s; \}\);/);
+  });
+});
+
+describe("Korrektur verwerfen: Grund", () => {
+  const antworten = (...folge) => { const gefragt = []; return { gefragt, frage: (text, vorher) => { gefragt.push({ text, vorher }); return folge.length ? folge.shift() : null; } }; };
+  it("zu kurz: fragt erneut mit Hinweis und behält die Eingabe", () => {
+    const a = antworten("kurz", "  falscher Anlass gewählt ");
+    expect(grundErfragen(a.frage)).toBe("falscher Anlass gewählt");
+    expect(a.gefragt).toHaveLength(2);
+    expect(a.gefragt[1].text).toContain("Noch nicht verworfen");
+    expect(a.gefragt[1].vorher).toBe("kurz");
+  });
+  it("Abbrechen verwirft nichts, auch nach zu kurzem Grund", () => {
+    expect(grundErfragen(antworten().frage)).toBeNull();
+    expect(grundErfragen(antworten("kurz").frage)).toBeNull();
   });
 });
