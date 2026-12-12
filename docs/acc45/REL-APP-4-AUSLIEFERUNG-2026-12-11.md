@@ -464,3 +464,9 @@ Inhalt: § 34a GewO – neue Sicherheits- und Leitstellenbetriebe prüfen Bewach
 - Inhalt: Monatswahl in den Abrechnungsdaten (Vormonat abschließbar); kein „Rückgängig“ nach Server-Aktionen; Meldung bei zu kurzem Grund beim Verwerfen einer Korrektur.
 - Prüfungen: Typen 0, Bau, Verdrahtung, Lint 0 Fehler, 174 betroffene Testdateien grün, Browserdurchgang isoliert.
 - Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
+
+## 4aq — 12.12.2026, 18:39 Uhr (MEZ)
+- Bild `centric-dp:1bade9b4`, Commit `1bade9b4`, Digest `sha256:878d8b213679bd82be09b30e7484cd22e03feb4206528566e564c89653413ef7`; Rückweg `centric-dp:300b3fd1`, Satz `.vor-20261212T173904Z`.
+- Inhalt: Selbstauskunft „Abweichend“ am Telefon; Hinweis „Keine Gutschrift“ für die Leitung; Spalte „Gearbeitet und geplant“ beschriftet; „Krankmeldung erfassen“ unter Anträge.
+- Prüfungen: Typen 0, Bau, Verdrahtung, Lint 0 Fehler, 250 betroffene Testdateien grün.
+- Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
