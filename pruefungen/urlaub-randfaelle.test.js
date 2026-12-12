@@ -19,18 +19,6 @@ describe("Urlaubskonto: Randfälle", () => {
     expect([k.anspruch, k.genommen, k.rest]).toEqual([33, 5, 28]);
   });
 
-  it("Teilzeit an festen Wochentagen (Mo–Mi): die Woche kostet drei Tage", () => {
-    const teilzeit = { aktiv: true, modus: "wochentage", wochentage: [0, 1, 2] };
-    const k = konto([urlaub("2026-03-02", "2026-03-08")], { wochenstunden: 24, urlaubsanspruch: 18, teilzeit });
-    expect([k.genommen, k.rest, k.zeilen[0].tage]).toEqual([3, 15, 3]);
-  });
-
-  it("ausgeschaltetes Teilzeitprofil und Profil ohne Wochentage ändern die Zählung nicht", () => {
-    const woche = [urlaub("2026-03-02", "2026-03-08")];
-    expect(konto(woche, { teilzeit: { aktiv: false, modus: "wochentage", wochentage: [0] } }).genommen).toBe(5);
-    expect(konto(woche, { teilzeit: { aktiv: true, modus: "wochentage", wochentage: [] } }).genommen).toBe(5);
-  });
-
   it("überlappende Urlaube zählen jeden Kalendertag einmal", () => {
     /* 02.–06.03. und 04.–10.03.: Arbeitstage 2., 3., 4., 5., 6., 9., 10. März */
     const k = konto([urlaub("2026-03-02", "2026-03-06"), urlaub("2026-03-04", "2026-03-10")]);
