@@ -2451,6 +2451,16 @@ export async function brZustaendigkeitSetzen({ kennung, einheit }) {
   return d;
 }
 
+/* E7W-LISTE: Benennungen der Vertretung im eigenen Betrieb — nur lesend (POST /api/vertretung/liste, nur mit
+   CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG; der Server prüft Rolle und Betrieb). Antwort { benennungen: [{ id, stand,
+   benannt, wirksamFruehestens, widersprochen, vonMir }] }, ohne Code und ohne Personenkennung. */
+export async function vertretungListe() {
+  const a = await fetch("/api/vertretung/liste", { method: "POST", headers: kopf(), body: "{}" });
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) { const f = new Error(d.fehler || "Die Benennungen konnten nicht geladen werden."); f.status = a.status; throw f; }
+  return d;
+}
+
 /* WP-18 (B2): Liste der Einladungen des eigenen Betriebs — nur Metadaten, nie das Token. */
 export async function einladungenListe() {
   const a = await fetch("/api/einladung/liste", { method: "POST", headers: kopf(), body: "{}" });

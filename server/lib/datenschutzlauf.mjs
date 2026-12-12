@@ -67,6 +67,7 @@ import { heuteBerlin } from "./zeiterfassung.mjs";
 import { altlinksBereinigen } from "./kalender-altlinks.mjs";
 import { testansprueche } from "./provisionierung.mjs";
 import { bestaetigungEntfernen } from "./mailbestaetigung.mjs";
+import { standEntfernen } from "./aenderungsstand.mjs";
 import { loeschwegKontrolliertAn } from "./schalter.mjs";
 
 export const VERMERK = "datenschutzlauf:letzter";
@@ -282,7 +283,10 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln }) {
               /* E-9, Review-Folgepunkt N4: Bestätigung und offener Code anonymisierter Personen sofort weg. */
               const vorher = new Set(m.personen.filter((p) => p && p.anonym !== true).map((p) => String(p.id)));
               for (const p of Array.isArray(mandant && mandant.personen) ? mandant.personen : [])
-                if (p && p.anonym === true && vorher.has(String(p.id))) await bestaetigungEntfernen(store, raum, m.id, p.id);
+                if (p && p.anonym === true && vorher.has(String(p.id))) {
+                  await bestaetigungEntfernen(store, raum, m.id, p.id);
+                  await standEntfernen(store, raum, p.id, m.id);   // WP-I24: Stand „zuletzt gesehen“ der Änderungsübersicht
+                }
             }
           }
         }

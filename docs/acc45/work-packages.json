@@ -2779,7 +2779,7 @@
       "akzeptanz": "laut INTELLIGENCE-ENTWICKLUNGSPLAN.md Abschnitt 5 (Block 2)",
       "tests": "pruefungen/ki-*.test.js",
       "dateien": "siehe Plan Abschnitt 5",
-      "notiz": "SCHÄTZUNG laut Plan (nicht belegt); Plan ist Vorschlag zur Freigabe (E-21i). Stand (automatisch): Teilumfang nach #222, Status IN_PROGRESS; Rest offen (Titel nennt nur einen Teil). Offen nach #222 (keine Verhaltensänderung im Rechenkern): Zeitumstellung (DST) bei Ruhezeit in Near-Miss/Spielraum gegenüber Befund als Engine-Frage; HTTP-Einbindung; Gateway-Text; Golden um Ruhezeit-/Folgegrenzen (#174). Nachführung 2026-12-11 (Zweig stufen/nachfuehrung-1112, Vorfahr-Prüfung gegen acc45 f833e37a): Rest „DST bei Ruhezeit“ und „Golden um Ruhezeit-/Folgegrenzen (#174)“ erledigt (Betreiberentscheidung 2026-11-29 B bzw. 4aa219ec), „HTTP-Einbindung“ erledigt (dunkel hinter AUSFALL_AN); offen bleiben Gateway-Text F3, Aktivierung und Browserprobe."
+      "notiz": "SCHÄTZUNG laut Plan (nicht belegt); Plan ist Vorschlag zur Freigabe (E-21i). Stand (automatisch): Teilumfang nach #222, Status IN_PROGRESS; Rest offen (Titel nennt nur einen Teil). Offen nach #222 (keine Verhaltensänderung im Rechenkern): Zeitumstellung (DST) bei Ruhezeit in Near-Miss/Spielraum gegenüber Befund als Engine-Frage; HTTP-Einbindung; Gateway-Text; Golden um Ruhezeit-/Folgegrenzen (#174). Nachführung 2026-12-11 (Zweig stufen/nachfuehrung-1112, Vorfahr-Prüfung gegen acc45 f833e37a): Rest „DST bei Ruhezeit“ und „Golden um Ruhezeit-/Folgegrenzen (#174)“ erledigt (Betreiberentscheidung 2026-11-29 B bzw. 4aa219ec), „HTTP-Einbindung“ erledigt (dunkel hinter AUSFALL_AN); offen bleiben Gateway-Text F3, Aktivierung und Browserprobe. Nachtrag 2026-12-12 (Zweig fertig/ui-1212): Lösungswege im Kern umgesetzt, dunkel hinter AUSFALL_AN: Tauschkette (Tiefe 2, je Schritt von der Engine als direkt zulässig bestätigt) und „nicht lösbar ohne Regelabweichung“ mit Ruheregel und Spielraum in Minuten (Felder wege/abweichung, Karte AusfallVorschlag.jsx, Tests intelligence-ausfallvorschlag/-ui/-http). Nicht gebaut, Produktentscheidung offen: Teilung der Schicht, Verschiebung von Beginn/Ende, Bereitschaft, Mehrarbeit, Weg über anderen Standort/Springerpool als eigener Lösungsweg (zulässige Teilungen, Grenzen der Mehrarbeit, Bereichsrecht fachlich festlegen). Offen unverändert: Gateway-Text F3 (E-25, Live gesperrt), Browser-/Bedienprobe, Aktivierung (Betreiber), Plan-Freigabe E-21i. Details docs/acc45/wp-i20-nachweis.md."
     },
     {
       "id": "WP-I21",
@@ -2891,7 +2891,7 @@
       "akzeptanz": "laut INTELLIGENCE-ENTWICKLUNGSPLAN.md Abschnitt 5 (Block 2)",
       "tests": "pruefungen/ki-*.test.js",
       "dateien": "siehe Plan Abschnitt 5",
-      "notiz": "SCHÄTZUNG laut Plan (nicht belegt); Plan ist Vorschlag zur Freigabe (E-21i). Stand (automatisch): Teilumfang nach #218, Status IN_PROGRESS; Rest offen (Titel nennt nur einen Teil). Offen nach #218 (docs/acc45/wp-i24-nachweis.md): Ablage des Seit-letztem-Besuch-Standes, HTTP-Einbindung von /ki, Sicht für Mitarbeitende, Gateway-Text, aenderung.art in den Rechenkern. PR #233: Browserfähigkeit der Anzeige hergestellt (byteLaenge statt Buffer.byteLength), Einhängepunkte offen (docs/acc45/INTELLIGENCE-UI.md). Nachführung 2026-12-11 (Zweig stufen/nachfuehrung-1112, Vorfahr-Prüfung gegen acc45 f833e37a): Die Aufzählung „Offen nach #218“ oben ist überholt (Ablage, Weg, Sicht für Beschäftigte, Gateway-Text gegen Attrappe, aenderung.art, Auskunft sind umgesetzt); maßgeblich ist docs/acc45/wp-i24-nachweis.md."
+      "notiz": "SCHÄTZUNG laut Plan (nicht belegt); Plan ist Vorschlag zur Freigabe (E-21i). Stand (automatisch): Teilumfang nach #218, Status IN_PROGRESS; Rest offen (Titel nennt nur einen Teil). Offen nach #218 (docs/acc45/wp-i24-nachweis.md): Ablage des Seit-letztem-Besuch-Standes, HTTP-Einbindung von /ki, Sicht für Mitarbeitende, Gateway-Text, aenderung.art in den Rechenkern. PR #233: Browserfähigkeit der Anzeige hergestellt (byteLaenge statt Buffer.byteLength), Einhängepunkte offen (docs/acc45/INTELLIGENCE-UI.md). Nachführung 2026-12-11 (Zweig stufen/nachfuehrung-1112, Vorfahr-Prüfung gegen acc45 f833e37a): Die Aufzählung „Offen nach #218“ oben ist überholt (Ablage, Weg, Sicht für Beschäftigte, Gateway-Text gegen Attrappe, aenderung.art, Auskunft sind umgesetzt); maßgeblich ist docs/acc45/wp-i24-nachweis.md. Nachtrag 2026-12-12 (Zweig fertig/ui-1212): Abräumen des Standes bei Löschung/Anonymisierung einer einzelnen Person umgesetzt (standEntfernen in aenderungsstand.mjs; Aufrufe im Speichern des Bestands in daten.mjs und im Datenschutzlauf; Tests wp-i24-auskunft, dsgvo-server). Nicht technisch, offen: Einträge in rechtliches/loeschkonzept.md, verarbeitungsverzeichnis.md und datenschutz.md (Rechtstexte: Zweck, Kategorien, Frist 60 Tage, Löschwege; Betreiber-/Rechtsentscheidung), Gateway-Text im Server (E-25, Live gesperrt), Aktivierung AENDERUNGEN_AN (Betreiber), Plan-Freigabe E-21i. Details docs/acc45/wp-i24-nachweis.md."
     },
     {
       "id": "WP-I25",
@@ -9034,7 +9034,7 @@
       "akzeptanz": "N-04 b: Oberfläche Zuständigkeiten für die Kundenleitung, dunkel (Backlog a3)",
       "tests": "",
       "dateien": "src/ansichten/zugangsuebergang.jsx, src/speicher.js",
-      "notiz": ""
+      "notiz": "Stand 2026-12-12 (Zweig fertig/ui-1212): Oberfläche ist umgesetzt (e67a6194: Karte „Zuständigkeiten der Vertretung vorbereiten“ in src/ansichten/zugangsuebergang.jsx, Abruf brZustaendigkeitSetzen in src/speicher.js, nur mit dem Serverkennzeichen vertretung aus CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG, Vorgabe aus; Tests pruefungen/n04-ui-zustaendigkeiten.test.js, in pruefung:b3-zugaenge); im Kandidaten rel4/kandidat-1112 enthalten und grün. Serverseitige Rechte unverändert. Offen (Betreiber/Recht, nicht technisch): Aktivierung des Schalters und der Begrenzung (N04-VORBEREITUNG.md, gesonderte Freigabe), Browser-/Bedienprobe. Die Stufen oben sind nicht nachgeführt (nur Notizfeld)."
     },
     {
       "id": "E7W-LISTE",
@@ -9063,7 +9063,7 @@
       "akzeptanz": "E7-W: Liste der Benennungen für die Leitung, dunkel (Backlog a5)",
       "tests": "",
       "dateien": "server/funktionen/vertretung.mjs, server/lib/kontowiederherstellung-vertretung.mjs",
-      "notiz": ""
+      "notiz": "Stand 2026-12-12 (Zweig fertig/ui-1212): Der lesende Weg POST /api/vertretung/liste ist umgesetzt (Test e7w-vertretung-liste.test.js). Neu: Oberfläche Karte „Benennungen der Vertretung“ (VertretungBenennungen in src/ansichten/zugangsuebergang.jsx, Abruf vertretungListe in src/speicher.js), nur lesend, nur mit dem Kennzeichen vertretungListe aus GET /api/zugaenge-gemeinsam (gesetzt nur mit CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG=true samt Verlustweg, Vorgabe aus; kein neuer Schalter); Test pruefungen/e7w-liste-ui.test.js (pruefung:b3-zugaenge). Weiter ohne Oberfläche: Benennen, Widersprechen, Gegenzeichnen (eigener Folgeschritt) und das Angleichen von Widerspruch/Gegenzeichnung an die Zuordnung über die Kennung (E7-W-Entwurf, Abschnitt Offen). Aktivierung und Browserprobe: Betreiber. Stufen nicht nachgeführt (nur Notizfeld)."
     },
     {
       "id": "N14-REST",

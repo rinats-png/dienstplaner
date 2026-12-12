@@ -101,3 +101,15 @@ geprüft, nicht produktiv, nicht unabhängig reviewt. In der Produktion AUS: bei
 - Ausgabe des Kerns: dieselben Zahlen (Minuten, Hinderung), kein Folgegrund und keine gesperrte Person in der Ausgabe.
 
 Mutationen (selbst ausgeführt, zurückgenommen, je rot): `lauf >= maxFolge` zu `>` (4 Tests rot), Spielraum um 1 verschoben (8), Hinderung immer „Betrieb“ (8). Lokal: `intelligence-ausfallvorschlag` und `intelligence-ausfall-http` 49 Tests grün. **Weiter offen (unverändert):** Gateway-Text F3 (E-25), Browser-/Bedienprobe der Karte, Aktivierung (Betreiber), unabhängiges Review/Abnahme.
+
+## Nachtrag 2026-12-12 — Lösungswege Tauschkette und „nicht lösbar ohne Regelabweichung“ (dunkel, hinter `AUSFALL_AN`)
+
+Kern (`server/lib/intelligence/funktionen/ausfallvorschlag.mjs`): Gibt es für den ausgefallenen Dienst keinen direkten Kandidaten, rechnet er zwei Ergänzungen, beide nur im Speicher auf Kopien und mit der Engine (`ersatzKandidaten`):
+
+- `wege`: Tauschketten der Tiefe 2. A hat an dem Tag einen anderen Dienst X, übernimmt nach Abgabe von X den ausgefallenen Dienst (Engine: direkt zulässig), und B übernimmt X (Engine: direkt zulässig, nachdem A gewechselt hat). Personen, die an dem Tag fehlen (Ausfall, offener Fall, Abwesenheit), sind weder A noch B. Grenzen je Ausfalltag: höchstens 6 geprüfte Partner und 3 Wege (`WEGE_GRENZEN`, zählend, keine Uhr; Reihenfolge nach Personenkennung).
+- `abweichung`: nur wenn weder Kandidat noch Weg bleibt: `{ aussage: "nicht_loesbar_ohne_regelabweichung", regel, spielraumMin }`; `regel` ist die Ruheregel des nächsten Near-Miss (kleinster Spielraum), sonst `null` (dann ist keine Regel in Minuten bezifferbar). Ein Fehler der Wegesuche ergibt keine solche Aussage.
+- Neue Ausgabefelder `wege` und `abweichung` an jedem Ergebnis (sonst `[]` und `null`); `ersatzKandidaten`/Engine unverändert. Keine neue Umgebungsvariable, kein neuer Schalter.
+- Oberfläche: `AusfallVorschlag.jsx` zeigt Wege in Worten (ohne Kennungen) und den Satz „Ohne Regelabweichung ist keine Besetzung möglich.“; unbekannte Regelkennungen bleiben ungenannt. Keine neuen Inline-Stile.
+- Tests: `intelligence-ausfallvorschlag.test.js` (6 neue, Gruppe „Lösungswege“), `intelligence-ausfall-ui.test.js` (3 neue), Schemaanpassung in `intelligence-ausfall-http.test.js`.
+
+**Nicht gebaut (Produktentscheidung offen, im Register vermerkt):** Teilung der Schicht, Verschiebung von Beginn/Ende, Bereitschaft, Mehrarbeit und der Weg über einen anderen Standort/Springerpool als eigener Lösungsweg (der Springerpool fließt nur über die Punkte der Kandidaten ein). Sie brauchen fachliche Festlegungen (zulässige Teilungen, Grenzen der Mehrarbeit, Bereichsrecht für andere Standorte). Die „Sofortanzeige“ mit Hintergrundsuche und die Deadline 120 s gehören zum Modellweg (Gateway, E-25) und entfallen hier, weil die Suche rein rechnet. Offen bleiben Gateway-Text F3, Browserprobe und Aktivierung.

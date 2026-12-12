@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { auskunftBauen } from "../server/lib/auskunft.mjs";
 import { AENDERUNGEN_VERSION } from "../server/lib/engine/aenderungen.mjs";
-import { standSchreiben, standFuerAuskunft, standSchluessel, STAND_FRIST_TAGE } from "../server/lib/aenderungsstand.mjs";
+import { standSchreiben, standFuerAuskunft, standSchluessel, standEntfernen, STAND_FRIST_TAGE } from "../server/lib/aenderungsstand.mjs";
 
 const speicher = () => { const m = new Map(); return {
   get: async (k) => (m.has(k) ? JSON.parse(m.get(k)) : null), setJSON: async (k, v) => { m.set(k, JSON.stringify(v)); }, delete: async (k) => { m.delete(k); }, list: async () => ({ blobs: [] }), m }; };
@@ -107,5 +107,41 @@ describe("WP-I24 Auskunft über /api/auskunft", () => {
     expect(a.status).toBe(200);
     expect(a.verantwortlicher.betriebId).toBe("m2");
     expect(a).not.toHaveProperty("aenderungsstand");
+  });
+});
+
+describe("WP-I24 Abräumen bei Löschung oder Anonymisierung einer Person", () => {
+  const zellenVon = (id) => ({ ...zellen, personen: [id], zellen: { [id]: ["F", "-"] } });
+  it("entfernt den Eintrag der Person im eigenen Betrieb, nicht den einer anderen Person oder eines anderen Betriebs", async () => {
+    const s = speicher(); const t = Date.parse("2099-05-10T00:00:00Z");
+    await standSchreiben(s, K, zellen, t);
+    await standSchreiben(s, { ...K, person: "b1" }, zellenVon("b1"), t);
+    expect(await standEntfernen(s, "r1", "a1", "m1")).toBe(true);
+    expect(s.m.has(standSchluessel("r1", "a1"))).toBe(false);
+    expect(s.m.has(standSchluessel("r1", "b1"))).toBe(true);
+    /* Gleiche Personenkennung in einem anderen Betrieb desselben Raums: bleibt liegen. */
+    const s2 = speicher();
+    await standSchreiben(s2, { ...K, betrieb: "m2" }, zellen, t);
+    expect(await standEntfernen(s2, "r1", "a1", "m1")).toBe(true);
+    expect(s2.m.has(standSchluessel("r1", "a1"))).toBe(true);
+  });
+  it("nichts da: ok; unlesbarer Eintrag: weg; Fehler der Ablage: false und nichts gelöscht, ohne zu werfen", async () => {
+    const s = speicher();
+    expect(await standEntfernen(s, "r1", "a1", "m1")).toBe(true);
+    s.m.set(standSchluessel("r1", "a1"), "{kaputt");
+    const kaputt = { ...s, get: async (k) => { const r = s.m.get(k); return JSON.parse(r); } };
+    expect(await standEntfernen({ ...kaputt, delete: s.delete }, "r1", "a1", "m1")).toBe(true);
+    expect(s.m.has(standSchluessel("r1", "a1"))).toBe(false);
+    const t = Date.parse("2099-05-10T00:00:00Z");
+    await standSchreiben(s, K, zellen, t);
+    const ausfall = { get: async () => { throw new Error("Ablage weg"); }, delete: async () => { throw new Error("nicht erreichbar"); } };
+    expect(await standEntfernen(ausfall, "r1", "a1", "m1")).toBe(false);
+    expect(s.m.has(standSchluessel("r1", "a1"))).toBe(true);
+  });
+  it("die Verdrahtung steht an allen drei Stellen: Datenschutzlauf (anonymisiert), Speichern (anonymisiert, entfernt)", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const lies = (p) => readFile(new URL(`../${p}`, import.meta.url), "utf8");
+    expect((await lies("server/lib/datenschutzlauf.mjs")).match(/standEntfernen\(/g)).toHaveLength(1);
+    expect((await lies("server/funktionen/daten.mjs")).match(/standEntfernen\(/g)).toHaveLength(2);
   });
 });
