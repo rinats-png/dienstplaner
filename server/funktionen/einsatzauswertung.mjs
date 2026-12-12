@@ -1,5 +1,5 @@
 import { getStore } from "../lib/ablage.mjs";
-import { bremse, kennungPerson, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { bremse, kennung, kennungPerson, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
@@ -57,8 +57,8 @@ export default async function einsatzauswertung(req) {
     if (!p) return antwort({ fehler: "Person nicht gefunden." }, 404);
 
     const uebersicht = einsatzUebersicht(m, p, monat);
-    await protokoll("lesen", s.bestand, "einsatzauswertung", `Person ${String(p.id).slice(0, 40)}, Monat ${monat}`,
-      { rolle, person: s.person });
+    await protokoll("lesen", kennung(req, s), "einsatzauswertung", `Person ${String(p.id).slice(0, 40)}, Monat ${monat}`,
+      { rolle, person: s.person, mandantId: m.id });
     return antwort(uebersicht);
   } catch (e) {
     if (voruebergehend(e)) return antwort({ fehler: "Gerade nicht möglich. Bitte gleich noch einmal versuchen." }, 503);
