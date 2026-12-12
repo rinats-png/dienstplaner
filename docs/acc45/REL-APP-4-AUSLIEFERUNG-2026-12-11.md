@@ -211,3 +211,14 @@ Inhalt: Meldewege bei Störungen (Ist-Zeit, Korrektur, Krankmeldung): Eingaben b
 
 Sicherung vor dem Wechsel: Snapshot `ea6961c3…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
 Inhalt: Ist-Zeit des zweiten Abschnitts (geteilter Dienst) in CSV der Ist-Zeiten, Datenauskunft, „Mein Plan“, Dienstkarte und Korrekturen. Ohne zweiten Abschnitt unveränderte Ausgabe.
+
+## REL-APP-4r – Auslieferung 12.12.2026 10:04 UTC
+| Feld | Wert |
+|---|---|
+| Commit | `dcc8153dbe692991616f7867b220fe16ebd8a8d6` |
+| Image-ID (Digest) | `sha256:95bdd404a922fee7736664995bbca09a4115227371943d4108abe65a8e1a0409` |
+| Skript sha256 | `db93ede46230d5e9f34b4f4dc5d7f300e720b9d30ed123732c1b80905f5f813a` |
+| Rückweg | `centric-dp:b9d93564` (`sha256:77426aab…`), Rückwegsatz `.vor-20261212T100403Z` |
+
+Sicherung vor dem Wechsel: Snapshot `c535b739…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Ruhezeit (Befundliste, BR-Zahl `ruhezeitUnter11`) ab Ende des letzten Abschnitts; Dienstplan-CSV, Aushang und Kalender nennen beide Abschnitte. Abgeschlossene Monate unverändert.
