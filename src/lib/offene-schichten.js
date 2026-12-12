@@ -132,3 +132,7 @@ export function ausschreibungLage(m, a) {
     dringend: tage <= 2 && !bew.length,
     beste: bew[0] || null };
 }
+
+/** Offene Ausschreibungen ab heute, auf die sich jemand gemeldet hat: Sie warten auf die Vergabe (Zähler an „Offene Schichten“). */
+export const wartendeVergaben = (m, ab) => (m.ausschreibungen || [])
+  .filter((a) => a.status === "offen" && a.datum >= ab && (a.bewerbungen || []).length > 0).length;
