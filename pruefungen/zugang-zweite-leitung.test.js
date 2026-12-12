@@ -44,7 +44,7 @@ const anfrage = async (handler, pfad, rumpf, token) => {
   return { status: a.status, roh, ...d };
 };
 
-const ROLLE = { p: "planer", y: "planer", m: "mitarbeiter", w: "planer", q: "planer" };
+const ROLLE = { p: "planer", y: "planer", m: "mitarbeiter", w: "planer", q: "planer", r: "planer" };
 const person = (id) => ({ id, vorname: "V", nachname: `N${id}`, rolle: ROLLE[id] || "leitung",
   bereich: "e1", status: "aktiv", personalnummer: `PN-${id}`, zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] });
 const betrieb = (id, personen) => ({ id, name: `Haus ${id}`, status: "aktiv", einheiten: [{ id: "e1" }],
@@ -78,6 +78,10 @@ const Z = {
   /* m4: zwei Leitungen und eine Planung (Ablauf, verlorene Antworten, andere Wege); n ist ein Leitungszugang ohne Person. */
   d: { person: "d", betrieb: 3, mandantId: "m4" }, e: { person: "e", betrieb: 3, mandantId: "m4" },
   q: { person: "q", betrieb: 3, mandantId: "m4" }, n: { person: null, betrieb: 3, mandantId: "m4" },
+  /* m5: vier Leitungen und eine Planung, für das Zusammenspiel mit der Sperrung des eigenen Zugangs (lib/eigensperre.mjs). */
+  f: { person: "f", betrieb: 4, mandantId: "m5" }, g: { person: "g", betrieb: 4, mandantId: "m5" },
+  h: { person: "h", betrieb: 4, mandantId: "m5" }, r: { person: "r", betrieb: 4, mandantId: "m5" },
+  i: { person: "i", betrieb: 4, mandantId: "m5" },
 };
 const F = {};
 
@@ -140,7 +144,7 @@ beforeAll(async () => {
   const B = await import("../server/lib/bestand.mjs");
   await B.bestandSchreiben(laden(), RAUM, { version: 9, stand: 1, session: null,
     mandanten: [betrieb("m1", ["a", "b", "c", "p", "m"]), betrieb("m2", ["x", "y"]), betrieb("m3", ["u", "v", "w"]),
-      betrieb("m4", ["d", "e", "q"])] }, { durch: "Pruefung" });
+      betrieb("m4", ["d", "e", "q"]), betrieb("m5", ["f", "g", "h", "i", "r"])] }, { durch: "Pruefung" });
   let i = 0;
   for (const [name, z] of Object.entries(Z)) {
     i += 1;
@@ -149,7 +153,7 @@ beforeAll(async () => {
       rolle: ROLLE[name] || "leitung", person: z.person, betrieb: z.betrieb, mandantId: z.mandantId, demo: false,
       angelegt: "2026-01-01T00:00:00.000Z" });
   }
-  for (const name of ["a", "b", "c", "p", "x", "y", "u", "v", "w", "d", "e", "q", "n"]) await einrichten(name);
+  for (const name of ["a", "b", "c", "p", "x", "y", "u", "v", "w", "d", "e", "q", "n", "f", "g", "h", "r"]) await einrichten(name);
 });
 afterEach(() => { delete process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG; });
 afterAll(async () => { vi.useRealTimers(); await rm(wurzel, { recursive: true, force: true }); });
@@ -472,5 +476,33 @@ describe("Umgehungsversuche und andere Wege", () => {
     process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG = "aus";
     const auf = await einladen(t, "d", "q");
     expect(auf.status, auf.roh).toBe(200);
+  });
+});
+
+describe("Zusammenspiel mit der Sperrung des eigenen Zugangs (Betrieb m5)", () => {
+  const eigenenSperren = async (name) => {
+    const t = await angemeldet(name);
+    const r = await anfrage(daten, "/api/zugang-sperren", { eigenenSperren: true }, t);
+    expect(r.status, r.roh).toBe(200);
+  };
+
+  it("selbst gesperrt zählt eine Leitung nicht (sonst bliebe die übrige stecken), von anderen gesperrt weiter", async () => {
+    await angemeldet("f");
+    await eigenenSperren("g");
+    await eigenenSperren("h");
+    const t = await angemeldet("f");
+    await sperren(t, "r");
+    const auf = await einladen(t, "f", "r");
+    expect(auf.status, auf.roh).toBe(200);
+    expect(auf.ohneZweiteLeitung).toBe(true);
+    expect(await protokollText()).toContain("früherer zweiter Faktor, keine weitere Leitung");
+
+    /* Eine weitere Leitung i mit zweitem Faktor: Sperrt f deren Zugang, bleibt die Bedingung (kein Umweg über das
+       Sperren anderer). */
+    await einrichten("i");
+    await sperren(t, "i");
+    const zu = await einladen(t, "f", "r");
+    expect(zu.status, zu.roh).toBe(403);
+    expect(zu.zweiteLeitung, zu.roh).toBe("erforderlich");
   });
 });
