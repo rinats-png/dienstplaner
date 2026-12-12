@@ -67,6 +67,10 @@ export const zeitPlausibilitaetAn = () => process.env.CENTRIC_ZEIT_PLAUSIBILITAE
    (Vorgabe AUS: den Weg gibt es nicht). Nur Leitung (org.edit), nur lesen, deterministisch, kein Modell. */
 export const vorgabenProbelaufAn = () => process.env.CENTRIC_VORGABEN_PROBELAUF === "true";
 
+/* WP-I7 Rest: Wunsch, Tausche und „nicht im Plan“ im Erfüllungsbericht des Planvorschlags, nur genau `true` (Vorgabe AUS:
+   Bericht wie bisher). Nur Zählwerte mit Mindestgruppe, kein neuer Weg, kein neues Recht. */
+export const berichtWunschAn = () => process.env.CENTRIC_BERICHT_WUNSCH === "true";
+
 /* --------------------------------------------------------------------------
    EINLADUNG: NACHWEISVERSUCHE OHNE INSTALLATIONSWEITE GESAMTGRENZE (ABN-A2-Folge, Rest R-A2-1R) — Vorgabe AUS
 

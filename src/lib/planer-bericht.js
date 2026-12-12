@@ -68,6 +68,7 @@ export const BERICHT_GRUND_TEXT = Object.freeze({
   bedarf_nicht_festgelegt: "Bei mindestens einem Dienst ist der Bedarf nicht festgelegt.",
   vorgaben_nicht_vollstaendig_geprueft: "Die Vorgaben ließen sich nicht vollständig prüfen.",
   nicht_bewertet: "Wünsche bewertet der Planer noch nicht.",
+  wunsch_nicht_vollstaendig: "Die Wünsche ließen sich nicht vollständig bewerten.",
 });
 /** Ursache einer offenen Stelle (Wertliste BERICHT_URSACHEN des Rechenkerns). */
 export const BERICHT_URSACHE_TEXT = Object.freeze({
@@ -176,6 +177,14 @@ function kategorieAnzeige(k, m) {
   } else if (name === "wunsch") {
     const g = zahl(k.vorgaben);
     if (g !== null) zeilen.push(`Aktive Wunsch-Vorgaben: ${g}.`);
+    for (const x of Array.isArray(k.vorgaben) ? k.vorgaben.filter(istObjekt) : []) {
+      const sx = hat(BERICHT_STATUS_TEXT, x.status) && x.status !== "erfuellt_im_vorschlag" ? x.status : "nicht-bewertbar";
+      let z = `${NAME(m && m.vorgaben, x.vorgabeId, "Wunschvorgabe")}: ${BERICHT_STATUS_TEXT[sx]}.`;
+      const e = zahl(x.erfuellt), ne = zahl(x.nichtErfuellt), u = zahl(x.unbekannt);
+      if (x.kleineGruppe === true) z += " Kleine Gruppe: Zahlen werden nicht genannt.";
+      else if (e !== null && ne !== null) z += ` ${e} Wunschtage erfüllt, ${ne} nicht erfüllt${u ? `, ${u} nicht bewertbar` : ""}.`;
+      zeilen.push(z);
+    }
   }
   if (!lesbar) { zeilen.push(BERICHT_TEXTE.zahlenNichtLesbar); if (status === "erfuellt" || status === "erfuellt_im_vorschlag") { status = "nicht-bewertbar"; hinweis = null; } }
   if (status === "nicht-bewertbar" && !hinweis) hinweis = hat(BERICHT_GRUND_TEXT, k.grund) ? BERICHT_GRUND_TEXT[k.grund] : BERICHT_TEXTE.grundUnbekannt;
@@ -242,6 +251,11 @@ export function berichtAnzeige(bericht, grund, m, ym) {
     if (z.abgeschnitten === true && gesamt !== null && gelistet !== null) notizen.push(`Es werden ${gelistet} von ${gesamt} offenen Stellen aufgeführt.`);
     if (uU) notizen.push(`Bei ${uU} ${uU === 1 ? "Stelle" : "Stellen"} ließ sich die Ursache nicht vollständig bestimmen.`);
     if (wU) notizen.push(`Bei ${wU} ${wU === 1 ? "Stelle" : "Stellen"} sind die Wege nicht vollständig.`);
+    const zf = istObjekt(bericht.zusammenfassung) ? bericht.zusammenfassung : {};
+    const tausch = zahl(zf.getauscht);
+    if (tausch) notizen.push(`${tausch} ${tausch === 1 ? "Einteilung wurde" : "Einteilungen wurden"} übergeben oder getauscht, um Verteilung oder Wünsche besser zu erfüllen.`);
+    const ohne = (Array.isArray(zf.vorgabenNichtImPlan) ? zf.vorgabenNichtImPlan : []).filter(istObjekt).map((x) => NAME(m && m.vorgaben, x.vorgabeId, "Vorgabe"));
+    if (ohne.length) notizen.push(`Im Plan nicht berücksichtigt: ${ohne.join(", ")}.`);
     return { verfuegbar: true, massgeblich, erstesProblem, kategorien, konflikte, notizen };
   } catch {
     return berichtNichtVerfuegbar("fehler");

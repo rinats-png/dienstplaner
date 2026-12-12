@@ -1436,3 +1436,7 @@ Der Schritt kostet in diesen Fällen höchstens rund ein Viertel mehr Zeit und w
 3. Gewichtung 6 − Priorität (linear) ist eine Annahme; eine andere (z. B. lexikografisch nach Priorität) ist leicht änderbar. Empfehlung: erst mit echten Wünschen messen.
 4. Anzeige: Oberfläche und Erfüllungsbericht kennen `wunsch`, `getauscht` und `vorgabenNichtImPlan` noch nicht (Bericht-Schema ist streng, Wunsch dort weiter „nicht bewertbar“; Oberfläche liegt bei einem anderen Agenten). Das Verbessern (`planer-verbessern.mjs`) bewertet Wunsch weiter nicht (`VERBESSERN_NICHT_BEWERTET`). Folgearbeit nach Freigabe der Anzeige.
 5. `TAUSCH_GRENZE`/Aufwandskosten: vorläufig; endgültige Grenzen nach Messung auf produktionsnaher Umgebung (B-4, FREIGABE OFFEN).
+
+## Wunsch, Tausche und „nicht im Plan“ im Erfüllungsbericht (Stand 2026-12-12)
+
+Hinter `CENTRIC_BERICHT_WUNSCH` (Vorgabe aus: Bericht byte-gleich wie bisher). Der Hauptfaden liest den Schalter und gibt ihn dem Rechenfaden als Option `berichtWunsch` mit. An: Kategorie „Wünsche“ mit Zählwerten je Wunschvorgabe (dieselben Funktionen wie der Planer, `engine/wunsch.mjs`, auf dem fertigen Stand; unter `kleingruppeK` keine Zahlen), `zusammenfassung.getauscht` und `zusammenfassung.vorgabenNichtImPlan` (nur Kennungen), Anzeige in `src/lib/planer-bericht.js`. Prüfungen `pruefungen/intelligence-planer-bericht-wunsch.test.js` (vor dem Code 4 rot). Besetzungs-, Paar- und Grenzregel im Plan bleiben ungebaut (Datenmodell/Fachfrage).

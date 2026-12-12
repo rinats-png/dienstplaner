@@ -59,7 +59,7 @@ import { RUECKGAENGIG_FELD, RUECKGAENGIG_GRENZE, RUECKGAENGIG_ID, aufbewahrenBis
 import { entwurfsziel, entwurfVorbereiten, patchInEntwurf, rueckgaengigZiel, entwurfHashVon, KI_HERKUNFT, ZIEL_ENTWURF } from "./planer-entwurfsziel.mjs";
 import { personDerSitzung } from "./platzhalter.mjs";
 import { planerRechenstandAus } from "./planer-berichtigung.mjs";
-import { modulBerichtigungAn } from "./schalter.mjs";
+import { modulBerichtigungAn, berichtWunschAn } from "./schalter.mjs";
 
 /** Die Wege dieser Aktion (Pfad nach „/api/“). */
 export const PLANER_WEGE = Object.freeze(["planer-vorschlag", "planer-uebernahme", "planer-rueckgaengig", "planer-rueckgaengig-liste"]);
@@ -296,7 +296,8 @@ const L = (el, max) => ({ el, max });
 const J = (je) => ({ je });
 const SCH_PROBLEM = O({ kategorie: TYP.kennung, status: TYP.kennung });
 const SCH_VORGABE = O({ vorgabeId: TYP.kennungNull, staerke: TYP.kennungNull, groesse: TYP.kennungNull, status: TYP.kennung, grund: TYP.kennung, maxAbweichung: TYP.massNull,
-  spannweite: TYP.massNull, ueberschreitung: TYP.massNull, kleineGruppe: TYP.wahr, personen: TYP.zahl, nichtBewertbar: TYP.zahl, ausserhalb: TYP.zahl });
+  spannweite: TYP.massNull, ueberschreitung: TYP.massNull, kleineGruppe: TYP.wahr, personen: TYP.zahl, nichtBewertbar: TYP.zahl, ausserhalb: TYP.zahl,
+  erfuellt: TYP.zahlNull, nichtErfuellt: TYP.zahlNull, unbekannt: TYP.zahlNull });   // Wunschvorgaben (CENTRIC_BERICHT_WUNSCH)
 const SCH_KATEGORIE = O({ kategorie: TYP.kennung, rang: TYP.zahl, umfang: TYP.kennung, bestandGeprueft: TYP.wahr, geprueft: TYP.zahl, verletzt: TYP.zahl,
   vorgaben: J((x) => (Array.isArray(x) ? L(SCH_VORGABE, VORGABEN_WIRKUNG_GRENZE.aktive) : TYP.zahl)), status: TYP.kennung, grund: TYP.kennung, aussage: TYP.kennung,
   stellen: TYP.zahl, offen: TYP.zahl, voll: TYP.zahl, bedarf: TYP.zahl, fehlt: TYP.zahl, bedarfOffen: TYP.zahl, nachgelagert: TYP.wahr, summeUeberschreitung: TYP.massNull,
@@ -310,13 +311,14 @@ const SCH_BERICHT = O({ ok: TYP.wahr, ym: TYP.kennung, startwert: TYP.zahlNull, 
   zusammenfassung: O({
     kategorien: O({ erfuellt: TYP.zahl, erfuelltImVorschlag: TYP.zahl, verletzt: TYP.zahl, offen: TYP.zahl, nichtBewertbar: TYP.zahl }),
     stellen: O({ gesamt: TYP.zahl, voll: TYP.zahl, offen: TYP.zahl, bedarfOffen: TYP.zahl }), qualifikation: O({ stellen: TYP.zahl, offen: TYP.zahl }),
-    eigeneEinteilungen: TYP.zahl,
+    eigeneEinteilungen: TYP.zahl, getauscht: TYP.zahl,
+    vorgabenNichtImPlan: L(O({ vorgabeId: TYP.kennung, regelart: TYP.kennung, staerke: TYP.kennung, grund: TYP.kennung }), VORGABEN_WIRKUNG_GRENZE.aktive),
     konflikte: O({ gesamt: TYP.zahl, gelistet: TYP.zahl, abgeschnitten: TYP.wahr, mitWegen: TYP.zahl, wegeUnvollstaendig: TYP.zahl, ursacheUnvollstaendig: TYP.zahl }) }),
   kategorien: L(SCH_KATEGORIE, BERICHT_RANGFOLGE.length), konflikte: L(SCH_KONFLIKT, BERICHT_GRENZE.konflikte) });
 /** Obergrenze der Knoten (Werte, Listen, Objekte) eines Berichts, aus den Obergrenzen des Kerns abgeleitet: je Konflikt 10 Werte, 20 Regeln, 50 fehlende Qualifikationen
     mit je 4 Knoten, höchstens WEGE_MAX Wege mit je 24 Knoten; dazu Kategorien (7 × 25 Knoten, höchstens 50 Verteilungsvorgaben mit je 14) und die Zusammenfassung. */
 const KNOTEN_JE_KONFLIKT = 10 + (1 + 20) + (1 + FEHLENDE_QUAL_MAX * 4) + (1 + WEGE_MAX * 24) + 1;
-export const BERICHT_KNOTEN_MAX = BERICHT_GRENZE.konflikte * KNOTEN_JE_KONFLIKT + BERICHT_RANGFOLGE.length * 25 + VORGABEN_WIRKUNG_GRENZE.aktive * 14 + 100;
+export const BERICHT_KNOTEN_MAX = BERICHT_GRENZE.konflikte * KNOTEN_JE_KONFLIKT + BERICHT_RANGFOLGE.length * 25 + VORGABEN_WIRKUNG_GRENZE.aktive * 14 * 2 + VORGABEN_WIRKUNG_GRENZE.aktive * 5 + 100;
 
 /** Kopie von `x` nach Schema `s`, oder undefined (ungültig). Zählt die Knoten; über der Grenze ctx.zuGross. @param {any} s @param {any} x @param {any} ctx */
 function berichtKopie(s, x, ctx) {
@@ -400,7 +402,8 @@ export async function vorschlagErzeugen({ store, sitzung, rumpf, jetzt }) {
   /* B-4 Schritt 2: gerechnet wird im Faden (planer-auftrag.mjs), nie hier. Antwort 202 mit der Auftragskennung; den Vorschlag baut der
      Abschluss unten auf frisch gelesenem Stand (bisheriger Datensatz, gehalten wie bisher). */
   const s = sitzungKopie(sitzung);
-  const st = auftragStarten({ art: "vorschlag", besitz: v.besitz, m: v.m, ym, heute, basis: v.basis, optionen: { freigabe: kontext.freigabe },
+  const st = auftragStarten({ art: "vorschlag", besitz: v.besitz, m: v.m, ym, heute, basis: v.basis,
+    optionen: { freigabe: kontext.freigabe, ...(berichtWunschAn() ? { berichtWunsch: true } : {}) },   // CENTRIC_BERICHT_WUNSCH: der Faden liest keine Schalter
     abschluss: (erg) => vorschlagAbschliessen({ store, sitzung: s, ym, heute, jetzt, basis: v.basis, entwurf: v.entwurf, nachtraege: v.nachtraege,
       startBesitz: v.besitz, ergebnis: erg }) });
   if (!st.ok) return nein(st.code, st.grund ? { grund: st.grund } : {});

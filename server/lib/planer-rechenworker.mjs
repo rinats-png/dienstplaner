@@ -79,12 +79,12 @@ function rechnenOhneRahmen(a, melden) {
     const opt = a.optionen && typeof a.optionen === "object" ? a.optionen : {};
     const m = a.bestand;
     if (a.art === "vorschlag") {
-      const { bericht: mitBericht, ...planerOpt } = opt;
+      const { bericht: mitBericht, berichtWunsch, ...planerOpt } = opt;
       const r = mitTagesdatum(a.heute, () => planerEinstieg(m, a.ym, { ...planerOpt, knopf: true, heute: a.heute, fortschritt: melden }));
       let bericht = null, berichtFehler = false;
       if (r && r.status === "ok" && mitBericht !== false) {
         melden({ phase: "bericht", erledigt: 0, gesamt: 1 });
-        try { bericht = mitTagesdatum(a.heute, () => erfuellungsbericht(m, r)); } catch { berichtFehler = true; }
+        try { bericht = mitTagesdatum(a.heute, () => erfuellungsbericht(m, r, { wunsch: berichtWunsch === true })); } catch { berichtFehler = true; }
       }
       return { ok: true, ergebnis: { planer: r, bericht, berichtFehler } };
     }
