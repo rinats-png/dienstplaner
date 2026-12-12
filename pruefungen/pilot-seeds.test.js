@@ -25,6 +25,11 @@ import { pruefeObjekte, pruefePostenPlan } from "../server/lib/modul-posten.mjs"
 import { rechnen } from "../server/lib/engine/rechenkern.mjs";
 import { antragEntscheiden } from "../server/lib/korrekturworkflow.mjs";
 import { offenePunkte } from "../server/lib/monatsabschluss.mjs";
+import { modulAktiv } from "../server/lib/branchenmodule.mjs";
+import { pruefeGeteiltenDienst } from "../server/lib/modul-geteilterdienst.mjs";
+import { pruefeWachbuchEintrag, wachbuchListe, wachbuchSicht } from "../server/lib/modul-wachbuch.mjs";
+import { dienstOrtModus, standorteFehler, geoModus } from "../server/lib/geo.mjs";
+import { auswertungSchritte } from "../server/lib/br-auswertung.mjs";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const START = "2027-01-18"; // Montag; Monatsgrenze zwischen Woche 2 und 3 -> Wochen 1 und 2 freigegeben
@@ -87,8 +92,8 @@ describe("S2 Umfang, Rollen, Szenarioanker", () => {
     expect(kern.filter((x) => x.qualifikationen.includes(q.PFK)).length).toBe(10);
     expect(kern.filter((x) => x.qualifikationen.includes(q.BK)).length).toBe(4);
     expect(kern.filter((x) => x.qualifikationen.includes(q.PRX)).length).toBe(2);
-    expect(m.einheiten.filter((e) => !e.pool).map((e) => e.id)).toEqual(["WB-A", "WB-B", "WB-C"]);
-    expect(m.dienstarten.map((d) => [d.id, d.start, d.ende, d.pause])).toEqual([["F", "06:00", "14:30", 30], ["S", "13:30", "22:00", 30], ["N", "21:30", "06:30", 45]]);
+    expect(m.einheiten.filter((e) => !e.pool).map((e) => e.id)).toEqual(["WB-A", "WB-B", "WB-C", "GR-2", "GR-5"]);
+    expect(m.dienstarten.map((d) => [d.id, d.start, d.ende, d.pause])).toEqual([["F", "06:00", "14:30", 30], ["S", "13:30", "22:00", 30], ["N", "21:30", "06:30", 45], ["G", "06:00", "10:00", 0]]);
     expect(m.dienstarten[0].mindest.mo_do).toBe(9); expect(m.dienstarten[2].mindest.mo_do).toBe(3);
     expect(m.dienstarten[0].mindest.sa).toBeLessThan(m.dienstarten[0].mindest.mo_do);
     expect(m.einstellungen.ruhezeit).toBe(11);
@@ -99,7 +104,7 @@ describe("S2 Umfang, Rollen, Szenarioanker", () => {
   it("SD-P: Anker (Unterbesetzung Tag 4, Springer-Ruhezeit Tag 2/3, Nacht Tag 2, Urlaub Tag 3 bis 5, Wunschfrei Tag 6)", () => {
     const m = P(), t = (i) => tagPlus(START, i - 1);
     const dienst = (id, i) => m.abweichungen[`${id}|${t(i)}`];
-    expect(["MA-P01", "MA-P02", "MA-P03"].map((id) => dienst(id, 3))).toEqual(["F", "F", "F"]);
+    expect(["MA-P01", "MA-P02"].map((id) => dienst(id, 3))).toEqual(["F", "F"]);
     expect(dienst("MA-P10", 4)).toBe("S"); expect(dienst("MA-P11", 4)).toBe("S");
     const wbBS = m.personen.filter((p) => p.zugehoerigkeit[0].einheitId === "WB-B" && !p.springer && dienst(p.id, 4) === "S");
     expect(wbBS.map((p) => p.id).sort()).toEqual(["MA-P10", "MA-P11"]);
@@ -237,6 +242,81 @@ describe("S3 Gestalt gegen die echten Prüfer", () => {
       expect(pruefeObjekte(m.objekte)).toBeNull();
       expect(pruefePostenPlan(m.postenPlan)).toBeNull();
     }
+  });
+});
+
+describe("S9 weitere Szenario-Ausgangslagen", () => {
+  const t = (i) => tagPlus(START, i - 1);
+  const einheit = (p) => p.zugehoerigkeit[0].einheitId;
+  it("PS-P-02/PS-P-06: MA-P03 hat Tag 2 Spät und Tag 3 frei; WB-A Früh bleibt mit drei Personen besetzt", () => {
+    const m = P();
+    expect(m.abweichungen[`MA-P03|${t(2)}`]).toBe("S");
+    expect(m.abweichungen[`MA-P03|${t(3)}`]).toBeUndefined();
+    expect(m.abweichungen[`MA-P07|${t(3)}`]).toBe("F");
+    const wbA = m.personen.filter((p) => einheit(p) === "WB-A" && m.abweichungen[`${p.id}|${t(3)}`] === "F");
+    expect(wbA.length).toBe(3);
+  });
+  it("PS-P-10: MA-P18 hat Tag 4 den geteilten Dienst G; Modul bleibt aus; Ruhezeit ab Ende des zweiten Abschnitts", () => {
+    const m = P(), g = m.dienstarten.find((d) => d.id === "G");
+    expect(g.zweiterAbschnitt).toEqual({ start: "16:00", ende: "20:00" });
+    expect(pruefeGeteiltenDienst(g)).toBeNull();
+    expect(m.abweichungen[`MA-P18|${t(4)}`]).toBe("G");
+    expect(modulAktiv(m, "geteilterdienst")).toBe(false);
+    expect(W.ruheStunden(g, m.dienstarten[0])).toBe(10);
+    for (const [von, bis] of [[3, 4], [4, 5]]) {
+      const a = m.dienstarten.find((d) => d.id === m.abweichungen[`MA-P18|${t(von)}`]), b = m.dienstarten.find((d) => d.id === m.abweichungen[`MA-P18|${t(bis)}`]);
+      if (a && b) expect(W.ruheStunden(a, b)).toBeGreaterThanOrEqual(11);
+    }
+  });
+  it("PS-P-11: eine Gruppe mit 5 Personen ist ausgewertet, eine mit 2 Personen unterdrückt", () => {
+    const m = P();
+    for (const [id, n] of [["GR-2", 2], ["GR-5", 5]]) expect(m.personen.filter((p) => einheit(p) === id).length, id).toBe(n);
+    const lauf = auswertungSchritte(m, t(28));
+    let s = lauf.next(); while (!s.done) s = lauf.next();
+    const zeile = (id) => s.value.zeilen.find((z) => z.einheitId === id && z.monat === START.slice(0, 7));
+    expect(zeile("GR-5")).toMatchObject({ personen: 5, gesperrt: false });
+    expect(zeile("GR-2")).toMatchObject({ gesperrt: true });
+    expect(zeile("GR-2").dienste).toBeUndefined();
+    /* Zu kleiner Satz: keine Gruppen statt halber Gruppen. */
+    expect(W.erzeugeSatz("SD-P", { start: START, groesse: 36 }).mandanten[0].einheiten.some((e) => e.id.startsWith("GR-"))).toBe(false);
+  });
+  it("PS-P-12: eine dokumentierte Unterdeckung und eine Warnbestätigung zum selben Dienst (nur mit --mit-zeiten)", () => {
+    expect(P().unterschreitungen).toEqual([]);
+    expect(P().bestaetigungen || []).toEqual([]);
+    const m = mitZeiten("SD-P"), tag = tagPlus(VORBEI, 3);
+    expect(m.unterschreitungen).toHaveLength(1);
+    expect(m.unterschreitungen[0]).toMatchObject({ datum: tag, dienstId: "S" });
+    expect(m.unterschreitungen[0].grund.length).toBeGreaterThan(9);
+    const ist = Object.entries(m.abweichungen).filter(([k, v]) => v === "S" && k.endsWith(`|${tag}`)).length;
+    expect(ist).toBeLessThan(m.dienstarten.find((d) => d.id === "S").mindest.mo_do);
+    expect(m.bestaetigungen).toHaveLength(1);
+    expect(m.bestaetigungen[0]).toMatchObject({ datum: tag, dienstId: "S", befunde: [{ regel: "untergrenze", stufe: "achtung" }] });
+    expect(m.abweichungen[`${m.bestaetigungen[0].personId}|${tag}`]).toBe("S");
+  });
+  it("PS-S-06: synthetischer Einsatzort mit Umkreis für die Tagdienste, Modus Warnung, Prüfung noch aus", () => {
+    const m = S(), da = m.dienstarten.find((d) => d.id === "T");
+    expect(m.einsatzorte).toHaveLength(1);
+    expect(m.einsatzorte[0]).toMatchObject({ lat: 0, lon: 0, radius: 200 });
+    expect(standorteFehler([], m.einsatzorte)).toBeNull();
+    expect(dienstOrtModus(da)).toBe("einsatzort");
+    expect(da.einsatzortId).toBe(m.einsatzorte[0].id);
+    expect(m.einstellungen.geoPruefung).toBe(false);
+    expect(geoModus({ ...m, einstellungen: { ...m.einstellungen, geoPruefung: true } })).toBe("hinweis");
+  });
+  it("PS-S-07: Wachbuch wirkt, Schichtverantwortung OBJ-1 hat Tag 2 Tagdienst am Objekt", () => {
+    const m = S();
+    expect(modulAktiv(m, "wachbuch")).toBe(true);
+    expect(m.postenPlan[`SV-S1|${t(2)}`]).toBe("P1-Eingang");
+    expect(m.abweichungen[`SV-S1|${t(2)}`]).toBe("T");
+    expect(m.objekte[0].einheitId).toBe("SG-1");
+  });
+  it("PS-S-08: ein Wachbuch-Eintrag mit Klarnamen einer Testperson, gültig und für die Einheit sichtbar", () => {
+    const m = S(), liste = wachbuchListe(m.wachbuch);
+    expect(liste).toHaveLength(1);
+    expect(liste[0].text).toContain("Testperson S09");
+    expect(pruefeWachbuchEintrag(liste[0], { objekte: m.objekte, liste })).toBeNull();
+    expect(m.postenPlan[`${liste[0].vonId}|${liste[0].datum}`]).toMatch(/^P1-/);
+    expect(wachbuchSicht(m.wachbuch, { zugriff: "einheit", person: "SV-S1", eigeneEinheit: "SG-1" })).toHaveLength(1);
   });
 });
 
