@@ -289,3 +289,14 @@ Inhalt: Entscheidungs-, Planfreigabe- und Tauschmeldungen erst nach bestätigtem
 
 Sicherung vor dem Wechsel: Snapshot `b1b47b9d…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
 Inhalt: Beim Einteilen erscheint beim geteilten Dienst eine ausblendbare Ruhezeit-Warnung (keine Sperre, keine Pflichtbestätigung; `server/` unverändert); Selbstplanungs- und Tauschmeldungen erst nach bestätigtem Speichern.
+
+## REL-APP-4y – Auslieferung 12.12.2026 11:11 UTC
+| Feld | Wert |
+|---|---|
+| Commit | `9a56859bb6f67a53f846c8b78f239c339b0b7d9b` |
+| Image-ID (Digest) | `sha256:919a492702dbec1a6bba6ab0b3697041dad116db1e69717a545a062a711798c7` |
+| Skript sha256 | `d38590fd1665dae427d48d937637092b9f66b2b90bc71edf49838e9b5305c87f` |
+| Rückweg | `centric-dp:ecb765c8` (`sha256:0347a72a…`), Rückwegsatz `.vor-20261212T111101Z` |
+
+Sicherung vor dem Wechsel: Snapshot `519504c9…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Stempeln bei Störungen (keine falsche Meldung „offline gespeichert“, keine Sendeschleife nach abgelaufener Sitzung, kein hängender Knopf, Nachsenden nach Start); Personalimport, Sicherung und Einladungen melden offene Ergebnisse statt falscher Aussagen.
