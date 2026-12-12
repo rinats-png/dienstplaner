@@ -26,7 +26,7 @@
    Gespeichert wird über akt.setzeEinstellung (der gewöhnliche Schreibweg).
    Keine festen Breiten (360 px ohne Querscrollen).
    ========================================================================== */
-import { useState } from "react";
+import { useState } from "react"; import { ausnahmeAusfuehren } from "./modul-pflege.js";
 import { BRANCHENMODULE, modulEinstellung, modulZustand, modulNurLesen, MITBESTIMMUNG_HINWEIS, GRUNDLAGE_MAX,
   pruefeRegelwert, regelwertMigrieren, pruefeModulEinstellung, betrieblicheGrenzeStand, grenzeText, grundlageGueltigText,
   grenzeNichtWirksamText, GRENZE_GRUNDLAGE_ARTEN, GRENZ_TEXT_MAX } from "../../server/lib/branchenmodule.mjs";
@@ -114,7 +114,7 @@ export function AusnahmewegKarte({ m, mod, onAusfuehren, anfang }) {
   const neuWert = (feld, k, v) => setF((x) => ({ ...x, neu: { ...x.neu, [feld]: { ...((x.neu || {})[feld] || {}), [k]: v } } }));
   const art = (a) => setF((x) => ({ ...x, art: a, grund: AUSNAHME_GRUND_ARTEN[x.grund] && AUSNAHME_GRUND_ARTEN[x.grund].includes(a) ? x.grund
     : (a === "loeschung" ? "art17" : "art16") }));
-  if (erledigt) return <p role="status" style={{ margin: "8px 0 0" }}>Ausnahmeweg ausgeführt — wird gespeichert. Der Server prüft und protokolliert ihn.</p>;
+  if (erledigt) return <p role="status" style={{ margin: "8px 0 0" }}>{erledigt}</p>;
   return (
     <section aria-label={`Datenschutz-Ausnahmeweg ${mod.name}`} style={{ ...RAHMEN, marginTop: 8, display: "grid", gap: 8 }}>
       <h4 style={{ margin: 0, fontSize: 14 }}>Datenschutz-Ausnahmeweg (Art. 16/17/18 DSGVO)</h4>
@@ -156,7 +156,7 @@ export function AusnahmewegKarte({ m, mod, onAusfuehren, anfang }) {
             {angabe.ausnahme.aktenzeichen ? ` · Aktenzeichen ${angabe.ausnahme.aktenzeichen}` : ""}.
             {f.art === "loeschung" ? " Das lässt sich nicht rückgängig machen, auch nicht über eine Sicherung." : ""}</p>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button type="button" onClick={() => { onAusfuehren(angabe.ausnahme, angabe.aendern, angabe.erkennt); setErledigt(true); }}>
+            <button type="button" onClick={() => ausnahmeAusfuehren(m, angabe, onAusfuehren, setErledigt)}>
               {f.art === "loeschung" ? "Löschen bestätigen" : "Berichtigung bestätigen"}</button>
             <button type="button" onClick={() => setSchritt("formular")}>Zurück</button>
           </div>

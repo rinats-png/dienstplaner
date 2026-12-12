@@ -14,7 +14,8 @@
        G3) und nur für die genannten Felder. Sonst null: keine Eingabefelder.
        Der Server prüft jeden Schreibweg selbst und entscheidet (403 mit Grund).
    ========================================================================== */
-import { createElement as h } from "react";
+import { createElement as h, useState } from "react";
+import * as SP from "../speicher.js";
 import { BRANCHENMODULE } from "../../server/lib/branchenmodule.mjs";
 import { modulSchreibbar } from "./altmodul-schreiben.js";
 
@@ -40,6 +41,39 @@ export function neueKennung(praefix, vorhanden = []) {
 export const meldungZeile = (text) => (text ? h("p", { role: "alert", style: { margin: 0 } }, text) : null);
 /** Die Statuszeile nach einer Bedienung (role=status, höflich angesagt). */
 export const statusZeile = (text) => (text ? h("p", { role: "status", style: { margin: 0 } }, text) : null);
+
+export const NICHT_GESPEICHERT = "Noch nicht gespeichert — siehe die Anzeige „Nicht gespeichert“.";
+
+/**
+ * Statuszeile einer Maske nach dem Schreiben eines Betriebsfelds: erst `text` (wird gespeichert), „Gespeichert.“ nur, wenn der
+ * Server einen Stand mit dem Wert angenommen hat, sonst „Noch nicht gespeichert“. Nur die jüngste Bedienung meldet.
+ * @returns {[string, (text: string) => void, (text: string, m: any, feld: string, wert: any) => void]}
+ */
+export function useSpeicherStatus() {
+  const [status, setStatus] = useState("");
+  const [lauf] = useState(() => ({ n: 0 }));
+  const setze = (text) => { lauf.n += 1; setStatus(text); };
+  const warte = (text, m, feld, wert) => {
+    setze(text);
+    const n = lauf.n, soll = JSON.stringify(wert);
+    const melde = (t) => { if (lauf.n === n) setStatus(t); };
+    SP.bestaetigungErwarten((b) => liste(b && b.mandanten).some((x) => x.id === m.id && JSON.stringify(x[feld]) === soll),
+      () => melde("Gespeichert."), () => melde(NICHT_GESPEICHERT));
+  };
+  return [status, setze, warte];
+}
+
+/**
+ * Ausnahmeweg Art. 16/17/18 (kern.jsx): „ausgeführt“ erst, wenn der Server den Stand mit der Änderung angenommen hat.
+ * @param {any} m @param {{ ausnahme: any, aendern: (m: any) => any, erkennt: (m: any) => boolean }} angabe
+ * @param {(ausnahme: any, aendern: any, erkennt: any) => void} ausfuehren @param {(text: string) => void} zeige
+ */
+export function ausnahmeAusfuehren(m, angabe, ausfuehren, zeige) {
+  SP.bestaetigungErwarten((b) => liste(b && b.mandanten).some((x) => x.id === m.id && angabe.erkennt(x)),
+    () => zeige("Ausnahmeweg ausgeführt und gespeichert."), () => zeige(`Ausnahmeweg nicht ausgeführt. ${NICHT_GESPEICHERT}`));
+  zeige("Ausnahmeweg wird gespeichert. Der Server prüft und protokolliert ihn.");
+  ausfuehren(angabe.ausnahme, angabe.aendern, angabe.erkennt);
+}
 
 const STUFEN = Object.freeze({ leitung: 2, planung: 1 });
 
