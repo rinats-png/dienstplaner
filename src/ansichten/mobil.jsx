@@ -16,7 +16,7 @@ import { DOW, MON, heute, fLang, fKurz, fDatum } from "../lib/datum.js";
 import { n1, zweiterZeiten } from "../lib/format.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { feiertag } from "../../server/lib/feiertage.mjs";
-import { SelbstauskunftStatus, blattAbsenden } from "./selbstauskunft.jsx";
+import { SelbstauskunftStatus, blattAbsenden, abweichendVorgabe, zweiterWert, ZweitesPaar } from "./selbstauskunft.jsx";
 import { AufgabeSymbol, GEO_HINWEIS, pauseVorgabe, PauseFeld, pauseZumStempel } from "./stempeluhr.jsx";
 import { KorrekturKarte } from "./korrekturen.jsx";
 import { Kontoblatt } from "./kontoblatt.jsx";
@@ -676,6 +676,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
   useEffect(() => reiterHoeren(setTab), []);   // Klick auf eine Push-Mitteilung bei offenem Fenster (W5)
   const [blatt, setBlatt] = useState(null);
   const [antrag, setAntrag] = useState(null);
+  const [korrektur, setKorrektur] = useState(null);   // abweichende Ist-Zeit im Blatt „Zeiten bestätigen“
   const [antragFehler, setAntragFehler] = useState("");
   const m = sitz.mandant, p = sitz.person;
   const ungelesen = (m.nachrichten || []).filter((n) => n.personId === p.id && !n.gelesen).length;
@@ -1142,7 +1143,23 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
             </MKarte>))}
       </MBlatt>
 
-      <MBlatt offen={blatt === "zeiten"} onClose={() => setBlatt(null)} titel="Zeiten bestätigen">
+      <MBlatt offen={blatt === "zeiten"} onClose={() => { setBlatt(null); setKorrektur(null); }} schutz="markiert" titel="Zeiten bestätigen">
+        {korrektur ? (
+          <div className="th-zeitform" data-ungespeichert>
+            <div className="th-frage">{fLang(korrektur.datum)}</div>
+            <Field label="Beginn"><Inp type="time" value={korrektur.start}
+              onChange={(e) => setKorrektur({ ...korrektur, start: e.target.value })} /></Field>
+            <Field label="Ende"><Inp type="time" value={korrektur.ende}
+              onChange={(e) => setKorrektur({ ...korrektur, ende: e.target.value })} /></Field>
+            <ZweitesPaar wert={korrektur} setWert={setKorrektur} />
+            <Field label="Grund" hint="Zum Beispiel verlängerte Übergabe oder Einsatz über die Schicht hinaus.">
+              <Inp value={korrektur.grund} onChange={(e) => setKorrektur({ ...korrektur, grund: e.target.value })} /></Field>
+            {korrektur.fehler && <Fehlerband>{korrektur.fehler}</Fehlerband>}
+            <Btn kind="primary" className="th-aktion" disabled={!!korrektur.sendet} onClick={() => blattAbsenden(korrektur,
+              (w) => akt.bestaetigeZeit(p.id, w.datum, w.start, w.ende, w.grund, zweiterWert(w)), setKorrektur)}>Bestätigen</Btn>
+            <Btn kind="quiet" className="th-aktion" onClick={() => setKorrektur(null)}>Zurück</Btn>
+          </div>
+        ) : (<>
         <div style={{ fontSize: 13.5, color: C.dim, marginBottom: 16, lineHeight: 1.5 }}>
           Solange die tatsächliche Zeit nicht bestätigt ist, bleibt dein Stundenkonto eine Hochrechnung.
         </div>
@@ -1157,8 +1174,10 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
                 geplant {da.start}–{da.ende}{zweiterZeiten(da)} · {dauerText(da)}</div>
               <Btn kind="ok" style={{ width: "100%", height: 46, marginTop: 13, borderRadius: "var(--v4-r-gross)" }}
                 onClick={() => akt.bestaetigeZeit(p.id, d, null, null, "")}>Wie geplant</Btn>
+              <Btn className="th-aktion th-abweichend" onClick={() => setKorrektur(abweichendVorgabe(d, da))}>Abweichend</Btn>
             </MKarte>);
         })}
+        </>)}
       </MBlatt>
 
       <MBlatt offen={blatt === "wuensche"} onClose={() => setBlatt(null)} titel="Wunschdienste">

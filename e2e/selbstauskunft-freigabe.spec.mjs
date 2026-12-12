@@ -7,6 +7,7 @@
          gestempelten Tags bleibt in pruefungen/selbstauskunft.test.js, hier nur der Hinweis „Stempelabgleich“ auf der Karte.)
      S1  Gutweg: die Beschäftigte stellt „Wie geplant“; der Tag zeigt „offen — zählt noch nicht“, Ist ist leer (Server-Gegenprobe).
          Telefon (390) und Tablet quer (1024); axe auf der Fläche mit dem Antrag.
+     S1b (nur Telefon) „Abweichend“ im Blatt „Zeiten bestätigen“: eigenes Ende und Grund; der Antrag liegt auf dem Server.
      S2  (nur 1024) Abweichung: abweichende Zeit; der Server markiert Ende und Dauer, die Freigabekarte der Leitung zeigt die
          Abweichung vom Plan und den Stempelabgleich.
      S3  (nur 1024) Leitung gibt den Antrag „wie geplant“ frei: erst danach ist Ist gesetzt (Server-Gegenprobe), die Beschäftigte sieht
@@ -122,13 +123,31 @@ test.describe.serial("WP-15 Selbstauskunft im Browser: Antrag, Abweichung, Freig
     await v.abgeschlossen();
   });
 
+  test("S1b Telefon: abweichende Zeit im Blatt „Zeiten bestätigen“ stellen", async ({ page }, testInfo) => {
+    test.skip(projekt(testInfo) !== TELEFON, "Das Blatt gibt es nur in der Telefonschale");
+    const v = await schreibvorgaengeVerfolgen(page);
+    await loginAls(page, C.s1);
+    await geheZu(page, "Mein Plan");
+    await page.getByText(/\d+ Zeiten bestätigen/).first().click();
+    const blatt = page.getByRole("dialog", { name: "Zeiten bestätigen" });
+    await blatt.getByRole("button", { name: "Abweichend" }).first().click();
+    await blatt.getByLabel("Ende").fill("23:15");
+    await blatt.getByLabel("Grund").fill("Übergabe verlängert");
+    await axePruefen(page, testInfo, "selbstauskunft-abweichend-telefon");
+    await blatt.getByRole("button", { name: "Bestätigen", exact: true }).click();
+    await expect.poll(async () => Object.values((await mandant(C.s1T)).erfassung || {})
+      .filter((e) => e.selbstauskunft && !e.selbstauskunft.wieGeplant && e.selbstauskunft.vorschlag.ende === "23:15").length,
+    { timeout: 20000, message: "abweichender Antrag vom Telefon" }).toBe(1);
+    await page.goto("about:blank");
+    await v.abgeschlossen();
+  });
+
   test("S2 Abweichung: Server markiert, Freigabekarte der Leitung zeigt Abweichung und Stempelabgleich", async ({ page }, testInfo) => {
     nurDesktop(testInfo);
     const d = C.dienst;
     const spaet = (u) => { const [h, mi] = u.split(":").map(Number); return `${String((h + 1) % 24).padStart(2, "0")}:${String(mi).padStart(2, "0")}`; };
     const tag = C.tag(-2);
-    /* Die Beschäftigte stellt eine abweichende Zeit. Die Oberfläche der Beschäftigten bietet in der Telefon- und Tabletschale
-       nur „Wie geplant“ an (src/ansichten/mobil.jsx); „Abweichend“ gibt es erst in der breiten Ansicht. Darum hier der Weg der App. */
+    /* Die Beschäftigte stellt eine abweichende Zeit, hier über den Serverweg der App (den Weg über die Oberfläche prüft S1b). */
     const r = await api("/api/zeit-bestaetigen", { methode: "POST", token: C.s1T,
       rumpf: { datum: tag, start: d.start, ende: spaet(d.ende), grund: "Übergabe verlängert" } });
     expect(r.status, JSON.stringify(r)).toBe(200);

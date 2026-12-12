@@ -221,6 +221,7 @@ html[data-v4-app] .st-held:focus-visible, html[data-v4-app] .st-held :focus-visi
 .th-heldknopf .th-weiter{display:flex; align-items:center; gap:4px; margin-top:10px; font-size:13px; font-weight:600;}
 .th-aktion{width:100%; min-height:50px; border-radius:var(--v4-r-gross); font-size:15.5px;}
 .th-frage{font-size:14px; line-height:1.5;}
+.th-zeitform{display:grid; gap:14px;} .th-abweichend{margin-top:10px;}
 .th-zeilenende{display:flex; flex-direction:column; align-items:flex-end; gap:6px; flex-shrink:0;}
 .th-zurueck{min-height:44px;}
 .th-sprungziel{outline:none; scroll-margin-top:12px;}

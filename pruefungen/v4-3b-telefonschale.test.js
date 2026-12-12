@@ -39,6 +39,7 @@ import { ohneVerwerfen1212 } from "./verwerfen-1212-nachtrag.mjs";   // Rückfra
 import { ohneStoerungAntrag } from "./stoerung-antrag-nachtrag.mjs";   // 12.12.: mobil.jsx „Frei beantragen“ bleibt bis zur Bestätigung offen, 4 Stellen, Kommentar dort
 import { ohneZeittext } from "./zeittext-nachtrag.mjs";   // 12.12.: zweiter Abschnitt in Zeittexten, Kommentar dort
 import { ohneAbschnitt2 } from "./abschnitt2-nachtrag.mjs";   // 12.12.: mobil.jsx zweiter Abschnitt hinter Beginn und Ende, 7 Zeilen, Kommentar dort
+import { ohneAbweichend } from "./abweichend-nachtrag.mjs";   // 12.12.: mobil.jsx „Zeiten bestätigen“ mit „Abweichend“, Kommentar dort
 import { ohneW168Leertext } from "./w168-nachtrag.mjs";   // W168 (Koordinator 05.12., Opus zu W164): mobil.jsx Leertext ganz/teilweise Entwurf, 1 Stelle, Kommentar dort
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -375,7 +376,7 @@ const NACHTRAG_POSTFACH = [
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
-  let heutig = ohneAbschnitt2(MOBIL, ohneStoerungAntrag(MOBIL, ohneZeittext(MOBIL, ohneVerwerfen1212(MOBIL, lies(MOBIL)))));   // jüngste Änderung: vor allen älteren Nachträgen
+  let heutig = ohneAbschnitt2(MOBIL, ohneStoerungAntrag(MOBIL, ohneZeittext(MOBIL, ohneVerwerfen1212(MOBIL, ohneAbweichend(MOBIL, lies(MOBIL))))));   // jüngste Änderung: vor allen älteren Nachträgen
   for (const [neu, alt] of NACHTRAG_POSTFACH) {
     if (heutig.split(neu).length !== 2) throw new Error("Nachtrag Postfach nicht genau einmal: " + neu.slice(0, 60));
     heutig = heutig.replace(neu, () => alt);
