@@ -170,6 +170,9 @@ html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var
 :root[data-v4-app] .hinweisfeld.warn{background:var(--v4-warn-light); color:var(--v4-warn);}
 :root[data-v4-app] .hinweisfeld.danger{background:var(--v4-danger-light); color:var(--v4-danger);}
 :root[data-v4-app] .hinweisfeld svg{flex-shrink:0; margin-top:2px;}
+/* WP-40 (1.4.10): Der Rollbereich ist Bezugsrahmen seiner absolut gesetzten Kinder. Sonst entkommt ein nur für
+   Vorlesesoftware sichtbarer Spaltenkopf (.nurLeser) dem Beschnitt und verbreitert die Seite (Personal bei 320 px: 676 px). */
+:root[data-v4-app] .scrollbereich{position:relative;}
 /* Auswertungskarten der Leitung: Abstand zu den Nachbarkarten ohne Inline-Stil. */
 :root[data-v4-app] .auswertung-karte{margin-top:16px; margin-bottom:16px;}
 :root[data-v4-app] .zeilenkacheln{display:flex; flex-direction:column; gap:8px; padding:0 22px 22px;}
