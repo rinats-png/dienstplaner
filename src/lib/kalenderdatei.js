@@ -11,6 +11,7 @@
    ========================================================================== */
 import { personTag } from "./fachlogik.js";
 import { toMin, dauer } from "../regelwerk.js";
+import { zweiterAbschnittLage } from "../../server/lib/schutzpruefung.mjs";
 import { n1 } from "./format.js";
 
 /** TEXT-Wert nach RFC 5545 §3.3.11: Rückstrich, Semikolon, Komma und Umbruch maskiert. */
@@ -73,10 +74,14 @@ export function kalenderDatei(m, p, tage, { stempel = new Date() } = {}) {
     const ms = toMin(da.start); let me = toMin(da.ende);
     if (me <= ms) me += 1440;
     const um = (min) => utc(berlinZeit(d, min));
-    z.push("BEGIN:VEVENT", `UID:${p.id}-${d}@centric`, `DTSTAMP:${utc(stempel)}`,
-      `DTSTART:${um(ms)}`, `DTEND:${um(me)}`, `SUMMARY:${icsText(da.name)}`,
+    const termin = (uid, von, bis) => z.push("BEGIN:VEVENT", `UID:${uid}@centric`, `DTSTAMP:${utc(stempel)}`,
+      `DTSTART:${um(von)}`, `DTEND:${um(bis)}`, `SUMMARY:${icsText(da.name)}`,
       ...(da.ort ? [`LOCATION:${icsText(da.ort)}`] : []),
       `DESCRIPTION:${icsText(`${m.name} · ${n1(dauer(da))} h`)}`, "END:VEVENT");
+    termin(`${p.id}-${d}`, ms, me);
+    /* Geteilter Dienst: der zweite Abschnitt als eigener Termin mit eigener Kennung; die des ersten bleibt. */
+    const zweiter = zweiterAbschnittLage(da);
+    if (zweiter) termin(`${p.id}-${d}-2`, zweiter.von, zweiter.bis);
   }
   z.push("END:VCALENDAR");
   return z.map(icsZeile).join("\r\n") + "\r\n";

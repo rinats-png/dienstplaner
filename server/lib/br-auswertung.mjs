@@ -55,7 +55,7 @@
    blockierten Prozess. Dauerhaft gespeichert wird nur das einmal ausgegebene
    Ist je Monat (brist:<raum>:<betrieb>:<monat>, siehe EINGEFROREN).
    ========================================================================== */
-import { addDays, dow, dauerAm, fenster, uhrversatz } from "./regelwerk.mjs";
+import { addDays, between, dow, dauerAm, ruhezeitStunden } from "./regelwerk.mjs";
 import { KLEINGRUPPE_K, kleingruppeK } from "./kleingruppe.mjs";
 import { dienstAm, einheitAm, imDienst, nachtAnteil, nachtschwelle, rufbereitschaft } from "./fachpruefung.mjs";
 import { RUECKBLICK_TAGE } from "./zeiterfassung.mjs";
@@ -139,7 +139,7 @@ export function* auswertungSchritte(m, heute, brVerbergen = undefined) {
   let n = 0;
   for (const p of liste(m && m.personen)) {
     if (p.rolle === "betriebsrat" && p.imSchichtdienst === false) continue;
-    let vorher = null;                                                       // { d, ende } des letzten Dienstes
+    let vorher = null;                                                       // { d, da } des letzten Dienstes
     for (let d = von; d <= bis; d = addDays(d, 1)) {
       if ((++n & 15) === 0 && performance.now() - t > BR_HAEPPCHEN_MS) { yield; t = performance.now(); }
       /* Abgeschlossener Monat (WP-16, Review H1): Das Ist kommt nur aus dem eingefrorenen Stand —
@@ -174,7 +174,6 @@ export function* auswertungSchritte(m, heute, brVerbergen = undefined) {
       const x = da.get(String(id));
       if (!x || !x.start || !x.ende) continue;
       const eid = einheitAm(p, d) || "ohne";
-      const [start, ende] = fenster(d, x);
       const ruf = rufbereitschaft(x);                                      // dieselben Merker wie die Fachprüfung
       for (const z of [zeile(monatVon(d), String(eid)), zeile(monatVon(d), "*")]) {
         z.personenSet.add(String(p.id));
@@ -182,10 +181,12 @@ export function* auswertungSchritte(m, heute, brVerbergen = undefined) {
         if (nachtAnteil(x, einst) >= nachtschwelle(einst)) z.nachtdienste++;
         if (dow(d) === 6) z.sonntagsdienste++;
         if (!ruf && dauerAm(d, x) > 10) z.langeDienste++;                     // mit Zeitumstellung (2026-11-29)
-        if (vorher && !ruf && (start - vorher.ende + uhrversatz(vorher.ende, start)) / 60 < 11) z.ruhezeitUnter11++;   // mit Zeitumstellung wie befunde.mjs
+        /* Wie befunde.mjs (ruhezeitStunden, mit Zeitumstellung): ab Ende des letzten Abschnitts; abgeschlossen wie bisher. */
+        if (vorher && !ruf && ruhezeitStunden(vorher.d, fz === undefined ? vorher.da : { ...vorher.da, zweiterAbschnitt: null }, x,
+          between(vorher.d, d)) < 11) z.ruhezeitUnter11++;
       }
       if (d < heute && ist && ist.bestaetigt) istZaehlen(p, d, x, String(eid));
-      vorher = ruf ? vorher : { d, ende };
+      vorher = ruf ? vorher : { d, da: x };
     }
   }
   const aus = [];
