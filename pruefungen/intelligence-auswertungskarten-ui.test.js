@@ -4,10 +4,12 @@
    Dunkel: ohne Kennzeichen des Servers (GET /api/bestand) bleibt die Oberfläche unverändert. Rechte liegen bei den Wegen
    (intelligence-vorgaben-probelauf.test.js). Hier: Rendern, Rolle, Kennzeichen, Client. Synthetische Daten.
    ========================================================================== */
-import { describe, it, expect, afterEach, vi } from "vitest";
+import { describe, it, expect, afterEach, beforeAll, afterAll, vi } from "vitest";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
+import { umgebung, stab } from "./hilfen/auswertung-raum.mjs";
+import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
 import { auswertungSchalterSetzen, auswertungAn } from "../src/lib/auswertung-schalter.js";
 import { VorgabenProbelauf } from "../src/komponenten/vorgaben-probelauf.jsx";
 import { LeitstandHinweise, NICHT_BEWERTET } from "../src/komponenten/leitstand-hinweise.jsx";
@@ -31,9 +33,7 @@ describe("Kennzeichen des Servers", () => {
     expect(auswertungAn("vorgabenProbelauf")).toBe(false);
   });
 
-  it("der Server meldet nur der Leitung und nur mit Schalter; der Client übernimmt die Antwort", () => {
-    const server = lies("../server/funktionen/daten.mjs");
-    expect(server).toContain('...(s.rolle === "leitung" && s.demo !== true && vorgabenProbelaufAn() ? { vorgabenProbelauf: true } : {}),');
+  it("der Client übernimmt die Antwort von GET /api/bestand", () => {
     expect(lies("../src/speicher.js")).toContain("auswertungSchalterSetzen(daten);");
   });
 });
@@ -78,7 +78,6 @@ describe("Karte Leitstand-Hinweise", () => {
     const html = zeig(LeitstandHinweise, { sitz: sitz() });
     expect(html).toContain("data-leitstand-hinweise");
     expect(html).toContain("Wochenbriefing");
-    expect(lies("../server/funktionen/daten.mjs")).toContain('...(s.rolle === "leitung" && s.demo !== true && leitstandHinweiseAn() ? { leitstandHinweise: true } : {}),');
     expect(lies("../src/ansichten/lagebild.jsx")).toContain("<LeitstandHinweise sitz={sitz} />");
   });
 
@@ -124,7 +123,6 @@ describe("Karte Einsatzauswertung", () => {
     expect(html).toContain("data-einsatz-auswertung");
     expect(html).toContain("Jeder Abruf wird protokolliert.");
     expect(api.einsatzAuswertung).not.toHaveBeenCalled();
-    expect(lies("../server/funktionen/daten.mjs")).toContain("? { einsatzAuswertung: true } : {}),");
     expect(lies("../src/ansichten/personalakte.jsx")).toContain("<EinsatzAuswertungKarte sitz={sitz} personId={p.id} ym={ym} />");
   });
 
@@ -146,5 +144,35 @@ describe("Karte Einsatzauswertung", () => {
     expect(aufrufe[0][0]).toBe("/api/einsatzauswertung?person=p_2&monat=2026-11");
     expect(aufrufe[0][1].method).toBeUndefined();
     expect(aufrufe[0][1].body).toBeUndefined();
+  });
+});
+
+describe("GET /api/bestand meldet die Kennzeichen (echter Handler)", () => {
+  const SCHALTER = ["CENTRIC_VORGABEN_PROBELAUF", "CENTRIC_LEITSTAND_HINWEISE", "CENTRIC_EINSATZ_AUSWERTUNG"];
+  const KENNZEICHEN = ["vorgabenProbelauf", "leitstandHinweise", "einsatzAuswertung"];
+  let U, r, daten;
+  beforeAll(async () => {
+    U = await umgebung();
+    daten = (await import("../server/funktionen/daten.mjs")).default;
+    const g = baueLeerenBetrieb({ name: "T", branche: "pflege", email: "x@example.org", land: "HE", raum: "r" });
+    g.mandanten[0] = { ...g.mandanten[0], id: "m1", status: "aktiv", personen: stab(g.mandanten[0].einheiten[0].id) };
+    r = await U.raum("auswertungskarten", g);
+  }, 180000);
+  afterAll(async () => { for (const s of SCHALTER) delete process.env[s]; await U?.aufraeumen(); });
+  const lesen = async (wer) => {
+    const a = await daten(new Request("http://127.0.0.1:3000/api/bestand", { headers: { host: "127.0.0.1:3000", authorization: `Bearer ${r.t[wer]}` } }), {});
+    expect(a.status, wer).toBe(200);
+    const d = await a.json();
+    return KENNZEICHEN.filter((k) => k in d);
+  };
+
+  it("Schalter aus: kein Kennzeichen, auch nicht für die Leitung", async () => {
+    for (const s of SCHALTER) delete process.env[s];
+    expect(await lesen("LT")).toEqual([]);
+  });
+  it("Schalter an: nur die Leitung bekommt sie, nie die Demo", async () => {
+    for (const s of SCHALTER) process.env[s] = "true";
+    expect(await lesen("LT")).toEqual(KENNZEICHEN);
+    for (const wer of ["PL", "SV", "MA", "BR", "DLT"]) expect(await lesen(wer), wer).toEqual([]);
   });
 });
