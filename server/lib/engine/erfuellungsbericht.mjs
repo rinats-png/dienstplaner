@@ -106,13 +106,17 @@ const betriebOk = (m) => istObjekt(m) && Array.isArray(m.personen) && Array.isAr
 const rangOk = (r) => istObjekt(r) && ["gesetz", "besetzung", "muss", "soll", "verteilung", "stabilitaet"]
   .every((k) => r[k] === null || (typeof r[k] === "number" && Number.isFinite(r[k]) && r[k] >= 0));
 
-/** Gilt die Vorgabe an mindestens einem Tag des Monats (gültig ab/bis; ein einzelner Ausnahmezeitraum über den ganzen Monat hebt sie
-    auf)? Sonst zählt sie nicht: „erfüllt“ braucht eine Vorgabe, die im Monat gilt (C3). */
+/** Gilt die Vorgabe an mindestens einem Tag des Monats (gültig ab/bis, Ausnahmezeiträume; leer = unbegrenzt, wie
+    vorgabenwirkung.mjs)? Sonst zählt sie nicht: „erfüllt“ braucht eine Vorgabe, die im Monat gilt (C3). */
 function giltImMonat(v, ym) {
-  const von = `${ym}-01`, bis = `${ym}-${dim_(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1)}`;
-  if ((typeof v.gueltigAb === "string" && v.gueltigAb > bis) || (typeof v.gueltigBis === "string" && v.gueltigBis < von)) return false;
   const z = istObjekt(v.ausnahmen) && Array.isArray(v.ausnahmen.zeitraeume) ? v.ausnahmen.zeitraeume : [];
-  return !z.some((x) => istObjekt(x) && typeof x.von === "string" && typeof x.bis === "string" && x.von <= von && x.bis >= bis);
+  const letzter = dim_(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1);
+  for (let t = 1; t <= letzter; t++) {
+    const d = `${ym}-${String(t).padStart(2, "0")}`;
+    if ((v.gueltigAb && d < v.gueltigAb) || (v.gueltigBis && d > v.gueltigBis)) continue;
+    if (!z.some((x) => istObjekt(x) && d >= x.von && d <= x.bis)) return true;
+  }
+  return false;
 }
 /** Anzahl der im Monat gültigen aktiven Vorgaben einer Stärke (ohne Verteilungsvorgaben; die stehen unter „verteilung“). Ohne
     Geltungsbereich gezählt. */
