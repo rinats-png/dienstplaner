@@ -57,6 +57,9 @@ export const F6_TEXT_KEIN_TREFFER = "Diese Frage gehört nicht zu den unterstüt
 export const F6_HINWEIS_AUSFAELLE = "Kurzfristige Ausfälle sind nicht berücksichtigt; bitte im Plan prüfen.";
 
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
+/* Nur für die Vorprüfung vor dem Modell: Planungsdaten (ohne Jahr oder ab 2020) hält die Leck-Prüfung sonst für eine Kontaktangabe.
+   Ältere Jahre (Geburtsdaten) bleiben stehen und sperren weiter. */
+const ohnePlanungsdatum = (t) => t.replace(/(?<![\d.])\d{1,2}\.\d{1,2}\.(20[2-9]\d(?!\d)|(?!\d))|(?<![\d-])20[2-9]\d-\d{2}-\d{2}(?![\d-])/g, " ");
 const istObj = (w) => !!w && typeof w === "object" && !Array.isArray(w);
 const liste = (w) => (Array.isArray(w) ? w.filter(istObj) : []);
 const gleich = (a, b) => a !== null && a !== undefined && b !== null && b !== undefined && String(a) === String(b);
@@ -340,7 +343,7 @@ export async function frageAnDaten(o) {
     let gewaehlt = null;
     try {
       const sperrliste = sperrlisteBilden({ personen: sicht.personen }, { raum: "" });
-      if (textPruefen(bereinigt, sperrliste).ok) {
+      if (textPruefen(ohnePlanungsdatum(bereinigt), sperrliste).ok) {
         const g = await o.gateway.ausfuehren(sitzung, { funktion: "F6", eingabe: { fremdtext: [`Frage: ${bereinigt}`, `Abfragen: ${verfuegbar.map((a) => a.id).join(", ")}`] } });
         const wahl = g && g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
         const k = g && g.kennzeichnung;
@@ -361,8 +364,10 @@ export async function frageAnDaten(o) {
   /* Optionaler Formulierungstext: nur leitung/planer, nur Gateway, nur die bereinigte Frage (nie das Ergebnis). */
   let modell = kopf.modell;
   const darfModell = rolleDarf(funktionEintrag("F6"), sitzung.rolle);
+  /* C-2: wie bei der Zuordnung bleiben Klarnamen, Kontakt-, Gesundheits- und Zugangsmuster lokal; bei Befund wird das Modell nicht gefragt. */
   if (darfModell && o.gateway && typeof o.gateway.ausfuehren === "function") {
     try {
+      if (!textPruefen(ohnePlanungsdatum(bereinigt), sperrlisteBilden({ personen: sicht.personen }, { raum: "" })).ok) throw new Error("lokal");
       const g = await o.gateway.ausfuehren(sitzung, { funktion: "F6", eingabe: { fremdtext: [`Frage: ${bereinigt}`] } });
       const text = g && g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
       const k = g && g.kennzeichnung;

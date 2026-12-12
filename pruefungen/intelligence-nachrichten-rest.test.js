@@ -239,3 +239,30 @@ describe("Stichworte in Fremdsprache: nur über das Gateway, sonst deutscher Tex
     expect(g.ausfuehren).not.toHaveBeenCalled();
   });
 });
+
+describe("Eingabewarnung auch für englische, polnische und türkische Gesundheits- und Abwesenheitswörter (C-1)", () => {
+  const FREMD = ["Colleague is sick today", "Tom is ill", "She is pregnant", "Back from hospital", "He is on leave", "Flu in the team",
+    "Kollege jest chory", "Zwolnienie od lekarza", "Urlop w piatek", "Ayse hasta bugun", "Yillik izin Cuma", "Rapor aldi"];
+  for (const s of FREMD) {
+    it(`„${s}“ wird abgelehnt, kein Modellaufruf`, async () => {
+      const g = spion({ status: "fertig", ergebnis: { text: "Ein Hinweis." }, kennzeichnung: KENN });
+      for (const sprache of ["de", "en"]) {
+        const r = await ruf({ vorlage: "freitext", stichworte: s, sprache }, { gateway: g });
+        expect(r).toMatchObject({ status: "abgelehnt", grund: "eingabe_gesperrt" });
+      }
+      expect(g.ausfuehren).not.toHaveBeenCalled();
+    });
+  }
+  it("Gegenprobe: ähnliche deutsche Wörter bleiben zulässig", async () => {
+    for (const s of ["Chorprobe am Freitag im Saal", "Illustrationen für den Aushang mitbringen", "Flur 2 wird gestrichen", "Bitte den Griff am Schrank melden"]) {
+      expect((await ruf({ vorlage: "freitext", stichworte: s })).status, s).toBe("ok");
+    }
+  });
+  it("auch ein Modelltext mit fremdsprachigem Gesundheitswort wird verworfen", async () => {
+    const g = spion({ status: "fertig", ergebnis: { text: "A colleague is sick." }, kennzeichnung: KENN });
+    const r = await ruf({ vorlage: "freitext", stichworte: STICH, sprache: "en" }, { gateway: g });
+    expect(g.ausfuehren).toHaveBeenCalledTimes(1);
+    expect(r.uebersetzung.status).toBe("nicht_verfuegbar");
+    expect(JSON.stringify(r)).not.toContain("sick");
+  });
+});

@@ -72,3 +72,9 @@ Kein Modellaufruf im Weg, kein Anbieter, kein Netz, keine echten Daten.
 2. **Standardwert der Modellzuordnung:** heute aus (Opt-in). Ein Standard „an“ würde den bestehenden Test „bei keiner passenden Abfrage wird das Gateway nie gerufen“ widerlegen; Entscheidung der Produktverantwortung, falls gewünscht.
 3. **Katalog erweitern:** Ruhezeit-Befunde und Zuschläge bewusst nicht aufgenommen (Personenbezug, Vergütungsbewertung, Mitbestimmung); Wunschfrei nicht aufgenommen (Datenmodell je Betrieb prüfen). Je Abfrage Rolle und Sicht neu prüfen.
 4. Die berechnete Liste „frei am Tag“ führt für Leitung und Planung auch Personen mit Rolle `kunde` im Personenbestand auf (bestehendes Verhalten von Teil 1, nicht geändert): prüfen, ob solche Zugänge im Betrieb überhaupt als Personen geführt werden.
+
+## Nachtrag 12.12.2026 (C-2 umgesetzt)
+
+Auch der Erklärtext-Weg prüft die Frage lokal, bevor das Modell gefragt wird (Namen aus der Sicht, Gesundheits-, Kontaktmuster); bei Befund „nicht verfügbar“,
+die berechnete Antwort bleibt. Planungsdaten (ohne Jahr oder ab 2020) zählen dabei in beiden Modellwegen nicht als Kontaktangabe (vorher wurde jede Frage mit
+ausgeschriebenem Datum nie zugeordnet); ältere Jahre (Geburtsdaten) sperren weiter. Tests: `intelligence-fragen-an-daten.test.js` (rot → grün). Nicht unabhängig reviewt, Schalter unverändert aus.
