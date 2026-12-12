@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { RuhezeitAbs2Karte } from "../src/app/ruhezeit-abs2.jsx";
 import { aktionenStammdaten } from "../src/app/aktionen/stammdaten.js";
 import { ABS2_BEREICHE, abs2Hinterlegung, ruhezeitAusnahmeZusammen } from "../server/lib/ruhezeit-ausnahme.mjs";
+import { modulstandNachladen } from "../src/app/modulstand.js";
 
 const betrieb = (einstellungen = {}) => ({ id: "m1", matrix: null, einstellungen,
   personen: [{ id: "p1", vorname: "Lea", nachname: "Leitung" }] });
@@ -63,6 +64,14 @@ describe("Maske § 5 Abs. 2 ArbZG", () => {
     m = gespeichert;
     akt.setzeRuhezeitAbs2(null);
     expect("ruhezeitAusnahmeAbs2" in schreiben(gespeichert).einstellungen).toBe(false);
+  });
+
+  it("lädt nach dem Speichern Wer/Wann nach, sonst bliebe die Planung gesperrt", () => {
+    const stand = (a) => ({ mandanten: [betrieb(a === undefined ? {} : { ruhezeitAusnahmeAbs2: a })] });
+    expect(modulstandNachladen(stand({ bereich: "gaststaette", nachweis: "Hotel" }))).toBe(true);
+    expect(modulstandNachladen(stand(eintrag))).toBe(false);
+    expect(modulstandNachladen(stand(null))).toBe(false);
+    expect(modulstandNachladen(stand(undefined))).toBe(false);
   });
 
   it("hängt in den Einstellungen", () => {

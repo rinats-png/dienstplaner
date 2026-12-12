@@ -106,19 +106,20 @@ export function urlaubsBerechnung({ jahr, eintritt, austritt = null, arbeitstage
   mindest = runde2(mindest - anrechnung);
 
   /* § 208 SGB IX. */
+  const gerechnet = (roh, rund) => (rund === runde2(roh) ? zahl(rund) : `${zahl(roh)}, aufgerundet ${zahl(rund)}`);
   let zusatz = 0;
   if (sbv && istTag(sbv.ab) && beschaeftigt) {
     const sbvBis = istTag(sbv.bis) ? sbv.bis : null;
     const ganzesJahr = sbv.ab <= von && (!sbvBis || sbvBis >= bis);
     if (ganzesJahr) {
       zusatz = voll ? runde2(n) : teilurlaubRunden(n * monate / 12);
-      schritte.push(`Zusatzurlaub (§ 208 Abs. 1 SGB IX): ${zahl(n)} Tage je Jahr${voll ? "" : ` × ${monate}/12`} = ${zahl(zusatz)} Tage.`);
+      schritte.push(`Zusatzurlaub (§ 208 Abs. 1 SGB IX): ${zahl(n)} Tage je Jahr${voll ? "" : ` × ${monate}/12`} = ${voll ? zahl(zusatz) : gerechnet(n * monate / 12, zusatz)} Tage.`);
     } else {
       const a = sbv.ab > start ? sbv.ab : start;
       const b = sbvBis && sbvBis < ende ? sbvBis : ende;
       const sm = a <= b ? volleMonate(a, b) : 0;
       zusatz = teilurlaubRunden(n * sm / 12);
-      schritte.push(`Zusatzurlaub (§ 208 Abs. 2 SGB IX): ${sm} volle Monate mit Schwerbehinderung im Beschäftigungsverhältnis: ${zahl(n)} × ${sm}/12 = ${zahl(zusatz)} Tage; keine weitere Kürzung.`);
+      schritte.push(`Zusatzurlaub (§ 208 Abs. 2 SGB IX): ${sm} volle Monate mit Schwerbehinderung im Beschäftigungsverhältnis: ${zahl(n)} × ${sm}/12 = ${gerechnet(n * sm / 12, zusatz)} Tage; keine weitere Kürzung.`);
     }
     hinweise.push("Gleichgestellte erhalten keinen Zusatzurlaub (§ 151 Abs. 3 SGB IX). Eine rückwirkende Feststellung (§ 208 Abs. 3) und längerer tariflicher oder betrieblicher Zusatzurlaub sind nicht gerechnet.");
   }

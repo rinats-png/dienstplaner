@@ -1,5 +1,6 @@
 /* WP-39: Aktionen aus dem Aktionsobjekt `akt` in src/App.jsx (AppInnen), Text unveraendert.
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
+import { ruhezeitVermerk } from "../../../server/lib/ruhezeit-freigabe.mjs";
 import { einheitAm, einheitDienst, imDienst, schichtfolgeAm, schichtfolgeOffen, planDienst } from "../../../server/lib/fachpruefung.mjs";
 import { darfEinheit, vorlauf, istFreigegeben, personTag, schutzSperre, abwesenheitAm, bestaetigungVermerken, abwArt, abwesenheitTagAufheben, freigabeStand, planAbbild, EXPORT_STAND, lohnexportRueckfrage, VORLAGEN, genehmigungsStand, antragUmsetzen, eintrittPruefen, eintrittUebernehmen, eintrittVerlegung } from "../../lib/fachlogik.js";
 import { uid, zweiterZeiten } from "../../lib/format.js";
@@ -258,7 +259,10 @@ export function aktionenPlan(k) {
         meldeNachSpeichern(`Plan freigegeben · Stand ${stand}.`, m.id, (x) => {
           const f = (x.freigaben || {})[ym2];
           return !!f && f.stand === stand && f.zeit === zeit && f.durch === wer; });
-        return { ...m, freigaben: { ...(m.freigaben || {}), [ym2]: { stand, zeit, durch: wer } },
+        /* § 5 ArbZG: derselbe Vermerk, den der Server setzt (seiner zählt) — sonst fehlte der Hinweis an der Freigabe bis zum Neuladen. */
+        const ruhe = ruhezeitVermerk(m, ym2);
+        return { ...m, freigaben: { ...(m.freigaben || {}), [ym2]: { stand, zeit, durch: wer,
+          ...(ruhe.unterschreitungen || ruhe.ausnahmenAbs2 ? { ruhezeit: ruhe } : {}) } },
           planstaende: { ...(m.planstaende || {}), [ym2]: planAbbild(m, ym2) },
           nachrichten: [...nachr, ...(m.nachrichten || [])].filter(behalten) };
       }, "Plan freigegeben"),

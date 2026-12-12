@@ -48,6 +48,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
   const [eintrittRoh, setEintrittRoh] = useState((p && p.eintritt) || "");
   const [eintrittFehler, setEintrittFehler] = useState(null);
   const [einw, setEinw] = useState(null);
+  const [urlaubOffen, setUrlaubOffen] = useState(false);
   if (!p) return null;
   const jahr = Number(ym.slice(0, 4)), d0 = heute();
   const e = m.einheiten.find((x) => x.id === einheitAm(p, d0));
@@ -72,7 +73,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
 
   return (
     <Sheet open onClose={onClose} titel={`${p.vorname} ${p.nachname}`} width={800} sofort
-      erledigt={!akteEntwurfOffen(m, p, { form, vers, eintrittRoh, einw }, d0)}>
+      erledigt={!akteEntwurfOffen(m, p, { form, vers, eintrittRoh, einw }, d0) && !urlaubOffen}>
       <div style={{ display: "flex", gap: 9, alignItems: "center", marginBottom: 22, flexWrap: "wrap" }}>
         <Pill tone="accent">{e ? e.name : "ohne Zuordnung"}</Pill>{p.funktion && <Pill>{p.funktion}</Pill>}
         {(p.eintritt === null || p.eintritt === "") && <Pill tone="warn">Eintritt fehlt</Pill>}
@@ -241,7 +242,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
             {/* Entscheidung 2026-12-12 Nr. 1: Konfigurationsweg für Beschäftigte ohne feste Schichtfolge (nur staff.edit). */}
             {darf(sitz, "staff.edit") && <ArbeitszeitverteilungKarte m={m} p={p} akt={akt} jahr={jahr} />}
             {/* Entscheidung 2026-12-12 (19:00) Abschnitt 4: Teil-, Mindest- und Zusatzurlaub, nur Leitung (auch serverseitig). */}
-            <UrlaubsanspruchKarte key={`${p.id}|${jahr}`} sitz={sitz} m={m} p={p} akt={akt} jahr={jahr} />
+            <UrlaubsanspruchKarte key={`${p.id}|${jahr}`} sitz={sitz} m={m} p={p} akt={akt} jahr={jahr} onOffen={setUrlaubOffen} />
           </div>
         </div>
 

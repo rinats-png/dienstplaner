@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as SP from "../speicher.js";
 import { Btn, Card, CardHead, Inp, Lab, Sel } from "../ui/bausteine.jsx";
+import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { C } from "../farben.js";
 import { ROLLENBEZEICHNUNG } from "../lib/rollen.js";
 import { vergebbareRollen } from "../../server/lib/rollenvergabe.mjs";
@@ -384,13 +385,15 @@ export function Zugangsliste({ api = SP }) {
   return (
     <Card style={{ marginTop: 16 }}>
       <CardHead>Zugänge dieses Betriebs</CardHead>
+      <div style={{ padding: "16px 24px 22px" }}>
       <p style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.6, margin: "0 0 8px", maxWidth: "70ch" }}>
         Alle Zugänge zu diesem Betrieb: aktive, gesperrte und ausstehende — mit Rolle und Person. Codes, Adressen und
         Anmeldedaten stehen hier nie.</p>
       <Btn size="sm" onClick={laden} data-zugangsliste-laden="">Aktualisieren</Btn>
       {fehler && <div role="alert" style={{ marginTop: 10, fontSize: 13, color: C.danger }}>{fehler}</div>}
-      {daten && <ZugangslisteTabelle zugaenge={daten.zugaenge} />}
+      {daten && <Scrollbereich label="Zugänge dieses Betriebs, Tabelle"><ZugangslisteTabelle zugaenge={daten.zugaenge} /></Scrollbereich>}
       {daten && daten.gekuerzt && <p className="leise">Die Liste ist gekürzt.</p>}
+      </div>
     </Card>);
 }
 
