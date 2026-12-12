@@ -92,7 +92,7 @@ export function ArbeitszeitverteilungKarte({ m, p, akt, jahr = Number(heute().sl
           </div>);
       })()}
       <div style={{ display: "grid", gap: 10 }}>
-        <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }} role="group" aria-label="Arbeitstage">
+        <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }} role="group" aria-label="Arbeitstage für neuen Eintrag">
           {DOW.map((wt, i) => {
             const an = tage.includes(i);
             return <button key={i} type="button" onClick={() => umschalten(i)} className="btn btn-sm" aria-pressed={an}
