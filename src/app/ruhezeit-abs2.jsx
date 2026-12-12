@@ -1,7 +1,7 @@
 /* § 5 Abs. 2 ArbZG: Eintragen und Zurücknehmen der Hinterlegung `einstellungen.ruhezeitAusnahmeAbs2`.
    Nur mit org.edit sichtbar; der Server prüft jeden Schreibweg und setzt Wer (`von`) und Wann (`am`) selbst
    (ruhezeit-ausnahme.mjs). Bereiche, Fristen und Grenzwerte stammen aus diesem Modul. */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Card, CardHead, Pill, Btn, Inp, Sel, Field } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
@@ -14,13 +14,25 @@ const objekt = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : nul
 
 export function RuhezeitAbs2Karte({ sitz, akt }) {
   const m = sitz.mandant;
+  const a = m ? objekt((m.einstellungen || {})[ABS2_FELD]) : null;
+  const stand = JSON.stringify(a ? [a.bereich, a.frist, a.nachweis] : null);
+  /* Eintragen und Zurücknehmen setzen das Formular neu auf, der betätigte Knopf verschwindet dabei: Der Fokus geht auf das
+     Feld „Bereich“ der neuen Karte statt an den Seitenanfang. Nur nach eigenem Klick, nicht beim Nachladen. */
+  const rumpf = useRef(null);
+  const betaetigt = useRef(false);
+  useEffect(() => {
+    if (!betaetigt.current) return;
+    betaetigt.current = false;
+    const ziel = rumpf.current && rumpf.current.querySelector("select");
+    if (ziel) ziel.focus();
+  }, [stand]);
   if (!m || !darf(sitz, "org.edit")) return null;
-  const a = objekt((m.einstellungen || {})[ABS2_FELD]);
+  const setzen = (wert) => { betaetigt.current = true; akt.setzeRuhezeitAbs2(wert); };
   /* Der Schlüssel setzt das Formular neu auf, sobald sich der gespeicherte Stand ändert (Nachladen, Rückgängig). */
-  return <Formular key={JSON.stringify(a ? [a.bereich, a.frist, a.nachweis] : null)} m={m} a={a} akt={akt} />;
+  return <Formular key={stand} m={m} a={a} setzen={setzen} rumpf={rumpf} />;
 }
 
-function Formular({ m, a, akt }) {
+function Formular({ m, a, setzen, rumpf }) {
   const [bereich, setBereich] = useState(a && ABS2_BEREICHE[a.bereich] ? a.bereich : "");
   const [frist, setFrist] = useState(a && ABS2_FRISTEN[a.frist] ? a.frist : "");
   const [nachweis, setNachweis] = useState(a && typeof a.nachweis === "string" ? a.nachweis : "");
@@ -37,7 +49,7 @@ function Formular({ m, a, akt }) {
     <Card>
       <CardHead right={<Pill tone={h.gueltig ? "ok" : undefined}>{h.gueltig ? "Eingetragen" : offen ? "Wird übernommen" : "Nicht eingetragen"}</Pill>}>
         Verkürzte Ruhezeit ({ABS2_NORM})</CardHead>
-      <div style={{ padding: 22, display: "grid", gap: 14, fontSize: 13.5, color: C.dim, lineHeight: 1.55 }}>
+      <div ref={rumpf} style={{ padding: 22, display: "grid", gap: 14, fontSize: 13.5, color: C.dim, lineHeight: 1.55 }}>
         <div>
           Die Ruhezeit von {RUHEZEIT_GESETZ} Stunden kann nur in den unten wählbaren Bereichen um höchstens {ABS2_VERKUERZUNG_MAX} Stunde
           verkürzt werden. Voraussetzung: Jede Verkürzung wird innerhalb eines Kalendermonats oder innerhalb von vier Wochen
@@ -68,9 +80,9 @@ function Formular({ m, a, akt }) {
           <Inp value={nachweis} maxLength={ABS2_NACHWEIS_MAX} onChange={(e) => setNachweis(e.target.value)} /></Field>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <Btn kind="primary" disabled={!vollstaendig || !geaendert}
-            onClick={() => akt.setzeRuhezeitAbs2({ bereich, frist, nachweis: nachweis.trim() })}>
+            onClick={() => setzen({ bereich, frist, nachweis: nachweis.trim() })}>
             {a ? "Änderung eintragen" : "Eintragen"}</Btn>
-          {a && <Btn onClick={() => akt.setzeRuhezeitAbs2(null)}>Zurücknehmen</Btn>}
+          {a && <Btn onClick={() => setzen(null)}>Zurücknehmen</Btn>}
         </div>
       </div>
     </Card>);
