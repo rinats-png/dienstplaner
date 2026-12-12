@@ -27,7 +27,7 @@ import { meldendePerson } from "./krankmeldung.mjs";
 import { RUNDENKOPF, nichtUebernommenNormal } from "./selbstplanung.mjs";
 import { BEFUND_KATALOG } from "./bestaetigungen.mjs";
 import { istEntwurfstag, laufenderTag, entwurfVerbergenFuer } from "./planfreigabe.mjs";
-import { betrifftEntwurf } from "./zustellregeln.mjs";
+import { betrifftEntwurf } from "./entwurfsmitteilung.mjs";
 import { moduleinstellungenSicht } from "./branchenmodule.mjs";
 import { vorgabenBetriebsratSicht, VORGABEN_BETRIEBSRAT_LESEN } from "./vorgaben.mjs";
 import { kiSteuerungSicht, kiSteuerungSichtVoll } from "./ki-steuerung.mjs";

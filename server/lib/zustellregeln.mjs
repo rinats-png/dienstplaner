@@ -37,8 +37,8 @@
       zurückgestellt (nächster Tag), nicht verworfen (Nachtrag Opus-Review).
    ========================================================================== */
 
-import { istEntwurfstag, laufenderTag } from "./planfreigabe.mjs";
-import { ENTWURFSMODELL_AN, betriebMarkiert } from "./entwurfsmodell.mjs";
+import { laufenderTag } from "./planfreigabe.mjs";
+import { betrifftEntwurf, PLAN_MITTEILUNG_ARTEN } from "./entwurfsmitteilung.mjs";
 
 /* ---------------------------------------------------------------- Inhalt */
 
@@ -91,50 +91,8 @@ export const pushZiel = (n) => (n && typeof n.ziel === "string" && /^[a-z]{1,20}
 
 /* ----------------------------------------------------------- Entwurfsregel */
 
-/** Rollen, für die die Entwurfsregel nicht gilt: Planung, Leitung, Kunde.
-    Schichtverantwortung und Betriebsrat sehen Entwürfe in der Anwendung zwar
-    auch (sicht.mjs), stehen hier aber bewusst nicht: Für sie ist die Regel
-    strenger als nötig — harmlos, sie öffnen den Entwurf in der Anwendung
-    (Nachtrag Opus-Review B6). */
-const SIEHT_ENTWUERFE = ["planer", "leitung", "kunde"];
-const TAG_FORM = /^\d{4}-\d{2}-\d{2}$/;
-
-/** P18 Nr. 4: Arten einer Planmitteilung (zusätzlich jede Mitteilung mit Ziel „plan“). */
-export const PLAN_MITTEILUNG_ARTEN = Object.freeze(["planGeaendert", "planVorlaeufig", "planBestaetigen", "planFreigegeben"]);
-const MONAT_FORM = /^\d{4}-(0[1-9]|1[0-2])$/;
-/** Eindeutiger Veröffentlichungsbezug: Quelle Veröffentlichung oder Sofortänderung mit Monat und ganzzahliger Version, die im
-    Betrieb für diesen Monat tatsächlich veröffentlicht ist (nicht über der heutigen Version). */
-function veroeffentlichungsBezug(m, n) {
-  const q = istObjekt(n.quelle) ? n.quelle : null;
-  if (!q || !["veroeffentlichung", "sofortaenderung"].includes(q.art) || typeof q.ym !== "string" || !MONAT_FORM.test(q.ym)
-    || !Number.isInteger(q.version) || q.version < 1) return false;
-  const v = istObjekt(m && m.veroeffentlichung) ? m.veroeffentlichung[q.ym] : null;
-  return istObjekt(v) && Number.isInteger(v.version) && q.version <= v.version;
-}
-
-/**
- * Ist diese Mitteilung für diese Person ein Hinweis auf einen Entwurf?
- * P18 Nr. 4 (Betreiberentscheidung 04.12.2026): Im Freigabemodell (Entwurfsmodell wirksam, dunkel hinter ENTWURFSMODELL_AN)
- * gilt eine Planmitteilung OHNE Tag auch dann als Entwurf, wenn sie keinen eindeutigen Veröffentlichungsbezug hat — sie
- * wird an Beschäftigte zurückgehalten (fail-closed). Ohne Schalter oder Marke: wie bisher (ohne Tag nichts zu prüfen).
- * @param {any} m  Betrieb
- * @param {any} n  Mitteilung
- * @param {any} p  Empfänger
- * @param {string} [heute]
- * @param {any} [an]  nur für Prüfungen (Vorgabe ENTWURFSMODELL_AN)
- */
-export function betrifftEntwurf(m, n, p, heute = laufenderTag(), an = ENTWURFSMODELL_AN) {
-  if (!n) return false;
-  if (n.tag === undefined || n.tag === null) {
-    if (p && SIEHT_ENTWUERFE.includes(p.rolle)) return false;
-    const planmitteilung = PLAN_MITTEILUNG_ARTEN.includes(n.art) || n.ziel === "plan";
-    /* wie entwurfsmodellAktiv: Schalter genau true UND Marke am Betrieb (der Schalterparameter nur für Prüfungen). */
-    return planmitteilung && an === true && betriebMarkiert(m) && !veroeffentlichungsBezug(m, n);
-  }
-  if (p && SIEHT_ENTWUERFE.includes(p.rolle)) return false;
-  if (typeof n.tag !== "string" || !TAG_FORM.test(n.tag)) return true;
-  return istEntwurfstag(m, n.tag, heute);
-}
+/* Die Regel selbst steht in entwurfsmitteilung.mjs (ohne Zustellfelder, auch für sicht.mjs). */
+export { betrifftEntwurf, PLAN_MITTEILUNG_ARTEN };
 
 /* ---------------------------------------------------------------- Backoff */
 
