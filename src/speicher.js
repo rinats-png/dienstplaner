@@ -489,7 +489,12 @@ export async function lies() {
   /* Jetzt ist der Inhaber bekannt: Wartendes senden — beim Start der
      Anwendung der Weg, auf dem ein offline erfasster Stempel nach einem
      Neustart hinausgeht. */
-  if (!ausSpeicher && quittungsAbnehmer) stempelSenden().catch(() => {});
+  /* Aus dem Speicher des Dienstarbeiters: nicht sofort senden, aber den Zeitgeber stellen — sonst wartete der Stempel
+     auf online oder focus, auch wenn der Server längst wieder antwortet. */
+  if (quittungsAbnehmer) {
+    if (!ausSpeicher) stempelSenden().catch(() => {});
+    else stempelPufferMelden().then(pufferPlanen).catch(() => {});
+  }
   return { bestand: daten.bestand, zugang, geaendert: daten.geaendert, durch: daten.durch,
     ausSpeicher: !!ausSpeicher, geholt,
     /* WP-48.5: Fähigkeit `teile` (nur mit Schalter, nie aus dem Speicher des Dienstarbeiters). Übernommen wird sie
@@ -839,6 +844,7 @@ async function stempelPufferMelden() {
 
 async function ereignisSenden(ev) {
   if (!token) return { status: 401, daten: null };
+  const gesendet = token;
   /* Höchstens 20 Sekunden je Versuch: In einem schwachen Netz hängt eine
      Anfrage sonst minutenlang, und die Reihe dahinter wartet mit. Ein
      abgebrochener Versuch ist ein vorübergehender Fehler — dieselbe Kennung
@@ -846,14 +852,17 @@ async function ereignisSenden(ev) {
   const ab = typeof AbortController !== "undefined" ? new AbortController() : null;
   const uhr = ab ? setTimeout(() => ab.abort(), 20000) : null;
   let a;
+  let d = null;
   try {
     a = await fetch("/api/stempeln", { method: "POST", headers: kopf(),
       body: JSON.stringify(PUF.rumpfFuer(ev, new Date(), { mitHinweisen: !zeitPlausibilitaetAbgemeldet() })),
       ...(ab ? { signal: ab.signal } : {}) });
+    kontaktMerken(a);
+    /* Die Grenze gilt auch für den Rumpf: Bliebe er aus, stünde die Reihe bis zum Neuladen. */
+    try { d = await a.json(); } catch (e) { if (ab && ab.signal.aborted) throw e; /* leere Antwort */ }
   } finally { if (uhr) clearTimeout(uhr); }
-  kontaktMerken(a);
-  let d = null;
-  try { d = await a.json(); } catch { /* leere Antwort */ }
+  /* 401 beendet die Sitzung wie bei jedem Aufruf — nur, wenn der Puffer das Neuladen überlebt. */
+  if (a.status === 401 && (await pufferSpeicher()).dauerhaft) sitzungEndet(gesendet);
   return { status: a.status, daten: d, warteMs: PUF.retryAfterMs(a.headers.get("retry-after")) };
 }
 
@@ -890,7 +899,9 @@ export function stempelSenden({ sofort = false } = {}) {
     const locks = typeof navigator !== "undefined" && navigator.locks;
     const erg = locks && typeof locks.request === "function"
       ? await locks.request("centric-stempelpuffer", arbeit) : await arbeit();
-    pufferPlanen(await stempelPufferMelden());
+    const liste = await stempelPufferMelden();
+    /* Abgemeldet ohne dauerhaften Puffer: kein Zeitgeber (sonst 401 im Sekundentakt); nach der Anmeldung sendet lies(). */
+    if (sp.dauerhaft || erg.angehalten !== "abgemeldet") pufferPlanen(liste);
     if (quittungen.length && quittungsAbnehmer) { try { quittungsAbnehmer(quittungen); } catch { /* Anzeige */ } }
     return erg;
   });
