@@ -140,9 +140,11 @@ describe("H1: was sperrt, steht an einer Stelle und ist streng", () => {
   it("Bewerbung und Selbstplanung sind bei einem sperrenden Befund nicht möglich", () => {
     const bew = funktionAb("function darfSichBewerben(m, personId, a) {");
     expect(bew).toMatch(/const sperre = bef\.find\(\(b\) => b\.sperrt\);\s*if \(sperre\) return \{ darf: false/);
-    const selbst = funktionAb("function darfSelbstEintragen(m, runde, personId, datum, dienstId) {");
-    expect(selbst).toMatch(/const sperre = bef\.find\(\(b\) => b\.sperrt\);\s*if \(sperre\) return \{ darf: false/);
-    expect(selbst).toContain("sperrtArt(\"ruhezeitGesetz\")");
+    /* 12.12.2026: Die Sperren der Selbstplanung stehen in server/lib/selbstplanung-sperre.mjs (Browser und Server). */
+    const selbst = readFileSync(new URL("../server/lib/selbstplanung-sperre.mjs", import.meta.url), "utf8");
+    expect(selbst).toMatch(/const sperre = bef\.find\(\(b\) => b\.sperrt\);\s*if \(sperre\) return \{ grund: sperre\.text/);
+    expect(selbst).toContain("sperrtBefund(\"ruhezeitGesetz\")");
+    expect(funktionAb("function darfSelbstEintragen(m, runde, personId, datum, dienstId) {")).toContain("selbstEintragPruefen(");
   });
   it("Zuschlag, Übernahme, Einsprung und Tausch prüfen die Sperre selbst", () => {
     for (const k of ["vergibSchicht: (asId, personId, best) => sofortOderKlassisch(k, \"vergabe\", { asId, personId, best }, () => mUpd((m0) => {", "setzeEinsprung: (pid, d, dienstId, best) => sofortOderKlassisch(k, \"einsprung\", { pid, d, dienstId, best }, () => mUpd((m0) => {",

@@ -1,10 +1,10 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { imDienst } from "../../server/lib/fachpruefung.mjs";
-import { pad, addDays, dim_, dauer, ruhezeitStunden, ruhezeitWirksam } from "../regelwerk.js";
-import { heute, MON } from "./datum.js";
-import { sperrtArt, ruhezeitStufe } from "../warnstufen.js";
+import { selbstEintragPruefen, ruhezeitVerletzt } from "../../server/lib/selbstplanung-sperre.mjs";
+import { pad, dim_, dauer } from "../regelwerk.js";
+import { MON } from "./datum.js";
 import { mindestFuer, mindestTagOffen } from "../../server/lib/isteinfrieren.mjs";
-import { sollStunden, hindernisBefunde } from "./fachlogik.js";
+import { sollStunden } from "./fachlogik.js";
 import { istArchiviert } from "./dienstart-archiv.js";
 
 
@@ -32,17 +32,8 @@ export const SELBSTPLAN_STATUS = {
     text: "In den Plan übernommen." },
 };
 
-/**
- * Reicht die Ruhezeit zwischen zwei Diensten an aufeinanderfolgenden Tagen?
- * Nutzt dasselbe Zeitfenster wie die Prüfung — sonst würden Selbstplanung
- * und Prüfung zu verschiedenen Ergebnissen kommen.
- */
-export function ruhezeitVerletzt(m, davor, danach, datumDavor) {
-  const d1 = datumDavor || heute();
-  /* Die eine Rechnung (regelwerk.mjs ruhezeitStunden): ab Ende des letzten Abschnitts, über Mitternacht, mit Zeitumstellung. */
-  const ruhe = ruhezeitStunden(d1, davor, danach, 1);
-  return ruhe < ruhezeitWirksam((m.einstellungen || {}).ruhezeit);   // nie unter 11 h (regelwerk.mjs)
-}
+/* Ruhezeit und die sperrenden Regeln stehen in server/lib/selbstplanung-sperre.mjs: Der Server prüft mit derselben Funktion. */
+export { ruhezeitVerletzt };
 
 /**
  * Darf für diesen Monat eine Runde geöffnet werden? null oder die Meldung (W9-B5, 2026-12-03).
@@ -120,68 +111,12 @@ export function selbstplanStand(m, runde, personId) {
 
 /**
  * Darf sich diese Person an diesem Tag für diesen Dienst eintragen?
- * Prüft dieselben Regeln wie die Ersatzsuche — plus die Grenzen der Runde.
+ * Sperren und Regelhinweise kommen aus selbstEintragPruefen (Browser und Server); dazu die Hinweise der Runde.
  */
 export function darfSelbstEintragen(m, runde, personId, datum, dienstId) {
-  const p = m.personen.find((x) => x.id === personId);
-  if (!p) return { darf: false, grund: "Person unbekannt" };
-  /* W189 (F31 a): keine neue Einteilung mit einer archivierten Dienstart. */
-  if (istArchiviert((m.dienstarten || []).find((d) => d && d.id === dienstId))) return { darf: false, grund: "die Dienstart ist archiviert" };
-  if (!runde || runde.status !== "offen")
-    return { darf: false, grund: "die Runde läuft nicht" };
-  if (datum.slice(0, 7) !== runde.monat)
-    return { darf: false, grund: "liegt außerhalb des Planungsmonats" };
-  if (!imDienst(p, datum)) return { darf: false, grund: "an diesem Tag nicht beschäftigt" };
-
-  const schon = (runde.eintraege || []).find((e) =>
-    e.personId === personId && e.datum === datum);
-  if (schon) return { darf: false, grund: "an diesem Tag schon eingetragen" };
-
-  const da = m.dienstarten.find((x) => x.id === dienstId);
-  if (!da) return { darf: false, grund: "Dienstart unbekannt" };
-
-  /* Seit E-19 hindert keine Regel die Eintragung. Was dagegen spricht,
-     wird als Hinweis mitgegeben; die Person darf sich trotzdem eintragen,
-     und die Planung entscheidet bei der Übernahme mit dem Warndialog. */
-  const hinweise = [];
-
-  /* Ruhezeit gegen die eigenen bisherigen Eintragungen prüfen — nicht nur
-     gegen den bestehenden Plan. Sonst trägt sich jemand Nacht und Früh
-     hintereinander ein, ohne es zu merken. */
-  const eigene = (runde.eintraege || []).filter((e) => e.personId === personId);
-  const vortag = eigene.find((e) => e.datum === addDays(datum, -1));
-  if (vortag) {
-    const dv = m.dienstarten.find((x) => x.id === vortag.dienstId);
-    if (dv && ruhezeitVerletzt(m, dv, da, addDays(datum, -1)))
-      hinweise.push("zu wenig Ruhezeit nach dem Vortag");
-  }
-  const folgetag = eigene.find((e) => e.datum === addDays(datum, 1));
-  if (folgetag) {
-    const df = m.dienstarten.find((x) => x.id === folgetag.dienstId);
-    if (df && ruhezeitVerletzt(m, da, df, datum))
-      hinweise.push("zu wenig Ruhezeit vor dem Folgetag");
-  }
-
-  /* Unter 11 Stunden zu den eigenen Eintragungen sperrt (SPERR_REGELN.ruhezeitGesetz,
-     Review H1): Bei der Übernahme wird gegen den Plan geprüft, nicht gegen die
-     übrigen Eintragungen derselben Runde. */
-  const ruheGesetz = (dA, daA, daB) => ruhezeitStufe(ruhezeitStunden(dA, daA, daB, 1), m.einstellungen.ruhezeit) === "recht";
-  const dvG = vortag && m.dienstarten.find((x) => x.id === vortag.dienstId);
-  const dfG = folgetag && m.dienstarten.find((x) => x.id === folgetag.dienstId);
-  if (sperrtArt("ruhezeitGesetz") && ((dvG && ruheGesetz(addDays(datum, -1), dvG, da)) || (dfG && ruheGesetz(datum, da, dfG))))
-    return { darf: false, grund: "weniger als 11 Stunden Ruhezeit zu deiner anderen Eintragung (§ 5 ArbZG)" };
-
-  /* Abwesenheit, Qualifikationen, Ruhezeit zum Plan — dieselbe Prüfung wie
-     sonst. Ein sperrender Befund (SPERR_REGELN) hindert die Eintragung. */
-  const bef = hindernisBefunde(m, p, datum, da);
-  const sperre = bef.find((b) => b.sperrt);
-  if (sperre) return { darf: false, grund: sperre.text };
-  /* Betreiberentscheidung 12.12.2026 (Abschnitt 3): In der Selbstplanung bleibt Unzulässiges gesperrt — auch die
-     Ruhezeit unter 11 h, die nur wegen des zweiten Abschnitts eines geteilten Dienstes fehlt (ruhezeitGeteilt; bei der
-     Leitung nur Warnung). Eine Ausnahme nach § 5 Abs. 2 ArbZG kennt die Selbstplanung nicht (keine hinterlegten Voraussetzungen). */
-  const geteilt = bef.find((b) => b.regel === "ruhezeitGeteilt");
-  if (geteilt) return { darf: false, grund: geteilt.text };
-  hinweise.push(...bef.map((b) => b.text));
+  const pruef = selbstEintragPruefen(m, runde, personId, datum, dienstId);
+  if (pruef.grund !== null) return { darf: false, grund: pruef.grund };
+  const { da, hinweise } = pruef;
 
   /* Ist der Dienst schon voll? Über die Mindestbesetzung hinaus soll sich
      niemand eintragen, ohne es zu wissen. */
