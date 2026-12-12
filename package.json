@@ -168,7 +168,7 @@
     "pruefung:mail-push-handler": "vitest run pruefungen/mail-push-handler.test.js pruefungen/w1-mailbestaetigung-abfrage.test.js pruefungen/mailbestaetigung.test.js pruefungen/e9-abmelden-geraet.test.js pruefungen/push-oberflaeche-w5.test.js pruefungen/push-klickziel-w5.test.js pruefungen/push-umschalten-w5.test.js",
     "pruefung:selbst": "vitest run pruefungen/selbsttest.test.js pruefungen/selbsttest-datumsstabil.test.js --testTimeout=300000",
     "pruefung:branchen": "vitest run pruefungen/branchen.test.js",
-    "pruefung:branchenmodule": "vitest run pruefungen/geteilt-ruhezeit-export.test.js pruefungen/geteilt-istzeit-ausgabe.test.js pruefungen/branchenmodule.test.js pruefungen/w54-klinik-pflege.test.js pruefungen/branchen-andock.test.js pruefungen/branchen-app.test.js pruefungen/modul- pruefungen/modulstand-nachladen.test.js pruefungen/pilot-anzeige.test.js pruefungen/ausnahmeweg-beschriftung.test.js",
+    "pruefung:branchenmodule": "vitest run pruefungen/geteilt-ruhezeit-vorschlaege.test.js pruefungen/geteilt-ruhezeit-export.test.js pruefungen/geteilt-istzeit-ausgabe.test.js pruefungen/branchenmodule.test.js pruefungen/w54-klinik-pflege.test.js pruefungen/branchen-andock.test.js pruefungen/branchen-app.test.js pruefungen/modul- pruefungen/modulstand-nachladen.test.js pruefungen/pilot-anzeige.test.js pruefungen/ausnahmeweg-beschriftung.test.js",
     "pruefung:ppugv": "vitest run pruefungen/ppugv.test.js",
     "pruefung:fahrzeit": "vitest run pruefungen/fahrzeit.test.js",
     "pruefung:ppprl": "vitest run pruefungen/ppprl.test.js",
