@@ -446,3 +446,9 @@ Inhalt: § 34a GewO – neue Sicherheits- und Leitstellenbetriebe prüfen Bewach
 - Inhalt: verbindliche zweite Leitungsfreigabe (vom Betreiber freigegeben, Vorgabe an; Schaltername in Härtungs-Sollliste und Konsolen-Inventur), Serverfelder beim Anlegen eines Betriebs, § 34a-Gutschrift früherer Abwesenheiten, Höchstzahl Dienste je Woche in der Selbstplanung samt Markierung bei der Übernahme, neu angelegter Betrieb in der Mandantenliste, Fokus und Abstände, Gruppennamen in der Personalakte.
 - Prüfungen: Typen 0, Bau, Verdrahtung, Lint 0 Fehler; 745 betroffene Testdateien (eine Zeitmessung unter Last rot, allein 9/9 grün); die 96 in der CI nach dem roten Schritt ausgelassenen Schritte aus `pruefen-b` lokal grün. Docker-Schritte aus `pruefen-c` nur durch CI belegbar.
 - Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
+
+## 4an — 12.12.2026, 17:23 Uhr (MEZ)
+- Bild `centric-dp:965c3bec`, Commit `965c3bec`, Digest `sha256:d2ec1673162f4bf50f9f194f3c6ddeea5e3d2f6d632749b1f9ba0ac673e436fe`; Rückweg `centric-dp:2f007224`, Satz `.vor-20261212T162233Z`.
+- Inhalt: Dienstart ohne Uhrzeiten ohne Absturz in der Selbstplanung; Fokus nach Speichern/Sperren in der Zugangsverwaltung.
+- Prüfungen: Typen 0, Bau, Verdrahtung, Lint 0 Fehler, 182 betroffene Testdateien grün. CI für den Vorstand (63060ba5) vollständig grün einschließlich Browserabnahme.
+- Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
