@@ -14,7 +14,7 @@ import { ISTDATEN_TEXT, stundenText, pruefHinweis, pruefFallText, vormonateMitPr
 import { C } from "../farben.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { BESCHAEFTIGUNGSMODELLE, modellVon } from "../beschaeftigung.js";
-import { Einwilligungen } from "../ansichten/einwilligungen.jsx";
+import { Einwilligungen, einwilligungenOffen } from "../ansichten/einwilligungen.jsx";
 import { Hinweisband, Fehlerband } from "../gestalt/ansichten.jsx";
 import { NUM, lesbar } from "../ui/thema.js";
 import { LinienDiagramm } from "../ui/diagramme.jsx";
@@ -24,6 +24,17 @@ import { EinsatzAuswertungKarte } from "../komponenten/einsatz-auswertung.jsx";
 
 
 
+/** Steht in einem Feld mit eigenem Knopf etwas noch nicht Gespeichertes? Gespeichert ist, was im Bestand steht — auch
+    nach der Rückfrage zu Einteilungen; wird sie abgebrochen, bleibt es ein Entwurf. */
+export function akteEntwurfOffen(m, p, { form, vers, eintrittRoh, einw = null }, d0) {
+  const abwesenheit = (form.art !== "urlaub" || form.von !== d0 || form.bis !== d0)
+    && !m.abwesenheiten.some((a) => a.personId === p.id && a.art === form.art && a.von === form.von && a.bis === form.bis);
+  const versetzung = (vers.einheitId !== "" || vers.ab !== d0)
+    && !p.zugehoerigkeit.some((z) => z.einheitId === vers.einheitId && z.ab === vers.ab);
+  return abwesenheit || versetzung || (eintrittRoh !== "" && eintrittRoh !== p.eintritt)
+    || (!!p.mutterschutz && einwilligungenOffen(p, einw));
+}
+
 export function Personalakte({ sitz, personId, ym, onClose, akt }) {
   const m = sitz.mandant;
   const p = m.personen.find((x) => x.id === personId);
@@ -32,6 +43,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
   const [fehler, setFehler] = useState(null);
   const [eintrittRoh, setEintrittRoh] = useState((p && p.eintritt) || "");
   const [eintrittFehler, setEintrittFehler] = useState(null);
+  const [einw, setEinw] = useState(null);
   if (!p) return null;
   const jahr = Number(ym.slice(0, 4)), d0 = heute();
   const e = m.einheiten.find((x) => x.id === einheitAm(p, d0));
@@ -55,7 +67,8 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
   };
 
   return (
-    <Sheet open onClose={onClose} titel={`${p.vorname} ${p.nachname}`} width={800} sofort>
+    <Sheet open onClose={onClose} titel={`${p.vorname} ${p.nachname}`} width={800} sofort
+      erledigt={!akteEntwurfOffen(m, p, { form, vers, eintrittRoh, einw }, d0)}>
       <div style={{ display: "flex", gap: 9, alignItems: "center", marginBottom: 22, flexWrap: "wrap" }}>
         <Pill tone="accent">{e ? e.name : "ohne Zuordnung"}</Pill>{p.funktion && <Pill>{p.funktion}</Pill>}
         {(p.eintritt === null || p.eintritt === "") && <Pill tone="warn">Eintritt fehlt</Pill>}
@@ -191,7 +204,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
                   && "Schwerbehinderung: auf Verlangen von Mehrarbeit über acht Stunden freizustellen (§ 207 SGB IX). "}
                 Die Prüfung meldet Verstöße unter „Schutzvorschriften".
               </div>)}
-            {p.mutterschutz && <Einwilligungen p={p} akt={akt} />}
+            {p.mutterschutz && <Einwilligungen p={p} akt={akt} entwurf={einw} setEntwurf={setEinw} />}
             </>)}
 
             {p.teilzeit && p.teilzeit.aktiv && p.teilzeit.modus === "wochentage" && (

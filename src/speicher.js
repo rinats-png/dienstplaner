@@ -272,6 +272,14 @@ export async function anmelden(zugangscode, merken, zweifaktor) {
   return d;
 }
 
+/** Wie `demos`, aber für die Betreiberansicht: ein Ladefehler ist keine leere Liste. */
+export async function demosStreng() {
+  let d = null;
+  try { const a = await fetch("/api/demos"); if (a.ok) d = await a.json(); else await rumpfVerwerfen(a); } catch { /* unten */ }
+  if (!Array.isArray(d?.demos)) throw new Error("Die Demozugänge ließen sich nicht laden.");
+  return d.demos;
+}
+
 /** Liste der Demozugänge — ohne Anmeldung abrufbar. */
 export async function demos() {
   try {
@@ -298,15 +306,40 @@ export async function demoOeffnen(id, merken) {
   return d;
 }
 
+/* Wege der Betreiberkonsole unter Störung: Erfolg nur mit passendem Inhalt. Ohne Antwort, bei 2xx ohne diesen Inhalt
+   und bei 5xx ohne Erklärung ist der Ausgang OFFEN (`offen`: der Server kann schon geschrieben haben) — dann steht der
+   Text des Weges da, nie der rohe Browserfehler. Eine Absage trägt den Satz des Servers. */
+async function betreiberSenden(pfad, init, { gueltig, offen, vorgabe }) {
+  const unklar = (status) => Object.assign(new Error(offen), { status, offen: true });
+  const gesendet = token;
+  const abbruch = new AbortController();
+  const zeitgeber = setTimeout(() => abbruch.abort(), SCHREIBEN_ZEITGRENZE);
+  let a, d = null;
+  try {
+    a = await fetch(pfad, { ...init, headers: kopf(), signal: abbruch.signal });
+    try { d = await a.json(); } catch { /* keine JSON-Antwort */ }
+  } catch { throw unklar(0); } finally { clearTimeout(zeitgeber); }
+  kontaktMerken(a);
+  if (a.status === 401) {
+    sitzungEndet(gesendet);
+    throw Object.assign(new Error("Deine Sitzung ist beendet — es wurde nichts ausgeführt. Bitte erneut anmelden."), { status: 401 });
+  }
+  if (a.ok && d && gueltig(d)) return d;
+  if (a.ok || (a.status >= 500 && !(d && (d.text || (a.status !== 500 && d.fehler))))) throw unklar(a.status);
+  const f = Object.assign(new Error((d && (d.text || d.fehler)) || vorgabe), { status: a.status, offen: false });
+  for (const k of ["code", "grund", "zweifaktor"]) if (d && d[k]) /** @type {any} */ (f)[k] = d[k];
+  throw f;
+}
+
 /**
  * Einen Datenraum endgültig löschen — Betreiber, mit frischer Anmeldung.
  * Der Name muss noch einmal übergeben werden; der Server prüft ihn.
  */
 export async function raumLoeschen(raum) {
-  const { status, daten } = await ruf("raum-loeschen", { method: "POST",
-    body: JSON.stringify({ bestand: raum, bestaetigung: raum }) });
-  if (status !== 200) throw new Error(daten?.text || daten?.fehler || "Löschen fehlgeschlagen.");
-  return daten;
+  return betreiberSenden("/api/raum-loeschen", { method: "POST",
+    body: JSON.stringify({ bestand: raum, bestaetigung: raum }) },
+  { gueltig: (d) => d.ok === true && Number.isFinite(d.geloescht), vorgabe: "Löschen fehlgeschlagen.",
+    offen: `Ob der Datenraum „${raum}“ gelöscht wurde, ist offen. Bitte die Löschung erneut ausführen — sie ist gefahrlos wiederholbar.` });
 }
 
 /**
@@ -1758,15 +1791,22 @@ export async function auskunft(person) {
 export async function vollausgabe() {
   const { status, daten } = await ruf("vollausgabe");
   if (status !== 200) throw new Error(daten?.fehler || "Ausgabe fehlgeschlagen.");
+  /* Eine leere Antwort ist keine Vollausgabe — sonst läge eine leere Datei als „Sicherung“ außer Haus. */
+  if (daten?.centric !== "vollausgabe" || !daten.bestand) throw new Error("Die Antwort des Servers ist unvollständig — es wurde keine Datei erzeugt. Bitte erneut versuchen.");
   return daten;
 }
 
 /** Einen Sicherungsschlüssel anlegen. Er erscheint genau einmal. */
 export async function schluesselAnlegen(tage) {
-  const { status, daten } = await ruf("sicherungsschluessel",
-    { method: "POST", body: JSON.stringify({ tage }) });
-  if (status !== 200) throw new Error([daten?.fehler, daten?.text].filter(Boolean).join(" ") || "Anlegen fehlgeschlagen.");
-  return daten;
+  const offen = "Ob ein Sicherungsschlüssel angelegt wurde, ist offen. Bitte in der Liste nachsehen und einen Schlüssel, "
+    + "dessen Wert du nicht notiert hast, widerrufen.";
+  let r;
+  try { r = await ruf("sicherungsschluessel", { method: "POST", body: JSON.stringify({ tage }) }); }
+  catch (e) { throw e && e.message === "nicht-angemeldet" ? e : new Error(offen); }
+  const { status, daten } = r;
+  if (status === 200 && daten?.schluessel && typeof daten.gueltigBis === "string") return daten;
+  if (status === 200 || (status >= 500 && !daten?.fehler)) throw new Error(offen);
+  throw new Error([daten?.fehler, daten?.text].filter(Boolean).join(" ") || "Anlegen fehlgeschlagen.");
 }
 
 /** Alles zur Übersicht der Sicherungsschlüssel: aktive, widerrufene (mit Grund), Zahl, Grenze und die Warnung zum Passwort. */
@@ -1788,6 +1828,7 @@ export async function schluesselWiderrufen(kennung) {
   const { status, daten } = await ruf("sicherungsschluessel",
     { method: "DELETE", body: JSON.stringify({ kennung }) });
   if (status !== 200) throw new Error(daten?.fehler || "Widerruf fehlgeschlagen.");
+  if (daten?.ok !== true) throw new Error("Ob der Schlüssel widerrufen wurde, ist offen. Bitte die Liste prüfen.");
   return daten;
 }
 
@@ -1848,8 +1889,9 @@ async function sicherungSenden() {
 export async function sicherungen() {
   const { status, daten } = await ruf("sicherungen");
   /* Eine Absage ist keine leere Liste (WP-25). */
-  if (status !== 200) throw new Error(daten?.text || daten?.fehler || "Die Sicherungen ließen sich nicht laden.");
-  return daten?.sicherungen || [];
+  if (status !== 200 || !Array.isArray(daten?.sicherungen))
+    throw new Error(daten?.text || daten?.fehler || "Die Sicherungen ließen sich nicht laden.");
+  return daten.sicherungen;
 }
 
 /**
@@ -2138,16 +2180,14 @@ export const pushAktiv = () => pushErlaubt() && !!gemerkterEndpunkt();
 
 /* `zweifaktor`: der aktuelle Code aus der Authenticator-App (SI-P6). Der Server verlangt ihn, sobald für den
    Betreibercode ein zweiter Faktor eingerichtet ist (in der Auslieferung immer); ein Code gilt nur einmal. */
-export async function zugaengeErzeugen(bestand, eintraege, zweifaktor = "") {
-  const a = await fetch("/api/zugaenge", { method: "POST", headers: kopf(),
-    body: JSON.stringify({ bestand, eintraege, ...(zweifaktor ? { zweifaktor } : {}) }) });
-  const d = await a.json();
-  if (!a.ok) {
-    const e = new Error(d.fehler || "Zugänge konnten nicht erzeugt werden.");
-    if (d.zweifaktor) e.zweifaktor = d.zweifaktor;
-    if (d.grund) e.grund = d.grund;
-    throw e;
-  }
+export async function zugaengeErzeugen(bestand, eintraege, zweifaktor = "", vorgang) {
+  const d = await betreiberSenden("/api/zugaenge", { method: "POST",
+    body: JSON.stringify({ bestand, eintraege, ...(zweifaktor ? { zweifaktor } : {}), ...(vorgang ? { vorgang } : {}) }) },
+  { gueltig: (x) => Array.isArray(x.zugaenge) && x.zugaenge.length === eintraege.length && x.zugaenge.every((z) => z && z.code),
+    vorgabe: "Zugänge konnten nicht erzeugt werden.",
+    offen: `Ob für den Raum „${bestand}“ Zugänge erzeugt wurden, ist offen; etwaige Codes sind nicht angekommen. `
+      + (vorgang ? "Ein erneuter Versuch zeigt, ob sie entstanden sind, ohne zusätzliche zu erzeugen."
+        : "Ein neuer Versuch erzeugt zusätzliche Codes — die früheren bleiben bestehen, bis sie gesperrt werden.") });
   return d.zugaenge;
 }
 
@@ -2406,14 +2446,12 @@ export async function selbstauskunftEntscheiden(personId, datum, antragId, entsc
  * Verwalterübersicht, oder mit alleDesBetriebs sämtliche Zugänge des
  * Betriebs auf einmal — der eigene bleibt dabei bestehen.
  */
-export async function zugangSperren({ code, pruefsumme, id, kennung, alleDesBetriebs } = {}) {
-  const a = await fetch("/api/zugang-sperren", { method: "POST", headers: kopf(),
-    body: JSON.stringify({ code, pruefsumme, id, kennung, alleDesBetriebs: !!alleDesBetriebs }) });
-  const d = await a.json();
-  /* `text` trägt den Satz, der weiterhilft — etwa, dass die Anmeldung
-     jünger als zwanzig Minuten sein muss. */
-  if (!a.ok) throw new Error(d.text || d.fehler || "Der Zugang konnte nicht gesperrt werden.");
-  return d;
+export async function zugangSperren({ code, pruefsumme, id, kennung, alleDesBetriebs, einladung, eigenenSperren } = {}) {
+  /* `text` trägt den Satz, der weiterhilft — etwa, dass die Anmeldung jünger als zwanzig Minuten sein muss. */
+  return betreiberSenden("/api/zugang-sperren", { method: "POST",
+    body: JSON.stringify({ code, pruefsumme, id, kennung, alleDesBetriebs: !!alleDesBetriebs, einladung, eigenenSperren }) },
+  { gueltig: (d) => d.ok === true && Number.isFinite(d.gesperrt), vorgabe: "Der Zugang konnte nicht gesperrt werden.",
+    offen: "Ob der Zugang gesperrt wurde, ist offen. Bitte die Liste neu laden und prüfen, bevor du dich darauf verlässt." });
 }
 
 /**
@@ -2424,18 +2462,25 @@ export async function zugangSperren({ code, pruefsumme, id, kennung, alleDesBetr
 export async function zugaengeUebersicht(raum) {
   /* Ohne Raum nimmt der Server den Raum der Sitzung — den Demoraum. */
   const { status, daten } = await ruf(`zugaenge-uebersicht${raum ? `?bestand=${encodeURIComponent(raum)}` : ""}`);
-  if (status !== 200) throw new Error(daten?.text || daten?.fehler || "Die Übersicht konnte nicht geladen werden.");
+  if (status !== 200 || !Array.isArray(daten?.zugaenge))
+    throw new Error(daten?.text || daten?.fehler || "Die Übersicht konnte nicht geladen werden.");
   return daten;
 }
 
+/** Zufällige Kennung eines Betreibervorgangs: dieselbe bei jedem neuen Versuch, damit der Server nichts doppelt anlegt. */
+export const vorgangKennung = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+
 /* S-7: `{ neu: true }` lässt den Server eine zufällige Raumkennung ohne Namen vergeben; sie steht in `bestand` der
    Antwort. */
-export async function bestandAnlegen(bestand, inhalt, vorlage, { neu = false } = {}) {
-  const a = await fetch("/api/bestand-anlegen", { method: "POST", headers: kopf(),
-    body: JSON.stringify(neu ? { neu: true, inhalt, vorlage } : { bestand, inhalt, vorlage }) });
-  const d = await a.json();
-  if (!a.ok) throw new Error(d.fehler || "Der Betrieb konnte nicht angelegt werden.");
-  return d;
+export async function bestandAnlegen(bestand, inhalt, vorlage, { neu = false, vorgang } = {}) {
+  return betreiberSenden("/api/bestand-anlegen", { method: "POST",
+    body: JSON.stringify({ ...(neu ? { neu: true, inhalt, vorlage } : { bestand, inhalt, vorlage }), ...(vorgang ? { vorgang } : {}) }) },
+  { gueltig: (d) => d.ok === true && typeof d.bestand === "string" && !!d.bestand,
+    vorgabe: "Der Betrieb konnte nicht angelegt werden.",
+    offen: "Ob der Betrieb angelegt wurde, ist offen. " + (vorgang
+      ? "Bitte mit unveränderten Angaben erneut versuchen — dann entsteht kein zweiter Datenraum. "
+      : "Ein neuer Versuch kann einen weiteren, zweiten Datenraum anlegen; ")
+      + "Zugänge wurden noch nicht erzeugt." });
 }
 
 /* --------------------------------------------------------------------------
@@ -2530,7 +2575,9 @@ export async function lohnfreigabeEntscheiden(rumpf) {
 /* W89 (F2, dunkel hinter CENTRIC_TARIFWECHSEL_ZUSTIMMUNG): Tarifwechsel über den eigenen Weg — { mandantId, zu, zustimmung, ab,
    zweifaktor }; der Server prüft alles (Zustimmung, Folgemonat, Code). Fehler mit status und code wie bei der Lohnfreigabe. */
 export async function tarifwechsel(rumpf) {
-  return lohnfreigabeAntwort(await fetch("/api/tarifwechsel", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) }));
+  return betreiberSenden("/api/tarifwechsel", { method: "POST", body: JSON.stringify(rumpf) },
+    { gueltig: (d) => d.ok === true && !!d.tarif && !!d.ab, vorgabe: "Das hat nicht geklappt.",
+      offen: "Ob der Tarifwechsel erfasst wurde, ist offen. Bitte die Seite neu laden und prüfen, bevor du erneut sendest." });
 }
 
 /** Betriebslage und Selbststarts — nur für den Betreiber. */

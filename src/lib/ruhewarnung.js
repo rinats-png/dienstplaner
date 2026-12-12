@@ -1,9 +1,11 @@
 /* ==========================================================================
    Ruhezeit beim geteilten Dienst: reine WARNUNG nach dem Einteilen (12.12.2026, § 5 Abs. 1 ArbZG).
 
-   Die Einteilungsprüfung (server/lib/fachpruefung.mjs einteilungsBefunde) rechnet ab dem Ende des ersten Abschnitts und
-   bleibt so (eine Umstellung sperrte das Speichern, Commit ff9712c8). Hier wird ab dem letzten Abschnitt gerechnet und
-   nur angezeigt: kein Befund, keine Stufe, keine Bestätigung — nichts wird gesperrt, abgelehnt oder gefiltert.
+   Seit der Betreiberentscheidung 12.12.2026 (Abschnitt 3) rechnet auch die Einteilungsprüfung (server/lib/fachpruefung.mjs
+   einteilungsBefunde) ab dem letzten Abschnitt und meldet die Unterschreitung im Warndialog (ruhezeitGeteilt, ohne Sperre).
+   Diese Liste bleibt die Anzeige NACH der Aktion — für Wege ohne Warndialog (Mehrfachplanung, Tausch, Löschen); was der
+   Dialog schon gemeldet hat, wiederholt sie nicht. Gerechnet wird mit derselben Funktion (ruhezeitStunden); nichts wird
+   gesperrt, abgelehnt oder gefiltert.
    ========================================================================== */
 import { addDays, arbeitsEnde, fenster, ruhezeitStunden, ruhezeitAusgenommen } from "../regelwerk.js";
 import { ruhezeitStufe } from "../warnstufen.js";
@@ -22,13 +24,21 @@ const zweiter = (d, da) => arbeitsEnde(d, da) !== fenster(d, da)[1];
  * @returns {{ schluessel: string, zellen: string[], text: string }[]}
  */
 export function ruheWarnungen(m, zellen, best) {
-  if (!m || !zellen.length) return [];
+  /* Ohne Dienstart mit zweitem Abschnitt kann keine Warnung entstehen (arbeitsEnde ist dann das Fensterende). */
+  if (!m || !zellen.length || !(m.dienstarten || []).some((da) => da.zweiterAbschnitt)) return [];
   const aufheben = !!(best && best.abwesenheitAufheben);
   const neu = { ...m, abweichungen: { ...(m.abweichungen || {}), ...Object.fromEntries(zellen.map((z) => [zelle(z.pid, z.d), z.wert])) },
     abwesenheiten: (m.abwesenheiten || []).filter((a) => !(aufheben && zellen.some((z) => a.personId === z.pid && a.von <= z.d && a.bis >= z.d))) };
   const schonGemeldet = (pid, d, stufe) => ((best && best.eintraege) || []).some((e) => e && e.personId === pid && e.datum === d
     && (e.befunde || []).some((b) => b.art === "ruhezeit" && b.stufe === stufe));
+  /* Je Person und Tag einmal: „Mehrfach ändern“ fragt dieselben Nachbartage für jede Zelle erneut. */
+  const gemerkt = new Map();
   const dienst = (p, d) => {
+    const k = zelle(p.id, d);
+    if (!gemerkt.has(k)) gemerkt.set(k, dienstRechnen(p, d));
+    return gemerkt.get(k);
+  };
+  const dienstRechnen = (p, d) => {
     if (abwesenheitAm(neu, p.id, d)) return null;
     const id = personTag(neu, p, d).dienstId;
     const da = id && neu.dienstarten.find((x) => x.id === id);

@@ -27,8 +27,8 @@
    Rein: keine Ablage, kein Datum von außen außer `heute`.
    ========================================================================== */
 import { schutzEinsatz, nachtFenster, nachtschwelle, nachtAnteil } from "./schutzpruefung.mjs";
-import { pad, pISO, addDays, dow, between, montag, fenster, verbindlichkeit, fehlendeKompetenzen,
-  HOECHST_TAG, RUHEZEIT_GESETZ, ruhezeitLage, ruhezeitWirksam, ruhezeitAusgenommen, uhrversatz, dauerAm } from "./regelwerk.mjs";
+import { pad, pISO, addDays, dow, between, montag, verbindlichkeit, fehlendeKompetenzen,
+  HOECHST_TAG, RUHEZEIT_GESETZ, ruhezeitLage, ruhezeitWirksam, ruhezeitAusgenommen, ruhezeitStunden, dauerAm } from "./regelwerk.mjs";
 import { BEFUND_KATALOG } from "./bestaetigungen.mjs";
 import { anzuwendendesModell, modellLage, modellVerzeichnisGemerkt, modellTageAm, BETRIEB_MODELL, ZUORDNUNG_FELD, WIRKUNG_FELDER } from "./schichtmodell-kern.mjs";
 import { branchenBefunde } from "./branchenbefunde.mjs";
@@ -47,6 +47,10 @@ const fKurz = (s) => (s ? `${pad(pISO(s).getDate())}.${pad(pISO(s).getMonth() + 
    ungültig → 11 h) stehen in server/lib/regelwerk.mjs; hier weitergereicht, damit bisherige Importe gelten. */
 export { RUHEZEIT_GESETZ, ruhezeitLage, ruhezeitWirksam };
 /** Stufe einer zu kurzen Ruhezeit: unter dem Gesetz „recht", bis zur wirksamen Grenze (ruhezeitWirksam) „achtung", sonst null. */
+/** Befundarten der Ruhezeit, die NUR wegen des zweiten Abschnitts eines geteilten Dienstes fehlt (Betreiberentscheidung
+    12.12.2026, Abschnitt 3): unter 11 h bzw. unter der strengeren Vorgabe des Betriebs. Warnen, nicht sperren. */
+export const RUHE_GETEILT = "ruhezeitGeteilt";
+export const RUHE_GETEILT_BETRIEB = "ruhezeitGeteiltBetrieb";
 export function ruhezeitStufe(ruheStunden, einstellung) {
   const grenze = ruhezeitWirksam(einstellung);
   if (ruheStunden >= grenze) return null;
@@ -663,8 +667,11 @@ const stufeVon = (regel, sonst) => (BEFUND_KATALOG[regel] && BEFUND_KATALOG[rege
  * @param {any} da Dienstart mit start/ende
  * @param {string} d Tag JJJJ-MM-TT
  * @param {{ dienstAm: (p: any, d: string) => any, alleinOhnePartner: (p: any, d: string, daId: any) => boolean, heute: string,
- *   branchen?: { personenImDienst: (d: string, daId: any) => any[], module?: readonly any[] } }} k
- * @returns {{ regel: string, stufe: string, text: string, quelle: string, art: string, offen?: boolean, neutral?: boolean }[]}
+ *   branchen?: { personenImDienst: (d: string, daId: any) => any[], module?: readonly any[] },
+ *   eingefroren?: (p: any, d: string) => boolean }} k  eingefroren: Tag in einem abgeschlossenen Zeitraum (dort kein neuer Befund
+ *   ruhezeitGeteilt; ohne Angabe: keiner abgeschlossen)
+ * @returns {{ regel: string, stufe: string, text: string, quelle: string, art: string, offen?: boolean, neutral?: boolean,
+ *   tag?: string, stunden?: number, entspricht?: string }[]}
  */
 export function einteilungsBefunde(m, p, da, d, k) {
   const g = [];
@@ -710,24 +717,45 @@ export function einteilungsBefunde(m, p, da, d, k) {
      einer Rufbereitschaft kennt die Planung nicht.
      Zeitumstellung (2026-11-29): Ruhe wie die Planprüfung (befunde.mjs) mit
      uhrversatz — im März ist die Nacht eine Stunde kürzer, im Oktober länger,
-     als die Uhr zeigt. Vorher rechnete die Sperre nach der Uhr. */
-  const [nStart, nEnde] = fenster(d, da);
+     als die Uhr zeigt. Vorher rechnete die Sperre nach der Uhr.
+     Geteilter Dienst (Betreiberentscheidung 12.12.2026, Abschnitt 3): EINE Rechnung für alle Wege — ruhezeitStunden
+     (regelwerk.mjs) ab dem Ende des LETZTEN Abschnitts bis zum Beginn des nächsten Dienstes, über Mitternacht und mit
+     Zeitumstellung. Die Folge ist zweigeteilt, damit Bestandspläne nicht blockieren (Commit ff9712c8):
+     - reicht die Ruhe schon ab dem ersten Abschnitt nicht, bleibt es bei ruhezeitGesetz/ruhezeitBetrieb (wie bisher);
+     - fehlt sie nur wegen des zweiten Abschnitts, entsteht ruhezeitGeteilt (unter 11 h, Stufe recht) bzw.
+       ruhezeitGeteiltBetrieb (unter der strengeren Vorgabe, Achtung): deutliche, begründete Warnung mit Bestätigung im
+       Warndialog, keine Sperre — der Server setzt beide beim Speichern nicht durch (nicht in SERVER_REGELN), so dass
+       gewöhnliche Bearbeitungen und Änderungen bestehender Dienstarten nicht abgewiesen werden. Vorschläge schließen
+       beide aus (hindertVorschlag), die Selbstplanung sperrt (selbstplanung.js), die Planfreigabe zählt sie
+       (ruhezeit-freigabe.mjs). In abgeschlossenen Zeiträumen (k.eingefroren) entsteht dieser Befund nicht. */
+  let geteiltGemeldet = false;
   for (const off of rufbereitschaft(da) ? [] : [-2, -1, 1, 2]) {
     const dd = addDays(d, off);
     const id = k.dienstAm(p, dd);
     if (!id) continue;
     const other = finde(m.dienstarten, (x) => x.id === id);
     if (!other || !other.start || !other.ende || rufbereitschaft(other)) continue;
-    const [oStart, oEnde] = fenster(dd, other);
-    const ruhe = oStart > nStart ? (oStart - nEnde + uhrversatz(nEnde, oStart)) / 60 : (nStart - oEnde + uhrversatz(oEnde, nStart)) / 60;
+    const [tagDavor, davor, danach] = off < 0 ? [dd, other, da] : [d, da, other];
+    const ruhe = ruhezeitStunden(tagDavor, davor, danach, Math.abs(off));
     const rs = ruhezeitStufe(ruhe, einst.ruhezeit);
-    if (rs) {
-      const lage = ruhezeitLage(einst.ruhezeit);
+    if (!rs) continue;
+    const lage = ruhezeitLage(einst.ruhezeit);
+    const zusatz = lage.hinweis ? ` — ${lage.hinweis}` : "";
+    const erster = davor.zweiterAbschnitt ? ruhezeitStunden(tagDavor, { ...davor, zweiterAbschnitt: null }, danach, Math.abs(off)) : ruhe;
+    if (ruhezeitStufe(erster, einst.ruhezeit)) {
       push(rs === "recht" ? "ruhezeitGesetz" : "ruhezeitBetrieb",
-        `Ruhezeit ${n1(Math.max(0, ruhe))} h zum Dienst am ${fKurz(dd)}${lage.hinweis ? ` — ${lage.hinweis}` : ""}`,
+        `Ruhezeit ${n1(Math.max(0, ruhe))} h zum Dienst am ${fKurz(dd)}${zusatz}`,
         rs === "recht" ? "§ 5 ArbZG" : `Ruhezeit ${n1(lage.stunden)} h laut Tarif oder Betrieb`, "ruhezeit", rs);
       break;
     }
+    if (typeof k.eingefroren === "function" && k.eingefroren(p, off < 0 ? d : dd)) continue;   // abgeschlossen: unverändert
+    if (geteiltGemeldet) continue;
+    g.push({ regel: rs === "recht" ? RUHE_GETEILT : RUHE_GETEILT_BETRIEB, stufe: rs,
+      text: `Ruhezeit ${n1(Math.max(0, ruhe))} h zum Dienst am ${fKurz(dd)} — geteilter Dienst: gerechnet ab Ende des letzten Abschnitts am ${fKurz(tagDavor)}${zusatz}`,
+      quelle: rs === "recht" ? "§ 5 Abs. 1 ArbZG" : `Ruhezeit ${n1(lage.stunden)} h laut Tarif oder Betrieb`, art: "ruhezeit",
+      tag: dd, stunden: ruhe, entspricht: rs === "recht" ? "ruhezeitGesetz" : "ruhezeitBetrieb" });
+    /* Nicht abbrechen: ein weiterer Nachbartag kann schon ab dem ersten Abschnitt verletzt sein (sperrt). */
+    geteiltGemeldet = true;
   }
   /* Dienste je Woche: Montag bis Sonntag, der geprüfte Tag nicht doppelt gezählt. */
   if (e.maxDiensteWoche) {

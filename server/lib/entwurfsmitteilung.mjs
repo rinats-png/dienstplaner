@@ -32,6 +32,20 @@ function veroeffentlichungsBezug(m, n) {
   return istObjekt(v) && Number.isInteger(v.version) && q.version <= v.version;
 }
 
+/* Mitteilungen aus Vergabe und Tausch ohne `tag` (Altbestand, Seiten mit älterem Stand): Der Tag steht nur im festen
+   Titel („TT.MM.“). Jahr: das, mit dem er höchstens 31 Tage vor dem Anlegen oder danach liegt. */
+const ALT_TITEL = /^(?:Du hast die Schicht am (\d\d)\.(\d\d)\.|Tausch am (\d\d)\.(\d\d)\. bestätigt)$/;
+function tagAusAltTitel(n) {
+  if (n.art !== "planGeaendert" || n.quelle !== undefined) return null;
+  const t = ALT_TITEL.exec(String(n.titel));
+  const erstellt = Date.parse(n.erstellt);
+  if (!t || !Number.isFinite(erstellt)) return null;
+  const frueh = new Date(erstellt - 31 * 86400000).toISOString().slice(0, 10);
+  const jahr = Number(frueh.slice(0, 4));
+  const tag = `${jahr}-${t[2] || t[4]}-${t[1] || t[3]}`;
+  return tag >= frueh ? tag : `${jahr + 1}${tag.slice(4)}`;
+}
+
 /**
  * Ist diese Mitteilung für diese Person ein Hinweis auf einen Entwurf?
  * P18 Nr. 4 (Betreiberentscheidung 04.12.2026): Im Freigabemodell (Entwurfsmodell wirksam, dunkel hinter ENTWURFSMODELL_AN)
@@ -47,6 +61,9 @@ export function betrifftEntwurf(m, n, p, heute = laufenderTag(), an = ENTWURFSMO
   if (!n) return false;
   if (n.tag === undefined || n.tag === null) {
     if (p && SIEHT_ENTWUERFE.includes(p.rolle)) return false;
+    /* Nur zusätzlich zurückhalten: ist der Titeltag kein Entwurfstag, gilt die Regel darunter unverändert. */
+    const titelTag = tagAusAltTitel(n);
+    if (titelTag && istEntwurfstag(m, titelTag, heute)) return true;
     const planmitteilung = PLAN_MITTEILUNG_ARTEN.includes(n.art) || n.ziel === "plan";
     /* wie entwurfsmodellAktiv: Schalter genau true UND Marke am Betrieb (der Schalterparameter nur für Prüfungen). */
     return planmitteilung && an === true && betriebMarkiert(m) && !veroeffentlichungsBezug(m, n);
