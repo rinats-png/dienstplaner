@@ -490,6 +490,14 @@ function gesperrteStichtage(st, gesperrt) {
     ...(gesperrt.has("standort") ? { standort: NIE } : {}) };
 }
 
+/* RECHT-1: Die „Anmerkung" eines Abwesenheitsantrags ist derselbe Freitext wie der Grund der Abwesenheit (antragUmsetzen
+   kopiert sie dorthin). Sie folgt deshalb derselben Frist; ein Antrag ohne `typ` ist ein Abwesenheitsantrag. */
+const antragsTextFaellig = (a, grundStichtag) => {
+  if (!a || (a.typ || "abwesenheit") !== "abwesenheit" || !String(a.text || "").trim()) return false;
+  const ende = String(a.bis || a.von || "").slice(0, 10);
+  return !!ende && ende < grundStichtag;
+};
+
 /* Die Auswahl der Personen an einem Stichtag der Stammdaten — eine Regel für vorschau() und faelligePersonen(). */
 function personenBis(m, stamm) {
   return (m.personen || []).filter((p) => {
@@ -591,7 +599,7 @@ export function vorschau(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, ge
     if (!String(text).trim()) return false;
     const ende = String(a.bis || a.von || "").slice(0, 10);
     return ende && ende < st.grund;
-  }).length;
+  }).length + (Array.isArray(m.anfragen) ? m.anfragen.filter((a) => antragsTextFaellig(a, st.grund)).length : 0);
 
   /* Fälle der zweistufigen Krankmeldung (RB-2, Review M2): mit der Frist der Gründe — Anmerkung leeren,
      nicht wirksame Fälle entfernen (server/lib/krankmeldung.mjs). */
@@ -812,6 +820,9 @@ function raeumenKern(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, gesper
            keine Fehlzeitenstatistik mehr. */
         return { ...a, notiz: "", grund: "", grundGeloescht: heuteIso };
       }),
+      /* RECHT-1: ebenso der Freitext am Abwesenheitsantrag; der Antrag selbst bleibt. */
+      ...(Array.isArray(m.anfragen) ? { anfragen: m.anfragen.map((a) => (antragsTextFaellig(a, st.grund)
+        ? { ...a, text: "", grundGeloescht: heuteIso } : a)) } : {}),
       /* RB-2 (Review M2): Fälle der Krankmeldung mit der Frist der Gründe — nicht wirksame entfernen,
          wirksamen die Anmerkung nehmen. */
       ...(Array.isArray(m.krankmeldungen) ? { krankmeldungen: faelleRaeumen(m.krankmeldungen, st.grund, heuteIso) } : {}),
