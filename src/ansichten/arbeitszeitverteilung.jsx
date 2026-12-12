@@ -9,8 +9,12 @@
    ========================================================================== */
 import { useState } from "react";
 import { heute, fKurz, DOW } from "../lib/datum.js";
-import { AZV_FELD, azvEintraege, azvEintragFehler, azvAm, azvStunden, azvWochensumme, anspruchVorschlag, urlaubsReferenz } from "../../server/lib/arbeitszeitverteilung.mjs";
-import { ohneSchichtfolge } from "../../server/lib/fachpruefung.mjs";
+import { addDays } from "../regelwerk.js";
+import { AZV_FELD, azvEintraege, azvEintragFehler, azvAm, azvStunden, azvWochensumme, anspruchVorschlag, urlaubsReferenz, gutschriftGrundlage } from "../../server/lib/arbeitszeitverteilung.mjs";
+import { ohneSchichtfolge, planDienst, zyklusLaenge } from "../../server/lib/fachpruefung.mjs";
+import { entgeltStatus } from "../../server/lib/engine/abwesenheitsarten.mjs";
+import { abwArt } from "../lib/fachlogik.js";
+import { darf } from "../lib/berechtigung.js";
 import { Lab, Field, Inp, Btn } from "../ui/bausteine.jsx";
 import { Hinweisband } from "../gestalt/ansichten.jsx";
 import { Icon } from "../gestalt/icons.jsx";
@@ -23,6 +27,25 @@ export function azvText(e, wochenstunden) {
   if (e.stunden) return tage.map((t) => `${DOW[t]} ${n1(e.stunden[String(t)])} h`).join(", ");
   const h = azvStunden(e, wochenstunden, tage[0]);
   return `${tage.map((t) => DOW[t]).join(", ")} · ${h === null ? "Stunden offen (Wochenstunden fehlen)" : `je ${n1(h)} h (${n1(wochenstunden)} h / ${tage.length} Tage)`}`;
+}
+
+export const HINWEIS_OHNE_VERTEILUNG = "Ohne Arbeitszeitverteilung wird nichts gutgeschrieben. Bitte in der Personalakte unter „Arbeitszeitverteilung“ die Arbeitstage hinterlegen.";
+export const HINWEIS_NUR_FREI = "Die Schichtfolge enthält für diese Person nur freie Tage: Für Urlaub und Krankheit werden keine Stunden gutgeschrieben und keine Urlaubstage gezählt, auch nicht mit Arbeitszeitverteilung.";
+
+/** Warum eine bezahlte Abwesenheit ab diesem Tag nichts gutschreibt (oder null). Nur Anzeige, keine Rechenregel. */
+export function gutschriftHinweis(m, p, d) {
+  if (gutschriftGrundlage(m, p, d).offen) return HINWEIS_OHNE_VERTEILUNG;
+  if (ohneSchichtfolge(m, p, d)) return null;
+  const tage = Math.max(zyklusLaenge(m), 84);
+  for (let i = 0; i < tage; i++) if (planDienst(m, p, addDays(d, i))) return null;
+  return HINWEIS_NUR_FREI;
+}
+
+/** Nur für Rollen mit staff.edit: Sie bekommen die Arbeitszeitverteilung; anderen fehlt das Feld und der Hinweis wäre falsch. */
+export function OhneGutschriftHinweis({ sitz, m, p, art, von }) {
+  if (!p || !von || !darf(sitz, "staff.edit") || (art && entgeltStatus(abwArt(art)) !== "bezahlt")) return null;
+  const text = gutschriftHinweis(m, p, von);
+  return text ? <Hinweisband ton="warn" titel="Keine Gutschrift" style={{ flexBasis: "100%", margin: "10px 0" }}>{text}</Hinweisband> : null;
 }
 
 export function ArbeitszeitverteilungKarte({ m, p, akt, jahr = Number(heute().slice(0, 4)) }) {
@@ -53,6 +76,8 @@ export function ArbeitszeitverteilungKarte({ m, p, akt, jahr = Number(heute().sl
   return (
     <div data-azv="">
       <Lab style={{ marginBottom: 8 }}>Arbeitszeitverteilung</Lab>
+      {!ohneFolge && gutschriftHinweis(m, p, heute()) && (
+        <Hinweisband ton="warn" titel="Keine Gutschrift" style={{ marginBottom: 10 }}>{HINWEIS_NUR_FREI}</Hinweisband>)}
       {ohneFolge && !jetzt && (
         <Hinweisband ton="warn" titel="Arbeitszeitverteilung nicht hinterlegt" style={{ marginBottom: 10 }}>
           Diese Person folgt keiner Schichtfolge. Ohne hinterlegte Arbeitstage ist offen, ob an einem Urlaubs- oder Krankheitstag

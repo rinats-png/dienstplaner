@@ -17,6 +17,9 @@ import { azvWertFehler, arbeitszeitverteilungWertFehler, azvTag, gutschriftGrund
   from "../server/lib/arbeitszeitverteilung.mjs";
 import { zusammenfuehren } from "../server/lib/rechte.mjs";
 import { VERSION } from "../src/migration.js";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { OhneGutschriftHinweis, gutschriftHinweis, HINWEIS_OHNE_VERTEILUNG, HINWEIS_NUR_FREI } from "../src/ansichten/arbeitszeitverteilung.jsx";
 
 const MAI = "2026-05";
 const WOCHE = ["2026-05-04", "2026-05-08"];   // Mo–Fr ohne Feiertag
@@ -55,6 +58,24 @@ describe("Gutschrift ohne Schichtfolge nach der Arbeitszeitverteilung", () => {
     expect(ist(betrieb({ person: { springer: true, imSchichtdienst: true, arbeitszeitverteilung: azv }, abwesenheiten: [["krank", ...WOCHE]] })).gutgeschrieben).toBe(40);
     const eingeteilt = Object.fromEntries(["04", "05", "06", "07", "08"].map((t) => [`2026-05-${t}`, "F"]));
     expect(ist(betrieb({ person: { arbeitszeitverteilung: azv }, abweichungen: eingeteilt, abwesenheiten: [["urlaub", ...WOCHE]] })).gesamt).toBe(40);
+  });
+
+  it("Hinweis „nichts gutgeschrieben“: nur Anzeige für staff.edit; neue Betriebe mit nur freier Schichtfolge eingeschlossen", () => {
+    const frei = betrieb({ person: { imSchichtdienst: true } });
+    frei.m.zyklus = { wochen: 3, tage: new Array(21).fill("-") };
+    expect(gutschriftHinweis(frei.m, frei.p, WOCHE[0])).toBe(HINWEIS_NUR_FREI);
+    const ohne = betrieb();
+    expect(gutschriftHinweis(ohne.m, ohne.p, WOCHE[0])).toBe(HINWEIS_OHNE_VERTEILUNG);
+    const mitAzv = betrieb({ person: { arbeitszeitverteilung: [{ ab: "2026-01-01", tage: MOFR }] } });
+    expect(gutschriftHinweis(mitAzv.m, mitAzv.p, WOCHE[0])).toBeNull();
+    const folge = betrieb({ person: { imSchichtdienst: true } });
+    folge.m.zyklus = { tage: ["F", "-"] };
+    expect(gutschriftHinweis(folge.m, folge.p, WOCHE[0])).toBeNull();
+    const html = (rolle, art = "krank") => renderToStaticMarkup(createElement(OhneGutschriftHinweis,
+      { sitz: { rolle, person: { ...frei.p, rolle }, mandant: frei.m }, m: frei.m, p: frei.p, art, von: WOCHE[0] }));
+    expect(html("leitung")).toContain("Keine Gutschrift");
+    expect(html("mitarbeiter")).toBe("");
+    expect(html("leitung", "frei")).toBe("");
   });
 
   it("an Nicht-Arbeitstagen und Feiertagen keine Gutschrift (das Soll zählt Feiertage nicht)", () => {

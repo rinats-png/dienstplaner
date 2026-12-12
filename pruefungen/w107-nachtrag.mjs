@@ -46,7 +46,7 @@ export const NEU_SEIT_BASIS_W107 = Object.freeze({
  *  Summe der zehn ohne konto.jsx ist 120. Ein Abbau senkt den Wert hier mit Begründung, ein Zuwachs ist rot. */
 export const INLINE_STIL_W107 = Object.freeze({
   "src/ansichten/anheftungen.jsx": 0,
-  "src/ansichten/arbeitszeitverteilung.jsx": 16,   // Arbeitszeitverteilung (12.12.2026), neue Karte der Personalakte; +2 Vorschlag Urlaubsanspruch
+  "src/ansichten/arbeitszeitverteilung.jsx": 18,   // Arbeitszeitverteilung (12.12.2026), neue Karte der Personalakte; +2 Vorschlag Urlaubsanspruch; +2 Hinweis „Keine Gutschrift“
   "src/ansichten/import-schicht.jsx": 0,
   "src/ansichten/eigenzugang.jsx": 3,   // Eigensperre 12.12.: Kartenrumpf, Feldbeschriftung, Knopfzeile
   "src/ansichten/ki-steuerung.jsx": 30,

@@ -10,6 +10,7 @@ import { sgnIst } from "../lib/format.js";
 import { Urlaubsrunde } from "./urlaubsrunde.jsx";
 import { abwArt, urlaubskonto, stundenkonto, darfEntscheiden, auslastung, genehmigungsStand, darfStufe } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
+import { OhneGutschriftHinweis } from "./arbeitszeitverteilung.jsx";
 import { wochenKapazitaet, wochenQuote, abwesendText } from "../lib/planhilfen.js";
 
 
@@ -237,6 +238,7 @@ export function AntraegeGeteilt({ sitz, akt }) {
                         <span style={{ color: C.dim }}>Auslastung</span>
                         <span style={NUM}>{auslastung(m, p, aktueller.von.slice(0, 7)).pct} %</span></div>
                     </div>
+                    {aktueller.typ === "abwesenheit" && <OhneGutschriftHinweis sitz={sitz} m={m} p={p} art={aktueller.art} von={aktueller.von} />}
                   </>);
                 })()}
               </Card>)}

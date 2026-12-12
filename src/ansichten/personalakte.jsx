@@ -21,7 +21,7 @@ import { LinienDiagramm } from "../ui/diagramme.jsx";
 import { entgeltHinweis, entgeltZusatz } from "../abwesenheitsarten.js";
 import { EinsatzregelListe } from "./einsatzregelliste.jsx";
 import { EinsatzAuswertungKarte } from "../komponenten/einsatz-auswertung.jsx";
-import { ArbeitszeitverteilungKarte } from "./arbeitszeitverteilung.jsx";
+import { ArbeitszeitverteilungKarte, OhneGutschriftHinweis } from "./arbeitszeitverteilung.jsx";
 
 
 
@@ -358,6 +358,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
             <Btn kind="primary" onClick={eintragen}>Eintragen</Btn>
           </div>
           {fehler && <Fehlerband style={{ marginTop: 11 }}>{fehler}</Fehlerband>}
+          <OhneGutschriftHinweis sitz={sitz} m={m} p={p} art={form.art} von={form.von} />
         </div>
         <div style={{ paddingTop: 20, marginTop: 20, borderTop: `1px solid ${C.lineSoft}` }}>
           <Lab style={{ marginBottom: 13 }}>Versetzung und Austritt</Lab>

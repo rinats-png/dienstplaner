@@ -12,6 +12,7 @@ import { C } from "../farben.js";
 import { fKurz } from "../lib/datum.js";
 import { KRANK_STATUS, krankSchrittErlaubt, fallOffen, meldendePerson, svZustaendig } from "../../server/lib/krankmeldung.mjs";
 import { krankRolle } from "../lib/berechtigung.js";
+import { OhneGutschriftHinweis } from "./arbeitszeitverteilung.jsx";
 import { sollAnzeige, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
 import { KLAERUNG_ROLLEN, ERSATZ_ROLLEN, KLAERUNG_HINWEIS, VORSCHLAG_HINWEIS, ersatzVorbereiten, klaerungAktuell, klaerungGekuerzt } from "../../server/lib/klaerung.mjs";
 
@@ -142,6 +143,7 @@ export function KrankmeldungenOffen({ sitz, akt, oeffneTag }) {
               {angebot.includes("zurueckziehen") && (
                 <Btn kind="quiet" onClick={() => schritt(f, "zurueckziehen")} disabled={!!laeuft}
                   aria-label={`Krankmeldung von ${name(f.personId)} zurückziehen`}>Zurückziehen</Btn>)}
+              <OhneGutschriftHinweis sitz={sitz} m={m} p={(m.personen || []).find((x) => String(x.id) === String(f.personId))} art="krank" von={f.von} />
               {klaerung.some((k) => k.fallId === String(f.id)) && (
                 <div style={{ flexBasis: "100%", fontSize: 12.5, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
                   <Pill tone="warn">{KLAERUNG_HINWEIS}</Pill>
