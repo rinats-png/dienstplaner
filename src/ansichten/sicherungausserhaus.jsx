@@ -66,7 +66,7 @@ export function SicherungAusserHaus({ sitz, melde }) {
       const d = await SP.schluesselAnlegen(tage);
       setNeu(d);
       laden();
-    } catch (e) { melde(String(e.message || e)); }
+    } catch (e) { melde(String(e.message || e)); laden(); }
     finally { setLaeuft(false); }
   };
 
@@ -157,7 +157,7 @@ export function SicherungAusserHaus({ sitz, melde }) {
                   if (!window.confirm("Der Schlüssel wird sofort ungültig. Ein Skript, "
                     + "das ihn benutzt, sichert danach nichts mehr.")) return;
                   try { await SP.schluesselWiderrufen(k.kennung); melde("Widerrufen."); laden(); }
-                  catch (e) { melde(String(e.message || e)); }
+                  catch (e) { melde(String(e.message || e)); laden(); }
                 }}>Widerrufen</Btn>
               </div>))}
           </div>)}

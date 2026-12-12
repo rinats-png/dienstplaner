@@ -11,14 +11,20 @@ import { rechnungFaellig } from "../../preisgestaltung.js";
 import { eur } from "../../lib/format.js";
 import { lade } from "../../lib/download.js";
 
+/* Doppelklick: je Datenraum läuft höchstens eine Löschung. */
+const loeschtGerade = new Set();
+
 export function aktionenBetreiber(k) {
   const { bLog, db, melde, setAusgabe, setDetail, upd, ym } = k;
   return {
       /* --- Betreiber --- */
       setzeStatus: (id, status) => upd((s) => {
         let stichtag = null;
-        if (status === "test") stichtag = window.prompt("Testphase endet am (JJJJ-MM-TT):", heute()) || null;
-        if (status === "gekuendigt") stichtag = window.prompt("Kündigung wirksam zum (JJJJ-MM-TT):", heute()) || null;
+        if (status === "test" || status === "gekuendigt") {
+          const eingabe = window.prompt(status === "test" ? "Testphase endet am (JJJJ-MM-TT):" : "Kündigung wirksam zum (JJJJ-MM-TT):", heute());
+          if (eingabe === null) return s;   // „Abbrechen“ ändert nichts
+          stichtag = eingabe || null;
+        }
         const m = s.mandanten.find((x) => x.id === id);
         melde(`${m.name}: ${stat(status).label}.`);
         return bLog({ ...s, mandanten: s.mandanten.map((x) => x.id === id ? { ...x, status, stichtag } : x) },
@@ -31,9 +37,12 @@ export function aktionenBetreiber(k) {
       tarifWechseln: async (id, rumpf) => {
         const d = await SP.tarifwechsel({ ...rumpf, mandantId: id });
         const spiegeln = (s) => ({ ...s, mandanten: s.mandanten.map((x) => x.id === id ? { ...x, tarif: d.tarif, tarifVerlauf: d.tarifVerlauf } : x) });
-        if (typeof k.serverstandNachladen === "function") await k.serverstandNachladen(spiegeln); else upd(spiegeln);
+        /* Ab hier ist der Wechsel erfasst: ein gescheitertes Nachladen ist kein gescheiterter Wechsel. */
+        let nachgeladen = true;
+        try { if (typeof k.serverstandNachladen === "function") await k.serverstandNachladen(spiegeln); else upd(spiegeln); }
+        catch { nachgeladen = false; }
         const m = db.mandanten.find((x) => x.id === id);
-        melde(`${m ? m.name : id}: Tarifwechsel ab ${d.ab} erfasst.`);
+        melde(`${m ? m.name : id}: Tarifwechsel ab ${d.ab} erfasst.${nachgeladen ? "" : " Die Ansicht ist nicht aktuell — bitte neu laden."}`);
         return d;
       },
       setzeMandantFeld: (id, k, v) => upd((s) => ({ ...s, mandanten: s.mandanten.map((x) => x.id === id ? { ...x, [k]: v } : x) })),
@@ -151,9 +160,12 @@ export function aktionenBetreiber(k) {
         /* MODINERT-L4: Rechnungen bleiben (Aufbewahrungspflicht; der Server nimmt keine Löschung an). */
         const entfernen = (st) => bLog({ ...st, mandanten: st.mandanten.filter((x) => x.id !== id) }, `Mandant „${m.name}" gelöscht`);
         if (!m.raum) { melde(`${m.name} gelöscht.`); setDetail(null); return entfernen(s); }
+        if (loeschtGerade.has(m.raum)) { melde(`${m.name} wird bereits gelöscht.`); return s; }
+        loeschtGerade.add(m.raum);
         SP.raumLoeschen(m.raum)
           .then((r) => { melde(`${m.name} gelöscht — Datenraum „${m.raum}" (${r.geloescht} Einträge).`); setDetail(null); upd(entfernen); })
-          .catch((e) => melde(`Löschung unvollständig – erneut ausführen. ${e.message}`));
+          .catch((e) => melde(e.offen ? e.message : `Löschung unvollständig – erneut ausführen. ${e.message}`))
+          .finally(() => loeschtGerade.delete(m.raum));
         return s;
       }),
       rechnungStellen: (id) => upd((s) => {

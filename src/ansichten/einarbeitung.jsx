@@ -8,6 +8,7 @@ import { UebersichtStil, Ring } from "../komponenten/uebersichten.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { Sheet } from "../ui/leisten.jsx";
+import { useEntwurf } from "../ui/dialogfokus.js";
 import { imDienst, einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { Hinweisband, Kennzahlen } from "../gestalt/ansichten.jsx";
 import { mehrzahl } from "../lib/rollen.js";
@@ -18,7 +19,7 @@ import { darf } from "../lib/berechtigung.js";
 export function Einarbeitung({ sitz, akt }) {
   const m = sitz.mandant;
   const [neu, setNeu] = useState(false);
-  const [f, setF] = useState({ personId: "", mentorId: "", von: heute(), bis: addDays(heute(), 56), ziel: "" });
+  const [f, setF, leeren] = useEntwurf(() => ({ personId: "", mentorId: "", von: heute(), bis: addDays(heute(), 56), ziel: "" }));
   const lage = useMemo(() => einarbeitungLage(m, heute(), addDays(heute(), 90)), [m]);
   const darfPflegen = darf(sitz, "staff.edit") || darf(sitz, "plan.edit.unit");
 
@@ -84,7 +85,8 @@ export function Einarbeitung({ sitz, akt }) {
               </div>); })}
           </div>}
 
-      <Sheet open={neu} onClose={() => setNeu(false)} titel="Einarbeitung anlegen" width={560}>
+      <Sheet open={neu} onClose={() => setNeu(false)} titel="Einarbeitung anlegen" width={560}
+        onVerwerfen={() => { leeren(); setNeu(false); }}>
         <div style={{ display: "grid", gap: 16 }}>
           <Field label="Neue Kraft">
             <Sel value={f.personId} onChange={(e) => setF({ ...f, personId: e.target.value })}>

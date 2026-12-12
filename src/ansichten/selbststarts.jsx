@@ -66,7 +66,7 @@ export function Selbststarts({ db, akt }) {
       const r = await SP.raumLoeschen(s.raum);
       setHinweis(`Datenraum „${s.raum}" gelöscht (${r.geloescht} Einträge).`);
       await laden();
-    } catch (e) { setFehler(e.message); }
+    } catch (e) { await laden(); setFehler(e.message); }
     finally { setLoescht(null); }
   };
 

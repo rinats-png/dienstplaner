@@ -36,7 +36,7 @@ export function Demozugaenge() {
 
   const laden = async () => {
     setFehler(null); setKontenFehler(null);
-    try { setListe(await SP.demos()); }
+    try { setListe(await SP.demosStreng()); }
     catch (e) { setFehler(e.message); setListe([]); }
     try { setKonten(await SP.zugaengeUebersicht()); }
     catch (e) { setKontenFehler(e.message); setKonten({ zugaenge: [] }); }
@@ -58,7 +58,7 @@ export function Demozugaenge() {
       if (!r.gesperrt) { setFehler("Kein Zugang gesperrt — vielleicht war er schon gesperrt."); return; }
       setHinweis(`Zugang ${z.kennung} (${rolle}) gesperrt · ${r.sitzungenBeendet || 0} Sitzungen beendet.`);
       await laden();
-    } catch (e) { setFehler(e.message); }
+    } catch (e) { await laden(); setFehler(e.message); }   // Liste zeigt, was wirklich gilt
     finally { setLaeuft(null); }
   };
 
@@ -77,7 +77,7 @@ export function Demozugaenge() {
       SP.zugaengeUebersicht().then(setKonten).catch(() => {});
       setHinweis(`${d.name} (${d.id}) zurückgezogen · ${r.sitzungenBeendet || 0} Sitzungen beendet. `
         + "Die Startseite zeigt es innerhalb einer Minute.");
-    } catch (e) { setFehler(e.message); }
+    } catch (e) { await laden(); setFehler(e.message); }
     finally { setLaeuft(null); }
   };
 
@@ -116,7 +116,7 @@ export function Demozugaenge() {
 
       {liste === null ? (
         <Card><Laden zeilen={3} text="Demozugänge werden geladen …" /></Card>
-      ) : liste.length === 0 ? (
+      ) : liste.length === 0 ? (!fehler &&
         <Card><Leer titel="Keine Demozugänge"
           text="Auf der Startseite steht derzeit nichts ohne Code offen. Demozugänge legt das Bereitstellungsskript werkzeug/zugaenge-anlegen.sh an." /></Card>
       ) : Object.entries(gruppen).map(([gruppe, eintraege]) => (
@@ -155,7 +155,7 @@ export function Demozugaenge() {
           und bereits gesperrte Einträge. Hier findet sich ein zweiter
           Betreibercode, den ein doppelter Skriptlauf hinterlassen hat. */}
       <Card style={{ marginTop: 26 }}>
-        <CardHead right={konten && <Lab>{zahl((konten.zugaenge || []).length)} Konten
+        <CardHead right={konten && !kontenFehler && <Lab>{zahl((konten.zugaenge || []).length)} Konten
           {konten.bestand ? ` · Raum ${konten.bestand}` : ""}</Lab>}>
           Zugänge des Demoraums</CardHead>
         <div style={{ padding: "14px var(--pad-x)", fontSize: 13, color: C.dim, lineHeight: 1.55,
@@ -168,7 +168,7 @@ export function Demozugaenge() {
           <div style={{ padding: "14px var(--pad-x)", color: C.danger, fontSize: 14 }}>{kontenFehler}</div>)}
         {konten === null ? (
           <Laden zeilen={3} text="Konten werden geladen …" />
-        ) : (konten.zugaenge || []).length === 0 ? (
+        ) : (konten.zugaenge || []).length === 0 ? (!kontenFehler &&
           <Leer titel="Keine Konten" text="In diesem Raum gibt es keine Zugänge." />
         ) : (konten.zugaenge || []).map((z, i, alle) => {
           const rolle = ROLLEN.find((r) => r.id === z.rolle)?.label || z.rolle;

@@ -12,6 +12,7 @@ import { H1, Btn, Card, Rubrik, klickbar, Filterleiste, Seg, Lab, Avatar, Sel, P
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { zahl, eur, sgnIst, n1Ist } from "../lib/format.js";
 import { Standortwahl, Standortleiste, Sheet } from "../ui/leisten.jsx";
+import { useEntwurf } from "../ui/dialogfokus.js";
 import { C } from "../farben.js";
 import { lesbar, NUM } from "../ui/thema.js";
 import { vergebbareRollen } from "../../server/lib/rollenvergabe.mjs";
@@ -35,7 +36,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
   useEffect(() => { const t = setTimeout(() => setSuch(q), 200); return () => clearTimeout(t); }, [q]);
   const jahr = Number(ym.slice(0, 4)), d0 = heute();
   const zeigt = darf(sitz, "account.view.all");
-  const [f, setF] = useState(() => neuePersonFormular(m));
+  const [f, setF, leeren] = useEntwurf(() => neuePersonFormular(m));
 
   /* Die Einheiten des gewählten Standorts. Sie tragen zweierlei: die
      Auswahlknöpfe darunter und die Frage, wer überhaupt in der Liste steht. */
@@ -259,7 +260,8 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
           <Btn kind="primary" onClick={() => setNeu(true)}>Person hinzufügen</Btn>
         </Fussleiste>)}
 
-      <Sheet open={neu} onClose={() => { setNeu(false); setNeuFehler(null); }} titel="Person hinzufügen" width={580}>
+      <Sheet open={neu} onClose={() => { setNeu(false); setNeuFehler(null); }} titel="Person hinzufügen" width={580}
+        onVerwerfen={() => { leeren(); setNeu(false); setNeuFehler(null); }}>
         <div style={{ display: "grid", gap: 15 }}>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 13 }}>
             <Field label="Vorname"><Inp id="neu-person-vorname" value={f.vorname} aria-invalid={neuFehler && !f.vorname ? "true" : undefined} aria-describedby={neuFehler ? "neu-person-fehler" : undefined} onChange={(e) => { setF({ ...f, vorname: e.target.value }); setNeuFehler(null); }} /></Field>

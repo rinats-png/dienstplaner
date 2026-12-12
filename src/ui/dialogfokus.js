@@ -61,6 +61,13 @@ export function verwerfMerker(nurEntwurf = false) {
   };
 }
 
+/* Formularzustand eines Blatts, der außerhalb des Blatts liegt (er überlebt das Schließen): Mit dem dritten Wert setzt
+   „Verwerfen“ ihn auf den Anfang zurück, sonst stehen die Eingaben beim nächsten Öffnen wieder da. */
+export function useEntwurf(anfang) {
+  const [wert, setWert] = useState(anfang);
+  return [wert, setWert, () => setWert(anfang)];
+}
+
 export function useVerwerfSchutz(offen, onClose, erledigt = false, onVerwerfen = null, nurEntwurf = false) {
   const merker = useRef(null);
   if (!merker.current) merker.current = verwerfMerker(nurEntwurf);

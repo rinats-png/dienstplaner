@@ -22,13 +22,21 @@ const zweiter = (d, da) => arbeitsEnde(d, da) !== fenster(d, da)[1];
  * @returns {{ schluessel: string, zellen: string[], text: string }[]}
  */
 export function ruheWarnungen(m, zellen, best) {
-  if (!m || !zellen.length) return [];
+  /* Ohne Dienstart mit zweitem Abschnitt kann keine Warnung entstehen (arbeitsEnde ist dann das Fensterende). */
+  if (!m || !zellen.length || !(m.dienstarten || []).some((da) => da.zweiterAbschnitt)) return [];
   const aufheben = !!(best && best.abwesenheitAufheben);
   const neu = { ...m, abweichungen: { ...(m.abweichungen || {}), ...Object.fromEntries(zellen.map((z) => [zelle(z.pid, z.d), z.wert])) },
     abwesenheiten: (m.abwesenheiten || []).filter((a) => !(aufheben && zellen.some((z) => a.personId === z.pid && a.von <= z.d && a.bis >= z.d))) };
   const schonGemeldet = (pid, d, stufe) => ((best && best.eintraege) || []).some((e) => e && e.personId === pid && e.datum === d
     && (e.befunde || []).some((b) => b.art === "ruhezeit" && b.stufe === stufe));
+  /* Je Person und Tag einmal: „Mehrfach ändern“ fragt dieselben Nachbartage für jede Zelle erneut. */
+  const gemerkt = new Map();
   const dienst = (p, d) => {
+    const k = zelle(p.id, d);
+    if (!gemerkt.has(k)) gemerkt.set(k, dienstRechnen(p, d));
+    return gemerkt.get(k);
+  };
+  const dienstRechnen = (p, d) => {
     if (abwesenheitAm(neu, p.id, d)) return null;
     const id = personTag(neu, p, d).dienstId;
     const da = id && neu.dienstarten.find((x) => x.id === id);

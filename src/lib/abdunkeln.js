@@ -17,7 +17,15 @@ const TOENUNG = 0x22 / 255;
 const mische = (farbe, grund, a) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(farbe.slice(i, i + 2), 16) * a
   + parseInt(grund.slice(i, i + 2), 16) * (1 - a)).toString(16).padStart(2, "0")).join("");
 
+/* Gemerkt: Der Monatsplan fragt je Zelle nach denselben wenigen Farben. Reine Funktion der drei Angaben. */
+const gemerkt = new Map();
 export function abdunkelnBis(farbe, grund, mindest = 4.5) {
+  const k = `${farbe}|${grund}|${mindest}`;
+  let ton = gemerkt.get(k);
+  if (ton === undefined) gemerkt.set(k, (ton = rechne(farbe, grund, mindest)));
+  return ton;
+}
+function rechne(farbe, grund, mindest) {
   if (!HEX6.test(farbe) || !HEX6.test(grund)) return farbe;
   const unten = mische(farbe, grund, TOENUNG);
   if (kontrastVon(farbe, unten) >= mindest) return farbe;

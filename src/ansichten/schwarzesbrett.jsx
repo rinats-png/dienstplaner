@@ -7,6 +7,7 @@ import { heute, fDatum } from "../lib/datum.js";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { Sheet } from "../ui/leisten.jsx";
+import { useEntwurf } from "../ui/dialogfokus.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { addDays } from "../regelwerk.js";
 
@@ -14,7 +15,7 @@ import { addDays } from "../regelwerk.js";
 export function SchwarzesBrett({ sitz, akt }) {
   const m = sitz.mandant;
   const [neu, setNeu] = useState(false);
-  const [f, setF] = useState({ titel: "", text: "", wichtig: false, bis: "" });
+  const [f, setF, leeren] = useEntwurf({ titel: "", text: "", wichtig: false, bis: "" });
   const darfSchreiben = darf(sitz, "staff.edit") || darf(sitz, "org.edit") || darf(sitz, "plan.edit.unit");
   const eintraege = (m.aushang || []).slice().sort((a, b) => (a.wichtig === b.wichtig ? 0 : a.wichtig ? -1 : 1));
 
@@ -58,7 +59,8 @@ export function SchwarzesBrett({ sitz, akt }) {
               </button>)}
           </div></>}
 
-      <Sheet open={neu} onClose={() => setNeu(false)} titel="Aushang verfassen" width={580}>
+      <Sheet open={neu} onClose={() => setNeu(false)} titel="Aushang verfassen" width={580}
+        onVerwerfen={() => { leeren(); setNeu(false); }}>
         <div style={{ display: "grid", gap: 16 }}>
           <Field label="Überschrift"><Inp value={f.titel} onChange={(e) => setF({ ...f, titel: e.target.value })} /></Field>
           <Field label="Text"><textarea className="inp" rows={6} value={f.text}

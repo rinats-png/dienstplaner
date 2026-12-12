@@ -250,7 +250,7 @@ export function ImportDatei({ schnittstelle, onClose, nachUebernahme }) {
   useEffect(() => a.abonnieren(setZ), [a]);
   const schliessen = () => { const r = a.beenden(); if (!r.zu) return; onClose(); if (r.neuLaden && nachUebernahme) nachUebernahme(); };
   return (
-    <Sheet open onClose={schliessen} titel="Personal aus Datei importieren" width={900}>
+    <Sheet open onClose={schliessen} titel="Personal aus Datei importieren" width={900} erledigt={z.schritt === "fertig"}>
       <ImportDateiAnsicht z={z} a={a} onClose={onClose} nachUebernahme={nachUebernahme} />
       <ImportFuss z={z} onSchliessen={schliessen} />
     </Sheet>);
