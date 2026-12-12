@@ -431,9 +431,12 @@ describe("WR-5 M7 (T20): Vier-Augen-Ablauf, jeder Zustandswechsel im Protokoll",
     /* Die Einrichtung vor dem Fall steht auch im Protokoll; gezählt wird die letzte (nach dem Einlösen). */
     const bestaetigt = [...text.matchAll(/· eingerichtet · \d+ Sitzungen beendet/g)].map((x) => x.index).pop() ?? -1;
     expect(bestaetigt, "Bestätigung der neuen Einrichtung fehlt im Protokoll").toBeGreaterThan(-1);
-    /* Reihenfolge der Zustandswechsel entspricht dem Ablauf. */
-    for (let i = 1; i < stellen.length; i++) expect(stellen[i], schritte[i]).toBeGreaterThan(stellen[i - 1]);
-    expect(bestaetigt).toBeGreaterThan(stellen[stellen.length - 1]);
+    /* Reihenfolge der Zustandswechsel entspricht dem Ablauf. Verglichen werden die Zeitstempel der Zeilen, nicht die
+       Textstellen: Das Protokoll liegt in mehreren Ablagen, deren Lesereihenfolge nichts über den Ablauf sagt. */
+    const zeitBei = (index) => [...text.slice(0, index).matchAll(/"zeit":"([^"]+)"/g)].pop()?.[1] ?? "";
+    const zeiten = [...stellen, bestaetigt].map(zeitBei);
+    zeiten.forEach((z) => expect(z).toMatch(/^\d{4}-\d{2}-\d{2}T/));
+    expect(zeiten).toEqual([...zeiten].sort());
 
     /* Keine Geheimnisse: kein Token, kein Geheimnis, keine Codes, kein Zugangscode. */
     expect(text).not.toMatch(/[A-Za-z0-9_-]{43}/);
