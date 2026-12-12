@@ -130,7 +130,7 @@ for (const breite of [null, { width: 1440, height: 900 }]) {
     const warn = page.getByRole("dialog", { name: "Einteilung prüfen" });
     await expect(warn).toBeVisible();
     await expect(warn).toContainText("lässt sich nicht bestätigen");
-    await expect(warn.getByRole("button", { name: "Dennoch fortfahren" })).toBeDisabled();
+    await expect(warn.getByRole("button", { name: "Einteilen" })).toBeDisabled();
     await warn.getByRole("button", { name: "Ändern" }).click();
     await expect(warn).toBeHidden();
     await page.waitForTimeout(1500);                                   // Entprellung des Speicherns abgewartet

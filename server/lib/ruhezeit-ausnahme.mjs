@@ -35,6 +35,9 @@
      durch. Ohne Ausgleich im Plan, über eine Stunde oder ohne Hinterlegung bleibt die Sperre. Eine strengere Vorgabe von
      Tarif oder Betrieb (über 11 h) ersetzt sie nicht: ruhezeitBetrieb wird daneben gemeldet wie ohne Ausnahme. Die Selbstplanung kennt die
      Ausnahme nicht (sperrt weiter), Vorschläge und der Planungsassistent nutzen sie nicht.
+   - Ausgleich entfällt (Entscheidung 12.12.2026): Nimmt eine Einteilung einer früheren Verkürzung ihren Ausgleich
+     (abs2Entfaellt), nennt „ruhezeitAbs2Ausgleich“ beide Tage und verlangt die Bestätigung — keine Sperre; der Server
+     setzt das durch. Erfasste Ist-Zeiten sind nicht betroffen.
    - Planfreigabe (ruhezeit-freigabe.mjs): als Ausnahme gezählt nur „erfuellt“ und „geplant“, getrennt ausgewiesen.
 
    Rein: keine Ablage, keine Uhr außer dem mitgegebenen Tag.
@@ -63,6 +66,8 @@ export const ABS2_VIER_WOCHEN_TAGE = 28;
 export const ABS2_NACHWEIS_MAX = 300;
 /** Befundregel der Einteilung, wenn die Ausnahme greift (bestaetigungen.mjs: Achtung, Bestätigung, keine Sperre). */
 export const ABS2_REGEL = "ruhezeitAbs2";
+/** Befundregel, wenn eine Einteilung den Ausgleich einer anderen Verkürzung nimmt (Achtung, Bestätigung, keine Sperre). */
+export const ABS2_ENTFAELLT_REGEL = "ruhezeitAbs2Ausgleich";
 /** Zustände eines Ausgleichs. */
 export const ABS2_ZUSTAENDE = Object.freeze({ erfuellt: "erfüllt", geplant: "geplant", offen: "offen", versaeumt: "versäumt" });
 
@@ -206,6 +211,42 @@ export function abs2Lage(einstellungen, dienstId, art, tag, heute) {
   if (i < 0) return null;
   const z = abs2Zuordnung(ruhen);
   return abs2Zustand(h, ruhen[i].stunden, tag, z.has(i) ? /** @type {string|null} */ (z.get(i)) : null, heute);
+}
+
+/**
+ * Welche Ausgleiche nimmt die Einteilung am Tag `d`? Vergleich EINER Person: Plan vorher gegen Plan mit dieser
+ * Einteilung. Gemeldet wird eine Verkürzung, die vorher einen Ausgleich hatte und jetzt keinen mehr hat, wenn `d` im
+ * Ruheraum dieses Ausgleichs liegt oder die Einteilung selbst neu verkürzt (dann kann die neue Verkürzung den Ausgleich
+ * an sich ziehen) — so hängt der Verlust nicht an unbeteiligten Einteilungen desselben Speicherns.
+ * @param {any} einstellungen @param {any} p Person
+ * @param {{ dienstId: (t: string) => any, art: (id: any) => any }} vorher
+ * @param {{ dienstId: (t: string) => any, art: (id: any) => any }} nachher
+ * @param {string} d @param {string} heute
+ * @returns {{ verkuerzt: string, ausgleich: string, fristende: string, zustand: "offen"|"versaeumt" }[]}
+ */
+export function abs2Entfaellt(einstellungen, p, vorher, nachher, d, heute) {
+  if (!abs2Hinterlegung(einstellungen).gueltig) return [];
+  const von = addDays(d, -UMGEBUNG_TAGE), bis = addDays(d, UMGEBUNG_TAGE);
+  const alt = abs2Ruhen(vorher.dienstId, vorher.art, von, bis);
+  const zAlt = abs2Zuordnung(alt);
+  if (![...zAlt.values()].some(Boolean)) return [];
+  const neu = abs2Ruhen(nachher.dienstId, nachher.art, von, bis);
+  const zNeu = abs2Zuordnung(neu);
+  const schluessel = (r) => `${r.vorTag}|${r.tag}`;
+  const altVerkuerzt = new Set(alt.filter((r) => istAbs2Verkuerzung(r.stunden)).map(schluessel));
+  const verkuerztSelbst = neu.some((r) => istAbs2Verkuerzung(r.stunden) && (r.tag === d || r.vorTag === d) && !altVerkuerzt.has(schluessel(r)));
+  const aus = [];
+  for (const [i, ausgleich] of zAlt) {
+    const v = alt[i];
+    if (!ausgleich || abs2PersonAusgeschlossen(p, v.tag)) continue;
+    const j = neu.findIndex((r) => schluessel(r) === schluessel(v));
+    if (j < 0 || !zNeu.has(j) || zNeu.get(j)) continue;
+    const ruhe = alt.find((r) => r.tag === ausgleich);
+    if (!verkuerztSelbst && !(ruhe && ruhe.vorTag <= d && d <= ruhe.tag)) continue;
+    const fristende = abs2Fristende(v.tag);
+    aus.push({ verkuerzt: v.tag, ausgleich, fristende, zustand: /** @type {"offen"|"versaeumt"} */ (fristende < heute ? "versaeumt" : "offen") });
+  }
+  return aus;
 }
 
 /** „ (davon: 1 Ausgleich offen, …)“ aus den Zuständen eines Vermerks; leer ohne Angabe (alte Vermerke). Geplant wird nie

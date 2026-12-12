@@ -380,7 +380,7 @@ test.describe.serial("Lokale E2E-Abnahme Hauptfunktionen 1: Personal, Dienstart,
     await karte.getByRole("button", { name: "+ ZX" }).click();
     const warn = page.getByRole("dialog", { name: "Einteilung prüfen" });
     await expect(warn).toBeVisible();
-    await expect(warn.getByRole("button", { name: "Dennoch fortfahren" })).toBeDisabled();
+    await expect(warn.getByRole("button", { name: "Einteilen" })).toBeDisabled();
     await warn.getByRole("button", { name: "Ändern" }).click();
     await page.keyboard.press("Escape");
     await seiteZu(page, v);

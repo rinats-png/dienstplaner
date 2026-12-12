@@ -77,6 +77,7 @@ import { heuteBerlin } from "./zeiterfassung.mjs";
 import { BEFUND_KATALOG, sperrtBefund, befundText, SERVER_REGELN, serverSetztDurch } from "./bestaetigungen.mjs";
 import { REGEL_SPERRE_CODE, REGEL_SPERRE_FEHLER } from "./regelwerk.mjs";
 import { S34A_REGEL, s34aAktiv, s34aFehlt } from "./s34a.mjs";
+import { ABS2_ENTFAELLT_REGEL } from "./ruhezeit-ausnahme.mjs";
 import { einteilungsBefunde, imDienst, mindestOhneFeiertag, einheitAm, einheitDienst, teilzeitDienst, qualGueltig,
   landFuerEinheit, planDienst, schichtmodellWirkungAktiv, schichtmodellWirkungAm, schichtmodellPlanfelder,
   imSchichtdienstAm } from "./fachpruefung.mjs";
@@ -568,7 +569,9 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
   const rA = yield* planrechner(mAlt, personenAlt, zeitUm, weiter);
   const rN = yield* planrechner(mNeu, personenNeu, zeitUm, weiter);
   const kA = { dienstAm: rA.am, alleinOhnePartner: rA.alleinOhnePartner, heute };
-  const kN = { dienstAm: rN.am, alleinOhnePartner: rN.alleinOhnePartner, heute };
+  /* § 5 Abs. 2 ArbZG: Ob eine Einteilung einen Ausgleich nimmt, zeigt nur der Vergleich mit dem bisherigen Plan. */
+  const kN = { dienstAm: rN.am, alleinOhnePartner: rN.alleinOhnePartner, heute,
+    vorher: { dienstAm: (p, d) => { const pA = altNach.get(String(p.id)); return pA ? rA.am(pA, d) : null; }, art: (id) => daAlt.get(String(id)) } };
 
   /* Welche Einteilungen sind zu prüfen? */
   const zellen = new Map();                                                  // "pid|tag" → ausdrücklicher Wert oder undefined
@@ -763,7 +766,8 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
       if (neu.some((b) => !vorher.has(b.regel))) ausgabe.konflikte.push({ personId: p.id, datum: d, dienstId: id });
       return null;
     }
-    for (const b of neu) if (!vorher.has(b.regel)) dazu(pid, d, id, { regel: b.regel, stufe: BEFUND_KATALOG[b.regel].stufe, text: neutralerText(b.regel) });
+    for (const b of neu) if (!vorher.has(b.regel)) dazu(pid, d, id, { regel: b.regel, stufe: BEFUND_KATALOG[b.regel].stufe, text: b.regel === ABS2_ENTFAELLT_REGEL ? b.text   // dort: welcher Ausgleich (nur Tage)
+      : neutralerText(b.regel) + (b.ausgleichFehlt ? ` — ${b.ausgleichFehlt}` : "") });
     /* Review M2: dieselbe Einteilung wie vorher, die Person hat sich (nicht nur im Schutz) geändert. */
     if (pA && String(idA) === String(id) && !gleich(pA, p) && funde.has(`${pid}|${d}`)) funde.get(`${pid}|${d}`).bestehend = true;
     return null;
@@ -865,7 +869,7 @@ function* pruefen(altM, neuM, heute, zaehler, opt, ausgabe = { konflikte: [] }) 
       if (BEFUND_KATALOG[b.regel] && BEFUND_KATALOG[b.regel].schutz) continue;
       if (eid === null || eid === undefined) continue;
       const k = `${b.regel}|${eid}`;
-      const g = gruppen.get(k) || { regel: b.regel, stufe: b.stufe, text: b.text, einheitId: eid, von: f.datum, bis: f.datum, anzahl: 0 };
+      const g = gruppen.get(k) || { regel: b.regel, stufe: b.stufe, text: neutralerText(b.regel), einheitId: eid, von: f.datum, bis: f.datum, anzahl: 0 };
       if (f.datum < g.von) g.von = f.datum;
       if (f.datum > g.bis) g.bis = f.datum;
       g.anzahl++;
