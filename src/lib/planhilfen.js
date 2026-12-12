@@ -119,7 +119,9 @@ export function folgenPruefen(m, person, datum, dienstId) {
      Bewertbares und die Wochenstundengrenze. Kein Befund doppelt. */
   const bef = hindernisBefunde(m, person, datum, da);
   const hind = bef.filter((b) => stufeRang(b.stufe) >= 2).map((b) => b.text);
-  const hinweise = bef.filter((b) => b.stufe === "hinweis").map((b) => ({ art: "warn", text: b.text }));
+  /* Die Nachbartage nennt die Schleife unten selbst (ab dem zweiten Abschnitt): kein doppelter Ruhezeit-Hinweis. */
+  const hinweise = bef.filter((b) => b.stufe === "hinweis"
+    && !(b.regel === "ruhezeitGeteilt" && (b.tag === addDays(datum, -1) || b.tag === addDays(datum, 1)))).map((b) => ({ art: "warn", text: b.text }));
   const grenze = stundengrenzeHinweis(person, da, datum, () => wochenStundenGeplant(m, person, datum));
   if (grenze) hinweise.push({ art: "warn", text: grenze.text });
   const map = Object.fromEntries(m.dienstarten.map((x) => [x.id, x]));

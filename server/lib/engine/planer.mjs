@@ -89,7 +89,7 @@ import { lueckenUrsache, budgetNeu } from "./luckenursache.mjs";
 import { neuesVorgabenBudget, vorgabenPlanFortschreiben } from "../vorgabenwirkung.mjs";
 import { VORGABEN_WIRKUNG_GRENZE } from "../vorgaben.mjs";
 import { besetzung, personTag, kontoPrognose } from "./plan.mjs";
-import { ersatzVorschlaege, hindernisBefunde, nachtJahr, stufeRang, verdraengt, folgeVorwaerts, planbefundeNeu, planbefundAufwandHoechst, PLANBEFUND_GRENZE } from "./einsatz.mjs";
+import { ersatzVorschlaege, hindernisBefunde, nachtJahr, stufeRang, verdraengt, folgeVorwaerts, planbefundeNeu, planbefundAufwandHoechst, PLANBEFUND_GRENZE, hindertVorschlag } from "./einsatz.mjs";
 import { verteilungAufwand, verteilungVorbereiten, verteilungBewerten, nachtZaehlen, nachtAm } from "./verteilung.mjs";
 import { wunschAufwand, wunschVorbereiten, wunschBewerten, wunschPerson } from "./wunsch.mjs";
 import { aktiveVorgaben } from "../vorgaben.mjs";
@@ -324,7 +324,7 @@ export function planeVorschlag(m, ym, opt = {}) {
   const VERSUCHE = 3;
   /* `lst`: Anmeldung der Vorwärtsprüfung im Aufrufbudget (reicht es nicht: nicht einsetzbar). */
   const einsetzbar = (stand, p, d, da, jeP, lst, lstP) => (jeP[p.id] || 0) < maxProPerson && !anheftungSperrt(anh, p.id, d) && !personTag(stand, p, d).dienstId
-    && !hindernisBefunde(stand, p, d, da, pruefOpt).some((b) => stufeRang(b.stufe) >= 2)
+    && !hindernisBefunde(stand, p, d, da, pruefOpt).some(hindertVorschlag)
     && vorwaerts(stand, p, d, da, lst, undefined, lstP) === null;
 
   /* ---------- 2. Aufbauen ---------- */

@@ -97,8 +97,9 @@ export function ersatzKandidaten(m, d, dienstId, opt) {
   for (const k of ersatzVorschlaege(m, d, dienstId, undefined, { vorgabenBudget, nachtraege })) {
     /* Die Einsatzprüfung sieht bei geteilten Nachbardiensten nur den ersten Abschnitt: Wer dadurch nur scheinbar genug Ruhe hat,
        ist hier kein direkter Vorschlag, sondern Near-Miss (nur Vorschlag — nichts sperrt, nichts ändert sich). */
-    const zuKurz = k.moeglich && (ruheZuNachbarn(m, k.person, d, da).kuerzeste ?? grenzeMin) < grenzeMin;
-    if (k.moeglich && !zuKurz) { aus.direkt.push({ personId: String(k.person.id), punkte: k.punkte }); continue; }
+    const sonstFrei = k.moeglich || (k.ruheGeteilt === true && k.hindernisse.length === 1);
+    const zuKurz = sonstFrei && (ruheZuNachbarn(m, k.person, d, da).kuerzeste ?? grenzeMin) < grenzeMin;
+    if (sonstFrei && !zuKurz) { aus.direkt.push({ personId: String(k.person.id), punkte: k.punkte }); continue; }
     const ernst = zuKurz
       ? [{ regel: ruheZuNachbarn(m, k.person, d, da).kuerzeste < RUHEZEIT_GESETZ * 60 ? "ruhezeitGesetz" : "ruhezeitBetrieb" }]
       : hindernisBefunde(m, k.person, d, da, { vorgabenBudget, nachtraege }).filter((b) => stufeRang(b.stufe) >= 2);
