@@ -6,7 +6,7 @@ import { heute } from "../../lib/datum.js";
 import * as SP from "../../speicher.js";
 
 export function aktionenBranchen(k) {
-  const { mUpd, sitz, serverstandNachladen } = k;
+  const { mUpd, melde, sitz, serverstandNachladen } = k;
   return {
       /* --- Wachbuch (WB-1): eigener Schreibweg POST /api/wachbuch ---
          Nicht über den lokalen Stand und das gewöhnliche Speichern: Der Server setzt Verfasser und Erfassungszeit. Danach wird der
@@ -27,7 +27,7 @@ export function aktionenBranchen(k) {
         const neu = { ...alt, minuten: { ...(alt.minuten || {}) } };
         const roh = String(wert).trim();
         const zahl = roh === "" ? null : Number(roh);
-        if (roh !== "" && (!Number.isFinite(zahl) || zahl < 0)) return m;
+        if (roh !== "" && (!Number.isFinite(zahl) || zahl < 0)) { melde("Nicht gespeichert: Bitte eine Zahl ab 0 eingeben."); return m; }
         if (feld === "patienten") {
           if (roh === "") delete neu.patienten; else neu.patienten = Math.round(zahl * 10) / 10;
         } else if (roh === "") delete neu.minuten[feld];
@@ -92,7 +92,7 @@ export function aktionenBranchen(k) {
         if (roh === "") delete b[k];
         else {
           const n = Number(roh);
-          if (!Number.isFinite(n) || n < 0) return m;
+          if (!Number.isFinite(n) || n < 0) { melde("Nicht gespeichert: Bitte eine Zahl ab 0 eingeben."); return m; }
           b[k] = { patienten: Math.round(n) };
         }
         return { ...m, belegung: b };

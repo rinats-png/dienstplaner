@@ -2462,8 +2462,9 @@ export async function kalenderUmstellung() {
 }
 
 export async function kalenderLoeschen(geheim) {
-  await fetch("/kalender/loeschen", { method: "POST", headers: kopf(),
+  const a = await fetch("/kalender/loeschen", { method: "POST", headers: kopf(),
     body: JSON.stringify({ geheim }) });
+  if (!a.ok) throw new Error("Der Kalender konnte nicht abgeschaltet werden.");
 }
 
 /** Auswertung für den Betriebsrat (WP-27): { status: "fertig", auswertung } oder { status: "berechnet", retryNachMs }. */

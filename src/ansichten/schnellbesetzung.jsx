@@ -117,7 +117,7 @@ export function Schnellbesetzung({ sitz, datum, dienstId, akt, onClose }) {
           <Btn kind="primary" onClick={() => versenden("whatsapp")}>Über WhatsApp</Btn>
           <Btn onClick={() => versenden("sms")}>Als SMS</Btn>
           <Btn onClick={() => versenden("mail")}>Per E-Mail</Btn>
-          <Btn kind="quiet" onClick={() => { try { navigator.clipboard.writeText(nachricht); akt.melden("Text kopiert."); }
+          <Btn kind="quiet" onClick={async () => { try { await navigator.clipboard.writeText(nachricht); akt.melden("Text kopiert."); }
             catch (e) { setText(nachricht); } }}>Text kopieren</Btn>
         </div>
         <div style={{ fontSize: 12, color: C.dimmer, marginTop: 12, lineHeight: 1.5 }}>
