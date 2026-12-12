@@ -7,7 +7,8 @@
    Rechte prüft hier nichts.
    ========================================================================== */
 import { imDienst, imDienstZeitraum } from "../../server/lib/fachpruefung.mjs";
-import { personTag, abwesenheitAm, abwesenheitTagAufheben } from "./fachlogik.js";
+import { personTag, abwesenheitAm, abwesenheitTagAufheben, besetzung, abwArt } from "./fachlogik.js";
+import { abgeschlosseneMonate, monatText } from "../../server/lib/monatsabschluss.mjs";
 import { vorGestern } from "./abwesenheit-einteilungen.js";
 import { fKurz } from "./datum.js";
 
@@ -72,4 +73,50 @@ export function genehmigungVeraltet(m, a) {
     : "Für dieses Gesuch steht noch kein Tauschpartner fest — bitte in der Tauschbörse zuteilen.";
   const p = person(m, a.personId);
   return p && imDienstZeitraum(p, a.von, a.bis) ? null : `${wer(p)} ist in diesem Zeitraum nicht beschäftigt. Nichts geändert.`;
+}
+
+/* --------------------------------------------------------------------------
+   Hinweise statt Sperre: bleibt erlaubt, aber nur bewusst bestätigt.
+   -------------------------------------------------------------------------- */
+
+/** Zuschlag, obwohl der festgelegte Bedarf inzwischen anderweitig gedeckt ist. */
+export function vergabeHinweis(m, asId) {
+  const a = (m.ausschreibungen || []).find((x) => x.id === asId);
+  const b = a && besetzung(m, a.datum)[a.dienstId];
+  if (!b || b.bedarfOffen || !(b.soll > 0) || b.anzahl < b.soll) return null;
+  return `${b.da.name} am ${fKurz(a.datum)} ist bereits besetzt (${b.anzahl} von ${b.soll}).`
+    + `${b.qualFehlt ? " Eine geforderte Qualifikation fehlt noch." : ""} Trotzdem zusätzlich einteilen?`;
+}
+
+/** Genehmigen über einer bestehenden Abwesenheit oder in einem abgeschlossenen Monat. `x`: { personId, art, von, bis }. */
+export function abwesenheitHinweis(m, x) {
+  const saetze = [];
+  /* Krank über Urlaub ist der Regelfall (§ 9 BUrlG) — nur krank über krank ist doppelt. */
+  const schon = (m.abwesenheiten || []).filter((y) => y.personId === x.personId && y.von <= x.bis && y.bis >= x.von
+    && (x.art !== "krank" || y.art === "krank"));
+  if (schon.length) saetze.push(`${wer(person(m, x.personId))} ist in diesem Zeitraum schon abwesend: `
+    + `${schon.map((y) => `${abwArt(y.art).label} ${fKurz(y.von)} bis ${fKurz(y.bis)}`).join(", ")}. Beide Einträge blieben nebeneinander bestehen.`);
+  const zu = abgeschlosseneMonate(m).filter((mon) => mon >= x.von.slice(0, 7) && mon <= x.bis.slice(0, 7));
+  if (zu.length) saetze.push(`Abgeschlossen ist ${zu.map(monatText).join(", ")}: `
+    + "Stundenkonto und Lohnausgabe dort ändern sich dadurch nicht.");
+  return saetze.length ? `${saetze.join("\n\n")}\n\nTrotzdem genehmigen?` : null;
+}
+
+/** Bewusste Bestätigung. Ohne Fenster gibt es keine — dann bleibt alles, wie es ist. */
+export const bewusstBestaetigt = (text) => typeof window !== "undefined" && window.confirm(text);
+
+/** Der Betrieb, wie er gerade im Zustand steht. */
+export const betriebJetzt = (k) => {
+  const s = k.ref && k.ref.current;
+  return (s && (s.mandanten || []).find((x) => x.id === s.session.mandantId)) || (k.sitz && k.sitz.mandant) || null;
+};
+
+/** Urlaubswunsch zusagen: erst den Hinweis bestätigen (außerhalb der Zustandsänderung). false = nichts tun. */
+export function wunschBestaetigt(k, id, ja) {
+  const m = ja && betriebJetzt(k);
+  const w = m && m.urlaubsrunde && m.urlaubsrunde.wuensche.find((x) => x.id === id);
+  const hinweis = w && w.status === "offen" && abwesenheitHinweis(m, { ...w, art: "urlaub" });
+  if (!hinweis || bewusstBestaetigt(hinweis)) return true;
+  k.melde("Nicht zugesagt, der Wunsch bleibt offen.");
+  return false;
 }

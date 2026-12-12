@@ -10,7 +10,7 @@ import { aushangHtml } from "../../lib/aushang.js";
 import { stufeRang } from "../../warnstufen.js";
 import { sofortOderKlassisch } from "../../lib/sofortweg.js";
 import * as SP from "../../speicher.js";
-import { zuteilungVeraltet } from "../../lib/veraltet.js";
+import { zuteilungVeraltet, wunschBestaetigt } from "../../lib/veraltet.js";
 import { imDienstZeitraum } from "../../../server/lib/fachpruefung.mjs";
 
 export function aktionenAssistenz(k) {
@@ -188,7 +188,7 @@ export function aktionenAssistenz(k) {
           prio: w.prio, status: "offen", erstellt: new Date().toISOString() }] } }), "Urlaubswunsch eingetragen"),
       wunschLoeschen: (id) => mUpd((m) => ({ ...m, urlaubsrunde: { ...m.urlaubsrunde,
         wuensche: m.urlaubsrunde.wuensche.filter((x) => x.id !== id) } }), null),
-      wunschEntscheiden: (id, ja) => mUpd((m) => {
+      wunschEntscheiden: (id, ja) => wunschBestaetigt(k, id, ja) && mUpd((m) => {
         const w = m.urlaubsrunde.wuensche.find((x) => x.id === id);
         if (!w || w.status !== "offen") { melde("Der Wunsch ist inzwischen entschieden oder zurückgezogen. Nichts geändert."); return m; }
         const p = m.personen.find((x) => x.id === w.personId);
