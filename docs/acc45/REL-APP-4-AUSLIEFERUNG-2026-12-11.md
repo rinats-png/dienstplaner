@@ -399,3 +399,14 @@ Inhalt: Personalakte fragt nach sofort gespeicherten Änderungen nicht mehr „E
 
 Sicherung vor dem Wechsel: Snapshot `3542e250…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
 Inhalt: Betreiberansichten melden bei verlorener oder leerer Antwort keinen falschen Erfolg; „Abbrechen“ löst keine Aktion mehr aus; keine Doppellöschung.
+
+## REL-APP-4ai – Auslieferung 12.12.2026 13:32 UTC
+| Feld | Wert |
+|---|---|
+| Commit | `0a2f3777f783a1606a1c38acae7ac7b2f66e6a22` |
+| Image-ID (Digest) | `sha256:9568b483cdf2f87151def439227402b8252f3f6edb80006f7299f67864066bfe` |
+| Skript sha256 | `21c8fa6decffb090148e265468e505d38e1a441464a19027a3d36c1e2303d1ff` |
+| Rückweg | `centric-dp:9270d56c` (`sha256:0a178f2a…`), Rückwegsatz `.vor-20261212T133137Z` |
+
+Sicherung vor dem Wechsel: Snapshot `33c08aca…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401. Vorab: betroffene Vitest-Dateien in drei Teilen (16.550 grün, 6 v4-Stiltabellen rot, mit dem Handbuch-Commit behoben und nachgeprüft: 148 Dateien, 4125 Tests grün).
+Inhalt: Ruhezeit beim geteilten Dienst ab dem letzten Abschnitt (Warnung, Hinweis bei Freigabe, Hinterlegung § 5 Abs. 2 mit Maske); eigener Leitungszugang bewusst sperrbar (nach der Umstellung muss sich die zweite Leitung einmal neu anmelden); Korrektur „Verwerfen + Neubeginn“; keine Mitteilungen zu nicht freigegebenen Monaten; Rückfrage „Eingaben verwerfen?“ korrigiert, auch bei Einwilligungen; Betrieb anlegen und Zugänge erzeugen wiederholungssicher; schnellere Planansichten; Handbuch und Hilfe nachgeführt.
