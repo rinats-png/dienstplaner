@@ -2866,9 +2866,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
           /* Entwurfsmodell (P18, Review M-1): weder Marke noch Versionen, Entwürfe oder Entwurfszellen. */
           /* Preisversion (W14 M-2): ein neuer Vertrag hat die aktuelle Version, keine Wechsel — nie, was der Client schickt. */
           /* § 34a GewO: auch ein über die Betreiberkonsole neu angelegter Sicherheitsbetrieb prüft von Anfang an. */
-          const mit34a = s34aBranche(neuerBetrieb.branche)
-            ? s34aEinrichten(neuerBetrieb, { seit: betriebstagHeute(), von: "anlage" }) : neuerBetrieb;
-          return paketeGeprueft(preisfelderNeu(lohnfreigabeVerwerfen(entwurfsmodellVerwerfen(kiSteuerungVerwerfen(mit34a)))), null);
+          const geprueft = paketeGeprueft(preisfelderNeu(lohnfreigabeVerwerfen(entwurfsmodellVerwerfen(kiSteuerungVerwerfen(neuerBetrieb)))), null);
+          return s34aBranche(geprueft.branche) ? s34aEinrichten(geprueft, { seit: betriebstagHeute(), von: "anlage" }) : geprueft;
         }
         const zusammen = { ...alt };
         for (const feld of KAUFMAENNISCHE_FELDER) {

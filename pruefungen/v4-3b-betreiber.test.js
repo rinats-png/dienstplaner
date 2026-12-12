@@ -165,6 +165,14 @@ const NACHTRAG_PREISQUELLE = {
 
 /* Nachtrag Preisquelle in der Mandantenanlage (P-1, P-6): Tarifliste aus der Preisquelle statt db.tarife, Testbetrieb
    höchstens 30 Tage. Einzelersetzungen, rückwärts angewandt (wie NACHTRAG_PILOT). */
+/* § 34a GewO (12.12.2026): nur der Hinweistext zu den Nachweisen in Sicherheitsbetrieben. */
+const NACHTRAG_S34A = {
+  datei: "src/ansichten/mandantanlegen.jsx",
+  stellen: [
+    ["              Ein Nachweis mit Ablauf warnt nicht von selbst. Sicherheitsbetriebe prüfen die Nachweise nach\n              § 34a GewO von Anfang an verbindlich für Bewachungsaufgaben; verwaltende und andere nicht bewachende\n              Dienstarten ordnet die Leitung unter Nachweise entsprechend ein.\n",
+      "              Ein Nachweis mit Ablauf warnt nicht von selbst. Wer eine Qualifikation als\n              verbindlich führen will — etwa die Sachkunde nach § 34a GewO für die\n              Tätigkeiten, die sie verlangen —, setzt das unter Qualifikationen. CENTRIC\n              sperrt dann nicht, sondern warnt bei jedem Einsatz ohne sie.\n"],
+  ],
+};
 const NACHTRAG_ANLEGEN = {
   datei: "src/ansichten/mandantanlegen.jsx",
   stellen: [
@@ -341,7 +349,7 @@ function rueckgerechnet(datei) {
   if (datei === FARBE.datei) t = t.replace(FARBE.nachher, FARBE.vorher);
   if (datei === NACHTRAG_PILOT.datei)
     for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
-  for (const n of [NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72]) if (datei === n.datei)
+  for (const n of [NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72]) if (datei === n.datei)
     for (const [neu, alt] of n.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   t = ohneW215(datei, t);   // W215: zuerst zurück, danach greifen die älteren Nachträge wie bisher
   return { text: t, ersetzt: i };
