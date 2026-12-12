@@ -148,7 +148,7 @@ export function Lohnausgabe({ sitz, ym, akt }) {
         </Card>)}
 
       <Card style={{ marginTop: 18 }}>
-        <CardHead right={<div style={{ display: "flex", gap: 9 }}>
+        <CardHead right={<div style={{ display: "flex", flexWrap: "wrap", gap: 9 }}>
           <Btn size="sm" onClick={() => akt.exportLohnBlatt(ym)}>Blatt zum Gegenlesen</Btn>
           {unvollendet && <Btn size="sm" onClick={() => akt.exportDATEV(ym, { mitPlan: true })}>Vorläufig mit Planzeiten ausgeben</Btn>}
           <Btn size="sm" kind="primary" onClick={() => akt.exportDATEV(ym)}>{unvollendet ? "Zwischenstand als CSV" : "Als CSV ausgeben"}</Btn>

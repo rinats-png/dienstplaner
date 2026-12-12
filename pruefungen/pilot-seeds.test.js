@@ -397,6 +397,14 @@ const WIRT = "127.0.0.1:3000";
 let wurzel, laden, daten, kontoSchreiben, ablageSchluessel, B, nr = 0;
 const STAGING = { CENTRIC_BASIS: "https://staging.example.org" };
 const env = (extra = {}) => ({ CENTRIC_DATEN: wurzel, ...STAGING, ...extra });
+/* Der Zufallsanteil von mkdtemp kann selbst "prd" oder "live" enthalten; der Schutz hält den Ordner dann zu Recht für Produktion. */
+const wegwerfOrdner = async (praefix) => {
+  for (;;) {
+    const d = await mkdtemp(path.join(tmpdir(), praefix));
+    if (!/(prod|prd|live|kunde|customer)/i.test(d)) return d;
+    await rm(d, { recursive: true, force: true });
+  }
+};
 const sortiert = (x) => (Array.isArray(x) ? x.map(sortiert) : x && typeof x === "object" ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, sortiert(x[k])])) : x);
 const kern = (m) => sha(sortiert([m.id, m.name, m.personen, m.abweichungen, m.abwesenheiten, m.objekte || null, m.postenPlan || null, m.dienstarten, m.einheiten, m.freigaben]));
 const raeumen = async () => {
@@ -420,7 +428,7 @@ const anfrage = async (pfad, { methode = "POST", rumpf, token } = {}) => {
 };
 
 beforeAll(async () => {
-  wurzel = await mkdtemp(path.join(tmpdir(), "centric-pilot-seeds-"));
+  wurzel = await wegwerfOrdner("centric-pilot-seeds-");
   await writeFile(path.join(wurzel, W.TESTUMGEBUNG_MARKE), "test\n");
   process.env.CENTRIC_DATEN = wurzel; process.env.CENTRIC_ABLAGE = "dateien";
   process.env.CENTRIC_PFEFFER = "pfeffer-nur-zum-pruefen-0123456789";
@@ -474,7 +482,7 @@ describe("S5 Schutz des Laders", () => {
     for (const u of ["staging", "TEST", "ci", "lokal", ""]) expect(W.zielPruefen(env({ CENTRIC_UMGEBUNG: u })).ok, u).toBe(true);
     nein({ ...STAGING }, /CENTRIC_DATEN fehlt/);
     nein(env({ CENTRIC_DATEN: path.join(wurzel, "gibtesnicht") }), /existiert nicht/);
-    const ohneMarke = await mkdtemp(path.join(tmpdir(), "centric-pilot-ohne-"));
+    const ohneMarke = await wegwerfOrdner("centric-pilot-ohne-");
     try { nein(env({ CENTRIC_DATEN: ohneMarke }), /Markendatei/); } finally { await rm(ohneMarke, { recursive: true, force: true }); }
     for (const seg of ["prod", "production", "live", "centric-prod", "produktiv", "Live-Daten", "PROD~1", "kunde-a"]) {
       const d = path.join(wurzel, "unter", seg, "data"); await mkdir(d, { recursive: true }); await writeFile(path.join(d, W.TESTUMGEBUNG_MARKE), "x");
@@ -500,7 +508,7 @@ describe("S5 Schutz des Laders", () => {
     expect(r2.code).toBe(3);
   });
   it("Ablage und geprüfter Ordner müssen derselbe sein", async () => {
-    const anders = await mkdtemp(path.join(tmpdir(), "centric-pilot-anders-")); await writeFile(path.join(anders, W.TESTUMGEBUNG_MARKE), "x");
+    const anders = await wegwerfOrdner("centric-pilot-anders-"); await writeFile(path.join(anders, W.TESTUMGEBUNG_MARKE), "x");
     try { const r = await W.ausfuehren(["--ja"], env({ CENTRIC_DATEN: anders })); expect(r.code).toBe(3); expect(r.text).toMatch(/nicht derselbe/); }
     finally { await rm(anders, { recursive: true, force: true }); }
     expect(await raumLeer("pilot-seed-p")).toBe(true);
@@ -670,7 +678,7 @@ describe("S6 Mutation: ohne Schutz würden die Schutzprüfungen rot", () => {
     await writeFile(datei, q);
     return import(pathToFileURL(datei).href);
   };
-  beforeAll(async () => { verz = await mkdtemp(path.join(tmpdir(), "centric-pilot-mutant-")); });
+  beforeAll(async () => { verz = await wegwerfOrdner("centric-pilot-mutant-"); });
   afterAll(async () => { await rm(verz, { recursive: true, force: true }); });
 
   /* Die Schutzprüfungen als Funktion, die gegen jedes Modul laufen kann: wahr = der Schutz hält. */
@@ -701,7 +709,7 @@ describe("S6 Mutation: ohne Schutz würden die Schutzprüfungen rot", () => {
   }, 60000);
   it("Mutant ohne Markendatei-Pflicht: Ziel ohne Kennzeichnung wird akzeptiert -> Ziel-Prüfung rot", async () => {
     const M = await mutant([["gruende.push(`Im Datenordner fehlt die Markendatei", "void (`Im Datenordner fehlt die Markendatei"]]);
-    const ohne = await mkdtemp(path.join(tmpdir(), "centric-pilot-ohnemarke-"));
+    const ohne = await wegwerfOrdner("centric-pilot-ohnemarke-");
     try { expect(M.zielPruefen({ CENTRIC_DATEN: ohne, ...STAGING }).ok).toBe(true); expect(W.zielPruefen({ CENTRIC_DATEN: ohne, ...STAGING }).ok).toBe(false); }
     finally { await rm(ohne, { recursive: true, force: true }); }
   });
