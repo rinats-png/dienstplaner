@@ -221,6 +221,30 @@ export function stempelWiderspruch(altM, neuM, o = {}) {
   return synchron(stempelWiderspruchSchritte(altM, neuM, o));
 }
 
+/**
+ * WP-15: Ein Tag mit Selbstauskunft darf in der Übermittlung nicht ganz fehlen — sonst verschwände der Antrag ohne
+ * Entscheidung. Regel wie beim gestempelten Tag: nur wer alles sieht und den Monat unverändert kennt; verfallene Tage
+ * ausgenommen. Eigene Funktion, weil stempelWiderspruch gegen die Referenz von WP-48.6 verglichen wird.
+ * @param {any} altM @param {any} neuM
+ * @param {{heute?: string, vollSicht?: boolean, unveraendert?: Set<string>}} [o]
+ * @returns {Generator<undefined, null | {grund: string, schluessel: string}, any>}
+ */
+export function* antragTagFehltSchritte(altM, neuM, o = {}) {
+  if (!o.vollSicht || !o.unveraendert || !objekt(altM) || !objekt(altM.erfassung) || !objekt(neuM)) return null;
+  const n = neuM.erfassung;
+  if (n === undefined || n === altM.erfassung) return null;
+  const frist = o.heute ? loeschStichtag(altM, o.heute) : null;
+  const ks = Object.keys(altM.erfassung);
+  for (let i = 0; i < ks.length; i++) {
+    if ((i & MASKE) === MASKE) yield;
+    const k = ks[i], a = altM.erfassung[k], tag = tagVon(k);
+    if (!objekt(a) || a.selbstauskunft === undefined || !tag || (objekt(n) && k in n)) continue;
+    if ((frist && tag < frist) || !o.unveraendert.has(`${altM.id}::${tag.slice(0, 7)}`)) continue;
+    return { grund: "Selbstauskünfte (Anträge auf Ist-Zeit) lassen sich nicht über das Speichern entfernen.", schluessel: k };
+  }
+  return null;
+}
+
 /** Dieselbe Prüfung als Schritte (W131): für inHaeppchen (lib/nachgeben.mjs). */
 export function* stempelWiderspruchSchritte(altM, neuM, o = {}) {
   if (!objekt(neuM)) return null;

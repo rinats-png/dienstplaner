@@ -14,6 +14,7 @@
 
 import { brutto, bruttoAm, dauerAm, pausePflicht, pausenAnwesenheit, pausenLuecke, ruhezeitStunden, ruhezeitLage, HOECHST_TAG } from "./regelwerk.mjs";
 import { alterAm, zweiterAbschnittLage } from "./schutzpruefung.mjs";
+import { dienstAm } from "./fachpruefung.mjs";
 
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const UHR = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -134,8 +135,15 @@ export function regelHinweise(m, personId, datum, ist) {
   const noetigRuhe = ruheLage.stunden;
   const ruheHinweis = ruheLage.hinweis ? ` ${ruheLage.hinweis}.` : "";
   const nachbar = (t) => {
-    const e = erf[`${personId}|${t}`];
-    if (!(objekt(e) && e.bestaetigt === true && UHR.test(String(e.start)) && UHR.test(String(e.ende)))) return null;
+    let e = erf[`${personId}|${t}`];
+    if (!(objekt(e) && e.bestaetigt === true)) return null;
+    /* „Wie geplant“ bestätigt (Beginn und Ende leer) ist die Planzeit, samt zweitem Abschnitt — wie in istdaten.mjs. */
+    if (!e.start && !e.ende && p) {
+      const id = dienstAm(m, p, t);
+      const da = id ? (m.dienstarten || []).find((x) => x && String(x.id) === String(id)) : null;
+      if (da) e = da;
+    }
+    if (!(UHR.test(String(e.start)) && UHR.test(String(e.ende)))) return null;
     /* Mit zweitem Abschnitt (W56, Review Nr. 2): ruhezeitStunden rechnet ab dessen Ende. */
     return objekt(e.zweiterAbschnitt) ? { start: e.start, ende: e.ende, zweiterAbschnitt: { start: e.zweiterAbschnitt.start, ende: e.zweiterAbschnitt.ende } }
       : { start: e.start, ende: e.ende };
