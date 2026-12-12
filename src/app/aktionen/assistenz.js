@@ -10,6 +10,7 @@ import { aushangHtml } from "../../lib/aushang.js";
 import { stufeRang } from "../../warnstufen.js";
 import { sofortOderKlassisch } from "../../lib/sofortweg.js";
 import * as SP from "../../speicher.js";
+import { behalten } from "../../lib/mitteilungsliste.js";
 
 export function aktionenAssistenz(k) {
   const { mUpd, melde, ref, setAssist, setAusgabe, setAusgl, setEskal, setSchnell, setWarnung, setWizard, sitz, wer } = k;
@@ -70,7 +71,7 @@ export function aktionenAssistenz(k) {
           nachrichten: [
             baueMitteilung(m, a.personId, "antragEntschieden", `Tausch am ${fKurz(a.von)} bestätigt`, `Getauscht mit ${namen(interessentId)}.`, "meine"),
             baueMitteilung(m, interessentId, "planGeaendert", `Tausch am ${fKurz(a.von)} bestätigt`, `Du übernimmst den Dienst von ${namen(a.personId)}.`, "meine"),
-            ...(m.nachrichten || [])].slice(0, 400) };
+            ...(m.nachrichten || [])].filter(behalten) };
       }, "Tausch zugeteilt")),
 
       /* --- Einrichtungsassistent --- */
@@ -118,7 +119,7 @@ export function aktionenAssistenz(k) {
         melde(`${neue.length} Einteilungen übernommen.`);
         return { ...m, abweichungen: erg.abweichungen,
           aenderungen: [...aend, ...(m.aenderungen || [])].slice(0, 800),
-          nachrichten: [...nachr, ...(m.nachrichten || [])].slice(0, 400) };
+          nachrichten: [...nachr, ...(m.nachrichten || [])].filter(behalten) };
       }, "Planungsvorschlag übernommen"),
 
       /* --- Warnen statt sperren (E-19) ---
@@ -149,7 +150,7 @@ export function aktionenAssistenz(k) {
         const anf = ids.map((pid) => ({ id: uid("r"), personId: pid, typ: "einsatz", status: "offen",
           erstellt: jetzt, antwort: "", von: d, bis: d, dienstId, text: "Einsatzanfrage der Planung" }));
         melde(`Anfrage an ${ids.length} Personen versandt.`);
-        return { ...m, anfragen: [...anf, ...m.anfragen], nachrichten: [...nachr, ...(m.nachrichten || [])].slice(0, 400) };
+        return { ...m, anfragen: [...anf, ...m.anfragen], nachrichten: [...nachr, ...(m.nachrichten || [])].filter(behalten) };
       }, "Einsatzanfrage versandt"),
       dokumentiereUnterschreitung: (d, dienstId, grund) => mUpd((m) => {
         melde("Unterschreitung dokumentiert.");
@@ -192,7 +193,7 @@ export function aktionenAssistenz(k) {
             : [...new Set([...(m.urlaubsrunde.vorjahrZurueck || []), w.personId])] },
           nachrichten: [baueMitteilung(m, w.personId, "antragEntschieden", `Urlaubswunsch ${ja ? "zugesagt" : "abgesagt"}`,
             `${fDatum(w.von)} bis ${fDatum(w.bis)}${ja ? "" : " · du hast bei der nächsten Runde Vorrang"}`, "antraege"),
-            ...(m.nachrichten || [])].slice(0, 400) };
+            ...(m.nachrichten || [])].filter(behalten) };
         if (ja) next = { ...next, abwesenheiten: [...next.abwesenheiten,
           { id: uid("a"), personId: w.personId, art: "urlaub", von: w.von, bis: w.bis, notiz: "aus der Jahresrunde" }] };
         melde(ja ? `Zugesagt und eingetragen: ${p.nachname}.` : `Abgesagt — ${p.nachname} erhält Vorrang bei der nächsten Runde.`);

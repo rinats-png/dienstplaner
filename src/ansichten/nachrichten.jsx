@@ -3,6 +3,8 @@ import { Sheet } from "../ui/leisten.jsx";
 import { Leer, Btn } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
+import { meineMitteilungen } from "../lib/mitteilungsliste.js";
+import { mitteilungsSprung } from "../verknuepfung.js";
 
 /** E-13: Hinweis am Knopf „Verwerfen“ — wörtlich wie VERWERFEN_HINWEIS in server/lib/plan-vorlaeufig.mjs. */
 export const VERWERFEN_HINWEIS = "Mitteilung verwerfen – die Planänderung selbst bleibt, bitte ggf. im Plan korrigieren.";
@@ -28,7 +30,7 @@ export function bestaetigungsInhalt(n, m) {
 /* ============================== NACHRICHTEN ============================== */
 export function Nachrichten({ sitz, akt, onClose }) {
   const m = sitz.mandant;
-  const meine = (m.nachrichten || []).filter((n) => n.personId === sitz.person.id);
+  const meine = meineMitteilungen(m, sitz.person.id);
   return (
     <Sheet open onClose={onClose} titel="Mitteilungen" width={600}>
       {meine.length === 0
@@ -44,6 +46,14 @@ export function Nachrichten({ sitz, akt, onClose }) {
                 <span style={{ fontSize: 11.5, color: C.dimmer, whiteSpace: "nowrap", ...NUM }}>{n.zeit}</span>
               </div>
               <div style={{ fontSize: 13, color: C.dim, marginTop: 5, lineHeight: 1.45 }}>{n.text}</div>
+              {(() => {
+                const s = akt.mitteilungAnsehen && mitteilungsSprung(sitz, n);
+                /* „start“: nur ein Telefonreiter, keine Ansicht am Rechner. */
+                return s && s.id !== "start" ? (
+                  <div style={{ marginTop: 8 }}>
+                    <Btn size="sm" kind="quiet" aria-label={`Ansehen: ${n.titel}`} onClick={() => { onClose(); akt.mitteilungAnsehen(s.id); }}>Ansehen</Btn>
+                  </div>) : null;
+              })()}
               {aufgabeOffen(n, m) && (() => {
                 const v = bestaetigungsInhalt(n, m);
                 return (

@@ -19,6 +19,7 @@ import { fKurz } from "./datum.js";
 import { uid } from "./format.js";
 import { REGELSTAND } from "../regelwerk.js";
 import * as SP from "../speicher.js";
+import { behalten } from "./mitteilungsliste.js";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 
@@ -111,7 +112,7 @@ function tauschDanach(k, { id, interessentId }) {
         ? { ...x, status: "genehmigt", partnerId: interessentId, antwort: `getauscht mit ${name(m, interessentId)}` } : x)),
       nachrichten: [
         baueMitteilung(m, a.personId, "antragEntschieden", `Tausch am ${fKurz(a.von)} bestätigt`, `Getauscht mit ${name(m, interessentId)}.`, "meine"),
-        ...(m.nachrichten || [])].filter(Boolean).slice(0, 400) };
+        ...(m.nachrichten || [])].filter(Boolean).filter(behalten) };
   }, "Tausch zugeteilt");
 }
 function vergabeDanach(k, { asId, personId }) {
@@ -128,7 +129,7 @@ function vergabeDanach(k, { asId, personId }) {
       aenderungen: [{ id: uid("c"), personId, datum: a.datum, von: "-", nach: a.dienstId,
         zeit: jetzt, regelstand: REGELSTAND.version, vorlauf: vorlauf(a.datum) }, ...(m.aenderungen || [])].slice(0, 800),
       ausschreibungen: m.ausschreibungen.map((x) => (x.id !== asId ? x : { ...x, status: "vergeben", vergebenAn: personId, vergebenZeit: jetzt })),
-      nachrichten: [...nachr, ...(m.nachrichten || [])].slice(0, 400) };
+      nachrichten: [...nachr, ...(m.nachrichten || [])].filter(behalten) };
   }, "Offene Schicht vergeben");
 }
 
@@ -169,7 +170,7 @@ function abwesenheitAufgehoben(m, { personId, tag, dienst }) {
   const r = abwesenheitTagAufheben(m, personId, tag);
   const n = baueMitteilung(m, personId, "antragEntschieden", `${abwArt(abw.art).label} am ${fKurz(tag)} aufgehoben`,
     `Die Planung teilt dich für ${dienst} ein. Der übrige Zeitraum bleibt bestehen.`, "meine");
-  return { ...m, abwesenheiten: r.abwesenheiten, nachrichten: [n, ...(m.nachrichten || [])].filter(Boolean).slice(0, 400) };
+  return { ...m, abwesenheiten: r.abwesenheiten, nachrichten: [n, ...(m.nachrichten || [])].filter(Boolean).filter(behalten) };
 }
 const AUFGEHOBEN = "Abwesenheit aufgehoben, Einteilung nicht gespeichert: ";
 const NICHT_AUFGEHOBEN = "Die Aufhebung der Abwesenheit ist nicht gespeichert — eingeteilt wurde nicht. Bitte nach dem Speichern erneut versuchen.";

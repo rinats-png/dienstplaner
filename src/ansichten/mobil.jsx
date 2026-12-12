@@ -4,7 +4,8 @@ import * as SP from "../speicher.js";
 import { istUngeplant } from "../istdaten.js";
 import { positionHolen, stempelVorgang, geoPruefungAn, MARKIERUNG_TEXT, koordMitGrund, vorlaeufigText } from "../stempelvorgang.js";
 import { nachtschwelle, nachtAnteil, einheitAm } from "../../server/lib/fachpruefung.mjs";
-import { verknuepfungAnwenden, reiterHoeren } from "../verknuepfung.js";
+import { verknuepfungAnwenden, reiterHoeren, mitteilungsSprung } from "../verknuepfung.js";
+import { meineMitteilungen, angezeigte } from "../lib/mitteilungsliste.js";
 import { pad, addDays, dow, between, dim_, dauer } from "../regelwerk.js";
 import { C } from "../farben.js";
 import { klickbar, Rubrik, Schalter, Btn, Inp, Sel, Field, Seg, Pill } from "../ui/bausteine.jsx";
@@ -713,15 +714,19 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
 
       {/* Blätter für die selteneren Ansichten */}
       <MBlatt offen={blatt === "post"} onClose={() => { akt.alleGelesen(); setBlatt(null); }} titel="Mitteilungen">
-        {(m.nachrichten || []).filter((n) => n.personId === p.id).length === 0
+        {meineMitteilungen(m, p.id).length === 0
           ? <div style={{ fontSize: 14.5, color: C.dim, padding: "10px 0 24px" }}>
               Hier erscheinen Entscheidungen zu deinen Anträgen und Änderungen an deinen Diensten.</div>
-          : (m.nachrichten || []).filter((n) => n.personId === p.id).slice(0, 30).map((n) => (
+          : angezeigte(meineMitteilungen(m, p.id), 30).map((n) => (
             <MKarte key={n.id} ton={n.art === "warn" ? "warn" : undefined}
               style={{ borderLeft: n.gelesen ? undefined : `3px solid ${n.art === "warn" ? C.warn : C.accent}` }}>
               <div style={{ fontSize: 15.5, fontWeight: n.gelesen ? 500 : 650 }}>{n.titel}</div>
               <div style={{ fontSize: 13.5, color: C.dim, marginTop: 5, lineHeight: 1.45 }}>{n.text}</div>
               <div style={{ fontSize: 11.5, color: C.dimmer, marginTop: 8, ...NUM }}>{n.zeit}</div>
+              {(mitteilungsSprung(sitz, n) || {}).mobilTab && (
+                <Btn size="sm" kind="quiet" aria-label={`Ansehen: ${n.titel}`} onClick={() => {
+                  const tab = mitteilungsSprung(sitz, n).mobilTab;
+                  akt.alleGelesen(); setBlatt(null); setTab(tab); }}>Ansehen</Btn>)}
             </MKarte>))}
       </MBlatt>
 

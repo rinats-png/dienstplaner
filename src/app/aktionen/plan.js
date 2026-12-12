@@ -22,6 +22,7 @@ import { krankRolle } from "../../lib/berechtigung.js";
 import { mitModellen, mitZuordnungen, mitFassungen, modelleMitDienstart, darfSchichtmodelle } from "../../lib/schichtmodelle-pflege.js";
 import { schichtmodellPflegeAn } from "../../lib/schichtmodell-schalter.js";
 import { nurVergangenVerwendet } from "../../lib/dienstart-archiv.js";
+import { behalten } from "../../lib/mitteilungsliste.js";
 
 /** Datenreview PR #130 (5): Zugehörigkeit null-sicher sortieren — ab null/leer („von Anfang an“) vor jedem
  *  Datum, gleiche Werte in der bisherigen Reihenfolge (stabile Sortierung, deterministisch). Nicht exportiert:
@@ -116,7 +117,7 @@ export function aktionenPlan(k) {
           if (istFreigegeben(m, d.slice(0, 7))) {
             const nam = (x) => x === "-" || !x ? "frei" : (m.dienstarten.find((y) => y.id === x) || {}).name || x;
             next = { ...next, nachrichten: [baueMitteilung(next, pid, "planGeaendert", `Dienst am ${fKurz(d)} geändert`,
-              `${nam(vorher)} → ${nam(nachher)}${vl < 14 ? ` · ${vl} Tage Vorlauf` : ""}`, "meine", d), ...(next.nachrichten || [])].slice(0, 400) };
+              `${nam(vorher)} → ${nam(nachher)}${vl < 14 ? ` · ${vl} Tage Vorlauf` : ""}`, "meine", d), ...(next.nachrichten || [])].filter(behalten) };
           }
         }
         return next;
@@ -186,15 +187,16 @@ export function aktionenPlan(k) {
         const p = m.personen.find((x) => x.id === pid);
         const betroffen = [];
         for (let d = von; d <= bis; d = addDays(d, 1)) if (personTag(m, p, d).dienstId) betroffen.push(d);
-        const plan = m.personen.filter((x) => ["leitung", "planer"].includes(x.rolle)
-          || (x.rolle === "subplaner" && x.bereich === einheitAm(p, von)));
+        /* Nicht an Ausgeschiedene, Gesperrte oder Anonymisierte (wie krankEmpfaenger am Server). */
+        const plan = m.personen.filter((x) => imDienst(x, heute()) && !x.anonym && (["leitung", "planer"].includes(x.rolle)
+          || (x.rolle === "subplaner" && x.bereich === einheitAm(p, von))));
         const nachr = plan.map((x) => baueMitteilung(m, x.id, "planGeaendert",
           `Krankmeldung: ${p.vorname} ${p.nachname}`,
           `${fKurz(von)} bis ${fKurz(bis)} · ${betroffen.length} betroffene Dienste${notiz ? ` · ${notiz}` : ""}`,
           "lage")).filter(Boolean);
         melde(`Krankmeldung erfasst · ${betroffen.length} betroffene Dienste.`);
         return { ...m, abwesenheiten: [...m.abwesenheiten, { id: uid("a"), personId: pid, art: "krank", von, bis, notiz }],
-          nachrichten: [...nachr, ...(m.nachrichten || [])].slice(0, 400) };
+          nachrichten: [...nachr, ...(m.nachrichten || [])].filter(behalten) };
       }, "Krankmeldung erfasst"),
       setzeEinsprung: (pid, d, dienstId, best) => sofortOderKlassisch(k, "einsprung", { pid, d, dienstId, best }, () => mUpd((m0) => {
         let m = m0;
@@ -230,14 +232,14 @@ export function aktionenPlan(k) {
             ? `${p.vorname} ${p.nachname} für ${fKurz(d)} umgeteilt.`
             : `${p.vorname} ${p.nachname} für ${fKurz(d)} eingeteilt.`);
         m = bestaetigungVermerken(m, best, wer(), "einsprung");
-        if (nachrAbw.length) m = { ...m, nachrichten: [...nachrAbw, ...(m.nachrichten || [])].slice(0, 400) };
+        if (nachrAbw.length) m = { ...m, nachrichten: [...nachrAbw, ...(m.nachrichten || [])].filter(behalten) };
         return { ...m,
           abweichungen: { ...m.abweichungen, [`${pid}|${d}`]: dienstId },
           einspruenge: [{ id: uid("s"), personId: pid, datum: d, dienstId, zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }) }, ...(m.einspruenge || [])].slice(0, 500),
           aenderungen: [{ id: uid("c"), personId: pid, datum: d, von: "-", nach: dienstId,
             zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }), regelstand: REGELSTAND.version, vorlauf: vorlauf(d) }, ...(m.aenderungen || [])].slice(0, 800),
           nachrichten: [baueMitteilung(m, pid, "planGeaendert", `Zusätzlicher Dienst am ${fKurz(d)}`,
-            `${da ? da.name : dienstId} · ${da ? `${da.start}–${da.ende}` : ""} · als Ersatz eingeteilt`, "meine", d), ...(m.nachrichten || [])].slice(0, 400) };
+            `${da ? da.name : dienstId} · ${da ? `${da.start}–${da.ende}` : ""} · als Ersatz eingeteilt`, "meine", d), ...(m.nachrichten || [])].filter(behalten) };
       }, "Ersatz eingeteilt")),
       freigeben: (ym2) => mUpd((m) => {
         const zeit = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
@@ -255,7 +257,7 @@ export function aktionenPlan(k) {
           return !!f && f.stand === stand && f.zeit === zeit && f.durch === wer; });
         return { ...m, freigaben: { ...(m.freigaben || {}), [ym2]: { stand, zeit, durch: wer } },
           planstaende: { ...(m.planstaende || {}), [ym2]: planAbbild(m, ym2) },
-          nachrichten: [...nachr, ...(m.nachrichten || [])].slice(0, 400) };
+          nachrichten: [...nachr, ...(m.nachrichten || [])].filter(behalten) };
       }, "Plan freigegeben"),
       /* Die eigene Zeit bestätigt der Server über einen eigenen Weg und sagt,
          ob es geklappt hat; erst dann wird hier nachgezogen. Vorher verschwand
@@ -488,6 +490,8 @@ export function aktionenPlan(k) {
           melde((e && e.message) || "Die Aufgabe ließ sich nicht erledigen.");
         }
       },
+      /* Postfach: Sprung zur betroffenen Ansicht (nur Ziele aus mitteilungsSprung, also aus der eigenen Navigation). */
+      mitteilungAnsehen: (ansicht) => { setView(ansicht); k.setDetail(null); },
       alleGelesen: () => mUpd((m) => ({ ...m, nachrichten: (m.nachrichten || []).map((n) =>
         n.personId === sitz.person.id ? { ...n, gelesen: true } : n) }), null),
       loescheAbweichung: (pid, d) => zelleSetzen(k, { pid, d, zurueck: true }, () => mUpd((m) => { const ab = { ...m.abweichungen }; delete ab[`${pid}|${d}`]; return { ...m, abweichungen: ab }; }, null)),
@@ -717,14 +721,14 @@ export function aktionenPlan(k) {
           return { ...erg, anfragen: erg.anfragen.map((x) => x.id === id
             ? { ...x, status: "genehmigt", freigaben, entschieden: jetzt, durch: wer, antwort: text || "" } : x),
             nachrichten: [baueMitteilung(m, a.personId, "antragEntschieden", "Antrag genehmigt", `${abwArt(a.art).label} ${fKurz(a.von)} wurde genehmigt.`, "meine"),
-              ...(erg.nachrichten || [])].slice(0, 400) };
+              ...(erg.nachrichten || [])].filter(behalten) };
         }
         meldeNachSpeichern("Antrag abgelehnt.", m.id, entschieden("abgelehnt"));
         return { ...m, anfragen: m.anfragen.map((x) => x.id === id
           ? { ...x, status: "abgelehnt", entschieden: jetzt, durch: wer, antwort: text || "" } : x),
           /* W8 (2026-12-03): wie die Genehmigung antragEntschieden — nicht planGeaendert (dringend, Betreff „Dienstplan geändert“, E-13). */
           nachrichten: [baueMitteilung(m, a.personId, "antragEntschieden", "Antrag abgelehnt", `${abwArt(a.art).label} ${fKurz(a.von)} wurde abgelehnt.${text ? " " + text : ""}`, "meine"),
-            ...(m.nachrichten || [])].slice(0, 400) };
+            ...(m.nachrichten || [])].filter(behalten) };
         }, gewaehlt(wahl), "Antrag entschieden");
       },
   };

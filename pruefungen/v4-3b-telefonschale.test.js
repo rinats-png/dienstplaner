@@ -355,10 +355,29 @@ const NACHTRAG_PUSH1 = [
 ];
 
 /** Heutiger mobil.jsx-Quelltext mit den alten Werten der Tabelle zurückgesetzt (und dem Nachtrag zurückgenommen). */
+/** Bewusste Abweichung (Postfach, 2026-12-12): Mitteilungen neueste zuerst, Ungelesenes nie durch die Kürzung auf 30
+ *  verdeckt, Knopf „Ansehen“ zum Reiter. Kein Radius, keine Farbe, kein Inline-Stil. Die jüngste Änderung: Sie wird vor
+ *  allen älteren Nachträgen zurückgenommen. Prüfung des Inhalts: pruefungen/postfach-deckel-empfaenger.test.js. */
+const NACHTRAG_POSTFACH = [
+  ['import { verknuepfungAnwenden, reiterHoeren, mitteilungsSprung } from "../verknuepfung.js";\nimport { meineMitteilungen, angezeigte } from "../lib/mitteilungsliste.js";',
+    'import { verknuepfungAnwenden, reiterHoeren } from "../verknuepfung.js";'],
+  ["        {meineMitteilungen(m, p.id).length === 0\n", "        {(m.nachrichten || []).filter((n) => n.personId === p.id).length === 0\n"],
+  ["          : angezeigte(meineMitteilungen(m, p.id), 30).map((n) => (\n",
+    "          : (m.nachrichten || []).filter((n) => n.personId === p.id).slice(0, 30).map((n) => (\n"],
+  ["              {(mitteilungsSprung(sitz, n) || {}).mobilTab && (\n"
+    + "                <Btn size=\"sm\" kind=\"quiet\" aria-label={`Ansehen: ${n.titel}`} onClick={() => {\n"
+    + "                  const tab = mitteilungsSprung(sitz, n).mobilTab;\n"
+    + "                  akt.alleGelesen(); setBlatt(null); setTab(tab); }}>Ansehen</Btn>)}\n", ""],
+];
+
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
   let heutig = ohneAbschnitt2(MOBIL, ohneStoerungAntrag(MOBIL, lies(MOBIL)));   // jüngste Änderung: vor allen älteren Nachträgen
+  for (const [neu, alt] of NACHTRAG_POSTFACH) {
+    if (heutig.split(neu).length !== 2) throw new Error("Nachtrag Postfach nicht genau einmal: " + neu.slice(0, 60));
+    heutig = heutig.replace(neu, () => alt);
+  }
   for (const [neu, alt] of NACHTRAG_PUSH1) {
     if (heutig.split(neu).length !== 2) throw new Error("Nachtrag PUSH-1 nicht genau einmal: " + neu.slice(0, 60));
     heutig = heutig.replace(neu, () => alt);
