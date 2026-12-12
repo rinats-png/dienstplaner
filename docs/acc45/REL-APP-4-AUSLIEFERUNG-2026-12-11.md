@@ -377,3 +377,14 @@ Inhalt: Rückfrage bei Vergabe auf gedeckte Ausschreibung und bei Genehmigung ü
 
 Sicherung vor dem Wechsel: Snapshot `31736abd…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
 Inhalt: „Jetzt sichern“ mit Zeitgrenze; Konflikte der Selbstplanung vor der Übernahme sichtbar; Rückfrage beim Sammeleintrag über bestehende Abwesenheiten.
+
+## REL-APP-4ag – Auslieferung 12.12.2026 12:15 UTC
+| Feld | Wert |
+|---|---|
+| Commit | `5f6dd91dc7ad41e00fe352435527122049c29a95` |
+| Image-ID (Digest) | `sha256:1d436c7c914848780a2f35bc72e492bb0027da08a40e50c3beefd8ce04961e6c` |
+| Skript sha256 | `c5d5fa3a0425ff2327be9fbd87681ea6bffb268529ef864118f02c2b1065f894` |
+| Rückweg | `centric-dp:64c31d36` (`sha256:1fd4bdbf…`), Rückwegsatz `.vor-20261212T121435Z` |
+
+Sicherung vor dem Wechsel: Snapshot `f5b39661…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Personalakte fragt nach sofort gespeicherten Änderungen nicht mehr „Eingaben verwerfen?“; zweiter Dienstabschnitt in Ruhezeitkonflikten, Änderungsübersicht und Postenwechsel-Meldung.
