@@ -76,6 +76,8 @@ const SSOT = { pakete: [
   // RELEASE-UNFERTIG.json nennt WP-48 (Teilspeicherung, Abschluss segmentweise); ohne PR im Kandidaten kein Blocker.
   // pr enthält die ssotPrs des echten Eintrags teilspeicherung (Review #473 H1: ssotPrs muss im pr der ssotPakete stehen)
   { id: "WP-48", prio: "P0", status: "IN_PROGRESS", strang: "acc45", pr: ["#342", "#348", "#350"], titel: "Teilspeicherung" },
+  // RELEASE-UNFERTIG.json nennt WP-ZEIT (zeitmodell-2, zeit-plausibilitaet); ohne PR im Kandidaten kein Blocker
+  { id: "WP-ZEIT", prio: "P2", status: "IN_PROGRESS", strang: "acc45", pr: [], titel: "Betriebstag und Zeitzone" },
 ] };
 
 const KOPF = "| PR | Modell | Urteil | Stand |\n|---|---|---|---|\n";
