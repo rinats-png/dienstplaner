@@ -11,6 +11,7 @@ import { Urlaubsrunde } from "./urlaubsrunde.jsx";
 import { abwArt, urlaubskonto, stundenkonto, darfEntscheiden, auslastung, genehmigungsStand, darfStufe } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
 import { OhneGutschriftHinweis } from "./arbeitszeitverteilung.jsx";
+import { Icon } from "../gestalt/icons.jsx";
 import { wochenKapazitaet, wochenQuote, abwesendText } from "../lib/planhilfen.js";
 
 
@@ -74,8 +75,11 @@ export function AntraegeGeteilt({ sitz, akt }) {
     <div>
       <H1 rubrik="Anliegen"
         sub="Erst die Anträge, daneben die Kapazität. Bei Auswahl eines Antrags werden die betroffenen Wochen hervorgehoben — so ist vor der Entscheidung sichtbar, was sie auslöst."
-        right={<div className="seg-umbruch"><Seg value={reiter} onChange={setReiter}
-          options={[{ id: "einzeln", label: "Einzelanträge" }, { id: "runde", label: "Jahresurlaubsrunde" }]} /></div>}>
+        right={<div className="seg-umbruch" style={{ display: "flex", gap: 10, flexWrap: "wrap", minWidth: 0 }}>
+          <Seg value={reiter} onChange={setReiter}
+            options={[{ id: "einzeln", label: "Einzelanträge" }, { id: "runde", label: "Jahresurlaubsrunde" }]} />
+          {/* Krankmeldung ist kein Antrag — derselbe Weg wie im Lagebild, mit denselben Rechten. */}
+          <Btn onClick={() => akt.oeffneKrankmeldung(null)}><Icon n="krank" size={15} />Krankmeldung erfassen</Btn></div>}>
         Anträge</H1>
 
       {reiter === "runde" ? <Urlaubsrunde sitz={sitz} akt={akt} /> : (

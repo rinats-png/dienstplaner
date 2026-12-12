@@ -3816,6 +3816,15 @@ export function ohneEintrittZeilen(m, ym) {
   ...f.map((x) => `  ${ohneEintrittFallText(x)}`), ""];
 }
 
+/**
+ * Läuft der Monat noch (oder liegt er vor uns), enthalten Stunden und Zuschläge auch geplante, noch nicht geleistete
+ * Dienste — die Rechnung folgt dort dem Plan. Ausgaben und Ansicht sagen das; sonst null.
+ */
+export function planAnteilHinweis(m, ym, stichtag = heute()) {
+  if (monatAbgeschlossen(m, ym) || String(ym) < stichtag.slice(0, 7)) return null;
+  return `${monatText(ym)} ist noch nicht vorbei: Stunden und Zuschläge enthalten auch geplante, noch nicht geleistete Dienste (Planzeit).`;
+}
+
 /** Rückfrage vor einem Lohn-Export: Prüffälle (WP-17) und Personen ohne Freeze im abgeschlossenen Monat (WP-16, N3). */
 export function lohnWarnung(m, ym, w) {
   const l = freezeGeloescht(m, ym) ? 0 : abschlussLuecken(m, ym).length;
@@ -3881,6 +3890,7 @@ export function lohnausgabeText(m, ym) {
     ...(st ? [`Abschluss: Revision ${st.revision} · Prüfsumme ${st.abdruck} · Zeilen-Prüfsumme ${st.zeilen}`]
       : ["Monat nicht abgeschlossen — vorläufige Ausgabe, nicht als Lohnexport bestätigbar."]),
     ZUSCHLAGSBASIS_HINWEIS,
+    ...(planAnteilHinweis(m, ym) ? [`HINWEIS: ${planAnteilHinweis(m, ym)}`] : []),
     /* W9-Lohn 4: abweichende Zuschlagsbasis je Art (eingefroren oder, offen, mit Lohnschalter); sonst nichts. */
     ...zuschlagsbasisZeilen(zuschlagsbasisFuer(m, ym)).map((z) => `Zuschlagsbasis ${z}`),
     ...kontoVeraltetZeilen(m, ym),

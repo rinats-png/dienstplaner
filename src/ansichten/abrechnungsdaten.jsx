@@ -2,7 +2,7 @@
 import { useState, useMemo } from "react";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { imDienst, einheitAm } from "../../server/lib/fachpruefung.mjs";
-import { kontoSichtbar, zuschlagWert, ausgleichBedarf, istStunden, darfEinheit, pauseAnwesenheitFaelle } from "../lib/fachlogik.js";
+import { kontoSichtbar, planAnteilHinweis, zuschlagWert, ausgleichBedarf, istStunden, darfEinheit, pauseAnwesenheitFaelle } from "../lib/fachlogik.js";
 import { pruefHinweis, ZUR_PRUEFUNG_TEXT } from "../istdaten.js";
 import { H1, Seg, Btn, Card, CardHead, Avatar, Inp, Sel, Leer, Pill } from "../ui/bausteine.jsx";
 import { MON, heute } from "../lib/datum.js";
@@ -32,6 +32,8 @@ export function Abrechnungsdaten({ sitz, ym, setYm, akt }) {
     .map((p) => ({ p, z: zuschlagWert(m, p, ym), a: ausgleichBedarf(m, p, ym), ist: istStunden(m, p, ym) })), [m, ym, sitz]);
   const summe = (f) => zeilen.reduce((a, z) => a + z.z.std[f], 0);
   const faellig = zeilen.filter((z) => z.a.faellig);
+  const plan = planAnteilHinweis(m, ym);
+  const stundenKopf = plan ? "Gearbeitet und geplant" : "Gearbeitet";
   const pruefOffen = useMemo(() => pruefHinweis(m, ym), [m, ym]);
   const pruefVor = useMemo(() => vormonateMitPruefung(m, ym), [m, ym]);
   /* WP-14c-Nachbesserung: bestätigte Ist-Zeiten mit Pause ≥ Anwesenheit (zählen 0 h) — sichtbar, nicht still. */
@@ -51,6 +53,8 @@ export function Abrechnungsdaten({ sitz, ym, setYm, akt }) {
           <Btn kind="primary" onClick={() => akt.exportZuschlaege(ym)}><Icon n="export" size={16} />Export</Btn></div>}>
         Abrechnungsdaten</H1>
 
+      {plan && (reiter === "zuschlaege" || reiter === "lohn") && (
+        <Hinweisband titel="Enthält Planzeit" style={{ marginBottom: 18 }}>{plan}</Hinweisband>)}
       {!pruefOffen && pruefVor.length > 0 && reiter !== "stempel" && (
         <Hinweisband ton="warn" titel="Vormonate mit offenen Prüffällen" style={{ marginBottom: 18 }}
           aktion={<Btn size="sm" onClick={() => setReiter("stempel")}>Zur Prüfliste</Btn>}>
@@ -86,7 +90,7 @@ export function Abrechnungsdaten({ sitz, ym, setYm, akt }) {
           {/* WP-21 Teil 2: zwischen 481 und 792 px (Tablet hoch) scrollt die Tabelle (760 px) quer; als benannter, per Tastatur erreichbarer Bereich mit Hinweis. Bis 480 px bleibt die Stapelung (WP-35). */}
           <Scrollbereich label="Abrechnungsdaten, Zuschläge je Person">
           <table className="raster raster-stapel" style={{ minWidth: 760 }}>
-            <thead><tr>{["Person", "Gearbeitet", "Nacht", "Sonntag", "Feiertag", "Samstag", "Zuschlagswert"].map((h, i) => (
+            <thead><tr>{["Person", stundenKopf, "Nacht", "Sonntag", "Feiertag", "Samstag", "Zuschlagswert"].map((h, i) => (
               <th key={i} style={{ textAlign: i ? "right" : "left" }}>{h}</th>))}</tr></thead>
             <tbody>{zeilen.map(({ p, z }) => (
               <tr key={p.id}>
@@ -94,7 +98,7 @@ export function Abrechnungsdaten({ sitz, ym, setYm, akt }) {
                   <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
                     <Avatar person={p} size="sm" style={{ width: 26, height: 26, fontSize: 10 }} />
                     {p.nachname}, {p.vorname}</span></td>
-                {[["gesamt", "Gearbeitet"], ["nacht", "Nacht"], ["sonntag", "Sonntag"], ["feiertag", "Feiertag"], ["samstag", "Samstag"]].map(([f, kopf]) => (
+                {[["gesamt", stundenKopf], ["nacht", "Nacht"], ["sonntag", "Sonntag"], ["feiertag", "Feiertag"], ["samstag", "Samstag"]].map(([f, kopf]) => (
                   <td key={f} data-label={kopf} style={{ textAlign: "right", fontSize: 13,
                     color: z.std[f] ? C.text : C.dim, ...NUM }}>{n1Ist(z.std[f])}</td>))}
                 <td data-label="Zuschlagswert" style={{ textAlign: "right", fontSize: 14, fontWeight: 600, ...NUM }}>{n1Ist(z.summe)} h</td>
