@@ -67,3 +67,14 @@ Inhalt gegenüber 4b: Spur-/Herkunftsfrist RECHT-1 R-06 (dunkel, nur Zählung), 
 Sicherung vor dem Wechsel: Snapshot `54d0551b…`, 1910 gleich, 0 abweichend/fehlend, 6 Bestände. Start-/Rückwegprobe neu → alt → neu sauber (Smoke 11/11). Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401, Selbststart gesperrt.
 Inhalt: WR-5-Tests, WP-48.8 (GET-Fenster, Schalter aus), ABN-S2/A2-Folge (Schalter aus), WP-19.9 Rotation, Stempelkette (WP-14c N3, WP-16b, GD-B3), WP-23 Option C (vier Wege geschlossen), N04/E7-W/WP-I20/I24-Oberflächen, ZEIT-D (Schalter aus), lesende Werkzeuge.
 Nicht vorausgegangen: ein vollständig grüner kombinierter CI-Lauf; die bekannten Pin- und Prüfsummenfehler waren Test-, nicht Laufzeitfehler und sind danach behoben.
+
+## REL-APP-4e – Auslieferung 12.12.2026 04:54 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `5815d3be67372f825b7515b424d5a444dc5ecc23` |
+| Image-ID (Digest) | `sha256:a7043371b1660042adfe41fabce1d82eeefbc2e77ad3c36ac7a3bd4e4200d93a` |
+| Skript sha256 | `e7b7592d20b330845f40990612f090e9082cccd0def546dbabcf5d6f73c60ee1` |
+| Rückweg | `centric-dp:59b7f7b2` (`sha256:e83b83ea…`), Rückwegsatz `.vor-20261212T045401Z` |
+
+Sicherung vor dem Wechsel: Snapshot `4a727db2…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber (Smoke 11/11). Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401, Einsatzauswertung (Schalter aus) 404.
+Inhalt: N08C-Einsatzauswertung, Vorgaben-Probelauf, Erfüllungsbericht Wünsche, Leitstand-Hinweise (alle Schalter aus), Intelligence-Nachbesserungen I16/I19/I30/I31, Pilot-Seeds, Antragstext folgt der Gründe-Frist (RECHT-1; wirkt nur bei Löschlauf von Hand, `CENTRIC_DATENSCHUTZLAUF=an` oder nach Wiederherstellung), Pin-/Prüfsummen-Korrekturen. Gezielter Datenschutz-Review der Intelligence-/Einsatz-Änderungen: freigegeben nach einer Korrektur.
