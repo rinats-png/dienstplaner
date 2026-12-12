@@ -1,7 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { ISTDATEN_TEXT } from "../istdaten.js";
 import { einheitAm, imDienst } from "../../server/lib/fachpruefung.mjs";
-import { addDays, montag, dauer, fenster, stundengrenzeHinweis, istNachtdienst } from "../regelwerk.js";
+import { addDays, montag, dauer, fenster, arbeitsEnde, stundengrenzeHinweis, istNachtdienst } from "../regelwerk.js";
 import { heute, fLang, fKurz } from "./datum.js";
 import { n1, sgn } from "./format.js";
 import { stufeRang, ruhezeitStufe } from "../warnstufen.js";
@@ -131,8 +131,9 @@ export function folgenPruefen(m, person, datum, dienstId) {
     if (!t.dienstId) continue;
     const other = map[t.dienstId];
     if (!other) continue;
-    const [nS, nE] = fenster(datum, da);
-    const [oS, oE] = fenster(dd, other);
+    /* Ruhezeit ab Ende der täglichen Arbeitszeit (geteilter Dienst: letzter Abschnitt) bis zum Beginn des ersten. */
+    const [nS] = fenster(datum, da), nE = arbeitsEnde(datum, da);
+    const [oS] = fenster(dd, other), oE = arbeitsEnde(dd, other);
     const ruhe = off > 0 ? (oS - nE) / 60 : (nS - oE) / 60;
     /* Dieselbe Bewertung wie in hindernisBefunde (ruhezeitStufe): Gesetz
        unterschritten → danger, nur Betriebsgrenze → warn. Bis WP-11 rechnete

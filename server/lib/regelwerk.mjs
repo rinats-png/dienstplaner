@@ -464,10 +464,15 @@ export function bestandRufmerkerFehler(altBestand, neuBestand) {
   return null;
 }
 
+/** Ende der täglichen Arbeitszeit eines Dienstes am Tag `datum`, in Minuten wie fenster(): beim geteilten Dienst das Ende des
+    zweiten Abschnitts (W56, Review Nr. 2). Ab hier läuft die Ruhezeit (§ 5 Abs. 1 ArbZG). */
+export function arbeitsEnde(datum, d) {
+  const z = zweiterAbschnittLage(d);
+  return z ? between("2000-01-01", datum) * 1440 + z.bis : fenster(datum, d)[1];
+}
+
 export function ruhezeitStunden(datumDavor, dienstDavor, dienstDanach, tageSpaeter = 1) {
-  /* Geteilter Dienst (W56, Review Nr. 2): Die tägliche Arbeitszeit endet mit dem zweiten Abschnitt, nicht mit dem ersten. */
-  const z = zweiterAbschnittLage(dienstDavor);
-  const ende = z ? between("2000-01-01", datumDavor) * 1440 + z.bis : fenster(datumDavor, dienstDavor)[1];
+  const ende = arbeitsEnde(datumDavor, dienstDavor);
   const [start] = fenster(addDays(datumDavor, tageSpaeter), dienstDanach);
   /* In der Nacht der Zeitumstellung ist die Ruhezeit eine Stunde kürzer
      oder länger, als die Uhr zeigt. Im März ist das der Fall, in dem elf
