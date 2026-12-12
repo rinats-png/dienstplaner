@@ -94,3 +94,9 @@ kein Netz, keine echten Daten.
 - **Freie Vorlage und Entwurfsregel (C-3):** die Vorlage `freitext` (Stichworte) umgeht die Entwurfsregel (`&& !frei`): die Planerin kann Unveröffentlichtes selbst hineinschreiben; die Empfänger richten sich nach dem heutigen Tag. Bewusst so (der Text stammt von der Absenderin selbst, nicht aus dem Plan); in der Rechtematrix ausdrücklich genannt.
 - **Vorgemerkt, nicht umgesetzt (C-1):** die Eingabewarnung erkennt nur deutsche Gesundheitsbegriffe. Vor dem Gateway-Weg bzw. E-25 auf weitere Sprachen nachziehen.
 - **Vorgemerkt, nicht umgesetzt (C-2, betrifft WP-I31):** der F6-Erklärtext-Pfad ruft das Gateway ohne lokale `textPruefen`-Vorprüfung (nur der neue Zuordnungspfad prüft vorher). Vor dem Einhängen eines Gateways angleichen (der alte Test sendet „ZEBRA-4711“ und erwartet den Aufruf; Test dann bewusst anpassen).
+
+## Nachtrag 12.12.2026 (C-1 umgesetzt)
+
+Die Eingabewarnung erkennt jetzt auch englische, polnische und türkische Gesundheits- und Abwesenheitswörter (Wortanfang nach Normalisierung), für die
+Stichworte und für den Modelltext; die festen Vorlagen sind davon ausgenommen. Die Liste ist eine Heuristik (lieber zu viel verweigern), keine vollständige Erkennung.
+Tests: `intelligence-nachrichten-rest.test.js` (rot → grün, mit Gegenprobe deutscher Wörter). Nicht unabhängig reviewt, Schalter unverändert aus.

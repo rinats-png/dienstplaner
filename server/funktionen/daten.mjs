@@ -611,8 +611,10 @@ async function behandeln(req, context, ctx) {
          Schalter, auch bei unlesbarem Pausenstand (fail closed); die ganze Anfrage wird abgewiesen, nichts entsteht.
          Vor Kundenraumschutz und Ersteinrichtungsvermerk, damit eine Abweisung nichts schreibt. */
       {
-        const neueBr = eintraege.filter((e) => e.rolle === "betriebsrat").length;
         const zm = zielGelesen && zielGelesen.bestand && Array.isArray(zielGelesen.bestand.mandanten) ? zielGelesen.bestand.mandanten[bindungZ.betrieb] : null;
+        /* Auch ein Code anderer Rolle für eine Betriebsrat-Person ist ein Betriebsrat-Zugang (wirksameRolle: die Person zählt). */
+        const brPersonen = new Set((zm && Array.isArray(zm.personen) ? zm.personen : []).filter((p) => p && p.rolle === "betriebsrat").map((p) => String(p.id)));
+        const neueBr = eintraege.filter((e) => e.rolle === "betriebsrat" || (e.personId !== null && e.personId !== undefined && brPersonen.has(String(e.personId)))).length;
         if (neueBr && zm && kiBrPauseAktiv(zm.einstellungen && typeof zm.einstellungen === "object" ? zm.einstellungen : null)) {
           await protokoll("zugaenge", kZ, "abgewiesen", `Neue Betriebsrat-Zugänge bei aktiver Pause: ${neueBr}`);
           return antwort({ fehler: "Solange die Intelligence-Funktionen pausiert sind, lassen sich keine Betriebsrat-Zugänge anlegen. "

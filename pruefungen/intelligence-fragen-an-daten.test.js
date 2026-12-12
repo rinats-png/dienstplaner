@@ -317,6 +317,20 @@ describe("Kein Anbieter ohne Gateway, nur die bereinigte Frage, nie ein Ergebnis
       expect(r.antwort.dienste.length).toBe(3);                   // die berechnete Antwort bleibt unverändert die Antwort
     }
   });
+  it("Klarname oder Geburtsdatum in der Frage: das Modell wird auch für den Erklärtext nicht gefragt (C-2); Planungsdaten sperren nicht", async () => {
+    for (const zusatz of ["für Lena Brandt", "Frau Weberknecht", "geboren 12.05.1984"]) {
+      const g = spion(FERTIG);
+      const r = await frage(`${FRAGEN.besetzung_tag} ${zusatz}`, "leitung", { gateway: g });
+      expect(g.ausfuehren, zusatz).not.toHaveBeenCalled();
+      expect(r.status, zusatz).toBe("ok");
+      expect(r.modell, zusatz).toEqual({ status: "nicht_verfuegbar", text: "nicht verfügbar" });
+    }
+    for (const datum of ["04.11.2026", "2026-11-04", "04.11."]) {
+      const g = spion(FERTIG);
+      await frage(`Wie ist die Besetzung am ${datum}?`, "leitung", { gateway: g });
+      expect(g.ausfuehren, datum).toHaveBeenCalledTimes(1);
+    }
+  });
   it("ohne Kennzeichnung, mit Fehler oder falscher Form: „nicht verfügbar“ — der Fehlertext (mit der Frage) verlässt das Modul nie", async () => {
     for (const antwort of [{ status: "fertig", ergebnis: { text: "x" } }, { status: "rueckfall" }, null, { status: "fertig", ergebnis: { text: "  " }, kennzeichnung: { kiGestuetzt: true, entwurf: true } }]) {
       const r = await frage(FRAGEN.besetzung_tag, "leitung", { gateway: spion(antwort) });

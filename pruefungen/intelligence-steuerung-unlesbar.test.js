@@ -493,6 +493,41 @@ describe("echter Handler PUT /api/bestand (Leitung)", () => {
       expect(kiPauseAktiv((await gespeichert()).einstellungen), name).toBe(false);
     }
   }, 180000);
+  it("#716-C2 über den Handler: Wiederherstellen bei unlesbaren Einstellungen setzt die System-Sperre; die Leitung hebt sie mit Stempel auf", async () => {
+    const { markeNeu } = await import("../server/lib/sicherungen.mjs");
+    const marke = markeNeu(new Date("2026-11-30T08:00:00.000Z"));
+    await setzeStand({ betrieb: { an: true, ...ST }, funktionen: { F3: { an: true, ...ST } } });
+    await laden().setJSON(`sicherung:${RAUM}:${marke}`, (await B.bestandLesen(laden(), RAUM)).bestand,
+      { metadata: { zeit: "2026-11-30T08:00:00.000Z", durch: "Leitung" } });
+    const b = (await B.bestandLesen(laden(), RAUM)).bestand;
+    b.mandanten[0].einstellungen = "kaputt";
+    await B.bestandSchreiben(laden(), RAUM, b, { durch: "Pruefung" });
+    /* Wiederherstellen verlangt eine frische Anmeldung — unter der festen Uhr neu anmelden. */
+    tokenL = null;
+    tokenL = (await anfrage("/api/anmelden", { method: "POST", body: { zugangscode: "KIU1-AAAA-0001" } })).d.token;
+    expect(tokenL).toBeTruthy();
+    const g = await anfrage("/api/bestand");
+    expect(g.status, g.roh).toBe(200);
+    const w = await anfrage("/api/wiederherstellen", { method: "POST", body: { marke, etag: g.d.etag } });
+    expect(w.status, w.roh).toBe(200);
+    let e = (await gespeichert()).einstellungen;
+    let st = kiSteuerungLesen(e);
+    expect(st.systemSperre).toMatchObject({ aktiv: true, vonRolle: "system", vonPerson: null });
+    expect(st.protokoll.filter((x) => x.art === "system-sperre")).toHaveLength(1);
+    expect(e.kiSteuerung.betrieb, "Schalter aus der Sicherung nicht übernommen").toBeUndefined();
+    expect(kiPauseAktiv(e)).toBe(true);
+    expect(kiBrPauseAktiv(e)).toBe(false);
+    const gesehen = await anfrage("/api/bestand");
+    expect(gesehen.d.bestand.mandanten[0].einstellungen.kiSteuerung.systemSperre).toMatchObject({ aktiv: true });
+    const auf = await leitungSchreibt((m) => {
+      const kk = m.einstellungen.kiSteuerung;
+      m.einstellungen.kiSteuerung = { ...kk, systemSperre: { aktiv: false, am: kk.systemSperre.am, nr: kk.systemSperre.nr } };
+    });
+    expect(auf.status, auf.roh).toBe(200);
+    e = (await gespeichert()).einstellungen;
+    expect(kiSteuerungLesen(e).systemSperre).toMatchObject({ aktiv: false, vonRolle: "leitung" });
+    expect(kiPauseAktiv(e)).toBe(false);
+  }, 180000);
 });
 
 /* ------------------------------------------------- Oberfläche (ki-grundlagen.jsx, Aktion): Anzeige und Aufheben */

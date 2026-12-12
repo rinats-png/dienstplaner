@@ -24,3 +24,21 @@ Echte Modellaufrufe mit Personendaten bleiben hinter E-25/E-26; es gibt in diese
 2. **HTTP-Weg:** keine Route; Einhängung (`server/funktionen/`, `RECHTEMATRIX.md`, Routeninventar, Betreiberfreigabe) steht aus. Der Aufrufer liefert strukturierte Zeilen aus dem bestehenden Import-Parser; die Verdrahtung mit `CENTRIC_IMPORT_AKTIV`/`IMPORT_DATEI_AKTIV` (beide aus) steht aus.
 3. **Modellgestützte Kürzel-Zuordnung** über das Gateway: erst mit serverseitiger Maskierung (`FREISCHALTUNG_GESPERRT.F7A`), E-25/E-26.
 4. **Zyklus-Ableitung / Schichtmodell-Erkennung** aus Altplänen (IMP-6-Bibliothek wiederverwendbar, nicht verdrahtet) und Datei-Lesen/Löschfrist: spätere Teile.
+
+---
+
+# WP-I19 Teil 2 — Tabelle → Zeilen und Einstufung (12.12.2026, Zweig `fertig/intel-1212`)
+
+Stand: implementiert und lokal getestet; nicht unabhängig reviewt, nicht integriert, nicht verdrahtet (keine Route, keine Oberfläche, kein Upload). Kein Modell, kein Netz.
+
+| Teil | Datei |
+|---|---|
+| Zellen eines Tabellenblatts (wie vom Import-Parser) → Zeilen der Vorschau, Aufbau „liste“ oder „matrix“ | `server/lib/intelligence/funktionen/altplan-tabelle.mjs` (`altplanZeilenAusTabelle`) |
+| Einstufung `einstufung: { sicher, bittePruefen, nichtErkannt }` (nur Zeilennummern) | `server/lib/intelligence/funktionen/altplan.mjs` |
+| Tests | `pruefungen/intelligence-altplan-tabelle.test.js` (läuft in `pruefung:intelligence`) |
+
+- Köpfe nur aus festem Vokabular (auch „Nachn.“, „Vorn.“); mehrdeutiger Kopf, doppelte Tagesspalte, Tage ohne ausdrücklich genanntes Jahr oder mehr als 1500 Zeilen: „nicht erkannt“, kein Teilergebnis, keine Zellinhalte in der Meldung.
+- „sicher“ nur mit Personalnummer, vergleichbarem Tag, ohne Zeitabweichung und ohne neuen Befund in der Nähe; ist die Prüfung nicht rechenbar, ist nichts sicher.
+
+Damit offen: HTTP-Weg und Oberfläche (Betreiberfreigabe, siehe oben Nr. 2), Übernahme/Schreiben, Löschfrist der Originaldatei (es wird heute keine gespeichert),
+Zyklus-/Schichtmodell-Ableitung (reale Altpläne aus Piloten nötig), modellgestützte Zuordnung (E-25/E-26).
