@@ -133,7 +133,7 @@ describe("Zuschlags-CSV (Lohnexport aktiv; Zuschlagsbasis vorläufig)", () => {
   it("Spaltenstruktur und Dateiname unverändert", () => {
     expect(quelle).toContain('["Nachname", "Vorname", "Personalnummer", plan ? "Gearbeitet und geplant" : "Gearbeitet", "Nacht", "Sonntag", "Feiertag", "Samstag",');
     expect(quelle).toContain('"Zuschlagswert gesamt"]');
-    expect(quelle).toContain("`zuschlaege_${ym2}.csv`");
+    expect(quelle).toContain('`zuschlaege_${plan ? "VORLAEUFIG_mit_Planzeit_" : ""}${ym2}.csv`');
   });
 });
 

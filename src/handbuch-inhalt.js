@@ -336,6 +336,8 @@ export const HANDBUCH = [
             + "DATEV-Importformat, sondern eine Spaltenliste zum Einlesen oder Übernehmen. "
             + "Die Lohnartennummern vorher mit der Lohnbuchhaltung abstimmen. Die Zuschlagsbasis ist vorläufig: "
             + "Die Prüfung durch das Lohnbüro steht aus.",
+          "Solange ein Monat noch nicht vorbei ist, enthält die Lohnausgabe nur einen Zwischenstand ohne künftige Planzeiten und ohne "
+            + "Mehrarbeit. „Vorläufig mit Planzeiten ausgeben“ erzeugt eine als vorläufig gekennzeichnete Datei — nicht zur Abrechnung.",
         ],
         pruefen: "Die Summe je Lohnart stimmt mit der Zuschlagsübersicht überein.",
         merke: "CENTRIC rechnet Stunden, keine Beträge. Stundensätze und Steuerfreibeträge gehören in die Lohnabrechnung.",

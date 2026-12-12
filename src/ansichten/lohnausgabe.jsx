@@ -3,7 +3,7 @@ import { useState, useEffect, useMemo } from "react";
 import * as SP from "../speicher.js";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { monatText } from "../../server/lib/monatsabschluss.mjs";
-import { datevSaetze, freezeZeilen, ohneZeilenText, mehrarbeitText, betriebMitKonten } from "../lib/fachlogik.js";
+import { datevSaetze, freezeZeilen, ohneZeilenText, mehrarbeitText, betriebMitKonten, monatUnvollendet, lohnZwischenstandHinweis } from "../lib/fachlogik.js";
 import { imDienst } from "../../server/lib/fachpruefung.mjs";
 import { KpiRow, Kpi, Card, CardHead, Btn } from "../ui/bausteine.jsx";
 import { MON, fDatum } from "../lib/datum.js";
@@ -98,18 +98,21 @@ export function Lohnausgabe({ sitz, ym, akt }) {
   /* Zeilen, Summen und Namen nur im Umfang der Tabelle und der CSV-Datei. */
   const mk = useMemo(() => betriebMitKonten(sitz, m), [sitz, m]);
   const saetze = useMemo(() => datevSaetze(mk, ym), [mk, ym]);
+  /* Unvollendeter Monat: daneben die Vorschau mit Planzeit — getrennt ausgewiesen, nie vermischt. */
+  const unvollendet = monatUnvollendet(mk, ym);
+  const vorschau = useMemo(() => (unvollendet ? datevSaetze(mk, ym, { mitPlan: true }) : []), [mk, ym, unvollendet]);
   /* Ohne Personalnummer trägt die Ausgabe die interne Kennung — für einen
      Import wertlos, und im Zweifel merkt es erst das Lohnbüro. */
   const ohneNummer = useMemo(() => mk.personen.filter((p) => imDienst(p, `${ym}-28`)
     && !p.personalnummer), [mk, ym]);
   const nachLohnart = useMemo(() => {
     const g = {};
-    for (const z of saetze) {
-      if (!g[z.lohnart]) g[z.lohnart] = { nr: z.lohnart, text: z.bezeichnung, stunden: 0, personen: 0 };
-      g[z.lohnart].stunden += z.stunden; g[z.lohnart].personen++;
-    }
+    const eintrag = (z) => g[z.lohnart] || (g[z.lohnart] = { nr: z.lohnart, text: z.bezeichnung, stunden: 0, personen: 0, mitPlan: 0 });
+    for (const z of saetze) { const e = eintrag(z); e.stunden += z.stunden; e.personen++; }
+    for (const z of vorschau) eintrag(z).mitPlan += z.stunden;
     return Object.values(g).sort((a, b) => (a.nr < b.nr ? -1 : 1));
-  }, [saetze]);
+  }, [saetze, vorschau]);
+  const stundenKopf = unvollendet ? "Stunden Zwischenstand" : "Stunden";
   /* Hinweise wie im Blatt zum Gegenlesen (WP-16, Nachtrag vierter Review A-1/A-3/A-4/A-5): Vormonate, Abweichung von der
      bestätigten Ausgabe, Freeze nach Frist gelöscht, Übertrag, Austritt im Monat. Mehrarbeit heißt Kontostand (A-6). */
   const hinweise = useMemo(() => [...freezeZeilen(mk, ym), ...ohneZeilenText(mk, ym)].filter(Boolean), [mk, ym]);
@@ -147,9 +150,12 @@ export function Lohnausgabe({ sitz, ym, akt }) {
       <Card style={{ marginTop: 18 }}>
         <CardHead right={<div style={{ display: "flex", gap: 9 }}>
           <Btn size="sm" onClick={() => akt.exportLohnBlatt(ym)}>Blatt zum Gegenlesen</Btn>
-          <Btn size="sm" kind="primary" onClick={() => akt.exportDATEV(ym)}>Als CSV ausgeben</Btn>
+          {unvollendet && <Btn size="sm" onClick={() => akt.exportDATEV(ym, { mitPlan: true })}>Vorläufig mit Planzeiten ausgeben</Btn>}
+          <Btn size="sm" kind="primary" onClick={() => akt.exportDATEV(ym)}>{unvollendet ? "Zwischenstand als CSV" : "Als CSV ausgeben"}</Btn>
         </div>}>Summen je Lohnart</CardHead>
         <div style={{ padding: "10px 20px 0", fontSize: 13, color: C.warn, fontWeight: 600 }}>{ZUSCHLAGSBASIS_HINWEIS}</div>
+        {unvollendet && <div data-lohn-zwischenstand style={{ padding: "6px 20px 0", fontSize: 13, lineHeight: 1.55 }}>
+          {lohnZwischenstandHinweis(mk, ym)} Die Spalte „Mit Planzeit“ ist nur eine Vorschau und nicht abrechenbar.</div>}
         {/* W9-Lohn 4 / W10 I-q: abweichende Zuschlagsbasis je Art mit der Annahme zur Lage der Pause (wie das Blatt). */}
         {zuschlagsbasisZeilen(zuschlagsbasisFuer(m, ym)).map((z) => (
           <div key={z} style={{ padding: "4px 20px 0", fontSize: 12.5, color: C.dim }}>Zuschlagsbasis {z}</div>))}
@@ -162,7 +168,8 @@ export function Lohnausgabe({ sitz, ym, akt }) {
           </div>) : (
           <Scrollbereich label="Lohnarten des Monats">
           <table className="raster">
-            <thead><tr>{["Lohnart", "Bezeichnung", "Personen", "Stunden"].map((h, i) => (
+            <thead><tr>{["Lohnart", "Bezeichnung", "Personen", stundenKopf,
+              ...(unvollendet ? ["Mit Planzeit (vorläufig)"] : [])].map((h, i) => (
               <th key={i} style={{ textAlign: i >= 2 ? "right" : "left" }}>{h}</th>))}</tr></thead>
             <tbody>
               {nachLohnart.map((l) => (
@@ -171,6 +178,7 @@ export function Lohnausgabe({ sitz, ym, akt }) {
                   <td>{l.text}{String(l.nr) === maNr ? " (Kontostand)" : ""}</td>
                   <td style={{ textAlign: "right", ...NUM }}>{l.personen}</td>
                   <td style={{ textAlign: "right", fontWeight: 600, ...NUM }}>{n2(l.stunden)}</td>
+                  {unvollendet && <td style={{ textAlign: "right", color: C.dim, ...NUM }}>{n2(l.mitPlan)}</td>}
                 </tr>))}
             </tbody>
             <tfoot><tr>
@@ -179,6 +187,7 @@ export function Lohnausgabe({ sitz, ym, akt }) {
                 {new Set(saetze.map((z) => z.personalnummer)).size}</td>
               <td style={{ textAlign: "right", fontWeight: 700, ...NUM }}>
                 {n2(saetze.reduce((a, z) => a + z.stunden, 0))}</td>
+              {unvollendet && <td style={{ textAlign: "right", color: C.dim, ...NUM }}>{n2(vorschau.reduce((a, z) => a + z.stunden, 0))}</td>}
             </tr></tfoot>
           </table>
           </Scrollbereich>)}

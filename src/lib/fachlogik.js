@@ -1464,10 +1464,28 @@ export function zuschlagsbasisFuer(m, ym) {
   if (fb) return fb.zb && typeof fb.zb === "object" ? fb.zb : null;
   return lohnSchalter("zuschlagsbasis") ? zuschlagsbasisRechnung(m) : null;
 }
-/** Zuschlagsrelevante Stunden einer Person in einem Monat. */
-export function zuschlagStunden(m, p, ym) {
+/* Lohnausgabe eines unvollendeten Monats (Betreiberentscheidung 2026-12-12 Nr. 5): keine künftige Planzeit. */
+/** Läuft der Monat noch oder liegt er vor uns (und ist er nicht abgeschlossen)? */
+export const monatUnvollendet = (m, ym, stichtag = heute()) => !monatAbgeschlossen(m, ym) && String(ym) >= stichtag.slice(0, 7);
+/** Letzter Tag, den der Zwischenstand einer Lohnausgabe auch ohne bestätigte Ist-Zeit enthält: gestern. */
+export const lohnBisTag = (stichtag = heute()) => addDays(stichtag, -1);
+/**
+ * Liegt der Dienst `da` vom Tag `d` noch (teilweise) vor uns? Künftige Tage immer; heute und ein Dienst von gestern über
+ * Mitternacht, solange keine bestätigte Ist-Zeit vorliegt.
+ */
+function nochNichtGeleistet(m, p, d, da, stichtag) {
+  if (d > stichtag) return true;
+  const ist = m.erfassung && m.erfassung[`${p.id}|${d}`];
+  if (ist && ist.bestaetigt) return false;
+  if (d === stichtag) return true;
+  if (d !== lohnBisTag(stichtag)) return false;
+  const ende = (da.zweiterAbschnitt && da.zweiterAbschnitt.ende) || da.ende;
+  return !!da.start && !!ende && ende <= da.start;
+}
+/** Zuschlagsrelevante Stunden einer Person in einem Monat. Mit `stichtag` nur die davor geleisteten Dienste. */
+export function zuschlagStunden(m, p, ym, stichtag = null) {
   const ohneIst = !istVerfuegbar(m, p, zeitraumMonat(ym));
-  return memo(m, `zus|${p.id}|${ym}`, () => {
+  return memo(m, `zus|${p.id}|${ym}|${stichtag || ""}`, () => {
     const [y, mo] = ym.split("-").map(Number);
     const n = dim_(y, mo - 1);
     const r = { nacht: 0, sonntag: 0, feiertag: 0, samstag: 0, gesamt: 0 };
@@ -1481,7 +1499,7 @@ export function zuschlagStunden(m, p, ym) {
         /* Abgeschlossener Monat: der eingefrorene Dienst und seine Ist-Dauer (WP-16, Review H1). */
         const t = istTag(m, p, d);
         const da = t.da;
-        if (!da) continue;
+        if (!da || (stichtag && nochNichtGeleistet(m, p, d, da, stichtag))) continue;
         const gearbeitet = t.idn.std;
         r.gesamt += gearbeitet;
         zuschlagTagAddieren(m, p, d, da, r, stand, zb);
@@ -1511,8 +1529,8 @@ export function zuschlagStunden(m, p, ym) {
  * Bewusst ohne Entgelt: Löhne gehören in die Lohnabrechnung, nicht in die Planung.
  * Ausgegeben wird, was die Lohnstelle braucht — Stunden je Zuschlagsart.
  */
-export function zuschlagWert(m, p, ym) {
-  const std = zuschlagStunden(m, p, ym);
+export function zuschlagWert(m, p, ym, stichtag = null) {
+  const std = zuschlagStunden(m, p, ym, stichtag);
   /* P2-12 (Folgepunkt (3) Review #344): Ein Kalendertag, den es nicht gibt, liefert keine Stunden — dann auch keine
      Zeilen mit 0 und keine Summe, sondern „nicht verfügbar" (std[art] wäre null und || 0 rechnete still weiter). Je
      aktiver Regel bleibt eine Zeile ohne Wert (null, angezeigt „–"), damit Spalten einer Ausgabe nicht verrutschen. */
@@ -3495,8 +3513,11 @@ export function offeneUebergaben(m, tage = 3, einheitId = null) {
  * Mensch ändern die Zeilen nicht; der Server rechnet beim Bestätigen des Lohnexports dieselben Zeilen nach.
  * Unbrauchbarer Freeze (Version, Verzeichnis, Lohnarten): keine Zeilen — die Lohnausgabe nennt den Prüffall.
  * Altabschlüsse (Schema 1/2) rechnen wie bisher, gekennzeichnet als nicht reproduzierbar.
+ *
+ * Unvollendeter Monat: nur geleistete (bis gestern) oder bestätigte Dienste und keine Mehrarbeit (der Kontostand rechnet mit dem ganzen
+ * Monat). Nur die ausdrücklich vorläufige Ausgabe (`mitPlan`) enthält die Planzeit des ganzen Monats.
  */
-export function datevSaetze(m, ym) {
+export function datevSaetze(m, ym, { mitPlan = false } = {}) {
   const st = freezeStatus(m, ym);
   if (st && st.unbekannt) return [];
   /* Ab Revision 2 (WP-16c) nur die Differenz zur exportierten Revision — der gekennzeichnete Korrekturexport. */
@@ -3509,13 +3530,14 @@ export function datevSaetze(m, ym) {
   const la = (fb && "la" in fb ? fb.la : m.lohnarten) || LOHNARTEN_STD;
   /* W9-Lohn 3: offener Monat mit der Wahl „Zuwachs“ (nur mit dem Schalter) — vorläufig, wie das ganze offene Blatt. */
   const zuwachs = !fb && lohnSchalter("mehrarbeitWahl") && la.mehrarbeit && la.mehrarbeit.form === "zuwachs";
+  const stichtag = !mitPlan && monatUnvollendet(m, ym) ? heute() : null;
   const zeilen = [];
   for (const p of m.personen) {
     const fm = eingefrorenerMonat(m, p, ym);
     if (fm && (fm.i === 0 || fm.i === 1) ? fm.i !== 1 : !imDienst(p, `${ym}-28`)) continue;
     /* Freeze fehlt (N3): keine Zeilen statt 0 h — die Lohnausgabe nennt den Prüffall (lohnPruefZeilen, exportWarnung). */
     if (abschlussLuecke(m, p, ym)) continue;
-    const w = zuschlagWert(m, p, ym);
+    const w = zuschlagWert(m, p, ym, stichtag);
     const kto = stundenkonto(m, p, ym);
     const eintrag = (schluessel, stunden) => {
       if (!stunden || Math.abs(stunden) < 0.01) return;
@@ -3536,7 +3558,7 @@ export function datevSaetze(m, ym) {
          erfasste Zeit (Nachtrag vierter Review N-1, wie summeAusTagen im Freeze); ohne Ist-Zeit die Dauer an dem Tag. */
       const t = istTag(m, p, d);
       const da = t.da;
-      if (!da) continue;
+      if (!da || (stichtag && nochNichtGeleistet(m, p, d, da, stichtag))) continue;
       const std = t.idn && t.idn.std !== null && t.idn.std !== undefined && Number.isFinite(Number(t.idn.std)) ? Number(t.idn.std) : dauerAm(d, da);
       if (da.form === "bereitschaft") ber += std;
       else if (da.form === "ruf") ruf += std;   // nur die Form (P5, 2026-11-29), wie summeAusTagen (isteinfrieren.mjs)
@@ -3544,7 +3566,7 @@ export function datevSaetze(m, ym) {
     eintrag("bereitschaft", ber);
     eintrag("ruf", ruf);
     const ma = zuwachs ? kontoZuwachsOffen(m, p, ym) : kto;
-    if (Number.isFinite(ma) && ma > 0) eintrag("mehrarbeit", ma);
+    if (!stichtag && Number.isFinite(ma) && ma > 0) eintrag("mehrarbeit", ma);
   }
   return zeilen;
 }
@@ -3565,10 +3587,17 @@ export function lohnexportStand(m, ym) {
   return { monat: ym, abdruck: e.abdruck ?? null, stand: e.stand ?? null, revision: Number.isInteger(e.revision) ? e.revision : 1,
     zeilen: datevZeilenAbdruck(datevSaetze(m, ym)) };
 }
-/** Dateiname der Lohnausgabe: im abgeschlossenen Monat mit Revision und Prüfsumme (die Datei selbst bleibt im Format). */
-export function lohnausgabeDateiname(m, ym, endung) {
+/**
+ * Dateiname der Lohnausgabe: im abgeschlossenen Monat mit Revision und Prüfsumme (die Datei selbst bleibt im Format);
+ * im unvollendeten als Zwischenstand oder, mit Planzeit, ausdrücklich als vorläufig gekennzeichnet.
+ */
+export function lohnausgabeDateiname(m, ym, endung, { mitPlan = false } = {}) {
   const s = lohnexportStand(m, ym);
-  return `lohnausgabe_${dateiTeil(m.name || "")}_${ym}${s && s.abdruck ? `_${s.revision > 1 ? "korrektur_" : ""}r${s.revision}_${String(s.abdruck).slice(0, 12)}` : ""}.${endung}`;
+  const offen = monatUnvollendet(m, ym);
+  const vor = offen && mitPlan ? "VORLAEUFIG_mit_Planzeit_" : "";
+  const nach = s && s.abdruck ? `_${s.revision > 1 ? "korrektur_" : ""}r${s.revision}_${String(s.abdruck).slice(0, 12)}`
+    : offen && !mitPlan ? `_zwischenstand_${heute()}` : "";
+  return `lohnausgabe_${vor}${dateiTeil(m.name || "")}_${ym}${nach}.${endung}`;
 }
 
 /** Kategorien der Überstimmung offener oder geänderter Vormonate beim Lohnexport — dieselbe Liste wie der Server. */
@@ -3652,19 +3681,21 @@ export function ohneZeilenText(m, ym) {
  * Prüfsumme und Revision eines abgeschlossenen Monats stehen nicht in der Datei (das Spaltenformat bleibt, wie
  * Importe es erwarten), sondern im Dateinamen und im Blatt zum Gegenlesen (lohnausgabeText).
  */
-export function datevCSV(m, ym) {
+export function datevCSV(m, ym, wahl) {
   /* Feste Reihenfolge: Personalnummer, dann Lohnart. Vorher kam die Reihenfolge
      aus der Personalliste — zwei Ausgaben desselben Monats konnten sich
      unterscheiden, ohne dass sich eine Zahl geändert hatte. */
   /* Dieselbe Reihenfolge wie die Zeilen-Prüfsumme (datevReihenfolge, WP-16 Nachtrag vierter Review N-2). */
-  const z = datevSaetze(m, ym).slice().sort(datevReihenfolge);
+  const z = datevSaetze(m, ym, wahl).slice().sort(datevReihenfolge);
   const [jahr, monat] = ym.split("-");
+  /* Vorläufig mit Planzeit: auch in der Freitextspalte gekennzeichnet; Spalten und Lohnartennummern bleiben. */
+  const marke = wahl && wahl.mitPlan && monatUnvollendet(m, ym) ? "VORLÄUFIG mit Planzeit: " : "";
   const kopf = ["Personalnummer", "Nachname", "Vorname", "Lohnart", "Bezeichnung",
     "Stunden", "Monat", "Jahr"];
   const zeilen = [kopf.join(";")];
   /* Textfelder gegen Formel-Injection (SI-02), Zahlen über csvFeld. */
   for (const x of z) zeilen.push([csvText(x.personalnummer), csvText(x.nachname), csvText(x.vorname), csvText(x.lohnart),
-    csvText(x.bezeichnung), csvFeld(n2(x.stunden)), csvFeld(monat), csvFeld(jahr)].join(";"));
+    csvText(marke + x.bezeichnung), csvFeld(n2(x.stunden)), csvFeld(monat), csvFeld(jahr)].join(";"));
   return "\uFEFF" + zeilen.join("\r\n");
 }
 
@@ -3827,6 +3858,16 @@ export function planAnteilHinweis(m, ym, stichtag = heute()) {
   return `${monatText(ym)} ist noch nicht vorbei: Stunden und Zuschläge enthalten auch geplante, noch nicht geleistete Dienste (Planzeit).`;
 }
 
+/** Hinweis zur regulären Lohnausgabe eines unvollendeten Monats (Zwischenstand ohne künftige Planzeit); sonst null. */
+export function lohnZwischenstandHinweis(m, ym, stichtag = heute()) {
+  if (!monatUnvollendet(m, ym, stichtag)) return null;
+  const bis = lohnBisTag(stichtag);
+  return `${monatText(ym)} ist noch nicht vorbei: Die Lohnausgabe ist ein vorläufiger Zwischenstand `
+    + (bis < `${ym}-01` ? "und enthält nur bestätigte Ist-Zeiten. " : `mit Zeiten bis einschließlich ${fDatum(bis)} und bestätigten Ist-Zeiten von heute. `)
+    + "Sie enthält keine künftigen Planzeiten und keine Mehrarbeit (Kontostand erst nach Monatsende). "
+    + "Vergangene Tage ohne erfasste Ist-Zeit zählen mit der Planzeit; ein unbestätigter Dienst von gestern über Mitternacht zählt ab morgen.";
+}
+
 /** Rückfrage vor einem Lohn-Export: Prüffälle (WP-17) und Personen ohne Freeze im abgeschlossenen Monat (WP-16, N3). */
 export function lohnWarnung(m, ym, w) {
   const l = freezeGeloescht(m, ym) ? 0 : abschlussLuecken(m, ym).length;
@@ -3892,7 +3933,7 @@ export function lohnausgabeText(m, ym) {
     ...(st ? [`Abschluss: Revision ${st.revision} · Prüfsumme ${st.abdruck} · Zeilen-Prüfsumme ${st.zeilen}`]
       : ["Monat nicht abgeschlossen — vorläufige Ausgabe, nicht als Lohnexport bestätigbar."]),
     ZUSCHLAGSBASIS_HINWEIS,
-    ...(planAnteilHinweis(m, ym) ? [`HINWEIS: ${planAnteilHinweis(m, ym)}`] : []),
+    ...(lohnZwischenstandHinweis(m, ym) ? [`HINWEIS: ${lohnZwischenstandHinweis(m, ym)}`] : []),
     /* W9-Lohn 4: abweichende Zuschlagsbasis je Art (eingefroren oder, offen, mit Lohnschalter); sonst nichts. */
     ...zuschlagsbasisZeilen(zuschlagsbasisFuer(m, ym)).map((z) => `Zuschlagsbasis ${z}`),
     ...kontoVeraltetZeilen(m, ym),

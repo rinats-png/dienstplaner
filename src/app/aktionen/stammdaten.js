@@ -2,7 +2,7 @@
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
 import { uid } from "../../lib/format.js";
 import { RADIUS_VORGABE, EINSATZORT_RADIUS_VORGABE } from "../../../server/lib/geo.mjs";
-import { waehltEinheit, eigeneEinheitVon, uebergabeAm, besetzung, uebergabenVon, tabelleCSV, vollExport, lohnWarnung, planAnteilHinweis, datevCSV, datevSaetze, lohnexportStand, EXPORT_STAND, lohnausgabeDateiname, lohnausgabeText, importGegenBestand, importOrgAufloesen, betriebMitKonten } from "../../lib/fachlogik.js";
+import { waehltEinheit, eigeneEinheitVon, uebergabeAm, besetzung, uebergabenVon, tabelleCSV, vollExport, lohnWarnung, planAnteilHinweis, lohnZwischenstandHinweis, monatUnvollendet, datevCSV, datevSaetze, lohnexportStand, EXPORT_STAND, lohnausgabeDateiname, lohnausgabeText, importGegenBestand, importOrgAufloesen, betriebMitKonten } from "../../lib/fachlogik.js";
 import { einheitAm } from "../../../server/lib/fachpruefung.mjs";
 import { lade } from "../../lib/download.js";
 import { dateiTeil } from "../../lib/dateiname.js";
@@ -208,23 +208,27 @@ export function aktionenStammdaten(k) {
       },
 
       /* --- DATEV --- */
-      exportDATEV: (ym) => {
+      /* `wahl.mitPlan`: die ausdrücklich vorläufige Ausgabe mit Planzeit; ohne sie nie künftige Planzeiten. */
+      exportDATEV: (ym, wahl) => {
         /* Ist-Zeiten zur Prüfung (WP-17, W1): Die Datei rechnet dort vorläufig
            mit der Planzeit — vor dem Download ausdrücklich sagen. */
         const roh = lohnWarnung(sitz.mandant, ym, exportWarnung(sitz.mandant, ym));
         /* Der Hinweis „Zuschlagsbasis vorläufig“ steht nicht in der CSV-Datei (Spalten und Dateiname bleiben unverändert):
            deshalb immer in der Rückfrage vor dem Download und in der Ersatzanzeige. */
-        const hinweis = planAnteilHinweis(sitz.mandant, ym);
+        const mitPlan = !!(wahl && wahl.mitPlan) && monatUnvollendet(sitz.mandant, ym);
+        const hinweis = mitPlan
+          ? `VORLÄUFIGE AUSGABE, nicht zur Abrechnung: ${planAnteilHinweis(sitz.mandant, ym)}`
+          : lohnZwischenstandHinweis(sitz.mandant, ym);
         const plan = hinweis ? hinweis + "\n\n" : "";
         const warnung = `${ZUSCHLAGSBASIS_HINWEIS} Dieser Hinweis steht nicht in der CSV-Datei.\n\n${plan}${roh || "Jetzt ausgeben?"}`;
         if (!window.confirm(warnung)) return;
         const m = betriebMitKonten(sitz, sitz.mandant);
-        const inhalt = datevCSV(m, ym);
-        const z = datevSaetze(m, ym).length;
+        const inhalt = datevCSV(m, ym, { mitPlan });
+        const z = datevSaetze(m, ym, { mitPlan }).length;
         /* Den Stand der ausgegebenen Datei merken (WP-16, Nachtrag dritter Review H-2): Bestätigt wird genau er. */
         const stand = lohnexportStand(sitz.mandant, ym);
         if (stand) EXPORT_STAND.set(`${sitz.mandant.id}|${ym}`, stand); else EXPORT_STAND.delete(`${sitz.mandant.id}|${ym}`);
-        if (lade(lohnausgabeDateiname(sitz.mandant, ym, "csv"), inhalt, "text/csv;charset=utf-8"))
+        if (lade(lohnausgabeDateiname(sitz.mandant, ym, "csv", { mitPlan }), inhalt, "text/csv;charset=utf-8"))
           melde(`${z} Lohnartensätze ausgegeben. ${ZUSCHLAGSBASIS_HINWEIS}`);
         else setAusgabe({ titel: `Lohnausgabe — ${ZUSCHLAGSBASIS_HINWEIS}`, inhalt });
       },
