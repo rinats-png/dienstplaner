@@ -602,7 +602,11 @@ export async function bereichsArchivSchrittSenden(angabe) {
  * @returns {Promise<{ ok: true, eintrag: any, schluessel: string, wiederholt?: boolean }>}
  */
 export async function wachbuchEintragen(angabe) {
-  const { status, daten } = await ruf("wachbuch", { method: "POST", body: JSON.stringify(angabe || {}) });
+  /* Zeitgrenze wie beim Speichern: ohne Antwort bliebe „Wird gespeichert …“ stehen und der Knopf gesperrt. */
+  const abbruch = new AbortController();
+  const uhr_ = setTimeout(() => abbruch.abort(), SCHREIBEN_ZEITGRENZE);
+  const { status, daten } = await ruf("wachbuch", { method: "POST", body: JSON.stringify(angabe || {}), signal: abbruch.signal })
+    .finally(() => clearTimeout(uhr_));
   if (status !== 200 || !daten || daten.ok !== true || !daten.eintrag || typeof daten.schluessel !== "string") {
     const f = /** @type {Error & { code?: string }} */ (new Error((daten && (daten.text || daten.fehler)) || "Der Wachbucheintrag wurde nicht gespeichert."));
     f.code = daten && typeof daten.code === "string" ? daten.code : undefined;
@@ -2437,7 +2441,10 @@ export async function modulBerichtigung(rumpf) {
     const a = await fetch("/api/modul-berichtigung", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) });
     let d = {};
     try { d = await a.json(); } catch { /* keine Antwort */ }
-    return a.ok ? { ok: true, ...d } : { ok: false, fehler: d.text || d.fehler || "Die Berichtigung ließ sich nicht speichern." };
+    if (a.ok && d && d.ok === true) return { ...d, ok: true };
+    /* 2xx ohne Bestätigung ist kein Erfolg. */
+    if (a.ok) return { ok: false, fehler: "Der Server hat die Berichtigung nicht bestätigt. Bitte neu laden und prüfen." };
+    return { ok: false, fehler: (d && (d.text || d.fehler)) || "Die Berichtigung ließ sich nicht speichern." };
   } catch { return { ok: false, fehler: "Keine Verbindung zum Server. Bitte erneut versuchen." }; }
 }
 
