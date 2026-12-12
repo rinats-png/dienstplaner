@@ -482,3 +482,9 @@ Inhalt: § 34a GewO – neue Sicherheits- und Leitstellenbetriebe prüfen Bewach
 - Inhalt: Gutschrift über die Arbeitszeitverteilung bei Schichtfolge nur aus freien Tagen (Datenzugriff vom Betreiber freigegeben; keine Übermittlung an externe KI-Anbieter).
 - Prüfungen: Typen 0, Bau, Verdrahtung, Lint 0 Fehler, 227 betroffene Testdateien grün.
 - Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
+
+## 4at — 12.12.2026, 19:41 Uhr (MEZ)
+- Bild `centric-dp:3708e50f`, Commit `3708e50f`, Digest `sha256:ec219d7851a4ef1c370081fd175f0ffc6a5bf5a4eac4add7ac146c504c55ee42`; Rückweg `centric-dp:9662698c`, Satz `.vor-20261212T184101Z`.
+- Inhalt: Tausch/Ausschreibung (Uhrzeit, Zähler); Lohnausgabe im unvollendeten Monat ohne künftige Planzeiten, vorläufige Ausgabe gekennzeichnet; NaN-Meldung in neuen Betrieben behoben; § 34a-Absage nennt den Weg.
+- Prüfungen: Typen 0, Bau, Verdrahtung, Lint 0 Fehler, 332 betroffene Testdateien grün.
+- Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
