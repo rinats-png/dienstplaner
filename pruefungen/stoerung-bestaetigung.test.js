@@ -1,6 +1,6 @@
 /* ==========================================================================
-   STÖRUNGEN beim Entscheiden, Freigeben und bei der Tauschanfrage: „genehmigt“, „abgelehnt“, „freigegeben“ erst nach
-   bestätigtem Speichern; das Tauschformular schließt erst dann und behält bei einem Fehlschlag die Eingaben.
+   STÖRUNGEN beim Entscheiden, Freigeben, Melden, Selbsteintragen und bei der Tauschanfrage: „genehmigt“, „abgelehnt“,
+   „freigegeben“, „eingegangen“, „Eingetragen“ erst nach bestätigtem Speichern; das Tauschformular schließt erst dann und behält bei einem Fehlschlag die Eingaben.
    ========================================================================== */
 import { describe, it, expect, vi, afterEach } from "vitest";
 
@@ -15,6 +15,8 @@ vi.mock("react", async (echt) => ({ ...(await echt()), useState: (start) => {
 import * as SP from "../src/speicher.js";
 import { aktionenPlan } from "../src/app/aktionen/plan.js";
 import { aktionenBegleitung } from "../src/app/aktionen/begleitung.js";
+import { aktionenAssistenz } from "../src/app/aktionen/assistenz.js";
+import { aktionenPlanung } from "../src/app/aktionen/planung.js";
 import { MeineSchichten } from "../src/ansichten/meineschichten.jsx";
 import { heute } from "../src/lib/datum.js";
 
@@ -45,7 +47,7 @@ const anwendung = (mandant, person, rolle) => {
     k.sitz.mandant = k.ref.current.mandanten[0];
     SP.schreib(k.ref.current, { durch: "Prüfung", onFehler: (l) => lagen.push(l) });
   };
-  k.akt = aktionenPlan(k);
+  k.akt = { ...aktionenPlan(k), ...aktionenAssistenz(k), ...aktionenPlanung(k) };
   return { k, lagen, stand: () => k.ref.current.mandanten[0] };
 };
 
@@ -77,6 +79,36 @@ describe.each([
     await SP.nochmalSchreiben();
     expect(s.rumpfe).toHaveLength(1);
     expect(k.melde.mock.calls).toEqual([[text]]);
+  });
+});
+
+/* Spätdienst am Vortag, 11,5 Stunden Ruhe bei betrieblich 12: der Frühdienst geht, aber mit Hinweis. */
+const runde = () => betrieb({ einstellungen: { ruhezeit: 12 },
+  dienstarten: [{ id: "S", name: "Spät", start: "14:00", ende: "22:00" }, { id: "F", name: "Früh", start: "09:30", ende: "15:00" }],
+  selbstplanung: [{ id: "s1", monat: "2027-03", status: "offen", eintraege: [{ personId: "p1", datum: "2027-03-01", dienstId: "S" }] }] });
+
+describe.each([
+  ["Meldung auf ein Tauschgesuch", () => betrieb({ anfragen: [antrag({ typ: "tausch", personId: "p2", interessenten: [] })] }),
+    (a) => a.tauschMelden("r1"), (m) => m.anfragen[0].interessenten, "Meldung eingegangen. Die Planung entscheidet."],
+  ["Selbst eintragen mit Hinweis", runde,
+    (a) => a.selbstEintragen("2027-03-02", "F"), (m) => m.selbstplanung[0].eintraege.slice(1), expect.stringMatching(/^Eingetragen, mit Hinweis: /)],
+])("%s: Meldung erst nach bestätigtem Speichern", (_, lage, tun, eingaben, text) => {
+  it("Netzfehler und Doppelklick: keine Meldung, ein Eintrag; nach erneutem Senden genau eine Meldung", async () => {
+    vi.useFakeTimers();
+    const s = server();
+    const { k, lagen, stand } = anwendung(lage(), person("p1"), "mitarbeiter");
+    tun(k.akt);
+    expect(k.melde).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(lagen).toHaveLength(1);
+    expect(k.melde).not.toHaveBeenCalled();
+    expect(eingaben(stand())).toHaveLength(1);
+    s.da();
+    await SP.nochmalSchreiben();
+    expect(s.rumpfe).toHaveLength(1);
+    expect(k.melde.mock.calls).toEqual([[text]]);
+    tun(k.akt);
+    expect(eingaben(stand())).toHaveLength(1);
   });
 });
 
