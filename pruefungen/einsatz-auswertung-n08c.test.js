@@ -9,6 +9,8 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
 import { aufbauen } from "./hilfen/szenario.mjs";
 import { einsatzUebersicht } from "../server/lib/einsatz-uebersicht.mjs";
+import { kennung } from "../server/lib/schutz.mjs";
+import { protokollZurPerson } from "../server/lib/auskunft.mjs";
 import { ABSCHLUSS_FELD } from "../server/lib/monatsabschluss.mjs";
 
 const LIMIT = 180000;
@@ -89,6 +91,23 @@ describe("R Rechte", () => {
     expect((await ruf(l.token, "person=p_2&monat=2026-13")).status).toBe(400);
     expect((await ruf(l.token, undefined, { methode: "POST" })).status).toBe(405);
     expect((await spur()).length).toBe(1);
+  }, LIMIT);
+
+  it("Protokollzeile: Raumkennung als Prüfwert, mit Betrieb; steht in der eigenen Auskunft der Leitung", async () => {
+    an();
+    const l = await Z.arbeitsbereich("r2");
+    await fuellen(l.raum);
+    expect((await ruf(l.token)).status).toBe(200);
+    const raumKennung = kennung(null, { bestand: l.raum });
+    const mandantId = JSON.parse(await bestand(l.raum)).mandanten[0].id;
+    const zeile = (await spur()).at(-1);
+    const eigene = (await spur()).filter((r) => r.kennung === raumKennung);
+    expect(eigene, JSON.stringify(zeile)).toHaveLength(1);
+    expect(JSON.stringify(eigene[0])).not.toContain(l.raum);
+    expect(eigene[0].mandantId).toBe(mandantId);
+    /* Raum mit mehreren Betrieben: Zeilen ohne Betrieb zählten dort nicht. */
+    const auskunft = await protokollZurPerson(Z.ablageSpur(), { raumKennung, mandantId, personId: eigene[0].person, einBetrieb: false });
+    expect(auskunft.filter((r) => r.ausgang === "einsatzauswertung")).toHaveLength(1);
   }, LIMIT);
 });
 
