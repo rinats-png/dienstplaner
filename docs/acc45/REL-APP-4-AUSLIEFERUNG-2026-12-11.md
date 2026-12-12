@@ -267,3 +267,14 @@ Inhalt: **Korrektur zu REL-APP-4t.** Die dort eingeführte Sperre in der Einteil
 
 Sicherung vor dem Wechsel: Snapshot `c3321b31…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
 Inhalt: Einladung, Code-Anmeldung und zweiter Faktor bei Störungen (verständliche Meldungen, Eingaben bleiben, Bestätigungs-/Rücksetzlink geht nicht verloren); „Abmelden“ meldet auch vom Konto ab. Bremsen, Einmaligkeit und Rechte unverändert.
+
+## REL-APP-4w – Auslieferung 12.12.2026 11:00 UTC
+| Feld | Wert |
+|---|---|
+| Commit | `70426905a64e2a7b7746dcf6eafd395e5b18fce6` |
+| Image-ID (Digest) | `sha256:207a4869ea99d9568e2c5ad67f851a5d301ff53155bb86e50e4cd2a99800b8ab` |
+| Skript sha256 | `b357a8f4570e58a9cd73bfa4d14240f9ef96f08f85134eb7c8ae184242380dff` |
+| Rückweg | `centric-dp:52af6691` (`sha256:3552539a…`), Rückwegsatz `.vor-20261212T105929Z` |
+
+Sicherung vor dem Wechsel: Snapshot `3e229c98…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Entscheidungs-, Planfreigabe- und Tauschmeldungen erst nach bestätigtem Speichern; Tauschformular bleibt bei Fehler samt Eingaben offen.
