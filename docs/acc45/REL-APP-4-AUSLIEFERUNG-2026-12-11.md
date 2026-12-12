@@ -278,3 +278,14 @@ Inhalt: Einladung, Code-Anmeldung und zweiter Faktor bei Störungen (verständli
 
 Sicherung vor dem Wechsel: Snapshot `3e229c98…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
 Inhalt: Entscheidungs-, Planfreigabe- und Tauschmeldungen erst nach bestätigtem Speichern; Tauschformular bleibt bei Fehler samt Eingaben offen.
+
+## REL-APP-4x – Auslieferung 12.12.2026 11:04 UTC
+| Feld | Wert |
+|---|---|
+| Commit | `ecb765c82f9ccf96fea5dbe9e4a7bdfe44ea5e4f` |
+| Image-ID (Digest) | `sha256:0347a72a9c2dc24a15c6fc9c0559cbe0faafcf38540daced3453ee0dc6aee45e` |
+| Skript sha256 | `161e6e46aa4719fddb11cc9f45632133efb55342a88f6fcdeb3e00b4b50768f0` |
+| Rückweg | `centric-dp:70426905` (`sha256:207a4869…`), Rückwegsatz `.vor-20261212T110403Z` |
+
+Sicherung vor dem Wechsel: Snapshot `b1b47b9d…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Beim Einteilen erscheint beim geteilten Dienst eine ausblendbare Ruhezeit-Warnung (keine Sperre, keine Pflichtbestätigung; `server/` unverändert); Selbstplanungs- und Tauschmeldungen erst nach bestätigtem Speichern.
