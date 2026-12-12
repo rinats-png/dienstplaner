@@ -16,7 +16,9 @@ import { n1 } from "./format.js";
 
 /** TEXT-Wert nach RFC 5545 §3.3.11: Rückstrich, Semikolon, Komma und Umbruch maskiert. */
 export const icsText = (s) => String(s == null ? "" : s)
-  .replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r\n|\r|\n/g, "\\n");
+  .replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r\n|\r|\n/g, "\\n")
+  // eslint-disable-next-line no-control-regex -- übrige Steuerzeichen sind in TEXT nicht erlaubt (wie im Serverfeed)
+  .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
 
 const kodierer = new TextEncoder();
 const oktette = (s) => kodierer.encode(s).length;

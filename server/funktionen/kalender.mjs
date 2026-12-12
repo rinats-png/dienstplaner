@@ -313,6 +313,7 @@ const zeile = (s) => {
   while (Buffer.from(rest, "utf8").length > 73) {
     let n = 73;
     while (Buffer.from(rest.slice(0, n), "utf8").length > 73) n--;
+    if (/[\uD800-\uDBFF]/.test(rest[n - 1])) n--;   // nie zwischen die Hälften eines Ersatzpaars (Emoji) falten
     teile.push(rest.slice(0, n));
     rest = rest.slice(n);
   }

@@ -208,7 +208,7 @@ Jede Zeile ist ein Array gleicher Länge (rechteckig). Eine Zelle ist:
 |---|---|
 | `null` | leer |
 | `string` | Text (CSV: **jeder** Wert ist Text, auch Zahlen und Datumsangaben; führende Nullen bleiben) |
-| `number` | Zahl (xlsx/xls) |
+| `number` | Zahl (xlsx/xls); Ausnahme: Zahlenformat nur aus Nullen („00000“, Personalnummern) → `string` wie angezeigt |
 | `boolean` | Wahrheitswert |
 | `{ typ:"datum", roh:<Zahl>, text:<string> }` | Datumszelle: Rohwert (Excel-Seriennummer, **immer im Datumssystem 1900**) plus so angezeigter Text; IMP-1 prüft daraus Gültigkeit und Zeitzone |
 | `{ typ:"fehler", text:"#DIV/0!" }` | Fehlerzelle, nicht endliche Zahl |

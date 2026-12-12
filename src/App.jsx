@@ -13,7 +13,7 @@ import { addDays } from "./regelwerk.js";
 
 
 
-import { csvFeld, csvText } from "./csvfeld.js";
+import { csvFeld, csvText, csvDatei } from "./csvfeld.js";
 import { v4ThemaMerken, v4ThemaGemerkt, v4SystemthemaBeobachten } from "./v4/thema.js";
 import { v4AppStil } from "./v4/app-stil.js";
 import { v4AppVariablen, v4RadienVariablen } from "./v4/stil.js";
@@ -1006,7 +1006,7 @@ function BetriebsratAuswertung({ sitz, melde }) {
     const kopf = ["Monat", "Einheit", ...SPALTEN.map(([, l]) => l)].map(csvFeld).join(";");
     /* Einheitsnamen sind frei benennbar: maskiert und gegen Formel-Injection geschützt (WP-27b, B6). */
     const reihen = a.zeilen.map((z) => [csvFeld(z.monat), csvText(einheit(z.einheitId)), ...SPALTEN.map(([k]) => csvFeld(zelle(z, k)))].join(";"));
-    if (lade(`auswertung-betriebsrat-${a.stand}.csv`, [kopf, ...reihen].join("\n"), "text/csv;charset=utf-8")) melde("Auswertung als CSV gespeichert.");
+    if (lade(`auswertung-betriebsrat-${a.stand}.csv`, csvDatei([kopf, ...reihen]), "text/csv;charset=utf-8")) melde("Auswertung als CSV gespeichert.");
   };
   return (
     <div>
