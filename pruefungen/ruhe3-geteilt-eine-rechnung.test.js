@@ -51,6 +51,12 @@ describe("Einsatzprüfung: ab dem letzten Abschnitt, warnend", () => {
     expect(befunde(m, F, TAG)).toMatchObject([{ regel: RUHE_GETEILT_BETRIEB, stufe: "achtung" }]);
     expect(BEFUND_KATALOG[RUHE_GETEILT_BETRIEB]).toMatchObject({ stufe: "achtung", sperrt: false });
   });
+  it("Warnung zum Vortag verdeckt keinen echten Verstoß zum Folgetag", () => {
+    const lang = { id: "l", name: "Lang", start: "08:00", ende: "20:00", pause: 0 };
+    const vor = { ...G, zweiterAbschnitt: { start: "18:00", ende: "22:00" } };
+    const m = betrieb({ [`p1|${VOR}`]: "g", "p1|2027-02-10": "f" }, { dienstarten: [vor, F, lang] });
+    expect(befunde(m, lang, TAG).map((b) => b.regel)).toEqual([RUHE_GETEILT, "ruhezeitGesetz"]);
+  });
   it("abgeschlossener Zeitraum (k.eingefroren): kein neuer Befund", () => {
     expect(befunde(betrieb({ [`p1|${VOR}`]: "g" }), F, TAG, { eingefroren: () => true })).toEqual([]);
   });

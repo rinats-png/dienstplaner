@@ -53,7 +53,8 @@ export async function anmeldungNachweisen(store, schluessel, eintrag) {
   } catch { /* darf keine Anmeldung scheitern lassen; beim nächsten Mal erneut */ }
 }
 
-async function codeNutzbar(store, schluessel, k, { raum, bestand, ort, jetzt }) {
+async function codeNutzbar(store, schluessel, k, { raum, bestand, ort, jetzt, eigenePerson }) {
+  if (!leer(eigenePerson) && String(k.person) === String(eigenePerson)) return false;
   if (k.bestand !== raum || k.gesperrt || k.demo === true || k.nurSicherung || k.ersetztDurch) return false;
   if (typeof k.angemeldetAm !== "string" || !k.angemeldetAm) return false;
   if (k.laeuftAb && !(new Date(k.laeuftAb).getTime() >= jetzt)) return false;
@@ -64,7 +65,8 @@ async function codeNutzbar(store, schluessel, k, { raum, bestand, ort, jetzt }) 
   try { return !(await istWiderrufen(store, [schluessel])); } catch { return false; }
 }
 
-async function kontoNutzbar(store, mitglied, { raum, bestand, ort, jetzt }) {
+async function kontoNutzbar(store, mitglied, { raum, bestand, ort, jetzt, eigenePerson }) {
+  if (!leer(eigenePerson) && String(mitglied.person) === String(eigenePerson)) return false;
   if (mitglied.mandantId !== ort.betrieb.id) return false;
   if (!leitetBetrieb(bestand, ort, mitglied.person, mitglied.rolle, jetzt)) return false;
   const id = mitglied.accountId;
@@ -86,11 +88,12 @@ async function kontoNutzbar(store, mitglied, { raum, bestand, ort, jetzt }) {
  * @param {any} store Ablage „centric"
  * @param {{ raum: string, bestand: any, ort: { betrieb: any, index: number }, ohne: Set<string>, jetzt?: number }} o
  *   `ohne`: Ablageschlüssel aller Codes, die der Vorgang sperrt (mit Kette `ersetztDurch`)
+ *   `eigenePerson`: wer sperrt — weitere Codes oder Konten derselben Person sind kein anderer Zugang
  * @returns {Promise<boolean>}
  * @throws wenn die Zugänge nicht lesbar sind
  */
-export async function anderesLeitungszugangBleibt(store, { raum, bestand, ort, ohne, jetzt = Date.now() }) {
-  const lage = { raum, bestand, ort, jetzt };
+export async function anderesLeitungszugangBleibt(store, { raum, bestand, ort, ohne, eigenePerson, jetzt = Date.now() }) {
+  const lage = { raum, bestand, ort, jetzt, eigenePerson };
   for (const [h, k] of Object.entries(await alleKontenStreng(store)))
     if (!ohne.has(h) && k && await codeNutzbar(store, h, k, lage)) return true;
   for (const m of await mitgliedschaftenDesRaums(store, raum, { nurAktive: true }))

@@ -722,6 +722,7 @@ export function einteilungsBefunde(m, p, da, d, k) {
        gewöhnliche Bearbeitungen und Änderungen bestehender Dienstarten nicht abgewiesen werden. Vorschläge schließen
        beide aus (hindertVorschlag), die Selbstplanung sperrt (selbstplanung.js), die Planfreigabe zählt sie
        (ruhezeit-freigabe.mjs). In abgeschlossenen Zeiträumen (k.eingefroren) entsteht dieser Befund nicht. */
+  let geteiltGemeldet = false;
   for (const off of rufbereitschaft(da) ? [] : [-2, -1, 1, 2]) {
     const dd = addDays(d, off);
     const id = k.dienstAm(p, dd);
@@ -742,11 +743,13 @@ export function einteilungsBefunde(m, p, da, d, k) {
       break;
     }
     if (typeof k.eingefroren === "function" && k.eingefroren(p, off < 0 ? d : dd)) continue;   // abgeschlossen: unverändert
+    if (geteiltGemeldet) continue;
     g.push({ regel: rs === "recht" ? RUHE_GETEILT : RUHE_GETEILT_BETRIEB, stufe: rs,
       text: `Ruhezeit ${n1(Math.max(0, ruhe))} h zum Dienst am ${fKurz(dd)} — geteilter Dienst: gerechnet ab Ende des letzten Abschnitts am ${fKurz(tagDavor)}${zusatz}`,
       quelle: rs === "recht" ? "§ 5 Abs. 1 ArbZG" : `Ruhezeit ${n1(lage.stunden)} h laut Tarif oder Betrieb`, art: "ruhezeit",
       tag: dd, stunden: ruhe, entspricht: rs === "recht" ? "ruhezeitGesetz" : "ruhezeitBetrieb" });
-    break;
+    /* Nicht abbrechen: ein weiterer Nachbartag kann schon ab dem ersten Abschnitt verletzt sein (sperrt). */
+    geteiltGemeldet = true;
   }
   /* Dienste je Woche: Montag bis Sonntag, der geprüfte Tag nicht doppelt gezählt. */
   if (e.maxDiensteWoche) {

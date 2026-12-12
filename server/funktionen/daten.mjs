@@ -1040,7 +1040,7 @@ async function behandeln(req, context, ctx) {
         let bleibt;
         try {
           bleibt = await anderesLeitungszugangBleibt(store, { raum: sB.bestand, bestand: eigenerBestand, ort: eigenerOrt,
-            ohne: new Set([...gesperrtWuerden, ...eigeneKette]) });
+            ohne: new Set([...gesperrtWuerden, ...eigeneKette]), eigenePerson: sB.person });
         } catch {
           return antwort({ fehler: "Gerade nicht prüfbar. Es wurde nichts gesperrt.", text: "Bitte später erneut versuchen." }, 503);
         }

@@ -132,6 +132,7 @@ describe("Bewusste Sperrung des eigenen Zugangs", () => {
     ["gesperrt", { angemeldetAm: "2026-12-01T00:00:00.000Z", gesperrt: true }],
     ["abgelaufen", { angemeldetAm: "2026-12-01T00:00:00.000Z", laeuftAb: "2026-01-02T00:00:00.000Z" }],
     ["Demozugang", { angemeldetAm: "2026-12-01T00:00:00.000Z", demo: true }],
+    ["dieselbe Person mit einem weiteren Code", { angemeldetAm: "2026-12-01T00:00:00.000Z", person: "al" }],
     ["ohne Person", { angemeldetAm: "2026-12-01T00:00:00.000Z", person: null }],
     ["Person ist keine Leitung", { angemeldetAm: "2026-12-01T00:00:00.000Z", person: "am" }],
     ["Person gibt es nicht mehr", { angemeldetAm: "2026-12-01T00:00:00.000Z", person: "weg" }],
@@ -204,7 +205,7 @@ describe("Bewusste Sperrung des eigenen Zugangs", () => {
     expect(a.ok, JSON.stringify(a)).toBe(true);
     const id = a.account.id;
     const m = await A.mitgliedschaftAnlegen(s, { accountId: id, raum: RAUM, betrieb: 0, mandantId: "m-a",
-      rolle: "leitung", person: "al", status: "aktiv" });
+      rolle: "leitung", person: "al2", status: "aktiv" });
     expect(m.ok, JSON.stringify(m)).toBe(true);
     const t = await anmelden(C.al);
     expect((await sperren(t, { eigenenSperren: true })).status).toBe(409);
