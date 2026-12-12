@@ -17,7 +17,7 @@
 
    Variante A (Entscheidung 12.12.2026 19:00 Nr. 6, Nachtrag): Am Ende die Karte „Identitätsklärung der Leitungen“ (ohne Schalter).
    ========================================================================== */
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import * as SP from "../speicher.js";
 import { Card, CardHead, Btn, Pill, Field, Inp, Sel, Leer } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
@@ -366,6 +366,9 @@ export function Identitaetsklaerung({ vorgabe, api = SP } = {}) {
   const [fehler, setFehler] = useState(null);
   const [hinweis, setHinweis] = useState(null);
   const [laeuft, setLaeuft] = useState(false);
+  /* Die Knöpfe stehen oft weit unter der Meldung (Telefon): Meldung in den Blick holen. */
+  const meldung = useRef(null);
+  useEffect(() => { if (fehler || hinweis) meldung.current?.scrollIntoView({ block: "center" }); }, [fehler, hinweis]);
 
   const laden = async () => {
     try { setDaten(await api.identitaetsklaerungen()); }
@@ -422,9 +425,11 @@ export function Identitaetsklaerung({ vorgabe, api = SP } = {}) {
         <Field label="Code aus der Authenticator-App (zweiter Faktor)" hint="Für jedes Bestätigen und Zurücknehmen ein neuer Code.">
           <Inp {...CODEFELD} value={code} maxLength={16} onChange={(e) => setCode(e.target.value)} placeholder="6-stelliger Code"
             style={{ maxWidth: 220 }} /></Field>
-        {fehler && <div role="alert" style={{ padding: "13px 16px", borderRadius: "var(--v4-r-mittel)", background: C.dangerLight,
-          color: C.danger, fontSize: 13.5, lineHeight: 1.5 }}>{fehler}</div>}
-        {hinweis && <div role="status" style={{ fontSize: 14 }}>{hinweis}</div>}
+        {(fehler || hinweis) && <div ref={meldung}>
+          {fehler && <div role="alert" style={{ padding: "13px 16px", borderRadius: "var(--v4-r-mittel)", background: C.dangerLight,
+            color: C.danger, fontSize: 13.5, lineHeight: 1.5 }}>{fehler}</div>}
+          {hinweis && <div role="status" style={{ fontSize: 14 }}>{hinweis}</div>}
+        </div>}
         {betriebe.every((b) => !b.leitungen || !b.leitungen.length) ? (
           <Leer titel="Keine Leitung mit Zugang" text="Sobald eine Leitung einen Zugang hat, erscheint sie hier zur Klärung." />
         ) : betriebe.filter((b) => b.leitungen && b.leitungen.length).map((b) => (

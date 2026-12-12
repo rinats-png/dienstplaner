@@ -101,7 +101,7 @@ export function BetreiberMandanten({ db, akt, oeffne }) {
 
   return (
     <div>
-      <H1 sub="Je Kunde ein Mandant und eine Stufe. Was den Preis bewegt, entscheidet der Kunde selbst — ein zusätzlicher Planer-Zugang oder ein Standort über dem Kontingent."
+      <H1 sub="Je Kunde ein Mandant und eine Stufe. Was den Preis bewegt, entscheidet der Kunde selbst — ein zusätzlicher Planer-Zugang oder ein Standort über dem Kontingent. Identitätsklärung der Leitungen: unter „Selbststarts“."
         right={<Btn kind="primary" onClick={() => setNeu(true)}>Mandant anlegen</Btn>}>Mandanten</H1>
 
       <KpiRow>
