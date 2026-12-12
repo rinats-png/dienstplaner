@@ -2661,7 +2661,7 @@ export function tagesaufgaben(sitz) {
         aktion: vorgang.veraltet ? "Ende erfassen" : "Ausstempeln" });
     const offen = offeneErfassung(m, p, addDays(d0, -1));
     if (offen.length) push({ art: "zeiten", dringend: false, ziel: "meine",
-      titel: `${offen.length} Zeiten bestätigen`, text: "Solange offen, bleibt das Stundenkonto eine Hochrechnung", anzahl: offen.length });
+      titel: offen.length === 1 ? "1 Zeit bestätigen" : `${offen.length} Zeiten bestätigen`, text: "Solange offen, bleibt das Stundenkonto eine Hochrechnung", anzahl: offen.length });
     const meineNachweise = p.qualifikationen.map((q) => nachweisStand(m, p, q))
       .filter((s) => s.stand === "abgelaufen" || s.stand === "laeuft_ab");
     if (meineNachweise.length) push({ art: "nachweis", dringend: meineNachweise.some((x) => x.stand === "abgelaufen"),

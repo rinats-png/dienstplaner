@@ -14,6 +14,7 @@ import { zweiterAbschnittLage } from "../../server/lib/schutzpruefung.mjs";
 import { pauseZuLang } from "../../server/lib/zeitregeln.mjs";
 import { istZweiterAbschnittFehler } from "../../server/lib/zeiterfassung.mjs";
 import * as SP from "../speicher.js";
+import { ruheHinweiseIst } from "../lib/ruhe-ist.js";
 
 /** Hinweis im Formular beim fehlenden zweiten Paar (GD-B2): was die Leitung tun kann. */
 export const ZWEITES_FEHLT_HINWEIS = "Das zweite Stempelpaar fehlt. Beginn und Ende des zweiten Abschnitts eintragen — oder beide Felder leer lassen, wenn bewusst nur ein Paar gewollt war: "
@@ -194,5 +195,30 @@ export function ZweiterAbschnittOffen({ sitz, akt, start = [] }) {
                 }} />)}
           </div>);
       })}
+    </div>);
+}
+
+/* Ruhezeit aus den erfassten Zeiten (src/lib/ruhe-ist.js): reiner Hinweis in den Stempelbefunden, ohne Knopf und ohne Sperre. */
+const dauerText = (stunden) => { const min = Math.round(stunden * 60); return `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")} min`; };
+
+export function RuheHinweise({ sitz, ym }) {
+  const m = sitz.mandant;
+  const liste = ruheHinweiseIst(m, ym);
+  if (!liste.length) return null;
+  const name = (pid) => { const x = m.personen.find((q) => String(q.id) === String(pid)); return x ? `${x.vorname} ${x.nachname}` : pid; };
+  return (
+    <div style={{ padding: "14px 18px", borderBottom: `1px solid ${C.lineSoft}` }}>
+      <div style={{ fontSize: 13.5, fontWeight: 600, marginBottom: 6 }}>
+        {liste.length === 1 ? "1 Hinweis zur Ruhezeit" : `${liste.length} Hinweise zur Ruhezeit`}</div>
+      <div style={{ fontSize: 12.5, color: C.dim, marginBottom: 6, lineHeight: 1.45 }}>
+        Zwischen den erfassten Zeiten liegen weniger als 11 Stunden (§ 5 ArbZG). Nur ein Hinweis: Nichts wird gesperrt oder
+        geändert. „vorläufig“: Mindestens eine der Zeiten ist noch nicht bestätigt.</div>
+      {liste.map((h) => (
+        <div key={`${h.personId}|${h.tag}`} style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center", padding: "5px 0", borderTop: `1px solid ${C.lineSoft}` }}>
+          <span style={{ minWidth: 200, ...NUM }}>{name(h.personId)}</span>
+          <span style={{ ...NUM }}>{fKurz(h.vorTag)} bis {h.bis} · {fKurz(h.tag)} ab {h.ab} · {dauerText(h.stunden)} Ruhe</span>
+          {h.vorlaeufig && <Pill size="sm" tone="warn">vorläufig</Pill>}
+          {h.abs2 && <span style={{ fontSize: 12.5, color: C.dim }}>{h.abs2}</span>}
+        </div>))}
     </div>);
 }
