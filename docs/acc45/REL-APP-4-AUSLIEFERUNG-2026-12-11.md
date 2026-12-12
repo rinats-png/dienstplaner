@@ -507,3 +507,9 @@ Inhalt: § 34a GewO – neue Sicherheits- und Leitstellenbetriebe prüfen Bewach
 - Prüfungen: Typen 0, Bau, Verdrahtung, Lint 0 Fehler, 732 betroffene Testdateien in drei Teilen grün.
 - Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
 - Betrieb: Bestehende Betriebe gelten bis zur Bestätigung in der Betreiberkonsole als ungeklärt.
+
+## 4ax — 12.12.2026, 22:05 Uhr (MEZ)
+- Bild `centric-dp:b180685c` (`sha256:34076c11c784160526dc6f93cb02e3e096308ca5447c75e4f4399b30a8a49bc8`); Rückweg `centric-dp:f12d4cd6`, Satz `.vor-20261212T210500Z`.
+- Inhalt: Identitätsklärung auch für Betriebe mit eigenem Raum; Konsole zeigt Namen erst nach Öffnen mit Code; Klärung besser auffindbar; Korrekturen Telefonbreite, Kontrast, § 34a-Demopersonen.
+- Prüfungen: Typen 0, Bau, Verdrahtung, Lint 0 Fehler, 601 betroffene Testdateien; ein Befund (ungenutzter Import) behoben und gezielt nachgeprüft.
+- Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
