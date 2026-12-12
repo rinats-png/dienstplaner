@@ -118,7 +118,7 @@ export const BlattHinweis = createContext(/** @type {any} */ (null));
 export const BLATT_ZU = "centric-blatt-zu";
 const BLATT_STAPEL = "centric-blatt-stapel";   // ANW-T03-1 (B1): der Hinweis steht nur im obersten Blatt
 
-export function Sheet({ open, onClose, titel, children, width = 700, erledigt = false, onVerwerfen = null }) {
+export function Sheet({ open, onClose, titel, children, width = 700, erledigt = false, onVerwerfen = null, sofort = false }) {
   const blatt = useRef(null);
   const vorher = useRef(null);
   /* onClose steht in einer Ref, nicht in den Abhängigkeiten des Effekts.
@@ -127,7 +127,7 @@ export function Sheet({ open, onClose, titel, children, width = 700, erledigt = 
      in einem Feld des Blatts neu: Aufräumen gab den Fokus zurück, der neue
      Lauf setzte ihn auf das erste Element — „Fertig". Wer „Ömer" tippte,
      bekam „Ö". */
-  const schutz = useVerwerfSchutz(!!open, onClose, erledigt, onVerwerfen);
+  const schutz = useVerwerfSchutz(!!open, onClose, erledigt, onVerwerfen, sofort);
   const schliessen = useRef(schutz.schliessen);
   schliessen.current = schutz.schliessen;   // Escape: mit Eingaben erst fragen
   const hinweis = useContext(BlattHinweis);

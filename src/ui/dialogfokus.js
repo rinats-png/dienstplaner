@@ -51,19 +51,19 @@ export function useDialogFokus(ref, offen, onClose, zuoberst = false) {
 
 /* Getippte Eingaben nicht ungefragt verwerfen: Hat der Nutzer im Blatt etwas eingegeben oder geändert, fragen Escape
    und Hintergrundklick erst nach; unberührte Blätter schließen wie bisher. erledigt: Das Blatt zeigt nach dem Absenden
-   noch ein Ergebnis — dann gibt es nichts mehr zu verwerfen. */
-export function verwerfMerker() {
+   noch ein Ergebnis — dann gibt es nichts mehr zu verwerfen. nurEntwurf (sofort speichernd): nur data-entwurf zählt. */
+export function verwerfMerker(nurEntwurf = false) {
   let geaendert = false;
   return {
-    merke: () => { geaendert = true; },
+    merke: (e) => { if (!nurEntwurf || e?.target?.closest?.("[data-entwurf]")) geaendert = true; },
     zuruecksetzen: () => { geaendert = false; },
     fragt: () => geaendert,
   };
 }
 
-export function useVerwerfSchutz(offen, onClose, erledigt = false, onVerwerfen = null) {
+export function useVerwerfSchutz(offen, onClose, erledigt = false, onVerwerfen = null, nurEntwurf = false) {
   const merker = useRef(null);
-  if (!merker.current) merker.current = verwerfMerker();
+  if (!merker.current) merker.current = verwerfMerker(nurEntwurf);
   const [frage, setFrage] = useState(false);
   if (!offen || erledigt) merker.current.zuruecksetzen();
   useEffect(() => { if (!offen || erledigt) setFrage(false); }, [offen, erledigt]);
