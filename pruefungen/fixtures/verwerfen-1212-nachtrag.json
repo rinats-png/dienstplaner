@@ -63,7 +63,7 @@
    "import { useEffect, useRef } from \"react\";\n"
   ],
   [
-   "\n/* Getippte Eingaben nicht ungefragt verwerfen: Hat der Nutzer im Blatt etwas eingegeben oder geändert, fragen Escape\n   und Hintergrundklick erst nach; unberührte Blätter schließen wie bisher. erledigt: Das Blatt zeigt nach dem Absenden\n   noch ein Ergebnis — dann gibt es nichts mehr zu verwerfen. */\nexport function verwerfMerker() {\n  let geaendert = false;\n  return {\n    merke: () => { geaendert = true; },\n    zuruecksetzen: () => { geaendert = false; },\n    fragt: () => geaendert,\n  };\n}\n\nexport function useVerwerfSchutz(offen, onClose, erledigt = false, onVerwerfen = null) {\n  const merker = useRef(null);\n  if (!merker.current) merker.current = verwerfMerker();\n  const [frage, setFrage] = useState(false);\n  if (!offen || erledigt) merker.current.zuruecksetzen();\n  useEffect(() => { if (!offen || erledigt) setFrage(false); }, [offen, erledigt]);\n  return {\n    frage: frage && offen && !erledigt,\n    merke: merker.current.merke,\n    schliessen: () => { if (merker.current.fragt()) setFrage(true); else onClose(); },\n    weiter: () => setFrage(false),\n    verwerfen: () => { setFrage(false); merker.current.zuruecksetzen(); (onVerwerfen || onClose)(); },\n  };\n}\n",
+   "\n/* Getippte Eingaben nicht ungefragt verwerfen: Hat der Nutzer im Blatt etwas eingegeben oder geändert, fragen Escape\n   und Hintergrundklick erst nach; unberührte Blätter schließen wie bisher. erledigt: Das Blatt zeigt nach dem Absenden\n   noch ein Ergebnis — dann gibt es nichts mehr zu verwerfen. nurEntwurf (sofort speichernd): nur data-entwurf zählt. */\nexport function verwerfMerker(nurEntwurf = false) {\n  let geaendert = false;\n  return {\n    merke: (e) => { if (!nurEntwurf || e?.target?.closest?.(\"[data-entwurf]\")) geaendert = true; },\n    zuruecksetzen: () => { geaendert = false; },\n    fragt: () => geaendert,\n  };\n}\n\nexport function useVerwerfSchutz(offen, onClose, erledigt = false, onVerwerfen = null, nurEntwurf = false) {\n  const merker = useRef(null);\n  if (!merker.current) merker.current = verwerfMerker(nurEntwurf);\n  const [frage, setFrage] = useState(false);\n  if (!offen || erledigt) merker.current.zuruecksetzen();\n  useEffect(() => { if (!offen || erledigt) setFrage(false); }, [offen, erledigt]);\n  return {\n    frage: frage && offen && !erledigt,\n    merke: merker.current.merke,\n    schliessen: () => { if (merker.current.fragt()) setFrage(true); else onClose(); },\n    weiter: () => setFrage(false),\n    verwerfen: () => { setFrage(false); merker.current.zuruecksetzen(); (onVerwerfen || onClose)(); },\n  };\n}\n",
    ""
   ]
  ],
@@ -73,11 +73,11 @@
    ""
   ],
   [
-   "export function Sheet({ open, onClose, titel, children, width = 700, erledigt = false, onVerwerfen = null }) {\n",
+   "export function Sheet({ open, onClose, titel, children, width = 700, erledigt = false, onVerwerfen = null, sofort = false }) {\n",
    "export function Sheet({ open, onClose, titel, children, width = 700 }) {\n"
   ],
   [
-   "  const schutz = useVerwerfSchutz(!!open, onClose, erledigt, onVerwerfen);\n  const schliessen = useRef(schutz.schliessen);\n  schliessen.current = schutz.schliessen;   // Escape: mit Eingaben erst fragen\n",
+   "  const schutz = useVerwerfSchutz(!!open, onClose, erledigt, onVerwerfen, sofort);\n  const schliessen = useRef(schutz.schliessen);\n  schliessen.current = schutz.schliessen;   // Escape: mit Eingaben erst fragen\n",
    "  const schliessen = useRef(onClose);\n  schliessen.current = onClose;\n"
   ],
   [

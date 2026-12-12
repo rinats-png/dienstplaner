@@ -20,6 +20,18 @@ describe("Eingaben verwerfen", () => {
     expect(m.fragt()).toBe(false);
   });
 
+  it("sofort speicherndes Blatt (Personalakte): nur Entwurfsfelder lösen die Rückfrage aus", () => {
+    const ziel = (entwurf) => ({ target: { closest: (s) => (entwurf && s === "[data-entwurf]" ? {} : null) } });
+    const m = verwerfMerker(true);
+    m.merke(ziel(false));
+    expect(m.fragt()).toBe(false);
+    m.merke(ziel(true));
+    expect(m.fragt()).toBe(true);
+    const akte = SRC("ansichten/personalakte.jsx");
+    expect(akte).toContain("width={800} sofort>");
+    expect(akte.match(/data-entwurf=""/g)).toHaveLength(3);   // Eintritt, Abwesenheit, Versetzung
+  });
+
   it("die Rückfrage ist ein Dialog mit beiden Wegen; ein unberührtes Blatt zeigt sie nicht", () => {
     const frage = renderToStaticMarkup(h(VerwerfFrage, { onWeiter() {}, onVerwerfen() {} }));
     expect(frage).toContain('role="dialog" aria-modal="true" aria-label="Eingaben verwerfen?"');
