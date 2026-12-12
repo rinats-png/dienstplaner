@@ -36,6 +36,8 @@
                  dazu Datenschutzlauf: Schutzsicherung gescheitert
                  (datenschutzlauf:letzter, art „sicherung“)            → warnung
      fehler      gleitende Fehlerzählung (gesund-zaehler.mjs)          → warnung
+     anmeldebremse  nur mit CENTRIC_ALARM_ANMELDEBREMSE=true (ABN-S2 S2-d):
+                 Anmeldung an der Gesamtgrenze abgewiesen              → warnung
      widerrufbuch  E-M6: Buch nicht prüfbar oder Widerruf nicht im Buch
                  (widerrufbuch.mjs, widerrufbuchLage)                 → warnung
      kontowiderrufbuch  BE-1: Konto-Widerrufbuch nicht prüfbar oder Sperre/
@@ -59,7 +61,8 @@ import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { getStore, ablageWurzel } from "./ablage.mjs";
 import { sperrZustand } from "./raumsperre.mjs";
-import { zaehlung, FENSTER_MS } from "./gesund-zaehler.mjs";
+import { zaehlung, anmeldeflutZahl, FENSTER_MS } from "./gesund-zaehler.mjs";
+import { anmeldebremseAlarmAn } from "./schalter.mjs";
 import { zustellZaehlung, ZAEHL_FENSTER_MS } from "./zustellzaehler.mjs";
 import { zustellKonfiguration } from "./versand.mjs";
 import { pushBetrieb } from "./push-betrieb.mjs";
@@ -208,6 +211,13 @@ function fehlerPruefen(g, jetzt) {
   return { stufe: ursachen.length ? "warnung" : "ok", fensterMinuten: FENSTER_MS / 60000, ...z, ursachen };
 }
 
+/* ABN-S2 S2-d: Warnung, solange in den letzten FENSTER_MS eine Anmeldung an der Gesamtgrenze abgewiesen wurde. Nur
+   die Anzahl — keine Herkunft, kein Code. Nie kritisch, nie eine Sperre. */
+function anmeldebremsePruefen(jetzt) {
+  const n = anmeldeflutZahl(jetzt);
+  return { stufe: n > 0 ? "warnung" : "ok", fensterMinuten: FENSTER_MS / 60000, abweisungenGesamt: n };
+}
+
 /** Mail und Push (WP-30). Nur Ja/Nein und Zähler — nie ein Wert, nie ein
     Empfänger, nie ein Text. „warnung“, wenn ein Kanal dauerhaft scheitert:
     mindestens die Schwelle endgültig fehlgeschlagen und mehr Fehlschläge als
@@ -305,6 +315,7 @@ async function pruefenAlle(g, jetzt) {
     sicherung: await sicherungPruefen(g, jetzt),
     loeschlauf: await loeschlaufPruefen(g, jetzt),
     fehler: fehlerPruefen(g, jetzt),
+    ...(anmeldebremseAlarmAn() ? { anmeldebremse: anmeldebremsePruefen(jetzt) } : {}),
     planer: planerLage(),
     zustellung: zustellungPruefen(g, jetzt),
     /* WP-48: Räume ab 4,5 MB (nur Zahl und Höchstwert, keine Raumnamen) — Warnung, nie eine Sperre. */

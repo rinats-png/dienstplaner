@@ -179,6 +179,10 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (WP-I4, Betreiberentscheidung 25.11. 1.5 C: Plan-Probelauf einer internen Vorgabe, POST /api/vorgaben-probelauf; nur lesen, nur org.edit; nur genau true)"
     },
+    "CENTRIC_ALARM_ANMELDEBREMSE": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (ABN-S2 S2-d: zusätzliche Prüfung „anmeldebremse“ in /gesund mit Betreiberalarm, wenn die Gesamtgrenze der Anmeldung abweist; keine Grenze ändert sich; nur genau true)"
+    },
     "CENTRIC_ALTPLAN_VORSCHAU": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (WP-I19 Teil 3: Vorschau einer Altplan-Tabelle, POST /api/altplan-vorschau; nur lesen, nur Leitung, keine Übernahme, kein Modell; nur genau true)"

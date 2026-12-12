@@ -24,7 +24,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { bremse, lastbremse, entlasten, vermerkeZuruecknehmen, kennung, kennungPerson, kennungBetrieb, kennungRaum, kennungCode, stempelDeckel, herkunft, herkunftErlaubt, zuVielAntwort,
   protokoll, notbremse, notentlasten, lesenGrenze, lesenAnteilGrenze, gueltigeDurchlassen, sperrversuchZaehlen,
   sperrAuswertungBeginnen, sperrAuswertungenAbwarten } from "../lib/schutz.mjs";
-import { ereignis } from "../lib/gesund-zaehler.mjs";
+import { ereignis, anmeldeflutVermerken } from "../lib/gesund-zaehler.mjs";
 import { groesseVermerken, bestandGroesseFuer, bestandGroesse, UEBER_GRENZE_TEXT } from "../lib/bestandgroesse.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { bestandFuerRolle, bestandFuerAntwort, zusammenfuehren, schreibumfang, absageText, rolleVergebbar, sitzungsRolleBekannt,
@@ -1519,6 +1519,7 @@ async function behandeln(req, context, ctx) {
             sperrversuchZaehlen(k, b.wartet, { ohneEigeneSperre: !!b.dimension });
             gezaehlt();
             await protokoll("anmelden", k, "gebremst", `${b.grund}${b.dimension ? ` (${b.dimension})` : ""}`);
+            if (b.dimension === "gesamt") anmeldeflutVermerken();
             return zuVielAntwort(b.wartet);
           }
           /* Die zweite Grenze im Prozessspeicher, wie bei anmelden-konto: Sie
@@ -1529,6 +1530,7 @@ async function behandeln(req, context, ctx) {
             sperrversuchZaehlen(k, nb.wartet, { ohneEigeneSperre: true });
             gezaehlt();
             await protokoll("anmelden", k, "notbremse", nb.dimension || null);
+            if (nb.dimension === "gesamt") anmeldeflutVermerken();
             return zuVielAntwort(nb.wartet);
           }
         } finally {
