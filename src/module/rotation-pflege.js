@@ -9,12 +9,12 @@
    Arten (X2 a, X3 b): „Einsatz“ (befristet, mit Ende), „Zugehörigkeit“
    (Wechsel ab einem Tag, Ende offen) und „Ziel“ (Pflichtstation, Datum der
    Festlegung, ohne Ende). Ein Dienstplaneintrag ändert die Zugehörigkeit
-   nie. Die Maske prüft wie der Server (pruefeRotationEintrag: Person,
+   nie; ein Wechsel wirkt erst nach der Bestätigung der Leitung (mit Vermerk). Die Maske prüft wie der Server (pruefeRotationEintrag: Person,
    Einheit des Betriebs, Tage, Form); der Server entscheidet (rotationZusammen,
    modul-wege.mjs). Einträge lassen sich entfernen, nicht ändern (neu anlegen).
    ========================================================================== */
 import { createElement as h, useState } from "react";
-import { pruefeRotationEintrag, rotationListe, ROTATION_ARTEN } from "../../server/lib/modul-rotation.mjs";
+import { pruefeRotationEintrag, rotationListe, rotationUnbestaetigt, rotationWirksam, ROTATION_ARTEN } from "../../server/lib/modul-rotation.mjs";
 import { RotationUebersicht } from "./rotation.jsx";
 import { RAHMEN, FELD, EINGABE, ZEILE, UEBERSCHRIFT, knopf, liste, istObjekt, personName, neueKennung, meldungZeile, statusZeile,
   modulSchreibeVon, NUR_LEITUNG } from "./modul-pflege.js";
@@ -40,6 +40,23 @@ export function rotationEintragen(m, f) {
   return { rotationen: { ...w, [`${id}|${e.von}`]: e } };
 }
 
+/**
+ * Die Leitung bestätigt einen Wechsel der Zugehörigkeit ausdrücklich (X2, RO-3): Tag der Bestätigung und Vermerk am Eintrag.
+ * Erst danach wirkt er auf Plan, Sicht und Schreibgrenzen; die gespeicherte Zugehörigkeit der Person ändert sich nie.
+ * @param {any} m @param {string} schluessel @param {string} vermerk @param {string} heute
+ * @returns {{ rotationen: any } | { grund: string }}
+ */
+export function rotationBestaetigen(m, schluessel, vermerk, heute) {
+  const w = istObjekt(m && m.rotationen) ? m.rotationen : {};
+  const e = w[schluessel];
+  if (!istObjekt(e) || e.art !== "zugehoerigkeit") return { grund: "Nur ein Wechsel der Zugehörigkeit lässt sich bestätigen." };
+  if (rotationWirksam(e)) return { grund: "Dieser Wechsel ist schon bestätigt." };
+  const neu = { ...e, bestaetigt: heute, vermerk: String(vermerk || "").trim() };
+  const g = pruefeRotationEintrag(neu, { einheiten: liste(m && m.einheiten) });
+  if (g) return { grund: g };
+  return { rotationen: { ...w, [schluessel]: neu } };
+}
+
 /** @param {{ m: any, heute: string, schreibe: ((feld: string, wert: any) => void) | null }} props */
 export function RotationPflege({ m, heute, schreibe }) {
   const einheiten = liste(m && m.einheiten);
@@ -47,6 +64,7 @@ export function RotationPflege({ m, heute, schreibe }) {
   const [f, setF] = useState(leerF);
   const [meldung, setMeldung] = useState("");
   const [status, setStatus] = useState("");
+  const [vermerke, setVermerke] = useState(/** @type {Record<string, string>} */ ({}));
   if (!schreibe) return h("p", { style: { margin: 0 } }, `Rotation eintragen: ${NUR_LEITUNG}`);
   const personen = liste(m.personen).filter((p) => p.status !== "ausgetreten");
   const w = istObjekt(m.rotationen) ? m.rotationen : {};
@@ -60,13 +78,31 @@ export function RotationPflege({ m, heute, schreibe }) {
     schreibe("rotationen", r.rotationen);
     setF({ ...leerF, einheit: einheitGewaehlt });
   };
+  const unbestaetigt = rotationUnbestaetigt(w, heute || "0000-01-01");
   const eintraege = Object.entries(w).filter(([, e]) => istObjekt(e)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return h("section", { "aria-label": "Rotation eintragen", style: { ...RAHMEN, display: "grid", gap: 8, maxWidth: "100%" } },
     h("h4", { style: UEBERSCHRIFT }, "Rotation eintragen"),
+    unbestaetigt.length > 0 && h("p", { role: "status", style: { margin: 0 } },
+      `Hinweis: ${unbestaetigt.length === 1 ? "Ein Wechsel der Zugehörigkeit ist" : `${unbestaetigt.length} Wechsel der Zugehörigkeit sind`} fällig, aber nicht bestätigt — ohne Bestätigung ändert sich nichts.`),
     h("p", { style: { margin: 0 } }, "Ein Wechsel der Zugehörigkeit ist mitbestimmungsrelevant. Ein Ziel gilt als erfüllt, wenn ein abgeschlossener Einsatz in der Einheit liegt — das ersetzt keine Weiterbildungsbescheinigung."),
     eintraege.length > 0 && h("ul", { "aria-label": "Eingetragene Rotationen", style: { margin: 0, paddingLeft: 18 } }, eintraege.map(([k, e]) => {
       const text = `${pName(e.personId)}: ${ART_TEXT[e.art] || e.art} ${einheitName(e.einheitId)} ab ${e.von}${e.bis ? ` bis ${e.bis}` : ""}${e.art === "ziel" ? (e.pflicht === false ? " (wahlweise)" : " (Pflicht)") : ""}`;
+      const offen = e.art === "zugehoerigkeit" && !rotationWirksam(e);
+      const bestaetigen = () => {
+        const r = rotationBestaetigen(m, k, vermerke[k], heute);
+        if ("grund" in r) { setMeldung(r.grund); setStatus(""); return; }
+        setMeldung(""); setStatus("Wechsel bestätigt — wird gespeichert.");
+        schreibe("rotationen", r.rotationen);
+      };
       return h("li", { key: k, style: { display: "grid", gap: 4 } }, text,
+        e.art === "zugehoerigkeit" && (offen
+          ? h("div", { style: { display: "grid", gap: 4 } },
+            h("span", { role: "status" }, "Nicht bestätigt — wirkt nicht, die Zugehörigkeit bleibt unverändert."),
+            h("label", { style: FELD }, "Vermerk zur Bestätigung",
+              h("input", { "aria-label": `Vermerk zur Bestätigung: ${text}`, type: "text", maxLength: 200, value: vermerke[k] || "", style: EINGABE,
+                onChange: (ev) => setVermerke({ ...vermerke, [k]: ev.target.value }) })),
+            h("div", null, knopf(`Wechsel bestätigen: ${text}`, bestaetigen, { disabled: (vermerke[k] || "").trim().length < 3 })))
+          : h("span", null, `Bestätigt am ${e.bestaetigt}: ${e.vermerk}`)),
         h("div", null, knopf(`Rotation entfernen: ${text}`, () => {
           const neu = { ...w }; delete neu[k];
           setMeldung(""); setStatus("Entfernt — wird gespeichert.");
