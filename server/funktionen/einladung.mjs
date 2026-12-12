@@ -8,7 +8,7 @@ import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { einladungAusstellen, einladungEinloesen, einladungenListe, einladungWiderrufen, frischeBestaetigung,
-  einladungRechtePruefen, faktorcodeAusstellen } from "../lib/einladungen.mjs";
+  einladungRechtePruefen, faktorcodeAusstellen, GRUND_ABGESCHALTET } from "../lib/einladungen.mjs";
 
 /* ==========================================================================
    EINLADUNGEN (WP-18)
@@ -16,7 +16,8 @@ import { einladungAusstellen, einladungEinloesen, einladungenListe, einladungWid
      POST /api/einladung             Leitung: Einladung für eine Person des eigenen Betriebs
                                      { personId, rolle?, bestaetigung, zweiteLeitung? } → { id, einladung, bis,
                                        person, rolle, ohneZweiteLeitung? }
-                                     zweiteLeitung: { zugangscode, zweifaktor } — Zustimmung einer weiteren
+                                     zweiteLeitung: { zugangscode, zweifaktor } | { email, passwort, zweifaktor }
+                                       — Zustimmung einer weiteren
                                        Leitung, wenn die Person schon einen Zugang mit zweitem Faktor hatte
                                        (lib/einladungen.mjs); fehlt sie: 403 mit zweiteLeitung: "erforderlich"
                                      bestaetigung (B1, höchstens fünf Minuten alt):
@@ -150,7 +151,7 @@ export default async (req) => {
         /* Streng: Jede nicht leere Zeichenkette gilt als Nachweis und zählt als Versuch (aus PR #277). */
         /* Auch der Zugangscode einer zweiten Leitung wird verglichen und zählt als Versuch. */
         const mitZweit = zugangZweiteLeitungAn() && pfad === "/api/einladung"
-          && typeof rumpf.zweiteLeitung?.zugangscode === "string";
+          && (typeof rumpf.zweiteLeitung?.zugangscode === "string" || typeof rumpf.zweiteLeitung?.email === "string");
         const mitNachweis = ["zweifaktor", "zugangscode", "passwort"]
           .some((x) => typeof best[x] === "string" && best[x] !== "") || mitZweit;
         let bn = null;
@@ -201,14 +202,17 @@ export default async (req) => {
         if (mitZweit && (e.ok || e.grund !== "zweite leitung fehlt")) await vermerkeZuruecknehmen(bn);
         if (!e.ok) {
           await protokoll("einladung", k, "abgewiesen", e.grund, wer);
+          if (e.status === 429) return zuVielAntwort(Number(/** @type {any} */ (e).wartet) || 60);
           return antwort({ fehler: e.fehler, ...("zweiteLeitung" in e ? { zweiteLeitung: e.zweiteLeitung } : {}) }, e.status);
         }
         /* Im Protokoll nur die Kennung der Einladung, keine Angaben zur eingeladenen Person. */
         await protokoll("einladung", k, "erfolg",
           `ausgestellt (${e.rolle}) · ${e.id}${e.zweiteLeitung ? " · zweite Leitung" : ""}`
-          + `${e.ohneZweiteLeitung ? " · früherer zweiter Faktor, keine weitere Leitung" : ""}`, wer);
+          + `${e.ohneZweiteLeitung ? (e.ohneZweiteLeitungGrund === GRUND_ABGESCHALTET
+            ? " · früherer zweiter Faktor, zweite Leitung abgeschaltet" : " · früherer zweiter Faktor, keine weitere Leitung") : ""}`, wer);
         return antwort({ ok: true, id: e.id, einladung: e.einladung, bis: e.bis, ausgestellt: e.ausgestellt,
-          person: e.person, rolle: e.rolle, ...(e.ohneZweiteLeitung ? { ohneZweiteLeitung: true } : {}) });
+          person: e.person, rolle: e.rolle,
+          ...(e.ohneZweiteLeitung ? { ohneZweiteLeitung: true, ohneZweiteLeitungGrund: e.ohneZweiteLeitungGrund } : {}) });
       }
 
       /* ------------------------------ Liste ---------------------------------- */

@@ -230,7 +230,14 @@ describe("neuer Zugang und zweite Leitung", () => {
     const t = await angemeldet("a");
     const r = await einladen(t, "a", "p");
     expect(r.status, r.roh).toBe(200);
-    expect(r.ohneZweiteLeitung).toBeUndefined();
+    /* Der Entfall steht auch bei „aus“ am Vorgang, mit Grund (Entscheidung 12.12.2026, Nachtrag). */
+    expect(r.ohneZweiteLeitung).toBe(true);
+    expect(r.ohneZweiteLeitungGrund).toContain("Vom Betreiber abgeschaltet");
+    weiter();
+    const l = await anfrage(einladung, "/api/einladung/liste", {}, t);
+    expect(l.einladungen.find((x) => x.id === r.id).zweiteLeitung.grund).toContain("Vom Betreiber abgeschaltet");
+    expect(await protokollText()).toContain("zweite Leitung abgeschaltet");
+
   });
 });
 

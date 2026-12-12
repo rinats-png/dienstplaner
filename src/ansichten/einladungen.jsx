@@ -143,7 +143,13 @@ export function EinladungsListe({ liste, neu = 0, onWiderrufen, onSperren = null
               <td>{e.ausgestellt ? bisText(Date.parse(e.ausgestellt)) : ""}</td>
               <td>{bisText(e.bis)}</td>
               <td>{STATUS_TEXT[e.status] || e.status}{e.am && e.status !== "offen" ? ` (${bisText(Date.parse(e.am))})` : ""}
-                {e.neu ? " · neu" : ""}{e.ersetzt ? " · durch neuere ersetzt" : ""}</td>
+                {e.neu ? " · neu" : ""}{e.ersetzt ? " · durch neuere ersetzt" : ""}
+                {e.zweiteLeitung && e.zweiteLeitung.stand === "entfallen" && (
+                  <div data-zweite-entfallen="" style={{ fontSize: 12, color: C.dim, maxWidth: "24ch", overflowWrap: "anywhere" }}>
+                    Ohne Zustimmung einer weiteren Leitung: {e.zweiteLeitung.grund}</div>)}
+                {e.zweiteLeitung && e.zweiteLeitung.stand === "bestaetigt" && (
+                  <div data-zweite-bestaetigt="" style={{ fontSize: 12, color: C.dim }}>
+                    Mit Zustimmung einer weiteren Leitung</div>)}</td>
               <td>{e.status === "offen" && onWiderrufen && (
                 <Btn size="sm" disabled={laeuft} onClick={() => onWiderrufen(e.id)}>Widerrufen</Btn>)}
                 {e.status === "eingeloest" && onSperren && (
@@ -154,21 +160,44 @@ export function EinladungsListe({ liste, neu = 0, onWiderrufen, onSperren = null
     </div>);
 }
 
-const ZWEIT_LEER = { zugangscode: "", zweifaktor: "" };
+const ZWEIT_LEER = { art: "code", zugangscode: "", email: "", passwort: "", zweifaktor: "" };
 
-/** Zustimmung einer weiteren Leitung: Sie gibt selbst ihren Zugangscode und den aktuellen Code aus ihrer App ein.
-    Sichtbar erst, wenn der Server sie verlangt (403 mit `zweiteLeitung`). */
+/** Vollständig ausgefüllt? Mit Zugangscode oder mit E-Mail-Konto (Adresse und Passwort), immer mit Code aus der App. */
+export const zweitVollstaendig = (w) => !!w && !!w.zweifaktor.trim()
+  && (w.art === "konto" ? !!(w.email.trim() && w.passwort) : !!w.zugangscode.trim());
+
+/** Was an den Server geht — nur die Angaben der gewählten Art. */
+export const zweitRumpf = (w) => (w.art === "konto"
+  ? { email: w.email.trim(), passwort: w.passwort, zweifaktor: w.zweifaktor.trim() }
+  : { zugangscode: w.zugangscode.trim(), zweifaktor: w.zweifaktor.trim() });
+
+/** Zustimmung einer weiteren Leitung: Sie gibt selbst ihren Zugangscode oder ihre Adresse und ihr Passwort und den
+    aktuellen Code aus ihrer App ein. Sichtbar erst, wenn der Server sie verlangt (403 mit `zweiteLeitung`). */
 export function ZweiteLeitung({ werte, onAendern, eigenerCodeNoetig = false, fuer = "" }) {
   return (
     <fieldset className="zweite-leitung" data-zweite-leitung="">
       <legend>Zustimmung einer weiteren Leitung</legend>
       <p>{fuer || "Diese Person"} hatte schon einen Zugang mit zweitem Faktor. Mit der Zustimmung entsteht eine neue
-        Einladung, die ihn ersetzt. Eine weitere Leitung dieses Betriebs gibt hier selbst ihren Zugangscode und den
-        aktuellen Code aus ihrer App ein — nur für diese eine Einladung.
+        Einladung, die ihn ersetzt. Eine weitere Leitung dieses Betriebs gibt hier selbst ihren Zugangscode oder ihre
+        Adresse und ihr Passwort und den aktuellen Code aus ihrer App ein — nur für diese eine Einladung.
         {eigenerCodeNoetig ? " Gib auch deinen eigenen Code neu ein: Jeder Code aus der App gilt nur einmal." : ""}</p>
-      <label>Zugangscode der weiteren Leitung
-        <Inp type="password" value={werte.zugangscode} autoComplete="off"
-          onChange={(e) => onAendern({ ...werte, zugangscode: e.target.value })} /></label>
+      <label>Anmeldeweg der weiteren Leitung
+        <Sel value={werte.art} data-zweite-art=""
+          onChange={(e) => onAendern({ ...werte, art: e.target.value === "konto" ? "konto" : "code" })}>
+          <option value="code">Zugangscode</option>
+          <option value="konto">E-Mail-Konto</option>
+        </Sel></label>
+      {werte.art === "konto" ? (<>
+        <label>Adresse der weiteren Leitung
+          <Inp type="email" value={werte.email} autoComplete="off"
+            onChange={(e) => onAendern({ ...werte, email: e.target.value })} /></label>
+        <label>Passwort der weiteren Leitung
+          <Inp type="password" value={werte.passwort} autoComplete="off"
+            onChange={(e) => onAendern({ ...werte, passwort: e.target.value })} /></label>
+      </>) : (
+        <label>Zugangscode der weiteren Leitung
+          <Inp type="password" value={werte.zugangscode} autoComplete="off"
+            onChange={(e) => onAendern({ ...werte, zugangscode: e.target.value })} /></label>)}
       <label>Code aus der App der weiteren Leitung
         <Inp type="text" inputMode="numeric" value={werte.zweifaktor} autoComplete="off"
           onChange={(e) => onAendern({ ...werte, zweifaktor: e.target.value })} /></label>
@@ -198,7 +227,7 @@ export function Einladungen({ sitz, api = SP }) {
 
   if (!personen.length) return null;
 
-  const zweitFehlt = !!zweit && !(zweit.zugangscode.trim() && zweit.zweifaktor.trim());
+  const zweitFehlt = !!zweit && !zweitVollstaendig(zweit);
 
   /* Einladung oder (E-16) Code für den zweiten Faktor: derselbe Bestätigungsweg (B1). */
   const ausstellen = async (art = "einladung") => {
@@ -208,15 +237,15 @@ export function Einladungen({ sitz, api = SP }) {
       const best = frage && antwort.trim() ? { [frage]: antwort.trim() } : undefined;
       if (art === "faktor") setFaktorcode({ ...await api.faktorcodeAusstellen(wahl, best), fuer: wahl });
       else {
-        const zweite = zweit && !zweitFehlt
-          ? { zugangscode: zweit.zugangscode.trim(), zweifaktor: zweit.zweifaktor.trim() } : undefined;
+        const zweite = zweit && !zweitFehlt ? zweitRumpf(zweit) : undefined;
         setErgebnis({ ...await api.einladungAusstellen(wahl, best, zweite), fuer: wahl }); setZweit(null); laden();
       }
       setFrage(null); setAntwort("");
     } catch (e) {
       if (e && e.status === 403 && e.bestaetigung && BESTAETIGUNG[e.bestaetigung]) setFrage(e.bestaetigung);
       /* Die Eingaben der zweiten Leitung bleiben nach keinem Versuch stehen. */
-      if (art === "einladung" && ((e && e.zweiteLeitung === "erforderlich") || zweit)) setZweit(ZWEIT_LEER);
+      if (art === "einladung" && ((e && e.zweiteLeitung === "erforderlich") || zweit))
+        setZweit({ ...ZWEIT_LEER, art: zweit ? zweit.art : "code" });
       setFehler(String((e && e.message) || e));
       (art === "faktor" ? setFaktorcode : setErgebnis)((gezeigt) => nachFehlschlag(gezeigt, wahl, e));
       if (e && e.offen) laden();
@@ -293,8 +322,9 @@ export function Einladungen({ sitz, api = SP }) {
             Eine neue Einladung für dieselbe Person macht diese ungültig.</div>
           {ergebnis.ohneZweiteLeitung && (
             <div data-ohne-zweite-leitung="" style={{ marginTop: 6, fontSize: 12.5, color: C.dim }}>
-              Diese Person hatte schon einen Zugang mit zweitem Faktor. Eine weitere Leitung, die zustimmen könnte, gibt es
-              nicht; das steht im Protokoll.</div>)}
+              Diese Person hatte schon einen Zugang mit zweitem Faktor. Ausgestellt ohne Zustimmung einer weiteren Leitung:
+              {" "}{ergebnis.ohneZweiteLeitungGrund || "Keine weitere Leitung, die zustimmen könnte."} Das steht an der
+              Einladung in der Liste und im Protokoll.</div>)}
         </div>)}
       {faktorcode && <FaktorcodeErgebnis ergebnis={faktorcode} onVerbergen={() => setFaktorcode(null)} />}
       {hinweis && <p role="status" className="leise">{hinweis}</p>}

@@ -252,6 +252,10 @@ async function zugangPruefen(store, { email, passwort }) {
   return { ok: true, konto };
 }
 
+/** Derselbe erste Faktor (Adresse und Passwort) für die Zustimmung einer zweiten Leitung mit E-Mail-Konto
+    (lib/einladungen.mjs) — keine eigene, schwächere Prüfung. Wirft bei nicht prüfbarem Buch (fail-closed). */
+export const kontoZugangPruefen = zugangPruefen;
+
 /**
  * Das Tor vor jeder Prüfung eines Codes aus der App (OPT-1-F). Gestellt vom
  * Endpunkt — diese Datei kennt keine Bremse. Gerufen wird es erst, wenn das
