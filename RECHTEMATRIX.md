@@ -523,7 +523,12 @@ Geprüft in `pruefungen/branchenmodule.test.js`.
   *Schreiben:* Beschäftigte, Schichtverantwortung und Betriebsrat schreiben diese Module nie (die Schichtverantwortung wird in
   `einheitZusammen` abgewiesen). Planung und Leitung (Voll-Schreibweg) schreiben `bereitschaft` und `funktionsPlan`; nur die
   Organisationsleitung (`org.edit`: Leitung, Kundenrolle) `bereitschaftStufen`, `funktionsbereiche`, `pflegeNiveaus` und
-  `rotationen` (Versetzung ist mitbestimmungsrelevant, X2). Das Wachbuch kennt nur Anhängen (W2 a); eintragen darf, wer am Tag auf
+  `rotationen` (Versetzung ist mitbestimmungsrelevant, X2). *Rotation am Tag (WP-19.9, RO-3, nur bei wirkendem Modul):* Ein Einsatz und ein
+  von der Leitung bestätigter Wechsel (`bestaetigt`, Vermerk) überlagern die Zugehörigkeit der Person am Tag — in der Lesesicht der
+  Schichtverantwortung und in ihren Schreibgrenzen (`server/lib/einsatz-ueberlagerung.mjs`, geprüft in `pruefungen/wp19-9-rotation-wirkung.test.js`):
+  am Einsatztag sieht und plant die Schichtverantwortung der Einsatz-Einheit, die der Stammeinheit nicht mehr; davor und danach umgekehrt. Ein
+  Wechsel ohne Bestätigung wirkt nicht. Die gespeicherte `zugehoerigkeit` ändert sich nie. Die Geltung des Betriebsrats (`brGeltung`) folgt
+  unverändert der gespeicherten Zugehörigkeit (offen, nur mit Entscheidung). Das Wachbuch kennt nur Anhängen (W2 a); eintragen darf, wer am Tag auf
   einem Posten des Objekts im Postenplan eingeteilt ist (Ausnahme: Nachträge der Leitung, `wachbuchOhnePostenbindung`; sie und ihre
   Begründung sieht die Schichtverantwortung der vom Ursprung geerbten Einheit). Für beide Schreibwege (Voll-Schreibweg `PUT /api/bestand` und
   `POST /api/wachbuch`) gilt dieselbe Tagesregel (`wachbuchTagGrund`, W13 2026-12-03): ein neuer Eintrag nur für heute oder gestern

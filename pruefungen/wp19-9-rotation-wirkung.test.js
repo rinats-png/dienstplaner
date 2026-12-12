@@ -94,6 +94,14 @@ describe("RW-2 Eintrag: Bestätigung, Vermerk, Hinweis", () => {
     expect(pruefeRotationEintrag(WECHSEL({ bestaetigt: tag(-1), vermerk: "x".repeat(201) }), o)).toMatch(/3 bis 200/);
     expect(pruefeRotationEintrag(WECHSEL({ bestaetigt: tag(-1), vermerk: 7 }), o)).toMatch(/Vermerk/);
   });
+  it("N-RO2: Spanne höchstens fünf Jahre (Einsatz und befristeter Wechsel), offener Wechsel bleibt frei", () => {
+    expect(pruefeRotationEintrag(EIN({ von: "2026-03-01", bis: "2031-03-01" }), o)).toBeNull();
+    expect(pruefeRotationEintrag(EIN({ von: "2026-03-01", bis: "2031-03-02" }), o)).toMatch(/5 Jahre/);
+    expect(pruefeRotationEintrag(EIN({ von: "2024-02-29", bis: "2029-02-28" }), o)).toBeNull();
+    expect(pruefeRotationEintrag(EIN({ von: "2024-02-29", bis: "2029-03-01" }), o)).toMatch(/5 Jahre/);
+    expect(pruefeRotationEintrag(WECHSEL({ von: "2026-03-01", bis: "2040-01-01" }), o)).toMatch(/5 Jahre/);
+    expect(pruefeRotationEintrag(WECHSEL({ von: "2026-03-01", bis: null }), o)).toBeNull();
+  });
   it("wirksam: Einsatz immer, Wechsel nur bestätigt, Ziel nie", () => {
     expect(rotationWirksam(EIN())).toBe(true);
     expect(rotationWirksam(WECHSEL())).toBe(false);

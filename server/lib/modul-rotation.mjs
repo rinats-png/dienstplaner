@@ -29,6 +29,8 @@ const idOk = (s) => typeof s === "string" && s.length >= 1 && s.length <= 60;
 
 export const ROTATION_ARTEN = Object.freeze(["einsatz", "zugehoerigkeit", "ziel"]);
 export const ROTATION_GRENZEN = Object.freeze({ eintraege: 20_000, spanneJahre: 5 });
+/** Letzter erlaubter Tag einer Rotation, die an `von` beginnt (spanneJahre Jahre, der 29. Februar rutscht auf den 28.). */
+const spanneEnde = (von) => { const j = Number(von.slice(0, 4)) + ROTATION_GRENZEN.spanneJahre; const md = von.slice(5); return `${String(j).padStart(4, "0")}-${md === "02-29" ? "02-28" : md}`; };
 const FELDER = Object.freeze(["id", "personId", "art", "einheitId", "von", "bis", "pflicht", "bestaetigt", "vermerk"]);
 const VERMERK_MAX = 200;
 
@@ -60,6 +62,8 @@ export function pruefeRotationEintrag(e, { einheiten = [] } = {}) {
   }
   if (e.bis !== undefined && e.bis !== null && (!echterTag(e.bis) || e.bis < e.von)) return `${wo}: Ende (bis) liegt vor dem Beginn oder ist ungültig.`;
   if (e.art === "einsatz" && (e.bis === undefined || e.bis === null)) return `${wo}: ein Einsatz braucht ein Ende.`;
+  /* N-RO2: höchstens spanneJahre von Beginn bis Ende (offene Wechsel der Zugehörigkeit haben kein Ende und bleiben frei). */
+  if (e.bis !== undefined && e.bis !== null && e.bis > spanneEnde(e.von)) return `${wo}: die Spanne ist auf ${ROTATION_GRENZEN.spanneJahre} Jahre begrenzt.`;
   if (e.pflicht !== undefined) return `${wo}: Pflicht gilt nur für Ziele.`;
   /* RO-3 / X2: Nur ein Wechsel der Zugehörigkeit trägt eine Bestätigung der Leitung (Tag der Bestätigung, Vermerk). */
   const hatB = e.bestaetigt !== undefined && e.bestaetigt !== null;
