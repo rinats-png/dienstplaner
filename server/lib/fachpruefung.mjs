@@ -695,7 +695,7 @@ const stufeVon = (regel, sonst) => (BEFUND_KATALOG[regel] && BEFUND_KATALOG[rege
  * @param {string} d Tag JJJJ-MM-TT
  * @param {{ dienstAm: (p: any, d: string) => any, alleinOhnePartner: (p: any, d: string, daId: any) => boolean, heute: string,
  *   branchen?: { personenImDienst: (d: string, daId: any) => any[], module?: readonly any[] },
- *   eingefroren?: (p: any, d: string) => boolean }} k  eingefroren: Tag in einem abgeschlossenen Zeitraum (dort kein neuer Befund
+ *   eingefroren?: (p: any, d: string) => boolean, vorgemerkt?: (p: any, d: string) => boolean }} k  eingefroren: Tag in einem abgeschlossenen Zeitraum (dort kein neuer Befund
  *   ruhezeitGeteilt; ohne Angabe: keiner abgeschlossen)
  * @returns {{ regel: string, stufe: string, text: string, quelle: string, art: string, offen?: boolean, neutral?: boolean,
  *   tag?: string, stunden?: number, entspricht?: string }[]}
@@ -789,11 +789,12 @@ export function einteilungsBefunde(m, p, da, d, k) {
       quelle: rs === "recht" ? "§ 5 Abs. 1 ArbZG" : `Ruhezeit ${n1(lage.stunden)} h laut Tarif oder Betrieb`, art: "ruhezeit",
       tag: dd, stunden: ruhe, entspricht: rs === "recht" ? "ruhezeitGesetz" : "ruhezeitBetrieb" });
   }
-  /* Dienste je Woche: Montag bis Sonntag, der geprüfte Tag nicht doppelt gezählt. */
+  /* Dienste je Woche: Montag bis Sonntag, der geprüfte Tag nicht doppelt gezählt. `k.vorgemerkt` (wahlweise, Selbstplanung):
+     Tage, die noch nicht im Plan stehen, aber schon belegt sind; ein Tag mit beidem zählt einmal. */
   if (e.maxDiensteWoche) {
     const mo = montag(d);
     let n = 0;
-    for (let i = 0; i < 7; i++) { const t = addDays(mo, i); if (t !== d && k.dienstAm(p, t)) n++; }
+    for (let i = 0; i < 7; i++) { const t = addDays(mo, i); if (t !== d && (k.dienstAm(p, t) || (k.vorgemerkt && k.vorgemerkt(p, t)))) n++; }
     if (n >= e.maxDiensteWoche)
       push("maxDiensteWoche", `bereits ${n} von ${e.maxDiensteWoche} Diensten in der Woche`, SCHUTZ_QUELLE_EINSCHRAENKUNG, "schutz");
   }

@@ -12,7 +12,7 @@ import { Sheet } from "../ui/leisten.jsx";
 import { useEntwurf } from "../ui/dialogfokus.js";
 import { darf } from "../lib/berechtigung.js";
 import { SelbstplanRunde } from "../komponenten/uebersichten.jsx";
-import { SELBSTPLAN_STATUS, laufendeRunde, selbstplanFortschritt, selbstplanLage, rundeSperre, belegtDurch } from "../lib/selbstplanung.js";
+import { SELBSTPLAN_STATUS, laufendeRunde, selbstplanFortschritt, selbstplanLage, rundeSperre, belegtDurch, ueberHoechstzahl } from "../lib/selbstplanung.js";
 import { istArchiviert } from "../lib/dienstart-archiv.js";
 
 
@@ -96,11 +96,12 @@ export function Selbstplanung({ sitz, akt, gehZu }) {
                     <Btn size="sm" onClick={() => akt.rundeSchliessen(r.id)}>Schließen</Btn>)}
                   {r.status === "geschlossen" && (
                     <Btn size="sm" kind="primary" onClick={() => {
+                      const ueber = ueberHoechstzahl(m, r.eintraege || []);
                       const eintraege = (r.eintraege || []).map((e, idx) => ({ personId: e.personId, datum: e.datum, dienstId: e.dienstId, idx,
-                        belegt: belegtDurch(m, e)?.name }));
+                        belegt: belegtDurch(m, e)?.name, ueber: ueber[idx] }));
                       akt.mitWarnung(m, { titel: "Selbstplanung übernehmen", eintraege,
                         /* Ein Konflikt muss vor der Übernahme zu sehen sein, auch ohne sonstigen Befund. */
-                        immerZeigen: eintraege.some((e) => e.belegt),
+                        immerZeigen: eintraege.some((e) => e.belegt || e.ueber),
                         knopf: "Übernehmen",
                         fussnote: "Was du nicht auswählst, wird nicht übernommen und bleibt mit Grund an der Runde sichtbar.",
                         ausfuehren: (best) => akt.rundeUebernehmen(r.id, best) });

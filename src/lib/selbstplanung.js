@@ -1,10 +1,10 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { imDienst } from "../../server/lib/fachpruefung.mjs";
 import { selbstEintragPruefen, ruhezeitVerletzt } from "../../server/lib/selbstplanung-sperre.mjs";
-import { pad, dim_, dauer } from "../regelwerk.js";
+import { pad, dim_, dauer, addDays, montag } from "../regelwerk.js";
 import { MON } from "./datum.js";
 import { mindestFuer, mindestTagOffen } from "../../server/lib/isteinfrieren.mjs";
-import { sollStunden } from "./fachlogik.js";
+import { sollStunden, personTag } from "./fachlogik.js";
 import { istArchiviert } from "./dienstart-archiv.js";
 
 
@@ -66,6 +66,25 @@ function sollTag(m, da, datum) {
 export const belegtDurch = (m, e) => {
   const w = (m.abweichungen || {})[`${e.personId}|${e.datum}`];
   return w && w !== e.dienstId ? m.dienstarten.find((x) => x.id === w) || null : null;
+};
+
+/**
+ * Höchstzahl Dienste je Woche über alle Einträge der Runde zusammen: je Eintrag der Hinweis, wenn Plan und Einträge
+ * der Person in seiner Woche (Montag bis Sonntag, ein Tag zählt einmal) darüber liegen, sonst null. Die Übernahme prüft
+ * jeden Eintrag nur gegen den Plan; diese Markierung gehört davor in den Warndialog. Sie sperrt nicht.
+ */
+export const ueberHoechstzahl = (m, eintraege) => {
+  const zaehlt = (e) => !belegtDurch(m, e) && m.dienstarten.some((x) => x.id === e.dienstId);
+  return eintraege.map((e) => {
+    const p = m.personen.find((x) => x.id === e.personId);
+    const max = p && p.einschraenkungen && p.einschraenkungen.maxDiensteWoche;
+    if (!max || !zaehlt(e)) return null;
+    const vorgemerkt = new Set(eintraege.filter((x) => x.personId === e.personId && zaehlt(x)).map((x) => x.datum));
+    const mo = montag(e.datum);
+    let n = 0;
+    for (let i = 0; i < 7; i++) { const t = addDays(mo, i); if (vorgemerkt.has(t) || personTag(m, p, t).dienstId) n++; }
+    return n > max ? `mit Plan und allen Einträgen der Runde ${n} Dienste in der Woche, vereinbart höchstens ${max}` : null;
+  });
 };
 
 /** Die laufende Selbstplanungsrunde, falls es eine gibt. */

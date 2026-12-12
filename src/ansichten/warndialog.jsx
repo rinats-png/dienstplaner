@@ -25,9 +25,10 @@ export function Warndialog({ sitz, vorgang, onClose }) {
   const eintraege = vorgang.geprueft;
   const mehrere = eintraege.length > 1;
   const ernst = (e) => e.technisch || e.befunde.some((b) => stufeRang(b.stufe) >= 2);
-  /* `belegt` (Name der bestehenden Dienstart): Die Aktion überschreibt das nicht — sichtbar, aber nicht wählbar. */
+  /* `belegt` (Name der bestehenden Dienstart): Die Aktion überschreibt das nicht — sichtbar, aber nicht wählbar.
+     `ueber` (Höchstzahl Dienste je Woche, Einträge zusammen gezählt): sichtbar, nicht vorausgewählt, wählbar. */
   const [auswahl, setAuswahl] = useState(() => new Set(eintraege
-    .map((e, i) => i).filter((i) => !eintraege[i].belegt && (!mehrere || !ernst(eintraege[i])))));
+    .map((e, i) => i).filter((i) => !eintraege[i].belegt && (!mehrere || (!ernst(eintraege[i]) && !eintraege[i].ueber)))));
   const [gelesen, setGelesen] = useState(false);
   const [grundArt, setGrundArt] = useState("");
   const [grundText, setGrundText] = useState("");
@@ -80,13 +81,13 @@ export function Warndialog({ sitz, vorgang, onClose }) {
     <Sheet open onClose={onClose} titel={vorgang.titel || "Bitte prüfen"} width={720}>
       <div style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.55, marginBottom: 16 }}>
         {mehrere
-          ? `${eintraege.filter((e) => !ernst(e) && !e.belegt).length} von ${eintraege.length} Einträgen sind regelkonform und vorausgewählt. Einträge mit Befund kannst du einzeln dazunehmen.`
+          ? `${eintraege.filter((e) => !ernst(e) && !e.belegt && !e.ueber).length} von ${eintraege.length} Einträgen sind regelkonform und vorausgewählt. Einträge mit Befund kannst du einzeln dazunehmen.`
           : "CENTRIC sperrt nicht. Lies, was gegen die Einteilung spricht, und entscheide: ändern oder dennoch fortfahren."}
       </div>
 
-      {eintraege.map((e, i) => (!mehrere || ernst(e) || e.befunde.length > 0 || e.belegt) && (
+      {eintraege.map((e, i) => (!mehrere || ernst(e) || e.befunde.length > 0 || e.belegt || e.ueber) && (
         <div key={i} className="karte" style={{ padding: 14, marginBottom: 10 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: e.befunde.length || e.belegt ? 10 : 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: e.befunde.length || e.belegt || e.ueber ? 10 : 0 }}>
             {mehrere && (
               <input type="checkbox" checked={auswahl.has(i)} onChange={() => umschalten(i)} disabled={!!e.belegt}
                 aria-label={`${name(e)} am ${fKurz(e.datum)} übernehmen`} />)}
@@ -100,11 +101,15 @@ export function Warndialog({ sitz, vorgang, onClose }) {
             <div style={{ fontSize: 13, color: C.warn, lineHeight: 1.5, marginBottom: 8 }}>
               Konflikt: an dem Tag bereits anders eingeteilt ({e.belegt}). Die bestehende Einteilung bleibt, dieser Eintrag wird nicht übernommen.
             </div>)}
+          {e.ueber && !e.belegt && (
+            <div style={{ fontSize: 13, color: C.warn, lineHeight: 1.5, marginBottom: 8 }}>
+              Höchstzahl überschritten: {e.ueber}. Wähle entsprechend weniger aus; darüber wird nicht gespeichert.
+            </div>)}
           {e.technisch && <div style={{ fontSize: 13, color: C.danger }}>{e.technisch}</div>}
           {e.befunde.map((b, k) => <Befund key={k} b={b} />)}
         </div>))}
 
-      {mehrere && eintraege.every((e) => !ernst(e) && !e.befunde.length && !e.belegt) && (
+      {mehrere && eintraege.every((e) => !ernst(e) && !e.befunde.length && !e.belegt && !e.ueber) && (
         <div style={{ fontSize: 13.5, color: C.ok, marginBottom: 12 }}>Alle Einträge sind regelkonform.</div>)}
 
       {folgen.length > 0 && (
