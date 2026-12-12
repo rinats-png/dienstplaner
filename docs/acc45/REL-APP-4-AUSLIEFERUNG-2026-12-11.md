@@ -222,3 +222,14 @@ Inhalt: Ist-Zeit des zweiten Abschnitts (geteilter Dienst) in CSV der Ist-Zeiten
 
 Sicherung vor dem Wechsel: Snapshot `c535b739…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
 Inhalt: Ruhezeit (Befundliste, BR-Zahl `ruhezeitUnter11`) ab Ende des letzten Abschnitts; Dienstplan-CSV, Aushang und Kalender nennen beide Abschnitte. Abgeschlossene Monate unverändert.
+
+## REL-APP-4s – Auslieferung 12.12.2026 10:08 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `8eae27b618ba9c2ed167da8ad58d2bb65e82ec31` |
+| Image-ID (Digest) | `sha256:146587270a076f1dd8cb504b5604fbe92d6128d5e6cc41f095440419c908f5bb` |
+| Skript sha256 | `e7a11f2a78a2bbafa1a7de30127fa2ca47f95f7b6970da794ed15cc6c903bb0a` |
+| Rückweg | `centric-dp:dcc8153d` (`sha256:95bdd404…`), Rückwegsatz `.vor-20261212T100732Z` |
+
+Sicherung vor dem Wechsel: Snapshot `3af46f33…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Störungsfälle der Entscheidungen (keine doppelte Entscheidung per Sammelauswahl oder Doppelklick, kein falscher Erfolg), „Antrag abgesendet“ erst nach Speichern, abgelaufene Sitzung führt bei den Meldewegen zur Anmeldung.
