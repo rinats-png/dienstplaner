@@ -176,6 +176,7 @@ export const INVENTAR = {
   "/api/hilfe/status": ["hilfe-assistent-i23.test.js"],    // WP-I23: jede bekannte Rolle außer Betreiber; Schalter CENTRIC_HILFE_ASSISTENT
   "/api/hilfe/frage": ["hilfe-assistent-i23.test.js"],     // WP-I23: wie status, 404 bei Schalter aus; Frage nie gespeichert
   "/api/einsatzauswertung": ["einsatz-auswertung-n08c.test.js"],   // N08C: nur lesend, nur Leitung persönlich; Schalter CENTRIC_EINSATZ_AUSWERTUNG aus: 404; protokolliert
+  "/api/altplan-vorschau": ["intelligence-altplan-http.test.js"],   // WP-I19: nur Vorschau, nur Leitung; Schalter CENTRIC_ALTPLAN_VORSCHAU aus: 404
   "/api/vorgaben-probelauf": ["intelligence-vorgaben-probelauf.test.js"],   // WP-I4: nur lesend, nur org.edit; Schalter CENTRIC_VORGABEN_PROBELAUF aus: 404
   "/api/leitstand-hinweise": ["intelligence-leitstand-hinweise.test.js"],   // WP-I29: nur lesend, Leitung/Planung (Briefing nur Leitung); Schalter CENTRIC_LEITSTAND_HINWEISE aus: 404
   "/api/planaenderungen/status": ["intelligence-aenderungen-http.test.js"],   // WP-I24: Leitung, Planung, Beschäftigte; Konstante AENDERUNGEN_AN aus: 404

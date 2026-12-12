@@ -1,0 +1,87 @@
+import { getStore } from "../lib/ablage.mjs";
+import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort } from "../lib/schutz.mjs";
+import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
+import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
+import { wirksameRolle, sitzungsRolleBekannt } from "../lib/rechte.mjs";
+import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
+import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
+import { laufenderTag } from "../lib/planfreigabe.mjs";
+import { altplanVorschauAn } from "../lib/schalter.mjs";
+import { altplanZeilenAusTabelle } from "../lib/intelligence/funktionen/altplan-tabelle.mjs";
+import { altplanVorschau, ALTPLAN_GRENZEN } from "../lib/intelligence/funktionen/altplan.mjs";
+import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+
+/* ==========================================================================
+   ALTPLAN-TABELLE: NUR VORSCHAU (WP-I19 Teil 3, F7A ohne Modell)
+
+     POST /api/altplan-vorschau   { tabelle: Zelle[][], jahr? } → Zeilen der Tabelle, Zuordnung und Unterschied zum heutigen Plan
+
+   Schalter CENTRIC_ALTPLAN_VORSCHAU, nur genau "true" (Vorgabe AUS: nicht eingehängt, 404). Nur die WIRKSAME Leitung; Raum und
+   Betrieb stammen nur aus der Sitzung. Der Rumpf trägt die bereits gelesenen Zellen EINES Tabellenblatts — keine Datei, kein
+   Upload. Nichts wird gespeichert, übernommen oder protokolliert; kein Modell, kein Netz. Antworten nennen keine Zellinhalte.
+   ========================================================================== */
+
+/** Grenzen der Zellen: Titelzeilen und Kopf zusätzlich zu den Vorschau-Zeilen; Spalten für 93 Tage plus Personenfelder. */
+const TABELLE_GRENZEN = Object.freeze({ zeilen: ALTPLAN_GRENZEN.zeilen + 100, spalten: 128, zelle: 200 });
+
+const store = () => getStore({ name: "centric", consistency: "strong" });
+const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
+  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+const UNGUELTIG = () => antwort({ fehler: "Ungültig.", text: `Bitte eine Tabelle mit höchstens ${ALTPLAN_GRENZEN.zeilen} Diensten aus ${ALTPLAN_GRENZEN.tage} Tagen senden.` }, 400);
+
+const zelleOk = (z) => z === null || (typeof z === "string" && z.length <= TABELLE_GRENZEN.zelle) || (typeof z === "number" && Number.isFinite(z));
+const rumpfOk = (r) => !!r && typeof r === "object" && !Array.isArray(r) && Object.keys(r).every((k) => k === "tabelle" || k === "jahr")
+  && (r.jahr === undefined || Number.isInteger(r.jahr))
+  && Array.isArray(r.tabelle) && r.tabelle.length <= TABELLE_GRENZEN.zeilen
+  && r.tabelle.every((z) => Array.isArray(z) && z.length <= TABELLE_GRENZEN.spalten && z.every(zelleOk));
+
+export default async function altplanBehandeln(req) {
+  if (new URL(req.url).pathname !== "/api/altplan-vorschau" || !altplanVorschauAn()) return antwort({ fehler: "Gibt es nicht." }, 404);
+  if (req.method !== "POST") return antwort({ fehler: "Methode nicht erlaubt." }, 405);
+  if (!herkunftErlaubt(req)) return antwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
+  try {
+    const s = (await arbeitssitzungLesen(req, { store: store() })).sitzung;
+    if (!s) return antwort({ fehler: "Nicht angemeldet." }, 401);
+    if (s.rolle === "betreiber" || !sitzungsRolleBekannt(s.rolle) || s.demo === true || s.nurSicherung === true || s.intelligence === true
+      || s.platzhalter === true || (typeof s.person !== "string" && typeof s.person !== "number"))
+      return antwort({ fehler: "Keine Berechtigung." }, 403);
+
+    const gelesen = await bestandLesen(store(), s.bestand);
+    const bestand = gelesen && gelesen.bestand;
+    const rolleWirksam = wirksameRolle(s, bestand);
+    if (rollenSitzungOhneFaktor(s, rolleWirksam)) {
+      await sitzungBeenden(merkmalAus(req));
+      return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+    }
+    if (rolleWirksam !== "leitung") return antwort({ fehler: "Keine Berechtigung." }, 403);
+
+    const bz = await bremse("altplanvorschau", kennungPerson(s));
+    if (!bz.frei) return zuVielAntwort(bz.wartet);
+
+    const rumpf = await req.json().catch(() => null);
+    if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
+    if (!rumpfOk(rumpf)) return UNGUELTIG();
+
+    const t = altplanZeilenAusTabelle(rumpf.tabelle, { jahr: rumpf.jahr });
+    if (t.status !== "ok") return antwort({ status: "nicht_erkannt", grund: t.grund });
+    if (!t.zeilen.length) return antwort({ status: "nicht_erkannt", grund: "leer", uebersprungen: t.uebersprungen.slice(0, ALTPLAN_GRENZEN.bericht) });
+
+    const vorschau = await altplanVorschau({
+      sitzung: { ...s, rolle: rolleWirksam, person: String(s.person) }, anfrage: { zeilen: t.zeilen }, heute: laufenderTag(),
+      ladeBestand: async () => bestand,
+      /* Die Freigabe des Weges ist der Schalter oben; der Kern ruft kein Gateway und kein Modell. */
+      schalter: { prozess: () => "an", laufzeit: () => "an" }, funktionenFreigegeben: ["F7A"],
+    });
+    return antwort({ status: "ok", aufbau: t.aufbau, herkunft: t.herkunft, uebersprungen: t.uebersprungen.slice(0, ALTPLAN_GRENZEN.bericht), vorschau });
+  } catch (e) {
+    /* Nie ein Text aus dem Kern (er könnte Daten nennen). */
+    const c = e && typeof e.code === "string" ? e.code : "";
+    if (c === "KI_EINGABE") return UNGUELTIG();
+    if (c === "KI_NICHT_GEFUNDEN") return antwort({ fehler: "Gibt es nicht." }, 404);
+    if (c === "KI_ROLLE") return antwort({ fehler: "Keine Berechtigung." }, 403);
+    if (voruebergehend(e)) return antwort({ fehler: "Gerade nicht möglich. Bitte gleich noch einmal." }, 503);
+    throw e;
+  }
+}
+
+export const config = { path: "/api/altplan-vorschau", rumpfMax: 512 * 1024, aktiv: () => altplanVorschauAn() };

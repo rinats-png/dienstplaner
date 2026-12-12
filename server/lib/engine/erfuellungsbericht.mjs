@@ -45,6 +45,7 @@
    Nicht verdrahtet: keine Route, keine Oberfläche (späterer Schritt, siehe docs/acc45/WP-I8-nachweis.md).
    ========================================================================== */
 import { besetzung } from "./plan.mjs";
+import { dim_ } from "../regelwerk.mjs";
 import { lueckenUrsache, budgetNeu, LUECKEN_MAX } from "./luckenursache.mjs";
 import { nachpruefen, PLANER_GRENZE } from "./planer.mjs";
 import { planbefundAufwandHoechst, PLANBEFUND_GRENZE } from "./einsatz.mjs";
@@ -105,8 +106,18 @@ const betriebOk = (m) => istObjekt(m) && Array.isArray(m.personen) && Array.isAr
 const rangOk = (r) => istObjekt(r) && ["gesetz", "besetzung", "muss", "soll", "verteilung", "stabilitaet"]
   .every((k) => r[k] === null || (typeof r[k] === "number" && Number.isFinite(r[k]) && r[k] >= 0));
 
-/** Anzahl aktiver Vorgaben einer Stärke (ohne Verteilungsvorgaben; die stehen unter „verteilung“). Ohne Geltungsbereich gezählt. */
-const vorgabenZahl = (m, staerke) => aktiveVorgaben(m.vorgaben).filter((v) => v.staerke === staerke && v.regelart !== "verteilungsregel").length;
+/** Gilt die Vorgabe an mindestens einem Tag des Monats (gültig ab/bis; ein einzelner Ausnahmezeitraum über den ganzen Monat hebt sie
+    auf)? Sonst zählt sie nicht: „erfüllt“ braucht eine Vorgabe, die im Monat gilt (C3). */
+function giltImMonat(v, ym) {
+  const von = `${ym}-01`, bis = `${ym}-${dim_(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1)}`;
+  if ((typeof v.gueltigAb === "string" && v.gueltigAb > bis) || (typeof v.gueltigBis === "string" && v.gueltigBis < von)) return false;
+  const z = istObjekt(v.ausnahmen) && Array.isArray(v.ausnahmen.zeitraeume) ? v.ausnahmen.zeitraeume : [];
+  return !z.some((x) => istObjekt(x) && typeof x.von === "string" && typeof x.bis === "string" && x.von <= von && x.bis >= bis);
+}
+/** Anzahl der im Monat gültigen aktiven Vorgaben einer Stärke (ohne Verteilungsvorgaben; die stehen unter „verteilung“). Ohne
+    Geltungsbereich gezählt. */
+const vorgabenZahl = (m, staerke, ym) => aktiveVorgaben(m.vorgaben)
+  .filter((v) => v.staerke === staerke && v.regelart !== "verteilungsregel" && giltImMonat(v, ym)).length;
 
 /**
  * Kategorie aus der eigenen Nachprüfung (Gesetz, Muss, Soll): verletzt bei einem Befund (bei bestandener Nachprüfung nur Soll möglich;
@@ -365,10 +376,10 @@ function berichtRechnen(m, e, mitWunsch) {
     ausNachpruefung("gesetz", np.gesetz, n),
     qualifikation,
     besetzungK,
-    ausNachpruefung("muss", np.muss, n, vorgabenZahl(m, "muss")),
-    ausNachpruefung("soll", sollNeu, n, vorgabenZahl(m, "soll")),
+    ausNachpruefung("muss", np.muss, n, vorgabenZahl(m, "muss", e.ym)),
+    ausNachpruefung("soll", sollNeu, n, vorgabenZahl(m, "soll", e.ym)),
     verteilungKategorie(m, verteilung),
-    mitWunsch ? wunschKategorie(m, stand, tage) : { kategorie: "wunsch", rang: 6, status: "nicht-bewertbar", grund: "nicht_bewertet", vorgaben: vorgabenZahl(m, "wunsch") },
+    mitWunsch ? wunschKategorie(m, stand, tage) : { kategorie: "wunsch", rang: 6, status: "nicht-bewertbar", grund: "nicht_bewertet", vorgaben: vorgabenZahl(m, "wunsch", e.ym) },
   ];
   /* Maßgeblich: ranghöchste nicht erfüllte Kategorie. Wunsch ist nie bewertet, daher gibt es sie immer (letzte als Rückfall).
      Erstes Problem: ranghöchste Kategorie mit „verletzt“ oder „offen“ (null: keine; nicht bewertbare zählen hier nicht). */
