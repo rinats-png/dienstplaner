@@ -612,7 +612,7 @@ export function korrekturAnhaengen(m, k, wer, jetzt, id, opt = {}) {
   const grund = typeof (k && k.grund) === "string" ? k.grund.trim() : "";
   if (typeof personId !== "string" && typeof personId !== "number") return { status: 400, grund: "Person fehlt." };
   if (!TAG.test(String(datum || ""))) return { status: 400, grund: "Tag fehlt oder ist ungültig (JJJJ-MM-TT)." };
-  if (!UHR.test(String(start || "")) || !UHR.test(String(ende || "")))
+  if (typeof start !== "string" || typeof ende !== "string" || !UHR.test(start) || !UHR.test(ende))
     return { status: 422, grund: "Beginn und Ende als Uhrzeit (HH:MM) angeben." };
   if (start === ende && !geplant24Stunden(m, personId, datum)) return { status: 422, grund: BEGINN_GLEICH_ENDE };
   if (grund.length < KORREKTUR_GRUND_MIN || grund.length > KORREKTUR_GRUND_MAX)
