@@ -186,7 +186,9 @@ export async function aktiverZugangVorhanden(store, { raum, bestand, mandantId, 
    Hatte eine Person schon einen Zugang mit zweitem Faktor, ersetzt eine neue Einladung auch diesen Faktor. Dann braucht
    sie den Zugangscode und einen frischen Code aus der App einer WEITEREN Leitung des Betriebs (nicht die ausstellende,
    nicht die Zielperson). „Weitere Leitung" heißt: laut Personalliste Leitung (die Person zählt, nicht die Rolle am
-   Zugang) mit einem Zugang mit zweitem Faktor, der nicht gesperrt ist ODER zu einer aktiven Person gehört. Zustimmen
+   Zugang) mit einem Zugang mit zweitem Faktor, der nicht gesperrt ist ODER zu einer aktiven Person gehört. Ausnahme:
+   Ein von der Leitung SELBST gesperrter Zugang (`selbstGesperrt`, lib/eigensperre.mjs) zählt nicht — niemand sonst kann
+   diesen Vermerk setzen, und ohne ihn bliebe die übrige Leitung bei jeder solchen Einladung stecken. Zustimmen
    kann nur, wer beides ist: aktiv und nicht gesperrt. Gibt es keine weitere Leitung (Betrieb mit nur einer Leitung),
    bleibt der bisherige Weg — Antwort und Protokoll sagen es. Gemerkt wird nichts: Die Zustimmung gilt genau für diesen
    einen Aufruf, der Code aus der App nur einmal und nur in seinem Zeitfenster. Lesefehler bei Konten und Faktoren werden
@@ -232,7 +234,7 @@ async function zweiteLeitungPruefen(store, { sitzung: s, bestand, m, ziel, zweit
     && satz(person)?.rolle === "leitung" && !gesperrteNummern.has(nummer(person));
   const leitungen = await zugaengeMitFaktor(store, konten, (x) => !!x
     && x.person !== null && x.person !== undefined && weitere(String(x.person))
-    && (!x.gesperrt || !!aktivePerson(m, x.person, tag))
+    && (!x.gesperrt || (x.selbstGesperrt !== true && !!aktivePerson(m, x.person, tag)))
     && kontoDerPerson(x, ziel.raum, bestand, m.id, x.person));
   if (!leitungen.size) return { hatte: true, noetig: false };
 

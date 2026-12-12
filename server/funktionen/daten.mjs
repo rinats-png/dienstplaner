@@ -1148,7 +1148,11 @@ async function behandeln(req, context, ctx) {
             const basis = f || konten[h];
             if (!basis || basis.gesperrt) return f || basis;
             neu = true;
-            return gesperrtesKonto(basis, sB.name || sB.rolle);
+            /* Selbst gesperrt (lib/eigensperre.mjs): Diese Leitung kann keiner Einladung mehr zustimmen und zählt dort
+               nicht als weitere Leitung (lib/einladungen.mjs) — sonst bliebe die übrige Leitung stecken. Den Vermerk
+               setzt nur die eigene Sperrung; was eine andere Leitung sperrt, zählt weiter. */
+            const selbst = eigenenSperren && eigeneKette.has(h) ? { selbstGesperrt: true } : {};
+            return { ...gesperrtesKonto(basis, sB.name || sB.rolle), ...selbst };
           });
           if (neu && erlaubt.includes(h)) gesperrt++;
         }
