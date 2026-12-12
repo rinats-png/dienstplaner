@@ -1530,12 +1530,16 @@ function AppInnen() {
             SP.teilwegUebernehmen(neu.teilAntwort);
             const naechster = { ...mig.bestand, session: jetzt.session, stand: (jetzt.stand || 0) + 1 };
             zuletztGeschrieben.current = abbildVon(naechster);
+            verlauf.current = [];
             setDb(naechster);
             return;
           }
         } catch { /* nachladen gescheitert: lokal spiegeln */ }
       }
       upd(spiegeln);
+      /* Der Server hat geschrieben: Ältere Stände gelten nicht mehr. „Rückgängig“ zeigte sonst z. B. den exportierten Monat
+         wieder als offen, obwohl er gesperrt bleibt. */
+      setDb((s) => { verlauf.current = []; return s; });
     };
     modulstandBeobachten(serverstandNachladen, undefined, melde);
     const stempelUebernehmen = async (pid, eintraege) => {
@@ -2048,7 +2052,7 @@ function AppInnen() {
             {aktiveView === "verteilung" && <Verteilung sitz={sitz} ym={ym} />}
             {aktiveView === "jahr" && <Jahresansicht sitz={sitz} ym={ym} oeffnePerson={setPerson} />}
             {aktiveView === "buch" && <Dienstbuch sitz={sitz} akt={akt} />}
-            {aktiveView === "abrechnung" && <Abrechnungsdaten sitz={sitz} ym={ym} akt={akt} />}
+            {aktiveView === "abrechnung" && <Abrechnungsdaten sitz={sitz} ym={ym} setYm={setYm} akt={akt} />}
             {aktiveView === "pruef" && <Pruefung sitz={sitz} ym={ym} setYm={setYm} oeffneTag={setTag} akt={akt} />}
             {aktiveView === "brauswertung" && <BetriebsratAuswertung sitz={sitz} melde={melde} />}
             {aktiveView === "brmodule" && <BetriebsratModule sitz={sitz} />}

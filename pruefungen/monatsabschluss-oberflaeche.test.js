@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 /* ==========================================================================
    MONATSABSCHLUSS UND PAUSE: OBERFLÄCHE (WP-16)
 
@@ -134,5 +135,25 @@ describe("Stempeluhr: Pause beim Ausstempeln", () => {
     if (da.pause) expect(roh).toContain(`value="${da.pause}"`);
     const mobil = renderToStaticMarkup(h(A.MStempel, { sitz, akt }));
     expect(mobil).toMatch(/aria-label="Pause in Minuten"/);
+  });
+});
+
+/* Bediendurchgang Monatsabschluss (12.12.2026): Monat in den Abrechnungsdaten wählbar; nach Serverwegen kein „Rückgängig“,
+   das nur die Anzeige zurückdreht. */
+const appQuelle = readFileSync("src/App.jsx", "utf8");
+
+describe("Abrechnungsdaten: Monatswahl", () => {
+  it("bietet den Monatsknopf an, und die App reicht setYm durch", () => {
+    expect(readFileSync("src/ansichten/abrechnungsdaten.jsx", "utf8")).toContain("<MonatsKnopf ym={ym} setYm={setYm} />");
+    expect(appQuelle).toContain("<Abrechnungsdaten sitz={sitz} ym={ym} setYm={setYm} akt={akt} />");
+  });
+});
+
+describe("Serverwege verwerfen den Rückgängig-Verlauf", () => {
+  it("beide Ausgänge von serverstandNachladen leeren ihn", () => {
+    const von = appQuelle.indexOf("const serverstandNachladen = async");
+    const rumpf = appQuelle.slice(von, appQuelle.indexOf("modulstandBeobachten(serverstandNachladen", von));
+    expect(rumpf).toMatch(/verlauf\.current = \[\];\s*setDb\(naechster\);/);
+    expect(rumpf).toMatch(/upd\(spiegeln\);[\s\S]*setDb\(\(s\) => \{ verlauf\.current = \[\]; return s; \}\);/);
   });
 });

@@ -21,6 +21,11 @@ const NACHTRAG = Object.freeze({
     ["aktRef.current.stempelQuittung(ev, d); },\n    (liste) => { if (aktRef.current) aktRef.current.stempelFremd(liste); }), []);", "aktRef.current.stempelQuittung(ev, d); }), []);"],
     /* 12.12.2026: Leiste „Nicht gespeichert“ auch nach gelungenem erneutem Senden räumen (speicher.js lageNachSpeichern), Zeilenzahl gleich. */
     ["      onGespeichert: (b) => { zustellungAnstossen(b); setNichtGespeichert(SP.lageNachSpeichern); },   // W9-B7: Regelsperre; auch Störung nach erneutem Senden\n", "      onGespeichert: (b) => { zustellungAnstossen(b); setNichtGespeichert((l) => (l && l.art === \"regel\" ? null : l)); },   // W9-B7: Regelsperre korrigiert und gespeichert\n"],
+    /* 12.12.2026 Bediendurchgang Monatsabschluss: Monatswahl in den Abrechnungsdaten (Zeilenzahl gleich) und kein
+       „Rückgängig“ nach Serverwegen (+4 Zeilen); Verhalten: pruefungen/monatsabschluss-oberflaeche.test.js. */
+    ["<Abrechnungsdaten sitz={sitz} ym={ym} setYm={setYm} akt={akt} />", "<Abrechnungsdaten sitz={sitz} ym={ym} akt={akt} />"],
+    ["            verlauf.current = [];\n            setDb(naechster);\n", "            setDb(naechster);\n"],
+    ["      /* Der Server hat geschrieben: Ältere Stände gelten nicht mehr. „Rückgängig“ zeigte sonst z. B. den exportierten Monat\n         wieder als offen, obwohl er gesperrt bleibt. */\n      setDb((s) => { verlauf.current = []; return s; });\n", ""],
   ],
   /* 12.12.2026: Handbuch bietet bei fehlendem Nachladeteil „Seite neu laden“ (+1 Zeile). */
   "src/ansichten/handbuch.jsx": [

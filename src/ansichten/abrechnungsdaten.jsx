@@ -18,10 +18,11 @@ import { Lohnausgabe } from "./lohnausgabe.jsx";
 import { StempelBefunde } from "./korrekturen.jsx";
 import { ZuschlagsregelnEditor } from "../komponenten/lohnvorbereitung.jsx";
 import { lohnSchalter } from "../lib/lohn-schalter.js";
+import { MonatsKnopf } from "../komponenten/monatsknopf.jsx";
 
 const ZUSCHLAG_ANLASS = { nacht: "Nachtarbeit", sonntag: "Sonntag", feiertag: "Feiertag", samstag: "Samstag" };
 
-export function Abrechnungsdaten({ sitz, ym, akt }) {
+export function Abrechnungsdaten({ sitz, ym, setYm, akt }) {
   const m = sitz.mandant;
   const [reiter, setReiter] = useState("zuschlaege");
   const [regelnBearbeiten, setRegelnBearbeiten] = useState(false);
@@ -42,6 +43,8 @@ export function Abrechnungsdaten({ sitz, ym, akt }) {
           Der Name des Knopfs bleibt „Export“ (e2e hauptfunktionen-zeit-abrechnung, live/funktionen). */}
       <H1 sub={`${MON[Number(ym.slice(5)) - 1]} ${ym.slice(0, 4)} · Was die Lohnstelle braucht — und was das Stundenkonto verlangt. Entgelte bleiben bewusst außerhalb: Löhne gehören in die Lohnabrechnung, nicht in die Dienstplanung.`}
         right={<div className="seg-umbruch" style={{ display: "flex", gap: 10, flexWrap: "wrap", minWidth: 0 }}>
+          {/* Abschluss, Lohnexport und Korrektur gelten für vergangene Monate: der Monat muss hier wählbar sein. */}
+          {setYm && <MonatsKnopf ym={ym} setYm={setYm} />}
           <Seg value={reiter} onChange={setReiter} options={[{ id: "zuschlaege", label: "Zuschläge" },
             { id: "ausgleich", label: "Freizeitausgleich" }, { id: "lohn", label: "Lohnausgabe" },
             { id: "stempel", label: "Stempelbefunde" }]} />
