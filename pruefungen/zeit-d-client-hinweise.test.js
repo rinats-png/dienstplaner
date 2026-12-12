@@ -177,10 +177,10 @@ describe("Handler: Meldung und Rumpf des Geräts", () => {
     const token = await sitzung("a1");
     const inhaber = (await anfrage("/api/bestand", token)).inhaber;
     const ev = await PUF.erfassen(PUF.speicherFluechtig(), { art: "start", inhaber, jetzt: new Date(),
-      kontakt: { letzterKontaktAm: "2026-11-04T04:00:00.000Z", monotonMs: 5 * 60000 } });
+      kontakt: { letzterKontaktAm: "2026-11-04T04:00:00.000Z", monotonMs: 115 * 60000 } });
     expect((await anfrage("/api/stempeln", token, PUF.rumpfFuer(ev, new Date()))).status).toBe(200);
     const st = (await B.bestandLesen(laden(), "r1")).bestand.mandanten[0].einstempeln["a1|2026-11-04"];
-    expect(st.zeitStart.plaus).toEqual({ gruende: ["UHRSPRUNG"], deltaMs: 55 * 60000 });
+    expect(st.zeitStart.plaus).toEqual({ gruende: ["UHRSPRUNG"], deltaMs: -55 * 60000 });
     expect(JSON.stringify(st)).not.toMatch(/letzterKontaktAm|monotonMs/);
   });
 });
@@ -209,6 +209,11 @@ describe("Anzeige für die Leitung", () => {
     expect(markup("leitung", true)).toBe(markup("leitung", false));
     Z.zeitPlausibilitaetSetzen(true);
     for (const rolle of ["mitarbeiter", "betriebsrat", "schichtverantwortung"]) expect(markup(rolle, true), rolle).toBe(markup(rolle, false));
+  });
+  it("zweites Paar eines geteilten Dienstes: eigene Zeilen", () => {
+    expect(plausZeilen({ abschnitt2: { zeitStart: { plaus: { gruende: ["VOR_KONTAKT"], deltaMs: -300000 } }, zeitEnde: { plaus: { gruende: ["SPAET"], deltaMs: null } } } })).toEqual([
+      { phase: "Beginn (2. Abschnitt)", text: `${PLAUS_GRUND_TEXT.VOR_KONTAKT} (VOR_KONTAKT, Abweichung 5 min)` },
+      { phase: "Ende (2. Abschnitt)", text: `${PLAUS_GRUND_TEXT.SPAET} (SPAET)` }]);
   });
   it("jeder Grund des Servers hat einen Text; Unbekanntes wird nicht gezeigt; keine Wertungswörter", () => {
     expect(Object.keys(PLAUS_GRUND_TEXT)).toEqual([...PLAUS_GRUENDE]);

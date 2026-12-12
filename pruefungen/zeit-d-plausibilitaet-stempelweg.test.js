@@ -69,6 +69,8 @@ describe("ZEIT-D: vorherigerStempelAm", () => {
     "p|2026-11-03": { startAm: "2026-11-03T05:00:00.000Z" },
     "q|2026-11-03": { startAm: "2026-11-03T20:00:00.000Z" },
     "p|2026-10-01": { startAm: "2026-10-01T05:00:00.000Z", endeAm: "2026-12-30T00:00:00.000Z" },                // weit zurück: zählt nicht
+    "r|2026-11-03": { startAm: "2026-11-03T05:00:00.000Z", endeAm: "2026-11-03T09:00:00.000Z",                  // geteilter Dienst
+      abschnitt2: { startAm: "2026-11-03T14:00:00.000Z", endeAm: "2026-11-03T18:00:00.000Z" } },
     "pp|2026-11-03": { startAm: "2026-11-03T22:00:00.000Z" },                                                    // anderes Präfix
   };
   it("Ende: der Beginn desselben Stempels; Beginn: das späteste Ereignis der Person in den drei Tagen davor und am Tag", () => {
@@ -77,6 +79,7 @@ describe("ZEIT-D: vorherigerStempelAm", () => {
     expect(vorherigerStempelAm(st, "p", "2026-11-04", "start", {})).toBe("2026-11-03T05:00:00.000Z");
     expect(vorherigerStempelAm(st, "p", "2026-11-03", "start", {})).toBe("2026-11-03T05:00:00.000Z");
     expect(vorherigerStempelAm(st, "p", "2026-11-02", "start", {})).toBe("2026-11-02T13:00:00.000Z");
+    expect(vorherigerStempelAm(st, "r", "2026-11-04", "start", {})).toBe("2026-11-03T18:00:00.000Z");
     expect(vorherigerStempelAm(st, "x", "2026-11-04", "start", {})).toBeNull();
     expect(vorherigerStempelAm(undefined, "p", "2026-11-04", "start", {})).toBeNull();
     expect(vorherigerStempelAm(st, "p", "kein-datum", "start", {})).toBeNull();
@@ -94,6 +97,12 @@ describe("ZEIT-D: plausibilitaetFuerStempel", () => {
     const p = plausibilitaetFuerStempel({ eingang: EIN, ereignis: ev, rumpf: { letzterKontaktAm: T(-MIN), monotonMs: 30 * MIN } });
     expect(p).toMatchObject({ stufe: "pruefen", gruende: ["UHRSPRUNG"] });
     expect(p.deltaMs).toBe(-29 * MIN);
+  });
+  it("Ruhezustand (monotone Uhr stand still): kein UHRSPRUNG, online wie offline", () => {
+    const h = { letzterKontaktAm: T(-8 * 60 * MIN), monotonMs: 3 * MIN };
+    expect(plausibilitaetFuerStempel({ eingang: EIN, ereignis: stempelEreignis({}, EIN), rumpf: h }).gruende).toEqual([]);
+    const off = stempelEreignis({ offline: true, erfasstAm: T(-5 * MIN), gesendetAm: T(-1000) }, EIN);
+    expect(plausibilitaetFuerStempel({ eingang: EIN, ereignis: off, rumpf: h }).gruende).toEqual([]);
   });
   it("offline: VOR_KONTAKT mit der Geräteangabe; ZUKUNFT bleibt messbar, obwohl stempelEreignis auf den Eingang kappt", () => {
     const ev = stempelEreignis({ offline: true, erfasstAm: T(-10 * MIN), gesendetAm: T(-1000) }, EIN);
@@ -179,7 +188,7 @@ async function ablauf(raum, { zeitmodell, plausibilitaet }) {
   const st = [];
   zeitAuf("2026-11-04T05:00:00Z");
   st.push(await a("o1", "/api/stempeln", { art: "start", offline: true, clientEventId: ID(1), erfasstAm: "2026-11-04T04:50:00.000Z", gesendetAm: "2026-11-04T04:59:59.000Z", letzterKontaktAm: "2026-11-04T04:55:00.000Z" }));
-  st.push(await a("o2", "/api/stempeln", { art: "start", offline: true, clientEventId: ID(2), erfasstAm: "2026-11-04T04:50:00.000Z", gesendetAm: "2026-11-04T04:59:59.000Z", letzterKontaktAm: "2026-11-04T04:00:00.000Z", monotonMs: 40 * 60000 }));
+  st.push(await a("o2", "/api/stempeln", { art: "start", offline: true, clientEventId: ID(2), erfasstAm: "2026-11-04T04:50:00.000Z", gesendetAm: "2026-11-04T04:59:59.000Z", letzterKontaktAm: "2026-11-04T04:00:00.000Z", monotonMs: 60 * 60000 }));
   st.push(await a("o3", "/api/stempeln", { art: "start", offline: true, clientEventId: ID(3), erfasstAm: "2026-11-04T04:50:00.000Z", gesendetAm: "2026-11-04T04:59:59.000Z", letzterKontaktAm: "2026-11-04T04:40:00.000Z", monotonMs: 10 * 60000 }));
   st.push(await a("o4", "/api/stempeln", { art: "start", clientEventId: ID(4) }));
   zeitAuf("2026-11-04T13:00:00Z");
@@ -238,8 +247,8 @@ describe("ZEIT-D: Handler", () => {
     /* o1: Ereigniszeit 04:50 liegt 5 min vor dem letzten Kontakt 04:55 (Toleranz 2 min) → VOR_KONTAKT */
     expect(e(an.m, "o1").zeitStart.plaus).toEqual({ gruende: ["VOR_KONTAKT"], deltaMs: -300000 });
     expect(e(an.m, "o1").markierungen).toContain(PLAUS_MARKE);
-    /* o2: Kontakt 04:00, Ereignis 04:50 (+50 min), Gerät maß 40 min → UHRSPRUNG 10 min */
-    expect(e(an.m, "o2").zeitStart.plaus).toEqual({ gruende: ["UHRSPRUNG"], deltaMs: 600000 });
+    /* o2: Kontakt 04:00, Ereignis 04:50 (+50 min), Gerät maß 60 min → UHRSPRUNG, Uhr 10 min zurück */
+    expect(e(an.m, "o2").zeitStart.plaus).toEqual({ gruende: ["UHRSPRUNG"], deltaMs: -600000 });
     expect(e(an.m, "o2").markierungen).toContain(PLAUS_MARKE);
     /* o3: passt (50 min Abstand, 10 min gemessen? 04:50−04:40 = 10 min) → unauffällig */
     expect(e(an.m, "o3").zeitStart.plaus).toBeUndefined();
@@ -267,5 +276,60 @@ describe("ZEIT-D: Handler", () => {
     expect(fremd).not.toMatch(/plaus|GERAETEZEIT_PRUEFEN/);
     expect(JSON.stringify((await tok("o1")).bestand)).toMatch(/VOR_KONTAKT/);
     expect(JSON.stringify((await tok("l1")).bestand)).toMatch(/UHRSPRUNG/);
+  });
+});
+
+/* Geteilter Dienst: das zweite Stempelpaar (abschnitt2) wird wie das erste geprüft. */
+describe("ZEIT-D: Handler, zweites Paar am geteilten Dienst", () => {
+  const TAG = "2026-11-04";
+  async function geteilt(raum, plaus) {
+    zurueck("CENTRIC_ZEITMODELL", "2"); zurueck("CENTRIC_ZEIT_PLAUSIBILITAET", plaus);
+    process.env.TZ = "Europe/Berlin";
+    await B.bestandSchreiben(laden(), raum, { version: 9, mandanten: [{ id: "m1", name: "Klinik", bundesland: "BY", pakete: ["klinik"],
+      einheiten: [{ id: "e1", name: "WB 1" }], einstellungen: { ruhezeit: 11, branchenmodule: { geteilterdienst: { an: true } } },
+      dienstarten: [{ id: "G", name: "Geteilt", start: "06:00", ende: "10:00", zweiterAbschnitt: { start: "15:00", ende: "19:00" } }],
+      personen: ["g1", "g2", "l1"].map(person), abweichungen: { [`g1|${TAG}`]: "G", [`g2|${TAG}`]: "G" },
+      abwesenheiten: [], erfassung: {}, einstempeln: {} }] }, { durch: "Pruefung" });
+    const status = [];
+    let n = 20;
+    const a = async (wer, rumpf) => {
+      n += 1;
+      status.push((await anfrage("/api/stempeln", { token: await sitzung(raum, wer), rumpf: { clientEventId: ID(n), ...rumpf } })).status);
+    };
+    for (const [zeit, art] of [["05:00", "start"], ["09:00", "ende"]]) {
+      zeitAuf(`${TAG}T${zeit}:00Z`);
+      await a("g1", { art }); await a("g2", { art });
+    }
+    /* g1: zweiter Beginn offline mit Ereigniszeit 5 min vor dem letzten Kontakt; g2: unauffällig online. */
+    zeitAuf(`${TAG}T14:00:00Z`);
+    await a("g1", { art: "start", offline: true, erfasstAm: `${TAG}T13:50:00.000Z`, gesendetAm: `${TAG}T13:59:59.000Z`, letzterKontaktAm: `${TAG}T13:55:00.000Z` });
+    await a("g2", { art: "start" });
+    zeitAuf(`${TAG}T18:00:00Z`);
+    await a("g1", { art: "ende" });
+    /* g2: Ende mit Uhrsprung (Gerät maß 60 min, seit dem Kontakt liegen 30 min). */
+    await a("g2", { art: "ende", letzterKontaktAm: `${TAG}T17:30:00.000Z`, monotonMs: 60 * MIN });
+    return { status, m: await mandant(raum) };
+  }
+
+  it("AN: plaus und Marke am zweiten Paar, Ist-Zeit zur Prüfung; AUS: nichts davon, erstes Paar unverändert", async () => {
+    const aus = await geteilt("zd-gd-aus", undefined);
+    const an = await geteilt("zd-gd-an", "true");
+    expect(aus.status.every((x) => x === 200)).toBe(true);
+    expect(an.status).toEqual(aus.status);
+    expect(JSON.stringify(aus.m)).not.toMatch(/plaus|GERAETEZEIT_PRUEFEN/);
+    const a2 = (r, id) => r.m.einstempeln[`${id}|${TAG}`].abschnitt2;
+    expect(a2(an, "g1").zeitStart).toEqual({ plaus: { gruende: ["VOR_KONTAKT"], deltaMs: -5 * MIN } });
+    expect(a2(an, "g1").zeitEnde).toBeUndefined();
+    expect(a2(an, "g1").markierungen).toContain(PLAUS_MARKE);
+    expect(a2(an, "g2").zeitStart).toBeUndefined();
+    expect(a2(an, "g2").zeitEnde).toEqual({ plaus: { gruende: ["UHRSPRUNG"], deltaMs: -30 * MIN } });
+    expect(a2(an, "g2").markierungen).toContain(PLAUS_MARKE);
+    for (const id of ["g1", "g2"]) {
+      expect(aus.m.erfassung[`${id}|${TAG}`].bestaetigt, id).toBe(true);
+      expect(an.m.erfassung[`${id}|${TAG}`].bestaetigt, id).toBe(false);
+      expect(an.m.erfassung[`${id}|${TAG}`].grund).toMatch(/^GETEILT_PRUEFEN/);
+      const ohne = ({ abschnitt2, ...rest }) => rest;
+      expect(ohne(an.m.einstempeln[`${id}|${TAG}`])).toEqual(ohne(aus.m.einstempeln[`${id}|${TAG}`]));
+    }
   });
 });

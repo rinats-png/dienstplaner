@@ -124,7 +124,7 @@ import { abschlussSperre, abschlussWiderspruch, abschliessenSchritte, wiederoeff
   monatAbgeschlossen, MONAT_ABGESCHLOSSEN, korrekturOffen, hatOffeneKorrektur, hatLaufendeKorrektur,
   LOHNEXPORT_AN, LOHNEXPORT_AKTIONEN, LOHNEXPORT_NICHT_FREIGEGEBEN, KLAERUNG_AKTIONEN, klaerung, SELBSTKLAERUNG_HINWEIS } from "../lib/monatsabschluss.mjs";
 import { regelHinweise, uhrDauerAbweichend, spurGrund, spurHinweise, pauseZuLang } from "../lib/zeitregeln.mjs";
-import { schreibwegPruefen, zeitmodellFelder } from "../lib/zeitmodell.mjs";
+import { schreibwegPruefen, zeitmodellFelder, beginnModellZwei } from "../lib/zeitmodell.mjs";
 import { plausibilitaetFuerStempel, vorherigerStempelAm, brauchtMarke, PLAUS_MARKE } from "../lib/zeitplausibilitaet.mjs";
 import { neueServermitteilungen } from "../lib/mitteilungen.mjs";
 import { bestaetigtAm, bestaetigungEntfernen } from "../lib/mailbestaetigung.mjs";
@@ -3446,6 +3446,13 @@ async function behandeln(req, context, ctx) {
                 pause: pause2, zweiterAbschnitt: { start: a2.start, ende: zeit } }) : [];
             if (pauseMin2 !== undefined && hinweise2.some((x) => x.code === "PAUSE")) mk2setzen("PAUSE_ZU_KURZ");
             if (pauseMin2 !== undefined) a2.pause = pauseMin2;
+            /* ZEIT-D wie beim ersten Paar (nur mit Schalter und an einem Stempel mit Zeitmodell 2): plaus am Abschnitt selbst. */
+            if (zeitPlausibilitaetAn() && beginnModellZwei(alt)) {
+              const p2 = plausibilitaetFuerStempel({ eingang, ereignis: stEreignis, rumpf, offlineSofortAus: offlineVertrauen(m),
+                vorherigerStempelAm: vorherigerStempelAm(m.einstempeln, person.id, String(datum), art, art === "start" ? alt : a2alt) });
+              if (p2.stufe === "pruefen") a2[`zeit${ph2}`] = { plaus: { gruende: [...p2.gruende], deltaMs: p2.deltaMs } };
+              if (brauchtMarke(p2)) mk2setzen(PLAUS_MARKE);
+            }
             if (mk2.length) a2.markierungen = mk2;
             const neu2 = { ...alt, abschnitt2: a2 };
             let mandant2 = { ...m, einstempeln: { ...(m.einstempeln || {}), [k]: neu2 } };

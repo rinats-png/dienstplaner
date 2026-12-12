@@ -60,9 +60,11 @@ export function abweichungText(deltaMs) {
   return min < 60 ? `${min} min` : `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")} h`;
 }
 
-/** Die Zeilen eines Stempels: [{ phase, text }]. Unbekannte Gründe werden nicht gezeigt. */
+/** Die Zeilen eines Stempels (beide Paare eines geteilten Dienstes): [{ phase, text }]. Unbekannte Gründe werden nicht gezeigt. */
 export function plausZeilen(e) {
-  return [["Beginn", e && e.zeitStart], ["Ende", e && e.zeitEnde]].flatMap(([phase, z]) => {
+  const a2 = e && e.abschnitt2;
+  return [["Beginn", e && e.zeitStart], ["Ende", e && e.zeitEnde],
+    ["Beginn (2. Abschnitt)", a2 && a2.zeitStart], ["Ende (2. Abschnitt)", a2 && a2.zeitEnde]].flatMap(([phase, z]) => {
     const p = z && z.plaus;
     const gruende = p && Array.isArray(p.gruende) ? p.gruende : [];
     /* deltaMs gehört zum ersten Grund (Vertrag 7.2). */
