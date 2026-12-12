@@ -73,7 +73,8 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
-          react: ["react", "react-dom"],
+          /* Seit React 19 liegt der DOM-Renderer hinter „react-dom/client“; ohne den Eintrag landet er im App-Bündel. */
+          react: ["react", "react-dom", "react-dom/client"],
         },
         /* Sprechende Namen statt Hashsalat in den Netzwerkwerkzeugen —
            hilft, wenn jemand meldet „es lädt ewig". */
