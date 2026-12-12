@@ -452,3 +452,9 @@ Inhalt: § 34a GewO – neue Sicherheits- und Leitstellenbetriebe prüfen Bewach
 - Inhalt: Dienstart ohne Uhrzeiten ohne Absturz in der Selbstplanung; Fokus nach Speichern/Sperren in der Zugangsverwaltung.
 - Prüfungen: Typen 0, Bau, Verdrahtung, Lint 0 Fehler, 182 betroffene Testdateien grün. CI für den Vorstand (63060ba5) vollständig grün einschließlich Browserabnahme.
 - Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
+
+## 4ao — 12.12.2026, 17:45 Uhr (MEZ)
+- Bild `centric-dp:f5b0ec28`, Commit `f5b0ec28`, Digest `sha256:d810b0ec473093a1f6d15a4ef05e9a1972afda6db431b67526adaa7eb61d8be6`; Rückweg `centric-dp:965c3bec`, Satz `.vor-20261212T164436Z`.
+- Inhalt: Leitungen mit E-Mail-Konto zählen als zweite Leitung und können zustimmen (Betreiberentscheidung 12.12.2026); zwei Zugänge derselben Person zählen nicht; entfällt die Zustimmung, steht der Grund am Vorgang.
+- Prüfungen: Typen 0, Bau, Verdrahtung, Lint 0 Fehler, 113 betroffene Testdateien grün, unabhängige Sicherheitsgegenprüfung ohne Befund, Browserprobe 390 px isoliert.
+- Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
