@@ -98,7 +98,8 @@ export function Selbstplanung({ sitz, akt, gehZu }) {
                     <Btn size="sm" kind="primary" onClick={() => {
                       const ueber = ueberHoechstzahl(m, r.eintraege || []);
                       const eintraege = (r.eintraege || []).map((e, idx) => ({ personId: e.personId, datum: e.datum, dienstId: e.dienstId, idx,
-                        belegt: belegtDurch(m, e)?.name, ueber: ueber[idx] }));
+                        belegt: belegtDurch(m, e)?.name, ueber: ueber[idx],
+                        ueberBetrieblich: !!ueber[idx] && m.personen.find((x) => x.id === e.personId)?.einschraenkungen?.maxDiensteWocheBetrieblich === true }));
                       akt.mitWarnung(m, { titel: "Selbstplanung übernehmen", eintraege,
                         /* Ein Konflikt muss vor der Übernahme zu sehen sein, auch ohne sonstigen Befund. */
                         immerZeigen: eintraege.some((e) => e.belegt || e.ueber),

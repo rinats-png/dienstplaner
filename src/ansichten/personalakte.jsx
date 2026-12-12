@@ -23,6 +23,7 @@ import { entgeltHinweis, entgeltZusatz } from "../abwesenheitsarten.js";
 import { EinsatzregelListe } from "./einsatzregelliste.jsx";
 import { EinsatzAuswertungKarte } from "../komponenten/einsatz-auswertung.jsx";
 import { ArbeitszeitverteilungKarte, OhneGutschriftHinweis } from "./arbeitszeitverteilung.jsx";
+import { darfHoechstzahlUeberschreiten } from "../warnstufen.js";
 
 
 
@@ -323,6 +324,14 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
                     ? { von: heute(), bis: e.target.value, maxStundenWoche: ((p.einschraenkungen || {}).wiedereingliederung || {}).maxStundenWoche || 20 }
                     : null)} /></Field>}
             </div>
+            {(p.einschraenkungen || {}).maxDiensteWoche > 0 && (
+              <label style={{ display: "flex", alignItems: "flex-start", gap: 11, cursor: "pointer" }}>
+                <input type="checkbox" checked={(p.einschraenkungen || {}).maxDiensteWocheBetrieblich === true}
+                  disabled={!darfHoechstzahlUeberschreiten(sitz.rolle)}
+                  onChange={(e) => akt.setzeEinschraenkung(p.id, "maxDiensteWocheBetrieblich", e.target.checked)} />
+                <span style={{ fontSize: 13.5, lineHeight: 1.45 }}>Rein betriebliche Höchstzahl: Die Leitung darf sie mit Begründung überschreiten.
+                  <span style={{ display: "block", fontSize: 12.5, color: C.dimmer }}>Nicht ankreuzen, wenn sie aus Attest, Gesetz, Tarif- oder Arbeitsvertrag folgt. Ohne Haken sperrt sie. Ändern darf das nur die Leitung.</span></span>
+              </label>)}
             {darf(sitz, "staff.edit") && (p.einschraenkungen || {}).wiedereingliederung && (
               <Field label="Zulässige Wochenstunden während der Wiedereingliederung">
                 <Inp type="number" step="0.5" value={p.einschraenkungen.wiedereingliederung.maxStundenWoche}

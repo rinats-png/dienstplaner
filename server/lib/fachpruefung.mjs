@@ -797,8 +797,12 @@ export function einteilungsBefunde(m, p, da, d, k) {
     const mo = montag(d);
     let n = 0;
     for (let i = 0; i < 7; i++) { const t = addDays(mo, i); if (t !== d && (k.dienstAm(p, t) || (k.vorgemerkt && k.vorgemerkt(p, t)))) n++; }
-    if (n >= e.maxDiensteWoche)
-      push("maxDiensteWoche", `bereits ${n} von ${e.maxDiensteWoche} Diensten in der Woche`, SCHUTZ_QUELLE_EINSCHRAENKUNG, "schutz");
+    if (n >= e.maxDiensteWoche) {
+      /* Nur ausdrücklich als rein betrieblich gekennzeichnet: warnt (Leitung mit Begründung); sonst sperrt sie. */
+      if (e.maxDiensteWocheBetrieblich === true)
+        push("maxDiensteWocheBetrieb", `betriebliche Höchstzahl: bereits ${n} von ${e.maxDiensteWoche} Diensten in der Woche`, "Höchstzahl des Betriebs für diese Person");
+      else push("maxDiensteWoche", `bereits ${n} von ${e.maxDiensteWoche} Diensten in der Woche`, SCHUTZ_QUELLE_EINSCHRAENKUNG, "schutz");
+    }
   }
   /* Alleindienst: im Dienst braucht es jemanden ohne diese Einschränkung. */
   if (e.keinAlleindienst && k.alleinOhnePartner(p, d, da.id))

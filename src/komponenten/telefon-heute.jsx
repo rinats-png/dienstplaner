@@ -15,6 +15,7 @@ import { DOW, fLang } from "../lib/datum.js";
 import { n1 } from "../lib/format.js";
 import { personTag, istStunden, sollStunden } from "../lib/fachlogik.js";
 import { gruss, kuerzel } from "./startkacheln.jsx";
+import { offeneGesuche } from "../lib/tauschgesuche.js";
 
 export function TelefonKopf({ p, d0 }) {
   const vorname = (p.vorname || "").trim();
@@ -95,7 +96,7 @@ export function TelefonKacheln({ m, p, d0, setTab, zeigeKonto = () => setTab("an
   const ym = d0.slice(0, 7);
   const ist = istStunden(m, p, ym), soll = sollStunden(m, p, ym);
   const mitIst = !ist.nichtVerfuegbar && soll > 0;
-  const tausch = (m.anfragen || []).filter((a) => a.typ === "tausch" && a.status === "offen" && !a.partnerId && a.personId !== p.id).length;
+  const tausch = offeneGesuche(m.anfragen, d0).filter((a) => a.personId !== p.id).length;
   /* Einsatzanfragen sind Angebote der Planung, keine eigenen Anträge (sie stehen unter „Das wartet auf dich“). */
   const eigene = (m.anfragen || []).filter((a) => a.personId === p.id && a.status === "offen" && a.typ !== "einsatz").length;
   const eigenText = eigene === 1 ? "1 eigener Antrag offen" : `${eigene} eigene Anträge offen`;

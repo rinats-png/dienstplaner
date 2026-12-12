@@ -297,6 +297,7 @@ import { aktionenZeiterfassung } from "./app/aktionen/zeiterfassung.js";
 import { aktionenBranchen } from "./app/aktionen/branchen.js";
 import { aktionenAssistenz } from "./app/aktionen/assistenz.js";
 import { aktionenAusgaben } from "./app/aktionen/ausgaben.js";
+import { offeneGesuche } from "./lib/tauschgesuche.js";
 
 
 /* Die Palette zusätzlich als CSS-Variablen ausgeben.
@@ -1701,7 +1702,7 @@ function AppInnen() {
     try {
       const offen = m.anfragen.filter((a) => a.status === "offen" && a.typ !== "einsatz").length;
       if (offen) z.antraege = offen;
-      const boerse = m.anfragen.filter((a) => a.typ === "tausch" && a.status === "offen" && !a.partnerId).length;
+      const boerse = offeneGesuche(m.anfragen, heute()).length;
       if (boerse) z.boerse = boerse;
       /* Meldungen auf offene Schichten erzeugen keine Mitteilung: Wer vergibt, sieht sie sonst erst beim Nachsehen. */
       const vergaben = darf(sitz, "plan.edit.unit") || darf(sitz, "plan.edit.all") ? wartendeVergaben(m, heute()) : 0;
@@ -2163,9 +2164,9 @@ function AppInnen() {
           }} />)}
 
       {fachFrage && sitz && sitz.mandant && (
-        <Bestaetigungsfrage lage={fachFrage} m={sitz.mandant}
+        <Bestaetigungsfrage lage={fachFrage} m={sitz.mandant} rolle={sitz.rolle}
           onSchliessen={() => { setFachFrage(null); melde("Nicht gespeichert — die Änderung braucht eine Bestätigung."); }}
-          onBestaetigen={(gelesen, gesammelt) => {
+          onBestaetigen={(gelesen, gesammelt, begruendung) => {
             /* Die Einträge kommen ins Bestätigungsprotokoll; die Änderung des
                Bestands löst den nächsten Speichervorgang aus — mit Bestätigung. */
             if (gesammelt) {
@@ -2180,7 +2181,7 @@ function AppInnen() {
             }
             const wer = { personId: sitz.person.id, name: `${sitz.person.vorname} ${sitz.person.nachname}`, rolle: sitz.person.rolle };
             const best = { eintraege: fachFrage.fachbefunde.map((f) => ({ personId: f.personId, datum: f.datum, dienstId: f.dienstId,
-              befunde: f.befunde })), gelesen, grundArt: null };
+              befunde: f.befunde })), gelesen, grundArt: begruendung ? "sonstiges" : null, grundText: begruendung };
             setDb((alt) => ({ ...alt, mandanten: alt.mandanten.map((mm) => (mm.id === sitz.mandant.id
               ? bestaetigungVermerken(mm, best, wer, "speichern") : mm)) }));
             setFachFrage(null);

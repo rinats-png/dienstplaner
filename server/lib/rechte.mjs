@@ -30,6 +30,7 @@ import { betriebstag as betriebstagHeute } from "./betriebszeit.mjs";
 import { mitteilungenVorfiltern, mitteilungenErzeugen, NOTRUF_ARTEN as NOTRUF_NAMEN, TITEL_MAX,
   TEXT_MAX as MITTEILUNG_TEXT_MAX } from "./mitteilungen.mjs";
 import { ABWEICHUNG_GRUENDE, bestaetigungMitteilungen, BEFUND_KATALOG, sperrtBefund,
+  HOECHSTZAHL_BETRIEB, BEGRUENDUNG_MIN, darfHoechstzahlUeberschreiten, hoechstzahlMarkeFehler,
   BESTAETIGUNGEN_JE_SPEICHERN, BESTAETIGUNGEN_GESAMT, BESTAETIGUNGEN_JE_TAG, schutzKonfliktMitteilungen, schutzEntferntMitteilungen } from "./bestaetigungen.mjs";
 import { nichtUebernommenNormal } from "./selbstplanung.mjs";
 import { selbstEintragSperre } from "./selbstplanung-sperre.mjs";
@@ -2647,6 +2648,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       const einw = einwilligungenZusammen(ort.betrieb, geschickt, sitzung);
       if (einw.grund) return { verweigert: einw.grund };
       geschickt = einw.mandant;
+      const marke = hoechstzahlMarkeFehler(ort.betrieb, geschickt, rolle);
+      if (marke) return { verweigert: marke };
       /* Empfehlung 948a4ba: Schutzangaben entfernt — die Leitung erfährt es ohne Inhalt. */
       geschickt = schutzEntferntMitteilungen(ort.betrieb, geschickt, sitzung.person);
       /* Dienstbuch und Übergaben (Commit C2): einheitId nur bekannt oder null. */
@@ -3291,6 +3294,8 @@ function anhaengen(feld, alt, neu, { neuerEintrag = () => null, aenderung = () =
    (bestaetigungen.mjs, d.4).
    -------------------------------------------------------------------------- */
 const SPERRT = Symbol("sperrt");
+const NUR_LEITUNG = Symbol("nurLeitung");
+const OHNE_BEGRUENDUNG = Symbol("ohneBegruendung");
 const PROTOKOLL_STUFEN = ["achtung", "recht"];
 const kurzText = (t, max) => typeof t === "string" && t.length <= max;
 /**
@@ -3367,6 +3372,11 @@ export function bestaetigungenZusammen(altM, n, sitzung, imBereich) {
     const grundArt = e.grundArt === undefined || e.grundArt === null || e.grundArt === "" ? null : e.grundArt;
     if (grundArt !== null && !ABWEICHUNG_GRUENDE.includes(grundArt)) return null;
     if (grundArt !== null && e.grund !== undefined && e.grund !== null && !kurzText(e.grund, 200)) return null;
+    /* Betriebliche Höchstzahl (Betreiberentscheidung 12.12.2026): nur die Leitung, nur mit Begründung. */
+    if (befunde.some((b) => b.regel === HOECHSTZAHL_BETRIEB)) {
+      if (imBereich || !darfHoechstzahlUeberschreiten(sitzung.rolle)) return NUR_LEITUNG;
+      if (grundArt === null || typeof e.grund !== "string" || e.grund.trim().length < BEGRUENDUNG_MIN) return OHNE_BEGRUENDUNG;
+    }
     if (e.regelstand !== undefined && e.regelstand !== null && !kurzText(e.regelstand, 40)) return null;
     /* Kennungen des Regelregisters (Kette A, WP-11): nur das Kennungsformat,
        kein Text — der Betriebsrat sieht ohnehin nur Zählwerte. */
@@ -3391,6 +3401,8 @@ export function bestaetigungenZusammen(altM, n, sitzung, imBereich) {
     if (bekannt.has(id)) continue;
     const sauber = neuerEintrag(e);
     if (sauber === SPERRT) return { grund: "bestaetigungen: Ein sperrender Befund (Schutz, Einschränkung, gesetzliche Qualifikation, Einweisung, Ruhezeit unter 11 Stunden, Bestand) lässt sich nicht bestätigen.", code: REGEL_SPERRE_CODE };
+    if (sauber === NUR_LEITUNG) return { grund: "bestaetigungen: Die betriebliche Höchstzahl Dienste je Woche darf nur die Leitung überschreiten." };
+    if (sauber === OHNE_BEGRUENDUNG) return { grund: `bestaetigungen: Die Überschreitung der betrieblichen Höchstzahl braucht eine Begründung (mindestens ${BEGRUENDUNG_MIN} Zeichen).` };
     if (!sauber) return { grund: "bestaetigungen: Dieser Eintrag ist über diesen Zugang nicht möglich." };
     neue.push(sauber);
     if (neue.length > BESTAETIGUNGEN_JE_SPEICHERN) return { grund: `bestaetigungen: höchstens ${BESTAETIGUNGEN_JE_SPEICHERN} neue Einträge je Speichern.` };

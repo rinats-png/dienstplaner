@@ -84,7 +84,7 @@ export function EntwurfAnsicht({ sitz, ym, kontext }) {
           </div>
         </div>)}
       {lage && (
-        <Bestaetigungsfrage lage={lage} m={m} onSchliessen={() => setLage(null)}
-          onBestaetigen={(gelesen, sammel) => freigeben(bestaetigungenFuer(m, lage, gelesen, sammel, kontext.wer()))} />)}
+        <Bestaetigungsfrage lage={lage} m={m} rolle={sitz.rolle} onSchliessen={() => setLage(null)}
+          onBestaetigen={(gelesen, sammel, begruendung) => freigeben(bestaetigungenFuer(m, lage, gelesen, sammel, kontext.wer(), begruendung))} />)}
     </Card>);
 }

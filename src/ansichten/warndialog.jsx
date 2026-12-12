@@ -5,7 +5,9 @@ import { C } from "../farben.js";
 import { Lab, Btn, Inp, Sel, Pill } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
 import { fLang, fKurz } from "../lib/datum.js";
-import { WARNSTUFEN, stufeRang, hoechsteStufe, ABWEICHUNG_GRUENDE } from "../warnstufen.js";
+import { WARNSTUFEN, stufeRang, hoechsteStufe, ABWEICHUNG_GRUENDE, befundText,
+  HOECHSTZAHL_BETRIEB, BEGRUENDUNG_MIN, darfHoechstzahlUeberschreiten } from "../warnstufen.js";
+import { ueberHoechstzahl } from "../lib/selbstplanung.js";
 import { Sheet } from "../ui/leisten.jsx";
 import { ersatzVorschlaege } from "../lib/fachlogik.js";
 import { folgenPruefen } from "../lib/planhilfen.js";
@@ -33,8 +35,14 @@ export function Warndialog({ sitz, vorgang, onClose }) {
   const [grundArt, setGrundArt] = useState("");
   const [grundText, setGrundText] = useState("");
   const [uebersprungen, setUebersprungen] = useState(false);
+  const [begruendung, setBegruendung] = useState("");
 
-  const gewaehlt = eintraege.filter((e, i) => auswahl.has(i) && !e.belegt);
+  const ausgewaehlt = eintraege.filter((e, i) => auswahl.has(i) && !e.belegt);
+  /* Selbstplanung: Die betriebliche Höchstzahl zählt über die Auswahl zusammen — den Befund trägt nur, was damit darüber liegt. */
+  const zusammen = ausgewaehlt.some((e) => e.ueberBetrieblich) ? ueberHoechstzahl(m, ausgewaehlt) : [];
+  const gewaehlt = ausgewaehlt.map((e, i) => (e.ueberBetrieblich && zusammen[i] && !e.befunde.some((b) => b.regel === HOECHSTZAHL_BETRIEB)
+    ? { ...e, befunde: [...e.befunde, { regel: HOECHSTZAHL_BETRIEB, stufe: "achtung", art: "regel",
+      text: `${befundText(HOECHSTZAHL_BETRIEB)}: ${zusammen[i]}`, quelle: "Höchstzahl des Betriebs für diese Person" }] } : e));
   /* Ist alles belegt, lässt sich der Vorgang trotzdem abschließen — sonst bliebe er für immer offen. */
   const allesBelegt = eintraege.every((e) => e.belegt);
   const alleBefunde = gewaehlt.flatMap((e) => e.befunde);
@@ -47,7 +55,11 @@ export function Warndialog({ sitz, vorgang, onClose }) {
   /* Rechte bleiben (E-19, Grenzen): Eine Abwesenheit hebt nur auf, wer
      Abwesenheiten pflegen darf — die Schichtverantwortung nicht. */
   const abwesenheitGesperrt = abwesend && sitz.rolle === "subplaner";
-  const kann = (gewaehlt.length > 0 || allesBelegt) && !technisch.length && !geschuetzt.length && !abwesenheitGesperrt && (!recht || gelesen);
+  const betriebUeber = alleBefunde.some((b) => b.regel === HOECHSTZAHL_BETRIEB);
+  const betriebGesperrt = betriebUeber && !darfHoechstzahlUeberschreiten(sitz.rolle);
+  const begruendet = !betriebUeber || begruendung.trim().length >= BEGRUENDUNG_MIN;
+  const kann = (gewaehlt.length > 0 || allesBelegt) && !technisch.length && !geschuetzt.length && !abwesenheitGesperrt && (!recht || gelesen)
+    && !betriebGesperrt && begruendet;
   const knopf = recht ? "Dennoch fortfahren" : stufe === "achtung" ? "Dennoch übernehmen" : (vorgang.knopf || "Übernehmen");
   const grund = ABWEICHUNG_GRUENDE.find((g) => g.id === grundArt);
   const einzel = !mehrere ? eintraege[0] : null;
@@ -60,7 +72,9 @@ export function Warndialog({ sitz, vorgang, onClose }) {
     vorgang.ausfuehren({
       eintraege: gewaehlt.map((e) => ({ personId: e.personId, datum: e.datum, dienstId: e.dienstId, idx: e.idx, befunde: e.befunde })),
       indizes: gewaehlt.map((e) => e.idx).filter((x) => x !== undefined),
-      gelesen, grundArt: uebersprungen ? null : (grundArt || null), grundText: uebersprungen ? "" : grundText.trim(),
+      gelesen, grundArt: betriebUeber ? ((!uebersprungen && grundArt) || "sonstiges") : uebersprungen ? null : (grundArt || null),
+      grundText: betriebUeber ? [begruendung.trim(), uebersprungen || !grundArt ? "" : grundText.trim()].filter(Boolean).join(" · ").slice(0, 200)
+        : uebersprungen ? "" : grundText.trim(),
       abwesenheitAufheben: abwesend,
     });
     onClose();
@@ -103,7 +117,9 @@ export function Warndialog({ sitz, vorgang, onClose }) {
             </div>)}
           {e.ueber && !e.belegt && (
             <div style={{ fontSize: 13, color: C.warn, lineHeight: 1.5, marginBottom: 8 }}>
-              Höchstzahl überschritten: {e.ueber}. Wähle entsprechend weniger aus; darüber wird nicht gespeichert.
+              {e.ueberBetrieblich
+                ? `Betriebliche Höchstzahl überschritten: ${e.ueber}. Darüber nur durch die Leitung mit Begründung.`
+                : `Höchstzahl überschritten: ${e.ueber}. Wähle entsprechend weniger aus; darüber wird nicht gespeichert.`}
             </div>)}
           {e.technisch && <div style={{ fontSize: 13, color: C.danger }}>{e.technisch}</div>}
           {e.befunde.map((b, k) => <Befund key={k} b={b} />)}
@@ -167,6 +183,19 @@ export function Warndialog({ sitz, vorgang, onClose }) {
             <Btn size="sm" kind="quiet" onClick={() => setUebersprungen(!uebersprungen)}>
               {uebersprungen ? "Doch einen Grund angeben" : "Überspringen"}</Btn>
           </div>
+        </div>)}
+
+      {betriebUeber && !technisch.length && !geschuetzt.length && (
+        <div className="karte" style={{ padding: 14, margin: "6px 0 14px", borderColor: C.warn }}>
+          <div style={{ fontSize: 13.5, color: C.warn, fontWeight: 600, lineHeight: 1.5 }}>
+            {befundText(HOECHSTZAHL_BETRIEB)}</div>
+          {betriebGesperrt
+            ? <div style={{ fontSize: 13, color: C.danger, lineHeight: 1.5, marginTop: 6 }}>Das darf nur die Leitung. Bitte dort melden oder einen anderen Weg wählen.</div>
+            : <div style={{ marginTop: 10 }}>
+              <Lab style={{ marginBottom: 6 }}>{`Begründung (Pflicht, mindestens ${BEGRUENDUNG_MIN} Zeichen)`}</Lab>
+              <Inp value={begruendung} maxLength={200} onChange={(e) => setBegruendung(e.target.value)}
+                aria-label="Begründung für die Überschreitung der Höchstzahl" />
+            </div>}
         </div>)}
 
       <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", flexWrap: "wrap", marginTop: 8 }}>

@@ -23,6 +23,7 @@ import { krankRolle } from "../../lib/berechtigung.js";
 import { mitModellen, mitZuordnungen, mitFassungen, modelleMitDienstart, darfSchichtmodelle } from "../../lib/schichtmodelle-pflege.js";
 import { schichtmodellPflegeAn } from "../../lib/schichtmodell-schalter.js";
 import { nurVergangenVerwendet } from "../../lib/dienstart-archiv.js";
+import { darfHoechstzahlUeberschreiten } from "../../../server/lib/bestaetigungen.mjs";
 import { behalten } from "../../lib/mitteilungsliste.js";
 
 /** Datenreview PR #130 (5): Zugehörigkeit null-sicher sortieren — ab null/leer („von Anfang an“) vor jedem
@@ -473,8 +474,13 @@ export function aktionenPlan(k) {
           return { fehler: e.message || "Die Zeit ließ sich nicht bestätigen." };
         }
       },
-      setzeEinschraenkung: (pid, k, v) => mUpd((m) => ({ ...m, personen: m.personen.map((p) => p.id === pid
-        ? { ...p, einschraenkungen: { ...(p.einschraenkungen || {}), [k]: v } } : p) }), "Einsatzeinschränkung geändert"),
+      setzeEinschraenkung: (pid, k, v) => mUpd((m) => ({ ...m, personen: m.personen.map((p) => {
+        if (p.id !== pid) return p;
+        const e = { ...(p.einschraenkungen || {}), [k]: v };
+        /* Das Kennzeichen „rein betrieblich“ gehört zur Zahl: ohne Zahl oder bei neuer Zahl ohne Leitung fällt es weg. */
+        if (k === "maxDiensteWoche" && (!v || !darfHoechstzahlUeberschreiten(sitz.rolle))) delete e.maxDiensteWocheBetrieblich;
+        return { ...p, einschraenkungen: e };
+      }) }), "Einsatzeinschränkung geändert"),
       /* E-13: Bestätigungsaufgabe zu einer vorläufigen Planänderung (Server: plan-vorlaeufig.mjs). „verwerfen“ verwirft nur
          die Mitteilung, nie die Planänderung. Danach den gespeicherten Stand nachladen (eigener Serverweg). */
       planMitteilungEntscheiden: async (id, entscheidung) => {
