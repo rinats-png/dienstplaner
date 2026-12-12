@@ -244,3 +244,15 @@ Inhalt: Störungsfälle der Entscheidungen (keine doppelte Entscheidung per Samm
 
 Sicherung vor dem Wechsel: Snapshot `c38abca4…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
 Inhalt: Einteilungsprüfung, Ersatzfakten, Folgenwarnung, Selbstplanung und Schichtfolge-Warnung rechnen die Ruhezeit beim geteilten Dienst ab dem letzten Abschnitt (§ 5 ArbZG). **Wirkung:** neu geschriebene Einteilungen mit zu kurzer Ruhe werden jetzt gesperrt; bestehende Stände bleiben speicherbar. Ein unveröffentlichter Entwurf mit einem solchen Paar würde beim Veröffentlichen gesperrt (laut Code, nicht nachgestellt).
+
+## REL-APP-4u – Auslieferung 12.12.2026 10:35 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `ff9712c81dcc0ce7883e4f3f81a17ab9a986c2a0` |
+| Image-ID (Digest) | `sha256:e9f0741b36d5c23d9dcda1b17f865077e822286ffdd731d9e9e2f44f2624e9a6` |
+| Skript sha256 | `b3487b460da1df728b6344950787f5ef7d3bd90b0eedfb40a7b96ee9db3b3700` |
+| Rückweg | `centric-dp:a5148212` (`sha256:7050611f…`, enthält die Sperre), Rückwegsatz `.vor-20261212T103433Z` |
+
+Sicherung vor dem Wechsel: Snapshot `ed9a37cc…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: **Korrektur zu REL-APP-4t.** Die dort eingeführte Sperre in der Einteilungsprüfung traf auch Änderungen an Dienstarten in bestehenden Plänen (die Aussage „bestehende Stände bleiben speicherbar“ galt nicht allgemein). Sie war von 10:17 bis 10:35 UTC produktiv und ist zurückgenommen; die Einteilungsprüfung entspricht wieder dem Stand davor. Befundliste, BR-Zahl, Folgenwarnung, Ersatzfakten und Selbstplanung rechnen weiter ab dem letzten Abschnitt.
+**Offene Betreiberentscheidung:** Soll die Einteilungsprüfung beim geteilten Dienst sperren oder nur warnen? Ausnahmen nach § 5 Abs. 2 ArbZG (u. a. Klinik/Pflege) bildet die Prüfung nicht ab.
