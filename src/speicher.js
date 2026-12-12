@@ -19,6 +19,7 @@
    ausdrücklich „Zugang merken" gewählt hat — auf dem eigenen Telefon
    sinnvoll, am Stationsrechner nicht. */
 import * as PUF from "./stempelpuffer.js";
+import { zeitPlausibilitaetSetzen, zeitPlausibilitaetAbgemeldet, zeitHinweiseZuruecksetzen, kontaktMerken, kontaktHinweise } from "./lib/zeit-hinweise.js";
 import { mitEinmaligerAngabe } from "./module/ausnahmeweg.js";
 import { teilwegStart } from "./app/teilkonflikt.js";
 import { schichtmodellPflegeSetzen } from "./lib/schichtmodell-schalter.js";
@@ -157,6 +158,7 @@ const schichtfolgeKopf = () => (schichtfolgeServerAktiv() ? { "x-centric-schicht
 async function ruf(pfad, opt = {}) {
   const gesendet = token;
   const a = await fetch(`/api/${pfad}`, { ...opt, headers: { ...kopf(), ...(opt.headers || {}) } });
+  kontaktMerken(a);
   let d = null;
   try { d = await a.json(); } catch { /* leere Antwort */ }
   if (a.status === 401) { sitzungEndet(gesendet); throw new Error("nicht-angemeldet"); }
@@ -372,6 +374,7 @@ export function abmelden(still = false) {
   token = null; etag = null; name = null; zugang = null;
   /* B-L4c: Der Merker des Sitzungsendes gilt nie über ein Abmelden hinaus (sitzungEndet setzt ihn danach neu). */
   vorSitzungsende = null; vorgaengerVerworfen = false;
+  zeitHinweiseZuruecksetzen();
   /* Der Stempelpuffer bleibt auf dem Gerät (WP-07) — wartende Stempel gehen
      nicht verloren. Ohne Inhaber wird aber nichts mehr gesendet und nichts
      mehr angezeigt; eine andere Person, die sich hier anmeldet, sieht ihn
@@ -418,6 +421,8 @@ export async function lies() {
      Serverdienst schickt die Oberfläche das Kennzeichen (schichtfolgeKopf) nicht, der Server nimmt dann die
      Betriebsfolge als gesehenen Plan (abweichungenTeilrollen) — nichts wird still umgedeutet
      (pruefungen/imp6-offline-merker.test.js). */
+  /* ZEIT-D: Hinweise zur Gerätezeit nur, wenn eine frische Antwort die Prüfung meldet (fehlt die Angabe: aus). */
+  if (!ausSpeicher) zeitPlausibilitaetSetzen(daten.zeitPlausibilitaet === true);
   if (!ausSpeicher) {
     /* P2-27 (Variante B): Wirkung nur mit gültigem Stichtag des Servers; vor ihm rechnet die Oberfläche wie bei AUS.
        Fehlt er, bleibt die Wirkung aus (fail-closed, wie am Server). */
@@ -809,8 +814,10 @@ async function ereignisSenden(ev) {
   let a;
   try {
     a = await fetch("/api/stempeln", { method: "POST", headers: kopf(),
-      body: JSON.stringify(PUF.rumpfFuer(ev)), ...(ab ? { signal: ab.signal } : {}) });
+      body: JSON.stringify(PUF.rumpfFuer(ev, new Date(), { mitHinweisen: !zeitPlausibilitaetAbgemeldet() })),
+      ...(ab ? { signal: ab.signal } : {}) });
   } finally { if (uhr) clearTimeout(uhr); }
+  kontaktMerken(a);
   let d = null;
   try { d = await a.json(); } catch { /* leere Antwort */ }
   return { status: a.status, daten: d, warteMs: PUF.retryAfterMs(a.headers.get("retry-after")) };
@@ -869,7 +876,7 @@ export async function stempelErfassen(datum, art, koord, pause = null) {
      eigenem Schlüssel (IndexedDB; im Rückfall je Ereignis ein
      localStorage-Feld), zwei Reiter überschreiben sich also nichts. */
   const ev = await PUF.erfassen(await pufferSpeicher(), { art, datum, koord, positionGrund: koord && koord.grund, inhaber, pause,
-    offline: typeof navigator !== "undefined" && navigator.onLine === false });
+    offline: typeof navigator !== "undefined" && navigator.onLine === false, kontakt: kontaktHinweise() });
   await stempelPufferMelden();
   return ev;
 }

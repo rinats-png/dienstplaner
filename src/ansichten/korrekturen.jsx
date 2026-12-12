@@ -18,6 +18,8 @@ import { KorrekturAntraege } from "./korrekturantraege.jsx";
 import { MonatsKorrektur } from "./monatskorrektur.jsx";
 import { SelbstauskunftFreigabe } from "./selbstauskunft.jsx";
 import { KorrekturOffene } from "./korrekturoffene.jsx";
+import { PlausHinweise } from "./plausibilitaet-hinweise.jsx";
+import { zeitPlausibilitaetGemeldet } from "../lib/zeit-hinweise.js";
 
 /* Die Befundkennung aus geoAnzeige (stempelvorgang.js) ist Daten; das
    Häkchen zeigt die Oberfläche als Icon aus dem Satz, nicht als Textzeichen. */
@@ -181,6 +183,8 @@ export function StempelBefunde({ sitz, ym, akt }) {
   /* Bestätigen nur Leitung und Planung (staff.edit) — nicht die
      Schichtverantwortung und nie die eigene Zeit (WP-17, Nachprüfung 3). */
   const darfBestaetigen = darf(sitz, "staff.edit");
+  /* ZEIT-D: Gründe der Plausibilitätsprüfung für Leitung und Planung, nur wenn der Server die Prüfung meldet. */
+  const mitPlaus = zeitPlausibilitaetGemeldet() && darf(sitz, "staff.edit");
   const eigene = sitz.person ? String(sitz.person.id) : null;
   const zeilen = Object.entries(m.einstempeln || {})
     .map(([k, e]) => { const [pid, datum] = k.split("|"); return { pid, datum, e }; })
@@ -230,6 +234,7 @@ export function StempelBefunde({ sitz, ym, akt }) {
               {darfBestaetigen && akt && String(personId) !== eigene && (nurKorrekturGrund(erfassung.grund)
                 ? <span style={{ fontSize: 12.5, color: C.dim }}>Zeiten über „Korrigieren“ eintragen</span>
                 : <Btn size="sm" kind="ok" onClick={() => akt.langerDienstBestaetigen(personId, datum)}>Bestätigen</Btn>)}
+              {mitPlaus && <PlausHinweise stempel={(m.einstempeln || {})[`${personId}|${datum}`]} />}
             </div>))}
         </div>)}
       <Monatsabschluss sitz={sitz} ym={ym} akt={akt} />
@@ -254,6 +259,7 @@ export function StempelBefunde({ sitz, ym, akt }) {
               <td style={{ padding: "8px 14px" }}>{ref && ref.name ? ref.name : "–"}</td>
               <td style={{ padding: "8px 14px" }}>{[...(e.markierungen || []), ...(endeFehlt(datum, e) ? ["ENDE_FEHLT"] : [])].map((x) => (
                 <Pill key={x} size="sm" tone="warn">{MARKIERUNG_TEXT[x] || x}</Pill>))}
+                {mitPlaus && <PlausHinweise stempel={e} />}
                 {/* Korrekturereignisse (WP-06): das Original steht links, die
                     gültige Ist-Zeit nach der letzten Korrektur hier. */}
                 {Array.isArray(e.korrekturen) && e.korrekturen.length > 0 && (() => {
