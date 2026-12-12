@@ -87,7 +87,10 @@ export function selbstEintragPruefen(m, runde, personId, datum, dienstId) {
 
   /* Abwesenheit, Qualifikationen, Ruhezeit zum Plan — dieselbe Prüfung wie
      sonst. Ein sperrender Befund (SPERR_REGELN) hindert die Eintragung. */
-  const bef = hindernisBefunde(m, p, datum, da);
+  /* Die Höchstzahl Dienste je Woche zählt die übrigen eigenen Eintragungen der Runde mit: Sie stehen noch nicht im Plan,
+     und die Übernahme prüft jede nur gegen den Plan. Einträge ohne bekannte Dienstart werden nie übernommen. */
+  const belegt = new Set(eigene.filter((e) => m.dienstarten.some((x) => x.id === e.dienstId)).map((e) => e.datum));
+  const bef = hindernisBefunde(m, p, datum, da, { vorgemerkt: (_p, t) => belegt.has(t) });
   const sperre = bef.find((b) => b.sperrt);
   if (sperre) return { grund: sperre.text };
   /* Betreiberentscheidung 12.12.2026 (Abschnitt 3): In der Selbstplanung bleibt Unzulässiges gesperrt — auch die

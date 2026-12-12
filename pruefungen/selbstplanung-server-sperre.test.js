@@ -209,6 +209,53 @@ describe("Selbstplanung: der Server sperrt Unzulässiges", () => {
     expect(await eintraegeVon(name)).toEqual([]);
   });
 
+  /* Höchstzahl Dienste je Woche: Plan UND die übrigen eigenen Einträge der Runde zählen (Montag bis Sonntag). */
+  /** Tag n (0 = Montag) der ersten vollen Woche im Planungsmonat. */
+  const w = (n) => t(1 + ((8 - new Date(`${t(1)}T12:00:00Z`).getUTCDay()) % 7) + n);
+  const HOECHSTENS_2 = { einschraenkungen: { maxDiensteWoche: 2 } };
+  const ZU_VIEL = /bereits 2 von 2 Diensten in der Woche/;
+
+  it("Höchstzahl je Woche: drei Eintragungen derselben Übermittlung", async () => {
+    const { name, token } = await raum({ a1: HOECHSTENS_2 });
+    await abgelehnt(await eintragen(token.A, e(w(0), "F"), e(w(2), "F"), e(w(4), "F")), name, [], ZU_VIEL);
+  });
+
+  it("… und nacheinander: zwei gehen, der dritte nicht; die nächste Woche bleibt frei", async () => {
+    const { name, token } = await raum({ a1: HOECHSTENS_2 });
+    expect((await eintragen(token.A, e(w(0), "F"))).status).toBe(200);
+    expect((await eintragen(token.A, e(w(2), "F"))).status).toBe(200);
+    await abgelehnt(await eintragen(token.A, e(w(6), "F")), name, [`a1|${w(0)}|F`, `a1|${w(2)}|F`], ZU_VIEL);
+    expect((await eintragen(token.A, e(w(7), "F"))).status).toBe(200);
+  });
+
+  it("… Plan und Eintragung zusammen; ein Tag mit beidem zählt einmal", async () => {
+    const { name, token } = await raum({ a1: HOECHSTENS_2, plan: { [`a1|${w(0)}`]: "F" } });
+    expect((await eintragen(token.A, e(w(0), "F"))).status).toBe(200);
+    expect((await eintragen(token.A, e(w(2), "F"))).status).toBe(200);
+    await abgelehnt(await eintragen(token.A, e(w(4), "F")), name, [`a1|${w(0)}|F`, `a1|${w(2)}|F`], ZU_VIEL);
+  });
+
+  it("… Browser und Server urteilen gleich", async () => {
+    const { darfSelbstEintragen } = await import("../src/lib/selbstplanung.js");
+    const m = bestand({ a1: HOECHSTENS_2, eintraege: [e(w(0), "F"), e(w(2), "F"), e(w(4), "F", "b1")] }).mandanten[0];
+    const r = m.selbstplanung[0];
+    expect(darfSelbstEintragen(m, r, "a1", w(4), "F")).toMatchObject({ darf: false, grund: expect.stringMatching(ZU_VIEL) });
+    expect(darfSelbstEintragen(m, r, "a1", w(7), "F").darf).toBe(true);
+    /* Einträge anderer Personen und mit unbekannter Dienstart zählen nicht. */
+    r.eintraege = [e(w(0), "F"), e(w(1), "F", "b1"), e(w(2), "gibtsnicht")];
+    expect(darfSelbstEintragen(m, r, "a1", w(4), "F").darf).toBe(true);
+  });
+
+  it("… Bestandsdaten über der Höchstzahl blockieren nicht: andere Woche und Zurücknehmen gehen", async () => {
+    const alt = [e(w(0), "F"), e(w(2), "F"), e(w(4), "F")];
+    const { name, token } = await raum({ a1: HOECHSTENS_2, eintraege: alt });
+    let r = await eintragen(token.A, e(w(7), "F"));
+    expect(r.status, JSON.stringify(r).slice(0, 300)).toBe(200);
+    r = await voll(token.A, (m) => { m.selbstplanung[0].eintraege = m.selbstplanung[0].eintraege.filter((x) => x.datum !== w(4)); });
+    expect(r.status).toBe(200);
+    expect(await eintraegeVon(name)).toEqual([`a1|${w(0)}|F`, `a1|${w(2)}|F`, `a1|${w(7)}|F`]);
+  });
+
   it("Entwurfstage verrät die Ablehnung nicht: Beschäftigte werden wie im Browser ohne sie geprüft", async () => {
     const plan = { [`a1|${t(9)}`]: "N" };
     const { name, token } = await raum({ plan });

@@ -111,6 +111,8 @@ export function wochenStundenGeplant(m, p, d) {
  * (Review WP-10, H1 — bis zur Fachentscheidung die strenge Kette-B-Variante).
  * `regel` ist der Schlüssel dort.
  * `opt.vorgabenBudget`: das Rechenbudget des äußeren Einstiegs für interne Vorgaben (WP-I5); ohne eines hat dieser Aufruf sein eigenes.
+ * `opt.vorgemerkt(p, tag)`: Tage, die außerhalb des Plans schon belegt sind (Selbstplanung: eigene Einträge der Runde);
+ * zählen nur für die Höchstzahl Dienste je Woche.
  * `opt.vorgabenAutomatisch`: die Einteilung geschieht ohne Mensch (Planungsassistent): ungeprüfte Muss-Vorgaben gelten dann als Achtung.
  */
 export function hindernisBefunde(m, p, d, da, opt) {
@@ -136,6 +138,7 @@ export function hindernisBefunde(m, p, d, da, opt) {
       return !(b ? b.personen : []).some((y) => y.id !== x.id && !einschr(y).keinAlleindienst);
     },
     heute: heute(),
+    ...(opt && typeof opt.vorgemerkt === "function" ? { vorgemerkt: opt.vorgemerkt } : {}),
     /* Abgeschlossene Zeiträume bleiben unverändert: kein neuer Ruhezeitbefund des geteilten Dienstes dort. */
     eingefroren: (x, t) => eingefrorenerTag(m, x, t) !== undefined,
     /* Branchenmodule (WP-19): die Besetzung des Dienstes so, wie sie mit dieser
