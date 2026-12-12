@@ -177,7 +177,7 @@ import { sitzungsSpeicher as sitzungen,
 import { standardEinfuehren, standardWiederherstellen, quittungAusstellen } from "../lib/lohn-standard.mjs";
 import { selbeIdentitaet, gleicheIdentitaet, einzelrechtAendern, betreiberFreigabeEntscheiden, betreiberFreigabeRumpf, KENNUNG_FORM } from "../lib/lohnfreigabe-vergabe.mjs";
 import { klaerungenDesBetriebs, klaerungBestaetigen, klaerungZuruecknehmen, betreiberKuerzel, NACHWEIS_ARTEN,
-  trennungStand, trennungBestaetigen, trennungZuruecknehmen } from "../lib/identitaetsklaerung.mjs";
+  trennungBestaetigen, trennungZuruecknehmen } from "../lib/identitaetsklaerung.mjs";
 import { verknuepfteImBetrieb } from "../lib/personenverknuepfung.mjs";
 import { klaerraumPruefen, klaerListe, klaerBetriebOeffnen } from "../lib/klaerraeume.mjs";
 import { eigenkontakte, EIGENKONTAKT_MELDUNG } from "../lib/lohnfreigabe-eigenkontakt.mjs";
