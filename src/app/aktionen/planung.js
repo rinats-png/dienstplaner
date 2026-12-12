@@ -260,9 +260,12 @@ export function aktionenPlanung(k) {
       },
 
       /* --- Betreiber: Mandanten --- */
+      /* Vermerk zu „Neuer Mandant“ (eigener Datenraum): im Protokoll des Betreibers, weil der Server nur seine Felder übernimmt
+         und ausliefert (rechte.mjs/sicht.mjs). Ein eigenes Feld ging beim Speichern verloren. Anzeige: betreibermandanten.jsx. */
       mandantVermerken: (eintrag) => upd((d) => ({ ...d,
-        angelegteMandanten: [eintrag, ...(d.angelegteMandanten || [])].slice(0, 200) }),
-        "Mandant angelegt"),
+        protokoll: [{ id: uid("l"), zeit: new Date().toLocaleString("de-DE"),
+          text: `Mandant „${eintrag.name}" in eigenem Datenraum ${eintrag.raum} angelegt`, datenraum: eintrag },
+        ...(d.protokoll || [])].slice(0, 300) })),
 
   };
 }

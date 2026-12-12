@@ -104,6 +104,14 @@ const NACHTRAG_EINMAL = { datei: "src/ansichten/mandantneuanlegen.jsx", stellen:
     "    } catch (e) { setFehler(e.message); }\n"],
 ] };
 
+/** Liste „Mandanten“ (12.12.2026): Abschnitt für Betriebe in eigenen Datenräumen; kein Radius, keine Farbe außer C.*. Rückwärts
+ *  angewandt; Prüfung des Inhalts: pruefungen/stumm-1212.test.js. */
+const NACHTRAG_LISTE = { datei: "src/ansichten/betreibermandanten.jsx", stellen: [
+  ["Kpi, Card, CardHead, Pill,", "Kpi, Card, Pill,"],
+  ["/* Über „Neuer Mandant“ angelegte Betriebe liegen in eigenen Datenräumen, nicht in db.mandanten. */\nfunction EigeneDatenraeume({ protokoll }) {\n  const raeume = (protokoll || []).filter((p) => p && p.datenraum).map((p) => p.datenraum);\n  if (!raeume.length) return null;\n  return (\n    <Card style={{ marginTop: 20 }}>\n      <CardHead>Betriebe in eigenen Datenräumen</CardHead>\n      <div style={{ padding: \"14px var(--pad-x)\", fontSize: 13, color: C.dim, lineHeight: 1.55 }}>\n        Über „Neuer Mandant“ angelegt. Sie stehen nicht in der Liste oben und zählen nicht in die Kennzahlen.\n      </div>\n      {raeume.map((r) => (\n        <div key={r.raum} style={{ padding: \"14px var(--pad-x)\", borderTop: `1px solid ${C.lineSoft}` }}>\n          <div style={{ fontSize: 15, fontWeight: 620 }}>{r.name}</div>\n          <div style={{ fontSize: 12.5, color: C.dim, marginTop: 4 }}>\n            {(BRANCHEN.find((b) => b[0] === r.branche) || [])[1] || r.branche} · angelegt {fDatum(r.angelegt.slice(0, 10))} ·\n            {\" \"}{zahl(r.zugaenge)} Zugänge · Datenraum <code style={{ ...NUM }}>{r.raum}</code>\n          </div>\n        </div>))}\n    </Card>);\n}\n\n", ""],
+  ["      <EigeneDatenraeume protokoll={db.protokoll} />\n\n", ""],
+] };
+
 /** Betreiber unter Störungen (12.12.2026): nur Fehlerwege und Leerzustände, kein Radius, keine Farbe. Rückwärts angewandt;
  *  Prüfung des Inhalts: pruefungen/betreiber-stoerungen.test.js. */
 const NACHTRAG_STOER = [
@@ -349,7 +357,7 @@ function rueckgerechnet(datei) {
   if (datei === FARBE.datei) t = t.replace(FARBE.nachher, FARBE.vorher);
   if (datei === NACHTRAG_PILOT.datei)
     for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
-  for (const n of [NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72]) if (datei === n.datei)
+  for (const n of [NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72]) if (datei === n.datei)
     for (const [neu, alt] of n.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   t = ohneW215(datei, t);   // W215: zuerst zurück, danach greifen die älteren Nachträge wie bisher
   return { text: t, ersetzt: i };

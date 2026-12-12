@@ -6,6 +6,9 @@ import { aktionenPlanung } from "../src/app/aktionen/planung.js";
 import { aktionenBranchen } from "../src/app/aktionen/branchen.js";
 import { aktionenZeiterfassung } from "../src/app/aktionen/zeiterfassung.js";
 import { KalenderAbo } from "../src/komponenten/kalender-abo.jsx";
+import { renderToStaticMarkup } from "react-dom/server";
+import { BetreiberMandanten } from "../src/ansichten/betreibermandanten.jsx";
+import { bestandFuerRolle, zusammenfuehren } from "../server/lib/rechte.mjs";
 
 const person = { id: "p1", kalenderVerweis: "https://x/kalender/feed/g.ics", kalenderGeheim: "g" };
 function kontext(extra = {}) {
@@ -96,5 +99,29 @@ describe("Negative Zahlen werden nicht stumm verworfen", () => {
     aufruf(t.k);
     expect(t.meldungen).toEqual(["Nicht gespeichert: Bitte eine Zahl ab 0 eingeben."]);
     expect(t.stand()).toBe(vorher);
+  });
+});
+
+/* „Neuer Mandant“ (eigener Datenraum): Der Vermerk übersteht Speichern und Neuladen und steht in der Liste „Mandanten“. */
+const EINTRAG = { id: "m9", name: "Nordwacht Probe", branche: "sicherheit", raum: "r-probe1234",
+  angelegt: "2026-12-12T14:00:00.000Z", zugaenge: 4 };
+const SITZUNG = { rolle: "betreiber" };
+const liste = (db) => renderToStaticMarkup(h(BetreiberMandanten, { db, akt: {}, oeffne: () => {} }));
+
+describe("Vermerk zu „Neuer Mandant“", () => {
+  it("bleibt nach Speichern und Neuladen erhalten und wird angezeigt", () => {
+    const gespeichert = { version: 5, stand: 1, mandanten: [], tarife: [], rechnungen: [], protokoll: [] };
+    let db = JSON.parse(JSON.stringify(bestandFuerRolle(gespeichert, SITZUNG)));
+    aktionenPlanung({ upd: (fn) => { db = fn(db); } }).mandantVermerken(EINTRAG);
+    const neu = zusammenfuehren(gespeichert, JSON.parse(JSON.stringify(db)), SITZUNG);
+    const geladen = JSON.parse(JSON.stringify(bestandFuerRolle(neu, SITZUNG)));
+    const html = liste(geladen);
+    expect(html).toContain("Nordwacht Probe");
+    expect(html).toContain("r-probe1234");
+  });
+
+  it("ohne Vermerk erscheint kein zusätzlicher Abschnitt", () => {
+    expect(liste({ mandanten: [], tarife: [], protokoll: [{ id: "l1", text: "Sonstiges" }] }))
+      .not.toContain("eigenen Datenräumen");
   });
 });
