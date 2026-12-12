@@ -60,14 +60,29 @@ Betreiber legt sie im Testraum an (Name mit Vorsatz `SEED-PILOT`, damit der Rüc
 
 ## Was bewusst nicht enthalten ist
 
-- Alle Module der Registry stehen auf „geplant" (`server/lib/branchenmodule.mjs`); es gibt daher keinen Wachbuch- und keinen
+- Der Seed schaltet kein Modul ein (`server/lib/branchenmodule.mjs`); es gibt daher keinen Wachbuch- und keinen
   Objektbericht-Bestand, keine Bereichs-, Geteilte-Dienst- oder Pflegeniveau-Konfiguration. Objekte und Posten sind
   Daten ohne eingeschaltetes Modul (inaktiv, bis der Betreiber das Modul freischaltet). Das Merkmal „Alleinarbeit" hat
   im Postenschema kein Feld und steht nur im Postennamen. Der geteilte Dienst `G` aus dem Szenariendokument entfällt.
 - Planfreigabe ist monatsweise (`freigaben[JJJJ-MM]`). Freigegeben werden nur Monate, die ausschließlich Tage der Wochen
   1 und 2 enthalten. Mit `--start 2027-01-18` liegt die Grenze zwischen Woche 2 und 3 (Januar frei, Februar Entwurf);
   bei anderen Starts bleibt der Plan ganz Entwurf.
-- Keine Pakete, keine Tarif-, Rechnungs- oder Betreiberangaben, keine Geo-Einsatzorte, keine Stempel- und Ist-Zeiten.
+- Keine Pakete, keine Tarif-, Rechnungs- oder Betreiberangaben, keine Geo-Einsatzorte. Stempel- und Ist-Zeiten nur mit
+  `--mit-zeiten` (nächster Abschnitt).
+- Ebenfalls nicht angelegt: die dokumentierte Unterdeckung und Warnbestätigung (PS-P-12), die Gruppe mit 2 Personen
+  (PS-P-11) und die Wachbuch-Einträge (PS-S-07/08). `MA-P03` hat Tag 3 Früh (PS-P-02); der Tausch aus PS-P-06, der dort
+  einen anderen Ausgangsplan voraussetzt, ist damit nicht vorbereitet.
+
+## Stempel, Ist und Korrekturanträge (`--mit-zeiten`, Stand 2026-12-12)
+
+Nur mit `--start`, dessen erste 15 Tage in der Vergangenheit liegen; ohne den Schalter entsteht wie bisher kein Stempel.
+Für die Korrekturanträge aus PS-P-08 sollte der Beginn höchstens 62 Tage zurückliegen, für den Monatsabschluss
+(PS-P-09, PS-S-10) muss der Monat vorbei sein.
+
+| Satz | Ausgangslage |
+|---|---|
+| SD-P | `MA-P07` Tag 3 gestempelt ab 06:40 (PS-P-08); in Woche 2 ein Dienst mit 15 min Pause, einer ohne Ausstempeln, zwei offene Korrekturanträge (PS-P-09) |
+| SD-S | `OBJ-1`, Tag 1 bis 15: 30 Postenschichten, 28 mit bestätigtem Ist, je eine ohne Ein- und ohne Ausstempeln (PS-S-09); eine davon mit 15 min Pause, drei Korrekturanträge, einer abgelehnt (PS-S-10) |
 
 ## Nichts Echtes
 
@@ -93,7 +108,7 @@ CENTRIC_DATEN=/pfad/zur/test-ablage CENTRIC_BASIS=https://staging.example.org \
   node werkzeug/pilot-seeds.mjs --satz beide --start 2027-01-18 --ja
 ```
 
-Weitere Schalter: `--satz SD-P|SD-S|beide`, `--groesse N` (nur mit einem Satz; mindestens Kernpersonen plus 6), `--trocken`
+Weitere Schalter: `--mit-zeiten` (siehe oben), `--satz SD-P|SD-S|beide`, `--groesse N` (nur mit einem Satz; mindestens Kernpersonen plus 6), `--trocken`
 (Schutz und Erzeugung ohne Schreiben), `--entfernen`. Ein erneutes Laden ersetzt nur gekennzeichnete Seed-Räume.
 Ausgang: 0 ok, 1 Fehler, 2 Aufruf, 3 Schutz hat abgelehnt (nichts geschrieben).
 
