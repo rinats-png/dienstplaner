@@ -85,6 +85,25 @@ const altMisch = (a, grund) => {
   return "#" + [43, 52, 64].map((c, i) => Math.round(c * a + g[i] * (1 - a)).toString(16).padStart(2, "0")).join("");
 };
 
+/** Betreiber unter Störungen (12.12.2026): nur Fehlerwege und Leerzustände, kein Radius, keine Farbe. Rückwärts angewandt;
+ *  Prüfung des Inhalts: pruefungen/betreiber-stoerungen.test.js. */
+const NACHTRAG_STOER = [
+  { datei: "src/ansichten/demozugaenge.jsx", stellen: [
+    ["setListe(await SP.demosStreng())", "setListe(await SP.demos())"],
+    ["} catch (e) { await laden(); setFehler(e.message); }   // Liste zeigt, was wirklich gilt", "} catch (e) { setFehler(e.message); }"],
+    ["} catch (e) { await laden(); setFehler(e.message); }", "} catch (e) { setFehler(e.message); }"],
+    ["liste.length === 0 ? (!fehler &&\n", "liste.length === 0 ? (\n"],
+    ["(konten.zugaenge || []).length === 0 ? (!kontenFehler &&\n", "(konten.zugaenge || []).length === 0 ? (\n"],
+    ["right={konten && !kontenFehler && <Lab>", "right={konten && <Lab>"],
+  ] },
+  { datei: "src/ansichten/mandantneuanlegen.jsx", stellen: [
+    ['<Btn kind="quiet" disabled={laeuft} onClick={onFertig}>', '<Btn kind="quiet" onClick={onFertig}>'],
+  ] },
+  { datei: "src/ansichten/selbststarts.jsx", stellen: [
+    ["} catch (e) { await laden(); setFehler(e.message); }", "} catch (e) { setFehler(e.message); }"],
+  ] },
+];
+
 /** W3 (2026-12-03, offener Punkt 3 der Belegfahrt, Auftrag des Koordinators): Pilot-Anzeige in pakete.jsx — Merkmalnamen statt
  *  Kennungen und Zustandstext aus paketZustandText („Im Pilot gebucht“ statt „Nicht buchbar“). Nur Text und Import, kein Radius,
  *  keine Farbe, kein neuer Inline-Stil. Die Rückrechnung nimmt genau diese Stellen wörtlich zurück (jede genau einmal); danach
@@ -303,7 +322,7 @@ function rueckgerechnet(datei) {
   if (datei === FARBE.datei) t = t.replace(FARBE.nachher, FARBE.vorher);
   if (datei === NACHTRAG_PILOT.datei)
     for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
-  for (const n of [NACHTRAG_TARIFTEXT, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72]) if (datei === n.datei)
+  for (const n of [...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72]) if (datei === n.datei)
     for (const [neu, alt] of n.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   t = ohneW215(datei, t);   // W215: zuerst zurück, danach greifen die älteren Nachträge wie bisher
   return { text: t, ersetzt: i };

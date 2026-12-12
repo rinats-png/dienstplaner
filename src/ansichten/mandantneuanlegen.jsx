@@ -174,7 +174,7 @@ export function MandantNeuAnlegen({ db, akt, onFertig }) {
           {fehler}</div>)}
 
       <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 4 }}>
-        <Btn kind="quiet" onClick={onFertig}>Abbrechen</Btn>
+        <Btn kind="quiet" disabled={laeuft} onClick={onFertig}>Abbrechen</Btn>
         <Btn kind="primary" disabled={!name.trim() || laeuft} onClick={anlegen}>
           {laeuft ? "Wird angelegt …" : "Anlegen und Zugänge erzeugen"}</Btn>
       </div>
