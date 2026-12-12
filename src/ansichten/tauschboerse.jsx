@@ -11,6 +11,7 @@ import { darf } from "../lib/berechtigung.js";
 import { Leitraster } from "../gestalt/ansichten.jsx";
 import { C } from "../farben.js";
 import { Zelle, Sheet } from "../ui/leisten.jsx";
+import { useEntwurf } from "../ui/dialogfokus.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { NUM } from "../ui/thema.js";
 
@@ -23,7 +24,7 @@ export function Tauschboerse({ sitz, akt }) {
   const ich = sitz.person;
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
   const [neu, setNeu] = useState(false);
-  const [f, setF] = useState({ datum: "", partnerId: "", text: "" });
+  const [f, setF, leeren] = useEntwurf({ datum: "", partnerId: "", text: "" });
   const boerse = m.anfragen.filter((a) => a.typ === "tausch" && a.status === "offen" && !a.partnerId);
   /* Wer über Anträge der Einheit entscheiden darf, sieht auch deren
      Tauschvorgänge — nicht nur die eigenen (Entscheidung C7). Es ist eine
@@ -143,7 +144,8 @@ export function Tauschboerse({ sitz, akt }) {
 
         </>} />
 
-      <Sheet open={neu} onClose={() => setNeu(false)} titel="Tauschgesuch einstellen" width={560}>
+      <Sheet open={neu} onClose={() => setNeu(false)} titel="Tauschgesuch einstellen" width={560}
+        onVerwerfen={() => { leeren(); setNeu(false); }}>
         <div style={{ display: "grid", gap: 15 }}>
           <Field label="Dienst, den du abgeben möchtest">
             <Sel value={f.datum} onChange={(e) => setF({ ...f, datum: e.target.value })}>

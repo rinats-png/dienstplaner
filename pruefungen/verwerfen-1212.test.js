@@ -28,7 +28,7 @@ describe("Eingaben verwerfen", () => {
     m.merke(ziel(true));
     expect(m.fragt()).toBe(true);
     const akte = SRC("ansichten/personalakte.jsx");
-    expect(akte).toContain("width={800} sofort>");
+    expect(akte).toContain("width={800} sofort\n");
     expect(akte.match(/data-entwurf=""/g)).toHaveLength(3);   // Eintritt, Abwesenheit, Versetzung
   });
 

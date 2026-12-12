@@ -35,6 +35,7 @@ import { erzeugeAblauf } from "../src/lib/import-ablauf.js";
 import { erzeugeAttrappe } from "./hilfen/import-schnittstelle-attrappe.mjs";
 import { demobestand } from "../src/lib/fachlogik.js";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, sha256 } from "./v4-radiusstufen.mjs";
+import { ohneFrage1212 } from "./frage-1212-nachtrag.mjs";   // Rückfrage nach abgeschlossenem Import (Kommentar dort)
 import { neuW107, ohneNeuW107, befundeNeuW107 } from "./w107-nachtrag.mjs";   // W107: Zuordnung nach dem ersten Navigationsweg
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -143,7 +144,7 @@ const r3 = (x) => Math.round(x * 1000) / 1000;
 function rueckgerechnet(datei) {
   const stellen = IMPORT_ZUORDNUNG[datei];
   let i = 0;
-  let t = lies(datei).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  let t = ohneFrage1212(datei, lies(datei)).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     const s = stellen[i++];
     if (!s || s.stufe !== stufe) return m;          // fällt unten über die Prüfsumme auf
     return `borderRadius: ${s.alt}`;
