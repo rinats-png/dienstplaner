@@ -1,7 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { branchenListe } from "../../server/lib/branchen.mjs";
 import { kontiKennzahlen } from "../../server/lib/modul-kontimodelle.mjs";
-import { uid, n1, eur, zahl, n2, sgn } from "./format.js";
+import { uid, n1, eur, zahl, n2, sgn, zweiterZeiten } from "./format.js";
 import { nachtAnteil, imDienst, einheitenImZeitraum, einheitAm, einheitDienst, nachtschwelle, zyklusLaenge, versatzTageVon, schichtfolgeAm, teilzeitImModell } from "../../server/lib/fachpruefung.mjs";
 import { addDays, montag, toMin, dim_, pad, AUSGLEICH_WOCHEN, ausgleichszeitraum, DURCHSCHNITT_TAG, EBENEN, fenster, dauer, stundengrenzeHinweis, REGELSTAND, between, kompetenzStand, dauerAm, ruhezeitWirksam } from "../regelwerk.js";
 import { heute, fKurz, fDatum, MON, fLang, zeitpunktText } from "./datum.js";
@@ -1834,7 +1834,7 @@ export function datenauskunft(m, personId) {
     : z.push("  —");
   z.push("", "ERFASSTE ZEITEN");
   const erf = Object.entries(m.erfassung || {}).filter(([k]) => k.startsWith(personId + "|"));
-  erf.length ? erf.forEach(([k, v]) => z.push(`  ${fDatum(k.split("|")[1])}: ${v.start || "wie geplant"}–${v.ende || ""}${v.grund ? ` (${v.grund})` : ""}`))
+  erf.length ? erf.forEach(([k, v]) => z.push(`  ${fDatum(k.split("|")[1])}: ${v.start || "wie geplant"}–${v.ende || ""}${zweiterZeiten(v)}${v.grund ? ` (${v.grund})` : ""}`))
     : z.push("  —");
   /* Monatsabschluss (WP-16, Nachtrag N6): wie die Auskunft des Servers (auskunft.mjs) — das eingefrorene Ist
      abgeschlossener Monate und die nach dem Abschluss abgewiesenen eigenen Stempel. */
@@ -4143,11 +4143,15 @@ export function vollExport(m0) {
       tage: between(a.von, a.bis) + 1, notiz: a.notiz || "" };
   });
 
+  /* Geteilter Dienst: eigene Spalten für den zweiten Abschnitt der Ist-Zeit — nur wenn es einen gibt, sonst wie bisher. */
+  const geteilt = Object.values(m.erfassung || {}).some((v) => zweiterZeiten(v));
   tabellen.erfassung = Object.entries(m.erfassung || {}).map(([k, v]) => {
     const [pid, datum] = k.split("|");
     const p = m.personen.find((x) => x.id === pid);
     return { personId: pid, nachname: p ? p.nachname : "", datum,
-      start: v.start || "", ende: v.ende || "", stunden: v.stunden != null ? n2(v.stunden) : "",
+      start: v.start || "", ende: v.ende || "",
+      ...(geteilt ? { zweiterStart: v.zweiterAbschnitt?.start || "", zweiterEnde: v.zweiterAbschnitt?.ende || "" } : {}),
+      stunden: v.stunden != null ? n2(v.stunden) : "",
       notiz: v.notiz || "", status: zurPruefung(v) ? pruefFallText(istUngeplant(v) ? "ungeplant" : "lang") : v.bestaetigt ? (istUngeplant(v) ? UNGEPLANT_TEXT + ", bestätigt" : "bestätigt") : "offen" };
   });
 

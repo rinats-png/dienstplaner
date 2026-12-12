@@ -11,7 +11,7 @@ import { darf } from "../lib/berechtigung.js";
 import { SelbstauskunftStatus, abweichendVorgabe, zweiterWert, ZweitesPaar } from "./selbstauskunft.jsx";
 import { Kennzahlen, Fehlerband } from "../gestalt/ansichten.jsx";
 import { urlaubAntragFehler } from "../lib/antragpruefung.js";
-import { n1Ist, n1, sgn, sgnIst } from "../lib/format.js";
+import { n1Ist, n1, sgn, sgnIst, zweiterZeiten } from "../lib/format.js";
 import { ISTDATEN_TEXT, pruefHinweis, pruefFallText, vormonateMitPruefung } from "../istdaten.js";
 import { C } from "../farben.js";
 import { Zelle, Sheet } from "../ui/leisten.jsx";
@@ -142,7 +142,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
                 <Zelle da={da} size={30} />
                 <div style={{ flex: 1, minWidth: 130 }}>
                   <div style={{ fontSize: 13.5, fontWeight: 500, ...NUM }}>{fKurz(d)} · {dienstartAnzeige(da)}</div>
-                  <div style={{ fontSize: 12, color: C.dimmer, ...NUM }}>geplant {da.start}–{da.ende} · {n1(dauer(da))} h</div>
+                  <div style={{ fontSize: 12, color: C.dimmer, ...NUM }}>geplant {da.start}–{da.ende}{zweiterZeiten(da)} · {n1(dauer(da))} h</div>
                 </div>
                 <Btn size="sm" kind="ok" onClick={() => akt.bestaetigeZeit(ich.id, d, null, null, "")}>Wie geplant</Btn>
                 <Btn size="sm" onClick={() => setKorrektur(abweichendVorgabe(d, da))}>Abweichend</Btn>
@@ -193,7 +193,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
                 <div style={{ fontSize: 15, fontWeight: 500, color: t.quelle === "entwurf" && !t.abwesenheit ? C.dimmer : undefined }}>
                   {t.abwesenheit ? abwArt(t.abwesenheit.art).label
                     : t.quelle === "entwurf" ? "noch nicht veröffentlicht" : da ? dienstartAnzeige(da) : "frei"}</div>
-                {da && <div style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>{da.start}–{da.ende} · {n1(dauer(da))} h · {da.ort}</div>}
+                {da && <div style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>{da.start}–{da.ende}{zweiterZeiten(da)} · {n1(dauer(da))} h · {da.ort}</div>}
               </div>
               {da && nachtAnteil(da, m.einstellungen) >= nachtschwelle(m.einstellungen)
                 && <Pill size="sm" tone="violet">Nacht</Pill>}

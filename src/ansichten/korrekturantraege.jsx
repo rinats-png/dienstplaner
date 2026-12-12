@@ -5,6 +5,7 @@ import { darf } from "../lib/berechtigung.js";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { fKurz } from "../lib/datum.js";
+import { zweiterZeiten } from "../lib/format.js";
 import { Btn, Inp } from "../ui/bausteine.jsx";
 import { antragUeberholt } from "../istdaten.js";
 
@@ -50,7 +51,7 @@ export function KorrekturAntraege({ sitz, akt }) {
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
             <span style={{ minWidth: 200, ...NUM }}>{name(pid)} · {fKurz(datum)}</span>
             <span style={{ ...NUM }}>Original {a.original.start || "–"}–{a.original.ende || "–"}</span>
-            {(ueberholt ? aktuell : a.ist) && <span style={{ color: C.dim, ...NUM }}>gilt bisher {(ueberholt ? aktuell : a.ist).start || "–"}–{(ueberholt ? aktuell : a.ist).ende || "–"}</span>}
+            {(ueberholt ? aktuell : a.ist) && <span style={{ color: C.dim, ...NUM }}>gilt bisher {(ueberholt ? aktuell : a.ist).start || "–"}–{(ueberholt ? aktuell : a.ist).ende || "–"}{zweiterZeiten(aktuell)}</span>}
             {ueberholt && <span style={{ color: C.warn, fontWeight: 600 }}>überholt — die Ist-Zeit wurde nach dem Antrag geändert</span>}
             <b style={{ ...NUM }}>beantragt {a.vorschlag.start}–{a.vorschlag.ende}{a.vorschlag.pause !== undefined ? ` · Pause ${a.vorschlag.pause} min` : ""}</b>
             {darfEntscheiden && akt && <>

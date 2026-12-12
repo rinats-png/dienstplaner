@@ -6,7 +6,7 @@ import { UngeplantHinweis } from "../ansichten/ungeplanthinweis.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { Zelle } from "../ui/leisten.jsx";
-import { n1 } from "../lib/format.js";
+import { n1, zweiterZeiten } from "../lib/format.js";
 import { dauer } from "../regelwerk.js";
 import { Stempeluhr } from "./stempeluhr.jsx";
 import { StempelPuffer } from "./stempelpuffer.jsx";
@@ -39,7 +39,7 @@ export function DienstKarte({ sitz, akt, vorgang, meineDa, style, children }) {
           <Rubrik>Dein Dienst heute</Rubrik>
           <div style={{ fontSize: 21, fontWeight: 600, marginTop: 5 }}>{meineDa.name}</div>
           <div style={{ fontSize: 14, color: C.dim, marginTop: 3, ...NUM }}>
-            {meineDa.start}–{meineDa.ende} · {n1(dauer(meineDa))} h{meineDa.ort ? ` · ${meineDa.ort}` : ""}</div>
+            {meineDa.start}–{meineDa.ende}{zweiterZeiten(meineDa)} · {n1(dauer(meineDa))} h{meineDa.ort ? ` · ${meineDa.ort}` : ""}</div>
         </div></>)}
       {vorgang && <><Stempeluhr sitz={sitz} akt={akt} vorgang={vorgang} /><StempelPuffer akt={akt} /></>}
       {children}

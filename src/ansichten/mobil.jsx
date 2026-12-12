@@ -11,7 +11,7 @@ import { klickbar, Rubrik, Schalter, Btn, Inp, Sel, Field, Seg, Pill } from "../
 import { lesbar, NUM } from "../ui/thema.js";
 import { useDialogFokus } from "../ui/dialogfokus.js";
 import { DOW, MON, heute, fLang, fKurz, fDatum } from "../lib/datum.js";
-import { n1 } from "../lib/format.js";
+import { n1, zweiterZeiten } from "../lib/format.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { feiertag } from "../../server/lib/feiertage.mjs";
 import { SelbstauskunftStatus } from "./selbstauskunft.jsx";
@@ -134,7 +134,7 @@ export function MHeute({ sitz, akt, setTab, oeffnen, zeige = (z) => setTab(z.tab
       {da ? (
         <section className="th-held" aria-label="Dein Dienst heute">
           <div className="th-oben"><span className="th-rubrik">Dein Dienst heute</span><span className="th-marke">{da.name}</span></div>
-          <div className="th-zeit">{da.start} – {da.ende}</div>
+          <div className="th-zeit">{da.start} – {da.ende}{zweiterZeiten(da, " – ")}</div>
           <div className="th-ort">{heldOrt(m, p, d0, da)}</div>
           {pauseText(da) && <div className="th-ort">{pauseText(da)}</div>}
           {festEingeplant(m, p.id, d0) && <MFest />}
@@ -144,7 +144,7 @@ export function MHeute({ sitz, akt, setTab, oeffnen, zeige = (z) => setTab(z.tab
         <section className="th-held" aria-label="Nächster Dienst">
           <button type="button" className="th-heldknopf" onClick={() => zeige({ tab: "plan", tag: naechster.d })}>
             <span className="th-oben"><span className="th-rubrik">Nächster Dienst</span><span className="th-marke">{naechster.da.name}</span></span>
-            <span className="th-zeit">{naechster.da.start} – {naechster.da.ende}</span>
+            <span className="th-zeit">{naechster.da.start} – {naechster.da.ende}{zweiterZeiten(naechster.da, " – ")}</span>
             <span className="th-ort">{DOW[dow(naechster.d)]}, {fKurz(naechster.d)} · {dauerText(naechster.da)}{naechster.da.ort ? ` · ${naechster.da.ort}` : ""}</span>
             <span className="th-weiter">Tag im Plan öffnen<Icon n="chevron-rechts" size={16} /></span>
           </button>
@@ -189,7 +189,7 @@ export function MHeute({ sitz, akt, setTab, oeffnen, zeige = (z) => setTab(z.tab
           <div style={{ flex: 1 }}>
             <div style={{ fontSize: 12.5, color: C.dimmer }}>Morgen</div>
             <div style={{ fontSize: 15, fontWeight: 500, ...NUM }}>
-              {morgenDa.name} · {morgenDa.start}–{morgenDa.ende}</div>
+              {morgenDa.name} · {morgenDa.start}–{morgenDa.ende}{zweiterZeiten(morgenDa)}</div>
           </div>
         </MKarte>)}
 
@@ -372,7 +372,7 @@ export function MPlan({ sitz, akt, oeffnen, startTag, startGenutzt }) {
                   <div style={{ fontSize: 16.5, fontWeight: 600, letterSpacing: "-.015em" }}>
                     {da ? da.name : t.abwesenheit ? abwArt(t.abwesenheit.art).label : t.quelle === "extern" ? "nicht beschäftigt" : t.quelle === "entwurf" ? "noch nicht veröffentlicht" : "frei"}</div>
                   <div style={{ fontSize: 14, color: C.dim, marginTop: 3, ...NUM }}>
-                    {da ? `${da.start} – ${da.ende} · ${dauerText(da)}` : t.abwesenheit ? `bis ${fDatum(t.abwesenheit.bis)}` : ""}
+                    {da ? `${da.start} – ${da.ende}${zweiterZeiten(da, " – ")} · ${dauerText(da)}` : t.abwesenheit ? `bis ${fDatum(t.abwesenheit.bis)}` : ""}
                   </div>
                   {da && da.ort && <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 2 }}>{da.ort}</div>}
                   {da && festEingeplant(m, ich.id, d) && <MFest />}
@@ -423,7 +423,7 @@ export function MPlan({ sitz, akt, oeffnen, startTag, startGenutzt }) {
               <MKarte style={{ background: `${da.farbe}0E`, border: `1px solid ${da.farbe}33` }}>
                 <div style={{ fontSize: 20, fontWeight: 650 }}>{da.name}</div>
                 <div style={{ fontSize: 15.5, color: C.dim, marginTop: 4, ...NUM }}>
-                  {da.start} – {da.ende} · {dauerText(da)}</div>
+                  {da.start} – {da.ende}{zweiterZeiten(da, " – ")} · {dauerText(da)}</div>
                 {da.ort && <div style={{ fontSize: 13.5, color: C.dimmer, marginTop: 4 }}>{da.ort}</div>}
                 {festEingeplant(m, ich.id, gewaehlt.datum) && <MFest />}
                 {nachtAnteil(da, m.einstellungen) > 0 && <div style={{ fontSize: 13, color: C.violet, marginTop: 8, ...NUM }}>
@@ -1142,7 +1142,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
             <MKarte key={d}>
               <div style={{ fontSize: 15.5, fontWeight: 600, ...NUM }}>{fLang(d)}</div>
               <div style={{ fontSize: 13.5, color: C.dim, marginTop: 4, ...NUM }}>
-                geplant {da.start}–{da.ende} · {dauerText(da)}</div>
+                geplant {da.start}–{da.ende}{zweiterZeiten(da)} · {dauerText(da)}</div>
               <Btn kind="ok" style={{ width: "100%", height: 46, marginTop: 13, borderRadius: "var(--v4-r-gross)" }}
                 onClick={() => akt.bestaetigeZeit(p.id, d, null, null, "")}>Wie geplant</Btn>
             </MKarte>);
