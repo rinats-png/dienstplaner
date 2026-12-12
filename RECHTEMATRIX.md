@@ -387,6 +387,14 @@ Beschäftigte gehen nur die eigenen Einteilungen freigegebener Monate und vergan
 `objekteEigene` in `sicht.mjs`); sonst verriete ein Objekt oder ein Bereich die Entwurfsplanung. Die Zeile „Plan“
 (`abweichungen`) ist für Beschäftigte VOLL und wird nur über diese Fußnote gefiltert; ihre Zellen in den Zeilen Posten und
 Bereiche tragen deshalb den Verweis ²⁷.
+**Nachtrag Option C (2026-12-12):** Für Beschäftigte fehlen zusätzlich die Tageszuordnung (`einsatzbereiche`), die Vergabe einer
+Ausschreibung (auch die eigene), Sondereinsätze und Mitteilungen mit Tag eines Entwurfs (dieselbe Regel wie die Zustellung,
+`betrifftEntwurf`); die Entscheidungen „eigene Vergabe“ und „Sondereinsatz“ (N1) sind damit entschieden. Die eine Entscheidung
+„gilt der Filter für diese Rolle?“ ist `entwurfVerbergenFuer` (`planfreigabe.mjs`) für Sicht, Kalender-Feed und den vom Server
+gerechneten Dienst. **Betriebsrat:** bleibt wie beschrieben, solange die Rechtsfrage „Betriebsratsrechte“ offen ist
+(`BR_ENTWURF_VERBERGEN = false`); die Konstante setzt dieselbe Regel für Sicht (`abweichungen`, `einsatzbereiche`,
+`unterschreitungen`, `aenderungen`, Vergabe), Kalender-Feed und Auswertung in Kraft. Die Altrolle „kunde“ plant selbst und sieht
+den Entwurf.
 **Übergangsregel und ihre Kehrseite:** Der Filter wirkt nur, solange der Betrieb die Pflicht eingeschaltet hat oder mindestens
 einen Monat freigegeben hat. Deshalb bekommen neue Betriebe die Pflicht von Anfang an, und die Leitung
 bekommt die Aufgabe „Planfreigabe aktivieren“, solange sie fehlt. **Freigaben zurücknehmen (WP-23b, M2):** Die Oberfläche
