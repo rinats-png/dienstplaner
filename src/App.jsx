@@ -264,6 +264,8 @@ import { Dienstbuch } from "./ansichten/dienstbuch.jsx";
 import { Schnellbesetzung } from "./ansichten/schnellbesetzung.jsx";
 import { Warndialog } from "./ansichten/warndialog.jsx";
 import { Einteilungsfragen } from "./app/einteilungsfrage.jsx";
+import { mitRuheWarnung } from "./lib/ruhewarnung.js";
+import { RuheWarnung } from "./app/ruhewarnung.jsx";
 import { Betriebsmittel } from "./ansichten/betriebsmittel.jsx";
 import { Kommandoleiste } from "./ansichten/kommandoleiste.jsx";
 import { Untergrenzen } from "./ansichten/untergrenzen.jsx";
@@ -1044,6 +1046,7 @@ function AppInnen() {
   const [assist, setAssist] = useState(false);
   const [eskal, setEskal] = useState(null);
   const [warnung, setWarnung] = useState(null);
+  const [ruheWarnungen, setRuheWarnungen] = useState([]); // geteilter Dienst: reine Anzeige (lib/ruhewarnung.js)
   const [einteilungsfragen, setEinteilungsfragen] = useState([]);   // Abwesenheit trifft Einteilungen
   const [ausgl, setAusgl] = useState(null);
   const [konflikt, setKonflikt] = useState(false);
@@ -1613,7 +1616,7 @@ function AppInnen() {
     const aktKontext = { bLog, db, jetzt, mUpd, melde, ref, serverstandNachladen, setAntragVon, setAssist, setAusgabe, setAusgl, setDetail, setEinf, setEinteilungsfragen, setEskal, setImp, setKmd, setKrank, setMehrfach, setNotizDlg, setNwDlg, setSchnell, setVerfDlg, setView, setVorbelegung, setWarnung, setWizard, setWunschDlg, sitz, stempelUebernehmen, upd, wer, ym,
       /* akt entsteht erst mit diesem useMemo: beim Aufruf lesen, nicht beim Aufbau. */
       get akt() { return akt; } };
-    return {
+    return mitRuheWarnung({
       /* Kurze Rückmeldung am unteren Rand. Bausteine, die selbst mit dem
          Server reden, brauchen sie — bisher hatte nur AppInnen sie. */
       melde,
@@ -1652,7 +1655,7 @@ function AppInnen() {
       ...aktionenBranchen(aktKontext),
       ...aktionenAssistenz(aktKontext),
       ...aktionenAusgaben(aktKontext), entwurfKontext: () => aktKontext, /* P18-10: Kontext der EntwurfAnsicht (Monatsplan) */
-    };
+    }, () => ((ref.current || {}).mandanten || []).find((x) => x.id === ref.current.session.mandantId) || null, setRuheWarnungen);
   }, [melde, ym, sitz]);
 
   /* WP-07: Stempelpuffer — senden beim Start, bei Netz und im Vordergrund;
@@ -2097,6 +2100,7 @@ function AppInnen() {
       {warnung && !istBetreiber && <Warndialog sitz={sitz} vorgang={warnung} onClose={() => setWarnung(null)} />}
       {!istBetreiber && <Einteilungsfragen fragen={einteilungsfragen} setFragen={setEinteilungsfragen}
         m={sitz.mandant} akt={akt} />}
+      {!istBetreiber && <RuheWarnung warnungen={ruheWarnungen} onClose={() => setRuheWarnungen([])} />}
 
       <Sheet open={!!ausgabe} onClose={() => setAusgabe(null)} titel={ausgabe ? ausgabe.titel : ""} width={740}>
         {/* W153: Ein Hinweis (z. B. Löschlauf „Nicht ausführbar“) ist Lesetext, keine Datei zum Kopieren — ohne Feld, ohne Knopf. */}
