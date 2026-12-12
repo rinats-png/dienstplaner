@@ -470,3 +470,9 @@ Inhalt: § 34a GewO – neue Sicherheits- und Leitstellenbetriebe prüfen Bewach
 - Inhalt: Selbstauskunft „Abweichend“ am Telefon; Hinweis „Keine Gutschrift“ für die Leitung; Spalte „Gearbeitet und geplant“ beschriftet; „Krankmeldung erfassen“ unter Anträge.
 - Prüfungen: Typen 0, Bau, Verdrahtung, Lint 0 Fehler, 250 betroffene Testdateien grün.
 - Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
+
+## 4ar — 12.12.2026, 19:10 Uhr (MEZ)
+- Bild `centric-dp:93f607d0`, Commit `93f607d0`, Digest `sha256:f5487837ef0cb6bc36ec13e68086879874571adaadc1173070c061aefbc8b140`; Rückweg `centric-dp:1bade9b4`, Satz `.vor-20261212T180959Z`.
+- Inhalt: Hinweis am Stundenkonto ohne Kontobeginn; Dienstarten ohne Uhrzeit in Zeitachse und Kalender; Fokus bei der Zuständigkeitsauswahl.
+- Prüfungen: Typen 0, Bau, Verdrahtung, Lint 0 Fehler, 260 betroffene Testdateien grün.
+- Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
