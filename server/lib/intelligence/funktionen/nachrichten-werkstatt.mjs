@@ -111,6 +111,10 @@ const WORT_AU = /(^| )au( |$)/;
 /* Auseinandergezogene Buchstaben („K r a n k“, „K-r-a-n-k“, „A U“): aufeinanderfolgende Einzelzeichen werden zu einem Wort. */
 const zusammengezogen = (n) => n.split(" ").reduce((a, w) => { if (w.length === 1 && a.length && a[a.length - 1].einzel) a[a.length - 1].w += w; else a.push({ w, einzel: w.length === 1 }); return a; }, []).map((x) => x.w).join(" ");
 const MUSTER_ARZT = /(^| )(arzt|aerzt)/;
+/* Eingabewarnung in weiteren Sprachen (C-1): englische, polnische und türkische Gesundheits- und Abwesenheitswörter am Wortanfang (nach
+   Normalisierung). Gilt nur für Stichworte und Modelltext, nie für die festen Vorlagen (ein Bereich darf „Hospital …“ heißen). */
+const MUSTER_GESUNDHEIT_FREMD = /(^| )((ill|flu|absent|on leave)( |$)|sick|illness|disease|injur|hospital|pregnan|maternity|medical|therap|disabilit|fever|vacation|absence|doctor|chor(y|a|e|uje|ob)|zwolnien|ciaz|szpital|lekarz|urlop|gryp|goraczk|hasta|hamile|gebelik|rapor|izin|doktor)/;
+const fremdGesundheit = (t) => { const n = normalisieren(t); return MUSTER_GESUNDHEIT_FREMD.test(n) || MUSTER_GESUNDHEIT_FREMD.test(zusammengezogen(n)); };
 
 function anfrageLesen(anfrage) {
   if (!istObj(anfrage) || typeof anfrage.vorlage !== "string") throw new KiFehler("KI_EINGABE", "Anfrage ungültig.");
@@ -222,7 +226,7 @@ export async function nachrichtenEntwurf(o) {
 
   /* Eingabewarnung: Stichworte mit Gesundheits-, Kontakt- oder Namensangaben werden nicht verarbeitet (und nie wiederholt). */
   if (frei) {
-    if (verboten([stichworte], sperrliste)) return abgelehnt("eingabe_gesperrt");
+    if (verboten([stichworte], sperrliste) || fremdGesundheit(stichworte)) return abgelehnt("eingabe_gesperrt");
     werte.Hinweis = satzEnde(erstGross(stichworte));
   }
   const text0 = fuellen(v.text, werte);
@@ -243,7 +247,7 @@ export async function nachrichtenEntwurf(o) {
         if (t && k && k.kiGestuetzt === true && k.entwurf === true) {
           if (frei) {
             const erlaubteZahlen = ziffernFolgen(stichworte);
-            if ([...t].length <= F5_GRENZEN.text && [...ziffernFolgen(t)].every((z) => erlaubteZahlen.has(z)) && !verboten([t], sperrliste)) {
+            if ([...t].length <= F5_GRENZEN.text && [...ziffernFolgen(t)].every((z) => erlaubteZahlen.has(z)) && !verboten([t], sperrliste) && !fremdGesundheit(t)) {
               text = t;
               modell = { status: "fertig", kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: k.geprueft === true } };
             }
@@ -279,7 +283,7 @@ export async function nachrichtenEntwurf(o) {
           const k = g && g.kennzeichnung;
           const erlaubteZahlen = ziffernFolgen(stichworte);
           if (t && k && k.kiGestuetzt === true && k.entwurf === true && [...t].length <= F5_GRENZEN.text
-            && [...ziffernFolgen(t)].every((z) => erlaubteZahlen.has(z)) && !verboten([t], sperrliste, true)) {
+            && [...ziffernFolgen(t)].every((z) => erlaubteZahlen.has(z)) && !verboten([t], sperrliste, true) && !fremdGesundheit(t)) {
             text = t; betreff = freitextBetreffInSprache(sprache);
             modell = { status: "fertig", kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: k.geprueft === true } };
             extras = { sprache, uebersetzung: { status: "modell", geprueft: false, hinweis }, original };
