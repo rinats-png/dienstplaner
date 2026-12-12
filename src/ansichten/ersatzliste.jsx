@@ -107,7 +107,7 @@ export function Ersatzliste({ sitz, datum, dienstId, akt, onFertig }) {
         <div style={{ marginTop: 20, paddingTop: 16, borderTop: `1px solid ${C.lineSoft}` }}>
           <Lab style={{ marginBottom: 6 }}>Nur mit Abweichung · {gesperrt.length}</Lab>
           <div style={{ fontSize: 12, color: C.dimmer, marginBottom: 8, lineHeight: 1.45 }}>
-            CENTRIC sperrt niemanden. Wer hier steht, verletzt eine Regel; vor dem Einteilen zeigt der Warndialog, welche.</div>
+            Wer hier steht, verletzt eine Regel; vor dem Einteilen zeigt der Warndialog, welche. Manche Regeln, etwa Schutzvorschriften, gesetzliche Qualifikation oder Ruhezeit unter 11 Stunden, lassen sich nicht bestätigen.</div>
           {(alleGesperrt ? gesperrt : gesperrt.slice(0, 5)).map((x) => (
             <div key={x.person.id} style={{ display: "flex", gap: 10, padding: "6px 0", fontSize: 12.5, alignItems: "center", flexWrap: "wrap" }}>
               <span style={{ color: C.dim, minWidth: 150 }}>{x.person.nachname}, {x.person.vorname}</span>
