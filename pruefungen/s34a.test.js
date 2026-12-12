@@ -120,6 +120,44 @@ describe("§ 34a: Durchsetzung im Schreibweg", () => {
     expect(r.mandanten[0].personen.find((p) => p.id === "neu")).toMatchObject({ imSchichtdienst: false, s34aRuht: true });
     expect(r.mandanten[0].nachrichten.some((n) => n.titel.includes("§ 34a"))).toBe(true);
   });
+  it("Schreibweg: nach Erfassen der Nachweise gilt der Schichtdienst wieder; bewusst „aus“ bleibt", () => {
+    const bestand = baueLeerenBetrieb({ name: "Wache", branche: "sicherheit" });
+    const wer = { rolle: "leitung", person: "l", betrieb: 0, bereich: "ALLE" };
+    const b = { ...bestand, mandanten: [{ ...bestand.mandanten[0], zyklus: { wochen: 1, tage: new Array(7).fill("F") },
+      personen: [person("l", { rolle: "leitung", bereich: "ALLE", imSchichtdienst: false }), person("aus", { bereich: "e1", imSchichtdienst: false })] }] };
+    const mitPerson = (x, p) => ({ ...x, mandanten: [{ ...x.mandanten[0], personen: [...x.mandanten[0].personen.filter((q) => q.id !== p.id), p] }] });
+    const speichern = (alt, neu) => {
+      const r = zusammenfuehren(alt, neu, wer);
+      expect(r.verweigert).toBeUndefined();
+      return { ...alt, mandanten: r.mandanten };
+    };
+    const von = (x, id) => x.mandanten[0].personen.find((p) => p.id === id);
+    const angelegt = speichern(b, mitPerson(b, person("neu", { bereich: "e1" })));
+    const m = angelegt.mandanten[0];
+    const halb = speichern(angelegt, mitPerson(angelegt, mitNachweisen(m, von(angelegt, "neu"), "zuverlaessigkeit")));
+    expect(von(halb, "neu")).toMatchObject({ imSchichtdienst: false, s34aRuht: true });
+    const voll = speichern(halb, mitPerson(halb, mitNachweisen(m, von(halb, "neu"), "zuverlaessigkeit", "unterrichtung")));
+    expect(von(voll, "neu").imSchichtdienst).toBe(true);
+    expect(von(voll, "neu").s34aRuht).toBeUndefined();
+    /* Eine Kopie von davor (Merker, „aus“) schaltet nicht wieder ab. */
+    const kopie = speichern(voll, mitPerson(voll, { ...von(voll, "neu"), imSchichtdienst: false, s34aRuht: true }));
+    expect(von(kopie, "neu").imSchichtdienst).toBe(true);
+    const nachweise = speichern(voll, mitPerson(voll, mitNachweisen(m, von(voll, "aus"), "zuverlaessigkeit", "unterrichtung")));
+    expect(von(nachweise, "aus").imSchichtdienst).toBe(false);
+  });
+  it("Schreibweg: sperrt eine Schutzregel die Schichtfolge, wird der Nachweis trotzdem gespeichert", () => {
+    const bestand = baueLeerenBetrieb({ name: "Wache", branche: "sicherheit" });
+    const wer = { rolle: "leitung", person: "l", betrieb: 0, bereich: "ALLE" };
+    const chef = person("l", { rolle: "leitung", bereich: "ALLE", imSchichtdienst: false });
+    const m = { ...bestand.mandanten[0], zyklus: { wochen: 1, tage: new Array(7).fill("N") }, personen: [chef] };
+    const b = { ...bestand, mandanten: [m] };
+    const jung = person("neu", { bereich: "e1", geburtsdatum: "2010-01-01" });
+    const r = zusammenfuehren(b, { ...b, mandanten: [{ ...m, personen: [chef, jung] }] }, wer);
+    const mit = mitNachweisen(m, r.mandanten[0].personen[1], "zuverlaessigkeit", "unterrichtung");
+    const r2 = zusammenfuehren({ ...b, mandanten: r.mandanten }, { ...b, mandanten: [{ ...r.mandanten[0], personen: [chef, mit] }] }, wer);
+    expect(r2.verweigert).toBeUndefined();
+    expect(r2.mandanten[0].personen[1]).toMatchObject({ imSchichtdienst: false, s34aRuht: true, qualifikationen: mit.qualifikationen });
+  });
   it("die Prüfung im Warndialog ist dieselbe", () => {
     const m = basis();
     const b = einteilungsBefunde(m, m.personen[0], m.dienstarten[0], HEUTE, { dienstAm: () => null, alleinOhnePartner: () => false, heute: HEUTE });

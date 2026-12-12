@@ -171,7 +171,7 @@ export function schutzKonfliktMitteilungen(altM, neuM, konflikte, ich) {
       neue.push({ id, personId: e.id, art: "planGeaendert",
         titel: kuerzen(bew ? "Bewachungsaufgabe ohne Nachweis nach § 34a GewO" : "Einteilung widerspricht Schutz- oder Einsatzregel", TITEL_MAX),
         text: kuerzen(`${name(wer)} · ${bew ? "ab " : ""}${tagMitJahr(k.datum)} — ${bew
-          ? "Nachweis fehlt: Die Person wurde ohne Schichtfolge angelegt. Nachweis erfassen, dann „im Schichtdienst“ einschalten."
+          ? "Nachweis fehlt: Die Person wurde ohne Schichtfolge angelegt. Nach dem Erfassen des Nachweises gilt die Schichtfolge."
           : "Die Einteilung widerspricht einer Schutz- oder Einsatzregel der Person. Bitte umplanen."}`, TEXT_MAX),
         ziel: "pruef", zeit: jetzt.toLocaleString("de-DE", { timeZone: "Europe/Berlin" }), erstellt: jetzt.toISOString(), gelesen: false, dringend: true,
         quelle: { art: "schutzkonflikt", von: ich } });

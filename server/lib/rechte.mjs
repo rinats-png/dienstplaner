@@ -2726,7 +2726,9 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
     const imBereich = umfang === SCHREIBEN_EINHEIT ? schichtBereich(ort.betrieb, sitzung) : null;
     /* § 34a GewO: neue Personen ohne Nachweis folgen keiner Bewachungs-Schichtfolge (s34a-bestand.mjs). */
     if (umfang === SCHREIBEN_VOLL && optionen.loeschlauf !== true) {
-      const folge = s34aSchichtfolge(ort.betrieb, geschickt, betriebstagHeute());
+      const folge = s34aSchichtfolge(ort.betrieb, geschickt, betriebstagHeute(), {
+        zulaessig: (ruhend, an) => !fachpruefungUebermittlung(ruhend, an)?.sperre,
+      });
       geschickt = folge.konflikte.length ? schutzKonfliktMitteilungen(ort.betrieb, folge.mandant, folge.konflikte, sitzung.person) : folge.mandant;
     }
     if (optionen.fachpruefung === "aussen") {

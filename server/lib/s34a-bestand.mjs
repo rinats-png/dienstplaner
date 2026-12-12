@@ -19,10 +19,16 @@ export const S34A_BESTAND_TAGE = 120;
 /**
  * Neu angelegte Personen (Betreiberentscheidung 12.12.2026): Die Anlage bleibt möglich; brächte die Schichtfolge sie ohne
  * Nachweis in Bewachungsaufgaben, wird sie nicht angewendet (`imSchichtdienst` aus, Merker `s34aRuht`) — so entsteht an
- * keinem Tag eine wirksame Einteilung. Der Merker hält das auch gegen ältere Kopien, bis die Nachweise vorliegen.
+ * keinem Tag eine wirksame Einteilung. Der Merker hält das auch gegen ältere Kopien, bis die Nachweise vorliegen; dann
+ * gilt der Schichtdienst wieder (keine Oberfläche müsste ihn einschalten). Ein ohne Merker gespeichertes „nicht im
+ * Schichtdienst“ ist bewusst gesetzt und bleibt.
+ * `zulaessig` hält das selbsttätige Wiederaufleben zurück, wenn andere Regeln die Einteilungen sperren — sonst ließe
+ * sich der Nachweis nicht speichern.
+ * @param {any} alt @param {any} mandant @param {string} heute
+ * @param {{ tage?: number, zulaessig?: (ruhend: any, an: any) => boolean }} [optionen]
  * @returns {{ mandant: any, konflikte: { personId: any, datum: string, art: string }[] }}
  */
-export function s34aSchichtfolge(alt, mandant, heute, tage = S34A_BESTAND_TAGE) {
+export function s34aSchichtfolge(alt, mandant, heute, { tage = S34A_BESTAND_TAGE, zulaessig = () => true } = {}) {
   const konflikte = [];
   if (!mandant || !Array.isArray(mandant.personen)) return { mandant, konflikte };
   const m = { ...alt, ...mandant, abweichungen: {}, abwesenheiten: [] };    // nur, was aus der Schichtfolge käme
@@ -47,14 +53,17 @@ export function s34aSchichtfolge(alt, mandant, heute, tage = S34A_BESTAND_TAGE) 
     const { s34aRuht: merker, ...ohne } = p;
     let neu = ohne;
     if (!a || a.s34aRuht) {
-      if (a && p.imSchichtdienst === false) neu = { ...ohne, s34aRuht: true };
-      else {
-        const d = erster(ohne);
-        if (d) {
-          neu = { ...ohne, imSchichtdienst: false, s34aRuht: true };
-          if (!a) konflikte.push({ personId: p.id, datum: d, art: "s34a" });
-        }
-      }
+      /* Ruhend wird so geprüft, als wäre der Schichtdienst wieder an. */
+      const an = a ? { ...ohne, imSchichtdienst: true } : ohne;
+      const d = erster(an);
+      const ruhend = { ...ohne, imSchichtdienst: false, s34aRuht: true };
+      const stand = (x) => ({ ...alt, ...mandant, personen: mandant.personen.map((q) => (q === p ? x : q)) });
+      if (d) {
+        neu = ruhend;
+        if (!a) konflikte.push({ personId: p.id, datum: d, art: "s34a" });
+      } else neu = a && p.imSchichtdienst === false && !zulaessig(stand(ruhend), stand(an)) ? ruhend : an;
+    } else if (merker && p.imSchichtdienst === false && a.imSchichtdienst !== false) {
+      neu = { ...ohne, imSchichtdienst: true };                              // Kopie von vor dem Wiederaufleben
     }
     if (neu.s34aRuht === merker && neu.imSchichtdienst === p.imSchichtdienst) return p;
     geaendert = true;
