@@ -105,7 +105,13 @@ export function aktionenPlanung(k) {
         if (!pruef.darf) { melde(`Nicht möglich: ${pruef.grund}.`); return m; }
         /* Mit Hinweis eintragen ist erlaubt (E-19). Der Eintrag trägt den
            Hinweis, die Planung entscheidet bei der Übernahme. */
-        if ((pruef.hinweise || []).length) melde(`Eingetragen, mit Hinweis: ${pruef.hinweise[0]}. Die Planung entscheidet.`);
+        if ((pruef.hinweise || []).length) {
+          /* „Eingetragen“ erst, wenn der Server den Stand mit dem Eintrag angenommen hat. */
+          const mid = m.id;
+          SP.bestaetigungErwarten((b) => (b.mandanten || []).some((x) => x.id === mid && (x.selbstplanung || []).some((y) => y.id === r.id
+              && (y.eintraege || []).some((e) => e.personId === pid && e.datum === datum && e.dienstId === dienstId))),
+            () => melde(`Eingetragen, mit Hinweis: ${pruef.hinweise[0]}. Die Planung entscheidet.`), () => {});
+        }
         return { ...m, selbstplanung: m.selbstplanung.map((x) => x.id !== r.id ? x
           : { ...x, eintraege: [...(x.eintraege || []),
               { personId: pid, datum, dienstId, zeit: new Date().toISOString(),

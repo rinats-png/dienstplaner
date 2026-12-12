@@ -9,6 +9,7 @@ import { baueMitteilung } from "../../lib/zustellung.js";
 import { aushangHtml } from "../../lib/aushang.js";
 import { stufeRang } from "../../warnstufen.js";
 import { sofortOderKlassisch } from "../../lib/sofortweg.js";
+import * as SP from "../../speicher.js";
 
 export function aktionenAssistenz(k) {
   const { mUpd, melde, ref, setAssist, setAusgabe, setAusgl, setEskal, setSchnell, setWarnung, setWizard, sitz, wer } = k;
@@ -34,7 +35,10 @@ export function aktionenAssistenz(k) {
       tauschMelden: (id) => mUpd((m) => {
         const a = m.anfragen.find((x) => x.id === id); if (!a) return m;
         const jetzt = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
-        melde("Meldung eingegangen. Die Planung entscheidet.");
+        /* „eingegangen“ erst, wenn der Server den Stand mit der Meldung angenommen hat. */
+        const mid = m.id, ich = sitz.person.id;
+        SP.bestaetigungErwarten((b) => (b.mandanten || []).some((x) => x.id === mid && (x.anfragen || []).some((y) => y.id === id
+          && (y.interessenten || []).includes(ich))), () => melde("Meldung eingegangen. Die Planung entscheidet."), () => {});
         /* Die Mitteilung an die Person des Gesuchs erzeugt der Server (Commit 4). */
         return { ...m,
           anfragen: m.anfragen.map((x) => x.id === id
