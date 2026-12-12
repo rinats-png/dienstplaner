@@ -23,6 +23,8 @@ import * as W from "../werkzeug/pilot-seeds.mjs";
 import { pruefeGestalt, personenFehler } from "../server/lib/gestalt.mjs";
 import { pruefeObjekte, pruefePostenPlan } from "../server/lib/modul-posten.mjs";
 import { rechnen } from "../server/lib/engine/rechenkern.mjs";
+import { antragEntscheiden } from "../server/lib/korrekturworkflow.mjs";
+import { offenePunkte } from "../server/lib/monatsabschluss.mjs";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const START = "2027-01-18"; // Montag; Monatsgrenze zwischen Woche 2 und 3 -> Wochen 1 und 2 freigegeben
@@ -238,6 +240,71 @@ describe("S3 Gestalt gegen die echten Prüfer", () => {
   });
 });
 
+/* Ausgangsdaten mit Stempeln und Ist (PS-P-08, PS-P-09, PS-S-09, PS-S-10): nur auf Wunsch (`zeiten`, --mit-zeiten). */
+const VORBEI = "2026-01-05"; // Montag, die Referenzwochen liegen in der Vergangenheit
+const mitZeiten = (satz) => W.erzeugeSatz(satz, { start: VORBEI, zeiten: true }).mandanten[0];
+const antraegeVon = (m) => Object.entries(m.einstempeln).flatMap(([k, s]) => (s.antraege || []).map((a) => ({ k, a })));
+
+describe("S8 Stempel, Ist und Korrekturanträge als Ausgangslage", () => {
+  it("MA-P07 hat Tag 3 Frühdienst laut Plan (PS-P-07, PS-P-08), ohne die Besetzung zu erhöhen", () => {
+    const m = P(), tag = tagPlus(START, 2);
+    expect(m.abweichungen[`MA-P07|${tag}`]).toBe("F");
+    const wbB = m.personen.filter((p) => p.zugehoerigkeit[0].einheitId === "WB-B" && m.abweichungen[`${p.id}|${tag}`] === "F");
+    expect(wbB.length).toBe(3);
+  });
+  it("ohne Schalter keine Stempel und kein Ist", () => {
+    for (const m of [P(), S()]) { expect(m.einstempeln || {}).toEqual({}); expect(m.erfassung || {}).toEqual({}); }
+  });
+  it("SD-P: vergessener früher Beginn, zu kurze Pause, fehlendes Ausstempeln, zwei offene Anträge", () => {
+    const m = mitZeiten("SD-P"), t = (i) => tagPlus(VORBEI, i - 1);
+    expect(m.einstempeln[`MA-P07|${t(3)}`]).toMatchObject({ start: "06:40", ende: "14:30" });
+    const stempel = Object.values(m.einstempeln);
+    expect(stempel.filter((s) => (s.markierungen || []).includes("PAUSE_ZU_KURZ") && s.pause === 15).length).toBe(1);
+    expect(stempel.filter((s) => s.start && !s.ende).length).toBe(1);
+    expect(antraegeVon(m).map((x) => x.a.status)).toEqual(["offen", "offen"]);
+    const offen = offenePunkte(m, t(1).slice(0, 7));
+    expect(offen.antraege).toBe(2);
+    /* Jeder Stempel gehört zu einem geplanten Dienst dieser Person. */
+    for (const k of Object.keys(m.einstempeln)) expect(m.abweichungen[k], k).toBeTruthy();
+  });
+  it("SD-S: OBJ-1 mit 28 von 30 bestätigten Postenschichten, je eine ohne Ein- und Ausstempeln", () => {
+    const m = mitZeiten("SD-S"), ende = tagPlus(VORBEI, 14);
+    const schichten = Object.entries(m.postenPlan).filter(([k, v]) => v.startsWith("P1-") && k.split("|")[1] <= ende).map(([k]) => k);
+    expect(schichten.length).toBe(30);
+    expect(schichten.filter((k) => m.erfassung[k] && m.erfassung[k].bestaetigt === true).length).toBe(28);
+    const ohne = schichten.filter((k) => !m.erfassung[k]).map((k) => m.einstempeln[k]);
+    expect(ohne.map((s) => [!!s.start, !!s.ende]).sort()).toEqual([[false, true], [true, false]]);
+    expect(Object.keys(m.einstempeln).sort()).toEqual([...schichten].sort());
+  });
+  it("SD-S: drei Korrekturanträge (zwei offen, einer abgelehnt mit Begründung), ein 12-h-Dienst mit zu kurzer Pause", () => {
+    const m = mitZeiten("SD-S");
+    const alle = antraegeVon(m);
+    expect(alle.map((x) => x.a.status).sort()).toEqual(["abgelehnt", "offen", "offen"]);
+    expect(alle.find((x) => x.a.status === "abgelehnt").a.entschieden.begruendung.length).toBeGreaterThan(9);
+    expect(Object.values(m.einstempeln).filter((s) => (s.markierungen || []).includes("PAUSE_ZU_KURZ")).length).toBe(1);
+  });
+  it("die offenen Anträge lassen sich mit der Produktfunktion entscheiden", () => {
+    for (const satz of ["SD-P", "SD-S"]) {
+      const m = mitZeiten(satz), leitung = m.personen.find((p) => p.rolle === "leitung");
+      const offene = antraegeVon(m).filter((x) => x.a.status === "offen");
+      expect(offene.length).toBe(2);
+      for (const { k, a } of offene) {
+        const [personId, datum] = k.split("|");
+        const r = antragEntscheiden(m, { personId, datum, antragId: a.id, entscheidung: "genehmigt" },
+          { personId: leitung.id, name: "Testkonto", rolle: "leitung" }, new Date("2026-02-01T10:00:00Z"), "k-seed");
+        expect(r.status, `${satz} ${r.grund || ""}`).toBeUndefined();
+      }
+    }
+  });
+  it("deterministisch, und die Gestalt besteht die echten Prüfer", () => {
+    for (const k of ["SD-P", "SD-S"]) {
+      const a = W.erzeugeSatz(k, { start: VORBEI, zeiten: true });
+      expect(sha(a)).toBe(sha(W.erzeugeSatz(k, { start: VORBEI, zeiten: true })));
+      expect(pruefeGestalt(a)).toEqual({ ok: true });
+    }
+  });
+});
+
 /* ======================= Lader, Schutz, Handler ============================ */
 const WIRT = "127.0.0.1:3000";
 let wurzel, laden, daten, kontoSchreiben, ablageSchluessel, B, nr = 0;
@@ -284,6 +351,18 @@ afterAll(async () => { await rm(wurzel, { recursive: true, force: true }); });
 describe("S5 Schutz des Laders", () => {
   beforeEach(raeumen);
   afterAll(raeumen);
+  it("--mit-zeiten: nur mit --start in der Vergangenheit; Stempel und Anträge stehen danach in der Ablage", async () => {
+    expect((await W.ausfuehren(["--ja", "--mit-zeiten"], env())).code).toBe(2);
+    expect((await W.ausfuehren(["--ja", "--mit-zeiten", "--start", "2099-01-05"], env())).code).toBe(2);
+    expect(await raumLeer("pilot-seed-p")).toBe(true);
+    const r = await W.ausfuehren(["--ja", "--mit-zeiten", "--start", VORBEI], env());
+    expect(r.code, r.text).toBe(0);
+    for (const [satz, raum] of [["SD-P", "pilot-seed-p"], ["SD-S", "pilot-seed-s"]]) {
+      const m = (await lesen(raum)).bestand.mandanten[0], soll = mitZeiten(satz);
+      expect(sha(sortiert(m.einstempeln))).toBe(sha(sortiert(soll.einstempeln)));
+      expect(sha(sortiert(m.erfassung))).toBe(sha(sortiert(soll.erfassung)));
+    }
+  }, 60000);
   it("lehnt ab, wenn --ja fehlt oder der Aufruf unbekannt ist", async () => {
     expect((await W.ausfuehren(["--satz", "SD-P"], env())).code).toBe(2);
     expect((await W.ausfuehren(["--ja", "--wild"], env())).code).toBe(2);
@@ -497,7 +576,7 @@ describe("S6 Mutation: ohne Schutz würden die Schutzprüfungen rot", () => {
   afterAll(raeumen);
   const mutant = async (ersetze) => {
     let q = await readFile(path.join(REPO, "werkzeug/pilot-seeds.mjs"), "utf8");
-    q = q.replace(`from "../server/lib/leerbetrieb.mjs"`, `from "${pathToFileURL(path.join(REPO, "server/lib/leerbetrieb.mjs")).href}"`);
+    q = q.replaceAll(`from "../server/lib/`, `from "${pathToFileURL(path.join(REPO, "server/lib")).href}/`);
     q = q.replace(/const WURZEL = .*;/, `const WURZEL = ${JSON.stringify(REPO)};`);
     for (const [alt, neu] of ersetze) { expect(q, `Mutationsziel fehlt: ${alt}`).toContain(alt); q = q.replace(alt, neu); }
     const datei = path.join(verz, `mutant-${createHash("sha1").update(q).digest("hex").slice(0, 8)}.mjs`);

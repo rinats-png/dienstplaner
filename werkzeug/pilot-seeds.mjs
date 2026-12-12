@@ -20,7 +20,7 @@
 
    Aufruf (der Server ist vorher zu stoppen — die Ablage gehört immer nur einem Prozess):
      CENTRIC_DATEN=/pfad/zu/data CENTRIC_BASIS=https://staging.example.org \
-       node werkzeug/pilot-seeds.mjs --satz SD-P|SD-S|beide [--start JJJJ-MM-TT] [--groesse N] --ja
+       node werkzeug/pilot-seeds.mjs --satz SD-P|SD-S|beide [--start JJJJ-MM-TT] [--groesse N] [--mit-zeiten] --ja
      … --entfernen --ja        entfernt genau die Seed-Räume
      … --trocken               prüft Schutz und Erzeugung, schreibt nichts
    Ausgang: 0 = ok, 1 = Fehler, 2 = Aufruf, 3 = Schutz hat abgelehnt, nichts geschrieben.
@@ -29,6 +29,8 @@ import path from "node:path";
 import { existsSync, statSync, realpathSync, readFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
+import { antragStellen, antragEntscheiden } from "../server/lib/korrekturworkflow.mjs";
+import { betriebstag, zeitpunktAusWanduhr } from "../server/lib/betriebszeit.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const imp = (p) => import(pathToFileURL(path.join(WURZEL, p)).href);
@@ -164,6 +166,78 @@ function personBauen(satz, o) {
   };
 }
 
+/* ------------------------------ Stempel und Ist (Schalter `zeiten`) -------- */
+/** Tage der Ausgangslage: Tag 1 bis 15 (15 Tage x 2 Posten = die 30 Postenschichten aus PS-S-09). */
+const ZEIT_TAGE = 15;
+
+/**
+ * Ein Stempel samt Ist wie nach dem Ausstempeln. `start` oder `ende` null: nur das andere Paarteil, kein Ist.
+ * @param {any} m @param {string} k  "Person|Tag"
+ * @param {{start?: string|null, ende?: string|null, pause?: number, markierungen?: string[]}} [o]
+ */
+function stempeln(m, k, o = {}) {
+  const tag = k.split("|")[1];
+  const da = m.dienstarten.find((d) => d.id === m.abweichungen[k]);
+  const start = o.start === undefined ? da.start : o.start, ende = o.ende === undefined ? da.ende : o.ende;
+  const pause = o.pause === undefined ? da.pause : o.pause;
+  const am = (zeit, plus) => new Date(zeitpunktAusWanduhr(tag, Math.round(hm(zeit) * 60) + plus)).toISOString();
+  const nacht = !!(start && ende && ende <= start);
+  const marken = [...(start ? [] : ["START_FEHLT"]), ...(o.markierungen || [])];
+  m.einstempeln[k] = {
+    ...(start ? { start, startAm: am(start, 0) } : {}),
+    ...(ende ? { ende, endeAm: am(ende, nacht ? 1440 : 0), ...(nacht ? { endeDatum: tagPlus(tag, 1) } : {}), pause } : {}),
+    ...(marken.length ? { markierungen: marken } : {}),
+  };
+  if (start && ende) m.erfassung[k] = { start, ende, bestaetigt: true, grund: "", pause };
+}
+
+/** Korrekturantrag über die Produktfunktion, gestellt am Folgetag; optional gleich abgelehnt. */
+function beantragen(m, k, id, rumpf, leitung, ablehnung = null) {
+  const [personId, datum] = k.split("|");
+  const gestellt = tagPlus(datum, 1);
+  const r = antragStellen(m, { personId, name: "Testperson", rolle: "mitarbeiter" }, { datum, grund: "Synthetischer Testantrag zur Stempelzeit", ...rumpf },
+    new Date(`${gestellt}T12:00:00Z`), id, gestellt);
+  if ("status" in r) throw new Error(`Seed-Antrag ${id}: ${r.grund}`);
+  m.einstempeln = r.mandant.einstempeln;
+  if (!ablehnung) return;
+  const e = antragEntscheiden(m, { personId, datum, antragId: id, entscheidung: "abgelehnt", begruendung: ablehnung },
+    { personId: leitung, name: "Testkonto", rolle: "leitung" }, new Date(`${tagPlus(gestellt, 1)}T12:00:00Z`), `k-${id}`);
+  if ("status" in e) throw new Error(`Seed-Antrag ${id}: ${e.grund}`);
+  m.einstempeln = e.mandant.einstempeln;
+}
+
+/** PS-P-08 (vergessener früher Beginn), PS-P-09 (zu kurze Pause, fehlendes Ausstempeln, zwei offene Anträge). */
+function zeitenP(m, start) {
+  const t = (i) => tagPlus(start, i - 1);
+  m.einstempeln = {}; m.erfassung = {};
+  stempeln(m, `MA-P07|${t(3)}`, { start: "06:40" });
+  /* Vier weitere Dienste verschiedener Kernpersonen in Woche 2, fest nach Reihenfolge Tag, Person. */
+  const frei = [];
+  for (let i = 8; i <= 14; i++) for (const k of Object.keys(m.abweichungen).filter((x) => /^MA-P(0|1|2[0-4])/.test(x) && x.endsWith(`|${t(i)}`) && m.abweichungen[x] !== "N")) {
+    const pid = k.split("|")[0];
+    if (frei.length < 4 && !frei.some((x) => x.startsWith(`${pid}|`))) frei.push(k);
+  }
+  const [kurz, offen, a1, a2] = frei;
+  stempeln(m, kurz, { pause: 15, markierungen: ["PAUSE_ZU_KURZ"] });
+  stempeln(m, offen, { ende: null });
+  [a1, a2].forEach((k, i) => {
+    stempeln(m, k);
+    beantragen(m, k, `a-seed-p${i + 1}`, { start: m.dienstarten.find((d) => d.id === m.abweichungen[k]).start, ende: m.abweichungen[k] === "F" ? "15:00" : "22:30" }, "LEI-P01");
+  });
+}
+
+/** PS-S-09 (28 von 30 Postenschichten an OBJ-1 bestätigt), PS-S-10 (drei Anträge, ein 12-h-Dienst mit zu kurzer Pause). */
+function zeitenS(m, start) {
+  m.einstempeln = {}; m.erfassung = {};
+  const letzter = tagPlus(start, ZEIT_TAGE - 1);
+  const schichten = Object.entries(m.postenPlan).filter(([k, v]) => v.startsWith("P1-") && k.split("|")[1] <= letzter).map(([k]) => k)
+    .sort((a, b) => a.split("|")[1].localeCompare(b.split("|")[1]) || (a < b ? -1 : 1));
+  schichten.forEach((k, i) => stempeln(m, k, i === 4 ? { ende: null } : i === 9 ? { start: null }
+    : i === 14 ? { pause: 15, markierungen: ["PAUSE_ZU_KURZ"] } : {}));
+  [18, 21, 24].forEach((i, n) => beantragen(m, schichten[i], `a-seed-s${n + 1}`, { start: "07:00", ende: "19:30" }, "LEI-S01",
+    n === 2 ? "Synthetische Ablehnung: Zeit nicht belegt." : null));
+}
+
 /* ------------------------------ SD-P ------------------------------------- */
 const P_FK = new Set([1, 2, 4, 6, 8, 10, 13, 16, 19, 20]);
 const P_BK = new Set([15, 18, 23, 24]);
@@ -255,6 +329,7 @@ function satzP(opt) {
   const t = (i) => tagPlus(start, i - 1); // Tag 1 = Montag der Referenzwoche
   anker(zuteilung, dz, tage, [
     { tag: t(3), dienst: "F", einheit: "WB-A", ersetzen: true, personen: ["MA-P01", "MA-P02", "MA-P03"] },     // PS-P-02: Frühdienst voll besetzt
+    { tag: t(3), dienst: "F", einheit: "WB-B", ersetzen: true, personen: ["MA-P07", "MA-P08", "MA-P10"] },      // PS-P-07/08: MA-P07 hat Tag 3 F
     { tag: t(2), dienst: "S", einheit: "SP", personen: ["MA-P20"] },                                              // PS-P-02: Springer mit Ruhezeitkonflikt
     { tag: t(4), dienst: "S", einheit: "WB-B", ersetzen: true, personen: ["MA-P10", "MA-P11"] },                  // PS-P-01: Unterbesetzung (Soll 3)
     { tag: t(2), dienst: "N", alleLoeschen: true, personen: ["MA-P13", "MA-P14", "MA-P15"] },                      // PS-P-03: Nacht, je Bereich eine Person
@@ -400,7 +475,7 @@ function satzS(opt) {
 /**
  * Erzeugt einen Satz als vollständigen Bestand (ein Raum, ein Betrieb). Deterministisch.
  * @param {"SD-P"|"SD-S"} satz
- * @param {{ start?: string, groesse?: number, seed?: number }} [opt]
+ * @param {{ start?: string, groesse?: number, seed?: number, zeiten?: boolean }} [opt]  zeiten: Stempel, Ist und Korrekturanträge (Tag 1 bis 15)
  */
 export function erzeugeSatz(satz, opt = {}) {
   if (!SAETZE[satz]) throw new Error(`Unbekannter Satz: ${String(satz)}`);
@@ -415,6 +490,7 @@ export function erzeugeSatz(satz, opt = {}) {
   m.seit = "2026-01-01"; m.stichtag = null; m.laeuftAb = null; m.selbstAngelegt = false;
   m.seedMarke = { satz, version: SEED_VERSION, synthetisch: true, namensraum: SEED_MARKE, start };
   m.protokoll = []; m.dienstbuch = [];
+  if (opt.zeiten) (satz === "SD-P" ? zeitenP : zeitenS)(m, start);
   return bestand;
 }
 
@@ -502,7 +578,7 @@ function wert(argv, name) {
  */
 export async function ausfuehren(argv, env = process.env) {
   const ende = (code, text, geschrieben = []) => ({ ok: code === 0, code, text: `${code === 0 ? "" : "FEHLER: "}${text}\n`, geschrieben });
-  const bekannt = new Set(["--satz", "--start", "--groesse", "--ja", "--entfernen", "--trocken"]);
+  const bekannt = new Set(["--satz", "--start", "--groesse", "--ja", "--entfernen", "--trocken", "--mit-zeiten"]);
   const falsch = argv.find((a) => a.startsWith("--") && !bekannt.has(a));
   if (falsch) return ende(2, `Unbekannter Schalter ${falsch}.`);
   const entfernen = argv.includes("--entfernen"), trocken = argv.includes("--trocken");
@@ -517,8 +593,14 @@ export async function ausfuehren(argv, env = process.env) {
   const ziel = zielPruefen(env);
   if (!ziel.ok) return ende(3, `Schutz hat abgelehnt, nichts geschrieben.\n  - ${ziel.gruende.join("\n  - ")}`);
 
+  const zeiten = argv.includes("--mit-zeiten") && !entfernen;
+  const start = wert(argv, "--start");
+  /* Stempel gibt es nur für vergangene Tage, und der Zeitraum muss ausdrücklich genannt sein. */
+  if (zeiten && !(istTag(start) && tagPlus(start, ZEIT_TAGE - 1) < betriebstag()))
+    return ende(2, `--mit-zeiten braucht --start mit mindestens ${ZEIT_TAGE} Tagen in der Vergangenheit.`);
+
   let bestaende;
-  try { bestaende = Object.fromEntries(saetze.map((k) => [k, erzeugeSatz(k, { start: wert(argv, "--start") || montagVon(new Date().toISOString().slice(0, 10)), groesse })])); }
+  try { bestaende = Object.fromEntries(saetze.map((k) => [k, erzeugeSatz(k, { start: start || montagVon(new Date().toISOString().slice(0, 10)), groesse, zeiten })])); }
   catch (e) { return ende(2, String((e && e.message) || e)); }
 
   const { ablageWurzel, getStore } = await imp("server/lib/ablage.mjs");
