@@ -189,3 +189,14 @@ Inhalt: Zeitplausibilität (Schalter weiterhin aus): kein `UHRSPRUNG` mehr durch
 
 Sicherung vor dem Wechsel: Snapshot `49887c5f…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
 Inhalt: Die Meldung zum unvollständigen zweiten Abschnitt ist mit ihren Feldern verbunden (WCAG 3.3.1).
+
+## REL-APP-4p – Auslieferung 12.12.2026 09:47 UTC (aktuell produktiv)
+| Feld | Wert |
+|---|---|
+| Commit | `63d1702e55e96870b6f19a0d4b5b87db78b32239` |
+| Image-ID (Digest) | `sha256:4d2a6bfd1445babc3b4cd5a4e89f7c1e2bab68c7b00ff2d7ca2870c5245fa9d0` |
+| Skript sha256 | `31026119f13ee6cb86da17764f91659a4de8149938afac8bc39a868f6b7382dd` |
+| Rückweg | `centric-dp:87866711` (`sha256:6e0177f8…`), Rückwegsatz `.vor-20261212T094702Z` |
+
+Sicherung vor dem Wechsel: Snapshot `93a10e88…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Meldewege bei Störungen (Ist-Zeit, Korrektur, Krankmeldung): Eingaben bleiben bei Fehlern erhalten, kein doppelter Krankfall durch Doppelklick, Wartezeit begrenzt mit deutscher Meldung.
