@@ -388,3 +388,14 @@ Inhalt: „Jetzt sichern“ mit Zeitgrenze; Konflikte der Selbstplanung vor der 
 
 Sicherung vor dem Wechsel: Snapshot `f5b39661…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
 Inhalt: Personalakte fragt nach sofort gespeicherten Änderungen nicht mehr „Eingaben verwerfen?“; zweiter Dienstabschnitt in Ruhezeitkonflikten, Änderungsübersicht und Postenwechsel-Meldung.
+
+## REL-APP-4ah – Auslieferung 12.12.2026 12:28 UTC
+| Feld | Wert |
+|---|---|
+| Commit | `9270d56c7d1981810ff94aa3ab04b06a81e33cb7` |
+| Image-ID (Digest) | `sha256:0a178f2a03c4cda0cda71bd435affacf235a44d8da53a6961f64716d9b77a674` |
+| Skript sha256 | `7e46f24f7514c3b70985a0e5c915f285accb8d2796c808b052d77ba122e2ef3d` |
+| Rückweg | `centric-dp:5f6dd91d` (`sha256:1d436c7c…`), Rückwegsatz `.vor-20261212T122732Z` |
+
+Sicherung vor dem Wechsel: Snapshot `3542e250…`, 1911 gleich, 0 abweichend/fehlend, 6 Bestände. Probe neu → alt → neu sauber. Betriebskontrolle: healthy, 0 Neustarts, Website/App/`/gesund` 200, API ohne Anmeldung 401.
+Inhalt: Betreiberansichten melden bei verlorener oder leerer Antwort keinen falschen Erfolg; „Abbrechen“ löst keine Aktion mehr aus; keine Doppellöschung.
