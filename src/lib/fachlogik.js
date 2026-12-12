@@ -1,5 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { branchenListe } from "../../server/lib/branchen.mjs";
+import { s34aBranche, s34aEinrichten } from "../../server/lib/s34a.mjs";
 import { kontiKennzahlen } from "../../server/lib/modul-kontimodelle.mjs";
 import { uid, n1, eur, zahl, n2, sgn, zweiterZeiten } from "./format.js";
 import { nachtAnteil, imDienst, einheitenImZeitraum, einheitAm, einheitDienst, nachtschwelle, zyklusLaenge, versatzTageVon, schichtfolgeAm, teilzeitImModell, ohneSchichtfolge, imSchichtdienstAm } from "../../server/lib/fachpruefung.mjs";
@@ -457,6 +458,38 @@ export const DEMO_KENNUNGEN = ["m-nordwacht", "m-lindenhof", "m-steinbach"];
 export function demobestand() {
   const b = startbestand();
   return { ...b, mandanten: b.mandanten.map((m, i) => ({ ...m, id: DEMO_KENNUNGEN[i] })) };
+}
+
+/* § 34a GewO in der Demo (Betreiberentscheidung 12.12.2026): Der Demo-Sicherheitsdienst prüft wie jeder neue Betrieb.
+   Erfundene Nachweise halten den Einstieg frei; zwei Testfälle sind absichtlich unvollständig und an der Person erklärt. */
+export const DEMO_34A_TESTFALL = "Demo-Testfall § 34a:";
+/** Was „Demo-Bestand anlegen“ übermittelt: demobestand() mit den Testnachweisen. */
+export function demoAnlage() {
+  const b = demobestand();
+  return { ...b, mandanten: b.mandanten.map((m) => (s34aBranche(m.branche) ? demoBewachung(m) : m)) };
+}
+function demoBewachung(m) {
+  const e = s34aEinrichten(m, { seit: heute(), von: "anlage" });
+  const qid = Object.fromEntries(e.qualifikationen.filter((q) => q.s34a).map((q) => [q.s34a, q.id]));
+  const [ohne, nurUnterrichtung] = e.personen.filter((p) => p.rolle === "mitarbeiter" && !p.springer && p.funktion === "Fachkraft");
+  const nachweis = (id) => ({ qualId: id, ablauf: null, datei: null, vorhanden: true });
+  const personen = e.personen.map((p) => {
+    const testfall = p === ohne || p === nurUnterrichtung;
+    const dazu = [qid.zuverlaessigkeit, ...(p === nurUnterrichtung ? [qid.unterrichtung] : [])];
+    const bleibt = (id) => !(testfall && id === qid.sachkunde) && !dazu.includes(id);
+    return { ...p,
+      qualifikationen: [...p.qualifikationen.filter(bleibt), ...dazu],
+      qualNachweise: [...p.qualNachweise.filter((n) => bleibt(n.qualId)), ...dazu.map(nachweis)],
+      ...(p === ohne ? { notiz: `${DEMO_34A_TESTFALL} Unterrichtung oder Sachkunde fehlt absichtlich. Neue Bewachungsdienste werden abgewiesen, der Verwaltungsdienst bleibt möglich.` } : {}),
+      ...(p === nurUnterrichtung ? { notiz: `${DEMO_34A_TESTFALL} nur Unterrichtung. Objektdienste sind möglich, die Citystreife (Sachkunde) wird abgewiesen.` } : {}) };
+  });
+  const art = (d) => (d.form === "ruf" ? "keine" : "bewachung");
+  const muster = e.dienstarten[0];
+  const zusatz = (id, name, start, ende, farbe, s34a) => ({ ...muster, id, name, kurz: id, start, ende, farbe, s34a,
+    mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 }, mindestQual: {} });
+  return { ...e, personen, dienstarten: [...e.dienstarten.map((d) => ({ ...d, s34a: art(d) })),
+    zusatz("CS", "Citystreife (öffentlicher Raum)", "10:00", "18:00", "#8A1C5B", "sachkunde"),
+    zusatz("VW", "Verwaltungsdienst", "08:00", "16:00", "#4B5563", "keine")] };
 }
 
 export function startbestand() {

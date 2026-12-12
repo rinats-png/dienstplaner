@@ -217,7 +217,7 @@ import { BetreiberMandanten } from "./ansichten/betreibermandanten.jsx";
 
 import { ZiehAnbieter, ZiehHinweis } from "./ui/ziehen.jsx";
 import { Sheet, BlattHinweis } from "./ui/leisten.jsx";
-import { gemeindeHinweis, LAENDER, BRANCHEN, ABW, demobestand, aktive, personTag, besetzung, sollStunden, istStunden, ausgleichPruefen, stundenkonto, nachtJahr, pruefen, befundeFuer, preis, offeneErfassung, hindernisBefunde, hindernisse, schutzSperre, bestaetigungVermerken, zuschlagStunden, zuschlagWert, datenauskunft, nachweisLage, tagesaufgaben, einrichtungsstand, datevSaetze, lohnexportStand, lohnausgabeDateiname, VORMONAT_KATEGORIEN, lohnexportRueckfrage, mehrarbeitNr, datevCSV, freezeZeilen, lohnausgabeText, ALLE_STANDORTE } from "./lib/fachlogik.js";
+import { gemeindeHinweis, LAENDER, BRANCHEN, ABW, demobestand, demoAnlage, aktive, personTag, besetzung, sollStunden, istStunden, ausgleichPruefen, stundenkonto, nachtJahr, pruefen, befundeFuer, preis, offeneErfassung, hindernisBefunde, hindernisse, schutzSperre, bestaetigungVermerken, zuschlagStunden, zuschlagWert, datenauskunft, nachweisLage, tagesaufgaben, einrichtungsstand, datevSaetze, lohnexportStand, lohnausgabeDateiname, VORMONAT_KATEGORIEN, lohnexportRueckfrage, mehrarbeitNr, datevCSV, freezeZeilen, lohnausgabeText, ALLE_STANDORTE } from "./lib/fachlogik.js";
 import { Mandantenrechner } from "./ansichten/mandantenrechner.jsx";
 import { BetreiberTarife } from "./ansichten/betreiber-tarife.jsx";
 import { Pakete } from "./ansichten/pakete.jsx";
@@ -1726,7 +1726,7 @@ function AppInnen() {
     return (<><style>{bauStyles()}</style>
       <Ladefehlerseite ladefehler={ladefehler} onNeuLaden={() => window.location.reload()}
         onDemoAnlegen={async () => {
-          try { await SP.bestandAnlegen(null, demobestand(), "demo"); window.location.reload(); }
+          try { await SP.bestandAnlegen(null, demoAnlage(), "demo"); window.location.reload(); }
           catch (e) { setLadefehler(String(e.message || e)); }
         }}
         onAbmelden={abmeldenMitHinweis} /></>);

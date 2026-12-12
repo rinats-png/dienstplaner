@@ -6,6 +6,7 @@ import { s34aAktiv, s34aEinrichten, s34aEinordnung, s34aNachweise, S34A_ARTEN, S
 import { s34aBestand } from "../../server/lib/s34a-bestand.mjs";
 import { imDienst, qualGueltig } from "../../server/lib/fachpruefung.mjs";
 import { heute, fDatum } from "../lib/datum.js";
+import { DEMO_34A_TESTFALL } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
 import { Card, CardHead, Btn, Inp, Sel, Pill } from "../ui/bausteine.jsx";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
@@ -74,6 +75,7 @@ export function Bewachung34a({ sitz, akt }) {
   const artenFehlen = S34A_MARKEN.some((k) => !(m.qualifikationen || []).some((q) => q.s34a === k));
   const bericht = useMemo(() => (bestandOffen ? s34aBestand(m, heute()) : null), [m, bestandOffen]);
   const personen = (m.personen || []).filter((p) => imDienst(p, heute()));
+  const testfaelle = personen.filter((p) => String(p.notiz || "").startsWith(DEMO_34A_TESTFALL));
   const pauschal = (m.qualifikationen || []).filter((q) => q.harteSperre && sicht.qualifikationen.some((x) => x.id === q.id && x.s34a));
 
   return (
@@ -87,6 +89,14 @@ export function Bewachung34a({ sitz, akt }) {
             : "Noch wird nichts gesperrt. Zuerst Dienstarten einordnen und Nachweise erfassen, dann die Bestandsprüfung lesen und die Prüfung bewusst aktivieren. Vorhandene Pläne werden dabei nicht gesperrt."}
           {" "}CENTRIC entscheidet nicht über Zuverlässigkeit oder Gleichwertigkeit, sondern hält fest, was der Betrieb nachweist.
           {!pflege && " Ändern kann das nur die Leitung."}
+          {testfaelle.length > 0 && (
+            <>
+              <p><b>Zum Ausprobieren (erfundene Testdaten):</b></p>
+              <ul>
+                {testfaelle.map((p) => (
+                  <li key={p.id}>{p.vorname} {p.nachname} — {p.notiz.slice(DEMO_34A_TESTFALL.length).trim()}</li>))}
+              </ul>
+            </>)}
         </div>
       </div>
       {artenFehlen && (aktiv || pflege) && (
