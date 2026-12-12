@@ -2180,13 +2180,14 @@ export const pushAktiv = () => pushErlaubt() && !!gemerkterEndpunkt();
 
 /* `zweifaktor`: der aktuelle Code aus der Authenticator-App (SI-P6). Der Server verlangt ihn, sobald für den
    Betreibercode ein zweiter Faktor eingerichtet ist (in der Auslieferung immer); ein Code gilt nur einmal. */
-export async function zugaengeErzeugen(bestand, eintraege, zweifaktor = "") {
+export async function zugaengeErzeugen(bestand, eintraege, zweifaktor = "", vorgang) {
   const d = await betreiberSenden("/api/zugaenge", { method: "POST",
-    body: JSON.stringify({ bestand, eintraege, ...(zweifaktor ? { zweifaktor } : {}) }) },
+    body: JSON.stringify({ bestand, eintraege, ...(zweifaktor ? { zweifaktor } : {}), ...(vorgang ? { vorgang } : {}) }) },
   { gueltig: (x) => Array.isArray(x.zugaenge) && x.zugaenge.length === eintraege.length && x.zugaenge.every((z) => z && z.code),
     vorgabe: "Zugänge konnten nicht erzeugt werden.",
-    offen: `Ob für den Raum „${bestand}“ Zugänge erzeugt wurden, ist offen; etwaige Codes sind nicht angekommen. Ein neuer `
-      + "Versuch erzeugt zusätzliche Codes — die früheren bleiben bestehen, bis sie gesperrt werden." });
+    offen: `Ob für den Raum „${bestand}“ Zugänge erzeugt wurden, ist offen; etwaige Codes sind nicht angekommen. `
+      + (vorgang ? "Ein erneuter Versuch zeigt, ob sie entstanden sind, ohne zusätzliche zu erzeugen."
+        : "Ein neuer Versuch erzeugt zusätzliche Codes — die früheren bleiben bestehen, bis sie gesperrt werden.") });
   return d.zugaenge;
 }
 
@@ -2466,14 +2467,19 @@ export async function zugaengeUebersicht(raum) {
   return daten;
 }
 
+/** Zufällige Kennung eines Betreibervorgangs: dieselbe bei jedem neuen Versuch, damit der Server nichts doppelt anlegt. */
+export const vorgangKennung = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+
 /* S-7: `{ neu: true }` lässt den Server eine zufällige Raumkennung ohne Namen vergeben; sie steht in `bestand` der
    Antwort. */
-export async function bestandAnlegen(bestand, inhalt, vorlage, { neu = false } = {}) {
+export async function bestandAnlegen(bestand, inhalt, vorlage, { neu = false, vorgang } = {}) {
   return betreiberSenden("/api/bestand-anlegen", { method: "POST",
-    body: JSON.stringify(neu ? { neu: true, inhalt, vorlage } : { bestand, inhalt, vorlage }) },
+    body: JSON.stringify({ ...(neu ? { neu: true, inhalt, vorlage } : { bestand, inhalt, vorlage }), ...(vorgang ? { vorgang } : {}) }) },
   { gueltig: (d) => d.ok === true && typeof d.bestand === "string" && !!d.bestand,
     vorgabe: "Der Betrieb konnte nicht angelegt werden.",
-    offen: "Ob der Betrieb angelegt wurde, ist offen. Ein neuer Versuch kann einen weiteren, zweiten Datenraum anlegen; "
+    offen: "Ob der Betrieb angelegt wurde, ist offen. " + (vorgang
+      ? "Bitte mit unveränderten Angaben erneut versuchen — dann entsteht kein zweiter Datenraum. "
+      : "Ein neuer Versuch kann einen weiteren, zweiten Datenraum anlegen; ")
       + "Zugänge wurden noch nicht erzeugt." });
 }
 

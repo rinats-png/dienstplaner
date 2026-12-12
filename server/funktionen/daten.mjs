@@ -163,6 +163,7 @@ import { datenrettungGueltig, datenrettungVerbrauchen, betriebAusSicherung } fro
 import { SICHERUNG_ROLLEN, WIEDERHERSTELLEN_ROLLEN, MARKE, sicherungAnlegen, eigenerBetrieb,
   betriebsSicherung, auszuduennen, listenEintrag, betriebWiederherstellen,
   vollausgabeBetrieb } from "../lib/sicherungen.mjs";
+import { vorgangBelegen } from "../lib/betreiber-vorgang.mjs";
 /* Sitzungen liegen in lib/sitzungen.mjs — dieselbe Logik wie vorher hier,
    nur an einer Stelle: Künftig legen auch Einladung und Passwort-Reset
    Sitzungen an, und eine zweite Kopie wäre der Anfang von zwei Wahrheiten. */
@@ -535,6 +536,19 @@ async function wirkungsbeginnBeobachtenEinmal(store, raum) {
   } catch { return false; }
 }
 
+/* Wiederholschutz (lib/betreiber-vorgang.mjs): Absage zu einer schon belegten Vorgangskennung. */
+const VORGANG_ABSAGEN = {
+  ungueltig: [400, "vorgang_ungueltig", "Ungültige Vorgangskennung. Es wurde nichts ausgeführt."],
+  abweichend: [409, "vorgang_abweichend", "Diese Vorgangskennung gehört zu anderen Angaben. Es wurde nichts ausgeführt."],
+  laeuft: [409, "vorgang_laeuft", "Dieser Vorgang läuft noch. Es wurde nichts zusätzlich ausgeführt — bitte kurz warten."],
+  offen: [409, "vorgang_unvollstaendig", "Dieser Vorgang wurde schon begonnen und nicht abgeschlossen. Es wurde nichts zusätzlich ausgeführt — bitte prüfen, was entstanden ist."],
+  voll: [429, "zu_viele_vorgaenge", "Zu viele Vorgänge in dieser Anmeldung. Es wurde nichts ausgeführt — bitte neu anmelden oder später erneut versuchen."],
+};
+const vorgangAbsage = (grund) => {
+  const [status, code, fehler] = VORGANG_ABSAGEN[grund];
+  return antwort({ fehler, grund: code }, status);
+};
+
 async function behandeln(req, context, ctx) {
   const url = new URL(req.url);
   const pfad = url.pathname.replace(/^\/api\/?/, "");
@@ -600,6 +614,17 @@ async function behandeln(req, context, ctx) {
          preisgegeben oder geschrieben. */
       const faktorFrisch = await betreiberFaktorFrisch({ store, k: kZ, sitzung: sB, code: rumpf.zweifaktor });
       if (faktorFrisch.antwort) return faktorFrisch.antwort;
+
+      /* Wiederholschutz erst NACH Anmeldung, Bremse und zweitem Faktor. Codes werden nicht aufbewahrt und kein zweites
+         Mal ausgegeben: Eine Wiederholung erfährt nur, dass und wie viele Zugänge entstanden sind. */
+      const vorgangZ = vorgangBelegen({ merkmal: merkmalAus(req), weg: pfad, vorgang: rumpf.vorgang, angaben: [ziel, eintraege] });
+      if (!vorgangZ.ok) {
+        await protokoll("zugaenge", kZ, "abgewiesen", `Wiederholung: ${vorgangZ.grund}`);
+        if (vorgangZ.grund !== "fertig") return vorgangAbsage(vorgangZ.grund);
+        return antwort({ fehler: `Diese Zugänge wurden schon erzeugt (${vorgangZ.ergebnis.anzahl}). Es ist nichts Zusätzliches entstanden; die Codes erscheinen kein zweites Mal.`,
+          grund: "schon_ausgefuehrt", anzahl: vorgangZ.ergebnis.anzahl }, 409);
+      }
+      try {
 
       /* Codes gibt es nur für einen eingerichteten Raum, gebunden an die
          Kennung seines Betriebs (erstbefuellung.mjs). */
@@ -668,6 +693,7 @@ async function behandeln(req, context, ctx) {
         }
         /* Ein Schlüssel je Konto: Zwei gleichzeitige Anlagen stören
            einander nicht mehr, und kein ausgelieferter Code geht verloren. */
+        vorgangZ.beginnen();
         await kontoSchreiben(store, ablageSchluessel(code), {
           name: e.name || ziel, bestand: ziel,
           rolle: e.rolle, person: e.personId || null,
@@ -679,7 +705,9 @@ async function behandeln(req, context, ctx) {
       }
       await protokoll("einrichten", kennung(req, sB), "erfolg",
         `${erzeugt.length} Zugänge für ${ziel} (${erzeugt.map((z) => z.rolle).join(", ")})`);
+      vorgangZ.erledigt({ anzahl: erzeugt.length });
       return antwort({ ok: true, zugaenge: erzeugt });
+      } finally { vorgangZ.freigeben(); }
     }
 
     /* ------------------------ Einen Datenraum löschen ------------------
@@ -1195,7 +1223,15 @@ async function behandeln(req, context, ctx) {
          Ohne Angabe der eigene Raum der Betreibersitzung. „leer" und „test"
          baut der Server selbst; „demo" und ein eigener Inhalt werden
          übermittelt und geprüft — Betreiber heißt nicht ungeprüft. */
-      const { bestand: zielAngabe, inhalt, vorlage, name: nameV, branche: brancheV, neu } = rumpf;
+      const { bestand: zielAngabe, inhalt, vorlage, name: nameV, branche: brancheV, neu, vorgang: vorgangB } = rumpf;
+      /* Wiederholschutz nach Anmeldung und Frische: Dieselbe Kennung liefert denselben Raum, keinen zweiten. */
+      const vorgangR = vorgangBelegen({ merkmal: merkmalAus(req), weg: pfad, vorgang: vorgangB,
+        angaben: [zielAngabe, inhalt, vorlage, nameV, brancheV, neu] });
+      if (!vorgangR.ok) {
+        await protokoll("zugaenge", kennung(req, sB), "abgewiesen", `Wiederholung Raumanlage: ${vorgangR.grund}`);
+        return vorgangR.grund === "fertig" ? antwort({ ...vorgangR.ergebnis, wiederholt: true }) : vorgangAbsage(vorgangR.grund);
+      }
+      try {
       /* S-7 (Betreiberentscheidung 03.12.): Ein neuer Raum bekommt eine zufällige technische Kennung ohne Namen. Mit
          `neu: true` vergibt der Server sie (r-…); die Betreibermaske legt nur noch so an. Eine ausdrücklich
          übergebene Kennung für einen neuen Raum prüft expliziteKennungFehler (Review W14: nie „t-“; außerhalb von
@@ -1325,14 +1361,18 @@ async function behandeln(req, context, ctx) {
            kein Betrieb. */
         for (const m of neuerBestand.mandanten)
           if (m && typeof m.id === "string" && m.id) await erstleitungRegimeVermerken(store, ziel, m.id, { durch: "Betreiber" });
+        vorgangR.beginnen();
         await bestandSchreiben(store, ziel, neuerBestand, { durch: "Betreiber" });
         return true;
       });
       if (!angelegt) return antwort({ fehler: "Dieser Raum ist bereits belegt." }, 409);
       await protokoll("zugaenge", kennung(req, sB), "erfolg",
         `Raum ${ziel} eingerichtet (${vorlage || "eigener Inhalt"}, ${neuerBestand.mandanten.length} Betrieb(e))`);
-      return antwort({ ok: true, bestand: ziel, vorlage: vorlage || null,
-        mandanten: neuerBestand.mandanten.map((m) => m.id) });
+      const angelegtB = { ok: true, bestand: ziel, vorlage: vorlage || null,
+        mandanten: neuerBestand.mandanten.map((m) => m.id) };
+      vorgangR.erledigt(angelegtB);
+      return antwort(angelegtB);
+      } finally { vorgangR.freigeben(); }
     }
 
     /* ------------------------- Demozugänge auflisten ----------------- */

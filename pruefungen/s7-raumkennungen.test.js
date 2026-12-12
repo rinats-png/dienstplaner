@@ -129,7 +129,7 @@ describe("S-7 auf den Wegen, die Räume anlegen", () => {
        die Oberfläche benutzt ihn nicht mehr. */
     const { readFile } = await import("node:fs/promises");
     const q = await readFile(new URL("../src/ansichten/mandantneuanlegen.jsx", import.meta.url), "utf8");
-    expect(q).toMatch(/SP\.bestandAnlegen\(null,[\s\S]*?\{ neu: true \}\)/);
+    expect(q).toMatch(/SP\.bestandAnlegen\(null,[\s\S]*?\{ neu: true, vorgang: [^}]*\}\)/);
     expect(q).not.toMatch(/name[\s\S]{0,80}\.replace\(\/\[\^a-z0-9/i);
     const sp = await readFile(new URL("../src/speicher.js", import.meta.url), "utf8");
     expect(sp).toMatch(/neu \? \{ neu: true, inhalt, vorlage \}|\{ neu: true, inhalt, vorlage \}/);
