@@ -290,6 +290,52 @@ Antwort (`ohneZweiteLeitungGrund`), an der Einladung in der Liste (`zweiteLeitun
 Zugang (`einladung.zweiteLeitung`) — vom Server gesetzt, nicht vom Rumpf. Die Eigensperre zählt Zugänge mit derselben
 Personalnummer wie die sperrende Person ebenfalls nicht als „anderen“ Zugang.
 
+**Identitätsklärung der Leitungen (Betreiberentscheidung 12.12.2026 19:00 Nr. 6, Nachtrag: Variante A).** Eine Zustimmung
+zählt nur zwischen Leitungspersonen, deren Identität der **Betreiber** bestätigt hat — die auslösende und die zustimmende
+Leitung. Eingetragene Personalnummern klären nichts (eine Person könnte sich zwei Einträge mit zwei Nummern anlegen). Die
+Pflicht selbst bleibt: Gibt es eine weitere Leitung, die zustimmen könnte, ist aber eine der beiden Seiten ungeklärt, wird
+die Einladung abgewiesen (403, `zweiteLeitung: "klaerung"`) und die Antwort nennt im Klartext, was fehlt (eigene Identität
+bzw. die offenen Leitungen mit Grund), bevor Code oder Passwort eingegeben werden. Stimmt eine ungeklärte Leitung mit
+gültigen Angaben zu, zählt das nicht (403, ohne den Code zu verraten, erst nach bestandener Prüfung). Ohne weitere Leitung
+bleibt die Einpersonenausnahme mit Grund am Vorgang, unabhängig von der Klärung.
+*Betreiberkonsole* („Selbststarts“, Karte „Identitätsklärung der Leitungen“; `GET /api/identitaetsklaerungen`,
+`POST /api/identitaetsklaerung {mandantId, person, aktion: "bestaetigen"|"zuruecknehmen", art, zweifaktor}`): nur Betreiber
+mit eingerichtetem zweitem Faktor, frisch angemeldet, frischer Code je Schritt. Je Betrieb erscheinen alle aktiven
+Leitungspersonen mit Zugang, offen ab dem ersten Zugang (Einrichtung des Betriebs, neue Leitung). Art des Nachweises aus
+fester Auswahl (Ausweis vor Ort, Ausweis im Videogespräch ohne Aufzeichnung, persönlich bekannt, Vertretung laut Vertrag
+oder Register mit Rückruf); gespeichert werden nur Art, Datum, Kürzel des Betreiberzugangs und Prüfwerte (Name, Zugänge) —
+keine Kopie, kein Freitext, keine Ausweisnummer. Der Vermerk liegt nicht im Bestand: `PUT /api/bestand`, Import,
+Rücksicherung des Bestands und die Kopie eines Betriebs setzen oder übertragen ihn nicht. Trägt eine zweite Leitung
+denselben Namen, zeigt die Konsole einen Hinweis.
+*Verfall:* Name (Vor- oder Nachname) geändert; neuer Zugang der Person (Code, Konto oder Kontoeinladung — er könnte von
+jemand anderem eingelöst sein; technische Umschlüsselung zählt nicht); Zurücknahme durch den Betreiber bei begründetem
+Zweifel. Personalnummer ändern oder entfernen, Rolle, Sperren eines Zugangs: kein Verfall.
+*Trennung verknüpfter Einträge* (`POST /api/personentrennung {mandantId, a, b, aktion: "trennen"|"zuruecknehmen", art,
+zweifaktor}`, dieselben Schranken): Einträge gleicher Personalnummer bleiben serverseitig verknüpft (auch nach Ändern der
+Nummer) und zählen füreinander nicht als weitere Leitung. War die Nummer nur doppelt vergeben, stellt der Betreiber nach
+Prüfung beider Personen (Nachweisart aus derselben Auswahl) fest, dass es verschiedene Personen sind; die Karte zeigt je
+Betrieb die verknüpften Einträge mit Stand. Wirkt nur für dieses Paar, auch wenn die gleiche Nummer erneut gespeichert
+wird; verfällt wie eine Klärung (Name, neuer Zugang eines der beiden, Zurücknahme). Niemand im Betrieb kann sie setzen.
+Ein nur über eine Personalnummer verknüpfter Eintrag einer anderen aktiven Leitung (mit Zugang) kann nicht zustimmen, hält
+die Pflicht aber aufrecht und führt nie zur Einpersonenausnahme — auch nicht nach mehreren Nummernänderungen (sonst könnte
+eine Leitung die andere mit sich verknüpfen und ohne Zustimmung einladen). Die Absage (403, `zweiteLeitung: "verknuepft"`)
+nennt die Auswege: Trennung durch den Betreiber oder, bei einem echten Doppeleintrag derselben Person, den Eintrag als
+ausgeschieden führen bzw. entfernen (bekannte, genehmigte Grenze). Ein Betrieb mit nur einem Leitungseintrag bleibt unverändert.
+Platzhalternummern (leer, nur Nullen oder Striche) verknüpfen nie. Raumlöschung entfernt Klärungen, Verknüpfungen und
+Trennungen des Raums.
+*Personalnummer und Pflicht:* Einträge mit gleicher Personalnummer gelten als dieselbe Person; diese Verknüpfung hält der
+Server außerhalb des Bestands fest (`server/lib/personenverknuepfung.mjs`, nur Kennungspaare) — bei jedem Schreiben des
+Bestands aus dem alten und dem neuen Stand (PUT, Import, Rücksicherung, alle Serverwege) und bei jeder Prüfung der zweiten
+Leitung. Spätere Änderung oder Entfernung der Nummer, ein neu gespeicherter oder importierter Eintrag hebt sie nicht auf:
+Die Pflicht für die eingeladene Person bleibt, und ein verknüpfter Eintrag der handelnden Leitung zählt nie als weitere
+Leitung. Bestandsfälle: Für Verknüpfungen, die bei Auslieferung bestehen, gilt das ab dem ersten Schreiben bzw. der ersten
+Prüfung; eine schon vor der Auslieferung entfernte Nummer ist nicht mehr zu sehen. *Leitung:* Die Zugangsliste
+zeigt je Leitungsperson „Identität vom Betreiber bestätigt“ oder „Identität offen: Grund“ und darüber die offenen Klärungen.
+*Ab Auslieferung für bestehende Betriebe:* Es gibt noch keine Bestätigung; bis der Betreiber klärt, scheitert jede
+Neueinladung, die eine Zustimmung braucht, mit dem Klartext oben. Betriebe ohne weitere Leitung und alle anderen Wege sind
+nicht betroffen. Deshalb nach der Auslieferung alle offenen Klärungen der Konsole abarbeiten. Notweg wie bisher
+`CENTRIC_ZUGANG_ZWEITE_LEITUNG=aus`.
+
 ### Anmeldesperre (SI-P7)
 
 Die Anmeldung mit Zugangscode zählt Fehlversuche je Herkunft: acht in fünf Minuten, dann Sperre (verdoppelt sich je Wiederholung bis zwei

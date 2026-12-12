@@ -139,7 +139,7 @@ export const HANDBUCH = [
         text: "Wer darf was sehen und ändern. Anders als bei vielen Anbietern zählt die Zahl der Beschäftigten nicht für den Preis: Bezahlt wird, wer plant.",
         schritte: [
           "In der Personalliste steht je Zeile ein Auswahlfeld für die Zugangsart.",
-          "Organisationsleitung: alles im eigenen Betrieb, kostenfrei. Ein Betrieb kann mehrere Leitungspersonen haben, alle mit denselben Rechten; eine Hauptleitung oder besondere Verantwortungsrolle kennt das Rollenmodell nicht. Jede Leitung sieht unter Personal die Liste aller Zugänge des Betriebs.",
+          "Organisationsleitung: alles im eigenen Betrieb, kostenfrei. Ein Betrieb kann mehrere Leitungspersonen haben, alle mit denselben Rechten; eine Hauptleitung oder besondere Verantwortungsrolle kennt das Rollenmodell nicht. Jede Leitung sieht unter Personal die Liste aller Zugänge des Betriebs. Braucht ein neuer Zugang die Zustimmung einer weiteren Leitung, zählt sie nur zwischen Leitungspersonen, deren Identität der Betreiber bestätigt hat — eine gleiche oder fehlende Personalnummer klärt das nicht. Offene Klärungen stehen in der Zugangsliste; die Bestätigung verfällt bei geändertem Namen oder neuem Zugang. Ein Betrieb mit nur einer Leitung braucht keine Zustimmung.",
           "Planung: Schichtfolge, Monatsplan, Freigabe, alle Anträge. Sitzt im Geschäftszimmer und fährt keine Schicht.",
           "Schichtverantwortung: nur die eigene Einheit, fährt selbst mit.",
           "Beschäftigte: eigener Plan, Anträge, Zeiterfassung.",

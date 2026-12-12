@@ -37,7 +37,8 @@ export const NEU_SEIT_BASIS_W107 = Object.freeze({
     "src/ansichten/resturlaub-hinweise.jsx": Object.freeze([]),
   }),
   /* W215 (06.12.2026): +eine Radiusstelle (Fehlerkasten der Karten Vertragsdaten und Aufbewahrungsregister, wie die der Betreiberfreigabe). */
-  Betreiberkonsole: Object.freeze({ "src/ansichten/lohnfreigabe-freigaben.jsx": Object.freeze(["mittel", "mittel"]) }),
+  /* Variante A (12.12.2026 19:00 Nr. 6): +1 „mittel“ (Fehlerhinweis der Karte Identitätsklärung, wie die Lohnfreigabe-Karte). */
+  Betreiberkonsole: Object.freeze({ "src/ansichten/lohnfreigabe-freigaben.jsx": Object.freeze(["mittel", "mittel", "mittel"]) }),
 });
 
 /** W109 (Opus, niedrig): Inline-Stile (style={{…}}, Zählung von werkzeug/v4-inventar.mjs) je W107-Datei, festgehalten zum
@@ -50,7 +51,7 @@ export const INLINE_STIL_W107 = Object.freeze({
   "src/ansichten/import-schicht.jsx": 0,
   "src/ansichten/eigenzugang.jsx": 3,   // Eigensperre 12.12.: Kartenrumpf, Feldbeschriftung, Knopfzeile
   "src/ansichten/ki-steuerung.jsx": 30,
-  "src/ansichten/lohnfreigabe-freigaben.jsx": 65,   // W215: +43 (Karten Vertragsdaten und Aufbewahrungsregister)
+  "src/ansichten/lohnfreigabe-freigaben.jsx": 79,   // W215: +43 (Karten Vertragsdaten und Aufbewahrungsregister); Variante A 12.12.2026: +14 (Karte Identitätsklärung, nur vorhandene Muster)
   "src/ansichten/monatsplan-personen.jsx": 10,
   "src/ansichten/planer-steuerung.jsx": 0,
   "src/ansichten/planer-vorschlag.jsx": 0,

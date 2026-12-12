@@ -41,6 +41,7 @@ import { inHaeppchen, haeppchenUhr, tiefKopieSchritte } from "./nachgeben.mjs";
 import { ketteAn } from "./kette.mjs";
 import { ereignis } from "./gesund-zaehler.mjs";
 import { protokoll } from "./schutz.mjs";
+import { verknuepfungenMerken } from "./personenverknuepfung.mjs";
 import { unterRaumsperre, sperreGehalten, sperrKontext, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT } from "./raumsperre.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import { schreibKontext } from "./schreibkontext.mjs";
@@ -683,6 +684,12 @@ export function bestandSchreiben(store, raum, neuerBestandRoh, opt = {}) {
       const liste = loeschungenAusSchreiben(merk.alt, neuerBestandRoh, { ohne: opt.sperrVermerk === true && loeschwegKontrolliertAn() })
         .map((e) => ({ ...e, raum }));
       if (liste.length) await loeschungenVermerken(store, liste);
+    }
+    /* Variante A (Entscheidung 12.12.2026 19:00 Nr. 6): Verknüpfungen gleicher Personalnummer aus dem gespeicherten UND dem
+       neuen Stand festhalten (personenverknuepfung.mjs) — für JEDEN Schreibweg; eine entfernte Nummer löst sie nicht. */
+    if (r && r.ok) {
+      try { await verknuepfungenMerken(store, raum, merk.alt, neuerBestandRoh); }
+      catch { await protokoll("schreiben", "system", "fehler", `${raum}: Personenverknüpfung nicht festgehalten`, { weg: "bestand" }); }
     }
     return r;
   });

@@ -376,3 +376,21 @@ describe("E-M6 — Raumlöschung und Widerrufbuch", () => {
     }
   }, LAST_GRENZE);
 });
+
+describe("Variante A — Raumlöschung räumt Klärungen und Personenverknüpfungen ab", () => {
+  it("löscht nur die Einträge des gelöschten Raums", async () => {
+    const V = await import("../server/lib/personenverknuepfung.mjs");
+    const best = { mandanten: [{ id: "m1", personen: [{ id: "a", personalnummer: "7" }, { id: "b", personalnummer: "7" }] }] };
+    await V.verknuepfungenMerken(store, "t-klaer-weg", best);
+    await V.verknuepfungenMerken(store, "t-klaer-bleibt", best);
+    await store.setJSON("identitaetsklaerung:x1", { v: 1, raum: "t-klaer-weg", mandantId: "m1", person: "a", stand: "bestaetigt" });
+    await store.setJSON("identitaetsklaerung:x2", { v: 1, raum: "t-klaer-bleibt", mandantId: "m1", person: "a", stand: "bestaetigt" });
+    expect([...(await V.verknuepfte(store, "t-klaer-weg", "m1", ["a"]))].sort()).toEqual(["a", "b"]);
+    const erg = await L.raumLoeschen(store, sitzungen, "t-klaer-weg");
+    expect(erg.fehler).toEqual([]);
+    expect([...(await V.verknuepfte(store, "t-klaer-weg", "m1", ["a"]))]).toEqual(["a"]);
+    expect(await store.get("identitaetsklaerung:x1", { type: "json" })).toBeNull();
+    expect([...(await V.verknuepfte(store, "t-klaer-bleibt", "m1", ["a"]))].sort()).toEqual(["a", "b"]);
+    expect(await store.get("identitaetsklaerung:x2", { type: "json" })).not.toBeNull();
+  }, LAST_GRENZE);
+});
