@@ -1,7 +1,7 @@
 /* § 34a GewO in der Demo (Betreiberentscheidung 12.12.2026, Abschnitt 7): Die Demo prüft wie jeder neue Betrieb, mit
    erfundenen Nachweisen und zwei erklärten Testfällen. Es gibt keine Ausnahme, die auf einen echten Betrieb übergehen
    könnte — weder über die Vorlage „demo" noch über übernommenen Inhalt oder das Betreiber-Speichern. Wegwerfablage. */
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createElement } from "react";
@@ -25,6 +25,10 @@ const ohneAngabe = (s34a) => {
   b.mandanten[0].einstellungen = s34a ? { ...e, s34a } : e;
   return b;
 };
+/* Feste Uhr (nur Date), damit Wochen- und Monatsgrenzen das Ergebnis nicht kippen. */
+beforeAll(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-09T10:00:00Z")); });
+afterAll(() => { vi.useRealTimers(); });
+
 const aktiv = (m) => expect(m.einstellungen.s34a).toEqual({ aktiv: true, seit: betriebstag(), von: "anlage" });
 
 describe("Demobestand", () => {
