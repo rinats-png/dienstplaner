@@ -39,3 +39,6 @@ Bestehende rechtliche Freischaltsperren bleiben unverändert. Frühere Entscheid
 - Teilnehmer und vorläufige Zustände des verworfenen Vorgangs werden zurückgesetzt. Verbindliche Bestandsdaten, abgeschlossene Vorgänge, Personaldaten und unabhängige historische Nachweise bleiben.
 
 Weitere Entscheidungen zu Zugängen und Zweigen sind lokal beim Betreiber dokumentiert.
+
+## Nachtrag (nachmittags)
+- „Verwerfen + Neubeginn“: Die strengere Umsetzung ist ausdrücklich bestätigt. Das Vier-Augen-Prinzip darf nicht durch einen Neubeginn umgangen werden; keine zusätzliche Rücksetzfunktion.
