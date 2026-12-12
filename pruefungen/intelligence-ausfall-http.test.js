@@ -260,7 +260,7 @@ describe("A4 Antwort: nur Zulässiges, nichts Gesundes oder Krankes", () => {
       MARKE.br.toLowerCase(), MARKE.lt.toLowerCase(), MARKE.pl.toLowerCase(), MARKE.sv.toLowerCase()])
       expect(s, v).not.toContain(v);
     expect(Object.keys(r).sort()).toEqual(["ergebnisse", "funktion", "http", "quelle", "text", "zusammenfassung"]);
-    expect(Object.keys(r.ergebnisse[0]).sort()).toEqual(["datum", "dienst", "direkt", "hinweis", "nahe", "name", "personId", "status"]);
+    expect(Object.keys(r.ergebnisse[0]).sort()).toEqual(["abweichung", "datum", "dienst", "direkt", "hinweis", "nahe", "name", "personId", "status", "wege"]);
     for (const k of r.ergebnisse[0].direkt) expect(Object.keys(k).sort()).toEqual(["name", "personId", "punkte", "ruheIstMin"]);
     for (const k of r.ergebnisse[0].nahe) expect(Object.keys(k).sort()).toEqual(["hinderung", "name", "personId", "punkte", "ruheIstMin", "spielraumMin"]);
   });
@@ -292,7 +292,7 @@ describe("A5 Mandantentrennung", () => {
   it("eine Person, die nur im anderen Raum existiert, ist „unbekannt“, ohne Namen und ohne Kandidaten", async () => {
     const r = await ausfall(T.lt, { ausfaelle: [{ personId: "zz", von: TAG }] });
     expect(r.http).toBe(200);
-    expect(r.ergebnisse[0]).toMatchObject({ personId: "zz", status: "unbekannt", name: null, dienst: null, direkt: [], nahe: [] });
+    expect(r.ergebnisse[0]).toMatchObject({ personId: "zz", status: "unbekannt", name: null, dienst: null, direkt: [], nahe: [], wege: [], abweichung: null });
     expect(r.text).not.toContain("Zeta");
   });
   it("der Rumpf trägt keinen Raum, keine Rolle, keine Person, keinen Betrieb, keine Gründe: jedes weitere Feld ist 400", async () => {

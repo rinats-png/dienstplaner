@@ -28,6 +28,8 @@ export const AUSFALL_TEXTE = Object.freeze({
   nicht_rechenbar: "Für diesen Tag konnte nichts berechnet werden.",
   ruhezeit: "Ruhezeit zu kurz", regel: "Eine Regel ist nicht erfüllt",
   fehlen: "es fehlen", minuten: "Min.",
+  wege: "Lösungswege", tausch: "Tausch", uebernimmt: "übernimmt", dann: "danach",
+  nichtLoesbar: "Ohne Regelabweichung ist keine Besetzung möglich.", betroffen: "Betroffen",
   eingabe: "Bitte Person und einen gültigen Tag wählen (höchstens 7 Tage).",
   zuViele: "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.",
   fehler: "Die Kandidaten konnten nicht berechnet werden. Bitte noch einmal versuchen.",
@@ -61,6 +63,28 @@ function Kandidaten({ titel, liste, nahe }) {
     </div>);
 }
 
+/** Lösungswege (Tauschketten) des Servers; jeder Schritt ist vom Rechenkern als zulässig bestätigt. Nur Text, nichts Klickbares. */
+function Wege({ liste }) {
+  const wege = liste.filter((w) => w && typeof w === "object" && Array.isArray(w.schritte) && w.schritte.length > 0);
+  if (!wege.length) return null;
+  const zeit = (d) => (d && text(d.beginn) && text(d.ende) ? ` ${text(d.beginn)}–${text(d.ende)}` : "");
+  return (
+    <div>
+      <h5>{AUSFALL_TEXTE.wege}</h5>
+      <ol>
+        {wege.map((w, i) => (
+          <li key={i}>{AUSFALL_TEXTE.tausch}: {w.schritte.map((st) => `${text(st && st.name)} ${AUSFALL_TEXTE.uebernimmt} ${text(st && st.uebernimmt && st.uebernimmt.kurz)}${zeit(st && st.uebernimmt)}`).join(`, ${AUSFALL_TEXTE.dann} `)}</li>))}
+      </ol>
+    </div>);
+}
+
+/** „Nicht lösbar ohne Regelabweichung“: nur die bekannte Ruheregel wird benannt, jede andere Kennung bleibt ungenannt. */
+function Abweichung({ a }) {
+  if (!a || typeof a !== "object" || a.aussage !== "nicht_loesbar_ohne_regelabweichung") return null;
+  const regel = a.regel === "ruhezeitGesetz" || a.regel === "ruhezeitBetrieb" ? AUSFALL_TEXTE.ruhezeit : null;
+  return <p role="status">{AUSFALL_TEXTE.nichtLoesbar}{regel ? ` ${AUSFALL_TEXTE.betroffen}: ${regel}${zahl(a.spielraumMin) !== null ? ` (${AUSFALL_TEXTE.fehlen} ${a.spielraumMin} ${AUSFALL_TEXTE.minuten})` : ""}.` : ""}</p>;
+}
+
 /** @param {{ rolle: string, ergebnis?: any }} props — `ergebnis` ist die Antwort des Servers */
 export function AusfallVorschlag({ rolle, ergebnis }) {
   if (!AUSFALL_ROLLEN.includes(rolle)) return null;
@@ -78,6 +102,8 @@ export function AusfallVorschlag({ rolle, ergebnis }) {
               <>
                 <Kandidaten titel={AUSFALL_TEXTE.direkt} liste={Array.isArray(x.direkt) ? x.direkt : []} />
                 <Kandidaten titel={AUSFALL_TEXTE.nahe} liste={Array.isArray(x.nahe) ? x.nahe : []} nahe />
+                <Wege liste={Array.isArray(x.wege) ? x.wege : []} />
+                <Abweichung a={x.abweichung} />
               </>
             ) : <p role="status">{AUSFALL_TEXTE[x.status] || AUSFALL_TEXTE.fehler}</p>}
           </section>);

@@ -124,3 +124,26 @@ describe("AusfallKarte und Einhängepunkt", () => {
     expect(sp).toContain('ruf("ausfallvorschlag", {');
   });
 });
+
+describe("AusfallVorschlag: Lösungswege und nicht lösbar", () => {
+  const mit = (x) => { const e = structuredClone(ANTWORT); Object.assign(e.ergebnisse[0], { direkt: [] }, x); return renderToStaticMarkup(h(AusfallVorschlag, { rolle: "leitung", ergebnis: e })); };
+  const schritt = (personId, name, kurz) => ({ personId, name, uebernimmt: { id: kurz, kurz, beginn: kurz === "F" ? "06:00" : "14:00", ende: kurz === "F" ? "14:00" : "22:00" }, ruheIstMin: null });
+  it("zeigt die Tauschkette in Worten, ohne Kennungen", () => {
+    const m = mit({ wege: [{ weg: "tauschkette", schritte: [schritt("a1", "Anna Tausch", "F"), schritt("b1", "Bert Spaet", "S")] }], abweichung: null });
+    expect(m).toContain(AUSFALL_TEXTE.wege);
+    expect(m).toContain("Anna Tausch übernimmt F 06:00–14:00, danach Bert Spaet übernimmt S 14:00–22:00");
+    expect(m).not.toMatch(/a1|b1/);
+  });
+  it("nicht lösbar: Satz mit Ruheregel und Minuten; unbekannte Regel und unbekannte Aussage bleiben stumm", () => {
+    const m = mit({ wege: [], abweichung: { aussage: "nicht_loesbar_ohne_regelabweichung", regel: "ruhezeitGesetz", spielraumMin: 180 } });
+    expect(m).toContain(AUSFALL_TEXTE.nichtLoesbar);
+    expect(m).toContain(`${AUSFALL_TEXTE.betroffen}: ${AUSFALL_TEXTE.ruhezeit} (es fehlen 180 Min.)`);
+    const fremd = mit({ abweichung: { aussage: "nicht_loesbar_ohne_regelabweichung", regel: "geheimeRegelKennung", spielraumMin: null } });
+    expect(fremd).toContain(AUSFALL_TEXTE.nichtLoesbar);
+    expect(fremd).not.toContain("geheimeRegelKennung");
+    expect(mit({ abweichung: { aussage: "etwas-anderes" } })).not.toContain(AUSFALL_TEXTE.nichtLoesbar);
+  });
+  it("ohne Wege und ohne Aussage (ältere Antwort) bleibt die Karte wie bisher", () => {
+    expect(mit({})).not.toContain(AUSFALL_TEXTE.wege);
+  });
+});
