@@ -26,6 +26,7 @@ import { KiSteuerung } from "./ki-steuerung.jsx";
 import { PlanerSteuerung } from "./planer-steuerung.jsx";
 import { UebersichtStil } from "../komponenten/uebersichten.jsx";
 import { KalenderUmstellung } from "../komponenten/kalender-umstellung.jsx";
+import { VertragsunterlagenKarte } from "./lohnfreigabe-freigaben.jsx";
 
 
 /* ==========================================================================
@@ -208,6 +209,8 @@ export function Einstellungen({ sitz, akt, gehZu }) {
       {/* W80 F6: Leitung ohne eigene Kalenderkarte — Hinweis zu alten Kalender-Links im Betrieb (Zahl kommt nur für die Leitung). */}
       {sitz.mandant && sitz.person && sitz.person.imSchichtdienst === false && serverRolle === "leitung" && (
         <Card><CardHead>Kalender-Links</CardHead><KalenderUmstellung /></Card>)}
+
+      {sitz.mandant && serverRolle === "leitung" && SP.angemeldet() && <VertragsunterlagenKarte />}
 
       {/* ------------------- Kalender und Weckzeiten ------------------- */}
       {sitz.mandant && sitz.person && sitz.person.imSchichtdienst !== false && (

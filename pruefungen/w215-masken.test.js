@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { VertragsdatenKarte, RegelregisterKarte } from "../src/ansichten/lohnfreigabe-freigaben.jsx";
+import { VertragsdatenKarte, VertragsunterlagenKarte, RegelregisterKarte } from "../src/ansichten/lohnfreigabe-freigaben.jsx";
 
 const lies = (p) => readFileSync(path.join(import.meta.dirname, "..", p), "utf8");
 const hist = [
@@ -64,6 +64,19 @@ describe("Nr. 65/66: Laufzeit", () => {
     expect(html).toContain("2027-01-14");
     expect(html).toContain("Termin erreicht");
     expect(html).toContain("Ungeprüfter Entwurf");
+  });
+});
+
+describe("Nr. 75: Vertragsunterlagen der Leitung", () => {
+  it("L6 ohne Daten oder ohne freigegebene Fassung keine Karte; Schaltflächen erst nach der Erklärung", () => {
+    expect(renderToStaticMarkup(h(VertragsunterlagenKarte, {}))).toBe("");
+    expect(renderToStaticMarkup(h(VertragsunterlagenKarte, { vorgabe: { freigegeben: null, historie: [] } }))).toBe("");
+    const freigegeben = { fassung: "P1", dokumente: [{ id: "agb", sha256: "ab12" }, { id: "avv", sha256: "cd34" }] };
+    const html = renderToStaticMarkup(h(VertragsunterlagenKarte, { vorgabe: { freigegeben, historie: [], hinweis: "Ungeprüfter Entwurf: Prüfstand." } }));
+    expect(html).toContain("Fassung P1");
+    expect(html).toContain("Ungeprüfter Entwurf");
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>(?:<[^>]+>)*AGB und AVV zustimmen/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>(?:<[^>]+>)*Vertrag kündigen/);
   });
 });
 
