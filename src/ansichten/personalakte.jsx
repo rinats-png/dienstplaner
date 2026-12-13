@@ -400,8 +400,8 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
             Vergangene Monate bleiben unverändert — die Zuordnung gilt erst ab dem Stichtag.</div>
           {p.zugehoerigkeit.length > 1 && <div style={{ fontSize: 12.5, color: C.dim, marginBottom: 14 }}>
             Verlauf: {p.zugehoerigkeit.map((z) => `${fKurz(z.ab)} ${(m.einheiten.find((x) => x.id === z.einheitId) || {}).name || "?"}`).join(" → ")}</div>}
-          {p.rolle === "leitung"
-            ? <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.45 }}>Den Austritt einer Organisationsleitung ändert nur, wer über dieser Rolle steht.</div>
+          {p.rolle === "leitung" && !["leitung", "kunde"].includes(sitz.rolle)
+            ? <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.45 }}>Den Austritt einer Organisationsleitung ändert nur eine Organisationsleitung.</div>
             : !p.austritt
             ? <Btn kind="danger" onClick={() => { const d = window.prompt("Austritt zum (JJJJ-MM-TT):", d0); if (d) akt.setzeAustritt(p.id, d); }}>Austritt eintragen</Btn>
             : <Btn onClick={() => akt.setzeAustritt(p.id, null)}>Austritt zurücknehmen</Btn>}

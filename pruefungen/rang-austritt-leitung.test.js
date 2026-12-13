@@ -1,5 +1,5 @@
-/* Austritt und Status einer Leitung (und die Anonymisierung einer noch nicht ausgetretenen) ändert nur, wer über der
-   Rolle steht — unabhängig von den Lohnschaltern und auf jedem Schreibweg: Voll-PUT, Teilweg, Übernahmen (Import),
+/* Austritt, Status und Anonymisierung einer Leitung ändert niemand mit niedrigerem Rang; die letzte aktive Leitung bleibt.
+   Mit den Lohnschaltern wie bisher nur, wer über der Rolle steht. Unabhängig davon auf jedem Schreibweg: Voll-PUT, Teilweg, Übernahmen (Import),
    Wiederherstellen. Der Einrichtungsassistent schreibt über den Voll-PUT. Erfundene Daten, Wegwerfablage. */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -90,46 +90,54 @@ afterAll(async () => {
 
 describe("Regel", () => {
   const alt = PERSONEN();
-  const ok = (neu, v, a = alt) => pruefeRollenwechsel(a, neu, v, { heute: "2026-11-05" }).ok;
-  it("Leitung: eigene und fremde Leitung gesperrt, für jede Rolle unterhalb des Betreibers", () => {
-    for (const v of ["leitung", "planer", "subplaner", "mitarbeiter"])
+  const ok = (neu, v, a = alt, opt) => pruefeRollenwechsel(a, neu, v, opt).ok;
+  it("Leitung: niedrigere Rollen gesperrt; Leitung und Betreiber dürfen", () => {
+    for (const v of ["planer", "subplaner", "mitarbeiter", "betriebsrat"])
       for (const id of ["l1", "l2"]) for (const f of AENDERUNGEN) expect(ok(mit(alt, id, f), v), `${v} ${id} ${JSON.stringify(f)}`).toBe(false);
-    for (const f of AENDERUNGEN) expect(ok(mit(alt, "l2", f), "betreiber")).toBe(true);
-  });
-  it("Rücknahme von Austritt und Deaktivierung ist ebenso gesperrt", () => {
+    for (const v of ["leitung", "betreiber"]) for (const f of AENDERUNGEN) expect(ok(mit(alt, "l2", f), v)).toBe(true);
     const weg = mit(alt, "l2", { austritt: "2026-10-01", status: "inaktiv" });
     expect(ok(mit(weg, "l2", { austritt: null }), "planer", weg)).toBe(false);
-    expect(ok(mit(weg, "l2", { status: "aktiv" }), "leitung", weg)).toBe(false);
+    expect(ok(mit(weg, "l2", { status: "aktiv" }), "planer", weg)).toBe(false);
   });
-  it("Anonymisieren nach vergangenem Austritt (Löschlauf) bleibt möglich", () => {
-    const weg = mit(alt, "l2", { austritt: "2026-10-01" });
-    expect(ok(mit(weg, "l2", { anonym: true }), "leitung", weg)).toBe(true);
+  it("mit Lohnschalter wie bisher: Austritt und Anonymisierung nur von oben", () => {
+    const an = { rangStatus: true };
+    for (const f of [{ austritt: "2026-12-31" }, { anonym: true }]) {
+      expect(ok(mit(alt, "l2", f), "leitung", alt, an)).toBe(false);
+      expect(ok(mit(alt, "l2", f), "betreiber", alt, an)).toBe(true);
+    }
   });
   it("gleichwertige Schreibweisen und andere Felder sind keine Änderung; andere Rollen wie bisher", () => {
-    const { status, austritt, ...ohne } = alt[1]; // eslint-disable-line no-unused-vars
-    expect(ok([alt[0], ohne, alt[2], alt[3]], "leitung")).toBe(true);
-    expect(ok(mit(alt, "l2", { austritt: "", telefon: "0" }), "leitung")).toBe(true);
-    expect(ok(mit(alt, "p1", { austritt: "2026-12-31" }), "leitung")).toBe(true);
+    const { status, austritt, ...ohne } = alt[1];
+    expect(ok([alt[0], ohne, alt[2], alt[3]], "planer")).toBe(true);
+    expect(ok(mit(alt, "l2", { austritt: "", telefon: "0" }), "planer")).toBe(true);
     expect(ok(mit(alt, "p1", { status: "inaktiv" }), "planer")).toBe(true);
   });
 });
 
 describe("Schreibwege", () => {
-  it("Voll-PUT: Leitung und Planung abgewiesen, nichts geändert; Speichern ohne Änderung an der Leitung geht", async () => {
+  it("Voll-PUT: Planung abgewiesen; zweite Leitung darf; letzte aktive Leitung abgewiesen", async () => {
     const { raum, token } = await neuerRaum();
-    for (const [wer, id] of [["l1", "l2"], ["l1", "l1"], ["p1", "l1"]]) for (const f of AENDERUNGEN.slice(0, 3)) {
-      const r = await voll(token[wer], await lesen(token[wer]), (l) => mit(l, id, f));
-      expect(r.status, `${wer} ${id} ${JSON.stringify(f)} ${JSON.stringify(r).slice(0, 200)}`).toBe(403);
+    for (const f of AENDERUNGEN.slice(0, 3)) {
+      const r = await voll(token.p1, await lesen(token.p1), (l) => mit(l, "l1", f));
+      expect(r.status, `${JSON.stringify(f)} ${JSON.stringify(r).slice(0, 200)}`).toBe(403);
     }
-    for (const id of ["l1", "l2"]) expect(await personIn(raum, id)).toMatchObject({ austritt: null, status: "aktiv" });
+    expect(await personIn(raum, "l1")).toMatchObject({ austritt: null, status: "aktiv" });
     /* Form des Einrichtungsassistenten: alle Personen mit neuer Zugehörigkeit zurückgeschrieben. */
-    const r = await voll(token.l1, await lesen(token.l1), (l) => l.map((p) => ({ ...p, zugehoerigkeit: [{ ab: "2019-01-01", einheitId: "e1" }] })));
-    expect(r.status, JSON.stringify(r).slice(0, 300)).toBe(200);
+    const r0 = await voll(token.p1, await lesen(token.p1), (l) => l.map((p) => (p.rolle === "leitung" ? p : { ...p, zugehoerigkeit: [{ ab: "2019-01-01", einheitId: "e1" }] })));
+    expect(r0.status, JSON.stringify(r0).slice(0, 300)).toBe(200);
+    const r1 = await voll(token.l1, await lesen(token.l1), (l) => mit(l, "l2", { austritt: "2026-12-31" }));
+    expect(r1.status, JSON.stringify(r1).slice(0, 300)).toBe(200);
+    expect((await personIn(raum, "l2")).austritt).toBe("2026-12-31");
+    for (const f of [{ austritt: "2026-12-31" }, { status: "inaktiv" }]) {
+      const r = await voll(token.l1, await lesen(token.l1), (l) => mit(l, "l1", f));
+      expect([r.status, r.code], JSON.stringify(f)).toEqual([422, "LETZTE_LEITUNG"]);
+    }
+    expect(await personIn(raum, "l1")).toMatchObject({ austritt: null, status: "aktiv" });
   });
 
   it("Teilweg: Kernfeld Personen ebenso abgewiesen", async () => {
     const { raum, token } = await neuerRaum();
-    for (const wer of ["l1", "p1"]) for (const f of AENDERUNGEN.slice(0, 3)) {
+    for (const wer of ["p1"]) for (const f of AENDERUNGEN.slice(0, 3)) {
       const g = await lesen(token[wer]);
       const r = await anfrage("bestand/teile", { methode: "POST", token: token[wer], rumpf: { format: 1, epoche: g.teile.epoche, durch: "Pruefung",
         kern: { personen: { basis: g.teile.versionen["kern:personen"], wert: mit(kopie(g.bestand.mandanten[0].personen), "l2", f) } }, zellen: [] } });
@@ -143,21 +151,25 @@ describe("Schreibwege", () => {
     for (const f of AENDERUNGEN.slice(0, 3)) {
       const neu = kopie(g);
       neu.mandanten[0].personen = mit(neu.mandanten[0].personen, "l2", f);
-      const r = zusammenfuehren(g, neu, { rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m1" }, { fachpruefung: "aussen" });
-      expect(r && r.verweigert, JSON.stringify(f)).toMatch(/nur, wer über dieser Rolle steht/);
+      const r = zusammenfuehren(g, neu, { rolle: "planer", person: "p1", betrieb: 0, mandantId: "m1" }, { fachpruefung: "aussen" });
+      expect(r && r.verweigert, JSON.stringify(f)).toMatch(/nur eine Leitung oder eine höhere Rolle/);
     }
   });
 
-  it("Wiederherstellen: ein Stand mit anderem Austritt einer Leitung wird nicht zurückgespielt", async () => {
+  it("Wiederherstellen: nur die Leitung darf es; mit Lohnschalter bleibt ein abweichender Austritt einer Leitung gesperrt", async () => {
     const { raum, token } = await neuerRaum();
     const s = await anfrage("sicherung", { methode: "POST", token: token.l1 });
     expect(s.status, JSON.stringify(s).slice(0, 200)).toBe(200);
     const b = (await B.bestandLesenStreng(laden(), raum)).bestand;
     b.mandanten[0].personen = mit(b.mandanten[0].personen, "l2", { austritt: "2026-10-01" });
     await B.bestandSchreiben(laden(), raum, b, { durch: "Pruefung" });
-    const g = await lesen(token.l1);
-    const r = await anfrage("wiederherstellen", { methode: "POST", token: token.l1, rumpf: { marke: s.marke, etag: g.etag } });
-    expect(r.status, JSON.stringify(r).slice(0, 300)).toBe(403);
+    const zurueck = async (wer) => anfrage("wiederherstellen", { methode: "POST", token: token[wer], rumpf: { marke: s.marke, etag: (await lesen(token.l1)).etag } });
+    expect((await zurueck("p1")).status).toBe(403);
+    process.env.CENTRIC_LOHN_ZWEITE_FREIGABE = "true";
+    try {
+      const r = await zurueck("l1");
+      expect(r.status, JSON.stringify(r).slice(0, 300)).toBe(403);
+    } finally { delete process.env.CENTRIC_LOHN_ZWEITE_FREIGABE; }
     expect((await personIn(raum, "l2")).austritt).toBe("2026-10-01");
   });
 });

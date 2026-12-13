@@ -28,8 +28,6 @@
    Server durch.
    ========================================================================== */
 
-import { betriebstag } from "./betriebszeit.mjs";
-
 /* Von oben nach unten. Der Rang entscheidet, nichts sonst. */
 export const RANG = {
   betreiber: 100,
@@ -90,18 +88,15 @@ export function darfVergeben(vergeber, ziel, bisher) {
 const tag = (w) => (w === undefined || w === null || w === "" ? null : w);
 const statusWert = (w) => tag(w) ?? "aktiv";
 
-/* Grund der Absage, wenn die Änderung an einer gleich- oder höherrangigen Person nicht zulässig ist, sonst null.
-   Leitung: unabhängig von Schaltern. Die Anonymisierung nach einem vergangenen Austritt (Löschlauf) bleibt möglich. */
-function rangGrund(vorher, neu, alleRollen, heute) {
-  const leitung = vorher.rolle === "leitung";
-  if (!leitung && !alleRollen) return null;
-  const ausgetreten = !!tag(vorher.austritt) && String(vorher.austritt) < heute;
-  const austritt = tag(neu.austritt) !== tag(vorher.austritt);
-  const anonym = !!neu.anonym !== !!vorher.anonym && (alleRollen || !ausgetreten);
-  if (austritt || anonym)
+/* Grund der Absage für Austritt, Status und Anonymisierung einer bestehenden Person, sonst null. */
+function rangGrund(vorher, neu, vergeber, nurVonOben) {
+  const leitungVonUnten = vorher.rolle === "leitung" && !((RANG[vergeber] || 0) >= RANG.leitung);
+  if (!leitungVonUnten && !nurVonOben) return null;
+  const austrittOderAnonym = tag(neu.austritt) !== tag(vorher.austritt) || !!neu.anonym !== !!vorher.anonym;
+  if (nurVonOben && austrittOderAnonym)
     return `Austritt und Anonymisierung von ${rolleText(vorher.rolle)} ändert nur, wer über dieser Rolle steht.`;
-  if (leitung && statusWert(neu.status) !== statusWert(vorher.status))
-    return `Den Status von ${rolleText(vorher.rolle)} ändert nur, wer über dieser Rolle steht.`;
+  if (leitungVonUnten && (austrittOderAnonym || statusWert(neu.status) !== statusWert(vorher.status)))
+    return `Austritt und Status von ${rolleText(vorher.rolle)} ändert nur eine Leitung oder eine höhere Rolle.`;
   return null;
 }
 
@@ -113,32 +108,30 @@ function rangGrund(vorher, neu, alleRollen, heute) {
  * einer neuen Person mit einer Rolle, die der Anlegende nicht vergeben
  * dürfte.
  *
- * Austritt und Status einer Leitung zählen immer wie eine Rollenänderung; ebenso die Anonymisierung einer noch nicht
- * ausgetretenen Leitung.
+ * Austritt, Status und Anonymisierung einer Leitung ändert immer nur, wer mindestens ihren Rang hat.
  *
  * `opt.rangStatus` (W10 M-15, nur mit den Lohnschaltern; der Aufrufer liest den Schalter, diese Datei läuft auch im
- * Browser): Austritt und Anonymisierung zählen dann für jede Rolle wie eine Rollenänderung.
+ * Browser): Austritt und Anonymisierung zählen dann für jede Rolle wie eine Rollenänderung (nur wer darüber steht).
  *
  * @param {any} alt
  * @param {any} neu
  * @param {string} vergeber
- * @param {{rangStatus?: boolean, heute?: string}} [opt]
+ * @param {{rangStatus?: boolean}} [opt]
  * @returns {{ok: boolean, grund: (string|null), person: (string|null)}}
  */
 export function pruefeRollenwechsel(alt, neu, vergeber, opt = {}) {
   const alteRollen = new Map((Array.isArray(alt) ? alt : [])
     .filter(Boolean).map((p) => [p.id, p.rolle]));
   const altePersonen = new Map((Array.isArray(alt) ? alt : []).filter(Boolean).map((p) => [p.id, p]));
-  const heute = opt.heute || betriebstag();
   const erlaubtFuerStatus = vergebbareRollen(vergeber);
 
   for (const p of (Array.isArray(neu) ? neu : []).filter(Boolean)) {
     const bisher = alteRollen.get(p.id);
-    /* Austritt, Status und Anonymisierung einer Person mit gleichem oder höherem Rang (auch der eigenen) ändert nur,
-       wer über ihr steht. */
+    /* Mit den Lohnschaltern (W10 M-15): Austritt und Anonymisierung einer Person mit gleichem oder höherem Rang (auch der
+       eigenen) ändert nur, wer über ihr steht. Immer: an einer Leitung ändert niemand mit niedrigerem Rang etwas daran. */
     const vorher = altePersonen.get(p.id);
-    if (vorher && !erlaubtFuerStatus.includes(vorher.rolle)) {
-      const grund = rangGrund(vorher, p, opt.rangStatus === true, heute);
+    if (vorher) {
+      const grund = rangGrund(vorher, p, vergeber, opt.rangStatus === true && !erlaubtFuerStatus.includes(vorher.rolle));
       if (grund) return { ok: false, grund, person: p.id };
     }
     /* Unverändert? Dann gibt es nichts zu prüfen — sonst könnte niemand

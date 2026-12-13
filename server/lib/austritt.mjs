@@ -72,6 +72,22 @@ export function letzteLeitungFehler(altB, neuB) {
     if (!nachfolge) return { code: LETZTE_LEITUNG,
       grund: "Für die letzte Organisationsleitung kann kein Austritt eingetragen werden. Erst eine Nachfolge bestimmen." };
   }
+  return letzteAktiveLeitungFehler(altB, neuB);
+}
+
+/* Ebenso Status und Anonymisierung: Die letzte aktive Leitung lässt sich nicht stilllegen. Nur, wenn es vorher eine gab. */
+const aktiveLeitung = (p) => p.rolle === "leitung" && (p.status === undefined || p.status === null || p.status === "aktiv")
+  && !p.anonym && leer(p.austritt);
+function letzteAktiveLeitungFehler(altB, neuB) {
+  const alt = new Map(betriebe(altB).map((m) => [m.id, m]));
+  for (const m of betriebe(neuB)) {
+    const vorher = personen(alt.get(m.id)).filter(aktiveLeitung);
+    if (!vorher.length || personen(m).some(aktiveLeitung)) continue;
+    const jetzt = new Map(personen(m).map((p) => [String(p.id), p]));
+    if (vorher.some((v) => { const p = jetzt.get(String(v.id)); return p && leer(p.austritt); }))
+      return { code: LETZTE_LEITUNG,
+        grund: "Die letzte aktive Organisationsleitung lässt sich nicht stilllegen. Erst eine Nachfolge bestimmen." };
+  }
   return null;
 }
 
