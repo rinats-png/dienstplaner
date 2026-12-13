@@ -316,7 +316,10 @@ async function bytesMerkenH(raum, mit) {
   } catch { return null; }
 }
 
-async function rumpfLesen(req) {
+/* Ein Stempel ist wenige hundert Bytes groß; wartende Stempel sollen nicht mehr festhalten. */
+const STEMPEL_RUMPF_MAX = 8 * 1024;
+
+async function rumpfLesen(req, behalten = RUMPF_MAX) {
   const laenge = Number(req.headers.get("content-length") || 0);
   if (laenge > RUMPF_MAX)
     return { ok: false, antwort: antwort({ fehler: "Anfrage zu groß.",
@@ -332,6 +335,7 @@ async function rumpfLesen(req) {
       return { ok: false, antwort: antwort({ fehler: "Der Rumpf muss ein JSON-Objekt sein." }, 400) };
     /* WP-19.5 (Review #502 H1): Tiefendeckel vor jeder rekursiven Funktion (gleich, JSON.stringify, Schreibwege). */
     if (zuTief(daten)) return { ok: false, antwort: antwort(zuTiefRumpf(), 400) };
+    if (text.length > behalten) return { ok: false, antwort: antwort({ fehler: "Anfrage zu groß." }, 413) };
     return { ok: true, daten };
   } catch {
     return { ok: false, antwort: antwort({ fehler: "Der Rumpf ist kein gültiges JSON." }, 400) };
@@ -601,7 +605,7 @@ async function behandeln(req, context, ctx) {
   /* Der Rumpf wird genau einmal gelesen, begrenzt und geprüft. */
   let rumpf = {};
   if (req.method !== "GET" && req.method !== "HEAD") {
-    const gelesen = await rumpfLesen(req);
+    const gelesen = await rumpfLesen(req, pfad === "stempeln" ? STEMPEL_RUMPF_MAX : RUMPF_MAX);
     if (!gelesen.ok) return gelesen.antwort;
     rumpf = gelesen.daten;
   }
@@ -3528,8 +3532,9 @@ async function behandeln(req, context, ctx) {
       let segWeg = !!segMonate;
       let rueckfall = false;
       /* Ein Versuch am gelesenen Stand `mit`: prüfen, Eintrag bauen, über `schreiben(m, mNeu)` ablegen. NOCHMAL = nicht
-         gespeichert, aus dem frischen Stand wiederholen. */
-      const stempelEinmal = async (mit, schreiben, versuch) => {
+         gespeichert, aus dem frischen Stand wiederholen. `spur`: wohin die Protokollzeilen des Versuchs gehen (gemeinsamer
+         Lauf: erst nach gelungenem Schreiben). */
+      const stempelEinmal = async (mit, schreiben, versuch, spur = protokoll) => {
           const bestand = mit.bestand;
           groesseMerken(s.bestand, bestand);
           /* W225: derselbe Betrieb wie überall (eigenerMandant, Kennung zuerst) — vorher fiel eine ungültige Stelle still
@@ -3551,7 +3556,7 @@ async function behandeln(req, context, ctx) {
           /* Dieselbe Kennung für eine andere Art ist kein Wiederholen, sondern ein
              Widerspruch (Review L2) — nichts speichern, klar absagen. */
           if (schon && schon.art !== art) {
-            await protokoll("schreiben", kSt, "abgewiesen", `stempeln ${art}: Kennung schon für ${schon.art} vergeben`, wer);
+            await spur("schreiben", kSt, "abgewiesen", `stempeln ${art}: Kennung schon für ${schon.art} vergeben`, wer);
             return antwort({ fehler: "Diese Stempelkennung gehört zu einem anderen Stempelereignis.",
               code: "STEMPEL_EREIGNIS_WIDERSPRUCH" }, 422);
           }
@@ -3582,7 +3587,7 @@ async function behandeln(req, context, ctx) {
              frischen Stand, unter der Sperre. */
           const ziel = stempelZiel(m, person, art, jetzt, geraeteDatum);
           if (ziel.status) {
-            await protokoll("schreiben", kSt, "abgewiesen",
+            await spur("schreiben", kSt, "abgewiesen",
               `stempeln ${art}: ${ziel.code}`, { ...wer, tag: geraeteDatum });
             return antwort({ fehler: ziel.grund, code: ziel.code, datum: ziel.datum || null }, ziel.status);
           }
@@ -3610,7 +3615,7 @@ async function behandeln(req, context, ctx) {
               const ergV = await stempelSchreiben(vermerkt);
               if (!ergV.ok) return NOCHMAL;                             // aus dem frischen Stand noch einmal
             }
-            await protokoll("schreiben", kSt, "abgewiesen",
+            await spur("schreiben", kSt, "abgewiesen",
               `stempeln ${art}: Monat abgeschlossen ${sperreM.monat}${stEreignis.offline ? " · offline" : ""}`, wer);
             return antwort({ fehler: sperreM.grund, code: MONAT_ABGESCHLOSSEN, datum: String(datum), monat: sperreM.monat,
               /* Nach bestätigtem Lohnexport gibt es kein Wiederöffnen mehr (WP-16, Nachtrag dritter Review N-a). */
@@ -3645,7 +3650,7 @@ async function behandeln(req, context, ctx) {
           if (paar2 || art === "ende") {
             const zm = schreibwegPruefen(alt, String(datum));
             if ("code" in zm) {
-              await protokoll("schreiben", kSt, "abgewiesen", `stempeln ${art}: ${zm.code}`, { ...wer, tag: datum });
+              await spur("schreiben", kSt, "abgewiesen", `stempeln ${art}: ${zm.code}`, { ...wer, tag: datum });
               return antwort({ fehler: zm.grund, code: zm.code, datum: String(datum) }, 409);
             }
           }
@@ -3715,12 +3720,12 @@ async function behandeln(req, context, ctx) {
             const erg2 = await stempelSchreiben(mandant2);
             if (erg2.ok) return { ergSt: erg2, urteil, neu: neu2, zeit, erfassung: erf2, hinweise: hinweise2, abschnitt: 2 };
             if (versuch < STEMPEL_WIEDERHOLUNGEN && !rueckfall)
-              await protokoll("schreiben", kSt, "wiederholt",
+              await spur("schreiben", kSt, "wiederholt",
                 `stempeln ${art} · Versuch ${versuch + 1} von ${STEMPEL_WIEDERHOLUNGEN + 1}`, { ...wer, tag: datum });
             return NOCHMAL;
           }
           if ((art === "start" && (alt.start || alt.ende)) || (art === "ende" && alt.ende)) {
-            await protokoll("schreiben", kSt, "abgewiesen", `stempeln ${art}: schon gestempelt`, { ...wer, tag: datum });
+            await spur("schreiben", kSt, "abgewiesen", `stempeln ${art}: schon gestempelt`, { ...wer, tag: datum });
             return antwort({ fehler: art === "start" && alt.start ? "Für diesen Tag ist schon eingestempelt."
               : art === "start" ? "Für diesen Tag ist schon ausgestempelt — den Beginn trägt die Leitung nach."
               : "Für diesen Tag ist schon ausgestempelt.",
@@ -3777,7 +3782,7 @@ async function behandeln(req, context, ctx) {
             begrenzt: jetzt.getTime() !== jetzt0.getTime(), plaus: plausErg,
             geraet: zeitPlausibilitaetAn() ? geraeteZeiten(rumpf) : null });
           if (!zmF.ok) {
-            await protokoll("schreiben", kSt, "abgewiesen", `stempeln ${art}: ${zmF.code}`, { ...wer, tag: datum });
+            await spur("schreiben", kSt, "abgewiesen", `stempeln ${art}: ${zmF.code}`, { ...wer, tag: datum });
             return antwort({ fehler: zmF.grund, code: zmF.code, datum: String(datum) }, 409);
           }
           Object.assign(neu, zmF.felder);
@@ -3908,7 +3913,7 @@ async function behandeln(req, context, ctx) {
           /* Jeder gescheiterte Versuch steht im Protokoll — „wiederholt",
              solange noch einer folgt; erst der letzte ist ein Konflikt. Ein Rückfall auf den vollen Weg ist kein Versuch. */
           if (versuch < STEMPEL_WIEDERHOLUNGEN && !rueckfall)
-            await protokoll("schreiben", kSt, "wiederholt",
+            await spur("schreiben", kSt, "wiederholt",
               `stempeln ${art} · Versuch ${versuch + 1} von ${STEMPEL_WIEDERHOLUNGEN + 1}`, { ...wer, tag: datum });
           return NOCHMAL;
       };
@@ -3962,50 +3967,70 @@ async function behandeln(req, context, ctx) {
          Stempel läuft durch dieselbe Prüfung wie allein; gespeichert ist erst, wenn der gemeinsame Schreibvorgang
          gelungen ist. Bei laufender Korrekturrevision (Mitwirkende je Person), Konflikt oder Zweifel: jeder für sich. */
       const gemeinsam = async (auftraege) => {
+        const jeder = () => auftraege.map(() => EINZELN);
+        let schreibt = false;
+        try {
         await lesenAnmelden(ctx, req, store, s, true);
-        return unterRaumsperre(s.bestand, async () => {
-          const jeder = () => auftraege.map(() => EINZELN);
+        return await unterRaumsperre(s.bestand, async () => {
           let teilSt = segMonate ? await bestandLesenAuswahlStreng(store, s.bestand, stempelAuswahl(s, segMonate)) : null;
           if (teilSt && teilSt.bestand.mandanten.some(hatLaufendeKorrektur)) teilSt = null;
           const mit = teilSt || await bestandLesenStreng(store, s.bestand);
           if (!mit || mit.bestand.mandanten.some(hatLaufendeKorrektur)) return jeder();
-          const gemerkt = { bestand: mit.bestand, stand: mit.stand };
+          /* `durch`: wie nacheinander der Name hinter dem letzten geschriebenen Stempel (Standvermerk, Konfliktmeldung). */
+          const gemerkt = { bestand: mit.bestand, stand: mit.stand, durch: "" };
           /* Der gemeinsame Stand nach dem Schreiben; bis dahin noch offen. */
           const erg = { ok: true, stand: mit.stand };
+          let wer_ = "";
           const vormerken = async (m, mNeu) => {
+            gemerkt.durch = wer_;
             gemerkt.bestand = { ...gemerkt.bestand, mandanten: gemerkt.bestand.mandanten.map((x) => (x === m ? mNeu : x)) };
             return erg;
           };
-          const ergebnisse = [];
+          /* Protokollzeilen (Absagen) erst, wenn feststeht, dass dieser Lauf gilt — sonst stünden sie doppelt. */
+          const ergebnisse = [], zeilen = [];
+          const spur = async (...z) => { zeilen.push(z); };
+          const nachtragen = async () => { for (const z of zeilen) await protokoll(...z); return ergebnisse; };
           for (const auftrag of auftraege) {
             /* Je Stempel wird die Stempeltafel kopiert; dazwischen kommen andere Anfragen dran. */
             await new Promise((weiterRechnen) => setImmediate(weiterRechnen));
-            try { ergebnisse.push({ wert: await auftrag(gemerkt, vormerken) }); }
+            wer_ = auftrag.durch;
+            try { ergebnisse.push({ wert: await auftrag.lauf(gemerkt, vormerken, spur) }); }
             catch (e) { ergebnisse.push({ fehler: e }); }
           }
-          if (gemerkt.bestand === mit.bestand) return ergebnisse;
+          if (gemerkt.bestand === mit.bestand) return nachtragen();
+          schreibt = true;
           let geschrieben = null;
           if (teilSt) {
             const alt = stempelBetrieb(mit.bestand, s), neuM = stempelBetrieb(gemerkt.bestand, s);
             const teile = stempelTeile(mit.bestand, alt, neuM, segMonate);
             if (teile) geschrieben = await teileSchreiben(store, s.bestand, teile,
-              { erwarteterStand: mit.stand, erwarteteEpoche: teilSt.epoche, durch: "Stempeluhr" });
+              { erwarteterStand: mit.stand, erwarteteEpoche: teilSt.epoche, durch: gemerkt.durch });
           } else {
             geschrieben = await bestandSchreiben(store, s.bestand, gemerkt.bestand,
-              { erwarteterStand: mit.stand, durch: "Stempeluhr" });
+              { erwarteterStand: mit.stand, durch: gemerkt.durch });
           }
           if (!geschrieben || !geschrieben.ok) return jeder();
           erg.stand = geschrieben.stand;
           for (const r of ergebnisse) if (r.wert && r.wert.wiederholt) r.wert.stand = geschrieben.stand;
-          return ergebnisse;
+          return nachtragen();
         });
+        } catch (e) {
+          /* Ein Fehler des gemeinsamen Laufs trifft nicht alle: Vor dem Schreiben ist sicher nichts gespeichert, jeder geht
+             seinen eigenen Weg (auch bei LESEN_BELEGT des Führenden). Ab dem Schreiben nur, wer eine Ereigniskennung trägt
+             — sie schließt einen zweiten Stempel aus. Die Raumsperre nicht noch einmal je Stempel abwarten. */
+          const code = /** @type {any} */ (e).code;
+          if (code === SPERRE_ZEITGRENZE || code === SPERRE_GESTOPPT) throw e;
+          console.error(`Stempeln gemeinsam (${s.bestand}), jeder einzeln: ${String(/** @type {any} */ (e).message || e).slice(0, 200)}`);
+          return schreibt ? auftraege.map((x) => (x.kennung ? EINZELN : { fehler: e })) : jeder();
+        }
       };
 
       /* Der Anteil der Sitzungsprüfung wird vor dem Warten frei; den vollen belegt, wer den Bestand liest. */
       if (ctx.lesen) { ctx.lesen.frei(); ctx.lesen = null; }
       kernGelesen = undefined;
       const ergebnis = await stempelBuendeln(JSON.stringify([s.bestand, s.mandantId ?? s.betrieb ?? null, segMonate]),
-        (mit, schreiben) => stempelEinmal(mit, schreiben, 0), { einzeln, gemeinsam });
+        { durch: s.name || "Stempeluhr", kennung: !!stEreignis.id,
+          lauf: (mit, schreiben, spur) => stempelEinmal(mit, schreiben, 0, spur) }, { einzeln, gemeinsam });
       if (ergebnis instanceof Response) return ergebnis;
 
       if (ergebnis.wiederholt) {

@@ -21,6 +21,8 @@ import { SPERRE_ZEITGRENZE, SPERRE_ZEITGRENZE_MS } from "./raumsperre.mjs";
 
 /** Höchstzahl der Stempel in einem Schreibvorgang. */
 export const BUENDEL_MAX = 100;
+/** Höchstzahl der Wartenden je Tor; wer darüber hinaus kommt, bekommt sofort die Absage der Raumsperre. */
+export const WARTEND_MAX = 200;
 
 /** Antwort eines gemeinsamen Laufs: Dieser Stempel muss seinen eigenen Weg gehen. Nichts von ihm ist gespeichert. */
 export const EINZELN = Symbol("stempel-einzeln");
@@ -41,16 +43,18 @@ function weiter(schluessel) {
  * @template A, R
  * @param {string} schluessel
  * @param {A} auftrag  was der Führende für diesen Stempel braucht
- * @param {{ einzeln: () => Promise<R>, gemeinsam: (auftraege: A[]) => Promise<any[]>, zeitgrenzeMs?: number }} wege
+ * @param {{ einzeln: () => Promise<R>, gemeinsam: (auftraege: A[]) => Promise<any[]>, zeitgrenzeMs?: number, wartendMax?: number }} wege
  *   gemeinsam liefert je Auftrag { wert } oder { fehler } oder EINZELN, in derselben Reihenfolge
  * @returns {Promise<R>}
  */
-export async function stempelBuendeln(schluessel, auftrag, { einzeln, gemeinsam, zeitgrenzeMs = SPERRE_ZEITGRENZE_MS }) {
+export async function stempelBuendeln(schluessel, auftrag, { einzeln, gemeinsam, zeitgrenzeMs = SPERRE_ZEITGRENZE_MS, wartendMax = WARTEND_MAX }) {
   const tor = tore.get(schluessel);
   if (!tor) {
     tore.set(schluessel, { wartend: [] });
     try { return await einzeln(); } finally { weiter(schluessel); }
   }
+  if (tor.wartend.length >= wartendMax)
+    throw Object.assign(new Error("Stempel: Warteschlange am Tor voll"), { code: SPERRE_ZEITGRENZE });
   const zug = await new Promise((ok, nein) => {
     const eintrag = { auftrag, ok, nein, uhr: /** @type {any} */ (null) };
     /* Wie an der Raumsperre: Wer zu lange wartet, bekommt eine klare Absage — gespeichert ist dann nichts. */
