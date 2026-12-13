@@ -810,7 +810,9 @@ export function urlaubsfristen(m, p, stichtag, bisJahr) {
   const bis = Math.max(e.ab, Number(String(stichtag).slice(0, 4)), Number(bisJahr) || 0);
   return memo(m, `urlf|${p.id}|${stichtag}|${bis}`, () => {
     const ansprueche = {}, arbeitstage = {}, verbrauch = [], krankImUrlaub = [];
-    for (let j = e.ab; j <= bis; j++) {
+    /* Liegt das Bezugsjahr des bisherigen Urlaubsübertrags vor dem ersten Fristenjahr, schreibt die Rechnung ihn mit den Jahren dazwischen fort. */
+    const von = Number.isInteger(e.altbestandJahr) && e.altbestandJahr < e.ab ? e.altbestandJahr : e.ab;
+    for (let j = von; j <= bis; j++) {
       ansprueche[j] = anspruchImJahr(p, j);
       const vs = anspruchVorschlag(m, p, j);
       arbeitstage[j] = vs && !vs.wechsel ? vs.tage : null;

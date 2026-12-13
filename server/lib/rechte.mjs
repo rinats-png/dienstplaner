@@ -27,6 +27,7 @@ import { arbeitszeitverteilungWertFehler, AZV_UNGUELTIG_CODE } from "./arbeitsze
 import { vorlaeufigAufgaben } from "./plan-vorlaeufig.mjs";
 import { urlaubshinweiseSchuetzen, resturlaubEinstellungZusammen } from "./resturlaub-hinweise.mjs";
 import { urlaubskontenAusGespeichert } from "./urlaubskonto.mjs";
+import { urlaubskontenBereinigen } from "./urlaubsfristen.mjs";
 import { betriebstag as betriebstagHeute } from "./betriebszeit.mjs";
 import { mitteilungenVorfiltern, mitteilungenErzeugen, NOTRUF_ARTEN as NOTRUF_NAMEN, TITEL_MAX,
   TEXT_MAX as MITTEILUNG_TEXT_MAX } from "./mitteilungen.mjs";
@@ -2525,6 +2526,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
     geschickt = urlaubshinweiseSchuetzen(ort.betrieb, geschickt, betriebstagHeute(), { voll: umfang === SCHREIBEN_VOLL }); /* Review W13 M-1, L-1, L-2 */
     /* Urlaubskonten und Urlaubsfristen: nur über POST /api/urlaubskonto — hier immer aus dem gespeicherten Stand. */
     geschickt = urlaubskontenAusGespeichert(ort.betrieb, geschickt);
+    /* Anonymisiert (Speichern mit `anonym`): das Urlaubskonto der Person entfällt mit (Gesundheitsangaben eingeschlossen). */
+    geschickt = urlaubskontenBereinigen(geschickt);
 
     /* Planung und Leitung: verborgene Felder aus dem gespeicherten Stand. */
     if (umfang === SCHREIBEN_VOLL) {
@@ -2858,6 +2861,13 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
           /* Monatsabschluss und eingefrorenes Ist (Lohnexport-Marke, WP-16/16c) entstehen nur auf dem Server (POST /api/monatsabschluss):
              eine erfundene Exportmarke dürfte sonst eine Korrekturrevision auf erfundener Grundlage freischalten (wie funktionen/daten.mjs, Raum anlegen). */
           delete neuerBetrieb.monatsabschluss;
+          /* Urlaubskonten und Urlaubsfristen entstehen nur über POST /api/urlaubskonto (urlaubskonto.mjs). */
+          delete neuerBetrieb.urlaubskonten;
+          if (neuerBetrieb.einstellungen && typeof neuerBetrieb.einstellungen === "object" && "urlaubsfristen" in neuerBetrieb.einstellungen) {
+            const ohneU = { ...neuerBetrieb.einstellungen };
+            delete ohneU.urlaubsfristen;
+            neuerBetrieb.einstellungen = ohneU;
+          }
           delete neuerBetrieb.istEingefroren;
           /* Lohnarten (W14 I-4 zu W9-Lohn 2/3): mit Verlauf und Mehrarbeitswahl nur über POST /api/lohnarten — ein neuer Betrieb
              beginnt mit den Startwerten, nie mit übermittelten Nummern, Verläufen oder Wahlen. */

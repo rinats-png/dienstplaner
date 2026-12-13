@@ -147,6 +147,8 @@ function reicherBestand() {
     raum: null, lohnarten: [], aufbewahrung: null, zuschlagsbasis: null, zuschlaegeVerlauf: [], aushaenge: [], checklisten: [], listeneintraege: [], vorgaben: [],
     /* WP-I7 Teil 6: Anheften (Karte „Person|Tag“; Leitung/Planung). */
     angeheftet: {},
+    /* Urlaubskonten (urlaubskonto.mjs, nur über POST /api/urlaubskonto; das Speichern übernimmt sie aus dem gespeicherten Stand). */
+    urlaubskonten: { a1: { ereignisse: [{ id: "uk-1", typ: "pruefvermerk", am: "2026-01-02T08:00:00.000Z", von: { personId: "l1", rolle: "leitung" }, text: "geprüft" }] } },
     /* IMP-6 Teil 2: ein gültiges Schichtmodell (Dienstarten des Betriebs). */
     schichtmodelle: [{ id: "wechsel", name: "Wechsel", tage: ["F", "N", "-"], geaendertAm: "2026-01-01T00:00:00.000Z", geaendertVon: "l1", version: 1 }],
     /* W83 P6 (4): eine künftige Fassung des Modells (Betriebsebene). */

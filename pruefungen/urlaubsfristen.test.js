@@ -53,11 +53,12 @@ describe("Übertrag ohne doppelte Gutschrift", () => {
     expect(p(r, 2026, "unbestimmt").pruefen.join()).toMatch(/Altbestand/);
     expect(r.jahre[2027].uebertrag).toBe(4);
   });
-  it("Übernahme nach Art ersetzt den Altbestand; doppelte Übernahme zählt nur einmal", () => {
+  it("Übernahme ordnet den Altbestand zu; der Rest bleibt; doppelte Übernahme zählt nur einmal", () => {
     const u = ev("uebernahme", "2027-01-05", { jahr: 2026, art: "mindest", tage: 3, grund: "Bestand Altsystem" });
     const r = rechne({ altbestand: 4, ereignisse: [u, { ...u, id: "zweit" }] });
     expect(p(r, 2026, "mindest").rest).toBe(3);
-    expect(p(r, 2026, "unbestimmt")).toBeUndefined();
+    expect(p(r, 2026, "unbestimmt").rest).toBe(1);
+    expect(r.rest).toBe(34);
     expect(r.pruefen.join()).toMatch(/doppelt/);
   });
   it("Verbrauch tilgt zuerst das älteste Anspruchsjahr", () => {
@@ -230,5 +231,59 @@ describe("Feststellung, Korrektur und Historie", () => {
     expect(EREIGNIS_FORMEN.kenntnisnahme({ hinweisId: "h1", weg: "app" })).toBe(null);
     expect(EREIGNIS_FORMEN.hinweis({ posten: [{ jahr: 2027, tage: 3, fristEnde: "2027-12-31" }], aufforderung: true, belehrung: true, kanal: "papier" })).toBe(null);
     expect(monatsende(2027, 3)).toBe("2028-03-31");
+  });
+});
+
+describe("Nachprüfung 13.12.: Altbestand, Überziehung, Aufhebung, Formen", () => {
+  const E = (x) => ({ ...EIN, ...x });
+  it("Teilübernahme verdrängt den Altbestand nicht (10 alt, 2 übernommen → 2 + 8)", () => {
+    const r = rechne({ altbestand: 10, einstellung: E({ altbestandJahr: 2027 }), ereignisse: [ev("uebernahme", "2027-02-01", { jahr: 2026, art: "zusatz", tage: 2, grund: "x" })] });
+    expect([p(r, 2026, "zusatz").rest, p(r, 2026, "unbestimmt").rest, r.rest]).toEqual([2, 8, 40]);
+  });
+  it("Übernahmen über dem Altbestand: zur Prüfung, nichts abgezogen", () => {
+    const r = rechne({ altbestand: 2, einstellung: E({ altbestandJahr: 2027 }), ereignisse: [ev("uebernahme", "2027-02-01", { jahr: 2026, art: "mindest", tage: 5, grund: "x" })] });
+    expect(r.rest).toBe(35);
+    expect(r.pruefen.join()).toMatch(/übersteigen/);
+  });
+  it("negativer Altbestand wird verrechnet, Summe und Jahreswerte stimmen überein", () => {
+    const r = rechne({ altbestand: -3, einstellung: E({ altbestandJahr: 2027 }) });
+    expect(r.rest).toBe(27);
+    expect(r.jahre[2027].rest).toBe(27);
+    expect(p(r, 2026, "unbestimmt").pruefen.join()).toMatch(/Negativer Altbestand/);
+  });
+  it("Überziehung des Vorjahres wird mit dem Anspruch des Folgejahres verrechnet", () => {
+    const r = rechne({ stichtag: "2028-06-01", bisJahr: 2028, verbrauch: tage("2027-03-01", 33) });
+    expect([r.jahre[2027].rest, r.jahre[2028].uebertrag, r.rest, p(r, 2027, "unbestimmt").rest, p(r, 2028, "unbestimmt").rest]).toEqual([-3, -3, 27, 0, 27]);
+  });
+  it("Bezugsjahr vor dem Fristenbeginn: Altbestand mit den Jahren dazwischen fortgeschrieben (nichts verloren)", () => {
+    const r = urlaubsfristenRechnen({ einstellung: E({ ab: 2028, altbestandJahr: 2027 }), stichtag: "2028-02-01", bisJahr: 2028,
+      ansprueche: { 2027: 30, 2028: 30 }, arbeitstage: { 2028: 5 }, eintritt: "2020-01-01", altbestand: 12, verbrauch: tage("2027-03-01", 20) });
+    expect(p(r, 2027, "unbestimmt").rest).toBe(22);
+    expect(r.jahre[2028].uebertrag).toBe(22);
+  });
+  it("Bezugsjahr nach dem Fristenbeginn: nicht doppelt angerechnet, zur Prüfung", () => {
+    const r = rechne({ altbestand: 5, einstellung: E({ altbestandJahr: 2028 }) });
+    expect(r.rest).toBe(30);
+    expect(r.pruefen.join()).toMatch(/nicht angerechnet/);
+  });
+  it("Aufhebung einer Korrektur wirkt ab ihrem Tag, nicht in das abgeschlossene Jahr", () => {
+    const k = ev("korrektur", "2027-03-01", { jahr: 2027, art: "unbestimmt", tage: 5, grund: "x" });
+    const s = ev("storno", "2028-05-01", { bezug: k.id, grund: "y" });
+    const r = rechne({ stichtag: "2028-06-01", bisJahr: 2028, ereignisse: [k, s] });
+    expect([r.jahre[2027].rest, r.jahre[2028].uebertrag, r.rest]).toEqual([35, 35, 60]);
+  });
+  it("Aufhebung einer Arbeitsunfähigkeit nimmt die § 9-Gutschrift ab ihrem Tag zurück", () => {
+    const a = ev("arbeitsunfaehigkeit", "2027-03-10", { vonTag: "2027-03-02", bisTag: "2027-03-03", nachweis: true, langandauernd: false });
+    const s = ev("storno", "2028-02-01", { bezug: a.id, grund: "Bescheinigung falsch zugeordnet" });
+    const r = rechne({ stichtag: "2028-03-01", bisJahr: 2028, verbrauch: tage("2027-03-01", 5), ereignisse: [a, s] });
+    expect([r.jahre[2027].rest, r.rest]).toEqual([27, 55]);
+  });
+  it("Formen: Text und Mitteilungsbezug am Hinweis begrenzt, Art am Prüfvermerk geprüft", () => {
+    const h = { posten: [{ jahr: 2027, tage: 3, fristEnde: "2027-12-31" }], aufforderung: true, belehrung: true, kanal: "papier" };
+    expect(EREIGNIS_FORMEN.hinweis({ ...h, text: "x".repeat(4001) })).toMatch(/4000/);
+    expect(EREIGNIS_FORMEN.hinweis({ ...h, nachrichtId: { a: 1 } })).toMatch(/Mitteilung/);
+    expect(EREIGNIS_FORMEN.hinweis({ ...h, posten: Array(51).fill(h.posten[0]) })).toBeTruthy();
+    expect(EREIGNIS_FORMEN.pruefvermerk({ art: "erfunden", text: "x" })).toMatch(/Art/);
+    expect(einstellungFehler({ ab: 2027, altbestandJahr: "2027" })).toMatch(/Bezugsjahr/);
   });
 });

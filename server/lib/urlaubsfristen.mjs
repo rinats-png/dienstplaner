@@ -88,6 +88,8 @@ export function einstellungFehler(e) {
   if (e.tilgung !== undefined && !TILGUNG.includes(e.tilgung)) return `„tilgung“: ${TILGUNG.join(", ")}.`;
   if (e.hinweisVorlaufTage !== undefined && !(Number.isInteger(e.hinweisVorlaufTage) && e.hinweisVorlaufTage >= 14 && e.hinweisVorlaufTage <= 365))
     return "„hinweisVorlaufTage“: 14 bis 365.";
+  if (e.altbestandJahr !== undefined && !(Number.isInteger(e.altbestandJahr) && e.altbestandJahr >= 2000 && e.altbestandJahr <= 2100))
+    return "„altbestandJahr“: Bezugsjahr des bisherigen Urlaubsübertrags.";
   if (e.regeln !== undefined) {
     if (!istObjekt(e.regeln) || Object.keys(e.regeln).some((k) => k !== "tarif" && k !== "vertrag")) return "„regeln“: nur „tarif“ und „vertrag“.";
     for (const [k, r] of Object.entries(e.regeln))
@@ -102,7 +104,8 @@ export function einstellungVon(m) {
   if (!istObjekt(e) || einstellungFehler(e)) return null;
   const regeln = {};
   for (const k of ["tarif", "vertrag"]) { const r = regelGueltig(e.regeln && e.regeln[k]); if (r) regeln[k] = r; }
-  return { ab: e.ab, tilgung: e.tilgung || "fruehesteFrist", hinweisVorlaufTage: e.hinweisVorlaufTage || HINWEIS_VORLAUF_STANDARD, regeln };
+  return { ab: e.ab, tilgung: e.tilgung || "fruehesteFrist", hinweisVorlaufTage: e.hinweisVorlaufTage || HINWEIS_VORLAUF_STANDARD, regeln,
+    ...(Number.isInteger(e.altbestandJahr) ? { altbestandJahr: e.altbestandJahr } : {}) };
 }
 
 /* ------------------------------- Ereignisse -------------------------------- */
@@ -122,9 +125,10 @@ export const EREIGNIS_FORMEN = Object.freeze({
   /** Gutschrift (+) oder Abzug (−) mit Grund; wirkt ab ihrem Zeitpunkt. */
   korrektur: (e) => (!jahrOk(e.jahr) ? "Anspruchsjahr fehlt." : !artOk(e.art) ? "Anspruchsart fehlt." : !zahl(e.tage) || e.tage === 0 || Math.abs(e.tage) > 366 ? "Tage: ungleich 0, höchstens 366." : !text(e.grund) ? "Grund fehlt." : null),
   /** Hinweis an die beschäftigte Person; `posten` nennt je Anspruchsjahr/-art die Tage und die Frist. */
-  hinweis: (e) => (!posten(e.posten).length || e.posten.some((p) => !istObjekt(p) || !jahrOk(p.jahr) || (p.art !== null && p.art !== undefined && !artOk(p.art)) || !zahl(p.tage) || p.tage < 0 || !istTag(p.fristEnde))
+  hinweis: (e) => (!posten(e.posten).length || e.posten.length > 50 || e.posten.some((p) => !istObjekt(p) || !jahrOk(p.jahr) || (p.art !== null && p.art !== undefined && !artOk(p.art)) || !zahl(p.tage) || p.tage < 0 || !istTag(p.fristEnde))
     ? "Posten: Anspruchsjahr, Art (oder leer für alle), Tage und Fristende." : typeof e.aufforderung !== "boolean" || typeof e.belehrung !== "boolean" ? "Aufforderung und Verfallsbelehrung angeben (ja/nein)."
-      : !text(e.kanal, 40) ? "Kanal fehlt." : null),
+      : !text(e.kanal, 40) ? "Kanal fehlt." : e.text !== undefined && !(typeof e.text === "string" && e.text.length <= 4000) ? "Text: höchstens 4000 Zeichen."
+        : e.nachrichtId !== undefined && !text(e.nachrichtId, 80) ? "Bezug auf die Mitteilung ungültig." : null),
   /** Nachweis, dass der Hinweis die Person erreicht hat. */
   kenntnisnahme: (e) => (!text(e.hinweisId, 80) ? "Bezug auf den Hinweis fehlt." : !KENNTNIS_WEGE.includes(e.weg) ? `Weg: ${KENNTNIS_WEGE.join(", ")}.`
     : e.weg !== "app" && !text(e.nachweis) ? "Nachweis beschreiben (etwa: unterschriebene Empfangsbestätigung vom …)." : e.datum !== undefined && !istTag(e.datum) ? "Datum ungültig." : null),
@@ -133,7 +137,8 @@ export const EREIGNIS_FORMEN = Object.freeze({
   /** Arbeitsunfähigkeit: `nachweis` (ärztlich, § 9 BUrlG) und `langandauernd` (gesonderte Fristbehandlung). */
   arbeitsunfaehigkeit: (e) => (!istTag(e.vonTag) ? "Beginn fehlt." : e.bisTag !== null && e.bisTag !== undefined && (!istTag(e.bisTag) || e.bisTag < e.vonTag) ? "Ende ungültig." : typeof e.nachweis !== "boolean" || typeof e.langandauernd !== "boolean" ? "Nachweis und langandauernd angeben (ja/nein)." : null),
   /** Vermerk über eine Prüfung (ändert keinen Stand). */
-  pruefvermerk: (e) => (e.jahr !== undefined && !jahrOk(e.jahr) ? "Jahr ungültig." : !text(e.text, 1000) ? "Vermerk fehlt." : null),
+  pruefvermerk: (e) => (e.jahr !== undefined && !jahrOk(e.jahr) ? "Jahr ungültig." : e.art !== undefined && e.art !== null && !artOk(e.art) ? "Art ungültig."
+    : !text(e.text, 1000) ? "Vermerk fehlt." : null),
   /** Festgestellter Verfall — nur, wenn verfallPruefen ihn zulässt. */
   verfall: (e) => (!jahrOk(e.jahr) ? "Anspruchsjahr fehlt." : !artOk(e.art) ? "Anspruchsart fehlt." : !istTag(e.fristEnde) ? "Fristende fehlt." : !zahl(e.tage) || e.tage <= 0 ? "Tage fehlen." : !text(e.begruendung) ? "Begründung fehlt." : null),
   /** Festgehaltener Stand zum Jahreswechsel (Historie; wirkt nicht auf die Rechnung). */
@@ -164,7 +169,7 @@ const beschaeftigtIm = (j, eintritt, austritt) => (!istTag(eintritt) || Number(e
 /**
  * Resturlaub, Übertrag und Fristen einer Person.
  * @param {object} e
- * @param {{ab:number, tilgung:string, hinweisVorlaufTage:number, regeln:object}} e.einstellung  aus einstellungVon
+ * @param {{ab:number, tilgung:string, hinweisVorlaufTage:number, regeln:any, altbestandJahr?:number}} e.einstellung  aus einstellungVon
  * @param {string} e.stichtag  heute (Betriebstag)
  * @param {number} e.bisJahr   letztes zu rechnendes Anspruchsjahr (meist das Jahr des Stichtags)
  * @param {Record<string, number|null>} e.ansprueche  Jahresanspruch je Jahr (anspruchImJahr), ohne Übertrag
@@ -211,45 +216,112 @@ export function urlaubsfristenRechnen({ einstellung, stichtag, bisJahr, anspruec
     for (const [a, t] of Object.entries(teile)) if (t > 0) zeitachse.push({ datum: `${j}-01-01`, ord: 0, tu: () => { const p = hol(j, a); p.anspruch = r2(p.anspruch + t); p.rest = r2(p.rest + t); } });
   }
 
-  /* Anfangsbestand: Übernahmen; ohne sie der bisherige Urlaubsübertrag als nicht zugeordneter Altbestand. */
-  const uebern = nach("uebernahme").filter((x) => x.jahr < ab);
-  if (uebern.length) {
-    const gesehen = new Set();
-    for (const u of uebern) {
-      const k = schl(u.jahr, u.art);
-      if (gesehen.has(k)) { personPruefen.push(`Übernahme ${u.jahr} (${ART_TEXT[u.art]}) doppelt erfasst; nur die erste zählt.`); continue; }
-      gesehen.add(k);
-      zeitachse.push({ datum: `${ab}-01-01`, ord: 0, tu: () => { const p = hol(u.jahr, u.art); p.uebernommen = r2(p.uebernommen + u.tage); p.rest = r2(p.rest + u.tage); } });
+  /* Aufhebungen (Storno): Buchende Einträge wirken bis zur Aufhebung und werden ab deren Zeitpunkt zurückgenommen — nie
+     rückwirkend in abgeschlossene Jahre. Was nur bewertet (Hinweis, Grund, Aufteilung, Arbeitsunfähigkeit für die Frist),
+     zählt nach dem wirksamen Stand; eine aufgehobene Aufteilung wird zur Prüfung gemeldet. */
+  const alle = posten(ereignisse).filter((e) => istObjekt(e) && typeof e.typ === "string");
+  const stornoAm = new Map();
+  for (const s0 of alle.filter((e) => e.typ === "storno")) if (!stornoAm.has(String(s0.bezug))) stornoAm.set(String(s0.bezug), tagVon(s0.am));
+  const buchend = (typ) => alle.filter((x) => x.typ === typ);
+  const start = `${ab}-01-01`;
+  const abDatum = (d) => (d && d > start ? d : start);
+  /** Einen buchenden Schritt planen; bei Aufhebung die Rücknahme ab deren Tag (nicht vor dem Schritt selbst). */
+  const buchen = (e, datum, ord, hin, zurueck) => {
+    let wert = 0;
+    zeitachse.push({ datum, ord, tu: () => { wert = hin(); } });
+    const s0 = stornoAm.get(String(e.id));
+    if (s0 !== undefined) zeitachse.push({ datum: s0 && s0 > datum ? s0 : datum, ord: 1, tu: () => zurueck(wert) });
+  };
+  for (const a of alle.filter((e) => e.typ === "aufteilung" && stornoAm.has(String(e.id))))
+    personPruefen.push(`Aufteilung ${a.jahr} wurde aufgehoben; die Zuordnung der Arten gilt rückwirkend neu — bitte prüfen.`);
+
+  /* Anfangsbestand: der bisherige Urlaubsübertrag (Altbestand). Sein Bezugsjahr (altbestandJahr, beim Einrichten
+     festgehalten) bestimmt, wie er zählt:
+     - gleich dem ersten Fristenjahr: Rest des Vorjahres;
+     - früher: mit Ansprüchen und Verbrauch der Jahre bis zum Fristenbeginn fortgeschrieben;
+     - später oder unbekannt: nichts angenommen, zur Prüfung (nichts geht verloren, nichts doppelt).
+     Übernahmen ordnen ihn Jahren und Arten zu; ein nicht zugeordneter Teil bleibt als „unbestimmt“ stehen. */
+  const bj = Number.isInteger(einstellung.altbestandJahr) ? einstellung.altbestandJahr : null;
+  const roh = zahl(altbestand) ? altbestand : 0;
+  let alt = 0;
+  if (roh !== 0 && istTag(eintritt) && eintritt >= start)
+    personPruefen.push(`Bisheriger Urlaubsübertrag (${tageText(roh)}) bei Eintritt am ${de(eintritt)} nach Beginn des Fristenkontos: Herkunft prüfen.`);
+  if (beschaeftigtIm(ab, eintritt, austritt) || roh !== 0) {
+    if (bj === null) {
+      alt = roh;
+      if (roh) personPruefen.push(`Bezugsjahr des bisherigen Urlaubsübertrags (${tageText(roh)}) nicht festgehalten; als Rest von ${ab - 1} angenommen.`);
+    } else if (bj > ab) {
+      if (roh) personPruefen.push(`Bisheriger Urlaubsübertrag (${tageText(roh)}, Bezugsjahr ${bj}) liegt nach dem ersten Fristenjahr ${ab}; nicht angerechnet — bitte als Übernahme oder Korrektur erfassen.`);
+    } else {
+      alt = roh;
+      if (bj < ab) {
+        for (let y = bj; y < ab; y++) {
+          if (!beschaeftigtIm(y, eintritt, austritt)) continue;
+          const a = ansprueche[String(y)];
+          if (!zahl(a)) personPruefen.push(`Für ${y} ist kein Jahresanspruch hinterlegt (Fortschreibung des Altbestands).`);
+          else alt += a;
+        }
+        alt -= posten(verbrauch).filter((v) => istObjekt(v) && istTag(v.datum) && zahl(v.tage) && v.datum >= `${bj}-01-01` && v.datum < start)
+          .reduce((x, v) => x + v.tage, 0);
+        alt = r2(alt);
+        personPruefen.push(`Altbestand ${bj}–${ab - 1} fortgeschrieben: ${tageText(alt)} (Art nicht zugeordnet).`);
+      }
     }
-  } else if (zahl(altbestand) && altbestand > 0 && beschaeftigtIm(ab, eintritt, austritt)) {
-    zeitachse.push({ datum: `${ab}-01-01`, ord: 0, tu: () => { const p = hol(ab - 1, "unbestimmt"); p.uebernommen = r2(p.uebernommen + altbestand); p.rest = r2(p.rest + altbestand);
-      p.pruefen.push("Altbestand aus dem bisherigen Urlaubsübertrag: Anspruchsjahr und Art nicht erfasst."); } });
   }
+  const uebernAlle = buchend("uebernahme").filter((x) => x.jahr < ab);
+  /** Nicht zugeordneter Teil des Altbestands bei Summe S der wirksamen Übernahmen. */
+  const altRest = (S) => (alt > 0 ? Math.max(0, r2(alt - S)) : alt);
+  let S = 0;
+  const gesehen = new Set();
+  for (const u of uebernAlle) {
+    const k = schl(u.jahr, u.art);
+    if (gesehen.has(k) && !stornoAm.has(String(u.id))) { personPruefen.push(`Übernahme ${u.jahr} (${ART_TEXT[u.art]}) doppelt erfasst; nur die erste zählt.`); continue; }
+    if (!stornoAm.has(String(u.id))) gesehen.add(k);
+    S = r2(S + u.tage);
+    buchen(u, start, 0, () => { const p = hol(u.jahr, u.art); p.uebernommen = r2(p.uebernommen + u.tage); p.rest = r2(p.rest + u.tage); return u.tage; },
+      (w) => {
+        const p = hol(u.jahr, u.art); p.uebernommen = r2(p.uebernommen - w); p.rest = r2(p.rest - w);
+        /* Der zuvor zugeordnete Teil des Altbestands fällt an „unbestimmt“ zurück. */
+        const vorher = altRest(S); S = r2(S - w); const d = r2(altRest(S) - vorher);
+        if (d) { const q = hol(ab - 1, "unbestimmt"); q.uebernommen = r2(q.uebernommen + d); q.rest = r2(q.rest + d); }
+      });
+  }
+  if (alt > 0 && S > alt) personPruefen.push(`Übernahmen (${tageText(S)}) übersteigen den bisherigen Urlaubsübertrag (${tageText(alt)}); bitte prüfen.`);
+  const altStart = altRest(S);
+  if (altStart !== 0) zeitachse.push({ datum: start, ord: 0, tu: () => { const p = hol(ab - 1, "unbestimmt"); p.uebernommen = r2(p.uebernommen + altStart); p.rest = r2(p.rest + altStart);
+    p.pruefen.push(altStart < 0 ? "Negativer Altbestand (Urlaub über den Anspruch hinaus genommen): mit späteren Ansprüchen verrechnet."
+      : "Altbestand aus dem bisherigen Urlaubsübertrag: Anspruchsjahr und Art nicht erfasst."); } });
   for (const u of nach("uebernahme").filter((x) => x.jahr >= ab)) personPruefen.push(`Übernahme für ${u.jahr} liegt im Fristenkonto (ab ${ab}) und zählt nicht; bitte als Korrektur erfassen.`);
 
-  /* Korrekturen wirken ab ihrem Zeitpunkt (nie rückwirkend). */
-  for (const k of nach("korrektur")) {
+  /* Korrekturen wirken ab ihrem Zeitpunkt (nie rückwirkend), ihre Aufhebung ebenso. */
+  for (const k of buchend("korrektur")) {
     const d = tagVon(k.am);
     if (!d) continue;
-    zeitachse.push({ datum: d < `${ab}-01-01` ? `${ab}-01-01` : d, ord: 1, tu: () => { const p = hol(k.jahr, k.art); p.korrektur = r2(p.korrektur + k.tage); p.rest = r2(p.rest + k.tage); } });
+    buchen(k, abDatum(d), 1, () => { const p = hol(k.jahr, k.art); p.korrektur = r2(p.korrektur + k.tage); p.rest = r2(p.rest + k.tage); return k.tage; },
+      (w) => { const p = hol(k.jahr, k.art); p.korrektur = r2(p.korrektur - w); p.rest = r2(p.rest - w); });
   }
 
   /* § 9 BUrlG: nachgewiesene Arbeitsunfähigkeit im Urlaub — die Tage zählen nicht; ohne erfassten Nachweis zur Prüfung.
-     Die Gutschrift wirkt ab der Erfassung der Arbeitsunfähigkeit (abgeschlossene Zeiträume bleiben unverändert). */
+     Die Gutschrift wirkt ab der Erfassung der Arbeitsunfähigkeit (abgeschlossene Zeiträume bleiben unverändert), ihre
+     Aufhebung ab deren Tag. */
   const au = nach("arbeitsunfaehigkeit");
-  const auMit = (d, f = (/** @type {any} */ _a) => true) => au.find((a) => f(a) && a.vonTag <= d && (!a.bisTag || a.bisTag >= d));
+  const auAlle = buchend("arbeitsunfaehigkeit");
+  const auMit = (d, f = (/** @type {any} */ _a) => true, liste = au) => liste.find((a) => f(a) && a.vonTag <= d && (!a.bisTag || a.bisTag >= d));
   const krank = new Set(posten(krankImUrlaub).filter(istTag));
   const ungeklaert = [];
   for (const v of posten(verbrauch)) {
-    if (!istObjekt(v) || !istTag(v.datum) || !zahl(v.tage) || v.tage <= 0 || v.datum < `${ab}-01-01`) continue;
-    const a = auMit(v.datum, (x) => x.nachweis);
+    if (!istObjekt(v) || !istTag(v.datum) || !zahl(v.tage) || v.tage <= 0 || v.datum < start) continue;
+    const a = auMit(v.datum, (x) => x.nachweis, auAlle);
     zeitachse.push({ datum: v.datum, ord: 2, tu: () => verbrauchen(v.datum, v.tage) });
     if (a) {
       const d = tagVon(a.am);
-      zeitachse.push({ datum: d && d > v.datum ? d : v.datum, ord: 5, tu: () => {
-        const p = P.get(zugeordnet.get(v.datum)) || hol(Number(v.datum.slice(0, 4)), "unbestimmt");
-        p.gutschrift9 = r2(p.gutschrift9 + v.tage); p.rest = r2(p.rest + v.tage); } });
-    } else if (krank.has(v.datum)) ungeklaert.push(v.datum);
+      let ziel = null;
+      buchen(a, d && d > v.datum ? d : v.datum, 5, () => {
+        ziel = P.get(zugeordnet.get(v.datum)) || hol(Number(v.datum.slice(0, 4)), "unbestimmt");
+        ziel.gutschrift9 = r2(ziel.gutschrift9 + v.tage); ziel.rest = r2(ziel.rest + v.tage); return v.tage; },
+      (w) => { if (ziel) { ziel.gutschrift9 = r2(ziel.gutschrift9 - w); ziel.rest = r2(ziel.rest - w); } });
+    }
+    if ((!a || stornoAm.has(String(a.id))) && krank.has(v.datum)) ungeklaert.push(v.datum);
   }
   if (ungeklaert.length) personPruefen.push(`Krankheit im Urlaub ohne erfassten ärztlichen Nachweis an ${ungeklaert.length} ${ungeklaert.length === 1 ? "Tag" : "Tagen"} (§ 9 BUrlG): als Urlaub gezählt, bitte klären.`);
 
@@ -257,12 +329,11 @@ export function urlaubsfristenRechnen({ einstellung, stichtag, bisJahr, anspruec
      Jahr des Urlaubstags und die zuerst belastete Art (zugeordnet). */
   const rang = artRang(einstellung.tilgung, einstellung.regeln);
   const zugeordnet = new Map();
+  const reihe = (j) => [...P.values()].filter((p) => p.jahr <= j && p.rest > 0).sort((a, b) => a.jahr - b.jahr || rang(a.art) - rang(b.art));
   function verbrauchen(datum, tage) {
     const j = Number(datum.slice(0, 4));
     let offen = tage;
-    const kandidaten = [...P.values()].filter((p) => p.jahr <= j && p.rest > 0)
-      .sort((a, b) => a.jahr - b.jahr || rang(a.art) - rang(b.art));
-    for (const p of kandidaten) {
+    for (const p of reihe(j)) {
       if (offen <= 0) break;
       const n = Math.min(p.rest, offen);
       if (!zugeordnet.has(datum)) zugeordnet.set(datum, p.schluessel);
@@ -274,13 +345,28 @@ export function urlaubsfristenRechnen({ einstellung, stichtag, bisJahr, anspruec
       if (!p.pruefen.includes("Mehr Urlaub eingetragen als Anspruch vorhanden.")) p.pruefen.push("Mehr Urlaub eingetragen als Anspruch vorhanden.");
     }
   }
+  /** Überziehungen (negative Posten) mit verfügbaren Ansprüchen verrechnen — der Verbrauch wandert zum deckenden Posten. */
+  function verrechnen(datum) {
+    const j = Number(datum.slice(0, 4));
+    for (const neg of [...P.values()].filter((p) => p.rest < 0).sort((a, b) => a.jahr - b.jahr)) {
+      for (const p of reihe(j)) {
+        if (neg.rest >= 0) break;
+        const n = Math.min(p.rest, -neg.rest);
+        p.rest = r2(p.rest - n); p.verbraucht = r2(p.verbraucht + n);
+        neg.rest = r2(neg.rest + n); neg.verbraucht = r2(neg.verbraucht - n);
+      }
+    }
+  }
 
-  /* Festgestellter Verfall wirkt mit Ablauf des Fristendes, höchstens im Umfang des dann noch offenen Rests. */
-  for (const v of nach("verfall")) zeitachse.push({ datum: v.fristEnde, ord: 4, tu: () => {
+  /* Festgestellter Verfall wirkt mit Ablauf des Fristendes, höchstens im Umfang des dann noch offenen Rests; eine
+     Aufhebung gibt die Tage ab ihrem Tag zurück. */
+  for (const v of buchend("verfall")) buchen(v, v.fristEnde, 4, () => {
     const p = hol(v.jahr, v.art); const n = Math.max(0, Math.min(p.rest, v.tage));
     if (n < v.tage) p.pruefen.push(`Festgestellter Verfall (${tageText(v.tage)} zum ${de(v.fristEnde)}) höher als der damalige Rest; angewandt: ${tageText(n)}.`);
     p.verfallen = r2(p.verfallen + n); p.rest = r2(p.rest - n);
-    p.kette.push({ frist: v.fristEnde, ergebnis: "verfallen", tage: n, ereignis: v.id }); } });
+    if (!stornoAm.has(String(v.id))) p.kette.push({ frist: v.fristEnde, ergebnis: "verfallen", tage: n, ereignis: v.id });
+    return n; },
+  (w) => { const p = hol(v.jahr, v.art); p.verfallen = r2(p.verfallen - w); p.rest = r2(p.rest + w); });
 
   /* Monatsenden: Stand vor einem möglichen Verfall (für Fristprüfung) und Jahreswerte. */
   const stand = new Map(), standNach = new Map();
@@ -290,7 +376,7 @@ export function urlaubsfristenRechnen({ einstellung, stichtag, bisJahr, anspruec
     if (k === 12) zeitachse.push({ datum: d, ord: 6, tu: () => standNach.set(d, new Map([...P.values()].map((p) => [p.schluessel, p.rest]))) });
   }
   zeitachse.sort((a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : a.ord - b.ord));
-  for (const z of zeitachse) z.tu();
+  for (const z of zeitachse) { z.tu(); if (z.ord !== 2 && z.ord !== 3 && z.ord !== 6) verrechnen(z.datum); }
   const restAm = (d, k) => { const s = stand.get(d); return s && s.has(k) ? s.get(k) : (P.get(k) || { rest: 0 }).rest; };
 
   /* ---------------------------- Fristen je Posten ---------------------------- */
@@ -445,8 +531,7 @@ export function urlaubsfristenRechnen({ einstellung, stichtag, bisJahr, anspruec
   }
 
   const liste = [...P.values()].sort((a, b) => a.jahr - b.jahr || ANSPRUCHSARTEN.indexOf(a.art) - ANSPRUCHSARTEN.indexOf(b.art));
-  const offen = liste.filter((p) => p.rest > 0);
-  return { ab, stichtag, posten: liste, jahre, rest: r2(offen.reduce((a, p) => a + p.rest, 0)),
+  return { ab, stichtag, posten: liste, jahre, rest: r2(liste.reduce((a, p) => a + p.rest, 0)),
     hinweiseFaellig: hinweiseFaellig(liste, stichtag, einstellung.hinweisVorlaufTage),
     pruefen: [...new Set(personPruefen)], pruefenAnzahl: personPruefen.length + liste.reduce((a, p) => a + p.pruefen.length, 0) };
 }
@@ -491,4 +576,37 @@ export function verfallPruefen(ergebnis, { jahr, art, fristEnde, tage }, stichta
 /** Urlaubstage mit Datum aus Abwesenheiten (Zähler je Tag kommt vom Urlaubskonto); Hilfe für den Aufrufer. */
 export function verbrauchAusTagen(tage) {
   return posten(tage).filter(istTag).sort().map((datum) => ({ datum, tage: 1 }));
+}
+
+/* ------------------------- Löschen und Anonymisieren ------------------------- */
+const FREITEXTE = Object.freeze(["grund", "text", "nachweis", "begruendung"]);
+
+/**
+ * Datenschutz (bestehende Fristen, keine neuen): Das Konto einer anonymisierten Person entfällt ganz (auch die
+ * Gesundheitsangaben der Arbeitsunfähigkeit); Freitexte in Einträgen vor dem Stichtag der Gründe (aufbewahrung.mjs,
+ * `stichtage().grund`) werden geleert — Zahlen, Daten und Nachweisart bleiben, damit die Rechnung gleich bleibt.
+ * Unverändert: dieselbe Referenz. Rein.
+ * @param {any} m @param {{ grundStichtag?: string|null, heute?: string|null }} [o]
+ */
+export function urlaubskontenBereinigen(m, { grundStichtag = null, heute = null } = {}) {
+  if (!istObjekt(m) || !istObjekt(m[KONTEN_FELD])) return m;
+  const anonym = new Set(posten(m.personen).filter((p) => istObjekt(p) && p.anonym === true).map((p) => String(p.id)));
+  let geaendert = false;
+  const neu = {};
+  for (const [pid, k] of Object.entries(m[KONTEN_FELD])) {
+    if (anonym.has(String(pid))) { geaendert = true; continue; }
+    if (!grundStichtag || !istObjekt(k) || !Array.isArray(k.ereignisse)) { neu[pid] = k; continue; }
+    let anders = false;
+    const ereignisse = k.ereignisse.map((e) => {
+      const d = istObjekt(e) ? tagVon(e.am) : null;
+      if (!d || d >= grundStichtag || !FREITEXTE.some((f) => typeof e[f] === "string" && e[f])) return e;
+      anders = true;
+      const r = { ...e, textGeloescht: heute || grundStichtag };
+      for (const f of FREITEXTE) if (typeof r[f] === "string") r[f] = "";
+      return r;
+    });
+    if (anders) geaendert = true;
+    neu[pid] = anders ? { ...k, ereignisse } : k;
+  }
+  return geaendert ? { ...m, [KONTEN_FELD]: neu } : m;
 }

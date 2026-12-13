@@ -70,6 +70,7 @@
    kürzer stellen will, muss wissen, welche der beiden ihn bindet.
    ========================================================================== */
 
+import { urlaubskontenBereinigen } from "./urlaubsfristen.mjs";
 /* Branchenmodule (WP-19.0, Nachtrag G3): Personenfelder der Module („personId|Tag")
    und das Modulprotokoll hängen am selben Lauf — siehe moduldatenFaellig unten. */
 import { NACHTRAG_FELD, nachtraegeKuerzen, anonymeKennungen } from "./plan-nachtrag-daten.mjs";
@@ -736,9 +737,11 @@ function raeumenKern(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, gesper
   /* S-8: Rückgängig-Daten nur, wenn ihre Regel bestätigt ist (loeschregeln.mjs). */
   const rueck = (/** @type {any} */ x) => (gesperrt.has("planerRueckgaengig") ? x : rueckgaengigRaeumen(x, heuteIso));
   /* Eine Frist des Modulprotokolls je Betrieb (modulprotokollMonate) gibt es nicht mehr (M1): Sie fällt hier weg. */
+  /* Urlaubskonten (urlaubsfristen.mjs): Konto anonymisierter Personen entfällt, Freitexte mit der Frist der Gründe. */
+  const urlaub = (/** @type {any} */ x) => urlaubskontenBereinigen(x, { grundStichtag: plan.stichtage && plan.stichtage.grund, heute: heuteIso });
   if (plan.gesamt === 0) {
     return {
-      mandant: berichtigungenBereinigen({ ...rueck(m), aufbewahrung: aufb() }),
+      mandant: urlaub(berichtigungenBereinigen({ ...rueck(m), aufbewahrung: aufb() })),
       bericht: { ...plan, ausgefuehrt: true },
     };
   }
@@ -807,7 +810,7 @@ function raeumenKern(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, gesper
     gekuerzt.monatsabschluss = abschlussPersonenRaeumen(m.monatsabschluss, { personen: personenNeu, grundStichtag: st.grund, lohnStichtag: lohn.stichtag }).wert;
 
   return {
-    mandant: berichtigungenBereinigen({
+    mandant: urlaub(berichtigungenBereinigen({
       ...rueck(m),
       ...gekuerzt,
       personen: personenNeu,
@@ -832,7 +835,7 @@ function raeumenKern(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, gesper
       ...(plan.modulprotokoll ? { einstellungen: { ...m.einstellungen,
         modulprotokoll: modulprotokollFaellig(m, heuteIso, { regel: regeln.modulprotokoll || MODULPROTOKOLL_FRIST, zweck: "loeschlauf" }).rest } } : {}),
       aufbewahrung: aufb(),
-    }),
+    })),
     bericht: { ...plan, ausgefuehrt: true },
   };
 }

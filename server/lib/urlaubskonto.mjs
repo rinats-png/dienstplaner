@@ -15,8 +15,9 @@
    Aufhebung ist ein Storno mit Grund. Korrekturen und Gutschriften wirken ab ihrem Zeitpunkt (nie in abgeschlossene
    Abrechnungsmonate hinein).
 
-   Sicht: Leitung und Kundenrolle alles; Planung ohne Arbeitsunfähigkeits-Ereignisse (Gesundheitsdaten, Art. 9 DSGVO);
-   Beschäftigte nur das eigene Konto; Betriebsrat und Schichtverantwortung nichts.
+   Sicht: Leitung und Kundenrolle alles; Planung die Arbeitsunfähigkeit nur mit den für die Rechnung nötigen Angaben
+   (ohne Erfasser); Beschäftigte und Schichtverantwortung nur das eigene Konto; Betriebsrat nichts. Konten anonymisierter
+   Personen entfallen, Freitexte mit der Frist der Gründe (urlaubsfristen.mjs, urlaubskontenBereinigen).
    Rein: keine Ablage, kein Netz.
    ========================================================================== */
 import { randomBytes } from "node:crypto";
@@ -60,11 +61,15 @@ export function urlaubskontenAusGespeichert(altM, neuM) {
   return aus;
 }
 
-/** Sicht: Planung ohne Arbeitsunfähigkeit; Leitung/Kundenrolle unverändert. */
+/** Sicht der Planung: Arbeitsunfähigkeit nur mit den Angaben, die die Rechnung braucht (Zeitraum, Nachweis ja/nein,
+    langandauernd) — wie die Krankheitszeiten, die sie im Plan ohnehin sieht; ohne sie stimmten Reste und Fristen nicht
+    (und der Jahresstand verriete sie trotzdem). Leitung/Kundenrolle unverändert. */
+const AU_RECHNUNG = Object.freeze(["id", "typ", "am", "vonTag", "bisTag", "nachweis", "langandauernd"]);
 export function urlaubskontenSichtVoll(w, rolle) {
   if (!istObjekt(w) || rolle === "leitung" || rolle === "kunde") return w;
   return Object.fromEntries(Object.entries(w).map(([pid, k]) => [pid, istObjekt(k) && Array.isArray(k.ereignisse)
-    ? { ...k, ereignisse: k.ereignisse.filter((e) => !(istObjekt(e) && e.typ === "arbeitsunfaehigkeit")) } : k]));
+    ? { ...k, ereignisse: k.ereignisse.map((e) => (istObjekt(e) && e.typ === "arbeitsunfaehigkeit"
+      ? Object.fromEntries(AU_RECHNUNG.filter((f) => f in e).map((f) => [f, e[f]])) : e)) } : k]));
 }
 /** Sicht der Beschäftigten: nur das eigene Konto. */
 export function urlaubskontoEigenes(w, ich) {
@@ -99,7 +104,9 @@ export function urlaubskontoAktion(m, rumpf, wer, darf, { jetzt, heute, fristen 
     const alt = istObjekt(m.einstellungen) && istObjekt(m.einstellungen[EINSTELLUNG_FELD]) ? m.einstellungen[EINSTELLUNG_FELD] : null;
     const belegt = Object.values(konten).some((k) => istObjekt(k) && Array.isArray(k.ereignisse) && k.ereignisse.length);
     if (alt && alt.ab !== e.ab && belegt) return absage(409, "Das erste Fristenjahr lässt sich nicht mehr ändern, sobald Konten Einträge haben.");
-    const neu = { ab: e.ab, ...(e.tilgung ? { tilgung: e.tilgung } : {}), ...(e.hinweisVorlaufTage ? { hinweisVorlaufTage: e.hinweisVorlaufTage } : {}),
+    /* Bezugsjahr des bisherigen Urlaubsübertrags: beim ersten Einrichten das laufende Jahr, danach unverändert (Server). */
+    const altbestandJahr = alt && Number.isInteger(alt.altbestandJahr) ? alt.altbestandJahr : Number(heute.slice(0, 4));
+    const neu = { ab: e.ab, altbestandJahr, ...(e.tilgung ? { tilgung: e.tilgung } : {}), ...(e.hinweisVorlaufTage ? { hinweisVorlaufTage: e.hinweisVorlaufTage } : {}),
       ...(e.regeln ? { regeln: e.regeln } : {}),
       verlauf: [...(alt && Array.isArray(alt.verlauf) ? alt.verlauf : []), { am, rolle: wer.rolle, vorher: alt ? { ...alt, verlauf: undefined } : null }] };
     return { mandant: { ...m, einstellungen: { ...(istObjekt(m.einstellungen) ? m.einstellungen : {}), [EINSTELLUNG_FELD]: neu } }, ereignisse: [] };

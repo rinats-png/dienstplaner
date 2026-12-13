@@ -59,6 +59,7 @@
    verlorener Datensatz ist keine dokumentierte Löschung.
    ========================================================================== */
 
+import { urlaubskontenBereinigen } from "./urlaubsfristen.mjs";
 import { NACHTRAG_FELD, nachtraegeKuerzen, anonymeKennungen } from "./plan-nachtrag-daten.mjs";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
@@ -361,7 +362,8 @@ export function bestandBereinigen(b, bestand, raum, { raeumen, anonymisiere, pfe
         return { ...anonymisiere(p), anonymSeit: am || null };
       });
       if (neu) {
-        m = { ...m, personen: liste };
+        /* Urlaubskonten anonymisierter Personen gehen mit (wie raeumen, urlaubsfristen.mjs). */
+        m = urlaubskontenBereinigen({ ...m, personen: liste });
         /* Personalangaben im eingefrorenen Ist gehen mit (wie raeumen). */
         if (istMap(m.istEingefroren)) {
           const anonym = new Map(liste.filter((p) => p && p.anonym === true).map((p) => [String(p.id), p]));

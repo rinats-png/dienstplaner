@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { urlaubskontoAktion, urlaubskontenAusGespeichert, VERFALL_FESTSTELLUNG_AN } from "../server/lib/urlaubskonto.mjs";
 import { bestandFuerRolle, zusammenfuehren, darf } from "../server/lib/rechte.mjs";
+import { urlaubskontenBereinigen } from "../server/lib/urlaubsfristen.mjs";
+import { raeumen } from "../server/lib/aufbewahrung.mjs";
 import { urlaubskonto, urlaubsfristen } from "../src/lib/fachlogik.js";
 
 const JETZT = new Date("2028-01-15T09:00:00Z");
@@ -85,9 +87,14 @@ describe("Sicht und allgemeines Speichern", () => {
   };
   const sitz = (rolle, p) => ({ rolle, person: p, betrieb: 0 });
   const konten = (b) => b.mandanten[0].urlaubskonten;
-  it("Leitung alles, Planung ohne Arbeitsunfähigkeit, Beschäftigte nur das eigene, Betriebsrat nichts", () => {
+  it("Leitung alles, Planung Arbeitsunfähigkeit nur rechnungsnah, Beschäftigte und Schichtverantwortung nur das eigene, Betriebsrat nichts", () => {
     expect(konten(bestandFuerRolle(mitKonto(), sitz("leitung", "l1"))).x.ereignisse.map((e) => e.typ)).toEqual(["hinweis", "arbeitsunfaehigkeit"]);
-    expect(konten(bestandFuerRolle(mitKonto(), sitz("planer", "pl"))).x.ereignisse.map((e) => e.typ)).toEqual(["hinweis"]);
+    const au = konten(bestandFuerRolle(mitKonto(), sitz("planer", "pl"))).x.ereignisse[1];
+    expect(Object.keys(au).sort()).toEqual(["am", "bisTag", "id", "langandauernd", "nachweis", "typ", "vonTag"]);
+    const b = mitKonto();
+    b.mandanten[0].personen.push(person("s1", "subplaner"));
+    b.mandanten[0] = ereignis(b.mandanten[0], "leitung", "l1", "s1", hinweis).mandant;
+    expect(Object.keys(konten(bestandFuerRolle(b, sitz("subplaner", "s1"))))).toEqual(["s1"]);
     expect(Object.keys(konten(bestandFuerRolle(mitKonto(), sitz("mitarbeiter", "x"))))).toEqual(["x"]);
     expect(konten(bestandFuerRolle(mitKonto(), sitz("mitarbeiter", "r9")) || {})).toEqual({});
     expect(konten(bestandFuerRolle(mitKonto(), sitz("betriebsrat", "r1")))).toBeUndefined();
@@ -103,6 +110,43 @@ describe("Sicht und allgemeines Speichern", () => {
       expect(aus.mandanten[0].einstellungen.urlaubsfristen).toEqual({ ab: 2027 });
     }
     expect(urlaubskontenAusGespeichert(null, { urlaubskonten: {}, einstellungen: { urlaubsfristen: { ab: 2027 }, a: 1 } })).toEqual({ einstellungen: { a: 1 } });
+  });
+  it("Betreiber-PUT: neuer Betrieb ohne Konten und Fristen, bestehender unverändert", () => {
+    const alt = mitKonto();
+    const s = { rolle: "betreiber", person: null, betrieb: 0 };
+    const u = JSON.parse(JSON.stringify(alt));
+    u.mandanten[0].urlaubskonten = {};
+    u.mandanten.push({ ...JSON.parse(JSON.stringify(alt.mandanten[0])), id: "m2", name: "Neu" });
+    const aus = zusammenfuehren(alt, u, s);
+    const neu = aus.mandanten.find((m) => m.id === "m2");
+    expect(neu.urlaubskonten).toBeUndefined();
+    expect(neu.einstellungen.urlaubsfristen).toBeUndefined();
+    expect(aus.mandanten.find((m) => m.id === "m1").urlaubskonten.x.ereignisse).toHaveLength(2);
+  });
+  it("Anonymisieren über das Speichern nimmt das Konto mit; Löschlauf leert alte Freitexte und anonymisierte Konten", () => {
+    const s = sitz("leitung", "l1");
+    const geschickt = bestandFuerRolle(mitKonto(), s);
+    const px = geschickt.mandanten[0].personen.find((p) => p.id === "x");
+    Object.assign(px, { anonym: true, vorname: "", nachname: "" });
+    const aus = zusammenfuehren(mitKonto(), geschickt, s);
+    expect(aus.verweigert).toBeUndefined();
+    expect(aus.mandanten[0].urlaubskonten.x).toBeUndefined();
+    let m = mitKonto().mandanten[0];
+    m = ereignis(m, "leitung", "l1", "ma", { typ: "pruefvermerk", text: "Gespräch geführt" }).mandant;
+    const r = urlaubskontenBereinigen(m, { grundStichtag: "2028-02-01", heute: "2030-01-01" });
+    expect(r.urlaubskonten.ma.ereignisse.find((e) => e.typ === "pruefvermerk")).toMatchObject({ text: "", textGeloescht: "2030-01-01" });
+    expect(urlaubskontenBereinigen(m, { grundStichtag: "2028-01-01" })).toBe(m);
+    const anon = { ...m, personen: m.personen.map((p) => (p.id === "x" ? { ...p, anonym: true } : p)) };
+    expect(Object.keys(urlaubskontenBereinigen(anon).urlaubskonten)).toEqual(["ma"]);
+    const lauf = raeumen({ ...anon, aufbewahrung: {} }, "2028-01-15").mandant;
+    expect(Object.keys(lauf.urlaubskonten)).toEqual(["ma"]);
+  });
+  it("Einrichten: Bezugsjahr des Altbestands setzt der Server und behält es", () => {
+    const m = betrieb(); delete m.einstellungen.urlaubsfristen;
+    const a = aktion(m, "leitung", "l1", { aktion: "einstellung", einstellung: { ab: 2029, altbestandJahr: 2001 } });
+    expect(a.mandant.einstellungen.urlaubsfristen.altbestandJahr).toBe(2028);
+    const b = aktion(a.mandant, "leitung", "l1", { aktion: "einstellung", einstellung: { ab: 2029 } });
+    expect(b.mandant.einstellungen.urlaubsfristen.altbestandJahr).toBe(2028);
   });
 });
 
