@@ -87,7 +87,7 @@ import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, ohneWirku
 import { stichtage } from "../lib/aufbewahrung.mjs";
 import { standortLoeschen } from "../lib/standortloeschung.mjs";
 import { nachgeben, inHaeppchen, jsonStrom, jsonBytesSchritte } from "../lib/nachgeben.mjs";
-import { fensterAusAnfrage, sichtImFenster, monatAusSicht, FENSTER_ETAG_ENDUNG } from "../lib/lesefenster.mjs";
+import { fensterAusAnfrage, sichtImFenster, monatAusSicht, monateDerSicht, FENSTER_ETAG_ENDUNG } from "../lib/lesefenster.mjs";
 import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionenSchritte, sichtBetrieb, beruehrteVersionenSchritte, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen } from "../lib/teilweg.mjs";
 import { bestandLesen, bestandLesenStreng, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
   bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten } from "../lib/bestand.mjs";
@@ -2152,7 +2152,10 @@ async function behandeln(req, context, ctx) {
       const fensterAktiv = fensterG && teileG ? fensterG : null;
       return (strom ? antwortStrom : antwort)({ bestand: fensterAktiv ? sichtImFenster(sichtG, fensterAktiv) : sichtG,
         etag: fensterAktiv ? `${mit.stand}${FENSTER_ETAG_ENDUNG}` : mit.stand, ...(teileG ? { teile: teileG } : {}),
-        ...(fensterAktiv ? { fenster: { von: fensterAktiv.von, bis: fensterAktiv.bis } } : {}),
+        /* Oberfläche (src/app/lesefenster.js): `monate` = alle Monate der vollen Sicht, damit sie genau den Rest nachlädt
+           und Vollständigkeit prüft; `fensterAngebot` = das Fenster steht dieser Sitzung zur Verfügung (nur mit Schalter). */
+        ...(fensterAktiv ? { fenster: { von: fensterAktiv.von, bis: fensterAktiv.bis, monate: monateDerSicht(sichtG) } } : {}),
+        ...(bestandFensterAn() && teileG ? { fensterAngebot: true } : {}),
         rolle: s.rolle, person: s.person, betrieb: s.betrieb, name: s.name,
         einheit: s.einheit ?? null, demo: s.demo === true, schreiben: schreibumfang(s.rolle), inhaber: stempelInhaber(s),
         /* WP-48 Frühwarnung: nur Leitung/Planer/Betreiber, nur der eigene Raum, nur Prozent und Ja/Nein. */

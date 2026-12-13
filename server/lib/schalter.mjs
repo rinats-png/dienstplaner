@@ -282,6 +282,9 @@ export const bestandStromAn = () => process.env.CENTRIC_BESTAND_STROM === "true"
                  GET /api/bestand/monat/JJJJ-MM lädt einen Monat nach. Nur für Rollen, die den Teilweg nutzen, und nur
                  zusammen mit CENTRIC_TEILSPEICHERUNG (sonst ist die Antwort der volle Bestand und trägt kein `fenster`).
                  Der ETag einer Fensterantwort ist kein gültiger Voll-PUT-Stand (Endung „-fenster“).
+                 An: `fenster.monate` nennt alle Monate der vollen Sicht, `fensterAngebot: true` steht in jeder Antwort mit
+                 `teile`; die Oberfläche (src/app/lesefenster.js, 7.14) lädt damit Fenster und Rest und rechnet nur auf
+                 der vollständigen Sicht.
                  Aus: von und bis werden ignoriert, /api/bestand/monat/… antwortet wie jeder unbekannte Pfad (404);
                  alles byte-gleich zum bisherigen Weg.
    Nur genau `true` schaltet ein. Eingeschaltet wird erst nach Messung und Betreiberfreigabe.
