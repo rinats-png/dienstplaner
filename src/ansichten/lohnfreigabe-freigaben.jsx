@@ -205,6 +205,36 @@ function Fristen({ f }) {
     </div>);
 }
 
+/** Nr. 69: Termine, falls heute eine Preiserhöhung angekündigt würde (nur Anzeige). */
+function Preisankuendigung({ p }) {
+  if (!p) return null;
+  return (
+    <div data-preisankuendigung="" style={{ fontSize: 13.5, lineHeight: 1.55, display: "grid", gap: 4 }}>
+      <div>Preisankündigung (Vorbereitung): Bei Ankündigung heute gälte eine Erhöhung frühestens ab {p.fruehestensAb}
+        {p.bezahltBis ? ` (Jahreslaufzeit bezahlt bis ${p.bezahltBis})` : ""}; Sonderkündigung bis {p.sonderkuendigungBis}.</div>
+      <ul aria-label="Termine zur Preisankündigung" style={{ margin: 0, paddingLeft: 20 }}>
+        {p.stufen.map((s) => <li key={s.tageVorher}>{s.tageVorher} Tage vorher: {s.datum}</li>)}
+      </ul>
+      <div style={{ color: C.dim }}>{p.hinweis}</div>
+    </div>);
+}
+
+/** Nr. 73: angekündigte Unterauftragsverarbeiter (nur Anzeige; ohne Ankündigung nichts). */
+function Unterauftraege({ u }) {
+  if (!u || !u.ankuendigungen.length) return null;
+  return (
+    <div data-unterauftraege="" style={{ fontSize: 13.5, lineHeight: 1.55, display: "grid", gap: 4 }}>
+      <div>Angekündigte Unterauftragsverarbeiter</div>
+      <ul aria-label="Angekündigte Unterauftragsverarbeiter" style={{ margin: 0, paddingLeft: 20, overflowWrap: "anywhere" }}>
+        {u.ankuendigungen.map((a) => (
+          <li key={a.kennung}>{a.dienstleister}, geplant ab {a.geplantAm}. Zweck: {a.zweck}. Verarbeitung: {a.verarbeitung}. Speicherregion: {a.speicherregion}.
+            Datenschutzgrundlage: {a.datenschutzgrundlage}. Einspruch: {a.einspruch}. Termine: {a.stufen.map((s) => s.datum).join(", ")}.
+            {a.vollstaendig ? "" : " Unvollständig oder Vorlauf unter 28 Tagen."}</li>))}
+      </ul>
+      <div style={{ color: C.dim }}>{u.hinweis}</div>
+    </div>);
+}
+
 /** Nr. 63: Stufen je Rechnung (nur Anzeige, ohne Beträge). */
 function Zahlung({ z }) {
   if (!z) return null;
@@ -288,7 +318,7 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
   const fehler = m.fehler || fehlerVorgabe || null;
   const oeffnen = async (v) => {
     m.setFehler(null);
-    try { const d = await SP.vertragLesenEinzeln(v.raum, v.mandantId); setDetail(d && { ...d.vertrag, laufzeit: d.laufzeit, erklaerungen: d.erklaerungen, zahlung: d.zahlung, fristen: d.fristen }); setWechsel({ nach: "", am: heute(), beginn: "", ende: "", vermerk: "" }); }
+    try { const d = await SP.vertragLesenEinzeln(v.raum, v.mandantId); setDetail(d && { ...d.vertrag, laufzeit: d.laufzeit, preisankuendigung: d.preisankuendigung, erklaerungen: d.erklaerungen, zahlung: d.zahlung, fristen: d.fristen }); setWechsel({ nach: "", am: heute(), beginn: "", ende: "", vermerk: "" }); }
     catch (e) { m.setFehler(e.message); }
   };
   const anlegen = () => m.mitCode(async (c) => {
@@ -314,6 +344,7 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
         {m.codeFeld}
         <Fehler text={fehler} />
         {m.hinweis && <div role="status" style={{ fontSize: 14 }}>{m.hinweis}</div>}
+        <Unterauftraege u={daten.unterauftraege} />
         {daten.unlesbar ? <div style={{ fontSize: 13.5, color: C.warn }}>{daten.unlesbar} Datensatz/Datensätze nicht unversehrt; nichts wird überschrieben.</div> : null}
         {vertraege.length === 0 ? <Leer titel="Noch kein Vertragsdatensatz" text="Unten einen Betrieb anlegen." /> : (
           <ul aria-label="Verträge" style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 }}>
@@ -332,6 +363,7 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
                 <li key={e.nr}>{e.am}: {e.von ? `${STATUS_TEXT[e.von]} → ` : ""}{STATUS_TEXT[e.nach]} ({e.durch}){e.vermerk ? ` — ${e.vermerk}` : ""}</li>))}
             </ol>
             <Laufzeit l={detail.laufzeit} />
+            <Preisankuendigung p={detail.preisankuendigung} />
             <Zahlung z={detail.zahlung} />
             <Erklaerungen liste={detail.erklaerungen} />
             <Fristen f={detail.fristen} />

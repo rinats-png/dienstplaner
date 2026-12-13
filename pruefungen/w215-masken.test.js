@@ -8,6 +8,7 @@ import path from "node:path";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { VertragsdatenKarte, VertragsunterlagenKarte, RegelregisterKarte } from "../src/ansichten/lohnfreigabe-freigaben.jsx";
+import { preisankuendigungVorschau } from "../server/lib/vertragsankuendigung.mjs";
 
 const lies = (p) => readFileSync(path.join(import.meta.dirname, "..", p), "utf8");
 const hist = [
@@ -123,5 +124,18 @@ describe("W215 Masken: Quelltext", () => {
     expect(q).not.toMatch(/borderRadius: *\d/);
     expect(q).not.toMatch(/monate/i);
     expect(q).toMatch(/finally \{ setCode\(""\)/);
+  });
+});
+
+describe("Nr. 69/73: Ankündigungen (nur Anzeige)", () => {
+  it("Termine der Preisankündigung; Unterauftragsverarbeiter nur, wenn angekündigt", () => {
+    const u = { kennung: "u1", geplantAm: "2027-02-01", dienstleister: "Beispiel", zweck: "z", verarbeitung: "v", speicherregion: "r",
+      datenschutzgrundlage: "d", einspruch: "e", vollstaendig: true, stufen: [{ datum: "2027-01-04" }] };
+    const preisankuendigung = preisankuendigungVorschau({ heute: "2027-01-01" });
+    const html = renderToStaticMarkup(h(VertragsdatenKarte, { vorgabe: { ...liste, unterauftraege: { ankuendigungen: [u], hinweis: "Entwurf." } },
+      detailVorgabe: { ...vertrag, preisankuendigung } }));
+    expect(html).toContain("frühestens ab 2027-04-01");
+    expect(html).toContain("Beispiel, geplant ab 2027-02-01");
+    expect(renderToStaticMarkup(h(VertragsdatenKarte, { vorgabe: { ...liste, unterauftraege: { ankuendigungen: [] } } }))).not.toContain("Unterauftrag");
   });
 });

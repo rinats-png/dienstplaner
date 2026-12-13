@@ -273,6 +273,7 @@ describe("Nr. 65/66: Laufzeit in der Einzelansicht", () => {
     const monatlich = await liste(b.t, "?raum=w215-r&mandantId=m1");
     expect(monatlich.laufzeit.abschnitt).toMatchObject({ art: "monat", von: "2026-12-06", bis: "2027-01-05" });
     expect(monatlich.laufzeit.hinweis).toMatch(/Ungeprüfter Entwurf/);
+    expect(monatlich.preisankuendigung.stufen.map((x) => x.tageVorher)).toEqual([90, 60, 30, 7]);   // Nr. 69, nur Anzeige
     const g = (await B.bestandLesenStreng(laden(), "w215-r")).bestand;
     g.mandanten[0].preisgestaltung = { jahresvorauszahlung: { ab: "2026-12-06" } };
     await B.bestandSchreiben(laden(), "w215-r", g, { durch: "Pruefung" });

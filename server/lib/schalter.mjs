@@ -251,6 +251,8 @@ export const klaerungsberichtAn = () => process.env.CENTRIC_KLAERUNGSBERICHT ===
                  Faktor, frischer Code bei jedem Schreiben, Pflichtvermerk, Hashkette als Historie. Betreiberablage, nicht im
                  Betriebsbestand. Das Vertragsende löst KEINE Löschung aus; die Frist S-9 bleibt eine rechtliche Prüfung.
                  Die Einzelansicht zeigt dazu Laufzeit (Nr. 65/66) Termine nach Vertragsende (Nr. 70) und Zahlungsstufen je Rechnung (Nr. 63) — nur Anzeige.
+                 Ebenso nur Anzeige (lib/vertragsankuendigung.mjs): Termine einer Preisankündigung (Nr. 69) und angekündigte
+                 Unterauftragsverarbeiter (Nr. 73, heute keine).
                  Nr. 75: GET/POST /api/vertragsunterlagen (Leitung) nur, wenn zusätzlich im Code eine Fassung von AGB und AVV
                  freigegeben ist (lib/vertragsannahme.mjs, heute keine).
                  Aus: beide Wege 404.

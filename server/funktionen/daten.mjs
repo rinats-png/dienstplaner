@@ -68,6 +68,7 @@ import { vertragAnlegen, statusWechseln, folge as vertragFolge } from "../lib/ve
 import { vertragSchluessel, vertragLesen, vertragSchreiben, vertraegeAuflisten } from "../lib/vertragsstatus-ablage.mjs";
 import { laufzeitAm, kuendigungZum, LAUFZEIT_HINWEIS } from "../lib/vertragslaufzeit.mjs";
 import { vertragsendeFristen } from "../lib/vertragsfristen.mjs";
+import { preisankuendigungVorschau, unterauftragAnkuendigungen, UNTERAUFTRAG_ANKUENDIGUNGEN, UNTERAUFTRAG_HINWEIS } from "../lib/vertragsankuendigung.mjs";
 import { zahlungsTermine } from "../lib/zahlungsverzug.mjs";
 import { ANNAHME_HINWEIS, freigegebeneUnterlagen, annehmen, kuendigen, annahmeLesen, annahmeSchreiben } from "../lib/vertragsannahme.mjs";
 import { LOESCHREGELN, gesperrteArten } from "../lib/loeschregeln.mjs";
@@ -5404,7 +5405,8 @@ async function behandeln(req, context, ctx) {
         const raumV = pV.get("raum"), mandantV = pV.get("mandantId");
         if (raumV === null && mandantV === null) {
           const lV = await vertraegeAuflisten(store);
-          return antwort({ vertraege: lV.vertraege, unlesbar: lV.unlesbar, folge: vertragFolge(null) });
+          return antwort({ vertraege: lV.vertraege, unlesbar: lV.unlesbar, folge: vertragFolge(null),
+            unterauftraege: { ankuendigungen: unterauftragAnkuendigungen(UNTERAUFTRAG_ANKUENDIGUNGEN, heuteV), hinweis: UNTERAUFTRAG_HINWEIS } });
         }
         if (!kennungV(raumV) || !kennungV(mandantV)) return antwort({ fehler: "Angaben: raum und mandantId (Kennungen)." }, 400);
         const eV = await vertragLesen(store, raumV, mandantV);
@@ -5414,7 +5416,7 @@ async function behandeln(req, context, ctx) {
         }
         if (eV.vertrag === null) return antwort({ fehler: "Kein Vertragsdatensatz.", code: "KEIN_VERTRAG" }, 404);
         /* Nr. 65/66: nur Anzeige. Die Jahresvorauszahlung steht in der Preisgestaltung des Betriebs; ist er nicht lesbar, wird nichts gerechnet. */
-        let laufzeit = null;
+        let laufzeit = null, preisankuendigung = null;
         const gL = await bestandLesenStreng(store, raumV).catch(() => null);
         /* Nr. 63: Stufen zu den Rechnungen dieses Betriebs — nur Anzeige, ohne Beträge. */
         const zahlung = zahlungsTermine(gL && gL.bestand ? gL.bestand.rechnungen : null, mandantV, heuteV);
@@ -5423,12 +5425,13 @@ async function behandeln(req, context, ctx) {
           if (mL) {
             const angabenL = { vertragsbeginn: eV.vertrag.vertragsbeginn, jahresAb: (mL.preisgestaltung && mL.preisgestaltung.jahresvorauszahlung && mL.preisgestaltung.jahresvorauszahlung.ab) || null };
             laufzeit = { abschnitt: laufzeitAm(angabenL, heuteV), kuendigung: kuendigungZum(angabenL, heuteV), hinweis: LAUFZEIT_HINWEIS };
+            preisankuendigung = preisankuendigungVorschau({ heute: heuteV, jahresAb: angabenL.jahresAb });   // Nr. 69: nur Anzeige
           }
         }
         /* Nr. 75: Zustimmungen und Kündigungserklärungen der Leitung, ohne Personenkennung; null = nicht lesbar. */
         const aV = await annahmeLesen(store, raumV, mandantV);
         const erklaerungen = aV.ok ? aV.kette.map((e) => ({ nr: e.nr, art: e.art, am: e.am, fassung: e.fassung, wirksamZum: e.wirksamZum })) : null;
-        return antwort({ vertrag: eV.vertrag, folge: vertragFolge(eV.vertrag), erklaerungen, laufzeit, zahlung, fristen: vertragsendeFristen(eV.vertrag.vertragsendeAm, heuteV) });
+        return antwort({ vertrag: eV.vertrag, folge: vertragFolge(eV.vertrag), erklaerungen, laufzeit, preisankuendigung, zahlung, fristen: vertragsendeFristen(eV.vertrag.vertragsendeAm, heuteV) });
       }
       const { aktion: aktionV, raum: raumV, mandantId: mandantV, zweifaktor: codeV, ...restV } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
       const ERLAUBT_V = ["nach", "am", "vertragsbeginn", "vertragsendeAm", "vermerk", "kaufmaennischeRef"];
