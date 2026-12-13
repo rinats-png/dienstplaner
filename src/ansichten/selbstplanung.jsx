@@ -23,7 +23,7 @@ import { istArchiviert } from "../lib/dienstart-archiv.js";
    ========================================================================== */
 export function Selbstplanung({ sitz, akt, gehZu }) {
   const m = sitz.mandant;
-  const darfFuehren = darf(sitz, "plan.edit.all") || darf(sitz, "plan.edit.unit");
+  const darfFuehren = darf(sitz, "plan.edit.all");
   const [neu, setNeu] = useState(false);
   const [monat, setMonat, leereMonat] = useEntwurf(() => addDays(heute(), 40).slice(0, 7));
   const [tage, setTage, leereTage] = useEntwurf(7);

@@ -1,6 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { kann } from "../lib/fachlogik.js";
-import { darf } from "../lib/berechtigung.js";
+import { darf, nurPruefzugang } from "../lib/berechtigung.js";
 import { arbeitsplatzModule, sitzungsRolle } from "../module/zugriff.js";
 import { betriebsratModuleSichtbar } from "../module/betriebsrat-sicht.js";
 
@@ -48,7 +48,7 @@ export const BEREICHE = [
     ["offene", "Offene Schichten", null],
     ["antraege", "Anträge", "req.approve.unit"],
     ["boerse", "Tauschbörse", "req.create"],
-    ["wuensche", "Wunschdienste", "SCHICHT"],
+    ["wuensche", "Wunschdienste", "SCHICHT_WUNSCH"],
     ["aushang", "Schwarzes Brett", null],
     ["buch", "Dienstbuch", "plan.edit.unit"],
   ]},
@@ -140,6 +140,8 @@ export function ansichtErlaubt(sitz, recht) {
   if (recht && recht.startsWith("OHNE_BR_KUNDE:"))
     return sitz.person.rolle !== "betriebsrat" && sitz.zugangRolle !== "kunde" && darf(sitz, recht.slice(14));
   if (recht === "SCHICHT") return sitz.person.imSchichtdienst !== false;   // Geschäftszimmer fährt keine Schicht
+  /* Wünsche speichert der Prüfzugang nicht (Server: 403). */
+  if (recht === "SCHICHT_WUNSCH") return sitz.person.imSchichtdienst !== false && !nurPruefzugang(sitz);
   if (recht === "BETRIEB") return betriebAnsichtErlaubt(sitz);
   if (recht === "MODULARBEIT") return arbeitsplatzModule(sitz).length > 0;
   if (recht === "BR_MODULE") return betriebsratModuleSichtbar(sitz);

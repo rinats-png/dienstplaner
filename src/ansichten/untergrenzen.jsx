@@ -14,7 +14,7 @@ import { UntergrenzenUebersicht } from "../komponenten/uebersichten.jsx";
 
 export function Untergrenzen({ sitz, akt, ym }) {
   const m = sitz.mandant;
-  const darfPflegen = darf(sitz, "plan.edit.unit");
+  const darfPflegen = darf(sitz, "plan.edit.all");
   const einheiten = (m.einheiten || []).filter((e) => !e.pool);
   const [einheitId, setEinheitId] = useState((einheiten[0] || {}).id || "");
   const einheit = einheiten.find((e) => e.id === einheitId) || null;

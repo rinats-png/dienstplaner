@@ -18,7 +18,7 @@ import { NachrichtenWerkstattKarte } from "./intelligence/NachrichtenWerkstatt.j
 import { FragenKarte } from "./intelligence/FragenAnDaten.jsx";
 import { DienstKarte } from "./dienstkarte.jsx";
 import { personTag, besetzung, offeneErfassung, useSchutzkonflikte, nachweisLage, tagesaufgaben, einrichtungsstand, belastbarkeit } from "../lib/fachlogik.js";
-import { darf } from "../lib/berechtigung.js";
+import { darf, nurPruefzugang } from "../lib/berechtigung.js";
 import { ppugvZeilen } from "../lib/planhilfen.js";
 import { StartGruss, StartAktionen, StartBento, StartBereich, bereichsAuswahl, bereichAusWahl, schnellwege } from "../komponenten/startkacheln.jsx";
 
@@ -86,7 +86,7 @@ export function Prioritaeten({ sitz, akt, gehZu, oeffneTag }) {
           ton: "warn", weg: () => gehZu("belastbarkeit"), knopf: "Belastbarkeit ansehen" });
     }
 
-    if (p.imSchichtdienst !== false) {
+    if (p.imSchichtdienst !== false && !nurPruefzugang(sitz)) {
       const zeiten = offeneErfassung(m, p, addDays(d0, -1)).length;
       if (zeiten)
         l.push({ id: "zeiten", zahl: zeiten, einheit: zeiten === 1 ? "Tag" : "Tage", titel: "Zeiten bestätigen",

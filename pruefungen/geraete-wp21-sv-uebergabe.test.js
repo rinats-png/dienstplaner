@@ -112,10 +112,10 @@ describe("WP-21-SV: Startseite bei offenem Nachtdienst von gestern (Absturz beho
 });
 
 describe("WP-21-SV: Krankmeldung der Schichtverantwortung (RB-2)", () => {
-  it("Die Leiste unten bietet „Krank“ fuer jede Rolle ausser dem Betreiber (Quelltext der Leiste)", async () => {
+  it("Die Leiste unten bietet „Krank“ fuer jede Rolle ausser Betreiber und Betriebsrat (Quelltext der Leiste)", async () => {
     const { readFileSync } = await import("node:fs");
     const q = readFileSync(new URL("../src/App.jsx", import.meta.url), "utf8");
-    expect(q).toMatch(/\{!istBetreiber && <button onClick=\{\(\) => akt\.oeffneKrankmeldung\(sitz\.person\.id\)\}>/);
+    expect(q).toMatch(/\{!istBetreiber && sitz\.person\.rolle !== "betriebsrat" && <button onClick=\{\(\) => akt\.oeffneKrankmeldung\(sitz\.person\.id\)\}>/);
   });
   it("Das Blatt bietet der Schichtverantwortung die Hauptaktion; die Meldung ist vorlaeufig, auch bei offenem Nachtdienst", () => {
     const s = sitzFuer(betrieb(), "subplaner");

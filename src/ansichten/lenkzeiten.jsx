@@ -49,7 +49,7 @@ import { RegelKarte, LENKZEIT_REGELN } from "../komponenten/uebersichten-3.jsx";
    ========================================================================== */
 export function Lenkzeiten({ sitz, akt }) {
   const m = sitz.mandant;
-  const darfPflegen = darf(sitz, "plan.edit.unit");
+  const darfPflegen = darf(sitz, "plan.edit.all");
   const [woche, setWoche] = useState(montag(heute()));
   /* Fremde Lenkzeiten bekommt nur, wer sie pflegt — Beschäftigte sehen die
      eigenen (sicht.mjs), alle anderen Einträge wären leer. */

@@ -22,7 +22,7 @@ import { DOW, fLang, fKurz } from "../lib/datum.js";
 import { besetzung, pruefen, abwesenheitAm, belastbarkeit, aktiveImAusgleich, ausgleichPruefen, ersatzVorschlaege, eigeneEinheitVon, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
 import { C } from "../farben.js";
 import { imDienst, einheitAm } from "../../server/lib/fachpruefung.mjs";
-import { darf } from "../lib/berechtigung.js";
+import { darf, darfKrankMelden } from "../lib/berechtigung.js";
 import { ansichtErlaubt } from "../app/navigation.js";
 import { planerZustand } from "../lib/planer-oberflaeche.js";
 import { n1, zweiterZeiten } from "../lib/format.js";
@@ -145,7 +145,7 @@ export function bereichAusWahl(auswahl, wunsch) {
 export function schnellwege(sitz, akt, gehZu) {
   const p = sitz.person;
   const l = [];
-  if (p.imSchichtdienst !== false && akt && akt.oeffneKrankmeldung)
+  if (p.imSchichtdienst !== false && darfKrankMelden(sitz) && akt && akt.oeffneKrankmeldung)
     l.push({ id: "krank", titel: "Krank melden", sub: "Krankmeldung erfassen", icon: "krank", ton: "rot", weg: () => akt.oeffneKrankmeldung(p.id) });
   if (ansichtErlaubt(sitz, "req.create"))
     l.push({ id: "tausch", titel: "Dienst tauschen", sub: "Anfrage stellen", icon: "tausch", ton: "blau", weg: () => gehZu("boerse") });
@@ -155,7 +155,7 @@ export function schnellwege(sitz, akt, gehZu) {
     l.push({ id: "import", titel: "Daten importieren", sub: "Personal aus einer Datei", icon: "export", ton: "gruen", weg: () => akt.oeffneImport() });
   if (darf(sitz, "plan.publish") && ansichtErlaubt(sitz, "plan.view.all"))
     l.push({ id: "freigeben", titel: "Plan freigeben", sub: "Im Monatsplan an das Team", icon: "kalender", ton: "gruen", weg: () => gehZu("plan") });
-  if (ansichtErlaubt(sitz, "SCHICHT"))
+  if (ansichtErlaubt(sitz, "SCHICHT_WUNSCH"))
     l.push({ id: "wuensche", titel: "Wunschdienste", sub: "Gern oder lieber nicht", icon: "stern", ton: "orange", weg: () => gehZu("wuensche") });
   l.push({ id: "aushang", titel: "Schwarzes Brett", sub: "Aushänge im Betrieb", icon: "nadel", ton: "blau", weg: () => gehZu("aushang") });
   return l.slice(0, 4);
