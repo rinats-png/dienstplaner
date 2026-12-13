@@ -15,6 +15,7 @@
    Die Endpunkte stehen in server/funktionen/daten.mjs.
    ========================================================================== */
 
+import { BUCHUNGEN_FELD, ersterBuchungstag } from "./stundenkonto-buchungen.mjs";
 import { beschaeftigungBeiWiederherstellung } from "./beschaeftigung.mjs";
 import { gespeicherterBetrieb, rollenwechselErlaubt, VERTRAGSFELDER, BETREIBERSTAMM, darfPlanFreigeben, anonymWertGueltig } from "./rechte.mjs";
 import { PERSONENFELDER, VOLL_PERSON, VOLL_BETRIEB, NUR_LEITUNG_FELDER, siehtLeitungsfelder } from "./sicht.mjs";
@@ -350,6 +351,13 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
       if (nJetzt && nJetzt !== personalnummerNorm(rein.personalnummer)) liste.add(nJetzt);
       if (liste.size) rein[FRUEHERE_NUMMERN] = [...liste];
       else delete rein[FRUEHERE_NUMMERN];
+      /* Buchungen im Stundenkonto (Nr. 97): wie Dienstbuch und Übergaben nur angehängt — eine Sicherung nimmt keine weg
+         (sonst wäre Ausgezahltes erneut auszahlbar). Jetziger Stand, dazu nach Kennung, was nur die Sicherung hat. */
+      const gebucht = Array.isArray(heute2[BUCHUNGEN_FELD]) ? heute2[BUCHUNGEN_FELD] : [];
+      const bekannt = new Set(gebucht.map((b) => b && b.id));
+      const alle = [...gebucht, ...(Array.isArray(p[BUCHUNGEN_FELD]) ? p[BUCHUNGEN_FELD] : []).filter((b) => b && !bekannt.has(b.id))];
+      if (alle.length) rein[BUCHUNGEN_FELD] = alle;
+      else delete rein[BUCHUNGEN_FELD];
     }
     /* Wertform von `anonym` (rechte.mjs anonymWertFehler): Aus der Sicherung kommt nur wahr, falsch oder fehlend; sonst gilt
        der jetzige Stand der Person, ohne ihn fehlt das Feld. Abgewiesen wird die Rücksicherung deswegen nicht. */
@@ -381,6 +389,17 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
   for (const feld of [...VERTRAGSFELDER, ...BETREIBERSTAMM]) {
     if (feld in alt) zurueck[feld] = alt[feld];
     else delete zurueck[feld];
+  }
+  /* Buchungen im Stundenkonto (Nr. 97): Läge der Kontobeginn der Sicherung hinter einer Buchung, gilt der jetzige weiter. */
+  {
+    const gebucht = ersterBuchungstag(zurueck), kb = zurueck.einstellungen && zurueck.einstellungen.kontobeginn;
+    if (gebucht && typeof kb === "string" && kb > gebucht) {
+      const z = { ...zurueck.einstellungen }, a = alt.einstellungen || {};
+      for (const f of ["kontobeginn", "kontobeginnGeaendertAm", "kontobeginnGeaendertVon"]) {
+        if (f in a) z[f] = a[f]; else delete z[f];
+      }
+      zurueck.einstellungen = z;
+    }
   }
   /* Rückgängig-Daten der Planvorschlag- und Verbessern-Übernahme (planerRueckgaengig, WP-I7/WP-I9; Betreiberentscheidung 2026-11-28 a):
      Sie gehören zu genau dem Plan, auf dem die Übernahme lief. Nach dem Rückspielen ist das nicht mehr dieser Plan — weder der

@@ -93,7 +93,7 @@ const B1 = () => person("b1", "mitarbeiter", "e2", {
   austritt: M("AUSTRITT-B1"),
   qualNachweise: [{ qualId: "pfk", ablauf: "2030-01-01", datei: M("DATEI-B1") }, { qualId: "masern", vorhanden: true }],
   kompetenzNachweise: [{ id: M("KOMPETENZ-B1") }], verfuegbarkeit: { aktiv: M("VERFUEGBARKEIT-B1") },
-  wunschfrei: [M("WUNSCHFREI-B1")], stundenuebertrag: M("STUNDEN-B1"), startsaldo: { ab: "2026-11-01", stunden: 5, am: M("STARTSALDO-B1"), von: "l1" }, urlaubsanspruch: M("URLAUB-B1"), urlaubsanspruchJahr: { 2099: M("URLAUBJAHR-B1") },
+  wunschfrei: [M("WUNSCHFREI-B1")], stundenuebertrag: M("STUNDEN-B1"), startsaldo: { ab: "2026-11-01", stunden: 5, am: M("STARTSALDO-B1"), von: "l1" }, kontobuchungen: [{ id: M("BUCHUNG-B1"), datum: "2026-11-02", art: "korrektur", stunden: 1, grund: "Probe", am: "2026-11-02T00:00:00.000Z", von: "l1" }], urlaubsanspruch: M("URLAUB-B1"), urlaubsanspruchJahr: { 2099: M("URLAUBJAHR-B1") },
   zusatzurlaubSbv: { ab: M("SBV-B1") }, urlaubVorarbeitgeber: { 2099: M("VORURLAUB-B1") },
   urlaubFrueher: M("URLAUBFRUEHER-B1"), urlaubsuebertrag: M("URLAUBSUEBERTRAG-B1"), einarbeitung: { bis: M("EINARBEITUNG-B1") },
   /* Arbeitszeitverteilung (Entscheidung 2026-12-12): gültige Form, sonst wiese der Server das Schreiben ab (422). */
@@ -381,8 +381,8 @@ const ZEILEN = {
   "Kompetenznachweise (`kompetenzNachweise`)": { sonden: [mk("KOMPETENZ-B1")] },
   "Zuständigkeitsbereich, Verfügbarkeit, operative Einschränkungen (`bereich`, `verfuegbarkeit`, `einschraenkungen` ohne Wiedereingliederung)": {
     sonden: [mk("VERFUEGBARKEIT-B1")] },
-  "Konten, Wünsche, Einarbeitung (`stundenuebertrag`, `startsaldo`, `urlaubsanspruch`, `urlaubsanspruchJahr`, `urlaubsuebertrag`, `arbeitszeitverteilung`, `wunschfrei`, `einarbeitung`)": {
-    sonden: [mk("STUNDEN-B1"), mk("STARTSALDO-B1"), mk("URLAUB-B1"), mk("URLAUBJAHR-B1"), mk("URLAUBSUEBERTRAG-B1"), mk("WUNSCHFREI-B1"), mk("EINARBEITUNG-B1")] },
+  "Konten, Wünsche, Einarbeitung (`stundenuebertrag`, `startsaldo`, `kontobuchungen` – deren Grund nur LT/KD und die Person, `urlaubsanspruch`, `urlaubsanspruchJahr`, `urlaubsuebertrag`, `arbeitszeitverteilung`, `wunschfrei`, `einarbeitung`)": {
+    sonden: [mk("STUNDEN-B1"), mk("STARTSALDO-B1"), mk("BUCHUNG-B1"), mk("URLAUB-B1"), mk("URLAUBJAHR-B1"), mk("URLAUBSUEBERTRAG-B1"), mk("WUNSCHFREI-B1"), mk("EINARBEITUNG-B1")] },
   "Zeitraum Schwerbehinderung für den Zusatzurlaub und Urlaub vom früheren Arbeitgeber (`zusatzurlaubSbv`, `urlaubVorarbeitgeber`; lesen und schreiben nur LT, eigene Daten über die Auskunft nach Art. 15)": {
     sonden: [mk("SBV-B1"), mk("VORURLAUB-B1")] },
   "Beschäftigungsmodell und Monatsstundengrenze (`beschaeftigungsmodell`, `stundenGrenzeMonat`)": {
@@ -721,8 +721,8 @@ const FELD_ZEILE = {
   "Kompetenznachweise (`kompetenzNachweise`)": ["kompetenzNachweise"],
   "Zuständigkeitsbereich, Verfügbarkeit, operative Einschränkungen (`bereich`, `verfuegbarkeit`, `einschraenkungen` ohne Wiedereingliederung)":
     ["bereich", "verfuegbarkeit", "einschraenkungen"],
-  "Konten, Wünsche, Einarbeitung (`stundenuebertrag`, `startsaldo`, `urlaubsanspruch`, `urlaubsanspruchJahr`, `urlaubsuebertrag`, `arbeitszeitverteilung`, `wunschfrei`, `einarbeitung`)":
-    ["stundenuebertrag", "startsaldo", "urlaubsanspruch", "urlaubsanspruchJahr", "urlaubsuebertrag", "urlaubFrueher", "arbeitszeitverteilung", "wunschfrei", "einarbeitung"],
+  "Konten, Wünsche, Einarbeitung (`stundenuebertrag`, `startsaldo`, `kontobuchungen` – deren Grund nur LT/KD und die Person, `urlaubsanspruch`, `urlaubsanspruchJahr`, `urlaubsuebertrag`, `arbeitszeitverteilung`, `wunschfrei`, `einarbeitung`)":
+    ["stundenuebertrag", "startsaldo", "kontobuchungen", "urlaubsanspruch", "urlaubsanspruchJahr", "urlaubsuebertrag", "urlaubFrueher", "arbeitszeitverteilung", "wunschfrei", "einarbeitung"],
   "Beschäftigungsmodell und Monatsstundengrenze (`beschaeftigungsmodell`, `stundenGrenzeMonat`)":
     ["beschaeftigungsmodell", "stundenGrenzeMonat"],
   "Personalnummer (`personalnummer`, Lohnexport)": ["personalnummer", "frueherePersonalnummern"],   // W204: frühere Nummern (Serverfeld) wie die Nummer

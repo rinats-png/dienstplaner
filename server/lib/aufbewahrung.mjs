@@ -693,6 +693,8 @@ export function anonymisiere(p) {
     schutz: undefined,
     zusatzurlaubSbv: undefined,
     urlaubVorarbeitgeber: undefined,
+    /* Buchungen im Stundenkonto bleiben (Saldo), ihr Freitext nicht. */
+    ...(Array.isArray(p.kontobuchungen) ? { kontobuchungen: p.kontobuchungen.map((b) => ({ ...b, grund: "" })) } : {}),
     anonym: true,
     anonymSeit: undefined,
   };
