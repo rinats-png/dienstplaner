@@ -108,7 +108,7 @@
    ========================================================================== */
 
 /* Die Funktionen in page.evaluate laufen im Browser, nicht in Node. */
-/* global document, window, getComputedStyle, sessionStorage */
+/* global document, window, getComputedStyle */
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";

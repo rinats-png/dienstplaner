@@ -11,7 +11,6 @@
    ========================================================================== */
 
 import js from "@eslint/js";
-import react from "eslint-plugin-react";
 import hooks from "eslint-plugin-react-hooks";
 import globals from "globals";
 
@@ -30,20 +29,15 @@ export default [
       globals: { ...globals.browser },
       parserOptions: { ecmaFeatures: { jsx: true } },
     },
-    plugins: { react, "react-hooks": hooks },
-    settings: { react: { version: "19.3" } },
+    plugins: { "react-hooks": hooks },
     rules: {
       ...js.configs.recommended.rules,
-      ...hooks.configs.recommended.rules,
-      /* Das automatische JSX braucht kein React im Geltungsbereich */
-      "react/react-in-jsx-scope": "off",
-      /* Ohne diese Regel gilt eine Komponente, die nur im JSX vorkommt, als
-         „nie benutzt": no-unused-vars kennt JSX nicht. Rund neun von zehn
-         Warnungen waren dieses Missverständnis und verdeckten die echten. */
-      "react/jsx-uses-vars": "warn",
-      /* Nach Extraktionen (WP-39) blieben fehlende Komponenten-Imports unentdeckt bis zum Render-Test */
-      "react/jsx-no-undef": "error",
-      "react/prop-types": "off",
+      /* Genau die beiden Hook-Regeln wie bisher. Das „recommended“ ab Version 6 bringt zusätzlich die Regeln des
+         React-Compilers mit; sie einzuführen ist eine eigene Entscheidung. */
+      "react-hooks/rules-of-hooks": "error",
+      "react-hooks/exhaustive-deps": "warn",
+      /* Ab ESLint 10 zählen Verweise aus JSX: no-unused-vars kennt nur im JSX benutzte Komponenten, no-undef findet
+         fehlende Imports. eslint-plugin-react (jsx-uses-vars, jsx-no-undef) entfällt damit (pruefungen/dep4-eslint-jsx.test.js). */
       /* Ungenutzte Argumente sind oft Absicht (Signaturen), ungenutzte
          Variablen selten. */
       "no-unused-vars": ["warn", { args: "none", varsIgnorePattern: "^_" }],
