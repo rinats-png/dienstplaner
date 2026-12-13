@@ -1596,9 +1596,9 @@ zusammen. `src/speicher.js` `lies()` gibt nur diese an die Anwendung; bis dahin 
   Variante C (nur berührte Scherben lesen) oder serverseitig gerechnete Konten (Übertrag je Person und Monat) — beides eigener Umfang.
 - **Keine Bedienung vor dem vollständigen Laden:** Die Anwendung erscheint erst mit der ganzen Historie. Früher bedienbar wäre sie nur, wenn
   jeder Verbraucher aus 2.5 einzeln einen Ladezustand bekäme oder serverseitig rechnete.
-- **Offline-Stand (Review 13.12. C) — Einschaltbedingung:** Mit Schalter an wird der Offline-Stand des Dienstarbeiters nur noch über volle
-  Abrufe erneuert (erster Start, Neulesen des Teilwegs, Vergleichslesen); er kann deutlich älter sein (mit Zeitpunkt gekennzeichnet).
-  Vor dem Einschalten von `CENTRIC_BESTAND_FENSTER` muss der Offline-Stand aus der zusammengesetzten Sicht aufgefrischt werden (oder der
-  Betreiber nimmt den älteren Offline-Stand ausdrücklich hin).
+- **Offline-Stand (Review 13.12. C) — erledigt:** Die zusammengesetzte Sicht ersetzt den abgelegten Offline-Stand derselben Sitzung
+  (`src/speicher.js` `offlineStandAuffrischen`; neu angelegt wird nichts).
 - `GET /api/bestand/monat/…` nutzt die Oberfläche nicht (ein Abruf je Monat wäre je eine volle Lesung).
-- Messung, Browser-Abnahme mit Schalter an (isoliert) und Einschalten: gesondert.
+- Browser-Nachweis mit Schalter an: `e2e/lesefenster-echtserver.spec.mjs` (je Rolle gleiche Texte der Ansichten wie ohne Fenster,
+  Speichern, fremdes Schreiben beim Nachladen, Neuladen, offline; isoliert grün am 13.12.).
+- Messung und Einschalten: gesondert.
