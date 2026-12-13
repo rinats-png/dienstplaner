@@ -29,6 +29,13 @@ const NACHTRAG = {
     ]
   ],
   "src/main.jsx": [
+    ["sitzungsendeHinweisAbholen, sitzungsendeKontoweg }", "sitzungsendeHinweisAbholen }"],
+    ["const SITZUNGSENDE_KONTO = !!SITZUNGSENDE_BEIM_START && sitzungsendeKontoweg();\n", ""],
+    ["  /* Konto-Nutzer sehen nach dem Sitzungsende zuerst ihren Anmeldeweg, nicht das Codefeld. */\n  const [kontoZuerst, setKontoZuerst] = useState(SITZUNGSENDE_KONTO);\n", ""],
+    ["    setKontoZuerst(false); setMitCode(true); setBetreiber(false); setFehler(null); setCode(", "    setMitCode(true); setBetreiber(false); setFehler(null); setCode("],
+    ["        ) : kontoZuerst ? (\n          <KontoEinstieg F={C} start=\"anmelden\" hinweis={SITZUNGSENDE_BEIM_START} onCode={() => setKontoZuerst(false)} />\n", ""],
+    ["!verifizieren && !kontoZuerst && <KontoEinstieg key", "!verifizieren && <KontoEinstieg key"],
+    ["onClick={() => { setKontoZuerst(false); setMitCode(true); setBetreiber(true);", "onClick={() => { setMitCode(true); setBetreiber(true);"],
     ["anmeldeFaktorLage, fehlerNachEinrichtung }", "anmeldeFaktorLage }"],
     ["betreiber={betreiber}\n                onEingerichtet={() => setFehler(fehlerNachEinrichtung)} />}", "betreiber={betreiber} />}"],
   ],

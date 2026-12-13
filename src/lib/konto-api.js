@@ -18,6 +18,8 @@
 
 /** Pfad des Bestätigungslinks aus der Mail — derselbe Wert wie VERIFIZIERUNGSPFAD in server/lib/registrierung.mjs. */
 export const VERIFIZIERUNGSPFAD = "/verifizieren";
+/** Merker im Speicher des Reiters, über welchen Weg die Sitzung entstand (nur „konto“, kein Inhalt). */
+export const ANMELDEWEG_SCHLUESSEL = "centric:anmeldeweg";
 /** Pfad des Rücksetzlinks aus der Mail — derselbe Wert wie ZURUECKSETZPFAD in server/lib/passwortzuruecksetzen.mjs. */
 export const ZURUECKSETZPFAD = "/zuruecksetzen";
 /** Ablageschlüssel des Arbeitsmerkmals — derselbe Wert wie SCHLUESSEL in src/speicher.js. */
@@ -167,6 +169,8 @@ export const istZuruecksetzAdresse = (pfad) => String(pfad || "").replace(/\/+$/
  */
 export function arbeitssitzungAblegen(token, ablage = sessionStorage) {
   ablage.setItem(TOKEN_SCHLUESSEL, token);
+  /* Nach dem Sitzungsende zeigt die Anmeldung diesem Reiter den Kontoweg statt des Codefelds (app/sitzungsende.js). */
+  ablage.setItem(ANMELDEWEG_SCHLUESSEL, "konto");
 }
 
 /* --------------------------------------------------------------------------

@@ -18,10 +18,11 @@ import { CODEFELD } from "./lib/eingabefelder.js";
 import { useVerlustSperre } from "./verlustweg.jsx";
 import { halter as verlustHalter } from "./lib/verlustweg-halter.js";
 import { v4EinstiegAnwenden, v4EinstiegVerlassen, v4ThemaGemerkt, v4SystemthemaBeobachten } from "./v4/thema.js";
-import { sitzungsendeBeobachten, sitzungsendeHinweisAbholen } from "./app/sitzungsende.js";
+import { sitzungsendeBeobachten, sitzungsendeHinweisAbholen, sitzungsendeKontoweg } from "./app/sitzungsende.js";
 
 /* Befund B-L4: der Hinweis nach dem Neuladen wegen Sitzungsende — einmal je Laden gelesen (nicht im Zustand, StrictMode). */
 const SITZUNGSENDE_BEIM_START = sitzungsendeHinweisAbholen();
+const SITZUNGSENDE_KONTO = !!SITZUNGSENDE_BEIM_START && sitzungsendeKontoweg();
 
 /* ==========================================================================
    EINSTIEG
@@ -706,6 +707,8 @@ function Einstieg() {
   const [demos, setDemos] = useState(null);
   /* B-L4: nach dem Sitzungsende (src/app/sitzungsende.js) gleich die Anmeldung mit Code und dem Hinweis. */
   const [mitCode, setMitCode] = useState(!!SITZUNGSENDE_BEIM_START);
+  /* Konto-Nutzer sehen nach dem Sitzungsende zuerst ihren Anmeldeweg, nicht das Codefeld. */
+  const [kontoZuerst, setKontoZuerst] = useState(SITZUNGSENDE_KONTO);
   const [betreiber, setBetreiber] = useState(false);
   const [selbst, setSelbst] = useState(false);
   const [preise, setPreise] = useState(false);
@@ -762,7 +765,7 @@ function Einstieg() {
   };
   /* Nach dem Einlösen einer Einladung: den Code ins Anmeldefeld übernehmen — angemeldet wird erst mit „Anmelden“. */
   const zurAnmeldung = (neu) => {
-    setMitCode(true); setBetreiber(false); setFehler(null); setCode(String(neu).toUpperCase());
+    setKontoZuerst(false); setMitCode(true); setBetreiber(false); setFehler(null); setCode(String(neu).toUpperCase());
     setTimeout(() => { const feld = document.getElementById("code"); if (feld) feld.focus(); }, 0);
   };
   const senden = () => { if (code.trim() && !laeuft)
@@ -825,6 +828,8 @@ function Einstieg() {
             <div style={{ fontSize: 14.5, color: C.dim }}>
               {ROLLENNAME[begruessung.rolle] || begruessung.rolle} — wird geöffnet …</div>
           </div>
+        ) : kontoZuerst ? (
+          <KontoEinstieg F={C} start="anmelden" hinweis={SITZUNGSENDE_BEIM_START} onCode={() => setKontoZuerst(false)} />
         ) : (<>
 
           {/* ---------------------- Testzugänge ---------------------- */}
@@ -1008,7 +1013,7 @@ function Einstieg() {
         </p>
         {/* WP-18: Einladung der Organisationsleitung einlösen → persönlicher Zugangscode. */}
         {!begruessung && !verifizieren && <EinladungEinstieg F={C} onAnmelden={zurAnmeldung} />}
-        {!begruessung && !verifizieren && <KontoEinstieg key={kontoStart || "zu"} F={C} start={kontoStart} />}
+        {!begruessung && !verifizieren && !kontoZuerst && <KontoEinstieg key={kontoStart || "zu"} F={C} start={kontoStart} />}
 
         {/* Der Betreiberzugang steht bewusst nicht bei den Testzugängen: Wer
             Datenräume anlegen kann, darf nicht mit einem Antippen erreichbar
@@ -1016,7 +1021,7 @@ function Einstieg() {
             geht nichts. */}
         {!begruessung && !verifizieren && (
           <div style={{ marginTop: 26, paddingTop: 20, borderTop: `1px solid ${C.line}` }}>
-            <button onClick={() => { setMitCode(true); setBetreiber(true); setFehler(null); }}
+            <button onClick={() => { setKontoZuerst(false); setMitCode(true); setBetreiber(true); setFehler(null); }}
               style={{ border: "none", background: "transparent", color: C.dim,
                 fontFamily: "inherit", fontSize: 12.5, cursor: "pointer", padding: 0 }}>
               Betreiberkonsole

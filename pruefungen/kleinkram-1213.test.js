@@ -2,6 +2,8 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { anmeldeFaktorLage, fehlerNachEinrichtung } from "../src/betreiber-2fa.jsx";
+import { arbeitssitzungAblegen, ANMELDEWEG_SCHLUESSEL } from "../src/lib/konto-api.js";
+import { sitzungsendeKontoweg } from "../src/app/sitzungsende.js";
 
 const lies = (pfad) => readFileSync(new URL(pfad, import.meta.url), "utf8");
 
@@ -26,5 +28,24 @@ describe("Anmeldemaske: Hinweis nach der Einrichtung des zweiten Faktors", () =>
   it("die Bestätigung meldet es an die Maske", () => {
     expect(lies("../src/betreiber-2fa.jsx")).toContain("if (onEingerichtet) onEingerichtet();");
     expect(lies("../src/main.jsx")).toContain("onEingerichtet={() => setFehler(fehlerNachEinrichtung)}");
+  });
+});
+
+describe("Sitzungsende: Anmeldeweg", () => {
+  const reiter = () => { const w = new Map(); return { getItem: (k) => (w.has(k) ? w.get(k) : null),
+    setItem: (k, v) => w.set(k, v), removeItem: (k) => w.delete(k) }; };
+  it("nach Konto-Anmeldung gilt der Kontoweg, sonst das Codefeld", () => {
+    const ablage = reiter();
+    expect(sitzungsendeKontoweg(ablage)).toBe(false);
+    arbeitssitzungAblegen("merkmal", ablage);
+    expect(sitzungsendeKontoweg(ablage)).toBe(true);
+    ablage.removeItem(ANMELDEWEG_SCHLUESSEL);
+    expect(sitzungsendeKontoweg(ablage)).toBe(false);
+  });
+  it("Code und Demo entfernen den Merker; die Anmeldeseite stellt den Kontoweg nach vorn", () => {
+    expect(lies("../src/speicher.js")).toContain("sessionStorage.removeItem(ANMELDEWEG_SCHLUESSEL);");
+    const main = lies("../src/main.jsx");
+    expect(main).toContain("useState(SITZUNGSENDE_KONTO)");
+    expect(main).toContain('<KontoEinstieg F={C} start="anmelden" hinweis={SITZUNGSENDE_BEIM_START}');
   });
 });
