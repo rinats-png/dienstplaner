@@ -1026,7 +1026,10 @@ export function datevHinweise(m, mon) {
     }
   }
   const offenHeute = vormonate(mon).filter((x) => !abgeschlossenerEintrag(m, x));
-  const vormonateOffen = [...new Set([...(objekt(b) && Array.isArray(b.vo) ? b.vo : []), ...offenHeute])].sort();
+  /* Monate ganz vor dem Kontobeginn dieses Monats haben kein Konto — sie machen es nicht vorläufig. */
+  const kb = kontobasis(m, mon);
+  const vormonateOffen = [...new Set([...(objekt(b) && Array.isArray(b.vo) ? b.vo : []), ...offenHeute])]
+    .filter((x) => !kb || x >= kb.slice(0, 7)).sort();
   const vs = objekt(b) && objekt(b.vs) ? b.vs : {};
   const vormonatGeaendert = Object.keys(vs).filter((x) => {
     const v = abgeschlossenerEintrag(m, x);

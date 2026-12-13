@@ -255,8 +255,9 @@ export function StempelBefunde({ sitz, ym, akt }) {
               {mitPlaus && <PlausHinweise stempel={(m.einstempeln || {})[`${personId}|${datum}`]} />}
             </div>))}
         </div>)}
-      <Monatsabschluss sitz={sitz} ym={ym} akt={akt} />
-      <MonatsKorrektur sitz={sitz} ym={ym} akt={akt} />
+      {/* Je Betrieb und Monat ein eigener Zustand: Begründung, offene Rückfrage und Differenz wandern nie in einen anderen Monat. */}
+      <Monatsabschluss key={`abschluss-${m.id}|${ym}`} sitz={sitz} ym={ym} akt={akt} />
+      <MonatsKorrektur key={`korrektur-${m.id}|${ym}`} sitz={sitz} ym={ym} akt={akt} />
       {akt && darf(sitz, "staff.edit") && <SelbstauskunftFreigabe m={m} ichId={sitz.person && sitz.person.id}
         onErgebnis={akt.uebernehmeSelbstauskunft} melde={akt.melde} />}
       <KorrekturAntraege sitz={sitz} akt={akt} />
