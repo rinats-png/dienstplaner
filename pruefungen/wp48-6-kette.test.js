@@ -26,7 +26,7 @@
    ========================================================================== */
 // zeit-ok: Der Handler rechnet mit dem Berliner Tag der echten Uhr (Sitzungen, Fristen); die Einheitsprüfungen nutzen den festen Tag HEUTE_FEST.
 
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -36,6 +36,10 @@ import { ketteAn } from "../server/lib/kette.mjs";
 import { stempelWiderspruch, stempelSichern, tagVonFuerPruefung } from "../server/lib/stempelintegritaet.mjs";
 import { abschlussWiderspruch } from "../server/lib/monatsabschluss.mjs";
 import { monatVon, zerlegen, abdruck, scherbenKennungen, gleicheEintraege } from "../server/lib/scherben.mjs";
+
+/* Zeitgrenze nur als Schutz gegen Hänger, keine Aussage der Prüfung: echte Prozesse bzw. große Abläufe brauchen unter
+   Last mehr als die Vorgabe von 5 s (die pruefung:*-Skripte setzen dafür eigene Werte, der Gesamtlauf nicht). */
+vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
 const HEUTE_FEST = "2026-11-18";
 const kopie = (x) => JSON.parse(JSON.stringify(x));

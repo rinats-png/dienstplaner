@@ -28,7 +28,7 @@
 
    Aufruf: npx vitest run pruefungen/erstleitung-bestand-differenz.test.js --testTimeout=600000 --hookTimeout=900000
    ========================================================================== */
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,6 +36,10 @@ import { lauf, SCHALTER, uhrgetrieben } from "./hilfen/erstleitung-bestand-szena
 import { sitzungAltweg } from "../src/app/zugangssitzung.js";
 import { ROLLENBEZEICHNUNG } from "../src/lib/rollen.js";
 import { AKTUELLE_PREISVERSION } from "../server/lib/preise.mjs";
+
+/* Zeitgrenze nur als Schutz gegen Hänger, keine Aussage der Prüfung: echte Prozesse bzw. große Abläufe brauchen unter
+   Last mehr als die Vorgabe von 5 s (die pruefung:*-Skripte setzen dafür eigene Werte, der Gesamtlauf nicht). */
+vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const GOLDEN = JSON.parse(readFileSync(new URL("./fixtures/erstleitung-bestand-differenz.golden.json", import.meta.url), "utf8"));

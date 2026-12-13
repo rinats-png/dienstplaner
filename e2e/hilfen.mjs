@@ -150,6 +150,9 @@ export async function anmeldenMitCode(page, zugang) {
 
 /** In eine Ansicht wechseln: Reiter unten (Telefonansicht) oder Menütaste und Seitenleiste. */
 export async function geheZu(page, name) {
+  /* Die Zweige unten prüfen einmalig, was da ist. Ohne gerenderte Schale (nach einem Neuladen unter Last) fiele die Wahl
+     auf den Seitenleisten-Zweig ohne Menütaste — der Eintrag existiert dann, bleibt aber unsichtbar. */
+  await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
   if (await page.locator(".m-tabs button:visible").count()) {
     /* Nach dem zugänglichen Namen, nicht nach dem Text: „Mein Plan“ steht als aria-label am Reiter (sichtbar „Plan“, d70f2496),
        am Reiter „Mehr“ kann die Zahl ungelesener Mitteilungen folgen („Mehr 2 ungelesen“). Verankert: genau dieser Name,
