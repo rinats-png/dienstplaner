@@ -564,3 +564,9 @@ Inhalt: § 34a GewO – neue Sicherheits- und Leitstellenbetriebe prüfen Bewach
 - Inhalt: gebündeltes Speichern beim gleichzeitigen Stempeln; bleibender Hinweis bei nicht gesendeten Stempeln; Rollenprüfungen der Oberfläche nach Person; Nachweise verlängerter Einsätze in Löschlauf, Auskunft und Sicherung; Prüfungen zu Konfliktwegen der Module und zum Zugangscode; Variante C bleibt ausgeschaltet.
 - Prüfungen: CI auf dem ausgelieferten Commit vollständig grün.
 - Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
+
+## 4bf — 13.12.2026, 17:10 Uhr (MEZ)
+- Bild `centric-dp:f8e3fd68` (`sha256:e7cb2dd9cba3077cbb491bf5073841fab42d72dd6d03fe2840e0b35d42fe9ca5`); Rückweg `centric-dp:f8adcaca`, Satz `.vor-20261213T160933Z`.
+- Inhalt: Urlaubsübertrag mit Fristen je Jahr und Art, Hinweisen und Kenntnisnahme (je Betrieb erst nach Einrichtung wirksam, automatischer Verfall abgeschaltet, Hinweistext als ungeprüfter Entwurf); Übernahme eines eigenen Stands nach Konflikt speichert vor der Erfolgsmeldung; Begrenzung großer Anfragen; Rolle im Bestätigungsprotokoll; Nacharbeiten zum Stempeln; Variante C bis C5 ausgeliefert, Schalter aus.
+- Prüfungen: CI auf dem ausgelieferten Commit vollständig grün.
+- Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
