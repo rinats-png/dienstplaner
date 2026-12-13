@@ -3,6 +3,7 @@ import { vorgangAusKopf, istNachfolger, schreibvorgangMerken } from "../lib/put-
 import { urlaubsfelderWertFehler, URLAUB_UNGUELTIG_CODE } from "../lib/urlaubsanspruch.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { getStore } from "../lib/ablage.mjs";
+import { lesenBelegen, lesekosten, raumGroesse as raumGroesseAblage, LESEN_BELEGT } from "../lib/lesegrenze.mjs";
 import { jugendfreizeitAn } from "../lib/jarbschg13.mjs";
 import { platzhalterZugang, platzhalterPersonen } from "../lib/zugangsinventur.mjs";
 import { abschlussPersonFehlt, ABSCHLUSS_PERSON_FEHLT, ABSCHLUSS_PERSON_TEXT } from "../lib/platzhalter.mjs";
@@ -507,13 +508,30 @@ const skZuletzt = new Map();
 
 /** WP-48.3: Teilweg nur mit Schalter, nur für schreibende Rollen des eigenen Betriebs — der Betreiber (mehrere
     Betriebe, Vertragsfelder) und Sicherungsschlüssel bleiben beim Voll-PUT (Entwurf 2.6). */
+/* Lesezugriffe begrenzen (lib/lesegrenze.mjs): einmal je Anfrage, vor dem ersten Lesen des Raums der Sitzung.
+   Die Schätzung richtet sich nach der zuletzt gesehenen Antwortgröße des Raums, sonst nach seiner Größe auf der Platte;
+   die Obergrenzen gelten je Sitzung und je Betrieb. */
+async function lesenAnmelden(ctx, req, store, sx, schreibend) {
+  if (ctx.lesen) return;
+  const raum = String(sx.bestand);
+  const bytes = raumBytes.get(raum)?.bytes ?? await raumGroesseAblage(store, raum);
+  const frei = await lesenBelegen(lesekosten(bytes ?? undefined), { schreibend,
+    /* je Sitzung (Merkmal der Anfrage als Prüfsumme): Reiter und Geräte mit eigener Anmeldung zählen getrennt */
+    sitzung: hash(req.headers.get("authorization") || "").slice(0, 32),
+    betrieb: `${raum}|${String(sx.mandantId ?? sx.betrieb ?? "")}` });
+  ctx.lesen = { frei };
+}
+
 const teilwegNutzbar = (s) => teilwegAn() && !!s && !s.nurSicherung
   && schreibumfang(s.rolle) !== SCHREIBEN_NEIN && s.rolle !== "betreiber";
 const SK_ABSTAND = 10000;
 
 export default async (req, context) => {
-  const ctx = { raum: null, loeschlaufAusgefuehrt: false };
-  const a = await behandeln(req, context, ctx);
+  const ctx = { raum: null, loeschlaufAusgefuehrt: false, lesen: /** @type {any} */ (null) };
+  let a;
+  /* Lesezugriffe begrenzen (lib/lesegrenze.mjs): Der Anteil gilt bis zur fertigen Antwort. */
+  try { a = await behandeln(req, context, ctx); }
+  finally { if (ctx.lesen) ctx.lesen.frei(); }
   if (ctx.raum && req.method !== "GET" && req.method !== "HEAD" && a && a.status < 400) {
     const pfad = new URL(req.url).pathname.replace(/^\/api\/?/, "");
     const jetzt = Date.now();
@@ -1965,6 +1983,7 @@ async function behandeln(req, context, ctx) {
        und dafür braucht es ihn schon, bevor ein Endpunkt ihn selbst holt. */
     let s0 = null;
     let bestandGelesen;
+    const lesend = req.method === "GET" || req.method === "HEAD";
     /* Streng gelesen (H1, WP-45): Was hier gelesen wird, geht als Bestand mit
        Stand (etag) an die Oberfläche — und kommt mit demselben Stand zurück.
        Bis November 2026 las dieser Weg mild: Eine einzelne unlesbare Scherbe
@@ -1983,6 +2002,7 @@ async function behandeln(req, context, ctx) {
        Lesefehler über `voruebergehend` zu 503, eine Lücke in den Monaten
        spielt keine Rolle. */
     const bestandJetzt = async () => {
+      if (bestandGelesen === undefined) await lesenAnmelden(ctx, req, store, s0, !lesend);   // Lesezugriffe begrenzen (lib/lesegrenze.mjs)
       if (bestandGelesen === undefined) bestandGelesen = await bestandLesenStreng(store, s0.bestand);
       return bestandGelesen;
     };
@@ -1997,6 +2017,7 @@ async function behandeln(req, context, ctx) {
     let kernGelesen;
     const sitzungsBestand = async () => {
       if (!nurKernFuerSitzung || bestandGelesen !== undefined) return bestandJetzt();
+      if (kernGelesen === undefined) await lesenAnmelden(ctx, req, store, s0, !lesend);
       if (kernGelesen === undefined) kernGelesen = await bestandKernLesenStreng(store, s0.bestand);
       return kernGelesen;
     };
@@ -6812,6 +6833,15 @@ async function behandeln(req, context, ctx) {
       return antwort({ fehler: "Gerade wird sehr viel gespeichert.",
         text: "Es wurde nichts gespeichert. Bitte in einigen Sekunden noch einmal versuchen.",
         code: "SPEICHERN_BELEGT" }, 503, { "retry-after": "5" });
+    }
+    /* Lesezugriffe ausgelastet (lib/lesegrenze.mjs): Es wurde nichts gelesen und nichts geschrieben. Schreibwege
+       antworten wie bei voller Raumsperre — die Oberfläche hält die Änderung und versucht es erneut. */
+    if (e && /** @type {any} */ (e).code === LESEN_BELEGT) {
+      const lesend = req.method === "GET" || req.method === "HEAD";
+      return antwort({ fehler: "Gerade sind sehr viele Anfragen unterwegs.",
+        text: lesend ? "Bitte in einigen Sekunden noch einmal versuchen."
+          : "Es wurde nichts gespeichert. Bitte in einigen Sekunden noch einmal versuchen.",
+        code: lesend ? LESEN_BELEGT : "SPEICHERN_BELEGT" }, 503, { "retry-after": String(/** @type {any} */ (e).wartet || 3) });
     }
     /* Der Prozess hat seine Ablagesperre verloren und nimmt keine neuen
        Schreibvorgänge mehr an (server.mjs, lib/prozesssperre.mjs). */

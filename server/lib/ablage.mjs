@@ -416,6 +416,23 @@ function dateiStore(name) {
      * @param {{prefix?: string}} [opts]
      * @returns {Promise<{blobs: Array<{key: string}>, directories: string[]}>}
      */
+    /**
+     * Summe der Dateigrößen (Bytes) aller Schlüssel mit diesem Anfang (genau: nur dieser Schlüssel) — ohne Inhalt zu
+     * lesen. Für die Schätzung in lib/lesegrenze.mjs.
+     * @param {{prefix: string, genau?: boolean}} opts
+     */
+    async bytes({ prefix, genau = false }) {
+      let namen;
+      try { namen = await readdir(verzeichnis); } catch (e) { if (e && e.code === "ENOENT") return 0; throw e; }
+      let n = 0;
+      for (const name of namen) {
+        if (name.endsWith(".tmp")) continue;
+        const key = schluesselAus(name);
+        if (key === null || (genau ? key !== prefix : !key.startsWith(prefix))) continue;
+        try { n += (await stat(path.join(verzeichnis, name))).size; } catch { /* gerade ersetzt */ }
+      }
+      return n;
+    },
     async list(opts) {
       const prefix = opts && opts.prefix ? String(opts.prefix) : "";
       let namen;

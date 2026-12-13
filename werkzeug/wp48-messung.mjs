@@ -30,6 +30,10 @@
                                                           den Handler mit der echten Stempelbremse; Stempel p50/p95/max,
                                                           Statuszählung, Schleife, anderer Betrieb, /gesund, Platte je Raum
 
+     node werkzeug/wp48-messung.mjs --server [--personen 150 --monate 24]
+                                                          echter Server (nur über werkzeug/isoliert.sh): heute, Teilweg,
+                                                          Lesefenster; Zeiten, Antwortgrößen, Spitzenspeicher, Gleichzeitigkeit
+
    Datenmenge: ein Betrieb in der Gestalt des Demobestands (src/App.jsx,
    baueMandant: Pflegebetrieb, Personen mit Qualifikationen, Nachweisen,
    Verfügbarkeitsraster, Einschränkungen …), hochskaliert auf n Personen in
@@ -859,6 +863,174 @@ export function abnahmeBewerten(z) {
   ];
 }
 
+/* --------------------------- Echter Server: heute / Teilweg / Lesefenster (13.12.2026) */
+
+/**
+ * `node server.mjs` als eigener Prozess (Wegwerfablage unter .messdaten, 4 Kerne per taskset, Heap 1024 MB wie ein
+ * 2-GB-Container), Anfragen über HTTP auf Loopback. Je Stand ein frischer Server auf einer Kopie desselben Bestands:
+ * heute (Schalter aus), teil (CENTRIC_TEILSPEICHERUNG), fenster (dazu CENTRIC_BESTAND_FENSTER). Spitzenspeicher =
+ * VmHWM des Serverprozesses (je Schritt zurückgesetzt). „wartet" = längste Antwortzeit von /gesund während des Schritts.
+ * Nur isoliert aufrufen: werkzeug/isoliert.sh -- node werkzeug/wp48-messung.mjs --server --personen P --monate M
+ */
+/* Heap des Serverprozesses (MB, Vorgabe 1024; 259 entspricht dem, was Node in einem 512-MiB-Container wählt) und
+   Auswahl der Stände (Komma-Liste, Vorgabe alle). Gesetzt über --heap bzw. --staende. */
+let MESS_HEAP_MB = 1024;
+/** @type {string[]|null} */
+let MESS_STAENDE = null;
+let MESS_NEUSTART = false;
+export async function serverMessen(n, anzahlMonate) {
+  const { spawn } = await import("node:child_process");
+  const { cp, mkdir, readFile, writeFile } = await import("node:fs/promises");
+  const http = await import("node:http");
+  const wurzel = path.resolve(".messdaten", `${n}x${anzahlMonate}`);
+  await rm(wurzel, { recursive: true, force: true });
+  await mkdir(path.join(wurzel, "saat"), { recursive: true });
+  const env0 = { CENTRIC_ABLAGE: "dateien", CENTRIC_PFEFFER: "pfeffer-nur-zum-pruefen-messung-0123456789",
+    CENTRIC_DATEN: path.join(wurzel, "saat", "data"), CENTRIC_ZUSTAND: path.join(wurzel, "saat", "zustand") };
+  await mkdir(env0.CENTRIC_ZUSTAND, { recursive: true });
+  Object.assign(process.env, env0);
+  const { bestandSchreiben } = await import("../server/lib/bestand.mjs");
+  const { personenAngleichen } = await import("../server/lib/gestalt.mjs");
+  const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
+  const { getStore } = await import("../server/lib/ablage.mjs");
+  const { vollUeberFenster, fensterVorgabe } = await import("../src/app/lesefenster.js");
+  const b = personenAngleichen(bestandErzeugen(n, monateBis(LAUFEND, anzahlMonate)));
+  const m = b.mandanten[0];
+  for (const d of m.dienstarten) { d.mindest = { mo_do: 0, fr: 0, sa: 0, so: 0 }; d.mindestQual = {}; }
+  const raum = "mess-server";
+  await bestandSchreiben(getStore({ name: "centric", consistency: "strong" }), raum, b, { durch: "Mess" });
+  const sitzung = async (p) => ({ person: p, token: (await sitzungAnlegen({ bestand: raum, name: `S ${p.id}`, rolle: p.rolle,
+    person: p.id, betrieb: 0, mandantId: m.id, einheit: p.rolle === "leitung" ? null : p.bereich }, 3600 * 1000)).token });
+  const leitung = await sitzung(m.personen[0]);
+  const ma = [];
+  for (const p of m.personen.filter((x) => x.rolle === "mitarbeiter").slice(0, 30)) ma.push(await sitzung(p));
+  const ort = m.standorte[0];
+  const aus = { personen: n, monate: anzahlMonate, heapMB: MESS_HEAP_MB, node: process.versions.node, bestandMB: mb(Buffer.byteLength(JSON.stringify(b))), staende: {} };
+  const port = 3911;
+  let ip = 0;
+  const anfrage = (pfad, { methode = "GET", token, rumpf } = {}) => new Promise((fertig, fehler) => {
+    const text = rumpf === undefined ? null : Buffer.from(JSON.stringify(rumpf));
+    ip = (ip + 1) % 60000;
+    const t0 = performance.now();
+    const r = http.request({ host: "127.0.0.1", port, path: pfad, method: methode, headers: { origin: `http://127.0.0.1:${port}`,
+      "x-forwarded-for": `10.${(ip >> 8) & 255}.${ip & 255}.5`, ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(text ? { "content-type": "application/json", "content-length": text.length } : {}) } }, (a) => {
+      const teile = [];
+      a.on("data", (d) => teile.push(d));
+      a.on("end", () => { const ms = performance.now() - t0; const roh = Buffer.concat(teile);
+        let daten = null; try { daten = JSON.parse(roh); } catch { /* kein JSON */ }
+        fertig({ status: a.statusCode, ms, bytes: roh.length, daten }); });
+      a.on("error", fehler);
+    });
+    r.on("error", (e) => fertig({ status: e.code || "abbruch", ms: performance.now() - t0, bytes: 0, daten: null }));
+    if (text) r.write(text);
+    r.end();
+  });
+  const zaehlung = (liste) => liste.reduce((a, r) => ((a[r.status] = (a[r.status] || 0) + 1), a), {});
+  const kurz = (liste) => { const z = liste.map((r) => r.ms); return { p50: perzentil(z, 0.5), p95: perzentil(z, 0.95), max: perzentil(z, 1),
+    antwortMB: mb(Math.max(...liste.map((r) => r.bytes))), status: zaehlung(liste),
+    ...(liste.some((r) => r.status !== 200) ? { absage: JSON.stringify(liste.find((r) => r.status !== 200).daten).slice(0, 200) } : {}) }; };
+  for (const [stand, schalter] of /** @type {[string, Record<string, string>][]} */ ([["heute", {}], ["teil", { CENTRIC_TEILSPEICHERUNG: "true" }],
+    ["fenster", { CENTRIC_TEILSPEICHERUNG: "true", CENTRIC_BESTAND_FENSTER: "true" }]]).filter(([st]) => !MESS_STAENDE || MESS_STAENDE.includes(st))) {
+    const ort0 = path.join(wurzel, stand);
+    await cp(path.join(wurzel, "saat"), ort0, { recursive: true });
+    let srv, log = "";
+    const starten = async () => {
+      srv = spawn("taskset", ["-c", "0-3", process.execPath, `--max-heap-size=${MESS_HEAP_MB}`, "server.mjs"], { stdio: ["ignore", "ignore", "pipe"],
+      env: { PATH: process.env.PATH, ...env0, CENTRIC_DATEN: path.join(ort0, "data"), CENTRIC_ZUSTAND: path.join(ort0, "zustand"),
+        CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(port), CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1", CENTRIC_ADMIN: "mess-admin-0123456789012345678901",
+        CENTRIC_AUFRAEUMEN: "aus", CENTRIC_ZUSTELL_TAKT: "aus", CENTRIC_UEBERWACHUNG: "aus", ...schalter } });
+    srv.stderr.on("data", (d) => { log = (log + d).slice(-4000); });
+      let da = false;
+      for (let i = 0; i < 300 && !da && srv.exitCode === null && srv.signalCode === null; i++) {
+        da = (await anfrage("/gesund")).status === 200;
+        if (!da) await new Promise((r) => setTimeout(r, 100));
+      }
+      if (!da) throw new Error(`Server startet nicht: ${log.slice(-500)}`);
+    };
+    const tot = () => srv.exitCode !== null || srv.signalCode !== null;
+    const e = (aus.staende[stand] = {});
+    const rss = async (feld) => { try { return Math.round(Number(new RegExp(`${feld}:\\s+(\\d+)`).exec(await readFile(`/proc/${srv.pid}/status`, "utf8"))[1]) / 1024); }
+      catch { return null; } };
+    const schritt = async (name, arbeit) => {
+      process.stderr.write(`${n}x${anzahlMonate} ${stand} ${name}\n`);
+      /* --neustart: vor jedem Gleichzeitigkeitsschritt ein frischer Server ohne Bremszähler (sonst zählen die Schritte davor mit). */
+      if (MESS_NEUSTART && name.startsWith("gleichzeitig") && !tot()) { srv.kill(); await new Promise((r) => (tot() ? r() : srv.once("exit", r))); log = "";
+        await rm(path.join(ort0, "data", "centric-takt"), { recursive: true, force: true }); }
+      if (tot()) await starten();
+      await writeFile(`/proc/${srv.pid}/clear_refs`, "5").catch(() => {});
+      let laeuft = true; const puls = [];
+      const pulsen = (async () => { while (laeuft) { puls.push((await anfrage("/gesund")).ms); await new Promise((r) => setTimeout(r, 25)); } })();
+      try { e[name] = await arbeit(); } catch (x) { e[name] = { fehler: String(x.message).slice(0, 200) }; }
+      laeuft = false; await pulsen;
+      await new Promise((r) => setTimeout(r, 300));
+      Object.assign(e[name], { spitzeMB: await rss("VmHWM"), wartetMs: perzentil(puls, 1),
+        ...(tot() ? { absturz: /heap out of memory|OOMDetails/.test(log) ? "Heap erschöpft" : `beendet ${srv.exitCode ?? srv.signalCode}` } : {}) });
+      if (tot()) log = "";
+    };
+    try {
+      await starten();
+      e.leerlaufMB = await rss("VmRSS");
+      const get = (s, q = "") => anfrage(`/api/bestand${q}`, { token: s.token });
+      let g = null;
+      if (stand === "fenster") {
+        const v = fensterVorgabe(HEUTE);
+        await schritt("lesenFenster", async () => { const l = []; for (let i = 0; i < 3; i++) l.push(await get(leitung, `?von=${v.von}&bis=${v.bis}`)); return kurz(l); });
+        await schritt("lesenKomplett", async () => {
+          const l = []; const t0 = performance.now(); let art = "";
+          const holen = async (q) => { const r = await get(leitung, q ? `?${q}` : ""); l.push(r); return { status: r.status, daten: r.daten }; };
+          const erg = await vollUeberFenster({ holen, heute: HEUTE, warten: async () => {} });
+          art = erg.ueberFenster ? "zusammengesetzt" : `voll ${erg.status}`;
+          return { ms: Math.round(performance.now() - t0), abrufe: l.length, summeMB: mb(l.reduce((a, r) => a + r.bytes, 0)),
+            antwortMB: mb(Math.max(...l.map((r) => r.bytes))), status: zaehlung(l), art };
+        });
+        g = await get(leitung);
+      } else {
+        await schritt("lesen", async () => { const l = []; for (let i = 0; i < 3; i++) l.push(g = await get(leitung)); return kurz(l); });
+      }
+      await schritt("lesenMitarbeiter", async () => kurz([await get(ma[0]), await get(ma[1]), await get(ma[2])]));
+      /* Schreiben (Leitung): eine Einteilung im laufenden Monat. */
+      /* Zweiter freier Tag des Rhythmus ohne Abweichung in den Nachbartagen: „F" verletzt dort keine sperrende Regel. */
+      const frei = (i) => { for (const d of tageDes(LAUFEND)) { const t = tagIndex(d);
+        if (d <= HEUTE || (t + (i % 8)) % ZYKLUS.length !== 7) continue;
+        if ([-2, -1, 0, 1].every((x) => !(`p${i + 1}|${new Date((t + x) * 86400000).toISOString().slice(0, 10)}` in m.abweichungen))) return `p${i + 1}|${d}`; }
+        throw new Error(`keine freie Zelle für p${i + 1}`); };
+      /* Erste Person ab p2, die eine solche Zelle hat (bei langer Historie nicht jede). */
+      const i0 = Array.from({ length: n - 1 }, (_, i) => i + 1).find((i) => { try { return !!frei(i); } catch { return false; } });
+      const werte = new Map();
+      const teil = async (i) => { const k = frei(i), alt = werte.get(k) ?? null, neu = alt ? null : "F";
+        const r = await anfrage("/api/bestand/teile", { methode: "POST", token: leitung.token,
+          rumpf: { format: 1, epoche: g.daten.teile && g.daten.teile.epoche, zellen: [{ feld: "abweichungen", k, alt, neu }] } });
+        if (r.status === 200) werte.set(k, neu); return r; };
+      if (stand === "heute") await schritt("vollPut", async () => { const l = []; const k = frei(i0); let bytes = 0;
+        for (let i = 0; i < 3; i++) { const f = await get(leitung); const best = f.daten.bestand;
+          const ab = best.mandanten[0].abweichungen; if (ab[k]) delete ab[k]; else ab[k] = "F";
+          const rumpf = { bestand: best, etag: f.daten.etag, durch: "Mess" }; bytes = Buffer.byteLength(JSON.stringify(rumpf));
+          l.push(await anfrage("/api/bestand", { methode: "PUT", token: leitung.token, rumpf })); }
+        return { ...kurz(l), rumpfMB: mb(bytes) }; });
+      else {
+        await schritt("teilPut", async () => { const l = []; for (let i = 0; i < 10; i++) l.push(await teil(i0)); return kurz(l); });
+        /* Fünf Zellen, die einzeln durchgehen (Probe: setzen und zurücknehmen). */
+        const gut = [];
+        for (let i = i0 + 1; gut.length < 5 && i < n; i++) { try { if ((await teil(i)).status === 200) { await teil(i); gut.push(i); } } catch { /* Person ohne passende Zelle */ } }
+        await schritt("teilPut5gleichzeitig", async () => kurz(await Promise.all(gut.map(teil))));
+      }
+      /* Gleichzeitige Nutzer: erst 20 stempeln, dann 5/10/20/30 Beschäftigte und 3 bzw. 10 Leitungsansichten zugleich
+         (nach einem Absturz startet der Server vor dem nächsten Schritt neu). */
+      if (stand !== "fenster") await schritt("stempel20gleichzeitig", async () => kurz(await Promise.all(ma.slice(0, 20).map((s) =>
+        anfrage("/api/stempeln", { methode: "POST", token: s.token, rumpf: { art: "start", lat: ort.lat, lon: ort.lon, accuracy: 20 } })))));
+      for (const k of [5, 10, 20, 30]) await schritt(`gleichzeitig${k}`, async () => kurz(await Promise.all(ma.slice(0, k).map((s) => get(s)))));
+      for (const k of [3, 10]) await schritt(`gleichzeitig${k}Leitung`, async () => kurz(await Promise.all(Array.from({ length: k }, () => get(leitung)))));
+    } finally {
+      srv.kill();
+      await new Promise((r) => (tot() ? r() : srv.once("exit", r)));
+      await rm(ort0, { recursive: true, force: true });
+    }
+  }
+  await rm(wurzel, { recursive: true, force: true });
+  return aus;
+}
+
 async function main() {
   const arg = process.argv.slice(2);
   const wert = (n) => { const i = arg.indexOf(n); return i >= 0 ? Number(arg[i + 1]) : null; };
@@ -867,6 +1039,13 @@ async function main() {
   const text = (n) => { const i = arg.indexOf(n); return i >= 0 ? arg[i + 1] : undefined; };
   /* W217: Nebenbetrieb B und Bremsen (nur --teilput und --abnahme). */
   const bOpt = { bModus: text("--b-modus"), bTaktMs: wert("--b-takt") || undefined, bremsen: text("--bremsen") };
+  if (arg.includes("--server")) {
+    if (wert("--heap")) MESS_HEAP_MB = Number(wert("--heap"));
+    MESS_NEUSTART = arg.includes("--neustart");
+    if (text("--staende")) MESS_STAENDE = String(text("--staende")).split(",");
+    for (const p of personen) for (const mo of monate) console.log(JSON.stringify(await serverMessen(p, mo)));
+    return;
+  }
   if (arg.includes("--abnahme")) {
     /* W122 (WP-48.9): je Zelle Teil-PUT (HTTP über den Handler) und Abschluss, dann die Bewertung nach 4.4; eine JSON-Zeile je Zelle. */
     for (const p of personen) for (const mo of monate) {
