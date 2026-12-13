@@ -250,7 +250,7 @@
         "Die Prüfung ist eine technische Einrichtung, die zur Überwachung geeignet ist (§ 87 Abs. 1 Nr. 6 BetrVG): Einsatz im Betrieb mitbestimmungspflichtig (Vertrag 7.7); Betreiberentscheidung E5 begrenzt den Zweck auf Datenintegrität."
       ],
       "vorbedingungen": [
-        "Beteiligung der Vertretung und rechtliche Klärung (§ 87 Abs. 1 Nr. 6 BetrVG) vor der Produktivsetzung; Informationstexte für Beschäftigte und für die Mitbestimmung (E5) liegen noch nicht vor.",
+        "Beteiligung der Vertretung und rechtliche Klärung (§ 87 Abs. 1 Nr. 6 BetrVG) vor der Produktivsetzung; Informationstexte für Beschäftigte und für die Mitbestimmung (E5) liegen als Entwurf vor (ZEIT-BETRIEBSTAG-VERTRAG.md Abschnitt 14), fachlich zu prüfen.",
         "Voraussetzung CENTRIC_ZEITMODELL=2 samt dessen Vorbedingungen (zeitmodell-2).",
         "Opus-Sichtbarkeitsreview (H8+): plaus liegt im Stempel und folgt den Regeln von einstempeln (nur eigene bzw. Leitung und Planung).",
         "Geräte-Hinweise (letzterKontaktAm, monotonMs) sind clientseitig gebaut; Nachweis auf echten Geräten (Ruhezustand, Uhrverstellung) steht aus."

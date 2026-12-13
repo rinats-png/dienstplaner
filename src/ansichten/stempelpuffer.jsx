@@ -4,6 +4,7 @@ import * as SP from "../speicher.js";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { pufferZustandText } from "../stempelvorgang.js";
+import { zeitPlausibilitaetGemeldet, PLAUS_INFO_TITEL, PLAUS_INFO_TEXT } from "../lib/zeit-hinweise.js";
 import { Btn } from "../ui/bausteine.jsx";
 
 /* WP-07: Stempel im Puffer des Geräts — vorläufig (offline gespeichert),
@@ -20,8 +21,14 @@ export function StempelPuffer({ akt }) {
     const ab = SP.stempelBeobachten((l) => { if (lebt) setListe(l); });
     return () => { lebt = false; ab(); };
   }, []);
-  if (!liste.length) return null;
-  return (
+  /* ZEIT-D (E5): Informationstext nur, wenn der Server die Prüfung meldet; sonst Ausgabe wie bisher. */
+  const info = zeitPlausibilitaetGemeldet() ? (
+    <details style={{ marginTop: 8, fontSize: 12, color: C.dim, lineHeight: 1.45, textAlign: "left" }}>
+      <summary>{PLAUS_INFO_TITEL}</summary>
+      {PLAUS_INFO_TEXT.map((t) => <p key={t} style={{ margin: "6px 0 0" }}>{t}</p>)}
+    </details>) : null;
+  if (!liste.length) return info;
+  return (<>
     <div role="status" aria-live="polite" style={{ marginTop: 10, fontSize: 12.5, lineHeight: 1.45, textAlign: "left" }}>
       {liste.map((ev) => {
         const zeit = new Date(ev.erfasstAm).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
@@ -35,5 +42,7 @@ export function StempelPuffer({ akt }) {
       })}
       {!dauerhaft && liste.some((e) => e.zustand === "wartet") && <div style={{ color: C.warn }}>
         Dieses Gerät kann den Stempel nicht dauerhaft ablegen — bitte die Anwendung offen lassen, bis das Netz zurück ist.</div>}
-    </div>);
+    </div>
+    {info}
+  </>);
 }

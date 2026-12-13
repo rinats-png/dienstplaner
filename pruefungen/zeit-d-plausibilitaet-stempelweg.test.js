@@ -16,7 +16,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { zeitPlausibilitaetAn } from "../server/lib/schalter.mjs";
-import { plausHinweise, vorherigerStempelAm, plausibilitaetFuerStempel, brauchtMarke, PLAUS_MARKE, PLAUS_NEUE_GRUENDE } from "../server/lib/zeitplausibilitaet.mjs";
+import { plausHinweise, vorherigerStempelAm, plausibilitaetFuerStempel, brauchtMarke, geraeteZeiten, PLAUS_MARKE, PLAUS_NEUE_GRUENDE } from "../server/lib/zeitplausibilitaet.mjs";
 import { zeitmodellFelder } from "../server/lib/zeitmodell.mjs";
 import { stempelEreignis, OFFLINE_PRUEF_MARKIERUNGEN } from "../server/lib/zeiterfassung.mjs";
 
@@ -91,6 +91,15 @@ describe("ZEIT-D: plausibilitaetFuerStempel", () => {
     const ev = stempelEreignis({}, EIN);
     expect(plausibilitaetFuerStempel({ eingang: EIN, ereignis: ev, rumpf: {} })).toEqual({ stufe: "unauffaellig", gruende: [], deltaMs: null });
   });
+  it("online (E3): abweichende Geräteuhr ergibt nur VERSATZ (ohne Marke); ungültige Angaben werden nicht gelesen", () => {
+    const rumpf = { erfasstAm: T(-10 * MIN), gesendetAm: T(-10 * MIN) };
+    const p = plausibilitaetFuerStempel({ eingang: EIN, ereignis: stempelEreignis({}, EIN), rumpf });
+    expect(p).toEqual({ stufe: "pruefen", gruende: ["VERSATZ"], deltaMs: 10 * MIN });
+    expect(brauchtMarke(p)).toBe(false);
+    expect(geraeteZeiten(rumpf)).toEqual({ geraetAm: T(-10 * MIN), gesendetAm: T(-10 * MIN) });
+    for (const x of [undefined, null, {}, { erfasstAm: "gestern", gesendetAm: 5 }, { erfasstAm: "2026-13-40T99:00:00Z" }])
+      expect(geraeteZeiten(x), JSON.stringify(x)).toEqual({ geraetAm: null, gesendetAm: null });
+  });
   it("online mit letztem Kontakt nach dem Eingang-Abstand: Uhrsprung der Serverkette (VOR_KONTAKT) wird gemeldet", () => {
     const ev = stempelEreignis({}, EIN);
     /* Kontakt vor 1 min, monotone Dauer 30 min: UHRSPRUNG (der Server sah 1 min, das Gerät maß 30 min) */
@@ -143,6 +152,12 @@ describe("ZEIT-D: zeitmodellFelder trägt plaus nur bei Auffälligkeit", () => {
     const z = f({ stufe: "pruefen", gruende: ["VOR_KONTAKT"], deltaMs: -300000, extra: "x" }).felder.zeitStart;
     expect(z.plaus).toEqual({ gruende: ["VOR_KONTAKT"], deltaMs: -300000 });
     expect(Object.keys(z).sort()).toEqual(["eingegangenAm", "plaus", "quelle"]);
+  });
+  it("Gerätezeit eines Stempels mit Netz nur, wenn übergeben; die maßgebliche Zeit bleibt die des Servers", () => {
+    const basis = f(undefined).felder.zeitStart;
+    const z = zeitmodellFelder({ m: {}, alt: {}, art: "start", schalter: true, jetzt: EIN, eingang: EIN, ereignis: ON,
+      geraet: { geraetAm: T(-10 * MIN), gesendetAm: T(-10 * MIN) } }).felder.zeitStart;
+    expect(z).toEqual({ ...basis, geraetAm: T(-10 * MIN), gesendetAm: T(-10 * MIN) });
   });
   it("kein plaus ohne Zeitmodell 2 (Schalter AUS am Beginn)", () => {
     expect(zeitmodellFelder({ m: {}, alt: {}, art: "start", schalter: false, jetzt: EIN, eingang: EIN, ereignis: ON, plaus: { stufe: "pruefen", gruende: ["REIHENFOLGE"], deltaMs: 1 } }))
@@ -266,6 +281,22 @@ describe("ZEIT-D: Handler", () => {
       if (o.markierungen) o.markierungen = o.markierungen.filter((x) => x !== PLAUS_MARKE);
       if (o.markierungen && !o.markierungen.length) delete o.markierungen;
       expect(o, k).toEqual(aus.m.einstempeln[k]);
+    }
+  });
+  it("E3: Stempel mit Netz tragen die Gerätezeit nur mit dem Schalter; die Zeit bleibt die des Servers", async () => {
+    for (const [raum, plausibilitaet] of [["zd-e3-aus", undefined], ["zd-e3-an", "true"]]) {
+      zurueck("CENTRIC_ZEITMODELL", "2"); zurueck("CENTRIC_ZEIT_PLAUSIBILITAET", plausibilitaet);
+      await raumAnlegen(raum, ["o1"], { "o1|2026-11-04": "F" });
+      zeitAuf("2026-11-04T05:00:00Z");
+      const r = await anfrage("/api/stempeln", { token: await sitzung(raum, "o1"),
+        rumpf: { art: "start", clientEventId: ID(21), erfasstAm: "2026-11-04T04:40:00.000Z", gesendetAm: "2026-11-04T04:40:00.000Z" } });
+      expect(r.status).toBe(200);
+      const e = (await mandant(raum)).einstempeln["o1|2026-11-04"];
+      expect(e.startAm).toBe("2026-11-04T05:00:00.000Z");
+      expect(e.markierungen || []).not.toContain(PLAUS_MARKE);
+      expect(e.zeitStart, raum).toEqual({ quelle: "eingang", eingegangenAm: "2026-11-04T05:00:00.000Z",
+        ...(plausibilitaet ? { geraetAm: "2026-11-04T04:40:00.000Z", gesendetAm: "2026-11-04T04:40:00.000Z",
+          plaus: { gruende: ["VERSATZ"], deltaMs: 20 * MIN } } : {}) });
     }
   });
   it("T-PRIV-1: plaus ist Teil des Stempels — Betriebsrat und andere Beschäftigte sehen es nicht, die Person und die Leitung schon", async () => {

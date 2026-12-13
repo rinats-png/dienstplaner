@@ -38,6 +38,15 @@ export function kontaktHinweise(mono = monoJetzt()) {
   return ms >= 0 ? { letzterKontaktAm: anker.am, monotonMs: ms } : null;
 }
 
+/* ZEIT-D, E5: Informationstext für Beschäftigte, sichtbar beim Stempeln, sobald der Server die Prüfung meldet. */
+export const PLAUS_INFO_TITEL = "Uhrprüfung beim Stempeln";
+export const PLAUS_INFO_TEXT = Object.freeze([
+  "CENTRIC prüft technisch, ob die Uhr deines Geräts zur Serveruhr passt. Der Zweck ist nur die Richtigkeit der Zeit.",
+  "Gespeichert wird am Stempel die Uhrzeit deines Geräts. Fällt etwas auf, kommen Grund und Abweichung dazu; die Leitung sieht sie und bestätigt die Zeit, wenn nötig.",
+  "Der letzte Kontakt zum Server und die Dauer seitdem werden nur geprüft, nicht am Stempel gespeichert.",
+  "Keine Bewertung von Verhalten oder Leistung, keine Auswertung, wie oft es bei jemandem vorkommt. Aufbewahrt wird so lange wie der Stempel.",
+]);
+
 /* ZEIT-D, Anzeige für die Leitung (ZEIT-BETRIEBSTAG-VERTRAG.md 7.2, 7.6): Grund und gemessene Abweichung aus dem
    Original des Stempels. Je Stempel, nie je Person gezählt oder ausgewertet (E5). */
 export const PLAUS_GRUND_TEXT = Object.freeze({

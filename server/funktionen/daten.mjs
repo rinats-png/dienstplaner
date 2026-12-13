@@ -128,7 +128,7 @@ import { abschlussSperre, abschlussWiderspruch, abschliessenSchritte, wiederoeff
   LOHNEXPORT_AN, LOHNEXPORT_AKTIONEN, LOHNEXPORT_NICHT_FREIGEGEBEN, KLAERUNG_AKTIONEN, klaerung, SELBSTKLAERUNG_HINWEIS } from "../lib/monatsabschluss.mjs";
 import { regelHinweise, uhrDauerAbweichend, spurGrund, spurHinweise, pauseZuLang } from "../lib/zeitregeln.mjs";
 import { schreibwegPruefen, zeitmodellFelder, beginnModellZwei } from "../lib/zeitmodell.mjs";
-import { plausibilitaetFuerStempel, vorherigerStempelAm, brauchtMarke, PLAUS_MARKE } from "../lib/zeitplausibilitaet.mjs";
+import { plausibilitaetFuerStempel, geraeteZeiten, vorherigerStempelAm, brauchtMarke, PLAUS_MARKE } from "../lib/zeitplausibilitaet.mjs";
 import { neueServermitteilungen } from "../lib/mitteilungen.mjs";
 import { bestaetigtAm, bestaetigungEntfernen } from "../lib/mailbestaetigung.mjs";
 import { standEntfernen } from "../lib/aenderungsstand.mjs";
@@ -3639,7 +3639,8 @@ async function behandeln(req, context, ctx) {
               vorherigerStempelAm: vorherigerStempelAm(m.einstempeln, person.id, String(datum), art, alt) });
           }
           const zmF = zeitmodellFelder({ m, alt, art, schalter: zeitmodellZwei(), jetzt, eingang, ereignis: stEreignis,
-            begrenzt: jetzt.getTime() !== jetzt0.getTime(), plaus: plausErg });
+            begrenzt: jetzt.getTime() !== jetzt0.getTime(), plaus: plausErg,
+            geraet: zeitPlausibilitaetAn() ? geraeteZeiten(rumpf) : null });
           if (!zmF.ok) {
             await protokoll("schreiben", kSt, "abgewiesen", `stempeln ${art}: ${zmF.code}`, { ...wer, tag: datum });
             return antwort({ fehler: zmF.grund, code: zmF.code, datum: String(datum) }, 409);

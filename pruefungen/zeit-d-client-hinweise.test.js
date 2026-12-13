@@ -18,6 +18,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import * as PUF from "../src/stempelpuffer.js";
 import * as Z from "../src/lib/zeit-hinweise.js";
 import { StempelBefunde } from "../src/ansichten/korrekturen.jsx";
+import { StempelPuffer } from "../src/ansichten/stempelpuffer.jsx";
 import { plausZeilen, abweichungText, PLAUS_GRUND_TEXT } from "../src/lib/zeit-hinweise.js";
 import { PLAUS_GRUENDE, PLAUS_TEXT_LEITUNG } from "../server/lib/zeitplausibilitaet.mjs";
 
@@ -222,5 +223,19 @@ describe("Anzeige für die Leitung", () => {
     expect(plausZeilen({ zeitEnde: { plaus: { gruende: ["SPAET"], deltaMs: null } } })).toEqual([{ phase: "Ende", text: `${PLAUS_GRUND_TEXT.SPAET} (SPAET)` }]);
     expect([abweichungText(null), abweichungText(-29000), abweichungText(29 * 60000), abweichungText(-3900000)]).toEqual(["", "29 s", "29 min", "1:05 h"]);
     expect(Object.values(PLAUS_GRUND_TEXT).join(" ")).not.toMatch(/Manipulation|Verdacht|Verstoß/i);
+  });
+});
+
+describe("ZEIT-D, E5: Informationstext beim Stempeln", () => {
+  const markup = () => renderToStaticMarkup(h(StempelPuffer, { akt: {} }));
+  it("nur mit Meldung des Servers; sonst bleibt die Ausgabe leer", () => {
+    expect(markup()).toBe("");
+    Z.zeitPlausibilitaetSetzen(false);
+    expect(markup()).toBe("");
+    Z.zeitPlausibilitaetSetzen(true);
+    const t = markup();
+    expect(t).toContain(Z.PLAUS_INFO_TITEL);
+    for (const satz of Z.PLAUS_INFO_TEXT) expect(t).toContain(satz);
+    expect(Z.PLAUS_INFO_TEXT.join(" ")).not.toMatch(/Manipulation|Verdacht|Verstoß/i);
   });
 });
