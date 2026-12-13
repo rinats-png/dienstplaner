@@ -527,3 +527,9 @@ Inhalt: § 34a GewO – neue Sicherheits- und Leitstellenbetriebe prüfen Bewach
 - Aus: Lesefenster (Schalter `CENTRIC_BESTAND_FENSTER` nicht gesetzt).
 - Prüfungen: CI auf dem ausgelieferten Commit vollständig grün; Lesefenster unabhängig geprüft.
 - Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
+
+## Website — 13.12.2026, 11:02 Uhr (MEZ)
+- Fassung `releases/20261213T100207812618175Z-2621508`, Archiv `71f3989bdfc82c88d4672af3f8ad4c2cbfc6ea3bb4f78dff6b96ba91fff41e4a` (Quelle: Live-Stand 063fb919 plus die Website-Teile von f42c56d8 und 6263a59e); ausgeführt durch den Betreiber mit sudo.
+- Inhalt: Formular-, Menü- und Skriptkorrekturen, Hinweise ohne JavaScript; keine Preis-, Vertrags- oder Rechtstextänderung.
+- Kontrolle von außen: 25 von 25 Dateien byte-gleich zum Bau, 200/200/200, unbekannte Seite 404, www leitet um, Anwendung 200.
+- Rückweg: `sudo -E /home/admin/web-skripte-20261213T0945/website-zurueck.sh 20261213T100207812618175Z-2621508`.
