@@ -510,12 +510,14 @@ const skZuletzt = new Map();
     Betriebe, Vertragsfelder) und Sicherungsschlüssel bleiben beim Voll-PUT (Entwurf 2.6). */
 /* Lesezugriffe begrenzen (lib/lesegrenze.mjs): einmal je Anfrage, vor dem ersten Lesen des Raums der Sitzung.
    Die Schätzung richtet sich nach der zuletzt gesehenen Antwortgröße des Raums, sonst nach seiner Größe auf der Platte;
-   die Obergrenzen gelten je Person und je Betrieb. */
-async function lesenAnmelden(ctx, store, sx, schreibend) {
+   die Obergrenzen gelten je Sitzung und je Betrieb. */
+async function lesenAnmelden(ctx, req, store, sx, schreibend) {
   if (ctx.lesen) return;
   const raum = String(sx.bestand);
   const bytes = raumBytes.get(raum)?.bytes ?? await raumGroesseAblage(store, raum);
-  const frei = await lesenBelegen(lesekosten(bytes ?? undefined), { schreibend, person: kennungPerson(sx),
+  const frei = await lesenBelegen(lesekosten(bytes ?? undefined), { schreibend,
+    /* je Sitzung (Merkmal der Anfrage als Prüfsumme): Reiter und Geräte mit eigener Anmeldung zählen getrennt */
+    sitzung: hash(req.headers.get("authorization") || "").slice(0, 32),
     betrieb: `${raum}|${String(sx.mandantId ?? sx.betrieb ?? "")}` });
   ctx.lesen = { frei };
 }
@@ -2000,7 +2002,7 @@ async function behandeln(req, context, ctx) {
        Lesefehler über `voruebergehend` zu 503, eine Lücke in den Monaten
        spielt keine Rolle. */
     const bestandJetzt = async () => {
-      if (bestandGelesen === undefined) await lesenAnmelden(ctx, store, s0, !lesend);   // Lesezugriffe begrenzen (lib/lesegrenze.mjs)
+      if (bestandGelesen === undefined) await lesenAnmelden(ctx, req, store, s0, !lesend);   // Lesezugriffe begrenzen (lib/lesegrenze.mjs)
       if (bestandGelesen === undefined) bestandGelesen = await bestandLesenStreng(store, s0.bestand);
       return bestandGelesen;
     };
@@ -2015,7 +2017,7 @@ async function behandeln(req, context, ctx) {
     let kernGelesen;
     const sitzungsBestand = async () => {
       if (!nurKernFuerSitzung || bestandGelesen !== undefined) return bestandJetzt();
-      if (kernGelesen === undefined) await lesenAnmelden(ctx, store, s0, !lesend);
+      if (kernGelesen === undefined) await lesenAnmelden(ctx, req, store, s0, !lesend);
       if (kernGelesen === undefined) kernGelesen = await bestandKernLesenStreng(store, s0.bestand);
       return kernGelesen;
     };

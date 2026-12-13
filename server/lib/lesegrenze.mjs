@@ -14,8 +14,9 @@
    Reicht das Budget nicht, wartet die Anfrage kurz in einer Reihe. Eine
    kleinere Anfrage (anderer Raum) darf an einer großen vorbeiziehen, aber nur
    wenige Male: Danach geht die große vor, damit sie nicht verhungert. Je
-   Person und je Betrieb gibt es eine Obergrenze in Belegung und Reihe, damit
-   niemand allein die Reihe füllt. Ist die Grenze erreicht oder die Wartezeit
+   Sitzung laufen nur wenige zugleich (weitere warten), je Sitzung und je
+   Betrieb ist die Zahl der Wartenden begrenzt, damit niemand allein die Reihe
+   füllt. Ist die Grenze erreicht oder die Wartezeit
    um, kommt eine klare Absage (Fehlercode LESEN_BELEGT, am Ende 503 mit
    Retry-After); gelesen oder geschrieben wurde dann nichts. Eine einzelne
    Anfrage läuft immer, auch wenn ihre Schätzung das Budget übersteigt — sonst
@@ -47,8 +48,10 @@ export const LESEGRENZE = {
   /** Längste Reihe; davon höchstens `jeBetrieb` Plätze für einen Betrieb. */
   reiheMax: 64,
   jeBetrieb: 24,
-  /** Höchstens so viele Anfragen einer Person zugleich (laufend und wartend). */
-  jePerson: 3,
+  /** Je Sitzung höchstens so viele zugleich LAUFEND; weitere warten in der Reihe. */
+  jeSitzung: 3,
+  /** Erst ab so vielen wartenden Anfragen einer Sitzung wird sofort abgesagt. */
+  jeSitzungWartend: 24,
   /** So oft darf eine wartende Anfrage überholt werden; danach geht sie vor. */
   ueberholenMax: 3,
   /** Wie lange eine gemessene Grundlast gilt, bevor sie neu gemessen wird (ms). */
@@ -61,11 +64,12 @@ export const LESEGRENZE = {
 
 let belegt = 0;
 let laufend = 0;
-/** @typedef {{kosten: number, person: string, betrieb: string, ueberholt: number, fertig: (frei: (() => void) | null) => void, uhr: any}} Eintrag */
+/** @typedef {{kosten: number, sitzung: string, betrieb: string, ueberholt: number, fertig: (frei: (() => void) | null) => void, uhr: any}} Eintrag */
 /** @type {Eintrag[]} */
 const reihe = [];
-/** Laufende und wartende Anfragen je Person bzw. je Betrieb (nur wartende). */
-const jePerson = new Map();
+/** Laufende bzw. wartende Anfragen je Sitzung, wartende je Betrieb. */
+const laufendJeSitzung = new Map();
+const wartendJeSitzung = new Map();
 const wartendJeBetrieb = new Map();
 /** @type {number | null} */
 let grundlast = null;
@@ -122,6 +126,7 @@ function passt(kosten) {
 
 /** @param {Eintrag} e */
 function belegen(e) {
+  zaehlen(laufendJeSitzung, e.sitzung, 1);
   belegt += e.kosten;
   laufend += 1;
   let frei = false;
@@ -130,7 +135,7 @@ function belegen(e) {
     frei = true;
     belegt -= e.kosten;
     laufend -= 1;
-    zaehlen(jePerson, e.person, -1);
+    zaehlen(laufendJeSitzung, e.sitzung, -1);
     weiter();
   };
 }
@@ -141,18 +146,22 @@ function austragen(e) {
   if (i >= 0) reihe.splice(i, 1);
   clearTimeout(e.uhr);
   zaehlen(wartendJeBetrieb, e.betrieb, -1);
+  zaehlen(wartendJeSitzung, e.sitzung, -1);
 }
 
 /** Die Reihe abarbeiten: der Reihe nach; wer nicht passt, darf überholt werden, bis er an der Reihe sein muss. */
 function weiter() {
   for (let i = 0; i < reihe.length;) {
     const e = reihe[i];
+    /* Die Sitzung hat schon genug laufen: wartet auf ihre eigene Freigabe, hält niemanden auf. */
+    if ((laufendJeSitzung.get(e.sitzung) || 0) >= LESEGRENZE.jeSitzung) { i += 1; continue; }
     if (!passt(e.kosten)) {
       if (e.ueberholt >= LESEGRENZE.ueberholenMax) return;   // geht vor: niemand zieht mehr vorbei
       i += 1;
       continue;
     }
-    for (let k = 0; k < i; k++) reihe[k].ueberholt += 1;
+    /* Überholt zählt nur für Wartende, die am Budget hängen (nicht an der eigenen Sitzungsgrenze). */
+    for (let k = 0; k < i; k++) if ((laufendJeSitzung.get(reihe[k].sitzung) || 0) < LESEGRENZE.jeSitzung) reihe[k].ueberholt += 1;
     austragen(e);
     e.fertig(belegen(e));
   }
@@ -162,26 +171,25 @@ function weiter() {
  * Einen Anteil belegen. Gibt die Freigabe zurück (mehrfach aufrufbar, wirkt einmal) oder wirft LESEN_BELEGT
  * mit `wartet` (Sekunden für Retry-After).
  * @param {number} kosten  aus lesekosten()
- * @param {{schreibend?: boolean, person?: string, betrieb?: string}} [opt]
+ * @param {{schreibend?: boolean, sitzung?: string, betrieb?: string}} [opt]
  * @returns {Promise<() => void>}
  */
-export async function lesenBelegen(kosten, { schreibend = false, person = "", betrieb = "" } = {}) {
-  if ((jePerson.get(person) || 0) >= LESEGRENZE.jePerson) throw belegtFehler();
+export async function lesenBelegen(kosten, { schreibend = false, sitzung = "", betrieb = "" } = {}) {
+  if ((wartendJeSitzung.get(sitzung) || 0) >= LESEGRENZE.jeSitzungWartend) throw belegtFehler();
   if (reihe.length >= LESEGRENZE.reiheMax || (wartendJeBetrieb.get(betrieb) || 0) >= LESEGRENZE.jeBetrieb) {
     /* Reihe (oder der Anteil des Betriebs) voll: nur noch, wer sofort passt und niemanden verdrängt, der vorgeht. */
     if (reihe.some((x) => x.ueberholt >= LESEGRENZE.ueberholenMax) || !passt(kosten)) throw belegtFehler();
   }
-  zaehlen(jePerson, person, 1);
+  zaehlen(wartendJeSitzung, sitzung, 1);
   zaehlen(wartendJeBetrieb, betrieb, 1);
   const frei = await new Promise((fertig) => {
     /** @type {Eintrag} */
-    const e = { kosten, person, betrieb, ueberholt: 0, fertig, uhr: null };
+    const e = { kosten, sitzung, betrieb, ueberholt: 0, fertig, uhr: null };
     reihe.push(e);
     weiter();
     if (!reihe.includes(e)) return;
     e.uhr = setTimeout(() => {
       austragen(e);
-      zaehlen(jePerson, person, -1);
       fertig(null);
       weiter();                                                   // wer dahinter wartete, kann jetzt passen
     }, schreibend ? LESEGRENZE.warteSchreibenMs : LESEGRENZE.warteMs);
@@ -206,5 +214,5 @@ export const lesegrenzeStand = () => ({ laufend, belegt, wartend: reihe.length }
 export function lesegrenzeZuruecksetzen() {
   for (const e of reihe.splice(0)) { clearTimeout(e.uhr); e.fertig(null); }
   belegt = 0; laufend = 0; grundlast = null; grundlastAm = 0;
-  jePerson.clear(); wartendJeBetrieb.clear(); GROESSE.clear();
+  laufendJeSitzung.clear(); wartendJeSitzung.clear(); wartendJeBetrieb.clear(); GROESSE.clear();
 }

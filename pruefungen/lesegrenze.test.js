@@ -57,7 +57,7 @@ beforeAll(async () => {
   VORGABE = { ...L.LESEGRENZE };
   ({ sitzungAnlegen } = await import("../server/lib/sitzungen.mjs"));
   await B.bestandSchreiben(laden(), RAUM, bestand(), { durch: "Prüfung" });
-  TOKEN = (await sitzungAnlegen({ bestand: RAUM, name: "Leitung", rolle: "leitung", person: "el", betrieb: 0, mandantId: "m-l", einheit: null },
+  TOKEN = (await sitzungAnlegen({ bestand: RAUM, name: "Leitung", rolle: "leitung", sitzung: "el", betrieb: 0, mandantId: "m-l", einheit: null },
     3600 * 1000)).token;
 }, 60000);
 let VORGABE;
@@ -125,39 +125,51 @@ describe("Größe, Person, Betrieb, Überholen (Review)", () => {
     expect(await L.raumGroesse(laden(), "gibt-es-nicht")).toBe(0);
     expect(await L.raumGroesse({}, "ohne-ablage")).toBeNull();
     L.LESEGRENZE.heap = heapAttrappe();
-    const a = await L.lesenBelegen(L.lesekosten(undefined), { person: "a" });
-    const b = await L.lesenBelegen(L.lesekosten(undefined), { person: "b" });   // läuft daneben, wartet nicht
+    const a = await L.lesenBelegen(L.lesekosten(undefined), { sitzung: "a" });
+    const b = await L.lesenBelegen(L.lesekosten(undefined), { sitzung: "b" });   // läuft daneben, wartet nicht
     expect(L.lesegrenzeStand()).toMatchObject({ laufend: 2, wartend: 0 });
     a(); b();
   });
 
-  it("B: je Person höchstens jePerson zugleich; ein voller Betrieb sperrt andere Betriebe nicht", async () => {
+  it("B: je Sitzung laufen höchstens jeSitzung, weitere warten; Absage erst bei vielen Wartenden; voller Betrieb sperrt andere nicht", async () => {
     L.LESEGRENZE.heap = heapAttrappe();
     L.LESEGRENZE.warteMs = 50;
+    const s = await Promise.all([1, 2, 3].map(() => L.lesenBelegen(1, { sitzung: "s" })));
+    let vierte = null;
+    const p4 = L.lesenBelegen(1, { sitzung: "s" }).then((f) => { vierte = f; });
+    await Promise.resolve();
+    expect(vierte).toBeNull();                                   // wartet statt Absage
+    expect(L.lesegrenzeStand()).toMatchObject({ laufend: 3, wartend: 1 });
+    await expect(L.lesenBelegen(1, { sitzung: "t" })).resolves.toBeTypeOf("function");   // andere Sitzung zieht vorbei
+    s[0]();
+    await p4;
+    expect(typeof vierte).toBe("function");
+    L.LESEGRENZE.jeSitzungWartend = 1;
+    const w = L.lesenBelegen(1, { sitzung: "s" }).catch((e) => e);
+    await expect(L.lesenBelegen(1, { sitzung: "s" })).rejects.toMatchObject({ code: "LESEN_BELEGT" });
+    s[1](); await w;
+    L.lesegrenzeZuruecksetzen();
     L.LESEGRENZE.jeBetrieb = 2;
-    const frei = await L.lesenBelegen(50 * MB, { person: "x", betrieb: "B1" });
-    const w = [L.lesenBelegen(20 * MB, { person: "p", betrieb: "B1" }).catch((e) => e),
-      L.lesenBelegen(20 * MB, { person: "q", betrieb: "B1" }).catch((e) => e)];
-    await expect(L.lesenBelegen(20 * MB, { person: "r", betrieb: "B1" })).rejects.toMatchObject({ code: "LESEN_BELEGT" });
-    const anderer = L.lesenBelegen(20 * MB, { person: "s", betrieb: "B2" }).catch((e) => e);
+    const frei = await L.lesenBelegen(50 * MB, { sitzung: "x", betrieb: "B1" });
+    const ws = [L.lesenBelegen(20 * MB, { sitzung: "p", betrieb: "B1" }).catch((e) => e),
+      L.lesenBelegen(20 * MB, { sitzung: "q", betrieb: "B1" }).catch((e) => e)];
+    await expect(L.lesenBelegen(20 * MB, { sitzung: "r", betrieb: "B1" })).rejects.toMatchObject({ code: "LESEN_BELEGT" });
+    const anderer = L.lesenBelegen(20 * MB, { sitzung: "u", betrieb: "B2" }).catch((e) => e);
     expect(L.lesegrenzeStand().wartend).toBe(3);
-    await expect(L.lesenBelegen(1, { person: "p", betrieb: "B3" })).resolves.toBeTypeOf("function");
-    await expect(L.lesenBelegen(1, { person: "p", betrieb: "B3" })).resolves.toBeTypeOf("function");
-    await expect(L.lesenBelegen(1, { person: "p", betrieb: "B3" })).rejects.toMatchObject({ code: "LESEN_BELEGT" });
     frei();
-    await Promise.all([...w, anderer]);
+    await Promise.all([...ws, anderer]);
   });
 
   it("B: kleine Anfragen ziehen an einer großen vorbei, aber nur ueberholenMax-mal", async () => {
     L.LESEGRENZE.heap = heapAttrappe();
     L.LESEGRENZE.warteMs = 200;
-    const lauf = await L.lesenBelegen(40 * MB, { person: "l" });
+    const lauf = await L.lesenBelegen(40 * MB, { sitzung: "l" });
     let gross = null;
-    const g = L.lesenBelegen(40 * MB, { person: "g" }).then((f) => { gross = f; });
+    const g = L.lesenBelegen(40 * MB, { sitzung: "g" }).then((f) => { gross = f; });
     const klein = [];
-    for (let i = 0; i < L.LESEGRENZE.ueberholenMax; i++) klein.push(await L.lesenBelegen(4 * MB, { person: `k${i}` }));
+    for (let i = 0; i < L.LESEGRENZE.ueberholenMax; i++) klein.push(await L.lesenBelegen(4 * MB, { sitzung: `k${i}` }));
     let spaet = null;
-    const s = L.lesenBelegen(4 * MB, { person: "spaet" }).then((f) => { spaet = f; });
+    const s = L.lesenBelegen(4 * MB, { sitzung: "spaet" }).then((f) => { spaet = f; });
     await Promise.resolve();
     expect(spaet).toBeNull();                              // die große geht jetzt vor
     lauf(); for (const f of klein) f();
@@ -172,10 +184,10 @@ describe("Größe, Person, Betrieb, Überholen (Review)", () => {
     L.LESEGRENZE.heap = heapAttrappe();
     L.LESEGRENZE.warteMs = 30;
     L.LESEGRENZE.ueberholenMax = 0;
-    const lauf = await L.lesenBelegen(40 * MB, { person: "l" });
-    const erste = L.lesenBelegen(40 * MB, { person: "e" }).catch((e) => e);
+    const lauf = await L.lesenBelegen(40 * MB, { sitzung: "l" });
+    const erste = L.lesenBelegen(40 * MB, { sitzung: "e" }).catch((e) => e);
     await new Promise((r) => setTimeout(r, 10));
-    const zweite = L.lesenBelegen(10 * MB, { person: "z" });
+    const zweite = L.lesenBelegen(10 * MB, { sitzung: "z" });
     expect((await erste).code).toBe("LESEN_BELEGT");
     const f = await zweite;                                // vor ihrer eigenen Wartezeit zugelassen
     expect(typeof f).toBe("function");
@@ -208,6 +220,17 @@ describe("Handler", { timeout: 60000 }, () => {
     expect(nachher.roh).toBe(vorher.roh);
     const p2 = await anfrage("/api/bestand", { methode: "PUT", rumpf: { bestand: neu, etag: vorher.d.etag, durch: "Prüfung" } });
     expect(p2.status, p2.roh).toBe(200);
+    expect(L.lesegrenzeStand()).toEqual({ laufend: 0, belegt: 0, wartend: 0 });
+  });
+
+  it("Oberflächenstart mit 8 parallelen Abrufen + 2 Reiter: kein 503 bei freiem Budget", async () => {
+    const zweiter = (await sitzungAnlegen({ bestand: RAUM, name: "Leitung", rolle: "leitung", person: "el", betrieb: 0, mandantId: "m-l",
+      einheit: null }, 3600 * 1000)).token;
+    const pfade = ["/api/bestand", "/api/bestand", "/api/gesundheit-gibt-es-nicht", "/api/bestand", "/api/bestand",
+      "/api/bestand", "/api/bestand", "/api/bestand"];
+    const alle = await Promise.all([TOKEN, zweiter].flatMap((t) => pfade.map((p) => anfrage(p, { token: t }))));
+    expect(alle.filter((a) => a.status === 503)).toEqual([]);
+    expect(alle.filter((a) => a.status === 200).length).toBe(14);
     expect(L.lesegrenzeStand()).toEqual({ laufend: 0, belegt: 0, wartend: 0 });
   });
 
