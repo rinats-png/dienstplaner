@@ -822,6 +822,18 @@ export async function einladungAusstellen(store, { sitzung: s, bestand, personId
   });
 }
 
+/** Wiedereintritt: offene Einladungen der Person aus der früheren Beschäftigung enden. @returns {Promise<number>} */
+export async function einladungenDerPersonWiderrufen(store, { raum, mandantId, person, jetzt = Date.now }) {
+  const am = new Date(jetzt()).toISOString();
+  let n = 0;
+  for (const alt of await metaListe(store, raum, mandantId)) {
+    if (String(alt.person) !== String(person)) continue;
+    if (await store.setJSONWennNeu(statusSchluessel(alt.id), { status: "widerrufen", grund: "wiedereintritt", am })) n++;
+    if (alt.tokenSchluessel) await store.delete(alt.tokenSchluessel);
+  }
+  return n;
+}
+
 /* --------------------------------------------------------------------------
    LISTE UND WIDERRUF (B2)
    -------------------------------------------------------------------------- */

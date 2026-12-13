@@ -23,6 +23,7 @@
 
    Rein: kein Netz, keine Ablage.
    ========================================================================== */
+import { zeitraumImJahr } from "./beschaeftigung.mjs";
 import { dow } from "./schutzpruefung.mjs";
 import { feiertag } from "./feiertage.mjs";
 import { einheitAm, landFuerEinheit, ohneSchichtfolge, schichtmodellWirkungAm, schichtmodellLageAm } from "./fachpruefung.mjs";
@@ -179,7 +180,8 @@ export function anspruchNachArbeitstagen(m, n) {
  */
 export function anspruchVorschlag(m, p, jahr) {
   const von = `${jahr}-01-01`, bis = `${jahr}-12-31`;
-  const start = p && typeof p.eintritt === "string" && p.eintritt > von ? p.eintritt.slice(0, 10) : von;
+  const eintritt = p && zeitraumImJahr(p, jahr).eintritt;
+  const start = typeof eintritt === "string" && eintritt > von ? eintritt.slice(0, 10) : von;
   const liste = azvEintraege(p);
   const e = azvAm(p, start) || liste.find((x) => x.ab > start && x.ab <= bis) || null;
   if (!e) return null;

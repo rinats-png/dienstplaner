@@ -8,6 +8,7 @@
    ========================================================================== */
 
 import { kalendertagEcht } from "./betriebszeit.mjs";
+import { aktuellerBeginn } from "./beschaeftigung.mjs";
 
 export const AUSTRITT_UNGUELTIG = "AUSTRITT_UNGUELTIG";
 
@@ -42,7 +43,7 @@ export function austrittAenderungen(altB, neuB) {
       const v = vorher.get(String(p.id));
       const von = v && !leer(v.austritt) ? v.austritt : null;
       const nach = leer(p.austritt) ? null : p.austritt;
-      if (JSON.stringify(von) !== JSON.stringify(nach)) out.push({ mandantId: m.id, id: p.id, eintritt: p.eintritt, von, nach });
+      if (JSON.stringify(von) !== JSON.stringify(nach)) out.push({ mandantId: m.id, id: p.id, eintritt: aktuellerBeginn(p), von, nach });
     }
   }
   return out;

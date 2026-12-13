@@ -1,4 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
+import { luecken, lueckeUeber } from "../../server/lib/beschaeftigung.mjs";
 import { branchenListe } from "../../server/lib/branchen.mjs";
 import { s34aBranche, s34aEinrichten } from "../../server/lib/s34a.mjs";
 import { kontiKennzahlen } from "../../server/lib/modul-kontimodelle.mjs";
@@ -836,7 +837,7 @@ export function urlaubsfristen(m, p, stichtag, bisJahr) {
     if (konto && konto.beiLeitung === true) return { beiLeitung: true, vermerk: URLAUB_BEI_LEITUNG };
     return urlaubsfristenRechnen({ einstellung: e, stichtag, bisJahr: bis, ansprueche, verbrauch, krankImUrlaub, arbeitstage,
       altbestand: typeof p.urlaubsuebertrag === "number" ? p.urlaubsuebertrag : 0, eintritt: p.eintritt || null, austritt: p.austritt || null,
-      ereignisse: konto && Array.isArray(konto.ereignisse) ? konto.ereignisse : [] });
+      unterbrechungen: luecken(p), ereignisse: konto && Array.isArray(konto.ereignisse) ? konto.ereignisse : [] });
   });
 }
 
@@ -844,7 +845,8 @@ export function urlaubskonto(m, p, jahr) {
   return memo(m, `url|${p.id}|${jahr}`, () => {
     const { genommen, verteilungOffen, zeilen, ungezaehlt } = urlaubsverbrauch(m, p, jahr);
     /* WP-27: Ohne Kontoangaben (Betriebsrat) kein Anspruch — nicht NaN. */
-    const basis = anspruchImJahr(p, jahr);   // übernommener Jahresanspruch, sonst der hinterlegte
+    /* Ein Jahr ganz zwischen zwei Beschäftigungen hat keinen Anspruch. */
+    const basis = lueckeUeber(p, `${jahr}-01-01`, `${jahr}-12-31`) ? 0 : anspruchImJahr(p, jahr);   // übernommener Jahresanspruch, sonst der hinterlegte
     /* Urlaubsfristen (Betreiberauftrag 13.12.): ab dem ersten Fristenjahr ist der Übertrag abgeleitet (Rest des Vorjahres),
        der bisherige Urlaubsübertrag zählt nur einmal als Anfangsbestand; Rest mit Korrekturen, § 9 und festgestelltem Verfall. */
     const ef = urlaubsfristenEinstellung(m);
@@ -853,7 +855,7 @@ export function urlaubskonto(m, p, jahr) {
     const uj = uf && uf.jahre[jahr];
     /* Bei Fristenführung gilt stets Anspruch − genommen = Rest: auch später erfasste Korrekturen zu Vorjahren stehen im
        Übertrag (alles außer Anspruch und Nachträgen des Jahres selbst), und nach dem Austritt entsteht kein neuer Anspruch. */
-    const anspruch = basis === null ? null : uj ? Math.round((uj.rest + genommen) * 100) / 100 : basis + (p.urlaubsuebertrag || 0);
+    const anspruch = basis === null ? null : uj ? Math.round((uj.rest + genommen) * 100) / 100 : basis + (luecken(p).some((u) => u.ab <= `${jahr}-12-31`) ? 0 : p.urlaubsuebertrag || 0);
     /* Vorbelegung nach Arbeitstagen nur als Vorschlag — der gespeicherte Anspruch bleibt (Entscheidung Nr. 2). */
     const vs = anspruchVorschlag(m, p, jahr);
     return { anspruch, genommen, rest: anspruch === null ? null : uj ? uj.rest : anspruch - genommen, zeilen,

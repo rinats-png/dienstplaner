@@ -14,6 +14,7 @@ import { einsatzBeantworten, zelleSetzen } from "../../lib/entwurfsweg.js";
 import { einteilungenImZeitraum, mitFreigabeSchreiben, vorGestern, HINDERNIS_TEXT } from "../../lib/abwesenheit-einteilungen.js";
 import { korrekturMeldung } from "../../ansichten/korrekturen.jsx";
 import { austrittWertFehler, austrittWeitZurueck } from "../../../server/lib/austritt.mjs";
+import { aktuellerBeginn } from "../../../server/lib/beschaeftigung.mjs";
 import { monatText } from "../../../server/lib/monatsabschluss.mjs";
 import { klaerungenImMonat, KLAERUNGSFRIST_HINWEIS_LOHN } from "../../../server/lib/korrektur-klaerungsfrist.mjs";
 
@@ -636,7 +637,7 @@ export function aktionenPlan(k) {
         if (d) {
           const s = ref.current;
           const p = s.mandanten.find((x) => x.id === s.session.mandantId)?.personen.find((x) => x.id === pid);
-          const fehler = austrittWertFehler(d, p && p.eintritt);
+          const fehler = austrittWertFehler(d, p && aktuellerBeginn(p));
           if (fehler) { melde(fehler); return; }
           /* Wie beim Rollenwechsel: Ohne eine verbleibende Organisationsleitung käme niemand mehr in die Verwaltung. */
           const alle = s.mandanten.find((x) => x.id === s.session.mandantId)?.personen || [];

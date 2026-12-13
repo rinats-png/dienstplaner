@@ -26,6 +26,7 @@
 
    Rein: keine Ablage, kein Datum von außen außer `heute`.
    ========================================================================== */
+import { inLuecke, lueckeUeber } from "./beschaeftigung.mjs";
 import { schutzEinsatz, nachtFenster, nachtschwelle, nachtAnteil } from "./schutzpruefung.mjs";
 import { pad, pISO, addDays, dow, between, montag, verbindlichkeit, fehlendeKompetenzen,
   HOECHST_TAG, RUHEZEIT_GESETZ, ruhezeitLage, ruhezeitWirksam, ruhezeitAusgenommen, ruhezeitStunden, dauerAm } from "./regelwerk.mjs";
@@ -632,6 +633,7 @@ export function imDienst(p, d) {
   if (p.eintritt === null || p.eintritt === "") return false;
   if (p.eintritt && d < p.eintritt) return false;
   if (p.austritt && d > p.austritt) return false;
+  if (inLuecke(p, d)) return false;
   return p.status !== "gesperrt";
 }
 /**
@@ -644,6 +646,7 @@ export function imDienstZeitraum(p, von, bis) {
   if (p.eintritt === null || p.eintritt === "") return false;
   if (p.eintritt && p.eintritt > bis) return false;
   if (p.austritt && p.austritt < von) return false;
+  if (lueckeUeber(p, von, bis)) return false;
   return p.status !== "gesperrt";
 }
 /**

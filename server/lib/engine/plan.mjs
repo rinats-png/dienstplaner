@@ -16,6 +16,7 @@ import { gewertet } from "../lohnrechnung.mjs";
 import { heute } from "./zeit.mjs";
 import { kontoAbAus, kontobasis, kontobeginn, monatsende } from "../stundenkonto-beginn.mjs";
 import { jahresAnfang, geraeumtVor } from "../stundenkonto-uebertrag.mjs";
+import { neustartIm } from "../beschaeftigung.mjs";
 import { gutschriftGrundlage } from "../arbeitszeitverteilung.mjs";
 
 export const ABW = [
@@ -260,13 +261,16 @@ export function kontoZeitraum(m, p, ym, stichtag = heute()) {
   const zukunft = !!stichtag && `${ym}-01` > stichtag && !freezeStatus(m, ym);
   if (zukunft) ym = stichtag.slice(0, 7);
   /* N1: Ein Monat mit Abschlussgeschichte (auch wiedergeöffnet) rechnet mit der Grundlage seines ersten Abschlusses. */
-  const ab = kontoAbAus(kontobasis(m, ym), ym.slice(0, 4)), ende = monatsende(ym);
+  const basisAb = kontoAbAus(kontobasis(m, ym), ym.slice(0, 4)), ende = monatsende(ym);
   const bis = stichtag && stichtag < ende ? stichtag : ende;
-  const eintritt = typeof p?.eintritt === "string" && p.eintritt > ab ? p.eintritt.slice(0, 10) : null;
+  /* Wiedereintritt: Das Konto beginnt mit dem neuen Zeitraum bei null; der alte Stand wird nicht übernommen. */
+  const neustart = neustartIm(p, basisAb, bis);
+  const ab = neustart || basisAb;
+  const eintritt = neustart || (typeof p?.eintritt === "string" && p.eintritt > ab ? p.eintritt.slice(0, 10) : null);
   /* Anfang des Jahres (E-KONTO-3 A): Startsaldo oder Übertrag aus dem Vorjahr, mit Regel und nicht übertragenen Stunden. */
   const ja = p && istVerfuegbar(m, p, zeitraumBisMonat(ym)) ? kontoJahresAnfang(m, p, Number(ym.slice(0, 4))) : null;
   return { ab, bis, kontobeginn: kontobeginn(m), eintritt, begonnen: ab <= bis, abgeschlossen: !!freezeStatus(m, ym), zukunft,
-    uebertrag: ja ? ja.anfang : null, jahresanfang: ja };
+    uebertrag: ja ? (neustart ? 0 : ja.anfang) : null, jahresanfang: neustart ? null : ja };
 }
 /**
  * Anfang des Kontos im Jahr `jahr` (E-KONTO-3 A, stundenkonto-uebertrag.mjs) — null, wenn der Vorjahressaldo nicht
@@ -301,10 +305,12 @@ function kontoRechnen(m, p, ym, stichtag) {
     /* Ein Monat ganz nach dem Stichtag (Review F3): der Stand am Stichtag, nicht „beginnt am“ oder „–“. */
     if (stich && `${ym}-01` > stich) return kontoRechnen(m, p, stich.slice(0, 7), stich);
     /* N1: kontobasis auch für den wiedergeöffneten Monat (nicht der heutige Kontobeginn). */
-    const ab = kontoAbAus(kontobasis(m, ym), ym.slice(0, 4)), ende = monatsende(ym);
+    const basisAb = kontoAbAus(kontobasis(m, ym), ym.slice(0, 4)), ende = monatsende(ym);
     const bis = stich && stich < ende ? stich : ende;
+    const neustart = neustartIm(p, basisAb, bis);
+    const ab = neustart || basisAb;
     if (ab > bis) return null;
-    const anfang = kontoJahresAnfang(m, p, Number(ym.slice(0, 4)));
+    const anfang = neustart ? { anfang: 0 } : kontoJahresAnfang(m, p, Number(ym.slice(0, 4)));
     if (!anfang) return null;
     let d = anfang.anfang;
     for (let k = ab.slice(0, 7); k <= bis.slice(0, 7); k = naechsterMonat(k)) {

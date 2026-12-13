@@ -40,6 +40,7 @@ import { gewertet, abwHoechste, abwBezahlt, LOHNARTEN_STD, RECHEN_STAND } from "
 import { zeitpunktAusWanduhr } from "./betriebszeit.mjs";
 import { feiertag } from "./feiertage.mjs";
 import { kontoAbAus, kontobasis, monatsende } from "./stundenkonto-beginn.mjs";
+import { neustartIm } from "./beschaeftigung.mjs";
 import { jahresAnfang, kontoImJahr, regelFuer, regelKurz, geraeumtVor, ERSTES_UEBERTRAG_JAHR } from "./stundenkonto-uebertrag.mjs";
 import { zuschlagsbasisRechnung, mitArbeitszeit, arbeitszeitAnteil } from "./zuschlagsbasis.mjs";
 import { gutschriftGrundlage, azvEintraege } from "./arbeitszeitverteilung.mjs";
@@ -499,7 +500,8 @@ export function* istEinfrierenSchritte(m, monat) {
     const t = summeAusTagen(w, monat, p.id);
     /* Kontobeginn (ANW-T01-1, stundenkonto-beginn.mjs): Vor ihm gibt es kein Konto (vk, kein k/kz); beginnt es in diesem
        Monat nach dem Ersten, zählt nur der Teil ab dem Kontobeginn (ka, für spätere Monate festgehalten). */
-    const ab = kontoAbAus(kb, monat.slice(0, 4));
+    const basisAb = kontoAbAus(kb, monat.slice(0, 4));
+    const neustart = neustartIm(p, basisAb, monatsende(monat)), ab = neustart || basisAb;
     const vorBeginn = ab.slice(0, 7) > monat;
     const ka = ab.slice(0, 7) === monat && ab !== `${monat}-01`
       ? { ab, ig: summeAusTagen(w, monat, p.id, ab).ig, s: sollZeitraum(m, p, ab, monatsende(monat)) } : null;
@@ -507,7 +509,8 @@ export function* istEinfrierenSchritte(m, monat) {
     /* Anfang des Jahres (E-KONTO-3 A, stundenkonto-uebertrag.mjs): bis 2026 und im ersten Kontojahr der Stundenübertrag,
        danach der Endsaldo des Vorjahres nach der Regel des Betriebs — abgeleitet, festgehalten in ue und uj. null: Der
        Vorjahressaldo ist nicht rechenbar — dann auch das Konto nicht (Prüffall kontoFehlt), nie geschätzt. */
-    const ja = vorBeginn ? { anfang: p.stundenuebertrag || 0, art: "start" } : yield* jahresAnfangSchritte(m, p, jahr, merk, ctx);
+    const ja = vorBeginn ? { anfang: p.stundenuebertrag || 0, art: "start" } : neustart ? { anfang: 0, art: "neustart" }
+      : yield* jahresAnfangSchritte(m, p, jahr, merk, ctx);
     /* E-KONTO-2 B: Wirkt ein Startsaldo (ja.startsaldo), ist er der Anfang (ue) und bleibt mit Tag und Stunden festgehalten (sa);
        ohne ihn bleibt der Eintrag byte-gleich wie bisher. */
     const ue = ja ? (ja.art === "start" && !ja.startsaldoAngerechnet && !ja.startsaldo ? p.stundenuebertrag || 0 : ja.anfang) : null;
@@ -555,10 +558,11 @@ function* endsaldoSchritte(m, p, jahr, merk, ctx) {
     const g = geraeumtVor(m);
     if (g && kontoAbAus(kontobasis(m, dez), jahr) < g) return null;
   }
-  const kb = kontobasis(m, dez), ab = kontoAbAus(kb, jahr);
+  const kb = kontobasis(m, dez), basisAb = kontoAbAus(kb, jahr);
+  const neustart = neustartIm(p, basisAb, `${dez}-31`), ab = neustart || basisAb;
   const dieser = monatFuerKonto(m, p, dez, merk, ctx, ab.slice(0, 7) === dez && ab !== `${dez}-01` ? ab : null);
   if (!dieser || dieser.ig === null || dieser.ig === undefined) return null;
-  const ja = yield* jahresAnfangSchritte(m, p, jahr, merk, ctx);
+  const ja = neustart ? { anfang: 0 } : yield* jahresAnfangSchritte(m, p, jahr, merk, ctx);
   if (!ja) return null;
   return yield* kontoBisSchritte(m, p, dez, dieser, merk, ctx, ja.anfang, kb);
 }
@@ -680,7 +684,8 @@ function monatFuerKonto(m, p, mon, merk, ctx, ab = null) {
 /** Stundenkonto zum Ende des Monats wie kontoPrognose() der Oberfläche: Übertrag + Σ (Ist − Soll) ab Januar bzw. ab dem
     Kontobeginn (stundenkonto-beginn.mjs). Der Aufrufer ruft es nur für Monate ab dem Kontobeginn. */
 function* kontoBisSchritte(m, p, monat, dieser, merk, ctx, ue, kb) {
-  const ab = kontoAbAus(kb, monat.slice(0, 4)), abMon = ab.slice(0, 7);
+  const basisAb = kontoAbAus(kb, monat.slice(0, 4));
+  const ab = neustartIm(p, basisAb, monatsende(monat)) || basisAb, abMon = ab.slice(0, 7);
   let d = ue;
   for (const mon of [...vormonate(monat), monat]) {
     if (mon < abMon) continue;
