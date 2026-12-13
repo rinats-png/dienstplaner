@@ -31,7 +31,7 @@ export function planerFehlerText(lage) {
 
 /**
  * Schreibt den Bestand und bestätigt am zurückgelesenen Serverstand des Betriebs.
- * @param {{ neu: any, id: string, durch: string, bestaetigt: (m: any) => boolean, textOk: string, melde: (t: string) => void,
+ * @param {{ neu: any, id: string, durch: string, bestaetigt: (m: any) => boolean, textOk: string, melde: (t: string, schritt?: null) => void,
  *   bei: { bestaetigt: (m: any) => void, abgelehnt: (m: any | null) => void, zurueck: () => void } }} a
  * @returns {Promise<{ ok: boolean, text: string }>}
  */
@@ -43,7 +43,7 @@ function schreibenBestaetigt(a) {
       if (fertig) return;
       fertig = true;
       if (uhr) clearTimeout(uhr);
-      try { if (nach) nach(); } finally { melde(text); aufloesen({ ok, text }); }
+      try { if (nach) nach(); } finally { melde(text, null); aufloesen({ ok, text }); }   // null: Zurücksetzen ist kein Schritt zum Zurücknehmen
     };
     const pruefen = async () => {
       let m = null, gelesen = false;

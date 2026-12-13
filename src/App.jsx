@@ -1,4 +1,4 @@
-import { Component, Fragment, useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { Component, Fragment, useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from "react";
 import * as SP from "./speicher.js";
 
 import { MARKIERUNG_TEXT, stempelSchluessel } from "./stempelvorgang.js";
@@ -1357,7 +1357,13 @@ function AppInnen() {
     });
   }, [db, zustellungAnstossen, teilLokalUebernehmen]);
 
-  const melde = useCallback((t) => { setHinweis(t); setTimeout(() => setHinweis(null), 3000); }, []);
+  /* „Rückgängig“ in der Meldung gehört zu genau der Änderung, die mit ihr entstand (oder ausdrücklich mitgegeben wird).
+     Nach einer abgewiesenen Eingabe entsteht kein Schritt, also kein Knopf — er nähme sonst eine frühere Änderung zurück. */
+  const [angebot, setAngebot] = useState(null); const [meldeNr, setMeldeNr] = useState(0);
+  const neuerSchritt = useRef(null); const genannterSchritt = useRef(undefined);   // melde(text, null): nie ein Knopf
+  const melde = useCallback((t, schritt) => { genannterSchritt.current = schritt; setHinweis(t); setMeldeNr((n) => n + 1); setTimeout(() => setHinweis(null), 3000); }, []);
+  useLayoutEffect(() => { setAngebot(genannterSchritt.current === undefined ? neuerSchritt.current : genannterSchritt.current); }, [meldeNr]);
+  useLayoutEffect(() => { neuerSchritt.current = null; });
 
   const sitz = useMemo(() => {
     if (!db || !db.session) return null;
@@ -1491,12 +1497,14 @@ function AppInnen() {
         return 3;
       } catch { return 5; }
     };
-    const upd = (fn) => setDb((s) => { if (!s) return s; verlauf.current = [s, ...verlauf.current].slice(0, verlaufTiefe(s));
-      const next = fn(s); if (uebergabenGeaendert(s, next)) verlauf.current = []; return next === s ? s : { ...next, stand: (s.stand || 0) + 1 }; });
+    const upd = (fn) => setDb((s) => { if (!s) return s;
+      const next = fn(s); if (uebergabenGeaendert(s, next)) verlauf.current = [];
+      else if (next !== s) { neuerSchritt.current = s; verlauf.current = [s, ...verlauf.current].slice(0, verlaufTiefe(s)); }   // abgewiesen: kein Schritt
+      return next === s ? s : { ...next, stand: (s.stand || 0) + 1 }; });
     /** Ändert den aktuellen Mandanten und schreibt einen Protokolleintrag. */
     const mUpd = (fn, text) => upd((s) => {
       const mid = s.session.mandantId;
-      return { ...s, mandanten: s.mandanten.map((m) => {
+      const mandanten = s.mandanten.map((m) => {
         if (m.id !== mid) return m;
         const next = fn(m);
         /* Beschäftigte bekommen das Protokoll vom Server nicht mit (siehe
@@ -1504,7 +1512,8 @@ function AppInnen() {
            hier jede Änderung einer beschäftigten Person — „next.protokoll
            is not iterable" — und am Telefon ging kein Antrag mehr hinaus. */
         return text && next !== m ? { ...next, protokoll: [{ id: uid("l"), zeit: new Date().toLocaleString("de-DE"), text }, ...(next.protokoll || [])].slice(0, 200) } : next;   // abgewiesen: kein Eintrag
-      }) };
+      });
+      return mandanten.every((m, i) => m === s.mandanten[i]) ? s : { ...s, mandanten };
     });
     const bLog = (s, text) => ({ ...s, protokoll: [{ id: uid("l"), zeit: new Date().toLocaleString("de-DE"), text }, ...(s.protokoll || [])].slice(0, 300) });
     const jetzt = () => new Date().toLocaleString("de-DE");
@@ -1619,8 +1628,16 @@ function AppInnen() {
       melde(meldung);
     };
 
+    /* Einrichtungsassistent: Nach einer Absage des Servers zurück auf den Stand davor — nur, wenn davor nichts offen war. */
+    const standZuruecknehmen = (alt) => {
+      SP.allesAusstehendeVerwerfen();
+      const naechster = { ...alt, session: ref.current.session, stand: (ref.current.stand || 0) + 1 };
+      zuletztGeschrieben.current = abbildVon(naechster);
+      if (verlauf.current[0] === alt) verlauf.current = verlauf.current.slice(1);
+      setDb(naechster); setNichtGespeichert(null);
+    };
     /* WP-39: Kontext fuer die Aktionen in src/app/aktionen/ (dieselben Werte wie bisher im Abschluss). */
-    const aktKontext = { bLog, db, jetzt, mUpd, melde, ref, serverstandNachladen, setAntragVon, setAssist, setAusgabe, setAusgl, setDetail, setEinf, setEinteilungsfragen, setEskal, setImp, setKmd, setKrank, setMehrfach, setNotizDlg, setNwDlg, setSchnell, setVerfDlg, setView, setVorbelegung, setWarnung, setWizard, setWunschDlg, sitz, stempelUebernehmen, upd, wer, ym,
+    const aktKontext = { bLog, db, jetzt, mUpd, melde, ref, serverstandNachladen, setAntragVon, setAssist, setAusgabe, setAusgl, setDetail, setEinf, setEinteilungsfragen, setEskal, setImp, setKmd, setKrank, setMehrfach, setNotizDlg, setNwDlg, setSchnell, setVerfDlg, setView, setVorbelegung, setWarnung, setWizard, setWunschDlg, sitz, stempelUebernehmen, upd, wer, ym, standZuruecknehmen,
       /* akt entsteht erst mit diesem useMemo: beim Aufruf lesen, nicht beim Aufbau. */
       get akt() { return akt; } };
     return mitRuheWarnung({
@@ -1648,7 +1665,7 @@ function AppInnen() {
       abmelden: abmeldenMitHinweis,
       verbindungTrennen: abmeldenMitHinweis,
       zurueck: () => { if (!verlauf.current.length) return melde("Nichts rückgängig zu machen.");
-        const [l, ...r] = verlauf.current; verlauf.current = r; setDb(l); melde("Rückgängig gemacht."); },
+        const [l, ...r] = verlauf.current; verlauf.current = r; setDb(l); melde("Rückgängig gemacht.", r[0]); },
 
       ...aktionenBetreiber(aktKontext),
       ...aktionenBetrieb(aktKontext),
@@ -2218,7 +2235,7 @@ function AppInnen() {
       <div role="status" aria-live="polite">{hinweis && (
         <div className="toast">
           <span style={{ flex: 1 }}>{hinweis}</span>
-          {verlauf.current.length > 0 && (<>
+          {angebot && verlauf.current[0] === angebot && (<>
             <button onClick={() => { akt.zurueck(); setHinweis(null); }}>Rückgängig</button>
             <span className="toast-uhr"><i /></span>
           </>)}

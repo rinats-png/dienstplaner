@@ -249,8 +249,8 @@ describe("E-11 (Betreiber 2026-12-03): Übergabe abgeschlossen — kein Rückgä
     expect(app).toMatch(/const next = fn\(s\); if \(uebergabenGeaendert\(s, next\)\) verlauf\.current = \[\];/);
     /* Pin nachgeführt (WP-39, Koordinator 2026-12-03): der Helfer steht nicht mehr im Fabrikordner src/app/aktionen/. */
     expect(app).toMatch(/import \{ aktionenStammdaten \} from "\.\/app\/aktionen\/stammdaten\.js"; import \{ uebergabenGeaendert \} from "\.\/app\/verlauf-grenze\.js";/);
-    /* Der Knopf „Rückgängig“ im Hinweis hängt weiter allein am Verlauf. */
-    expect(app).toMatch(/\{verlauf\.current\.length > 0 && \(<>\s*<button onClick=\{\(\) => \{ akt\.zurueck\(\); setHinweis\(null\); \}\}>Rückgängig<\/button>/);
+    /* Der Knopf „Rückgängig“ im Hinweis hängt am Verlauf: nur für den obersten Schritt, der zu dieser Meldung gehört. */
+    expect(app).toMatch(/\{angebot && verlauf\.current\[0\] === angebot && \(<>\s*<button onClick=\{\(\) => \{ akt\.zurueck\(\); setHinweis\(null\); \}\}>Rückgängig<\/button>/);
   });
 });
 

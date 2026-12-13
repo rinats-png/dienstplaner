@@ -1,11 +1,16 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
+import * as SP from "../speicher.js";
+import { darfSicherungenSehen } from "../sicherungen-ui.js";
 import { nachtAnteil } from "../../server/lib/fachpruefung.mjs";
 import { montag, toMin, dauer, arbeitsEnde } from "../regelwerk.js";
 import { C } from "../farben.js";
 import { klickbar, Card, CardHead, Lab, Btn, Inp, Sel, Field, Kpi, Pill } from "../ui/bausteine.jsx";
 import { lesbar, NUM } from "../ui/thema.js";
 import { DOW, heute, fDatum } from "../lib/datum.js";
+
+/* Eingaben, die noch nicht angenommen sind, je Betrieb — nur im Arbeitsspeicher des Reiters. */
+const ENTWUERFE = new Map();
 import { n1, n2, uid, zweiterZeiten } from "../lib/format.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { Schritte, ModellVorschau } from "../ui/diagramme.jsx";
@@ -16,6 +21,14 @@ import { BRANCHEN, PALETTE, DIENST_VORLAGEN, MODELLE, modellFuerBranche, modellP
 /* Mindestbesetzung (A-4): nur ganze Zahlen 0..999 — anderes (Komma, negativ, leer) ändert den Wert nicht. */
 const ganzeMindest = (v, alt) => (/^\d{1,3}$/.test(String(v).trim()) ? Number(String(v).trim()) : alt);
 
+/** Umfang dessen, was „Neu einrichten“ löscht: Planabweichungen mit Personen und Zeitraum, sonst null. */
+export function abweichungsUmfang(m) {
+  const teile = Object.keys((m && m.abweichungen) || {}).map((k) => k.split("|"));
+  if (!teile.length) return null;
+  const tage = teile.map((x) => x[1]).sort();
+  return { anzahl: teile.length, personen: new Set(teile.map((x) => x[0])).size, von: tage[0], bis: tage[tage.length - 1] };
+}
+
 /** Ruhezeit im Muster zwischen zwei Folgetagen unter elf Stunden? Ab arbeitsEnde (geteilter Dienst: letzter Abschnitt); nur Anzeige. */
 export const ruheImMusterZuKurz = (davor, danach) => (1440 + toMin(danach.start) - arbeitsEnde("2000-01-01", davor)) / 60 < 11;
 
@@ -25,18 +38,27 @@ export function Assistent2({ sitz, akt, onClose }) {
      während die Prüfung danach mit 21 rechnet. */
   const einst = (sitz.mandant || {}).einstellungen;
   const m = sitz.mandant;
-  const [schritt, setSchritt] = useState(0);
-  const [branche, setBranche] = useState(m.branche || "sonstiges");
-  const [eigeneBranche, setEigeneBranche] = useState("");
-  const [einheitLabel, setEinheitLabel] = useState(m.einheitLabel || "Schichtgruppe");
-  const [modellId, setModellId] = useState(null);
-  const [dienste, setDienste] = useState([]);
-  const [tage, setTage] = useState([]);
-  const [gruppen, setGruppen] = useState([]);
-  const [pinsel, setPinsel] = useState(null);
-  const [importText, setImportText] = useState("");
-  const [importZeilen, setImportZeilen] = useState(null);
-  const [ankerDatum, setAnkerDatum] = useState(montag(heute()));
+  const [gemerkt] = useState(() => ENTWUERFE.get(m.id) || {});
+  const [schritt, setSchritt] = useState(gemerkt.schritt || 0);
+  const [branche, setBranche] = useState(gemerkt.branche || m.branche || "sonstiges");
+  const [eigeneBranche, setEigeneBranche] = useState(gemerkt.eigeneBranche || "");
+  const [einheitLabel, setEinheitLabel] = useState(gemerkt.einheitLabel ?? (m.einheitLabel || "Schichtgruppe"));
+  const [modellId, setModellId] = useState(gemerkt.modellId || null);
+  const [dienste, setDienste] = useState(gemerkt.dienste || []);
+  const [tage, setTage] = useState(gemerkt.tage || []);
+  const [gruppen, setGruppen] = useState(gemerkt.gruppen || []);
+  const [pinsel, setPinsel] = useState(gemerkt.pinsel || null);
+  const [importText, setImportText] = useState(gemerkt.importText || "");
+  const [importZeilen, setImportZeilen] = useState(gemerkt.importZeilen || null);
+  const [ankerDatum, setAnkerDatum] = useState(gemerkt.ankerDatum || montag(heute()));
+  const [absage, setAbsage] = useState(gemerkt.absage || null);
+  const [rueckfrage, setRueckfrage] = useState(false);
+  const [laeuft, setLaeuft] = useState(false);
+  const [gesichert, setGesichert] = useState(false);
+  const eingaben = { schritt, branche, eigeneBranche, einheitLabel, modellId, dienste, tage, gruppen, pinsel, importText, importZeilen, ankerDatum, absage };
+  /* Nach einer Absage gelten auch spätere Änderungen als gemerkt. */
+  useEffect(() => { if (ENTWUERFE.has(m.id)) ENTWUERFE.set(m.id, eingaben); });
+  const umfang = abweichungsUmfang(m);
 
   const modell = MODELLE.find((x) => x.id === modellId);
   const vorschlaege = modellFuerBranche(branche);
@@ -137,23 +159,39 @@ export function Assistent2({ sitz, akt, onClose }) {
     return zeilen.map((z) => z.split(tr).map((x) => x.trim()));
   };
 
-  const uebernehmen = () => {
-    akt.assistentUebernehmen({
+  const uebernehmen = async () => {
+    setRueckfrage(false); setAbsage(null); setLaeuft(true);
+    ENTWUERFE.set(m.id, { ...eingaben, absage: null });
+    const erg = await akt.assistentUebernehmen({
       branche: eigeneBranche ? "sonstiges" : branche,
       brancheName: eigeneBranche || (BRANCHEN.find((b) => b[0] === branche) || [])[1],
       einheitLabel, dienstarten: dienste, tage, gruppen, anker: ankerDatum,
       personen: importZeilen || [],
     });
+    if (erg && erg.abgewiesen) { setLaeuft(false); setAbsage(erg.abgewiesen); return; }
+    if (erg && erg.ok) ENTWUERFE.delete(m.id);
     onClose();
   };
+  const abschliessen = () => (umfang ? setRueckfrage(true) : uebernehmen());
 
   const SCHRITTE = ["Bereich", "Schichtmodell", "Dienstarten", "Gruppen", "Personal"];
   const weiter = () => setSchritt(Math.min(4, schritt + 1));
   const zurueck = () => setSchritt(Math.max(0, schritt - 1));
 
   return (
-    <Sheet open onClose={onClose} titel="Schichtplanung einrichten" width={940}>
+    <Sheet open onClose={laeuft ? () => {} : onClose} titel="Schichtplanung einrichten" width={940}>
       <Schritte aktuell={schritt} schritte={SCHRITTE} />
+
+      {absage && (
+        <Card role="alert" style={{ marginBottom: 18, padding: 16, background: C.dangerLight }}>
+          <b>Nicht gespeichert — der Server hat die Einrichtung abgewiesen.</b>
+          <p>Begründung: {absage}</p>
+          <p>Deine Eingaben sind erhalten, am Betrieb wurde nichts geändert.{" "}
+            {absage.includes("§ 34a")
+              ? "So geht es weiter: Unter Team → Nachweise erfasst die Leitung die fehlenden Nachweise nach § 34a GewO oder ordnet eine Dienstart ohne Bewachung als „Keine Bewachungsaufgabe“ ein. Danach den Assistenten erneut öffnen und abschließen — die Eingaben stehen wieder da."
+              : "Behebe den genannten Grund oder passe die Angaben an und schließe erneut ab."}</p>
+          {absage.includes("§ 34a") && <Btn onClick={akt.zuDenNachweisen}>Zu den Nachweisen</Btn>}
+        </Card>)}
 
       {/* ---------- 1 Bereich ---------- */}
       {schritt === 0 && (
@@ -518,11 +556,27 @@ export function Assistent2({ sitz, akt, onClose }) {
               </div>)}
           </Card>
 
+          {rueckfrage && umfang && (
+            <Card role="alertdialog" aria-label="Planabweichungen werden gelöscht" style={{ marginTop: 18, padding: 16, background: C.dangerLight }}>
+              <b>{umfang.anzahl === 1 ? "1 Planabweichung wird" : `${umfang.anzahl} Planabweichungen werden`} gelöscht.</b>
+              <p>Betroffen: {umfang.personen === 1 ? "1 Person" : `${umfang.personen} Personen`}, {fDatum(umfang.von)} bis {fDatum(umfang.bis)}
+                {umfang.von < heute() ? " (auch vergangene Tage)" : ""}. Das sind alle Einteilungen, die von der Schichtfolge abweichen,
+                etwa aus Tausch, Einspringen oder Planung. Gruppen und Dienstarten werden ersetzt; Abwesenheiten und erfasste Zeiten bleiben.</p>
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                {SP.angemeldet() && darfSicherungenSehen(sitz.zugangRolle) && (
+                  <Btn disabled={gesichert} onClick={async () => { if (await akt.sicherungAnlegen()) setGesichert(true); }}>Vorher auf dem Server sichern</Btn>)}
+                <Btn onClick={akt.exportJSON}>Als Datei herunterladen</Btn>
+                <Btn kind="quiet" onClick={() => setRueckfrage(false)}>Nicht löschen</Btn>
+                <Btn kind="danger" onClick={uebernehmen}>Löschen und einrichten</Btn>
+              </div>
+              {gesichert && <p role="status">Sicherung angelegt. Zurückspielen: Einstellungen → Sicherungen (Leitung).</p>}
+            </Card>)}
+
           <div style={{ display: "flex", justifyContent: "space-between", marginTop: 22 }}>
-            <Btn kind="quiet" onClick={zurueck}>Zurück</Btn>
+            <Btn kind="quiet" disabled={laeuft} onClick={zurueck}>Zurück</Btn>
             <div style={{ display: "flex", gap: 10 }}>
-              <Btn kind="quiet" onClick={onClose}>Abbrechen</Btn>
-              <Btn kind="primary" onClick={uebernehmen}>Einrichtung abschließen</Btn>
+              <Btn kind="quiet" disabled={laeuft} onClick={onClose}>Abbrechen</Btn>
+              <Btn kind="primary" disabled={laeuft || rueckfrage} onClick={abschliessen}>{laeuft ? "Wird gespeichert …" : "Einrichtung abschließen"}</Btn>
             </div>
           </div>
         </div>)}

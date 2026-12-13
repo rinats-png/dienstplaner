@@ -65,7 +65,7 @@ export function kiSteuerungAktionen(k) {
         if (gelesen && kiSteuerungBestaetigt(absicht, stand)) { melde("Intelligence-Steuerung geändert."); return; }
         if (!gelesen) { melde("Ob der Server die Änderung übernommen hat, ließ sich nicht bestätigen. Bitte neu laden und prüfen."); return; }
         if (stand) upd((d) => mitServerstand(d, id, stand));
-        melde("Der Server hat die Änderung nicht übernommen. Es gilt der gespeicherte Stand; bitte neu laden und prüfen.");
+        melde("Der Server hat die Änderung nicht übernommen. Es gilt der gespeicherte Stand; bitte neu laden und prüfen.", null);
       };
       SP.schreib(neu(s), { durch: "Leitung", sofort: true,
         onFehler: () => melde("Die Änderung konnte nicht gespeichert werden."),
@@ -98,8 +98,8 @@ export function kiSteuerungAktionen(k) {
         ? mitSteuerung(m, (st) => { const { pauseVerlangen: _weg, ...rest } = st; return hatte ? { ...rest, pauseVerlangen: vorher } : rest; }) : m)) })); // eslint-disable-line no-unused-vars
       upd((d) => neu(d));
       SP.schreib(neu(s), { durch: "Betriebsrat", sofort: true,
-        onFehler: () => { zurueck(); melde("Das Verlangen konnte nicht gespeichert werden."); },
-        onKonflikt: () => { zurueck(); melde("Der Betrieb wurde zwischenzeitlich geändert. Bitte neu laden."); },
+        onFehler: () => { zurueck(); melde("Das Verlangen konnte nicht gespeichert werden.", null); },
+        onKonflikt: () => { zurueck(); melde("Der Betrieb wurde zwischenzeitlich geändert. Bitte neu laden.", null); },
         onGespeichert: () => melde("Die Leitung ist benachrichtigt. Bis zu ihrer Entscheidung läuft alles unverändert.") });
     },
   };
