@@ -61,7 +61,8 @@ export const teilwegAn = () => process.env.CENTRIC_TEILSPEICHERUNG === "true";
 /* VARIANTE C (docs/acc45/VARIANTE-C-PLAN.md, C2) — Vorgabe AUS. CENTRIC_TEILPUT_INKREMENTELL: POST /api/bestand/teile liest,
    prüft und schreibt unter der Raumsperre nur den Kern und die Monatsscherben der Auswahl (lib/teilweg-auswahl.mjs),
    geschrieben über den Segmentschreiber mit Parität. Was nicht gleichwertig nachgewiesen ist, nimmt den heutigen Weg
-   (Stufe 1). Wirkt nur zusammen mit CENTRIC_TEILSPEICHERUNG; aus: der Teilweg unverändert. Nur genau `true`.
+   (Stufe 1). Dazu im täglichen Lauf der Hinweis auf Altfehler an die Leitung (lib/altfehler-hinweis.mjs, F22 1b). Wirkt nur
+   zusammen mit CENTRIC_TEILSPEICHERUNG; aus: Teilweg unverändert, kein Lauf. Nur genau `true`.
    Eingeschaltet wird erst nach Lastabnahme und gesonderter Freigabe (Plan §4, C7). */
 export const teilputInkrementellAn = () => teilwegAn() && process.env.CENTRIC_TEILPUT_INKREMENTELL === "true";
 /* ZEIT-B Stufe 1 (Plan § 6.4): Zeitmodell 2 für NEUE Stempel nur bei genau "2" (keine Trimmung, keine Kleinschreibung;

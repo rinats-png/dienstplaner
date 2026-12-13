@@ -5,7 +5,7 @@
 
    An diesem Netz wird die spätere Umsetzung (AP 2–7) gemessen. Heute ist NEU der Teilweg Stufe 1
    (CENTRIC_TEILSPEICHERUNG=true); AP 7 ergänzt in NEU den Schalter CENTRIC_TEILPUT_INKREMENTELL. Sonst ändert sich hier
-   nur, was als künftige Erwartung (KUENFTIG_1B, it.todo) markiert ist — mit begründetem Nachtrag.
+   nur, was als künftige Erwartung (it.todo) markiert ist — mit begründetem Nachtrag.
 
    1. Orakel: Referenz ist der heutige VOLLWEG. Je Änderungsart (Plan, Abweichung, Stempel, Ist, Abschluss, Löschlauf)
       und je Rolle (Leitung, Planung, Beschäftigte, Leitung des zweiten Betriebs, Betriebsrat) laufen dieselben Schritte
@@ -13,8 +13,7 @@
       Wo der Teilweg schon HEUTE anders antwortet als der Vollweg, steht das als benannte Abweichung in
       HEUTE_ANDERS (Grund, genaue Schritte) und nirgends sonst; jede weitere Abweichung ist rot.
    2. Fälle zu 1b: Altfehler in unveränderten historischen Monaten. Was die gewöhnliche Änderung heute schon nicht
-      blockiert, bleibt so (grün). Was heute blockiert, steht in KUENFTIG_1B (künftig erwartet: 200; it.todo) und ist
-      mit dem heutigen Ausgang gepinnt, damit AP 5 die Liste bewusst umstellt. Sicherheits-, Integritäts-, Rechte- und
+      blockiert, bleibt so (grün); der Hinweislauf dazu steht in varc-c4-hinweis.test.js. Sicherheits-, Integritäts-, Rechte- und
       Mandantenprüfungen blockieren IMMER, auch neben allen Altfehlern, auf beiden Wegen (grün, muss grün bleiben).
    3. Fälle zu 2b: Grenzmonat der Lösch- und Standortfristen (Tag davor, Tag selbst, Tag danach) und ältere, längst
       fällige Löschungen: Der Löschlauf räumt sie weiter vollständig ab, kein Speichern bringt sie zurück.
@@ -288,18 +287,9 @@ const GEWOEHNLICH = async (weg, api) => {
   await api.aendern(weg, "LT", [], { dienstarten: (w) => w.map((d) => (d.id === "F" ? { ...d, ende: "14:15" } : d)) }, " plan");
 };
 
-/**
- * Künftig erwartet (F22, 1b), heute nicht vorhanden. AP 5 setzt sie um und macht aus dem Eintrag einen Test.
- * Stand W177: Die NICHT-Blockade selbst ist heute schon erfüllt (Gestalt- und Fachprüfungen vergleichen mit dem
- * gespeicherten Stand, unveränderte Einträge zählen nicht) und unten als grüner Test gepinnt.
- */
-const KUENFTIG_1B = Object.freeze([
-  "Ein kontrollierter Prüflauf findet Altfehler in unveränderten historischen Monaten und meldet sie der berechtigten Leitung des eigenen Betriebs (nicht anderen Rollen, nicht anderen Betrieben)",
-  "Der Prüflauf ändert nichts an Plan, Ist oder Stempeln (Ablage vor und nach dem Lauf byte-gleich)",
-  "Der Prüflauf blockiert keine gleichzeitige gewöhnliche Änderung (Parallelität wie Abschnitt 4)",
-  "Unter Variante C liest eine gewöhnliche Änderung die Scherben der Altfehler-Monate nicht (Scherbenzähler wie W147) und blockiert trotzdem nicht",
-]);
-
+/* F22 1b: Die NICHT-Blockade ist heute schon erfüllt (Gestalt- und Fachprüfungen vergleichen mit dem gespeicherten Stand,
+   unveränderte Einträge zählen nicht) und unten als grüner Test gepinnt. Der kontrollierte Prüflauf, der Altfehler der
+   Leitung meldet (früher KUENFTIG_1B, it.todo), ist mit C4 gebaut und in varc-c4-hinweis.test.js geprüft. */
 describe("W177 zu 1b: Altfehler blockieren gewöhnliche Änderungen nicht (heute erfüllt, muss so bleiben)", () => {
   it.each([...Object.keys(ALTFEHLER).map((f) => [f, [f]]), ["alle zusammen", Object.keys(ALTFEHLER)]])("%s: Vollweg und NEU nehmen an, gleiche Ablage, Altfehler unverändert", async (_n, liste) => {
     const bestand = ausgangsbestand({ altfehler: liste });
@@ -315,7 +305,6 @@ describe("W177 zu 1b: Altfehler blockieren gewöhnliche Änderungen nicht (heute
         for (const k of Object.keys(vorher[f] || {})) if (/2025-0[2-5]/.test(k)) expect(nachher[f][k], `${f}.${k}`).toEqual(vorher[f][k]);
     }
   });
-  for (const fall of KUENFTIG_1B) it.todo(`künftig (F22 1b, AP 5): ${fall}`);
 });
 
 /** Schutzprüfungen, die IMMER blockieren — mit allen Altfehlern im Bestand, auf beiden Wegen. Erwartet je Weg. */
