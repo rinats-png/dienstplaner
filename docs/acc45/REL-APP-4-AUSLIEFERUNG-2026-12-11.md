@@ -533,3 +533,9 @@ Inhalt: § 34a GewO – neue Sicherheits- und Leitstellenbetriebe prüfen Bewach
 - Inhalt: Formular-, Menü- und Skriptkorrekturen, Hinweise ohne JavaScript; keine Preis-, Vertrags- oder Rechtstextänderung.
 - Kontrolle von außen: 25 von 25 Dateien byte-gleich zum Bau, 200/200/200, unbekannte Seite 404, www leitet um, Anwendung 200.
 - Rückweg: `sudo -E /home/admin/web-skripte-20261213T0945/website-zurueck.sh 20261213T100207812618175Z-2621508`.
+
+## 4ba — 13.12.2026, 11:36 Uhr (MEZ)
+- Bild `centric-dp:0c49282e` (`sha256:8bf4b458a7a18ddbea53d68c0b3013fc92320a7a4db9730b3eefc5749a650490`); Rückweg `centric-dp:89aeaa85`, Satz `.vor-20261213T103532Z`.
+- Inhalt: Lesezugriffe werden je Prozess begrenzt; Überzählige warten, bei Überlast Absage mit Wiederholungshinweis, ohne Abmelden und ohne Datenverlust.
+- Prüfungen: CI auf dem ausgelieferten Commit vollständig grün; drei unabhängige Prüfrunden (zwei mit Nachbesserung).
+- Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
