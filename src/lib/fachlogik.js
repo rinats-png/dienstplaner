@@ -4235,8 +4235,8 @@ export function vollExport(m0) {
   // Der gerechnete Plan wird ausgeschrieben — sonst wäre er ohne CENTRIC wertlos
   tabellen.dienstplan = [];
   const von = `${jahr}-01-01`, bis = `${jahr}-12-31`;
+  /* Alle Personen: Wer keiner Schichtfolge folgt (imSchichtdienst false), steht mit seinen ausdrücklichen Einteilungen im Plan. */
   for (const p of m.personen) {
-    if (p.imSchichtdienst === false) continue;
     for (let d = von; d <= bis; d = addDays(d, 1)) {
       const t = personTag(m, p, d);
       if (!t.dienstId && !t.abwesenheit) continue;
