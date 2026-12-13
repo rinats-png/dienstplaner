@@ -84,7 +84,7 @@ import { vollsichtSchichtmodelle, schichtfolgeFuerSicht, abweichungenTeilrollen,
 import { brGeltungTagFuer } from "../lib/sicht.mjs";
 import { ABSCHLUSS_SEGMENT_AKTIONEN, ABSCHLUSS_VERSUCHE, abschlussAuswahl, abschlussTeile } from "../lib/abschluss-segmentweise.mjs";
 import { stempelMonate, stempelAuswahl, stempelTeile } from "../lib/stempel-segmentweise.mjs";
-import { austrittFehler, austrittProtokollZeilen } from "../lib/austritt.mjs";
+import { austrittFehler, letzteLeitungFehler, austrittProtokollZeilen } from "../lib/austritt.mjs";
 import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, ohneWirkung, speicherwegAnonym } from "../lib/loeschlauf.mjs";
 import { stichtage } from "../lib/aufbewahrung.mjs";
 import { standortLoeschen } from "../lib/standortloeschung.mjs";
@@ -2852,7 +2852,8 @@ async function behandeln(req, context, ctx) {
             text: `${ktS.grund} Es wurde nichts geändert.`, feld: ktS.feld }, 422);
         }
         /* W250: nur ein neuer oder geänderter Austritt muss ein gültiger Tag ab dem Eintritt sein (lib/austritt.mjs). */
-        const aus = austrittFehler(jetzt ? jetzt.bestand : null, zuSchreiben);
+        const aus = austrittFehler(jetzt ? jetzt.bestand : null, zuSchreiben)
+          || letzteLeitungFehler(jetzt ? jetzt.bestand : null, zuSchreiben);
         if (aus) {
           await protokoll("schreiben", ks, "abgewiesen", `Gestalt: ${aus.code}`, wer);
           return antwort({ fehler: "Dieser Austritt ist nicht möglich.", code: aus.code, text: `${aus.grund} Es wurde nichts geändert.` }, 422);
