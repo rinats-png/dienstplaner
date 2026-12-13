@@ -16,6 +16,7 @@ import { dauer } from "../regelwerk.js";
 import { Pill, Btn, Lab } from "../ui/bausteine.jsx";
 import { darf } from "../lib/berechtigung.js";
 import { Ersatzliste } from "./ersatzliste.jsx";
+import { ZellenErklaerung } from "./intelligence/Erklaerer.jsx";
 import { klaerungAm } from "./krankmeldungen-offen.jsx";
 import { KLAERUNG_HINWEIS } from "../../server/lib/klaerung.mjs";
 
@@ -184,6 +185,7 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
             <span style={{ fontSize: 13, color: C.dimmer }}>Niemand abwesend.</span>}
         </div>
       </div>
+      <ZellenErklaerung rolle={sitz.person && sitz.person.rolle} personen={aktive(m, datum)} datum={datum} />
     </Sheet>);
 }
 

@@ -469,6 +469,7 @@ export const GRENZEN = {
   einsatzauswertung: { versuche: 60, fenster: 60, sperre: 60 },
   /* Ausfall-Vorschlag (WP-I20): je PERSON; jede Anfrage rechnet die Ersatzsuche, von Hand ausgelöst, 20 je Minute reichen weit. */
   ausfallvorschlag: { versuche: 20, fenster: 60, sperre: 60 },
+  erklaerer: { versuche: 30, fenster: 60, sperre: 60 },      // WP-I22: Erklären je Befund oder Planzelle, nur gerechnet
   /* Nachrichten-Werkstatt (WP-I30) und Fragen an Daten (WP-I31): je PERSON; Eingaben von Hand, 20 je Minute reichen weit. */
   nachrichtenwerkstatt: { versuche: 20, fenster: 60, sperre: 60 },
   fragendaten: { versuche: 20, fenster: 60, sperre: 60 },

@@ -2102,6 +2102,18 @@ export async function aenderungenGesehen(zeitraum, stand) {
   return { status: r.status, daten: r.daten };
 }
 
+/* Erklärer (WP-I22, F1 Planzelle, F2 Befund): nur Lesen; der Server entscheidet alles (Schalter, Betrieb, Rolle). */
+export async function erklaererStatus() {
+  try {
+    const r = await ruf("erklaerer/status");
+    return r.status === 200 && r.daten && Array.isArray(r.daten.funktionen) ? { funktionen: r.daten.funktionen } : { funktionen: [] };
+  } catch { return { funktionen: [] }; }
+}
+export async function erklaererLaden(anfrage) {
+  const r = await ruf("erklaerer", { method: "POST", body: JSON.stringify(anfrage) });
+  return { status: r.status, daten: r.daten };
+}
+
 /* Ausfall-Vorschlag (WP-I20): was die Oberfläche zeigen darf und die Kandidaten für genannte Ausfälle. Nur Lesen und Rechnen auf dem Server;
    er entscheidet alles (Schalter, Betrieb, Rolle); jeder Fehler heißt „nicht verfügbar“. */
 export async function ausfallStatus() {
