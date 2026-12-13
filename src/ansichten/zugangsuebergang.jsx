@@ -186,6 +186,9 @@ export const benennungAktionen = (b, offen = null) => ({
   gegenzeichnen: b.stand === "wartet-auf-gegenzeichnung" && !b.vonMir,
 });
 
+const BESTAETIGEN_TEXT = { benennen: "Bestätigen und benennen", gegenzeichnen: "Bestätigen und gegenzeichnen",
+  weg: "Bestätigen und Weg übernehmen" };
+
 export function VertretungBenennungen({ api = SP, vorgabe = null }) {
   const [liste, setListe] = useState(vorgabe);
   const [fehler, setFehler] = useState(null);
@@ -196,6 +199,7 @@ export function VertretungBenennungen({ api = SP, vorgabe = null }) {
   const [antwort, setAntwort] = useState("");
   const [neu, setNeu] = useState(null);           // die eben angelegte Benennung samt Zugangscode (einmal gezeigt)
   const [nachholen, setNachholen] = useState(null);
+  const [wegId, setWegId] = useState("");         // Kennung des Rückrufwegs, die der Betreiber der Leitung nennt
   const statusRef = useRef(null);
   const ziel = useFokusZurueck(laeuft);
   const laden = async () => {
@@ -217,6 +221,10 @@ export function VertretungBenennungen({ api = SP, vorgabe = null }) {
     setLaeuft(true); setFehler(null); setMeldung("");
     try {
       if (aktion === "benennen") { setNeu(await api.vertretungBenennen(best)); setMeldung("Vertretung benannt."); }
+      else if (aktion === "weg") {
+        await api.vertretungWegBestaetigen(id, best); setWegId("");
+        setMeldung("Rückrufweg bestätigt. Eine Vertretung lässt sich darüber frühestens sieben Tage später benennen.");
+      }
       else if (aktion === "gegenzeichnen") { await api.vertretungGegenzeichnen(id, best); setMeldung(`Benennung ${id} gegengezeichnet.`); }
       else {
         await api.vertretungWidersprechen(id); setNachholen(null); setMeldung(`Benennung ${id} widersprochen.`);
@@ -275,7 +283,14 @@ export function VertretungBenennungen({ api = SP, vorgabe = null }) {
           <Inp type={BESTAETIGUNG[frage.art].typ} value={antwort} onChange={(e) => setAntwort(e.target.value)}
             aria-label={BESTAETIGUNG[frage.art].label} placeholder={BESTAETIGUNG[frage.art].label} autoComplete="off" />{" "}
           <Btn size="sm" kind="primary" disabled={laeuft || !antwort.trim()} onClick={() => ausfuehren(frage.aktion, frage.id)}>
-            {frage.aktion === "benennen" ? "Bestätigen und benennen" : "Bestätigen und gegenzeichnen"}</Btn></p>)}
+            {BESTAETIGEN_TEXT[frage.aktion] || "Bestätigen"}</Btn></p>)}
+        <p className="leise">
+          Vor dem ersten Benennen braucht der Betrieb einen bestätigten Rückrufweg. Der Betreiber hinterlegt ihn aus den
+          Vertragsunterlagen und nennt dir seine Kennung. Bestätige ihn nur, wenn du weißt, wer darüber angerufen wird. Wer
+          bestätigt, kann selbst keine Vertretung benennen; der Weg zählt erst sieben Tage später.</p>
+        <p><Inp type="text" value={wegId} onChange={(e) => setWegId(e.target.value)} aria-label="Kennung des Rückrufwegs"
+          placeholder="Kennung des Rückrufwegs" autoComplete="off" />{" "}
+          <Btn size="sm" disabled={laeuft || !wegId.trim()} onClick={() => ausfuehren("weg", wegId.trim())}>Rückrufweg bestätigen</Btn></p>
         <p><Btn size="sm" disabled={laeuft} onClick={() => ausfuehren("benennen")}>Vertretung benennen</Btn></p>
         {neu && neu.zugangscode && (
           <div data-vertretung-code>

@@ -137,7 +137,7 @@ Gebaut hinter `CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG`. Er schaltet nur bei g
   Die Oberfläche dazu (nur lesend, Karte „Benennungen der Vertretung“ in der Zugangsverwaltung der Leitung,
   `src/ansichten/zugangsuebergang.jsx`) erscheint nur, wenn `GET /api/zugaenge-gemeinsam` das Kennzeichen
   `vertretungListe` liefert (Schalter und Verlustweg an). Dieselbe Karte führt Benennen, Widersprechen und Gegenzeichnen
-  (13.12., dieselben Wege und Regeln). Ohne Oberfläche bleiben die Wege des Betreibers und `rueckrufweg-bestaetigen` der Leitung.
+  (13.12., dieselben Wege und Regeln). Auch `rueckrufweg-bestaetigen` (Kennung vom Betreiber). Ohne Oberfläche bleiben nur die Wege des Betreibers.
 - Offen: Widersprechen, Gegenzeichnen und die Prüfung im Fall vergleichen zusätzlich die gespeicherte Stelle. Nach dem
   Umsortieren von Betrieben zeigt die Liste eine Benennung, die der Widerspruch nicht erreicht.
 

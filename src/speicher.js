@@ -2754,6 +2754,9 @@ export const vertretungWidersprechen = (id) => vertretungSenden("widersprechen",
 export const vertretungGegenzeichnen = (id, bestaetigung) => vertretungSenden("gegenzeichnen", { id, ...(bestaetigung ? { bestaetigung } : {}) },
   "Die Gegenzeichnung konnte nicht gespeichert werden.", "Keine Antwort vom Server — ob die Gegenzeichnung gilt, ist offen. Bitte die Liste prüfen.");
 
+export const vertretungWegBestaetigen = (id, bestaetigung) => vertretungSenden("rueckrufweg-bestaetigen", { id, ...(bestaetigung ? { bestaetigung } : {}) },
+  "Der Rückrufweg konnte nicht bestätigt werden.", "Keine Antwort vom Server — ob der Rückrufweg bestätigt ist, ist offen. Bitte erneut bestätigen.");
+
 /* WP-I4: Plan-Probelauf einer gespeicherten Vorgabe — nur lesend (nur mit CENTRIC_VORGABEN_PROBELAUF; der Server prüft). */
 export async function vorgabenProbelauf({ id, ym }) {
   const a = await fetch("/api/vorgaben-probelauf", { method: "POST", headers: kopf(), body: JSON.stringify({ id, ym }) });

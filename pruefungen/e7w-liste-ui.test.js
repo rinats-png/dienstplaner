@@ -30,7 +30,8 @@ describe("E7W-LISTE Karte", () => {
     expect(html).toContain('aria-label="Widersprechen: B-wirksam"');
     expect(html).not.toContain('aria-label="Widersprechen: B-widersprochen"');
     expect(html).toContain("Vertretung benennen");
-    expect(html).not.toMatch(/<input|<select|data-vertretung-code/);
+    expect(html).toContain('aria-label="Kennung des Rückrufwegs"');
+    expect(html).not.toMatch(/type="password"|<select|data-vertretung-code/);
   });
 
   it("jeder Stand des Servers hat einen Text; ein unbekannter wird als Warnung unverändert genannt", () => {
