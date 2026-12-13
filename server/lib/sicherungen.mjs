@@ -645,12 +645,15 @@ export function exportBetrieb(m, { modus, an = ENTWURFSMODELL_AN }) {
 export function vollausgabeBetrieb(bestand, sitzung) {
   const liste = bestand && Array.isArray(bestand.mandanten) ? bestand.mandanten : [];
   if (sitzung.nurSicherung) {
+    /* Nr. 46: Umfang des Schlüssels (sicherungsschluessel.mjs, SK_UMFAENGE). „betrieb" liefert den Katalog der Leitung,
+       ohne die Felder des Entwurfsmodells; ohne Angabe (älterer Schlüssel) bleibt es beim Katalog „sicherung". */
+    const skModus = sitzung.umfang === "betrieb" ? "leitung" : "sicherung";
     if (sitzung.mandantId) {
       const m = liste.find((x) => x && x.id === sitzung.mandantId);
-      return m ? { betrieb: exportBetrieb(m, { modus: "sicherung" }), modus: "sicherung" }
+      return m ? { betrieb: exportBetrieb(m, { modus: skModus, an: false }), modus: skModus }
         : { verweigert: "Der Betrieb dieses Schlüssels besteht nicht mehr.", status: 404 };
     }
-    if (liste.length === 1) return { betrieb: exportBetrieb(liste[0], { modus: "sicherung" }), modus: "sicherung" };
+    if (liste.length === 1) return { betrieb: exportBetrieb(liste[0], { modus: skModus, an: false }), modus: skModus };
     return { verweigert: "Dieser ältere Sicherungsschlüssel ist keinem Betrieb zugeordnet. "
       + "Bitte einen neuen anlegen.", status: 403 };
   }
