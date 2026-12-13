@@ -33,12 +33,19 @@ beforeEach(async () => { await Z.taktLeeren(); });
 const anlegen = (token, rumpf = {}) => Z.bearer(Z.daten, "/api/sicherungsschluessel", token, { methode: "POST", rumpf });
 const vollausgabe = (roh) => Z.bearer(Z.daten, "/api/vollausgabe", roh);
 const satz = (roh) => Z.ablageArbeit().get(`sk:${hash(roh)}`, { type: "json" });
+const vollausgabeZeilen = async () => {
+  const { blobs } = await Z.ablageSpur().list({ prefix: `${new Date().toISOString().slice(0, 10)}/vollausgabe/` });
+  return Promise.all(blobs.map((b) => Z.ablageSpur().get(b.key, { type: "json" })));
+};
 const nachrichten = async (raum) => (await Z.B.bestandLesen(Z.laden(), raum)).bestand.mandanten[0].nachrichten || [];
 
 /** Leitung p_1 über einen Zugangscode; mit `faktor` ein eingerichteter zweiter Faktor und ein Codegeber. */
 async function leitung(was, { faktor = false } = {}) {
   const raum = Z.raum(was);
   await Z.betriebAnlegen(raum);
+  const g = (await Z.B.bestandLesen(Z.laden(), raum)).bestand;
+  g.mandanten[0].personen = g.mandanten[0].personen.map((p) => (p.id === "p_2" ? { ...p, iban: "DE00SYNTHETISCH" } : p));
+  await Z.B.bestandSchreiben(Z.laden(), raum, g, { durch: "Pruefung" });
   const konto = await Z.zugangskonto(raum, { rolle: "leitung", person: "p_1" });
   let code = () => "000000";
   if (faktor) {
@@ -83,6 +90,9 @@ describe("Anlegen und Vollausgabe", () => {
     const v = await vollausgabe(a.daten.schluessel);
     expect(v.status).toBe(200);
     expect(v.daten.inhalt).toBe("leitung");
+    expect(v.daten).toMatchObject({ personaldaten: false, zweck: "datensicherung" });
+    expect(v.daten.bestand.mandanten[0].personen.some((p) => "iban" in p), "keine Bankangaben").toBe(false);
+    expect((await vollausgabeZeilen()).map((z) => z.zusatz)).toContain("Schlüssel · betrieb · datensicherung · m1");
     expect(await nachrichten(l.raum), "keine Mitteilung").toEqual([]);
   }, LIMIT);
 
@@ -103,10 +113,13 @@ describe("Anlegen und Vollausgabe", () => {
     expect(a.daten).toMatchObject({ umfang: "personal", zweck: "lohnabrechnung", tage: 90 });
     const v = await vollausgabe(a.daten.schluessel);
     expect(v.status).toBe(200);
-    expect(v.daten.inhalt).toBe("sicherung");
+    expect(v.daten).toMatchObject({ inhalt: "sicherung", personaldaten: true, zweck: "lohnabrechnung" });
+    expect((await vollausgabeZeilen()).map((z) => z.zusatz)).toContain("Schlüssel · personal · lohnabrechnung · m1");
+    expect(v.daten.bestand.mandanten[0].personen.find((p) => p.id === "p_2").iban).toBe("DE00SYNTHETISCH");
     expect(await nachrichten(l.raum), "Lohnabrechnung: keine Mitteilung").toEqual([]);
     ms += 60_000; vi.setSystemTime(new Date(ms));
     expect((await anlegen(l.token, { umfang: "personal", zweck: "lohnabrechnung" })).status, "innerhalb fünf Minuten").toBe(200);
+    expect((await anlegen(l.token, { umfang: "personal", zweck: "anbieterwechsel" })).status, "anderer Zweck: neuer Code").toBe(403);
     ms += 5 * 60_000; vi.setSystemTime(new Date(ms));
     expect((await anlegen(l.token, { umfang: "personal", zweck: "lohnabrechnung" })).status, "danach").toBe(403);
   }, LIMIT);

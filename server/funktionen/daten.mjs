@@ -6543,8 +6543,14 @@ async function behandeln(req, context, ctx) {
          Leitung eines Betriebs hier die Rohdaten aller Betriebe des Raums. */
       const va = vollausgabeBetrieb(mit.bestand, s);
       if (va.verweigert) return antwort({ fehler: va.verweigert }, va.status);
-      await protokoll("vollausgabe", kennung(req, s), "erfolg",
-        `${s.nurSicherung ? "Schlüssel" : "Sitzung"} · ${va.betrieb.id}`);
+      /* Nr. 46: Personaldaten nur mit dem Recht export.data der Rolle des Schlüssels (rechte.mjs). */
+      if (va.modus === "sicherung" && !darf(s.rolle, "export.data")) {
+        await protokoll("vollausgabe", kennung(req, s), "abgewiesen", `Schlüssel · ohne export.data · ${va.betrieb.id}`);
+        return antwort({ fehler: "Dieser Schlüssel darf keine Personaldaten ausgeben." }, 403);
+      }
+      await protokoll("vollausgabe", kennung(req, s), "erfolg", s.nurSicherung
+        ? `Schlüssel · ${skUmfangAnzeige(s)} · ${typeof s.zweck === "string" ? s.zweck : "ohne Zweck"} · ${va.betrieb.id}`
+        : `Sitzung · ${va.betrieb.id}`);
       const marke = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
       const nachweiseV = await nachweiseLesen(store, s.bestand, va.betrieb.id);
       const historieV = planhistorieSicht(await planhistorieLesen(store, s.bestand, va.betrieb.id), va.betrieb.personen);
@@ -6554,6 +6560,9 @@ async function behandeln(req, context, ctx) {
         umfang: "betrieb",
         /* leitung oder sicherung — die beiden Exportkataloge (sicherungen.mjs) */
         inhalt: va.modus,
+        /* Nr. 46: eindeutig für Skripte — enthält die Datei Bank-, Steuer-, Sozialversicherungs- und Lohnangaben? */
+        personaldaten: va.modus === "sicherung",
+        ...(s.nurSicherung ? { zweck: typeof s.zweck === "string" ? s.zweck : null } : {}),
         erzeugt: new Date().toISOString(),
         raum: s.bestand,
         mandantId: va.betrieb.id,
@@ -6584,10 +6593,14 @@ async function behandeln(req, context, ctx) {
       if (!skAngabe.ok) return antwort({ fehler: skAngabe.fehler, zwecke: Object.keys(SK_ZWECKE) }, 400);
       const gueltig = skAngabe.tage;
       /* Personaldaten nur mit frischem zweitem Faktor (Konto oder Zugang, wie bei der Berichtigung); eine bestandene
-         Bestätigung gilt für dieselbe Sitzung und denselben Umfang fünf Minuten. Ohne eingerichteten Faktor bleibt der
+         Bestätigung gilt für dieselbe Sitzung und denselben Zweck fünf Minuten. Ohne eingerichteten Faktor bleibt der
          Schlüssel im Umfang „betrieb" möglich. */
       if (skAngabe.umfang === "personal") {
-        const skFaktorSchl = `${hash(merkmalAus(req) || "")}|sk-personal`;
+        if (!darf(s.rolle, "export.data")) {
+          await protokoll("sicherungsschluessel", kennung(req, s), "abgewiesen", "anlegen: personal · ohne export.data", wer);
+          return antwort({ fehler: "Für einen Schlüssel mit Personaldaten fehlt das Exportrecht." }, 403);
+        }
+        const skFaktorSchl = `${hash(merkmalAus(req) || "")}|sk-personal|${skAngabe.zweck}`;
         if (!skFaktorFrischGemerkt(skFaktorSchl)) {
           const fSk = await berichtigungFaktorFrisch({ store, k: kennung(req, s), sitzung: s0, code: rumpf && rumpf.zweifaktor });
           if (fSk.ok !== true) {
@@ -6680,26 +6693,6 @@ async function behandeln(req, context, ctx) {
         return antwort({ fehler: "Mit diesem Zugang lässt sich kein Sicherungsschlüssel anlegen.",
           text: "Ein Sicherungsschlüssel gilt nur für den Zugang einer Leitung dieses Betriebs." }, 403);
       }
-      /* Nr. 46: Bei einem einmaligen Export mit Personaldaten zuerst die Mitteilung an die Beschäftigten (sk-exportmeldung.mjs).
-         Misslingt sie, entsteht kein Schlüssel. */
-      if (pexportMeldet(skAngabe.zweck)) {
-        const skMeldung = await unterRaumsperre(s.bestand, async () => {
-          const mitP = await bestandLesenStreng(store, s.bestand);
-          const ortP = mitP ? eigenerBetrieb(mitP.bestand, s) : null;
-          if (!ortP || ortP.betrieb.id !== skOrt.betrieb.id) return false;
-          const { mandant: mP, ids } = pexportMitteilungen(ortP.betrieb,
-            { zweck: skAngabe.zweck, nr: hash(roh).slice(0, 12), heute: heuteBerlin() });
-          if (!ids.length) return true;
-          const ergP = await bestandSchreiben(store, s.bestand,
-            { ...mitP.bestand, mandanten: mitP.bestand.mandanten.map((x) => (x === ortP.betrieb ? mP : x)) },
-            { erwarteterStand: mitP.stand, durch: s.name || "Sicherungsschlüssel" });
-          return !!ergP.ok;
-        }).catch(() => false);
-        if (!skMeldung) {
-          await protokoll("sicherungsschluessel", kennung(req, s), "fehler", "anlegen: mitteilung", wer);
-          return antwort({ fehler: "Der Schlüssel konnte nicht angelegt werden.", text: "Bitte versuche es gleich noch einmal." }, 503);
-        }
-      }
       /* Erst der Raumindex, dann der Schlüssel: Misslingt der Index, entsteht kein Schlüssel, den der Abgleich nicht fände. */
       try {
         await sitzungen().setJSON(raumIndex(s.bestand, hash(roh)), { bestand: s.bestand });
@@ -6707,6 +6700,36 @@ async function behandeln(req, context, ctx) {
       } catch {
         await sitzungen().delete(raumIndex(s.bestand, hash(roh))).catch(() => {});
         return antwort({ fehler: "Der Schlüssel konnte nicht angelegt werden.", text: "Bitte versuche es gleich noch einmal." }, 503);
+      }
+      /* Nr. 46: Bei einem einmaligen Export mit Personaldaten erst nach dem Schlüssel die Mitteilung an die Beschäftigten
+         (sk-exportmeldung.mjs; Kennung je Schlüssel, ein zweiter Lauf legt nichts doppelt an). Misslingt sie, wird der
+         Schlüssel wieder entfernt — es bleibt weder ein Schlüssel ohne Mitteilung noch eine Mitteilung ohne Schlüssel. */
+      if (pexportMeldet(skAngabe.zweck)) {
+        const skNr = hash(roh).slice(0, 12);
+        const skMeldung = await unterRaumsperre(s.bestand, async () => {
+          const mitP = await bestandLesenStreng(store, s.bestand);
+          const ortP = mitP ? eigenerBetrieb(mitP.bestand, s) : null;
+          if (!ortP || ortP.betrieb.id !== skOrt.betrieb.id) return false;
+          const { mandant: mP, ids } = pexportMitteilungen(ortP.betrieb, { zweck: skAngabe.zweck, nr: skNr, heute: heuteBerlin() });
+          if (!ids.length) return true;
+          const ergP = await bestandSchreiben(store, s.bestand,
+            { ...mitP.bestand, mandanten: mitP.bestand.mandanten.map((x) => (x === ortP.betrieb ? mP : x)) },
+            { erwarteterStand: mitP.stand, durch: s.name || "Sicherungsschlüssel" });
+          return !!ergP.ok;
+        }).catch(async () => {
+          /* Ausgang unklar: Steht die Mitteilung im gespeicherten Stand, gilt sie als geschrieben. */
+          const nachP = await bestandLesenStreng(store, s.bestand).catch(() => null);
+          const mN = nachP ? eigenerBetrieb(nachP.bestand, s) : null;
+          return !!(mN && Array.isArray(mN.betrieb.nachrichten)
+            && mN.betrieb.nachrichten.some((n) => n && String(n.id).startsWith(`n-pexport-${skNr}-`)));
+        });
+        if (!skMeldung) {
+          if (!(await sitzungen().delete(`sk:${hash(roh)}`).then(() => true, () => false)))
+            await schluesselWiderrufen(`sk:${hash(roh)}`, skSatz, "von-der-leitung-widerrufen", { ablage: sitzungen() }).catch(() => {});
+          await sitzungen().delete(raumIndex(s.bestand, hash(roh))).catch(() => {});
+          await protokoll("sicherungsschluessel", kennung(req, s), "fehler", "anlegen: mitteilung", wer);
+          return antwort({ fehler: "Der Schlüssel konnte nicht angelegt werden.", text: "Bitte versuche es gleich noch einmal." }, 503);
+        }
       }
       await protokoll("sicherungsschluessel", kennung(req, s), "erfolg", `${gueltig} Tage · ${skAngabe.umfang} · ${skAngabe.zweck}`, wer);
       return antwort({ ok: true, schluessel: roh, gueltigBis: new Date(bis).toISOString(),
