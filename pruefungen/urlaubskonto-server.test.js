@@ -6,9 +6,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { urlaubskontoAktion, urlaubskontenAusGespeichert, VERFALL_FESTSTELLUNG_AN } from "../server/lib/urlaubskonto.mjs";
 import { bestandFuerRolle, zusammenfuehren, darf } from "../server/lib/rechte.mjs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { urlaubshinweiseFaellig } from "../src/lib/zustellung.js";
+import { ResturlaubSchalter, NUR_BEI_LEITUNG } from "../src/ansichten/resturlaub-hinweise.jsx";
 import { urlaubskontenBereinigen } from "../server/lib/urlaubsfristen.mjs";
 import { raeumen } from "../server/lib/aufbewahrung.mjs";
-import { urlaubskonto, urlaubsfristen } from "../src/lib/fachlogik.js";
+import { urlaubskonto, urlaubsfristen, halbtagLage } from "../src/lib/fachlogik.js";
 import { urlaubshinweiseFaellig } from "../src/lib/zustellung.js";
 
 const JETZT = new Date("2028-01-15T09:00:00Z");
@@ -19,7 +23,7 @@ const betrieb = () => ({ id: "m1", name: "Haus", einheiten: [{ id: "e1" }], dien
   abwesenheiten: [], abweichungen: {}, nachrichten: [], anfragen: [],
   personen: [person("l1", "leitung"), person("pl", "planer"), person("r1", "betriebsrat"), person("ma", "mitarbeiter"), person("x", "mitarbeiter")] });
 const wer = (rolle, pid) => ({ personId: pid, name: `V${pid}`, rolle });
-const aktion = (m, rolle, pid, rumpf) => urlaubskontoAktion(m, rumpf, wer(rolle, pid), (r) => darf(rolle, r), { jetzt: JETZT, heute: HEUTE, fristen: urlaubsfristen });
+const aktion = (m, rolle, pid, rumpf) => urlaubskontoAktion(m, rumpf, wer(rolle, pid), (r) => darf(rolle, r), { jetzt: JETZT, heute: HEUTE, fristen: urlaubsfristen, arbeitstag: halbtagLage });
 const ereignis = (m, rolle, pid, personId, e) => aktion(m, rolle, pid, { aktion: "ereignis", personId, ereignis: e });
 const hinweis = { typ: "hinweis", posten: [{ jahr: 2027, art: null, tage: 30, fristEnde: "2028-12-31" }], aufforderung: true, belehrung: true, kanal: "mitteilung" };
 
@@ -321,7 +325,11 @@ describe("Reihenfolge der Verrechnung: Grundlage in der Einstellung samt Histori
 
 describe("Halbe Urlaubstage am Schreibweg (6B)", () => {
   const halbtag = { typ: "halbtag", datum: "2027-03-02" };
-  const an = () => aktion(betrieb(), "leitung", "l1", { aktion: "einstellung", einstellung: { ab: 2027, halbeTage: { grundlage: "TV § 3" } } }).mandant;
+  const MO_FR = [{ ab: "2020-01-01", tage: [0, 1, 2, 3, 4] }];
+  const an = (azv = MO_FR) => {
+    const m = aktion(betrieb(), "leitung", "l1", { aktion: "einstellung", einstellung: { ab: 2027, halbeTage: { grundlage: "TV § 3" } } }).mandant;
+    return { ...m, personen: m.personen.map((p) => (p.id === "x" && azv ? { ...p, arbeitszeitverteilung: azv } : p)) };
+  };
   it("aus: 409; ein: nur Leitung und nur aus Mehrurlaub; Konto zählt 0,5 als genommen", () => {
     expect(ereignis(betrieb(), "leitung", "l1", "x", halbtag)).toMatchObject({ status: 409 });
     expect(ereignis(an(), "planer", "pl", "x", halbtag)).toMatchObject({ status: 403 });
@@ -331,5 +339,35 @@ describe("Halbe Urlaubstage am Schreibweg (6B)", () => {
     const p = a.mandant.personen.find((q) => q.id === "x");
     expect(urlaubskonto(a.mandant, p, 2027)).toMatchObject({ anspruch: 30, genommen: 0.5, rest: 29.5 });
     expect(ereignis(a.mandant, "leitung", "l1", "x", halbtag)).toMatchObject({ status: 422 });
+  });
+});
+
+describe("Halber Tag nur an einem Arbeitstag (6B)", () => {
+  const vorbereitet = (azv) => {
+    let m = aktion(betrieb(), "leitung", "l1", { aktion: "einstellung", einstellung: { ab: 2027, halbeTage: { grundlage: "TV § 3" } } }).mandant;
+    if (azv) m = { ...m, personen: m.personen.map((p) => (p.id === "x" ? { ...p, arbeitszeitverteilung: azv } : p)) };
+    return ereignis(m, "leitung", "l1", "x", { typ: "aufteilung", jahr: 2027, tage: { mindest: 20, vertrag: 10 } }).mandant;
+  };
+  const halb = (m, datum) => ereignis(m, "leitung", "l1", "x", { typ: "halbtag", datum });
+  it("Sonntag, Feiertag und freier Tag ohne Dienst: abgewiesen; mit eingetragenem Dienst angenommen", () => {
+    const m = vorbereitet([{ ab: "2020-01-01", tage: [0, 1, 2, 3, 4] }]);
+    for (const d of ["2027-03-07", "2027-01-01", "2027-03-06"]) expect(halb(m, d), d).toMatchObject({ status: 422, grund: expect.stringMatching(/kein Dienst/) });
+    expect(halb({ ...m, abweichungen: { "x|2027-03-07": "F" } }, "2027-03-07").ereignisse).toHaveLength(1);
+  });
+  it("ohne Plan und Verteilung nicht bestimmbar: Hinweis, kein Abzug", () => {
+    expect(halb(vorbereitet(null), "2027-03-02")).toMatchObject({ status: 422, grund: expect.stringMatching(/nicht eindeutig/) });
+  });
+});
+
+describe("Resturlaub-Hinweise bei Fristenführung", () => {
+  it("unbekannter Rest wird nicht als 0 gewertet; die Einstellung sagt, dass Hinweise nur bei der Leitung entstehen", () => {
+    const b = { version: 9, stand: 1, session: null, mandanten: [betrieb()] };
+    const sicht = (rolle, pid) => bestandFuerRolle(b, { rolle, person: pid, betrieb: 0 }).mandanten[0];
+    const faellig = (m) => urlaubshinweiseFaellig(m, "2027-11-15").map((x) => x.person.id);
+    expect(faellig(sicht("leitung", "l1"))).toContain("x");
+    expect(faellig(sicht("planer", "pl")).filter((id) => id !== "pl")).toEqual([]);
+    const karte = (m) => renderToStaticMarkup(createElement(ResturlaubSchalter, { sitz: { mandant: m, person: { rolle: "leitung" } }, akt: {} }));
+    expect(karte(betrieb())).toContain(NUR_BEI_LEITUNG);
+    expect(karte({ ...betrieb(), einstellungen: {} })).not.toContain(NUR_BEI_LEITUNG);
   });
 });

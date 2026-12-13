@@ -6,6 +6,10 @@ import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { fDatum } from "../lib/datum.js";
 import { resturlaubModus, RESTURLAUB_AUS_HINWEIS } from "../lib/zustellung.js";
+import { einstellungVon } from "../../server/lib/urlaubsfristen.mjs";
+
+/** Bei Resturlaub und Fristen sieht die Planung die Urlaubskonten nicht; fällige Hinweise entstehen dann nur bei der Leitung. */
+export const NUR_BEI_LEITUNG = "Der Betrieb führt Resturlaub und Fristen: Fällige Hinweise für andere Beschäftigte entstehen nur, wenn sich die Leitung anmeldet. Die Planung sieht deren Urlaubskonten nicht.";
 
 /** Band „N Hinweise fällig – Jetzt verschicken“ (Modus „nach Bestätigung“). Verschickt erst auf Klick. */
 export function ResturlaubBand({ anzahl, onVerschicken }) {
@@ -54,7 +58,7 @@ export function ResturlaubSchalter({ sitz, akt }) {
       <CardHead right={<Pill tone={modus === "aus" ? "warn" : "ok"}>{NAME[modus]}</Pill>}>Resturlaub-Hinweise</CardHead>
       <div style={{ padding: 22, fontSize: 13.5, color: C.dim, lineHeight: 1.55, maxWidth: 760 }}>
         Ab Oktober weist CENTRIC Beschäftigte mit offenem Urlaub auf einen möglichen Verfall zum Jahresende hin. CENTRIC lässt keinen Urlaub automatisch verfallen.
-        <div style={{ marginTop: 10, color: modus === "aus" ? C.warn : C.dim }}>{TEXT[modus]}</div>
+        <div style={{ marginTop: 10, color: modus === "aus" ? C.warn : C.dim }}>{TEXT[modus]}{modus !== "aus" && einstellungVon(sitz.mandant) ? ` ${NUR_BEI_LEITUNG}` : ""}</div>
         {e.resturlaubHinweiseAm && (
           <div style={{ marginTop: 10, ...NUM }}>Zuletzt geändert am {fDatum(String(e.resturlaubHinweiseAm).slice(0, 10))}
             {durch && (durch.vorname || durch.nachname) ? ` von ${`${durch.vorname || ""} ${durch.nachname || ""}`.trim()}` : ""}.</div>)}

@@ -351,14 +351,18 @@ export function UrlaubsfristenKarte({ sitz, m, p, akt, onOffen = null }) {
 }
 
 /* ------------------------------ Übersicht (Personal) ------------------------------ */
-/** Historie der Anrechnungsreihenfolge: je Änderung Zeitpunkt, Reihenfolge und Grundlage. */
-function anrechnungsVerlauf(roh) {
+/** Verlauf der Einstellung zur Anrechnung. Er sagt nicht, wie früher gerechnet wurde: Die Rechnung wendet immer die heute
+    wirksame Reihenfolge auf alle Jahre an. Eine abweichende Reihenfolge ohne Grundlage (vor der Umstellung) ist markiert. */
+function anrechnungsVerlauf(roh, wirksam, ab) {
   const v = Array.isArray(roh.verlauf) ? roh.verlauf : [];
-  return v.map((x, i) => {
+  const zeilen = v.map((x, i) => {
     const stand = (i + 1 < v.length ? v[i + 1].vorher : roh) || {};
-    const t = stand.tilgungGrundlage ? stand.tilgung : TILGUNG_STANDARD;
-    return `${datumVon(x.am)}: ${TILGUNG_TEXT[t]}${stand.tilgungGrundlage ? ` (Grundlage: ${stand.tilgungGrundlage})` : ""}`;
+    const t = TILGUNG_TEXT[stand.tilgung] || TILGUNG_TEXT[TILGUNG_STANDARD];
+    const zusatz = stand.tilgungGrundlage ? ` (Grundlage: ${stand.tilgungGrundlage})`
+      : stand.tilgung && stand.tilgung !== TILGUNG_STANDARD ? " ohne Grundlage — Umstellung: wird nicht mehr so gerechnet" : "";
+    return `${datumVon(x.am)} eingestellt: ${t}${zusatz}`;
   }).reverse();
+  return [`Heute wird alles ab ${ab} so gerechnet, auch zurückliegende Zeiträume: ${TILGUNG_TEXT[wirksam]}.`, ...zeilen];
 }
 /* Die Rückmeldung liegt beim Aufrufer: Beim ersten Einschalten wird dieses Formular neu aufgebaut (es rückt in „Einstellung“). */
 function Einstellung({ m, sende }) {
@@ -387,8 +391,8 @@ function Einstellung({ m, sende }) {
         {f.halb && <Field label="Rechtsgrundlage für halbe Tage" hint="Nur tariflicher und vertraglicher Mehrurlaub. Selbst zu klären: Trägt die Grundlage halbe Tage, ist der Betriebsrat beteiligt? Arbeitszeit und Entgelt des halben Tages werden nicht gerechnet.">
           <Inp value={f.halbGrundlage} onChange={(x) => setF({ ...f, halbGrundlage: x.target.value })} /></Field>}
       </div>
-      {roh && roh.verlauf && <ul aria-label="Verlauf der Anrechnung" style={{ ...text(), margin: 0, paddingLeft: 18 }}>
-        {anrechnungsVerlauf(roh).map((z) => <li key={z}>{z}</li>)}</ul>}
+      {e && roh.verlauf && <ul aria-label="Verlauf der Anrechnung" style={{ ...text(), margin: 0, paddingLeft: 18 }}>
+        {anrechnungsVerlauf(roh, e.tilgung, e.ab).map((z) => <li key={z}>{z}</li>)}</ul>}
       <div><Btn size="sm" disabled={laeuft} onClick={speichern}>{e ? "Einstellung speichern" : "Fristenkonto einschalten"}</Btn></div>
     </div>);
 }

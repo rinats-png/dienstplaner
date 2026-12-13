@@ -368,3 +368,13 @@ describe("Halbe Urlaubstage nur aus Mehrurlaub (6B)", () => {
     expect(r([halb("2027-02-01")]).rest).toBe(28);
   });
 });
+
+describe("Halbe Tage nur bis zum gerechneten Jahr (6B)", () => {
+  it("ein halber Tag im Folgejahr ändert den Stand bis bisJahr nicht", () => {
+    const basis = [ev("aufteilung", "2027-01-02", { jahr: 2027, tage: { mindest: 20, vertrag: 10 } })];
+    const r = (extra) => urlaubsfristenRechnen({ einstellung: EIN, stichtag: "2027-06-01", bisJahr: 2027, ansprueche: { 2027: 30, 2028: 30 }, ereignisse: [...basis, ...extra] });
+    const spaeter = r([ev("halbtag", "2027-03-01", { datum: "2028-03-01" })]);
+    expect(spaeter.rest).toBe(30);
+    expect(JSON.stringify(spaeter)).toBe(JSON.stringify(r([])));
+  });
+});

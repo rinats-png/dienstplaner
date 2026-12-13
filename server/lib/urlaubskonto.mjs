@@ -117,10 +117,10 @@ const absage = (status, grund) => ({ status, grund });
  * @param {any} rumpf
  * @param {{ personId: any, name: string|null, rolle: string }} wer
  * @param {(recht: string) => boolean} darf  Rechte der Sitzung
- * @param {{ jetzt: Date, heute: string, fristen?: (m: any, p: any, stichtag: string) => any }} umgebung
+ * @param {{ jetzt: Date, heute: string, fristen?: (m: any, p: any, stichtag: string) => any, arbeitstag?: (m: any, p: any, d: string) => string }} umgebung
  * @returns {{ mandant: any, ereignisse: any[], zustellen?: string[] } | { status: number, grund: string }}
  */
-export function urlaubskontoAktion(m, rumpf, wer, darf, { jetzt, heute, fristen }) {
+export function urlaubskontoAktion(m, rumpf, wer, darf, { jetzt, heute, fristen, arbeitstag }) {
   const aktion = rumpf && rumpf.aktion;
   if (!URLAUBSKONTO_AKTIONEN.includes(aktion)) return absage(400, `aktion: ${URLAUBSKONTO_AKTIONEN.join(", ")}.`);
   const am = jetzt.toISOString();
@@ -217,7 +217,11 @@ export function urlaubskontoAktion(m, rumpf, wer, darf, { jetzt, heute, fristen 
     if (!einstellungVon(m)?.halbeTage) return absage(409, "Halbe Urlaubstage sind für diesen Betrieb nicht eingeschaltet.");
     if ((person.eintritt && ev.datum < person.eintritt) || (person.austritt && ev.datum > person.austritt)) return absage(422, "Das Datum liegt außerhalb der Beschäftigung.");
     if (ev.datum < `${einstellungVon(m).ab}-01-01` || Number(ev.datum.slice(0, 4)) > Number(heute.slice(0, 4)) + 1) return absage(422, "Datum ab dem ersten Fristenjahr bis Ende des Folgejahres.");
-    if (typeof fristen !== "function") return absage(500, "Rechnung fehlt.");
+    if (typeof fristen !== "function" || typeof arbeitstag !== "function") return absage(500, "Rechnung fehlt.");
+    /* Nur an einem Tag, an dem sonst gearbeitet würde; nicht bestimmbar: Hinweis statt Abzug. */
+    const lage = arbeitstag(m, person, ev.datum);
+    if (lage === "frei") return absage(422, "Kein halber Tag möglich: An diesem Tag ist kein Dienst vorgesehen (auch Sonn- und Feiertage ohne Dienst) oder eine Abwesenheit eingetragen. Nichts wurde abgezogen.");
+    if (lage !== "arbeit") return absage(422, "Ob an diesem Tag gearbeitet würde, ist nicht eindeutig. Bitte zuerst den Dienst im Plan oder die Arbeitszeitverteilung eintragen und dann erneut erfassen. Nichts wurde abgezogen.");
   }
   if (typ === "uebernahme" && wirksam.some((x) => x.typ === "uebernahme" && x.jahr === ev.jahr && x.art === ev.art))
     return absage(409, "Für dieses Anspruchsjahr und diese Art ist schon ein Bestand übernommen (doppelte Gutschrift). Zuerst stornieren.");

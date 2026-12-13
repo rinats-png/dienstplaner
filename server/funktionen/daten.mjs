@@ -4600,13 +4600,13 @@ async function behandeln(req, context, ctx) {
       const typU = rumpfU.ereignis && typeof rumpfU.ereignis === "object" && typeof rumpfU.ereignis.typ === "string" ? rumpfU.ereignis.typ.slice(0, 30) : "-";
       const spurU = `Urlaubskonto ${typeof rumpfU.aktion === "string" ? rumpfU.aktion.slice(0, 20) : "-"} ${typU}`;
       const werU = { personId: s.person ?? null, name: s.name || null, rolle: s.rolle };
-      const fristenU = rumpfU.aktion === "jahreswechsel" || typU === "halbtag" ? (await import("../../src/lib/fachlogik.js")).urlaubsfristen : undefined;
+      const logikU = rumpfU.aktion === "jahreswechsel" || typU === "halbtag" ? await import("../../src/lib/fachlogik.js") : null;
       return await unterRaumsperre(s.bestand, async () => {
         const mitU = await bestandLesenStreng(store, s.bestand);
         if (!mitU) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         const mU = eigenerMandant(mitU.bestand, s);
         if (!mU) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
-        const r = urlaubskontoAktion(mU, rumpfU, werU, (recht) => darf(s.rolle, recht), { jetzt: new Date(), heute: heuteBerlin(), fristen: fristenU });
+        const r = urlaubskontoAktion(mU, rumpfU, werU, (recht) => darf(s.rolle, recht), { jetzt: new Date(), heute: heuteBerlin(), fristen: logikU?.urlaubsfristen, arbeitstag: logikU?.halbtagLage });
         if ("status" in r) {
           await protokoll("schreiben", kU, "abgewiesen", `${spurU}: ${r.status}`, wer);
           return antwort({ fehler: r.grund }, r.status);

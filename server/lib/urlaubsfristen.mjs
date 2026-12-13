@@ -381,7 +381,7 @@ export function urlaubsfristenRechnen({ einstellung, stichtag, bisJahr, anspruec
   const halbJeJahr = {}, halbUngedeckt = [];
   const ganzeTage = new Set(posten(verbrauch).filter((v) => istObjekt(v) && v.tage > 0).map((v) => v.datum));
   const halbGesehen = new Set();
-  for (const h of nach("halbtag").filter((x) => istTag(x.datum) && x.datum >= start)) {
+  for (const h of nach("halbtag").filter((x) => istTag(x.datum) && x.datum >= start && x.datum <= `${bis}-12-31`)) {
     zeitachse.push({ datum: h.datum, ord: 2, tu: () => {
       const j = Number(h.datum.slice(0, 4));
       const quellen = reihe(j).filter((p) => p.art === "tarif" || p.art === "vertrag");

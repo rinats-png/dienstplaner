@@ -84,3 +84,12 @@ describe("Resturlaub und Fristen: Oberfläche", () => {
     expect(ereignisAus({ ...f, typ: "verfall" })).toBeNull();
   });
 });
+
+describe("Verlauf der Anrechnung behauptet keine frühere Rechnung", () => {
+  it("nennt die heute für alle Zeiträume wirksame Reihenfolge und kennzeichnet die Umstellung", () => {
+    const html = uebersicht("leitung", betrieb([], { ab: 2026, tilgung: "mehrurlaubZuerst", verlauf: [{ am: "2026-02-01T08:00:00.000Z", rolle: "leitung", vorher: null }] }));
+    expect(html).toContain("Heute wird alles ab 2026 so gerechnet, auch zurückliegende Zeiträume: gesetzlicher Urlaub zuerst.");
+    expect(html).toContain("eingestellt: Mehrurlaub zuerst ohne Grundlage — Umstellung: wird nicht mehr so gerechnet");
+    expect(html).not.toContain("eingestellt: gesetzlicher Urlaub zuerst");
+  });
+});

@@ -809,6 +809,23 @@ function urlaubsverbrauch(m, p, jahr) {
   });
 }
 
+/**
+ * Würde die Person am Tag arbeiten (Voraussetzung für einen halben Urlaubstag)? "arbeit": Dienst im Plan oder Arbeitstag der
+ * Verteilung; "frei": kein Dienst, auch Sonn- und Feiertag ohne Dienst; "offen": aus Plan und Verteilung nicht bestimmbar.
+ */
+export function halbtagLage(m, p, d) {
+  const t = personTag(m, p, d);
+  if (t.quelle === "extern" || t.abwesenheit) return "frei";
+  if (t.abweichung !== null) return t.dienstId ? "arbeit" : "frei";
+  const v = azvTag(p, d);
+  if (verteilungStattFolge(m, p, d, einheitAm(p, d))) {
+    if (feiertagFuer(m, d, p) || dow(d) === 6) return "frei";
+    return v ? (v.arbeitstag ? "arbeit" : "frei") : "offen";
+  }
+  if (t.dienstId) return v && !v.arbeitstag ? "offen" : "arbeit";
+  return feiertagFuer(m, d, p) || dow(d) === 6 || (m.zyklus && m.zyklus.tage || []).some((x) => x && x !== "-") ? "frei" : "offen";
+}
+
 /** Neutraler Vermerk, wenn das Urlaubskonto für die Sitzung nicht rechenbar ist (Sicht der Planung, urlaubskonto.mjs). */
 export const URLAUB_BEI_LEITUNG = "Urlaubskonto liegt bei der Leitung";
 

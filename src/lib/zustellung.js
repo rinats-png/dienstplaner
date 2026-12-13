@@ -163,7 +163,9 @@ export function urlaubshinweiseFaellig(m, stichtag) {
   for (const p of aktive(m, stichtag)) {
     const konto = urlaubskonto(m, p, jahr);
     /* Der Rest des Kontos: bei Fristenführung samt Korrekturen, § 9 und Übertrag; sonst Anspruch − genommen. */
-    const offen = Math.max(0, konto.rest || 0);
+    /* Rest unbekannt (Konto liegt bei der Leitung, urlaubskonto.mjs): nicht als 0 werten, sondern gar nicht urteilen. */
+    if (konto.rest === null || konto.rest === undefined) continue;
+    const offen = Math.max(0, konto.rest);
     const h = urlaubshinweisFaellig(offen, stichtag, p.urlaubshinweis || null);
     if (h.faellig) aus.push({ person: p, ...h });
   }
