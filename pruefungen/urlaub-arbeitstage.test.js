@@ -60,6 +60,13 @@ describe("Verbrauch nur an Arbeitspflichttagen", () => {
     const mitFolge = konto(WOCHE, { teilzeit: { aktiv: true, modus: "wochentage", wochentage: [0, 1, 2] } });
     expect([mitFolge.genommen, mitFolge.verteilungOffen]).toEqual([5, undefined]);   // zurückgestellte Regel bleibt ohne Hinterlegung aus
   });
+  it("Betrieb ohne Schichtfolge und ohne Verteilung: nichts unterstellt, die Werktage sind genannt statt still 0", () => {
+    const { m, p } = betrieb(WOCHE);
+    delete m.zyklus;
+    const k = urlaubskonto(m, p, 2026);
+    expect([k.genommen, k.verteilungUngezaehlt]).toEqual([0, 5]);
+    expect(konto(WOCHE).verteilungUngezaehlt).toBeUndefined();   // mit Schichtfolge wie bisher
+  });
   it("unterjähriger Wechsel: ab dem Stichtag die neuen Arbeitstage", () => {
     const k = konto([urlaub("2026-03-02", "2026-03-15")], { arbeitszeitverteilung: [{ ab: "2026-01-01", tage: [0, 1, 2, 3, 4] }, { ab: "2026-03-09", tage: [0] }] });
     expect(k.genommen).toBe(6);

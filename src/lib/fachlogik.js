@@ -7,7 +7,7 @@ import { nachtAnteil, imDienst, einheitenImZeitraum, einheitAm, einheitDienst, n
 import { azvTag, anspruchVorschlag, verteilungStattFolge } from "../../server/lib/arbeitszeitverteilung.mjs";
 import { anspruchImJahr } from "../../server/lib/urlaubsanspruch.mjs";
 import { stempelAbgleich } from "../../server/lib/selbstauskunft.mjs";
-import { addDays, montag, toMin, dim_, pad, AUSGLEICH_WOCHEN, ausgleichszeitraum, DURCHSCHNITT_TAG, EBENEN, fenster, arbeitsEnde, dauer, stundengrenzeHinweis, REGELSTAND, between, kompetenzStand, dauerAm, ruhezeitWirksam } from "../regelwerk.js";
+import { addDays, montag, toMin, dim_, pad, AUSGLEICH_WOCHEN, ausgleichszeitraum, DURCHSCHNITT_TAG, EBENEN, fenster, arbeitsEnde, dauer, stundengrenzeHinweis, REGELSTAND, between, kompetenzStand, dauerAm, ruhezeitWirksam, dow } from "../regelwerk.js";
 import { heute, fKurz, fDatum, MON, fLang, zeitpunktText } from "./datum.js";
 import { MATRIX_STD, ROLLEN, rollenName, anzahlWort } from "./rollen.js";
 import { planFreigabeAktiv } from "../../server/lib/planfreigabe.mjs";
@@ -760,9 +760,14 @@ export function ausgleichVerstoesse(m, bis) {
   return aus.sort((a, b) => b.ueberhang - a.ueberhang);
 }
 
+/** Hat die Einheit eine Folge, nach der ein Urlaubstag zählen kann (dieselben Bedingungen wie einheitDienst)? */
+const einheitDienstMoeglich = (m, eid) => {
+  const e = (m.einheiten || []).find((x) => x.id === eid);
+  return !!e && !e.pool && !!(m.zyklus && m.zyklus.tage && m.zyklus.tage.length) && typeof m.anker === "string";
+};
 export function urlaubskonto(m, p, jahr) {
   return memo(m, `url|${p.id}|${jahr}`, () => {
-    let genommen = 0, verteilungOffen = 0; const zeilen = [];
+    let genommen = 0, verteilungOffen = 0; const zeilen = [], ungezaehlt = new Set();
     const gezaehlt = new Set();   // Überschneiden sich zwei Urlaube, kostet der Kalendertag nur einen Urlaubstag.
     for (const a of absIdx(m).get(p.id) || []) {
       if (!abwArt(a.art).urlaub) continue;
@@ -786,6 +791,9 @@ export function urlaubskonto(m, p, jahr) {
           if (v) zaehlt = v.arbeitstag;
           else { zaehlt = nachFolge(); if (zaehlt && !zu) verteilungOffen++; }   // vorläufig gezählt
         } else zaehlt = nachFolge() && (!v || v.arbeitstag);
+        /* Entscheidung 2026-12-12 Nr. 1 (nie still 0): Ohne jede Folge (Betrieb ohne Schichtfolge, ohne Einheit, Pool) und
+           ohne Verteilung ist der Verbrauch nicht bewertbar — nichts unterstellt, aber die Werktage werden genannt. */
+        if (!zaehlt && !v && !zu && dow(d) < 5 && (!eid || !einheitDienstMoeglich(m, eid))) ungezaehlt.add(d);
         if (zaehlt) { tage++; gezaehlt.add(d); }
       }
       genommen += tage; zeilen.push({ ...a, tage });
@@ -796,7 +804,7 @@ export function urlaubskonto(m, p, jahr) {
     /* Vorbelegung nach Arbeitstagen nur als Vorschlag — der gespeicherte Anspruch bleibt (Entscheidung Nr. 2). */
     const vs = anspruchVorschlag(m, p, jahr);
     return { anspruch, genommen, rest: anspruch === null ? null : anspruch - genommen, zeilen,
-      ...(verteilungOffen ? { verteilungOffen } : {}), ...(vs ? { anspruchVorschlag: vs.anspruch, arbeitstageWechsel: vs.wechsel } : {}) };
+      ...(verteilungOffen ? { verteilungOffen } : {}), ...(ungezaehlt.size ? { verteilungUngezaehlt: ungezaehlt.size } : {}), ...(vs ? { anspruchVorschlag: vs.anspruch, arbeitstageWechsel: vs.wechsel } : {}) };
   });
 }
 
