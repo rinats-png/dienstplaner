@@ -26,7 +26,7 @@ import {
 } from "../../server/lib/modul-bereitschaftsdienst.mjs";
 import { BereitschaftsUebersicht } from "./bereitschaftsdienst.jsx";
 import { RAHMEN, FELD, EINGABE, ZEILE, UEBERSCHRIFT, knopf, liste, istObjekt, personName, neueKennung, meldungZeile, statusZeile,
-  modulSchreibeVon, NUR_LEITUNG, NUR_PLANUNG, useSpeicherStatus } from "./modul-pflege.js";
+  modulSchreibeVon, NUR_LEITUNG, NUR_PLANUNG, useSpeicherStatus, useEntwurf, VERALTET } from "./modul-pflege.js";
 
 const ART_TEXT = Object.freeze({ bereitschaft: "Bereitschaftsdienst", rufbereitschaft: "Rufbereitschaft" });
 
@@ -115,7 +115,7 @@ export function BereitschaftEintragen({ m, datum, schreibe }) {
 /** @param {{ m: any, heute: string, schreibe: ((feld: string, wert: any) => void) | null }} props */
 export function BereitschaftStufenPflege({ m, heute, schreibe }) {
   const gespeichert = liste(m && m.bereitschaftStufen);
-  const [entwurf, setEntwurf] = useState(gespeichert);
+  const [entwurf, setEntwurf, veraltet, verwerfen] = useEntwurf(gespeichert);
   const [meldung, setMeldung] = useState("");
   const [status, setStatus, warte] = useSpeicherStatus();
   if (!schreibe) return h("p", { style: { margin: 0 } }, `Bereitschaftsstufen: ${NUR_LEITUNG}`);
@@ -157,12 +157,12 @@ export function BereitschaftStufenPflege({ m, heute, schreibe }) {
     h("div", { style: ZEILE },
       knopf("Stufe hinzufügen", () => setEntwurf([...entwurf, { id: neueKennung("bst", entwurf.map((x) => x.id)), name: "", art: "bereitschaft" }]),
         { disabled: entwurf.length >= BEREITSCHAFT_GRENZEN.stufen })),
-    meldungZeile(meldung || (geaendert ? fehler : "")),
+    meldungZeile(veraltet ? VERALTET : meldung || (geaendert ? fehler : "")),
     statusZeile(geaendert ? "" : status),
     h("div", { style: ZEILE },
       knopf("Stufen übernehmen", () => { schreibe("bereitschaftStufen", entwurf); setMeldung(""); warte("Stufen übernommen — wird gespeichert.", m, "bereitschaftStufen", entwurf); },
-        { disabled: !geaendert || !!fehler }),
-      knopf("Stufen verwerfen", () => { setEntwurf(gespeichert); setMeldung(""); setStatus(""); }, { disabled: !geaendert })));
+        { disabled: !geaendert || !!fehler || veraltet }),
+      knopf("Stufen verwerfen", () => { verwerfen(); setMeldung(""); setStatus(""); }, { disabled: !geaendert })));
 }
 
 /** Die eine Oberfläche des Moduls am Ort „tag“: Übersicht, Eintragen, Stufen (index.js). */

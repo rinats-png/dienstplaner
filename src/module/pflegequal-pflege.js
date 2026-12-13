@@ -14,10 +14,10 @@
    Offen (fachlich): Defekt M-PQ1 / Fachfrage Q2a und Besetzungswerte (Q3 b)
    — die Verteilung bleibt eine Kennzahl, keine Prüfung.
    ========================================================================== */
-import { createElement as h, useState } from "react";
+import { createElement as h } from "react";
 import { pruefePflegeNiveaus, PFLEGE_GRUPPEN, PFLEGE_VERSORGUNG, PFLEGE_GRENZEN } from "../../server/lib/modul-pflegequal.mjs";
 import { PflegeVerteilung } from "./pflegequal.jsx";
-import { RAHMEN, FELD, EINGABE, ZEILE, UEBERSCHRIFT, knopf, liste, neueKennung, meldungZeile, statusZeile, modulSchreibeVon, NUR_LEITUNG, useSpeicherStatus } from "./modul-pflege.js";
+import { RAHMEN, FELD, EINGABE, ZEILE, UEBERSCHRIFT, knopf, liste, neueKennung, meldungZeile, statusZeile, modulSchreibeVon, NUR_LEITUNG, useSpeicherStatus, useEntwurf, VERALTET } from "./modul-pflege.js";
 
 const GRUPPE_TEXT = Object.freeze({ fachkraft: "Fachkraft", assistenz: "Assistenz", betreuung: "Betreuung (§ 43b SGB XI)", sonstige: "Sonstige" });
 const VERSORGUNG_TEXT = Object.freeze({ "": "nicht angegeben", vollstationaer: "vollstationär", ambulant: "ambulant", beides: "beides" });
@@ -28,7 +28,7 @@ export const pflegeNiveausSchreibeVon = (k, register) => modulSchreibeVon(k, ["p
 /** @param {{ m: any, schreibe: ((feld: string, wert: any) => void) | null }} props */
 export function PflegeNiveausPflege({ m, schreibe }) {
   const gespeichert = liste(m && m.pflegeNiveaus);
-  const [entwurf, setEntwurf] = useState(gespeichert);
+  const [entwurf, setEntwurf, veraltet, verwerfen] = useEntwurf(gespeichert);
   const [status, setStatus, warte] = useSpeicherStatus();
   if (!schreibe) return h("p", { style: { margin: 0 } }, `Pflegeniveaus: ${NUR_LEITUNG}`);
   const quals = liste(m.qualifikationen).filter((q) => q.id);
@@ -62,11 +62,11 @@ export function PflegeNiveausPflege({ m, schreibe }) {
     h("div", { style: ZEILE },
       knopf("Niveau hinzufügen", () => setEntwurf([...entwurf, { id: neueKennung("niv", entwurf.map((x) => x.id)), name: "", gruppe: "sonstige", versorgung: null, qualifikationen: [] }]),
         { disabled: entwurf.length >= PFLEGE_GRENZEN.niveaus })),
-    meldungZeile(geaendert ? fehler : ""),
+    meldungZeile(veraltet ? VERALTET : geaendert ? fehler : ""),
     statusZeile(geaendert ? "" : status),
     h("div", { style: ZEILE },
-      knopf("Niveaus übernehmen", () => { schreibe("pflegeNiveaus", entwurf); warte("Niveaus übernommen — wird gespeichert.", m, "pflegeNiveaus", entwurf); }, { disabled: !geaendert || !!fehler }),
-      knopf("Niveaus verwerfen", () => { setEntwurf(gespeichert); setStatus(""); }, { disabled: !geaendert })));
+      knopf("Niveaus übernehmen", () => { schreibe("pflegeNiveaus", entwurf); warte("Niveaus übernommen — wird gespeichert.", m, "pflegeNiveaus", entwurf); }, { disabled: !geaendert || !!fehler || veraltet }),
+      knopf("Niveaus verwerfen", () => { verwerfen(); setStatus(""); }, { disabled: !geaendert })));
 }
 
 /** Die eine Oberfläche des Moduls am Ort „tag“: Verteilung (pflegequal.jsx) und Pflege der Niveaus (index.js). */
