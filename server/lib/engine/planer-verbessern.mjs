@@ -7,7 +7,11 @@
    kein Schreibpfad ohne Mensch.“ Diese Stufe ist NUR die Begutachtung: reine Rechnung, keine Route, kein
    Schreiben, keine Oberfläche (Übernahme: PR-B; Oberfläche: PR-C; docs/acc45/WP-I9-nachweis.md).
 
-   Ein Änderungstyp (erster Wurf): ERSETZEN. Eine bestehende Einteilung (Eintrag in `abweichungen`, nicht
+   Änderungstypen: ERSETZEN; dazu (nur wo kein Ersetzen geht, zweiter Durchgang) TAUSCHEN und VERSCHIEBEN (Plan 7.4: „Tausche und
+   Verschiebungen“). Tauschen: zwei Personen tauschen am selben Tag ihre eingetragenen Dienste. Verschieben: dieselbe Person, derselbe
+   Dienst, von einem überbesetzten Tag auf eine offene Stelle an einem freien Tag derselben Kalenderwoche und desselben Monats. Beide
+   verschlechtern an keinem Tag die Besetzung eines Diensts.
+   ERSETZEN: Eine bestehende Einteilung (Eintrag in `abweichungen`, nicht
    angeheftet, Tag NACH dem heutigen Betriebstag `opt.heute` — heute nie, er kann begonnen/gestempelt sein —,
    Monat nicht abgeschlossen) mit einem Befund der Planprüfung (pruefen) geht an eine andere Person: `von|Tag`
    hat den Dienst und wird „-“ (frei); `nach|Tag` (leer oder „-“, Person dienstfrei) bekommt den Dienst.
@@ -75,7 +79,7 @@ import { verteilungAufwand, verteilungVorbereiten, verteilungBewerten, nachtZaeh
 import { mitTagesdatum } from "./zeit.mjs";
 
 /** Änderungstypen (erster Wurf: nur Ersetzen). */
-export const VERBESSERN_TYPEN = Object.freeze(["ersetzen"]);
+export const VERBESSERN_TYPEN = Object.freeze(["ersetzen", "tauschen", "verschieben"]);
 /** Rangfolge des Vergleichs (kleinerer Index geht vor; Verteilung nur nachgelagert). */
 export const VERBESSERN_RANGFOLGE = Object.freeze(["gesetz", "qualifikation", "besetzung", "muss", "soll", "verteilung"]);
 /** Stufen, die nie schlechter werden dürfen (auch nicht für eine nachrangige Verbesserung). */
@@ -110,6 +114,8 @@ export const VERBESSERN_SCHLUESSEL = Object.freeze({
   ergebnis: Object.freeze(["ok", "ym", "startwert", "monatFreigegeben", "aenderungen", "konflikte", "konflikteAbgeschnitten", "unveraendert", "mitgeloest",
     "ungeprueft", "angeheftet", "nichtBewertet", "aufwand"]),
   aenderung: Object.freeze(["typ", "datum", "dienstId", "vonPersonId", "nachPersonId", "grund", "wirkung"]),
+  /* Zusätzlich je Typ (ersetzen: keine). */
+  zusatz: Object.freeze({ ersetzen: Object.freeze([]), tauschen: Object.freeze(["gegenDienstId"]), verschieben: Object.freeze(["zielDatum"]) }),
   wirkung: Object.freeze(["vorher", "nachher"]),
   aufwand: Object.freeze(["grenze", "verbraucht", "ausgeschoepft", "planbefund"]),
   planbefund: Object.freeze(["grenze", "verbraucht", "ausgeschoepft"]),
@@ -315,6 +321,40 @@ function ersatzruheEntfernenOk(vorher, nachher, p, d) {
   return true;
 }
 
+/** Was eine Änderung entfernt und was sie setzt (je { personId, datum, dienstId }); aus beidem folgen die berührten Schlüssel. */
+function schritte(x) {
+  const von = { personId: x.vonPersonId, datum: x.datum, dienstId: x.dienstId };
+  if (x.typ === "tauschen") return { entfernt: [von, { personId: x.nachPersonId, datum: x.datum, dienstId: x.gegenDienstId }],
+    setzt: [{ personId: x.nachPersonId, datum: x.datum, dienstId: x.dienstId }, { personId: x.vonPersonId, datum: x.datum, dienstId: x.gegenDienstId }] };
+  return { entfernt: [von], setzt: [{ personId: x.nachPersonId, datum: x.typ === "verschieben" ? x.zielDatum : x.datum, dienstId: x.dienstId }] };
+}
+const schluesselVon = (e) => `${e.personId}|${e.datum}`;
+/** Abweichungen nach dem Entfernen (alles Entfernte „-“) und, wenn gesetzt, nach dem Setzen; eigenes Objekt. */
+const nachSchritten = (ab, entfernt, setzt = []) => ({ ...ab, ...Object.fromEntries(entfernt.map((e) => [schluesselVon(e), "-"])),
+  ...Object.fromEntries(setzt.map((e) => [schluesselVon(e), e.dienstId])) });
+/**
+ * Verschieben (wie im Planer: auf eine OFFENE Stelle): am Quelltag ist der Dienst nachweislich überbesetzt (Bedarf festgelegt und größer 0,
+ * mehr Personen als nötig), am Zieltag fehlt ihm jemand. Ohne festgelegten Bedarf wird nie verschoben.
+ */
+function verschiebbar(stand, daId, d, ziel) {
+  const q = besetzung(stand, d)[daId], z = besetzung(stand, ziel)[daId];
+  return !q.bedarfOffen && !z.bedarfOffen && q.soll > 0 && q.diff > 0 && z.diff < 0;
+}
+/** Lücke eines Diensts an einem Tag: fehlende Personen und fehlende Qualifikationen. */
+const dienstLuecke = (e) => Math.max(0, -e.diff || 0) + (e.qual || []).reduce((s, q) => s + Math.max(0, q.noetig - q.ist), 0);
+/** Kein Dienst an keinem der Tage schlechter besetzt; ist der Bedarf nicht festgelegt, nicht weniger Personen (nie „egal“). */
+const besetzungHaelt = (vorher, nachher, tage) => tage.every((d) => {
+  const a = besetzung(vorher, d), b = besetzung(nachher, d);
+  return Object.keys(a).every((k) => dienstLuecke(b[k]) <= dienstLuecke(a[k]) && !(a[k].bedarfOffen && b[k].anzahl < a[k].anzahl));
+});
+/** Zieltage einer Verschiebung: dieselbe Kalenderwoche und derselbe Monat, nach heute; nächster Tag zuerst. */
+function zieltage(d, heute) {
+  const mo = montag(d), l = [];
+  for (let i = 0; i < 7; i++) { const t = addDays(mo, i); if (t !== d && t > heute && t.slice(0, 7) === d.slice(0, 7)) l.push(t); }
+  const abstand = (t) => Math.abs(tageZwischen(d, t) - 1);
+  return l.sort((a, b) => abstand(a) - abstand(b) || (a < b ? -1 : 1));
+}
+
 /** Eingaben prüfen; null = gültig, sonst Kennung des Grunds. */
 function eingabeFehler(m, ym, o) {
   if (!betriebOk(m)) return "betrieb_ungueltig";
@@ -468,6 +508,8 @@ function verbessernRechnen(m, ym, o, anh) {
   const aenderungen = [];
   let unveraendert = 0, mitgeloest = 0, ungeprueft = 0, angeheftet = 0, nichtBewertetSoll = false, nichtBewertetVt = !vt;
   const vorgabenLeer = () => ctx.vorgabenBudget.ausgeschoepft || nachBudget.ausgeschoepft;
+  const ohneErsatz = [];                // Konflikte ohne Ersetzung: zweiter Durchgang (Tauschen, Verschieben)
+  let abgebrochen = false;
   for (let i = 0; i < liste.length; i++) {
     const K = liste[i];
     const p = K.p, d = K.d, da = K.da, kp = `${p.id}|${d}`;
@@ -479,7 +521,7 @@ function verbessernRechnen(m, ym, o, anh) {
     const { a, b } = umgebung(m, d);
     const L = tageZwischen(a, b);
     /* Vorher: Auslöser im Prüfzeitraum, Umgebung, Einsatzprüfung der bestehenden Einteilung, Ersatzsuche, Ersatzruhe von p (B6). */
-    if (!leisten(pruefKosten(P, nPruef) + pruefKosten(P, L) + P * L + 3 * P + 1, aenderungen.length) || !pbLeisten(pbHoechst, aenderungen.length)) { ungeprueft = liste.length - i; break; }
+    if (!leisten(pruefKosten(P, nPruef) + pruefKosten(P, L) + P * L + 3 * P + 1, aenderungen.length) || !pbLeisten(pbHoechst, aenderungen.length)) { ungeprueft = liste.length - i; abgebrochen = true; break; }
     const ausloeser = ausloeserIds(S, von, bis, K.grund, p.id, d, da.id);
     /* B3: nicht auffindbar ohne frühere Änderung ⇒ unveraendert (nie mitgelöst); mit früherer Änderung im selben Zeitraum weg ⇒ mitgelöst. */
     if (!ausloeser.length) { if (aenderungen.length) mitgeloest++; else unveraendert++; continue; }
@@ -499,7 +541,7 @@ function verbessernRechnen(m, ym, o, anh) {
       const kq = `${q.id}|${d}`;
       if (!leisten(pruefKosten(P, nPruef) + pruefKosten(P, L) + P * L + 3 * P + 1 + 2 * W, aenderungen.length) || !pbLeisten(pbHoechst, aenderungen.length)) { abbruch = true; break; }
       const S1 = { ...ohne, abweichungen: { ...ohne.abweichungen, [kq]: da.id } };
-      const np = nachpruefen(ohne, S1, [{ personId: q.id, datum: d, dienstId: da.id }], nachBudget);
+      const np = nachpruefen(ohne, S1, [{ personId: q.id, datum: d, dienstId: da.id }], nachBudget, { verdraengungGeprueft: true });
       if (!np.durch) continue;
       if (verdraengt(S, S1, d, new Set([kp, kq]))) continue;
       const nachMon = befundeMitStufe(S1, von, bis);
@@ -516,18 +558,91 @@ function verbessernRechnen(m, ym, o, anh) {
       if (!beste || verbessernRangVergleich(nachher, beste.nachher) < 0) beste = { q, S1, nachher };
     }
     if (!beste) {
-      if (abbruch || vorgabenLeer()) { A.ausgeschoepft = true; ungeprueft = liste.length - i; break; }
-      unveraendert++; continue;
+      if (abbruch || vorgabenLeer()) { A.ausgeschoepft = true; ungeprueft = liste.length - i; abgebrochen = true; break; }
+      unveraendert++; ohneErsatz.push(K); continue;
     }
     S = beste.S1;
     benutzt.add(kp); benutzt.add(`${beste.q.id}|${d}`);
     aenderungen.push({ typ: "ersetzen", datum: d, dienstId: da.id, vonPersonId: p.id, nachPersonId: beste.q.id, grund: K.grund,
       wirkung: { vorher: { ...vorher }, nachher: { ...beste.nachher } } });
-    if (abbruch || vorgabenLeer()) { A.ausgeschoepft = true; ungeprueft = liste.length - i - 1; break; }
+    if (abbruch || vorgabenLeer()) { A.ausgeschoepft = true; ungeprueft = liste.length - i - 1; abgebrochen = true; break; }
+  }
+  /* Zweiter Durchgang (Tauschen, Verschieben): erst nach allen Ersetzungen, damit er ihnen nie das Budget nimmt. Ein Konflikt, der hier
+     nicht (mehr) untersucht wird, bleibt „unveraendert“. */
+  let neue = aenderungen.length;        // neu gesetzte Einteilungen (Tausch: zwei), für die Reserve der Schlussprüfung
+  for (let i = 0; !abgebrochen && i < ohneErsatz.length; i++) {
+    const K = ohneErsatz[i], p = K.p, d = K.d, da = K.da, kp = `${p.id}|${d}`;
+    if (benutzt.has(kp) || S.abweichungen[kp] !== da.id) continue;
+    const { a, b } = umgebung(m, d);
+    const L = tageZwischen(a, b);
+    if (!leisten(pruefKosten(P, nPruef) + pruefKosten(P, L) + P * L + P, neue) || !pbLeisten(pbHoechst, neue)) break;
+    const ausloeser = ausloeserIds(S, von, bis, K.grund, p.id, d, da.id);
+    if (!ausloeser.length) { unveraendert--; mitgeloest++; continue; }
+    const vorBs = vereint(befundeMitStufe(S, a, b), befundeMitStufe(S, von, bis));
+    const vorKarte = befundKarte(vorBs);
+    const partner = neutralOrdnen(m.personen.filter((q) => {
+      const w = S.abweichungen[`${q.id}|${d}`];
+      return q.id !== p.id && istKennung(q.id) && !benutzt.has(`${q.id}|${d}`) && !anheftungSperrt(anh, q.id, d)
+        && w !== da.id && dienstVon.has(w) && istKennung(w) && personTag(S, q, d).dienstId === w;
+    }), da, startwert);
+    const moegliche = [
+      ...partner.map((q) => ({ typ: "tauschen", datum: d, dienstId: da.id, vonPersonId: p.id, nachPersonId: q.id, grund: K.grund, gegenDienstId: S.abweichungen[`${q.id}|${d}`] })),
+      ...zieltage(d, o.heute).filter((t) => {
+        if (personTag(S, p, d).dienstId !== da.id || !verschiebbar(S, da.id, d, t)) return false;   // abwesend: nichts zu verschieben
+        const k = `${p.id}|${t}`;
+        return !benutzt.has(k) && !anheftungSperrt(anh, p.id, t) && (!hat(S.abweichungen, k) || S.abweichungen[k] === "-") && imDienst(p, t) && !personTag(S, p, t).dienstId;
+      }).map((t) => ({ typ: "verschieben", datum: d, dienstId: da.id, vonPersonId: p.id, nachPersonId: p.id, grund: K.grund, zielDatum: t })),
+    ];
+    let beste = null;
+    const versuche = { tauschen: 0, verschieben: 0 };
+    for (const x of moegliche) {
+      if (versuche[x.typ] >= VERBESSERN_GRENZE.versuche) continue;
+      const { entfernt, setzt } = schritte(x);
+      if (entfernt.some((e) => entfernenVorgaben(m, personVon.get(e.personId), e.datum).muss)) continue;
+      versuche[x.typ]++;
+      const n = setzt.length;
+      if (!leisten(pruefKosten(P, nPruef) + pruefKosten(P, L) + P * L + n * (3 * P + 1 + 2 * W), neue + n) || !pbLeisten(n * pbHoechst, neue + n)) { abgebrochen = true; break; }
+      const ohne = { ...S, abweichungen: nachSchritten(S.abweichungen, entfernt) };
+      const S1 = { ...ohne, abweichungen: nachSchritten(S.abweichungen, entfernt, setzt) };
+      const beruehrt = new Set([...entfernt, ...setzt].map(schluesselVon));
+      const tageX = [...new Set([...entfernt, ...setzt].map((e) => e.datum))];
+      const np = nachpruefen(ohne, S1, setzt, nachBudget, { verdraengungGeprueft: true });
+      if (!np.durch || tageX.some((t) => verdraengt(S, S1, t, beruehrt)) || !besetzungHaelt(S, S1, tageX)) continue;
+      if (entfernt.some((e) => !ersatzruheEntfernenOk(S, S1, personVon.get(e.personId), e.datum))) continue;
+      const nachMon = befundeMitStufe(S1, von, bis);
+      const nachBs = vereint(befundeMitStufe(S1, a, b), nachMon);
+      if (nachBs.istOffen || neuerBefund(vorKarte, befundKarte(nachBs))) continue;
+      const nachAus = new Set(nachMon.liste.map(({ b: y }) => String(y.id)));
+      if (ausloeser.every((id) => nachAus.has(id))) continue;
+      const vb = { muss: 0, soll: 0, offen: 0, sollOffen: false };
+      for (const e of entfernt) {
+        const pe = personVon.get(e.personId);
+        const z = vorgabenZaehlen(hindernisBefunde(ohne, pe, e.datum, dienstVon.get(e.dienstId), pruefOpt));
+        vb.muss += z.muss; vb.soll += z.soll; vb.offen += z.offen;
+        if (entfernenVorgaben(m, pe, e.datum).soll) vb.sollOffen = true;
+      }
+      const vorher = rangUmgebung(S, vorBs, a, b, vb, vtSumme(S, null, d));
+      /* Zwei Tage (Verschieben): Verteilung ganz zählen, sonst nur der eine geänderte Tag. */
+      const nachher = rangUmgebung(S1, nachBs, a, b, { muss: np.muss, soll: np.soll, offen: np.offenV, sollOffen: vb.sollOffen },
+        vtSumme(S1, tageX.length === 1 ? S : null, d));
+      if (vorher.soll === null || nachher.soll === null) nichtBewertetSoll = true;
+      if (vorher.verteilung === null || nachher.verteilung === null) nichtBewertetVt = true;
+      if (!besserOhneVerschlechterung(nachher, vorher)) continue;
+      if (!beste || verbessernRangVergleich(nachher, beste.wirkung.nachher) < 0) beste = { x, S1, beruehrt, n, wirkung: { vorher: { ...vorher }, nachher: { ...nachher } } };
+    }
+    if (beste) {
+      S = beste.S1;
+      for (const k of beste.beruehrt) benutzt.add(k);
+      neue += beste.n;
+      unveraendert--;
+      aenderungen.push({ ...beste.x, wirkung: beste.wirkung });
+    }
+    if (vorgabenLeer()) abgebrochen = true;
+    if (abgebrochen) A.ausgeschoepft = true;
   }
   const nichtBewertet = [...(nichtBewertetSoll ? ["soll"] : []), ...(nichtBewertetVt ? ["verteilung"] : []), "ausgleichszeitraum", "wunsch"];
-  A.rest -= schlussKosten(P, Lmax, W, aenderungen.length);
-  PB.rest -= 2 * aenderungen.length * pbHoechst;
+  A.rest -= schlussKosten(P, Lmax, W, neue);
+  PB.rest -= 2 * neue * pbHoechst;
   const ergebnis = { ok: true, ym, startwert, monatFreigegeben: freigegeben, aenderungen, konflikte: alleK.length, konflikteAbgeschnitten, unveraendert, mitgeloest,
     ungeprueft, angeheftet, nichtBewertet, aufwand: aufwandAus() };
   /* Gemeinsame Schlussprüfung (reserviert): passt die Liste nicht zum Bestand, gibt es keine (fail closed). */
@@ -558,14 +673,15 @@ const SCHWERE_RANG = Object.freeze({ warn: 1, danger: 2 });
  * (Tagesgrenze ohne belegte § 7-Regelung, Ist-Daten offen, Vorgaben nur pauschal, Budget erschöpft). Nur Zahlen. null = gar nicht bewertbar.
  * Was nie bewertet ist (Ausgleichszeitraum, Wunsch), steht in der Warnung der Aktion; die Warnung behauptet daher nie „unbedenklich“.
  * @param {any} vorher @param {any} nachher
- * @param {{ datum: string, dienstId: any, wiederPersonId: any, freiPersonId: any }[]} paare wiederhergestellte Einteilung (wieder) und frei werdende Ersatzperson (frei)
+ * @param {{ datum: string, dienstId: any, wiederPersonId: any, freiPersonId: any, freiDatum?: string }[]} paare wiederhergestellte Einteilung (wieder) und frei werdende Ersatzperson (frei;
+ *   `freiDatum`, wenn sie an einem anderen Tag frei wird: Verschieben)
  * @param {{ heute: string }} opt
  * @returns {{ gesetz: number, qualifikation: number, muss: number, sonstige: number, nichtBewertbar: number } | null}
  */
 export function verbessernNeueBefunde(vorher, nachher, paare, opt) {
   try {
     if (!betriebOk(vorher) || !betriebOk(nachher) || !Array.isArray(paare) || !paare.length || !istObjekt(opt) || !tagOk(opt.heute)) return null;
-    if (!paare.every((x) => istObjekt(x) && tagOk(x.datum))) return null;
+    if (!paare.every((x) => istObjekt(x) && tagOk(x.datum) && (x.freiDatum === undefined || tagOk(x.freiDatum)))) return null;
     if (paare.length > WARNUNG_GRENZE.paare) return null;   // fail closed: nicht bewertbar statt unbegrenzter Rechnung unter der Sperre
     return mitTagesdatum(opt.heute, () => {
       const V = pruefstand(vorher), N = pruefstand(nachher);
@@ -574,7 +690,7 @@ export function verbessernNeueBefunde(vorher, nachher, paare, opt) {
       const zaehle = (id, s) => { if (gezaehlt.has(id)) return; gezaehlt.add(id); z[s] += 1; };
       /* (1) Umgebung, alle Personen. */
       let a = null, b = null;
-      for (const x of paare) { const u = umgebung(nachher, x.datum); if (a === null || u.a < a) a = u.a; if (b === null || u.b > b) b = u.b; }
+      for (const x of paare) for (const t of [x.datum, x.freiDatum || x.datum]) { const u = umgebung(nachher, t); if (a === null || u.a < a) a = u.a; if (b === null || u.b > b) b = u.b; }
       if (Math.max(1, nachher.personen.length) * tageZwischen(a, b) > WARNUNG_GRENZE.personenTage) return null;
       const vB = befundeMitStufe(V, a, b), nB = befundeMitStufe(N, a, b);
       if (nB.istOffen && !vB.istOffen) zaehle("istdaten", "nichtBewertbar");
@@ -595,10 +711,11 @@ export function verbessernNeueBefunde(vorher, nachher, paare, opt) {
       for (const x of paare) for (const pid of [x.wiederPersonId, x.freiPersonId]) {
         const p0 = pv.get(String(pid)), p1 = pn.get(String(pid));
         if (!p0 || !p1) { z.nichtBewertbar += 1; continue; }
-        const monate = monateUm(x.datum).filter(([f, l]) => !gerechnet.has(`${pid}|${f}|${l}`));
+        const monate = [...monateUm(x.datum), ...(x.freiDatum ? monateUm(x.freiDatum) : [])].filter(([f, l]) => !gerechnet.has(`${pid}|${f}|${l}`));
         if (!monate.length) continue;
         const aV = sonntagsArbeit(V, p0), aN = sonntagsArbeit(N, p1);
         for (const [f, l] of monate) {
+          if (gerechnet.has(`${pid}|${f}|${l}`)) continue;
           gerechnet.add(`${pid}|${f}|${l}`);
           const altE = new Set(ersatzruheBefunde(V, p0, f, l, aV).map((y) => identitaet({ ...y, art: "ersatzruhe", personId: p0.id })));
           for (const y of ersatzruheBefunde(N, p1, f, l, aN)) { const id = identitaet({ ...y, art: "ersatzruhe", personId: p1.id }); if (!altE.has(id)) zaehle(id, "gesetz"); }
@@ -615,8 +732,9 @@ export function verbessernNeueBefunde(vorher, nachher, paare, opt) {
         const vb = vorgabenZaehlen(hindernisBefunde(ohne, p, x.datum, da, { vorgabenBudget: budget, vorgabenAutomatisch: true }));
         for (let i = 0; i < vb.muss; i++) zaehle(`vorgabe-muss|${k}|${i}`, "muss");
         for (let i = 0; i < vb.offen; i++) zaehle(`vorgabe-offen|${k}|${i}`, "nichtBewertbar");
-        const ev = entfernenVorgaben(nachher, q, x.datum);
-        if (ev.muss || ev.soll) zaehle(`vorgabe-entfernen|${q.id}|${x.datum}`, "nichtBewertbar");
+        const fd = x.freiDatum || x.datum;
+        const ev = entfernenVorgaben(nachher, q, fd);
+        if (ev.muss || ev.soll) zaehle(`vorgabe-entfernen|${q.id}|${fd}`, "nichtBewertbar");
       }
       if (budget.ausgeschoepft) z.nichtBewertbar += 1;
       return z;
@@ -713,7 +831,7 @@ function bestandAbgleich(m, ym, liste, heute, anh, vorgabenAufwand, nachrechnen)
   if (liste.length > VERBESSERN_GRENZE.aenderungen) return nein("aufwand");
   const j = Number(ym.slice(0, 4));
   const P = Math.max(1, m.personen.length);
-  const n = liste.length;
+  const n = liste.reduce((s, x) => s + (x && x.typ === "tauschen" ? 2 : 1), 0);   // neu gesetzte Einteilungen
   const mf = Number(m.einstellungen.maxFolge);
   const W = mf > 0 ? Math.ceil(mf) : 0;
   const nTage = dim_(j, Number(ym.slice(5, 7)) - 1);
@@ -727,38 +845,55 @@ function bestandAbgleich(m, ym, liste, heute, anh, vorgabenAufwand, nachrechnen)
   const neu = { ...basis }, ohneAlle = { ...basis };
   const tageSet = new Set();
   for (const x of liste) {
-    if (!genauSchluessel(x, nachrechnen ? AENDERUNG_OHNE_WIRKUNG : S_.aenderung)) return passtNicht("form");
-    if (!VERBESSERN_TYPEN.includes(x.typ) || !VERBESSERN_GRUENDE.includes(x.grund)) return passtNicht("kennung");
-    if (!istKennung(x.vonPersonId) || !istKennung(x.nachPersonId) || !istKennung(x.dienstId) || x.vonPersonId === x.nachPersonId) return passtNicht("kennung");
+    if (!istObjekt(x) || !VERBESSERN_TYPEN.includes(x.typ)) return passtNicht(istObjekt(x) ? "kennung" : "form");
+    if (!genauSchluessel(x, [...(nachrechnen ? AENDERUNG_OHNE_WIRKUNG : S_.aenderung), ...S_.zusatz[x.typ]])) return passtNicht("form");
+    if (!VERBESSERN_GRUENDE.includes(x.grund)) return passtNicht("kennung");
+    if (!istKennung(x.vonPersonId) || !istKennung(x.nachPersonId) || !istKennung(x.dienstId)) return passtNicht("kennung");
+    if ((x.typ === "verschieben") !== (x.vonPersonId === x.nachPersonId)) return passtNicht("kennung");
+    if (x.typ === "tauschen" && (!istKennung(x.gegenDienstId) || x.gegenDienstId === x.dienstId)) return passtNicht("kennung");
     if (!tagOk(x.datum) || x.datum.slice(0, 7) !== ym || x.datum <= heute) return passtNicht("tag");
+    if (x.typ === "verschieben" && !zieltage(x.datum, heute).includes(x.zielDatum)) return passtNicht("tag");
     if (!nachrechnen) {
       if (!genauSchluessel(x.wirkung, S_.wirkung) || !rangForm(x.wirkung.vorher) || !rangForm(x.wirkung.nachher)) return passtNicht("form");
       if (!besserOhneVerschlechterung(x.wirkung.nachher, x.wirkung.vorher)) return passtNicht("wirkung");
     }
-    const p = personVon.get(x.vonPersonId), q = personVon.get(x.nachPersonId), da = dienstVon.get(x.dienstId);
-    if (!p || !q || !da) return passtNicht("bestand");
-    const kv = `${p.id}|${x.datum}`, kn = `${q.id}|${x.datum}`;
-    if (schl.has(kv) || schl.has(kn)) return passtNicht("dublette");
-    schl.add(kv); schl.add(kn);
-    if (!hat(basis, kv) || basis[kv] !== x.dienstId) return passtNicht("vorwert");
-    if (hat(basis, kn) && basis[kn] !== "-") return passtNicht("nachwert");
-    if (personTag(m, q, x.datum).dienstId || !imDienst(q, x.datum) || q.imSchichtdienst === false) return passtNicht("nachwert");   // Befund 8
-    if (anheftungSperrt(anh, p.id, x.datum) || anheftungSperrt(anh, q.id, x.datum)) return passtNicht("angeheftet");
-    if (entfernenVorgaben(m, p, x.datum).muss) return passtNicht("vorgabe");
-    neu[kv] = "-"; neu[kn] = x.dienstId; ohneAlle[kv] = "-";
-    tageSet.add(x.datum);
+    const { entfernt, setzt } = schritte(x);
+    if ([...entfernt, ...setzt].some((e) => !personVon.has(e.personId) || !dienstVon.has(e.dienstId))) return passtNicht("bestand");
+    const beruehrt = new Set([...entfernt, ...setzt].map(schluesselVon));
+    for (const k of beruehrt) { if (schl.has(k)) return passtNicht("dublette"); schl.add(k); }
+    const weg = new Set(entfernt.map(schluesselVon));
+    for (const e of entfernt) if (!hat(basis, schluesselVon(e)) || basis[schluesselVon(e)] !== e.dienstId) return passtNicht("vorwert");
+    for (const e of setzt) {
+      const k = schluesselVon(e), q = personVon.get(e.personId);
+      if (q.imSchichtdienst === false) return passtNicht("nachwert");   // Befund 8
+      if (weg.has(k)) continue;                                        // Tausch: der Vorwert ist der abgegebene Dienst
+      if (hat(basis, k) && basis[k] !== "-") return passtNicht("nachwert");
+      if (personTag(m, q, e.datum).dienstId || !imDienst(q, e.datum)) return passtNicht("nachwert");
+    }
+    for (const e of [...entfernt, ...setzt]) if (anheftungSperrt(anh, e.personId, e.datum)) return passtNicht("angeheftet");
+    if (entfernt.some((e) => entfernenVorgaben(m, personVon.get(e.personId), e.datum).muss)) return passtNicht("vorgabe");
+    for (const e of entfernt) { neu[schluesselVon(e)] = "-"; ohneAlle[schluesselVon(e)] = "-"; }
+    for (const e of setzt) neu[schluesselVon(e)] = e.dienstId;
+    for (const e of [...entfernt, ...setzt]) tageSet.add(e.datum);
   }
   if (!n) return { ok: true };
   const pm = pruefstand(m);
   const M = { ...pm, abweichungen: { ...basis } }, S = { ...pm, abweichungen: neu }, ohne = { ...pm, abweichungen: ohneAlle };
   for (const d of tageSet) if (verdraengt(M, S, d, schl)) return passtNicht("verdraengt");
-  const npBudget = neuesVorgabenBudget(vorgabenAufwand);
-  const np = nachpruefen(ohne, S, liste.map((x) => ({ personId: personVon.get(x.nachPersonId).id, datum: x.datum, dienstId: x.dienstId })), npBudget);
-  if (!np.durch) return passtNicht("nachpruefung");
-  for (const pid of new Set(liste.map((x) => x.vonPersonId))) {
-    const p = personVon.get(pid);
-    for (const x of liste.filter((y) => y.vonPersonId === pid)) if (!ersatzruheEntfernenOk(M, S, p, x.datum)) return passtNicht("ersatzruhe");
+  /* Tauschen und Verschieben: je Änderung kein Dienst schlechter besetzt. */
+  for (const x of liste) {
+    if (x.typ === "ersetzen") continue;
+    const { entfernt, setzt } = schritte(x);
+    const nur = { ...M, abweichungen: nachSchritten(basis, entfernt, setzt) };
+    if (x.typ === "verschieben" && (personTag(M, personVon.get(x.vonPersonId), x.datum).dienstId !== x.dienstId || !verschiebbar(M, x.dienstId, x.datum, x.zielDatum)))
+      return passtNicht("verdraengt");
+    if (!besetzungHaelt(M, nur, [...new Set([...entfernt, ...setzt].map((e) => e.datum))])) return passtNicht("verdraengt");
   }
+  const npBudget = neuesVorgabenBudget(vorgabenAufwand);
+  const alleEntfernt = liste.flatMap((x) => schritte(x).entfernt);
+  const np = nachpruefen(ohne, S, liste.flatMap((x) => schritte(x).setzt), npBudget, { verdraengungGeprueft: true });
+  if (!np.durch) return passtNicht("nachpruefung");
+  for (const e of alleEntfernt) if (!ersatzruheEntfernenOk(M, S, personVon.get(e.personId), e.datum)) return passtNicht("ersatzruhe");
   let a = null, b = null;
   for (const d of tageSet) { const u = umgebung(m, d); if (a === null || u.a < a) a = u.a; if (b === null || u.b > b) b = u.b; }
   const tage = []; for (let t = 1; t <= nTage; t++) tage.push(`${ym}-${pad(t)}`);
@@ -780,10 +915,10 @@ function bestandAbgleich(m, ym, liste, heute, anh, vorgabenAufwand, nachrechnen)
      alle entfernten), nachher die der gemeinsamen Nachprüfung. Soll nicht bewertet, wenn eine wirkende Soll-Vorgabe beim Entfernen greift. */
   const vbBudget = neuesVorgabenBudget(vorgabenAufwand);
   const vb = { muss: 0, soll: 0, offen: 0, sollOffen: false };
-  for (const x of liste) {
-    const p = personVon.get(x.vonPersonId);
-    if (entfernenVorgaben(m, p, x.datum).soll) vb.sollOffen = true;
-    const z = vorgabenZaehlen(hindernisBefunde(ohne, p, x.datum, dienstVon.get(x.dienstId), { vorgabenBudget: vbBudget, vorgabenAutomatisch: true }));
+  for (const e of alleEntfernt) {
+    const p = personVon.get(e.personId);
+    if (entfernenVorgaben(m, p, e.datum).soll) vb.sollOffen = true;
+    const z = vorgabenZaehlen(hindernisBefunde(ohne, p, e.datum, dienstVon.get(e.dienstId), { vorgabenBudget: vbBudget, vorgabenAutomatisch: true }));
     vb.muss += z.muss; vb.soll += z.soll; vb.offen += z.offen;
   }
   if (vbBudget.ausgeschoepft || npBudget.ausgeschoepft) return nein("aufwand");
