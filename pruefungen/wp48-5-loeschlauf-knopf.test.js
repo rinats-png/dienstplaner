@@ -272,7 +272,7 @@ describe("WP-48.5 (3) Löschlauf-Knopf", { timeout: 60000 }, () => {
     await o.SP.schreib(o.ref.current, { ...opt, sofort: true });
     await o.SP.schreibenAbschliessen();
     expect(o.mUpd).toHaveLength(1);
-    expect(fehler.map((l) => l.art)).toEqual(["unbekannt"]);
+    expect(fehler.map((l) => l.art)).toEqual(["zuViel"]);
     aufrufe.length = 0;
     expect((await o.SP.nochmalSchreiben()).ok).toBe(true);
     expect(wege()).toEqual(["GET /api/bestand", "PUT /api/bestand"]);   // der Löschlauf geht als Voll-PUT, nicht als Delta

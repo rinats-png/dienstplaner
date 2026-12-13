@@ -254,12 +254,12 @@ describe("C Nicht gespeichert: Absagen zu Schichtmodellen", () => {
     const { fehler } = await absage({ status: 403, daten: { fehler: "Keine Schreibberechtigung.", text: g.text } });
     expect(ohneZeit(fehler[0])).toEqual({ art: "keinRecht", text: "Keine Schreibberechtigung.", status: 403, grund: g.text });
   });
-  it("C4 Differenz: andere 403 und andere 422 bleiben wie bisher", async () => {
+  it("C4 Differenz: andere 403 bleiben wie bisher, andere 422 zeigen den Grund (N14-REST)", async () => {
     const faelle = [
       [{ status: 403, daten: { fehler: "Keine Schreibberechtigung.", text: "Einteilung am 2026-11-21 nicht möglich: Ruhezeit." } },
         { art: "keinRecht", text: "Keine Schreibberechtigung.", status: 403, grund: "Einteilung am 2026-11-21 nicht möglich: Ruhezeit." }],
       [{ status: 403, daten: { fehler: "Keine Schreibberechtigung." } }, { art: "keinRecht", text: "Keine Schreibberechtigung.", status: 403 }],
-      [{ status: 422, daten: { fehler: "Die Dienstart ist unvollständig.", code: "ANDERS", text: "x" } }, { art: "unbekannt", text: "Die Dienstart ist unvollständig.", status: 422 }],
+      [{ status: 422, daten: { fehler: "Die Dienstart ist unvollständig.", code: "ANDERS", text: "x" } }, { art: "abgewiesen", text: "x", status: 422 }],
     ];
     for (const [antwort, lage] of faelle) {
       const { fehler } = await absage(antwort);

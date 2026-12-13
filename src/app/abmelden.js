@@ -11,6 +11,17 @@ export function abmeldenMitHinweis() {
   if (n && typeof window !== "undefined" && typeof window.confirm === "function"
     && !window.confirm(`${n === 1 ? "Ein Stempel wartet" : `${n} Stempel warten`} noch auf das Netz. `
       + "Er bleibt auf diesem Gerät gespeichert und wird gesendet, sobald du dich wieder anmeldest. Trotzdem abmelden?")) return;
+  /* N14-REST: Erst senden, was noch wartet — nach dem Abmelden ginge es nie mehr hinaus. */
+  if (SP.schreibenAusstehend() || SP.ausstehend()) { SP.schreibenAbschliessen().catch(() => {}).then(abmeldenJetzt); return; }
+  abmeldenJetzt();
+}
+
+function abmeldenJetzt() {
+  if (SP.schreibenAusstehend() || SP.ausstehend()) {
+    if (!window.confirm("Nicht alle Änderungen sind gespeichert. Beim Abmelden gehen sie verloren — vorher kannst du sie "
+      + "in der Leiste „Nicht gespeichert“ als Datei sichern. Trotzdem abmelden?")) return;
+    SP.allesAusstehendeVerwerfen();
+  }
   /* Gemerkte Schutzkonflikte gehören zur Sitzung (WP-22b): vor dem Abmelden leeren. */
   vergissSchutzkonflikte();
   SP.abmelden();
