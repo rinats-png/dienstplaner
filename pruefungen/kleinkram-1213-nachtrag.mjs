@@ -1,7 +1,28 @@
-/* Bewusste Abweichung von den V4-3b-Basen: kleine Befunde aus Browserdurchgängen (13.12.2026), nur Logik (main.jsx, betreiber-2fa.jsx).
+/* Bewusste Abweichung von den V4-3b-Basen: kleine Befunde aus Browserdurchgängen (13.12.2026), Logik in main.jsx und betreiber-2fa.jsx, Abwesenheitshinweis in mobil.jsx.
    Die Rückrechnung nimmt genau diese Stellen wörtlich zurück (jede genau einmal, sonst Fehler).
    Prüfung des Inhalts: pruefungen/kleinkram-1213.test.js. */
 const NACHTRAG = {
+  "src/App.jsx": [
+    ["          {darf(sitz, \"plan.view.unit\") && <Btn onClick={() => akt.aushangPDF(heute().slice(0, 7), sitz.person.bereich !== \"ALLE\" ? sitz.person.bereich : (m.einheiten.find((x) => !x.pool) || {}).id)}>Aushangplan drucken</Btn>}\n", "          <Btn onClick={() => window.print()}>Drucken</Btn>\n"],
+  ],
+  "src/ansichten/mobil.jsx": [
+    [
+      "offeneGesuche, gesuchVorbei, abwesendHinweis }",
+      "offeneGesuche, gesuchVorbei }"
+    ],
+    [
+      "          const meinTag = personTag(m, ich, a.von);\n          const meinDienst = map[meinTag.dienstId];\n          const abwesend = a.personId !== ich.id && meinTag.abwesenheit;\n",
+      "          const meinDienst = map[personTag(m, ich, a.von).dienstId];\n"
+    ],
+    [
+      "              {(meinDienst || abwesend) && <div",
+      "              {meinDienst && <div"
+    ],
+    [
+      "                <span>{abwesend ? abwesendHinweis(abwArt(abwesend.art).label)\n                  : <>Du hast an diesem Tag bereits {meinDienst.name} ({zeitText(meinDienst)}) — bei einer Meldung würden die Dienste getauscht.</>}</span>\n",
+      "                <span>Du hast an diesem Tag bereits {meinDienst.name} ({zeitText(meinDienst)}) — bei einer Meldung würden die Dienste getauscht.</span>\n"
+    ]
+  ],
   "src/betreiber-2fa.jsx": [
     [
       "\nconst FAKTOR_FEHLT_TEXT = \"Für diesen Zugang ist ein zweiter Faktor Pflicht und noch nicht eingerichtet. \"\n  + \"Unten einrichten: Code eingeben, „Stand abfragen“, „Einrichten“, das Geheimnis in die Authenticator-App übernehmen und mit dem \"\n  + \"ersten Code bestätigen. Danach hier mit dem nächsten Code aus der App anmelden.\";\n\n/** Nach bestätigter Einrichtung stimmt „noch nicht eingerichtet“ nicht mehr — dieser Text verschwindet, jeder andere bleibt. */\nexport const fehlerNachEinrichtung = (text) => (text === FAKTOR_FEHLT_TEXT ? null : text);\n\n/**\n",

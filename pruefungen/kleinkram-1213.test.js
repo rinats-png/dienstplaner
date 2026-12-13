@@ -1,5 +1,5 @@
 /* Kleine Befunde aus Browserdurchgängen (13.12.). Uhr fest. */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import { readFileSync } from "node:fs";
 import { anmeldeFaktorLage, fehlerNachEinrichtung } from "../src/betreiber-2fa.jsx";
 import { arbeitssitzungAblegen, ANMELDEWEG_SCHLUESSEL } from "../src/lib/konto-api.js";
@@ -47,5 +47,39 @@ describe("Sitzungsende: Anmeldeweg", () => {
     const main = lies("../src/main.jsx");
     expect(main).toContain("useState(SITZUNGSENDE_KONTO)");
     expect(main).toContain('<KontoEinstieg F={C} start="anmelden" hinweis={SITZUNGSENDE_BEIM_START}');
+  });
+});
+
+describe("Tauschbörse: eigene Abwesenheit als Hinweis", () => {
+  let F, T, h, render;
+  beforeAll(async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-09-29T07:00:00Z"));
+    F = await import("../src/lib/fachlogik.js");
+    T = await import("../src/ansichten/tauschboerse.jsx");
+    h = (await import("react")).createElement;
+    render = (await import("react-dom/server")).renderToStaticMarkup;
+  });
+  afterAll(() => { vi.useRealTimers(); });
+
+  const bild = (abwesend) => {
+    const m = F.demobestand().mandanten[0];
+    const [ich, anderer] = m.personen.filter((p) => p.rolle === "mitarbeiter" && p.status === "aktiv" && p.imSchichtdienst !== false);
+    m.abwesenheiten = abwesend ? [{ id: "x1", personId: ich.id, art: "urlaub", von: "2026-10-02", bis: "2026-10-02" }] : [];
+    m.anfragen = [{ id: "t1", typ: "tausch", status: "offen", personId: anderer.id, partnerId: null, interessenten: [],
+      von: "2026-10-02", bis: "2026-10-02", erstellt: "29.09.2026" }];
+    return render(h(T.Tauschboerse, { sitz: { mandant: m, person: ich, rolle: ich.rolle }, akt: {} }));
+  };
+  it("abwesend: Hinweis, „Ich übernehme“ bleibt möglich", () => {
+    const html = bild(true);
+    expect(html).toContain("Du bist an diesem Tag als abwesend eingetragen (");
+    expect(html).toContain("Ich übernehme");
+    expect(html).not.toMatch(/disabled=""[^>]*>Ich übernehme/);
+  });
+  it("nicht abwesend: kein Hinweis", () => {
+    expect(bild(false)).not.toContain("als abwesend eingetragen");
+  });
+  it("die Telefonansicht trägt denselben Hinweis", () => {
+    expect(lies("../src/ansichten/mobil.jsx")).toContain("abwesendHinweis(abwArt(abwesend.art).label)");
   });
 });

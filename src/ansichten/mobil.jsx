@@ -44,7 +44,7 @@ import { KalenderAbo, kalenderAboErlaubt } from "../komponenten/kalender-abo.jsx
 import { PlanWoche } from "../komponenten/uebersichten-3.jsx";
 import { planWoche, wocheAb } from "../komponenten/uebersichten-daten.js";
 import { standHinweis } from "../lib/entwurfsansicht.js";
-import { offeneGesuche, gesuchVorbei } from "../lib/tauschgesuche.js";
+import { offeneGesuche, gesuchVorbei, abwesendHinweis } from "../lib/tauschgesuche.js";
 
 /* „Fest eingeplant“ (WP-I7 Teil 7): sichtbarer Text, keine Aktion; nur an eigenen Einteilungen (Kennzeichen des Servers, anheftungen.jsx). */
 const MFest = () => (
@@ -543,7 +543,9 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
           const t = p && personTag(m, p, a.von);
           const da = t && map[t.dienstId];
           const gemeldet = (a.interessenten || []).includes(ich.id);
-          const meinDienst = map[personTag(m, ich, a.von).dienstId];
+          const meinTag = personTag(m, ich, a.von);
+          const meinDienst = map[meinTag.dienstId];
+          const abwesend = a.personId !== ich.id && meinTag.abwesenheit;
           return (
             <MKarte key={a.id}>
               <div style={{ display: "flex", gap: 13, alignItems: "center" }}>
@@ -555,9 +557,10 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
                 </div>
               </div>
               {a.text && <div style={{ fontSize: 13, color: C.dimmer, marginTop: 9 }}>„{a.text}"</div>}
-              {meinDienst && <div className="hinweisfeld warn" style={{ marginTop: 9 }}>
+              {(meinDienst || abwesend) && <div className="hinweisfeld warn" style={{ marginTop: 9 }}>
                 <Icon n="warnung" size={15} />
-                <span>Du hast an diesem Tag bereits {meinDienst.name} ({zeitText(meinDienst)}) — bei einer Meldung würden die Dienste getauscht.</span>
+                <span>{abwesend ? abwesendHinweis(abwArt(abwesend.art).label)
+                  : <>Du hast an diesem Tag bereits {meinDienst.name} ({zeitText(meinDienst)}) — bei einer Meldung würden die Dienste getauscht.</>}</span>
               </div>}
               <Btn kind={gemeldet ? "quiet" : "primary"} style={{ width: "100%", height: 46, marginTop: 13, borderRadius: "var(--v4-r-gross)" }}
                 onClick={() => gemeldet ? akt.tauschAbmelden(a.id) : akt.tauschMelden(a.id)}>
