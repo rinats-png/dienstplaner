@@ -47,7 +47,9 @@ function Wiedereintritt({ sitz, m, p, akt }) {
   const url = ende ? urlaubskonto(m, p, Number(ende.slice(0, 4))) : null;
   const punkte = [
     typeof stunden === "number" && `Stundenkonto zum ${fDatum(ende)}: ${n1(stunden)} h`,
-    url && typeof url.rest === "number" && `Resturlaub ${ende.slice(0, 4)}: ${n1(url.rest)} Tage`,
+    /* Austritt und Wiedereintritt im selben Jahr: Ein Jahresrest wäre keinem Zeitraum zuzuordnen. */
+    ende && luecken(p).some((u) => u.ab.slice(0, 4) === ende.slice(0, 4)) ? `Urlaub ${ende.slice(0, 4)}: Anspruch beider Zeiträume prüfen`
+      : url && typeof url.rest === "number" && `Resturlaub ${ende.slice(0, 4)}: ${n1(url.rest)} Tage`,
   ].filter(Boolean);
 
   const eintragen = async () => {
@@ -62,11 +64,11 @@ function Wiedereintritt({ sitz, m, p, akt }) {
 
   return (
     <div data-wiedereintritt="">
-      {perioden && <p className="t-klein">Beschäftigungszeiträume: {perioden.map((z) => `${z.von ? fDatum(z.von) : "?"} – ${z.bis ? fDatum(z.bis) : "laufend"}`).join(" · ")}</p>}
+      {perioden && <p>Beschäftigungszeiträume: {perioden.map((z) => `${z.von ? fDatum(z.von) : "?"} – ${z.bis ? fDatum(z.bis) : "laufend"}`).join(" · ")}</p>}
       {punkte.length > 0 && <Hinweisband role="note" titel="Zur Prüfung, nicht automatisch übertragen">
         {punkte.join(" · ")}. Stundenkonto und Urlaub beginnen im neuen Zeitraum neu. Ein Fortbestand wird als Korrektur erfasst.</Hinweisband>}
       {ausgetreten && (<>
-        <p className="t-klein">Wiedereintritt: dieselbe Person, neuer Zeitraum. Rolle danach „Beschäftigte“, alte Zugänge und Rechte leben nicht auf.
+        <p>Wiedereintritt: dieselbe Person, neuer Zeitraum. Rolle danach „Beschäftigte“, alte Zugänge und Rechte leben nicht auf.
           „Austritt zurücknehmen“ ist nur für einen falsch eingetragenen Austritt gedacht.</p>
         <div data-entwurf="">
           <Field label="Wiedereintritt ab"><Inp type="date" value={ab} min={addDays(p.austritt, 1)} onChange={(e) => setAb(e.target.value)} /></Field>
