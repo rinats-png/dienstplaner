@@ -13,6 +13,7 @@ import { useState } from "react";
 import { C } from "../farben.js";
 import { darf } from "../lib/berechtigung.js";
 import { VorgabenProbelauf } from "../komponenten/vorgaben-probelauf.jsx";
+import { RegelSatz, RegelKonflikte } from "../komponenten/vorgaben-hilfen.jsx";
 import { Pill, Btn, Card, CardHead, Field, Inp, Sel, Leer } from "../ui/bausteine.jsx";
 import {
   VORGABEN_REGELARTEN, VORGABEN_STAERKEN, VORGABEN_GRUNDLAGEN, VORGABEN_BEZUEGE, VORGABEN_GELTUNG, VORGABEN_GRENZEN_FELD, PARAMETER_FELDER,
@@ -233,6 +234,8 @@ function VorgabenInnen({ sitz, akt, lesend }) {
               {nb.map((v) => <li key={String(v.id)}>{`${v.name} · ${STAERKE_TEXT[v.staerke] || v.staerke} · Priorität ${v.prioritaet}`}</li>)}
             </ul>
           </div>)}
+        <RegelKonflikte sitz={sitz} />
+        {!lesend && !bearbeite && <RegelSatz sitz={sitz} neueId={neueId} onUebernehmen={setBearbeite} />}
         {liste.length === 0 && !bearbeite && <Leer titel="Noch keine Vorgaben" text={lesend ? "Die Leitung hat noch keine interne Vorgabe angelegt." : "Lege die erste interne Vorgabe an."} />}
         {liste.map((v) => {
           const t = test[v.id];
