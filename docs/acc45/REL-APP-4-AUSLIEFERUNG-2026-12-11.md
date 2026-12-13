@@ -546,3 +546,9 @@ Inhalt: § 34a GewO – neue Sicherheits- und Leitstellenbetriebe prüfen Bewach
 - Weiter ausgesperrt unter einer Flut: neue Herkunft, Leitung ohne zweiten Faktor, nach Neustart oder 14 Tagen ohne Anmeldung, Planung und Beschäftigte.
 - Prüfungen: CI auf dem ausgelieferten Commit vollständig grün; unabhängige Sicherheitsprüfung ohne blockierenden Befund.
 - Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
+
+## 4bc — 13.12.2026, 13:54 Uhr (MEZ)
+- Bild `centric-dp:e9e308fe` (`sha256:3ae9722691580cdb9161c34721930bf26d77d8e909bcf4d8f3aa5ee341e7a029`); Rückweg `centric-dp:755f26a6`, Satz `.vor-20261213T125401Z`.
+- Inhalt: Monatswechsel räumt offene Rückfragen; Monate vor Kontobeginn gelten nicht als offene Vormonate; Hinweis bei Abwesenheit außerhalb der Beschäftigung; Bereinigung abgelaufener Herkunftseinträge; erste Vorstufen der Variante C ohne Aufrufer.
+- Prüfungen: CI auf dem ausgelieferten Commit vollständig grün.
+- Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
