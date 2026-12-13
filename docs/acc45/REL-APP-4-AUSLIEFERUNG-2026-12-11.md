@@ -558,3 +558,9 @@ Inhalt: § 34a GewO – neue Sicherheits- und Leitstellenbetriebe prüfen Bewach
 - Inhalt: Anfragegrößen und gleichzeitige Verarbeitung begrenzt (Anmeldung, Import, Kalender-Abrufe, Wege ohne Anmeldung); Rangschutz beim Austritt einer Organisationsleitung, die letzte aktive bleibt geschützt; „nicht bewertbar“ statt 0 bei fehlender Arbeitszeitverteilung; Bestätigung verlängerter Einsätze und Variante C Stufen C2/C4 ausgeliefert, Schalter aus.
 - Prüfungen: CI auf dem ausgelieferten Commit vollständig grün.
 - Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
+
+## 4be — 13.12.2026, 15:31 Uhr (MEZ)
+- Bild `centric-dp:f8adcaca` (`sha256:78915582f9791907245ce849532bbdb5e0b0d38962d5033fa61f0b774eeae42a`); Rückweg `centric-dp:518878aa`, Satz `.vor-20261213T143105Z`.
+- Inhalt: gebündeltes Speichern beim gleichzeitigen Stempeln; bleibender Hinweis bei nicht gesendeten Stempeln; Rollenprüfungen der Oberfläche nach Person; Nachweise verlängerter Einsätze in Löschlauf, Auskunft und Sicherung; Prüfungen zu Konfliktwegen der Module und zum Zugangscode; Variante C bleibt ausgeschaltet.
+- Prüfungen: CI auf dem ausgelieferten Commit vollständig grün.
+- Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
