@@ -1801,6 +1801,88 @@ export function gueltigeDurchlassen(kennung) {
   return !((hartBis.get(kennung) || 0) > ms);
 }
 
+/* --------------------------------------------------------------------------
+   ABN-S2-a STUFE 2 — bekannte Betreiberherkunft (dunkel: BETREIBER_HERKUNFT.aktiv,
+   Vorgabe aus; SICHERHEITSBEWERTUNG-ABN-A2-S2.md §4.8)
+
+   Ist der Dienst-Deckel gerissen (Stufe 2), lässt gueltigeDurchlassen niemanden
+   mehr vorbei — auch nicht den gültigen Betreibercode. Eine Ausnahme für JEDE
+   Herkunft wäre ein Ratekanal ohne installationsweite Schranke. Diese Ausnahme
+   gilt deshalb nur für Herkünfte, von denen aus sich der Betreiber in diesem
+   Prozess schon einmal VOLLSTÄNDIG angemeldet hat (Code und zweiter Faktor):
+   höchstens BETREIBER_HERKUNFT.speicher Herkünfte, je BETREIBER_HERKUNFT.tage.
+   Ein Rater von einer fremden Herkunft sieht in Stufe 2 genau dasselbe wie
+   vorher. Für eine bekannte Herkunft bleiben ihre harte Sperre und die Bremse
+   je Herkunft Pflicht (8 je 300 s, nurHerkunft), dazu eine eigene Gesamtgrenze
+   für diese Ausnahme (BETREIBER_HERKUNFT.gesamt). Die Grenzwerte sind ein
+   Vorschlag und Betreiberentscheidung. Nur Prozessspeicher, nur die gekürzte
+   Kennung der Herkunft (Hash), nach einem Neustart leer (dann gilt Stufe 2 wie
+   vorher).
+   Schalter im Code statt Umgebungsvariable (wie EINLADUNG_ANNEHMEN_GESAMT):
+   Einschalten heißt Grenzwerte festlegen — beides Betreiberentscheidung, mit
+   Release. Solange `aktiv` falsch ist, wird nichts vermerkt und nichts
+   durchgelassen.
+   -------------------------------------------------------------------------- */
+export const BETREIBER_HERKUNFT = Object.freeze({
+  aktiv: false,
+  tage: 14,
+  speicher: 32,
+  gesamt: Object.freeze({ versuche: 20, fenster: 300 }),
+});
+
+/** Kennung der Herkunft → Ende (ms), bis zu dem sie als Betreiberherkunft gilt. */
+const betreiberHerkunft = new Map();
+/** Wirksamer Schalter: BETREIBER_HERKUNFT.aktiv, in Prüfungen über betreiberHerkunftPruefen umstellbar. */
+let betreiberHerkunftAn = /** @type {boolean} */ (BETREIBER_HERKUNFT.aktiv);
+
+/**
+ * Nur für Prüfungen: die Ausnahme ein- oder ausschalten (die Auslieferung liest allein BETREIBER_HERKUNFT.aktiv).
+ * @param {boolean} an
+ */
+export function betreiberHerkunftPruefen(an) {
+  betreiberHerkunftAn = an === true;
+}
+
+/**
+ * Nach einer vollständigen Betreiberanmeldung (Code und zweiter Faktor) die Herkunft vermerken.
+ * Bei voller Liste fällt die am frühesten ablaufende heraus.
+ * @param {string} kennung
+ */
+export function betreiberHerkunftMerken(kennung) {
+  if (!betreiberHerkunftAn) return;
+  const ms = Date.now();
+  for (const [k, bis] of betreiberHerkunft) if (bis <= ms) betreiberHerkunft.delete(k);
+  betreiberHerkunft.delete(kennung);
+  while (betreiberHerkunft.size >= BETREIBER_HERKUNFT.speicher) {
+    let aeltester = null, frueh = Infinity;
+    for (const [k, bis] of betreiberHerkunft) if (bis < frueh) { frueh = bis; aeltester = k; }
+    betreiberHerkunft.delete(aeltester);
+  }
+  betreiberHerkunft.set(kennung, ms + BETREIBER_HERKUNFT.tage * 86400000);
+}
+
+/**
+ * Stufe 2: Darf ein GÜLTIGER Betreibercode dieser Herkunft am gerissenen Dienst-Deckel vorbei (nur je Herkunft gezählt)?
+ * Nur für eine bekannte Betreiberherkunft ohne harte Sperre, solange die eigene Gesamtgrenze Platz hat; zählt dann
+ * einen Durchlass. Außerhalb von Stufe 2 immer false (dort entscheidet gueltigeDurchlassen).
+ * Vorher sperrAuswertungenAbwarten(kennung), wie bei gueltigeDurchlassen.
+ * @param {string} kennung
+ * @returns {boolean}
+ */
+export function betreiberStufe2Durchlassen(kennung) {
+  if (!betreiberHerkunftAn) return false;
+  const ms = Date.now();
+  if (!(hartGesamtBis > ms)) return false;
+  if ((hartBis.get(kennung) || 0) > ms) return false;
+  if (!((betreiberHerkunft.get(kennung) || 0) > ms)) return false;
+  const g = BETREIBER_HERKUNFT.gesamt;
+  const gl = fensterLage(ms, g.fenster);
+  if (gewichtet(notLesen(`betrh:gesamt:${gl.index}`), notLesen(`betrh:gesamt:${gl.index - 1}`), gl.anteil) >= g.versuche)
+    return false;
+  notZaehlen(`betrh:gesamt:${gl.index}`, gl.ende + g.fenster * 1000);
+  return true;
+}
+
 /** Kennung → Promise, das sich erfüllt, wenn alle bisher angemeldeten Auswertungen dieser Herkunft gezählt sind. */
 const auswertungen = new Map();
 /** Kennung → Zahl der angemeldeten, noch nicht gezählten Auswertungen (Diagnose und Prüfungen). */
@@ -1867,7 +1949,9 @@ export function sperrversuchZuruecksetzen() {
   hartGesamtBis = 0;
   raeumenAb = 500;
   zuletztGeraeumt = 0;
-  for (const k of [...not.keys()]) if (k.startsWith("sperrv:")) not.delete(k);
+  betreiberHerkunft.clear();
+  betreiberHerkunftAn = BETREIBER_HERKUNFT.aktiv;
+  for (const k of [...not.keys()]) if (k.startsWith("sperrv:") || k.startsWith("betrh:")) not.delete(k);
 }
 
 /* --------------------------------------------------------------------------

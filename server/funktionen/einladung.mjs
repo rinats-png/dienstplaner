@@ -7,6 +7,7 @@ import { wirksameRolle } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { einloeseflutVermerken } from "../lib/gesund-zaehler.mjs";
 import { einladungAusstellen, einladungEinloesen, einladungenListe, einladungWiderrufen, frischeBestaetigung,
   einladungRechtePruefen, faktorcodeAusstellen, zugangsliste, GRUND_ABGESCHALTET } from "../lib/einladungen.mjs";
 
@@ -257,6 +258,8 @@ export default async (req) => {
       const b = await bremse("einladung-annehmen", k);
       if (!b.frei) {
         await protokoll("einladung", k, "gebremst", `${b.grund}${b.dimension ? ` (${b.dimension})` : ""}`);
+        /* ABN-S2-de: Einlöseflut für den Alarm `anmeldebremse` (nur gezählt, nur mit CENTRIC_ALARM_ANMELDEBREMSE geprüft). */
+        if (b.dimension === "gesamt") einloeseflutVermerken();
         return zuVielAntwort(b.wartet);
       }
       let e;

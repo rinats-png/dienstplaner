@@ -29,7 +29,7 @@
    Aufruf: npx vitest run pruefungen/abn-a2-s2-sicherheit.test.js --maxWorkers=1 --testTimeout=120000
    ========================================================================== */
 
-import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -539,6 +539,23 @@ describe("R-A2-1: gleichzeitige Anfragen (Review #536, Proben G1–G3)", () => {
     expect(st.filter((x) => x !== 429).length, JSON.stringify(st)).toBeLessThanOrEqual(10);
     expect(st.slice(10).every((x) => x === 429), JSON.stringify(st)).toBe(true);
   });
+
+  it("G4: sechs Leitungen schicken je 12 falsche Nachweise GLEICHZEITIG → installationsweit höchstens 40 verglichen (Rategrenze), je Raum höchstens 10; keiner stellt aus", async () => {
+    const t = [];
+    for (let r = 1; r <= 6; r++) {
+      await raumAnlegen(`abn-g4-${r}`);
+      t.push(await sitzung(`abn-g4-${r}`, "leitung", "l1"));
+    }
+    vi.setSystemTime(Date.now() + 6 * 60 * 1000);
+    const st = await parallel(72, (i) => einladen(t[i % 6].token, { personId: "z1",
+      bestaetigung: { zugangscode: `FALS-G4-${String(i).padStart(4, "0")}` } }));
+    expect(st.some((x) => x.status === 200 || x.einladung)).toBe(false);
+    const verglichen = st.filter((x) => x.status !== 429);
+    expect(verglichen.every((x) => x.status === 403), JSON.stringify(st.map((x) => x.status))).toBe(true);
+    for (let r = 0; r < 6; r++)
+      expect(st.filter((x, i) => i % 6 === r && x.status !== 429).length, `Raum ${r + 1}`).toBeLessThanOrEqual(10);
+    expect(verglichen.length, "Rategrenze einladung-nachweis:gesamt (40) auch gleichzeitig").toBeLessThanOrEqual(40);
+  });
 });
 
 describe("ABN-S2: Anmeldeflut aus vielen Herkünften (vorbestehend) — Ist-Verhalten und Grenzen des Angriffs", () => {
@@ -830,6 +847,20 @@ describe("ABN-S2-b behoben: Einlösen und Anmelden teilen keinen Zähler mehr", 
     expect(danach.zugangscode).toBeTruthy();
   });
 
+  it("S2-d4 Alarm „anmeldebremse“ (Schalter an) erfasst auch eine Einlöseflut an der Gesamtgrenze von einladung-annehmen — getrennt gezählt, nur Zahlen", async () => {
+    vi.stubEnv("CENTRIC_ALARM_ANMELDEBREMSE", "true");
+    try {
+      expect((await GESUND.zustand({ frisch: true })).pruefungen.anmeldebremse.stufe).toBe("ok");
+      for (let q = 0; q < 25; q++) for (let i = 0; i < 9; i++) await einloesen(falschesToken(), `10.84.0.${q + 1}`);
+      const a = (await GESUND.zustand({ frisch: true })).pruefungen.anmeldebremse;
+      expect(a).toMatchObject({ stufe: "warnung", fensterMinuten: 15, abweisungenGesamt: 0 });
+      expect(a.abweisungenEinloesenGesamt).toBeGreaterThanOrEqual(1);
+      expect(Object.keys(a).sort()).toEqual(["abweisungenEinloesenGesamt", "abweisungenGesamt", "fensterMinuten", "stufe"]);
+      vi.setSystemTime(Date.now() + 16 * 60 * 1000);
+      expect((await GESUND.zustand({ frisch: true })).pruefungen.anmeldebremse.stufe, "nach 15 min wieder ok").toBe("ok");
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it("S2-b2 Gegenprobe je Herkunft: 9 falsche Tokens → [8 × 410, 429], dann wartet auch das gültige Token dieser Herkunft; dieselbe Herkunft meldet sich mit dem Betreibercode an", async () => {
     const raum = "abn-s2b-herkunft";
     await raumAnlegen(raum);
@@ -948,5 +979,134 @@ describe("W190: gelungene Einlösungen zählen nicht, Fehlversuche weiter", () =
     expect((await einloesen(tokens[1], opfer)).status, "auch gültig wartet die gesperrte Herkunft").toBe(429);
     /* Unterschiedliche Herkünfte: die Gesamtgrenze bleibt dieselbe Zahl. */
     expect(SCH.EINLADUNG_ANNEHMEN_GESAMT).toMatchObject({ versuche: 200, fenster: 300 });
+  });
+});
+
+/* ---------------- ABN-S2-a Stufe 2: bekannte Betreiberherkunft (Bewertung §4.8, BETREIBER_HERKUNFT.aktiv, Vorgabe aus) ---------------- */
+describe("ABN-S2-a Stufe 2: bekannte Betreiberherkunft (BETREIBER_HERKUNFT, dunkel)", () => {
+  const ipsN = (anzahl, netz) => Array.from({ length: anzahl }, (_, i) => `10.${netz}.${Math.floor(i / 250)}.${(i % 250) + 1}`);
+  /** Stufe 2 herstellen: anmelden:gesamt voll (45 Herkünfte × 9 falsche Codes über HTTP) und Dienst-Deckel gerissen
+      (134 Herkünfte × 9 Sperrversuche direkt, 1206 > 1200). */
+  async function stufe2(netz) {
+    const st = [];
+    const herk = ipsN(45, netz);
+    for (let g = 0; g < herk.length; g += 15) {
+      const teil = await Promise.all(herk.slice(g, g + 15).map(async (ip, j) => {
+        const r = [];
+        for (let i = 0; i < 9; i++) r.push((await anmelden(`STU2-${netz}-${g + j}-${String(i).padStart(4, "0")}`, ip)).status);
+        return r;
+      }));
+      for (const t of teil) st.push(...t);
+    }
+    for (let q = 0; q < 134; q++) for (let i = 0; i < 9; i++) SCH.sperrversuchZaehlen(`a:stufe2-${netz}-${q}`, 300);
+    expect(SCH.gueltigeDurchlassen("a:unbeteiligt"), "Dienst-Deckel gerissen").toBe(false);
+    return st;
+  }
+  /** Betreibercode mit eingerichtetem zweiten Faktor; liefert eine Anmeldung mit frischem Code aus der App. */
+  async function betreiberMitFaktor(raum) {
+    const { hotp, base32Dekodieren, schrittZu } = await import("../server/lib/zweifaktor.mjs");
+    const code = await codeAnlegen(raum, "betreiber", null);
+    const roh = (rumpf, ip) => anfrage(daten, "/api/anmelden", { rumpf: { zugangscode: code, ...rumpf }, ip });
+    const beg = await roh({ zweifaktorAktion: "beginnen" });
+    expect(beg.geheimnis, beg.roh).toBeTruthy();
+    /* Jeder Code aus der App nur einmal: vorher einen Zeitschritt (30 s) weiter, innerhalb des 300-s-Fensters. */
+    const totp = () => { vi.setSystemTime(Date.now() + 30000); return hotp(base32Dekodieren(beg.geheimnis), schrittZu(Date.now())); };
+    const fest = await roh({ zweifaktorAktion: "bestaetigen", zweifaktor: totp() });
+    expect(fest.status, fest.roh).toBe(200);
+    return { code, roh, mitFaktor: (ip) => roh({ zweifaktor: totp() }, ip) };
+  }
+  afterEach(() => SCH.betreiberHerkunftPruefen(SCH.BETREIBER_HERKUNFT.aktiv));
+
+  it("S2-a6 Vorgabe aus (BETREIBER_HERKUNFT.aktiv falsch): nichts wird vermerkt, auch die Herkunft der letzten Betreiberanmeldung wartet in Stufe 2 (unverändert); ausgeschaltet lässt auch eine vermerkte Herkunft nichts durch", async () => {
+    expect(SCH.BETREIBER_HERKUNFT.aktiv, "Auslieferung: aus").toBe(false);
+    const b = await betreiberMitFaktor("abn-s2a-stufe2-aus");
+    const ip = "10.95.200.1";
+    expect((await b.mitFaktor(ip)).status, "Anmeldung bei ausgeschalteter Ausnahme").toBe(200);
+    SCH.betreiberHerkunftPruefen(true);
+    const ip2 = "10.95.200.2";
+    expect((await b.mitFaktor(ip2)).status).toBe(200);
+    await stufe2(95);
+    const r = await b.roh({}, ip);
+    expect(r.status, `aus vermerkt nichts: Stufe 2 wie bisher: ${r.roh}`).toBe(429);
+    SCH.betreiberHerkunftPruefen(false);
+    const r2 = await b.roh({}, ip2);
+    expect(r2.status, `vermerkt, aber ausgeschaltet: ${r2.roh}`).toBe(429);
+  });
+
+  it("S2-a7 Schalter an: bekannte Betreiberherkunft kommt in Stufe 2 bis zum zweiten Faktor, eine fremde Herkunft nicht; falsche Codes der bekannten Herkunft 429; kein Token ohne Faktor", async () => {
+    SCH.betreiberHerkunftPruefen(true);
+    const b = await betreiberMitFaktor("abn-s2a-stufe2-an");
+    const bekannt = "10.96.200.1";
+    const erst = await b.mitFaktor(bekannt);
+    expect(erst.status, erst.roh).toBe(200);
+    const st = await stufe2(96);
+    expect(st.filter((x) => x !== 401 && x !== 429), "Flut: nur 401/429").toEqual([]);
+    const fremd = await b.roh({}, "10.96.200.2");
+    expect(fremd.status, `fremde Herkunft: Stufe 2 wie bisher: ${fremd.roh}`).toBe(429);
+    expect(fremd.token).toBeUndefined();
+    const ohne = await b.roh({}, bekannt);
+    expect(ohne.status, `bekannte Herkunft: an der Flut vorbei, Faktor bleibt Pflicht: ${ohne.roh}`).toBe(401);
+    expect(ohne.zweifaktor).toBe("erforderlich");
+    expect(ohne.token).toBeUndefined();
+    const mit = await b.mitFaktor(bekannt);
+    expect(mit.status, `mit Faktor: Sitzung trotz Stufe 2: ${mit.roh}`).toBe(200);
+    expect(mit.token).toBeTruthy();
+    const falsch = await anmelden("FALS-STU2-0001", bekannt);
+    expect(falsch.status, "falscher Code der bekannten Herkunft: wie jeder Fehlversuch").toBe(429);
+    expect(falsch.roh).toMatch(/zu viele Anfragen/);
+  });
+
+  it("S2-a8 kein Ratekanal: rät die bekannte Herkunft (mehr als 8 abgewiesene), wartet auch ihr gültiger Betreibercode; ohne zweiten Faktor wird keine Herkunft vermerkt", async () => {
+    SCH.betreiberHerkunftPruefen(true);
+    const b = await betreiberMitFaktor("abn-s2a-stufe2-rat");
+    const bekannt = "10.97.200.1";
+    expect((await b.mitFaktor(bekannt)).status).toBe(200);
+    /* Betreibercode ohne eingerichteten Faktor (Pflicht hier aus): Sitzung, aber keine bekannte Herkunft. */
+    const ohneFaktor = await codeAnlegen("abn-s2a-stufe2-ohne", "betreiber", null);
+    const ohneIp = "10.97.200.2";
+    const s = await anmelden(ohneFaktor, ohneIp);
+    expect(s.status, s.roh).toBe(200);
+    expect(s.zweifaktor).toBe(false);
+    await stufe2(97);
+    expect((await anmelden(ohneFaktor, ohneIp)).status, "ohne Faktor nie vermerkt").toBe(429);
+    for (let i = 0; i < 9; i++) expect((await anmelden(`FALS-RATS-${i}`, bekannt)).status).toBe(429);
+    const danach = await b.roh({}, bekannt);
+    expect(danach.status, "harte Sperre der Herkunft gilt auch für die bekannte Herkunft").toBe(429);
+    expect(danach.roh).toMatch(/zu viele Anfragen/);
+  });
+
+  it("S2-a9 gleichzeitig: 30 parallele Anmeldungen mit dem gültigen Betreibercode von der bekannten Herkunft in Stufe 2 — höchstens 8 kommen bis zum Faktor (Bremse je Herkunft), keiner bekommt ein Token", async () => {
+    SCH.betreiberHerkunftPruefen(true);
+    const b = await betreiberMitFaktor("abn-s2a-stufe2-par");
+    const bekannt = "10.98.200.1";
+    expect((await b.mitFaktor(bekannt)).status).toBe(200);
+    await stufe2(98);
+    const r = await Promise.all(Array.from({ length: 30 }, () => b.roh({}, bekannt)));
+    const durch = r.filter((x) => x.status === 401).length;
+    expect(r.some((x) => x.token)).toBe(false);
+    expect(r.every((x) => x.status === 401 || x.status === 429), r.map((x) => x.status).join()).toBe(true);
+    expect(durch).toBeGreaterThanOrEqual(1);
+    expect(durch, "Bremse je Herkunft bleibt Pflicht").toBeLessThanOrEqual(SCH.GRENZEN.anmelden.versuche);
+  });
+
+  it("S2-a10 Grenzen der Ausnahme (Speicher): aus ohne Wirkung; nur in Stufe 2, nur bekannte Herkunft, eigene Gesamtgrenze 20 je 300 s, höchstens 32 Herkünfte, 14 Tage", () => {
+    expect(SCH.BETREIBER_HERKUNFT).toMatchObject({ aktiv: false, tage: 14, speicher: 32, gesamt: { versuche: 20, fenster: 300 } });
+    SCH.betreiberHerkunftPruefen(true);
+    SCH.betreiberHerkunftMerken("a:bek-0");
+    expect(SCH.betreiberStufe2Durchlassen("a:bek-0"), "Stufe 1: hier entscheidet gueltigeDurchlassen").toBe(false);
+    for (let q = 0; q < 134; q++) for (let i = 0; i < 9; i++) SCH.sperrversuchZaehlen(`a:deckel-${q}`, 300);
+    expect(SCH.betreiberStufe2Durchlassen("a:fremd"), "unbekannte Herkunft").toBe(false);
+    const st = Array.from({ length: 25 }, () => SCH.betreiberStufe2Durchlassen("a:bek-0"));
+    expect(st.filter(Boolean).length, "eigene Gesamtgrenze").toBe(20);
+    /* Speicher: die 33. vermerkte Herkunft verdrängt die am frühesten ablaufende (a:bek-0, älteste). */
+    for (let i = 1; i <= 32; i++) { vi.advanceTimersByTime(1); SCH.betreiberHerkunftMerken(`a:bek-${i}`); }
+    vi.setSystemTime(Date.now() + 2 * 300 * 1000 + 1000);
+    for (let q = 0; q < 134; q++) for (let i = 0; i < 9; i++) SCH.sperrversuchZaehlen(`a:deckel2-${q}`, 300);
+    expect(SCH.betreiberStufe2Durchlassen("a:bek-0"), "verdrängt").toBe(false);
+    expect(SCH.betreiberStufe2Durchlassen("a:bek-32")).toBe(true);
+    /* Ablauf nach 14 Tagen. */
+    vi.setSystemTime(Date.now() + 14 * 86400000 + 1000);
+    for (let q = 0; q < 134; q++) for (let i = 0; i < 9; i++) SCH.sperrversuchZaehlen(`a:deckel3-${q}`, 300);
+    expect(SCH.betreiberStufe2Durchlassen("a:bek-32"), "abgelaufen").toBe(false);
   });
 });

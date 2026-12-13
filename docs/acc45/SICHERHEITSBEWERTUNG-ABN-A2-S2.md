@@ -256,6 +256,18 @@ Kein Fix ist klein **und** ohne neue Grenzwertentscheidung:
 
 ---
 
+### 4.8 Nachtrag 2026-12-13: S2-a Stufe 2 — bekannte Betreiberherkunft (dunkel, Vorgabe aus)
+
+**Änderung.** `server/lib/schutz.mjs` (`BETREIBER_HERKUNFT`, `betreiberHerkunftMerken`, `betreiberStufe2Durchlassen`) und `POST /api/anmelden` (`daten.mjs`): Nach einer **vollständigen** Betreiberanmeldung (gültiger Code **und** bestätigter zweiter Faktor, `zfAktiv === true`) merkt sich der Prozess die Kennung der Herkunft (gekürzter Hash der /64- bzw. IPv4-Gruppe; höchstens 32, je 14 Tage; nur Prozessspeicher, nach Neustart leer). Ist der Dienst-Deckel gerissen (Stufe 2) und lässt `gueltigeDurchlassen` deshalb niemanden vorbei, nimmt ein gültiger Betreibercode von **dieser** Herkunft weiter den getrennten Weg aus §4.7 (`nurHerkunft`) — sofern die Herkunft nicht hart gesperrt ist (nach `sperrAuswertungenAbwarten`) und die eigene Gesamtgrenze der Ausnahme (20 Durchlässe je 300 s, installationsweit, Prozessspeicher) Platz hat. Der zweite Faktor bleibt Pflicht samt Faktorbremse.
+
+**Dunkel.** Schalter im Code `BETREIBER_HERKUNFT.aktiv = false` (wie `EINLADUNG_ANNEHMEN_GESAMT` keine Umgebungsvariable: Einschalten und die Grenzwerte 14 Tage / 32 Herkünfte / 20 je 300 s sind zusammen Betreiberentscheidung und gehen mit einem Release). Aus: nichts wird vermerkt, nichts durchgelassen — das Verhalten ist das aus §4.7 (Rest Stufe 2: 429).
+
+**Kein Ratekanal.** Unterschieden wird erst nach dem Nachschlagen des Codes, aber nur für Herkünfte, von denen aus der Betreiber sich zuvor mit zweitem Faktor angemeldet hat. Ein Rater von jeder anderen Herkunft sieht in Stufe 2 genau dieselbe Antwort wie vorher (429 für alles). Wer die Herkunft des Betreibers teilt (gemeinsames NAT), sieht je Sperre höchstens die SI-P7-Schranke (8 freie + 8 abgewiesene), installationsweit also höchstens 32 × 17 statt des Dienst-Deckels 1200 — strenger als Stufe 1. Die Gesamtgrenze der Ausnahme füllen nur gültige Betreibercodes.
+
+**Rest.** Eine Betreiberanmeldung von einer **neuen** Herkunft während Stufe 2 wartet weiter bis Fensterende (≤ 300 s, erneuerbar); nach einem Neustart ist die Liste leer. Die Leitung mit gültigem Code in Stufe 2 (S2-3) bleibt unverändert (nicht Teil dieser Ausnahme). Datensparsamkeit: keine Adresse, nur die ohnehin für die Bremse gebildete gekürzte Kennung, nie auf der Platte.
+
+**Prüfungen** (`pruefungen/abn-a2-s2-sicherheit.test.js`, Block „ABN-S2-a Stufe 2“): S2-a6 (aus: nichts vermerkt, nichts durchgelassen), S2-a7 (an: bekannte Herkunft 401 „erforderlich“ und mit Faktor 200, fremde Herkunft 429, falscher Code der bekannten Herkunft 429), S2-a8 (harte Sperre der bekannten Herkunft gilt; ohne zweiten Faktor wird nichts vermerkt), S2-a9 (30 gleichzeitige Anmeldungen der bekannten Herkunft: höchstens 8 bis zum Faktor, kein Token), S2-a10 (Gesamtgrenze 20, Speicher 32, Ablauf 14 Tage, Stufe 1 ohne Wirkung). **Mutationen:** harte Sperre nicht geprüft ⇒ S2-a8 rot; bekannte Herkunft nicht geprüft ⇒ drei der fünf Prüfungen rot (u. a. S2-a7, fremde Herkunft); Vermerk ohne Faktorbedingung ⇒ S2-a8 rot; Schalter ohne Wirkung ⇒ S2-a6 rot.
+
 ## 5. Alternativen
 
 | # | Alternative | Wirkung | Nachteil | Aufwand |

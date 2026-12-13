@@ -26,7 +26,7 @@ import { loeschbuchAn, raumFreigabe, bestandVorFreigabe } from "../lib/loeschbuc
 import { createHash, randomBytes } from "node:crypto";
 import { bremse, lastbremse, entlasten, vermerkeZuruecknehmen, kennung, kennungPerson, kennungBetrieb, kennungRaum, kennungCode, stempelDeckel, herkunft, herkunftErlaubt, zuVielAntwort,
   protokoll, notbremse, notentlasten, lesenGrenze, lesenAnteilGrenze, gueltigeDurchlassen, sperrversuchZaehlen,
-  sperrAuswertungBeginnen, sperrAuswertungenAbwarten } from "../lib/schutz.mjs";
+  sperrAuswertungBeginnen, sperrAuswertungenAbwarten, betreiberStufe2Durchlassen, betreiberHerkunftMerken } from "../lib/schutz.mjs";
 import { ereignis, anmeldeflutVermerken } from "../lib/gesund-zaehler.mjs";
 import { groesseVermerken, bestandGroesseFuer, bestandGroesse, UEBER_GRENZE_TEXT } from "../lib/bestandgroesse.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
@@ -1616,7 +1616,9 @@ async function behandeln(req, context, ctx) {
       let durchlassen = false;
       let betreiberGetrennt = false;
       if (nutzbar && (await sperrAuswertungenAbwarten(k))) durchlassen = gueltigeDurchlassen(k);
-      else if (betreiberNutzbar && (await sperrAuswertungenAbwarten(k))) betreiberGetrennt = gueltigeDurchlassen(k);
+      /* Stufe 2 (Dienst-Deckel gerissen): eine bekannte Betreiberherkunft (schutz.mjs, §4.8; Vorgabe aus). */
+      else if (betreiberNutzbar && (await sperrAuswertungenAbwarten(k)))
+        betreiberGetrennt = gueltigeDurchlassen(k) || betreiberStufe2Durchlassen(k);
       const nurHerkunft = betreiberGetrennt ? { nurHerkunft: true } : {};
       /** @type {any} */
       let b = { frei: true };
@@ -1927,6 +1929,8 @@ async function behandeln(req, context, ctx) {
           notentlasten("anmelden", k);
         } else await entlasten("anmelden", k, b);
       }
+      /* ABN-S2-a Stufe 2 (§4.8): nur nach Code UND zweitem Faktor; ohne Wirkung, solange die Ausnahme aus ist. */
+      if (eintrag.rolle === "betreiber" && zfAktiv === true) betreiberHerkunftMerken(k);
       await protokoll("anmelden", k, "erfolg", eintrag.rolle);
       return antwort({ token, name: eintrag.name, rolle: eintrag.rolle,
         person: eintrag.person ?? null, betrieb: eintrag.betrieb ?? 0,
