@@ -15,8 +15,8 @@
    Aufhebung ist ein Storno mit Grund. Korrekturen und Gutschriften wirken ab ihrem Zeitpunkt (nie in abgeschlossene
    Abrechnungsmonate hinein).
 
-   Sicht: Leitung und Kundenrolle alles; Planung die Arbeitsunfähigkeit nur mit den für die Rechnung nötigen Angaben
-   (ohne Erfasser); Beschäftigte und Schichtverantwortung nur das eigene Konto; Betriebsrat nichts. Konten anonymisierter
+   Sicht: Leitung und Kundenrolle alles; Planung jedes Konto ohne Arbeitsunfähigkeit, sonst nur den neutralen Vermerk
+   „Urlaubskonto liegt bei der Leitung“ (keine Einträge, keine Zahlen); Beschäftigte und Schichtverantwortung nur das eigene Konto; Betriebsrat nichts. Konten anonymisierter
    Personen entfallen, Freitexte mit der Frist der Gründe (urlaubsfristen.mjs, urlaubskontenBereinigen).
    Rein: keine Ablage, kein Netz.
    ========================================================================== */
@@ -61,15 +61,15 @@ export function urlaubskontenAusGespeichert(altM, neuM) {
   return aus;
 }
 
-/** Sicht der Planung: Arbeitsunfähigkeit nur mit den Angaben, die die Rechnung braucht (Zeitraum, Nachweis ja/nein,
-    langandauernd) — wie die Krankheitszeiten, die sie im Plan ohnehin sieht; ohne sie stimmten Reste und Fristen nicht
-    (und der Jahresstand verriete sie trotzdem). Leitung/Kundenrolle unverändert. */
-const AU_RECHNUNG = Object.freeze(["id", "typ", "am", "vonTag", "bisTag", "nachweis", "langandauernd"]);
+/** Vermerk statt Konto in der Sicht der Planung (Betreiberentscheidung 12.12. Nr. 1: keine Offenlegung von Gesundheitsdaten). */
+export const BEI_LEITUNG = Object.freeze({ beiLeitung: true });
+/** Sicht der Planung: Ein Konto, dessen Rechnung Angaben zur Arbeitsunfähigkeit braucht, geht nicht hinaus — weder die
+    Einträge noch daraus ableitbare Werte (Jahresstand, Reste, Fristen); an seiner Stelle nur der neutrale Vermerk
+    BEI_LEITUNG. Die übrigen Konten unverändert. Leitung/Kundenrolle alles. */
 export function urlaubskontenSichtVoll(w, rolle) {
   if (!istObjekt(w) || rolle === "leitung" || rolle === "kunde") return w;
   return Object.fromEntries(Object.entries(w).map(([pid, k]) => [pid, istObjekt(k) && Array.isArray(k.ereignisse)
-    ? { ...k, ereignisse: k.ereignisse.map((e) => (istObjekt(e) && e.typ === "arbeitsunfaehigkeit"
-      ? Object.fromEntries(AU_RECHNUNG.filter((f) => f in e).map((f) => [f, e[f]])) : e)) } : k]));
+    && k.ereignisse.some((e) => istObjekt(e) && e.typ === "arbeitsunfaehigkeit") ? { ...BEI_LEITUNG } : k]));
 }
 /** Sicht der Beschäftigten: nur das eigene Konto. */
 export function urlaubskontoEigenes(w, ich) {

@@ -821,6 +821,8 @@ export function urlaubsfristen(m, p, stichtag, bisJahr) {
       krankImUrlaub.push(...v.krank);
     }
     const konto = m[URLAUBSKONTEN_FELD] && m[URLAUBSKONTEN_FELD][p.id];
+    /* Konto liegt bei der Leitung (Sicht der Planung, urlaubskonto.mjs): keine Zahlen, keine Fristen — nie falsche Werte. */
+    if (konto && konto.beiLeitung === true) return { beiLeitung: true };
     return urlaubsfristenRechnen({ einstellung: e, stichtag, bisJahr: bis, ansprueche, verbrauch, krankImUrlaub, arbeitstage,
       altbestand: typeof p.urlaubsuebertrag === "number" ? p.urlaubsuebertrag : 0, eintritt: p.eintritt || null, austritt: p.austritt || null,
       ereignisse: konto && Array.isArray(konto.ereignisse) ? konto.ereignisse : [] });
@@ -836,6 +838,7 @@ export function urlaubskonto(m, p, jahr) {
        der bisherige Urlaubsübertrag zählt nur einmal als Anfangsbestand; Rest mit Korrekturen, § 9 und festgestelltem Verfall. */
     const ef = urlaubsfristenEinstellung(m);
     const uf = ef && jahr >= ef.ab ? urlaubsfristen(m, p, `${jahr}-01-01`, jahr) : null;
+    if (uf && uf.beiLeitung) return { anspruch: null, genommen, rest: null, zeilen, beiLeitung: true };
     const uj = uf && uf.jahre[jahr];
     const anspruch = basis === null ? null : uj ? basis + uj.uebertrag : basis + (p.urlaubsuebertrag || 0);
     /* Vorbelegung nach Arbeitstagen nur als Vorschlag — der gespeicherte Anspruch bleibt (Entscheidung Nr. 2). */
