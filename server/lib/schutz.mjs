@@ -471,6 +471,7 @@ export const GRENZEN = {
   ausfallvorschlag: { versuche: 20, fenster: 60, sperre: 60 },
   erklaerer: { versuche: 30, fenster: 60, sperre: 60 },      // WP-I22: Erklären je Befund oder Planzelle, nur gerechnet
   governance: { versuche: 30, fenster: 60, sperre: 60 },      // WP-I36: Erklär- und Änderungsblatt, nur Lesen
+  gutachten: { versuche: 20, fenster: 60, sperre: 60 },       // WP-I34: Plan-Gutachten, je Anfrage eine Monatsprüfung
   /* Nachrichten-Werkstatt (WP-I30) und Fragen an Daten (WP-I31): je PERSON; Eingaben von Hand, 20 je Minute reichen weit. */
   nachrichtenwerkstatt: { versuche: 20, fenster: 60, sperre: 60 },
   fragendaten: { versuche: 20, fenster: 60, sperre: 60 },

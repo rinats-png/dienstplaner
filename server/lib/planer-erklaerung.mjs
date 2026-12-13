@@ -1,0 +1,32 @@
+/* ==========================================================================
+   F13 PLANVORSCHLAG — ERKLÄRTEXT ZUM ERFÜLLUNGSBERICHT (WP-I34)
+
+   Feste Sätze mit den Zählwerten des geprüften Berichts (server/lib/engine/erfuellungsbericht.mjs). Kein Modell, keine Person,
+   kein Name, kein Freitext. Vorgabe AUS (produktiv erst nach der externen Einordnung nach der KI-Verordnung, E-17).
+   ========================================================================== */
+
+/** Harte Konstante, nicht über die Umgebung schaltbar. */
+export const PLANERTEXT_AN = /** @type {boolean} */ (false);
+
+const NAME = Object.freeze({ gesetz: "Gesetzliche Regeln", qualifikation: "Qualifikation", besetzung: "Besetzung", muss: "Muss-Vorgaben",
+  soll: "Soll-Vorgaben", verteilung: "Verteilung", wunsch: "Wünsche" });
+const STATUS = Object.freeze({ erfuellt: "erfüllt", verletzt: "nicht eingehalten", offen: "offen", "nicht-bewertbar": "nicht bewertbar" });
+const zahl = (w) => (Number.isInteger(w) && w >= 0 ? w : null);
+
+/** @param {any} bericht geprüfte Kopie aus berichtFuerAntwort, oder null @returns {string[]} */
+export function vorschlagText(bericht) {
+  const z = bericht && bericht.zusammenfassung;
+  if (!z || !Array.isArray(bericht.kategorien)) return [];
+  const saetze = [];
+  const eigene = zahl(z.eigeneEinteilungen), stellen = z.stellen || {}, k = z.konflikte || {};
+  if (eigene !== null) saetze.push(`Der Vorschlag enthält ${eigene === 1 ? "1 neue Einteilung" : `${eigene} neue Einteilungen`}. Bestehende Einträge bleiben stehen.`);
+  if (zahl(stellen.gesamt) && zahl(stellen.voll) !== null) saetze.push(`Mit dem Vorschlag sind ${stellen.voll} von ${stellen.gesamt} Stellen voll besetzt.`);
+  for (const x of bericht.kategorien) {
+    if (!x || !NAME[x.kategorie] || !STATUS[x.status]) continue;
+    const grenze = x.umfang === "vorschlag" && x.status === "erfuellt" ? " (geprüft nur in den vorgeschlagenen Einteilungen)" : "";
+    saetze.push(`${NAME[x.kategorie]}: ${STATUS[x.status]}${grenze}.`);
+  }
+  if (zahl(k.gesamt)) saetze.push(`Offene Konflikte: ${k.gesamt}. Wo, warum und welche Wege es gibt, steht im Erfüllungsbericht.`);
+  saetze.push("Nichts davon gilt, bevor Sie die Auswahl prüfen und die Übernahme bestätigen.");
+  return saetze;
+}

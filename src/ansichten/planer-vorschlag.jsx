@@ -117,7 +117,7 @@ function Erfuellungsbericht({ b }) {
   return <section aria-labelledby="planer-bericht-titel" data-testid="planer-bericht">
     <h3 id="planer-bericht-titel">{T.titel}</h3>
     {!b.verfuegbar ? <p>{b.text}</p> : <>
-      <p>{T.hinweis}</p>
+      <p>{T.hinweis}</p>{Array.isArray(b.erklaerung) && b.erklaerung.length > 0 && <ul data-testid="planer-erklaerung">{b.erklaerung.map((s, i) => <li key={i}>{String(s)}</li>)}</ul>}
       {b.massgeblich && <p><strong>{T.massgeblich}: {b.massgeblich.name} ({b.massgeblich.statusText})</strong></p>}
       <p><strong>{b.erstesProblem ? `${T.erstesProblem}: ${b.erstesProblem.name} (${b.erstesProblem.statusText})` : T.keinProblem}</strong></p>
       <h4>{T.kategorienTitel}</h4>
@@ -348,7 +348,7 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
     if (!r.ok) { setVorschlag(null); setAuswahl([]); setStatus(statusAus(r)); return; }
     const d = r.daten;
     const n = Array.isArray(d.eintraege) ? d.eintraege.length : 0;
-    const bericht = { bericht: d.bericht, grund: d.berichtGrund };   // gehört zu diesem Vorschlag und fällt mit ihm weg
+    const bericht = { bericht: d.bericht, grund: d.berichtGrund, erklaerung: d.erklaerung };   // gehört zu diesem Vorschlag und fällt mit ihm weg
     if (!d.vorschlag || n === 0) {
       setVorschlag(null); setAuswahl([]);
       setAnsageArt("status");
@@ -410,7 +410,7 @@ export function PlanerVorschlag({ m, ym, sitz, akt, startOffen = false, freigege
 
   const z = planerZustand(m.einstellungen, { freigegeben });
   return <PlanerVorschlagAnsicht m={m} ym={ym} offen={offen} onOffen={() => setOffen((o) => !o)} erstellenGrund={vorschlagErstellenGrund(z)} beschaeftigt={beschaeftigt}
-    vorschlag={vorschlag ? { zeilen, offen: vorschlag.offen } : null} bericht={berichtModell} auswahl={auswahl} geprueft={geprueft && geprueft.schluessel === schluessel ? geprueft : null}
+    vorschlag={vorschlag ? { zeilen, offen: vorschlag.offen } : null} bericht={berichtModell && { ...berichtModell, erklaerung: berichtRoh.erklaerung }} auswahl={auswahl} geprueft={geprueft && geprueft.schluessel === schluessel ? geprueft : null}
     abgelehnt={abgelehnt} ergebnis={ergebnis} rueckErgebnis={rueckErgebnis} liste={liste} rueck={rueck} status={status}
     ansageArt={ansageArt} ergebnisRef={ergebnisKopf} rueckRef={rueckKopf} lauf={lauf} onBerechnungAbbrechen={abbrechenHier}
     onErstellen={erstellen} onToggle={umschalten} onAlle={() => waehle(zeilen.map((x) => x.index))} onKeine={() => waehle([])} onPruefen={pruefen}

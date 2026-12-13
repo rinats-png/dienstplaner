@@ -2126,6 +2126,18 @@ export async function erklaererLaden(anfrage) {
   return { status: r.status, daten: r.daten };
 }
 
+/* Plan-Gutachten (WP-I34, F18): nur Lesen; der Server entscheidet alles (Schalter, Betrieb, Rolle). */
+export async function gutachtenStatus() {
+  try {
+    const r = await ruf("gutachten/status");
+    return r.status === 200 && !!(r.daten && r.daten.verfuegbar === true);
+  } catch { return false; }
+}
+export async function gutachtenLaden(ym) {
+  const r = await ruf("gutachten", { method: "POST", body: JSON.stringify({ ym }) });
+  return { status: r.status, daten: r.daten };
+}
+
 /* Erklär- und Änderungsblatt (WP-I36): nur Lesen; ohne Freigabe des Servers (oder bei jedem Fehler) gibt es nichts anzuzeigen. */
 export async function governanceLaden() {
   try {
