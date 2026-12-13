@@ -432,7 +432,7 @@ export function urlaubsfristenRechnen({ einstellung, stichtag, bisJahr, anspruec
   const jahre = {};
   for (let j = ab; j <= bis; j++) {
     const ende = standNach.get(`${j}-12-31`), vorher = standNach.get(`${j - 1}-12-31`);
-    const summe = (s, f) => r2([...P.values()].filter(f).reduce((a, p) => a + Math.max(0, s && s.has(p.schluessel) ? s.get(p.schluessel) : 0), 0));
+    const summe = (s, f) => r2([...P.values()].filter(f).reduce((a, p) => a + (s && s.has(p.schluessel) ? s.get(p.schluessel) : 0), 0));
     const anspruch = r2([...P.values()].filter((p) => p.jahr === j).reduce((a, p) => a + p.anspruch, 0));
     jahre[j] = { uebertrag: summe(vorher, (p) => p.jahr < j) || r2([...P.values()].filter((p) => p.jahr < ab && j === ab).reduce((a, p) => a + p.uebernommen, 0)),
       anspruch, rest: summe(ende, () => true) };

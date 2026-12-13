@@ -19,6 +19,7 @@ import { gespeicherterBetrieb, rollenwechselErlaubt, VERTRAGSFELDER, BETREIBERST
 import { PERSONENFELDER, VOLL_PERSON, VOLL_BETRIEB, NUR_LEITUNG_FELDER, siehtLeitungsfelder } from "./sicht.mjs";
 import { stempelBeiWiederherstellung } from "./stempelintegritaet.mjs";
 import { abschlussBeiWiederherstellung } from "./monatsabschluss.mjs";
+import { urlaubskontenAusGespeichert } from "./urlaubskonto.mjs";
 import { raeumen, vorschau, berichtstext, aufbewahrungFehler, datenschutzModus } from "./aufbewahrung.mjs";
 import { LOESCHREGELN, gesperrteArten } from "./loeschregeln.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
@@ -499,7 +500,9 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
   /* Monatsabschluss (WP-16): Der Abschlussstand bleibt der heutige, und in heute abgeschlossenen Monaten
      bleiben Stempel und Ist-Zeiten, wie sie heute sind — eine Sicherung öffnet keinen Monat und dreht
      kein abgeschlossenes Ist zurück. Vor den Fristen (gleicher Grund wie oben). */
-  const st1 = { ...st0, mandant: abschlussBeiWiederherstellung(alt, st0.mandant).mandant };
+  /* Urlaubskonten (Ereignisse, nur angehängt) und Urlaubsfristen bleiben wie heute: eine Sicherung löscht keinen Hinweis,
+     keine Kenntnisnahme und keine Korrektur still. */
+  const st1 = { ...st0, mandant: urlaubskontenAusGespeichert(alt, abschlussBeiWiederherstellung(alt, st0.mandant).mandant) };
   /* W94 F13: Ist-Zeiten (Erfassung samt Selbstauskünften und ihren Entscheidungen) sind Belege wie Stempel — sie ändern sich
      nur über Zeitbestätigung, Korrekturantrag und deren Freigabe durch eine zweite Person (bzw. das Speichern fremder Zeiten).
      Eine normale Rücksicherung drehte sonst die Entscheidung einer zweiten Person still zurück, über die eigene Zeit wie über

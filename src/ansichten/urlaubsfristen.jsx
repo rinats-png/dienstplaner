@@ -8,7 +8,7 @@
 import { useState } from "react";
 import { heute, fDatum } from "../lib/datum.js";
 import { darf } from "../lib/berechtigung.js";
-import { urlaubsfristen } from "../lib/urlaubsfristen-platzhalter.js";
+import { urlaubsfristen } from "../lib/fachlogik.js";
 import { einstellungVon, einstellungFehler, hinweisEntwurf, EREIGNIS_FORMEN, ART_TEXT, STORNIERBAR, TILGUNG, KONTEN_FELD, EINSTELLUNG_FELD, HINWEIS_VORLAUF_STANDARD } from "../../server/lib/urlaubsfristen.mjs";
 import { Card, CardHead, Btn, Field, Inp, Sel, Pill, Lab } from "../ui/bausteine.jsx";
 import { Hinweisband } from "../gestalt/ansichten.jsx";

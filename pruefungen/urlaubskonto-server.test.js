@@ -1,0 +1,167 @@
+/* Urlaubskonto (Betreiberauftrag 13.12.2026, 13 Uhr): Rechte je Ereignistyp, Sicht, Schutz des allgemeinen Speicherns,
+   Wiederherstellung und POST /api/urlaubskonto über den echten Serverweg. Feste Uhr, Wegwerfablage, erfundene Daten. */
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { urlaubskontoAktion, urlaubskontenAusGespeichert, VERFALL_FESTSTELLUNG_AN } from "../server/lib/urlaubskonto.mjs";
+import { bestandFuerRolle, zusammenfuehren, darf } from "../server/lib/rechte.mjs";
+import { urlaubskonto, urlaubsfristen } from "../src/lib/fachlogik.js";
+
+const JETZT = new Date("2028-01-15T09:00:00Z");
+const HEUTE = "2028-01-15";
+const person = (id, rolle, extra = {}) => ({ id, vorname: `V${id}`, nachname: `N${id}`, rolle, bereich: "e1", status: "aktiv",
+  eintritt: "2020-01-01", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }], urlaubsanspruch: 30, urlaubsuebertrag: 0, ...extra });
+const betrieb = () => ({ id: "m1", name: "Haus", einheiten: [{ id: "e1" }], dienstarten: [], einstellungen: { urlaubsfristen: { ab: 2027 } },
+  abwesenheiten: [], abweichungen: {}, nachrichten: [], anfragen: [],
+  personen: [person("l1", "leitung"), person("pl", "planer"), person("r1", "betriebsrat"), person("ma", "mitarbeiter"), person("x", "mitarbeiter")] });
+const wer = (rolle, pid) => ({ personId: pid, name: `V${pid}`, rolle });
+const aktion = (m, rolle, pid, rumpf) => urlaubskontoAktion(m, rumpf, wer(rolle, pid), (r) => darf(rolle, r), { jetzt: JETZT, heute: HEUTE, fristen: urlaubsfristen });
+const ereignis = (m, rolle, pid, personId, e) => aktion(m, rolle, pid, { aktion: "ereignis", personId, ereignis: e });
+const hinweis = { typ: "hinweis", posten: [{ jahr: 2027, art: null, tage: 30, fristEnde: "2028-12-31" }], aufforderung: true, belehrung: true, kanal: "mitteilung" };
+
+describe("Rechte je Ereignistyp", () => {
+  it("Korrektur nur die Leitung; Planung und Beschäftigte 403", () => {
+    const k = { typ: "korrektur", jahr: 2027, art: "mindest", tage: 2, grund: "Nachberechnung" };
+    expect(ereignis(betrieb(), "planer", "pl", "x", k)).toMatchObject({ status: 403 });
+    expect(ereignis(betrieb(), "mitarbeiter", "x", "x", k)).toMatchObject({ status: 403 });
+    const r = ereignis(betrieb(), "leitung", "l1", "x", k);
+    expect(r.ereignisse[0]).toMatchObject({ typ: "korrektur", tage: 2, am: JETZT.toISOString(), von: { personId: "l1", rolle: "leitung" } });
+  });
+  it("Hinweis: Leitung und Planung; Kenntnisnahme in der App nur die Person selbst, einmal", () => {
+    expect(ereignis(betrieb(), "mitarbeiter", "x", "x", hinweis)).toMatchObject({ status: 403 });
+    const h = ereignis(betrieb(), "planer", "pl", "x", { ...hinweis, id: "fremd", am: "1999-01-01" });
+    expect(h.ereignisse[0].id).not.toBe("fremd");
+    expect(h.ereignisse[0].am).toBe(JETZT.toISOString());
+    const hid = h.ereignisse[0].id;
+    expect(ereignis(h.mandant, "mitarbeiter", "ma", "x", { typ: "kenntnisnahme", hinweisId: hid, weg: "app" })).toMatchObject({ status: 403 });
+    expect(ereignis(h.mandant, "leitung", "l1", "x", { typ: "kenntnisnahme", hinweisId: hid, weg: "app" })).toMatchObject({ status: 403 });
+    const k = ereignis(h.mandant, "mitarbeiter", "x", "x", { typ: "kenntnisnahme", hinweisId: hid, weg: "app", datum: "2020-01-01" });
+    expect(k.ereignisse[0]).toMatchObject({ weg: "app", datum: HEUTE });
+    expect(ereignis(k.mandant, "mitarbeiter", "x", "x", { typ: "kenntnisnahme", hinweisId: hid, weg: "app" }).ereignisse).toEqual([]);
+    expect(ereignis(k.mandant, "planer", "pl", "x", { typ: "kenntnisnahme", hinweisId: hid, weg: "unterschrift", nachweis: "Empfangsbestätigung", datum: "2028-02-01" })).toMatchObject({ status: 422 });
+    expect(ereignis(k.mandant, "mitarbeiter", "x", "x", { typ: "kenntnisnahme", hinweisId: "gibtsnicht", weg: "app" })).toMatchObject({ status: 404 });
+  });
+  it("Verfall ist fest abgeschaltet — auch für die Leitung", () => {
+    expect(VERFALL_FESTSTELLUNG_AN).toBe(false);
+    const r = ereignis(betrieb(), "leitung", "l1", "x", { typ: "verfall", jahr: 2027, art: "mindest", fristEnde: "2027-12-31", tage: 1, begruendung: "x" });
+    expect(r).toMatchObject({ status: 409 });
+    expect(r.grund).toMatch(/nicht freigegeben/);
+  });
+  it("doppelte Übernahme abgewiesen; Storno nur für stornierbare und nur einmal", () => {
+    const u = { typ: "uebernahme", jahr: 2026, art: "mindest", tage: 3, grund: "Altsystem" };
+    const a = ereignis(betrieb(), "leitung", "l1", "x", u);
+    expect(ereignis(a.mandant, "leitung", "l1", "x", u)).toMatchObject({ status: 409 });
+    const s = ereignis(a.mandant, "leitung", "l1", "x", { typ: "storno", bezug: a.ereignisse[0].id, grund: "falsch" });
+    expect(s.mandant.urlaubskonten.x.ereignisse).toHaveLength(2);   // nichts gelöscht
+    expect(ereignis(s.mandant, "leitung", "l1", "x", { typ: "storno", bezug: a.ereignisse[0].id, grund: "nochmal" })).toMatchObject({ status: 409 });
+    const h = ereignis(s.mandant, "leitung", "l1", "x", hinweis);
+    expect(ereignis(h.mandant, "leitung", "l1", "x", { typ: "storno", bezug: h.ereignisse[0].id, grund: "x" })).toMatchObject({ status: 422 });
+  });
+  it("Einstellung nur die Leitung; erstes Fristenjahr fest, sobald Einträge bestehen", () => {
+    expect(aktion(betrieb(), "planer", "pl", { aktion: "einstellung", einstellung: { ab: 2027 } })).toMatchObject({ status: 403 });
+    const a = ereignis(betrieb(), "leitung", "l1", "x", hinweis);
+    expect(aktion(a.mandant, "leitung", "l1", { aktion: "einstellung", einstellung: { ab: 2028 } })).toMatchObject({ status: 409 });
+    const b = aktion(a.mandant, "leitung", "l1", { aktion: "einstellung", einstellung: { ab: 2027, tilgung: "gesetzlichZuerst" } });
+    expect(b.mandant.einstellungen.urlaubsfristen).toMatchObject({ ab: 2027, tilgung: "gesetzlichZuerst" });
+    expect(b.mandant.einstellungen.urlaubsfristen.verlauf).toHaveLength(1);
+  });
+  it("Jahreswechsel hält den Stand einmal je Jahr fest (keine doppelte Gutschrift)", () => {
+    const a = aktion(betrieb(), "planer", "pl", { aktion: "jahreswechsel" });
+    expect(a.ereignisse.length).toBe(5);
+    expect(a.ereignisse[0]).toMatchObject({ typ: "jahresstand", jahr: 2027, rest: 30 });
+    expect(aktion(a.mandant, "planer", "pl", { aktion: "jahreswechsel" }).ereignisse).toEqual([]);
+    expect(aktion(betrieb(), "mitarbeiter", "x", { aktion: "jahreswechsel" })).toMatchObject({ status: 403 });
+  });
+});
+
+describe("Sicht und allgemeines Speichern", () => {
+  const mitKonto = () => {
+    let m = betrieb();
+    m = ereignis(m, "leitung", "l1", "x", hinweis).mandant;
+    m = ereignis(m, "leitung", "l1", "x", { typ: "arbeitsunfaehigkeit", vonTag: "2027-03-01", bisTag: "2027-03-02", nachweis: true, langandauernd: false }).mandant;
+    m = ereignis(m, "leitung", "l1", "ma", hinweis).mandant;
+    return { version: 9, stand: 1, session: null, mandanten: [m] };
+  };
+  const sitz = (rolle, p) => ({ rolle, person: p, betrieb: 0 });
+  const konten = (b) => b.mandanten[0].urlaubskonten;
+  it("Leitung alles, Planung ohne Arbeitsunfähigkeit, Beschäftigte nur das eigene, Betriebsrat nichts", () => {
+    expect(konten(bestandFuerRolle(mitKonto(), sitz("leitung", "l1"))).x.ereignisse.map((e) => e.typ)).toEqual(["hinweis", "arbeitsunfaehigkeit"]);
+    expect(konten(bestandFuerRolle(mitKonto(), sitz("planer", "pl"))).x.ereignisse.map((e) => e.typ)).toEqual(["hinweis"]);
+    expect(Object.keys(konten(bestandFuerRolle(mitKonto(), sitz("mitarbeiter", "x"))))).toEqual(["x"]);
+    expect(konten(bestandFuerRolle(mitKonto(), sitz("mitarbeiter", "r9")) || {})).toEqual({});
+    expect(konten(bestandFuerRolle(mitKonto(), sitz("betriebsrat", "r1")))).toBeUndefined();
+  });
+  it("das allgemeine Speichern ändert weder Konten noch Fristeinstellung", () => {
+    for (const s of [sitz("leitung", "l1"), sitz("planer", "pl")]) {
+      const geschickt = bestandFuerRolle(mitKonto(), s);
+      geschickt.mandanten[0].urlaubskonten = { x: { ereignisse: [] } };
+      geschickt.mandanten[0].einstellungen = { ...geschickt.mandanten[0].einstellungen, urlaubsfristen: { ab: 2030 } };
+      const aus = zusammenfuehren(mitKonto(), geschickt, s);
+      expect(aus.verweigert).toBeUndefined();
+      expect(aus.mandanten[0].urlaubskonten.x.ereignisse).toHaveLength(2);
+      expect(aus.mandanten[0].einstellungen.urlaubsfristen).toEqual({ ab: 2027 });
+    }
+    expect(urlaubskontenAusGespeichert(null, { urlaubskonten: {}, einstellungen: { urlaubsfristen: { ab: 2027 }, a: 1 } })).toEqual({ einstellungen: { a: 1 } });
+  });
+});
+
+describe("Urlaubskonto mit Fristen (Adapter)", () => {
+  it("Übertrag abgeleitet statt Urlaubsübertrag je Jahr; vor dem Fristenjahr wie bisher", () => {
+    const m = betrieb();
+    const p = m.personen.find((q) => q.id === "x");
+    p.urlaubsuebertrag = 3;
+    const k26 = urlaubskonto(m, p, 2026), k27 = urlaubskonto(m, p, 2027), k28 = urlaubskonto(m, p, 2028);
+    expect(k26.anspruch).toBe(33);
+    expect(k27).toMatchObject({ anspruch: 33, uebertrag: 3, rest: 33 });
+    expect(k28).toMatchObject({ anspruch: 63, uebertrag: 33, rest: 63 });
+  });
+});
+
+/* ------------------------------ echter Serverweg ------------------------------ */
+const WIRT = "127.0.0.1:3000";
+let wurzel, laden, daten, B, sitzungAnlegen;
+describe("POST /api/urlaubskonto", { timeout: 120000 }, () => {
+  beforeAll(async () => {
+    wurzel = await mkdtemp(path.join(tmpdir(), "centric-urlaubskonto-"));
+    process.env.CENTRIC_DATEN = wurzel;
+    process.env.CENTRIC_ABLAGE = "dateien";
+    process.env.CENTRIC_PFEFFER = "pfeffer-nur-zum-pruefen-0123456789";
+    const { getStore } = await import("../server/lib/ablage.mjs");
+    laden = () => getStore({ name: "centric", consistency: "strong" });
+    const schutz = await import("../server/lib/schutz.mjs");
+    for (const art of Object.keys(schutz.GRENZEN)) schutz.GRENZEN[art] = { ...schutz.GRENZEN[art], versuche: 100000 };
+    daten = (await import("../server/funktionen/daten.mjs")).default;
+    B = await import("../server/lib/bestand.mjs");
+    ({ sitzungAnlegen } = await import("../server/lib/sitzungen.mjs"));
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(JETZT);
+  }, 120000);
+  afterAll(async () => {
+    vi.useRealTimers();
+    if (wurzel) await rm(wurzel, { recursive: true, force: true });
+  });
+  let nr = 0;
+  const anfrage = async (rumpf, token) => {
+    nr += 1;
+    const a = await daten(new Request(`http://${WIRT}/api/urlaubskonto`, { method: "POST", headers: { host: WIRT, origin: `http://${WIRT}`,
+      "x-forwarded-for": `10.31.0.${nr % 250}`, "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify(rumpf) }), {});
+    return { status: a.status, ...(await a.json().catch(() => ({}))) };
+  };
+  const token = async (id, rolle, raum) => (await sitzungAnlegen({ bestand: raum, name: `V${id}`, rolle, person: id, betrieb: 0, mandantId: "m1", einheit: null }, 3600000)).token;
+  it("Leitung schreibt, Planung darf keine Korrektur, Beschäftigte bestätigen den eigenen Hinweis", async () => {
+    const raum = "urlaubskonto-1";
+    await B.bestandSchreiben(laden(), raum, { version: 9, mandanten: [betrieb()] }, { durch: "Pruefung" });
+    const tl = await token("l1", "leitung", raum), tp = await token("pl", "planer", raum), tx = await token("x", "mitarbeiter", raum);
+    const k = { aktion: "ereignis", personId: "x", ereignis: { typ: "korrektur", jahr: 2027, art: "mindest", tage: 1, grund: "Test" } };
+    expect((await anfrage(k, tp)).status).toBe(403);
+    expect((await anfrage(k, tl)).status).toBe(200);
+    const h = await anfrage({ aktion: "ereignis", personId: "x", ereignis: hinweis }, tp);
+    expect(h.status).toBe(200);
+    expect((await anfrage({ aktion: "ereignis", personId: "x", ereignis: { typ: "kenntnisnahme", hinweisId: h.ereignisse[0].id, weg: "app" } }, tx)).status).toBe(200);
+    expect((await anfrage({ aktion: "ereignis", personId: "x", ereignis: { typ: "verfall", jahr: 2027, art: "mindest", fristEnde: "2027-12-31", tage: 1, begruendung: "x" } }, tl)).status).toBe(409);
+    expect((await anfrage({ aktion: "unbekannt" }, tl)).status).toBe(400);
+    const m = (await B.bestandLesen(laden(), raum)).bestand.mandanten[0];
+    expect(m.urlaubskonten.x.ereignisse.map((e) => e.typ)).toEqual(["korrektur", "hinweis", "kenntnisnahme"]);
+  });
+});
