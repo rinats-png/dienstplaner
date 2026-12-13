@@ -792,7 +792,7 @@ async function behandeln(req, context, ctx) {
         return antwort({ fehler: "Nur für den Betreiber." }, 403);
       }
       const kU = kennung(req, sB);
-      const bU = await bremse("zugaenge", kU);
+      const bU = await bremse("zugaenge-lesen", kU);
       if (!bU.frei) { await protokoll("zugaenge", kU, "gebremst", bU.grund);
         return zuVielAntwort(bU.wartet); }
       const raum = url.searchParams.get("bestand") || sB.bestand;

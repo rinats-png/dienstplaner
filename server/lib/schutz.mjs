@@ -373,6 +373,9 @@ export const GRENZEN = {
   demo:      { versuche: 20,  fenster: 300,  sperre: 300,  failClosed: true },
   einrichten: { versuche: 5,   fenster: 600,  sperre: 1800, steigend: true, max: 86400, failClosed: true },
   zugaenge:   { ...ZUGAENGE_ZAHLEN },
+  /* Bloßes Ansehen der Zugänge eines Raums (/api/zugaenge-uebersicht) zählt nicht in `zugaenge`: Dort bleiben nur
+     ausstellende, zurückziehende und löschende Vorgänge. Die Übersicht liefert keine Codes und keine Prüfsummen. */
+  "zugaenge-lesen": { versuche: 60, fenster: 600, sperre: 600, steigend: true, max: 86400, failClosed: true },
   /* R-A2-1 (docs/acc45/SICHERHEITSBEWERTUNG-ABN-A2-S2.md §3.5): Einladen und Zurückziehen durch die Leitung zählen
      nicht mehr in `zugaenge` und damit nicht mehr in dessen installationsweiter Gesamtgrenze (WEITERE.zugaenge), die
      jetzt nur noch die Betreiberwege speisen. Dieselben Zahlen wie `zugaenge` — keine neue Grenze, nur getrennte Zähler:
@@ -598,6 +601,7 @@ export const WEITERE = {
   einrichten: { gesamt: { versuche: 20, fenster: 600 } },
   /* Seit R-A2-1 nur noch Betreiberwege (/api/zugaenge, Raumweg, Übersicht, Zurückziehen durch den Betreiber). */
   zugaenge: { gesamt: { versuche: 40, fenster: 600 } },
+  "zugaenge-lesen": { gesamt: { versuche: 200, fenster: 600 } },
   /* R-A2-1: installationsweite Rategrenze für Nachweise beim Ausstellen einer Einladung — derselbe Wert wie bisher
      (40 je 10 Minuten), aber ein eigener Zähler: Fehlversuche füllen ihn, gelungene Nachweise nehmen ihren Vermerk
      zurück, Aufrufe ohne Nachweis zählen nicht. Restrisiko (Fehlversuche aus ≥ 4 Räumen): Bewertung §3.5. */
