@@ -3010,6 +3010,11 @@ export const vertragLesenEinzeln = (raum, mandantId) => dunkelLesen(`/api/vertra
 export async function vertragAendern(rumpf) {
   return lohnfreigabeAntwort(await fetch("/api/vertrag-aendern", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) }));
 }
+/* Nr. 75: Vertragsunterlagen der Leitung; aus: null. */
+export const vertragsunterlagenLesen = () => dunkelLesen("/api/vertragsunterlagen");
+export async function vertragsunterlagenSenden(rumpf) {
+  return lohnfreigabeAntwort(await fetch("/api/vertragsunterlagen", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) }));
+}
 export const regelregisterLesen = () => dunkelLesen("/api/regelregister");
 export async function regelregisterAendern(rumpf) {
   return lohnfreigabeAntwort(await fetch("/api/regelregister-aendern", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) }));

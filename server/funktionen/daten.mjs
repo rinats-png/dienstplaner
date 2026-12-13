@@ -66,6 +66,10 @@ import { antragPruefen, auswirkungsvorschau, aenderungAnwenden, registerAnsicht,
 import { registerLesen, registerSchreiben } from "../lib/regelregister-ablage.mjs";
 import { vertragAnlegen, statusWechseln, folge as vertragFolge } from "../lib/vertragsstatus.mjs";
 import { vertragSchluessel, vertragLesen, vertragSchreiben, vertraegeAuflisten } from "../lib/vertragsstatus-ablage.mjs";
+import { laufzeitAm, kuendigungZum, LAUFZEIT_HINWEIS } from "../lib/vertragslaufzeit.mjs";
+import { vertragsendeFristen } from "../lib/vertragsfristen.mjs";
+import { zahlungsTermine } from "../lib/zahlungsverzug.mjs";
+import { ANNAHME_HINWEIS, freigegebeneUnterlagen, annehmen, kuendigen, annahmeLesen, annahmeSchreiben } from "../lib/vertragsannahme.mjs";
 import { LOESCHREGELN, gesperrteArten } from "../lib/loeschregeln.mjs";
 import { planNachtragPruefen, nachtragFormFehler, nachtragsfeldSetzen, NACHTRAG_FELD } from "../lib/plan-nachtrag.mjs";
 import { nachtraegeKuerzen, anonymeKennungen } from "../lib/plan-nachtrag-daten.mjs";
@@ -5324,6 +5328,59 @@ async function behandeln(req, context, ctx) {
        lf-…) den Namen der Zielperson und ihre selbst bestätigten Kontakte (lib/lohnfreigabe-eigenkontakt.mjs) — nur hier,
        nicht in Lage oder Spur. Ohne Eigenkontakt: leere Liste und die Meldung, dass die Person zuerst einen eigenen
        bestätigten Kontakt hinterlegen muss (die Freigabe ist dann gesperrt). Nur lesend. */
+    /* ------ Nr. 75: Vertragsannahme und Kündigungserklärung der Leitung (lib/vertragsannahme.mjs), dunkel ------
+       Nur mit CENTRIC_VERTRAGSDATEN UND einer im Code freigegebenen Fassung (sonst 404). Nur die Leitung persönlich mit zweitem Faktor, nur für den eigenen Betrieb;
+       jedes Schreiben frisch angemeldet. Kein Statuswechsel, kein Versand, keine Sperre. Die Spur nennt weder Betrieb noch Person. */
+    if (pfad === "vertragsunterlagen" && (req.method === "GET" || req.method === "POST")) {
+      if (!vertragsdatenAn() || !freigegebeneUnterlagen()) return antwort({ fehler: "Nicht gefunden." }, 404);
+      const kU = kennung(req, s);
+      if (s.rolle !== "leitung" || !darf(s.rolle, "org.edit") || s.person === null || s.person === undefined || s.demo === true || s.platzhalter === true
+        || s.nurSicherung || s0.zweifaktor !== true) {
+        await protokoll("schreiben", kU, "abgewiesen", `Vertragsunterlagen · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Die Vertragsunterlagen bearbeitet nur die Leitung persönlich (mit zweitem Faktor).", text: absageText(s.rolle) }, 403);
+      }
+      const schreibtU = req.method === "POST";
+      if (schreibtU && !frisch(s)) return neuAnmelden();
+      const bU = await bremse(schreibtU ? "schreiben" : "bestandlesen", kU);
+      if (!bU.frei) return zuVielAntwort(bU.wartet);
+      const gU = await bestandLesenStreng(store, s.bestand).catch(() => null);
+      const mU = gU && gU.bestand ? eigenerMandant(gU.bestand, s) : null;
+      if (!mU) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+      const betriebU = String(mU.id);
+      const unversehrtU = () => antwort({ fehler: "Die gespeicherten Vertragsunterlagen sind nicht lesbar. Nichts geändert.", code: "VERTRAG_UNGUELTIG" }, 503);
+      const ansichtU = (kette) => ({ freigegeben: freigegebeneUnterlagen(), historie: kette, hinweis: ANNAHME_HINWEIS });
+      if (!schreibtU) {
+        const lU = await annahmeLesen(store, s.bestand, betriebU);
+        return lU.ok ? antwort(ansichtU(lU.kette)) : unversehrtU();
+      }
+      const { aktion: aktionU, fassung: fassungU, dokumente: dokumenteU, vertretungsberechtigt: vertretungU, ...restU } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      if ((aktionU !== "annehmen" && aktionU !== "kuendigen") || Object.keys(restU).length)
+        return antwort({ fehler: "Angaben: aktion (annehmen oder kuendigen), vertretungsberechtigt, beim Annehmen fassung und dokumente." }, 400);
+      return await unterRaumsperre("betreiber:vertrag", async () => {
+        const lU = await annahmeLesen(store, s.bestand, betriebU);
+        if (!lU.ok) return unversehrtU();
+        const amU = new Date().toISOString();
+        let rU;
+        if (aktionU === "annehmen") rU = annehmen(lU.kette, { person: String(s.person), am: amU, fassung: fassungU, dokumente: dokumenteU, vertretungsberechtigt: vertretungU });
+        else {
+          const vU = await vertragLesen(store, s.bestand, betriebU);
+          if (!vU.ok) return unversehrtU();
+          const jahrU = mU.preisgestaltung && mU.preisgestaltung.jahresvorauszahlung ? mU.preisgestaltung.jahresvorauszahlung.ab : null;
+          rU = kuendigen(lU.kette, { person: String(s.person), am: amU, heute: heuteBerlin(), vertrag: vU.vertrag, jahresAb: jahrU || null, vertretungsberechtigt: vertretungU });
+        }
+        if (rU.ok !== true) {
+          await protokoll("schreiben", kU, "abgewiesen", `Vertragsunterlagen ${aktionU}: ${rU.code}`, wer);
+          return antwort({ fehler: rU.grund, code: rU.code }, rU.status);
+        }
+        try { await annahmeSchreiben(store, s.bestand, betriebU, rU.kette); } catch {
+          await protokoll("schreiben", kU, "fehler", `Vertragsunterlagen ${aktionU}: nicht schreibbar`, wer);
+          return antwort({ fehler: "Das ließ sich nicht speichern. Nichts geändert." }, 503);
+        }
+        await protokoll("schreiben", kU, "erfolg", `Vertragsunterlagen ${aktionU}`, wer);
+        return antwort({ ok: true, ...ansichtU(rU.kette) });
+      });
+    }
+
     /* ------ W215 (N-07 c): Vertragsdaten je Kundenbetrieb in der Betreiberkonsole (lib/vertragsstatus.mjs) ------
        Nur mit CENTRIC_VERTRAGSDATEN (sonst 404). Nur der Betreiber mit zweitem Faktor, frisch angemeldet. Betreiberablage, nicht im
        Betriebsbestand. Lesen ohne Code; jedes Schreiben (anlegen, wechseln) erst nach den Angaben mit einem frischen Code derselben
@@ -5355,7 +5412,22 @@ async function behandeln(req, context, ctx) {
           return antwort({ fehler: "Der Vertragsdatensatz ist nicht unversehrt.", code: "VERTRAG_UNGUELTIG" }, 503);
         }
         if (eV.vertrag === null) return antwort({ fehler: "Kein Vertragsdatensatz.", code: "KEIN_VERTRAG" }, 404);
-        return antwort({ vertrag: eV.vertrag, folge: vertragFolge(eV.vertrag) });
+        /* Nr. 65/66: nur Anzeige. Die Jahresvorauszahlung steht in der Preisgestaltung des Betriebs; ist er nicht lesbar, wird nichts gerechnet. */
+        let laufzeit = null;
+        const gL = await bestandLesenStreng(store, raumV).catch(() => null);
+        /* Nr. 63: Stufen zu den Rechnungen dieses Betriebs — nur Anzeige, ohne Beträge. */
+        const zahlung = zahlungsTermine(gL && gL.bestand ? gL.bestand.rechnungen : null, mandantV, heuteV);
+        if (eV.vertrag.vertragsbeginn && eV.vertrag.status === "aktiv") {
+          const mL = gL && gL.bestand && Array.isArray(gL.bestand.mandanten) ? gL.bestand.mandanten.find((x) => x && String(x.id) === mandantV) : null;
+          if (mL) {
+            const angabenL = { vertragsbeginn: eV.vertrag.vertragsbeginn, jahresAb: (mL.preisgestaltung && mL.preisgestaltung.jahresvorauszahlung && mL.preisgestaltung.jahresvorauszahlung.ab) || null };
+            laufzeit = { abschnitt: laufzeitAm(angabenL, heuteV), kuendigung: kuendigungZum(angabenL, heuteV), hinweis: LAUFZEIT_HINWEIS };
+          }
+        }
+        /* Nr. 75: Zustimmungen und Kündigungserklärungen der Leitung, ohne Personenkennung; null = nicht lesbar. */
+        const aV = await annahmeLesen(store, raumV, mandantV);
+        const erklaerungen = aV.ok ? aV.kette.map((e) => ({ nr: e.nr, art: e.art, am: e.am, fassung: e.fassung, wirksamZum: e.wirksamZum })) : null;
+        return antwort({ vertrag: eV.vertrag, folge: vertragFolge(eV.vertrag), erklaerungen, laufzeit, zahlung, fristen: vertragsendeFristen(eV.vertrag.vertragsendeAm, heuteV) });
       }
       const { aktion: aktionV, raum: raumV, mandantId: mandantV, zweifaktor: codeV, ...restV } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
       const ERLAUBT_V = ["nach", "am", "vertragsbeginn", "vertragsendeAm", "vermerk", "kaufmaennischeRef"];

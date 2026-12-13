@@ -187,7 +187,14 @@ describe("W210 Vertragsmodell: Unversehrtheit und Trennung", () => {
     expect(block).toContain('pfad === "vertraege"');
     expect(block).toContain('pfad === "vertrag-aendern"');
     expect(block).not.toMatch(/loeschlauf|datenschutz|auskunft|vollausgabe|raeumen\(|bestandSchreiben\(/i);
-    const rest = (q.slice(0, a) + q.slice(b)).split("\n").filter((z) => !(/^import /.test(z) && /vertragsstatus/.test(z))).join("\n");
+    /* Nr. 75 (13.12.2026): Der Kündigungsweg der Leitung direkt davor LIEST den Vertragsstand des eigenen Betriebs, genau einmal, und schreibt ihn nie. */
+    const n = q.indexOf("/* ------ Nr. 75:");
+    expect(n).toBeGreaterThan(0);
+    expect(n).toBeLessThan(a);
+    const annahme = q.slice(n, a);
+    expect(annahme.match(/vertragLesen\(store, s\.bestand, betriebU\)/g)).toHaveLength(1);
+    expect(annahme).not.toMatch(/vertragsstatus|vertragSchreiben|vertragAnlegen|statusWechseln|vertraegeAuflisten|bestandSchreiben\(/);
+    const rest = (q.slice(0, n) + q.slice(b)).split("\n").filter((z) => !(/^import /.test(z) && /vertragsstatus/.test(z))).join("\n");
     expect(rest).not.toMatch(/vertragsstatus|vertragLesen|vertragSchreiben|vertragAnlegen|statusWechseln|vertragFolge|vertraegeAuflisten/);
   });
 });

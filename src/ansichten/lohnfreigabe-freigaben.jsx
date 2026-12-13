@@ -22,6 +22,7 @@ import * as SP from "../speicher.js";
 import { Card, CardHead, Btn, Pill, Field, Inp, Sel, Leer } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { CODEFELD } from "../lib/eingabefelder.js";
+import { lade } from "../lib/download.js";
 
 const SPERRE = { leitung: "gesperrt: Adresse der Leitung", vertrag: "gesperrt: Vertragsadresse", jung: "gesperrt: jünger als 30 Tage" };
 const kurz = (k) => `${String(k).slice(0, 9)}…`;
@@ -179,6 +180,97 @@ function useMitCode() {
   return { fehler, setFehler, hinweis, setHinweis, laeuft, mitCode, codeFeld };
 }
 
+/** Nr. 65/66: laufender Abschnitt und frühestes Ende bei Kündigung heute (nur Anzeige, ohne Beträge). */
+function Laufzeit({ l }) {
+  if (!l || !l.abschnitt) return null;
+  return (
+    <div data-laufzeit="" style={{ fontSize: 13.5, lineHeight: 1.55, display: "grid", gap: 4 }}>
+      <div>Laufzeit: {l.abschnitt.art === "jahr" ? "Jahr im Voraus" : "monatlich"}, {l.abschnitt.von} bis {l.abschnitt.bis}
+        {l.abschnitt.jahresbindungAbgelaufen ? " (Vorausjahr abgelaufen, keine neue Jahresbindung)" : ""}</div>
+      <div>{l.kuendigung.ok ? `Kündigung heute: frühestens zum ${l.kuendigung.wirksamZum}.` : l.kuendigung.grund}</div>
+      <div style={{ color: C.dim }}>{l.hinweis}</div>
+    </div>);
+}
+
+/** Nr. 70: Termine nach dem Vertragsende (nur Anzeige). */
+function Fristen({ f }) {
+  if (!f) return null;
+  return (
+    <div data-fristen="" style={{ fontSize: 13.5, lineHeight: 1.55, display: "grid", gap: 4 }}>
+      <div>Nach Vertragsende (Tag 0 = Vertragsende)</div>
+      <ul aria-label="Termine nach Vertragsende" style={{ margin: 0, paddingLeft: 20 }}>
+        {f.termine.map((t) => <li key={t.tag}>Tag {t.tag}, {t.datum}: {t.text}{t.erreicht ? " (Termin erreicht)" : ""}</li>)}
+      </ul>
+      <div style={{ color: C.dim }}>{f.hinweis}</div>
+    </div>);
+}
+
+/** Nr. 63: Stufen je Rechnung (nur Anzeige, ohne Beträge). */
+function Zahlung({ z }) {
+  if (!z) return null;
+  return (
+    <div data-zahlung="" style={{ fontSize: 13.5, lineHeight: 1.55, display: "grid", gap: 4 }}>
+      <div>Zahlungstermine (Tag 0 = Fälligkeit)</div>
+      {z.rechnungen.map((r) => (
+        <ul key={r.nummer} aria-label={`Termine zur Rechnung ${r.nummer}`} style={{ margin: 0, paddingLeft: 20 }}>
+          {r.termine.map((t) => <li key={t.tag}>{r.nummer}, Tag {t.tag}, {t.datum}: {t.text}{t.erreicht ? " (Termin erreicht)" : ""}</li>)}
+        </ul>))}
+      <div style={{ color: C.dim }}>{z.hinweis}</div>
+    </div>);
+}
+
+/* ---- Nr. 75: Vertragsunterlagen (Leitung) ---- */
+const erklaerungText = (e) => (e.art === "kuendigung"
+  ? `${e.am.slice(0, 10)}: Kündigung erklärt${e.wirksamZum ? `, rechnerisch zum ${e.wirksamZum}` : ", Ende noch offen"}`
+  : `${e.am.slice(0, 10)}: Zustimmung zu AGB und AVV, Fassung ${e.fassung}`);
+
+function Erklaerungen({ liste }) {
+  if (!Array.isArray(liste) || !liste.length) return null;
+  return (
+    <ul aria-label="Erklärungen der Leitung" style={{ margin: 0, paddingLeft: 20, fontSize: 13.5, lineHeight: 1.55 }}>
+      {liste.map((e) => <li key={e.nr}>{erklaerungText(e)}</li>)}
+    </ul>);
+}
+
+/** Aus oder nicht für diese Sitzung: keine Karte. @param {{ vorgabe?: any }} p Vorgabe nur für die Prüfung */
+export function VertragsunterlagenKarte({ vorgabe } = {}) {
+  const [daten, setDaten] = useState(vorgabe || null);
+  const [erklaert, setErklaert] = useState(false);
+  const [fehler, setFehler] = useState(null);
+  const [laeuft, setLaeuft] = useState(false);
+  useEffect(() => {
+    if (!vorgabe) SP.vertragsunterlagenLesen().then(setDaten).catch(() => {});
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!daten || !daten.freigegeben) return null;
+  const frei = daten.freigegeben;
+  const historie = Array.isArray(daten.historie) ? daten.historie : [];
+  const senden = async (rumpf) => {
+    setFehler(null); setLaeuft(true);
+    try { setDaten(await SP.vertragsunterlagenSenden({ ...rumpf, vertretungsberechtigt: erklaert })); setErklaert(false); }
+    catch (e) { setFehler(e.message); }
+    finally { setLaeuft(false); }
+  };
+  return (
+    <Card data-vertragsunterlagen="">
+      <CardHead>Vertragsunterlagen</CardHead>
+      <div style={{ padding: "0 var(--pad-x) 18px", display: "grid", gap: 12, fontSize: 13.5, lineHeight: 1.55 }}>
+        <div style={{ color: C.dim }}>{daten.hinweis}</div>
+        <ul aria-label="Freigegebene Unterlagen" style={{ margin: 0, paddingLeft: 20, overflowWrap: "anywhere" }}>
+          {frei.dokumente.map((d) => <li key={d.id}>{d.id.toUpperCase()}, Fassung {frei.fassung}, Prüfwert {d.sha256}</li>)}</ul>
+        <Erklaerungen liste={historie} />
+        <Fehler text={fehler} />
+        <label style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+          <input type="checkbox" checked={erklaert} onChange={(e) => setErklaert(e.target.checked)} />
+          <span>Ich erkläre, dass ich den Betrieb vertreten darf (Entwurf, rechtlich ungeprüft).</span></label>
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, flexWrap: "wrap" }}>
+          {historie.length > 0 && <Btn kind="quiet" onClick={() => lade("vertragsnachweis.json", JSON.stringify({ historie }, null, 2), "application/json")}>Nachweis herunterladen</Btn>}
+          <Btn kind="primary" disabled={laeuft || !erklaert} onClick={() => senden({ aktion: "annehmen", fassung: frei.fassung, dokumente: frei.dokumente })}>AGB und AVV zustimmen</Btn>
+          <Btn disabled={laeuft || !erklaert} onClick={() => senden({ aktion: "kuendigen" })}>Vertrag kündigen</Btn>
+        </div>
+      </div>
+    </Card>);
+}
+
 /** @param {{ vorgabe?: any, detailVorgabe?: any, fehlerVorgabe?: string }} p Vorgaben nur für die Prüfung (serverseitiges Rendern) */
 export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {}) {
   const [daten, setDaten] = useState(vorgabe === undefined ? undefined : vorgabe);
@@ -196,7 +288,7 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
   const fehler = m.fehler || fehlerVorgabe || null;
   const oeffnen = async (v) => {
     m.setFehler(null);
-    try { const d = await SP.vertragLesenEinzeln(v.raum, v.mandantId); setDetail(d && d.vertrag); setWechsel({ nach: "", am: heute(), beginn: "", ende: "", vermerk: "" }); }
+    try { const d = await SP.vertragLesenEinzeln(v.raum, v.mandantId); setDetail(d && { ...d.vertrag, laufzeit: d.laufzeit, erklaerungen: d.erklaerungen, zahlung: d.zahlung, fristen: d.fristen }); setWechsel({ nach: "", am: heute(), beginn: "", ende: "", vermerk: "" }); }
     catch (e) { m.setFehler(e.message); }
   };
   const anlegen = () => m.mitCode(async (c) => {
@@ -239,6 +331,10 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
               {detail.historie.map((e) => (
                 <li key={e.nr}>{e.am}: {e.von ? `${STATUS_TEXT[e.von]} → ` : ""}{STATUS_TEXT[e.nach]} ({e.durch}){e.vermerk ? ` — ${e.vermerk}` : ""}</li>))}
             </ol>
+            <Laufzeit l={detail.laufzeit} />
+            <Zahlung z={detail.zahlung} />
+            <Erklaerungen liste={detail.erklaerungen} />
+            <Fristen f={detail.fristen} />
             {moeglich.length === 0 ? <div style={{ fontSize: 13.5, color: C.dim }}>Abgeschlossen; kein weiterer Übergang.</div> : (
               <div style={{ display: "grid", gap: 10 }}>
                 <Field label="Nächster Status"><Sel value={wechsel.nach} onChange={(e) => setWechsel({ ...wechsel, nach: e.target.value })}>
