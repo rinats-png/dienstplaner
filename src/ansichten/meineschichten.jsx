@@ -26,6 +26,7 @@ import { KrankmeldungenOffen } from "./krankmeldungen-offen.jsx";
 import { festEingeplant, FEST_EINGEPLANT_TEXT } from "./anheftungen.jsx"; import { standHinweis } from "../lib/entwurfsansicht.js";
 import { dienstartAnzeige } from "../lib/dienstart-archiv.js";
 import { EigenerBereich } from "../module/eigener-bereich.js";
+import { EigenerUrlaub } from "./urlaubsfristen.jsx";
 
 /* ==========================================================================
    MEINE SCHICHTEN — die Sicht der Mitarbeiterrolle
@@ -182,6 +183,8 @@ export function MeineSchichten({ sitz, akt, ym }) {
               {a.status === "offen" && <Btn size="sm" kind="quiet" onClick={() => akt.zieheAntragZurueck(a.id)}>Zurückziehen</Btn>}
             </div>))}</div>
         </Card>)}
+
+      {akt && <EigenerUrlaub sitz={sitz} akt={akt} />}
 
       <EigenerBereich m={m} ich={ich} />
 

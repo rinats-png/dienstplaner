@@ -10,9 +10,10 @@ import { darf } from "../../lib/berechtigung.js";
 import { exportWarnung } from "../../istdaten.js";
 import { ZUSCHLAGSBASIS_HINWEIS } from "../../../server/lib/monatsabschluss.mjs";
 import { folgeDienst } from "../../komponenten/uebersichten-daten.js";
+import * as SP from "../../speicher.js";
 
 export function aktionenStammdaten(k) {
-  const { mUpd, melde, setAusgabe, setImp, sitz } = k;
+  const { mUpd, melde, serverstandNachladen, setAusgabe, setImp, sitz } = k;
   return {
       /* --- Beschäftigungsform, Standorte, Import, Dienstbuch --- */
       setzePerson: (pid, k, v) => mUpd((m) => ({ ...m, personen: m.personen.map((p) => p.id === pid ? { ...p, [k]: v } : p) }), null),
@@ -55,6 +56,15 @@ export function aktionenStammdaten(k) {
       setzeResturlaubModus: (modus) => mUpd((m) => ({ ...m,
         einstellungen: { ...(m.einstellungen || {}), resturlaubHinweise: modus } }),
         `Resturlaub-Hinweise: ${modus === "aus" ? "ausgeschaltet" : modus === "automatisch" ? "automatisch" : "nach Bestätigung"}`),
+      /* Urlaubskonto und Fristen: eigener Serverweg, danach den gespeicherten Stand nachladen. */
+      urlaubskonto: async (aktion, angaben) => {
+        /* Erst das eigene Speichern abschließen: sonst liefe es danach mit dem alten ETag in einen Konflikt. */
+        await SP.schreibenAbschliessen();
+        if (SP.schreibenAusstehend()) return { fehler: "Es sind noch nicht alle Änderungen gespeichert. Bitte kurz warten und erneut versuchen." };
+        try { await SP.urlaubskontoSenden(aktion, angaben); }
+        catch (e) { return { fehler: e.message }; }
+        return { ok: true, neu: await serverstandNachladen(null) };
+      },
       /* Offline-Stempel vertrauen (WP-07): nur org.edit; wann und von wem, setzt der Server. */
       setzeOfflineVertrauen: (an) => mUpd((m) => ({ ...m,
         einstellungen: { ...(m.einstellungen || {}), offlineStempelVertrauen: !!an } }),

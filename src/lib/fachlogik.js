@@ -800,6 +800,9 @@ function urlaubsverbrauch(m, p, jahr) {
   });
 }
 
+/** Neutraler Vermerk, wenn das Urlaubskonto für die Sitzung nicht rechenbar ist (Sicht der Planung, urlaubskonto.mjs). */
+export const URLAUB_BEI_LEITUNG = "Urlaubskonto liegt bei der Leitung";
+
 /**
  * Urlaubsfristen einer Person (urlaubsfristen.mjs) — null, wenn der Betrieb keine Fristen führt.
  * @param {any} m @param {any} p @param {string} stichtag @param {number} [bisJahr]
@@ -822,7 +825,7 @@ export function urlaubsfristen(m, p, stichtag, bisJahr) {
     }
     const konto = m[URLAUBSKONTEN_FELD] && m[URLAUBSKONTEN_FELD][p.id];
     /* Konto liegt bei der Leitung (Sicht der Planung, urlaubskonto.mjs): keine Zahlen, keine Fristen — nie falsche Werte. */
-    if (konto && konto.beiLeitung === true) return { beiLeitung: true };
+    if (konto && konto.beiLeitung === true) return { beiLeitung: true, vermerk: URLAUB_BEI_LEITUNG };
     return urlaubsfristenRechnen({ einstellung: e, stichtag, bisJahr: bis, ansprueche, verbrauch, krankImUrlaub, arbeitstage,
       altbestand: typeof p.urlaubsuebertrag === "number" ? p.urlaubsuebertrag : 0, eintritt: p.eintritt || null, austritt: p.austritt || null,
       ereignisse: konto && Array.isArray(konto.ereignisse) ? konto.ereignisse : [] });
@@ -838,7 +841,7 @@ export function urlaubskonto(m, p, jahr) {
        der bisherige Urlaubsübertrag zählt nur einmal als Anfangsbestand; Rest mit Korrekturen, § 9 und festgestelltem Verfall. */
     const ef = urlaubsfristenEinstellung(m);
     const uf = ef && jahr >= ef.ab ? urlaubsfristen(m, p, `${jahr}-01-01`, jahr) : null;
-    if (uf && uf.beiLeitung) return { anspruch: null, genommen, rest: null, zeilen, beiLeitung: true };
+    if (uf && uf.beiLeitung) return { anspruch: null, genommen, rest: null, zeilen, beiLeitung: true, vermerk: URLAUB_BEI_LEITUNG };
     const uj = uf && uf.jahre[jahr];
     const anspruch = basis === null ? null : uj ? basis + uj.uebertrag : basis + (p.urlaubsuebertrag || 0);
     /* Vorbelegung nach Arbeitstagen nur als Vorschlag — der gespeicherte Anspruch bleibt (Entscheidung Nr. 2). */

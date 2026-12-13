@@ -30,7 +30,7 @@ export const NEU_SEIT_BASIS_W107 = Object.freeze({
     "src/ansichten/planer-vorschlag.jsx": Object.freeze([]),
     "src/ansichten/schichtmodelle.jsx": Object.freeze([]),
   }),
-  Personal: Object.freeze({ "src/ansichten/arbeitszeitverteilung.jsx": Object.freeze([]), "src/ansichten/eigenzugang.jsx": Object.freeze([]), "src/ansichten/s34a.jsx": Object.freeze([]), "src/ansichten/urlaubsanspruch.jsx": Object.freeze([]), "src/ansichten/zugangsuebergang.jsx": Object.freeze([]) }),
+  Personal: Object.freeze({ "src/ansichten/arbeitszeitverteilung.jsx": Object.freeze([]), "src/ansichten/eigenzugang.jsx": Object.freeze([]), "src/ansichten/s34a.jsx": Object.freeze([]), "src/ansichten/urlaubsanspruch.jsx": Object.freeze([]), "src/ansichten/urlaubsfristen.jsx": Object.freeze([]), "src/ansichten/zugangsuebergang.jsx": Object.freeze([]) }),
   Import: Object.freeze({ "src/ansichten/import-schicht.jsx": Object.freeze([]) }),
   "Einstellungen/Verwaltung": Object.freeze({
     "src/ansichten/ki-steuerung.jsx": Object.freeze([]),
@@ -59,6 +59,7 @@ export const INLINE_STIL_W107 = Object.freeze({
   "src/ansichten/s34a.jsx": 19,   // § 34a GewO (12.12.2026): neue Karte „Bewachung“ unter Nachweise
   "src/ansichten/schichtmodelle.jsx": 36,
   "src/ansichten/urlaubsanspruch.jsx": 13,   // Urlaubsanspruch (12.12.2026), neue Karte der Personalakte (nur Leitung)
+  "src/ansichten/urlaubsfristen.jsx": 46,   // Resturlaub und Fristen (Betreiberauftrag 13.12.2026), Karten für Personal, Personalakte und Beschäftigte
   "src/ansichten/zugangsuebergang.jsx": 16,   // +1 (12.12.2026): Innenabstand der Texte in den Vertretungskarten
   "src/konto.jsx": 45,   // Nr. 47 (11.12.2026): −12, Schlüssel- und Codeanzeige des zweiten Faktors stehen im Baustein src/komponenten/faktor-assistent.jsx
 });

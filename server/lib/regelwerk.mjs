@@ -1062,8 +1062,8 @@ export function urlaubshinweisFaellig(offen, heuteDatum, letzterHinweis) {
     /* Übertragung bis zum 31. März nur bei dringenden betrieblichen oder
        persönlichen Gründen (§ 7 Abs. 3 Satz 2). */
     uebertragBis: `${jahr + 1}-03-31`,
-    text: `${offen} ${offen === 1 ? "Urlaubstag verfällt" : "Urlaubstage verfallen"} zum 31.12.${jahr}, `
-      + "wenn sie nicht genommen werden.",
+    text: `${offen} ${offen === 1 ? "Urlaubstag ist" : "Urlaubstage sind"} offen und ${offen === 1 ? "kann" : "können"} zum 31.12.${jahr} verfallen, `
+      + "wenn die Voraussetzungen erfüllt sind; Stand im Urlaubskonto.",
   };
 }
 

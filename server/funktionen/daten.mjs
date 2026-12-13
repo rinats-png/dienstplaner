@@ -4389,6 +4389,15 @@ async function behandeln(req, context, ctx) {
           return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Bitte noch einmal versuchen." }, 409);
         }
         await protokoll("schreiben", kU, "erfolg", `${spurU} (${r.ereignisse.length})`, wer);
+        if (r.zustellen) {
+          try {
+            const danach = await bestandLesen(store, s.bestand);
+            const mD = danach && danach.bestand ? eigenerMandant(danach.bestand, s) : null;
+            if (mD) await zustellen(store, { raum: s.bestand, bestand: danach.bestand, m: mD, ids: r.zustellen });
+          } catch (e) {
+            await protokoll("fehler", kU, "zustellung", String(e && e.message || e).slice(0, 200)).catch(() => {});
+          }
+        }
         return antwort({ ok: true, ereignisse: r.ereignisse.map((e) => ({ id: e.id, typ: e.typ, ...(e.personId !== undefined ? { personId: e.personId } : {}) })),
           etag: ergU.stand || null });
       });

@@ -1660,7 +1660,7 @@ export function betriebSichtVoll(m, sitzung) {
   const aus = nimm(m, VOLL_BETRIEB);
   if (Array.isArray(m.personen)) aus.personen = m.personen.map((p) => vollPersonSicht(p, sitzung.person, sitzung.rolle));
   if (aus.einstellungen) aus.einstellungen = kiSteuerungSichtVoll(aus.einstellungen);
-  if (aus.urlaubskonten) aus.urlaubskonten = urlaubskontenSichtVoll(aus.urlaubskonten, sitzung.rolle);
+  if (aus.urlaubskonten) aus.urlaubskonten = urlaubskontenSichtVoll(aus.urlaubskonten, sitzung.rolle, sitzung.person);
   return aus;
 }
 

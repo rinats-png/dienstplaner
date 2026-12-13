@@ -44,6 +44,20 @@ describe("Rechte je Ereignistyp", () => {
     expect(ereignis(k.mandant, "planer", "pl", "x", { typ: "kenntnisnahme", hinweisId: hid, weg: "unterschrift", nachweis: "Empfangsbestätigung", datum: "2028-02-01" })).toMatchObject({ status: 422 });
     expect(ereignis(k.mandant, "mitarbeiter", "x", "x", { typ: "kenntnisnahme", hinweisId: "gibtsnicht", weg: "app" })).toMatchObject({ status: 404 });
   });
+  it("Hinweis erzeugt eine Mitteilung an genau diese Person; ausgeschaltet keine; die Mitteilung ist kein Nachweis", () => {
+    const h = ereignis(betrieb(), "planer", "pl", "x", { ...hinweis, nachrichtId: "fremd" });
+    const id = h.ereignisse[0].nachrichtId;
+    expect(h.zustellen).toEqual([id]);
+    expect(h.mandant.nachrichten).toHaveLength(1);
+    expect(h.mandant.nachrichten[0]).toMatchObject({ id, personId: "x", art: "urlaubVerfaellt", ziel: "meine" });
+    expect(h.mandant.urlaubskonten.x.ereignisse.map((e) => e.typ)).toEqual(["hinweis"]);
+    const m = betrieb();
+    m.einstellungen.resturlaubHinweise = "aus";
+    const aus = ereignis(m, "planer", "pl", "x", { ...hinweis, nachrichtId: "fremd" });
+    expect(aus.ereignisse[0].nachrichtId).toBeUndefined();
+    expect(aus.zustellen).toBeUndefined();
+    expect(aus.mandant.nachrichten).toEqual([]);
+  });
   it("Verfall ist fest abgeschaltet — auch für die Leitung", () => {
     expect(VERFALL_FESTSTELLUNG_AN).toBe(false);
     const r = ereignis(betrieb(), "leitung", "l1", "x", { typ: "verfall", jahr: 2027, art: "mindest", fristEnde: "2027-12-31", tage: 1, begruendung: "x" });
@@ -96,7 +110,7 @@ describe("Sicht und allgemeines Speichern", () => {
     const text = JSON.stringify(konten(pl));
     for (const f of ["arbeitsunfaehigkeit", "2027-03-01", "langandauernd", "nachweis"]) expect(text).not.toContain(f);
     const mp = pl.mandanten[0], px = mp.personen.find((q) => q.id === "x");
-    expect(urlaubsfristen(mp, px, HEUTE)).toEqual({ beiLeitung: true });
+    expect(urlaubsfristen(mp, px, HEUTE)).toEqual({ beiLeitung: true, vermerk: "Urlaubskonto liegt bei der Leitung" });
     expect(urlaubskonto(mp, px, 2027)).toMatchObject({ anspruch: null, rest: null, beiLeitung: true });
     expect(urlaubsfristen(mp, mp.personen.find((q) => q.id === "ma"), HEUTE).posten.length).toBeGreaterThan(0);
     /* Jahresstand verrät nichts: das ganze Konto bleibt beim Vermerk. */

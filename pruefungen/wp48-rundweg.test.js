@@ -147,10 +147,12 @@ function reicherBestand() {
     raum: null, lohnarten: [], aufbewahrung: null, zuschlagsbasis: null, zuschlaegeVerlauf: [], aushaenge: [], checklisten: [], listeneintraege: [], vorgaben: [],
     /* WP-I7 Teil 6: Anheften (Karte „Person|Tag“; Leitung/Planung). */
     angeheftet: {},
-    /* Urlaubskonten (urlaubskonto.mjs, nur über POST /api/urlaubskonto; das Speichern übernimmt sie aus dem gespeicherten Stand). */
-    urlaubskonten: { a1: { ereignisse: [{ id: "uk-1", typ: "pruefvermerk", am: "2026-01-02T08:00:00.000Z", von: { personId: "l1", rolle: "leitung" }, text: "geprüft" }] } },
     /* IMP-6 Teil 2: ein gültiges Schichtmodell (Dienstarten des Betriebs). */
     schichtmodelle: [{ id: "wechsel", name: "Wechsel", tage: ["F", "N", "-"], geaendertAm: "2026-01-01T00:00:00.000Z", geaendertVon: "l1", version: 1 }],
+    /* Urlaubskonten (nur über POST /api/urlaubskonto): je ein Konto in eigener und fremder Einheit, eines mit Arbeitsunfähigkeit. */
+    urlaubskonten: { m0: { ereignisse: [{ id: "uk1", typ: "pruefvermerk", text: "ok", am: "2026-01-02T08:00:00.000Z", von: { personId: "l1", rolle: "leitung" } },
+      { id: "uk2", typ: "arbeitsunfaehigkeit", vonTag: "2026-01-05", bisTag: "2026-01-06", nachweis: true, langandauernd: false, am: "2026-01-07T08:00:00.000Z", von: { personId: "l1", rolle: "leitung" } }] },
+      b1: { ereignisse: [{ id: "uk3", typ: "pruefvermerk", text: "ok", am: "2026-01-02T08:00:00.000Z", von: { personId: "l1", rolle: "leitung" } }] } },
     /* W83 P6 (4): eine künftige Fassung des Modells (Betriebsebene). */
     schichtmodellFassungen: { wechsel: [{ gueltigAb: "2099-01-01", tage: ["N", "F", "-"], geaendertAm: "2026-01-01T00:00:00.000Z", geaendertVon: "l1", version: 1 }] },
   }] };

@@ -22,6 +22,8 @@
    ========================================================================== */
 import { randomBytes } from "node:crypto";
 import { KONTEN_FELD, EINSTELLUNG_FELD, EREIGNIS_FORMEN, STORNIERBAR, einstellungFehler, wirksameEreignisse } from "./urlaubsfristen.mjs";
+import { servermitteilung } from "./mitteilungen.mjs";
+import { resturlaubModus } from "./resturlaub-hinweise.mjs";
 
 /** Festgestellter Verfall ist in dieser Version nicht freigegeben (Betreiberauftrag 13.12.: bis zur gesonderten Freigabe aus). */
 export const VERFALL_FESTSTELLUNG_AN = false;
@@ -32,7 +34,7 @@ const PLANUNG = Object.freeze(["hinweis", "kenntnisnahme"]);
 /** Fachliche Felder je Typ (alles andere aus dem Rumpf wird verworfen). */
 const FELDER = Object.freeze({
   aufteilung: ["jahr", "tage"], uebernahme: ["jahr", "art", "tage", "grund"], korrektur: ["jahr", "art", "tage", "grund"],
-  hinweis: ["posten", "aufforderung", "belehrung", "kanal", "text", "nachrichtId"], kenntnisnahme: ["hinweisId", "weg", "nachweis", "datum"],
+  hinweis: ["posten", "aufforderung", "belehrung", "kanal", "text"], kenntnisnahme: ["hinweisId", "weg", "nachweis", "datum"],
   uebertragungsgrund: ["jahr", "grund", "art", "text"], arbeitsunfaehigkeit: ["vonTag", "bisTag", "nachweis", "langandauernd"],
   pruefvermerk: ["jahr", "art", "text"], verfall: ["jahr", "art", "fristEnde", "tage", "begruendung"], storno: ["bezug", "grund"],
 });
@@ -66,9 +68,10 @@ export const BEI_LEITUNG = Object.freeze({ beiLeitung: true });
 /** Sicht der Planung: Ein Konto, dessen Rechnung Angaben zur Arbeitsunfähigkeit braucht, geht nicht hinaus — weder die
     Einträge noch daraus ableitbare Werte (Jahresstand, Reste, Fristen); an seiner Stelle nur der neutrale Vermerk
     BEI_LEITUNG. Die übrigen Konten unverändert. Leitung/Kundenrolle alles. */
-export function urlaubskontenSichtVoll(w, rolle) {
+export function urlaubskontenSichtVoll(w, rolle, ich = null) {
   if (!istObjekt(w) || rolle === "leitung" || rolle === "kunde") return w;
-  return Object.fromEntries(Object.entries(w).map(([pid, k]) => [pid, istObjekt(k) && Array.isArray(k.ereignisse)
+  return Object.fromEntries(Object.entries(w).map(([pid, k]) => [pid, ich !== null && ich !== undefined && String(ich) === pid ? k   // das eigene Konto
+    : istObjekt(k) && Array.isArray(k.ereignisse)
     && k.ereignisse.some((e) => istObjekt(e) && e.typ === "arbeitsunfaehigkeit") ? { ...BEI_LEITUNG } : k]));
 }
 /** Sicht der Beschäftigten: nur das eigene Konto. */
@@ -86,7 +89,7 @@ const absage = (status, grund) => ({ status, grund });
  * @param {{ personId: any, name: string|null, rolle: string }} wer
  * @param {(recht: string) => boolean} darf  Rechte der Sitzung
  * @param {{ jetzt: Date, heute: string, fristen?: (m: any, p: any, stichtag: string) => any }} umgebung
- * @returns {{ mandant: any, ereignisse: any[] } | { status: number, grund: string }}
+ * @returns {{ mandant: any, ereignisse: any[], zustellen?: string[] } | { status: number, grund: string }}
  */
 export function urlaubskontoAktion(m, rumpf, wer, darf, { jetzt, heute, fristen }) {
   const aktion = rumpf && rumpf.aktion;
@@ -184,6 +187,16 @@ export function urlaubskontoAktion(m, rumpf, wer, darf, { jetzt, heute, fristen 
   if (typ === "hinweis") ev.posten = ev.posten.map((x) => ({ jahr: x.jahr, art: x.art || null, tage: x.tage, fristEnde: x.fristEnde }));
   if (typ === "aufteilung") ev.tage = Object.fromEntries(Object.entries(ev.tage));
 
-  const fertig = { id: neueId(), ...ev, am, von };
-  return { mandant: { ...m, [KONTEN_FELD]: { ...konten, [person.id]: { ...k, ereignisse: [...liste, fertig] } } }, ereignisse: [fertig] };
+  const fertig = /** @type {any} */ ({ id: neueId(), ...ev, am, von });
+  const mandant = { ...m, [KONTEN_FELD]: { ...konten, [person.id]: { ...k, ereignisse: [...liste, fertig] } } };
+  /* Ein Hinweis nutzt den bestehenden Mitteilungsweg an genau diese Person — kein Nachweis, die Kenntnisnahme bleibt ein
+     eigener Schritt. Bei ausgeschalteten Resturlaub-Hinweisen (E-14) entsteht keine Mitteilung. */
+  if (typ !== "hinweis" || resturlaubModus(m) === "aus") return { mandant, ereignisse: [fertig] };
+  const nachrichtId = `n-urlaub-${fertig.id}`;
+  fertig.nachrichtId = nachrichtId;
+  const n = { ...servermitteilung({ id: nachrichtId, personId: String(person.id), art: "urlaubVerfaellt", titel: "Hinweis zum Resturlaub",
+    text: "Zu deinem Urlaubskonto liegt ein Hinweis vor. Bitte lies ihn unter „Mein Resturlaub“ und bestätige ihn dort.",
+    ziel: "meine", quelle: { art: "urlaubshinweis", hinweis: fertig.id } }), hinweisJahr: heute.slice(0, 4) };
+  return { mandant: { ...mandant, nachrichten: [n, ...(Array.isArray(m.nachrichten) ? m.nachrichten : [])],
+    personen: m.personen.map((p) => (p === person ? { ...p, urlaubshinweis: heute } : p)) }, ereignisse: [fertig], zustellen: [nachrichtId] };
 }

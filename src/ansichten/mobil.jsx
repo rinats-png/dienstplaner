@@ -20,6 +20,7 @@ import { SelbstauskunftStatus, blattAbsenden, abweichendVorgabe, zweiterWert, Zw
 import { AufgabeSymbol, GEO_HINWEIS, pauseVorgabe, PauseFeld, pauseZumStempel } from "./stempeluhr.jsx";
 import { KorrekturKarte } from "./korrekturen.jsx";
 import { Kontoblatt } from "./kontoblatt.jsx";
+import { EigenerUrlaub } from "./urlaubsfristen.jsx";
 import { KontobeginnHinweis } from "../komponenten/kontobeginn-hinweis.jsx";
 import { StempelPuffer } from "./stempelpuffer.jsx";
 import { MailBestaetigung } from "./mailbestaetigung.jsx";
@@ -574,6 +575,8 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
             </MKarte>);
         })}
       </>)}
+
+      <EigenerUrlaub sitz={sitz} akt={akt} />
 
       <section ref={konto} tabIndex={-1} aria-label="Mein Stundenkonto" className="th-sprungziel">
         <Rubrik style={{ margin: "28px 0 12px" }}>Mein Stundenkonto</Rubrik>
