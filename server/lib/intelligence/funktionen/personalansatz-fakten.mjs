@@ -11,11 +11,12 @@ import { between } from "../../regelwerk.mjs";
 const fakt = (ref, wert) => ({ feld: "kennzahl.wert", ref, wert });
 
 /**
- * Faktenquelle des Gateways (WP-I12). Die Sicht ist die Rollensicht des Faktenpakets; `parameter` (F14) legt der Server fest.
- * @param {() => string} heute JJJJ-MM-TT @param {{ parameter?: any }} [opt]
+ * Faktenquelle des Gateways (WP-I12). Die Sicht ist die Rollensicht des Faktenpakets; `parameter` (F14) und `imTarif` (Enterprise) legt der Server
+ * fest; ohne `imTarif: true` gibt es keine Fakten.
+ * @param {() => string} heute JJJJ-MM-TT @param {{ parameter?: any, imTarif?: boolean }} [opt]
  */
 export const personalansatzFaktenquelle = (heute, opt = {}) => ({ funktion, sicht, zeitraum }) => {
-  if ((funktion !== "F10" && funktion !== "F14") || !zeitraum) return [];
+  if (opt.imTarif !== true || (funktion !== "F10" && funktion !== "F14") || !zeitraum) return [];
   const bereich = { von: zeitraum.von, tage: between(zeitraum.von, zeitraum.bis) + 1 };
   if (bereich.tage > TAGE_GRENZEN.max) return [];
   return /** @type {any[]} */ (mitTagesdatum(heute(), () => {

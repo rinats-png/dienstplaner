@@ -174,6 +174,6 @@ export function Belastbarkeit({ sitz, akt, oeffneTag }) {
           </Erklaerkasten>
         </>} />
 
-      {sitz.person && sitz.person.rolle === "leitung" && <Personalansatz sitz={sitz} />}
+      {sitz.person && sitz.person.rolle === "leitung" && m.sichtPersonalansatz === true && <Personalansatz sitz={sitz} />}
     </div>);
 }

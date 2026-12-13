@@ -113,7 +113,7 @@ describe("F10 und F14 gegen die Attrappe", () => {
   }
 
   it("die Attrappe sieht nur Summen, keine Person und keine Einheit", async () => {
-    const t = bauen("an", { parameter: { personalansatz: -1 } });
+    const t = bauen("an", { imTarif: true, parameter: { personalansatz: -1 } });
     for (const f of ["F10", "F14"]) expect((await t.fragen(f)).status, f).toBe("fertig");
     for (const a of t.anbieter.aufrufe) {
       const zahlen = a.paket.fakten.filter((f) => f.feld === "kennzahl.wert");
@@ -123,12 +123,18 @@ describe("F10 und F14 gegen die Attrappe", () => {
     }
   });
 
+  it("Tarif ohne: keine Kennzahlen an die Attrappe", async () => {
+    const t = bauen();
+    await t.fragen("F10");
+    for (const a of t.anbieter.aufrufe) expect(a.paket.fakten.filter((f) => f.feld === "kennzahl.wert")).toEqual([]);
+  });
+
   it("Sperrwort im Text: verworfen; Schalter aus: kein Aufruf", async () => {
     const prueft = (text) => personalansatzGegenrechnung({ ausgabe: { text }, paket: { funktion: "F14" } }).ok;
     expect([prueft("Zwei Stellen weniger."), prueft("Das lässt sich einsparen."), prueft("Die Variante erstellen.")]).toEqual([false, false, true]);
-    const t = bauen("an", {}, { modus: "skript", skript: () => ({ text: "Hier lässt sich Personal abbauen." }) });
+    const t = bauen("an", { imTarif: true }, { modus: "skript", skript: () => ({ text: "Hier lässt sich Personal abbauen." }) });
     expect((await t.fragen("F10")).status).not.toBe("fertig");
-    const aus = bauen("aus");
+    const aus = bauen("aus", { imTarif: true });
     await aus.fragen("F10").catch(() => null);
     expect(aus.anbieter.aufrufe).toHaveLength(0);
   });
