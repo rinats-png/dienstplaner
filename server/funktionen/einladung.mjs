@@ -291,4 +291,4 @@ export default async (req) => {
 };
 
 export const config = { path: ["/api/einladung", "/api/einladung/liste", "/api/einladung/widerrufen",
-  "/api/einladung/faktorcode", "/api/einladung/zugaenge", "/api/einladung/annehmen"] };
+  "/api/einladung/faktorcode", "/api/einladung/zugaenge", "/api/einladung/annehmen"], rumpfMax: RUMPF_MAX };

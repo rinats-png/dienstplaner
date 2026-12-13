@@ -37,6 +37,7 @@ import { Readable } from "node:stream";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { getStore, ablageWurzel } from "./server/lib/ablage.mjs";
+import { sitzungBekannt } from "./server/lib/sitzungen.mjs";
 import { ablageBelegen, VERLUST_WARTEN_MS } from "./server/lib/prozesssperre.mjs";
 import { betreiberSitzungenOhneFaktorBeenden } from "./server/lib/betreiber-zweifaktor.mjs";
 import { schreibstopp, alleFrei } from "./server/lib/raumsperre.mjs";
@@ -128,6 +129,7 @@ const INHALT = {
 
 /**
  * @typedef {{ name: string, muster: string, exakt: string|null, praefix: string|null, rumpfMax: number,
+ *             ohneSitzungMax: number,
  *             aktiv: (() => boolean)|null,
  *             handler: (req: Request, context: object) => Promise<Response>|Response }} Route
  */
@@ -155,6 +157,8 @@ async function funktionenLaden() {
         /* Abschaltbarer Weg (z. B. Import, CENTRIC_IMPORT_AKTIV): `config.aktiv()` wird je Anfrage gefragt;
            falsch → 404, bevor ein Rumpf gelesen oder die Funktion aufgerufen wird. */
         aktiv: typeof modul.config.aktiv === "function" ? modul.config.aktiv : null,
+        /* `config.ohneSitzungMax`: Ohne bekannte Sitzung wird höchstens so viel eingelesen (0: keine solche Grenze). */
+        ohneSitzungMax: Number.isInteger(modul.config.ohneSitzungMax) ? modul.config.ohneSitzungMax : 0,
         rumpfMax: (() => {   // IMP-3: Grenze je Weg, sonst der Wert der Funktion, sonst RUMPF_MAX
           const je = modul.config.rumpfMaxJeWeg && modul.config.rumpfMaxJeWeg[muster];
           const g = Number.isInteger(je) && je > 0 ? je : modul.config.rumpfMax;
@@ -590,8 +594,21 @@ const server = createServer(async (req, res) => {
       if (req.method !== "GET" && req.method !== "HEAD") {
         const laenge = Number(req.headers["content-length"] || 0);
         if (laenge > route.rumpfMax) { zuGross(res); return; }
-        rumpf = await rumpfEinlesen(req, route.rumpfMax);
-        if (rumpf === null) { zuGross(res); return; }
+        /* Größer (oder ohne Längenangabe) nur mit bekannter Sitzung; sonst dieselbe Absage wie ohne Anmeldung, ohne den
+           Rumpf zu behalten. */
+        let grenze = route.rumpfMax;
+        if (route.ohneSitzungMax && !(laenge > 0 && laenge <= route.ohneSitzungMax)
+          && !await sitzungBekannt(req.headers))
+          grenze = Math.min(grenze, route.ohneSitzungMax);
+        /* Ohne Längenangabe (nie die Oberfläche) lässt sich nur sagen: zu groß. */
+        const abweisen = () => {
+          if (grenze === route.rumpfMax || !laenge) { zuGross(res); return; }
+          req.resume();
+          json(res, 401, { fehler: "Nicht angemeldet." });
+        };
+        if (laenge > grenze) { abweisen(); return; }
+        rumpf = await rumpfEinlesen(req, grenze);
+        if (rumpf === null) { abweisen(); return; }
       }
       const anfrage = webRequest(req, url, rumpf);
       if (!anfrage) { json(res, 400, { fehler: "Ungültiger Host." }); return; }
