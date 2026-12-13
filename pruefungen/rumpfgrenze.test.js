@@ -29,53 +29,75 @@ afterEach(() => { rumpfgrenzeZuruecksetzen(); Object.assign(RUMPFGRENZE, VORGABE
 const wer = (sitzung, betrieb = sitzung) => ({ sitzung, betrieb });
 const offen = async (p) => (await Promise.race([p.then(() => "fertig"), new Promise((r) => setTimeout(() => r("offen"), 20))])) === "offen";
 
-describe("Stufen", () => {
+describe("Zulassung, Empfang, Verarbeitung", () => {
+  const frei = { bytes: 0, anfragen: 0, rechnet: 0, wartend: 0 };
+
   it("Verarbeitung: eine große Anfrage läuft immer, die nächste wartet bis zur Freigabe", async () => {
     RUMPFGRENZE.heapGrenze = 16 * MB;                       // weniger als eine Anfrage braucht
-    const a = await rumpfPlatz(6 * MB, wer("a")), b = await rumpfPlatz(6 * MB, wer("b"));
+    const a = rumpfPlatz(wer("a")), b = rumpfPlatz(wer("b"));
+    expect(a.empfangen(6 * MB) && b.empfangen(6 * MB)).toBe(true);
     expect(await a.verarbeiten()).toBe(true);
     const zweite = b.verarbeiten();
     expect(await offen(zweite)).toBe(true);
     a.frei();
     expect(await zweite).toBe(true);
     b.frei(); b.frei();
-    expect(rumpfgrenzeStand()).toEqual({ empfang: { belegt: 0, wartend: 0 }, verarbeitung: { belegt: 0, wartend: 0 } });
+    expect(rumpfgrenzeStand()).toEqual(frei);
   });
 
-  it("Empfang: ein Betrieb bekommt nur seinen Teil, ein anderer kommt an ihm vorbei", async () => {
-    RUMPFGRENZE.empfangBytes = 18 * MB;                     // je Betrieb 12 MB
-    const eins = await rumpfPlatz(6 * MB, wer("s1", "A")), zwei = await rumpfPlatz(6 * MB, wer("s2", "A"));
-    const drei = rumpfPlatz(6 * MB, wer("s3", "A"));
-    expect(await offen(drei)).toBe(true);
-    const fremd = await rumpfPlatz(6 * MB, wer("s4", "B"));
-    expect(fremd).not.toBeNull();
-    eins.frei();
-    expect(await drei).not.toBeNull();
-    zwei.frei(); fremd.frei();
+  it("Zulassung: je Sitzung und je Betrieb begrenzt, auch während des Wartens; andere Betriebe nicht", () => {
+    const a = rumpfPlatz(wer("s1", "A")), b = rumpfPlatz(wer("s1", "A"));
+    expect(rumpfPlatz(wer("s1", "A"))).toBeNull();
+    const c = rumpfPlatz(wer("s2", "A"));
+    expect(rumpfPlatz(wer("s3", "A"))).toBeNull();
+    const d = rumpfPlatz(wer("s4", "B"));
+    expect(d).not.toBeNull();
+    for (const p of [a, b, c, d]) p.frei();
+    expect(rumpfgrenzeStand()).toEqual(frei);
   });
 
-  it("Empfang: je Sitzung höchstens zwei zugleich", async () => {
-    const a = await rumpfPlatz(MB, wer("s")), b = await rumpfPlatz(MB, wer("s"));
-    const c = rumpfPlatz(MB, wer("s"));
-    expect(await offen(c)).toBe(true);
-    a.frei();
-    (await c).frei(); b.frei();
+  it("Empfang: wer nicht sendet, belegt keinen Platz — ein fremder Betrieb kommt durch", () => {
+    for (let i = 0; i < 20; i++) rumpfPlatz(wer(`t${i}`, `T${i}`));
+    expect(rumpfPlatz(wer("b")).empfangen(6 * MB)).toBe(true);
   });
 
-  it("Absage nach der Wartezeit, bei voller Reihe und beim Auflegen — nichts bleibt belegt", async () => {
-    RUMPFGRENZE.empfangBytes = 6 * MB;
+  it("Empfang: ein Betrieb bekommt nur seinen Teil; ist alles belegt, kommt die Absage", () => {
+    const a1 = rumpfPlatz(wer("a1", "A")), a2 = rumpfPlatz(wer("a2", "A")), a3 = rumpfPlatz(wer("a3", "A"));
+    expect(a1.empfangen(10 * MB) && a2.empfangen(8 * MB)).toBe(true);
+    expect(a3.empfangen(MB)).toBe(false);
+    const b = rumpfPlatz(wer("b", "B"));
+    expect(b.empfangen(12 * MB)).toBe(true);
+    expect(rumpfPlatz(wer("c", "C")).empfangen(MB)).toBe(false);
+    for (const p of [a1, a2, a3, b]) p.frei();
+    expect(rumpfgrenzeStand().bytes).toBe(0);
+  });
+
+  it("Absage nach der Wartezeit und beim Auflegen — nichts bleibt belegt", async () => {
+    RUMPFGRENZE.heapGrenze = MB;
+    const a = rumpfPlatz(wer("a")), weg = new AbortController();
+    a.empfangen(MB);
+    expect(await a.verarbeiten()).toBe(true);
+    const b = rumpfPlatz(wer("b"));
+    b.empfangen(MB);
     RUMPFGRENZE.warteMs = 30;
-    const a = await rumpfPlatz(6 * MB, wer("a"));
-    expect(await rumpfPlatz(6 * MB, wer("b"))).toBeNull();
-    RUMPFGRENZE.warteMs = 5000;
-    const weg = new AbortController();
-    const c = rumpfPlatz(6 * MB, { ...wer("c"), abbruch: weg.signal });
+    expect(await b.verarbeiten()).toBe(false);
+    b.frei();
+    RUMPFGRENZE.warteMs = 60_000;
+    const c = rumpfPlatz({ ...wer("c"), abbruch: weg.signal });
+    c.empfangen(MB);
+    const wartet = c.verarbeiten();
     weg.abort();
-    expect(await c).toBeNull();
-    RUMPFGRENZE.reiheMax = 0;
-    expect(await rumpfPlatz(6 * MB, wer("d"))).toBeNull();
-    a.frei();
-    expect(rumpfgrenzeStand().empfang).toEqual({ belegt: 0, wartend: 0 });
+    expect(await wartet).toBe(false);
+    expect(rumpfPlatz({ ...wer("d"), abbruch: weg.signal })).toBeNull();
+    c.frei(); a.frei();
+    expect(rumpfgrenzeStand()).toEqual(frei);
+  });
+
+  it("die Wartezeiten beim Speichern bleiben zusammen unter der Zeitgrenze der Oberfläche", async () => {
+    const { LESEGRENZE } = await import("../server/lib/lesegrenze.mjs");
+    const { SPERRE_ZEITGRENZE_MS } = await import("../server/lib/raumsperre.mjs");
+    const { SCHREIBEN_ZEITGRENZE } = await import("../src/speicher.js");
+    expect(RUMPFGRENZE.warteMs + LESEGRENZE.warteSchreibenMs + SPERRE_ZEITGRENZE_MS).toBeLessThan(SCHREIBEN_ZEITGRENZE);
   });
 });
 
@@ -90,8 +112,8 @@ describe("Wege mit eigener Lesegrenze", () => {
   });
 });
 
-describe("Server: große Rümpfe bekannter Sitzungen warten", { timeout: 60000 }, () => {
-  const token = "merkmal-nur-zum-pruefen";
+describe("Server: große Rümpfe", { timeout: 60000 }, () => {
+  const token = "merkmal-nur-zum-pruefen", fremd = "merkmal-eines-anderen-betriebs", alt = "merkmal-abgelaufen";
   let kind, port, statik, daten;
   beforeAll(async () => {
     statik = await mkdtemp(path.join(tmpdir(), "centric-rg-statik-"));
@@ -102,8 +124,9 @@ describe("Server: große Rümpfe bekannter Sitzungen warten", { timeout: 60000 }
     process.env.CENTRIC_DATEN = daten;
     process.env.CENTRIC_ABLAGE = "dateien";
     const { getStore } = await import("../server/lib/ablage.mjs");
-    await getStore({ name: "centric-sitzungen", consistency: "strong" })
-      .setJSON(`t:${createHash("sha256").update(token).digest("hex")}`, { bestand: "raum-rg", mandantId: "m1" });
+    const sitzungen = getStore({ name: "centric-sitzungen", consistency: "strong" });
+    for (const [t, satz] of [[token, { bestand: "raum-rg" }], [fremd, { bestand: "raum-b" }], [alt, { bestand: "raum-rg", bis: 1 }]])
+      await sitzungen.setJSON(`t:${createHash("sha256").update(t).digest("hex")}`, { mandantId: "m1", ...satz });
     process.env.CENTRIC_DATEN = vorher;
     const s = await serverStarten({ cwd: WURZEL, env: { CENTRIC_STATIK: statik, CENTRIC_DATEN: daten,
       CENTRIC_ABLAGE: "dateien", NODE_ENV: "production", CENTRIC_PFEFFER: "pfeffer-nur-zum-pruefen-0123456789" } });
@@ -116,52 +139,44 @@ describe("Server: große Rümpfe bekannter Sitzungen warten", { timeout: 60000 }
     await rm(daten, { recursive: true, force: true });
   });
 
-  /** Anfrage an einen Weg der Anmeldung; `ganz` falsch: Kopf und ein Byte, der Rest bleibt aus. */
-  const anfrage = (bytes, ganz = true) => {
-    let status;
+  /** Anfrage an einen Weg der Anmeldung; `ganz` falsch: nur der Kopf, der Rest bleibt aus. */
+  const anfrage = (bytes, merkmal = token, ganz = true) => {
     const q = http.request({ host: "127.0.0.1", port, path: "/api/anmelden", method: "POST", agent: false,
       headers: { origin: `http://127.0.0.1:${port}`, "content-type": "application/json", "content-length": bytes,
-        authorization: `Bearer ${token}` } });
+        authorization: `Bearer ${merkmal}` } });
     q.on("error", () => {});
-    status = new Promise((r) => q.on("response", (a) => { a.resume(); r(a.statusCode); }));
-    if (ganz) q.end(Buffer.alloc(bytes, 0x20)); else q.write(" ");
+    const status = new Promise((r) => q.on("response", (a) => { a.resume(); r(a.statusCode); }));
+    if (ganz) q.end(Buffer.alloc(bytes, 0x20)); else q.flushHeaders();
     return { q, status };
   };
-  const kurz = (p) => Promise.race([p, new Promise((r) => setTimeout(() => r("wartet"), 500))]);
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  it("der dritte große Rumpf derselben Sitzung wartet und läuft, sobald ein Platz frei wird; kleine laufen weiter", async () => {
-    const a = anfrage(MB, false), b = anfrage(MB, false);
-    await new Promise((r) => setTimeout(r, 300));
-    const c = anfrage(MB);
-    expect(await kurz(c.status)).toBe("wartet");
+  it("trennen direkt nach dem Kopf lässt keinen Platz belegt", async () => {
+    for (let i = 0; i < 20; i++) {
+      const a = anfrage(MB, token, false);
+      a.q.on("socket", (s) => s.once("connect", () => setImmediate(() => a.q.destroy())));
+    }
+    await pause(1000);
+    expect(await anfrage(MB).status).toBe(400);
+    const b = anfrage(MB), c = anfrage(MB);
+    expect([await b.status, await c.status]).toEqual([400, 400]);
+  });
+
+  it("hängende Sendungen begrenzen die eigene Sitzung sofort mit 503, fremde Betriebe nicht; danach ist der Platz frei", async () => {
+    const a = anfrage(6 * MB, token, false), b = anfrage(6 * MB, token, false);
+    await pause(300);
+    expect(await anfrage(MB).status).toBe(503);
+    expect(await anfrage(6 * MB, fremd).status).toBe(400);
     expect(await anfrage(1000).status).toBe(400);
-    a.q.destroy();
-    expect(await c.status).toBe(400);
-    b.q.destroy();
+    a.q.destroy(); b.q.destroy();
+    await pause(300);
     expect(await anfrage(MB).status).toBe(400);
   });
-});
 
-describe("Oberfläche: Speichern bei Auslastung", () => {
-  const belegt = { status: 503, daten: { code: "SPEICHERN_BELEGT" }, retryAfter: "2" };
-
-  it("wiederholt höchstens zweimal nach Retry-After und gibt sonst die Absage weiter", async () => {
-    const { speichernMitWiederholung } = await import("../src/speicher.js");
-    const warten = vi.fn(async () => {});
-    let n = 0;
-    expect((await speichernMitWiederholung(async () => (++n < 2 ? belegt : { status: 200 }), { warten, zufall: () => 0 })).status).toBe(200);
-    expect(warten.mock.calls).toEqual([[2000]]);
-    n = 0;
-    expect(await speichernMitWiederholung(async () => { n += 1; return belegt; }, { warten })).toBe(belegt);
-    expect(n).toBe(3);
-  });
-
-  it("wiederholt weder andere Absagen noch nach geänderter Lage", async () => {
-    const { speichernMitWiederholung } = await import("../src/speicher.js");
-    const warten = vi.fn(async () => {});
-    for (const r of [{ status: 503, daten: { code: "SPEICHERN_GESTOPPT" } }, { status: 409, daten: {} }])
-      expect(await speichernMitWiederholung(async () => r, { warten })).toBe(r);
-    expect(await speichernMitWiederholung(async () => belegt, { warten, darf: () => false })).toBe(belegt);
-    expect(warten).not.toHaveBeenCalled();
+  it("eine abgelaufene Sitzung bekommt 401 und belegt nichts", async () => {
+    const haengen = [anfrage(6 * MB, alt, false), anfrage(6 * MB, alt, false)];
+    for (const h of haengen) expect(await h.status).toBe(401);
+    expect(await anfrage(MB).status).toBe(400);
+    for (const h of haengen) h.q.destroy();
   });
 });

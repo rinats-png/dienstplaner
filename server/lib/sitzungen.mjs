@@ -89,18 +89,28 @@ export async function sitzungBekannt(koepfe) {
 }
 
 /**
- * Raum und Betrieb zum Merkmal, nur zum Einteilen der Last (server.mjs) — keine Anmeldung, ändert nichts.
+ * Raum und Betrieb zum Merkmal einer nicht abgelaufenen Sitzung, nur zum Einteilen der Last (server.mjs) — keine
+ * Anmeldung, ändert und löscht nichts. Widerruf und Rechte prüft weiter der Handler.
  * @param {Record<string, string|string[]|undefined>} koepfe
- * @returns {Promise<{sitzung: string, raum: string, betrieb: string}|null>}  null = kein Eintrag
+ * @returns {Promise<{sitzung: string, raum: string, betrieb: string}|null>}  null = keine gültige Sitzung
  */
-export async function sitzungsRaum(koepfe) {
+export async function sitzungsRaum(koepfe, jetzt = Date.now()) {
   const token = merkmalAus({ headers: { get: (n) => koepfe[n] || null } });
   if (!token) return null;
   const id = hash(token);
   const lesen = (k) => sitzungsSpeicher().get(k, { type: "json" }).catch(() => null);
-  const s = await lesen(`t:${id}`) || await lesen(`sk:${id}`);
-  if (!s || !s.bestand) return null;
-  return { sitzung: id.slice(0, 32), raum: String(s.bestand), betrieb: `${s.bestand}|${s.mandantId ?? s.betrieb ?? ""}` };
+  let s = await lesen(`t:${id}`);
+  if (s) {
+    const gebunden = Object.prototype.hasOwnProperty.call(s, "herkunft");
+    const urteil = ablaufUrteil(s, jetzt, { streng: false, ruhe: gebunden ? Infinity : RUHE,
+      aktivitaet: gebunden ? null : await lesen(`ta:${id}`) });
+    if (urteil.abgelaufen) return null;
+  } else {
+    s = await lesen(`sk:${id}`);
+    if (!s || s.bis < jetzt) return null;
+  }
+  const raum = String(s.bestand ?? "");
+  return { sitzung: id.slice(0, 32), raum, betrieb: `${raum}|${s.mandantId ?? s.betrieb ?? ""}` };
 }
 
 /** Die Dauer, die zu einer Rolle gehört. */

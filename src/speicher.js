@@ -210,23 +210,6 @@ export async function lesenMitWiederholung(holen, { warten = (ms) => new Promise
   }
 }
 
-/* Speichern abgewiesen, weil der Server ausgelastet ist (503 SPEICHERN_BELEGT: nichts gespeichert): derselbe Auftrag
-   geht höchstens SPEICHERN_WIEDERHOLUNGEN-mal nach der verlangten Wartezeit erneut hinaus (gleicher Rumpf, gleiche
-   Vorgangskennung, gleicher ETag — ein neuerer Stand bleibt ein 409). `darf` verbietet die Wiederholung, sobald sich die
-   Lage geändert hat; danach gilt der bisherige Fehlerweg (sichtbar „nicht gespeichert“, „Noch einmal senden“). */
-export const SPEICHERN_WIEDERHOLUNGEN = 2;
-export async function speichernMitWiederholung(senden, { darf = () => true,
-  warten = (ms) => new Promise((r) => setTimeout(r, ms)), zufall = Math.random } = {}) {
-  for (let n = 0; ; n++) {
-    const r = await senden();
-    if (n >= SPEICHERN_WIEDERHOLUNGEN || !r || r.status !== 503 || !r.daten || r.daten.code !== "SPEICHERN_BELEGT" || !darf()) return r;
-    const s = Number(r.retryAfter);
-    const z = Math.min(1, Math.max(0, Number(zufall()) || 0));
-    await warten(Math.round(Math.min(10, Math.max(1, Number.isFinite(s) && s > 0 ? s : 3)) * 1000 * (1 + 0.2 * z)));
-    if (!darf()) return r;
-  }
-}
-
 /* ------------------------------ Anmeldung -------------------------------- */
 export const angemeldet = () => !!token;
 export const betriebsname = () => name;
@@ -1784,14 +1767,12 @@ async function schreibenAusfuehren(beimSchliessen) {
     const geprueftFuer = vorSitzungsende ? vorSitzungsende.fuer : null;
     const putFuer = token;
     auftrag.putGesendet = true;
-    const sendung = { method: "PUT",
+    const antwort = await ruf("bestand", { method: "PUT",
       ...(beimSchliessen ? { keepalive: true } : {}),
       ...(abbruch ? { signal: abbruch.signal } : {}), headers: { ...schichtfolgeKopf(), ...vorgangKopf() },
       /* W196: `nachtrag` nur nach einer Absage ABWEICHUNG_VERGANGEN mit erfragten Gründen; sonst der Rumpf unverändert. */
       ...(planNachtrag ? { body: JSON.stringify({ bestand: hinaus, etag, durch: auftrag.durch, nachtrag: planNachtrag }) }
-        : { body: JSON.stringify({ bestand: hinaus, etag, durch: auftrag.durch }) }) };
-    const antwort = await speichernMitWiederholung(() => ruf("bestand", sendung),
-      { darf: () => !beimSchliessen && token === putFuer && !neuLadenSperre && !(abbruch && abbruch.signal.aborted) });
+        : { body: JSON.stringify({ bestand: hinaus, etag, durch: auftrag.durch }) }) });
     status = antwort.status;
     /* Delta-Review #381 (7): Die Antwort gehört zur Anmeldung, mit der der PUT hinausging. Gilt inzwischen eine andere,
        wird nichts daraus übernommen (kein ETag, Merker bleibt); der Auftrag bleibt ausstehend wie nach einer 401, und
