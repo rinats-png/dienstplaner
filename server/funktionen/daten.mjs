@@ -2630,6 +2630,16 @@ async function behandeln(req, context, ctx) {
             /* WP-16b: Der Schlüssel (Person|Tag) steht nicht im Text der Spur; der Tag steht im eigenen Feld (nur
                Auskunft nach Art. 15), die Betreiber-Lage zeigt ihn nicht (spurFuerBetreiber). */
             const tagS = typeof w.schluessel === "string" ? (w.schluessel.split("|")[1] || "") : "";
+            /* Veralteter Stand zuerst: Wurde im Monat des Widerspruchs seit dem ETag der Übermittlung gespeichert (etwa
+               gestempelt), ist es ein Konflikt wie aus dem Abgleich unten — 409 mit dem aktuellen Stand, die Oberfläche
+               fragt nach. Nichts wird geschrieben; mit aktuellem Stand (auch beim erneuten Senden) bleibt es 403. */
+            const monatS = tagS.slice(0, 7);
+            if (monatS && jetzt && jetzt.bestand && String(etag) !== String(jetzt.stand) && !stempelO.unveraendert.has(`${id}::${monatS}`)) {
+              await protokoll("schreiben", ks, "konflikt", monatS, wer);
+              return antwort({ fehler: "konflikt", text: `Jemand anderes hat inzwischen denselben Monat bearbeitet: ${monatS}.`,
+                monate: [monatS], kernBetroffen: false, bestand: bestandFuerAntwort(personenAngleichen(jetzt.bestand), s),
+                etag: jetzt.stand, durch: jetzt.durch, zeit: jetzt.zeit }, 409);
+            }
             await protokoll("schreiben", ks, "abgewiesen", `Stempel-Integrität: ${w.grund}`, { ...wer, tag: tagS });
             return antwort({ fehler: "Keine Schreibberechtigung.", code: "STEMPEL_UNVERAENDERLICH",
               text: w.grund }, 403);
