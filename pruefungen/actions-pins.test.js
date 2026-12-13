@@ -126,8 +126,8 @@ describe("SI-P8 Regel", () => {
 });
 
 describe("SI-P8 Repository", () => {
-  // Gegenprobe mit einem echten YAML-Parser (js-yaml, eigene Entwicklungsabhängigkeit;
-  // bis ESLint 9 kam er nur über eslint ins Lockfile): Jeder uses-Wert, den der Parser sieht, muss gepinnt sein, und
+  // Gegenprobe mit einem echten YAML-Parser (js-yaml, kommt über eslint ins
+  // Lockfile): Jeder uses-Wert, den der Parser sieht, muss gepinnt sein, und
   // der Zeilenscanner muss genau so viele Referenzen finden wie der Parser.
   it("Zeilenscanner und YAML-Parser stimmen überein", async () => {
     const yaml = createRequire(import.meta.url)("js-yaml");

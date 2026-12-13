@@ -18,7 +18,7 @@
    der Dev-Server nicht anbietet; sie werden für das Bild nachgestellt
    (Antwort von /api/demos), sonst nichts.
    ========================================================================== */
-/* global document, window, innerWidth, innerHeight */
+/* global document, window, sessionStorage, innerWidth, innerHeight */
 import { mkdirSync, writeFileSync, readdirSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
