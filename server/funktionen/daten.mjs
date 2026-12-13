@@ -4590,7 +4590,7 @@ async function behandeln(req, context, ctx) {
       const typU = rumpfU.ereignis && typeof rumpfU.ereignis === "object" && typeof rumpfU.ereignis.typ === "string" ? rumpfU.ereignis.typ.slice(0, 30) : "-";
       const spurU = `Urlaubskonto ${typeof rumpfU.aktion === "string" ? rumpfU.aktion.slice(0, 20) : "-"} ${typU}`;
       const werU = { personId: s.person ?? null, name: s.name || null, rolle: s.rolle };
-      const fristenU = rumpfU.aktion === "jahreswechsel" ? (await import("../../src/lib/fachlogik.js")).urlaubsfristen : undefined;
+      const fristenU = rumpfU.aktion === "jahreswechsel" || typU === "halbtag" ? (await import("../../src/lib/fachlogik.js")).urlaubsfristen : undefined;
       return await unterRaumsperre(s.bestand, async () => {
         const mitU = await bestandLesenStreng(store, s.bestand);
         if (!mitU) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);

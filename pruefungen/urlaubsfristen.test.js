@@ -21,7 +21,7 @@ describe("Einstellung", () => {
   it("ohne gültige Einstellung führt der Betrieb keine Fristen", () => {
     expect(einstellungVon({ einstellungen: {} })).toBe(null);
     expect(einstellungVon({ einstellungen: { urlaubsfristen: { ab: 1 } } })).toBe(null);
-    expect(einstellungVon({ einstellungen: { urlaubsfristen: { ab: 2027 } } })).toEqual({ ab: 2027, tilgung: "fruehesteFrist", hinweisVorlaufTage: 92, regeln: {} });
+    expect(einstellungVon({ einstellungen: { urlaubsfristen: { ab: 2027 } } })).toEqual({ ab: 2027, tilgung: "gesetzlichZuerst", hinweisVorlaufTage: 92, regeln: {} });
   });
   it("eine Mehrurlaubsregel braucht eine Fundstelle", () => {
     expect(einstellungFehler({ ab: 2027, regeln: { tarif: { verfallMonate: 3 } } })).toMatch(/Fundstelle/);
@@ -327,5 +327,44 @@ describe("Übertrag: aufgehobene Einträge", () => {
     const a = u("2026-12-01");
     const r = rechne({ altbestand: 5, einstellung: einst, ereignisse: [a, ev("storno", "2026-12-02", { bezug: a.id, grund: "x" }), u("2026-12-03")] });
     expect([r.rest, p(r, 2026, "mindest").rest, r.pruefen]).toEqual([35, 5, []]);
+  });
+});
+
+describe("Verrechnung: gesetzlich zuerst, abweichend nur mit Grundlage (8B)", () => {
+  const betrieb = (e) => ({ einstellungen: { urlaubsfristen: { ab: 2027, ...e } } });
+  it("ohne Grundlage wird eine abweichende Reihenfolge abgewiesen bzw. nicht angewandt; die Fristen bleiben an", () => {
+    for (const tilgung of ["fruehesteFrist", "mehrurlaubZuerst"]) {
+      expect(einstellungFehler({ ab: 2027, tilgung })).toMatch(/Grundlage/);
+      expect(einstellungVon(betrieb({ tilgung })).tilgung).toBe("gesetzlichZuerst");
+      expect(einstellungFehler({ ab: 2027, tilgung, tilgungGrundlage: "MTV § 9" })).toBe(null);
+      expect(einstellungVon(betrieb({ tilgung, tilgungGrundlage: "MTV § 9" })).tilgung).toBe(tilgung);
+    }
+    expect(einstellungFehler({ ab: 2027, tilgung: "gesetzlichZuerst" })).toBe(null);
+  });
+});
+
+describe("Halbe Urlaubstage nur aus Mehrurlaub (6B)", () => {
+  const eingabe = { stichtag: "2027-06-01", bisJahr: 2027, ansprueche: { 2027: 30 }, verbrauch: tage("2027-02-01", 2),
+    ereignisse: [ev("aufteilung", "2027-01-02", { jahr: 2027, tage: { mindest: 20, vertrag: 10 } })] };
+  const r = (extra = [], e = EIN) => urlaubsfristenRechnen({ einstellung: e, ...eingabe, ereignisse: [...eingabe.ereignisse, ...extra] });
+  const halb = (datum) => ev("halbtag", "2027-03-01", { datum });
+  it("ohne halbe Tage byte-gleich, auch mit eingeschalteter Funktion", () => {
+    expect(JSON.stringify(r([], { ...EIN, halbeTage: { grundlage: "TV" } }))).toBe(JSON.stringify(r()));
+  });
+  it("Einschalten nur mit Rechtsgrundlage", () => {
+    expect(einstellungFehler({ ab: 2027, halbeTage: {} })).toMatch(/Rechtsgrundlage/);
+    expect(einstellungVon({ einstellungen: { urlaubsfristen: { ab: 2027, halbeTage: { grundlage: "TV § 3" } } } }).halbeTage).toEqual({ grundlage: "TV § 3" });
+  });
+  it("0,5 Tage aus dem Mehrurlaub, gesetzlicher Urlaub unverändert", () => {
+    const x = r([halb("2027-03-02")]);
+    const rest = Object.fromEntries(x.posten.map((p) => [p.art, p.rest]));
+    expect(rest).toEqual({ mindest: 18, vertrag: 9.5 });
+    expect(x.jahre[2027]).toMatchObject({ rest: 27.5, halbeTage: 0.5 });
+  });
+  it("ohne Mehrurlaub oder neben einem ganzen Tag nicht angerechnet", () => {
+    const ohne = urlaubsfristenRechnen({ einstellung: EIN, ...eingabe, ereignisse: [halb("2027-03-02")] });
+    expect(ohne.rest).toBe(28);
+    expect(ohne.halbUngedeckt).toHaveLength(1);
+    expect(r([halb("2027-02-01")]).rest).toBe(28);
   });
 });

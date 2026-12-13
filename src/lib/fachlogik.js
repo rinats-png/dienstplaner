@@ -851,12 +851,13 @@ export function urlaubskonto(m, p, jahr) {
     const uf = ef && jahr >= ef.ab ? urlaubsfristen(m, p, `${jahr}-01-01`, jahr) : null;
     if (uf && uf.beiLeitung) return { anspruch: null, genommen, rest: null, zeilen, beiLeitung: true, vermerk: URLAUB_BEI_LEITUNG };
     const uj = uf && uf.jahre[jahr];
+    const genommenMitHalben = uj && uj.halbeTage ? genommen + uj.halbeTage : genommen;
     /* Bei Fristenführung gilt stets Anspruch − genommen = Rest: auch später erfasste Korrekturen zu Vorjahren stehen im
        Übertrag (alles außer Anspruch und Nachträgen des Jahres selbst), und nach dem Austritt entsteht kein neuer Anspruch. */
-    const anspruch = basis === null ? null : uj ? Math.round((uj.rest + genommen) * 100) / 100 : basis + (p.urlaubsuebertrag || 0);
+    const anspruch = basis === null ? null : uj ? Math.round((uj.rest + genommenMitHalben) * 100) / 100 : basis + (p.urlaubsuebertrag || 0);
     /* Vorbelegung nach Arbeitstagen nur als Vorschlag — der gespeicherte Anspruch bleibt (Entscheidung Nr. 2). */
     const vs = anspruchVorschlag(m, p, jahr);
-    return { anspruch, genommen, rest: anspruch === null ? null : uj ? uj.rest : anspruch - genommen, zeilen,
+    return { anspruch, genommen: genommenMitHalben, rest: anspruch === null ? null : uj ? uj.rest : anspruch - genommen, zeilen,
       ...(uj ? { uebertrag: anspruch === null ? uj.uebertrag : Math.round((anspruch - uj.anspruch - uj.nachtraege) * 100) / 100 } : {}),
       ...(verteilungOffen ? { verteilungOffen } : {}), ...(ungezaehlt.size ? { verteilungUngezaehlt: ungezaehlt.size } : {}), ...(vs ? { anspruchVorschlag: vs.anspruch, arbeitstageWechsel: vs.wechsel } : {}) };
   });

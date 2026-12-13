@@ -9,7 +9,7 @@ import { useState } from "react";
 import { heute, fDatum } from "../lib/datum.js";
 import { darf } from "../lib/berechtigung.js";
 import { urlaubsfristen } from "../lib/fachlogik.js";
-import { einstellungVon, einstellungFehler, hinweisEntwurf, EREIGNIS_FORMEN, ART_TEXT, STORNIERBAR, TILGUNG, KONTEN_FELD, EINSTELLUNG_FELD, HINWEIS_VORLAUF_STANDARD } from "../../server/lib/urlaubsfristen.mjs";
+import { einstellungVon, einstellungFehler, hinweisEntwurf, EREIGNIS_FORMEN, ART_TEXT, STORNIERBAR, TILGUNG, TILGUNG_STANDARD, KONTEN_FELD, EINSTELLUNG_FELD, HINWEIS_VORLAUF_STANDARD } from "../../server/lib/urlaubsfristen.mjs";
 import { Card, CardHead, Btn, Field, Inp, Sel, Pill, Lab } from "../ui/bausteine.jsx";
 import { Hinweisband } from "../gestalt/ansichten.jsx";
 import { C } from "../farben.js";
@@ -22,7 +22,7 @@ const WEGE = { app: "in CENTRIC zur Kenntnis genommen", unterschrift: "Unterschr
 const TILGUNG_TEXT = { fruehesteFrist: "früheste Frist zuerst", gesetzlichZuerst: "gesetzlicher Urlaub zuerst", mehrurlaubZuerst: "Mehrurlaub zuerst" };
 /* Wer was erfassen darf (der Server prüft dasselbe). Verfall hat hier keinen Weg. */
 const NUR_LEITUNG = { aufteilung: "Anspruch nach Arten aufteilen", uebernahme: "Anfangsbestand übernehmen", korrektur: "Korrektur",
-  uebertragungsgrund: "Übertragungsgrund", arbeitsunfaehigkeit: "Arbeitsunfähigkeit", pruefvermerk: "Prüfvermerk" };
+  uebertragungsgrund: "Übertragungsgrund", arbeitsunfaehigkeit: "Arbeitsunfähigkeit", pruefvermerk: "Prüfvermerk", halbtag: "Halber Urlaubstag (nur Mehrurlaub)" };
 const TYP_TEXT = { ...NUR_LEITUNG, hinweis: "Hinweis", kenntnisnahme: "Kenntnisnahme / Zugang", storno: "Storno",
   verfall: "Festgestellter Verfall", jahresstand: "Jahresstand" };
 
@@ -200,7 +200,7 @@ function Hinweisliste({ p, akt, liste, onOffen }) {
 
 /* ------------------------------ Ereignisse erfassen (Leitung) ------------------------------ */
 const LEER = { typ: "", jahr: "", art: "mindest", tage: "", grund: "", text: "", uGrund: "betrieblich", vonTag: "", bisTag: "",
-  nachweis: false, langandauernd: false, mindest: "", zusatz: "", tarif: "", vertrag: "" };
+  nachweis: false, langandauernd: false, datum: "", mindest: "", zusatz: "", tarif: "", vertrag: "" };
 
 /** Formularstand → Ereignis (ohne id, Zeit und Person; die setzt der Server). */
 export function ereignisAus(f) {
@@ -210,12 +210,13 @@ export function ereignisAus(f) {
     case "uebernahme": case "korrektur": return { typ: f.typ, jahr, art: f.art, tage: zahlVon(f.tage), grund: f.grund.trim() };
     case "uebertragungsgrund": return { typ: f.typ, jahr, grund: f.uGrund, text: f.text.trim() };
     case "arbeitsunfaehigkeit": return { typ: f.typ, vonTag: f.vonTag, bisTag: f.bisTag || null, nachweis: f.nachweis, langandauernd: f.langandauernd };
+    case "halbtag": return { typ: f.typ, datum: f.datum };
     case "pruefvermerk": return { typ: f.typ, ...(String(f.jahr).trim() ? { jahr } : {}), text: f.text.trim() };
     default: return null;
   }
 }
 
-function Erfassen({ p, akt, onOffen }) {
+function Erfassen({ p, akt, onOffen, halbeTage }) {
   const [f, setF] = useState(LEER);
   const { senden, anzeige, laeuft, fehlerSetzen } = useSenden(akt);
   const setze = (k) => (e) => setF({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
@@ -232,11 +233,12 @@ function Erfassen({ p, akt, onOffen }) {
       <Field label="Eintrag erfassen">
         <Sel value={f.typ} onChange={(e) => { setF({ ...LEER, typ: e.target.value, jahr: String(heute().slice(0, 4)) }); onOffen(!!e.target.value); }}>
           <option value="">Bitte wählen</option>
-          {Object.entries(NUR_LEITUNG).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+          {Object.entries(NUR_LEITUNG).filter(([k]) => halbeTage || k !== "halbtag").map(([k, t]) => <option key={k} value={k}>{t}</option>)}
         </Sel></Field>
       {f.typ && (<>
         <div style={felder}>
-          {f.typ !== "arbeitsunfaehigkeit" && jahrFeld}
+          {f.typ !== "arbeitsunfaehigkeit" && f.typ !== "halbtag" && jahrFeld}
+          {f.typ === "halbtag" && <Field label="Tag des halben Urlaubs"><Inp type="date" value={f.datum} onChange={setze("datum")} /></Field>}
           {f.typ === "aufteilung" && ARTEN.map((a) => <Field key={a} label={`Tage ${artText(a)}`}><Inp inputMode="decimal" value={f[a]} onChange={setze(a)} /></Field>)}
           {(f.typ === "uebernahme" || f.typ === "korrektur") && (<>
             <Field label="Anspruchsart"><Sel value={f.art} onChange={setze("art")}>
@@ -274,6 +276,7 @@ function beschreibung(e) {
     case "arbeitsunfaehigkeit": return `${datumVon(e.vonTag)} bis ${e.bisTag ? datumVon(e.bisTag) : "andauernd"}${e.nachweis ? ", mit Nachweis" : ""}${e.langandauernd ? ", langandauernd" : ""}`;
     case "hinweis": return (e.posten || []).map((x) => `${x.jahr}${x.art ? ` · ${artText(x.art)}` : ""}: ${tage(x.tage)} bis ${datumVon(x.fristEnde)}`).join("; ");
     case "kenntnisnahme": return `${WEGE[e.weg] || e.weg}${e.nachweis ? ` · ${e.nachweis}` : ""}`;
+    case "halbtag": return `${datumVon(e.datum)}: ${tage(0.5)}`;
     case "pruefvermerk": return `${e.jahr ? `${e.jahr}: ` : ""}${e.text}`;
     case "verfall": return `${e.jahr} · ${artText(e.art)}: ${tage(e.tage)} zum ${datumVon(e.fristEnde)}`;
     case "jahresstand": return `Stand zum 31.12.${e.jahr}: ${tage((e.posten || []).reduce((s, x) => s + (x.rest || 0), 0))}`;
@@ -341,20 +344,31 @@ export function UrlaubsfristenKarte({ sitz, m, p, akt, onOffen = null }) {
         <PostenListe r={r} leitung={leitung} fuerLeitung />
         <HinweisErstellen r={r} p={p} akt={akt} onOffen={melden("hinweis")} />
         <Hinweisliste p={p} akt={akt} liste={liste} onOffen={melden("zustellung")} />
-        {leitung && <Erfassen p={p} akt={akt} onOffen={melden("erfassen")} />}
+        {leitung && <Erfassen p={p} akt={akt} onOffen={melden("erfassen")} halbeTage={!!einstellungVon(m)?.halbeTage} />}
         <Historie p={p} akt={akt} liste={liste} leitung={leitung} onOffen={melden("storno")} />
       </div>
     </details>);
 }
 
 /* ------------------------------ Übersicht (Personal) ------------------------------ */
+/** Historie der Anrechnungsreihenfolge: je Änderung Zeitpunkt, Reihenfolge und Grundlage. */
+function anrechnungsVerlauf(roh) {
+  const v = Array.isArray(roh.verlauf) ? roh.verlauf : [];
+  return v.map((x, i) => {
+    const stand = (i + 1 < v.length ? v[i + 1].vorher : roh) || {};
+    const t = stand.tilgungGrundlage ? stand.tilgung : TILGUNG_STANDARD;
+    return `${datumVon(x.am)}: ${TILGUNG_TEXT[t]}${stand.tilgungGrundlage ? ` (Grundlage: ${stand.tilgungGrundlage})` : ""}`;
+  }).reverse();
+}
 function Einstellung({ m, akt }) {
   const e = einstellungVon(m);
   const roh = (m.einstellungen || {})[EINSTELLUNG_FELD];
-  const [f, setF] = useState({ ab: String(e ? e.ab : heute().slice(0, 4)), vorlauf: String(e ? e.hinweisVorlaufTage : HINWEIS_VORLAUF_STANDARD), tilgung: e ? e.tilgung : "fruehesteFrist" });
+  const [f, setF] = useState({ ab: String(e ? e.ab : heute().slice(0, 4)), vorlauf: String(e ? e.hinweisVorlaufTage : HINWEIS_VORLAUF_STANDARD), tilgung: e ? e.tilgung : TILGUNG_STANDARD, grundlage: (roh && roh.tilgungGrundlage) || "",
+    halb: !!(e && e.halbeTage), halbGrundlage: (e && e.halbeTage && e.halbeTage.grundlage) || "" });
   const { senden, anzeige, laeuft, fehlerSetzen } = useSenden(akt);
   const speichern = () => {
-    const neu = { ab: zahlVon(f.ab), hinweisVorlaufTage: zahlVon(f.vorlauf), tilgung: f.tilgung, ...(roh && roh.regeln ? { regeln: roh.regeln } : {}) };
+    const neu = { ab: zahlVon(f.ab), hinweisVorlaufTage: zahlVon(f.vorlauf), tilgung: f.tilgung, ...(f.tilgung !== TILGUNG_STANDARD ? { tilgungGrundlage: f.grundlage.trim() } : {}), ...(roh && roh.regeln ? { regeln: roh.regeln } : {}),
+      ...(f.halb ? { halbeTage: { grundlage: f.halbGrundlage.trim() } } : {}) };
     const fehler = einstellungFehler(neu);
     if (fehler) { fehlerSetzen(fehler); return; }
     senden("einstellung", { einstellung: neu });
@@ -366,7 +380,14 @@ function Einstellung({ m, akt }) {
         <Field label="Hinweis fällig (Tage vor der Frist)"><Inp inputMode="numeric" value={f.vorlauf} onChange={(x) => setF({ ...f, vorlauf: x.target.value })} /></Field>
         <Field label="Urlaub wird angerechnet auf"><Sel aria-label="Urlaub wird angerechnet auf" value={f.tilgung} onChange={(x) => setF({ ...f, tilgung: x.target.value })}>
           {TILGUNG.map((t) => <option key={t} value={t}>{TILGUNG_TEXT[t]}</option>)}</Sel></Field>
+        {f.tilgung !== TILGUNG_STANDARD && <Field label="Grundlage der abweichenden Reihenfolge"><Inp value={f.grundlage} onChange={(x) => setF({ ...f, grundlage: x.target.value })} /></Field>}
+        <Field label="Halbe Urlaubstage"><Sel aria-label="Halbe Urlaubstage" value={f.halb ? "ein" : "aus"} onChange={(x) => setF({ ...f, halb: x.target.value === "ein" })}>
+          <option value="aus">aus</option><option value="ein">ein, nur Mehrurlaub</option></Sel></Field>
+        {f.halb && <Field label="Rechtsgrundlage für halbe Tage" hint="Nur tariflicher und vertraglicher Mehrurlaub. Selbst zu klären: Trägt die Grundlage halbe Tage, ist der Betriebsrat beteiligt? Arbeitszeit und Entgelt des halben Tages werden nicht gerechnet.">
+          <Inp value={f.halbGrundlage} onChange={(x) => setF({ ...f, halbGrundlage: x.target.value })} /></Field>}
       </div>
+      {roh && roh.verlauf && <ul aria-label="Verlauf der Anrechnung" style={{ ...text(), margin: 0, paddingLeft: 18 }}>
+        {anrechnungsVerlauf(roh).map((z) => <li key={z}>{z}</li>)}</ul>}
       <div><Btn size="sm" disabled={laeuft} onClick={speichern}>{e ? "Einstellung speichern" : "Fristenkonto einschalten"}</Btn></div>
       {anzeige}
     </div>);

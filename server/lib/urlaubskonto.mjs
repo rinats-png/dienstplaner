@@ -15,13 +15,13 @@
    Aufhebung ist ein Storno mit Grund. Korrekturen und Gutschriften wirken ab ihrem Zeitpunkt (nie in abgeschlossene
    Abrechnungsmonate hinein).
 
-   Sicht: Leitung und Kundenrolle alles; Planung jedes Konto ohne Arbeitsunfähigkeit, sonst nur den neutralen Vermerk
-   „Urlaubskonto liegt bei der Leitung“ (keine Einträge, keine Zahlen); Beschäftigte und Schichtverantwortung nur das eigene Konto; Betriebsrat nichts. Konten anonymisierter
+   Sicht: Leitung und Kundenrolle alles; Planung bei Fristenführung für jede andere Person einheitlich nur den neutralen
+   Vermerk „Urlaubskonto liegt bei der Leitung“ (keine Einträge, keine Zahlen), dazu das eigene Konto; Beschäftigte und Schichtverantwortung nur das eigene Konto; Betriebsrat nichts. Konten anonymisierter
    Personen entfallen, Freitexte mit der Frist der Gründe (urlaubsfristen.mjs, urlaubskontenBereinigen).
    Rein: keine Ablage, kein Netz.
    ========================================================================== */
 import { randomBytes } from "node:crypto";
-import { KONTEN_FELD, EINSTELLUNG_FELD, EREIGNIS_FORMEN, STORNIERBAR, einstellungFehler, einstellungVon, wirksameEreignisse } from "./urlaubsfristen.mjs";
+import { KONTEN_FELD, EINSTELLUNG_FELD, EREIGNIS_FORMEN, STORNIERBAR, einstellungFehler, einstellungVon, wirksameEreignisse, TILGUNG_STANDARD } from "./urlaubsfristen.mjs";
 import { servermitteilung } from "./mitteilungen.mjs";
 import { resturlaubModus } from "./resturlaub-hinweise.mjs";
 
@@ -29,14 +29,14 @@ import { resturlaubModus } from "./resturlaub-hinweise.mjs";
 export const VERFALL_FESTSTELLUNG_AN = false;
 export const URLAUBSKONTO_AKTIONEN = Object.freeze(["einstellung", "ereignis", "jahreswechsel"]);
 export const URLAUBSKONTO_RUMPF = Object.freeze(["aktion", "personId", "ereignis", "einstellung", "jahr"]);
-const NUR_LEITUNG = Object.freeze(["aufteilung", "uebernahme", "korrektur", "uebertragungsgrund", "arbeitsunfaehigkeit", "pruefvermerk", "storno", "verfall"]);
+const NUR_LEITUNG = Object.freeze(["aufteilung", "uebernahme", "korrektur", "uebertragungsgrund", "arbeitsunfaehigkeit", "pruefvermerk", "storno", "verfall", "halbtag"]);
 const PLANUNG = Object.freeze(["hinweis", "kenntnisnahme"]);
 /** Fachliche Felder je Typ (alles andere aus dem Rumpf wird verworfen). */
 const FELDER = Object.freeze({
   aufteilung: ["jahr", "tage"], uebernahme: ["jahr", "art", "tage", "grund"], korrektur: ["jahr", "art", "tage", "grund"],
   hinweis: ["posten", "aufforderung", "belehrung", "kanal", "text"], kenntnisnahme: ["hinweisId", "weg", "nachweis", "datum"],
   uebertragungsgrund: ["jahr", "grund", "art", "text"], arbeitsunfaehigkeit: ["vonTag", "bisTag", "nachweis", "langandauernd"],
-  pruefvermerk: ["jahr", "art", "text"], verfall: ["jahr", "art", "fristEnde", "tage", "begruendung"], storno: ["bezug", "grund"],
+  pruefvermerk: ["jahr", "art", "text"], halbtag: ["datum"], verfall: ["jahr", "art", "fristEnde", "tage", "begruendung"], storno: ["bezug", "grund"],
 });
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const leitung = (darf) => darf("org.edit");
@@ -87,16 +87,21 @@ export function urlaubskontenAusGespeichert(altM, neuM, { neueBehalten = false }
   return anfangsbestandAusGespeichert(altM, aus, neueBehalten);
 }
 
-/** Vermerk statt Konto in der Sicht der Planung (Betreiberentscheidung 12.12. Nr. 1: keine Offenlegung von Gesundheitsdaten). */
+/** Vermerk statt Konto in der Sicht der Planung (Betreiberentscheidung 13.12. 9B: keine indirekten Rückschlüsse). */
 export const BEI_LEITUNG = Object.freeze({ beiLeitung: true });
-/** Sicht der Planung: Ein Konto, dessen Rechnung Angaben zur Arbeitsunfähigkeit braucht, geht nicht hinaus — weder die
-    Einträge noch daraus ableitbare Werte (Jahresstand, Reste, Fristen); an seiner Stelle nur der neutrale Vermerk
-    BEI_LEITUNG. Die übrigen Konten unverändert. Leitung/Kundenrolle alles. */
-export function urlaubskontenSichtVoll(w, rolle, ich = null) {
-  if (!istObjekt(w) || rolle === "leitung" || rolle === "kunde") return w;
-  return Object.fromEntries(Object.entries(w).map(([pid, k]) => [pid, ich !== null && ich !== undefined && String(ich) === pid ? k   // das eigene Konto
-    : istObjekt(k) && Array.isArray(k.ereignisse)
-    && k.ereignisse.some((e) => istObjekt(e) && e.typ === "arbeitsunfaehigkeit") ? { ...BEI_LEITUNG } : k]));
+/** Sicht der Planung bei Fristenführung: einheitlich für jede Person außer der eigenen nur der Vermerk BEI_LEITUNG —
+    unabhängig davon, ob und was in ihrem Konto steht. Ohne Fristenführung unverändert. Leitung/Kundenrolle alles.
+    `sicht` ist der schon beschnittene Betrieb; Rückgabe ist derselbe Betrieb mit den Konten dieser Rolle. */
+export function urlaubskontenSichtVoll(sicht, rolle, ich = null) {
+  if (rolle === "leitung" || rolle === "kunde") return sicht;
+  const w = istObjekt(sicht[KONTEN_FELD]) ? sicht[KONTEN_FELD] : {};
+  const fuehrt = istObjekt(sicht.einstellungen) && istObjekt(sicht.einstellungen[EINSTELLUNG_FELD]);
+  if (!fuehrt && !(KONTEN_FELD in sicht)) return sicht;
+  const eigen = ich === null || ich === undefined ? null : String(ich);
+  const ids = new Set([...Object.keys(w), ...(Array.isArray(sicht.personen) ? sicht.personen : []).filter(istObjekt).map((p) => String(p.id))]);
+  const konten = Object.fromEntries([...ids].flatMap((pid) => (pid !== eigen ? [[pid, { ...BEI_LEITUNG }]]
+    : Object.prototype.hasOwnProperty.call(w, pid) ? [[pid, w[pid]]] : [])));
+  return { ...sicht, [KONTEN_FELD]: konten };
 }
 /** Sicht der Beschäftigten: nur das eigene Konto. */
 export function urlaubskontoEigenes(w, ich) {
@@ -140,8 +145,9 @@ export function urlaubskontoAktion(m, rumpf, wer, darf, { jetzt, heute, fristen 
       if (betroffen) return absage(422, `Fristen lassen sich erst ab ${altbestandJahr} führen: Bei ${betroffen} ${betroffen === 1 ? "Person" : "Personen"} ist ein `
         + `bisheriger Urlaubsübertrag hinterlegt, der sonst nicht angerechnet würde.`);
     }
-    const neu = { ab: e.ab, altbestandJahr, ...(e.tilgung ? { tilgung: e.tilgung } : {}), ...(e.hinweisVorlaufTage ? { hinweisVorlaufTage: e.hinweisVorlaufTage } : {}),
-      ...(e.regeln ? { regeln: e.regeln } : {}),
+    const neu = { ab: e.ab, altbestandJahr, ...(e.tilgung ? { tilgung: e.tilgung } : {}),
+      ...(e.tilgung && e.tilgung !== TILGUNG_STANDARD ? { tilgungGrundlage: e.tilgungGrundlage.trim() } : {}), ...(e.hinweisVorlaufTage ? { hinweisVorlaufTage: e.hinweisVorlaufTage } : {}),
+      ...(e.regeln ? { regeln: e.regeln } : {}), ...(e.halbeTage ? { halbeTage: { grundlage: e.halbeTage.grundlage.trim() } } : {}),
       verlauf: [...(alt && Array.isArray(alt.verlauf) ? alt.verlauf : []), { am, rolle: wer.rolle, vorher: alt ? { ...alt, verlauf: undefined } : null }] };
     return { mandant: { ...m, einstellungen: { ...(istObjekt(m.einstellungen) ? m.einstellungen : {}), [EINSTELLUNG_FELD]: neu } }, ereignisse: [] };
   }
@@ -207,6 +213,12 @@ export function urlaubskontoAktion(m, rumpf, wer, darf, { jetzt, heute, fristen 
     if (ev.weg === "app" && wirksam.some((x) => x.typ === "kenntnisnahme" && x.weg === "app" && String(x.hinweisId) === String(h.id)))
       return { mandant: m, ereignisse: [] };   // schon bestätigt: nichts doppelt
   }
+  if (typ === "halbtag") {
+    if (!einstellungVon(m)?.halbeTage) return absage(409, "Halbe Urlaubstage sind für diesen Betrieb nicht eingeschaltet.");
+    if ((person.eintritt && ev.datum < person.eintritt) || (person.austritt && ev.datum > person.austritt)) return absage(422, "Das Datum liegt außerhalb der Beschäftigung.");
+    if (ev.datum < `${einstellungVon(m).ab}-01-01` || Number(ev.datum.slice(0, 4)) > Number(heute.slice(0, 4)) + 1) return absage(422, "Datum ab dem ersten Fristenjahr bis Ende des Folgejahres.");
+    if (typeof fristen !== "function") return absage(500, "Rechnung fehlt.");
+  }
   if (typ === "uebernahme" && wirksam.some((x) => x.typ === "uebernahme" && x.jahr === ev.jahr && x.art === ev.art))
     return absage(409, "Für dieses Anspruchsjahr und diese Art ist schon ein Bestand übernommen (doppelte Gutschrift). Zuerst stornieren.");
   if (typ === "storno") {
@@ -220,6 +232,11 @@ export function urlaubskontoAktion(m, rumpf, wer, darf, { jetzt, heute, fristen 
 
   const fertig = /** @type {any} */ ({ id: neueId(), ...ev, am, von });
   const mandant = { ...m, [KONTEN_FELD]: { ...konten, [person.id]: { ...k, ereignisse: [...liste, fertig] } } };
+  if (typ === "halbtag") {
+    /* Nur annehmen, wenn er und alle bisher angerechneten halben Tage aus dem Mehrurlaub gedeckt sind. */
+    const ungedeckt = (x) => (fristen(x, person, `${ev.datum.slice(0, 4)}-12-31`)?.halbUngedeckt || []).length;
+    if (ungedeckt(mandant) > ungedeckt(m)) return absage(422, "Kein halber Tag möglich: Dafür muss ein halber Tag tariflicher oder vertraglicher Mehrurlaub offen sein und darf an dem Tag kein Urlaub stehen.");
+  }
   /* Ein Hinweis nutzt den bestehenden Mitteilungsweg an genau diese Person — kein Nachweis, die Kenntnisnahme bleibt ein
      eigener Schritt. Bei ausgeschalteten Resturlaub-Hinweisen (E-14) entsteht keine Mitteilung. */
   if (typ !== "hinweis" || resturlaubModus(m) === "aus") return { mandant, ereignisse: [fertig] };
