@@ -62,5 +62,18 @@ export function anmeldeflutZahl(jetzt = Date.now(), fensterMs = FENSTER_MS) {
   return flut.length;
 }
 
+/* ABN-S2-de: dasselbe für das Einlösen einer Einladung (eigene Art `einladung-annehmen`, ABN-S2-b) — eine Einlöseflut
+   an DEREN Gesamtgrenze. Eigene Liste, damit der Alarm beide Wege getrennt zählt. */
+/** @type {number[]} */
+const einloeseflut = [];
+export function einloeseflutVermerken(jetzt = Date.now()) {
+  einloeseflut.push(jetzt);
+  if (einloeseflut.length > HOECHSTENS) einloeseflut.splice(0, einloeseflut.length - HOECHSTENS);
+}
+export function einloeseflutZahl(jetzt = Date.now(), fensterMs = FENSTER_MS) {
+  while (einloeseflut.length && einloeseflut[0] <= jetzt - fensterMs) einloeseflut.shift();
+  return einloeseflut.length;
+}
+
 /** Nur für Prüfungen. */
-export function zaehlungLeeren() { for (const l of zeiten.values()) l.length = 0; flut.length = 0; }
+export function zaehlungLeeren() { for (const l of zeiten.values()) l.length = 0; flut.length = 0; einloeseflut.length = 0; }

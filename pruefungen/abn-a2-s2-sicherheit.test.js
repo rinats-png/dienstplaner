@@ -539,6 +539,23 @@ describe("R-A2-1: gleichzeitige Anfragen (Review #536, Proben G1–G3)", () => {
     expect(st.filter((x) => x !== 429).length, JSON.stringify(st)).toBeLessThanOrEqual(10);
     expect(st.slice(10).every((x) => x === 429), JSON.stringify(st)).toBe(true);
   });
+
+  it("G4: sechs Leitungen schicken je 12 falsche Nachweise GLEICHZEITIG → installationsweit höchstens 40 verglichen (Rategrenze), je Raum höchstens 10; keiner stellt aus", async () => {
+    const t = [];
+    for (let r = 1; r <= 6; r++) {
+      await raumAnlegen(`abn-g4-${r}`);
+      t.push(await sitzung(`abn-g4-${r}`, "leitung", "l1"));
+    }
+    vi.setSystemTime(Date.now() + 6 * 60 * 1000);
+    const st = await parallel(72, (i) => einladen(t[i % 6].token, { personId: "z1",
+      bestaetigung: { zugangscode: `FALS-G4-${String(i).padStart(4, "0")}` } }));
+    expect(st.some((x) => x.status === 200 || x.einladung)).toBe(false);
+    const verglichen = st.filter((x) => x.status !== 429);
+    expect(verglichen.every((x) => x.status === 403), JSON.stringify(st.map((x) => x.status))).toBe(true);
+    for (let r = 0; r < 6; r++)
+      expect(st.filter((x, i) => i % 6 === r && x.status !== 429).length, `Raum ${r + 1}`).toBeLessThanOrEqual(10);
+    expect(verglichen.length, "Rategrenze einladung-nachweis:gesamt (40) auch gleichzeitig").toBeLessThanOrEqual(40);
+  });
 });
 
 describe("ABN-S2: Anmeldeflut aus vielen Herkünften (vorbestehend) — Ist-Verhalten und Grenzen des Angriffs", () => {
@@ -828,6 +845,20 @@ describe("ABN-S2-b behoben: Einlösen und Anmelden teilen keinen Zähler mehr", 
     const danach = await einloesen(token, "10.83.1.2");
     expect(danach.status, danach.roh).toBe(200);
     expect(danach.zugangscode).toBeTruthy();
+  });
+
+  it("S2-d4 Alarm „anmeldebremse“ (Schalter an) erfasst auch eine Einlöseflut an der Gesamtgrenze von einladung-annehmen — getrennt gezählt, nur Zahlen", async () => {
+    vi.stubEnv("CENTRIC_ALARM_ANMELDEBREMSE", "true");
+    try {
+      expect((await GESUND.zustand({ frisch: true })).pruefungen.anmeldebremse.stufe).toBe("ok");
+      for (let q = 0; q < 25; q++) for (let i = 0; i < 9; i++) await einloesen(falschesToken(), `10.84.0.${q + 1}`);
+      const a = (await GESUND.zustand({ frisch: true })).pruefungen.anmeldebremse;
+      expect(a).toMatchObject({ stufe: "warnung", fensterMinuten: 15, abweisungenGesamt: 0 });
+      expect(a.abweisungenEinloesenGesamt).toBeGreaterThanOrEqual(1);
+      expect(Object.keys(a).sort()).toEqual(["abweisungenEinloesenGesamt", "abweisungenGesamt", "fensterMinuten", "stufe"]);
+      vi.setSystemTime(Date.now() + 16 * 60 * 1000);
+      expect((await GESUND.zustand({ frisch: true })).pruefungen.anmeldebremse.stufe, "nach 15 min wieder ok").toBe("ok");
+    } finally { vi.unstubAllEnvs(); }
   });
 
   it("S2-b2 Gegenprobe je Herkunft: 9 falsche Tokens → [8 × 410, 429], dann wartet auch das gültige Token dieser Herkunft; dieselbe Herkunft meldet sich mit dem Betreibercode an", async () => {
