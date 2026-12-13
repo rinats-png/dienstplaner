@@ -35,7 +35,7 @@ export const KI_STEUERUNG_TEXTE = Object.freeze({
   nichtVerfuegbar: "nicht verfügbar",
   nichtVerfuegbarText: "Dieser Bereich ist für diesen Betrieb derzeit nicht verfügbar.",
   haupt: "Intelligence für diesen Betrieb",
-  an: "an", aus: "aus", systemSperre: "Sperre durch das System (Stand nicht lesbar). Aufheben kann sie nur die Leitung mit ausdrücklicher Bestätigung.",
+  an: "an", aus: "aus",
   frage: "Gibt es einen Betriebsrat, Personalrat oder eine Mitarbeitervertretung?",
   frageHinweis: "Bei „ja“ bleibt alles pausiert, bis die Leitung die Pause aufhebt. Ohne Antwort lässt sich nichts einschalten.",
   ja: "Ja", nein: "Nein", unbeantwortet: "noch nicht beantwortet",
@@ -98,8 +98,8 @@ export function KiSteuerung({ sitz, akt, prozess = KI_STEUERUNG_PROZESS }) {
   const leitung = rolle === "leitung";
   const br = rolle === "betriebsrat";
   const frage = t.betriebsratFrage ? t.betriebsratFrage.antwort : null;
-  const lp = t.leitungPause && t.leitungPause.aktiv ? t.leitungPause : null, eigen = t.pause.aktiv || !!lp; // Leitung-Pause, auch „ja“
-  const gelesen = kiSteuerungLesen(m.einstellungen), gesperrt = !!gelesen && (gelesen.systemSperreUngueltig === true || gelesen.systemSperre?.aktiv === true), pausiert = eigen || gesperrt; // #716-C4
+  const lp = t.leitungPause && t.leitungPause.aktiv ? t.leitungPause : null, pausiert = t.pause.aktiv || !!lp; // Leitung-Pause, auch „ja“
+  const gelesen = kiSteuerungLesen(m.einstellungen);
   const pv = gelesen && gelesen.pauseVerlangen ? gelesen.pauseVerlangen : null;   // A-6: Verlangen der Vertretung
   const pvOffen = !!pv && pv.status === "offen";
   /* Koordinator 03.12.: Nur wenn der Server sagt, dass die eigene Pause des Betriebsrats wirkt (genau true), gibt es ihren Knopf;
@@ -135,20 +135,20 @@ export function KiSteuerung({ sitz, akt, prozess = KI_STEUERUNG_PROZESS }) {
 
         <section aria-label={T.pause} style={{ marginBottom: 18 }}>
           <div><strong style={{ color: C.text }}>{T.pause}: {pausiert ? T.pauseAktiv : T.pauseAus}</strong></div>
-          <div style={NUM}>{wer(lp || t.pause, m)}</div>{gesperrt && <div role="status">{T.systemSperre}</div>}
+          <div style={NUM}>{wer(lp || t.pause, m)}</div>
           <div>{vertretungText(br ? (brPauseWirkt ? T.pauseHinweisBetriebsrat : T.verlangenNurLeitung) : leitung ? T.pauseHinweisLeitung : T.pauseHinweisAndere, m)}</div>
           {br && brPauseWirkt && !t.pause.aktiv && (
             <div style={{ marginTop: 8 }}>
               <Btn style={ZIEL} onClick={() => akt.setzeKiPause(true)}>{T.pauseSetzen}</Btn>
             </div>)}
-          {leitung && eigen && (/* zuerst genau die Leitung-Pause (Stempel), sonst die Pause des Betriebsrats; nie beide mit einem Klick */
+          {leitung && pausiert && (/* zuerst genau die Leitung-Pause (Stempel), sonst die Pause des Betriebsrats; nie beide mit einem Klick */
             <div style={{ marginTop: 8 }}>
               <Btn style={ZIEL} kind="primary" onClick={() => akt.setzeKiSteuerung(lp ? { leitungPause: { aktiv: false, am: lp.am, nr: lp.nr ?? 0 } } : { pause: { aktiv: false, am: t.pause.am, nr: t.pause.nr ?? 0 } })}>{T.pauseAufheben}</Btn>
             </div>)}
           {/* A-6: Verlangen der Vertretung — Status als Text; die Leitung entscheidet selbst, nichts pausiert von allein. */}
           {pv && <div role="status" style={{ marginTop: 8 }}>{T[VERLANGEN_STATUS_TEXT[pv.status]]}<span style={NUM}>{" · "}{wer(pv, m)}</span></div>}
           {br && <div style={{ marginTop: 8 }}>{T.verlangenHinweis}</div>}
-          {br && !pvOffen && !eigen && (
+          {br && !pvOffen && !pausiert && (
             <div style={{ marginTop: 8 }}>
               <Btn style={ZIEL} onClick={() => akt.verlangeKiPause(pv ? pv.nr ?? 0 : 0)}>{T.verlangen}</Btn>
             </div>)}
@@ -156,7 +156,7 @@ export function KiSteuerung({ sitz, akt, prozess = KI_STEUERUNG_PROZESS }) {
             <div style={{ marginTop: 8 }}>
               <div><strong style={{ color: C.text }}>{T.verlangenLeitung}</strong></div>
               <div style={{ marginTop: 8, display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <Btn style={ZIEL} kind="primary" onClick={() => akt.setzeKiSteuerung({ ...(eigen ? {} : { leitungPause: { aktiv: true } }),
+                <Btn style={ZIEL} kind="primary" onClick={() => akt.setzeKiSteuerung({ ...(pausiert ? {} : { leitungPause: { aktiv: true } }),
                   pauseVerlangen: { status: "pausiert", nr: pv.nr ?? 0 } })}>{T.verlangenPausieren}</Btn>
                 <Btn style={ZIEL} onClick={() => akt.setzeKiSteuerung({ pauseVerlangen: { status: "abgelehnt", nr: pv.nr ?? 0 } })}>{T.verlangenAblehnen}</Btn>
               </div>

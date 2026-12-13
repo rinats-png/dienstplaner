@@ -247,7 +247,7 @@ Erste Fassung (e9bfab1b, ersetzt): M1 BR-Pause nicht synthetisch 3, M2 Leitungsp
 
 **Folgepaket vor `KI_STEUERUNG_PROZESS` (Delta-Review PR #716, nur benannt, nicht umgesetzt; vor dem Einschalten von `KI_STEUERUNG_PROZESS` zu erledigen):**
 - ~~#716-C2~~ **erledigt (Sammelzweig `sammel/intel-1112`, siehe unten):** Wiederherstellung bei unlesbaren heutigen Einstellungen setzt die Sperre durch das System statt die Steuerung zu löschen.
-- ~~#716-C4~~ **erledigt (13.12., lokal/betriebssteuerung-1213):** Die Karte zeigt die System-Sperre; „Pause aufheben“ erscheint nur für eigene Pausen.
+- #716-C4: Die gepinnte Karte `src/ansichten/ki-steuerung.jsx` zeigt die System-Sperre nicht — Pin-Antrag vor Einschalten von `KI_STEUERUNG_PROZESS`.
 - ~~#716-C5~~ **erledigt (Sammelzweig `sammel/intel-1112`, siehe unten):** die selbst unlesbare `systemSperre` wird beim Ersetzen mit Vermerk protokolliert.
 
 ## WP-I16 Folgepunkte #716-C2 und #716-C5 (Sammelzweig `sammel/intel-1112`; lokal getestet, unabhängiges Review offen)
@@ -268,5 +268,5 @@ Lokal (TZ=UTC, `--maxWorkers=2`): `intelligence-steuerung*`, `sicherungen*`, `wi
   Damit ist der frühere Punkt „nicht umgesetzt“ aus Teil 3 erledigt. Test `intelligence-steuerung-zugaenge.test.js` (rot → grün).
 - #716-C2: Test über den echten Handler nachgeholt (`intelligence-steuerung-unlesbar.test.js`: GET, Wiederherstellen, GET, Aufheben mit Stempel; schlägt ohne die
   System-Sperre in `sicherungen.mjs` fehl). Keine Codeänderung.
-- #716-C4 erledigt und Betreiber-Notschalter alle/je Betrieb als `CENTRIC_KI_NOTSCHALTER` gebaut (13.12.). Weiter offen: Sperre nur der Opus-Stufe (erst mit Anbieteranbindung),
+- Weiter offen: #716-C4 (Pin-Antrag Karte `ki-steuerung.jsx`), Betreiber-Notschalter je Betrieb bzw. Opus-Stufe (braucht Betreiberschreibweg und Entscheidung),
   rechtliche Prüfung und Wiederaktivierungsregeln, Vier-Augen für Betriebsrat-Konten.

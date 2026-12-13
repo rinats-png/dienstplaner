@@ -125,29 +125,3 @@ describe("A-6 Oberfläche: Pausierung bei der Leitung verlangen", () => {
     }
   });
 });
-
-describe("#716-C4: Die Karte zeigt die Sperre durch das System", () => {
-  const sperre = { aktiv: true, nr: 1, am: "2026-12-01T08:00:00.000Z", vonRolle: "system", vonPerson: null };
-  const grund = { betriebsratFrage: { antwort: "nein", am: "2026-11-01T08:00:00.000Z" }, betrieb: { an: true, am: "2026-11-01T08:00:00.000Z" } };
-  const zeige = (rolle, extra) => rendere(rolle, { kiSteuerung: { ...grund, ...extra } });
-
-  it("aktiv oder unlesbar: „pausiert“ mit Grund, ohne Knopf „Pause aufheben“ (der höbe sie nicht auf)", () => {
-    for (const systemSperre of [sperre, "kaputt"]) for (const rolle of ["leitung", "betriebsrat", "planer"]) {
-      const html = zeige(rolle, { systemSperre });
-      expect(html, rolle).toContain(T.systemSperre);
-      expect(html).toContain(T.pauseAktiv);
-      expect(html).not.toContain(T.pauseAus);
-      expect(html).not.toContain(T.pauseAufheben);
-    }
-  });
-  it("ohne oder mit aufgehobener Sperre: nichts davon; neben einer eigenen Pause bleibt deren Knopf", () => {
-    for (const systemSperre of [undefined, { ...sperre, aktiv: false, nr: 2 }]) {
-      const html = zeige("leitung", systemSperre ? { systemSperre } : {});
-      expect(html).not.toContain(T.systemSperre);
-      expect(html).toContain(T.pauseAus);
-    }
-    const beide = zeige("leitung", { systemSperre: sperre, leitungPause: { aktiv: true, nr: 1, am: "2026-12-01T08:00:00.000Z", vonRolle: "leitung" } });
-    expect(beide).toContain(T.systemSperre);
-    expect(beide).toContain(T.pauseAufheben);
-  });
-});
