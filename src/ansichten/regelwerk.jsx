@@ -58,6 +58,33 @@ export function RuhezeitFeld({ label, wert, setze }) {
     </div>);
 }
 
+/* Kleinster sinnvoller Wert je Zahlenfeld. */
+export const REGEL_MIN = { maxFolge: 1, maxNachtFolge: 0, maxUrlaubJeEinheit: 0, sollWochenstunden: 1 };
+/** Eingabe eines Zahlenfelds: null = nicht übernehmen (leer, keine Zahl, unter dem Kleinstwert). */
+export const regelEingabeWert = (k, roh) => (String(roh).trim() !== "" && Number.isFinite(Number(roh)) && Number(roh) >= REGEL_MIN[k]
+  ? Number(roh) : null);
+
+/* Ein leeres Feld ist keine 0: Beim Überschreiben ging sonst sofort „0 Dienste in Folge“ in den Bestand, ebenso ein negativer Wert. */
+export function RegelZahlFeld({ k, label, wert, setze }) {
+  const [roh, setRoh] = useState(null);   // null: kein eigener Entwurf, das Feld zeigt den gespeicherten Wert
+  const fehlerId = useId();
+  const fehler = roh !== null && regelEingabeWert(k, roh) === null;
+  return (
+    <div>
+      <Field label={label}>
+        <Inp type="number" step="0.5" min={REGEL_MIN[k]} value={roh ?? wert ?? ""}
+          aria-invalid={fehler ? "true" : undefined} aria-describedby={fehler ? fehlerId : undefined}
+          onBlur={() => { if (!fehler) setRoh(null); }}
+          onChange={(e) => {
+            const r = e.target.value, v = regelEingabeWert(k, r);
+            setRoh(r);
+            if (v !== null) setze(v);
+          }} />
+      </Field>
+      {fehler && <div id={fehlerId}><Feldfehler text={`Bitte eine Zahl ab ${REGEL_MIN[k]} eingeben. Nicht übernommen.`} /></div>}
+    </div>);
+}
+
 /* W200 (Entscheidung 03.12.2026 A-6): „Mindestgruppe 5 als technischer Schutzwert (nicht als gesetzliche Grenze
    bezeichnen), je Betrieb erhöhbar“. Dieselbe Regel wie die Schreibprüfung (kleingruppe.mjs); eine ungültige Eingabe wird
    nicht übernommen, sondern am Feld erklärt. Leer: Vorgabe 5. Wirksam zeigt den Wert, mit dem gerechnet wird. */
@@ -121,9 +148,8 @@ export function Regelwerk({ m, akt }) {
       <div style={{ padding: 22, display: "grid", gap: 14 }}>
         {REGELFELDER.map(([k, l]) => (k === "ruhezeit"
           ? <RuhezeitFeld key={k} label={l} wert={m.einstellungen[k]} setze={(v) => akt.setzeEinstellung(k, v)} />
-          : <Field key={k} label={l || `Gleichzeitige Urlaube je ${m.einheitLabel}`}>
-            <Inp type="number" step="0.5" value={m.einstellungen[k]}
-              onChange={(e) => akt.setzeEinstellung(k, Number(e.target.value))} /></Field>))}
+          : <RegelZahlFeld key={k} k={k} label={l || `Gleichzeitige Urlaube je ${m.einheitLabel}`} wert={m.einstellungen[k]}
+            setze={(v) => akt.setzeEinstellung(k, v)} />))}
         <MindestgruppeFeld wert={m.einstellungen.kleingruppeK} setze={(v) => akt.setzeEinstellung("kleingruppeK", v)} />
 
         <div style={{ borderTop: `1px solid ${C.lineSoft}`, paddingTop: 16, marginTop: 2 }}>
