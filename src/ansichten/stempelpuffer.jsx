@@ -46,3 +46,39 @@ export function StempelPuffer({ akt }) {
     {info}
   </>);
 }
+
+/** Text des Hinweises auf jeder Ansicht — leer, wenn nichts wartet und nichts abgelehnt ist. */
+export function stempelHinweisText(liste) {
+  const n = (z) => liste.filter((e) => e && e.zustand === z).length;
+  const wartet = n("wartet"), abgelehnt = n("abgelehnt");
+  return [wartet ? `${wartet} Stempel ${wartet === 1 ? "wartet" : "warten"} noch auf das Senden` : "",
+    abgelehnt ? `${abgelehnt} Stempel abgelehnt` : ""].filter(Boolean).join(" · ");
+}
+
+/** So lange bleibt ein bloß Wartendes ungemeldet: Ein gewöhnliches Stempeln mit Netz soll die Ansicht nicht verschieben. */
+export const HINWEIS_NACH_MS = 3000;
+
+/* Dieselben Ereignisse wie an der Stempeluhr, nur gezählt — ändert nichts am Senden. */
+export function StempelHinweis() {
+  const [liste, setListe] = useState([]);
+  const [reif, setReif] = useState(false);
+  useEffect(() => {
+    let lebt = true;
+    SP.stempelEreignisse().then((l) => { if (lebt) setListe(l); });
+    const ab = SP.stempelBeobachten((l) => { if (lebt) setListe(l); });
+    return () => { lebt = false; ab(); };
+  }, []);
+  const wartet = liste.some((e) => e.zustand === "wartet");
+  useEffect(() => {
+    if (!wartet) { setReif(false); return undefined; }
+    const uhr = setTimeout(() => setReif(true), HINWEIS_NACH_MS);
+    return () => clearTimeout(uhr);
+  }, [wartet]);
+  const text = stempelHinweisText(reif ? liste : liste.filter((e) => e.zustand !== "wartet"));
+  if (!text) return null;
+  return (
+    <div role="status" style={{ marginBottom: 12, fontSize: 12.5, lineHeight: 1.45, textAlign: "left",
+      color: liste.some((e) => e.zustand === "abgelehnt") ? C.danger : C.warn, fontWeight: 600 }}>
+      {text} <span style={{ color: C.dim, fontWeight: 400 }}>— Einzelheiten an der Stempeluhr.</span>
+    </div>);
+}
