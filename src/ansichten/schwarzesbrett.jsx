@@ -16,7 +16,7 @@ export function SchwarzesBrett({ sitz, akt }) {
   const m = sitz.mandant;
   const [neu, setNeu] = useState(false);
   const [f, setF, leeren] = useEntwurf({ titel: "", text: "", wichtig: false, bis: "" });
-  const darfSchreiben = darf(sitz, "staff.edit") || darf(sitz, "org.edit") || darf(sitz, "plan.edit.unit");
+  const darfSchreiben = darf(sitz, "staff.edit") || darf(sitz, "org.edit");
   const eintraege = (m.aushang || []).slice().sort((a, b) => (a.wichtig === b.wichtig ? 0 : a.wichtig ? -1 : 1));
 
   return (

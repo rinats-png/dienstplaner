@@ -3246,7 +3246,7 @@ export function kommandoSuche(sitz, nav, frage) {
 
   const aktionen = [
     ["krank", "Krankmeldung erfassen", darf(sitz, "plan.edit.unit")],
-    ["verfuegbarkeit", "Verfügbarkeit bearbeiten", sitz.person.imSchichtdienst !== false],
+    ["verfuegbarkeit", "Verfügbarkeit bearbeiten", sitz.person.imSchichtdienst !== false && sitz.person.rolle !== "betriebsrat"],
     ["assistent", "Planungsassistent starten", darf(sitz, "plan.edit.all")],
     ["wizard", "Schichtplanung einrichten", darf(sitz, "pattern.edit")],
     ["aushang", "Aushangplan drucken", darf(sitz, "plan.view.unit")],

@@ -220,7 +220,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
                     hier steht es, damit niemand eine Auswahl trifft, die
                     danach mit einer Fehlermeldung zurückkommt. */}
                 {(() => {
-                  const meine = vergebbareRollen(sitz.rolle === "kunde" ? "leitung" : sitz.rolle);
+                  const meine = darf(sitz, "staff.edit") ? vergebbareRollen(sitz.rolle === "kunde" ? "leitung" : sitz.rolle) : [];
                   const darfIch = meine.includes(p.rolle) || !meine.length ? meine : [];
                   return darfIch.length ? (
                     <Sel value={p.rolle} onChange={(ev) => akt.setzeRolle(p.id, ev.target.value)} style={{ width: 180 }}

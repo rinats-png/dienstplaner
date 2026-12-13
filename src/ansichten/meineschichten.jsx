@@ -8,7 +8,7 @@ import { addDays, dauer, dow } from "../regelwerk.js";
 import { einheitAm, nachtAnteil, imDienst } from "../../server/lib/fachpruefung.mjs";
 import { H1, Btn, Card, CardHead, Pill, Lab, Field, Inp, Sel } from "../ui/bausteine.jsx";
 import { rolle } from "../lib/rollen.js";
-import { darf } from "../lib/berechtigung.js";
+import { darf, darfKrankMelden, nurPruefzugang } from "../lib/berechtigung.js";
 import { SelbstauskunftStatus, abweichendVorgabe, zweiterWert, ZweitesPaar, blattAbsenden } from "./selbstauskunft.jsx";
 import { Kennzahlen, Fehlerband } from "../gestalt/ansichten.jsx";
 import { urlaubAntragFehler } from "../lib/antragpruefung.js";
@@ -41,7 +41,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
   const kto = stundenkonto(m, ich, ym);
   const tage = Array.from({ length: 28 }, (_, i) => addDays(heute(), i));
   const meine = m.anfragen.filter((a) => a.personId === ich.id).sort((a, b) => (a.erstellt < b.erstellt ? 1 : -1));
-  const offen = offeneErfassung(m, ich, addDays(heute(), -1));
+  const offen = nurPruefzugang(sitz) ? [] : offeneErfassung(m, ich, addDays(heute(), -1));
   const einsatz = m.anfragen.filter((a) => a.personId === ich.id && a.typ === "einsatz" && a.status === "offen");
   const [korrektur, setKorrektur] = useState(null);
   const frei = freigabeStand(m, ym);
@@ -72,9 +72,11 @@ export function MeineSchichten({ sitz, akt, ym }) {
     <div>
       <H1 sub={`${ich.vorname} ${ich.nachname} · ${einheit ? einheit.name : "ohne Zuordnung"} · ${rolle(ich.rolle).label}`}
         right={<div style={{ display: "flex", gap: 9, flexWrap: "wrap" }}>
-          <Btn onClick={() => akt.oeffneWunsch(ich.id)}>Wunschdienste</Btn>
-          <Btn onClick={() => akt.oeffneVerfuegbarkeit(ich.id)}>Verfügbarkeit</Btn>
-          <Btn className="m-neutral" onClick={() => akt.oeffneKrankmeldung(ich.id)}><Icon n="krank" size={15} />Krank melden</Btn>
+          {!nurPruefzugang(sitz) && <>
+            <Btn onClick={() => akt.oeffneWunsch(ich.id)}>Wunschdienste</Btn>
+            <Btn onClick={() => akt.oeffneVerfuegbarkeit(ich.id)}>Verfügbarkeit</Btn></>}
+          {darfKrankMelden(sitz) &&
+            <Btn className="m-neutral" onClick={() => akt.oeffneKrankmeldung(ich.id)}><Icon n="krank" size={15} />Krank melden</Btn>}
           {darf(sitz, "req.create") && <>
             <Btn kind="primary" onClick={() => setAntrag("abwesenheit")}>Antrag stellen</Btn>
             <Btn onClick={() => setAntrag("tausch")}>Tausch anfragen</Btn></>}

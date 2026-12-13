@@ -226,6 +226,8 @@ const APP_PIN_ZEILEN = Object.freeze([
 /** W5 (2026-12-03): „Verwaltung → Betrieb“ ohne `protokoll` — zwei Zeilen lesen die fehlende Liste als leer (Begründung und
     gleiche Liste in v4-3b-querschnitt-1.test.js, APP_PIN_ERSETZT). Wörtlich zurückgesetzt, jede genau einmal. */
 const APP_PIN_ERSETZT = Object.freeze([
+  /* Rollendurchgang 13.12.: die Leiste unten bietet „Krank“ nicht dem Betriebsrat (Server weist ab). Gleiche Zeilenzahl, kein Stil. */
+  ['{!istBetreiber && sitz.person.rolle !== "betriebsrat" && <button onClick={() => akt.oeffneKrankmeldung(sitz.person.id)}>', '{!istBetreiber && <button onClick={() => akt.oeffneKrankmeldung(sitz.person.id)}>'],
   /* W70 Designabnahme 41/42 (Koordinator 2026-12-04, Nachtrag): Untertitel einzeilig wie die Referenz. Gleiche Zeilenzahl,
      nur Text des Attributs sub, kein Radius, keine Farbe, kein Inline-Stil. Der entfallene Satz zu 41 steht jetzt als leise
      Zeile in src/ansichten/datenschutz.jsx; der Hinweis auf den Ordner rechtliches/ war Entwicklerwissen. */

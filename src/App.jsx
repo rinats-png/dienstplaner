@@ -2139,7 +2139,7 @@ function AppInnen() {
                 borderRadius: "var(--v4-r-pille)", background: C.danger, color: istDunkel() ? C.bg : "#fff", fontSize: 9.5, fontWeight: 700,
                 display: "flex", alignItems: "center", justifyContent: "center", padding: "0 3px" }}>{ungelesen}</span>}
             </span>Post</button>}
-          {!istBetreiber && <button onClick={() => akt.oeffneKrankmeldung(sitz.person.id)}>
+          {!istBetreiber && sitz.person.rolle !== "betriebsrat" && <button onClick={() => akt.oeffneKrankmeldung(sitz.person.id)}>
             <span className="glyph" style={{ color: C.danger, display: "flex" }}><Icon n="krank" size={20} /></span>Krank</button>}
         </nav>)}
 

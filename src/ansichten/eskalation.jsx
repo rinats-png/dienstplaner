@@ -6,9 +6,10 @@ import { fLang } from "../lib/datum.js";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { Lab, Btn, Field } from "../ui/bausteine.jsx";
-import { imDienst } from "../../server/lib/fachpruefung.mjs";
+import { imDienst, einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { personTag } from "../lib/fachlogik.js";
-import { abwesenheitAm } from "../lib/fachlogik.js";
+import { abwesenheitAm, darfEinheit } from "../lib/fachlogik.js";
+import { darf } from "../lib/berechtigung.js";
 
 /* ====================== ESKALATION BEI UNTERDECKUNG ===================== */
 export function Eskalation({ sitz, datum, dienstId, akt, onClose }) {
@@ -18,7 +19,7 @@ export function Eskalation({ sitz, datum, dienstId, akt, onClose }) {
   const [grund, setGrund] = useState("");
   const [empfaenger, setEmpfaenger] = useState([]);
   const kandidaten = m.personen.filter((p) => imDienst(p, datum) && !personTag(m, p, datum).dienstId
-    && !abwesenheitAm(m, p.id, datum));
+    && !abwesenheitAm(m, p.id, datum) && darfEinheit(sitz, einheitAm(p, datum)));
 
   return (
     <Sheet open onClose={onClose} titel="Lücke eskalieren" width={640}>
@@ -46,21 +47,22 @@ export function Eskalation({ sitz, datum, dienstId, akt, onClose }) {
       <Btn disabled={!empfaenger.length} onClick={() => { akt.einsatzanfrage(datum, dienstId, empfaenger); onClose(); }}>
         Anfrage an {empfaenger.length} Personen</Btn>
 
-      <div style={{ marginTop: 26, paddingTop: 20, borderTop: `1px solid ${C.lineSoft}` }}>
-        <Lab style={{ marginBottom: 10 }}>Stufe 2 · Unterschreitung dokumentieren</Lab>
-        <div style={{ fontSize: 13, color: C.dim, marginBottom: 12, lineHeight: 1.5 }}>
-          Wenn niemand einsetzbar ist, bleibt die Unterschreitung. Die Begründung ist das,
-          was die verantwortliche Person absichert — und in der Pflege ist sie vorgeschrieben.
-        </div>
-        <Field label="Begründung und getroffene Maßnahmen">
-          <textarea className="inp" rows={3} value={grund} onChange={(e) => setGrund(e.target.value)}
-            placeholder="z. B. zwei kurzfristige Krankmeldungen, Anfrage an neun Personen ohne Zusage, Aufgaben priorisiert" /></Field>
-        <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 14 }}>
-          <Btn kind="quiet" onClick={onClose}>Abbrechen</Btn>
-          <Btn kind="danger" disabled={!grund.trim()}
-            onClick={() => { akt.dokumentiereUnterschreitung(datum, dienstId, grund); onClose(); }}>
-            Unterschreitung dokumentieren</Btn>
-        </div>
-      </div>
+      {darf(sitz, "plan.edit.all") && (
+        <div style={{ marginTop: 26, paddingTop: 20, borderTop: `1px solid ${C.lineSoft}` }}>
+          <Lab style={{ marginBottom: 10 }}>Stufe 2 · Unterschreitung dokumentieren</Lab>
+          <div style={{ fontSize: 13, color: C.dim, marginBottom: 12, lineHeight: 1.5 }}>
+            Wenn niemand einsetzbar ist, bleibt die Unterschreitung. Die Begründung ist das,
+            was die verantwortliche Person absichert — und in der Pflege ist sie vorgeschrieben.
+          </div>
+          <Field label="Begründung und getroffene Maßnahmen">
+            <textarea className="inp" rows={3} value={grund} onChange={(e) => setGrund(e.target.value)}
+              placeholder="z. B. zwei kurzfristige Krankmeldungen, Anfrage an neun Personen ohne Zusage, Aufgaben priorisiert" /></Field>
+          <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 14 }}>
+            <Btn kind="quiet" onClick={onClose}>Abbrechen</Btn>
+            <Btn kind="danger" disabled={!grund.trim()}
+              onClick={() => { akt.dokumentiereUnterschreitung(datum, dienstId, grund); onClose(); }}>
+              Unterschreitung dokumentieren</Btn>
+          </div>
+        </div>)}
     </Sheet>);
 }

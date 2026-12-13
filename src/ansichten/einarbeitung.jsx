@@ -21,7 +21,7 @@ export function Einarbeitung({ sitz, akt }) {
   const [neu, setNeu] = useState(false);
   const [f, setF, leeren] = useEntwurf(() => ({ personId: "", mentorId: "", von: heute(), bis: addDays(heute(), 56), ziel: "" }));
   const lage = useMemo(() => einarbeitungLage(m, heute(), addDays(heute(), 90)), [m]);
-  const darfPflegen = darf(sitz, "staff.edit") || darf(sitz, "plan.edit.unit");
+  const darfPflegen = darf(sitz, "staff.edit");
 
   return (
     <div>
