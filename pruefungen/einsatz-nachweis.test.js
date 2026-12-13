@@ -193,6 +193,12 @@ describe("Oberfläche", () => {
     expect(bild("leitung", "a1", [{ ...eintrag, weg: "selbst" }])).toContain("Selbstbestätigung");
     expect(bild("mitarbeiter", "a1", [{ ...eintrag, weg: null }])).not.toContain("Bestätigen");
     expect(bild("mitarbeiter", "a2", [])).toBe("");
+    /* Leitung ohne Entscheidungsrecht (Vier Augen): Hinweis statt Knöpfe; Beschäftigte bekommen ihn nicht. */
+    const hinweis = "Darüber muss eine andere Leitungsperson entscheiden";
+    expect(bild("leitung", "a1", [{ ...eintrag, weg: null }])).toContain(hinweis);
+    expect(bild("leitung", "a1", [{ ...eintrag, weg: "unabhaengig" }])).not.toContain(hinweis);
+    expect(bild("leitung", "a1", [{ ...eintrag, weg: null, status: "bestaetigt" }])).not.toContain(hinweis);
+    expect(bild("mitarbeiter", "a1", [{ ...eintrag, weg: null }])).not.toContain(hinweis);
     auswertungSchalterSetzen({});
   });
 });

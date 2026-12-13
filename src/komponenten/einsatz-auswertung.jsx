@@ -10,6 +10,7 @@ import * as SP from "../speicher.js";
 import { auswertungAn } from "../lib/auswertung-schalter.js";
 import { fKurz, zeitpunktText } from "../lib/datum.js";
 import { Btn, Card, Field, Inp, Sel } from "../ui/bausteine.jsx";
+import { krankRolle } from "../lib/berechtigung.js";
 
 const stunden = (min) => `${(Math.round(((min || 0) / 60) * 100) / 100).toLocaleString("de-DE")} h`;
 const ARTEN = { nacht: "Nacht", sonntag: "Sonntag", feiertag: "Feiertag", samstag: "Samstag" };
@@ -89,13 +90,13 @@ function Karte({ personId, ym, api, start }) {
 export function EinsatzNachweisKarte({ sitz, m, personId, api = SP, start = null }) {
   if (!auswertungAn("einsatzNachweis") || !sitz || !sitz.person || sitz.person.rolle === "betriebsrat") return null;
   if (sitz.person.rolle !== "leitung" && sitz.person.id !== personId) return null;
-  return <Nachweise key={String(personId)} m={m} personId={personId} api={api} start={start} />;
+  return <Nachweise key={String(personId)} m={m} personId={personId} api={api} start={start} leitung={krankRolle(sitz) === "leitung"} />;
 }
 
 const STATUS = { erfasst: "erfasst, noch nicht bestätigt", bestaetigt: "bestätigt", abgelehnt: "abgelehnt" };
 const LEER = { beginn: "", ende: "", pauseMin: "", anlass: "sonstiges", begruendung: "" };
 
-function Nachweise({ m, personId, api, start }) {
+function Nachweise({ m, personId, api, start, leitung }) {
   const [liste, setListe] = useState(start);
   const [form, setForm] = useState(LEER);
   const [fehler, setFehler] = useState(null);
@@ -125,10 +126,10 @@ function Nachweise({ m, personId, api, start }) {
     <Card className="kachel-karte auswertung-karte" data-einsatz-nachweis>
       <div className="kachel-karte-kopf"><strong>Verlängerte Einsätze nachweisen</strong></div>
       <div>Hält einen ungeplant verlängerten Einsatz mit Beginn und Ende fest. Der Nachweis ändert keine Ist-Zeit, kein Stundenkonto und keine Lohnausgabe.</div>
-      {!liste && <Btn disabled={laeuft} onClick={() => senden(null)}>{laeuft ? "Lädt …" : "Nachweise anzeigen"}</Btn>}
+      {!liste && <Btn kind="primary" disabled={laeuft} onClick={() => senden(null)}>{laeuft ? "Lädt …" : "Nachweise anzeigen"}</Btn>}
       {liste && (<>
         {eigene.length === 0 && <p>Noch keine Nachweise.</p>}
-        {eigene.map((e) => <Eintrag key={e.id} e={e} name={name} laeuft={laeuft} senden={senden} />)}
+        {eigene.map((e) => <Eintrag key={e.id} e={e} name={name} leitung={leitung} laeuft={laeuft} senden={senden} />)}
         <div data-entwurf="" className="zeilenkachel">
           <Field label="Beginn"><Inp type="datetime-local" value={form.beginn} onChange={feld("beginn")} /></Field>
           <Field label="Ende"><Inp type="datetime-local" value={form.ende} onChange={feld("ende")} /></Field>
@@ -137,14 +138,14 @@ function Nachweise({ m, personId, api, start }) {
             <option value="sonstiges">ungeplante Verlängerung</option>
             <option value="notlage">akute Notlage (nachträglich prüfen)</option></Sel></Field>
           <Field label="Begründung"><Inp value={form.begruendung} maxLength={300} onChange={feld("begruendung")} /></Field>
-          <Btn disabled={laeuft || !form.beginn || !form.ende} onClick={erfassen}>Erfassen</Btn>
+          <Btn kind="primary" disabled={laeuft || !form.beginn || !form.ende} onClick={erfassen}>Erfassen</Btn>
         </div>
       </>)}
       {fehler && <p role="alert">{fehler}</p>}
     </Card>);
 }
 
-function Eintrag({ e, name, laeuft, senden }) {
+function Eintrag({ e, name, leitung, laeuft, senden }) {
   const [grund, setGrund] = useState("");
   const [selbst, setSelbst] = useState(false);
   const entscheiden = (entscheidung) => senden({ aktion: "entscheiden", id: e.id, entscheidung, begruendung: grund,
@@ -160,8 +161,9 @@ function Eintrag({ e, name, laeuft, senden }) {
           <Field label="Begründung der Entscheidung"><Inp value={grund} maxLength={300} onChange={(ev) => setGrund(ev.target.value)} /></Field>
           {e.weg === "selbst" && <label><input type="checkbox" checked={selbst} onChange={(ev) => setSelbst(ev.target.checked)} />
             {" "}Selbstbestätigung: Es gibt keine zweite berechtigte Leitungsperson.</label>}
-          <Btn disabled={laeuft || (e.weg === "selbst" && !selbst)} onClick={() => entscheiden("bestaetigen")}>Bestätigen</Btn>
-          <Btn disabled={laeuft} onClick={() => entscheiden("ablehnen")}>Ablehnen</Btn>
+          <Btn kind="primary" disabled={laeuft || (e.weg === "selbst" && !selbst)} onClick={() => entscheiden("bestaetigen")}>Bestätigen</Btn>
+          <Btn kind="danger" disabled={laeuft} onClick={() => entscheiden("ablehnen")}>Ablehnen</Btn>
         </div>)}
+      {e.status === "erfasst" && !e.weg && leitung && <p>Darüber muss eine andere Leitungsperson entscheiden.</p>}
     </div>);
 }

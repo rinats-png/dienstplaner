@@ -7,7 +7,7 @@
    ========================================================================== */
 export const NACHTRAG_TAUSCH1212 = Object.freeze({
   "src/App.jsx": [
-    ["import { darf } from \"./lib/berechtigung.js\";\nimport { wartendeVergaben } from \"./lib/offene-schichten.js\";\n",
+    ["import { darf, krankRolle } from \"./lib/berechtigung.js\";\nimport { wartendeVergaben } from \"./lib/offene-schichten.js\";\n",
       "import { darf } from \"./lib/berechtigung.js\";\n"],
     ["      if (boerse) z.boerse = boerse;\n      /* Meldungen auf offene Schichten erzeugen keine Mitteilung: Wer vergibt, sieht sie sonst erst beim Nachsehen. */\n      const vergaben = darf(sitz, \"plan.edit.unit\") || darf(sitz, \"plan.edit.all\") ? wartendeVergaben(m, heute()) : 0;\n      if (vergaben) z.offene = vergaben;\n",
       "      if (boerse) z.boerse = boerse;\n"],

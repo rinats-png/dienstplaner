@@ -5,7 +5,7 @@ import { einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { kontoStandText, kontoVerlaufImJahr } from "../lib/kontostand.js";
 import { KontobeginnHinweis } from "../komponenten/kontobeginn-hinweis.jsx";
 import { kontoZeitraum, urlaubskonto, istStunden, sollStunden, stundenkonto, nachtJahr, darfEinheit, kontoSichtbar, abwArt, teilzeitProfil, kontoVerlauf, ABW, eintrittUebernehmen } from "../lib/fachlogik.js";
-import { darf } from "../lib/berechtigung.js";
+import { darf, krankRolle } from "../lib/berechtigung.js";
 import { pad, alterAm } from "../regelwerk.js";
 import { Sheet } from "../ui/leisten.jsx";
 import { Pill, KpiRow, Kpi, Lab, Field, Inp, Sel, Schalter, Card, Btn } from "../ui/bausteine.jsx";
@@ -339,7 +339,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
             {(p.einschraenkungen || {}).maxDiensteWoche > 0 && (
               <label style={{ display: "flex", alignItems: "flex-start", gap: 11, cursor: "pointer" }}>
                 <input type="checkbox" checked={(p.einschraenkungen || {}).maxDiensteWocheBetrieblich === true}
-                  disabled={!darfHoechstzahlUeberschreiten(sitz.rolle)}
+                  disabled={!darfHoechstzahlUeberschreiten(krankRolle(sitz))}
                   onChange={(e) => akt.setzeEinschraenkung(p.id, "maxDiensteWocheBetrieblich", e.target.checked)} />
                 <span style={{ fontSize: 13.5, lineHeight: 1.45 }}>Rein betriebliche Höchstzahl: Die Leitung darf sie mit Begründung überschreiten.
                   <span style={{ display: "block", fontSize: 12.5, color: C.dimmer }}>Nicht ankreuzen, wenn sie aus Attest, Gesetz, Tarif- oder Arbeitsvertrag folgt. Ohne Haken sperrt sie. Ändern darf das nur die Leitung.</span></span>
@@ -401,7 +401,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
             Vergangene Monate bleiben unverändert — die Zuordnung gilt erst ab dem Stichtag.</div>
           {p.zugehoerigkeit.length > 1 && <div style={{ fontSize: 12.5, color: C.dim, marginBottom: 14 }}>
             Verlauf: {p.zugehoerigkeit.map((z) => `${fKurz(z.ab)} ${(m.einheiten.find((x) => x.id === z.einheitId) || {}).name || "?"}`).join(" → ")}</div>}
-          {p.rolle === "leitung" && !["leitung", "kunde"].includes(sitz.zugangRolle === "kunde" ? "kunde" : sitz.person?.rolle)
+          {p.rolle === "leitung" && !["leitung", "kunde"].includes(krankRolle(sitz))
             ? <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.45 }}>Den Austritt einer Organisationsleitung ändert nur eine Organisationsleitung.</div>
             : !p.austritt
             ? <Btn kind="danger" onClick={() => { const d = window.prompt("Austritt zum (JJJJ-MM-TT):", d0); if (d) akt.setzeAustritt(p.id, d); }}>Austritt eintragen</Btn>

@@ -228,7 +228,7 @@ import { Adressaenderungen } from "./ansichten/adressaenderungen.jsx";
 import { JugendschutzSchalter } from "./ansichten/jugendschutz-schalter.jsx";
 import { VertretungArt } from "./app/vertretung-art.jsx";
 import { GeoSchalter } from "./ansichten/geo-schalter.jsx";
-import { darf } from "./lib/berechtigung.js";
+import { darf, krankRolle } from "./lib/berechtigung.js";
 import { wartendeVergaben } from "./lib/offene-schichten.js";
 import { ROLLEN, rolle, mehrzahl, ROLLEN_VORGABE, rollenName, vertretungText, RECHTE_GRUPPEN, ALLE_RECHTE, FESTE_RECHTE, rechteDerRolle } from "./lib/rollen.js";
 import { urlaubshinweiseFaellig, urlaubshinweisAblauf, zustellungAusstehend } from "./lib/zustellung.js";
@@ -2215,7 +2215,7 @@ function AppInnen() {
           }} />)}
 
       {fachFrage && sitz && sitz.mandant && (
-        <Bestaetigungsfrage lage={fachFrage} m={sitz.mandant} rolle={sitz.rolle}
+        <Bestaetigungsfrage lage={fachFrage} m={sitz.mandant} rolle={krankRolle(sitz)}
           onSchliessen={() => { setFachFrage(null); melde("Nicht gespeichert — die Änderung braucht eine Bestätigung."); }}
           onBestaetigen={(gelesen, gesammelt, begruendung) => {
             /* Die Einträge kommen ins Bestätigungsprotokoll; die Änderung des
