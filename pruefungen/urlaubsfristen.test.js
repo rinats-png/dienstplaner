@@ -342,3 +342,29 @@ describe("Verrechnung: gesetzlich zuerst, abweichend nur mit Grundlage (8B)", ()
     expect(einstellungFehler({ ab: 2027, tilgung: "gesetzlichZuerst" })).toBe(null);
   });
 });
+
+describe("Halbe Urlaubstage nur aus Mehrurlaub (6B)", () => {
+  const eingabe = { stichtag: "2027-06-01", bisJahr: 2027, ansprueche: { 2027: 30 }, verbrauch: tage("2027-02-01", 2),
+    ereignisse: [ev("aufteilung", "2027-01-02", { jahr: 2027, tage: { mindest: 20, vertrag: 10 } })] };
+  const r = (extra = [], e = EIN) => urlaubsfristenRechnen({ einstellung: e, ...eingabe, ereignisse: [...eingabe.ereignisse, ...extra] });
+  const halb = (datum) => ev("halbtag", "2027-03-01", { datum });
+  it("ohne halbe Tage byte-gleich, auch mit eingeschalteter Funktion", () => {
+    expect(JSON.stringify(r([], { ...EIN, halbeTage: { grundlage: "TV" } }))).toBe(JSON.stringify(r()));
+  });
+  it("Einschalten nur mit Rechtsgrundlage", () => {
+    expect(einstellungFehler({ ab: 2027, halbeTage: {} })).toMatch(/Rechtsgrundlage/);
+    expect(einstellungVon({ einstellungen: { urlaubsfristen: { ab: 2027, halbeTage: { grundlage: "TV § 3" } } } }).halbeTage).toEqual({ grundlage: "TV § 3" });
+  });
+  it("0,5 Tage aus dem Mehrurlaub, gesetzlicher Urlaub unverändert", () => {
+    const x = r([halb("2027-03-02")]);
+    const rest = Object.fromEntries(x.posten.map((p) => [p.art, p.rest]));
+    expect(rest).toEqual({ mindest: 18, vertrag: 9.5 });
+    expect(x.jahre[2027]).toMatchObject({ rest: 27.5, halbeTage: 0.5 });
+  });
+  it("ohne Mehrurlaub oder neben einem ganzen Tag nicht angerechnet", () => {
+    const ohne = urlaubsfristenRechnen({ einstellung: EIN, ...eingabe, ereignisse: [halb("2027-03-02")] });
+    expect(ohne.rest).toBe(28);
+    expect(ohne.halbUngedeckt).toHaveLength(1);
+    expect(r([halb("2027-02-01")]).rest).toBe(28);
+  });
+});

@@ -29,14 +29,14 @@ import { resturlaubModus } from "./resturlaub-hinweise.mjs";
 export const VERFALL_FESTSTELLUNG_AN = false;
 export const URLAUBSKONTO_AKTIONEN = Object.freeze(["einstellung", "ereignis", "jahreswechsel"]);
 export const URLAUBSKONTO_RUMPF = Object.freeze(["aktion", "personId", "ereignis", "einstellung", "jahr"]);
-const NUR_LEITUNG = Object.freeze(["aufteilung", "uebernahme", "korrektur", "uebertragungsgrund", "arbeitsunfaehigkeit", "pruefvermerk", "storno", "verfall"]);
+const NUR_LEITUNG = Object.freeze(["aufteilung", "uebernahme", "korrektur", "uebertragungsgrund", "arbeitsunfaehigkeit", "pruefvermerk", "storno", "verfall", "halbtag"]);
 const PLANUNG = Object.freeze(["hinweis", "kenntnisnahme"]);
 /** Fachliche Felder je Typ (alles andere aus dem Rumpf wird verworfen). */
 const FELDER = Object.freeze({
   aufteilung: ["jahr", "tage"], uebernahme: ["jahr", "art", "tage", "grund"], korrektur: ["jahr", "art", "tage", "grund"],
   hinweis: ["posten", "aufforderung", "belehrung", "kanal", "text"], kenntnisnahme: ["hinweisId", "weg", "nachweis", "datum"],
   uebertragungsgrund: ["jahr", "grund", "art", "text"], arbeitsunfaehigkeit: ["vonTag", "bisTag", "nachweis", "langandauernd"],
-  pruefvermerk: ["jahr", "art", "text"], verfall: ["jahr", "art", "fristEnde", "tage", "begruendung"], storno: ["bezug", "grund"],
+  pruefvermerk: ["jahr", "art", "text"], halbtag: ["datum"], verfall: ["jahr", "art", "fristEnde", "tage", "begruendung"], storno: ["bezug", "grund"],
 });
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const leitung = (darf) => darf("org.edit");
@@ -147,7 +147,7 @@ export function urlaubskontoAktion(m, rumpf, wer, darf, { jetzt, heute, fristen 
     }
     const neu = { ab: e.ab, altbestandJahr, ...(e.tilgung ? { tilgung: e.tilgung } : {}),
       ...(e.tilgung && e.tilgung !== TILGUNG_STANDARD ? { tilgungGrundlage: e.tilgungGrundlage.trim() } : {}), ...(e.hinweisVorlaufTage ? { hinweisVorlaufTage: e.hinweisVorlaufTage } : {}),
-      ...(e.regeln ? { regeln: e.regeln } : {}),
+      ...(e.regeln ? { regeln: e.regeln } : {}), ...(e.halbeTage ? { halbeTage: { grundlage: e.halbeTage.grundlage.trim() } } : {}),
       verlauf: [...(alt && Array.isArray(alt.verlauf) ? alt.verlauf : []), { am, rolle: wer.rolle, vorher: alt ? { ...alt, verlauf: undefined } : null }] };
     return { mandant: { ...m, einstellungen: { ...(istObjekt(m.einstellungen) ? m.einstellungen : {}), [EINSTELLUNG_FELD]: neu } }, ereignisse: [] };
   }
@@ -213,6 +213,12 @@ export function urlaubskontoAktion(m, rumpf, wer, darf, { jetzt, heute, fristen 
     if (ev.weg === "app" && wirksam.some((x) => x.typ === "kenntnisnahme" && x.weg === "app" && String(x.hinweisId) === String(h.id)))
       return { mandant: m, ereignisse: [] };   // schon bestätigt: nichts doppelt
   }
+  if (typ === "halbtag") {
+    if (!einstellungVon(m)?.halbeTage) return absage(409, "Halbe Urlaubstage sind für diesen Betrieb nicht eingeschaltet.");
+    if ((person.eintritt && ev.datum < person.eintritt) || (person.austritt && ev.datum > person.austritt)) return absage(422, "Das Datum liegt außerhalb der Beschäftigung.");
+    if (ev.datum < `${einstellungVon(m).ab}-01-01` || Number(ev.datum.slice(0, 4)) > Number(heute.slice(0, 4)) + 1) return absage(422, "Datum ab dem ersten Fristenjahr bis Ende des Folgejahres.");
+    if (typeof fristen !== "function") return absage(500, "Rechnung fehlt.");
+  }
   if (typ === "uebernahme" && wirksam.some((x) => x.typ === "uebernahme" && x.jahr === ev.jahr && x.art === ev.art))
     return absage(409, "Für dieses Anspruchsjahr und diese Art ist schon ein Bestand übernommen (doppelte Gutschrift). Zuerst stornieren.");
   if (typ === "storno") {
@@ -226,6 +232,11 @@ export function urlaubskontoAktion(m, rumpf, wer, darf, { jetzt, heute, fristen 
 
   const fertig = /** @type {any} */ ({ id: neueId(), ...ev, am, von });
   const mandant = { ...m, [KONTEN_FELD]: { ...konten, [person.id]: { ...k, ereignisse: [...liste, fertig] } } };
+  if (typ === "halbtag") {
+    /* Nur annehmen, wenn er und alle bisher angerechneten halben Tage aus dem Mehrurlaub gedeckt sind. */
+    const ungedeckt = (x) => (fristen(x, person, `${ev.datum.slice(0, 4)}-12-31`)?.halbUngedeckt || []).length;
+    if (ungedeckt(mandant) > ungedeckt(m)) return absage(422, "Kein halber Tag möglich: Dafür muss ein halber Tag tariflicher oder vertraglicher Mehrurlaub offen sein und darf an dem Tag kein Urlaub stehen.");
+  }
   /* Ein Hinweis nutzt den bestehenden Mitteilungsweg an genau diese Person — kein Nachweis, die Kenntnisnahme bleibt ein
      eigener Schritt. Bei ausgeschalteten Resturlaub-Hinweisen (E-14) entsteht keine Mitteilung. */
   if (typ !== "hinweis" || resturlaubModus(m) === "aus") return { mandant, ereignisse: [fertig] };

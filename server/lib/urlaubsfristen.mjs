@@ -36,7 +36,11 @@
 
    Ablage am Betrieb (nur über den eigenen Endpunkt, nie über das allgemeine Speichern):
      m.urlaubskonten = { "<personId>": { ereignisse: [Ereignis, …] } }   nur anhängen
-     m.einstellungen.urlaubsfristen = { ab: Jahr, tilgung?, tilgungGrundlage?, hinweisVorlaufTage?, regeln?: { tarif?, vertrag? } }
+     m.einstellungen.urlaubsfristen = { ab: Jahr, tilgung?, tilgungGrundlage?, hinweisVorlaufTage?, regeln?: { tarif?, vertrag? }, halbeTage?: { grundlage } }
+   Halbe Urlaubstage (Betreiberentscheidung 13.12. 6B, Vorgabe aus): Ereignis `halbtag` zählt 0,5 Tage ausschließlich gegen
+   tariflichen oder vertraglichen Mehrurlaub, nie gegen gesetzlichen oder nicht zugeordneten Urlaub; ohne Deckung wird er nicht
+   angerechnet. Einschalten nur mit dokumentierter Rechtsgrundlage. Offen und vom Betrieb zu klären: ob die Grundlage halbe Tage
+   trägt, Mitbestimmung (§ 87 Abs. 1 Nr. 5 BetrVG), Arbeitszeit und Entgelt des halben Tages (hier nicht gerechnet).
    Verrechnung (Betreiberentscheidung 13.12. 8B; BAG 01.03.2022, 9 AZR 353/21; § 366 BGB): ältestes Anspruchsjahr zuerst, darin
    gesetzlicher Urlaub zuerst. Eine andere Reihenfolge nur mit dokumentierter Grundlage (`tilgungGrundlage`), sonst gilt die Vorgabe.
    Ereignis: { id, typ, am (ISO-Zeit, Server), von: { personId, name, rolle }, … } — Typen in EREIGNIS_FORMEN.
@@ -57,7 +61,7 @@ export const KENNTNIS_WEGE = Object.freeze(["app", "unterschrift", "empfangsbest
 export const GRUENDE = Object.freeze(["betrieblich", "persoenlich"]);
 export const HINWEIS_VORLAUF_STANDARD = 92;
 /** Ereignisse, die eine spätere Stornierung aufheben darf (Hinweise und Kenntnisnahmen bleiben als Nachweis stehen). */
-export const STORNIERBAR = Object.freeze(["aufteilung", "uebernahme", "korrektur", "uebertragungsgrund", "arbeitsunfaehigkeit", "verfall"]);
+export const STORNIERBAR = Object.freeze(["aufteilung", "uebernahme", "korrektur", "uebertragungsgrund", "arbeitsunfaehigkeit", "verfall", "halbtag"]);
 
 const TAG = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const istTag = (s) => typeof s === "string" && TAG.test(s);
@@ -96,6 +100,8 @@ export function einstellungFehler(e) {
     return "„hinweisVorlaufTage“: 14 bis 365.";
   if (e.altbestandJahr !== undefined && !(Number.isInteger(e.altbestandJahr) && e.altbestandJahr >= 2000 && e.altbestandJahr <= 2100))
     return "„altbestandJahr“: Bezugsjahr des bisherigen Urlaubsübertrags.";
+  if (e.halbeTage !== undefined && e.halbeTage !== null && !(istObjekt(e.halbeTage) && text(e.halbeTage.grundlage)))
+    return "Halbe Urlaubstage brauchen eine dokumentierte Rechtsgrundlage (Tarifvertrag, Betriebsvereinbarung oder Vertragsklausel).";
   if (e.regeln !== undefined) {
     if (!istObjekt(e.regeln) || Object.keys(e.regeln).some((k) => k !== "tarif" && k !== "vertrag")) return "„regeln“: nur „tarif“ und „vertrag“.";
     for (const [k, r] of Object.entries(e.regeln))
@@ -113,7 +119,8 @@ export function einstellungVon(m) {
   const regeln = {};
   for (const k of ["tarif", "vertrag"]) { const r = regelGueltig(e.regeln && e.regeln[k]); if (r) regeln[k] = r; }
   return { ab: e.ab, tilgung: e.tilgung || TILGUNG_STANDARD, hinweisVorlaufTage: e.hinweisVorlaufTage || HINWEIS_VORLAUF_STANDARD, regeln,
-    ...(Number.isInteger(e.altbestandJahr) ? { altbestandJahr: e.altbestandJahr } : {}) };
+    ...(Number.isInteger(e.altbestandJahr) ? { altbestandJahr: e.altbestandJahr } : {}),
+    ...(e.halbeTage ? { halbeTage: { grundlage: e.halbeTage.grundlage } } : {}) };
 }
 
 /* ------------------------------- Ereignisse -------------------------------- */
@@ -144,6 +151,8 @@ export const EREIGNIS_FORMEN = Object.freeze({
   uebertragungsgrund: (e) => (!jahrOk(e.jahr) ? "Jahr fehlt." : !GRUENDE.includes(e.grund) ? "Grund: betrieblich oder persönlich." : e.art !== undefined && e.art !== null && !artOk(e.art) ? "Art ungültig." : !text(e.text) ? "Begründung fehlt." : null),
   /** Arbeitsunfähigkeit: `nachweis` (ärztlich, § 9 BUrlG) und `langandauernd` (gesonderte Fristbehandlung). */
   arbeitsunfaehigkeit: (e) => (!istTag(e.vonTag) ? "Beginn fehlt." : e.bisTag !== null && e.bisTag !== undefined && (!istTag(e.bisTag) || e.bisTag < e.vonTag) ? "Ende ungültig." : typeof e.nachweis !== "boolean" || typeof e.langandauernd !== "boolean" ? "Nachweis und langandauernd angeben (ja/nein)." : null),
+  /** Ein halber Urlaubstag aus dem Mehrurlaub. */
+  halbtag: (e) => (!istTag(e.datum) ? "Datum fehlt." : null),
   /** Vermerk über eine Prüfung (ändert keinen Stand). */
   pruefvermerk: (e) => (e.jahr !== undefined && !jahrOk(e.jahr) ? "Jahr ungültig." : e.art !== undefined && e.art !== null && !artOk(e.art) ? "Art ungültig."
     : !text(e.text, 1000) ? "Vermerk fehlt." : null),
@@ -365,6 +374,29 @@ export function urlaubsfristenRechnen({ einstellung, stichtag, bisJahr, anspruec
   }
   if (ungeklaert.length) personPruefen.push(`Krankheit im Urlaub ohne erfassten ärztlichen Nachweis an ${ungeklaert.length} ${ungeklaert.length === 1 ? "Tag" : "Tagen"} (§ 9 BUrlG): als Urlaub gezählt, bitte klären.`);
 
+  /* Halbe Urlaubstage: nur aus Mehrurlaub; ohne volle Deckung oder neben einem ganzen Urlaubstag nicht angerechnet. */
+  const halbJeJahr = {}, halbUngedeckt = [];
+  const ganzeTage = new Set(posten(verbrauch).filter((v) => istObjekt(v) && v.tage > 0).map((v) => v.datum));
+  const halbGesehen = new Set();
+  for (const h of nach("halbtag").filter((x) => istTag(x.datum) && x.datum >= start)) {
+    zeitachse.push({ datum: h.datum, ord: 2, tu: () => {
+      const j = Number(h.datum.slice(0, 4));
+      const quellen = reihe(j).filter((p) => p.art === "tarif" || p.art === "vertrag");
+      const grund = ganzeTage.has(h.datum) ? "an diesem Tag ist schon ein ganzer Urlaubstag eingetragen"
+        : halbGesehen.has(h.datum) ? "für diesen Tag ist schon ein halber Tag erfasst"
+          : r2(quellen.reduce((a, p) => a + p.rest, 0)) < 0.5 ? "kein Mehrurlaub in diesem Umfang offen" : null;
+      if (grund) { halbUngedeckt.push(String(h.id)); personPruefen.push(`Halber Urlaubstag am ${de(h.datum)} nicht angerechnet: ${grund}.`); return; }
+      halbGesehen.add(h.datum);
+      let offen = 0.5;
+      for (const p of quellen) {
+        const n = Math.min(p.rest, offen);
+        if (n <= 0) continue;
+        p.rest = r2(p.rest - n); p.verbraucht = r2(p.verbraucht + n); offen = r2(offen - n);
+      }
+      halbJeJahr[j] = r2((halbJeJahr[j] || 0) + 0.5);
+    } });
+  }
+
   /* Tilgung: ältestes Anspruchsjahr zuerst, innerhalb des Jahres nach der Einstellung. Die § 9-Gutschrift geht an das
      Jahr des Urlaubstags und die zuerst belastete Art (zugeordnet). */
   const rang = artRang(einstellung.tilgung, einstellung.regeln);
@@ -564,7 +596,8 @@ export function urlaubsfristenRechnen({ einstellung, stichtag, bisJahr, anspruec
     const summe = (s, f) => r2([...P.values()].filter(f).reduce((a, p) => a + (s && s.has(p.schluessel) ? s.get(p.schluessel) : 0), 0));
     const anspruch = r2([...P.values()].filter((p) => p.jahr === j).reduce((a, p) => a + p.anspruch, 0));
     jahre[j] = { uebertrag: summe(vorher, (p) => p.jahr < j) || r2([...P.values()].filter((p) => p.jahr < ab && j === ab).reduce((a, p) => a + p.uebernommen, 0)),
-      anspruch, rest: summe(ende, () => true), nachtraege: eigen.get(`${j}-12-31`) || 0 };
+      anspruch, rest: summe(ende, () => true), nachtraege: eigen.get(`${j}-12-31`) || 0,
+      ...(halbJeJahr[j] ? { halbeTage: halbJeJahr[j] } : {}) };
   }
   /* Festgehaltene Jahresstände mit der Rechnung vergleichen (Historie, keine Wirkung). */
   for (const s of nach("jahresstand")) {
@@ -576,6 +609,7 @@ export function urlaubsfristenRechnen({ einstellung, stichtag, bisJahr, anspruec
   const liste = [...P.values()].sort((a, b) => a.jahr - b.jahr || ANSPRUCHSARTEN.indexOf(a.art) - ANSPRUCHSARTEN.indexOf(b.art));
   return { ab, stichtag, posten: liste, jahre, rest: r2(liste.reduce((a, p) => a + p.rest, 0)),
     hinweiseFaellig: hinweiseFaellig(liste, stichtag, einstellung.hinweisVorlaufTage),
+    ...(halbUngedeckt.length ? { halbUngedeckt } : {}),
     pruefen: [...new Set(personPruefen)], pruefenAnzahl: personPruefen.length + liste.reduce((a, p) => a + p.pruefen.length, 0) };
 }
 

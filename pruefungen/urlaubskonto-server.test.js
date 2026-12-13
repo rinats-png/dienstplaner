@@ -318,3 +318,18 @@ describe("Reihenfolge der Verrechnung: Grundlage in der Einstellung samt Histori
     expect(b.mandant.einstellungen.urlaubsfristen.verlauf[1].vorher).toMatchObject({ tilgung: "mehrurlaubZuerst", tilgungGrundlage: "MTV § 9" });
   });
 });
+
+describe("Halbe Urlaubstage am Schreibweg (6B)", () => {
+  const halbtag = { typ: "halbtag", datum: "2027-03-02" };
+  const an = () => aktion(betrieb(), "leitung", "l1", { aktion: "einstellung", einstellung: { ab: 2027, halbeTage: { grundlage: "TV § 3" } } }).mandant;
+  it("aus: 409; ein: nur Leitung und nur aus Mehrurlaub; Konto zählt 0,5 als genommen", () => {
+    expect(ereignis(betrieb(), "leitung", "l1", "x", halbtag)).toMatchObject({ status: 409 });
+    expect(ereignis(an(), "planer", "pl", "x", halbtag)).toMatchObject({ status: 403 });
+    expect(ereignis(an(), "leitung", "l1", "x", halbtag)).toMatchObject({ status: 422 });
+    const mit = ereignis(an(), "leitung", "l1", "x", { typ: "aufteilung", jahr: 2027, tage: { mindest: 20, vertrag: 10 } }).mandant;
+    const a = ereignis(mit, "leitung", "l1", "x", halbtag);
+    const p = a.mandant.personen.find((q) => q.id === "x");
+    expect(urlaubskonto(a.mandant, p, 2027)).toMatchObject({ anspruch: 30, genommen: 0.5, rest: 29.5 });
+    expect(ereignis(a.mandant, "leitung", "l1", "x", halbtag)).toMatchObject({ status: 422 });
+  });
+});
