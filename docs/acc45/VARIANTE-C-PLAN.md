@@ -191,6 +191,30 @@ Hilfe wie `bestandSchreiben` (`nebenspurenNachSchreiben`). Mitwirkende einer Kor
 `pruefungen/varc-c5-paritaet.test.js` (Bestand und Abdrücke gleich). Offen in C5: Aufruf vom Teilweg aus und 503 bei
 `konflikt`/`unbestimmt`/`epoche` (mit C2).
 
+**C2 (Zweig `lokal/variantec2-1213`, 13.12.):** Aufruf im Teilweg hinter `CENTRIC_TEILPUT_INKREMENTELL` (nur mit
+`CENTRIC_TEILSPEICHERUNG`, `teilputInkrementellAn` in `schalter.mjs`). Die Kette ist die Funktion `kette` in `daten.mjs`;
+mit Schalter läuft sie zuerst als Versuch auf Kern und Auswahl, schreibt über `teileSchreiben` mit Parität (dazu
+`nachweisDurch` und die Zählung `geschrieben` wie `bestandSchreiben`) und meldet sonst vor dem Schreiben `{ stufe1: Grund }`;
+dann läuft dieselbe Anfrage unter derselben Sperre den heutigen Weg. Protokollzeilen des Versuchs warten bis zum Schreiben
+bzw. zur Antwort (ein Rückfall hinterlässt keine). Rückfälle: Kernänderung (`kern`, vor dem Lesen: Löschen einer Dienstart
+liest alle vergangenen Einteilungen, Schutzangaben und § 34a Tage hinter dem Horizont, Startsaldo frühere Konto-Monate),
+Auswahl nicht lesbar oder zu groß (Gründe aus C1), Konflikt oder fehlender Betrieb beim Abgleich (die Absage nennt die
+Versionen aller Monate), fällige Anonymisierung beim Speichern, `strukturAenderung`, Schrumpfung ab der Schwelle,
+Monatsdaten außerhalb der Auswahl. Gezählt je Grund im Arbeitsspeicher (`rueckfaelle()`), nicht im Betriebsprotokoll
+(sonst wiche die Nebenspur vom heutigen Weg ab, I9). `konflikt`/`unbestimmt`/`epoche` des Segmentschreibers: 503
+`TEILWEG_ABLAGE`, nichts geschrieben, eine Protokollzeile. **Umfeld korrigiert:** ± 65 Tage um jede Zelle statt ± 7 (die
+Fachprüfung je Einteilung liest für § 5 Abs. 2 ArbZG 64 Tage, `ruhezeit-ausnahme.mjs`), alle Monate dazwischen.
+Nachweis `pruefungen/varc-c2-kette.test.js` (in `pruefung:wp48-teilweg`): Schalter aus (fünf Werte; „true“ ohne
+Teilspeicherung) byte-gleich und ohne Lesen der Auswahl; Schalter an je Rolle (Leitung, Planung, Beschäftigte, Leitung
+Betrieb 2, Betriebsrat) für Plan, Ist, Abschluss, Umfeld über die Monatsgrenze, neue und entfallende Scherbe,
+Kernänderung und Konflikt: Antworten byte-gleich, Ablage und Protokoll inhaltlich gleich (der Standvermerk trägt die
+Abdrücke in anderer Schlüsselfolge); Mutante „Umfeld 0 Tage“ wird rot. Benannte Abweichungen unter C: eine unlesbare
+Scherbe außerhalb der Auswahl sperrt nicht mehr (sie wird nicht gelesen); ein Gestalt-Altfehler außerhalb der Auswahl
+sperrt nicht mehr (F22 1b, C4). Offen in C2: Durchsicht der Regeln in `zusammenfuehren` (Klasse G) und der Branchenmodule
+auf Fenster über ± 65 Tage hinaus (bisher nur durch das Orakel abgedeckt), weitere Mutanten aus §6 Nr. 4. Die
+Registrierung in `.env.example`/`RELEASE-SCHALTER.json` (C6) braucht `deploy/haertung-soll.json` (Prüfung `w88`); bis
+dahin bleibt `w68` („jeder CENTRIC_-Name im Code ist klassifiziert“) rot, wie schon seit dem C1-Commit.
+
 C1–C6 bleiben hinter dem Schalter (Vorgabe aus). Ausgeliefert wird C wie jede Änderung nur mit Freigabe des Images;
 eingeschaltet wird erst nach Lastabnahme und gesonderter Freigabe (Betreiber 06.12., Freigaben).
 
