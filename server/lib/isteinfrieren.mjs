@@ -42,6 +42,7 @@ import { feiertag } from "./feiertage.mjs";
 import { kontoAbAus, kontobasis, monatsende } from "./stundenkonto-beginn.mjs";
 import { neustartIm } from "./beschaeftigung.mjs";
 import { jahresAnfang, kontoImJahr, regelFuer, regelKurz, geraeumtVor, ERSTES_UEBERTRAG_JAHR } from "./stundenkonto-uebertrag.mjs";
+import { buchungenSumme } from "./stundenkonto-buchungen.mjs";
 import { zuschlagsbasisRechnung, mitArbeitszeit, arbeitszeitAnteil } from "./zuschlagsbasis.mjs";
 import { gutschriftGrundlage, azvEintraege } from "./arbeitszeitverteilung.mjs";
 import { istZeitFuer, pruefZeitFuer, ungeplanterDienst, istVerfuegbar, UNGEPLANT_NAME, zeitraumMonat } from "./istdaten.mjs";
@@ -778,6 +779,8 @@ function* kontoBisSchritte(m, p, monat, dieser, merk, ctx, ue, kb) {
     d += x.ig - x.s;
     yield;   // W139: ein offener Vormonat rechnet die Tage der Person neu (bei 400 × 36 ≈ 0,27 ms je Monat)
   }
+  /* Buchungen von Hand (Nr. 97) wie in plan.mjs kontoRechnen; der Zuwachs (kz) bleibt reine Arbeitszeit. */
+  d += buchungenSumme(p, ab, monatsende(monat));
   return Number.isFinite(d) ? Math.round(d * 10) / 10 : null;
 }
 

@@ -121,7 +121,7 @@ function qualifikationenFremd(p, ctx) {
    für die Person selbst"), die frühere Anmeldeadresse und die Rohfelder zu
    Mutterschutz und Schwerbehinderung, die keine Ansicht der Person braucht. */
 const EIGENE_PERSON = [...PLAN, "bereich", "qualNachweise", "kompetenzNachweise",
-  "einschraenkungen", "verfuegbarkeit", "wunschfrei", "stundenuebertrag", "startsaldo",
+  "einschraenkungen", "verfuegbarkeit", "wunschfrei", "stundenuebertrag", "startsaldo", "kontobuchungen",
   "urlaubsanspruch", "urlaubsanspruchJahr", "urlaubsuebertrag", "urlaubFrueher", "arbeitszeitverteilung", "email", "telefon", "mobil", "anschrift",
   "notfallkontakt", "zustellung", "pushSchluessel", "kalenderVerweis",
   "kalenderGeheim", "kalenderStand", "weckzeit", "benachrichtigung",
@@ -313,7 +313,7 @@ export const ART9_FELDER = Object.freeze({
 export const SICHTFENSTER = { vorTage: 60, nachTage: 90 };
 
 const BEREICH_PERSON = [...PLAN, "bereich", "kompetenzNachweise", "einschraenkungen",
-  "verfuegbarkeit", "wunschfrei", "stundenuebertrag", "startsaldo", "urlaubsanspruch", "urlaubsanspruchJahr", "urlaubsuebertrag", "urlaubFrueher", "arbeitszeitverteilung",
+  "verfuegbarkeit", "wunschfrei", "stundenuebertrag", "startsaldo", "kontobuchungen", "urlaubsanspruch", "urlaubsanspruchJahr", "urlaubsuebertrag", "urlaubFrueher", "arbeitszeitverteilung",
   "einarbeitung", "telefon", "mobil"];
 const POOL_PERSON = [...PLAN, "bereich", "kompetenzNachweise", "einschraenkungen",
   "verfuegbarkeit", "telefon", "mobil"];
@@ -384,6 +384,8 @@ export function schichtPersonSicht(p, ctx) {
   if (Object.prototype.hasOwnProperty.call(p, "qualNachweise")) aus.qualNachweise = nachweiseBereich(p);
   if (aus.einschraenkungen && typeof aus.einschraenkungen === "object" && !Array.isArray(aus.einschraenkungen))
     aus.einschraenkungen = nimm(aus.einschraenkungen, EINSCHRAENKUNGEN_SCHICHT);
+  /* Buchungen im Stundenkonto (Nr. 97): für den Saldo nötig, der Grund nicht. */
+  if (aus.kontobuchungen !== undefined) aus.kontobuchungen = buchungenOhneGrund(aus.kontobuchungen);
   aus.planungsregeln = planungsregelnAbleiten(p, { von: ctx.von, heute: ctx.heute });
   aus.sichtbereich = umfang;
   return aus;
@@ -1651,8 +1653,12 @@ export const siehtLeitungsfelder = (rolle) => rolle === "leitung" || rolle === "
 export function vollPersonSicht(p, ich, rolle) {
   if (!p || typeof p !== "object") return p;
   const felder = gleich(p.id, ich) ? PERSONENFELDER : VOLL_PERSON;
-  return nimm(p, siehtLeitungsfelder(rolle) ? [...felder, ...NUR_LEITUNG_FELDER] : felder);
+  const aus = nimm(p, siehtLeitungsfelder(rolle) ? [...felder, ...NUR_LEITUNG_FELDER] : felder);
+  /* Den Grund einer Buchung lesen nur Leitung und die Person selbst. */
+  if (aus.kontobuchungen !== undefined && !siehtLeitungsfelder(rolle) && !gleich(p.id, ich)) aus.kontobuchungen = buchungenOhneGrund(aus.kontobuchungen);
+  return aus;
 }
+const buchungenOhneGrund = (l) => liste(l).filter((b) => b && typeof b === "object").map((b) => nimm(b, ["id", "datum", "art", "stunden"]));
 
 /** Der Betrieb in der Sicht von Planung und Leitung. */
 export function betriebSichtVoll(m, sitzung) {

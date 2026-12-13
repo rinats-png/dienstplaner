@@ -92,6 +92,14 @@ export function aktionenStammdaten(k) {
           return { ...p, startsaldo: { ab: kb, stunden } };
         }) };
       }, stunden === null ? `Startsaldo von ${name || "der Person"} entfernt` : `Startsaldo von ${name || "der Person"}: ${String(stunden).replace(".", ",")} h`),
+      /* Buchung im Stundenkonto von Hand (Nr. 97): Korrektur oder Auszahlung anhängen. Nur org.edit, nur nach dem letzten
+         Abschluss; Gespeichertes bleibt, wann und von wem setzt der Server (rechte.mjs kontobuchungenZusammen). */
+      bucheStundenkonto: (personId, buchung, name) => {
+        const eintrag = { id: uid("kb"), ...buchung };
+        mUpd((m) => ({ ...m, personen: (m.personen || []).map((p) => (String(p.id) !== String(personId) ? p
+          : { ...p, kontobuchungen: [...(Array.isArray(p.kontobuchungen) ? p.kontobuchungen : []), eintrag] })) }),
+        `${buchung.art === "auszahlung" ? "Auszahlung" : "Korrektur"} im Stundenkonto von ${name || "der Person"}: ${String(buchung.stunden).replace(".", ",")} h`);
+      },
       /* Jahreswechsel der Stundenkonten (E-KONTO-3 A): Regel je Jahr oder null (eigene Regel entfernen). Nur org.edit, nur
          Jahre ohne Abschluss; wann und von wem, setzt der Server (rechte.mjs uebertragZusammen). */
       setzeKontoUebertrag: (jahr, regel) => mUpd((m) => {

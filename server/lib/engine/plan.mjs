@@ -16,6 +16,7 @@ import { gewertet } from "../lohnrechnung.mjs";
 import { heute } from "./zeit.mjs";
 import { kontoAbAus, kontobasis, kontobeginn, monatsende } from "../stundenkonto-beginn.mjs";
 import { jahresAnfang, geraeumtVor } from "../stundenkonto-uebertrag.mjs";
+import { buchungenSumme } from "../stundenkonto-buchungen.mjs";
 import { neustartIm } from "../beschaeftigung.mjs";
 import { gutschriftGrundlage } from "../arbeitszeitverteilung.mjs";
 
@@ -270,6 +271,8 @@ export function kontoZeitraum(m, p, ym, stichtag = heute()) {
   /* Anfang des Jahres (E-KONTO-3 A): Startsaldo oder Übertrag aus dem Vorjahr, mit Regel und nicht übertragenen Stunden. */
   const ja = p && istVerfuegbar(m, p, zeitraumBisMonat(ym)) ? kontoJahresAnfang(m, p, Number(ym.slice(0, 4))) : null;
   return { ab, bis, kontobeginn: kontobeginn(m), eintritt, begonnen: ab <= bis, abgeschlossen: !!freezeStatus(m, ym), zukunft,
+    /* Nur mit Buchungen (Nr. 97) — sonst bleibt das Ergebnis wie bisher. */
+    ...(buchungenSumme(p, ab, bis) ? { buchungen: buchungenSumme(p, ab, bis) } : {}),
     uebertrag: ja ? (neustart ? 0 : ja.anfang) : null, jahresanfang: neustart ? null : ja };
 }
 /**
@@ -334,6 +337,8 @@ function kontoRechnen(m, p, ym, stichtag) {
       if (soll === null || soll === undefined) return null;
       d += ist - soll;
     }
+    /* Buchungen von Hand (Nr. 97, stundenkonto-buchungen.mjs): Korrektur und Auszahlung ab ihrem Tag. */
+    d += buchungenSumme(p, ab, bis);
     return Math.round(d * 10) / 10;
   });
 }

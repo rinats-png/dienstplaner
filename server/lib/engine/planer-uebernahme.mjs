@@ -133,7 +133,7 @@ export const PLANER_NIE_PERSONENFELDER = Object.freeze(["iban", "steuerId", "soz
  * Rechenfaden des Servers und den Fingerabdruck (Hash), nie an externe Anbieter; die Lesesicht der Rollen (sicht.mjs) bleibt.
  */
 export const PLANER_PERSONENFELDER = Object.freeze(["id", "vorname", "nachname", "funktion", "rolle", "bereich", "sichtbereich", "planungsregeln", "status",
-  "anonym", "zugehoerigkeit", "eintritt", "austritt", "unterbrechungen", "imSchichtdienst", "schichtdienstAb", "springer", "teilzeit", "wochenstunden", "stundenuebertrag", "startsaldo", "qualifikationen",
+  "anonym", "zugehoerigkeit", "eintritt", "austritt", "unterbrechungen", "imSchichtdienst", "schichtdienstAb", "springer", "teilzeit", "wochenstunden", "stundenuebertrag", "startsaldo", "kontobuchungen", "qualifikationen",
   "qualNachweise", "kompetenzNachweise", "einschraenkungen", "verfuegbarkeit", "schutz", "mutterschutz", "mutterschutzEinwilligungen", "schwerbehindert",
   "nachtvorsorge", "geburtstag", "geburtsdatum", "schichtmodellZuordnungen", "arbeitszeitverteilung"]);
 const PLANER_FELD = new Set(PLANER_PERSONENFELDER);

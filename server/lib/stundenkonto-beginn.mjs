@@ -92,7 +92,9 @@ export function kontobeginnVerwerfen(m) {
   if (!m || typeof m !== "object") return m;
   /* E-KONTO-2 B: Auch ein Startsaldo an einer Person gilt nur zum Kontobeginn dieses Betriebs — ein neuer Betrieb bringt keinen mit,
      sonst wirkte er, sobald die Leitung später einen Kontobeginn im selben Jahr setzt. */
-  const personenMitSa = Array.isArray(m.personen) && m.personen.some((p) => objekt(p) && "startsaldo" in p);
+  /* Ebenso Buchungen von Hand (stundenkonto-buchungen.mjs): Sie tragen Wann/Wer eines anderen Betriebs. */
+  const eigen = (k) => k === "startsaldo" || k === "kontobuchungen";
+  const personenMitSa = Array.isArray(m.personen) && m.personen.some((p) => objekt(p) && Object.keys(p).some(eigen));
   const mitFeldern = objekt(m.einstellungen) && KONTOBEGINN_FELDER.some((f) => f in m.einstellungen);
   if (!personenMitSa && !mitFeldern) return m;
   const aus = { ...m };
@@ -101,6 +103,6 @@ export function kontobeginnVerwerfen(m) {
     for (const f of KONTOBEGINN_FELDER) delete e[f];
     aus.einstellungen = e;
   }
-  if (personenMitSa) aus.personen = m.personen.map((p) => (objekt(p) && "startsaldo" in p ? Object.fromEntries(Object.entries(p).filter(([k]) => k !== "startsaldo")) : p));
+  if (personenMitSa) aus.personen = m.personen.map((p) => (objekt(p) && Object.keys(p).some(eigen) ? Object.fromEntries(Object.entries(p).filter(([k]) => !eigen(k))) : p));
   return aus;
 }

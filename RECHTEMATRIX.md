@@ -49,7 +49,7 @@ Spalten: **MA** Beschäftigte · **BR** Betriebsrat · **SV** Schichtverantwortu
 | Qualifikationsnachweise (`qualNachweise`: Datei, Status-Nachweise) | nur Qualifikation und Ablauf | nur Qualifikation und Ablauf | nur Qualifikation und Ablauf ²⁰ | ✓ | ✓ | – | ✓ | ✓ | A |
 | Kompetenznachweise (`kompetenzNachweise`) | – | ✓ | – ¹⁸ | ✓ | ✓ | – | ✓ | ✓ | A |
 | Zuständigkeitsbereich, Verfügbarkeit, operative Einschränkungen (`bereich`, `verfuegbarkeit`, `einschraenkungen` ohne Wiedereingliederung) | – | – | – ¹⁸ | ✓ | ✓ | – | ✓ | ✓ | A |
-| Konten, Wünsche, Einarbeitung (`stundenuebertrag`, `startsaldo`, `urlaubsanspruch`, `urlaubsanspruchJahr`, `urlaubsuebertrag`, `arbeitszeitverteilung`, `wunschfrei`, `einarbeitung`) | – | – | – ¹⁹ | ✓ | ✓ | – | ✓ | ✓ | A |
+| Konten, Wünsche, Einarbeitung (`stundenuebertrag`, `startsaldo`, `kontobuchungen` – deren Grund nur LT/KD und die Person, `urlaubsanspruch`, `urlaubsanspruchJahr`, `urlaubsuebertrag`, `arbeitszeitverteilung`, `wunschfrei`, `einarbeitung`) | – | – | – ¹⁹ | ✓ | ✓ | – | ✓ | ✓ | A |
 | Zeitraum Schwerbehinderung für den Zusatzurlaub und Urlaub vom früheren Arbeitgeber (`zusatzurlaubSbv`, `urlaubVorarbeitgeber`; lesen und schreiben nur LT, eigene Daten über die Auskunft nach Art. 15) | – | – | – | – | ✓ | – | – | ✓ | A |
 | Beschäftigungsmodell und Monatsstundengrenze (`beschaeftigungsmodell`, `stundenGrenzeMonat`) | – | – | – ²³ | ✓ | ✓ | – | ✓ | ✓ | A |
 | Personalnummer (`personalnummer`, Lohnexport) | – | – | – | ✓ | ✓ | – | ✓ | ✓ | A |

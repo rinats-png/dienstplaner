@@ -384,7 +384,7 @@ selbst aufrufen, wird nicht verfolgt; dafür steht die Klasse der aufrufenden Fu
   `modulProtokollZeilen`, `neueBetriebsKennungen`, `personalnummerFristNeu`, `personalnummerKonflikt`,
   `personalnummerVerlaufVoll`, `rechnungenPruefen`, `schichtzuordnungProtokollZeilen`, `startsaldoEintragProtokollZeilen` (nur Protokollzeilen aus
   `personen[].startsaldo`, schreibt nichts in den Bestand), `startsaldoProtokollZeilen`,
-  `uebertragProtokollZeilen`, `vertretungArtProtokollZeilen`.
+  `uebertragProtokollZeilen`, `vertretungArtProtokollZeilen`, `kontobuchungProtokollZeilen`.
 - **M, Monatsdaten der Änderung** (Auswahl, I4): `abschlussWiderspruch`, `abweichungenTeilrollen`,
   `aenderungAusserhalbFenster`, `anonymeKennungen`, `beruehrteVersionenSchritte`, `direkteAenderungGesperrt`,
   `erfassungPauseFehlerSchritte`, `erfassungZweiterAbschnittFehler`, `kalendertagFehlerSchritte`, `nachtraegeKuerzen`, `nachtragFormFehler`,

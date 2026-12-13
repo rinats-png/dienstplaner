@@ -13,7 +13,8 @@ export function kontoStandText(m, p, ym) {
     : z.kontobeginn && z.ab === z.kontobeginn ? "Kontobeginn"
       : z.kontobeginn ? "Jahresbeginn" : "Jahresbeginn, kein Kontobeginn festgelegt";
   return `Stand ${fDatum(z.bis)}${z.zukunft ? " (der Monat liegt nach heute)" : ""} · gerechnet ab ${fDatum(z.eintritt || z.ab)} (${grund})`
-    + uebertragText(z);
+    + uebertragText(z)
+    + (z.buchungen ? ` · mit Buchungen ${sgn(z.buchungen)} h (Korrektur, Auszahlung)` : "");
 }
 /* E-KONTO-3 A: Übertrag aus dem Vorjahr mit dem, was nicht übertragen wurde (nie still weg); sonst der Startsaldo. */
 function uebertragText(z) {

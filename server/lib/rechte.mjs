@@ -22,6 +22,8 @@ import { abschlussAusGespeichert } from "./monatsabschluss.mjs";
 import { istKalendertag, monateMitAbschlussGeschichte, kontobeginnVerwerfen } from "./stundenkonto-beginn.mjs";
 import { UEBERTRAG_FELD, ERSTES_UEBERTRAG_JAHR, regelFehler, regelText, startsaldoVerbraucht, fruehereKontoMonate, kontoImJahr,
   STARTSALDO_FELD, STARTSALDO_MAX, startsaldoEintrag, startsaldoSperre, startsaldoWirkung, STARTSALDO_WIRKT_NICHT_TEXT } from "./stundenkonto-uebertrag.mjs";
+import { BUCHUNGEN_FELD, buchungen, buchungFehler } from "./stundenkonto-buchungen.mjs";
+import { stundenkonto } from "./engine/plan.mjs";
 import { RANG, pruefeRollenwechsel } from "./rollenvergabe.mjs";
 import { ABGELEITETE_PERSONENFELDER } from "./planungsregeln.mjs";
 import { arbeitszeitverteilungWertFehler, AZV_UNGUELTIG_CODE } from "./arbeitszeitverteilung.mjs";
@@ -1751,6 +1753,70 @@ export function startsaldoEintragProtokollZeilen(altB, neuB) {
   return zeilen;
 }
 
+/* Buchungen im Stundenkonto von Hand (Nr. 97, stundenkonto-buchungen.mjs): neue Einträge nur org.edit; gespeicherte bleiben
+   unverändert (Berichtigung durch Gegenbuchung), auch wenn das Vollschreiben sie weglässt oder ändert. Wann und von wem setzt
+   der Server. Eine Auszahlung nur bis zum heutigen Guthaben. Eine neu angelegte Person bringt keine mit. */
+const buchungsListe = (p) => (p && Array.isArray(p[BUCHUNGEN_FELD]) ? p[BUCHUNGEN_FELD] : []);
+export function kontobuchungenZusammen(altM, neuM, sitzung, rolle, jetzt = new Date()) {
+  if (!neuM || typeof neuM !== "object" || !Array.isArray(neuM.personen)) return { mandant: neuM };
+  const altP = new Map((altM && Array.isArray(altM.personen) ? altM.personen : []).filter((p) => p && typeof p === "object").map((p) => [String(p.id), p]));
+  const darfEdit = darf(rolle, "org.edit");
+  const heute = betriebstagHeute(jetzt);
+  let anders = false;
+  const personen = [];
+  for (const p of neuM.personen) {
+    if (!p || typeof p !== "object") { personen.push(p); continue; }
+    const a = altP.get(String(p.id)) || null;
+    /* Anonymisiert (Löschlauf): die Stunden bleiben, der Freitext nicht. */
+    const alt = p.anonym === true ? buchungsListe(a).map((b) => ({ ...b, grund: "" })) : buchungsListe(a);
+    const bekannt = new Set(alt.map((b) => b && b.id));
+    const neue = a && darfEdit ? buchungsListe(p).filter((b) => b && !bekannt.has(b.id)) : [];
+    let liste = alt;
+    for (const b of neue) {
+      const f = bekannt.has(b.id) ? "Die Buchung ist doppelt." : buchungFehler(altM, a, b, heute);
+      if (f) return { grund: `Buchung im Stundenkonto (Person ${String(p.id).slice(0, 40)}): ${f}` };
+      bekannt.add(b.id);
+      liste = [...liste, { id: b.id, datum: b.datum, art: b.art, stunden: Math.round(b.stunden * 100) / 100, grund: b.grund.trim(),
+        am: new Date(jetzt).toISOString(), von: sitzung && sitzung.person !== undefined ? sitzung.person : null }];
+      if (b.art === "auszahlung") {
+        const person = { ...a, [BUCHUNGEN_FELD]: liste };
+        const rest = stundenkonto({ ...altM, personen: altM.personen.map((x) => (x === a ? person : x)) }, person, heute.slice(0, 7));
+        if (rest === null || rest < 0)
+          return { grund: `Buchung im Stundenkonto (Person ${String(p.id).slice(0, 40)}): Ausgezahlt werden kann höchstens das heutige Guthaben.` };
+      }
+    }
+    /* Ohne Buchungen bleibt die Person, wie sie kam (auch mit leerer Liste). */
+    const gesendet = hat(p, BUCHUNGEN_FELD) ? p[BUCHUNGEN_FELD] : [];
+    if (JSON.stringify(gesendet) === JSON.stringify(liste)) { personen.push(p); continue; }
+    anders = true;
+    const aus = { ...p };
+    if (liste.length) aus[BUCHUNGEN_FELD] = liste; else delete aus[BUCHUNGEN_FELD];
+    personen.push(aus);
+  }
+  return { mandant: anders ? { ...neuM, personen } : neuM };
+}
+
+/** Protokollzeilen je neuer oder (nach Wiederherstellung) fehlender Buchung — ohne den Freitext; wer steht im Kopf. */
+export function kontobuchungProtokollZeilen(altB, neuB) {
+  const betriebe = (b) => (b && Array.isArray(b.mandanten) ? b.mandanten : []).filter((x) => x && typeof x === "object");
+  const alt = new Map(betriebe(altB).map((m) => [m.id, m]));
+  const zeilen = [];
+  for (const m of betriebe(neuB)) {
+    const a = alt.get(m.id);
+    if (!a) continue;
+    const ap = new Map((Array.isArray(a.personen) ? a.personen : []).filter(Boolean).map((p) => [String(p.id), p]));
+    for (const p of Array.isArray(m.personen) ? m.personen : []) {
+      if (!p || typeof p !== "object") continue;
+      const vorher = buchungen(ap.get(String(p.id))), nachher = buchungen(p);
+      const zeile = (b, was) => `Stundenkonto ${String(p.id).slice(0, 40)}: ${b.art === "auszahlung" ? "Auszahlung" : "Korrektur"} `
+        + `${b.stunden > 0 ? "+" : ""}${String(b.stunden).replace(".", ",")} h zum ${b.datum} ${was} (Betrieb ${String(m.id).slice(0, 40)})`;
+      for (const b of nachher) if (!vorher.some((x) => x.id === b.id)) zeilen.push(zeile(b, "gebucht"));
+      for (const b of vorher) if (!nachher.some((x) => x.id === b.id)) zeilen.push(zeile(b, "entfallen"));
+    }
+  }
+  return zeilen;
+}
+
 /* Ortsangaben von Dienstarten und Einsatzorte (WP-20, Review M1). Wer Dienstarten pflegt (org.edit oder
    pattern.edit, also auch die Planung), bestimmt mittelbar den Referenzort der Standortprüfung — auch bei
    bestätigtem Pflichtmodus. Das Recht bleibt; nachvollziehbar wird es durch Wann/Wer, die der Server setzt:
@@ -2588,6 +2654,10 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       const sal = startsaldoZusammen(ort.betrieb, geschickt, sitzung, rolle);
       if (sal.grund) return { verweigert: sal.grund, ...(sal.code ? { code: sal.code, status: sal.code === STARTSALDO_ABGEWIESEN_CODE ? 409 : 422 } : {}) };
       geschickt = sal.mandant;
+      /* Buchungen im Stundenkonto (Nr. 97): nur org.edit, nur anhängen, nach dem letzten Abschluss, Wann/Wer vom Server. */
+      const bu = kontobuchungenZusammen(ort.betrieb, geschickt, sitzung, rolle);
+      if (bu.grund) return { verweigert: bu.grund };
+      geschickt = bu.mandant;
       /* E-14: Modus der Resturlaub-Hinweise — nur org.edit, Wann/Wer vom Server. */
       geschickt = resturlaubEinstellungZusammen(ort.betrieb, geschickt, sitzung, darf(rolle, "org.edit"));
       /* Ortsangaben der Dienstarten und Einsatzorte: Wann/Wer vom Server (WP-20, M1). */
