@@ -28,13 +28,17 @@ import { darfHoechstzahlUeberschreiten } from "../warnstufen.js";
 
 
 
+/** Wer erst später eintritt, hat Einheit und Standort am Eintrittstag (wie die Personalliste) — davor ist er nirgends. */
+const stichtag = (p, d0) => (p.eintritt && p.eintritt > d0 && !p.austritt ? p.eintritt : d0);
+
 /** Steht in einem Feld mit eigenem Knopf etwas noch nicht Gespeichertes? Gespeichert ist, was im Bestand steht — auch
     nach der Rückfrage zu Einteilungen; wird sie abgebrochen, bleibt es ein Entwurf. */
 export function akteEntwurfOffen(m, p, { form, vers, eintrittRoh, einw = null }, d0) {
   const abwesenheit = (form.art !== "urlaub" || form.von !== d0 || form.bis !== d0)
     && !m.abwesenheiten.some((a) => a.personId === p.id && a.art === form.art && a.von === form.von && a.bis === form.bis);
-  const versetzung = (vers.einheitId !== "" || vers.ab !== d0)
-    && !p.zugehoerigkeit.some((z) => z.einheitId === vers.einheitId && z.ab === vers.ab);
+  const ab = vers.ab || stichtag(p, d0);
+  const versetzung = (vers.einheitId !== "" || (ab !== stichtag(p, d0) && ab !== d0))
+    && !p.zugehoerigkeit.some((z) => z.einheitId === vers.einheitId && z.ab === ab);
   return abwesenheit || versetzung || (eintrittRoh !== "" && eintrittRoh !== p.eintritt)
     || (!!p.mutterschutz && einwilligungenOffen(p, einw));
 }
@@ -43,18 +47,20 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
   const m = sitz.mandant;
   const p = m.personen.find((x) => x.id === personId);
   const [form, setForm] = useState({ art: "urlaub", von: heute(), bis: heute() });
-  const [vers, setVers] = useState({ einheitId: "", ab: heute() });
+  const [vers, setVers] = useState({ einheitId: "", ab: "" });
   const [fehler, setFehler] = useState(null);
+  const [versFehler, setVersFehler] = useState(null);
   const [eintrittRoh, setEintrittRoh] = useState((p && p.eintritt) || "");
   const [eintrittFehler, setEintrittFehler] = useState(null);
   const [einw, setEinw] = useState(null);
   const [urlaubOffen, setUrlaubOffen] = useState(false);
   if (!p) return null;
   const jahr = Number(ym.slice(0, 4)), d0 = heute();
-  const e = m.einheiten.find((x) => x.id === einheitAm(p, d0));
+  const st = stichtag(p, d0), ab = vers.ab || st;
+  const e = m.einheiten.find((x) => x.id === einheitAm(p, st));
   const url = urlaubskonto(m, p, jahr), ist = istStunden(m, p, ym), soll = sollStunden(m, p, ym);
   const kto = stundenkonto(m, p, ym), nacht = nachtJahr(m, p, jahr);
-  const editierbar = darf(sitz, "staff.edit") || darfEinheit(sitz, einheitAm(p, d0));
+  const editierbar = darf(sitz, "staff.edit") || darfEinheit(sitz, einheitAm(p, st));
   const zeigt = kontoSichtbar(sitz, p);
   const nm = Array.from({ length: 12 }, (_, i) => istStunden(m, p, `${jahr}-${pad(i + 1)}`).nacht);
   const maxN = Math.max(1, ...nm);
@@ -81,6 +87,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
         {p.springer && <Pill tone="violet">Springer</Pill>}
         {p.teilzeit && p.teilzeit.aktiv && <Pill>Teilzeit {Math.round(teilzeitProfil(m, p).quote * 100)} %</Pill>}
         <Pill tone="violet">{rollenName(m, p.rolle)}</Pill><Pill>{n1(p.wochenstunden)} h/Woche</Pill>
+        {st !== d0 && <Pill tone="warn">Eintritt am {fDatum(p.eintritt)}</Pill>}
         {p.austritt && <Pill tone="danger">ausgetreten {fKurz(p.austritt)}</Pill>}
       </div>
 
@@ -380,10 +387,15 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
           <div data-entwurf="" style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr auto", gap: 11, alignItems: "end", marginBottom: 12 }}>
             <Field label={`Neue ${m.einheitLabel}`}><Sel value={vers.einheitId} onChange={(e2) => setVers({ ...vers, einheitId: e2.target.value })}>
               <option value="">— wählen —</option>
-              {m.einheiten.filter((x) => x.id !== einheitAm(p, d0)).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Sel></Field>
-            <Field label="Wirksam ab"><Inp type="date" value={vers.ab} onChange={(e2) => setVers({ ...vers, ab: e2.target.value })} /></Field>
-            <Btn onClick={() => vers.einheitId && akt.versetze(p.id, vers.einheitId, vers.ab)}>Versetzen</Btn>
+              {m.einheiten.filter((x) => x.id !== einheitAm(p, st)).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Sel></Field>
+            <Field label="Wirksam ab"><Inp type="date" value={ab} min={st !== d0 ? st : undefined} onChange={(e2) => setVers({ ...vers, ab: e2.target.value })} /></Field>
+            <Btn onClick={() => {
+              if (!vers.einheitId) return;
+              if (st !== d0 && ab < st) return setVersFehler(`Vor dem Eintritt am ${fDatum(st)} wirkt eine Versetzung nicht.`);
+              setVersFehler(null); akt.versetze(p.id, vers.einheitId, ab);
+            }}>Versetzen</Btn>
           </div>
+          {versFehler && <Fehlerband style={{ marginBottom: 11 }}>{versFehler}</Fehlerband>}
           <div style={{ fontSize: 12.5, color: C.dimmer, marginBottom: 14, lineHeight: 1.45 }}>
             Vergangene Monate bleiben unverändert — die Zuordnung gilt erst ab dem Stichtag.</div>
           {p.zugehoerigkeit.length > 1 && <div style={{ fontSize: 12.5, color: C.dim, marginBottom: 14 }}>

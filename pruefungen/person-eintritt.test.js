@@ -21,6 +21,9 @@ import { sollStunden, istStunden, stundenkonto } from "../server/lib/engine/plan
 import { planungsreife } from "../server/lib/engine/planungsreife.mjs";
 import { aktionenPlan } from "../src/app/aktionen/plan.js";
 import { neuePersonFormular } from "../src/ansichten/personal.jsx";
+import { Personalakte } from "../src/ansichten/personalakte.jsx";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 
 const m0 = demobestand().mandanten[0];
@@ -331,5 +334,21 @@ describe("Auflage 4 (PR #130): Einzelanlage ohne stille Vorbelegung", () => {
     b.akt.neuePerson({ ...neuePersonFormular(m), vorname: "Ida", nachname: "Neu", eintritt: "2026-02-30" });
     expect(b.st.m.personen).toHaveLength(m.personen.length);
     expect(b.st.meldungen.join(" ")).toMatch(/Eintrittsdatum/);
+  });
+});
+
+describe("Personalakte vor dem Eintritt", () => {
+  it("zeigt Einheit und Eintrittstag statt „ohne Zuordnung“; Versetzung ist ab dem Eintritt vorbelegt", () => {
+    const m = demobestand().mandanten[0];
+    const p = { ...m.personen.find((x) => x.rolle === "mitarbeiter"), id: "neu", eintritt: "2099-01-05",
+      zugehoerigkeit: [{ ab: "2099-01-05", einheitId: m.einheiten[0].id }] };
+    const mandant = { ...m, personen: [...m.personen, p] };
+    const sitz = { rolle: "kunde", mandant, person: m.personen.find((x) => x.rolle === "leitung"),
+      db: { mandanten: [mandant], session: { mandantId: m.id, rolle: "leitung" } } };
+    const html = renderToStaticMarkup(createElement(Personalakte, { sitz, personId: "neu", ym: "2026-12", akt: {}, onClose: () => {} }));
+    expect(html).not.toContain("ohne Zuordnung");
+    expect(html).toContain("05.01.2099");
+    expect(html).toMatch(/<input[^>]*min="2099-01-05"[^>]*>/);
+    expect(html.match(/<input[^>]*min="2099-01-05"[^>]*>/)[0]).toContain('value="2099-01-05"');
   });
 });
