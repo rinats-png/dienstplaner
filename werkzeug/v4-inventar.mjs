@@ -101,6 +101,7 @@ export const ZUORDNUNG = {
   "src/ansichten/auftraggeberbericht.jsx": ["auswertung", "Leistungsnachweis für Auftraggeber"],
   "src/ansichten/ausgleichplanen.jsx": ["plan", "Ausgleich planen"],
   "src/ansichten/belastbarkeit.jsx": ["auswertung", "Belastbarkeit des Plans"],
+  "src/ansichten/personalansatz.jsx": ["auswertung", "Belastbarkeit: Personalansatz und Ausfallannahme (F10/F14, nur Enterprise)"],
   "src/ansichten/belastung.jsx": ["auswertung", "Belastung je Person"],
   "src/ansichten/bereitschaft.jsx": ["plan", "Bereitschaftsplan"],
   "src/ansichten/bestaetigungsfrage.jsx": ["querschnitt", "Bestätigungsdialog"],
