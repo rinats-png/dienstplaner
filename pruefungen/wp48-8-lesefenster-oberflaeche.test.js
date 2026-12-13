@@ -348,7 +348,7 @@ describe("Nachladen unter Änderungen, Lesebremse, Rückfall", { timeout: 300000
     expect(JSON.stringify(r.daten.bestand)).toBe(JSON.stringify(voll.bestand));
   });
 
-  it("Lesebremse: kurze Wartezeit wird abgewartet und gemeldet; lange Wartezeit → Rückfall", async () => {
+  it("Lesebremse: kurze Wartezeit wird abgewartet und gemeldet; lange Wartezeit → die 429 (bisheriger Fehlerweg)", async () => {
     const { token } = await neuerRaum({ rollen: ["PL"], aendern: langeHistorie });
     const echt = holer(token.PL, []);
     const voll = await anfrage("/api/bestand", { token: token.PL });
@@ -361,9 +361,26 @@ describe("Nachladen unter Änderungen, Lesebremse, Rückfall", { timeout: 300000
           if (q && abfragen.length === 2 && einmal) { einmal = false; return { status: 429, daten: { fehler: "zu viele Anfragen", wartet } }; }
           return echt(q);
         } });
-      expect(JSON.stringify(r.daten.bestand), String(wartet)).toBe(JSON.stringify(voll.bestand));
-      if (rueckfall) { expect(gewartet).toEqual([]); expect(abfragen[abfragen.length - 1]).toBe(""); expect(r.ueberFenster).toBeUndefined(); }
-      else { expect(gewartet).toEqual([wartet * 1000]); expect(lagen.some((l) => l && l.wartet === wartet)).toBe(true); expect(r.ueberFenster).toBe(true); }
+      if (rueckfall) {
+        /* Review 13.12. (A): zu lange Wartezeit → die 429 geht hinaus (bisheriger Fehlerweg), kein voller Abruf hinterher. */
+        expect(gewartet).toEqual([]); expect(r.status).toBe(429); expect(abfragen.includes("")).toBe(false);
+        expect(lagen[lagen.length - 1]).toBeNull();
+      } else {
+        expect(JSON.stringify(r.daten.bestand), String(wartet)).toBe(JSON.stringify(voll.bestand)); expect(gewartet).toEqual([wartet * 1000]); expect(lagen.some((l) => l && l.wartet === wartet)).toBe(true); expect(r.ueberFenster).toBe(true); }
+    }
+  });
+
+  it("Review 13.12. (A): dauernde 429 mit kurzer Wartezeit → höchstens WARTEN_ZYKLEN Wartezyklen, dann die 429 (Fehlerweg), keine Endlosschleife", async () => {
+    for (const ab of [1, 2]) {   // 429 schon beim Fenster bzw. erst beim Restbereich
+      const gewartet = [], abfragen = [];
+      const { token } = await neuerRaum({ rollen: ["PL"], aendern: langeHistorie });
+      const echt = holer(token.PL, []);
+      const r = await LF.vollUeberFenster({ heute: HEUTE, warten: async (ms) => { gewartet.push(ms); },
+        holen: async (q) => { abfragen.push(q); return q && abfragen.length >= ab ? { status: 429, daten: { wartet: 1 } } : echt(q); } });
+      expect(r.status, String(ab)).toBe(429);
+      expect(gewartet.length, String(ab)).toBe(LF.WARTEN_ZYKLEN);
+      expect(abfragen.length, String(ab)).toBe(ab + LF.WARTEN_ZYKLEN);
+      expect(abfragen.includes(""), String(ab)).toBe(false);
     }
   });
 
@@ -467,6 +484,33 @@ describe("src/speicher.js lies(): Schalter aus unverändert, an über das Fenste
     expect(urls.filter((u) => u.startsWith("/api/bestand")).length).toBe(1);
     expect(JSON.stringify(g.bestand)).toBe(JSON.stringify(voll.bestand));
     expect(lokal.getItem("centric.lesefenster")).toBeNull();
+  });
+
+  /* Review 13.12. (B, bestand vor dem Lesefenster): Ein Nachlesen, dessen Stand die Oberfläche wegen lokaler Änderungen NICHT
+     übernimmt (App.jsx serverstandNachladen/stempelUebernehmen rufen dann teilwegUebernehmen nicht), darf den ETag nicht
+     fortschreiben — sonst nähme der Server den nächsten Voll-PUT (alter Stand + eigene Änderung) ohne Abgleich an und die
+     fremde Änderung dazwischen wäre überschrieben. Ohne Teilweg und ohne Fenster (Voll-PUT, Vorgabe). */
+  for (const fenster of [false, true]) it(`nicht übernommenes Nachlesen schreibt den ETag nicht fort: fremde Änderung bleibt (409 statt Überschreiben)${fenster ? ", über das Fenster" : ""}`, async () => {
+    process.env.CENTRIC_TEILSPEICHERUNG = fenster ? "true" : "false";
+    if (!fenster) delete process.env.CENTRIC_BESTAND_FENSTER;
+    const { raum, token } = await neuerRaum({ rollen: ["PL", "LT"], aendern: langeHistorie });
+    const { SP } = await oberflaeche(token.PL, fenster ? { "centric.lesefenster": "1" } : {});
+    const erst = await SP.lies();
+    SP.teilwegUebernehmen(null);   // Voll-PUT (wie ohne Teilweg)
+    /* Fremd: die Leitung ändert eine Zelle. */
+    const gL = await anfrage("/api/bestand", { token: token.LT });
+    const fremd = kopie(gL.bestand); fremd.mandanten[0].abweichungen[`b1|${tag(3)}`] = "N";
+    expect((await anfrage("/api/bestand", { methode: "PUT", token: token.LT, rumpf: { bestand: fremd, etag: gL.etag, durch: "Pruefung" } })).status).toBe(200);
+    /* Nachlesen, aber nicht übernommen (lokal steht eine eigene Änderung aus). */
+    await SP.lies();
+    const eigen = kopie(erst.bestand); eigen.mandanten[0].abweichungen[`a1|${tag(1)}`] = "N";
+    const lage = await new Promise((fertig) => {
+      SP.schreib(eigen, { durch: "Pruefung", sofort: true, onGespeichert: () => fertig("gespeichert"),
+        onKonflikt: () => fertig("konflikt"), onFehler: (l) => fertig(`fehler ${l && l.art}`) });
+    });
+    const g = await gespeichert(raum);
+    expect(g.bestand.mandanten[0].abweichungen[`b1|${tag(3)}`], `${lage}: fremde Änderung bleibt`).toBe("N");
+    expect(lage).not.toBe("gespeichert");
   });
 
   it("Schalter an: erster Start voll und merkt das Angebot; danach über das Fenster, die Anwendung bekommt die volle Sicht", async () => {

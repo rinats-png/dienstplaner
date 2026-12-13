@@ -462,6 +462,9 @@ describe("O Senden nach erneuter Anmeldung (B-L4c)", { timeout: 120000 }, () => 
     expect(frisch).not.toBe(alt);
     /* Die Oberfläche liest neu (unter B) und speichert ihre Eingabe auf diesem Stand — der PUT scheitert wieder am Netz. */
     const g = await r.SP.lies();
+    /* Nachtrag Review 13.12. (B): Die Oberfläche übernimmt den gelesenen Stand wie App.jsx über teilwegUebernehmen — erst
+       dann gilt sein ETag (ein nicht übernommenes Nachlesen schreibt ihn nicht fort, wp48-8-lesefenster-oberflaeche.test.js). */
+    r.SP.teilwegUebernehmen(g.teilAntwort);
     const db = { ...g.bestand, session: { mandantId: "m1", personId: "l1" } };
     await r.SP.schreib({ ...db, mandanten: db.mandanten.map((m) => ({ ...m, einstellungen: { ...m.einstellungen, ruhezeit: 14 } })) },
       { ...opt(r), sofort: true });

@@ -38,6 +38,8 @@ const WARTE = 1200;          // Millisekunden, bis nach der letzten Änderung ge
 
 let token = null;
 let etag = null;
+/** Review 13.12. (B): ETag des zuletzt gelesenen, noch nicht übernommenen Stands (undefined = keiner). */
+let gelesenerEtag = undefined;
 let offen = null;            // ausstehender Schreibvorgang
 let uhr = null;
 let unterwegs = 0;           // Zahl der abgeschickten PUTs, deren Antwort aussteht (beim Schließen kann es mehr als einer sein)
@@ -241,7 +243,7 @@ function anmeldungWechselt() {
     return;
   }
   teil = null; teilRoh = null; teilAuftrag = null;
-  etag = null;
+  etag = null; gelesenerEtag = undefined;
   /* Review #382 A2: Die offene Konfliktfrage bleibt (nichts geht ohne Entscheidung hinaus), aber weder ihr ETag (ETags
      sind Zähler, derselbe Stand in einem anderen Raum ist möglich) noch die Absage mit dem Stand der bisherigen
      Anmeldung wirken weiter. Nach der Entscheidung geht der Auftrag ohne Versionsangabe hinaus (Server: 409). */
@@ -473,6 +475,7 @@ export function abmelden(still = false) {
   /* Der zuletzt geladene Bestand liegt im Speicher des Dienstarbeiters. Er
      gehört nicht dem nächsten Menschen an diesem Gerät. */
   offlineDatenLoeschen(stempelInhaber());
+  gelesenerEtag = undefined;   // Review 13.12. (B): kein gelesener ETag über das Abmelden hinaus
   token = null; etag = null; name = null; zugang = null;
   /* B-L4c: Der Merker des Sitzungsendes gilt nie über ein Abmelden hinaus (sitzungEndet setzt ihn danach neu). */
   vorSitzungsende = null; vorgaengerVerworfen = false;
@@ -529,7 +532,12 @@ export async function lies() {
   /* W144: 200 ohne lesbaren Rumpf (Verbindung mitten im Strom getrennt, ruf liefert dann daten null) ist ein Fehler
      wie jeder andere — nichts wird übernommen, auch kein ETag. */
   if (status !== 200 || !daten) throw new Error(daten?.fehler || "Laden fehlgeschlagen.");
-  etag = daten.etag;
+  /* Review 13.12. (B): Der ETag gehört zum Bestand. Ein Nachlesen, dessen Stand die Oberfläche nicht übernimmt (lokale
+     Änderungen, App.jsx serverstandNachladen/stempelUebernehmen), schreibt ihn nicht fort — sonst nähme der Server den
+     nächsten Voll-PUT (alter Stand + eigene Änderung) ohne Abgleich an und überschriebe fremde Änderungen. Gilt erst mit
+     teilwegUebernehmen (dort übernimmt die Oberfläche den Stand). Ohne bisherigen ETag (erstes Lesen) wie bisher sofort. */
+  gelesenerEtag = daten.etag;
+  if (etag === null || etag === undefined) etag = daten.etag;
   /* IMP-6/P2-24 B: Pflege der Schichtmodelle nur, wenn der Server den Schalter meldet (fehlt die Angabe: aus). */
   schichtmodellPflegeSetzen(daten.schichtmodellPflege === true);
   /* W205 (§ 13 JArbSchG, dunkel): Hinweis nur, wenn der Server den Schalter meldet (fehlt die Angabe: aus). */
@@ -616,6 +624,8 @@ export async function liesZumVergleich() {
  * @param {any} teilAntwort  `teilAntwort` aus lies() oder null
  */
 export function teilwegUebernehmen(teilAntwort) {
+  /* Review 13.12. (B): Jetzt übernimmt die Oberfläche den gelesenen Stand — erst jetzt gilt sein ETag. */
+  if (gelesenerEtag !== undefined) { etag = gelesenerEtag; gelesenerEtag = undefined; }
   if (teilOffen()) return false;
   teil = null;
   teilRoh = teilAntwort && teilAntwort.teile ? teilAntwort : null;

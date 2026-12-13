@@ -14,7 +14,8 @@
    Zusammensetzung die volle Sicht dieses Stands (pruefungen/wp48-8-lesefenster-oberflaeche.test.js vergleicht je Rolle
    Byte für Byte). Ändert sich der Stand zwischendurch, beginnt der Abruf neu; nach dem zweiten Fehlversuch, bei jeder
    unerwarteten Antwort und bei fehlenden Monaten fällt er auf GET /api/bestand ohne Fenster zurück (= Verhalten ohne
-   Schalter). Lesebremse (429): Warten nach `wartet` (höchstens WARTEN_MAX_S je Abruf, sichtbar), sonst Rückfall.
+   Schalter). Lesebremse (429): Warten nach `wartet` (höchstens WARTEN_ZYKLEN-mal je Abruf, je höchstens WARTEN_MAX_S, sichtbar),
+   sonst geht die 429 an lies() wie beim vollen GET (bisheriger Fehlerweg).
 
    Schreiben: Die Anwendung bekommt nur die vollständige Sicht. Erst nach geprüfter Vollständigkeit gilt der ETag des
    Stands ohne Endung (die Sicht ist dann dieselbe wie aus dem vollen GET); ein Ausschnitt verlässt dieses Modul nie.
@@ -28,6 +29,8 @@ export const FENSTER_MAX_MONATE = 120;
 export const FENSTER_ETAG_ENDUNG = "-fenster";
 /** Längste Wartezeit auf die Lesebremse je Abruf (Sekunden); darüber Rückfall auf den vollen Abruf. */
 export const WARTEN_MAX_S = 30;
+/** Höchstzahl der Wartezyklen auf die Lesebremse je Abruf. */
+export const WARTEN_ZYKLEN = 3;
 const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 /** Monat eines Zellschlüssels „person|JJJJ-MM-TT…“ (wie server/lib/scherben.mjs monatVon). */
@@ -137,23 +140,22 @@ export function abgedeckt(monate, bereiche) {
  */
 export async function vollUeberFenster({ holen, heute, melden = () => {}, warten = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   const voll = async () => { melden(null); return holen(""); };
+  /* Lesebremse: höchstens WARTEN_ZYKLEN Wartezyklen je Abruf, jeder höchstens WARTEN_MAX_S. Danach (oder bei längerer
+     Wartezeit) geht die 429 hinaus — der bisherige Fehlerweg wie beim vollen GET, kein weiterer Abruf. */
   const abruf = async (f) => {
-    for (;;) {
+    for (let zyklus = 0; ; zyklus += 1) {
       const r = await holen(`von=${f.von}&bis=${f.bis}`);
-      if (r && r.status === 429) {
-        const s = Number(r.daten && r.daten.wartet);
-        if (!Number.isFinite(s) || s <= 0 || s > WARTEN_MAX_S) return null;
-        melden({ schritt: -1, von: -1, wartet: s });
-        await warten(s * 1000);
-        continue;
-      }
-      return r;
+      if (!r || r.status !== 429) return r;
+      const s = Number(r.daten && r.daten.wartet);
+      if (zyklus >= WARTEN_ZYKLEN || !Number.isFinite(s) || s <= 0 || s > WARTEN_MAX_S) return r;
+      melden({ schritt: -1, von: -1, wartet: s });
+      await warten(s * 1000);
     }
   };
   const f0 = fensterVorgabe(heute);
   for (let versuch = 0; versuch < 2; versuch += 1) {
     const r0 = await abruf(f0);
-    if (!r0) return voll();
+    if (r0 && r0.status === 429) { melden(null); return r0; }
     /* Kein Fenster in der Antwort (Schalter aus, Rolle ohne Teilweg, Fehler, Speicher des Dienstarbeiters): unverändert. */
     if (r0.status === 422) return voll();
     if (r0.status !== 200 || !r0.daten || !r0.daten.fenster) return r0;
@@ -168,6 +170,7 @@ export async function vollUeberFenster({ holen, heute, melden = () => {}, warten
     for (let i = 0; i < bereiche.length; i += 1) {
       melden({ schritt: i + 1, von: bereiche.length });
       const r = await abruf(bereiche[i]);
+      if (r && r.status === 429) { melden(null); return r; }
       if (!r || r.status !== 200 || !r.daten || !r.daten.fenster || r.ausSpeicher) return voll();
       if (standAusFensterEtag(r.daten.etag) !== stand
         || JSON.stringify(r.daten.teile && r.daten.teile.epoche) !== JSON.stringify(d0.teile && d0.teile.epoche)) { passt = false; break; }

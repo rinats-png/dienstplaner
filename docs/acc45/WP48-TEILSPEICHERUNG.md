@@ -1568,8 +1568,14 @@ zusammen. `src/speicher.js` `lies()` gibt nur diese an die Anwendung; bis dahin 
   Stands ohne Endung: Ein Voll-PUT darauf ist derselbe wie nach einem vollen GET. Ein Ausschnitt verlässt das Modul nie, also gibt es
   keine ungeladenen Zeiträume, die ein Speichern ändern oder löschen könnte.
 - **Rückfall auf den vollen GET** (= Verhalten ohne Schalter): Stand ändert sich zweimal während des Nachladens, unbekannte oder ungültige
-  Monate (z. B. `2026-13`), andere Epoche, fremde Betriebe, Fehlerstatus, 422, Antwort aus dem Speicher des Dienstarbeiters, Lesebremse mit
-  mehr als 30 s Wartezeit. Bei kürzerer Wartezeit (429 `wartet`) wird gewartet und angezeigt.
+  Monate (z. B. `2026-13`), andere Epoche, fremde Betriebe, Fehlerstatus, 422, Antwort aus dem Speicher des Dienstarbeiters.
+  **Lesebremse (Review 13.12. A):** Bei 429 mit `wartet` ≤ 30 s wird gewartet und angezeigt, höchstens drei Wartezyklen je Abruf
+  (`WARTEN_ZYKLEN`); danach oder bei längerer Wartezeit geht die 429 an `lies()` — der bisherige Fehlerweg wie beim vollen GET.
+- **ETag nur bei Übernahme (Review 13.12. B, bestand schon vor dem Lesefenster):** `lies()` schreibt den ETag nur beim ersten Lesen sofort
+  fort; sonst gilt er erst mit `teilwegUebernehmen`, das App.jsx genau dann ruft, wenn es den gelesenen Stand übernimmt. Vorher konnte ein
+  Nachlesen nach einer Stempelquittung oder einem Serverweg, das wegen lokaler Änderungen nicht übernommen wurde, den ETag vorrücken;
+  der folgende Voll-PUT (alter Stand + eigene Änderung) ging dann ohne Abgleich durch und überschrieb fremde Änderungen (im Test belegt,
+  jetzt 409).
 - **Schalter aus unverändert:** Die Oberfläche fragt das Fenster nur an, wenn eine frische Antwort `fensterAngebot` meldete (Kennzeichen
   `centric.lesefenster` im localStorage, kein Inhalt). Ohne Kennzeichen: genau ein `GET /api/bestand` ohne Parameter und kein Zugriff auf
   das Kennzeichen. Ein veraltetes Kennzeichen bei ausgeschaltetem Server ergibt die volle Antwort (Parameter wirkungslos) und wird gelöscht.
@@ -1591,7 +1597,9 @@ zusammen. `src/speicher.js` `lies()` gibt nur diese an die Anwendung; bis dahin 
   Variante C (nur berührte Scherben lesen) oder serverseitig gerechnete Konten (Übertrag je Person und Monat) — beides eigener Umfang.
 - **Keine Bedienung vor dem vollständigen Laden:** Die Anwendung erscheint erst mit der ganzen Historie. Früher bedienbar wäre sie nur, wenn
   jeder Verbraucher aus 2.5 einzeln einen Ladezustand bekäme oder serverseitig rechnete.
-- **Offline-Stand:** Mit Schalter an wird der Offline-Stand nur noch über volle Abrufe erneuert (erster Start, Neulesen des Teilwegs,
-  Vergleichslesen); er kann älter sein (mit Zeitpunkt gekennzeichnet).
+- **Offline-Stand (Review 13.12. C) — Einschaltbedingung:** Mit Schalter an wird der Offline-Stand des Dienstarbeiters nur noch über volle
+  Abrufe erneuert (erster Start, Neulesen des Teilwegs, Vergleichslesen); er kann deutlich älter sein (mit Zeitpunkt gekennzeichnet).
+  Vor dem Einschalten von `CENTRIC_BESTAND_FENSTER` muss der Offline-Stand aus der zusammengesetzten Sicht aufgefrischt werden (oder der
+  Betreiber nimmt den älteren Offline-Stand ausdrücklich hin).
 - `GET /api/bestand/monat/…` nutzt die Oberfläche nicht (ein Abruf je Monat wäre je eine volle Lesung).
 - Messung, Browser-Abnahme mit Schalter an (isoliert) und Einschalten: gesondert.
