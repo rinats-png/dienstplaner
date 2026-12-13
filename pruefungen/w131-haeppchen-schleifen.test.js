@@ -259,7 +259,7 @@ describe("W131 Ende zu Ende: keine lange Lücke der Ereignisschleife im Teil-PUT
       const r = await anfrage("/api/bestand/teile", { methode: "POST", token,
         rumpf: { format: 1, epoche: g.teile.epoche, zellen: [{ feld: "abweichungen", k, alt, neu }] } });
       laeuft = false;
-      return { r, max: Math.max(...luecken, performance.now() - letzte) };
+      return { r, max: luecken.reduce((a, b) => Math.max(a, b), performance.now() - letzte) };
     };
     /* Erster Lauf wärmt (JIT); gezählt wird der zweite. */
     const a = await messen("-", null);
