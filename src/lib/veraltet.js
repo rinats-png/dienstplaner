@@ -10,7 +10,7 @@ import { imDienst, imDienstZeitraum } from "../../server/lib/fachpruefung.mjs";
 import { personTag, abwesenheitAm, abwesenheitTagAufheben, besetzung, abwArt } from "./fachlogik.js";
 import { abgeschlosseneMonate, monatText } from "../../server/lib/monatsabschluss.mjs";
 import { vorGestern } from "./vorgestern.js";
-import { fKurz } from "./datum.js";
+import { fKurz, fDatum } from "./datum.js";
 
 const wer = (p) => (p ? `${p.vorname} ${p.nachname}` : "Die Person");
 const dienst = (m, id) => m.dienstarten.find((x) => x.id === id) || null;
@@ -97,19 +97,38 @@ function doppeltSatz(m, x) {
     + `${schon.map((y) => `${abwArt(y.art).label} ${fKurz(y.von)} bis ${fKurz(y.bis)}`).join(", ")}.` : null;
 }
 
-/** Direkt- und Sammeleintrag der Planung: nur bei Doppelabwesenheit. null = ohne Rückfrage eintragen. */
+/** Zeitraum ganz oder teilweise außerhalb der Beschäftigung — nur ein Hinweis, gesperrt wird nichts. */
+export function beschaeftigungHinweis(p, von, bis) {
+  if (!p || !von || !bis || von > bis) return null;
+  const teile = [];
+  if (p.eintritt && von < p.eintritt) teile.push(`${bis < p.eintritt ? "liegt" : "beginnt"} vor dem Eintritt am ${fDatum(p.eintritt)}`);
+  if (p.austritt && bis > p.austritt)
+    teile.push(`${von > p.austritt ? "liegt" : "reicht bis"} nach dem Austritt am ${fDatum(p.austritt)}`);
+  return teile.length ? `Der Zeitraum ${teile.join(" und ")}.` : null;
+}
+const aussenSatz = (m, x) => {
+  const p = person(m, x.personId), h = beschaeftigungHinweis(p, x.von, x.bis);
+  return h ? `${wer(p)}: ${h}` : null;
+};
+/* Das Fenster rollt nicht überall: höchstens acht Personen nennen. */
+const hoechstensAcht = (saetze) => `${saetze.slice(0, 8).join("\n")}${saetze.length > 8 ? `\n… und ${saetze.length - 8} weitere.` : ""}`;
+
+/** Direkt- und Sammeleintrag der Planung: Doppelabwesenheit oder außerhalb der Beschäftigung. null = ohne Rückfrage. */
 export function eintragHinweis(m, ids, art, von, bis) {
-  const saetze = ids.map((personId) => doppeltSatz(m, { personId, art, von, bis })).filter(Boolean);
-  if (!saetze.length) return null;
-  /* Das Fenster rollt nicht überall: höchstens acht Personen nennen. */
-  const rest = saetze.length - 8;
-  return `${saetze.slice(0, 8).join("\n")}${rest > 0 ? `\n… und ${rest} weitere.` : ""}`
-    + "\n\nDie Einträge blieben nebeneinander bestehen. Trotzdem eintragen?";
+  const doppelt = ids.map((personId) => doppeltSatz(m, { personId, art, von, bis })).filter(Boolean);
+  const aussen = ids.map((personId) => aussenSatz(m, { personId, von, bis })).filter(Boolean);
+  const bloecke = [];
+  if (aussen.length) bloecke.push(hoechstensAcht(aussen));
+  if (doppelt.length) bloecke.push(`${hoechstensAcht(doppelt)}\n\nDie Einträge blieben nebeneinander bestehen.`);
+  if (!bloecke.length) return null;
+  return `${bloecke.join("\n\n")}${doppelt.length ? " " : "\n\n"}Trotzdem eintragen?`;
 }
 
-/** Genehmigen über einer bestehenden Abwesenheit oder in einem abgeschlossenen Monat. `x`: { personId, art, von, bis }. */
+/** Genehmigen außerhalb der Beschäftigung, über einer bestehenden Abwesenheit oder in einem abgeschlossenen Monat. `x`: { personId, art, von, bis }. */
 export function abwesenheitHinweis(m, x) {
   const saetze = [];
+  const aussen = aussenSatz(m, x);
+  if (aussen) saetze.push(aussen);
   const doppelt = doppeltSatz(m, x);
   if (doppelt) saetze.push(`${doppelt} Beide Einträge blieben nebeneinander bestehen.`);
   const zu = abgeschlosseneMonate(m).filter((mon) => mon >= x.von.slice(0, 7) && mon <= x.bis.slice(0, 7));

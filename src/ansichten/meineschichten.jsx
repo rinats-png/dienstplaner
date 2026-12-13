@@ -12,6 +12,7 @@ import { darf, darfKrankMelden, nurPruefzugang } from "../lib/berechtigung.js";
 import { SelbstauskunftStatus, abweichendVorgabe, zweiterWert, ZweitesPaar, blattAbsenden } from "./selbstauskunft.jsx";
 import { Kennzahlen, Fehlerband } from "../gestalt/ansichten.jsx";
 import { urlaubAntragFehler } from "../lib/antragpruefung.js";
+import { beschaeftigungHinweis } from "../lib/veraltet.js";
 import { n1Ist, n1, sgn, sgnIst, ohneUhrzeit, zeitText } from "../lib/format.js";
 import { ISTDATEN_TEXT, pruefHinweis, pruefFallText, vormonateMitPruefung } from "../istdaten.js";
 import { C } from "../farben.js";
@@ -249,6 +250,8 @@ export function MeineSchichten({ sitz, akt, ym }) {
             </div>
             <Field label="Anmerkung"><Inp value={form.text} onChange={(e) => setForm({ ...form, text: e.target.value })} placeholder="freiwillig" /></Field>
             {fehler && <Fehlerband>{fehler}</Fehlerband>}
+            {beschaeftigungHinweis(ich, form.von, form.bis) &&
+              <div role="status" style={{ fontSize: 13, color: C.warn, lineHeight: 1.5 }}>Hinweis: {beschaeftigungHinweis(ich, form.von, form.bis)}</div>}
             <div style={{ fontSize: 12.5, color: C.dimmer, lineHeight: 1.5 }}>
               Beim Urlaub werden nur Tage angerechnet, an denen laut Schichtfolge Dienst gewesen wäre.
               Der Antrag geht an die Planung der eigenen Einheit.

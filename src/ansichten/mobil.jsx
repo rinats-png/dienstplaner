@@ -35,6 +35,7 @@ import { NAV_BETREIBER, NAV_KUNDE, ansichtErlaubt, modulArbeitBeschriftung } fro
 import { ModulArbeitsplatz } from "../module/arbeitsplatz.js";
 import { EigenerBereich } from "../module/eigener-bereich.js";
 import { urlaubAntragFehler } from "../lib/antragpruefung.js";
+import { beschaeftigungHinweis } from "../lib/veraltet.js";
 import { Fehlerband } from "../gestalt/ansichten.jsx";
 import { KrankmeldungenOffen } from "./krankmeldungen-offen.jsx";
 import { festEingeplant, FEST_EINGEPLANT_TEXT } from "./anheftungen.jsx";
@@ -1208,7 +1209,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
                   .map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</Sel></Field>
             <Field label="Von"><Inp type="date" value={antrag.von} aria-describedby={antragFehler ? "antrag-fehler" : undefined}
               onChange={(e) => { setAntragFehler(""); setAntrag({ ...antrag, von: e.target.value }); }} /></Field>
-            <Field label="Bis"><Inp type="date" value={antrag.bis} aria-invalid={antragFehler ? "true" : undefined} aria-describedby={antragFehler ? "antrag-fehler" : undefined}
+            <Field label="Bis" hint={beschaeftigungHinweis(p, antrag.von, antrag.bis)}><Inp type="date" value={antrag.bis} aria-invalid={antragFehler ? "true" : undefined} aria-describedby={antragFehler ? "antrag-fehler" : undefined}
               onChange={(e) => { setAntragFehler(""); setAntrag({ ...antrag, bis: e.target.value }); }} /></Field>
             <Field label="Anmerkung"><Inp value={antrag.text}
               onChange={(e) => setAntrag({ ...antrag, text: e.target.value })} /></Field>
