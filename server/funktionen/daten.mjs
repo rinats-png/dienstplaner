@@ -517,7 +517,7 @@ async function lesenAnmelden(ctx, req, store, sx, schreibend) {
   const bytes = raumBytes.get(raum)?.bytes ?? await raumGroesseAblage(store, raum);
   const frei = await lesenBelegen(lesekosten(bytes ?? undefined), { schreibend,
     /* je Sitzung (Merkmal der Anfrage als Prüfsumme): Reiter und Geräte mit eigener Anmeldung zählen getrennt */
-    sitzung: hash(req.headers.get("authorization") || "").slice(0, 32),
+    sitzung: hash(merkmalAus(req) || "").slice(0, 32),
     betrieb: `${raum}|${String(sx.mandantId ?? sx.betrieb ?? "")}` });
   ctx.lesen = { frei };
 }
