@@ -21,6 +21,7 @@ import { stundenText } from "../istdaten.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { DOW } from "../lib/datum.js";
 import { urlaubsReferenz, anspruchNachArbeitstagen } from "../../server/lib/arbeitszeitverteilung.mjs";
+import { UrlaubsfristenUebersicht } from "./urlaubsfristen.jsx";
 
 /* Datenreview PR #130 (4): Vorgabe der Einzelanlage. Kein Eintritt „heute“ und keine Funktion „Fachkraft“
    als stille Vorbelegung (leer; das Datum wird beim Speichern zu null). Wochenstunden und Urlaub sind
@@ -122,6 +123,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
           sub: `auf ${kennzahlen.plus.length} Personen` },
       ]} />
       {kennzahlen.mitKonto > 0 && <KontobeginnHinweis sitz={sitz} akt={akt} ym={ym} />}
+      <UrlaubsfristenUebersicht sitz={sitz} m={m} personen={zeilen.map((z) => z.p)} akt={akt} oeffnePerson={oeffnePerson} />
 
       {darf(sitz, "staff.edit") && m.personen.filter((p) => !p.austritt && gelistet(p)).length <= 1 && (
         <Card style={{ padding: 28, marginBottom: 22 }}>
@@ -185,7 +187,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
                     return qq ? <Pill key={qid} size="sm">{qq.kurz}</Pill> : null; })}</div>
                 {konto && (
                   <div className="kachel-karte-werte">
-                    <div><Lab>Resturlaub</Lab><div style={{ fontSize: 15, fontWeight: 600, ...NUM }}>{url.rest} / {url.anspruch}</div></div>
+                    <div><Lab>Resturlaub</Lab><div style={{ fontSize: 15, fontWeight: 600, ...NUM }}>{url.beiLeitung ? url.vermerk : `${url.rest} / ${url.anspruch}`}</div></div>
                     <div><Lab>Stundenkonto</Lab><div style={{ fontSize: 15, fontWeight: 600, color: kto === null || Math.abs(kto) < 12 ? C.text : kto > 0 ? C.warn : C.accent, ...NUM }}>{sgnIst(kto)} h</div></div>
                   </div>)}
               </div>);
@@ -242,8 +244,8 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
                     return qq ? <Pill key={qid} size="sm">{qq.kurz}</Pill> : null; })}</div></td>
               {zeigt && kontoSichtbar(sitz, p) ? (<>
                 <td style={{ padding: "13px 18px", borderBottom: `1px solid ${C.lineSoft}`, textAlign: "right" }}>
-                  <div style={{ fontSize: 14, color: url.rest < 5 ? C.warn : C.text, ...NUM }}>{url.rest}</div>
-                  <div style={{ fontSize: 11.5, color: C.dimmer, ...NUM }}>von {url.anspruch}</div></td>
+                  <div style={{ fontSize: 14, color: !url.beiLeitung && url.rest < 5 ? C.warn : C.text, ...NUM }}>{url.beiLeitung ? "–" : url.rest}</div>
+                  <div style={{ fontSize: 11.5, color: C.dimmer, ...NUM }}>{url.beiLeitung ? url.vermerk : `von ${url.anspruch}`}</div></td>
                 <td style={{ padding: "13px 18px", borderBottom: `1px solid ${C.lineSoft}`, textAlign: "right", fontSize: 14,
                   color: kto === null || Math.abs(kto) < 12 ? C.dim : kto > 0 ? C.warn : C.accent, ...NUM }}>{sgnIst(kto)} h</td>
                 <td style={{ padding: "13px 18px", borderBottom: `1px solid ${C.lineSoft}`, textAlign: "right" }}>

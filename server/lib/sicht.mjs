@@ -35,6 +35,7 @@ import { kiSteuerungSicht, kiSteuerungSichtVoll } from "./ki-steuerung.mjs";
 /* A-6, Koordinator 03.12.: nur der Wahrheitswert „wirkt die Pause des Betriebsrats“ geht in dessen Sicht (kiSteuerungSicht). */
 import { kiBetriebsratPauseAn, tarifwechselAn, brGeltungServerAn, vertretungAggregiertAn } from "./schalter.mjs";
 import { abschlussStatus } from "./monatsabschluss.mjs";
+import { urlaubskontoEigenes, urlaubskontenSichtVoll } from "./urlaubskonto.mjs";
 import { abschlussEintrag } from "./monatsabschluss-stand.mjs";
 import { RUECKBLICK_TAGE } from "./zeiterfassung.mjs";
 import { istBetriebsSchluessel, istMonatsSchluessel } from "./isteinfrieren.mjs";
@@ -836,6 +837,8 @@ export const BETRIEB = {
      sehen nur, welche Monate abgeschlossen sind; Wer, Wann, Grund, Verlauf, Prüfsumme und die abgewiesenen
      Stempel (mit Person und Tag) nur Planung und Leitung (RECHTEMATRIX ²⁹). */
   monatsabschluss: [R(abschlussStatus), R(abschlussStatus)],
+  /* Urlaubskonten (urlaubskonto.mjs): Beschäftigte nur das eigene, der Betriebsrat nichts. */
+  urlaubskonten: [R((w, ctx) => urlaubskontoEigenes(w, ctx.ich)), WEG],
   /* Eingefrorenes Ist abgeschlossener Monate (WP-16, Review H1; isteinfrieren.mjs): wie die Erfassung —
      Beschäftigte die eigenen Tage, Betriebsrat nichts (er rechnet kein Ist einzelner Personen).
      Dazu das Verzeichnis des Betriebs je Monat („*|JJJJ-MM": Dienstarten, Lohnarten, Zuschlagsregeln — ohne
@@ -1657,6 +1660,7 @@ export function betriebSichtVoll(m, sitzung) {
   const aus = nimm(m, VOLL_BETRIEB);
   if (Array.isArray(m.personen)) aus.personen = m.personen.map((p) => vollPersonSicht(p, sitzung.person, sitzung.rolle));
   if (aus.einstellungen) aus.einstellungen = kiSteuerungSichtVoll(aus.einstellungen);
+  if (aus.urlaubskonten) aus.urlaubskonten = urlaubskontenSichtVoll(aus.urlaubskonten, sitzung.rolle, sitzung.person);
   return aus;
 }
 

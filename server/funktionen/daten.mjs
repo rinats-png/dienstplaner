@@ -1,6 +1,7 @@
 import { arbeitszeitverteilungWertFehler, AZV_UNGUELTIG_CODE } from "../lib/arbeitszeitverteilung.mjs";
 import { vorgangAusKopf, istNachfolger, schreibvorgangMerken } from "../lib/put-vermerk.mjs";
 import { urlaubsfelderWertFehler, URLAUB_UNGUELTIG_CODE } from "../lib/urlaubsanspruch.mjs";
+import { urlaubskontoAktion, urlaubskontenAusGespeichert, URLAUBSKONTO_RUMPF } from "../lib/urlaubskonto.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { getStore } from "../lib/ablage.mjs";
 import { lesenBelegen, lesekosten, raumGroesse as raumGroesseAblage, LESEN_BELEGT } from "../lib/lesegrenze.mjs";
@@ -1376,7 +1377,8 @@ async function behandeln(req, context, ctx) {
           const { monatsabschluss: _ma, istEingefroren: _ie, planerRueckgaengig: _pr, schichtmodellWirkungAb: _wa,
             schichtmodellWirkungNachweis: _wn, ...rest } = x;
           void _ma; void _ie; void _pr; void _wa; void _wn;
-          return rest;
+          /* Urlaubskonten und Urlaubsfristen entstehen nur über POST /api/urlaubskonto. */
+          return urlaubskontenAusGespeichert(null, rest);
         }) }
         : angeglichen;
       /* Review N-D: die Demo bringt Beispielpakete, aber keinen Abrechnungsgrund und keinen Pilot mit. */
@@ -4556,6 +4558,53 @@ async function behandeln(req, context, ctx) {
         await protokoll("schreiben", kR, "erfolg", `Zuschlagsregeln geändert: ${r.geaendert.join(", ")}`, wer);
         return antwort({ ok: true, zuschlaege: r.mandant.zuschlaege, zuschlaegeVerlauf: r.mandant.zuschlaegeVerlauf,
           geaendert: r.geaendert, etag: ergR.stand || null });
+      });
+    }
+
+    /* ------------------------ Urlaubskonto: Übertrag, Fristen, Hinweise (Betreiberauftrag 13.12.2026) ------------------------
+       Rechte je Ereignistyp in lib/urlaubskonto.mjs (org.edit, staff.edit, die Person selbst für die Kenntnisnahme in der App);
+       der Verfall ist in dieser Version fest abgeschaltet. Unter der Raumsperre am frischen Stand, ein Schreibvorgang. Spur:
+       nur Aktion, Typ und Status — keine Tage, Gründe oder Gesundheitsangaben. */
+    if (pfad === "urlaubskonto" && req.method === "POST") {
+      const kU = kennung(req, s);
+      const bU = await bremse("schreiben", kU);
+      if (!bU.frei) return zuVielAntwort(bU.wartet);
+      const rumpfU = {};
+      for (const f of URLAUBSKONTO_RUMPF) if (rumpf && Object.prototype.hasOwnProperty.call(rumpf, f)) rumpfU[f] = rumpf[f];
+      const typU = rumpfU.ereignis && typeof rumpfU.ereignis === "object" && typeof rumpfU.ereignis.typ === "string" ? rumpfU.ereignis.typ.slice(0, 30) : "-";
+      const spurU = `Urlaubskonto ${typeof rumpfU.aktion === "string" ? rumpfU.aktion.slice(0, 20) : "-"} ${typU}`;
+      const werU = { personId: s.person ?? null, name: s.name || null, rolle: s.rolle };
+      const fristenU = rumpfU.aktion === "jahreswechsel" ? (await import("../../src/lib/fachlogik.js")).urlaubsfristen : undefined;
+      return await unterRaumsperre(s.bestand, async () => {
+        const mitU = await bestandLesenStreng(store, s.bestand);
+        if (!mitU) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
+        const mU = eigenerMandant(mitU.bestand, s);
+        if (!mU) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const r = urlaubskontoAktion(mU, rumpfU, werU, (recht) => darf(s.rolle, recht), { jetzt: new Date(), heute: heuteBerlin(), fristen: fristenU });
+        if ("status" in r) {
+          await protokoll("schreiben", kU, "abgewiesen", `${spurU}: ${r.status}`, wer);
+          return antwort({ fehler: r.grund }, r.status);
+        }
+        if (r.mandant === mU) return antwort({ ok: true, ereignisse: [] });
+        const ergU = await bestandSchreiben(store, s.bestand,
+          { ...mitU.bestand, mandanten: mitU.bestand.mandanten.map((x) => (x === mU ? r.mandant : x)) },
+          { erwarteterStand: mitU.stand, durch: s.name || "Urlaubskonto" });
+        if (!ergU.ok) {
+          await protokoll("schreiben", kU, "konflikt", spurU, wer);
+          return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Bitte noch einmal versuchen." }, 409);
+        }
+        await protokoll("schreiben", kU, "erfolg", `${spurU} (${r.ereignisse.length})`, wer);
+        if (r.zustellen) {
+          try {
+            const danach = await bestandLesen(store, s.bestand);
+            const mD = danach && danach.bestand ? eigenerMandant(danach.bestand, s) : null;
+            if (mD) await zustellen(store, { raum: s.bestand, bestand: danach.bestand, m: mD, ids: r.zustellen });
+          } catch (e) {
+            await protokoll("fehler", kU, "zustellung", String(e && e.message || e).slice(0, 200)).catch(() => {});
+          }
+        }
+        return antwort({ ok: true, ereignisse: r.ereignisse.map((e) => ({ id: e.id, typ: e.typ, ...(e.personId !== undefined ? { personId: e.personId } : {}) })),
+          etag: ergU.stand || null });
       });
     }
 

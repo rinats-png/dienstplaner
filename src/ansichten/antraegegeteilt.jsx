@@ -236,7 +236,7 @@ export function AntraegeGeteilt({ sitz, akt }) {
                       {jahre.map((j) => { const uk = urlaubskonto(m, p, j); return (
                         <div key={j} style={{ display: "flex", justifyContent: "space-between" }}>
                           <span style={{ color: C.dim }}>Urlaub übrig{jahre.length > 1 ? ` ${j}` : ""}</span>
-                          <span style={NUM}>{uk.rest} von {uk.anspruch} Tagen</span></div>); })}
+                          <span style={NUM}>{uk.beiLeitung ? uk.vermerk : `${uk.rest} von ${uk.anspruch} Tagen`}</span></div>); })}
                       <div style={{ display: "flex", justifyContent: "space-between" }}>
                         <span style={{ color: C.dim }}>Stundenkonto</span>
                         <span style={NUM}>{sgnIst(stundenkonto(m, p, aktueller.von.slice(0, 7)))} h</span></div>

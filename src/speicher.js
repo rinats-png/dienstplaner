@@ -2441,6 +2441,16 @@ export async function krankmeldung(aktion, angaben) {
     (signal) => fetch("/api/krankmeldung", { method: "POST", headers: kopf(), signal, body }));
 }
 
+/**
+ * Urlaubskonto und Fristen (POST /api/urlaubskonto). angaben: { personId, ereignis }, { einstellung } oder { jahr }
+ * (Jahreswechsel). Rechte, Zeitpunkt, Person und Kennung des Ereignisses setzt und prüft der Server.
+ */
+export async function urlaubskontoSenden(aktion, angaben) {
+  const body = JSON.stringify({ aktion, ...angaben });
+  return meldungSenden(`urlaubskonto|${body}`, "Der Eintrag ließ sich nicht speichern.",
+    (signal) => fetch("/api/urlaubskonto", { method: "POST", headers: kopf(), signal, body }));
+}
+
 /** GET /api/zweiter-abschnitt-offen (nur lesend). Ohne Anmeldung oder bei Absage: keine Fälle. */
 export async function zweiterAbschnittOffen() {
   if (!token) return [];

@@ -124,7 +124,8 @@ export const INVENTAR = {
   "/api/planer-auftrag": ["intelligence-planer-auftrag.test.js"],                           // B-4 Schritt 2: Stand/Abbruch nur für den eigenen Auftrag, fremd 404
   "/api/monatsabschluss": ["rollen-failclosed.test.js"],   // WP-16: abschliessen staff.edit, wiederoeffnen/lohnexport org.edit; Matrixzeile §2
   "/api/lohnarten": ["lohnvorbereitung-http-w9.test.js"],       // W9-Lohn 2, dunkel (CENTRIC_LOHNARTEN_EDITOR): aus 404; an: org.edit, sonst 403
-  "/api/zuschlagsbasis": ["lohnvorbereitung-http-w9.test.js"],  // W9-Lohn 4, dunkel (CENTRIC_LOHN_ZUSCHLAGSBASIS): aus 404; an: org.edit, sonst 403
+  "/api/zuschlagsbasis": ["lohnvorbereitung-http-w9.test.js"],
+  "/api/urlaubskonto": ["urlaubskonto-server.test.js"],  // Betreiberauftrag 13.12.: Rechte je Ereignistyp (org.edit, staff.edit, Person selbst), Verfall fest aus  // W9-Lohn 4, dunkel (CENTRIC_LOHN_ZUSCHLAGSBASIS): aus 404; an: org.edit, sonst 403
   "/api/zuschlagsregeln": ["w71-zuschlagsregeln.test.js"],      // W71 S6, dunkel (CENTRIC_LOHNARTEN_EDITOR): aus 404; an: org.edit, sonst 403
   "/api/zeit-bestaetigen": ["rollen-failclosed.test.js", "zeiterfassung.test.js"],   // stempel-datenschutz: nur Kommentar (S4)
   "/api/auskunft": ["dsgvo-server.test.js"],
