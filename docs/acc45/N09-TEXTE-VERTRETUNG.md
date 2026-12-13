@@ -30,6 +30,7 @@ gleichgesetzt**: Betriebsrat (Betriebsverfassungsgesetz), Personalrat (Personalv
 | `server/lib/schalter.mjs` | § 80 BetrVG | Kommentar zur Geltung (F32) | nein |
 | `server/lib/modul-pflegequal.mjs` | § 43b BetrVG | Kommentar (Zitat auf Richtigkeit zu prüfen) | nein |
 | `server/lib/engine/abwesenheitsarten.mjs` | § 37 BetrVG | Abwesenheitsart Betriebsratstätigkeit | nein |
+| `server/lib/urlaubsfristen.mjs` | § 87 Abs. 1 Nr. 5 BetrVG | Hinweis zur offenen Mitbestimmungsfrage bei halben Urlaubstagen | nein |
 
 ## Nächste Schritte (Betreiber / Rechtsprüfung)
 - Rechtsprüfung je Art (Betriebsrat, Personalrat, Mitarbeitervertretung) mit den passenden Normen; erst danach Wortlaute in der Oberfläche umstellen.
