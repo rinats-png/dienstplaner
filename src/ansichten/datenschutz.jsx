@@ -1,5 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useState, useMemo } from "react";
+import { LoeschlaufNachweise } from "../komponenten/einsatz-auswertung.jsx";
 import { vorschau as loeschVorschau, FRIST_GRENZEN, PLANDATEN_MINDEST, LOHNUNTERLAGEN_RECHTSSTATUS } from "../aufbewahrung.js";
 import { heute, fDatum } from "../lib/datum.js";
 import { Field, Inp, Card, CardHead, Lab, Pill, Btn, Sel } from "../ui/bausteine.jsx";
@@ -102,6 +103,7 @@ export function Datenschutz({ sitz, akt }) {
             <span>Löschlauf<small>von Hand ausgelöst · die Vorschau rechnet wie der Lauf</small></span></span></CardHead>
         <div style={{ padding: "var(--pad-y) var(--pad-x) calc(var(--pad-y) + 8px)", display: "grid", gap: 18 }}>
           <LoeschlaufRing gesamt={v.gesamt} zuletzt={f.zuletztGeraeumt ? fDatum(f.zuletztGeraeumt) : null} />
+          <LoeschlaufNachweise sitz={sitz} stand={m} />
           <div>
             {v.gesamt === 0
               ? <div style={{ fontSize: 13, color: C.dim }}>

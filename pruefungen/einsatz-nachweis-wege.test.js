@@ -155,6 +155,44 @@ describe("Aufbewahrung, Löschlauf, Anonymisierung", { timeout: 120000 }, () => 
   });
 });
 
+describe("Löschlauf-Vorschau der Leitung", { timeout: 120000 }, () => {
+  const vorschauLauf = (token) => api("/api/loeschlauf", { methode: "POST", token, rumpf: { vorschau: true } });
+  beforeAll(() => { process.env.CENTRIC_TEILSPEICHERUNG = "true"; });
+  afterAll(() => { delete process.env.CENTRIC_TEILSPEICHERUNG; });
+
+  it("zählt die fälligen Nachweise mit, auch wenn im Bestand nichts fällig ist — und ändert nichts", async () => {
+    const x = await neuerRaum();
+    await erfassen(x, "a1", "a1", "2023-03-01");
+    await erfassen(x, "a1", "a1");
+    const v = await vorschauLauf(x.token.l1);
+    expect(v.status, v.roh).toBe(200);
+    expect(v).toMatchObject({ faellig: false, zahlen: { nachweiseEntfernt: 1, nachweiseGeleert: 0 } });
+    expect(v.bericht).toContain("1 zu entfernen");
+    const l = await anfrage(auswertung, "/api/einsatzauswertung?nachweise=1", { token: x.token.l1 });
+    expect(l.faellig).toEqual({ entfernt: 1, geleert: 0 });
+    const e = await anfrage(auswertung, "/api/einsatzauswertung?nachweise=1", { token: x.token.a1 });
+    expect(e.status).toBe(200);
+    expect(e).not.toHaveProperty("faellig");
+    expect(await liste(x.raum)).toHaveLength(2);
+  });
+
+  it("nennt sie zusätzlich zum Fälligen des Bestands; ohne fällige Nachweise bleibt der Bericht wie bisher", async () => {
+    const x = await neuerRaum();
+    const g = await B.bestandLesenStreng(laden(), x.raum);
+    const b = structuredClone(g.bestand);
+    b.mandanten[0].personen.push(person("alt", "mitarbeiter", { austritt: "2021-01-31" }));
+    expect((await B.bestandSchreiben(laden(), x.raum, b, { erwarteterStand: g.stand, durch: "Pruefung" })).ok).toBe(true);
+    const ohne = await vorschauLauf(x.token.l1);
+    expect(ohne.faellig).toBe(true);
+    expect(ohne.bericht).not.toContain("Einsatznachweise");
+    expect(ohne.zahlen).not.toHaveProperty("nachweiseEntfernt");
+    await erfassen(x, "a1", "a1", "2023-03-01");
+    const mit = await vorschauLauf(x.token.l1);
+    expect(mit.bericht).toBe(`${ohne.bericht} Einsatznachweise zusätzlich: 1 zu entfernen, 0 Begründungen zu löschen.`);
+    expect(mit.kennung).toBe(ohne.kennung);
+  });
+});
+
 describe("Allgemeines Speichern", { timeout: 120000 }, () => {
   it("ändert nichts — weder die Leitung mit untergeschobenen Feldern noch ein neuer Betrieb des Betreibers", async () => {
     const x = await neuerRaum();

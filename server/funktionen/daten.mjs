@@ -140,7 +140,7 @@ import { bestaetigtAm, bestaetigungEntfernen } from "../lib/mailbestaetigung.mjs
 import { standEntfernen } from "../lib/aenderungsstand.mjs";
 import { zustellen, pushSchluessel, geraetAbmelden, geraetAusRumpf, personBereinigen, zustellStatusEigene } from "../lib/versand.mjs";
 import { standFuerAuskunft } from "../lib/aenderungsstand.mjs";
-import { nachweiseLesen, nachweiseNachfuehren, nachweiseWiederherstellen } from "../lib/einsatz-nachweis-ablage.mjs";
+import { nachweiseLesen, nachweiseNachfuehren, nachweiseWiederherstellen, nachweiseFaellig } from "../lib/einsatz-nachweis-ablage.mjs";
 import { auskunftBauen, auskunftQuelleLeitung, protokollZurPerson, kontoFuerAuskunft, AUSKUNFT_FUER_ANDERE } from "../lib/auskunft.mjs";
 import { modulProtokollZeilen, bestandOhneModuleinstellungen, BRANCHENMODULE, bestandGrenzenFehler, GRENZE_UNGUELTIG_CODE } from "../lib/branchenmodule.mjs";
 import { bestandTarifbindungFehler, TARIFBINDUNG_UNGUELTIG_CODE } from "../lib/tarifbindung.mjs";
@@ -2536,14 +2536,20 @@ async function behandeln(req, context, ctx) {
             return antwort({ fehler: "Die Aufbewahrungsfristen sind ungültig.", code: "LOESCHLAUF_FRISTEN",
               text: `${l.ungueltig} Es wurde nichts gelöscht.` }, 422);
           }
+          /* N08C: Nachweise verlängerter Einsätze liegen neben dem Bestand — die Vorschau nennt sie mit (nur Zahlen). */
+          const nwL = "nichts" in l || "vorschau" in l ? await nachweiseFaellig(store, s.bestand, rohL, heuteL) : null;
+          const nwZahlen = nwL && (nwL.entfernt || nwL.geleert) ? { nachweiseEntfernt: nwL.entfernt, nachweiseGeleert: nwL.geleert } : null;
+          const nwWann = "nichts" in l ? "(entfernt der tägliche Datenschutzlauf, wenn eingeschaltet)" : "zusätzlich";
+          const nwSatz = nwZahlen ? ` Einsatznachweise ${nwWann}: ${nwL.entfernt} zu entfernen, ${nwL.geleert} Begründungen zu löschen.` : "";
           if ("nichts" in l) {
             await protokoll("loeschlauf", ks, "nichts-faellig", l.bericht.slice(0, 300), wer);
-            return antwort({ ok: true, ausgefuehrt: false, faellig: false, bericht: l.bericht, zahlen: l.zahlen, ...gesperrtL,
+            return antwort({ ok: true, ausgefuehrt: false, faellig: false, bericht: l.bericht + nwSatz,
+              zahlen: { ...l.zahlen, ...nwZahlen }, ...gesperrtL,
               ...(gesperrtL.gesperrt ? { warnung: l.warnung } : {}) });
           }
           if ("vorschau" in l) {
             await protokoll("loeschlauf", ks, "vorschau", l.bericht.slice(0, 300), wer);
-            return antwort({ ok: true, ausgefuehrt: false, faellig: true, bericht: l.bericht, zahlen: l.zahlen,
+            return antwort({ ok: true, ausgefuehrt: false, faellig: true, bericht: l.bericht + nwSatz, zahlen: { ...l.zahlen, ...nwZahlen },
               kennung: l.kennung, warnung: l.warnung, heute: heuteL, ...gesperrtL,
               /* W250: Namen mit Austritt für die Rückfrage — nur in der Antwort (Weg nur für die Leitung), nie im Protokoll. */
               ...(l.personen && l.personen.length ? { personen: l.personen } : {}) });

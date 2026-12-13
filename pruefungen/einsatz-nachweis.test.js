@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { EinsatzNachweisKarte } from "../src/komponenten/einsatz-auswertung.jsx";
+import { EinsatzNachweisKarte, LoeschlaufNachweise } from "../src/komponenten/einsatz-auswertung.jsx";
 import { auswertungSchalterSetzen } from "../src/lib/auswertung-schalter.js";
 import { entscheidungsweg } from "../server/lib/einsatz-nachweis.mjs";
 import { ABSCHLUSS_FELD } from "../server/lib/monatsabschluss.mjs";
@@ -210,6 +210,19 @@ describe("Oberfläche", () => {
     expect(bild("leitung", "a1", [{ ...eintrag, weg: "unabhaengig" }])).not.toContain(hinweis);
     expect(bild("leitung", "a1", [{ ...eintrag, weg: null, status: "bestaetigt" }])).not.toContain(hinweis);
     expect(bild("mitarbeiter", "a1", [{ ...eintrag, weg: null }])).not.toContain(hinweis);
+    auswertungSchalterSetzen({});
+  });
+});
+
+describe("Löschlauf-Vorschau der Leitung: Hinweis zu den Nachweisen", () => {
+  const bild = (rolle, start) => renderToStaticMarkup(createElement(LoeschlaufNachweise, { sitz: { person: { id: "l1", rolle } }, stand: {}, start }));
+  it("nur für die Leitung, nur mit Schalter und nur, wenn etwas fällig ist", () => {
+    auswertungSchalterSetzen({});
+    expect(bild("leitung", { entfernt: 2, geleert: 1 })).toBe("");
+    auswertungSchalterSetzen({ einsatzNachweis: true });
+    expect(bild("leitung", { entfernt: 2, geleert: 1 })).toContain("2 zu entfernen, 1 Begründungen");
+    expect(bild("planer", { entfernt: 2, geleert: 1 })).toBe("");
+    expect(bild("leitung", null)).toBe("");
     auswertungSchalterSetzen({});
   });
 });

@@ -4,7 +4,8 @@
    Schreiben des Schlüssels je Raum und Betrieb, immer unter der Raumsperre.
    ========================================================================== */
 import { nachweisSchluessel, nachweiseRaeumen, nachweiseErgaenzen } from "./einsatz-nachweis.mjs";
-import { stichtage, aufbewahrungFehler } from "./aufbewahrung.mjs";
+import { stichtage, aufbewahrungFehler, raeumen } from "./aufbewahrung.mjs";
+import { LOESCHREGELN, gesperrteArten } from "./loeschregeln.mjs";
 import { anonymeKennungen } from "./plan-nachtrag-daten.mjs";
 import { unterRaumsperre } from "./raumsperre.mjs";
 
@@ -40,6 +41,17 @@ export function nachweiseNachfuehren(store, raum, m, { fristTag = null, zaehlen 
     }
     return { entfernt: r.entfernt, geleert: r.geleert };
   });
+}
+
+/**
+ * Vorschau der Leitung: was ein Löschlauf von `heute` an den Nachweisen entfernte und leerte — gezählt am Stand NACH
+ * `raeumen`, also wie die Ausführung samt dabei Anonymisierten. Ändert nichts.
+ * @param {any} store @param {string} raum @param {any} m Betrieb @param {string} heute
+ */
+export async function nachweiseFaellig(store, raum, m, heute) {
+  if (aufbewahrungFehler(m.aufbewahrung)) return { entfernt: 0, geleert: 0 };
+  return nachweiseNachfuehren(store, raum, raeumen(m, heute).mandant,
+    { fristTag: gesperrteArten(LOESCHREGELN, heute).has("plan") ? null : heute, zaehlen: true });
 }
 
 /**
