@@ -128,7 +128,7 @@ function ModulKarte({ m, mod, liste }) {
   const geschaltetVon = e ? nameVon(m, e.geaendertVon) : "";
   const bestaetigtVon = b ? nameVon(m, b.bestaetigtVon) : "";
   return h("article", { style: RAHMEN, "aria-label": mod.name },
-    h("h3", { style: { margin: 0, fontSize: 15 } }, mod.name),
+    h("h2", { style: { margin: 0, fontSize: 15 } }, mod.name),
     h("p", { style: ZEILE }, "Stand: ", h("strong", null, ZUSTAND[modulZustand(m, mod.id, liste)]),
       mod.mitbestimmung ? " · mitbestimmungsrelevant (§ 87 Abs. 1 Nr. 6 BetrVG)" : ""),
     mod.beschreibung && h("p", { style: ZEILE }, mod.beschreibung),
@@ -159,7 +159,7 @@ export function BetriebsratModule({ sitz, liste = BRANCHENMODULE }) {
       + "Aktenzeichen eines Datenschutz-Ausnahmewegs stehen hier nicht."),
     h("div", { style: { display: "grid", gap: 10 } }, module.map((mod) => h(ModulKarte, { key: mod.id, m, mod, liste }))),
     h("section", { style: RAHMEN, "aria-label": "Modulprotokoll" },
-      h("h3", { style: { margin: 0, fontSize: 15 } }, "Modulprotokoll"),
+      h("h2", { style: { margin: 0, fontSize: 15 } }, "Modulprotokoll"),
       zeilen.length
         ? h("ul", { style: { margin: "8px 0 0", paddingLeft: 18, display: "grid", gap: 4 } },
           zeilen.map((z, i) => h("li", { key: `${z.am}-${i}` }, z.text)))

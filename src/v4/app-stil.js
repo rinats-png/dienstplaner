@@ -280,8 +280,15 @@ html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var
 /* 35 Leistungsnachweis (W4): Vorschau als Blatt auf eingelassener Fläche, Titelzeile halbfett. */
 :root[data-v4-app] .nachweis-blatt{margin:18px var(--pad-x) 22px; padding:26px 30px; border-radius:var(--v4-r-kachel);
   background:var(--v4-flaeche-still); min-width:0;}
-:root[data-v4-app] .nachweis-blatt h3{margin:0 0 8px; font-size:16px; font-weight:640; letter-spacing:-.01em;}
+:root[data-v4-app] .nachweis-blatt h2{margin:0 0 8px; font-size:16px; font-weight:640; letter-spacing:-.01em;}
 @media (max-width: 600px){ :root[data-v4-app] .nachweis-blatt{margin:14px; padding:18px;} }
+/* WCAG 1.4.12: Auf dem Telefon sind die Balkenspalten schmaler als das Monatskürzel mit vergrößertem Zeichenabstand.
+   Die Beschriftungen stehen dort versetzt in zwei Zeilen und ragen in die Nachbarspalte, statt abgeschnitten zu werden. */
+@media (max-width: 420px){
+  :root[data-v4-app] .balken-achse{padding-bottom:1.6em;}
+  :root[data-v4-app] .balken-achse > span{display:flex; justify-content:center; min-width:0; overflow:visible !important;}
+  :root[data-v4-app] .balken-achse > span:nth-child(even){position:relative; top:1.6em;}
+}
 /* 40 Datenmitnahme (W4): ab 1181 px (Umbruch des W8-Rasters .uv-daten) steht „Sicherung außer Haus“ unter der dunklen
    Karte, das Kachelraster rechts über beide Zeilen. Der Bausatz bleibt unverändert: .uv-daten gibt seine Kinder per
    display:contents an .dm-raster ab. „Alles herunterladen“ im Akzent wie die Referenz (Paar accent/auf-akzent wie
