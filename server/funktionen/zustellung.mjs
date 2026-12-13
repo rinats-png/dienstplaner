@@ -270,4 +270,4 @@ export default async (req) => {
   }
 };
 
-export const config = { path: ["/zustellung/*"] };
+export const config = { path: ["/zustellung/*"], lesegrenze: (pfad) => !/\/(schluessel|abmelden)$/.test(pfad) };

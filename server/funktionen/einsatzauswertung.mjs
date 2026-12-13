@@ -135,4 +135,4 @@ export default async function einsatzauswertung(req) {
   }
 }
 
-export const config = { path: "/api/einsatzauswertung", aktiv: () => einsatzAuswertungAn() };
+export const config = { path: "/api/einsatzauswertung", aktiv: () => einsatzAuswertungAn(), lesegrenze: true };

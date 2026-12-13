@@ -37,7 +37,9 @@ import { Readable } from "node:stream";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { getStore, ablageWurzel } from "./server/lib/ablage.mjs";
-import { sitzungBekannt } from "./server/lib/sitzungen.mjs";
+import { sitzungBekannt, sitzungsRaum } from "./server/lib/sitzungen.mjs";
+import { rumpfPlatz, RUMPFGRENZE } from "./server/lib/rumpfgrenze.mjs";
+import { leseAnteil, LESEN_BELEGT } from "./server/lib/lesegrenze.mjs";
 import { ablageBelegen, VERLUST_WARTEN_MS } from "./server/lib/prozesssperre.mjs";
 import { betreiberSitzungenOhneFaktorBeenden } from "./server/lib/betreiber-zweifaktor.mjs";
 import { schreibstopp, alleFrei } from "./server/lib/raumsperre.mjs";
@@ -130,6 +132,7 @@ const INHALT = {
 /**
  * @typedef {{ name: string, muster: string, exakt: string|null, praefix: string|null, rumpfMax: number,
  *             ohneSitzungMax: number,
+ *             lesen: ((pfad: string) => boolean)|null,
  *             aktiv: (() => boolean)|null,
  *             handler: (req: Request, context: object) => Promise<Response>|Response }} Route
  */
@@ -159,6 +162,10 @@ async function funktionenLaden() {
         aktiv: typeof modul.config.aktiv === "function" ? modul.config.aktiv : null,
         /* Ohne bekannte Sitzung wird je Anfrage höchstens so viel eingelesen; `config.ohneSitzungMax` ändert den Wert. */
         ohneSitzungMax: Number.isInteger(modul.config.ohneSitzungMax) ? modul.config.ohneSitzungMax : 64 * 1024,
+        /* `config.lesegrenze`: Der Handler liest den Raum der Sitzung; server.mjs belegt dafür einen Anteil der
+           Lesegrenze (lib/lesegrenze.mjs). `true` oder eine Funktion (Pfad) → ja/nein. */
+        lesen: typeof modul.config.lesegrenze === "function" ? modul.config.lesegrenze
+          : modul.config.lesegrenze === true ? () => true : null,
         rumpfMax: (() => {   // IMP-3: Grenze je Weg, sonst der Wert der Funktion, sonst RUMPF_MAX
           const je = modul.config.rumpfMaxJeWeg && modul.config.rumpfMaxJeWeg[muster];
           const g = Number.isInteger(je) && je > 0 ? je : modul.config.rumpfMax;
@@ -196,33 +203,54 @@ function routeFuer(routen, pfad) {
    --------------------------------------------------------------------------- */
 
 /**
- * Liest den Rumpf ganz ein, bricht aber ab, sobald die Grenze reißt.
+ * Liest den Rumpf ganz ein, bricht aber ab, sobald die Grenze reißt. Endet immer: auch wenn der Aufrufer auflegt —
+ * vor oder während des Lesens.
  * @param {import("node:http").IncomingMessage} req
- * @returns {Promise<Buffer|null>}  null = zu groß
+ * @param {number} [grenze]
+ * @param {null | ((n: number) => boolean)} [platz]  großer Rumpf (lib/rumpfgrenze.mjs): je Stück, falsch = kein Platz;
+ *   dann gilt auch die längste Pause RUMPFGRENZE.stilleMs
+ * @returns {Promise<Buffer|null|"voll"|"weg">}  null = zu groß
  */
-function rumpfEinlesen(req, grenze = RUMPF_MAX) {
+function rumpfEinlesen(req, grenze = RUMPF_MAX, platz = null) {
   return new Promise((erfuellt, verworfen) => {
+    if (req.destroyed) { erfuellt("weg"); return; }
     const teile = [];
     let groesse = 0;
+    let uhr = null;
+    /* Nicht weiter behalten, nur noch verwerfen. */
+    const lassen = (ergebnis) => {
+      clearTimeout(uhr);
+      req.off("data", beiDaten);
+      req.on("data", () => {});
+      teile.length = 0;
+      erfuellt(ergebnis);
+    };
+    const warten = () => {
+      if (!platz) return;
+      clearTimeout(uhr);
+      uhr = setTimeout(() => lassen("voll"), RUMPFGRENZE.stilleMs);
+    };
     const beiDaten = (stueck) => {
       groesse += stueck.length;
-      if (groesse > grenze) {
+      const zuviel = groesse > grenze;
+      if (zuviel || (platz && !platz(stueck.length))) {
         /* Ab hier wird nichts mehr behalten, aber weiter gelesen und
            verworfen. Nur so bleibt der HTTP-Parser bis zum Ende der
            Nachricht im Takt, und dieselbe Verbindung kann danach die nächste
            Anfrage tragen. Ein Anhalten (pause) ließe den Rest liegen — die
            Verbindung wäre für den Aufrufer bis zum Zeitablauf verloren. */
-        req.off("data", beiDaten);
-        req.on("data", () => {});
-        teile.length = 0;
-        erfuellt(null);
+        lassen(zuviel ? null : "voll");
         return;
       }
+      warten();
       teile.push(stueck);
     };
+    warten();
     req.on("data", beiDaten);
-    req.on("end", () => erfuellt(Buffer.concat(teile)));
+    req.on("end", () => { clearTimeout(uhr); erfuellt(Buffer.concat(teile)); });
     req.on("error", verworfen);
+    /* Nach „end" ohne Wirkung; ohne „end" hat der Aufrufer aufgelegt. */
+    req.on("close", () => { clearTimeout(uhr); erfuellt("weg"); });
   });
 }
 
@@ -311,16 +339,29 @@ async function antwortSenden(antwort, res, nurKopf) {
  * @param {import("node:http").ServerResponse} res
  * @param {number} status
  * @param {object} inhalt
+ * @param {Record<string, string>} [koepfe]
  */
-function json(res, status, inhalt) {
+function json(res, status, inhalt, koepfe = {}) {
   const text = JSON.stringify(inhalt);
   res.writeHead(status, {
     ...SICHERHEIT,
     "content-type": "application/json; charset=utf-8",
     "content-length": Buffer.byteLength(text),
     "cache-control": "no-store",
+    ...koepfe,
   });
   res.end(text);
+}
+
+/* Ausgelastet (lib/rumpfgrenze.mjs, lib/lesegrenze.mjs): Es wurde nichts gelesen und nichts geschrieben. Den Rest
+   eines Rumpfs verwerfen, damit der Aufrufer die Antwort sieht. */
+function ausgelastet(req, res, wartet = 2 + Math.floor(Math.random() * 3)) {
+  req.resume();
+  const lesend = req.method === "GET" || req.method === "HEAD";
+  json(res, 503, { fehler: "Gerade sind sehr viele Anfragen unterwegs.",
+    text: lesend ? "Bitte in einigen Sekunden noch einmal versuchen."
+      : "Es wurde nichts gespeichert. Bitte in einigen Sekunden noch einmal versuchen.",
+    code: lesend ? LESEN_BELEGT : "SPEICHERN_BELEGT" }, { "retry-after": String(wartet) });
 }
 
 /* ---------------------------------------------------------------------------
@@ -590,32 +631,81 @@ const server = createServer(async (req, res) => {
         json(res, 404, { fehler: "Gibt es nicht." });
         return;
       }
-      let rumpf;
-      if (req.method !== "GET" && req.method !== "HEAD") {
-        const laenge = Number(req.headers["content-length"] || 0);
-        if (laenge > route.rumpfMax) { zuGross(res); return; }
-        /* Größer (oder ohne Längenangabe) nur mit bekannter Sitzung; sonst dieselbe Absage wie ohne Anmeldung, ohne den
-           Rumpf zu behalten. */
-        let grenze = route.rumpfMax;
-        if (route.ohneSitzungMax && !(laenge > 0 && laenge <= route.ohneSitzungMax)
-          && !await sitzungBekannt(req.headers))
-          grenze = Math.min(grenze, route.ohneSitzungMax);
-        /* Ohne Längenangabe (nie die Oberfläche) lässt sich nur sagen: zu groß. */
-        const abweisen = () => {
-          if (grenze === route.rumpfMax || !laenge) { zuGross(res); return; }
-          req.resume();
-          json(res, 401, { fehler: "Nicht angemeldet." });
-        };
-        if (laenge > grenze) { abweisen(); return; }
-        rumpf = await rumpfEinlesen(req, grenze);
-        if (rumpf === null) { abweisen(); return; }
+      /** @type {Awaited<ReturnType<typeof rumpfPlatz>>} */
+      let platz = null;
+      /** @type {null | ReturnType<typeof leseAnteil>} */
+      let lesen = null;
+      let antwort;
+      /* Legt der Aufrufer auf, endet jedes Warten. Vor dem ersten await angemeldet, sonst ginge das Ereignis verloren. */
+      const weg = new AbortController();
+      res.once("close", () => weg.abort());
+      try {
+        let rumpf;
+        if (req.method !== "GET" && req.method !== "HEAD") {
+          const laenge = Number(req.headers["content-length"] || 0);
+          if (laenge > route.rumpfMax) { zuGross(res); return; }
+          /* Größer (oder ohne Längenangabe) nur mit bekannter Sitzung; sonst dieselbe Absage wie ohne Anmeldung, ohne den
+             Rumpf zu behalten. */
+          let grenze = route.rumpfMax;
+          if (route.ohneSitzungMax && !(laenge > 0 && laenge <= route.ohneSitzungMax)) {
+            let bekannt;
+            try { bekannt = await sitzungBekannt(req.headers); } catch { ausgelastet(req, res); return; }   // nicht lesbar: nicht 401
+            if (!bekannt) grenze = Math.min(grenze, route.ohneSitzungMax);
+          }
+          /* Ohne Längenangabe (nie die Oberfläche) lässt sich nur sagen: zu groß. */
+          const abweisen = () => {
+            if (grenze === route.rumpfMax || !laenge) { zuGross(res); return; }
+            req.resume();
+            json(res, 401, { fehler: "Nicht angemeldet." });
+          };
+          if (laenge > grenze) { abweisen(); return; }
+          /* Große Rümpfe (angekündigt oder ohne Längenangabe gestückelt; leere Anfragen nie): nur mit gültiger Sitzung
+             und nur mit Platz (lib/rumpfgrenze.mjs). Ist die Sitzung gerade nicht lesbar: 503, nicht 401. */
+          const gross = laenge > RUMPFGRENZE.schwelle
+            || (req.headers["transfer-encoding"] !== undefined && grenze > RUMPFGRENZE.schwelle);
+          if (gross) {
+            let wer;
+            try { wer = await sitzungsRaum(req.headers); } catch { ausgelastet(req, res); return; }
+            if (res.destroyed || req.destroyed) return;
+            if (wer) platz = rumpfPlatz({ betrieb: wer.betrieb, abbruch: weg.signal });
+            else if (route.ohneSitzungMax) {
+              grenze = Math.min(grenze, route.ohneSitzungMax);
+              if (laenge > grenze) { abweisen(); return; }
+            }
+          }
+          rumpf = await rumpfEinlesen(req, grenze, platz && platz.empfangen);
+          if (rumpf === "weg") return;
+          if (rumpf === "voll") { ausgelastet(req, res); return; }
+          if (rumpf === null) { abweisen(); return; }
+          if (platz && !await platz.verarbeiten()) { ausgelastet(req, res); return; }
+        }
+        /* Lesegrenze für Handler, die den Raum lesen und selbst keinen Anteil belegen (config.lesegrenze). */
+        if (route.lesen && route.lesen(pfad)) {
+          let wer;
+          try { wer = await sitzungsRaum(req.headers); } catch { ausgelastet(req, res); return; }
+          if (wer && wer.raum) {
+            lesen = leseAnteil(getStore({ name: "centric", consistency: "strong" }));
+            try {
+              await lesen.belegen(wer.raum, { schreibend: req.method !== "GET" && req.method !== "HEAD",
+                sitzung: wer.sitzung, betrieb: wer.betrieb });
+            } catch (e) {
+              if (e.code !== LESEN_BELEGT) throw e;
+              ausgelastet(req, res, e.wartet);
+              return;
+            }
+          }
+        }
+        const anfrage = webRequest(req, url, rumpf);
+        if (!anfrage) { json(res, 400, { fehler: "Ungültiger Host." }); return; }
+        const kontext = { ip: anfrage.headers.get("x-forwarded-for") };
+        antwort = await imWirkungsRaum(null, () => route.handler(anfrage, kontext));   // W71: Raum der Anfrage für die Planwirkung
+        if (!(antwort instanceof Response)) throw new Error(`Funktion ${route.name}: keine Response`);
+        if (antwort.status >= 500) ereignis("5xx");
+      } finally {
+        /* Die Anteile gelten bis zur fertigen Antwort, nicht für das Senden. */
+        lesen?.frei();
+        platz?.frei();
       }
-      const anfrage = webRequest(req, url, rumpf);
-      if (!anfrage) { json(res, 400, { fehler: "Ungültiger Host." }); return; }
-      const kontext = { ip: anfrage.headers.get("x-forwarded-for") };
-      const antwort = await imWirkungsRaum(null, () => route.handler(anfrage, kontext));   // W71: Raum der Anfrage für die Planwirkung
-      if (!(antwort instanceof Response)) throw new Error(`Funktion ${route.name}: keine Response`);
-      if (antwort.status >= 500) ereignis("5xx");
       await antwortSenden(antwort, res, req.method === "HEAD");
       return;
     }

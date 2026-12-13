@@ -84,4 +84,4 @@ export default async function altplanBehandeln(req) {
   }
 }
 
-export const config = { path: "/api/altplan-vorschau", rumpfMax: 512 * 1024, aktiv: () => altplanVorschauAn() };
+export const config = { path: "/api/altplan-vorschau", rumpfMax: 512 * 1024, aktiv: () => altplanVorschauAn(), lesegrenze: true };
