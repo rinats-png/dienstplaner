@@ -7,7 +7,7 @@ import { stundenText } from "../istdaten.js";
 import { zahlOder, n1 } from "../../server/lib/engine/textformat.mjs";
 export { zahlOder, n1 };
 export const n2 = (v) => zahlOder(v, (x) => x.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
-export const sgn = (v) => (Number.isFinite(Number(v)) && v !== null && v !== "" ? (v >= 0 ? "+" : "−") + n1(Math.abs(v)) : "–");
+export const sgn = (v) => (Number.isFinite(Number(v)) && v !== null && v !== "" ? (v >= 0 || !/[1-9]/.test(n1(Math.abs(v))) ? "+" : "−") + n1(Math.abs(v)) : "–");   // nie „−0,0“
 /* Ist-Stunden, Stundenkonto und Nachtstunden dürfen aus Datenschutzgründen
    fehlen (E1, src/istdaten.js): null wird „–", nie 0 und nie ein Absturz. */
 export const n1Ist = (v) => stundenText(v, n1);

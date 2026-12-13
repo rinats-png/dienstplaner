@@ -8,7 +8,7 @@ import { hilfeVerweis } from "../kontakt.js";
 import { blattStapel, BLATT_ZU } from "../ui/leisten.jsx";
 import { CODEFELD } from "../lib/eingabefelder.js";
 import * as KONTO from "../lib/konto-api.js";
-import { lade } from "../lib/download.js"; import { standHinweis } from "../lib/entwurfsansicht.js";
+import { lade } from "../lib/download.js"; import { standHinweis } from "../lib/entwurfsansicht.js"; import { monatText } from "../../server/lib/monatsabschluss.mjs";
 
 
 /* ==========================================================================
@@ -469,7 +469,7 @@ export function Konfliktfenster({ lage, onSchliessen, onUebernehmen, melde }) {
     return () => window.removeEventListener("keydown", f);
   }, [onSchliessen]);
 
-  const monate = Array.isArray(lage && lage.monate) ? lage.monate : [];
+  const monate = Array.isArray(lage && lage.monate) ? lage.monate.map(monatText) : [];   // „2026-11“ → „November 2026“
   const kern = !!(lage && lage.kernBetroffen);
   const wer = (lage && lage.durch) || "jemand anderes";
   const wann = lage && lage.zeit ? new Date(lage.zeit) : null;
@@ -489,12 +489,12 @@ export function Konfliktfenster({ lage, onSchliessen, onUebernehmen, melde }) {
       <div ref={rahmen} tabIndex={-1} className="blatt"
         style={{ maxWidth: 560, padding: 28, outline: "none", maxHeight: "100%", overflowY: "auto" }}>
         <div style={{ fontSize: 18, fontWeight: 650, marginBottom: 10 }}>
-          {kern
-            ? "Die Stammdaten wurden gleichzeitig geändert"
-            : monate.length === 1
-              ? `${monate[0]} wurde gleichzeitig bearbeitet`
-              : monate.length > 1
-                ? `${monate.length} Monate wurden gleichzeitig bearbeitet`
+          {monate.length === 1   /* Eine Planänderung schreibt auch Protokoll und Mitteilungen („kern“): die Monate zuerst nennen. */
+            ? `${monate[0]} wurde gleichzeitig bearbeitet`
+            : monate.length > 1
+              ? `${monate.length} Monate wurden gleichzeitig bearbeitet`
+              : kern
+                ? "Die Stammdaten wurden gleichzeitig geändert"
                 : "Gleichzeitig bearbeitet"}
         </div>
 

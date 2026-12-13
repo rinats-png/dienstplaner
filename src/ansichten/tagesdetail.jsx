@@ -179,7 +179,7 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
         <Lab style={{ marginBottom: 11 }}>Abwesend</Lab>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
           {aktive(m, datum).filter((p) => abwesenheitAm(m, p.id, datum)).map((p) => (
-            <Pill key={p.id} size="sm">{p.nachname} · {abwArt(abwesenheitAm(m, p.id, datum).art).label}</Pill>))}
+            <Pill key={p.id} size="sm">{p.vorname} {p.nachname} · {abwArt(abwesenheitAm(m, p.id, datum).art).label}</Pill>))}
           {aktive(m, datum).filter((p) => abwesenheitAm(m, p.id, datum)).length === 0 &&
             <span style={{ fontSize: 13, color: C.dimmer }}>Niemand abwesend.</span>}
         </div>

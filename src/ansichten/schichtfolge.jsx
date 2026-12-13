@@ -64,7 +64,7 @@ export function Schichtfolge({ sitz, akt }) {
           : live.gruppen.map((g) => <div key={g.art} style={{ marginBottom: 6 }}>
               <b>{g.beispiel.titel.split(" — ")[0]}</b>{g.anzahl > 1 ? ` (${g.anzahl}×)` : ""}: {g.beispiel.text}</div>)}
         <div style={{ fontSize: 12.5, color: C.dim, marginTop: 6 }}>
-          Die Prüfung läuft beim Ändern mit denselben Regeln wie die Planprüfung (Zeitraum {live.von} bis {live.bis}).
+          Die Prüfung läuft beim Ändern mit denselben Regeln wie die Planprüfung (Zeitraum {live.von.split("-").reverse().join(".")} bis {live.bis.split("-").reverse().join(".")}).
           Sie ist ein Hinweis, keine Sperre.</div>
       </Hinweisband>
 
