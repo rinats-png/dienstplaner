@@ -2126,6 +2126,14 @@ export async function erklaererLaden(anfrage) {
   return { status: r.status, daten: r.daten };
 }
 
+/* Erklär- und Änderungsblatt (WP-I36): nur Lesen; ohne Freigabe des Servers (oder bei jedem Fehler) gibt es nichts anzuzeigen. */
+export async function governanceLaden() {
+  try {
+    const r = await ruf("intelligence/governance");
+    return r.status === 200 && r.daten && r.daten.erklaerblatt ? r.daten : null;
+  } catch { return null; }
+}
+
 /* Ausfall-Vorschlag (WP-I20): was die Oberfläche zeigen darf und die Kandidaten für genannte Ausfälle. Nur Lesen und Rechnen auf dem Server;
    er entscheidet alles (Schalter, Betrieb, Rolle); jeder Fehler heißt „nicht verfügbar“. */
 export async function ausfallStatus() {
