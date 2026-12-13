@@ -301,3 +301,15 @@ describe("Anzeige, Hinweise und Einrichtung mit Korrekturen", () => {
     expect(ein(m, 2027).mandant).toBeDefined();
   });
 });
+
+describe("Reihenfolge der Verrechnung: Grundlage in der Einstellung samt Historie (8B)", () => {
+  const stelle = (m, einstellung) => aktion(m, "leitung", "l1", { aktion: "einstellung", einstellung });
+  it("Pflichtangabe; der frühere Stand bleibt mit Grundlage im Verlauf", () => {
+    expect(stelle(betrieb(), { ab: 2027, tilgung: "mehrurlaubZuerst" })).toMatchObject({ status: 422 });
+    const a = stelle(betrieb(), { ab: 2027, tilgung: "mehrurlaubZuerst", tilgungGrundlage: " MTV § 9 " });
+    expect(a.mandant.einstellungen.urlaubsfristen.tilgungGrundlage).toBe("MTV § 9");
+    const b = stelle(a.mandant, { ab: 2027, tilgung: "gesetzlichZuerst", tilgungGrundlage: "überholt" });
+    expect(b.mandant.einstellungen.urlaubsfristen.tilgungGrundlage).toBeUndefined();
+    expect(b.mandant.einstellungen.urlaubsfristen.verlauf[1].vorher).toMatchObject({ tilgung: "mehrurlaubZuerst", tilgungGrundlage: "MTV § 9" });
+  });
+});

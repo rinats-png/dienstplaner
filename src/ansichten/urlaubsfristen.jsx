@@ -9,7 +9,7 @@ import { useState } from "react";
 import { heute, fDatum } from "../lib/datum.js";
 import { darf } from "../lib/berechtigung.js";
 import { urlaubsfristen } from "../lib/fachlogik.js";
-import { einstellungVon, einstellungFehler, hinweisEntwurf, EREIGNIS_FORMEN, ART_TEXT, STORNIERBAR, TILGUNG, KONTEN_FELD, EINSTELLUNG_FELD, HINWEIS_VORLAUF_STANDARD } from "../../server/lib/urlaubsfristen.mjs";
+import { einstellungVon, einstellungFehler, hinweisEntwurf, EREIGNIS_FORMEN, ART_TEXT, STORNIERBAR, TILGUNG, TILGUNG_STANDARD, KONTEN_FELD, EINSTELLUNG_FELD, HINWEIS_VORLAUF_STANDARD } from "../../server/lib/urlaubsfristen.mjs";
 import { Card, CardHead, Btn, Field, Inp, Sel, Pill, Lab } from "../ui/bausteine.jsx";
 import { Hinweisband } from "../gestalt/ansichten.jsx";
 import { C } from "../farben.js";
@@ -348,13 +348,22 @@ export function UrlaubsfristenKarte({ sitz, m, p, akt, onOffen = null }) {
 }
 
 /* ------------------------------ Übersicht (Personal) ------------------------------ */
+/** Historie der Anrechnungsreihenfolge: je Änderung Zeitpunkt, Reihenfolge und Grundlage. */
+function anrechnungsVerlauf(roh) {
+  const v = Array.isArray(roh.verlauf) ? roh.verlauf : [];
+  return v.map((x, i) => {
+    const stand = (i + 1 < v.length ? v[i + 1].vorher : roh) || {};
+    const t = stand.tilgungGrundlage ? stand.tilgung : TILGUNG_STANDARD;
+    return `${datumVon(x.am)}: ${TILGUNG_TEXT[t]}${stand.tilgungGrundlage ? ` (Grundlage: ${stand.tilgungGrundlage})` : ""}`;
+  }).reverse();
+}
 function Einstellung({ m, akt }) {
   const e = einstellungVon(m);
   const roh = (m.einstellungen || {})[EINSTELLUNG_FELD];
-  const [f, setF] = useState({ ab: String(e ? e.ab : heute().slice(0, 4)), vorlauf: String(e ? e.hinweisVorlaufTage : HINWEIS_VORLAUF_STANDARD), tilgung: e ? e.tilgung : "fruehesteFrist" });
+  const [f, setF] = useState({ ab: String(e ? e.ab : heute().slice(0, 4)), vorlauf: String(e ? e.hinweisVorlaufTage : HINWEIS_VORLAUF_STANDARD), tilgung: e ? e.tilgung : TILGUNG_STANDARD, grundlage: (roh && roh.tilgungGrundlage) || "" });
   const { senden, anzeige, laeuft, fehlerSetzen } = useSenden(akt);
   const speichern = () => {
-    const neu = { ab: zahlVon(f.ab), hinweisVorlaufTage: zahlVon(f.vorlauf), tilgung: f.tilgung, ...(roh && roh.regeln ? { regeln: roh.regeln } : {}) };
+    const neu = { ab: zahlVon(f.ab), hinweisVorlaufTage: zahlVon(f.vorlauf), tilgung: f.tilgung, ...(f.tilgung !== TILGUNG_STANDARD ? { tilgungGrundlage: f.grundlage.trim() } : {}), ...(roh && roh.regeln ? { regeln: roh.regeln } : {}) };
     const fehler = einstellungFehler(neu);
     if (fehler) { fehlerSetzen(fehler); return; }
     senden("einstellung", { einstellung: neu });
@@ -366,7 +375,10 @@ function Einstellung({ m, akt }) {
         <Field label="Hinweis fällig (Tage vor der Frist)"><Inp inputMode="numeric" value={f.vorlauf} onChange={(x) => setF({ ...f, vorlauf: x.target.value })} /></Field>
         <Field label="Urlaub wird angerechnet auf"><Sel aria-label="Urlaub wird angerechnet auf" value={f.tilgung} onChange={(x) => setF({ ...f, tilgung: x.target.value })}>
           {TILGUNG.map((t) => <option key={t} value={t}>{TILGUNG_TEXT[t]}</option>)}</Sel></Field>
+        {f.tilgung !== TILGUNG_STANDARD && <Field label="Grundlage der abweichenden Reihenfolge"><Inp value={f.grundlage} onChange={(x) => setF({ ...f, grundlage: x.target.value })} /></Field>}
       </div>
+      {roh && roh.verlauf && <ul aria-label="Verlauf der Anrechnung" style={{ ...text(), margin: 0, paddingLeft: 18 }}>
+        {anrechnungsVerlauf(roh).map((z) => <li key={z}>{z}</li>)}</ul>}
       <div><Btn size="sm" disabled={laeuft} onClick={speichern}>{e ? "Einstellung speichern" : "Fristenkonto einschalten"}</Btn></div>
       {anzeige}
     </div>);

@@ -21,7 +21,7 @@
    Rein: keine Ablage, kein Netz.
    ========================================================================== */
 import { randomBytes } from "node:crypto";
-import { KONTEN_FELD, EINSTELLUNG_FELD, EREIGNIS_FORMEN, STORNIERBAR, einstellungFehler, einstellungVon, wirksameEreignisse } from "./urlaubsfristen.mjs";
+import { KONTEN_FELD, EINSTELLUNG_FELD, EREIGNIS_FORMEN, STORNIERBAR, einstellungFehler, einstellungVon, wirksameEreignisse, TILGUNG_STANDARD } from "./urlaubsfristen.mjs";
 import { servermitteilung } from "./mitteilungen.mjs";
 import { resturlaubModus } from "./resturlaub-hinweise.mjs";
 
@@ -140,7 +140,8 @@ export function urlaubskontoAktion(m, rumpf, wer, darf, { jetzt, heute, fristen 
       if (betroffen) return absage(422, `Fristen lassen sich erst ab ${altbestandJahr} führen: Bei ${betroffen} ${betroffen === 1 ? "Person" : "Personen"} ist ein `
         + `bisheriger Urlaubsübertrag hinterlegt, der sonst nicht angerechnet würde.`);
     }
-    const neu = { ab: e.ab, altbestandJahr, ...(e.tilgung ? { tilgung: e.tilgung } : {}), ...(e.hinweisVorlaufTage ? { hinweisVorlaufTage: e.hinweisVorlaufTage } : {}),
+    const neu = { ab: e.ab, altbestandJahr, ...(e.tilgung ? { tilgung: e.tilgung } : {}),
+      ...(e.tilgung && e.tilgung !== TILGUNG_STANDARD ? { tilgungGrundlage: e.tilgungGrundlage.trim() } : {}), ...(e.hinweisVorlaufTage ? { hinweisVorlaufTage: e.hinweisVorlaufTage } : {}),
       ...(e.regeln ? { regeln: e.regeln } : {}),
       verlauf: [...(alt && Array.isArray(alt.verlauf) ? alt.verlauf : []), { am, rolle: wer.rolle, vorher: alt ? { ...alt, verlauf: undefined } : null }] };
     return { mandant: { ...m, einstellungen: { ...(istObjekt(m.einstellungen) ? m.einstellungen : {}), [EINSTELLUNG_FELD]: neu } }, ereignisse: [] };

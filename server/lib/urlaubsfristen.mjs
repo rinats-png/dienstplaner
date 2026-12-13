@@ -36,7 +36,9 @@
 
    Ablage am Betrieb (nur über den eigenen Endpunkt, nie über das allgemeine Speichern):
      m.urlaubskonten = { "<personId>": { ereignisse: [Ereignis, …] } }   nur anhängen
-     m.einstellungen.urlaubsfristen = { ab: Jahr, tilgung?, hinweisVorlaufTage?, regeln?: { tarif?, vertrag? } }
+     m.einstellungen.urlaubsfristen = { ab: Jahr, tilgung?, tilgungGrundlage?, hinweisVorlaufTage?, regeln?: { tarif?, vertrag? } }
+   Verrechnung (Betreiberentscheidung 13.12. 8B; BAG 01.03.2022, 9 AZR 353/21; § 366 BGB): ältestes Anspruchsjahr zuerst, darin
+   gesetzlicher Urlaub zuerst. Eine andere Reihenfolge nur mit dokumentierter Grundlage (`tilgungGrundlage`), sonst gilt die Vorgabe.
    Ereignis: { id, typ, am (ISO-Zeit, Server), von: { personId, name, rolle }, … } — Typen in EREIGNIS_FORMEN.
    Rein: kein Netz, keine Ablage, keine Uhr (Stichtag kommt herein).
    ========================================================================== */
@@ -48,7 +50,9 @@ export const ANSPRUCHSARTEN = Object.freeze(["mindest", "zusatz", "tarif", "vert
 export const GESETZLICH = Object.freeze(["mindest", "zusatz", "unbestimmt"]);
 export const ART_TEXT = Object.freeze({ mindest: "gesetzlicher Mindesturlaub", zusatz: "gesetzlicher Zusatzurlaub",
   tarif: "tariflicher Mehrurlaub", vertrag: "vertraglicher Mehrurlaub", unbestimmt: "Urlaub (Art nicht zugeordnet)" });
-export const TILGUNG = Object.freeze(["fruehesteFrist", "gesetzlichZuerst", "mehrurlaubZuerst"]);
+export const TILGUNG = Object.freeze(["gesetzlichZuerst", "fruehesteFrist", "mehrurlaubZuerst"]);
+/** Reihenfolge ohne abweichende Grundlage. */
+export const TILGUNG_STANDARD = "gesetzlichZuerst";
 export const KENNTNIS_WEGE = Object.freeze(["app", "unterschrift", "empfangsbestaetigung", "zugangsnachweis"]);
 export const GRUENDE = Object.freeze(["betrieblich", "persoenlich"]);
 export const HINWEIS_VORLAUF_STANDARD = 92;
@@ -86,6 +90,8 @@ export function einstellungFehler(e) {
   if (!istObjekt(e)) return "Keine gültige Form.";
   if (!(Number.isInteger(e.ab) && e.ab >= 2000 && e.ab <= 2100)) return "„ab“: das erste Jahr, für das Fristen geführt werden.";
   if (e.tilgung !== undefined && !TILGUNG.includes(e.tilgung)) return `„tilgung“: ${TILGUNG.join(", ")}.`;
+  if (e.tilgung !== undefined && e.tilgung !== TILGUNG_STANDARD && !text(e.tilgungGrundlage))
+    return "Eine andere Reihenfolge als „gesetzlicher Urlaub zuerst“ braucht eine dokumentierte Grundlage (Tarifvertrag, Vertragsklausel oder Tilgungsbestimmung).";
   if (e.hinweisVorlaufTage !== undefined && !(Number.isInteger(e.hinweisVorlaufTage) && e.hinweisVorlaufTage >= 14 && e.hinweisVorlaufTage <= 365))
     return "„hinweisVorlaufTage“: 14 bis 365.";
   if (e.altbestandJahr !== undefined && !(Number.isInteger(e.altbestandJahr) && e.altbestandJahr >= 2000 && e.altbestandJahr <= 2100))
@@ -100,11 +106,13 @@ export function einstellungFehler(e) {
 
 /** Wirksame Einstellung eines Betriebs — oder null, wenn der Betrieb keine Fristen führt. */
 export function einstellungVon(m) {
-  const e = m && istObjekt(m.einstellungen) ? m.einstellungen[EINSTELLUNG_FELD] : null;
+  const roh = m && istObjekt(m.einstellungen) ? m.einstellungen[EINSTELLUNG_FELD] : null;
+  /* Gespeicherte abweichende Reihenfolge ohne Grundlage: die Fristen bleiben eingeschaltet, verrechnet wird nach der Vorgabe. */
+  const e = istObjekt(roh) && !text(roh.tilgungGrundlage) && TILGUNG.includes(roh.tilgung) ? { ...roh, tilgung: TILGUNG_STANDARD } : roh;
   if (!istObjekt(e) || einstellungFehler(e)) return null;
   const regeln = {};
   for (const k of ["tarif", "vertrag"]) { const r = regelGueltig(e.regeln && e.regeln[k]); if (r) regeln[k] = r; }
-  return { ab: e.ab, tilgung: e.tilgung || "fruehesteFrist", hinweisVorlaufTage: e.hinweisVorlaufTage || HINWEIS_VORLAUF_STANDARD, regeln,
+  return { ab: e.ab, tilgung: e.tilgung || TILGUNG_STANDARD, hinweisVorlaufTage: e.hinweisVorlaufTage || HINWEIS_VORLAUF_STANDARD, regeln,
     ...(Number.isInteger(e.altbestandJahr) ? { altbestandJahr: e.altbestandJahr } : {}) };
 }
 

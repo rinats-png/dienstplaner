@@ -21,7 +21,7 @@ describe("Einstellung", () => {
   it("ohne gültige Einstellung führt der Betrieb keine Fristen", () => {
     expect(einstellungVon({ einstellungen: {} })).toBe(null);
     expect(einstellungVon({ einstellungen: { urlaubsfristen: { ab: 1 } } })).toBe(null);
-    expect(einstellungVon({ einstellungen: { urlaubsfristen: { ab: 2027 } } })).toEqual({ ab: 2027, tilgung: "fruehesteFrist", hinweisVorlaufTage: 92, regeln: {} });
+    expect(einstellungVon({ einstellungen: { urlaubsfristen: { ab: 2027 } } })).toEqual({ ab: 2027, tilgung: "gesetzlichZuerst", hinweisVorlaufTage: 92, regeln: {} });
   });
   it("eine Mehrurlaubsregel braucht eine Fundstelle", () => {
     expect(einstellungFehler({ ab: 2027, regeln: { tarif: { verfallMonate: 3 } } })).toMatch(/Fundstelle/);
@@ -327,5 +327,18 @@ describe("Übertrag: aufgehobene Einträge", () => {
     const a = u("2026-12-01");
     const r = rechne({ altbestand: 5, einstellung: einst, ereignisse: [a, ev("storno", "2026-12-02", { bezug: a.id, grund: "x" }), u("2026-12-03")] });
     expect([r.rest, p(r, 2026, "mindest").rest, r.pruefen]).toEqual([35, 5, []]);
+  });
+});
+
+describe("Verrechnung: gesetzlich zuerst, abweichend nur mit Grundlage (8B)", () => {
+  const betrieb = (e) => ({ einstellungen: { urlaubsfristen: { ab: 2027, ...e } } });
+  it("ohne Grundlage wird eine abweichende Reihenfolge abgewiesen bzw. nicht angewandt; die Fristen bleiben an", () => {
+    for (const tilgung of ["fruehesteFrist", "mehrurlaubZuerst"]) {
+      expect(einstellungFehler({ ab: 2027, tilgung })).toMatch(/Grundlage/);
+      expect(einstellungVon(betrieb({ tilgung })).tilgung).toBe("gesetzlichZuerst");
+      expect(einstellungFehler({ ab: 2027, tilgung, tilgungGrundlage: "MTV § 9" })).toBe(null);
+      expect(einstellungVon(betrieb({ tilgung, tilgungGrundlage: "MTV § 9" })).tilgung).toBe(tilgung);
+    }
+    expect(einstellungFehler({ ab: 2027, tilgung: "gesetzlichZuerst" })).toBe(null);
   });
 });
