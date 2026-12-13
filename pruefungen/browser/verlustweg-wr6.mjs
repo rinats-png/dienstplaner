@@ -1,4 +1,4 @@
-/* global document, window, localStorage, sessionStorage, getComputedStyle */
+/* global document, window, getComputedStyle */
 /* WR-6 (lokal, manuell, Wegwerfdaten): Oberfläche der Kontowiederherstellung am Telefon.
    Der Server liefert nur die Seite (127.0.0.1, Zufallsschlüssel, frischer Datenordner, erfundene Demo-Daten). Die Antworten
    von /api/anmelden stellt der Browser selbst (page.route) mit ERFUNDENEN Werten — so lässt sich jeder Schritt zeigen, ohne
