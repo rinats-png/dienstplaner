@@ -12,6 +12,7 @@ import { Schritte, ModellVorschau } from "../ui/diagramme.jsx";
 import { Ziehbar, Ablage } from "../ui/ziehen.jsx";
 import { Zelle, Sheet } from "../ui/leisten.jsx";
 import { BRANCHEN, PALETTE, DIENST_VORLAGEN, MODELLE, modellFuerBranche, modellPruefen } from "../lib/fachlogik.js";
+import { pauseVorgabe } from "../lib/mandant-anlage.js";
 
 /* Mindestbesetzung (A-4): nur ganze Zahlen 0..999 — anderes (Komma, negativ, leer) ändert den Wert nicht. */
 const ganzeMindest = (v, alt) => (/^\d{1,3}$/.test(String(v).trim()) ? Number(String(v).trim()) : alt);
@@ -47,7 +48,7 @@ export function Assistent2({ sitz, akt, onClose }) {
     setModellId(mo.id);
     const ds = mo.dienste.map((k, i) => ({ ...DIENST_VORLAGEN[k], vorlageKey: k,
       id: DIENST_VORLAGEN[k].kurz + (i > 0 && mo.dienste.slice(0, i).some((x) => DIENST_VORLAGEN[x].kurz === DIENST_VORLAGEN[k].kurz) ? i : ""),
-      pause: 0, ort: "", posten: false, quelle: null, faktor: 1, ruhezeitNeutral: false, rufbereitschaft: false,
+      pause: pauseVorgabe(DIENST_VORLAGEN[k]), ort: "", posten: false, quelle: null, faktor: 1, ruhezeitNeutral: false, rufbereitschaft: false,
       mindest: { mo_do: 1, fr: 1, sa: mo.vollkonti ? 1 : 0, so: mo.vollkonti ? 1 : 0 }, mindestQual: {} }));
     setDienste(ds);
     const abbild = Object.fromEntries(mo.dienste.map((k, i) => [k, ds[i].id]));
@@ -61,9 +62,9 @@ export function Assistent2({ sitz, akt, onClose }) {
   const freiStarten = () => {
     setModellId("frei");
     const ds = [
-      { ...DIENST_VORLAGEN.F, id: "F", vorlageKey: "F", pause: 0, ort: "", posten: false, quelle: null, faktor: 1,
+      { ...DIENST_VORLAGEN.F, id: "F", vorlageKey: "F", pause: pauseVorgabe(DIENST_VORLAGEN.F), ort: "", posten: false, quelle: null, faktor: 1,
         ruhezeitNeutral: false, rufbereitschaft: false, mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 }, mindestQual: {} },
-      { ...DIENST_VORLAGEN.S, id: "S", vorlageKey: "S", pause: 0, ort: "", posten: false, quelle: null, faktor: 1,
+      { ...DIENST_VORLAGEN.S, id: "S", vorlageKey: "S", pause: pauseVorgabe(DIENST_VORLAGEN.S), ort: "", posten: false, quelle: null, faktor: 1,
         ruhezeitNeutral: false, rufbereitschaft: false, mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 }, mindestQual: {} },
     ];
     setDienste(ds);
@@ -173,7 +174,7 @@ export function Assistent2({ sitz, akt, onClose }) {
                     outline: an ? `2px solid ${C.accent}` : "none" }}>
                   <div style={{ fontSize: 14.5, fontWeight: 600 }}>{name}</div>
                   <div style={{ fontSize: 12, color: C.dimmer, marginTop: 4 }}>
-                    Einheiten heißen „{label}" · {modellFuerBranche(id).length} Modelle</div>
+                    Einheiten heißen „{label}" · {modellFuerBranche(id).length} {modellFuerBranche(id).length === 1 ? "Modell" : "Modelle"}</div>
                 </div>);
             })}
           </div>
@@ -269,7 +270,7 @@ export function Assistent2({ sitz, akt, onClose }) {
           </div>
           <Card style={{ marginBottom: 18, overflowX: "auto" }}>
             <CardHead right={<Btn size="sm" onClick={() => setDienste([...dienste, {
-              ...DIENST_VORLAGEN.Z, id: `D${dienste.length + 1}`, pause: 0, ort: "", posten: false, quelle: null,
+              ...DIENST_VORLAGEN.Z, id: `D${dienste.length + 1}`, pause: pauseVorgabe(DIENST_VORLAGEN.Z), ort: "", posten: false, quelle: null,
               faktor: 1, ruhezeitNeutral: false, rufbereitschaft: false,
               mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 }, mindestQual: {} }])}>Dienstart hinzufügen</Btn>}>
               Dienstarten</CardHead>

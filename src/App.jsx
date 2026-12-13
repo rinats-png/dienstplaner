@@ -587,7 +587,7 @@ kbd.taste{display:inline-flex; align-items:center; justify-content:center; min-w
 .toast{position:fixed; bottom:24px; left:50%; transform:translateX(-50%); z-index:95;
   background:${C.text}; color:${C.flaeche}; padding:12px 16px; border-radius:var(--r); font-size:13.5px;
   box-shadow:var(--schatten-toast); display:flex; align-items:center; gap:14px;
-  max-width:92vw; animation:auf .2s cubic-bezier(.4,0,.2,1);}
+  width:max-content; max-width:92vw; animation:auf .2s cubic-bezier(.4,0,.2,1);}
 @keyframes auf{from{opacity:0; transform:translate(-50%,10px);} to{opacity:1; transform:translate(-50%,0);}}
 .toast button{border:none; background:transparent; color:${C.accentGlanz}; font-family:inherit;
   font-size:13px; font-weight:650; cursor:pointer; padding:0;}

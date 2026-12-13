@@ -1,6 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useState } from "react";
-import { heute, fKurz, MON, DOW } from "../lib/datum.js";
+import { heute, fKurz, fDatum, MON, DOW } from "../lib/datum.js";
 import { einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { kontoStandText, kontoVerlaufImJahr } from "../lib/kontostand.js";
 import { KontobeginnHinweis } from "../komponenten/kontobeginn-hinweis.jsx";
@@ -150,7 +150,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
                 Eintritt ist die Person an keinem Tag im Dienst (kein Plan, kein Soll, keine Abrechnung). */}
             <div data-entwurf="" style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 12, alignItems: "end" }}>
               <Field label="Eintrittsdatum"
-                hint={p.eintritt ? `Bisher ${fKurz(p.eintritt)}. Leer lassen ändert nichts.`
+                hint={p.eintritt ? `Bisher ${fDatum(p.eintritt)}. Leer lassen ändert nichts.`
                   : "Eintritt fehlt: Die Person wird erst ab dem Eintrittsdatum geplant und abgerechnet."}>
                 <Inp type="date" value={eintrittRoh} aria-invalid={eintrittFehler ? "true" : undefined}
                   onChange={(e) => { setEintrittRoh(e.target.value); setEintrittFehler(null); }} /></Field>
