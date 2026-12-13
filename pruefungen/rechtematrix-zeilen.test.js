@@ -95,7 +95,7 @@ const B1 = () => person("b1", "mitarbeiter", "e2", {
   kompetenzNachweise: [{ id: M("KOMPETENZ-B1") }], verfuegbarkeit: { aktiv: M("VERFUEGBARKEIT-B1") },
   wunschfrei: [M("WUNSCHFREI-B1")], stundenuebertrag: M("STUNDEN-B1"), startsaldo: { ab: "2026-11-01", stunden: 5, am: M("STARTSALDO-B1"), von: "l1" }, urlaubsanspruch: M("URLAUB-B1"), urlaubsanspruchJahr: { 2099: M("URLAUBJAHR-B1") },
   zusatzurlaubSbv: { ab: M("SBV-B1") }, urlaubVorarbeitgeber: { 2099: M("VORURLAUB-B1") },
-  urlaubsuebertrag: M("URLAUBSUEBERTRAG-B1"), einarbeitung: { bis: M("EINARBEITUNG-B1") },
+  urlaubFrueher: M("URLAUBFRUEHER-B1"), urlaubsuebertrag: M("URLAUBSUEBERTRAG-B1"), einarbeitung: { bis: M("EINARBEITUNG-B1") },
   /* Arbeitszeitverteilung (Entscheidung 2026-12-12): gültige Form, sonst wiese der Server das Schreiben ab (422). */
   arbeitszeitverteilung: [{ ab: "2026-01-01", tage: [0, 1, 2] }],
   notizen: [{ text: M("NOTIZEN-AN-B1") }], urlaubshinweis: M("URLAUBSHINWEIS-B1"), personalnummer: M("PERSONALNUMMER-B1"), frueherePersonalnummern: [M("FRUEHERE-NR-B1")],
@@ -722,7 +722,7 @@ const FELD_ZEILE = {
   "Zuständigkeitsbereich, Verfügbarkeit, operative Einschränkungen (`bereich`, `verfuegbarkeit`, `einschraenkungen` ohne Wiedereingliederung)":
     ["bereich", "verfuegbarkeit", "einschraenkungen"],
   "Konten, Wünsche, Einarbeitung (`stundenuebertrag`, `startsaldo`, `urlaubsanspruch`, `urlaubsanspruchJahr`, `urlaubsuebertrag`, `arbeitszeitverteilung`, `wunschfrei`, `einarbeitung`)":
-    ["stundenuebertrag", "startsaldo", "urlaubsanspruch", "urlaubsanspruchJahr", "urlaubsuebertrag", "arbeitszeitverteilung", "wunschfrei", "einarbeitung"],
+    ["stundenuebertrag", "startsaldo", "urlaubsanspruch", "urlaubsanspruchJahr", "urlaubsuebertrag", "urlaubFrueher", "arbeitszeitverteilung", "wunschfrei", "einarbeitung"],
   "Beschäftigungsmodell und Monatsstundengrenze (`beschaeftigungsmodell`, `stundenGrenzeMonat`)":
     ["beschaeftigungsmodell", "stundenGrenzeMonat"],
   "Personalnummer (`personalnummer`, Lohnexport)": ["personalnummer", "frueherePersonalnummern"],   // W204: frühere Nummern (Serverfeld) wie die Nummer

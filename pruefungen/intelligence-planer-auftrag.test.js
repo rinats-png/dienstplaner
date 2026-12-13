@@ -381,7 +381,7 @@ describe("7b. Personenfelder im Faden: jedes Feld des Katalogs ist entschieden (
     expect(PERSONENFELDER.filter((f) => erlaubt.has(f)).sort()).toEqual(["anonym", "arbeitszeitverteilung", "austritt", "bereich", "einschraenkungen", "eintritt", "funktion", "geburtsdatum",
       "geburtstag", "id", "imSchichtdienst", "kompetenzNachweise", "mutterschutz", "mutterschutzEinwilligungen", "nachname", "nachtvorsorge", "qualNachweise",
       "qualifikationen", "rolle", "schichtdienstAb", "schichtmodellZuordnungen", "schutz", "schwerbehindert", "sichtbereich", "springer", "startsaldo", "status", "stundenuebertrag", "teilzeit",
-      "verfuegbarkeit", "vorname", "wochenstunden", "zugehoerigkeit"]);
+      "unterbrechungen", "verfuegbarkeit", "vorname", "wochenstunden", "zugehoerigkeit"]);
     for (const f of PLANER_NIE_PERSONENFELDER) expect(erlaubt.has(f), f).toBe(false);
   });
 });

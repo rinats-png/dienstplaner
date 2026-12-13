@@ -18,6 +18,7 @@
 
    Rein: kein Netz, keine Ablage.
    ========================================================================== */
+import { urlaubAusFruehererZeit } from "./beschaeftigung.mjs";
 export const SBV_FELD = "zusatzurlaubSbv";
 export const VORURLAUB_FELD = "urlaubVorarbeitgeber";
 export const JAHRESANSPRUCH_FELD = "urlaubsanspruchJahr";
@@ -151,7 +152,8 @@ export function urlaubsBerechnung({ jahr, eintritt, austritt = null, arbeitstage
 /** Der für das Jahr übernommene Anspruch, sonst der hinterlegte; null: keiner. @param {any} p @param {number} jahr */
 export function anspruchImJahr(p, jahr) {
   const j = p && istObjekt(p[JAHRESANSPRUCH_FELD]) ? p[JAHRESANSPRUCH_FELD][String(jahr)] : undefined;
-  if (typeof j === "number" && Number.isFinite(j)) return j;
+  /* Nach einem Wiedereintritt gilt ein übernommener Wert aus der früheren Beschäftigung nicht. */
+  if (typeof j === "number" && Number.isFinite(j) && urlaubAusFruehererZeit(p, Number(jahr)).anspruch === null) return j;
   return p && typeof p.urlaubsanspruch === "number" ? p.urlaubsanspruch : null;
 }
 

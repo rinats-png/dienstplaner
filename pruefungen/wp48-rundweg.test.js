@@ -67,7 +67,7 @@ const person = (id, rolle, einheit, extra = {}) => ({ id, vorname: "V", nachname
 const vollePerson = (id, einheit) => person(id, "mitarbeiter", einheit, {
   funktion: "Pflege", eintritt: "2020-01-01", austritt: null, unterbrechungen: [{ von: "2021-01-01", ab: "2021-02-01" }], imSchichtdienst: true, schichtdienstAb: "2020-01-01", springer: false, teilzeit: false,
   wochenstunden: 39, anonym: false, s34aRuht: false, qualNachweise: [], kompetenzNachweise: [], einschraenkungen: {},
-  verfuegbarkeit: {}, wunschfrei: [], stundenuebertrag: 0, startsaldo: null, urlaubsanspruch: 30, urlaubsanspruchJahr: {}, urlaubsuebertrag: 0, arbeitszeitverteilung: null, mobil: "0",
+  verfuegbarkeit: {}, wunschfrei: [], stundenuebertrag: 0, startsaldo: null, urlaubsanspruch: 30, urlaubsanspruchJahr: {}, urlaubsuebertrag: 0, urlaubFrueher: null, arbeitszeitverteilung: null, mobil: "0",
   anschrift: "Weg 2", notfallkontakt: "Kontakt", zustellung: { mail: true }, pushSchluessel: null,
   kalenderVerweis: `kv-${id}`, kalenderGeheim: `kg-${id}`, kalenderStand: 1, weckzeit: null, benachrichtigung: {},
   kontrastmodus: false, feldmodus: false, thema: "hell", dichte: "normal", tour: null, einfuehrung: null,

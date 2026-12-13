@@ -3,7 +3,7 @@
 
    Mit dem neuen Zeitraum fällt der Austritt weg, an dem bisher jeder Zugang der Person scheiterte. Deshalb wird VOR dem
    Speichern alles zurückgezogen, was noch an der Person hängt: Zugangscodes, Konto-Mitgliedschaften, offene Einladungen,
-   Sitzungen, Sicherungsschlüssel, Kalender-Feed und die bestätigte Mail-Adresse. Ein Lesefehler wird weitergereicht
+   Sitzungen, Sicherungsschlüssel, Kalender-Feed, bestätigte Mail-Adresse und Push-Anmeldungen. Ein Fehler wird weitergereicht
    (fail-closed): dann gibt es keinen Wiedereintritt.
    ========================================================================== */
 import { alleKontenStreng, kontoAendern } from "./konten.mjs";
@@ -14,6 +14,7 @@ import { sitzungenBeendenWenn, sitzungsSpeicher } from "./sitzungen.mjs";
 import { schluesselDerZugaenge, schluesselWiderrufenWenn } from "./sicherungsschluessel.mjs";
 import { herkunftsloseFeedsWiderrufen } from "./feedwiderruf.mjs";
 import { bestaetigungEntfernen } from "./mailbestaetigung.mjs";
+import { pushSchluessel } from "./versand.mjs";
 
 /**
  * @param {any} store @param {{raum: string, mandantId: string, personId: string, durch: string}} wo
@@ -47,11 +48,16 @@ export async function zugaengeDerPersonZurueckziehen(store, { raum, mandantId, p
   }
 
   const einladungen = await einladungenDerPersonWiderrufen(store, { raum, mandantId, person });
-  await sitzungenBeendenWenn((s) => s.bestand === raum && (hashes.has(s.konto)
-    || (String(s.person) === person && (!s.mandantId || s.mandantId === mandantId))));
-  if (hashes.size) await schluesselWiderrufenWenn(schluesselDerZugaenge(hashes), "zugang-gesperrt", { ablage: sitzungsSpeicher() });
-  await herkunftsloseFeedsWiderrufen(store, [{ raum, mandantId, personId: person }]);
-  await bestaetigungEntfernen(store, raum, mandantId, person);
+  /* Jeder gemeldete Fehler bricht ab: dann gibt es keinen Wiedereintritt, ein neuer Versuch holt den Rest nach. */
+  const vollstaendig = (r) => { if (r && r.fehler) throw new Error("Zurückziehen unvollständig"); };
+  vollstaendig(await sitzungenBeendenWenn((s) => s.bestand === raum && (hashes.has(s.konto)
+    || (String(s.person) === person && (!s.mandantId || s.mandantId === mandantId)))));
+  if (hashes.size) vollstaendig(await schluesselWiderrufenWenn(schluesselDerZugaenge(hashes), "zugang-gesperrt", { ablage: sitzungsSpeicher() }));
+  vollstaendig(await herkunftsloseFeedsWiderrufen(store, [{ raum, mandantId, personId: person }]));
+  vollstaendig(await bestaetigungEntfernen(store, raum, mandantId, person));
+  /* Push-Anmeldungen, auch unter dem alten Schlüssel ohne Betrieb. */
+  await store.delete(pushSchluessel(raum, mandantId, person));
+  await store.delete(`push:${raum}:${person}`);
   if (kette.length) await widerrufbuchEintragen(store, kette, "zugang-gesperrt");
   return { codes, konten, einladungen };
 }
