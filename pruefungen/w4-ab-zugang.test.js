@@ -49,7 +49,7 @@ describe("AB-3: Zielgröße der Textknöpfe auf der Anmeldeseite", () => {
     expect(lies("src/konto.jsx")).toMatch(/<button type="button" style=\{\{ \.\.\.verweisStil\(F\), padding: 0 \}\} onClick=\{\(\) => setModus\("anmelden"\)\}>/);
     expect(lies("src/konto.jsx")).toMatch(/<button type="button" style=\{\{ \.\.\.verweisStil\(F\), padding: 0 \}\} onClick=\{\(\) => setModus\("registrieren"\)\}>/);
     expect(lies("src/ansichten/einladungen.jsx")).toMatch(/<button onClick=\{umschalten\} aria-expanded=\{offen\}\n\s+style=/);
-    expect(lies("src/main.jsx")).toMatch(/<button onClick=\{\(\) => \{ setMitCode\(true\); setBetreiber\(true\); setFehler\(null\); \}\}\n\s+style=/);
+    expect(lies("src/main.jsx")).toMatch(/<button onClick=\{\(\) => \{ setKontoZuerst\(false\); setMitCode\(true\); setBetreiber\(true\); setFehler\(null\); \}\}\n\s+style=/);
   });
 });
 

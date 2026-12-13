@@ -330,15 +330,15 @@ export function MPlan({ sitz, akt, oeffnen, startTag, startGenutzt }) {
           options={[{ id: "liste", label: "Liste" }, { id: "woche", label: "Woche" }, { id: "monat", label: "Monat" }]} />}>
         Mein Plan</MTitel>
 
-      {/* Swipebare Schnellfilter — auf dem Telefon schneller als jedes Auswahlfeld. Sie filtern nur die Liste; in
-          Woche und Monat hätten die Knöpfe keine Wirkung. */}
-      {ansicht === "liste" && <div className="reiterreihe reiterreihe-umbruch" style={{ marginBottom: 16 }}>
+      {/* Swipebare Schnellfilter — auf dem Telefon schneller als jedes Auswahlfeld. Sie filtern die Liste; aus Woche und
+          Monat führt ein Tipp dorthin. */}
+      <div className="reiterreihe reiterreihe-umbruch" style={{ marginBottom: 16 }}>
         {[["alle", "Alle"], ["dienst", "Nur Dienste"], ["frei", "Nur frei"],
           ["nacht", "Nachtdienste"], ["we", "Wochenende"]].map(([id, l]) => (
-          <button key={id} onClick={() => setSchnell(id)} aria-pressed={schnell === id}
+          <button key={id} onClick={() => { setSchnell(id); setAnsicht("liste"); }} aria-pressed={schnell === id}
             className={`m-filter${schnell === id ? " an" : ""}`}>
             {l}</button>))}
-      </div>}
+      </div>
 
       {/* WP-15: eigene Zeiten-Anträge (Selbstauskunft) — auch in der Smartphone-Ansicht. */}
       <SelbstauskunftStatus m={m} ich={ich} onErgebnis={akt.uebernehmeSelbstauskunft} melde={akt.melde} />
