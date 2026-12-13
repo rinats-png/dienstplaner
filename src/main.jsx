@@ -23,6 +23,8 @@ import { sitzungsendeBeobachten, sitzungsendeHinweisAbholen, sitzungsendeKontowe
 /* Befund B-L4: der Hinweis nach dem Neuladen wegen Sitzungsende — einmal je Laden gelesen (nicht im Zustand, StrictMode). */
 const SITZUNGSENDE_BEIM_START = sitzungsendeHinweisAbholen();
 const SITZUNGSENDE_KONTO = !!SITZUNGSENDE_BEIM_START && sitzungsendeKontoweg();
+/* Einladungslink bei bestehender Anmeldung (einmal je Laden, wie oben). */
+const EINLADUNG_BEIM_ANGEMELDETEN = SP.angemeldet() && !!mitgebrachteEinladung();
 
 /* ==========================================================================
    EINSTIEG
@@ -677,7 +679,7 @@ function SelbstStarten({ onZurueck, onFertig }) {
 }
 
 /* WP-18: Einlösen einer Einladung auf der Anmeldeseite (hier statt oben, fern der Kopfzeilen anderer Arbeit). */
-import { EinladungEinstieg } from "./ansichten/einladungen.jsx";
+import { EinladungEinstieg, EinladungWaehrendAnmeldung, mitgebrachteEinladung } from "./ansichten/einladungen.jsx";
 /* W5: Konto mit E-Mail und Passwort (Registrierung, Bestätigungslink, erstes Passwort, Arbeitsbereich) — src/konto.jsx. */
 import { KontoEinstieg, VerifizierenSeite, ZuruecksetzenSeite, EinwilligungFeld, Hinweis, Fehler, selbststartBereit, selbststartEinwilligung, EINWILLIGUNG_FEHLT } from "./konto.jsx";
 import { istVerifizierungsAdresse, istZuruecksetzAdresse } from "./lib/konto-api.js";
@@ -775,7 +777,7 @@ function Einstieg() {
      Sie ist damit fertig, sobald die Sequenz hochfährt — der Sinn der
      Übung: die zwei Sekunden gehören der Marke, nicht dem Warten. */
   const seite = (() => {
-  if (an && !verifizieren) return <App />;
+  if (an && !verifizieren) return <><App />{EINLADUNG_BEIM_ANGEMELDETEN && <EinladungWaehrendAnmeldung F={C} />}</>;
 
   if (preise) return (
     <div style={SEITE}>

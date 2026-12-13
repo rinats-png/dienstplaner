@@ -109,3 +109,43 @@ test.describe("Weg ins Konto unter Störung", () => {
     expect(ruempfe[1]).toEqual({ zugangscode: "PROB-EPRO-BEPR", zweifaktor: "123456" });
   });
 });
+
+test.describe("Weg ins Konto: Sackgassen", () => {
+  test.use({ serviceWorkers: "block" });
+  test.beforeEach(({}, testInfo) => { test.skip(testInfo.project.name !== "390x844", "einmal je Lauf"); });
+
+  test("Kontositzung endet in der Betriebsauswahl: zurück zur Anmeldemaske mit Adresse und Grund", async ({ page }) => {
+    await page.route("**/api/account/sitzung", (r) => r.fulfill(json(200, { angemeldet: true, email: "probe@example.org" })));
+    await page.route("**/api/account/mitgliedschaften", (r) => r.fulfill(json(200, { ok: true, mitgliedschaften: [{ raum: "r1", name: "Probebetrieb" }] })));
+    await page.route("**/api/account/betrieb", (r) => r.fulfill(json(401, { ok: false, hinweis: "Die Sitzung ist abgelaufen. Bitte melde dich neu an." })));
+    await page.goto("/");
+    await page.getByRole("button", { name: "Mit E-Mail und Passwort anmelden" }).click();
+    await page.getByRole("button", { name: "Probebetrieb" }).click();
+    await expect(page.locator("#konto-email")).toHaveValue("probe@example.org");
+    await expect(page.getByRole("alert")).toContainText("Die Sitzung ist abgelaufen");
+    await page.getByRole("button", { name: "Passwort vergessen?" }).click();
+    await page.locator("#vergessen-email").fill("probe");
+    await page.getByRole("button", { name: "Link anfordern" }).click();
+    await expect(page.getByRole("alert")).toContainText("vollständige E-Mail-Adresse");
+  });
+
+  test("Einladung: unvollständige Eingabe rät nicht zum Sperren", async ({ page }) => {
+    await page.route("**/api/einladung/annehmen", (r) => r.fulfill(json(400, { fehler: "Bitte die Einladung vollständig eingeben." })));
+    await page.goto("/");
+    await page.getByRole("button", { name: "Ich habe eine Einladung" }).click();
+    await page.locator("#einladung").fill("kurz");
+    await page.getByRole("button", { name: "Einladung einlösen" }).click();
+    await expect(page.getByRole("alert")).toHaveText("Bitte die Einladung vollständig eingeben.");
+  });
+
+  test("Einladungslink auf einem angemeldeten Gerät: Hinweis statt stillem Verschwinden", async ({ page }) => {
+    await anmelden(page, "mitarbeiter");
+    await page.goto("about:blank");
+    await page.goto(`/einladung#einladung=${"x".repeat(43)}`);
+    const hinweis = page.locator("[data-einladung-angemeldet]");
+    await expect(hinweis).toContainText("zuerst abmelden", { timeout: 20000 });
+    expect(new URL(page.url()).hash).toBe("");
+    await hinweis.getByRole("button", { name: "Verstanden" }).click();
+    await expect(hinweis).toHaveCount(0);
+  });
+});

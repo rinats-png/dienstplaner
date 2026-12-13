@@ -139,6 +139,19 @@ export const NACHTRAG_LUECKEN1212 = Object.freeze({
     ]
   ],
   "src/main.jsx": [
+    /* 13.12.: Einladungslink auf einem angemeldeten Gerät — Hinweis statt Schweigen (einladungen-oberflaeche.test.js). */
+    [
+      "import { EinladungEinstieg, EinladungWaehrendAnmeldung, mitgebrachteEinladung } from \"./ansichten/einladungen.jsx\";\n",
+      "import { EinladungEinstieg } from \"./ansichten/einladungen.jsx\";\n"
+    ],
+    [
+      "/* Einladungslink bei bestehender Anmeldung (einmal je Laden, wie oben). */\nconst EINLADUNG_BEIM_ANGEMELDETEN = SP.angemeldet() && !!mitgebrachteEinladung();\n",
+      ""
+    ],
+    [
+      "  if (an && !verifizieren) return <><App />{EINLADUNG_BEIM_ANGEMELDETEN && <EinladungWaehrendAnmeldung F={C} />}</>;\n",
+      "  if (an && !verifizieren) return <App />;\n"
+    ],
     [
       "  };\n  /* Nach dem Einlösen einer Einladung: den Code ins Anmeldefeld übernehmen — angemeldet wird erst mit „Anmelden“. */\n  const zurAnmeldung = (neu) => {\n    setMitCode(true); setBetreiber(false); setFehler(null); setCode(String(neu).toUpperCase());\n    setTimeout(() => { const feld = document.getElementById(\"code\"); if (feld) feld.focus(); }, 0);\n  };\n  const senden = () => { if (code.trim() && !laeuft)\n",
       "  };\n  const senden = () => { if (code.trim() && !laeuft)\n"

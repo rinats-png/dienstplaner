@@ -171,6 +171,8 @@ export function PasswortVergessen({ F = C, api = K, emailVorgabe = "", onZurueck
   const senden = async (e) => {
     if (e) e.preventDefault();
     if (!email.trim() || laeuft) return;
+    /* Ein Tippfehler in der Form bekäme dieselbe „unterwegs“-Antwort wie jede Adresse — dann käme nie eine Mail. */
+    if (!/^[^\s@]+@[^\s@]+$/.test(email.trim())) { setFehler("Bitte gib eine vollständige E-Mail-Adresse an."); return; }
     setLaeuft(true); setFehler(null);
     try { const d = await api.passwortVergessen(email.trim()); setFertig(d.hinweis || "E-Mail ist unterwegs."); }
     catch (x) { setFehler(x.message); }
@@ -231,7 +233,7 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
       await api.anmelden(email.trim(), passwort, mitCode ? zf.trim() : undefined);
       await bereiche(email.trim(), mitCode);
       /* Erst leeren, wenn die Arbeitsbereiche da sind — sonst wären die Eingaben bei einem Fehler weg. */
-      setPasswort(""); setZf(null);
+      setPasswort(""); setZf(null); setMeldung(null);
     } catch (x) {
       setFehler(x.message);
       if (x.zweifaktor === "erforderlich" || x.zweifaktor === "falsch") { setZf((v) => (v === null ? "" : v)); setFaktorFehler(x); }
@@ -244,7 +246,11 @@ export function KontoAnmelden({ F = C, api = K, nachLaden = () => window.locatio
       const d = await api.betriebOeffnen(raum);
       api.arbeitssitzungAblegen(d.token);
       nachLaden();
-    } catch (x) { setFehler(x.message); setFaktorFehlt(x.zweifaktor === "einrichten" || x.fehler === "zweifaktor-pflicht"); setLaeuft(false); }
+    } catch (x) {
+      setFehler(x.message); setFaktorFehlt(x.zweifaktor === "einrichten" || x.fehler === "zweifaktor-pflicht"); setLaeuft(false);
+      /* Kontositzung inzwischen beendet: zurück zur Maske statt einer Liste, die nichts mehr öffnet. */
+      if (x.status === 401) { setEmail(stand.email || ""); setStand({ art: "maske" }); }
+    }
   };
   /* E-16: „Schon eingerichtet“ — zurück zur Maske, Adresse bleibt, Codefeld offen. */
   const neuMitCode = () => {
