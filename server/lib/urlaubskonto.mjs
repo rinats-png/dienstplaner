@@ -179,7 +179,7 @@ export function urlaubskontoAktion(m, rumpf, wer, darf, { jetzt, heute, fristen 
   if (typ === "hinweis") ev.posten = ev.posten.map((x) => ({ jahr: x.jahr, art: x.art || null, tage: x.tage, fristEnde: x.fristEnde }));
   if (typ === "aufteilung") ev.tage = Object.fromEntries(Object.entries(ev.tage));
 
-  const fertig = { id: neueId(), ...ev, am, von };
+  const fertig = /** @type {any} */ ({ id: neueId(), ...ev, am, von });
   const mandant = { ...m, [KONTEN_FELD]: { ...konten, [person.id]: { ...k, ereignisse: [...liste, fertig] } } };
   /* Ein Hinweis nutzt den bestehenden Mitteilungsweg an genau diese Person — kein Nachweis, die Kenntnisnahme bleibt ein
      eigener Schritt. Bei ausgeschalteten Resturlaub-Hinweisen (E-14) entsteht keine Mitteilung. */
