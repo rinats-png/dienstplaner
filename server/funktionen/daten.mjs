@@ -792,7 +792,7 @@ async function behandeln(req, context, ctx) {
         return antwort({ fehler: "Nur für den Betreiber." }, 403);
       }
       const kU = kennung(req, sB);
-      const bU = await bremse("zugaenge", kU);
+      const bU = await bremse("zugaenge-lesen", kU);
       if (!bU.frei) { await protokoll("zugaenge", kU, "gebremst", bU.grund);
         return zuVielAntwort(bU.wartet); }
       const raum = url.searchParams.get("bestand") || sB.bestand;
@@ -1349,6 +1349,11 @@ async function behandeln(req, context, ctx) {
         : angeglichen;
       /* Review N-D: die Demo bringt Beispielpakete, aber keinen Abrechnungsgrund und keinen Pilot mit. */
       if (vorlage === "demo") neuerBestand = demoOhneVertrag(neuerBestand);
+      /* ANW-T01-1, wie die Bereitstellung (provisionierung.mjs): Das Stundenkonto eines über „Neuer Mandant“ (`neu`)
+         angelegten Betriebs beginnt mit dem Tag der Anlage — kein Soll für die Zeit davor. Der Tag kommt vom Server. */
+      if (neu === true && vorlage !== "demo" && Array.isArray(neuerBestand.mandanten))
+        neuerBestand = { ...neuerBestand, mandanten: neuerBestand.mandanten.map((m) =>
+          (m && typeof m === "object" ? { ...m, einstellungen: { ...m.einstellungen, kontobeginn: betriebstag() } } : m)) };
       /* W14 I-4: Lohnarten aus dem Inhalt geprüft wie im Editor, ohne Verlauf und ohne Mehrarbeitswahl (lohnartenEinlass). */
       if (Array.isArray(neuerBestand && neuerBestand.mandanten)) {
         const laE = neuerBestand.mandanten.map((x) => lohnartenEinlass(x));
