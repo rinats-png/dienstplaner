@@ -19,7 +19,7 @@ import { VERSION as BESTAND_VERSION } from "../migration.js";
 import { STUFEN, stufenFuer as tarifstufenFuer } from "../stufen.js";
 import { preisversionImMonat, tarifImMonat, preisRechnen, rabattEingaben } from "../../server/lib/preise.mjs";
 import { intelligenceRechnungsEingaben } from "../../server/lib/intelligence-buchung.mjs";
-import { eingefrorenerMonat, eingefrorenerTag, abschlussLuecke, freezeStatus, feiertagFuer, zuschlagTagAddieren, zuschlagStand, eingefrorenerBetrieb, eingefrorenFuerPerson, datevAusFreeze, datevHinweise, abschlussLuecken, abschlussLueckeText,
+import { eingefrorenerMonat, eingefrorenerTag, abschlussLuecke, freezeStatus, feiertagFuer, zuschlagTagNachGrundlage, zuschlagHerkunftLeer, zuschlagStand, eingefrorenerBetrieb, eingefrorenFuerPerson, datevAusFreeze, datevHinweise, abschlussLuecken, abschlussLueckeText,
   ohneEintrittPrueffaelle, ohneEintrittFallText, OHNE_EINTRITT_TEXT, mindestWerte, mindestVorhanden, mindestLuecken, mindestUngueltig, mindestFeldStatus } from "../../server/lib/isteinfrieren.mjs";
 /* A-4: Mindestbesetzung robust lesen, ohne den Bestand zu verändern. Ein Altstand ohne mindest rechnet als 0
    (kein Absturz) und wird als „Mindestbesetzung fehlt" gezeigt (mindestVorhanden) — nie still gespeichert. */
@@ -1629,6 +1629,8 @@ export function zuschlagStunden(m, p, ym, stichtag = null) {
     const stand = zuschlagStand(m, ym);
     /* W9-Lohn 4: abgeschlossen die eingefrorene Zuschlagsbasis, offen die des Betriebs — nur mit dem Lohnschalter. */
     const zb = zuschlagsbasisFuer(m, ym);
+    /* 5B (Rechenstand 5): Stunden, die nicht auf einer bestätigten Ist-Zeit beruhen — Plan oder vorläufiges Ist. */
+    const herkunft = zuschlagHerkunftLeer();
     try {
       for (let i = 1; i <= n; i++) {
         const d = `${ym}-${pad(i)}`;
@@ -1638,7 +1640,7 @@ export function zuschlagStunden(m, p, ym, stichtag = null) {
         if (!da || (stichtag && nochNichtGeleistet(m, p, d, da, stichtag))) continue;
         const gearbeitet = t.idn.std;
         r.gesamt += gearbeitet;
-        zuschlagTagAddieren(m, p, d, da, r, stand, zb);
+        zuschlagTagNachGrundlage(m, p, d, da, r, stand, zb, herkunft);
       }
     } catch (e) {
       /* P2-12 (Variante B): Ein Kalendertag, den es nicht gibt, wirft in zeitpunktAusWanduhr. Die Oberfläche bricht
@@ -1657,9 +1659,61 @@ export function zuschlagStunden(m, p, ym, stichtag = null) {
     /* Nacht-, Sonn- und Feiertagsanteile folgen dem Plan; die gearbeiteten
        Stunden gibt es ohne Ist-Daten nicht. */
     if (ohneIst) { r.gesamt = null; r.nichtVerfuegbar = true; }
+    HERKUNFT.set(r, zuschlagHerkunftAnzeige(stand, fm, herkunft));
     return r;
   });
 }
+/* 5B: Herkunft je Ergebnis von zuschlagStunden — außerhalb des Ergebnisses, damit es (und alles, was daraus bytegleich
+   bleiben muss: Hashes, Golden-Werte abgeschlossener Monate) unverändert bleibt. */
+const HERKUNFT = new WeakMap();
+/** Herkunft der Zuschlagsstunden einer Person im Monat (5B); null, wenn keine Zahlen vorliegen. */
+export function zuschlagHerkunft(m, p, ym, stichtag = null) {
+  return HERKUNFT.get(zuschlagStunden(m, p, ym, stichtag)) || null;
+}
+/**
+ * Herkunft der Zuschlagsstunden (Betreiberentscheidung 13.12. Nr. 5B) für die Anzeige:
+ *   { grundlage: "ist"|"plan-alt", plan: {Art: h}, vorlaeufig: {Art: h} }
+ * Abgeschlossen aus dem Freeze (`zh`), offen gerechnet — beides gleich (abgeschlossen = offen). Rechenstand unter 5 (Altabschluss): „plan-alt“ — alle
+ * Zuschläge lagen damals auf der Planlage, eine Aufteilung gibt es nicht.
+ */
+function zuschlagHerkunftAnzeige(stand, fm, herkunft) {
+  const arten = ["nacht", "sonntag", "feiertag", "samstag"];
+  const rund = (x) => Object.fromEntries(arten.map((k) => [k, Math.round((Number(x[k]) || 0) * 100) / 100]));
+  if (stand < 5) return { grundlage: "plan-alt", plan: null, vorlaeufig: null };
+  if (fm) {
+    const zh = fm.zh && typeof fm.zh === "object" ? fm.zh : {};
+    const aus = (a) => Object.fromEntries(arten.map((k, i) => [k, Array.isArray(a) ? Number(a[i]) || 0 : 0]));
+    return { grundlage: "ist", plan: aus(zh.p), vorlaeufig: aus(zh.v) };
+  }
+  return { grundlage: "ist", plan: rund(herkunft.plan), vorlaeufig: rund(herkunft.vorlaeufig) };
+}
+/** Ein Satz zur Herkunft der Zuschlagsstunden einer Person (leer, wenn alles auf bestätigtem Ist beruht). */
+export function zuschlagHerkunftText(h) {
+  if (!h) return "";
+  if (h.grundlage === "plan-alt") return "Zuschläge nach Planlage (Abschluss vor Rechenstand 5).";
+  const namen = { nacht: "Nacht", sonntag: "Sonntag", feiertag: "Feiertag", samstag: "Samstag" };
+  const teil = (x) => Object.entries(x || {}).filter(([, v]) => v > 0).map(([k, v]) => `${namen[k]} ${String(v).replace(".", ",")} h`).join(", ");
+  const pl = teil(h.plan), vl = teil(h.vorlaeufig);
+  return [pl && `nach Plan: ${pl}`, vl && `vorläufiges Ist (nicht bestätigt): ${vl}`].filter(Boolean).join("; ");
+}
+/** Summe der Herkunft über alle Personen des Monats als Zeile fürs Blatt (5B); leer, wenn alles auf bestätigtem Ist beruht. */
+export function zuschlagHerkunftZeilen(m, ym) {
+  const summe = { grundlage: "ist", plan: {}, vorlaeufig: {} };
+  for (const p of m.personen || []) {
+    if (abschlussLuecke(m, p, ym)) continue;
+    const h = zuschlagHerkunft(m, p, ym);
+    if (!h) continue;
+    if (h.grundlage === "plan-alt") return [`Zuschlagsgrundlage: ${zuschlagHerkunftText(h)}`];
+    for (const q of ["plan", "vorlaeufig"]) for (const [k, v] of Object.entries(h[q] || {}))
+      summe[q][k] = Math.round(((summe[q][k] || 0) + v) * 100) / 100;
+  }
+  const t = zuschlagHerkunftText(summe);
+  return t ? [`Zuschlagsstunden ohne bestätigte Ist-Zeit — ${t}.`] : [];
+}
+/** Fester Hinweis zur Grundlage der Zuschläge (5B) — eine Stelle für Abrechnungsdaten und Lohnausgabe. */
+export const ZUSCHLAG_GRUNDLAGE_HINWEIS = "Nacht-, Sonntags- und Feiertagszuschläge nach bestätigten Ist-Zeiten; ohne Bestätigung "
+  + "nach Plan (gekennzeichnet). Samstag nach Plan (fachlich offen). Steuerliche Behandlung (§ 3b EStG) prüft das Lohnbüro.";
+
 /**
  * Bewertet die Zuschläge in Ausgleichsstunden.
  * Bewusst ohne Entgelt: Löhne gehören in die Lohnabrechnung, nicht in die Planung.
@@ -4074,6 +4128,8 @@ export function lohnausgabeText(m, ym) {
     ...(st ? [`Abschluss: Revision ${st.revision} · Prüfsumme ${st.abdruck} · Zeilen-Prüfsumme ${st.zeilen}`]
       : ["Monat nicht abgeschlossen — vorläufige Ausgabe, nicht als Lohnexport bestätigbar."]),
     ZUSCHLAGSBASIS_HINWEIS,
+    ZUSCHLAG_GRUNDLAGE_HINWEIS,
+    ...zuschlagHerkunftZeilen(m, ym),
     ...(lohnZwischenstandHinweis(m, ym) ? [`HINWEIS: ${lohnZwischenstandHinweis(m, ym)}`] : []),
     /* W9-Lohn 4: abweichende Zuschlagsbasis je Art (eingefroren oder, offen, mit Lohnschalter); sonst nichts. */
     ...zuschlagsbasisZeilen(zuschlagsbasisFuer(m, ym)).map((z) => `Zuschlagsbasis ${z}`),

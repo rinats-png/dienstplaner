@@ -70,7 +70,7 @@ const VORHER = {
 describe("ZEIT-E Z47: Tagesanteile mit wirklichen Minuten in Europe/Berlin", () => {
   /* E-6 D-1c (W10 M-5): Stand 4 zählt beide Abschnitte geteilter Dienste; ZEIT-E kam mit 3. */
   it("Rechenstand ist 4 (ZEIT-E kam mit 3); die Zone ist ausschließlich Europe/Berlin", () => {
-    expect(RECHEN_STAND).toBe(4);
+    expect(RECHEN_STAND).toBe(5);
     expect(IE.BETRIEBSZONE_ZUSCHLAEGE).toBe("Europe/Berlin");
     expect(IE.RECHEN_STAND_WANDUHR).toBe(2);
   });
@@ -228,7 +228,7 @@ describe("ZEIT-E E6: offene Monate korrigiert, abgeschlossene Monate unveränder
     expect(A.zuschlagStunden(roh, p, MAERZ)).toEqual({ ...VORHER[MAERZ].zs, sonntag: 5 });
     /* T-ZS-1 Monatsgrenze: der Dienst 31.10. → 1.11. (Allerheiligen, BY) zählt zum Oktober, 6 h Feiertag. */
     expect(A.zuschlagStunden(roh, p, "2026-11")).toMatchObject({ feiertag: 0, sonntag: 0 });
-    expect(IE.zuschlagStand(roh, OKT)).toBe(4);
+    expect(IE.zuschlagStand(roh, OKT)).toBe(5);
   });
 
   it("neuer Abschluss friert die korrigierten Werte mit dem heutigen Rechenstand ein (seit E-6 D-1c: 4); abgeschlossen = offen", () => {
@@ -236,7 +236,7 @@ describe("ZEIT-E E6: offene Monate korrigiert, abgeschlossene Monate unveränder
     const p = roh.personen[0];
     const m = zu(roh, OKT);
     expect(m.istEingefroren[`a1|${OKT}`].z).toEqual([15, 7, 6, 4]);
-    expect(m.istEingefroren[`*|${OKT}`].rv).toBe(4);
+    expect(m.istEingefroren[`*|${OKT}`].rv).toBe(5);
     expect(A.zuschlagStunden(m, p, OKT)).toEqual(A.zuschlagStunden(roh, p, OKT));
     expect(A.datevSaetze(m, OKT)).toEqual(A.datevSaetze(roh, OKT));
     expect(A.datevSaetze(m, OKT).find((z) => z.lohnart === "1410").stunden).toBe(7);
@@ -253,6 +253,8 @@ describe("ZEIT-E E6: offene Monate korrigiert, abgeschlossene Monate unveränder
       const alt = { ...neu, istEingefroren: { ...neu.istEingefroren,
         [`a1|${mon}`]: { ...neu.istEingefroren[`a1|${mon}`], z: VORHER[mon].z },
         [`*|${mon}`]: { ...neu.istEingefroren[`*|${mon}`], rv: VORHER[mon].rv } } };
+      /* 5B: Die Herkunft der Zuschläge (zh) gab es vor Rechenstand 5 nicht. */
+      delete alt.istEingefroren[`a1|${mon}`].zh;
       expect(sha(JSON.stringify(IE.eingefrorenDesMonats(alt, mon)))).toBe(VORHER[mon].freeze);
       const vorFreeze = JSON.stringify(alt.istEingefroren);
       expect(A.zuschlagStunden(alt, p, mon)).toEqual(VORHER[mon].zs);
@@ -290,7 +292,7 @@ describe("ZEIT-E E6: offene Monate korrigiert, abgeschlossene Monate unveränder
     expect(A.zuschlagStunden(offen, p, OKT).sonntag).toBe(7);
     const revidiert = zu(offen, OKT);
     expect(revidiert.istEingefroren[`a1|${OKT}`].z).toEqual([15, 7, 6, 4]);
-    expect(revidiert.istEingefroren[`*|${OKT}`].rv).toBe(4);
+    expect(revidiert.istEingefroren[`*|${OKT}`].rv).toBe(5);
     expect(revidiert.monatsabschluss[OKT].stand).not.toBe(alt.monatsabschluss[OKT].stand);
   });
 });

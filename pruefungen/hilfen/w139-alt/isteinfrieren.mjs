@@ -37,6 +37,8 @@
 /* Nachgezogen 2026-12-12 (Arbeitszeitverteilung, gs/vo am Abwesenheitstag): dieselbe fachliche Änderung wie in
    server/lib/isteinfrieren.mjs — der Vergleich prüft die Häppchen-Fassung, nicht die Fachregel. */
 import { gutschriftGrundlage, azvEintraege } from "../../../server/lib/arbeitszeitverteilung.mjs";
+/* 5B (Rechenstand 5): Zuschläge nach bestätigten Ist-Zeiten — wie die neue Fassung (fachliche Änderung, nicht W139). */
+import { zuschlagTagNachGrundlage, zuschlagHerkunftLeer, herkunftKompakt } from "../../../server/lib/isteinfrieren.mjs";
 import { einheitAm, imDienst, einheitDienst, teilzeitDienst, landFuerEinheit, nachtAnteil, nachtschwelle, eintrittFehlt,
   planDienst, schichtmodellWirkungAm } from "../../../server/lib/fachpruefung.mjs";
 import { between, dow, addDays, toMin, fenster, uhrversatz, dim_, pad, dauerAm } from "../../../server/lib/regelwerk.mjs";
@@ -508,6 +510,7 @@ function personMonat(m, p, monat, tage, merk, ctx, ref) {
   const tageAus = {};
   let im = false, u, naechte = 0;
   const z = { nacht: 0, sonntag: 0, feiertag: 0, samstag: 0 };
+  const herkunft = zuschlagHerkunftLeer();
   for (const d of tage) {
     const t = planTag(m, p, d, merk);
     if (!t) continue;
@@ -525,7 +528,7 @@ function personMonat(m, p, monat, tage, merk, ctx, ref) {
     if (!x) continue;
     const i = istZeitFuer(ctx.voll, p, d, x);
     tageAus[k] = { d: ref(x), std: i.std, ...(i.erfasst ? { e: 1 } : {}), ...(i.zurPruefung ? { p: 1 } : {}), ...uT };
-    zuschlagTagAddieren(m, p, d, x, z, RECHEN_STAND, ctx.zb);
+    zuschlagTagNachGrundlage(ctx.voll, p, d, x, z, RECHEN_STAND, ctx.zb, herkunft);
     if (nachtAnteilAm(d, x, ctx.einst) >= nachtschwelle(ctx.einst)) naechte++;
   }
   if (!im) return null;
@@ -533,7 +536,8 @@ function personMonat(m, p, monat, tage, merk, ctx, ref) {
   /* Arbeitstage der Verteilung wie zum Abschluss (urlaubskonto): Der Abschluss ändert den Urlaubsstand nicht, eine spätere
      Änderung erreicht den Monat nicht. Ohne Verteilung fehlt das Feld. */
   const az = azvEintraege(p).map((e) => ({ ab: e.ab, tage: [...e.tage] }));
-  return { tage: tageAus, monat: { ...(Number.isFinite(s) ? { s } : {}), z: [r2(z.nacht), r2(z.sonntag), r2(z.feiertag), r2(z.samstag)],
+  const zh = herkunftKompakt(herkunft);
+  return { tage: tageAus, monat: { ...(Number.isFinite(s) ? { s } : {}), z: [r2(z.nacht), r2(z.sonntag), r2(z.feiertag), r2(z.samstag)], ...(zh ? { zh } : {}),
     nn: naechte, i: imDienst(p, `${monat}-28`) ? 1 : 0, u: u ?? null, ...(az.length ? { az } : {}) } };
 }
 
