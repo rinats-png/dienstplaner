@@ -10,7 +10,8 @@ export const NAV_BETREIBER = [
   ["mandanten", "Mandanten"], ["selbststarts", "Selbststarts"], ["demos", "Demozugänge"],
   ["neu", "Neuer Mandant"], ["adressen", "Adressänderungen"],
   ["rechnungen", "Rechnungen"], ["tarife", "Tarife"], ["rechner", "Rechner"], ["pakete", "Pakete"],
-  ["meldungen", "Meldungen"], ["zweifaktor", "Zwei-Faktor"]];
+  ["meldungen", "Meldungen"], ["rueckmeldungen", "Rückmeldungen"],
+  ["zweifaktor", "Zwei-Faktor"]];
 /**
  * Navigation in sechs Bereichen statt neunzehn Einzelpunkten.
  * Jeder Bereich hat Unterreiter — die Kopfzeile bleibt lesbar, nichts ist versteckt.

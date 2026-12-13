@@ -791,6 +791,40 @@ def faq_liste(paare):
         for q, a in paare) + "</div>"
 
 
+# Referenzbereich (Beschluss 102, Option D): echte Kundenstimmen, freigegebene Logos, Fallstudien, nachgewiesene
+# Zeitersparnis und Prozessverbesserungen, anonymisierte Pilotergebnisse. Die Liste ist LEER, solange keine geeigneten
+# Referenzen mit dokumentierter Zustimmung vorliegen; dann erscheint kein Abschnitt. Nie Beispiele oder erfundene Werte.
+# Eintrag: {"art": "bewertung", "von": "…", "branche": "…", "text": "…",
+#           "zustimmung": {"am": "JJJJ-MM-TT", "beleg": "Fundstelle des Nachweises, außerhalb des Repositorys"},
+#           "logo": "data:image/png;base64,…" (freiwillig, nur freigegebene Logos)}
+REFERENZ_ARTEN = {"bewertung": "Kundenstimme", "fallstudie": "Fallstudie", "zeitersparnis": "Nachgewiesene Zeitersparnis",
+                  "prozess": "Prozessverbesserung", "pilot": "Ergebnis aus der Pilotphase (anonymisiert)"}
+REFERENZEN = []
+
+
+def referenz_abschnitt(eintraege=None):
+    """Der Abschnitt auf der Startseite; ohne Einträge leer. Ein Eintrag ohne dokumentierte Zustimmung bricht den Bau ab."""
+    eintraege = REFERENZEN if eintraege is None else eintraege
+    if not eintraege:
+        return ""
+    zellen = []
+    for r in eintraege:
+        z = r.get("zustimmung") or {}
+        if (r.get("art") not in REFERENZ_ARTEN or not r.get("von") or not r.get("text") or not z.get("beleg")
+                or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", z.get("am") or "")):
+            raise SystemExit("Referenz ohne Art, Herkunft, Text oder dokumentierte Zustimmung: " + str(r.get("von")))
+        logo = r.get("logo")
+        if logo and not logo.startswith("data:image/"):
+            raise SystemExit("Referenzlogo nur eingebettet (data:image/…): " + r["von"])
+        e = lambda t: str(t).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+        bild = f'<img src="{e(logo)}" alt="Logo {e(r["von"])}" height="40">' if logo else ""
+        branche = f', {e(r["branche"])}' if r.get("branche") else ""
+        zellen.append(f'<article class="zelle">{bild}<h3>{REFERENZ_ARTEN[r["art"]]}</h3>'
+                      f'<p>{e(r["text"])}</p><p class="klein">{e(r["von"])}{branche}</p></article>')
+    return sect(kopfzeile("Referenzen", "Erfahrungen aus Betrieben") + f'<div class="feld-3">{"".join(zellen)}</div>',
+                ident="referenzen")
+
+
 def cta(titel="Sehen Sie Ihren eigenen Plan gerechnet",
         text="CENTRIC ist vor der Markteinführung und noch nicht allgemein buchbar. "
              "Eine Vorführung oder einen Testzugang fragen Sie über das Kontaktformular an."):
@@ -1055,7 +1089,7 @@ seiten["index.html"] = dict(
       ]) +
       '<p class="mehr"><a class="btn btn-ghost" href="faq.html">Alle Fragen</a></p>')}
 
-{cta()}
+{referenz_abschnitt()}{cta()}
 """)
 
 # ── Funktionen ──────────────────────────────────────────────────────────────

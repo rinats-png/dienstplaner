@@ -2085,6 +2085,18 @@ export async function hilfeFrage(frage) {
   return { status: r.status, daten: r.daten };
 }
 
+/* Rückmeldungen und Supportanfragen (Beschlüsse 106/107). Ohne Pilot oder bei jedem Fehler: nicht verfügbar. */
+export async function rueckmeldungenHolen() {
+  try {
+    const r = await ruf("rueckmeldungen");
+    return r.status === 200 && r.daten && r.daten.verfuegbar === true ? r.daten : { verfuegbar: false };
+  } catch { return { verfuegbar: false }; }
+}
+export async function rueckmeldungSenden(rumpf) {
+  const r = await ruf("rueckmeldungen", { method: "POST", body: JSON.stringify(rumpf) });
+  return { status: r.status, daten: r.daten };
+}
+
 /* Änderungsübersicht (WP-I24): was die Oberfläche zeigen darf, die Liste seit dem letzten Besuch und „gesehen“.
    Der Server entscheidet alles (Schalter, Betrieb, Rolle); jeder Fehler heißt „nicht verfügbar“. */
 export async function aenderungenStatus() {

@@ -133,6 +133,7 @@ export const ZUORDNUNG = {
   "src/ansichten/handbuch.jsx": ["querschnitt", "Handbuch"],
   "src/ansichten/hilfe-frage.jsx": ["querschnitt", "Hilfe: Frage stellen"],
   "src/ansichten/hilfe.jsx": ["querschnitt", "Hilfe"],
+  "src/ansichten/rueckmeldungen.jsx": ["querschnitt", "Hilfe, Startseite, Betreiber: Rückmeldungen und Support (Beschlüsse 106/107)"],
   "src/ansichten/import-datei.jsx": ["personal", "Personalimport aus Datei"],
   "src/ansichten/import.jsx": ["personal", "Import"],
   "src/ansichten/jahresansicht.jsx": ["plan", "Jahresansicht"],
