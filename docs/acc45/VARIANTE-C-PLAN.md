@@ -177,6 +177,11 @@ und die unabhängigen Reviews (Datenintegrität, Mandantentrennung); Sonnet für
 | **C7** | Messung M2, unabhängiges Opus-Review, Volllauf durch den Koordinator, Lastabnahme und Vorlage zur Aktivierung | Nachweis | Messplan, Abnahme 4.4 | 0,5–1 + Betreiber |
 | | **Summe** | | | **7,5–9,5** |
 
+**Stand 13.12.2026 (Zweig `lokal/variantec-1213`):** C1 als reine Auswahl gebaut (`server/lib/teilweg-auswahl.mjs`,
+`pruefungen/varc-c1-auswahl.test.js`), noch ohne Aufrufer in `daten.mjs`: Die Verdrahtung kommt zusammen mit C2, weil die
+Prüfungen auf einer kleineren Lesemenge erst dort gleichwertig gemacht werden. Teil 4 des Ausgangsstands bleibt deshalb
+unverändert. Liste wirkungsloser Kernfelder leer (jede Kernänderung = Horizont), Grenzmonate immer in der Auswahl.
+
 C1–C6 bleiben hinter dem Schalter (Vorgabe aus). Ausgeliefert wird C wie jede Änderung nur mit Freigabe des Images;
 eingeschaltet wird erst nach Lastabnahme und gesonderter Freigabe (Betreiber 06.12., Freigaben).
 
