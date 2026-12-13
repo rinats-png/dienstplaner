@@ -73,7 +73,8 @@ export const nachtragZielText = (e) => `Nachtrag zu ${e.uhrzeit} · ${artText(e.
  */
 export function WachbuchTagesVoll({ m, datum, zugriff = "keiner", person = null, eigeneEinheit = null }) {
   const objekte = Array.isArray(m && m.objekte) ? m.objekte.filter(istObjekt) : [];
-  if (!objekte.length) return h("p", null, "Noch keine Objekte erfasst.");
+  if (!objekte.length) return h("p", null, modulAktiv(m, "posten") ? "Noch keine Objekte erfasst. Angelegt werden sie unter „Objekte und Posten pflegen“ (Leitung und Planung)."
+    : "Noch keine Objekte erfasst. Angelegt werden sie im Modul „Objektbezogene Posten“; dafür muss die Leitung das Modul einschalten.");
   return h("section", { "aria-label": `Wachbuch am ${datum}`, style: { display: "grid", gap: 10, maxWidth: "100%" } },
     objekte.map((o) => {
       const ausgabe = wachbuchAusgabe(m.wachbuch, { objektId: o.id, von: datum, bis: datum, zugriff, person, eigeneEinheit });

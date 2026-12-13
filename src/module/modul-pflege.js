@@ -75,6 +75,29 @@ export function ausnahmeAusfuehren(m, angabe, ausfuehren, zeige) {
   ausfuehren(angabe.ausnahme, angabe.aendern, angabe.erkennt);
 }
 
+export const VERALTET = "Der gespeicherte Stand hat sich inzwischen geändert. Bitte „verwerfen“ und die Änderung erneut eintragen.";
+
+/** Der Entwurf nach einem neuen gespeicherten Stand. @param {{ basis: string, wert: any }} z @param {any} gespeichert */
+export function entwurfFolgen(z, gespeichert) {
+  const stand = JSON.stringify(gespeichert), eigen = JSON.stringify(z.wert);
+  const folgen = eigen === z.basis || eigen === stand;
+  return { basis: stand, wert: folgen ? gespeichert : z.wert, veraltet: !folgen };
+}
+
+/**
+ * Entwurf einer Maske, der dem gespeicherten Stand folgt: Unverändert übernimmt er jeden neuen Stand (Abgleich, Konflikt,
+ * zweite Person). Wurde er bearbeitet und hat sich der Stand darunter geändert, ist er `veraltet` — dann darf er nicht
+ * übernommen werden (er überschriebe die fremde Änderung).
+ * @param {any} gespeichert
+ * @returns {[any, (wert: any) => void, boolean, () => void]} Entwurf, setzen, veraltet, verwerfen
+ */
+export function useEntwurf(gespeichert) {
+  const stand = JSON.stringify(gespeichert);
+  const [z, setZ] = useState(() => ({ basis: stand, wert: gespeichert, veraltet: false }));
+  if (z.basis !== stand) setZ(entwurfFolgen(z, gespeichert));
+  return [z.wert, (wert) => setZ((x) => ({ ...x, wert: typeof wert === "function" ? wert(x.wert) : wert })), z.veraltet, () => setZ({ basis: stand, wert: gespeichert, veraltet: false })];
+}
+
 const STUFEN = Object.freeze({ leitung: 2, planung: 1 });
 
 /**

@@ -21,7 +21,7 @@
                       Modulprotokoll, nur lesend) — nur Leitung und Planung.
    ========================================================================== */
 import { createElement as h, useState, Fragment } from "react";
-import { statusZeile, useSpeicherStatus } from "./modul-pflege.js";
+import { statusZeile, useSpeicherStatus, useEntwurf, VERALTET } from "./modul-pflege.js";
 import {
   pruefeBereiche, zuordnungSetzen, bereichHinzufuegen, bereichAendern, bereichSollSetzen, bereichEntfernen, BEREICH_GRENZEN, BEREICH_PROTOKOLL_ART,
   bereichsprotokollLueckeOffen, bereichsprotokollLueckeHoechstzahl,
@@ -104,7 +104,7 @@ export function BereichsZuordnung({ m, einheitId, datum, personenImDienst, schre
 /** @param {{ m: any, einheitId: any, schreibe: ((feld: string, wert: any) => void) | null }} props */
 export function BereichsPflege({ m, einheitId, schreibe }) {
   const gespeichert = Array.isArray(m && m.einheiten) ? m.einheiten : [];
-  const [entwurf, setEntwurf] = useState(gespeichert);
+  const [entwurf, setEntwurf, veraltet, verwerfen] = useEntwurf(gespeichert);
   const [meldung, setMeldung] = useState("");
   const [status, setStatus, warte] = useSpeicherStatus();
   if (!schreibe) return h("p", null, "Die Bereiche einer Einheit pflegt die Leitung oder die Planung.");
@@ -130,11 +130,11 @@ export function BereichsPflege({ m, einheitId, schreibe }) {
           onChange: (e) => setEntwurf(bereichAendern(entwurf, einheitId, b.id, { soll: bereichSollSetzen(b.soll, d.id, e.target.value === "" ? undefined : Number(e.target.value)) })) }))),
       h("div", null, knopf(`Bereich ${b.name} entfernen`, () => entferne(b.id))))),
     h("div", { style: ZEILE }, knopf("Bereich hinzufügen", () => setEntwurf(bereichHinzufuegen(entwurf, einheitId, "", m.bereichsPlan)))),
-    (meldung || fehler) && h("p", { role: "alert", style: { margin: 0 } }, fehler || meldung),
+    (veraltet || meldung || fehler) && h("p", { role: "alert", style: { margin: 0 } }, veraltet ? VERALTET : fehler || meldung),
     statusZeile(geaendert ? "" : status),
     h("div", { style: ZEILE },
-      knopf("Änderungen übernehmen", () => { schreibe("einheiten", entwurf); setMeldung(""); warte("Übernommen — wird gespeichert.", m, "einheiten", entwurf); }, { disabled: !geaendert || !!fehler }),
-      knopf("Verwerfen", () => { setEntwurf(gespeichert); setMeldung(""); setStatus(""); }, { disabled: !geaendert })));
+      knopf("Änderungen übernehmen", () => { schreibe("einheiten", entwurf); setMeldung(""); warte("Übernommen — wird gespeichert.", m, "einheiten", entwurf); }, { disabled: !geaendert || !!fehler || veraltet }),
+      knopf("Verwerfen", () => { verwerfen(); setMeldung(""); setStatus(""); }, { disabled: !geaendert })));
 }
 
 /** Höchstens so viele Einträge zeigt die Liste (die jüngsten zuerst). */

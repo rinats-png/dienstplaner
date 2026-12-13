@@ -15,7 +15,7 @@
    ========================================================================== */
 import { createElement as h, useState } from "react";
 import { BRANCHENMODULE, modulVon, modulAktiv, modulParameter, pruefeModulEinstellung } from "../../server/lib/branchenmodule.mjs";
-import { RAHMEN, FELD, EINGABE, ZEILE, UEBERSCHRIFT, istObjekt, knopf, meldungZeile, statusZeile } from "./modul-pflege.js";
+import { RAHMEN, FELD, EINGABE, ZEILE, UEBERSCHRIFT, istObjekt, knopf, meldungZeile, statusZeile, useEntwurf } from "./modul-pflege.js";
 
 /** Module mit Parametermaske (Freigabe des Koordinators 03.12.2026: zuerst nur Kontimodelle; W56 04.12.2026: das
     Kontrollintervall des Wachbuchs, W5-b — ganze Minuten, Vorgabe 0 = aus). */
@@ -99,7 +99,7 @@ const anzeige = (w) => String(w).replace(".", ",");
 export function ModulParameterPflege({ k, modul, liste = BRANCHENMODULE }) {
   const felder = parameterFelder(modul, liste);
   const wirksam = modulParameter(k && k.m, modul, liste);
-  const [eingaben, setEingaben] = useState(() => Object.fromEntries(felder.map((f) => [f.schluessel, String(wirksam[f.schluessel])])));
+  const [eingaben, setEingaben] = useEntwurf(Object.fromEntries(felder.map((f) => [f.schluessel, String(wirksam[f.schluessel])])));
   const [fehler, setFehler] = useState("");
   const [status, setStatus] = useState("");
   if (!felder.length) return null;
