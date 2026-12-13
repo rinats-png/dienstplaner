@@ -583,3 +583,10 @@ Inhalt: § 34a GewO – neue Sicherheits- und Leitstellenbetriebe prüfen Bewach
 - Rückweg-Hinweis: Ein älterer Stand kennt die Löschbuch-Art für historische Pläne nicht; produktiv ist `CENTRIC_LOESCHBUCH` nicht gesetzt und der Historien-Import gesperrt.
 - Prüfungen: CI auf dem ausgelieferten Commit vollständig grün (18 Prüfungen).
 - Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
+
+## 4bi — 13.12.2026, 23:24 Uhr (MEZ)
+- Bild `centric-dp:c4b9f513` (`sha256:bf7463851c2a9821589b3b059a28502627eb88db9569404ec5ca5195a3f15d75`); Rückweg `centric-dp:863d3ec1`, Satz `.vor-20261213T222407Z`.
+- Inhalt: Umfang, Zweck und Zweitfaktor beim Sicherungsschlüssel; Meldungen und Kapazitätswarnungen der Betreiberkonsole; Pilot-Rückmeldungen und ausgeblendeter Referenzbereich; Buchungen im Stundenkonto; Rettungsdienstprofil; Vertragsangaben (Schalter aus); Intelligence-Teile F4/F11/F12, F8, F10/F14, F16/F17 (ohne externe KI; Schalter bzw. Tarif).
+- Rückweg-Hinweis: Neue Löschbuch-Art `rueckmeldung` (Betriebshandbuch); ein Rettungsbetrieb mit gespeicherten Mindestfunktionen kann auf einem älteren Stand seine Bereiche nicht mehr ändern.
+- Prüfungen: CI auf dem ausgelieferten Commit vollständig grün (18 Prüfungen).
+- Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
