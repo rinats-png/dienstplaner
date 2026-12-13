@@ -30,6 +30,10 @@ import { fileURLToPath } from "node:url";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const KERN = ["pruefungen/wp48-speicherkern.test.js"];
+const VC_AUSWAHL = ["pruefungen/varc-c1-auswahl.test.js"];
+const VC_KETTE = ["pruefungen/varc-c2-kette.test.js"];
+const VC_PARITAET = ["pruefungen/varc-c5-paritaet.test.js"];
+const VC_WAHL = "server/lib/teilweg-auswahl.mjs";
 const RUNDWEG = ["pruefungen/wp48-rundweg.test.js"];
 const TEILWEG = ["pruefungen/wp48-teilweg.test.js"];
 const ABSCHLUSS = ["pruefungen/wp48-7-abschluss-segmentweise.test.js"];
@@ -267,6 +271,35 @@ export const MUTANTEN = [
   { id: "KD24", was: "Startansicht bei jedem Neuzeichnen statt einmal je Anmeldung", datei: "src/app/persoenliche-wirkung.js",
     ersetzungen: [["    if (pid === null || pid === undefined || erledigtFuer.current === pid) return;",
       "    if (pid === null || pid === undefined) return;"], ["  }, [pid, setView]);", "  });"]], pruefungen: WIRKUNG },
+  /* --- Variante C (Plan §6 Nr. 4) --- */
+  { id: "VC1", was: "Nachbarmonat fehlt (Umfeld 0 Tage)", datei: VC_WAHL,
+    ersetzungen: [["export const RAND_TAGE = 65;", "export const RAND_TAGE = 0;"]], pruefungen: VC_KETTE },
+  { id: "VC2", was: "Strukturhorizont fehlt", datei: VC_WAHL,
+    ersetzungen: [["    for (const mon of monateZwischen(tagPlus(heute, -HORIZONT_VOR), tagPlus(heute, HORIZONT_NACH))) monate.add(mon);", "    monate.size;"]], pruefungen: VC_AUSWAHL },
+  { id: "VC3", was: "Horizont nur bei Strukturänderung (Abwesenheitsänderung ohne Horizont)", datei: VC_WAHL,
+    ersetzungen: [["if (Object.keys(kern).some((f) => !KERN_OHNE_FACHWIRKUNG.includes(f)))", "if (Object.keys(kern).some((f) => f !== \"abwesenheiten\" && !KERN_OHNE_FACHWIRKUNG.includes(f)))"]], pruefungen: VC_AUSWAHL },
+  { id: "VC4", was: "leer gewordene Scherbe nicht an den Segmentschreiber übergeben", datei: VC_WAHL,
+    ersetzungen: [["return { kern: z.kern, scherben: wahl.map(", "return { kern: z.kern, scherben: [...z.scherben.values()], alle: wahl.map("]], pruefungen: VC_KETTE },
+  { id: "VC5", was: "Startsaldo ohne Rückfall (Personenänderung auf der Auswahl)", datei: VC_WAHL,
+    ersetzungen: [["Object.keys(rumpf.kern).length)) return \"kern\";", "Object.keys(rumpf.kern).some((f) => f !== \"personen\"))) return \"kern\";"]], pruefungen: VC_KETTE },
+  { id: "VC6", was: "Grenzmonat fehlt", datei: VC_WAHL,
+    ersetzungen: [["new Set([...r.monate, ...grenze])", "new Set([...r.monate])"]], pruefungen: VC_AUSWAHL },
+  { id: "VC7", was: "Auswahl nur auf einer Seite (I4): virtueller Rumpf aus dem ganzen Bestand", datei: "server/funktionen/daten.mjs",
+    ersetzungen: [["const angeglichenT = personenAngleichen(jetzt.bestand);", "const angeglichenT = personenAngleichen((c ? await bestandLesenStreng(store, s.bestand) : jetzt).bestand);"]], pruefungen: VC_KETTE },
+  { id: "VC8", was: "Scherben des anderen Betriebs in der Auswahl (I2)", datei: VC_WAHL,
+    ersetzungen: [["return monate.map((mon) => `${m.id}::${mon}`);", "return kern.mandanten.flatMap((x) => monate.map((mon) => `${x.id}::${mon}`));"]], pruefungen: VC_AUSWAHL },
+  { id: "VC9", was: "F36 auf dem C-Weg ausgelassen (I6)", datei: "server/lib/bestand.mjs",
+    ersetzungen: [["const f = await plandatenFristSichern(scherbeLesen, raum, kernAlt, b);", "const f = { bestand: b, verworfen: 0 };"]], pruefungen: VC_PARITAET },
+  { id: "VC10", was: "Löschbuch und Nebenspuren auf dem C-Weg ausgelassen (I6)", datei: "server/lib/bestand.mjs",
+    ersetzungen: [["await nebenspurenNachSchreiben(store, raum, r, merk, {", "void ((..._a) => 0)(store, raum, r, merk, {"]], pruefungen: VC_PARITAET },
+  { id: "VC11", was: "Rückfall „abgleich\" ausgelassen (Konflikt nur mit den Monaten der Auswahl)", datei: "server/funktionen/daten.mjs",
+    ersetzungen: [["if (c && (a.fehlt || a.konflikt)) return { stufe1: \"abgleich\" };", ""]], pruefungen: VC_KETTE },
+  { id: "VC12", was: "Rückfall „anheftung\" ausgelassen", datei: VC_WAHL,
+    ersetzungen: [["if (anheftungAusserhalb(m, monate)) return nein(\"anheftung\");", ""]], pruefungen: VC_KETTE },
+  { id: "VC13", was: "Rückfall „schrumpfung\" ausgelassen (Sicherung aus der Teilmenge)", datei: "server/funktionen/daten.mjs",
+    ersetzungen: [["if (c) return { stufe1: \"schrumpfung\" };", ""]], pruefungen: VC_KETTE },
+  { id: "VC14", was: "Rückfall „kern\" ausgelassen", datei: VC_WAHL,
+    ersetzungen: [["Object.keys(rumpf.kern).length)) return \"kern\";", "false)) return \"kern\";"]], pruefungen: VC_KETTE },
 ];
 
 function argWert(name) {

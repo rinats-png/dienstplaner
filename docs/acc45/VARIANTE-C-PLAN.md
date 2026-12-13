@@ -221,6 +221,13 @@ mit Schalter: Form- und Bezugsfehler in früheren Monaten an die Leitung des eig
 Personenangaben, je Befundstand einmal. Nicht geprüft: Regelverstöße (Ruhezeit u. a.) und der Vergleich mit dem
 eingefrorenen Ist. Nachweis `pruefungen/varc-c4-hinweis.test.js`.
 
+**C6, Prüfteil (Zweig `lokal/vc-netz-1213`, 13.12.):** W177-NEU läuft mit Schalter an; W216, W218 (mit W228) laufen als
+Gegenprobe über `varc-c6-gegenprobe-*` unverändert gegen dieselben Basen. W216 ändert nur Kernfelder und prüft damit nur
+den Rückfall. Benannte Ausnahme: „jedes Schreiben verliert“ auf dem Teilweg ist unter C 503 `TEILWEG_ABLAGE` statt 409
+(1.3 Nr. 2). Durchsicht `zusammenfuehren`, Fachprüfung und Branchenmodule: ein Befund — Anheftungen außerhalb der Auswahl
+wären als verwaist aufgehoben worden; jetzt Rückfall `anheftung`. Sonst kein Lesen von Monatsdaten außerhalb der Auswahl
+gefunden, das eine Zellenänderung anders entscheidet. Mutanten VC1–VC14 in `werkzeug/wp48-mutanten.mjs`.
+
 C1–C6 bleiben hinter dem Schalter (Vorgabe aus). Ausgeliefert wird C wie jede Änderung nur mit Freigabe des Images;
 eingeschaltet wird erst nach Lastabnahme und gesonderter Freigabe (Betreiber 06.12., Freigaben).
 

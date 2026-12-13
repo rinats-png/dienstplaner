@@ -3,9 +3,9 @@
    Grundlage: docs/acc45/VARIANTE-C-ENTWURF.md §5 „Prüfnetz“; Rahmen W147 (pruefungen/w147-variante-c-rahmen.test.js).
    Läufer und Vergleiche: pruefungen/hilfen/w177-orakel.mjs. Kein Produktcode, kein Schalter.
 
-   An diesem Netz wird die spätere Umsetzung (AP 2–7) gemessen. Heute ist NEU der Teilweg Stufe 1
-   (CENTRIC_TEILSPEICHERUNG=true); AP 7 ergänzt in NEU den Schalter CENTRIC_TEILPUT_INKREMENTELL. Sonst ändert sich hier
-   nur, was als künftige Erwartung (it.todo) markiert ist — mit begründetem Nachtrag.
+   An diesem Netz wird die Umsetzung gemessen. NEU ist seit C6 Variante C (CENTRIC_TEILSPEICHERUNG und
+   CENTRIC_TEILPUT_INKREMENTELL). Sonst ändert sich hier nur, was als künftige Erwartung (it.todo) markiert ist — mit
+   begründetem Nachtrag.
 
    1. Orakel: Referenz ist der heutige VOLLWEG. Je Änderungsart (Plan, Abweichung, Stempel, Ist, Abschluss, Löschlauf)
       und je Rolle (Leitung, Planung, Beschäftigte, Leitung des zweiten Betriebs, Betriebsrat) laufen dieselben Schritte
@@ -54,10 +54,17 @@ vi.mock("node:crypto", async (orig) => {
   return { ...o, randomBytes, randomUUID, default: { ...o, randomBytes, randomUUID } };
 });
 
+/* Zähler am C-Weg: Das Netz soll nicht leer gegen Stufe 1 laufen (C6). */
+const cWeg = vi.hoisted(() => ({ geschrieben: 0 }));
+vi.mock("../server/lib/teilweg-auswahl.mjs", async (orig) => {
+  const o = await orig();
+  return { ...o, teilwegTeile: async (...a) => { const t = await o.teilwegTeile(...a); if (t) cWeg.geschrieben += 1; return t; } };
+});
+
 vi.setConfig({ testTimeout: 600_000, hookTimeout: 120_000 });
 
-/** Läufer. NEU ist der Platz für Variante C; AP 7 ergänzt hier CENTRIC_TEILPUT_INKREMENTELL. */
-const NEU = Object.freeze({ name: "NEU (bis AP 7 gleich Stufe 1)", umgebung: { CENTRIC_TEILSPEICHERUNG: "true" } });
+/** Läufer. NEU ist Variante C (C6): Teilweg mit CENTRIC_TEILPUT_INKREMENTELL; Referenz bleibt der Vollweg. */
+const NEU = Object.freeze({ name: "NEU (Variante C)", umgebung: { CENTRIC_TEILSPEICHERUNG: "true", CENTRIC_TEILPUT_INKREMENTELL: "true" } });
 /** Heute (Rückweg-Bezug): Teilweg Stufe 1, der künftige Schalter nicht gesetzt. */
 const HEUTE = Object.freeze({ name: "heute", umgebung: { CENTRIC_TEILSPEICHERUNG: "true", CENTRIC_TEILPUT_INKREMENTELL: undefined } });
 
@@ -579,6 +586,10 @@ describe("W177 Rückweg: Schalter nicht genau „true“ ⇒ byte-gleich zum heu
 
 
 describe("W177 Netz prüft sich selbst", () => {
+  it("NEU schreibt wirklich über Variante C", async () => {
+    await orakel(ARTEN.find((a) => a.art === "abweichung"));
+    expect(cWeg.geschrieben).toBeGreaterThan(0);
+  });
   it("Orakel erkennt einen anderen Ausgang und eine andere Ablage", async () => {
     const { voll, teil } = await orakel(ARTEN[1]);
     const x = schreibend(teil)[0];
