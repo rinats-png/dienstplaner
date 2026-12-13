@@ -6,6 +6,7 @@ import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
+import { erfassungAn, loeschungenVermerken, raumFreigabe } from "../lib/loeschbuch.mjs";
 import { heuteBerlin } from "../lib/zeiterfassung.mjs";
 import { importAn, planmusterAn } from "../lib/schalter.mjs";
 import { besitzAus, vorgangHolen } from "../lib/import/vorgaenge.mjs";
@@ -41,6 +42,8 @@ export default async function planhistorieBehandeln(req) {
     if (s.rolle === "betreiber" || !sitzungsRolleBekannt(s.rolle) || s.demo === true || s.nurSicherung === true || s.intelligence === true
       || s.platzhalter === true || (typeof s.person !== "string" && typeof s.person !== "number"))
       return verboten();
+    /* S-4: nach einer Wiederherstellung erst die dokumentierten Löschungen anwenden (nur mit CENTRIC_LOESCHBUCH). */
+    if (!(await raumFreigabe(store(), s.bestand)).frei) return fehler(503, "VORUEBERGEHEND", "Gerade nicht möglich. Bitte gleich noch einmal.");
     const gelesen = await bestandLesenStreng(store(), s.bestand);
     const bestand = gelesen && gelesen.bestand;
     const rolle = wirksameRolle(s, bestand);
@@ -71,12 +74,18 @@ export default async function planhistorieBehandeln(req) {
       const personId = typeof rumpf.personId === "string" && rumpf.personId ? rumpf.personId : null;
       if (id === null && personId === null) return fehler(400, "RUMPF_UNGUELTIG", "Bitte einen Eintrag oder eine Person angeben.");
       let entfernt = 0;
+      /** @type {Array<{art: string, raum: string, mandantId: string, eintragId: string, personId?: string}>} */
+      let buch = [];
       await planhistorieAendern(store(), s.bestand, m.id, (vorher) => {
         const neu = planhistorieOhne(vorher, { id, personId });
         entfernt = tageZahl(vorher) - tageZahl(neu);
+        /* Fürs Löschbuch: der ganze Eintrag bzw. die Person je betroffenem Eintrag (auch „in allen Einträgen“). */
+        buch = vorher.filter((e) => (id === null || e.id === id) && (personId === null || e.personen.some((p) => String(p.personId) === personId)))
+          .map((e) => ({ art: "planhistorie", raum: s.bestand, mandantId: String(m.id), eintragId: e.id, ...(personId === null ? {} : { personId }) }));
         return entfernt ? neu : null;
       });
       if (!entfernt) return fehler(404, "NICHT_GEFUNDEN", "Kein passender Eintrag.");
+      if (erfassungAn()) await loeschungenVermerken(store(), buch);
       await protokoll("planhistorie", kennungPerson(s), "geloescht", `${entfernt} Tage${personId === null ? "" : " einer Person"}`, wer);
       return antwort({ ok: true, entfernt });
     }

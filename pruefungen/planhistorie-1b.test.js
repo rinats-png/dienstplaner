@@ -68,7 +68,7 @@ const roh = async (raum) => JSON.stringify((await B.bestandLesen(laden(), raum))
 beforeAll(async () => {
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-planhistorie-"));
   Object.assign(process.env, { CENTRIC_IMPORT_AKTIV: "true", CENTRIC_IMPORT_PLANMUSTER: "true", CENTRIC_DATEN: wurzel,
-    CENTRIC_ABLAGE: "dateien", CENTRIC_PFEFFER: "pfeffer-nur-zum-pruefen-0123456789" });
+    CENTRIC_ABLAGE: "dateien", CENTRIC_ZUSTAND: `${wurzel}-zustand`, CENTRIC_PFEFFER: "pfeffer-nur-zum-pruefen-0123456789" });
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(`${HEUTE}T10:00:00Z`));
   const { getStore } = await import("../server/lib/ablage.mjs");
@@ -84,7 +84,7 @@ beforeAll(async () => {
 afterAll(async () => {
   vi.useRealTimers();
   delete process.env.CENTRIC_IMPORT_AKTIV; delete process.env.CENTRIC_IMPORT_PLANMUSTER;
-  if (wurzel) await rm(wurzel, { recursive: true, force: true });
+  if (wurzel) for (const d of [wurzel, `${wurzel}-zustand`]) await rm(d, { recursive: true, force: true });
 });
 afterEach(() => { frei.an = true; V._zuruecksetzen(); });
 
@@ -163,6 +163,38 @@ describe("1B: historische Dienstpläne", () => {
     const { getStore } = await import("../server/lib/ablage.mjs");
     await raumLoeschen(laden(), getStore({ name: "centric-sitzungen", consistency: "strong" }), raum);
     expect(await laden().get(H.planhistorieSchluessel(raum, "m1"), { type: "json" })).toBeNull();
+  });
+
+  it("Löschbuch: von Hand Gelöschtes kommt mit einer zurückgespielten Serversicherung nicht wieder", async () => {
+    const L = await import("../server/lib/loeschbuch.mjs");
+    const { raum, t } = await neuerRaum();
+    L.loeschbuchErfassungSetzen(true);
+    try {
+      const { id } = await speichern(t.LT);
+      const zweiter = (await api(t.LT, { aktion: "speichern", vorgang: await vorgang(t.LT), von: "2025-03-01", bis: "2025-03-01" })).id;
+      const dritter = (await api(t.LT, { aktion: "speichern", vorgang: await vorgang(t.LT), von: "2025-03-01", bis: "2025-03-02" })).id;
+      const schluessel = H.planhistorieSchluessel(raum, "m1");
+      const sicherung = await laden().get(schluessel, { type: "json" });
+      const standAlt = await laden().get(L.LOESCHBUCH_STAND(raum), { type: "json" });
+      expect((await api(t.LT, { aktion: "loeschen", id: zweiter })).status).toBe(200);
+      expect((await api(t.LT, { aktion: "loeschen", personId: "a1" })).status).toBe(200);
+      const soll = (await api(t.LT)).eintraege;
+      expect(soll.map((e) => e.id)).toEqual([id, dritter]);
+      /* Serversicherung zurück: Ablage samt Stand des Löschbuchs von vorher; das Buch liegt außerhalb und bleibt. */
+      await laden().setJSON(schluessel, sicherung);
+      if (standAlt) await laden().setJSON(L.LOESCHBUCH_STAND(raum), standAlt); else await laden().delete(L.LOESCHBUCH_STAND(raum));
+      const KB = await import("../server/lib/kontowiderrufbuch.mjs");
+      const WB = await import("../server/lib/widerrufbuch.mjs");
+      await KB.kontobuchGeprueft(laden()); await WB.buchGeprueft(laden());
+      process.env.CENTRIC_LOESCHBUCH = "true";
+      expect((await L.raumFreigabe(laden(), raum)).frei).toBe(true);
+      expect(await H.planhistorieLesen(laden(), raum, "m1")).toEqual(soll.map((e) => expect.objectContaining({ id: e.id, personen: e.personen })));
+      /* Ein neuer Import nach der Löschung bleibt (neue Kennung), auch beim erneuten Zurückspielen. */
+      const b = await L.loeschbuchGeprueft(laden());
+      const neu = { ...sicherung.eintraege[0], id: "neu" };
+      expect(L.planhistorieBereinigen(b, raum, "m1", [neu]).entfernt).toBe(0);
+      expect(JSON.stringify(b)).not.toContain(raum);
+    } finally { delete process.env.CENTRIC_LOESCHBUCH; L.loeschbuchErfassungSetzen(undefined); L.loeschbuchVergessen(); }
   });
 
   it("Ansicht: Tage lesbar, keine Eingabefelder, Prüftermin gekennzeichnet", () => {
