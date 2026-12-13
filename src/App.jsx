@@ -1882,16 +1882,16 @@ function AppInnen() {
   const konfliktBlock = konflikt ? (
     <Konfliktfenster lage={konflikt} melde={melde}
       onSchliessen={() => { setKonflikt(false); if (SP.konfliktLage() || SP.konfliktOhneAbsage()) setNichtGespeichert(SP.ausstehend()); }}
-      onUebernehmen={() => {
-        /* Denselben Stand noch einmal schicken. Erst mit dieser Entscheidung
-           übernimmt speicher.js den ETag aus der Absage (vorher Sendesperre),
-           der zweite Versuch läuft also gegen den aktuellen Stand und geht durch. */
+      onUebernehmen={(angleichen) => {
+        /* Den eigenen Stand noch einmal schicken, ohne das, was der Server nie annimmt (app/uebernahme.js). Erst mit
+           dieser Entscheidung übernimmt speicher.js den ETag aus der Absage (vorher Sendesperre). Erfolg meldet erst
+           onGespeichert. */
         SP.konfliktLoesen("meins");
         setNichtGespeichert((l) => (l && l.art === "konfliktOffen" ? null : l));
-        SP.schreib(ref.current, { durch: "Übernahme nach Konflikt", sofort: true,
-          onFehler: (l) => setNichtGespeichert(l) });
+        const n = { ...angleichen(ref.current), stand: (ref.current.stand || 0) + 1 }; zuletztGeschrieben.current = abbildVon(n); setDb(n);
+        SP.schreib(n, { durch: "Übernahme nach Konflikt", sofort: true, onFehler: (l) => setNichtGespeichert(l),
+          onGespeichert: () => melde("Dein Stand wurde übernommen.") });
         setKonflikt(false);
-        melde("Dein Stand wurde übernommen.");
       }} />) : null;
 
   /* ANW-T03-1: dieselbe Leiste oben in jedem offenen Blatt (ui/leisten.jsx BlattHinweis) — sonst lag sie hinter dem Blatt. */
