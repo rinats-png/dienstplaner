@@ -4,6 +4,7 @@ import { describe, it, expect } from "vitest";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MAnliegen } from "../src/ansichten/mobil.jsx";
+import { Tauschboerse } from "../src/ansichten/tauschboerse.jsx";
 import { wartendeVergaben } from "../src/lib/offene-schichten.js";
 import { heute } from "../src/lib/datum.js";
 import { addDays } from "../src/regelwerk.js";
@@ -24,6 +25,14 @@ describe("Tauschbörse am Telefon", () => {
     const html = zeige(betrieb({ [`p1|${TAG}`]: "F", [`p2|${TAG}`]: "S" }, arten));
     expect(html).toContain("sucht Tausch · 06:00–14:00");
     expect(html).toContain("Du hast an diesem Tag bereits Spaet (14:00–22:00) — bei einer Meldung würden die Dienste getauscht.");
+  });
+  it("derselbe Dienst: keine Meldung anbieten, es gibt nichts zu tauschen (Telefon und Rechner)", () => {
+    const m = betrieb({ [`p1|${TAG}`]: "F", [`p2|${TAG}`]: "F" }, arten);
+    const rechner = renderToStaticMarkup(h(Tauschboerse, { sitz: { mandant: m, person: m.personen[1], rolle: "mitarbeiter" }, akt: {} }));
+    for (const html of [zeige(m), rechner]) {
+      expect(html).toContain("es gibt nichts zu tauschen");
+      expect(html).not.toContain("Ich übernehme");
+    }
   });
   it("ohne eigenen Dienst kein Tauschhinweis", () => {
     expect(zeige(betrieb({ [`p1|${TAG}`]: "F" }, arten))).not.toContain("würden die Dienste getauscht");

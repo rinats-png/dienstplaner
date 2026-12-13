@@ -544,6 +544,8 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
           const da = t && map[t.dienstId];
           const gemeldet = (a.interessenten || []).includes(ich.id);
           const meinDienst = map[personTag(m, ich, a.von).dienstId];
+          /* Derselbe Dienst: es gäbe nichts zu tauschen (lib/veraltet.js) — dann keine Meldung anbieten. */
+          const gleich = !!da && meinDienst === da;
           return (
             <MKarte key={a.id}>
               <div style={{ display: "flex", gap: 13, alignItems: "center" }}>
@@ -557,11 +559,11 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
               {a.text && <div style={{ fontSize: 13, color: C.dimmer, marginTop: 9 }}>„{a.text}"</div>}
               {meinDienst && <div className="hinweisfeld warn" style={{ marginTop: 9 }}>
                 <Icon n="warnung" size={15} />
-                <span>Du hast an diesem Tag bereits {meinDienst.name} ({zeitText(meinDienst)}) — bei einer Meldung würden die Dienste getauscht.</span>
+                <span>Du hast an diesem Tag bereits {meinDienst.name} ({zeitText(meinDienst)}) — {gleich ? "denselben Dienst, es gibt nichts zu tauschen." : "bei einer Meldung würden die Dienste getauscht."}</span>
               </div>}
-              <Btn kind={gemeldet ? "quiet" : "primary"} style={{ width: "100%", height: 46, marginTop: 13, borderRadius: "var(--v4-r-gross)" }}
+              {(gemeldet || !gleich) && <Btn kind={gemeldet ? "quiet" : "primary"} style={{ width: "100%", height: 46, marginTop: 13, borderRadius: "var(--v4-r-gross)" }}
                 onClick={() => gemeldet ? akt.tauschAbmelden(a.id) : akt.tauschMelden(a.id)}>
-                {gemeldet ? "Meldung zurücknehmen" : "Ich übernehme"}</Btn>
+                {gemeldet ? "Meldung zurücknehmen" : "Ich übernehme"}</Btn>}
             </MKarte>);
         })}
       </>)}
