@@ -371,14 +371,15 @@ selbst aufrufen, wird nicht verfolgt; dafür steht die Klasse der aufrufenden Fu
   `aenderungAusserhalbFenster`, `anonymeKennungen`, `beruehrteVersionenSchritte`, `direkteAenderungGesperrt`,
   `erfassungPauseFehlerSchritte`, `erfassungZweiterAbschnittFehler`, `kalendertagFehlerSchritte`, `nachtraegeKuerzen`, `nachtragFormFehler`,
   `nachtragVermerken`, `nachtragsfeldSetzen`, `planNachtragPruefen`, `selbstErfassungWiderspruchSchritte`,
-  `sichtBetrieb`, `antragTagFehltSchritte`, `stempelSichernSchritte`, `stempelWiderspruchSchritte`, `teileAnwenden`, `teileVersionenSchritte`.
+  `sichtBetrieb`, `antragTagFehltSchritte`, `veraltet`, `veraltetIn`, `stempelSichernSchritte`, `stempelWiderspruchSchritte`, `teileAnwenden`, `teileVersionenSchritte`.
 - **U, Umfeld der Fachprüfung** (Auswahl enthält ± 7 Tage bzw. Strukturhorizont): `fachpruefungOffen`,
   `fachpruefungUebermittlungAsync`, `sammelAnzahlSetzen`, `schutzEntferntAnzahl`, `schutzKonfliktMitteilungen`,
   `strukturAenderung`, `strukturBremse`.
 - **G, heute ganzer Bestand mit Wirkung** (Regel in C): `bestandFuerAntwort` und `personenAngleichen` (auf Kern und
   Auswahl; Sicht der Antwort nur berührte Segmente wie heute), `pruefeGestaltSchritte` (F22 1b, C4), `schrumpfung`
   (Auswahl, sonst Stufe 1), `speicherwegAnonym` (nicht leer: Stufe 1), `uebergabenAngleichen` (Kernliste),
-  `zusammenfuehren` (Rechte auf Kern und Auswahl, I10).
+  `zusammenfuehren` (Rechte auf Kern und Auswahl, I10), `konfliktAntwort` (die Antwort trägt den ganzen Bestand; auf der
+  Auswahl daher Rückfall auf Stufe 1, nie ein Teilbestand in der Antwort).
 - **L, nur Löschweg** (bleibt Stufe 1): `loeschlaufVorbereiten`, `nachweiseFaellig`, `ohneWirkung`, `standortLoeschen`, `stichtage`.
 - **Helfer aus `daten.mjs`** (direkt aufgerufen, Inhalt nicht verfolgt): `antwort` und `groesseMerken` (R; zählt Personen
   des Kerns), `sicherungenAusduennen` (A, nur Stufe 1), `gestaltVorab` (K; Betriebskennungen und Personenform des Rumpfs)
