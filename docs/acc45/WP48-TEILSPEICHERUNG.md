@@ -1546,3 +1546,52 @@ Schalter immer an, Monatspfad ohne Rollenbedingung, kein Zuschnitt, Fehlerprüfu
 - **Lesezeit:** Der Server liest weiter Kern und alle Scherben (die Versionen laufen über die Sicht der Rolle). Das Fenster verkleinert die Antwort und die Verarbeitung im
   Browser, nicht die Lesezeit des Servers; Ziel 4.4 (Lesen nur berührter Scherben, Variante C) bleibt eigener Umfang.
 - **48.9:** Staging-/produktionsnahe Messmatrix und Abnahme 4.4 Nr. 3–5 laufen nicht auf dieser Maschine; Einschalten aller WP-48-Schalter ist eine gesonderte Betreiberfreigabe.
+
+### 7.14 WP-48.8 Oberfläche (Branch `lokal/lesefenster-1213`, Basis `3b25cfe7`)
+
+Stand 2026-12-13. Betreiberentscheidung 13.12.: Das Lesefenster gehört zum vereinbarten Produktumfang (P1-7 (d) „später“ ist überholt).
+Schalter unverändert `CENTRIC_BESTAND_FENSTER`, Vorgabe **aus**; nichts eingeschaltet.
+
+**Gewählter Weg für die Verbraucher aus 2.5: vollständig nachladen, bevor gerechnet wird.** Stundenkonto, Prognose, Kontoverlauf,
+Ausgleichszeitraum, Nachtjahr, Urlaubskonto, DATEV/CSV, Lohnausgabe und Datenauskunft rechnen in der Oberfläche über die ganze Historie
+und sind über mehr als 40 Dateien verteilt. Statt jeden Verbraucher einzeln zu sperren oder serverseitig neu zu rechnen, bekommt die
+Anwendung nie einen Ausschnitt: `src/app/lesefenster.js` (`vollUeberFenster`) lädt das Arbeitsfenster (Vormonat bis zwei Monate voraus) und
+danach den Rest in wenigen Bereichsabrufen (je höchstens 120 Monate, getrennt vor und nach dem Fenster) und setzt daraus die volle Sicht
+zusammen. `src/speicher.js` `lies()` gibt nur diese an die Anwendung; bis dahin zeigt das Ladegerüst den Fortschritt
+(`src/app/lesefenster-stand.jsx`, „Ältere Monate werden geladen (Teil n von m)“, bei der Lesebremse „kurze Pause (s)“).
+
+- **Server (nur mit Schalter):** `fenster.monate` (alle Monate der vollen Sicht, `monateDerSicht` in `server/lib/lesefenster.mjs`) und
+  `fensterAngebot: true` in jeder Antwort mit `teile`. Aus: keine neue Angabe, Antworten byte-gleich (bestehende Prüfung).
+- **Gleichwertigkeit:** Alle Teile müssen denselben Stand (ETag ohne `-fenster`) und dieselbe Epoche tragen und dieselben Betriebe in
+  derselben Reihenfolge; alle in `fenster.monate` genannten Monate müssen abgedeckt sein. Dann ist die Zusammensetzung die volle Sicht
+  dieses Stands, Byte für Byte (Schlüssel ohne Monat zuerst, dann Monat für Monat wie `zusammensetzen`). Erst dann gilt der ETag des
+  Stands ohne Endung: Ein Voll-PUT darauf ist derselbe wie nach einem vollen GET. Ein Ausschnitt verlässt das Modul nie, also gibt es
+  keine ungeladenen Zeiträume, die ein Speichern ändern oder löschen könnte.
+- **Rückfall auf den vollen GET** (= Verhalten ohne Schalter): Stand ändert sich zweimal während des Nachladens, unbekannte oder ungültige
+  Monate (z. B. `2026-13`), andere Epoche, fremde Betriebe, Fehlerstatus, 422, Antwort aus dem Speicher des Dienstarbeiters, Lesebremse mit
+  mehr als 30 s Wartezeit. Bei kürzerer Wartezeit (429 `wartet`) wird gewartet und angezeigt.
+- **Schalter aus unverändert:** Die Oberfläche fragt das Fenster nur an, wenn eine frische Antwort `fensterAngebot` meldete (Kennzeichen
+  `centric.lesefenster` im localStorage, kein Inhalt). Ohne Kennzeichen: genau ein `GET /api/bestand` ohne Parameter und kein Zugriff auf
+  das Kennzeichen. Ein veraltetes Kennzeichen bei ausgeschaltetem Server ergibt die volle Antwort (Parameter wirkungslos) und wird gelöscht.
+- **Dienstarbeiter (`public/sw.js`):** Fensterabrufe (`von`/`bis`) werden nie als Offline-Stand abgelegt; offline antwortet er wie bisher
+  mit dem zuletzt abgelegten vollen Bestand (gekennzeichnet).
+- **Prüfungen:** `pruefungen/wp48-8-lesefenster-oberflaeche.test.js` (in `pruefung:wp48-teilweg`): reine Logik (Monatsfelder und
+  `monatVon` gleich dem Server, Restbereiche, ETag); je Rolle und Betrieb (Leitung, Planung, Kunde, Schichtverantwortung, Beschäftigte,
+  Demo, zweiter Betrieb; Betriebsrat und Betreiber ohne Teilweg) zusammengesetzte Sicht = volle Sicht Byte für Byte, ETag und übrige Felder
+  gleich; jede Rechnung und Ausgabe der Liste oben auf der zusammengesetzten Sicht = auf der vollen, auf dem bloßen Fenster nachweislich
+  anders (feste Uhr); Stand ändert sich beim Nachladen (neuer Anlauf bzw. Rückfall); Lesebremse; unpassende Teile; Voll-PUT aus der
+  zusammengesetzten Sicht = Voll-PUT aus der vollen Sicht, kein Monat außerhalb des Fensters geändert oder gelöscht; `lies()` mit Schalter
+  aus (ein Abruf ohne Parameter), mit veraltetem Kennzeichen und mit Schalter an. Pins: `pruefungen/lesefenster-1213-nachtrag.mjs`
+  (+2 Zeilen App.jsx), `wp48-8-lesefenster.test.js` um `fenster.monate` und `fensterAngebot` nachgeführt.
+
+**Ehrlich offen:**
+- **Kein Gewinn an Serverlast, eher mehr:** Der Server liest für jeden Teilabruf den ganzen Bestand (7.13), Fenster plus Rest sind 2–4 Lesungen
+  statt einer, und jede zählt in den Lesebremsen (`bestandlesen`, `lesen-raum`, `lesen-raum-anteil`); das gilt auch für das Nachladen nach
+  Stempelquittungen und Serverwegen. Gewonnen sind kleinere Einzelantworten und ein sichtbarer Fortschritt. Ein echter Gewinn braucht
+  Variante C (nur berührte Scherben lesen) oder serverseitig gerechnete Konten (Übertrag je Person und Monat) — beides eigener Umfang.
+- **Keine Bedienung vor dem vollständigen Laden:** Die Anwendung erscheint erst mit der ganzen Historie. Früher bedienbar wäre sie nur, wenn
+  jeder Verbraucher aus 2.5 einzeln einen Ladezustand bekäme oder serverseitig rechnete.
+- **Offline-Stand:** Mit Schalter an wird der Offline-Stand nur noch über volle Abrufe erneuert (erster Start, Neulesen des Teilwegs,
+  Vergleichslesen); er kann älter sein (mit Zeitpunkt gekennzeichnet).
+- `GET /api/bestand/monat/…` nutzt die Oberfläche nicht (ein Abruf je Monat wäre je eine volle Lesung).
+- Messung, Browser-Abnahme mit Schalter an (isoliert) und Einschalten: gesondert.
