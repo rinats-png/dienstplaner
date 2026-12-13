@@ -101,7 +101,9 @@ async function ausgabe(name, token, inhalt, hr) {
 await ausgabe("Leitung", tL, "leitung", false);
 const sk = await rufe(tL, "sicherungsschluessel", "POST", { tage: 30 });
 pruef("Leitung legt einen Sicherungsschlüssel an", sk.status === 200 && !!sk.schluessel, `Status ${sk.status}`);
-await ausgabe("Sicherungsschlüssel", sk.schluessel, "sicherung", true);
+/* Ohne Angabe von Umfang und Zweck enthält der Schlüssel keine Personaldaten (Nr. 46). Der Umfang mit Personaldaten braucht
+   eine frische Zweitfaktor-Bestätigung und ist in sicherungsschluessel-umfang.test.js geprüft. */
+await ausgabe("Sicherungsschlüssel", sk.schluessel, "leitung", false);
 pruef("Gespeicherter Bestand unverändert (Betreiber und Leitung lesen nach)", JSON.stringify((await rufe(tB, "bestand")).bestand) === vorher
   && JSON.stringify((await rufe(tL, "bestand")).bestand) === vorherL);
 const b = (await rufe(tA1, "bestand")).bestand;
