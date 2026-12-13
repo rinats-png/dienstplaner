@@ -45,6 +45,7 @@ import { fassungenImZeitraum } from "./schichtmodell-kern.mjs";
 import { schichtmodellPflegeAn, schichtmodellWirkungAn } from "./schalter.mjs";
 /* Eingefrorenes Ist mit aufgelöster Dienstart (Schema 2 verweist auf das Verzeichnis des Monats, WP-16 Nachtrag). */
 import { eingefrorenFuerPerson } from "./isteinfrieren.mjs";
+import { planhistorieFuerPerson } from "./planhistorie.mjs";
 import { NACHTRAG_FELD, nachtraegeFuerAuskunft, NACHTRAG_AUSKUNFT_HINWEIS } from "./plan-nachtrag-daten.mjs";
 
 export const AUSKUNFT_FORMAT = "centric-auskunft";
@@ -248,13 +249,13 @@ export function auskunftQuelleLeitung(sichtM, rohM, sitzung, an = undefined) {
  * @param {object} person  der Personendatensatz aus m
  * @param {{ raum: string, erstellt: string, umfang: "selbst"|"leitung", protokoll?: object[],
  *   push?: boolean, kalender?: boolean, mailBestaetigtAm?: string|null, konto?: object|null, eigeneSicht?: object|null, zustellprotokoll?: object[]|null,
- *   berichtigungen?: object[]|null, aenderungsstand?: object|null, einsatzNachweise?: any[] }} o
+ *   berichtigungen?: object[]|null, aenderungsstand?: object|null, einsatzNachweise?: any[], planhistorie?: any[] }} o
  *   `eigeneSicht`: derselbe Betrieb in der Sicht einer Beschäftigten (bestandFuerRolle) —
  *   aus ihr kommen die Sammlungen mit eigenen Einträgen, ohne Daten Dritter.
  */
 export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [], push = false, kalender = false, mailBestaetigtAm = null,
   konto = null, eigeneSicht = null, zustellprotokoll = null, berichtigungen = null, aenderungsstand = null,
-  einsatzNachweise = [] }) {
+  einsatzNachweise = [], planhistorie = [] }) {
   const pid = person.id;
   const selbst = umfang === "selbst";
   const abweichungen = Object.entries(m.abweichungen || {}).filter(([k]) => eigenerSchluessel(pid)(k))
@@ -323,6 +324,7 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
       /* A5: ohne die antragstellende Person (Dritte außerhalb eines eigenen Antrags). */
       antraege.push({ id: a.id, typ: a.typ, von: a.von, bis: a.bis, status: a.status, partnerId: a.partnerId, fremderAntrag: true });
   }
+  const historie = planhistorieFuerPerson(planhistorie, pid);
   const f = fristen(m);
   const sammlungen = {};
   if (selbst && eigeneSicht) {
@@ -368,6 +370,8 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
     stempel: stempelOhneDritte(nachTag(m.einstempeln, pid), pid),
     ...(mitZeitfeldern(nachTag(m.einstempeln, pid)) ? { stempelZeitfelder: STEMPEL_ZEITFELDER_LEGENDE } : {}),
     istZeiten: nachTag(m.erfassung, pid),
+    ...(historie.length ? { historischeDienstplaene: historie, historischeDienstplaeneHinweis: "Importierte frühere Dienstpläne, "
+      + "getrennt und nur zur Ansicht gespeichert. Aufbewahrung vorläufig 24 Monate ab dem letzten Plantag (Prüftermin, keine automatische Löschung)." } : {}),
     ...(nachweise.length ? { einsatzNachweise: nachweise, einsatzNachweiseHinweis: NACHWEIS_AUSKUNFT_HINWEIS } : {}),
     /* Monatsabschluss (WP-16): das eingefrorene Ist abgeschlossener Monate (Review H1) und die nach dem
        Abschluss abgewiesenen eigenen Stempel samt Zähler (Review M2). */

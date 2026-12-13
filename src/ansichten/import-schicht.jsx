@@ -10,11 +10,12 @@
    (so liefert sie der Server). Ohne Inline-Stile und ohne Farbliterale (V4: nur Bausteine und Klassen).
    Barrierefrei: Zustände als Text, Fehler als role=alert, Ergebnis als role=status, jede Wahl mit Namen.
    ========================================================================== */
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Card, CardHead, Btn, Sel, Inp, Field, Pill, Kpi, KpiRow } from "../ui/bausteine.jsx";
 import { Sheet } from "../ui/leisten.jsx";
 import { IMPORT_ACCEPT, ImportFuss } from "./import-datei.jsx";
 import { auswertungAn } from "../lib/auswertung-schalter.js";
+import { planhistorie } from "../speicher.js";
 import { erzeugePlanhistorieAblauf, modelltabelle, PLAN_FELD_TEXT } from "../lib/import-planhistorie-ablauf.js";
 import { erzeugeSchichtAblauf, SCHICHT_AKTION_TEXT, konfliktText, befundeText, zeitraumFehler } from "../lib/import-schicht-ablauf.js";
 
@@ -159,7 +160,9 @@ function HistorieWahl({ z, a }) {
   return (
     <section aria-label="Datei wählen">
       <p>Excel- oder CSV/TSV-Datei mit den Spalten Personalnummer, Datum und Dienst (eine Zeile je Person und Tag; „-“ für frei).
-        Ausgewertet werden nur vergangene Tage. Nichts wird gespeichert und kein vorhandener Plan verändert.</p>
+        Ausgewertet werden nur vergangene Tage. {auswertungAn("planhistorieArchiv")
+          ? "Gespeichert wird nur, wenn du es ausdrücklich wählst; kein vorhandener Plan wird verändert."
+          : "Nichts wird gespeichert und kein vorhandener Plan verändert."}</p>
       <Field label="Datei mit alten Dienstplänen">
         <input type="file" accept={IMPORT_ACCEPT} disabled={z.laeuft}
           onChange={(e) => { const d = e.target.files && e.target.files[0]; if (d) a.hochladen(d); }} />
@@ -238,6 +241,68 @@ export function ImportPlanhistorieAnsicht({ z, a, personen, onModelle }) {
   </>);
 }
 
+/* ---------------- 1B: gespeicherte historische Dienstpläne, nur lesend (Speichern und Löschen über /api/planhistorie) ---------------- */
+const datum = (iso) => String(iso || "").slice(0, 10).split("-").reverse().join(".");
+export const dienstText = (k) => (k === "-" ? "frei" : k === "?" ? "nicht übernommen" : k);
+
+/** Löschen erst nach der zweiten Bestätigung. */
+function Loeschen({ text, onJa, disabled }) {
+  const [sicher, setSicher] = useState(false);
+  if (!sicher) return <Btn kind="quiet" disabled={disabled} onClick={() => setSicher(true)}>{text}</Btn>;
+  return (<>
+    <Btn disabled={disabled} onClick={() => { setSicher(false); onJa(); }}>Endgültig löschen</Btn>{" "}
+    <Btn kind="quiet" onClick={() => setSicher(false)}>Abbrechen</Btn>
+  </>);
+}
+
+/** Reine Anzeige (auch ohne React-Zustand renderbar). */
+export function PlanhistorieListe({ eintraege, personen, onLoeschen, laeuft }) {
+  const namen = new Map((personen || []).map((p) => [String(p.id), [p.vorname, p.nachname].filter(Boolean).join(" ") || p.name]));
+  if (!eintraege.length) return <p>Noch keine historischen Pläne gespeichert.</p>;
+  return (<ul>{eintraege.map((e) => (
+    <li key={e.id}>
+      <strong>{datum(e.von)} bis {datum(e.bis)}</strong>, importiert am {datum(e.angelegtAm)}. Aufbewahrung prüfen ab {datum(e.pruefTermin)}
+      {e.pruefFaellig ? " (Prüftermin erreicht)" : ""}.{" "}
+      {onLoeschen && <Loeschen text="Eintrag löschen" disabled={laeuft} onJa={() => onLoeschen({ id: e.id })} />}
+      <ul>{e.personen.map((p) => (
+        <li key={p.personId}>
+          <details>
+            <summary>{namen.get(p.personId) || "Person ohne Namen im Bestand"} ({p.tage.length} Tage)</summary>
+            <ul>{p.tage.map(([d, k]) => <li key={d}>{datum(d)}: {dienstText(k)}</li>)}</ul>
+            {onLoeschen && <Loeschen text="Tage dieser Person löschen" disabled={laeuft} onJa={() => onLoeschen({ id: e.id, personId: p.personId })} />}
+          </details>
+        </li>))}</ul>
+    </li>))}</ul>);
+}
+
+export function PlanhistorieArchiv({ personen, auftrag, dienst = planhistorie }) {
+  const [eintraege, setEintraege] = useState(null);
+  const [laeuft, setLaeuft] = useState(false);
+  const [meldung, setMeldung] = useState(null);
+  const laden = useCallback(async () => {
+    try { setEintraege((await dienst()).eintraege || []); } catch (e) { setMeldung({ fehler: true, text: e.message }); }
+  }, [dienst]);
+  useEffect(() => { laden(); }, [laden]);
+  const senden = async (rumpf, erfolg) => {
+    setLaeuft(true); setMeldung(null);
+    try { const d = await dienst(rumpf); setMeldung({ text: erfolg(d) }); await laden(); }
+    catch (e) { setMeldung({ fehler: true, text: e.message }); }
+    finally { setLaeuft(false); }
+  };
+  return (
+    <Card role="region" aria-label="Gespeicherte historische Pläne">
+      <CardHead>Gespeicherte historische Pläne</CardHead>
+      <p>Nur zur Ansicht. Sie ändern keine Soll- oder Ist-Zeiten, Konten, Urlaubsstände oder Abschlüsse. Die Aufbewahrung von
+        24 Monaten ist vorläufig; es wird nichts automatisch gelöscht.</p>
+      {meldung && <p role={meldung.fehler ? "alert" : "status"}>{meldung.text}</p>}
+      {auftrag && <p><Btn disabled={laeuft} onClick={() => senden({ aktion: "speichern", ...auftrag },
+        (d) => `Gespeichert: ${d.zaehler.tage} Tage von ${d.zaehler.personen} Personen. Nicht gespeichert, weil nicht eindeutig zugeordnet: ${d.zaehler.ohneZuordnung}.`)}>
+        {datum(auftrag.von)} bis {datum(auftrag.bis)} getrennt speichern</Btn></p>}
+      {eintraege && <PlanhistorieListe eintraege={eintraege} personen={personen} laeuft={laeuft}
+        onLoeschen={(was) => senden({ aktion: "loeschen", ...was }, (d) => `Gelöscht: ${d.entfernt} Tage.`)} />}
+    </Card>);
+}
+
 /** Blatt mit Ablauf. `onClose` führt zurück zum Schichtmodell-Import. */
 export function ImportPlanhistorie({ schnittstelle, personen, onClose, onModelle }) {
   const a = useMemo(() => erzeugePlanhistorieAblauf(schnittstelle), [schnittstelle]);
@@ -248,6 +313,8 @@ export function ImportPlanhistorie({ schnittstelle, personen, onClose, onModelle
     <Sheet open onClose={zurueck} titel="Alte Dienstpläne auswerten" width={900}>
       <ImportPlanhistorieAnsicht z={z} a={a} personen={personen}
         onModelle={onModelle && ((datei) => { a.verwerfen(); onModelle(datei); })} />
+      {auswertungAn("planhistorieArchiv") && <PlanhistorieArchiv personen={personen}
+        auftrag={z.zeitraum && !z.laeuft ? { vorgang: z.vorgang, ...z.zeitraum } : null} />}
       <p><Btn kind="quiet" onClick={zurueck}>Zurück</Btn></p>
     </Sheet>);
 }

@@ -234,3 +234,45 @@ export function planhistorieAnalysieren({ zeilen, zuordnung, mandant, heute = nu
     unbekannteDienste: unbekannt.size,
   } };
 }
+
+/**
+ * 1B (Betreiber 13.12.): die Tage eines gewählten Zeitraums für die getrennte, schreibgeschützte Ablage (lib/planhistorie.mjs).
+ * Dieselben Regeln wie die Analyse, aber datensparsam: nur Personen, die über die Personalnummer eindeutig dem Betrieb
+ * zugeordnet und nicht anonymisiert sind (alles andere wäre weder auskunfts- noch löschfähig), nur vergangene Tage, als
+ * Dienst nur ein Kürzel des Betriebs, „-“ (frei) oder „?“ — nie der Zelltext (er kann Abwesenheitsgründe tragen).
+ * @param {{ zeilen: any[][], zuordnung?: any, mandant: any, heute: string, von: string, bis: string }} e
+ */
+export function planhistorieTage({ zeilen, zuordnung, mandant, heute, von, bis }) {
+  const t = tabelle(zeilen, zuordnung, PLAN_FELDER, MUSTER, PLAN_PFLICHT);
+  if (!t.ok) return t;
+  if (t.fehlendePflicht.length) return { ok: false, code: "PFLICHTSPALTE_FEHLT", nachricht: "Nicht alle Pflichtspalten sind zugeordnet." };
+  if (t.daten.length > MUSTER_GRENZEN.zeilenMax) return { ok: false, code: "ZU_VIELE_ZEILEN", nachricht: "Die Tabelle hat zu viele Zeilen." };
+  const finde = kuerzelIndex(mandant && mandant.dienstarten);
+  const nachNummer = new Map();
+  for (const p of (mandant && Array.isArray(mandant.personen) ? mandant.personen : [])) {
+    const nr = p && typeof p === "object" ? vergleich(p.personalnummer) : "";
+    if (nr) nachNummer.set(nr, nachNummer.has(nr) ? null : p);   // null: mehrdeutig
+  }
+  const jePerson = new Map();
+  const dienste = new Map();
+  const ohnePerson = new Set();
+  for (const zeile of t.daten) {
+    const pnr = vergleich(zellText(t.hol("personalnummer", zeile)));
+    const d = datumAusZelle(t.hol("datum", zeile));
+    const dienst = zellText(t.hol("dienst", zeile));
+    if (!pnr || d.leer || d.ungueltig || !dienst) continue;
+    if (d.wert >= heute || d.wert < von || d.wert > bis) continue;
+    const p = nachNummer.get(pnr);
+    if (!p || p.anonym === true) { ohnePerson.add(pnr); continue; }
+    let kurz = dienst === FREI ? FREI : "?";
+    const f = dienst === FREI ? null : finde(dienst);
+    if (f && f.da) { kurz = String(f.da.kurz ?? "").trim(); dienste.set(kurz, String(f.da.name ?? kurz).slice(0, 80)); }
+    const id = String(p.id);
+    let tage = jePerson.get(id);
+    if (!tage) { tage = new Map(); jePerson.set(id, tage); }
+    const alt = tage.get(d.wert);
+    tage.set(d.wert, alt === undefined || alt === kurz ? kurz : "?");   // Widerspruch: unbekannt statt raten
+  }
+  return { ok: true, ohneZuordnung: ohnePerson.size, dienste: [...dienste],
+    personen: [...jePerson].map(([personId, tage]) => ({ personId, tage: [...tage].sort((a, b) => a[0].localeCompare(b[0])) })) };
+}
