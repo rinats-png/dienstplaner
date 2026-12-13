@@ -76,6 +76,27 @@ export function sichtImFenster(sicht, fenster) {
 }
 
 /**
+ * Alle Monate, die in den Monatsfeldern der (vollen) Sicht vorkommen, aufsteigend. Die Oberfläche lädt damit genau den Rest
+ * außerhalb des Fensters nach und prüft, dass nichts fehlt (src/app/lesefenster.js). Nur Monate, keine Inhalte. Auch
+ * ungültige Monate wie „2026-13“ werden genannt — die Oberfläche lädt dann ohne Fenster (sie kann sie nicht abrufen).
+ * @param {any} sicht
+ * @returns {string[]}
+ */
+export function monateDerSicht(sicht) {
+  const monate = new Set();
+  if (!sicht || !Array.isArray(sicht.mandanten)) return [];
+  for (const m of sicht.mandanten) {
+    if (!m || typeof m !== "object") continue;
+    for (const feld of MONATSFELDER) {
+      const inhalt = m[feld];
+      if (!inhalt || typeof inhalt !== "object" || Array.isArray(inhalt)) continue;
+      for (const k of Object.keys(inhalt)) { const monat = monatVon(k); if (monat) monate.add(monat); }
+    }
+  }
+  return [...monate].sort();
+}
+
+/**
  * Ein Monat aus der Sicht des eigenen Betriebs: die Einträge aller Monatsfelder, die der Sicht angehören.
  * @param {any} betrieb  der eigene Betrieb in der Sicht (sichtBetrieb)
  * @param {string} monat "JJJJ-MM"

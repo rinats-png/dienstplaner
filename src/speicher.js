@@ -30,6 +30,7 @@ import { lohnSchalterSetzen } from "./lib/lohn-schalter.js";
 import { RUHEZEIT_UNGUELTIG_CODE, REGEL_SPERRE_CODE, eintragFestFehler, MODUL_WIRKT_NICHT_CODE } from "./regelwerk.js";
 import { schichtmodellWirkungSetzen, schichtmodellStichtagSetzen, stichtagGueltig, schichtfolgeServerSetzen, schichtfolgeServerAktiv } from "../server/lib/fachpruefung.mjs";
 import { teilSpeichern, teilEntscheiden, sicherungInhalt, sitzungsAbdruck, ruhig as teilRuhig } from "./app/teilweg-steuerung.js";
+import { vollUeberFenster } from "./app/lesefenster.js";
 import { istNachtragAbsage, nachtragLage, nachtragGruende, NACHTRAG_ZELLEN_MAX } from "./lib/plan-nachtrag.js";
 
 const SCHLUESSEL = "centric:token";
@@ -38,6 +39,8 @@ const WARTE = 1200;          // Millisekunden, bis nach der letzten Änderung ge
 
 let token = null;
 let etag = null;
+/** Review 13.12. (B): ETag des zuletzt gelesenen, noch nicht übernommenen Stands (undefined = keiner). */
+let gelesenerEtag = undefined;
 let offen = null;            // ausstehender Schreibvorgang
 let uhr = null;
 let unterwegs = 0;           // Zahl der abgeschickten PUTs, deren Antwort aussteht (beim Schließen kann es mehr als einer sein)
@@ -242,7 +245,7 @@ function anmeldungWechselt() {
     return;
   }
   teil = null; teilRoh = null; teilAuftrag = null;
-  etag = null;
+  etag = null; gelesenerEtag = undefined;
   /* Review #382 A2: Die offene Konfliktfrage bleibt (nichts geht ohne Entscheidung hinaus), aber weder ihr ETag (ETags
      sind Zähler, derselbe Stand in einem anderen Raum ist möglich) noch die Absage mit dem Stand der bisherigen
      Anmeldung wirken weiter. Nach der Entscheidung geht der Auftrag ohne Versionsangabe hinaus (Server: 409). */
@@ -479,6 +482,7 @@ export function abmelden(still = false) {
   /* Der zuletzt geladene Bestand liegt im Speicher des Dienstarbeiters. Er
      gehört nicht dem nächsten Menschen an diesem Gerät. */
   offlineDatenLoeschen(stempelInhaber());
+  gelesenerEtag = undefined;   // Review 13.12. (B): kein gelesener ETag über das Abmelden hinaus
   token = null; etag = null; name = null; zugang = null;
   /* B-L4c: Der Merker des Sitzungsendes gilt nie über ein Abmelden hinaus (sitzungEndet setzt ihn danach neu). */
   vorSitzungsende = null; vorgaengerVerworfen = false;
@@ -497,9 +501,33 @@ export function abmelden(still = false) {
 }
 
 /* ------------------------------- Lesen ----------------------------------- */
+/* WP-48.8 Lesefenster (src/app/lesefenster.js): Nur wenn eine frische Antwort des Servers das Fenster angeboten hat
+   (`fensterAngebot`, Schalter CENTRIC_BESTAND_FENSTER), liest lies() über das Fenster und lädt den Rest nach — die
+   Anwendung bekommt immer die volle Sicht. Ohne Angebot (Vorgabe) bleibt die Anfrage GET /api/bestand unverändert.
+   Das Angebot liegt als bloßes Kennzeichen im localStorage (kein Inhalt, keine Person). */
+const FENSTER_MERKER = "centric.lesefenster";
+const fensterGemerkt = () => { try { return localStorage.getItem(FENSTER_MERKER) === "1"; } catch { return false; } };
+function fensterMerken(an) {
+  /* Ohne Angebot und ohne Merker (Vorgabe): kein Zugriff auf den Speicher. */
+  if (an === fensterGemerkt()) return;
+  try { if (an) localStorage.setItem(FENSTER_MERKER, "1"); else localStorage.removeItem(FENSTER_MERKER); } catch { /* egal */ }
+}
+let fensterBeobachter = null;
+/** Fortschritt des Nachladens für den Ladeschirm: { schritt, von, wartet? } oder null (fertig). */
+export function beiLesefenster(fn) { fensterBeobachter = typeof fn === "function" ? fn : null; }
+const fensterMelden = (lage) => { if (fensterBeobachter) { try { fensterBeobachter(lage); } catch { /* Anzeige */ } } };
+const heuteLokal = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const bestandAbruf = () => (fensterGemerkt()
+  /* Auch bei einem Fehler (Netz, Abmeldung) endet die Anzeige des Nachladens. */
+  ? vollUeberFenster({ holen: (q) => ruf(q ? `bestand?${q}` : "bestand"), heute: heuteLokal(), melden: fensterMelden })
+    .finally(() => fensterMelden(null))
+  : ruf("bestand"));
+
 export async function lies() {
   const gelesenFuer = token;
-  const { status, daten, ausSpeicher, geholt } = await ruf("bestand");
+  const { status, daten, ausSpeicher, geholt } = await bestandAbruf();
+  /* Das Angebot gilt nur aus einer frischen, vollständigen Antwort der aktuellen Anmeldung. */
+  if (token === gelesenFuer && status === 200 && daten && !ausSpeicher) fensterMerken(daten.fensterAngebot === true);
   /* Folgepaket #381 (1): Die Antwort gehört zur Anmeldung, mit der gelesen wurde. Gilt inzwischen eine andere, wird
      nichts übernommen (weder ETag noch Zugang noch Bestand) — wie beim PUT. Still wie eine abgewiesene Sitzung
      (App.jsx zeigt für „nicht-angemeldet" keine Fehlerseite); die neue Anmeldung liest selbst. */
@@ -511,7 +539,12 @@ export async function lies() {
   /* W144: 200 ohne lesbaren Rumpf (Verbindung mitten im Strom getrennt, ruf liefert dann daten null) ist ein Fehler
      wie jeder andere — nichts wird übernommen, auch kein ETag. */
   if (status !== 200 || !daten) throw new Error(daten?.fehler || "Laden fehlgeschlagen.");
-  etag = daten.etag;
+  /* Review 13.12. (B): Der ETag gehört zum Bestand. Ein Nachlesen, dessen Stand die Oberfläche nicht übernimmt (lokale
+     Änderungen, App.jsx serverstandNachladen/stempelUebernehmen), schreibt ihn nicht fort — sonst nähme der Server den
+     nächsten Voll-PUT (alter Stand + eigene Änderung) ohne Abgleich an und überschriebe fremde Änderungen. Gilt erst mit
+     teilwegUebernehmen (dort übernimmt die Oberfläche den Stand). Ohne bisherigen ETag (erstes Lesen) wie bisher sofort. */
+  gelesenerEtag = daten.etag;
+  if (etag === null || etag === undefined) etag = daten.etag;
   /* IMP-6/P2-24 B: Pflege der Schichtmodelle nur, wenn der Server den Schalter meldet (fehlt die Angabe: aus). */
   schichtmodellPflegeSetzen(daten.schichtmodellPflege === true);
   /* W205 (§ 13 JArbSchG, dunkel): Hinweis nur, wenn der Server den Schalter meldet (fehlt die Angabe: aus). */
@@ -598,6 +631,8 @@ export async function liesZumVergleich() {
  * @param {any} teilAntwort  `teilAntwort` aus lies() oder null
  */
 export function teilwegUebernehmen(teilAntwort) {
+  /* Review 13.12. (B): Jetzt übernimmt die Oberfläche den gelesenen Stand — erst jetzt gilt sein ETag. */
+  if (gelesenerEtag !== undefined) { etag = gelesenerEtag; gelesenerEtag = undefined; }
   if (teilOffen()) return false;
   teil = null;
   teilRoh = teilAntwort && teilAntwort.teile ? teilAntwort : null;

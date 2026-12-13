@@ -180,6 +180,8 @@ function orakel(sicht, von, bis) {
   }
   return b;
 }
+/** Orakel für `fenster.monate`: alle Monate der Monatsfelder aller Betriebe der vollen Sicht, aufsteigend. */
+const monateOrakel = (sicht) => [...new Set(sicht.mandanten.flatMap((m) => MONATSFELDER.flatMap((f) => Object.keys(m[f] || {}).map(monatDe))).filter(Boolean))].sort();
 const FENSTER = () => ({ von: tag(-3).slice(0, 7), bis: tag(2).slice(0, 7) });
 const anzahl = (b, mid = "m1") => MONATSFELDER.reduce((s, f) => s + Object.keys(b.mandanten.find((m) => m.id === mid)[f] || {}).length, 0);
 
@@ -264,14 +266,23 @@ describe("Schalter AUS: bisheriges Ergebnis, byte-gleich", { timeout: 300000 }, 
       expect(nachher.scherben).toEqual(vorher.scherben);
     });
   }
-  it("Schalter an, aber ohne Parameter: dieselbe Antwort wie bei Schalter aus (Status, Kopfzeilen, Bytes)", async () => {
+  /* Nachtrag 13.12. (Oberfläche, 7.14): Mit Schalter trägt der volle GET für Rollen des Teilwegs zusätzlich nur
+     `fensterAngebot: true` (daran erkennt die Oberfläche das Fenster); sonst Byte für Byte gleich. */
+  it("Schalter an, aber ohne Parameter: dieselbe Antwort wie bei Schalter aus (Status, Kopfzeilen, Bytes; Teilweg-Rollen nur + fensterAngebot)", async () => {
     const { token } = await neuerRaum({ rollen: SCHREIBER.concat(["BR", "BT"]) });
     for (const k of SCHREIBER.concat(["BR", "BT"])) {
       delete process.env.CENTRIC_BESTAND_FENSTER;
       const aus = await roh("/api/bestand", token[k]);
       process.env.CENTRIC_BESTAND_FENSTER = "true";
       const an = await roh("/api/bestand", token[k]);
-      expect(an.status, k).toBe(aus.status); expect(an.kopf, k).toEqual(aus.kopf); expect(an.text, k).toBe(aus.text);
+      expect(an.status, k).toBe(aus.status);
+      if (SCHREIBER.includes(k)) {
+        const { fensterAngebot, ...rest } = JSON.parse(an.text);
+        expect(fensterAngebot, k).toBe(true);
+        expect(JSON.stringify(rest), k).toBe(aus.text);
+        const ohneLaenge = (h) => Object.fromEntries(Object.entries(h).filter(([n]) => n !== "content-length"));
+        expect(ohneLaenge(an.kopf), k).toEqual(ohneLaenge(aus.kopf));
+      } else { expect(an.kopf, k).toEqual(aus.kopf); expect(an.text, k).toBe(aus.text); }
     }
   });
   it("Die Vorgabe steht nirgends auf an: Schalterfunktion nur bei genau true", async () => {
@@ -297,7 +308,10 @@ describe("Schalter AN: Fenster", { timeout: 300000 }, () => {
       process.env.CENTRIC_BESTAND_FENSTER = "true";
       const fe = await anfrage(`/api/bestand?von=${f.von}&bis=${f.bis}`, { token: token[k] });
       expect(fe.status, k).toBe(200);
-      expect(fe.fenster, k).toEqual(f);
+      /* Nachtrag 13.12. (Oberfläche, 7.14): `fenster.monate` nennt alle Monate der vollen Sicht (Orakel), `fensterAngebot` ist gesetzt. */
+      expect(fe.fenster, k).toEqual({ ...f, monate: monateOrakel(voll.bestand) });
+      expect(fe.fensterAngebot, k).toBe(true);
+      expect(voll.fensterAngebot, `${k}: Schalter aus — kein Angebot`).toBeUndefined();
       expect(fe.bestand, `${k}: Sicht im Fenster`).toEqual(orakel(voll.bestand, f.von, f.bis));
       expect(fe.teile, `${k}: Versionen aller Segmente und Epoche`).toEqual(voll.teile);
       expect(fe.etag, k).toBe(`${voll.etag}-fenster`);
@@ -396,7 +410,7 @@ describe("Schalter AN: Fenster", { timeout: 300000 }, () => {
     const gA = await anfrage(`/api/bestand?von=${f.von}&bis=${f.bis}`, { token: A.token.PL });
     delete process.env.CENTRIC_BESTAND_FENSTER;
     const gB = await anfrage("/api/bestand", { token: Bv.token.PL });
-    expect(gA.fenster).toEqual(f);
+    expect(gA.fenster).toMatchObject(f);
     expect(gA.bestand.mandanten[0].abweichungen[`a1|${tag(35)}`], "die Zelle liegt außerhalb des Fensters").toBeUndefined();
     const tA = await anfrage("/api/bestand/teile", { methode: "POST", token: A.token.PL, rumpf: delta(gA) });
     const tB = await anfrage("/api/bestand/teile", { methode: "POST", token: Bv.token.PL, rumpf: delta(gB) });
