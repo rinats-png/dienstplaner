@@ -88,7 +88,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
         {p.teilzeit && p.teilzeit.aktiv && <Pill>Teilzeit {Math.round(teilzeitProfil(m, p).quote * 100)} %</Pill>}
         <Pill tone="violet">{rollenName(m, p.rolle)}</Pill><Pill>{n1(p.wochenstunden)} h/Woche</Pill>
         {st !== d0 && <Pill tone="warn">Eintritt am {fDatum(p.eintritt)}</Pill>}
-        {p.austritt && <Pill tone="danger">ausgetreten {fKurz(p.austritt)}</Pill>}
+        {p.austritt && <Pill tone="danger">{p.austritt < d0 ? "ausgetreten" : "Austritt zum"} {fDatum(p.austritt)}</Pill>}
       </div>
 
       {zeigt && (<>
@@ -355,7 +355,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
         </div>
       </>)}
 
-      <Lab style={{ marginBottom: 11 }}>Abwesenheiten {jahr}</Lab>
+      <Lab style={{ marginBottom: 11 }}>Abwesenheiten</Lab>
       {m.abwesenheiten.filter((a) => a.personId === p.id).length === 0 &&
         <div style={{ fontSize: 13, color: C.dimmer, marginBottom: 16 }}>Keine Einträge.</div>}
       {m.abwesenheiten.filter((a) => a.personId === p.id).sort((a, b) => (a.von < b.von ? -1 : 1)).map((a) => {
@@ -364,8 +364,8 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
           alignItems: "center", padding: "11px 14px", marginBottom: 8 }}>
           <div style={{ fontSize: 13.5 }}>
             <span style={{ color: lesbar(meta.farbe), fontWeight: 600 }}>{meta.label}</span>
-            <span style={{ color: C.dim, marginLeft: 11, ...NUM }}>{fKurz(a.von)} – {fKurz(a.bis)}</span>
-            {z && z.tage > 0 && <span style={{ color: C.dimmer, marginLeft: 11, ...NUM }}>{z.tage} Urlaubstage</span>}</div>
+            <span style={{ color: C.dim, marginLeft: 11, ...NUM }}>{fDatum(a.von)} – {fDatum(a.bis)}</span>
+            {z && z.tage > 0 && <span style={{ color: C.dimmer, marginLeft: 11, ...NUM }}>{z.tage} {z.tage === 1 ? "Urlaubstag" : "Urlaubstage"} {jahr}</span>}</div>
           {editierbar && <Btn size="sm" kind="danger" onClick={() => akt.loescheAbwesenheit(a.id)}>Löschen</Btn>}
         </div>); })}
 
