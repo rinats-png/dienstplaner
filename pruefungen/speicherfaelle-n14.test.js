@@ -96,3 +96,39 @@ describe("Absagen zum Inhalt", () => {
     expect(SP.lageNachSpeichern(lagen[0])).toBeNull();
   });
 });
+
+describe("Konto-Anmeldung nach dem Sitzungsende", () => {
+  const sitzungen = async (inhaberNeu) => {
+    let tot = false;
+    globalThis.fetch.mockImplementation(async (url, opt = {}) => {
+      aufrufe.push({ url, opt });
+      const auth = (opt.headers || {}).authorization;
+      if (url === "/api/anmelden") return antwort(200, { token: "alt", rolle: "leitung", person: "p1" });
+      if (url === "/api/abmelden") return antwort(200, {});
+      if (opt.method === "PUT") return tot ? antwort(401, {}) : antwort(200, { etag: "8" });
+      return antwort(200, { etag: "7", bestand: stand(), inhaber: auth === "Bearer neu" ? inhaberNeu : "i-1", rolle: "leitung", person: "p1" });
+    });
+    await SP.anmelden("CODE", false);
+    await SP.lies();
+    tot = true;
+    await SP.schreib(stand(1), { sofort: true, onFehler: () => {} });
+    expect(SP.ausstehend().art).toBe("abgemeldet");
+    tot = false; aufrufe.length = 0;
+  };
+  it("gleicher Inhaber: die Eingaben gehen mit dem alten Stand hinaus", async () => {
+    await sitzungen("i-1");
+    expect(await SP.kontoSitzungUebernehmen("neu")).toBe("ok");
+    expect((await SP.nochmalSchreiben()).ok).toBe(true);
+    expect(puts()).toHaveLength(1);
+    expect(JSON.parse(puts()[0].opt.body).etag).toBe("7");
+    expect(puts()[0].opt.headers.authorization).toBe("Bearer neu");
+  });
+  it("anderer Inhaber: neue Sitzung beendet, nichts gesendet, Eingaben bleiben", async () => {
+    await sitzungen("i-2");
+    expect(await SP.kontoSitzungUebernehmen("neu")).toBe("fremd");
+    expect(aufrufe.some((a) => a.url === "/api/abmelden")).toBe(true);
+    expect(puts()).toHaveLength(0);
+    expect(SP.ausstehend().art).toBe("abgemeldet");
+    expect(SP.angemeldet()).toBe(false);
+  });
+});

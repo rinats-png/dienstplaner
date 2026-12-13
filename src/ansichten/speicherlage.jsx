@@ -7,6 +7,7 @@ import { NUM } from "../ui/thema.js";
 import { hilfeVerweis } from "../kontakt.js";
 import { blattStapel, BLATT_ZU } from "../ui/leisten.jsx";
 import { CODEFELD } from "../lib/eingabefelder.js";
+import * as KONTO from "../lib/konto-api.js";
 import { lade } from "../lib/download.js"; import { standHinweis } from "../lib/entwurfsansicht.js";
 
 
@@ -219,6 +220,73 @@ function fremdVerworfen(melde) {
 export const OHNE_ABSAGE_TEXT = "Die Konfliktfrage gehört zur vorherigen Anmeldung und lässt sich hier nicht mehr entscheiden. "
   + "Sichere deine Änderungen bei Bedarf als Datei, verwirf sie dann und lade neu.";
 
+/* N14-REST: Nach dem Sitzungsende mit dem Konto (E-Mail und Passwort, ggf. zweiter Faktor) wieder anmelden, ohne die
+   Eingaben zu verlieren. Nur die vorhandenen Wege (/api/account/anmelden, mitgliedschaften, betrieb); ob die neue
+   Arbeitssitzung zum selben Raum und zur selben Person gehört, prüft speicher.js vor der Übernahme. Die Felder stehen
+   ohne eigenen Stil in der Knopfzeile der Leiste. */
+export const KONTO_FREMD_TEXT = "Dieser Arbeitsbereich gehört nicht zur bisherigen Anmeldung. Es wurde nichts gesendet — "
+  + "deine Änderungen liegen weiter hier.";
+export const KONTO_UNKLAR_TEXT = "Die Anmeldung ließ sich nicht prüfen. Es wurde nichts gesendet. Versuche es noch einmal oder "
+  + "sichere die Änderungen als Datei.";
+
+/** @param {{ onAngemeldet: () => Promise<void> }} p */
+function KontoNeuAnmeldung({ onAngemeldet }) {
+  const [offen, setOffen] = useState(false);
+  const [email, setEmail] = useState("");
+  const [passwort, setPasswort] = useState("");
+  const [zf, setZf] = useState(null);
+  const [liste, setListe] = useState(null);
+  const [laeuft, setLaeuft] = useState(false);
+  const [fehler, setFehler] = useState(null);
+
+  const fuehreAus = async (fn) => {
+    if (laeuft) return;
+    setLaeuft(true); setFehler(null);
+    try { await fn(); }
+    catch (e) {
+      if (e && (e.zweifaktor === "erforderlich" || e.zweifaktor === "falsch")) setZf((v) => (v === null ? "" : v));
+      setFehler(String((e && e.message) || e));
+    }
+    finally { setLaeuft(false); }
+  };
+  const oeffnen = async (raum, einziger) => {
+    const erg = await SP.kontoSitzungUebernehmen((await KONTO.betriebOeffnen(raum)).token);
+    if (erg === "ok") { setListe(null); await onAngemeldet(); return; }
+    /* Falsches Konto: dessen Kontositzung nicht auf diesem Gerät stehen lassen. */
+    if (erg === "fremd" && einziger) { await KONTO.abmelden().catch(() => {}); setListe(null); }
+    setFehler(erg === "fremd" ? KONTO_FREMD_TEXT : KONTO_UNKLAR_TEXT);
+  };
+  const anmelden = () => {
+    if (!email.trim() || !passwort) return;
+    fuehreAus(async () => {
+      await KONTO.anmelden(email.trim(), passwort, zf && zf.trim() ? zf.trim() : undefined);
+      const m = await KONTO.mitgliedschaften();
+      setPasswort(""); setZf(null);
+      if (m.length === 1) await oeffnen(m[0].raum, true);
+      else if (m.length) setListe(m);
+      else setFehler(KONTO_FREMD_TEXT);
+    });
+  };
+  const eingabe = (e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) anmelden(); };
+
+  if (!offen) return <Btn size="sm" kind="quiet" onClick={() => setOffen(true)}>Mit E-Mail und Passwort anmelden</Btn>;
+  return (<>
+    {liste ? liste.map((m) => (
+      <Btn key={m.raum} size="sm" disabled={laeuft} onClick={() => fuehreAus(() => oeffnen(m.raum, false))}>{m.name || m.raum}</Btn>
+    )) : (<>
+      <Inp type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} onKeyDown={eingabe}
+        placeholder="E-Mail" aria-label="E-Mail" />
+      <Inp type="password" autoComplete="current-password" value={passwort} onChange={(e) => setPasswort(e.target.value)}
+        onKeyDown={eingabe} placeholder="Passwort" aria-label="Passwort" />
+      {zf !== null && <Inp value={zf} {...CODEFELD} onChange={(e) => setZf(e.target.value)} onKeyDown={eingabe}
+        placeholder="Code aus der App" aria-label="Code aus der App" />}
+      <Btn size="sm" disabled={laeuft || !email.trim() || !passwort} onClick={anmelden}>
+        {laeuft ? "Läuft …" : "Mit Konto anmelden und senden"}</Btn>
+    </>)}
+    {fehler && <span role="status">{fehler}</span>}
+  </>);
+}
+
 /* ANW-T03-1: Absagen des Servers zum Inhalt (eine Regel, ein fester Eintrag, die Rolle …). Ein zweiter Versuch ändert
    daran nichts; wer weiterarbeitet, hält den Stand sonst für gespeichert. Diese Leiste rückt deshalb ins Bild und nimmt
    den Fokus — je Absage einmal, nicht bei jedem weiteren Speicherversuch mit demselben Grund. Netz, Sitzung und
@@ -360,6 +428,12 @@ export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null, p
             placeholder="Code aus der App" aria-label="Code aus der App" />}
           <Btn kind="primary" size="sm" disabled={laeuft || !code.trim()} onClick={anmeldenUndSenden}>
             {laeuft ? "Läuft …" : "Anmelden und senden"}</Btn>
+          <KontoNeuAnmeldung onAngemeldet={async () => {
+            const erg = await SP.nochmalSchreiben();
+            if (erg.fremd) fremdVerworfen(melde);
+            else if (erg.ok) { aufGeloest(); melde("Angemeldet und gespeichert."); }
+            else melde("Angemeldet — das Speichern hat trotzdem nicht geklappt.");
+          }} />
         </>)}
         {/* Der Ausweg, der nichts voraussetzt — kein Netz, keine Sitzung,
             kein Recht. Er funktioniert immer. */}

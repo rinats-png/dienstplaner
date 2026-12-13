@@ -59,4 +59,40 @@ test.describe("N14-REST Speicherfälle", () => {
     await dichte();
     await expect(leiste).toHaveCount(0, { timeout: 20000 });
   });
+
+  test("planer: Sitzung beendet — mit E-Mail, Passwort und Code anmelden, die Eingabe wird gespeichert", async ({ page }) => {
+    test.setTimeout(120_000);
+    let tot = false, merkmal = null;
+    const puts = [];
+    await page.route("**/api/bestand", async (route) => {
+      if (route.request().method() !== "PUT") return route.fallback();
+      merkmal = (route.request().headers().authorization || "").replace("Bearer ", "");
+      if (tot) return route.fulfill({ status: 401, json: { fehler: "Nicht angemeldet." } });
+      puts.push(route.request().postData() || "");
+      return route.fulfill({ status: 200, json: { ok: true, etag: "e2e" } });
+    });
+    /* Die Kontowege gestellt; das Arbeitsmerkmal ist das der Sitzung dieses Tests (am Server weiter gültig), den Inhaber
+       meldet das echte GET /api/bestand. */
+    await page.route("**/api/account/anmelden", (route) => (route.request().postDataJSON().zweifaktor === "123456"
+      ? route.fulfill({ status: 200, json: { ok: true } })
+      : route.fulfill({ status: 401, json: { ok: false, fehler: "zweifaktor", zweifaktor: "erforderlich" } })));
+    await page.route("**/api/account/mitgliedschaften", (route) => route.fulfill({ status: 200, json: { ok: true, mitgliedschaften: [{ raum: "e2e", name: "Probehaus" }] } }));
+    await page.route("**/api/account/betrieb", (route) => route.fulfill({ status: 200, json: { ok: true, token: merkmal } }));
+    await anmelden(page, "planer");
+    await geheZu(page, "Einstellungen");
+    const leiste = page.getByRole("alert").filter({ hasText: "gespeichert" });
+    tot = true;
+    await page.getByRole("tab", { name: /^(Kompakt|Komfortabel)$/, selected: false }).first().click();
+    await expect(leiste).toContainText("Sitzung ist abgelaufen", { timeout: 20000 });
+    tot = false;
+    const vorher = puts.length;
+    await leiste.getByRole("button", { name: "Mit E-Mail und Passwort anmelden" }).click();
+    await leiste.getByLabel("E-Mail").fill("probe@beispiel.test");
+    await leiste.getByLabel("Passwort").fill("nur-zum-pruefen");
+    await leiste.getByRole("button", { name: "Mit Konto anmelden und senden" }).click();
+    await leiste.getByLabel("Code aus der App").last().fill("123456");
+    await leiste.getByRole("button", { name: "Mit Konto anmelden und senden" }).click();
+    await expect(leiste).toHaveCount(0, { timeout: 20000 });
+    expect(puts.length).toBe(vorher + 1);
+  });
 });

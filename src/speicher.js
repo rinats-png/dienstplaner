@@ -278,6 +278,34 @@ export async function anmelden(zugangscode, merken, zweifaktor) {
   return d;
 }
 
+/**
+ * N14-REST: Nach dem Sitzungsende die Arbeitssitzung eines Kontos (/api/account/betrieb) übernehmen — nur wenn ein
+ * frisches GET mit ihr denselben Inhaber (Raum, Betrieb, Person) meldet wie die beendete Sitzung. Sonst wird die neue
+ * Sitzung gleich wieder beendet, nichts gesendet und nichts verworfen. Danach gilt der Weg wie nach der Code-Anmeldung
+ * (sitzungsendeKlaeren, nochmalSchreiben).
+ * @param {string} merkmal
+ * @returns {Promise<"ok"|"fremd"|"unklar">}
+ */
+export async function kontoSitzungUebernehmen(merkmal) {
+  const vor = vorSitzungsende;
+  const kopfNeu = { "content-type": "application/json", authorization: `Bearer ${merkmal}` };
+  const beenden = () => fetch("/api/abmelden", { method: "POST", headers: kopfNeu, body: "{}" }).then(rumpfVerwerfen, () => {});
+  let daten = null;
+  try {
+    const a = await fetch("/api/bestand", { headers: kopfNeu });
+    if (a.status === 200 && a.headers.get("x-centric-offline") !== "ja") daten = await a.json();
+    else await rumpfVerwerfen(a);
+  } catch { /* unten */ }
+  if (!vor || vorSitzungsende !== vor || !daten) { await beenden(); return "unklar"; }
+  if (daten.inhaber !== vor.inhaber) { await beenden(); return "fremd"; }
+  await offlineCacheLeeren();
+  token = merkmal; name = daten.name;
+  zugang = { rolle: daten.rolle, person: daten.person, betrieb: daten.betrieb, name: daten.name, demo: daten.demo === true,
+    schreiben: daten.schreiben || "voll", inhaber: daten.inhaber };
+  tokenAblegen(token, false);
+  return "ok";
+}
+
 /** Wie `demos`, aber für die Betreiberansicht: ein Ladefehler ist keine leere Liste. */
 export async function demosStreng() {
   let d = null;
@@ -1374,6 +1402,12 @@ export function ohneServerFelder(bestand) {
   }) };
 }
 
+/* N14-REST: Kennung dieser Seite und laufende Nummer des Voll-PUT — damit erkennt der Server nach einer verlorenen
+   Antwort den eigenen Vorgänger (server/lib/put-vermerk.mjs). Nur im Arbeitsspeicher: ein doppelter Reiter hat eine eigene. */
+let seite = null;
+let folge = 0;
+const vorgangKopf = () => ({ "x-centric-vorgang": `${seite || (seite = anfrageKennung())}.${++folge}` });
+
 /** Zufällige Anfragekennung für den Wiederholschutz des Teilwegs ([A-Za-z0-9_-], 24 Zeichen). */
 const KENNUNG_ZEICHEN = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 function anfrageKennung() {
@@ -1657,7 +1691,7 @@ async function schreibenAusfuehren(beimSchliessen) {
     auftrag.putGesendet = true;
     const antwort = await ruf("bestand", { method: "PUT",
       ...(beimSchliessen ? { keepalive: true } : {}),
-      ...(abbruch ? { signal: abbruch.signal } : {}), headers: schichtfolgeKopf(),
+      ...(abbruch ? { signal: abbruch.signal } : {}), headers: { ...schichtfolgeKopf(), ...vorgangKopf() },
       /* W196: `nachtrag` nur nach einer Absage ABWEICHUNG_VERGANGEN mit erfragten Gründen; sonst der Rumpf unverändert. */
       ...(planNachtrag ? { body: JSON.stringify({ bestand: hinaus, etag, durch: auftrag.durch, nachtrag: planNachtrag }) }
         : { body: JSON.stringify({ bestand: hinaus, etag, durch: auftrag.durch }) }) });
