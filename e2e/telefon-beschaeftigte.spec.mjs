@@ -58,9 +58,10 @@ test("Telefon: Mein Plan zeigt nur wirksame Filter; vergangene Tage ohne Tauschs
   await geheZu(page, "Mein Plan");
   const filter = page.getByRole("button", { name: "Nur Dienste", exact: true });
   await expect(page.getByRole("tab", { name: "Woche" })).toHaveAttribute("aria-selected", "true");
-  await expect(filter).toBeHidden();
-  await page.getByRole("tab", { name: "Liste" }).click();
+  /* Die Pillen bleiben wie abgenommen auch in Woche und Monat stehen; ein Tipp führt in die gefilterte Liste. */
   await expect(filter).toBeVisible();
+  await filter.click();
+  await expect(page.getByRole("tab", { name: "Liste" })).toHaveAttribute("aria-selected", "true");
   await page.getByRole("tab", { name: "Woche" }).click();
   const blatt = page.getByRole("dialog");
   /* Abnahmetag Sa 14.11.2026: Mo 9. ist frei, Di 10. hat einen Dienst, beide liegen zurück. */

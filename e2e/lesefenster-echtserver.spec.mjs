@@ -184,7 +184,7 @@ test.describe("WP-48.8 Lesefenster gegen den echten Server (Schalter AN)", () =>
       const teil = [];
       s.page.on("request", (r) => { if (r.method() === "PUT" && new URL(r.url()).pathname === "/api/bestand") puts += 1; });
       s.page.on("response", (r) => { if (r.request().method() === "POST" && new URL(r.url()).pathname === "/api/bestand/teile") teil.push(r.status()); });
-      await s.page.evaluate(() => navigator.serviceWorker.register("/sw.js").then(() => navigator.serviceWorker.ready));
+      await s.page.evaluate(() => navigator.serviceWorker.ready.then(() => true));   // die Anwendung meldet ihn selbst an
       await neuLaden(s.page);
       let dazwischen = 0;
       /* context.route: Die Abrufe laufen über den Dienstarbeiter; continue lässt sie unverändert zum Server. */
