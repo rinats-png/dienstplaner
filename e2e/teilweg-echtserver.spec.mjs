@@ -288,9 +288,13 @@ test.describe("WP-48 Teilspeicherung gegen den echten Server (Schalter AN)", () 
     const datei = page.waitForEvent("download");
     await fensterE.getByRole("button", { name: "Als Datei sichern" }).click();
     await datei;
+    /* Auf das Ladeereignis DIESES Neuladens warten: waitForLoadState wäre für die noch stehende alte Seite sofort erfüllt. */
+    const neuGeladen = page.waitForEvent("load");
     await fensterE.getByRole("button", { name: "Jetzt neu laden" }).click();
-    await page.waitForLoadState("load");
-    if (await page.getByRole("button", { name: /^Anmelden$/ }).count()) await anmeldenMitCode(page, U.codes.planer);
+    await neuGeladen;
+    const anmeldeKnopf = page.getByRole("button", { name: /^Anmelden$/ });
+    await expect(anmeldeKnopf.or(page.locator(".m-tabs, .kopfleiste")).first(), "Seite gerendert").toBeVisible({ timeout: 30000 });
+    if (await anmeldeKnopf.count()) await anmeldenMitCode(page, U.codes.planer);
     await geheZu(page, "Einstellungen");
     await expect(fensterE).toHaveCount(0);
     n = teilAntworten.length;
