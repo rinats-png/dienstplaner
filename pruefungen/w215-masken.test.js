@@ -67,6 +67,16 @@ describe("Nr. 65/66: Laufzeit", () => {
   });
 });
 
+describe("Nr. 63: Zahlungsstufen", () => {
+  it("L5 Stufen je Rechnung mit Entwurfshinweis", () => {
+    const zahlung = { rechnungen: [{ nummer: "R-7", termine: [{ tag: 3, datum: "2027-01-03", text: "Erinnerung", erreicht: true }] }], hinweis: "Ungeprüfter Entwurf: Prüfstand." };
+    const html = renderToStaticMarkup(h(VertragsdatenKarte, { vorgabe: liste, detailVorgabe: { ...vertrag, zahlung } }));
+    expect(html).toContain("2027-01-03");
+    expect(html).toContain("Termine zur Rechnung R-7");
+    expect(html).toContain("Ungeprüfter Entwurf");
+  });
+});
+
 describe("W215 Masken: Aufbewahrungsregister", () => {
   it("M4 Regeln, Historie, Hinweis ohne Löschwirkung; keine Frist (Monate) wird abgefragt", () => {
     const html = renderToStaticMarkup(h(RegelregisterKarte, { vorgabe: regeln }));

@@ -68,6 +68,7 @@ import { vertragAnlegen, statusWechseln, folge as vertragFolge } from "../lib/ve
 import { vertragSchluessel, vertragLesen, vertragSchreiben, vertraegeAuflisten } from "../lib/vertragsstatus-ablage.mjs";
 import { laufzeitAm, kuendigungZum, LAUFZEIT_HINWEIS } from "../lib/vertragslaufzeit.mjs";
 import { vertragsendeFristen } from "../lib/vertragsfristen.mjs";
+import { zahlungsTermine } from "../lib/zahlungsverzug.mjs";
 import { LOESCHREGELN, gesperrteArten } from "../lib/loeschregeln.mjs";
 import { planNachtragPruefen, nachtragFormFehler, nachtragsfeldSetzen, NACHTRAG_FELD } from "../lib/plan-nachtrag.mjs";
 import { nachtraegeKuerzen, anonymeKennungen } from "../lib/plan-nachtrag-daten.mjs";
@@ -5343,15 +5344,17 @@ async function behandeln(req, context, ctx) {
         if (eV.vertrag === null) return antwort({ fehler: "Kein Vertragsdatensatz.", code: "KEIN_VERTRAG" }, 404);
         /* Nr. 65/66: nur Anzeige. Die Jahresvorauszahlung steht in der Preisgestaltung des Betriebs; ist er nicht lesbar, wird nichts gerechnet. */
         let laufzeit = null;
+        const gL = await bestandLesenStreng(store, raumV).catch(() => null);
+        /* Nr. 63: Stufen zu den Rechnungen dieses Betriebs — nur Anzeige, ohne Beträge. */
+        const zahlung = zahlungsTermine(gL && gL.bestand ? gL.bestand.rechnungen : null, mandantV, heuteV);
         if (eV.vertrag.vertragsbeginn && eV.vertrag.status === "aktiv") {
-          const gL = await bestandLesenStreng(store, raumV).catch(() => null);
           const mL = gL && gL.bestand && Array.isArray(gL.bestand.mandanten) ? gL.bestand.mandanten.find((x) => x && String(x.id) === mandantV) : null;
           if (mL) {
             const angabenL = { vertragsbeginn: eV.vertrag.vertragsbeginn, jahresAb: (mL.preisgestaltung && mL.preisgestaltung.jahresvorauszahlung && mL.preisgestaltung.jahresvorauszahlung.ab) || null };
             laufzeit = { abschnitt: laufzeitAm(angabenL, heuteV), kuendigung: kuendigungZum(angabenL, heuteV), hinweis: LAUFZEIT_HINWEIS };
           }
         }
-        return antwort({ vertrag: eV.vertrag, folge: vertragFolge(eV.vertrag), laufzeit, fristen: vertragsendeFristen(eV.vertrag.vertragsendeAm, heuteV) });
+        return antwort({ vertrag: eV.vertrag, folge: vertragFolge(eV.vertrag), laufzeit, zahlung, fristen: vertragsendeFristen(eV.vertrag.vertragsendeAm, heuteV) });
       }
       const { aktion: aktionV, raum: raumV, mandantId: mandantV, zweifaktor: codeV, ...restV } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
       const ERLAUBT_V = ["nach", "am", "vertragsbeginn", "vertragsendeAm", "vermerk", "kaufmaennischeRef"];

@@ -250,7 +250,7 @@ export const klaerungsberichtAn = () => process.env.CENTRIC_KLAERUNGSBERICHT ===
                  Vertragsende, Abwicklung, Prüfung, abgeschlossen) — nur der Betreiber, frische Sitzung, eingerichteter zweiter
                  Faktor, frischer Code bei jedem Schreiben, Pflichtvermerk, Hashkette als Historie. Betreiberablage, nicht im
                  Betriebsbestand. Das Vertragsende löst KEINE Löschung aus; die Frist S-9 bleibt eine rechtliche Prüfung.
-                 Die Einzelansicht zeigt dazu Laufzeit (Nr. 65/66) und Termine nach Vertragsende (Nr. 70) — nur Anzeige.
+                 Die Einzelansicht zeigt dazu Laufzeit (Nr. 65/66) Termine nach Vertragsende (Nr. 70) und Zahlungsstufen je Rechnung (Nr. 63) — nur Anzeige.
                  Aus: beide Wege 404.
    Nur genau `true` schaltet ein.
    -------------------------------------------------------------------------- */
