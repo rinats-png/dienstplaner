@@ -513,3 +513,10 @@ Inhalt: § 34a GewO – neue Sicherheits- und Leitstellenbetriebe prüfen Bewach
 - Inhalt: Identitätsklärung auch für Betriebe mit eigenem Raum; Konsole zeigt Namen erst nach Öffnen mit Code; Klärung besser auffindbar; Korrekturen Telefonbreite, Kontrast, § 34a-Demopersonen.
 - Prüfungen: Typen 0, Bau, Verdrahtung, Lint 0 Fehler, 601 betroffene Testdateien; ein Befund (ungenutzter Import) behoben und gezielt nachgeprüft.
 - Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
+
+## 4ay — 13.12.2026, 08:38 Uhr (MEZ)
+- Bild `centric-dp:4ade5848` (`sha256:9ff254f98d1ed98506172515d970d3e66e8eb6c779e88509d1c77ff1d16100de`); Rückweg `centric-dp:b180685c`, Satz `.vor-20261213T073730Z`.
+- Inhalt: KI-Notschalter (nicht gesetzt); Musteranalyse alter Dienstpläne; gescheitertes Speichern geht nicht still verloren; Exporte, Aushang und Kalender-Feed folgen dem Plan; Korrekturen aus den Durchgängen Neubetrieb, Anmeldung/Einladung, Branchenmodule und Textabstände; Gerätezeit beim Stempeln.
+- Dunkel/aus: Vertretungswege (E7-W), Betreiberherkunft bei Anmeldeflut (nicht aktiviert).
+- Prüfungen: CI auf dem ausgelieferten Commit vollständig grün (einschließlich Browserabnahme und WCAG).
+- Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
