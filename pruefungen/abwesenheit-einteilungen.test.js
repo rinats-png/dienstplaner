@@ -23,7 +23,7 @@ afterAll(() => { vi.useRealTimers(); });
 function aufbau({ rolle = "leitung", aendern = () => {} } = {}) {
   const m = A.leererMandant("Einteilungs-Prüfung", "pflege");
   const e = m.einheiten[0].id;
-  m.personen = [rolle, "mitarbeiter"].map((r, i) => ({ ...A.zugangsPerson(r, e, i + 1), id: i ? "ma" : "ich", vorname: "Test", nachname: i ? "Ziel" : "Ich" }));
+  m.personen = [rolle, "mitarbeiter"].map((r, i) => ({ ...A.zugangsPerson(r, e, i + 1), id: i ? "ma" : "ich", vorname: "Test", nachname: i ? "Ziel" : "Ich", eintritt: "2020-01-01" }));
   m.abweichungen = { "ma|2026-12-19": "F", "ma|2026-12-20": "F", "ma|2026-12-21": "-", "ma|2026-12-22": "S", "ich|2026-12-20": "F" };
   m.anfragen = [{ id: "a1", typ: "abwesenheit", art: "urlaub", personId: "ma", von: "2026-12-20", bis: "2026-12-22", status: "offen", freigaben: [] }];
   m.abwesenheiten = []; m.nachrichten = []; m.aenderungen = []; m.freigaben = { "2026-12": { stand: 1 } };
