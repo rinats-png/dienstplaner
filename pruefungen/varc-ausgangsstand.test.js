@@ -98,13 +98,13 @@ const KETTE = Object.freeze({
   beruehrteVersionenSchritte: "M", direkteAenderungGesperrt: "M", erfassungPauseFehlerSchritte: "M", erfassungZweiterAbschnittFehler: "M",
   kalendertagFehlerSchritte: "M", nachtraegeKuerzen: "M", nachtragFormFehler: "M", nachtragVermerken: "M",
   nachtragsfeldSetzen: "M", planNachtragPruefen: "M", selbstErfassungWiderspruchSchritte: "M", sichtBetrieb: "M",
-  antragTagFehltSchritte: "M", stempelSichernSchritte: "M", stempelWiderspruchSchritte: "M", teileAnwenden: "M", teileVersionenSchritte: "M",
+  antragTagFehltSchritte: "M", veraltet: "M", veraltetIn: "M", stempelSichernSchritte: "M", stempelWiderspruchSchritte: "M", teileAnwenden: "M", teileVersionenSchritte: "M",
   /* U */
   fachpruefungOffen: "U", fachpruefungUebermittlungAsync: "U", sammelAnzahlSetzen: "U", schutzEntferntAnzahl: "U",
   schutzKonfliktMitteilungen: "U", strukturAenderung: "U", strukturBremse: "U",
   /* G */
   bestandFuerAntwort: "G", personenAngleichen: "G", pruefeGestaltSchritte: "G", schrumpfung: "G", speicherwegAnonym: "G",
-  uebergabenAngleichen: "G", zusammenfuehren: "G",
+  uebergabenAngleichen: "G", zusammenfuehren: "G", konfliktAntwort: "G",
   /* L */
   loeschlaufVorbereiten: "L", nachweiseFaellig: "L", ohneWirkung: "L", standortLoeschen: "L", stichtage: "L",
   /* Helfer aus daten.mjs selbst (oberste Ebene und Hüllen im Handler); Inhalt transitiv NICHT verfolgt */
