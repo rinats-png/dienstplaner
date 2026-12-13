@@ -123,12 +123,18 @@ export function eintragSicht(e) {
     ...(e.antwort ? { antwort: e.antwort, antwortAm: e.antwortAm } : {}) };
 }
 
-/** Nach einer Anonymisierung: deren Meldungen entfernen (Freitext kann die Person erkennbar machen). */
+/** Nur Meldungen von Personen, die es im Betrieb noch gibt und die nicht anonymisiert sind (Freitext kann sie erkennbar machen). */
+export function rueckmeldungenSicht(eintraege, personen) {
+  const anonym = anonymeKennungen(personen);
+  const da = new Set(liste(personen).filter(Boolean).map((p) => String(p.id)).filter((id) => !anonym.has(id)));
+  return liste(eintraege).filter((e) => da.has(String(e.personId)));
+}
+
+/** Nach dem Entfernen oder Anonymisieren von Personen: deren Meldungen physisch entfernen. Ohne Personenliste nichts. */
 export function rueckmeldungenNachfuehren(store, raum, m) {
-  const anonym = anonymeKennungen(m.personen);
-  if (!anonym.size) return Promise.resolve(false);
+  if (!Array.isArray(m.personen)) return Promise.resolve(false);
   return rueckmeldungenAendern(store, raum, m.id, (vorher) => {
-    const neu = vorher.filter((e) => !anonym.has(String(e.personId)));
+    const neu = rueckmeldungenSicht(vorher, m.personen);
     return neu.length === vorher.length ? null : neu;
   });
 }

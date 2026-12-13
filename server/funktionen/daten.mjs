@@ -3446,6 +3446,10 @@ async function behandeln(req, context, ctx) {
               await standEntfernen(store, s.bestand, p.id, mAlt.id);   // WP-I24: Stand „zuletzt gesehen“ der Änderungsübersicht
             }
           }
+          /* 106/107: Freitexte vollständig entfernter Personen gehen mit (liegen neben dem Bestand). */
+          if (mAlt.personen.some((p) => p && !da.has(String(p.id))))
+            await rueckmeldungenNachfuehren(store, s.bestand, mNeu)
+              .catch(() => protokoll("fehler", ks, "rueckmeldung", "Nachführen fehlgeschlagen").catch(() => {}));
           for (const p of mAlt.personen) {
             if (!p || da.has(String(p.id))) continue;
             const ids = (Array.isArray(mAlt.nachrichten) ? mAlt.nachrichten : []).filter((n) => n && String(n.personId) === String(p.id)).map((n) => String(n.id));

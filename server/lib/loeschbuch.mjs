@@ -41,6 +41,8 @@
      planhistorie 1B: von Hand gelöschte historische Dienstpläne (lib/planhistorie.mjs, liegt neben dem Bestand) — je
                  Eintrag bzw. je Person in einem Eintrag; ein später neu importierter Plan hat eine neue Kennung und bleibt.
                  Vorherige Stände kennen die Art nicht und halten ein Buch mit ihr für beschädigt (fail-closed).
+     rueckmeldung 106/107: von Hand gelöschte Rückmeldungen und Supportanfragen (lib/rueckmeldung.mjs, liegt neben dem
+                 Bestand) — je Eintrag. Rückweg wie bei planhistorie.
    Mitgliedschaften, Zugangscodes und widerrufene Faktoren stehen schon in
    ihren Büchern (kontowiderrufbuch.mjs mit Abschnitt `abgeloest`,
    widerrufbuch.mjs) und werden dort beim Start nachgezogen bzw. bei jeder
@@ -77,7 +79,7 @@ export const LOESCHBUCH_STAND = (/** @type {string} */ raum) => `loeschbuch:stan
 export const LOESCHBUCH_NACHTRAG = "loeschbuch:nachtrag";
 /** Der „Raum“ raumloser Einträge (Konten). */
 export const OHNE_RAUM = "-";
-export const ARTEN = Object.freeze(["person", "loeschlauf", "konto", "raum", "planhistorie"]);
+export const ARTEN = Object.freeze(["person", "loeschlauf", "konto", "raum", "planhistorie", "rueckmeldung"]);
 /** Höchstdauer einer Ausnahme des Betreibers. */
 export const AUSNAHME_MAX_STUNDEN = 24;
 
@@ -143,6 +145,7 @@ export function kennungen(b, e, pfeffer) {
   const ziel = e.art === "raum" ? hmac(k, `raumloeschung|${raum}`)
     : e.art === "planhistorie" ? hmac(k, `planhistorie|${raum}|${String(e.mandantId)}|${String(e.eintragId)}`
       + (e.personId === undefined ? "" : `|person|${String(e.personId)}`))
+    : e.art === "rueckmeldung" ? hmac(k, `rueckmeldung|${raum}|${String(e.mandantId)}|${String(e.eintragId)}`)
     : e.art === "person" ? hmac(k, `person|${raum}|${String(e.mandantId)}|${String(e.personId)}`)
     : e.art === "loeschlauf" ? hmac(k, `loeschlauf|${raum}|${String(e.mandantId)}|${String(e.tag)}${ohneKennung(e.ohne)}`)
       : hmac(k, `konto|${String(e.accountId)}`);
@@ -405,6 +408,17 @@ export function planhistorieBereinigen(b, raum, mandantId, eintraege, pfeffer) {
     return { ...e, personen };
   }).filter((e) => e.personen.length);
   return { eintraege: bleibt, entfernt };
+}
+
+/**
+ * 106/107: die im Buch stehenden Löschungen von Rückmeldungen auf die gespeicherten Einträge eines Betriebs anwenden — rein.
+ * @param {any} b Buch @param {string} raum @param {string} mandantId @param {any[]} eintraege @param {string} [pfeffer]
+ * @returns {{eintraege: any[], entfernt: number}}
+ */
+export function rueckmeldungenBereinigen(b, raum, mandantId, eintraege, pfeffer) {
+  const ziele = new Set(eintraegeDesRaums(b, raum, pfeffer).filter((e) => e.art === "rueckmeldung").map((e) => e.ziel));
+  const bleibt = ziele.size ? eintraege.filter((e) => !ziele.has(kennungen(b, { art: "rueckmeldung", raum, mandantId, eintragId: e.id }, pfeffer).ziel)) : eintraege;
+  return { eintraege: bleibt, entfernt: eintraege.length - bleibt.length };
 }
 
 /* --------------------------------------------------------------------------
@@ -695,7 +709,8 @@ async function anwenden(store, b, raum) {
     const { nachweiseNachfuehren } = await import("./einsatz-nachweis-ablage.mjs");
     const { planhistorieNachfuehren, planhistorieAendern } = await import("./planhistorie.mjs");
     const heute = new Date().toISOString().slice(0, 10);
-    let historie = 0;
+    const { rueckmeldungenNachfuehren, rueckmeldungenAendern } = await import("./rueckmeldung.mjs");
+    let historie = 0, meldungen = 0;
     for (const m of Array.isArray(r.bestand.mandanten) ? r.bestand.mandanten : []) {
       if (!m || m.id === undefined) continue;
       /* 1B: auch die historischen Pläne kamen mit zurück — von Hand Gelöschtes und Anonymisierte wieder entfernen. */
@@ -705,6 +720,13 @@ async function anwenden(store, b, raum) {
         return h.entfernt ? h.eintraege : null;
       });
       await planhistorieNachfuehren(store, raum, m);
+      /* 106/107: ebenso die Rückmeldungen — von Hand Gelöschtes sowie die anonymisierter und entfernter Personen. */
+      await rueckmeldungenAendern(store, raum, m.id, (vorher) => {
+        const x = rueckmeldungenBereinigen(b, raum, m.id, vorher);
+        meldungen += x.entfernt;
+        return x.entfernt ? x.eintraege : null;
+      });
+      await rueckmeldungenNachfuehren(store, raum, m);
       const tag = String(m.aufbewahrung?.zuletztGeraeumt || "");
       await nachweiseNachfuehren(store, raum, m, { fristTag: TAG.test(tag) ? (tag < heute ? tag : heute) : null });
     }
@@ -712,12 +734,16 @@ async function anwenden(store, b, raum) {
       const { protokoll: melden } = await import("./schutz.mjs");
       await melden("loeschbuch", "system", "warnung", `Nach Wiederherstellung angewandt: ${historie} Löschungen historischer Pläne`);
     }
-    if (!r.geaendert) return historie;
+    if (meldungen) {
+      const { protokoll: melden } = await import("./schutz.mjs");
+      await melden("loeschbuch", "system", "warnung", `Nach Wiederherstellung angewandt: ${meldungen} Löschungen von Rückmeldungen`);
+    }
+    if (!r.geaendert) return historie + meldungen;
     const w = await bestandSchreiben(store, raum, r.bestand, { erwarteterStand: g.stand, durch: "Löschbuch (nach Wiederherstellung)" });
     if (!w || !w.ok) throw new LoeschbuchFehler("Bestand ließ sich nach dem Anwenden nicht schreiben.");
     const { protokoll } = await import("./schutz.mjs");
     await protokoll("loeschbuch", "system", "warnung", `Nach Wiederherstellung angewandt: ${r.geaendert} Löschungen`);
-    return r.geaendert + historie;
+    return r.geaendert + historie + meldungen;
   });
 }
 

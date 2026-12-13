@@ -6,11 +6,12 @@ import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
-import { raumFreigabe } from "../lib/loeschbuch.mjs";
+import { erfassungAn, loeschungenVermerken, raumFreigabe } from "../lib/loeschbuch.mjs";
 import { heuteBerlin } from "../lib/zeiterfassung.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { GRENZEN, STATUS, PHASEN_ROLLEN, pilotBeginn, phasenStand, meldungPruefen, eintragSicht,
-  rueckmeldungenLesen, rueckmeldungenAendern, rueckmeldungenAlle } from "../lib/rueckmeldung.mjs";
+  rueckmeldungenLesen, rueckmeldungenAendern, rueckmeldungenAlle,
+  rueckmeldungenSicht } from "../lib/rueckmeldung.mjs";
 
 /* ==========================================================================
    RÜCKMELDUNGEN UND SUPPORTANFRAGEN (Beschlüsse 106/107) — Ablage: lib/rueckmeldung.mjs
@@ -33,11 +34,14 @@ const nichtGefunden = () => fehler(404, "NICHT_GEFUNDEN", "Gibt es nicht.");
 async function betreiberSicht() {
   const betriebe = [];
   for (const b of await rueckmeldungenAlle(store())) {
+    /* S-4: ein noch nicht freigegebener Raum (nach einer Wiederherstellung) bleibt außen vor. */
+    if (!(await raumFreigabe(store(), b.raum)).frei) continue;
     const gelesen = await bestandLesen(store(), b.raum).catch(() => null);
     const m = gelesen && gelesen.bestand && (gelesen.bestand.mandanten || []).find((x) => x && String(x.id) === String(b.mandantId));
     /* Ohne Personenkennung: Zur Auswertung reicht die Rolle. */
     betriebe.push({ raum: b.raum, mandantId: b.mandantId, betrieb: (m && m.name) || b.mandantId,
-      eintraege: b.eintraege.map((e) => ({ ...eintragSicht(e), rolle: e.rolle })) });
+      eintraege: (m && Array.isArray(m.personen) ? rueckmeldungenSicht(b.eintraege, m.personen) : b.eintraege)
+        .map((e) => ({ ...eintragSicht(e), rolle: e.rolle })) });
   }
   return antwort({ verfuegbar: true, betreiber: true, betriebe });
 }
@@ -102,7 +106,10 @@ export default async function rueckmeldungBehandeln(req) {
         weg = neu.length !== vorher.length;
         return weg ? neu : null;
       });
-      return weg ? antwort({ ok: true }) : nichtGefunden();
+      if (!weg) return nichtGefunden();
+      /* Fürs Löschbuch: kommt eine ältere Sicherung zurück, bleibt die Meldung gelöscht. */
+      if (erfassungAn()) await loeschungenVermerken(store(), [{ art: "rueckmeldung", raum: s.bestand, mandantId: String(m.id), eintragId: rumpf.id }]);
+      return antwort({ ok: true });
     }
     if (rumpf.aktion !== "melden") return fehler(400, "RUMPF_UNGUELTIG", "Die Anfrage ist ungültig.");
 

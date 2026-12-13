@@ -173,6 +173,58 @@ describe("Auskunft und Löschen", () => {
   });
 });
 
+describe("Löschbuch und entfernte Personen", () => {
+  it("Löschbuch: von Hand Gelöschtes und Meldungen anonymisierter Personen kommen mit einer alten Serversicherung nicht wieder", async () => {
+    const L = await import("../server/lib/loeschbuch.mjs");
+    const { raum, t } = await neuerRaum();
+    L.loeschbuchErfassungSetzen(true);
+    try {
+      const weg1 = (await melden(t.LT, { text: "von Hand gelöscht" })).eintrag.id;
+      await melden(t.LT, { text: "bleibt" });
+      await melden(t.MA, { text: "gleich anonym" });
+      const schluessel = H.rueckmeldungSchluessel(raum, "m1");
+      const sicherung = await laden().get(schluessel, { type: "json" });
+      const standAlt = await laden().get(L.LOESCHBUCH_STAND(raum), { type: "json" });
+      const alt = await B.bestandLesen(laden(), raum);
+      expect((await api(t.LT, { aktion: "loeschen", id: weg1 })).http).toBe(200);
+      /* a1 wird nach der Sicherung anonymisiert (das Löschbuch erfasst das beim Schreiben). */
+      const g = await B.bestandLesen(laden(), raum);
+      g.bestand.mandanten[0].personen.find((p) => p.id === "a1").anonym = true;
+      await B.bestandSchreiben(laden(), raum, g.bestand, { durch: "Prüfung" });
+      /* Die ältere Sicherung kommt zurück (Bestand, Ablage, Stand); das Buch liegt außerhalb und bleibt. */
+      L.loeschbuchErfassungSetzen(false);
+      await B.bestandSchreiben(laden(), raum, alt.bestand, { durch: "Prüfung" });
+      L.loeschbuchErfassungSetzen(true);
+      await laden().setJSON(schluessel, sicherung);
+      if (standAlt) await laden().setJSON(L.LOESCHBUCH_STAND(raum), standAlt); else await laden().delete(L.LOESCHBUCH_STAND(raum));
+      const KB = await import("../server/lib/kontowiderrufbuch.mjs");
+      const WB = await import("../server/lib/widerrufbuch.mjs");
+      await KB.kontobuchGeprueft(laden()); await WB.buchGeprueft(laden());
+      process.env.CENTRIC_LOESCHBUCH = "true";
+      expect((await L.raumFreigabe(laden(), raum)).frei).toBe(true);
+      expect((await H.rueckmeldungenLesen(laden(), raum, "m1")).map((e) => e.text)).toEqual(["bleibt"]);
+      expect(JSON.stringify(await L.loeschbuchGeprueft(laden()))).not.toContain(raum);
+    } finally { delete process.env.CENTRIC_LOESCHBUCH; L.loeschbuchErfassungSetzen(undefined); L.loeschbuchVergessen(); }
+  });
+
+  it("vollständig aus dem Bestand entfernte Person: beim Speichern gehen ihre Freitexte mit, andere bleiben", async () => {
+    const { raum, t } = await neuerRaum();
+    await melden(t.MA, { text: "von der entfernten Person" });
+    await melden(t.LT, { text: "bleibt" });
+    const stand = await lese(await daten(new Request(`http://${WIRT}/api/bestand`, { headers: kopf(t.LT) }), {}));
+    const bestand = stand.bestand;
+    bestand.mandanten[0].personen = bestand.mandanten[0].personen.filter((p) => p.id !== "a1");
+    const put = await lese(await daten(new Request(`http://${WIRT}/api/bestand`, { method: "PUT",
+      headers: kopf(t.LT, { "content-type": "application/json" }), body: JSON.stringify({ bestand, etag: stand.etag }) }), {}));
+    expect(put.http, JSON.stringify(put).slice(0, 300)).toBe(200);
+    expect((await H.rueckmeldungenLesen(laden(), raum, "m1")).map((e) => e.text)).toEqual(["bleibt"]);
+    /* Auch die reine Funktion (Datenschutzlauf, Löschbuch) entfernt Fehlende; ohne Personenliste bleibt alles. */
+    expect(await H.rueckmeldungenNachfuehren(laden(), raum, { id: "m1" })).toBe(false);
+    expect(await H.rueckmeldungenNachfuehren(laden(), raum, { id: "m1", personen: [] })).toBe(true);
+    expect(await H.rueckmeldungenLesen(laden(), raum, "m1")).toEqual([]);
+  });
+});
+
 describe("Oberfläche", () => {
   const bild = (el) => renderToStaticMarkup(el);
   it("ohne Pilot nichts; im Pilot Fälligkeit, eigene Meldungen und Antwort", () => {
