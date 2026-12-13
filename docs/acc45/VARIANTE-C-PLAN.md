@@ -182,6 +182,15 @@ und die unabhängigen Reviews (Datenintegrität, Mandantentrennung); Sonnet für
 Prüfungen auf einer kleineren Lesemenge erst dort gleichwertig gemacht werden. Teil 4 des Ausgangsstands bleibt deshalb
 unverändert. Liste wirkungsloser Kernfelder leer (jede Kernänderung = Horizont), Grenzmonate immer in der Auswahl.
 
+C5 (Schreiber-Parität) ebenda: Zeile-für-Zeile-Abgleich ergab neben den vier Punkten aus 1.3 Nr. 1 einen fünften, seit
+dem Plan neuen: Personenverknüpfungen (`verknuepfungenMerken`, Variante A vom 12.12.) fehlten im Segmentschreiber; jetzt im
+Pin. `teileSchreiben` hat die Option `paritaet` (nur für C; Stempeln, Abschluss und Wirkungsbeginn ohne Option unverändert):
+Art.-16-Nachträge, F36 samt Protokollzeile, leer gewordene Scherbe der Auswahl, Löschbuch und Verknüpfungen über dieselbe
+Hilfe wie `bestandSchreiben` (`nebenspurenNachSchreiben`). Mitwirkende einer Korrektur bleiben Rückfall (C1). Fail-closed
+`unbestimmt` bei einem Nachtrag auf einem Monatsfeld. Gleichwertigkeit gegen `bestandSchreiben` in
+`pruefungen/varc-c5-paritaet.test.js` (Bestand und Abdrücke gleich). Offen in C5: Aufruf vom Teilweg aus und 503 bei
+`konflikt`/`unbestimmt`/`epoche` (mit C2).
+
 C1–C6 bleiben hinter dem Schalter (Vorgabe aus). Ausgeliefert wird C wie jede Änderung nur mit Freigabe des Images;
 eingeschaltet wird erst nach Lastabnahme und gesonderter Freigabe (Betreiber 06.12., Freigaben).
 

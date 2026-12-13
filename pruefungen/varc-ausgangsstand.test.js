@@ -174,13 +174,17 @@ const INVARIANTEN = Object.freeze({
   betriebsfolgeFortschreiben: "Verlauf der Betriebsliste (W225)",
   korrekturMitwirkendeEintragen: "Mitwirkende an einer laufenden Korrekturrevision (WP-16c)",
   loeschungenVermerken: "Löschbuch für jeden Schreibweg (S-4)",
+  verknuepfungenMerken: "Verknüpfungen gleicher Personalnummer (Variante A, 12.12.2026)",
 });
 
 describe("Variante C, Ausgangsstand 2: Schreiber-Parität (heute)", () => {
   const b = lesen("server/lib/bestand.mjs");
-  const voll = funktionsrumpf(b, "export function bestandSchreiben(") + funktionsrumpf(b, "async function bestandSchreibenGesperrt(");
+  /* C5: die Nebenspuren (F36-Zeile, Löschbuch, Verknüpfungen) liegen in einer gemeinsamen Hilfe beider Schreiber. */
+  const nebenspuren = funktionsrumpf(b, "async function nebenspurenNachSchreiben(");
+  const voll = funktionsrumpf(b, "export function bestandSchreiben(") + funktionsrumpf(b, "async function bestandSchreibenGesperrt(")
+    + nebenspuren;
   const teil = funktionsrumpf(b, "export function teileSchreiben(") + funktionsrumpf(b, "async function teileSchreibenGesperrt(")
-    + funktionsrumpf(b, "function teileGeprueft(");
+    + funktionsrumpf(b, "function teileGeprueft(") + funktionsrumpf(b, "async function paritaetHerstellen(") + nebenspuren;
   /* Aufruf oder Übergabe als Funktion (`.map(berichtigungenAbgleichen)`), Kommentare nicht gewertet. */
   const ohneKommentar = (t) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
   const hat = (rumpf) => Object.keys(INVARIANTEN).filter((n) => new RegExp(`\\b${n}\\b`).test(ohneKommentar(rumpf)));
@@ -194,9 +198,12 @@ describe("Variante C, Ausgangsstand 2: Schreiber-Parität (heute)", () => {
     expect(hat(voll)).toEqual(Object.keys(INVARIANTEN));
   });
 
-  it("heute: der Segmentschreiber stellt vier davon nicht her (C5 muss sie für den Teilweg herstellen, dann hier umstellen)", () => {
+  it("C5: der Segmentschreiber mit Parität stellt alle her außer den Mitwirkenden einer Korrektur (dort Stufe 1, teilweg-auswahl.mjs)", () => {
+    expect(nebenspuren.length).toBeGreaterThan(500);
     const fehlt = Object.keys(INVARIANTEN).filter((n) => !hat(teil).includes(n));
-    expect(fehlt).toEqual(["berichtigungenAbgleichen", "plandatenFristSichern", "korrekturMitwirkendeEintragen", "loeschungenVermerken"]);
+    expect(fehlt).toEqual(["korrekturMitwirkendeEintragen"]);
+    /* Ohne die Option bleibt der Segmentschreiber (Stempeln, Abschluss, Wirkungsbeginn) wie bisher. */
+    expect(funktionsrumpf(b, "export function teileSchreiben(")).toContain("if (opt.paritaet !== true) return unterRaumsperre(raum, () => teileSchreibenGesperrt(store, raum, teile, opt));");
   });
 });
 
