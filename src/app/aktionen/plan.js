@@ -638,6 +638,10 @@ export function aktionenPlan(k) {
           const p = s.mandanten.find((x) => x.id === s.session.mandantId)?.personen.find((x) => x.id === pid);
           const fehler = austrittWertFehler(d, p && p.eintritt);
           if (fehler) { melde(fehler); return; }
+          /* Wie beim Rollenwechsel: Ohne eine verbleibende Organisationsleitung käme niemand mehr in die Verwaltung. */
+          const alle = s.mandanten.find((x) => x.id === s.session.mandantId)?.personen || [];
+          if (p && p.rolle === "leitung" && !alle.some((x) => x.id !== pid && x.rolle === "leitung" && x.status === "aktiv" && !x.austritt)) {
+            melde("Für die letzte Organisationsleitung kann kein Austritt eingetragen werden. Erst eine Nachfolge bestimmen."); return; }
           if (austrittWeitZurueck(d, heute()) && !window.confirm(`Der Austritt ${d.split("-").reverse().join(".")} liegt mehr als 12 Monate zurück. `
             + "Der Zugang endet damit sofort; der nächste Löschlauf kann die Person unwiderruflich anonymisieren. Trotzdem eintragen?")) return;
         }

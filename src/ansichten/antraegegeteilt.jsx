@@ -227,14 +227,16 @@ export function AntraegeGeteilt({ sitz, akt }) {
                   const p = m.personen.find((x) => x.id === aktueller.personId);
                   if (!p) return null;
                   const jahr = Number(aktueller.von.slice(0, 4));
-                  const uk = urlaubskonto(m, p, jahr);
+                  /* Antrag über den Jahreswechsel: Er belastet zwei Urlaubskonten — beide zeigen. */
+                  const jahre = [...new Set([jahr, Number(String(aktueller.bis || aktueller.von).slice(0, 4))])];
                   return (<>
                     <div style={{ fontSize: 15, fontWeight: 650 }}>{p.vorname} {p.nachname}</div>
                     <div style={{ fontSize: 12.5, color: C.dim, marginTop: 3 }}>{p.funktion}</div>
                     <div style={{ display: "grid", gap: 6, marginTop: 12, fontSize: 12.5 }}>
-                      <div style={{ display: "flex", justifyContent: "space-between" }}>
-                        <span style={{ color: C.dim }}>Urlaub übrig</span>
-                        <span style={NUM}>{uk.rest} von {uk.anspruch} Tagen</span></div>
+                      {jahre.map((j) => { const uk = urlaubskonto(m, p, j); return (
+                        <div key={j} style={{ display: "flex", justifyContent: "space-between" }}>
+                          <span style={{ color: C.dim }}>Urlaub übrig{jahre.length > 1 ? ` ${j}` : ""}</span>
+                          <span style={NUM}>{uk.rest} von {uk.anspruch} Tagen</span></div>); })}
                       <div style={{ display: "flex", justifyContent: "space-between" }}>
                         <span style={{ color: C.dim }}>Stundenkonto</span>
                         <span style={NUM}>{sgnIst(stundenkonto(m, p, aktueller.von.slice(0, 7)))} h</span></div>

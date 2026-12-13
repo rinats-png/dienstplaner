@@ -109,7 +109,7 @@ describe("Ansichten mit gekürzten Daten", () => {
     expect(q).toContain("const zeigt = kontoSichtbar(sitz, p);");
     expect(APP).toContain('const kontoSichtbar = (sitz, p) => sitz.person.id === p.id\n  || (darf(sitz, "account.view.all")');
     const von = q.indexOf("{zeigt && (<>");
-    const bis = q.indexOf("Abwesenheiten {jahr}");
+    const bis = q.indexOf(">Abwesenheiten</Lab>");
     expect(von).toBeGreaterThan(0);
     expect(bis).toBeGreaterThan(von);
     /* Jede Anzeige von Urlaubsanspruch und Stundenkonto liegt im zeigt-Block. */

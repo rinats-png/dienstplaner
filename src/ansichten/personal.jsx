@@ -175,7 +175,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
                   <Avatar person={p} style={{ opacity: p.austritt ? .45 : 1 }} />
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ fontSize: 15, fontWeight: 640 }}>{p.vorname} {p.nachname}</div>
-                    <div style={{ fontSize: 12.5, color: C.dim }}>{p.funktion || rollenName(m, p.rolle)}{p.austritt ? ` · ausgetreten ${fKurz(p.austritt)}` : ""}{eintrittFehlt(p) ? " · Eintritt fehlt" : ""}{kuenftig(p) ? ` · ${eintrittText(p)}` : ""}</div>
+                    <div style={{ fontSize: 12.5, color: C.dim }}>{p.funktion || rollenName(m, p.rolle)}{p.austritt ? ` · ${p.austritt < d0 ? "ausgetreten" : "Austritt"} ${fKurz(p.austritt)}` : ""}{eintrittFehlt(p) ? " · Eintritt fehlt" : ""}{kuenftig(p) ? ` · ${eintrittText(p)}` : ""}</div>
                   </div>
                   <Pill size="sm">{rollenName(m, p.rolle)}</Pill>
                 </div>
@@ -209,7 +209,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: 14, fontWeight: 550, opacity: p.austritt ? .5 : 1 }}>
                       {p.nachname}, {p.vorname}</div>
-                    <div style={{ fontSize: 12, color: C.dimmer }}>{p.funktion}{p.austritt ? ` · ausgetreten ${fKurz(p.austritt)}` : ""}{eintrittFehlt(p) ? `${p.funktion ? " · " : ""}Eintritt fehlt` : ""}{kuenftig(p) ? `${p.funktion ? " · " : ""}${eintrittText(p)}` : ""}</div>
+                    <div style={{ fontSize: 12, color: C.dimmer }}>{p.funktion}{p.austritt ? ` · ${p.austritt < d0 ? "ausgetreten" : "Austritt"} ${fKurz(p.austritt)}` : ""}{eintrittFehlt(p) ? `${p.funktion ? " · " : ""}Eintritt fehlt` : ""}{kuenftig(p) ? `${p.funktion ? " · " : ""}${eintrittText(p)}` : ""}</div>
                   </div>
                 </div></td>
               <td style={{ padding: "13px 18px", borderBottom: `1px solid ${C.lineSoft}`, fontSize: 13, color: e ? lesbar(e.farbe) : C.dimmer }}>{e ? e.name : "—"}</td>
