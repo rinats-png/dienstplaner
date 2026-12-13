@@ -10,6 +10,7 @@
    ========================================================================== */
 import { readFileSync } from "node:fs";
 import { ohneFrage1212 } from "./frage-1212-nachtrag.mjs";   // jüngere Stellen zuerst zurück (Kommentar dort)
+import { ohneBlattNurKnopf } from "./blatt-nur-knopf-nachtrag.mjs";   // jüngste Stellen zuerst
 
 const NACHTRAG = Object.freeze(JSON.parse(readFileSync(new URL("./fixtures/verwerfen-1212-nachtrag.json", import.meta.url), "utf8")));
 
@@ -17,5 +18,5 @@ export function ohneVerwerfen1212(datei, text) {
   return (NACHTRAG[datei] || []).reduce((t, [neu, alt]) => {
     if (t.split(neu).length !== 2) throw new Error(`Verwerfen-1212-Nachtrag in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);
     return t.replace(neu, () => alt);
-  }, ohneFrage1212(datei, text));
+  }, ohneFrage1212(datei, ohneBlattNurKnopf(datei, text)));
 }

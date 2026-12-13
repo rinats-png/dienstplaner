@@ -3,6 +3,8 @@
    - src/ansichten/speicherlage.jsx: Das Konfliktfenster nennt, was nicht übernommen wird (ohne neue Stile).
    Die Rückrechnung nimmt genau diese Stellen wörtlich zurück (je genau einmal, sonst Fehler).
    Verhalten: pruefungen/konflikt409-stempel.test.js. */
+import { ohneBlattNurKnopf } from "./blatt-nur-knopf-nachtrag.mjs";   // jüngste Stellen zuerst
+
 const NACHTRAG = Object.freeze({
   "src/App.jsx": [
     ["      onSchliessen={() => { setKonflikt(false); if (SP.konfliktLage() || SP.konfliktOhneAbsage()) setNichtGespeichert(SP.ausstehend()); }}\n      onUebernehmen={(uebernehmen) => {\n        /* Den eigenen Stand noch einmal schicken, ohne das, was der Server nie annimmt (app/uebernahme.js). Erst mit\n           dieser Entscheidung übernimmt speicher.js den ETag aus der Absage (vorher Sendesperre). Erfolg meldet erst\n           das gelungene Speichern. */\n        SP.konfliktLoesen(\"meins\");\n        setNichtGespeichert((l) => (l && l.art === \"konfliktOffen\" ? null : l));\n        const setzen = (b) => { const n = { ...b, stand: (ref.current.stand || 0) + 1 }; zuletztGeschrieben.current = abbildVon(n); ref.current = n; setDb(n); return n; };\n        setKonflikt(false);\n        uebernehmen({ stand: () => ref.current, setzen, schreib: SP.schreib, melde,\n          onFehler: (l) => setNichtGespeichert(l), onRest: (r) => setKonflikt({ nachUebernahme: r }) });\n      }} />) : null;\n",
@@ -26,8 +28,10 @@ const NACHTRAG = Object.freeze({
 });
 
 export function ohneKonflikt409(datei, text) {
+  /* leisten.jsx nimmt verwerfen-1212-nachtrag.mjs zurück. */
+  const davor = datei === "src/ansichten/speicherlage.jsx" ? ohneBlattNurKnopf(datei, text) : text;
   return (NACHTRAG[datei] || []).reduce((t, [neu, alt]) => {
     if (t.split(neu).length !== 2) throw new Error(`Nachtrag Konflikt 409 in ${datei} nicht genau einmal: ${neu.slice(0, 60)}`);
     return t.replace(neu, () => alt);
-  }, text);
+  }, davor);
 }

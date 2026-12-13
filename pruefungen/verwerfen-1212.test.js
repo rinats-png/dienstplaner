@@ -43,8 +43,8 @@ describe("Eingaben verwerfen", () => {
 
   it("Blatt: Escape und Hintergrund gehen über den Schutz, „Fertig“ schließt unmittelbar", () => {
     const blatt = SRC("ui/leisten.jsx");
-    expect(blatt).toContain("schliessen.current = schutz.schliessen;");
-    expect(blatt).toContain('className="sheet-back" onClick={schutz.schliessen}');
+    expect(blatt).toContain("schliessen.current = nurKnopf ? () => {} : schutz.schliessen;");
+    expect(blatt).toContain('className="sheet-back" onClick={nurKnopf ? undefined : schutz.schliessen}');
     expect(blatt).toContain("onChange={schutz.merke}");
     expect(blatt).toContain("onClick={onClose}>Fertig</Btn>");
   });

@@ -454,7 +454,7 @@ export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null, p
 }
 
 /* Nach „Meinen Stand übernehmen“: Was wegen des zu neuen Zugangs nicht mitging (ENTSCHEIDENDE_NEU, app/uebernahme.js),
-   bleibt mit vollständiger Liste stehen, bis es geschlossen wird — die eigenen Eingaben sind sonst nirgends mehr. */
+   bleibt mit vollständiger Liste stehen, bis es über „Fertig“ geschlossen wird (nicht per Escape oder Klick daneben) — die eigenen Eingaben sind sonst nirgends mehr. */
 function UebernahmeRest({ rest, onSchliessen, melde }) {
   const sichern = () => {
     const marke = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
@@ -462,7 +462,7 @@ function UebernahmeRest({ rest, onSchliessen, melde }) {
       "application/json;charset=utf-8")) melde("Als Datei gesichert.");
   };
   return (
-    <Sheet open onClose={onSchliessen} titel="Nicht übernommen" width={560}>
+    <Sheet open nurKnopf onClose={onSchliessen} titel="Nicht übernommen" width={560}>
       <p>Dein Zugang ist für die Zeit von Leitung und Planung noch zu neu. Bei diesen Ist-Zeiten
         ({rest.liste.length}) bleibt der gespeicherte Stand:
         {rest.liste.map((a) => <span key={`${a.name}|${a.datum}`}><br />{a.name}, {a.datum.split("-").reverse().join(".")}:
@@ -481,12 +481,13 @@ const WEITERES_ERSETZT = "Auch weitere Änderungen anderer seit deinem letzten L
 
 export function Konfliktfenster({ lage, onSchliessen, onUebernehmen, melde }) {
   const rahmen = useRef(null);
+  const nurKnopf = !!(lage && lage.nachUebernahme);   // die Liste schließt nur über ihre Schaltfläche, nicht per Escape
   useEffect(() => {
-    const f = (e) => { if (e.key === "Escape") onSchliessen(); };
+    const f = (e) => { if (e.key === "Escape" && !nurKnopf) onSchliessen(); };
     window.addEventListener("keydown", f);
     if (rahmen.current) rahmen.current.focus();
     return () => window.removeEventListener("keydown", f);
-  }, [onSchliessen]);
+  }, [onSchliessen, nurKnopf]);
 
   if (lage && lage.nachUebernahme) return <UebernahmeRest rest={lage.nachUebernahme} onSchliessen={onSchliessen} melde={melde} />;
   const monate = Array.isArray(lage && lage.monate) ? lage.monate.map(monatText) : [];   // „2026-11“ → „November 2026“

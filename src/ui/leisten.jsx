@@ -118,7 +118,7 @@ export const BlattHinweis = createContext(/** @type {any} */ (null));
 export const BLATT_ZU = "centric-blatt-zu";
 const BLATT_STAPEL = "centric-blatt-stapel";   // ANW-T03-1 (B1): der Hinweis steht nur im obersten Blatt
 
-export function Sheet({ open, onClose, titel, children, width = 700, erledigt = false, onVerwerfen = null, sofort = false }) {
+export function Sheet({ open, onClose, titel, children, width = 700, erledigt = false, onVerwerfen = null, sofort = false, nurKnopf = false }) {
   const blatt = useRef(null);
   const vorher = useRef(null);
   /* onClose steht in einer Ref, nicht in den Abhängigkeiten des Effekts.
@@ -129,7 +129,7 @@ export function Sheet({ open, onClose, titel, children, width = 700, erledigt = 
      bekam „Ö". */
   const schutz = useVerwerfSchutz(!!open, onClose, erledigt, onVerwerfen, sofort);
   const schliessen = useRef(schutz.schliessen);
-  schliessen.current = schutz.schliessen;   // Escape: mit Eingaben erst fragen
+  schliessen.current = nurKnopf ? () => {} : schutz.schliessen;   // Escape: mit Eingaben erst fragen; nurKnopf: gar nicht
   const hinweis = useContext(BlattHinweis);
   const [oben, setOben] = useState(true);
   /* ANW-T03-1 (B1): Der Auslöser wird beim Darstellen festgehalten, vor den Effekten der Kinder — die Leiste im Blatt
@@ -154,7 +154,7 @@ export function Sheet({ open, onClose, titel, children, width = 700, erledigt = 
       + ' select:not([disabled]), [tabindex]:not([tabindex="-1"])'))
       .filter((el) => el.offsetParent !== null);
 
-    const erste = fokussierbar()[0];
+    const erste = nurKnopf ? null : fokussierbar()[0];   // nurKnopf: Fokus aufs Blatt, ein Enter schließt nicht
     if (erste) erste.focus();
     else knoten.focus();
 
@@ -186,7 +186,7 @@ export function Sheet({ open, onClose, titel, children, width = 700, erledigt = 
       const liste = fokussierbar();
       if (!liste.length) return;
       const ersteE = liste[0], letzteE = liste[liste.length - 1];
-      if (e.shiftKey && document.activeElement === ersteE) { e.preventDefault(); letzteE.focus(); }
+      if (e.shiftKey && (document.activeElement === ersteE || (nurKnopf && document.activeElement === knoten))) { e.preventDefault(); letzteE.focus(); }
       else if (!e.shiftKey && document.activeElement === letzteE) { e.preventDefault(); ersteE.focus(); }
     };
     knoten.addEventListener("keydown", taste);
@@ -203,10 +203,10 @@ export function Sheet({ open, onClose, titel, children, width = 700, erledigt = 
       if (z && typeof z.focus === "function" && document.contains(z)) z.focus();
       window.dispatchEvent(new Event(BLATT_ZU));   // ANW-T03-1: die Leiste „Nicht gespeichert“ meldet sich danach
     };
-  }, [open]);
+  }, [open, nurKnopf]);
 
   if (!open) return null;
-  return (<><div className="sheet-back" onClick={schutz.schliessen}>
+  return (<><div className="sheet-back" onClick={nurKnopf ? undefined : schutz.schliessen} onMouseDown={nurKnopf ? (e) => { if (e.target === e.currentTarget) e.preventDefault(); } : undefined}>
     <div className="blatt" ref={blatt} tabIndex={-1} role="dialog" aria-modal="true"
       aria-label={typeof titel === "string" ? titel : undefined}
       onClick={(e) => { e.stopPropagation(); if (e.target.closest?.("[data-aendert]")) schutz.merke(e); }}   /* Knöpfe, die einen Entwurf ändern */
