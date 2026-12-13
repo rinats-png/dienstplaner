@@ -919,7 +919,9 @@ function Betrieb({ sitz, akt }) {
         <CardHead>Daten</CardHead>
         <div style={{ padding: 22, display: "flex", gap: 11, flexWrap: "wrap" }}>
           <Btn onClick={akt.exportCSV}>Monatsplan als CSV</Btn>
-          <Btn onClick={() => window.print()}>Drucken</Btn>
+          {/* Vorher druckte „Drucken“ diese Einstellungsseite. Jetzt derselbe Aushangplan wie im Monatsplan (laufender Monat). */}
+          {darf(sitz, "plan.view.unit") && <Btn onClick={() => akt.aushangPDF(heute().slice(0, 7), sitz.person.bereich !== "ALLE"
+            ? sitz.person.bereich : (m.einheiten.find((x) => !x.pool) || {}).id)}>Aushangplan drucken</Btn>}
           <Btn onClick={akt.exportJSON}>Sicherung exportieren</Btn>
         </div>
       </Card>
