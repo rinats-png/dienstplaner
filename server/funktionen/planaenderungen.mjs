@@ -7,6 +7,7 @@ import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rech
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
+import { kiNotschalterGreift } from "../lib/schalter.mjs";
 import { laufenderTag } from "../lib/planfreigabe.mjs";
 import { standLesen, standSchreiben } from "../lib/aenderungsstand.mjs";
 import { aenderungsuebersicht, meineAenderungen, aenderungsstandErzeugen } from "../lib/intelligence/funktionen/aenderungsuebersicht.mjs";
@@ -92,7 +93,7 @@ export async function planaenderungenBehandeln(req, an = AENDERUNGEN_AN) {
 
     /* Zweite Ebene: der Betrieb. Nicht freigegeben, pausiert oder unlesbar: für die Oberfläche „nicht vorhanden“. */
     const mandant = eigenerMandant(bestand, s);
-    const betriebOk = !!mandant && kiBetriebsEntscheidung(mandant.einstellungen, "F15") === "OK";
+    const betriebOk = !!mandant && kiBetriebsEntscheidung(mandant.einstellungen, "F15") === "OK" && !kiNotschalterGreift(s.bestand, mandant.id);
     if (istStatus) return antwort({ verfuegbar: betriebOk, art: betriebOk ? art : null });
     if (!betriebOk) return antwort({ fehler: "Gibt es nicht." }, 404);
 
