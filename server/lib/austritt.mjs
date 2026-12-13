@@ -84,9 +84,13 @@ function letzteAktiveLeitungFehler(altB, neuB) {
     const vorher = personen(alt.get(m.id)).filter(aktiveLeitung);
     if (!vorher.length || personen(m).some(aktiveLeitung)) continue;
     const jetzt = new Map(personen(m).map((p) => [String(p.id), p]));
-    if (vorher.some((v) => { const p = jetzt.get(String(v.id)); return p && leer(p.austritt); }))
-      return { code: LETZTE_LEITUNG,
-        grund: "Die letzte aktive Organisationsleitung lässt sich nicht stilllegen. Erst eine Nachfolge bestimmen." };
+    /* Auch das Entfernen zählt (kein Austritt dort, weil es die Person nicht mehr gibt). Nur das Speichern ruft diese
+       Regel; Wiederherstellung und Löschlauf des Datenschutzes laufen nicht darüber. */
+    const betroffen = vorher.find((v) => { const p = jetzt.get(String(v.id)); return !p || leer(p.austritt); });
+    if (!betroffen) continue;
+    const p = jetzt.get(String(betroffen.id));
+    const was = !p ? "entfernen" : p.rolle !== "leitung" ? "in eine andere Rolle versetzen" : "stilllegen";
+    return { code: LETZTE_LEITUNG, grund: `Die letzte aktive Organisationsleitung lässt sich nicht ${was}. Erst eine Nachfolge bestimmen.` };
   }
   return null;
 }

@@ -36,6 +36,7 @@
    ========================================================================== */
 
 import { fristen } from "./aufbewahrung.mjs";
+import { nachweiseFuerAuskunft, NACHWEIS_AUSKUNFT_HINWEIS } from "./einsatz-nachweis.mjs";
 import { geplanterDienst, tagePlus } from "./zeiterfassung.mjs";
 import { accountLesenPerId } from "./accounts.mjs";
 import { BESTAETIGUNG_FELDER, wachbuchEigene, MODELL_FELDER_EIGEN, entwurfLesesicht } from "./sicht.mjs";
@@ -247,12 +248,13 @@ export function auskunftQuelleLeitung(sichtM, rohM, sitzung, an = undefined) {
  * @param {object} person  der Personendatensatz aus m
  * @param {{ raum: string, erstellt: string, umfang: "selbst"|"leitung", protokoll?: object[],
  *   push?: boolean, kalender?: boolean, mailBestaetigtAm?: string|null, konto?: object|null, eigeneSicht?: object|null, zustellprotokoll?: object[]|null,
- *   berichtigungen?: object[]|null, aenderungsstand?: object|null }} o
+ *   berichtigungen?: object[]|null, aenderungsstand?: object|null, einsatzNachweise?: any[] }} o
  *   `eigeneSicht`: derselbe Betrieb in der Sicht einer Beschäftigten (bestandFuerRolle) —
  *   aus ihr kommen die Sammlungen mit eigenen Einträgen, ohne Daten Dritter.
  */
 export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [], push = false, kalender = false, mailBestaetigtAm = null,
-  konto = null, eigeneSicht = null, zustellprotokoll = null, berichtigungen = null, aenderungsstand = null }) {
+  konto = null, eigeneSicht = null, zustellprotokoll = null, berichtigungen = null, aenderungsstand = null,
+  einsatzNachweise = [] }) {
   const pid = person.id;
   const selbst = umfang === "selbst";
   const abweichungen = Object.entries(m.abweichungen || {}).filter(([k]) => eigenerSchluessel(pid)(k))
@@ -287,6 +289,8 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
   const wachbucheintraege = modulEintraege(wachbuchEigene(m.wachbuch, { ich: pid }))
     .map((x) => felder(x, ["id", "datum", "uhrzeit", "objektId", "art", "einheitId", "erfasst", "nachtragZu"]))
     .sort((a, b) => String(a.datum).localeCompare(String(b.datum)) || String(a.uhrzeit).localeCompare(String(b.uhrzeit)) || String(a.id).localeCompare(String(b.id)));
+  const nachweise = nachweiseFuerAuskunft(einsatzNachweise, pid,
+    new Map((m.personen || []).filter((p) => p && typeof p === "object" && p.rolle).map((p) => [String(p.id), String(p.rolle)])));
   const bereitschaftsdienste = Object.entries(m.bereitschaft || {}).filter(([k]) => eigenerSchluessel(pid)(k))
     .map(([k, v]) => ({ datum: String(k).split("|")[1], eintrag: v }))
     .sort((a, b) => String(a.datum).localeCompare(String(b.datum)));
@@ -364,6 +368,7 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
     stempel: stempelOhneDritte(nachTag(m.einstempeln, pid), pid),
     ...(mitZeitfeldern(nachTag(m.einstempeln, pid)) ? { stempelZeitfelder: STEMPEL_ZEITFELDER_LEGENDE } : {}),
     istZeiten: nachTag(m.erfassung, pid),
+    ...(nachweise.length ? { einsatzNachweise: nachweise, einsatzNachweiseHinweis: NACHWEIS_AUSKUNFT_HINWEIS } : {}),
     /* Monatsabschluss (WP-16): das eingefrorene Ist abgeschlossener Monate (Review H1) und die nach dem
        Abschluss abgewiesenen eigenen Stempel samt Zähler (Review M2). */
     istEingefroren: nachTag(eingefrorenFuerPerson(m, pid), pid),

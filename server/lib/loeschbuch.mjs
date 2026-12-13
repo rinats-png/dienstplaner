@@ -665,6 +665,15 @@ async function anwenden(store, b, raum) {
     const g = await bestandLesenStreng(store, raum);
     if (!g) return 0;
     const r = bestandBereinigen(b, g.bestand, raum, { raeumen, anonymisiere, standortKontrolliert: loeschwegKontrolliertAn() });
+    /* N08C: Die Nachweise liegen neben dem Bestand und kamen mit derselben Wiederherstellung zurück — auf den bereinigten
+       Stand nachziehen (auch ohne Änderung am Bestand). */
+    const { nachweiseNachfuehren } = await import("./einsatz-nachweis-ablage.mjs");
+    const heute = new Date().toISOString().slice(0, 10);
+    for (const m of Array.isArray(r.bestand.mandanten) ? r.bestand.mandanten : []) {
+      if (!m || m.id === undefined) continue;
+      const tag = String(m.aufbewahrung?.zuletztGeraeumt || "");
+      await nachweiseNachfuehren(store, raum, m, { fristTag: TAG.test(tag) ? (tag < heute ? tag : heute) : null });
+    }
     if (!r.geaendert) return 0;
     const w = await bestandSchreiben(store, raum, r.bestand, { erwarteterStand: g.stand, durch: "Löschbuch (nach Wiederherstellung)" });
     if (!w || !w.ok) throw new LoeschbuchFehler("Bestand ließ sich nach dem Anwenden nicht schreiben.");

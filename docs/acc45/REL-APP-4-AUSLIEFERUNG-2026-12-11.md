@@ -552,3 +552,9 @@ Inhalt: § 34a GewO – neue Sicherheits- und Leitstellenbetriebe prüfen Bewach
 - Inhalt: Monatswechsel räumt offene Rückfragen; Monate vor Kontobeginn gelten nicht als offene Vormonate; Hinweis bei Abwesenheit außerhalb der Beschäftigung; Bereinigung abgelaufener Herkunftseinträge; erste Vorstufen der Variante C ohne Aufrufer.
 - Prüfungen: CI auf dem ausgelieferten Commit vollständig grün.
 - Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
+
+## 4bd — 13.12.2026, 14:49 Uhr (MEZ)
+- Bild `centric-dp:518878aa` (`sha256:93ce45662fe99ada1fca04c83d50040067d5c610da68ad650d5048bcda8fc217`); Rückweg `centric-dp:e9e308fe`, Satz `.vor-20261213T134833Z`.
+- Inhalt: Anfragegrößen und gleichzeitige Verarbeitung begrenzt (Anmeldung, Import, Kalender-Abrufe, Wege ohne Anmeldung); Rangschutz beim Austritt einer Organisationsleitung, die letzte aktive bleibt geschützt; „nicht bewertbar“ statt 0 bei fehlender Arbeitszeitverteilung; Bestätigung verlängerter Einsätze und Variante C Stufen C2/C4 ausgeliefert, Schalter aus.
+- Prüfungen: CI auf dem ausgelieferten Commit vollständig grün.
+- Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.

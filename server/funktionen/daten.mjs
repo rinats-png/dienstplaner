@@ -65,7 +65,7 @@ import { antragPruefen, auswirkungsvorschau, aenderungAnwenden, registerAnsicht,
 import { registerLesen, registerSchreiben } from "../lib/regelregister-ablage.mjs";
 import { vertragAnlegen, statusWechseln, folge as vertragFolge } from "../lib/vertragsstatus.mjs";
 import { vertragSchluessel, vertragLesen, vertragSchreiben, vertraegeAuflisten } from "../lib/vertragsstatus-ablage.mjs";
-import { LOESCHREGELN } from "../lib/loeschregeln.mjs";
+import { LOESCHREGELN, gesperrteArten } from "../lib/loeschregeln.mjs";
 import { planNachtragPruefen, nachtragFormFehler, nachtragsfeldSetzen, NACHTRAG_FELD } from "../lib/plan-nachtrag.mjs";
 import { nachtraegeKuerzen, anonymeKennungen } from "../lib/plan-nachtrag-daten.mjs";
 import { archivGeaendert, archivAngleichen, archivFehler, DIENSTART_ARCHIV_RECHT } from "../lib/dienstart-archiv.mjs";
@@ -140,6 +140,7 @@ import { bestaetigtAm, bestaetigungEntfernen } from "../lib/mailbestaetigung.mjs
 import { standEntfernen } from "../lib/aenderungsstand.mjs";
 import { zustellen, pushSchluessel, geraetAbmelden, geraetAusRumpf, personBereinigen, zustellStatusEigene } from "../lib/versand.mjs";
 import { standFuerAuskunft } from "../lib/aenderungsstand.mjs";
+import { nachweiseLesen, nachweiseNachfuehren, nachweiseWiederherstellen } from "../lib/einsatz-nachweis-ablage.mjs";
 import { auskunftBauen, auskunftQuelleLeitung, protokollZurPerson, kontoFuerAuskunft, AUSKUNFT_FUER_ANDERE } from "../lib/auskunft.mjs";
 import { modulProtokollZeilen, bestandOhneModuleinstellungen, BRANCHENMODULE, bestandGrenzenFehler, GRENZE_UNGUELTIG_CODE } from "../lib/branchenmodule.mjs";
 import { bestandTarifbindungFehler, TARIFBINDUNG_UNGUELTIG_CODE } from "../lib/tarifbindung.mjs";
@@ -172,7 +173,7 @@ import { VORLAGEN, vorlageBestand, demoGestaltPruefen, demoOhneVertrag, codeBind
 import { datenrettungGueltig, datenrettungVerbrauchen, betriebAusSicherung } from "../lib/sicherungen.mjs";
 import { SICHERUNG_ROLLEN, WIEDERHERSTELLEN_ROLLEN, MARKE, sicherungAnlegen, eigenerBetrieb,
   betriebsSicherung, auszuduennen, listenEintrag, betriebWiederherstellen,
-  vollausgabeBetrieb } from "../lib/sicherungen.mjs";
+  vollausgabeBetrieb, VORLAUF_DURCH } from "../lib/sicherungen.mjs";
 import { vorgangBelegen } from "../lib/betreiber-vorgang.mjs";
 /* Sitzungen liegen in lib/sitzungen.mjs — dieselbe Logik wie vorher hier,
    nur an einer Stelle: Künftig legen auch Einladung und Passwort-Reset
@@ -3419,6 +3420,28 @@ async function behandeln(req, context, ctx) {
       } catch (e) {
         await protokoll("fehler", ks, "zustellung-bereinigen", String(e && e.message || e).slice(0, 200)).catch(() => {});
       }
+      /* N08C: Nachweise verlängerter Einsätze liegen neben dem Bestand; das Speichern selbst ändert sie nie. Nur wenn hier
+         eine Person anonymisiert wurde oder ein Löschlauf lief, gehen die bestehenden Regeln mit (Stichtag von HEUTE, nicht
+         aus dem Rumpf). */
+      try {
+        for (const mAlt of (jetzt && Array.isArray(jetzt.bestand && jetzt.bestand.mandanten) ? jetzt.bestand.mandanten : [])) {
+          const mNeu = (Array.isArray(zuSchreiben && zuSchreiben.mandanten) ? zuSchreiben.mandanten : []).find((x) => x && x.id === mAlt.id);
+          if (!mNeu || !Array.isArray(mNeu.personen) || !Array.isArray(mAlt.personen)) continue;
+          const vorher = anonymeKennungen(mAlt.personen);
+          const lauf = String(mNeu.aufbewahrung?.zuletztGeraeumt || "") > String(mAlt.aufbewahrung?.zuletztGeraeumt || "")
+            && !gesperrteArten(LOESCHREGELN, heuteBerlin()).has("plan");
+          if (!lauf && ![...anonymeKennungen(mNeu.personen)].some((id) => !vorher.has(id))) continue;
+          /* Vor dem Löschen ein Rückweg mit den Nachweisen (Kategorie und Frist wie vor dem Datenschutzlauf); ohne ihn bleibt
+             alles liegen und der tägliche Lauf holt es nach. */
+          await nachweiseNachfuehren(store, s.bestand, mNeu, { fristTag: lauf ? heuteBerlin() : null,
+            sichern: (einsatzNachweise) => sicherungAnlegen(store, s.bestand,
+              betriebsSicherung(jetzt.bestand, { betrieb: mAlt }, { stand: jetzt.stand, einsatzNachweise }),
+              { metadata: { zeit: new Date().toISOString(), durch: VORLAUF_DURCH, automatisch: "ja", vorlauf: "datenschutzlauf",
+                mandantId: String(mAlt.id) } }) });
+        }
+      } catch (e) {
+        await protokoll("fehler", ks, "einsatznachweis", String(e && e.message || e).slice(0, 200)).catch(() => {});
+      }
       /* Review N-E: Änderungen an Paketen, Zustimmungen, Grundlagen und Pilot stehen im Serverprotokoll
          (ohne Freitexte). Ein Protokollfehler ändert nichts am gespeicherten Vorgang. */
       if (s.rolle === "betreiber") {
@@ -6352,7 +6375,8 @@ async function behandeln(req, context, ctx) {
       const mitBerichtigung = modulBerichtigungAn();
       const mRohA = mitBerichtigung ? eigenerMandant(mitA.bestand, s) : null;
       const inhalt = auskunftBauen(mitBerichtigung && selbst ? berichtigungenWirken(mA) : mA, personA, { raum: s.bestand, erstellt,
-        umfang: selbst ? "selbst" : "leitung", ...zusatz, ...(mRohA ? { berichtigungen: berichtigungenZurPerson(mRohA, personA.id) } : {}) });
+        umfang: selbst ? "selbst" : "leitung", einsatzNachweise: await nachweiseLesen(store, s.bestand, mA.id),
+        ...zusatz, ...(mRohA ? { berichtigungen: berichtigungenZurPerson(mRohA, personA.id) } : {}) });
       await protokoll("auskunft", kA, "erfolg", `${selbst ? "selbst" : "durch Leitung"} · Person ${personA.id}`, wer);
       return antwort(inhalt, 200, { "content-disposition":
         `attachment; filename="auskunft-${String(personA.id).replace(/[^A-Za-z0-9_-]/g, "_")}-${erstellt.slice(0, 10)}.json"` });
@@ -6383,6 +6407,7 @@ async function behandeln(req, context, ctx) {
       await protokoll("vollausgabe", kennung(req, s), "erfolg",
         `${s.nurSicherung ? "Schlüssel" : "Sitzung"} · ${va.betrieb.id}`);
       const marke = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+      const nachweiseV = await nachweiseLesen(store, s.bestand, va.betrieb.id);
       return antwort({
         centric: "vollausgabe",
         fassung: 2,
@@ -6394,6 +6419,7 @@ async function behandeln(req, context, ctx) {
         mandantId: va.betrieb.id,
         stand: mit.stand,
         bestand: { version: mit.bestand.version, stand: mit.bestand.stand, mandanten: [va.betrieb] },
+        ...(nachweiseV.length ? { einsatzNachweise: nachweiseV } : {}),
       }, 200, { "content-disposition": `attachment; filename="centric-${s.bestand}-${marke}.json"` });
     }
 
@@ -6638,7 +6664,8 @@ async function behandeln(req, context, ctx) {
            (eigene Antwort statt des allgemeinen „Serverfehler“); Lese- und Sperrfehler laufen weiter nach außen. */
         try {
           marke = await sicherungAnlegen(store, s.bestand,
-            betriebsSicherung(mit.bestand, o, { stand: mit.stand, durch: s.name || null }),
+            betriebsSicherung(mit.bestand, o, { stand: mit.stand, durch: s.name || null,
+              einsatzNachweise: await nachweiseLesen(store, s.bestand, o.betrieb.id) }),
             { metadata: { zeit: new Date().toISOString(), durch: s.name || null,
               mandantId: o.betrieb.id, rolle: s.rolle } });
         } catch (e) { fehlerS = e; }
@@ -6819,7 +6846,7 @@ async function behandeln(req, context, ctx) {
         const abdruck = createHash("sha256").update(JSON.stringify(alt2)).digest("hex");
         /* Wirkungsbeginn der Sicherung, roh (betriebWiederherstellen behält Felder außerhalb VOLL_BETRIEB ohnehin aus dem jetzigen Stand). */
         const sicherRohW = betriebAusSicherung(alt2, ortJetztW.betrieb.id);
-        return { w, ortJetztW, ortNeuW, abdruck, schutz, rettung, sicherRohW };
+        return { w, ortJetztW, ortNeuW, abdruck, schutz, rettung, sicherRohW, nachweiseGesichert: alt2.einsatzNachweise };
       };
 
       /* P2-21 (Empfehlung B, ENTSCHEIDUNGSLISTE): Fachprüfung der zurückgespielten Einteilungen mit derselben
@@ -6966,6 +6993,15 @@ async function behandeln(req, context, ctx) {
           return antwort({ fehler: "konflikt",
             text: "Während der Wiederherstellung hat jemand gespeichert. Bitte neu laden.",
             etag: ergW.stand }, 409);
+        }
+        /* N08C: Nachweise aus der Sicherung nur ergänzen (nie ersetzen oder entfernen), nach dem Tausch des Bestands. */
+        try {
+          const ergaenzt = await nachweiseWiederherstellen(store, s.bestand, { jetzt: unter.ortJetztW.betrieb, neu: ortNeuW.betrieb,
+            gesichert: unter.nachweiseGesichert, fristTag: gesperrteArten(LOESCHREGELN, heuteBerlin()).has("plan") ? null : heuteBerlin() });
+          if (ergaenzt) await protokoll("schreiben", kW, "einsatznachweis", `wiederhergestellt aus ${marke}: ${ergaenzt} ergänzt`, wer);
+        } catch (e) {
+          await protokoll("schreiben", kW, "fehler", `wiederherstellen ${marke}: Einsatznachweise nicht ergänzt`, wer);
+          console.error(`Einsatznachweise (${s.bestand}) nicht wiederhergestellt: ${String(e && /** @type {any} */ (e).message || e).slice(0, 200)}`);
         }
         await protokoll("schreiben", kW, "erfolg",
           `wiederhergestellt aus ${marke}${w.stempelBehalten ? ` · ${w.stempelBehalten} Stempel behalten` : ""}`
