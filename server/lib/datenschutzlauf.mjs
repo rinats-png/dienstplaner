@@ -55,7 +55,7 @@
    datenschutzlauf:letzter.
    ========================================================================== */
 
-import { nachweiseNachfuehren } from "./einsatz-nachweis-ablage.mjs";
+import { nachweiseNachfuehren, nachweiseLesen } from "./einsatz-nachweis-ablage.mjs";
 import { vorschau, berichtstext, aufbewahrungFehler, stichtage } from "./aufbewahrung.mjs";
 /* F23 (a), W183: raeumen mit kontrolliertem Standort-Schritt (ohne Schalter dasselbe wie aufbewahrung.mjs). */
 import { raeumen } from "./standortloeschung.mjs";
@@ -255,7 +255,17 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln }) {
             berichte.push({ m, mandant, bericht });
             mandanten.push(mandant);
           }
-          if (berichte.length) {
+          /* N08C: Was bei den Nachweisen fällig ist (Stand dieses Laufs, neu Anonymisierte), steht vor dem Löschen fest —
+             der Betrieb wird dann gesichert, auch wenn am Bestand selbst nichts zu löschen ist. */
+          const nachweisArbeit = [];
+          for (const m of nachweisZiele) {
+            const stand = mandanten.find((x) => x && x.id === m.id) || m;
+            const fristTag = darf("plandaten") ? heute : null;
+            const r = await nachweiseNachfuehren(store, raum, stand, { fristTag, zaehlen: true });
+            if (r.entfernt || r.geleert) nachweisArbeit.push({ m, stand, fristTag, r });
+          }
+          const zuSichern = loeschen ? [...new Set([...berichte.map((x) => x.m), ...nachweisArbeit.map((x) => x.m)])] : [];
+          if (zuSichern.length) {
             /* Schutzsicherung vor dem löschenden Schreiben — wie im PUT-Pfad
                bei auffälligem Verlust (daten.mjs). Sie ist der Rückweg: Scheitert
                sie, wird in diesem Raum nichts gelöscht (Betreiberentscheidung
@@ -268,8 +278,9 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln }) {
             /* S-3: begrenzt — je betroffenem Betrieb nur dieser Betrieb (umfang „betrieb“, Rückweg über betriebAusSicherung),
                nicht der ganze Raum; eigene Kategorie mit höchstens VORLAUF_TAGE Tagen (sicherungsPlan). */
             try {
-              for (const { m } of berichte)
-                await sicherungAnlegen(store, raum, betriebsSicherung(g.bestand, { betrieb: m }, { stand: g.stand, jetzt }),
+              for (const m of zuSichern)
+                await sicherungAnlegen(store, raum, betriebsSicherung(g.bestand, { betrieb: m },
+                  { stand: g.stand, jetzt, einsatzNachweise: await nachweiseLesen(store, raum, m.id) }),
                   { jetzt, metadata: { zeit: jetzt.toISOString(), durch: VORLAUF_DURCH, automatisch: "ja", vorlauf: "datenschutzlauf",
                     mandantId: String(m.id) } });
             } catch (e) {
@@ -277,6 +288,8 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln }) {
               await protokoll("fehler", "system", "datenschutzlauf", `${raum}: Sicherung fehlgeschlagen, Änderung nicht durchgeführt (${code})`);
               throw Object.assign(new Error(`Sicherung fehlgeschlagen, Änderung nicht durchgeführt (${code})`), { sicherung: true });
             }
+          }
+          if (berichte.length) {
             const erg = await bestandSchreiben(store, raum, { ...g.bestand, mandanten },
               { erwarteterStand: g.stand, durch: "Löschlauf (Aufbewahrungsfristen)", sperrVermerk: true });
             if (!erg.ok) throw new Error("Konflikt beim Schreiben");
@@ -293,12 +306,8 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln }) {
                 }
             }
           }
-          /* Nach dem Schreiben: mit dem Stand dieses Laufs (neu Anonymisierte). Frist wie die Plandaten. */
-          for (const m of nachweisZiele) {
-            const stand = mandanten.find((x) => x && x.id === m.id) || m;
-            const fristTag = darf("plandaten") ? heute : null;
-            const r = await nachweiseNachfuehren(store, raum, stand, { fristTag, zaehlen: !loeschen });
-            if (!r.entfernt && !r.geleert) continue;
+          for (const { m, stand, fristTag, r } of nachweisArbeit) {
+            if (loeschen) await nachweiseNachfuehren(store, raum, stand, { fristTag });
             const feld = loeschen ? "nachweiseGeraeumt" : "nachweiseFaellig";
             vermerk[feld] = (vermerk[feld] || 0) + r.entfernt + r.geleert;
             await protokoll("loeschlauf", "system", loeschen ? "erfolg" : "vorschau",

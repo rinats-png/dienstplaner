@@ -198,6 +198,11 @@ describe("W250 letzte Organisationsleitung", () => {
     expect(letzteLeitungFehler(stand(L("a"), L("b")), stand(L("a", "2027-01-31"), L("b", "2027-01-31")))).not.toBeNull();
     expect(letzteLeitungFehler(stand(L("a", "2027-01-31")), stand(L("a", "2027-02-28")))).toBeNull();
     expect(letzteLeitungFehler(stand(L("a", "2027-01-31")), stand(L("a")))).toBeNull();
+    /* Rolle und Entfernen: je die passende Meldung; mit Nachfolge geht beides. */
+    expect(letzteLeitungFehler(stand(L("a")), stand(L("a", null, { rolle: "planer" }))).grund).toContain("in eine andere Rolle versetzen");
+    expect(letzteLeitungFehler(stand(L("a"), L("p", null, { rolle: "planer" })), stand(L("p", null, { rolle: "planer" }))).grund).toContain("entfernen");
+    expect(letzteLeitungFehler(stand(L("a")), stand(L("a", null, { status: "gesperrt" }))).grund).toContain("stilllegen");
+    expect(letzteLeitungFehler(stand(L("a"), L("b")), stand(L("b")))).toBeNull();
   });
 
   it("A8 Voll-PUT: die einzige Leitung 422 ohne Änderung, mit Nachfolge 200", async () => {

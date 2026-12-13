@@ -25,15 +25,19 @@ const planStichtag = (m, heute) => (heute && !aufbewahrungFehler(m.aufbewahrung)
 
 /**
  * Nach Anonymisierung oder Löschlauf nachziehen. `fristTag`: Tag des Löschlaufs, sonst null (nur Anonymisierung).
- * `zaehlen`: Vorschau, nichts ändern.
- * @param {any} store @param {string} raum @param {any} m Betrieb @param {{fristTag?: string|null, zaehlen?: boolean}} [o]
+ * `zaehlen`: Vorschau, nichts ändern. `sichern`: bekommt den Stand VOR dem Löschen; wirft es, wird nichts gelöscht.
+ * @param {any} store @param {string} raum @param {any} m Betrieb
+ * @param {{fristTag?: string|null, zaehlen?: boolean, sichern?: (liste: any[]) => Promise<any>}} [o]
  */
-export function nachweiseNachfuehren(store, raum, m, { fristTag = null, zaehlen = false } = {}) {
+export function nachweiseNachfuehren(store, raum, m, { fristTag = null, zaehlen = false, sichern = undefined } = {}) {
   return unterRaumsperre(raum, async () => {
     const liste = await nachweiseLesen(store, raum, m.id);
     if (!liste.length) return { entfernt: 0, geleert: 0 };
     const r = nachweiseRaeumen(liste, { stichtag: planStichtag(m, fristTag), anonym: anonymeKennungen(m.personen) });
-    if (!zaehlen && (r.entfernt || r.geleert)) await ablegen(store, raum, m.id, r.liste);
+    if (!zaehlen && (r.entfernt || r.geleert)) {
+      if (sichern) await sichern(liste);
+      await ablegen(store, raum, m.id, r.liste);
+    }
     return { entfernt: r.entfernt, geleert: r.geleert };
   });
 }

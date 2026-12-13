@@ -173,7 +173,7 @@ import { VORLAGEN, vorlageBestand, demoGestaltPruefen, demoOhneVertrag, codeBind
 import { datenrettungGueltig, datenrettungVerbrauchen, betriebAusSicherung } from "../lib/sicherungen.mjs";
 import { SICHERUNG_ROLLEN, WIEDERHERSTELLEN_ROLLEN, MARKE, sicherungAnlegen, eigenerBetrieb,
   betriebsSicherung, auszuduennen, listenEintrag, betriebWiederherstellen,
-  vollausgabeBetrieb } from "../lib/sicherungen.mjs";
+  vollausgabeBetrieb, VORLAUF_DURCH } from "../lib/sicherungen.mjs";
 import { vorgangBelegen } from "../lib/betreiber-vorgang.mjs";
 /* Sitzungen liegen in lib/sitzungen.mjs — dieselbe Logik wie vorher hier,
    nur an einer Stelle: Künftig legen auch Einladung und Passwort-Reset
@@ -3427,7 +3427,13 @@ async function behandeln(req, context, ctx) {
           const lauf = String(mNeu.aufbewahrung?.zuletztGeraeumt || "") > String(mAlt.aufbewahrung?.zuletztGeraeumt || "")
             && !gesperrteArten(LOESCHREGELN, heuteBerlin()).has("plan");
           if (!lauf && ![...anonymeKennungen(mNeu.personen)].some((id) => !vorher.has(id))) continue;
-          await nachweiseNachfuehren(store, s.bestand, mNeu, { fristTag: lauf ? heuteBerlin() : null });
+          /* Vor dem Löschen ein Rückweg mit den Nachweisen (Kategorie und Frist wie vor dem Datenschutzlauf); ohne ihn bleibt
+             alles liegen und der tägliche Lauf holt es nach. */
+          await nachweiseNachfuehren(store, s.bestand, mNeu, { fristTag: lauf ? heuteBerlin() : null,
+            sichern: (einsatzNachweise) => sicherungAnlegen(store, s.bestand,
+              betriebsSicherung(jetzt.bestand, { betrieb: mAlt }, { stand: jetzt.stand, einsatzNachweise }),
+              { metadata: { zeit: new Date().toISOString(), durch: VORLAUF_DURCH, automatisch: "ja", vorlauf: "datenschutzlauf",
+                mandantId: String(mAlt.id) } }) });
         }
       } catch (e) {
         await protokoll("fehler", ks, "einsatznachweis", String(e && e.message || e).slice(0, 200)).catch(() => {});
