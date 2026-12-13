@@ -3362,7 +3362,7 @@ JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
         " \\u20ac je Person und Monat bei " + koepfe.toLocaleString("de-DE") +
         " Personen \\u2014 und diese Zahl f\\u00e4llt weiter, wenn Sie morgen " +
         "zehn weitere einstellen. Die Zahl der " +
-        "Besch\\u00e4ftigten nicht in den Preis ein.";
+        "Besch\\u00e4ftigten geht nicht in den Preis ein.";
     };
 
     form.addEventListener("input", rechne);
