@@ -583,3 +583,43 @@ describe("S9 Betreiber-Notschalter CENTRIC_KI_NOTSCHALTER (WP-I16): nur das Mode
     expect(q).toContain("gateway: notschalter(bestand) ? null : hilfeGateway()");
   });
 });
+
+/* F9-Rest: die ganze Kette Handler → Assistent → ECHTES Gateway (WP-I13) → Attrappe. Kein Anbieter, keine Übermittlung. */
+describe("S9 Kette mit echtem Gateway und Attrappe", () => {
+  let bauen;
+  beforeAll(async () => {
+    const { erzeugeGateway } = await import("../server/lib/intelligence/gateway/gateway.mjs");
+    const { erzeugeAttrappe } = await import("../server/lib/intelligence/gateway/attrappe.mjs");
+    const { erzeugeAudit } = await import("../server/lib/intelligence/gateway/audit.mjs");
+    const F = await import("./intelligence-gateway-fixture.mjs");
+    bauen = (o = {}) => {
+      const anbieter = erzeugeAttrappe();
+      const g = erzeugeGateway({ ...F.KOSTEN_TEST, anbieter, ladeBestand: async () => (await B.bestandLesen(laden(), "hil")).bestand,
+        schluesselbund: F.schluesselbundTest(), registry: F.registryTest(), versionen: F.VERSIONEN,
+        limits: F.testLimits({ tarifFuer: () => "intelligence", gesamtTagesCredits: 1000, gesamtHartTagesCredits: 2000 }),
+        audit: erzeugeAudit({ senke: () => {} }), schalter: { prozess: () => "an", laufzeit: () => "an" }, betriebAktiv: () => true,
+        funktionenFreigegeben: ["F9"], namenspolitik: F.NAMENSPOLITIK_TEST, zeiten: { stufeMs: 5000, deadlineMs: 20000 }, ...o });
+      return { g, anbieter };
+    };
+  });
+  it("Leitung und Planung: gekennzeichneter Entwurf; die Attrappe bekommt nur Frage und Hilfetexte", async () => {
+    process.env.CENTRIC_HILFE_ASSISTENT = "an";
+    for (const rolle of ["lt", "pl"]) {
+      const t = bauen(); gw.gateway = t.g;
+      const r = await frage(T[rolle], "Wie stemple ich ein?");
+      expect(r.status, rolle).toBe(200);
+      expect(r.modell.status, rolle).toBe("fertig");
+      expect(r.modell.kennzeichnung).toMatchObject({ kiGestuetzt: true, entwurf: true });
+      expect(t.anbieter.aufrufe.length).toBe(1);
+      expect(JSON.stringify(t.anbieter.aufrufe[0])).not.toMatch(/Vlt|Nlt|Vpl|Npl/);
+    }
+  });
+  it("Beschäftigte: ohne festgelegtes Limit sperrt das Gateway — „nicht verfügbar“, Hilfetexte bleiben, kein Aufruf", async () => {
+    process.env.CENTRIC_HILFE_ASSISTENT = "an";
+    const t = bauen(); gw.gateway = t.g;
+    const r = await frage(T.ma, "Wie stemple ich ein?");
+    expect(r.modell.status).toBe("nicht_verfuegbar");
+    expect(r.passagen.length).toBeGreaterThan(0);
+    expect(t.anbieter.aufrufe.length).toBe(0);
+  });
+});
