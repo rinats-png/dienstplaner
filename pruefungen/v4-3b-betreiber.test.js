@@ -12,7 +12,7 @@
    ändert nur Radiuswerte und das eine Farbliteral, nichts an Fachlogik, Rollen, Accessible Names, Klassennamen, Fokus.
 
    Geprüft:
-     - Messung (werkzeug/v4-inventar.mjs): keine Form- und keine Farbliterale; alle 12 Dateien mit V4-Form und
+     - Messung (werkzeug/v4-inventar.mjs): keine Form- und keine Farbliterale; alle 14 Dateien mit V4-Form und
        „voll V4“ (= Form und Farbe ohne Literale; Inline-Stile zählen nicht);
      - feste Tabelle je Datei: Stufe jeder Stelle; die Regel prüft die Tabelle; alt/kante gegen die Basis aus der
        Fixture (auch ohne Git-Verlauf), git show als Gegenprobe;
@@ -406,10 +406,10 @@ function rueckgerechnet(datei) {
 }
 
 describe("V4-3b Betreiberkonsole: Messung", () => {
-  it("keine Form- und keine Farbliterale, alle 12 Dateien mit V4-Form und „voll V4“", async () => {
+  it("keine Form- und keine Farbliterale, alle 14 Dateien mit V4-Form und „voll V4“", async () => {
     const inv = await inventar();
     const e = jeHauptansicht(inv)[SCHNITT];
-    expect(e.sichtbar).toBe(13); /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): +src/ansichten/lohnfreigabe-freigaben.jsx (Betreiber › Selbststarts), vorher 12. */
+    expect(e.sichtbar).toBe(14); /* Meldungen 13.12.: +betreibermeldungen.jsx. */ /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): +src/ansichten/lohnfreigabe-freigaben.jsx (Betreiber › Selbststarts), vorher 12. */
     expect(e.ohneForm).toEqual([]);
     expect(e.farbLiterale).toBe(0);
     expect(e.farbrein).toBe(e.sichtbar);
@@ -423,7 +423,7 @@ describe("V4-3b Betreiberkonsole: Messung", () => {
     const inv = await inventar();
     const dateien = ohneNeuW107(SCHNITT, inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort());
     /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): lohnfreigabe-freigaben.jsx hat keine Basis (kein alter Wert); streng geprüft in befundeNeuW107. */
-    expect(neuW107(SCHNITT)).toEqual(["src/ansichten/lohnfreigabe-freigaben.jsx"]);
+    expect(neuW107(SCHNITT)).toEqual(["src/ansichten/betreibermeldungen.jsx", "src/ansichten/lohnfreigabe-freigaben.jsx"]);
     expect(befundeNeuW107(SCHNITT, inv, ladeBasisFixture(WURZEL), lies)).toEqual([]);
     expect(Object.keys(BETREIBER_ZUORDNUNG).sort()).toEqual(dateien);
     for (const [datei, stellen] of Object.entries(BETREIBER_ZUORDNUNG)) {

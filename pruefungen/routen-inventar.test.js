@@ -172,7 +172,7 @@ export const INVENTAR = {
   "/zustellung/mailbestaetigung/anfordern": ["mailbestaetigung.test.js"],   // E-9: nur eigene Adresse, Kontingente
   "/zustellung/mailbestaetigung/bestaetigen": ["mailbestaetigung.test.js"], // E-9: Code einmalig, nur dieselbe Person
   "/zustellung/status": ["mail-push-handler.test.js", "zustellung-rechte.mjs"],   // WP-30, eigener Zustellstatus
-  "/lage": ["rechte.mjs", "server.test.js", "si-p5-sonden.test.js"],
+  "/lage": ["rechte.mjs", "server.test.js", "si-p5-sonden.test.js", "nr32-lage-weg.test.js"],
   "/starten": ["starten.test.js", "si-p5-sonden.test.js"],
   "/starten/neu": ["starten.test.js", "si-p5-sonden.test.js"],
   "/starten/modus": ["w74-selbststart-modus.test.js"],   // W74 Z14/B3-3: nur GET, nur lesend; Selbststart aus 403

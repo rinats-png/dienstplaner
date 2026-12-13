@@ -8,6 +8,10 @@ import { zugangsInventur } from "../lib/zugangsinventur.mjs";
 import { verwalterListe, verwalterAblaufLage } from "../lib/verwalter.mjs";
 import { inventurMitUebergang } from "../lib/b3-uebergang.mjs";
 import { betreibercodesLage } from "../lib/betreibercodes-lage.mjs";
+import { zustand, webhookSender } from "../lib/gesund.mjs";
+import { historieLesen, historieAendern, quittieren, vorfallAnlegen, vorfallStand, PUSH_GERAETE_MAX } from "../lib/alarm-historie.mjs";
+import { kanaeleSender, alarmMailAdresse } from "../lib/alarm-kanaele.mjs";
+import { pushEndpunktErlaubt } from "../lib/webpush.mjs";
 
 /* ==========================================================================
    BETRIEBSLAGE
@@ -19,6 +23,57 @@ import { betreibercodesLage } from "../lib/betreibercodes-lage.mjs";
 const antwort = (d, status = 200) => new Response(JSON.stringify(d),
   { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 
+/* Nr. 32/33/50: Meldungen der Überwachung für die Konsole. Nur Prüfungsnamen, Stufen, Zeiten und Zahlen. */
+async function meldungen(store) {
+  const h = await historieLesen(store);
+  const k = await zustand().then((z) => z.pruefungen.kapazitaet || null, () => null);
+  return {
+    ereignisse: h.ereignisse, vorfaelle: h.vorfaelle, kapazitaet: k,
+    kanaele: { mail: alarmMailAdresse(h.mail) || null, webhook: /^https:\/\//i.test((process.env.CENTRIC_ALARM_WEBHOOK || "").trim()),
+      pushGeraete: h.push.length, vapid: process.env.VAPID_PUBLIC || null },
+  };
+}
+
+/* Handlungen an den Meldungen: quittieren, Datenschutzvorfall erfassen und fortschreiben, Push dieses Geräts. */
+async function handeln(store, rumpf, jetzt) {
+  const a = rumpf && rumpf.aktion;
+  if (a === "quittieren")
+    return (await historieAendern(store, (h) => quittieren(h, rumpf.id, jetzt))) ? antwort({ ok: true }) : antwort({ fehler: "Meldung nicht gefunden." }, 404);
+  if (a === "vorfall-anlegen") {
+    const r = await historieAendern(store, (h) => vorfallAnlegen(h, rumpf.kenntnis, jetzt));
+    if ("fehler" in r) return antwort({ fehler: r.fehler }, 422);
+    /* Sofortmeldung; ein Fehler eines Kanals ändert an der Erfassung nichts. */
+    const webhook = (process.env.CENTRIC_ALARM_WEBHOOK || "").trim();
+    await kanaeleSender({ store, webhook: /^https:\/\//i.test(webhook) ? webhookSender(webhook) : null })({ dienst: "CENTRIC",
+      art: "datenschutzvorfall", stufe: "kritisch", betroffen: ["datenschutzvorfall"], zeit: new Date(jetzt).toISOString() }).catch(() => {});
+    return antwort({ ok: true, id: r.id });
+  }
+  if (a === "vorfall-stand")
+    return (await historieAendern(store, (h) => vorfallStand(h, rumpf.id, rumpf.status, jetzt)))
+      ? antwort({ ok: true }) : antwort({ fehler: "Dieser Schritt ist nicht möglich." }, 409);
+  if (a === "mail") {
+    const adresse = rumpf.adresse === "" ? "" : alarmMailAdresse(rumpf.adresse);
+    if (rumpf.adresse !== "" && !adresse) return antwort({ fehler: "Diese Adresse ist ungültig." }, 422);
+    await historieAendern(store, (h) => { h.mail = adresse; });
+    return antwort({ ok: true });
+  }
+  if (a === "push-anmelden") {
+    const g = rumpf.anmeldung;
+    if (!g || !pushEndpunktErlaubt(g.endpoint) || !g.keys || typeof g.keys.p256dh !== "string" || typeof g.keys.auth !== "string"
+      || g.keys.p256dh.length > 200 || g.keys.auth.length > 100) return antwort({ fehler: "Diese Anmeldung ist ungültig." }, 422);
+    await historieAendern(store, (h) => {
+      h.push = [{ endpoint: g.endpoint, keys: { p256dh: g.keys.p256dh, auth: g.keys.auth } },
+        ...h.push.filter((x) => x.endpoint !== g.endpoint)].slice(0, PUSH_GERAETE_MAX);
+    });
+    return antwort({ ok: true });
+  }
+  if (a === "push-entfernen") {
+    await historieAendern(store, (h) => { h.push = []; });
+    return antwort({ ok: true });
+  }
+  return antwort({ fehler: "Unbekannte Handlung." }, 400);
+}
+
 export default async (req) => {
   /* Die Sitzung kommt aus dem einen Prüfpunkt (lib/arbeitssitzung.mjs): Merkmal,
      Frist, Untätigkeit und — bei einer Sitzung aus einem Konto — der Anker. */
@@ -26,6 +81,13 @@ export default async (req) => {
     { store: getStore({ name: "centric", consistency: "strong" }) })).sitzung;
   if (!s) return antwort({ fehler: "Nicht angemeldet." }, 401);
   if (s.rolle !== "betreiber") return antwort({ fehler: "Nur für den Betreiber." }, 403);
+
+  if (req.method === "POST") {
+    if (s.demo === true) return antwort({ fehler: "In der Demo nicht möglich." }, 403);
+    let rumpf = null;
+    try { const t = await req.text(); if (t.length <= 4000) rumpf = JSON.parse(t); } catch { /* ungültig */ }
+    return handeln(getStore({ name: "centric", consistency: "strong" }), rumpf, Date.now());
+  }
 
   const tage = Math.min(30, Number(new URL(req.url).searchParams.get("tage") || 7));
   const spur = await spurLesen(tage);
@@ -63,6 +125,8 @@ export default async (req) => {
     .then((inv) => inventurMitUebergang(getStore({ name: "centric", consistency: "strong" }), inv, Date.now()).catch(() => inv));
 
   return antwort({
+    meldungen: s.demo === true ? undefined
+      : await meldungen(getStore({ name: "centric", consistency: "strong" })).catch(() => ({ fehler: "nicht lesbar" })),
     tage, gesamt: spur.length, registrierung, zaehl, grenzen: GRENZEN,
     abgewiesen: abgewiesen.length, fehler: fehler.length,
     /* Auffällige Kennungen: wer wurde mehrfach abgewiesen? */

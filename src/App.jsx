@@ -214,6 +214,7 @@ import { BetreiberRechnungen } from "./ansichten/betreiberrechnungen.jsx";
 import { BetreiberDetail } from "./ansichten/betreiberdetail.jsx";
 
 import { BetreiberMandanten } from "./ansichten/betreibermandanten.jsx";
+import { BetreiberMeldungen } from "./ansichten/betreibermeldungen.jsx";
 
 
 import { ZiehAnbieter, ZiehHinweis } from "./ui/ziehen.jsx";
@@ -2045,6 +2046,7 @@ function AppInnen() {
               {aktiveView === "rechner" && <Mandantenrechner db={db} />}
             {aktiveView === "pakete" && <Pakete db={db} akt={akt} />}
             {aktiveView === "tarife" && <BetreiberTarife db={db} akt={akt} />}
+            {aktiveView === "meldungen" && <BetreiberMeldungen />}
             {aktiveView === "zweifaktor" && <BetreiberZweifaktor ui={{ H1, Card, CardHead, Btn, Inp, Field }} />}
             </>
           ) : (<>

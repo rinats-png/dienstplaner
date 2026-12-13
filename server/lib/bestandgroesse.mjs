@@ -62,5 +62,12 @@ export function raeumeUeberSchwelle() {
   return { raeume: n, maxProzent: Math.round((max / BESTAND_GRENZE_BYTES) * 100) };
 }
 
+/** Der größte zuletzt gemessene Bestand in Bytes (lib/kapazitaet.mjs). */
+export function groessterBestand() {
+  let max = 0;
+  for (const b of letzte.values()) if (b > max) max = b;
+  return max;
+}
+
 /** Nur für Prüfungen. */
 export function groesseLeeren() { letzte.clear(); }
