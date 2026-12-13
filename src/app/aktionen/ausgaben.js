@@ -181,13 +181,15 @@ export function aktionenAusgaben(k) {
         const [y, mo] = ym.split("-").map(Number); const n = dim_(y, mo - 1);
         const tage = Array.from({ length: n }, (_, i) => `${ym}-${pad(i + 1)}`);
         const z = [["Nachname", "Vorname", m.einheitLabel, ...tage.map(fKurz)].map(csvText).join(";")];
+        /* Zelle wie im Plan: das Kürzel der Dienstart, nie ihre interne Kennung (bei doppeltem oder geändertem Kürzel weicht sie ab). */
+        const kurz = new Map((m.dienstarten || []).map((d) => [d.id, d.kurz || d.id]));
         /* Wer an irgendeinem Tag des Monats beschäftigt ist (Eintritt/Austritt mitten im Monat); Einheit am ersten
            Beschäftigungstag des Monats. */
         for (const p of aktiveImZeitraum(m, tage[0], tage[tage.length - 1])) {
           const e = m.einheiten.find((x) => x.id === einheitAm(p, p.eintritt && p.eintritt > tage[0] ? p.eintritt : tage[0]));
           /* Freitext gegen Formel-Injection und Trennzeichen (SI-02) */
           z.push([csvText(p.nachname), csvText(p.vorname), csvText(e ? e.name : ""), ...tage.map((d) => {
-            const t = personTag(m, p, d); return csvText(t.abwesenheit ? abwArt(t.abwesenheit.art).label : t.dienstId || ""); })].join(";"));
+            const t = personTag(m, p, d); return csvText(t.abwesenheit ? abwArt(t.abwesenheit.art).label : kurz.get(t.dienstId) || t.dienstId || ""); })].join(";"));
         }
         const inhalt = "\uFEFF" + z.join("\n");
         if (lade(`dienstplan_${ym}.csv`, inhalt, "text/csv;charset=utf-8")) melde("CSV erstellt."); else setAusgabe({ titel: "CSV", inhalt });

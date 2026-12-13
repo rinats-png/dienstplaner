@@ -78,7 +78,8 @@ export function feedTermine(m, personId, heute, tage = 180, brVerbergen = undefi
   const rolle = typeof p.rolle === "string" ? p.rolle : "mitarbeiter";
   const hinweisMonate = new Set();
   const verbergen = entwurfVerbergen(m, rolle, brVerbergen);
-  for (let n = 0; n <= tage; n++) {
+  /* Ab gestern: Ein Nachtdienst, der heute erst endet, darf um Mitternacht nicht aus dem Kalender verschwinden. */
+  for (let n = -1; n <= tage; n++) {
     const d = tagePlus(heute, n);
     if (!imDienst(p, d)) continue;
 
@@ -124,5 +125,7 @@ export function feedTermine(m, personId, heute, tage = 180, brVerbergen = undefi
     const zweiter = zweiterAbschnittLage(da);
     if (zweiter) termin(`d-${p.id}-${d}-2`, zweiter.von >= 1440 ? tagePlus(d, 1) : d, da.zweiterAbschnitt.start, da.zweiterAbschnitt.ende);
   }
-  return out;
+  /* Von gestern bleibt nur, was bis in den heutigen Tag reicht. */
+  const gestern = tagePlus(heute, -1);
+  return out.filter((t) => t.datum !== gestern || (!t.ganztags && t.endDatum >= heute));
 }
