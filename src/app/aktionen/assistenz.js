@@ -8,14 +8,18 @@ import { uid, zweiterZeiten } from "../../lib/format.js";
 import { baueMitteilung } from "../../lib/zustellung.js";
 import { aushangHtml } from "../../lib/aushang.js";
 import { stufeRang } from "../../warnstufen.js";
-import { sofortOderKlassisch } from "../../lib/sofortweg.js";
+import { sofortOderKlassisch, eigenesSpeichernAbschliessen } from "../../lib/sofortweg.js";
 import * as SP from "../../speicher.js";
 import { zuteilungVeraltet, wunschBestaetigt } from "../../lib/veraltet.js";
 import { imDienstZeitraum } from "../../../server/lib/fachpruefung.mjs";
 import { behalten } from "../../lib/mitteilungsliste.js";
 
+/* Lagen, in denen der Server geantwortet und nichts geschrieben hat: Die Einrichtung geht dann nicht in den Stand. */
+const EINRICHTUNG_ABGEWIESEN = ["regel", "keinRecht", "abgewiesen", "kalendertag", "schichtmodell", "ruhezeit", "modulAus", "eintragFest", "zuGross"];
+export const EINRICHTUNG_EIGENES_OFFEN = "Eine frühere Änderung ist noch nicht gespeichert. Bitte zuerst die Speicherlage klären, dann erneut abschließen.";
+
 export function aktionenAssistenz(k) {
-  const { mUpd, melde, ref, setAssist, setAusgabe, setAusgl, setEskal, setSchnell, setWarnung, setWizard, sitz, wer } = k;
+  const { mUpd, melde, ref, setAssist, setAusgabe, setAusgl, setEskal, setSchnell, setView, setWarnung, setWizard, sitz, wer } = k;
   return {
       /* --- Aushangplan als PDF im Kalenderlook --- */
       aushangPDF: (ym2, einheitId) => {
@@ -29,6 +33,7 @@ export function aktionenAssistenz(k) {
 
       oeffneSchnellbesetzung: (d, dienstId) => setSchnell({ datum: d, dienstId }),
       oeffneWizard: () => setWizard(true),
+      zuDenNachweisen: () => { setWizard(false); setView("nachweise"); },
       anfrageVermerken: (d, dienstId, weg) => mUpd((m) => ({ ...m,
         aenderungen: [{ id: uid("c"), personId: null, datum: d, von: "-", nach: `Anfrage ${weg}`,
           zeit: new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" }), regelstand: REGELSTAND.version, vorlauf: vorlauf(d) }, ...(m.aenderungen || [])].slice(0, 800) }),
@@ -81,7 +86,12 @@ export function aktionenAssistenz(k) {
       }, "Tausch zugeteilt")),
 
       /* --- Einrichtungsassistent --- */
-      assistentUebernehmen: (e) => mUpd((m) => {
+      /* Erst wenn der Server angenommen hat, ist übernommen. Bei einer Absage: Stand davor, Grund zurück an den Assistenten. */
+      assistentUebernehmen: async (e) => {
+        if (!(await eigenesSpeichernAbschliessen())) return { abgewiesen: EINRICHTUNG_EIGENES_OFFEN };
+        const vorher = ref.current;
+        let bericht = "";
+        mUpd((m) => {
         const einheiten = e.gruppen.map((g) => ({ id: g.id, name: g.name, versatz: Math.round(g.versatzTage / 7),
           versatzTage: g.versatzTage, farbe: g.farbe, pool: false, standortId: (m.standorte[0] || {}).id }));
         const pool = m.einheiten.find((x) => x.pool);
@@ -115,11 +125,22 @@ export function aktionenAssistenz(k) {
             ? { aktiv: true, modus: "quote", wochentage: [0, 1, 2, 3, 4] } : null,
           springer: false, einschraenkungen: {}, rolle: "mitarbeiter", rolleSeit: e.anker,
           bereich: zuordnung(z.gruppe), status: "aktiv", imSchichtdienst: true }));
-        melde(`Einrichtung übernommen: ${einheiten.filter((x) => !x.pool).length} Gruppen, ${dienstarten.length} Dienstarten${neue.length ? `, ${neue.length} Personen` : ""}.`);
+        bericht = `Einrichtung übernommen: ${einheiten.filter((x) => !x.pool).length} Gruppen, ${dienstarten.length} Dienstarten${neue.length ? `, ${neue.length} Personen` : ""}.`;
         return { ...m, einheitLabel: e.einheitLabel, branche: e.branche, anker: e.anker,
           zyklus: { wochen: Math.ceil(e.tage.length / 7), tage: e.tage, vorlage: null },
           einheiten, dienstarten, personen: [...bestand, ...neue], abweichungen: {} };
-      }, "Schichtplanung neu eingerichtet"),
+        }, "Schichtplanung neu eingerichtet");
+        /* Der Speicher-Effekt übergibt den Auftrag erst nach dem Zeichnen (höchstens ~2 s), dann sofort senden. */
+        for (let i = 0; i < 40 && !SP.schreibenAusstehend() && !SP.ausstehend(); i++) await new Promise((ok) => setTimeout(ok, 50));
+        await SP.schreibenAbschliessen();
+        const lage = SP.ausstehend();
+        if (!lage) { melde(bericht, vorher); return { ok: true }; }
+        if (EINRICHTUNG_ABGEWIESEN.includes(lage.art) && !SP.teilwegGenutzt()) {
+          k.standZuruecknehmen(vorher);
+          return { abgewiesen: String(lage.grund || lage.text || "Ohne Begründung abgewiesen.") };
+        }
+        return { ok: false };   // Netz, Konflikt, Bestätigung: die Speicherlage führt weiter, die Eingaben bleiben gemerkt
+      },
 
       /* --- Planungsassistent --- */
       oeffneAssistent: () => setAssist(true),
