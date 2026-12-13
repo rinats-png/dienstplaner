@@ -2232,6 +2232,9 @@ async function behandeln(req, context, ctx) {
         ...(s.rolle === "leitung" && s.demo !== true && leitstandHinweiseAn() ? { leitstandHinweise: true } : {}),
         ...(s.rolle === "leitung" && s.demo !== true && s.person !== null && s.person !== undefined && einsatzAuswertungAn()
           ? { einsatzAuswertung: true } : {}),
+        /* Nachweise verlängerter Einsätze (selber Schalter): auch für die eigene Person ohne Leitungsrolle. */
+        ...(s.rolle !== "betreiber" && s.rolle !== "betriebsrat" && s.demo !== true && s.person !== null && s.person !== undefined && einsatzAuswertungAn()
+          ? { einsatzNachweis: true } : {}),
         ...(s.rolle === "leitung" && s.demo !== true && s.person !== null && s.person !== undefined && altplanVorschauAn()
           ? { altplanVorschau: true } : {}),
         /* IMP-7: Angebot der Musteranalyse im Importdialog; die Rechte prüft /api/import selbst. */

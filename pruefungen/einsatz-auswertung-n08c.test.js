@@ -89,7 +89,7 @@ describe("R Rechte", () => {
     expect((await ruf(null)).status).toBe(401);
     expect((await ruf(l.token, "person=p_9&monat=2026-12")).status).toBe(404);
     expect((await ruf(l.token, "person=p_2&monat=2026-13")).status).toBe(400);
-    expect((await ruf(l.token, undefined, { methode: "POST" })).status).toBe(405);
+    expect((await ruf(l.token, undefined, { methode: "PUT" })).status).toBe(405);
     expect((await spur()).length).toBe(1);
   }, LIMIT);
 

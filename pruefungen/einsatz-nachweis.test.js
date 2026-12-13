@@ -1,0 +1,198 @@
+/* ==========================================================================
+   N08C-REST — Nachweise ungeplant verlängerter Einsätze: erfassen und entscheiden (POST /api/einsatzauswertung), echte
+   Handler. Vier Augen, zweiter Zugang derselben Person, Selbstbestätigung nur bei einer Leitung, abgeschlossene Monate,
+   Mandantentrennung, keine Änderung am Bestand. Synthetische Daten.
+   ========================================================================== */
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { EinsatzNachweisKarte } from "../src/komponenten/einsatz-auswertung.jsx";
+import { auswertungSchalterSetzen } from "../src/lib/auswertung-schalter.js";
+import { entscheidungsweg } from "../server/lib/einsatz-nachweis.mjs";
+import { ABSCHLUSS_FELD } from "../server/lib/monatsabschluss.mjs";
+
+const WIRT = "127.0.0.1:3000";
+const JETZT = "2026-12-10T09:00:00Z";
+const SCHALTER = "CENTRIC_EINSATZ_AUSWERTUNG";
+let wurzel, laden, modul, B, G, sitzungAnlegen;
+
+const person = (id, rolle, extra = {}) => ({ id, rolle, vorname: "V", nachname: `N${id}`, status: "aktiv", eintritt: "2020-01-01", austritt: null,
+  zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }], bereich: "ALLE", wochenstunden: 40, urlaubsanspruch: 30,
+  qualifikationen: [], einschraenkungen: {}, ...extra });
+const ZWEI = () => [person("l1", "leitung"), person("l2", "leitung"), person("p1", "planer"), person("a1", "mitarbeiter"), person("a2", "mitarbeiter")];
+const EINE = () => ZWEI().filter((p) => p.id !== "l2");
+function bestand(personen, extra = {}) {
+  return { version: 9, stand: 1, mandanten: [{
+    id: "m1", name: "Haus", branche: "pflege", bundesland: "BE", einheitLabel: "Wohnbereich", status: "aktiv",
+    stichtag: null, laeuftAb: null, pakete: [], matrix: null, einheiten: [{ id: "e1", name: "WB 1", versatzTage: 0 }],
+    dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00", pause: 30 }],
+    zyklus: ["F", "-"], anker: "2026-01-05", zyklusLaenge: 2, gruppen: [], versatzTageVon: {}, zuschlaege: [],
+    einstellungen: { ruhezeit: 11, maxFolge: 6 }, rollennamen: {}, briefing: [], aufgaben: [], qualifikationen: [],
+    genehmigungsstufen: [], tarifwerk: null, version: 9, stand: 1, personen,
+    abweichungen: {}, planstaende: {}, freigaben: {}, unterschreitungen: [], belegung: {}, therapie: {}, aushang: [],
+    monatsabschluss: {}, istEingefroren: {}, standorte: [], abwesenheiten: [], krankmeldungen: [], anfragen: [],
+    wuensche: [], einspruenge: [], ausschreibungen: [], selbstplanung: [], nachrichten: [], notrufe: [],
+    erfassung: {}, einstempeln: {}, fahrzeiten: {}, checks: {}, ansichten: {}, kompetenzen: [], einarbeitung: [],
+    aenderungen: [], bestaetigungen: [], dienstbuch: [], uebergaben: [], protokoll: [], notizen: {}, tagesnotizen: {},
+    tarif: "basis", seit: "2026-01-01", preisgestaltung: {}, kontakt: "k@example.org", ...extra,
+  }] };
+}
+
+let raumNr = 0;
+async function neuerRaum(personen = ZWEI(), extra = {}) {
+  const raum = `nw-${++raumNr}`;
+  await B.bestandSchreiben(laden(), raum, G.personenAngleichen(G.uebergabenAngleichen(bestand(personen, extra))), { durch: "Pruefung" });
+  const token = {};
+  for (const p of personen)
+    token[p.id] = (await sitzungAnlegen({ bestand: raum, name: `V N${p.id}`, rolle: p.rolle, person: p.id, betrieb: 0,
+      mandantId: "m1", einheit: null }, 3600 * 1000)).token;
+  return { raum, token };
+}
+let nr = 0;
+async function ruf(token, rumpf, q = "nachweise=1") {
+  nr += 1;
+  const kopf = { host: WIRT, origin: `http://${WIRT}`, "x-forwarded-for": `10.78.${Math.floor(nr / 250) % 250}.${nr % 250}`,
+    ...(rumpf ? { "content-type": "application/json" } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) };
+  const a = await modul.default(new Request(`http://${WIRT}/api/einsatzauswertung${rumpf ? "" : `?${q}`}`,
+    { method: rumpf ? "POST" : "GET", headers: kopf, ...(rumpf ? { body: JSON.stringify(rumpf) } : {}) }), {});
+  return { status: a.status, ...(await a.json()) };
+}
+const erfassen = (person, f = {}) => ({ aktion: "erfassen", person, beginn: "2026-12-05T06:00", ende: "2026-12-06T09:00", pauseMin: 90,
+  anlass: "sonstiges", begruendung: "Ablösung fiel aus, Dienst verlängert", ...f });
+const entscheiden = (id, f = {}) => ({ aktion: "entscheiden", id, entscheidung: "bestaetigen", ...f });
+const GRUND = "Keine zweite Leitung im Betrieb vorhanden";
+const bestandText = async (raum) => JSON.stringify((await B.bestandLesenStreng(laden(), raum)).bestand);
+
+beforeAll(async () => {
+  wurzel = await mkdtemp(path.join(tmpdir(), "centric-nachweis-"));
+  process.env.CENTRIC_DATEN = wurzel;
+  process.env.CENTRIC_ABLAGE = "dateien";
+  process.env.CENTRIC_PFEFFER = "pfeffer-nur-zum-pruefen-0123456789";
+  process.env[SCHALTER] = "true";
+  const schutz = await import("../server/lib/schutz.mjs");
+  for (const art of Object.keys(schutz.GRENZEN)) schutz.GRENZEN[art] = { ...schutz.GRENZEN[art], versuche: 100000 };
+  const { getStore } = await import("../server/lib/ablage.mjs");
+  laden = () => getStore({ name: "centric", consistency: "strong" });
+  modul = await import("../server/funktionen/einsatzauswertung.mjs");
+  B = await import("../server/lib/bestand.mjs");
+  G = await import("../server/lib/gestalt.mjs");
+  ({ sitzungAnlegen } = await import("../server/lib/sitzungen.mjs"));
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(JETZT));
+}, 120000);
+afterAll(async () => {
+  vi.useRealTimers();
+  delete process.env[SCHALTER];
+  if (wurzel) await rm(wurzel, { recursive: true, force: true });
+});
+
+describe("Erfassen", () => {
+  it("die Person selbst und die Leitung; Planung nicht für andere; ohne Sitzung 401; Schalter aus: 404", async () => {
+    const { raum, token } = await neuerRaum();
+    const vorher = await bestandText(raum);
+    const r = await ruf(token.a1, erfassen("a1"));
+    expect(r.status, JSON.stringify(r)).toBe(200);
+    expect(r.nachweis).toMatchObject({ status: "erfasst", personId: "a1", erfasstVon: "a1", startAm: "2026-12-05T05:00:00.000Z", endeAm: "2026-12-06T08:00:00.000Z" });
+    expect((await ruf(token.a2, erfassen("a1", { beginn: "2026-12-01T06:00", ende: "2026-12-01T20:00" }))).status).toBe(403);
+    expect((await ruf(token.p1, erfassen("a1", { beginn: "2026-12-01T06:00", ende: "2026-12-01T20:00" }))).status).toBe(403);
+    expect((await ruf(null, erfassen("a1"))).status).toBe(401);
+    expect((await ruf(token.a1, erfassen("a1"))).code).toBe("UEBERSCHNEIDUNG");
+    /* Über 72 Stunden: keine Sperre. */
+    expect((await ruf(token.l1, erfassen("a2", { beginn: "2026-12-01T06:00", ende: "2026-12-05T06:00" }))).status).toBe(200);
+    expect(await bestandText(raum)).toBe(vorher);
+    delete process.env[SCHALTER];
+    try { expect((await ruf(token.l1, erfassen("a1"))).status).toBe(404); } finally { process.env[SCHALTER] = "true"; }
+  });
+
+  it("ungültige Angaben: Zukunft, Ende vor Beginn, Anlass, Begründung; abgeschlossener Monat", async () => {
+    const { token } = await neuerRaum(ZWEI(), { [ABSCHLUSS_FELD]: { "2026-11": { abgeschlossen: true } } });
+    for (const [f, code] of [[{ ende: "2026-12-20T09:00" }, "ZEIT"], [{ ende: "2026-12-05T05:00" }, "ZEIT"], [{ beginn: "05.12.2026" }, "ZEIT"],
+      [{ anlass: "x" }, "ANLASS"], [{ begruendung: "kurz" }, "BEGRUENDUNG"], [{ pauseMin: -1 }, "PAUSE"],
+      [{ beginn: "2026-11-30T20:00", ende: "2026-12-01T08:00" }, "ABGESCHLOSSEN"]]) {
+      const r = await ruf(token.a1, erfassen("a1", f));
+      expect(r.code, `${JSON.stringify(f)} ${JSON.stringify(r)}`).toBe(code);
+    }
+  });
+});
+
+describe("Vier Augen", () => {
+  it("zwei Leitungen: nicht die erfassende, nicht die betroffene; die andere bestätigt einmal", async () => {
+    const { raum, token } = await neuerRaum();
+    const vorher = await bestandText(raum);
+    const id = (await ruf(token.l1, erfassen("a1"))).nachweis.id;
+    const selbst = await ruf(token.l1, entscheiden(id, { selbstbestaetigung: true, begruendung: GRUND }));
+    expect([selbst.status, selbst.code]).toEqual([409, "VIER_AUGEN"]);
+    for (const wer of ["a1", "p1"]) expect((await ruf(token[wer], entscheiden(id))).status, wer).toBe(403);
+    const r = await ruf(token.l2, entscheiden(id));
+    expect(r.nachweis).toMatchObject({ status: "bestaetigt", entschiedenVon: "l2" });
+    expect(r.nachweis.selbstbestaetigt).toBeUndefined();
+    expect((await ruf(token.l2, entscheiden(id, { entscheidung: "ablehnen", begruendung: GRUND }))).code).toBe("ENTSCHIEDEN");
+    const eigener = (await ruf(token.l2, erfassen("l2"))).nachweis.id;
+    expect((await ruf(token.l2, entscheiden(eigener, { selbstbestaetigung: true, begruendung: GRUND }))).code).toBe("VIER_AUGEN");
+    expect(await bestandText(raum)).toBe(vorher);
+  });
+
+  it("zweiter Zugang derselben Person (gleiche Personalnummer) ist keine zweite Leitung", async () => {
+    const personen = ZWEI().map((p) => (p.rolle === "leitung" ? { ...p, personalnummer: "P-7" } : p));
+    const { token } = await neuerRaum(personen);
+    const id = (await ruf(token.l1, erfassen("a1"))).nachweis.id;
+    /* l2 ist l1: Es gibt nur EINE berechtigte Leitungsperson — nur als erklärte Selbstbestätigung. */
+    expect((await ruf(token.l2, entscheiden(id))).code).toBe("SELBSTBESTAETIGUNG");
+    const r = await ruf(token.l2, entscheiden(id, { selbstbestaetigung: true, begruendung: GRUND }));
+    expect(r.nachweis).toMatchObject({ status: "bestaetigt", selbstbestaetigt: true });
+  });
+
+  it("nur eine Leitung: Selbstbestätigung nur erklärt und begründet, als solche vermerkt", async () => {
+    const { token } = await neuerRaum(EINE());
+    const id = (await ruf(token.l1, erfassen("l1", { anlass: "notlage" }))).nachweis.id;
+    expect((await ruf(token.l1, entscheiden(id))).code).toBe("SELBSTBESTAETIGUNG");
+    expect((await ruf(token.l1, entscheiden(id, { selbstbestaetigung: true }))).code).toBe("BEGRUENDUNG");
+    const r = await ruf(token.l1, entscheiden(id, { selbstbestaetigung: true, begruendung: GRUND }));
+    expect(r.nachweis).toMatchObject({ status: "bestaetigt", selbstbestaetigt: true, entscheidungsgrund: GRUND });
+    /* Selbstauskunft einer Beschäftigten: die eine Leitung ist unabhängig. */
+    const fremd = (await ruf(token.a1, erfassen("a1"))).nachweis.id;
+    expect((await ruf(token.l1, entscheiden(fremd))).nachweis.selbstbestaetigt).toBeUndefined();
+  });
+
+  it("Regel: ohne unabhängige Leitung bei zwei Leitungsmenschen bleibt der Nachweis offen", () => {
+    const gleich = (a, b) => a === b;
+    expect(entscheidungsweg({ erfasstVon: "l1", personId: "l2" }, "l1", ["l1", "l2"], gleich)).toBeNull();
+    expect(entscheidungsweg({ erfasstVon: "l1", personId: "l2" }, "l2", ["l1", "l2"], gleich)).toBeNull();
+    expect(entscheidungsweg({ erfasstVon: "a1", personId: "a1" }, "p1", ["l1"], gleich)).toBeNull();
+  });
+});
+
+describe("Sicht und Trennung", () => {
+  it("Beschäftigte sehen nur eigene; ein anderer Raum sieht und entscheidet nichts; Auswertung bleibt der Leitung", async () => {
+    const x = await neuerRaum();
+    const y = await neuerRaum();
+    const id = (await ruf(x.token.a1, erfassen("a1"))).nachweis.id;
+    expect((await ruf(x.token.a1)).nachweise.map((e) => e.id)).toEqual([id]);
+    expect((await ruf(x.token.a2)).nachweise).toEqual([]);
+    expect((await ruf(x.token.l1)).nachweise[0]).toMatchObject({ id, weg: "unabhaengig" });
+    expect((await ruf(y.token.l1)).nachweise).toEqual([]);
+    expect((await ruf(y.token.l1, entscheiden(id))).status).toBe(404);
+    expect((await ruf(x.token.a1, null, "person=a1&monat=2026-12")).status).toBe(403);
+  });
+});
+
+describe("Oberfläche", () => {
+  const m = { id: "m1", personen: ZWEI() };
+  const bild = (rolle, personId, start) => renderToStaticMarkup(createElement(EinsatzNachweisKarte,
+    { sitz: { person: { id: rolle === "leitung" ? "l1" : "a1", rolle } }, m, personId, start }));
+  const eintrag = { id: "n1", personId: "a1", erfasstVon: "a1", startAm: "2026-12-05T05:00:00.000Z", endeAm: "2026-12-06T08:00:00.000Z",
+    pauseMin: 90, anlass: "sonstiges", begruendung: "Ablösung fiel aus", status: "erfasst" };
+  it("ohne Merker nichts; Entscheidungsknöpfe nur mit Weg; Selbstbestätigung wird erklärt; fremde Person verborgen", () => {
+    auswertungSchalterSetzen({});
+    expect(bild("leitung", "a1", [])).toBe("");
+    auswertungSchalterSetzen({ einsatzNachweis: true });
+    expect(bild("leitung", "a1", [{ ...eintrag, weg: "unabhaengig" }])).toContain("Bestätigen");
+    expect(bild("leitung", "a1", [{ ...eintrag, weg: "selbst" }])).toContain("Selbstbestätigung");
+    expect(bild("mitarbeiter", "a1", [{ ...eintrag, weg: null }])).not.toContain("Bestätigen");
+    expect(bild("mitarbeiter", "a2", [])).toBe("");
+    auswertungSchalterSetzen({});
+  });
+});

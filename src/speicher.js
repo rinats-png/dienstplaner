@@ -2870,6 +2870,16 @@ export async function einsatzAuswertung({ person, monat }) {
   return d;
 }
 
+/* N08C: Nachweise verlängerter Einsätze (selber Schalter; Berechtigung und Vier-Augen-Regel prüft der Server). Ohne
+   `rumpf` die Liste, sonst Erfassen oder Entscheiden. */
+export async function einsatzNachweis(rumpf = null) {
+  const a = await fetch(rumpf ? "/api/einsatzauswertung" : "/api/einsatzauswertung?nachweise=1",
+    { headers: kopf(), ...(rumpf ? { method: "POST", body: JSON.stringify(rumpf) } : {}) });
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) { const f = new Error(d.text || d.fehler || "Die Nachweise sind gerade nicht verfügbar."); f.status = a.status; f.code = d.code; throw f; }
+  return d;
+}
+
 /* WP-18 (B2): Liste der Einladungen des eigenen Betriebs — nur Metadaten, nie das Token. */
 export async function einladungenListe() {
   const a = await fetch("/api/einladung/liste", { method: "POST", headers: kopf(), body: "{}" });
