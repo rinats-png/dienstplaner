@@ -661,7 +661,7 @@ describe("Jeder produktive Zugriffspfad prüft mit", () => {
        Rumpf, kein alter Weg (Sonde: planhistorie-1b.test.js). */
     /* rueckmeldung.mjs (Beschlüsse 106/107, nur Pilotbetriebe): liest die Sitzung über arbeitssitzungLesen vor dem Rumpf, kein alter Weg
        (Sonde: rueckmeldungen-106-107.test.js). */
-    expect(leser.sort()).toEqual(["altplan.mjs", "ausfallvorschlag.mjs", "daten.mjs", "einladung.mjs", "einsatzauswertung.mjs", "erklaerer.mjs", "fragendaten.mjs", "hilfe.mjs", "import.mjs", "kalender.mjs", "lage.mjs",
+    expect(leser.sort()).toEqual(["altplan.mjs", "ausfallvorschlag.mjs", "daten.mjs", "einladung.mjs", "einsatzauswertung.mjs", "erklaerer.mjs", "fragendaten.mjs", "governance.mjs", "hilfe.mjs", "import.mjs", "kalender.mjs", "lage.mjs",
       "nachrichtenwerkstatt.mjs", "planaenderungen.mjs", "planhistorie.mjs", "rueckmeldung.mjs", "vertretung.mjs", "zustellung.mjs"]);
     expect(roh, "Dateien, die eine Sitzung auf dem alten Weg lesen").toEqual([]);
     /* Und die Primitive gibt es genau einmal. */

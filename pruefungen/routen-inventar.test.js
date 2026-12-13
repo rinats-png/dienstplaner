@@ -196,6 +196,7 @@ export const INVENTAR = {
   "/api/planaenderungen/gesehen": ["intelligence-aenderungen-http.test.js"],  // WP-I24: legt nur den eigenen Stand ab
   "/api/erklaerer/status": ["intelligence-erklaerer.test.js"],   // WP-I22: nur Leitung, Planung; Konstante ERKLAERER_AN aus: 404
   "/api/erklaerer": ["intelligence-erklaerer.test.js"],          // WP-I22: F1 Planzelle, F2 Befund, nur gerechnet; Betrieb ohne F1/F2 404; nichts geschrieben
+  "/api/intelligence/governance": ["intelligence-governance.test.js"],   // WP-I36: Leitung, Planung, Betriebsrat; Konstante GOVERNANCE_AN aus: 404; nur Systemangaben
   "/api/ausfallvorschlag/status": ["intelligence-ausfall-http.test.js"],   // WP-I20: nur Leitung, Planung; Konstante AUSFALL_AN aus: 404
   "/api/ausfallvorschlag": ["intelligence-ausfall-http.test.js"],          // WP-I20: Kandidaten nur gerechnet; andere Rollen 403; Betrieb ohne F3 404; nichts geschrieben
   "/api/nachrichtenwerkstatt/status": ["intelligence-werkstatt-http.test.js"],   // WP-I30: nur Leitung, Planung; Konstante NACHRICHTENWERKSTATT_AN aus: 404
