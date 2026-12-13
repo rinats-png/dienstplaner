@@ -1017,8 +1017,9 @@ describe("ABN-S2-a Stufe 2: bekannte Betreiberherkunft (BETREIBER_HERKUNFT, dunk
   }
   afterEach(() => SCH.betreiberHerkunftPruefen(SCH.BETREIBER_HERKUNFT.aktiv));
 
-  it("S2-a6 Vorgabe aus (BETREIBER_HERKUNFT.aktiv falsch): nichts wird vermerkt, auch die Herkunft der letzten Betreiberanmeldung wartet in Stufe 2 (unverändert); ausgeschaltet lässt auch eine vermerkte Herkunft nichts durch", async () => {
-    expect(SCH.BETREIBER_HERKUNFT.aktiv, "Auslieferung: aus").toBe(false);
+  it("S2-a6 ausgeschaltet: nichts wird vermerkt, auch die Herkunft der letzten Betreiberanmeldung wartet in Stufe 2; ausgeschaltet lässt auch eine vermerkte Herkunft nichts durch (Auslieferung: an)", async () => {
+    expect(SCH.BETREIBER_HERKUNFT.aktiv, "Auslieferung: an").toBe(true);
+    SCH.betreiberHerkunftPruefen(false);
     const b = await betreiberMitFaktor("abn-s2a-stufe2-aus");
     const ip = "10.95.200.1";
     expect((await b.mitFaktor(ip)).status, "Anmeldung bei ausgeschalteter Ausnahme").toBe(200);
@@ -1091,7 +1092,7 @@ describe("ABN-S2-a Stufe 2: bekannte Betreiberherkunft (BETREIBER_HERKUNFT, dunk
 
   it("S2-a10 Grenzen der Ausnahme (Speicher): aus ohne Wirkung; nur in Stufe 2, nur bekannte Herkunft, eigene Gesamtgrenze 20 je 300 s, höchstens 32 Herkünfte, 14 Tage", () => {
     const BIND = { anker: "anker-pruefung", konten: ["konto-pruefung"] };
-    expect(SCH.BETREIBER_HERKUNFT).toMatchObject({ aktiv: false, tage: 14, speicher: 32, versuche: { versuche: 20, fenster: 300 } });
+    expect(SCH.BETREIBER_HERKUNFT).toMatchObject({ aktiv: true, tage: 14, speicher: 32, versuche: { versuche: 20, fenster: 300 } });
     SCH.betreiberHerkunftPruefen(true);
     SCH.betreiberHerkunftMerken("a:bek-0", BIND);
     expect(SCH.betreiberStufe2Durchlassen("a:bek-0", BIND.anker), "Stufe 1: hier entscheidet gueltigeDurchlassen").toBe(false);

@@ -1828,7 +1828,7 @@ export function gueltigeDurchlassen(kennung) {
    nach einem Neustart leer. Schalter im Code (`aktiv`), mit Release.
    -------------------------------------------------------------------------- */
 export const BETREIBER_HERKUNFT = Object.freeze({
-  aktiv: false,
+  aktiv: true,
   tage: 14,
   speicher: 32,
   versuche: Object.freeze({ versuche: 20, fenster: 300 }),
