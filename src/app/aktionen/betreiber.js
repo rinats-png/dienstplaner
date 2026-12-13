@@ -219,9 +219,6 @@ export function aktionenBetreiber(k) {
         return bLog({ ...s, rechnungen: [...neu, ...s.rechnungen] },
           `Rechnungslauf ${monat}: ${neu.length} Rechnungen${nachsatz}`);
       }),
-      /* MODINERT-L4: Rechnungen sind unveränderlich (Aufbewahrungspflicht; der Server nimmt keine Löschung an,
-         server/lib/rechnungsausgang.mjs). Der Knopf bleibt bis zum Folgepaket stehen (Ansicht per V4-3b-Fixture eingefroren) und löscht nichts. */
-      rechnungenLeeren: () => melde("Rechnungen werden aufbewahrt und hier nicht gelöscht."),
       rechnungPDF: (rg) => {
         const bytes = rechnungPDF(rg);
         if (lade(`${rg.nummer}.pdf`, bytes, "application/pdf")) melde("PDF erstellt.");

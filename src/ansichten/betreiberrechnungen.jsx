@@ -27,8 +27,7 @@ export function BetreiberRechnungen({ db, akt }) {
       </KpiRow>
 
       <Card style={{ marginTop: 20 }}>
-        <CardHead right={db.rechnungen.length > 0 && <Btn size="sm" kind="danger" onClick={akt.rechnungenLeeren}>Alle löschen</Btn>}>
-          Rechnungsausgang</CardHead>
+        <CardHead>Rechnungsausgang</CardHead>
         {db.rechnungen.length === 0
           ? <Leer titel="Noch keine Rechnungen" text="Der Rechnungslauf erzeugt für jeden abzurechnenden Mandanten eine Rechnung aus dem aktuellen Zugangsbestand." />
           : <div style={{ overflowX: "auto" }}>
