@@ -10,7 +10,7 @@
 
    Aufruf: npx vitest run pruefungen/stempel-zweiter-reiter.test.js
    ========================================================================== */
-import { describe, it, expect, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 const DATUM = "2026-12-12";
 const speicher = () => { const m = new Map(); return { get length() { return m.size; }, key: (i) => [...m.keys()][i] ?? null,
@@ -72,7 +72,9 @@ async function reiter() {
 
 const offene = [];
 const oeffnen = async () => { const r = await reiter(); offene.push(r); return r; };
-afterEach(() => { offene.splice(0).forEach((r) => r.abbauen()); vi.unstubAllGlobals(); });
+/* Feste Uhr (nur Date): Puffer und Vorgang rechnen mit demselben Tag wie DATUM, unabhängig vom Kalendertag des Laufs. */
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(`${DATUM}T06:00:00+01:00`)); });
+afterEach(() => { offene.splice(0).forEach((r) => r.abbauen()); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe("Der zweite Reiter bestätigt oder sieht den Stempel nicht selbst", () => {
   it("online in Reiter A gestempelt: Reiter B bietet im Vordergrund „Ausstempeln“, nicht noch einmal „Einstempeln“", async () => {
