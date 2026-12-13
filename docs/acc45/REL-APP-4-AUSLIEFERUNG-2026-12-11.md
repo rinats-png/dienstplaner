@@ -570,3 +570,16 @@ Inhalt: § 34a GewO – neue Sicherheits- und Leitstellenbetriebe prüfen Bewach
 - Inhalt: Urlaubsübertrag mit Fristen je Jahr und Art, Hinweisen und Kenntnisnahme (je Betrieb erst nach Einrichtung wirksam, automatischer Verfall abgeschaltet, Hinweistext als ungeprüfter Entwurf); Übernahme eines eigenen Stands nach Konflikt speichert vor der Erfolgsmeldung; Begrenzung großer Anfragen; Rolle im Bestätigungsprotokoll; Nacharbeiten zum Stempeln; Variante C bis C5 ausgeliefert, Schalter aus.
 - Prüfungen: CI auf dem ausgelieferten Commit vollständig grün.
 - Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
+
+## 4bg — 13.12.2026, 19:40 Uhr (MEZ)
+- Bild `centric-dp:5315c3fd` (`sha256:c6073f55a6df1670a92b6de1ce2f3b3ff7a087c1ed48558d541d42bde44c069a`); Rückweg `centric-dp:f8e3fd68`, Satz `.vor-20261213T184007Z`.
+- Inhalt: „Nicht übernommen“-Blatt schließt nur noch über die Schaltfläche; Prüfungen zu Variante C (AP6/AP7); Dokumentation.
+- Prüfungen: CI auf dem ausgelieferten Commit vollständig grün.
+- Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
+
+## 4bh — 13.12.2026, 21:52 Uhr (MEZ)
+- Bild `centric-dp:863d3ec1` (`sha256:ec90d65ed14dbe6de618adddb0377e294ce272e504e4f68109853ea18707f08e`); Rückweg `centric-dp:5315c3fd`, Satz `.vor-20261213T205204Z`.
+- Inhalt: Betreiberentscheidungen 1B bis 9B vom 13.12. (historische Pläne gesperrt angelegt, Demo-Hinweis, Einsätze ab 72 Stunden vollständig erfassbar, Anzeigeeinstellungen des Betriebsrats, Zuschläge nach bestätigter Ist-Zeit, halbe Urlaubstage je Betrieb mit Vorgabe aus, Wiedereintritt, Anrechnungsreihenfolge, neutrale Urlaubsanzeige).
+- Rückweg-Hinweis: Ein älterer Stand kennt die Löschbuch-Art für historische Pläne nicht; produktiv ist `CENTRIC_LOESCHBUCH` nicht gesetzt und der Historien-Import gesperrt.
+- Prüfungen: CI auf dem ausgelieferten Commit vollständig grün (18 Prüfungen).
+- Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
