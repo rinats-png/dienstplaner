@@ -29,7 +29,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { bremse, lastbremse, entlasten, vermerkeZuruecknehmen, kennung, kennungPerson, kennungBetrieb, kennungRaum, kennungCode, stempelDeckel, herkunft, herkunftErlaubt, zuVielAntwort,
   protokoll, notbremse, notentlasten, lesenGrenze, lesenAnteilGrenze, gueltigeDurchlassen, sperrversuchZaehlen,
   sperrAuswertungBeginnen, sperrAuswertungenAbwarten, betreiberStufe2Moeglich, betreiberStufe2Durchlassen, betreiberHerkunftMerken,
-  betreiberAnker } from "../lib/schutz.mjs";
+  betreiberAnker, leitungStufe2Moeglich, leitungStufe2Durchlassen, leitungHerkunftMerken, leitungHerkunftWiderrufen } from "../lib/schutz.mjs";
 import { ereignis, anmeldeflutVermerken } from "../lib/gesund-zaehler.mjs";
 import { groesseVermerken, bestandGroesseFuer, bestandGroesse, UEBER_GRENZE_TEXT } from "../lib/bestandgroesse.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
@@ -45,7 +45,7 @@ import { pruefeGestalt, schrumpfung, SICHERUNGSSCHWELLE, mandantenKennungenGepru
 import { einheitenBedarfAngleichen, einheitenBedarfFehler } from "../lib/einheitsbedarf.mjs";
 import { einsatzbereicheAngleichen } from "../lib/einsatzbereiche.mjs";
 import { ablageSchluessel, altHash } from "../lib/codes.mjs";
-import { betreiberZweifaktor, betreiberFaktorFrisch, betreiberFaktorKennung, betreiberZweifaktorId, rollenZweifaktor, zweifaktorRolle, merkenErlaubt,
+import { betreiberZweifaktor, betreiberFaktorFrisch, betreiberFaktorKennung, rollenFaktorKennung, betreiberZweifaktorId, rollenZweifaktor, zweifaktorRolle, merkenErlaubt,
   rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { ersteinrichtungOffen, ersteinrichtungsZugang } from "../lib/zugangscode-ersteinrichtung.mjs";
 import { vertretungswegAn } from "../lib/kontowiederherstellung-zugang.mjs";
@@ -1640,10 +1640,24 @@ async function behandeln(req, context, ctx) {
         && sitzungsRolleBekannt(eintragV.rolle);
       let durchlassen = false;
       let betreiberGetrennt = false;
-      if (nutzbar && (await sperrAuswertungenAbwarten(k))) durchlassen = gueltigeDurchlassen(k);
+      /* Stufe 2 für Leitungen (schutz.mjs, LEITUNG_HERKUNFT): Ist der Dienst-Deckel gerissen, kommt ein nutzbarer Code nur
+         noch von einer Herkunft vorbei, die genau dieser Code mit seinem jetzigen Faktor nach vollständiger Anmeldung
+         vermerkt hat — dann nur je Herkunft gezählt (wie der Betreibercode), sonst wie bisher. Anker vor dem Warten. */
+      let leitungGetrennt = false;
+      if (nutzbar) {
+        let anker = null;
+        if (leitungStufe2Moeglich(k)) {
+          try { anker = betreiberAnker(neuS, await rollenFaktorKennung(store, neuS)); }
+          catch { anker = null; }
+        }
+        if (await sperrAuswertungenAbwarten(k)) {
+          durchlassen = gueltigeDurchlassen(k);
+          if (!durchlassen) leitungGetrennt = leitungStufe2Durchlassen(k, anker);
+        }
+      }
       /* Stufe 2 (Dienst-Deckel gerissen): eine bekannte Betreiberherkunft desselben Codes mit demselben Faktor (schutz.mjs,
          §4.8; Vorgabe aus). Der Anker wird VOR dem Warten gelesen: zwischen Warten und Entscheidung kein await. */
-      else if (betreiberNutzbar) {
+      if (betreiberNutzbar) {
         let anker = null;
         if (betreiberStufe2Moeglich(k)) {
           try { anker = betreiberAnker(neuS, await betreiberFaktorKennung(store, neuS)); }
@@ -1651,13 +1665,13 @@ async function behandeln(req, context, ctx) {
         }
         if (await sperrAuswertungenAbwarten(k)) betreiberGetrennt = gueltigeDurchlassen(k) || betreiberStufe2Durchlassen(k, anker);
       }
-      const nurHerkunft = betreiberGetrennt ? { nurHerkunft: true } : {};
+      const nurHerkunft = betreiberGetrennt || leitungGetrennt ? { nurHerkunft: true } : {};
       /** @type {any} */
       let b = { frei: true };
       if (!durchlassen) {
         const gezaehlt = sperrAuswertungBeginnen(k);
         try {
-          b = await bremse("anmelden", k, betreiberGetrennt ? null : zielRaum, nurHerkunft);
+          b = await bremse("anmelden", k, betreiberGetrennt || leitungGetrennt ? null : zielRaum, nurHerkunft);
           /* Ein Ausfall der Zählerablage bleibt nicht stumm (WP-46). */
           if (b.fehler) await protokoll("anmelden", k, "bremse-ausfall", b.fehler);
           if (!b.frei) {
@@ -1765,7 +1779,8 @@ async function behandeln(req, context, ctx) {
         const lastAbweisung = async (bl, text) => {
           if (!durchlassen) {
             await vermerkeZuruecknehmen(b);
-            notentlasten("anmelden", k, { nurGesamt: true });
+            /* Nur je Herkunft gezählt: am Gesamtzähler gibt es nichts zurückzunehmen. */
+            if (!leitungGetrennt) notentlasten("anmelden", k, { nurGesamt: true });
           }
           ereignis("429-last");
           if (bl.neu) await protokoll("anmelden", k, "gebremst", text);
@@ -1835,7 +1850,7 @@ async function behandeln(req, context, ctx) {
         return nurSo();
       } else if (zweifaktorRolle(eintrag.rolle) || zweifaktorRolle(rolleWirksamC)) {
         const zf = await rollenZweifaktor({ store, k, rumpf, codeSchluessel: neuS,
-          kontoSchluessel: fund.schluessel, altSchluessel: altS, name: eintrag.name,
+          kontoSchluessel: fund.schluessel, altSchluessel: altS, name: eintrag.name, nurHerkunft: leitungGetrennt,
           faktorVermerkt: eintrag.zweiterFaktor === true,
           /* OPT-1: Zugang aus der Ersteinrichtung — Faktor Pflicht; ein verbrauchter kommt hier nie an. */
           pflichtErzwungen: ersteinrichtungOffen(eintrag) || eintrag.faktorPflicht === true,
@@ -1846,6 +1861,7 @@ async function behandeln(req, context, ctx) {
             rolleWirksam: rolleWirksamC } });
         if (zf.antwort) return zf.antwort;
         zfAktiv = !!zf.aktiv;
+        zfKennung = zf.faktorKennung ?? null;
       } else if (rumpf.zweifaktorAktion) {
         return antwort({ fehler: "Einen zweiten Faktor gibt es nur für Betreiber-, Leitungs-, Planungs- und Kundenzugänge." }, 400);
       }
@@ -1960,12 +1976,17 @@ async function behandeln(req, context, ctx) {
           /* Ein nutzbarer Code, der nicht durchgelassen wurde (harte Sperre, Dienst-Deckel): nur die eigenen Vermerke
              zurück, nie Zähler, Sperre oder Stufe der Herkunft löschen (SI-P7, Review 5). */
           await vermerkeZuruecknehmen(b);
-          notentlasten("anmelden", k);
+          notentlasten("anmelden", k, leitungGetrennt ? { nurHerkunft: true } : {});
         } else await entlasten("anmelden", k, b);
       }
       /* ABN-S2-a Stufe 2 (§4.8): nur nach Code UND zweitem Faktor; ohne Wirkung, solange die Ausnahme aus ist. */
       if (eintrag.rolle === "betreiber" && zfAktiv === true)
         betreiberHerkunftMerken(k, { anker: betreiberAnker(neuS, zfKennung), konten: [neuS, fund.schluessel, altS] });
+      /* Dasselbe für eine wirksame Leitung mit bestandenem zweitem Faktor; ist der Code keine Leitung mehr oder ohne
+         Faktor angemeldet, gelten seine vermerkten Herkünfte nicht mehr. */
+      else if (rolleWirksamC === "leitung" && zfAktiv === true)
+        leitungHerkunftMerken(k, { anker: betreiberAnker(neuS, zfKennung), konten: [neuS, fund.schluessel, altS] });
+      else if (eintrag.rolle !== "betreiber") leitungHerkunftWiderrufen([neuS, fund.schluessel, altS]);
       await protokoll("anmelden", k, "erfolg", eintrag.rolle);
       return antwort({ token, name: eintrag.name, rolle: eintrag.rolle,
         person: eintrag.person ?? null, betrieb: eintrag.betrieb ?? 0,

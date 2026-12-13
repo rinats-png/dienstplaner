@@ -55,7 +55,7 @@
 import { getStore } from "./ablage.mjs";
 import { ablaufUrteil, verlaengernFaellig } from "./lebendigkeit.mjs";
 import { betreiberZweifaktorPflicht } from "./umgebung.mjs";
-import { betreiberHerkunftWiderrufen } from "./schutz.mjs";
+import { betreiberHerkunftWiderrufen, leitungHerkunftWiderrufen } from "./schutz.mjs";
 import { createHash, randomBytes } from "node:crypto";
 
 /** Die Ablage der Sitzungen. Auch für die Aufrufer, die `sk:`-Schlüssel
@@ -228,6 +228,8 @@ export async function sitzungenBeendenWenn(passt) {
     /* ABN-S2-a Stufe 2: Endet eine Betreibersitzung (Sperre, Faktorwechsel, alle Sitzungen), gelten die bekannten
        Herkünfte ihres Codes nicht mehr (schutz.mjs) — vor dem Löschen, auch wenn das Löschen scheitert. */
     if (satz.rolle === "betreiber") betreiberHerkunftWiderrufen(typeof satz.konto === "string" && satz.konto ? [satz.konto] : undefined);
+    /* Ebenso die bekannten Leitungsherkünfte des Codes (je Code vermerkt; ohne Code nichts, kein Widerruf fremder). */
+    else if (typeof satz.konto === "string" && satz.konto) leitungHerkunftWiderrufen([satz.konto]);
     try {
       await speicher.delete(b.key);
       beendet++;

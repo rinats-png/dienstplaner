@@ -156,6 +156,17 @@ export const rollenZweifaktorId = (codeSchluessel) =>
   createHash("sha256").update(`rollen-code:${codeSchluessel}`).digest("hex");
 
 /**
+ * Kennung des AKTIVEN zweiten Faktors eines Leitungs-, Planungs- oder Kundencodes, sonst null (ABN-S2-a Stufe 2:
+ * Anker der bekannten Leitungsherkunft).
+ * @param {any} store @param {string} codeSchluessel
+ * @returns {Promise<string|null>}
+ */
+export async function rollenFaktorKennung(store, codeSchluessel) {
+  const st = await zweifaktorStand(store, rollenZweifaktorId(codeSchluessel));
+  return st.aktiv && typeof st.faktorKennung === "string" ? st.faktorKennung : null;
+}
+
+/**
  * Review-Auflage N2: Vermerk am Zugang, dass für ihn ein zweiter Faktor eingerichtet ist (`zweiterFaktor: true`).
  *
  * Die Kennung des Faktors hängt am gepfefferten Ablageschlüssel des Codes. Fehlt der Pfeffer oder wurde er gewechselt,

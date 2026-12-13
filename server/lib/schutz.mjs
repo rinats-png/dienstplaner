@@ -1806,54 +1806,156 @@ export function gueltigeDurchlassen(kennung) {
 }
 
 /* --------------------------------------------------------------------------
-   ABN-S2-a STUFE 2 — bekannte Betreiberherkunft (dunkel: BETREIBER_HERKUNFT.aktiv,
-   Vorgabe aus; SICHERHEITSBEWERTUNG-ABN-A2-S2.md §4.8)
+   ABN-S2-a STUFE 2 — bekannte Herkunft für Betreiber und Leitungen
+   (Betreiberfreigabe 13.12.; SICHERHEITSBEWERTUNG-ABN-A2-S2.md §4.8, §4.9)
 
    Ist der Dienst-Deckel gerissen (Stufe 2), lässt gueltigeDurchlassen niemanden
-   mehr vorbei — auch nicht den gültigen Betreibercode. Eine Ausnahme für JEDE
-   Herkunft wäre ein Ratekanal ohne installationsweite Schranke. Diese Ausnahme
-   gilt deshalb nur für Herkünfte, von denen aus sich der Betreiber in diesem
-   Prozess schon einmal VOLLSTÄNDIG angemeldet hat (Code und zweiter Faktor):
-   höchstens BETREIBER_HERKUNFT.speicher Herkünfte, je BETREIBER_HERKUNFT.tage.
-   Ein Rater von einer fremden Herkunft sieht in Stufe 2 genau dasselbe wie
-   vorher. Für eine bekannte Herkunft bleiben ihre harte Sperre und die Bremse
-   je Herkunft Pflicht (8 je 300 s, nurHerkunft), dazu eine eigene Gesamtgrenze
-   für diese Ausnahme (BETREIBER_HERKUNFT.gesamt). Die Grenzwerte sind ein
-   Vorschlag und Betreiberentscheidung. Nur Prozessspeicher, nur die gekürzte
-   Kennung der Herkunft (Hash), nach einem Neustart leer (dann gilt Stufe 2 wie
-   vorher).
-   Schalter im Code statt Umgebungsvariable (wie EINLADUNG_ANNEHMEN_GESAMT):
-   Einschalten heißt Grenzwerte festlegen — beides Betreiberentscheidung, mit
-   Release. Solange `aktiv` falsch ist, wird nichts vermerkt und nichts
-   durchgelassen.
+   mehr vorbei. Eine Ausnahme für JEDE Herkunft wäre ein Ratekanal ohne
+   installationsweite Schranke. Diese Ausnahme gilt deshalb nur für Herkünfte,
+   von denen aus sich genau dieser Code mit seinem jetzigen zweiten Faktor in
+   diesem Prozess schon VOLLSTÄNDIG angemeldet hat (Anker aus Codeschlüssel und
+   Faktorkennung; daten.mjs vermerkt nur nach Code UND Faktor). Ein Rater von
+   einer fremden Herkunft sieht in Stufe 2 dasselbe wie vorher. Für eine bekannte
+   Herkunft bleiben harte Sperre und Bremse je Herkunft Pflicht (8 je 300 s,
+   nurHerkunft); der zweite Faktor bleibt Pflicht.
+
+   Alle Grenzen gelten JE CODE (Anker): höchstens `speicher` Herkünfte, je `tage`,
+   `versuche` Durchlässe je Fenster. Verdrängt wird nur innerhalb desselben Codes;
+   eine gemeinsame Liste oder Grenze ließe berechtigte Nutzer sich gegenseitig
+   verdrängen oder aussperren. Gegen unbegrenztes Wachsen eine Obergrenze für
+   alle Einträge (`gesamtSpeicher`): Ist sie erreicht, wird nichts Neues
+   vermerkt; Vermerktes bleibt. Nur Prozessspeicher, nur gekürzte Kennungen,
+   nach einem Neustart leer. Schalter im Code (`aktiv`), mit Release.
    -------------------------------------------------------------------------- */
 export const BETREIBER_HERKUNFT = Object.freeze({
-  aktiv: false,
+  aktiv: true,
   tage: 14,
   speicher: 32,
-  gesamt: Object.freeze({ versuche: 20, fenster: 300 }),
+  versuche: Object.freeze({ versuche: 20, fenster: 300 }),
+  gesamtSpeicher: 50000,
+});
+export const LEITUNG_HERKUNFT = Object.freeze({
+  aktiv: true,
+  tage: 14,
+  speicher: 32,
+  versuche: Object.freeze({ versuche: 20, fenster: 300 }),
+  gesamtSpeicher: 50000,
 });
 
-/* Bindung und Widerruf: Jeder Eintrag gehört zu genau einem Betreibercode (seine Ablageschlüssel) und dem Faktor, mit dem
-   die Anmeldung gelang (Anker = Prüfwert aus Codeschlüssel und Faktorkennung, die mit jeder Einrichtung wechselt). Ein
-   anderer Code, ein neuer oder abgeschalteter Faktor (auch offline zurückgesetzt) oder ein gesperrter Code passen nicht mehr;
-   das Beenden der Sitzungen dieses Codes (Sperre, Faktorwechsel, alle Sitzungen) streicht seine Herkünfte sofort. */
-
-/** Kennung der Herkunft → { bis: Ende (ms), anker, konten: Ablageschlüssel des Codes }. */
-const betreiberHerkunft = new Map();
-/** Wirksamer Schalter: BETREIBER_HERKUNFT.aktiv, in Prüfungen über betreiberHerkunftPruefen umstellbar. */
-let betreiberHerkunftAn = /** @type {boolean} */ (BETREIBER_HERKUNFT.aktiv);
-
 /**
- * Nur für Prüfungen: die Ausnahme ein- oder ausschalten (die Auslieferung liest allein BETREIBER_HERKUNFT.aktiv).
- * @param {boolean} an
+ * Eine Liste bekannter Herkünfte je Anker.
+ * @param {{aktiv: boolean, tage: number, speicher: number, versuche: {versuche: number, fenster: number}, gesamtSpeicher: number}} G
+ * @param {string} praefix  Zählerpräfix im Prozessspeicher
  */
-export function betreiberHerkunftPruefen(an) {
-  betreiberHerkunftAn = an === true;
+function herkunftsListe(G, praefix) {
+  /** Anker → { konten: Set, orte: Map(Kennung der Herkunft → Ende ms) }. */
+  const anker = new Map();
+  /** Kennung der Herkunft → Zahl der Anker, die sie vermerkt haben (billige Vorprüfung). */
+  const orte = new Map();
+  /** Ablageschlüssel → Set der Anker (Widerruf je Code ohne Durchlauf aller Einträge). */
+  const konten = new Map();
+  let eintraege = 0;
+  let an = /** @type {boolean} */ (G.aktiv);
+
+  /** @param {string} a @param {string} ort */
+  const ortStreichen = (a, ort) => {
+    const e = anker.get(a);
+    if (!e || !e.orte.delete(ort)) return;
+    eintraege--;
+    const n = (orte.get(ort) || 1) - 1;
+    if (n > 0) orte.set(ort, n); else orte.delete(ort);
+  };
+  /** @param {string} a */
+  const ankerStreichen = (a) => {
+    const e = anker.get(a);
+    if (!e) return 0;
+    const n = e.orte.size;
+    for (const ort of [...e.orte.keys()]) ortStreichen(a, ort);
+    for (const ko of e.konten) {
+      const s = konten.get(ko);
+      if (s) { s.delete(a); if (!s.size) konten.delete(ko); }
+    }
+    anker.delete(a);
+    return n;
+  };
+  /** @param {string} kennung */
+  const moeglich = (kennung) => {
+    const ms = Date.now();
+    return an && hartGesamtBis > ms && !((hartBis.get(kennung) || 0) > ms) && orte.has(kennung);
+  };
+  return {
+    /** @param {boolean} wert */
+    schalten(wert) { an = wert === true; },
+    zuruecksetzen() { this.widerrufen(); an = /** @type {boolean} */ (G.aktiv); },
+    /**
+     * @param {string} kennung
+     * @param {{anker?: string|null, konten?: unknown[]}} [bindung]
+     */
+    merken(kennung, { anker: a = null, konten: ks0 = [] } = {}) {
+      if (!an) return;
+      const ks = (Array.isArray(ks0) ? ks0 : []).filter((x) => typeof x === "string" && x);
+      if (typeof a !== "string" || !a || !ks.length) return;
+      const ms = Date.now();
+      let e = anker.get(a);
+      if (e) for (const [ort, bis] of [...e.orte]) if (bis <= ms) ortStreichen(a, ort);
+      if (e && !e.orte.size) { ankerStreichen(a); e = undefined; }
+      if (!(e && e.orte.has(kennung)) && eintraege >= G.gesamtSpeicher) return;
+      if (!e) {
+        e = { konten: new Set(), orte: new Map() };
+        anker.set(a, e);
+      }
+      for (const ko of ks) {
+        e.konten.add(ko);
+        const s = konten.get(ko) || new Set();
+        s.add(a);
+        konten.set(ko, s);
+      }
+      ortStreichen(a, kennung);
+      while (e.orte.size >= G.speicher) {
+        let aeltester = "", frueh = Infinity;
+        for (const [ort, bis] of e.orte) if (bis < frueh) { frueh = bis; aeltester = ort; }
+        ortStreichen(a, aeltester);
+      }
+      e.orte.set(kennung, ms + G.tage * 86400000);
+      eintraege++;
+      orte.set(kennung, (orte.get(kennung) || 0) + 1);
+    },
+    /** @param {unknown[]} [ks] @returns {number} */
+    widerrufen(ks) {
+      if (!Array.isArray(ks)) {
+        const n = eintraege;
+        anker.clear(); orte.clear(); konten.clear(); eintraege = 0;
+        return n;
+      }
+      let n = 0;
+      for (const ko of ks) {
+        if (typeof ko !== "string") continue;
+        for (const a of [...(konten.get(ko) || [])]) n += ankerStreichen(a);
+      }
+      return n;
+    },
+    moeglich,
+    /** @param {string} kennung @param {string|null} a @returns {boolean} */
+    durchlassen(kennung, a) {
+      if (!moeglich(kennung) || typeof a !== "string" || !a) return false;
+      const e = anker.get(a);
+      const ms = Date.now();
+      if (!e || !((e.orte.get(kennung) || 0) > ms)) return false;
+      const g = G.versuche;
+      const gl = fensterLage(ms, g.fenster);
+      const z = `${praefix}:${a.slice(0, 32)}`;
+      if (gewichtet(notLesen(`${z}:${gl.index}`), notLesen(`${z}:${gl.index - 1}`), gl.anteil) >= g.versuche) return false;
+      notZaehlen(`${z}:${gl.index}`, gl.ende + g.fenster * 1000);
+      return true;
+    },
+  };
 }
 
+const betreiberListe = herkunftsListe(BETREIBER_HERKUNFT, "betrh");
+const leitungListe = herkunftsListe(LEITUNG_HERKUNFT, "leith");
+
 /**
- * Anker einer Betreiberanmeldung: Prüfwert aus Codeschlüssel und Kennung des aktiven Faktors; ohne beides null.
+ * Anker einer Anmeldung: Prüfwert aus Codeschlüssel und Kennung des aktiven Faktors; ohne beides null.
  * @param {unknown} codeSchluessel
  * @param {unknown} faktorKennung
  * @returns {string|null}
@@ -1863,72 +1965,27 @@ export function betreiberAnker(codeSchluessel, faktorKennung) {
   return createHash("sha256").update(`betreiberherkunft:${codeSchluessel}:${faktorKennung}`).digest("hex");
 }
 
-/**
- * Nach einer vollständigen Betreiberanmeldung (Code und zweiter Faktor) die Herkunft vermerken.
- * Bei voller Liste fällt die am frühesten ablaufende heraus. Ohne Anker oder Codeschlüssel: nichts.
- * @param {string} kennung
- * @param {{anker?: string|null, konten?: unknown[]}} [bindung]
- */
-export function betreiberHerkunftMerken(kennung, { anker = null, konten = [] } = {}) {
-  if (!betreiberHerkunftAn) return;
-  const ks = (Array.isArray(konten) ? konten : []).filter((x) => typeof x === "string" && x);
-  if (typeof anker !== "string" || !anker || !ks.length) return;
-  const ms = Date.now();
-  for (const [k, e] of betreiberHerkunft) if (e.bis <= ms) betreiberHerkunft.delete(k);
-  betreiberHerkunft.delete(kennung);
-  while (betreiberHerkunft.size >= BETREIBER_HERKUNFT.speicher) {
-    let aeltester = null, frueh = Infinity;
-    for (const [k, e] of betreiberHerkunft) if (e.bis < frueh) { frueh = e.bis; aeltester = k; }
-    betreiberHerkunft.delete(aeltester);
-  }
-  betreiberHerkunft.set(kennung, { bis: ms + BETREIBER_HERKUNFT.tage * 86400000, anker, konten: new Set(ks) });
-}
+/** Nur für Prüfungen: die Betreiberausnahme ein- oder ausschalten (die Auslieferung liest allein BETREIBER_HERKUNFT.aktiv). @param {boolean} an */
+export const betreiberHerkunftPruefen = (an) => betreiberListe.schalten(an);
+/** Nach vollständiger Betreiberanmeldung (Code und Faktor) die Herkunft vermerken. @param {string} kennung @param {{anker?: string|null, konten?: unknown[]}} [b] */
+export const betreiberHerkunftMerken = (kennung, b) => betreiberListe.merken(kennung, b);
+/** Widerruf je Codeschlüssel, ohne Angabe alle; gestrichene Herkünfte. @param {unknown[]} [konten] @returns {number} */
+export const betreiberHerkunftWiderrufen = (konten) => betreiberListe.widerrufen(konten);
+/** Vorprüfung ohne Wirkung (lohnt das Lesen des Faktors?). @param {string} kennung @returns {boolean} */
+export const betreiberStufe2Moeglich = (kennung) => betreiberListe.moeglich(kennung);
+/** Stufe 2: gültiger Betreibercode von seiner bekannten Herkunft, Grenze je Code; zählt einen Durchlass. Vorher sperrAuswertungenAbwarten. @param {string} kennung @param {string|null} anker @returns {boolean} */
+export const betreiberStufe2Durchlassen = (kennung, anker) => betreiberListe.durchlassen(kennung, anker);
 
-/**
- * Widerruf: alle bekannten Herkünfte der genannten Codeschlüssel streichen; ohne Angabe alle.
- * @param {unknown[]} [konten]
- * @returns {number} gestrichene Einträge
- */
-export function betreiberHerkunftWiderrufen(konten) {
-  const n0 = betreiberHerkunft.size;
-  if (!Array.isArray(konten)) betreiberHerkunft.clear();
-  else for (const [k, e] of betreiberHerkunft) if (konten.some((x) => typeof x === "string" && e.konten.has(x))) betreiberHerkunft.delete(k);
-  return n0 - betreiberHerkunft.size;
-}
-
-/**
- * Vorprüfung ohne Wirkung: Kann Stufe 2 für diese Herkunft überhaupt greifen (Ausnahme an, Dienst-Deckel gerissen,
- * Herkunft bekannt und nicht hart gesperrt)? Nur dann lohnt das Lesen des Faktors für den Anker.
- * @param {string} kennung
- * @returns {boolean}
- */
-export function betreiberStufe2Moeglich(kennung) {
-  const ms = Date.now();
-  const e = betreiberHerkunft.get(kennung);
-  return betreiberHerkunftAn && hartGesamtBis > ms && !((hartBis.get(kennung) || 0) > ms) && !!e && e.bis > ms;
-}
-
-/**
- * Stufe 2: Darf ein GÜLTIGER Betreibercode dieser Herkunft am gerissenen Dienst-Deckel vorbei (nur je Herkunft gezählt)?
- * Nur für eine bekannte Betreiberherkunft desselben Codes mit demselben Faktor (anker), ohne harte Sperre, solange die
- * eigene Gesamtgrenze Platz hat; zählt dann einen Durchlass. Außerhalb von Stufe 2 immer false (dort entscheidet
- * gueltigeDurchlassen). Vorher sperrAuswertungenAbwarten(kennung), wie bei gueltigeDurchlassen.
- * @param {string} kennung
- * @param {string|null} anker  betreiberAnker(Codeschlüssel, jetzige Faktorkennung)
- * @returns {boolean}
- */
-export function betreiberStufe2Durchlassen(kennung, anker) {
-  if (!betreiberStufe2Moeglich(kennung)) return false;
-  const e = betreiberHerkunft.get(kennung);
-  if (typeof anker !== "string" || !anker || !e || e.anker !== anker) return false;
-  const ms = Date.now();
-  const g = BETREIBER_HERKUNFT.gesamt;
-  const gl = fensterLage(ms, g.fenster);
-  if (gewichtet(notLesen(`betrh:gesamt:${gl.index}`), notLesen(`betrh:gesamt:${gl.index - 1}`), gl.anteil) >= g.versuche)
-    return false;
-  notZaehlen(`betrh:gesamt:${gl.index}`, gl.ende + g.fenster * 1000);
-  return true;
-}
+/** Nur für Prüfungen: die Leitungsausnahme ein- oder ausschalten. @param {boolean} an */
+export const leitungHerkunftPruefen = (an) => leitungListe.schalten(an);
+/** Nach vollständiger Anmeldung einer wirksamen Leitung (Code und Faktor) die Herkunft vermerken. @param {string} kennung @param {{anker?: string|null, konten?: unknown[]}} [b] */
+export const leitungHerkunftMerken = (kennung, b) => leitungListe.merken(kennung, b);
+/** Widerruf je Codeschlüssel, ohne Angabe alle. @param {unknown[]} [konten] @returns {number} */
+export const leitungHerkunftWiderrufen = (konten) => leitungListe.widerrufen(konten);
+/** Vorprüfung ohne Wirkung. @param {string} kennung @returns {boolean} */
+export const leitungStufe2Moeglich = (kennung) => leitungListe.moeglich(kennung);
+/** Stufe 2: gültiger Leitungscode von seiner bekannten Herkunft, Grenze je Code. @param {string} kennung @param {string|null} anker @returns {boolean} */
+export const leitungStufe2Durchlassen = (kennung, anker) => leitungListe.durchlassen(kennung, anker);
 
 /** Kennung → Promise, das sich erfüllt, wenn alle bisher angemeldeten Auswertungen dieser Herkunft gezählt sind. */
 const auswertungen = new Map();
@@ -1996,9 +2053,9 @@ export function sperrversuchZuruecksetzen() {
   hartGesamtBis = 0;
   raeumenAb = 500;
   zuletztGeraeumt = 0;
-  betreiberHerkunft.clear();
-  betreiberHerkunftAn = BETREIBER_HERKUNFT.aktiv;
-  for (const k of [...not.keys()]) if (k.startsWith("sperrv:") || k.startsWith("betrh:")) not.delete(k);
+  betreiberListe.zuruecksetzen();
+  leitungListe.zuruecksetzen();
+  for (const k of [...not.keys()]) if (k.startsWith("sperrv:") || k.startsWith("betrh:") || k.startsWith("leith:")) not.delete(k);
 }
 
 /* --------------------------------------------------------------------------
