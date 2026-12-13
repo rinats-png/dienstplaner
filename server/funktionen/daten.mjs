@@ -2636,7 +2636,10 @@ async function behandeln(req, context, ctx) {
         /* Alter ETag, und im Monat des Widerspruchs wurde seither gespeichert. */
         const veraltetIn = (id, tag) => !!(jetzt && jetzt.bestand && tag) && String(etag) !== String(jetzt.stand)
           && !stempelO.unveraendert.has(`${id}::${tag.slice(0, 7)}`);
+        /* Variante C: Die Absage trüge den gelesenen Stand — auf dem C-Weg nur Kern und Auswahl. Ein Teilbestand gehört nie
+           in eine Antwort: Stufe 1. Heute nicht erreichbar (der Teilweg setzt etag = jetzt.stand, veraltetIn ist falsch). */
         const konfliktAntwort = async (monat) => {
+          if (c) return { stufe1: "veraltet" };
           await protokoll("schreiben", ks, "konflikt", monat, wer);
           return antwort({ fehler: "konflikt", text: `Jemand anderes hat inzwischen gespeichert: ${monat}.`,
             monate: [monat], kernBetroffen: false, bestand: bestandFuerAntwort(personenAngleichen(jetzt.bestand), s),

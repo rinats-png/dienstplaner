@@ -112,9 +112,9 @@ export function bestandUnterschiede(a, b) {
 }
 
 /**
- * Ein Lauf mit frischen Modulen, fester Uhr (FEST.uhr), eigener Ablage und demselben Raumnamen.
+ * Ein Lauf mit frischen Modulen, fester Uhr (FEST.uhr, wahlweise laeufer.uhr), eigener Ablage und demselben Raumnamen.
  * @param {any} vi  vitest-`vi` der Testdatei (Module zurücksetzen, Uhr)
- * @param {{umgebung: Record<string,string|undefined>}} laeufer
+ * @param {{umgebung: Record<string,string|undefined>, uhr?: number}} laeufer
  * @param {object} bestand  Ausgangsbestand
  * @param {(api: any) => Promise<void>} schritte
  * @returns {Promise<{antworten: any[], dateien: Record<string,string>, gespeichert: any}>}
@@ -126,7 +126,7 @@ export async function lauf(vi, laeufer, bestand, schritte) {
   process.env.CENTRIC_DATEN = wurzel;
   for (const [k, v] of Object.entries(laeufer.umgebung)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
   vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(FEST.uhr);
+  vi.setSystemTime(laeufer.uhr ?? FEST.uhr);
   globalThis.__w147 = { zufall: 0, budget: null, scherbenGelesen: 0, verfaelschen: false };
   let nr = 0;
   const antworten = [];

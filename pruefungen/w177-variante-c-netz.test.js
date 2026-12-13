@@ -55,10 +55,11 @@ vi.mock("node:crypto", async (orig) => {
 });
 
 /* Zähler am C-Weg: Das Netz soll nicht leer gegen Stufe 1 laufen (C6). */
-const cWeg = vi.hoisted(() => ({ geschrieben: 0 }));
+const cWeg = vi.hoisted(() => ({ geschrieben: 0, wahl: [] }));
 vi.mock("../server/lib/teilweg-auswahl.mjs", async (orig) => {
   const o = await orig();
-  return { ...o, teilwegTeile: async (...a) => { const t = await o.teilwegTeile(...a); if (t) cWeg.geschrieben += 1; return t; } };
+  /* wahl: je Schreiben über C die gelesene und geschriebene Auswahl (C3, Scherbenzähler zu 2b). */
+  return { ...o, teilwegTeile: async (...a) => { const t = await o.teilwegTeile(...a); if (t) { cWeg.geschrieben += 1; cWeg.wahl.push([...a[1]]); } return t; } };
 });
 
 vi.setConfig({ testTimeout: 600_000, hookTimeout: 120_000 });
@@ -402,18 +403,7 @@ const ST = stichtage({}, FEST.heute);                       // Vorgaben: Plandat
 const tagPlus = (t, d) => new Date(Date.parse(`${t}T12:00:00Z`) + d * 86400000).toISOString().slice(0, 10);
 const GRENZE = [-1, 0, 1];                                  // Tag davor, Tag selbst, Tag danach
 /** Einträge an beiden Grenzen: Plan-Stichtag (Einteilung, Ist, Stempel) und Standort-Stichtag (Stempel ohne Ort). */
-const grenzEintraege = (b) => {
-  const m = b.mandanten[0];
-  for (const d of GRENZE) {
-    const t = tagPlus(ST.plan, d);
-    m.abweichungen[`a1|${t}`] = "F";
-    m.erfassung[`a1|${t}`] = { start: "06:00", ende: "14:05", bestaetigt: true, grund: "" };
-    m.einstempeln[`a1|${t}`] = { start: "05:58", ende: "14:05", quelle: "app" };
-    const s = tagPlus(ST.standort, d);
-    m.einstempeln[`b1|${s}`] = { start: "05:58", ende: "14:05", quelle: "app" };
-    m.erfassung[`b1|${s}`] = { start: "06:00", ende: "14:05", bestaetigt: true, grund: "" };
-  }
-};
+const grenzEintraege = (b) => grenzEintraegeZu(b, ST);
 const loeschen = async (api) => { const v = await api.loeschlauf("LT", { vorschau: true }); return api.loeschlauf("LT", { bestaetigt: v.j && v.j.kennung }); };
 const tageVon = (m, f) => Object.keys(m[f] || {}).map((k) => k.split("|")[1]).filter(Boolean);
 
@@ -488,9 +478,72 @@ describe("W177 zu 2b: Grenzmonat und ältere fällige Löschungen", () => {
     expect(bestandUnterschiede(ergebnis.voll.gespeichert, ergebnis.teil.gespeichert)).toEqual([]);
   });
 
-  it.todo("künftig (F22 2b, AP 4): Variante C liest beim Speichern zusätzlich den Grenzmonat der Fristen (Scherbenzähler: berührte Monate + Grenzmonat), sonst keine alten Monate");
-  it.todo("künftig (F22 2b, AP 4): fester Uhr am Tag vor, am und nach dem Fristwechsel (Monatsanfang) — Grenzmonat wandert mit, Ergebnis gleich dem Vollweg");
+  /* C3 (F22 2b, früher it.todo AP 4): Variante C liest und schreibt zusätzlich die Grenzmonate der Plan- und der
+     Standortfrist; stempelSichern und die Fristen (Löschlauf der Leitung, verworfene Kopien, Standort-Stichtag) rechnen
+     auf diesen Monaten wie auf dem ganzen Bestand. Gezählt wird die Auswahl, die C gelesen und geschrieben hat. */
+  const DEZEMBER = ["2026-10", "2026-11", "2026-12", "2027-01", "2027-02"];     // Umfeld ± 65 Tage um den 15.12.2026
+  const ALT = ["2024-09", "2024-10", "2024-11", "2024-12", "2025-01", "2025-02"]; // Umfeld um den Tag vor dem Plan-Stichtag
+  const sortiert = (...l) => [...new Set(l.flat())].sort().map((m) => `m1::${m}`);
+
+  it("C3: Variante C liest beim Speichern die berührten Monate und die Grenzmonate, sonst keine alten Monate; gleiche Ablage", async () => {
+    const bestand = ausgangsbestand({ standortAlt: false, zusatz: grenzEintraege });
+    const schritt = (weg) => async (api) => { await api.aendern(weg, "LT", [z("abweichungen", "a1|2026-12-15", "F")], {}, " dezember"); };
+    cWeg.wahl.length = 0;
+    const teil = await lauf(vi, NEU, bestand, schritt("teil"));
+    const voll = await lauf(vi, NEU, bestand, schritt("voll"));
+    expect(cWeg.wahl).toEqual([sortiert(DEZEMBER, ST.plan.slice(0, 7), ST.standort.slice(0, 7))]);
+    /* Die Grenzmonate tragen Einträge (also wirklich gelesen); ältere Monate mit Einträgen (2024-09 bis -11) nicht. */
+    const m0 = bestand.mandanten[0];
+    for (const mon of ["2024-12", "2026-09", "2024-09", "2024-10", "2024-11"])
+      expect(Object.keys(m0.erfassung).some((k) => k.includes(`|${mon}-`)), mon).toBe(true);
+    expect(schreibend(teil).map(ausgang)).toEqual(schreibend(voll).map(ausgang));
+    expect(schreibend(teil).map((x) => x.status)).toEqual([200]);
+    expect(bestandUnterschiede(voll.gespeichert, teil.gespeichert)).toEqual([]);
+  });
+
+  /* Fristwechsel am Monatsanfang: Mit heute 30.11. / 01.12. / 02.12.2026 steht der Plan-Stichtag am 30.11. / 01.12. /
+     02.12.2024 und der Standort-Stichtag am 30.08. / 01.09. / 02.09.2026. Je Uhr: eine Zelle im Dezember 2026 und das
+     Löschen einer abgelaufenen Ist-Zeit eines gestempelten Tags (Tag vor dem Plan-Stichtag, Löschlauf der Leitung über
+     stempelSichern), dazu ein nicht abgelaufener gestempelter Tag (Stichtag selbst: Absage). */
+  it.each([["Tag davor", "2026-11-30", "2024-11", "2026-08"], ["Tag selbst", "2026-12-01", "2024-12", "2026-09"],
+    ["Tag danach", "2026-12-02", "2024-12", "2026-09"]])("C3: Fristwechsel, %s (heute %s): Grenzmonat wandert mit, Ergebnis gleich dem Vollweg", async (_n, heute, planMonat, standortMonat) => {
+    const st = stichtage({}, heute);
+    expect([st.plan.slice(0, 7), st.standort.slice(0, 7)]).toEqual([planMonat, standortMonat]);
+    const bestand = ausgangsbestand({ standortAlt: false, zusatz: (b) => grenzEintraegeZu(b, st) });
+    const uhr = Date.parse(`${heute}T09:15:00.000Z`);
+    const davor = `a1|${tagPlus(st.plan, -1)}`, selbst = `a1|${st.plan}`;
+    const schritte = (weg) => async (api) => {
+      await api.aendern(weg, "LT", [z("abweichungen", "a1|2026-12-15", "F")], {}, " dezember");
+      await api.aendern(weg, "LT", [z("erfassung", davor, null)], {}, " abgelaufen");
+      await api.aendern(weg, "LT", [z("erfassung", selbst, null)], {}, " stichtag");
+    };
+    cWeg.wahl.length = 0;
+    const teil = await lauf(vi, { ...NEU, uhr }, bestand, schritte("teil"));
+    const voll = await lauf(vi, { ...NEU, uhr }, bestand, schritte("voll"));
+    expect(cWeg.wahl).toEqual([sortiert(DEZEMBER, planMonat, standortMonat), sortiert(ALT, planMonat, standortMonat)]);
+    expect(schreibend(teil).map(ausgang)).toEqual(schreibend(voll).map(ausgang));
+    expect(schreibend(teil).map((x) => x.status)).toEqual([200, 200, 403]);
+    expect(bestandUnterschiede(voll.gespeichert, teil.gespeichert)).toEqual([]);
+    const m = teil.gespeichert.mandanten[0], m0 = bestand.mandanten[0];
+    expect(m.erfassung[davor]).toBeUndefined();                              // abgelaufen: gelöscht
+    expect(m.einstempeln[davor]).toEqual(m0.einstempeln[davor]);              // der Stempel bleibt (Datenschutzlauf)
+    expect(m.erfassung[selbst]).toEqual(m0.erfassung[selbst]);                // nicht abgelaufen: unverändert
+  });
 });
+
+/** Einträge an den Grenzen zu den Stichtagen `st` (Tag davor, selbst, danach). */
+function grenzEintraegeZu(b, st) {
+  const m = b.mandanten[0];
+  for (const d of GRENZE) {
+    const t = tagPlus(st.plan, d);
+    m.abweichungen[`a1|${t}`] = "F";
+    m.erfassung[`a1|${t}`] = { start: "06:00", ende: "14:05", bestaetigt: true, grund: "" };
+    m.einstempeln[`a1|${t}`] = { start: "05:58", ende: "14:05", quelle: "app" };
+    const s = tagPlus(st.standort, d);
+    m.einstempeln[`b1|${s}`] = { start: "05:58", ende: "14:05", quelle: "app" };
+    m.erfassung[`b1|${s}`] = { start: "06:00", ende: "14:05", bestaetigt: true, grund: "" };
+  }
+}
 
 /* =====================================================================================================
    4. Parallelität und Rückweg

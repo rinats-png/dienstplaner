@@ -226,7 +226,26 @@ Gegenprobe über `varc-c6-gegenprobe-*` unverändert gegen dieselben Basen. W216
 den Rückfall. Benannte Ausnahme: „jedes Schreiben verliert“ auf dem Teilweg ist unter C 503 `TEILWEG_ABLAGE` statt 409
 (1.3 Nr. 2). Durchsicht `zusammenfuehren`, Fachprüfung und Branchenmodule: ein Befund — Anheftungen außerhalb der Auswahl
 wären als verwaist aufgehoben worden; jetzt Rückfall `anheftung`. Sonst kein Lesen von Monatsdaten außerhalb der Auswahl
-gefunden, das eine Zellenänderung anders entscheidet. Mutanten VC1–VC14 in `werkzeug/wp48-mutanten.mjs`.
+gefunden, das eine Zellenänderung anders entscheidet. Mutanten VC1–VC14 in `werkzeug/wp48-mutanten.mjs` (VC15–VC18 mit C5, unten).
+
+**C3 (Zweig `lokal/vc-c3-1213`, 13.12.):** Ohne Änderung am Produktcode: Die Grenzmonate (Plan- und Standort-Stichtag)
+stehen seit C1 immer in der Auswahl, und `stempelSichern` sowie die Fristprüfungen (`loeschStichtag`, `standortStichtag`,
+verworfene Kopien) rechnen auf Kern und Auswahl. Der Teilweg schickt nur gespeicherte Einträge und geänderte Zellen, deren
+Monate stets in der Auswahl liegen; damit ist das Ergebnis gleich dem Vollweg. Die beiden `it.todo` (AP 4) in W177 sind
+Tests: Auswahl = Umfeld der Zelle und Grenzmonate, sonst keine alten Monate; feste Uhr am 30.11., 01.12. und 02.12.2026
+(Plan-Stichtag wandert von 2024-11 nach 2024-12, Standort von 2026-08 nach 2026-09) mit Löschen einer abgelaufenen
+Ist-Zeit eines gestempelten Tags und Absage am Stichtag selbst, Antworten und Ablage gleich dem Vollweg. Mutante VC6
+(Grenzmonat fehlt) macht beide rot; sichtbar ist sie nur im Scherbenzähler, weil der Teilweg den Grenzmonat inhaltlich
+nicht verändert (2b hält das heutige Verhalten, Plan Entwurf §2).
+
+**C5, Rest (Zweig `lokal/vc-c3-1213`, 13.12.):** Aufruf vom Teilweg und 503 `TEILWEG_ABLAGE` bei
+`konflikt`/`unbestimmt`/`epoche` waren mit C2 gebaut und geprüft. Neu: Rückfall `veraltet` in `konfliktAntwort` (409 der
+Stempel-Integrität bei veraltetem Stand trüge den gelesenen Stand; auf dem C-Weg nur Kern und Auswahl). Auf dem Teilweg
+heute nicht erreichbar (`etag = jetzt.stand`), daher nur Textpin. Tests in `varc-c2-kette` für die Rückfälle `anonym`
+(fällige Person im Betrieb), `struktur` (erzwungen; mit reinen Zellen nicht erreichbar, weil jede Kernänderung schon vor
+dem Lesen zurückfällt) und `ausserhalb` (zusätzlich gelesene Scherbe außerhalb der Auswahl): Antworten und Ablage wie
+Stufe 1, Segmentschreiber nicht gerufen. Mutanten VC15–VC18 werden rot (VC17: ohne Rückfall schriebe `bestandSchreiben` den
+Teilbestand).
 
 C1–C6 bleiben hinter dem Schalter (Vorgabe aus). Ausgeliefert wird C wie jede Änderung nur mit Freigabe des Images;
 eingeschaltet wird erst nach Lastabnahme und gesonderter Freigabe (Betreiber 06.12., Freigaben).
