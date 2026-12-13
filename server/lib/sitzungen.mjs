@@ -93,12 +93,13 @@ export async function sitzungBekannt(koepfe) {
  * Anmeldung, ändert und löscht nichts. Widerruf und Rechte prüft weiter der Handler.
  * @param {Record<string, string|string[]|undefined>} koepfe
  * @returns {Promise<{sitzung: string, raum: string, betrieb: string}|null>}  null = keine gültige Sitzung
+ * @throws bei einem Lesefehler
  */
 export async function sitzungsRaum(koepfe, jetzt = Date.now()) {
   const token = merkmalAus({ headers: { get: (n) => koepfe[n] || null } });
   if (!token) return null;
   const id = hash(token);
-  const lesen = (k) => sitzungsSpeicher().get(k, { type: "json" }).catch(() => null);
+  const lesen = (k) => sitzungsSpeicher().get(k, { type: "json" });   // Lesefehler wirft: nicht „unbekannt“
   let s = await lesen(`t:${id}`);
   if (s) {
     const gebunden = Object.prototype.hasOwnProperty.call(s, "herkunft");

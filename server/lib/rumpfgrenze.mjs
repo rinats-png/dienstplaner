@@ -6,11 +6,9 @@
    Zerlegen. Ab RUMPFGRENZE.schwelle und nur für gültige Sitzungen (ohne
    gültige Sitzung liest server.mjs nur kleine Rümpfe) gilt:
 
-     Zulassung     beim Kopf, sofort: je Sitzung und je Betrieb nur wenige
-                   zugleich — vom Einlesen über das Warten bis zur Antwort.
-     Empfang       gezählt werden die wirklich angekommenen Bytes, je Betrieb
-                   und insgesamt. Wer langsam oder gar nicht sendet, belegt
-                   darum nichts, was anderen fehlt. Kein Warten.
+     Empfang       gezählt werden nur die wirklich angekommenen Bytes, je
+                   Betrieb und insgesamt. Beim Kopf wird nichts belegt. Wer
+                   STILLE_MS lang nichts sendet, verliert seinen Platz.
      Verarbeitung  nach dem Einlesen, vor dem Zerlegen: Anteil der Heapgrenze,
                    der Reihe nach, mit kurzer Wartezeit.
 
@@ -25,14 +23,13 @@ import v8 from "node:v8";
 
 /** Stellschrauben; nur für Prüfungen verstellbar. */
 export const RUMPFGRENZE = {
-  /** Kleinere Rümpfe (Stempel, Teilspeichern, Formulare) laufen ungebremst. */
+  /** Kleinere Rümpfe (Stempel, Teilspeichern, Formulare, leere Anfragen) laufen ungebremst. */
   schwelle: 256 * 1024,
   /** Angekommene Bytes großer Rümpfe, die zugleich gehalten werden: insgesamt und je Betrieb. */
   gesamtBytes: 30 * 1024 * 1024,
   betriebBytes: 18 * 1024 * 1024,
-  /** Große Anfragen zugleich (Einlesen bis Antwort). */
-  jeSitzung: 2,
-  jeBetrieb: 3,
+  /** Längste Pause beim Empfang eines großen Rumpfs. */
+  stilleMs: 10_000,
   /** Verarbeitung: Anteil der Heapgrenze, geschätzter Heapbedarf je Byte Rumpf, längste Wartezeit. */
   heapAnteil: 0.25,
   faktor: 8,
@@ -41,96 +38,77 @@ export const RUMPFGRENZE = {
   heapGrenze: /** @type {null | number} */ (null),
 };
 
-const bytesGesamt = { n: 0 };
-const bytesBetrieb = new Map(), anzahlBetrieb = new Map(), anzahlSitzung = new Map(), rechnetSitzung = new Set();
-/** @typedef {{kosten: number, sitzung: string, fertig: (ok: boolean) => void, uhr: any}} Eintrag */
+let bytesGesamt = 0;
+const bytesBetrieb = new Map();
+/** @typedef {{kosten: number, start: () => void}} Eintrag */
 /** @type {Eintrag[]} */
 const reihe = [];
-let rechnet = 0;
-const zaehlen = (m, k, d) => { const n = (m.get(k) || 0) + d; if (n > 0) m.set(k, n); else m.delete(k); };
+let rechnet = 0, laufend = 0;
+const zaehlen = (k, d) => { const n = (bytesBetrieb.get(k) || 0) + d; if (n > 0) bytesBetrieb.set(k, n); else bytesBetrieb.delete(k); };
 const budget = () => (RUMPFGRENZE.heapGrenze ?? v8.getHeapStatistics().heap_size_limit) * RUMPFGRENZE.heapAnteil;
 
-/** Die Reihe der Verarbeitung: der Reihe nach; nur wer auf die eigene Sitzung wartet, hält niemanden auf. */
+/** Die Reihe der Verarbeitung abarbeiten, der Reihe nach. */
 function weiter() {
-  for (let i = 0; i < reihe.length;) {
-    const e = reihe[i];
-    if (rechnetSitzung.has(e.sitzung)) { i += 1; continue; }
-    if (rechnet > 0 && rechnet + e.kosten > budget()) return;
-    reihe.splice(i, 1);
-    clearTimeout(e.uhr);
-    rechnet += e.kosten;
-    rechnetSitzung.add(e.sitzung);
-    e.fertig(true);
-  }
+  while (reihe.length && (laufend === 0 || rechnet + reihe[0].kosten <= budget())) /** @type {Eintrag} */ (reihe.shift()).start();
 }
 
 /**
- * Zulassung für einen großen Rumpf; ohne Warten.
- * @param {{sitzung: string, betrieb: string, abbruch?: AbortSignal}} wer
- * @returns {null | {empfangen: (n: number) => boolean, verarbeiten: (bytes?: number) => Promise<boolean>, frei: () => void}}
- *   null = keine Zulassung
+ * Buchführung für einen großen Rumpf. Belegt selbst noch nichts.
+ * @param {{betrieb: string, abbruch?: AbortSignal}} wer
  */
-export function rumpfPlatz({ sitzung, betrieb, abbruch }) {
-  if (abbruch?.aborted || (anzahlSitzung.get(sitzung) || 0) >= RUMPFGRENZE.jeSitzung
-    || (anzahlBetrieb.get(betrieb) || 0) >= RUMPFGRENZE.jeBetrieb) return null;
-  zaehlen(anzahlSitzung, sitzung, 1);
-  zaehlen(anzahlBetrieb, betrieb, 1);
-  let da = 0, kosten = 0, zu = false;
+export function rumpfPlatz({ betrieb, abbruch }) {
+  let da = 0, kosten = 0, rechnend = false, zu = false;
   return {
-    /** Angekommene Bytes vermerken; falsch = kein Platz mehr. */
+    /** Angekommene Bytes vermerken; falsch = kein Platz mehr. @param {number} n */
     empfangen(n) {
       if (zu) return false;
-      if (bytesGesamt.n > da && (bytesGesamt.n + n > RUMPFGRENZE.gesamtBytes
+      if (bytesGesamt > da && (bytesGesamt + n > RUMPFGRENZE.gesamtBytes
         || (bytesBetrieb.get(betrieb) || 0) + n > RUMPFGRENZE.betriebBytes)) return false;
       da += n;
-      bytesGesamt.n += n;
-      zaehlen(bytesBetrieb, betrieb, n);
+      bytesGesamt += n;
+      zaehlen(betrieb, n);
       return true;
     },
-    /** Platz zum Zerlegen; falsch = Wartezeit um oder abgebrochen. */
+    /** Platz zum Zerlegen; falsch = Wartezeit um oder abgebrochen. @returns {Promise<boolean>} */
     verarbeiten() {
       return new Promise((fertig) => {
         if (zu || abbruch?.aborted) { fertig(false); return; }
-        /** @type {Eintrag} */
-        const e = { kosten: da * RUMPFGRENZE.faktor, sitzung, uhr: null, fertig: (ok) => {
+        let uhr = null;
+        const ende = (ok) => {
+          clearTimeout(uhr);
           abbruch?.removeEventListener("abort", aufgeben);
-          if (ok) kosten = e.kosten;
           fertig(ok);
+        };
+        /** @type {Eintrag} */
+        const e = { kosten: da * RUMPFGRENZE.faktor, start: () => {
+          kosten = e.kosten; rechnend = true; rechnet += kosten; laufend += 1;
+          ende(true);
         } };
         function aufgeben() {
           const i = reihe.indexOf(e);
           if (i < 0) return;
           reihe.splice(i, 1);
-          clearTimeout(e.uhr);
-          e.fertig(false);
+          ende(false);
           weiter();
         }
         abbruch?.addEventListener("abort", aufgeben, { once: true });
         reihe.push(e);
         weiter();
         if (!reihe.includes(e)) return;
-        e.uhr = setTimeout(aufgeben, RUMPFGRENZE.warteMs);
-        e.uhr.unref?.();
+        uhr = setTimeout(aufgeben, RUMPFGRENZE.warteMs);
+        uhr.unref?.();
       });
     },
     /** Alles zurückgeben (mehrfach aufrufbar, wirkt einmal). */
     frei() {
       if (zu) return;
       zu = true;
-      bytesGesamt.n -= da;
-      zaehlen(bytesBetrieb, betrieb, -da);
-      zaehlen(anzahlSitzung, sitzung, -1);
-      zaehlen(anzahlBetrieb, betrieb, -1);
-      if (kosten) { rechnet -= kosten; rechnetSitzung.delete(sitzung); weiter(); }
+      bytesGesamt -= da;
+      zaehlen(betrieb, -da);
+      if (rechnend) { rechnet -= kosten; laufend -= 1; weiter(); }
     },
   };
 }
 
-/** Stand und Zurücksetzen nur für Prüfungen. */
-export const rumpfgrenzeStand = () => ({ bytes: bytesGesamt.n, anfragen: [...anzahlBetrieb.values()].reduce((a, b) => a + b, 0),
-  rechnet, wartend: reihe.length });
-export function rumpfgrenzeZuruecksetzen() {
-  for (const e of reihe.splice(0)) { clearTimeout(e.uhr); e.fertig(false); }
-  bytesGesamt.n = 0; rechnet = 0;
-  bytesBetrieb.clear(); anzahlBetrieb.clear(); anzahlSitzung.clear(); rechnetSitzung.clear();
-}
+/** Stand für Prüfungen (nur Zahlen). */
+export const rumpfgrenzeStand = () => ({ bytes: bytesGesamt, laufend, wartend: reihe.length });
