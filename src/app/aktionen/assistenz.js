@@ -16,7 +16,7 @@ import { behalten } from "../../lib/mitteilungsliste.js";
 
 /* Lagen, in denen der Server geantwortet und nichts geschrieben hat: Die Einrichtung geht dann nicht in den Stand. */
 const EINRICHTUNG_ABGEWIESEN = ["regel", "keinRecht", "abgewiesen", "kalendertag", "schichtmodell", "ruhezeit", "modulAus", "eintragFest", "zuGross"];
-export const EINRICHTUNG_EIGENES_OFFEN = "Eine frühere Änderung ist noch nicht gespeichert. Bitte zuerst die Speicherlage klären, dann erneut abschließen.";
+const EINRICHTUNG_EIGENES_OFFEN = "Eine frühere Änderung ist noch nicht gespeichert. Bitte zuerst die Speicherlage klären, dann erneut abschließen.";
 
 export function aktionenAssistenz(k) {
   const { mUpd, melde, ref, setAssist, setAusgabe, setAusgl, setEskal, setSchnell, setView, setWarnung, setWizard, sitz, wer } = k;

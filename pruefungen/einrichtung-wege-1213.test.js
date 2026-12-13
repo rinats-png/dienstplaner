@@ -30,9 +30,11 @@ describe("neu eingerichtete Dienstarten tragen die gesetzliche Mindestpause", ()
 });
 
 describe("Einrichtungsassistent an einem vorhandenen Betrieb", () => {
-  const uebernehmen = (m, e) => {
+  /* Die Übernahme wartet auf das eigene Speichern und auf die Antwort des Servers (hier: nichts steht aus). */
+  const uebernehmen = async (m, e) => {
     let neu;
-    aktionenAssistenz({ mUpd: (fn) => { neu = fn(m); }, melde: () => {} }).assistentUebernehmen(e);
+    await aktionenAssistenz({ mUpd: (fn) => { neu = fn(m); }, melde: () => {}, ref: { current: null },
+      eigenesSpeichernAbschliessen: async () => true }).assistentUebernehmen(e);
     return neu;
   };
   const eingabe = (m) => ({ branche: "sicherheit", einheitLabel: "Schichtgruppe", anker: "2026-12-07", tage: ["F", "-"],
@@ -45,31 +47,31 @@ describe("Einrichtungsassistent an einem vorhandenen Betrieb", () => {
       { id: "p2", vorname: "C", nachname: "D", eintritt: "2026-12-13", zugehoerigkeit: [{ ab: "2026-12-13", einheitId: m.einheiten[0].id }] }];
     return m;
   };
-  it("behält die § 34a-Einordnung derselben Dienstart, nicht die einer umbenannten", () => {
+  it("behält die § 34a-Einordnung derselben Dienstart, nicht die einer umbenannten", async () => {
     const m = vorhanden();
-    expect(uebernehmen(m, eingabe(m)).dienstarten[0].s34a).toBe("keine");
+    expect((await uebernehmen(m, eingabe(m))).dienstarten[0].s34a).toBe("keine");
     const e = eingabe(m);
     e.dienstarten[0] = { ...e.dienstarten[0], name: "Kontrollgang" };
-    expect(uebernehmen(m, e).dienstarten[0].s34a).toBeUndefined();
+    expect((await uebernehmen(m, e)).dienstarten[0].s34a).toBeUndefined();
   });
-  it("lässt niemanden vor dem Zyklusbeginn ohne Gruppe", () => {
+  it("lässt niemanden vor dem Zyklusbeginn ohne Gruppe", async () => {
     const m = vorhanden();
-    const [alt, neu] = uebernehmen(m, eingabe(m)).personen;
+    const [alt, neu] = (await uebernehmen(m, eingabe(m))).personen;
     expect(einheitAm(alt, "2026-11-02")).toBe("g1");
     expect(einheitAm(neu, "2026-12-07")).toBe("g1");
   });
 });
 
 describe("Anzeigen", () => {
-  it("Wochenarbeitszeit eines 16-Tage-Zyklus wird durch 16/7 Wochen geteilt, nicht durch 3", () => {
+  it("Wochenarbeitszeit eines 16-Tage-Zyklus wird durch 16/7 Wochen geteilt, nicht durch 3", async () => {
     const m = leererMandant("Neu", "sicherheit");
     m.zyklus = { wochen: 3, vorlage: null, tage: ["F", "F", "F", "F", "-", "S", "S", "S", "S", "-", "N", "N", "N", "N", "-", "-"] };
     expect(simulation(m).wochenstunden).toBe(39.38);        // 12 × 7,5 h × 7 / 16
   });
-  it("Meldungsstreifen: nutzt am Telefon die Breite (left:50% allein begrenzt sonst auf die halbe Breite)", () => {
+  it("Meldungsstreifen: nutzt am Telefon die Breite (left:50% allein begrenzt sonst auf die halbe Breite)", async () => {
     expect(readFileSync(new URL("../src/App.jsx", import.meta.url), "utf8")).toContain("width:max-content; max-width:92vw; animation:auf");
   });
-  it("Ablauf: Einzahl bei einer Gruppe, einer Qualifikation, einer Person", () => {
+  it("Ablauf: Einzahl bei einer Gruppe, einer Qualifikation, einer Person", async () => {
     const m = leererMandant("Neu", "sicherheit");
     const stand = (id) => ABLAUF.find((s) => s.id === id).stand(m);
     expect(stand("schichtfolge")).toBe("7 Zyklustage · 1 Schichtgruppe");
