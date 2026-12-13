@@ -64,7 +64,7 @@ const EINHAENGUNG = { datei: "src/ansichten/import.jsx", zeilen: [
   "  const [schicht, setSchicht] = useState(false);",
   /* W5 (2026-12-03): die beiden Einhängezeilen in ihrer heutigen Form — Landepunkt nach der Übernahme (nachUebernahme, s. u.) und
      Knopf nach der Import-Regel des Servers (schichtImportErlaubt, pruefungen/import-recht-w5.test.js). */
-  '  if (schicht && schnittstelle) return <ImportSchicht schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={nachUebernahme} />;',
+  '  if (schicht && schnittstelle) return <ImportSchicht schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={nachUebernahme} personen={m.personen} />;',
   '              {schnittstelle && schichtImportErlaubt(sitz) && <Btn kind="quiet" onClick={() => setSchicht(true)}>Schichtmodelle aus Datei</Btn>}'] };
 
 /** Dokumentierte Abweichung von der Basis (P-1, docs/acc45/IMPORT-RESTLISTE-2026-12.md; Betreiber 01.12.2026: nicht sicherheitsrelevante

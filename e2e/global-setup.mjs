@@ -90,7 +90,9 @@ export default async function globalSetup(config) {
         CENTRIC_PFEFFER: "e2e-pfeffer-" + Math.random().toString(36).slice(2), CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1",
         NODE_ENV: "development", CENTRIC_DEMO: "true", CENTRIC_SELBSTSTART: "true",
         /* Dateiimport (e2e/import-datei.spec.mjs): Server-Schalter nur an diesem Wegwerfserver an; in der Produktion setzt ihn allein der Betreiber. */
-        CENTRIC_IMPORT_AKTIV: "true" }) });
+        CENTRIC_IMPORT_AKTIV: "true",
+        /* IMP-7 (Z4 in e2e/import-schichtzyklus.spec.mjs): Musteranalyse alter Pläne, ebenfalls nur hier. */
+        CENTRIC_IMPORT_PLANMUSTER: "true" }) });
 
     let xff = 0;
     /* k = Raum des Arbeiters (siehe unten); je Raum eigene Herkunft, damit die Bremse „einrichten“ (je Herkunft)
