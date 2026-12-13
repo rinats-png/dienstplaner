@@ -254,6 +254,77 @@ const erklaerungText = (e) => (e.art === "kuendigung"
   ? `${e.am.slice(0, 10)}: Kündigung erklärt${e.wirksamZum ? `, rechnerisch zum ${e.wirksamZum}` : ", Ende noch offen"}`
   : `${e.am.slice(0, 10)}: Zustimmung zu AGB und AVV, Fassung ${e.fassung}`);
 
+/* ---- Nr. 67 / WP-I35: Selbstbuchung (Leitung), dunkel ---- */
+const BUCHUNGSART = { tarif: "Tarifwechsel", intelligence: "Intelligence", credits: "Zusatzcredits",
+  "anfrage-tarif": "Anfrage Tarif", "anfrage-intelligence": "Anfrage Intelligence", "anfrage-credits": "Anfrage Zusatzcredits" };
+const euroNetto = (n) => `${Number(n).toFixed(2).replace(".", ",")} € netto`;
+export const buchungText = (e) => [e.am.slice(0, 10), BUCHUNGSART[e.art] || e.art,
+  e.art.endsWith("intelligence") && e.zu === null ? "Kündigung" : e.art.endsWith("credits") ? null : e.zu,
+  e.ab ? `ab ${e.ab}` : null, e.preisNeu === null || e.preisNeu === undefined ? null : `${euroNetto(e.preisNeu)} je Monat`].filter(Boolean).join(", ");
+
+function Buchungen({ liste, label }) {
+  if (!Array.isArray(liste) || !liste.length) return null;
+  return (
+    <ul aria-label={label} style={{ margin: 0, paddingLeft: 20, fontSize: 13.5, lineHeight: 1.55 }}>
+      {liste.map((e) => <li key={e.nr}>{buchungText(e)}</li>)}
+    </ul>);
+}
+
+/** Aus oder nicht für diese Sitzung: keine Karte. @param {{ vorgabe?: any }} p Vorgabe nur für die Prüfung */
+export function SelbstbuchungKarte({ vorgabe } = {}) {
+  const [daten, setDaten] = useState(vorgabe || null);
+  const [wahl, setWahl] = useState(null);
+  const [zugestimmt, setZugestimmt] = useState(false);
+  const [meldung, setMeldung] = useState(null);
+  const [fehler, setFehler] = useState(null);
+  const [laeuft, setLaeuft] = useState(false);
+  useEffect(() => {
+    if (!vorgabe) SP.selbstbuchungLesen().then(setDaten).catch(() => {});
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!daten) return null;
+  const { stand } = daten;
+  const waehlen = (o) => { setWahl(o); setZugestimmt(false); setFehler(null); setMeldung(null); };
+  const senden = async (o, extra, text) => {
+    setFehler(null); setMeldung(null); setLaeuft(true);
+    try {
+      setDaten(await SP.selbstbuchungSenden({ bereich: o.bereich, ...(o.zu === undefined ? {} : { zu: o.zu }), ...extra }));
+      waehlen(null); setMeldung(text);
+    } catch (e) { setFehler(e.message); }
+    finally { setLaeuft(false); }
+  };
+  return (
+    <Card data-selbstbuchung="">
+      <CardHead>Tarif und Intelligence buchen</CardHead>
+      <div style={{ padding: "0 var(--pad-x) 18px", display: "grid", gap: 12, fontSize: 13.5, lineHeight: 1.55 }}>
+        <div style={{ color: C.dim }}>{daten.hinweis}</div>
+        <div>Laufender Monat {stand.monat}: Tarif {stand.tarif || "unbekannt"}. {stand.intelligence
+          ? `${stand.intelligence.name}, Kontingent ${stand.intelligence.credits} Credits (davon Zusatz ${stand.intelligence.zusatzCredits}).`
+          : "Keine Intelligence gebucht."}</div>
+        <ul aria-label="Buchungsmöglichkeiten" style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gap: 8 }}>
+          {daten.optionen.map((o) => <li key={`${o.bereich}:${o.zu}`} style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
+            <span>{o.name}{o.grund ? <span style={{ display: "block", color: C.dim }}>{o.grund}</span> : null}</span>
+            {o.grund
+              ? (o.sonderfall ? <Btn kind="quiet" disabled={laeuft} onClick={() => senden(o, { anfrage: true }, "Die Anfrage ist vermerkt.")}>Beim Betreiber anfragen</Btn> : null)
+              : <Btn disabled={laeuft} onClick={() => waehlen(o)}>Preis prüfen</Btn>}
+          </li>)}
+        </ul>
+        {wahl && <div role="group" aria-label="Buchung bestätigen" style={{ display: "grid", gap: 8 }}>
+          <div><strong>{wahl.name}</strong>: neuer Gesamtpreis {euroNetto(wahl.preisNeu)} für {wahl.bereich === "credits" ? `den Monat ${wahl.ab}` : `jeden Monat ab ${wahl.ab}`} (ohne diese Buchung {euroNetto(wahl.preisAlt)}).</div>
+          <label style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+            <input type="checkbox" checked={zugestimmt} onChange={(e) => setZugestimmt(e.target.checked)} />
+            <span>Ich stimme diesem Gesamtpreis ausdrücklich zu.</span></label>
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, flexWrap: "wrap" }}>
+            <Btn kind="quiet" onClick={() => waehlen(null)}>Abbrechen</Btn>
+            <Btn kind="primary" disabled={laeuft || !zugestimmt} onClick={() => senden(wahl, { gesamtpreis: wahl.preisNeu, zugestimmt }, "Gebucht. Bitte lade die Seite neu, bevor du weiterarbeitest.")}>Kostenpflichtig buchen</Btn>
+          </div>
+        </div>}
+        {meldung && <div role="status">{meldung}</div>}
+        <Fehler text={fehler} />
+        <Buchungen liste={daten.historie} label="Buchungshistorie" />
+      </div>
+    </Card>);
+}
+
 function Erklaerungen({ liste }) {
   if (!Array.isArray(liste) || !liste.length) return null;
   return (
@@ -366,6 +437,7 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
             <Preisankuendigung p={detail.preisankuendigung} />
             <Zahlung z={detail.zahlung} />
             <Erklaerungen liste={detail.erklaerungen} />
+            <Buchungen liste={detail.buchungen} label="Buchungen und Anfragen der Leitung" />
             <Fristen f={detail.fristen} />
             {moeglich.length === 0 ? <div style={{ fontSize: 13.5, color: C.dim }}>Abgeschlossen; kein weiterer Übergang.</div> : (
               <div style={{ display: "grid", gap: 10 }}>

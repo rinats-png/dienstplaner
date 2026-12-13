@@ -91,6 +91,7 @@ export const INVENTAR = {
   "/api/regelregister-aendern": ["w210-regelregister-endpunkt.test.js"],   // W210 (N-07 a), dunkel wie regelregister; vorschau (nur Zahlen) und aendern (frischer Code, Vorschau-Hash, Pflichtbegründung, Rechtsgrundlage, Karenz 30 Tage); keine Löschwirkung
   "/api/vertraege": ["w215-vertraege-endpunkt.test.js"],   // W215 (N-07 c), dunkel (CENTRIC_VERTRAGSDATEN): aus 404; an: nur Betreiber mit zweitem Faktor, lesend
   "/api/vertragsunterlagen": ["vertrag-annahme-1213.test.js"],   // Nr. 75, dunkel (CENTRIC_VERTRAGSDATEN und freigegebene Fassung im Code): sonst 404; an: nur Leitung mit zweitem Faktor, eigener Betrieb
+  "/api/selbstbuchung": ["selbstbuchung-1213.test.js"],   // Nr. 67/WP-I35, dunkel (CENTRIC_VERTRAGSDATEN und Freigabe im Code): sonst 404; an: nur Leitung mit zweitem Faktor, eigener Betrieb
   "/api/vertrag-aendern": ["w215-vertraege-endpunkt.test.js"],   // W215 (N-07 c), dunkel wie /api/vertraege: Anlegen und Übergang, frischer Code, Pflichtvermerk
   "/api/klaerungsbericht": ["w212-klaerungsbericht-endpunkt.test.js"],   // W212 N-05 a, dunkel (CENTRIC_KLAERUNGSBERICHT): aus 404; an: nur wer den Lohnexport freigeben darf, eigener Betrieb, nur lesend
   "/api/lohnfreigabe-wartend": ["w72-freigabeansicht.test.js"],

@@ -2,8 +2,8 @@
    INTELLIGENCE-BUCHUNG JE BETRIEB — Datenmodell, Preis und Grenzen (Betreiberbeschluss 11.12.2026, Teil L Nr. 56)
 
    Rein: kein Speicher, keine Umgebung, keine externe API, keine Aktivierung. Dieses Modul beschreibt, WAS ein Betrieb
-   gebucht hat und was daraus folgt; es bucht nichts. Ein Schreibweg für Buchungen existiert bewusst nicht (Buchungs-
-   funktionen bleiben bis zur rechtlichen und kommerziellen Freigabe aus; PAKET_FREIGABEN bleibt leer).
+   gebucht hat und was daraus folgt; es bucht nichts. Die Selbstbuchung (selbstbuchung.mjs) ist gesperrt, bis die
+   rechtliche und kommerzielle Freigabe vorliegt.
 
    Datenmodell (nur der Betreiber schreibt die Preisgestaltung; der Betrieb sieht sie nur lesend):
      m.preisgestaltung.intelligence = {
@@ -11,6 +11,7 @@
        ab: "JJJJ-MM", bis?: "JJJJ-MM",                  // Monate, in denen der Tarif gilt (bis einschließlich)
        zustimmung: { von: "Name", datum: "JJJJ-MM-TT" }, // ausdrückliche Zustimmung des Kunden, Pflicht
        zusatzpakete: [ { monat: "JJJJ-MM", anzahl: n, zustimmung: { von, datum } } ]  // je Monat ausdrücklich gebucht
+       frueher?: [ { tarif, ab, bis, zustimmung } ]     // abgelöste Zeiträume, damit ein Wechsel nie rückwirkt
      }
 
    Regeln:
@@ -43,6 +44,9 @@ export const intelligenceBuchung = (m) => {
   return istObjekt(b) ? b : null;
 };
 
+/** Der laufende Zeitraum und die abgelösten davor. */
+const zeitraeume = (b) => [b, ...(Array.isArray(b.frueher) ? b.frueher : [])];
+
 /**
  * Was ein Betrieb im Monat gebucht hat, nach der Preisversion des Vertrags; null, wenn nichts Gültiges gebucht ist.
  * @param {string} versionId Preisversion des Vertrags im Monat @param {any} m Betrieb @param {string} monat JJJJ-MM
@@ -53,10 +57,12 @@ export function intelligenceImMonat(versionId, m, monat) {
   const b = intelligenceBuchung(m);
   if (!b || typeof monat !== "string" || !MONAT.test(monat)) return null;
   const v = preisversion(versionId);
-  const t = v.intelligence.find((x) => x.id === b.tarif);
-  if (!t || typeof b.ab !== "string" || !MONAT.test(b.ab) || !zustimmungGueltig(b.zustimmung, b.ab)) return null;
-  if (b.bis !== undefined && (typeof b.bis !== "string" || !MONAT.test(b.bis) || b.bis < b.ab)) return null;
-  if (monat < b.ab || (b.bis !== undefined && monat > b.bis)) return null;
+  const p = zeitraeume(b).find((z) => istObjekt(z) && typeof z.ab === "string" && MONAT.test(z.ab) && monat >= z.ab
+    && (z.bis === undefined || monat <= z.bis));
+  if (!p) return null;
+  const t = v.intelligence.find((x) => x.id === p.tarif);
+  if (!t || !zustimmungGueltig(p.zustimmung, p.ab)) return null;
+  if (p.bis !== undefined && (typeof p.bis !== "string" || !MONAT.test(p.bis) || p.bis < p.ab)) return null;
 
   const zp = v.creditZusatzpaket;
   const zusatzMoeglich = !!zp && Number.isFinite(zp.apiBudgetErhoehung) && zp.apiBudgetErhoehung > 0;
@@ -101,13 +107,19 @@ export function intelligenceBuchungFehler(b, versionId) {
   if (typeof b.ab !== "string" || !MONAT.test(b.ab)) return "Der Beginnmonat fehlt oder ist ungültig.";
   if (!zustimmungGueltig(b.zustimmung, b.ab)) return "Ohne ausdrückliche Zustimmung (Name, Datum) gibt es keine kostenpflichtige Buchung.";
   if (b.bis !== undefined && (typeof b.bis !== "string" || !MONAT.test(b.bis) || b.bis < b.ab)) return "Das Ende liegt vor dem Beginn.";
+  if (b.frueher !== undefined) {
+    if (!Array.isArray(b.frueher)) return "Die früheren Zeiträume sind keine Liste.";
+    for (const p of b.frueher) if (!istObjekt(p) || !v.intelligence.some((x) => x.id === p.tarif) || typeof p.ab !== "string" || !MONAT.test(p.ab)
+      || typeof p.bis !== "string" || !MONAT.test(p.bis) || p.bis < p.ab || p.bis >= b.ab || !zustimmungGueltig(p.zustimmung, p.ab))
+      return "Ein früherer Zeitraum ist ungültig.";
+  }
   if (b.zusatzpakete !== undefined) {
     if (!Array.isArray(b.zusatzpakete)) return "Die Zusatzpakete sind keine Liste.";
     for (const e of b.zusatzpakete) {
       if (!istObjekt(e) || typeof e.monat !== "string" || !MONAT.test(e.monat)) return "Ein Zusatzpaket braucht den Monat.";
       if (!Number.isInteger(e.anzahl) || e.anzahl < 1 || e.anzahl > ZUSATZPAKETE_JE_EINTRAG_MAX) return "Ungültige Zahl von Zusatzpaketen.";
       if (!zustimmungGueltig(e.zustimmung, e.monat)) return "Ohne ausdrückliche Zustimmung gibt es kein Zusatzpaket.";
-      if (e.monat < b.ab || (b.bis !== undefined && e.monat > b.bis)) return "Ein Zusatzpaket gilt nur in einem Monat des Intelligence-Tarifs.";
+      if (!zeitraeume(b).some((p) => e.monat >= p.ab && (p.bis === undefined || e.monat <= p.bis))) return "Ein Zusatzpaket gilt nur in einem Monat des Intelligence-Tarifs.";
     }
     if (b.zusatzpakete.length && !(v.creditZusatzpaket && v.creditZusatzpaket.apiBudgetErhoehung > 0))
       return `Die Preisversion ${v.id} kennt kein Zusatzpaket.`;

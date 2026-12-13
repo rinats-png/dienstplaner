@@ -255,6 +255,8 @@ export const klaerungsberichtAn = () => process.env.CENTRIC_KLAERUNGSBERICHT ===
                  Unterauftragsverarbeiter (Nr. 73, heute keine).
                  Nr. 75: GET/POST /api/vertragsunterlagen (Leitung) nur, wenn zusätzlich im Code eine Fassung von AGB und AVV
                  freigegeben ist (lib/vertragsannahme.mjs, heute keine).
+                 Nr. 67/WP-I35: GET/POST /api/selbstbuchung (Leitung) nur, wenn zusätzlich die Freigabe im Code steht
+                 (lib/selbstbuchung.mjs SELBSTBUCHUNG_FREIGEGEBEN, heute aus).
                  Aus: beide Wege 404.
    Nur genau `true` schaltet ein.
    -------------------------------------------------------------------------- */

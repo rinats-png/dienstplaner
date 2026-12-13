@@ -71,6 +71,7 @@ import { vertragsendeFristen } from "../lib/vertragsfristen.mjs";
 import { preisankuendigungVorschau, unterauftragAnkuendigungen, UNTERAUFTRAG_ANKUENDIGUNGEN, UNTERAUFTRAG_HINWEIS } from "../lib/vertragsankuendigung.mjs";
 import { zahlungsTermine } from "../lib/zahlungsverzug.mjs";
 import { ANNAHME_HINWEIS, freigegebeneUnterlagen, annehmen, kuendigen, annahmeLesen, annahmeSchreiben } from "../lib/vertragsannahme.mjs";
+import { selbstbuchungFreigegeben, buchungRechnen, buchungsAngebot, historieAnhaengen, historieLesen, historieSchreiben } from "../lib/selbstbuchung.mjs";
 import { LOESCHREGELN, gesperrteArten } from "../lib/loeschregeln.mjs";
 import { planNachtragPruefen, nachtragFormFehler, nachtragsfeldSetzen, NACHTRAG_FELD } from "../lib/plan-nachtrag.mjs";
 import { nachtraegeKuerzen, anonymeKennungen } from "../lib/plan-nachtrag-daten.mjs";
@@ -5383,6 +5384,74 @@ async function behandeln(req, context, ctx) {
       });
     }
 
+    /* ------ Nr. 67 / WP-I35: Selbstbuchung der Leitung (lib/selbstbuchung.mjs), dunkel ------
+       Nur mit CENTRIC_VERTRAGSDATEN UND der Freigabe im Code (heute aus: 404). Nur die Leitung persönlich mit zweitem Faktor,
+       eigener Betrieb mit laufendem Vertrag; Schreiben frisch angemeldet, unter der Raumsperre, nur zum angezeigten Gesamtpreis.
+       Erst die Historie, dann der Betrieb; schlägt das fehl, wird die Historie zurückgesetzt. Kein Versand. */
+    if (pfad === "selbstbuchung" && (req.method === "GET" || req.method === "POST")) {
+      if (!vertragsdatenAn() || !selbstbuchungFreigegeben()) return antwort({ fehler: "Nicht gefunden." }, 404);
+      const kS = kennung(req, s);
+      if (s.rolle !== "leitung" || !darf(s.rolle, "org.edit") || s.person === null || s.person === undefined || s.demo === true || s.platzhalter === true
+        || s.nurSicherung || s0.zweifaktor !== true) {
+        await protokoll("schreiben", kS, "abgewiesen", `Selbstbuchung · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Buchen kann nur die Leitung persönlich (mit zweitem Faktor).", text: absageText(s.rolle) }, 403);
+      }
+      const schreibtS = req.method === "POST";
+      if (schreibtS && !frisch(s)) return neuAnmelden();
+      const bS = await bremse(schreibtS ? "schreiben" : "bestandlesen", kS);
+      if (!bS.frei) return zuVielAntwort(bS.wartet);
+      const { bereich: bereichS, zu: zuS, anfrage: anfrageS, gesamtpreis: preisS, zugestimmt: jaS, ...restS } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+      if (schreibtS && (Object.keys(restS).length || !["tarif", "intelligence", "credits"].includes(bereichS)
+        || !(zuS === undefined || zuS === null || (typeof zuS === "string" && zuS.length <= 40))))
+        return antwort({ fehler: "Angaben: bereich (tarif, intelligence, credits), zu, gesamtpreis, zugestimmt oder anfrage." }, 400);
+      return await unterRaumsperre(s.bestand, async () => {
+        const gS = await bestandLesenStreng(store, s.bestand).catch(() => null);
+        const mS = gS && gS.bestand ? eigenerMandant(gS.bestand, s) : null;
+        if (!mS) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const betriebS = String(mS.id);
+        const vS = await vertragLesen(store, s.bestand, betriebS);
+        const hS = await historieLesen(store, s.bestand, betriebS);
+        if (!vS.ok || !hS.ok) return antwort({ fehler: "Die gespeicherten Vertragsdaten sind nicht lesbar. Nichts geändert.", code: "VERTRAG_UNGUELTIG" }, 503);
+        if (mS.status !== "aktiv" || !vS.vertrag || vS.vertrag.status !== "aktiv")
+          return antwort({ fehler: "Für diesen Betrieb ist kein laufender Vertrag erfasst.", code: "KEIN_LAUFENDER_VERTRAG" }, 409);
+        const kontextS = { heute: heuteBerlin(), von: String(s.name || "Leitung").replace(/[<>]/g, "").slice(0, 200), tarifwechsel: tarifwechselAn() };
+        const ansichtS = (m, kette) => ({ ...buchungsAngebot(m, kontextS),
+          historie: kette.map(({ nr, art, am, zu, von, ab, preisAlt, preisNeu }) => ({ nr, art, am, zu, von, ab, preisAlt, preisNeu })) });
+        if (!schreibtS) return antwort(ansichtS(mS, hS.kette));
+        const rS = buchungRechnen(mS, { bereich: bereichS, zu: zuS }, kontextS);
+        const eintragS = { am: new Date().toISOString(), person: String(s.person) };
+        if (anfrageS === true) {
+          if (rS.ok || !rS.sonderfall) return antwort({ fehler: "Dafür braucht es keine Anfrage beim Betreiber.", code: "KEINE_ANFRAGE" }, 409);
+          if (hS.kette.some((e) => e.art === `anfrage-${bereichS}` && e.zu === (zuS ?? null) && e.am.slice(0, 7) === kontextS.heute.slice(0, 7)))
+            return antwort({ fehler: "Die Anfrage ist schon vermerkt.", code: "SCHON_ANGEFRAGT" }, 409);
+          const ketteS = historieAnhaengen(hS.kette, { ...eintragS, art: `anfrage-${bereichS}`, zu: zuS });
+          await historieSchreiben(store, s.bestand, betriebS, ketteS);
+          await protokoll("schreiben", kS, "erfolg", "Selbstbuchung: Anfrage", wer);
+          return antwort({ ok: true, ...ansichtS(mS, ketteS) });
+        }
+        if (!rS.ok) {
+          await protokoll("schreiben", kS, "abgewiesen", `Selbstbuchung: ${rS.code}`, wer);
+          return antwort({ fehler: rS.grund, code: rS.code }, rS.status);
+        }
+        if (jaS !== true) return antwort({ fehler: "Ohne ausdrückliche Zustimmung wird nichts gebucht.", code: "ZUSTIMMUNG_FEHLT" }, 422);
+        if (preisS !== rS.preisNeu)
+          return antwort({ fehler: "Der Preis hat sich geändert. Bitte prüfe ihn neu. Nichts gebucht.", code: "PREIS_GEAENDERT" }, 409);
+        const ketteS = historieAnhaengen(hS.kette, { ...eintragS, art: bereichS, zu: rS.zu, von: rS.von, ab: rS.ab, preisAlt: rS.preisAlt, preisNeu: rS.preisNeu });
+        await historieSchreiben(store, s.bestand, betriebS, ketteS);
+        const neuS = { ...mS, ...rS.felder };
+        const ergS = await bestandSchreiben(store, s.bestand,
+          { ...gS.bestand, mandanten: gS.bestand.mandanten.map((x) => (x === mS ? neuS : x)) },
+          { erwarteterStand: gS.stand, durch: s.name || "Selbstbuchung" }).catch(() => ({ ok: false }));
+        if (!ergS.ok) {
+          await historieSchreiben(store, s.bestand, betriebS, hS.kette);
+          await protokoll("schreiben", kS, "konflikt", "Selbstbuchung", wer);
+          return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Nichts gebucht. Bitte neu laden." }, 409);
+        }
+        await protokoll("schreiben", kS, "erfolg", `Selbstbuchung ${bereichS}`, wer);
+        return antwort({ ok: true, ab: rS.ab, ...ansichtS(neuS, ketteS) });
+      });
+    }
+
     /* ------ W215 (N-07 c): Vertragsdaten je Kundenbetrieb in der Betreiberkonsole (lib/vertragsstatus.mjs) ------
        Nur mit CENTRIC_VERTRAGSDATEN (sonst 404). Nur der Betreiber mit zweitem Faktor, frisch angemeldet. Betreiberablage, nicht im
        Betriebsbestand. Lesen ohne Code; jedes Schreiben (anlegen, wechseln) erst nach den Angaben mit einem frischen Code derselben
@@ -5431,7 +5500,10 @@ async function behandeln(req, context, ctx) {
         /* Nr. 75: Zustimmungen und Kündigungserklärungen der Leitung, ohne Personenkennung; null = nicht lesbar. */
         const aV = await annahmeLesen(store, raumV, mandantV);
         const erklaerungen = aV.ok ? aV.kette.map((e) => ({ nr: e.nr, art: e.art, am: e.am, fassung: e.fassung, wirksamZum: e.wirksamZum })) : null;
-        return antwort({ vertrag: eV.vertrag, folge: vertragFolge(eV.vertrag), erklaerungen, laufzeit, preisankuendigung, zahlung, fristen: vertragsendeFristen(eV.vertrag.vertragsendeAm, heuteV) });
+        /* Nr. 67: Buchungen und offene Anfragen der Leitung (Sonderfall-Freigabe), ohne Personenkennung. */
+        const hV = await historieLesen(store, raumV, mandantV);
+        const buchungen = hV.ok ? hV.kette.map(({ nr, art, am, zu, ab, preisNeu }) => ({ nr, art, am, zu, ab, preisNeu })) : null;
+        return antwort({ buchungen, vertrag: eV.vertrag, folge: vertragFolge(eV.vertrag), erklaerungen, laufzeit, preisankuendigung, zahlung, fristen: vertragsendeFristen(eV.vertrag.vertragsendeAm, heuteV) });
       }
       const { aktion: aktionV, raum: raumV, mandantId: mandantV, zweifaktor: codeV, ...restV } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
       const ERLAUBT_V = ["nach", "am", "vertragsbeginn", "vertragsendeAm", "vermerk", "kaufmaennischeRef"];

@@ -3027,6 +3027,11 @@ export const vertragsunterlagenLesen = () => dunkelLesen("/api/vertragsunterlage
 export async function vertragsunterlagenSenden(rumpf) {
   return lohnfreigabeAntwort(await fetch("/api/vertragsunterlagen", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) }));
 }
+/* Nr. 67 / WP-I35: Selbstbuchung der Leitung; aus: null. */
+export const selbstbuchungLesen = () => dunkelLesen("/api/selbstbuchung");
+export async function selbstbuchungSenden(rumpf) {
+  return lohnfreigabeAntwort(await fetch("/api/selbstbuchung", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) }));
+}
 export const regelregisterLesen = () => dunkelLesen("/api/regelregister");
 export async function regelregisterAendern(rumpf) {
   return lohnfreigabeAntwort(await fetch("/api/regelregister-aendern", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) }));
