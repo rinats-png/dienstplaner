@@ -5,6 +5,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MAnliegen } from "../src/ansichten/mobil.jsx";
 import { Tauschboerse } from "../src/ansichten/tauschboerse.jsx";
+import { OffeneSchichten } from "../src/ansichten/offeneschichten.jsx";
 import { wartendeVergaben, meldungsStand } from "../src/lib/offene-schichten.js";
 import { heute } from "../src/lib/datum.js";
 import { addDays } from "../src/regelwerk.js";
@@ -58,5 +59,21 @@ describe("Offene Schichten: eigene Meldung", () => {
   it("behauptet nie, die einzige Meldung zu sein — fremde Meldungen liefert der Server nicht aus", () => {
     expect(meldungsStand(1)).toBe("Deine Meldung ist eingegangen. Die Planung entscheidet.");
     expect(meldungsStand(3)).toBe("3 haben sich gemeldet. Die Planung entscheidet.");
+  });
+});
+
+describe("Offene Schichten am Rechner (Beschäftigte)", () => {
+  const arten = [da("F", "Frueh", { start: "06:00", ende: "14:00" })];
+  const zeigeOffen = (bewerbungen, abweichungen = {}) => {
+    const m = { ...betrieb(abweichungen, arten), freigaben: {}, ausschreibungen: [{ id: "a1", datum: TAG, dienstId: "F", status: "offen", hinweis: "", bewerbungen }] };
+    return renderToStaticMarkup(h(OffeneSchichten, { sitz: { mandant: m, person: m.personen[1], rolle: "mitarbeiter" }, akt: {}, gehZu: () => {} }));
+  };
+  it("bietet die Meldung an, zeigt die eigene mit Rücknahme und nennt ein Hindernis", () => {
+    expect(zeigeOffen([])).toContain("Ich übernehme das");
+    const beworben = zeigeOffen([{ personId: "p2", zeit: "x" }]);
+    expect(beworben).toContain("Deine Meldung ist eingegangen");
+    expect(beworben).toContain("Zurückziehen");
+    expect(beworben).not.toContain("Ich übernehme das");
+    expect(zeigeOffen([], { [`p2|${TAG}`]: "F" })).toContain("Bewerbung nicht möglich: an diesem Tag bereits eingeteilt.");
   });
 });
