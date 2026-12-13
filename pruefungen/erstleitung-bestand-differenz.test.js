@@ -14,7 +14,7 @@
      gleich  Statuscodes, Antwortrümpfe, angelegte/geänderte/entfernte
              Ablagedateien (Bestand, Zugänge, Sitzungen, Protokoll, Marken,
              Sicherungen) müssen der Basis entsprechen — bis auf die unten
-             einzeln benannten, dokumentierten Abweichungen (B-1, B-2, B-4, B-5, B-6;
+             einzeln benannten, dokumentierten Abweichungen (B-1, B-2, B-4, B-5, B-6, B-8;
              B-4 = Fachprüfungsbericht der Wiederherstellung, P2-21/PR #419;
              B-5 = Preisversion neuer Betriebe, Preisentscheidung 03.12.2026;
              B-6 = Serverstempel `angelegtAm` neuer Personen, W52 Nacharbeit 2
@@ -155,6 +155,26 @@ function anmeldevermerk(szenario, x) {
   expect(JSON.stringify(x), `${szenario}: B-7 nur an Leitungscodes`).not.toContain("\"angemeldetAm\"");
 }
 
+/** B-8 (Nr. 46, 13.12.2026): Sicherungsschlüssel tragen Umfang und Zweck; ohne Angabe enthält ein neuer Schlüssel keine
+ *  Personaldaten (Inhalt „leitung“ statt „sicherung“, Kopffeld `personaldaten`). Genau diese Werte fallen aus dem Vergleich;
+ *  jeder andere Wert ist rot. */
+function schluesselumfang(szenario, x) {
+  const nimm = (o, feld, soll) => { if (o && o[feld] !== undefined) { expect(o[feld], `${szenario}: B-8 ${feld}`).toBe(soll); delete o[feld]; } };
+  for (const s of x.schritte || []) {
+    if (s.schritt === "Sicherungsschlüssel anlegen" && s.status === 200) { nimm(s.rumpf, "umfang", "betrieb"); nimm(s.rumpf, "zweck", "datensicherung"); }
+    if (/^Vollausgabe/.test(s.schritt) && s.status === 200 && s.rumpf) {
+      nimm(s.rumpf, "personaldaten", false); nimm(s.rumpf, "zweck", "datensicherung");
+      if (s.schritt === "Vollausgabe mit Sicherungsschlüssel") { expect(s.rumpf.inhalt, `${szenario}: B-8 Inhalt`).toBe("leitung"); s.rumpf.inhalt = "sicherung"; }
+    }
+  }
+  /* Ablage: dieselben Angaben am gespeicherten Schlüssel und in den zwei Protokollzeilen. */
+  for (const e of x.ablage || []) {
+    const d = e && e.wert && e.wert.daten; const w = e && e.wert;
+    for (const k of [w, d]) if (k && k.nurSicherung === true) { nimm(k, "umfang", "betrieb"); nimm(k, "zweck", "datensicherung"); }
+    for (const k of [w, d]) if (k && typeof k.zusatz === "string") k.zusatz = k.zusatz.replace(" · betrieb · datensicherung", "");
+  }
+}
+
 function bereinigt(szenario, ist) {
   const x = kopie(ist);
   personenstempel(szenario, x);
@@ -163,6 +183,7 @@ function bereinigt(szenario, ist) {
   bindungBeimUmschluesseln(szenario, x);
   fachpruefungsbericht(szenario, x);
   anmeldevermerk(szenario, x);
+  schluesselumfang(szenario, x);
   return x;
 }
 
