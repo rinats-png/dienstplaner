@@ -53,7 +53,7 @@ const antragAntwort = (lauf) => new Promise((ja) => {
 const antragMelden = (lauf, r) => { for (const f of [...lauf.warten]) f(r); };
 
 export function aktionenPlan(k) {
-  const { jetzt, mUpd, melde, ref, serverstandNachladen, setKrank, setView, setVorbelegung, sitz, upd, wer } = k;
+  const { jetzt, mUpd, melde, ref, serverstandNachladen, setKrank, setView, setVorbelegung, sitz, wer } = k;
   /* `akt` ist beim Aufbau noch nicht fertig: Glieder erst beim Aufruf aus k lesen. */
   const akt = { get stempelKorrigieren() { return k.akt.stempelKorrigieren; } };
   /* „genehmigt“, „abgelehnt“, „freigegeben“ erst, wenn der Server den Stand mit der Änderung angenommen hat. Bis dahin
@@ -276,11 +276,13 @@ export function aktionenPlan(k) {
       /* Stempelkorrektur (WP-06): Die Ist-Zeit eines gestempelten Tages
          ändert nur der Server, als Ereignis mit Grund am Stempel — das
          Original bleibt. Übernommen wird, was er gespeichert hat. */
+      /* Vom Server geschrieben (Korrektur, Antrag, Entscheidung, Bestätigung): über serverstandNachladen übernehmen — kein
+         „Rückgängig“-Schritt, der alte Stand ließe sich nicht zurückschreiben (Konfliktdialog). */
       stempelKorrigieren: async (pid, d, start, ende, grund, pause, zweiterAbschnitt) => {
         try {
           const erg = await SP.stempelKorrektur(pid, d, start, ende, grund, pause, zweiterAbschnitt);
           const k = `${pid}|${d}`;
-          upd((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
+          await serverstandNachladen((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
             : { ...m, einstempeln: { ...(m.einstempeln || {}), [k]: erg.eintrag },
               erfassung: { ...(m.erfassung || {}), [k]: erg.erfassung } }) }));
           melde(korrekturMeldung(erg));
@@ -412,7 +414,7 @@ export function aktionenPlan(k) {
         try {
           const erg = await SP.korrekturAntrag(datum, start, ende, pause, grund);
           const k = `${sitz.person.id}|${datum}`;
-          upd((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
+          await serverstandNachladen((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
             : { ...m, einstempeln: { ...(m.einstempeln || {}), [k]: erg.eintrag } }) }));
           /* W193 Nacharbeit (Lücke 3): den Hinweis des Servers zeigen (Klärungsfall, Frist), sonst den festen Text. */
           melde(erg && typeof erg.hinweis === "string" && erg.hinweis ? erg.hinweis : "Antrag gestellt — die Leitung entscheidet. Dein Stempel bleibt unverändert.");
@@ -428,7 +430,7 @@ export function aktionenPlan(k) {
         try {
           const erg = await SP.korrekturEntscheiden(pid, datum, antragId, entscheidung, begruendung, nachklaerung);
           const k = `${pid}|${datum}`;
-          upd((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
+          await serverstandNachladen((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
             : { ...m, einstempeln: { ...(m.einstempeln || {}), [k]: erg.eintrag },
               ...(erg.erfassung ? { erfassung: { ...(m.erfassung || {}), [k]: erg.erfassung } } : {}) }) }));
           melde(entscheidung === "genehmigt" ? korrekturMeldung(erg)
@@ -467,10 +469,10 @@ export function aktionenPlan(k) {
         }
         try {
           const erg = await SP.zeitBestaetigen(d, start, ende, grund, undefined, zweiterAbschnitt);
-          upd((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
+          await serverstandNachladen((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
             : { ...m, erfassung: { ...(m.erfassung || {}), [`${pid}|${d}`]: erg.eintrag } }) }));
           /* W193 Nacharbeit: den Hinweis des Servers zeigen (Klärungsfall, Frist), sonst den festen Text. */
-          melde(erg && typeof erg.hinweis === "string" && erg.hinweis ? erg.hinweis : "Zeit beantragt — sie zählt nach der Freigabe durch die Leitung (WP-15).");
+          melde(erg && typeof erg.hinweis === "string" && erg.hinweis ? erg.hinweis : "Zeit beantragt — sie zählt nach der Freigabe durch die Leitung.");
           return true;
         } catch (e) {
           melde(e.message || "Die Zeit ließ sich nicht bestätigen.");
