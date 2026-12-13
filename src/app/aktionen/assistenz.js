@@ -211,8 +211,9 @@ export function aktionenAssistenz(k) {
       loescheZuschlag: (id) => mUpd((m) => ({ ...m, zuschlaege: (m.zuschlaege || []).filter((z) => z.id !== id) }), "Zuschlagsregel gelöscht"),
 
       /* --- Jahresurlaubsrunde --- */
+      /* Liegt der 31.10. des Vorjahres schon zurück, hat die Runde keine Frist — keine bereits abgelaufene anzeigen. */
       eroeffneRunde: (jahr) => mUpd((m) => ({ ...m, urlaubsrunde: { jahr, phase: "offen",
-        frist: `${jahr - 1}-10-31`, kontingent: {}, wuensche: [], vorjahrZurueck: [] } }), "Urlaubsrunde eröffnet"),
+        frist: heute() <= `${jahr - 1}-10-31` ? `${jahr - 1}-10-31` : null, kontingent: {}, wuensche: [], vorjahrZurueck: [] } }), "Urlaubsrunde eröffnet"),
       schliesseRunde: () => mUpd((m) => ({ ...m, urlaubsrunde: { ...m.urlaubsrunde, phase: "geschlossen" } }), "Wunschphase geschlossen"),
       oeffneRunde: () => mUpd((m) => ({ ...m, urlaubsrunde: { ...m.urlaubsrunde, phase: "offen" } }), "Wunschphase geöffnet"),
       wunschEintragen: (w) => mUpd((m) => ({ ...m, urlaubsrunde: { ...m.urlaubsrunde,

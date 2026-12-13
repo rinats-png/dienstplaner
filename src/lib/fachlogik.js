@@ -1665,7 +1665,9 @@ export function urlaubskonflikte(m) {
   for (const [k, liste] of Object.entries(proTag)) {
     const [eid, d] = k.split("|");
     const grenze = (r.kontingent && r.kontingent[eid]) || m.einstellungen.maxUrlaubJeEinheit;
-    if (liste.length > grenze) out.push({ einheitId: eid, datum: d, anzahl: liste.length, grenze, wuensche: liste });
+    /* Plätze belegen Personen: zwei überlappende Wünsche derselben Person sind ein Platz. */
+    const anzahl = new Set(liste.map((w) => w.personId)).size;
+    if (anzahl > grenze) out.push({ einheitId: eid, datum: d, anzahl, grenze, wuensche: liste });
   }
   out.sort((a, b) => (a.datum < b.datum ? -1 : 1));
   return out;

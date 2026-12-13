@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { urlaubskonflikte, urlaubsRang } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
 import { Card, Leer, Btn, Pill, CardHead, Lab, Field, Inp, Sel } from "../ui/bausteine.jsx";
+import { Fehlerband } from "../gestalt/ansichten.jsx";
 import { C } from "../farben.js";
 import { fDatum } from "../lib/datum.js";
 import { NUM, lesbar } from "../ui/thema.js";
@@ -12,10 +13,18 @@ import { einheitAm } from "../../server/lib/fachpruefung.mjs";
 export function Urlaubsrunde({ sitz, akt }) {
   const m = sitz.mandant;
   const r = m.urlaubsrunde;
-  const jahr = new Date().getFullYear() + 1;
+  /* Die laufende Runde bestimmt das Jahr — nach dem Jahreswechsel ist es nicht mehr „nächstes Jahr“. */
+  const jahr = r ? r.jahr : new Date().getFullYear() + 1;
   const konflikte = useMemo(() => urlaubskonflikte(m), [m]);
   const darfLeiten = darf(sitz, "req.approve.all") || darf(sitz, "org.edit");
   const [w, setW] = useState({ von: `${jahr}-07-01`, bis: `${jahr}-07-14`, prio: 1 });
+  const [fehler, setFehler] = useState(null);
+  const eintragen = () => {
+    if (!w.von || !w.bis) return setFehler("Bitte Beginn und Ende angeben.");
+    if (w.bis < w.von) return setFehler("Das Ende liegt vor dem Beginn.");
+    setFehler(null);
+    akt.wunschEintragen(w);
+  };
 
   if (!r) return (
     <Card>
@@ -38,7 +47,7 @@ export function Urlaubsrunde({ sitz, akt }) {
         <Pill tone={r.phase === "offen" ? "accent" : r.phase === "entschieden" ? "ok" : "neutral"}>
           {r.phase === "offen" ? "Wunschphase läuft" : r.phase === "entschieden" ? "entschieden" : "geschlossen"}</Pill>
         <div style={{ flex: 1, minWidth: 200, fontSize: 13.5, color: C.dim }}>
-          Urlaubsjahr {r.jahr} · Frist {fDatum(r.frist)} · {r.wuensche.length} Wünsche · {konflikte.length} Überschneidungstage
+          Urlaubsjahr {r.jahr} · {r.frist ? `Frist ${fDatum(r.frist)} · ` : ""} {r.wuensche.length} Wünsche · {konflikte.length} Überschneidungstage
         </div>
         {darfLeiten && r.phase === "offen" && <Btn onClick={() => akt.schliesseRunde()}>Wunschphase schließen</Btn>}
         {darfLeiten && r.phase !== "offen" && <Btn kind="quiet" onClick={() => akt.oeffneRunde()}>Wieder öffnen</Btn>}
@@ -53,8 +62,9 @@ export function Urlaubsrunde({ sitz, akt }) {
             <Field label="Priorität" hint="1 ist der wichtigste Wunsch.">
               <Sel value={w.prio} onChange={(e) => setW({ ...w, prio: Number(e.target.value) })} style={{ width: 96 }}>
                 {[1, 2, 3].map((x) => <option key={x} value={x}>{x}</option>)}</Sel></Field>
-            <Btn kind="primary" onClick={() => akt.wunschEintragen(w)}>Eintragen</Btn>
+            <Btn kind="primary" onClick={eintragen}>Eintragen</Btn>
           </div>
+          {fehler && <Fehlerband style={{ margin: "0 22px 16px" }}>{fehler}</Fehlerband>}
           {meine.length > 0 && <div style={{ padding: "0 22px 20px" }}>
             {meine.map((x) => (
               <div key={x.id} className="karte" style={{ display: "flex", alignItems: "center", gap: 12,
@@ -79,7 +89,7 @@ export function Urlaubsrunde({ sitz, akt }) {
                 <span style={{ fontSize: 13, color: e ? lesbar(e.farbe) : C.dim, minWidth: 130 }}>{e ? e.name : k.einheitId}</span>
                 <span style={{ fontSize: 13, color: C.danger, ...NUM }}>{k.anzahl} Wünsche bei {k.grenze} Plätzen</span>
                 <span style={{ fontSize: 12.5, color: C.dimmer, flex: 1 }}>
-                  {k.wuensche.map((x) => (m.personen.find((p) => p.id === x.personId) || {}).nachname).join(", ")}</span>
+                  {[...new Set(k.wuensche.map((x) => x.personId))].map((id) => (m.personen.find((p) => p.id === id) || {}).nachname).join(", ")}</span>
               </div>); })}
           </div>
         </Card>)}
