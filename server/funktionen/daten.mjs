@@ -1,4 +1,5 @@
 import { arbeitszeitverteilungWertFehler, AZV_UNGUELTIG_CODE } from "../lib/arbeitszeitverteilung.mjs";
+import { vorgangAusKopf, istNachfolger, schreibvorgangMerken } from "../lib/put-vermerk.mjs";
 import { urlaubsfelderWertFehler, URLAUB_UNGUELTIG_CODE } from "../lib/urlaubsanspruch.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { getStore } from "../lib/ablage.mjs";
@@ -2467,6 +2468,12 @@ async function behandeln(req, context, ctx) {
             bestand: bestandFuerAntwort(personenAngleichen(jetzt.bestand), s), etag: jetzt.stand,
             durch: jetzt.durch, zeit: jetzt.zeit }, 409);
         }
+        /* N14-REST: ging die Antwort auf den eigenen letzten Voll-PUT verloren und hat seitdem niemand geschrieben, gilt
+           die alte Basis als der heutige Stand (lib/put-vermerk.mjs). */
+        const vorgang = teilweg || loeschweg ? null : vorgangAusKopf(req.headers.get("x-centric-vorgang"));
+        const vorgangWer = vorgang && JSON.stringify([s.bestand, s.person ?? null, s.rolle, vorgang.seite]);
+        const basisGesendet = etag;
+        if (vorgang && etagGueltig && jetzt && istNachfolger(vorgangWer, vorgang.folge, etag, jetzt)) etag = jetzt.stand;
 
         /* Stempel-Integrität (WP-06, lib/stempelintegritaet.mjs): Ein
            gestempelter Wert ändert sich über diesen Weg nie — für keine
@@ -3149,6 +3156,10 @@ async function behandeln(req, context, ctx) {
             bestand: bestandFuerAntwort(personenAngleichen(erg.bestand), s), etag: erg.stand,
             durch: erg.durch, zeit: erg.zeit }, 409);
         }
+
+        /* N14-REST: nur ohne Zusammenführung merken — sonst fehlen der Oberfläche fremde Änderungen. */
+        if (vorgang && jetzt && String(etag) === String(jetzt.stand))
+          schreibvorgangMerken(vorgangWer, { folge: vorgang.folge, basis: basisGesendet, stand: erg.stand, epoche: erg.epoche ?? jetzt.epoche });
 
         /* F36 (W188): Plandaten jenseits der Plandatenfrist, die gespeichert nicht (mehr) da sind, hat bestandSchreiben nicht
            übernommen (plandaten-frist.mjs) — gezählt wie die verworfenen Ist-Zeiten (Hinweis „Bitte neu laden“). */

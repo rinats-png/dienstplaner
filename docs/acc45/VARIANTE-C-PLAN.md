@@ -287,11 +287,11 @@ selbst aufrufen, wird nicht verfolgt; dafür steht die Klasse der aufrufenden Fu
 - **R, Rahmen** (kein Datenumfang): `absageText`, `betriebstag`, `darf`, `eintragFestFehler`, `heuteBerlin`,
   `inHaeppchen`, `loeschwegKontrolliertAn`, `nachgeben`, `personalnummerText`, `planNachtragAn`, `protokoll`,
   `schichtmodellWirkungWirksam`, `schreibumfang`, `sperreAntwort`, `unterRaumsperre`, `vollsichtSchichtmodelle`,
-  `zuVielAntwort`.
+  `vorgangAusKopf`, `zuVielAntwort`.
 - **A, Ablage** (in C ersetzt oder auf die Auswahl beschränkt): `anfrageMerken`, `anfragePruefen`,
   `bestandLesenStreng` (→ `bestandLesenAuswahlStreng`), `bestandSchreiben` (→ `teileSchreiben` mit Parität),
   `erstleitungRegimeVermerken`, `platzhalterPersonen`, `sicherungAnlegen` (nur Stufe 1), `unveraenderteScherben`
-  (auf die Auswahl beschränkt).
+  (auf die Auswahl beschränkt), `istNachfolger`, `schreibvorgangMerken` (Vermerk im Arbeitsspeicher, `put-vermerk.mjs`).
 - **K, nur Kern** (bleibt ganz): `archivAngleichen`, `archivFehler`, `archivGeaendert`, `aufgabenOhnePlatzhalter`,
   `austrittFehler`, `austrittProtokollZeilen`, `bestandDienstartOrtFehler`, `bestandGrenzenFehler`,
   `bestandKleingruppeFehler`, `bestandRufmerkerFehler`, `bestandRuhezeitFehler`, `bestandStandorteFehler`,

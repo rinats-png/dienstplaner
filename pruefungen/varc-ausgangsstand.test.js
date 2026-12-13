@@ -73,10 +73,10 @@ const KETTE = Object.freeze({
   absageText: "R", betriebstag: "R", darf: "R", eintragFestFehler: "R", heuteBerlin: "R", inHaeppchen: "R",
   loeschwegKontrolliertAn: "R", nachgeben: "R", personalnummerText: "R", planNachtragAn: "R", protokoll: "R",
   schichtmodellWirkungWirksam: "R", schreibumfang: "R", sperreAntwort: "R", unterRaumsperre: "R",
-  vollsichtSchichtmodelle: "R", zuVielAntwort: "R",
+  vollsichtSchichtmodelle: "R", vorgangAusKopf: "R", zuVielAntwort: "R",
   /* A */
   anfrageMerken: "A", anfragePruefen: "A", bestandLesenStreng: "A", bestandSchreiben: "A", erstleitungRegimeVermerken: "A",
-  platzhalterPersonen: "A", sicherungAnlegen: "A", unveraenderteScherben: "A",
+  platzhalterPersonen: "A", sicherungAnlegen: "A", unveraenderteScherben: "A", istNachfolger: "A", schreibvorgangMerken: "A",
   /* K */
   archivAngleichen: "K", archivFehler: "K", archivGeaendert: "K", aufgabenOhnePlatzhalter: "K", austrittFehler: "K",
   austrittProtokollZeilen: "K", bestandDienstartOrtFehler: "K", bestandGrenzenFehler: "K", bestandKleingruppeFehler: "K",
