@@ -1090,23 +1090,125 @@ describe("ABN-S2-a Stufe 2: bekannte Betreiberherkunft (BETREIBER_HERKUNFT, dunk
   });
 
   it("S2-a10 Grenzen der Ausnahme (Speicher): aus ohne Wirkung; nur in Stufe 2, nur bekannte Herkunft, eigene Gesamtgrenze 20 je 300 s, höchstens 32 Herkünfte, 14 Tage", () => {
+    const BIND = { anker: "anker-pruefung", konten: ["konto-pruefung"] };
     expect(SCH.BETREIBER_HERKUNFT).toMatchObject({ aktiv: false, tage: 14, speicher: 32, gesamt: { versuche: 20, fenster: 300 } });
     SCH.betreiberHerkunftPruefen(true);
-    SCH.betreiberHerkunftMerken("a:bek-0");
-    expect(SCH.betreiberStufe2Durchlassen("a:bek-0"), "Stufe 1: hier entscheidet gueltigeDurchlassen").toBe(false);
+    SCH.betreiberHerkunftMerken("a:bek-0", BIND);
+    expect(SCH.betreiberStufe2Durchlassen("a:bek-0", BIND.anker), "Stufe 1: hier entscheidet gueltigeDurchlassen").toBe(false);
     for (let q = 0; q < 134; q++) for (let i = 0; i < 9; i++) SCH.sperrversuchZaehlen(`a:deckel-${q}`, 300);
-    expect(SCH.betreiberStufe2Durchlassen("a:fremd"), "unbekannte Herkunft").toBe(false);
-    const st = Array.from({ length: 25 }, () => SCH.betreiberStufe2Durchlassen("a:bek-0"));
+    expect(SCH.betreiberStufe2Durchlassen("a:fremd", BIND.anker), "unbekannte Herkunft").toBe(false);
+    const st = Array.from({ length: 25 }, () => SCH.betreiberStufe2Durchlassen("a:bek-0", BIND.anker));
     expect(st.filter(Boolean).length, "eigene Gesamtgrenze").toBe(20);
     /* Speicher: die 33. vermerkte Herkunft verdrängt die am frühesten ablaufende (a:bek-0, älteste). */
-    for (let i = 1; i <= 32; i++) { vi.advanceTimersByTime(1); SCH.betreiberHerkunftMerken(`a:bek-${i}`); }
+    for (let i = 1; i <= 32; i++) { vi.advanceTimersByTime(1); SCH.betreiberHerkunftMerken(`a:bek-${i}`, BIND); }
     vi.setSystemTime(Date.now() + 2 * 300 * 1000 + 1000);
     for (let q = 0; q < 134; q++) for (let i = 0; i < 9; i++) SCH.sperrversuchZaehlen(`a:deckel2-${q}`, 300);
-    expect(SCH.betreiberStufe2Durchlassen("a:bek-0"), "verdrängt").toBe(false);
-    expect(SCH.betreiberStufe2Durchlassen("a:bek-32")).toBe(true);
+    expect(SCH.betreiberStufe2Durchlassen("a:bek-0", BIND.anker), "verdrängt").toBe(false);
+    expect(SCH.betreiberStufe2Durchlassen("a:bek-32", BIND.anker)).toBe(true);
     /* Ablauf nach 14 Tagen. */
     vi.setSystemTime(Date.now() + 14 * 86400000 + 1000);
     for (let q = 0; q < 134; q++) for (let i = 0; i < 9; i++) SCH.sperrversuchZaehlen(`a:deckel3-${q}`, 300);
-    expect(SCH.betreiberStufe2Durchlassen("a:bek-32"), "abgelaufen").toBe(false);
+    expect(SCH.betreiberStufe2Durchlassen("a:bek-32", BIND.anker), "abgelaufen").toBe(false);
+  });
+
+  /* Abnahme der Aktivierungsbedingungen (Freigabe 13.12.): Bindung an Code und Faktor, Widerruf, Herkunft, Leitung, Rückweg. */
+  it("S2-a11 bekannte Herkunft ersetzt keinen Faktor und keinen Code: fremder gültiger Betreibercode, gesperrter Code und falscher Code von dort warten in Stufe 2; der eigene braucht weiter den Faktor", async () => {
+    SCH.betreiberHerkunftPruefen(true);
+    const a = await betreiberMitFaktor("abn-s2a-bind-a");
+    const b = await betreiberMitFaktor("abn-s2a-bind-b");
+    const ipA = "10.91.200.1", ipB = "10.91.200.2";
+    expect((await a.mitFaktor(ipA)).status).toBe(200);
+    expect((await b.mitFaktor(ipB)).status).toBe(200);
+    await stufe2(91);
+    const fremd = await b.roh({}, ipA);
+    expect(fremd.status, `Herkunft von A, Code von B: ${fremd.roh}`).toBe(429);
+    expect(fremd.token).toBeUndefined();
+    const ohne = await a.roh({}, ipA);
+    expect(ohne.status, ohne.roh).toBe(401);
+    expect(ohne.zweifaktor).toBe("erforderlich");
+    const falschFaktor = await a.roh({ zweifaktor: "000000" }, ipA);
+    expect(falschFaktor.token, "falscher Faktor: keine Sitzung").toBeUndefined();
+    await kontoSchreiben(laden(), ablageSchluessel(b.code), { name: "Pruefung", bestand: "abn-s2a-bind-b", rolle: "betreiber",
+      person: null, betrieb: 0, mandantId: null, gesperrt: true, angelegt: "2026-01-01T00:00:00.000Z" });
+    const gesperrt = await b.roh({}, ipB);
+    expect(gesperrt.status, `gesperrter Code von seiner bekannten Herkunft: ${gesperrt.roh}`).toBe(429);
+    expect((await anmelden("FALS-BIND-0001", ipA)).status).toBe(429);
+  });
+
+  it("S2-a12 Widerruf: Faktorwechsel (auch offline zurückgesetzt) und Beenden der Sitzungen des Codes streichen seine Herkünfte; Rückweg über das Zurücksetzen bleibt", async () => {
+    SCH.betreiberHerkunftPruefen(true);
+    const { sitzungenBeendenWenn } = await import("../server/lib/sitzungen.mjs");
+    const { betreiberZweifaktorZuruecksetzen } = await import("../server/lib/betreiber-zweifaktor.mjs");
+    const { hotp, base32Dekodieren, schrittZu } = await import("../server/lib/zweifaktor.mjs");
+    const a = await betreiberMitFaktor("abn-s2a-wid-a");
+    const c = await betreiberMitFaktor("abn-s2a-wid-c");
+    const ipA = "10.92.200.1", ipC = "10.92.200.2";
+    expect((await a.mitFaktor(ipA)).status).toBe(200);
+    expect((await c.mitFaktor(ipC)).status).toBe(200);
+    await stufe2(92);
+    expect((await a.roh({}, ipA)).status, "vor dem Widerruf: bis zum Faktor").toBe(401);
+    expect((await c.roh({}, ipC)).status, "vor dem Widerruf: bis zum Faktor").toBe(401);
+    /* alle Sitzungen von C beenden */
+    const kC = ablageSchluessel(c.code);
+    expect((await sitzungenBeendenWenn((sit) => sit.konto === kC)).beendet).toBeGreaterThan(0);
+    expect((await c.roh({}, ipC)).status, "nach Beenden der Sitzungen").toBe(429);
+    expect((await a.roh({}, ipA)).status, "A unberührt").toBe(401);
+    /* Faktor von A offline zurückgesetzt (anderer Prozess: nur der Anker trägt den Widerruf) */
+    const r = await betreiberZweifaktorZuruecksetzen({ store: laden(), code: a.code });
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    expect((await a.roh({}, ipA)).status, "nach Faktorwechsel").toBe(429);
+    /* Rückweg: nach dem Ende von Stufe 2 (Dienst-Deckel abgelaufen) den neuen Faktor bestätigen und anmelden */
+    SCH.sperrversuchZuruecksetzen();
+    SCH.betreiberHerkunftPruefen(true);
+    vi.setSystemTime(Date.now() + 30000);
+    const fest = await a.roh({ zweifaktorAktion: "bestaetigen", zweifaktor: hotp(base32Dekodieren(r.geheimnis), schrittZu(Date.now())) }, ipA);
+    expect(fest.status, fest.roh).toBe(200);
+    vi.setSystemTime(Date.now() + 30000);
+    const neu = await a.roh({ zweifaktor: hotp(base32Dekodieren(r.geheimnis), schrittZu(Date.now())) }, ipA);
+    expect(neu.status, neu.roh).toBe(200);
+    expect(neu.token).toBeTruthy();
+  });
+
+  it("S2-a13 Widerruf im Speicher: je Code, ohne Angabe alle; ohne Anker oder Code wird nichts vermerkt", () => {
+    SCH.betreiberHerkunftPruefen(true);
+    for (let q = 0; q < 134; q++) for (let i = 0; i < 9; i++) SCH.sperrversuchZaehlen(`a:wid-${q}`, 300);
+    SCH.betreiberHerkunftMerken("a:w1", { anker: "A1", konten: ["k1"] });
+    SCH.betreiberHerkunftMerken("a:w2", { anker: "A2", konten: ["k2", "k2alt"] });
+    SCH.betreiberHerkunftMerken("a:w3", { anker: null, konten: ["k3"] });
+    SCH.betreiberHerkunftMerken("a:w4", { anker: "A4", konten: [] });
+    SCH.betreiberHerkunftMerken("a:w5");
+    expect(["a:w3", "a:w4", "a:w5"].map((k) => SCH.betreiberStufe2Moeglich(k))).toEqual([false, false, false]);
+    expect(SCH.betreiberStufe2Durchlassen("a:w1", "A2"), "anderer Anker").toBe(false);
+    expect(SCH.betreiberStufe2Durchlassen("a:w1", null), "ohne Faktor").toBe(false);
+    expect(SCH.betreiberHerkunftWiderrufen(["k2alt"])).toBe(1);
+    expect(SCH.betreiberStufe2Durchlassen("a:w2", "A2")).toBe(false);
+    expect(SCH.betreiberStufe2Durchlassen("a:w1", "A1")).toBe(true);
+    SCH.betreiberHerkunftWiderrufen();
+    expect(SCH.betreiberStufe2Durchlassen("a:w1", "A1")).toBe(false);
+  });
+
+  it("S2-a14 Herkunft nicht vom Client wählbar: X-Forwarded-For zählt nur von der vertrauten Gegenstelle und wird von rechts gelesen", () => {
+    const v = SCH.vertrauteListe("172.30.0.2");
+    expect(SCH.herkunftBestimmen("203.0.113.9", "10.91.200.1", v), "fremde Gegenstelle: Kopf verworfen").toBe("203.0.113.9");
+    expect(SCH.herkunftBestimmen("172.30.0.2", "10.91.200.1, 203.0.113.9", v), "Kette: rechts zählt").toBe("203.0.113.9");
+    expect(SCH.herkunftBestimmen("172.30.0.2", "203.0.113.9", v)).toBe("203.0.113.9");
+    expect(SCH.herkunftBestimmen("172.30.0.2", "kein-netz, 203.0.113.9", v)).toBe("203.0.113.9");
+    expect(SCH.herkunftBestimmen("172.30.0.2", "203.0.113.9, kein-netz", v), "Unsinn rechts: Gegenstelle").toBe("172.30.0.2");
+    expect(SCH.herkunftBestimmen("203.0.113.9", "10.91.200.1", SCH.vertrauteListe("")), "ohne Liste: nie der Kopf").toBe("203.0.113.9");
+  });
+
+  it("S2-a15 Leitung in Stufe 2 mit eingeschalteter Ausnahme: der gültige Leitungscode wartet weiter (die Ausnahme gilt nur für Betreibercodes)", async () => {
+    SCH.betreiberHerkunftPruefen(true);
+    const raum = "abn-s2a-leitung";
+    await raumAnlegen(raum);
+    const ipL = "10.93.200.1";
+    const code = await codeAnlegen(raum, "leitung", "l1");
+    expect((await anmelden(code, ipL)).status).toBe(200);
+    const a = await betreiberMitFaktor("abn-s2a-leitung-b");
+    const ipA = "10.93.200.2";
+    expect((await a.mitFaktor(ipA)).status).toBe(200);
+    await stufe2(93);
+    expect((await a.roh({}, ipA)).status, "Betreiber: bis zum Faktor").toBe(401);
+    expect((await anmelden(code, ipL)).status, "Leitung von ihrer gewohnten Herkunft").toBe(429);
   });
 });

@@ -27,7 +27,8 @@ import { loeschbuchAn, raumFreigabe, bestandVorFreigabe } from "../lib/loeschbuc
 import { createHash, randomBytes } from "node:crypto";
 import { bremse, lastbremse, entlasten, vermerkeZuruecknehmen, kennung, kennungPerson, kennungBetrieb, kennungRaum, kennungCode, stempelDeckel, herkunft, herkunftErlaubt, zuVielAntwort,
   protokoll, notbremse, notentlasten, lesenGrenze, lesenAnteilGrenze, gueltigeDurchlassen, sperrversuchZaehlen,
-  sperrAuswertungBeginnen, sperrAuswertungenAbwarten, betreiberStufe2Durchlassen, betreiberHerkunftMerken } from "../lib/schutz.mjs";
+  sperrAuswertungBeginnen, sperrAuswertungenAbwarten, betreiberStufe2Moeglich, betreiberStufe2Durchlassen, betreiberHerkunftMerken,
+  betreiberAnker } from "../lib/schutz.mjs";
 import { ereignis, anmeldeflutVermerken } from "../lib/gesund-zaehler.mjs";
 import { groesseVermerken, bestandGroesseFuer, bestandGroesse, UEBER_GRENZE_TEXT } from "../lib/bestandgroesse.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
@@ -43,7 +44,7 @@ import { pruefeGestalt, schrumpfung, SICHERUNGSSCHWELLE, mandantenKennungenGepru
 import { einheitenBedarfAngleichen, einheitenBedarfFehler } from "../lib/einheitsbedarf.mjs";
 import { einsatzbereicheAngleichen } from "../lib/einsatzbereiche.mjs";
 import { ablageSchluessel, altHash } from "../lib/codes.mjs";
-import { betreiberZweifaktor, betreiberFaktorFrisch, betreiberZweifaktorId, rollenZweifaktor, zweifaktorRolle, merkenErlaubt,
+import { betreiberZweifaktor, betreiberFaktorFrisch, betreiberFaktorKennung, betreiberZweifaktorId, rollenZweifaktor, zweifaktorRolle, merkenErlaubt,
   rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { ersteinrichtungOffen, ersteinrichtungsZugang } from "../lib/zugangscode-ersteinrichtung.mjs";
 import { vertretungswegAn } from "../lib/kontowiederherstellung-zugang.mjs";
@@ -1617,9 +1618,16 @@ async function behandeln(req, context, ctx) {
       let durchlassen = false;
       let betreiberGetrennt = false;
       if (nutzbar && (await sperrAuswertungenAbwarten(k))) durchlassen = gueltigeDurchlassen(k);
-      /* Stufe 2 (Dienst-Deckel gerissen): eine bekannte Betreiberherkunft (schutz.mjs, §4.8; Vorgabe aus). */
-      else if (betreiberNutzbar && (await sperrAuswertungenAbwarten(k)))
-        betreiberGetrennt = gueltigeDurchlassen(k) || betreiberStufe2Durchlassen(k);
+      /* Stufe 2 (Dienst-Deckel gerissen): eine bekannte Betreiberherkunft desselben Codes mit demselben Faktor (schutz.mjs,
+         §4.8; Vorgabe aus). Der Anker wird VOR dem Warten gelesen: zwischen Warten und Entscheidung kein await. */
+      else if (betreiberNutzbar) {
+        let anker = null;
+        if (betreiberStufe2Moeglich(k)) {
+          try { anker = betreiberAnker(neuS, await betreiberFaktorKennung(store, neuS)); }
+          catch { anker = null; }
+        }
+        if (await sperrAuswertungenAbwarten(k)) betreiberGetrennt = gueltigeDurchlassen(k) || betreiberStufe2Durchlassen(k, anker);
+      }
       const nurHerkunft = betreiberGetrennt ? { nurHerkunft: true } : {};
       /** @type {any} */
       let b = { frei: true };
@@ -1777,6 +1785,7 @@ async function behandeln(req, context, ctx) {
          bekommt deshalb auch den zweiten Faktor (fail-closed). Andere Rollen
          kennen keine Aktion. */
       let zfAktiv = null;
+      let zfKennung = null;
       const rolleWirksamC = eintrag.rolle === "betreiber" ? "betreiber"
         : wirksameRolle({ rolle: eintrag.rolle, person: eintrag.person ?? null, betrieb: eintrag.betrieb ?? 0,
           mandantId: bindungC.mandantId }, gelesenC && gelesenC.bestand);
@@ -1785,6 +1794,7 @@ async function behandeln(req, context, ctx) {
           kontoSchluessel: fund.schluessel, altSchluessel: altS, name: eintrag.name, nurHerkunft: betreiberGetrennt });
         if (zf.antwort) return zf.antwort;
         zfAktiv = !!zf.aktiv;
+        zfKennung = zf.faktorKennung ?? null;
       } else if (vertretungsCode) {
         /* E7-W: nur Faktor einrichten und im Verlustweg freigeben oder ablehnen; jede andere Anfrage endet hier. */
         const nurSo = () => antwort({ fehler: "Dieser Zugang öffnet keine Sitzung, nur Freigaben im Verlustweg.",
@@ -1931,7 +1941,8 @@ async function behandeln(req, context, ctx) {
         } else await entlasten("anmelden", k, b);
       }
       /* ABN-S2-a Stufe 2 (§4.8): nur nach Code UND zweitem Faktor; ohne Wirkung, solange die Ausnahme aus ist. */
-      if (eintrag.rolle === "betreiber" && zfAktiv === true) betreiberHerkunftMerken(k);
+      if (eintrag.rolle === "betreiber" && zfAktiv === true)
+        betreiberHerkunftMerken(k, { anker: betreiberAnker(neuS, zfKennung), konten: [neuS, fund.schluessel, altS] });
       await protokoll("anmelden", k, "erfolg", eintrag.rolle);
       return antwort({ token, name: eintrag.name, rolle: eintrag.rolle,
         person: eintrag.person ?? null, betrieb: eintrag.betrieb ?? 0,
