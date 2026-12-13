@@ -349,20 +349,33 @@ describe("Nachlese: Selbstauskunft, fremde Stempel, zweite Kennung, zu neuer Zug
     }
   });
 
-  it("ENTSCHEIDENDE_NEU: zweiter Versuch ohne die Zeit von Leitung und Planung, Erfolg erst danach und mit Nennung", () => {
+  it("ENTSCHEIDENDE_NEU: zweiter Versuch ohne die Zeit von Leitung und Planung, bleibende Liste nur mit selbst Geändertem", async () => {
     const personen = [person("l1", "leitung"), person("p2", "planer"), person("a1", "mitarbeiter")];
-    const server = betrieb({ "p2|2026-11-09": ist("06:00", "14:00") }, {}, personen);
-    let stand = betrieb({ "p2|2026-11-09": ist("05:00", "13:00"), [G]: ist("07:00", "15:00") }, {}, personen);
-    const meldungen = [], auftraege = [], fehler = [];
-    uebernahmeSenden({ angleichen: (b, o) => meinStandAngleichen(b, server, LEITUNG, o), stand: () => stand,
-      setzen: (b) => (stand = b), schreib: (b, o) => auftraege.push({ b, ...o }), onFehler: (l) => fehler.push(l), melde: (t) => meldungen.push(t) });
+    const P = "p2|2026-11-09", F = "p2|2026-11-06";
+    const gelesen = betrieb({ [P]: ist("06:00", "14:00"), [F]: ist("06:00", "14:00") }, {}, personen);
+    const server = betrieb({ [P]: ist("06:00", "14:00"), [F]: ist("08:00", "16:00") }, {}, personen);
+    const mein = betrieb({ [P]: ist("05:00", "13:00"), [F]: ist("06:00", "14:00"), [G]: ist("07:00", "15:00") }, {}, personen);
+    let stand = mein;
+    const meldungen = [], auftraege = [], fehler = [], reste = [];
+    uebernahmeSenden({ angleichen: (b, o) => meinStandAngleichen(b, server, LEITUNG, { gelesen, ...o }), stand: () => stand,
+      setzen: (b) => (stand = b), schreib: (b, o) => auftraege.push({ b, ...o }), onFehler: (l) => fehler.push(l),
+      onRest: (r) => reste.push(r), melde: (t) => meldungen.push(t) });
     auftraege[0].onFehler({ art: "regel", fehler: { code: "ENTSCHEIDENDE_NEU" } });
-    expect([auftraege.length, meldungen.length, fehler.length]).toEqual([2, 0, 0]);
-    expect(auftraege[1].b.mandanten[0].erfassung).toEqual({ "p2|2026-11-09": ist("06:00", "14:00"), [G]: ist("07:00", "15:00") });
+    expect([auftraege.length, meldungen.length, fehler.length, reste.length]).toEqual([2, 0, 0, 1]);
+    expect(reste[0].liste.map((a) => a.datum)).toEqual(["2026-11-09"]);
+    expect(reste[0].meiner).toBe(mein);
+    expect(auftraege[1].b.mandanten[0].erfassung).toEqual({ [P]: ist("06:00", "14:00"), [F]: ist("08:00", "16:00"), [G]: ist("07:00", "15:00") });
     auftraege[1].onGespeichert();
-    expect(meldungen[0]).toContain("noch zu neu ist: V P2, 09.11.2026.");
+    expect(meldungen).toEqual(["Dein Stand wurde übernommen. Nicht alle Ist-Zeiten: siehe Liste."]);
     auftraege[1].onFehler({ art: "regel", fehler: { code: "ENTSCHEIDENDE_NEU" } });
     expect([auftraege.length, fehler.length]).toEqual([2, 1]);
+
+    const { Konfliktfenster } = await import("../src/ansichten/speicherlage.jsx");
+    const html = renderToStaticMarkup(createElement(Konfliktfenster, { lage: { nachUebernahme: reste[0] }, onSchliessen() {},
+      onUebernehmen() {}, melde() {} }));
+    expect(html).toContain("V P2, 09.11.2026");
+    expect(html).toContain("dein Stand 05:00–13:00, gespeichert 06:00–14:00");
+    expect(html).toContain("Als Datei sichern");
   });
 
   it("Liste nennt Pause und zweiten Abschnitt, sonst „weitere Angaben weichen ab“; ab 21 mit Anzahl", async () => {

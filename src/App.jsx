@@ -1889,9 +1889,9 @@ function AppInnen() {
         SP.konfliktLoesen("meins");
         setNichtGespeichert((l) => (l && l.art === "konfliktOffen" ? null : l));
         const setzen = (b) => { const n = { ...b, stand: (ref.current.stand || 0) + 1 }; zuletztGeschrieben.current = abbildVon(n); ref.current = n; setDb(n); return n; };
-        uebernehmen({ stand: () => ref.current, setzen, schreib: SP.schreib, melde,
-          onFehler: (l) => setNichtGespeichert(l) });
         setKonflikt(false);
+        uebernehmen({ stand: () => ref.current, setzen, schreib: SP.schreib, melde,
+          onFehler: (l) => setNichtGespeichert(l), onRest: (r) => setKonflikt({ nachUebernahme: r }) });
       }} />) : null;
 
   /* ANW-T03-1: dieselbe Leiste oben in jedem offenen Blatt (ui/leisten.jsx BlattHinweis) — sonst lag sie hinter dem Blatt. */

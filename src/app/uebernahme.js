@@ -90,8 +90,6 @@ export function meinStandAngleichen(meiner, server, zugang, o = {}) {
   return { bestand: { ...meiner, mandanten }, ausgelassen };
 }
 
-const datumText = (d) => d.split("-").reverse().join(".");
-
 /** Eine Zeile der Liste „Nicht übernommen“: eigener und gespeicherter Wert, mit allem, worin sie sich unterscheiden. */
 export function abweichungText({ meiner, gespeichert }) {
   const beide = [meiner, gespeichert].map((e) => (objekt(e) ? e : {}));
@@ -110,21 +108,22 @@ export function abweichungText({ meiner, gespeichert }) {
 
 /**
  * Die bestätigte Übernahme senden. Erfolg wird erst gemeldet, wenn der Server gespeichert hat. Weist er die Zeit von
- * Leitung oder Planung ab (ENTSCHEIDENDE_NEU), geht derselbe Stand einmal ohne diese Ist-Zeiten hinaus, und die Meldung
- * nennt sie.
+ * Leitung oder Planung ab (ENTSCHEIDENDE_NEU), geht derselbe Stand einmal ohne diese Ist-Zeiten hinaus; `onRest`
+ * bekommt dann sofort die selbst geänderten, nicht übernommenen Zellen samt eigenem Stand (bleibender Hinweis).
  * @param {{ angleichen: (stand: any, o?: any) => ReturnType<typeof meinStandAngleichen>, stand: () => any,
  *   setzen: (bestand: any) => any, schreib: (bestand: any, o: any) => any, onFehler: (lage: any) => void,
+ *   onRest: (rest: {liste: ReturnType<typeof meinStandAngleichen>["ausgelassen"], meiner: any}) => void,
  *   melde: (text: string) => void }} o
  */
-export function uebernahmeSenden({ angleichen, stand, setzen, schreib, onFehler, melde }) {
+export function uebernahmeSenden({ angleichen, stand, setzen, schreib, onFehler, onRest, melde }) {
+  const meiner = stand();
   const senden = (ohneEntscheidende) => {
-    const r = angleichen(stand(), ohneEntscheidende ? { ohneEntscheidende, gelesen: null } : {});
-    const rest = !ohneEntscheidende || !r.ausgelassen.length ? ""
-      : ` Nicht übernommen, weil dein Zugang für die Zeit von Leitung und Planung noch zu neu ist: ${r.ausgelassen.slice(0, 5)
-        .map((a) => `${a.name}, ${datumText(a.datum)}`).join("; ")}${r.ausgelassen.length > 5 ? ` und ${r.ausgelassen.length - 5} weitere` : ""}.`;
+    const r = angleichen(stand(), ohneEntscheidende ? { ohneEntscheidende } : {});
+    const rest = ohneEntscheidende && r.ausgelassen.length ? r.ausgelassen : null;
+    if (rest) onRest({ liste: rest, meiner });
     schreib(setzen(r.bestand), { durch: "Übernahme nach Konflikt", sofort: true,
       onFehler: (l) => (!ohneEntscheidende && l && l.fehler && l.fehler.code === "ENTSCHEIDENDE_NEU" ? senden(true) : onFehler(l)),
-      onGespeichert: () => melde(`Dein Stand wurde übernommen.${rest}`) });
+      onGespeichert: () => melde(`Dein Stand wurde übernommen.${rest ? " Nicht alle Ist-Zeiten: siehe Liste." : ""}`) });
   };
   senden(false);
 }

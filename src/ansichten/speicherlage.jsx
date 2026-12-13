@@ -5,7 +5,7 @@ import { C } from "../farben.js";
 import { Btn, Inp, Pill } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
 import { hilfeVerweis } from "../kontakt.js";
-import { blattStapel, BLATT_ZU } from "../ui/leisten.jsx";
+import { blattStapel, BLATT_ZU, Sheet } from "../ui/leisten.jsx";
 import { CODEFELD } from "../lib/eingabefelder.js";
 import * as KONTO from "../lib/konto-api.js";
 import { meinStandAngleichen, abweichungText, uebernahmeSenden } from "../app/uebernahme.js"; import { lade } from "../lib/download.js"; import { standHinweis } from "../lib/entwurfsansicht.js"; import { monatText } from "../../server/lib/monatsabschluss.mjs";
@@ -453,6 +453,25 @@ export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null, p
     </div>);
 }
 
+/* Nach „Meinen Stand übernehmen“: Was wegen des zu neuen Zugangs nicht mitging (ENTSCHEIDENDE_NEU, app/uebernahme.js),
+   bleibt mit vollständiger Liste stehen, bis es geschlossen wird — die eigenen Eingaben sind sonst nirgends mehr. */
+function UebernahmeRest({ rest, onSchliessen, melde }) {
+  const sichern = () => {
+    const marke = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+    if (lade(`centric-nicht-uebernommen-${marke}.json`, JSON.stringify({ ...rest.meiner, nichtUebernommen: rest.liste }, null, 2),
+      "application/json;charset=utf-8")) melde("Als Datei gesichert.");
+  };
+  return (
+    <Sheet open onClose={onSchliessen} titel="Nicht übernommen" width={560}>
+      <p>Dein Zugang ist für die Zeit von Leitung und Planung noch zu neu. Bei diesen Ist-Zeiten
+        ({rest.liste.length}) bleibt der gespeicherte Stand:
+        {rest.liste.map((a) => <span key={`${a.name}|${a.datum}`}><br />{a.name}, {a.datum.split("-").reverse().join(".")}:
+          {" "}{abweichungText(a)}</span>)}
+      </p>
+      <Btn size="sm" onClick={sichern}>Als Datei sichern</Btn>
+    </Sheet>);
+}
+
 /* P2-20 (Hinweis, Verhalten unverändert): „Meinen Stand übernehmen" schickt den ganzen eigenen Stand mit dem ETag
    der Absage; der Server schreibt ihn ohne Abgleich. Ersetzt wird damit auch, was andere seit dem letzten eigenen
    Laden an anderer Stelle geändert haben (weitere Monate, Stammdaten), die der Dialog nicht nennt — das sagt der
@@ -469,6 +488,7 @@ export function Konfliktfenster({ lage, onSchliessen, onUebernehmen, melde }) {
     return () => window.removeEventListener("keydown", f);
   }, [onSchliessen]);
 
+  if (lage && lage.nachUebernahme) return <UebernahmeRest rest={lage.nachUebernahme} onSchliessen={onSchliessen} melde={melde} />;
   const monate = Array.isArray(lage && lage.monate) ? lage.monate.map(monatText) : [];   // „2026-11“ → „November 2026“
   const kern = !!(lage && lage.kernBetroffen);
   const wer = (lage && lage.durch) || "jemand anderes";
@@ -553,7 +573,10 @@ export function Konfliktfenster({ lage, onSchliessen, onUebernehmen, melde }) {
               if (window.confirm(`Die Änderungen von ${wer}`
                 + `${monate.length ? ` in ${monate.join(", ")}` : ""} werden überschrieben. `
                 + `${WEITERES_ERSETZT} `
-                + "Das lässt sich nicht rückgängig machen.")) onUebernehmen((o) => uebernahmeSenden({ ...o, angleichen }));
+                + "Das lässt sich nicht rückgängig machen.")) {
+                const gelesen = SP.gelesenerStand();   // vor konfliktLoesen: danach gilt der Stand der Absage als gelesen
+                onUebernehmen((o) => uebernahmeSenden({ ...o, angleichen: (stand, x) => angleichen(stand, { gelesen, ...x }) }));
+              }
             }}>Meinen Stand übernehmen</Btn>
           </div>}
 
