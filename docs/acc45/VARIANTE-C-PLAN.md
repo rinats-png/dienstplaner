@@ -228,6 +228,16 @@ den Rückfall. Benannte Ausnahme: „jedes Schreiben verliert“ auf dem Teilweg
 wären als verwaist aufgehoben worden; jetzt Rückfall `anheftung`. Sonst kein Lesen von Monatsdaten außerhalb der Auswahl
 gefunden, das eine Zellenänderung anders entscheidet. Mutanten VC1–VC14 in `werkzeug/wp48-mutanten.mjs`.
 
+**C3 (Zweig `lokal/vc-c3-1213`, 13.12.):** Ohne Änderung am Produktcode: Die Grenzmonate (Plan- und Standort-Stichtag)
+stehen seit C1 immer in der Auswahl, und `stempelSichern` sowie die Fristprüfungen (`loeschStichtag`, `standortStichtag`,
+verworfene Kopien) rechnen auf Kern und Auswahl. Der Teilweg schickt nur gespeicherte Einträge und geänderte Zellen, deren
+Monate stets in der Auswahl liegen; damit ist das Ergebnis gleich dem Vollweg. Die beiden `it.todo` (AP 4) in W177 sind
+Tests: Auswahl = Umfeld der Zelle und Grenzmonate, sonst keine alten Monate; feste Uhr am 30.11., 01.12. und 02.12.2026
+(Plan-Stichtag wandert von 2024-11 nach 2024-12, Standort von 2026-08 nach 2026-09) mit Löschen einer abgelaufenen
+Ist-Zeit eines gestempelten Tags und Absage am Stichtag selbst, Antworten und Ablage gleich dem Vollweg. Mutante VC6
+(Grenzmonat fehlt) macht beide rot; sichtbar ist sie nur im Scherbenzähler, weil der Teilweg den Grenzmonat inhaltlich
+nicht verändert (2b hält das heutige Verhalten, Plan Entwurf §2).
+
 C1–C6 bleiben hinter dem Schalter (Vorgabe aus). Ausgeliefert wird C wie jede Änderung nur mit Freigabe des Images;
 eingeschaltet wird erst nach Lastabnahme und gesonderter Freigabe (Betreiber 06.12., Freigaben).
 
