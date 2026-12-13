@@ -43,7 +43,7 @@ import { kontoAbAus, kontobasis, monatsende } from "./stundenkonto-beginn.mjs";
 import { jahresAnfang, kontoImJahr, regelFuer, regelKurz, geraeumtVor, ERSTES_UEBERTRAG_JAHR } from "./stundenkonto-uebertrag.mjs";
 import { zuschlagsbasisRechnung, mitArbeitszeit, arbeitszeitAnteil } from "./zuschlagsbasis.mjs";
 import { gutschriftGrundlage, azvEintraege } from "./arbeitszeitverteilung.mjs";
-import { istZeitFuer, ungeplanterDienst, istVerfuegbar, UNGEPLANT_NAME, zeitraumMonat } from "./istdaten.mjs";
+import { istZeitFuer, pruefZeitFuer, ungeplanterDienst, istVerfuegbar, UNGEPLANT_NAME, zeitraumMonat } from "./istdaten.mjs";
 
 export const IST_EINGEFROREN = "istEingefroren";
 
@@ -363,6 +363,67 @@ export function zuschlagTagAddieren(m, p, d, da, r, stand = RECHEN_STAND, zb = n
 }
 
 /* --------------------------------------------------------------------------
+   ZUSCHLÄGE NACH BESTÄTIGTEN IST-ZEITEN (Betreiberentscheidung 13.12. Nr. 5B; RECHEN_STAND 5)
+
+   Bis Rechenstand 4 lagen alle Zuschlagsanteile auf den Zeiten der GEPLANTEN Dienstart — auch wenn eine bestätigte
+   Ist-Zeit anders lag (später Beginn, längerer Dienst, andere Pause). Ab Rechenstand 5:
+     - Nacht, Sonntag, Feiertag (ZUSCHLAG_IST_ARTEN; § 3b EStG setzt tatsächlich geleistete Arbeit voraus) liegen auf
+       der BESTÄTIGTEN Ist-Zeit des Tages (Beginn, Ende, Pause, zweiter Abschnitt wie pruefZeitFuer). Mitternacht,
+       Feiertagsgrenze und Zeitumstellung rechnet tagesanteile wie bisher, nur mit der Lage der Ist-Zeit.
+     - Ohne bestätigte Ist-Zeit bleibt die Planlage (bisheriges Verhalten) — gekennzeichnet: „plan“ (nichts erfasst)
+       oder „vorlaeufig“ (erfasst, nicht bestätigt). Nichts fällt still weg.
+     - Samstag bleibt auf der Planlage (ZUSCHLAG_PLAN_ARTEN): kein § 3b-Zuschlag, rein vertraglich/tariflich; ob die
+       Regel des Betriebs Plan oder Ist meint, ist fachlich nicht festgelegt — bisheriges Verhalten, gekennzeichnet.
+   Herkunft je Art (`zh` im Monatseintrag des Freeze, `herkunft` in der Oberfläche): die Stunden, die NICHT auf einer
+   bestätigten Ist-Zeit beruhen, getrennt nach „plan“ und „vorlaeufig“. Steuerliche Behandlung rechnet CENTRIC nicht;
+   die Herkunft ist die Grundlage für die Prüfung im Lohnbüro. Abgeschlossene Monate behalten z und ihren Rechenstand
+   (rv); ein Altabschluss ohne z rechnet mit seinem Stand (< 5) wie damals — nichts wird rückwirkend umgerechnet.
+   -------------------------------------------------------------------------- */
+/** Ab diesem Rechenstand liegen Nacht-, Sonntags- und Feiertagsanteile auf der bestätigten Ist-Zeit. */
+export const RECHEN_STAND_IST = 5;
+export const ZUSCHLAG_IST_ARTEN = Object.freeze(["nacht", "sonntag", "feiertag"]);
+export const ZUSCHLAG_PLAN_ARTEN = Object.freeze(["samstag"]);
+const ZUSCHLAG_ARTEN4 = ["nacht", "sonntag", "feiertag", "samstag"];
+const nullZ = () => ({ nacht: 0, sonntag: 0, feiertag: 0, samstag: 0 });
+/** Leere Herkunft: Stunden je Art, die nicht auf einer bestätigten Ist-Zeit beruhen. */
+export const zuschlagHerkunftLeer = () => ({ plan: nullZ(), vorlaeufig: nullZ() });
+
+/**
+ * Wie zuschlagTagAddieren, mit der Grundlage je Art (Rechenstand ≥ 5): Nacht/Sonntag/Feiertag aus der bestätigten
+ * Ist-Zeit, Samstag und Tage ohne bestätigte Ist-Zeit aus der Planlage. `herkunft` (optional) sammelt, was nicht auf
+ * bestätigtem Ist beruht. Unter Rechenstand 5 genau zuschlagTagAddieren (Altabschlüsse unverändert).
+ * @returns {"bestaetigt"|"vorlaeufig"|"plan"} Grundlage des Tages
+ */
+export function zuschlagTagNachGrundlage(m, p, d, da, r, stand = RECHEN_STAND, zb = null, herkunft = null) {
+  const e = m && objekt(m.erfassung) ? m.erfassung[`${p.id}|${d}`] : null;
+  const ist = objekt(e) && e.bestaetigt === true ? pruefZeitFuer(m, p, d, da) : null;
+  const quelle = ist ? "bestaetigt" : objekt(e) ? "vorlaeufig" : "plan";
+  if (stand < RECHEN_STAND_IST) { zuschlagTagAddieren(m, p, d, da, r, stand, zb); return quelle; }
+  const plan = nullZ();
+  zuschlagTagAddieren(m, p, d, da, plan, stand, zb);
+  let nachIst = plan;
+  /* Nur die Lage der Ist-Zeit: ein einziges gestempeltes Paar eines geteilten Dienstes bleibt ein Abschnitt. */
+  if (ist) { nachIst = nullZ(); zuschlagTagAddieren(m, p, d, { start: ist.start, ende: ist.ende, pause: ist.pause, zweiterAbschnitt: ist.zweiterAbschnitt }, nachIst, stand, zb); }
+  for (const k of ZUSCHLAG_ARTEN4) {
+    const aufIst = ZUSCHLAG_IST_ARTEN.includes(k);
+    const v = aufIst ? nachIst[k] : plan[k];
+    r[k] += v;
+    if (!herkunft || !v) continue;
+    const q = aufIst ? quelle : "plan";
+    if (q !== "bestaetigt") herkunft[q][k] += v;
+  }
+  return quelle;
+}
+
+/** Herkunft kompakt für den Freeze: { p: [4], v: [4] } nur mit Werten, sonst null. */
+export function herkunftKompakt(h) {
+  const reihe = (x) => ZUSCHLAG_ARTEN4.map((k) => r2(x[k]));
+  const p = reihe(h.plan), v = reihe(h.vorlaeufig);
+  const hat = (a) => a.some((x) => x !== 0);
+  return hat(p) || hat(v) ? { ...(hat(p) ? { p } : {}), ...(hat(v) ? { v } : {}) } : null;
+}
+
+/* --------------------------------------------------------------------------
    EINFRIEREN — kompakt und versioniert (WP-16 Nachtrag H-neu-1, M-neu-2)
 
    Schema 2 (FREEZE_SCHEMA) in m.istEingefroren, alle Schlüssel „…|JJJJ-MM[-TT]"
@@ -589,6 +650,7 @@ function personMonat(m, p, monat, tage, merk, ctx, ref) {
   const tageAus = {};
   let im = false, u, naechte = 0;
   const z = { nacht: 0, sonntag: 0, feiertag: 0, samstag: 0 };
+  const herkunft = zuschlagHerkunftLeer();
   for (const d of tage) {
     const t = planTag(m, p, d, merk);
     if (!t) continue;
@@ -608,7 +670,8 @@ function personMonat(m, p, monat, tage, merk, ctx, ref) {
     if (!x) continue;
     const i = istZeitFuer(ctx.voll, p, d, x);
     tageAus[k] = { d: ref(x), std: i.std, ...(i.erfasst ? { e: 1 } : {}), ...(i.zurPruefung ? { p: 1 } : {}), ...uT };
-    zuschlagTagAddieren(m, p, d, x, z, RECHEN_STAND, ctx.zb);
+    /* 5B (Rechenstand 5): Nacht/Sonntag/Feiertag auf der bestätigten Ist-Zeit; Herkunft gekennzeichnet (zh). */
+    zuschlagTagNachGrundlage(ctx.voll, p, d, x, z, RECHEN_STAND, ctx.zb, herkunft);
     if (nachtAnteilAm(d, x, ctx.einst) >= nachtschwelle(ctx.einst)) naechte++;
   }
   if (!im) return null;
@@ -616,7 +679,8 @@ function personMonat(m, p, monat, tage, merk, ctx, ref) {
   /* Arbeitstage der Verteilung wie zum Abschluss (urlaubskonto): Der Abschluss ändert den Urlaubsstand nicht, eine spätere
      Änderung erreicht den Monat nicht. Ohne Verteilung fehlt das Feld. */
   const az = azvEintraege(p).map((e) => ({ ab: e.ab, tage: [...e.tage] }));
-  return { tage: tageAus, monat: { ...(Number.isFinite(s) ? { s } : {}), z: [r2(z.nacht), r2(z.sonntag), r2(z.feiertag), r2(z.samstag)],
+  const zh = herkunftKompakt(herkunft);
+  return { tage: tageAus, monat: { ...(Number.isFinite(s) ? { s } : {}), z: [r2(z.nacht), r2(z.sonntag), r2(z.feiertag), r2(z.samstag)], ...(zh ? { zh } : {}),
     nn: naechte, i: imDienst(p, `${monat}-28`) ? 1 : 0, u: u ?? null, ...(az.length ? { az } : {}) } };
 }
 

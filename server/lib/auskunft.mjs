@@ -88,6 +88,7 @@ export const IST_EINGEFROREN_LEGENDE = Object.freeze({
   monat: Object.freeze({
     s: "Soll-Stunden des Monats",
     z: "Zuschlagsstunden [Nacht, Sonntag, Feiertag, Samstag]",
+    zh: "Davon ohne bestätigte Ist-Zeit: {p: nach Plan, v: vorläufiges Ist} je [Nacht, Sonntag, Feiertag, Samstag]",
     nn: "Zahl der Nachtdienste",
     i: "1 = am 28. des Monats im Beschäftigungsverhältnis (Lohnausgabe)",
     u: "Einheit zu Monatsbeginn",

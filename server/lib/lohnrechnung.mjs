@@ -40,9 +40,15 @@
    eigenen Lage (zuschlagTagAddieren ab RECHEN_STAND_GETEILT). Ein ungültiger
    zweiter Abschnitt zählt nicht. Abgeschlossene Monate behalten ihre
    eingefrorenen Werte; ihre Lohnausgabe nennt den älteren Rechenstand.
+
+   Stand 5 (Betreiberentscheidung 13.12. Nr. 5B): Nacht-, Sonntags- und
+   Feiertagsanteile liegen auf der bestätigten Ist-Zeit des Tages statt auf
+   der Planlage; ohne bestätigte Ist-Zeit und für Samstag die Planlage wie
+   bisher, gekennzeichnet (isteinfrieren.mjs zuschlagTagNachGrundlage, `zh`).
+   Nur offene Monate; abgeschlossene behalten Stand und Zuschläge.
    ========================================================================== */
 
-export const RECHEN_STAND = 4;
+export const RECHEN_STAND = 5;
 
 /**
  * Dienstformen. Bereitschaftsdienst (Anwesenheit am Arbeitsplatz) und
