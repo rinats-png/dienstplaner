@@ -36,6 +36,8 @@
                  dazu Datenschutzlauf: Schutzsicherung gescheitert
                  (datenschutzlauf:letzter, art „sicherung“)            → warnung
      fehler      gleitende Fehlerzählung (gesund-zaehler.mjs)          → warnung
+     kapazitaet  Bestandsgröße, Heap, Containerspeicher nahe den gemessenen
+                 Grenzen (kapazitaet.mjs)                              → warnung/kritisch
      anmeldebremse  nur mit CENTRIC_ALARM_ANMELDEBREMSE=true (ABN-S2 S2-d):
                  Anmeldung oder Einlösen an der Gesamtgrenze abgewiesen → warnung
      widerrufbuch  E-M6: Buch nicht prüfbar oder Widerruf nicht im Buch
@@ -66,8 +68,11 @@ import { anmeldebremseAlarmAn } from "./schalter.mjs";
 import { zustellZaehlung, ZAEHL_FENSTER_MS } from "./zustellzaehler.mjs";
 import { zustellKonfiguration } from "./versand.mjs";
 import { pushBetrieb } from "./push-betrieb.mjs";
-import { raeumeUeberSchwelle } from "./bestandgroesse.mjs";
+import { raeumeUeberSchwelle, groessterBestand } from "./bestandgroesse.mjs";
+import { kapazitaetPruefen } from "./kapazitaet.mjs";
 import { verwalterAblaufPruefen } from "./verwalter.mjs";
+import { historieAendern, historieFuehrer, eskalationen, tagesuebersicht } from "./alarm-historie.mjs";
+import { kanaeleSender } from "./alarm-kanaele.mjs";
 
 export const STUFEN = ["ok", "warnung", "kritisch"];
 const rang = (s) => STUFEN.indexOf(s);
@@ -323,6 +328,8 @@ async function pruefenAlle(g, jetzt) {
     zustellung: zustellungPruefen(g, jetzt),
     /* WP-48: Räume ab 4,5 MB (nur Zahl und Höchstwert, keine Raumnamen) — Warnung, nie eine Sperre. */
     bestandgroesse: bestandGroessePruefen(),
+    /* Nr. 50: Warnschwellen aus den Lasttests (lib/kapazitaet.mjs) — nur Zahlen, nie eine Sperre. */
+    kapazitaet: kapazitaetPruefen(groessterBestand()),
     /* Wiederherstellungsschutz der Sicherungsschlüssel: Warnung (nicht kritisch), wenn CENTRIC_ZUSTAND nicht nutzbar
        ist; dann gilt kein Sicherungsschlüssel, der übrige Dienst ist nicht gestört. */
     schluessel: await zustandPruefen().catch(() => ({ stufe: "warnung", text: "nicht prüfbar" })),
@@ -515,20 +522,44 @@ export function webhookSender(url) {
   };
 }
 
+/** Abstand, nach dem eine unbestätigte kritische Meldung erneut gesendet wird. */
+export const ESKALATION_MS = 30 * 60 * 1000;
+
 /**
- * Startet die regelmäßige Prüfung mit Alarm (server.mjs). Ohne Webhook wird
- * nur geprüft und eine Stufe über „ok“ im Log vermerkt — kein Versand.
+ * Ein Takt nach der Prüfung: Ereignishistorie führen, Eskalationen und Tagesübersicht senden (Nr. 32/33,
+ * lib/alarm-historie.mjs). Gesendet wird erst, nachdem der Stand geschrieben ist.
+ */
+export function historienTakt({ store, fuehren, senden, eskalationMs }) {
+  return async (ergebnis, jetzt = Date.now()) => {
+    const faellig = await historieAendern(store, (h) => {
+      fuehren(h, ergebnis, jetzt);
+      const aus = eskalationen(h, jetzt, { nachMs: eskalationMs });
+      const u = tagesuebersicht(h, jetzt);
+      return u ? [...aus, u] : aus;
+    });
+    for (const n of faellig) await senden(n);
+  };
+}
+
+/**
+ * Startet die regelmäßige Prüfung mit Alarm (server.mjs). Kanäle: lib/alarm-kanaele.mjs; ohne eingerichteten Kanal
+ * bleiben Konsole (Historie) und Logzeile.
  */
 export function ueberwachungStarten() {
   const a = alarmEinstellungen();
   const kanalAn = /^https:\/\//i.test(a.webhook);
   if (a.webhook && !kanalAn) console.error("Alarm: CENTRIC_ALARM_WEBHOOK muss mit https:// beginnen — Kanal aus.");
-  const senden = kanalAn ? webhookSender(a.webhook)
-    : async (n) => { console.warn(`Zustand: ${n.art} ${n.stufe} (${n.betroffen.join(", ") || "—"}) — kein Alarmkanal eingerichtet`); };
+  const store = getStore({ name: "centric", consistency: "strong" });
+  const senden = kanaeleSender({ store, webhook: kanalAn ? webhookSender(a.webhook) : null });
   const geber = alarmGeber({ entprellungMs: a.entprellungMs, wiederholungMs: a.wiederholungMs, senden });
+  const historie = historienTakt({ store, fuehren: historieFuehrer({ entprellungMs: a.entprellungMs }), senden, eskalationMs: ESKALATION_MS });
   const takt = async () => {
-    try { await geber.beobachten(await zustand({ frisch: true })); }
-    catch (e) { console.error("Zustandsprüfung fehlgeschlagen:", e && /** @type {any} */ (e).message || e); }
+    try {
+      const e = await zustand({ frisch: true });
+      /* Die Historie darf den Alarm nicht aufhalten — auch dann nicht, wenn die Ablage gerade nicht schreibt. */
+      await geber.beobachten(e);
+      await historie(e);
+    } catch (e) { console.error("Zustandsprüfung fehlgeschlagen:", e && /** @type {any} */ (e).message || e); }
   };
   const t = setInterval(takt, a.taktMs);
   t.unref();

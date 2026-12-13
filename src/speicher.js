@@ -2763,6 +2763,27 @@ export async function lage(tage) {
   return d;
 }
 
+/* Nr. 32/33: Handlungen an den Meldungen der Überwachung (quittieren, Datenschutzvorfall, Push) — nur Betreiber. */
+export async function lageHandlung(rumpf) {
+  return betreiberSenden("/lage", { method: "POST", body: JSON.stringify(rumpf) },
+    { gueltig: (d) => d.ok === true, vorgabe: "Das hat nicht geklappt.",
+      offen: "Ob die Änderung gespeichert wurde, ist offen. Bitte die Seite neu laden." });
+}
+
+/** Push der Betreiberalarme auf diesem Gerät einschalten; der öffentliche VAPID-Schlüssel kommt aus /lage. */
+export async function betreiberPushEinschalten(vapid) {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window))
+    throw new Error("Dieses Gerät unterstützt keine Mitteilungen.");
+  if (!vapid) throw new Error("Push ist auf dem Server noch nicht eingerichtet.");
+  if (await Notification.requestPermission() !== "granted")
+    throw new Error("Du hast Mitteilungen abgelehnt. Das lässt sich in den Browsereinstellungen wieder ändern.");
+  await navigator.serviceWorker.register("/sw.js");
+  const reg = await navigator.serviceWorker.ready;
+  const anmeldung = await reg.pushManager.getSubscription()
+    || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(vapid) });
+  return lageHandlung({ aktion: "push-anmelden", anmeldung: anmeldung.toJSON() });
+}
+
 /* WP-18: Einladungen. Die Leitung stellt für eine Person ihres Betriebs eine Einladung aus (mit Sitzung); die Person
    löst sie ohne Sitzung ein und bekommt dabei einmal ihren persönlichen Zugangscode. Geprüft wird serverseitig
    (server/lib/einladungen.mjs). */

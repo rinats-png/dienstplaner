@@ -37,6 +37,7 @@ Alte Sicherung oder gehäufte Fehler sind Warnungen.
 | `zustellung` — Mail und Push (WP-30), gleitend über 60 min: je Kanal zugestellt / zurückgestellt / endgültig fehlgeschlagen / Konfiguration abgelehnt; dazu `konfiguriert` ja/nein je Kanal (nie ein Wert, nie ein Empfänger, nie ein Text) | ein Kanal mit ≥ `CENTRIC_GESUND_ZUSTELLUNG_WARNUNG` (3) endgültigen Fehlschlägen **und** mehr Fehlschlägen als Zustellungen, oder eine Ablehnung von Schlüssel/Absender (401/403) | — |
 | `widerrufbuchsicherung` — Sicherung der Widerrufbücher (BE-3) und Rücksprung des Zustands (W13) | Lauf gescheitert/veraltet, Rücksprung erkannt (Schalter aus) | mit `CENTRIC_ABLOESEBUCH=true`: Variable `CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS` fehlt, Kopie der letzten Buchsicherung fehlt oder nicht prüfbar — Ablösebuch und K-Buch antworten 503; nur Alarmstufe, nach außen „warnung“ (200). Der interne Alarm (§3) greift auf diese Stufe, der externe Check nur über das Schlüsselwort (§4) |
 | `loeschlauf` — letzter Lauf des Löschlaufs (`aufraeumen:letzter`) | älter als `CENTRIC_GESUND_LOESCHLAUF_WARNUNG_STUNDEN` (26) oder mit Fehlern | — |
+| `kapazitaet` — Bestandsgröße, Heap, Containerspeicher (lib/kapazitaet.mjs) | ≥ 16 MB Bestand, Heap oder Containerspeicher ≥ 80 % | ≥ 40 MB Bestand |
 | `fehler` — gleitend über 15 min: 5xx-Antworten, unlesbare Räume, Journal-Wiederanläufe, Bremse fail-closed, `429-last` (Lastgrenze lehnte ehrliche Anfragen ab) | 5xx ≥ `CENTRIC_GESUND_5XX_WARNUNG` (10) oder `429-last` ≥ `CENTRIC_GESUND_429_WARNUNG` (20) oder eines der anderen ≥ 1 | — |
 
 `sicherung` braucht den Pfad zur Statusdatei der Sicherung
@@ -117,6 +118,17 @@ Benachrichtigungen an Beschäftigte hat dagegen ihre eigene Prüfung `zustellung
 
 Grenze: Der Alarm läuft **im** Dienst. Steht der Container, alarmiert er
 nicht — dafür ist der externe Check da (4).
+
+### Meldungen in der Konsole, Eskalation, weitere Kanäle
+
+Der Takt führt eine Ereignisliste (`alarm:historie`, `server/lib/alarm-historie.mjs`), sichtbar unter „Meldungen“ in der
+Betreiberkonsole: Wiederkehr binnen 24 h wird gebündelt, jede Meldung ist bestätigbar, unbestätigte kritische werden
+erneut gesendet, ab 7 Uhr gibt es höchstens eine Tagesübersicht. Datenschutzvorfälle stehen getrennt (nur Zeitpunkt und
+Stand, 72-h-Erinnerung). Kanäle: Webhook, eine in der Konsole hinterlegte Mailadresse (eingerichteter Mailweg), Push an in der Konsole angemeldete Geräte (braucht VAPID).
+Alle laufen im Anwendungsprozess; bei Ausfall von Anwendung oder Server meldet nur die Überwachung von außen.
+
+Prüfung `kapazitaet` (`server/lib/kapazitaet.mjs`): größter Bestand ab 16 MB Warnung, ab 40 MB kritisch; Heap und
+Containerspeicher ab 80 % Warnung. Herkunft der Werte: Kommentar im Modul. Keine zugesicherte Kapazität.
 
 ## 4. Externer Check (nur dokumentiert)
 
