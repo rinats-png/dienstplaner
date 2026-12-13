@@ -2,8 +2,8 @@
    Reine Funktionen, feste Uhr über das Argument `heute`; noch ohne Aufrufer im Schreibweg (VARIANTE-C-PLAN.md §2, §4). */
 import { describe, it, expect } from "vitest";
 import {
-  teilwegMonate, teilwegAuswahl, grenzMonate, monateZwischen,
-  AUSWAHL_HOECHSTENS, KERN_OHNE_FACHWIRKUNG,
+  teilwegMonate, teilwegAuswahl, grenzMonate, monateZwischen, c2Rueckfall,
+  AUSWAHL_HOECHSTENS, KERN_OHNE_FACHWIRKUNG, RAND_TAGE,
 } from "../server/lib/teilweg-auswahl.mjs";
 
 const HEUTE = "2026-12-13";
@@ -12,21 +12,29 @@ const rumpf = (zellen, kern) => ({ format: 1, epoche: "abcdef12", zellen, ...(ke
 const kernMit = (...mandanten) => ({ mandanten });
 
 describe("C1: Monate der Auswahl", () => {
-  it("Monat der Zelle, ohne Nachbarn in der Monatsmitte", () => {
-    expect(teilwegMonate(rumpf([zelle("2026-12-15")]), HEUTE)).toEqual({ monate: ["2026-12"] });
-  });
-
-  it("Nachbarmonat bis 7 Tage vom Monatsrand, nicht ab dem 8. Tag", () => {
-    expect(teilwegMonate(rumpf([zelle("2026-12-07")]), HEUTE).monate).toEqual(["2026-11", "2026-12"]);
-    expect(teilwegMonate(rumpf([zelle("2026-12-08")]), HEUTE).monate).toEqual(["2026-12"]);
-    expect(teilwegMonate(rumpf([zelle("2026-12-25")]), HEUTE).monate).toEqual(["2026-12", "2027-01"]);
-    expect(teilwegMonate(rumpf([zelle("2026-12-24")]), HEUTE).monate).toEqual(["2026-12"]);
+  it("C2: Umfeld ±65 Tage um die Zelle, alle Monate dazwischen (Fachprüfung § 5 Abs. 2 ArbZG: 64 Tage und Vortag)", () => {
+    expect(RAND_TAGE).toBe(65);
+    expect(teilwegMonate(rumpf([zelle("2026-12-15")]), HEUTE)).toEqual({ monate: ["2026-10", "2026-11", "2026-12", "2027-01", "2027-02"] });
+    /* 2026-12-05 − 65 = 2026-10-01, 2026-12-06 − 65 = 2026-10-02; 2026-10-27 + 65 = 2026-12-31. */
+    expect(teilwegMonate(rumpf([zelle("2026-12-05")]), HEUTE).monate[0]).toBe("2026-10");
+    expect(teilwegMonate(rumpf([zelle("2026-12-04")]), HEUTE).monate[0]).toBe("2026-09");
+    expect(teilwegMonate(rumpf([zelle("2026-10-27")]), HEUTE).monate.at(-1)).toBe("2026-12");
+    expect(teilwegMonate(rumpf([zelle("2026-10-28")]), HEUTE).monate.at(-1)).toBe("2027-01");
   });
 
   it("Jahresgrenze und Februar im Schaltjahr", () => {
-    expect(teilwegMonate(rumpf([zelle("2027-01-02")]), HEUTE).monate).toEqual(["2026-12", "2027-01"]);
-    expect(teilwegMonate(rumpf([zelle("2028-02-23")]), HEUTE).monate).toEqual(["2028-02", "2028-03"]);
-    expect(teilwegMonate(rumpf([zelle("2028-02-22")]), HEUTE).monate).toEqual(["2028-02"]);
+    expect(teilwegMonate(rumpf([zelle("2027-01-02")]), HEUTE).monate).toEqual(["2026-10", "2026-11", "2026-12", "2027-01", "2027-02", "2027-03"]);
+    /* 2028-04-30 − 65 = 2028-02-25 (Schaltjahr), 2028-05-01 − 65 = 2028-02-26. */
+    expect(teilwegMonate(rumpf([zelle("2028-04-30")]), HEUTE).monate[0]).toBe("2028-02");
+    expect(teilwegMonate(rumpf([zelle("2028-04-01")]), HEUTE).monate[0]).toBe("2028-01");
+  });
+
+  it("C2: Kernänderung geht vor dem Lesen auf Stufe 1, reine Zellen nicht", () => {
+    expect(c2Rueckfall(rumpf([zelle("2026-12-15")]))).toBe(null);
+    expect(c2Rueckfall(rumpf([zelle("2026-12-15")], {}))).toBe(null);
+    expect(c2Rueckfall(rumpf([], { abwesenheiten: { basis: "0".repeat(32), wert: [] } }))).toBe("kern");
+    expect(c2Rueckfall(rumpf([], /** @type {any} */ ([])))).toBe("kern");
+    expect(c2Rueckfall(null)).toBe("ungueltig");
   });
 
   it("jede Kernänderung (auch nur Abwesenheiten, keine strukturAenderung) bringt den Horizont heute − 7 bis heute + 127", () => {

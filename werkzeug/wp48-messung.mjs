@@ -871,6 +871,10 @@ export function abnahmeBewerten(z) {
  * heute (Schalter aus), teil (CENTRIC_TEILSPEICHERUNG), fenster (dazu CENTRIC_BESTAND_FENSTER). Spitzenspeicher =
  * VmHWM des Serverprozesses (je Schritt zurückgesetzt). „wartet" = längste Antwortzeit von /gesund während des Schritts.
  * Nur isoliert aufrufen: werkzeug/isoliert.sh -- node werkzeug/wp48-messung.mjs --server --personen P --monate M
+ *
+ * --m1m2 (VARIANTE-C-PLAN.md §7): Stände teil (C aus) und c (dazu CENTRIC_TEILPUT_INKREMENTELL), Zellen 60×12, 150×24,
+ * 400×36 (davon 2 geplante Monate nach dem laufenden), Heap 259 MB, je Zelle --laeufe (Vorgabe 3); Teil-PUT 20×, 5 Teil-PUT und 50 Stempel zugleich. Anleitung:
+ * docs/acc45/VARIANTE-C-MESSUNG.md.
  */
 /* Heap des Serverprozesses (MB, Vorgabe 1024; 259 entspricht dem, was Node in einem 512-MiB-Container wählt) und
    Auswahl der Stände (Komma-Liste, Vorgabe alle). Gesetzt über --heap bzw. --staende. */
@@ -878,6 +882,32 @@ let MESS_HEAP_MB = 1024;
 /** @type {string[]|null} */
 let MESS_STAENDE = null;
 let MESS_NEUSTART = false;
+let MESS_M1M2 = false;
+/* Geplante Monate nach dem laufenden Monat (--vorlauf; --m1m2: 2). Ohne Vorlauf läge hinter der geänderten Zelle keine
+   Scherbe, und die Auswahl der Variante C fiele zu günstig aus. */
+let MESS_VORLAUF = 0;
+export const M1M2_ZELLEN = Object.freeze([[60, 12], [150, 24], [400, 36]]);
+
+/* Haken im Serverprozess (nur Messung, kein Produktcode): zählt Lesezugriffe auf Monatsscherben und meldet auf Anfrage
+   die Rückfallzähler der Variante C. */
+const messHaken = () => `data:text/javascript,${encodeURIComponent(`
+  import fs from "node:fs/promises"; import path from "node:path"; import { syncBuiltinESMExports } from "node:module";
+  let n = 0; const lesen = fs.readFile;
+  fs.readFile = function (p, ...r) { if (path.basename(String(p)).startsWith("scherbe%3A")) n++; return lesen.call(this, p, ...r); };
+  syncBuiltinESMExports();
+  process.on("message", async () => {
+    const m = await import(${JSON.stringify(new URL("../server/lib/teilweg-auswahl.mjs", import.meta.url).href)}).catch(() => null);
+    process.send({ scherbenGelesen: n, rueckfaelle: m?.rueckfaelle?.() ?? null });
+  });
+`)}`;
+
+/* Sperrhaltezeit aus den Abschlusszeiten gleichzeitiger Anfragen: Unter der Raumsperre laufen sie nacheinander, der
+   Abstand zweier erfolgreicher Antworten ist die Haltezeit je Anfrage (Median, obere Schranke im Rahmen der Streuung). */
+const haltAbstand = (liste) => {
+  const e = liste.filter((r) => r.status === 200).map((r) => r.ende).sort((a, b) => a - b);
+  return e.length > 1 ? perzentil(e.slice(1).map((x, i) => x - e[i]), 0.5) : null;
+};
+
 export async function serverMessen(n, anzahlMonate) {
   const { spawn } = await import("node:child_process");
   const { cp, mkdir, readFile, writeFile } = await import("node:fs/promises");
@@ -894,7 +924,7 @@ export async function serverMessen(n, anzahlMonate) {
   const { sitzungAnlegen } = await import("../server/lib/sitzungen.mjs");
   const { getStore } = await import("../server/lib/ablage.mjs");
   const { vollUeberFenster, fensterVorgabe } = await import("../src/app/lesefenster.js");
-  const b = personenAngleichen(bestandErzeugen(n, monateBis(LAUFEND, anzahlMonate)));
+  const b = personenAngleichen(bestandErzeugen(n, monateBis(monatPlus(LAUFEND, MESS_VORLAUF), anzahlMonate)));
   const m = b.mandanten[0];
   for (const d of m.dienstarten) { d.mindest = { mo_do: 0, fr: 0, sa: 0, so: 0 }; d.mindestQual = {}; }
   const raum = "mess-server";
@@ -903,9 +933,9 @@ export async function serverMessen(n, anzahlMonate) {
     person: p.id, betrieb: 0, mandantId: m.id, einheit: p.rolle === "leitung" ? null : p.bereich }, 3600 * 1000)).token });
   const leitung = await sitzung(m.personen[0]);
   const ma = [];
-  for (const p of m.personen.filter((x) => x.rolle === "mitarbeiter").slice(0, 30)) ma.push(await sitzung(p));
+  for (const p of m.personen.filter((x) => x.rolle === "mitarbeiter").slice(0, MESS_M1M2 ? 50 : 30)) ma.push(await sitzung(p));
   const ort = m.standorte[0];
-  const aus = { personen: n, monate: anzahlMonate, heapMB: MESS_HEAP_MB, node: process.versions.node, bestandMB: mb(Buffer.byteLength(JSON.stringify(b))), staende: {} };
+  const aus = { personen: n, monate: anzahlMonate, heapMB: MESS_HEAP_MB, node: process.versions.node, vorlauf: MESS_VORLAUF, bestandMB: mb(Buffer.byteLength(JSON.stringify(b))), staende: {} };
   const port = 3911;
   let ip = 0;
   const anfrage = (pfad, { methode = "GET", token, rumpf } = {}) => new Promise((fertig, fehler) => {
@@ -919,7 +949,7 @@ export async function serverMessen(n, anzahlMonate) {
       a.on("data", (d) => teile.push(d));
       a.on("end", () => { const ms = performance.now() - t0; const roh = Buffer.concat(teile);
         let daten = null; try { daten = JSON.parse(roh); } catch { /* kein JSON */ }
-        fertig({ status: a.statusCode, ms, bytes: roh.length, daten }); });
+        fertig({ status: a.statusCode, ms, ende: t0 + ms, bytes: roh.length, daten }); });
       a.on("error", fehler);
     });
     r.on("error", (e) => fertig({ status: e.code || "abbruch", ms: performance.now() - t0, bytes: 0, daten: null }));
@@ -931,12 +961,13 @@ export async function serverMessen(n, anzahlMonate) {
     antwortMB: mb(Math.max(...liste.map((r) => r.bytes))), status: zaehlung(liste),
     ...(liste.some((r) => r.status !== 200) ? { absage: JSON.stringify(liste.find((r) => r.status !== 200).daten).slice(0, 200) } : {}) }; };
   for (const [stand, schalter] of /** @type {[string, Record<string, string>][]} */ ([["heute", {}], ["teil", { CENTRIC_TEILSPEICHERUNG: "true" }],
-    ["fenster", { CENTRIC_TEILSPEICHERUNG: "true", CENTRIC_BESTAND_FENSTER: "true" }]]).filter(([st]) => !MESS_STAENDE || MESS_STAENDE.includes(st))) {
+    ["fenster", { CENTRIC_TEILSPEICHERUNG: "true", CENTRIC_BESTAND_FENSTER: "true" }],
+    ["c", { CENTRIC_TEILSPEICHERUNG: "true", CENTRIC_TEILPUT_INKREMENTELL: "true" }]]).filter(([st]) => (MESS_STAENDE ? MESS_STAENDE.includes(st) : st !== "c"))) {
     const ort0 = path.join(wurzel, stand);
     await cp(path.join(wurzel, "saat"), ort0, { recursive: true });
     let srv, log = "";
     const starten = async () => {
-      srv = spawn("taskset", ["-c", "0-3", process.execPath, `--max-heap-size=${MESS_HEAP_MB}`, "server.mjs"], { stdio: ["ignore", "ignore", "pipe"],
+      srv = spawn("taskset", ["-c", "0-3", process.execPath, `--max-heap-size=${MESS_HEAP_MB}`, "--import", messHaken(), "server.mjs"], { stdio: ["ignore", "ignore", "pipe", "ipc"],
       env: { PATH: process.env.PATH, ...env0, CENTRIC_DATEN: path.join(ort0, "data"), CENTRIC_ZUSTAND: path.join(ort0, "zustand"),
         CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(port), CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1", CENTRIC_ADMIN: "mess-admin-0123456789012345678901",
         CENTRIC_AUFRAEUMEN: "aus", CENTRIC_ZUSTELL_TAKT: "aus", CENTRIC_UEBERWACHUNG: "aus", ...schalter } });
@@ -950,6 +981,12 @@ export async function serverMessen(n, anzahlMonate) {
     };
     const tot = () => srv.exitCode !== null || srv.signalCode !== null;
     const e = (aus.staende[stand] = {});
+    const zaehler = () => new Promise((fertig) => {
+      if (tot()) return fertig(null);
+      const uhr = setTimeout(() => fertig(null), 60000);
+      srv.once("message", (x) => { clearTimeout(uhr); fertig(x); });
+      srv.send("zaehler", (x) => { if (x) fertig(null); });
+    });
     const rss = async (feld) => { try { return Math.round(Number(new RegExp(`${feld}:\\s+(\\d+)`).exec(await readFile(`/proc/${srv.pid}/status`, "utf8"))[1]) / 1024); }
       catch { return null; } };
     const schritt = async (name, arbeit) => {
@@ -1009,16 +1046,22 @@ export async function serverMessen(n, anzahlMonate) {
           l.push(await anfrage("/api/bestand", { methode: "PUT", token: leitung.token, rumpf })); }
         return { ...kurz(l), rumpfMB: mb(bytes) }; });
       else {
-        await schritt("teilPut", async () => { const l = []; for (let i = 0; i < 10; i++) l.push(await teil(i0)); return kurz(l); });
+        await schritt("teilPut", async () => { const l = []; const vor = await zaehler();
+          for (let i = 0; i < (MESS_M1M2 ? 20 : 10); i++) l.push(await teil(i0));
+          const nach = await zaehler();
+          return { ...kurz(l), ...(vor && nach ? { scherbenJePut: (nach.scherbenGelesen - vor.scherbenGelesen) / l.length, rueckfaelle: nach.rueckfaelle } : {}) }; });
         /* Fünf Zellen, die einzeln durchgehen (Probe: setzen und zurücknehmen). */
         const gut = [];
         for (let i = i0 + 1; gut.length < 5 && i < n; i++) { try { if ((await teil(i)).status === 200) { await teil(i); gut.push(i); } } catch { /* Person ohne passende Zelle */ } }
-        await schritt("teilPut5gleichzeitig", async () => kurz(await Promise.all(gut.map(teil))));
+        await schritt("teilPut5gleichzeitig", async () => { const l = await Promise.all(gut.map(teil)); return { ...kurz(l), haltMs: haltAbstand(l) }; });
       }
       /* Gleichzeitige Nutzer: erst 20 stempeln, dann 5/10/20/30 Beschäftigte und 3 bzw. 10 Leitungsansichten zugleich
          (nach einem Absturz startet der Server vor dem nächsten Schritt neu). */
-      if (stand !== "fenster") await schritt("stempel20gleichzeitig", async () => kurz(await Promise.all(ma.slice(0, 20).map((s) =>
-        anfrage("/api/stempeln", { methode: "POST", token: s.token, rumpf: { art: "start", lat: ort.lat, lon: ort.lon, accuracy: 20 } })))));
+      const stempeln = MESS_M1M2 ? 50 : 20;
+      if (stand !== "fenster") await schritt(`stempel${stempeln}gleichzeitig`, async () => { const l = await Promise.all(ma.slice(0, stempeln).map((s) =>
+        anfrage("/api/stempeln", { methode: "POST", token: s.token, rumpf: { art: "start", lat: ort.lat, lon: ort.lon, accuracy: 20 } })));
+        return { ...kurz(l), haltMs: haltAbstand(l) }; });
+      if (MESS_M1M2) continue;
       for (const k of [5, 10, 20, 30]) await schritt(`gleichzeitig${k}`, async () => kurz(await Promise.all(ma.slice(0, k).map((s) => get(s)))));
       for (const k of [3, 10]) await schritt(`gleichzeitig${k}Leitung`, async () => kurz(await Promise.all(Array.from({ length: k }, () => get(leitung)))));
     } finally {
@@ -1029,6 +1072,36 @@ export async function serverMessen(n, anzahlMonate) {
   }
   await rm(wurzel, { recursive: true, force: true });
   return aus;
+}
+
+/**
+ * M1 (Stand teil: C aus) und M2 (Stand c: C an) in einem Lauf. Je Lauf, Zelle und Stand eine JSON-Zeile, am Ende die
+ * Tabelle (Median über die Läufe). Lastmittel je Zelle steht in der Zeile („ruhiger Rechner“ nachprüfbar).
+ */
+async function m1m2Messen({ heap, laeufe, staende, zellen }) {
+  const os = await import("node:os");
+  MESS_HEAP_MB = heap;
+  MESS_M1M2 = true;
+  MESS_NEUSTART = true;
+  const werte = new Map();
+  for (let lauf = 1; lauf <= laeufe; lauf++) for (const [p, mo] of zellen) {
+    /* Stände je Lauf abwechselnd zuerst, damit Seitencache und Fremdlast nicht immer denselben treffen. */
+    for (const st of lauf % 2 ? staende : [...staende].reverse()) {
+      MESS_STAENDE = [st];
+      const lastVor = Math.round(os.loadavg()[0] * 10) / 10;
+      const z = await serverMessen(p, mo);
+      console.log(JSON.stringify({ lauf, lastVor, ...z }));
+      const k = `${p} × ${mo} | ${st === "c" ? "an" : st === "teil" ? "aus" : st}`;
+      werte.set(k, [...(werte.get(k) || []), z.staende[st]]);
+    }
+  }
+  const med = (l, f) => { const z = l.map(f).filter((x) => typeof x === "number"); return z.length ? Math.round(perzentil(z, 0.5)) : "–"; };
+  console.log(`\n| Zelle | C | Teil-PUT p50 | p95 | Scherben je PUT | Halt je PUT | Halt je Stempel | 50 Stempel längster | gespeichert | /gesund max | Spitze MB | Abstürze |`);
+  console.log(`|${"---|".repeat(12)}`);
+  for (const [k, l] of [...werte].sort(([a], [b]) => a.localeCompare(b, "de", { numeric: true }))) {
+    const schritte = (e) => Object.values(e).filter((x) => x && typeof x === "object");
+    console.log(`| ${k} | ${med(l, (e) => e.teilPut?.p50)} | ${med(l, (e) => e.teilPut?.p95)} | ${med(l, (e) => e.teilPut?.scherbenJePut)} | ${med(l, (e) => e.teilPut5gleichzeitig?.haltMs)} | ${med(l, (e) => e.stempel50gleichzeitig?.haltMs)} | ${med(l, (e) => e.stempel50gleichzeitig?.max)} | ${med(l, (e) => e.stempel50gleichzeitig?.status?.[200] ?? (e.stempel50gleichzeitig?.status ? 0 : null))} | ${med(l, (e) => e.teilPut?.wartetMs)} | ${med(l, (e) => Math.max(...schritte(e).map((x) => x.spitzeMB || 0)))} | ${l.reduce((a, e) => a + schritte(e).filter((x) => x.absturz).length, 0)} |`);
+  }
 }
 
 async function main() {
@@ -1043,7 +1116,13 @@ async function main() {
     if (wert("--heap")) MESS_HEAP_MB = Number(wert("--heap"));
     MESS_NEUSTART = arg.includes("--neustart");
     if (text("--staende")) MESS_STAENDE = String(text("--staende")).split(",");
-    for (const p of personen) for (const mo of monate) console.log(JSON.stringify(await serverMessen(p, mo)));
+    MESS_VORLAUF = arg.includes("--vorlauf") ? wert("--vorlauf") : arg.includes("--m1m2") ? 2 : 0;
+    if (!arg.includes("--m1m2")) {
+      for (const p of personen) for (const mo of monate) console.log(JSON.stringify(await serverMessen(p, mo)));
+      return;
+    }
+    await m1m2Messen({ heap: wert("--heap") || 259, laeufe: wert("--laeufe") || 3, staende: MESS_STAENDE || ["teil", "c"],
+      zellen: wert("--personen") && wert("--monate") ? [[wert("--personen"), wert("--monate")]] : M1M2_ZELLEN });
     return;
   }
   if (arg.includes("--abnahme")) {

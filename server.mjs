@@ -28,6 +28,7 @@
    ========================================================================== */
 
 import { uebergangLauf } from "./server/lib/b3-uebergang.mjs";
+import { altfehlerLauf } from "./server/lib/altfehler-hinweis.mjs";
 import { verfallLauf } from "./server/lib/lohnfreigabe-verfall.mjs";
 import { createServer } from "node:http";
 import { createReadStream } from "node:fs";
@@ -748,6 +749,14 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
       if (u.gemeldet || u.fehler) console.log(`B-3 Übergang: ${u.gemeldet} Hinweise, ${u.fehler} Fehler`);
     } catch (e) {
       console.error("B-3 Übergang fehlgeschlagen:", e && e.message ? e.message : e);
+    }
+    /* Variante C, C4 (F22 1b): Altfehler in früheren Monaten an die Leitung des Betriebs melden (lib/altfehler-hinweis.mjs).
+       Ändert und sperrt nichts. Ohne CENTRIC_TEILPUT_INKREMENTELL liest und schreibt der Lauf nichts. */
+    try {
+      const a = await altfehlerLauf(getStore({ name: "centric", consistency: "strong" }));
+      if (a.gemeldet || a.fehler) console.log(`Hinweislauf Altfehler: ${a.gemeldet} Betriebe gemeldet, ${a.fehler} Fehler`);
+    } catch (e) {
+      console.error("Hinweislauf Altfehler fehlgeschlagen:", e && e.message ? e.message : e);
     }
     /* W62: wartende Vergaben des Lohnfreigaberechts verfallen nach 30 Tagen ohne Betreiberfreigabe; Hinweis an Leitung und
        Person nur in der App (lib/lohnfreigabe-verfall.mjs). Ohne CENTRIC_LOHN_FREIGABE_PERSON schreibt der Lauf nichts. */

@@ -27,7 +27,7 @@ import { neueRaumKennung, expliziteKennungFehler } from "../lib/raumkennung.mjs"
 import { loeschbuchAn, raumFreigabe, bestandVorFreigabe } from "../lib/loeschbuch.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import { bremse, lastbremse, entlasten, vermerkeZuruecknehmen, kennung, kennungPerson, kennungBetrieb, kennungRaum, kennungCode, stempelDeckel, herkunft, herkunftErlaubt, zuVielAntwort,
-  protokoll, notbremse, notentlasten, lesenGrenze, lesenAnteilGrenze, gueltigeDurchlassen, sperrversuchZaehlen,
+  protokoll, protokoll as protokollDirekt, notbremse, notentlasten, lesenGrenze, lesenAnteilGrenze, gueltigeDurchlassen, sperrversuchZaehlen,
   sperrAuswertungBeginnen, sperrAuswertungenAbwarten, betreiberStufe2Moeglich, betreiberStufe2Durchlassen, betreiberHerkunftMerken,
   betreiberAnker, leitungStufe2Moeglich, leitungStufe2Durchlassen, leitungHerkunftMerken, leitungHerkunftWiderrufen } from "../lib/schutz.mjs";
 import { ereignis, anmeldeflutVermerken } from "../lib/gesund-zaehler.mjs";
@@ -57,7 +57,7 @@ import { raumLage, ersteinrichtungVermerken, neueZugaengeErlaubt, KUNDENRAUM_TEX
 import { herkunftsloseFeedsWiderrufen } from "../lib/feedwiderruf.mjs";
 import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten, kontoVereinzeln, raumUebersicht }
   from "../lib/konten.mjs";
-import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, bestandStromAn, bestandFensterAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
+import { demoAn, teilwegAn, teilputInkrementellAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, bestandStromAn, bestandFensterAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
   modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, brZustaendigkeitVorbereitungAn, regelregisterSchreibenAn, klaerungsberichtAn, vertragsdatenAn, zeitmodellZwei, zeitPlausibilitaetAn, einsatzAuswertungAn, vorgabenProbelaufAn, leitstandHinweiseAn, altplanVorschauAn, importAn, planmusterAn } from "../lib/schalter.mjs";
@@ -86,7 +86,7 @@ import { ABSCHLUSS_SEGMENT_AKTIONEN, ABSCHLUSS_VERSUCHE, abschlussAuswahl, absch
 import { stempelMonate, stempelAuswahl, stempelTeile, stempelBetrieb } from "../lib/stempel-segmentweise.mjs";
 import { stempelBuendeln, EINZELN } from "../lib/stempel-buendel.mjs";
 import { kernSchluessel } from "../lib/scherben.mjs";
-import { austrittFehler, austrittProtokollZeilen } from "../lib/austritt.mjs";
+import { austrittFehler, letzteLeitungFehler, austrittProtokollZeilen } from "../lib/austritt.mjs";
 import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, ohneWirkung, speicherwegAnonym } from "../lib/loeschlauf.mjs";
 import { stichtage } from "../lib/aufbewahrung.mjs";
 import { standortLoeschen } from "../lib/standortloeschung.mjs";
@@ -96,6 +96,7 @@ import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionenSchritte,
 import { bestandLesen, bestandLesenStreng, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
   bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten } from "../lib/bestand.mjs";
 import { geoUrteil, bestandStandorteFehler, bestandDienstartOrtFehler } from "../lib/geo.mjs";
+import { teilwegAuswahl, c2Rueckfall, teilwegTeile, rueckfallZaehlen } from "../lib/teilweg-auswahl.mjs";
 import { personalnummerKonflikt, personalnummerText, personalnummerFristNeu, personalnummerVerlaufVoll, VERLAUF_VOLL_CODE } from "../lib/personalnummer.mjs";
 import { bestandRuhezeitFehler, RUHEZEIT_UNGUELTIG_CODE, bestandRufmerkerFehler, RUFMERKER_UNGUELTIG_CODE, REGEL_SPERRE_CODE, REGEL_SPERRE_FEHLER, eintragFestFehler, MODUL_WIRKT_NICHT_CODE, MODUL_WIRKT_NICHT_FEHLER } from "../lib/regelwerk.mjs";
 import { raumLoeschen } from "../lib/raumloeschung.mjs";
@@ -2394,11 +2395,28 @@ async function behandeln(req, context, ctx) {
          anderen Schreiber überholt sein, und dann rechnete das
          Zusammenführen mit einem Bestand, der nicht mehr gilt. Die
          Zustellung danach braucht die Sperre nicht. */
-      const gesperrt = await unterRaumsperre(s.bestand, async () => {
+      /* Variante C (C2, docs/acc45/VARIANTE-C-PLAN.md §2): Mit CENTRIC_TEILPUT_INKREMENTELL läuft der Teilweg zuerst als
+         Versuch auf Kern und Auswahl (lib/teilweg-auswahl.mjs) durch DIESELBE Kette. Was dort nicht gleichwertig
+         nachgewiesen ist, meldet { stufe1: Grund } — immer vor dem Schreiben —, und dieselbe Anfrage läuft unter derselben
+         Sperre den heutigen Weg (Stufe 1). Die Protokollzeilen des Versuchs warten bis zum Schreiben bzw. zur Antwort: Ein
+         Rückfall hinterlässt keine, die Reihenfolge bleibt. Schalter aus: kette(null), unverändert. */
+      const cAn = teilweg && teilputInkrementellAn();
+      /** @param {null | { puffern: boolean, zeilen: any[][] }} c */
+      const cFreigeben = async (c) => { c.puffern = false; for (const z of c.zeilen.splice(0)) await protokollDirekt(z[0], z[1], z[2], z[3], z[4]); };
+      /** @param {null | { puffern: boolean, zeilen: any[][] }} c  Versuch auf der Auswahl (Variante C), sonst null */
+      const kette = async (c) => {
+        const protokoll = (art, k, ausgang, zusatz, w) => (c && c.puffern
+          ? (c.zeilen.push([art, k, ausgang, zusatz, w]), Promise.resolve()) : protokollDirekt(art, k, ausgang, zusatz, w));
+        /* Variante C: Kernänderungen gehen vor dem Lesen auf Stufe 1 (c2Rueckfall); sonst Kern und Auswahl streng lesen. */
+        if (c && c2Rueckfall(rumpf)) return { stufe1: c2Rueckfall(rumpf) };
+        const waehle = c ? teilwegAuswahl(s, rumpf, heuteBerlin()) : null;
+        /** @type {string[] | null} */ let cWahl = null;
         /* WP-48.6 (segmentproportionale Kette, nur Leistung): Abdrücke der gelesenen Scherben merken — bestandSchreiben
            übernimmt sie für unveränderte Scherben (gelesen: jetzt). Der Teilweg schreibt mit dem eben gelesenen Stand
            (etag = jetzt.stand) und liest kein zweites Mal: kein Lesecache, keine Kopie des ganzen Bestands. */
-        const jetzt = await bestandLesenStreng(store, s.bestand, { segmente: true, ...(teilweg ? { merken: false } : {}) });
+        const jetzt = waehle ? await bestandLesenAuswahlStreng(store, s.bestand, (k) => (cWahl = waehle(k)))
+          : await bestandLesenStreng(store, s.bestand, { segmente: true, ...(teilweg ? { merken: false } : {}) });
+        if (c && (!jetzt || !cWahl)) return { stufe1: (waehle && waehle.grund) || "lesen" };
         /* W128 (TEILPUT-STUFE2.md, Variante A): An jeder Phasengrenze der Kette die Ereignisschleife freigeben
            (lib/nachgeben.mjs) — andere Betriebe im Prozess warten nicht mehr auf den ganzen Block. Am Ergebnis ändert das
            nichts; die Raumsperre hält weiter Lesen, Prüfen und Schreiben zusammen (Prüfung w128-teilput-haeppchen). */
@@ -2437,6 +2455,11 @@ async function behandeln(req, context, ctx) {
           teilMandant = roh && typeof roh.id === "string" ? roh.id : null;
           const sichtT = teilMandant ? bestandFuerAntwort(angeglichenT, s) : null;
           const a = sichtT ? teileAnwenden(sichtT, teilMandant, rumpf) : { fehlt: true };
+          /* Variante C: Absagen mit Versionen aller Monate (Konflikt) und ohne Betrieb gibt Stufe 1; ebenso eine fällige
+             Anonymisierung beim Speichern (W248b) — sie kann Monate außerhalb der Auswahl betreffen. Auf der Auswahl ist
+             die Liste nie kürzer als auf dem ganzen Bestand (weniger Monate sperren weniger), leer heißt also leer. */
+          if (c && (a.fehlt || a.konflikt)) return { stufe1: "abgleich" };
+          if (c && speicherwegAnonym(eigenerMandant(angeglichenT, s), s, heuteBerlin())) return { stufe1: "anonym" };
           if (a.fehlt) {
             await protokoll("schreiben", ks, "konflikt", "Teilweg: Betrieb nicht in der Sicht", wer);
             return antwort({ fehler: "konflikt", code: "NEU_LADEN",
@@ -2860,7 +2883,8 @@ async function behandeln(req, context, ctx) {
             text: `${ktS.grund} Es wurde nichts geändert.`, feld: ktS.feld }, 422);
         }
         /* W250: nur ein neuer oder geänderter Austritt muss ein gültiger Tag ab dem Eintritt sein (lib/austritt.mjs). */
-        const aus = austrittFehler(jetzt ? jetzt.bestand : null, zuSchreiben);
+        const aus = austrittFehler(jetzt ? jetzt.bestand : null, zuSchreiben)
+          || letzteLeitungFehler(jetzt ? jetzt.bestand : null, zuSchreiben);
         if (aus) {
           await protokoll("schreiben", ks, "abgewiesen", `Gestalt: ${aus.code}`, wer);
           return antwort({ fehler: "Dieser Austritt ist nicht möglich.", code: aus.code, text: `${aus.grund} Es wurde nichts geändert.` }, 422);
@@ -2961,6 +2985,7 @@ async function behandeln(req, context, ctx) {
            Raum gebremst. */
         if (offen) {
           if (strukturAenderung(offen.alt, offen.neu)) {
+            if (c) return { stufe1: "struktur" };                        // Variante C: Horizont, vor der Bremse
             const sb = strukturBremse(`${s.bestand}|${offen.mandantId}`);
             if (!sb.frei) return zuVielAntwort(sb.wartet);
           }
@@ -3176,6 +3201,9 @@ async function behandeln(req, context, ctx) {
         if (jetzt) {
           const schrumpf = schrumpfung(jetzt.bestand, zuSchreiben);
           if (schrumpf.anteil >= SICHERUNGSSCHWELLE) {
+            /* Variante C: Auf der Auswahl ist der Anteil nie kleiner als auf dem ganzen Bestand (gleicher Verlust, kleinerer
+               Nenner); darunter also auch ganz. Darüber rechnet Stufe 1 genau und sichert aus dem ganzen Stand. */
+            if (c) return { stufe1: "schrumpfung" };
             try {
               await sicherungAnlegen(store, s.bestand, jetzt.bestand,
                 { metadata: { zeit: lesezeit,
@@ -3199,7 +3227,16 @@ async function behandeln(req, context, ctx) {
         /* Geschrieben wird je Monat. Zwei Planer, die an verschiedenen Monaten
            arbeiten, kollidieren dadurch nicht mehr — und wenn sie es doch tun,
            sagt die Absage, welcher Monat betroffen ist. */
-        const erg = await bestandSchreiben(store, s.bestand, zuSchreiben, {
+        /* Variante C: Kern und jede Scherbe der Auswahl über den Segmentschreiber mit Parität (C5), Stand und Epoche des
+           Lesens unter derselben Sperre. Monatsdaten außerhalb der Auswahl: Stufe 1. Ab hier kein Rückfall mehr. */
+        const cTeile = c ? await teilwegTeile(zuSchreiben, /** @type {string[]} */ (cWahl)) : null;
+        if (c && !cTeile) return { stufe1: "ausserhalb" };
+        if (c) await cFreigeben(c);
+        const erg = cTeile ? await teileSchreiben(store, s.bestand, cTeile, { erwarteterStand: etag, erwarteteEpoche: teilEpoche,
+          durch: durch || s.name || "unbekannt", nachweisDurch: `${s.name || "unbekannt"} (${s.rolle || "unbekannt"})`,
+          planProtokoll: { kennung: ks, wer }, paritaet: true })
+          .catch((e) => { if (e && e.code === BESTAND_UNLESBAR) throw e; return { ok: false, grund: "unbestimmt" }; })
+          : await bestandSchreiben(store, s.bestand, zuSchreiben, {
           erwarteterStand: etag ?? null,
           durch: durch || s.name || "unbekannt",
           /* F23 (d), Korrektur X: nur der Löschlauf der Leitung ist ein Serverweg für die Sperrmenge im Löschbuch. */
@@ -3211,6 +3248,13 @@ async function behandeln(req, context, ctx) {
           planProtokoll: { kennung: ks, wer },
         });
 
+        /* Variante C (Plan 1.3 Nr. 2, I5): Unter der gehaltenen Sperre ist ein Konflikt, „unbestimmt" oder eine andere
+           Epoche ein Widerspruch der Ablage — 503, nichts geschrieben, nie zusammengeführt oder umgeleitet. */
+        if (cTeile && !erg.ok) {
+          await protokoll("schreiben", ks, "fehler", `Teilweg (Auswahl): ${erg.grund}`, wer);
+          return antwort({ fehler: "Gerade lässt sich nicht sicher speichern.", code: "TEILWEG_ABLAGE",
+            text: "Es wurde nichts gespeichert. Bitte gleich noch einmal versuchen." }, 503);
+        }
         if (!erg.ok) {
           await protokoll("schreiben", ks, "konflikt",
             (erg.monate || []).join(", ") || "unbestimmt", wer);
@@ -3278,6 +3322,15 @@ async function behandeln(req, context, ctx) {
           });
         }
         return { erg, jetzt, zuSchreiben, stempelVerworfen, teilAntwort };
+      };
+      const gesperrt = await unterRaumsperre(s.bestand, async () => {
+        if (!cAn) return kette(null);
+        const c = { puffern: true, zeilen: [] };
+        const r = await kette(c);
+        if (!(r && typeof r === "object" && "stufe1" in r)) { await cFreigeben(c); return r; }
+        rueckfallZaehlen(String(r.stufe1));
+        bestand = null; etag = null; teilBeruehrt = null; teilMandant = null; teilEpoche = null; serverAnonym = null;
+        return kette(null);
       });
       if (gesperrt instanceof Response) {
         /* Teilweg: Eine Absage der Kette bringt nie den ganzen Bestand und nie einen Stand mit (2.3 Schritt 5) —
@@ -3455,387 +3508,387 @@ async function behandeln(req, context, ctx) {
       /* Ein Versuch am gelesenen Stand `mit`: prüfen, Eintrag bauen, über `schreiben(m, mNeu)` ablegen. NOCHMAL = nicht
          gespeichert, aus dem frischen Stand wiederholen. */
       const stempelEinmal = async (mit, schreiben, versuch) => {
-        const bestand = mit.bestand;
-        groesseMerken(s.bestand, bestand);
-        /* W225: derselbe Betrieb wie überall (eigenerMandant, Kennung zuerst) — vorher fiel eine ungültige Stelle still
-           auf den ersten Betrieb des Raums zurück. */
-        const m = eigenerMandant(bestand, s);
-        if (!m) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+          const bestand = mit.bestand;
+          groesseMerken(s.bestand, bestand);
+          /* W225: derselbe Betrieb wie überall (eigenerMandant, Kennung zuerst) — vorher fiel eine ungültige Stelle still
+             auf den ersten Betrieb des Raums zurück. */
+          const m = eigenerMandant(bestand, s);
+          if (!m) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
         const stempelSchreiben = (mNeu) => schreiben(m, mNeu);
 
-        const person = (m.personen || []).find((x) => String(x.id) === String(s.person));
-        if (!person) return antwort({ fehler: "Person nicht gefunden." }, 404);
+          const person = (m.personen || []).find((x) => String(x.id) === String(s.person));
+          if (!person) return antwort({ fehler: "Person nicht gefunden." }, 404);
 
-        /* Idempotenz (WP-07): Steht die Kennung schon an einem Stempel dieser
-           Person, war das Ereignis schon da — eine Wiederholung nach
-           verlorener Antwort, ein zweiter Reiter, ein zweites Gerät. Kein
-           zweiter Stempel, sondern die Antwort des ersten. Geprüft unter der
-           Sperre am frischen Stand: Von zwei gleichzeitigen Wiederholungen
-           schreibt genau eine. */
-        const schon = ereignisFinden(m, person.id, stEreignis.id, heuteBerlin(eingang), heuteBerlin(jetzt0));
-        /* Dieselbe Kennung für eine andere Art ist kein Wiederholen, sondern ein
-           Widerspruch (Review L2) — nichts speichern, klar absagen. */
-        if (schon && schon.art !== art) {
-          await protokoll("schreiben", kSt, "abgewiesen", `stempeln ${art}: Kennung schon für ${schon.art} vergeben`, wer);
-          return antwort({ fehler: "Diese Stempelkennung gehört zu einem anderen Stempelereignis.",
-            code: "STEMPEL_EREIGNIS_WIDERSPRUCH" }, 422);
-        }
-        if (schon) return { wiederholt: schon, stand: mit.stand,
-          erfassung: (m.erfassung || {})[schon.schluessel] || null };
-
-        /* Review L3: Ein offline erfasstes Ende, das nur um eine ehrliche
-           kleine Uhrabweichung (höchstens UHR_TOLERANZ_MS) vor dem offenen
-           Beginn von heute oder gestern liegt, wird auf den Beginn
-           geklemmt — sonst ergäbe sich eine negative Dauer und
-           START_VERALTET, obwohl nichts veraltet ist. */
-        let jetzt = jetzt0;
-        if (art === "ende" && stEreignis.offline) {
-          for (const tag of [heuteBerlin(jetzt0), tagePlus(heuteBerlin(jetzt0), -1)]) {
-            const e0 = (m.einstempeln || {})[`${person.id}|${tag}`];
-            const ab = e0 && e0.start && !e0.ende ? Date.parse(e0.startAm) : NaN;
-            if (Number.isFinite(ab) && ab > jetzt0.getTime() && ab - jetzt0.getTime() <= UHR_TOLERANZ_MS) { jetzt = new Date(ab); break; }
+          /* Idempotenz (WP-07): Steht die Kennung schon an einem Stempel dieser
+             Person, war das Ereignis schon da — eine Wiederholung nach
+             verlorener Antwort, ein zweiter Reiter, ein zweites Gerät. Kein
+             zweiter Stempel, sondern die Antwort des ersten. Geprüft unter der
+             Sperre am frischen Stand: Von zwei gleichzeitigen Wiederholungen
+             schreibt genau eine. */
+          const schon = ereignisFinden(m, person.id, stEreignis.id, heuteBerlin(eingang), heuteBerlin(jetzt0));
+          /* Dieselbe Kennung für eine andere Art ist kein Wiederholen, sondern ein
+             Widerspruch (Review L2) — nichts speichern, klar absagen. */
+          if (schon && schon.art !== art) {
+            await protokoll("schreiben", kSt, "abgewiesen", `stempeln ${art}: Kennung schon für ${schon.art} vergeben`, wer);
+            return antwort({ fehler: "Diese Stempelkennung gehört zu einem anderen Stempelereignis.",
+              code: "STEMPEL_EREIGNIS_WIDERSPRUCH" }, 422);
           }
-        }
-        const heute = heuteBerlin(jetzt);
-        const zeit = uhrzeitBerlin(jetzt);
+          if (schon) return { wiederholt: schon, stand: mit.stand,
+            erfassung: (m.erfassung || {})[schon.schluessel] || null };
 
-        /* Der Tag des Stempels kommt vom Server: Beginn heute, Ende beim
-           offenen Vorgang (Nachtdienst über Mitternacht, 20-Stunden-Grenze,
-           vergessenes Einstempeln vor einem Nachtdienst). Das Gerätedatum wird
-           ignoriert; weicht es ab, trägt der Eintrag GERAETEDATUM_ABWEICHEND —
-           nie eine Absage (zeiterfassung.mjs, stempelZiel). Bestimmt am
-           frischen Stand, unter der Sperre. */
-        const ziel = stempelZiel(m, person, art, jetzt, geraeteDatum);
-        if (ziel.status) {
-          await protokoll("schreiben", kSt, "abgewiesen",
-            `stempeln ${art}: ${ziel.code}`, { ...wer, tag: geraeteDatum });
-          return antwort({ fehler: ziel.grund, code: ziel.code, datum: ziel.datum || null }, ziel.status);
-        }
-        const datum = ziel.datum;
-        zielDatum = datum;
-
-        /* Spur (WP-14b, M1) ohne Person, Tag und Uhrzeit — nur Art und Monat; Person, Tag und Zeit stehen am
-           Abschluss (abgewiesen), sichtbar nur für Planung und Leitung. */
-        /* Monatsabschluss (WP-16): Ein Stempel, der in einen abgeschlossenen Monat fällt —
-           meist ein offline erfasster, der erst nach dem Abschluss ankommt (WP-07) —, ändert
-           den Monat nicht. Er geht aber auch nicht still verloren: Die Leitung sieht ihn am
-           Abschluss (`abgewiesen`, je Ereigniskennung einmal; die Ist-Daten und ihre
-           Prüfsumme bleiben unverändert), das Gerät zeigt die Absage mit Grund und kann ihn
-           nach dem Wiederöffnen erneut senden. 409 ist für den Puffer eine endgültige Absage
-           (kein Wiederholen in Schleife). Geprüft unter der Raumsperre am frischen Stand:
-           Abschluss und Stempel kommen nacheinander, nie durcheinander. */
-        const sperreM = abschlussSperre(m, String(datum));
-        if (sperreM) {
-          /* GD-B3: Gehört der Stempel zum zweiten Paar eines geteilten Dienstes, nennt der Vermerk den Abschnitt (Leitung). */
-          const abschnittM = zweitesPaar(m, person, String(datum), (m.einstempeln || {})[`${person.id}|${datum}`], art) ? 2 : null;
-          const vermerkt = abgewiesenVermerken(m, sperreM.monat, { personId: person.id, datum: String(datum), art, zeit: uhrzeitBerlin(jetzt),
-            zeitAm: jetzt.toISOString(), offline: !!stEreignis.offline, ereignis: stEreignis.id || null, am: eingang.toISOString(),
-            ...(abschnittM ? { abschnitt: abschnittM } : {}) });
-          if (vermerkt !== m) {
-            const ergV = await stempelSchreiben(vermerkt);
-            if (!ergV.ok) return NOCHMAL;                             // aus dem frischen Stand noch einmal
+          /* Review L3: Ein offline erfasstes Ende, das nur um eine ehrliche
+             kleine Uhrabweichung (höchstens UHR_TOLERANZ_MS) vor dem offenen
+             Beginn von heute oder gestern liegt, wird auf den Beginn
+             geklemmt — sonst ergäbe sich eine negative Dauer und
+             START_VERALTET, obwohl nichts veraltet ist. */
+          let jetzt = jetzt0;
+          if (art === "ende" && stEreignis.offline) {
+            for (const tag of [heuteBerlin(jetzt0), tagePlus(heuteBerlin(jetzt0), -1)]) {
+              const e0 = (m.einstempeln || {})[`${person.id}|${tag}`];
+              const ab = e0 && e0.start && !e0.ende ? Date.parse(e0.startAm) : NaN;
+              if (Number.isFinite(ab) && ab > jetzt0.getTime() && ab - jetzt0.getTime() <= UHR_TOLERANZ_MS) { jetzt = new Date(ab); break; }
+            }
           }
-          await protokoll("schreiben", kSt, "abgewiesen",
-            `stempeln ${art}: Monat abgeschlossen ${sperreM.monat}${stEreignis.offline ? " · offline" : ""}`, wer);
-          return antwort({ fehler: sperreM.grund, code: MONAT_ABGESCHLOSSEN, datum: String(datum), monat: sperreM.monat,
-            /* Nach bestätigtem Lohnexport gibt es kein Wiederöffnen mehr (WP-16, Nachtrag dritter Review N-a). */
-            text: `${sperreM.grund} Dieser Stempel wurde nicht gespeichert — die Leitung sieht ihn am Monatsabschluss; `
-              + (sperreM.lohnexportiert ? "ein Nachtrag ist nur noch über den Korrekturprozess der Leitung möglich, nicht durch erneutes Senden."
-                : "nach dem Wiederöffnen lässt er sich erneut senden."), ...(sperreM.lohnexportiert ? { lohnexportiert: true } : {}) }, 409);
-        }
+          const heute = heuteBerlin(jetzt);
+          const zeit = uhrzeitBerlin(jetzt);
 
-        /* Geo V1 (lib/geo.mjs): drei Zustände, Genauigkeit, gerundete Entfernung.
-           Ist die Prüfung im Betrieb aus, wird nichts geprüft (pruefung_aus) —
-           mitgeschickte Koordinaten bleiben dann unbeachtet. Das Urteil lehnt
-           nie ab: Die Stempelzeit wird in jedem Fall gespeichert. */
-        const urteil = geoUrteil({ m, person, datum: String(datum), messung: { lat, lon, accuracy, grund: positionGrund } });
+          /* Der Tag des Stempels kommt vom Server: Beginn heute, Ende beim
+             offenen Vorgang (Nachtdienst über Mitternacht, 20-Stunden-Grenze,
+             vergessenes Einstempeln vor einem Nachtdienst). Das Gerätedatum wird
+             ignoriert; weicht es ab, trägt der Eintrag GERAETEDATUM_ABWEICHEND —
+             nie eine Absage (zeiterfassung.mjs, stempelZiel). Bestimmt am
+             frischen Stand, unter der Sperre. */
+          const ziel = stempelZiel(m, person, art, jetzt, geraeteDatum);
+          if (ziel.status) {
+            await protokoll("schreiben", kSt, "abgewiesen",
+              `stempeln ${art}: ${ziel.code}`, { ...wer, tag: geraeteDatum });
+            return antwort({ fehler: ziel.grund, code: ziel.code, datum: ziel.datum || null }, ziel.status);
+          }
+          const datum = ziel.datum;
+          zielDatum = datum;
 
-        const k = `${person.id}|${datum}`;
-        const alt = (m.einstempeln || {})[k] || {};
-        /* Ein zweites Ein- oder Ausstempeln am selben Tag überschrieb bisher
-           das erste — ein erneutes Einstempeln löschte dabei sogar das schon
-           gestempelte Ende. Gestempeltes bleibt; korrigieren kann die Leitung. */
-        /* Auch ein Start nach einem schon gestempelten Ende (START_FEHLT) ersetzte
-           sonst den Eintrag samt Ende — Gestempeltes bleibt. Geprüft am
-           frischen Stand: Zwei gleichzeitige Einstempelversuche derselben
-           Person ergeben genau einen Stempel und eine Absage. */
-        /* Geteilter Dienst (W56 D-2 / E6-8, dunkel hinter dem Modul geteilterdienst): Nach dem ersten Paar nimmt der
-           Server ein zweites an — am selben Eintrag unter `abschnitt2`, das erste Paar bleibt unverändert. Das Ende
-           schreibt `zweiterAbschnitt` an die Ist-Zeit (erfassungZweiterAbschnitt; ungültig oder mit Kennzeichen zur
-           Prüfung). Ohne wirkendes Modul oder ohne geteilten Plandienst gilt unten weiter „schon gestempelt“. */
-        const paar2 = zweitesPaar(m, person, String(datum), alt, art);
-        /* ZEIT-B Schritt 3 (fail-closed, Plan § 3.6): An einen Stempel mit unbekanntem Zeitmodell (oder unerlaubter Zone bei
-           vollständiger Modell-2-Signatur) wird nichts angehängt — weder das Ende noch ein zweites Paar. Nichts gespeichert,
-           Bestand unverändert; Altdaten ohne Kollisionsfelder sind nie betroffen (Rückfallregel in zeitmodell.mjs). */
-        if (paar2 || art === "ende") {
-          const zm = schreibwegPruefen(alt, String(datum));
-          if ("code" in zm) {
-            await protokoll("schreiben", kSt, "abgewiesen", `stempeln ${art}: ${zm.code}`, { ...wer, tag: datum });
-            return antwort({ fehler: zm.grund, code: zm.code, datum: String(datum) }, 409);
+          /* Spur (WP-14b, M1) ohne Person, Tag und Uhrzeit — nur Art und Monat; Person, Tag und Zeit stehen am
+             Abschluss (abgewiesen), sichtbar nur für Planung und Leitung. */
+          /* Monatsabschluss (WP-16): Ein Stempel, der in einen abgeschlossenen Monat fällt —
+             meist ein offline erfasster, der erst nach dem Abschluss ankommt (WP-07) —, ändert
+             den Monat nicht. Er geht aber auch nicht still verloren: Die Leitung sieht ihn am
+             Abschluss (`abgewiesen`, je Ereigniskennung einmal; die Ist-Daten und ihre
+             Prüfsumme bleiben unverändert), das Gerät zeigt die Absage mit Grund und kann ihn
+             nach dem Wiederöffnen erneut senden. 409 ist für den Puffer eine endgültige Absage
+             (kein Wiederholen in Schleife). Geprüft unter der Raumsperre am frischen Stand:
+             Abschluss und Stempel kommen nacheinander, nie durcheinander. */
+          const sperreM = abschlussSperre(m, String(datum));
+          if (sperreM) {
+            /* GD-B3: Gehört der Stempel zum zweiten Paar eines geteilten Dienstes, nennt der Vermerk den Abschnitt (Leitung). */
+            const abschnittM = zweitesPaar(m, person, String(datum), (m.einstempeln || {})[`${person.id}|${datum}`], art) ? 2 : null;
+            const vermerkt = abgewiesenVermerken(m, sperreM.monat, { personId: person.id, datum: String(datum), art, zeit: uhrzeitBerlin(jetzt),
+              zeitAm: jetzt.toISOString(), offline: !!stEreignis.offline, ereignis: stEreignis.id || null, am: eingang.toISOString(),
+              ...(abschnittM ? { abschnitt: abschnittM } : {}) });
+            if (vermerkt !== m) {
+              const ergV = await stempelSchreiben(vermerkt);
+              if (!ergV.ok) return NOCHMAL;                             // aus dem frischen Stand noch einmal
+            }
+            await protokoll("schreiben", kSt, "abgewiesen",
+              `stempeln ${art}: Monat abgeschlossen ${sperreM.monat}${stEreignis.offline ? " · offline" : ""}`, wer);
+            return antwort({ fehler: sperreM.grund, code: MONAT_ABGESCHLOSSEN, datum: String(datum), monat: sperreM.monat,
+              /* Nach bestätigtem Lohnexport gibt es kein Wiederöffnen mehr (WP-16, Nachtrag dritter Review N-a). */
+              text: `${sperreM.grund} Dieser Stempel wurde nicht gespeichert — die Leitung sieht ihn am Monatsabschluss; `
+                + (sperreM.lohnexportiert ? "ein Nachtrag ist nur noch über den Korrekturprozess der Leitung möglich, nicht durch erneutes Senden."
+                  : "nach dem Wiederöffnen lässt er sich erneut senden."), ...(sperreM.lohnexportiert ? { lohnexportiert: true } : {}) }, 409);
           }
-        }
-        if (paar2) {
-          const a2alt = alt.abschnitt2 && typeof alt.abschnitt2 === "object" ? alt.abschnitt2 : {};
-          const mk2 = [...(Array.isArray(a2alt.markierungen) ? a2alt.markierungen : [])];
-          const mk2setzen = (x) => { if (!mk2.includes(x)) mk2.push(x); };
-          for (const x of [...ziel.markierungen, ...stEreignis.markierungen, ...(urteil.markierungen || [])]) mk2setzen(x);
-          if (art === "ende" && !startZuordenbar(String(datum), a2alt.start, jetzt, a2alt.startAm)) mk2setzen("START_VERALTET");
-          const min2 = art === "ende" ? offenSeitMinuten(String(datum), a2alt.start, jetzt, a2alt.startAm) : null;
-          if (min2 !== null && min2 <= 0) mk2setzen("DAUER_NULL");
-          /* Review W56 Nr. 1: beide Paare zusammen über geplanter Dauer + 2 h (zweitesPaarGrenze) — Prüffall wie beim
-             ersten Paar (LANGER_DIENST), nie still bestätigt. Gemessen an den eindeutigen Zeitpunkten (startAm/endeAm). */
-          const min1 = art === "ende" && alt.endeAm ? offenSeitMinuten(String(datum), alt.start, new Date(alt.endeAm), alt.startAm) : null;
-          const gesamt2 = min1 !== null && min1 > 0 && min2 !== null && min2 > 0 ? min1 + min2 : null;
-          const lang2 = gesamt2 !== null && gesamt2 > zweitesPaarGrenze(m, person, String(datum));
-          if (lang2) mk2setzen("LANGER_DIENST");
-          /* GD-B1: Eine Pause am zweiten Ausstempeln gilt wie beim ersten Paar (ganze Zahl 0–180, kürzer als die Anwesenheit
-             beider Paare; sonst PAUSE_UNGUELTIG, Stempel bleibt) und ERSETZT die bisherige Tagespause der Ist-Zeit — sie
-             wird nicht addiert (die Stempeluhr belegt das Feld beim zweiten Ausstempeln mit der schon erfassten Tagespause vor, pauseVorgabe). Das Original (a2.pause) hält die Angabe fest. */
-          let pauseMin2;
-          if (art === "ende" && rumpf.pause !== undefined && rumpf.pause !== null && rumpf.pause !== "") {
-            const pz = pauseAngabe(rumpf.pause);
-            const anwesend2 = gesamt2 !== null ? gesamt2 : min2;
-            /* Zusätzlich dieselbe Grenze wie alle Folgewege (Ist-Rechnung, Abschluss, Korrektur): pauseZuLang mit beiden Paaren. */
-            if (pz === null || (pz !== undefined && ((anwesend2 !== null && anwesend2 > 0 && pz >= anwesend2)
-              || (art === "ende" && pauseZuLang(alt.start, alt.ende, pz, String(datum), { start: a2alt.start, ende: zeit }))))) mk2setzen("PAUSE_UNGUELTIG");
-            else pauseMin2 = pz;
+
+          /* Geo V1 (lib/geo.mjs): drei Zustände, Genauigkeit, gerundete Entfernung.
+             Ist die Prüfung im Betrieb aus, wird nichts geprüft (pruefung_aus) —
+             mitgeschickte Koordinaten bleiben dann unbeachtet. Das Urteil lehnt
+             nie ab: Die Stempelzeit wird in jedem Fall gespeichert. */
+          const urteil = geoUrteil({ m, person, datum: String(datum), messung: { lat, lon, accuracy, grund: positionGrund } });
+
+          const k = `${person.id}|${datum}`;
+          const alt = (m.einstempeln || {})[k] || {};
+          /* Ein zweites Ein- oder Ausstempeln am selben Tag überschrieb bisher
+             das erste — ein erneutes Einstempeln löschte dabei sogar das schon
+             gestempelte Ende. Gestempeltes bleibt; korrigieren kann die Leitung. */
+          /* Auch ein Start nach einem schon gestempelten Ende (START_FEHLT) ersetzte
+             sonst den Eintrag samt Ende — Gestempeltes bleibt. Geprüft am
+             frischen Stand: Zwei gleichzeitige Einstempelversuche derselben
+             Person ergeben genau einen Stempel und eine Absage. */
+          /* Geteilter Dienst (W56 D-2 / E6-8, dunkel hinter dem Modul geteilterdienst): Nach dem ersten Paar nimmt der
+             Server ein zweites an — am selben Eintrag unter `abschnitt2`, das erste Paar bleibt unverändert. Das Ende
+             schreibt `zweiterAbschnitt` an die Ist-Zeit (erfassungZweiterAbschnitt; ungültig oder mit Kennzeichen zur
+             Prüfung). Ohne wirkendes Modul oder ohne geteilten Plandienst gilt unten weiter „schon gestempelt“. */
+          const paar2 = zweitesPaar(m, person, String(datum), alt, art);
+          /* ZEIT-B Schritt 3 (fail-closed, Plan § 3.6): An einen Stempel mit unbekanntem Zeitmodell (oder unerlaubter Zone bei
+             vollständiger Modell-2-Signatur) wird nichts angehängt — weder das Ende noch ein zweites Paar. Nichts gespeichert,
+             Bestand unverändert; Altdaten ohne Kollisionsfelder sind nie betroffen (Rückfallregel in zeitmodell.mjs). */
+          if (paar2 || art === "ende") {
+            const zm = schreibwegPruefen(alt, String(datum));
+            if ("code" in zm) {
+              await protokoll("schreiben", kSt, "abgewiesen", `stempeln ${art}: ${zm.code}`, { ...wer, tag: datum });
+              return antwort({ fehler: zm.grund, code: zm.code, datum: String(datum) }, 409);
+            }
           }
-          const ph2 = art === "start" ? "Start" : "Ende";
-          const a2 = art === "start"
+          if (paar2) {
+            const a2alt = alt.abschnitt2 && typeof alt.abschnitt2 === "object" ? alt.abschnitt2 : {};
+            const mk2 = [...(Array.isArray(a2alt.markierungen) ? a2alt.markierungen : [])];
+            const mk2setzen = (x) => { if (!mk2.includes(x)) mk2.push(x); };
+            for (const x of [...ziel.markierungen, ...stEreignis.markierungen, ...(urteil.markierungen || [])]) mk2setzen(x);
+            if (art === "ende" && !startZuordenbar(String(datum), a2alt.start, jetzt, a2alt.startAm)) mk2setzen("START_VERALTET");
+            const min2 = art === "ende" ? offenSeitMinuten(String(datum), a2alt.start, jetzt, a2alt.startAm) : null;
+            if (min2 !== null && min2 <= 0) mk2setzen("DAUER_NULL");
+            /* Review W56 Nr. 1: beide Paare zusammen über geplanter Dauer + 2 h (zweitesPaarGrenze) — Prüffall wie beim
+               ersten Paar (LANGER_DIENST), nie still bestätigt. Gemessen an den eindeutigen Zeitpunkten (startAm/endeAm). */
+            const min1 = art === "ende" && alt.endeAm ? offenSeitMinuten(String(datum), alt.start, new Date(alt.endeAm), alt.startAm) : null;
+            const gesamt2 = min1 !== null && min1 > 0 && min2 !== null && min2 > 0 ? min1 + min2 : null;
+            const lang2 = gesamt2 !== null && gesamt2 > zweitesPaarGrenze(m, person, String(datum));
+            if (lang2) mk2setzen("LANGER_DIENST");
+            /* GD-B1: Eine Pause am zweiten Ausstempeln gilt wie beim ersten Paar (ganze Zahl 0–180, kürzer als die Anwesenheit
+               beider Paare; sonst PAUSE_UNGUELTIG, Stempel bleibt) und ERSETZT die bisherige Tagespause der Ist-Zeit — sie
+               wird nicht addiert (die Stempeluhr belegt das Feld beim zweiten Ausstempeln mit der schon erfassten Tagespause vor, pauseVorgabe). Das Original (a2.pause) hält die Angabe fest. */
+            let pauseMin2;
+            if (art === "ende" && rumpf.pause !== undefined && rumpf.pause !== null && rumpf.pause !== "") {
+              const pz = pauseAngabe(rumpf.pause);
+              const anwesend2 = gesamt2 !== null ? gesamt2 : min2;
+              /* Zusätzlich dieselbe Grenze wie alle Folgewege (Ist-Rechnung, Abschluss, Korrektur): pauseZuLang mit beiden Paaren. */
+              if (pz === null || (pz !== undefined && ((anwesend2 !== null && anwesend2 > 0 && pz >= anwesend2)
+                || (art === "ende" && pauseZuLang(alt.start, alt.ende, pz, String(datum), { start: a2alt.start, ende: zeit }))))) mk2setzen("PAUSE_UNGUELTIG");
+              else pauseMin2 = pz;
+            }
+            const ph2 = art === "start" ? "Start" : "Ende";
+            const a2 = art === "start"
+              ? { start: zeit, startAm: jetzt.toISOString(), ortStart: urteil.text, innerhalbStart: urteil.innerhalb,
+                  geprueftStart: urteil.geprueft, geoStart: urteil.geo }
+              : { ...a2alt, ende: zeit, endeAm: jetzt.toISOString(), ortEnde: urteil.text, innerhalbEnde: urteil.innerhalb,
+                  geprueftEnde: urteil.geprueft, geoEnde: urteil.geo };
+            if (art === "ende" && heute !== String(datum)) a2.endeDatum = heute;
+            if (stEreignis.id) a2[`ereignis${ph2}`] = stEreignis.id;
+            if (stEreignis.info) a2[`offline${ph2}`] = stEreignis.info;
+            /* Auflage A1 wie beim ersten Paar: spät eingegangen (offline) ohne Betriebsschalter → Ist-Zeit zur Prüfung. */
+            const spaet2 = art === "ende" && !offlineVertrauen(m) && (offlineVerspaetet(a2alt.offlineStart) || offlineVerspaetet(stEreignis.info));
+            /* Regelhinweise beim zweiten Ende (Review W56 Nr. 1): § 3 über beide Abschnitte, § 4 mit der Lücke als Pause,
+               § 5 ab dem Ende des zweiten — wie beim ersten Paar ein Hinweis, keine Sperre. Nicht bei Dauer 0.
+               Eine am zweiten Ende angegebene Pause gilt hier schon (GD-B1); eine zu kurze trägt PAUSE_ZU_KURZ wie beim ersten Paar. */
+            const erfAlt2 = (m.erfassung || {})[k];
+            const planDa2 = (m.dienstarten || []).find((d) => d && String(d.id) === String(geplanterDienst(m, person, String(datum))));
+            const pause2 = pauseMin2 !== undefined ? pauseMin2
+              : erfAlt2 && Number.isFinite(Number(erfAlt2.pause)) && erfAlt2.pause !== null ? Number(erfAlt2.pause)
+              : Number.isFinite(Number(alt.pause)) && alt.pause !== null && alt.pause !== undefined ? Number(alt.pause) : (planDa2 && Number(planDa2.pause)) || 0;
+            const hinweise2 = art === "ende" && min2 !== null && min2 > 0
+              ? regelHinweise(m, person.id, String(datum), { start: (erfAlt2 && erfAlt2.start) || alt.start, ende: (erfAlt2 && erfAlt2.ende) || alt.ende,
+                pause: pause2, zweiterAbschnitt: { start: a2.start, ende: zeit } }) : [];
+            if (pauseMin2 !== undefined && hinweise2.some((x) => x.code === "PAUSE")) mk2setzen("PAUSE_ZU_KURZ");
+            if (pauseMin2 !== undefined) a2.pause = pauseMin2;
+            /* ZEIT-D wie beim ersten Paar (nur mit Schalter und an einem Stempel mit Zeitmodell 2): plaus am Abschnitt selbst. */
+            if (zeitPlausibilitaetAn() && beginnModellZwei(alt)) {
+              const p2 = plausibilitaetFuerStempel({ eingang, ereignis: stEreignis, rumpf, offlineSofortAus: offlineVertrauen(m),
+                vorherigerStempelAm: vorherigerStempelAm(m.einstempeln, person.id, String(datum), art, art === "start" ? alt : a2alt) });
+              if (p2.stufe === "pruefen") a2[`zeit${ph2}`] = { plaus: { gruende: [...p2.gruende], deltaMs: p2.deltaMs } };
+              if (brauchtMarke(p2)) mk2setzen(PLAUS_MARKE);
+            }
+            if (mk2.length) a2.markierungen = mk2;
+            const neu2 = { ...alt, abschnitt2: a2 };
+            let mandant2 = { ...m, einstempeln: { ...(m.einstempeln || {}), [k]: neu2 } };
+            let erf2 = art === "ende" ? erfassungZweiterAbschnitt(erfAlt2, alt, a2, { pruefen: spaet2, langMinuten: lang2 ? gesamt2 : null }) : null;
+            if (erf2 && pauseMin2 !== undefined) erf2 = { ...erf2, pause: pauseMin2 };      // letzte Angabe ersetzt
+            if (erf2) mandant2 = { ...mandant2, erfassung: { ...(m.erfassung || {}), [k]: erf2 } };
+            const erg2 = await stempelSchreiben(mandant2);
+            if (erg2.ok) return { ergSt: erg2, urteil, neu: neu2, zeit, erfassung: erf2, hinweise: hinweise2, abschnitt: 2 };
+            if (versuch < STEMPEL_WIEDERHOLUNGEN && !rueckfall)
+              await protokoll("schreiben", kSt, "wiederholt",
+                `stempeln ${art} · Versuch ${versuch + 1} von ${STEMPEL_WIEDERHOLUNGEN + 1}`, { ...wer, tag: datum });
+            return NOCHMAL;
+          }
+          if ((art === "start" && (alt.start || alt.ende)) || (art === "ende" && alt.ende)) {
+            await protokoll("schreiben", kSt, "abgewiesen", `stempeln ${art}: schon gestempelt`, { ...wer, tag: datum });
+            return antwort({ fehler: art === "start" && alt.start ? "Für diesen Tag ist schon eingestempelt."
+              : art === "start" ? "Für diesen Tag ist schon ausgestempelt — den Beginn trägt die Leitung nach."
+              : "Für diesen Tag ist schon ausgestempelt.",
+            code: art === "start" && alt.start ? "STEMPEL_SCHON_EINGESTEMPELT" : "STEMPEL_SCHON_AUSGESTEMPELT" }, 409);
+          }
+          /* Kennzeichen statt Ablehnung (E5, E10): Einstempeln ohne geplanten
+             Dienst ist erlaubt (UNGEPLANTER_DIENST); ein Ende ohne Start wird
+             gespeichert (START_FEHLT) — ohne erfundene Startzeit und ohne
+             Ist-Dauer: Dann entsteht keine bestätigte Erfassung, die Zeit wird
+             über „Zeiten bestätigen" bzw. die Leitung vervollständigt. */
+          const markierungen = [...(Array.isArray(alt.markierungen) ? alt.markierungen : [])];
+          const markieren = (x) => { if (!markierungen.includes(x)) markierungen.push(x); };
+          if (art === "start" && !geplanterDienst(m, person, String(datum))) markieren("UNGEPLANTER_DIENST");
+          for (const x of ziel.markierungen) markieren(x);
+          for (const x of stEreignis.markierungen) markieren(x);
+          for (const x of urteil.markierungen || []) markieren(x);          // Geo-Modus „pflicht" (WP-20)
+          const startFehlt = art === "ende" && !alt.start;
+          if (startFehlt) markieren("START_FEHLT");
+          /* Vergessenes Ausstempeln (Geo-Spezifikation B6): Liegt der offene
+             Beginn mehr als 20 Stunden zurück, gehört dieses Ende nicht
+             automatisch zu ihm. Beginn und Ende bleiben gespeichert, aber es
+             entsteht keine bestätigte Erfassung — sonst würde aus 06:00 Uhr und
+             06:01 Uhr am Folgetag eine 24-Stunden-Schicht. Vervollständigt wird
+             wie bei START_FEHLT über „Zeiten bestätigen" bzw. die Leitung. */
+          const startVeraltet = art === "ende" && !!alt.start
+            && !startZuordenbar(String(datum), alt.start, jetzt, alt.startAm);
+          if (startVeraltet) markieren("START_VERALTET");
+          /* startAm/endeAm: der eindeutige Zeitpunkt (UTC) neben der Berliner
+             Uhrzeit — in der Rückstellnacht ist „02:30" sonst zweideutig. */
+          const neu = art === "start"
             ? { start: zeit, startAm: jetzt.toISOString(), ortStart: urteil.text, innerhalbStart: urteil.innerhalb,
                 geprueftStart: urteil.geprueft, geoStart: urteil.geo }
-            : { ...a2alt, ende: zeit, endeAm: jetzt.toISOString(), ortEnde: urteil.text, innerhalbEnde: urteil.innerhalb,
+            : { ...alt, ende: zeit, endeAm: jetzt.toISOString(), ortEnde: urteil.text, innerhalbEnde: urteil.innerhalb,
                 geprueftEnde: urteil.geprueft, geoEnde: urteil.geo };
-          if (art === "ende" && heute !== String(datum)) a2.endeDatum = heute;
-          if (stEreignis.id) a2[`ereignis${ph2}`] = stEreignis.id;
-          if (stEreignis.info) a2[`offline${ph2}`] = stEreignis.info;
-          /* Auflage A1 wie beim ersten Paar: spät eingegangen (offline) ohne Betriebsschalter → Ist-Zeit zur Prüfung. */
-          const spaet2 = art === "ende" && !offlineVertrauen(m) && (offlineVerspaetet(a2alt.offlineStart) || offlineVerspaetet(stEreignis.info));
-          /* Regelhinweise beim zweiten Ende (Review W56 Nr. 1): § 3 über beide Abschnitte, § 4 mit der Lücke als Pause,
-             § 5 ab dem Ende des zweiten — wie beim ersten Paar ein Hinweis, keine Sperre. Nicht bei Dauer 0.
-             Eine am zweiten Ende angegebene Pause gilt hier schon (GD-B1); eine zu kurze trägt PAUSE_ZU_KURZ wie beim ersten Paar. */
-          const erfAlt2 = (m.erfassung || {})[k];
-          const planDa2 = (m.dienstarten || []).find((d) => d && String(d.id) === String(geplanterDienst(m, person, String(datum))));
-          const pause2 = pauseMin2 !== undefined ? pauseMin2
-            : erfAlt2 && Number.isFinite(Number(erfAlt2.pause)) && erfAlt2.pause !== null ? Number(erfAlt2.pause)
-            : Number.isFinite(Number(alt.pause)) && alt.pause !== null && alt.pause !== undefined ? Number(alt.pause) : (planDa2 && Number(planDa2.pause)) || 0;
-          const hinweise2 = art === "ende" && min2 !== null && min2 > 0
-            ? regelHinweise(m, person.id, String(datum), { start: (erfAlt2 && erfAlt2.start) || alt.start, ende: (erfAlt2 && erfAlt2.ende) || alt.ende,
-              pause: pause2, zweiterAbschnitt: { start: a2.start, ende: zeit } }) : [];
-          if (pauseMin2 !== undefined && hinweise2.some((x) => x.code === "PAUSE")) mk2setzen("PAUSE_ZU_KURZ");
-          if (pauseMin2 !== undefined) a2.pause = pauseMin2;
-          /* ZEIT-D wie beim ersten Paar (nur mit Schalter und an einem Stempel mit Zeitmodell 2): plaus am Abschnitt selbst. */
-          if (zeitPlausibilitaetAn() && beginnModellZwei(alt)) {
-            const p2 = plausibilitaetFuerStempel({ eingang, ereignis: stEreignis, rumpf, offlineSofortAus: offlineVertrauen(m),
-              vorherigerStempelAm: vorherigerStempelAm(m.einstempeln, person.id, String(datum), art, art === "start" ? alt : a2alt) });
-            if (p2.stufe === "pruefen") a2[`zeit${ph2}`] = { plaus: { gruende: [...p2.gruende], deltaMs: p2.deltaMs } };
-            if (brauchtMarke(p2)) mk2setzen(PLAUS_MARKE);
+          /* Das Ende eines Vorgangs vom Vortag trägt sein Kalenderdatum (B6);
+             fehlt das Feld, ist es der Tag des Vorgangs. */
+          if (art === "ende" && heute !== String(datum)) neu.endeDatum = heute;
+          /* WP-07: Kennung und Offline-Angaben gehören zum Original — mit ihm in
+             einem Schreibvorgang gespeichert, danach unveränderlich (WP-06). */
+          const phase = art === "start" ? "Start" : "Ende";
+          if (stEreignis.id) neu[`ereignis${phase}`] = stEreignis.id;
+          if (stEreignis.info) neu[`offline${phase}`] = stEreignis.info;
+          /* ZEIT-B Stufe 1 (Schritt 4, zeitmodell.mjs zeitmodellFelder): Zeitmodell 2 nur für diesen neuen Stempel — Beginn bei
+             Schalter AN (genau "2"), ein Ende folgt dem Modell seines Beginns (R-S2), nie nachgetragen an Bestehendes (R-S1).
+             Alle heutigen Felder bleiben bitgleich; die Kalendertage kommen aus genau dem Zeitpunkt, der startAm/endeAm bekommt. */
+          /* ZEIT-D (zeitplausibilitaet.mjs): nur mit CENTRIC_ZEIT_PLAUSIBILITAET, nur wenn dieser Stempel Zeitmodell 2 bekommt
+             (plaus gehört zum Original zeitStart/zeitEnde). Nie eine Absage: ein neuer Grund markiert nur GERAETEZEIT_PRUEFEN. */
+          let plausErg = null;
+          if (zeitPlausibilitaetAn()) {
+            plausErg = plausibilitaetFuerStempel({ eingang, ereignis: stEreignis, rumpf, offlineSofortAus: offlineVertrauen(m),
+              vorherigerStempelAm: vorherigerStempelAm(m.einstempeln, person.id, String(datum), art, alt) });
           }
-          if (mk2.length) a2.markierungen = mk2;
-          const neu2 = { ...alt, abschnitt2: a2 };
-          let mandant2 = { ...m, einstempeln: { ...(m.einstempeln || {}), [k]: neu2 } };
-          let erf2 = art === "ende" ? erfassungZweiterAbschnitt(erfAlt2, alt, a2, { pruefen: spaet2, langMinuten: lang2 ? gesamt2 : null }) : null;
-          if (erf2 && pauseMin2 !== undefined) erf2 = { ...erf2, pause: pauseMin2 };      // letzte Angabe ersetzt
-          if (erf2) mandant2 = { ...mandant2, erfassung: { ...(m.erfassung || {}), [k]: erf2 } };
-          const erg2 = await stempelSchreiben(mandant2);
-          if (erg2.ok) return { ergSt: erg2, urteil, neu: neu2, zeit, erfassung: erf2, hinweise: hinweise2, abschnitt: 2 };
+          const zmF = zeitmodellFelder({ m, alt, art, schalter: zeitmodellZwei(), jetzt, eingang, ereignis: stEreignis,
+            begrenzt: jetzt.getTime() !== jetzt0.getTime(), plaus: plausErg,
+            geraet: zeitPlausibilitaetAn() ? geraeteZeiten(rumpf) : null });
+          if (!zmF.ok) {
+            await protokoll("schreiben", kSt, "abgewiesen", `stempeln ${art}: ${zmF.code}`, { ...wer, tag: datum });
+            return antwort({ fehler: zmF.grund, code: zmF.code, datum: String(datum) }, 409);
+          }
+          Object.assign(neu, zmF.felder);
+          if (plausErg && (zmF.felder.zeitStart || zmF.felder.zeitEnde) && brauchtMarke(plausErg)) markieren(PLAUS_MARKE);
+
+          /* Ein langer Dienst (über geplanter Dauer + 2 h, ohne Plan 12 h;
+             zeiterfassung.mjs, langerDienstGrenze) ergibt keine automatisch
+             bestätigte Ist-Zeit, sondern eine zur Prüfung durch die Leitung. */
+          const mitErfassung = art === "ende" && !startFehlt && !startVeraltet;
+          const dauerMin = mitErfassung ? offenSeitMinuten(String(datum), alt.start, jetzt, alt.startAm) : null;
+          const langerDienst = dauerMin !== null && dauerMin > langerDienstGrenze(m, person, String(datum));
+          if (langerDienst) markieren("LANGER_DIENST");
+          /* Nachprüfung B1: Beginn und Ende in derselben Minute (oder ein auf den
+             Beginn geklemmtes Ende) ergeben Dauer 0. Als Uhrzeiten gespeichert
+             hieße das 06:00–06:00, und die Stundenrechnung (regelwerk dauerAm)
+             liest Ende ≤ Beginn als „über Mitternacht" — 24 Stunden. Gemessen
+             wird am eindeutigen Zeitpunkt (startAm), ein echter 24-h-Dienst hat
+             1440 Minuten, nie 0. Eine solche Ist-Zeit ist nie automatisch
+             bestätigt (DAUER_NULL), die Leitung trägt sie über die Korrektur ein. */
+          const dauerNull = dauerMin !== null && dauerMin <= 0;
+          if (dauerNull) markieren("DAUER_NULL");
+          /* WP-14b (M2): In der Herbstnacht ist „02:30" zweimal. Weicht die Uhrzeit-Dauer (mit Zeitumstellung,
+             bruttoAm) von der gemessenen um mehr als eine halbe Stunde ab, ist die Ist-Zeit nicht automatisch
+             bestätigt — sonst würden aus 50 Minuten 23:50 Stunden. Die Leitung trägt eindeutige Zeiten ein. */
+          const uhrAbweichend = !dauerNull && dauerMin !== null && uhrDauerAbweichend(String(datum), alt.start, zeit, dauerMin);
+          if (uhrAbweichend) markieren("ZEITUMSTELLUNG");
+          /* Pause (WP-16): beim Ausstempeln die genommene Pause in Minuten. Sie gehört zum
+             Original (über das Speichern unveränderlich, WP-06) und steht an der Ist-Zeit. Eine
+             ungültige Angabe (keine ganze Zahl 0–180, nicht kürzer als die Anwesenheit) kostet
+             nie den Stempel: gespeichert ohne Pause, gekennzeichnet. Die Mindestpause (§ 4
+             ArbZG, für Jugendliche § 11 JArbSchG; zeitregeln.mjs) ist ein Hinweis, keine Sperre —
+             eine angegebene, zu kurze Pause trägt PAUSE_ZU_KURZ. Ohne Angabe gilt wie bisher die
+             Pause der Dienstart. */
+          let pauseMin;
+          if (art === "ende" && rumpf.pause !== undefined && rumpf.pause !== null && rumpf.pause !== "") {
+            const p = pauseAngabe(rumpf.pause);
+            if (p === null || (p !== undefined && dauerMin !== null && dauerMin > 0 && p >= dauerMin)) markieren("PAUSE_UNGUELTIG");
+            else pauseMin = p;
+          }
+          if (pauseMin !== undefined) neu.pause = pauseMin;
+          const planDa = (m.dienstarten || []).find((d) => d && String(d.id) === String(geplanterDienst(m, person, String(datum))));
+          /* WP-14c (F2): Die wirksame Pause (angegeben, sonst die der Dienstart) erreicht die Anwesenheit — 06:00–06:40
+             mit 60 min Pause zählte 0 h und galt als bestätigt. Jetzt ein Prüffall (nie automatisch bestätigt); die
+             Leitung trägt die Zeiten samt Pause über die Korrektur ein. */
+          const wirksamePauseSt = pauseMin !== undefined ? pauseMin : (planDa && Number(planDa.pause)) || 0;
+          const pauseZuLangSt = mitErfassung && !dauerNull && !uhrAbweichend && !!alt.start && wirksamePauseSt > 0
+            && pauseZuLang(alt.start, zeit, wirksamePauseSt, String(datum));
+          if (pauseZuLangSt) markieren("PAUSE_ZU_LANG");
+          /* Betreiberentscheidung 04.12.2026 11:00 Nr. 3: ein Paar über die Unterbrechung des geplanten geteilten Dienstes
+             (Modul wirkt) ist ein Prüffall. Stempel unverändert, keine Kürzung, keine erfundene Pause — Klärung über die Korrektur. */
+          const ueberLuecke = mitErfassung && !!paarUeberLuecke(m, person, String(datum), alt.start, zeit, neu.endeDatum);
+          /* Keine Hinweise aus Uhrzeiten, die die Dauer nicht wiedergeben (Dauer 0, Herbstnacht — WP-14b M2). */
+          const hinweise = mitErfassung && !dauerNull && !uhrAbweichend && !pauseZuLangSt && alt.start
+            ? regelHinweise(m, person.id, String(datum), { start: alt.start, ende: zeit,
+              pause: pauseMin !== undefined ? pauseMin : (planDa && Number(planDa.pause)) || 0 }) : [];
+          if (pauseMin !== undefined && hinweise.some((x) => x.code === "PAUSE")) markieren("PAUSE_ZU_KURZ");
+          /* Ungeplanter Dienst (WP-13): Ohne geplanten Dienst an diesem Tag gibt
+             es keine Planzeit, auf die die Ist-Zeit zurückfallen könnte. Aus
+             Beginn und Ende entsteht deshalb eine Erfassung zur Prüfung
+             (`ungeplant`, bestaetigt: false): Sie zählt in Konto und Lohnausgabe
+             erst, wenn die Leitung sie über die Stempelkorrektur bestätigt hat
+             — dann mit der gestempelten Dauer. Der Stempel selbst bleibt das
+             unveränderte Original (WP-06). */
+          const ungeplant = mitErfassung && !geplanterDienst(m, person, String(datum));
+          if (ungeplant) markieren("UNGEPLANTER_DIENST");
+          /* Offline mit abweichender Geräteuhr oder über 48 Stunden alt (Beginn
+             oder Ende): Die Ist-Zeit ist nicht automatisch bestätigt. */
+          const offlinePruefen = OFFLINE_PRUEF_MARKIERUNGEN.some((x) => markierungen.includes(x))
+            /* Auflage A1: Beginn oder Ende 15 min oder mehr nach der Erfassung
+               eingegangen — ohne Betriebsschalter zur Prüfung. */
+            || (!offlineVertrauen(m) && (offlineVerspaetet(alt.offlineStart) || offlineVerspaetet(stEreignis.info)));
+          if (markierungen.length) neu.markierungen = markierungen;
+
+          let neuerMandant = { ...m, einstempeln: { ...(m.einstempeln || {}), [k]: neu } };
+          /* B6.3: Ein Ende zu einem über 20 Stunden alten Beginn von gestern
+             wird nicht angehängt (stempelZiel: eigenes START_FEHLT auf heute).
+             Der alte Vorgang bekommt KONFLIKT und bleibt für die Korrektur
+             durch die Leitung offen. */
+          /* Liegt der alte Vorgang in einem abgeschlossenen Monat (WP-16), bleibt er unberührt —
+             auch kein Kennzeichen; die Leitung klärt ihn nach dem Wiederöffnen. */
+          if (ziel.konfliktAm && !monatAbgeschlossen(m, ziel.konfliktAm)) {
+            const kAlt = `${person.id}|${ziel.konfliktAm}`;
+            const vorgang = neuerMandant.einstempeln[kAlt];
+            if (vorgang) {
+              const mk = Array.isArray(vorgang.markierungen) ? vorgang.markierungen : [];
+              neuerMandant = { ...neuerMandant, einstempeln: { ...neuerMandant.einstempeln,
+                [kAlt]: { ...vorgang, markierungen: mk.includes("KONFLIKT") ? mk : [...mk, "KONFLIKT"],
+                  konfliktGrund: "vorgang_veraltet" } } };
+            }
+          }
+          /* Gibt es zu diesem Stempel schon eine Korrektur (WP-06), gilt deren
+             Ist-Zeit — das nachgereichte Ende ändert sie nicht still. */
+          const korrigiert = Array.isArray(alt.korrekturen) && alt.korrekturen.length > 0;
+          if (mitErfassung && !korrigiert) {
+            const mitPause = (e) => (pauseMin !== undefined ? { ...e, pause: pauseMin } : e);
+            neuerMandant = { ...neuerMandant, erfassung: { ...(neuerMandant.erfassung || {}),
+              /* Dauer 0 vor ungeplant: Bestätigt würde 06:00–06:00 als 24 Stunden zählen. */
+              /* WP-14b (M3): ohne Plan auch mit der Marke ungeplant — nach der Korrektur zählt der Tag. */
+              [k]: mitPause(dauerNull
+                ? { start: neu.start, ende: zeit, bestaetigt: false, ...(ungeplant ? { ungeplant: true } : {}),
+                  grund: "DAUER_NULL: Beginn und Ende in derselben Minute — Zeiten bitte über die Korrektur eintragen" }
+                : uhrAbweichend
+                ? { start: neu.start, ende: zeit, bestaetigt: false, ...(ungeplant ? { ungeplant: true } : {}),
+                  grund: `ZEITUMSTELLUNG: ${Math.round(dauerMin / 6) / 10} Stunden gemessen, die Uhrzeiten ergeben eine andere Dauer — Zeiten bitte über die Korrektur eintragen` }
+                : pauseZuLangSt
+                ? { start: neu.start, ende: zeit, bestaetigt: false, ...(ungeplant ? { ungeplant: true } : {}),
+                  grund: `PAUSE_ZU_LANG: Pause ${wirksamePauseSt} min bei ${Math.round(dauerMin)} min Anwesenheit — Zeiten und Pause bitte über die Korrektur eintragen` }
+                : ueberLuecke
+                ? { start: neu.start, ende: zeit, bestaetigt: false,
+                  grund: `${GETEILT_PRUEFEN}: ein Stempelpaar über die Unterbrechung des geteilten Dienstes — Abschnitte oder durchgehende Arbeit bitte über die Korrektur klären` }
+                : ungeplant
+                ? { start: neu.start, ende: zeit, bestaetigt: false, ungeplant: true,
+                  grund: `UNGEPLANT: ${Math.round(dauerMin / 6) / 10} Stunden ohne geplanten Dienst${langerDienst ? " (länger als 12 Stunden)" : ""} — Leitung bestätigt` }
+                : langerDienst
+                ? { start: neu.start, ende: zeit, bestaetigt: false,
+                  grund: `LANGER_DIENST: ${Math.round(dauerMin / 6) / 10} Stunden — bitte prüfen` }
+                : offlinePruefen
+                  ? { start: neu.start, ende: zeit, bestaetigt: false,
+                    grund: "OFFLINE_PRUEFEN: offline gestempelt (spät eingegangen, Uhr des Geräts abweichend oder älter als 48 Stunden) — bitte prüfen" }
+                  : { start: neu.start, ende: zeit, bestaetigt: true, grund: "" }) } };
+          }
+          /* Unter der gehaltenen Sperre kommt bestandSchreiben bzw. teileSchreiben ohne Warten
+             durch (Wiedereintritt, lib/raumsperre.mjs). */
+          const ergSt = await stempelSchreiben(neuerMandant);
+          if (ergSt.ok) {
+            return { ergSt, urteil, neu, zeit, erfassung: mitErfassung && !korrigiert ? neuerMandant.erfassung[k] : null, hinweise };
+          }
+          /* Jeder gescheiterte Versuch steht im Protokoll — „wiederholt",
+             solange noch einer folgt; erst der letzte ist ein Konflikt. Ein Rückfall auf den vollen Weg ist kein Versuch. */
           if (versuch < STEMPEL_WIEDERHOLUNGEN && !rueckfall)
             await protokoll("schreiben", kSt, "wiederholt",
               `stempeln ${art} · Versuch ${versuch + 1} von ${STEMPEL_WIEDERHOLUNGEN + 1}`, { ...wer, tag: datum });
           return NOCHMAL;
-        }
-        if ((art === "start" && (alt.start || alt.ende)) || (art === "ende" && alt.ende)) {
-          await protokoll("schreiben", kSt, "abgewiesen", `stempeln ${art}: schon gestempelt`, { ...wer, tag: datum });
-          return antwort({ fehler: art === "start" && alt.start ? "Für diesen Tag ist schon eingestempelt."
-            : art === "start" ? "Für diesen Tag ist schon ausgestempelt — den Beginn trägt die Leitung nach."
-            : "Für diesen Tag ist schon ausgestempelt.",
-          code: art === "start" && alt.start ? "STEMPEL_SCHON_EINGESTEMPELT" : "STEMPEL_SCHON_AUSGESTEMPELT" }, 409);
-        }
-        /* Kennzeichen statt Ablehnung (E5, E10): Einstempeln ohne geplanten
-           Dienst ist erlaubt (UNGEPLANTER_DIENST); ein Ende ohne Start wird
-           gespeichert (START_FEHLT) — ohne erfundene Startzeit und ohne
-           Ist-Dauer: Dann entsteht keine bestätigte Erfassung, die Zeit wird
-           über „Zeiten bestätigen" bzw. die Leitung vervollständigt. */
-        const markierungen = [...(Array.isArray(alt.markierungen) ? alt.markierungen : [])];
-        const markieren = (x) => { if (!markierungen.includes(x)) markierungen.push(x); };
-        if (art === "start" && !geplanterDienst(m, person, String(datum))) markieren("UNGEPLANTER_DIENST");
-        for (const x of ziel.markierungen) markieren(x);
-        for (const x of stEreignis.markierungen) markieren(x);
-        for (const x of urteil.markierungen || []) markieren(x);          // Geo-Modus „pflicht" (WP-20)
-        const startFehlt = art === "ende" && !alt.start;
-        if (startFehlt) markieren("START_FEHLT");
-        /* Vergessenes Ausstempeln (Geo-Spezifikation B6): Liegt der offene
-           Beginn mehr als 20 Stunden zurück, gehört dieses Ende nicht
-           automatisch zu ihm. Beginn und Ende bleiben gespeichert, aber es
-           entsteht keine bestätigte Erfassung — sonst würde aus 06:00 Uhr und
-           06:01 Uhr am Folgetag eine 24-Stunden-Schicht. Vervollständigt wird
-           wie bei START_FEHLT über „Zeiten bestätigen" bzw. die Leitung. */
-        const startVeraltet = art === "ende" && !!alt.start
-          && !startZuordenbar(String(datum), alt.start, jetzt, alt.startAm);
-        if (startVeraltet) markieren("START_VERALTET");
-        /* startAm/endeAm: der eindeutige Zeitpunkt (UTC) neben der Berliner
-           Uhrzeit — in der Rückstellnacht ist „02:30" sonst zweideutig. */
-        const neu = art === "start"
-          ? { start: zeit, startAm: jetzt.toISOString(), ortStart: urteil.text, innerhalbStart: urteil.innerhalb,
-              geprueftStart: urteil.geprueft, geoStart: urteil.geo }
-          : { ...alt, ende: zeit, endeAm: jetzt.toISOString(), ortEnde: urteil.text, innerhalbEnde: urteil.innerhalb,
-              geprueftEnde: urteil.geprueft, geoEnde: urteil.geo };
-        /* Das Ende eines Vorgangs vom Vortag trägt sein Kalenderdatum (B6);
-           fehlt das Feld, ist es der Tag des Vorgangs. */
-        if (art === "ende" && heute !== String(datum)) neu.endeDatum = heute;
-        /* WP-07: Kennung und Offline-Angaben gehören zum Original — mit ihm in
-           einem Schreibvorgang gespeichert, danach unveränderlich (WP-06). */
-        const phase = art === "start" ? "Start" : "Ende";
-        if (stEreignis.id) neu[`ereignis${phase}`] = stEreignis.id;
-        if (stEreignis.info) neu[`offline${phase}`] = stEreignis.info;
-        /* ZEIT-B Stufe 1 (Schritt 4, zeitmodell.mjs zeitmodellFelder): Zeitmodell 2 nur für diesen neuen Stempel — Beginn bei
-           Schalter AN (genau "2"), ein Ende folgt dem Modell seines Beginns (R-S2), nie nachgetragen an Bestehendes (R-S1).
-           Alle heutigen Felder bleiben bitgleich; die Kalendertage kommen aus genau dem Zeitpunkt, der startAm/endeAm bekommt. */
-        /* ZEIT-D (zeitplausibilitaet.mjs): nur mit CENTRIC_ZEIT_PLAUSIBILITAET, nur wenn dieser Stempel Zeitmodell 2 bekommt
-           (plaus gehört zum Original zeitStart/zeitEnde). Nie eine Absage: ein neuer Grund markiert nur GERAETEZEIT_PRUEFEN. */
-        let plausErg = null;
-        if (zeitPlausibilitaetAn()) {
-          plausErg = plausibilitaetFuerStempel({ eingang, ereignis: stEreignis, rumpf, offlineSofortAus: offlineVertrauen(m),
-            vorherigerStempelAm: vorherigerStempelAm(m.einstempeln, person.id, String(datum), art, alt) });
-        }
-        const zmF = zeitmodellFelder({ m, alt, art, schalter: zeitmodellZwei(), jetzt, eingang, ereignis: stEreignis,
-          begrenzt: jetzt.getTime() !== jetzt0.getTime(), plaus: plausErg,
-          geraet: zeitPlausibilitaetAn() ? geraeteZeiten(rumpf) : null });
-        if (!zmF.ok) {
-          await protokoll("schreiben", kSt, "abgewiesen", `stempeln ${art}: ${zmF.code}`, { ...wer, tag: datum });
-          return antwort({ fehler: zmF.grund, code: zmF.code, datum: String(datum) }, 409);
-        }
-        Object.assign(neu, zmF.felder);
-        if (plausErg && (zmF.felder.zeitStart || zmF.felder.zeitEnde) && brauchtMarke(plausErg)) markieren(PLAUS_MARKE);
-
-        /* Ein langer Dienst (über geplanter Dauer + 2 h, ohne Plan 12 h;
-           zeiterfassung.mjs, langerDienstGrenze) ergibt keine automatisch
-           bestätigte Ist-Zeit, sondern eine zur Prüfung durch die Leitung. */
-        const mitErfassung = art === "ende" && !startFehlt && !startVeraltet;
-        const dauerMin = mitErfassung ? offenSeitMinuten(String(datum), alt.start, jetzt, alt.startAm) : null;
-        const langerDienst = dauerMin !== null && dauerMin > langerDienstGrenze(m, person, String(datum));
-        if (langerDienst) markieren("LANGER_DIENST");
-        /* Nachprüfung B1: Beginn und Ende in derselben Minute (oder ein auf den
-           Beginn geklemmtes Ende) ergeben Dauer 0. Als Uhrzeiten gespeichert
-           hieße das 06:00–06:00, und die Stundenrechnung (regelwerk dauerAm)
-           liest Ende ≤ Beginn als „über Mitternacht" — 24 Stunden. Gemessen
-           wird am eindeutigen Zeitpunkt (startAm), ein echter 24-h-Dienst hat
-           1440 Minuten, nie 0. Eine solche Ist-Zeit ist nie automatisch
-           bestätigt (DAUER_NULL), die Leitung trägt sie über die Korrektur ein. */
-        const dauerNull = dauerMin !== null && dauerMin <= 0;
-        if (dauerNull) markieren("DAUER_NULL");
-        /* WP-14b (M2): In der Herbstnacht ist „02:30" zweimal. Weicht die Uhrzeit-Dauer (mit Zeitumstellung,
-           bruttoAm) von der gemessenen um mehr als eine halbe Stunde ab, ist die Ist-Zeit nicht automatisch
-           bestätigt — sonst würden aus 50 Minuten 23:50 Stunden. Die Leitung trägt eindeutige Zeiten ein. */
-        const uhrAbweichend = !dauerNull && dauerMin !== null && uhrDauerAbweichend(String(datum), alt.start, zeit, dauerMin);
-        if (uhrAbweichend) markieren("ZEITUMSTELLUNG");
-        /* Pause (WP-16): beim Ausstempeln die genommene Pause in Minuten. Sie gehört zum
-           Original (über das Speichern unveränderlich, WP-06) und steht an der Ist-Zeit. Eine
-           ungültige Angabe (keine ganze Zahl 0–180, nicht kürzer als die Anwesenheit) kostet
-           nie den Stempel: gespeichert ohne Pause, gekennzeichnet. Die Mindestpause (§ 4
-           ArbZG, für Jugendliche § 11 JArbSchG; zeitregeln.mjs) ist ein Hinweis, keine Sperre —
-           eine angegebene, zu kurze Pause trägt PAUSE_ZU_KURZ. Ohne Angabe gilt wie bisher die
-           Pause der Dienstart. */
-        let pauseMin;
-        if (art === "ende" && rumpf.pause !== undefined && rumpf.pause !== null && rumpf.pause !== "") {
-          const p = pauseAngabe(rumpf.pause);
-          if (p === null || (p !== undefined && dauerMin !== null && dauerMin > 0 && p >= dauerMin)) markieren("PAUSE_UNGUELTIG");
-          else pauseMin = p;
-        }
-        if (pauseMin !== undefined) neu.pause = pauseMin;
-        const planDa = (m.dienstarten || []).find((d) => d && String(d.id) === String(geplanterDienst(m, person, String(datum))));
-        /* WP-14c (F2): Die wirksame Pause (angegeben, sonst die der Dienstart) erreicht die Anwesenheit — 06:00–06:40
-           mit 60 min Pause zählte 0 h und galt als bestätigt. Jetzt ein Prüffall (nie automatisch bestätigt); die
-           Leitung trägt die Zeiten samt Pause über die Korrektur ein. */
-        const wirksamePauseSt = pauseMin !== undefined ? pauseMin : (planDa && Number(planDa.pause)) || 0;
-        const pauseZuLangSt = mitErfassung && !dauerNull && !uhrAbweichend && !!alt.start && wirksamePauseSt > 0
-          && pauseZuLang(alt.start, zeit, wirksamePauseSt, String(datum));
-        if (pauseZuLangSt) markieren("PAUSE_ZU_LANG");
-        /* Betreiberentscheidung 04.12.2026 11:00 Nr. 3: ein Paar über die Unterbrechung des geplanten geteilten Dienstes
-           (Modul wirkt) ist ein Prüffall. Stempel unverändert, keine Kürzung, keine erfundene Pause — Klärung über die Korrektur. */
-        const ueberLuecke = mitErfassung && !!paarUeberLuecke(m, person, String(datum), alt.start, zeit, neu.endeDatum);
-        /* Keine Hinweise aus Uhrzeiten, die die Dauer nicht wiedergeben (Dauer 0, Herbstnacht — WP-14b M2). */
-        const hinweise = mitErfassung && !dauerNull && !uhrAbweichend && !pauseZuLangSt && alt.start
-          ? regelHinweise(m, person.id, String(datum), { start: alt.start, ende: zeit,
-            pause: pauseMin !== undefined ? pauseMin : (planDa && Number(planDa.pause)) || 0 }) : [];
-        if (pauseMin !== undefined && hinweise.some((x) => x.code === "PAUSE")) markieren("PAUSE_ZU_KURZ");
-        /* Ungeplanter Dienst (WP-13): Ohne geplanten Dienst an diesem Tag gibt
-           es keine Planzeit, auf die die Ist-Zeit zurückfallen könnte. Aus
-           Beginn und Ende entsteht deshalb eine Erfassung zur Prüfung
-           (`ungeplant`, bestaetigt: false): Sie zählt in Konto und Lohnausgabe
-           erst, wenn die Leitung sie über die Stempelkorrektur bestätigt hat
-           — dann mit der gestempelten Dauer. Der Stempel selbst bleibt das
-           unveränderte Original (WP-06). */
-        const ungeplant = mitErfassung && !geplanterDienst(m, person, String(datum));
-        if (ungeplant) markieren("UNGEPLANTER_DIENST");
-        /* Offline mit abweichender Geräteuhr oder über 48 Stunden alt (Beginn
-           oder Ende): Die Ist-Zeit ist nicht automatisch bestätigt. */
-        const offlinePruefen = OFFLINE_PRUEF_MARKIERUNGEN.some((x) => markierungen.includes(x))
-          /* Auflage A1: Beginn oder Ende 15 min oder mehr nach der Erfassung
-             eingegangen — ohne Betriebsschalter zur Prüfung. */
-          || (!offlineVertrauen(m) && (offlineVerspaetet(alt.offlineStart) || offlineVerspaetet(stEreignis.info)));
-        if (markierungen.length) neu.markierungen = markierungen;
-
-        let neuerMandant = { ...m, einstempeln: { ...(m.einstempeln || {}), [k]: neu } };
-        /* B6.3: Ein Ende zu einem über 20 Stunden alten Beginn von gestern
-           wird nicht angehängt (stempelZiel: eigenes START_FEHLT auf heute).
-           Der alte Vorgang bekommt KONFLIKT und bleibt für die Korrektur
-           durch die Leitung offen. */
-        /* Liegt der alte Vorgang in einem abgeschlossenen Monat (WP-16), bleibt er unberührt —
-           auch kein Kennzeichen; die Leitung klärt ihn nach dem Wiederöffnen. */
-        if (ziel.konfliktAm && !monatAbgeschlossen(m, ziel.konfliktAm)) {
-          const kAlt = `${person.id}|${ziel.konfliktAm}`;
-          const vorgang = neuerMandant.einstempeln[kAlt];
-          if (vorgang) {
-            const mk = Array.isArray(vorgang.markierungen) ? vorgang.markierungen : [];
-            neuerMandant = { ...neuerMandant, einstempeln: { ...neuerMandant.einstempeln,
-              [kAlt]: { ...vorgang, markierungen: mk.includes("KONFLIKT") ? mk : [...mk, "KONFLIKT"],
-                konfliktGrund: "vorgang_veraltet" } } };
-          }
-        }
-        /* Gibt es zu diesem Stempel schon eine Korrektur (WP-06), gilt deren
-           Ist-Zeit — das nachgereichte Ende ändert sie nicht still. */
-        const korrigiert = Array.isArray(alt.korrekturen) && alt.korrekturen.length > 0;
-        if (mitErfassung && !korrigiert) {
-          const mitPause = (e) => (pauseMin !== undefined ? { ...e, pause: pauseMin } : e);
-          neuerMandant = { ...neuerMandant, erfassung: { ...(neuerMandant.erfassung || {}),
-            /* Dauer 0 vor ungeplant: Bestätigt würde 06:00–06:00 als 24 Stunden zählen. */
-            /* WP-14b (M3): ohne Plan auch mit der Marke ungeplant — nach der Korrektur zählt der Tag. */
-            [k]: mitPause(dauerNull
-              ? { start: neu.start, ende: zeit, bestaetigt: false, ...(ungeplant ? { ungeplant: true } : {}),
-                grund: "DAUER_NULL: Beginn und Ende in derselben Minute — Zeiten bitte über die Korrektur eintragen" }
-              : uhrAbweichend
-              ? { start: neu.start, ende: zeit, bestaetigt: false, ...(ungeplant ? { ungeplant: true } : {}),
-                grund: `ZEITUMSTELLUNG: ${Math.round(dauerMin / 6) / 10} Stunden gemessen, die Uhrzeiten ergeben eine andere Dauer — Zeiten bitte über die Korrektur eintragen` }
-              : pauseZuLangSt
-              ? { start: neu.start, ende: zeit, bestaetigt: false, ...(ungeplant ? { ungeplant: true } : {}),
-                grund: `PAUSE_ZU_LANG: Pause ${wirksamePauseSt} min bei ${Math.round(dauerMin)} min Anwesenheit — Zeiten und Pause bitte über die Korrektur eintragen` }
-              : ueberLuecke
-              ? { start: neu.start, ende: zeit, bestaetigt: false,
-                grund: `${GETEILT_PRUEFEN}: ein Stempelpaar über die Unterbrechung des geteilten Dienstes — Abschnitte oder durchgehende Arbeit bitte über die Korrektur klären` }
-              : ungeplant
-              ? { start: neu.start, ende: zeit, bestaetigt: false, ungeplant: true,
-                grund: `UNGEPLANT: ${Math.round(dauerMin / 6) / 10} Stunden ohne geplanten Dienst${langerDienst ? " (länger als 12 Stunden)" : ""} — Leitung bestätigt` }
-              : langerDienst
-              ? { start: neu.start, ende: zeit, bestaetigt: false,
-                grund: `LANGER_DIENST: ${Math.round(dauerMin / 6) / 10} Stunden — bitte prüfen` }
-              : offlinePruefen
-                ? { start: neu.start, ende: zeit, bestaetigt: false,
-                  grund: "OFFLINE_PRUEFEN: offline gestempelt (spät eingegangen, Uhr des Geräts abweichend oder älter als 48 Stunden) — bitte prüfen" }
-                : { start: neu.start, ende: zeit, bestaetigt: true, grund: "" }) } };
-        }
-        /* Unter der gehaltenen Sperre kommt bestandSchreiben bzw. teileSchreiben ohne Warten
-           durch (Wiedereintritt, lib/raumsperre.mjs). */
-        const ergSt = await stempelSchreiben(neuerMandant);
-        if (ergSt.ok) {
-          return { ergSt, urteil, neu, zeit, erfassung: mitErfassung && !korrigiert ? neuerMandant.erfassung[k] : null, hinweise };
-        }
-        /* Jeder gescheiterte Versuch steht im Protokoll — „wiederholt",
-           solange noch einer folgt; erst der letzte ist ein Konflikt. Ein Rückfall auf den vollen Weg ist kein Versuch. */
-        if (versuch < STEMPEL_WIEDERHOLUNGEN && !rueckfall)
-          await protokoll("schreiben", kSt, "wiederholt",
-            `stempeln ${art} · Versuch ${versuch + 1} von ${STEMPEL_WIEDERHOLUNGEN + 1}`, { ...wer, tag: datum });
-        return NOCHMAL;
       };
 
       /* Der eigene Weg: lesen, stempeln, schreiben — unter der Raumsperre, mit Wiederholungen. */
