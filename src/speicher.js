@@ -193,7 +193,21 @@ async function ruf(pfad, opt = {}) {
      der aktuelle — und das wäre schlimmer als gar keiner. */
   const ausSpeicher = a.headers.get("x-centric-offline") === "ja";
   return { status: a.status, daten: d, ausSpeicher,
-    geholt: a.headers.get("x-centric-geholt") || null };
+    geholt: a.headers.get("x-centric-geholt") || null, retryAfter: a.headers.get("retry-after") };
+}
+
+/* Lesezugriffe begrenzt (Server: 503 LESEN_BELEGT mit Retry-After): Das Lesen des Bestands wird höchstens
+   LESEN_WIEDERHOLUNGEN-mal nach der verlangten Wartezeit (höchstens 15 s, 0–20 % Streuung) wiederholt; danach gilt der
+   bisherige Fehlerweg (Ladefehler mit „Neu laden“). Keine Abmeldung, nichts wird verworfen. */
+export const LESEN_WIEDERHOLUNGEN = 3;
+export async function lesenMitWiederholung(holen, { warten = (ms) => new Promise((r) => setTimeout(r, ms)), zufall = Math.random } = {}) {
+  for (let n = 0; ; n++) {
+    const r = await holen();
+    if (n >= LESEN_WIEDERHOLUNGEN || !r || r.status !== 503 || !r.daten || r.daten.code !== "LESEN_BELEGT") return r;
+    const s = Number(r.retryAfter);
+    const z = Math.min(1, Math.max(0, Number(zufall()) || 0));
+    await warten(Math.round(Math.min(15, Math.max(1, Number.isFinite(s) && s > 0 ? s : 3)) * 1000 * (1 + 0.2 * z)));
+  }
 }
 
 /* ------------------------------ Anmeldung -------------------------------- */
@@ -519,9 +533,9 @@ const fensterMelden = (lage) => { if (fensterBeobachter) { try { fensterBeobacht
 const heuteLokal = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const bestandAbruf = () => (fensterGemerkt()
   /* Auch bei einem Fehler (Netz, Abmeldung) endet die Anzeige des Nachladens. */
-  ? vollUeberFenster({ holen: (q) => ruf(q ? `bestand?${q}` : "bestand"), heute: heuteLokal(), melden: fensterMelden })
+  ? vollUeberFenster({ holen: (q) => lesenMitWiederholung(() => ruf(q ? `bestand?${q}` : "bestand")), heute: heuteLokal(), melden: fensterMelden })
     .finally(() => fensterMelden(null))
-  : ruf("bestand"));
+  : lesenMitWiederholung(() => ruf("bestand")));
 
 /* WP-48.8 (7.14, Review 13.12. C): Der Dienstarbeiter legt Fensterabrufe nie ab; ohne Auffrischen zeigte „offline“ den Stand
    des ersten Öffnens. Die zusammengesetzte Sicht ersetzt deshalb den abgelegten Offline-Stand — nur, wenn schon einer für

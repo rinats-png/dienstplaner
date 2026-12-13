@@ -43,6 +43,7 @@ import { ereignis } from "./gesund-zaehler.mjs";
 import { protokoll } from "./schutz.mjs";
 import { verknuepfungenMerken } from "./personenverknuepfung.mjs";
 import { unterRaumsperre, sperreGehalten, sperrKontext, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT } from "./raumsperre.mjs";
+import { LESEN_BELEGT } from "./lesegrenze.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import { schreibKontext } from "./schreibkontext.mjs";
 import { wirkungsbeginnFestschreiben } from "./schichtmodell-sperre.mjs";
@@ -556,7 +557,7 @@ async function mitLesecache(store, raum, einmal) {
  * eine 503, und nichts wird auf Grund einer Lücke entschieden.
  */
 export function voruebergehend(e) {
-  return !!e && [BESTAND_UNLESBAR, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT].includes(/** @type {any} */ (e).code);
+  return !!e && [BESTAND_UNLESBAR, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, LESEN_BELEGT].includes(/** @type {any} */ (e).code);
 }
 
 async function zusammenbauen({ kern, alt, scherben, etags }, raum, streng, segmente = false) {
