@@ -26,6 +26,7 @@ import { ABGELEITETE_PERSONENFELDER } from "./planungsregeln.mjs";
 import { arbeitszeitverteilungWertFehler, AZV_UNGUELTIG_CODE } from "./arbeitszeitverteilung.mjs";
 import { vorlaeufigAufgaben } from "./plan-vorlaeufig.mjs";
 import { urlaubshinweiseSchuetzen, resturlaubEinstellungZusammen } from "./resturlaub-hinweise.mjs";
+import { urlaubskontenAusGespeichert } from "./urlaubskonto.mjs";
 import { betriebstag as betriebstagHeute } from "./betriebszeit.mjs";
 import { mitteilungenVorfiltern, mitteilungenErzeugen, NOTRUF_ARTEN as NOTRUF_NAMEN, TITEL_MAX,
   TEXT_MAX as MITTEILUNG_TEXT_MAX } from "./mitteilungen.mjs";
@@ -2522,6 +2523,8 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
     geschickt = vorgefiltert.mandant;
     /* E-14: Resturlaub-Hinweise — bei „aus“ keine, kein Mehrfachversand (resturlaub-hinweise.mjs). */
     geschickt = urlaubshinweiseSchuetzen(ort.betrieb, geschickt, betriebstagHeute(), { voll: umfang === SCHREIBEN_VOLL }); /* Review W13 M-1, L-1, L-2 */
+    /* Urlaubskonten und Urlaubsfristen: nur über POST /api/urlaubskonto — hier immer aus dem gespeicherten Stand. */
+    geschickt = urlaubskontenAusGespeichert(ort.betrieb, geschickt);
 
     /* Planung und Leitung: verborgene Felder aus dem gespeicherten Stand. */
     if (umfang === SCHREIBEN_VOLL) {
