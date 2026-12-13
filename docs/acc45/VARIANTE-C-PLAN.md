@@ -177,6 +177,20 @@ und die unabhängigen Reviews (Datenintegrität, Mandantentrennung); Sonnet für
 | **C7** | Messung M2, unabhängiges Opus-Review, Volllauf durch den Koordinator, Lastabnahme und Vorlage zur Aktivierung | Nachweis | Messplan, Abnahme 4.4 | 0,5–1 + Betreiber |
 | | **Summe** | | | **7,5–9,5** |
 
+**Stand 13.12.2026 (Zweig `lokal/variantec-1213`):** C1 als reine Auswahl gebaut (`server/lib/teilweg-auswahl.mjs`,
+`pruefungen/varc-c1-auswahl.test.js`), noch ohne Aufrufer in `daten.mjs`: Die Verdrahtung kommt zusammen mit C2, weil die
+Prüfungen auf einer kleineren Lesemenge erst dort gleichwertig gemacht werden. Teil 4 des Ausgangsstands bleibt deshalb
+unverändert. Liste wirkungsloser Kernfelder leer (jede Kernänderung = Horizont), Grenzmonate immer in der Auswahl.
+
+C5 (Schreiber-Parität) ebenda: Zeile-für-Zeile-Abgleich ergab neben den vier Punkten aus 1.3 Nr. 1 einen fünften, seit
+dem Plan neuen: Personenverknüpfungen (`verknuepfungenMerken`, Variante A vom 12.12.) fehlten im Segmentschreiber; jetzt im
+Pin. `teileSchreiben` hat die Option `paritaet` (nur für C; Stempeln, Abschluss und Wirkungsbeginn ohne Option unverändert):
+Art.-16-Nachträge, F36 samt Protokollzeile, leer gewordene Scherbe der Auswahl, Löschbuch und Verknüpfungen über dieselbe
+Hilfe wie `bestandSchreiben` (`nebenspurenNachSchreiben`). Mitwirkende einer Korrektur bleiben Rückfall (C1). Fail-closed
+`unbestimmt` bei einem Nachtrag auf einem Monatsfeld. Gleichwertigkeit gegen `bestandSchreiben` in
+`pruefungen/varc-c5-paritaet.test.js` (Bestand und Abdrücke gleich). Offen in C5: Aufruf vom Teilweg aus und 503 bei
+`konflikt`/`unbestimmt`/`epoche` (mit C2).
+
 C1–C6 bleiben hinter dem Schalter (Vorgabe aus). Ausgeliefert wird C wie jede Änderung nur mit Freigabe des Images;
 eingeschaltet wird erst nach Lastabnahme und gesonderter Freigabe (Betreiber 06.12., Freigaben).
 

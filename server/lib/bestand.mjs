@@ -667,33 +667,43 @@ export function bestandSchreiben(store, raum, neuerBestandRoh, opt = {}) {
   return unterRaumsperre(raum, async () => {
     /** @type {{alt: any, planVerworfen?: number}} */ const merk = { alt: null };
     const r = await bestandSchreibenGesperrt(store, raum, neuerBestandRoh, opt, merk);
-    /* F36 (W188): wie viele Plandaten jenseits der Frist nicht übernommen wurden (plandaten-frist.mjs). */
-    if (r && r.ok && merk.planVerworfen) {
-      r.planVerworfen = merk.planVerworfen;
-      /* X2 (Opus-Prüfung W188): die Protokollzeile für JEDEN Weg, hier zentral — nur Anzahl und Weg, keine Person|Tag-Schlüssel.
-         Der Voll-PUT/Teilweg gibt Kennung und Sitzung mit (opt.planProtokoll), sonst Systemzeile mit dem Weg (`durch`). */
-      const pp = opt.planProtokoll && typeof opt.planProtokoll === "object" ? opt.planProtokoll : null;
-      await protokoll("schreiben", pp ? pp.kennung : "system", "plan-verworfen",
-        `${pp ? "" : `${raum}: `}${merk.planVerworfen} Plandaten jenseits der Aufbewahrungsfrist nicht übernommen`,
-        pp ? pp.wer : { weg: String(opt.durch || "unbekannt").slice(0, 60) });
-    }
-    /* S-4 (loeschbuch.mjs): Was dieser Schreibvorgang dokumentiert löscht (Person neu anonym, Löschlauf), steht danach
-       im Löschbuch — für JEDEN Schreibweg, NACH der Ablage (wirkt sofort; ein gescheitertes Buch wird nachgetragen). */
-    if (r && r.ok && merk.alt && erfassungAn()) {
-      /* F23 (d), Korrektur X: Sperrmenge (`ohne`) nur vom Serverweg (opt.sperrVermerk: Löschlauf der Leitung,
-         Datenschutzlauf) und nur mit CENTRIC_LOESCHWEG_KONTROLLIERT — sonst jeder Eintrag in der bisherigen Form. */
-      const liste = loeschungenAusSchreiben(merk.alt, neuerBestandRoh, { ohne: opt.sperrVermerk === true && loeschwegKontrolliertAn() })
-        .map((e) => ({ ...e, raum }));
-      if (liste.length) await loeschungenVermerken(store, liste);
-    }
-    /* Variante A (Entscheidung 12.12.2026 19:00 Nr. 6): Verknüpfungen gleicher Personalnummer aus dem gespeicherten UND dem
-       neuen Stand festhalten (personenverknuepfung.mjs) — für JEDEN Schreibweg; eine entfernte Nummer löst sie nicht. */
-    if (r && r.ok) {
-      try { await verknuepfungenMerken(store, raum, merk.alt, neuerBestandRoh); }
-      catch { await protokoll("schreiben", "system", "fehler", `${raum}: Personenverknüpfung nicht festgehalten`, { weg: "bestand" }); }
-    }
+    await nebenspurenNachSchreiben(store, raum, r, merk, neuerBestandRoh, opt);
     return r;
   });
+}
+
+/**
+ * Nebenspuren nach einem gelungenen Schreibvorgang — für bestandSchreiben und den Segmentschreiber mit Parität
+ * (Variante C, C5): Protokollzeile F36, Löschbuch, Personenverknüpfungen. Nur unter der Raumsperre aufrufen.
+ * @param {any} r Ergebnis des Schreibers @param {{alt: any, planVerworfen?: number}} merk
+ * @param {any} neuerBestandRoh der übergebene Stand (Löschbuch und Verknüpfungen lesen nur Kernfelder)
+ */
+async function nebenspurenNachSchreiben(store, raum, r, merk, neuerBestandRoh, opt) {
+  /* F36 (W188): wie viele Plandaten jenseits der Frist nicht übernommen wurden (plandaten-frist.mjs). */
+  if (r && r.ok && merk.planVerworfen) {
+    r.planVerworfen = merk.planVerworfen;
+    /* X2 (Opus-Prüfung W188): die Protokollzeile für JEDEN Weg, hier zentral — nur Anzahl und Weg, keine Person|Tag-Schlüssel.
+       Der Voll-PUT/Teilweg gibt Kennung und Sitzung mit (opt.planProtokoll), sonst Systemzeile mit dem Weg (`durch`). */
+    const pp = opt.planProtokoll && typeof opt.planProtokoll === "object" ? opt.planProtokoll : null;
+    await protokoll("schreiben", pp ? pp.kennung : "system", "plan-verworfen",
+      `${pp ? "" : `${raum}: `}${merk.planVerworfen} Plandaten jenseits der Aufbewahrungsfrist nicht übernommen`,
+      pp ? pp.wer : { weg: String(opt.durch || "unbekannt").slice(0, 60) });
+  }
+  /* S-4 (loeschbuch.mjs): Was dieser Schreibvorgang dokumentiert löscht (Person neu anonym, Löschlauf), steht danach
+     im Löschbuch — für JEDEN Schreibweg, NACH der Ablage (wirkt sofort; ein gescheitertes Buch wird nachgetragen). */
+  if (r && r.ok && merk.alt && erfassungAn()) {
+    /* F23 (d), Korrektur X: Sperrmenge (`ohne`) nur vom Serverweg (opt.sperrVermerk: Löschlauf der Leitung,
+       Datenschutzlauf) und nur mit CENTRIC_LOESCHWEG_KONTROLLIERT — sonst jeder Eintrag in der bisherigen Form. */
+    const liste = loeschungenAusSchreiben(merk.alt, neuerBestandRoh, { ohne: opt.sperrVermerk === true && loeschwegKontrolliertAn() })
+      .map((e) => ({ ...e, raum }));
+    if (liste.length) await loeschungenVermerken(store, liste);
+  }
+  /* Variante A (Entscheidung 12.12.2026 19:00 Nr. 6): Verknüpfungen gleicher Personalnummer aus dem gespeicherten UND dem
+     neuen Stand festhalten (personenverknuepfung.mjs) — für JEDEN Schreibweg; eine entfernte Nummer löst sie nicht. */
+  if (r && r.ok) {
+    try { await verknuepfungenMerken(store, raum, merk.alt, neuerBestandRoh); }
+    catch { await protokoll("schreiben", "system", "fehler", `${raum}: Personenverknüpfung nicht festgehalten`, { weg: "bestand" }); }
+  }
 }
 
 /** Der eigentliche Schreibvorgang — nur unter der Sperre des Raums aufrufen. */
@@ -1165,8 +1175,9 @@ function teileGeprueft(teile, kernAlt) {
  * @param {{ kern?: object, scherben?: Array<{mandantId: string, monat: string, felder: object}> }} teile
  *   kern: der ganze Kern in zerlegter Form (ohne Monatsdaten); fehlt er, bleibt der gespeicherte.
  *   scherben: je Monat der ganze neue Inhalt der Scherbe; alle Felder leer = Scherbe entfernen.
- * @param {{ erwarteterStand: string|number, erwarteteEpoche: string, durch?: string }} opt
+ * @param {{ erwarteterStand: string|number, erwarteteEpoche: string, durch?: string, paritaet?: boolean, planProtokoll?: object }} opt
  *   erwarteterStand und erwarteteEpoche sind Pflicht (ohne sie: Fehler, nichts geschrieben).
+ *   paritaet (Variante C, C5): Plan-Invarianten und Nebenspuren wie bestandSchreiben; Ergebnis dann auch mit planVerworfen.
  * @returns {Promise<object>} { ok: true, stand, geschrieben, epoche } oder
  *   { ok: false, grund: "konflikt" | "epoche" | "unbestimmt", stand?, epoche? }
  */
@@ -1177,7 +1188,41 @@ export function teileSchreiben(store, raum, teile, opt = /** @type {any} */ ({})
   /* Die Epoche ist Pflicht (Design 2.3): Wer sie nicht kennt, hat nicht neu geladen. */
   if (!epocheGueltig(erwarteteEpoche))
     return Promise.reject(new Error("teileSchreiben: erwarteteEpoche fehlt"));
-  return unterRaumsperre(raum, () => teileSchreibenGesperrt(store, raum, teile, opt));
+  if (opt.paritaet !== true) return unterRaumsperre(raum, () => teileSchreibenGesperrt(store, raum, teile, opt));
+  /* Variante C (C5): mit `paritaet` stellt der Segmentschreiber die Plan-Invarianten von bestandSchreiben her
+     (Art.-16-Nachträge, F36 samt Protokollzeile, Löschbuch, Personenverknüpfungen); siehe paritaetHerstellen.
+     Ohne die Option (Stempeln, Abschluss, Wirkungsbeginn) unverändert. */
+  return unterRaumsperre(raum, async () => {
+    /** @type {{alt: any, planVerworfen?: number}} */ const merk = { alt: null };
+    const r = await teileSchreibenGesperrt(store, raum, teile, opt, merk);
+    await nebenspurenNachSchreiben(store, raum, r, merk, { mandanten: (istObjekt(teile.kern) ? teile.kern : merk.alt || {}).mandanten }, opt);
+    return r;
+  });
+}
+
+/**
+ * Variante C (C5): die Plan-Invarianten von bestandSchreiben auf Kern und übergebenen Scherben — in derselben Reihenfolge
+ * wie dort (Nachträge, dann F36; Wirkungsbeginn und Betriebsfolge folgen im Segmentschreiber). Gerechnet auf dem aus Kern
+ * und Scherben zusammengesetzten Stand; zurück kommen der Kern und je übergebener Scherbe ihr neuer Inhalt (leer
+ * gewordene als leere Scherbe, die der Segmentschreiber entfernt). null = nicht gleichwertig herstellbar (fail-closed,
+ * der Aufrufer schreibt nicht): ein Nachtrag auf einem Monatsfeld (er läse Monate außerhalb der Auswahl) oder eine
+ * Scherbe, die erst durch die Rechnung entstünde.
+ * @param {(schluessel: string) => Promise<any>} scherbeLesen
+ * @param {any} kernAlt gespeicherter Kern @param {any} kern neuer Kern oder null @param {Map<string, any>} scherben
+ */
+async function paritaetHerstellen(scherbeLesen, raum, kernAlt, kern, scherben) {
+  let b = await inHaeppchen(zusammensetzenSchritte(kern || kernAlt, [...scherben.values()]));
+  if (b.mandanten.some((x) => istObjekt(x) && Array.isArray(x.modulBerichtigungen)
+    && x.modulBerichtigungen.some((n) => istObjekt(n) && MONATSFELDER.includes(n.feld)))) return null;
+  if (b.mandanten.some((x) => istObjekt(x) && Array.isArray(x.modulBerichtigungen)))
+    b = { ...b, mandanten: b.mandanten.map(berichtigungenAbgleichen) };
+  const f = await plandatenFristSichern(scherbeLesen, raum, kernAlt, b);
+  const z = await zerlegenH(f.bestand);
+  if ([...z.scherben.keys()].some((id) => !scherben.has(id))) return null;
+  const aus = new Map();
+  for (const [id, s] of scherben) aus.set(id, z.scherben.get(id)
+    || { mandantId: s.mandantId, monat: s.monat, felder: Object.fromEntries(MONATSFELDER.map((x) => [x, {}])) });
+  return { kern: z.kern, scherben: aus, verworfen: f.verworfen };
 }
 
 /**
@@ -1199,7 +1244,8 @@ export function wirkungsbeginnBeobachten(store, raum) {
   });
 }
 
-async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erwarteteEpoche, durch = "unbekannt" }) {
+async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erwarteteEpoche, durch = "unbekannt" },
+  merk = /** @type {{alt: any, planVerworfen?: number} | null} */ (null)) {
   const streng = async (was, arbeit) => {
     try { return await arbeit(); } catch (e) { throw unlesbar(raum, was, e); }
   };
@@ -1227,7 +1273,15 @@ async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erw
     return { ok: false, grund: "epoche", epoche, stand: String(stand) };
   if (String(erwarteterStand) !== String(stand)) return { ok: false, grund: "konflikt", stand: String(stand), epoche };
 
-  const { kern, scherben } = teileGeprueft(teile, kernRoh.data);
+  let { kern, scherben } = teileGeprueft(teile, kernRoh.data);
+  if (merk) {
+    /* Variante C (C5): Parität mit bestandSchreiben (paritaetHerstellen). */
+    const p = await paritaetHerstellen((k) => streng("Scherbe", () => store.get(k, { type: "json" })), raum, kernRoh.data, kern, scherben);
+    if (!p) return unbestimmt;
+    ({ kern, scherben } = p);
+    merk.alt = kernRoh.data;
+    merk.planVerworfen = p.verworfen;
+  }
   const neuerStand = stand + 1;
   const zeit = new Date().toISOString();
   /* Wirkungsbeginn je Betrieb (E-9): wie im vollen Weg aus dem gespeicherten Kern übernommen oder festgeschrieben. */
