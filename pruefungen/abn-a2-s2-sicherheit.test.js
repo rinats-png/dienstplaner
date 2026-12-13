@@ -1228,8 +1228,8 @@ describe("ABN-S2-a Stufe 2: bekannte Betreiberherkunft (BETREIBER_HERKUNFT, dunk
   }
   afterEach(() => SCH.leitungHerkunftPruefen(SCH.LEITUNG_HERKUNFT.aktiv));
 
-  it("S2-L1 Auslieferungswert und Grenzen: 14 Tage, 32 Herkünfte und 20 Durchlässe je 300 s JE CODE; ausgeschaltet wird nichts vermerkt und nichts durchgelassen", async () => {
-    expect(SCH.LEITUNG_HERKUNFT).toMatchObject({ aktiv: false, tage: 14, speicher: 32, versuche: { versuche: 20, fenster: 300 } });
+  it("S2-L1 Auslieferungswert (an) und Grenzen: 14 Tage, 32 Herkünfte und 20 Durchlässe je 300 s JE CODE; ausgeschaltet wird nichts vermerkt und nichts durchgelassen", async () => {
+    expect(SCH.LEITUNG_HERKUNFT).toMatchObject({ aktiv: true, tage: 14, speicher: 32, versuche: { versuche: 20, fenster: 300 } });
     SCH.leitungHerkunftPruefen(false);
     await raumAnlegen("abn-s2l-aus");
     const l = await leitungMitFaktor("abn-s2l-aus");

@@ -1931,7 +1931,7 @@ export function betreiberStufe2Durchlassen(kennung, anker) {
 }
 
 /* --------------------------------------------------------------------------
-   ABN-S2-a STUFE 2 — bekannte Leitungsherkunft (Betreiberfreigabe 13.12.)
+   ABN-S2-a STUFE 2 — bekannte Leitungsherkunft (Betreiberfreigabe 13.12., eingeschaltet)
 
    Dieselbe Ausnahme wie oben für Leitungscodes, mit einem Unterschied: Es gibt
    viele Leitungen in vielen Betrieben. Eine gemeinsame Liste oder eine gemeinsame
@@ -1947,7 +1947,7 @@ export function betreiberStufe2Durchlassen(kennung, anker) {
    nur gekürzte Kennungen.
    -------------------------------------------------------------------------- */
 export const LEITUNG_HERKUNFT = Object.freeze({
-  aktiv: false,
+  aktiv: true,
   tage: 14,
   speicher: 32,
   versuche: Object.freeze({ versuche: 20, fenster: 300 }),
