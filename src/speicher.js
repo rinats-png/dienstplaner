@@ -29,6 +29,7 @@ import { lohnSchalterSetzen } from "./lib/lohn-schalter.js";
 import { RUHEZEIT_UNGUELTIG_CODE, REGEL_SPERRE_CODE, eintragFestFehler, MODUL_WIRKT_NICHT_CODE } from "./regelwerk.js";
 import { schichtmodellWirkungSetzen, schichtmodellStichtagSetzen, stichtagGueltig, schichtfolgeServerSetzen, schichtfolgeServerAktiv } from "../server/lib/fachpruefung.mjs";
 import { teilSpeichern, teilEntscheiden, sicherungInhalt, sitzungsAbdruck, ruhig as teilRuhig } from "./app/teilweg-steuerung.js";
+import { vollUeberFenster } from "./app/lesefenster.js";
 import { istNachtragAbsage, nachtragLage, nachtragGruende, NACHTRAG_ZELLEN_MAX } from "./lib/plan-nachtrag.js";
 
 const SCHLUESSEL = "centric:token";
@@ -490,9 +491,33 @@ export function abmelden(still = false) {
 }
 
 /* ------------------------------- Lesen ----------------------------------- */
+/* WP-48.8 Lesefenster (src/app/lesefenster.js): Nur wenn eine frische Antwort des Servers das Fenster angeboten hat
+   (`fensterAngebot`, Schalter CENTRIC_BESTAND_FENSTER), liest lies() über das Fenster und lädt den Rest nach — die
+   Anwendung bekommt immer die volle Sicht. Ohne Angebot (Vorgabe) bleibt die Anfrage GET /api/bestand unverändert.
+   Das Angebot liegt als bloßes Kennzeichen im localStorage (kein Inhalt, keine Person). */
+const FENSTER_MERKER = "centric.lesefenster";
+const fensterGemerkt = () => { try { return localStorage.getItem(FENSTER_MERKER) === "1"; } catch { return false; } };
+function fensterMerken(an) {
+  /* Ohne Angebot und ohne Merker (Vorgabe): kein Zugriff auf den Speicher. */
+  if (an === fensterGemerkt()) return;
+  try { if (an) localStorage.setItem(FENSTER_MERKER, "1"); else localStorage.removeItem(FENSTER_MERKER); } catch { /* egal */ }
+}
+let fensterBeobachter = null;
+/** Fortschritt des Nachladens für den Ladeschirm: { schritt, von, wartet? } oder null (fertig). */
+export function beiLesefenster(fn) { fensterBeobachter = typeof fn === "function" ? fn : null; }
+const fensterMelden = (lage) => { if (fensterBeobachter) { try { fensterBeobachter(lage); } catch { /* Anzeige */ } } };
+const heuteLokal = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const bestandAbruf = () => (fensterGemerkt()
+  /* Auch bei einem Fehler (Netz, Abmeldung) endet die Anzeige des Nachladens. */
+  ? vollUeberFenster({ holen: (q) => ruf(q ? `bestand?${q}` : "bestand"), heute: heuteLokal(), melden: fensterMelden })
+    .finally(() => fensterMelden(null))
+  : ruf("bestand"));
+
 export async function lies() {
   const gelesenFuer = token;
-  const { status, daten, ausSpeicher, geholt } = await ruf("bestand");
+  const { status, daten, ausSpeicher, geholt } = await bestandAbruf();
+  /* Das Angebot gilt nur aus einer frischen, vollständigen Antwort der aktuellen Anmeldung. */
+  if (token === gelesenFuer && status === 200 && daten && !ausSpeicher) fensterMerken(daten.fensterAngebot === true);
   /* Folgepaket #381 (1): Die Antwort gehört zur Anmeldung, mit der gelesen wurde. Gilt inzwischen eine andere, wird
      nichts übernommen (weder ETag noch Zugang noch Bestand) — wie beim PUT. Still wie eine abgewiesene Sitzung
      (App.jsx zeigt für „nicht-angemeldet" keine Fehlerseite); die neue Anmeldung liest selbst. */

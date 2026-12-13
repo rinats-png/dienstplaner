@@ -233,8 +233,9 @@ self.addEventListener("fetch", (e) => {
       const sitzung = await sitzungsmarke(req);
       try {
         const netz = await fetch(req);
-        /* Nur eine erfolgreiche Antwort auf eine Anfrage mit Sitzung. */
-        if (netz.ok && sitzung) {
+        /* Nur eine erfolgreiche Antwort auf eine Anfrage mit Sitzung. WP-48.8: nie ein Abruf über das Lesefenster
+           (von/bis) — er ist ein Ausschnitt und darf offline nie als Bestand erscheinen. */
+        if (netz.ok && sitzung && !url.searchParams.has("von") && !url.searchParams.has("bis")) {
           const c = await caches.open(DATEN);
           const kopie = netz.clone();
           const kopf = new Headers(kopie.headers);

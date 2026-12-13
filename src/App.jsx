@@ -125,6 +125,7 @@ import { Rechtliches } from "./rechtstexte.jsx";
 
 import { vertragsstandUebernehmen } from "./paketlogik.js";
 import { modulstandBeobachten } from "./app/modulstand.js";
+import { LesefensterStand } from "./app/lesefenster-stand.jsx";
 
 
 
@@ -1760,6 +1761,7 @@ function AppInnen() {
         </div>
         <div className="pulsiert" style={{ height: 240, borderRadius: "var(--v4-r-mittel)",
           background: C.flaeche, border: `1px solid ${C.lineSoft}` }} />
+        <LesefensterStand />
         <div className="nurLeser" role="status" aria-live="polite">CENTRIC wird geladen</div>
       </div>
     </div></>);
