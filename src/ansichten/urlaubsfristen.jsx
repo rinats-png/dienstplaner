@@ -35,8 +35,9 @@ const fuerAlle = (rolle) => rolle !== "betriebsrat" && rolle !== "subplaner";
 /* Stand über alle Posten: mehr genommen als vorhanden zählt ab (r.rest summiert nur die offenen Posten). */
 const saldo = (r) => r.posten.reduce((s, p) => s + p.rest, 0);
 
-const text = { fontSize: 12.5, color: C.dim, lineHeight: 1.55 };
-const zeile = { borderBottom: `1px solid ${C.lineSoft}`, padding: "10px 0" };
+/* Als Funktionen: Die Farben in C wechseln mit dem Design; ein Wert auf Modulebene behielte die helle Farbe. */
+const text = () => ({ fontSize: 12.5, color: C.dim, lineHeight: 1.55 });
+const zeile = () => ({ borderBottom: `1px solid ${C.lineSoft}`, padding: "10px 0" });
 const reihe = { display: "flex", gap: 9, flexWrap: "wrap", alignItems: "center" };
 const felder = { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: 12, alignItems: "end" };
 
@@ -51,7 +52,7 @@ function useSenden(akt) {
     if (fertig) fertig();
   };
   const anzeige = stand.fehler ? <div role="alert" style={{ color: C.danger, fontSize: 13, fontWeight: 600 }}>{stand.fehler}</div>
-    : stand.meldung ? <div role="status" style={{ ...text, color: C.ok }}>{stand.meldung}</div> : null;
+    : stand.meldung ? <div role="status" style={{ ...text(), color: C.ok }}>{stand.meldung}</div> : null;
   return { senden, anzeige, laeuft: !!stand.laeuft, fehlerSetzen: (fehler) => setStand({ fehler }) };
 }
 
@@ -81,25 +82,25 @@ function drucken(inhalt, fehler) {
 /* ------------------------------ Posten ------------------------------ */
 function PostenListe({ r, leitung, fuerLeitung }) {
   const offen = r.posten.filter((p) => p.rest !== 0);
-  if (!offen.length) return <div style={text}>Kein offener Resturlaub.</div>;
+  if (!offen.length) return <div style={text()}>Kein offener Resturlaub.</div>;
   return (
     <ul style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label="Resturlaub nach Anspruchsjahr und Art">
       {offen.map((p) => (
-        <li key={p.schluessel} data-posten={p.schluessel} style={zeile}>
+        <li key={p.schluessel} data-posten={p.schluessel} style={zeile()}>
           <div style={{ ...reihe, justifyContent: "space-between" }}>
             <b style={{ fontSize: 13.5 }}>{p.jahr} · {artText(p.art)}</b>
             <b style={{ fontSize: 14, ...NUM }}>{tage(p.rest)}</b>
           </div>
-          <div style={{ ...reihe, ...text, marginTop: 4 }}>
+          <div style={{ ...reihe, ...text(), marginTop: 4 }}>
             <span style={NUM}>{fristText(p)}</span>
             {fuerLeitung && p.pruefen.length > 0 && <Pill size="sm" tone="warn">zur Prüfung</Pill>}
             {fuerLeitung && p.naechsteFrist && p.naechsteFrist.mitwirkungNoetig && (p.naechsteFrist.erfuellt
               ? <Pill size="sm" tone="ok">Hinweis nachgewiesen</Pill> : <Pill size="sm">Nachweis offen</Pill>)}
           </div>
           {fuerLeitung && p.naechsteFrist && p.naechsteFrist.fehlt.length > 0 && (
-            <div style={{ ...text, marginTop: 4 }}>Offen: {p.naechsteFrist.fehlt.join(" ")}</div>)}
+            <div style={{ ...text(), marginTop: 4 }}>Offen: {p.naechsteFrist.fehlt.join(" ")}</div>)}
           {fuerLeitung && p.pruefen.length > 0 && (
-            <ul style={{ ...text, color: C.warn, margin: "4px 0 0", paddingLeft: 18 }} aria-label="Zur Prüfung">
+            <ul style={{ ...text(), color: C.warn, margin: "4px 0 0", paddingLeft: 18 }} aria-label="Zur Prüfung">
               {pruefTexte(p.pruefen, leitung).map((t) => <li key={t}>{t}</li>)}</ul>)}
         </li>))}
     </ul>);
@@ -130,8 +131,8 @@ function HinweisErstellen({ r, p, akt, onOffen }) {
     <div style={{ display: "grid", gap: 9 }}>
       <Lab>Hinweise</Lab>
       {faellig.length > 0
-        ? <div style={{ ...text, color: C.warn }}>Fällig: {faellig.map((x) => `${tage(x.tage)} aus ${x.jahr} bis ${datumVon(x.fristEnde)}`).join("; ")}.</div>
-        : <div style={text}>Derzeit ist kein Hinweis fällig.</div>}
+        ? <div style={{ ...text(), color: C.warn }}>Fällig: {faellig.map((x) => `${tage(x.tage)} aus ${x.jahr} bis ${datumVon(x.fristEnde)}`).join("; ")}.</div>
+        : <div style={text()}>Derzeit ist kein Hinweis fällig.</div>}
       {!f && kandidaten.length > 0 && <div><Btn size="sm" kind={faellig.length ? "primary" : "plain"} onClick={oeffnen}>Hinweis erstellen</Btn></div>}
       {f && (
         <div data-entwurf="" data-hinweisentwurf="" style={{ display: "grid", gap: 9 }}>
@@ -140,7 +141,7 @@ function HinweisErstellen({ r, p, akt, onOffen }) {
           <div style={reihe}>
             <Btn size="sm" onClick={kopieren}>Kopieren</Btn>
             <Btn size="sm" onClick={() => drucken(f.text, fehlerSetzen)}>Drucken</Btn>
-            {kopiert && <span role="status" style={text}>{kopiert}</span>}
+            {kopiert && <span role="status" style={text()}>{kopiert}</span>}
           </div>
           <label style={{ ...reihe, fontSize: 13 }}><input type="checkbox" checked={f.aufforderung} onChange={(e) => setF({ ...f, aufforderung: e.target.checked })} />
             Der übergebene Text fordert zur Inanspruchnahme auf.</label>
@@ -148,7 +149,7 @@ function HinweisErstellen({ r, p, akt, onOffen }) {
             Der übergebene Text belehrt über den möglichen Verfall.</label>
           <Field label="Übergeben über"><Sel value={f.kanal} onChange={(e) => setF({ ...f, kanal: e.target.value })}>
             {Object.entries(KANAELE).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</Sel></Field>
-          <div style={text}>Der Eintrag hält fest, dass der Hinweis übergeben oder bereitgestellt wurde. Die Person kann ihn in CENTRIC lesen
+          <div style={text()}>Der Eintrag hält fest, dass der Hinweis übergeben oder bereitgestellt wurde. Die Person kann ihn in CENTRIC lesen
             und bekommt dazu eine Mitteilung (nicht, wenn die Resturlaub-Hinweise ausgeschaltet sind). {NACHWEIS_SATZ}</div>
           <div style={reihe}>
             <Btn size="sm" kind="primary" disabled={laeuft || !f.text.trim()}
@@ -172,11 +173,11 @@ function Hinweisliste({ p, akt, liste, onOffen }) {
     <div style={{ display: "grid", gap: 6 }}>
       <Lab>Dokumentierte Hinweise und Zustellung</Lab>
       {hinweise.map((h) => { const k = kenntnisZu(liste, h); return (
-        <div key={h.id} data-hinweis={h.id} style={zeile}>
+        <div key={h.id} data-hinweis={h.id} style={zeile()}>
           <div style={{ fontSize: 13 }}>Hinweis vom {datumVon(h.am)} · {KANAELE[h.kanal] || h.kanal}</div>
-          <div style={text}>{h.nachrichtId ? "Mitteilung an die Person erstellt (kein Nachweis)." : "Keine Mitteilung erstellt."}</div>
-          <details style={text}><summary style={{ cursor: "pointer" }}>Text</summary><div style={{ whiteSpace: "pre-wrap" }}>{hinweisText(h)}</div></details>
-          <div style={{ ...text, color: k ? C.ok : C.warn }}>
+          <div style={text()}>{h.nachrichtId ? "Mitteilung an die Person erstellt (kein Nachweis)." : "Keine Mitteilung erstellt."}</div>
+          <details style={text()}><summary style={{ cursor: "pointer" }}>Text</summary><div style={{ whiteSpace: "pre-wrap" }}>{hinweisText(h)}</div></details>
+          <div style={{ ...text(), color: k ? C.ok : C.warn }}>
             {k ? `Nachgewiesen am ${datumVon(k.datum || k.am)}: ${WEGE[k.weg] || k.weg}${k.nachweis ? ` · ${k.nachweis}` : ""}`
               : "Kein Nachweis über Zugang oder Kenntnisnahme."}</div>
           {!k && (!f || f.hinweisId !== h.id) && <Btn size="sm" onClick={() => { setF({ hinweisId: h.id, weg: "unterschrift", nachweis: "", datum: heute() }); onOffen(true); }}>Zustellung dokumentieren</Btn>}
@@ -254,7 +255,7 @@ function Erfassen({ p, akt, onOffen }) {
         {f.typ === "arbeitsunfaehigkeit" && (<div style={reihe}>
           <label style={{ ...reihe, fontSize: 13 }}><input type="checkbox" checked={f.nachweis} onChange={setze("nachweis")} />Ärztlicher Nachweis liegt vor</label>
           <label style={{ ...reihe, fontSize: 13 }}><input type="checkbox" checked={f.langandauernd} onChange={setze("langandauernd")} />langandauernd (Frist gesondert)</label>
-          <span style={text}>Keine Diagnose erfassen. Sichtbar nur für die Leitung.</span></div>)}
+          <span style={text()}>Keine Diagnose erfassen. Sichtbar nur für die Leitung.</span></div>)}
         <div style={reihe}>
           <Btn size="sm" kind="primary" disabled={laeuft} onClick={speichern}>Eintrag speichern</Btn>
           <Btn size="sm" kind="quiet" onClick={zu}>Abbrechen</Btn>
@@ -291,12 +292,12 @@ function Historie({ p, akt, liste, leitung, onOffen }) {
   return (
     <details data-historie="">
       <summary style={{ cursor: "pointer", fontSize: 13, fontWeight: 600 }}>Historie ({sichtbar.length})</summary>
-      {!sichtbar.length && <div style={text}>Noch keine Einträge.</div>}
+      {!sichtbar.length && <div style={text()}>Noch keine Einträge.</div>}
       <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
         {sichtbar.map((e) => (
-          <li key={e.id} style={zeile}>
+          <li key={e.id} style={zeile()}>
             <div style={{ fontSize: 13 }}><b>{TYP_TEXT[e.typ] || e.typ}</b> · {beschreibung(e)}</div>
-            <div style={text}>{datumVon(e.am)}{e.von && e.von.name ? ` · ${e.von.name}` : ""}{storniert.has(String(e.id)) ? " · storniert" : ""}</div>
+            <div style={text()}>{datumVon(e.am)}{e.von && e.von.name ? ` · ${e.von.name}` : ""}{storniert.has(String(e.id)) ? " · storniert" : ""}</div>
             {leitung && STORNIERBAR.includes(e.typ) && !storniert.has(String(e.id)) && (!storno || storno.bezug !== e.id) && (
               <Btn size="sm" kind="quiet" onClick={() => { setStorno({ bezug: e.id, grund: "" }); onOffen(true); }}>Stornieren</Btn>)}
             {storno && storno.bezug === e.id && (
@@ -335,7 +336,7 @@ export function UrlaubsfristenKarte({ sitz, m, p, akt, onOffen = null }) {
         Resturlaub und Fristen: {tage(saldo(r))}{r.hinweiseFaellig.length ? " · Hinweis fällig" : ""}{r.pruefenAnzahl ? " · zur Prüfung" : ""}</summary>
       <div style={{ display: "grid", gap: 14, marginTop: 10 }}>
         <Hinweisband ton="accent" titel="Nachweis und Verfall">{NACHWEIS_SATZ} Geführt ab {r.ab}; Fristen sind mögliche Fristen.</Hinweisband>
-        {r.pruefen.length > 0 && <ul style={{ ...text, color: C.warn, margin: 0, paddingLeft: 18 }} aria-label="Zur Prüfung zur Person">
+        {r.pruefen.length > 0 && <ul style={{ ...text(), color: C.warn, margin: 0, paddingLeft: 18 }} aria-label="Zur Prüfung zur Person">
           {pruefTexte(r.pruefen, leitung).map((t) => <li key={t}>{t}</li>)}</ul>}
         <PostenListe r={r} leitung={leitung} fuerLeitung />
         <HinweisErstellen r={r} p={p} akt={akt} onOffen={melden("hinweis")} />
@@ -381,9 +382,9 @@ function Uebersichtszeilen({ m, personen, oeffnePerson }) {
   return (
     <ul style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label="Resturlaub je Person">
       {zeilen.map(({ p, r, frist }) => (
-        <li key={p.id} style={{ ...zeile, ...reihe, justifyContent: "space-between" }}>
+        <li key={p.id} style={{ ...zeile(), ...reihe, justifyContent: "space-between" }}>
           <Btn size="sm" kind="quiet" onClick={() => oeffnePerson(p.id)}>{p.nachname}, {p.vorname}</Btn>
-          <div style={{ ...reihe, ...text }}>{r.beiLeitung ? r.vermerk : (<>
+          <div style={{ ...reihe, ...text() }}>{r.beiLeitung ? r.vermerk : (<>
             <span style={NUM}>{tage(saldo(r))}</span>
             <span style={NUM}>{frist ? `mögliche Frist ${datumVon(frist)}` : "keine Frist"}</span>
             {r.hinweiseFaellig.length > 0 && <Pill size="sm" tone="warn">Hinweis fällig</Pill>}
@@ -405,7 +406,7 @@ export function UrlaubsfristenUebersicht({ sitz, m, personen, akt, oeffnePerson 
     <Card style={{ marginBottom: 22 }}>
       <CardHead right={<Pill size="sm" tone={e ? "ok" : "warn"}>{e ? `ab ${e.ab}` : "aus"}</Pill>}>Resturlaub und Fristen</CardHead>
       <div style={{ padding: 22, display: "grid", gap: 12 }}>
-        <div style={text}>Resturlaub je Anspruchsjahr und -art, mögliche Verfallsfristen und dokumentierte Hinweise. {NACHWEIS_SATZ}</div>
+        <div style={text()}>Resturlaub je Anspruchsjahr und -art, mögliche Verfallsfristen und dokumentierte Hinweise. {NACHWEIS_SATZ}</div>
         {e && (<>
           <details onToggle={(x) => setAuf(x.currentTarget.open)}>
             <summary style={{ cursor: "pointer", fontSize: 13.5, fontWeight: 600 }}>Übersicht je Person</summary>
@@ -413,7 +414,7 @@ export function UrlaubsfristenUebersicht({ sitz, m, personen, akt, oeffnePerson 
           </details>
           {vorjahr >= e.ab && (<div style={reihe}>
             <Btn size="sm" disabled={laeuft} onClick={() => senden("jahreswechsel", { jahr: vorjahr })}>Stand zum 31.12.{vorjahr} festhalten</Btn>
-            <span style={text}>Hält den Stand in der Historie fest; bucht nichts und ändert keinen Anspruch.</span></div>)}
+            <span style={text()}>Hält den Stand in der Historie fest; bucht nichts und ändert keinen Anspruch.</span></div>)}
           {anzeige}
         </>)}
         {leitung && (e ? <details><summary style={{ cursor: "pointer", fontSize: 13 }}>Einstellung</summary>
@@ -437,16 +438,16 @@ export function EigenerUrlaub({ sitz, akt }) {
       <CardHead right={<Pill size="sm">{tage(saldo(r))}</Pill>}>Mein Resturlaub</CardHead>
       <div data-eigener-urlaub="" style={{ padding: "14px 18px", display: "grid", gap: 10 }}>
         <PostenListe r={r} leitung={false} fuerLeitung={false} />
-        {r.pruefenAnzahl > 0 && <div style={text}>Einzelne Angaben sind noch zu prüfen.</div>}
+        {r.pruefenAnzahl > 0 && <div style={text()}>Einzelne Angaben sind noch zu prüfen.</div>}
         {hinweise.map((h) => { const k = kenntnisZu(liste, h); return (
           <div key={h.id} data-hinweis={h.id} style={{ display: "grid", gap: 6 }}>
             <b style={{ fontSize: 13.5 }}>Hinweis vom {datumVon(h.am)}</b>
             <div style={{ fontSize: 13.5, lineHeight: 1.55, whiteSpace: "pre-wrap" }}>{hinweisText(h)}</div>
-            {k ? <div style={{ ...text, color: C.ok }}>{k.weg === "app" ? "Zur Kenntnis genommen" : "Zugang dokumentiert"} am {datumVon(k.datum || k.am)}.</div>
+            {k ? <div style={{ ...text(), color: C.ok }}>{k.weg === "app" ? "Zur Kenntnis genommen" : "Zugang dokumentiert"} am {datumVon(k.datum || k.am)}.</div>
               : <Btn size="sm" kind="primary" disabled={laeuft}
                 onClick={() => senden("ereignis", { personId: ich.id, ereignis: { typ: "kenntnisnahme", hinweisId: h.id, weg: "app" } })}>Zur Kenntnis genommen</Btn>}
           </div>); })}
-        <div style={text}>Fristen sind mögliche Fristen; nichts verfällt automatisch. „Zur Kenntnis genommen“ bestätigt nur, dass du den Hinweis gelesen hast.</div>
+        <div style={text()}>Fristen sind mögliche Fristen; nichts verfällt automatisch. „Zur Kenntnis genommen“ bestätigt nur, dass du den Hinweis gelesen hast.</div>
         {anzeige}
       </div>
     </Card>);
