@@ -111,7 +111,7 @@ export function einladbarePersonen(sitz) {
 export const STATUS_TEXT = { offen: "offen", eingeloest: "eingelöst", widerrufen: "widerrufen",
   abgelaufen: "abgelaufen", verbraucht: "verbraucht, kein Zugang" };
 
-const BESTAETIGUNG = {
+export const BESTAETIGUNG = {
   zweifaktor: { label: "Code aus der App", typ: "text", hinweis: "Zur Bestätigung den aktuellen Code aus der Authenticator-App eingeben." },
   zugangscode: { label: "Eigener Zugangscode", typ: "password", hinweis: "Zur Bestätigung den eigenen Zugangscode eingeben, mit dem du angemeldet bist." },
   passwort: { label: "Passwort", typ: "password", hinweis: "Zur Bestätigung dein Passwort eingeben." },

@@ -18,17 +18,17 @@ oder `"teilweise"`, jeweils mit Beleg (PR, Commit, Nachweis). „Geplant“, „
 <!-- AUTO:BEGIN -->
 Erzeugt aus `docs/acc45/work-packages.json` (Schema 2) mit `node werkzeug/acc45-backlog.mjs status-schreiben` — nicht von Hand ändern.
 
-**Pakete gesamt:** 336 · BLOCKED 105 · READY 38 · IN_PROGRESS 33 · REVIEW 14 · INTEGRATED 138 · DONE 8
+**Pakete gesamt:** 336 · BLOCKED 105 · READY 37 · IN_PROGRESS 33 · REVIEW 15 · INTEGRATED 138 · DONE 8
 
 | Strang | Pakete | BLOCKED | READY | IN_PROGRESS | REVIEW | INTEGRATED | DONE | offener Aufwand PT |
 |---|---|---|---|---|---|---|---|---|
-| ACC45 | 184 | 49 | 14 | 11 | 5 | 100 | 5 | 104,63–191,45 |
+| ACC45 | 184 | 49 | 13 | 11 | 6 | 100 | 5 | 104,43–190,65 |
 | WP-19-Module | 15 | 6 | 0 | 8 | 0 | 1 | 0 | 62,5–97,5 |
 | Intelligence | 40 | 16 | 1 | 9 | 0 | 14 | 0 | 166–292 |
 | Folgepakete | 62 | 16 | 9 | 5 | 9 | 23 | 0 | 38–66,4 |
 | Extern/Entscheidungen | 35 | 18 | 14 | 0 | 0 | 0 | 3 | 19,6–44,6 |
 
-Offener Entwicklungsaufwand (ohne extern, ohne bedingtes WP-I35): **371,13–647,35 PT**. Integrierte Pakete zählen nicht mehr mit (bis 2026-11-03 zählten sie bis DONE weiter); was ihnen fehlt, steht als Statusstufe und in den externen Paketen.
+Offener Entwicklungsaufwand (ohne extern, ohne bedingtes WP-I35): **370,93–646,55 PT**. Integrierte Pakete zählen nicht mehr mit (bis 2026-11-03 zählten sie bis DONE weiter); was ihnen fehlt, steht als Statusstufe und in den externen Paketen.
 
 **Kritische Pfade** (offener Aufwand, Mitte der Spanne maßgeblich):
 
@@ -102,12 +102,13 @@ Prioritätsbegründung: P2: Hilfsmittel für die Wahl des K4-Prüfwegs; Pfad 1 (
 Vorhandenes Skript: deploy/sicherung/hilfen/bestaende-zaehlen.mjs. K4-Grundregel: Der Betreiber beantwortet die Fragen F-1 bis F-6 selbst; es gelten keine Annahmen. Echtdaten nur in einer gesondert abgesicherten lokalen Umgebung, nie an KI-Dienste, öffentliche Runner, Cloud-Dienste oder öffentliche Repo-Bereiche; öffentliche Runner nur mit synthetischen Daten. Reihenfolge laut Entwurf: P-1, P-3, P-2, P-6, P-4, P-5, P-7/P-8. Quelle: Auftrag SSOT-Pakete 2 vom 2026-11-25 (Koordinator). Aufwand SCHÄTZUNG, nicht gemessen. |
 | W226 Wiederholbares autonomes Deployment lokal gebauter Bilder | REVIEW | `w226/autonomes-deploy` | Review geprüft, Integration offen. Vor Integration Freigabe, Volllauf, Erprobung mit echtem Docker (W234). |
 | E-DEPLOY-1 Architektur und Bedrohungsmodell der Berechtigungstrennung prüfen und fertigstellen | IN_PROGRESS | `edeploy1/freigabetor` | Scheibe 2 läuft. Pflichtpunkte vor jeder Installation im Kurzstand; tor/ wie geschützt behandeln. |
+| E7W-LISTE E7-W: Liste der Benennungen für die Leitung, dunkel (Backlog a5) | REVIEW | `–` | Stand 2026-12-12 (Zweig fertig/ui-1212): Der lesende Weg POST /api/vertretung/liste ist umgesetzt (Test e7w-vertretung-liste.test.js). Neu: Oberfläche Karte „Benennungen der Vertretung“ (VertretungBenennungen in src/ansichten/zugangsuebergang.jsx, Abruf vertretungListe in src/speicher.js), nur lesend, nur mit dem Kennzeichen vertretungListe aus GET /api/zugaenge-gemeinsam (gesetzt nur mit CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG=true samt Verlustweg, Vorgabe aus; kein neuer Schalter); Test pruefungen/e7w-liste-ui.test.js (pruefung:b3-zugaenge). Weiter ohne Oberfläche: Benennen, Widersprechen, Gegenzeichnen (eigener Folgeschritt) und das Angleichen von Widerspruch/Gegenzeichnung an die Zuordnung über die Kennung (E7-W-Entwurf, Abschnitt Offen). Aktivierung und Browserprobe: Betreiber. Stufen nicht nachgeführt (nur Notizfeld). Stand 2026-12-12 (Zweig fertig/register-1212b): Commit und Tests im Basisstand belegt, Schalter aus; Benennen, Widersprechen, Gegenzeichnen und Aktivierung bleiben offen. Status bleibt READY, weil der Status-Test für INTEGRATED einen Merge-Beleg auf acc45/steuerung-archiv oder #PR verlangt, den der Repo-Stand nicht hat. 13.12. (lokal/stabil-1213): Oberfläche für Benennen, Widersprechen und Gegenzeichnen gebaut (dieselbe Karte, dieselben Serverwege, Schalter aus); Status REVIEW bis Review und Merge. |
 | W234 Docker-Erprobung von vps-deploy.sh auf Wegwerf-Runner | IN_PROGRESS | `w226/docker-erprobung` | Baut auf W226 auf (Stand 4a0799a7). Erprobung läuft; Integration geschützter Pfade gesondert freigabepflichtig. |
 | RECHT-1 Rechtstexte gegen tatsächliches Programmverhalten abgleichen | IN_PROGRESS | `–` | Betreiber 08.12.2026: eigenständiges priorisiertes Paket. |
 
-### Bereit zum Start (23)
+### Bereit zum Start (22)
 
-WR-5 (acc45, 2 PT) · ABN-A2 (acc45, 1–3 PT) · ABN-S2 (acc45, 1–3 PT) · DEP-3 (folge, 3–5 PT) · DEP-4 (folge, 0,5–1 PT) · REL-2 (folge, 1–2 PT) · RST-3 (folge, 1–2 PT) · RST-9 (folge, 1–1,5 PT) · FREIGABE-S2 (folge, 0,5–1 PT) · WEBSITE-W3b (acc45, 0,5 PT) · GATE-EW3 (folge, 0,5–1 PT) · ABN-S2-de (acc45, 0,25–0,5 PT) · ABN-S2-H (acc45, 0,25–0,5 PT) · MODINERT-L3 (acc45, 0,25–0,5 PT) · K4-P1 (folge, 0,5–1 PT) · K4-P8 (acc45, 0,25 PT) · V4-4d (folge, 0,5–1 PT) · N04-UI (acc45, 0,5–2 PT) · E7W-LISTE (acc45, 0,25–1 PT) · WP40-TEXTABSTAND (acc45, 0,25–0,5 PT) · N08C-EINSAETZE (acc45, 0,25–1 PT) · MEHRSCHICHTIG-BETREIBER (acc45, 0,25–1 PT) · P2-38 (acc45, 0,25–1 PT)
+WR-5 (acc45, 2 PT) · ABN-A2 (acc45, 1–3 PT) · ABN-S2 (acc45, 1–3 PT) · DEP-3 (folge, 3–5 PT) · DEP-4 (folge, 0,5–1 PT) · REL-2 (folge, 1–2 PT) · RST-3 (folge, 1–2 PT) · RST-9 (folge, 1–1,5 PT) · FREIGABE-S2 (folge, 0,5–1 PT) · WEBSITE-W3b (acc45, 0,5 PT) · GATE-EW3 (folge, 0,5–1 PT) · ABN-S2-de (acc45, 0,25–0,5 PT) · ABN-S2-H (acc45, 0,25–0,5 PT) · MODINERT-L3 (acc45, 0,25–0,5 PT) · K4-P1 (folge, 0,5–1 PT) · K4-P8 (acc45, 0,25 PT) · V4-4d (folge, 0,5–1 PT) · N04-UI (acc45, 0,5–2 PT) · WP40-TEXTABSTAND (acc45, 0,25–0,5 PT) · N08C-EINSAETZE (acc45, 0,25–1 PT) · MEHRSCHICHTIG-BETREIBER (acc45, 0,25–1 PT) · P2-38 (acc45, 0,25–1 PT)
 
 ### In Arbeit, fortsetzbar (24)
 
@@ -260,7 +261,7 @@ WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b 
 
 ✓ belegt · T teilweise (z. B. nur Server-Teilumfang) · – nicht erreicht oder nicht belegt. „Staging“, „Freigabe“ und
 „prod.“ stehen nur mit Beleg auf ✓. Gezeigt sind alle Pakete mit mindestens einer erreichten Stufe; alle übrigen
-97 offenen Entwicklungspakete stehen auf allen Stufen auf „–“.
+96 offenen Entwicklungspakete stehen auf allen Stufen auf „–“.
 
 | Paket | Status | impl. | lokal | Review | integr. | Staging | Freigabe | prod. |
 |---|---|---|---|---|---|---|---|---|
@@ -461,6 +462,7 @@ WP-23 (acc45, 21–36 PT offen) · WP-40 (acc45, 1,5–2,25 PT offen) · WP-28b 
 | W223 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | W220 | INTEGRATED | ✓ | – | – | ✓ | – | – | – |
 | W221 | INTEGRATED | ✓ | – | – | ✓ | – | – | – |
+| E7W-LISTE | REVIEW | ✓ | ✓ | – | – | – | – | – |
 | DOKU-NACHZUG | INTEGRATED | ✓ | – | – | ✓ | – | – | – |
 | W233 | INTEGRATED | ✓ | ✓ | ✓ | ✓ | – | – | – |
 | W230 | INTEGRATED | ✓ | – | – | ✓ | – | – | – |

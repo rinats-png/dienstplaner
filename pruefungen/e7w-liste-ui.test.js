@@ -1,5 +1,6 @@
 /* ==========================================================================
-   E7W-LISTE (Oberfläche): Karte „Benennungen der Vertretung“ in der Zugangsverwaltung der Leitung (lesend, dunkel).
+   E7W-LISTE (Oberfläche): Karte „Benennungen der Vertretung“ in der Zugangsverwaltung der Leitung (dunkel) mit Benennen,
+   Widersprechen und Gegenzeichnen.
    Dunkel: Die Karte erscheint nur, wenn GET /api/zugaenge-gemeinsam `vertretungListe` liefert (Schalter
    CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG samt Verlustweg). Rechte und Zuordnung zum Betrieb liegen beim Server
    (e7w-vertretung-liste.test.js). Hier: Rendern der Stände, Datensparsamkeit, Kennzeichen des Servers, Client. Synthetische Daten.
@@ -7,8 +8,8 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ZugangsUebergang, VertretungBenennungen, BENENNUNG_STAND } from "../src/ansichten/zugangsuebergang.jsx";
-import { vertretungListe } from "../src/speicher.js";
+import { ZugangsUebergang, VertretungBenennungen, BENENNUNG_STAND, benennungAktionen } from "../src/ansichten/zugangsuebergang.jsx";
+import { vertretungListe, vertretungBenennen, vertretungWidersprechen, vertretungGegenzeichnen } from "../src/speicher.js";
 import { readFileSync } from "node:fs";
 
 const sitz = { person: { id: "l1", rolle: "leitung" }, mandant: { personen: [], einheiten: [] } };
@@ -16,7 +17,7 @@ const eintrag = (stand, extra = {}) => ({ id: `B-${stand}`, stand, benannt: "202
   wirksamFruehestens: "2026-12-04T10:00:00.000Z", widersprochen: null, vonMir: false, ...extra });
 
 describe("E7W-LISTE Karte", () => {
-  it("zeigt Kennung, Stand, Zeiten und den Hinweis auf eigene Benennungen; nur lesend", () => {
+  it("zeigt Kennung, Stand, Zeiten und den Hinweis auf eigene Benennungen", () => {
     const html = renderToStaticMarkup(h(VertretungBenennungen, { api: {}, vorgabe: [
       eintrag("wirksam", { vonMir: true }), eintrag("wartet-auf-rueckruf"), eintrag("widersprochen", { widersprochen: "2026-12-02T08:30:00.000Z" })] }));
     expect(html).toContain("data-vertretung-liste");
@@ -26,7 +27,10 @@ describe("E7W-LISTE Karte", () => {
     expect(html).toContain("wartet auf verifizierten Rückruf");
     expect(html).toContain("01.12.2026");
     expect(html).toContain("02.12.2026");
-    expect(html).not.toMatch(/<button|<input|<select/);
+    expect(html).toContain('aria-label="Widersprechen: B-wirksam"');
+    expect(html).not.toContain('aria-label="Widersprechen: B-widersprochen"');
+    expect(html).toContain("Vertretung benennen");
+    expect(html).not.toMatch(/<input|<select|data-vertretung-code/);
   });
 
   it("jeder Stand des Servers hat einen Text; ein unbekannter wird als Warnung unverändert genannt", () => {
@@ -50,6 +54,28 @@ describe("E7W-LISTE Karte", () => {
     const html = renderToStaticMarkup(h(VertretungBenennungen, { api: {}, vorgabe: [
       { ...eintrag("wirksam"), zugangscode: "GEHEIM-CODE", person: "p-77", rueckrufweg: "R-1" }] }));
     expect(html).not.toMatch(/GEHEIM-CODE|p-77|R-1/);
+  });
+});
+
+describe("E7-W Aktionen der Karte", () => {
+  it("Gegenzeichnen nur bei vermerktem Rückruf und nie für die eigene Benennung; Widersprechen, solange nicht widersprochen", () => {
+    expect(benennungAktionen(eintrag("wartet-auf-gegenzeichnung"))).toEqual({ widersprechen: true, gegenzeichnen: true });
+    expect(benennungAktionen(eintrag("wartet-auf-gegenzeichnung", { vonMir: true })).gegenzeichnen).toBe(false);
+    for (const st of ["wartet-auf-rueckruf", "wartet-auf-frist", "wirksam", "verfallen", "ungueltig"])
+      expect(benennungAktionen(eintrag(st)), st).toEqual({ widersprechen: true, gegenzeichnen: false });
+    expect(benennungAktionen(eintrag("widersprochen"))).toEqual({ widersprechen: false, gegenzeichnen: false });
+    expect(benennungAktionen(eintrag("widersprochen"), "B-widersprochen").widersprechen).toBe(true);
+  });
+
+  it("der Client ruft die drei Wege mit genau den erwarteten Angaben auf und reicht Bestätigungsbedarf weiter", async () => {
+    const aufrufe = [];
+    vi.stubGlobal("fetch", async (u, o) => { aufrufe.push([u, o.method, JSON.parse(o.body)]);
+      return { ok: false, status: 403, json: async () => ({ fehler: "Bitte bestätigen.", bestaetigung: "zweifaktor" }) }; });
+    for (const lauf of [() => vertretungBenennen(), () => vertretungWidersprechen("B-1"), () => vertretungGegenzeichnen("B-2", { zweifaktor: "123456" })])
+      await expect(lauf()).rejects.toMatchObject({ status: 403, bestaetigung: "zweifaktor", message: "Bitte bestätigen." });
+    vi.unstubAllGlobals();
+    expect(aufrufe).toEqual([["/api/vertretung/benennen", "POST", {}], ["/api/vertretung/widersprechen", "POST", { id: "B-1" }],
+      ["/api/vertretung/gegenzeichnen", "POST", { id: "B-2", bestaetigung: { zweifaktor: "123456" } }]]);
   });
 });
 

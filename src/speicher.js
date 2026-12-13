@@ -2707,6 +2707,19 @@ export async function vertretungListe() {
   return d;
 }
 
+/* E7-W: Benennen, Widersprechen, Gegenzeichnen (dieselben Schalter; Rechte, Betrieb und Fachregeln prüft allein der Server).
+   Antworten und Fehler wie bei den Wegen der Leitung oben (`bestaetigung`: frische Bestätigung nötig, `offen`: Ausgang unbekannt). */
+const vertretungSenden = (weg, rumpf, vorgabe, offenText) => leitungSenden((signal) =>
+  fetch(`/api/vertretung/${weg}`, { method: "POST", headers: kopf(), signal, body: JSON.stringify(rumpf) }), vorgabe, offenText);
+export const vertretungBenennen = (bestaetigung) => vertretungSenden("benennen", bestaetigung ? { bestaetigung } : {},
+  "Die Vertretung konnte nicht benannt werden.",
+  "Keine Antwort vom Server — ob eine Benennung angelegt wurde, ist offen. Bitte die Liste prüfen; einer Benennung, "
+    + "deren Zugangscode du nicht gesehen hast, widersprechen.");
+export const vertretungWidersprechen = (id) => vertretungSenden("widersprechen", { id },
+  "Der Widerspruch konnte nicht gespeichert werden.", "Keine Antwort vom Server — ob der Widerspruch gilt, ist offen. Bitte erneut widersprechen.");
+export const vertretungGegenzeichnen = (id, bestaetigung) => vertretungSenden("gegenzeichnen", { id, ...(bestaetigung ? { bestaetigung } : {}) },
+  "Die Gegenzeichnung konnte nicht gespeichert werden.", "Keine Antwort vom Server — ob die Gegenzeichnung gilt, ist offen. Bitte die Liste prüfen.");
+
 /* WP-I4: Plan-Probelauf einer gespeicherten Vorgabe — nur lesend (nur mit CENTRIC_VORGABEN_PROBELAUF; der Server prüft). */
 export async function vorgabenProbelauf({ id, ym }) {
   const a = await fetch("/api/vorgaben-probelauf", { method: "POST", headers: kopf(), body: JSON.stringify({ id, ym }) });

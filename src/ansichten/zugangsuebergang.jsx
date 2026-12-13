@@ -12,7 +12,8 @@
    ========================================================================== */
 import { useEffect, useRef, useState } from "react";
 import * as SP from "../speicher.js";
-import { Btn, Card, CardHead, Lab, Pill, Sel } from "../ui/bausteine.jsx";
+import { Btn, Card, CardHead, Inp, Lab, Pill, Sel } from "../ui/bausteine.jsx";
+import { BESTAETIGUNG } from "./einladungen.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { fDatum, zeitpunktText } from "../lib/datum.js";
@@ -162,8 +163,10 @@ function BrVorbereitung({ v, einheiten, api, nachher }) {
 }
 
 /* E7W-LISTE: Liste der Benennungen der Vertretung für die Leitung — nur lesend, nur wenn der Server `vertretungListe` kennzeichnet
-   (CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG samt Verlustweg, Vorgabe aus). Zeigt Stand und Zeiten; keine Codes, keine Personen,
-   kein Rückrufweg (so liefert sie der Server). Benennen, Widersprechen und Gegenzeichnen bleiben bei ihren Wegen. Ohne Inline-Stile (W109).
+   (CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG samt Verlustweg, Vorgabe aus). Die Liste zeigt Stand und Zeiten; keine Codes, keine
+   Personen, kein Rückrufweg (so liefert sie der Server). Benennen, Widersprechen und Gegenzeichnen gehen über ihre Wege; Recht,
+   Betrieb, Fristen und Rückrufweg prüft allein der Server, seine Absage steht als Text da. Der Zugangscode der Vertretung steht
+   nur im Zustand dieser Karte, bis sie verschwindet. Ohne Inline-Stile (W109).
    `vorgabe`: ein schon geladener Stand (Prüfung des Renderns; sonst lädt die Karte selbst). */
 export const BENENNUNG_STAND = {
   "wartet-auf-rueckruf": ["wartet auf verifizierten Rückruf", "warn"],
@@ -176,40 +179,80 @@ export const BENENNUNG_STAND = {
 };
 const benennungZeit = (iso) => (iso ? zeitpunktText(iso) : "—");
 
+/* Widersprechen nimmt nur etwas weg (jederzeit); gegenzeichnen nur, wo der Betreiber den Rückruf vermerkt hat und nie die
+   eigene Benennung. `offen`: Der Server hat widersprochen, den Zugang aber noch nicht gesperrt — erneut widersprechen. */
+export const benennungAktionen = (b, offen = null) => ({
+  widersprechen: b.stand !== "widersprochen" || b.id === offen,
+  gegenzeichnen: b.stand === "wartet-auf-gegenzeichnung" && !b.vonMir,
+});
+
 export function VertretungBenennungen({ api = SP, vorgabe = null }) {
   const [liste, setListe] = useState(vorgabe);
   const [fehler, setFehler] = useState(null);
   const [aus, setAus] = useState(false);
-  useEffect(() => {
-    if (vorgabe) return undefined;
-    let weg = false;
-    (async () => {
-      try { const d = await api.vertretungListe(); if (!weg) { setListe(Array.isArray(d && d.benennungen) ? d.benennungen : []); setFehler(null); } }
-      catch (e) {
-        if (weg) return;
-        if (e && (e.status === 401 || e.status === 403 || e.status === 404)) setAus(true);
-        else setFehler(String((e && e.message) || e));
+  const [laeuft, setLaeuft] = useState(false);
+  const [meldung, setMeldung] = useState("");
+  const [frage, setFrage] = useState(null);       // { art, aktion, id }: der Server verlangt eine frische Bestätigung
+  const [antwort, setAntwort] = useState("");
+  const [neu, setNeu] = useState(null);           // die eben angelegte Benennung samt Zugangscode (einmal gezeigt)
+  const [nachholen, setNachholen] = useState(null);
+  const statusRef = useRef(null);
+  const ziel = useFokusZurueck(laeuft);
+  const laden = async () => {
+    try { const d = await api.vertretungListe(); setListe(Array.isArray(d && d.benennungen) ? d.benennungen : []); return true; }
+    catch (e) {
+      if (e && (e.status === 401 || e.status === 403 || e.status === 404)) setAus(true);
+      else setFehler(String((e && e.message) || e));
+      return false;
+    }
+  };
+  useEffect(() => { if (!vorgabe) laden(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const ausfuehren = async (aktion, id = null) => {
+    if (laeuft) return;
+    if (aktion === "widersprechen" && typeof window !== "undefined" && window.confirm
+      && !window.confirm(`Der Benennung ${id} widersprechen? Sie zählt danach nie mehr, ihr Zugangscode wird gesperrt.`)) return;
+    const best = frage && frage.aktion === aktion && frage.id === id && antwort.trim() ? { [frage.art]: antwort.trim() } : undefined;
+    ziel.current = () => statusRef.current;
+    setLaeuft(true); setFehler(null); setMeldung("");
+    try {
+      if (aktion === "benennen") { setNeu(await api.vertretungBenennen(best)); setMeldung("Vertretung benannt."); }
+      else if (aktion === "gegenzeichnen") { await api.vertretungGegenzeichnen(id, best); setMeldung(`Benennung ${id} gegengezeichnet.`); }
+      else {
+        await api.vertretungWidersprechen(id); setNachholen(null); setMeldung(`Benennung ${id} widersprochen.`);
+        setNeu((n) => (n && n.id === id ? null : n));
       }
-    })();
-    return () => { weg = true; };
-  }, [api, vorgabe]);
+      setFrage(null);
+    } catch (e) {
+      const art = e && e.status === 403 && BESTAETIGUNG[e.bestaetigung] ? e.bestaetigung : null;
+      setFrage(art ? { art, aktion, id } : null);
+      if (aktion === "widersprechen" && e && (e.offen || e.status === 503)) setNachholen(id);
+      setFehler(String((e && e.message) || e));
+    }
+    setAntwort("");
+    await laden();
+    setLaeuft(false);
+  };
+
   if (aus) return null;
   return (
     <Card data-vertretung-liste>
       <CardHead right={<Lab>{liste ? `${liste.length} benannt` : "…"}</Lab>}>Benennungen der Vertretung</CardHead>
       <Rand>
         <p className="leise">
-          Hier siehst du, welche Vertretungen für deinen Betrieb benannt wurden und wie weit sie sind. Die Liste ist nur zum Lesen;
-          sie zeigt weder Zugangscodes noch Personen. Ein Widerspruch ohne Kennung trifft alle Benennungen des Betriebs.</p>
+          Eine Vertretung gibt im Verlustfall mit frei, wenn dem Betrieb eine zweite Leitung fehlt. Sie bekommt einen eigenen
+          Zugangscode ohne Planungsrechte. Wirksam wird die Benennung erst nach dem verifizierten Rückruf, der Gegenzeichnung
+          durch eine andere Leitung und frühestens nach 72 Stunden. Widersprechen geht jederzeit.</p>
         {!liste && !fehler && <p role="status" className="leise">Wird geladen …</p>}
         {liste && !liste.length && <p className="leise">Für diesen Betrieb ist keine Vertretung benannt.</p>}
       </Rand>
       {liste && liste.length > 0 && (
         <table className="raster raster-stapel" aria-label="Benennungen der Vertretung">
-          <thead><tr><th scope="col">Kennung</th><th scope="col">Stand</th><th scope="col">Benannt</th><th scope="col">Frühestens wirksam</th><th scope="col">Widersprochen</th></tr></thead>
+          <thead><tr><th scope="col">Kennung</th><th scope="col">Stand</th><th scope="col">Benannt</th><th scope="col">Frühestens wirksam</th><th scope="col">Widersprochen</th><th scope="col">Aktion</th></tr></thead>
           <tbody>
             {liste.map((b) => {
               const [text, ton] = BENENNUNG_STAND[b.stand] || [String(b.stand), "warn"];
+              const darf = benennungAktionen(b, nachholen);
               return (
                 <tr key={b.id} data-benennung={b.id}>
                   <td data-label="Kennung">{b.id}{b.vonMir ? " (von dir benannt)" : ""}</td>
@@ -217,11 +260,32 @@ export function VertretungBenennungen({ api = SP, vorgabe = null }) {
                   <td data-label="Benannt">{benennungZeit(b.benannt)}</td>
                   <td data-label="Frühestens wirksam">{benennungZeit(b.wirksamFruehestens)}</td>
                   <td data-label="Widersprochen">{benennungZeit(b.widersprochen)}</td>
+                  <td data-label="Aktion">
+                    {darf.gegenzeichnen && <Btn size="sm" disabled={laeuft} aria-label={`Gegenzeichnen: ${b.id}`}
+                      onClick={() => ausfuehren("gegenzeichnen", b.id)}>Gegenzeichnen</Btn>}{" "}
+                    {darf.widersprechen && <Btn size="sm" disabled={laeuft} aria-label={`Widersprechen: ${b.id}`}
+                      onClick={() => ausfuehren("widersprechen", b.id)}>Widersprechen</Btn>}</td>
                 </tr>);
             })}
           </tbody>
         </table>)}
-      {fehler && <Rand><p role="alert" className="leise">{fehler}</p></Rand>}
+      <Rand>
+        {frage && (<p className="leise">
+          {BESTAETIGUNG[frage.art].hinweis}{" "}
+          <Inp type={BESTAETIGUNG[frage.art].typ} value={antwort} onChange={(e) => setAntwort(e.target.value)}
+            aria-label={BESTAETIGUNG[frage.art].label} placeholder={BESTAETIGUNG[frage.art].label} autoComplete="off" />{" "}
+          <Btn size="sm" kind="primary" disabled={laeuft || !antwort.trim()} onClick={() => ausfuehren(frage.aktion, frage.id)}>
+            {frage.aktion === "benennen" ? "Bestätigen und benennen" : "Bestätigen und gegenzeichnen"}</Btn></p>)}
+        <p><Btn size="sm" disabled={laeuft} onClick={() => ausfuehren("benennen")}>Vertretung benennen</Btn></p>
+        {neu && neu.zugangscode && (
+          <div data-vertretung-code>
+            <Lab>Zugangscode der Vertretung (Benennung {neu.id})</Lab>
+            <p><code>{neu.zugangscode}</code></p>
+            <p className="leise">{neu.hinweis}</p>
+          </div>)}
+        <p role="status" className="leise" tabIndex={-1} ref={statusRef}>{meldung}</p>
+        {fehler && <p role="alert" className="leise">{fehler}</p>}
+      </Rand>
     </Card>);
 }
 
