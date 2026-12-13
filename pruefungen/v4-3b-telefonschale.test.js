@@ -385,10 +385,19 @@ const NACHTRAG_POSTFACH = [
     + "                  akt.alleGelesen(); setBlatt(null); setTab(tab); }}>Ansehen</Btn>)}\n", ""],
 ];
 
+/** Bewusste Abweichung (Telefon-Durchgang Beschäftigte, 13.12.2026): Schnellfilter nur in der Liste; Tagesblatt nennt freie
+ *  Tage und bietet für vergangene keine Tauschsuche; Titel „Benachrichtigungen“; fehlende Nachweise sichtbar. Kein Radius,
+ *  keine Farbe, kein Inline-Stil. Die Paare ([neu, alt]) werden als Erstes wörtlich zurückgenommen, jedes genau einmal. */
+const NACHTRAG_BESCHAEFTIGTE = JSON.parse(lies("pruefungen/fixtures/telefon-beschaeftigte.json"));
+
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
   let heutig = ohneAbschnitt2(MOBIL, ohneStoerungAntrag(MOBIL, ohneZeittext(MOBIL, ohneVerwerfen1212(MOBIL, ohneAbweichend(MOBIL, ohneTausch1212(MOBIL, ohneHoechst1212(MOBIL, ohneEinzahlZeit(MOBIL, ohneAblauf1213(MOBIL, ohneKleinkram1213(MOBIL, lies(MOBIL)))))))))));   // jüngste Änderung: vor allen älteren Nachträgen
+  for (const [neu, alt] of NACHTRAG_BESCHAEFTIGTE) {
+    if (heutig.split(neu).length !== 2) throw new Error("Nachtrag Beschäftigte nicht genau einmal: " + neu.slice(0, 60));
+    heutig = heutig.replace(neu, () => alt);
+  }
   for (const [neu, alt] of NACHTRAG_KONTOBEGINN) {
     if (heutig.split(neu).length !== 2) throw new Error("Nachtrag Kontobeginn nicht genau einmal: " + neu.slice(0, 60));
     heutig = heutig.replace(neu, () => alt);
