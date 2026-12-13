@@ -352,3 +352,23 @@ describe("Personalakte vor dem Eintritt", () => {
     expect(html.match(/<input[^>]*min="2099-01-05"[^>]*>/)[0]).toContain('value="2099-01-05"');
   });
 });
+
+describe("Austritt der Organisationsleitung", () => {
+  const versuche = (personen) => {
+    let m = { id: "m1", personen };
+    const meldungen = [];
+    const akt = aktionenPlan({ mUpd: (f) => { m = f(m); }, melde: (t) => meldungen.push(t), sitz: {},
+      ref: { current: { session: { mandantId: "m1" }, mandanten: [m] } } });
+    akt.setzeAustritt("a", "2099-12-31");
+    return { austritt: m.personen[0].austritt, meldungen };
+  };
+  const leitung = (id, teil = {}) => ({ id, rolle: "leitung", status: "aktiv", eintritt: "2024-01-01", austritt: null, ...teil });
+  it("für die letzte wird keiner eingetragen", () => {
+    const r = versuche([leitung("a"), leitung("b", { austritt: "2026-01-31" })]);
+    expect(r.austritt).toBeNull();
+    expect(r.meldungen[0]).toContain("letzte Organisationsleitung");
+  });
+  it("mit Nachfolge wird er eingetragen", () => {
+    expect(versuche([leitung("a"), leitung("b")]).austritt).toBe("2099-12-31");
+  });
+});
