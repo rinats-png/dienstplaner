@@ -4,7 +4,9 @@ import { describe, it, expect } from "vitest";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MAnliegen } from "../src/ansichten/mobil.jsx";
-import { wartendeVergaben } from "../src/lib/offene-schichten.js";
+import { Tauschboerse } from "../src/ansichten/tauschboerse.jsx";
+import { OffeneSchichten } from "../src/ansichten/offeneschichten.jsx";
+import { wartendeVergaben, meldungsStand } from "../src/lib/offene-schichten.js";
 import { heute } from "../src/lib/datum.js";
 import { addDays } from "../src/regelwerk.js";
 
@@ -25,6 +27,14 @@ describe("Tauschbörse am Telefon", () => {
     expect(html).toContain("sucht Tausch · 06:00–14:00");
     expect(html).toContain("Du hast an diesem Tag bereits Spaet (14:00–22:00) — bei einer Meldung würden die Dienste getauscht.");
   });
+  it("derselbe Dienst: keine Meldung anbieten, es gibt nichts zu tauschen (Telefon und Rechner)", () => {
+    const m = betrieb({ [`p1|${TAG}`]: "F", [`p2|${TAG}`]: "F" }, arten);
+    const rechner = renderToStaticMarkup(h(Tauschboerse, { sitz: { mandant: m, person: m.personen[1], rolle: "mitarbeiter" }, akt: {} }));
+    for (const html of [zeige(m), rechner]) {
+      expect(html).toContain("es gibt nichts zu tauschen");
+      expect(html).not.toContain("Ich übernehme");
+    }
+  });
   it("ohne eigenen Dienst kein Tauschhinweis", () => {
     expect(zeige(betrieb({ [`p1|${TAG}`]: "F" }, arten))).not.toContain("würden die Dienste getauscht");
   });
@@ -42,5 +52,28 @@ describe("Offene Schichten: wartende Vergaben", () => {
       a("offen", addDays(heute(), -1), 1)] };
     expect(wartendeVergaben(m, heute())).toBe(2);
     expect(wartendeVergaben({}, heute())).toBe(0);
+  });
+});
+
+describe("Offene Schichten: eigene Meldung", () => {
+  it("behauptet nie, die einzige Meldung zu sein — fremde Meldungen liefert der Server nicht aus", () => {
+    expect(meldungsStand(1)).toBe("Deine Meldung ist eingegangen. Die Planung entscheidet.");
+    expect(meldungsStand(3)).toBe("3 haben sich gemeldet. Die Planung entscheidet.");
+  });
+});
+
+describe("Offene Schichten am Rechner (Beschäftigte)", () => {
+  const arten = [da("F", "Frueh", { start: "06:00", ende: "14:00" })];
+  const zeigeOffen = (bewerbungen, abweichungen = {}) => {
+    const m = { ...betrieb(abweichungen, arten), freigaben: {}, ausschreibungen: [{ id: "a1", datum: TAG, dienstId: "F", status: "offen", hinweis: "", bewerbungen }] };
+    return renderToStaticMarkup(h(OffeneSchichten, { sitz: { mandant: m, person: m.personen[1], rolle: "mitarbeiter" }, akt: {}, gehZu: () => {} }));
+  };
+  it("bietet die Meldung an, zeigt die eigene mit Rücknahme und nennt ein Hindernis", () => {
+    expect(zeigeOffen([])).toContain("Ich übernehme das");
+    const beworben = zeigeOffen([{ personId: "p2", zeit: "x" }]);
+    expect(beworben).toContain("Deine Meldung ist eingegangen");
+    expect(beworben).toContain("Zurückziehen");
+    expect(beworben).not.toContain("Ich übernehme das");
+    expect(zeigeOffen([], { [`p2|${TAG}`]: "F" })).toContain("Bewerbung nicht möglich: an diesem Tag bereits eingeteilt.");
   });
 });

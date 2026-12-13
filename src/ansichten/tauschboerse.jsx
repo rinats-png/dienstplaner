@@ -63,6 +63,8 @@ export function Tauschboerse({ sitz, akt }) {
             const eigen = a.personId === ich.id;
             const schonGemeldet = (a.interessenten || []).includes(ich.id);
             const eigenerDienst = personTag(m, ich, a.von);
+            /* Derselbe Dienst: es gäbe nichts zu tauschen (lib/veraltet.js) — dann keine Meldung anbieten. */
+            const gleich = !!da && eigenerDienst.dienstId === da.id;
             return (
               <div key={a.id} role="listitem" className="karte kachel-karte">
                 <div className="kachel-karte-kopf">
@@ -105,8 +107,8 @@ export function Tauschboerse({ sitz, akt }) {
                 {!eigen && eigenerDienst.dienstId && (
                   <div className="hinweisfeld warn">
                     <Icon n="warnung" size={16} />
-                    <span>Du hast an diesem Tag bereits {(map[eigenerDienst.dienstId] || {}).name} — bei einer
-                    Meldung würden die Dienste getauscht.</span>
+                    <span>Du hast an diesem Tag bereits {(map[eigenerDienst.dienstId] || {}).name} — {gleich
+                      ? "denselben Dienst, es gibt nichts zu tauschen." : "bei einer Meldung würden die Dienste getauscht."}</span>
                   </div>)}
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   {eigen
@@ -114,7 +116,7 @@ export function Tauschboerse({ sitz, akt }) {
                     : ich.imSchichtdienst !== false && (
                       schonGemeldet
                         ? <Btn size="sm" kind="quiet" onClick={() => akt.tauschAbmelden(a.id)}>Meldung zurücknehmen</Btn>
-                        : <Btn size="sm" kind="primary" onClick={() => akt.tauschMelden(a.id)}>Ich übernehme</Btn>)}
+                        : !gleich && <Btn size="sm" kind="primary" onClick={() => akt.tauschMelden(a.id)}>Ich übernehme</Btn>)}
                 </div>
               </div>);
           })}

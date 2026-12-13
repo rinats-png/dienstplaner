@@ -12,7 +12,7 @@ import { besetzung, hindernisse } from "../lib/fachlogik.js";
 import { lesbar } from "../ui/thema.js";
 import { neuesVorgabenBudget } from "../../server/lib/vorgabenwirkung.mjs";
 import { darf } from "../lib/berechtigung.js";
-import { OFFEN_STATUS, ausschreibungLage, bewerbbarOhneHinweis } from "../lib/offene-schichten.js";
+import { OFFEN_STATUS, ausschreibungLage, bewerbbarOhneHinweis, darfSichBewerben, meldungsStand } from "../lib/offene-schichten.js";
 
 
 /* ==========================================================================
@@ -141,6 +141,23 @@ export function OffeneSchichten({ sitz, akt, gehZu }) {
                   {lage.dringend && <Pill size="sm" tone="danger">dringend</Pill>}
                   {darfVergeben && <Btn size="sm" kind="plain" onClick={() => akt.ziehAusschreibungZurueck(a.id)}>Zurückziehen</Btn>}
                 </div>
+
+                {/* Sich melden wie am Telefon (mobil.jsx), sonst wäre die Ausschreibung in der Rechneransicht eine Sackgasse. */}
+                {!darfVergeben && darf(sitz, "req.create") && sitz.person.imSchichtdienst !== false && (() => {
+                  if ((a.bewerbungen || []).some((b) => b.personId === sitz.person.id))
+                    return (
+                      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
+                        <span style={{ fontSize: 13.5 }}>{meldungsStand(a.bewerbungen.length)}</span>
+                        <Btn size="sm" kind="quiet" onClick={() => akt.ziehBewerbungZurueck(a.id)}>Zurückziehen</Btn>
+                      </div>);
+                  const pruef = darfSichBewerben(m, sitz.person.id, a);
+                  if (!pruef.darf) return <div style={{ fontSize: 13.5, color: C.dim }}>Bewerbung nicht möglich: {pruef.grund}.</div>;
+                  return (
+                    <div style={{ display: "grid", gap: 10, justifyItems: "start" }}>
+                      {pruef.hinweise && <div className="hinweisfeld warn"><Icon n="warnung" size={14} /><span>{pruef.hinweise.join(" · ")}. Du kannst dich trotzdem melden; die Planung entscheidet.</span></div>}
+                      <Btn kind="primary" onClick={() => akt.bewirbDich(a.id, "")}>Ich übernehme das</Btn>
+                    </div>);
+                })()}
 
                 {/* Wer sich gemeldet hat und in welcher Rangfolge, sieht nur, wer vergibt.
                     Beschäftigte bekommen fremde Meldungen vom Server nicht (sicht.mjs). */}

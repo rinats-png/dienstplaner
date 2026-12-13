@@ -27,7 +27,7 @@ import { UngeplantHinweis } from "./ungeplanthinweis.jsx";
 import { Zelle } from "../ui/leisten.jsx";
 import { ABW, abwArt, personTag, urlaubskonto, offeneErfassung, freigabeStand, nachweisStand, auslastung, tagesaufgaben, wunschAm, kontoVerlauf } from "../lib/fachlogik.js";
 import { ZUSTELLARTEN, zustellwege } from "../lib/zustellung.js";
-import { darfSichBewerben, meineOffenenSchichten } from "../lib/offene-schichten.js";
+import { darfSichBewerben, meineOffenenSchichten, meldungsStand } from "../lib/offene-schichten.js";
 import { CHECK_ZEITPUNKTE, checkStand } from "../lib/checklisten.js";
 import { darfSelbstEintragen, laufendeRunde, selbstplanStand } from "../lib/selbstplanung.js";
 import { NOTRUF_ARTEN } from "../lib/notrufe.js";
@@ -544,6 +544,8 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
           const da = t && map[t.dienstId];
           const gemeldet = (a.interessenten || []).includes(ich.id);
           const meinDienst = map[personTag(m, ich, a.von).dienstId];
+          /* Derselbe Dienst: es gäbe nichts zu tauschen (lib/veraltet.js) — dann keine Meldung anbieten. */
+          const gleich = !!da && meinDienst === da;
           return (
             <MKarte key={a.id}>
               <div style={{ display: "flex", gap: 13, alignItems: "center" }}>
@@ -557,11 +559,11 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
               {a.text && <div style={{ fontSize: 13, color: C.dimmer, marginTop: 9 }}>„{a.text}"</div>}
               {meinDienst && <div className="hinweisfeld warn" style={{ marginTop: 9 }}>
                 <Icon n="warnung" size={15} />
-                <span>Du hast an diesem Tag bereits {meinDienst.name} ({zeitText(meinDienst)}) — bei einer Meldung würden die Dienste getauscht.</span>
+                <span>Du hast an diesem Tag bereits {meinDienst.name} ({zeitText(meinDienst)}) — {gleich ? "denselben Dienst, es gibt nichts zu tauschen." : "bei einer Meldung würden die Dienste getauscht."}</span>
               </div>}
-              <Btn kind={gemeldet ? "quiet" : "primary"} style={{ width: "100%", height: 46, marginTop: 13, borderRadius: "var(--v4-r-gross)" }}
+              {(gemeldet || !gleich) && <Btn kind={gemeldet ? "quiet" : "primary"} style={{ width: "100%", height: 46, marginTop: 13, borderRadius: "var(--v4-r-gross)" }}
                 onClick={() => gemeldet ? akt.tauschAbmelden(a.id) : akt.tauschMelden(a.id)}>
-                {gemeldet ? "Meldung zurücknehmen" : "Ich übernehme"}</Btn>
+                {gemeldet ? "Meldung zurücknehmen" : "Ich übernehme"}</Btn>}
             </MKarte>);
         })}
       </>)}
@@ -985,8 +987,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
                     <div style={{ fontSize: 14.5, color: C.dim, marginTop: 4 }}>
                       {da ? `${da.name} · ${da.start}–${da.ende}${zweiterZeiten(da)}` : a.dienstId}</div>
                     <div style={{ fontSize: 13, color: C.dim, marginTop: 8 }}>
-                      {anzahl === 1 ? "Du bist bisher die einzige Meldung."
-                        : `${anzahl} haben sich gemeldet. Die Planung entscheidet.`}</div>
+                      {meldungsStand(anzahl)}</div>
                     <button onClick={() => akt.ziehBewerbungZurueck(a.id)}
                       style={{ marginTop: 12, padding: "11px 18px", borderRadius: "var(--v4-r-mittel)",
                         border: `1px solid ${C.line}`, background: "transparent", color: C.dim,

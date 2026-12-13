@@ -61,6 +61,14 @@ export function Prioritaeten({ sitz, akt, gehZu, oeffneTag }) {
         text: luecken.map((b) => `${b.da.name} ${b.anzahl}/${b.soll}`).join(" · "),
         ton: "danger", weg: () => oeffneTag(d0), knopf: "Lücken schließen" });
 
+    /* RB-2: Eine offene Krankmeldung ist dringend (tagesaufgaben) und gehört zu den obersten Sachen, nicht nur in die
+       eingeklappte Liste — dieselbe Zahl und dieselbe Berechtigung wie dort. */
+    const km = aufgaben.find((a) => a.art === "krankmeldung");
+    if (km)
+      l.push({ id: "krankmeldung", zahl: km.anzahl, einheit: km.anzahl === 1 ? "Meldung" : "Meldungen",
+        titel: "Krankmeldung zu bestätigen", text: km.text,
+        ton: "danger", weg: () => gehZu("lage"), knopf: "Im Lagebild öffnen" });
+
     const offen = m.anfragen.filter((a) => a.status === "offen" && a.typ !== "einsatz").length;
     if (offen && darf(sitz, "req.approve.unit"))
       l.push({ id: "antraege", zahl: offen, einheit: offen === 1 ? "Antrag" : "Anträge",
