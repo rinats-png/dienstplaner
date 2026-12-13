@@ -1930,6 +1930,157 @@ export function betreiberStufe2Durchlassen(kennung, anker) {
   return true;
 }
 
+/* --------------------------------------------------------------------------
+   ABN-S2-a STUFE 2 — bekannte Leitungsherkunft (Betreiberfreigabe 13.12.)
+
+   Dieselbe Ausnahme wie oben für Leitungscodes, mit einem Unterschied: Es gibt
+   viele Leitungen in vielen Betrieben. Eine gemeinsame Liste oder eine gemeinsame
+   Grenze ließe sie sich gegenseitig verdrängen oder aussperren. Deshalb gelten
+   die Grenzen JE CODE (genauer: je Anker aus Codeschlüssel und Faktorkennung):
+   höchstens LEITUNG_HERKUNFT.speicher Herkünfte, je LEITUNG_HERKUNFT.tage, und
+   LEITUNG_HERKUNFT.versuche Durchlässe je Fenster. Verdrängt wird nur innerhalb
+   desselben Codes. Gegen unbegrenztes Wachsen eine Obergrenze für alle Einträge
+   (gesamtSpeicher): Ist sie erreicht, wird nichts Neues vermerkt; Vermerktes
+   bleibt (keine Verdrängung fremder Einträge). Vermerkt wird nur nach Code UND
+   zweitem Faktor einer wirksamen Leitung (daten.mjs). Wie oben: nur in Stufe 2,
+   harte Sperre und Bremse je Herkunft bleiben Pflicht, nur Prozessspeicher,
+   nur gekürzte Kennungen.
+   -------------------------------------------------------------------------- */
+export const LEITUNG_HERKUNFT = Object.freeze({
+  aktiv: false,
+  tage: 14,
+  speicher: 32,
+  versuche: Object.freeze({ versuche: 20, fenster: 300 }),
+  gesamtSpeicher: 50000,
+});
+
+/** Anker → { konten: Set, orte: Map(Kennung der Herkunft → Ende ms) }. */
+const leitungHerkunft = new Map();
+/** Kennung der Herkunft → Zahl der Anker, die sie vermerkt haben (billige Vorprüfung). */
+const leitungOrte = new Map();
+/** Ablageschlüssel → Set der Anker (Widerruf je Code ohne Durchlauf aller Einträge). */
+const leitungKonten = new Map();
+let leitungEintraege = 0;
+let leitungHerkunftAn = /** @type {boolean} */ (LEITUNG_HERKUNFT.aktiv);
+
+/**
+ * Nur für Prüfungen: die Leitungsausnahme ein- oder ausschalten (die Auslieferung liest allein LEITUNG_HERKUNFT.aktiv).
+ * @param {boolean} an
+ */
+export function leitungHerkunftPruefen(an) {
+  leitungHerkunftAn = an === true;
+}
+
+/** @param {string} anker @param {string} ort */
+function leitungOrtStreichen(anker, ort) {
+  const e = leitungHerkunft.get(anker);
+  if (!e || !e.orte.delete(ort)) return;
+  leitungEintraege--;
+  const n = (leitungOrte.get(ort) || 1) - 1;
+  if (n > 0) leitungOrte.set(ort, n); else leitungOrte.delete(ort);
+}
+
+/** @param {string} anker */
+function leitungAnkerStreichen(anker) {
+  const e = leitungHerkunft.get(anker);
+  if (!e) return 0;
+  const n = e.orte.size;
+  for (const ort of [...e.orte.keys()]) leitungOrtStreichen(anker, ort);
+  for (const ko of e.konten) {
+    const s = leitungKonten.get(ko);
+    if (s) { s.delete(anker); if (!s.size) leitungKonten.delete(ko); }
+  }
+  leitungHerkunft.delete(anker);
+  return n;
+}
+
+/**
+ * Nach einer vollständigen Anmeldung einer wirksamen Leitung (Code und zweiter Faktor) die Herkunft vermerken.
+ * Bei 32 Herkünften dieses Codes fällt dessen am frühesten ablaufende heraus; nie die eines anderen Codes.
+ * @param {string} kennung
+ * @param {{anker?: string|null, konten?: unknown[]}} [bindung]
+ */
+export function leitungHerkunftMerken(kennung, { anker = null, konten = [] } = {}) {
+  if (!leitungHerkunftAn) return;
+  const ks = (Array.isArray(konten) ? konten : []).filter((x) => typeof x === "string" && x);
+  if (typeof anker !== "string" || !anker || !ks.length) return;
+  const ms = Date.now();
+  let e = leitungHerkunft.get(anker);
+  if (e) for (const [ort, bis] of [...e.orte]) if (bis <= ms) leitungOrtStreichen(anker, ort);
+  if (e && !e.orte.size) { leitungAnkerStreichen(anker); e = undefined; }
+  if (!(e && e.orte.has(kennung)) && leitungEintraege >= LEITUNG_HERKUNFT.gesamtSpeicher) return;
+  if (!e) {
+    e = { konten: new Set(), orte: new Map() };
+    leitungHerkunft.set(anker, e);
+  }
+  for (const ko of ks) {
+    e.konten.add(ko);
+    const s = leitungKonten.get(ko) || new Set();
+    s.add(anker);
+    leitungKonten.set(ko, s);
+  }
+  leitungOrtStreichen(anker, kennung);
+  while (e.orte.size >= LEITUNG_HERKUNFT.speicher) {
+    let aeltester = "", frueh = Infinity;
+    for (const [ort, bis] of e.orte) if (bis < frueh) { frueh = bis; aeltester = ort; }
+    leitungOrtStreichen(anker, aeltester);
+  }
+  e.orte.set(kennung, ms + LEITUNG_HERKUNFT.tage * 86400000);
+  leitungEintraege++;
+  leitungOrte.set(kennung, (leitungOrte.get(kennung) || 0) + 1);
+}
+
+/**
+ * Widerruf: alle bekannten Leitungsherkünfte der genannten Codeschlüssel streichen; ohne Angabe alle.
+ * @param {unknown[]} [konten]
+ * @returns {number} gestrichene Herkünfte
+ */
+export function leitungHerkunftWiderrufen(konten) {
+  if (!Array.isArray(konten)) {
+    const n = leitungEintraege;
+    leitungHerkunft.clear(); leitungOrte.clear(); leitungKonten.clear(); leitungEintraege = 0;
+    return n;
+  }
+  let n = 0;
+  for (const ko of konten) {
+    if (typeof ko !== "string") continue;
+    for (const anker of [...(leitungKonten.get(ko) || [])]) n += leitungAnkerStreichen(anker);
+  }
+  return n;
+}
+
+/**
+ * Vorprüfung ohne Wirkung: Ausnahme an, Dienst-Deckel gerissen, Herkunft nicht hart gesperrt und von irgendeiner Leitung
+ * vermerkt? Nur dann lohnt das Lesen des Faktors für den Anker.
+ * @param {string} kennung
+ * @returns {boolean}
+ */
+export function leitungStufe2Moeglich(kennung) {
+  const ms = Date.now();
+  return leitungHerkunftAn && hartGesamtBis > ms && !((hartBis.get(kennung) || 0) > ms) && leitungOrte.has(kennung);
+}
+
+/**
+ * Stufe 2: Darf ein GÜLTIGER Leitungscode dieser Herkunft am gerissenen Dienst-Deckel vorbei (dann nur je Herkunft
+ * gezählt)? Nur wenn genau dieser Code mit diesem Faktor (anker) die Herkunft vermerkt hat, sie nicht abgelaufen ist und
+ * die Grenze DIESES Codes Platz hat; zählt dann einen Durchlass. Vorher sperrAuswertungenAbwarten(kennung).
+ * @param {string} kennung
+ * @param {string|null} anker
+ * @returns {boolean}
+ */
+export function leitungStufe2Durchlassen(kennung, anker) {
+  if (!leitungStufe2Moeglich(kennung) || typeof anker !== "string" || !anker) return false;
+  const e = leitungHerkunft.get(anker);
+  const ms = Date.now();
+  if (!e || !((e.orte.get(kennung) || 0) > ms)) return false;
+  const g = LEITUNG_HERKUNFT.versuche;
+  const gl = fensterLage(ms, g.fenster);
+  const z = `leith:${anker.slice(0, 32)}`;
+  if (gewichtet(notLesen(`${z}:${gl.index}`), notLesen(`${z}:${gl.index - 1}`), gl.anteil) >= g.versuche) return false;
+  notZaehlen(`${z}:${gl.index}`, gl.ende + g.fenster * 1000);
+  return true;
+}
+
 /** Kennung → Promise, das sich erfüllt, wenn alle bisher angemeldeten Auswertungen dieser Herkunft gezählt sind. */
 const auswertungen = new Map();
 /** Kennung → Zahl der angemeldeten, noch nicht gezählten Auswertungen (Diagnose und Prüfungen). */
@@ -1998,7 +2149,9 @@ export function sperrversuchZuruecksetzen() {
   zuletztGeraeumt = 0;
   betreiberHerkunft.clear();
   betreiberHerkunftAn = BETREIBER_HERKUNFT.aktiv;
-  for (const k of [...not.keys()]) if (k.startsWith("sperrv:") || k.startsWith("betrh:")) not.delete(k);
+  leitungHerkunftWiderrufen();
+  leitungHerkunftAn = LEITUNG_HERKUNFT.aktiv;
+  for (const k of [...not.keys()]) if (k.startsWith("sperrv:") || k.startsWith("betrh:") || k.startsWith("leith:")) not.delete(k);
 }
 
 /* --------------------------------------------------------------------------

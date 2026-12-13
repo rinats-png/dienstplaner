@@ -1197,7 +1197,8 @@ describe("ABN-S2-a Stufe 2: bekannte Betreiberherkunft (BETREIBER_HERKUNFT, dunk
     expect(SCH.herkunftBestimmen("203.0.113.9", "10.91.200.1", SCH.vertrauteListe("")), "ohne Liste: nie der Kopf").toBe("203.0.113.9");
   });
 
-  it("S2-a15 Leitung in Stufe 2 mit eingeschalteter Ausnahme: der gültige Leitungscode wartet weiter (die Ausnahme gilt nur für Betreibercodes)", async () => {
+  it("S2-a15 Leitung ohne zweiten Faktor in Stufe 2, beide Ausnahmen an: der gültige Leitungscode wartet weiter (nur Code und Faktor vermerken eine Herkunft)", async () => {
+    SCH.leitungHerkunftPruefen(true);
     SCH.betreiberHerkunftPruefen(true);
     const raum = "abn-s2a-leitung";
     await raumAnlegen(raum);
@@ -1210,5 +1211,168 @@ describe("ABN-S2-a Stufe 2: bekannte Betreiberherkunft (BETREIBER_HERKUNFT, dunk
     await stufe2(93);
     expect((await a.roh({}, ipA)).status, "Betreiber: bis zum Faktor").toBe(401);
     expect((await anmelden(code, ipL)).status, "Leitung von ihrer gewohnten Herkunft").toBe(429);
+  });
+
+  /* ---------- Stufe 2 für Leitungen (LEITUNG_HERKUNFT, Betreiberfreigabe 13.12.): je Bedingung eine Prüfung ---------- */
+  /** Leitungscode (Person l1 oder angegeben) mit eingerichtetem zweitem Faktor. */
+  async function leitungMitFaktor(raum, personId = "l1", rolle = "leitung") {
+    const { hotp, base32Dekodieren, schrittZu } = await import("../server/lib/zweifaktor.mjs");
+    const code = await codeAnlegen(raum, rolle, personId);
+    const roh = (rumpf, ip) => anfrage(daten, "/api/anmelden", { rumpf: { zugangscode: code, ...rumpf }, ip });
+    const beg = await roh({ zweifaktorAktion: "beginnen" });
+    expect(beg.geheimnis, beg.roh).toBeTruthy();
+    const totp = () => { vi.setSystemTime(Date.now() + 30000); return hotp(base32Dekodieren(beg.geheimnis), schrittZu(Date.now())); };
+    const fest = await roh({ zweifaktorAktion: "bestaetigen", zweifaktor: totp() });
+    expect(fest.status, fest.roh).toBe(200);
+    return { code, roh, mitFaktor: (ip) => roh({ zweifaktor: totp() }, ip) };
+  }
+  afterEach(() => SCH.leitungHerkunftPruefen(SCH.LEITUNG_HERKUNFT.aktiv));
+
+  it("S2-L1 Auslieferungswert und Grenzen: 14 Tage, 32 Herkünfte und 20 Durchlässe je 300 s JE CODE; ausgeschaltet wird nichts vermerkt und nichts durchgelassen", async () => {
+    expect(SCH.LEITUNG_HERKUNFT).toMatchObject({ aktiv: false, tage: 14, speicher: 32, versuche: { versuche: 20, fenster: 300 } });
+    SCH.leitungHerkunftPruefen(false);
+    await raumAnlegen("abn-s2l-aus");
+    const l = await leitungMitFaktor("abn-s2l-aus");
+    const ip = "10.81.200.1";
+    expect((await l.mitFaktor(ip)).status).toBe(200);
+    await stufe2(81);
+    expect((await l.roh({}, ip)).status, "aus: Stufe 2 wie bisher").toBe(429);
+  });
+
+  it("S2-L2 keine Umgehung von Code und Faktor: bekannte Leitungsherkunft kommt in Stufe 2 nur bis zum zweiten Faktor; Token nur mit Faktor; fremde Herkunft, falscher und gesperrter Code warten", async () => {
+    SCH.leitungHerkunftPruefen(true);
+    const raum = "abn-s2l-an";
+    await raumAnlegen(raum);
+    const l = await leitungMitFaktor(raum);
+    const bekannt = "10.82.200.1";
+    expect((await l.mitFaktor(bekannt)).status).toBe(200);
+    await stufe2(82);
+    const fremd = await l.roh({}, "10.82.200.2");
+    expect(fremd.status, `neue Herkunft: Stufe 2 wie bisher: ${fremd.roh}`).toBe(429);
+    const ohne = await l.roh({}, bekannt);
+    expect(ohne.status, ohne.roh).toBe(401);
+    expect(ohne.zweifaktor).toBe("erforderlich");
+    expect(ohne.token).toBeUndefined();
+    const falschFaktor = await l.roh({ zweifaktor: "000000" }, bekannt);
+    expect(falschFaktor.token, "falscher Faktor: keine Sitzung").toBeUndefined();
+    const mit = await l.mitFaktor(bekannt);
+    expect(mit.status, mit.roh).toBe(200);
+    expect(mit.token).toBeTruthy();
+    expect((await anmelden("FALS-LEIT-0001", bekannt)).status, "falscher Code von dort").toBe(429);
+    await kontoSchreiben(laden(), ablageSchluessel(l.code), { name: "Pruefung", bestand: raum, rolle: "leitung", person: "l1",
+      betrieb: 0, mandantId: `m-${raum}`, gesperrt: true, angelegt: "2026-01-01T00:00:00.000Z" });
+    expect((await l.roh({}, bekannt)).status, "gesperrter Code von seiner bekannten Herkunft").toBe(429);
+  });
+
+  it("S2-L3 keine pauschale Ausnahme nach Rolle oder Herkunft: andere Leitung, Planung mit Faktor und Leitung ohne Faktor von der bekannten Herkunft warten; Planung wird nie vermerkt", async () => {
+    SCH.leitungHerkunftPruefen(true);
+    const raum = "abn-s2l-rolle";
+    await raumAnlegen(raum);
+    const a = await leitungMitFaktor(raum);
+    const b = await leitungMitFaktor(raum);
+    const p = await leitungMitFaktor(raum, "p1", "planer");
+    const ohne = await codeAnlegen(raum, "leitung", "l1");
+    const ipA = "10.83.200.1", ipP = "10.83.200.2";
+    expect((await a.mitFaktor(ipA)).status).toBe(200);
+    expect((await p.mitFaktor(ipP)).status).toBe(200);
+    await stufe2(83);
+    expect((await b.roh({}, ipA)).status, "andere Leitung, Herkunft von A").toBe(429);
+    expect((await anmelden(ohne, ipA)).status, "Leitungscode ohne Faktor, Herkunft von A").toBe(429);
+    expect((await p.roh({}, ipP)).status, "Planung mit Faktor: keine Ausnahme").toBe(429);
+    expect((await a.roh({}, ipA)).status, "A selbst: bis zum Faktor").toBe(401);
+  });
+
+  it("S2-L4 Brute-Force-Schutz unverändert: Rateversuche der bekannten Herkunft sperren sie hart, auch für die Leitung; 30 parallele gültige Anmeldungen: höchstens 8 bis zum Faktor, kein Token", async () => {
+    SCH.leitungHerkunftPruefen(true);
+    const raum = "abn-s2l-rat";
+    await raumAnlegen(raum);
+    const l = await leitungMitFaktor(raum);
+    const ipPar = "10.84.200.1", ipRat = "10.84.200.2";
+    expect((await l.mitFaktor(ipPar)).status).toBe(200);
+    expect((await l.mitFaktor(ipRat)).status).toBe(200);
+    await stufe2(84);
+    const r = await Promise.all(Array.from({ length: 30 }, () => l.roh({}, ipPar)));
+    expect(r.some((x) => x.token)).toBe(false);
+    expect(r.every((x) => x.status === 401 || x.status === 429), r.map((x) => x.status).join()).toBe(true);
+    const durch = r.filter((x) => x.status === 401).length;
+    expect(durch).toBeGreaterThanOrEqual(1);
+    expect(durch, "Bremse je Herkunft bleibt Pflicht").toBeLessThanOrEqual(SCH.GRENZEN.anmelden.versuche);
+    for (let i = 0; i < 9; i++) expect((await anmelden(`FALS-LRAT-${i}`, ipRat)).status).toBe(429);
+    expect((await l.roh({}, ipRat)).status, "harte Sperre gilt auch für die bekannte Leitungsherkunft").toBe(429);
+  });
+
+  it("S2-L5 keine Umgehung über Kopfzeilen: der Server setzt die Herkunft selbst (server.mjs, herkunftBestimmen); ein erfundener Kopf einer fremden Gegenstelle ergibt deren Adresse, nicht die bekannte", () => {
+    SCH.leitungHerkunftPruefen(true);
+    const v = SCH.vertrauteListe("172.30.0.2");
+    const bekannt = SCH.herkunftBestimmen("172.30.0.2", "198.51.100.7", v);
+    const gefaelscht = SCH.herkunftBestimmen("203.0.113.9", "198.51.100.7", v);
+    expect(gefaelscht).toBe("203.0.113.9");
+    const kopf = (ip) => SCH.kennung(new Request("http://x/", { headers: { "x-forwarded-for": ip } }), null);
+    for (let q = 0; q < 134; q++) for (let i = 0; i < 9; i++) SCH.sperrversuchZaehlen(`a:kopf-${q}`, 300);
+    SCH.leitungHerkunftMerken(kopf(bekannt), { anker: "AK", konten: ["kk"] });
+    expect(SCH.leitungStufe2Durchlassen(kopf(bekannt), "AK")).toBe(true);
+    expect(SCH.leitungStufe2Durchlassen(kopf(gefaelscht), "AK"), "Kopf einer fremden Gegenstelle").toBe(false);
+  });
+
+  it("S2-L6 keine gegenseitige Aussperrung: Grenze und Speicher je Code — eine Leitung, die ihre 20 Durchlässe oder 33 Herkünfte verbraucht, verdrängt oder sperrt keine andere; voller Gesamtspeicher verdrängt nichts", () => {
+    SCH.leitungHerkunftPruefen(true);
+    for (let q = 0; q < 134; q++) for (let i = 0; i < 9; i++) SCH.sperrversuchZaehlen(`a:aus-${q}`, 300);
+    SCH.leitungHerkunftMerken("a:geteilt", { anker: "A", konten: ["ka"] });
+    SCH.leitungHerkunftMerken("a:geteilt", { anker: "B", konten: ["kb"] });
+    SCH.leitungHerkunftMerken("a:nurB", { anker: "B", konten: ["kb"] });
+    const a = Array.from({ length: 25 }, () => SCH.leitungStufe2Durchlassen("a:geteilt", "A"));
+    expect(a.filter(Boolean).length, "Grenze je Code").toBe(20);
+    expect(SCH.leitungStufe2Durchlassen("a:geteilt", "B"), "B an derselben Herkunft unberührt").toBe(true);
+    for (let i = 0; i < 40; i++) { vi.advanceTimersByTime(1); SCH.leitungHerkunftMerken(`a:viele-${i}`, { anker: "A", konten: ["ka"] }); }
+    expect(SCH.leitungStufe2Moeglich("a:nurB") && SCH.leitungStufe2Durchlassen("a:nurB", "B"), "B nicht verdrängt").toBe(true);
+    expect(SCH.leitungStufe2Moeglich("a:viele-0"), "A verdrängt nur eigene").toBe(false);
+    expect(SCH.leitungStufe2Moeglich("a:viele-39")).toBe(true);
+    /* Gesamtspeicher voll: Bekanntes bleibt, Neues wird nicht vermerkt. */
+    SCH.leitungHerkunftWiderrufen();
+    SCH.leitungHerkunftMerken("a:alt", { anker: "ALT", konten: ["kalt"] });
+    for (let i = 1; i < SCH.LEITUNG_HERKUNFT.gesamtSpeicher; i++) SCH.leitungHerkunftMerken(`a:f-${i}`, { anker: `F${i}`, konten: [`kf${i}`] });
+    SCH.leitungHerkunftMerken("a:neu", { anker: "NEU", konten: ["kneu"] });
+    expect(SCH.leitungStufe2Moeglich("a:neu"), "voll: nichts Neues").toBe(false);
+    expect(SCH.leitungStufe2Durchlassen("a:alt", "ALT"), "voll: Bekanntes bleibt").toBe(true);
+  });
+
+  it("S2-L7 Ablauf und Widerruf: 14 Tage; Beenden der Sitzungen, Anmeldung ohne Faktor oder anderer Anker streichen bzw. passen nicht; Rückweg nach Stufe 2 unverändert", async () => {
+    SCH.leitungHerkunftPruefen(true);
+    const { sitzungenBeendenWenn } = await import("../server/lib/sitzungen.mjs");
+    const raum = "abn-s2l-wid";
+    await raumAnlegen(raum);
+    const a = await leitungMitFaktor(raum);
+    const c = await leitungMitFaktor(raum);
+    const ipA = "10.86.200.1", ipC = "10.86.200.2";
+    expect((await a.mitFaktor(ipA)).status).toBe(200);
+    expect((await c.mitFaktor(ipC)).status).toBe(200);
+    await stufe2(86);
+    expect((await a.roh({}, ipA)).status).toBe(401);
+    expect((await c.roh({}, ipC)).status).toBe(401);
+    const kC = ablageSchluessel(c.code);
+    expect((await sitzungenBeendenWenn((sit) => sit.konto === kC)).beendet).toBeGreaterThan(0);
+    expect((await c.roh({}, ipC)).status, "nach Beenden der Sitzungen").toBe(429);
+    expect((await a.roh({}, ipA)).status, "A unberührt").toBe(401);
+    expect(SCH.leitungStufe2Durchlassen(SCH.kennung(new Request("http://x/", { headers: { "x-forwarded-for": ipA } }), null), "anderer-anker"),
+      "anderer Faktor: kein Durchlass").toBe(false);
+    /* Rückweg: Stufe 2 vorbei — gewöhnliche Anmeldung mit Faktor. */
+    SCH.sperrversuchZuruecksetzen();
+    SCH.leitungHerkunftPruefen(true);
+    const neu = await c.mitFaktor(ipC);
+    expect(neu.status, neu.roh).toBe(200);
+    expect(neu.token).toBeTruthy();
+    /* Ablauf: nach 14 Tagen ohne Anmeldung gilt die Herkunft nicht mehr. */
+    vi.setSystemTime(Date.now() + 14 * 86400000 + 60000);
+    await stufe2(87);
+    expect((await c.roh({}, ipC)).status, "nach 14 Tagen").toBe(429);
+    /* Widerruf im Speicher je Code */
+    SCH.leitungHerkunftMerken("a:w1", { anker: "W1", konten: ["kw1"] });
+    SCH.leitungHerkunftMerken("a:w2", { anker: "W2", konten: ["kw2", "kw2alt"] });
+    expect(SCH.leitungHerkunftWiderrufen(["kw2alt"])).toBe(1);
+    expect(SCH.leitungStufe2Durchlassen("a:w2", "W2")).toBe(false);
+    expect(SCH.leitungStufe2Durchlassen("a:w1", "W1")).toBe(true);
+    SCH.leitungHerkunftMerken("a:w3", { anker: null, konten: ["kw3"] });
+    SCH.leitungHerkunftMerken("a:w4", { anker: "W4", konten: [] });
+    expect([SCH.leitungStufe2Moeglich("a:w3"), SCH.leitungStufe2Moeglich("a:w4")]).toEqual([false, false]);
   });
 });
