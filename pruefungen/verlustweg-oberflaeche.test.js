@@ -340,7 +340,7 @@ describe("Wiedergabe", () => {
   });
   it("Betreiber (Entscheidung 2026-12-02): Ersteinrichtung des zweiten Faktors in der Anmeldemaske ja, Verlustweg nein", async () => {
     const main = (await readFile(new URL("../src/main.jsx", import.meta.url), "utf8")).replace(/\r\n/g, "\n");
-    expect(main).toMatch(/\{zfVerwalten && <ZugangZweifaktor key=\{zfVerlust\} F=\{C\} verlustStart=\{zfVerlust > 0 && !betreiber\} betreiber=\{betreiber\} \/>\}/);
+    expect(main).toMatch(/\{zfVerwalten && <ZugangZweifaktor key=\{zfVerlust\} F=\{C\} verlustStart=\{zfVerlust > 0 && !betreiber\} betreiber=\{betreiber\}\s+onEingerichtet=\{\(\) => setFehler\(fehlerNachEinrichtung\)\} \/>\}/);
     expect(main).not.toMatch(/\{!betreiber && zfVerwalten && <ZugangZweifaktor/);          // Einrichtung nicht mehr verwehrt
     expect(main).not.toMatch(/verlustStart=\{zfVerlust > 0\}/);                            // Betreiber startet nie im Verlustweg
     const betrieb = html(h(Z.ZugangZweifaktor, { F, betreiber: true, verlustStart: false }));

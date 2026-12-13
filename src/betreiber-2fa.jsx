@@ -56,6 +56,13 @@ async function betreiberRufen(aktion, zugangscode, code) {
       ...(code ? { zweifaktor: code } : {}) }) }));
 }
 
+const FAKTOR_FEHLT_TEXT = "Für diesen Zugang ist ein zweiter Faktor Pflicht und noch nicht eingerichtet. "
+  + "Unten einrichten: Code eingeben, „Stand abfragen“, „Einrichten“, das Geheimnis in die Authenticator-App übernehmen und mit dem "
+  + "ersten Code bestätigen. Danach hier mit dem nächsten Code aus der App anmelden.";
+
+/** Nach bestätigter Einrichtung stimmt „noch nicht eingerichtet“ nicht mehr — dieser Text verschwindet, jeder andere bleibt. */
+export const fehlerNachEinrichtung = (text) => (text === FAKTOR_FEHLT_TEXT ? null : text);
+
 /**
  * Was die Anmeldemaske nach einer Absage mit zweitem Faktor zeigt (W3, 2026-12-03). `zweifaktor: "einrichten"` heißt: Pflicht, aber
  * noch nicht eingerichtet — dann gibt es keinen Code aus der App; die Einrichtung wird aufgeklappt und der Text erklärt die Schritte
@@ -67,9 +74,7 @@ export function anmeldeFaktorLage(fehler) {
   const text = fehler && typeof fehler.message === "string" ? fehler.message : "";
   if (!fehler || !fehler.zweifaktor) return { codeFeld: false, einrichtungOffen: false, text };
   if (fehler.zweifaktor === "einrichten")
-    return { codeFeld: false, einrichtungOffen: true, text: "Für diesen Zugang ist ein zweiter Faktor Pflicht und noch nicht eingerichtet. "
-      + "Unten einrichten: Code eingeben, „Stand abfragen“, „Einrichten“, das Geheimnis in die Authenticator-App übernehmen und mit dem "
-      + "ersten Code bestätigen. Danach hier mit dem nächsten Code aus der App anmelden." };
+    return { codeFeld: false, einrichtungOffen: true, text: FAKTOR_FEHLT_TEXT };
   return { codeFeld: true, einrichtungOffen: false, text };
 }
 
@@ -81,7 +86,7 @@ export function standNachBestaetigung(stand, antwort) {
 
 /* Geführte Einrichtung (Nr. 47): `art` bestimmt die Sätze zur künftigen Anmeldung, zum Gerätewechsel und zum Verlust
    (betreiber | verwalter | zugang); `F` sind die Farben der Bausteine (Konsole: die Palette der Anwendung). */
-function Abschnitt({ ui, titel, feld, feldHinweis, rufen, pflichtText, erneuern = false, art = "zugang", F = C }) {
+function Abschnitt({ ui, titel, feld, feldHinweis, rufen, pflichtText, erneuern = false, art = "zugang", F = C, onEingerichtet = null }) {
   const [ausweis, setAusweis] = useState("");
   const [code, setCode] = useState("");
   const [stand, setStand] = useState(null);
@@ -106,6 +111,7 @@ function Abschnitt({ ui, titel, feld, feldHinweis, rufen, pflichtText, erneuern 
   const bestaetigen = schritt("bestaetigen", (a) => {
     setEinrichtung(null); setWiederherstellung(a.wiederherstellung || []); setAbgelegt(false); setNeu(true);
     setStand((s) => standNachBestaetigung(s, a));
+    if (onEingerichtet) onEingerichtet();
   });
   const neueCodes = schritt("wiederherstellung-neu", (a) => {
     setWiederherstellung(a.wiederherstellung || []); setAbgelegt(false); setNeu(false);
@@ -225,7 +231,7 @@ const ZUI = { Card: ZCard, CardHead: ZCardHead, Field: ZField, Inp: ZInp, Btn: Z
 
 /** Zweiter Faktor für den eigenen Zugangscode (Anmeldemaske, SI-P4). `F`: Farben der Maske.
  *  `verlustStart` (WR-6): den Weg „Zugang verloren" gleich aufgeklappt zeigen (Verweis aus dem Feld für den Code aus der App). */
-export function ZugangZweifaktor({ F, verlustStart = false, betreiber = false }) {
+export function ZugangZweifaktor({ F, verlustStart = false, betreiber = false, onEingerichtet = null }) {
   return (
     <FarbenKontext.Provider value={F}>
       <Abschnitt ui={ZUI} titel={betreiber ? "Zweiter Faktor für deinen Betreibercode" : "Zweiter Faktor für deinen Zugangscode"}
@@ -233,7 +239,8 @@ export function ZugangZweifaktor({ F, verlustStart = false, betreiber = false })
         feldHinweis={betreiber
           ? "Erstmalige Einrichtung des Authenticators für die Betreiberkonsole: Code eingeben, „Einrichten“, Geheimnis in die App übernehmen, mit dem ersten Code bestätigen. Der Code wird nirgends gespeichert; es entsteht keine Anmeldung."
           : "Für Leitung, Planung und Kunde. Der Code wird nirgends gespeichert; es entsteht keine Anmeldung."}
-        rufen={betreiberRufen} pflichtText=" · Pflicht für diesen Zugang" art={betreiber ? "betreiber" : "zugang"} F={F} />
+        rufen={betreiberRufen} pflichtText=" · Pflicht für diesen Zugang" art={betreiber ? "betreiber" : "zugang"} F={F}
+        onEingerichtet={onEingerichtet} />
       {!betreiber && <ZCard>
         <div style={{ padding: 22, display: "grid", gap: 13, maxWidth: 560 }}>
           <VerlustWeg ui={ZUI} start={verlustStart ? "traeger" : null} />

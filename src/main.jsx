@@ -13,7 +13,7 @@ import { Icon } from "./gestalt/icons.jsx";
 import { STUFEN, paketeAngebot, buchbareAuswahl, preisFuer, passendeStufe, branchenpaketeHinweis, leistungenAnzeige,
   oeffentlicherPreishinweis, TESTTAGE, preisKennzeichnung } from "./stufen.js";
 import { STANDORT_BAENDER } from "./standorte.js";
-import { ZweifaktorFeld, ZugangZweifaktor, anmeldeFaktorLage } from "./betreiber-2fa.jsx";
+import { ZweifaktorFeld, ZugangZweifaktor, anmeldeFaktorLage, fehlerNachEinrichtung } from "./betreiber-2fa.jsx";
 import { CODEFELD } from "./lib/eingabefelder.js";
 import { useVerlustSperre } from "./verlustweg.jsx";
 import { halter as verlustHalter } from "./lib/verlustweg-halter.js";
@@ -996,7 +996,8 @@ function Einstieg() {
                     opacity: zfVerwalten && verlustSperre ? 0.55 : 1, padding: "16px 0 0", display: "block", textAlign: "left" }}>
                   {zfVerwalten ? (verlustSperre ? "Schließen erst nach dem Sichern des angezeigten Werts" : "Zwei-Faktor-Einrichtung schließen")
                     : "Zweiten Faktor einrichten oder verwalten"}</button>)}
-              {zfVerwalten && <ZugangZweifaktor key={zfVerlust} F={C} verlustStart={zfVerlust > 0 && !betreiber} betreiber={betreiber} />}
+              {zfVerwalten && <ZugangZweifaktor key={zfVerlust} F={C} verlustStart={zfVerlust > 0 && !betreiber} betreiber={betreiber}
+                onEingerichtet={() => setFehler(fehlerNachEinrichtung)} />}
             </div>
           </>)}
         </>)}
