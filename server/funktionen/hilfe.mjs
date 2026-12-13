@@ -2,10 +2,10 @@ import { getStore } from "../lib/ablage.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
-import { wirksameRolle, sitzungsRolleBekannt } from "../lib/rechte.mjs";
+import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
-import { hilfeModus } from "../lib/schalter.mjs";
+import { hilfeModus, kiNotschalterGreift } from "../lib/schalter.mjs";
 import { hilfeGateway } from "../lib/intelligence/hilfe/gateway.mjs";
 import { hilfeBeantworten } from "../lib/intelligence/hilfe/assistent.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
@@ -46,7 +46,15 @@ export default async (req) => {
     if (s.rolle === "betreiber" || !sitzungsRolleBekannt(s.rolle)) return antwort({ fehler: "Keine Berechtigung." }, 403);
 
     const modus = hilfeModus();
-    if (istStatus) return antwort({ modus, modell: modus === "an" && hilfeGateway() !== null });
+    /* WP-I16: der Betreiber-Notschalter nimmt nur das Modell weg (Gateway null); die deterministische Suche in den Hilfetexten bleibt.
+       Ohne lesbaren Betrieb greift er wie für einen unbekannten Betrieb (nur eine Angabe für alle trifft dann). */
+    const notschalter = (b) => { const m = b ? eigenerMandant(b, s) : null; return kiNotschalterGreift(s.bestand, m ? m.id : ""); };
+    if (istStatus) {
+      const g = modus === "an" ? hilfeGateway() : null;
+      if (!g) return antwort({ modus, modell: false });
+      const gl = await bestandLesen(store(), s.bestand);
+      return antwort({ modus, modell: !notschalter(gl && gl.bestand) });
+    }
     if (modus === "aus") return antwort({ fehler: "Gibt es nicht." }, 404);
 
     /* Die Rolle, die tatsächlich gilt (Person im Betrieb), nicht die des Zugangscodes — wie in zustellung.mjs. */
@@ -68,7 +76,7 @@ export default async (req) => {
       return antwort({ fehler: "Ungültig.", text: "Bitte nur eine Frage senden." }, 400);
 
     const r = await hilfeBeantworten({ rolle: rolleWirksam, frage: rumpf.frage, modus,
-      gateway: hilfeGateway(), sitzung: { ...s, rolle: rolleWirksam } });
+      gateway: notschalter(bestand) ? null : hilfeGateway(), sitzung: { ...s, rolle: rolleWirksam } });
     if (!r.ok) return antwort({ fehler: "Ungültig.", code: r.code, text: r.text }, 400);
     return antwort(r);
   } catch (e) {

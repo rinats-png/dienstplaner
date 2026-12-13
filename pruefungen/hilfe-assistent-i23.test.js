@@ -548,3 +548,38 @@ describe("S8 die Suche ist deterministisch", () => {
     }
   });
 });
+
+describe("S9 Betreiber-Notschalter CENTRIC_KI_NOTSCHALTER (WP-I16): nur das Modell fällt weg, die Suche bleibt", () => {
+  afterEach(() => { delete process.env.CENTRIC_KI_NOTSCHALTER; });
+  it("alle oder dieser Betrieb: kein Gateway-Aufruf, Status ohne Modell, Hilfetexte unverändert; fremder Betrieb und false lassen das Modell", async () => {
+    process.env.CENTRIC_HILFE_ASSISTENT = "an";
+    const g = gw.gateway = spion(FERTIG);
+    const ohne = await frage(T.ma, "Wie kann ich ein- und ausstempeln?");
+    expect(ohne.modell.status).toBe("fertig");
+    for (const wert of ["true", "hil/m-a", "Tippfehler"]) {
+      process.env.CENTRIC_KI_NOTSCHALTER = wert;
+      const r = await frage(T.ma, "Wie kann ich ein- und ausstempeln?");
+      expect(r.status, wert).toBe(200);
+      expect(r.modell, wert).toEqual({ status: "nicht_verfuegbar", text: "nicht verfügbar" });
+      expect(r.passagen, wert).toEqual(ohne.passagen);
+      expect((await status(T.ma)).modell, wert).toBe(false);
+    }
+    expect(g.aufrufe).toHaveLength(1);
+    for (const wert of ["false", "hil/m-b", "anderer/m-a"]) {
+      process.env.CENTRIC_KI_NOTSCHALTER = wert;
+      expect((await frage(T.ma, "Wie kann ich ein- und ausstempeln?")).modell.status, wert).toBe("fertig");
+      expect((await status(T.ma)).modell, wert).toBe(true);
+    }
+  });
+  it("im Servergraph hängt nur hilfe.mjs ein Gateway ein, und nur hinter dem Notschalter", async () => {
+    const dir = new URL("../server/funktionen/", import.meta.url);
+    const mit = [];
+    for (const f of await readdir(dir)) {
+      const q = await readFile(new URL(f, dir), "utf8");
+      if (/hilfeGateway\(|erzeugeGateway|erzeugeBatchLauf|erzeugeKiPort|gateway:\s*(?!null)/.test(q)) mit.push(f);
+    }
+    expect(mit).toEqual(["hilfe.mjs"]);
+    const q = await readFile(new URL("hilfe.mjs", dir), "utf8");
+    expect(q).toContain("gateway: notschalter(bestand) ? null : hilfeGateway()");
+  });
+});

@@ -669,7 +669,7 @@ export const vertretungArtAn = () => process.env.CENTRIC_VERTRETUNG_ART === "tru
 
 export const brZustaendigkeitVorbereitungAn = () => process.env.CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG === "true";
 
-/* WP-I16: Betreiber-Notschalter der Intelligence-Funktionen (F3, F5, F6, F15; server/funktionen), alle oder einzelne Betriebe.
+/* WP-I16: Betreiber-Notschalter der Intelligence-Funktionen (F3, F5, F6, F15; beim Hilfe-Assistenten F9 nur das Modell; server/funktionen), alle oder einzelne Betriebe.
    Er sperrt nur, er schaltet nie etwas ein: die Konstanten der Wege und die Steuerung des Betriebs (Pause, Hauptschalter, Funktion)
    gelten unverändert daneben. Unbelegt, leer oder genau `false` = frei. Sonst Liste <raum>/<betrieb>; sobald EIN Eintrag nicht
    diese Form hat (auch `true`, `alle`, ein Tippfehler), sind alle Betriebe aus: ein Notschalter soll an keiner Schreibweise
