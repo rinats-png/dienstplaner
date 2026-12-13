@@ -199,4 +199,13 @@ describe("Server: große Rümpfe nur mit bekannter Sitzung", { timeout: 60000 },
     expect((await senden("/api/bestand", 6 * MB + 1, token)).status).toBe(413);
     expect((await senden("/api/anmelden", 2 * MB, token)).status).toBe(400);
   });
+
+  it("die Grenze ohne Sitzung gilt für jeden Weg; der Server bleibt erreichbar", async () => {
+    for (const weg of ["/einrichten", "/starten", "/lage", "/api/registrierung",
+      "/zustellung/abmelden", "/kalender/abo"]) {
+      const gross = await senden(weg, 64 * 1024 + 1, null);
+      expect(gross.status, weg).toBe(401);
+    }
+    expect((await fetch(`${basis}/gesund`)).status).toBe(200);
+  });
 });

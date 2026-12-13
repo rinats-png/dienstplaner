@@ -157,8 +157,8 @@ async function funktionenLaden() {
         /* Abschaltbarer Weg (z. B. Import, CENTRIC_IMPORT_AKTIV): `config.aktiv()` wird je Anfrage gefragt;
            falsch → 404, bevor ein Rumpf gelesen oder die Funktion aufgerufen wird. */
         aktiv: typeof modul.config.aktiv === "function" ? modul.config.aktiv : null,
-        /* `config.ohneSitzungMax`: Ohne bekannte Sitzung wird höchstens so viel eingelesen (0: keine solche Grenze). */
-        ohneSitzungMax: Number.isInteger(modul.config.ohneSitzungMax) ? modul.config.ohneSitzungMax : 0,
+        /* Ohne bekannte Sitzung wird je Anfrage höchstens so viel eingelesen; `config.ohneSitzungMax` ändert den Wert. */
+        ohneSitzungMax: Number.isInteger(modul.config.ohneSitzungMax) ? modul.config.ohneSitzungMax : 64 * 1024,
         rumpfMax: (() => {   // IMP-3: Grenze je Weg, sonst der Wert der Funktion, sonst RUMPF_MAX
           const je = modul.config.rumpfMaxJeWeg && modul.config.rumpfMaxJeWeg[muster];
           const g = Number.isInteger(je) && je > 0 ? je : modul.config.rumpfMax;
