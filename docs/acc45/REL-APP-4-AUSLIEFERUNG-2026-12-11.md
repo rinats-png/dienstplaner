@@ -520,3 +520,10 @@ Inhalt: § 34a GewO – neue Sicherheits- und Leitstellenbetriebe prüfen Bewach
 - Dunkel/aus: Vertretungswege (E7-W), Betreiberherkunft bei Anmeldeflut (nicht aktiviert).
 - Prüfungen: CI auf dem ausgelieferten Commit vollständig grün (einschließlich Browserabnahme und WCAG).
 - Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
+
+## 4az — 13.12.2026, 10:30 Uhr (MEZ)
+- Bild `centric-dp:89aeaa85` (`sha256:fc4fb37b4803b1d3627eb234ebfd08fbe58b7ced242bd253ca14c905df408291`); Rückweg `centric-dp:4ade5848`, Satz `.vor-20261213T092935Z`.
+- Inhalt: Korrekturen aus den Browserdurchgängen (Telefon, Rollen, Betreiberkonsole, Website, Anträge/Tausch, Planung, Zeiterfassung, Team/Regeln); Nachlesen schreibt den Stand erst bei Übernahme fort (fremde Änderungen werden nicht mehr überschrieben); Größenhinweis für Leitung und Planung.
+- Aus: Lesefenster (Schalter `CENTRIC_BESTAND_FENSTER` nicht gesetzt).
+- Prüfungen: CI auf dem ausgelieferten Commit vollständig grün; Lesefenster unabhängig geprüft.
+- Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
