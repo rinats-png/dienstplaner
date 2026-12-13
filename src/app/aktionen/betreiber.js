@@ -9,6 +9,7 @@ import { paketVon } from "../../stufen.js";
 import * as SP from "../../speicher.js";
 import { rechnungFaellig } from "../../preisgestaltung.js";
 import { eur } from "../../lib/format.js";
+import { tagGueltig } from "../../../server/lib/paketstand.mjs";
 import { lade } from "../../lib/download.js";
 
 /* Doppelklick: je Datenraum läuft höchstens eine Löschung. */
@@ -23,7 +24,9 @@ export function aktionenBetreiber(k) {
         if (status === "test" || status === "gekuendigt") {
           const eingabe = window.prompt(status === "test" ? "Testphase endet am (JJJJ-MM-TT):" : "Kündigung wirksam zum (JJJJ-MM-TT):", heute());
           if (eingabe === null) return s;   // „Abbrechen“ ändert nichts
-          stichtag = eingabe || null;
+          stichtag = eingabe.trim() || null;
+          /* Nur ein echter Tag: Freitext stand sonst als „Stichtag morgen“ in der Mandantenliste. */
+          if (stichtag && !tagGueltig(stichtag)) { melde("Bitte das Datum als JJJJ-MM-TT angeben. Der Status bleibt unverändert."); return s; }
         }
         const m = s.mandanten.find((x) => x.id === id);
         melde(`${m.name}: ${stat(status).label}.`);
@@ -170,6 +173,8 @@ export function aktionenBetreiber(k) {
       }),
       rechnungStellen: (id) => upd((s) => {
         const m = s.mandanten.find((x) => x.id === id);
+        /* Wie der Rechnungslauf: Testphase und Sperre werden nicht berechnet — eine Rechnung ließe sich nicht mehr löschen. */
+        if (!stat(m.status).zahlt) { melde(`Status „${stat(m.status).label}“ wird nicht berechnet — keine Rechnung.`); return s; }
         /* Eine Rechnung über null Euro ist keine Freundlichkeit, sondern ein
            Beleg, den jemand ablegen, prüfen und acht Jahre aufbewahren muss
            (Buchungsbeleg, § 147 Abs. 3 AO). */
@@ -186,6 +191,12 @@ export function aktionenBetreiber(k) {
         return bLog({ ...s, rechnungen: [rg, ...s.rechnungen] }, `Rechnung ${rg.nummer} für ${m.name} über ${eur(rg.brutto)}`);
       }),
       rechnungslauf: (monat) => upd((s) => {
+        /* Der Server nimmt nur Monate bis heute (rechnungsausgang.mjs). Ein leeres oder künftiges Feld erzeugte vorher
+           Rechnungen, die jedes weitere Speichern blockierten. */
+        if (!tagGueltig(`${monat}-01`) || monat > heute().slice(0, 7)) {
+          melde("Bitte den laufenden oder einen vergangenen Monat wählen — keine Rechnung erzeugt.");
+          return s;
+        }
         const neu = [];
         let uebersprungen = 0;
         for (const m of s.mandanten) {
