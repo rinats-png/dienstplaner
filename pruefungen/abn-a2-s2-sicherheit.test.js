@@ -1091,7 +1091,7 @@ describe("ABN-S2-a Stufe 2: bekannte Betreiberherkunft (BETREIBER_HERKUNFT, dunk
 
   it("S2-a10 Grenzen der Ausnahme (Speicher): aus ohne Wirkung; nur in Stufe 2, nur bekannte Herkunft, eigene Gesamtgrenze 20 je 300 s, höchstens 32 Herkünfte, 14 Tage", () => {
     const BIND = { anker: "anker-pruefung", konten: ["konto-pruefung"] };
-    expect(SCH.BETREIBER_HERKUNFT).toMatchObject({ aktiv: false, tage: 14, speicher: 32, gesamt: { versuche: 20, fenster: 300 } });
+    expect(SCH.BETREIBER_HERKUNFT).toMatchObject({ aktiv: false, tage: 14, speicher: 32, versuche: { versuche: 20, fenster: 300 } });
     SCH.betreiberHerkunftPruefen(true);
     SCH.betreiberHerkunftMerken("a:bek-0", BIND);
     expect(SCH.betreiberStufe2Durchlassen("a:bek-0", BIND.anker), "Stufe 1: hier entscheidet gueltigeDurchlassen").toBe(false);
@@ -1211,6 +1211,27 @@ describe("ABN-S2-a Stufe 2: bekannte Betreiberherkunft (BETREIBER_HERKUNFT, dunk
     await stufe2(93);
     expect((await a.roh({}, ipA)).status, "Betreiber: bis zum Faktor").toBe(401);
     expect((await anmelden(code, ipL)).status, "Leitung von ihrer gewohnten Herkunft").toBe(429);
+  });
+
+  it("S2-a16 Betreiber ohne gegenseitige Aussperrung: 20 Durchlässe und 32 Herkünfte je Betreibercode — ein Code, der beides verbraucht, verdrängt oder sperrt keinen anderen; voller Gesamtspeicher verdrängt nichts", () => {
+    SCH.betreiberHerkunftPruefen(true);
+    for (let q = 0; q < 134; q++) for (let i = 0; i < 9; i++) SCH.sperrversuchZaehlen(`a:baus-${q}`, 300);
+    SCH.betreiberHerkunftMerken("a:geteilt", { anker: "A", konten: ["ka"] });
+    SCH.betreiberHerkunftMerken("a:geteilt", { anker: "B", konten: ["kb"] });
+    SCH.betreiberHerkunftMerken("a:nurB", { anker: "B", konten: ["kb"] });
+    const a = Array.from({ length: 25 }, () => SCH.betreiberStufe2Durchlassen("a:geteilt", "A"));
+    expect(a.filter(Boolean).length, "Grenze je Code").toBe(20);
+    expect(SCH.betreiberStufe2Durchlassen("a:geteilt", "B"), "B an derselben Herkunft unberührt").toBe(true);
+    for (let i = 0; i < 40; i++) { vi.advanceTimersByTime(1); SCH.betreiberHerkunftMerken(`a:bviele-${i}`, { anker: "A", konten: ["ka"] }); }
+    expect(SCH.betreiberStufe2Durchlassen("a:nurB", "B"), "B nicht verdrängt").toBe(true);
+    expect(SCH.betreiberStufe2Moeglich("a:bviele-0"), "A verdrängt nur eigene").toBe(false);
+    expect(SCH.betreiberStufe2Moeglich("a:bviele-39")).toBe(true);
+    SCH.betreiberHerkunftWiderrufen();
+    SCH.betreiberHerkunftMerken("a:balt", { anker: "ALT", konten: ["kalt"] });
+    for (let i = 1; i < SCH.BETREIBER_HERKUNFT.gesamtSpeicher; i++) SCH.betreiberHerkunftMerken(`a:bf-${i}`, { anker: `F${i}`, konten: [`kf${i}`] });
+    SCH.betreiberHerkunftMerken("a:bneu", { anker: "NEU", konten: ["kneu"] });
+    expect(SCH.betreiberStufe2Moeglich("a:bneu"), "voll: nichts Neues").toBe(false);
+    expect(SCH.betreiberStufe2Durchlassen("a:balt", "ALT"), "voll: Bekanntes bleibt").toBe(true);
   });
 
   /* ---------- Stufe 2 für Leitungen (LEITUNG_HERKUNFT, Betreiberfreigabe 13.12.): je Bedingung eine Prüfung ---------- */
