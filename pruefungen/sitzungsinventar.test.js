@@ -88,6 +88,7 @@ describe("Wer spricht die Sitzungsspeicher an?", () => {
       "server/lib/schreibhalt.mjs",              // WP-28c: nur der Name, zur Einordnung „nie halten“ (kein Zugriff)
       "server/lib/sicherungsschluessel.mjs",     // Widerruf der sk:-Schlüssel mit Vermerk (SI-P1)
       "server/lib/sitzungen.mjs",                // die Primitive
+      "server/lib/wiedereintritt-zugaenge.mjs",  // 7B: beendet vor dem Wiedereintritt die Sitzungen der Person (nur Beenden)
     ]);
   });
 
