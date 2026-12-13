@@ -22,8 +22,8 @@ import { abschlussAusGespeichert } from "./monatsabschluss.mjs";
 import { istKalendertag, monateMitAbschlussGeschichte, kontobeginnVerwerfen } from "./stundenkonto-beginn.mjs";
 import { UEBERTRAG_FELD, ERSTES_UEBERTRAG_JAHR, regelFehler, regelText, startsaldoVerbraucht, fruehereKontoMonate, kontoImJahr,
   STARTSALDO_FELD, STARTSALDO_MAX, startsaldoEintrag, startsaldoSperre, startsaldoWirkung, STARTSALDO_WIRKT_NICHT_TEXT } from "./stundenkonto-uebertrag.mjs";
-import { BUCHUNGEN_FELD, buchungen, buchungFehler } from "./stundenkonto-buchungen.mjs";
-import { stundenkonto } from "./engine/plan.mjs";
+import { BUCHUNGEN_FELD, buchungen, buchungFehler, ersterBuchungstag } from "./stundenkonto-buchungen.mjs";
+import { auszahlungGedeckt } from "./engine/plan.mjs";
 import { RANG, pruefeRollenwechsel } from "./rollenvergabe.mjs";
 import { ABGELEITETE_PERSONENFELDER } from "./planungsregeln.mjs";
 import { arbeitszeitverteilungWertFehler, AZV_UNGUELTIG_CODE } from "./arbeitszeitverteilung.mjs";
@@ -1487,6 +1487,10 @@ export function kontobeginnZusammen(altM, neuM, sitzung, rolle, jetzt = new Date
   const spaeteste = new Date(Date.UTC(j + 1, mo - 1, t)).toISOString().slice(0, 10);
   if (wunsch < frueheste || wunsch > spaeteste)
     return { grund: `Der Kontobeginn muss zwischen ${frueheste} und ${spaeteste} liegen.` };
+  /* Buchungen im Stundenkonto (Nr. 97): Vor dem Kontobeginn zählten sie nicht mehr mit. */
+  const gebucht = ersterBuchungstag(altM);
+  if (gebucht && wunsch > gebucht)
+    return { grund: `Im Stundenkonto ist schon zum ${gebucht} gebucht. Der Kontobeginn kann nicht hinter diesen Tag verschoben werden.` };
   const letzter = monateMitAbschlussGeschichte(altM).slice(-1)[0];
   const frueh = alt && alt < wunsch ? alt : wunsch;
   if (letzter && frueh.slice(0, 7) <= letzter)
@@ -1772,18 +1776,18 @@ export function kontobuchungenZusammen(altM, neuM, sitzung, rolle, jetzt = new D
     const bekannt = new Set(alt.map((b) => b && b.id));
     const neue = a && darfEdit ? buchungsListe(p).filter((b) => b && !bekannt.has(b.id)) : [];
     let liste = alt;
+    /* Kontobeginn und Jahresregeln, wie sie dieses Speichern schon geprüft hat. */
+    const basis = a ? { ...altM, einstellungen: neuM.einstellungen } : altM;
     for (const b of neue) {
-      const f = bekannt.has(b.id) ? "Die Buchung ist doppelt." : buchungFehler(altM, a, b, heute);
+      const vorher = { ...a, [BUCHUNGEN_FELD]: liste };
+      const betrieb = { ...basis, personen: altM.personen.map((x) => (x === a ? vorher : x)) };
+      let f = bekannt.has(b.id) ? "Die Buchung ist doppelt." : buchungFehler(betrieb, vorher, b, heute);
+      if (!f && b.art === "auszahlung" && !auszahlungGedeckt(betrieb, vorher, { datum: b.datum, art: b.art, stunden: Math.round(b.stunden * 100) / 100 }, heute))
+        f = "Ausgezahlt werden kann höchstens das Guthaben — heute, am Buchungstag und zum Jahresende.";
       if (f) return { grund: `Buchung im Stundenkonto (Person ${String(p.id).slice(0, 40)}): ${f}` };
       bekannt.add(b.id);
       liste = [...liste, { id: b.id, datum: b.datum, art: b.art, stunden: Math.round(b.stunden * 100) / 100, grund: b.grund.trim(),
         am: new Date(jetzt).toISOString(), von: sitzung && sitzung.person !== undefined ? sitzung.person : null }];
-      if (b.art === "auszahlung") {
-        const person = { ...a, [BUCHUNGEN_FELD]: liste };
-        const rest = stundenkonto({ ...altM, personen: altM.personen.map((x) => (x === a ? person : x)) }, person, heute.slice(0, 7));
-        if (rest === null || rest < 0)
-          return { grund: `Buchung im Stundenkonto (Person ${String(p.id).slice(0, 40)}): Ausgezahlt werden kann höchstens das heutige Guthaben.` };
-      }
     }
     /* Ohne Buchungen bleibt die Person, wie sie kam (auch mit leerer Liste). */
     const gesendet = hat(p, BUCHUNGEN_FELD) ? p[BUCHUNGEN_FELD] : [];

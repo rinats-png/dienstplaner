@@ -16,7 +16,7 @@ import { gewertet } from "../lohnrechnung.mjs";
 import { heute } from "./zeit.mjs";
 import { kontoAbAus, kontobasis, kontobeginn, monatsende } from "../stundenkonto-beginn.mjs";
 import { jahresAnfang, geraeumtVor } from "../stundenkonto-uebertrag.mjs";
-import { buchungenSumme } from "../stundenkonto-buchungen.mjs";
+import { buchungen, buchungenSumme } from "../stundenkonto-buchungen.mjs";
 import { neustartIm } from "../beschaeftigung.mjs";
 import { gutschriftGrundlage } from "../arbeitszeitverteilung.mjs";
 
@@ -255,6 +255,23 @@ export function stundenkonto(m, p, ym) {
 export function kontoPrognose(m, p, ym) {
   if (!istVerfuegbar(m, p, zeitraumBisMonat(ym))) return null;
   return kontoRechnen(m, p, ym, null);
+}
+/**
+ * Deckt das Guthaben die Auszahlungen, wenn `eintrag` (stunden < 0) dazukommt? Geprüft wird nicht nur heute: am Buchungstag, an
+ * jedem späteren Auszahlungstag und zu jedem Jahresende dazwischen — sonst ließe sich nach einer Grenze oder einem Neustart
+ * dasselbe Vorjahresguthaben mehrfach auszahlen. Nicht rechenbar: nicht gedeckt.
+ * @param {any} m Betrieb @param {any} p Person ohne den neuen Eintrag @param {{datum: string, art: string, stunden: number}} eintrag @param {string} heuteTag
+ */
+export function auszahlungGedeckt(m, p, eintrag, heuteTag) {
+  const person = { ...p, kontobuchungen: [...buchungen(p), eintrag] };
+  const b = { ...m, personen: m.personen.map((x) => (x === p ? person : x)) };
+  const tage = new Set([heuteTag, eintrag.datum]);
+  for (const x of buchungen(p)) if (x.art === "auszahlung" && x.datum > eintrag.datum) tage.add(x.datum);
+  for (let j = Number(eintrag.datum.slice(0, 4)); j < Number(heuteTag.slice(0, 4)); j++) tage.add(`${j}-12-31`);
+  return [...tage].every((tag) => {
+    const k = istVerfuegbar(b, person, zeitraumBisMonat(tag.slice(0, 7))) ? kontoRechnen(b, person, tag.slice(0, 7), tag) : null;
+    return k !== null && k >= 0;
+  });
 }
 /** Ab wann und bis wann stundenkonto(m, p, ym) rechnet — für die Anzeige („Stand …, gerechnet ab …“). */
 export function kontoZeitraum(m, p, ym, stichtag = heute()) {

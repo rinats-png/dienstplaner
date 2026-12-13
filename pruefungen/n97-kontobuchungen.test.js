@@ -4,7 +4,8 @@ import { stundenkonto, kontoPrognose, kontoZeitraum, kontoJahresAnfang } from ".
 import { mitTagesdatum } from "../server/lib/engine/zeit.mjs";
 import { istEinfrieren } from "../server/lib/isteinfrieren.mjs";
 import { abschliessen } from "../server/lib/monatsabschluss.mjs";
-import { kontobuchungenZusammen, kontobuchungProtokollZeilen } from "../server/lib/rechte.mjs";
+import { kontobuchungenZusammen, kontobuchungProtokollZeilen, kontobeginnZusammen } from "../server/lib/rechte.mjs";
+import { betriebWiederherstellen } from "../server/lib/sicherungen.mjs";
 import { kontobeginnVerwerfen } from "../server/lib/stundenkonto-beginn.mjs";
 import { schichtPersonSicht, schichtKontext, vollPersonSicht } from "../server/lib/sicht.mjs";
 import { anonymisiere } from "../server/lib/aufbewahrung.mjs";
@@ -83,5 +84,55 @@ describe("Datenschutz", () => {
     expect(s.kontobuchungen).toEqual([{ id: "b1", datum: "2026-12-01", art: "korrektur", stunden: 5 }]);
     expect(anonymisiere(p).kontobuchungen).toEqual([{ ...B("b1", 5), grund: "" }]);
     expect("kontobuchungen" in kontobeginnVerwerfen({ personen: [p] }).personen[0]).toBe(false);
+  });
+});
+
+describe("Nachbesserung nach unabhängiger Prüfung", () => {
+  const PAY = (id, stunden, datum) => B(id, stunden, datum, "auszahlung");
+  it.each(["neustart", "grenzen"])("ins Vorjahr datiert (Jahresregel %s): dasselbe Guthaben nur einmal", (art) => mitTagesdatum("2027-01-20", () => {
+    const alt = mit(mk(), B("k", 500, "2027-01-04"));       // das laufende Jahr ist für sich im Plus
+    alt.einstellungen.stundenkontoUebertrag = { 2027: art === "neustart" ? { art } : { art, plus: 1, minus: null } };
+    const guthaben = Math.floor(kontoPrognose(alt, alt.personen[0], "2026-12"));
+    expect(guthaben).toBeGreaterThan(10);
+    const jetzt = new Date("2027-01-20T10:00:00Z");
+    const einmal = kontobuchungenZusammen(alt, mit(alt, PAY("p1", -guthaben, "2026-12-31")), L, "leitung", jetzt);
+    expect(einmal.grund).toBeUndefined();
+    for (const datum of ["2026-12-31", "2026-12-01"])
+      expect(kontobuchungenZusammen(einmal.mandant, mit(einmal.mandant, PAY("p2", -guthaben, datum)), L, "leitung", jetzt).grund).toMatch(/Guthaben/);
+  }));
+
+  it("Guthaben muss schon am Buchungstag und an späteren Auszahlungstagen da sein", () => mitTagesdatum("2026-12-09", () => {
+    const alt = mit(mk({ stundenuebertrag: 0 }), B("k", 500, "2026-12-07"));
+    expect(buche(alt, mit(alt, PAY("p1", -400, "2026-12-01"))).grund).toMatch(/Guthaben/);
+    const ok = buche(alt, mit(alt, PAY("p1", -400, "2026-12-08")));
+    expect(ok.grund).toBeUndefined();
+  }));
+
+  it("vor einen Wiedereintritt wird nicht gebucht", () => mitTagesdatum("2026-12-09", () => {
+    const alt = mk({ unterbrechungen: [{ von: "2026-12-03", ab: "2026-12-07" }] });
+    expect(buche(alt, mit(alt, PAY("p1", -5, "2026-12-01"))).grund).toMatch(/Wiedereintritt/);
+    expect(buche(alt, mit(alt, B("k", 5, "2026-12-08"))).grund).toBeUndefined();
+  }));
+
+  it("Rückspielen einer Sicherung von vor der Buchung behält die Buchungen (nach Kennung vereinigt)", () => {
+    const bestand = (m) => ({ mandanten: [{ ...m, id: "m1" }] });
+    const jetzt = bestand(mit(mk(), B("b1", 5), PAY("p1", -3, "2026-12-02")));
+    const damals = bestand(mit(mk(), B("b0", 1)));
+    const w = betriebWiederherstellen(jetzt, { centric: "sicherung", fassung: 2, umfang: "betrieb", mandantId: "m1", mandant: damals.mandanten[0] },
+      { rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m1" }, { marke: "t1", datenschutz: "aus", heute: JETZT });
+    expect(w.verweigert, w.verweigert).toBeFalsy();
+    expect(w.bestand.mandanten[0].personen[0].kontobuchungen.map((b) => b.id).sort()).toEqual(["b0", "b1", "p1"]);
+    /* Sicherung mit späterem Kontobeginn als die älteste Buchung: der jetzige Kontobeginn bleibt. */
+    damals.mandanten[0].einstellungen.kontobeginn = "2026-12-15";
+    const w2 = betriebWiederherstellen(jetzt, { centric: "sicherung", fassung: 2, umfang: "betrieb", mandantId: "m1", mandant: damals.mandanten[0] },
+      { rolle: "leitung", person: "l1", betrieb: 0, mandantId: "m1" }, { marke: "t2", datenschutz: "aus", heute: JETZT });
+    expect(w2.bestand.mandanten[0].einstellungen.kontobeginn).toBe("2026-11-01");
+  });
+
+  it("der Kontobeginn lässt sich nicht hinter eine Buchung verschieben", () => {
+    const alt = mit(mk(), B("b1", 5, "2026-12-01"));
+    const neu = (kontobeginn) => ({ ...alt, einstellungen: { ...alt.einstellungen, kontobeginn } });
+    expect(kontobeginnZusammen(alt, neu("2026-12-15"), L, "leitung", JETZT).grund).toMatch(/gebucht/);
+    expect(kontobeginnZusammen(alt, neu("2026-12-01"), L, "leitung", JETZT).grund).toBeUndefined();
   });
 });

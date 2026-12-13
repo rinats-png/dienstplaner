@@ -6,7 +6,7 @@ import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { fDatum } from "../lib/datum.js";
 import { betriebstag } from "../../server/lib/betriebszeit.mjs";
-import { kontoJahresAnfang, stundenkonto } from "../../server/lib/engine/plan.mjs";
+import { kontoJahresAnfang, stundenkonto, auszahlungGedeckt } from "../../server/lib/engine/plan.mjs";
 import { buchungen, buchungFehler, BUCHUNG_GRUND_MAX } from "../../server/lib/stundenkonto-buchungen.mjs";
 import { ERSTES_UEBERTRAG_JAHR, uebertragRegeln, regelFuer, regelAnwenden, regelFehler, regelText,
   startsaldoEintrag, startsaldoSperre, startsaldoWirkung, STARTSALDO_WIRKT_NICHT_TEXT, STARTSALDO_MAX } from "../../server/lib/stundenkonto-uebertrag.mjs";
@@ -349,7 +349,8 @@ function KontobuchungKarte({ sitz, akt }) {
     /* Bei einer Auszahlung wird die ausgezahlte Stundenzahl eingegeben; gebucht wird sie als Abzug. */
     const eintrag = { datum, art, stunden: art === "auszahlung" ? -Math.abs(zahl) : zahl, grund: grund.trim() };
     const f = buchungFehler(m, p, { id: "neu", ...eintrag }, heute)
-      || (art === "auszahlung" && !(stand !== null && Math.abs(zahl) <= stand) ? "Ausgezahlt werden kann höchstens das heutige Guthaben." : null);
+      || (art === "auszahlung" && !auszahlungGedeckt(m, p, eintrag, heute)
+        ? "Ausgezahlt werden kann höchstens das Guthaben — heute, am Buchungstag und zum Jahresende." : null);
     if (f) { setFehler(f); return; }
     setFehler(null);
     akt.bucheStundenkonto(p.id, eintrag, name(p));

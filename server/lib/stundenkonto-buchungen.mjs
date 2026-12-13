@@ -9,9 +9,10 @@
    - Freizeitausgleich braucht keine Buchung: Er ist die Abwesenheit „ausgleich“ und senkt das Konto über Soll ohne Ist.
    Ohne Einträge rechnet das Konto unverändert.
 
-   Rein und ohne Importe außer stundenkonto-beginn.mjs (liegt wie dieses unter plan.mjs und isteinfrieren.mjs).
+   Rein, Importe nur stundenkonto-beginn.mjs und beschaeftigung.mjs (liegt unter plan.mjs und isteinfrieren.mjs).
    ========================================================================== */
 import { istKalendertag, kontoAb, monateMitAbschlussGeschichte } from "./stundenkonto-beginn.mjs";
+import { neustartIm } from "./beschaeftigung.mjs";
 
 export const BUCHUNGEN_FELD = "kontobuchungen";
 export const BUCHUNG_ARTEN = Object.freeze(["korrektur", "auszahlung"]);
@@ -33,6 +34,12 @@ export function buchungenSumme(p, von, bis) {
   return Math.round(s * 100) / 100;
 }
 
+/** Der Tag der ältesten Buchung im Betrieb — oder null. Hinter ihn darf der Kontobeginn nicht rücken (sie fiele aus dem Konto). */
+export function ersterBuchungstag(m) {
+  const tage = (m && Array.isArray(m.personen) ? m.personen : []).flatMap((p) => buchungen(p).map((b) => b.datum)).sort();
+  return tage[0] || null;
+}
+
 /**
  * Fehlertext für eine neue Buchung — oder null.
  * @param {any} m gespeicherter Betrieb @param {any} p gespeicherte Person @param {any} b Eintrag @param {string} heute JJJJ-MM-TT
@@ -51,6 +58,9 @@ export function buchungFehler(m, p, b, heute) {
   const ab = kontoAb(m, b.datum.slice(0, 4));
   if (b.datum < ab) return `Vor dem Beginn des Stundenkontos (${ab}) kann nicht gebucht werden.`;
   if (typeof p.eintritt === "string" && b.datum < p.eintritt.slice(0, 10)) return "Vor dem Eintritt kann nicht gebucht werden.";
+  /* Mit dem Wiedereintritt beginnt das Konto neu: Eine Buchung davor zählte nicht mehr mit. */
+  const neu = neustartIm(p, b.datum, heute);
+  if (neu && neu > b.datum) return `Vor einen Wiedereintritt (${neu}) kann nicht gebucht werden.`;
   const geschichte = monateMitAbschlussGeschichte(m), letzter = geschichte[geschichte.length - 1];
   if (letzter && b.datum.slice(0, 7) <= letzter)
     return `Bis ${letzter} gibt es abgeschlossene, wiedergeöffnete oder exportierte Monate. Bitte mit einem späteren Tag buchen.`;
