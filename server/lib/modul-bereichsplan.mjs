@@ -24,10 +24,12 @@ import { modulAktiv, BRANCHENMODULE, BEREICH_PROTOKOLL_ART, BEREICH_ARCHIV_ART, 
 import { REGELN_BRANCHEN, alsEinteilungsBefund } from "./branchenkatalog.mjs";
 
 export const BEREICH_GRENZEN = Object.freeze({ bereicheJeEinheit: 50, planEintraege: 200_000, aenderungenSchicht: 500, tageSpanne: 731,
-  sollMax: 99, textMax: 120, idMax: 60 });
+  sollMax: 99, textMax: 120, idMax: 60,
+  funktionenJeBereich: 10, qualisJeFunktion: 20 });
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const liste = (w) => (Array.isArray(w) ? w.filter((x) => x && typeof x === "object") : []);
+const werte = (w) => (Array.isArray(w) ? w : []);
 const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const echterTag = (s) => { if (!TAG.test(s)) return false; const t = new Date(`${s}T12:00:00Z`); return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === s; };
@@ -52,7 +54,7 @@ export function pruefeBereiche(einheiten) {
     for (const b of e.bereiche) {
       if (!istObjekt(b)) return `${wo}: ein Bereich erwartet einen Datensatz.`;
       const bw = `${wo}, Bereich ${String(b.name || b.id || "").slice(0, 40)}`;
-      if (Object.keys(b).some((k) => !["id", "name", "soll"].includes(k))) return `${bw}: unbekannte Felder.`;
+      if (Object.keys(b).some((k) => !["id", "name", "soll", "funktionen"].includes(k))) return `${bw}: unbekannte Felder.`;
       if (!idOk(b.id)) return `${bw}: Kennung fehlt oder ist zu lang.`;
       if (typeof b.name !== "string" || !b.name.trim() || b.name.length > BEREICH_GRENZEN.textMax) return `${bw}: Name fehlt oder ist zu lang.`;
       if (ids.has(b.id)) return `${bw}: Kennung kommt doppelt vor.`;
@@ -63,9 +65,53 @@ export function pruefeBereiche(einheiten) {
           if (k.length > 12 || !Number.isInteger(n) || n < 0 || n > BEREICH_GRENZEN.sollMax)
             return `${bw}: Sollbesetzung ist eine ganze Zahl von 0 bis ${BEREICH_GRENZEN.sollMax}.`;
       }
+      const f = pruefeFunktionen(b.funktionen, bw);
+      if (f) return f;
     }
   }
   return null;
+}
+
+/* WP-19.R: Mindestfunktionen je Rettungsmittel (bereich.funktionen), ganz vom Betrieb festgelegt — Bezeichnung frei, dazu die
+   Qualifikationen des Betriebs, von denen eine genügt (leer: jede Person). Keine vorgegebene Funktion oder Qualifikation im Code.
+   Kennungen gelöschter Qualifikationen bleiben zulässig (sonst sperrte das Löschen jedes Speichern); sie erfüllt niemand. */
+function pruefeFunktionen(funktionen, wo) {
+  if (funktionen === undefined || funktionen === null) return null;
+  if (!Array.isArray(funktionen) || funktionen.length > BEREICH_GRENZEN.funktionenJeBereich)
+    return `${wo}: höchstens ${BEREICH_GRENZEN.funktionenJeBereich} Funktionen.`;
+  const ids = new Set();
+  for (const f of funktionen) {
+    if (!istObjekt(f) || Object.keys(f).some((k) => !["id", "name", "qualifikationen"].includes(k))) return `${wo}: Funktion mit unbekannter Form.`;
+    if (!idOk(f.id) || ids.has(f.id)) return `${wo}: Kennung einer Funktion fehlt oder kommt doppelt vor.`;
+    ids.add(f.id);
+    if (typeof f.name !== "string" || !f.name.trim() || f.name.length > BEREICH_GRENZEN.textMax) return `${wo}: Name einer Funktion fehlt oder ist zu lang.`;
+    if (!Array.isArray(f.qualifikationen) || f.qualifikationen.length > BEREICH_GRENZEN.qualisJeFunktion || f.qualifikationen.some((q) => !idOk(q)))
+      return `${wo}, Funktion ${f.name.slice(0, 40)}: Qualifikationen erwartet (höchstens ${BEREICH_GRENZEN.qualisJeFunktion}).`;
+  }
+  return null;
+}
+
+/**
+ * Wer besetzt welche Funktion? Jede Person höchstens eine; es werden so viele Funktionen wie möglich besetzt (Zuordnung mit
+ * Umbesetzen, damit die vielseitig Qualifizierte nicht die Stelle blockiert, die nur sie füllen kann). Reine Rechnung, nichts wird gespeichert.
+ * @param {any[]} funktionen
+ * @param {any[]} personen die dem Rettungsmittel zugeordneten
+ * @param {(person: any, qualId: string) => boolean} hatQual
+ * @returns {{ id: string, name: string, person: any }[]} je Funktion die Person oder null
+ */
+export function funktionsBesetzung(funktionen, personen, hatQual) {
+  const fs = liste(funktionen), ps = liste(personen);
+  const kann = fs.map((f) => ps.map((p) => !werte(f.qualifikationen).length || werte(f.qualifikationen).some((q) => hatQual(p, q))));
+  const belegt = ps.map(() => -1);
+  const setze = (i, besucht) => ps.some((_, j) => {
+    if (!kann[i][j] || besucht.has(j)) return false;
+    besucht.add(j);
+    if (belegt[j] !== -1 && !setze(belegt[j], besucht)) return false;
+    belegt[j] = i;
+    return true;
+  });
+  fs.forEach((_, i) => setze(i, new Set()));
+  return fs.map((f, i) => ({ id: f.id, name: f.name, person: ps[belegt.indexOf(i)] || null }));
 }
 
 /**
@@ -207,7 +253,7 @@ export function bereichsplanZusammen(neuM, altM, { bekannt = true } = {}) {
 
 const freieId = (belegt, praefix) => { let n = belegt.size + 1; while (belegt.has(`${praefix}${n}`)) n += 1; return `${praefix}${n}`; };
 const zuordnungenAuf = (m, ids) => (istObjekt(m && m.bereichsPlan) ? Object.values(m.bereichsPlan).filter((v) => ids.has(v)).length : 0);
-const AENDERBAR = Object.freeze(["name", "soll"]);
+const AENDERBAR = Object.freeze(["name", "soll", "funktionen"]);
 const mitBereichen = (einheiten, einheitId, f) => liste(einheiten).map((e) => (String(e.id) === String(einheitId) ? { ...e, bereiche: f(liste(e.bereiche)) } : e));
 
 /** Neuer Bereich in einer Einheit (Name leer: „Neuer Bereich“); Einheit unbekannt oder voll: unverändert. @param {any[]} einheiten @param {any} einheitId @param {string} name @param {any} [bereichsPlan] */
@@ -219,10 +265,11 @@ export function bereichHinzufuegen(einheiten, einheitId, name, bereichsPlan) {
   if (istObjekt(bereichsPlan)) for (const v of Object.values(bereichsPlan)) belegt.add(v);
   return mitBereichen(einheiten, einheitId, (bs) => [...bs, { id: freieId(belegt, "b"), name: String(name || "").trim() || "Neuer Bereich", soll: {} }]);
 }
-/** Name oder Soll ändern; die Kennung nie. @param {any[]} einheiten @param {any} einheitId @param {string} bereichId @param {Record<string, any>} patch */
+/** Name, Soll oder Funktionen ändern (ohne Funktionen entfällt das Feld); die Kennung nie. @param {any[]} einheiten @param {any} einheitId @param {string} bereichId @param {Record<string, any>} patch */
 export function bereichAendern(einheiten, einheitId, bereichId, patch) {
   const nimm = Object.fromEntries(AENDERBAR.filter((k) => istObjekt(patch) && hat(patch, k)).map((k) => [k, patch[k]]));
-  return mitBereichen(einheiten, einheitId, (bs) => bs.map((b) => (b.id === bereichId ? { ...b, ...nimm } : b)));
+  const ohneLeere = ({ funktionen, ...b }) => (werte(funktionen).length ? { ...b, funktionen } : b);
+  return mitBereichen(einheiten, einheitId, (bs) => bs.map((b) => (b.id === bereichId ? ohneLeere({ ...b, ...nimm }) : b)));
 }
 /** Sollbesetzung eines Dienstes setzen; ohne Zahl entfällt der Eintrag. Ungültiges bleibt stehen (pruefeBereiche meldet es). */
 export function bereichSollSetzen(soll, dienstId, n) {

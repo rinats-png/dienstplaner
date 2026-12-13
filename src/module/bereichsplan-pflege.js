@@ -27,6 +27,7 @@ import {
   bereichsprotokollLueckeOffen, bereichsprotokollLueckeHoechstzahl,
 } from "../../server/lib/modul-bereichsplan.mjs";
 import { BereichsArchiv, ARCHIV_ENTFERNEN_FREIGEGEBEN } from "./bereichsplan-archiv.js";
+import { istRettungsprofil, FunktionenPflege, FunktionsUebersicht, BesetzungsNachweis } from "./bereichsplan-rettung.js";
 import { modulNurLesen } from "../../server/lib/branchenmodule.mjs";
 
 /**
@@ -128,6 +129,8 @@ export function BereichsPflege({ m, einheitId, schreibe }) {
         h("input", { type: "number", min: 0, max: BEREICH_GRENZEN.sollMax, step: 1, style: EINGABE,
           value: b.soll && b.soll[d.id] !== undefined ? b.soll[d.id] : "",
           onChange: (e) => setEntwurf(bereichAendern(entwurf, einheitId, b.id, { soll: bereichSollSetzen(b.soll, d.id, e.target.value === "" ? undefined : Number(e.target.value)) })) }))),
+      istRettungsprofil(m) && h(FunktionenPflege, { m, bereich: b,
+        aendere: (funktionen) => setEntwurf(bereichAendern(entwurf, einheitId, b.id, { funktionen })) }),
       h("div", null, knopf(`Bereich ${b.name} entfernen`, () => entferne(b.id))))),
     h("div", { style: ZEILE }, knopf("Bereich hinzufügen", () => setEntwurf(bereichHinzufuegen(entwurf, einheitId, "", m.bereichsPlan)))),
     (veraltet || meldung || fehler) && h("p", { role: "alert", style: { margin: 0 } }, veraltet ? VERALTET : fehler || meldung),
@@ -188,10 +191,14 @@ export function BereichsErgaenzung({ k }) {
   const schreibe = bereichsSchreibeVon(k);
   const zuordnen = schreibe && darfZuordnen(k, k.einheitId) ? schreibe : null;
   const pflegen = k.bereichSchreiben === "voll" ? schreibe : null;
+  const rettung = istRettungsprofil(k.m);
   return h(Fragment, null,
+    /* WP-19.R: nur im Rettungsdienst. Funktionen nur, wo die Rolle die Qualifikationen der Eingeteilten vollständig bekommt. */
+    rettung && darfZuordnen(k, k.einheitId) && h(FunktionsUebersicht, { m: k.m, einheitId: k.einheitId, datum: k.datum, dienstId: k.dienstId, personenImDienst: k.personenImDienst }),
     h(BereichsZuordnung, { m: k.m, einheitId: k.einheitId, datum: k.datum, personenImDienst: k.personenImDienst, schreibe: zuordnen }),
     pflegen && h(BereichsPflege, { key: String(k.einheitId), m: k.m, einheitId: k.einheitId, schreibe: pflegen }),
     pflegen && h(BereichsProtokoll, { m: k.m, einheitId: k.einheitId }),
+    rettung && h(BesetzungsNachweis, { k }),
     /* Archivierung des Protokolls (E7 b): nur Leitung (k.protokollArchiv), Export; das Entfernen ist gesperrt (bereichsplan-archiv.js). */
     pflegen && h(BereichsArchiv, { k }));
 }

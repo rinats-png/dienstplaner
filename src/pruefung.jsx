@@ -2865,7 +2865,7 @@ const kann = kannMerkmal;   // paketlogik.js: gebuchtes Paket UND nutzbares Merk
 /** Welche Pakete schlägt eine Branche vor? */
 const paketeFuerBranche = (b) => ({
   sicherheit: ["sicherheit"], pflege: ["pflege"], klinik: ["klinik"],
-  produktion: ["industrie"], logistik: ["industrie"], rettung: ["klinik"],
+  produktion: ["industrie"], logistik: ["industrie"], rettung: ["pflege"],
 }[b] || []);
 
 /* ------------------------ Branchenbegriffe ------------------------------- */

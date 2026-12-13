@@ -96,9 +96,11 @@ const ABLAUF = "src/ansichten/testablauf.jsx";
  *  Zugangsliste (eine Zeichenkette; Zeilenzahl unverändert, zeilenMehr -4 bleibt); Prüfsumme 7b94ab96… → 881d2939….
  *  Elfte bewusste Abweichung (Nachtrag Variante A, 12.12.2026): dieselbe Zeichenkette nennt die Identitätsklärung durch den
  *  Betreiber für die Zustimmung einer weiteren Leitung (Zeilenzahl unverändert); Prüfsumme 881d2939… → 30eb30e3….
+ *  Zwölfte bewusste Abweichung (WP-19.R, 13.12.2026): paketeFuerBranche schlägt dem Rettungsdienst wie der Server das Paket
+ *  „pflege“ vor (eine Zeichenkette; Zeilenzahl unverändert); Prüfsumme 30eb30e3… → 4d7a269b….
  *  Die Datei bleibt byte-genau festgelegt: Prüfsumme der Datei mit diesen Änderungen. Jede weitere
  *  Änderung an der Datei macht die Prüfung rot, wie zuvor gegen die Basis. */
-const NACHTRAG_QS2 = { [PRUEF]: { sha256: "30eb30e368258c438ad4afe6cf39e29422567a8ab9d8ff73362fb533447633de", zeilenMehr: -4 } };
+const NACHTRAG_QS2 = { [PRUEF]: { sha256: "4d7a269bfaaa69e3130b60c35305f4361b34401a7f04e4fdbdbd3d811a4fb5d6", zeilenMehr: -4 } };
 const erwartetSha = (fx, d) => (NACHTRAG_QS2[d] ? NACHTRAG_QS2[d].sha256 : fx.dateien[d].sha256);
 
 /** Feste Zuordnung je Stelle (Quelltextreihenfolge). alt = Radius vorher (px); keine feste Kante (Höhe aus Inhalt). */
