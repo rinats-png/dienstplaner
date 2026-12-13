@@ -54,12 +54,14 @@ beforeAll(async () => {
   daten = (await import("../server/funktionen/daten.mjs")).default;
   B = await import("../server/lib/bestand.mjs");
   L = await import("../server/lib/lesegrenze.mjs");
+  VORGABE = { ...L.LESEGRENZE };
   ({ sitzungAnlegen } = await import("../server/lib/sitzungen.mjs"));
   await B.bestandSchreiben(laden(), RAUM, bestand(), { durch: "Prüfung" });
   TOKEN = (await sitzungAnlegen({ bestand: RAUM, name: "Leitung", rolle: "leitung", person: "el", betrieb: 0, mandantId: "m-l", einheit: null },
     3600 * 1000)).token;
 }, 60000);
-afterEach(() => { L.lesegrenzeZuruecksetzen(); L.LESEGRENZE.heap = null; L.LESEGRENZE.warteMs = 10_000; L.LESEGRENZE.warteSchreibenMs = 20_000; L.LESEGRENZE.reiheMax = 64; vi.unstubAllGlobals(); });
+let VORGABE;
+afterEach(() => { L.lesegrenzeZuruecksetzen(); Object.assign(L.LESEGRENZE, VORGABE); vi.unstubAllGlobals(); });
 afterAll(async () => { vi.useRealTimers(); if (wurzel) await rm(wurzel, { recursive: true, force: true }); });
 
 describe("Budget und Reihe", () => {
@@ -79,11 +81,12 @@ describe("Budget und Reihe", () => {
     expect(L.lesegrenzeStand()).toEqual({ laufend: 0, belegt: 0, wartend: 0 });
   });
 
-  it("eine Anfrage läuft immer, auch über dem Budget; Kosten nach Bestandsgröße, unbekannt = ganzes Budget", async () => {
+  it("eine Anfrage läuft immer, auch über dem Budget; Kosten nach Bestandsgröße, unbekannt = kleine feste Annahme", async () => {
     L.LESEGRENZE.heap = heapAttrappe();
     expect(L.lesekosten(10 * MB)).toBe(10 * MB * L.LESEGRENZE.faktor);
     expect(L.lesekosten(1)).toBe(L.LESEGRENZE.mindest);
-    expect(L.lesekosten(undefined)).toBe(60 * MB);
+    expect(L.lesekosten(undefined)).toBe(L.LESEGRENZE.unbekanntBytes * L.LESEGRENZE.faktor);
+    expect(L.lesekosten(undefined)).toBeLessThan(60 * MB);
     const frei = await alles();
     expect(L.lesegrenzeStand().laufend).toBe(1);
     frei();
@@ -112,6 +115,71 @@ describe("Budget und Reihe", () => {
     expect(B.voruebergehend(e)).toBe(true);
     expect(L.lesegrenzeStand()).toEqual({ laufend: 1, belegt: ALLES, wartend: 0 });
     frei();
+  });
+});
+
+describe("Größe, Person, Betrieb, Überholen (Review)", () => {
+  it("A: Raumgröße von der Platte ohne Lesen; unbekannte Größe sperrt nicht alles", async () => {
+    const n = await L.raumGroesse(laden(), RAUM);
+    expect(n).toBeGreaterThan(100);
+    expect(await L.raumGroesse(laden(), "gibt-es-nicht")).toBe(0);
+    expect(await L.raumGroesse({}, "ohne-ablage")).toBeNull();
+    L.LESEGRENZE.heap = heapAttrappe();
+    const a = await L.lesenBelegen(L.lesekosten(undefined), { person: "a" });
+    const b = await L.lesenBelegen(L.lesekosten(undefined), { person: "b" });   // läuft daneben, wartet nicht
+    expect(L.lesegrenzeStand()).toMatchObject({ laufend: 2, wartend: 0 });
+    a(); b();
+  });
+
+  it("B: je Person höchstens jePerson zugleich; ein voller Betrieb sperrt andere Betriebe nicht", async () => {
+    L.LESEGRENZE.heap = heapAttrappe();
+    L.LESEGRENZE.warteMs = 50;
+    L.LESEGRENZE.jeBetrieb = 2;
+    const frei = await L.lesenBelegen(50 * MB, { person: "x", betrieb: "B1" });
+    const w = [L.lesenBelegen(20 * MB, { person: "p", betrieb: "B1" }).catch((e) => e),
+      L.lesenBelegen(20 * MB, { person: "q", betrieb: "B1" }).catch((e) => e)];
+    await expect(L.lesenBelegen(20 * MB, { person: "r", betrieb: "B1" })).rejects.toMatchObject({ code: "LESEN_BELEGT" });
+    const anderer = L.lesenBelegen(20 * MB, { person: "s", betrieb: "B2" }).catch((e) => e);
+    expect(L.lesegrenzeStand().wartend).toBe(3);
+    await expect(L.lesenBelegen(1, { person: "p", betrieb: "B3" })).resolves.toBeTypeOf("function");
+    await expect(L.lesenBelegen(1, { person: "p", betrieb: "B3" })).resolves.toBeTypeOf("function");
+    await expect(L.lesenBelegen(1, { person: "p", betrieb: "B3" })).rejects.toMatchObject({ code: "LESEN_BELEGT" });
+    frei();
+    await Promise.all([...w, anderer]);
+  });
+
+  it("B: kleine Anfragen ziehen an einer großen vorbei, aber nur ueberholenMax-mal", async () => {
+    L.LESEGRENZE.heap = heapAttrappe();
+    L.LESEGRENZE.warteMs = 200;
+    const lauf = await L.lesenBelegen(40 * MB, { person: "l" });
+    let gross = null;
+    const g = L.lesenBelegen(40 * MB, { person: "g" }).then((f) => { gross = f; });
+    const klein = [];
+    for (let i = 0; i < L.LESEGRENZE.ueberholenMax; i++) klein.push(await L.lesenBelegen(4 * MB, { person: `k${i}` }));
+    let spaet = null;
+    const s = L.lesenBelegen(4 * MB, { person: "spaet" }).then((f) => { spaet = f; });
+    await Promise.resolve();
+    expect(spaet).toBeNull();                              // die große geht jetzt vor
+    lauf(); for (const f of klein) f();
+    await g;
+    expect(typeof gross).toBe("function");
+    await s;
+    expect(typeof spaet).toBe("function");
+    gross(); spaet();
+  });
+
+  it("C: läuft die Wartezeit der ersten ab, rückt die Reihe nach", async () => {
+    L.LESEGRENZE.heap = heapAttrappe();
+    L.LESEGRENZE.warteMs = 30;
+    L.LESEGRENZE.ueberholenMax = 0;
+    const lauf = await L.lesenBelegen(40 * MB, { person: "l" });
+    const erste = L.lesenBelegen(40 * MB, { person: "e" }).catch((e) => e);
+    await new Promise((r) => setTimeout(r, 10));
+    const zweite = L.lesenBelegen(10 * MB, { person: "z" });
+    expect((await erste).code).toBe("LESEN_BELEGT");
+    const f = await zweite;                                // vor ihrer eigenen Wartezeit zugelassen
+    expect(typeof f).toBe("function");
+    f(); lauf();
   });
 });
 

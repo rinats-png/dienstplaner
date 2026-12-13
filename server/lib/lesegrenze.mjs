@@ -8,14 +8,18 @@
    dem Lesen einen geschätzten Anteil eines Budgets und gibt ihn am Ende wieder
    frei. Das Budget ergibt sich zur Laufzeit aus der Heapgrenze des Prozesses
    (v8.getHeapStatistics) abzüglich der Grundlast — es passt sich also der
-   Speichergrenze des Containers an, ohne feste Zahl.
+   Speichergrenze des Containers an, ohne feste Zahl. Die Schätzung je Anfrage
+   folgt der Größe des Raums auf der Platte (raumGroesse).
 
-   Reicht das Budget nicht, wartet die Anfrage kurz in einer Reihe (der Reihe
-   nach, ohne Vordrängeln). Ist die Reihe voll oder die Wartezeit um, kommt eine
-   klare Absage (Fehlercode LESEN_BELEGT, am Ende 503 mit Retry-After); gelesen
-   oder geschrieben wurde dann nichts. Eine einzelne Anfrage läuft immer, auch
-   wenn ihre Schätzung das Budget übersteigt — sonst wäre ein großer Raum gar
-   nicht mehr lesbar.
+   Reicht das Budget nicht, wartet die Anfrage kurz in einer Reihe. Eine
+   kleinere Anfrage (anderer Raum) darf an einer großen vorbeiziehen, aber nur
+   wenige Male: Danach geht die große vor, damit sie nicht verhungert. Je
+   Person und je Betrieb gibt es eine Obergrenze in Belegung und Reihe, damit
+   niemand allein die Reihe füllt. Ist die Grenze erreicht oder die Wartezeit
+   um, kommt eine klare Absage (Fehlercode LESEN_BELEGT, am Ende 503 mit
+   Retry-After); gelesen oder geschrieben wurde dann nichts. Eine einzelne
+   Anfrage läuft immer, auch wenn ihre Schätzung das Budget übersteigt — sonst
+   wäre ein großer Raum gar nicht mehr lesbar.
 
    Die Begrenzung ändert keine Antwort, kein Recht und keine Reihenfolge von
    Schreibvorgängen (die regelt weiter die Raumsperre). Sie wird vor der
@@ -31,6 +35,8 @@ export const LESEGRENZE = {
   faktor: 6,
   /** Mindestschätzung je Anfrage (Bytes). */
   mindest: 4 * 1024 * 1024,
+  /** Angenommene Bestandsgröße, wenn sie sich nicht ermitteln lässt (Bytes). */
+  unbekanntBytes: 4 * 1024 * 1024,
   /** Anteil der Heapgrenze, der für solche Anfragen verplant werden darf (nach Abzug der Grundlast). */
   anteil: 0.7,
   /** Ab diesem Füllstand des Heaps wird nichts Neues begonnen, solange noch etwas läuft. */
@@ -38,23 +44,35 @@ export const LESEGRENZE = {
   /** Längste Wartezeit in der Reihe (ms): lesend, schreibend (Schreibende warten danach ohnehin an der Raumsperre). */
   warteMs: 10_000,
   warteSchreibenMs: 20_000,
-  /** Längste Reihe. */
+  /** Längste Reihe; davon höchstens `jeBetrieb` Plätze für einen Betrieb. */
   reiheMax: 64,
+  jeBetrieb: 24,
+  /** Höchstens so viele Anfragen einer Person zugleich (laufend und wartend). */
+  jePerson: 3,
+  /** So oft darf eine wartende Anfrage überholt werden; danach geht sie vor. */
+  ueberholenMax: 3,
   /** Wie lange eine gemessene Grundlast gilt, bevor sie neu gemessen wird (ms). */
   grundlastMs: 60_000,
+  /** Wie lange eine ermittelte Raumgröße gilt (ms). */
+  groesseMs: 60_000,
   /** Nur für Prüfungen: Heapzahlen statt v8.getHeapStatistics(). */
   heap: /** @type {null | (() => {heap_size_limit: number, used_heap_size: number})} */ (null),
 };
 
 let belegt = 0;
 let laufend = 0;
-/** @type {{kosten: number, fertig: (frei: (() => void) | null) => void, uhr: any}[]} */
+/** @typedef {{kosten: number, person: string, betrieb: string, ueberholt: number, fertig: (frei: (() => void) | null) => void, uhr: any}} Eintrag */
+/** @type {Eintrag[]} */
 const reihe = [];
+/** Laufende und wartende Anfragen je Person bzw. je Betrieb (nur wartende). */
+const jePerson = new Map();
+const wartendJeBetrieb = new Map();
 /** @type {number | null} */
 let grundlast = null;
 let grundlastAm = 0;
 
 const heapJetzt = () => (LESEGRENZE.heap ? LESEGRENZE.heap() : v8.getHeapStatistics());
+const zaehlen = (m, k, d) => { const n = (m.get(k) || 0) + d; if (n > 0) m.set(k, n); else m.delete(k); };
 
 /** Budget in Bytes: Anteil der Heapgrenze abzüglich der Grundlast (gemessen, wenn nichts läuft). */
 function budget(h = heapJetzt(), jetzt = Date.now()) {
@@ -67,10 +85,32 @@ function budget(h = heapJetzt(), jetzt = Date.now()) {
   return Math.max(0, h.heap_size_limit * LESEGRENZE.anteil - (grundlast ?? h.used_heap_size));
 }
 
-/** Geschätzte Kosten einer Anfrage auf einem Bestand dieser Größe (Bytes); unbekannt = das ganze Budget. */
+/** Geschätzte Kosten einer Anfrage auf einem Bestand dieser Größe (Bytes); unbekannt = feste kleine Annahme. */
 export function lesekosten(bytes) {
-  if (!Number.isFinite(bytes) || bytes <= 0) return Math.max(LESEGRENZE.mindest, budget());
-  return Math.max(LESEGRENZE.mindest, bytes * LESEGRENZE.faktor);
+  const b = Number.isFinite(bytes) && bytes > 0 ? bytes : LESEGRENZE.unbekanntBytes;
+  return Math.max(LESEGRENZE.mindest, b * LESEGRENZE.faktor);
+}
+
+/* Größe eines Raums auf der Platte (Kern, Scherben, Altform) — ohne ihn zu lesen, über die Ablage (bytes), je Raum
+   kurz gemerkt. null, wenn die Ablage sie nicht kennt. */
+const GROESSE = new Map();
+/** @param {any} store @param {string} raum @returns {Promise<number|null>} */
+export async function raumGroesse(store, raum, jetzt = Date.now()) {
+  const g = GROESSE.get(raum);
+  if (g && jetzt - g.am < LESEGRENZE.groesseMs) return g.bytes;
+  if (!store || typeof store.bytes !== "function") return null;
+  /* Gleichzeitige Anfragen desselben Raums teilen eine Ermittlung. */
+  const ermitteln = async () => {
+    let n = 0;
+    for (const p of [`kern:${raum}`, `scherbe:${raum}:`, `bestand:${raum}`]) n += await store.bytes({ prefix: p, genau: !p.endsWith(":") });
+    return n;
+  };
+  if (GROESSE.size > 5000) GROESSE.clear();
+  const eintrag = { bytes: /** @type {Promise<number|null>} */ (ermitteln().catch(() => null)), am: jetzt };
+  GROESSE.set(raum, eintrag);
+  const n = await eintrag.bytes;
+  if (n === null && GROESSE.get(raum) === eintrag) GROESSE.delete(raum);
+  return n;
 }
 
 function passt(kosten) {
@@ -80,25 +120,41 @@ function passt(kosten) {
   return belegt + kosten <= budget(h);
 }
 
-function belegen(kosten) {
-  belegt += kosten;
+/** @param {Eintrag} e */
+function belegen(e) {
+  belegt += e.kosten;
   laufend += 1;
   let frei = false;
   return () => {
     if (frei) return;
     frei = true;
-    belegt -= kosten;
+    belegt -= e.kosten;
     laufend -= 1;
+    zaehlen(jePerson, e.person, -1);
     weiter();
   };
 }
 
-/** Die Reihe der Reihe nach abarbeiten, solange der Nächste passt. */
+/** @param {Eintrag} e */
+function austragen(e) {
+  const i = reihe.indexOf(e);
+  if (i >= 0) reihe.splice(i, 1);
+  clearTimeout(e.uhr);
+  zaehlen(wartendJeBetrieb, e.betrieb, -1);
+}
+
+/** Die Reihe abarbeiten: der Reihe nach; wer nicht passt, darf überholt werden, bis er an der Reihe sein muss. */
 function weiter() {
-  while (reihe.length && passt(reihe[0].kosten)) {
-    const e = /** @type {any} */ (reihe.shift());
-    clearTimeout(e.uhr);
-    e.fertig(belegen(e.kosten));
+  for (let i = 0; i < reihe.length;) {
+    const e = reihe[i];
+    if (!passt(e.kosten)) {
+      if (e.ueberholt >= LESEGRENZE.ueberholenMax) return;   // geht vor: niemand zieht mehr vorbei
+      i += 1;
+      continue;
+    }
+    for (let k = 0; k < i; k++) reihe[k].ueberholt += 1;
+    austragen(e);
+    e.fertig(belegen(e));
   }
 }
 
@@ -106,21 +162,30 @@ function weiter() {
  * Einen Anteil belegen. Gibt die Freigabe zurück (mehrfach aufrufbar, wirkt einmal) oder wirft LESEN_BELEGT
  * mit `wartet` (Sekunden für Retry-After).
  * @param {number} kosten  aus lesekosten()
- * @param {{schreibend?: boolean}} [opt]
+ * @param {{schreibend?: boolean, person?: string, betrieb?: string}} [opt]
  * @returns {Promise<() => void>}
  */
-export async function lesenBelegen(kosten, { schreibend = false } = {}) {
-  if (!reihe.length && passt(kosten)) return belegen(kosten);
-  if (reihe.length >= LESEGRENZE.reiheMax) throw belegtFehler();
+export async function lesenBelegen(kosten, { schreibend = false, person = "", betrieb = "" } = {}) {
+  if ((jePerson.get(person) || 0) >= LESEGRENZE.jePerson) throw belegtFehler();
+  if (reihe.length >= LESEGRENZE.reiheMax || (wartendJeBetrieb.get(betrieb) || 0) >= LESEGRENZE.jeBetrieb) {
+    /* Reihe (oder der Anteil des Betriebs) voll: nur noch, wer sofort passt und niemanden verdrängt, der vorgeht. */
+    if (reihe.some((x) => x.ueberholt >= LESEGRENZE.ueberholenMax) || !passt(kosten)) throw belegtFehler();
+  }
+  zaehlen(jePerson, person, 1);
+  zaehlen(wartendJeBetrieb, betrieb, 1);
   const frei = await new Promise((fertig) => {
-    const e = { kosten, fertig, uhr: /** @type {any} */ (null) };
+    /** @type {Eintrag} */
+    const e = { kosten, person, betrieb, ueberholt: 0, fertig, uhr: null };
+    reihe.push(e);
+    weiter();
+    if (!reihe.includes(e)) return;
     e.uhr = setTimeout(() => {
-      const i = reihe.indexOf(e);
-      if (i >= 0) reihe.splice(i, 1);
+      austragen(e);
+      zaehlen(jePerson, person, -1);
       fertig(null);
+      weiter();                                                   // wer dahinter wartete, kann jetzt passen
     }, schreibend ? LESEGRENZE.warteSchreibenMs : LESEGRENZE.warteMs);
     if (e.uhr && typeof e.uhr.unref === "function") e.uhr.unref();
-    reihe.push(e);
   });
   if (!frei) throw belegtFehler();
   return frei;
@@ -134,11 +199,12 @@ function belegtFehler() {
   return e;
 }
 
-/** Stand für Prüfungen und /gesund-ähnliche Auswertungen (nur Zahlen). */
+/** Stand für Prüfungen (nur Zahlen). */
 export const lesegrenzeStand = () => ({ laufend, belegt, wartend: reihe.length });
 
 /** Nur für Prüfungen: Zustand zurücksetzen. */
 export function lesegrenzeZuruecksetzen() {
   for (const e of reihe.splice(0)) { clearTimeout(e.uhr); e.fertig(null); }
   belegt = 0; laufend = 0; grundlast = null; grundlastAm = 0;
+  jePerson.clear(); wartendJeBetrieb.clear(); GROESSE.clear();
 }

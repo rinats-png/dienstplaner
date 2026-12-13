@@ -3,7 +3,7 @@ import { vorgangAusKopf, istNachfolger, schreibvorgangMerken } from "../lib/put-
 import { urlaubsfelderWertFehler, URLAUB_UNGUELTIG_CODE } from "../lib/urlaubsanspruch.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { getStore } from "../lib/ablage.mjs";
-import { lesenBelegen, lesekosten, LESEN_BELEGT } from "../lib/lesegrenze.mjs";
+import { lesenBelegen, lesekosten, raumGroesse as raumGroesseAblage, LESEN_BELEGT } from "../lib/lesegrenze.mjs";
 import { jugendfreizeitAn } from "../lib/jarbschg13.mjs";
 import { platzhalterZugang, platzhalterPersonen } from "../lib/zugangsinventur.mjs";
 import { abschlussPersonFehlt, ABSCHLUSS_PERSON_FEHLT, ABSCHLUSS_PERSON_TEXT } from "../lib/platzhalter.mjs";
@@ -509,10 +509,14 @@ const skZuletzt = new Map();
 /** WP-48.3: Teilweg nur mit Schalter, nur für schreibende Rollen des eigenen Betriebs — der Betreiber (mehrere
     Betriebe, Vertragsfelder) und Sicherungsschlüssel bleiben beim Voll-PUT (Entwurf 2.6). */
 /* Lesezugriffe begrenzen (lib/lesegrenze.mjs): einmal je Anfrage, vor dem ersten Lesen des Raums der Sitzung.
-   Die Schätzung richtet sich nach der zuletzt gesehenen Größe des Raums (raumBytes). */
-async function lesenAnmelden(ctx, raum, schreibend) {
+   Die Schätzung richtet sich nach der zuletzt gesehenen Antwortgröße des Raums, sonst nach seiner Größe auf der Platte;
+   die Obergrenzen gelten je Person und je Betrieb. */
+async function lesenAnmelden(ctx, store, sx, schreibend) {
   if (ctx.lesen) return;
-  const frei = await lesenBelegen(lesekosten(raumBytes.get(String(raum))?.bytes), { schreibend });
+  const raum = String(sx.bestand);
+  const bytes = raumBytes.get(raum)?.bytes ?? await raumGroesseAblage(store, raum);
+  const frei = await lesenBelegen(lesekosten(bytes ?? undefined), { schreibend, person: kennungPerson(sx),
+    betrieb: `${raum}|${String(sx.mandantId ?? sx.betrieb ?? "")}` });
   ctx.lesen = { frei };
 }
 
@@ -1996,7 +2000,7 @@ async function behandeln(req, context, ctx) {
        Lesefehler über `voruebergehend` zu 503, eine Lücke in den Monaten
        spielt keine Rolle. */
     const bestandJetzt = async () => {
-      if (bestandGelesen === undefined) await lesenAnmelden(ctx, s0.bestand, !lesend);   // Lesezugriffe begrenzen (lib/lesegrenze.mjs)
+      if (bestandGelesen === undefined) await lesenAnmelden(ctx, store, s0, !lesend);   // Lesezugriffe begrenzen (lib/lesegrenze.mjs)
       if (bestandGelesen === undefined) bestandGelesen = await bestandLesenStreng(store, s0.bestand);
       return bestandGelesen;
     };
@@ -2011,7 +2015,7 @@ async function behandeln(req, context, ctx) {
     let kernGelesen;
     const sitzungsBestand = async () => {
       if (!nurKernFuerSitzung || bestandGelesen !== undefined) return bestandJetzt();
-      if (kernGelesen === undefined) await lesenAnmelden(ctx, s0.bestand, !lesend);
+      if (kernGelesen === undefined) await lesenAnmelden(ctx, store, s0, !lesend);
       if (kernGelesen === undefined) kernGelesen = await bestandKernLesenStreng(store, s0.bestand);
       return kernGelesen;
     };
