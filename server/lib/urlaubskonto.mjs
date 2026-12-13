@@ -133,6 +133,13 @@ export function urlaubskontoAktion(m, rumpf, wer, darf, { jetzt, heute, fristen 
     if (alt && alt.ab !== e.ab && belegt) return absage(409, "Das erste Fristenjahr lässt sich nicht mehr ändern, sobald Konten Einträge haben.");
     /* Bezugsjahr des bisherigen Urlaubsübertrags: beim ersten Einrichten das laufende Jahr, danach unverändert (Server). */
     const altbestandJahr = alt && Number.isInteger(alt.altbestandJahr) ? alt.altbestandJahr : Number(heute.slice(0, 4));
+    /* Ein erstes Fristenjahr vor dem Bezugsjahr rechnet den bisherigen Übertrag nicht an (nur Prüfpunkt): abweisen. */
+    if ((!alt || alt.ab !== e.ab) && e.ab < altbestandJahr) {
+      const betroffen = (Array.isArray(m.personen) ? m.personen : []).filter((p) => istObjekt(p) && p.anonym !== true
+        && typeof p.urlaubsuebertrag === "number" && p.urlaubsuebertrag !== 0 && !(typeof p.austritt === "string" && p.austritt < `${e.ab}-01-01`)).length;
+      if (betroffen) return absage(422, `Fristen lassen sich erst ab ${altbestandJahr} führen: Bei ${betroffen} ${betroffen === 1 ? "Person" : "Personen"} ist ein `
+        + `bisheriger Urlaubsübertrag hinterlegt, der sonst nicht angerechnet würde.`);
+    }
     const neu = { ab: e.ab, altbestandJahr, ...(e.tilgung ? { tilgung: e.tilgung } : {}), ...(e.hinweisVorlaufTage ? { hinweisVorlaufTage: e.hinweisVorlaufTage } : {}),
       ...(e.regeln ? { regeln: e.regeln } : {}),
       verlauf: [...(alt && Array.isArray(alt.verlauf) ? alt.verlauf : []), { am, rolle: wer.rolle, vorher: alt ? { ...alt, verlauf: undefined } : null }] };

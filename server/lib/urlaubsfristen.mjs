@@ -401,11 +401,14 @@ export function urlaubsfristenRechnen({ einstellung, stichtag, bisJahr, anspruec
   (w) => { const p = hol(v.jahr, v.art); p.verfallen = r2(p.verfallen - w); p.rest = r2(p.rest + w); });
 
   /* Monatsenden: Stand vor einem möglichen Verfall (für Fristprüfung) und Jahreswerte. */
-  const stand = new Map(), standNach = new Map();
+  const stand = new Map(), standNach = new Map(), eigen = new Map();
   for (let j = ab - 1; j <= bis + 3; j++) for (let k = 1; k <= 12; k++) {
     const d = iso(Date.UTC(j, k, 0));
     zeitachse.push({ datum: d, ord: 3, tu: () => stand.set(d, new Map([...P.values()].map((p) => [p.schluessel, p.rest]))) });
-    if (k === 12) zeitachse.push({ datum: d, ord: 6, tu: () => standNach.set(d, new Map([...P.values()].map((p) => [p.schluessel, p.rest]))) });
+    if (k === 12) zeitachse.push({ datum: d, ord: 6, tu: () => {
+      standNach.set(d, new Map([...P.values()].map((p) => [p.schluessel, p.rest])));
+      eigen.set(d, r2([...P.values()].filter((p) => p.jahr >= j).reduce((a, p) => a + p.korrektur + p.gutschrift9 - p.verfallen, 0)));
+    } });
   }
   zeitachse.sort((a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : a.ord - b.ord));
   for (const z of zeitachse) { z.tu(); if (z.ord !== 2 && z.ord !== 3 && z.ord !== 6) verrechnen(z.datum); }
@@ -553,7 +556,7 @@ export function urlaubsfristenRechnen({ einstellung, stichtag, bisJahr, anspruec
     const summe = (s, f) => r2([...P.values()].filter(f).reduce((a, p) => a + (s && s.has(p.schluessel) ? s.get(p.schluessel) : 0), 0));
     const anspruch = r2([...P.values()].filter((p) => p.jahr === j).reduce((a, p) => a + p.anspruch, 0));
     jahre[j] = { uebertrag: summe(vorher, (p) => p.jahr < j) || r2([...P.values()].filter((p) => p.jahr < ab && j === ab).reduce((a, p) => a + p.uebernommen, 0)),
-      anspruch, rest: summe(ende, () => true) };
+      anspruch, rest: summe(ende, () => true), nachtraege: eigen.get(`${j}-12-31`) || 0 };
   }
   /* Festgehaltene Jahresstände mit der Rechnung vergleichen (Historie, keine Wirkung). */
   for (const s of nach("jahresstand")) {
