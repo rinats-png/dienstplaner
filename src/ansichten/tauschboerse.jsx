@@ -1,7 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { zeitText } from "../lib/format.js";
 import { useState } from "react";
-import { darfEntscheiden, hindernisse, personTag } from "../lib/fachlogik.js";
+import { abwArt, darfEntscheiden, hindernisse, personTag } from "../lib/fachlogik.js";
 import { einheitAm, imDienst } from "../../server/lib/fachpruefung.mjs";
 import { addDays } from "../regelwerk.js";
 import { neuesVorgabenBudget } from "../../server/lib/vorgabenwirkung.mjs";
@@ -14,7 +14,7 @@ import { Zelle, Sheet } from "../ui/leisten.jsx";
 import { useEntwurf } from "../ui/dialogfokus.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { NUM } from "../ui/thema.js";
-import { offeneGesuche } from "../lib/tauschgesuche.js";
+import { offeneGesuche, abwesendHinweis } from "../lib/tauschgesuche.js";
 
 /* ==========================================================================
    TAUSCHBÖRSE — offene Gesuche ohne festen Partner
@@ -109,6 +109,11 @@ export function Tauschboerse({ sitz, akt }) {
                     <Icon n="warnung" size={16} />
                     <span>Du hast an diesem Tag bereits {(map[eigenerDienst.dienstId] || {}).name} — {gleich
                       ? "denselben Dienst, es gibt nichts zu tauschen." : "bei einer Meldung würden die Dienste getauscht."}</span>
+                  </div>)}
+                {!eigen && ich.imSchichtdienst !== false && eigenerDienst.abwesenheit && (
+                  <div className="hinweisfeld warn">
+                    <Icon n="warnung" size={16} />
+                    <span>{abwesendHinweis(abwArt(eigenerDienst.abwesenheit.art).label)}</span>
                   </div>)}
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   {eigen

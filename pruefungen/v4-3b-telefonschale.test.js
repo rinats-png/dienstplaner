@@ -28,6 +28,7 @@ import { inventar, jeHauptansicht, hauptansicht, ohneKommentare, globalerStil } 
 import { MobilSchale, MKarte, MBlatt, M_TABS } from "../src/ansichten/mobil.jsx";
 import { demobestand } from "../src/lib/fachlogik.js";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, sha256, basisText } from "./v4-radiusstufen.mjs";
+import { ohneKleinkram1213 } from "./kleinkram-1213-nachtrag.mjs";   // 13.12.: Abwesenheitshinweis beim Tausch, Kommentar dort
 import { ohnePerf1212 } from "./perf-1212-nachtrag.mjs";   // Themenwechsel „Prüfung“: Übergänge und Befundzeilen, Kommentar dort
 import { ohneW110Kopfband } from "./w110-nachtrag.mjs";   // W110 Kopfband (Koordinator 04.12.): gestalt/stil.js +12 Zeilen, Kommentar dort
 import { ohneW136Lasttext } from "./w136-nachtrag.mjs";   // W136 c′ (Koordinator 05.12.): mobil.jsx Lasttext, 3 Stellen, Kommentar dort
@@ -387,7 +388,7 @@ const NACHTRAG_POSTFACH = [
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
-  let heutig = ohneAbschnitt2(MOBIL, ohneStoerungAntrag(MOBIL, ohneZeittext(MOBIL, ohneVerwerfen1212(MOBIL, ohneAbweichend(MOBIL, ohneTausch1212(MOBIL, ohneHoechst1212(MOBIL, ohneEinzahlZeit(MOBIL, ohneAblauf1213(MOBIL, lies(MOBIL))))))))));   // jüngste Änderung: vor allen älteren Nachträgen
+  let heutig = ohneAbschnitt2(MOBIL, ohneStoerungAntrag(MOBIL, ohneZeittext(MOBIL, ohneVerwerfen1212(MOBIL, ohneAbweichend(MOBIL, ohneTausch1212(MOBIL, ohneHoechst1212(MOBIL, ohneEinzahlZeit(MOBIL, ohneAblauf1213(MOBIL, ohneKleinkram1213(MOBIL, lies(MOBIL))))))))))));   // jüngste Änderung: vor allen älteren Nachträgen
   for (const [neu, alt] of NACHTRAG_KONTOBEGINN) {
     if (heutig.split(neu).length !== 2) throw new Error("Nachtrag Kontobeginn nicht genau einmal: " + neu.slice(0, 60));
     heutig = heutig.replace(neu, () => alt);

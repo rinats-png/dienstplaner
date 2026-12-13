@@ -606,7 +606,7 @@ export function WiederherstellungNeu({ F = C, api = K, email }) {
 
 /* ------------------------------- Anmeldeseite ------------------------------- */
 /** Aufklappbarer Bereich unter der Code-Anmeldung: Anmelden mit E-Mail oder Registrieren. */
-export function KontoEinstieg({ F = C, api = K, start = null }) {
+export function KontoEinstieg({ F = C, api = K, start = null, hinweis = null, onCode = null }) {
   const [modus, setModus] = useState(start === "registrieren" ? null : start);   // null | "anmelden" | "registrieren"
   /* SELBSTSTART-1: Die Registrierung wird nur angeboten, wenn der Server sie anbietet (Schalter an UND Rechtstextstand
      freigegeben). Bis zur Antwort und bei jeder anderen Antwort gibt es weder Verweis noch Formular. */
@@ -631,6 +631,7 @@ export function KontoEinstieg({ F = C, api = K, start = null }) {
       ) : (
         <div style={{ border: `1px solid ${F.line}`, borderRadius: "var(--v4-r-gross)", padding: "18px 20px" }}>
           <div style={{ fontSize: 16, fontWeight: 640 }}>{modus === "anmelden" ? "Mit E-Mail anmelden" : "Konto registrieren"}</div>
+          {hinweis && <Hinweis F={F}><span role="status" data-sitzungsende="">{hinweis}</span></Hinweis>}
           {modus === "anmelden" ? <KontoAnmelden F={F} api={api} />
             : <Registrieren F={F} api={api} angebot={angebot} onAnmelden={() => setModus("anmelden")} />}
           <div style={{ display: "flex", gap: 18, flexWrap: "wrap" }}>
@@ -640,6 +641,7 @@ export function KontoEinstieg({ F = C, api = K, start = null }) {
             <button type="button" style={{ ...verweisStil(F), color: F.dim }} onClick={() => setModus(null)}>Schließen</button>
           </div>
         </div>)}
+      {onCode && <button type="button" style={verweisStil(F)} onClick={onCode}>Stattdessen mit Zugangscode anmelden</button>}
     </div>);
 }
 

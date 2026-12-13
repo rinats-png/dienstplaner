@@ -114,6 +114,6 @@ describe("Aufrufe", () => {
     expect(K.tokenAusFragment("#token=<script>")).toBe(null);
     const ablage = new Map();
     K.arbeitssitzungAblegen("merkmal", { setItem: (k, v) => ablage.set(k, v) });
-    expect([...ablage]).toEqual([["centric:token", "merkmal"]]);
+    expect([...ablage]).toEqual([["centric:token", "merkmal"], ["centric:anmeldeweg", "konto"]]);   // 13.12.: Merker für den Weg nach dem Sitzungsende
   });
 });

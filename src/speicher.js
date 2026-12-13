@@ -19,6 +19,7 @@
    ausdrücklich „Zugang merken" gewählt hat — auf dem eigenen Telefon
    sinnvoll, am Stationsrechner nicht. */
 import * as PUF from "./stempelpuffer.js";
+import { ANMELDEWEG_SCHLUESSEL } from "./lib/konto-api.js";
 import { zeitPlausibilitaetSetzen, zeitPlausibilitaetAbgemeldet, zeitHinweiseZuruecksetzen, kontaktMerken, kontaktHinweise } from "./lib/zeit-hinweise.js";
 import { mitEinmaligerAngabe } from "./module/ausnahmeweg.js";
 import { teilwegStart } from "./app/teilkonflikt.js";
@@ -201,6 +202,7 @@ export const zugangsdaten = () => zugang;
 function tokenAblegen(t, merken) {
   try {
     sessionStorage.setItem(SCHLUESSEL, t);
+    sessionStorage.removeItem(ANMELDEWEG_SCHLUESSEL);   // Code oder Demo; der Kontoweg setzt ihn wieder
     if (merken) { localStorage.setItem(SCHLUESSEL, t); localStorage.setItem(GEMERKT, "ja"); }
     else { localStorage.removeItem(SCHLUESSEL); localStorage.removeItem(GEMERKT); }
   } catch { /* privater Modus — dann gilt nur der laufende Reiter */ }
@@ -303,6 +305,7 @@ export async function kontoSitzungUebernehmen(merkmal) {
   zugang = { rolle: daten.rolle, person: daten.person, betrieb: daten.betrieb, name: daten.name, demo: daten.demo === true,
     schreiben: daten.schreiben || "voll", inhaber: daten.inhaber };
   tokenAblegen(token, false);
+  try { sessionStorage.setItem(ANMELDEWEG_SCHLUESSEL, "konto"); } catch { /* privater Modus */ }
   return "ok";
 }
 

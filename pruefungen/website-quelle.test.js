@@ -754,3 +754,18 @@ describe("website-quelle W14: fail-closed, Kennzeichnung am Betrag, FAQ Testbetr
     }
   });
 });
+
+describe("website-quelle: Anfrageweg und Menü ohne Skript (13.12.)", () => {
+  const q = () => readFileSync(join(WEB, "build.py"), "utf8");
+  it("„Angebot anfragen“ wählt im Kontaktformular das Anliegen Angebot vor", () => {
+    expect(q()).not.toMatch(/href="kontakt\.html#demo">Angebot anfragen/);
+    expect(q().match(/href="kontakt\.html\?anliegen=angebot#demo">Angebot anfragen/g)).toHaveLength(3);
+    expect(q()).toContain('<option data-anliegen="angebot">Angebot anfordern</option>');
+    expect(q()).toContain("if (wunsch) wunsch.selected = true;");
+  });
+  it("ohne Skript kein toter Menüknopf, die Navigation ist sichtbar", () => {
+    expect(q()).toContain('wurzel.classList.add("js");');
+    expect(q()).toContain("html:not(.js) .burger{display:none}");
+    expect(q()).toMatch(/html:not\(\.js\) \.nav\{display:flex;/);
+  });
+});
