@@ -128,7 +128,7 @@ describe("Anlegen und Vollausgabe", () => {
     const l = await leitung("alt");
     const a = await anlegen(l.token);
     const roh = a.daten.schluessel;
-    const { umfang, zweck, ...alt } = await satz(roh); // eslint-disable-line no-unused-vars
+    const { umfang, zweck, ...alt } = await satz(roh);
     await Z.ablageArbeit().setJSON(`sk:${hash(roh)}`, alt);
     const v = await vollausgabe(roh);
     expect(v.status).toBe(200);
