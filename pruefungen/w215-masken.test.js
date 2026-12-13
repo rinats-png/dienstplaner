@@ -48,6 +48,18 @@ describe("W215 Masken: Vertragsdaten", () => {
   });
 });
 
+describe("Nr. 65/66: Laufzeit", () => {
+  it("L2 Abschnitt, frühestes Ende und Entwurfshinweis, keine Beträge", () => {
+    const laufzeit = { abschnitt: { art: "monat", von: "2028-01-15", bis: "2028-02-14", jahresbindungAbgelaufen: true },
+      kuendigung: { ok: true, wirksamZum: "2028-02-14" }, hinweis: "Ungeprüfter Entwurf: Prüfstand." };
+    const html = renderToStaticMarkup(h(VertragsdatenKarte, { vorgabe: liste, detailVorgabe: { ...vertrag, laufzeit } }));
+    expect(html).toContain("frühestens zum 2028-02-14");
+    expect(html).toContain("keine neue Jahresbindung");
+    expect(html).toContain("Ungeprüfter Entwurf");
+    expect(html).not.toMatch(/€/);
+  });
+});
+
 describe("W215 Masken: Aufbewahrungsregister", () => {
   it("M4 Regeln, Historie, Hinweis ohne Löschwirkung; keine Frist (Monate) wird abgefragt", () => {
     const html = renderToStaticMarkup(h(RegelregisterKarte, { vorgabe: regeln }));

@@ -262,3 +262,23 @@ describe("W215 Review G1/G2: Rollen, Frische, Herkunft, Replay, keine Unterschei
     expect((await liste(b.t, "?raum=w215-r&mandantId=m1")).vertrag.historie).toHaveLength(2);
   });
 });
+
+describe("Nr. 65/66: Laufzeit in der Einzelansicht", () => {
+  it("L1 nur beim aktiven Vertrag; Jahresvorauszahlung aus der Preisgestaltung; Betriebsbestand unverändert", async () => {
+    an(); await raumAnlegen("w215-r");
+    const b = await betreiber("w215-r");
+    await aendern(b, { aktion: "anlegen" });
+    expect((await liste(b.t, "?raum=w215-r&mandantId=m1")).laufzeit).toBe(null);
+    await aendern(b, { aktion: "wechseln", nach: "aktiv", am: "2026-12-06", vertragsbeginn: "2026-12-06", vermerk: VERMERK });
+    const monatlich = await liste(b.t, "?raum=w215-r&mandantId=m1");
+    expect(monatlich.laufzeit.abschnitt).toMatchObject({ art: "monat", von: "2026-12-06", bis: "2027-01-05" });
+    expect(monatlich.laufzeit.hinweis).toMatch(/Ungeprüfter Entwurf/);
+    const g = (await B.bestandLesenStreng(laden(), "w215-r")).bestand;
+    g.mandanten[0].preisgestaltung = { jahresvorauszahlung: { ab: "2026-12-06" } };
+    await B.bestandSchreiben(laden(), "w215-r", g, { durch: "Pruefung" });
+    const vorher = await bestandText("w215-r");
+    const jaehrlich = await liste(b.t, "?raum=w215-r&mandantId=m1");
+    expect(jaehrlich.laufzeit.kuendigung.wirksamZum).toBe("2027-12-05");
+    expect(await bestandText("w215-r")).toBe(vorher);
+  });
+});
