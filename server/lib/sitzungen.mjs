@@ -88,6 +88,21 @@ export async function sitzungBekannt(koepfe) {
   return !!(await s.getMetadata(`t:${hash(token)}`)) || !!(await s.getMetadata(`sk:${hash(token)}`));
 }
 
+/**
+ * Raum und Betrieb zum Merkmal, nur zum Einteilen der Last (server.mjs) — keine Anmeldung, ändert nichts.
+ * @param {Record<string, string|string[]|undefined>} koepfe
+ * @returns {Promise<{sitzung: string, raum: string, betrieb: string}|null>}  null = kein Eintrag
+ */
+export async function sitzungsRaum(koepfe) {
+  const token = merkmalAus({ headers: { get: (n) => koepfe[n] || null } });
+  if (!token) return null;
+  const id = hash(token);
+  const lesen = (k) => sitzungsSpeicher().get(k, { type: "json" }).catch(() => null);
+  const s = await lesen(`t:${id}`) || await lesen(`sk:${id}`);
+  if (!s || !s.bestand) return null;
+  return { sitzung: id.slice(0, 32), raum: String(s.bestand), betrieb: `${s.bestand}|${s.mandantId ?? s.betrieb ?? ""}` };
+}
+
 /** Die Dauer, die zu einer Rolle gehört. */
 export const dauerFuer = (rolle) =>
   rolle === "betreiber" ? DAUER_BETREIBER : DAUER_STANDARD;

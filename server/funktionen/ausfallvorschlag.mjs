@@ -119,4 +119,5 @@ export const config = {
   path: ["/api/ausfallvorschlag", "/api/ausfallvorschlag/status"],
   rumpfMax: 2048,
   aktiv: () => AUSFALL_AN === true,
+  lesegrenze: true,
 };

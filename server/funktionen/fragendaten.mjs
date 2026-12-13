@@ -123,4 +123,5 @@ export const config = {
   path: ["/api/fragendaten", "/api/fragendaten/status"],
   rumpfMax: 2048,
   aktiv: () => FRAGENDATEN_AN === true,
+  lesegrenze: true,
 };

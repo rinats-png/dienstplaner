@@ -119,4 +119,5 @@ export const config = {
   path: ["/api/nachrichtenwerkstatt", "/api/nachrichtenwerkstatt/status"],
   rumpfMax: 2048,
   aktiv: () => NACHRICHTENWERKSTATT_AN === true,
+  lesegrenze: true,
 };

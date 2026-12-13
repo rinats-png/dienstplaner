@@ -87,4 +87,4 @@ export default async (req) => {
   }
 };
 
-export const config = { path: ["/api/hilfe/status", "/api/hilfe/frage"], rumpfMax: 4096 };
+export const config = { path: ["/api/hilfe/status", "/api/hilfe/frage"], rumpfMax: 4096, lesegrenze: true };

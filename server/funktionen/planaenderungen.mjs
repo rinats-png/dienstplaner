@@ -145,4 +145,5 @@ export const config = {
   path: ["/api/planaenderungen", "/api/planaenderungen/status", "/api/planaenderungen/gesehen"],
   rumpfMax: 1024,
   aktiv: () => AENDERUNGEN_AN === true,
+  lesegrenze: true,
 };

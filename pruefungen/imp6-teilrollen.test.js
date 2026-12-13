@@ -598,7 +598,7 @@ describe("C. Client: Dienst des Servers in planDienst/schichtfolgeAm, Aktionen, 
       expect(kennzeichen).toHaveLength(1);
       expect(q).toMatch(/schichtfolgeServerAktiv\(\) \? \{ "x-centric-schichtfolge": "server" \} : \{\}/);
       /* PUT /api/bestand und POST /api/bestand/teile tragen den Kopf */
-      const put = q.slice(q.indexOf("const antwort = await ruf(\"bestand\", { method: \"PUT\""), q.indexOf("const antwort = await ruf(\"bestand\", { method: \"PUT\"") + 400);
+      const put = q.slice(q.indexOf("const sendung = { method: \"PUT\""), q.indexOf("const sendung = { method: \"PUT\"") + 400);
       expect(put).toMatch(/schichtfolgeKopf\(\)/);
       const teile = q.slice(q.indexOf("ruf(\"bestand/teile\""), q.indexOf("ruf(\"bestand/teile\"") + 300);
       expect(teile).toMatch(/schichtfolgeKopf\(\)/);
