@@ -2,7 +2,7 @@
 import { useState, useCallback, useEffect } from "react";
 import { darf } from "../lib/berechtigung.js";
 import * as SP from "../speicher.js";
-import { Card, CardHead, Lab, Btn, Field, Inp, Pill } from "../ui/bausteine.jsx";
+import { Card, CardHead, Lab, Btn, Field, Inp, Sel, Pill } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { fDatum } from "../lib/datum.js";
 import { lade } from "../lib/download.js";
@@ -29,6 +29,58 @@ import { lade } from "../lib/download.js";
    Skript einrichten, ohne einen Zugang aus der Hand zu geben, der den
    Betrieb umschreiben könnte.
    ========================================================================== */
+
+/* Was der Umfang eines Schlüssels hergibt, entscheidet der Server (sicherungen.mjs EXPORT_PERSON: „leitung“ für
+   „betrieb“, „sicherung“ für „personal“). Die Texte hier beschreiben den Unterschied beider Kataloge. „betrieb“ ist
+   NICHT frei von Personenbezug: Namen, Kontaktdaten und weitere Stammdaten stehen darin. */
+const NUR_PERSONAL = "Bankverbindung, Steuer-ID, Sozialversicherungsangaben, Lohn und Gehalt, Notfallkontakt, "
+  + "Zusatzurlaub bei Schwerbehinderung, Urlaub beim Vorarbeitgeber und persönliche App-Einstellungen";
+const STAMM = "Dienstplan und Betriebseinstellungen sowie den Personalstamm mit Namen, Kontaktdaten, Anschrift, "
+  + "Geburtsdatum, Personalnummer, Urlaub, Qualifikationen, Einschränkungen (auch Schwerbehinderung und Mutterschutz) und Notizen";
+const UMFANG_KURZ = { betrieb: "ohne Bank- und Lohnangaben", personal: "mit Bank- und Lohnangaben",
+  bisher: "mit Bank- und Lohnangaben (älterer Schlüssel)" };
+
+function Wahl({ wert, aktiv, onWahl, children }) {
+  return (
+    <label style={{ display: "flex", gap: 9, alignItems: "flex-start", minHeight: 28, cursor: "pointer",
+      fontSize: 13.5, lineHeight: 1.5 }}>
+      <input type="radio" name="sk-umfang" value={wert} checked={aktiv} onChange={() => onWahl(wert)}
+        style={{ width: 18, height: 18, margin: "1px 0 0", flexShrink: 0, accentColor: C.accent }} />
+      <span>{children}</span>
+    </label>);
+}
+
+/** Was der gewählte Schlüssel enthält und was nicht — steht vor dem Anlegen. */
+function Inhalt({ umfang }) {
+  const personal = umfang === "personal";
+  return (
+    <div data-sk-inhalt={umfang} style={{ padding: "12px 14px", borderRadius: "var(--r)", marginBottom: 14,
+      border: `1px solid ${C.lineSoft}`, background: C.flaecheStill, fontSize: 13, lineHeight: 1.6, maxWidth: "72ch" }}>
+      <p style={{ margin: "0 0 6px" }}><strong>Enthalten:</strong> {STAMM}.
+        {personal ? ` Zusätzlich: ${NUR_PERSONAL}.` : ""}</p>
+      {personal
+        ? <p style={{ margin: 0 }}><strong>Nicht enthalten:</strong> Zugangsdaten und geheime Verweise.</p>
+        : (<>
+          <p style={{ margin: "0 0 6px" }}><strong>Nicht enthalten:</strong> {NUR_PERSONAL}; außerdem Zugangsdaten und geheime Verweise.</p>
+          <p style={{ margin: 0, fontWeight: 600 }}>Als Sicherung zur Wiederherstellung ist diese Ausgabe unvollständig.</p>
+        </>)}
+    </div>);
+}
+
+function FaktorAnleitung() {
+  return (
+    <div data-sk-faktor-anleitung="" style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.6, marginBottom: 14, maxWidth: "72ch" }}>
+      <p style={{ margin: "0 0 6px" }}>Für diesen Umfang braucht dein Zugang einen zweiten Faktor (Authenticator-App).
+        Noch nicht eingerichtet? Melde dich ab und richte ihn ein:</p>
+      <ul style={{ margin: 0, paddingLeft: 18 }}>
+        <li>Mit Zugangscode: auf der Anmeldeseite beim Zugangscode „Zweiten Faktor einrichten oder verwalten“ wählen.</li>
+        <li>Mit E-Mail und Passwort: anmelden und den Arbeitsbereich wählen; verlangt CENTRIC dort den zweiten Faktor,
+          führt „Zweiten Faktor einrichten“ durch die Schritte. Dafür ist ein Ersteinrichtungscode nötig (für die Leitung
+          vom Betreiber). Erscheint dieser Schritt nicht, wende dich an den Betreiber.</li>
+      </ul>
+    </div>);
+}
+
 export function SicherungAusserHaus({ sitz, melde }) {
   const [schluessel, setSchluessel] = useState([]);
   const [widerrufen, setWiderrufen] = useState([]);
@@ -36,18 +88,25 @@ export function SicherungAusserHaus({ sitz, melde }) {
   const [neu, setNeu] = useState(null);
   const [tage, setTage] = useState(90);
   const [laeuft, setLaeuft] = useState(false);
+  const [umfang, setUmfang] = useState("betrieb");
+  const [zweck, setZweck] = useState("");
+  const [anmerkung, setAnmerkung] = useState("");
+  const [code, setCode] = useState("");
+  const [fehler, setFehler] = useState(null);
   const darfEs = darf(sitz, "org.edit");
 
   const laden = useCallback(() => {
     if (!darfEs) return;
     SP.schluesselUebersicht().then((u) => {
       setSchluessel(u.schluessel); setWiderrufen(u.widerrufen);
-      setInfo({ aktiv: u.aktiv, grenze: u.grenze, standardTage: u.standardTage, warnung: u.warnung });
+      setInfo({ aktiv: u.aktiv, grenze: u.grenze, standardTage: u.standardTage, warnung: u.warnung,
+        zwecke: u.zwecke });
     }).catch(() => {});
   }, [darfEs]);
   useEffect(() => { laden(); }, [laden]);
 
   if (!darfEs) return null;
+  const zweckText = (id) => { const z = (info.zwecke || []).find((x) => x.id === id); return z ? ` · ${z.text}` : ""; };
 
   const ausgeben = async () => {
     setLaeuft(true);
@@ -60,14 +119,28 @@ export function SicherungAusserHaus({ sitz, melde }) {
     finally { setLaeuft(false); }
   };
 
+  const personal = umfang === "personal";
+  const zwecke = (info.zwecke || []).filter((z) => z.umfang === "personal");
+  const gewaehlt = personal ? zwecke.find((z) => z.id === zweck) : (info.zwecke || []).find((z) => z.id === "datensicherung");
+  const hoechst = (gewaehlt && gewaehlt.hoechstTage) || 365;
+  const anlassFehlt = zweck === "einzelfall" && !anmerkung.trim();
+  const unvollstaendig = personal && (!gewaehlt || anlassFehlt);
+  /* Die Laufzeit folgt der Wahl: Standard, höchstens das, was der Zweck erlaubt. */
+  const laufzeitNeu = (z) => setTage(Math.min(info.standardTage, (z && z.hoechstTage) || 365));
+  const umfangWaehlen = (u) => { setUmfang(u); setZweck(""); setAnmerkung(""); setCode(""); setFehler(null); laufzeitNeu(null); };
+  const zweckWaehlen = (id) => { setZweck(id); setFehler(null); laufzeitNeu(zwecke.find((z) => z.id === id)); };
+
   const anlegen = async () => {
-    setLaeuft(true);
+    setLaeuft(true); setFehler(null);
     try {
-      const d = await SP.schluesselAnlegen(tage);
+      const d = await SP.schluesselAnlegen(tage, personal
+        ? { umfang, zweck, ...(anmerkung.trim() ? { anmerkung: anmerkung.trim() } : {}),
+          ...(code.trim() ? { zweifaktor: code.trim() } : {}) }
+        : { umfang });
       setNeu(d);
       laden();
-    } catch (e) { melde(String(e.message || e)); laden(); }
-    finally { setLaeuft(false); }
+    } catch (e) { setFehler(String(e.message || e)); melde(String(e.message || e)); laden(); }
+    finally { setCode(""); setLaeuft(false); }   // ein Code aus der App gilt nur einmal
   };
 
   const befehl = (k) => `curl -fsS -H "Authorization: Bearer ${k}" \\\n  `
@@ -81,8 +154,9 @@ export function SicherungAusserHaus({ sitz, melde }) {
       <div style={{ padding: 22 }}>
         <p style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.6, margin: "0 0 16px", maxWidth: "72ch" }}>
           Eine Sicherung, die im selben Haus liegt wie das Original, ist keine.
-          Die Vollausgabe enthält den kompletten Bestand in einer Datei — alles,
-          woraus sich der Betrieb wiederherstellen lässt.
+          Die Vollausgabe fasst den Betrieb in einer Datei zusammen. Der Download
+          hier enthält keine Bank-, Steuer-, Sozialversicherungs- und Lohnangaben
+          und ist deshalb zur Wiederherstellung unvollständig.
         </p>
 
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 20 }}>
@@ -102,13 +176,13 @@ export function SicherungAusserHaus({ sitz, melde }) {
             <div style={{ padding: "14px 16px", borderRadius: "var(--r)", marginBottom: 16,
               background: C.okLight, border: `1px solid ${C.ok}44` }}>
               <div style={{ fontSize: 14, fontWeight: 640, marginBottom: 8 }}>
-                Schlüssel angelegt — gültig bis {fDatum(neu.gueltigBis.slice(0, 10))}</div>
+                Schlüssel angelegt ({UMFANG_KURZ[neu.umfang] || UMFANG_KURZ.betrieb}) — gültig bis {fDatum(neu.gueltigBis.slice(0, 10))}</div>
               <code style={{ display: "block", fontFamily: "ui-monospace, monospace",
                 fontSize: 12.5, wordBreak: "break-all", background: C.flaeche,
                 padding: "9px 11px", borderRadius: "var(--v4-r-klein)", marginBottom: 10 }}>{neu.schluessel}</code>
               <div style={{ fontSize: 12.5, color: C.dim, marginBottom: 8 }}>
                 Jetzt notieren. Er wird nicht wieder angezeigt.</div>
-              <pre style={{ margin: 0, padding: "10px 12px", borderRadius: "var(--v4-r-klein)",
+              <pre tabIndex={0} role="region" aria-label="Befehl für das Skript" style={{ margin: 0, padding: "10px 12px", borderRadius: "var(--v4-r-klein)",
                 background: C.flaecheStill, color: C.text, border: `1px solid ${C.lineSoft}`, fontSize: 12,
                 overflowX: "auto", lineHeight: 1.5 }}>{befehl(neu.schluessel)}</pre>
             <div style={{ fontSize: 12.5, color: C.dim, margin: "6px 0 10px", lineHeight: 1.5 }}>
@@ -118,13 +192,46 @@ export function SicherungAusserHaus({ sitz, melde }) {
                 <Btn size="sm" onClick={() => setNeu(null)}>Verstanden, ausblenden</Btn></div>
             </div>)}
 
+          <fieldset style={{ border: 0, padding: 0, margin: "0 0 12px", display: "grid", gap: 6 }}>
+            <legend style={{ fontSize: 12.5, fontWeight: 600, color: C.dim, marginBottom: 6, padding: 0 }}>
+              Was soll der Schlüssel ausgeben?</legend>
+            <Wahl wert="betrieb" aktiv={!personal} onWahl={umfangWaehlen}>Betrieb ohne Bank- und Lohnangaben</Wahl>
+            <Wahl wert="personal" aktiv={personal} onWahl={umfangWaehlen}>Mit allen Personaldaten, auch Bank- und Lohnangaben</Wahl>
+          </fieldset>
+          <Inhalt umfang={umfang} />
+
+          {personal && (<>
+            <FaktorAnleitung />
+            <div style={{ display: "grid", gap: 12, maxWidth: 420, marginBottom: 14 }}>
+              <Field label="Zweck">
+                <Sel value={zweck} onChange={(e) => zweckWaehlen(e.target.value)}>
+                  <option value="">Bitte wählen …</option>
+                  {zwecke.map((z) => <option key={z.id} value={z.id}>{z.text}</option>)}
+                </Sel></Field>
+              {gewaehlt && (
+                <div role="note" data-sk-zweck-folge="" style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.5 }}>
+                  Höchstens {hoechst} Tage gültig. {gewaehlt.wiederkehrend
+                    ? "Die Beschäftigten bekommen keine Mitteilung."
+                    : "Beim Anlegen bekommt jede aktive Person des Betriebs eine Mitteilung in der App. Der Anlass steht nicht darin."}
+                </div>)}
+              {gewaehlt && (
+                <Field label={zweck === "einzelfall" ? "Anlass (Pflicht)" : "Anlass (freiwillig)"} hint="Höchstens 120 Zeichen. Sichtbar in der Schlüsselliste.">
+                  <Inp value={anmerkung} maxLength={120} onChange={(e) => setAnmerkung(e.target.value)} /></Field>)}
+              <Field label="Code aus der Authenticator-App" hint="Sechs Ziffern, jeder Code gilt einmal. Kurz nach einer Bestätigung darf das Feld leer bleiben.">
+                <Inp value={code} inputMode="numeric" autoComplete="one-time-code" maxLength={7}
+                  onChange={(e) => setCode(e.target.value)} /></Field>
+            </div>
+          </>)}
+
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end",
             marginBottom: 16 }}>
-            <Field label="Gültig für Tage" hint={`Standard ${info.standardTage} Tage. Eine längere Laufzeit (bis ein Jahr) wählst du hier bewusst.`}>
-              <Inp type="number" min={1} max={365} value={tage} style={{ width: 110 }}
+            <Field label="Gültig für Tage" hint={`Standard ${Math.min(info.standardTage, hoechst)} Tage, höchstens ${hoechst}.`}>
+              <Inp type="number" min={1} max={hoechst} value={tage} style={{ width: 110 }}
                 onChange={(e) => setTage(Number(e.target.value))} /></Field>
-            <Btn disabled={laeuft || info.aktiv >= info.grenze} onClick={anlegen}>Schlüssel anlegen</Btn>
+            <Btn disabled={laeuft || info.aktiv >= info.grenze || unvollstaendig} onClick={anlegen}>Schlüssel anlegen</Btn>
           </div>
+          {fehler && (
+            <div role="alert" data-sk-fehler="" style={{ fontSize: 13, color: C.danger, marginBottom: 12, lineHeight: 1.5 }}>{fehler}</div>)}
           {info.aktiv >= info.grenze && (
             <div role="status" style={{ fontSize: 12.5, color: C.dim, marginBottom: 12 }}>
               Es gibt schon {info.grenze} aktive Schlüssel. Widerrufe einen, den du nicht mehr brauchst; es wird nichts automatisch gelöscht.</div>)}
@@ -150,7 +257,9 @@ export function SicherungAusserHaus({ sitz, melde }) {
                 <code style={{ fontFamily: "ui-monospace, monospace", fontSize: 12.5 }}>
                   {k.kennung}…</code>
                 <span style={{ fontSize: 12.5, color: C.dim, flex: 1, minWidth: 160 }}>
-                  angelegt {fDatum(String(k.angelegt).slice(0, 10))}</span>
+                  angelegt {fDatum(String(k.angelegt).slice(0, 10))}
+                  {UMFANG_KURZ[k.umfang] ? ` · ${UMFANG_KURZ[k.umfang]}` : ""}
+                  {zweckText(k.zweck)}{k.anmerkung ? ` · ${k.anmerkung}` : ""}</span>
                 <Pill size="sm" tone={k.abgelaufen ? "danger" : "ok"}>
                   {k.abgelaufen ? "abgelaufen" : `bis ${fDatum(k.gueltigBis.slice(0, 10))}`}</Pill>
                 <Btn size="sm" kind="danger" onClick={async () => {

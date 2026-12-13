@@ -6790,7 +6790,8 @@ async function behandeln(req, context, ctx) {
       return antwort({ schluessel: liste.sort((a, b) => (a.angelegt < b.angelegt ? 1 : -1)),
         widerrufen: widerrufen.sort((a, b) => (String(a.am) < String(b.am) ? 1 : -1)),
         aktiv: aktivZahl, grenze: SK_HOECHSTZAHL, standardTage: SK_STANDARD_TAGE, hoechstTage: SK_HOECHST_TAGE,
-        zwecke: Object.entries(SK_ZWECKE).map(([id, z]) => ({ id, umfang: z.umfang, hoechstTage: z.hoechstTage, text: z.text })),
+        zwecke: Object.entries(SK_ZWECKE).map(([id, z]) => ({ id, umfang: z.umfang,
+          hoechstTage: z.hoechstTage, wiederkehrend: z.wiederkehrend, text: z.text })),
         warnung: SK_WARNUNG_PASSWORT });
     }
 
