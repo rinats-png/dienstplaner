@@ -35,7 +35,8 @@ function aufbau(api) {
   return {
     rendere, knopf,
     text: () => textVon(rendere()),
-    feld: () => finde(rendere(), (n) => n.props.onChange && n.props["aria-label"])[0],
+    feld: () => { const f = finde(rendere(), (n) => n.props.onChange && n.props["aria-label"]);
+      return f.find((n) => n.props["aria-label"] !== "Kennung des Rückrufwegs") || f[0]; },
     klick: async (name) => { knopf(name).props.onClick(); for (let i = 0; i < 4; i++) await nachlauf(); },
   };
 }
@@ -57,7 +58,7 @@ describe("E7-W Aktionen", () => {
     await u.klick("Bestätigen und benennen");
     expect(benennen).toHaveBeenLastCalledWith({ zweifaktor: "123456" });
     expect(u.text()).toContain("CODE-SYNTH");
-    expect(u.feld()).toBeUndefined();
+    expect(u.feld().props["aria-label"]).toBe("Kennung des Rückrufwegs");
     await u.klick("Widersprechen: B-1");
     expect(u.text()).not.toContain("CODE-SYNTH");
   });
@@ -68,7 +69,7 @@ describe("E7-W Aktionen", () => {
     u.rendere(); await nachlauf();
     await u.klick("Vertretung benennen");
     expect(u.text()).toContain("Kein Rückrufweg hinterlegt.");
-    expect(u.feld()).toBeUndefined();
+    expect(u.feld().props["aria-label"]).toBe("Kennung des Rückrufwegs");
   });
 
   it("Widersprochen, aber Zugang nicht gesperrt (503): der Knopf bleibt zum Nachholen", async () => {
@@ -82,6 +83,21 @@ describe("E7-W Aktionen", () => {
     await u.klick("Widersprechen: B-1");
     expect(widersprechen).toHaveBeenCalledTimes(2);
     expect(u.knopf("Widersprechen: B-1")).toBeUndefined();
+  });
+
+  it("Rückrufweg bestätigen: Kennung aus dem Feld, mit der verlangten Bestätigung", async () => {
+    const bestaetigen = vi.fn()
+      .mockRejectedValueOnce(nein("Bitte bestätigen.", { status: 403, bestaetigung: "zweifaktor" }))
+      .mockResolvedValueOnce({ ok: true });
+    const u = aufbau({ vertretungListe: async () => ({ benennungen: [] }), vertretungWegBestaetigen: bestaetigen });
+    u.rendere(); await nachlauf();
+    expect(u.knopf("Rückrufweg bestätigen").props.disabled).toBe(true);
+    u.feld().props.onChange({ target: { value: " R-synth " } });
+    await u.klick("Rückrufweg bestätigen");
+    finde(u.rendere(), (n) => n.props["aria-label"] === "Code aus der App")[0].props.onChange({ target: { value: "654321" } });
+    await u.klick("Bestätigen und Weg übernehmen");
+    expect(bestaetigen).toHaveBeenLastCalledWith("R-synth", { zweifaktor: "654321" });
+    expect(u.text()).toContain("sieben Tage");
   });
 
   it("Gegenzeichnen schickt Kennung und Bestätigung", async () => {
