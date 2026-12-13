@@ -1283,6 +1283,7 @@ def rechner_abschnitt():
       "Branchenpakete sind noch nicht buchbar und nicht Teil der Rechnung.")}
 <div class="rechner">
   <form class="rechner-ein" id="preisrechner">
+    <noscript><p class="klein">Der Preisrechner braucht JavaScript. Die Beträge stehen auf dieser Seite auch ohne ihn.</p></noscript>
     {ring_felder()}
     <fieldset class="feld feld-voll">
       <legend>Branchenpakete</legend>
@@ -1815,8 +1816,10 @@ seiten["kontakt.html"] = dict(
                 tag="h1"), "sect-titel")}
 
 {sect(f'''<div class="kontakt" id="demo">
-  <form class="k-form" id="kform" novalidate>
+  <form class="k-form" id="kform" novalidate method="dialog">
     <h2>Vorführung oder Test anfragen</h2>
+    <noscript><p class="klein"><strong>Ohne JavaScript kann das Formular nichts senden.</strong> Schreiben Sie direkt an
+      <a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a>.</p></noscript>
     <p class="klein">Alle Felder mit * sind nötig. Das Formular öffnet Ihr E-Mail-Programm
       mit der fertigen Nachricht — es werden keine Daten an uns übertragen, bevor Sie
       selbst senden.</p>
@@ -3328,8 +3331,8 @@ JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
       zeilen += "<dt>Grundgeb\\u00fchr " + stufe.name + "</dt><dd>" +
                 eur(stufe.grund) + " \\u20ac</dd>";
       if (r.zusatzPlaner > 0)
-        zeilen += "<dt>" + r.zusatzPlaner + " Planer-Zugang" +
-                  (r.zusatzPlaner === 1 ? "" : "e") + " \\u00fcber dem Kontingent</dt><dd>" +
+        zeilen += "<dt>" + r.zusatzPlaner + " Planer-Zug" +
+                  (r.zusatzPlaner === 1 ? "ang" : "\\u00e4nge") + " \\u00fcber dem Kontingent</dt><dd>" +
                   eur(r.summePlaner) + " \\u20ac</dd>";
       if (r.posten.length > 0)
         zeilen += "<dt>" + r.posten.length + " Standort" +
@@ -3368,12 +3371,13 @@ JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
     kform.addEventListener("submit", function (e) {
       e.preventDefault();
       var hinweis = document.getElementById("k-hinweis");
+      var f = kform.elements;
+      f.name.value = f.name.value.trim();
       if (!kform.checkValidity()) {
         kform.reportValidity();
-        hinweis.textContent = "Bitte füllen Sie die Pflichtfelder aus.";
+        hinweis.textContent = "Bitte prüfen Sie die Pflichtfelder und Ihre Angaben.";
         return;
       }
-      var f = kform.elements;
       var zeilen = [
         "Anliegen: " + f.anliegen.value,
         "Name: " + f.name.value,
@@ -3383,14 +3387,14 @@ JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
         "Branche: " + f.branche.value,
         "Standorte: " + f.standorte.value,
         "",
-        f.text.value || "—"
-      ].join("\\n");
+        f.text.value.replace(/\\r?\\n/g, "\\r\\n") || "—"
+      ].join("\\r\\n");
       var url = "mailto:info@centric-dienstplanung.de" +
-        "?subject=" + encodeURIComponent("CENTRIC — " + f.anliegen.value + " — " + f.betrieb.value) +
+        "?subject=" + encodeURIComponent("CENTRIC — " + f.anliegen.value + " — " + (f.betrieb.value.trim() || f.name.value)) +
         "&body=" + encodeURIComponent(zeilen);
       window.location.href = url;
-      hinweis.textContent = "Ihr E-Mail-Programm wurde geöffnet. Senden Sie die Nachricht ab, " +
-        "dann melden wir uns.";
+      hinweis.textContent = "Die Nachricht wurde an Ihr E-Mail-Programm übergeben. Bitte senden Sie sie dort ab. " +
+        "Öffnet sich nichts, schreiben Sie an info@centric-dienstplanung.de.";
     });
   }
 })();
@@ -3642,7 +3646,7 @@ KONTAKT_ZIEL = os.environ.get("CENTRIC_WEBSITE_KONTAKT_ZIEL", "/api/kontakt").st
 if not re.fullmatch(r"(https://[a-z0-9.-]+(:[0-9]{1,5})?)?/api/kontakt", KONTAKT_ZIEL):
     raise SystemExit(f"CENTRIC_WEBSITE_KONTAKT_ZIEL={KONTAKT_ZIEL!r}: erwartet /api/kontakt oder https://<host>/api/kontakt")
 
-KONTAKT_FORM_ALT_ANFANG = '  <form class="k-form" id="kform" novalidate>\n'
+KONTAKT_FORM_ALT_ANFANG = '  <form class="k-form" id="kform" novalidate method="dialog">\n'
 KONTAKT_FORM_ALT_ENDE = '  </form>\n'
 
 
@@ -3650,8 +3654,10 @@ def _fehlerzeile(ident):
     return f'<p class="k-fehler" id="{ident}-fehler" hidden></p>'
 
 
-KONTAKT_FORM_SERVER = f'''  <form class="k-form" id="kform" novalidate data-kontakt-weg="server" data-kontakt-ziel="{KONTAKT_ZIEL}">
+KONTAKT_FORM_SERVER = f'''  <form class="k-form" id="kform" novalidate method="dialog" data-kontakt-weg="server" data-kontakt-ziel="{KONTAKT_ZIEL}">
     <h2>Anfrage senden</h2>
+    <noscript><p class="klein"><strong>Ohne JavaScript kann das Formular nichts senden.</strong> Schreiben Sie direkt an
+      <a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a>.</p></noscript>
     <p class="klein">Felder mit * sind nötig. Ihre Anfrage geht verschlüsselt an unser Postfach;
       auf der Website und im Server wird sie nicht gespeichert. Mehr dazu in der
       <a href="datenschutz.html#kontakt">Datenschutzerklärung</a>.</p>
@@ -3756,6 +3762,8 @@ KONTAKT_JS_SERVER = r"""  /* ── Kontaktformular (E-10): prüft hier und am S
     var POST = "info@centric-dienstplanung.de";
     var marke = null, markeZeit = 0;
     var MINDEST = 3500;
+    /* Unter MARKE_HOECHST_MS (server/lib/kontakt.mjs): Eine ältere Marke verwirft der Server still. */
+    var HOECHST = 110 * 60 * 1000;
     var TEXTE = {
       anliegen: "Bitte wählen Sie, worum es geht.",
       name: "Bitte geben Sie Ihren Namen an (2 bis 100 Zeichen).",
@@ -3851,6 +3859,7 @@ KONTAKT_JS_SERVER = r"""  /* ── Kontaktformular (E-10): prüft hier und am S
         nachricht: w.nachricht, einwilligung: true, website: w.website };
       besetzt(true);
       status("Ihre Anfrage wird gesendet …", false);
+      if (Date.now() - markeZeit > HOECHST) marke = null;
       (marke ? Promise.resolve() : markeHolen()).then(function () {
         if (!marke) throw new Error("ohne-marke");
         rumpf.marke = marke;
