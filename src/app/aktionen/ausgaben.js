@@ -11,7 +11,7 @@ import { auskunftVomServer } from "../../lib/auskunft-ausgabe.js";
 import { exportWarnung } from "../../istdaten.js";
 import { csvText } from "../../csvfeld.js";
 import { imDienst, einheitAm } from "../../../server/lib/fachpruefung.mjs";
-import { n1, n1Ist } from "../../lib/format.js";
+import { n1Ist } from "../../lib/format.js";
 import * as SP from "../../speicher.js";
 import { loeschlaufSperre } from "../../../server/lib/loeschlauf-sperre.mjs";
 import { dim_, pad } from "../../regelwerk.js";
@@ -166,8 +166,8 @@ export function aktionenAusgaben(k) {
         for (const p of m.personen.filter((x) => imDienst(x, `${ym2}-28`) && kontoSichtbar(k.sitz, x))) {
           if (!p.personalnummer) ohneNummer += 1;
           const w = zuschlagWert(m, p, ym2);
-          z.push([csvText(p.nachname), csvText(p.vorname), csvText(p.personalnummer || ""), n1(w.std.gesamt), n1(w.std.nacht), n1(w.std.sonntag),
-            n1(w.std.feiertag), n1(w.std.samstag), ...w.zeilen.map((l) => n1(l.wert)), n1Ist(w.summe)].join(";"));
+          z.push([csvText(p.nachname), csvText(p.vorname), csvText(p.personalnummer || ""), n1Ist(w.std.gesamt), n1Ist(w.std.nacht), n1Ist(w.std.sonntag),
+            n1Ist(w.std.feiertag), n1Ist(w.std.samstag), ...w.zeilen.map((l) => n1Ist(l.wert)), n1Ist(w.summe)].join(";"));
         }
         const inhalt = "\uFEFF" + z.join("\n");
         const fehlt = ohneNummer ? ` Ohne Personalnummer: ${ohneNummer} (Spalte bleibt leer).` : "";

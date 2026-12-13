@@ -1659,6 +1659,9 @@ export function zuschlagStunden(m, p, ym, stichtag = null) {
     /* Nacht-, Sonn- und Feiertagsanteile folgen dem Plan; die gearbeiteten
        Stunden gibt es ohne Ist-Daten nicht. */
     if (ohneIst) { r.gesamt = null; r.nichtVerfuegbar = true; }
+    /* 5B (Gegenprüfung 4): Ohne Ist-Zugang wären es in einem offenen Monat Planwerte — keine Zuschläge, sondern „nicht
+       verfügbar“. Abgeschlossene Monate bleiben, wie sie sind. */
+    if (ohneIst && !monatAbgeschlossen(m, ym)) Object.assign(r, { nacht: null, sonntag: null, feiertag: null, samstag: null, ohneIstZugang: true });
     HERKUNFT.set(r, zuschlagHerkunftAnzeige(stand, fm, herkunft));
     return r;
   });
@@ -1713,6 +1716,8 @@ export function zuschlagHerkunftZeilen(m, ym) {
 /** Fester Hinweis zur Grundlage der Zuschläge (5B) — eine Stelle für Abrechnungsdaten und Lohnausgabe. */
 export const ZUSCHLAG_GRUNDLAGE_HINWEIS = "Nacht-, Sonntags- und Feiertagszuschläge nach bestätigten Ist-Zeiten; ohne Bestätigung "
   + "nach Plan (gekennzeichnet). Samstag nach Plan (fachlich offen). Steuerliche Behandlung (§ 3b EStG) prüft das Lohnbüro.";
+/** Der Hinweis nur, wenn der Monat mit Rechenstand ≥ 5 rechnet (offen immer; abgeschlossen nach seinem Rechenstand) — sonst leer wie vor 5B. */
+export const zuschlagGrundlageHinweis = (m, ym) => (zuschlagStand(m, ym) >= 5 ? ZUSCHLAG_GRUNDLAGE_HINWEIS : "");
 
 /**
  * Bewertet die Zuschläge in Ausgleichsstunden.
@@ -1724,7 +1729,7 @@ export function zuschlagWert(m, p, ym, stichtag = null) {
   /* P2-12 (Folgepunkt (3) Review #344): Ein Kalendertag, den es nicht gibt, liefert keine Stunden — dann auch keine
      Zeilen mit 0 und keine Summe, sondern „nicht verfügbar" (std[art] wäre null und || 0 rechnete still weiter). Je
      aktiver Regel bleibt eine Zeile ohne Wert (null, angezeigt „–"), damit Spalten einer Ausgabe nicht verrutschen. */
-  if (std && std.ungueltigerKalendertag) {
+  if (std && (std.ungueltigerKalendertag || std.ohneIstZugang)) {
     const fbU = eingefrorenerBetrieb(m, ym);
     const regelnU = fbU && Array.isArray(fbU.zs) ? fbU.zs : m.zuschlaege;
     return { std, zeilen: (regelnU || []).filter((z) => z.aktiv).map((z) => ({ regel: z, stunden: null, wert: null })),
@@ -4128,7 +4133,7 @@ export function lohnausgabeText(m, ym) {
     ...(st ? [`Abschluss: Revision ${st.revision} · Prüfsumme ${st.abdruck} · Zeilen-Prüfsumme ${st.zeilen}`]
       : ["Monat nicht abgeschlossen — vorläufige Ausgabe, nicht als Lohnexport bestätigbar."]),
     ZUSCHLAGSBASIS_HINWEIS,
-    ZUSCHLAG_GRUNDLAGE_HINWEIS,
+    ...(zuschlagGrundlageHinweis(m, ym) ? [zuschlagGrundlageHinweis(m, ym)] : []),
     ...zuschlagHerkunftZeilen(m, ym),
     ...(lohnZwischenstandHinweis(m, ym) ? [`HINWEIS: ${lohnZwischenstandHinweis(m, ym)}`] : []),
     /* W9-Lohn 4: abweichende Zuschlagsbasis je Art (eingefroren oder, offen, mit Lohnschalter); sonst nichts. */
