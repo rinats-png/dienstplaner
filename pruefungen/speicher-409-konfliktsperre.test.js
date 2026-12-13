@@ -404,7 +404,7 @@ describe("P P2-20 Restrisiko (belegt, Entscheidung offen)", { timeout: 120000 },
     const q = (await readFile(path.join(HIER, "..", "src", "ansichten", "speicherlage.jsx"), "utf8")).replace(/\r\n/g, "\n");
     expect(q).toContain(`const WEITERES_ERSETZT = "Auch weitere Änderungen anderer seit deinem letzten Laden, etwa in anderen Monaten "\n`
       + `  + "oder in den Stammdaten, können dabei ersetzt werden.";`);
-    expect(q).toMatch(/window\.confirm\(`Die Änderungen von \$\{wer\}`\n[^\n]*werden überschrieben\. `\n\s*\+ `\$\{WEITERES_ERSETZT\} `\n\s*\+ "Das lässt sich nicht rückgängig machen\."\)\) onUebernehmen\(\);/);
+    expect(q).toMatch(/window\.confirm\(`Die Änderungen von \$\{wer\}`\n[^\n]*werden überschrieben\. `\n\s*\+ `\$\{WEITERES_ERSETZT\} `\n\s*\+ "Das lässt sich nicht rückgängig machen\."\)\) onUebernehmen\(\(stand\) => angleichen\(stand\)\.bestand\);/);
   });
 });
 
@@ -413,7 +413,7 @@ describe("Q Quelltext-Verträge", () => {
     const app = (await readFile(path.join(HIER, "..", "src", "App.jsx"), "utf8")).replace(/\r\n/g, "\n");
     expect(app).toMatch(/if \(e\.art === "uebernehmen"\) \{\s*SP\.konfliktLoesen\("server"\);/);
     expect(app).toMatch(/if \(uebernehmen\) \{\s*\/\*[^]*?\*\/\s*SP\.konfliktLoesen\("server"\);/);
-    expect(app).toMatch(/SP\.konfliktLoesen\("meins"\);\s*setNichtGespeichert\([^\n]*\);\s*SP\.schreib\(ref\.current, \{ durch: "Übernahme nach Konflikt"/);
+    expect(app).toMatch(/SP\.konfliktLoesen\("meins"\);\s*setNichtGespeichert\([^\n]*\);\s*const n = \{ \.\.\.angleichen\(ref\.current\)[^\n]*\n\s*SP\.schreib\(n, \{ durch: "Übernahme nach Konflikt"/);
     /* Review #382 A-a: ohne gültige Absage (Anmeldungswechsel ohne Inhaber) Verwerfen mit Rückfrage statt nichts. */
     expect(app).toMatch(/onKonflikt=\{\(\) => \{ const d = SP\.konfliktLage\(\); if \(d\) setKonflikt\(\{ \.\.\.d, meiner: ref\.current \}\); else if \(SP\.konfliktOhneAbsage\(\)\) verwerfenMitRueckfrage\(\); \}\}/);
     expect(app.match(/SP\.konfliktLoesen\(/g)).toHaveLength(3);

@@ -3,15 +3,20 @@
 
    Ein Voll-PUT mit altem ETag, dessen Widerspruch zum Stempel nur daher kommt,
    dass im betroffenen Monat inzwischen gespeichert (z. B. gestempelt) wurde,
-   ist ein Konflikt (409, Konfliktfenster) — keine 403. Die Unveränderlichkeit
+   ist ein Konflikt (409, Konfliktfenster) — keine 403. Ebenso eigene Ist-Zeit
+   und Monatsabschluss. „Meinen Stand übernehmen“ speichert den Rest und nennt,
+   was nicht geht. Die Unveränderlichkeit
    bleibt: aktueller Stand mit verändertem Stempel ⇒ 403, gespeichert wird in
    keinem Fall etwas.
    ========================================================================== */
 
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { meinStandAngleichen } from "../src/app/uebernahme.js";
 
 const WIRT = "127.0.0.1:3000";
 const HEUTE = "2026-11-10";
@@ -186,5 +191,112 @@ describe("Teil-PUT: die Zellprüfung meldet den Konflikt schon vor der Stempel-P
     const w = await teil(T.leitung, g, [{ feld: "erfassung", k: K, neu: ist("05:00", "15:00") }]);
     expect([w.status, w.code], w.roh).toEqual([403, "STEMPEL_UNVERAENDERLICH"]);
     expect(await gespeichert(name)).toEqual(vorher);
+  });
+});
+
+/** Fremde Änderung am gespeicherten Betrieb, an den Schreibwegen vorbei (zweite Sitzung). */
+async function fremd(name, aendern) {
+  const g = await B.bestandLesen(laden(), name);
+  const b = JSON.parse(JSON.stringify(g.bestand));
+  aendern(b.mandanten[0]);
+  expect((await B.bestandSchreiben(laden(), name, b, { erwarteterStand: g.stand, durch: "Zweite Sitzung" })).ok).toBe(true);
+}
+const abschliessen = async (token) => {
+  const a = await anfrage("monatsabschluss", { token, rumpf: { aktion: "abschliessen", monat: "2026-10", trotzPrueffaellen: true } });
+  expect(a.status, a.roh).toBe(200);
+};
+const LEITUNG = { rolle: "leitung", person: "l1" };
+/** „Meinen Stand übernehmen“ wie die Oberfläche: angleichen und mit dem ETag der Absage senden. */
+const uebernehmen = (token, meiner, absage) => {
+  const a = meinStandAngleichen(meiner, absage.bestand, LEITUNG);
+  return anfrage("bestand", { methode: "PUT", token, rumpf: { bestand: a.bestand, etag: absage.etag, durch: "Übernahme" } })
+    .then((r) => ({ ...r, ausgelassen: a.ausgelassen }));
+};
+const mein = (g, aendern) => { const b = JSON.parse(JSON.stringify(g.bestand)); aendern(b.mandanten[0]); return b; };
+
+describe("Eigene Ist-Zeit und Monatsabschluss: bei veraltetem Stand ebenfalls zuerst der Konflikt", () => {
+  const EIGEN = `l1|${VORMONAT}`;
+  const OKT = `a2|${VORMONAT}`;
+
+  it("eigene Ist-Zeit inzwischen von anderer Stelle geändert ⇒ 409; übernehmen speichert den Rest", async () => {
+    const { name, T } = await raum({ [EIGEN]: ist("06:00", "14:00") });
+    const g = await holen(T.leitung);
+    await fremd(name, (m) => { m.erfassung[EIGEN] = ist("06:00", "15:00"); });
+    const meiner = mein(g, (m) => { m.abweichungen[`a2|${HEUTE}`] = "F"; });
+    const w = await anfrage("bestand", { methode: "PUT", token: T.leitung, rumpf: { bestand: meiner, etag: g.etag, durch: "Test" } });
+    expect([w.status, w.fehler, w.monate], w.roh).toEqual([409, "konflikt", [VORMONAT.slice(0, 7)]]);
+    const n = await uebernehmen(T.leitung, meiner, w);
+    expect(n.status, n.roh).toBe(200);
+    expect(n.ausgelassen.map((a) => [a.datum, a.meiner.ende, a.gespeichert.ende])).toEqual([[VORMONAT, "14:00", "15:00"]]);
+    const m = await gespeichert(name);
+    expect(m.erfassung[EIGEN].ende).toBe("15:00");
+    expect(m.abweichungen[`a2|${HEUTE}`]).toBe("F");
+  });
+
+  it("eigene Ist-Zeit mit aktuellem Stand geändert bleibt 403 SELBSTKORREKTUR", async () => {
+    const { name, T } = await raum({ [EIGEN]: ist("06:00", "14:00") });
+    const g = await holen(T.leitung);
+    const w = await voll(T.leitung, g, (m) => { m.erfassung[EIGEN] = ist("06:00", "15:00"); });
+    expect([w.status, w.code], w.roh).toEqual([403, "SELBSTKORREKTUR"]);
+    expect((await gespeichert(name)).erfassung[EIGEN].ende).toBe("14:00");
+  });
+
+  for (const [titel, bestandIst] of [["mit Ist-Zeiten im Monat", { [OKT]: ist("06:00", "14:00") }], ["Monat ohne Ist-Zeiten", {}]]) {
+    it(`Monat inzwischen abgeschlossen (${titel}) ⇒ 409; übernehmen speichert den Rest, mit aktuellem Stand 403`, async () => {
+      const { name, T } = await raum(bestandIst);
+      await fremd(name, (m) => { m.abweichungen[OKT] = "F"; });
+      const g = await holen(T.leitung);
+      await abschliessen(T.leitung);
+      const aendern = (m) => { m.erfassung = { ...(m.erfassung || {}), [OKT]: ist("07:00", "15:00") };
+        m.abweichungen[`a2|${HEUTE}`] = "F"; };
+      const meiner = mein(g, aendern);
+      const w = await anfrage("bestand", { methode: "PUT", token: T.leitung, rumpf: { bestand: meiner, etag: g.etag, durch: "Test" } });
+      expect([w.status, w.fehler], w.roh).toEqual([409, "konflikt"]);
+      const n = await uebernehmen(T.leitung, meiner, w);
+      expect(n.status, n.roh).toBe(200);
+      expect(n.ausgelassen.map((a) => a.datum)).toEqual([VORMONAT]);
+      const m = await gespeichert(name);
+      expect(m.erfassung[OKT]).toEqual(bestandIst[OKT]);
+      expect(m.abweichungen[`a2|${HEUTE}`]).toBe("F");
+      const a = await voll(T.leitung, await holen(T.leitung), aendern);
+      expect([a.status, a.code], a.roh).toEqual([403, "MONAT_ABGESCHLOSSEN"]);
+    });
+  }
+});
+
+describe("Oberfläche: „Meinen Stand übernehmen“", () => {
+  it("nach Stempelkonflikt: eigene Änderungen werden gespeichert, Stempel und gestempelte Ist-Zeit bleiben", async () => {
+    const { name, T } = await raum();
+    const g = await holen(T.leitung);
+    await stempeln(T.mitarbeiter, "start");
+    const vorher = await gespeichert(name);
+    const meiner = mein(g, (m) => { m.erfassung = { ...(m.erfassung || {}), [K]: ist("06:00", "14:00") };
+      m.abweichungen[`a2|${VORMONAT}`] = "F"; });
+    const w = await anfrage("bestand", { methode: "PUT", token: T.leitung, rumpf: { bestand: meiner, etag: g.etag, durch: "Test" } });
+    expect(w.status, w.roh).toBe(409);
+    const n = await uebernehmen(T.leitung, meiner, w);
+    expect(n.status, n.roh).toBe(200);
+    expect(n.ausgelassen).toEqual([{ name: "V A1", datum: HEUTE, meiner: ist("06:00", "14:00"), gespeichert: null }]);
+    const m = await gespeichert(name);
+    expect(m.einstempeln).toEqual(vorher.einstempeln);
+    expect(m.erfassung[K]).toEqual((vorher.erfassung || {})[K]);
+    expect(m.abweichungen[`a2|${VORMONAT}`]).toBe("F");
+  });
+
+  it("das Konfliktfenster nennt vor der Entscheidung, was nicht übernommen wird", async () => {
+    const { Konfliktfenster } = await import("../src/ansichten/speicherlage.jsx");
+    const m = (extra) => ({ mandanten: [{ id: "m1", personen: [person("a1", "mitarbeiter")], ...extra }] });
+    const html = (lage) => renderToStaticMarkup(createElement(Konfliktfenster, { lage, onSchliessen() {}, onUebernehmen() {}, melde() {} }));
+    const lage = { monate: ["2026-11"], meiner: m({ erfassung: { [K]: ist("06:00", "14:00") } }),
+      bestand: m({ erfassung: {}, einstempeln: { [K]: { start: "07:00" } } }) };
+    expect(html(lage)).toContain("Nicht übernommen");
+    expect(html(lage)).toContain("10.11.2026");
+    expect(html({ ...lage, bestand: m({ erfassung: {} }) })).not.toContain("Nicht übernommen");
+  });
+
+  it("Erfolg wird erst nach dem Speichern gemeldet (App.jsx)", async () => {
+    const quelle = await readFile(new URL("../src/App.jsx", import.meta.url), "utf8");
+    expect(quelle.split("Dein Stand wurde übernommen.")).toHaveLength(2);
+    expect(quelle).toContain('onGespeichert: () => melde("Dein Stand wurde übernommen.")');
   });
 });

@@ -2629,8 +2629,22 @@ async function behandeln(req, context, ctx) {
           const f = m && m[feld];
           return !!f && typeof f === "object" && !Array.isArray(f) && Object.prototype.hasOwnProperty.call(f, k);
         };
+        /* Veralteter Stand zuerst: Die Absagen zu Stempel und eigener Ist-Zeit unten behielte die
+           Oberfläche ohne Konfliktfenster. Kommt der Widerspruch aus einer älteren Kopie, ist es ein Konflikt wie aus dem
+           Abgleich beim Schreiben (409 mit dem aktuellen Stand). Geschrieben wird in keinem Fall; mit aktuellem Stand
+           (auch beim erneuten Senden) bleibt es 403. */
+        /* Alter ETag, und im Monat des Widerspruchs wurde seither gespeichert. */
+        const veraltetIn = (id, tag) => !!(jetzt && jetzt.bestand && tag) && String(etag) !== String(jetzt.stand)
+          && !stempelO.unveraendert.has(`${id}::${tag.slice(0, 7)}`);
+        const konfliktAntwort = async (monat) => {
+          await protokoll("schreiben", ks, "konflikt", monat, wer);
+          return antwort({ fehler: "konflikt", text: `Jemand anderes hat inzwischen gespeichert: ${monat}.`,
+            monate: [monat], kernBetroffen: false, bestand: bestandFuerAntwort(personenAngleichen(jetzt.bestand), s),
+            etag: jetzt.stand, durch: jetzt.durch, zeit: jetzt.zeit }, 409);
+        };
         for (const [id, gesendet] of gesendetNachId) {
           await nachgeben();                                                // W128: Phasengrenze
+          const veraltet = (tag) => veraltetIn(id, tag);
           /* W131: in Häppchen (lib/nachgeben.mjs) — dieselbe Prüfung, die Ereignisschleife bleibt dazwischen frei. */
           const w = await inHaeppchen(stempelWiderspruchSchritte(altNachId.get(id) || null, gesendet, voll ? stempelO : { ...stempelO, sichtbar: sichtbarIn(id) }))
             || await inHaeppchen(antragTagFehltSchritte(altNachId.get(id) || null, gesendet, stempelO));
@@ -2638,16 +2652,7 @@ async function behandeln(req, context, ctx) {
             /* WP-16b: Der Schlüssel (Person|Tag) steht nicht im Text der Spur; der Tag steht im eigenen Feld (nur
                Auskunft nach Art. 15), die Betreiber-Lage zeigt ihn nicht (spurFuerBetreiber). */
             const tagS = typeof w.schluessel === "string" ? (w.schluessel.split("|")[1] || "") : "";
-            /* Veralteter Stand zuerst: Wurde im Monat des Widerspruchs seit dem ETag der Übermittlung gespeichert (etwa
-               gestempelt), ist es ein Konflikt wie aus dem Abgleich unten — 409 mit dem aktuellen Stand, die Oberfläche
-               fragt nach. Nichts wird geschrieben; mit aktuellem Stand (auch beim erneuten Senden) bleibt es 403. */
-            const monatS = tagS.slice(0, 7);
-            if (monatS && jetzt && jetzt.bestand && String(etag) !== String(jetzt.stand) && !stempelO.unveraendert.has(`${id}::${monatS}`)) {
-              await protokoll("schreiben", ks, "konflikt", monatS, wer);
-              return antwort({ fehler: "konflikt", text: `Jemand anderes hat inzwischen denselben Monat bearbeitet: ${monatS}.`,
-                monate: [monatS], kernBetroffen: false, bestand: bestandFuerAntwort(personenAngleichen(jetzt.bestand), s),
-                etag: jetzt.stand, durch: jetzt.durch, zeit: jetzt.zeit }, 409);
-            }
+            if (veraltet(tagS)) return konfliktAntwort(tagS.slice(0, 7));
             await protokoll("schreiben", ks, "abgewiesen", `Stempel-Integrität: ${w.grund}`, { ...wer, tag: tagS });
             return antwort({ fehler: "Keine Schreibberechtigung.", code: "STEMPEL_UNVERAENDERLICH",
               text: w.grund }, 403);
@@ -2665,6 +2670,7 @@ async function behandeln(req, context, ctx) {
             const ws = await inHaeppchen(selbstErfassungWiderspruchSchritte(altSE, gesendet, eigenSE, { heute: stempelO.heute, unveraendert: stempelO.unveraendert }));
             if (ws) {
               const tagSE = typeof ws.schluessel === "string" ? (ws.schluessel.split("|")[1] || "") : "";
+              if (veraltet(tagSE)) return konfliktAntwort(tagSE.slice(0, 7));
               await protokoll("schreiben", ks, "abgewiesen", `Ist-Zeit in eigener Sache: ${SELBSTKORREKTUR}`, { ...wer, tag: tagSE });
               /* Opus 3d: klare Meldung für die Leiste (speicher.js: „regel“, Grund des Servers); der Stand bleibt ganz ungespeichert. */
               return antwort({ fehler: "Keine Schreibberechtigung.", code: SELBSTKORREKTUR,
@@ -2676,6 +2682,7 @@ async function behandeln(req, context, ctx) {
                 (pid) => entscheidetKorrekturen(personenSE.get(String(pid)), stempelO.heute), { heute: stempelO.heute, unveraendert: stempelO.unveraendert }));
               if (wn && !(await sitzungEntscheidetAlt(store, altSE || gesendet, s, s0))) {
                 const tagN = typeof wn.schluessel === "string" ? (wn.schluessel.split("|")[1] || "") : "";
+                if (veraltet(tagN)) return konfliktAntwort(tagN.slice(0, 7));
                 await protokoll("schreiben", ks, "abgewiesen", `Ist-Zeit: ${ENTSCHEIDENDE_NEU}`, { ...wer, tag: tagN });
                 return antwort({ fehler: "Keine Schreibberechtigung.", code: ENTSCHEIDENDE_NEU, text: ENTSCHEIDENDE_NEU_TEXT }, 403);
               }
