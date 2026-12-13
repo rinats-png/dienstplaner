@@ -90,7 +90,7 @@ describe("W9-B6: Senden — vorab abgefangen oder Begründung des Servers im For
 
   it("korrekturBeantragen gibt die Begründung des Servers zurück (statt nur false); Erfolg bleibt true", async () => {
     const meldungen = [];
-    const k = { melde: (t) => meldungen.push(t), upd: () => {}, sitz: { person: { id: "p1" } } };
+    const k = { melde: (t) => meldungen.push(t), serverstandNachladen: async () => {}, sitz: { person: { id: "p1" } } };
     SP_ANTRAG.mockRejectedValueOnce(new Error(K.ENDE_ZUKUNFT));
     expect(await P(k).korrekturBeantragen(HEUTE, "06:00", "14:00", "", GRUND)).toEqual({ fehler: K.ENDE_ZUKUNFT });
     expect(meldungen).toEqual([K.ENDE_ZUKUNFT]);
