@@ -169,6 +169,8 @@ steht in [.env.example](../.env.example). Werte mit Geheimnischarakter stehen ni
 | `CENTRIC_PUSH_HOSTS` | zusätzliche erlaubte Hosts für Push-Endpunkte (Komma; `*.endung`); Vorgabe sind die Dienste von Chrome/Edge, Firefox, Safari, Windows | leer | ja (auskommentiert) |
 | `CENTRIC_PUSH_JE_BETRIEB_MAX` | höchste Zahl angemeldeter Geräte je Betrieb | 5000 | ja (auskommentiert) |
 
+**Zuschläge nach bestätigten Ist-Zeiten (Betreiberentscheidung 13.12. Nr. 5B, Rechenstand 5, ohne Schalter):** Nacht-, Sonntags- und Feiertagsanteile liegen auf der bestätigten Ist-Zeit (Beginn, Ende, Pause, zweiter Abschnitt); ohne Bestätigung gilt die Planlage, gekennzeichnet als „nach Plan“ bzw. „vorläufiges Ist“ (Abrechnungsdaten, Lohnausgabe, Blatt; im Abschluss `zh`). Samstag bleibt nach Plan (fachlich offen, gekennzeichnet). Steuerliche Behandlung (§ 3b EStG) rechnet CENTRIC nicht. Abgeschlossene Monate behalten Zuschläge und Rechenstand; Neuberechnung nur über Wiederöffnen bzw. Korrekturrevision.
+
 **Push-Betrieb: zwei Sperren, drei Zustände (PUSH-1).** Zwei voneinander unabhängige, rein serverseitige Sperren; es gibt
 keinen Weg, sie über die Anwendung zu setzen (weder Mandanten noch Leitung noch Betreiber-Sitzung). Wie alle Schalter
 werden sie bei jeder Anfrage gelesen; eine Änderung der `.env` wirkt nach Neuerzeugung des Containers. Sicherer Standard:

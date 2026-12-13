@@ -13,6 +13,13 @@
    ========================================================================== */
 import { createHash } from "node:crypto";
 const sha = (x) => createHash("sha256").update(JSON.stringify(x)).digest("hex");
+/** Freeze ohne die Felder von Rechenstand 5 (Betreiberentscheidung 13.12. Nr. 5B): rv 5 → 4, ohne zh. Reihenfolge der Schlüssel bleibt. */
+export const ohne5B = (w) => Object.fromEntries(Object.entries(w || {}).map(([k, v]) => {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return [k, v];
+  if (k.startsWith("*|") && v.rv === 5) return [k, { ...v, rv: 4 }];
+  if ("zh" in v) { const { zh: _zh, ...rest } = v; return [k, rest]; } // eslint-disable-line no-unused-vars
+  return [k, v];
+}));
 export const person = (id, extra = {}) => ({ id, vorname: "V", nachname: `N-${id}`, rolle: "mitarbeiter", bereich: "e1", status: "aktiv",
   eintritt: "2020-01-01", austritt: null, wochenstunden: 40, stundenuebertrag: 0, qualifikationen: [],
   zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }], ...extra });
@@ -78,7 +85,10 @@ export function abgleich(M) {
       });
     }
     /* Freeze, Abschluss und Rundweg stehen als Prüfsumme der genauen Bytes (JSON in Einfügereihenfolge) und mit einer kleinen Stichprobe. */
-    const fr = (mon) => M.frieren.istEinfrieren(m, mon);
+    /* 5B (Rechenstand 5, nach dem Golden): rv 5 und die Herkunft zh sind gewollt neu; für den Byte-Vergleich auf den Stand davor
+       zurückgeführt (ohne5B). Konten und alle übrigen Bytes bleiben verglichen. Die Prüfsummen der Abschlüsse (abschluss.*.sha)
+       enthalten den Abdruck über den Freeze und wurden mit Rechenstand 5 neu erhoben (nur diese 20 Werte). */
+    const fr = (mon) => ohne5B(M.frieren.istEinfrieren(m, mon));
     e.freeze = Object.fromEntries(["2026-11", "2026-12", "2027-01"].map((mon) => [mon, { sha: sha(fr(mon)), a1: fr(mon)[`a1|${mon}`] }]));
     /* Abschluss Oktober bis Dezember 2026, dann Januar 2027 (ein Monat vor dem Kontobeginn bekommt kein Konto). */
     let x = m;
@@ -86,8 +96,8 @@ export function abgleich(M) {
     for (const [monat, heute] of [["2026-10", "2026-11-04"], ["2026-11", "2026-12-04"], ["2026-12", "2027-01-04"], ["2027-01", "2027-02-03"]]) {
       const r = M.abschluss.abschliessen(x, { monat }, WER, new Date(`${heute}T10:00:00Z`), `ma-${name}-${monat}`, heute);
       e.abschluss[monat] = r.status === undefined
-        ? { ok: true, sha: sha([Object.entries(r.mandant.istEingefroren).filter(([k]) => k.includes(monat)), r.mandant.monatsabschluss[monat]]),
-          a1: r.mandant.istEingefroren[`a1|${monat}`] }
+        ? { ok: true, sha: sha([Object.entries(ohne5B(r.mandant.istEingefroren)).filter(([k]) => k.includes(monat)), r.mandant.monatsabschluss[monat]]),
+          a1: ohne5B(r.mandant.istEingefroren)[`a1|${monat}`] }
         : { status: r.status, grund: r.grund };
       if (r.status === undefined) x = r.mandant;
     }

@@ -228,6 +228,8 @@ afterAll(async () => {
 
 /* ---- Erwartungswerte (erhoben auf ec9d5605). Aktualisieren NUR durch den PR eines Nachbarpakets mit Begründung —
    nie durch einen ZEIT-B-Schritt-PR (Regel Teil B, Kopf). ------------------------------------------------------- */
+/* Nachgeführt (Betreiberentscheidung 13.12. Nr. 5B, Rechenstand 5): nacht.exporte (Nacht nach gestempelter, bestätigter
+   Ist-Zeit 21:58–06:03 statt Plan 22:00–06:00), geschlossen.abdruck/monatsabschluss (rv 5, Herkunft zh im Freeze). */
 const ERWARTET = {
   tagdienst: {
     antworten: ["stempeln 200", "stempeln 200", "stempel-korrektur 200", "korrektur-antrag 200"],
@@ -239,7 +241,7 @@ const ERWARTET = {
     antworten: ["stempeln 200", "stempeln 200"],
     einstempeln: "c7cbc4bff0664359491452dbe9518bdf", erfassung: "2b5eb58b8ce9fd92993bfc51610381f6", monatsabschluss: "44136fa355b3678a1146ad16f7e8649e",
     abdruck: {"2026-11": "e143d9056f0435d0a65d431eabd39234"},
-    exporte: {"2026-11": {"zeilen": "5508320a336a0ca848388709799a0fbd", "datei": "c4229ee214e56c90e3c6867f33c2026c"}},
+    exporte: {"2026-11": {"zeilen": "b6ab96a694acd5284dbcf7beec6203f2", "datei": "98c62be219130d46752fa8511883caea"}},
   },
   grenze20h: {
     antworten: ["stempeln 200", "stempeln 200", "stempeln 200", "stempeln 200"],
@@ -282,8 +284,8 @@ const ERWARTET = {
      Ablaufs. Stempel, Erfassung, Antworten und alle übrigen Abläufe unverändert; Teil A (zeit-b-altdaten) grün. */
   geschlossen: {
     antworten: ["stempeln 200", "stempeln 200", "stempeln 200", "monatsabschluss 200", "stempeln 409 MONAT_ABGESCHLOSSEN", "stempeln 409 MONAT_ABGESCHLOSSEN"],
-    einstempeln: "3e97a126905fd07a38a34aa6966af421", erfassung: "f6ab0d16a90375e34a1afb401393b6fe", monatsabschluss: "7f17d069d88b52f55a23e305665cd208",
-    abdruck: {"2026-10": "fd888da1f248d0a24ada087865d6a098"},
+    einstempeln: "3e97a126905fd07a38a34aa6966af421", erfassung: "f6ab0d16a90375e34a1afb401393b6fe", monatsabschluss: "83658ffb302596cd1bc787ff6936cd1a",
+    abdruck: {"2026-10": "a118782bea206ef1a3a2a6987ae8b959"},
     exporte: {},
   },
   wiederholung: {

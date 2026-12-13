@@ -58,7 +58,8 @@ describe("WP-16c Messung Korrekturpfad (kleiner Maßstab)", { timeout: 120000 },
     const b = korrekturBeginnen(m, { monat, anlass: "fehler", grund: "Ist-Zeit einer Nacht korrigiert" }, L1, JETZT, "kb-1");
     const erf = { ...b.mandant.erfassung };
     const k = Object.keys(erf).find((x) => x.split("|")[1].startsWith(monat) && erf[x].start === "21:15");
-    erf[k] = { ...erf[k], start: "23:30", grund: "Korrektur" };
+    /* 5B: Nur innerhalb 21:15–23:00 verschoben — außerhalb des Nachtfensters, keine Zuschlagswirkung (23:30 änderte seit Rechenstand 5 die Nacht). */
+    erf[k] = { ...erf[k], start: "21:45", grund: "Korrektur" };
     const z = abschliessen({ ...b.mandant, erfassung: erf }, { monat, trotzPrueffaellen: true }, L1, JETZT, "ma-2", HEUTE);
     expect("status" in z, JSON.stringify(z)).toBe(false);
     expect(z.differenz).toMatchObject({ n: 0, summe: 0 });
