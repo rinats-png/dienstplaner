@@ -416,6 +416,7 @@ describe("P18-9a Quelltext", () => {
       "src/App.jsx",                        // Anzeige, Krankmeldung, Einsprung (W3) — P18-9b
       "src/ansichten/dienstarten.jsx",      // Lesen (Verwendung einer Dienstart)
       "src/ansichten/einsatzplan.jsx",      // Schreiber (Planbearbeitung) — P18-9b Entwurf
+      "src/ansichten/import-schicht.jsx",   // Lesen (Befund der Musteranalyse, IMP-7; anderes Feld, kein Plan)
       "src/app/aktionen/assistenz.js",      // Tausch: Sofortweg (P18-9a); Assistent (Ersteinrichtung)
       "src/app/aktionen/ausschreibung.js",  // Vergabe: Sofortweg (P18-9a)
       "src/app/aktionen/begleitung.js",     // Schreiber — P18-9b
