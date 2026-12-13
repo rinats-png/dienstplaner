@@ -1500,6 +1500,10 @@ jetzt das neue Verhalten (die Stammdatenänderung der Leitung bleibt).
 **Weiter offen vor einer Aktivierung (unverändert aus 7.11):** Staging-Messung auf der Zielmaschine; `ablage-pruefen` auf einer
 Sicherungskopie; festgelegter Betriebsumfang (Optionen A–C); Einschalten selbst (Betreiberfreigabe); Epochenwechsel/`NEU_LADEN` im
 Browser nur gestellt (`teilkonflikt.spec.mjs`), echt nur in `wp48-speicherkern`/`wp48-teilweg`.
+*Nachtrag 2026-12-13:* Epochenwechsel jetzt auch echt im Browser — Schritt E in `e2e/teilweg-echtserver.spec.mjs` (Leitung legt eine
+Sicherung an und spielt sie zurück, die Seite der Planung hält den alten Stand: 409 `NEU_LADEN` vom Server, Fenster „neu aufgesetzt“,
+kein Voll-PUT, ETag und Wert unverändert; nach „Als Datei sichern“ und „Jetzt neu laden“ wieder 200). Lokal isoliert grün; Mutant
+„Server prüft die Epoche nicht“ (`daten.mjs`, Teilweg) macht Schritt E rot. Kein Produktcode geändert, Schalter unverändert AUS.
 
 ### 7.13 WP-48.8 GET-Fenster, Server-Teil (Branch `fertig/wp48-1212`, Basis `rel4/kandidat-1112`)
 
