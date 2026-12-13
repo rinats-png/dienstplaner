@@ -1263,7 +1263,7 @@ def tarif_tafel():
         f'<p class="tf-claim">{s["claim"]}</p>'
         f'<ul class="tick">{"".join(f"<li>{x}</li>" for x in s["leistungen"])}</ul>'
         f'<a class="btn {"btn-primary" if s["id"] == "pro" else ""} btn-voll" '
-        f'href="kontakt.html#demo">Angebot anfragen</a></div>'
+        f'href="kontakt.html?anliegen=angebot#demo">Angebot anfragen</a></div>'
         for s in STUFEN)
     unten = '<p class="klein tf-fuss">Alle Beträge je Monat und Betrieb, zuzüglich Umsatzsteuer.</p>'
     return f'<div class="tarif-tafel">{sp}</div>{unten}'
@@ -1275,7 +1275,7 @@ def rechner_abschnitt():
         return sect(kopfzeile("Rechner", "Ihr Preis für Ihren Betrieb",
                               "Den Preisrechner zeigen wir, sobald alle Preise der Quelle vorliegen. "
                               + hinweis(RECHNER_BLOCK)) +
-                    '<p><a class="btn btn-primary" href="kontakt.html#demo">Angebot anfragen</a></p>',
+                    '<p><a class="btn btn-primary" href="kontakt.html?anliegen=angebot#demo">Angebot anfragen</a></p>',
                     "sect-hell", "rechner")
     return sect(f'''{kopfzeile("Rechner", "Was kostet CENTRIC für Ihren Betrieb?",
       "Dieselbe Rechnung wie in der Anwendung: Grundgebühr der Stufe, Pauschale je "
@@ -1296,7 +1296,7 @@ def rechner_abschnitt():
     <dl class="ra-zeilen" id="zeilen"></dl>
     <p class="ra-kopf" id="jekopf"></p>
     {kennz_html(RECHNER_BLOCK, "ra-kennz")}
-    <a class="btn btn-primary btn-voll" href="kontakt.html#demo">Angebot anfragen</a>
+    <a class="btn btn-primary btn-voll" href="kontakt.html?anliegen=angebot#demo">Angebot anfragen</a>
   </div></aside>
 </div>
 <p class="klein">Vorgeschlagen wird die kleinste Stufe, die Ihre Planer-Zugänge ohne
@@ -1837,7 +1837,7 @@ seiten["kontakt.html"] = dict(
     <div class="feld feld-voll"><label for="k-anliegen">Anliegen</label>
       <select id="k-anliegen" name="anliegen">
         <option>Vorführung buchen</option><option>Testzugang anfordern</option>
-        <option>Angebot anfordern</option><option>AV-Unterlagen anfordern</option>
+        <option data-anliegen="angebot">Angebot anfordern</option><option>AV-Unterlagen anfordern</option>
         <option>Support</option></select></div>
     <div class="feld feld-voll"><label for="k-text">Ihr Modell in zwei Sätzen</label>
       <textarea id="k-text" name="text" rows="4"
@@ -2754,6 +2754,12 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px soli
   .nav a[aria-current]{box-shadow:inset 2px 0 0 var(--akzent); padding-left:12px}
   .burger{display:inline-flex}
   .kopf-akt{margin-left:auto}
+  /* Ohne Skript: kein toter Menüknopf, die Navigation steht als umbrechende Zeile unter dem Kopf. */
+  html:not(.js) .kopf{position:static}
+  html:not(.js) .kopf-in{flex-wrap:wrap}
+  html:not(.js) .burger{display:none}
+  html:not(.js) .nav{display:flex; position:static; order:1; width:100%; flex-direction:row; flex-wrap:wrap; padding:0 0 8px; border:0; margin:0}
+  html:not(.js) .nav a{width:auto; border:0}
   .pakete-liste li{grid-template-columns:minmax(0,1fr)}
   .pakete-liste .pl-preis{text-align:left; justify-items:start; min-width:0}
   .cta{grid-template-columns:minmax(0,1fr); align-items:start}
@@ -3365,6 +3371,9 @@ JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
   /* ── Kontaktformular: baut eine E-Mail, überträgt selbst nichts ── */
   var kform = document.getElementById("kform");
   if (kform) {
+    /* „Angebot anfragen“ führt mit ?anliegen=angebot hierher: das passende Anliegen vorwählen. */
+    var wunsch = /[?&]anliegen=angebot(&|$)/.test(window.location.search) && kform.querySelector('option[data-anliegen="angebot"]');
+    if (wunsch) wunsch.selected = true;
     kform.addEventListener("submit", function (e) {
       e.preventDefault();
       var hinweis = document.getElementById("k-hinweis");
@@ -3442,6 +3451,8 @@ THEMA_JS = """/* CENTRIC — Erscheinungsbild (V4: System, Hell, Dunkel).
   var FOLGE = ["system", "hell", "dunkel"];
   var NAME = { system: "wie System", hell: "hell", dunkel: "dunkel" };
   var wurzel = document.documentElement;
+  /* Ohne Skript gibt es diese Klasse nicht; dann steht das Menü auf schmalen Bildschirmen offen. */
+  wurzel.classList.add("js");
   function gemerkt() {
     try {
       var w = window.localStorage.getItem(SCHLUESSEL);
