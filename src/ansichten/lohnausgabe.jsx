@@ -11,7 +11,7 @@ import { C } from "../farben.js";
 import { zahl, n2 } from "../lib/format.js";
 
 import { NUM } from "../ui/thema.js";
-import { mehrarbeitNr, zuschlagsbasisFuer } from "../lib/fachlogik.js";
+import { mehrarbeitNr, zuschlagsbasisFuer, ZUSCHLAG_GRUNDLAGE_HINWEIS } from "../lib/fachlogik.js";
 import { ZUSCHLAGSBASIS_HINWEIS } from "../../server/lib/monatsabschluss.mjs";
 import { zuschlagsbasisZeilen } from "../../server/lib/zuschlagsbasis.mjs";
 import { LohnartenEditor, ZuschlagsbasisEditor } from "../komponenten/lohnvorbereitung.jsx";
@@ -154,6 +154,7 @@ export function Lohnausgabe({ sitz, ym, akt }) {
           <Btn size="sm" kind="primary" onClick={() => akt.exportDATEV(ym)}>{unvollendet ? "Zwischenstand als CSV" : "Als CSV ausgeben"}</Btn>
         </div>}>Summen je Lohnart</CardHead>
         <div style={{ padding: "10px 20px 0", fontSize: 13, color: C.warn, fontWeight: 600 }}>{ZUSCHLAGSBASIS_HINWEIS}</div>
+        <div data-zuschlag-grundlage style={{ padding: "4px 20px 0", fontSize: 12.5, color: C.dim }}>{ZUSCHLAG_GRUNDLAGE_HINWEIS}</div>
         {unvollendet && <div data-lohn-zwischenstand style={{ padding: "6px 20px 0", fontSize: 13, lineHeight: 1.55 }}>
           {lohnZwischenstandHinweis(mk, ym)} Die Spalte „Mit Planzeit“ ist nur eine Vorschau und nicht abrechenbar.</div>}
         {/* W9-Lohn 4 / W10 I-q: abweichende Zuschlagsbasis je Art mit der Annahme zur Lage der Pause (wie das Blatt). */}
