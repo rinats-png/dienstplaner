@@ -137,6 +137,26 @@ describe("Sicht und allgemeines Speichern", () => {
     }
     expect(urlaubskontenAusGespeichert(null, { urlaubskonten: {}, einstellungen: { urlaubsfristen: { ab: 2027 }, a: 1 } })).toEqual({ einstellungen: { a: 1 } });
   });
+  it("mit Fristen bleibt der bisherige Urlaubsübertrag beim Speichern wie gespeichert; ohne Fristen unverändert schreibbar", () => {
+    const alt = mitKonto();
+    alt.mandanten[0].personen.find((p) => p.id === "x").urlaubsuebertrag = 3;
+    for (const s of [sitz("leitung", "l1"), sitz("planer", "pl")]) {
+      const geschickt = bestandFuerRolle(alt, s);
+      geschickt.mandanten[0].personen.find((p) => p.id === "x").urlaubsuebertrag = 20;
+      geschickt.mandanten[0].personen.push(person("neu", "mitarbeiter", { urlaubsuebertrag: 9 }));
+      const aus = zusammenfuehren(alt, geschickt, s);
+      expect(aus.verweigert).toBeUndefined();
+      const wert = (id) => aus.mandanten[0].personen.find((p) => p.id === id).urlaubsuebertrag;
+      expect([wert("x"), wert("neu")]).toEqual([3, 0]);
+      const ohne = JSON.parse(JSON.stringify(alt));
+      delete ohne.mandanten[0].einstellungen.urlaubsfristen;
+      const frei = bestandFuerRolle(ohne, s);
+      frei.mandanten[0].personen.find((p) => p.id === "x").urlaubsuebertrag = 20;
+      expect(zusammenfuehren(ohne, frei, s).mandanten[0].personen.find((p) => p.id === "x").urlaubsuebertrag).toBe(20);
+    }
+    const [vorher, zurueck] = [alt.mandanten[0], { ...alt.mandanten[0], personen: [person("x", "mitarbeiter", { urlaubsuebertrag: 7 }), person("weg", "mitarbeiter", { urlaubsuebertrag: 4 })] }];
+    expect(urlaubskontenAusGespeichert(vorher, zurueck, { neueBehalten: true }).personen.map((p) => p.urlaubsuebertrag)).toEqual([3, 4]);
+  });
   it("Betreiber-PUT: neuer Betrieb ohne Konten und Fristen, bestehender unverändert", () => {
     const alt = mitKonto();
     const s = { rolle: "betreiber", person: null, betrieb: 0 };

@@ -504,7 +504,7 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
      kein abgeschlossenes Ist zurück. Vor den Fristen (gleicher Grund wie oben). */
   /* Urlaubskonten (Ereignisse, nur angehängt) und Urlaubsfristen bleiben wie heute: eine Sicherung löscht keinen Hinweis,
      keine Kenntnisnahme und keine Korrektur still. */
-  const st1 = { ...st0, mandant: urlaubskontenAusGespeichert(alt, abschlussBeiWiederherstellung(alt, st0.mandant).mandant) };
+  const st1 = { ...st0, mandant: urlaubskontenAusGespeichert(alt, abschlussBeiWiederherstellung(alt, st0.mandant).mandant, { neueBehalten: true }) };
   /* W94 F13: Ist-Zeiten (Erfassung samt Selbstauskünften und ihren Entscheidungen) sind Belege wie Stempel — sie ändern sich
      nur über Zeitbestätigung, Korrekturantrag und deren Freigabe durch eine zweite Person (bzw. das Speichern fremder Zeiten).
      Eine normale Rücksicherung drehte sonst die Entscheidung einer zweiten Person still zurück, über die eigene Zeit wie über

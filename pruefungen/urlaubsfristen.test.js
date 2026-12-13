@@ -287,3 +287,45 @@ describe("Nachprüfung 13.12.: Altbestand, Überziehung, Aufhebung, Formen", () 
     expect(einstellungFehler({ ab: 2027, altbestandJahr: "2027" })).toMatch(/Bezugsjahr/);
   });
 });
+
+describe("Übertrag: aufgehobene Einträge", () => {
+  const au = (am, extra = {}) => ev("arbeitsunfaehigkeit", am, { vonTag: "2027-03-02", bisTag: "2027-03-03", nachweis: true, langandauernd: false, ...extra });
+  const urlaub = { verbrauch: tage("2027-03-01", 5), krankImUrlaub: ["2027-03-02", "2027-03-03"] };
+  it("§ 9: aufgehobene und neu erfasste Arbeitsunfähigkeit — Gutschrift bleibt, einfach, ohne Prüfpunkt", () => {
+    for (const storniertAm of ["2027-03-02", "2027-03-12"]) {
+      const a = au("2027-03-02", { bisTag: null });
+      const r = rechne({ ...urlaub, ereignisse: [a, ev("storno", storniertAm, { bezug: a.id, grund: "Ende falsch" }), au(storniertAm)] });
+      expect(p(r, 2027, "unbestimmt")).toMatchObject({ gutschrift9: 2, rest: 27 });
+      expect(r.pruefen).toEqual([]);
+    }
+  });
+  it("§ 9: neu erfasst vor dem Storno der alten — nie doppelt", () => {
+    const a = au("2027-03-04");
+    const r = rechne({ ...urlaub, ereignisse: [a, au("2027-03-05"), ev("storno", "2027-04-01", { bezug: a.id, grund: "doppelt" })] });
+    expect(p(r, 2027, "unbestimmt")).toMatchObject({ gutschrift9: 2, rest: 27 });
+  });
+  it("§ 9: aufgehoben ohne Ersatz — nichts gutgeschrieben, zur Klärung", () => {
+    const a = au("2027-03-10");
+    const r = rechne({ ...urlaub, ereignisse: [a, ev("storno", "2027-03-10", { bezug: a.id, grund: "falsch" })] });
+    expect(p(r, 2027, "unbestimmt")).toMatchObject({ gutschrift9: 0, rest: 25 });
+    expect(r.pruefen.join()).toMatch(/an 2 Tagen/);
+  });
+  const u = (am, art = "mindest") => ev("uebernahme", am, { jahr: 2026, art, tage: 5, grund: "Altsystem" });
+  const einst = { ...EIN, altbestandJahr: 2027 };
+  it("aufgehobene Übernahme zählt nicht mehr in die Summe: kein Prüfpunkt, kein doppelter Stand", () => {
+    for (const art of ["mindest", "zusatz"]) {
+      const a = u("2027-01-05");
+      const ereignisse = [a, ev("storno", "2027-04-10", { bezug: a.id, grund: "Art" }), u("2027-04-10", art)];
+      for (const stichtag of ["2027-02-01", "2027-06-01"]) {
+        const r = rechne({ altbestand: 5, einstellung: einst, stichtag, ereignisse });
+        expect([r.rest, r.jahre[2027].rest, r.pruefen]).toEqual([35, 35, []]);
+        expect(p(r, 2026, art).rest).toBe(5);
+      }
+    }
+  });
+  it("vor Fristenbeginn aufgehoben: wirkt gar nicht", () => {
+    const a = u("2026-12-01");
+    const r = rechne({ altbestand: 5, einstellung: einst, ereignisse: [a, ev("storno", "2026-12-02", { bezug: a.id, grund: "x" }), u("2026-12-03")] });
+    expect([r.rest, p(r, 2026, "mindest").rest, r.pruefen]).toEqual([35, 5, []]);
+  });
+});

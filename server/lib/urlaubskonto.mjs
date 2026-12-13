@@ -3,7 +3,7 @@
 
    POST /api/urlaubskonto { aktion, personId?, ereignis?, einstellung? } — einziger Weg, der m.urlaubskonten und
    m.einstellungen.urlaubsfristen ändert; das allgemeine Speichern übernimmt beides immer aus dem gespeicherten Stand
-   (urlaubskontenAusGespeichert). Rechnung in urlaubsfristen.mjs.
+   (urlaubskontenAusGespeichert, bei Fristenführung auch p.urlaubsuebertrag). Rechnung in urlaubsfristen.mjs.
 
    Rechte (serverseitig, je Ereignistyp):
    - einstellung, aufteilung, uebernahme, korrektur, uebertragungsgrund, arbeitsunfaehigkeit, pruefvermerk, storno:
@@ -21,7 +21,7 @@
    Rein: keine Ablage, kein Netz.
    ========================================================================== */
 import { randomBytes } from "node:crypto";
-import { KONTEN_FELD, EINSTELLUNG_FELD, EREIGNIS_FORMEN, STORNIERBAR, einstellungFehler, wirksameEreignisse } from "./urlaubsfristen.mjs";
+import { KONTEN_FELD, EINSTELLUNG_FELD, EREIGNIS_FORMEN, STORNIERBAR, einstellungFehler, einstellungVon, wirksameEreignisse } from "./urlaubsfristen.mjs";
 import { servermitteilung } from "./mitteilungen.mjs";
 import { resturlaubModus } from "./resturlaub-hinweise.mjs";
 
@@ -41,8 +41,32 @@ const FELDER = Object.freeze({
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const leitung = (darf) => darf("org.edit");
 
-/** Allgemeines Speichern: beide Felder immer aus dem gespeicherten Stand. */
-export function urlaubskontenAusGespeichert(altM, neuM) {
+/** Führt der gespeicherte Betrieb Fristen, ist p.urlaubsuebertrag der Anfangsbestand der Rechnung: er bleibt wie
+    gespeichert (Änderungen nur als Übernahme oder Korrektur). Neu übermittelte Personen beginnen ohne — außer bei einer
+    Wiederherstellung (`neueBehalten`). Ohne Fristenführung unverändert. */
+function anfangsbestandAusGespeichert(altM, neuM, neueBehalten) {
+  if (!einstellungVon(altM) || !Array.isArray(neuM.personen)) return neuM;
+  const alt = new Map((Array.isArray(altM.personen) ? altM.personen : []).filter(istObjekt).map((p) => [String(p.id), p]));
+  let geaendert = false;
+  const personen = neuM.personen.map((p) => {
+    if (!istObjekt(p)) return p;
+    const a = alt.get(String(p.id));
+    if (!a) {
+      if (neueBehalten || !p.urlaubsuebertrag) return p;
+      geaendert = true;
+      return { ...p, urlaubsuebertrag: 0 };
+    }
+    if (a.urlaubsuebertrag === p.urlaubsuebertrag) return p;
+    geaendert = true;
+    const q = { ...p, urlaubsuebertrag: a.urlaubsuebertrag };
+    if (a.urlaubsuebertrag === undefined) delete q.urlaubsuebertrag;
+    return q;
+  });
+  return geaendert ? { ...neuM, personen } : neuM;
+}
+
+/** Allgemeines Speichern: Konten, Fristeinstellung und (bei Fristenführung) Anfangsbestand aus dem gespeicherten Stand. */
+export function urlaubskontenAusGespeichert(altM, neuM, { neueBehalten = false } = {}) {
   if (!istObjekt(neuM)) return neuM;
   /* Nur anfassen, was abweicht: ein unveränderter Betrieb bleibt dieselbe Referenz. */
   let aus = neuM;
@@ -60,7 +84,7 @@ export function urlaubskontenAusGespeichert(altM, neuM) {
       aus = { ...aus, einstellungen: e };
     }
   }
-  return aus;
+  return anfangsbestandAusGespeichert(altM, aus, neueBehalten);
 }
 
 /** Vermerk statt Konto in der Sicht der Planung (Betreiberentscheidung 12.12. Nr. 1: keine Offenlegung von Gesundheitsdaten). */

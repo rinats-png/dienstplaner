@@ -268,26 +268,45 @@ export function urlaubsfristenRechnen({ einstellung, stichtag, bisJahr, anspruec
       }
     }
   }
-  const uebernAlle = buchend("uebernahme").filter((x) => x.jahr < ab);
-  /** Nicht zugeordneter Teil des Altbestands bei Summe S der wirksamen Übernahmen. */
-  const altRest = (S) => (alt > 0 ? Math.max(0, r2(alt - S)) : alt);
-  let S = 0;
+  /* Wirkungszeitraum je Übernahme [von, bis): eine aufgehobene wirkt bis zum Tag des Stornos. Was erst nach einem solchen
+     Storno erfasst wurde (Ersatz), wirkt ab dessen Tag — sonst stünde der Bestand bis dahin doppelt. */
+  const uebern = [];
   const gesehen = new Set();
-  for (const u of uebernAlle) {
+  let abgeloestAm = start;
+  for (const u of alle) {
+    if (u.typ === "storno") {
+      const d = tagVon(u.am);
+      if (d && d > abgeloestAm && alle.some((x) => x.typ === "uebernahme" && x.jahr < ab && String(x.id) === String(u.bezug))) abgeloestAm = d;
+      continue;
+    }
+    if (u.typ !== "uebernahme" || u.jahr >= ab) continue;
+    const aufgehoben = stornoAm.has(String(u.id));
     const k = schl(u.jahr, u.art);
-    if (gesehen.has(k) && !stornoAm.has(String(u.id))) { personPruefen.push(`Übernahme ${u.jahr} (${ART_TEXT[u.art]}) doppelt erfasst; nur die erste zählt.`); continue; }
-    if (!stornoAm.has(String(u.id))) gesehen.add(k);
-    S = r2(S + u.tage);
-    buchen(u, start, 0, () => { const p = hol(u.jahr, u.art); p.uebernommen = r2(p.uebernommen + u.tage); p.rest = r2(p.rest + u.tage); return u.tage; },
-      (w) => {
-        const p = hol(u.jahr, u.art); p.uebernommen = r2(p.uebernommen - w); p.rest = r2(p.rest - w);
-        /* Der zuvor zugeordnete Teil des Altbestands fällt an „unbestimmt“ zurück. */
-        const vorher = altRest(S); S = r2(S - w); const d = r2(altRest(S) - vorher);
-        if (d) { const q = hol(ab - 1, "unbestimmt"); q.uebernommen = r2(q.uebernommen + d); q.rest = r2(q.rest + d); }
-      });
+    if (!aufgehoben && gesehen.has(k)) { personPruefen.push(`Übernahme ${u.jahr} (${ART_TEXT[u.art]}) doppelt erfasst; nur die erste zählt.`); continue; }
+    if (!aufgehoben) gesehen.add(k);
+    const bisTag = aufgehoben ? abDatum(stornoAm.get(String(u.id))) : null;
+    if (bisTag === null || bisTag > abgeloestAm) uebern.push({ u, von: abgeloestAm, bis: bisTag });
   }
-  if (alt > 0 && S > alt) personPruefen.push(`Übernahmen (${tageText(S)}) übersteigen den bisherigen Urlaubsübertrag (${tageText(alt)}); bitte prüfen.`);
+  /** Nicht zugeordneter Teil des Altbestands bei Summe S der jeweils wirkenden Übernahmen. */
+  const altRest = (S) => (alt > 0 ? Math.max(0, r2(alt - S)) : alt);
+  const nehmen = (u, tage) => { const p = hol(u.jahr, u.art); p.uebernommen = r2(p.uebernommen + tage); p.rest = r2(p.rest + tage); };
+  let S = 0;
+  for (const x of uebern.filter((y) => y.von === start)) { S = r2(S + x.u.tage); zeitachse.push({ datum: start, ord: 0, tu: () => nehmen(x.u, x.u.tage) }); }
   const altStart = altRest(S);
+  /* Spätere Wechsel je Tag in einem Schritt; der zuvor zugeordnete Teil des Altbestands fällt an „unbestimmt“ zurück. */
+  for (const d of [...new Set(uebern.flatMap((x) => [x.von, x.bis]))].filter((d) => d && d > start).sort()) {
+    zeitachse.push({ datum: d, ord: 1, tu: () => {
+      const vorher = altRest(S);
+      for (const x of uebern) {
+        const tage = x.von === d ? x.u.tage : x.bis === d ? -x.u.tage : 0;
+        if (tage) { S = r2(S + tage); nehmen(x.u, tage); }
+      }
+      const diff = r2(altRest(S) - vorher);
+      if (diff) { const q = hol(ab - 1, "unbestimmt"); q.uebernommen = r2(q.uebernommen + diff); q.rest = r2(q.rest + diff); }
+    } });
+  }
+  const zugeordnetSumme = r2(uebern.filter((x) => x.bis === null).reduce((a, x) => a + x.u.tage, 0));
+  if (alt > 0 && zugeordnetSumme > alt) personPruefen.push(`Übernahmen (${tageText(zugeordnetSumme)}) übersteigen den bisherigen Urlaubsübertrag (${tageText(alt)}); bitte prüfen.`);
   if (altStart !== 0) zeitachse.push({ datum: start, ord: 0, tu: () => { const p = hol(ab - 1, "unbestimmt"); p.uebernommen = r2(p.uebernommen + altStart); p.rest = r2(p.rest + altStart);
     p.pruefen.push(altStart < 0 ? "Negativer Altbestand (Urlaub über den Anspruch hinaus genommen): mit späteren Ansprüchen verrechnet."
       : "Altbestand aus dem bisherigen Urlaubsübertrag: Anspruchsjahr und Art nicht erfasst."); } });
@@ -305,23 +324,36 @@ export function urlaubsfristenRechnen({ einstellung, stichtag, bisJahr, anspruec
      Die Gutschrift wirkt ab der Erfassung der Arbeitsunfähigkeit (abgeschlossene Zeiträume bleiben unverändert), ihre
      Aufhebung ab deren Tag. */
   const au = nach("arbeitsunfaehigkeit");
-  const auAlle = buchend("arbeitsunfaehigkeit");
-  const auMit = (d, f = (/** @type {any} */ _a) => true, liste = au) => liste.find((a) => f(a) && a.vonTag <= d && (!a.bisTag || a.bisTag >= d));
+  const auMit = (d, f = (/** @type {any} */ _a) => true) => au.find((a) => f(a) && a.vonTag <= d && (!a.bisTag || a.bisTag >= d));
+  const nachweise = buchend("arbeitsunfaehigkeit").filter((a) => a.nachweis);
+  /** Zeiträume [von, bis), in denen für den Urlaubstag d ein Nachweis erfasst und nicht aufgehoben war (vereinigt: nie
+      doppelt; eine aufgehobene Erfassung zählt nur bis zum Storno, die wirksame ab ihrer Erfassung). */
+  const nachgewiesen = (d) => {
+    const teile = nachweise.filter((a) => a.vonTag <= d && (!a.bisTag || a.bisTag >= d)).map((a) => {
+      const erfasst = tagVon(a.am), von = erfasst && erfasst > d ? erfasst : d;
+      return { von, bis: stornoAm.has(String(a.id)) ? stornoAm.get(String(a.id)) || von : null };
+    }).filter((x) => x.bis === null || x.bis > x.von).sort((a, b) => (a.von < b.von ? -1 : a.von > b.von ? 1 : 0));
+    const aus = [];
+    for (const t of teile) {
+      const l = aus[aus.length - 1];
+      if (l && (l.bis === null || t.von <= l.bis)) l.bis = l.bis === null || t.bis === null ? null : t.bis > l.bis ? t.bis : l.bis;
+      else aus.push({ ...t });
+    }
+    return aus;
+  };
   const krank = new Set(posten(krankImUrlaub).filter(istTag));
   const ungeklaert = [];
   for (const v of posten(verbrauch)) {
     if (!istObjekt(v) || !istTag(v.datum) || !zahl(v.tage) || v.tage <= 0 || v.datum < start) continue;
-    const a = auMit(v.datum, (x) => x.nachweis, auAlle);
     zeitachse.push({ datum: v.datum, ord: 2, tu: () => verbrauchen(v.datum, v.tage) });
-    if (a) {
-      const d = tagVon(a.am);
+    for (const z of nachgewiesen(v.datum)) {
       let ziel = null;
-      buchen(a, d && d > v.datum ? d : v.datum, 5, () => {
+      zeitachse.push({ datum: z.von, ord: 5, tu: () => {
         ziel = P.get(zugeordnet.get(v.datum)) || hol(Number(v.datum.slice(0, 4)), "unbestimmt");
-        ziel.gutschrift9 = r2(ziel.gutschrift9 + v.tage); ziel.rest = r2(ziel.rest + v.tage); return v.tage; },
-      (w) => { if (ziel) { ziel.gutschrift9 = r2(ziel.gutschrift9 - w); ziel.rest = r2(ziel.rest - w); } });
+        ziel.gutschrift9 = r2(ziel.gutschrift9 + v.tage); ziel.rest = r2(ziel.rest + v.tage); } });
+      if (z.bis) zeitachse.push({ datum: z.bis, ord: 1, tu: () => { if (ziel) { ziel.gutschrift9 = r2(ziel.gutschrift9 - v.tage); ziel.rest = r2(ziel.rest - v.tage); } } });
     }
-    if ((!a || stornoAm.has(String(a.id))) && krank.has(v.datum)) ungeklaert.push(v.datum);
+    if (krank.has(v.datum) && !auMit(v.datum, (x) => x.nachweis)) ungeklaert.push(v.datum);
   }
   if (ungeklaert.length) personPruefen.push(`Krankheit im Urlaub ohne erfassten ärztlichen Nachweis an ${ungeklaert.length} ${ungeklaert.length === 1 ? "Tag" : "Tagen"} (§ 9 BUrlG): als Urlaub gezählt, bitte klären.`);
 
