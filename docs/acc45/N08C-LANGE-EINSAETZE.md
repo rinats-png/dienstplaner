@@ -163,3 +163,9 @@ Stand: implementiert und gezielt geprüft, nicht integriert, nicht aktiviert.
 - `GET /api/einsatzauswertung?person=…&monat=JJJJ-MM` hinter `CENTRIC_EINSATZ_AUSWERTUNG` (nur genau `true`; aus = nicht eingehängt). Nur Leitung persönlich, je Abruf eine Protokollzeile. `server/lib/einsatz-uebersicht.mjs`: je Tag bestätigte Ist-Zeit, sonst Stempel (unbestätigt), Ruhezeit ab tatsächlichem Ende, Vorschläge zur Zusammenführung, Schattenvergleich (nicht für abgeschlossene Monate). Keine Oberfläche.
 - Prüfung: `pruefungen/einsatz-auswertung-n08c.test.js` (Teil von `pruefung:zeiterfassung`).
 - Weiterhin nicht gebaut: Schreibwege (Vier-Augen-Bestätigung, Selbstbestätigung bei nur einer Leitung, Notlage; L6b, L6f). Sie ändern Ist-Zeiten; Nr. 92 verlangt davor die gesonderte Risikoprüfung, und „soweit zulässig“ (Selbstbestätigung) ist eine Rechtsfrage. Ebenso unverändert: ein über 20 Stunden offener Stempel wird nicht als ein Einsatz fortgeschrieben (nur Vorschlag).
+
+## 17. Nachtrag 2026-12-13: Nachweise mit Vier-Augen-Bestätigung (Schalter aus)
+
+`POST /api/einsatzauswertung` hinter demselben Schalter (`server/lib/einsatz-nachweis.mjs`, Oberfläche in Personalakte, „Meine Schichten“ und Smartphone): Erfassen mit Beginn und Ende, Entscheiden durch eine unabhängige Leitung, erklärte Selbstbestätigung nur bei genau einer berechtigten Leitungsperson. Die Nachweise liegen je Raum und Betrieb außerhalb des Bestands; Ist-Zeit, Konto, Abschluss und Lohnexport bleiben unverändert. Prüfung: `pruefungen/einsatz-nachweis.test.js`.
+
+Offen: Übernahme eines bestätigten Nachweises in Ist-Zeit und Lohn (gesonderte Risikoprüfung), Zulässigkeit der Selbstbestätigung, zwei Leitungen ohne unabhängige dritte Person (bleibt unbestätigt), Aufbewahrungsfrist, Auskunft, Betriebssicherung, Obergrenze der Dauer.
