@@ -629,19 +629,19 @@ describe("W9-Lohn 5 Nachtrag: einzige freigabeberechtigte Person", { timeout: 18
     expect(pruefeRollenwechsel(alt, mit("l2", { telefon: "0" }), "leitung").ok).toBe(true);
   });
 
-  it("W10 M-15: Rang ohne Schalter — Personenpflege unverändert (Leitung trägt Co-Leitung aus, Antwort wie vorher)", async () => {
+  it("W10 M-15: Rang ohne Schalter — Austritt einer Leitung bleibt gesperrt, andere Rollen wie vorher", async () => {
     const { pruefeRollenwechsel } = await import("../server/lib/rollenvergabe.mjs");
     const alt = [{ id: "l1", rolle: "leitung" }, { id: "l2", rolle: "leitung" }, { id: "p1", rolle: "planer" }];
     const mit = (id, f) => alt.map((p) => (p.id === id ? { ...p, ...f } : p));
     const ok = { ok: true, grund: null, person: null };
-    for (const [id, f, v] of [["l2", { austritt: "2026-10-01" }, "leitung"], ["l2", { anonym: true }, "leitung"], ["l1", { austritt: "2026-10-01" }, "leitung"], ["p1", { austritt: "2026-10-01" }, "planer"]]) {
-      expect(pruefeRollenwechsel(alt, mit(id, f), v)).toEqual(ok);
-      expect(pruefeRollenwechsel(alt, mit(id, f), v, { rangStatus: false })).toEqual(ok);
-    }
+    expect(pruefeRollenwechsel(alt, mit("p1", { austritt: "2026-10-01" }), "planer")).toEqual(ok);
+    expect(pruefeRollenwechsel(alt, mit("p1", { austritt: "2026-10-01" }), "planer", { rangStatus: false })).toEqual(ok);
+    for (const [id, f] of [["l2", { austritt: "2026-10-01" }], ["l2", { anonym: true }], ["l1", { austritt: "2026-10-01" }]])
+      expect(pruefeRollenwechsel(alt, mit(id, f), "leitung", { rangStatus: false }).ok).toBe(false);
     /* Rollenänderungen prüft die Funktion ohne Schalter genau wie bisher */
     expect(pruefeRollenwechsel(alt, mit("l2", { rolle: "planer" }), "leitung").ok).toBe(false);
     expect(pruefeRollenwechsel(alt, mit("l2", { rolle: "planer" }), "leitung")).toEqual(pruefeRollenwechsel(alt, mit("l2", { rolle: "planer" }), "leitung", { rangStatus: true }));
-    /* über HTTP: derselbe PUT wie in der Probe geht ohne Schalter durch */
+    /* über HTTP: derselbe PUT wie in der Probe wird auch ohne Schalter abgewiesen */
     delete process.env.CENTRIC_LOHN_ZWEITE_FREIGABE;
     const raum = "w9-rang-dunkel";
     const { tL1 } = await allein(raum, betrieb());
@@ -649,8 +649,8 @@ describe("W9-Lohn 5 Nachtrag: einzige freigabeberechtigte Person", { timeout: 18
     const b = JSON.parse(JSON.stringify(g.bestand));
     b.mandanten[0].personen = b.mandanten[0].personen.map((p) => (p.id === "l2" ? { ...p, austritt: "2026-10-01" } : p));
     const put = await anfrage("bestand", { methode: "PUT", token: tL1, rumpf: { bestand: b, etag: g.etag } });
-    expect(put.status, put.roh).toBe(200);
-    expect((await mandant(raum)).personen.find((p) => p.id === "l2").austritt).toBe("2026-10-01");
+    expect(put.status, put.roh).toBe(403);
+    expect((await mandant(raum)).personen.find((p) => p.id === "l2").austritt ?? null).toBeNull();
   });
 
   it("Schalter aus: die Angabe ändert nichts — kein Vermerk", async () => {
