@@ -5,6 +5,7 @@
    (server/lib/urlaubsanspruch.mjs) samt Herleitung als Vorschlag. Am Urlaubskonto
    ändert sich erst etwas durch „übernehmen“ — und nur für dieses Jahr.
    ========================================================================== */
+import { zeitraumImJahr } from "../../server/lib/beschaeftigung.mjs";
 import { useEffect, useState } from "react";
 import { heute, fKurz } from "../lib/datum.js";
 import { urlaubsBerechnung, anspruchImJahr, SBV_FELD, VORURLAUB_FELD, JAHRESANSPRUCH_FELD } from "../../server/lib/urlaubsanspruch.mjs";
@@ -12,6 +13,7 @@ import { anspruchVorschlag, urlaubsReferenz } from "../../server/lib/arbeitszeit
 import { Field, Inp, Btn } from "../ui/bausteine.jsx";
 import { n1 } from "../lib/format.js";
 import { C } from "../farben.js";
+import { Hinweisband } from "../gestalt/ansichten.jsx";
 
 const zahlOderNull = (s) => { const t = String(s).trim().replace(",", "."); const x = Number(t); return t && Number.isFinite(x) && x >= 0 && x <= 366 ? x : null; };
 const tage = (x) => String(Math.round(x * 100) / 100).replace(".", ",");
@@ -33,13 +35,15 @@ export function UrlaubsanspruchKarte({ sitz, m, p, akt, jahr, onOffen = null }) 
   if (!sitz || !sitz.person || !["leitung", "kunde"].includes(sitz.person.rolle)) return null;
 
   const n = arbeitstage.trim() ? zahlOderNull(arbeitstage) : vs ? vs.tage : null;
-  const r = urlaubsBerechnung({ jahr, eintritt: p.eintritt, austritt: p.austritt, referenz: urlaubsReferenz(m), sbv,
+  /* Wiedereintritt: gerechnet wird der Beschäftigungszeitraum des Jahres (neue Wartezeit), nie die Lücke. */
+  const zr = zeitraumImJahr(p, jahr);
+  const r = urlaubsBerechnung({ jahr, eintritt: zr.eintritt, austritt: zr.austritt, referenz: urlaubsReferenz(m), sbv,
     arbeitstage: n,
     vorurlaub: typeof vorher === "number" ? vorher : null, mehrurlaub: zahlOderNull(mehr), geburtstag: p.geburtstag });
   const uebernommen = p[JAHRESANSPRUCH_FELD] ? p[JAHRESANSPRUCH_FELD][String(jahr)] : undefined;
   const vergangen = jahr < Number(heute().slice(0, 4));
   const stand = anspruchImJahr(p, jahr);
-  const imJahrEingetreten = typeof p.eintritt === "string" && p.eintritt.slice(0, 4) === String(jahr);
+  const imJahrEingetreten = typeof zr.eintritt === "string" && zr.eintritt.slice(0, 4) === String(jahr);
   const sbvSpeichern = () => {
     if (!ab) return setFehler("Bitte angeben, seit wann die Schwerbehinderung anerkannt ist.");
     if (bis && bis < ab) return setFehler("„Bis“ liegt vor „seit“.");
@@ -59,6 +63,7 @@ export function UrlaubsanspruchKarte({ sitz, m, p, akt, jahr, onOffen = null }) 
       <div style={{ display: "grid", gap: 10, marginTop: 10 }}>
         <div style={text}>Nur für die Leitung. Gesetzlicher Mindesturlaub (BUrlG), Zusatzurlaub (§ 208 SGB IX) und Mehrurlaub getrennt.
           Nichts wird von selbst geändert.</div>
+        {zr.weitere && <Hinweisband role="note">In {jahr} gibt es zwei Beschäftigungszeiträume. Gerechnet ist nur der neue; den Anspruch aus dem früheren bitte getrennt prüfen.</Hinweisband>}
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
           <Field label="Arbeitstage je Woche" hint={vs ? `Leer: ${vs.tage} nach der Arbeitszeitverteilung.` : "Keine Verteilung hinterlegt."}>
             <Inp inputMode="decimal" value={arbeitstage} onChange={(e) => setArbeitstage(e.target.value)} /></Field>

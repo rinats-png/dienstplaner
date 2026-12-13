@@ -14,6 +14,7 @@
    erlaubt, niemals mehr.
    ========================================================================== */
 
+import { beschaeftigungAusGespeichert } from "./beschaeftigung.mjs";
 import { archivVerlaufOhne } from "./dienstart-archiv.mjs";
 import { GEO_MODUS_TEXT } from "./geo.mjs";
 import { erfassungZusammen, heuteBerlin } from "./zeiterfassung.mjs";
@@ -2637,6 +2638,7 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
       /* Lohnfreigabe (W52): Einzelrecht je Person, sein Verlauf und die Einführung des Standards sind Serverfelder — nur über
          POST /api/lohnfreigabe-recht und /api/lohnfreigabe-standard; ein Rollenwechsel lässt das Einzelrecht entfallen. */
       geschickt = lohnfreigabeAusGespeichert(ort.betrieb, geschickt);   // Personenstempel immer (Nacharbeit 2, Befund 2)
+      geschickt = beschaeftigungAusGespeichert(ort.betrieb, geschickt);   // Zeiträume führt nur der Server (/api/wiedereintritt)
       /* Anlagen (WP-19): Form von Mindestbesetzung und Laufzeit an Betriebsmitteln der Art „anlage“. */
       const anlagen = anlagenZusammen(geschickt, ort.betrieb);
       if (anlagen.grund) return { verweigert: anlagen.grund };

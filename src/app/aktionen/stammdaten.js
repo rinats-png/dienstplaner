@@ -65,6 +65,14 @@ export function aktionenStammdaten(k) {
         catch (e) { return { fehler: e.message }; }
         return { ok: true, neu: await serverstandNachladen(null) };
       },
+      /* Wiedereintritt: eigener Serverweg, danach den gespeicherten Stand nachladen. */
+      wiedereintritt: async (angaben) => {
+        await SP.schreibenAbschliessen();
+        if (SP.schreibenAusstehend()) return { fehler: "Es sind noch nicht alle Änderungen gespeichert. Bitte kurz warten und erneut versuchen." };
+        try { await SP.wiedereintrittSenden(angaben); }
+        catch (e) { return { fehler: e.message }; }
+        return { ok: true, neu: await serverstandNachladen(null) };
+      },
       /* Offline-Stempel vertrauen (WP-07): nur org.edit; wann und von wem, setzt der Server. */
       setzeOfflineVertrauen: (an) => mUpd((m) => ({ ...m,
         einstellungen: { ...(m.einstellungen || {}), offlineStempelVertrauen: !!an } }),

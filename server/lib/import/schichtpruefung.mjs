@@ -36,6 +36,7 @@
    Geschäftsregel): siehe SCHICHT_GRENZEN.
    ========================================================================== */
 
+import { inLuecke } from "../beschaeftigung.mjs";
 import { createHash } from "node:crypto";
 import { pruefen } from "../engine/befunde.mjs";
 import { addDays, between } from "../regelwerk.mjs";
@@ -219,7 +220,7 @@ export function schichtmodelleAnalysieren({ mandant, modellZeilen, zuordnungZeil
     const p = personen.find((x) => String(x.id) === d.personId);
     const eigene = schichten.filter((s) => s.datensatz === d.datensatz && s.dienstId !== null);
     const aussen = eigene.filter((s) => (p.eintritt === null || p.eintritt === "" || (p.eintritt && s.datum < p.eintritt)
-      || (p.austritt && s.datum > p.austritt) || p.status === "gesperrt")).length;
+      || (p.austritt && s.datum > p.austritt) || inLuecke(p, s.datum) || p.status === "gesperrt")).length;
     if (aussen) d.hinweise.push({ art: "ausserhalb-beschaeftigung", anzahl: aussen });
     if (aussen && aussen === eigene.length) d.konflikte.push({ art: "person-nicht-im-dienst" });
     const bf = zuordnungBefunde.get(d.datensatz) || [];

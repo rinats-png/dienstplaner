@@ -97,7 +97,7 @@ const OBJEKT_SAMMLUNGEN = new Set(["erfassung", "einstempeln", "fahrzeiten", "ch
    einheitAm, teilzeitDienst, Besetzung und Qualifikationsprüfung. Ohne
    diese Felder ist weder der Monatsplan noch die Tauschbörse lesbar. */
 const PLAN = ["id", "vorname", "nachname", "funktion", "rolle", "zugehoerigkeit",
-  "eintritt", "austritt", "status", "imSchichtdienst", "schichtdienstAb", "springer", "teilzeit",
+  "eintritt", "austritt", "unterbrechungen", "status", "imSchichtdienst", "schichtdienstAb", "springer", "teilzeit",
   "wochenstunden", "qualifikationen", "anonym"];
 
 /* Nachweise einer fremden Person: nur Qualifikation und Ablaufdatum. Keine

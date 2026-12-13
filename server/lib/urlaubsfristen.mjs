@@ -47,6 +47,8 @@
    Rein: kein Netz, keine Ablage, keine Uhr (Stichtag kommt herein).
    ========================================================================== */
 
+import { luecken, lueckeUeber } from "./beschaeftigung.mjs";
+
 export const KONTEN_FELD = "urlaubskonten";
 export const EINSTELLUNG_FELD = "urlaubsfristen";
 export const ANSPRUCHSARTEN = Object.freeze(["mindest", "zusatz", "tarif", "vertrag", "unbestimmt"]);
@@ -195,10 +197,11 @@ const beschaeftigtIm = (j, eintritt, austritt) => (!istTag(eintritt) || Number(e
  * @param {Record<string, number|null>} [e.arbeitstage]  Arbeitstage je Woche je Jahr (für „rechtzeitig“)
  * @param {number} [e.altbestand]  bisheriger Urlaubsübertrag der Person (nur ohne Übernahme-Ereignisse)
  * @param {string} [e.eintritt] @param {string|null} [e.austritt]
+ * @param {{von: string, ab: string}[]} [e.unterbrechungen]  Lücken bei Wiedereintritt
  * @param {any[]} [e.ereignisse]
  */
 export function urlaubsfristenRechnen({ einstellung, stichtag, bisJahr, ansprueche = {}, verbrauch = [], krankImUrlaub = [],
-  arbeitstage = {}, altbestand = 0, eintritt = null, austritt = null, ereignisse = [] }) {
+  arbeitstage = {}, altbestand = 0, eintritt = null, austritt = null, unterbrechungen = [], ereignisse = [] }) {
   const ab = einstellung.ab;
   const aktiv = wirksameEreignisse(ereignisse);
   const nach = (typ) => aktiv.filter((x) => x.typ === typ);
@@ -217,7 +220,7 @@ export function urlaubsfristenRechnen({ einstellung, stichtag, bisJahr, anspruec
 
   /* Ansprüche je Jahr, nach Arten aufgeteilt. */
   for (let j = ab; j <= bis; j++) {
-    if (!beschaeftigtIm(j, eintritt, austritt)) continue;
+    if (!beschaeftigtIm(j, eintritt, austritt) || lueckeUeber({ unterbrechungen }, `${j}-01-01`, `${j}-12-31`)) continue;
     const gesamt = ansprueche[String(j)];
     if (!zahl(gesamt)) { personPruefen.push(`Für ${j} ist kein Jahresanspruch hinterlegt.`); continue; }
     const auf = nach("aufteilung").filter((x) => x.jahr === j).pop();
@@ -450,6 +453,15 @@ export function urlaubsfristenRechnen({ einstellung, stichtag, bisJahr, anspruec
       eigen.set(d, r2([...P.values()].filter((p) => p.jahr >= j).reduce((a, p) => a + p.korrektur + p.gutschrift9 - p.verfallen, 0)));
     } });
   }
+  /* Wiedereintritt: Reste früherer Jahre gehen nie von selbst in die neue Beschäftigung — sie enden dort sichtbar zur Prüfung. */
+  for (const u of luecken({ unterbrechungen })) zeitachse.push({ datum: u.ab, ord: -1, tu: () => {
+    for (const p of P.values()) if (p.jahr < Number(u.ab.slice(0, 4)) && p.rest !== 0) {
+      p.frueher = { ab: u.ab, rest: p.rest };
+      p.pruefen.push(`Rest aus der früheren Beschäftigung (${tageText(p.rest)}) nicht übertragen: Abgeltung oder Fortbestand prüfen.`);
+      p.rest = 0;
+    }
+    if (u.von.slice(0, 4) === u.ab.slice(0, 4)) personPruefen.push(`Austritt und Wiedereintritt ${u.ab.slice(0, 4)}: Anspruch beider Zeiträume prüfen.`);
+  } });
   zeitachse.sort((a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : a.ord - b.ord));
   for (const z of zeitachse) { z.tu(); if (z.ord !== 2 && z.ord !== 3 && z.ord !== 6) verrechnen(z.datum); }
   const restAm = (d, k) => { const s = stand.get(d); return s && s.has(k) ? s.get(k) : (P.get(k) || { rest: 0 }).rest; };
@@ -513,7 +525,8 @@ export function urlaubsfristenRechnen({ einstellung, stichtag, bisJahr, anspruec
     let naechste = null;
     let y = p.jahr;
     let erste = true;
-    for (let i = 0; i < 40 && p.rest !== undefined; i++) {
+    if (p.frueher) kette.push({ frist: p.frueher.ab, regel: "gesetzlich", rest: p.frueher.rest, ergebnis: "abgeltung", gruende: ["Wiedereintritt: Rest der früheren Beschäftigung nicht übertragen (§ 7 Abs. 4 BUrlG prüfen)."] });
+    for (let i = 0; !p.frueher && i < 40 && p.rest !== undefined; i++) {
       let D, art = "gesetzlich";
       if (erste && regel) { D = monatsende(p.jahr, regel.verfallMonate); art = "regel"; }
       else { D = `${y}-12-31`; const g = grundFuer(y, p); if (g) { D = `${y + 1}-03-31`; art = "uebertragungsgrund"; } }

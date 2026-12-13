@@ -74,7 +74,7 @@ const EIGENE_ZUORDNUNG = (x) => ({ id: `z-${x}`, modellId: `sm-${x}`, gueltigAb:
 
 /* b1 (Bereich e2) ist für jede Rolle eine fremde Person aus einem anderen Bereich. */
 const B1 = () => person("b1", "mitarbeiter", "e2", {
-  nachname: M("NACHNAME-B1"), funktion: M("FUNKTION-B1"), rolleSeit: M("ROLLESEIT-B1"), eintritt: M("EINTRITT-B1"),
+  nachname: M("NACHNAME-B1"), funktion: M("FUNKTION-B1"), rolleSeit: M("ROLLESEIT-B1"), eintritt: M("EINTRITT-B1"), unterbrechungen: M("LUECKE-B1"),
   rolleVerlauf: [{ ab: "2020-01-01", rolle: M("ROLLEVERLAUF-B1") }],
   telefon: M("TELEFON-B1"), mobil: M("MOBIL-B1"), anschrift: M("ANSCHRIFT-B1"), email: `${M("EMAIL-B1")}@x.de`,
   notfallkontakt: M("NOTFALLKONTAKT-B1"), notfall: M("NOTFALL-B1"),
@@ -706,7 +706,7 @@ function einheitZeile(name) {
    ------------------------------------------------------------------------ */
 const FELD_ZEILE = {
   "Personendaten für den Plan (Name, Zugehörigkeit, Rolle, Qualifikationen …)":
-    ["vorname", "nachname", "funktion", "imSchichtdienst", "schichtdienstAb", "springer", "teilzeit", "wochenstunden", "anonym"],
+    ["vorname", "nachname", "funktion", "imSchichtdienst", "schichtdienstAb", "springer", "teilzeit", "wochenstunden", "anonym", "unterbrechungen"],
   "Personengerüst für die Betreiberabrechnung (Rolle auch im Verlauf, Status, Ein-/Austritt, Zugehörigkeit)":
     ["id", "rolle", "status", "eintritt", "austritt", "zugehoerigkeit", "rolleSeit", "rolleVerlauf"],
   "Kontakt: Telefon, Anschrift": ["telefon", "mobil", "anschrift"],

@@ -1,4 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
+import { kuenftigerBeginn } from "../../server/lib/beschaeftigung.mjs";
 import { ALLE_STANDORTE, einheitenAmStandort, personAmStandort, urlaubskonto, stundenkonto, nachtJahr, mehrereStandorte, kontoSichtbar, sollStunden, abwesenheitAm, abwArt, nachweisLage } from "../lib/fachlogik.js";
 import { Kennzahlen } from "../gestalt/ansichten.jsx";
 import { KontobeginnHinweis } from "../komponenten/kontobeginn-hinweis.jsx";
@@ -56,10 +57,10 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
 
   /* ANW-T03-2: Wer erst später eintritt, steht schon in der Liste (sonst wirkt er nicht angelegt und wird doppelt
      erfasst); Einheit und Standort gelten dann am Eintrittstag. */
-  const kuenftig = (p) => !eintrittFehlt(p) && !!p.eintritt && p.eintritt > d0 && !p.austritt && p.status !== "gesperrt";
-  const stichtag = (p) => (kuenftig(p) ? p.eintritt : d0);
+  const kuenftig = (p) => !eintrittFehlt(p) && !!kuenftigerBeginn(p, d0) && !p.austritt && p.status !== "gesperrt";
+  const stichtag = (p) => (kuenftig(p) ? kuenftigerBeginn(p, d0) : d0);
   const gelistet = (p) => imDienst(p, d0) || !!p.austritt || eintrittFehlt(p) || kuenftig(p);
-  const eintrittText = (p) => (kuenftig(p) ? `Eintritt am ${p.eintritt.split("-").reverse().join(".")}` : "");
+  const eintrittText = (p) => (kuenftig(p) ? `Eintritt am ${kuenftigerBeginn(p, d0).split("-").reverse().join(".")}` : "");
 
   /* Datenreview PR #130 (1): Ohne Eintritt ist eine Person an keinem Tag im Dienst — sie bleibt trotzdem in
      der Liste (sonst wäre sie unauffindbar und ihr Eintritt nicht nachzutragen). */

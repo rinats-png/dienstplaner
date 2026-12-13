@@ -87,6 +87,9 @@ import { ABSCHLUSS_SEGMENT_AKTIONEN, ABSCHLUSS_VERSUCHE, abschlussAuswahl, absch
 import { stempelMonate, stempelAuswahl, stempelTeile, stempelBetrieb } from "../lib/stempel-segmentweise.mjs";
 import { stempelBuendeln, EINZELN } from "../lib/stempel-buendel.mjs";
 import { kernSchluessel } from "../lib/scherben.mjs";
+import { wiedereintrittFehler, wiedereintrittPerson } from "../lib/beschaeftigung.mjs";
+import { zugaengeDerPersonZurueckziehen } from "../lib/wiedereintritt-zugaenge.mjs";
+import { monateMitAbschlussGeschichte } from "../lib/stundenkonto-beginn.mjs";
 import { austrittFehler, letzteLeitungFehler, austrittProtokollZeilen } from "../lib/austritt.mjs";
 import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, ohneWirkung, speicherwegAnonym } from "../lib/loeschlauf.mjs";
 import { stichtage } from "../lib/aufbewahrung.mjs";
@@ -4628,6 +4631,50 @@ async function behandeln(req, context, ctx) {
         }
         return antwort({ ok: true, ereignisse: r.ereignisse.map((e) => ({ id: e.id, typ: e.typ, ...(e.personId !== undefined ? { personId: e.personId } : {}) })),
           etag: ergU.stand || null });
+      });
+    }
+
+    /* Wiedereintritt (Betreiberentscheidung 13.12. Nr. 7B): dieselbe Person, neuer Beschäftigungszeitraum. Nur Leitung und
+       Probierraum, eigener Betrieb. Erst enden alle alten Zugänge und Anmeldemittel, dann entsteht der Zeitraum. */
+    if (pfad === "wiedereintritt" && req.method === "POST") {
+      const kW = kennung(req, s);
+      if (s.rolle !== "leitung" && s.rolle !== "kunde") {
+        await protokoll("schreiben", kW, "abgewiesen", `Wiedereintritt · Rolle ${s.rolle}`, wer);
+        return antwort({ fehler: "Keine Schreibberechtigung.", text: "Einen Wiedereintritt trägt die Leitung ein." }, 403);
+      }
+      const bW = await bremse("schreiben", kW);
+      if (!bW.frei) return zuVielAntwort(bW.wartet);
+      const personId = String((rumpf && rumpf.personId) ?? "");
+      const angaben = { ab: rumpf && rumpf.ab, einheitId: rumpf && rumpf.einheitId };
+      return await unterRaumsperre(s.bestand, async () => {
+        const mitW = await bestandLesenStreng(store, s.bestand);
+        if (!mitW) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
+        const mW = eigenerMandant(mitW.bestand, s);
+        if (!mW) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
+        const treffer = (mW.personen || []).filter((x) => x && String(x.id) === personId);
+        const p = treffer.length === 1 ? treffer[0] : null;
+        const nein = wiedereintrittFehler(mW, p, angaben, heuteBerlin(), monateMitAbschlussGeschichte(mW));
+        if (nein) {
+          await protokoll("schreiben", kW, "abgewiesen", `Wiedereintritt: ${nein.code}`, wer);
+          return antwort({ fehler: nein.grund, code: nein.code }, nein.code === "PERSON" ? 404 : 422);
+        }
+        let weg;
+        try {
+          weg = await zugaengeDerPersonZurueckziehen(store, { raum: s.bestand, mandantId: mW.id, personId, durch: s.name || s.rolle });
+        } catch {
+          await protokoll("schreiben", kW, "fehler", "Wiedereintritt: alte Zugänge nicht zurückgezogen", wer);
+          return antwort({ fehler: "Die alten Zugänge ließen sich nicht zurückziehen. Kein Wiedereintritt eingetragen — bitte erneut versuchen." }, 503);
+        }
+        /* Wie beim Speichern: Ein Rollenwechsel lässt ein Einzelrecht entfallen, der Personenstempel beginnt neu. */
+        const neu = lohnfreigabeAusGespeichert(mW, { ...mW, personen: mW.personen.map((x) => (x === p ? wiedereintrittPerson(p, angaben) : x)) });
+        const ergW = await bestandSchreiben(store, s.bestand,
+          { ...mitW.bestand, mandanten: mitW.bestand.mandanten.map((x) => (x === mW ? neu : x)) },
+          { erwarteterStand: mitW.stand, durch: s.name || "Wiedereintritt" });
+        if (!ergW.ok) return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert. Bitte noch einmal versuchen." }, 409);
+        await protokoll("schreiben", kW, "wiedereintritt",
+          `Austritt ${p.austritt} → neu ab ${angaben.ab} · Zugänge beendet: ${weg.codes} Codes, ${weg.konten} Konten, ${weg.einladungen} Einladungen · Person ${personId.replace(/[^A-Za-z0-9_.@-]/g, "").slice(0, 40)}`,
+          { ...wer, mandantId: mW.id });
+        return antwort({ ok: true, zurueckgezogen: weg, etag: ergW.stand || null });
       });
     }
 

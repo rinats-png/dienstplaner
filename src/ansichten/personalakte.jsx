@@ -1,4 +1,5 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
+import { kuenftigerBeginn, luecken, zeitraeume } from "../../server/lib/beschaeftigung.mjs";
 import { useState } from "react";
 import { heute, fKurz, fDatum, MON, DOW } from "../lib/datum.js";
 import { einheitAm } from "../../server/lib/fachpruefung.mjs";
@@ -6,7 +7,7 @@ import { kontoStandText, kontoVerlaufImJahr } from "../lib/kontostand.js";
 import { KontobeginnHinweis } from "../komponenten/kontobeginn-hinweis.jsx";
 import { kontoZeitraum, urlaubskonto, istStunden, sollStunden, stundenkonto, nachtJahr, darfEinheit, kontoSichtbar, abwArt, teilzeitProfil, kontoVerlauf, ABW, eintrittUebernehmen } from "../lib/fachlogik.js";
 import { darf, krankRolle } from "../lib/berechtigung.js";
-import { pad, alterAm } from "../regelwerk.js";
+import { pad, alterAm, addDays } from "../regelwerk.js";
 import { Sheet } from "../ui/leisten.jsx";
 import { Pill, KpiRow, Kpi, Lab, Field, Inp, Sel, Schalter, Card, Btn } from "../ui/bausteine.jsx";
 import { rollenName } from "../lib/rollen.js";
@@ -29,8 +30,60 @@ import { darfHoechstzahlUeberschreiten } from "../warnstufen.js";
 
 
 
+/** Wiedereintritt (13.12. Nr. 7B): nur Leitung. Der Server führt die Zeiträume; alte Ansprüche sind Prüfpunkte, nie Übertrag. */
+function Wiedereintritt({ sitz, m, p, akt }) {
+  const [ab, setAb] = useState("");
+  const [einheitId, setEinheit] = useState("");
+  const [fehler, setFehler] = useState(/** @type {string | null} */ (null));
+  const [laeuft, setLaeuft] = useState(false);
+  if (!sitz || !sitz.person || !["leitung", "kunde"].includes(sitz.person.rolle) || p.anonym) return null;
+  const perioden = luecken(p).length ? zeitraeume(p) : null;
+  const ausgetreten = !!p.austritt && p.austritt < heute() && !!akt.wiedereintritt && darf(sitz, "staff.edit");
+  if (!perioden && !ausgetreten) return null;
+
+  /* Prüfpunkte: Stand am Ende des früheren Zeitraums. */
+  const ende = ausgetreten ? p.austritt : perioden && addDays(luecken(p)[luecken(p).length - 1].von, -1);
+  const stunden = ende ? stundenkonto(m, p, ende.slice(0, 7)) : null;
+  const url = ende ? urlaubskonto(m, p, Number(ende.slice(0, 4))) : null;
+  const punkte = [
+    typeof stunden === "number" && `Stundenkonto zum ${fDatum(ende)}: ${n1(stunden)} h`,
+    /* Austritt und Wiedereintritt im selben Jahr: Ein Jahresrest wäre keinem Zeitraum zuzuordnen. */
+    ende && luecken(p).some((u) => u.ab.slice(0, 4) === ende.slice(0, 4)) ? `Urlaub ${ende.slice(0, 4)}: Anspruch beider Zeiträume prüfen`
+      : url && typeof url.rest === "number" && `Resturlaub ${ende.slice(0, 4)}: ${n1(url.rest)} Tage`,
+  ].filter(Boolean);
+
+  const eintragen = async () => {
+    setFehler(null);
+    if (!ab || !einheitId) return setFehler("Bitte Datum und Einheit wählen.");
+    if (!window.confirm(`Wiedereintritt ab ${fDatum(ab)} eintragen? Alle früheren Zugänge dieser Person enden endgültig.`)) return;
+    setLaeuft(true);
+    const r = await akt.wiedereintritt({ personId: p.id, ab, einheitId });
+    setLaeuft(false);
+    if (r.fehler) setFehler(r.fehler);
+  };
+
+  return (
+    <div data-wiedereintritt="">
+      {perioden && <p>Beschäftigungszeiträume: {perioden.map((z) => `${z.von ? fDatum(z.von) : "?"} – ${z.bis ? fDatum(z.bis) : "laufend"}`).join(" · ")}</p>}
+      {punkte.length > 0 && <Hinweisband role="note" titel="Zur Prüfung, nicht automatisch übertragen">
+        {punkte.join(" · ")}. Stundenkonto und Urlaub beginnen im neuen Zeitraum neu. Ein Fortbestand wird als Korrektur erfasst.</Hinweisband>}
+      {ausgetreten && (<>
+        <p>Wiedereintritt: dieselbe Person, neuer Zeitraum. Rolle danach „Beschäftigte“, alte Zugänge und Rechte leben nicht auf.
+          „Austritt zurücknehmen“ ist nur für einen falsch eingetragenen Austritt gedacht.</p>
+        <div data-entwurf="">
+          <Field label="Wiedereintritt ab"><Inp type="date" value={ab} min={addDays(p.austritt, 1)} onChange={(e) => setAb(e.target.value)} /></Field>
+          <Field label={m.einheitLabel}><Sel value={einheitId} onChange={(e) => setEinheit(e.target.value)}>
+            <option value="">— wählen —</option>
+            {m.einheiten.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Sel></Field>
+          <Btn kind="primary" disabled={laeuft} onClick={eintragen}>Wiedereintritt eintragen</Btn>
+        </div>
+      </>)}
+      {fehler && <Fehlerband>{fehler}</Fehlerband>}
+    </div>);
+}
+
 /** Wer erst später eintritt, hat Einheit und Standort am Eintrittstag (wie die Personalliste) — davor ist er nirgends. */
-const stichtag = (p, d0) => (p.eintritt && p.eintritt > d0 && !p.austritt ? p.eintritt : d0);
+const stichtag = (p, d0) => (!p.austritt && kuenftigerBeginn(p, d0)) || d0;
 
 /** Steht in einem Feld mit eigenem Knopf etwas noch nicht Gespeichertes? Gespeichert ist, was im Bestand steht — auch
     nach der Rückfrage zu Einteilungen; wird sie abgebrochen, bleibt es ein Entwurf. */
@@ -89,7 +142,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
         {p.springer && <Pill tone="violet">Springer</Pill>}
         {p.teilzeit && p.teilzeit.aktiv && <Pill>Teilzeit {Math.round(teilzeitProfil(m, p).quote * 100)} %</Pill>}
         <Pill tone="violet">{rollenName(m, p.rolle)}</Pill><Pill>{n1(p.wochenstunden)} h/Woche</Pill>
-        {st !== d0 && <Pill tone="warn">Eintritt am {fDatum(p.eintritt)}</Pill>}
+        {st !== d0 && <Pill tone="warn">Eintritt am {fDatum(st)}</Pill>}
         {p.austritt && <Pill tone="danger">{p.austritt < d0 ? "ausgetreten" : "Austritt zum"} {fDatum(p.austritt)}</Pill>}
       </div>
 
@@ -159,7 +212,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
             {/* Datenreview PR #130 (2): Eintrittsdatum bearbeiten. Ein leeres Feld überschreibt kein bestehendes
                 Datum, ein gültiges wird übernommen, ein ungültiges ist ein Fehler (eintrittUebernehmen). Ohne
                 Eintritt ist die Person an keinem Tag im Dienst (kein Plan, kein Soll, keine Abrechnung). */}
-            <div data-entwurf="" style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 12, alignItems: "end" }}>
+            {!luecken(p).length && <div data-entwurf="" style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 12, alignItems: "end" }}>
               <Field label="Eintrittsdatum"
                 hint={p.eintritt ? `Bisher ${fDatum(p.eintritt)}. Leer lassen ändert nichts.`
                   : "Eintritt fehlt: Die Person wird erst ab dem Eintrittsdatum geplant und abgerechnet."}>
@@ -170,7 +223,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
                 if (!r.ok) { setEintrittFehler(r.fehler); return; }
                 akt.setzeEintritt(p.id, eintrittRoh);
               }}>Übernehmen</Btn>
-            </div>
+            </div>}
             {eintrittFehler && <div role="alert" style={{ color: C.danger, fontSize: 13, fontWeight: 600 }}>{eintrittFehler}</div>}
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
               <Field label="Beschäftigungsmodell"
@@ -410,6 +463,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
             : !p.austritt
             ? <Btn kind="danger" onClick={() => { const d = window.prompt("Austritt zum (JJJJ-MM-TT):", d0); if (d) akt.setzeAustritt(p.id, d); }}>Austritt eintragen</Btn>
             : <Btn onClick={() => akt.setzeAustritt(p.id, null)}>Austritt zurücknehmen</Btn>}
+          <Wiedereintritt sitz={sitz} m={m} p={p} akt={akt} />
         </div>
       </>)}
     </Sheet>);
