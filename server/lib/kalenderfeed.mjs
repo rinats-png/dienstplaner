@@ -127,5 +127,5 @@ export function feedTermine(m, personId, heute, tage = 180, brVerbergen = undefi
   }
   /* Von gestern bleibt nur, was bis in den heutigen Tag reicht. */
   const gestern = tagePlus(heute, -1);
-  return out.filter((t) => t.datum !== gestern || (!t.ganztags && t.endDatum >= heute));
+  return out.filter((/** @type {any} */ t) => t.datum !== gestern || (!t.ganztags && t.endDatum >= heute));
 }
