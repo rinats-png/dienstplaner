@@ -9,6 +9,7 @@ import { bestandFuerRolle, zusammenfuehren, darf } from "../server/lib/rechte.mj
 import { urlaubskontenBereinigen } from "../server/lib/urlaubsfristen.mjs";
 import { raeumen } from "../server/lib/aufbewahrung.mjs";
 import { urlaubskonto, urlaubsfristen } from "../src/lib/fachlogik.js";
+import { urlaubshinweiseFaellig } from "../src/lib/zustellung.js";
 
 const JETZT = new Date("2028-01-15T09:00:00Z");
 const HEUTE = "2028-01-15";
@@ -253,5 +254,50 @@ describe("POST /api/urlaubskonto", { timeout: 120000 }, () => {
     expect((await anfrage({ aktion: "unbekannt" }, tl)).status).toBe(400);
     const m = (await B.bestandLesen(laden(), raum)).bestand.mandanten[0];
     expect(m.urlaubskonten.x.ereignisse.map((e) => e.typ)).toEqual(["korrektur", "hinweis", "kenntnisnahme"]);
+  });
+});
+
+describe("Anzeige, Hinweise und Einrichtung mit Korrekturen", () => {
+  const korrigiert = (jahr, t, extra = {}) => {
+    const m = betrieb();
+    Object.assign(m.personen.find((p) => p.id === "x"), extra);
+    return ereignis(m, "leitung", "l1", "x", { typ: "korrektur", jahr, art: "mindest", tage: t, grund: "Nachberechnung" }).mandant;
+  };
+  const x = (m) => m.personen.find((p) => p.id === "x");
+  it("Korrektur für ein Vorjahr steht im Übertrag: Anspruch − genommen = Rest", () => {
+    const k = urlaubskonto(korrigiert(2027, 2), x(korrigiert(2027, 2)), 2028);
+    expect(k).toMatchObject({ anspruch: 62, genommen: 0, rest: 62, uebertrag: 32 });
+  });
+  it("Korrektur für das laufende Jahr zählt zum Anspruch, nicht zum Übertrag", () => {
+    const m = korrigiert(2028, -3);
+    expect(urlaubskonto(m, x(m), 2028)).toMatchObject({ anspruch: 57, rest: 57, uebertrag: 30 });
+  });
+  it("im Jahr nach dem Austritt entsteht in der Anzeige kein neuer Anspruch", () => {
+    const m = betrieb();
+    x(m).austritt = "2027-12-31";
+    const k = urlaubskonto(m, x(m), 2028);
+    expect(k).toMatchObject({ anspruch: 30, rest: 30, uebertrag: 30 });
+    x(m).austritt = "2026-12-31";
+    const n = { ...m, personen: [...m.personen] };
+    expect(urlaubskonto(n, x(n), 2028)).toMatchObject({ anspruch: 0, rest: 0 });
+  });
+  it("Resturlaub-Hinweise rechnen Korrekturen mit", () => {
+    const offen = (m) => urlaubshinweiseFaellig(m, "2028-11-01").find((f) => f.person.id === "x");
+    expect(offen(betrieb()).offen).toBe(60);
+    expect(offen(korrigiert(2027, 2)).offen).toBe(62);
+    expect(offen(korrigiert(2028, -60))).toBeUndefined();
+  });
+  it("erstes Fristenjahr vor dem Bezugsjahr: abgewiesen, solange ein Übertrag sonst wegfiele", () => {
+    const m = betrieb(); delete m.einstellungen.urlaubsfristen;
+    x(m).urlaubsuebertrag = 4;
+    const ein = (mm, ab) => aktion(mm, "leitung", "l1", { aktion: "einstellung", einstellung: { ab } });
+    expect(ein(m, 2027)).toMatchObject({ status: 422, grund: expect.stringMatching(/erst ab 2028.*1 Person /) });
+    const ab28 = ein(m, 2028);
+    expect(ab28.mandant.einstellungen.urlaubsfristen.ab).toBe(2028);
+    expect(ein(ab28.mandant, 2027)).toMatchObject({ status: 422 });
+    x(m).austritt = "2026-06-30";
+    expect(ein(m, 2027).mandant).toBeDefined();
+    delete x(m).austritt; x(m).urlaubsuebertrag = 0;
+    expect(ein(m, 2027).mandant).toBeDefined();
   });
 });
