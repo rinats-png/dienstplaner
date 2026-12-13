@@ -1882,15 +1882,15 @@ function AppInnen() {
   const konfliktBlock = konflikt ? (
     <Konfliktfenster lage={konflikt} melde={melde}
       onSchliessen={() => { setKonflikt(false); if (SP.konfliktLage() || SP.konfliktOhneAbsage()) setNichtGespeichert(SP.ausstehend()); }}
-      onUebernehmen={(angleichen) => {
+      onUebernehmen={(uebernehmen) => {
         /* Den eigenen Stand noch einmal schicken, ohne das, was der Server nie annimmt (app/uebernahme.js). Erst mit
            dieser Entscheidung übernimmt speicher.js den ETag aus der Absage (vorher Sendesperre). Erfolg meldet erst
-           onGespeichert. */
+           das gelungene Speichern. */
         SP.konfliktLoesen("meins");
         setNichtGespeichert((l) => (l && l.art === "konfliktOffen" ? null : l));
-        const n = { ...angleichen(ref.current), stand: (ref.current.stand || 0) + 1 }; zuletztGeschrieben.current = abbildVon(n); setDb(n);
-        SP.schreib(n, { durch: "Übernahme nach Konflikt", sofort: true, onFehler: (l) => setNichtGespeichert(l),
-          onGespeichert: () => melde("Dein Stand wurde übernommen.") });
+        const setzen = (b) => { const n = { ...b, stand: (ref.current.stand || 0) + 1 }; zuletztGeschrieben.current = abbildVon(n); ref.current = n; setDb(n); return n; };
+        uebernehmen({ stand: () => ref.current, setzen, schreib: SP.schreib, melde,
+          onFehler: (l) => setNichtGespeichert(l) });
         setKonflikt(false);
       }} />) : null;
 

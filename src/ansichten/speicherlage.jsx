@@ -8,7 +8,7 @@ import { hilfeVerweis } from "../kontakt.js";
 import { blattStapel, BLATT_ZU } from "../ui/leisten.jsx";
 import { CODEFELD } from "../lib/eingabefelder.js";
 import * as KONTO from "../lib/konto-api.js";
-import { meinStandAngleichen } from "../app/uebernahme.js"; import { lade } from "../lib/download.js"; import { standHinweis } from "../lib/entwurfsansicht.js"; import { monatText } from "../../server/lib/monatsabschluss.mjs";
+import { meinStandAngleichen, abweichungText, uebernahmeSenden } from "../app/uebernahme.js"; import { lade } from "../lib/download.js"; import { standHinweis } from "../lib/entwurfsansicht.js"; import { monatText } from "../../server/lib/monatsabschluss.mjs";
 
 
 /* ==========================================================================
@@ -475,13 +475,14 @@ export function Konfliktfenster({ lage, onSchliessen, onUebernehmen, melde }) {
   const wann = lage && lage.zeit ? new Date(lage.zeit) : null;
 
   /* Was „Meinen Stand übernehmen“ nicht speichern kann, steht vor der Entscheidung da (app/uebernahme.js). */
-  const angleichen = (stand) => meinStandAngleichen(stand, lage && lage.bestand, SP.zugangsdaten());
+  const angleichen = (stand, o) => meinStandAngleichen(stand, lage && lage.bestand, SP.zugangsdaten(), { gelesen: SP.gelesenerStand(), ...o });
   const fest = lage && !lage.ohneUebernehmen ? angleichen(lage.meiner).ausgelassen : [];
-  const zeit = (e) => (e && e.start ? `${e.start}–${e.ende || "?"}` : "keine Ist-Zeit");
 
   const sichern = () => {
     const marke = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-    if (lade(`centric-mein-stand-${marke}.json`, JSON.stringify(lage.meiner ?? null, null, 2),
+    /* Die Liste „Nicht übernommen“ geht vollständig mit, mit eigenem und gespeichertem Wert. */
+    const inhalt = fest.length ? { ...lage.meiner, nichtUebernommen: fest } : lage.meiner ?? null;
+    if (lade(`centric-mein-stand-${marke}.json`, JSON.stringify(inhalt, null, 2),
       "application/json;charset=utf-8")) melde("Als Datei gesichert.");
   };
 
@@ -543,16 +544,16 @@ export function Konfliktfenster({ lage, onSchliessen, onUebernehmen, melde }) {
               Dein Stand wird gespeichert. Was {wer}
               {monate.length ? ` in ${monate.join(", ")}` : ""} geändert hat, ist
               danach weg. {WEITERES_ERSETZT} Bitte vorher kurz Rücksprache halten.
-              {fest.length > 0 && <><br /><br /><strong>Nicht übernommen</strong> werden diese Ist-Zeiten (gestempelt,
-                abgeschlossen oder eigene Zeit); dort bleibt der gespeicherte Stand.
+              {fest.length > 0 && <><br /><br /><strong>Nicht übernommen</strong> werden {fest.length > 20 ? `${fest.length} Ist-Zeiten` : "diese Ist-Zeiten"} (gestempelt,
+                abgeschlossen, Selbstauskunft oder eigene Zeit); dort bleibt der gespeicherte Stand.
                 {fest.slice(0, 20).map((a) => <span key={`${a.name}|${a.datum}`}><br />{a.name}, {a.datum.split("-").reverse().join(".")}:
-                  {" "}dein Stand {zeit(a.meiner)}, gespeichert {zeit(a.gespeichert)}</span>)}
+                  {" "}{abweichungText(a)}</span>)}
                 {fest.length > 20 && <><br />… und {fest.length - 20} weitere. Vollständig in der gesicherten Datei.</>}</>}</div>
             <Btn size="sm" kind="danger" onClick={() => {
               if (window.confirm(`Die Änderungen von ${wer}`
                 + `${monate.length ? ` in ${monate.join(", ")}` : ""} werden überschrieben. `
                 + `${WEITERES_ERSETZT} `
-                + "Das lässt sich nicht rückgängig machen.")) onUebernehmen((stand) => angleichen(stand).bestand);
+                + "Das lässt sich nicht rückgängig machen.")) onUebernehmen((o) => uebernahmeSenden({ ...o, angleichen }));
             }}>Meinen Stand übernehmen</Btn>
           </div>}
 
