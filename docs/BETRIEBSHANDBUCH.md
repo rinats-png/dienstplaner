@@ -555,6 +555,7 @@ Flut falscher Zugangscodes kann eine Neuanmeldung vorübergehend verzögern, ein
   nie auf ein Kennzeichen. `deploy.sh --bei-fehler=ruecksprung` nur, wenn das neue Bild noch nichts geschrieben hat.
 - **Nach jeder Auslieferung:** Freigabeliste nachziehen (`aktiv`, `vorherig`; das Verlassene ggf. `gesperrt` mit
   Grund), Smoke und Alarmruhe abwarten.
+- **Rückweg und neue Löschbuch-Arten (13.12.2026):** Das Löschbuch wird auch ohne `CENTRIC_LOESCHBUCH` fortgeschrieben. Nach dem ersten Eintrag der Art `rueckmeldung` (gelöschte Pilot-Rückmeldung) oder `planhistorie` (gelöschter historischer Plan) liest ein Stand ohne diese Art das Buch als beschädigt. Ein Rückweg auf einen solchen Stand ist vorher zu prüfen; ohne eingerichteten Pilotbetrieb und bei gesperrtem Historien-Import entstehen diese Einträge nicht.
 - **Rückweg und Löschbuch (W203, Opus-Vermerk):** Nach der ersten Raumlöschung mit einem Stand ab W203 (Löschbuch-Art `raum`) liest der Rückweg-Stand `5a1dca7b` das Löschbuch (`CENTRIC_ZUSTAND/loeschungen.json`) als beschädigt, weil er die Art `raum` nicht kennt. Ohne Schalter `CENTRIC_LOESCHBUCH` sperrt er dadurch keinen Raum. Alle weiteren Löscheinträge (Personen, Löschläufe, Konten) laufen dann aber nur als Nachtrag (`/gesund`: „Nachtrag offen“), bis wieder vorwärts ausgeliefert wird. **Empfehlung:** keine Raumlöschung, solange kein sicherer Vorwärtsstand feststeht.
 
 ## 5. Schlüssel und Codes (ohne Geheimnisse)
