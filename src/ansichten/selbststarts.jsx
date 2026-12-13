@@ -167,7 +167,7 @@ export function Selbststarts({ db, akt }) {
                     <div style={{ flex: 1, minWidth: 200 }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 9,
                         flexWrap: "wrap" }}>
-                        <span style={{ fontSize: 15.5, fontWeight: 620 }}>{s.name}</span>
+                        <span style={{ fontSize: 15.5, fontWeight: 620, overflowWrap: "anywhere" }}>{s.name}</span>
                         {neu && <Pill size="sm" tone="accent">neu</Pill>}
                         {rest <= 0 && <Pill size="sm">abgelaufen</Pill>}
                         {rest > 0 && rest <= 7 && (
@@ -180,7 +180,7 @@ export function Selbststarts({ db, akt }) {
                       {s.email ? (
                         <a href={`mailto:${s.email}`}
                           style={{ display: "inline-block", fontSize: 13.5, marginTop: 8,
-                            color: C.accent, fontWeight: 550 }}>{s.email}</a>
+                            color: C.accent, fontWeight: 550, overflowWrap: "anywhere" }}>{s.email}</a>
                       ) : (
                         <div style={{ fontSize: 13, color: C.dim, marginTop: 8,
                           fontStyle: "italic" }}>keine E-Mail angegeben</div>)}

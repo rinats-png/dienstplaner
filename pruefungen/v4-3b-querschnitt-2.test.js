@@ -248,6 +248,9 @@ const APP_PIN_ERSETZT = Object.freeze([
    "    return <Card><Leer titel=\"Die Auswertung wird berechnet\" text=\"Das dauert bei großen Betrieben einen Moment. Die Seite aktualisiert sich von selbst.\" /></Card>;"],
   ["    return <div><H1>Auswertung</H1><Card><Leer titel=\"Keine Auswertung\" text={stand.text || \"Die Auswertung liefert der Server nur an den Betriebsrat.\"} /></Card></div>;",
    "    return <Card><Leer titel=\"Keine Auswertung\" text={stand.text || \"Die Auswertung liefert der Server nur an den Betriebsrat.\"} /></Card>;"],
+  /* Betreiberkonsole 13.12.: Hinweis am Telefon ohne Selbstwiderspruch („diese Konsole die vorgesehene Ansicht“). Gleiche Zeilenzahl, nur Text. */
+  ['{istBetreiber ? " alles bedienbar, auf einem breiteren Bildschirm aber übersichtlicher." : " „Meine Schichten“ die vorgesehene Ansicht — dort ist alles enthalten,"}\n                {istBetreiber ? "" : " was im Dienst gebraucht wird."}',
+   '{istBetreiber ? " diese Konsole" : " „Meine Schichten“"} die vorgesehene Ansicht — dort ist alles enthalten,\n                was im Dienst gebraucht wird.'],
   /* Zwischenabnahme 2026-12-11: fehlendes schließendes Anführungszeichen im Hinweis „Für Tablet und Rechner ausgelegt“
      („Meine Schichten“). Gleiche Zeilenzahl, nur Text, kein Radius, keine Farbe, kein Inline-Stil. */
   ['{istBetreiber ? " diese Konsole" : " „Meine Schichten“"} die vorgesehene Ansicht', '{istBetreiber ? " diese Konsole" : " „Meine Schichten"} die vorgesehene Ansicht']]);

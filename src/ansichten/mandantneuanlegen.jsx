@@ -115,7 +115,7 @@ export function MandantNeuAnlegen({ db, akt, onFertig }) {
               ...ergebnis.codes.map((c) => `${c.label.padEnd(24)} ${c.code}`),
               "", ANWENDUNG_URL,
               "Der Code gilt zwölf Stunden je Anmeldung.",
-              "Beim ersten Öffnen startet die geführte Tour."].join("\\n");
+              "Beim ersten Öffnen startet die geführte Tour."].join("\n");
             const b = new Blob([txt], { type: "text/plain;charset=utf-8" });
             const u = URL.createObjectURL(b);
             const a = document.createElement("a");

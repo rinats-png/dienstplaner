@@ -357,13 +357,17 @@ async function betreiberSenden(pfad, init, { gueltig, offen, vorgabe }) {
     try { d = await a.json(); } catch { /* keine JSON-Antwort */ }
   } catch { throw unklar(0); } finally { clearTimeout(zeitgeber); }
   kontaktMerken(a);
-  if (a.status === 401) {
+  /* 401 mit `zweifaktor` „erforderlich“/„falsch“ ist die Absage des frischen Codes (betreiberFaktorFrisch), nicht das Ende
+     der Sitzung: Die Konsole bleibt angemeldet und zeigt den Satz des Servers. */
+  if (a.status === 401 && !(d && (d.zweifaktor === "erforderlich" || d.zweifaktor === "falsch"))) {
     sitzungEndet(gesendet);
     throw Object.assign(new Error("Deine Sitzung ist beendet — es wurde nichts ausgeführt. Bitte erneut anmelden."), { status: 401 });
   }
   if (a.ok && d && gueltig(d)) return d;
   if (a.ok || (a.status >= 500 && !(d && (d.text || (a.status !== 500 && d.fehler))))) throw unklar(a.status);
-  const f = Object.assign(new Error((d && (d.text || d.fehler)) || vorgabe), { status: a.status, offen: false });
+  /* 429: Der Text nennt nur die Wartezeit („Bitte in 30 Minuten …“) — ohne den Grund davor ist er unverständlich. */
+  const satz = (d && (d.text || d.fehler)) || vorgabe;
+  const f = Object.assign(new Error(a.status === 429 && d && d.text ? `Zu viele Versuche. ${d.text}` : satz), { status: a.status, offen: false });
   for (const k of ["code", "grund", "zweifaktor"]) if (d && d[k]) /** @type {any} */ (f)[k] = d[k];
   throw f;
 }
@@ -2517,6 +2521,7 @@ export async function zugangSperren({ code, pruefsumme, id, kennung, alleDesBetr
 export async function zugaengeUebersicht(raum) {
   /* Ohne Raum nimmt der Server den Raum der Sitzung — den Demoraum. */
   const { status, daten } = await ruf(`zugaenge-uebersicht${raum ? `?bestand=${encodeURIComponent(raum)}` : ""}`);
+  if (status === 429 && daten?.text) throw new Error(`Zu viele Abrufe. ${daten.text}`);
   if (status !== 200 || !Array.isArray(daten?.zugaenge))
     throw new Error(daten?.text || daten?.fehler || "Die Übersicht konnte nicht geladen werden.");
   return daten;

@@ -347,6 +347,40 @@ const NACHTRAG_TARIFTEXT = {
   ],
 };
 
+/* Nachtrag Konsolendurchgang 13.12.: Anlagedialog ohne Zugangsversprechen, Zugangsdatei mit echten Zeilenumbrüchen, lange
+   Namen und Adressen in „Selbststarts“ umbrechen (390 px). Nur Text, overflowWrap und umbrechende Zeilen der Anlage (390 px), kein Radius, keine Farbe. */
+const NACHTRAG_KONSOLE_1213 = [
+  { datei: "src/ansichten/mandantanlegen.jsx", stellen: [
+    ["hint=\"Nur als Kontakt gespeichert; es wird nichts versendet.\"", "hint=\"Diese Person richtet alles Weitere selbst ein.\""],
+    ["f.kontakt ? `Kontakt: ${f.kontakt}` : \"Ohne Kontakt-E-Mail — bitte nachtragen\",\n              \"Keine Zugangscodes. Betriebe mit Zugängen entstehen unter „Neuer Mandant“.\",",
+      "f.kontakt ? `Hauptzugang an ${f.kontakt}` : \"Hauptzugang ohne E-Mail — bitte nachtragen\","],
+    [">Mandant anlegen</Btn>", ">Anlegen und Zugang erzeugen</Btn>"],
+    ["<div style={{ display: \"grid\", gridTemplateColumns: \"repeat(auto-fit,minmax(140px,1fr))\", gap: 12, alignItems: \"end\" }}>",
+      "<div style={{ display: \"grid\", gridTemplateColumns: \"2fr 1fr 1fr auto\", gap: 12, alignItems: \"end\" }}>"],
+    ["<div key={i} style={{ display: \"flex\", flexWrap: \"wrap\", gap: 11,\n                alignItems: \"center\", marginBottom: 10 }}>",
+      "<div key={i} style={{ display: \"grid\", gridTemplateColumns: \"2fr 90px 130px auto auto auto\", gap: 11,\n                alignItems: \"center\", marginBottom: 10 }}>"],
+    ["<Inp value={q.name} placeholder=\"Bezeichnung\" style={{ flex: \"1 1 200px\", width: \"auto\" }}\n",
+      "<Inp value={q.name} placeholder=\"Bezeichnung\"\n"],
+    ["<Inp value={q.kurz} maxLength={4} placeholder=\"Kürzel\" style={{ width: 90 }}\n",
+      "<Inp value={q.kurz} maxLength={4} placeholder=\"Kürzel\"\n"],
+    ["<Sel value={q.gueltigMonate === null ? \"\" : q.gueltigMonate} style={{ width: 140 }}\n",
+      "<Sel value={q.gueltigMonate === null ? \"\" : q.gueltigMonate}\n"],
+    ["<div style={{ flexBasis: \"100%\", marginTop: -4, marginBottom: 4,\n                  display: \"flex\", flexWrap: \"wrap\", gap: 8 }}>",
+      "<div style={{ gridColumn: \"1 / -1\", marginTop: -4, marginBottom: 4,\n                  display: \"grid\", gridTemplateColumns: \"1fr 190px 190px\", gap: 8 }}>"],
+    ["style={{ fontSize: 12.5, flex: \"1 1 220px\", width: \"auto\" }} />",
+      "style={{ fontSize: 12.5 }} />"],
+    ["<Sel value={q.ebene || \"betrieb\"} style={{ fontSize: 12.5, width: 190, maxWidth: \"100%\" }}",
+      "<Sel value={q.ebene || \"betrieb\"} style={{ fontSize: 12.5 }}"],
+    ["<Sel value={q.bezug || \"person\"} style={{ fontSize: 12.5, width: 190, maxWidth: \"100%\" }}",
+      "<Sel value={q.bezug || \"person\"} style={{ fontSize: 12.5 }}"],
+  ] },
+  { datei: "src/ansichten/mandantneuanlegen.jsx", stellen: [["].join(\"\\n\");", "].join(\"\\\\n\");"]] },
+  { datei: "src/ansichten/selbststarts.jsx", stellen: [
+    ["fontWeight: 620, overflowWrap: \"anywhere\" }}>{s.name}", "fontWeight: 620 }}>{s.name}"],
+    ["fontWeight: 550, overflowWrap: \"anywhere\" }}", "fontWeight: 550 }}"],
+  ] },
+];
+
 /** Heutiger Quelltext mit den alten Werten der Tabelle (und dem alten Farbliteral) zurückgesetzt. */
 function rueckgerechnet(datei) {
   const stellen = BETREIBER_ZUORDNUNG[datei];
@@ -359,7 +393,7 @@ function rueckgerechnet(datei) {
   if (datei === FARBE.datei) t = t.replace(FARBE.nachher, FARBE.vorher);
   if (datei === NACHTRAG_PILOT.datei)
     for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
-  for (const n of [NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72]) if (datei === n.datei)
+  for (const n of [...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72]) if (datei === n.datei)
     for (const [neu, alt] of n.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   t = ohneW215(datei, t);   // W215: zuerst zurück, danach greifen die älteren Nachträge wie bisher
   return { text: t, ersetzt: i };
