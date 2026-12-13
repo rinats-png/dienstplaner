@@ -88,13 +88,23 @@ export function aktionenAssistenz(k) {
         if (pool) einheiten.push(pool);
         const dienstarten = e.dienstarten.map((d) => ({ id: d.id, name: d.name, kurz: d.kurz, start: d.start,
           ende: d.ende, pause: d.pause || 0, farbe: d.farbe, ort: d.ort || "", posten: false, quelle: null,
-          faktor: 1, ruhezeitNeutral: false, rufbereitschaft: false, mindest: d.mindest, mindestQual: d.mindestQual || {} }));
+          faktor: 1, ruhezeitNeutral: false, rufbereitschaft: false, mindest: d.mindest, mindestQual: d.mindestQual || {} }))
+          /* Die §-34a-Einordnung derselben Dienstart (Kennung und Name) bleibt: Sonst gilt sie nach dem Assistenten wieder als
+             Bewachungsaufgabe, und der Server weist die ganze Einrichtung ab, obwohl die Leitung sie vorher eingeordnet hat. */
+          .map((d) => {
+            const alt = m.dienstarten.find((x) => x.id === d.id && x.name === d.name);
+            return alt && alt.s34a ? { ...d, s34a: alt.s34a } : d;
+          });
         // Personen den neuen Gruppen zuordnen; unbekannte Gruppe fällt auf die erste
         const zuordnung = (name) => (einheiten.find((x) => x.name.toLowerCase() === String(name).toLowerCase()) || einheiten[0]).id;
         const bestand = m.personen.map((p) => {
           const alt = einheitAm(p, heute());
           const treffer = einheiten.find((x) => x.id === alt) || einheiten[0];
-          return { ...p, zugehoerigkeit: [{ ab: e.anker, einheitId: treffer.id }] };
+          /* Die Zugehörigkeit beginnt nicht erst am Zyklusbeginn: Wer schon früher im Betrieb war, stünde davor ohne Gruppe
+             und damit ohne Dienste (Stunden des laufenden Monats fehlten). Ein leeres `ab` heißt „von Anfang an“. */
+          const erst = (p.zugehoerigkeit || [])[0];
+          const ab = erst && (!erst.ab || erst.ab < e.anker) ? erst.ab : e.anker;
+          return { ...p, zugehoerigkeit: [{ ab, einheitId: treffer.id }] };
         });
         const neue = (e.personen || []).map((z) => ({
           id: uid("p"), vorname: z.vorname, nachname: z.nachname, funktion: "Fachkraft",

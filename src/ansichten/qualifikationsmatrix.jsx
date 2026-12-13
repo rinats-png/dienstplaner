@@ -42,7 +42,7 @@ export function Qualifikationsmatrix({ sitz, akt }) {
                     <span style={{ width: 9, height: 9, borderRadius: "var(--v4-r-pille)", background: lesbar(s.qual.farbe, 3), flex: "none" }} />
                     {s.qual.name}</div>
                   <div style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>
-                    {s.anzahl} Personen{s.bedarf > 0 ? ` · Bedarf je Dienst ${s.bedarf}` : ""}</div>
+                    {s.anzahl} {s.anzahl === 1 ? "Person" : "Personen"}{s.bedarf > 0 ? ` · Bedarf je Dienst ${s.bedarf}` : ""}</div>
                 </div>
                 {s.kritisch ? <Pill size="sm" tone="danger">
                   {s.schwaechsteEinheit ? `${s.schwaechsteEinheit.name} hat nur ${s.schwaechsteAnzahl}` : "kritisch"}</Pill>

@@ -9,7 +9,7 @@ import { n1, istPlatzhalterName } from "../lib/format.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { Kennzahlen } from "../gestalt/ansichten.jsx";
 import { darf } from "../lib/berechtigung.js";
-import { rolle, mehrzahl } from "../lib/rollen.js";
+import { rolle, anzahlWort } from "../lib/rollen.js";
 import { Logo } from "../ui/logo.jsx";
 import { AblaufUebersicht } from "../komponenten/uebersichten-2.jsx";
 import { useDialogFokus } from "../ui/dialogfokus.js";
@@ -47,7 +47,10 @@ export const ABLAUF = [
     warum: "Die Besetzungsprüfung und die Ersatzsuche greifen darauf zu. Ohne Zuordnung kann die App nicht erkennen, ob ein Dienst fachlich gedeckt ist.",
     fertig: (m) => (m.qualifikationen || []).length > 0
       && m.personen.some((p) => imDienst(p, heute()) && (p.qualifikationen || []).length),
-    stand: (m) => `${(m.qualifikationen || []).length} Qualifikationen · ${m.personen.filter((p) => (p.qualifikationen || []).length).length} Personen zugeordnet`,
+    stand: (m) => {
+      const q = (m.qualifikationen || []).length, n = m.personen.filter((p) => (p.qualifikationen || []).length).length;
+      return `${q} Qualifikation${q === 1 ? "" : "en"} · ${n} Person${n === 1 ? "" : "en"} zugeordnet`;
+    },
   },
   {
     id: "schichtfolge", titel: "Schichtfolge festlegen", rolle: "planer", ziel: "folge",
@@ -56,7 +59,7 @@ export const ABLAUF = [
     warum: "Das ist die eigentliche Planung. Der Einrichtungsassistent führt durch die Auswahl und zeigt bei jedem Modell die gerechneten Kennzahlen.",
     fertig: (m) => m.zyklus && m.zyklus.tage && m.zyklus.tage.some((t) => t && t !== "-")
       && m.einheiten.filter((e) => !e.pool).length >= 2,
-    stand: (m) => `${m.zyklus.tage.length} Zyklustage · ${m.einheiten.filter((e) => !e.pool).length} ${mehrzahl(m.einheitLabel)}`,
+    stand: (m) => `${m.zyklus.tage.length} Zyklustage · ${anzahlWort(m.einheiten.filter((e) => !e.pool).length, m.einheitLabel)}`,
   },
   {
     id: "pruefen", titel: "Plan prüfen und freigeben", rolle: "planer", ziel: "plan",

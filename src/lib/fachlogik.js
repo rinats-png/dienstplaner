@@ -891,7 +891,8 @@ export function simulation(m) {
     const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
     let std = 0, dienste = 0;
     for (const id of m.zyklus.tage) if (id && id !== "-" && map[id]) { std += dauer(map[id]); dienste++; }
-    const wochenstunden = Math.round(std / m.zyklus.wochen * 100) / 100;
+    /* Geteilt durch die Zyklustage, nicht durch `zyklus.wochen`: Ein Zyklus über 16 Tage ist dort auf 3 Wochen aufgerundet. */
+    const wochenstunden = len ? Math.round(std * 7 / len * 100) / 100 : 0;
     const deckung = [];
     for (let i = 0; i < len; i++) {
       const z = {};
