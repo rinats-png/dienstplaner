@@ -251,3 +251,14 @@ describe("E6 ohne Modell; Oberfläche", () => {
     expect((await erklaerungHolen({}, async () => { throw new Error("x"); })).meldung).toBe(ERKLAERER_TEXTE.fehler);
   });
 });
+
+describe("Begründung einer Unterschreitung", () => {
+  it("der frei eingegebene Grund erscheint nicht in der Erklärung", async () => {
+    const q = (await import("node:fs")).readFileSync(new URL("../server/lib/intelligence/funktionen/erklaerer.mjs", import.meta.url), "utf8");
+    const muster = q.match(/b\.text\.replace\((\/.*\/), "([^"]*)"\)/);
+    expect(muster).toBeTruthy();
+    const re = new RegExp(muster[1].slice(1, -1));
+    expect("2 von 3 — begründet: Frau Muster krank".replace(re, muster[2])).toBe("2 von 3 — Unterschreitung begründet (Wortlaut in der Prüfung)");
+    expect("2 von 3 — es fehlen 1".replace(re, muster[2])).toBe("2 von 3 — es fehlen 1");
+  });
+});

@@ -98,7 +98,8 @@ export function befundErklaeren(m, b) {
     : b.art === "urlaub" && Number.isFinite(e.maxUrlaubJeEinheit) ? `Vorgesehen sind höchstens ${e.maxUrlaubJeEinheit} Personen gleichzeitig.`
     : null;
   return { art: String(b.art), stufe: STUFEN[b.schwere] || STUFEN.info, datum: b.datum, was,
-    ist: MIT_WORTLAUT.includes(b.art) && typeof b.text === "string" ? b.text : null, soll, naechsterSchritt: schritt };
+    /* Die frei eingegebene Begründung einer Unterschreitung bleibt draußen (kann Namen oder Abwesenheitsgründe tragen). */
+    ist: MIT_WORTLAUT.includes(b.art) && typeof b.text === "string" ? b.text.replace(/ — begründet: [\s\S]*$/, " — Unterschreitung begründet (Wortlaut in der Prüfung)") : null, soll, naechsterSchritt: schritt };
 }
 
 const monat = (datum) => {
