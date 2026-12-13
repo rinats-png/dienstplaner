@@ -4,7 +4,7 @@
    Plan: docs/acc45/VARIANTE-C-PLAN.md, Abschnitt 2 (Auswahlregel) und 1.3.
    Nur reine Funktionen, ohne Aufrufer im Schreibweg: Verdrahtet wird erst
    zusammen mit den Prüfungen auf der Auswahl (C2) hinter
-   CENTRIC_TEILPUT_INKREMENTELL (Vorgabe aus, registriert in C6). Bis dahin
+   dem Schalter der Stufe 2 (VARIANTE-C-PLAN.md, Vorgabe aus, registriert in C6). Bis dahin
    ändert diese Datei nichts am Verhalten des Servers.
 
    Auswahl (nur Scherben des eigenen Betriebs, Kennung „betriebId::JJJJ-MM"):
