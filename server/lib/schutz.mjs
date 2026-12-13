@@ -1855,6 +1855,8 @@ function herkunftsListe(G, praefix) {
   /** Ablageschlüssel → Set der Anker (Widerruf je Code ohne Durchlauf aller Einträge). */
   const konten = new Map();
   let eintraege = 0;
+  /** Frühester Zeitpunkt des nächsten Durchlaufs über alle Anker. */
+  let raeumenAb = 0;
   let an = /** @type {boolean} */ (G.aktiv);
 
   /** @param {string} a @param {string} ort */
@@ -1878,6 +1880,16 @@ function herkunftsListe(G, praefix) {
     anker.delete(a);
     return n;
   };
+  /* Abgelaufenes auch fremder Anker, höchstens stündlich: Es zählt sonst bis zum Neustart gegen `gesamtSpeicher`. */
+  /** @param {number} ms */
+  const raeumen = (ms) => {
+    if (ms < raeumenAb) return;
+    raeumenAb = ms + 3600000;
+    for (const [a, e] of anker) {
+      for (const [ort, bis] of e.orte) if (bis <= ms) ortStreichen(a, ort);
+      if (!e.orte.size) ankerStreichen(a);
+    }
+  };
   /** @param {string} kennung */
   const moeglich = (kennung) => {
     const ms = Date.now();
@@ -1896,6 +1908,7 @@ function herkunftsListe(G, praefix) {
       const ks = (Array.isArray(ks0) ? ks0 : []).filter((x) => typeof x === "string" && x);
       if (typeof a !== "string" || !a || !ks.length) return;
       const ms = Date.now();
+      raeumen(ms);
       let e = anker.get(a);
       if (e) for (const [ort, bis] of [...e.orte]) if (bis <= ms) ortStreichen(a, ort);
       if (e && !e.orte.size) { ankerStreichen(a); e = undefined; }
@@ -1924,7 +1937,7 @@ function herkunftsListe(G, praefix) {
     widerrufen(ks) {
       if (!Array.isArray(ks)) {
         const n = eintraege;
-        anker.clear(); orte.clear(); konten.clear(); eintraege = 0;
+        anker.clear(); orte.clear(); konten.clear(); eintraege = 0; raeumenAb = 0;
         return n;
       }
       let n = 0;

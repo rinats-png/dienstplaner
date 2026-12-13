@@ -1,7 +1,8 @@
-/* Abwesenheit außerhalb der Beschäftigung: Hinweis, keine Sperre.
+/* Abwesenheit außerhalb der Beschäftigung: Hinweis, keine Sperre. Bekannte Herkunft: Abgelaufenes belegt keinen Platz.
    Alles synthetisch. */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { beschaeftigungHinweis, eintragHinweis, abwesenheitHinweis, genehmigungVeraltet } from "../src/lib/veraltet.js";
+import * as SCH from "../server/lib/schutz.mjs";
 
 const START = new Date("2099-05-10T10:00:00Z").getTime();
 beforeAll(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(START); });
@@ -30,5 +31,19 @@ describe("Abwesenheit außerhalb der Beschäftigung", () => {
     const antrag = { typ: "abwesenheit", personId: "a", art: "urlaub", von: "2099-02-27", bis: "2099-03-03" };
     expect(genehmigungVeraltet(m, antrag)).toBeNull();
     expect(abwesenheitHinweis(m, antrag)).toMatch(/vor dem Eintritt[\s\S]*Trotzdem genehmigen\?/);
+  });
+});
+
+describe("bekannte Herkunft: abgelaufene Einträge fremder Anker", () => {
+  it("werden beim Vermerken entfernt, gültige bleiben", () => {
+    const merken = (n) => SCH.betreiberHerkunftMerken(`a:${n}`, { anker: `anker-${n}`, konten: [`k-${n}`] });
+    SCH.betreiberHerkunftWiderrufen();
+    merken("alt1"); merken("alt2");
+    vi.setSystemTime(START + 86400000);
+    merken("jung");
+    vi.setSystemTime(START + SCH.BETREIBER_HERKUNFT.tage * 86400000 + 1000);
+    merken("neu");
+    /* Der Widerruf ohne Liste zählt die vorhandenen Einträge: „jung“ und „neu“. */
+    expect(SCH.betreiberHerkunftWiderrufen()).toBe(2);
   });
 });
