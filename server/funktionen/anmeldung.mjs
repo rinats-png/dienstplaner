@@ -14,6 +14,7 @@ import {
   passwortVergessen, passwortZuruecksetzen, imHintergrund, HINWEIS_ANFRAGE, HINWEIS_LINK,
 } from "../lib/passwortzuruecksetzen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { leseAnteil, LESEN_BELEGT } from "../lib/lesegrenze.mjs";
 import { testbetriebFuerAccountAnlegen, selbststartVermerken } from "../lib/provisionierung.mjs";
 import { sitzungsSpeicher } from "../lib/sitzungen.mjs";
 import { oeffentlicheRegistrierungOffen } from "./registrierung.mjs";
@@ -267,6 +268,10 @@ export default async (req) => {
     if (pfad === "/api/account/passwort-zuruecksetzen") return await zuruecksetzen(req, k);
     return await abmeldung(req, k);
   } catch (e) {
+    if (e && /** @type {any} */ (e).code === LESEN_BELEGT)
+      return antwort({ ok: false, fehler: "nicht-moeglich",
+        hinweis: "Gerade sind sehr viele Anfragen unterwegs. Bitte in einigen Sekunden noch einmal versuchen." }, 503,
+      { "retry-after": String(/** @type {any} */ (e).wartet || 3) });
     /* BE-1 (kontowiderrufbuch.mjs): Konto-Widerrufbuch nicht prüfbar — kein Konto-Zugang, vorübergehend (503), nichts
        über die Eingabe. */
     if (e && /** @type {any} */ (e).kontobuch === true)
@@ -601,6 +606,10 @@ async function abmeldung(req, k) {
   return antwort({ ok: true, angemeldet: false }, 200, { "set-cookie": keksWeg() });
 }
 
+/* Schlüssel der Lesegrenze für die Wege nach der Konto-Anmeldung: je Anmeldung und getrennt von den Abrufen der
+   Oberfläche (die Kennungen bleiben im Prozessspeicher). */
+const kontoLesend = (p, raum) => ({ sitzung: `konto:${p.sitzungsId}`, betrieb: `anmelden:${raum}` });
+
 /* --------------------------------------------------------------------------
    DIE EIGENEN ARBEITSBEREICHE
    -------------------------------------------------------------------------- */
@@ -615,7 +624,10 @@ async function mitgliedschaften(req, k) {
   if (!p.ok) return antwort(SITZUNG_ABSAGE, 401, { "set-cookie": keksWeg() });
 
   /* Die Kennung kommt aus der geprüften Sitzung, nie aus der Anfrage. */
-  const e = await mitgliedschaftenFuerAuswahl(store(), p.accountId);
+  /* Lesezugriffe begrenzen (lib/lesegrenze.mjs): ein Anteil je Raum, einer nach dem anderen. */
+  const anteil = leseAnteil(store());
+  const e = await mitgliedschaftenFuerAuswahl(store(), p.accountId, {
+    vorLesen: async (raum) => { await anteil.belegen(raum, kontoLesend(p, raum)); return () => anteil.frei(); } });
   /* Auch eine leere Liste ist eine gelungene Antwort: Wer noch nirgends
      Mitglied ist, ist trotzdem angemeldet. Und keine Auswahl geschieht hier,
      auch nicht bei genau einem Eintrag — dafür gibt es den zweiten Aufruf. */
@@ -653,8 +665,14 @@ async function betriebOeffnen(req, k) {
 
   /* Die Arbeitssitzung hängt an dieser Anmeldung: Kennung und Ende der
      geprüften Account-Sitzung gehen mit, nie etwas aus der Anfrage. */
-  const e = await betriebWaehlen(store(), { accountId: p.accountId, raum,
-    kontoSitzung: { id: p.sitzungsId, bis: p.bis } });
+  /* Lesezugriffe begrenzen: Die Absage kommt vor dem Lesen, angelegt ist dann nichts. */
+  const anteil = leseAnteil(store());
+  let e;
+  try {
+    e = await betriebWaehlen(store(), { accountId: p.accountId, raum,
+      kontoSitzung: { id: p.sitzungsId, bis: p.bis },
+      vorLesen: (r) => anteil.belegen(r, kontoLesend(p, r)) });
+  } finally { anteil.frei(); }
   if (!e.ok) {
     await protokoll("betrieb-waehlen", k, "abgewiesen",
       String(e.grund || "").slice(0, 30));
@@ -831,4 +849,5 @@ export const config = {
   path: ["/api/account/anmelden", "/api/account/sitzung", "/api/account/abmelden",
     "/api/account/mitgliedschaften", "/api/account/betrieb", "/api/account/testbetrieb",
     "/api/account/passwort-vergessen", "/api/account/passwort-zuruecksetzen"],
+  rumpfMax: RUMPF_MAX,
 };

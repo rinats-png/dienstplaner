@@ -1,0 +1,107 @@
+/* ==========================================================================
+   EINSATZNACHWEIS — Erfassen und Bestätigen ungeplant verlängerter Einsätze (N08C / N08C-REST, Entscheidung 11.12.2026)
+
+   Ein Nachweis hält EINEN zusammenhängenden Einsatz mit Beginn und Ende fest (Betriebszeit Europe/Berlin) und wer ihn
+   erfasst und darüber entschieden hat. Er ändert KEINE Ist-Zeit, keinen Stempel, kein Stundenkonto, keinen Abschluss und
+   keine Lohnausgabe (jede Übernahme dorthin braucht eine gesonderte Risikoprüfung). Deshalb liegt er nicht im Bestand,
+   sondern in der Ablage je Raum und Betrieb — kein Speichern und keine Kopie des Bestands kann ihn ändern.
+
+   Regeln:
+   - Erfassen: die Person selbst oder eine Leitung.
+   - Entscheiden: nur eine aktive Leitung, einmal; Einträge werden nie geändert oder entfernt.
+   - Vier Augen: Wer entscheidet, ist weder erfassend noch betroffen — auch nicht über einen zweiten Zugang derselben
+     Person (`gleich`, Personenverknüpfung). Selbstbestätigung nur, wenn es im Betrieb nur EINE berechtigte Leitungsperson
+     gibt, ausdrücklich angefordert und begründet; sie wird als solche vermerkt. Ob sie im Einzelfall zulässig ist,
+     bewertet CENTRIC nicht.
+   - Ein Einsatz, der einen abgeschlossenen Monat berührt, wird weder erfasst noch bestätigt (Ablehnen bleibt möglich).
+   - Keine Sperre nach Dauer außer der technischen Plausibilitätsgrenze; Befunde rechnet die Auswertung.
+   Rein, ohne Uhr und ohne Ablage.
+   ========================================================================== */
+import { createHash } from "node:crypto";
+import { einsatzAuswerten, einsatzAbschlussSperre } from "./einsatz.mjs";
+import { aktivePerson } from "./personengueltig.mjs";
+import { zeitpunktAusWanduhrErgebnis, betriebstag } from "./betriebszeit.mjs";
+
+export const NACHWEIS_PRAEFIX = "einsatznachweis:";
+export const nachweisSchluessel = (raum, mandantId) =>
+  `${NACHWEIS_PRAEFIX}${raum}:${createHash("sha256").update(String(mandantId)).digest("hex")}`;
+
+export const NACHWEIS_ANLAESSE = Object.freeze(["notlage", "sonstiges"]);
+export const BEGRUENDUNG = Object.freeze({ min: 10, max: 300 });
+/** Höchstzahl je Betrieb (Schutz der Ablage, kein Fachwert). */
+export const NACHWEISE_MAX = 2000;
+
+const nein = (status, code, fehler) => ({ ok: false, status, code, fehler });
+const WANDUHR = /^(\d{4}-\d{2}-\d{2})T([01]\d|2[0-3]):([0-5]\d)$/;
+const zeitpunkt = (x) => {
+  const t = typeof x === "string" ? WANDUHR.exec(x) : null;
+  const z = t ? zeitpunktAusWanduhrErgebnis(t[1], Number(t[2]) * 60 + Number(t[3])) : null;
+  return z && z.ok ? new Date(z.ms).toISOString() : null;
+};
+const text = (x) => (typeof x === "string" ? x.trim() : "");
+
+/** Aktive Leitungen des Betriebs am Tag `heute`. */
+export const leitungen = (m, heute) => (Array.isArray(m && m.personen) ? m.personen : [])
+  .filter((p) => p && p.rolle === "leitung" && aktivePerson(m, p.id, heute)).map((p) => String(p.id));
+
+/**
+ * @param {any[]} liste gespeicherte Nachweise @param {any} m Betrieb
+ * @param {{wer: string, leitung: boolean, rumpf: any, jetzt: Date, id: string}} o
+ */
+export function nachweisErfassen(liste, m, { wer, leitung, rumpf, jetzt, id }) {
+  const personId = String(rumpf.person ?? "");
+  if (!leitung && personId !== wer) return nein(403, "NICHT_BERECHTIGT", "Erfassen darf nur die betroffene Person selbst oder die Leitung.");
+  const p = (Array.isArray(m.personen) ? m.personen : []).find((x) => x && String(x.id) === personId);
+  if (!p || p.anonym) return nein(404, "PERSON", "Person nicht gefunden.");
+  const startAm = zeitpunkt(rumpf.beginn), endeAm = zeitpunkt(rumpf.ende);
+  if (!startAm || !endeAm) return nein(422, "ZEIT", "Bitte Beginn und Ende mit Datum und Uhrzeit angeben.");
+  if (Date.parse(endeAm) <= Date.parse(startAm)) return nein(422, "ZEIT", "Das Ende liegt nicht nach dem Beginn.");
+  if (Date.parse(endeAm) > jetzt.getTime()) return nein(422, "ZEIT", "Erfasst wird nur ein beendeter Einsatz.");
+  const pauseMin = rumpf.pauseMin === undefined || rumpf.pauseMin === null || rumpf.pauseMin === "" ? 0 : rumpf.pauseMin;
+  if (!Number.isInteger(pauseMin) || pauseMin < 0) return nein(422, "PAUSE", "Die Pause ist eine Zahl in Minuten.");
+  const a = einsatzAuswerten({ startAm, endeAm, pauseMin });
+  if ("fehler" in a) return nein(422, a.fehler, "Diese Zeiten sind nicht plausibel.");
+  if (einsatzAbschlussSperre(m, startAm, endeAm)) return nein(409, "ABGESCHLOSSEN", "Der Einsatz berührt einen abgeschlossenen Monat. Es wurde nichts erfasst.");
+  if (!NACHWEIS_ANLAESSE.includes(rumpf.anlass)) return nein(422, "ANLASS", "Bitte den Anlass wählen.");
+  const begruendung = text(rumpf.begruendung);
+  if (begruendung.length < BEGRUENDUNG.min || begruendung.length > BEGRUENDUNG.max)
+    return nein(422, "BEGRUENDUNG", `Bitte begründen (${BEGRUENDUNG.min} bis ${BEGRUENDUNG.max} Zeichen).`);
+  if (liste.some((e) => e.personId === personId && e.status !== "abgelehnt" && e.startAm < endeAm && startAm < e.endeAm))
+    return nein(409, "UEBERSCHNEIDUNG", "Für diese Zeit gibt es schon einen Nachweis.");
+  if (liste.length >= NACHWEISE_MAX) return nein(409, "VOLL", "Es lassen sich keine weiteren Nachweise anlegen.");
+  const eintrag = { id, personId, startAm, endeAm, pauseMin, anlass: rumpf.anlass, begruendung, status: "erfasst",
+    erfasstVon: wer, erfasstAm: jetzt.toISOString() };
+  return { ok: true, eintrag, liste: [...liste, eintrag] };
+}
+
+/**
+ * Entscheidungsweg für `wer`: „unabhaengig“, „selbst“ (nur eine berechtigte Leitungsperson) oder null.
+ * @param {any} e @param {string} wer @param {string[]} leiter aktive Leitungen @param {(a: string, b: string) => boolean} gleich
+ */
+export function entscheidungsweg(e, wer, leiter, gleich) {
+  if (!leiter.includes(wer)) return null;
+  if (!gleich(wer, e.erfasstVon) && !gleich(wer, e.personId)) return "unabhaengig";
+  return leiter.every((l) => gleich(wer, l)) ? "selbst" : null;
+}
+
+/**
+ * @param {any[]} liste @param {any} m
+ * @param {{wer: string, rumpf: any, jetzt: Date, gleich: (a: string, b: string) => boolean}} o
+ */
+export function nachweisEntscheiden(liste, m, { wer, rumpf, jetzt, gleich }) {
+  const e = liste.find((x) => x.id === rumpf.id);
+  if (!e) return nein(404, "NACHWEIS", "Diesen Nachweis gibt es nicht.");
+  if (e.status !== "erfasst") return nein(409, "ENTSCHIEDEN", "Über diesen Nachweis ist schon entschieden.");
+  if (rumpf.entscheidung !== "bestaetigen" && rumpf.entscheidung !== "ablehnen") return nein(422, "ENTSCHEIDUNG", "Bitte bestätigen oder ablehnen.");
+  const weg = entscheidungsweg(e, wer, leitungen(m, betriebstag(jetzt)), gleich);
+  if (!weg) return nein(409, "VIER_AUGEN", "Darüber muss eine andere Leitungsperson entscheiden.");
+  const ja = rumpf.entscheidung === "bestaetigen";
+  if (ja && einsatzAbschlussSperre(m, e.startAm, e.endeAm)) return nein(409, "ABGESCHLOSSEN", "Der Einsatz berührt einen abgeschlossenen Monat. Er lässt sich nicht mehr bestätigen.");
+  const grund = text(rumpf.begruendung);
+  if (grund.length > BEGRUENDUNG.max) return nein(422, "BEGRUENDUNG", `Höchstens ${BEGRUENDUNG.max} Zeichen.`);
+  if (weg === "selbst" && rumpf.selbstbestaetigung !== true) return nein(409, "SELBSTBESTAETIGUNG", "Das wäre eine Selbstbestätigung. Sie muss ausdrücklich erklärt und begründet werden.");
+  if ((weg === "selbst" || !ja) && grund.length < BEGRUENDUNG.min) return nein(422, "BEGRUENDUNG", `Bitte begründen (mindestens ${BEGRUENDUNG.min} Zeichen).`);
+  const eintrag = { ...e, status: ja ? "bestaetigt" : "abgelehnt", entschiedenVon: wer, entschiedenAm: jetzt.toISOString(),
+    ...(grund ? { entscheidungsgrund: grund } : {}), ...(weg === "selbst" ? { selbstbestaetigt: true } : {}) };
+  return { ok: true, eintrag, liste: liste.map((x) => (x === e ? eintrag : x)) };
+}

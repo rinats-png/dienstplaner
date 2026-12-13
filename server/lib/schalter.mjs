@@ -58,6 +58,13 @@ export const demoAn = () => process.env.CENTRIC_DEMO === "true";
    Anmeldung mit Zugangscode abweist). Nur genau `true` (Vorgabe AUS: die Prüfung gibt es nicht). Keine Bremsgrenze ändert sich. */
 export const anmeldebremseAlarmAn = () => process.env.CENTRIC_ALARM_ANMELDEBREMSE === "true";
 export const teilwegAn = () => process.env.CENTRIC_TEILSPEICHERUNG === "true";
+/* VARIANTE C (docs/acc45/VARIANTE-C-PLAN.md, C2) — Vorgabe AUS. CENTRIC_TEILPUT_INKREMENTELL: POST /api/bestand/teile liest,
+   prüft und schreibt unter der Raumsperre nur den Kern und die Monatsscherben der Auswahl (lib/teilweg-auswahl.mjs),
+   geschrieben über den Segmentschreiber mit Parität. Was nicht gleichwertig nachgewiesen ist, nimmt den heutigen Weg
+   (Stufe 1). Dazu im täglichen Lauf der Hinweis auf Altfehler an die Leitung (lib/altfehler-hinweis.mjs, F22 1b). Wirkt nur
+   zusammen mit CENTRIC_TEILSPEICHERUNG; aus: Teilweg unverändert, kein Lauf. Nur genau `true`.
+   Eingeschaltet wird erst nach Lastabnahme und gesonderter Freigabe (Plan §4, C7). */
+export const teilputInkrementellAn = () => teilwegAn() && process.env.CENTRIC_TEILPUT_INKREMENTELL === "true";
 /* ZEIT-B Stufe 1 (Plan § 6.4): Zeitmodell 2 für NEUE Stempel nur bei genau "2" (keine Trimmung, keine Kleinschreibung;
    "1", "true", " 2", "2 ", leer = Modell 1). Gelesen bei jeder Anfrage. Ein Ende folgt dem Modell seines Beginns (R-S2),
    nicht diesem Schalter. Vor dem Einschalten: Vorbedingungen in docs/acc45/RELEASE-UNFERTIG.json (zeitmodell-2). */
@@ -69,7 +76,8 @@ export const zeitmodellZwei = () => process.env.CENTRIC_ZEITMODELL === "2";
 export const zeitPlausibilitaetAn = () => process.env.CENTRIC_ZEIT_PLAUSIBILITAET === "true";
 
 /* N08C-EINSAETZE (Betreiberentscheidung 2026-12-11, C+): interne zeitabschnittsbezogene Auswertung für die Leitung
-   (GET /api/einsatzauswertung, nur lesend). Nur genau "true"; Vorgabe aus (Weg nicht eingehängt). Ist-Zeit, Monatsabschluss
+   (GET /api/einsatzauswertung; dazu die Nachweise verlängerter Einsätze, lib/einsatz-nachweis.mjs: Erfassen und Entscheiden
+   im eigenen Ablageschlüssel). Nur genau "true"; Vorgabe aus (Weg nicht eingehängt). Ist-Zeit, Monatsabschluss
    und Lohnexport bleiben unberührt. Vor dem Einschalten: Beteiligung der Vertretung (§ 87 Abs. 1 Nr. 6 BetrVG, fachlich
    zu prüfen) und Betreiberfreigabe. */
 export const einsatzAuswertungAn = () => process.env.CENTRIC_EINSATZ_AUSWERTUNG === "true";

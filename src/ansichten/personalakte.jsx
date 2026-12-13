@@ -5,7 +5,7 @@ import { einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { kontoStandText, kontoVerlaufImJahr } from "../lib/kontostand.js";
 import { KontobeginnHinweis } from "../komponenten/kontobeginn-hinweis.jsx";
 import { kontoZeitraum, urlaubskonto, istStunden, sollStunden, stundenkonto, nachtJahr, darfEinheit, kontoSichtbar, abwArt, teilzeitProfil, kontoVerlauf, ABW, eintrittUebernehmen } from "../lib/fachlogik.js";
-import { darf } from "../lib/berechtigung.js";
+import { darf, krankRolle } from "../lib/berechtigung.js";
 import { pad, alterAm } from "../regelwerk.js";
 import { Sheet } from "../ui/leisten.jsx";
 import { Pill, KpiRow, Kpi, Lab, Field, Inp, Sel, Schalter, Card, Btn } from "../ui/bausteine.jsx";
@@ -21,7 +21,7 @@ import { NUM, lesbar } from "../ui/thema.js";
 import { LinienDiagramm } from "../ui/diagramme.jsx";
 import { entgeltHinweis, entgeltZusatz } from "../abwesenheitsarten.js";
 import { EinsatzregelListe } from "./einsatzregelliste.jsx";
-import { EinsatzAuswertungKarte } from "../komponenten/einsatz-auswertung.jsx";
+import { EinsatzAuswertungKarte, EinsatzNachweisKarte } from "../komponenten/einsatz-auswertung.jsx";
 import { ArbeitszeitverteilungKarte, OhneGutschriftHinweis } from "./arbeitszeitverteilung.jsx";
 import { UrlaubsanspruchKarte } from "./urlaubsanspruch.jsx";
 import { UrlaubsfristenKarte } from "./urlaubsfristen.jsx";
@@ -95,7 +95,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
 
       {zeigt && (<>
         <KpiRow min={170}>
-          <Kpi label="Resturlaub" value={url.beiLeitung ? "–" : url.rest} unit="Tage" tone={url.beiLeitung ? undefined : url.rest < 5 ? "warn" : "ok"} sub={url.beiLeitung ? url.vermerk : `${url.genommen} von ${url.anspruch} genommen${url.verteilungOffen ? ` · ${url.verteilungOffen} davon vorläufig (Arbeitstage nicht hinterlegt)` : ""}`} />
+          <Kpi label="Resturlaub" value={url.beiLeitung ? "–" : url.rest} unit="Tage" tone={url.beiLeitung ? undefined : url.rest < 5 ? "warn" : "ok"} sub={url.beiLeitung ? url.vermerk : `${url.genommen} von ${url.anspruch} genommen${url.verteilungOffen ? ` · ${url.verteilungOffen} davon vorläufig (Arbeitstage nicht hinterlegt)` : ""}${url.verteilungUngezaehlt ? ` · ${url.verteilungUngezaehlt} Urlaubstag(e) nicht bewertbar, Arbeitszeitverteilung fehlt` : ""}`} />
           <Kpi label={`Stunden ${MON[Number(ym.slice(5)) - 1]}`} value={ist.nichtVerfuegbar ? "–" : sgn(ist.gesamt - soll)} unit="h"
             tone={ist.nichtVerfuegbar ? undefined : Math.abs(ist.gesamt - soll) < 7 ? "ok" : "warn"}
             sub={ist.nichtVerfuegbar ? ISTDATEN_TEXT : `${n1(ist.gesamt)} von ${n1(soll)} h${ist.verteilungOffen ? ` · ${ist.verteilungOffen} Abwesenheitstag(e) ohne Arbeitszeitverteilung` : ""}`} />
@@ -309,6 +309,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
       </Card>
 
       <EinsatzAuswertungKarte sitz={sitz} personId={p.id} ym={ym} />
+      <EinsatzNachweisKarte sitz={sitz} m={m} personId={p.id} />
 
       <Lab style={{ marginBottom: 11 }}>Notiz zur Planung</Lab>
       <Card style={{ padding: 18, marginBottom: 22 }}>
@@ -342,7 +343,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
             {(p.einschraenkungen || {}).maxDiensteWoche > 0 && (
               <label style={{ display: "flex", alignItems: "flex-start", gap: 11, cursor: "pointer" }}>
                 <input type="checkbox" checked={(p.einschraenkungen || {}).maxDiensteWocheBetrieblich === true}
-                  disabled={!darfHoechstzahlUeberschreiten(sitz.rolle)}
+                  disabled={!darfHoechstzahlUeberschreiten(krankRolle(sitz))}
                   onChange={(e) => akt.setzeEinschraenkung(p.id, "maxDiensteWocheBetrieblich", e.target.checked)} />
                 <span style={{ fontSize: 13.5, lineHeight: 1.45 }}>Rein betriebliche Höchstzahl: Die Leitung darf sie mit Begründung überschreiten.
                   <span style={{ display: "block", fontSize: 12.5, color: C.dimmer }}>Nicht ankreuzen, wenn sie aus Attest, Gesetz, Tarif- oder Arbeitsvertrag folgt. Ohne Haken sperrt sie. Ändern darf das nur die Leitung.</span></span>
@@ -404,7 +405,9 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
             Vergangene Monate bleiben unverändert — die Zuordnung gilt erst ab dem Stichtag.</div>
           {p.zugehoerigkeit.length > 1 && <div style={{ fontSize: 12.5, color: C.dim, marginBottom: 14 }}>
             Verlauf: {p.zugehoerigkeit.map((z) => `${fKurz(z.ab)} ${(m.einheiten.find((x) => x.id === z.einheitId) || {}).name || "?"}`).join(" → ")}</div>}
-          {!p.austritt
+          {p.rolle === "leitung" && !["leitung", "kunde"].includes(krankRolle(sitz))
+            ? <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.45 }}>Den Austritt einer Organisationsleitung ändert nur eine Organisationsleitung.</div>
+            : !p.austritt
             ? <Btn kind="danger" onClick={() => { const d = window.prompt("Austritt zum (JJJJ-MM-TT):", d0); if (d) akt.setzeAustritt(p.id, d); }}>Austritt eintragen</Btn>
             : <Btn onClick={() => akt.setzeAustritt(p.id, null)}>Austritt zurücknehmen</Btn>}
         </div>

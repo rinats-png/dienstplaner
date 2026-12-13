@@ -53,6 +53,8 @@ import { planhistorieAnalysieren, HINWEIS_PLANMUSTER } from "../lib/import/planm
 import { schichtPruefungImFaden } from "../lib/import/schichtpruefung-faden.mjs";
 import { schichtPlanen, schichtUebernehmen, betriebHash, zeitraumGueltig } from "../lib/import/schichtuebernahme.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { leseAnteil, LESEN_BELEGT } from "../lib/lesegrenze.mjs";
+import { merkmalAus } from "../lib/sitzungen.mjs";
 
 const laden = () => getStore({ name: "centric", consistency: "strong" });
 const ARTEN = ["personal", "schichtzyklus"];
@@ -123,7 +125,14 @@ const ERSTES_BLATT = (blaetter) => Math.max(0, blaetter.findIndex((b) => Array.i
    Methode, Herkunft, Sitzung und Rumpf. server.mjs prüft denselben Schalter (`config.aktiv`) schon vor dem Einlesen. */
 const AUS = () => antwort({ fehler: "Gibt es nicht." }, 404);
 
+/* Lesezugriffe begrenzen (lib/lesegrenze.mjs): Der Anteil gilt bis zur fertigen Antwort. */
 export default async (req) => {
+  const anteil = leseAnteil(laden());
+  try { return await behandeln(req, anteil); }
+  finally { anteil.frei(); }
+};
+
+async function behandeln(req, anteil) {
   if (!importAn()) return AUS();
   const url = new URL(req.url);
   const schritt = url.pathname.replace(/^\/api\/import\//, "");
@@ -135,10 +144,15 @@ export default async (req) => {
   try {
     /* -------------------- Sitzung, Rolle, eigener Betrieb -------------------- */
     let gelesen;
-    const lese = await arbeitssitzungLesen(req, { store, bestandLader: async (s0) => (gelesen = await bestandLesenStreng(store, s0.bestand)) });
+    const lesen = async (sx) => {
+      await anteil.belegen(sx.bestand, { schreibend: schritt === "uebernahme", sitzung: createHash("sha256").update(merkmalAus(req) || "").digest("hex").slice(0, 32),
+        betrieb: `${sx.bestand}|${String(sx.mandantId ?? sx.betrieb ?? "")}` });
+      return (gelesen = await bestandLesenStreng(store, sx.bestand));
+    };
+    const lese = await arbeitssitzungLesen(req, { store, bestandLader: lesen });
     if (!lese.sitzung) return fehlerAntwort(401, "NICHT_ANGEMELDET", "Nicht angemeldet.");
     const s0 = lese.sitzung;
-    if (gelesen === undefined) gelesen = await bestandLesenStreng(store, s0.bestand);
+    if (gelesen === undefined) await lesen(s0);
     const bestand = gelesen && gelesen.bestand;
     const s = s0.rolle === "betreiber" || s0.person === null || s0.person === undefined ? s0 : { ...s0, rolle: wirksameRolle(s0, bestand) };
     k = kennung(req, s);
@@ -181,6 +195,8 @@ export default async (req) => {
         await protokoll("import", k, "abgewiesen", "Datei: Parser des Raums belegt", wer);
         return parserBelegt("Für diesen Betrieb wird gerade schon eine Datei gelesen. Bitte in einigen Sekunden noch einmal versuchen.");
       }
+      /* Ab hier braucht der Upload den Bestand nicht mehr: Der Parser rechnet im eigenen Faden, der Anteil wird frei. */
+      anteil.frei();
       let erg, dateiHash;
       try {
         if (_importPruefhaken.vorParser) await _importPruefhaken.vorParser({ raum: besitz.raum });
@@ -337,6 +353,8 @@ export default async (req) => {
         let pr = v.pruefung && v.pruefung.schluessel === schluessel ? v.pruefung.ergebnis : null;
         if (!pr) {
           const zeilenVorher = v.zeilen;
+          /* Gelesen ist; die Prüfung im Faden (bis zum Zeitlimit) soll andere Abrufe nicht aufhalten. */
+          anteil.frei();
           const f = await schichtPruefungImFaden({ mandant: eigener, modellZeilen: zeilenGekuerzt(v.zeilen),
             zuordnungZeilen: zeilenGekuerzt(v.zuordnungZeilen || null), modellSpalten: v.zuordnung, von: rumpf.von, bis: rumpf.bis });
           if (!f.ok) {
@@ -459,18 +477,23 @@ export default async (req) => {
       return antwort({ ok: true, zaehler: z, etag: r.stand });
     }
   } catch (e) {
-    if (voruebergehend(e))
-      return fehlerAntwort(503, "VORUEBERGEHEND", "Gerade nicht verfügbar. Bitte in einigen Sekunden noch einmal versuchen.");
+    if (voruebergehend(e)) {
+      const r = fehlerAntwort(503, "VORUEBERGEHEND", "Gerade nicht verfügbar. Bitte in einigen Sekunden noch einmal versuchen.");
+      if (e.code === LESEN_BELEGT) r.headers.set("retry-after", String(e.wartet || 3));
+      return r;
+    }
     /* Kein Stacktrace, kein Text der Ausnahme nach außen und ins Protokoll — er könnte Werte tragen. */
     await protokoll("fehler", k, "import", "unerwarteter Fehler", wer).catch(() => {});
     return fehlerAntwort(500, "INTERNER_FEHLER", "Beim Import ist ein Fehler aufgetreten. Es wurde nichts übernommen.");
   }
-};
+}
 
 export const config = {
   path: ["/api/import/upload", "/api/import/analyse", "/api/import/vorschau", "/api/import/uebernahme", "/api/import/verwerfen"],
   aktiv: importAn,   // server.mjs: aus → 404 vor dem Einlesen des Rumpfs
   rumpfMax: 10 * 1024 * 1024,   // Obergrenze der Datei (nur upload)
+  /* Ohne bekannte Sitzung liest server.mjs keinen größeren Rumpf ein (401). */
+  ohneSitzungMax: 64 * 1024,
   rumpfMaxJeWeg: {
     "/api/import/upload": 10 * 1024 * 1024,
     "/api/import/analyse": 2 * 1024 * 1024,

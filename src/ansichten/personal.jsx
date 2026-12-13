@@ -4,7 +4,7 @@ import { Kennzahlen } from "../gestalt/ansichten.jsx";
 import { KontobeginnHinweis } from "../komponenten/kontobeginn-hinweis.jsx";
 import { useState, useEffect, useMemo } from "react";
 import { heute, fKurz, MON as MONATE } from "../lib/datum.js";
-import { darf } from "../lib/berechtigung.js";
+import { darf, krankRolle } from "../lib/berechtigung.js";
 /* W5: „Importieren“ nach derselben Regel wie /api/import (server/lib/import-recht.mjs), nicht nach der Betriebsmatrix. */
 import { importErlaubt } from "../lib/import-recht.js";
 import { rolle, ROLLEN, rollenName } from "../lib/rollen.js";
@@ -222,7 +222,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
                     hier steht es, damit niemand eine Auswahl trifft, die
                     danach mit einer Fehlermeldung zurückkommt. */}
                 {(() => {
-                  const meine = darf(sitz, "staff.edit") ? vergebbareRollen(sitz.rolle === "kunde" ? "leitung" : sitz.rolle) : [];
+                  const meine = darf(sitz, "staff.edit") ? vergebbareRollen(krankRolle(sitz) === "kunde" ? "leitung" : krankRolle(sitz)) : [];
                   const darfIch = meine.includes(p.rolle) || !meine.length ? meine : [];
                   return darfIch.length ? (
                     <Sel value={p.rolle} onChange={(ev) => akt.setzeRolle(p.id, ev.target.value)} style={{ width: 180 }}

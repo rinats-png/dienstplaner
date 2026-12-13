@@ -1178,6 +1178,8 @@ function teileGeprueft(teile, kernAlt) {
  * @param {{ erwarteterStand: string|number, erwarteteEpoche: string, durch?: string, paritaet?: boolean, planProtokoll?: object }} opt
  *   erwarteterStand und erwarteteEpoche sind Pflicht (ohne sie: Fehler, nichts geschrieben).
  *   paritaet (Variante C, C5): Plan-Invarianten und Nebenspuren wie bestandSchreiben; Ergebnis dann auch mit planVerworfen.
+ *   Dazu wie dort (C2): `nachweisDurch` nennt im Nachweis des Wirkungsbeginns die Sitzung statt `durch`, und
+ *   `geschrieben` zählt eine entfernte Scherbe nicht mit (schreibeAlles).
  * @returns {Promise<object>} { ok: true, stand, geschrieben, epoche } oder
  *   { ok: false, grund: "konflikt" | "epoche" | "unbestimmt", stand?, epoche? }
  */
@@ -1244,7 +1246,7 @@ export function wirkungsbeginnBeobachten(store, raum) {
   });
 }
 
-async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erwarteteEpoche, durch = "unbekannt" },
+async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erwarteteEpoche, durch = "unbekannt", nachweisDurch = undefined },
   merk = /** @type {{alt: any, planVerworfen?: number} | null} */ (null)) {
   const streng = async (was, arbeit) => {
     try { return await arbeit(); } catch (e) { throw unlesbar(raum, was, e); }
@@ -1286,7 +1288,8 @@ async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erw
   const zeit = new Date().toISOString();
   /* Wirkungsbeginn je Betrieb (E-9): wie im vollen Weg aus dem gespeicherten Kern übernommen oder festgeschrieben. */
   const kernNeu = betriebsfolgeFortschreiben(kernRoh.data,
-    wirkungsbeginnFestschreiben(kernRoh.data, kern || kernRoh.data, { durch, jetzt: zeit, raum }));
+    wirkungsbeginnFestschreiben(kernRoh.data, kern || kernRoh.data,
+      { durch: merk && typeof nachweisDurch === "string" && nachweisDurch ? nachweisDurch : durch, jetzt: zeit, raum }));
   const abdNeu = { ...abd, kern: kernAbdruck(kernNeu) };
   let geschrieben = abdNeu.kern !== abd.kern ? 1 : 0;
   /** @type {Array<{art: "setzen"|"loeschen", schluessel: string, wert?: any, metadata?: object}>} */
@@ -1301,7 +1304,7 @@ async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erw
       await streng(`Scherbe ${schluessel}`, () => store.get(schluessel, { type: "json" }));
       delete abdNeu[id];
       schritte.push({ art: "loeschen", schluessel });
-      geschrieben++;
+      if (!merk) geschrieben++;
       continue;
     }
     const a = abdruck(s);

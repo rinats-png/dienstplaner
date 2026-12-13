@@ -34,6 +34,10 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs"
     },
+    "CENTRIC_TEILPUT_INKREMENTELL": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (Variante C: Teil-PUT nur auf Kern und Auswahl, wirkt nur mit CENTRIC_TEILSPEICHERUNG; docs/acc45/VARIANTE-C-PLAN.md)"
+    },
     "CENTRIC_ABSCHLUSS_SEGMENTWEISE": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs"
@@ -201,7 +205,7 @@
     },
     "CENTRIC_EINSATZ_AUSWERTUNG": {
       "klasse": "schalter-aus",
-      "quelle": "server/lib/schalter.mjs (N08C-EINSAETZE, C+: GET /api/einsatzauswertung, nur lesende zeitabschnittsbezogene Auswertung für die Leitung persönlich, je Abruf Protokollzeile; vor dem Einschalten Beteiligung der Vertretung und Betreiberfreigabe; nur genau true)"
+      "quelle": "server/lib/schalter.mjs (N08C-EINSAETZE, C+: GET /api/einsatzauswertung, nur lesende zeitabschnittsbezogene Auswertung für die Leitung persönlich, je Abruf Protokollzeile; dazu Nachweise verlängerter Einsätze mit Vier-Augen-Bestätigung, lib/einsatz-nachweis.mjs, ohne Änderung an Ist-Zeiten; vor dem Einschalten Beteiligung der Vertretung und Betreiberfreigabe; nur genau true)"
     },
     "CENTRIC_ZEITMODELL_SEIT": {
       "klasse": "konfiguration",

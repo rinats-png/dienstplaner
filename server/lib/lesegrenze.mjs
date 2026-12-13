@@ -22,6 +22,11 @@
    Anfrage läuft immer, auch wenn ihre Schätzung das Budget übersteigt — sonst
    wäre ein großer Raum gar nicht mehr lesbar.
 
+   Nachrangig (Kalender-Abrufe): Sie laufen nur, solange keine Anfrage der
+   Oberfläche wartet, höchstens wenige zugleich, und ihre Reihe zählt getrennt —
+   sie nehmen der Oberfläche weder Platz in der Reihe noch den Vortritt. Wer
+   nicht an die Reihe kommt, bekommt 503 und fragt später wieder.
+
    Die Begrenzung ändert keine Antwort, kein Recht und keine Reihenfolge von
    Schreibvorgängen (die regelt weiter die Raumsperre). Sie wird vor der
    Raumsperre belegt; wer die Raumsperre hält, hat seinen Anteil schon.
@@ -54,6 +59,10 @@ export const LESEGRENZE = {
   jeSitzungWartend: 24,
   /** So oft darf eine wartende Anfrage überholt werden; danach geht sie vor. */
   ueberholenMax: 3,
+  /** So viele nachrangige Anfragen laufen höchstens zugleich. */
+  nachrangigMax: 2,
+  /** Ihre längste Reihe (gesamt wie je Betrieb): Warten kostet keinen Speicher, so bleibt eine Welle kleiner Abrufe ohne Absage. */
+  nachrangigReiheMax: 64,
   /** Wie lange eine gemessene Grundlast gilt, bevor sie neu gemessen wird (ms). */
   grundlastMs: 60_000,
   /** Wie lange eine ermittelte Raumgröße gilt (ms). */
@@ -64,7 +73,8 @@ export const LESEGRENZE = {
 
 let belegt = 0;
 let laufend = 0;
-/** @typedef {{kosten: number, sitzung: string, betrieb: string, ueberholt: number, fertig: (frei: (() => void) | null) => void, uhr: any}} Eintrag */
+let laufendNachrangig = 0;
+/** @typedef {{kosten: number, sitzung: string, betrieb: string, nachrangig: boolean, ueberholt: number, fertig: (frei: (() => void) | null) => void, uhr: any}} Eintrag */
 /** @type {Eintrag[]} */
 const reihe = [];
 /** Laufende bzw. wartende Anfragen je Sitzung, wartende je Betrieb. */
@@ -129,12 +139,14 @@ function belegen(e) {
   zaehlen(laufendJeSitzung, e.sitzung, 1);
   belegt += e.kosten;
   laufend += 1;
+  if (e.nachrangig) laufendNachrangig += 1;
   let frei = false;
   return () => {
     if (frei) return;
     frei = true;
     belegt -= e.kosten;
     laufend -= 1;
+    if (e.nachrangig) laufendNachrangig -= 1;
     zaehlen(laufendJeSitzung, e.sitzung, -1);
     weiter();
   };
@@ -149,19 +161,30 @@ function austragen(e) {
   zaehlen(wartendJeSitzung, e.sitzung, -1);
 }
 
-/** Die Reihe abarbeiten: der Reihe nach; wer nicht passt, darf überholt werden, bis er an der Reihe sein muss. */
+/** Wartet diese Anfrage nur auf die eigene Sitzung? Dann hält sie niemanden auf. */
+const sitzungVoll = (e) => (laufendJeSitzung.get(e.sitzung) || 0) >= LESEGRENZE.jeSitzung;
+
+/** Die Reihe abarbeiten: der Reihe nach; wer nicht passt, darf überholt werden, bis er an der Reihe sein muss.
+    Erst die Anfragen der Oberfläche, danach — nur wenn keine davon am Budget hängt — die nachrangigen. */
 function weiter() {
   for (let i = 0; i < reihe.length;) {
     const e = reihe[i];
     /* Die Sitzung hat schon genug laufen: wartet auf ihre eigene Freigabe, hält niemanden auf. */
-    if ((laufendJeSitzung.get(e.sitzung) || 0) >= LESEGRENZE.jeSitzung) { i += 1; continue; }
+    if (e.nachrangig || sitzungVoll(e)) { i += 1; continue; }
     if (!passt(e.kosten)) {
       if (e.ueberholt >= LESEGRENZE.ueberholenMax) return;   // geht vor: niemand zieht mehr vorbei
       i += 1;
       continue;
     }
     /* Überholt zählt nur für Wartende, die am Budget hängen (nicht an der eigenen Sitzungsgrenze). */
-    for (let k = 0; k < i; k++) if ((laufendJeSitzung.get(reihe[k].sitzung) || 0) < LESEGRENZE.jeSitzung) reihe[k].ueberholt += 1;
+    for (let k = 0; k < i; k++) if (!reihe[k].nachrangig && !sitzungVoll(reihe[k])) reihe[k].ueberholt += 1;
+    austragen(e);
+    e.fertig(belegen(e));
+  }
+  for (let i = 0; i < reihe.length;) {
+    if (laufendNachrangig >= LESEGRENZE.nachrangigMax || reihe.some((x) => !x.nachrangig && !sitzungVoll(x))) return;
+    const e = reihe[i];
+    if (!e.nachrangig || sitzungVoll(e) || !passt(e.kosten)) { i += 1; continue; }
     austragen(e);
     e.fertig(belegen(e));
   }
@@ -171,20 +194,22 @@ function weiter() {
  * Einen Anteil belegen. Gibt die Freigabe zurück (mehrfach aufrufbar, wirkt einmal) oder wirft LESEN_BELEGT
  * mit `wartet` (Sekunden für Retry-After).
  * @param {number} kosten  aus lesekosten()
- * @param {{schreibend?: boolean, sitzung?: string, betrieb?: string}} [opt]
+ * @param {{schreibend?: boolean, sitzung?: string, betrieb?: string, nachrangig?: boolean}} [opt]
  * @returns {Promise<() => void>}
  */
-export async function lesenBelegen(kosten, { schreibend = false, sitzung = "", betrieb = "" } = {}) {
+export async function lesenBelegen(kosten, { schreibend = false, sitzung = "", betrieb = "", nachrangig = false } = {}) {
   if ((wartendJeSitzung.get(sitzung) || 0) >= LESEGRENZE.jeSitzungWartend) throw belegtFehler();
-  if (reihe.length >= LESEGRENZE.reiheMax || (wartendJeBetrieb.get(betrieb) || 0) >= LESEGRENZE.jeBetrieb) {
+  if (reihe.filter((x) => x.nachrangig === nachrangig).length >= (nachrangig ? LESEGRENZE.nachrangigReiheMax : LESEGRENZE.reiheMax)
+    || (wartendJeBetrieb.get(betrieb) || 0) >= (nachrangig ? LESEGRENZE.nachrangigReiheMax : LESEGRENZE.jeBetrieb)) {
     /* Reihe (oder der Anteil des Betriebs) voll: nur noch, wer sofort passt und niemanden verdrängt, der vorgeht. */
-    if (reihe.some((x) => x.ueberholt >= LESEGRENZE.ueberholenMax) || !passt(kosten)) throw belegtFehler();
+    if (reihe.some((x) => x.ueberholt >= LESEGRENZE.ueberholenMax) || !passt(kosten)
+      || (nachrangig && (laufendNachrangig >= LESEGRENZE.nachrangigMax || reihe.some((x) => !x.nachrangig)))) throw belegtFehler();
   }
   zaehlen(wartendJeSitzung, sitzung, 1);
   zaehlen(wartendJeBetrieb, betrieb, 1);
   const frei = await new Promise((fertig) => {
     /** @type {Eintrag} */
-    const e = { kosten, sitzung, betrieb, ueberholt: 0, fertig, uhr: null };
+    const e = { kosten, sitzung, betrieb, nachrangig, ueberholt: 0, fertig, uhr: null };
     reihe.push(e);
     weiter();
     if (!reihe.includes(e)) return;
@@ -207,12 +232,30 @@ function belegtFehler() {
   return e;
 }
 
+/**
+ * Ein Anteil je Anfrage für Handler außerhalb von daten.mjs: `belegen` vor dem ersten Lesen eines Raums (wirkt einmal
+ * bis zur Freigabe), `frei` am Ende (immer aufrufen).
+ * @param {any} store
+ */
+export function leseAnteil(store) {
+  /** @type {null | (() => void)} */
+  let halten = null;
+  return {
+    /** @param {string} raum  @param {Parameters<typeof lesenBelegen>[1]} [opt] */
+    async belegen(raum, opt) {
+      if (halten) return;
+      halten = await lesenBelegen(lesekosten((await raumGroesse(store, String(raum))) ?? undefined), opt);
+    },
+    frei() { if (halten) halten(); halten = null; },
+  };
+}
+
 /** Stand für Prüfungen (nur Zahlen). */
 export const lesegrenzeStand = () => ({ laufend, belegt, wartend: reihe.length });
 
 /** Nur für Prüfungen: Zustand zurücksetzen. */
 export function lesegrenzeZuruecksetzen() {
   for (const e of reihe.splice(0)) { clearTimeout(e.uhr); e.fertig(null); }
-  belegt = 0; laufend = 0; grundlast = null; grundlastAm = 0;
+  belegt = 0; laufend = 0; laufendNachrangig = 0; grundlast = null; grundlastAm = 0;
   laufendJeSitzung.clear(); wartendJeSitzung.clear(); wartendJeBetrieb.clear(); GROESSE.clear();
 }

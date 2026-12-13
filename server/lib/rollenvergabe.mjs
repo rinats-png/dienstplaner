@@ -85,6 +85,24 @@ export function darfVergeben(vergeber, ziel, bisher) {
   return { ok: true, grund: null };
 }
 
+const tag = (w) => (w === undefined || w === null || w === "" ? null : w);
+const statusWert = (w) => tag(w) ?? "aktiv";
+
+/* Lesbare Rollennamen für die Austritts-Absage (wie ROLLENBEZEICHNUNG der Oberfläche). */
+const AUSTRITT_NAME = { leitung: "Organisationsleitung", planer: "Planung", subplaner: "Schichtverantwortung", mitarbeiter: "Beschäftigte", betriebsrat: "Betriebsrat" };
+
+/* Grund der Absage für Austritt, Status und Anonymisierung einer bestehenden Person, sonst null. */
+function rangGrund(vorher, neu, vergeber, nurVonOben) {
+  const leitungVonUnten = vorher.rolle === "leitung" && !((RANG[vergeber] || 0) >= RANG.leitung);
+  if (!leitungVonUnten && !nurVonOben) return null;
+  const austrittOderAnonym = tag(neu.austritt) !== tag(vorher.austritt) || !!neu.anonym !== !!vorher.anonym;
+  if (nurVonOben && austrittOderAnonym)
+    return `Austritt und Anonymisierung von ${rolleText(AUSTRITT_NAME[vorher.rolle] || vorher.rolle)} ändert nur, wer über dieser Rolle steht.`;
+  if (leitungVonUnten && (austrittOderAnonym || statusWert(neu.status) !== statusWert(vorher.status)))
+    return `Austritt und Status von ${rolleText(AUSTRITT_NAME[vorher.rolle] || vorher.rolle)} ändert nur eine Leitung oder eine höhere Rolle.`;
+  return null;
+}
+
 /**
  * Prüft alle Rollenänderungen zwischen zwei Personenlisten.
  *
@@ -93,8 +111,10 @@ export function darfVergeben(vergeber, ziel, bisher) {
  * einer neuen Person mit einer Rolle, die der Anlegende nicht vergeben
  * dürfte.
  *
- * `opt.rangStatus` (W10 M-15, nur mit CENTRIC_LOHN_ZWEITE_FREIGABE; der Aufrufer liest den Schalter, diese Datei
- * läuft auch im Browser): Austritt und Anonymisierung zählen dann wie eine Rollenänderung.
+ * Austritt, Status und Anonymisierung einer Leitung ändert immer nur, wer mindestens ihren Rang hat.
+ *
+ * `opt.rangStatus` (W10 M-15, nur mit den Lohnschaltern; der Aufrufer liest den Schalter, diese Datei läuft auch im
+ * Browser): Austritt und Anonymisierung zählen dann für jede Rolle wie eine Rollenänderung (nur wer darüber steht).
  *
  * @param {any} alt
  * @param {any} neu
@@ -105,17 +125,18 @@ export function darfVergeben(vergeber, ziel, bisher) {
 export function pruefeRollenwechsel(alt, neu, vergeber, opt = {}) {
   const alteRollen = new Map((Array.isArray(alt) ? alt : [])
     .filter(Boolean).map((p) => [p.id, p.rolle]));
-  const altePersonen = opt.rangStatus === true ? new Map((Array.isArray(alt) ? alt : []).filter(Boolean).map((p) => [p.id, p])) : null;
+  const altePersonen = new Map((Array.isArray(alt) ? alt : []).filter(Boolean).map((p) => [p.id, p]));
   const erlaubtFuerStatus = vergebbareRollen(vergeber);
 
   for (const p of (Array.isArray(neu) ? neu : []).filter(Boolean)) {
     const bisher = alteRollen.get(p.id);
-    /* W10 M-15: Austritt und Anonymisierung einer Person mit gleichem oder höherem Rang (auch der eigenen) ändert nur,
-       wer über ihr steht — sonst ließe sich etwa die Zählung der Freigabeberechtigten (zweite Freigabe) herbeiführen. */
-    const vorher = altePersonen ? altePersonen.get(p.id) : null;
-    if (vorher && !erlaubtFuerStatus.includes(vorher.rolle)
-      && ((p.austritt ?? null) !== (vorher.austritt ?? null) || !!p.anonym !== !!vorher.anonym))
-      return { ok: false, grund: `Austritt und Anonymisierung von „${vorher.rolle}" ändert nur, wer über dieser Rolle steht.`, person: p.id };
+    /* Mit den Lohnschaltern (W10 M-15): Austritt und Anonymisierung einer Person mit gleichem oder höherem Rang (auch der
+       eigenen) ändert nur, wer über ihr steht. Immer: an einer Leitung ändert niemand mit niedrigerem Rang etwas daran. */
+    const vorher = altePersonen.get(p.id);
+    if (vorher) {
+      const grund = rangGrund(vorher, p, vergeber, opt.rangStatus === true && !erlaubtFuerStatus.includes(vorher.rolle));
+      if (grund) return { ok: false, grund, person: p.id };
+    }
     /* Unverändert? Dann gibt es nichts zu prüfen — sonst könnte niemand
        mehr eine Person speichern, deren Rolle über der eigenen liegt. */
     if (bisher === p.rolle) continue;

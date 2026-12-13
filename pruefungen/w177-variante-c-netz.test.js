@@ -3,9 +3,9 @@
    Grundlage: docs/acc45/VARIANTE-C-ENTWURF.md §5 „Prüfnetz“; Rahmen W147 (pruefungen/w147-variante-c-rahmen.test.js).
    Läufer und Vergleiche: pruefungen/hilfen/w177-orakel.mjs. Kein Produktcode, kein Schalter.
 
-   An diesem Netz wird die spätere Umsetzung (AP 2–7) gemessen. Heute ist NEU der Teilweg Stufe 1
-   (CENTRIC_TEILSPEICHERUNG=true); AP 7 ergänzt in NEU den Schalter CENTRIC_TEILPUT_INKREMENTELL. Sonst ändert sich hier
-   nur, was als künftige Erwartung (KUENFTIG_1B, it.todo) markiert ist — mit begründetem Nachtrag.
+   An diesem Netz wird die Umsetzung gemessen. NEU ist seit C6 Variante C (CENTRIC_TEILSPEICHERUNG und
+   CENTRIC_TEILPUT_INKREMENTELL). Sonst ändert sich hier nur, was als künftige Erwartung (it.todo) markiert ist — mit
+   begründetem Nachtrag.
 
    1. Orakel: Referenz ist der heutige VOLLWEG. Je Änderungsart (Plan, Abweichung, Stempel, Ist, Abschluss, Löschlauf)
       und je Rolle (Leitung, Planung, Beschäftigte, Leitung des zweiten Betriebs, Betriebsrat) laufen dieselben Schritte
@@ -13,8 +13,7 @@
       Wo der Teilweg schon HEUTE anders antwortet als der Vollweg, steht das als benannte Abweichung in
       HEUTE_ANDERS (Grund, genaue Schritte) und nirgends sonst; jede weitere Abweichung ist rot.
    2. Fälle zu 1b: Altfehler in unveränderten historischen Monaten. Was die gewöhnliche Änderung heute schon nicht
-      blockiert, bleibt so (grün). Was heute blockiert, steht in KUENFTIG_1B (künftig erwartet: 200; it.todo) und ist
-      mit dem heutigen Ausgang gepinnt, damit AP 5 die Liste bewusst umstellt. Sicherheits-, Integritäts-, Rechte- und
+      blockiert, bleibt so (grün); der Hinweislauf dazu steht in varc-c4-hinweis.test.js. Sicherheits-, Integritäts-, Rechte- und
       Mandantenprüfungen blockieren IMMER, auch neben allen Altfehlern, auf beiden Wegen (grün, muss grün bleiben).
    3. Fälle zu 2b: Grenzmonat der Lösch- und Standortfristen (Tag davor, Tag selbst, Tag danach) und ältere, längst
       fällige Löschungen: Der Löschlauf räumt sie weiter vollständig ab, kein Speichern bringt sie zurück.
@@ -55,10 +54,17 @@ vi.mock("node:crypto", async (orig) => {
   return { ...o, randomBytes, randomUUID, default: { ...o, randomBytes, randomUUID } };
 });
 
+/* Zähler am C-Weg: Das Netz soll nicht leer gegen Stufe 1 laufen (C6). */
+const cWeg = vi.hoisted(() => ({ geschrieben: 0 }));
+vi.mock("../server/lib/teilweg-auswahl.mjs", async (orig) => {
+  const o = await orig();
+  return { ...o, teilwegTeile: async (...a) => { const t = await o.teilwegTeile(...a); if (t) cWeg.geschrieben += 1; return t; } };
+});
+
 vi.setConfig({ testTimeout: 600_000, hookTimeout: 120_000 });
 
-/** Läufer. NEU ist der Platz für Variante C; AP 7 ergänzt hier CENTRIC_TEILPUT_INKREMENTELL. */
-const NEU = Object.freeze({ name: "NEU (bis AP 7 gleich Stufe 1)", umgebung: { CENTRIC_TEILSPEICHERUNG: "true" } });
+/** Läufer. NEU ist Variante C (C6): Teilweg mit CENTRIC_TEILPUT_INKREMENTELL; Referenz bleibt der Vollweg. */
+const NEU = Object.freeze({ name: "NEU (Variante C)", umgebung: { CENTRIC_TEILSPEICHERUNG: "true", CENTRIC_TEILPUT_INKREMENTELL: "true" } });
 /** Heute (Rückweg-Bezug): Teilweg Stufe 1, der künftige Schalter nicht gesetzt. */
 const HEUTE = Object.freeze({ name: "heute", umgebung: { CENTRIC_TEILSPEICHERUNG: "true", CENTRIC_TEILPUT_INKREMENTELL: undefined } });
 
@@ -288,18 +294,9 @@ const GEWOEHNLICH = async (weg, api) => {
   await api.aendern(weg, "LT", [], { dienstarten: (w) => w.map((d) => (d.id === "F" ? { ...d, ende: "14:15" } : d)) }, " plan");
 };
 
-/**
- * Künftig erwartet (F22, 1b), heute nicht vorhanden. AP 5 setzt sie um und macht aus dem Eintrag einen Test.
- * Stand W177: Die NICHT-Blockade selbst ist heute schon erfüllt (Gestalt- und Fachprüfungen vergleichen mit dem
- * gespeicherten Stand, unveränderte Einträge zählen nicht) und unten als grüner Test gepinnt.
- */
-const KUENFTIG_1B = Object.freeze([
-  "Ein kontrollierter Prüflauf findet Altfehler in unveränderten historischen Monaten und meldet sie der berechtigten Leitung des eigenen Betriebs (nicht anderen Rollen, nicht anderen Betrieben)",
-  "Der Prüflauf ändert nichts an Plan, Ist oder Stempeln (Ablage vor und nach dem Lauf byte-gleich)",
-  "Der Prüflauf blockiert keine gleichzeitige gewöhnliche Änderung (Parallelität wie Abschnitt 4)",
-  "Unter Variante C liest eine gewöhnliche Änderung die Scherben der Altfehler-Monate nicht (Scherbenzähler wie W147) und blockiert trotzdem nicht",
-]);
-
+/* F22 1b: Die NICHT-Blockade ist heute schon erfüllt (Gestalt- und Fachprüfungen vergleichen mit dem gespeicherten Stand,
+   unveränderte Einträge zählen nicht) und unten als grüner Test gepinnt. Der kontrollierte Prüflauf, der Altfehler der
+   Leitung meldet (früher KUENFTIG_1B, it.todo), ist mit C4 gebaut und in varc-c4-hinweis.test.js geprüft. */
 describe("W177 zu 1b: Altfehler blockieren gewöhnliche Änderungen nicht (heute erfüllt, muss so bleiben)", () => {
   it.each([...Object.keys(ALTFEHLER).map((f) => [f, [f]]), ["alle zusammen", Object.keys(ALTFEHLER)]])("%s: Vollweg und NEU nehmen an, gleiche Ablage, Altfehler unverändert", async (_n, liste) => {
     const bestand = ausgangsbestand({ altfehler: liste });
@@ -315,7 +312,6 @@ describe("W177 zu 1b: Altfehler blockieren gewöhnliche Änderungen nicht (heute
         for (const k of Object.keys(vorher[f] || {})) if (/2025-0[2-5]/.test(k)) expect(nachher[f][k], `${f}.${k}`).toEqual(vorher[f][k]);
     }
   });
-  for (const fall of KUENFTIG_1B) it.todo(`künftig (F22 1b, AP 5): ${fall}`);
 });
 
 /** Schutzprüfungen, die IMMER blockieren — mit allen Altfehlern im Bestand, auf beiden Wegen. Erwartet je Weg. */
@@ -590,6 +586,10 @@ describe("W177 Rückweg: Schalter nicht genau „true“ ⇒ byte-gleich zum heu
 
 
 describe("W177 Netz prüft sich selbst", () => {
+  it("NEU schreibt wirklich über Variante C", async () => {
+    await orakel(ARTEN.find((a) => a.art === "abweichung"));
+    expect(cWeg.geschrieben).toBeGreaterThan(0);
+  });
   it("Orakel erkennt einen anderen Ausgang und eine andere Ablage", async () => {
     const { voll, teil } = await orakel(ARTEN[1]);
     const x = schreibend(teil)[0];

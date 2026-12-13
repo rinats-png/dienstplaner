@@ -40,6 +40,7 @@ import { ohneVerwerfen1212 } from "./verwerfen-1212-nachtrag.mjs";   // Rückfra
 import { ohneStoerungAntrag } from "./stoerung-antrag-nachtrag.mjs";   // 12.12.: mobil.jsx „Frei beantragen“ bleibt bis zur Bestätigung offen, 4 Stellen, Kommentar dort
 import { ohneUrlaubsfristen } from "./urlaubsuebertrag-ui-nachtrag.mjs";   // 13.12.: eigener Resturlaub unter „Anliegen“, Kommentar dort
 import { ohneBeschaeftigung1213 } from "./beschaeftigung-1213-nachtrag.mjs";   // 13.12.: Hinweis am Feld „Bis“, Kommentar dort
+import { ohneEinsatzNachweis } from "./einsatznachweis-1213-nachtrag.mjs";   // 13.12.: Karte der Einsatznachweise, Kommentar dort
 import { ohneAblauf1213 } from "./ablauf-1213-nachtrag.mjs";   // 13.12.: Tauschmeldung bei gleichem Dienst, Text der eigenen Meldung
 import { ohneHoechst1212 } from "./hoechst-1212-nachtrag.mjs";   // 12.12.: Höchstzahl mit Begründung, vergangene Tauschgesuche
 import { ohneTausch1212 } from "./tausch-1212-nachtrag.mjs";   // 12.12.: Tauschbörse am Telefon, Zähler offene Schichten, „ohne Uhrzeit“
@@ -396,6 +397,7 @@ function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
   let heutig = ohneAbschnitt2(MOBIL, ohneStoerungAntrag(MOBIL, ohneZeittext(MOBIL, ohneVerwerfen1212(MOBIL, ohneAbweichend(MOBIL, ohneTausch1212(MOBIL, ohneHoechst1212(MOBIL, ohneEinzahlZeit(MOBIL, ohneAblauf1213(MOBIL, ohneKleinkram1213(MOBIL, ohneBeschaeftigung1213(ohneUrlaubsfristen(lies(MOBIL)))))))))))));   // jüngste Änderung: vor allen älteren Nachträgen
+  heutig = ohneEinsatzNachweis(heutig);
   for (const [neu, alt] of NACHTRAG_BESCHAEFTIGTE) {
     if (heutig.split(neu).length !== 2) throw new Error("Nachtrag Beschäftigte nicht genau einmal: " + neu.slice(0, 60));
     heutig = heutig.replace(neu, () => alt);

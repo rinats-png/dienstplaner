@@ -13,7 +13,7 @@
 import { useState, useEffect } from "react";
 import { C } from "../farben.js";
 import { fKurz } from "../lib/datum.js";
-import { darf } from "../lib/berechtigung.js";
+import { darf, krankRolle } from "../lib/berechtigung.js";
 import { Card, Btn, Pill } from "../ui/bausteine.jsx";
 import { abs2Teile } from "../../server/lib/ruhezeit-ausnahme.mjs";
 import { Bestaetigungsfrage } from "../ansichten/bestaetigungsfrage.jsx";
@@ -85,7 +85,7 @@ export function EntwurfAnsicht({ sitz, ym, kontext }) {
           </div>
         </div>)}
       {lage && (
-        <Bestaetigungsfrage lage={lage} m={m} rolle={sitz.rolle} onSchliessen={() => setLage(null)}
+        <Bestaetigungsfrage lage={lage} m={m} rolle={krankRolle(sitz)} onSchliessen={() => setLage(null)}
           onBestaetigen={(gelesen, sammel, begruendung) => freigeben(bestaetigungenFuer(m, lage, gelesen, sammel, kontext.wer(), begruendung))} />)}
     </Card>);
 }

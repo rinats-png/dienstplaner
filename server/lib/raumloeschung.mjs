@@ -246,6 +246,7 @@ export async function raumLoeschen(store, sitzungen, raum, opt = undefined) {
   await praefixWeg(`mailbest:${raum}:`);         // E-9: Bestätigungen der Personenadressen (lib/mailbestaetigung.mjs)
   await praefixWeg(`mailbestcode:${raum}:`);     // E-9: offene Bestätigungscodes (nur Hash)
   await praefixWeg(`importerledigt:${raum}:`);   // IMP-3: Wiederholschutz-Vermerke des Imports (lib/import/uebernahme.mjs)
+  await praefixWeg(`einsatznachweis:${raum}:`); // N08C: Nachweise verlängerter Einsätze (lib/einsatz-nachweis.mjs)
   await praefixWeg(`teilanfrage:${raum}:`);      // WP-48.3: Wiederholschutz der Teilspeicherung (lib/teilweg.mjs)
   await praefixWeg(`veroeffentlicht:${raum}:`);  // P18-4: Abbilder veröffentlichter Planversionen (lib/plan-veroeffentlichen.mjs)
 

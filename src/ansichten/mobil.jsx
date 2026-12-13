@@ -16,6 +16,7 @@ import { DOW, MON, heute, fLang, fKurz, fDatum } from "../lib/datum.js";
 import { n1, zweiterZeiten, ohneUhrzeit, zeitText } from "../lib/format.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { feiertag } from "../../server/lib/feiertage.mjs";
+import { EinsatzNachweisKarte } from "../komponenten/einsatz-auswertung.jsx";
 import { SelbstauskunftStatus, blattAbsenden, abweichendVorgabe, zweiterWert, ZweitesPaar } from "./selbstauskunft.jsx";
 import { AufgabeSymbol, GEO_HINWEIS, pauseVorgabe, PauseFeld, pauseZumStempel } from "./stempeluhr.jsx";
 import { KorrekturKarte } from "./korrekturen.jsx";
@@ -344,6 +345,7 @@ export function MPlan({ sitz, akt, oeffnen, startTag, startGenutzt }) {
 
       {/* WP-15: eigene Zeiten-Anträge (Selbstauskunft) — auch in der Smartphone-Ansicht. */}
       <SelbstauskunftStatus m={m} ich={ich} onErgebnis={akt.uebernehmeSelbstauskunft} melde={akt.melde} />
+      {ich && <EinsatzNachweisKarte sitz={sitz} m={m} personId={ich.id} />}
 
       {/* BP-B1: eigener Bereich, nur bei wirkendem Modul */}
       <EigenerBereich m={m} ich={ich} />

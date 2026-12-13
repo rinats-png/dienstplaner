@@ -2,15 +2,16 @@
    VARIANTE C, Schritt C1: Auswahl der Monatsscherben für den Teil-PUT
 
    Plan: docs/acc45/VARIANTE-C-PLAN.md, Abschnitt 2 (Auswahlregel) und 1.3.
-   Nur reine Funktionen, ohne Aufrufer im Schreibweg: Verdrahtet wird erst
-   zusammen mit den Prüfungen auf der Auswahl (C2) hinter
-   dem Schalter der Stufe 2 (VARIANTE-C-PLAN.md, Vorgabe aus, registriert in C6). Bis dahin
-   ändert diese Datei nichts am Verhalten des Servers.
+   Reine Funktionen (dazu nur der Zähler der Rückfälle). Aufgerufen vom
+   Teilweg in daten.mjs, nur mit CENTRIC_TEILPUT_INKREMENTELL (Vorgabe aus,
+   schalter.mjs). Schalter aus: ohne Aufrufer.
 
    Auswahl (nur Scherben des eigenen Betriebs, Kennung „betriebId::JJJJ-MM"):
    - Monat jeder geänderten Zelle;
-   - Nachbarmonat, wenn die Zelle höchstens RAND_TAGE Tage vom Monatsrand
-     liegt (Ruhezeit, Wochenhöchstzeit);
+   - jeder Monat im Umfeld von RAND_TAGE Tagen um die Zelle (C2: das weiteste
+     Fenster der Fachprüfung je Einteilung, § 5 Abs. 2 ArbZG in
+     ruhezeit-ausnahme.mjs mit 64 Tagen und dem Vortag der Ruhe; der Plan
+     nannte 7 Tage für Ruhezeit und Woche, das reicht dafür nicht);
    - bei jeder Kernänderung alle Monate von heute − HORIZONT_VOR bis
      heute + HORIZONT_NACH Tage (Strukturhorizont und B-H5 der Fachprüfung;
      nicht über strukturAenderung, die Abwesenheiten nicht erfasst).
@@ -21,20 +22,31 @@
      (immer; eine nicht vorhandene Scherbe liest bestandLesenAuswahlStreng
      ohnehin nicht).
 
+   C2 (Aufruf in daten.mjs hinter CENTRIC_TEILPUT_INKREMENTELL): Gleichwertig
+   nachgewiesen ist bisher nur die Änderung von Zellen. Eine Kernänderung geht
+   auf Stufe 1 (c2Rueckfall, Grund „kern"): die Fachprüfung liest dann über den
+   Horizont hinaus (Löschen einer Dienstart: alle vergangenen Einteilungen;
+   geänderte Schutzangaben und § 34a: Tage hinter dem Horizont; Startsaldo und
+   Kontoregeln: frühere Konto-Monate).
+
    Rückfall auf Stufe 1 (heutiger Weg), fail-closed: ungültiger Rumpf oder
    Tag, leere Auswahl, mehr als AUSWAHL_HOECHSTENS Monate, Betrieb nicht
    eindeutig, laufende Korrektur irgendwo im Raum (raumweit wie
-   bestandSchreiben), Stichtage nicht berechenbar. Die übrigen Rückfälle des
+   bestandSchreiben), Stichtage nicht berechenbar, aktive Anheftung in einem
+   Monat außerhalb der Auswahl (Durchsicht C6). Die übrigen Rückfälle des
    Plans (Speicherweg-Anonymisierung, geänderter Startsaldo, Schrumpfung)
    hängen an der Rechnung der Kette und kommen mit C2/C5.
    ========================================================================== */
 
 import { eigenerMandant } from "./rechte.mjs";
+import { ANGEHEFTET_FELD, anheftungSchluesselOk } from "./engine/anheften.mjs";
 import { hatLaufendeKorrektur } from "./monatsabschluss.mjs";
 import { stichtage } from "./aufbewahrung.mjs";
+import { zerlegenSchritte } from "./scherben.mjs";
+import { inHaeppchen } from "./nachgeben.mjs";
 
 export const AUSWAHL_HOECHSTENS = 8;
-export const RAND_TAGE = 7;
+export const RAND_TAGE = 65;
 export const HORIZONT_VOR = 7;
 export const HORIZONT_NACH = 127;
 
@@ -82,10 +94,8 @@ export function teilwegMonate(rumpf, heute) {
     const m = objekt(z) && typeof z.k === "string" ? SCHLUESSEL.exec(z.k) : null;
     if (!m || !tagGueltig(m[1])) return { rueckfall: "ungueltig" };
     const tag = m[1];
-    monate.add(tag.slice(0, 7));
-    /* Nachbarmonate: ein Tag im Abstand ≤ RAND_TAGE liegt in einem anderen Monat. */
-    monate.add(tagPlus(tag, -RAND_TAGE).slice(0, 7));
-    monate.add(tagPlus(tag, RAND_TAGE).slice(0, 7));
+    /* Umfeld: jeder Monat, in dem ein Tag im Abstand ≤ RAND_TAGE liegt (auch die Monate dazwischen). */
+    for (const mon of monateZwischen(tagPlus(tag, -RAND_TAGE), tagPlus(tag, RAND_TAGE))) monate.add(mon);
   }
   const kern = rumpf.kern === undefined ? {} : rumpf.kern;
   if (!objekt(kern)) return { rueckfall: "ungueltig" };
@@ -94,6 +104,40 @@ export function teilwegMonate(rumpf, heute) {
   if (!monate.size) return { rueckfall: "leer" };
   return { monate: [...monate].sort() };
 }
+
+/**
+ * C2: Rückfall vor dem Lesen, der nicht an der Auswahl hängt. null = Variante C möglich.
+ * @param {any} rumpf
+ * @returns {string | null}
+ */
+export function c2Rueckfall(rumpf) {
+  if (!objekt(rumpf)) return "ungueltig";
+  if (rumpf.kern !== undefined && (!objekt(rumpf.kern) || Object.keys(rumpf.kern).length)) return "kern";
+  return null;
+}
+
+/**
+ * C2: Teile für den Segmentschreiber aus dem Ergebnis der Kette — der ganze Kern und JEDE Scherbe der Auswahl (leer, wenn
+ * sie nach der Kette keine Einträge mehr hat; der Segmentschreiber entfernt sie dann). null, wenn die Kette Monatsdaten
+ * außerhalb der Auswahl trägt (dann gilt Stufe 1; nie wird eine nicht gelesene Scherbe geschrieben oder gelöscht).
+ * @param {any} zuSchreiben @param {string[]} wahl Kennungen „betriebId::JJJJ-MM"
+ */
+export async function teilwegTeile(zuSchreiben, wahl) {
+  const z = await inHaeppchen(zerlegenSchritte(zuSchreiben));
+  const erlaubt = new Set(wahl);
+  if ([...z.scherben.keys()].some((id) => !erlaubt.has(id))) return null;
+  return { kern: z.kern, scherben: wahl.map((id) => z.scherben.get(id) || (() => {
+    const [mandantId, monat] = id.split("::");
+    return { mandantId, monat, felder: {} };
+  })()) };
+}
+
+/* Rückfälle auf Stufe 1 je Grund, seit dem Start des Prozesses (Messplan: Anteil der Rückfälle). Bewusst nicht im
+   Betriebsprotokoll: Mit Rückfall ist jede Nebenspur gleich dem heutigen Weg (I1, I9). */
+const RUECKFAELLE = new Map();
+/** @param {string} grund */
+export function rueckfallZaehlen(grund) { RUECKFAELLE.set(grund, (RUECKFAELLE.get(grund) || 0) + 1); }
+export const rueckfaelle = () => Object.fromEntries(RUECKFAELLE);
 
 /**
  * Grenzmonate nach F22 2b: Monat des Plan- und des Standort-Stichtags des Betriebs; null, wenn nicht berechenbar.
@@ -108,6 +152,15 @@ export function grenzMonate(betrieb, heute) {
   } catch {
     return null;
   }
+}
+
+/** Trägt der Betrieb eine nicht aufgehobene Anheftung (Schlüssel „Person|JJJJ-MM-TT") außerhalb der Monate? */
+function anheftungAusserhalb(betrieb, monate) {
+  const karte = betrieb[ANGEHEFTET_FELD];
+  if (!objekt(karte)) return false;
+  const gelesen = new Set(monate);
+  return Object.entries(karte).some(([k, e]) => anheftungSchluesselOk(k) && objekt(e)
+    && !Object.prototype.hasOwnProperty.call(e, "aufgehobenAm") && !gelesen.has(k.slice(-10, -3)));
 }
 
 /**
@@ -135,6 +188,8 @@ export function teilwegAuswahl(sitzung, rumpf, heute) {
     if (!grenze) return nein("stichtag");
     const monate = [...new Set([...r.monate, ...grenze])].sort();
     if (monate.length > AUSWAHL_HOECHSTENS) return nein("auswahl-gross");
+    /* anheftenZusammen liest je aktiver Anheftung die Einteilung: Fehlt ihr Monat, gälte sie als verwaist und würde aufgehoben. */
+    if (anheftungAusserhalb(m, monate)) return nein("anheftung");
     return monate.map((mon) => `${m.id}::${mon}`);
   };
   waehle.grund = null;

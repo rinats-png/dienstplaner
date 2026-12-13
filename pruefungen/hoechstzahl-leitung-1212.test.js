@@ -100,7 +100,7 @@ describe("Anzeige vor dem Speichern (Bestätigungsfrage)", () => {
 describe("Warndialog", () => {
   const vorgang = { eintraege: [], geprueft: [{ personId: "a", datum: "2027-03-02", dienstId: "f", person: person("a", "mitarbeiter", BETRIEBLICH),
     befunde: [{ regel: R, stufe: "achtung", text: "betriebliche Höchstzahl: bereits 1 von 1 Diensten in der Woche" }] }] };
-  const bild = (rolle) => renderToStaticMarkup(h(Warndialog, { sitz: { rolle, mandant: betrieb(BETRIEBLICH) }, vorgang, onClose: () => {} }));
+  const bild = (rolle) => renderToStaticMarkup(h(Warndialog, { sitz: { rolle: "kunde", person: { id: "l", rolle }, mandant: betrieb(BETRIEBLICH) }, vorgang, onClose: () => {} }));
   it("zeigt die Überschreitung deutlich; die Leitung begründet, andere Rollen können nicht übernehmen", () => {
     expect(bild("leitung")).toContain(BEFUND_KATALOG[R].text);
     expect(bild("leitung")).toContain("Begründung (Pflicht");

@@ -8,7 +8,7 @@ import { azvTag, anspruchVorschlag, verteilungStattFolge } from "../../server/li
 import { anspruchImJahr } from "../../server/lib/urlaubsanspruch.mjs";
 import { einstellungVon as urlaubsfristenEinstellung, urlaubsfristenRechnen, KONTEN_FELD as URLAUBSKONTEN_FELD } from "../../server/lib/urlaubsfristen.mjs";
 import { stempelAbgleich } from "../../server/lib/selbstauskunft.mjs";
-import { addDays, montag, toMin, dim_, pad, AUSGLEICH_WOCHEN, ausgleichszeitraum, DURCHSCHNITT_TAG, EBENEN, fenster, arbeitsEnde, dauer, stundengrenzeHinweis, REGELSTAND, between, kompetenzStand, dauerAm, ruhezeitWirksam } from "../regelwerk.js";
+import { addDays, montag, toMin, dim_, pad, AUSGLEICH_WOCHEN, ausgleichszeitraum, DURCHSCHNITT_TAG, EBENEN, fenster, arbeitsEnde, dauer, stundengrenzeHinweis, REGELSTAND, between, kompetenzStand, dauerAm, ruhezeitWirksam, dow } from "../regelwerk.js";
 import { heute, fKurz, fDatum, MON, fLang, zeitpunktText } from "./datum.js";
 import { MATRIX_STD, ROLLEN, rollenName, anzahlWort } from "./rollen.js";
 import { planFreigabeAktiv } from "../../server/lib/planfreigabe.mjs";
@@ -761,11 +761,16 @@ export function ausgleichVerstoesse(m, bis) {
   return aus.sort((a, b) => b.ueberhang - a.ueberhang);
 }
 
+/** Hat die Einheit eine Folge, nach der ein Urlaubstag zählen kann (dieselben Bedingungen wie einheitDienst)? */
+const einheitDienstMoeglich = (m, eid) => {
+  const e = (m.einheiten || []).find((x) => x.id === eid);
+  return !!e && !e.pool && !!(m.zyklus && m.zyklus.tage && m.zyklus.tage.length) && typeof m.anker === "string";
+};
 /** Gezählte Urlaubstage einer Person im Jahr (Urlaubskonto und Urlaubsfristen); `krank`: gezählte Tage mit zugleich
-    eingetragener Krankheit (§ 9 BUrlG prüft urlaubsfristen.mjs). */
+    eingetragener Krankheit (§ 9 BUrlG prüft urlaubsfristen.mjs); `ungezaehlt`: nicht bewertbare Werktage. */
 function urlaubsverbrauch(m, p, jahr) {
   return memo(m, `urlv|${p.id}|${jahr}`, () => {
-    let genommen = 0, verteilungOffen = 0; const zeilen = [];
+    let genommen = 0, verteilungOffen = 0; const zeilen = [], ungezaehlt = new Set();
     const gezaehlt = new Set();   // Überschneiden sich zwei Urlaube, kostet der Kalendertag nur einen Urlaubstag.
     for (const a of absIdx(m).get(p.id) || []) {
       if (!abwArt(a.art).urlaub) continue;
@@ -789,6 +794,9 @@ function urlaubsverbrauch(m, p, jahr) {
           if (v) zaehlt = v.arbeitstag;
           else { zaehlt = nachFolge(); if (zaehlt && !zu) verteilungOffen++; }   // vorläufig gezählt
         } else zaehlt = nachFolge() && (!v || v.arbeitstag);
+        /* Entscheidung 2026-12-12 Nr. 1 (nie still 0): Ohne jede Folge (Betrieb ohne Schichtfolge, ohne Einheit, Pool) und
+           ohne Verteilung ist der Verbrauch nicht bewertbar — nichts unterstellt, aber die Werktage werden genannt. */
+        if (!zaehlt && !v && !zu && dow(d) < 5 && (!eid || !einheitDienstMoeglich(m, eid))) ungezaehlt.add(d);
         if (zaehlt) { tage++; gezaehlt.add(d); }
       }
       genommen += tage; zeilen.push({ ...a, tage });
@@ -796,7 +804,7 @@ function urlaubsverbrauch(m, p, jahr) {
     const krankListe = (absIdx(m).get(p.id) || []).filter((a) => a.art === "krank");
     const daten = [...gezaehlt].sort();
     const krank = daten.filter((d) => krankListe.some((a) => a.von <= d && a.bis >= d));
-    return { genommen, verteilungOffen, zeilen, daten, krank };
+    return { genommen, verteilungOffen, zeilen, daten, krank, ungezaehlt };
   });
 }
 
@@ -834,7 +842,7 @@ export function urlaubsfristen(m, p, stichtag, bisJahr) {
 
 export function urlaubskonto(m, p, jahr) {
   return memo(m, `url|${p.id}|${jahr}`, () => {
-    const { genommen, verteilungOffen, zeilen } = urlaubsverbrauch(m, p, jahr);
+    const { genommen, verteilungOffen, zeilen, ungezaehlt } = urlaubsverbrauch(m, p, jahr);
     /* WP-27: Ohne Kontoangaben (Betriebsrat) kein Anspruch — nicht NaN. */
     const basis = anspruchImJahr(p, jahr);   // übernommener Jahresanspruch, sonst der hinterlegte
     /* Urlaubsfristen (Betreiberauftrag 13.12.): ab dem ersten Fristenjahr ist der Übertrag abgeleitet (Rest des Vorjahres),
@@ -848,7 +856,7 @@ export function urlaubskonto(m, p, jahr) {
     const vs = anspruchVorschlag(m, p, jahr);
     return { anspruch, genommen, rest: anspruch === null ? null : uj ? uj.rest : anspruch - genommen, zeilen,
       ...(uj ? { uebertrag: uj.uebertrag } : {}),
-      ...(verteilungOffen ? { verteilungOffen } : {}), ...(vs ? { anspruchVorschlag: vs.anspruch, arbeitstageWechsel: vs.wechsel } : {}) };
+      ...(verteilungOffen ? { verteilungOffen } : {}), ...(ungezaehlt.size ? { verteilungUngezaehlt: ungezaehlt.size } : {}), ...(vs ? { anspruchVorschlag: vs.anspruch, arbeitstageWechsel: vs.wechsel } : {}) };
   });
 }
 

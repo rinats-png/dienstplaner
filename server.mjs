@@ -28,6 +28,7 @@
    ========================================================================== */
 
 import { uebergangLauf } from "./server/lib/b3-uebergang.mjs";
+import { altfehlerLauf } from "./server/lib/altfehler-hinweis.mjs";
 import { verfallLauf } from "./server/lib/lohnfreigabe-verfall.mjs";
 import { createServer } from "node:http";
 import { createReadStream } from "node:fs";
@@ -36,6 +37,7 @@ import { Readable } from "node:stream";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { getStore, ablageWurzel } from "./server/lib/ablage.mjs";
+import { sitzungBekannt } from "./server/lib/sitzungen.mjs";
 import { ablageBelegen, VERLUST_WARTEN_MS } from "./server/lib/prozesssperre.mjs";
 import { betreiberSitzungenOhneFaktorBeenden } from "./server/lib/betreiber-zweifaktor.mjs";
 import { schreibstopp, alleFrei } from "./server/lib/raumsperre.mjs";
@@ -127,6 +129,7 @@ const INHALT = {
 
 /**
  * @typedef {{ name: string, muster: string, exakt: string|null, praefix: string|null, rumpfMax: number,
+ *             ohneSitzungMax: number,
  *             aktiv: (() => boolean)|null,
  *             handler: (req: Request, context: object) => Promise<Response>|Response }} Route
  */
@@ -154,6 +157,8 @@ async function funktionenLaden() {
         /* Abschaltbarer Weg (z. B. Import, CENTRIC_IMPORT_AKTIV): `config.aktiv()` wird je Anfrage gefragt;
            falsch → 404, bevor ein Rumpf gelesen oder die Funktion aufgerufen wird. */
         aktiv: typeof modul.config.aktiv === "function" ? modul.config.aktiv : null,
+        /* Ohne bekannte Sitzung wird je Anfrage höchstens so viel eingelesen; `config.ohneSitzungMax` ändert den Wert. */
+        ohneSitzungMax: Number.isInteger(modul.config.ohneSitzungMax) ? modul.config.ohneSitzungMax : 64 * 1024,
         rumpfMax: (() => {   // IMP-3: Grenze je Weg, sonst der Wert der Funktion, sonst RUMPF_MAX
           const je = modul.config.rumpfMaxJeWeg && modul.config.rumpfMaxJeWeg[muster];
           const g = Number.isInteger(je) && je > 0 ? je : modul.config.rumpfMax;
@@ -589,8 +594,21 @@ const server = createServer(async (req, res) => {
       if (req.method !== "GET" && req.method !== "HEAD") {
         const laenge = Number(req.headers["content-length"] || 0);
         if (laenge > route.rumpfMax) { zuGross(res); return; }
-        rumpf = await rumpfEinlesen(req, route.rumpfMax);
-        if (rumpf === null) { zuGross(res); return; }
+        /* Größer (oder ohne Längenangabe) nur mit bekannter Sitzung; sonst dieselbe Absage wie ohne Anmeldung, ohne den
+           Rumpf zu behalten. */
+        let grenze = route.rumpfMax;
+        if (route.ohneSitzungMax && !(laenge > 0 && laenge <= route.ohneSitzungMax)
+          && !await sitzungBekannt(req.headers))
+          grenze = Math.min(grenze, route.ohneSitzungMax);
+        /* Ohne Längenangabe (nie die Oberfläche) lässt sich nur sagen: zu groß. */
+        const abweisen = () => {
+          if (grenze === route.rumpfMax || !laenge) { zuGross(res); return; }
+          req.resume();
+          json(res, 401, { fehler: "Nicht angemeldet." });
+        };
+        if (laenge > grenze) { abweisen(); return; }
+        rumpf = await rumpfEinlesen(req, grenze);
+        if (rumpf === null) { abweisen(); return; }
       }
       const anfrage = webRequest(req, url, rumpf);
       if (!anfrage) { json(res, 400, { fehler: "Ungültiger Host." }); return; }
@@ -748,6 +766,14 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
       if (u.gemeldet || u.fehler) console.log(`B-3 Übergang: ${u.gemeldet} Hinweise, ${u.fehler} Fehler`);
     } catch (e) {
       console.error("B-3 Übergang fehlgeschlagen:", e && e.message ? e.message : e);
+    }
+    /* Variante C, C4 (F22 1b): Altfehler in früheren Monaten an die Leitung des Betriebs melden (lib/altfehler-hinweis.mjs).
+       Ändert und sperrt nichts. Ohne CENTRIC_TEILPUT_INKREMENTELL liest und schreibt der Lauf nichts. */
+    try {
+      const a = await altfehlerLauf(getStore({ name: "centric", consistency: "strong" }));
+      if (a.gemeldet || a.fehler) console.log(`Hinweislauf Altfehler: ${a.gemeldet} Betriebe gemeldet, ${a.fehler} Fehler`);
+    } catch (e) {
+      console.error("Hinweislauf Altfehler fehlgeschlagen:", e && e.message ? e.message : e);
     }
     /* W62: wartende Vergaben des Lohnfreigaberechts verfallen nach 30 Tagen ohne Betreiberfreigabe; Hinweis an Leitung und
        Person nur in der App (lib/lohnfreigabe-verfall.mjs). Ohne CENTRIC_LOHN_FREIGABE_PERSON schreibt der Lauf nichts. */

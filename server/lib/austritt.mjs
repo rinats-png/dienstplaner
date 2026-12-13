@@ -57,6 +57,40 @@ export function austrittFehler(altB, neuB) {
   return null;
 }
 
+export const LETZTE_LEITUNG = "LETZTE_LEITUNG";
+
+/** Ein NEU eingetragener Austritt darf nicht die letzte Organisationsleitung ohne Austritt treffen (dieselbe Regel wie in
+    der Oberfläche, plan.js setzeAustritt): { code, grund } oder null. Ein schon eingetragener Austritt bleibt änderbar. */
+export function letzteLeitungFehler(altB, neuB) {
+  for (const x of austrittAenderungen(altB, neuB)) {
+    if (x.von !== null || x.nach === null) continue;
+    const finde = (b) => personen(betriebe(b).find((m) => m.id === x.mandantId));
+    const vorher = finde(altB).find((p) => p.id === x.id);
+    if (!vorher || vorher.rolle !== "leitung") continue;
+    const nachfolge = finde(neuB).some((p) => p.id !== x.id && p.rolle === "leitung"
+      && (p.status === undefined || p.status === "aktiv") && !p.anonym && leer(p.austritt));
+    if (!nachfolge) return { code: LETZTE_LEITUNG,
+      grund: "Für die letzte Organisationsleitung kann kein Austritt eingetragen werden. Erst eine Nachfolge bestimmen." };
+  }
+  return letzteAktiveLeitungFehler(altB, neuB);
+}
+
+/* Ebenso Status und Anonymisierung: Die letzte aktive Leitung lässt sich nicht stilllegen. Nur, wenn es vorher eine gab. */
+const aktiveLeitung = (p) => p.rolle === "leitung" && (p.status === undefined || p.status === null || p.status === "aktiv")
+  && !p.anonym && leer(p.austritt);
+function letzteAktiveLeitungFehler(altB, neuB) {
+  const alt = new Map(betriebe(altB).map((m) => [m.id, m]));
+  for (const m of betriebe(neuB)) {
+    const vorher = personen(alt.get(m.id)).filter(aktiveLeitung);
+    if (!vorher.length || personen(m).some(aktiveLeitung)) continue;
+    const jetzt = new Map(personen(m).map((p) => [String(p.id), p]));
+    if (vorher.some((v) => { const p = jetzt.get(String(v.id)); return p && leer(p.austritt); }))
+      return { code: LETZTE_LEITUNG,
+        grund: "Die letzte aktive Organisationsleitung lässt sich nicht stilllegen. Erst eine Nachfolge bestimmen." };
+  }
+  return null;
+}
+
 /* Nur Datumsanteil: Ein Altwert aus der freien Eingabe kann beliebigen Text tragen — der kommt nicht ins Protokoll. */
 const wertText = (w) => (w === null ? "keiner" : /^\d{4}-\d{2}-\d{2}/.test(String(w)) ? String(w).slice(0, 10) : "ungültig");
 

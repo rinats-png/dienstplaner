@@ -9,6 +9,7 @@ import { WARNSTUFEN, stufeRang, hoechsteStufe, ABWEICHUNG_GRUENDE, befundText,
   HOECHSTZAHL_BETRIEB, BEGRUENDUNG_MIN, darfHoechstzahlUeberschreiten } from "../warnstufen.js";
 import { ueberHoechstzahl } from "../lib/selbstplanung.js";
 import { Sheet } from "../ui/leisten.jsx";
+import { krankRolle } from "../lib/berechtigung.js";
 import { ersatzVorschlaege } from "../lib/fachlogik.js";
 import { folgenPruefen } from "../lib/planhilfen.js";
 
@@ -54,9 +55,9 @@ export function Warndialog({ sitz, vorgang, onClose }) {
   const recht = stufe === "recht";
   /* Rechte bleiben (E-19, Grenzen): Eine Abwesenheit hebt nur auf, wer
      Abwesenheiten pflegen darf — die Schichtverantwortung nicht. */
-  const abwesenheitGesperrt = abwesend && sitz.rolle === "subplaner";
+  const abwesenheitGesperrt = abwesend && krankRolle(sitz) === "subplaner";
   const betriebUeber = alleBefunde.some((b) => b.regel === HOECHSTZAHL_BETRIEB);
-  const betriebGesperrt = betriebUeber && !darfHoechstzahlUeberschreiten(sitz.rolle);
+  const betriebGesperrt = betriebUeber && !darfHoechstzahlUeberschreiten(krankRolle(sitz));
   const begruendet = !betriebUeber || begruendung.trim().length >= BEGRUENDUNG_MIN;
   const gesperrt = technisch.length > 0 || geschuetzt.length > 0 || abwesenheitGesperrt || betriebGesperrt;   // lässt sich nicht bestätigen
   const kann = (gewaehlt.length > 0 || allesBelegt) && !technisch.length && !geschuetzt.length && !abwesenheitGesperrt && (!recht || gelesen)
