@@ -6,7 +6,6 @@ import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rech
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
-import { kiNotschalterGreift } from "../lib/schalter.mjs";
 import { laufenderTag } from "../lib/planfreigabe.mjs";
 import { nachrichtenEntwurf, NACHRICHTEN_VORLAGEN, FREITEXT_VORLAGE, NACHRICHTEN_SPRACHEN, F5_STICHWORTE } from "../lib/intelligence/funktionen/nachrichten-werkstatt.mjs";
 import { herkunftKennzeichnung, herkunftAusAntwort } from "../lib/intelligence/herkunft.mjs";
@@ -84,7 +83,7 @@ export async function nachrichtenwerkstattBehandeln(req, an = NACHRICHTENWERKSTA
 
     /* Zweite Ebene: der Betrieb. Nicht freigegeben, pausiert oder unlesbar: für die Oberfläche „nicht vorhanden“. */
     const mandant = eigenerMandant(bestand, s);
-    const betriebOk = !!mandant && kiBetriebsEntscheidung(mandant.einstellungen, "F5") === "OK" && !kiNotschalterGreift(s.bestand, mandant.id);
+    const betriebOk = !!mandant && kiBetriebsEntscheidung(mandant.einstellungen, "F5") === "OK";
     if (istStatus) {
       return antwort(betriebOk ? { verfuegbar: true, vorlagen: katalog(), sprachen: [...NACHRICHTEN_SPRACHEN], stichworte: { ...F5_STICHWORTE } } : { verfuegbar: false });
     }

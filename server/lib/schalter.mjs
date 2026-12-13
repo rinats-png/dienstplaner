@@ -30,7 +30,6 @@
    -------------------------------------------------------------------------- */
 export const NICHT_BOOLESCHE_SCHALTER = Object.freeze({
   CENTRIC_HILFE_ASSISTENT: "aus | suche | an (Vorgabe aus)",
-  CENTRIC_KI_NOTSCHALTER: "genau false, unbelegt oder leer = frei; Liste <raum>/<betrieb>, getrennt durch Komma oder Leerraum = diese Betriebe aus; jede andere Angabe = alle Betriebe aus (Vorgabe frei)",
   CENTRIC_KONTOWIEDERHERSTELLUNG: "genau 1 (sonst aus)",
   CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE: "Liste <raum>/<betrieb>=JJJJ-MM-01, getrennt durch Komma oder Leerraum; leer, unbelegt oder ungültig = kein Betrieb",
   CENTRIC_KALENDER_UMSTELLUNG_BETRIEBE: "Liste <raum>/<betrieb>=JJJJ-MM-TT (frühestens 2027-02-01), getrennt durch Komma oder Leerraum; leer, unbelegt oder ungültig = kein Stichtag",
@@ -668,16 +667,3 @@ export const vertretungAggregiertAn = () => process.env.CENTRIC_VERTRETUNG_AGGRE
 export const vertretungArtAn = () => process.env.CENTRIC_VERTRETUNG_ART === "true";
 
 export const brZustaendigkeitVorbereitungAn = () => process.env.CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG === "true";
-
-/* WP-I16: Betreiber-Notschalter der Intelligence-Funktionen (F3, F5, F6, F15; server/funktionen), alle oder einzelne Betriebe.
-   Er sperrt nur, er schaltet nie etwas ein: die Konstanten der Wege und die Steuerung des Betriebs (Pause, Hauptschalter, Funktion)
-   gelten unverändert daneben. Unbelegt, leer oder genau `false` = frei. Sonst Liste <raum>/<betrieb>; sobald EIN Eintrag nicht
-   diese Form hat (auch `true`, `alle`, ein Tippfehler), sind alle Betriebe aus: ein Notschalter soll an keiner Schreibweise
-   scheitern. Gelesen bei jeder Anfrage. Die normale Dienstplanung und der Planer (eigener Notschalter PLANER_AN) bleiben unberührt. */
-export function kiNotschalterGreift(raum, betrieb) {
-  const roh = String(process.env.CENTRIC_KI_NOTSCHALTER ?? "").trim();
-  if (roh === "" || roh === "false") return false;
-  const liste = roh.split(/[\s,]+/).filter(Boolean);
-  if (!liste.length || !liste.every((e) => /^[^/=]+\/[^/=]+$/.test(e))) return true;
-  return liste.includes(`${raum}/${betrieb}`);
-}

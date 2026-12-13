@@ -420,11 +420,6 @@
     "CENTRIC_PFEFFER": {
       "klasse": "konfiguration"
     },
-    "CENTRIC_KI_NOTSCHALTER": {
-      "klasse": "sicher-aktiv",
-      "werteform": "genau false, unbelegt oder leer = frei; Liste <raum>/<betrieb>, getrennt durch Komma oder Leerraum = diese Betriebe aus; jede andere Angabe = alle Betriebe aus (Vorgabe frei)",
-      "quelle": "server/lib/schalter.mjs (WP-I16: Betreiber-Notschalter, sperrt nur)"
-    },
     "CENTRIC_PUSH_ANMELDUNG_SPERRE": {
       "klasse": "standard-an",
       "werteform": "unbelegt, leer oder false = erlaubt; jede andere Angabe sperrt neue Push-Anmeldungen (Vorgabe erlaubt)",
