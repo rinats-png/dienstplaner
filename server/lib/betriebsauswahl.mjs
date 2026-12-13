@@ -118,18 +118,21 @@ const anzeigbar = (m) => m && m.status === "aktiv" && !!m.person;
  * @param {string} accountId
  * @returns {Promise<{ok: true, mitgliedschaften: {raum: string, name: string}[]}>}
  */
-export async function mitgliedschaftenFuerAuswahl(store, accountId) {
+export async function mitgliedschaftenFuerAuswahl(store, accountId, { vorLesen = null } = {}) {
   const alle = await mitgliedschaftenDesAccounts(store, accountId, { nurAktive: true });
   const aus = [];
   for (const m of alle) {
     if (!anzeigbar(m)) continue;
     let name = m.raum;
+    /* `vorLesen` (Lesegrenze) belegt vor dem Lesen und gibt die Freigabe zurück; seine Absage wird nicht verschluckt. */
+    const frei = vorLesen ? await vorLesen(m.raum) : null;
     try {
       const gelesen = await bestandLesen(store, m.raum);
       const stelle = gelesen && gelesen.bestand ? stelleDerKennung(gelesen.bestand, m.mandantId) : null;
       const mandant = stelle !== null ? gelesen.bestand.mandanten[stelle] : null;
       if (mandant && mandant.name) name = String(mandant.name);
     } catch { /* Name unbekannt (auch bei vorübergehendem Lesefehler), Raum bleibt anwählbar */ }
+    finally { if (frei) frei(); }
     aus.push({ raum: m.raum, name });
   }
   return { ok: true, mitgliedschaften: aus };
@@ -168,13 +171,14 @@ function kennungZulaessig(felder, m, rolle, mandant) {
  * @param {object} store  Ablage „centric"
  * @param {{accountId?: string, raum?: unknown,
  *   kontoSitzung?: ({id?: unknown, bis?: unknown}|null),
- *   jetzt?: () => number, kontoAblage?: (object|null)}} o
+ *   jetzt?: () => number, kontoAblage?: (object|null),
+ *   vorLesen?: (((raum: string) => Promise<unknown>)|null)}} o
  * @returns {Promise<{ok: true, token: string, gueltigBis: number, raum: string,
  *     name: string, rolle: string, person: string, betrieb: number}
  *   |{ok: false, grund: string}>}
  */
 export async function betriebWaehlen(store,
-  { accountId, raum, kontoSitzung = null, jetzt = Date.now, kontoAblage = null } = {}) {
+  { accountId, raum, kontoSitzung = null, jetzt = Date.now, kontoAblage = null, vorLesen = null } = {}) {
   /** @type {(grund: string) => {ok: false, grund: string}} */
   const absage = (grund) => ({ ok: false, grund });
 
@@ -224,6 +228,8 @@ export async function betriebWaehlen(store,
 
   /* „Nicht lesbar" oder „gerade gesperrt" ist nicht „kein Bestand": weiterreichen
      (→ 503), statt den Betrieb als fehlend abzulehnen (bestand.mjs, voruebergehend). */
+  /* Lesegrenze (lib/lesegrenze.mjs): vor dem Lesen; bei Auslastung wirft sie, angelegt ist dann nichts. */
+  if (vorLesen) await vorLesen(raum);
   const gelesenAm = jetzt();
   const gelesen = await bestandLesen(store, raum).catch((e) => { if (voruebergehend(e)) throw e; return null; });
   if (!gelesen || !gelesen.bestand) return absage("kein-bestand");

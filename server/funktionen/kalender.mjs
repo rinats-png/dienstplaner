@@ -13,6 +13,8 @@ import { feedHerkunftAus, feedHerkunftGilt } from "../lib/feedherkunft.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { kalenderUmstellungAn, kalenderUmstellungStichtag, KALENDER_UMSTELLUNG_FRUEHESTENS } from "../lib/schalter.mjs";
 import { istAltfeed, altlinkImSperrbuch, altlinkEntfernen } from "../lib/kalender-altlinks.mjs";
+import { leseAnteil, LESEN_BELEGT } from "../lib/lesegrenze.mjs";
+import { merkmalAus } from "../lib/sitzungen.mjs";
 
 /* ==========================================================================
    KALENDER-FEED
@@ -64,10 +66,10 @@ const NUR_EIGENE = "Den Kalender gibt es nur für die eigene Person.";
 const indexSchluessel = (b) => `feedperson:${b.raum}:${b.mandantId}:${b.personId}`;
 
 /** Die Bindung der Sitzung: Raum, eigener Betrieb, eigene Person — oder null. */
-async function eigeneBindung(s) {
+async function eigeneBindung(s, lesen) {
   if (!s || s.person === null || s.person === undefined || s.rolle === "betreiber") return null;
   /* Kein .catch: „nicht lesbar" ist nicht „nicht deine Person" (→ 503). */
-  const gelesen = await bestandLesen(store(), s.bestand);
+  const gelesen = await lesen(s);
   const bestand = gelesen && gelesen.bestand;
   const m = bestand ? eigenerMandant(bestand, s) : null;
   if (!m || !Array.isArray(m.personen) || !m.personen.some((p) => p && String(p.id) === String(s.person))) return null;
@@ -390,7 +392,14 @@ export function baueICS(betrieb, termine, stempelZeit) {
   return z.join("\r\n") + "\r\n";
 }
 
+/* Lesezugriffe begrenzen (lib/lesegrenze.mjs): Der Anteil gilt bis zur fertigen Antwort. */
 export default async (req) => {
+  const anteil = leseAnteil(store());
+  try { return await behandeln(req, anteil); }
+  finally { anteil.frei(); }
+};
+
+async function behandeln(req, anteil) {
   const url = new URL(req.url);
   const pfad = url.pathname.replace(/^\/(kalender)\/?/, "");
 
@@ -438,6 +447,10 @@ export default async (req) => {
       /* Commit D1g: Fehlt die Berechtigung, ist der Verweis endgültig
          verbraucht — auch wenn die Person später zurückkehrt. Ein Lesefehler
          wirft vorher (feedBetrieb) und widerruft nichts. */
+      /* Kalenderprogramme fragen von selbst: nachrangig hinter der Oberfläche, begrenzt je Feed und Raum; bei Auslastung
+         503 (unten) — vorher wird weder widerrufen noch ausgeliefert, das Programm behält seinen Stand. */
+      await anteil.belegen(eintrag.bestand, { nachrangig: true, sitzung: `feed:${hash(geheim).slice(0, 32)}`,
+        betrieb: `feed:${eintrag.bestand}` });
       const gelesen = await feedBetrieb(eintrag.bestand);
       const bestand = gelesen && gelesen.bestand;
       if (!feedPersonGilt(bestand, eintrag)) {
@@ -476,7 +489,15 @@ export default async (req) => {
        Frist, Untätigkeit und — bei einer Sitzung aus einem Konto — der Anker.
        Eine eigene Fassung des Lesens gab es hier bis Phase A.1; sie kannte
        weder die Untätigkeit noch hat sie je verlängert. */
-    const s = (await arbeitssitzungLesen(req, { store: store() })).sitzung;
+    /* Sitzungsprüfung und Bindung brauchen den Bestand des Raums: ein Anteil, einmal gelesen. */
+    let gelesenS;
+    const lesen = async (sx) => {
+      await anteil.belegen(sx.bestand, { schreibend: req.method === "POST", sitzung: hash(merkmalAus(req) || "").slice(0, 32),
+        betrieb: `${sx.bestand}|${String(sx.mandantId ?? sx.betrieb ?? "")}` });
+      if (gelesenS === undefined) gelesenS = await bestandLesen(store(), sx.bestand);
+      return gelesenS;
+    };
+    const s = (await arbeitssitzungLesen(req, { store: store(), bestandLader: lesen })).sitzung;
     if (!s) return antwort({ fehler: "Nicht angemeldet." }, 401);
     /* Unbekannte Rolle: kein Zugriff, auch nicht auf den eigenen Kalender (Commit D1e). */
     if (!sitzungsRolleBekannt(s.rolle)) return antwort({ fehler: "Keine Berechtigung." }, 403);
@@ -487,12 +508,12 @@ export default async (req) => {
       /* Nacharbeit (2): gebremst je Person (Art „lesen“), vor jedem Lesen der Ablage. */
       const bl = await bremse("lesen", kennungPerson(s));
       if (!bl.frei) return zuVielAntwort(bl.wartet);
-      const bu = await eigeneBindung(s);
+      const bu = await eigeneBindung(s, lesen);
       if (!bu) return antwort({ fehler: NUR_EIGENE }, 403);
       return antwort(await umstellungsStand(s, bu));
     }
 
-    const b = (pfad === "einrichten" || pfad === "daten" || pfad === "loeschen") ? await eigeneBindung(s) : null;
+    const b = (pfad === "einrichten" || pfad === "daten" || pfad === "loeschen") ? await eigeneBindung(s, lesen) : null;
     if ((pfad === "einrichten" || pfad === "daten" || pfad === "loeschen") && req.method === "POST" && !b)
       return antwort({ fehler: NUR_EIGENE }, 403);
 
@@ -563,8 +584,14 @@ export default async (req) => {
   } catch (e) {
     /* Gerade nicht lesbar oder gerade gesperrt (bestand.mjs, voruebergehend):
        503 statt „Serverfehler" — und nie als „gibt es nicht" gewertet. */
-    if (voruebergehend(e)) return antwort({ fehler: "Gerade nicht verfügbar.",
-      text: "Bitte in einigen Sekunden noch einmal versuchen.", code: e.code }, 503);
+    if (voruebergehend(e)) {
+      const r = antwort({ fehler: "Gerade nicht verfügbar.",
+        text: "Bitte in einigen Sekunden noch einmal versuchen.", code: e.code }, 503);
+      /* Ausgelastet: Ein Kalenderprogramm soll erst später wiederkommen (60–119 s, gestreut), die Oberfläche bald. */
+      if (e.code === LESEN_BELEGT)
+        r.headers.set("retry-after", String(pfad.startsWith("feed/") ? 60 + Math.floor(Math.random() * 60) : e.wartet || 3));
+      return r;
+    }
     /* Nach außen nur, dass es schiefging; die Ursache ins Protokoll wie in
        daten.mjs. Bisher verschwand sie spurlos. Der Pfad des Feeds trägt das
        Geheimnis — protokolliert wird nur „feed". */
@@ -573,6 +600,6 @@ export default async (req) => {
     return antwort({ fehler: "Serverfehler",
       text: "Das hat nicht geklappt. Versuch es noch einmal." }, 500);
   }
-};
+}
 
-export const config = { path: ["/kalender/*"] };
+export const config = { path: ["/kalender/*"], rumpfMax: RUMPF_MAX };

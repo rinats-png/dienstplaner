@@ -21,7 +21,7 @@ import { NUM, lesbar } from "../ui/thema.js";
 import { LinienDiagramm } from "../ui/diagramme.jsx";
 import { entgeltHinweis, entgeltZusatz } from "../abwesenheitsarten.js";
 import { EinsatzregelListe } from "./einsatzregelliste.jsx";
-import { EinsatzAuswertungKarte } from "../komponenten/einsatz-auswertung.jsx";
+import { EinsatzAuswertungKarte, EinsatzNachweisKarte } from "../komponenten/einsatz-auswertung.jsx";
 import { ArbeitszeitverteilungKarte, OhneGutschriftHinweis } from "./arbeitszeitverteilung.jsx";
 import { UrlaubsanspruchKarte } from "./urlaubsanspruch.jsx";
 import { darfHoechstzahlUeberschreiten } from "../warnstufen.js";
@@ -305,6 +305,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
       </Card>
 
       <EinsatzAuswertungKarte sitz={sitz} personId={p.id} ym={ym} />
+      <EinsatzNachweisKarte sitz={sitz} m={m} personId={p.id} />
 
       <Lab style={{ marginBottom: 11 }}>Notiz zur Planung</Lab>
       <Card style={{ padding: 18, marginBottom: 22 }}>

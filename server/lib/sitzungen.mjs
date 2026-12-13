@@ -76,6 +76,18 @@ export function merkmalAus(req) {
   return kopf.startsWith("Bearer ") ? kopf.slice(7) : null;
 }
 
+/**
+ * Gibt es zum Merkmal der Anfrage überhaupt einen Sitzungseintrag? Keine Anmeldung: nur die Vorfrage, ob ein großer
+ * Rumpf eingelesen wird (server.mjs). Ändert nichts; die Prüfung der Sitzung bleibt beim Handler.
+ * @param {Record<string, string|string[]|undefined>} koepfe  Kopfzeilen der Anfrage (Node)
+ */
+export async function sitzungBekannt(koepfe) {
+  const token = merkmalAus({ headers: { get: (n) => koepfe[n] || null } });
+  if (!token) return false;
+  const s = sitzungsSpeicher();
+  return !!(await s.getMetadata(`t:${hash(token)}`)) || !!(await s.getMetadata(`sk:${hash(token)}`));
+}
+
 /** Die Dauer, die zu einer Rolle gehört. */
 export const dauerFuer = (rolle) =>
   rolle === "betreiber" ? DAUER_BETREIBER : DAUER_STANDARD;

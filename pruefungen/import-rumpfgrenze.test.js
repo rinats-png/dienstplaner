@@ -3,11 +3,14 @@
 
    /api/import/upload nimmt bis 10 MB an; analyse, vorschau, uebernahme und
    verwerfen (JSON) nur bis 2 MB; /api/bestand bleibt bei 6 MB. Geprüft mit dem
-   echten Server ohne Sitzung: 413 kommt aus server.mjs, 401 heißt „Rumpf
-   gelesen, Funktion erreicht".
+   echten Server: 413 kommt aus server.mjs, 401 heißt „Rumpf gelesen, Funktion
+   erreicht". Das Merkmal ist bekannt (server.mjs liest große Rümpfe nur dann),
+   aber ungültig — die Funktion lehnt es ab. Ohne Sitzung: 401, nichts gelesen
+   (pruefungen/lesegrenze-wege.test.js).
    ========================================================================== */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { createHash } from "node:crypto";
 import { serverStarten } from "./hilfen/port.mjs";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -15,6 +18,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const MB = 1024 * 1024;
+const MERKMAL = "merkmal-nur-zum-pruefen";
 let B, kind, statik, daten;
 
 beforeAll(async () => {
@@ -29,6 +33,13 @@ beforeAll(async () => {
       CENTRIC_IMPORT_AKTIV: "true" },   // Server-Schalter (Vorgabe aus); hier wird die Rumpfgrenze des eingeschalteten Imports geprüft
   });
   ({ kind, basis: B } = s);
+  /* Ein widerrufener Sicherungsschlüssel: Eintrag vorhanden, aber nie gültig und nie weggeräumt. */
+  Object.assign(process.env, { CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien" });
+  const { getStore } = await import("../server/lib/ablage.mjs");
+  const sitzungen = getStore({ name: "centric-sitzungen", consistency: "strong" });
+  const h = createHash("sha256").update(MERKMAL).digest("hex");
+  await sitzungen.setJSON(`sk:${h}`, { bis: Number.MAX_SAFE_INTEGER });
+  await sitzungen.setJSON(`skw:${h}`, 1);
 }, 60000);
 
 afterAll(async () => {
@@ -38,7 +49,7 @@ afterAll(async () => {
 });
 
 const senden = async (weg, bytes, typ) => {
-  const a = await fetch(`${B}${weg}`, { method: "POST", headers: { "content-type": typ, origin: B }, body: Buffer.alloc(bytes, 0x20) });
+  const a = await fetch(`${B}${weg}`, { method: "POST", headers: { "content-type": typ, origin: B, authorization: `Bearer ${MERKMAL}` }, body: Buffer.alloc(bytes, 0x20) });
   await a.arrayBuffer();
   return a.status;
 };

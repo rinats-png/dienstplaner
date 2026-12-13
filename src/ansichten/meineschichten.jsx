@@ -9,6 +9,7 @@ import { einheitAm, nachtAnteil, imDienst } from "../../server/lib/fachpruefung.
 import { H1, Btn, Card, CardHead, Pill, Lab, Field, Inp, Sel } from "../ui/bausteine.jsx";
 import { rolle } from "../lib/rollen.js";
 import { darf, darfKrankMelden, nurPruefzugang } from "../lib/berechtigung.js";
+import { EinsatzNachweisKarte } from "../komponenten/einsatz-auswertung.jsx";
 import { SelbstauskunftStatus, abweichendVorgabe, zweiterWert, ZweitesPaar, blattAbsenden } from "./selbstauskunft.jsx";
 import { Kennzahlen, Fehlerband } from "../gestalt/ansichten.jsx";
 import { urlaubAntragFehler } from "../lib/antragpruefung.js";
@@ -163,6 +164,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
       </div>
 
       {akt && <SelbstauskunftStatus m={m} ich={ich} onErgebnis={akt.uebernehmeSelbstauskunft} melde={akt.melde} />}
+      {akt && ich && <EinsatzNachweisKarte sitz={sitz} m={m} personId={ich.id} />}
 
       {meine.length > 0 && (
         <Card style={{ marginBottom: 16 }}>
