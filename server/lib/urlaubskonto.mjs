@@ -15,8 +15,8 @@
    Aufhebung ist ein Storno mit Grund. Korrekturen und Gutschriften wirken ab ihrem Zeitpunkt (nie in abgeschlossene
    Abrechnungsmonate hinein).
 
-   Sicht: Leitung und Kundenrolle alles; Planung jedes Konto ohne Arbeitsunfähigkeit, sonst nur den neutralen Vermerk
-   „Urlaubskonto liegt bei der Leitung“ (keine Einträge, keine Zahlen); Beschäftigte und Schichtverantwortung nur das eigene Konto; Betriebsrat nichts. Konten anonymisierter
+   Sicht: Leitung und Kundenrolle alles; Planung bei Fristenführung für jede andere Person einheitlich nur den neutralen
+   Vermerk „Urlaubskonto liegt bei der Leitung“ (keine Einträge, keine Zahlen), dazu das eigene Konto; Beschäftigte und Schichtverantwortung nur das eigene Konto; Betriebsrat nichts. Konten anonymisierter
    Personen entfallen, Freitexte mit der Frist der Gründe (urlaubsfristen.mjs, urlaubskontenBereinigen).
    Rein: keine Ablage, kein Netz.
    ========================================================================== */
@@ -87,16 +87,21 @@ export function urlaubskontenAusGespeichert(altM, neuM, { neueBehalten = false }
   return anfangsbestandAusGespeichert(altM, aus, neueBehalten);
 }
 
-/** Vermerk statt Konto in der Sicht der Planung (Betreiberentscheidung 12.12. Nr. 1: keine Offenlegung von Gesundheitsdaten). */
+/** Vermerk statt Konto in der Sicht der Planung (Betreiberentscheidung 13.12. 9B: keine indirekten Rückschlüsse). */
 export const BEI_LEITUNG = Object.freeze({ beiLeitung: true });
-/** Sicht der Planung: Ein Konto, dessen Rechnung Angaben zur Arbeitsunfähigkeit braucht, geht nicht hinaus — weder die
-    Einträge noch daraus ableitbare Werte (Jahresstand, Reste, Fristen); an seiner Stelle nur der neutrale Vermerk
-    BEI_LEITUNG. Die übrigen Konten unverändert. Leitung/Kundenrolle alles. */
-export function urlaubskontenSichtVoll(w, rolle, ich = null) {
-  if (!istObjekt(w) || rolle === "leitung" || rolle === "kunde") return w;
-  return Object.fromEntries(Object.entries(w).map(([pid, k]) => [pid, ich !== null && ich !== undefined && String(ich) === pid ? k   // das eigene Konto
-    : istObjekt(k) && Array.isArray(k.ereignisse)
-    && k.ereignisse.some((e) => istObjekt(e) && e.typ === "arbeitsunfaehigkeit") ? { ...BEI_LEITUNG } : k]));
+/** Sicht der Planung bei Fristenführung: einheitlich für jede Person außer der eigenen nur der Vermerk BEI_LEITUNG —
+    unabhängig davon, ob und was in ihrem Konto steht. Ohne Fristenführung unverändert. Leitung/Kundenrolle alles.
+    `sicht` ist der schon beschnittene Betrieb; Rückgabe ist derselbe Betrieb mit den Konten dieser Rolle. */
+export function urlaubskontenSichtVoll(sicht, rolle, ich = null) {
+  if (rolle === "leitung" || rolle === "kunde") return sicht;
+  const w = istObjekt(sicht[KONTEN_FELD]) ? sicht[KONTEN_FELD] : {};
+  const fuehrt = istObjekt(sicht.einstellungen) && istObjekt(sicht.einstellungen[EINSTELLUNG_FELD]);
+  if (!fuehrt && !(KONTEN_FELD in sicht)) return sicht;
+  const eigen = ich === null || ich === undefined ? null : String(ich);
+  const ids = new Set([...Object.keys(w), ...(Array.isArray(sicht.personen) ? sicht.personen : []).filter(istObjekt).map((p) => String(p.id))]);
+  const konten = Object.fromEntries([...ids].flatMap((pid) => (pid !== eigen ? [[pid, { ...BEI_LEITUNG }]]
+    : Object.prototype.hasOwnProperty.call(w, pid) ? [[pid, w[pid]]] : [])));
+  return { ...sicht, [KONTEN_FELD]: konten };
 }
 /** Sicht der Beschäftigten: nur das eigene Konto. */
 export function urlaubskontoEigenes(w, ich) {

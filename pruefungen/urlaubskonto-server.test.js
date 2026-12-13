@@ -102,22 +102,27 @@ describe("Sicht und allgemeines Speichern", () => {
   };
   const sitz = (rolle, p) => ({ rolle, person: p, betrieb: 0 });
   const konten = (b) => b.mandanten[0].urlaubskonten;
-  it("Leitung alles, Planung Arbeitsunfähigkeit nur rechnungsnah, Beschäftigte und Schichtverantwortung nur das eigene, Betriebsrat nichts", () => {
+  it("Leitung alles, Planung einheitlich nur den Vermerk, Beschäftigte und Schichtverantwortung nur das eigene, Betriebsrat nichts", () => {
     expect(konten(bestandFuerRolle(mitKonto(), sitz("leitung", "l1"))).x.ereignisse.map((e) => e.typ)).toEqual(["hinweis", "arbeitsunfaehigkeit"]);
-    /* Planung: Konto mit Arbeitsunfähigkeit nur als neutraler Vermerk — keine Einträge, keine Zahlen; andere Konten unverändert. */
+    /* Planung: jedes fremde Konto gleich — mit Arbeitsunfähigkeit, ohne, oder ganz ohne Einträge. */
     const pl = bestandFuerRolle(mitKonto(), sitz("planer", "pl"));
-    expect(konten(pl).x).toEqual({ beiLeitung: true });
-    expect(konten(pl).ma.ereignisse.map((e) => e.typ)).toEqual(["hinweis"]);
+    const mp = pl.mandanten[0];
+    const fremd = mp.personen.filter((q) => q.id !== "pl");
+    expect(fremd.length).toBeGreaterThan(2);
+    for (const q of fremd) {
+      expect(konten(pl)[q.id]).toEqual({ beiLeitung: true });
+      expect(urlaubsfristen(mp, q, HEUTE)).toEqual({ beiLeitung: true, vermerk: "Urlaubskonto liegt bei der Leitung" });
+      expect(urlaubskonto(mp, q, 2027)).toMatchObject({ anspruch: null, rest: null, beiLeitung: true });
+    }
+    expect(konten(pl).pl).toBeUndefined();   // eigenes Konto ohne Einträge: gerechnet wie für alle Beschäftigten
     const text = JSON.stringify(konten(pl));
-    for (const f of ["arbeitsunfaehigkeit", "2027-03-01", "langandauernd", "nachweis"]) expect(text).not.toContain(f);
-    const mp = pl.mandanten[0], px = mp.personen.find((q) => q.id === "x");
-    expect(urlaubsfristen(mp, px, HEUTE)).toEqual({ beiLeitung: true, vermerk: "Urlaubskonto liegt bei der Leitung" });
-    expect(urlaubskonto(mp, px, 2027)).toMatchObject({ anspruch: null, rest: null, beiLeitung: true });
-    expect(urlaubsfristen(mp, mp.personen.find((q) => q.id === "ma"), HEUTE).posten.length).toBeGreaterThan(0);
-    /* Jahresstand verrät nichts: das ganze Konto bleibt beim Vermerk. */
-    const b2 = mitKonto();
-    b2.mandanten[0] = aktion(b2.mandanten[0], "leitung", "l1", { aktion: "jahreswechsel" }).mandant;
-    expect(konten(bestandFuerRolle(b2, sitz("planer", "pl"))).x).toEqual({ beiLeitung: true });
+    for (const f of ["arbeitsunfaehigkeit", "2027-03-01", "langandauernd", "nachweis", "hinweis"]) expect(text).not.toContain(f);
+    /* Ohne jeden Eintrag sieht die Sicht genauso aus. */
+    const leer = { version: 9, stand: 1, session: null, mandanten: [betrieb()] };
+    expect(konten(bestandFuerRolle(leer, sitz("planer", "pl")))).toEqual(konten(pl));
+    /* Ohne Fristenführung kommt nichts hinzu. */
+    const ohne = JSON.parse(JSON.stringify(leer)); delete ohne.mandanten[0].einstellungen.urlaubsfristen;
+    expect(konten(bestandFuerRolle(ohne, sitz("planer", "pl")))).toBeUndefined();
     const b = mitKonto();
     b.mandanten[0].personen.push(person("s1", "subplaner"));
     b.mandanten[0] = ereignis(b.mandanten[0], "leitung", "l1", "s1", hinweis).mandant;
