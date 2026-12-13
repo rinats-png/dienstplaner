@@ -25,7 +25,7 @@ import { useState, useMemo, useEffect, useRef } from "react";
 import { Card, Btn, Feldfehler } from "../ui/bausteine.jsx";
 import { fKurz, DOW } from "../lib/datum.js";
 import { dow } from "../regelwerk.js";
-import { planerRechte, planerZustand, vorschlagErstellenGrund, verbessernZeilen, verbessernWirkungText, verbessernNichtBewertetTexte, verbessernWarnungAnzeige,
+import { planerRechte, planerZustand, vorschlagErstellenGrund, verbessernZeilen, verbessernZeilenText, verbessernWirkungText, verbessernNichtBewertetTexte, verbessernWarnungAnzeige,
   andererMonatHinweis, planerLaufText, VORSCHLAG_FEHLER } from "../lib/planer-oberflaeche.js";
 import * as SP from "../speicher.js";
 
@@ -192,9 +192,9 @@ export function PlanerVerbessernAnsicht({ ym, offen = false, onOffen = () => {},
             {auswahl.length} von {liste.zeilen.length} ausgewählt</p>
           <ul aria-label={T.liste}>
             {liste.zeilen.map((z) => <li key={z.index}>
-              {tagText(z.datum)} · {z.dienstName}: {z.vonName} wird durch {z.nachName} ersetzt.{" "}
+              {tagText(z.datum)} · {z.dienstName}: {verbessernZeilenText(z, tagText).satz}{" "}
               <Btn size="sm" kind={gewaehlt.has(z.index) ? "primary" : "quiet"} aria-pressed={gewaehlt.has(z.index)} disabled={beschaeftigt}
-                aria-label={`${gewaehlt.has(z.index) ? T.gewaehlt : T.waehlen} (${T.waehlenName}): ${z.vonName} durch ${z.nachName}, ${tagText(z.datum)}, ${z.dienstName}`} onClick={() => onToggle(z.index)}>
+                aria-label={`${gewaehlt.has(z.index) ? T.gewaehlt : T.waehlen} (${T.waehlenName}): ${verbessernZeilenText(z, tagText).wer}, ${tagText(z.datum)}, ${z.dienstName}`} onClick={() => onToggle(z.index)}>
                 {gewaehlt.has(z.index) ? T.gewaehlt : T.waehlen}</Btn>
               <p>{T.grund}: {z.grundText}</p>
               <details>

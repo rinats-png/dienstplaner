@@ -373,3 +373,15 @@ Gebaut ist der konservative Weg: Übernahme nur als Entwurf bzw. nur in nicht si
 - **Mitteilungen bei tatsächlicher Veröffentlichung:** nicht Teil dieses Pfads (Veröffentlichen und Mitteilungen liegen in `plan-veroeffentlichen.mjs`/`plan-mitteilungen.mjs`); der Hinweis auf die Mitwirkung von CENTRIC bleibt wie dort ausgeschaltet (externe Bestätigung offen).
 - **Planvorschlag (`planer-aktion.mjs`):** gleiches `ziel` und gleiche Texte in der Übernahme-Oberfläche wären sinnvoll; nicht angefasst (Datei im Schreibbereich des Planer-Kerns, WP-I7-Rest).
 - Browserprobe des Entwurfswegs (`ziel: entwurf`) ist in der Testumgebung nicht möglich: der Schalter ist eine Code-Konstante und wirkt nur unter Vitest. Abgedeckt sind Server (Vitest, Prüfhaken) und Oberfläche (Komponententest).
+
+## Nachtrag 2026-12-13: Tauschen, Verschieben, Posten mit Pool
+
+Ersetzt Entscheidung 1 („nur Ersetzen“) und 13 (C9). Die Abschnitte davor beschreiben den früheren Stand.
+
+- **Zweiter Durchgang** nur für Konflikte ohne Ersetzung; die Ersetzungen und ihr Budget bleiben unverändert. Höchstens 3 Versuche je Konflikt und Art.
+- **Tauschen:** zwei Personen, derselbe Tag, zwei verschiedene eingetragene Dienste. Keine Einteilung aus der Schichtfolge als Gegenseite.
+- **Verschieben:** dieselbe Person und derselbe Dienst, von einem überbesetzten Tag (Bedarf festgelegt und größer 0) auf eine offene Stelle an einem freien Tag derselben Kalenderwoche und desselben Monats. Abwesende Einteilungen werden nicht verschoben.
+- Beide bestehen dieselben Prüfungen wie Ersetzen (Nachprüfung, kein neuer Befund, Rang strikt besser, Vorgaben beim Entfernen, Ersatzruhe); zusätzlich wird an keinem Tag ein Dienst schlechter besetzt. Übernahme, Sichtbarkeitssperre und Rücknahme prüfen beide Tage.
+- **Posten mit Pool:** Ersetzen ist möglich, wenn sich außer den beiden Personen niemand ändert.
+- **Offen (Betreiber):** A1, feinere Blockregel beim Entfernen (heute pauschal fail closed). Kein neuer Schalter; es gilt `PLANER_AN`.
+- Nicht gelaufen: Browserprobe mit den neuen Typen; Laufzeit an einem großen Betrieb ungemessen.

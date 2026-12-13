@@ -153,7 +153,9 @@ function listeHolen(id, sitzung, benutzer, jetztMs) {
 }
 
 /** Zeitraum (Tage) einer Liste von Änderungen. */
-const zeitraumAus = (liste) => { const t = liste.map((x) => x.datum).sort(); return { von: t[0], bis: t[t.length - 1] }; };
+const tageDerAenderungen = (liste) => liste.flatMap((x) => (x.zielDatum ? [x.datum, x.zielDatum] : [x.datum]));
+const zusatzVon = (x) => (x.typ === "tauschen" ? { gegenDienstId: x.gegenDienstId } : x.typ === "verschieben" ? { zielDatum: x.zielDatum } : {});
+const zeitraumAus = (liste) => { const t = tageDerAenderungen(liste).sort(); return { von: t[0], bis: t[t.length - 1] }; };
 /** Protokolleintrag einer Ablehnung (ohne Person|Tag, Namen, Gründe). */
 const ablehnungsEintrag = (liste, kontext, benutzer, vorgang) => ({ modul: "planer", art: ERSETZEN_PROTOKOLL.abgelehnt, am: kontext.jetzt, von: benutzer,
   rolle: kontext.rolle, variante: VERBESSERN_VARIANTE, anzahl: liste.length, zeitraum: zeitraumAus(liste), vorgang });
@@ -168,15 +170,17 @@ const ablehnungsEintrag = (liste, kontext, benutzer, vorgang) => ({ modul: "plan
  */
 function warnungNach(mVor, mNach, eintraege, heute) {
   const liste = Array.isArray(eintraege) ? eintraege : [];
-  /* Die Dienste der wiederhergestellten Einteilungen: der Vorwert des von-Schlüssels (gerade Stellen). */
-  const dienste = liste.filter((e, i) => i % 2 === 0 && e && typeof e.vorher === "string" && e.vorher !== "-").map((e) => ({ schluessel: e.schluessel, nachher: e.vorher }));
-  /* Paare: gerade Stelle = von-Schlüssel (wiederhergestellte Einteilung), ungerade = Ersatzperson (wird frei). */
+  /* Die Dienste der wiederhergestellten Einteilungen: der Vorwert des von-Schlüssels (gerade Stellen), beim Tausch auch der zweite. */
+  const dienste = liste.filter((e) => e && typeof e.vorher === "string" && e.vorher !== "-").map((e) => ({ schluessel: e.schluessel, nachher: e.vorher }));
+  /* Paare: gerade Stelle = von-Schlüssel (wiederhergestellte Einteilung), ungerade = Gegenstück (wird frei bzw. beim Tausch ebenfalls wiederhergestellt). */
   const paare = [];
+  const person = (k) => k.slice(0, k.lastIndexOf("|"));
   for (let i = 0; i + 1 < liste.length; i += 2) {
     const v = liste[i], n = liste[i + 1];
     if (!v || !n || typeof v.schluessel !== "string" || typeof n.schluessel !== "string") continue;
-    paare.push({ datum: v.schluessel.slice(-10), dienstId: v.vorher, wiederPersonId: v.schluessel.slice(0, v.schluessel.lastIndexOf("|")),
-      freiPersonId: n.schluessel.slice(0, n.schluessel.lastIndexOf("|")) });
+    const datum = v.schluessel.slice(-10), freiDatum = n.schluessel.slice(-10);
+    paare.push({ datum, dienstId: v.vorher, wiederPersonId: person(v.schluessel), freiPersonId: person(n.schluessel), ...(freiDatum !== datum ? { freiDatum } : {}) });
+    if (typeof n.vorher === "string" && n.vorher !== "-") paare.push({ datum, dienstId: n.vorher, wiederPersonId: person(n.schluessel), freiPersonId: person(v.schluessel) });
   }
   let befunde = null;
   try { befunde = paare.length ? verbessernNeueBefunde(mVor, mNach, paare, { heute }) : null; } catch { befunde = null; }
@@ -268,7 +272,7 @@ async function verbessernVorpruefen(store, sitzung, ym, heute, jetzt, kontext, b
 /** Der bisherige Datensatz zu einer gerechneten Änderungsliste (synchron: kein Wettlauf zwischen Grenzen und Eintragen). */
 function verbessernEintragen({ ym, besitz, basis, entwurf = null, nachtraege = null, ersetzt, weg, bleibt, imRaum, G, jetztMs, r, ziel = ZIEL_PLAN }) {
   if (!r || r.ok !== true) return engineNein(r);
-  const liste = r.aenderungen.map((x) => Object.freeze({ typ: x.typ, datum: x.datum, dienstId: x.dienstId, vonPersonId: x.vonPersonId, nachPersonId: x.nachPersonId, grund: x.grund }));
+  const liste = r.aenderungen.map((x) => Object.freeze({ typ: x.typ, datum: x.datum, dienstId: x.dienstId, vonPersonId: x.vonPersonId, nachPersonId: x.nachPersonId, grund: x.grund, ...zusatzVon(x) }));
   if (liste.length > VERBESSERN_GRENZE.aenderungen) return nein("vorschlag-ungueltig");
   if (imRaum.reduce((s, v) => s + groesse(v), 0) + liste.length > G.jeRaumAenderungen) return nein("zu-viele-vorschlaege");
   if (bleibt.reduce((s, v) => s + groesse(v), 0) + liste.length > G.gesamtAenderungen) return nein("zu-viele-vorschlaege");
@@ -287,7 +291,7 @@ function verbessernEintragen({ ym, besitz, basis, entwurf = null, nachtraege = n
   return { status: 201, ausgang: "erfolg", spur: `Verbessern: ${liste.length} Änderungen vorgeschlagen`,
     daten: { ok: true, vorschlag: id, gueltigBis: new Date(gueltigBisMs).toISOString(),
       aenderungen: r.aenderungen.map((x, index) => ({ index, typ: x.typ, datum: x.datum, dienstId: x.dienstId, vonPersonId: x.vonPersonId, nachPersonId: x.nachPersonId,
-        grund: x.grund, wirkung: { vorher: { ...x.wirkung.vorher }, nachher: { ...x.wirkung.nachher } } })), ...gemeinsam } };
+        grund: x.grund, ...zusatzVon(x), wirkung: { vorher: { ...x.wirkung.vorher }, nachher: { ...x.wirkung.nachher } } })), ...gemeinsam } };
 }
 
 /** Auswahl: Indizes in die gehaltene Liste (ganze Zahlen, eindeutig). { auswahl } oder { code }. */
@@ -341,13 +345,13 @@ export async function verbessernUebernahme({ store, sitzung, rumpf, jetzt }) {
       if (monatAbgeschlossen(m, v.ym)) return nein("monat-abgeschlossen");
       /* P18-12: im Monat mit Version schreibt die Übernahme in den Entwurf (gerechnet auf „veröffentlicht ⊕ Entwurf“); sonst die Sperre. */
       const ziel = entwurfsziel(m, v.ym);
-      const sichtbar = ziel ? null : sichtbarAbsage(m, a.auswahl.map((x) => x.datum), heute);
+      const sichtbar = ziel ? null : sichtbarAbsage(m, tageDerAenderungen(a.auswahl), heute);
       if (sichtbar) return sichtbar;
       const sperre = planerSperre(m, kontext);
       if (sperre) return nein(sperre);
       if (!imBetrieb(m, benutzer)) return nein("benutzerkennung-fehlt");
-      if (a.auswahl.some((x) => x.datum <= heute)) return nein("vergangen");
-      const ev = ziel ? entwurfVorbereiten(m, v.ym, a.auswahl.map((x) => x.datum), heute, benutzer) : null;
+      if (tageDerAenderungen(a.auswahl).some((d) => d <= heute)) return nein("vergangen");
+      const ev = ziel ? entwurfVorbereiten(m, v.ym, tageDerAenderungen(a.auswahl), heute, benutzer) : null;
       if (ev && ev.grund) return nein(ev.grund);
       /* W98: geprüft mit den wirkenden Nachträgen (wie gerechnet); geschrieben unten auf `m` bzw. `ev.roh`. */
       const rechen = planerRechenstand(ev ? ev.sicht : m);

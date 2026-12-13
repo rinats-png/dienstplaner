@@ -186,7 +186,7 @@ export { verdraengt };
  * @param {any} m Bestand (vor dem Planer) @param {any} stand fertiger Stand
  * @param {{ personId: any, datum: string, dienstId: any }[]} eigene @param {any} vorgabenBudget
  */
-export function nachpruefen(m, stand, eigene, vorgabenBudget) {
+export function nachpruefen(m, stand, eigene, vorgabenBudget, o = {}) {
   const basis = (m && m.abweichungen) || {};
   const hat = Object.prototype.hasOwnProperty;
   const opt = { vorgabenBudget, vorgabenAutomatisch: true };
@@ -197,7 +197,9 @@ export function nachpruefen(m, stand, eigene, vorgabenBudget) {
      Zusammenwirken mehrerer Einteilungen am selben Tag, mehrere Posten, Hineinziehen und Verdrängen). */
   const bestand = { ...m, abweichungen: { ...basis } };
   const schl = new Set(eigene.map((e) => `${e.personId}|${e.datum}`));
-  for (const d of new Set(eigene.map((e) => e.datum))) verdraengte += stand ? verdraengt(bestand, stand, d, schl) : 1;
+  /* `verdraengungGeprueft` (nur Verbessern): der Aufrufer prüft die Bestandspersonen selbst gegen den Stand VOR dem Entfernen — gegen einen
+     Zwischenstand ohne die alte Einteilung füllte der Pool einen Posten auf und gälte danach als verdrängt. */
+  if (!o.verdraengungGeprueft) for (const d of new Set(eigene.map((e) => e.datum))) verdraengte += stand ? verdraengt(bestand, stand, d, schl) : 1;
   if (verdraengte) durch = false;
   for (const e of eigene) {
     const p = m.personen.find((x) => x.id === e.personId);

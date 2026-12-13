@@ -600,9 +600,24 @@ export function verbessernZeilen(m, aenderungen) {
       const vor = istObjekt(w.vorher) ? w.vorher : {}, nach = istObjekt(w.nachher) ? w.nachher : {};
       return { index: e.index, datum: e.datum, dienstName: NAME_DIENST(m, e.dienstId), vonName: NAME_PERSON(m, e.vonPersonId), nachName: NAME_PERSON(m, e.nachPersonId),
         grundText: typeof e.grund === "string" && Object.hasOwn(VERBESSERN_GRUND, e.grund) ? VERBESSERN_GRUND[e.grund] : VERBESSERN_GRUND_UNBEKANNT,
+        ...(e.typ === "tauschen" ? { typ: e.typ, gegenDienstName: NAME_DIENST(m, e.gegenDienstId) } : {}),
+        ...(e.typ === "verschieben" && typeof e.zielDatum === "string" && TAG.test(e.zielDatum) ? { typ: e.typ, zielDatum: e.zielDatum } : {}),
         wirkung: VERBESSERN_STUFEN.map(([stufe, name]) => ({ stufe, name, vorher: zahl(vor[stufe]), nachher: zahl(nach[stufe]) })) };
     })
     .sort((a, b) => a.datum.localeCompare(b.datum) || a.vonName.localeCompare(b.vonName, "de") || a.index - b.index);
+}
+
+/**
+ * Was eine Zeile der Liste tut: `satz` (Anzeige, nach Tag und Dienst) und `wer` (Kurzform für die Schaltfläche). Ohne `typ`: Ersetzen.
+ * @param {{ typ?: string, vonName: string, nachName: string, dienstName: string, gegenDienstName?: string, zielDatum?: string }} z
+ * @param {(d: string) => string} tag Tagesformat der Oberfläche
+ */
+export function verbessernZeilenText(z, tag) {
+  if (z.typ === "tauschen") return { satz: `${z.vonName} und ${z.nachName} tauschen: ${z.vonName} übernimmt ${z.gegenDienstName}, ${z.nachName} übernimmt ${z.dienstName}.`,
+    wer: `Tausch ${z.vonName} mit ${z.nachName}` };
+  if (z.typ === "verschieben") return { satz: `Der Dienst von ${z.vonName} wird auf ${tag(z.zielDatum || "")} verschoben.`,
+    wer: `${z.vonName} verschieben auf ${tag(z.zielDatum || "")}` };
+  return { satz: `${z.vonName} wird durch ${z.nachName} ersetzt.`, wer: `${z.vonName} durch ${z.nachName}` };
 }
 
 /** Eine Stufe der Wirkung als Text: „2 → 1“ oder „nicht bewertet“ (nie eine Zahl, wo der Server keine nennt). */
