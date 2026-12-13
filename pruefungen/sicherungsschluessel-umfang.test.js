@@ -135,6 +135,8 @@ describe("Anlegen und Vollausgabe", () => {
     expect(JSON.stringify(n)).not.toContain(a.daten.schluessel);
     const liste = await Z.bearer(Z.daten, "/api/sicherungsschluessel", l.token);
     expect(liste.daten.schluessel.find((x) => x.zweck === "einzelfall")).toMatchObject({ umfang: "personal", anmerkung: "Anfrage Steuerberatung Akte 7" });
+    expect(liste.daten.zwecke.filter((z) => z.wiederkehrend === false).map((z) => z.id), "die Ansicht kündigt die Mitteilung vorher an")
+      .toEqual(["anbieterwechsel", "einzelfall"]);
   }, LIMIT);
 
   it("älterer Schlüssel ohne Umfang: Katalog unverändert, in der Liste als „bisher“", async () => {

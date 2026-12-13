@@ -1932,17 +1932,23 @@ export async function vollausgabe() {
   return daten;
 }
 
-/** Einen Sicherungsschlüssel anlegen. Er erscheint genau einmal. */
-export async function schluesselAnlegen(tage) {
+/** Einen Sicherungsschlüssel anlegen. Er erscheint genau einmal. Ohne `angaben` entsteht er serverseitig im Umfang
+ *  „betrieb“. `zweifaktor` ist der Code aus der App (nur Umfang „personal“); der Fehler trägt das Feld der Antwort.
+ * @param {number} tage
+ * @param {{ umfang?: string, zweck?: string, anmerkung?: string, zweifaktor?: string }} [angaben]
+ */
+export async function schluesselAnlegen(tage, angaben = {}) {
   const offen = "Ob ein Sicherungsschlüssel angelegt wurde, ist offen. Bitte in der Liste nachsehen und einen Schlüssel, "
     + "dessen Wert du nicht notiert hast, widerrufen.";
   let r;
-  try { r = await ruf("sicherungsschluessel", { method: "POST", body: JSON.stringify({ tage }) }); }
+  try { r = await ruf("sicherungsschluessel", { method: "POST", body: JSON.stringify({ tage, ...angaben }) }); }
   catch (e) { throw e && e.message === "nicht-angemeldet" ? e : new Error(offen); }
   const { status, daten } = r;
   if (status === 200 && daten?.schluessel && typeof daten.gueltigBis === "string") return daten;
   if (status === 200 || (status >= 500 && !daten?.fehler)) throw new Error(offen);
-  throw new Error([daten?.fehler, daten?.text].filter(Boolean).join(" ") || "Anlegen fehlgeschlagen.");
+  const f = new Error([daten?.fehler, daten?.text].filter(Boolean).join(" ") || "Anlegen fehlgeschlagen.");
+  if (daten?.zweifaktor) /** @type {any} */ (f).zweifaktor = daten.zweifaktor;
+  throw f;
 }
 
 /** Alles zur Übersicht der Sicherungsschlüssel: aktive, widerrufene (mit Grund), Zahl, Grenze und die Warnung zum Passwort. */
@@ -1951,7 +1957,8 @@ export async function schluesselUebersicht() {
   if (status !== 200) throw new Error(daten?.fehler || "Abruf fehlgeschlagen.");
   return { schluessel: daten.schluessel || [], widerrufen: daten.widerrufen || [],
     aktiv: Number(daten.aktiv) || 0, grenze: Number(daten.grenze) || 5,
-    standardTage: Number(daten.standardTage) || 90, warnung: String(daten.warnung || "") };
+    standardTage: Number(daten.standardTage) || 90, warnung: String(daten.warnung || ""),
+    zwecke: Array.isArray(daten.zwecke) ? daten.zwecke : [] };
 }
 
 export async function schluesselListe() {
