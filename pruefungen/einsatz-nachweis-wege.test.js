@@ -38,9 +38,11 @@ async function anfrage(handler, pfad, { methode = "GET", rumpf, token } = {}) {
 const api = (pfad, o) => anfrage(daten, pfad, o);
 
 let raumNr = 0;
-async function neuerRaum() {
+/** `abweichungen`: Einteilungen schon im ersten gespeicherten Stand — später nimmt bestandSchreiben Plandaten jenseits der
+    Frist nicht mehr an (F36, plandaten-frist.mjs). */
+async function neuerRaum(abweichungen = {}) {
   const raum = `nwege-${++raumNr}`;
-  await B.bestandSchreiben(laden(), raum, G.personenAngleichen(G.uebergabenAngleichen({ version: 9, mandanten: [mandant()] })), { durch: "Pruefung" });
+  await B.bestandSchreiben(laden(), raum, G.personenAngleichen(G.uebergabenAngleichen({ version: 9, mandanten: [{ ...mandant(), abweichungen }] })), { durch: "Pruefung" });
   const sitzung = async (id, rolle) => (await sitzungAnlegen({ bestand: raum, name: `V N${id}`, rolle, person: id, betrieb: 0,
     mandantId: "m1", einheit: null }, 3600 * 1000)).token;
   return { raum, token: { l1: await sitzung("l1", "leitung"), l2: await sitzung("l2", "leitung"), a1: await sitzung("a1", "mitarbeiter") },
@@ -141,17 +143,15 @@ describe("Aufbewahrung, Löschlauf, Anonymisierung", { timeout: 120000 }, () => 
   });
 
   it("Löschlauf der Leitung (Speichern): abgelaufene Nachweise gehen mit", async () => {
-    const x = await neuerRaum();
+    /* Ein fälliger Dienst, damit der Lauf auch im Bestand etwas zu räumen hat. */
+    const x = await neuerRaum({ "a2|2023-03-01": "F" });
     await erfassen(x, "a1", "a1", "2023-03-01");
     await erfassen(x, "a1", "a1");
-    /* Ein fälliger Dienst, damit der Lauf etwas zu räumen hat. */
-    const g = await B.bestandLesenStreng(laden(), x.raum);
-    const b = structuredClone(g.bestand);
-    b.mandanten[0].abweichungen = { "a2|2023-03-01": "F" };
-    expect((await B.bestandSchreiben(laden(), x.raum, b, { erwarteterStand: g.stand, durch: "Pruefung" })).ok).toBe(true);
+    expect((await bestand(x.raum)).mandanten[0].abweichungen).toEqual({ "a2|2023-03-01": "F" });
     await speichern(x.token.l1, (s) => { s.mandanten[0] = AUF.raeumen(s.mandanten[0], "2026-12-10").mandant; });
     expect((await sicherungen(x.raum)).some((s) => s.einsatzNachweise?.length === 2)).toBe(true);
     expect((await liste(x.raum)).map((e) => e.startAm)).toEqual(["2026-12-05T05:00:00.000Z"]);
+    expect((await bestand(x.raum)).mandanten[0].abweichungen).toEqual({});
   });
 });
 

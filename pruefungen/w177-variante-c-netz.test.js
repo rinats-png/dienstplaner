@@ -4,7 +4,7 @@
    Läufer und Vergleiche: pruefungen/hilfen/w177-orakel.mjs. Kein Produktcode, kein Schalter.
 
    An diesem Netz wird die Umsetzung gemessen. NEU ist seit C6 Variante C (CENTRIC_TEILSPEICHERUNG und
-   CENTRIC_TEILPUT_INKREMENTELL). Sonst ändert sich hier nur, was als künftige Erwartung (it.todo) markiert ist — mit
+   CENTRIC_TEILPUT_INKREMENTELL). Sonst ändert sich hier nur, was als künftige Erwartung (it.todo) markiert war — mit
    begründetem Nachtrag.
 
    1. Orakel: Referenz ist der heutige VOLLWEG. Je Änderungsart (Plan, Abweichung, Stempel, Ist, Abschluss, Löschlauf)
@@ -25,8 +25,12 @@
    ========================================================================== */
 
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import { writeFile } from "node:fs/promises";
-import { ALTFEHLER, ROLLEN, FEST, ausgang, ausgangsbestand, bestandUnterschiede, kopie, lauf, unterschiede } from "./hilfen/w177-orakel.mjs";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { ALTFEHLER, ROLLEN, FEST, ausgang, ausgangsbestand, bestandUnterschiede, inhaltGleich, kopie, lauf, unterschiede } from "./hilfen/w177-orakel.mjs";
 import { SZENARIEN, bestandW147 } from "./hilfen/w147-teilput-rahmen.mjs";
 import { stichtage } from "../server/lib/aufbewahrung.mjs";
 
@@ -602,7 +606,36 @@ describe("W177 Parallelität: gleichzeitige Teiländerungen, Stempel und Abschlu
     /* Der zweite Betrieb bleibt unberührt. */
     expect(e.gespeichert.mandanten[1].abweichungen).toEqual(ausgangsbestand().mandanten[1].abweichungen);
   });
-  it.todo("künftig (AP 6): bei veraltetem Stand Rückfall auf den Drei-Wege-Abgleich, gezählt im Protokoll; Ergebnis gleich dem Vollweg");
+  /* AP 6 (Plan §1.3 Nr. 2, §4 C2): Einen eigenen Drei-Wege-Abgleich braucht C nicht. Ein veralteter Stand mit anderer
+     Zelle schreibt C unmittelbar; trifft er dieselbe Zelle, fällt die Anfrage auf Stufe 1 zurück ("abgleich"), gezählt im
+     Arbeitsspeicher (rueckfaelle(), bewusst nicht im Betriebsprotokoll, I9). */
+  it("AP 6: veralteter Stand: andere Zelle schreibt C, dieselbe Zelle fällt gezählt auf Stufe 1 zurück; Ergebnis gleich dem Vollweg", async () => {
+    let rueckfall;
+    const schritte = (weg) => async (api) => {
+      const { rueckfaelle } = await import("../server/lib/teilweg-auswahl.mjs");
+      const vorher = rueckfaelle();
+      const gL = await api.lesen("LT"), gP = await api.lesen("PL");
+      const schreibe = (r, g, zellen) => (weg === "voll" ? api.voll(r, api.vollRumpf(g, zellen)) : api.teile(r, api.delta(g, zellen)));
+      await schreibe("LT", gL, [z("abweichungen", "a1|2026-12-20", "F")]);
+      /* Veraltet, andere Zelle: Der Voll-PUT weist jeden veralteten Stand ab (409), der Teilweg vergleicht je Zelle
+         (schon Stufe 1). Die Referenz trägt dieselbe Änderung deshalb nach dem Neuladen ein. */
+      await schreibe("PL", weg === "voll" ? await api.lesen("PL") : gP, [z("abweichungen", "b1|2026-12-21", "N")]);
+      await schreibe("PL", gP, [z("abweichungen", "a1|2026-12-20", "N")]);   // veraltet, dieselbe Zelle
+      rueckfall = Object.fromEntries(Object.entries(rueckfaelle()).map(([g, n]) => [g, n - (vorher[g] || 0)]).filter(([, n]) => n));
+    };
+    const vorherC = cWeg.geschrieben;
+    const teil = await lauf(vi, NEU, ausgangsbestand(), schritte("teil"));
+    expect(cWeg.geschrieben - vorherC).toBe(2);
+    expect(rueckfall).toEqual({ abgleich: 1 });
+    const voll = await lauf(vi, NEU, ausgangsbestand(), schritte("voll"));
+    const stufe1 = await lauf(vi, HEUTE, ausgangsbestand(), schritte("teil"));
+    expect(schreibend(teil).map((x) => x.status)).toEqual([200, 200, 409]);
+    expect(schreibend(voll).map((x) => x.status)).toEqual([200, 200, 409]);
+    expect(schreibend(teil).map(ausgang)).toEqual(schreibend(stufe1).map(ausgang));
+    expect(bestandUnterschiede(voll.gespeichert, teil.gespeichert)).toEqual([]);
+    const m = teil.gespeichert.mandanten[0];
+    expect([m.abweichungen["a1|2026-12-20"], m.abweichungen["b1|2026-12-21"]]).toEqual(["F", "N"]);
+  });
 });
 
 /** W147-Folgen für den Rückweg (Antworten und alle Dateien byte-gleich). */
@@ -633,8 +666,95 @@ describe("W177 Rückweg: Schalter nicht genau „true“ ⇒ byte-gleich zum heu
     const b = await lauf(vi, HEUTE, bestand, async (api) => { await sz.schritte(w147api(api)); await api.aendern("teil", "LT", [z("abweichungen", "m0|2026-12-27", "F")]); });
     expect(unterschiede(a, b).length).toBeGreaterThan(0);
   });
-  it.todo("künftig (AP 7): CENTRIC_TEILPUT_INKREMENTELL=true ohne CENTRIC_TEILSPEICHERUNG wirkt nicht (byte-gleich zum Server ohne Teilweg)");
-  it.todo("künftig (AP 7): Image-Wechsel auf ALT (73cb0ceb) bzw. 5a1dca7b liest den unter C geschriebenen Stand unverändert (Scherben und Hash-Vermerk gleich)");
+  it("AP 7: CENTRIC_TEILPUT_INKREMENTELL=true ohne CENTRIC_TEILSPEICHERUNG wirkt nicht (byte-gleich zum Server ohne Teilweg)", async () => {
+    const schritte = async (api) => {
+      const g = await api.lesen("LT");
+      await api.voll("LT", api.vollRumpf(g, [z("abweichungen", "a1|2026-12-15", "F")]));
+      await api.stempeln("A1", "start");
+      await api.korrektur("LT", { personId: "a1", datum: "2026-12-02", start: "05:58", ende: "14:30", grund: "Ausstempeln zu früh" });
+      await api.abschluss("LT", { aktion: "abschliessen", monat: "2026-10", trotzPrueffaellen: true });
+      await api.teile("LT", { format: 1, epoche: "", zellen: [] });
+    };
+    const ohne = { CENTRIC_TEILSPEICHERUNG: undefined, CENTRIC_TEILPUT_INKREMENTELL: undefined };
+    const vorherC = cWeg.geschrieben;
+    const a = await lauf(vi, { umgebung: ohne }, ausgangsbestand(), schritte);
+    const b = await lauf(vi, { umgebung: { ...ohne, CENTRIC_TEILPUT_INKREMENTELL: "true" } }, ausgangsbestand(), schritte);
+    expect(unterschiede(a, b)).toEqual([]);
+    expect(b.antworten.at(-1).status).toBe(404);                              // kein Teilweg
+    expect(schreibend(b).slice(0, -1).map((x) => x.status)).toEqual([200, 200, 200, 200]);
+    expect(cWeg.geschrieben).toBe(vorherC);
+  });
+});
+
+/* =====================================================================================================
+   Image-Wechsel (AP 7): Was C geschrieben hat, liest der Vorstand unverändert.
+   Abweichung vom Plan-Stand 05.12. (73cb0ceb, 5a1dca7b): Diese Images stehen nicht mehr in der Rückwegkette; Bezug ist
+   f8adcaca, der Rückweg der Auslieferung 4bf (13.12.). Die CI checkt flach aus und kennt den Commit nicht. Deshalb
+   immer: (a) dieselben Dateien wie Stufe 1 (kein eigenes Format) und (b) ein frischer Prozess mit Schalter aus liest und
+   schreibt darauf. Wo der Commit vorliegt, läuft (b) zusätzlich mit dessen echtem Servercode.
+   ===================================================================================================== */
+
+const VORSTAND = "f8adcaca";
+const WURZEL = fileURLToPath(new URL("..", import.meta.url));
+const vorstandDa = (() => {
+  try { execFileSync("git", ["cat-file", "-e", `${VORSTAND}^{commit}`], { cwd: WURZEL, stdio: "ignore" }); return true; } catch { return false; }
+})();
+
+describe("W177 Image-Wechsel: der Vorstand liest den unter C geschriebenen Stand unverändert", () => {
+  const schritte = async (api) => {
+    await api.aendern("teil", "LT", [z("abweichungen", "a1|2026-12-15", "F"), z("abweichungen", "b1|2026-12-17", null)]);
+    await api.aendern("teil", "PL", [z("erfassung", "b1|2026-12-01", { start: "06:00", ende: "14:00", bestaetigt: false, grund: "" })]);
+    await api.aendern("teil", "LT", [z("abweichungen", "m0|2027-06-10", "F")]);       // neue Scherbe
+    await api.aendern("teil", "LT", [z("abweichungen", "m0|2027-07-10", "F")]);
+    await api.aendern("teil", "LT", [z("abweichungen", "m0|2027-07-10", null)]);      // Scherbe entfällt wieder
+  };
+  let c;
+  beforeAll(async () => {
+    const vorher = cWeg.geschrieben;
+    c = await lauf(vi, NEU, ausgangsbestand(), schritte);
+    expect(cWeg.geschrieben - vorher).toBe(5);
+    expect(schreibend(c).map((x) => x.status)).toEqual([200, 200, 200, 200, 200]);
+  });
+
+  /** Die Dateien des C-Laufs in eine neue Ablage legen und mit dem Servercode unter `code` in eigenem Prozess öffnen. */
+  async function vorstandLiest(code) {
+    const daten = await mkdtemp(path.join(tmpdir(), "centric-w177-image-"));
+    try {
+      for (const [n, text] of Object.entries(c.dateien)) {
+        await mkdir(path.dirname(path.join(daten, n)), { recursive: true });
+        await writeFile(path.join(daten, n), text);
+      }
+      const aus = execFileSync(process.execPath, [path.join(WURZEL, "pruefungen/hilfen/w177-vorstand-lesen.mjs"), code],
+        { cwd: code, env: { PATH: process.env.PATH, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien",
+          CENTRIC_PFEFFER: process.env.CENTRIC_PFEFFER, CENTRIC_TEILSPEICHERUNG: "true" }, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+      return JSON.parse(aus.trim().split("\n").at(-1));
+    } finally { await rm(daten, { recursive: true, force: true }); }
+  }
+  const pruefen = (e) => {
+    expect(e.get).toBe(200);
+    expect(e.put).toBe(200);
+    expect(bestandUnterschiede(c.gespeichert, e.gelesen)).toEqual([]);                 // streng: Scherben gegen Hash-Vermerk
+    expect(bestandUnterschiede(c.gespeichert, e.nachPut)).toEqual(["m1.abweichungen.a1|2026-12-24"]);
+  };
+
+  it("kein eigenes Format: dieselben Dateien mit demselben Inhalt wie nach Stufe 1", async () => {
+    const stufe1 = await lauf(vi, HEUTE, ausgangsbestand(), schritte);
+    expect(Object.keys(c.dateien)).toEqual(Object.keys(stufe1.dateien));
+    expect(Object.keys(c.dateien).filter((k) => !inhaltGleich(c.dateien[k], stufe1.dateien[k]))).toEqual([]);
+  });
+  it("frischer Prozess mit Schalter aus liest unverändert und schreibt darauf", async () => {
+    pruefen(await vorstandLiest(WURZEL));
+  });
+  it.skipIf(!vorstandDa)(`Servercode ${VORSTAND} (nur mit voller Historie) liest unverändert und schreibt darauf`, async () => {
+    const code = await mkdtemp(path.join(tmpdir(), "centric-w177-code-"));
+    try {
+      const archiv = path.join(code, "stand.tar");
+      execFileSync("git", ["archive", "--format=tar", "-o", archiv, VORSTAND, "server", "src", "package.json"], { cwd: WURZEL });
+      execFileSync("tar", ["-xf", archiv, "-C", code]);
+      await symlink(path.join(WURZEL, "node_modules"), path.join(code, "node_modules"), "dir");
+      pruefen(await vorstandLiest(code));
+    } finally { await rm(code, { recursive: true, force: true }); }
+  });
 });
 
 

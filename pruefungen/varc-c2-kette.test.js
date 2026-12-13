@@ -14,8 +14,7 @@
    ========================================================================== */
 
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import { isDeepStrictEqual } from "node:util";
-import { ausgangsbestand, lauf, unterschiede } from "./hilfen/w177-orakel.mjs";
+import { ausgangsbestand, inhaltGleich, lauf, unterschiede } from "./hilfen/w177-orakel.mjs";
 
 /* ---- Feste Zufallsfolge wie W177 ---- */
 vi.mock("node:crypto", async (orig) => {
@@ -95,17 +94,6 @@ async function gezaehlt(laeufer, bestand, schritte, erzwingen = null, extra = {}
   } finally { globalThis.__varcC2 = null; }
 }
 
-const json = (t) => { try { return { ok: true, w: JSON.parse(t) }; } catch { return { ok: false }; } };
-/** Inhalt gleich: JSON ohne Schlüsselreihenfolge, Zeilenprotokolle je Zeile, sonst Text. */
-function inhaltGleich(a, b) {
-  if (a === b) return true;
-  const ja = json(a), jb = json(b);
-  /* Hülle der Dateiablage: `etag` ist der Hash der Bytes — bei gleichem Inhalt in anderer Schlüsselfolge anders. */
-  const ohneEtag = (w) => (w && typeof w === "object" && "fassung" in w && "daten" in w ? { ...w, etag: null } : w);
-  if (ja.ok && jb.ok) return isDeepStrictEqual(ohneEtag(ja.w), ohneEtag(jb.w));
-  const la = a.split("\n"), lb = b.split("\n");
-  return la.length === lb.length && la.every((x, i) => x === lb[i] || (json(x).ok && json(lb[i]).ok && isDeepStrictEqual(json(x).w, json(lb[i]).w)));
-}
 /** Unterschiede Stufe 1 ↔ C: Antworten byte-gleich (wie W147), Dateien dem Inhalt nach. */
 function gleichwertig(a, b) {
   const aus = unterschiede({ ...a, dateien: {} }, { ...b, dateien: {} });

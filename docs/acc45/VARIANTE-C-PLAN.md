@@ -247,22 +247,31 @@ dem Lesen zurückfällt) und `ausserhalb` (zusätzlich gelesene Scherbe außerha
 Stufe 1, Segmentschreiber nicht gerufen. Mutanten VC15–VC18 werden rot (VC17: ohne Rückfall schriebe `bestandSchreiben` den
 Teilbestand).
 
+**W177 AP 6/AP 7 (Zweig `lokal/vc-ap67-1213`, 13.12.):** Die drei restlichen `it.todo` sind Tests. AP 6 (nach 1.3 Nr. 2
+ohne eigenen Drei-Wege-Abgleich): Ein veralteter Stand mit anderer Zelle wird unter C geschrieben, dieselbe Zelle fällt
+als `abgleich` auf Stufe 1 (409); gezählt in `rueckfaelle()`, nicht im Betriebsprotokoll (I9); Ablage gleich dem Vollweg,
+der selbst jeden veralteten Stand abweist (die Referenz lädt vor der fremden Zelle neu). AP 7: Schalter `true` ohne
+Teilspeicherung ist byte-gleich zum Server ohne Teilweg. Image-Wechsel: **abweichend vom Stand 05.12. (73cb0ceb,
+5a1dca7b, nicht mehr in der Rückwegkette) ist der Bezug `f8adcaca`**, Rückweg der Auslieferung 4bf. Die CI checkt flach
+aus, deshalb dort: dieselben Dateien mit demselben Inhalt wie nach Stufe 1, und ein frischer Prozess mit Schalter aus
+liest sie streng und schreibt darauf (`pruefungen/hilfen/w177-vorstand-lesen.mjs`). Mit voller Historie läuft dasselbe
+zusätzlich mit dem Servercode aus `f8adcaca` (sonst übersprungen). Bei einem neuen Rückweg-Image `VORSTAND` nachführen.
+
 C1–C6 bleiben hinter dem Schalter (Vorgabe aus). Ausgeliefert wird C wie jede Änderung nur mit Freigabe des Images;
 eingeschaltet wird erst nach Lastabnahme und gesonderter Freigabe (Betreiber 06.12., Freigaben).
 
 ## 5. Rückweg
 
 - **Schalter aus** (jeder Wert außer genau `true`): Stufe 1, byte-gleich zu heute (W177 Rückweg: 4 Folgen × 5 Werte).
-- **Image-Wechsel:** kein neues Datenformat, gleiche Scherben und Vermerke. Prüfung mit `datenvertraeglichkeit.mjs`
-  hin und zurück gegen Produktion `b698166b` und Rückweg `f0d1e9c5` (dort vorher die beiden Stände als Alt-Stand
-  nachziehen, Wiederanlaufstand).
+- **Image-Wechsel:** kein neues Datenformat, gleiche Scherben und Vermerke. Geprüft in W177 (Image-Wechsel, Bezug
+  `f8adcaca`); vor der Aktivierung zusätzlich `datenvertraeglichkeit.mjs` hin und zurück gegen die dann laufenden Images.
 - **Sicherung** vor und nach der Auslieferung; Schalter erst nach der Startprobe und nur für einzelne Betriebsgrößen.
 - Fällt im Betrieb ein Fall auf, der nur auf C anders ist: Schalter aus (Neuerzeugung des Containers), Fall ins Orakel.
 
 ## 6. Testplan
 
 1. **Prüfnetz W147/W177** dauerhaft in `pruefung:wp48-teilweg`; ab C6 läuft NEU mit Schalter an. Die `it.todo`
-   (AP 4–7) werden in C1–C6 zu Tests; keine neue Abweichung ohne Eintrag mit Grund.
+   (AP 4–7) sind zu Tests geworden; keine neue Abweichung ohne Eintrag mit Grund.
 2. **Vergleichsorakel N-14 als Gegenprobe:** W216, W218 und W228 laufen zusätzlich mit `CENTRIC_TEILPUT_INKREMENTELL=true`
    gegen **dieselben** Basen. Eine Abweichung ist ein Befund, keine neue Basis (`N14-ORAKEL.md` §2). Dafür lassen die
    Tests den Schalter in einem zweiten Durchgang zu (sie entfernen heute alle `CENTRIC_`-Variablen).
