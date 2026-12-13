@@ -21,6 +21,7 @@ import { stundenText } from "../istdaten.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { DOW } from "../lib/datum.js";
 import { urlaubsReferenz, anspruchNachArbeitstagen } from "../../server/lib/arbeitszeitverteilung.mjs";
+import { UrlaubsfristenUebersicht } from "./urlaubsfristen.jsx";
 
 /* Datenreview PR #130 (4): Vorgabe der Einzelanlage. Kein Eintritt „heute“ und keine Funktion „Fachkraft“
    als stille Vorbelegung (leer; das Datum wird beim Speichern zu null). Wochenstunden und Urlaub sind
@@ -122,6 +123,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
           sub: `auf ${kennzahlen.plus.length} Personen` },
       ]} />
       {kennzahlen.mitKonto > 0 && <KontobeginnHinweis sitz={sitz} akt={akt} ym={ym} />}
+      <UrlaubsfristenUebersicht sitz={sitz} m={m} personen={zeilen.map((z) => z.p)} akt={akt} oeffnePerson={oeffnePerson} />
 
       {darf(sitz, "staff.edit") && m.personen.filter((p) => !p.austritt && gelistet(p)).length <= 1 && (
         <Card style={{ padding: 28, marginBottom: 22 }}>

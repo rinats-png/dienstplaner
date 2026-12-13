@@ -24,6 +24,7 @@ import { EinsatzregelListe } from "./einsatzregelliste.jsx";
 import { EinsatzAuswertungKarte } from "../komponenten/einsatz-auswertung.jsx";
 import { ArbeitszeitverteilungKarte, OhneGutschriftHinweis } from "./arbeitszeitverteilung.jsx";
 import { UrlaubsanspruchKarte } from "./urlaubsanspruch.jsx";
+import { UrlaubsfristenKarte } from "./urlaubsfristen.jsx";
 import { darfHoechstzahlUeberschreiten } from "../warnstufen.js";
 
 
@@ -54,6 +55,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
   const [eintrittFehler, setEintrittFehler] = useState(null);
   const [einw, setEinw] = useState(null);
   const [urlaubOffen, setUrlaubOffen] = useState(false);
+  const [fristenOffen, setFristenOffen] = useState(false);
   if (!p) return null;
   const jahr = Number(ym.slice(0, 4)), d0 = heute();
   const st = stichtag(p, d0), ab = vers.ab || st;
@@ -79,7 +81,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
 
   return (
     <Sheet open onClose={onClose} titel={`${p.vorname} ${p.nachname}`} width={800} sofort
-      erledigt={!akteEntwurfOffen(m, p, { form, vers, eintrittRoh, einw }, d0) && !urlaubOffen}>
+      erledigt={!akteEntwurfOffen(m, p, { form, vers, eintrittRoh, einw }, d0) && !urlaubOffen && !fristenOffen}>
       <div style={{ display: "flex", gap: 9, alignItems: "center", marginBottom: 22, flexWrap: "wrap" }}>
         <Pill tone="accent">{e ? e.name : "ohne Zuordnung"}</Pill>{p.funktion && <Pill>{p.funktion}</Pill>}
         {(p.eintritt === null || p.eintritt === "") && <Pill tone="warn">Eintritt fehlt</Pill>}
@@ -116,6 +118,8 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
           </div>
         </div>
       </>)}
+
+      <UrlaubsfristenKarte key={p.id} sitz={sitz} m={m} p={p} akt={akt} onOffen={setFristenOffen} />
 
       <Lab style={{ marginBottom: 11 }}>Qualifikationen</Lab>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 22 }}>
