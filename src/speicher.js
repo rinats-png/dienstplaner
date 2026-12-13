@@ -40,6 +40,10 @@ let etag = null;
 let offen = null;            // ausstehender Schreibvorgang
 let uhr = null;
 let unterwegs = 0;           // Zahl der abgeschickten PUTs, deren Antwort aussteht (beim Schließen kann es mehr als einer sein)
+/* N14-REST: Mit keepalive nimmt der Browser zusammen höchstens 64 KiB an — ein größerer Rumpf wird sofort abgelehnt
+   (TypeError, nichts geht hinaus): Ein bloßer Reiterwechsel meldete dann „Keine Verbindung" und speicherte nicht.
+   Größere Rümpfe gehen deshalb ohne keepalive hinaus (beim echten Schließen fragt beforeunload nach). */
+export const KEEPALIVE_MAX = 60 * 1024;
 /** Fünfter Review B-2: Ein PUT, der nicht antwortet, bricht nach dieser Zeit ab (Fehlerart „netz“, Wiederholen möglich). */
 export const SCHREIBEN_ZEITGRENZE = 45000;
 
@@ -173,6 +177,8 @@ const rumpfVerwerfen = (a) => a.text?.().catch(() => {});
 
 async function ruf(pfad, opt = {}) {
   const gesendet = token;
+  if (opt.keepalive && typeof opt.body === "string" && new TextEncoder().encode(opt.body).length > KEEPALIVE_MAX)
+    opt = { ...opt, keepalive: false };
   const a = await fetch(`/api/${pfad}`, { ...opt, headers: { ...kopf(), ...(opt.headers || {}) } });
   kontaktMerken(a);
   let d = null;
@@ -823,7 +829,7 @@ export function ausstehendGesichert() { if (gescheitert) gescheitert = { ...gesc
 export function teilwegVerwerfen() {
   /* Bis zum Neuladen geht nichts mehr hinaus — auch kein Voll-PUT des alten Stands über einen neu aufgesetzten. */
   neuLadenSperre = true;
-  teil = null; teilRoh = null; offen = null;
+  teil = null; teilRoh = null; offen = null; gescheitert = null;
   if (uhr) { clearTimeout(uhr); uhr = null; }
 }
 
@@ -1090,7 +1096,7 @@ export const ausstehend = () => (gescheitert ? { ...gescheitert.lage } : null);
     (W9-B7). Eine Netz- oder Serverstörung ist erledigt, sobald nichts mehr aussteht — auch wenn das erneute Senden nicht
     aus der Leiste kam (Antrag im Blatt). Andere Lagen bleiben. */
 export const lageNachSpeichern = (lage) => (lage && (lage.art === "regel"
-  || (["netz", "server", "unbekannt"].includes(lage.art) && !gescheitert)) ? null : lage);
+  || (["netz", "server", "unbekannt", "abgewiesen", "zuViel", "zuGross"].includes(lage.art) && !gescheitert)) ? null : lage);
 
 /** Nimmt den letzten gescheiterten Versuch noch einmal auf. */
 export async function nochmalSchreiben() {
@@ -1245,7 +1251,6 @@ function fehlerart(e, status) {
   if (status === 403 && e && eintragFestFehler(e.code)) return "eintragFest";
   if (status === 403 && e && e.code === MODUL_WIRKT_NICHT_CODE) return "modulAus";
   if (status === 403) return "keinRecht";
-  if (status === 409 && e && e.code === "STARTSALDO_ABGEWIESEN") return "startsaldo";   // B-N3: Absage mit Klartext, kein Konflikt
   if (status === 413) return "zuGross";
   /* P2-12 (Folgepunkt (1) Review #344): Ein Eintrag mit einem Kalendertag, den es nicht gibt (2026-02-30) — keine
      unbekannte Störung, und „Noch einmal senden" hülfe nicht (derselbe Stand, dasselbe 422). */
@@ -1254,6 +1259,10 @@ function fehlerart(e, status) {
   /* WP-22 (Review B zu #631): geänderte Mindestruhezeit außerhalb 11–24 h — derselbe Stand scheiterte wieder. */
   if (status === 422 && e && e.code === RUHEZEIT_UNGUELTIG_CODE) return "ruhezeit";
   if (status && status >= 500) return "server";
+  /* N14-REST: jede weitere Absage zum Inhalt (Personalnummer, Startsaldo, ungültiger Wert) trägt den Grund des Servers;
+     429 geht später noch einmal. Ein 409 mit fremdem Stand kommt hier nie an (Konfliktweg). */
+  if (status === 429) return "zuViel";
+  if (status === 400 || status === 409 || status === 422) return "abgewiesen";
   if (e && (e.name === "AbortError" || e.name === "TimeoutError")) return "netz";   // Zeitgrenze (B-2)
   if (e && e.teilNetz) return "netz";   // WP-48.5: Teilweg ohne Antwort (Ausgang unklar)
   if (e && (e.name === "TypeError" || /fetch|network|Failed to fetch/i.test(String(e.message))))
@@ -1501,6 +1510,7 @@ async function teilwegSchreiben(auftrag, beimSchliessen, vollGewuenscht, abbruch
   if (a.status === 422 && (d.code === KALENDERTAG_CODE || d.code === SCHICHTMODELL_CODE || d.code === RUHEZEIT_UNGUELTIG_CODE)) kalendertagAngaben(f, d);
   /* E1/B-P3: Begründung einer 403 auch auf dem Teilweg (wie beim Voll-PUT). */
   if (a.status === 403 && d.code === REGEL_SPERRE_CODE) /** @type {any} */ (f).ziel = regelZiel(d);   // W9-B7
+  if (!(/** @type {any} */ (f).text) && typeof d.text === "string") /** @type {any} */ (f).text = d.text.slice(0, 500);
   const g = grund403(a.status, d);
   if (g) /** @type {any} */ (f).grund = g;
   return { weiter: false, status: a.status, fehler: f };
@@ -1702,6 +1712,12 @@ async function schreibenAusfuehren(beimSchliessen) {
       if (auftrag.ausnahme && angenommeneAngaben.has(auftrag.ausnahme)) auftrag.ausnahme = null;
       if (auftrag.ausnahme) { ausnahmeAbgewiesen(String(daten?.text || daten?.fehler || "Der Bestand hat sich geändert.")); return; }
       if (konfliktSperre) gescheitert = { auftrag, lage: konfliktLageText() };
+      /* N14-REST: Ohne Teilweg-Zustand (Rückfall ohne Fähigkeit) holt nichts die Eingabe nach — sie bleibt ausstehend und
+         sichtbar, auch wenn das Konfliktfenster mit „Später entscheiden" zugeht. */
+      const bleibtLiegen = vollSperre && !teil && !teilRoh;
+      if (bleibtLiegen) gescheitert = { auftrag, lage: { art: "vollGesperrt", text: "Gleichzeitig bearbeitet — erst neu laden.",
+        status: 409, zeit: new Date().toISOString() } };
+      if (bleibtLiegen && auftrag.onFehler) auftrag.onFehler(gescheitert.lage);
       if (auftrag.onKonflikt) auftrag.onKonflikt(daten);
       /* Ohne Konfliktfenster (z. B. der zweite Versuch nach „Meinen Stand übernehmen"): wenigstens die Leiste. */
       else if (konfliktSperre && auftrag.onFehler) auftrag.onFehler(gescheitert.lage);
@@ -1717,6 +1733,7 @@ async function schreibenAusfuehren(beimSchliessen) {
          in die Lage (grund403). */
       const g = grund403(status, daten);
       if (g) f.grund = g;
+      if (!f.text && typeof daten?.text === "string") f.text = daten.text.slice(0, 500);
       if (status === 403 && f.code === REGEL_SPERRE_CODE) f.ziel = regelZiel(daten);   // W9-B7: betroffener Eintrag
       throw f;
     }
@@ -1751,6 +1768,8 @@ async function schreibenAusfuehren(beimSchliessen) {
       /* WP-22 (Review B zu #631): Einstellung Ruhezeit abgewiesen (422 RUHEZEIT_EINSTELLUNG_UNGUELTIG). Die Leiste
          (speicherlage.jsx, V4-3b-Schnitt eingefroren) kennt die Lage noch nicht und zeigt die allgemeine; der
          verständliche Grund des Servers steht als „Begründung“ darunter (nie der Code). Eigene Leiste: offener Punkt. */
+      : art === "abgewiesen"
+        ? { art, text: String(e.text || e.message), status, zeit: new Date().toISOString() }
       : art === "ruhezeit"
         ? { art, text: String(e.message), grund: String(e.text || e.message).slice(0, 500), status, zeit: new Date().toISOString(),
           feld: typeof e.feld === "string" ? e.feld : null }
@@ -1837,11 +1856,10 @@ if (typeof window !== "undefined") {
   window.addEventListener("beforeunload", (e) => {
     /* WP-48.5: Auf dem Teilweg kann Ungespeichertes auch ohne wartenden Auftrag liegen (offene Frage, unklarer
        Ausgang, „neu laden") — dann nichts senden, aber nachfragen. Ohne Teilweg ist teilOffen() immer falsch. */
-    /* Review #350: nach einem Löschlauf: nichts senden, aber nachfragen, solange Ungesichertes gescheitert ist. */
-    const pflichtOffen = neuLadenPflicht && !!gescheitert && !gescheitert.gesichert;
-    /* Konfliktsperre: nichts senden (jetztSchreiben hält an), aber nachfragen, solange Ungesichertes aussteht. */
-    const konfliktUngesichert = !!konfliktSperre && !!gescheitert && !gescheitert.gesichert;
-    if (!offen && !teilOffen() && !pflichtOffen && !konfliktUngesichert) return;
+    /* N14-REST: auch nach jedem gescheiterten Speichern (Netz, Server, Sitzung, Absage, Konflikt, Löschlauf) und solange
+       eine Anfrage unterwegs ist, bis die Eingaben als Datei gesichert sind — sonst gingen sie beim Schließen ohne Frage verloren. */
+    const ungesichert = !!gescheitert && !gescheitert.gesichert;
+    if (!offen && !teilOffen() && !ungesichert && !unterwegs) return;
     if (offen && !neuLadenPflicht) jetztSchreiben(true);
     /* Zusätzlich nachfragen: keepalive ist zuverlässig, aber nicht
        garantiert. Bei einem Monatsplan wiegt eine Rückfrage leichter als

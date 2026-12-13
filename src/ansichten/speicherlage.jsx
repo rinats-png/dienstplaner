@@ -164,6 +164,19 @@ export const SPEICHERLAGE = {
       + "Datei sichern.",
     verwerfen: true,
   },
+  /* N14-REST: eine Absage zum Inhalt (Personalnummer, Startsaldo, ungültiger Wert). Derselbe Stand scheiterte wieder. */
+  abgewiesen: {
+    titel: "Der Server hat die Änderung nicht angenommen — sie ist nicht gespeichert",
+    text: "Gespeichert wurde nichts, auch keine andere Änderung seit dem letzten Speichern. Der Grund steht unten. "
+      + "Korrigiere die Angabe — das nächste Speichern nimmt dann alle Änderungen mit. Oder verwirf die nicht gespeicherten "
+      + "Änderungen und lade neu; sichere sie vorher bei Bedarf als Datei.",
+    verwerfen: true,
+  },
+  zuViel: {
+    titel: "Gerade zu viele Anfragen — die letzten Änderungen sind noch nicht gespeichert",
+    text: "Warte einen Moment und sende dann noch einmal. Die Änderungen bleiben in diesem Reiter erhalten.",
+    nochmal: true,
+  },
   unbekannt: {
     titel: "Die letzten Änderungen sind nicht gespeichert",
     text: "Woran es lag, ist von hier aus nicht zu erkennen. Ein zweiter Versuch ist "
@@ -211,7 +224,7 @@ export const OHNE_ABSAGE_TEXT = "Die Konfliktfrage gehört zur vorherigen Anmeld
    den Fokus — je Absage einmal, nicht bei jedem weiteren Speicherversuch mit demselben Grund. Netz, Sitzung und
    Serverfehler nicht: Dort tippt jemand womöglich weiter, und die Eingaben gehen beim nächsten Versuch mit. */
 export const ABSAGE_ARTEN = Object.freeze(["regel", "keinRecht", "eintragFest", "modulAus", "kalendertag", "schichtmodell",
-  "stempelStand", "ausnahmeZurueck"]);
+  "stempelStand", "ausnahmeZurueck", "abgewiesen"]);
 /* B1 (Review): Wer gerade in ein Feld tippt, behält den Fokus — die Leiste (role=alert) wird angesagt und rückt erst
    ins Bild, wenn das Feld verlassen ist. */
 const tipptGerade = () => {

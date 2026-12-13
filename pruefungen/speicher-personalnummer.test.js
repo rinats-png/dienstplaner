@@ -72,7 +72,7 @@ describe("B-N3: 409 STARTSALDO_ABGEWIESEN im Client", () => {
     await SP.schreib(stand("P-1"), { sofort: true, onFehler: (l) => fehler.push(l), onKonflikt: (d) => konflikt.push(d) });
     expect(konflikt).toEqual([]);
     expect(fehler).toHaveLength(1);
-    expect(fehler[0]).toMatchObject({ art: "startsaldo", text: T, status: 409 });
+    expect(fehler[0]).toMatchObject({ art: "abgewiesen", text: T, status: 409 });
     antworten.push(antwort(200, { etag: "8" }));
     const ok = [];
     await SP.schreib(stand("P-2"), { sofort: true, onGespeichert: (b) => ok.push(b), onKonflikt: (d) => konflikt.push(d) });
