@@ -151,6 +151,8 @@ const FAELLE = Object.freeze([
   { fall: "Kernänderung (Rückfall vor dem Lesen)", c: 0, schritte: [
     ["LT", [], { dienstarten: (w) => w.map((d) => (d.id === "F" ? { ...d, ende: "14:15" } : d)) }],
     ["PL", [z("abweichungen", "b1|2026-12-16", "N")], { zyklus: () => ["F", "N", "-", "F", "N", "-"] }],
+    /* Personen tragen den Startsaldo; ob er sich noch ändern darf, hängt an früheren Konto-Monaten. */
+    ["LT", [], { personen: (w) => w.map((p) => (p.id === "a1" ? { ...p, nachname: "Neu" } : p)) }],
   ] },
 ]);
 
@@ -213,6 +215,54 @@ describe("C2: Schalter an ⇒ gleichwertig zu Stufe 1 je Änderungsart und Rolle
     expect(JSON.parse(c.antworten.at(-1).text).code).toBe("TEILE_KONFLIKT");
     expect(gleichwertig(s1, c)).toEqual([]);
     expect(c.zaehler.paritaet).toBe(1);
+  });
+});
+
+/* C6-Durchsicht: `anheftenZusammen` (anheften.mjs) liest je angehefteter Zelle die Einteilung; fehlt sie in der
+   gelesenen Auswahl, gälte die Anheftung als verwaist und würde aufgehoben. */
+describe("C6: Anheftungen an Einteilungen außerhalb der Auswahl (Rückfall)", () => {
+  const anheften = (tag) => (b) => {
+    const m = b.mandanten[0];
+    m.abweichungen[`m0|${tag}`] = "F";
+    m.angeheftet = { [`m0|${tag}`]: { am: "2026-11-01T08:00:00.000Z", vonRolle: "leitung" } };
+  };
+  const schritte = async (api) => { await api.aendern("teil", "LT", [z("abweichungen", "a1|2026-12-15", "F")], {}, " fern"); };
+
+  it.each([["Zukunft", "2027-08-10"], ["Vergangenheit", "2025-08-12"]])("%s: die Anheftung bleibt wie auf Stufe 1", async (_n, tag) => {
+    const bestand = ausgangsbestand({ zusatz: anheften(tag) });
+    const s1 = await gezaehlt(STUFE1, bestand, schritte);
+    const c = await gezaehlt(C, bestand, schritte);
+    expect(c.antworten.at(-1).status).toBe(200);
+    expect(c.gespeichert.mandanten[0].angeheftet[`m0|${tag}`]).not.toHaveProperty("aufgehobenAm");
+    expect(gleichwertig(s1, c)).toEqual([]);
+    expect(c.zaehler.paritaet).toBe(0);
+  });
+
+  it("innerhalb der Auswahl: kein Rückfall, gleichwertig", async () => {
+    const bestand = ausgangsbestand({ zusatz: anheften("2026-12-22") });
+    const s1 = await gezaehlt(STUFE1, bestand, schritte);
+    const c = await gezaehlt(C, bestand, schritte);
+    expect(gleichwertig(s1, c)).toEqual([]);
+    expect(c.zaehler.paritaet).toBe(1);
+  });
+});
+
+describe("C6: Schrumpfung ab der Schwelle (Rückfall)", () => {
+  it("viele gelöschte Einteilungen: Antworten und Ablage (samt Sicherung) wie auf Stufe 1", async () => {
+    const schritte = async (api) => {
+      const g = await api.lesen("LT");
+      const zellen = Object.keys(g.bestand.mandanten[0].abweichungen)
+        .filter((k) => k.startsWith("m0|2026-12-") || k.startsWith("a1|2026-12-") || k.startsWith("b1|2026-12-")).map((k) => z("abweichungen", k, null));
+      await api.teile("LT", api.delta(g, zellen), " leeren");
+    };
+    const viele = (b) => { const m = b.mandanten[0]; for (let i = 1; i <= 28; i++) for (const p of ["a1", "b1", "m0"]) m.abweichungen[`${p}|2026-12-${String(i).padStart(2, "0")}`] = "F"; };
+    const bestand = ausgangsbestand({ zusatz: viele });
+    const s1 = await gezaehlt(STUFE1, bestand, schritte);
+    const c = await gezaehlt(C, bestand, schritte);
+    expect(c.antworten.at(-1).status).toBe(200);
+    expect(gleichwertig(s1, c)).toEqual([]);
+    /* Die Auswahl wurde gelesen (kein Rückfall wegen ihrer Größe), geschrieben hat aber Stufe 1. */
+    expect(c.zaehler).toEqual({ auswahl: 1, paritaet: 0 });
   });
 });
 

@@ -32,12 +32,14 @@
    Rückfall auf Stufe 1 (heutiger Weg), fail-closed: ungültiger Rumpf oder
    Tag, leere Auswahl, mehr als AUSWAHL_HOECHSTENS Monate, Betrieb nicht
    eindeutig, laufende Korrektur irgendwo im Raum (raumweit wie
-   bestandSchreiben), Stichtage nicht berechenbar. Die übrigen Rückfälle des
+   bestandSchreiben), Stichtage nicht berechenbar, aktive Anheftung in einem
+   Monat außerhalb der Auswahl (Durchsicht C6). Die übrigen Rückfälle des
    Plans (Speicherweg-Anonymisierung, geänderter Startsaldo, Schrumpfung)
    hängen an der Rechnung der Kette und kommen mit C2/C5.
    ========================================================================== */
 
 import { eigenerMandant } from "./rechte.mjs";
+import { ANGEHEFTET_FELD, anheftungSchluesselOk } from "./engine/anheften.mjs";
 import { hatLaufendeKorrektur } from "./monatsabschluss.mjs";
 import { stichtage } from "./aufbewahrung.mjs";
 import { zerlegenSchritte } from "./scherben.mjs";
@@ -152,6 +154,15 @@ export function grenzMonate(betrieb, heute) {
   }
 }
 
+/** Trägt der Betrieb eine nicht aufgehobene Anheftung (Schlüssel „Person|JJJJ-MM-TT") außerhalb der Monate? */
+function anheftungAusserhalb(betrieb, monate) {
+  const karte = betrieb[ANGEHEFTET_FELD];
+  if (!objekt(karte)) return false;
+  const gelesen = new Set(monate);
+  return Object.entries(karte).some(([k, e]) => anheftungSchluesselOk(k) && objekt(e)
+    && !Object.prototype.hasOwnProperty.call(e, "aufgehobenAm") && !gelesen.has(k.slice(-10, -3)));
+}
+
 /**
  * Auswahl für bestandLesenAuswahlStreng auf dem Teilweg (Variante C).
  * `grund` hält nach dem Aufruf den Rückfallgrund (für das Protokoll „teilweg-stufe1:<Grund>"), sonst null.
@@ -177,6 +188,8 @@ export function teilwegAuswahl(sitzung, rumpf, heute) {
     if (!grenze) return nein("stichtag");
     const monate = [...new Set([...r.monate, ...grenze])].sort();
     if (monate.length > AUSWAHL_HOECHSTENS) return nein("auswahl-gross");
+    /* anheftenZusammen liest je aktiver Anheftung die Einteilung: Fehlt ihr Monat, gälte sie als verwaist und würde aufgehoben. */
+    if (anheftungAusserhalb(m, monate)) return nein("anheftung");
     return monate.map((mon) => `${m.id}::${mon}`);
   };
   waehle.grund = null;
