@@ -39,6 +39,10 @@ const WARTE = 1200;          // Millisekunden, bis nach der letzten Änderung ge
 
 let token = null;
 let etag = null;
+/* Der Stand, den die Oberfläche zuletzt gelesen oder gespeichert hat: Das Konfliktfenster unterscheidet damit eigene
+   Änderungen von denen anderer (app/uebernahme.js). Nur Anzeige, nie Grundlage eines Schreibens. */
+let gelesen = null, gelesenNeu = null;
+export const gelesenerStand = () => gelesen;
 /** Review 13.12. (B): ETag des zuletzt gelesenen, noch nicht übernommenen Stands (undefined = keiner). */
 let gelesenerEtag = undefined;
 let offen = null;            // ausstehender Schreibvorgang
@@ -259,7 +263,7 @@ function anmeldungWechselt() {
     return;
   }
   teil = null; teilRoh = null; teilAuftrag = null;
-  etag = null; gelesenerEtag = undefined;
+  etag = null; gelesenerEtag = undefined; gelesen = gelesenNeu = null;
   /* Review #382 A2: Die offene Konfliktfrage bleibt (nichts geht ohne Entscheidung hinaus), aber weder ihr ETag (ETags
      sind Zähler, derselbe Stand in einem anderen Raum ist möglich) noch die Absage mit dem Stand der bisherigen
      Anmeldung wirken weiter. Nach der Entscheidung geht der Auftrag ohne Versionsangabe hinaus (Server: 409). */
@@ -500,7 +504,7 @@ export function abmelden(still = false) {
   token = null; etag = null; name = null; zugang = null;
   /* B-L4c: Der Merker des Sitzungsendes gilt nie über ein Abmelden hinaus (sitzungEndet setzt ihn danach neu). */
   vorSitzungsende = null; vorgaengerVerworfen = false;
-  zeitHinweiseZuruecksetzen();
+  zeitHinweiseZuruecksetzen(); gelesen = gelesenNeu = null;
   /* Der Stempelpuffer bleibt auf dem Gerät (WP-07) — wartende Stempel gehen
      nicht verloren. Ohne Inhaber wird aber nichts mehr gesendet und nichts
      mehr angezeigt; eine andere Person, die sich hier anmeldet, sieht ihn
@@ -579,8 +583,8 @@ export async function lies() {
      Änderungen, App.jsx serverstandNachladen/stempelUebernehmen), schreibt ihn nicht fort — sonst nähme der Server den
      nächsten Voll-PUT (alter Stand + eigene Änderung) ohne Abgleich an und überschriebe fremde Änderungen. Gilt erst mit
      teilwegUebernehmen (dort übernimmt die Oberfläche den Stand). Ohne bisherigen ETag (erstes Lesen) wie bisher sofort. */
-  gelesenerEtag = daten.etag;
-  if (etag === null || etag === undefined) etag = daten.etag;
+  gelesenerEtag = daten.etag; gelesenNeu = daten.bestand;
+  if (etag === null || etag === undefined) { etag = daten.etag; gelesen = daten.bestand; }
   /* IMP-6/P2-24 B: Pflege der Schichtmodelle nur, wenn der Server den Schalter meldet (fehlt die Angabe: aus). */
   schichtmodellPflegeSetzen(daten.schichtmodellPflege === true);
   /* W205 (§ 13 JArbSchG, dunkel): Hinweis nur, wenn der Server den Schalter meldet (fehlt die Angabe: aus). */
@@ -668,7 +672,7 @@ export async function liesZumVergleich() {
  */
 export function teilwegUebernehmen(teilAntwort) {
   /* Review 13.12. (B): Jetzt übernimmt die Oberfläche den gelesenen Stand — erst jetzt gilt sein ETag. */
-  if (gelesenerEtag !== undefined) { etag = gelesenerEtag; gelesenerEtag = undefined; }
+  if (gelesenerEtag !== undefined) { etag = gelesenerEtag; gelesenerEtag = undefined; gelesen = gelesenNeu; }
   if (teilOffen()) return false;
   teil = null;
   teilRoh = teilAntwort && teilAntwort.teile ? teilAntwort : null;
@@ -1295,6 +1299,7 @@ export const konfliktOhneAbsage = () => !!konfliktSperre && !konfliktSperre.date
 export function konfliktLoesen(_wahl) {
   if (!konfliktSperre) return false;
   if (konfliktSperre.etag !== undefined && konfliktSperre.etag !== null) etag = konfliktSperre.etag;
+  if (konfliktSperre.daten && konfliktSperre.daten.bestand) gelesen = konfliktSperre.daten.bestand;
   konfliktSperre = null;
   gescheitert = null;
   return true;
@@ -1658,7 +1663,7 @@ async function sitzungsendeKlaeren() {
 
 /** B-L4c: Alles, was zur vorherigen Sitzung gehört und noch hinausgehen oder angezeigt werden könnte, verwerfen. */
 function vorgaengerVerwerfen() {
-  etag = null;
+  etag = null; gelesen = gelesenNeu = null;
   gescheitert = null;
   planNachtrag = null;
   offen = null;
@@ -1849,7 +1854,7 @@ async function schreibenAusfuehren(beimSchliessen) {
       if (status === 403 && f.code === REGEL_SPERRE_CODE) f.ziel = regelZiel(daten);   // W9-B7: betroffener Eintrag
       throw f;
     }
-    etag = daten.etag;
+    etag = daten.etag; gelesen = auftrag.bestand;
     gescheitert = null;
     planNachtrag = null;   // W196: angenommen — der Nachtrag ist verbraucht
     /* WP-48.5: Rückfall vom Teilweg auf den Voll-PUT gelungen — dessen Basis und Versionen sind damit veraltet. Für den

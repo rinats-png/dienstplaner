@@ -11,12 +11,12 @@
    ========================================================================== */
 
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import { mkdtemp, rm, readFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { meinStandAngleichen } from "../src/app/uebernahme.js";
+import { meinStandAngleichen, uebernahmeSenden, abweichungText } from "../src/app/uebernahme.js";
 
 const WIRT = "127.0.0.1:3000";
 const HEUTE = "2026-11-10";
@@ -294,9 +294,90 @@ describe("Oberfläche: „Meinen Stand übernehmen“", () => {
     expect(html({ ...lage, bestand: m({ erfassung: {} }) })).not.toContain("Nicht übernommen");
   });
 
-  it("Erfolg wird erst nach dem Speichern gemeldet (App.jsx)", async () => {
-    const quelle = await readFile(new URL("../src/App.jsx", import.meta.url), "utf8");
-    expect(quelle.split("Dein Stand wurde übernommen.")).toHaveLength(2);
-    expect(quelle).toContain('onGespeichert: () => melde("Dein Stand wurde übernommen.")');
+  it("Erfolg wird erst nach dem Speichern gemeldet", () => {
+    const meldungen = [], auftraege = [];
+    uebernahmeSenden({ angleichen: (b) => ({ bestand: b, ausgelassen: [] }), stand: () => ({}), setzen: (b) => b,
+      schreib: (b, o) => auftraege.push(o), onFehler() {}, melde: (t) => meldungen.push(t) });
+    expect(meldungen).toEqual([]);
+    auftraege[0].onGespeichert();
+    expect(meldungen).toEqual(["Dein Stand wurde übernommen."]);
+  });
+});
+
+describe("Nachlese: Selbstauskunft, fremde Stempel, zweite Kennung, zu neuer Zugang", () => {
+  const antrag = { id: "sa1", status: "offen", gestellt: "2026-11-09T10:00:00.000Z", von: { personId: "a1" }, wieGeplant: false,
+    vorschlag: { start: "07:00", ende: "15:00" }, grund: "vergessen", abweichung: null, stempel: "keiner", entschieden: null };
+  const SA = { start: null, ende: null, bestaetigt: false, selbstauskunft: antrag };
+  const G = "a1|2026-11-09";
+
+  for (const [titel, meine] of [["eigene Ist-Zeit", ist("06:00", "14:00")], ["Tag fehlt", undefined]]) {
+    it(`fremde Selbstauskunft am ungestempelten Tag (${titel}) ⇒ der gespeicherte Antrag bleibt, der Rest wird gespeichert`, async () => {
+      const { name, T } = await raum();
+      const g = await holen(T.leitung);
+      await fremd(name, (m) => { m.erfassung[G] = SA; });
+      const meiner = mein(g, (m) => { if (meine) m.erfassung[G] = meine; m.abweichungen[`a2|${HEUTE}`] = "F"; });
+      const w = await anfrage("bestand", { methode: "PUT", token: T.leitung, rumpf: { bestand: meiner, etag: g.etag, durch: "Test" } });
+      expect(w.status, w.roh).toBe(409);
+      const n = await uebernehmen(T.leitung, meiner, w);
+      expect(n.status, n.roh).toBe(200);
+      const m = await gespeichert(name);
+      expect(m.erfassung[G]).toEqual(SA);
+      expect(m.abweichungen[`a2|${HEUTE}`]).toBe("F");
+    });
+  }
+
+  const betrieb = (erfassung, extra = {}, personen = [person("l1", "leitung"), person("a1", "mitarbeiter")]) =>
+    ({ mandanten: [{ id: "m1", personen, erfassung, ...extra }] });
+
+  it("fremde Stempel gelten nicht als eigene Abweichung; selbst geänderte Zellen werden genannt", () => {
+    const gelesen = betrieb({ [K]: ist("06:00", "14:00"), [G]: ist("06:00", "14:00") });
+    const meiner = betrieb({ [K]: ist("06:00", "14:00"), [G]: ist("07:00", "14:00") });
+    const server = betrieb({ [K]: ist("08:00", "16:00"), [G]: ist("06:00", "14:00") }, { einstempeln: { [K]: {}, [G]: {} } });
+    const r = meinStandAngleichen(meiner, server, LEITUNG, { gelesen });
+    expect(r.ausgelassen.map((a) => a.datum)).toEqual(["2026-11-09"]);
+    expect(r.bestand.mandanten[0].erfassung).toEqual(server.mandanten[0].erfassung);
+    expect(meinStandAngleichen(meiner, server, LEITUNG).ausgelassen).toHaveLength(2);
+  });
+
+  it("zweite Kennung mit gleicher (auch früherer) Personalnummer zählt als eigene Zeit", () => {
+    for (const zweite of [{ personalnummer: " ab-1 " }, { personalnummer: "neu", frueherePersonalnummern: ["AB-1"] }]) {
+      const personen = [{ ...person("l1", "leitung"), personalnummer: "AB-1" }, { ...person("l2", "mitarbeiter"), ...zweite }];
+      const r = meinStandAngleichen(betrieb({ "l2|2026-11-09": ist("05:00", "13:00") }, {}, personen),
+        betrieb({ "l2|2026-11-09": ist("06:00", "14:00") }, {}, personen), LEITUNG);
+      expect(r.ausgelassen).toHaveLength(1);
+      expect(r.bestand.mandanten[0].erfassung["l2|2026-11-09"].start).toBe("06:00");
+    }
+  });
+
+  it("ENTSCHEIDENDE_NEU: zweiter Versuch ohne die Zeit von Leitung und Planung, Erfolg erst danach und mit Nennung", () => {
+    const personen = [person("l1", "leitung"), person("p2", "planer"), person("a1", "mitarbeiter")];
+    const server = betrieb({ "p2|2026-11-09": ist("06:00", "14:00") }, {}, personen);
+    let stand = betrieb({ "p2|2026-11-09": ist("05:00", "13:00"), [G]: ist("07:00", "15:00") }, {}, personen);
+    const meldungen = [], auftraege = [], fehler = [];
+    uebernahmeSenden({ angleichen: (b, o) => meinStandAngleichen(b, server, LEITUNG, o), stand: () => stand,
+      setzen: (b) => (stand = b), schreib: (b, o) => auftraege.push({ b, ...o }), onFehler: (l) => fehler.push(l), melde: (t) => meldungen.push(t) });
+    auftraege[0].onFehler({ art: "regel", fehler: { code: "ENTSCHEIDENDE_NEU" } });
+    expect([auftraege.length, meldungen.length, fehler.length]).toEqual([2, 0, 0]);
+    expect(auftraege[1].b.mandanten[0].erfassung).toEqual({ "p2|2026-11-09": ist("06:00", "14:00"), [G]: ist("07:00", "15:00") });
+    auftraege[1].onGespeichert();
+    expect(meldungen[0]).toContain("noch zu neu ist: V P2, 09.11.2026.");
+    auftraege[1].onFehler({ art: "regel", fehler: { code: "ENTSCHEIDENDE_NEU" } });
+    expect([auftraege.length, fehler.length]).toEqual([2, 1]);
+  });
+
+  it("Liste nennt Pause und zweiten Abschnitt, sonst „weitere Angaben weichen ab“; ab 21 mit Anzahl", async () => {
+    const e = ist("06:00", "14:00");
+    expect(abweichungText({ meiner: { ...e, pause: 30 }, gespeichert: { ...e, pause: 45 } }))
+      .toBe("dein Stand 06:00–14:00, Pause 30 Min., gespeichert 06:00–14:00, Pause 45 Min.");
+    expect(abweichungText({ meiner: { ...e, zweiterAbschnitt: { start: "17:00", ende: "20:00" } }, gespeichert: e }))
+      .toContain("zweiter Abschnitt 17:00–20:00, gespeichert 06:00–14:00, ohne zweiten Abschnitt");
+    expect(abweichungText({ meiner: { ...e, grund: "x" }, gespeichert: e })).toContain("weitere Angaben weichen ab");
+    const { Konfliktfenster } = await import("../src/ansichten/speicherlage.jsx");
+    const tage = Array.from({ length: 21 }, (_, i) => `a1|2026-11-${String(i + 1).padStart(2, "0")}`);
+    const lage = { monate: ["2026-11"], meiner: betrieb(Object.fromEntries(tage.map((k) => [k, e]))),
+      bestand: betrieb({}, { einstempeln: Object.fromEntries(tage.map((k) => [k, {}])) }) };
+    const html = renderToStaticMarkup(createElement(Konfliktfenster, { lage, onSchliessen() {}, onUebernehmen() {}, melde() {} }));
+    expect(html).toContain("21 Ist-Zeiten");
+    expect(html).toContain("und 1 weitere");
   });
 });
