@@ -128,14 +128,15 @@ describe("Schreiben je Rolle", () => {
       expect(e.mandanten[1], "m2 unverändert").toEqual(g.mandanten[1]);
     });
   }
-  it("Betriebsrat: schreibt weiterhin nicht (auch nicht die eigenen Einstellungen) — keine Rechteausweitung", () => {
+  it("Betriebsrat: nur die eigene Darstellung (Betreiber 13.12., 4B) — Erinnerungen bleiben unverändert", () => {
     const g = bestand();
     const sicht = kopie(bestandFuerRolle(g, ROLLEN.Betriebsrat));
     setzen(sicht, "r1", neu("r1"));
     const e = zusammenfuehren(g, sicht, ROLLEN.Betriebsrat);
-    /* null = keine Schreibberechtigung (daten.mjs: 403); ein Ergebnis dürfte nichts geändert haben. */
-    if (e !== null && !(e && e.verweigert)) expect(pers(m1(e), "r1"), "r1 unverändert").toEqual(pers(m1(g), "r1"));
-    expect(e === null || !!(e && e.verweigert), `Betriebsrat: ${JSON.stringify(e && e.verweigert)}`).toBe(true);
+    const p = pers(m1(e), "r1");
+    for (const k of EIGENE_EINSTELLUNGEN)
+      expect(p[k], k).toEqual(["weckzeit", "benachrichtigung"].includes(k) ? einstellungen("r1")[k] : neu("r1")[k]);
+    expect(e.mandanten[1], "m2 unverändert").toEqual(g.mandanten[1]);
   });
 
   for (const name of EIGENE_SCHREIBER) {

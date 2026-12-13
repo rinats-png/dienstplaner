@@ -18,6 +18,21 @@ test.describe("Weg ins Konto unter Störung", () => {
     await expect(page.getByRole("alert")).toHaveText("Zu viele Versuche. Bitte in 5 Minuten erneut versuchen.");
   });
 
+  test("„Daten sind erfunden“ steht nur bei den Testzugängen, nicht beim Codefeld und nicht ohne Demo", async ({ page }) => {
+    let liste = [{ id: "d1", rolle: "mitarbeiter", gruppe: "Probe" }];
+    await page.route("**/api/demos", (r) => r.fulfill(json(200, { demos: liste })));
+    await page.goto("/");
+    const hinweis = page.getByText("Die Daten sind erfunden");
+    await expect(hinweis).toBeVisible();
+    await page.getByRole("button", { name: "Ich habe einen Zugangscode" }).click();
+    await expect(page.locator("#code")).toBeVisible();
+    await expect(hinweis).toHaveCount(0);
+    liste = [];
+    await page.reload();
+    await expect(page.locator("#code")).toBeVisible();
+    await expect(hinweis).toHaveCount(0);
+  });
+
   test("Einladung: verlorene Antwort erklärt; der angezeigte Code geht nicht mit einem Klick verloren", async ({ page }) => {
     let da = false;
     await page.route("**/api/einladung/annehmen", (r) => (da

@@ -686,6 +686,11 @@ const SELBST_FELDER = [
   "weckzeit", "benachrichtigung",
 ];
 
+/** Betreiberentscheidung 13.12. (4B): die einzigen Felder, die der Betriebsrat an der EIGENEN Person speichert — Darstellung
+    und Bedienung. Keine Kontakt-, Stamm- oder Planungsangaben, auch keine Erinnerungen (weckzeit, benachrichtigung). */
+export const BETRIEBSRAT_EIGENE_FELDER = Object.freeze(["kontrastmodus", "feldmodus", "thema", "dichte", "tour", "einfuehrung",
+  "handbuch", "startansicht", "wenigerBewegung"]);
+
 /* Felder des Gesamtbestands, die jede Rolle setzen darf: der Zählerstand
    und die Sitzungsmarke der Oberfläche. */
 /* session gehört seit Commit D1b nicht mehr dazu — sie ist kein Bestandsfeld
@@ -2389,16 +2394,33 @@ export function sammelAnzahlSetzen(mandant, sammel, altM = null) {
       ? { ...b, anzahl: s[String(b.id)].anzahl, von: s[String(b.id)].von, bis: s[String(b.id)].bis, datum: s[String(b.id)].von } : b)) };
 }
 
-function betriebsratPause(gespeichert, uebermittelt, sitzung) {
+function betriebsratSchreiben(gespeichert, uebermittelt, sitzung) {
   if (!gespeichert || typeof gespeichert !== "object" || !uebermittelt || typeof uebermittelt !== "object") return null;
   const alt = eigenerMandant(gespeichert, sitzung);
   if (!alt || !Array.isArray(uebermittelt.mandanten)) return null;
   const geschickt = uebermittelt.mandanten.find((x) => x && x.id === alt.id);
   if (!geschickt) return null;
   const r = kiPauseDurchBetriebsrat(alt, geschickt, sitzung, { schalter: kiBetriebsratPauseAn() });
-  if (!r) return null;
-  if ("verweigert" in r) return { verweigert: r.verweigert };
-  return { ...gespeichert, mandanten: gespeichert.mandanten.map((x) => (x === alt ? r.mandant : x)) };
+  if (r && "verweigert" in r) return { verweigert: r.verweigert };
+  const mandant = mitEigenerDarstellung(r && "mandant" in r ? r.mandant : alt, geschickt, sitzung.person);
+  if (mandant === alt) return null;
+  return { ...gespeichert, mandanten: gespeichert.mandanten.map((x) => (x === alt ? mandant : x)) };
+}
+
+/** Übernimmt aus der Übermittlung nur BETRIEBSRAT_EIGENE_FELDER der eigenen Person; ohne Änderung derselbe Betrieb. */
+function mitEigenerDarstellung(betrieb, geschickt, ich) {
+  if (ich === null || ich === undefined || !Array.isArray(betrieb.personen) || !Array.isArray(geschickt.personen)) return betrieb;
+  const meine = geschickt.personen.find((p) => p && p.id === ich);
+  if (!meine) return betrieb;
+  let geaendert = false;
+  const personen = betrieb.personen.map((p) => {
+    if (!p || p.id !== ich) return p;
+    const felder = BETRIEBSRAT_EIGENE_FELDER.filter((f) => hat(meine, f) && !gleich(p[f], meine[f]));
+    if (!felder.length) return p;
+    geaendert = true;
+    return { ...p, ...Object.fromEntries(felder.map((f) => [f, meine[f]])) };
+  });
+  return geaendert ? { ...betrieb, personen } : betrieb;
 }
 
 function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {}) {
@@ -2408,11 +2430,11 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
   const uebermittelt = abgeleiteteEntfernen(uebermitteltRoh);
   const rolle = sitzung.rolle;
   const umfang = schreibumfang(rolle);
-  /* Der Betriebsrat schreibt sonst nirgends (Rechtematrix). WP-I16 Teil 1: einzige Ausnahme ist die Pause der
-     Intelligence-Funktionen im eigenen Betrieb (nur mit CENTRIC_KI_BR_PAUSE) und, ohne Schalter, das Verlangen der Pausierung
-     bei der Leitung (A-6) — aus dem gespeicherten Stand, nichts sonst aus der Anfrage. Ohne Änderung bleibt es bei null
-     (keine Schreibberechtigung), wie bisher. */
-  if (umfang === SCHREIBEN_NEIN && rolle === "betriebsrat") return betriebsratPause(gespeichert, uebermittelt, sitzung);
+  /* Der Betriebsrat schreibt sonst nirgends (Rechtematrix). Zwei Ausnahmen: die Pause der Intelligence-Funktionen im
+     eigenen Betrieb (WP-I16 Teil 1, nur mit CENTRIC_KI_BR_PAUSE; ohne Schalter das Verlangen bei der Leitung, A-6) und die
+     Darstellung der eigenen Person (BETRIEBSRAT_EIGENE_FELDER, Betreiber 13.12., 4B). Alles andere kommt aus dem
+     gespeicherten Stand; ohne eine dieser Änderungen bleibt es bei null (keine Schreibberechtigung). */
+  if (umfang === SCHREIBEN_NEIN && rolle === "betriebsrat") return betriebsratSchreiben(gespeichert, uebermittelt, sitzung);
   if (umfang === SCHREIBEN_NEIN) return null;
 
   if (umfang === SCHREIBEN_VOLL || umfang === SCHREIBEN_EINHEIT) {

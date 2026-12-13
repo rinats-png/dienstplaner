@@ -923,6 +923,13 @@ function Einstieg() {
                 fontSize: 14, fontWeight: 600, cursor: "pointer", padding: "8px 0" }}>
               Ich habe einen Zugangscode
             </button>
+
+            {/* Nur bei den Testzugängen: Codefeld und Konto-Anmeldung dienen auch Kunden. Die Bedingung hängt
+                allein an der öffentlichen Demoliste, nie an einem eingegebenen Code oder Konto. */}
+            <p style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.6, marginTop: 24, maxWidth: 520 }}>
+              Die Daten sind erfunden — Namen und Dienstpläne sind erzeugt, keine echten Personen.
+              Bitte auch keine echten Personaldaten eingeben.
+            </p>
           </>) : (<>
 
             {/* ------------------- Anmeldung mit Code ------------------- */}
@@ -1007,10 +1014,6 @@ function Einstieg() {
           </>)}
         </>)}
 
-        <p style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.6, marginTop: 32, maxWidth: 520 }}>
-          Die Daten sind erfunden — Namen und Dienstpläne sind erzeugt, keine echten Personen.
-          Bitte auch keine echten Personaldaten eingeben.
-        </p>
         {/* WP-18: Einladung der Organisationsleitung einlösen → persönlicher Zugangscode. */}
         {!begruessung && !verifizieren && <EinladungEinstieg F={C} onAnmelden={zurAnmeldung} />}
         {!begruessung && !verifizieren && !kontoZuerst && <KontoEinstieg key={kontoStart || "zu"} F={C} start={kontoStart} />}
