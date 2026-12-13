@@ -30,7 +30,7 @@ export const MODULE_BASIS = `http://127.0.0.1:${MODULE_PORT}`;
     ausgegeben). `raeume`: e2e/branchenmodule-ablauf.spec.mjs; `rest`: e2e/branchenmodule-rest.spec.mjs; `abnahme`:
     e2e/wp19-abnahme-anlagen-konti.spec.mjs; `abnahmePflege`: e2e/wp19-abnahme-pflege.spec.mjs; `eigenerBereich`: e2e/bp1-eigener-bereich.spec.mjs;
     `abnahmeGeteilt`: e2e/wp19-abnahme-geteilter-dienst.spec.mjs; `abnahmeFunktion`: e2e/wp19-abnahme-funktionsdienst.spec.mjs; `abnahmePosten`:
-    e2e/wp19-abnahme-posten.spec.mjs (je eigene Räume, kein gemeinsamer Zustand). */
+    e2e/wp19-abnahme-posten.spec.mjs; `abnahmeRotation`: e2e/wp19-abnahme-rotation.spec.mjs (je eigene Räume, kein gemeinsamer Zustand). */
 export const MODULE_UMGEBUNG_VAR = "CENTRIC_E2E_MODULE";
 /** Die Projekte, in denen e2e/branchenmodule-ablauf.spec.mjs läuft: Tablet quer (1024x768) und Telefon (390x844). */
 export const MODULE_PROJEKTE = Object.freeze(["1024x768", "390x844"]);
@@ -44,6 +44,8 @@ export const ABNAHME_GETEILT_PROJEKTE = ABNAHME_PROJEKTE;
 export const ABNAHME_FUNKTION_PROJEKTE = ABNAHME_PROJEKTE;
 /** Die Projekte der Abnahme Posten (e2e/wp19-abnahme-posten.spec.mjs, PO-8): dieselben vier Größen, eigene Räume „abnahme-posten“. */
 export const ABNAHME_POSTEN_PROJEKTE = ABNAHME_PROJEKTE;
+/** Die Projekte der Abnahme Rotation (e2e/wp19-abnahme-rotation.spec.mjs, RO-8): dieselben vier Größen, eigene Räume „abnahme-rotation“. */
+export const ABNAHME_ROTATION_PROJEKTE = ABNAHME_PROJEKTE;
 /** Die Projekte der Prüfung „eigener Bereich“ (e2e/bp1-eigener-bereich.spec.mjs, BP-B1): Telefon 390 und Tablet quer; eigene Räume, die wie die Räume der
     Abnahme Pflege geseedet werden (Präfix „abnahme-pflege“: vier Personen im Dienst mit Qualifikationen, Beschäftigte, Schichtverantwortung). */
 export const EIGENER_BEREICH_PROJEKTE = Object.freeze(["390x844", "1024x768"]);
@@ -91,6 +93,7 @@ export async function moduleTestumgebungStarten({ versatz, weg, projekte = MODUL
   const geteiltRaeume = Object.fromEntries(ABNAHME_GETEILT_PROJEKTE.map((p) => [p, moduleRaum(p, "abnahme-geteilt")]));
   const funktionRaeume = Object.fromEntries(ABNAHME_FUNKTION_PROJEKTE.map((p) => [p, moduleRaum(p, "abnahme-funktion")]));
   const postenRaeume = Object.fromEntries(ABNAHME_POSTEN_PROJEKTE.map((p) => [p, moduleRaum(p, "abnahme-posten")]));
+  const rotationRaeume = Object.fromEntries(ABNAHME_ROTATION_PROJEKTE.map((p) => [p, moduleRaum(p, "abnahme-rotation")]));
   const bereichRaeume = Object.fromEntries(EIGENER_BEREICH_PROJEKTE.map((p) => [p, moduleRaum(p, "abnahme-pflege-bereich")]));
   const bedienRaeume = Object.fromEntries(BEDIEN_BREITEN.map((p) => [p, moduleRaum(p, "abnahme-pflege-bereich-bedienung")]));
   const umg = moduleServerUmgebung({ daten, dist, admin, pfeffer, versatz });
@@ -98,7 +101,7 @@ export async function moduleTestumgebungStarten({ versatz, weg, projekte = MODUL
   delete seedEnv[MARKER_VAR];
   const geheim = await mkdtemp(path.join(tmpdir(), "centric-e2e-modulcodes-")); weg.push(geheim);
   const codedatei = path.join(geheim, "codes.json");
-  execFileSync(process.execPath, [path.join(WURZEL, "e2e", "module-seed.mjs"), codedatei, ...Object.values(raeume), ...Object.values(restRaeume), ...Object.values(abnahmeRaeume), ...Object.values(pflegeRaeume), ...Object.values(geteiltRaeume), ...Object.values(funktionRaeume), ...Object.values(postenRaeume), ...Object.values(bedienRaeume), ...Object.values(bereichRaeume)], { cwd: WURZEL, env: seedEnv, stdio: "ignore" });
+  execFileSync(process.execPath, [path.join(WURZEL, "e2e", "module-seed.mjs"), codedatei, ...Object.values(raeume), ...Object.values(restRaeume), ...Object.values(abnahmeRaeume), ...Object.values(pflegeRaeume), ...Object.values(geteiltRaeume), ...Object.values(funktionRaeume), ...Object.values(postenRaeume), ...Object.values(rotationRaeume), ...Object.values(bedienRaeume), ...Object.values(bereichRaeume)], { cwd: WURZEL, env: seedEnv, stdio: "ignore" });
   const codes = JSON.parse(readFileSync(codedatei, "utf8"));
   const srv = spawn(process.execPath, moduleServerArgumente(), { cwd: WURZEL, stdio: ["ignore", "ignore", "pipe"], env: umg });
   let fehlerLog = "";
@@ -112,7 +115,7 @@ export async function moduleTestumgebungStarten({ versatz, weg, projekte = MODUL
     if (!da) throw new Error("Testserver der Module startet nicht" + (fehlerLog ? `: ${fehlerLog.split("\n").find((z) => /Error|Fehler/.test(z)) || ""}`.slice(0, 200) : ""));
     const je = (rs) => Object.fromEntries(Object.entries(rs).map(([p, r]) => [p, { raum: r, codes: codes[r] }]));
     const umgebung = { basis: MODULE_BASIS, raeume: je(raeume), rest: je(restRaeume), abnahme: je(abnahmeRaeume), abnahmePflege: je(pflegeRaeume), abnahmeGeteilt: je(geteiltRaeume), eigenerBereich: je(bereichRaeume),
-      abnahmeFunktion: je(funktionRaeume), abnahmePosten: je(postenRaeume), bedienung: je(bedienRaeume) };
+      abnahmeFunktion: je(funktionRaeume), abnahmePosten: je(postenRaeume), abnahmeRotation: je(rotationRaeume), bedienung: je(bedienRaeume) };
     process.env[MODULE_UMGEBUNG_VAR] = JSON.stringify(umgebung);
     return { umgebung, aufraeumen };
   } catch (x) {

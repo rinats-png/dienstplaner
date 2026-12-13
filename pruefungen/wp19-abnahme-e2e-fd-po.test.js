@@ -20,7 +20,8 @@ const flaechen = (datei, konst) => {
 const ALLE = [["e2e/branchenmodule-ablauf.spec.mjs", "MODULE_FLAECHEN"], ["e2e/branchenmodule-rest.spec.mjs", "MODULE_REST_FLAECHEN"],
   ["e2e/wp19-abnahme-anlagen-konti.spec.mjs", "ABNAHME_FLAECHEN"], ["e2e/wp19-abnahme-pflege.spec.mjs", "ABNAHME_PFLEGE_FLAECHEN"],
   ["e2e/wp19-abnahme-geteilter-dienst.spec.mjs", "ABNAHME_GETEILT_FLAECHEN"], ["e2e/bp1-eigener-bereich.spec.mjs", "EIGENER_BEREICH_FLAECHEN"],
-  ["e2e/wp19-abnahme-funktionsdienst.spec.mjs", "ABNAHME_FUNKTION_FLAECHEN"], ["e2e/wp19-abnahme-posten.spec.mjs", "ABNAHME_POSTEN_FLAECHEN"]];
+  ["e2e/wp19-abnahme-funktionsdienst.spec.mjs", "ABNAHME_FUNKTION_FLAECHEN"], ["e2e/wp19-abnahme-posten.spec.mjs", "ABNAHME_POSTEN_FLAECHEN"],
+  ["e2e/wp19-abnahme-rotation.spec.mjs", "ABNAHME_ROTATION_FLAECHEN"]];
 
 describe("WP-19.13 FD-8/PO-8: Specs im Vertrag der Modul-Abnahme", () => {
   it("axe-Flächen: je Spec zwei, im Namensmuster, über alle Modul-Specs eindeutig, keine Ausnahme in axe-ausnahmen.json", () => {
@@ -50,6 +51,18 @@ describe("WP-19.13 FD-8/PO-8: Specs im Vertrag der Modul-Abnahme", () => {
       }
       expect(f).not.toBe(q);
     }
+  });
+  it("RO-8 Rotation: zwei Flächen, eigene Räume je Projekt, zweite Einheit nur dort", async () => {
+    const T = await import("../e2e/module-testumgebung.mjs");
+    const S = await import("../e2e/module-seed.mjs");
+    const { baueLeerenBetrieb } = await import("../server/lib/leerbetrieb.mjs");
+    const ro = flaechen("e2e/wp19-abnahme-rotation.spec.mjs", "ABNAHME_ROTATION_FLAECHEN");
+    expect(ro.length).toBe(2);
+    for (const x of ro) expect(x).toMatch(/^module-abnahme-rotation-[a-z0-9-]+$/);
+    for (const p of T.ABNAHME_ROTATION_PROJEKTE) expect(T.moduleRaum(p, "abnahme-rotation").startsWith(S.ABNAHME_ROTATION_PRAEFIX)).toBe(true);
+    const m = S.rotationAbnahmeErgaenzen(S.moduleBetrieb(baueLeerenBetrieb, "m-x"));
+    expect(m.einheiten.map((e) => e.id)).toEqual(["e1", "e2"]);
+    expect(m.rotationen || {}).toEqual({});
   });
   it("gemeinsamer Seed unverändert: drei Personen im Frühdienst, kein Modul eingeschaltet, kein Objekt, kein Funktionsbereich", async () => {
     const S = await import("../e2e/module-seed.mjs");

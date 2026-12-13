@@ -115,6 +115,15 @@ export function geteiltAbnahmeErgaenzen(m, erfassungZweiterAbschnitt) {
   return m;
 }
 
+/** Räume der Abnahme Rotation (WP-19.9): Präfix und eine zweite Einheit als Ziel von Einsatz und Wechsel. */
+export const ABNAHME_ROTATION_PRAEFIX = "e2e-module-abnahme-rotation-";
+export const ROTATION_ZIEL = Object.freeze({ id: "e2", name: "Testobjekt Süd" });
+/** Ergänzung für die Räume der Abnahme Rotation (rein). Keine Rotation vorbelegt: die Leitung trägt sie im Browser ein. @param {any} m */
+export function rotationAbnahmeErgaenzen(m) {
+  m.einheiten = [...m.einheiten, { ...m.einheiten[0], ...ROTATION_ZIEL }];
+  return m;
+}
+
 /** Räume der Prüfung „eigener Bereich“ (BP-B1, e2e/bp1-eigener-bereich.spec.mjs): Raumname „abnahme-pflege-bereich“, also auch Räume der Abnahme Pflege. */
 export const EIGENER_BEREICH_PRAEFIX = "e2e-module-abnahme-pflege-bereich-";
 
@@ -167,6 +176,7 @@ async function seedSchreiben(raeume) {
     if (pflege) pflegeAbnahmeErgaenzen(b0.mandanten[0]);
     const geteilt = raum.startsWith(ABNAHME_GETEILT_PRAEFIX);
     if (geteilt) geteiltAbnahmeErgaenzen(b0.mandanten[0], (await import("../server/lib/modul-stempelabschnitt.mjs")).erfassungZweiterAbschnitt);
+    if (raum.startsWith(ABNAHME_ROTATION_PRAEFIX)) rotationAbnahmeErgaenzen(b0.mandanten[0]);
     if (raum.startsWith(EIGENER_BEREICH_PRAEFIX)) eigenerBereichErgaenzen(b0.mandanten[0]);
     const g = G.personenAngleichen(b0);
     await B.bestandSchreiben(store, raum, g, { durch: "E2E-Seed Module (synthetisch)" });

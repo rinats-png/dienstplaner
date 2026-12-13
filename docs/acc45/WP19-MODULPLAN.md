@@ -473,7 +473,8 @@ ab dem Tag. Ein Wechsel ohne Bestätigung wirkt weder auf Sicht und Schreibgrenz
 `modul-rotation.mjs`); die Maske (`rotation-pflege.js`) zeigt fällige, nicht bestätigte Wechsel als Hinweis und bietet „Wechsel bestätigen“
 mit Vermerk. Spanne höchstens fünf Jahre (N-RO2). Nachweis: `pruefungen/wp19-9-rotation-wirkung.test.js`. **Offen, nur mit Entscheidung:**
 RO-1/RO-2 (Kanzlei, § 99 BetrVG: ob ein bestätigter Wechsel ohne Umschreiben genügt oder `zugehoerigkeit` selbst geschrieben werden soll),
-Geltung des Betriebsrats (`brGeltung` folgt der gespeicherten Zugehörigkeit), Browser-E2E, Prüfbetrieb-Lauf.
+Geltung des Betriebsrats (`brGeltung` folgt der gespeicherten Zugehörigkeit), Prüfbetrieb-Lauf.
+Browser-Abnahme RO-8 (360x740 bis 1024x768, isoliert): `e2e/wp19-abnahme-rotation.spec.mjs`.
 
 ---
 
