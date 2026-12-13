@@ -2340,11 +2340,11 @@ async function behandeln(req, context, ctx) {
 
       /* Erst die Rolle, dann alles andere. Wer gar nicht schreiben darf,
          soll auch keine Bremse und keinen Konfliktvergleich auslösen. */
-      /* WP-I16 Teil 1: Einzige Ausnahme ist der Betriebsrat im Voll-PUT — er darf die Pause der Intelligence-Funktionen
-         setzen. Ob die Anfrage genau das und nichts sonst ist, entscheidet zusammenfuehren (rechte.mjs);
-         ohne Änderung der Pause weist es mit derselben Absage ab wie bisher. Der Teilweg bleibt für ihn gesperrt.
+      /* Einzige Ausnahme ist der Betriebsrat im Voll-PUT — er darf die Pause der Intelligence-Funktionen setzen (WP-I16 Teil 1)
+         und die Darstellung der eigenen Person speichern (4B). Was davon übernommen wird, entscheidet zusammenfuehren
+         (rechte.mjs, betriebsratSchreiben); ohne eine solche Änderung dieselbe Absage wie bisher. Der Teilweg bleibt für ihn gesperrt.
          A-6 (Review zu 282816f8): auch ohne CENTRIC_KI_BR_PAUSE, damit er die Pausierung bei der Leitung VERLANGEN kann. Dann zählt aus
-         der Anfrage allein `pauseVerlangen` (betriebsratPause → kiPauseDurchBetriebsrat); alles andere ergibt null und hier unten 403. */
+         der Anfrage allein `pauseVerlangen` (kiPauseDurchBetriebsrat); alles andere ergibt null und hier unten 403. */
       if (schreibumfang(s.rolle) === SCHREIBEN_NEIN && !(s.rolle === "betriebsrat" && !teilweg && !loeschweg)) {
         await protokoll(loeschweg ? "loeschlauf" : "schreiben", ks, "abgewiesen", `Rolle ${s.rolle}`, wer);
         return antwort({ fehler: "Keine Schreibberechtigung.",
