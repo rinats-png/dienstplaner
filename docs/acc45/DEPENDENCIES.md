@@ -4,7 +4,7 @@ Erzeugt von `werkzeug/acc45-backlog.mjs` aus `docs/acc45/work-packages.json` (ni
 
 **Kritischer Pfad gemeinsam** (offener Entwicklungsaufwand, ohne extern): WP-I4 → WP-I7 → WP-I8 → WP-I9 → WP-I34 → WP-I37 = **39–69 PT**
 **Ohne Intelligence:** WP-23 = **21–36 PT**
-**Offener Entwicklungsaufwand:** 371,13–647,35 PT in 157 Paketen (zuzüglich 32 externe Abnahmen/Entscheidungen)
+**Offener Entwicklungsaufwand:** 370,93–646,55 PT in 157 Paketen (zuzüglich 32 externe Abnahmen/Entscheidungen)
 
 WP-09 ist nur Livegang-Reihenfolge und zählt im Pfad nicht als Abhängigkeit. Der Graph zeigt nur offene Pakete.
 
@@ -76,7 +76,7 @@ flowchart LR
     VARIANTE_C["VARIANTE-C<br/>BLOCKED"]
     WP48_9_MATRIX["WP48-9-MATRIX<br/>BLOCKED"]
     N04_UI["N04-UI<br/>READY"]
-    E7W_LISTE["E7W-LISTE<br/>READY"]
+    E7W_LISTE["E7W-LISTE<br/>REVIEW"]
     N14_REST["N14-REST<br/>BLOCKED"]
     WP40_TEXTABSTAND["WP40-TEXTABSTAND<br/>READY"]
     N13_ENTLASTUNG["N13-ENTLASTUNG<br/>BLOCKED"]
@@ -712,7 +712,7 @@ flowchart LR
 | W221 | acc45 | P3 | 0,25–0,5 | 0 | – | – | sonnet | INTEGRATED |
 | WP48-9-MATRIX | acc45 | P2 | 0,25–0,5 | 0,25–0,5 | W218, W219 | – | sonnet | BLOCKED |
 | N04-UI | acc45 | P2 | 0,5–2 | 0,5–2 | – | – | sonnet | READY |
-| E7W-LISTE | acc45 | P2 | 0,25–1 | 0,25–1 | – | – | sonnet | READY |
+| E7W-LISTE | acc45 | P2 | 0,25–1 | 0,05–0,2 | – | – | sonnet | REVIEW |
 | N14-REST | acc45 | P3 | 0,5–2 | 0,5–2 | W228 | – | sonnet | BLOCKED |
 | WP40-TEXTABSTAND | acc45 | P3 | 0,25–0,5 | 0,25–0,5 | – | – | sonnet | READY |
 | DOKU-NACHZUG | acc45 | P3 | 0,1–0,25 | 0 | – | – | sonnet | INTEGRATED |
