@@ -105,6 +105,14 @@ html[data-v4-app] .sheet-back{background:var(--v4-ueberlagerung);}
 html[data-v4-app] .blatt{background:var(--v4-glas-grund); border:1px solid var(--v4-line);
   border-radius:var(--v4-r-gross); box-shadow:var(--v4-schatten-blatt);}
 
+/* Verfügbarkeit: Am Telefon steht der Name des Zeitfensters über den sieben Tagen, sonst liefe der Sonntag aus dem Blatt. */
+:root[data-v4-app] .vf-raster{display:grid; grid-template-columns:104px repeat(7,minmax(0,1fr)); gap:7px;}
+@media (max-width:520px){
+  :root[data-v4-app] .vf-raster{grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px;}
+  :root[data-v4-app] .vf-raster > .vf-zeile{grid-column:1 / -1;}
+  :root[data-v4-app] .vf-raster > .vf-leer{display:none;}
+}
+
 /* Hinweise und Auswahl */
 html[data-v4-app] .toast{background:var(--v4-glas-grund); color:var(--v4-text); border:1px solid var(--v4-line);
   border-radius:var(--v4-r-mittel); box-shadow:var(--v4-schatten);}

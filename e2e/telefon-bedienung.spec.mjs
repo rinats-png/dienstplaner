@@ -87,7 +87,7 @@ test("Telefon: Rückfrage und Zurücknehmen beim Tausch, Sprungziele, Mitteilung
   const schluessel = page.waitForResponse((r) => r.url().includes("/zustellung/schluessel"));
   await page.getByRole("button", { name: /^Benachrichtigungen/ }).click();
   expect((await (await schluessel).json()).vapid, "Testserver ohne VAPID").toBeFalsy();
-  const melden = page.getByRole("dialog", { name: "Mitteilungen" });
+  const melden = page.getByRole("dialog", { name: "Benachrichtigungen" });
   await expect(melden).toContainText(/Derzeit nicht verfügbar|unterstützt keine Mitteilungen/);
   await expect(melden.getByRole("button", { name: "Einschalten" })).toHaveCount(0);
   console.log("bedingt geprüft:", testInfo.annotations.filter((a) => a.type === "geprueft").map((a) => a.description).join(", ") || "nichts");

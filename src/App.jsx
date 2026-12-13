@@ -1110,13 +1110,38 @@ function AppInnen() {
   }, []);
 
   useEffect(() => {
-    const wieder = () => { setOffline(null); };
+    /* Ein Stand aus dem Speicher des Dienstarbeiters bleibt gekennzeichnet, bis er neu geladen ist (Effekt unten). */
+    const wieder = () => { setOffline((o) => (o && o.geholt ? o : null)); };
     const weg = () => setOffline((o) => o || { geholt: null });
     window.addEventListener("online", wieder);
     window.addEventListener("offline", weg);
     if (typeof navigator !== "undefined" && navigator.onLine === false) weg();
     return () => { window.removeEventListener("online", wieder);
       window.removeEventListener("offline", weg); };
+  }, []);
+
+  /* Veralteter Stand: nach Rückkehr des Netzes, bei Rückkehr in den Vordergrund nach mindestens fünf Minuten und solange
+     der gespeicherte Stand gezeigt wird, den Serverstand nachladen — serverstandNachladen übernimmt nur ohne ausstehende Arbeit. */
+  const serverstandRef = useRef(null);
+  const ausSpeicherRef = useRef(false);
+  ausSpeicherRef.current = !!(offline && offline.geholt);
+  useEffect(() => {
+    let verborgenSeit = null;
+    const nachladen = async () => {
+      if (serverstandRef.current && await serverstandRef.current()) setOffline(null);
+    };
+    const sichtbar = () => {
+      if (document.visibilityState === "hidden") { verborgenSeit = verborgenSeit || Date.now(); return; }
+      const lange = verborgenSeit !== null && Date.now() - verborgenSeit >= 5 * 60000;
+      verborgenSeit = null;
+      if (lange || ausSpeicherRef.current) nachladen();
+    };
+    const vorn = () => { if (ausSpeicherRef.current) nachladen(); };
+    window.addEventListener("online", nachladen);
+    window.addEventListener("focus", vorn);
+    document.addEventListener("visibilitychange", sichtbar);
+    return () => { window.removeEventListener("online", nachladen); window.removeEventListener("focus", vorn);
+      document.removeEventListener("visibilitychange", sichtbar); };
   }, []);
 
   useEffect(() => {
@@ -1534,15 +1559,18 @@ function AppInnen() {
             zuletztGeschrieben.current = abbildVon(naechster);
             verlauf.current = [];
             setDb(naechster);
-            return;
+            return true;
           }
         } catch { /* nachladen gescheitert: lokal spiegeln */ }
       }
+      if (!spiegeln) return false;   // nur nachladen (Effekt „Veralteter Stand“): nichts zu spiegeln
       upd(spiegeln);
       /* Der Server hat geschrieben: Ältere Stände gelten nicht mehr. „Rückgängig“ zeigte sonst z. B. den exportierten Monat
          wieder als offen, obwohl er gesperrt bleibt. */
       setDb((s) => { verlauf.current = []; return s; });
+      return false;
     };
+    serverstandRef.current = serverstandNachladen;
     modulstandBeobachten(serverstandNachladen, undefined, melde);
     const stempelUebernehmen = async (pid, eintraege) => {
       if (!eintraege.length) return;

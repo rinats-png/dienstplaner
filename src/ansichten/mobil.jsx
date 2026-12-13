@@ -330,14 +330,15 @@ export function MPlan({ sitz, akt, oeffnen, startTag, startGenutzt }) {
           options={[{ id: "liste", label: "Liste" }, { id: "woche", label: "Woche" }, { id: "monat", label: "Monat" }]} />}>
         Mein Plan</MTitel>
 
-      {/* Swipebare Schnellfilter — auf dem Telefon schneller als jedes Auswahlfeld */}
-      <div className="reiterreihe reiterreihe-umbruch" style={{ marginBottom: 16 }}>
+      {/* Swipebare Schnellfilter — auf dem Telefon schneller als jedes Auswahlfeld. Sie filtern nur die Liste; in
+          Woche und Monat hätten die Knöpfe keine Wirkung. */}
+      {ansicht === "liste" && <div className="reiterreihe reiterreihe-umbruch" style={{ marginBottom: 16 }}>
         {[["alle", "Alle"], ["dienst", "Nur Dienste"], ["frei", "Nur frei"],
           ["nacht", "Nachtdienste"], ["we", "Wochenende"]].map(([id, l]) => (
           <button key={id} onClick={() => setSchnell(id)} aria-pressed={schnell === id}
             className={`m-filter${schnell === id ? " an" : ""}`}>
             {l}</button>))}
-      </div>
+      </div>}
 
       {/* WP-15: eigene Zeiten-Anträge (Selbstauskunft) — auch in der Smartphone-Ansicht. */}
       <SelbstauskunftStatus m={m} ich={ich} onErgebnis={akt.uebernehmeSelbstauskunft} melde={akt.melde} />
@@ -439,13 +440,15 @@ export function MPlan({ sitz, akt, oeffnen, startTag, startGenutzt }) {
                 {nachtAnteil(da, m.einstellungen) > 0 && <div style={{ fontSize: 13, color: C.violet, marginTop: 8, ...NUM }}>
                   davon {n1(nachtAnteil(da, m.einstellungen))} h Nachtarbeit</div>}
               </MKarte>)}
+            {!da && <div className="th-frage">{gewaehlt.t.abwesenheit ? `${abwArt(gewaehlt.t.abwesenheit.art).label} bis ${fDatum(gewaehlt.t.abwesenheit.bis)}`
+              : gewaehlt.t.quelle === "extern" ? "Nicht beschäftigt." : gewaehlt.t.quelle === "entwurf" ? "Noch nicht veröffentlicht." : "Kein Dienst."}</div>}
             {da && (
               <div style={{ display: "grid", gap: 10 }}>
                 {gesuch ? (<>
                   <div className="th-frage">Für diesen Tag steht dein Tauschgesuch in der Tauschbörse.</div>
                   <Btn kind="quiet" className="th-aktion" onClick={() => { akt.zieheAntragZurueck(gesuch.id); setGewaehlt(null); }}>
                     Tauschgesuch zurücknehmen</Btn>
-                </>) : gewaehlt.frage ? (<>
+                </>) : gewaehlt.datum < heute() ? null : gewaehlt.frage ? (<>
                   <div className="th-frage" role="alert">Tauschgesuch veröffentlichen? Es ist sofort sichtbar: Alle im Betrieb, auch
                     aus anderen Bereichen, sowie Planung und Leitung sehen deinen Namen und diesen Tag. Du kannst es zurücknehmen,
                     solange es offen ist.</div>
@@ -595,7 +598,7 @@ export function MMehr({ sitz, akt, oeffnen, aufRechner }) {
   const m = sitz.mandant, p = sitz.person;
   const ungelesen = (m.nachrichten || []).filter((n) => n.personId === p.id && !n.gelesen).length;
   const nachweise = p.qualifikationen.map((q) => nachweisStand(m, p, q))
-    .filter((s) => s.stand === "abgelaufen" || s.stand === "laeuft_ab");
+    .filter((s) => s.stand === "abgelaufen" || s.stand === "laeuft_ab" || s.stand === "fehlt");
   const e = m.einheiten.find((x) => x.id === einheitAm(p, heute()));
   const ausl = auslastung(m, p, heute().slice(0, 7));
 
@@ -628,7 +631,7 @@ export function MMehr({ sitz, akt, oeffnen, aufRechner }) {
           { key: "wuensche", icon: "stern", ton: "warn", titel: "Wunschdienste", unten: "Gern oder lieber nicht", onClick: () => oeffnen("wuensche") },
           { key: "verfuegbar", icon: "uhr", titel: "Verfügbarkeit", unten: "Wann kannst du arbeiten?", onClick: () => akt.oeffneVerfuegbarkeit(p.id) },
           { key: "nachweise", icon: "schild", ton: nachweise.some((x) => x.stand === "abgelaufen") ? "rot" : "ok", titel: "Meine Nachweise",
-            unten: nachweise.length ? nachweise.map((x) => x.qual.name).join(", ") : "alle gültig", onClick: () => oeffnen("nachweise") },
+            unten: nachweise.length ? nachweise.map((x) => `${x.qual.name} ${x.stand === "abgelaufen" ? "abgelaufen" : x.stand === "fehlt" ? "fehlt" : "läuft bald ab"}`).join(", ") : "alle gültig", onClick: () => oeffnen("nachweise") },
           ansichtErlaubt(sitz, "MODULARBEIT") && { key: "module", icon: "buch", titel: modulArbeitBeschriftung(sitz).titel,
             unten: modulArbeitBeschriftung(sitz).unten, onClick: () => oeffnen("module") },
           { key: "aushang", icon: "nadel", ton: "violett", titel: "Schwarzes Brett", unten: `${(m.aushang || []).length} Aushänge`, onClick: () => oeffnen("aushang") },
@@ -1038,7 +1041,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
         })()}
       </MBlatt>
 
-      <MBlatt offen={blatt === "melden"} onClose={() => setBlatt(null)} titel="Mitteilungen">
+      <MBlatt offen={blatt === "melden"} onClose={() => setBlatt(null)} titel="Benachrichtigungen">
         <div style={{ fontSize: 14, color: C.dim, lineHeight: 1.6, marginBottom: 20 }}>
           Wähle, worüber du unterrichtet werden willst. Im Postfach erscheint alles —
           hier geht es nur um E-Mail und Mitteilungen auf dem Gerät.
@@ -1115,7 +1118,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
         {p.qualifikationen.map((q) => {
           const s = nachweisStand(m, p, q);
           if (!s.qual) return null;
-          const tone = s.stand === "abgelaufen" ? "danger" : s.stand === "laeuft_ab" ? "warn" : "ok";
+          const tone = s.stand === "abgelaufen" ? "danger" : s.stand === "laeuft_ab" || s.stand === "fehlt" ? "warn" : "ok";
           return (
             <MKarte key={q} ton={tone === "ok" ? undefined : tone}>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
@@ -1128,7 +1131,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
                       : s.nurStatus ? "liegt vor"
                       : s.unbefristet ? "unbefristet gültig" : `gültig bis ${fDatum(s.ablauf)}`}</div>
                 </div>
-                <Pill size="sm" tone={tone}>{s.stand === "gueltig" ? "gültig" : s.stand === "laeuft_ab" ? "bald" : "abgelaufen"}</Pill>
+                <Pill size="sm" tone={tone}>{s.stand === "gueltig" ? "gültig" : s.stand === "laeuft_ab" ? "bald" : s.stand === "fehlt" ? "fehlt" : "abgelaufen"}</Pill>
               </div>
               {s.stand === "abgelaufen" && (
                 <div style={{ fontSize: 12.5, color: C.danger, marginTop: 10, lineHeight: 1.45 }}>
