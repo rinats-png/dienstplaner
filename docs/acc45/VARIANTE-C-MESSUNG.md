@@ -61,3 +61,10 @@ kein M1/M2-Nachweis.
 Für VARC-1 A noch vorzubereiten (nicht erprobt): Image mit C bauen und das Skript in einem eigenen Container mit den
 Grenzen der Produktion, `--network none` und eigenem Datenverzeichnis ausführen (`isoliert.sh` läuft dort nicht; die
 Netztrennung übernimmt der Container, `taskset` muss vorhanden sein).
+
+## Ergebnis der Messung auf dem VPS (13.12.2026, VARC-1 A)
+
+Gemessen im isolierten Container mit den Heap- und Speicherwerten der Produktion, synthetische Daten, drei Läufe je Zelle.
+Teil-PUT mit C in jeder Zelle schneller, ohne Rückfälle und ohne neue Fehlerstatus. Die Ziele aus Plan 4.4 sind bis
+150 × 24 erreicht, bei 400 × 36 nicht. **Variante C bleibt ausgeschaltet.** Rohzahlen liegen lokal.
+Größenklasse (VARC-2): seit dem letzten Neustart kein Betrieb ab 4,5 MB.
