@@ -305,7 +305,7 @@ const TAG_LOSE = /^\d{1,4}-\d{1,2}-\d{1,2}(?!\d)/;
 const KALENDERTAG_FELDER = ["erfassung", "abweichungen"];
 
 /** Beginnt `s` mit einem Tag, den es nicht gibt (JJJJ-MM-TT unecht) oder der nicht die Form JJJJ-MM-TT hat (2026-2-3)? */
-const unechterTag = (s) => typeof s === "string" && (TAG_VORN.test(s) ? !kalendertagEcht(s.slice(0, 10)) : TAG_LOSE.test(s));
+export const unechterTag = (s) => typeof s === "string" && (TAG_VORN.test(s) ? !kalendertagEcht(s.slice(0, 10)) : TAG_LOSE.test(s));
 /** Der Tag am Anfang von `s` für die Meldung. */
 const tagText = (s) => { const t = String(s); const m = TAG_VORN.exec(t) || TAG_LOSE.exec(t); return m ? m[0] : t.slice(0, 10); };
 
@@ -676,6 +676,8 @@ function* laengeGeprueftSchritte(wurzel) {
   }
   return null;
 }
+/** Überlange Texte in einem Wert (auch für den Hinweislauf, altfehler-hinweis.mjs): null oder { ok: false, grund, feld }. */
+export const laengeFehlerSchritte = laengeGeprueftSchritte;
 /** Nur für die Prüfung (W131: Vergleich mit der bisherigen, rekursiven Fassung in pruefungen/w131-*.test.js). */
 export const laengeGeprueftSchritteFuerPruefung = laengeGeprueftSchritte;
 

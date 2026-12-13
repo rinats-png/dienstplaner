@@ -215,6 +215,12 @@ auf Fenster über ± 65 Tage hinaus (bisher nur durch das Orakel abgedeckt), wei
 Schalter ist registriert (13.12.: `.env.example`, `haertung-soll.json`, `RELEASE-SCHALTER.json`, Handbuch,
 Inventurkonsole; Vorgabe aus). Aus C6 offen: W177-NEU und das N-14-Orakel mit Schalter an.
 
+**C4 (13.12.):** Die Gestaltprüfung läuft auf dem C-Weg auf Kern und Auswahl (mit C2); ein überlanger Altwert außerhalb
+der Auswahl sperrt nicht (benannte Abweichung 1b). Hinweislauf `server/lib/altfehler-hinweis.mjs` im täglichen Lauf, nur
+mit Schalter: Form- und Bezugsfehler in früheren Monaten an die Leitung des eigenen Betriebs, nur in der App, ohne
+Personenangaben, je Befundstand einmal. Nicht geprüft: Regelverstöße (Ruhezeit u. a.) und der Vergleich mit dem
+eingefrorenen Ist. Nachweis `pruefungen/varc-c4-hinweis.test.js`.
+
 C1–C6 bleiben hinter dem Schalter (Vorgabe aus). Ausgeliefert wird C wie jede Änderung nur mit Freigabe des Images;
 eingeschaltet wird erst nach Lastabnahme und gesonderter Freigabe (Betreiber 06.12., Freigaben).
 
