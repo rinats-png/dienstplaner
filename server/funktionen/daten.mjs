@@ -1794,6 +1794,25 @@ async function behandeln(req, context, ctx) {
       /* W225: Lesezeitpunkt des Bestands = Beginn der Bindung der Sitzung (betriebsfolge.mjs, bindungSeit): Wird der
          Betrieb zwischen diesem Lesen und dem Anlegen der Sitzung entfernt (auch wieder eingefügt), gilt sie nicht. */
       const gelesenAmC = Date.now();
+      /* Lesezugriffe begrenzen (lib/lesegrenze.mjs), je Code und getrennt von den Abrufen der Oberfläche. VOR dem zweiten
+         Faktor: Eine Absage verbraucht keinen Faktorcode, und die Vermerke dieses Versuchs werden zurückgenommen — sie
+         zählt nicht als Fehlversuch. */
+      if (eintrag.rolle !== "betreiber") {
+        try {
+          ctx.lesen = { frei: await lesenBelegen(lesekosten((await raumGroesseAblage(store, eintrag.bestand)) ?? undefined),
+            { schreibend: true, sitzung: `anmelden:${kennungCode(fund.schluessel)}`,
+              betrieb: `anmelden:${eintrag.bestand}|${eintrag.mandantId ?? ""}` }) };
+        } catch (e) {
+          if (/** @type {any} */ (e).code !== LESEN_BELEGT) throw e;
+          if (!durchlassen) {
+            await vermerkeZuruecknehmen(b);
+            notentlasten("anmelden", k, nurHerkunft);
+          }
+          return antwort({ fehler: "Gerade sind sehr viele Anfragen unterwegs.",
+            text: "Bitte in einigen Sekunden noch einmal anmelden.", code: LESEN_BELEGT }, 503,
+          { "retry-after": String(/** @type {any} */ (e).wartet || 3) });
+        }
+      }
       const gelesenC = eintrag.rolle === "betreiber" ? null : await bestandLesen(store, eintrag.bestand);
       const bindungC = codeBindung(gelesenC && gelesenC.bestand, eintrag);
       if (!bindungC.ok) {
@@ -6891,4 +6910,6 @@ async function behandeln(req, context, ctx) {
   }
 }
 
-export const config = { path: ["/api/*"] };
+/* ohneSitzungMax: Ohne bekannte Sitzung liest server.mjs nur kleine Rümpfe ein (die Wege ohne Anmeldung brauchen
+   nicht mehr); größere werden mit 401 abgewiesen, ohne gelesen zu werden. */
+export const config = { path: ["/api/*"], ohneSitzungMax: 64 * 1024 };
