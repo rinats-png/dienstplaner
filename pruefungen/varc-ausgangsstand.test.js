@@ -72,11 +72,15 @@ const KETTE = Object.freeze({
   /* R */
   absageText: "R", betriebstag: "R", darf: "R", eintragFestFehler: "R", heuteBerlin: "R", inHaeppchen: "R",
   loeschwegKontrolliertAn: "R", nachgeben: "R", personalnummerText: "R", planNachtragAn: "R", protokoll: "R",
-  schichtmodellWirkungWirksam: "R", schreibumfang: "R", sperreAntwort: "R", unterRaumsperre: "R",
+  schichtmodellWirkungWirksam: "R", schreibumfang: "R", sperreAntwort: "R",   // unterRaumsperre: seit C2 um `kette` herum
   vollsichtSchichtmodelle: "R", vorgangAusKopf: "R", zuVielAntwort: "R",
+  /* R, C2: Rückfall vor dem Lesen, Protokoll des Versuchs (gepuffert bzw. freigegeben) */
+  c2Rueckfall: "R", protokollDirekt: "R", cFreigeben: "R",
   /* A */
   anfrageMerken: "A", anfragePruefen: "A", bestandLesenStreng: "A", bestandSchreiben: "A", erstleitungRegimeVermerken: "A",
   platzhalterPersonen: "A", sicherungAnlegen: "A", unveraenderteScherben: "A", istNachfolger: "A", schreibvorgangMerken: "A",
+  /* A, C2: Auswahl lesen und über den Segmentschreiber mit Parität schreiben */
+  teilwegAuswahl: "A", bestandLesenAuswahlStreng: "A", teilwegTeile: "A", teileSchreiben: "A",
   /* K */
   archivAngleichen: "K", archivFehler: "K", archivGeaendert: "K", aufgabenOhnePlatzhalter: "K", austrittFehler: "K",
   austrittProtokollZeilen: "K", bestandDienstartOrtFehler: "K", bestandGrenzenFehler: "K", bestandKleingruppeFehler: "K",
@@ -110,7 +114,8 @@ const KETTE = Object.freeze({
 
 /** Die Kette von daten.mjs: vom Eintritt in die Raumsperre des Schreibwegs bis zu ihrem Ergebnis. */
 function ketteAus(text) {
-  const anfang = text.indexOf("const gesperrt = await unterRaumsperre(s.bestand, async () => {");
+  /* C2: Die Kette ist die Funktion `kette` (Versuch auf der Auswahl und Stufe 1 laufen dieselbe Kette). */
+  const anfang = text.indexOf("const kette = async (c) => {");
   const ende = text.indexOf("return { erg, jetzt, zuSchreiben, stempelVerworfen, teilAntwort };", anfang);
   if (anfang < 0 || ende < 0) return null;
   const importiert = new Map();

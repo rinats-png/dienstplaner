@@ -301,11 +301,13 @@ selbst aufrufen, wird nicht verfolgt; dafür steht die Klasse der aufrufenden Fu
 - **R, Rahmen** (kein Datenumfang): `absageText`, `betriebstag`, `darf`, `eintragFestFehler`, `heuteBerlin`,
   `inHaeppchen`, `loeschwegKontrolliertAn`, `nachgeben`, `personalnummerText`, `planNachtragAn`, `protokoll`,
   `schichtmodellWirkungWirksam`, `schreibumfang`, `sperreAntwort`, `unterRaumsperre`, `vollsichtSchichtmodelle`,
-  `vorgangAusKopf`, `zuVielAntwort`.
+  `vorgangAusKopf`, `zuVielAntwort`; seit C2 `c2Rueckfall` (Kernänderung → Stufe 1), `protokollDirekt` und `cFreigeben`
+  (Protokollzeilen des Versuchs auf der Auswahl warten bis zum Schreiben bzw. zur Antwort).
 - **A, Ablage** (in C ersetzt oder auf die Auswahl beschränkt): `anfrageMerken`, `anfragePruefen`,
   `bestandLesenStreng` (→ `bestandLesenAuswahlStreng`), `bestandSchreiben` (→ `teileSchreiben` mit Parität),
   `erstleitungRegimeVermerken`, `platzhalterPersonen`, `sicherungAnlegen` (nur Stufe 1), `unveraenderteScherben`
-  (auf die Auswahl beschränkt), `istNachfolger`, `schreibvorgangMerken` (Vermerk im Arbeitsspeicher, `put-vermerk.mjs`).
+  (auf die Auswahl beschränkt), `istNachfolger`, `schreibvorgangMerken` (Vermerk im Arbeitsspeicher, `put-vermerk.mjs`);
+  seit C2 `teilwegAuswahl`, `bestandLesenAuswahlStreng`, `teilwegTeile` und `teileSchreiben` (mit Parität).
 - **K, nur Kern** (bleibt ganz): `archivAngleichen`, `archivFehler`, `archivGeaendert`, `aufgabenOhnePlatzhalter`,
   `austrittFehler`, `austrittProtokollZeilen`, `bestandDienstartOrtFehler`, `bestandGrenzenFehler`,
   `bestandKleingruppeFehler`, `bestandRufmerkerFehler`, `bestandRuhezeitFehler`, `bestandStandorteFehler`,

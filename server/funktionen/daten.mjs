@@ -27,7 +27,7 @@ import { neueRaumKennung, expliziteKennungFehler } from "../lib/raumkennung.mjs"
 import { loeschbuchAn, raumFreigabe, bestandVorFreigabe } from "../lib/loeschbuch.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import { bremse, lastbremse, entlasten, vermerkeZuruecknehmen, kennung, kennungPerson, kennungBetrieb, kennungRaum, kennungCode, stempelDeckel, herkunft, herkunftErlaubt, zuVielAntwort,
-  protokoll, notbremse, notentlasten, lesenGrenze, lesenAnteilGrenze, gueltigeDurchlassen, sperrversuchZaehlen,
+  protokoll, protokoll as protokollDirekt, notbremse, notentlasten, lesenGrenze, lesenAnteilGrenze, gueltigeDurchlassen, sperrversuchZaehlen,
   sperrAuswertungBeginnen, sperrAuswertungenAbwarten, betreiberStufe2Moeglich, betreiberStufe2Durchlassen, betreiberHerkunftMerken,
   betreiberAnker, leitungStufe2Moeglich, leitungStufe2Durchlassen, leitungHerkunftMerken, leitungHerkunftWiderrufen } from "../lib/schutz.mjs";
 import { ereignis, anmeldeflutVermerken } from "../lib/gesund-zaehler.mjs";
@@ -57,7 +57,7 @@ import { raumLage, ersteinrichtungVermerken, neueZugaengeErlaubt, KUNDENRAUM_TEX
 import { herkunftsloseFeedsWiderrufen } from "../lib/feedwiderruf.mjs";
 import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten, kontoVereinzeln, raumUebersicht }
   from "../lib/konten.mjs";
-import { demoAn, teilwegAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, bestandStromAn, bestandFensterAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
+import { demoAn, teilwegAn, teilputInkrementellAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, bestandStromAn, bestandFensterAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
   modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, brZustaendigkeitVorbereitungAn, regelregisterSchreibenAn, klaerungsberichtAn, vertragsdatenAn, zeitmodellZwei, zeitPlausibilitaetAn, einsatzAuswertungAn, vorgabenProbelaufAn, leitstandHinweiseAn, altplanVorschauAn, importAn, planmusterAn } from "../lib/schalter.mjs";
@@ -94,6 +94,7 @@ import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionenSchritte,
 import { bestandLesen, bestandLesenStreng, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
   bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten } from "../lib/bestand.mjs";
 import { geoUrteil, bestandStandorteFehler, bestandDienstartOrtFehler } from "../lib/geo.mjs";
+import { teilwegAuswahl, c2Rueckfall, teilwegTeile, rueckfallZaehlen } from "../lib/teilweg-auswahl.mjs";
 import { personalnummerKonflikt, personalnummerText, personalnummerFristNeu, personalnummerVerlaufVoll, VERLAUF_VOLL_CODE } from "../lib/personalnummer.mjs";
 import { bestandRuhezeitFehler, RUHEZEIT_UNGUELTIG_CODE, bestandRufmerkerFehler, RUFMERKER_UNGUELTIG_CODE, REGEL_SPERRE_CODE, REGEL_SPERRE_FEHLER, eintragFestFehler, MODUL_WIRKT_NICHT_CODE, MODUL_WIRKT_NICHT_FEHLER } from "../lib/regelwerk.mjs";
 import { raumLoeschen } from "../lib/raumloeschung.mjs";
@@ -2386,11 +2387,28 @@ async function behandeln(req, context, ctx) {
          anderen Schreiber überholt sein, und dann rechnete das
          Zusammenführen mit einem Bestand, der nicht mehr gilt. Die
          Zustellung danach braucht die Sperre nicht. */
-      const gesperrt = await unterRaumsperre(s.bestand, async () => {
+      /* Variante C (C2, docs/acc45/VARIANTE-C-PLAN.md §2): Mit CENTRIC_TEILPUT_INKREMENTELL läuft der Teilweg zuerst als
+         Versuch auf Kern und Auswahl (lib/teilweg-auswahl.mjs) durch DIESELBE Kette. Was dort nicht gleichwertig
+         nachgewiesen ist, meldet { stufe1: Grund } — immer vor dem Schreiben —, und dieselbe Anfrage läuft unter derselben
+         Sperre den heutigen Weg (Stufe 1). Die Protokollzeilen des Versuchs warten bis zum Schreiben bzw. zur Antwort: Ein
+         Rückfall hinterlässt keine, die Reihenfolge bleibt. Schalter aus: kette(null), unverändert. */
+      const cAn = teilweg && teilputInkrementellAn();
+      /** @param {null | { puffern: boolean, zeilen: any[][] }} c */
+      const cFreigeben = async (c) => { c.puffern = false; for (const z of c.zeilen.splice(0)) await protokollDirekt(z[0], z[1], z[2], z[3], z[4]); };
+      /** @param {null | { puffern: boolean, zeilen: any[][] }} c  Versuch auf der Auswahl (Variante C), sonst null */
+      const kette = async (c) => {
+        const protokoll = (art, k, ausgang, zusatz, w) => (c && c.puffern
+          ? (c.zeilen.push([art, k, ausgang, zusatz, w]), Promise.resolve()) : protokollDirekt(art, k, ausgang, zusatz, w));
+        /* Variante C: Kernänderungen gehen vor dem Lesen auf Stufe 1 (c2Rueckfall); sonst Kern und Auswahl streng lesen. */
+        if (c && c2Rueckfall(rumpf)) return { stufe1: c2Rueckfall(rumpf) };
+        const waehle = c ? teilwegAuswahl(s, rumpf, heuteBerlin()) : null;
+        /** @type {string[] | null} */ let cWahl = null;
         /* WP-48.6 (segmentproportionale Kette, nur Leistung): Abdrücke der gelesenen Scherben merken — bestandSchreiben
            übernimmt sie für unveränderte Scherben (gelesen: jetzt). Der Teilweg schreibt mit dem eben gelesenen Stand
            (etag = jetzt.stand) und liest kein zweites Mal: kein Lesecache, keine Kopie des ganzen Bestands. */
-        const jetzt = await bestandLesenStreng(store, s.bestand, { segmente: true, ...(teilweg ? { merken: false } : {}) });
+        const jetzt = waehle ? await bestandLesenAuswahlStreng(store, s.bestand, (k) => (cWahl = waehle(k)))
+          : await bestandLesenStreng(store, s.bestand, { segmente: true, ...(teilweg ? { merken: false } : {}) });
+        if (c && (!jetzt || !cWahl)) return { stufe1: (waehle && waehle.grund) || "lesen" };
         /* W128 (TEILPUT-STUFE2.md, Variante A): An jeder Phasengrenze der Kette die Ereignisschleife freigeben
            (lib/nachgeben.mjs) — andere Betriebe im Prozess warten nicht mehr auf den ganzen Block. Am Ergebnis ändert das
            nichts; die Raumsperre hält weiter Lesen, Prüfen und Schreiben zusammen (Prüfung w128-teilput-haeppchen). */
@@ -2429,6 +2447,11 @@ async function behandeln(req, context, ctx) {
           teilMandant = roh && typeof roh.id === "string" ? roh.id : null;
           const sichtT = teilMandant ? bestandFuerAntwort(angeglichenT, s) : null;
           const a = sichtT ? teileAnwenden(sichtT, teilMandant, rumpf) : { fehlt: true };
+          /* Variante C: Absagen mit Versionen aller Monate (Konflikt) und ohne Betrieb gibt Stufe 1; ebenso eine fällige
+             Anonymisierung beim Speichern (W248b) — sie kann Monate außerhalb der Auswahl betreffen. Auf der Auswahl ist
+             die Liste nie kürzer als auf dem ganzen Bestand (weniger Monate sperren weniger), leer heißt also leer. */
+          if (c && (a.fehlt || a.konflikt)) return { stufe1: "abgleich" };
+          if (c && speicherwegAnonym(eigenerMandant(angeglichenT, s), s, heuteBerlin())) return { stufe1: "anonym" };
           if (a.fehlt) {
             await protokoll("schreiben", ks, "konflikt", "Teilweg: Betrieb nicht in der Sicht", wer);
             return antwort({ fehler: "konflikt", code: "NEU_LADEN",
@@ -2953,6 +2976,7 @@ async function behandeln(req, context, ctx) {
            Raum gebremst. */
         if (offen) {
           if (strukturAenderung(offen.alt, offen.neu)) {
+            if (c) return { stufe1: "struktur" };                        // Variante C: Horizont, vor der Bremse
             const sb = strukturBremse(`${s.bestand}|${offen.mandantId}`);
             if (!sb.frei) return zuVielAntwort(sb.wartet);
           }
@@ -3168,6 +3192,9 @@ async function behandeln(req, context, ctx) {
         if (jetzt) {
           const schrumpf = schrumpfung(jetzt.bestand, zuSchreiben);
           if (schrumpf.anteil >= SICHERUNGSSCHWELLE) {
+            /* Variante C: Auf der Auswahl ist der Anteil nie kleiner als auf dem ganzen Bestand (gleicher Verlust, kleinerer
+               Nenner); darunter also auch ganz. Darüber rechnet Stufe 1 genau und sichert aus dem ganzen Stand. */
+            if (c) return { stufe1: "schrumpfung" };
             try {
               await sicherungAnlegen(store, s.bestand, jetzt.bestand,
                 { metadata: { zeit: lesezeit,
@@ -3191,7 +3218,16 @@ async function behandeln(req, context, ctx) {
         /* Geschrieben wird je Monat. Zwei Planer, die an verschiedenen Monaten
            arbeiten, kollidieren dadurch nicht mehr — und wenn sie es doch tun,
            sagt die Absage, welcher Monat betroffen ist. */
-        const erg = await bestandSchreiben(store, s.bestand, zuSchreiben, {
+        /* Variante C: Kern und jede Scherbe der Auswahl über den Segmentschreiber mit Parität (C5), Stand und Epoche des
+           Lesens unter derselben Sperre. Monatsdaten außerhalb der Auswahl: Stufe 1. Ab hier kein Rückfall mehr. */
+        const cTeile = c ? await teilwegTeile(zuSchreiben, /** @type {string[]} */ (cWahl)) : null;
+        if (c && !cTeile) return { stufe1: "ausserhalb" };
+        if (c) await cFreigeben(c);
+        const erg = cTeile ? await teileSchreiben(store, s.bestand, cTeile, { erwarteterStand: etag, erwarteteEpoche: teilEpoche,
+          durch: durch || s.name || "unbekannt", nachweisDurch: `${s.name || "unbekannt"} (${s.rolle || "unbekannt"})`,
+          planProtokoll: { kennung: ks, wer }, paritaet: true })
+          .catch((e) => { if (e && e.code === BESTAND_UNLESBAR) throw e; return { ok: false, grund: "unbestimmt" }; })
+          : await bestandSchreiben(store, s.bestand, zuSchreiben, {
           erwarteterStand: etag ?? null,
           durch: durch || s.name || "unbekannt",
           /* F23 (d), Korrektur X: nur der Löschlauf der Leitung ist ein Serverweg für die Sperrmenge im Löschbuch. */
@@ -3203,6 +3239,13 @@ async function behandeln(req, context, ctx) {
           planProtokoll: { kennung: ks, wer },
         });
 
+        /* Variante C (Plan 1.3 Nr. 2, I5): Unter der gehaltenen Sperre ist ein Konflikt, „unbestimmt" oder eine andere
+           Epoche ein Widerspruch der Ablage — 503, nichts geschrieben, nie zusammengeführt oder umgeleitet. */
+        if (cTeile && !erg.ok) {
+          await protokoll("schreiben", ks, "fehler", `Teilweg (Auswahl): ${erg.grund}`, wer);
+          return antwort({ fehler: "Gerade lässt sich nicht sicher speichern.", code: "TEILWEG_ABLAGE",
+            text: "Es wurde nichts gespeichert. Bitte gleich noch einmal versuchen." }, 503);
+        }
         if (!erg.ok) {
           await protokoll("schreiben", ks, "konflikt",
             (erg.monate || []).join(", ") || "unbestimmt", wer);
@@ -3270,6 +3313,15 @@ async function behandeln(req, context, ctx) {
           });
         }
         return { erg, jetzt, zuSchreiben, stempelVerworfen, teilAntwort };
+      };
+      const gesperrt = await unterRaumsperre(s.bestand, async () => {
+        if (!cAn) return kette(null);
+        const c = { puffern: true, zeilen: [] };
+        const r = await kette(c);
+        if (!(r && typeof r === "object" && "stufe1" in r)) { await cFreigeben(c); return r; }
+        rueckfallZaehlen(String(r.stufe1));
+        bestand = null; etag = null; teilBeruehrt = null; teilMandant = null; teilEpoche = null; serverAnonym = null;
+        return kette(null);
       });
       if (gesperrt instanceof Response) {
         /* Teilweg: Eine Absage der Kette bringt nie den ganzen Bestand und nie einen Stand mit (2.3 Schritt 5) —
