@@ -112,7 +112,9 @@ import { arbeitssitzungLesen, sicherungsschluesselErsteller, sicherungsschluesse
 import { schluesselEpoche } from "../lib/schluesselepoche.mjs";
 import { istWiderrufen, widerrufen as widerrufbuchEintragen, gesperrtesKonto, kettenHuelle } from "../lib/widerrufbuch.mjs";
 import { SK_HOECHST_TAGE, SK_HOECHSTZAHL, SK_STANDARD_TAGE, SK_WARNUNG_PASSWORT, grundAusPruefung, raumIndex,
-  schluesselDerZugaenge, schluesselWiderrufen, schluesselWiderrufenWenn, widerrufText } from "../lib/sicherungsschluessel.mjs";
+  schluesselDerZugaenge, schluesselWiderrufen, schluesselWiderrufenWenn, widerrufText,
+  SK_ZWECKE, SK_FAKTOR_WIEDER_MS, skAnlageLesen, skUmfangAnzeige } from "../lib/sicherungsschluessel.mjs";
+import { pexportMeldet, pexportMitteilungen } from "../lib/sk-exportmeldung.mjs";
 import { paketfelderGeprueft } from "../lib/paketstand.mjs";
 import { paketTag } from "../lib/paketstand.mjs";
 import { PREISGESTALTUNG_UNGUELTIG_CODE } from "../lib/intelligence-buchung.mjs";
@@ -215,6 +217,13 @@ import { zugangVon, zugangKennung, zugangPruefen, zugangAltGenug, personHatAlten
 const laden = () => getStore({ name: "centric", consistency: "strong" });
 
 const hash = (s) => createHash("sha256").update(String(s)).digest("hex");
+/* Nr. 46: Bestandene Bestätigungen mit dem zweiten Faktor für Schlüssel mit Personaldaten, je Sitzung und Zweck, höchstens
+   SK_FAKTOR_WIEDER_MS lang (Prozessspeicher; der Server läuft als ein Prozess). */
+const skFaktorBestaetigt = new Map();
+const skFaktorFrischGemerkt = (schl, jetzt = Date.now()) => {
+  for (const [k, t] of skFaktorBestaetigt) if (jetzt - t >= SK_FAKTOR_WIEDER_MS) skFaktorBestaetigt.delete(k);
+  return skFaktorBestaetigt.has(schl);
+};
 const jsonKopf = (kopf) => ({ "content-type": "application/json; charset=utf-8",
   "cache-control": "no-store", "x-content-type-options": "nosniff", ...kopf });
 const antwort = (daten, status = 200, kopf = {}) =>
@@ -6534,8 +6543,14 @@ async function behandeln(req, context, ctx) {
          Leitung eines Betriebs hier die Rohdaten aller Betriebe des Raums. */
       const va = vollausgabeBetrieb(mit.bestand, s);
       if (va.verweigert) return antwort({ fehler: va.verweigert }, va.status);
-      await protokoll("vollausgabe", kennung(req, s), "erfolg",
-        `${s.nurSicherung ? "Schlüssel" : "Sitzung"} · ${va.betrieb.id}`);
+      /* Nr. 46: Personaldaten nur mit dem Recht export.data der Rolle des Schlüssels (rechte.mjs). */
+      if (va.modus === "sicherung" && !darf(s.rolle, "export.data")) {
+        await protokoll("vollausgabe", kennung(req, s), "abgewiesen", `Schlüssel · ohne export.data · ${va.betrieb.id}`);
+        return antwort({ fehler: "Dieser Schlüssel darf keine Personaldaten ausgeben." }, 403);
+      }
+      await protokoll("vollausgabe", kennung(req, s), "erfolg", s.nurSicherung
+        ? `Schlüssel · ${skUmfangAnzeige(s)} · ${typeof s.zweck === "string" ? s.zweck : "ohne Zweck"} · ${va.betrieb.id}`
+        : `Sitzung · ${va.betrieb.id}`);
       const marke = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
       const nachweiseV = await nachweiseLesen(store, s.bestand, va.betrieb.id);
       const historieV = planhistorieSicht(await planhistorieLesen(store, s.bestand, va.betrieb.id), va.betrieb.personen);
@@ -6545,6 +6560,9 @@ async function behandeln(req, context, ctx) {
         umfang: "betrieb",
         /* leitung oder sicherung — die beiden Exportkataloge (sicherungen.mjs) */
         inhalt: va.modus,
+        /* Nr. 46: eindeutig für Skripte — enthält die Datei Bank-, Steuer-, Sozialversicherungs- und Lohnangaben? */
+        personaldaten: va.modus === "sicherung",
+        ...(s.nurSicherung ? { zweck: typeof s.zweck === "string" ? s.zweck : null } : {}),
         erzeugt: new Date().toISOString(),
         raum: s.bestand,
         mandantId: va.betrieb.id,
@@ -6567,11 +6585,35 @@ async function behandeln(req, context, ctx) {
       if (s.rolle !== "leitung" || s.nurSicherung || s.demo)
         return antwort({ fehler: "Nur die Organisationsleitung darf Sicherungsschlüssel anlegen." }, 403);
       if (!frisch(s)) return neuAnmelden();
-      const { tage } = rumpf;
       /* Ein Schlüssel ohne Ablauf ist ein Schlüssel, der irgendwann in
          einem alten Skript vergessen wird. Standard 90 Tage; eine längere Laufzeit muss ausdrücklich gewählt werden
-         (`tage`), höchstens ein Jahr (Betreiberentscheidung 2026-11-07). Bestehende Schlüssel bleiben, wie sie sind. */
-      const gueltig = Math.min(SK_HOECHST_TAGE, Math.max(1, Math.floor(Number(tage)) || SK_STANDARD_TAGE));
+         (`tage`), höchstens ein Jahr (Betreiberentscheidung 2026-11-07), je Zweck kürzer (SK_ZWECKE). Bestehende Schlüssel
+         bleiben, wie sie sind. Nr. 46: Umfang und Zweck (sicherungsschluessel.mjs skAnlageLesen); ohne Angabe „betrieb". */
+      const skAngabe = skAnlageLesen(rumpf);
+      if (!skAngabe.ok) return antwort({ fehler: skAngabe.fehler, zwecke: Object.keys(SK_ZWECKE) }, 400);
+      const gueltig = skAngabe.tage;
+      /* Personaldaten nur mit frischem zweitem Faktor (Konto oder Zugang, wie bei der Berichtigung); eine bestandene
+         Bestätigung gilt für dieselbe Sitzung und denselben Zweck fünf Minuten. Ohne eingerichteten Faktor bleibt der
+         Schlüssel im Umfang „betrieb" möglich. */
+      if (skAngabe.umfang === "personal") {
+        if (!darf(s.rolle, "export.data")) {
+          await protokoll("sicherungsschluessel", kennung(req, s), "abgewiesen", "anlegen: personal · ohne export.data", wer);
+          return antwort({ fehler: "Für einen Schlüssel mit Personaldaten fehlt das Exportrecht." }, 403);
+        }
+        const skFaktorSchl = `${hash(merkmalAus(req) || "")}|sk-personal|${skAngabe.zweck}`;
+        if (!skFaktorFrischGemerkt(skFaktorSchl)) {
+          const fSk = await berichtigungFaktorFrisch({ store, k: kennung(req, s), sitzung: s0, code: rumpf && rumpf.zweifaktor });
+          if (fSk.ok !== true) {
+            await protokoll("sicherungsschluessel", kennung(req, s), "abgewiesen", `anlegen: personal · faktor (${fSk.grund})`, wer);
+            if (fSk.status === 429) return zuVielAntwort(fSk.wartet);
+            const fehlerSk = fSk.zweifaktor === "einrichten"
+              ? "Für einen Schlüssel mit Personaldaten braucht die Leitung einen eingerichteten zweiten Faktor."
+              : fSk.fehler;
+            return antwort({ fehler: fehlerSk, ...(fSk.zweifaktor ? { zweifaktor: fSk.zweifaktor } : {}) }, fSk.status);
+          }
+          skFaktorBestaetigt.set(skFaktorSchl, Date.now());
+        }
+      }
       /* Seit Oktober 2026 an den Betrieb gebunden, nicht nur an den Raum. */
       const skMit = await bestandJetzt();
       const skOrt = skMit ? eigenerBetrieb(skMit.bestand, s) : null;
@@ -6636,6 +6678,7 @@ async function behandeln(req, context, ctx) {
         name: `Sicherungsschlüssel (${s.name || "Leitung"})`,
         ersteller: skErsteller, epoche: skEpoche,
         angelegt: new Date().toISOString(), bis,
+        umfang: skAngabe.umfang, zweck: skAngabe.zweck, ...(skAngabe.anmerkung ? { anmerkung: skAngabe.anmerkung } : {}),
       };
       /* Derselbe Maßstab wie beim Lesen, schon jetzt: Ein Schlüssel, der von Anfang an nicht gälte (etwa ein
          Planungszugang, dessen Person im Betrieb Leitung ist), wird gar nicht erst ausgegeben. */
@@ -6658,9 +6701,40 @@ async function behandeln(req, context, ctx) {
         await sitzungen().delete(raumIndex(s.bestand, hash(roh))).catch(() => {});
         return antwort({ fehler: "Der Schlüssel konnte nicht angelegt werden.", text: "Bitte versuche es gleich noch einmal." }, 503);
       }
-      await protokoll("sicherungsschluessel", kennung(req, s), "erfolg", `${gueltig} Tage`, wer);
+      /* Nr. 46: Bei einem einmaligen Export mit Personaldaten erst nach dem Schlüssel die Mitteilung an die Beschäftigten
+         (sk-exportmeldung.mjs; Kennung je Schlüssel, ein zweiter Lauf legt nichts doppelt an). Misslingt sie, wird der
+         Schlüssel wieder entfernt — es bleibt weder ein Schlüssel ohne Mitteilung noch eine Mitteilung ohne Schlüssel. */
+      if (pexportMeldet(skAngabe.zweck)) {
+        const skNr = hash(roh).slice(0, 12);
+        const skMeldung = await unterRaumsperre(s.bestand, async () => {
+          const mitP = await bestandLesenStreng(store, s.bestand);
+          const ortP = mitP ? eigenerBetrieb(mitP.bestand, s) : null;
+          if (!ortP || ortP.betrieb.id !== skOrt.betrieb.id) return false;
+          const { mandant: mP, ids } = pexportMitteilungen(ortP.betrieb, { zweck: skAngabe.zweck, nr: skNr, heute: heuteBerlin() });
+          if (!ids.length) return true;
+          const ergP = await bestandSchreiben(store, s.bestand,
+            { ...mitP.bestand, mandanten: mitP.bestand.mandanten.map((x) => (x === ortP.betrieb ? mP : x)) },
+            { erwarteterStand: mitP.stand, durch: s.name || "Sicherungsschlüssel" });
+          return !!ergP.ok;
+        }).catch(async () => {
+          /* Ausgang unklar: Steht die Mitteilung im gespeicherten Stand, gilt sie als geschrieben. */
+          const nachP = await bestandLesenStreng(store, s.bestand).catch(() => null);
+          const mN = nachP ? eigenerBetrieb(nachP.bestand, s) : null;
+          return !!(mN && Array.isArray(mN.betrieb.nachrichten)
+            && mN.betrieb.nachrichten.some((n) => n && String(n.id).startsWith(`n-pexport-${skNr}-`)));
+        });
+        if (!skMeldung) {
+          if (!(await sitzungen().delete(`sk:${hash(roh)}`).then(() => true, () => false)))
+            await schluesselWiderrufen(`sk:${hash(roh)}`, skSatz, "von-der-leitung-widerrufen", { ablage: sitzungen() }).catch(() => {});
+          await sitzungen().delete(raumIndex(s.bestand, hash(roh))).catch(() => {});
+          await protokoll("sicherungsschluessel", kennung(req, s), "fehler", "anlegen: mitteilung", wer);
+          return antwort({ fehler: "Der Schlüssel konnte nicht angelegt werden.", text: "Bitte versuche es gleich noch einmal." }, 503);
+        }
+      }
+      await protokoll("sicherungsschluessel", kennung(req, s), "erfolg", `${gueltig} Tage · ${skAngabe.umfang} · ${skAngabe.zweck}`, wer);
       return antwort({ ok: true, schluessel: roh, gueltigBis: new Date(bis).toISOString(),
         tage: gueltig, standardTage: SK_STANDARD_TAGE, hoechstTage: SK_HOECHST_TAGE,
+        umfang: skAngabe.umfang, zweck: skAngabe.zweck,
         hinweis: "Dieser Schlüssel erscheint genau einmal. Er darf ausschließlich lesen.",
         warnung: SK_WARNUNG_PASSWORT });
       });
@@ -6718,6 +6792,8 @@ async function behandeln(req, context, ctx) {
         if (zaehltAktiv) aktivZahl++;
         liste.push({ kennung: b.key.slice(3, 11), angelegt: k.angelegt,
           ersteller: (k.ersteller && typeof k.ersteller.name === "string") ? k.ersteller.name : null,
+          umfang: skUmfangAnzeige(k), zweck: typeof k.zweck === "string" ? k.zweck : null,
+          anmerkung: typeof k.anmerkung === "string" ? k.anmerkung : null,
           verwaist,
           gueltigBis: new Date(k.bis).toISOString(), abgelaufen: k.bis < Date.now() });
       }
@@ -6737,6 +6813,7 @@ async function behandeln(req, context, ctx) {
       return antwort({ schluessel: liste.sort((a, b) => (a.angelegt < b.angelegt ? 1 : -1)),
         widerrufen: widerrufen.sort((a, b) => (String(a.am) < String(b.am) ? 1 : -1)),
         aktiv: aktivZahl, grenze: SK_HOECHSTZAHL, standardTage: SK_STANDARD_TAGE, hoechstTage: SK_HOECHST_TAGE,
+        zwecke: Object.entries(SK_ZWECKE).map(([id, z]) => ({ id, umfang: z.umfang, hoechstTage: z.hoechstTage, text: z.text })),
         warnung: SK_WARNUNG_PASSWORT });
     }
 
