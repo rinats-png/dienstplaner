@@ -523,9 +523,30 @@ const bestandAbruf = () => (fensterGemerkt()
     .finally(() => fensterMelden(null))
   : ruf("bestand"));
 
+/* WP-48.8 (7.14, Review 13.12. C): Der Dienstarbeiter legt Fensterabrufe nie ab; ohne Auffrischen zeigte „offline“ den Stand
+   des ersten Öffnens. Die zusammengesetzte Sicht ersetzt deshalb den abgelegten Offline-Stand — nur, wenn schon einer für
+   GENAU diese Sitzung liegt (nichts wird neu gespeichert; Form wie in public/sw.js). */
+async function offlineStandAuffrischen(daten, merkmal) {
+  try {
+    if (!merkmal || typeof caches === "undefined") return;
+    const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`Bearer ${merkmal}`));
+    const marke = [...new Uint8Array(h)].map((x) => x.toString(16).padStart(2, "0")).join("");
+    for (const n of await caches.keys()) {
+      if (!n.startsWith("centric-daten-")) continue;
+      const c = await caches.open(n);
+      const alt = await c.match("bestand");
+      if (!alt || alt.headers.get("x-centric-sitzung") !== marke || token !== merkmal) continue;
+      await c.put("bestand", new Response(JSON.stringify(daten), { status: 200, headers: {
+        "content-type": "application/json", "x-centric-geholt": new Date().toISOString(), "x-centric-sitzung": marke } }));
+      /* Währenddessen abgemeldet: nichts liegen lassen. */
+      if (token !== merkmal) await c.delete("bestand");
+    }
+  } catch { /* ohne Speicher bleibt der bisherige Offline-Stand */ }
+}
+
 export async function lies() {
   const gelesenFuer = token;
-  const { status, daten, ausSpeicher, geholt } = await bestandAbruf();
+  const { status, daten, ausSpeicher, geholt, ueberFenster } = await bestandAbruf();
   /* Das Angebot gilt nur aus einer frischen, vollständigen Antwort der aktuellen Anmeldung. */
   if (token === gelesenFuer && status === 200 && daten && !ausSpeicher) fensterMerken(daten.fensterAngebot === true);
   /* Folgepaket #381 (1): Die Antwort gehört zur Anmeldung, mit der gelesen wurde. Gilt inzwischen eine andere, wird
@@ -539,6 +560,7 @@ export async function lies() {
   /* W144: 200 ohne lesbaren Rumpf (Verbindung mitten im Strom getrennt, ruf liefert dann daten null) ist ein Fehler
      wie jeder andere — nichts wird übernommen, auch kein ETag. */
   if (status !== 200 || !daten) throw new Error(daten?.fehler || "Laden fehlgeschlagen.");
+  if (ueberFenster) await offlineStandAuffrischen(daten, gelesenFuer);
   /* Review 13.12. (B): Der ETag gehört zum Bestand. Ein Nachlesen, dessen Stand die Oberfläche nicht übernimmt (lokale
      Änderungen, App.jsx serverstandNachladen/stempelUebernehmen), schreibt ihn nicht fort — sonst nähme der Server den
      nächsten Voll-PUT (alter Stand + eigene Änderung) ohne Abgleich an und überschriebe fremde Änderungen. Gilt erst mit

@@ -25,6 +25,7 @@
 
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as LF from "../src/app/lesefenster.js";
@@ -533,5 +534,25 @@ describe("src/speicher.js lies(): Schalter aus unverändert, an über das Fenste
     expect(lagen.length).toBeGreaterThan(1);
     expect(lagen[lagen.length - 1]).toBeNull();
     expect(lokal.getItem("centric.lesefenster")).toBe("1");
+  });
+
+  it("Review 13.12. (C): die zusammengesetzte Sicht ersetzt den Offline-Stand derselben Sitzung, legt aber nichts neu an und lässt fremde Stände stehen", async () => {
+    process.env.CENTRIC_TEILSPEICHERUNG = "true";
+    process.env.CENTRIC_BESTAND_FENSTER = "true";
+    const { token } = await neuerRaum({ rollen: ["PL"], aendern: langeHistorie });
+    const voll = await anfrage("/api/bestand", { token: token.PL });
+    const marke = createHash("sha256").update(`Bearer ${token.PL}`).digest("hex");
+    for (const [alt, erwartet] of [[marke, true], ["fremde-sitzung", false], [null, false]]) {
+      const ablage = new Map(alt ? [["bestand", new Response("{}", { headers: { "x-centric-sitzung": alt } })]] : []);
+      const cache = { match: async (k) => ablage.get(k)?.clone(), put: async (k, a) => { ablage.set(k, a); }, delete: async (k) => ablage.delete(k) };
+      vi.stubGlobal("caches", { keys: async () => ["centric-schale-x", "centric-daten-x"], open: async () => cache });
+      const { SP } = await oberflaeche(token.PL, { "centric.lesefenster": "1" });
+      await SP.lies();
+      const liegt = ablage.get("bestand");
+      if (!alt) { expect(liegt, "ohne abgelegten Stand nichts speichern").toBeUndefined(); continue; }
+      const inhalt = await liegt.clone().json();
+      expect(JSON.stringify(inhalt.bestand) === JSON.stringify(voll.bestand), `Sitzung ${alt === marke ? "eigen" : "fremd"}`).toBe(erwartet);
+      expect(liegt.headers.get("x-centric-sitzung")).toBe(alt);
+    }
   });
 });
