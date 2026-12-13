@@ -769,3 +769,35 @@ describe("website-quelle: Anfrageweg und Menü ohne Skript (13.12.)", () => {
     expect(q()).toMatch(/html:not\(\.js\) \.nav\{display:flex;/);
   });
 });
+
+describe("website-quelle: Referenzbereich (Beschluss 102)", () => {
+  it("die Liste ist leer: nichts Erfundenes in der Quelle", () => {
+    expect(readFileSync(join(WEB, "build.py"), "utf8")).toContain("\nREFERENZEN = []\n");
+  });
+
+  bauprobe("ausgeblendet ohne Einträge; mit Zustimmung sichtbar und maskiert; ohne Zustimmung bricht der Bau ab", () => {
+    const q = tmp("web-r-");
+    const o = tmp("web-ro-");
+    try {
+      cpSync(WEB, q, { recursive: true });
+      const bp = join(q, "build.py");
+      const roh = readFileSync(bp, "utf8");
+      const start = () => readFileSync(join(o, "index.html"), "utf8");
+      bauen(q, o);
+      expect(start()).not.toContain('id="referenzen"');
+      const mit = (eintrag) => writeFileSync(bp, roh.replace("\nREFERENZEN = []\n", `\nREFERENZEN = [${eintrag}]\n`));
+      const basis = '"art": "bewertung", "von": "Synthetischer Prüfbetrieb", "text": "<b>Probe</b>"';
+      mit(`{${basis}, "zustimmung": {"am": "2026-12-13", "beleg": "Probe"}}`);
+      bauen(q, o);
+      expect(start()).toContain('id="referenzen"');
+      expect(start()).toContain("&lt;b&gt;Probe&lt;/b&gt;");
+      mit(`{${basis}}`);
+      const r = spawnSync(PY, ["-B", "-I", bp], { env: { ...process.env, CENTRIC_OUT: o, PYTHONDONTWRITEBYTECODE: "1" }, cwd: tmpdir(), encoding: "utf8" });
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain("Zustimmung");
+    } finally {
+      rmSync(q, { recursive: true, force: true });
+      rmSync(o, { recursive: true, force: true });
+    }
+  });
+});
