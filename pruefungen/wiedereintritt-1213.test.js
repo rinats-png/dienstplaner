@@ -5,9 +5,13 @@
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { aufbauen } from "./hilfen/szenario.mjs";
-import { beschaeftigungAusGespeichert, wiedereintrittFehler, wiedereintrittPerson, zeitraumImJahr, zeitraeume, neustartIm } from "../server/lib/beschaeftigung.mjs";
+import { beschaeftigungAusGespeichert, beschaeftigungBeiWiederherstellung, wiedereintrittFehler, wiedereintrittPerson, zeitraumImJahr, zeitraeume, neustartIm } from "../server/lib/beschaeftigung.mjs";
 import { imDienst, imDienstZeitraum } from "../server/lib/fachpruefung.mjs";
 import { sollZeitraum } from "../server/lib/isteinfrieren.mjs";
+import { anspruchImJahr } from "../server/lib/urlaubsanspruch.mjs";
+import { urlaubskonto } from "../src/lib/fachlogik.js";
+import { zugaengeDerPersonZurueckziehen } from "../server/lib/wiedereintritt-zugaenge.mjs";
+import { pushSchluessel } from "../server/lib/versand.mjs";
 import { urlaubsfristenRechnen } from "../server/lib/urlaubsfristen.mjs";
 import { kontoZeitraum, stundenkonto } from "../server/lib/engine/plan.mjs";
 
@@ -60,6 +64,29 @@ describe("Wiedereintritt: Regeln und Rechnung", () => {
     const z = kontoZeitraum(betrieb([neu]), neu, "2024-07", "2025-08-01");
     expect(z).toMatchObject({ ab: "2024-07-01", uebertrag: 0 });
     expect(stundenkonto(betrieb([neu]), neu, "2024-07")).toBe(-184);   // nur das Soll des neuen Monats (23 Arbeitstage zu 8 h)
+  });
+
+  it("alter Jahresanspruch und Übertrag gelten im neuen Zeitraum nicht und stehen am Konto zur Prüfung", () => {
+    const betrieb = (p) => ({ personen: [p], einheiten: [], dienstarten: [], abwesenheiten: [], erfassung: {}, abweichungen: {}, standorte: [], einstellungen: {}, zyklus: { tage: [] } });
+    const alt = P({ urlaubsanspruch: 30, urlaubsuebertrag: 7, urlaubsanspruchJahr: { 2023: 25, 2025: 12 } });
+    const neu = wiedereintrittPerson(alt, { ab: "2025-07-01", einheitId: "e1" });
+    expect(neu).toMatchObject({ urlaubsuebertrag: 7, urlaubsanspruchJahr: { 2023: 25, 2025: 12 } });   // nichts geht verloren
+    expect([anspruchImJahr(neu, 2023), anspruchImJahr(neu, 2025)]).toEqual([25, 30]);
+    const k = urlaubskonto(betrieb(neu), neu, 2025);
+    expect(k.anspruch).toBe(30);
+    expect(k.pruefen.join(" ")).toMatch(/Übertrag 7 Tage.*Jahresanspruch 12 Tage/);
+    expect(urlaubskonto(betrieb(neu), neu, 2023)).toMatchObject({ anspruch: 32 });
+    expect(urlaubskonto(betrieb(neu), neu, 2023).pruefen).toBeUndefined();
+    /* Danach neu erfasste Werte gelten. */
+    const gepflegt = { ...neu, urlaubsuebertrag: 3, urlaubsanspruchJahr: { 2025: 15 } };
+    expect(urlaubskonto(betrieb(gepflegt), gepflegt, 2025)).toMatchObject({ anspruch: 18 });
+  });
+
+  it("eine Sicherung von vor dem Wiedereintritt dreht Zeitraum und Rolle nicht zurück", () => {
+    const sicherung = { personen: [P({ wochenstunden: 20 })] };
+    const p = beschaeftigungBeiWiederherstellung({ personen: [NEU] }, sicherung).personen[0];
+    expect(p).toMatchObject({ austritt: null, rolle: "mitarbeiter", unterbrechungen: NEU.unterbrechungen, zugehoerigkeit: NEU.zugehoerigkeit, wochenstunden: 20 });
+    expect(beschaeftigungBeiWiederherstellung({ personen: [P()] }, sicherung)).toBe(sicherung);
   });
 
   it("alter Resturlaub geht nicht in die neue Beschäftigung, sondern steht zur Prüfung", () => {
@@ -126,6 +153,19 @@ describe("POST /api/wiedereintritt", () => {
     const w = await Z.bearer(Z.daten, "/api/bestand", l.token, { methode: "PUT", rumpf: { bestand: b, etag: g.daten.etag } });
     expect(w.status, JSON.stringify(w.daten)).toBe(200);
     expect((await gespeichert(l.raum)).personen[1]).toMatchObject({ eintritt: "2023-01-01", unterbrechungen: [{ von: "2024-04-01", ab: "2025-07-01" }] });
+  }, LIMIT);
+
+  it("entfernt Push-Anmeldungen beider Schlüssel und bricht bei jedem Fehler ab", async () => {
+    const l = await lage("push");
+    const st = Z.laden();
+    const schluessel = [pushSchluessel(l.raum, "m1", "p_2"), `push:${l.raum}:p_2`];
+    for (const k of schluessel) await st.setJSON(k, [{ endpoint: "https://push.example.org/x" }]);
+    const wo = { raum: l.raum, mandantId: "m1", personId: "p_2", durch: "Pruefung" };
+    const kaputt = new Proxy(st, { get: (z, n) => (n === "delete" ? async (k) => { if (String(k).startsWith("mailbest")) throw new Error("Ablage"); return z.delete(k); }
+      : typeof z[n] === "function" ? z[n].bind(z) : z[n]) });
+    await expect(zugaengeDerPersonZurueckziehen(kaputt, wo)).rejects.toThrow("unvollständig");
+    await zugaengeDerPersonZurueckziehen(st, wo);
+    for (const k of schluessel) expect(await st.get(k, { type: "json" })).toBeFalsy();
   }, LIMIT);
 
   it("anonymisierte Personen treten nicht wieder ein; nichts wird gesperrt", async () => {

@@ -66,10 +66,31 @@ export function beschaeftigungAusGespeichert(altM, neuM) {
     if (!p || typeof p !== "object") return p;
     const a = alt.get(String(p.id));
     const soll = a && a.unterbrechungen !== undefined ? a.unterbrechungen : undefined;
-    if (soll === undefined && p.unterbrechungen === undefined) return p;
+    if (soll === undefined && p.unterbrechungen === undefined && p.urlaubFrueher === undefined) return p;
     geaendert = true;
-    const { unterbrechungen: _weg, ...rest } = p; // eslint-disable-line no-unused-vars
-    return soll === undefined ? rest : { ...rest, eintritt: a.eintritt, unterbrechungen: soll };
+    const { unterbrechungen: _weg, urlaubFrueher: _alt, ...rest } = p; // eslint-disable-line no-unused-vars
+    const frueher = a && a.urlaubFrueher !== undefined ? { urlaubFrueher: a.urlaubFrueher } : {};
+    return soll === undefined ? { ...rest, ...frueher } : { ...rest, ...frueher, eintritt: a.eintritt, unterbrechungen: soll };
+  });
+  return geaendert ? { ...neuM, personen } : neuM;
+}
+
+/* Was zum neuen Zeitraum gehört: eine ältere Sicherung dreht ihn nicht zurück. */
+const ZEITRAUM_FELDER = ["eintritt", "austritt", "unterbrechungen", "urlaubFrueher", "status", "rolle", "rolleSeit", "rolleVerlauf", "zugehoerigkeit"];
+
+/** Wiederherstellen: Kennt die Sicherung einen Wiedereintritt nicht, bleiben diese Felder der Person wie heute.
+    @param {any} altM heutiger Betrieb @param {any} neuM Betrieb aus der Sicherung */
+export function beschaeftigungBeiWiederherstellung(altM, neuM) {
+  if (!neuM || !Array.isArray(neuM.personen)) return neuM;
+  const heute = new Map((altM && Array.isArray(altM.personen) ? altM.personen : []).filter(Boolean).map((p) => [String(p.id), p]));
+  let geaendert = false;
+  const personen = neuM.personen.map((p) => {
+    const a = p && heute.get(String(p.id));
+    if (!a || p.anonym === true || luecken(a).length <= luecken(p).length) return p;
+    geaendert = true;
+    const aus = { ...p };
+    for (const f of ZEITRAUM_FELDER) if (a[f] === undefined) delete aus[f]; else aus[f] = a[f];
+    return aus;
   });
   return geaendert ? { ...neuM, personen } : neuM;
 }
@@ -104,15 +125,31 @@ export function wiedereintrittFehler(m, p, { ab, einheitId }, heute, abgeschloss
  */
 export function wiedereintrittPerson(p, { ab, einheitId }) {
   const zugehoerigkeit = [...(Array.isArray(p.zugehoerigkeit) ? p.zugehoerigkeit : []).filter((z) => z && !(z.ab >= ab)), { ab, einheitId }];
+  /* Stand der Urlaubsangaben beim Wiedereintritt: Unverändert gelten sie ab dem neuen Zeitraum nicht (Prüfpunkt am Konto). */
+  const urlaubFrueher = { ab, anspruchJahr: { ...(p.urlaubsanspruchJahr || {}) }, uebertrag: p.urlaubsuebertrag || 0 };
   const verlauf = Array.isArray(p.rolleVerlauf) ? p.rolleVerlauf : [{ ab: p.rolleSeit || p.eintritt, rolle: p.rolle }];
   return {
     ...p,
     austritt: null,
     status: "aktiv",
+    urlaubFrueher,
     unterbrechungen: [...luecken(p), { von: plus(p.austritt, 1), ab }],
     zugehoerigkeit,
     rolle: "mitarbeiter",
     rolleSeit: ab,
     rolleVerlauf: [...verlauf, { ab, rolle: "mitarbeiter" }],
   };
+}
+
+/**
+ * Urlaubsangaben aus der früheren Beschäftigung im Jahr `jahr`: `anspruch` / `uebertrag` sind die Werte, die dort nicht
+ * gelten (null: keiner). Wird ein Wert nach dem Wiedereintritt geändert, gilt er wie jeder andere.
+ */
+export function urlaubAusFruehererZeit(p, jahr) {
+  const f = p && p.urlaubFrueher;
+  if (!f || !TAG.test(f.ab) || Number(f.ab.slice(0, 4)) > jahr) return { anspruch: null, uebertrag: null };
+  const alt = f.anspruchJahr ? f.anspruchJahr[String(jahr)] : undefined;
+  const jetzt = p.urlaubsanspruchJahr ? p.urlaubsanspruchJahr[String(jahr)] : undefined;
+  return { anspruch: typeof alt === "number" && alt === jetzt ? alt : null,
+    uebertrag: f.uebertrag && f.uebertrag === p.urlaubsuebertrag ? f.uebertrag : null };
 }

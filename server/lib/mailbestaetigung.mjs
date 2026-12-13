@@ -322,7 +322,9 @@ export async function bestaetigen(store, { raum, m, p, code, jetzt = Date.now() 
 
 /** Alles zur Bestätigung einer Person entfernen (Person gelöscht/anonymisiert, Art. 17). */
 export async function bestaetigungEntfernen(store, raum, mandantId, personId) {
-  await store.delete(bestaetigtSchluessel(raum, mandantId, personId)).catch(() => {});
-  await store.delete(codeSchluessel(raum, mandantId, personId)).catch(() => {});
+  let fehler = 0;
+  await store.delete(bestaetigtSchluessel(raum, mandantId, personId)).catch(() => { fehler++; });
+  await store.delete(codeSchluessel(raum, mandantId, personId)).catch(() => { fehler++; });
   quoteVergessen(raum, mandantId);
+  return { fehler };
 }
