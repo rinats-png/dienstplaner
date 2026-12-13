@@ -117,6 +117,66 @@ describe("5B: Grundlage je Tag", () => {
   });
 });
 
+describe("5B Gegenprüfung 1: Lage der Ist-Zeit über Mitternacht", () => {
+  it("geplant Sa 22:00–06:00, bestätigt 00:15–06:00: Sonntag 5,75 (Folgetag), kein Samstag aus dem Ist", () => {
+    const m = zeitEBetrieb(A);
+    m.erfassung["a1|2026-10-10"] = { start: "00:15", ende: "06:00", pause: 0, bestaetigt: true, grund: "" };
+    m.abweichungen["a1|2026-10-10"] = "N";
+    expect(IE.istBeginnTag("2026-10-10", da(m, "N"), { start: "00:15" })).toBe("2026-10-11");
+    const t = tag(m, "2026-10-10", "N");
+    expect(t.r.sonntag).toBe(5.75);
+    expect(t.r.nacht).toBe(5.75);
+  });
+  it("Feiertag: geplant 31.10. 22:00, bestätigt ab 01:00 — Allerheiligen 5 h", () => {
+    const m = zeitEBetrieb(A);
+    m.erfassung["a1|2026-10-31"] = { start: "01:00", ende: "06:00", pause: 0, bestaetigt: true, grund: "" };
+    expect(tag(m, "2026-10-31", "N").r.feiertag).toBe(5);
+  });
+  it("umgekehrt: geplant So 00:00–08:00, bestätigt ab 23:45 — Beginn am Vortag (Samstag), Sonntag 8 h", () => {
+    const m = zeitEBetrieb(A);
+    const M = { ...m.dienstarten[0], id: "M", start: "00:00", ende: "08:00", pause: 0 };
+    m.dienstarten = [...m.dienstarten, M];
+    m.abweichungen["a1|2026-10-11"] = "M";
+    m.erfassung["a1|2026-10-11"] = { start: "23:45", ende: "08:00", pause: 0, bestaetigt: true, grund: "" };
+    expect(IE.istBeginnTag("2026-10-11", M, { start: "23:45" })).toBe("2026-10-10");
+    const t = tag(m, "2026-10-11", "M");
+    expect(t.r.sonntag).toBe(8);
+    expect(t.r.nacht).toBe(6.25);   // 23:45–06:00
+  });
+  it("zweiter Abschnitt wandert mit: geplant Sa 22:00–23:00 + 01:00–03:00, bestätigt 00:15–00:45 + 01:00–03:00 — alles Sonntag", () => {
+    const m = zeitEBetrieb(A);
+    const G = { ...m.dienstarten[0], id: "G2", start: "22:00", ende: "23:00", pause: 0, zweiterAbschnitt: { start: "01:00", ende: "03:00" } };
+    m.dienstarten = [...m.dienstarten, G];
+    m.abweichungen["a1|2026-10-10"] = "G2";
+    m.erfassung["a1|2026-10-10"] = { start: "00:15", ende: "00:45", pause: 0, bestaetigt: true, grund: "", zweiterAbschnitt: { start: "01:00", ende: "03:00" } };
+    const t = tag(m, "2026-10-10", "G2");
+    expect(t.r.sonntag).toBe(2.5);
+    expect(t.r.nacht).toBe(2.5);
+  });
+});
+
+describe("5B Gegenprüfung 2/4: Hinweis nach Rechenstand, ohne Ist-Zugang nicht verfügbar", () => {
+  it("Grundlagenhinweis nur ab Rechenstand 5", () => {
+    const m = zeitEBetrieb(A);
+    expect(F.zuschlagGrundlageHinweis(m, OKT)).toBe(F.ZUSCHLAG_GRUNDLAGE_HINWEIS);
+    const r = MA.abschliessen(m, { monat: OKT, trotzPrueffaellen: true }, WER_L, new Date(JETZT), "z5b-h", "2026-11-05");
+    const alt = JSON.parse(JSON.stringify(r.mandant));
+    alt.istEingefroren[`*|${OKT}`].rv = 4;
+    expect(F.zuschlagGrundlageHinweis(alt, OKT)).toBe("");
+    expect(F.lohnausgabeText(alt, OKT)).not.toContain("nach bestätigten Ist-Zeiten");
+  });
+  it("ohne Ist-Zugang (offener Monat): Zuschläge nicht verfügbar, keine Zahl in Wert und Lohnzeilen", () => {
+    const m = { ...zeitEBetrieb(A), sichtIstDaten: { umfang: "personen", personen: [] } };
+    const p = m.personen[0];
+    const z = F.zuschlagStunden(m, p, OKT);
+    expect([z.nacht, z.sonntag, z.feiertag, z.samstag, z.gesamt]).toEqual([null, null, null, null, null]);
+    expect(z.nichtVerfuegbar).toBe(true);
+    const w = F.zuschlagWert(m, p, OKT);
+    expect(w.summe).toBeNull();
+    expect(w.zeilen.every((l) => l.wert === null)).toBe(true);
+  });
+});
+
 describe("5B: Monat, Abschluss, Anzeige", () => {
   const zu = (m) => {
     const r = MA.abschliessen(m, { monat: OKT, trotzPrueffaellen: true }, WER_L, new Date(JETZT), "z5b-1", "2026-11-05");

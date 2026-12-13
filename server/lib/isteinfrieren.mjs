@@ -403,8 +403,14 @@ export function zuschlagTagNachGrundlage(m, p, d, da, r, stand = RECHEN_STAND, z
   const plan = nullZ();
   zuschlagTagAddieren(m, p, d, da, plan, stand, zb);
   let nachIst = plan;
-  /* Nur die Lage der Ist-Zeit: ein einziges gestempeltes Paar eines geteilten Dienstes bleibt ein Abschnitt. */
-  if (ist) { nachIst = nullZ(); zuschlagTagAddieren(m, p, d, { start: ist.start, ende: ist.ende, pause: ist.pause, zweiterAbschnitt: ist.zweiterAbschnitt }, nachIst, stand, zb); }
+  /* Nur die Lage der Ist-Zeit: ein einziges gestempeltes Paar eines geteilten Dienstes bleibt ein Abschnitt. Der Kalendertag
+     des Ist-Beginns: der Schichttag, der Folgetag (geplant Sa 22:00, bestätigt ab 00:15) oder der Vortag (geplant 00:00,
+     bestätigt ab 23:45) — je nachdem, welcher Beginn dem geplanten am nächsten liegt (istBeginnTag). Der zweite Abschnitt
+     liegt relativ zum Beginn (zweiterAbschnittLage) und wandert mit. */
+  if (ist) {
+    nachIst = nullZ();
+    zuschlagTagAddieren(m, p, istBeginnTag(d, da, ist), { start: ist.start, ende: ist.ende, pause: ist.pause, zweiterAbschnitt: ist.zweiterAbschnitt }, nachIst, stand, zb);
+  }
   for (const k of ZUSCHLAG_ARTEN4) {
     const aufIst = ZUSCHLAG_IST_ARTEN.includes(k);
     const v = aufIst ? nachIst[k] : plan[k];
@@ -414,6 +420,20 @@ export function zuschlagTagNachGrundlage(m, p, d, da, r, stand = RECHEN_STAND, z
     if (q !== "bestaetigt") herkunft[q][k] += v;
   }
   return quelle;
+}
+
+/**
+ * Kalendertag, an dem eine bestätigte Ist-Zeit beginnt (5B, Gegenprüfung 1). Die Erfassung trägt nur Uhrzeiten am Schichttag;
+ * gewählt wird unter Vortag, Schichttag und Folgetag der Beginn mit dem kleinsten Abstand zum geplanten Beginn (bei
+ * Gleichstand der Schichttag). Ohne geplante Uhrzeit der Schichttag.
+ */
+export function istBeginnTag(d, da, ist) {
+  const UHR = /^([01]\d|2[0-3]):[0-5]\d$/;
+  if (!da || !ist || !UHR.test(String(da.start)) || !UHR.test(String(ist.start))) return d;
+  const plan = toMin(da.start), beginn = toMin(ist.start);
+  let best = 0;
+  for (const k of [-1, 1]) if (Math.abs(beginn + k * 1440 - plan) < Math.abs(beginn + best * 1440 - plan)) best = k;
+  return best ? addDays(d, best) : d;
 }
 
 /** Herkunft kompakt für den Freeze: { p: [4], v: [4] } nur mit Werten, sonst null. */

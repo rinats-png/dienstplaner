@@ -2,7 +2,7 @@
 import { useState, useMemo } from "react";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { imDienst, einheitAm } from "../../server/lib/fachpruefung.mjs";
-import { kontoSichtbar, planAnteilHinweis, zuschlagWert, zuschlagHerkunft, zuschlagHerkunftText, ZUSCHLAG_GRUNDLAGE_HINWEIS, ausgleichBedarf, istStunden, darfEinheit, pauseAnwesenheitFaelle } from "../lib/fachlogik.js";
+import { kontoSichtbar, planAnteilHinweis, zuschlagWert, zuschlagHerkunft, zuschlagHerkunftText, zuschlagGrundlageHinweis, ausgleichBedarf, istStunden, darfEinheit, pauseAnwesenheitFaelle } from "../lib/fachlogik.js";
 import { pruefHinweis, ZUR_PRUEFUNG_TEXT } from "../istdaten.js";
 import { H1, Seg, Btn, Card, CardHead, Avatar, Inp, Sel, Leer, Pill } from "../ui/bausteine.jsx";
 import { MON, heute } from "../lib/datum.js";
@@ -89,7 +89,7 @@ export function Abrechnungsdaten({ sitz, ym, setYm, akt }) {
             <span>Je Person<small>Zuschlagswert in Stunden · {zeilen.length} {zeilen.length === 1 ? "Person" : "Personen"}</small></span></span></CardHead>
           {/* WP-21 Teil 2: zwischen 481 und 792 px (Tablet hoch) scrollt die Tabelle (760 px) quer; als benannter, per Tastatur erreichbarer Bereich mit Hinweis. Bis 480 px bleibt die Stapelung (WP-35). */}
           {/* 5B: Grundlage der Zuschläge (bestätigtes Ist, Plan, vorläufiges Ist) — je Person darunter, was nicht auf bestätigtem Ist beruht. */}
-          <div data-zuschlag-grundlage style={{ padding: "10px 20px 0", fontSize: 12.5, color: C.dim, lineHeight: 1.55 }}>{ZUSCHLAG_GRUNDLAGE_HINWEIS}</div>
+          {zuschlagGrundlageHinweis(m, ym) && <div data-zuschlag-grundlage style={{ padding: "10px 20px 0", fontSize: 12.5, color: C.dim, lineHeight: 1.55 }}>{zuschlagGrundlageHinweis(m, ym)}</div>}
           <Scrollbereich label="Abrechnungsdaten, Zuschläge je Person">
           <table className="raster raster-stapel" style={{ minWidth: 760 }}>
             <thead><tr>{["Person", stundenKopf, "Nacht", "Sonntag", "Feiertag", "Samstag", "Zuschlagswert"].map((h, i) => (
