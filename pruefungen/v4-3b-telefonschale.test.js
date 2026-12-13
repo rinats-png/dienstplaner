@@ -28,6 +28,7 @@ import { inventar, jeHauptansicht, hauptansicht, ohneKommentare, globalerStil } 
 import { MobilSchale, MKarte, MBlatt, M_TABS } from "../src/ansichten/mobil.jsx";
 import { demobestand } from "../src/lib/fachlogik.js";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, sha256, basisText } from "./v4-radiusstufen.mjs";
+import { ohneStempelhinweis } from "./stempelhinweis-1213-nachtrag.mjs";   // 13.12.: Stempelhinweis über jedem Reiter, Kommentar dort
 import { ohneKleinkram1213 } from "./kleinkram-1213-nachtrag.mjs";   // 13.12.: Abwesenheitshinweis beim Tausch, Kommentar dort
 import { ohnePerf1212 } from "./perf-1212-nachtrag.mjs";   // Themenwechsel „Prüfung“: Übergänge und Befundzeilen, Kommentar dort
 import { ohneW110Kopfband } from "./w110-nachtrag.mjs";   // W110 Kopfband (Koordinator 04.12.): gestalt/stil.js +12 Zeilen, Kommentar dort
@@ -395,7 +396,7 @@ const NACHTRAG_BESCHAEFTIGTE = JSON.parse(lies("pruefungen/fixtures/telefon-besc
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
-  let heutig = ohneAbschnitt2(MOBIL, ohneStoerungAntrag(MOBIL, ohneZeittext(MOBIL, ohneVerwerfen1212(MOBIL, ohneAbweichend(MOBIL, ohneTausch1212(MOBIL, ohneHoechst1212(MOBIL, ohneEinzahlZeit(MOBIL, ohneAblauf1213(MOBIL, ohneKleinkram1213(MOBIL, ohneBeschaeftigung1213(lies(MOBIL))))))))))));   // jüngste Änderung: vor allen älteren Nachträgen
+  let heutig = ohneAbschnitt2(MOBIL, ohneStoerungAntrag(MOBIL, ohneZeittext(MOBIL, ohneVerwerfen1212(MOBIL, ohneAbweichend(MOBIL, ohneTausch1212(MOBIL, ohneHoechst1212(MOBIL, ohneEinzahlZeit(MOBIL, ohneAblauf1213(MOBIL, ohneKleinkram1213(MOBIL, ohneBeschaeftigung1213(ohneStempelhinweis(MOBIL, lies(MOBIL)))))))))))));   // jüngste Änderung: vor allen älteren Nachträgen
   heutig = ohneEinsatzNachweis(heutig);
   for (const [neu, alt] of NACHTRAG_BESCHAEFTIGTE) {
     if (heutig.split(neu).length !== 2) throw new Error("Nachtrag Beschäftigte nicht genau einmal: " + neu.slice(0, 60));

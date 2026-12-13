@@ -22,7 +22,7 @@ import { AufgabeSymbol, GEO_HINWEIS, pauseVorgabe, PauseFeld, pauseZumStempel } 
 import { KorrekturKarte } from "./korrekturen.jsx";
 import { Kontoblatt } from "./kontoblatt.jsx";
 import { KontobeginnHinweis } from "../komponenten/kontobeginn-hinweis.jsx";
-import { StempelPuffer } from "./stempelpuffer.jsx";
+import { StempelPuffer, StempelHinweis } from "./stempelpuffer.jsx";
 import { MailBestaetigung } from "./mailbestaetigung.jsx";
 import { UngeplantHinweis } from "./ungeplanthinweis.jsx";
 import { Zelle } from "../ui/leisten.jsx";
@@ -724,6 +724,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
       <main id="m-inhalt" ref={inhalt} tabIndex={-1} style={{ padding: "20px 18px 10px" }}>
         {/* B-P2: Hinweise der Schale (Offlineleiste) über jedem Reiter, nicht nur in der Rechneransicht. */}
         {hinweise}
+        <StempelHinweis />
         {tab === "heute" && <MHeute sitz={sitz} akt={akt} setTab={setTab} oeffnen={oeffnen} zeige={zeige} />}
         {tab === "plan" && <MPlan sitz={sitz} akt={akt} oeffnen={oeffnen} startTag={ziel && ziel.tag} startGenutzt={() => setZiel(null)} />}
         {tab === "anliegen" && <MAnliegen sitz={sitz} akt={akt} oeffnen={oeffnen} zumKonto={!!(ziel && ziel.konto)} kontoGezeigt={() => setZiel(null)} />}

@@ -154,7 +154,7 @@ function Eintrag({ e, name, leitung, laeuft, senden }) {
     <div data-nachweis={e.id}>
       <p>{`${zeitpunktText(e.startAm)} bis ${zeitpunktText(e.endeAm)}, Pause ${e.pauseMin} min: ${STATUS[e.status] || e.status}`}
         {e.selbstbestaetigt ? " (Selbstbestätigung)" : ""}{e.anlass === "notlage" ? " · akute Notlage" : ""}</p>
-      <p>{`Erfasst von ${name(e.erfasstVon)}: ${e.begruendung}`}
+      <p>{e.grundGeloescht ? `Erfasst von ${name(e.erfasstVon)} · Begründung gelöscht` : `Erfasst von ${name(e.erfasstVon)}: ${e.begruendung}`}
         {e.entschiedenVon ? ` · Entschieden von ${name(e.entschiedenVon)}${e.entscheidungsgrund ? `: ${e.entscheidungsgrund}` : ""}` : ""}</p>
       {e.status === "erfasst" && e.weg && (
         <div data-entwurf="" className="zeilenkachel">
