@@ -15,6 +15,7 @@ import { Hinweisband, Kennzahlen, Leitraster, Punkt, Seitenkarte } from "../gest
 import { Erklaerkasten } from "../gestalt/bausteine.jsx";
 import { PruefUebersicht } from "../komponenten/uebersichten.jsx";
 import { StartBereich, bereichsAuswahl, bereichAusWahl, KeinBereich } from "../komponenten/startkacheln.jsx";
+import { BefundErklaerung, useErklaerer } from "./intelligence/Erklaerer.jsx";
 import { pruefenEinheit } from "../../server/lib/engine/bereich.mjs";
 import { einteilungenImZeitraum, HINDERNIS_TEXT } from "../lib/abwesenheit-einteilungen.js";
 
@@ -45,6 +46,7 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
   const [y, mo] = ym.split("-").map(Number);
   const von = `${ym}-01`, bis = `${ym}-${pad(dim_(y, mo - 1))}`;
   const [f, setF] = useState("alle");
+  const erklaerbar = useErklaerer(sitz.person && sitz.person.rolle).includes("F2");
   /* Bereichsumschalter (E-15): wie auf der Startseite. */
   const auswahl = bereichsAuswahl(sitz);
   const [bereichWahl, setBereich] = useState(null);
@@ -277,6 +279,7 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
                     })()}</div>
                 </div>
                 <FreigebenAmBefund sitz={sitz} befund={b} akt={akt} />
+                <BefundErklaerung frei={erklaerbar} befund={b} einheit={bereich} />
               </Fragment>))}
           </Card>
         </>}

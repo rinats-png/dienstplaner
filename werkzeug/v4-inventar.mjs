@@ -221,6 +221,7 @@ export const ZUORDNUNG = {
   "src/ansichten/wunschdienste.jsx": ["zeit", "Wunschdienste"],
   "src/ansichten/zeitachse.jsx": ["lage", "Zeitachse"],
   "src/ansichten/intelligence/Aenderungsuebersicht.jsx": ["plan", "KI: Änderungsübersicht"],
+  "src/ansichten/intelligence/Erklaerer.jsx": ["plan", "KI: Plan- und Regel-Erklärer"],
   "src/ansichten/intelligence/AusfallVorschlag.jsx": ["plan", "KI: Ausfall-Vorschlag"],
   "src/ansichten/intelligence/NachrichtenWerkstatt.jsx": ["plan", "KI: Nachrichten-Werkstatt"],
   "src/ansichten/intelligence/FragenAnDaten.jsx": ["plan", "KI: Fragen an Daten"],
