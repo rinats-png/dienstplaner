@@ -13,6 +13,7 @@ import { belastbarkeitSatz } from "../lib/fachlogik.js";
 import { ReserveDiagramm } from "../komponenten/uebersichten.jsx";
 import { ReserveBand, WelleKarte } from "../komponenten/uebersichten-3.jsx";
 import { reserveBand } from "../komponenten/uebersichten-daten.js";
+import { Personalansatz } from "./personalansatz.jsx";
 
 /* ==========================================================================
    BELASTBARKEIT
@@ -172,5 +173,7 @@ export function Belastbarkeit({ sitz, akt, oeffneTag }) {
             eher schlechter als hier gezeigt.
           </Erklaerkasten>
         </>} />
+
+      {sitz.person && sitz.person.rolle === "leitung" && m.sichtPersonalansatz === true && <Personalansatz sitz={sitz} />}
     </div>);
 }

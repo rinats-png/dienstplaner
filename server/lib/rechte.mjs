@@ -855,7 +855,11 @@ export function bestandFuerAntwort(bestand, sitzung, entwurfsmodellAn = ENTWURFS
   /* P18-10a (Leseteil): der Entwurf, gestuft und dunkel (sicht.mjs entwurfLesesicht) — nur in der Antwort. */
   const entwurf = entwurfLesesicht(roh, sitzung, entwurfsmodellAn,
     sitzung.rolle === "subplaner" ? schichtSichtKontext(roh, sitzung) : null);
-  return klaerung || Object.keys(entwurf).length ? { ...aus, mandanten: [{ ...sicht, ...entwurf, ...(klaerung ? { klaerung } : {}) }] } : aus;
+  /* F10/F14 nur im Enterprise-Tarif: ein Merkmal ohne Tarifnamen für die Leitung, nur in dieser Antwort, nie gespeichert
+     (abgeleiteteEntfernen); sonst fehlt das Feld. */
+  const enterprise = sitzung.rolle === "leitung" && vorgabenTarifHeute(roh) === "enterprise";
+  return klaerung || enterprise || Object.keys(entwurf).length ? { ...aus, mandanten: [{ ...sicht, ...entwurf,
+    ...(klaerung ? { klaerung } : {}), ...(enterprise ? { sichtPersonalansatz: true } : {}) }] } : aus;
 }
 
 function bestandFuerRolleKern(bestand, sitzung) {
@@ -2342,8 +2346,8 @@ export function abgeleiteteEntfernen(uebermittelt) {
        gelöscht ohne Wirkung — sie entsteht beim Lesen allein aus den offenen Fällen. */
     /* Ebenso der Hinweis „Fest eingeplant“ der Beschäftigten (WP-I7 Teil 7, sicht.mjs festEingeplantEigene): nie gespeichert. */
     /* Ebenso der Geltungsbereich des Betriebsrats ohne Personenbindung (F26/W171, sicht.mjs brGeltung). */
-    if (!m || typeof m !== "object" || (!("sichtIstDaten" in m) && !("auswertungBetriebsrat" in m) && !("klaerung" in m) && !("festEingeplant" in m) && !("sichtGeltung" in m) && !("sichtStandard" in m) && !("sichtVertretungArt" in m))) return m;
-    const { sichtIstDaten, auswertungBetriebsrat, klaerung, festEingeplant, sichtGeltung, sichtStandard, sichtVertretungArt, ...rest } = m; // eslint-disable-line no-unused-vars
+    if (!m || typeof m !== "object" || (!("sichtIstDaten" in m) && !("auswertungBetriebsrat" in m) && !("klaerung" in m) && !("festEingeplant" in m) && !("sichtGeltung" in m) && !("sichtStandard" in m) && !("sichtVertretungArt" in m) && !("sichtPersonalansatz" in m))) return m;
+    const { sichtIstDaten, auswertungBetriebsrat, klaerung, festEingeplant, sichtGeltung, sichtStandard, sichtVertretungArt, sichtPersonalansatz, ...rest } = m; // eslint-disable-line no-unused-vars
     return rest;
   };
   /* F23 (d), W179 Korrektur X: Der Vermerk der Sperrmenge eines Löschlaufs (aufbewahrung.zuletztGesperrt) setzt nur der
