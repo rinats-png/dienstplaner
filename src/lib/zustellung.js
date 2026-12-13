@@ -47,8 +47,8 @@ export const ZUSTELLARTEN = {
      Die Mitteilung ist damit kein Service, sondern die Erfüllung einer
      Pflicht. Deshalb geht sie über E-Mail hinaus und bleibt im Postfach
      nachweisbar stehen. */
-  urlaubVerfaellt: { titel: "Resturlaub verfällt", mail: true, push: false, dringend: false,
-    text: "Nicht genommener Urlaub verfällt zum Jahresende, wenn er nicht eingeplant wird." },
+  urlaubVerfaellt: { titel: "Resturlaub offen", mail: true, push: false, dringend: false,
+    text: "Nicht genommener Urlaub kann verfallen, wenn die Voraussetzungen erfüllt sind; Stand im Urlaubskonto." },
   nachweisLaeuftAb: { titel: "Nachweis läuft ab", mail: false, push: false, dringend: false,
     text: "Eine Qualifikation verliert demnächst ihre Gültigkeit." },
   zeitFehlt: { titel: "Zeiten offen", mail: false, push: true, dringend: false,

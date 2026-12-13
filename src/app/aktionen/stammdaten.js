@@ -58,6 +58,9 @@ export function aktionenStammdaten(k) {
         `Resturlaub-Hinweise: ${modus === "aus" ? "ausgeschaltet" : modus === "automatisch" ? "automatisch" : "nach Bestätigung"}`),
       /* Urlaubskonto und Fristen: eigener Serverweg, danach den gespeicherten Stand nachladen. */
       urlaubskonto: async (aktion, angaben) => {
+        /* Erst das eigene Speichern abschließen: sonst liefe es danach mit dem alten ETag in einen Konflikt. */
+        await SP.schreibenAbschliessen();
+        if (SP.schreibenAusstehend()) return { fehler: "Es sind noch nicht alle Änderungen gespeichert. Bitte kurz warten und erneut versuchen." };
         try { await SP.urlaubskontoSenden(aktion, angaben); }
         catch (e) { return { fehler: e.message }; }
         return { ok: true, neu: await serverstandNachladen(null) };

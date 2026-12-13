@@ -32,6 +32,8 @@ const datumVon = (s) => (typeof s === "string" && s.length >= 10 ? fDatum(s.slic
 const artText = (a) => ART_TEXT[a] || "Urlaub";
 const ereignisseVon = (m, pid) => { const k = m[KONTEN_FELD] && m[KONTEN_FELD][pid]; return k && Array.isArray(k.ereignisse) ? k.ereignisse : []; };
 const fuerAlle = (rolle) => rolle !== "betriebsrat" && rolle !== "subplaner";
+/* Stand über alle Posten: mehr genommen als vorhanden zählt ab (r.rest summiert nur die offenen Posten). */
+const saldo = (r) => r.posten.reduce((s, p) => s + p.rest, 0);
 
 const text = { fontSize: 12.5, color: C.dim, lineHeight: 1.55 };
 const zeile = { borderBottom: `1px solid ${C.lineSoft}`, padding: "10px 0" };
@@ -146,8 +148,8 @@ function HinweisErstellen({ r, p, akt, onOffen }) {
             Der übergebene Text belehrt über den möglichen Verfall.</label>
           <Field label="Übergeben über"><Sel value={f.kanal} onChange={(e) => setF({ ...f, kanal: e.target.value })}>
             {Object.entries(KANAELE).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</Sel></Field>
-          <div style={text}>CENTRIC versendet hier nichts. Der Eintrag hält fest, dass der Hinweis übergeben oder bereitgestellt wurde;
-            die Person kann ihn in CENTRIC lesen. {NACHWEIS_SATZ}</div>
+          <div style={text}>Der Eintrag hält fest, dass der Hinweis übergeben oder bereitgestellt wurde. Die Person kann ihn in CENTRIC lesen
+            und bekommt dazu eine Mitteilung (nicht, wenn die Resturlaub-Hinweise ausgeschaltet sind). {NACHWEIS_SATZ}</div>
           <div style={reihe}>
             <Btn size="sm" kind="primary" disabled={laeuft || !f.text.trim()}
               onClick={() => senden("ereignis", { personId: p.id, ereignis: { typ: "hinweis", ...f } }, schliessen)}>Hinweis dokumentieren</Btn>
@@ -172,6 +174,7 @@ function Hinweisliste({ p, akt, liste, onOffen }) {
       {hinweise.map((h) => { const k = kenntnisZu(liste, h); return (
         <div key={h.id} data-hinweis={h.id} style={zeile}>
           <div style={{ fontSize: 13 }}>Hinweis vom {datumVon(h.am)} · {KANAELE[h.kanal] || h.kanal}</div>
+          <div style={text}>{h.nachrichtId ? "Mitteilung an die Person erstellt (kein Nachweis)." : "Keine Mitteilung erstellt."}</div>
           <details style={text}><summary style={{ cursor: "pointer" }}>Text</summary><div style={{ whiteSpace: "pre-wrap" }}>{hinweisText(h)}</div></details>
           <div style={{ ...text, color: k ? C.ok : C.warn }}>
             {k ? `Nachgewiesen am ${datumVon(k.datum || k.am)}: ${WEGE[k.weg] || k.weg}${k.nachweis ? ` · ${k.nachweis}` : ""}`
@@ -268,7 +271,7 @@ function beschreibung(e) {
     case "uebernahme": case "korrektur": return `${e.jahr} · ${artText(e.art)}: ${tage(e.tage)} (${e.grund})`;
     case "uebertragungsgrund": return `${e.jahr}: ${e.grund === "persoenlich" ? "persönlich" : "betrieblich"} — ${e.text}`;
     case "arbeitsunfaehigkeit": return `${datumVon(e.vonTag)} bis ${e.bisTag ? datumVon(e.bisTag) : "andauernd"}${e.nachweis ? ", mit Nachweis" : ""}${e.langandauernd ? ", langandauernd" : ""}`;
-    case "hinweis": return (e.posten || []).map((x) => `${x.jahr}: ${tage(x.tage)} bis ${datumVon(x.fristEnde)}`).join("; ");
+    case "hinweis": return (e.posten || []).map((x) => `${x.jahr}${x.art ? ` · ${artText(x.art)}` : ""}: ${tage(x.tage)} bis ${datumVon(x.fristEnde)}`).join("; ");
     case "kenntnisnahme": return `${WEGE[e.weg] || e.weg}${e.nachweis ? ` · ${e.nachweis}` : ""}`;
     case "pruefvermerk": return `${e.jahr ? `${e.jahr}: ` : ""}${e.text}`;
     case "verfall": return `${e.jahr} · ${artText(e.art)}: ${tage(e.tage)} zum ${datumVon(e.fristEnde)}`;
@@ -327,7 +330,7 @@ export function UrlaubsfristenKarte({ sitz, m, p, akt, onOffen = null }) {
   return (
     <details data-urlaubsfristen="" style={{ marginBottom: 22 }}>
       <summary style={{ cursor: "pointer", fontSize: 13.5, fontWeight: 600 }}>
-        Resturlaub und Fristen: {tage(r.rest)}{r.hinweiseFaellig.length ? " · Hinweis fällig" : ""}{r.pruefenAnzahl ? " · zur Prüfung" : ""}</summary>
+        Resturlaub und Fristen: {tage(saldo(r))}{r.hinweiseFaellig.length ? " · Hinweis fällig" : ""}{r.pruefenAnzahl ? " · zur Prüfung" : ""}</summary>
       <div style={{ display: "grid", gap: 14, marginTop: 10 }}>
         <Hinweisband ton="accent" titel="Nachweis und Verfall">{NACHWEIS_SATZ} Geführt ab {r.ab}; Fristen sind mögliche Fristen.
           {!leitung && " Angaben zur Arbeitsunfähigkeit sind nur für die Leitung sichtbar; Fristen können dadurch abweichen."}</Hinweisband>
@@ -359,7 +362,7 @@ function Einstellung({ m, akt }) {
       <div style={felder}>
         <Field label="Fristen führen ab Jahr"><Inp inputMode="numeric" value={f.ab} onChange={(x) => setF({ ...f, ab: x.target.value })} /></Field>
         <Field label="Hinweis fällig (Tage vor der Frist)"><Inp inputMode="numeric" value={f.vorlauf} onChange={(x) => setF({ ...f, vorlauf: x.target.value })} /></Field>
-        <Field label="Urlaub wird angerechnet auf"><Sel value={f.tilgung} onChange={(x) => setF({ ...f, tilgung: x.target.value })}>
+        <Field label="Urlaub wird angerechnet auf"><Sel aria-label="Urlaub wird angerechnet auf" value={f.tilgung} onChange={(x) => setF({ ...f, tilgung: x.target.value })}>
           {TILGUNG.map((t) => <option key={t} value={t}>{TILGUNG_TEXT[t]}</option>)}</Sel></Field>
       </div>
       <div><Btn size="sm" disabled={laeuft} onClick={speichern}>{e ? "Einstellung speichern" : "Fristenkonto einschalten"}</Btn></div>
@@ -377,7 +380,7 @@ function Uebersichtszeilen({ m, personen, oeffnePerson }) {
         <li key={p.id} style={{ ...zeile, ...reihe, justifyContent: "space-between" }}>
           <Btn size="sm" kind="quiet" onClick={() => oeffnePerson(p.id)}>{p.nachname}, {p.vorname}</Btn>
           <div style={{ ...reihe, ...text }}>
-            <span style={NUM}>{tage(r.rest)}</span>
+            <span style={NUM}>{tage(saldo(r))}</span>
             <span style={NUM}>{frist ? `mögliche Frist ${datumVon(frist)}` : "keine Frist"}</span>
             {r.hinweiseFaellig.length > 0 && <Pill size="sm" tone="warn">Hinweis fällig</Pill>}
             {r.pruefenAnzahl > 0 && <Pill size="sm">zur Prüfung</Pill>}
@@ -427,7 +430,7 @@ export function EigenerUrlaub({ sitz, akt }) {
   const hinweise = liste.filter((e) => e.typ === "hinweis" && !storniert.has(String(e.id))).slice().reverse();
   return (
     <Card style={{ marginBottom: 16 }}>
-      <CardHead right={<Pill size="sm">{tage(r.rest)}</Pill>}>Mein Resturlaub</CardHead>
+      <CardHead right={<Pill size="sm">{tage(saldo(r))}</Pill>}>Mein Resturlaub</CardHead>
       <div data-eigener-urlaub="" style={{ padding: "14px 18px", display: "grid", gap: 10 }}>
         <PostenListe r={r} leitung={false} fuerLeitung={false} />
         {r.pruefenAnzahl > 0 && <div style={text}>Einzelne Angaben sind noch zu prüfen.</div>}

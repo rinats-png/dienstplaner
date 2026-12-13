@@ -76,7 +76,7 @@ export function urlaubshinweiseAnwenden(bestand, mandantId, stichtag) {
   try { faellig = urlaubshinweiseFaellig(mm, stichtag); } catch { return null; }
   if (!faellig.length) return null;
   const neueNachrichten = faellig.map((f) => baueMitteilung(mm, f.person.id, "urlaubVerfaellt",
-    `${f.offen} ${f.offen === 1 ? "Urlaubstag" : "Urlaubstage"} verfallen zum Jahresende`,
+    `${f.offen} ${f.offen === 1 ? "Urlaubstag" : "Urlaubstage"} offen`,
     `${f.text} Übertragung ins nächste Jahr ist nur bei dringenden betrieblichen oder `
     + `persönlichen Gründen möglich, dann bis zum ${fKurz(f.uebertragBis)}. `
     + "Bitte plane deinen Urlaub rechtzeitig ein.",
