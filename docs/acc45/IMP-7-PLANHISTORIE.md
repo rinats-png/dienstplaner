@@ -25,6 +25,8 @@ Für den **lesenden** Teil sind die Abhängigkeiten damit erfüllt. Das Register
 - **Lücken sind unbekannt, nie frei:** `luecken` je Person zählt die unbekannten Tage zwischen erstem und letztem Tag. Eine Datei ohne die freien Tage ergibt ein Muster „nur Dienst“ mit vielen Lücken; die Zahl macht das sichtbar.
 - **Datenschutz:** Antwort und Protokoll ohne Namen, Personalnummern, Dateinamen und Zelltexte; unbekannte Kürzel nur als `?n`.
 
+**Oberfläche (13.12.):** Im Dialog „Schichtmodelle aus Datei“ führt „Alte Dienstpläne auf Muster auswerten“ (nur wenn `GET /api/bestand` `planmusterImport` meldet: Leitung/Planung und beide Schalter) zu Upload, Spaltenzuordnung, Mustern, Ergebnis je Person und Zeitraumwahl. „Muster als Schichtmodelle prüfen“ gibt die übernehmbaren Muster als Modelltabelle (ohne Personendaten, ohne Zuordnungen) an den Schichtmodell-Import (A2) mit dessen Arbeitszeitprüfung und Bestätigung. Tests: `pruefungen/import-planhistorie-ui-imp7.test.js`. Browser: `e2e/import-schichtzyklus.spec.mjs` Z4 (1024x768, isoliert, axe).
+
 ## 3. Nicht gebaut: Import ausgewählter Zeiträume (Schreiben historischer Pläne)
 
 Der Schreibteil der Registerzeile („Import ausgewählter Zeiträume mit Vorschau“) bleibt offen, weil dafür Fachentscheidungen fehlen (nichts erfunden, keine Annahme im Code):

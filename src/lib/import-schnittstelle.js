@@ -76,6 +76,8 @@ export function erzeugeImportSchnittstelle({ fetchFn } = {}) {
     /** A2, Art schichtzyklus: Vorschau mit Prüfzeitraum (arbeitszeitrechtliche Prüfung am Server) und Wahlen je Modell und Zeile. */
     schichtVorschau: ({ vorgang, von, bis, modelle, entscheidungen }) =>
       json(IMPORT_PFADE.vorschau, { vorgang, von, bis, modelle, entscheidungen }),
+    /** IMP-7, Art planhistorie: Auswertung eines gewählten Zeitraums (ohne von/bis: alle vergangenen Tage). Nur lesend. */
+    zeitraumVorschau: ({ vorgang, von, bis }) => json(IMPORT_PFADE.vorschau, { vorgang, von, bis }),
     uebernahme: async ({ vorgang, bestaetigung }) => {
       const abbruch = new AbortController();
       const uhr = setTimeout(() => abbruch.abort(), UEBERNAHME_ZEITGRENZE);

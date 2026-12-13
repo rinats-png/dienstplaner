@@ -176,6 +176,27 @@ test.describe.serial("Import Schichtzyklus (A2): echter Server, Faden, Übernahm
     await blatt.getByLabel("Prüfzeitraum bis").fill(BIS);
   };
 
+  test("Z4 Browser: alte Dienstpläne auswerten, Zeitraum wählen, Muster als Schichtmodelle prüfen (nichts übernommen)", async ({ page }, testInfo) => {
+    test.skip(!C.modellId, "Z1 hat nichts übernommen (Importweg aus)");
+    const vorher = JSON.stringify(await mandant(C.lT));
+    const blatt = await schichtDialog(page);
+    await blatt.getByRole("button", { name: "Alte Dienstpläne auf Muster auswerten" }).click();
+    const alt = page.getByRole("dialog", { name: "Alte Dienstpläne auswerten" });
+    const beginn = montagAb(plusTage(abnahmeHeute(), -70));
+    const zeilen = [...Array(28)].map((_, i) => ["SZ-4711", plusTage(beginn, i), i % 7 < 5 ? C.kurz : "-"]);
+    await alt.getByLabel("Datei mit alten Dienstplänen").setInputFiles({ name: `alt-${MK}.xlsx`, mimeType: "application/octet-stream",
+      buffer: mappe({ Alt: [["Personalnummer", "Datum", "Dienst"], ...zeilen] }) });
+    await expect(alt.getByRole("region", { name: "Erkannte Muster" })).toContainText("Muster 1 (7 Tage, 1 Personen)");
+    await expect(alt.getByRole("region", { name: "Ergebnis je Person" })).toContainText(`Sina Probe-${MK}`);
+    await axePruefen(page, testInfo, "import-planhistorie");
+    await alt.getByLabel("Bis").fill(plusTage(beginn, 13));
+    await alt.getByRole("button", { name: "Zeitraum auswerten" }).click();
+    await expect(alt.getByRole("status")).toContainText(plusTage(beginn, 13));
+    await alt.getByRole("button", { name: "Muster als Schichtmodelle prüfen" }).click();
+    await expect(page.getByRole("dialog", { name: "Schichtmodelle aus Datei importieren" }).getByRole("region", { name: "Erkannte Schichtmodelle" })).toBeVisible();
+    expect(JSON.stringify(await mandant(C.lT)), "nichts übernommen").toBe(vorher);
+  });
+
   test("Z3a Dialog im Browser: Tastatur, Abbrechen übernimmt nichts, dann Datei, Vorschau, Bestätigung, Übernahme", async ({ page }) => {
     test.skip(!C.modellId, "Z1 hat nichts übernommen (Importweg aus)");
     const v = await schreibvorgaengeVerfolgen(page);

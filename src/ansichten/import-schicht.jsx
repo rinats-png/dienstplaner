@@ -14,6 +14,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Card, CardHead, Btn, Sel, Inp, Field, Pill, Kpi, KpiRow } from "../ui/bausteine.jsx";
 import { Sheet } from "../ui/leisten.jsx";
 import { IMPORT_ACCEPT, ImportFuss } from "./import-datei.jsx";
+import { auswertungAn } from "../lib/auswertung-schalter.js";
+import { erzeugePlanhistorieAblauf, modelltabelle, PLAN_FELD_TEXT } from "../lib/import-planhistorie-ablauf.js";
 import { erzeugeSchichtAblauf, SCHICHT_AKTION_TEXT, konfliktText, befundeText, zeitraumFehler } from "../lib/import-schicht-ablauf.js";
 
 function Meldung({ z }) {
@@ -147,15 +149,125 @@ export function ImportSchichtAnsicht({ z, a, onClose, nachUebernahme }) {
   </>);
 }
 
+/* ---------------- IMP-7: Alte Dienstpläne auf wiederkehrende Muster auswerten (nur lesend) ----------------
+   Datei (Personalnummer, Datum, Dienst) → erkannte Muster und Ergebnis je Person → Zeitraum wählen → Vorschau. Nichts wird
+   gespeichert oder an vorhandenen Plänen geändert. Logik: src/lib/import-planhistorie-ablauf.js. Namen stammen aus dem
+   Bestand des Browsers; der Server nennt nur Kennungen. */
+const ERGEBNIS_TEXT = { "kein-muster": "kein wiederkehrendes Muster", "zu-wenig-daten": "zu wenig Daten" };
+
+function HistorieWahl({ z, a }) {
+  return (
+    <section aria-label="Datei wählen">
+      <p>Excel- oder CSV/TSV-Datei mit den Spalten Personalnummer, Datum und Dienst (eine Zeile je Person und Tag; „-“ für frei).
+        Ausgewertet werden nur vergangene Tage. Nichts wird gespeichert und kein vorhandener Plan verändert.</p>
+      <Field label="Datei mit alten Dienstplänen">
+        <input type="file" accept={IMPORT_ACCEPT} disabled={z.laeuft}
+          onChange={(e) => { const d = e.target.files && e.target.files[0]; if (d) a.hochladen(d); }} />
+      </Field>
+    </section>);
+}
+
+function Spalten({ z, a }) {
+  return (
+    <Card role="region" aria-label="Spalten zuordnen">
+      <CardHead>Spalten zuordnen</CardHead>
+      {z.fehlendePflicht.length > 0 && <p role="alert">Bitte zuordnen: {z.fehlendePflicht.map((f) => PLAN_FELD_TEXT[f] || f).join(", ")}.</p>}
+      {Object.entries(PLAN_FELD_TEXT).map(([feld, text]) => (
+        <Field key={feld} label={text}>
+          <Sel value={z.zuordnung[feld] ?? ""} disabled={z.laeuft} onChange={(e) => a.zuordnen(feld, e.target.value)}>
+            <option value="">— nicht zugeordnet —</option>
+            {z.spalten.map((s) => <option key={s.index} value={s.index}>{s.kopf || `Spalte ${s.index + 1}`}</option>)}
+          </Sel>
+        </Field>))}
+    </Card>);
+}
+
+function Muster({ e, personen }) {
+  const name = new Map((personen || []).map((p) => [String(p.id), [p.vorname, p.nachname].filter(Boolean).join(" ") || p.name]));
+  const wer = (p) => (p.personId !== null && name.get(p.personId)) || `Person ${p.nr} der Datei${p.imBetrieb ? "" : " (nicht im Betrieb)"}`;
+  const za = e.zaehler;
+  return (<>
+    <KpiRow min={150}>
+      <Kpi label="Personen" value={za.personen} />
+      <Kpi label="Mit Muster" value={za.mitMuster} tone="ok" />
+      <Kpi label="Ohne Muster" value={za.keinMuster + za.zuWenigDaten} tone={za.keinMuster + za.zuWenigDaten ? "warn" : "ok"} />
+      <Kpi label="Ausgewertete Tage" value={za.tageAusgewertet} />
+    </KpiRow>
+    <p>Nicht ausgewertet: {za.fehlerhaft} fehlerhafte Zeilen, {za.zukunft} Zeilen ab heute, {za.ausserhalbZeitraum} außerhalb des Zeitraums,
+      {" "}{za.widerspruch} widersprüchliche Tage. Unbekannte Dienstkürzel: {e.unbekannteDienste}.</p>
+    <Card role="region" aria-label="Erkannte Muster">
+      <CardHead right={<Pill tone={e.gruppen.length ? "ok" : "warn"}>{za.gruppen} Muster</Pill>}>Erkannte Muster</CardHead>
+      {!e.gruppen.length && <p>Kein wiederkehrendes Muster erkannt.</p>}
+      <ul>{e.gruppen.map((g) => (
+        <li key={g.nr}><strong>Muster {g.nr}</strong> ({g.laenge} Tage, {g.personen} Personen): {g.kuerzel.map((k) => (k === "-" ? "frei" : k)).join(" · ")}
+          {g.mitAbweichungen ? ` — ${g.abweichungenGesamt} abweichende Tage` : ""}{g.modellFaehig ? "" : " — enthält unbekannte Kürzel, nicht übernehmbar"}</li>))}</ul>
+    </Card>
+    <Card role="region" aria-label="Ergebnis je Person">
+      <CardHead>Ergebnis je Person</CardHead>
+      <ul>{e.personen.map((p) => (
+        <li key={p.nr}><strong>{wer(p)}</strong>: {p.ergebnis === "muster" ? `Muster ${p.gruppe}, ${Math.round(p.uebereinstimmung * 100)} % Übereinstimmung` : ERGEBNIS_TEXT[p.ergebnis]}
+          {p.von ? `, ${p.von} bis ${p.bis}` : ""}{p.luecken ? `, ${p.luecken} unbekannte Tage` : ""}
+          {p.abweichungen ? ` — abweichend u. a. ${p.abweichungstage.join(", ")}` : ""}</li>))}</ul>
+      {e.personenGesamt > e.personen.length && <p>Angezeigt werden {e.personen.length} von {e.personenGesamt} Personen.</p>}
+    </Card>
+  </>);
+}
+
+/** Reine Anzeige zu einem Zustand des Ablaufs (auch ohne React-Zustand renderbar). */
+export function ImportPlanhistorieAnsicht({ z, a, personen, onModelle }) {
+  const tabelle = z.ergebnis ? modelltabelle(z.ergebnis.gruppen) : "";
+  return (<>
+    {z.fehler && <p role="alert">{z.fehler}</p>}
+    {z.schritt === "wahl" && <HistorieWahl z={z} a={a} />}
+    {z.schritt === "ergebnis" && (<>
+      <Spalten z={z} a={a} />
+      {z.ergebnis && (<>
+        <Card role="region" aria-label="Zeitraum wählen">
+          <CardHead>Zeitraum wählen</CardHead>
+          <Field label="Von"><Inp type="date" value={z.von} disabled={z.laeuft} onChange={(e) => a.zeitraumSetzen(e.target.value, z.bis)} /></Field>
+          <Field label="Bis"><Inp type="date" value={z.bis} disabled={z.laeuft} onChange={(e) => a.zeitraumSetzen(z.von, e.target.value)} /></Field>
+          <p><Btn disabled={z.laeuft} onClick={() => a.zeitraumAuswerten()}>Zeitraum auswerten</Btn></p>
+          {z.zeitraum && <p role="status">Ausgewertet: {z.zeitraum.von} bis {z.zeitraum.bis}.</p>}
+        </Card>
+        <Muster e={z.ergebnis} personen={personen} />
+        {tabelle && onModelle && <p><Btn kind="primary" disabled={z.laeuft}
+          onClick={() => onModelle(new File([tabelle], "erkannte-muster.csv", { type: "text/csv" }))}>Muster als Schichtmodelle prüfen</Btn></p>}
+      </>)}
+    </>)}
+    {z.laeuft && <p role="status">Wird ausgewertet …</p>}
+  </>);
+}
+
+/** Blatt mit Ablauf. `onClose` führt zurück zum Schichtmodell-Import. */
+export function ImportPlanhistorie({ schnittstelle, personen, onClose, onModelle }) {
+  const a = useMemo(() => erzeugePlanhistorieAblauf(schnittstelle), [schnittstelle]);
+  const [z, setZ] = useState(a.zustand());
+  useEffect(() => a.abonnieren(setZ), [a]);
+  const zurueck = () => { a.verwerfen(); onClose(); };
+  return (
+    <Sheet open onClose={zurueck} titel="Alte Dienstpläne auswerten" width={900}>
+      <ImportPlanhistorieAnsicht z={z} a={a} personen={personen}
+        onModelle={onModelle && ((datei) => { a.verwerfen(); onModelle(datei); })} />
+      <p><Btn kind="quiet" onClick={zurueck}>Zurück</Btn></p>
+    </Sheet>);
+}
+
 /** Blatt mit Ablauf. `schnittstelle` kommt aus erzeugeImportSchnittstelle() (im Test: Testdouble). */
-export function ImportSchicht({ schnittstelle, onClose, nachUebernahme }) {
+export function ImportSchicht({ schnittstelle, onClose, nachUebernahme, personen }) {
   const a = useMemo(() => erzeugeSchichtAblauf(schnittstelle), [schnittstelle]);
   const [z, setZ] = useState(a.zustand());
   useEffect(() => a.abonnieren(setZ), [a]);
+  /* IMP-7: Musteranalyse alter Pläne; erkannte Muster gehen als Modelltabelle in denselben geprüften Ablauf. */
+  const [historie, setHistorie] = useState(false);
+  if (historie)
+    return <ImportPlanhistorie schnittstelle={schnittstelle} personen={personen} onClose={() => setHistorie(false)}
+      onModelle={(datei) => { setHistorie(false); a.hochladen(datei); }} />;
   const schliessen = () => { const r = a.beenden(); if (!r.zu) return; onClose(); if (r.neuLaden && nachUebernahme) nachUebernahme(); };
   return (
     <Sheet open onClose={schliessen} titel="Schichtmodelle aus Datei importieren" width={900} erledigt={z.schritt === "fertig"}>
       <ImportSchichtAnsicht z={z} a={a} onClose={onClose} nachUebernahme={nachUebernahme} />
+      {z.schritt === "wahl" && !z.laeuft && auswertungAn("planmusterImport")
+        && <p><Btn kind="quiet" onClick={() => setHistorie(true)}>Alte Dienstpläne auf Muster auswerten</Btn></p>}
       <ImportFuss z={z} onSchliessen={schliessen} />
     </Sheet>);
 }

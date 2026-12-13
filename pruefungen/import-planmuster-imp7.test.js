@@ -274,6 +274,21 @@ afterAll(async () => { delete process.env.CENTRIC_IMPORT_AKTIV; delete process.e
 afterEach(() => { process.env.CENTRIC_IMPORT_AKTIV = "true"; process.env.CENTRIC_IMPORT_PLANMUSTER = "true"; V._zuruecksetzen(); });
 
 describe("IMP-7 B: Endpunkt (Schalter, Analyse, Vorschau mit Zeitraum, keine Übernahme)", () => {
+  it("GET /api/bestand bietet die Auswertung nur Leitung und Planung und nur bei beiden Schaltern an", async () => {
+    const { t } = await neuerRaum();
+    const daten = (await import("../server/funktionen/daten.mjs")).default;
+    const angebot = async (token) => {
+      const a = await daten(new Request(`http://${WIRT}/api/bestand`, { headers: kopf(token) }), {});
+      expect(a.status).toBe(200);
+      return (await a.json()).planmusterImport === true;
+    };
+    for (const [rolle, soll] of [["LT", true], ["PL", true], ["SV", false], ["MA", false], ["BR", false]]) expect(await angebot(t[rolle]), rolle).toBe(soll);
+    delete process.env.CENTRIC_IMPORT_PLANMUSTER;
+    expect(await angebot(t.LT)).toBe(false);
+    process.env.CENTRIC_IMPORT_PLANMUSTER = "true"; delete process.env.CENTRIC_IMPORT_AKTIV;
+    expect(await angebot(t.LT)).toBe(false);
+  });
+
   it("Schalter aus (Vorgabe): die Art gibt es nicht (400), auch bei eingeschaltetem Import; nur genau „true“ schaltet ein", async () => {
     const { raum, t } = await neuerRaum();
     const vorher = await roh(raum);

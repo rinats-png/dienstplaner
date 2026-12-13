@@ -64,7 +64,7 @@ export function Import({ sitz, akt, onClose }) {
   const nachUebernahme = () => window.location.assign(verknuepfungsAdresse("personal"));
   if (datei && schnittstelle)
     return <ImportDatei schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={nachUebernahme} />;
-  if (schicht && schnittstelle) return <ImportSchicht schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={nachUebernahme} />;
+  if (schicht && schnittstelle) return <ImportSchicht schnittstelle={schnittstelle} onClose={onClose} nachUebernahme={nachUebernahme} personen={m.personen} />;
 
   return (
     <Sheet open onClose={onClose} titel="Personal importieren" width={860}>
