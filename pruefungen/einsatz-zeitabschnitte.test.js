@@ -355,6 +355,13 @@ describe("Brücken: Stempel, bestätigte Ist-Zeit, Zusammenführungsvorschlag", 
     einsatzVorschlaege(m, "p1");
     expect(JSON.stringify(m)).toBe(vor);
   });
+  it("Vorschlag auch über mehr als einen Tag offen; ein neuer Beginn dazwischen beendet die Suche", () => {
+    const offen = { start: "07:00", startAm: "2026-12-02T06:00:00.000Z" };
+    const ende = { ende: "09:00", endeAm: "2026-12-05T08:00:00.000Z", markierungen: ["START_FEHLT"] };
+    expect(einsatzVorschlaege({ einstempeln: { "p1|2026-12-02": offen, "p1|2026-12-05": ende } }, "p1"))
+      .toMatchObject([{ beginnTag: "2026-12-02", endeTag: "2026-12-05", dauerMin: 74 * 60 }]);
+    expect(einsatzVorschlaege({ einstempeln: { "p1|2026-12-02": offen, "p1|2026-12-03": { start: "06:00" }, "p1|2026-12-05": ende } }, "p1")).toEqual([]);
+  });
 });
 
 describe("Schattenvergleich zur heutigen Monatsrechnung (nichts wird geschrieben)", () => {

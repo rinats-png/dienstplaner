@@ -169,3 +169,10 @@ Stand: implementiert und gezielt geprüft, nicht integriert, nicht aktiviert.
 `POST /api/einsatzauswertung` hinter demselben Schalter (`server/lib/einsatz-nachweis.mjs`, Oberfläche in Personalakte, „Meine Schichten“ und Smartphone): Erfassen mit Beginn und Ende, Entscheiden durch eine unabhängige Leitung, erklärte Selbstbestätigung nur bei genau einer berechtigten Leitungsperson. Die Nachweise liegen je Raum und Betrieb außerhalb des Bestands; Ist-Zeit, Konto, Abschluss und Lohnexport bleiben unverändert. Prüfung: `pruefungen/einsatz-nachweis.test.js`.
 
 Offen: Übernahme eines bestätigten Nachweises in Ist-Zeit und Lohn (gesonderte Risikoprüfung), Zulässigkeit der Selbstbestätigung, zwei Leitungen ohne unabhängige dritte Person (bleibt unbestätigt), Aufbewahrungsfrist, Auskunft, Betriebssicherung, Obergrenze der Dauer.
+
+## 18. Nachtrag 2026-12-13: Einsätze ab 72 Stunden (Entscheidung 3A, weiter hinter demselben Schalter)
+
+- Nachweise werden unabhängig von der Dauer unverändert erfasst (bisher Abweisung über 14 Tage). Verblieben ist eine technische Grenze von 366 Tagen gegen Tippfehler im Datum; sie weist mit Meldung ab und kürzt nie.
+- Ab 72 Stunden (einschliesslich) schwerwiegender Befund in Auswertung und Nachweis. Jede Entscheidung darüber braucht ein Prüfergebnis; wer, wann und Ergebnis stehen am Nachweis, das Protokoll vermerkt den Befund. Offene Befunde anderer Personen nennt die Karte der Leitung.
+- Zusammenführungsvorschläge erfassen auch Stempel, die mehr als einen Tag offen blieben.
+- Unverändert: Uhrzeit-Paare der Ist-Zeit (höchstens 24 Stunden), Planung, Ruhezeitprüfung, Abschluss, Lohnexport. Die Übernahme bestätigter Nachweise bleibt ungebaut (Nr. 92).

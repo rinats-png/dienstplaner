@@ -14,7 +14,7 @@ import { selbeIdentitaet } from "../lib/lohnfreigabe-vergabe.mjs";
 import { aktivePerson } from "../lib/personengueltig.mjs";
 import { betriebstag } from "../lib/betriebszeit.mjs";
 import { nachweiseFaellig } from "../lib/einsatz-nachweis-ablage.mjs";
-import { nachweisSchluessel, nachweisErfassen, nachweisEntscheiden, entscheidungsweg, leitungen, heuteDieselbe } from "../lib/einsatz-nachweis.mjs";
+import { nachweisSchluessel, nachweisErfassen, nachweisEntscheiden, entscheidungsweg, leitungen, heuteDieselbe, nachweisBefunde } from "../lib/einsatz-nachweis.mjs";
 
 /* ==========================================================================
    EINSATZAUSWERTUNG (N08C-EINSAETZE, Betreiberentscheidung 2026-12-11, C+) — interne zeitabschnittsbezogene Auswertung
@@ -57,7 +57,7 @@ async function nachweise(req, s, rolle, rumpf) {
     const gruppe = new Map([[wer, await verknuepfteImBetrieb(store(), s.bestand, m, wer)]]);
     for (const id of ids) if (!gruppe.has(id)) gruppe.set(id, await verknuepfteImBetrieb(store(), s.bestand, m, id));
     const gleich = (a, b) => selbeIdentitaet(m, a, b) || !!gruppe.get(String(a))?.has(String(b)) || !!gruppe.get(String(b))?.has(String(a));
-    const sicht = (e) => ({ ...e, weg: leitung && e.status === "erfasst" ? entscheidungsweg(e, wer, leiter, gleich, heuteDieselbe(m)) : null });
+    const sicht = (e) => ({ ...e, befunde: nachweisBefunde(m, e), weg: leitung && e.status === "erfasst" ? entscheidungsweg(e, wer, leiter, gleich, heuteDieselbe(m)) : null });
 
     if (!rumpf) {
       const eigene = leitung ? liste : liste.filter((e) => e.personId === wer);
@@ -76,7 +76,8 @@ async function nachweise(req, s, rolle, rumpf) {
     }
     liste = r.liste;
     await store().setJSON(schluessel, { v: 1, mandantId: m.id, eintraege: liste });
-    const was = r.eintrag.status + (r.eintrag.selbstbestaetigt ? " (Selbstbestätigung)" : "");
+    const was = r.eintrag.status + (r.eintrag.selbstbestaetigt ? " (Selbstbestätigung)" : "")
+      + (nachweisBefunde(m, r.eintrag).some((b) => b.art === "schwerwiegend") ? " · schwerwiegender Befund" : "");
     await protokoll("schreiben", kennung(req, s), "einsatznachweis", `${was} · Person ${String(r.eintrag.personId).slice(0, 40)}`, spur);
     return antwort({ ok: true, nachweis: sicht(r.eintrag) });
   });

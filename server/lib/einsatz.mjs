@@ -29,7 +29,7 @@ import { abschlussSperre } from "./monatsabschluss.mjs";
 const MIN = 60000;
 /** Technische Plausibilitätsgrenze (kein Fachwert): ein Einsatz länger als so viele Tage ist kein Einsatz, sondern ein Fehler. */
 export const EINSATZ_HARTGRENZE_TAGE = 14;
-/** Weiche Grenze in Stunden (Befund, keine Sperre). OFFENE FACHFRAGE (N08C Nr. 14.2): Obergrenze und Behandlung darüber. */
+/** Ab so vielen Stunden (einschliesslich) schwerwiegender Befund mit Prüfung, keine Sperre (Betreiberentscheidung 13.12., 3A). */
 export const EINSATZ_MAX_STUNDEN_VORGABE = 72;
 
 /** Fehlercodes (Einsatz nicht auswertbar). */
@@ -56,6 +56,24 @@ export const EINSATZ_BEFUND = Object.freeze({
   UEBERSCHNEIDUNG: "EINSATZ_UEBERSCHNEIDUNG",
   RUHE_UNBEKANNT: "EINSATZ_RUHE_UNBEKANNT",
 });
+
+/**
+ * Befunde, die schon aus Dauer und Pausensumme folgen — dieselbe Regel für Auswertung und Nachweis.
+ * @param {{anwesenheitMin: number, pauseMin: number, jugendlich?: boolean, maxStunden?: number|null}} e
+ * @returns {{dauer: Array<{art: string, code: string, text: string}>, recht: Array<{art: string, code: string, text: string}>}}
+ */
+export function dauerBefunde({ anwesenheitMin, pauseMin, jugendlich = false, maxStunden = EINSATZ_MAX_STUNDEN_VORGABE }) {
+  const dauer = [], recht = [];
+  if (anwesenheitMin > 1440) dauer.push({ art: "hinweis", code: EINSATZ_BEFUND.UEBER_24H, text: `Der Einsatz dauert ${Math.round(anwesenheitMin / 6) / 10} Stunden und geht über 24 Stunden hinaus; er bleibt ein zusammenhängender Einsatz.` });
+  if (maxStunden !== null && anwesenheitMin >= maxStunden * 60) dauer.push({ art: "schwerwiegend", code: EINSATZ_BEFUND.UEBER_GRENZE, text: `Schwerwiegender Befund: Der Einsatz dauert ${maxStunden} Stunden oder länger. Die Leitung muss ihn prüfen.` });
+  const nettoStd = (anwesenheitMin - pauseMin) / 60;
+  const noetig = pausePflicht(nettoStd, jugendlich);
+  if (noetig > 0 && pauseMin < noetig)
+    recht.push({ art: "warnung", code: EINSATZ_BEFUND.PAUSE_ZU_KURZ, text: `Pause ${pauseMin} min bei ${Math.round(nettoStd * 10) / 10} Stunden Arbeitszeit; nötig sind mindestens ${noetig} min (§ 4 ArbZG${jugendlich ? ", § 11 JArbSchG" : ""}).` });
+  if (nettoStd > HOECHST_TAG)
+    recht.push({ art: "warnung", code: EINSATZ_BEFUND.TAGESGRENZE, text: `${Math.round(nettoStd * 10) / 10} Stunden Arbeitszeit im zusammenhängenden Einsatz — mehr als ${HOECHST_TAG} Stunden lässt § 3 ArbZG auch mit Ausgleich nicht zu. Keine Bewertung einer Ausnahme.` });
+  return { dauer, recht };
+}
 
 const ISO_ZEIT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/;
 /** ISO-Zeitpunkt mit Versatz → ms (auf die Minute abgeschnitten, wie die gespeicherten Uhrzeiten), sonst null. */
@@ -197,17 +215,12 @@ export function einsatzAuswerten(einsatz, opt = {}) {
   const monate = Object.keys(jeMonat);
 
   /* ---- Befunde (nie unterdrückt) ---- */
-  if (dauerMin > 1440) befunde.push({ art: "hinweis", code: EINSATZ_BEFUND.UEBER_24H, text: `Der Einsatz dauert ${Math.round(dauerMin / 6) / 10} Stunden und geht über 24 Stunden hinaus; er bleibt ein zusammenhängender Einsatz.` });
-  const maxH = opt.maxStunden === undefined ? EINSATZ_MAX_STUNDEN_VORGABE : opt.maxStunden;
-  if (maxH !== null && dauerMin > maxH * 60) befunde.push({ art: "warnung", code: EINSATZ_BEFUND.UEBER_GRENZE, text: `Der Einsatz dauert länger als ${maxH} Stunden — bitte durch die Leitung prüfen.` });
+  const ausDauer = dauerBefunde({ anwesenheitMin: summen.anwesenheitMin, pauseMin: pauseGesamt, jugendlich: opt.jugendlich === true,
+    maxStunden: opt.maxStunden === undefined ? EINSATZ_MAX_STUNDEN_VORGABE : opt.maxStunden });
+  befunde.push(...ausDauer.dauer);
   if (monate.length > 1) befunde.push({ art: "hinweis", code: EINSATZ_BEFUND.MONATSWECHSEL, text: "Der Einsatz reicht über einen Monatswechsel; die Anteile werden je Monat getrennt ausgewiesen." });
   if (abschnitte.some((a) => a.tagLaengeMin !== 1440)) befunde.push({ art: "hinweis", code: EINSATZ_BEFUND.UMSTELLUNG, text: "Der Einsatz berührt eine Nacht der Zeitumstellung; gerechnet wird mit der tatsächlich verstrichenen Zeit." });
-  const nettoStd = summen.arbeitMin / 60;
-  const noetig = pausePflicht(nettoStd, opt.jugendlich === true);
-  if (noetig > 0 && pauseGesamt < noetig)
-    befunde.push({ art: "warnung", code: EINSATZ_BEFUND.PAUSE_ZU_KURZ, text: `Pause ${pauseGesamt} min bei ${Math.round(nettoStd * 10) / 10} Stunden Arbeitszeit; nötig sind mindestens ${noetig} min (§ 4 ArbZG${opt.jugendlich ? ", § 11 JArbSchG" : ""}).` });
-  if (nettoStd > HOECHST_TAG)
-    befunde.push({ art: "warnung", code: EINSATZ_BEFUND.TAGESGRENZE, text: `${Math.round(nettoStd * 10) / 10} Stunden Arbeitszeit im zusammenhängenden Einsatz — mehr als ${HOECHST_TAG} Stunden lässt § 3 ArbZG auch mit Ausgleich nicht zu. Keine Bewertung einer Ausnahme.` });
+  befunde.push(...ausDauer.recht);
 
   return { ok: true, zone, startAm: iso(s), endeAm: iso(e), anwesenheitMin: summen.anwesenheitMin, pauseMin: summen.pauseMin,
     arbeitMin: summen.arbeitMin, verguetungMin: summen.verguetungMin, abschnitte, summen, jeMonat, monate, befunde };
@@ -256,16 +269,17 @@ export function ruheFolge(einsaetze, opt = {}) {
  * gibt es die Sperre des ersten solchen Monats (wie abschlussSperre), sonst null. Geprüft werden ALLE Kalendertage — nicht
  * nur der Schichttag —, damit ein Einsatz über den Monatswechsel nie still in einen abgeschlossenen Folgemonat läuft.
  * @param {object} m Betrieb @param {string} startAm @param {string} endeAm @param {string} [zone]
+ * @param {number} [maxTage] längste Spanne, die der Aufrufer annimmt
  */
-export function einsatzAbschlussSperre(m, startAm, endeAm, zone = BETRIEBSZONE) {
+export function einsatzAbschlussSperre(m, startAm, endeAm, zone = BETRIEBSZONE, maxTage = EINSATZ_HARTGRENZE_TAGE) {
   const s = lesen(startAm), e = lesen(endeAm);
   if (s === null || e === null || e < s || !zoneErlaubt(zone)) return { status: 422, code: EINSATZ_FEHLER.ZEIT_UNGUELTIG, grund: "Zeitpunkte des Einsatzes ungültig." };
   /* Fail-closed: eine Spanne über der Hartgrenze wird nie teilweise geprüft (sonst fielen spätere Monate still durch). */
-  if (e - s > EINSATZ_HARTGRENZE_TAGE * 1440 * MIN) return { status: 422, code: EINSATZ_FEHLER.UNPLAUSIBEL, grund: `Ein Einsatz über ${EINSATZ_HARTGRENZE_TAGE} Tage ist nicht plausibel.` };
+  if (e - s > maxTage * 1440 * MIN) return { status: 422, code: EINSATZ_FEHLER.UNPLAUSIBEL, grund: `Ein Einsatz über ${maxTage} Tage ist nicht plausibel.` };
   let tag = betriebstag(new Date(s), zone);
   const letzter = betriebstag(new Date(Math.max(s, e - 1)), zone);
   /* höchstens Hartgrenze + 2 Kalendertage (Anfangs- und Endtag angeschnitten); danach nie „nicht gesperrt“ */
-  for (let n = 0; n <= EINSATZ_HARTGRENZE_TAGE + 2; n++) {
+  for (let n = 0; n <= maxTage + 2; n++) {
     const sp = abschlussSperre(m, tag);
     if (sp) return sp;
     if (tag >= letzter) return null;
@@ -303,9 +317,9 @@ export function einsatzAusErfassung(er, tag, zone = BETRIEBSZONE) {
 }
 
 /**
- * Vorschlag zur Zusammenführung (nur lesend): Ein Beginn, der wegen der 20-Stunden-Grenze „veraltet“ blieb (KONFLIKT,
- * vorgang_veraltet), und das danach als Ende ohne Beginn (START_FEHLT) gestempelte Ende derselben Person können EIN
- * zusammenhängender Einsatz sein. Die Leitung entscheidet; geschrieben wird hier nichts (N08C-REST: Bestätigung).
+ * Vorschlag zur Zusammenführung (nur lesend): Ein offen gebliebener Beginn und das nächste, ohne Beginn gestempelte
+ * Ende (START_FEHLT) derselben Person können EIN zusammenhängender Einsatz sein — auch über mehrere Tage. Liegt
+ * dazwischen ein neuer Beginn, gibt es keinen Vorschlag. Die Leitung entscheidet; geschrieben wird hier nichts (N08C-REST: Bestätigung).
  * @param {object} m Betrieb @param {string|number} personId
  * @returns {Array<{personId: string, beginnTag: string, endeTag: string, startAm: string, endeAm: string, dauerMin: number}>}
  */
@@ -317,10 +331,9 @@ export function einsatzVorschlaege(m, personId) {
   for (const t of tage) {
     const a = st[`${pre}${t}`];
     if (!objekt(a) || !a.start || a.ende || lesen(a.startAm) === null) continue;
-    if (!(Array.isArray(a.markierungen) && a.markierungen.includes("KONFLIKT")) || a.konfliktGrund !== "vorgang_veraltet") continue;
-    const folge = tage.find((d) => d > t && objekt(st[`${pre}${d}`]) && !st[`${pre}${d}`].start && st[`${pre}${d}`].ende && lesen(st[`${pre}${d}`].endeAm) !== null);
-    if (!folge) continue;
-    const b = st[`${pre}${folge}`];
+    const folge = tage.find((d) => d > t && objekt(st[`${pre}${d}`]) && (st[`${pre}${d}`].start || st[`${pre}${d}`].ende));
+    const b = folge ? st[`${pre}${folge}`] : null;
+    if (!b || b.start || lesen(b.endeAm) === null) continue;
     const dauerMin = (lesen(b.endeAm) - lesen(a.startAm)) / MIN;
     if (dauerMin > 0 && dauerMin <= EINSATZ_HARTGRENZE_TAGE * 1440)
       aus.push({ personId: String(personId), beginnTag: t, endeTag: folge, startAm: a.startAm, endeAm: b.endeAm, dauerMin });

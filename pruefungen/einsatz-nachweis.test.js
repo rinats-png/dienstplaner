@@ -226,3 +226,53 @@ describe("Löschlauf-Vorschau der Leitung: Hinweis zu den Nachweisen", () => {
     auswertungSchalterSetzen({});
   });
 });
+
+describe("Ab 72 Stunden: vollständig erfasst, schwerwiegender Befund, Prüfung (3A)", () => {
+  const codes = (n) => n.befunde.map((b) => `${b.art}:${b.code}`);
+  const SCHWER = "schwerwiegend:EINSATZ_UEBER_GRENZE";
+  const ERGEBNIS = "Dienstbuch geprüft, Zeiten so geleistet";
+
+  it("Grenze einschliesslich: 71:59 ohne, 72:00 mit Befund", async () => {
+    const { token } = await neuerRaum();
+    const knapp = await ruf(token.a1, erfassen("a1", { beginn: "2026-12-01T06:00", ende: "2026-12-04T05:59" }));
+    expect(codes(knapp.nachweis)).not.toContain(SCHWER);
+    const genau = await ruf(token.a2, erfassen("a2", { beginn: "2026-12-01T06:00", ende: "2026-12-04T06:00" }));
+    expect(codes(genau.nachweis)).toContain(SCHWER);
+    expect(codes(genau.nachweis)).toContain("warnung:EINSATZ_TAGESGRENZE");
+  });
+
+  it("jede Dauer unverändert; Entscheidung nur mit Ergebnis, mit wer und wann; Bestand unberührt", async () => {
+    const { raum, token } = await neuerRaum();
+    const vorher = await bestandText(raum);
+    const r = await ruf(token.a1, erfassen("a1", { beginn: "2026-11-01T06:00", ende: "2026-11-21T06:00", pauseMin: 600 }));
+    expect(r.status, JSON.stringify(r)).toBe(200);
+    expect(r.nachweis).toMatchObject({ startAm: "2026-11-01T05:00:00.000Z", endeAm: "2026-11-21T05:00:00.000Z", pauseMin: 600 });
+    expect((await ruf(token.l1, entscheiden(r.nachweis.id))).code).toBe("BEGRUENDUNG");
+    const ok = await ruf(token.l1, entscheiden(r.nachweis.id, { begruendung: ERGEBNIS }));
+    expect(ok.nachweis).toMatchObject({ status: "bestaetigt", entschiedenVon: "l1", entschiedenAm: new Date(JETZT).toISOString(), entscheidungsgrund: ERGEBNIS });
+    expect(codes(ok.nachweis)).toContain(SCHWER);
+    expect(await bestandText(raum)).toBe(vorher);
+  });
+
+  it("nur Tippfehler-Grenze: über 366 Tage abgewiesen; abgeschlossener Monat auch weit hinten erkannt", async () => {
+    const a = await neuerRaum();
+    expect((await ruf(a.token.a1, erfassen("a1", { beginn: "2025-12-01T06:00", ende: "2026-12-05T06:00" }))).code).toBe("ZEIT");
+    const b = await neuerRaum(ZWEI(), { [ABSCHLUSS_FELD]: { "2026-11": { abgeschlossen: true } } });
+    expect((await ruf(b.token.a1, erfassen("a1", { beginn: "2026-10-01T06:00", ende: "2026-12-05T06:00" }))).code).toBe("ABGESCHLOSSEN");
+  });
+
+  it("Oberfläche: Befund, Pflicht zum Prüfergebnis, offene Befunde anderer nur für die Leitung", () => {
+    auswertungSchalterSetzen({ einsatzNachweis: true });
+    const m = { id: "m1", personen: ZWEI() };
+    const e = { id: "n1", personId: "a2", erfasstVon: "a2", startAm: "2026-12-01T05:00:00.000Z", endeAm: "2026-12-05T05:00:00.000Z", pauseMin: 0,
+      anlass: "notlage", begruendung: "Ablösung fiel aus", status: "erfasst", weg: "unabhaengig",
+      befunde: [{ art: "schwerwiegend", code: "EINSATZ_UEBER_GRENZE", text: "Schwerwiegender Befund: Testtext." }] };
+    const bild = (rolle, personId) => renderToStaticMarkup(createElement(EinsatzNachweisKarte,
+      { sitz: { person: { id: rolle === "leitung" ? "l1" : "a1", rolle } }, m, personId, start: [e] }));
+    expect(bild("leitung", "a2")).toContain("Ergebnis der Prüfung (Pflicht)");
+    expect(bild("leitung", "a2")).toContain("Schwerwiegender Befund: Testtext.");
+    expect(bild("leitung", "a1")).toContain("noch ungeprüft bei: V Na2");
+    expect(bild("mitarbeiter", "a1")).not.toContain("ungeprüft");
+    auswertungSchalterSetzen({});
+  });
+});

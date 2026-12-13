@@ -136,6 +136,9 @@ function Nachweise({ m, personId, api, start, leitung }) {
   };
   const feld = (k) => (ev) => setForm({ ...form, [k]: ev.target.value });
   const eigene = (liste || []).filter((e) => String(e.personId) === String(personId));
+  /* Offene schwerwiegende Befunde anderer Personen: sonst fände die Leitung sie nur, wenn sie deren Akte öffnet. */
+  const anderswo = leitung ? [...new Set((liste || []).filter((e) => String(e.personId) !== String(personId)
+    && e.status === "erfasst" && schwer(e)).map((e) => name(e.personId)))] : [];
 
   return (
     <Card className="kachel-karte auswertung-karte" data-einsatz-nachweis>
@@ -143,6 +146,7 @@ function Nachweise({ m, personId, api, start, leitung }) {
       <div>Hält einen ungeplant verlängerten Einsatz mit Beginn und Ende fest. Der Nachweis ändert keine Ist-Zeit, kein Stundenkonto und keine Lohnausgabe.</div>
       {!liste && <Btn kind="primary" disabled={laeuft} onClick={() => senden(null)}>{laeuft ? "Lädt …" : "Nachweise anzeigen"}</Btn>}
       {liste && (<>
+        {anderswo.length > 0 && <p role="status">{`Schwerwiegender Befund noch ungeprüft bei: ${anderswo.join(", ")}.`}</p>}
         {eigene.length === 0 && <p>Noch keine Nachweise.</p>}
         {eigene.map((e) => <Eintrag key={e.id} e={e} name={name} leitung={leitung} laeuft={laeuft} senden={senden} />)}
         <div data-entwurf="" className="zeilenkachel">
@@ -160,6 +164,8 @@ function Nachweise({ m, personId, api, start, leitung }) {
     </Card>);
 }
 
+const schwer = (e) => (e.befunde || []).some((b) => b.art === "schwerwiegend");
+
 function Eintrag({ e, name, leitung, laeuft, senden }) {
   const [grund, setGrund] = useState("");
   const [selbst, setSelbst] = useState(false);
@@ -170,13 +176,15 @@ function Eintrag({ e, name, leitung, laeuft, senden }) {
       <p>{`${zeitpunktText(e.startAm)} bis ${zeitpunktText(e.endeAm)}, Pause ${e.pauseMin} min: ${STATUS[e.status] || e.status}`}
         {e.selbstbestaetigt ? " (Selbstbestätigung)" : ""}{e.anlass === "notlage" ? " · akute Notlage" : ""}</p>
       <p>{e.grundGeloescht ? `Erfasst von ${name(e.erfasstVon)} · Begründung gelöscht` : `Erfasst von ${name(e.erfasstVon)}: ${e.begruendung}`}
-        {e.entschiedenVon ? ` · Entschieden von ${name(e.entschiedenVon)}${e.entscheidungsgrund ? `: ${e.entscheidungsgrund}` : ""}` : ""}</p>
+        {e.entschiedenVon ? ` · Entschieden von ${name(e.entschiedenVon)}${e.entschiedenAm ? ` am ${zeitpunktText(e.entschiedenAm)}` : ""}${e.entscheidungsgrund ? `: ${e.entscheidungsgrund}` : ""}` : ""}</p>
+      {(e.befunde || []).map((b) => <p key={b.code} data-befund={b.art}>{b.art === "schwerwiegend" ? <strong>{b.text}</strong> : b.text}</p>)}
+      {schwer(e) && <p>Eine Bestätigung hält nur fest, was geleistet wurde. Sie genehmigt keine Planung und bewertet nicht die Rechtmäßigkeit.</p>}
       {e.status === "erfasst" && e.weg && (
         <div data-entwurf="" className="zeilenkachel">
-          <Field label="Begründung der Entscheidung"><Inp value={grund} maxLength={300} onChange={(ev) => setGrund(ev.target.value)} /></Field>
+          <Field label={schwer(e) ? "Ergebnis der Prüfung (Pflicht)" : "Begründung der Entscheidung"}><Inp value={grund} maxLength={300} onChange={(ev) => setGrund(ev.target.value)} /></Field>
           {e.weg === "selbst" && <label><input type="checkbox" checked={selbst} onChange={(ev) => setSelbst(ev.target.checked)} />
             {" "}Selbstbestätigung: Es gibt keine zweite berechtigte Leitungsperson.</label>}
-          <Btn kind="primary" disabled={laeuft || (e.weg === "selbst" && !selbst)} onClick={() => entscheiden("bestaetigen")}>Bestätigen</Btn>
+          <Btn kind="primary" disabled={laeuft || (e.weg === "selbst" && !selbst) || (schwer(e) && grund.trim().length < 10)} onClick={() => entscheiden("bestaetigen")}>Bestätigen</Btn>
           <Btn kind="danger" disabled={laeuft} onClick={() => entscheiden("ablehnen")}>Ablehnen</Btn>
         </div>)}
       {e.status === "erfasst" && !e.weg && leitung && <p>Darüber muss eine andere Leitungsperson entscheiden.</p>}
