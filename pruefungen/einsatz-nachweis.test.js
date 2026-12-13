@@ -145,6 +145,17 @@ describe("Vier Augen", () => {
     expect(r.nachweis).toMatchObject({ status: "bestaetigt", selbstbestaetigt: true });
   });
 
+  it("eine frühere Personalnummer macht aus zwei Leitungen nicht eine", async () => {
+    const personen = ZWEI().map((p) => (p.id === "l1" ? { ...p, personalnummer: "P-1" }
+      : p.id === "l2" ? { ...p, personalnummer: "P-2", frueherePersonalnummern: ["P-1"] } : p));
+    const { token } = await neuerRaum(personen);
+    const id = (await ruf(token.l1, erfassen("a1"))).nachweis.id;
+    for (const wer of ["l1", "l2"]) {
+      const r = await ruf(token[wer], entscheiden(id, { selbstbestaetigung: true, begruendung: GRUND }));
+      expect([r.status, r.code], wer).toEqual([409, "VIER_AUGEN"]);
+    }
+  });
+
   it("nur eine Leitung: Selbstbestätigung nur erklärt und begründet, als solche vermerkt", async () => {
     const { token } = await neuerRaum(EINE());
     const id = (await ruf(token.l1, erfassen("l1", { anlass: "notlage" }))).nachweis.id;
@@ -193,6 +204,12 @@ describe("Oberfläche", () => {
     expect(bild("leitung", "a1", [{ ...eintrag, weg: "selbst" }])).toContain("Selbstbestätigung");
     expect(bild("mitarbeiter", "a1", [{ ...eintrag, weg: null }])).not.toContain("Bestätigen");
     expect(bild("mitarbeiter", "a2", [])).toBe("");
+    /* Leitung ohne Entscheidungsrecht (Vier Augen): Hinweis statt Knöpfe; Beschäftigte bekommen ihn nicht. */
+    const hinweis = "Darüber muss eine andere Leitungsperson entscheiden";
+    expect(bild("leitung", "a1", [{ ...eintrag, weg: null }])).toContain(hinweis);
+    expect(bild("leitung", "a1", [{ ...eintrag, weg: "unabhaengig" }])).not.toContain(hinweis);
+    expect(bild("leitung", "a1", [{ ...eintrag, weg: null, status: "bestaetigt" }])).not.toContain(hinweis);
+    expect(bild("mitarbeiter", "a1", [{ ...eintrag, weg: null }])).not.toContain(hinweis);
     auswertungSchalterSetzen({});
   });
 });

@@ -228,7 +228,7 @@ import { Adressaenderungen } from "./ansichten/adressaenderungen.jsx";
 import { JugendschutzSchalter } from "./ansichten/jugendschutz-schalter.jsx";
 import { VertretungArt } from "./app/vertretung-art.jsx";
 import { GeoSchalter } from "./ansichten/geo-schalter.jsx";
-import { darf } from "./lib/berechtigung.js";
+import { darf, krankRolle } from "./lib/berechtigung.js";
 import { wartendeVergaben } from "./lib/offene-schichten.js";
 import { ROLLEN, rolle, mehrzahl, ROLLEN_VORGABE, rollenName, vertretungText, RECHTE_GRUPPEN, ALLE_RECHTE, FESTE_RECHTE, rechteDerRolle } from "./lib/rollen.js";
 import { urlaubshinweiseFaellig, urlaubshinweisAblauf, zustellungAusstehend } from "./lib/zustellung.js";
@@ -256,6 +256,7 @@ import { Ablaufansicht, Einfuehrung } from "./ansichten/ablauf.jsx";
 import { AntraegeGeteilt } from "./ansichten/antraegegeteilt.jsx";
 import { Monatsplan } from "./ansichten/monatsplan.jsx"; import { EntwurfAnsicht } from "./komponenten/entwurfsansicht.jsx";
 import { Dienstarten } from "./ansichten/dienstarten.jsx";
+import { StempelHinweis } from "./ansichten/stempelpuffer.jsx";
 import { Konfliktfenster, NichtGespeichert, Offlineleiste, verwerfenMitRueckfrage } from "./ansichten/speicherlage.jsx";
 import { Fenster } from "./ansichten/fenster.jsx";
 import { NACHTRAG_GRUND_MAX } from "./lib/plan-nachtrag.js";
@@ -2004,6 +2005,7 @@ function AppInnen() {
           {!istBetreiber && <Testablauf mandant={sitz.mandant} darfEinrichten={darf(sitz, "org.edit")} />}
           <Offlineleiste lage={offline} m={sitz.mandant} ym={ym} />
           {nichtGespeichertLeiste}
+          {!istBetreiber && <StempelHinweis />}
           {!istBetreiber && <ResturlaubBand anzahl={resturlaubBand} onVerschicken={resturlaubVerschicken} />}
           {!istBetreiber && <BestandGroesseHinweis groesse={(SP.zugangsdaten() || {}).bestandGroesse} />}
           {teilLage && !teilFenster && <TeilwegLeiste zustand={teilLage} onOeffnen={() => setTeilFenster(true)} />}
@@ -2215,7 +2217,7 @@ function AppInnen() {
           }} />)}
 
       {fachFrage && sitz && sitz.mandant && (
-        <Bestaetigungsfrage lage={fachFrage} m={sitz.mandant} rolle={sitz.rolle}
+        <Bestaetigungsfrage lage={fachFrage} m={sitz.mandant} rolle={krankRolle(sitz)}
           onSchliessen={() => { setFachFrage(null); melde("Nicht gespeichert — die Änderung braucht eine Bestätigung."); }}
           onBestaetigen={(gelesen, gesammelt, begruendung) => {
             /* Die Einträge kommen ins Bestätigungsprotokoll; die Änderung des

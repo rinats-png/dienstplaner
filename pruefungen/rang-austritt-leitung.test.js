@@ -5,6 +5,9 @@ import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Personalakte } from "../src/ansichten/personalakte.jsx";
 import { pruefeRollenwechsel } from "../server/lib/rollenvergabe.mjs";
 import { zusammenfuehren } from "../server/lib/rechte.mjs";
 
@@ -171,5 +174,32 @@ describe("Schreibwege", () => {
       expect(r.status, JSON.stringify(r).slice(0, 300)).toBe(403);
     } finally { delete process.env.CENTRIC_LOHN_ZWEITE_FREIGABE; }
     expect((await personIn(raum, "l2")).austritt).toBe("2026-10-01");
+  });
+});
+
+describe("Absage beim Austritt", () => {
+  it("nennt die Rolle beim Namen, nicht bei der Kennung", () => {
+    for (const opt of [{}, { rangStatus: true }]) {
+      const r = pruefeRollenwechsel(PERSONEN(), PERSONEN().map((p) => (p.id === "l2" ? { ...p, austritt: "2026-12-01" } : p)), "planer", opt);
+      expect(r.grund).toContain("von „Organisationsleitung\"");
+      expect(r.grund).not.toContain("„leitung");
+    }
+  });
+});
+
+/* In der App trägt jede Betriebssitzung `rolle: "kunde"` (App.jsx, RB-3) — entscheidend ist die Rolle der Person. */
+describe("Personalakte: Austritt einer Leitung", () => {
+  const seite = (rolle, zugangRolle = rolle) => {
+    const m = { ...bestand().mandanten[0], zyklus: { tage: ["F", "-"] } };
+    const sitz = { rolle: "kunde", zugangRolle, person: m.personen.find((p) => p.rolle === rolle) || m.personen[0], mandant: m };
+    return renderToStaticMarkup(createElement(Personalakte, { sitz, personId: "l2", ym: "2026-11", onClose: () => {}, akt: {} }));
+  };
+  it("Planung bekommt den Hinweis statt der Schaltfläche", () => {
+    const html = seite("planer");
+    expect(html).toContain("ändert nur eine Organisationsleitung");
+    expect(html).not.toContain("Austritt eintragen");
+  });
+  it("Leitung und Zugang der Altrolle „kunde“ bekommen die Schaltfläche", () => {
+    for (const html of [seite("leitung"), seite("planer", "kunde")]) expect(html).toContain("Austritt eintragen");
   });
 });

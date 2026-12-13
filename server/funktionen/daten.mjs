@@ -65,7 +65,7 @@ import { antragPruefen, auswirkungsvorschau, aenderungAnwenden, registerAnsicht,
 import { registerLesen, registerSchreiben } from "../lib/regelregister-ablage.mjs";
 import { vertragAnlegen, statusWechseln, folge as vertragFolge } from "../lib/vertragsstatus.mjs";
 import { vertragSchluessel, vertragLesen, vertragSchreiben, vertraegeAuflisten } from "../lib/vertragsstatus-ablage.mjs";
-import { LOESCHREGELN } from "../lib/loeschregeln.mjs";
+import { LOESCHREGELN, gesperrteArten } from "../lib/loeschregeln.mjs";
 import { planNachtragPruefen, nachtragFormFehler, nachtragsfeldSetzen, NACHTRAG_FELD } from "../lib/plan-nachtrag.mjs";
 import { nachtraegeKuerzen, anonymeKennungen } from "../lib/plan-nachtrag-daten.mjs";
 import { archivGeaendert, archivAngleichen, archivFehler, DIENSTART_ARCHIV_RECHT } from "../lib/dienstart-archiv.mjs";
@@ -83,7 +83,9 @@ import "../lib/schichtmodell-wirkung.mjs";
 import { vollsichtSchichtmodelle, schichtfolgeFuerSicht, abweichungenTeilrollen, aenderungAusserhalbFenster } from "../lib/schichtfolge-teilrollen.mjs";
 import { brGeltungTagFuer } from "../lib/sicht.mjs";
 import { ABSCHLUSS_SEGMENT_AKTIONEN, ABSCHLUSS_VERSUCHE, abschlussAuswahl, abschlussTeile } from "../lib/abschluss-segmentweise.mjs";
-import { stempelMonate, stempelAuswahl, stempelTeile } from "../lib/stempel-segmentweise.mjs";
+import { stempelMonate, stempelAuswahl, stempelTeile, stempelBetrieb } from "../lib/stempel-segmentweise.mjs";
+import { stempelBuendeln, EINZELN } from "../lib/stempel-buendel.mjs";
+import { kernSchluessel } from "../lib/scherben.mjs";
 import { austrittFehler, letzteLeitungFehler, austrittProtokollZeilen } from "../lib/austritt.mjs";
 import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, ohneWirkung, speicherwegAnonym } from "../lib/loeschlauf.mjs";
 import { stichtage } from "../lib/aufbewahrung.mjs";
@@ -138,6 +140,7 @@ import { bestaetigtAm, bestaetigungEntfernen } from "../lib/mailbestaetigung.mjs
 import { standEntfernen } from "../lib/aenderungsstand.mjs";
 import { zustellen, pushSchluessel, geraetAbmelden, geraetAusRumpf, personBereinigen, zustellStatusEigene } from "../lib/versand.mjs";
 import { standFuerAuskunft } from "../lib/aenderungsstand.mjs";
+import { nachweiseLesen, nachweiseNachfuehren, nachweiseWiederherstellen } from "../lib/einsatz-nachweis-ablage.mjs";
 import { auskunftBauen, auskunftQuelleLeitung, protokollZurPerson, kontoFuerAuskunft, AUSKUNFT_FUER_ANDERE } from "../lib/auskunft.mjs";
 import { modulProtokollZeilen, bestandOhneModuleinstellungen, BRANCHENMODULE, bestandGrenzenFehler, GRENZE_UNGUELTIG_CODE } from "../lib/branchenmodule.mjs";
 import { bestandTarifbindungFehler, TARIFBINDUNG_UNGUELTIG_CODE } from "../lib/tarifbindung.mjs";
@@ -170,7 +173,7 @@ import { VORLAGEN, vorlageBestand, demoGestaltPruefen, demoOhneVertrag, codeBind
 import { datenrettungGueltig, datenrettungVerbrauchen, betriebAusSicherung } from "../lib/sicherungen.mjs";
 import { SICHERUNG_ROLLEN, WIEDERHERSTELLEN_ROLLEN, MARKE, sicherungAnlegen, eigenerBetrieb,
   betriebsSicherung, auszuduennen, listenEintrag, betriebWiederherstellen,
-  vollausgabeBetrieb } from "../lib/sicherungen.mjs";
+  vollausgabeBetrieb, VORLAUF_DURCH } from "../lib/sicherungen.mjs";
 import { vorgangBelegen } from "../lib/betreiber-vorgang.mjs";
 /* Sitzungen liegen in lib/sitzungen.mjs — dieselbe Logik wie vorher hier,
    nur an einer Stelle: Künftig legen auch Einladung und Passwort-Reset
@@ -238,6 +241,8 @@ const RUMPF_MAX = 6 * 1024 * 1024;
    Konflikt nur von einem Schreiber kommen, der an ihr vorbeischreibt —
    drei Wiederholungen sind dafür reichlich; danach eine klare Absage. */
 const STEMPEL_WIEDERHOLUNGEN = 3;
+/** Ein Versuch blieb ohne Speichern: aus dem frischen Stand noch einmal. */
+const NOCHMAL = Symbol("stempel-nochmal");
 
 /* Wem gehört eine Offline-Warteschlange (WP-07)? Raum, Betrieb und Person
    der Sitzung, als Prüfsumme. Die Oberfläche legt jedes Ereignis mit
@@ -312,7 +317,10 @@ async function bytesMerkenH(raum, mit) {
   } catch { return null; }
 }
 
-async function rumpfLesen(req) {
+/* Ein Stempel ist wenige hundert Bytes groß; wartende Stempel sollen nicht mehr festhalten. */
+const STEMPEL_RUMPF_MAX = 8 * 1024;
+
+async function rumpfLesen(req, behalten = RUMPF_MAX) {
   const laenge = Number(req.headers.get("content-length") || 0);
   if (laenge > RUMPF_MAX)
     return { ok: false, antwort: antwort({ fehler: "Anfrage zu groß.",
@@ -328,6 +336,7 @@ async function rumpfLesen(req) {
       return { ok: false, antwort: antwort({ fehler: "Der Rumpf muss ein JSON-Objekt sein." }, 400) };
     /* WP-19.5 (Review #502 H1): Tiefendeckel vor jeder rekursiven Funktion (gleich, JSON.stringify, Schreibwege). */
     if (zuTief(daten)) return { ok: false, antwort: antwort(zuTiefRumpf(), 400) };
+    if (text.length > behalten) return { ok: false, antwort: antwort({ fehler: "Anfrage zu groß." }, 413) };
     return { ok: true, daten };
   } catch {
     return { ok: false, antwort: antwort({ fehler: "Der Rumpf ist kein gültiges JSON." }, 400) };
@@ -512,10 +521,14 @@ const skZuletzt = new Map();
 /* Lesezugriffe begrenzen (lib/lesegrenze.mjs): einmal je Anfrage, vor dem ersten Lesen des Raums der Sitzung.
    Die Schätzung richtet sich nach der zuletzt gesehenen Antwortgröße des Raums, sonst nach seiner Größe auf der Platte;
    die Obergrenzen gelten je Sitzung und je Betrieb. */
-async function lesenAnmelden(ctx, req, store, sx, schreibend) {
+async function lesenAnmelden(ctx, req, store, sx, schreibend, nurKern = false) {
   if (ctx.lesen) return;
   const raum = String(sx.bestand);
-  const bytes = raumBytes.get(raum)?.bytes ?? await raumGroesseAblage(store, raum);
+  /* nurKern (Stempeln): Die Sitzungsprüfung liest nur den Kern — der Anteil richtet sich nach ihm, nicht nach dem ganzen
+     Raum. Den vollen Anteil belegt, wer danach den Bestand liest. Ohne eigenen Kern (Altform) gilt der ganze Raum. */
+  const kern = nurKern && typeof store.bytes === "function"
+    ? await store.bytes({ prefix: kernSchluessel(raum), genau: true }).catch(() => null) : null;
+  const bytes = kern || (raumBytes.get(raum)?.bytes ?? await raumGroesseAblage(store, raum));
   const frei = await lesenBelegen(lesekosten(bytes ?? undefined), { schreibend,
     /* je Sitzung (Merkmal der Anfrage als Prüfsumme): Reiter und Geräte mit eigener Anmeldung zählen getrennt */
     sitzung: hash(merkmalAus(req) || "").slice(0, 32),
@@ -593,7 +606,7 @@ async function behandeln(req, context, ctx) {
   /* Der Rumpf wird genau einmal gelesen, begrenzt und geprüft. */
   let rumpf = {};
   if (req.method !== "GET" && req.method !== "HEAD") {
-    const gelesen = await rumpfLesen(req);
+    const gelesen = await rumpfLesen(req, pfad === "stempeln" ? STEMPEL_RUMPF_MAX : RUMPF_MAX);
     if (!gelesen.ok) return gelesen.antwort;
     rumpf = gelesen.daten;
   }
@@ -2058,7 +2071,7 @@ async function behandeln(req, context, ctx) {
     let kernGelesen;
     const sitzungsBestand = async () => {
       if (!nurKernFuerSitzung || bestandGelesen !== undefined) return bestandJetzt();
-      if (kernGelesen === undefined) await lesenAnmelden(ctx, req, store, s0, !lesend);
+      if (kernGelesen === undefined) await lesenAnmelden(ctx, req, store, s0, !lesend, pfad === "stempeln");
       if (kernGelesen === undefined) kernGelesen = await bestandKernLesenStreng(store, s0.bestand);
       return kernGelesen;
     };
@@ -3407,6 +3420,28 @@ async function behandeln(req, context, ctx) {
       } catch (e) {
         await protokoll("fehler", ks, "zustellung-bereinigen", String(e && e.message || e).slice(0, 200)).catch(() => {});
       }
+      /* N08C: Nachweise verlängerter Einsätze liegen neben dem Bestand; das Speichern selbst ändert sie nie. Nur wenn hier
+         eine Person anonymisiert wurde oder ein Löschlauf lief, gehen die bestehenden Regeln mit (Stichtag von HEUTE, nicht
+         aus dem Rumpf). */
+      try {
+        for (const mAlt of (jetzt && Array.isArray(jetzt.bestand && jetzt.bestand.mandanten) ? jetzt.bestand.mandanten : [])) {
+          const mNeu = (Array.isArray(zuSchreiben && zuSchreiben.mandanten) ? zuSchreiben.mandanten : []).find((x) => x && x.id === mAlt.id);
+          if (!mNeu || !Array.isArray(mNeu.personen) || !Array.isArray(mAlt.personen)) continue;
+          const vorher = anonymeKennungen(mAlt.personen);
+          const lauf = String(mNeu.aufbewahrung?.zuletztGeraeumt || "") > String(mAlt.aufbewahrung?.zuletztGeraeumt || "")
+            && !gesperrteArten(LOESCHREGELN, heuteBerlin()).has("plan");
+          if (!lauf && ![...anonymeKennungen(mNeu.personen)].some((id) => !vorher.has(id))) continue;
+          /* Vor dem Löschen ein Rückweg mit den Nachweisen (Kategorie und Frist wie vor dem Datenschutzlauf); ohne ihn bleibt
+             alles liegen und der tägliche Lauf holt es nach. */
+          await nachweiseNachfuehren(store, s.bestand, mNeu, { fristTag: lauf ? heuteBerlin() : null,
+            sichern: (einsatzNachweise) => sicherungAnlegen(store, s.bestand,
+              betriebsSicherung(jetzt.bestand, { betrieb: mAlt }, { stand: jetzt.stand, einsatzNachweise }),
+              { metadata: { zeit: new Date().toISOString(), durch: VORLAUF_DURCH, automatisch: "ja", vorlauf: "datenschutzlauf",
+                mandantId: String(mAlt.id) } }) });
+        }
+      } catch (e) {
+        await protokoll("fehler", ks, "einsatznachweis", String(e && e.message || e).slice(0, 200)).catch(() => {});
+      }
       /* Review N-E: Änderungen an Paketen, Zustimmungen, Grundlagen und Pilot stehen im Serverprotokoll
          (ohne Freitexte). Ein Protokollfehler ändert nichts am gespeicherten Vorgang. */
       if (s.rolle === "betreiber") {
@@ -3519,43 +3554,17 @@ async function behandeln(req, context, ctx) {
       const segMonate = stempelSegmentweiseAn() ? stempelMonate(heuteBerlin(eingang), heuteBerlin(jetzt0)) : null;
       let segWeg = !!segMonate;
       let rueckfall = false;
-      const ergebnis = await unterRaumsperre(s.bestand, async () => {
-        for (let versuch = 0; versuch <= STEMPEL_WIEDERHOLUNGEN || rueckfall; versuch++) {
-          if (rueckfall) { rueckfall = false; versuch -= 1; }
-          let teilSt = segWeg ? await bestandLesenAuswahlStreng(store, s.bestand, stempelAuswahl(s, segMonate)) : null;
-          if (teilSt && teilSt.bestand.mandanten.some(hatLaufendeKorrektur)) teilSt = null;
-          if (!teilSt) segWeg = false;
-          const mit = teilSt || await bestandLesenStreng(store, s.bestand);
-          if (!mit) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
+      /* Ein Versuch am gelesenen Stand `mit`: prüfen, Eintrag bauen, über `schreiben(m, mNeu)` ablegen. NOCHMAL = nicht
+         gespeichert, aus dem frischen Stand wiederholen. `spur`: wohin die Protokollzeilen des Versuchs gehen (gemeinsamer
+         Lauf: erst nach gelungenem Schreiben). */
+      const stempelEinmal = async (mit, schreiben, versuch, spur = protokoll) => {
           const bestand = mit.bestand;
           groesseMerken(s.bestand, bestand);
           /* W225: derselbe Betrieb wie überall (eigenerMandant, Kennung zuerst) — vorher fiel eine ungültige Stelle still
              auf den ersten Betrieb des Raums zurück. */
           const m = eigenerMandant(bestand, s);
           if (!m) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
-          /* Schreiben: segmentweise (Kern + berührte Scherben) oder der volle Weg wie bisher. */
-          const stempelSchreiben = async (mNeu) => {
-            if (teilSt) {
-              const teile = stempelTeile(bestand, m, mNeu, segMonate);
-              const e = teile ? await teileSchreiben(store, s.bestand, teile,
-                { erwarteterStand: mit.stand, erwarteteEpoche: teilSt.epoche, durch: s.name || "Stempeluhr" }) : null;
-              if (e && e.ok) return e;
-              /* W142 (STEMPEL-SCHALTER-VORLAGE (a)): teileSchreiben vergleicht den Stand des ganzen Raums. Ein Konflikt
-                 heißt also nur „irgendwo geändert“. Haben sich Kern und Monate des Stempelfensters nicht geändert (ein
-                 fremder Monat), ist es kein Konflikt: Rückfall auf den vollen Weg, kein Versuch, keine Zeile
-                 „wiederholt“ — der volle Weg gleicht ab wie ohne Schalter. Sonst ein echter Konflikt: er zählt wie auf
-                 dem vollen Weg, und die weiteren Versuche nehmen den vollen Weg. */
-              if (e && e.grund === "konflikt") {
-                const frisch = await bestandLesenAuswahlStreng(store, s.bestand, stempelAuswahl(s, segMonate)).catch(() => null);
-                segWeg = false;
-                if (!frisch || !isDeepStrictEqual(frisch.bestand.mandanten, bestand.mandanten)) return e;
-              }
-              segWeg = false; rueckfall = true;
-              return { ok: false, grund: "rueckfall" };
-            }
-            return bestandSchreiben(store, s.bestand, { ...bestand, mandanten: bestand.mandanten.map((x) => (x === m ? mNeu : x)) },
-              { erwarteterStand: mit.stand, durch: s.name || "Stempeluhr" });
-          };
+        const stempelSchreiben = (mNeu) => schreiben(m, mNeu);
 
           const person = (m.personen || []).find((x) => String(x.id) === String(s.person));
           if (!person) return antwort({ fehler: "Person nicht gefunden." }, 404);
@@ -3570,7 +3579,7 @@ async function behandeln(req, context, ctx) {
           /* Dieselbe Kennung für eine andere Art ist kein Wiederholen, sondern ein
              Widerspruch (Review L2) — nichts speichern, klar absagen. */
           if (schon && schon.art !== art) {
-            await protokoll("schreiben", kSt, "abgewiesen", `stempeln ${art}: Kennung schon für ${schon.art} vergeben`, wer);
+            await spur("schreiben", kSt, "abgewiesen", `stempeln ${art}: Kennung schon für ${schon.art} vergeben`, wer);
             return antwort({ fehler: "Diese Stempelkennung gehört zu einem anderen Stempelereignis.",
               code: "STEMPEL_EREIGNIS_WIDERSPRUCH" }, 422);
           }
@@ -3601,7 +3610,7 @@ async function behandeln(req, context, ctx) {
              frischen Stand, unter der Sperre. */
           const ziel = stempelZiel(m, person, art, jetzt, geraeteDatum);
           if (ziel.status) {
-            await protokoll("schreiben", kSt, "abgewiesen",
+            await spur("schreiben", kSt, "abgewiesen",
               `stempeln ${art}: ${ziel.code}`, { ...wer, tag: geraeteDatum });
             return antwort({ fehler: ziel.grund, code: ziel.code, datum: ziel.datum || null }, ziel.status);
           }
@@ -3627,9 +3636,9 @@ async function behandeln(req, context, ctx) {
               ...(abschnittM ? { abschnitt: abschnittM } : {}) });
             if (vermerkt !== m) {
               const ergV = await stempelSchreiben(vermerkt);
-              if (!ergV.ok) continue;                                   // aus dem frischen Stand noch einmal
+              if (!ergV.ok) return NOCHMAL;                             // aus dem frischen Stand noch einmal
             }
-            await protokoll("schreiben", kSt, "abgewiesen",
+            await spur("schreiben", kSt, "abgewiesen",
               `stempeln ${art}: Monat abgeschlossen ${sperreM.monat}${stEreignis.offline ? " · offline" : ""}`, wer);
             return antwort({ fehler: sperreM.grund, code: MONAT_ABGESCHLOSSEN, datum: String(datum), monat: sperreM.monat,
               /* Nach bestätigtem Lohnexport gibt es kein Wiederöffnen mehr (WP-16, Nachtrag dritter Review N-a). */
@@ -3664,7 +3673,7 @@ async function behandeln(req, context, ctx) {
           if (paar2 || art === "ende") {
             const zm = schreibwegPruefen(alt, String(datum));
             if ("code" in zm) {
-              await protokoll("schreiben", kSt, "abgewiesen", `stempeln ${art}: ${zm.code}`, { ...wer, tag: datum });
+              await spur("schreiben", kSt, "abgewiesen", `stempeln ${art}: ${zm.code}`, { ...wer, tag: datum });
               return antwort({ fehler: zm.grund, code: zm.code, datum: String(datum) }, 409);
             }
           }
@@ -3734,12 +3743,12 @@ async function behandeln(req, context, ctx) {
             const erg2 = await stempelSchreiben(mandant2);
             if (erg2.ok) return { ergSt: erg2, urteil, neu: neu2, zeit, erfassung: erf2, hinweise: hinweise2, abschnitt: 2 };
             if (versuch < STEMPEL_WIEDERHOLUNGEN && !rueckfall)
-              await protokoll("schreiben", kSt, "wiederholt",
+              await spur("schreiben", kSt, "wiederholt",
                 `stempeln ${art} · Versuch ${versuch + 1} von ${STEMPEL_WIEDERHOLUNGEN + 1}`, { ...wer, tag: datum });
-            continue;
+            return NOCHMAL;
           }
           if ((art === "start" && (alt.start || alt.ende)) || (art === "ende" && alt.ende)) {
-            await protokoll("schreiben", kSt, "abgewiesen", `stempeln ${art}: schon gestempelt`, { ...wer, tag: datum });
+            await spur("schreiben", kSt, "abgewiesen", `stempeln ${art}: schon gestempelt`, { ...wer, tag: datum });
             return antwort({ fehler: art === "start" && alt.start ? "Für diesen Tag ist schon eingestempelt."
               : art === "start" ? "Für diesen Tag ist schon ausgestempelt — den Beginn trägt die Leitung nach."
               : "Für diesen Tag ist schon ausgestempelt.",
@@ -3796,7 +3805,7 @@ async function behandeln(req, context, ctx) {
             begrenzt: jetzt.getTime() !== jetzt0.getTime(), plaus: plausErg,
             geraet: zeitPlausibilitaetAn() ? geraeteZeiten(rumpf) : null });
           if (!zmF.ok) {
-            await protokoll("schreiben", kSt, "abgewiesen", `stempeln ${art}: ${zmF.code}`, { ...wer, tag: datum });
+            await spur("schreiben", kSt, "abgewiesen", `stempeln ${art}: ${zmF.code}`, { ...wer, tag: datum });
             return antwort({ fehler: zmF.grund, code: zmF.code, datum: String(datum) }, 409);
           }
           Object.assign(neu, zmF.felder);
@@ -3927,13 +3936,124 @@ async function behandeln(req, context, ctx) {
           /* Jeder gescheiterte Versuch steht im Protokoll — „wiederholt",
              solange noch einer folgt; erst der letzte ist ein Konflikt. Ein Rückfall auf den vollen Weg ist kein Versuch. */
           if (versuch < STEMPEL_WIEDERHOLUNGEN && !rueckfall)
-            await protokoll("schreiben", kSt, "wiederholt",
+            await spur("schreiben", kSt, "wiederholt",
               `stempeln ${art} · Versuch ${versuch + 1} von ${STEMPEL_WIEDERHOLUNGEN + 1}`, { ...wer, tag: datum });
+          return NOCHMAL;
+      };
+
+      /* Der eigene Weg: lesen, stempeln, schreiben — unter der Raumsperre, mit Wiederholungen. */
+      const einzeln = async () => {
+        await lesenAnmelden(ctx, req, store, s, true);
+        return unterRaumsperre(s.bestand, async () => {
+        for (let versuch = 0; versuch <= STEMPEL_WIEDERHOLUNGEN || rueckfall; versuch++) {
+          if (rueckfall) { rueckfall = false; versuch -= 1; }
+          let teilSt = segWeg ? await bestandLesenAuswahlStreng(store, s.bestand, stempelAuswahl(s, segMonate)) : null;
+          if (teilSt && teilSt.bestand.mandanten.some(hatLaufendeKorrektur)) teilSt = null;
+          if (!teilSt) segWeg = false;
+          const mit = teilSt || await bestandLesenStreng(store, s.bestand);
+          if (!mit) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
+          const bestand = mit.bestand;
+          /* Schreiben: segmentweise (Kern + berührte Scherben) oder der volle Weg wie bisher. */
+          const schreiben = async (m, mNeu) => {
+            if (teilSt) {
+              const teile = stempelTeile(bestand, m, mNeu, segMonate);
+              const e = teile ? await teileSchreiben(store, s.bestand, teile,
+                { erwarteterStand: mit.stand, erwarteteEpoche: teilSt.epoche, durch: s.name || "Stempeluhr" }) : null;
+              if (e && e.ok) return e;
+              /* W142 (STEMPEL-SCHALTER-VORLAGE (a)): teileSchreiben vergleicht den Stand des ganzen Raums. Ein Konflikt
+                 heißt also nur „irgendwo geändert“. Haben sich Kern und Monate des Stempelfensters nicht geändert (ein
+                 fremder Monat), ist es kein Konflikt: Rückfall auf den vollen Weg, kein Versuch, keine Zeile
+                 „wiederholt“ — der volle Weg gleicht ab wie ohne Schalter. Sonst ein echter Konflikt: er zählt wie auf
+                 dem vollen Weg, und die weiteren Versuche nehmen den vollen Weg. */
+              if (e && e.grund === "konflikt") {
+                const frisch = await bestandLesenAuswahlStreng(store, s.bestand, stempelAuswahl(s, segMonate)).catch(() => null);
+                segWeg = false;
+                if (!frisch || !isDeepStrictEqual(frisch.bestand.mandanten, bestand.mandanten)) return e;
+              }
+              segWeg = false; rueckfall = true;
+              return { ok: false, grund: "rueckfall" };
+            }
+            return bestandSchreiben(store, s.bestand, { ...bestand, mandanten: bestand.mandanten.map((x) => (x === m ? mNeu : x)) },
+              { erwarteterStand: mit.stand, durch: s.name || "Stempeluhr" });
+          };
+
+          const r = await stempelEinmal(mit, schreiben, versuch);
+          if (r !== NOCHMAL) return r;
         }
         await protokoll("schreiben", kSt, "konflikt", `stempeln ${art}`, { ...wer, tag: zielDatum });
         return antwort({ fehler: "Gerade wurde gleichzeitig gespeichert — die Stempelzeit ist nicht erfasst. "
           + "Bitte noch einmal stempeln.", code: "STEMPEL_KONFLIKT" }, 409);
       });
+      };
+
+      /* Gleichzeitige Stempel (lib/stempel-buendel.mjs): ein Lesen und ein Schreiben für alle, die am Tor warten. Jeder
+         Stempel läuft durch dieselbe Prüfung wie allein; gespeichert ist erst, wenn der gemeinsame Schreibvorgang
+         gelungen ist. Bei laufender Korrekturrevision (Mitwirkende je Person), Konflikt oder Zweifel: jeder für sich. */
+      const gemeinsam = async (auftraege) => {
+        const jeder = () => auftraege.map(() => EINZELN);
+        let schreibt = false;
+        try {
+        await lesenAnmelden(ctx, req, store, s, true);
+        return await unterRaumsperre(s.bestand, async () => {
+          let teilSt = segMonate ? await bestandLesenAuswahlStreng(store, s.bestand, stempelAuswahl(s, segMonate)) : null;
+          if (teilSt && teilSt.bestand.mandanten.some(hatLaufendeKorrektur)) teilSt = null;
+          const mit = teilSt || await bestandLesenStreng(store, s.bestand);
+          if (!mit || mit.bestand.mandanten.some(hatLaufendeKorrektur)) return jeder();
+          /* `durch`: wie nacheinander der Name hinter dem letzten geschriebenen Stempel (Standvermerk, Konfliktmeldung). */
+          const gemerkt = { bestand: mit.bestand, stand: mit.stand, durch: "" };
+          /* Der gemeinsame Stand nach dem Schreiben; bis dahin noch offen. */
+          const erg = { ok: true, stand: mit.stand };
+          let wer_ = "";
+          const vormerken = async (m, mNeu) => {
+            gemerkt.durch = wer_;
+            gemerkt.bestand = { ...gemerkt.bestand, mandanten: gemerkt.bestand.mandanten.map((x) => (x === m ? mNeu : x)) };
+            return erg;
+          };
+          /* Protokollzeilen (Absagen) erst, wenn feststeht, dass dieser Lauf gilt — sonst stünden sie doppelt. */
+          const ergebnisse = [], zeilen = [];
+          const spur = async (...z) => { zeilen.push(z); };
+          const nachtragen = async () => { for (const z of zeilen) await protokoll(...z); return ergebnisse; };
+          for (const auftrag of auftraege) {
+            /* Je Stempel wird die Stempeltafel kopiert; dazwischen kommen andere Anfragen dran. */
+            await new Promise((weiterRechnen) => setImmediate(weiterRechnen));
+            wer_ = auftrag.durch;
+            try { ergebnisse.push({ wert: await auftrag.lauf(gemerkt, vormerken, spur) }); }
+            catch (e) { ergebnisse.push({ fehler: e }); }
+          }
+          if (gemerkt.bestand === mit.bestand) return nachtragen();
+          schreibt = true;
+          let geschrieben = null;
+          if (teilSt) {
+            const alt = stempelBetrieb(mit.bestand, s), neuM = stempelBetrieb(gemerkt.bestand, s);
+            const teile = stempelTeile(mit.bestand, alt, neuM, segMonate);
+            if (teile) geschrieben = await teileSchreiben(store, s.bestand, teile,
+              { erwarteterStand: mit.stand, erwarteteEpoche: teilSt.epoche, durch: gemerkt.durch });
+          } else {
+            geschrieben = await bestandSchreiben(store, s.bestand, gemerkt.bestand,
+              { erwarteterStand: mit.stand, durch: gemerkt.durch });
+          }
+          if (!geschrieben || !geschrieben.ok) return jeder();
+          erg.stand = geschrieben.stand;
+          for (const r of ergebnisse) if (r.wert && r.wert.wiederholt) r.wert.stand = geschrieben.stand;
+          return nachtragen();
+        });
+        } catch (e) {
+          /* Ein Fehler des gemeinsamen Laufs trifft nicht alle: Vor dem Schreiben ist sicher nichts gespeichert, jeder geht
+             seinen eigenen Weg (auch bei LESEN_BELEGT des Führenden). Ab dem Schreiben nur, wer eine Ereigniskennung trägt
+             — sie schließt einen zweiten Stempel aus. Die Raumsperre nicht noch einmal je Stempel abwarten. */
+          const code = /** @type {any} */ (e).code;
+          if (code === SPERRE_ZEITGRENZE || code === SPERRE_GESTOPPT) throw e;
+          console.error(`Stempeln gemeinsam (${s.bestand}), jeder einzeln: ${String(/** @type {any} */ (e).message || e).slice(0, 200)}`);
+          return schreibt ? auftraege.map((x) => (x.kennung ? EINZELN : { fehler: e })) : jeder();
+        }
+      };
+
+      /* Der Anteil der Sitzungsprüfung wird vor dem Warten frei; den vollen belegt, wer den Bestand liest. */
+      if (ctx.lesen) { ctx.lesen.frei(); ctx.lesen = null; }
+      kernGelesen = undefined;
+      const ergebnis = await stempelBuendeln(JSON.stringify([s.bestand, s.mandantId ?? s.betrieb ?? null, segMonate]),
+        { durch: s.name || "Stempeluhr", kennung: !!stEreignis.id,
+          lauf: (mit, schreiben, spur) => stempelEinmal(mit, schreiben, 0, spur) }, { einzeln, gemeinsam });
       if (ergebnis instanceof Response) return ergebnis;
 
       if (ergebnis.wiederholt) {
@@ -6255,7 +6375,8 @@ async function behandeln(req, context, ctx) {
       const mitBerichtigung = modulBerichtigungAn();
       const mRohA = mitBerichtigung ? eigenerMandant(mitA.bestand, s) : null;
       const inhalt = auskunftBauen(mitBerichtigung && selbst ? berichtigungenWirken(mA) : mA, personA, { raum: s.bestand, erstellt,
-        umfang: selbst ? "selbst" : "leitung", ...zusatz, ...(mRohA ? { berichtigungen: berichtigungenZurPerson(mRohA, personA.id) } : {}) });
+        umfang: selbst ? "selbst" : "leitung", einsatzNachweise: await nachweiseLesen(store, s.bestand, mA.id),
+        ...zusatz, ...(mRohA ? { berichtigungen: berichtigungenZurPerson(mRohA, personA.id) } : {}) });
       await protokoll("auskunft", kA, "erfolg", `${selbst ? "selbst" : "durch Leitung"} · Person ${personA.id}`, wer);
       return antwort(inhalt, 200, { "content-disposition":
         `attachment; filename="auskunft-${String(personA.id).replace(/[^A-Za-z0-9_-]/g, "_")}-${erstellt.slice(0, 10)}.json"` });
@@ -6286,6 +6407,7 @@ async function behandeln(req, context, ctx) {
       await protokoll("vollausgabe", kennung(req, s), "erfolg",
         `${s.nurSicherung ? "Schlüssel" : "Sitzung"} · ${va.betrieb.id}`);
       const marke = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+      const nachweiseV = await nachweiseLesen(store, s.bestand, va.betrieb.id);
       return antwort({
         centric: "vollausgabe",
         fassung: 2,
@@ -6297,6 +6419,7 @@ async function behandeln(req, context, ctx) {
         mandantId: va.betrieb.id,
         stand: mit.stand,
         bestand: { version: mit.bestand.version, stand: mit.bestand.stand, mandanten: [va.betrieb] },
+        ...(nachweiseV.length ? { einsatzNachweise: nachweiseV } : {}),
       }, 200, { "content-disposition": `attachment; filename="centric-${s.bestand}-${marke}.json"` });
     }
 
@@ -6541,7 +6664,8 @@ async function behandeln(req, context, ctx) {
            (eigene Antwort statt des allgemeinen „Serverfehler“); Lese- und Sperrfehler laufen weiter nach außen. */
         try {
           marke = await sicherungAnlegen(store, s.bestand,
-            betriebsSicherung(mit.bestand, o, { stand: mit.stand, durch: s.name || null }),
+            betriebsSicherung(mit.bestand, o, { stand: mit.stand, durch: s.name || null,
+              einsatzNachweise: await nachweiseLesen(store, s.bestand, o.betrieb.id) }),
             { metadata: { zeit: new Date().toISOString(), durch: s.name || null,
               mandantId: o.betrieb.id, rolle: s.rolle } });
         } catch (e) { fehlerS = e; }
@@ -6722,7 +6846,7 @@ async function behandeln(req, context, ctx) {
         const abdruck = createHash("sha256").update(JSON.stringify(alt2)).digest("hex");
         /* Wirkungsbeginn der Sicherung, roh (betriebWiederherstellen behält Felder außerhalb VOLL_BETRIEB ohnehin aus dem jetzigen Stand). */
         const sicherRohW = betriebAusSicherung(alt2, ortJetztW.betrieb.id);
-        return { w, ortJetztW, ortNeuW, abdruck, schutz, rettung, sicherRohW };
+        return { w, ortJetztW, ortNeuW, abdruck, schutz, rettung, sicherRohW, nachweiseGesichert: alt2.einsatzNachweise };
       };
 
       /* P2-21 (Empfehlung B, ENTSCHEIDUNGSLISTE): Fachprüfung der zurückgespielten Einteilungen mit derselben
@@ -6869,6 +6993,15 @@ async function behandeln(req, context, ctx) {
           return antwort({ fehler: "konflikt",
             text: "Während der Wiederherstellung hat jemand gespeichert. Bitte neu laden.",
             etag: ergW.stand }, 409);
+        }
+        /* N08C: Nachweise aus der Sicherung nur ergänzen (nie ersetzen oder entfernen), nach dem Tausch des Bestands. */
+        try {
+          const ergaenzt = await nachweiseWiederherstellen(store, s.bestand, { jetzt: unter.ortJetztW.betrieb, neu: ortNeuW.betrieb,
+            gesichert: unter.nachweiseGesichert, fristTag: gesperrteArten(LOESCHREGELN, heuteBerlin()).has("plan") ? null : heuteBerlin() });
+          if (ergaenzt) await protokoll("schreiben", kW, "einsatznachweis", `wiederhergestellt aus ${marke}: ${ergaenzt} ergänzt`, wer);
+        } catch (e) {
+          await protokoll("schreiben", kW, "fehler", `wiederherstellen ${marke}: Einsatznachweise nicht ergänzt`, wer);
+          console.error(`Einsatznachweise (${s.bestand}) nicht wiederhergestellt: ${String(e && /** @type {any} */ (e).message || e).slice(0, 200)}`);
         }
         await protokoll("schreiben", kW, "erfolg",
           `wiederhergestellt aus ${marke}${w.stempelBehalten ? ` · ${w.stempelBehalten} Stempel behalten` : ""}`

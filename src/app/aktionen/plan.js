@@ -484,7 +484,7 @@ export function aktionenPlan(k) {
         if (p.id !== pid) return p;
         const e = { ...(p.einschraenkungen || {}), [k]: v };
         /* Das Kennzeichen „rein betrieblich“ gehört zur Zahl: ohne Zahl oder bei neuer Zahl ohne Leitung fällt es weg. */
-        if (k === "maxDiensteWoche" && (!v || !darfHoechstzahlUeberschreiten(sitz.rolle))) delete e.maxDiensteWocheBetrieblich;
+        if (k === "maxDiensteWoche" && (!v || !darfHoechstzahlUeberschreiten(krankRolle(sitz)))) delete e.maxDiensteWocheBetrieblich;
         return { ...p, einschraenkungen: e };
       }) }), "Einsatzeinschränkung geändert"),
       /* E-13: Bestätigungsaufgabe zu einer vorläufigen Planänderung (Server: plan-vorlaeufig.mjs). „verwerfen“ verwirft nur
