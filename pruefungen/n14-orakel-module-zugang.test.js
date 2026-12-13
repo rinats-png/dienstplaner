@@ -4,6 +4,10 @@
    (ohne Teilweg, Teilweg, Teilweg + CENTRIC_TEILPUT_INKREMENTELL). Je Zelle: Status im Normalfall; schreibt der Weg,
    dieselbe Anfrage mit eingeschleustem Schreibkonflikt: 409 und nichts geändert. Abweisungen ändern nie die Platte.
    Ausdrückliche Erwartungen statt Hash-Basis. Nur synthetische Daten.
+   Variante C: CENTRIC_TEILPUT_INKREMENTELL wirkt nur auf POST /api/bestand/teile (unten festgehalten); der dritte Stand läuft
+   deshalb in der Matrix nur für die Teilwege. Benannte Ausnahme (VARIANTE-C-PLAN 1.3 Nr. 2, I5): Verliert dort das Schreiben
+   auf der Auswahl, ist es 503 TEILWEG_ABLAGE statt 409 — nichts geschrieben.
+   Laufzeit: je Fall eine frische Ablage (list() liest sonst das ganze wachsende Verzeichnis).
    ========================================================================== */
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -43,6 +47,16 @@ const MODI = {
 };
 
 let wurzel, zustand, laden, daten, B, sitzungAnlegen, K, ZF, BZ, CODES, FL, BP, nr = 0, raumNr = 0, uhr = JETZT;
+/** Frische Ablage und feste Uhr je Fall; die vorige Ablage geht sofort. */
+let fall = 0;
+async function frisch() {
+  uhr = JETZT; vi.setSystemTime(new Date(uhr));
+  for (const [name, o] of [["CENTRIC_DATEN", wurzel], ["CENTRIC_ZUSTAND", zustand]]) {
+    await rm(path.join(o, String(fall)), { recursive: true, force: true });
+    process.env[name] = path.join(o, String(fall + 1));
+  }
+  fall += 1;
+}
 const tick = (ms = 31000) => { uhr += ms; vi.setSystemTime(new Date(uhr)); };
 
 /* ------------------------------------------------------------ Daten */
@@ -273,6 +287,7 @@ const WEGE = {
 /* Ohne Schalter nur die Wege, die ihn überhaupt fragen (Stand- und Teilschreiben); alle anderen verhalten sich gleich und
    laufen mit Teilweg (Laufzeit). */
 const AUCH_OHNE_TEILWEG = ["lesen", "voll-put", "teilweg-zelle", "teilweg-kern", "stempeln", "loeschlauf-vorschau"];
+const TEILWEGE = ["teilweg-zelle", "teilweg-kern"];
 const SPALTEN = ["LT", "PL", "SV", "MA", "BR", "KD", "BT"];
 const ERWARTET = {
   "lesen": [200, 200, 200, 200, 200, 200, 200],
@@ -332,7 +347,7 @@ const OHNE_FAKTOR = {
 const TEILWEG_AUS = { "teilweg-zelle": 404, "teilweg-kern": 404, "loeschlauf-vorschau": 404 };
 
 async function lauf(weg, kuerzel, art, konflikt) {
-  uhr = JETZT; vi.setSystemTime(new Date(uhr));
+  await frisch();
   delete process.env.CENTRIC_LOHN_ZWEITE_FREIGABE;
   const r = { raum: `n14m-${raumNr += 1}` };
   await schreibe(r.raum, betrieb());
@@ -375,8 +390,13 @@ afterAll(async () => {
 });
 
 describe("N14 Module und Zugangscode: Matrix", () => {
+  it("CENTRIC_TEILPUT_INKREMENTELL fragt in daten.mjs nur der Teilweg (Grundlage der verkürzten Matrix)", () => {
+    const daten = readFileSync(new URL("../server/funktionen/daten.mjs", import.meta.url), "utf8");
+    expect(daten.split("\n").filter((z) => /teilputInkrementellAn\(|TEILPUT_INKREMENTELL\b.*process\.env|process\.env\.CENTRIC_TEILPUT/.test(z)).map((z) => z.trim()))
+      .toEqual(["const cAn = teilweg && teilputInkrementellAn();"]);
+  });
   for (const [modus, umgebung] of Object.entries(MODI)) {
-    for (const weg of modus === "ohne Teilweg" ? AUCH_OHNE_TEILWEG : Object.keys(WEGE)) {
+    for (const weg of modus === "ohne Teilweg" ? AUCH_OHNE_TEILWEG : modus === "Teilweg inkrementell" ? TEILWEGE : Object.keys(WEGE)) {
       it(`${modus}: ${weg}`, async () => {
         Object.assign(process.env, umgebung);
         const ist = {};
@@ -391,7 +411,9 @@ describe("N14 Module und Zugangscode: Matrix", () => {
             if (n.status === 200 && !n.unveraendert) {
               const k = await lauf(weg, kuerzel, art, true);
               expect(k.versuche, `${wo}: Konflikt eingeschleust`).toBeGreaterThan(0);
-              expect([k.status, k.unveraendert], `${wo}: ${JSON.stringify(k.d).slice(0, 300)}`).toEqual([409, true]);
+              const soll503 = modus === "Teilweg inkrementell" && weg === "teilweg-zelle";   // benannte Ausnahme, s. Kopf
+              expect([k.status, k.code, k.unveraendert], `${wo}: ${JSON.stringify(k.d).slice(0, 300)}`)
+                .toEqual(soll503 ? [503, "TEILWEG_ABLAGE", true] : [409, k.code, true]);
             }
           }
         }
@@ -419,7 +441,7 @@ describe("N14 Module: echter Konflikt je Datenfeld", () => {
       const ist = {};
       for (const art of ["sitzung", "code"]) for (const kuerzel of ["LT", "PL", "SV", "MA", "BR", "KD", "BT"]) for (const feld of felder) {
         const wo = `${modus} ${feld} ${kuerzel} ${art}`;
-        uhr = JETZT; vi.setSystemTime(new Date(uhr));
+        await frisch();
         const r = { raum: `n14f-${raumNr += 1}` };
         await schreibe(r.raum, betrieb());
         const z = await zugang(r.raum, kuerzel, art);
@@ -462,7 +484,7 @@ describe("N14 Module: echter Voll-PUT-Konflikt am Postenplan", () => {
       Object.assign(process.env, umgebung);
       const K1 = "a1|2026-11-20";
       for (const art of ["sitzung", "code"]) for (const kuerzel of ["LT", "PL", "KD"]) {
-        uhr = JETZT; vi.setSystemTime(new Date(uhr));
+        await frisch();
         const r = { raum: `n14p-${raumNr += 1}` }, m = betrieb();
         m.einstellungen.branchenmodule.posten = { ...AN, mitbestimmung: MITBEST };
         await schreibe(r.raum, m);
@@ -482,7 +504,7 @@ describe("N14 Module: echter Voll-PUT-Konflikt am Postenplan", () => {
 
 /* ------------------------------------------------------------ Fachliche 409 und der Betreiberweg zum Klärungsfall */
 describe("N14 Module: fachliche 409-Konflikte schreiben nichts", () => {
-  const raumNeu = async (aendern = (m) => m) => { uhr = JETZT; vi.setSystemTime(new Date(uhr));
+  const raumNeu = async (aendern = (m) => m) => { await frisch();
     const r = { raum: `n14d-${raumNr += 1}` }; await schreibe(r.raum, aendern(betrieb())); return r; };
   const ohneL2 = (m) => ({ ...m, personen: m.personen.filter((p) => p.id !== "l2") });
   const abgewiesen = async (r, f, code) => {
