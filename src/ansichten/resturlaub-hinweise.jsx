@@ -14,7 +14,7 @@ export function ResturlaubBand({ anzahl, onVerschicken }) {
     <Card style={{ padding: 16, marginBottom: 20, background: C.accentLight, display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }}>
       <div style={{ flex: 1, minWidth: 240, fontSize: 13.5, lineHeight: 1.5 }}>
         <strong>{anzahl} {anzahl === 1 ? "Hinweis" : "Hinweise"} zum Resturlaub fällig.</strong>{" "}
-        Beschäftigte mit offenem Urlaub müssen rechtzeitig auf den Verfall hingewiesen werden.
+        Beschäftigte mit offenem Urlaub müssen rechtzeitig auf einen möglichen Verfall hingewiesen werden. CENTRIC lässt keinen Urlaub automatisch verfallen.
       </div>
       <Btn kind="primary" size="sm" onClick={onVerschicken}>Jetzt verschicken</Btn>
     </Card>);
@@ -53,7 +53,7 @@ export function ResturlaubSchalter({ sitz, akt }) {
     <Card style={{ marginBottom: 20 }}>
       <CardHead right={<Pill tone={modus === "aus" ? "warn" : "ok"}>{NAME[modus]}</Pill>}>Resturlaub-Hinweise</CardHead>
       <div style={{ padding: 22, fontSize: 13.5, color: C.dim, lineHeight: 1.55, maxWidth: 760 }}>
-        Ab Oktober weist CENTRIC Beschäftigte mit offenem Urlaub auf den Verfall zum Jahresende hin.
+        Ab Oktober weist CENTRIC Beschäftigte mit offenem Urlaub auf einen möglichen Verfall zum Jahresende hin. CENTRIC lässt keinen Urlaub automatisch verfallen.
         <div style={{ marginTop: 10, color: modus === "aus" ? C.warn : C.dim }}>{TEXT[modus]}</div>
         {e.resturlaubHinweiseAm && (
           <div style={{ marginTop: 10, ...NUM }}>Zuletzt geändert am {fDatum(String(e.resturlaubHinweiseAm).slice(0, 10))}
