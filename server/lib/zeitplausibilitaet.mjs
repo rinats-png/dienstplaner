@@ -107,6 +107,16 @@ export function plausHinweise(rumpf, eingangMs) {
 }
 
 /**
+ * Gerätezeit eines Stempels MIT Netz (E3: die Serveruhr ist maßgeblich, die Gerätezeit nur zusätzlich für die Plausibilität).
+ * Nur gültige Zeitpunkte, nie die Rohangabe; wird allein mit der Plausibilitätsprüfung gelesen und gespeichert.
+ * @param {any} rumpf @returns {{geraetAm: string|null, gesendetAm: string|null}}
+ */
+export function geraeteZeiten(rumpf) {
+  const gueltig = (x) => (typeof x === "string" && ISO.test(x) && Number.isFinite(Date.parse(x)) ? x : null);
+  return { geraetAm: gueltig(rumpf && rumpf.erfasstAm), gesendetAm: gueltig(rumpf && rumpf.gesendetAm) };
+}
+
+/**
  * Zeitpunkt des vorherigen Stempelereignisses derselben Person (für REIHENFOLGE): bei einem Ende der Beginn desselben Stempels,
  * bei einem Beginn das späteste Ereignis der Stempel dieser Person (beide Paare eines geteilten Dienstes) an den drei Tagen
  * davor und am Tag selbst. Nur lesend.
@@ -131,7 +141,8 @@ export function vorherigerStempelAm(einstempeln, personId, datum, art, alt) {
 }
 
 /**
- * Bewertet ein Stempelereignis aus dem Ergebnis von stempelEreignis (zeiterfassung.mjs). Online ist die Ereigniszeit der Eingang.
+ * Bewertet ein Stempelereignis aus dem Ergebnis von stempelEreignis (zeiterfassung.mjs). Online ist die Ereigniszeit der Eingang;
+ * die Gerätezeit dient dort nur dem Grund VERSATZ (keine Marke, keine Änderung der Zeit).
  * Offline wird die vom Server berichtigte Ereigniszeit aus Geräteangabe und Versatz gebildet (vor dem Kappen auf den Eingang,
  * damit ZUKUNFT messbar bleibt).
  * @param {{eingang: Date, ereignis: {info: any, quelle?: string}, rumpf?: any, offlineSofortAus?: boolean, vorherigerStempelAm?: string|null}} p
@@ -149,8 +160,9 @@ export function plausibilitaetFuerStempel({ eingang, ereignis, rumpf, offlineSof
       ereignisAm = new Date(Math.abs(v) > UHR_TOLERANZ_MS ? g + v : g).toISOString();
     }
   }
+  const g = offline ? info : geraeteZeiten(rumpf);
   return plausibilitaet({
-    eingegangenAm: eingang.toISOString(), geraetAm: offline ? info.geraetAm : null, gesendetAm: offline ? info.gesendetAm : null,
+    eingegangenAm: eingang.toISOString(), geraetAm: g.geraetAm, gesendetAm: g.gesendetAm,
     ereignisAm, offline, offlineSofortAus, letzterKontaktAm: h.letzterKontaktAm, monotonMs: h.monotonMs, vorherigerStempelAm: vorher,
   });
 }

@@ -668,3 +668,8 @@ ebenfalls (beides im Handler belegt).
 - **Tests:** `pruefungen/zeit-d-plausibilitaet-stempelweg.test.js` (17 Fälle, Mutationen rot: Schalter ignoriert, Marke ohne Grund), `pruefungen/zeit-auskunft-erlaeuterung.test.js`,
   `pruefungen/zeitplausibilitaet.test.js` unverändert; in `pruefung:zeiterfassung`.
 
+### 11.3 Nachtrag 2026-12-13: Gerätezeit bei Stempeln mit Netz (E3) und Informationstexte (E5)
+
+Nur mit `CENTRIC_ZEIT_PLAUSIBILITAET` und Zeitmodell 2: `zeitStart`/`zeitEnde` tragen auch online `geraetAm`/`gesendetAm` (nur gültige Werte); maßgeblich bleibt
+die Serveruhr, eine abweichende Geräteuhr ergibt den Grund `VERSATZ` ohne Marke. Ohne Schalter bitgleich. Informationstexte: Vertrag Abschnitt 14.
+

@@ -586,3 +586,16 @@ Umfang: nur Tests, keine Änderung an Zeitlogik in `server/` oder `src/`, an `.g
 - **ZEIT-E Rest:** Auskunftserläuterung gebaut (`auskunft.mjs`); ICS-Zone (Z55) ohne Wirkung bei E1 und nicht gebaut.
 - **Matrix:** T-OFF-KONTAKT und T-OFF-SPRUNG serverseitig belegt (`zeit-d-plausibilitaet-stempelweg.test.js`, Handler, Zeitmodell 2 mit Schalter); T-PRIV-1 belegt (derselbe Test, `plaus` nur für Person und Leitung); T-LEG-3, T-ABS-1 und T-INV-7 sind in `zeitmodell-schreiber.test.js` benannt. T-RB-1 (a) braucht das als `vorherig` gelistete Bild (`CENTRIC_RUECKSPRUNG_BILD`) und bleibt Betreiberschritt; T-ZW/T-HIST/T-EXP-2/T-IDEM-2 bleiben offen (Zonenwechsel nicht in Release 1, E1). ZEIT-G (Opus-Review) steht aus.
 
+## 14. Informationstexte zur Plausibilitätsprüfung (E5, 13.12.2026)
+
+Ersetzt keine rechtliche Freigabe und keine Beteiligung der Vertretung; der Schalter bleibt aus.
+
+- **Beschäftigte:** `PLAUS_INFO_TEXT` in `src/lib/zeit-hinweise.js`, sichtbar beim Stempeln („Uhrprüfung beim Stempeln“), sobald der Server die Prüfung meldet.
+- **Vertretung (Baustein, fachlich zu prüfen):**
+  1. Gegenstand: technische Plausibilitätsprüfung der Gerätezeit beim Stempeln. Zweck ausschließlich Richtigkeit der erfassten Zeit.
+  2. Daten am Stempel: Uhrzeit des Geräts; bei Auffälligkeit zusätzlich Grund (fester Code) und gemessene Abweichung. Der letzte Serverkontakt und die Dauer seitdem werden geprüft, nicht gespeichert. Keine Gerätekennung, keine Gerätezeitzone, kein Freitext; kein Standort durch diese Prüfung.
+  3. Sicht: die Person selbst (auch in der Auskunft), Leitung und Planung. Schichtverantwortung und Betriebsrat sehen nur ihre eigenen Stempel.
+  4. Ausgeschlossen: Verhaltens- oder Leistungskontrolle und jede Auswertung der Häufigkeit je Person.
+  5. Folgen: Kein Stempel wird wegen der Zeit abgelehnt. In bestimmten Fällen ist die Zeit bis zur Bestätigung durch die Leitung unbestätigt; die Prüfung ist kein Vorwurf.
+  6. Aufbewahrung wie der Stempel. Abschalten über den Betriebsschalter; bereits gespeicherte Angaben bleiben unverändert am Stempel.
+
