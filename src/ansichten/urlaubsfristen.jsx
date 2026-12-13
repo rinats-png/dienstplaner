@@ -360,12 +360,13 @@ function anrechnungsVerlauf(roh) {
     return `${datumVon(x.am)}: ${TILGUNG_TEXT[t]}${stand.tilgungGrundlage ? ` (Grundlage: ${stand.tilgungGrundlage})` : ""}`;
   }).reverse();
 }
-function Einstellung({ m, akt }) {
+/* Die Rückmeldung liegt beim Aufrufer: Beim ersten Einschalten wird dieses Formular neu aufgebaut (es rückt in „Einstellung“). */
+function Einstellung({ m, sende }) {
   const e = einstellungVon(m);
   const roh = (m.einstellungen || {})[EINSTELLUNG_FELD];
   const [f, setF] = useState({ ab: String(e ? e.ab : heute().slice(0, 4)), vorlauf: String(e ? e.hinweisVorlaufTage : HINWEIS_VORLAUF_STANDARD), tilgung: e ? e.tilgung : TILGUNG_STANDARD, grundlage: (roh && roh.tilgungGrundlage) || "",
     halb: !!(e && e.halbeTage), halbGrundlage: (e && e.halbeTage && e.halbeTage.grundlage) || "" });
-  const { senden, anzeige, laeuft, fehlerSetzen } = useSenden(akt);
+  const { senden, laeuft, fehlerSetzen } = sende;
   const speichern = () => {
     const neu = { ab: zahlVon(f.ab), hinweisVorlaufTage: zahlVon(f.vorlauf), tilgung: f.tilgung, ...(f.tilgung !== TILGUNG_STANDARD ? { tilgungGrundlage: f.grundlage.trim() } : {}), ...(roh && roh.regeln ? { regeln: roh.regeln } : {}),
       ...(f.halb ? { halbeTage: { grundlage: f.halbGrundlage.trim() } } : {}) };
@@ -389,7 +390,6 @@ function Einstellung({ m, akt }) {
       {roh && roh.verlauf && <ul aria-label="Verlauf der Anrechnung" style={{ ...text(), margin: 0, paddingLeft: 18 }}>
         {anrechnungsVerlauf(roh).map((z) => <li key={z}>{z}</li>)}</ul>}
       <div><Btn size="sm" disabled={laeuft} onClick={speichern}>{e ? "Einstellung speichern" : "Fristenkonto einschalten"}</Btn></div>
-      {anzeige}
     </div>);
 }
 
@@ -418,6 +418,7 @@ function Uebersichtszeilen({ m, personen, oeffnePerson }) {
 export function UrlaubsfristenUebersicht({ sitz, m, personen, akt, oeffnePerson }) {
   const [auf, setAuf] = useState(false);
   const { senden, anzeige, laeuft } = useSenden(akt);
+  const einstellen = useSenden(akt);
   if (!darf(sitz, "staff.edit") || !fuerAlle(sitz.person.rolle)) return null;
   const leitung = darf(sitz, "org.edit");
   const e = einstellungVon(m);
@@ -439,7 +440,8 @@ export function UrlaubsfristenUebersicht({ sitz, m, personen, akt, oeffnePerson 
           {anzeige}
         </>)}
         {leitung && (e ? <details><summary style={{ cursor: "pointer", fontSize: 13 }}>Einstellung</summary>
-          <div style={{ marginTop: 10 }}><Einstellung m={m} akt={akt} /></div></details> : <Einstellung m={m} akt={akt} />)}
+          <div style={{ marginTop: 10 }}><Einstellung m={m} sende={einstellen} /></div></details> : <Einstellung m={m} sende={einstellen} />)}
+        {einstellen.anzeige}
       </div>
     </Card>);
 }
