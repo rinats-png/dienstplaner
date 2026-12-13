@@ -16,7 +16,15 @@ const DATUM = "2026-12-12";
 const speicher = () => { const m = new Map(); return { get length() { return m.size; }, key: (i) => [...m.keys()][i] ?? null,
   getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), clear: () => m.clear() }; };
 const antwort = (status, d) => new Response(JSON.stringify(d), { status, headers: { "content-type": "application/json" } });
-const ruhe = () => new Promise((ok) => setTimeout(ok, 20));
+/* Warten, bis nichts mehr nachkommt: 20 Runden der Ereignisschleife in Folge ohne neuen Netzaufruf. Eine feste
+   Wartezeit in ms reichte unter Last nicht. Alles Nachfolgende läuft im selben Prozess (Attrappen-Netz). */
+let aufrufe = 0;
+const ruhe = async () => {
+  for (let still = 0, vorher = aufrufe; still < 20; vorher = aufrufe) {
+    await new Promise((ok) => setTimeout(ok, 1));
+    still = aufrufe === vorher ? still + 1 : 0;
+  }
+};
 
 /** Ein Server mit genau dem, was beide Reiter sehen: die gespeicherten Stempel und das Netz. */
 function server() {
@@ -24,6 +32,7 @@ function server() {
   vi.stubGlobal("localStorage", speicher());
   vi.stubGlobal("sessionStorage", speicher());
   vi.stubGlobal("fetch", vi.fn(async (url, opt = {}) => {
+    aufrufe += 1;
     if (!lage.netz) throw new TypeError("Failed to fetch");
     if (url === "/api/anmelden") return antwort(200, { token: "t-nur-zum-pruefen", name: "B", rolle: "mitarbeiter" });
     if (url === "/api/bestand") {

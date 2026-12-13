@@ -38,6 +38,10 @@ import { createHash } from "node:crypto";
 import { istAbdruck, monatAbgeschlossen, datevZeilenAbdruck } from "../server/lib/monatsabschluss.mjs";
 import { datevCSV, datevSaetze } from "../src/lib/fachlogik.js";
 
+/* Zeitgrenze nur als Schutz gegen Hänger, keine Aussage der Prüfung: echte Prozesse bzw. große Abläufe brauchen unter
+   Last mehr als die Vorgabe von 5 s (die pruefung:*-Skripte setzen dafür eigene Werte, der Gesamtlauf nicht). */
+vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
+
 const WIRT = "127.0.0.1:3000";
 let wurzel, laden, daten, sitzungAnlegen, B;
 

@@ -35,6 +35,10 @@ import { serverStarten } from "./hilfen/port.mjs";
 import { baueAusAnlage } from "../src/lib/mandant-anlage.js";
 import { regimeAusBuchEntfernen } from "./hilfen/bestandsbetrieb-regime.mjs";
 
+/* Zeitgrenze nur als Schutz gegen Hänger, keine Aussage der Prüfung: echte Prozesse bzw. große Abläufe brauchen unter
+   Last mehr als die Vorgabe von 5 s (die pruefung:*-Skripte setzen dafür eigene Werte, der Gesamtlauf nicht). */
+vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
+
 /* Teil 2: die Ablage dieses Prüfprozesses kann das Schreiben der Regime-Marke verweigern (Schalter unten). Der Server
    aus Teil 1 läuft als eigener Prozess und ist davon nicht berührt. */
 const FEHLER = { regime: false };

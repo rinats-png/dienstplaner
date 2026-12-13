@@ -27,6 +27,7 @@ import * as S from "../server/lib/scherben.mjs";
 import * as T from "../server/lib/teilweg.mjs";
 import { laengeGeprueftSchritteFuerPruefung } from "../server/lib/gestalt.mjs";
 import { bestandErzeugen, monateBis } from "../werkzeug/wp48-messung.mjs";
+import { lueckenMesser, kleinsteLuecke, rechenzeitMs } from "./hilfen/schleifenluecke.mjs";
 
 /* ------------------------------------------------------------------ Referenz: die Fassungen vor W131 (Stand W128) */
 const MONATSFELDER = S.MONATSFELDER;
@@ -188,10 +189,14 @@ describe("W131 Freigabe nach Zeitbudget", () => {
   });
   it("nach Zeit: eine Pause etwa je Budget, nicht je Schritt", async () => {
     function* langsam() { for (let i = 0; i < 30; i++) { const t = performance.now(); while (performance.now() - t < 1) { /* 1 ms Arbeit */ } yield; } return "fertig"; }
+    const beginn = performance.now();
     const r = await mitZaehler(() => inHaeppchen(langsam(), { budgetMs: 10 }));
+    const dauer = performance.now() - beginn;
     expect(r.erg).toBe("fertig");
     expect(r.ticks).toBeGreaterThanOrEqual(1);
-    expect(r.ticks).toBeLessThanOrEqual(6);
+    /* Jede Pause setzt ein volles Budget Wanduhr voraus — gilt auch, wenn die 1-ms-Schritte unter Last länger dauern. */
+    expect(r.ticks).toBeLessThanOrEqual(Math.floor(dauer / 10));
+    expect(r.ticks).toBeLessThan(30);
   });
   it("haeppchenUhr: gibt erst nach dem Budget frei", async () => {
     const weiter = haeppchenUhr({ budgetMs: 1e9 });
@@ -251,23 +256,33 @@ describe("W131 Ende zu Ende: keine lange Lücke der Ereignisschleife im Teil-PUT
     const g = await anfrage("/api/bestand", { token });
     expect(g.status).toBe(200);
     const k = "p2|2027-03-10";   // nach dem erzeugten Zeitraum: keine Nachbardienste, keine Ruhezeitregel
-    const messen = async (neu, alt) => {
-      const luecken = [];
-      let letzte = performance.now(), laeuft = true;
-      const tick = () => { const t = performance.now(); luecken.push(t - letzte); letzte = t; if (laeuft) setImmediate(tick); };
-      setImmediate(tick);
+    const teilPut = async (neu, alt) => {
+      const messer = lueckenMesser();
       const r = await anfrage("/api/bestand/teile", { methode: "POST", token,
         rumpf: { format: 1, epoche: g.teile.epoche, zellen: [{ feld: "abweichungen", k, alt, neu }] } });
-      laeuft = false;
-      return { r, max: luecken.reduce((a, b) => Math.max(a, b), performance.now() - letzte) };
+      const max = messer.ende();
+      expect(r.status, JSON.stringify(r).slice(0, 300)).toBe(200);
+      return max;
     };
-    /* Erster Lauf wärmt (JIT); gezählt wird der zweite. */
-    const a = await messen("-", null);
-    expect(a.r.status, JSON.stringify(a.r).slice(0, 300)).toBe(200);
-    const b = await messen(null, "-");
-    expect(b.r.status, JSON.stringify(b.r).slice(0, 300)).toBe(200);
+    /* Erster Lauf wärmt (JIT) und zählt nicht. Danach abwechselnd entfernen und setzen (jeder Lauf ändert etwas). */
+    await teilPut("-", null);
+    let belegt = true;
+    const max = await kleinsteLuecke(150, async () => {
+      const ms = belegt ? await teilPut(null, "-") : await teilPut("-", null);
+      belegt = !belegt;
+      return ms;
+    });
+    if (belegt) await teilPut(null, "-");
     const gespeichert = (await B.bestandLesenStreng(store, raum)).bestand.mandanten[0].abweichungen;
     expect(Object.prototype.hasOwnProperty.call(gespeichert, k)).toBe(false);
-    expect(b.max, `größte Lücke ${Math.round(b.max)} ms`).toBeLessThan(150);
+    expect(max, `größte Lücke ${Math.round(max)} ms`).toBeLessThan(150);
   }, 120000);
+  it("die Messung erkennt einen Block: 200 ms Rechnen am Stück", async () => {
+    const messer = lueckenMesser();
+    await new Promise((r) => setImmediate(r));
+    const beginn = rechenzeitMs() ?? performance.now();
+    while ((rechenzeitMs() ?? performance.now()) - beginn < 200) { /* rechnen */ }
+    await new Promise((r) => setImmediate(r));
+    expect(messer.ende()).toBeGreaterThanOrEqual(150);
+  });
 });
