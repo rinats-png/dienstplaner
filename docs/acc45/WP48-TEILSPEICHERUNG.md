@@ -1418,9 +1418,8 @@ Stempel bleiben mindestens 24 Monate. Bei 24 Monaten Bestand liegt die Grenze re
 erreicht ein Betrieb mit 25 Beschäftigten 6 MB nach ~34 Monaten, mit 30 nach ~29. **Frühwarnung umgesetzt (WP-48, Teilweg bleibt AUS):** ab 4,5 MB je Raum (`FRUEHWARNUNG_BYTES`, `server/lib/bestandgroesse.mjs`) zählt
 `/gesund` die Räume über der Schwelle (Prüfung `bestandgroesse`, Stufe „warnung“; nur Zahl und Höchstwert in Prozent der Grenze, keine
 Raumnamen); `GET /api/bestand` trägt für Leitung, Planer und Betreiber des eigenen Raums `bestandGroesse: { prozent, warnung }` (nicht für
-Beschäftigte, Betriebsrat, Kunde); `src/speicher.js` reicht es als `zugang.bestandGroesse` durch. **Offen:** die Meldung in der Oberfläche
-(„… nähert sich der Speichergrenze (xx %) …“) — jede Hauptansicht und `src/App.jsx` sind per Prüfsumme gepinnt (v4-3b), die Anzeige braucht
-eine Entscheidung zur Änderung einer gepinnten Datei. `/gesund` füllt sich je Prozess beim Lesen eines Raums (nach Neustart bis zum
+Beschäftigte, Betriebsrat, Kunde); `src/speicher.js` reicht es als `zugang.bestandGroesse` durch. Nachtrag 13.12.: Die Oberfläche zeigt ab der Schwelle Leitung und Planung einen nicht sperrenden Hinweis
+(`BestandGroesseHinweis`, `src/ansichten/resturlaub-hinweise.jsx`; Pins `pruefungen/groesse-1213-nachtrag.mjs`). `/gesund` füllt sich je Prozess beim Lesen eines Raums (nach Neustart bis zum
 ersten Zugriff leer). Wiederhergestellte Bestände: Wiederherstellen setzt eine neue Epoche (Teilweg → 409
 `NEU_LADEN`, belegt in `wp48-speicherkern`); ein wiederhergestellter Bestand über 6 MB ist mit Teilweg AUS sofort nicht mehr per
 Voll-PUT speicherbar. Die Wiederherstellung wird deswegen **nie abgelehnt**; ihre Antwort trägt bei Warnung/Überschreitung
