@@ -1,0 +1,57 @@
+/* ==========================================================================
+   EINSATZNACHWEIS, ABLAGE — die Wege, die neben dem Bestand mitgehen müssen (Aufbewahrung, Anonymisierung, Löschbuch,
+   Auskunft, Betriebssicherung, Wiederherstellung). Die Regeln stehen rein in einsatz-nachweis.mjs; hier nur Lesen und
+   Schreiben des Schlüssels je Raum und Betrieb, immer unter der Raumsperre.
+   ========================================================================== */
+import { nachweisSchluessel, nachweiseRaeumen, nachweiseErgaenzen } from "./einsatz-nachweis.mjs";
+import { stichtage, aufbewahrungFehler } from "./aufbewahrung.mjs";
+import { anonymeKennungen } from "./plan-nachtrag-daten.mjs";
+import { unterRaumsperre } from "./raumsperre.mjs";
+
+/** @param {any} store @param {string} raum @param {string} mandantId @returns {Promise<any[]>} */
+export async function nachweiseLesen(store, raum, mandantId) {
+  const o = await store.get(nachweisSchluessel(raum, mandantId), { type: "json" });
+  return o && Array.isArray(o.eintraege) ? o.eintraege : [];
+}
+
+async function ablegen(store, raum, mandantId, eintraege) {
+  const schluessel = nachweisSchluessel(raum, mandantId);
+  if (eintraege.length) await store.setJSON(schluessel, { v: 1, mandantId, eintraege });
+  else await store.delete(schluessel);
+}
+
+/* Stichtag der Plandaten am Tag `heute`; null ohne Fristlauf und bei ungültigen Fristen (nie mit Ersatzwert löschen). */
+const planStichtag = (m, heute) => (heute && !aufbewahrungFehler(m.aufbewahrung) ? stichtage(m, heute).plan : null);
+
+/**
+ * Nach Anonymisierung oder Löschlauf nachziehen. `fristTag`: Tag des Löschlaufs, sonst null (nur Anonymisierung).
+ * `zaehlen`: Vorschau, nichts ändern.
+ * @param {any} store @param {string} raum @param {any} m Betrieb @param {{fristTag?: string|null, zaehlen?: boolean}} [o]
+ */
+export function nachweiseNachfuehren(store, raum, m, { fristTag = null, zaehlen = false } = {}) {
+  return unterRaumsperre(raum, async () => {
+    const liste = await nachweiseLesen(store, raum, m.id);
+    if (!liste.length) return { entfernt: 0, geleert: 0 };
+    const r = nachweiseRaeumen(liste, { stichtag: planStichtag(m, fristTag), anonym: anonymeKennungen(m.personen) });
+    if (!zaehlen && (r.entfernt || r.geleert)) await ablegen(store, raum, m.id, r.liste);
+    return { entfernt: r.entfernt, geleert: r.geleert };
+  });
+}
+
+/**
+ * Wiederherstellung aus einer Betriebssicherung. `jetzt`/`neu`: derselbe Betrieb vor und nach dem Zurückspielen —
+ * anonymisiert gilt, was in einem der beiden anonymisiert ist.
+ * @param {any} store @param {string} raum @param {{jetzt: any, neu: any, gesichert: any, fristTag: string|null}} o
+ */
+export function nachweiseWiederherstellen(store, raum, { jetzt, neu, gesichert, fristTag }) {
+  return unterRaumsperre(raum, async () => {
+    if (!Array.isArray(gesichert) || !gesichert.length) return 0;
+    const r = nachweiseErgaenzen(await nachweiseLesen(store, raum, neu.id), gesichert, {
+      stichtag: planStichtag(neu, fristTag),
+      anonym: new Set([...anonymeKennungen(jetzt && jetzt.personen), ...anonymeKennungen(neu.personen)]),
+      personen: new Set((neu.personen || []).map((p) => String(p && p.id))),
+    });
+    if (r.ergaenzt) await ablegen(store, raum, neu.id, r.liste);
+    return r.ergaenzt;
+  });
+}

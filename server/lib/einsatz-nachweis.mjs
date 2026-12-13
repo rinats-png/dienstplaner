@@ -40,6 +40,58 @@ const zeitpunkt = (x) => {
 };
 const text = (x) => (typeof x === "string" ? x.trim() : "");
 
+/**
+ * Aufbewahrung und Anonymisierung (bestehende Regeln, keine eigene Frist): Nachweise, deren Ende vor dem Stichtag der
+ * Plandaten liegt, gehen; bei anonymisierten Personen gehen die Freitexte (wie im Nachtragsprotokoll).
+ * @param {any[]} liste @param {{stichtag?: string|null, anonym?: Set<string>}} [o]
+ */
+export function nachweiseRaeumen(liste, { stichtag = null, anonym = new Set() } = {}) {
+  let entfernt = 0, geleert = 0;
+  const aus = [];
+  for (const e of liste) {
+    if (stichtag && betriebstag(new Date(e.endeAm)) < stichtag) { entfernt++; continue; }
+    if (anonym.has(String(e.personId)) && (e.begruendung || e.entscheidungsgrund)) {
+      geleert++;
+      const rest = { ...e, begruendung: "", grundGeloescht: true };
+      delete rest.entscheidungsgrund;
+      aus.push(rest);
+      continue;
+    }
+    aus.push(e);
+  }
+  return { liste: aus, entfernt, geleert };
+}
+
+/**
+ * Aus einer Betriebssicherung nur ERGÄNZEN, was fehlt: Vorhandene Einträge (samt Entscheidung) werden nie ersetzt oder
+ * entfernt. Gelöschtes kommt nicht zurück: vor dem Stichtag, anonymisiert (ohne Freitext) oder Person nicht im Betrieb.
+ * @param {any[]} liste heutiger Stand @param {any} gesichert Liste aus der Sicherung
+ * @param {{stichtag?: string|null, anonym?: Set<string>, personen: Set<string>}} o
+ */
+export function nachweiseErgaenzen(liste, gesichert, { stichtag = null, anonym = new Set(), personen }) {
+  const da = new Set(liste.map((e) => e.id));
+  const fehlend = (Array.isArray(gesichert) ? gesichert : []).filter((e) => e && typeof e.id === "string" && !da.has(e.id)
+    && personen.has(String(e.personId)) && Number.isFinite(Date.parse(e.endeAm))
+    /* Inzwischen für dieselbe Zeit neu erfasst: der heutige Eintrag gilt. */
+    && !liste.some((x) => x.personId === e.personId && x.status !== "abgelehnt" && e.status !== "abgelehnt"
+      && x.startAm < e.endeAm && e.startAm < x.endeAm));
+  const neu = nachweiseRaeumen(fehlend, { stichtag, anonym }).liste.slice(0, Math.max(0, NACHWEISE_MAX - liste.length));
+  return { liste: neu.length ? [...liste, ...neu] : liste, ergaenzt: neu.length };
+}
+
+/** Die Nachweise einer Person für die Auskunft: Kennungen anderer Personen nur als Rolle.
+ * @param {any[]} liste @param {string|number} pid @param {Map<string, string>} rollen Kennung → Rolle */
+export function nachweiseFuerAuskunft(liste, pid, rollen) {
+  const ich = String(pid);
+  const wer = (id) => (String(id) === ich ? "selbst" : rollen.get(String(id)) || "andere Person");
+  return liste.filter((e) => e.personId === ich).map((e) => {
+    const r = { ...e, erfasstVon: wer(e.erfasstVon), ...(e.entschiedenVon !== undefined ? { entschiedenVon: wer(e.entschiedenVon) } : {}) };
+    delete r.id;
+    delete r.personId;
+    return r;
+  }).sort((a, b) => String(a.startAm).localeCompare(String(b.startAm)));
+}
+
 /** Aktive Leitungen des Betriebs am Tag `heute`. */
 export const leitungen = (m, heute) => (Array.isArray(m && m.personen) ? m.personen : [])
   .filter((p) => p && p.rolle === "leitung" && aktivePerson(m, p.id, heute)).map((p) => String(p.id));

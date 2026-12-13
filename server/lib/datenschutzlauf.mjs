@@ -55,6 +55,7 @@
    datenschutzlauf:letzter.
    ========================================================================== */
 
+import { nachweiseNachfuehren } from "./einsatz-nachweis-ablage.mjs";
 import { vorschau, berichtstext, aufbewahrungFehler, stichtage } from "./aufbewahrung.mjs";
 /* F23 (a), W183: raeumen mit kontrolliertem Standort-Schritt (ohne Schalter dasselbe wie aufbewahrung.mjs). */
 import { raeumen } from "./standortloeschung.mjs";
@@ -204,6 +205,7 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln }) {
         if (g && g.bestand && Array.isArray(g.bestand.mandanten)) {
           const berichte = [];
           const mandanten = [];
+          const nachweisZiele = [];
           for (const m of g.bestand.mandanten) {
             if (!m || typeof m !== "object" || !Array.isArray(m.personen)) { mandanten.push(m); continue; }
             /* Ungültige Fristen: überspringen und melden — nie mit einem
@@ -215,6 +217,8 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln }) {
               mandanten.push(m);
               continue;
             }
+            /* N08C: Nachweise verlängerter Einsätze liegen neben dem Bestand — auch dran, wenn dort nichts fällig ist. */
+            nachweisZiele.push(m);
             const plan = vorschau(m, heute, { gesperrt });
             /* S-8: was nur an vorläufigen Regeln hängt — gezählt, nicht gelöscht. */
             if (gesperrt.size) {
@@ -288,6 +292,17 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln }) {
                   await standEntfernen(store, raum, p.id, m.id);   // WP-I24: Stand „zuletzt gesehen“ der Änderungsübersicht
                 }
             }
+          }
+          /* Nach dem Schreiben: mit dem Stand dieses Laufs (neu Anonymisierte). Frist wie die Plandaten. */
+          for (const m of nachweisZiele) {
+            const stand = mandanten.find((x) => x && x.id === m.id) || m;
+            const fristTag = darf("plandaten") ? heute : null;
+            const r = await nachweiseNachfuehren(store, raum, stand, { fristTag, zaehlen: !loeschen });
+            if (!r.entfernt && !r.geleert) continue;
+            const feld = loeschen ? "nachweiseGeraeumt" : "nachweiseFaellig";
+            vermerk[feld] = (vermerk[feld] || 0) + r.entfernt + r.geleert;
+            await protokoll("loeschlauf", "system", loeschen ? "erfolg" : "vorschau",
+              `${raum}/${m.id}: Einsatznachweise, ${r.entfernt} entfernt, ${r.geleert} Begründungen gelöscht${loeschen ? "" : " (fällig)"}`);
           }
         }
         /* 1b. Abbilder veröffentlichter Planversionen (WP-23 Option C, P18-6): mit der Plandatenfrist ihres Betriebs (ganzer Monat
