@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import { nachweisLage, nachweisStand } from "../lib/fachlogik.js";
 import { imDienst, NACHWEIS_VORLAUF } from "../../server/lib/fachpruefung.mjs";
-import { heute, fKurz } from "../lib/datum.js";
+import { heute, fDatum } from "../lib/datum.js";
 import { H1, Seg, Card, Leer, Pill, Btn, Avatar } from "../ui/bausteine.jsx";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { Kennzahlen } from "../gestalt/ansichten.jsx";
@@ -71,11 +71,11 @@ export function Nachweise({ sitz, akt }) {
                   <td data-label="Stand">
                     <span style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                       <Pill size="sm" tone={tone}>
-                        {x.stand === "abgelaufen" ? `abgelaufen ${fKurz(x.ablauf)}`
+                        {x.stand === "abgelaufen" ? `abgelaufen ${fDatum(x.ablauf)}`
                           : x.stand === "laeuft_ab" ? `noch ${x.tage} Tage`
                           : x.stand === "fehlt" ? (x.nurStatus ? "nicht bestätigt" : "nicht hinterlegt")
                           : x.nurStatus ? "liegt vor"
-                          : x.unbefristet ? "unbefristet" : `bis ${fKurz(x.ablauf)}`}</Pill>
+                          : x.unbefristet ? "unbefristet" : `bis ${fDatum(x.ablauf)}`}</Pill>
                       {x.datei && <Pill size="sm">Datei hinterlegt</Pill>}
                       {x.nurStatus && <Pill size="sm">nur Status</Pill>}
                     </span></td>
@@ -88,6 +88,8 @@ export function Nachweise({ sitz, akt }) {
             })}</tbody>
           </table>
           </Scrollbereich>)}
+        {gezeigt.length > 60 && <div style={{ padding: "0 22px 16px", fontSize: 12.5, color: C.dim }}>
+          60 von {gezeigt.length} Nachweisen angezeigt — die dringendsten zuerst.</div>}
       </Card>
     </div>);
 }
