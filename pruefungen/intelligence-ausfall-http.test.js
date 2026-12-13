@@ -391,3 +391,43 @@ describe("A7 Zweiter Faktor und Fehlerpfad", () => {
     expect((await ausfall(T.lt)).http).toBe(200);
   });
 });
+
+describe("WP-I16: Betreiber-Notschalter CENTRIC_KI_NOTSCHALTER sperrt nur (alle oder einzelne Betriebe)", () => {
+  afterEach(() => { delete process.env.CENTRIC_KI_NOTSCHALTER; });
+
+  it("frei bei unbelegt, leer, false; ein Listeneintrag trifft genau diesen Betrieb; jede andere Angabe sperrt alle", async () => {
+    const { kiNotschalterGreift } = await import("../server/lib/schalter.mjs");
+    const greift = (wert) => { process.env.CENTRIC_KI_NOTSCHALTER = wert; return [kiNotschalterGreift("aus", "m-a"), kiNotschalterGreift("aus2", "m-b")]; };
+    delete process.env.CENTRIC_KI_NOTSCHALTER;
+    expect(kiNotschalterGreift("aus", "m-a")).toBe(false);
+    for (const w of ["", "  ", "false"]) expect(greift(w), w).toEqual([false, false]);
+    expect(greift("aus/m-a")).toEqual([true, false]);
+    expect(greift("aus/m-a, aus2/m-b")).toEqual([true, true]);
+    expect(greift("aus/m-b")).toEqual([false, false]);
+    for (const w of ["true", "TRUE", "alle", "1", "False", ",", "aus/m-b true", "aus/m-b=1", "aus/"]) expect(greift(w), w).toEqual([true, true]);
+  });
+
+  it("gesperrter Betrieb: Status nicht verfügbar, Aufruf 404; der andere Betrieb bleibt; wirkt je Anfrage", async () => {
+    process.env.CENTRIC_KI_NOTSCHALTER = "aus/m-a";
+    expect(await status(T.lt)).toMatchObject({ http: 200, verfuegbar: false });
+    expect((await ausfall(T.lt)).http).toBe(404);
+    expect(await status(T.lt_b)).toMatchObject({ http: 200, verfuegbar: true });
+    process.env.CENTRIC_KI_NOTSCHALTER = "true";
+    expect(await status(T.lt_b)).toMatchObject({ http: 200, verfuegbar: false });
+    delete process.env.CENTRIC_KI_NOTSCHALTER;
+    expect(await status(T.lt)).toMatchObject({ http: 200, verfuegbar: true });
+  });
+
+  it("jeder Weg mit Betriebsfreigabe einer Funktion prüft den Notschalter", async () => {
+    const dir = new URL("../server/funktionen/", import.meta.url);
+    let wege = 0;
+    for (const f of await readdir(dir)) {
+      const q = await readFile(new URL(f, dir), "utf8");
+      for (const z of q.split("\n").filter((x) => x.includes("kiBetriebsEntscheidung(mandant"))) {
+        wege++;
+        expect(z, f).toContain("!kiNotschalterGreift(s.bestand, mandant.id)");
+      }
+    }
+    expect(wege).toBe(4);
+  });
+});

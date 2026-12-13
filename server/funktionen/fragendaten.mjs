@@ -6,6 +6,7 @@ import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rech
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
+import { kiNotschalterGreift } from "../lib/schalter.mjs";
 import { laufenderTag } from "../lib/planfreigabe.mjs";
 import { offenePersonenAm } from "../lib/klaerung.mjs";
 import { frageAnDaten, FRAGEN_KATALOG, FRAGEN_GRENZEN } from "../lib/intelligence/funktionen/fragen-an-daten.mjs";
@@ -82,7 +83,7 @@ export async function fragendatenBehandeln(req, an = FRAGENDATEN_AN) {
 
     /* Zweite Ebene: der Betrieb. Nicht freigegeben, pausiert oder unlesbar: für die Oberfläche „nicht vorhanden“. */
     const mandant = eigenerMandant(bestand, s);
-    const betriebOk = !!mandant && kiBetriebsEntscheidung(mandant.einstellungen, "F6") === "OK";
+    const betriebOk = !!mandant && kiBetriebsEntscheidung(mandant.einstellungen, "F6") === "OK" && !kiNotschalterGreift(s.bestand, mandant.id);
     if (istStatus) return antwort(betriebOk ? { verfuegbar: true, katalog: FRAGEN_KATALOG.map((a) => ({ id: a.id, titel: a.titel, beispiel: a.beispiel })), frageMax: FRAGEN_GRENZEN.frage } : { verfuegbar: false });
     if (!betriebOk) return antwort({ fehler: "Gibt es nicht." }, 404);
 
