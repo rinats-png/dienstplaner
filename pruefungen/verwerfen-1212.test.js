@@ -29,7 +29,7 @@ describe("Eingaben verwerfen", () => {
     expect(m.fragt()).toBe(true);
     const akte = SRC("ansichten/personalakte.jsx");
     expect(akte).toContain("width={800} sofort\n");
-    expect(akte.match(/data-entwurf=""/g)).toHaveLength(3);   // Eintritt, Abwesenheit, Versetzung
+    expect(akte.match(/data-entwurf=""/g)).toHaveLength(4);   // Eintritt, Abwesenheit, Versetzung, Wiedereintritt
   });
 
   it("die Rückfrage ist ein Dialog mit beiden Wegen; ein unberührtes Blatt zeigt sie nicht", () => {
