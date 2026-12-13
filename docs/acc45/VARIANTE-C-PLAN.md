@@ -211,9 +211,9 @@ Kernänderung und Konflikt: Antworten byte-gleich, Ablage und Protokoll inhaltli
 Abdrücke in anderer Schlüsselfolge); Mutante „Umfeld 0 Tage“ wird rot. Benannte Abweichungen unter C: eine unlesbare
 Scherbe außerhalb der Auswahl sperrt nicht mehr (sie wird nicht gelesen); ein Gestalt-Altfehler außerhalb der Auswahl
 sperrt nicht mehr (F22 1b, C4). Offen in C2: Durchsicht der Regeln in `zusammenfuehren` (Klasse G) und der Branchenmodule
-auf Fenster über ± 65 Tage hinaus (bisher nur durch das Orakel abgedeckt), weitere Mutanten aus §6 Nr. 4. Die
-Registrierung in `.env.example`/`RELEASE-SCHALTER.json` (C6) braucht `deploy/haertung-soll.json` (Prüfung `w88`); bis
-dahin bleibt `w68` („jeder CENTRIC_-Name im Code ist klassifiziert“) rot, wie schon seit dem C1-Commit.
+auf Fenster über ± 65 Tage hinaus (bisher nur durch das Orakel abgedeckt), weitere Mutanten aus §6 Nr. 4. Der
+Schalter ist registriert (13.12.: `.env.example`, `haertung-soll.json`, `RELEASE-SCHALTER.json`, Handbuch,
+Inventurkonsole; Vorgabe aus). Aus C6 offen: W177-NEU und das N-14-Orakel mit Schalter an.
 
 C1–C6 bleiben hinter dem Schalter (Vorgabe aus). Ausgeliefert wird C wie jede Änderung nur mit Freigabe des Images;
 eingeschaltet wird erst nach Lastabnahme und gesonderter Freigabe (Betreiber 06.12., Freigaben).

@@ -34,6 +34,10 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs"
     },
+    "CENTRIC_TEILPUT_INKREMENTELL": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (Variante C: Teil-PUT nur auf Kern und Auswahl, wirkt nur mit CENTRIC_TEILSPEICHERUNG; docs/acc45/VARIANTE-C-PLAN.md)"
+    },
     "CENTRIC_ABSCHLUSS_SEGMENTWEISE": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs"
