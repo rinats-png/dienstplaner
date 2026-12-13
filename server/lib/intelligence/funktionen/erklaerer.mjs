@@ -65,7 +65,6 @@ const BAUSTEINE = Object.freeze({
   nachweis: ["Geprüft wird, ob verlangte Nachweise am Einsatztag gültig sind.", "Den Nachweis erneuern oder eine andere Person einteilen."],
   sperre: ["Geprüft wird, ob eine hinterlegte Voraussetzung den Einsatz sperrt.", "Die Voraussetzung in der Personalakte prüfen oder eine andere Person einteilen."],
   entgelt: ["Für Abwesenheitstage ist der Entgeltstatus nicht geklärt.", "Den Status mit der Lohnbuchhaltung klären."],
-  arbeitszeitverteilung: ["Für Abwesenheitstage ist nicht hinterlegt, an welchen Tagen gearbeitet würde.", "Die Arbeitszeitverteilung in der Personalakte hinterlegen."],
   istdaten: ["Geprüft werden die erfassten Ist-Zeiten.", "Die Ist-Zeiten prüfen und bestätigen oder berichtigen."],
   regelsatz: ["Geprüft wird nicht der Plan, sondern eine hinterlegte Regel selbst.", "Die Regel in den Einstellungen vervollständigen."],
 });

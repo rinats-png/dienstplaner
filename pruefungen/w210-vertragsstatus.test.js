@@ -191,7 +191,14 @@ describe("W210 Vertragsmodell: Unversehrtheit und Trennung", () => {
     const n = q.indexOf("/* ------ Nr. 75:");
     expect(n).toBeGreaterThan(0);
     expect(n).toBeLessThan(a);
-    const annahme = q.slice(n, a);
+    const buchung = q.indexOf("/* ------ Nr. 67 / WP-I35:");
+    expect(buchung).toBeGreaterThan(n);
+    expect(buchung).toBeLessThan(a);
+    /* Nr. 67 (13.12.2026): die gesperrte Selbstbuchung liest den Vertragsstand ebenfalls genau einmal und schreibt ihn nie. */
+    const selbst = q.slice(buchung, a);
+    expect(selbst.match(/vertragLesen\(store, s\.bestand, betriebS\)/g)).toHaveLength(1);
+    expect(selbst).not.toMatch(/vertragSchreiben|vertragAnlegen|statusWechseln|vertraegeAuflisten/);
+    const annahme = q.slice(n, buchung);
     expect(annahme.match(/vertragLesen\(store, s\.bestand, betriebU\)/g)).toHaveLength(1);
     expect(annahme).not.toMatch(/vertragsstatus|vertragSchreiben|vertragAnlegen|statusWechseln|vertraegeAuflisten|bestandSchreiben\(/);
     const rest = (q.slice(0, n) + q.slice(b)).split("\n").filter((z) => !(/^import /.test(z) && /vertragsstatus/.test(z))).join("\n");

@@ -2129,7 +2129,7 @@ export async function erklaererLaden(anfrage) {
 /* Erklär- und Änderungsblatt (WP-I36): nur Lesen; ohne Freigabe des Servers (oder bei jedem Fehler) gibt es nichts anzuzeigen. */
 export async function governanceLaden() {
   try {
-    const r = await ruf("intelligence/governance");
+    const r = await ruf("governance");
     return r.status === 200 && r.daten && r.daten.erklaerblatt ? r.daten : null;
   } catch { return null; }
 }

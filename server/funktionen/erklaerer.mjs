@@ -74,8 +74,7 @@ export async function erklaererBehandeln(req, an = ERKLAERER_AN) {
 
     /* Zweite Ebene: der Betrieb. Nicht freigegeben, pausiert oder unlesbar: für die Oberfläche „nicht vorhanden“. */
     const mandant = eigenerMandant(bestand, s);
-    const funktionen = mandant && !kiNotschalterGreift(s.bestand, mandant.id)
-      ? ["F1", "F2"].filter((f) => kiBetriebsEntscheidung(mandant.einstellungen, f) === "OK") : [];
+    const funktionen = ["F1", "F2"].filter((f) => mandant && !kiNotschalterGreift(s.bestand, mandant.id) && kiBetriebsEntscheidung(mandant.einstellungen, f) === "OK");
     if (istStatus) return antwort({ verfuegbar: funktionen.length > 0, funktionen });
     if (!funktionen.length) return antwort({ fehler: "Gibt es nicht." }, 404);
 

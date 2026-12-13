@@ -12,7 +12,7 @@ import { RANGFOLGE } from "../lib/engine/planer.mjs";
 /* ==========================================================================
    INTELLIGENCE — ERKLÄR- UND ÄNDERUNGSBLATT (WP-I36)
 
-     GET /api/intelligence/governance   { stand, erklaerblatt, aenderungsblatt }
+     GET /api/governance   { stand, erklaerblatt, aenderungsblatt }
 
    Vorgabe AUS: die Konstante GOVERNANCE_AN (aus = 404 vor jeder Prüfung, `config.aktiv`); die Einsicht für den Betriebsrat
    wird erst nach rechtlicher Prüfung aktiviert. Nur Leitung, Planung und Betriebsrat nach der WIRKSAMEN Rolle (wie die
@@ -31,7 +31,7 @@ export default (req) => governanceBehandeln(req);
 
 /** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe GOVERNANCE_AN) */
 export async function governanceBehandeln(req, an = GOVERNANCE_AN) {
-  if (new URL(req.url).pathname !== "/api/intelligence/governance") return antwort({ fehler: "Unbekannter Pfad." }, 404);
+  if (new URL(req.url).pathname !== "/api/governance") return antwort({ fehler: "Unbekannter Pfad." }, 404);
   if (req.method !== "GET") return antwort({ fehler: "Methode nicht erlaubt." }, 405);
   if (an !== true) return antwort({ fehler: "Gibt es nicht." }, 404);
 
@@ -63,7 +63,7 @@ export async function governanceBehandeln(req, an = GOVERNANCE_AN) {
 }
 
 export const config = {
-  path: ["/api/intelligence/governance"],
+  path: ["/api/governance"],
   aktiv: () => GOVERNANCE_AN === true,
   lesegrenze: true,
 };

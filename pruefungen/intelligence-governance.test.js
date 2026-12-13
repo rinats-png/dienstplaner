@@ -102,7 +102,7 @@ describe("G1/G2 über den Handler", () => {
 
   const holen = async (token, an, methode = "GET") => {
     nr += 1;
-    const req = new Request("http://127.0.0.1:3000/api/intelligence/governance", { method: methode,
+    const req = new Request("http://127.0.0.1:3000/api/governance", { method: methode,
       headers: { host: "127.0.0.1:3000", "x-forwarded-for": `10.8.0.${nr}`, ...(token ? { authorization: `Bearer ${token}` } : {}) } });
     const a = await (an === undefined ? modul.default(req) : modul.governanceBehandeln(req, an));
     const text = await a.text();
