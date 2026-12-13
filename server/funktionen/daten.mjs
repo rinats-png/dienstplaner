@@ -141,6 +141,7 @@ import { bestaetigtAm, bestaetigungEntfernen } from "../lib/mailbestaetigung.mjs
 import { standEntfernen } from "../lib/aenderungsstand.mjs";
 import { zustellen, pushSchluessel, geraetAbmelden, geraetAusRumpf, personBereinigen, zustellStatusEigene } from "../lib/versand.mjs";
 import { standFuerAuskunft } from "../lib/aenderungsstand.mjs";
+import { planhistorieLesen, planhistorieSicht, planhistorieNachfuehren, PLANHISTORIE_FREIGEGEBEN } from "../lib/planhistorie.mjs";
 import { nachweiseLesen, nachweiseNachfuehren, nachweiseWiederherstellen, nachweiseFaellig } from "../lib/einsatz-nachweis-ablage.mjs";
 import { auskunftBauen, auskunftQuelleLeitung, protokollZurPerson, kontoFuerAuskunft, AUSKUNFT_FUER_ANDERE } from "../lib/auskunft.mjs";
 import { modulProtokollZeilen, bestandOhneModuleinstellungen, BRANCHENMODULE, bestandGrenzenFehler, GRENZE_UNGUELTIG_CODE } from "../lib/branchenmodule.mjs";
@@ -2275,6 +2276,9 @@ async function behandeln(req, context, ctx) {
         /* IMP-7: Angebot der Musteranalyse im Importdialog; die Rechte prüft /api/import selbst. */
         ...((s.rolle === "leitung" || s.rolle === "planer") && s.demo !== true && s.person !== null && s.person !== undefined && importAn() && planmusterAn()
           ? { planmusterImport: true } : {}),
+        /* 1B: Ablage und Ansicht historischer Pläne (nur Leitung; Vorgabe aus, lib/planhistorie.mjs). */
+        ...(s.rolle === "leitung" && s.demo !== true && s.person !== null && s.person !== undefined && PLANHISTORIE_FREIGEGEBEN
+          ? { planhistorieArchiv: true } : {}),
         /* W9-Lohn: eingeschaltete Lohnschalter (Vorgabe aus); fehlt die Angabe, bleibt die Oberfläche wie bisher. */
         /* W52: der Standard gilt je Betrieb — die Angabe sieht nur den eigenen Betrieb der Sitzung. */
         ...(lohnSchalterFuer(s.rolle, eigenerMandant(angeglichenG, s)) ? { lohn: lohnSchalterFuer(s.rolle, eigenerMandant(angeglichenG, s)) } : {}),
@@ -3459,6 +3463,9 @@ async function behandeln(req, context, ctx) {
           const lauf = String(mNeu.aufbewahrung?.zuletztGeraeumt || "") > String(mAlt.aufbewahrung?.zuletztGeraeumt || "")
             && !gesperrteArten(LOESCHREGELN, heuteBerlin()).has("plan");
           if (!lauf && ![...anonymeKennungen(mNeu.personen)].some((id) => !vorher.has(id))) continue;
+          /* 1B: historische Pläne anonymisierter Personen mit entfernen; ein Fehler hält die Nachweise nicht auf (beim Lesen ohnehin ausgeblendet). */
+          await planhistorieNachfuehren(store, s.bestand, mNeu)
+            .catch(() => protokoll("fehler", ks, "planhistorie", "Nachführen fehlgeschlagen").catch(() => {}));
           /* Vor dem Löschen ein Rückweg mit den Nachweisen (Kategorie und Frist wie vor dem Datenschutzlauf); ohne ihn bleibt
              alles liegen und der tägliche Lauf holt es nach. */
           await nachweiseNachfuehren(store, s.bestand, mNeu, { fristTag: lauf ? heuteBerlin() : null,
@@ -6451,6 +6458,7 @@ async function behandeln(req, context, ctx) {
       const mRohA = mitBerichtigung ? eigenerMandant(mitA.bestand, s) : null;
       const inhalt = auskunftBauen(mitBerichtigung && selbst ? berichtigungenWirken(mA) : mA, personA, { raum: s.bestand, erstellt,
         umfang: selbst ? "selbst" : "leitung", einsatzNachweise: await nachweiseLesen(store, s.bestand, mA.id),
+        planhistorie: await planhistorieLesen(store, s.bestand, mA.id),
         ...zusatz, ...(mRohA ? { berichtigungen: berichtigungenZurPerson(mRohA, personA.id) } : {}) });
       await protokoll("auskunft", kA, "erfolg", `${selbst ? "selbst" : "durch Leitung"} · Person ${personA.id}`, wer);
       return antwort(inhalt, 200, { "content-disposition":
@@ -6483,6 +6491,7 @@ async function behandeln(req, context, ctx) {
         `${s.nurSicherung ? "Schlüssel" : "Sitzung"} · ${va.betrieb.id}`);
       const marke = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
       const nachweiseV = await nachweiseLesen(store, s.bestand, va.betrieb.id);
+      const historieV = planhistorieSicht(await planhistorieLesen(store, s.bestand, va.betrieb.id), va.betrieb.personen);
       return antwort({
         centric: "vollausgabe",
         fassung: 2,
@@ -6495,6 +6504,7 @@ async function behandeln(req, context, ctx) {
         stand: mit.stand,
         bestand: { version: mit.bestand.version, stand: mit.bestand.stand, mandanten: [va.betrieb] },
         ...(nachweiseV.length ? { einsatzNachweise: nachweiseV } : {}),
+        ...(historieV.length ? { planhistorie: historieV } : {}),
       }, 200, { "content-disposition": `attachment; filename="centric-${s.bestand}-${marke}.json"` });
     }
 

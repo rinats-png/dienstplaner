@@ -670,9 +670,11 @@ async function anwenden(store, b, raum) {
     /* N08C: Die Nachweise liegen neben dem Bestand und kamen mit derselben Wiederherstellung zurück — auf den bereinigten
        Stand nachziehen (auch ohne Änderung am Bestand). */
     const { nachweiseNachfuehren } = await import("./einsatz-nachweis-ablage.mjs");
+    const { planhistorieNachfuehren } = await import("./planhistorie.mjs");
     const heute = new Date().toISOString().slice(0, 10);
     for (const m of Array.isArray(r.bestand.mandanten) ? r.bestand.mandanten : []) {
       if (!m || m.id === undefined) continue;
+      await planhistorieNachfuehren(store, raum, m);   // 1B: auch die historischen Pläne kamen mit zurück
       const tag = String(m.aufbewahrung?.zuletztGeraeumt || "");
       await nachweiseNachfuehren(store, raum, m, { fristTag: TAG.test(tag) ? (tag < heute ? tag : heute) : null });
     }

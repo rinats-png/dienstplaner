@@ -2859,6 +2859,16 @@ export async function vorgabenProbelauf({ id, ym }) {
   return d;
 }
 
+/* 1B: historische Dienstpläne — ohne Rumpf lesen, mit Rumpf speichern oder löschen (nur Leitung; der Server prüft). */
+export async function planhistorie(rumpf) {
+  const gesendet = token;
+  const a = await fetch("/api/planhistorie", rumpf ? { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) } : { headers: kopf() });
+  if (a.status === 401) sitzungEndet(gesendet);
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) { const f = new Error(d.fehler || "Die historischen Pläne sind gerade nicht verfügbar."); f.status = a.status; f.code = d.code; throw f; }
+  return d;
+}
+
 /* WP-I19: Altplan-Vorschau — nur lesend, nichts gespeichert (nur mit CENTRIC_ALTPLAN_VORSCHAU; der Server prüft). */
 export async function altplanVorschau({ tabelle, jahr }) {
   const a = await fetch("/api/altplan-vorschau", { method: "POST", headers: kopf(), body: JSON.stringify({ tabelle, ...(jahr ? { jahr } : {}) }) });

@@ -55,6 +55,7 @@
    datenschutzlauf:letzter.
    ========================================================================== */
 
+import { planhistorieNachfuehren } from "./planhistorie.mjs";
 import { nachweiseNachfuehren, nachweiseLesen } from "./einsatz-nachweis-ablage.mjs";
 import { vorschau, berichtstext, aufbewahrungFehler, stichtage } from "./aufbewahrung.mjs";
 /* F23 (a), W183: raeumen mit kontrolliertem Standort-Schritt (ohne Schalter dasselbe wie aufbewahrung.mjs). */
@@ -313,6 +314,8 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln }) {
             await protokoll("loeschlauf", "system", loeschen ? "erfolg" : "vorschau",
               `${raum}/${m.id}: Einsatznachweise, ${r.entfernt} entfernt, ${r.geleert} Begründungen gelöscht${loeschen ? "" : " (fällig)"}`);
           }
+          /* 1B: Historische Pläne nur mit der Anonymisierung nachziehen — ihre 24 Monate sind vorläufig und löschen nichts. */
+          if (loeschen) for (const m of mandanten) if (m && m.id !== undefined) await planhistorieNachfuehren(store, raum, m);
         }
         /* 1b. Abbilder veröffentlichter Planversionen (WP-23 Option C, P18-6): mit der Plandatenfrist ihres Betriebs (ganzer Monat
               aus der Frist); Abbilder eines Betriebs, den es im Raum nicht mehr gibt, ebenfalls. Unlesbare Schlüssel und Betriebe
