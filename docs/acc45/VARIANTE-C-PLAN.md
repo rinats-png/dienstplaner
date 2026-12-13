@@ -307,7 +307,7 @@ selbst aufrufen, wird nicht verfolgt; dafür steht die Klasse der aufrufenden Fu
   `erstleitungRegimeVermerken`, `platzhalterPersonen`, `sicherungAnlegen` (nur Stufe 1), `unveraenderteScherben`
   (auf die Auswahl beschränkt), `istNachfolger`, `schreibvorgangMerken` (Vermerk im Arbeitsspeicher, `put-vermerk.mjs`).
 - **K, nur Kern** (bleibt ganz): `archivAngleichen`, `archivFehler`, `archivGeaendert`, `aufgabenOhnePlatzhalter`,
-  `austrittFehler`, `austrittProtokollZeilen`, `bestandDienstartOrtFehler`, `bestandGrenzenFehler`,
+  `austrittFehler`, `letzteLeitungFehler`, `austrittProtokollZeilen`, `bestandDienstartOrtFehler`, `bestandGrenzenFehler`,
   `bestandKleingruppeFehler`, `bestandRufmerkerFehler`, `bestandRuhezeitFehler`, `bestandStandorteFehler`,
   `bestandTarifbindungFehler`, `betriebslisteAendernPruefen`, `betriebsratKontenZeilen`, `dienstartenAngleichen`,
   `dienstartenFehler`, `eigenerMandant`, `einheitenBedarfAngleichen`, `einheitenBedarfFehler`,
