@@ -13,7 +13,6 @@ import { ResturlaubSchalter, NUR_BEI_LEITUNG } from "../src/ansichten/resturlaub
 import { urlaubskontenBereinigen } from "../server/lib/urlaubsfristen.mjs";
 import { raeumen } from "../server/lib/aufbewahrung.mjs";
 import { urlaubskonto, urlaubsfristen, halbtagLage } from "../src/lib/fachlogik.js";
-import { urlaubshinweiseFaellig } from "../src/lib/zustellung.js";
 
 const JETZT = new Date("2028-01-15T09:00:00Z");
 const HEUTE = "2028-01-15";
