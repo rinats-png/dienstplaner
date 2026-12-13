@@ -27,7 +27,7 @@ import { UngeplantHinweis } from "./ungeplanthinweis.jsx";
 import { Zelle } from "../ui/leisten.jsx";
 import { ABW, abwArt, personTag, urlaubskonto, offeneErfassung, freigabeStand, nachweisStand, auslastung, tagesaufgaben, wunschAm, kontoVerlauf } from "../lib/fachlogik.js";
 import { ZUSTELLARTEN, zustellwege } from "../lib/zustellung.js";
-import { darfSichBewerben, meineOffenenSchichten } from "../lib/offene-schichten.js";
+import { darfSichBewerben, meineOffenenSchichten, meldungsStand } from "../lib/offene-schichten.js";
 import { CHECK_ZEITPUNKTE, checkStand } from "../lib/checklisten.js";
 import { darfSelbstEintragen, laufendeRunde, selbstplanStand } from "../lib/selbstplanung.js";
 import { NOTRUF_ARTEN } from "../lib/notrufe.js";
@@ -987,8 +987,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
                     <div style={{ fontSize: 14.5, color: C.dim, marginTop: 4 }}>
                       {da ? `${da.name} · ${da.start}–${da.ende}${zweiterZeiten(da)}` : a.dienstId}</div>
                     <div style={{ fontSize: 13, color: C.dim, marginTop: 8 }}>
-                      {anzahl === 1 ? "Du bist bisher die einzige Meldung."
-                        : `${anzahl} haben sich gemeldet. Die Planung entscheidet.`}</div>
+                      {meldungsStand(anzahl)}</div>
                     <button onClick={() => akt.ziehBewerbungZurueck(a.id)}
                       style={{ marginTop: 12, padding: "11px 18px", borderRadius: "var(--v4-r-mittel)",
                         border: `1px solid ${C.line}`, background: "transparent", color: C.dim,

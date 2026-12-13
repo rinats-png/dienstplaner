@@ -5,7 +5,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MAnliegen } from "../src/ansichten/mobil.jsx";
 import { Tauschboerse } from "../src/ansichten/tauschboerse.jsx";
-import { wartendeVergaben } from "../src/lib/offene-schichten.js";
+import { wartendeVergaben, meldungsStand } from "../src/lib/offene-schichten.js";
 import { heute } from "../src/lib/datum.js";
 import { addDays } from "../src/regelwerk.js";
 
@@ -51,5 +51,12 @@ describe("Offene Schichten: wartende Vergaben", () => {
       a("offen", addDays(heute(), -1), 1)] };
     expect(wartendeVergaben(m, heute())).toBe(2);
     expect(wartendeVergaben({}, heute())).toBe(0);
+  });
+});
+
+describe("Offene Schichten: eigene Meldung", () => {
+  it("behauptet nie, die einzige Meldung zu sein — fremde Meldungen liefert der Server nicht aus", () => {
+    expect(meldungsStand(1)).toBe("Deine Meldung ist eingegangen. Die Planung entscheidet.");
+    expect(meldungsStand(3)).toBe("3 haben sich gemeldet. Die Planung entscheidet.");
   });
 });

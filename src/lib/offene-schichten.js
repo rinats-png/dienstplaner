@@ -139,3 +139,8 @@ export function ausschreibungLage(m, a) {
 /** Offene Ausschreibungen ab heute, auf die sich jemand gemeldet hat: Sie warten auf die Vergabe (Zähler an „Offene Schichten“). */
 export const wartendeVergaben = (m, ab) => (m.ausschreibungen || [])
   .filter((a) => a.status === "offen" && a.datum >= ab && (a.bewerbungen || []).length > 0).length;
+
+/** Satz unter der eigenen Meldung. Wer nicht vergibt, bekommt vom Server nur die eigene Meldung (sicht.mjs): Aus der Zahl 1
+    folgt also nicht, dass sich sonst niemand gemeldet hat. */
+export const meldungsStand = (anzahl) => anzahl > 1
+  ? `${anzahl} haben sich gemeldet. Die Planung entscheidet.` : "Deine Meldung ist eingegangen. Die Planung entscheidet.";
