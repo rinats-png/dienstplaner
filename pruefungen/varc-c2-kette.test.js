@@ -46,7 +46,13 @@ vi.mock("../server/lib/bestand.mjs", async (orig) => {
   const o = await orig();
   const z = () => globalThis.__varcC2 || { auswahl: 0, paritaet: 0, erzwingen: null };
   return { ...o,
-    bestandLesenAuswahlStreng: (...a) => { z().auswahl += 1; return o.bestandLesenAuswahlStreng(...a); },
+    /* ausserhalb (C5): liest zusätzlich eine Scherbe, die nicht in der Auswahl der Kette steht — wie eine Kette, die
+       Monatsdaten außerhalb der Auswahl trägt. */
+    bestandLesenAuswahlStreng: (store, raum, waehle) => {
+      z().auswahl += 1;
+      const mehr = z().ausserhalb;
+      return o.bestandLesenAuswahlStreng(store, raum, mehr ? (k) => { const w = waehle(k); return w ? [...w, mehr] : w; } : waehle);
+    },
     teileSchreiben: (...a) => {
       const opt = a[3] || {};
       if (opt.paritaet === true) {
@@ -55,6 +61,12 @@ vi.mock("../server/lib/bestand.mjs", async (orig) => {
       }
       return o.teileSchreiben(...a);
     } };
+});
+/* struktur (C5): strukturAenderung erzwungen. Mit reinen Zellen ist sie heute nicht erreichbar (jede Kernänderung geht
+   schon vor dem Lesen auf Stufe 1); der Rückfall sichert den Horizont, falls eine Zelle je Struktur ändert. */
+vi.mock("../server/lib/schutzdurchsetzung.mjs", async (orig) => {
+  const o = await orig();
+  return { ...o, strukturAenderung: (...a) => (globalThis.__varcC2 && globalThis.__varcC2.struktur ? true : o.strukturAenderung(...a)) };
 });
 
 vi.setConfig({ testTimeout: 600_000, hookTimeout: 120_000 });
@@ -75,8 +87,8 @@ afterAll(() => {
 });
 
 /** Ein Lauf mit Zählern. */
-async function gezaehlt(laeufer, bestand, schritte, erzwingen = null) {
-  globalThis.__varcC2 = { auswahl: 0, paritaet: 0, erzwingen };
+async function gezaehlt(laeufer, bestand, schritte, erzwingen = null, extra = {}) {
+  globalThis.__varcC2 = { auswahl: 0, paritaet: 0, erzwingen, ...extra };
   try {
     const e = await lauf(vi, laeufer, bestand, schritte);
     return { ...e, zaehler: { auswahl: globalThis.__varcC2.auswahl, paritaet: globalThis.__varcC2.paritaet } };
@@ -280,5 +292,48 @@ describe("C2: konflikt, unbestimmt und epoche aus dem Segmentschreiber ⇒ 503, 
     const protokoll = Object.entries(e.dateien).filter(([k]) => !(k in nichts.dateien) || nichts.dateien[k] !== e.dateien[k])
       .map(([, v]) => v).join("\n");
     expect(protokoll).toContain(`Teilweg (Auswahl): ${grund}`);
+  });
+});
+
+/* C5 (Rest): Rückfälle, die erst in der Kette entschieden werden — fällige Anonymisierung beim Speichern (W248b),
+   Strukturänderung (Horizont) und Monatsdaten außerhalb der Auswahl. Je Fall: Antworten und Ablage wie Stufe 1, die
+   Auswahl wurde gelesen, geschrieben hat Stufe 1 (nie der Segmentschreiber, nie ein Teilbestand über bestandSchreiben). */
+describe("C5: Rückfälle anonym, struktur und ausserhalb", () => {
+  const schritte = async (api) => { await api.aendern("teil", "LT", [z("abweichungen", "a1|2026-12-15", "F")], {}, " zelle"); };
+
+  it("anonym: eine zur Anonymisierung fällige Person im Betrieb ⇒ Stufe 1", async () => {
+    const faellig = (b) => { const m = b.mandanten[0]; m.personen.push({ ...m.personen[0], id: "z1", vorname: "Alt", nachname: "Ausgeschieden", austritt: "2023-06-30" }); };
+    const bestand = ausgangsbestand({ zusatz: faellig });
+    const s1 = await gezaehlt(STUFE1, bestand, schritte);
+    const c = await gezaehlt(C, bestand, schritte);
+    expect(c.antworten.at(-1).status).toBe(200);
+    expect(gleichwertig(s1, c)).toEqual([]);
+    expect(c.zaehler).toEqual({ auswahl: 1, paritaet: 0 });
+  });
+
+  it("struktur: Strukturänderung (erzwungen) ⇒ Stufe 1 vor der Bremse", async () => {
+    const s1 = await gezaehlt(STUFE1, ausgangsbestand(), schritte, null, { struktur: true });
+    const c = await gezaehlt(C, ausgangsbestand(), schritte, null, { struktur: true });
+    expect(c.antworten.at(-1).status).toBe(200);
+    expect(gleichwertig(s1, c)).toEqual([]);
+    expect(c.zaehler).toEqual({ auswahl: 1, paritaet: 0 });
+  });
+
+  it("ausserhalb: Monatsdaten außerhalb der Auswahl ⇒ Stufe 1, keine Scherbe geht verloren", async () => {
+    /* 2025-03 trägt Einträge (Ausgangsbestand) und liegt weit außerhalb der Auswahl zum 15.12.2026. */
+    expect(Object.keys(ausgangsbestand().mandanten[0].erfassung).some((k) => k.includes("|2025-03-"))).toBe(true);
+    const s1 = await gezaehlt(STUFE1, ausgangsbestand(), schritte);
+    const c = await gezaehlt(C, ausgangsbestand(), schritte, null, { ausserhalb: "m1::2025-03" });
+    expect(c.antworten.at(-1).status).toBe(200);
+    expect(gleichwertig(s1, c)).toEqual([]);
+    expect(c.zaehler).toEqual({ auswahl: 1, paritaet: 0 });
+  });
+
+  /* Die 409-Absage aus der Stempel-Integrität bei veraltetem Stand (konfliktAntwort) trüge den gelesenen Stand. Auf dem
+     Teilweg ist sie nicht erreichbar (etag = jetzt.stand); auf dem C-Weg ginge sie auf Stufe 1, nie mit einem Teilbestand. */
+  it("konfliktAntwort: auf dem C-Weg Rückfall statt Antwort mit Teilbestand (Textpin)", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const q = await readFile(new URL("../server/funktionen/daten.mjs", import.meta.url), "utf8");
+    expect(q).toMatch(/const konfliktAntwort = async \(monat\) => \{\n\s*if \(c\) return \{ stufe1: "veraltet" \};\n\s*await protokoll\("schreiben", ks, "konflikt", monat, wer\);/);
   });
 });

@@ -300,6 +300,15 @@ export const MUTANTEN = [
     ersetzungen: [["if (c) return { stufe1: \"schrumpfung\" };", ""]], pruefungen: VC_KETTE },
   { id: "VC14", was: "Rückfall „kern\" ausgelassen", datei: VC_WAHL,
     ersetzungen: [["Object.keys(rumpf.kern).length)) return \"kern\";", "false)) return \"kern\";"]], pruefungen: VC_KETTE },
+  /* C5 (Rest): Rückfälle in der Kette */
+  { id: "VC15", was: "Rückfall „anonym\" ausgelassen (fällige Anonymisierung beim Speichern auf der Auswahl)", datei: "server/funktionen/daten.mjs",
+    ersetzungen: [["if (c && speicherwegAnonym(eigenerMandant(angeglichenT, s), s, heuteBerlin())) return { stufe1: \"anonym\" };", ""]], pruefungen: VC_KETTE },
+  { id: "VC16", was: "Rückfall „struktur\" ausgelassen (Strukturänderung ohne Horizont)", datei: "server/funktionen/daten.mjs",
+    ersetzungen: [["if (c) return { stufe1: \"struktur\" };", ""]], pruefungen: VC_KETTE },
+  { id: "VC17", was: "Rückfall „ausserhalb\" ausgelassen (Teilbestand über bestandSchreiben)", datei: "server/funktionen/daten.mjs",
+    ersetzungen: [["if (c && !cTeile) return { stufe1: \"ausserhalb\" };", ""]], pruefungen: VC_KETTE },
+  { id: "VC18", was: "Rückfall „veraltet\" ausgelassen (konfliktAntwort mit Teilbestand)", datei: "server/funktionen/daten.mjs",
+    ersetzungen: [["if (c) return { stufe1: \"veraltet\" };", ""]], pruefungen: VC_KETTE },
 ];
 
 function argWert(name) {
