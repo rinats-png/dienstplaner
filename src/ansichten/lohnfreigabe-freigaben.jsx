@@ -191,6 +191,19 @@ function Laufzeit({ l }) {
     </div>);
 }
 
+/** Nr. 70: Termine nach dem Vertragsende (nur Anzeige). */
+function Fristen({ f }) {
+  if (!f) return null;
+  return (
+    <div data-fristen="" style={{ fontSize: 13.5, lineHeight: 1.55, display: "grid", gap: 4 }}>
+      <div>Nach Vertragsende (Tag 0 = Vertragsende)</div>
+      <ul aria-label="Termine nach Vertragsende" style={{ margin: 0, paddingLeft: 20 }}>
+        {f.termine.map((t) => <li key={t.tag}>Tag {t.tag}, {t.datum}: {t.text}{t.erreicht ? " (Termin erreicht)" : ""}</li>)}
+      </ul>
+      <div style={{ color: C.dim }}>{f.hinweis}</div>
+    </div>);
+}
+
 /** @param {{ vorgabe?: any, detailVorgabe?: any, fehlerVorgabe?: string }} p Vorgaben nur für die Prüfung (serverseitiges Rendern) */
 export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {}) {
   const [daten, setDaten] = useState(vorgabe === undefined ? undefined : vorgabe);
@@ -208,7 +221,7 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
   const fehler = m.fehler || fehlerVorgabe || null;
   const oeffnen = async (v) => {
     m.setFehler(null);
-    try { const d = await SP.vertragLesenEinzeln(v.raum, v.mandantId); setDetail(d && { ...d.vertrag, laufzeit: d.laufzeit }); setWechsel({ nach: "", am: heute(), beginn: "", ende: "", vermerk: "" }); }
+    try { const d = await SP.vertragLesenEinzeln(v.raum, v.mandantId); setDetail(d && { ...d.vertrag, laufzeit: d.laufzeit, fristen: d.fristen }); setWechsel({ nach: "", am: heute(), beginn: "", ende: "", vermerk: "" }); }
     catch (e) { m.setFehler(e.message); }
   };
   const anlegen = () => m.mitCode(async (c) => {
@@ -252,6 +265,7 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
                 <li key={e.nr}>{e.am}: {e.von ? `${STATUS_TEXT[e.von]} → ` : ""}{STATUS_TEXT[e.nach]} ({e.durch}){e.vermerk ? ` — ${e.vermerk}` : ""}</li>))}
             </ol>
             <Laufzeit l={detail.laufzeit} />
+            <Fristen f={detail.fristen} />
             {moeglich.length === 0 ? <div style={{ fontSize: 13.5, color: C.dim }}>Abgeschlossen; kein weiterer Übergang.</div> : (
               <div style={{ display: "grid", gap: 10 }}>
                 <Field label="Nächster Status"><Sel value={wechsel.nach} onChange={(e) => setWechsel({ ...wechsel, nach: e.target.value })}>

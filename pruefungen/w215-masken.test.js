@@ -58,6 +58,13 @@ describe("Nr. 65/66: Laufzeit", () => {
     expect(html).toContain("Ungeprüfter Entwurf");
     expect(html).not.toMatch(/€/);
   });
+  it("L4 Nr. 70: Termine mit Entwurfshinweis", () => {
+    const fristen = { termine: [{ tag: 14, datum: "2027-01-14", text: "Erste Erinnerung", erreicht: true }], hinweis: "Ungeprüfter Entwurf: Prüfstand." };
+    const html = renderToStaticMarkup(h(VertragsdatenKarte, { vorgabe: liste, detailVorgabe: { ...vertrag, fristen } }));
+    expect(html).toContain("2027-01-14");
+    expect(html).toContain("Termin erreicht");
+    expect(html).toContain("Ungeprüfter Entwurf");
+  });
 });
 
 describe("W215 Masken: Aufbewahrungsregister", () => {

@@ -281,4 +281,19 @@ describe("Nr. 65/66: Laufzeit in der Einzelansicht", () => {
     expect(jaehrlich.laufzeit.kuendigung.wirksamZum).toBe("2027-12-05");
     expect(await bestandText("w215-r")).toBe(vorher);
   });
+  it("L3 Nr. 70: Termine erst mit Vertragsende; auch nach Tag 60 nur Anzeige, Betriebsbestand unverändert", async () => {
+    an(); await raumAnlegen("w215-r");
+    const b = await betreiber("w215-r");
+    await aendern(b, { aktion: "anlegen" });
+    await aendern(b, { aktion: "wechseln", nach: "aktiv", am: "2026-12-06", vertragsbeginn: "2026-12-06", vermerk: VERMERK });
+    expect((await liste(b.t, "?raum=w215-r&mandantId=m1")).fristen).toBe(null);
+    await aendern(b, { aktion: "wechseln", nach: "gekuendigt", am: "2026-12-06", vertragsendeAm: "2026-12-06", vermerk: VERMERK });
+    const vorher = await bestandText("w215-r");
+    vi.setSystemTime(new Date("2027-03-01T09:00:00Z"));
+    const b2 = await betreiber("w215-r");
+    const r = await liste(b2.t, "?raum=w215-r&mandantId=m1");
+    expect(r.fristen.lage).toBe("loeschpruefung");
+    expect(r.fristen.termine.map((t) => t.tag)).toEqual([0, 14, 25, 30, 55, 60]);
+    expect(await bestandText("w215-r")).toBe(vorher);
+  });
 });

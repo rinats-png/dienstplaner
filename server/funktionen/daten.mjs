@@ -67,6 +67,7 @@ import { registerLesen, registerSchreiben } from "../lib/regelregister-ablage.mj
 import { vertragAnlegen, statusWechseln, folge as vertragFolge } from "../lib/vertragsstatus.mjs";
 import { vertragSchluessel, vertragLesen, vertragSchreiben, vertraegeAuflisten } from "../lib/vertragsstatus-ablage.mjs";
 import { laufzeitAm, kuendigungZum, LAUFZEIT_HINWEIS } from "../lib/vertragslaufzeit.mjs";
+import { vertragsendeFristen } from "../lib/vertragsfristen.mjs";
 import { LOESCHREGELN, gesperrteArten } from "../lib/loeschregeln.mjs";
 import { planNachtragPruefen, nachtragFormFehler, nachtragsfeldSetzen, NACHTRAG_FELD } from "../lib/plan-nachtrag.mjs";
 import { nachtraegeKuerzen, anonymeKennungen } from "../lib/plan-nachtrag-daten.mjs";
@@ -5350,7 +5351,7 @@ async function behandeln(req, context, ctx) {
             laufzeit = { abschnitt: laufzeitAm(angabenL, heuteV), kuendigung: kuendigungZum(angabenL, heuteV), hinweis: LAUFZEIT_HINWEIS };
           }
         }
-        return antwort({ vertrag: eV.vertrag, folge: vertragFolge(eV.vertrag), laufzeit });
+        return antwort({ vertrag: eV.vertrag, folge: vertragFolge(eV.vertrag), laufzeit, fristen: vertragsendeFristen(eV.vertrag.vertragsendeAm, heuteV) });
       }
       const { aktion: aktionV, raum: raumV, mandantId: mandantV, zweifaktor: codeV, ...restV } = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
       const ERLAUBT_V = ["nach", "am", "vertragsbeginn", "vertragsendeAm", "vermerk", "kaufmaennischeRef"];

@@ -51,7 +51,7 @@ export const INLINE_STIL_W107 = Object.freeze({
   "src/ansichten/import-schicht.jsx": 0,
   "src/ansichten/eigenzugang.jsx": 3,   // Eigensperre 12.12.: Kartenrumpf, Feldbeschriftung, Knopfzeile
   "src/ansichten/ki-steuerung.jsx": 30,
-  "src/ansichten/lohnfreigabe-freigaben.jsx": 85,   // W215: +43 (Karten Vertragsdaten und Aufbewahrungsregister); Variante A 12.12.2026: +19 (Karte Identitätsklärung samt Trennung verknüpfter Einträge, nur vorhandene Muster); Klärung in eigenen Räumen 12.12.2026: +1 (Hinweisliste „nicht prüfbar“, Token C.danger)
+  "src/ansichten/lohnfreigabe-freigaben.jsx": 90,   // Nr. 65/66/70 13.12.2026: +5 (Laufzeit und Termine in der Vertragsansicht); W215: +43 (Karten Vertragsdaten und Aufbewahrungsregister); Variante A 12.12.2026: +19 (Karte Identitätsklärung samt Trennung verknüpfter Einträge, nur vorhandene Muster); Klärung in eigenen Räumen 12.12.2026: +1 (Hinweisliste „nicht prüfbar“, Token C.danger)
   "src/ansichten/monatsplan-personen.jsx": 10,
   "src/ansichten/planer-steuerung.jsx": 0,
   "src/ansichten/planer-vorschlag.jsx": 0,
