@@ -59,7 +59,9 @@ import { RUECKGAENGIG_FELD, RUECKGAENGIG_GRENZE, RUECKGAENGIG_ID, aufbewahrenBis
 import { entwurfsziel, entwurfVorbereiten, patchInEntwurf, rueckgaengigZiel, entwurfHashVon, KI_HERKUNFT, ZIEL_ENTWURF } from "./planer-entwurfsziel.mjs";
 import { personDerSitzung } from "./platzhalter.mjs";
 import { planerRechenstandAus } from "./planer-berichtigung.mjs";
-import { modulBerichtigungAn, berichtWunschAn } from "./schalter.mjs";
+import { modulBerichtigungAn, berichtWunschAn, kiNotschalterGreift } from "./schalter.mjs";
+import { kiBetriebsEntscheidung } from "./ki-steuerung.mjs";
+import { PLANERTEXT_AN, vorschlagText } from "./planer-erklaerung.mjs";
 
 /** Die Wege dieser Aktion (Pfad nach „/api/“). */
 export const PLANER_WEGE = Object.freeze(["planer-vorschlag", "planer-uebernahme", "planer-rueckgaengig", "planer-rueckgaengig-liste"]);
@@ -78,8 +80,8 @@ export const VORSCHLAG_HOECHST = Object.freeze({ jeBesitzer: 5, jeRaum: 30, jeRa
 
 /** Nur für Prüfungen (Fehler- und Konfliktinjektion). Wirkt ausschließlich unter vitest (process.env.VITEST); im Betrieb wird es nie
     gelesen, auch wenn jemand es setzt. `freigabe` gibt es bewusst nicht. */
-export const _pruefhaken = Object.seal({ ablage: null, vorSchreiben: null, nachlesen: null, hoechst: null, bericht: null });
-const KEINE_HAKEN = Object.freeze({ ablage: null, vorSchreiben: null, nachlesen: null, hoechst: null, bericht: null });
+export const _pruefhaken = Object.seal({ ablage: null, vorSchreiben: null, nachlesen: null, hoechst: null, bericht: null, erklaerung: null });
+const KEINE_HAKEN = Object.freeze({ ablage: null, vorSchreiben: null, nachlesen: null, hoechst: null, bericht: null, erklaerung: null });
 const haken = () => (typeof process !== "undefined" && process.env && process.env.VITEST ? _pruefhaken : KEINE_HAKEN);
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -496,17 +498,20 @@ function vorschlagEintragen({ m, ym, jetztMs, heute, besitz, basis, entwurf = nu
   /* Erfüllungsbericht (WP-I8) zum selben Ergebnis, kein zweiter Planlauf: gerechnet im Faden (B-4), hier nur gegen das Schema geprüft und kopiert.
      Er steht nur in der Antwort (am Server wird er nicht gehalten) und kommt nie vom Client. Kein Bericht verwirft den Vorschlag nicht. */
   const { bericht, berichtGrund } = mitTagesdatum(heute, () => berichtFuerAntwort(m, r, haken().bericht || berichtAusFaden));
+  /* F13 (WP-I34): Erklärtext nur bei Konstante UND freigegebener Funktion des Betriebs; sonst fehlt das Feld ganz. */
+  const erklaert = (PLANERTEXT_AN === true || haken().erklaerung === true) && !kiNotschalterGreift(besitz.raum, besitz.mandantId)
+    && kiBetriebsEntscheidung(m.einstellungen, "F13") === "OK" ? { erklaerung: vorschlagText(bericht) } : {};
   if (ersetzt) VORSCHLAEGE.delete(ersetzt.id);
   if (gesetzt.length) for (const v of weg) VORSCHLAEGE.delete(v.id);   // nur wenn wirklich ein neuer Vorschlag eingetragen wird
   if (!gesetzt.length) return { status: 200, ausgang: "erfolg", spur: "Planvorschlag erzeugt: 0 Einteilungen",
-    daten: { ok: true, vorschlag: null, ym, modus: r.modus, eintraege: [], offen: offenAnzahl, bericht, berichtGrund } };
+    daten: { ok: true, vorschlag: null, ym, modus: r.modus, eintraege: [], offen: offenAnzahl, bericht, berichtGrund, ...erklaert } };
   const id = `pv-${randomBytes(16).toString("hex")}`;
   const gueltigBisMs = jetztMs + VORSCHLAG_FRIST.hoechstMs;
   VORSCHLAEGE.set(id, { id, besitz, ym, angelegt: jetztMs, gueltigBisMs, zustand: "offen", laeuft: false, entwurf, nachtraege,
     vorschlag: Object.freeze({ status: "ok", ym, gesetzt: Object.freeze(gesetzt), basis }) });
   return { status: 201, ausgang: "erfolg", spur: `Planvorschlag erzeugt: ${gesetzt.length} Einteilungen`,
     daten: { ok: true, vorschlag: id, ym, modus: r.modus, gueltigBis: new Date(gueltigBisMs).toISOString(),
-      eintraege: gesetzt.map((g, index) => ({ index, personId: g.personId, datum: g.datum, dienstId: g.dienstId, art: g.art })), offen: offenAnzahl, bericht, berichtGrund } };
+      eintraege: gesetzt.map((g, index) => ({ index, personId: g.personId, datum: g.datum, dienstId: g.dienstId, art: g.art })), offen: offenAnzahl, bericht, berichtGrund, ...erklaert } };
 }
 
 /** Auswahl aus dem Rumpf: Indizes in den gehaltenen Vorschlag (ganze Zahlen, eindeutig). { auswahl } oder { code }. */
