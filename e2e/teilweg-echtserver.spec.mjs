@@ -22,6 +22,8 @@
         zweite Runde „Fremdes übernehmen“ → Wert der anderen Sitzung bleibt, die Änderung der Leitung ebenso.
      R  Rechte: Beschäftigte ändern eine Zelle einer anderen Person → 403, nichts geschrieben.
      T  Mandantentrennung: Leitung von Betrieb B sieht keinen Namen aus A; ihr Teil-PUT ändert nur B (A: Zelle und Versionen gleich).
+     E  Epochenwechsel: Die Leitung spielt eine Sicherung zurück, die Seite hält den alten Stand → 409 NEU_LADEN vom Server, Fenster
+        „neu aufgesetzt“, nichts geschrieben; erst nach „Als Datei sichern“ und „Jetzt neu laden“ wieder 200.
    Am Ende: kein einziger Voll-PUT der Seite (PUT /api/bestand), jeder Teil-PUT der Seite beantwortet.
    Nur ein Viewport-Projekt (TEILWEG_PROJEKT); gegen einen fremden Container (Staging-Gate) und im Echtserver-Modus übersprungen
    (dort gibt es die Testumgebung nicht). Zugangscodes nur aus der Umgebung, nie ausgegeben. */
@@ -259,6 +261,42 @@ test.describe("WP-48 Teilspeicherung gegen den echten Server (Schalter AN)", () 
     const nachT = await lesen(tL);
     expect(betrieb(nachT, MANDANT_A).abweichungen[ZELLE_T], "A unberührt").toBeUndefined();
     expect(nachT.d.teile.versionen["kern:personen"], "Versionen von A unverändert").toBe(vorT.d.teile.versionen["kern:personen"]);
+
+    /* E — Epochenwechsel (WP48-TEILSPEICHERUNG.md 7.12 „Epochenwechsel/NEU_LADEN im Browser nur gestellt“): Die Leitung spielt über die
+       Schnittstelle eine Sicherung zurück, während die Seite der Planung noch den alten Stand hält. Die nächste Änderung der Seite
+       bekommt vom echten Server 409 NEU_LADEN; die Seite zeigt „neu aufgesetzt“, sendet keinen Voll-PUT und schreibt nichts in den
+       zurückgespielten Stand. Erst nach „Als Datei sichern“ und „Jetzt neu laden“ wird wieder gespeichert (200). */
+    const epocheVor = (await lesen(tPL)).d.teile.epoche;
+    const sich = await api(U.basis, "/api/sicherung", { methode: "POST", token: tL, rumpf: {} });
+    expect(sich.status, `Leitung: Sicherung anlegen (${JSON.stringify(sich.d).slice(0, 200)})`).toBe(200);
+    const w = await api(U.basis, "/api/wiederherstellen", { methode: "POST", token: tL,
+      rumpf: { marke: sich.d.marke, etag: (await lesen(tL)).d.etag } });
+    expect(w.status, `Leitung: zurückspielen (${JSON.stringify(w.d).slice(0, 300)})`).toBe(200);
+    const nachW = await lesen(tPL);
+    expect(nachW.d.teile.epoche, "Wiederherstellen setzt eine neue Epoche").not.toBe(epocheVor);
+    const dichteW = person(betrieb(nachW, MANDANT_A), "pl1").dichte;
+    n = teilAntworten.length;
+    const wertE = await dichteUmschalten();
+    expect(await naechsteAntwort(n, wertE), "alter Stand nach dem Zurückspielen").toEqual({ status: 409, code: "NEU_LADEN" });
+    const fensterE = page.getByRole("dialog", { name: "Der gespeicherte Stand wurde neu aufgesetzt" });
+    await expect(fensterE).toBeVisible({ timeout: 20000 });
+    await expect(fensterE.getByRole("button", { name: "Jetzt neu laden" }), "erst sichern, dann neu laden").toHaveCount(0);
+    const nachE = await lesen(tPL);
+    expect(nachE.d.etag, "nichts in den zurückgespielten Stand geschrieben").toBe(nachW.d.etag);
+    expect(person(betrieb(nachE, MANDANT_A), "pl1").dichte).toBe(dichteW);
+    expect(mitEigenem(n, "dichte", wertE).filter((x) => x.status !== 409), "keine weitere Sendung mit dem alten Stand").toEqual([]);
+    const datei = page.waitForEvent("download");
+    await fensterE.getByRole("button", { name: "Als Datei sichern" }).click();
+    await datei;
+    await fensterE.getByRole("button", { name: "Jetzt neu laden" }).click();
+    await page.waitForLoadState("load");
+    if (await page.getByRole("button", { name: /^Anmelden$/ }).count()) await anmeldenMitCode(page, U.codes.planer);
+    await geheZu(page, "Einstellungen");
+    await expect(fensterE).toHaveCount(0);
+    n = teilAntworten.length;
+    const wertE2 = await dichteUmschalten();
+    expect(await naechsteAntwort(n, wertE2), "nach dem Neuladen: neue Epoche, gespeichert").toEqual({ status: 200, code: null });
+    expect(await dichtePL()).toBe(wertE2);
 
     expect(puts, "kein Voll-PUT auf dem Teilweg").toBe(0);
   });
