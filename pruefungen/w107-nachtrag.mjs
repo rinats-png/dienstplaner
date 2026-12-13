@@ -55,7 +55,7 @@ export const INLINE_STIL_W107 = Object.freeze({
   "src/ansichten/monatsplan-personen.jsx": 10,
   "src/ansichten/planer-steuerung.jsx": 0,
   "src/ansichten/planer-vorschlag.jsx": 0,
-  "src/ansichten/resturlaub-hinweise.jsx": 7,
+  "src/ansichten/resturlaub-hinweise.jsx": 8,   /* WP-48 Größenwarnung 13.12.: +1 Band (BestandGroesseHinweis, nur C.*), vorher 7 */
   "src/ansichten/s34a.jsx": 19,   // § 34a GewO (12.12.2026): neue Karte „Bewachung“ unter Nachweise
   "src/ansichten/schichtmodelle.jsx": 36,
   "src/ansichten/urlaubsanspruch.jsx": 13,   // Urlaubsanspruch (12.12.2026), neue Karte der Personalakte (nur Leitung)

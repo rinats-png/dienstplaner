@@ -231,7 +231,7 @@ import { darf } from "./lib/berechtigung.js";
 import { wartendeVergaben } from "./lib/offene-schichten.js";
 import { ROLLEN, rolle, mehrzahl, ROLLEN_VORGABE, rollenName, vertretungText, RECHTE_GRUPPEN, ALLE_RECHTE, FESTE_RECHTE, rechteDerRolle } from "./lib/rollen.js";
 import { urlaubshinweiseFaellig, urlaubshinweisAblauf, zustellungAusstehend } from "./lib/zustellung.js";
-import { ResturlaubBand, ResturlaubSchalter } from "./ansichten/resturlaub-hinweise.jsx";
+import { ResturlaubBand, ResturlaubSchalter, BestandGroesseHinweis } from "./ansichten/resturlaub-hinweise.jsx";
 import { abbildVon, schreibAbbild, urlaubshinweiseAnwenden, automatikKonfliktLoesen, migrationZurueckschreiben,
   migrationKonflikt } from "./app/oeffnen.js";
 
@@ -1975,6 +1975,7 @@ function AppInnen() {
           <Offlineleiste lage={offline} m={sitz.mandant} ym={ym} />
           {nichtGespeichertLeiste}
           {!istBetreiber && <ResturlaubBand anzahl={resturlaubBand} onVerschicken={resturlaubVerschicken} />}
+          {!istBetreiber && <BestandGroesseHinweis groesse={(SP.zugangsdaten() || {}).bestandGroesse} />}
           {teilLage && !teilFenster && <TeilwegLeiste zustand={teilLage} onOeffnen={() => setTeilFenster(true)} />}
           {schmal && !mobilOk && (
             <Card style={{ padding: 20, marginBottom: 20, background: C.warnLight }}>

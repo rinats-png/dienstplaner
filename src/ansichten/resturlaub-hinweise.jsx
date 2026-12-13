@@ -20,6 +20,21 @@ export function ResturlaubBand({ anzahl, onVerschicken }) {
     </Card>);
 }
 
+/** WP-48 Frühwarnung: Größe des Bestands. Der Server schickt `bestandGroesse` erst ab der Schwelle und nur an Leitung,
+    Planung und Betreiber (server/lib/bestandgroesse.mjs, docs/acc45/WP48-TEILSPEICHERUNG.md). Sperrt nichts. */
+export function BestandGroesseHinweis({ groesse }) {
+  if (!groesse || !groesse.warnung) return null;
+  return (
+    <Card style={{ padding: 16, marginBottom: 20, background: C.warnLight, fontSize: 13.5, lineHeight: 1.5 }}>
+      <div role="status">
+        <strong>{groesse.prozent >= 100 ? "Der Datenbestand hat die Speichergrenze erreicht."
+          : `Der Datenbestand nähert sich der Speichergrenze (${groesse.prozent} %).`}</strong>{" "}
+        {groesse.prozent >= 100 ? "Planänderungen können abgelehnt werden. " : "Ab 100 % können Planänderungen abgelehnt werden. "}
+        Bitte melde dich bei uns. Du kannst weiterarbeiten.
+      </div>
+    </Card>);
+}
+
 const TEXT = {
   bestaetigung: "Nach Bestätigung: Leitung und Planung sehen ein Band mit den fälligen Hinweisen und verschicken sie selbst.",
   automatisch: "Automatisch: Beim Öffnen durch Leitung oder Planung gehen fällige Hinweise ohne Rückfrage hinaus (je Person einmal im Jahr).",
