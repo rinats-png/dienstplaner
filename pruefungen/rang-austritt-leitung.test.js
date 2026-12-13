@@ -177,6 +177,16 @@ describe("Schreibwege", () => {
   });
 });
 
+describe("Absage beim Austritt", () => {
+  it("nennt die Rolle beim Namen, nicht bei der Kennung", () => {
+    for (const opt of [{}, { rangStatus: true }]) {
+      const r = pruefeRollenwechsel(PERSONEN(), PERSONEN().map((p) => (p.id === "l2" ? { ...p, austritt: "2026-12-01" } : p)), "planer", opt);
+      expect(r.grund).toContain("von „Organisationsleitung\"");
+      expect(r.grund).not.toContain("„leitung");
+    }
+  });
+});
+
 /* In der App trägt jede Betriebssitzung `rolle: "kunde"` (App.jsx, RB-3) — entscheidend ist die Rolle der Person. */
 describe("Personalakte: Austritt einer Leitung", () => {
   const seite = (rolle, zugangRolle = rolle) => {

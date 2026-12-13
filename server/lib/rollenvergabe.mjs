@@ -88,15 +88,18 @@ export function darfVergeben(vergeber, ziel, bisher) {
 const tag = (w) => (w === undefined || w === null || w === "" ? null : w);
 const statusWert = (w) => tag(w) ?? "aktiv";
 
+/* Lesbare Rollennamen für die Austritts-Absage (wie ROLLENBEZEICHNUNG der Oberfläche). */
+const AUSTRITT_NAME = { leitung: "Organisationsleitung", planer: "Planung", subplaner: "Schichtverantwortung", mitarbeiter: "Beschäftigte", betriebsrat: "Betriebsrat" };
+
 /* Grund der Absage für Austritt, Status und Anonymisierung einer bestehenden Person, sonst null. */
 function rangGrund(vorher, neu, vergeber, nurVonOben) {
   const leitungVonUnten = vorher.rolle === "leitung" && !((RANG[vergeber] || 0) >= RANG.leitung);
   if (!leitungVonUnten && !nurVonOben) return null;
   const austrittOderAnonym = tag(neu.austritt) !== tag(vorher.austritt) || !!neu.anonym !== !!vorher.anonym;
   if (nurVonOben && austrittOderAnonym)
-    return `Austritt und Anonymisierung von ${rolleText(vorher.rolle)} ändert nur, wer über dieser Rolle steht.`;
+    return `Austritt und Anonymisierung von ${rolleText(AUSTRITT_NAME[vorher.rolle] || vorher.rolle)} ändert nur, wer über dieser Rolle steht.`;
   if (leitungVonUnten && (austrittOderAnonym || statusWert(neu.status) !== statusWert(vorher.status)))
-    return `Austritt und Status von ${rolleText(vorher.rolle)} ändert nur eine Leitung oder eine höhere Rolle.`;
+    return `Austritt und Status von ${rolleText(AUSTRITT_NAME[vorher.rolle] || vorher.rolle)} ändert nur eine Leitung oder eine höhere Rolle.`;
   return null;
 }
 
