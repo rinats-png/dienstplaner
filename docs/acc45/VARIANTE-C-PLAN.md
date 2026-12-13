@@ -333,7 +333,7 @@ selbst aufrufen, wird nicht verfolgt; dafür steht die Klasse der aufrufenden Fu
   (auf die Auswahl beschränkt), `istNachfolger`, `schreibvorgangMerken` (Vermerk im Arbeitsspeicher, `put-vermerk.mjs`);
   seit C2 `teilwegAuswahl`, `bestandLesenAuswahlStreng`, `teilwegTeile` und `teileSchreiben` (mit Parität).
 - **K, nur Kern** (bleibt ganz): `archivAngleichen`, `archivFehler`, `archivGeaendert`, `aufgabenOhnePlatzhalter`,
-  `austrittFehler`, `austrittProtokollZeilen`, `bestandDienstartOrtFehler`, `bestandGrenzenFehler`,
+  `austrittFehler`, `letzteLeitungFehler`, `austrittProtokollZeilen`, `bestandDienstartOrtFehler`, `bestandGrenzenFehler`,
   `bestandKleingruppeFehler`, `bestandRufmerkerFehler`, `bestandRuhezeitFehler`, `bestandStandorteFehler`,
   `bestandTarifbindungFehler`, `betriebslisteAendernPruefen`, `betriebsratKontenZeilen`, `dienstartenAngleichen`,
   `dienstartenFehler`, `eigenerMandant`, `einheitenBedarfAngleichen`, `einheitenBedarfFehler`,
