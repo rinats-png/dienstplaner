@@ -13,6 +13,7 @@ import { verknuepfteImBetrieb } from "../lib/personenverknuepfung.mjs";
 import { selbeIdentitaet } from "../lib/lohnfreigabe-vergabe.mjs";
 import { aktivePerson } from "../lib/personengueltig.mjs";
 import { betriebstag } from "../lib/betriebszeit.mjs";
+import { nachweiseFaellig } from "../lib/einsatz-nachweis-ablage.mjs";
 import { nachweisSchluessel, nachweisErfassen, nachweisEntscheiden, entscheidungsweg, leitungen, heuteDieselbe } from "../lib/einsatz-nachweis.mjs";
 
 /* ==========================================================================
@@ -61,7 +62,9 @@ async function nachweise(req, s, rolle, rumpf) {
     if (!rumpf) {
       const eigene = leitung ? liste : liste.filter((e) => e.personId === wer);
       await protokoll("lesen", kennung(req, s), "einsatznachweis", `Liste, ${eigene.length} Einträge`, { rolle, person: s.person, mandantId: m.id });
-      return antwort({ nachweise: eigene.map(sicht) });
+      /* Für die Löschlauf-Vorschau der Leitung: was davon heute fällig ist. */
+      const f = leitung ? await nachweiseFaellig(store(), s.bestand, m, betriebstag(jetzt)) : null;
+      return antwort({ nachweise: eigene.map(sicht), ...(f && (f.entfernt || f.geleert) ? { faellig: f } : {}) });
     }
     const r = rumpf.aktion === "erfassen" ? nachweisErfassen(liste, m, { wer, leitung, rumpf, jetzt, id: randomUUID() })
       : rumpf.aktion === "entscheiden" && leitung ? nachweisEntscheiden(liste, m, { wer, rumpf, jetzt, gleich })

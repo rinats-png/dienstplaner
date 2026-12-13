@@ -369,7 +369,7 @@ selbst aufrufen, wird nicht verfolgt; dafür steht die Klasse der aufrufenden Fu
   Auswahl; Sicht der Antwort nur berührte Segmente wie heute), `pruefeGestaltSchritte` (F22 1b, C4), `schrumpfung`
   (Auswahl, sonst Stufe 1), `speicherwegAnonym` (nicht leer: Stufe 1), `uebergabenAngleichen` (Kernliste),
   `zusammenfuehren` (Rechte auf Kern und Auswahl, I10).
-- **L, nur Löschweg** (bleibt Stufe 1): `loeschlaufVorbereiten`, `ohneWirkung`, `standortLoeschen`, `stichtage`.
+- **L, nur Löschweg** (bleibt Stufe 1): `loeschlaufVorbereiten`, `nachweiseFaellig`, `ohneWirkung`, `standortLoeschen`, `stichtage`.
 - **Helfer aus `daten.mjs`** (direkt aufgerufen, Inhalt nicht verfolgt): `antwort` und `groesseMerken` (R; zählt Personen
   des Kerns), `sicherungenAusduennen` (A, nur Stufe 1), `gestaltVorab` (K; Betriebskennungen und Personenform des Rumpfs)
   und `altZu` (K), `sichtbarIn` (M; Sicht der Rolle für die Stempel-Integrität, in C aus Kern und Auswahl),

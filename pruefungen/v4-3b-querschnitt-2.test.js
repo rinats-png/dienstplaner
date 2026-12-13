@@ -36,6 +36,7 @@ import { ohneLuecken1212 } from "./luecken-1212-nachtrag.mjs";   // 12.12.: klei
 import { ohneTextabstand1213 } from "./textabstand-1213-nachtrag.mjs";   // WCAG 1.4.12: Klasse an der Diagrammachse
 import { ohneHoechst1212 } from "./hoechst-1212-nachtrag.mjs";   // 12.12.: Höchstzahl mit Begründung, vergangene Tauschgesuche
 import { ohneTelefon1213 } from "./telefon-1213-nachtrag.mjs";   // 13.12.: veralteter Stand, Verfügbarkeit am Telefon
+import { ohneProtokollrolle1213 } from "./protokollrolle-1213-nachtrag.mjs";   // 13.12.: Rolle im Bestätigungsprotokoll (App.jsx wer())
 import { ohneLesefenster1213 } from "./lesefenster-1213-nachtrag.mjs";   // 13.12.: Lesefenster, Ladezustand im Ladegerüst (+2 Zeilen App.jsx)
 import { ohneTausch1212 } from "./tausch-1212-nachtrag.mjs";   // 12.12.: Tauschbörse am Telefon, Zähler offene Schichten, „ohne Uhrzeit“
 import { ohneZeittext } from "./zeittext-nachtrag.mjs";   // 12.12.: zweiter Abschnitt in Zeittexten, Kommentar dort
@@ -290,7 +291,7 @@ function rueckgerechnet(datei, tabelle = QUERSCHNITT2_ZUORDNUNG, text = lies(dat
   text = ohneTextabstand1213(datei, ohneLuecken1212(datei, ohneMeldung1213(datei, ohneKleinkram1213(datei, ohneTelefon1213(datei, ohneStempelhinweis(datei, text))))));
   const stellen = tabelle[datei] || [];
   let i = 0, ersetzt = 0;
-  const aus = ohneSchriftNachtrag(ohneW8Nachtrag(datei, ohneRahmenNachtrag(datei, ohneAppPin(datei, ohneW3Handbuch(datei, ohneW35Scroll(datei, ohneW61Uebergang(datei, ohneW110Kopfband(datei, ohneW153Hinweis(datei, ohneW196Nachtrag(datei, ohneW197Nachtrag(datei, ohneW203Vertretung(datei, ohneW209(datei, ohneW214(datei, ohneAnwT031(datei, ohneAbwesenheitEinteilungen(datei, ohnePerf1212(datei, ohneRuheWarnung(datei, ohneFokus1212(datei, ohneZeittext(datei, ohneVerwerfen1212(datei, ohneTausch1212(datei, ohneDemo34(datei, ohneEinrichtung1213(datei, ohneLesefenster1213(datei, ohneGroesse1213(datei, ohneHoechst1212(datei, text))))))))))))))))))))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  const aus = ohneSchriftNachtrag(ohneW8Nachtrag(datei, ohneRahmenNachtrag(datei, ohneAppPin(datei, ohneW3Handbuch(datei, ohneW35Scroll(datei, ohneW61Uebergang(datei, ohneW110Kopfband(datei, ohneW153Hinweis(datei, ohneW196Nachtrag(datei, ohneW197Nachtrag(datei, ohneW203Vertretung(datei, ohneW209(datei, ohneW214(datei, ohneAnwT031(datei, ohneAbwesenheitEinteilungen(datei, ohnePerf1212(datei, ohneRuheWarnung(datei, ohneFokus1212(datei, ohneZeittext(datei, ohneVerwerfen1212(datei, ohneTausch1212(datei, ohneDemo34(datei, ohneEinrichtung1213(datei, ohneLesefenster1213(datei, ohneGroesse1213(datei, ohneHoechst1212(datei, ohneProtokollrolle1213(datei, text)))))))))))))))))))))))))))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     if (!stellen.length) return m;
     const st = stellen[i++];
     if (!(st && st.stufe === stufe)) return m;   // Fehler fällt über die Prüfsumme auf

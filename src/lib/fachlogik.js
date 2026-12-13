@@ -1369,6 +1369,14 @@ export const offeneErfassung = (m, p, bis) => {
    - recht:    gesetzliche Vorgabe — „gelesen" ankreuzen, Grund freiwillig
    Die Maschine selbst (Planungsassistent) setzt weiter nur Einteilungen
    ohne Befund; der Mensch darf über den Warndialog abweichen. */
+/** Die handelnde Person fürs Protokoll. `sitz.rolle` ist in der App immer „kunde" (nur der Betreiber weicht
+    ab); die tatsächliche Rolle steht an der Person. */
+export const handelndePerson = (sitz) => {
+  const p = (sitz && sitz.person) || null;
+  return { personId: p ? p.id : null, name: p ? `${p.vorname} ${p.nachname}` : "unbekannt",
+    rolle: (p && p.rolle) || (sitz ? sitz.rolle : null) };
+};
+
 /* Stufen, Gründe und Protokolleinträge stehen in src/warnstufen.js. */
 
 

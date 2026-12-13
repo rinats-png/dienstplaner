@@ -218,7 +218,7 @@ import { BetreiberMandanten } from "./ansichten/betreibermandanten.jsx";
 
 import { ZiehAnbieter, ZiehHinweis } from "./ui/ziehen.jsx";
 import { Sheet, BlattHinweis } from "./ui/leisten.jsx";
-import { gemeindeHinweis, LAENDER, BRANCHEN, ABW, demobestand, demoAnlage, aktive, personTag, besetzung, sollStunden, istStunden, ausgleichPruefen, stundenkonto, nachtJahr, pruefen, befundeFuer, preis, offeneErfassung, hindernisBefunde, hindernisse, schutzSperre, bestaetigungVermerken, zuschlagStunden, zuschlagWert, datenauskunft, nachweisLage, tagesaufgaben, einrichtungsstand, datevSaetze, lohnexportStand, lohnausgabeDateiname, VORMONAT_KATEGORIEN, lohnexportRueckfrage, mehrarbeitNr, datevCSV, freezeZeilen, lohnausgabeText, ALLE_STANDORTE } from "./lib/fachlogik.js";
+import { gemeindeHinweis, LAENDER, BRANCHEN, ABW, demobestand, demoAnlage, aktive, personTag, besetzung, sollStunden, istStunden, ausgleichPruefen, stundenkonto, nachtJahr, pruefen, befundeFuer, preis, offeneErfassung, hindernisBefunde, hindernisse, schutzSperre, bestaetigungVermerken, zuschlagStunden, zuschlagWert, datenauskunft, nachweisLage, tagesaufgaben, einrichtungsstand, datevSaetze, lohnexportStand, lohnausgabeDateiname, VORMONAT_KATEGORIEN, lohnexportRueckfrage, mehrarbeitNr, datevCSV, freezeZeilen, lohnausgabeText, ALLE_STANDORTE, handelndePerson } from "./lib/fachlogik.js";
 import { Mandantenrechner } from "./ansichten/mandantenrechner.jsx";
 import { BetreiberTarife } from "./ansichten/betreiber-tarife.jsx";
 import { Pakete } from "./ansichten/pakete.jsx";
@@ -1544,10 +1544,10 @@ function AppInnen() {
     });
     const bLog = (s, text) => ({ ...s, protokoll: [{ id: uid("l"), zeit: new Date().toLocaleString("de-DE"), text }, ...(s.protokoll || [])].slice(0, 300) });
     const jetzt = () => new Date().toLocaleString("de-DE");
-    /** Wer gerade bestätigt — für das Bestätigungsprotokoll. */
-    const wer = () => ({ personId: sitz && sitz.person ? sitz.person.id : null,
-      name: sitz && sitz.person ? `${sitz.person.vorname} ${sitz.person.nachname}` : "unbekannt",
-      rolle: sitz ? sitz.rolle : null });
+    /** Wer gerade bestätigt — für das Bestätigungsprotokoll. Der Server setzt Wer und Rolle beim Speichern
+        ohnehin selbst (rechte.mjs, bestaetigungenZusammen); der Stand hier gilt auch ohne Server und soll
+        deshalb dieselbe Rolle tragen: die der Person. */
+    const wer = () => handelndePerson(sitz);
 
     /* Die Antworten des Servers auf Stempel übernehmen (WP-07: auch für
        Stempel aus dem Puffer, die später durchkamen). Mehrere Quittungen

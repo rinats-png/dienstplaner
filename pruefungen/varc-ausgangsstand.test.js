@@ -106,7 +106,7 @@ const KETTE = Object.freeze({
   bestandFuerAntwort: "G", personenAngleichen: "G", pruefeGestaltSchritte: "G", schrumpfung: "G", speicherwegAnonym: "G",
   uebergabenAngleichen: "G", zusammenfuehren: "G",
   /* L */
-  loeschlaufVorbereiten: "L", ohneWirkung: "L", standortLoeschen: "L", stichtage: "L",
+  loeschlaufVorbereiten: "L", nachweiseFaellig: "L", ohneWirkung: "L", standortLoeschen: "L", stichtage: "L",
   /* Helfer aus daten.mjs selbst (oberste Ebene und Hüllen im Handler); Inhalt transitiv NICHT verfolgt */
   altZu: "K", antwort: "R", entscheidetKorrekturen: "L", entscheidetL: "L", finde: "L", gestaltVorab: "K",
   groesseMerken: "R", sicherungenAusduennen: "A", sichtbarIn: "M", sitzungEntscheidetAlt: "L",

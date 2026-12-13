@@ -16,7 +16,8 @@ import { WARNSTUFEN, stufeRang, hoechsteStufe, ruhezeitStufe, RUHEZEIT_GESETZ,
   ABWEICHUNG_GRUENDE, abwesenheitTagAufheben, bestaetigungsEintraege } from "../src/warnstufen.js";
 /* Seit WP-10 prüft der Server die Schichtverantwortung Feld für Feld in
    einheitZusammen (Kette B); einheitDarf gibt es nicht mehr. */
-import { eigenesZusammen, bestandFuerRolle, einheitZusammen } from "../server/lib/rechte.mjs";
+import { eigenesZusammen, bestandFuerRolle, einheitZusammen, bestaetigungenZusammen } from "../server/lib/rechte.mjs";
+import { handelndePerson } from "../src/lib/fachlogik.js";
 
 let zaehler = 0;
 const neueId = () => `id${++zaehler}`;
@@ -146,6 +147,19 @@ describe("Server: Rechte rund um Abweichungen und Selbstplanung", () => {
     /* Wer bestätigt hat, setzt der Server — nicht die Übermittlung. */
     expect(r.mandant.bestaetigungen).toHaveLength(1);
     expect(r.mandant.bestaetigungen[0]).toMatchObject({ personId: "p1", durch: "s1 S1", durchId: "s1", rolle: "subplaner" });
+  });
+
+  it("die vom Client geschickte Rolle „kunde\" überschreibt der Server auch im vollen Schreibumfang", () => {
+    const alt = mandant();
+    const r = bestaetigungenZusammen(alt, [{ ...eintrag("p2"), rolle: "kunde" }], { person: "l1", rolle: "leitung" }, null);
+    expect(r.liste[0]).toMatchObject({ durch: "l1 L1", durchId: "l1", rolle: "leitung" });
+  });
+
+  it("an der Quelle steht die Rolle der Person, nicht die der App-Sitzung", () => {
+    const l = person("l1", "e1", "leitung");
+    expect(handelndePerson({ rolle: "kunde", person: l })).toEqual({ personId: "l1", name: "l1 L1", rolle: "leitung" });
+    expect(handelndePerson({ rolle: "betreiber" })).toEqual({ personId: null, name: "unbekannt", rolle: "betreiber" });
+    expect(appQuelle()).toContain("const wer = () => handelndePerson(sitz);");
   });
 
   it("… aber nicht für eine Person aus einem fremden Bereich", () => {

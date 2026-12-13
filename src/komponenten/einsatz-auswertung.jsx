@@ -5,7 +5,7 @@
    Sichtbar nur, wenn der Server `einsatzAuswertung` meldet. Ist-Zeit, Abschluss und Lohnexport bleiben unberührt.
    `start`: ein schon geladener Stand (Prüfung).
    ========================================================================== */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import * as SP from "../speicher.js";
 import { auswertungAn } from "../lib/auswertung-schalter.js";
 import { fKurz, zeitpunktText } from "../lib/datum.js";
@@ -91,6 +91,21 @@ export function EinsatzNachweisKarte({ sitz, m, personId, api = SP, start = null
   if (!auswertungAn("einsatzNachweis") || !sitz || !sitz.person || sitz.person.rolle === "betriebsrat") return null;
   if (sitz.person.rolle !== "leitung" && sitz.person.id !== personId) return null;
   return <Nachweise key={String(personId)} m={m} personId={personId} api={api} start={start} leitung={krankRolle(sitz) === "leitung"} />;
+}
+
+/* Löschlauf-Vorschau der Leitung: Die Nachweise liegen neben dem Bestand — was davon fällig ist, zählt der Server.
+   `stand`: Betrieb der Oberfläche, nach dessen Änderung neu gefragt wird. `start`: ein schon geladener Stand (Prüfung). */
+export function LoeschlaufNachweise({ sitz, stand, api = SP, start = null }) {
+  const darf = auswertungAn("einsatzNachweis") && !!sitz && !!sitz.person && sitz.person.rolle === "leitung";
+  const [f, setF] = useState(start);
+  useEffect(() => {
+    if (!darf) return;
+    api.einsatzNachweis().then((d) => setF(d.faellig || null)).catch(() => setF(null));
+  }, [darf, stand, api]);
+  if (!darf || !f) return null;
+  return (<div data-loeschlauf-nachweise>Nachweise verlängerter Einsätze über der Frist: {f.entfernt} zu entfernen, {f.geleert} Begründungen
+    zu löschen. Sie gehen mit einem Löschlauf, der auch Daten des Betriebs löscht, oder mit dem täglichen Datenschutzlauf, wenn
+    dieser eingeschaltet ist.</div>);
 }
 
 const STATUS = { erfasst: "erfasst, noch nicht bestätigt", bestaetigt: "bestätigt", abgelehnt: "abgelehnt" };
