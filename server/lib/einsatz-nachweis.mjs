@@ -20,6 +20,8 @@
 import { createHash } from "node:crypto";
 import { einsatzAuswerten, einsatzAbschlussSperre } from "./einsatz.mjs";
 import { aktivePerson } from "./personengueltig.mjs";
+import { personalnummerNorm } from "./personalnummer.mjs";
+import { personalnummerWirksam } from "./personenverknuepfung.mjs";
 import { zeitpunktAusWanduhrErgebnis, betriebstag } from "./betriebszeit.mjs";
 
 export const NACHWEIS_PRAEFIX = "einsatznachweis:";
@@ -79,13 +81,19 @@ export function nachweiseErgaenzen(liste, gesichert, { stichtag = null, anonym =
   return { liste: neu.length ? [...liste, ...neu] : liste, ergaenzt: neu.length };
 }
 
-/** Die Nachweise einer Person für die Auskunft: Kennungen anderer Personen nur als Rolle.
+/** Hinweis der Auskunft zu fremden Freitexten. */
+export const NACHWEIS_AUSKUNFT_HINWEIS = "Begründungen und Entscheidungsgründe anderer Personen sind nicht enthalten — sie können "
+  + "Angaben zu Dritten tragen (Art. 15 Abs. 4 DSGVO); die Leitung gibt sie nach Prüfung heraus.";
+
+/** Die Nachweise einer Person für die Auskunft: Kennungen anderer Personen nur als Rolle, Freitexte nur die eigenen.
  * @param {any[]} liste @param {string|number} pid @param {Map<string, string>} rollen Kennung → Rolle */
 export function nachweiseFuerAuskunft(liste, pid, rollen) {
   const ich = String(pid);
   const wer = (id) => (String(id) === ich ? "selbst" : rollen.get(String(id)) || "andere Person");
   return liste.filter((e) => e.personId === ich).map((e) => {
     const r = { ...e, erfasstVon: wer(e.erfasstVon), ...(e.entschiedenVon !== undefined ? { entschiedenVon: wer(e.entschiedenVon) } : {}) };
+    if (String(e.erfasstVon) !== ich) delete r.begruendung;
+    if (String(e.entschiedenVon) !== ich) delete r.entscheidungsgrund;
     delete r.id;
     delete r.personId;
     return r;
@@ -127,13 +135,24 @@ export function nachweisErfassen(liste, m, { wer, leitung, rumpf, jetzt, id }) {
 }
 
 /**
- * Entscheidungsweg für `wer`: „unabhaengig“, „selbst“ (nur eine berechtigte Leitungsperson) oder null.
- * @param {any} e @param {string} wer @param {string[]} leiter aktive Leitungen @param {(a: string, b: string) => boolean} gleich
+ * Für „gibt es nur EINE Leitungsperson?“: nur sicher dieselbe — gleiche Kennung oder HEUTE dieselbe wirksame
+ * Personalnummer. Frühere Nummern zählen hier nicht (im Zweifel keine Selbstbestätigung). @param {any} m
  */
-export function entscheidungsweg(e, wer, leiter, gleich) {
+export const heuteDieselbe = (m) => {
+  const nummer = (id) => personalnummerNorm(personalnummerWirksam((m.personen || []).find((p) => p && String(p.id) === String(id))));
+  return (a, b) => String(a) === String(b) || (!!nummer(a) && nummer(a) === nummer(b));
+};
+
+/**
+ * Entscheidungsweg für `wer`: „unabhaengig“, „selbst“ (nur eine berechtigte Leitungsperson) oder null.
+ * @param {any} e @param {string} wer @param {string[]} leiter aktive Leitungen
+ * @param {(a: string, b: string) => boolean} gleich weit (auch frühere Nummern): schließt die Unabhängigkeit aus
+ * @param {(a: string, b: string) => boolean} [sicher] eng (heuteDieselbe): erlaubt die Selbstbestätigung
+ */
+export function entscheidungsweg(e, wer, leiter, gleich, sicher = (a, b) => a === b) {
   if (!leiter.includes(wer)) return null;
   if (!gleich(wer, e.erfasstVon) && !gleich(wer, e.personId)) return "unabhaengig";
-  return leiter.every((l) => gleich(wer, l)) ? "selbst" : null;
+  return leiter.every((l) => sicher(wer, l)) ? "selbst" : null;
 }
 
 /**
@@ -145,7 +164,7 @@ export function nachweisEntscheiden(liste, m, { wer, rumpf, jetzt, gleich }) {
   if (!e) return nein(404, "NACHWEIS", "Diesen Nachweis gibt es nicht.");
   if (e.status !== "erfasst") return nein(409, "ENTSCHIEDEN", "Über diesen Nachweis ist schon entschieden.");
   if (rumpf.entscheidung !== "bestaetigen" && rumpf.entscheidung !== "ablehnen") return nein(422, "ENTSCHEIDUNG", "Bitte bestätigen oder ablehnen.");
-  const weg = entscheidungsweg(e, wer, leitungen(m, betriebstag(jetzt)), gleich);
+  const weg = entscheidungsweg(e, wer, leitungen(m, betriebstag(jetzt)), gleich, heuteDieselbe(m));
   if (!weg) return nein(409, "VIER_AUGEN", "Darüber muss eine andere Leitungsperson entscheiden.");
   const ja = rumpf.entscheidung === "bestaetigen";
   if (ja && einsatzAbschlussSperre(m, e.startAm, e.endeAm)) return nein(409, "ABGESCHLOSSEN", "Der Einsatz berührt einen abgeschlossenen Monat. Er lässt sich nicht mehr bestätigen.");

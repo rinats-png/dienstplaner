@@ -13,7 +13,7 @@ import { verknuepfteImBetrieb } from "../lib/personenverknuepfung.mjs";
 import { selbeIdentitaet } from "../lib/lohnfreigabe-vergabe.mjs";
 import { aktivePerson } from "../lib/personengueltig.mjs";
 import { betriebstag } from "../lib/betriebszeit.mjs";
-import { nachweisSchluessel, nachweisErfassen, nachweisEntscheiden, entscheidungsweg, leitungen } from "../lib/einsatz-nachweis.mjs";
+import { nachweisSchluessel, nachweisErfassen, nachweisEntscheiden, entscheidungsweg, leitungen, heuteDieselbe } from "../lib/einsatz-nachweis.mjs";
 
 /* ==========================================================================
    EINSATZAUSWERTUNG (N08C-EINSAETZE, Betreiberentscheidung 2026-12-11, C+) — interne zeitabschnittsbezogene Auswertung
@@ -56,7 +56,7 @@ async function nachweise(req, s, rolle, rumpf) {
     const gruppe = new Map([[wer, await verknuepfteImBetrieb(store(), s.bestand, m, wer)]]);
     for (const id of ids) if (!gruppe.has(id)) gruppe.set(id, await verknuepfteImBetrieb(store(), s.bestand, m, id));
     const gleich = (a, b) => selbeIdentitaet(m, a, b) || !!gruppe.get(String(a))?.has(String(b)) || !!gruppe.get(String(b))?.has(String(a));
-    const sicht = (e) => ({ ...e, weg: leitung && e.status === "erfasst" ? entscheidungsweg(e, wer, leiter, gleich) : null });
+    const sicht = (e) => ({ ...e, weg: leitung && e.status === "erfasst" ? entscheidungsweg(e, wer, leiter, gleich, heuteDieselbe(m)) : null });
 
     if (!rumpf) {
       const eigene = leitung ? liste : liste.filter((e) => e.personId === wer);

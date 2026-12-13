@@ -50,6 +50,8 @@ async function neuerRaum() {
 
 const schluessel = (raum) => nachweisSchluessel(raum, "m1");
 const liste = async (raum) => (await laden().get(schluessel(raum), { type: "json" }))?.eintraege ?? [];
+const sicherungen = async (raum) => Promise.all((await laden().list({ prefix: `sicherung:${raum}:` })).blobs
+  .map((b) => laden().get(b.key, { type: "json" })));
 const GRUND = "Ablösung fiel aus, Dienst verlängert";
 async function erfassen(x, wer, personId, tag = "2026-12-05", begruendung = GRUND) {
   const r = await anfrage(auswertung, "/api/einsatzauswertung", { methode: "POST", token: x.token[wer],
@@ -130,8 +132,11 @@ describe("Aufbewahrung, Löschlauf, Anonymisierung", { timeout: 120000 }, () => 
     const v = await DL.datenschutzLauf(laden(), { jetzt: new Date(JETZT), modus: "vorschau", spur: false });
     expect(v.nachweiseFaellig).toBeGreaterThanOrEqual(1);
     expect(await liste(x.raum)).toHaveLength(2);
+    expect(await sicherungen(x.raum)).toEqual([]);
     const a = await DL.datenschutzLauf(laden(), { jetzt: new Date(JETZT), modus: "an", spur: false });
     expect(a.fehler).toEqual([]);
+    /* Nur die Nachweise waren fällig — trotzdem gibt es vorher eine Sicherung mit ihnen. */
+    expect((await sicherungen(x.raum)).map((s) => s.einsatzNachweise.length)).toEqual([2]);
     expect((await liste(x.raum)).map((e) => e.startAm)).toEqual(["2026-12-05T05:00:00.000Z"]);
   });
 
@@ -145,6 +150,7 @@ describe("Aufbewahrung, Löschlauf, Anonymisierung", { timeout: 120000 }, () => 
     b.mandanten[0].abweichungen = { "a2|2023-03-01": "F" };
     expect((await B.bestandSchreiben(laden(), x.raum, b, { erwarteterStand: g.stand, durch: "Pruefung" })).ok).toBe(true);
     await speichern(x.token.l1, (s) => { s.mandanten[0] = AUF.raeumen(s.mandanten[0], "2026-12-10").mandant; });
+    expect((await sicherungen(x.raum)).some((s) => s.einsatzNachweise?.length === 2)).toBe(true);
     expect((await liste(x.raum)).map((e) => e.startAm)).toEqual(["2026-12-05T05:00:00.000Z"]);
   });
 });
@@ -181,7 +187,21 @@ describe("Auskunft und Datenexport", { timeout: 120000 }, () => {
       expect(a.einsatzNachweise).toHaveLength(1);
       expect(a.einsatzNachweise[0]).toMatchObject({ begruendung: GRUND, status: "bestaetigt", erfasstVon: "selbst", entschiedenVon: "leitung" });
       expect(a.roh).not.toContain("Nur zur anderen Person");
+      expect(a.einsatzNachweiseHinweis).toContain("Art. 15 Abs. 4");
     }
+  });
+
+  it("Freitexte anderer (Begründung, Entscheidungsgrund) stehen nicht in der Auskunft", async () => {
+    const x = await neuerRaum();
+    const id = await erfassen(x, "l1", "a1", "2026-12-05", "Vermerk der Leitung zum Einsatz");
+    const e = await anfrage(auswertung, "/api/einsatzauswertung", { methode: "POST", token: x.token.l2,
+      rumpf: { aktion: "entscheiden", id, entscheidung: "ablehnen", begruendung: "Vermerk zur Ablehnung hier" } });
+    expect(e.status, e.roh).toBe(200);
+    const a = await api("/api/auskunft", { token: x.token.a1 });
+    expect(a.einsatzNachweise).toHaveLength(1);
+    expect(a.einsatzNachweise[0]).toMatchObject({ status: "abgelehnt", erfasstVon: "leitung" });
+    expect(a.roh).not.toContain("Vermerk der Leitung");
+    expect(a.roh).not.toContain("Vermerk zur Ablehnung");
   });
 
   it("Vollausgabe: die Nachweise des eigenen Betriebs sind dabei", async () => {

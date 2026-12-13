@@ -36,7 +36,7 @@
    ========================================================================== */
 
 import { fristen } from "./aufbewahrung.mjs";
-import { nachweiseFuerAuskunft } from "./einsatz-nachweis.mjs";
+import { nachweiseFuerAuskunft, NACHWEIS_AUSKUNFT_HINWEIS } from "./einsatz-nachweis.mjs";
 import { geplanterDienst, tagePlus } from "./zeiterfassung.mjs";
 import { accountLesenPerId } from "./accounts.mjs";
 import { BESTAETIGUNG_FELDER, wachbuchEigene, MODELL_FELDER_EIGEN, entwurfLesesicht } from "./sicht.mjs";
@@ -368,7 +368,7 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
     stempel: stempelOhneDritte(nachTag(m.einstempeln, pid), pid),
     ...(mitZeitfeldern(nachTag(m.einstempeln, pid)) ? { stempelZeitfelder: STEMPEL_ZEITFELDER_LEGENDE } : {}),
     istZeiten: nachTag(m.erfassung, pid),
-    ...(nachweise.length ? { einsatzNachweise: nachweise } : {}),
+    ...(nachweise.length ? { einsatzNachweise: nachweise, einsatzNachweiseHinweis: NACHWEIS_AUSKUNFT_HINWEIS } : {}),
     /* Monatsabschluss (WP-16): das eingefrorene Ist abgeschlossener Monate (Review H1) und die nach dem
        Abschluss abgewiesenen eigenen Stempel samt Zähler (Review M2). */
     istEingefroren: nachTag(eingefrorenFuerPerson(m, pid), pid),
