@@ -539,3 +539,10 @@ Inhalt: § 34a GewO – neue Sicherheits- und Leitstellenbetriebe prüfen Bewach
 - Inhalt: Lesezugriffe werden je Prozess begrenzt; Überzählige warten, bei Überlast Absage mit Wiederholungshinweis, ohne Abmelden und ohne Datenverlust.
 - Prüfungen: CI auf dem ausgelieferten Commit vollständig grün; drei unabhängige Prüfrunden (zwei mit Nachbesserung).
 - Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
+
+## 4bb — 13.12.2026, 12:17 Uhr (MEZ)
+- Bild `centric-dp:755f26a6` (`sha256:7f5deb16468e36f202d9b1cedf7547bd06616ef08f4fc29476e633447fd5a06d`); Rückweg `centric-dp:0c49282e`, Satz `.vor-20261213T111633Z`.
+- Inhalt: Ausnahme „bekannte Herkunft“ bei Anmeldeflut für Leitungen und Betreiber eingeschaltet (Betreiberfreigabe 13.12., Variante A); Code und zweiter Faktor bleiben Pflicht; je Code 32 Herkünfte, 14 Tage, 20 Versuche je 5 Minuten. In Produktion ist als vertrauter Proxy nur die feste Caddy-Adresse eingetragen.
+- Weiter ausgesperrt unter einer Flut: neue Herkunft, Leitung ohne zweiten Faktor, nach Neustart oder 14 Tagen ohne Anmeldung, Planung und Beschäftigte.
+- Prüfungen: CI auf dem ausgelieferten Commit vollständig grün; unabhängige Sicherheitsprüfung ohne blockierenden Befund.
+- Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
