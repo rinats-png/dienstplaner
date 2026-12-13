@@ -182,6 +182,7 @@ export const INVENTAR = {
   "/api/import/vorschau": ["import-sonden.test.js", "import-rumpfgrenze.test.js"],      // IMP-3: wie analyse
   "/api/import/uebernahme": ["import-sonden.test.js", "import-rumpfgrenze.test.js"],    // IMP-3: wie analyse, plus Bestätigungscode
   "/api/import/verwerfen": ["import-sonden.test.js", "import-rumpfgrenze.test.js"],     // IMP-3: wie analyse
+  "/api/rueckmeldungen": ["rueckmeldungen-106-107.test.js"],   // 106/107: nur Pilotbetriebe, jede Person nur eigene; Betreiber zentral
   "/api/planhistorie": ["planhistorie-1b.test.js"],   // 1B: nur Leitung; Speichern nur mit PLANHISTORIE_FREIGEGEBEN und Importschaltern, sonst 404
   "/api/hilfe/status": ["hilfe-assistent-i23.test.js"],    // WP-I23: jede bekannte Rolle außer Betreiber; Schalter CENTRIC_HILFE_ASSISTENT
   "/api/hilfe/frage": ["hilfe-assistent-i23.test.js"],     // WP-I23: wie status, 404 bei Schalter aus; Frage nie gespeichert

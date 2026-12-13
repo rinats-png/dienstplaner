@@ -145,6 +145,7 @@ import { standEntfernen } from "../lib/aenderungsstand.mjs";
 import { zustellen, pushSchluessel, geraetAbmelden, geraetAusRumpf, personBereinigen, zustellStatusEigene } from "../lib/versand.mjs";
 import { standFuerAuskunft } from "../lib/aenderungsstand.mjs";
 import { planhistorieLesen, planhistorieSicht, planhistorieNachfuehren, PLANHISTORIE_FREIGEGEBEN } from "../lib/planhistorie.mjs";
+import { rueckmeldungenLesen, rueckmeldungenFuerPerson, rueckmeldungenNachfuehren } from "../lib/rueckmeldung.mjs";
 import { nachweiseLesen, nachweiseNachfuehren, nachweiseWiederherstellen, nachweiseFaellig } from "../lib/einsatz-nachweis-ablage.mjs";
 import { auskunftBauen, auskunftQuelleLeitung, protokollZurPerson, kontoFuerAuskunft, AUSKUNFT_FUER_ANDERE } from "../lib/auskunft.mjs";
 import { modulProtokollZeilen, bestandOhneModuleinstellungen, BRANCHENMODULE, bestandGrenzenFehler, GRENZE_UNGUELTIG_CODE } from "../lib/branchenmodule.mjs";
@@ -3469,6 +3470,8 @@ async function behandeln(req, context, ctx) {
           /* 1B: historische Pläne anonymisierter Personen mit entfernen; ein Fehler hält die Nachweise nicht auf (beim Lesen ohnehin ausgeblendet). */
           await planhistorieNachfuehren(store, s.bestand, mNeu)
             .catch(() => protokoll("fehler", ks, "planhistorie", "Nachführen fehlgeschlagen").catch(() => {}));
+          await rueckmeldungenNachfuehren(store, s.bestand, mNeu)
+            .catch(() => protokoll("fehler", ks, "rueckmeldung", "Nachführen fehlgeschlagen").catch(() => {}));
           /* Vor dem Löschen ein Rückweg mit den Nachweisen (Kategorie und Frist wie vor dem Datenschutzlauf); ohne ihn bleibt
              alles liegen und der tägliche Lauf holt es nach. */
           await nachweiseNachfuehren(store, s.bestand, mNeu, { fristTag: lauf ? heuteBerlin() : null,
@@ -6506,6 +6509,8 @@ async function behandeln(req, context, ctx) {
       const inhalt = auskunftBauen(mitBerichtigung && selbst ? berichtigungenWirken(mA) : mA, personA, { raum: s.bestand, erstellt,
         umfang: selbst ? "selbst" : "leitung", einsatzNachweise: await nachweiseLesen(store, s.bestand, mA.id),
         planhistorie: await planhistorieLesen(store, s.bestand, mA.id),
+        /* Beschlüsse 106/107: eigene Meldungen sieht nur die Person selbst, deshalb nur in ihrer eigenen Auskunft. */
+        rueckmeldungen: selbst ? rueckmeldungenFuerPerson(await rueckmeldungenLesen(store, s.bestand, mA.id), personA.id) : [],
         ...zusatz, ...(mRohA ? { berichtigungen: berichtigungenZurPerson(mRohA, personA.id) } : {}) });
       await protokoll("auskunft", kA, "erfolg", `${selbst ? "selbst" : "durch Leitung"} · Person ${personA.id}`, wer);
       return antwort(inhalt, 200, { "content-disposition":

@@ -223,6 +223,7 @@ import { Mandantenrechner } from "./ansichten/mandantenrechner.jsx";
 import { BetreiberTarife } from "./ansichten/betreiber-tarife.jsx";
 import { Pakete } from "./ansichten/pakete.jsx";
 import { Hilfe } from "./ansichten/hilfe.jsx";
+import { BetreiberRueckmeldungen, RueckmeldungErinnerung } from "./ansichten/rueckmeldungen.jsx";
 import { OfflineSchalter } from "./ansichten/offline-schalter.jsx";
 import { Adressaenderungen } from "./ansichten/adressaenderungen.jsx";
 import { JugendschutzSchalter } from "./ansichten/jugendschutz-schalter.jsx";
@@ -2045,6 +2046,7 @@ function AppInnen() {
               {aktiveView === "rechner" && <Mandantenrechner db={db} />}
             {aktiveView === "pakete" && <Pakete db={db} akt={akt} />}
             {aktiveView === "tarife" && <BetreiberTarife db={db} akt={akt} />}
+            {aktiveView === "rueckmeldungen" && <BetreiberRueckmeldungen />}
             {aktiveView === "zweifaktor" && <BetreiberZweifaktor ui={{ H1, Card, CardHead, Btn, Inp, Field }} />}
             </>
           ) : (<>
@@ -2100,6 +2102,7 @@ function AppInnen() {
             {aktiveView === "uebergabe" && <Schichtuebergabe sitz={sitz} akt={akt} />}
             {aktiveView === "belastbarkeit" && <Belastbarkeit sitz={sitz} akt={akt} oeffneTag={setTag} />}
             {aktiveView === "mitnahme" && <Datenmitnahme sitz={sitz} akt={akt} />}
+            {aktiveView === "start" && <RueckmeldungErinnerung sitz={sitz} gehZu={setView} />}
             {aktiveView === "start" && <Prioritaeten sitz={sitz} akt={akt} gehZu={setView} oeffneTag={setTag} />}
             {aktiveView === "zeitachse" && <Zeitachse sitz={sitz} oeffneTag={setTag} akt={akt} />}
             {aktiveView === "aushang" && <SchwarzesBrett sitz={sitz} akt={akt} />}

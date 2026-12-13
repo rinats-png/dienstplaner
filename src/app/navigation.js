@@ -10,6 +10,7 @@ export const NAV_BETREIBER = [
   ["mandanten", "Mandanten"], ["selbststarts", "Selbststarts"], ["demos", "Demozugänge"],
   ["neu", "Neuer Mandant"], ["adressen", "Adressänderungen"],
   ["rechnungen", "Rechnungen"], ["tarife", "Tarife"], ["rechner", "Rechner"], ["pakete", "Pakete"],
+  ["rueckmeldungen", "Rückmeldungen"],
   ["zweifaktor", "Zwei-Faktor"]];
 /**
  * Navigation in sechs Bereichen statt neunzehn Einzelpunkten.
