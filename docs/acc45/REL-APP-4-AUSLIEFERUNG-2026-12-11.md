@@ -590,3 +590,9 @@ Inhalt: § 34a GewO – neue Sicherheits- und Leitstellenbetriebe prüfen Bewach
 - Rückweg-Hinweis: Neue Löschbuch-Art `rueckmeldung` (Betriebshandbuch); ein Rettungsbetrieb mit gespeicherten Mindestfunktionen kann auf einem älteren Stand seine Bereiche nicht mehr ändern.
 - Prüfungen: CI auf dem ausgelieferten Commit vollständig grün (18 Prüfungen).
 - Vorprüfung 0 Fehler, Wiederherstellungsprobe 1911 gleich / 0 abweichend, healthy, 200/200/200, API ohne Anmeldung 401.
+
+## 4bj — 14.12.2026, 01:03 Uhr (MEZ)
+- Bild `centric-dp:ad832920` (`sha256:1b51901acbd7b4194cdd889269d6c2f5668feb00482594d368ba352297b69e9a`), Commit `ad83292074b69056bc1ae2661433106a249c5b4a`; Rückweg `centric-dp:c4b9f513`, Satz `.vor-20261214T000309Z`.
+- Inhalt: Plan verbessern schlägt zusätzlich Tauschen und Verschieben vor und ersetzt auf Posten mit Pool (sofort wirksam, da der Planvorschlag eingeschaltet ist; Übernahme nur nach Bestätigung). Abgeschaltet mitgeliefert: Erklärfunktion (F1/F2), Erklärtext zum Planvorschlag (F13), Plan-Gutachten (F18), Governance-Blatt, gesperrter Buchungsweg der Leitung.
+- Prüfungen: CI auf dem ausgelieferten Commit vollständig grün (18 Prüfungen); unabhängige Prüfungen der Änderungen mit „ausliefern ja“.
+- Vorprüfung 0 Fehler, Wiederherstellungsprobe (Snapshot `e0dd2a6a…`) 1912 gleich / 0 abweichend / 0 fehlend, 6 Bestände lesbar, healthy, 0 Neustarts, 200/200/200, API ohne Anmeldung 401.
