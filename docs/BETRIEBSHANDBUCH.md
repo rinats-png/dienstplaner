@@ -772,7 +772,9 @@ Zugangsmittel wieder gelten. Jede Entscheidung steht in `zustand/widerrufstand-p
 
 **Buch verloren auf demselben Server.** `widerrufbuch-neu` und `kontowiderrufbuch-neu` verlangen genau eines von
 `--ohne-widerrufstand <Aktenzeichen>` (wie oben) oder `--alte-zugaenge-freigeben <Aktenzeichen>` (alte Zugänge gelten
-wieder, auch inzwischen widerrufene).
+wieder, auch inzwischen widerrufene). Beim Weg „ohne" werden erst alle Zugänge gesperrt, das neue Buch entsteht zuletzt:
+Bricht der Lauf ab (auch mit „Raum/Räume nicht lesbar"), Ursache beheben und **denselben Aufruf wiederholen**; bis dahin
+fehlt das Buch, und der Server lässt die betroffenen Zugänge nicht zu.
 
 **Nicht anwendbar beim Start.** Ist das Konto-Widerrufbuch unlesbar oder fehlt es, obwohl die Ablage eines kennt (oder
 bricht der Abgleich ab), startet der Server mit `FEHLER Widerrufstand`. Bis zum nächsten Start gilt dann **nur der

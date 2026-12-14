@@ -931,19 +931,24 @@ function entscheidungBeiVerlust({ ohneWiderrufstand, alteZugaengeFreigeben }) {
     : { weg: "freigegeben", aktenzeichen: aktenzeichenPruefen(alteZugaengeFreigeben, "--alte-zugaenge-freigeben") };
 }
 
-async function neuanfangAbschliessen({ z, daten, befehl, entscheidung }) {
-  let ruhend = null;
-  if (entscheidung.weg === "ohne") {
-    const { alleZugaengeRuhen, einschraenkungenLesen, einschraenkungenNachtragen } = await import("../server/lib/widerrufstand.mjs");
-    ruhend = await aufOrdnern(daten, z, async (st) => {
-      const n = await alleZugaengeRuhen(st);
-      /* Erst wenn das Konto-Buch da ist, kann die Ruhe auch darin stehen; sonst sammelt sie der Serverstart ein. */
-      if (await kontobuchLesen(z)) await einschraenkungenNachtragen(st, await einschraenkungenLesen(st));
-      return n;
-    });
-  }
-  await protokollieren(z, { zeit: new Date().toISOString(), befehl, ...entscheidung, ...(ruhend ? { zahlen: ruhend } : {}) });
-  return ruhend ? ruhenMeldung(entscheidung.aktenzeichen, ruhend) : null;
+/**
+ * „Ohne verlässlichen Widerrufstand": zuerst alle alten Zugänge ruhend setzen bzw. sperren — BEVOR das neue Buch
+ * entsteht. Das Buch ist der letzte Schritt: Bricht der Lauf davor ab, fehlt es weiter (der Server lässt dann nichts
+ * gelten), und derselbe Aufruf vollendet ihn. Nie erst das Buch und dann die Sperren.
+ */
+async function ruhenVorDemBuch({ z, daten, entscheidung }) {
+  if (entscheidung?.weg !== "ohne") return null;
+  const { alleZugaengeRuhen } = await import("../server/lib/widerrufstand.mjs");
+  const n = await aufOrdnern(daten, z, (st) => alleZugaengeRuhen(st));
+  if (n.unlesbar)
+    throw new SicherungsFehler(`${n.unlesbar} Raum/Räume nicht lesbar: Die Personen dort ruhen nicht. Kein Buch geschrieben. `
+      + "Ursache beheben und denselben Aufruf wiederholen (BETRIEBSHANDBUCH.md, Widerrufstand).", 2);
+  return n;
+}
+
+/** Entscheidung festhalten — vor dem Schreiben des Buchs. */
+async function entscheidungVermerken({ z, befehl, entscheidung, ruhend }) {
+  if (entscheidung) await protokollieren(z, { zeit: new Date().toISOString(), befehl, ...entscheidung, ...(ruhend ? { zahlen: ruhend } : {}) });
 }
 
 /* ---------------------------------------------------------------------------
@@ -1213,11 +1218,16 @@ export async function kontowiderrufbuchNeu({ zustand, daten, serverUrl, serverPr
   const ankerAlt = await umschlagDaten(path.join(path.resolve(daten), "centric", dateiname(KONTOBUCH_ANKER))).catch(() => null);
   const entscheidung = ankerAlt ? entscheidungBeiVerlust({ ohneWiderrufstand, alteZugaengeFreigeben }) : null;
   if (ankerAlt && /^[0-9a-f]{32}$/.test(ankerAlt.id)) buch.ids.push(ankerAlt.id);
+  const ruhend = await ruhenVorDemBuch({ z, daten: path.resolve(daten), entscheidung });
   const n = kontobuchEinsammeln(buch, await kontoStandImOrdner(path.join(path.resolve(daten), "centric")));
+  if (ruhend) {
+    /* Die Ruhe steht schon beim Entstehen im Buch (ein Schreibvorgang). */
+    const { einschraenkungenLesen, einschraenkungenInsBuch } = await import("../server/lib/widerrufstand.mjs");
+    einschraenkungenInsBuch(buch, await aufOrdnern(path.resolve(daten), z, einschraenkungenLesen));
+  }
+  await entscheidungVermerken({ z, befehl: "kontowiderrufbuch-neu", entscheidung, ruhend });
   await kontobuchSchreiben(z, buch);
-  const meldung = entscheidung
-    ? await neuanfangAbschliessen({ z, daten: path.resolve(daten), befehl: "kontowiderrufbuch-neu", entscheidung }) : null;
-  return { eintraege: n, meldung };
+  return { eintraege: n, meldung: ruhend ? ruhenMeldung(entscheidung.aktenzeichen, ruhend) : null };
 }
 
 /**
@@ -1242,12 +1252,18 @@ export async function widerrufbuchNeu({ zustand, daten, serverUrl, serverPruefen
   if (await ablageBelegt(path.resolve(daten)))
     throw new SicherungsFehler("Die Ablage ist in Benutzung (Prozesssperre .prozess: ein Server läuft). Erst stoppen. Nichts wurde angefasst.");
   const entscheidung = ankerAlt ? entscheidungBeiVerlust({ ohneWiderrufstand, alteZugaengeFreigeben }) : null;
+  const ruhend = await ruhenVorDemBuch({ z, daten: path.resolve(daten), entscheidung });
+  if (ruhend && await kontobuchLesen(z)) {
+    /* Gibt es das Konto-Buch, steht die Ruhe auch darin; sonst sammelt sie dessen Neuanfang bzw. der Serverstart ein. */
+    const { einschraenkungenLesen, einschraenkungenNachtragen } = await import("../server/lib/widerrufstand.mjs");
+    await aufOrdnern(path.resolve(daten), z, async (st) => einschraenkungenNachtragen(st, await einschraenkungenLesen(st)));
+  }
+  /* Erst jetzt einsammeln: Die eben gesperrten Codes und Verwalterschlüssel gehören ins neue Buch. */
   const a = await kontenImOrdner(path.join(path.resolve(daten), "centric"));
   const n = einsammeln(buch, a.konten, a);
+  await entscheidungVermerken({ z, befehl: "widerrufbuch-neu", entscheidung, ruhend });
   await buchSchreiben(z, buch);
-  const meldung = entscheidung
-    ? await neuanfangAbschliessen({ z, daten: path.resolve(daten), befehl: "widerrufbuch-neu", entscheidung }) : null;
-  return { eintraege: n, meldung };
+  return { eintraege: n, meldung: ruhend ? ruhenMeldung(entscheidung.aktenzeichen, ruhend) : null };
 }
 
 /* ---------------------------------------------------------------------------

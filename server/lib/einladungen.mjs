@@ -855,6 +855,15 @@ export async function einladungAusstellen(store, { sitzung: s, bestand, personId
   });
 }
 
+/** Wessen Einladung ist noch offen (das, was der Widerruf unten beenden würde)? Nur lesend. @returns {Promise<string[]>} */
+export async function personenMitOffenerEinladung(store, { raum, mandantId, personen }) {
+  const gemeint = new Set(personen.map(String));
+  const aus = [];
+  for (const alt of await metaListe(store, raum, mandantId))
+    if (gemeint.has(String(alt.person)) && !(await store.get(statusSchluessel(alt.id), { type: "json" }))) aus.push(String(alt.person));
+  return aus;
+}
+
 /** Wiedereintritt und Rückkehr: offene Einladungen der Personen von früher enden. @returns {Promise<string[]>} die Kennung je beendeter Einladung */
 export async function einladungenDerPersonenWiderrufen(store,
   { raum, mandantId, personen, jetzt = Date.now, grund = "wiedereintritt", nur = null }) {
