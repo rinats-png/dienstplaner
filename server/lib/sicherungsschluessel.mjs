@@ -57,6 +57,7 @@ const GRUND_TEXT = {
   "ablage-wiederhergestellt": "Die Daten wurden aus einer Sicherung wiederhergestellt. Danach gilt kein früherer "
     + "Sicherungsschlüssel mehr; eine Leitung muss einen neuen anlegen.",
   "ohne-epoche": "Der Schlüssel stammt aus der Zeit vor dem Wiederherstellungsschutz und muss neu angelegt werden.",
+  "vorzeitig-abgeloest": "Der Schlüssel wurde durch einen neueren, geprüften Schlüssel ersetzt und vorzeitig beendet.",
 };
 export const widerrufText = (grund) =>
   GRUND_TEXT[String(grund)] || "Der Ersteller darf den Schlüssel nicht mehr haben.";
@@ -238,3 +239,145 @@ export function skAnlageLesen(rumpf) {
 
 /** Umfang eines Schlüssels für Liste und Protokoll: betrieb, personal oder bisher (ohne Angabe angelegt). */
 export const skUmfangAnzeige = (sk) => (sk && SK_UMFAENGE.includes(sk.umfang) ? sk.umfang : "bisher");
+
+/* ==========================================================================
+   VORZEITIGER WIDERRUF ÄLTERER SCHLÜSSEL (Stabilisierung S2, vorbereitet)
+
+   Ohne Aufrufer im Server: kein Endpunkt, kein neues Recht, kein Zeitlauf. Produktiv nur nach ausdrücklicher
+   operativer Freigabe. Ein Widerruf ist endgültig; der Weg zurück ist allein ein neuer Schlüssel der Leitung.
+   Deshalb wird nur beendet, was ein vom Betreiber als geprüft benannter, jüngerer Schlüssel desselben Betriebs und
+   Zwecks ablöst. Schlüssel ohne Zweck (vor Nr. 46) löst jeder wiederkehrende Zweck ab; liefert der Ersatz keine
+   Personaldaten, der alte aber schon, nur mit `schmalerErlaubt`.
+
+   `pruefen` ist die Prüfung beim Gebrauch (arbeitssitzung.mjs, sicherungsschluesselPruefen); sie wird übergeben, weil
+   jenes Modul dieses einbindet. Nur im Serverprozess oder bei gestopptem Server ausführen: Der Widerruf erneuert die
+   Bindung der Schlüsselepoche (schluesselepoche.mjs), und deren Reihenfolge gilt nur innerhalb eines Prozesses.
+   ========================================================================== */
+
+/**
+ * @typedef {object} AbloesungsAuftrag
+ * @property {string} raum
+ * @property {string} mandantId
+ * @property {string[]} ersatz  Kennungen (acht Zeichen aus der Liste) der geprüften neuen Schlüssel
+ * @property {(sk: any) => Promise<{ok: boolean, endgueltig?: boolean}>} pruefen
+ * @property {boolean} [schmalerErlaubt]
+ * @property {any} [ablage]
+ * @property {() => number} [jetzt]
+ */
+
+const KENNUNG = /^[0-9a-f]{8}$/;
+const liefertPersonaldaten = (sk) => skUmfangAnzeige(sk) !== "betrieb";
+const juengerAls = (a, b) => String(a.angelegt || "") > String(b.angelegt || "");
+/** Lässt sich ein geprüfter Ersatz daraus machen? Heutiges Format und ein wiederkehrender Zweck. */
+const alsErsatzGeeignet = (sk) => SK_UMFAENGE.includes(sk.umfang)
+  && Object.prototype.hasOwnProperty.call(SK_ZWECKE, sk.zweck) && SK_ZWECKE[sk.zweck].wiederkehrend;
+
+async function ersatzGilt(e, { a, pruefen, jetzt }) {
+  if (await a.get(`skw:${e.hashHex}`, { type: "json" })) return false;
+  const sk = await a.get(`sk:${e.hashHex}`, { type: "json" });
+  return !!sk && Number(sk.bis) >= jetzt() && (await pruefen(sk)).ok === true;
+}
+
+/** Plan samt ganzer Prüfsummen; die bleiben in diesem Modul. */
+async function abloesungErheben({ raum, mandantId, ersatz, pruefen, schmalerErlaubt = false, ablage = null, jetzt = Date.now }) {
+  const nein = (grund) => ({ ok: /** @type {const} */ (false), grund });
+  if (typeof pruefen !== "function") return nein("pruefung-fehlt");
+  if (!raum || !mandantId) return nein("betrieb-fehlt");
+  if (!Array.isArray(ersatz) || !ersatz.length || !ersatz.every((k) => KENNUNG.test(String(k)))) return nein("ersatz-fehlt");
+  const a = ablage || sitzungsSpeicher();
+
+  /** @type {{hashHex: string, sk: any}[]} */
+  const alle = [];
+  let unlesbar = 0;
+  const { blobs } = await a.list({ prefix: "sk:" });
+  for (const b of blobs) {
+    let sk;
+    try { sk = await a.get(b.key, { type: "json" }); } catch (e) {
+      if (!dauerhaftUnlesbar(e)) throw e;
+      unlesbar++;
+      continue;
+    }
+    if (sk && sk.bestand === raum && sk.mandantId === mandantId) alle.push({ hashHex: b.key.slice(3), sk });
+  }
+
+  const neue = [];
+  for (const kennung of new Set(ersatz)) {
+    const treffer = alle.filter((e) => e.hashHex.startsWith(kennung));
+    if (treffer.length !== 1) return nein("ersatz-unbekannt");
+    const [e] = treffer;
+    if (await a.get(`skw:${e.hashHex}`, { type: "json" })) return nein("ersatz-unbekannt");
+    if (!alsErsatzGeeignet(e.sk)) return nein("ersatz-nicht-geeignet");
+    if (!(await ersatzGilt(e, { a, pruefen, jetzt }))) return nein("ersatz-ungueltig");
+    neue.push(e);
+  }
+
+  const widerrufen = [];
+  const behalten = [];
+  alle.sort((x, y) => String(x.sk.angelegt || "").localeCompare(String(y.sk.angelegt || "")) || x.hashHex.localeCompare(y.hashHex));
+  for (const e of alle) {
+    const { sk, hashHex } = e;
+    const zeile = { kennung: hashHex.slice(0, 8), angelegt: sk.angelegt || null, umfang: skUmfangAnzeige(sk),
+      zweck: typeof sk.zweck === "string" ? sk.zweck : null };
+    const bleibt = (grund) => behalten.push({ ...zeile, grund });
+    if (neue.includes(e)) { bleibt("ersatz"); continue; }
+    if (await a.get(`skw:${hashHex}`, { type: "json" })) { bleibt("bereits-widerrufen"); continue; }
+    if (!(Number(sk.bis) >= jetzt())) { bleibt("abgelaufen"); continue; }
+    const p = await pruefen(sk);
+    if (!p.ok) { bleibt(p.endgueltig ? "wirkungslos" : "nicht-pruefbar"); continue; }
+    const passend = neue.filter((n) => !zeile.zweck || n.sk.zweck === zeile.zweck);
+    if (!passend.length) { bleibt("kein-ersatz-gleichen-zwecks"); continue; }
+    const juengere = passend.filter((n) => juengerAls(n.sk, sk));
+    if (!juengere.length) { bleibt("neuer-als-ersatz"); continue; }
+    const voll = juengere.find((n) => !liefertPersonaldaten(sk) || liefertPersonaldaten(n.sk));
+    if (!voll && !schmalerErlaubt) { bleibt("umfang-schmaler"); continue; }
+    widerrufen.push({ zeile: { ...zeile, umfangSchmaler: !voll }, hashHex, ersatz: voll || juengere[0] });
+  }
+
+  /* Die Bestätigung hängt an dem, was geschieht: welche Schlüssel enden, wodurch ersetzt, mit oder ohne Verlust. */
+  const bestaetigung = hash(JSON.stringify([raum, mandantId, neue.map((n) => n.hashHex).sort(),
+    widerrufen.map((w) => [w.hashHex, w.ersatz.hashHex, w.zeile.umfangSchmaler])])).slice(0, 16);
+  return { ok: /** @type {const} */ (true), widerrufen, behalten, unlesbar, bestaetigung };
+}
+
+/**
+ * Vorschau: Welche Schlüssel würden enden, welche bleiben und warum? Ändert nichts an den Schlüsseln. Lässt sich die
+ * Ablage nicht lesen, gibt es keinen Plan.
+ * @param {AbloesungsAuftrag} auftrag
+ */
+export async function altschluesselPlan(auftrag) {
+  let p;
+  try { p = await abloesungErheben(auftrag); } catch { return { ok: false, grund: "ablage-nicht-lesbar" }; }
+  return p.ok === true ? { ...p, widerrufen: p.widerrufen.map((w) => w.zeile) } : p;
+}
+
+/**
+ * Den Plan ausführen, nur mit der Bestätigung aus der Vorschau desselben Stands. Vor jedem Widerruf wird der Ersatz
+ * erneut geprüft; beim ersten Fehler ist Schluss. `widerrufen` nennt die vollständig beendeten Schlüssel (fürs
+ * Protokoll). In `fehler` heißt `ohne-vermerk` oder `ohne-bindung`: gelöscht, aber gegen ein Zurückspielen nicht
+ * vollständig geschützt; `nicht-gespeichert`: der Schlüssel gilt weiter.
+ * @param {AbloesungsAuftrag & {bestaetigung?: string}} auftrag
+ */
+export async function altschluesselWiderrufen(auftrag) {
+  /** @type {string[]} */ const widerrufen = [];
+  /** @type {{kennung: string, grund: string}[]} */ const fehler = [];
+  const nein = (grund) => ({ ok: false, grund, widerrufen, fehler });
+  try {
+    const p = await abloesungErheben(auftrag);
+    if (p.ok !== true) return nein(p.grund);
+    if (auftrag.bestaetigung !== p.bestaetigung) return nein("plan-geaendert");
+    const { pruefen, jetzt = Date.now } = auftrag;
+    const a = auftrag.ablage || sitzungsSpeicher();
+    for (const w of p.widerrufen) {
+      if (!(await ersatzGilt(w.ersatz, { a, pruefen, jetzt }))) return nein("ersatz-ungueltig");
+      const sk = await a.get(`sk:${w.hashHex}`, { type: "json" });
+      if (!sk) continue;
+      const r = await schluesselWiderrufen(`sk:${w.hashHex}`, sk, "vorzeitig-abgeloest", { ablage: a, jetzt });
+      if (r === "voll") { widerrufen.push(w.zeile.kennung); continue; }
+      fehler.push({ kennung: w.zeile.kennung, grund: r || "nicht-gespeichert" });
+      return nein("widerruf-unvollstaendig");
+    }
+  } catch {
+    return nein("ablage-nicht-lesbar");
+  }
+  return { ok: true, widerrufen, fehler };
+}
