@@ -15,7 +15,7 @@ import { besetzungEinheit } from "../server/lib/engine/bereich.mjs";
 import { mitTagesdatum } from "../server/lib/engine/zeit.mjs";
 import { addDays } from "../server/lib/regelwerk.mjs";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
-import { antragUmsetzen, planungssicherheit } from "../src/lib/fachlogik.js";
+import { antragUmsetzen, planungssicherheit, tagesaufgaben } from "../src/lib/fachlogik.js";
 import { verteilung } from "../server/lib/engine/kennzahlen.mjs";
 import { bestandFuerRolle, zusammenfuehren } from "../server/lib/rechte.mjs";
 
@@ -234,6 +234,21 @@ describe("Tausch mit festem Partner (Anträge): Wirkung und Nachvollziehbarkeit"
     expect(neu.aenderungen.map((x) => [x.personId, x.datum, x.von, x.nach, x.vorlauf])).toEqual([
       [P(0), tag, "F", "-", 20], [P(1), tag, "-", "F", 20], [P(0), "2026-12-01", "-", "F", undefined]]);
     expect([neu.erfassung, neu.abwesenheiten]).toEqual([m.erfassung, m.abwesenheiten]);
+  });
+});
+
+describe("Aufgabe „Tauschgesuch mit Meldung“ zählt nur, was die Börse noch zeigt", () => {
+  const gesuch = (id, von, x = {}) => ({ id, personId: P(0), typ: "tausch", status: "offen", partnerId: null, interessenten: [P(1)], von, bis: von, ...x });
+  const titel = (anfragen) => {
+    const m = betrieb(2);
+    m.anfragen = anfragen;
+    const leitung = { ...m.personen[1], rolle: "leitung" };
+    const a = tagesaufgaben({ db: { mandanten: [m] }, mandant: m, person: leitung, rolle: "kunde" }).find((x) => x.art === "boerse");
+    return a ? a.titel : null;
+  };
+  it("vergangene, bestätigte und abgelehnte Gesuche zählen nicht; der heutige Tag zählt", () => {
+    expect(titel([gesuch("alt", "2026-11-19"), gesuch("heute", "2026-11-20")])).toBe("1 Tauschgesuch mit Meldung");
+    expect(titel([gesuch("alt", "2026-11-19"), gesuch("ja", "2026-11-25", { status: "genehmigt" }), gesuch("nein", "2026-11-26", { status: "abgelehnt" })])).toBeNull();
   });
 });
 

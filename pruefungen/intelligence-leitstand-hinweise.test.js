@@ -66,8 +66,8 @@ describe("F11 Frühwarnungen", () => {
 describe("F12 Abschluss-Prüfliste", () => {
   it("offene Tauschanfragen und negative Konten als Zählwerte; vier Punkte nennt die Prüfliste, was fehlt, steht daneben", () => {
     const m = betrieb();
-    m.anfragen = [{ id: "r1", personId: "p1", typ: "tausch", status: "offen", datum: "2026-11-05" },
-      { id: "r2", personId: "p2", typ: "tausch", status: "genehmigt", datum: "2026-11-06" }];
+    m.anfragen = [{ id: "r1", personId: "p1", typ: "tausch", status: "offen", von: "2026-11-05" },
+      { id: "r2", personId: "p2", typ: "tausch", status: "genehmigt", von: "2026-11-06" }];
     const r = abschlussPruefliste(m, "2026-11", HEUTE);
     expect(r.ok).toBe(true);
     expect(r.punkte.find((p) => p.art === "tausch_offen")).toMatchObject({ anzahl: 1, ziel: "tauschboerse" });
@@ -86,7 +86,7 @@ describe("F4 Wochenbriefing", () => {
   it("sieben Tage, Priorität durch Rechenkern: Verstoß vor Lücke vor offenem Vorgang vor Frist", () => {
     const m = betrieb({ bedarf: 2 });
     m.abweichungen = { "p3|2026-12-11": "N", "p3|2026-12-12": "F" };
-    m.anfragen = [{ id: "r1", personId: "p1", typ: "tausch", status: "offen", datum: "2026-12-12" }];
+    m.anfragen = [{ id: "r1", personId: "p1", typ: "tausch", status: "offen", von: "2026-12-12" }];
     m.qualifikationen = [...m.qualifikationen, { id: "qx", name: "Nachweis", gueltigMonate: 12 }];
     m.personen[0] = { ...m.personen[0], qualifikationen: ["qx"], qualNachweise: [{ qualId: "qx", ablauf: "2026-12-12" }] };
     const r = wochenbriefing(m, HEUTE);
@@ -137,7 +137,7 @@ describe("Schalter und Weg POST /api/leitstand-hinweise (echter Handler)", () =>
     m.qualifikationen = [...m.qualifikationen, { id: "qx", name: "Nachweis", gueltigMonate: 12 }];
     m.personen[0] = { ...m.personen[0], qualifikationen: ["qx"], qualNachweise: [{ qualId: "qx", ablauf: "2026-12-12" }] };
     m.abweichungen = { "p3|2026-12-14": "N", "p3|2026-12-15": "F" };
-    m.anfragen = [{ id: "r1", personId: "p2", typ: "tausch", status: "offen", datum: "2026-11-05" }];
+    m.anfragen = [{ id: "r1", personId: "p2", typ: "tausch", status: "offen", von: "2026-11-05" }];
     g.mandanten[0] = { ...m, personen: [...m.personen, ...stab(m.einheiten[0].id)] };
     const s = await U.raum("wpi29-sicht", g);
     const hole = (wer, rumpf) => U.post("leitstand-hinweise", rumpf, s.t[wer]);
