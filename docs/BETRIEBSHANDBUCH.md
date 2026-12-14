@@ -782,6 +782,11 @@ Betreiberzugang**: Konto, Zugangscode, laufende Sitzungen und Kalenderfeeds antw
 `kontowiderrufbuch`. Ursache beheben (beschädigte Datei beiseitelegen, Kopie zurückholen, §5.2) und **neu starten** —
 Zurücklegen im laufenden Betrieb genügt nicht. Ein Start ohne Buch, das es nie gab (neue Installation), sperrt nichts.
 
+**Person ruht nach einem Neustart erneut.** Das Buch wird beim Start nur ergänzt, nie gelockert. Ließ sich eine
+Aufhebung (Entsperren, Rückkehr nach Austritt) nicht ins Buch schreiben (Protokoll: „Widerrufstand der Personen nicht
+festgehalten“), oder wird eine Ablage von vor dem Entsperren zurückgespielt, setzt der nächste Start die Person wieder
+ruhend bzw. beendet ihre neuen Zugänge. Ursache beheben und erneut entsperren bzw. neu einladen.
+
 **Grenzen.** Widerrufe nach der letzten getrennten Kopie sind nach einem Totalverlust nicht erkennbar; eine alte Kopie
 mit passender alter Marke wird angenommen, wenn der Betreiber diese Marke angibt. Wiederherstellen **ohne** `--zustand`
 prüft nichts: Auf einem neuen Server bleibt dann alles gesperrt, solange die Bücher fehlen; werden alte Bücher von Hand
