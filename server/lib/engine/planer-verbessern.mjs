@@ -56,6 +56,12 @@
    VORGABEN_WIRKUNG_GRENZE; nichts erhöht), Arbeit vorab angemeldet, Schlussprüfung reserviert; Rest
    `ungeprueft`; über 500 Konflikte `konflikteAbgeschnitten`.
 
+   Großbetrieb (istGrossbetrieb): Passt nach der pauschalen Anmeldung nicht einmal die Nachrechnung EINER Änderung
+   in die Grenze, käme nie ein übernehmbarer Vorschlag heraus. Nur dann wird angemeldet, was wirklich gerechnet
+   wird (dieselbe Grenze, dieselben Prüfungen): Planprüfung mit Gesetzesstand nur doppelt, wenn die Ruhezeit
+   über 11 h liegt; ein schon geprüfter Stand (Zwischenspeicher von pruefen) nicht noch einmal. Kleinere
+   Betriebe rechnen unverändert.
+
    Datenschutz: Positivliste; Werte Zahlen, Wahrheitswerte, null, Kennungen (/^[A-Za-z0-9_.-]{1,64}$/),
    Wertelisten. Personenkennungen NUR in `vonPersonId`/`nachPersonId`. NUR für Leitung/Planung: `grund`
    (schutz, einschraenkung, sperre, nachweis, abwesend deuten auf besondere Kategorien) und die Zählwerte in
@@ -370,10 +376,15 @@ function eingabeFehler(m, ym, o) {
 }
 
 /** Kosten der Schlussprüfung für n Änderungen: zwei Planprüfungen (je mit Gesetzesstand) der vereinigten Umgebung und des Prüfzeitraums,
-    je Änderung Nachprüfung (P + 1 + 2 W, Bestandspersonen 2 P) und Besetzung des Tags. */
-const schlussKosten = (P, L, W, n) => 8 * P * (L + PRUEF_ZUSCHLAG) + n * (4 * P + 1 + 2 * W);
+    je Änderung Nachprüfung (P + 1 + 2 W, Bestandspersonen 2 P) und Besetzung des Tags. `staende`: Planprüfungen je Stand (2 mit
+    eigenem Gesetzesstand, 1 wenn er derselbe ist — nur im Großbetrieb so angemeldet). */
+const schlussKosten = (P, L, W, n, staende = 2) => 4 * staende * P * (L + PRUEF_ZUSCHLAG) + n * (4 * P + 1 + 2 * W);
 /** Kosten je Planprüfung einer Umgebung mit L Tagen (mit Gesetzesstand: doppelt). */
-const pruefKosten = (P, L) => 2 * P * (L + PRUEF_ZUSCHLAG);
+const pruefKosten = (P, L, staende = 2) => staende * P * (L + PRUEF_ZUSCHLAG);
+/** Großbetrieb: die Nachrechnung am Server (doppelt angemeldet) passt schon für EINE Änderung nicht in die Grenze. L = Tage des Schlusszeitraums. */
+const istGrossbetrieb = (P, L, W) => 2 * schlussKosten(P, L, W, 1) > VERBESSERN_GRENZE.aufwand;
+/** Planprüfungen je Stand, wie gesetzStand sie ausführt. */
+const staendeVon = (m) => (ruheStreng(m.einstellungen) === RUHEZEIT_GESETZ ? 1 : 2);
 
 /** Erster Tag des Monats NACH heute (heute selbst nie: Dienst kann begonnen/gestempelt sein); null, wenn keiner. */
 const ersterTag = (tage, heute) => tage.find((d) => d > heute) || null;
@@ -436,8 +447,16 @@ function verbessernRechnen(m, ym, o, anh) {
   const W = mf > 0 ? Math.ceil(mf) : 0;
   const { r: R } = umgebung(m, `${ym}-01`);
   const Lmax = nTage + 2 * (R + 7);
+  const gross = istGrossbetrieb(P, Lmax, W);
+  const st = gross ? staendeVon(m) : 2;
+  /* Im Großbetrieb ist die gesuchte Änderung schon in der Reserve der Schlussprüfung (die Grenze ist dort knapp). */
+  const offen = gross ? 1 : 0;
+  /* Schon geprüfte Umgebungen je Stand (nur Großbetrieb; pruefen hält das Ergebnis am Stand). */
+  const geprueft = new WeakMap();
+  const merken = (stand, a, b) => { const s = geprueft.get(stand); if (s) s.add(`${a}|${b}`); else geprueft.set(stand, new Set([`${a}|${b}`])); };
+  const schonGeprueft = (stand, a, b) => geprueft.get(stand)?.has(`${a}|${b}`) === true;
   const A = { rest: grenze, ausgeschoepft: false };
-  const leisten = (k, n) => { if (A.rest - k < schlussKosten(P, Lmax, W, n)) { A.ausgeschoepft = true; return false; } A.rest -= k; return true; };
+  const leisten = (k, n) => { if (A.rest - k < schlussKosten(P, Lmax, W, n, st)) { A.ausgeschoepft = true; return false; } A.rest -= k; return true; };
   const pbHoechst = planbefundAufwandHoechst(m, j);
   const PB = { rest: pbGrenze, ausgeschoepft: false };
   const pbLeisten = (k, n) => { if (PB.rest - k < 2 * n * pbHoechst) { PB.ausgeschoepft = true; return false; } PB.rest -= k; return true; };
@@ -447,7 +466,11 @@ function verbessernRechnen(m, ym, o, anh) {
     ungeprueft: 0, angeheftet: 0, nichtBewertet: ["ausgleichszeitraum", "wunsch"], aufwand: aufwandAus() };
 
   const nPruef = tageZwischen(von, bis);
-  if (!leisten(pruefKosten(P, nPruef), 0)) return { ...nein("aufwand"), aufwand: aufwandAus() };
+  if (!leisten(pruefKosten(P, nPruef, st), 0)) return { ...nein("aufwand"), aufwand: aufwandAus() };
+  /* Vorher-Stand eines Konflikts: Prüfzeitraum und Umgebung. Im Großbetrieb ist der Prüfzeitraum jedes Stands S schon gerechnet
+     (S0 oben, sonst beim Kandidaten, der S wurde). */
+  const vorherKosten = (stand, a, b, L) => (!gross ? pruefKosten(P, nPruef) + pruefKosten(P, L)
+    : schonGeprueft(stand, a, b) ? 0 : pruefKosten(P, L, st));
   const dIndex = new Map(m.dienstarten.map((d, i) => [d.id, i]));
   const dienstVon = new Map(m.dienstarten.map((d) => [d.id, d]));
   const personVon = new Map(m.personen.map((p) => [p.id, p]));
@@ -523,11 +546,12 @@ function verbessernRechnen(m, ym, o, anh) {
     const { a, b } = umgebung(m, d);
     const L = tageZwischen(a, b);
     /* Vorher: Auslöser im Prüfzeitraum, Umgebung, Einsatzprüfung der bestehenden Einteilung, Ersatzsuche, Ersatzruhe von p (B6). */
-    if (!leisten(pruefKosten(P, nPruef) + pruefKosten(P, L) + P * L + 3 * P + 1, aenderungen.length) || !pbLeisten(pbHoechst, aenderungen.length)) { ungeprueft = liste.length - i; abgebrochen = true; break; }
+    if (!leisten(vorherKosten(S, a, b, L) + P * L + 3 * P + 1, aenderungen.length + offen) || !pbLeisten(pbHoechst, aenderungen.length)) { ungeprueft = liste.length - i; abgebrochen = true; break; }
     const ausloeser = ausloeserIds(S, von, bis, K.grund, p.id, d, da.id);
     /* B3: nicht auffindbar ohne frühere Änderung ⇒ unveraendert (nie mitgelöst); mit früherer Änderung im selben Zeitraum weg ⇒ mitgelöst. */
     if (!ausloeser.length) { if (aenderungen.length) mitgeloest++; else unveraendert++; continue; }
     const vorBs = vereint(befundeMitStufe(S, a, b), befundeMitStufe(S, von, bis));
+    merken(S, a, b);
     const vorKarte = befundKarte(vorBs);
     const ohne = { ...S, abweichungen: { ...S.abweichungen, [kp]: "-" } };
     if (!ersatzruheEntfernenOk(S, ohne, p, d)) { unveraendert++; continue; }
@@ -541,13 +565,14 @@ function verbessernRechnen(m, ym, o, anh) {
       if (versuche >= VERBESSERN_GRENZE.versuche) break;
       versuche++;
       const kq = `${q.id}|${d}`;
-      if (!leisten(pruefKosten(P, nPruef) + pruefKosten(P, L) + P * L + 3 * P + 1 + 2 * W, aenderungen.length) || !pbLeisten(pbHoechst, aenderungen.length)) { abbruch = true; break; }
+      if (!leisten(pruefKosten(P, nPruef, st) + pruefKosten(P, L, st) + P * L + 3 * P + 1 + 2 * W, aenderungen.length + offen) || !pbLeisten(pbHoechst, aenderungen.length)) { abbruch = true; break; }
       const S1 = { ...ohne, abweichungen: { ...ohne.abweichungen, [kq]: da.id } };
       const np = nachpruefen(ohne, S1, [{ personId: q.id, datum: d, dienstId: da.id }], nachBudget, { verdraengungGeprueft: true });
       if (!np.durch) continue;
       if (verdraengt(S, S1, d, new Set([kp, kq]))) continue;
       const nachMon = befundeMitStufe(S1, von, bis);
       const nachBs = vereint(befundeMitStufe(S1, a, b), nachMon);
+      merken(S1, a, b);
       if (nachBs.istOffen) continue;                                             // Ist-Daten nicht bewertbar: nichts behaupten
       if (neuerBefund(vorKarte, befundKarte(nachBs))) continue;
       const nachAus = new Set(nachMon.liste.map(({ b: x }) => String(x.id)));
@@ -577,10 +602,11 @@ function verbessernRechnen(m, ym, o, anh) {
     if (benutzt.has(kp) || S.abweichungen[kp] !== da.id) continue;
     const { a, b } = umgebung(m, d);
     const L = tageZwischen(a, b);
-    if (!leisten(pruefKosten(P, nPruef) + pruefKosten(P, L) + P * L + P, neue) || !pbLeisten(pbHoechst, neue)) break;
+    if (!leisten(vorherKosten(S, a, b, L) + P * L + P, neue + offen) || !pbLeisten(pbHoechst, neue)) break;
     const ausloeser = ausloeserIds(S, von, bis, K.grund, p.id, d, da.id);
     if (!ausloeser.length) { unveraendert--; mitgeloest++; continue; }
     const vorBs = vereint(befundeMitStufe(S, a, b), befundeMitStufe(S, von, bis));
+    merken(S, a, b);
     const vorKarte = befundKarte(vorBs);
     const partner = neutralOrdnen(m.personen.filter((q) => {
       const w = S.abweichungen[`${q.id}|${d}`];
@@ -603,7 +629,7 @@ function verbessernRechnen(m, ym, o, anh) {
       if (entfernt.some((e) => entfernenVorgaben(m, personVon.get(e.personId), e.datum).muss)) continue;
       versuche[x.typ]++;
       const n = setzt.length;
-      if (!leisten(pruefKosten(P, nPruef) + pruefKosten(P, L) + P * L + n * (3 * P + 1 + 2 * W), neue + n) || !pbLeisten(n * pbHoechst, neue + n)) { abgebrochen = true; break; }
+      if (!leisten(pruefKosten(P, nPruef, st) + pruefKosten(P, L, st) + P * L + n * (3 * P + 1 + 2 * W), neue + n) || !pbLeisten(n * pbHoechst, neue + n)) { abgebrochen = true; break; }
       const ohne = { ...S, abweichungen: nachSchritten(S.abweichungen, entfernt) };
       const S1 = { ...ohne, abweichungen: nachSchritten(S.abweichungen, entfernt, setzt) };
       const beruehrt = new Set([...entfernt, ...setzt].map(schluesselVon));
@@ -613,6 +639,7 @@ function verbessernRechnen(m, ym, o, anh) {
       if (entfernt.some((e) => !ersatzruheEntfernenOk(S, S1, personVon.get(e.personId), e.datum))) continue;
       const nachMon = befundeMitStufe(S1, von, bis);
       const nachBs = vereint(befundeMitStufe(S1, a, b), nachMon);
+      merken(S1, a, b);
       if (nachBs.istOffen || neuerBefund(vorKarte, befundKarte(nachBs))) continue;
       const nachAus = new Set(nachMon.liste.map(({ b: y }) => String(y.id)));
       if (ausloeser.every((id) => nachAus.has(id))) continue;
@@ -643,7 +670,7 @@ function verbessernRechnen(m, ym, o, anh) {
     if (abgebrochen) A.ausgeschoepft = true;
   }
   const nichtBewertet = [...(nichtBewertetSoll ? ["soll"] : []), ...(nichtBewertetVt ? ["verteilung"] : []), "ausgleichszeitraum", "wunsch"];
-  A.rest -= schlussKosten(P, Lmax, W, neue);
+  A.rest -= schlussKosten(P, Lmax, W, neue, st);
   PB.rest -= 2 * neue * pbHoechst;
   const ergebnis = { ok: true, ym, startwert, monatFreigegeben: freigegeben, aenderungen, konflikte: alleK.length, konflikteAbgeschnitten, unveraendert, mitgeloest,
     ungeprueft, angeheftet, nichtBewertet, aufwand: aufwandAus() };
@@ -838,7 +865,10 @@ function bestandAbgleich(m, ym, liste, heute, anh, vorgabenAufwand, nachrechnen)
   const W = mf > 0 ? Math.ceil(mf) : 0;
   const nTage = dim_(j, Number(ym.slice(5, 7)) - 1);
   const { r: R } = umgebung(m, `${ym}-01`);
-  if (P * nTage > VERBESSERN_GRENZE.personenTage || (nachrechnen ? 2 : 1) * schlussKosten(P, nTage + 2 * (R + 7), W, n) > VERBESSERN_GRENZE.aufwand
+  const L = nTage + 2 * (R + 7);
+  /* Großbetrieb: angemeldet, was gerechnet wird (vier Planprüfungen je Stand; der Rang nutzt dieselben Ergebnisse). */
+  const kosten = istGrossbetrieb(P, L, W) ? schlussKosten(P, L, W, n, staendeVon(m)) : (nachrechnen ? 2 : 1) * schlussKosten(P, L, W, n);
+  if (P * nTage > VERBESSERN_GRENZE.personenTage || kosten > VERBESSERN_GRENZE.aufwand
     || 2 * n * planbefundAufwandHoechst(m, j) > VERBESSERN_GRENZE.planbefund) return nein("aufwand");
   const personVon = new Map(m.personen.map((p) => [p.id, p]));
   const dienstVon = new Map(m.dienstarten.map((d) => [d.id, d]));

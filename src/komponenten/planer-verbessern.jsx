@@ -112,6 +112,19 @@ export const VERBESSERN_TEXTE = Object.freeze({
   }),
 });
 
+/**
+ * Rückmeldung ohne Änderungsliste. „Keine Verbesserung gefunden“ nur, wenn auch alles geprüft wurde: Endete der Lauf an der Rechengrenze,
+ * steht da, wie viele Konflikte offen blieben (nie ein stiller Abbruch). @param {any} d Antwort des Servers
+ */
+export function verbessernLeerText(d) {
+  const zahl = (x) => (Number.isInteger(x) && x > 0 ? x : 0);
+  const konflikte = zahl(d && d.konflikte), offen = zahl(d && d.ungeprueft) + zahl(d && d.konflikteAbgeschnitten);
+  if (offen && offen >= konflikte) return `Nicht geprüft: Für diesen Betrieb ist die Prüfung zu umfangreich. Keiner der ${konflikte} gefundenen Konflikte wurde geprüft. Das heißt nicht, dass es keine Verbesserung gibt. Es wurde nichts verändert.`;
+  if (offen) return `Die Prüfung wurde an der Rechengrenze beendet: ${offen} von ${konflikte} gefundenen Konflikten wurden nicht geprüft. Bei den übrigen wurde keine Verbesserung gefunden. Es wurde nichts verändert.`;
+  if (d && d.aufwand && d.aufwand.ausgeschoepft === true) return "Die Prüfung wurde an der Rechengrenze beendet. Bis dahin wurde keine Verbesserung gefunden; es kann trotzdem welche geben. Es wurde nichts verändert.";
+  return VERBESSERN_TEXTE.keiner;
+}
+
 /** „Do 03.12.“ — Wochentag und Tag, damit die Liste ohne Kalender lesbar ist. */
 const tagText = (d) => `${DOW[dow(d)]} ${fKurz(d)}`;
 /** „07.01.2027“. */
@@ -370,7 +383,7 @@ export function PlanerVerbessern({ m, ym, sitz, akt, startOffen = false, freigeg
     if (!gilt()) return;   // anderer Monat: am Plan hat sich nichts geändert, die Liste verfällt am Server
     if (!r.ok) { verwerfen(); setStatus(statusAus(r)); return; }
     const d = r.daten, n = Array.isArray(d.aenderungen) ? d.aenderungen.length : 0;
-    if (!d.vorschlag || n === 0) { verwerfen(); setAnsageArt("status"); setStatus({ ok: true, text: VERBESSERN_TEXTE.keiner, code: null }); return; }
+    if (!d.vorschlag || n === 0) { verwerfen(); setAnsageArt("status"); setStatus({ ok: true, text: verbessernLeerText(d), code: null }); return; }
     const zahl = (x) => (Number.isInteger(x) ? x : 0);
     setListe({ id: d.vorschlag, aenderungen: d.aenderungen, ziel: zielVon(d.ziel), grenze: !!(d.aufwand && d.aufwand.ausgeschoepft === true) || zahl(d.konflikteAbgeschnitten) > 0,
       zaehler: `${VERBESSERN_TEXTE.zaehler}: ${zahl(d.konflikte)}; unverändert: ${zahl(d.unveraendert)}; durch andere Änderungen schon behoben: ${zahl(d.mitgeloest)}; nicht geprüft: ${zahl(d.ungeprueft) + zahl(d.konflikteAbgeschnitten)}.` });

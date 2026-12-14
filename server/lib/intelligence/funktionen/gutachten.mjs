@@ -177,7 +177,8 @@ export function verbesserungText(m, ym, r) {
   const vorzeitig = r.ungeprueft > 0 || r.konflikteAbgeschnitten > 0 || r.aufwand.ausgeschoepft === true;
   const saetze = [];
   if (!vorher.length) saetze.push("Die Prüfung nennt für diesen Monat keine Befunde.");
-  else if (!aenderungen) saetze.push(`„Plan verbessern“ findet keine Änderung. Offen: ${befundeZaehlen(offen)}.`);
+  else if (!aenderungen) saetze.push(vorzeitig ? `„Plan verbessern“ nennt keine Änderung, hat aber nicht alles geprüft. Offen: ${befundeZaehlen(offen)}.`
+    : `„Plan verbessern“ findet keine Änderung. Offen: ${befundeZaehlen(offen)}.`);
   else {
     saetze.push(`${aenderungen === 1 ? "1 Änderung löst" : `${aenderungen} Änderungen lösen`} ${geloest} von ${vorher.length === 1 ? "1 Befund" : `${vorher.length} Befunden`}.`);
     if (!offen && !neu) saetze.push("Damit sind alle Konflikte gelöst (nachgerechnet).");
