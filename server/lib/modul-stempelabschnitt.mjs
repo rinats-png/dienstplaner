@@ -25,6 +25,8 @@ const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 
 /** Kennung am Anfang von erfassung.grund für ein zweites Paar, das nicht automatisch bestätigt wird. */
 export const GETEILT_PRUEFEN = "GETEILT_PRUEFEN";
+/** konfliktGrund am Stempel (P1): beim Ausstempeln lag schon eine bestätigte Ist-Zeit oder ein offener Antrag vor. */
+export const IST_VORHANDEN = "ist_vorhanden";
 /** Kennzeichen eines ersten Paars, nach dem kein zweites beginnt (unvollständig oder ungeklärt). */
 const ERSTES_PAAR_UNKLAR = ["START_FEHLT", "START_VERALTET", "KONFLIKT", "DAUER_NULL"];
 /** Kennzeichen am zweiten Paar, die die Ist-Zeit zur Prüfung stellen. */
@@ -101,7 +103,9 @@ export function zweitesPaar(m, person, datum, alt, art) {
   return da && !paarUeberLueckeFuer(da, datum, alt.start, alt.ende, alt.endeDatum) ? "start" : null;
 }
 /** Das erste Paar ist weder unvollständig noch ungeklärt (ERSTES_PAAR_UNKLAR). */
-const erstesPaarKlar = (alt) => { const mk = Array.isArray(alt.markierungen) ? alt.markierungen : []; return !ERSTES_PAAR_UNKLAR.some((x) => mk.includes(x)); };
+const erstesPaarKlar = (alt) => { const mk = Array.isArray(alt.markierungen) ? alt.markierungen : [];
+  /* P1: KONFLIKT nur mit der schon vorhandenen Ist-Zeit lässt das erste Paar vollständig — das zweite wird gestempelt. */
+  return !ERSTES_PAAR_UNKLAR.some((x) => mk.includes(x) && !(x === "KONFLIKT" && alt.konfliktGrund === IST_VORHANDEN)); };
 
 /**
  * GD-B2: Für den Monatsabschluss (offenePunkte, opt.zweitesPaarFehlt): ist der Eintrag `Person|Tag` ein geplanter geteilter
@@ -158,6 +162,7 @@ export function zweitesPaarFehltPruefer(m) {
 export function erfassungZweiterAbschnitt(erf, alt, a2, { pruefen: zusatz = false, langMinuten = null } = {}) {
   if (!istObjekt(erf) || erf.korrigiert === true) return null;
   if (istObjekt(alt) && Array.isArray(alt.korrekturen) && alt.korrekturen.length) return null;
+  if (istObjekt(alt) && alt.konfliktGrund === IST_VORHANDEN) return null;        // P1: bestätigte Ist-Zeit nicht ändern
   if (!istObjekt(a2)) return null;
   const zweiterAbschnitt = { start: a2.start, ende: a2.ende };
   const start = erf.start || (istObjekt(alt) ? alt.start : null);

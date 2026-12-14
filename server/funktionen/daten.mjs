@@ -164,7 +164,7 @@ import { modulProtokollZeilen, bestandOhneModuleinstellungen, BRANCHENMODULE, be
 import { bestandTarifbindungFehler, TARIFBINDUNG_UNGUELTIG_CODE } from "../lib/tarifbindung.mjs";
 import { wachbuchAnhaengen, wachbuchEintragRolle, WACHBUCH_RUMPF_MAX, WB } from "../lib/modul-wachbuchweg.mjs";
 import { objektberichtAbfrage, objektberichtErzeugen, objektberichtRolle, OB } from "../lib/modul-objektberichtweg.mjs";
-import { zweitesPaar, zweitesPaarFehltPruefer, zweitesPaarGrenze, erfassungZweiterAbschnitt, paarUeberLuecke, GETEILT_PRUEFEN } from "../lib/modul-stempelabschnitt.mjs";
+import { zweitesPaar, zweitesPaarFehltPruefer, zweitesPaarGrenze, erfassungZweiterAbschnitt, paarUeberLuecke, GETEILT_PRUEFEN, IST_VORHANDEN } from "../lib/modul-stempelabschnitt.mjs";
 import { vomStempel } from "../lib/pruefstand.mjs";
 import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar, ARCHIV_ENTFERNEN_FREIGEGEBEN, ARCHIV_ENTFERNEN_GESPERRT,
   bereichsArchivBeantragen, bereichsArchivBestaetigen, bereichsArchivZurueckziehen, ARCHIV_VIER_AUGEN_PFLICHT } from "../lib/modul-bereichsplan.mjs";
@@ -4070,7 +4070,18 @@ async function behandeln(req, context, ctx) {
           /* Gibt es zu diesem Stempel schon eine Korrektur (WP-06), gilt deren
              Ist-Zeit — das nachgereichte Ende ändert sie nicht still. */
           const korrigiert = Array.isArray(alt.korrekturen) && alt.korrekturen.length > 0;
-          if (mitErfassung && !korrigiert) {
+          /* P1: Eine von einer Person bestätigte Ist-Zeit (Nachtrag, Selbstauskunft, Eingabe der Leitung) oder ein offener
+             Antrag liegt schon am Tag — etwa wenn ein offline erfasster Stempel erst danach eintrifft. Nicht still ersetzen:
+             Der Stempel bleibt als Beleg mit KONFLIKT, die Leitung klärt ihn über die Stempelkorrektur. */
+          const erfVor = (m.erfassung || {})[k];
+          const istVorhanden = mitErfassung && !korrigiert && !!erfVor
+            && (erfVor.bestaetigt === true || erfVor.selbstauskunft?.status === "offen");
+          if (istVorhanden) {
+            markieren("KONFLIKT");
+            neu.markierungen = markierungen;
+            neu.konfliktGrund = IST_VORHANDEN;
+          }
+          if (mitErfassung && !korrigiert && !istVorhanden) {
             const mitPause = (e) => (pauseMin !== undefined ? { ...e, pause: pauseMin } : e);
             eintraege.erfassung = {
               /* Dauer 0 vor ungeplant: Bestätigt würde 06:00–06:00 als 24 Stunden zählen. */
@@ -4102,7 +4113,7 @@ async function behandeln(req, context, ctx) {
              durch (Wiedereintritt, lib/raumsperre.mjs). */
           const ergSt = await stempelSchreiben(m, eintraege);
           if (ergSt.ok) {
-            return { ergSt, urteil, neu, zeit, erfassung: mitErfassung && !korrigiert ? eintraege.erfassung[k] : null, hinweise };
+            return { ergSt, urteil, neu, zeit, erfassung: eintraege.erfassung ? eintraege.erfassung[k] : null, hinweise };
           }
           /* Jeder gescheiterte Versuch steht im Protokoll — „wiederholt",
              solange noch einer folgt; erst der letzte ist ein Konflikt. Ein Rückfall auf den vollen Weg ist kein Versuch. */

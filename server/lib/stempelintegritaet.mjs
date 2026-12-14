@@ -65,7 +65,7 @@ import { gemesseneDauerMin, dauerMinText } from "./istdaten.mjs";
 import { ketteAn } from "./kette.mjs";
 import { zweiterAbschnittLage } from "./schutzpruefung.mjs";
 import { PRUEFSTAND } from "./pruefstand.mjs";
-import { geteilterPlanDienst } from "./modul-stempelabschnitt.mjs";
+import { geteilterPlanDienst, IST_VORHANDEN } from "./modul-stempelabschnitt.mjs";
 import { synchron, TAKT } from "./nachgeben.mjs";
 import { schreibwegPruefen } from "./zeitmodell.mjs";
 
@@ -690,7 +690,13 @@ export function korrekturAnhaengen(m, k, wer, jetzt, id, opt = {}) {
         + "ein geteilter Dienst geplant sein." };
     zweiterAbschnitt = z;
   }
-  if (objekt(alt) && alt.bestaetigt && alt.start === start && alt.ende === ende && gleichePause && !altbestandUngeplant && !z2Gegeben)
+  /* P1: Ein offener Antrag würde durch die Korrektur still verschwinden — erst entscheiden oder zurückziehen. */
+  const sa = objekt(alt) && objekt(alt.selbstauskunft) ? alt.selbstauskunft : null;
+  if (sa && sa.status === "offen")
+    return { status: 409, grund: "Für diesen Tag liegt ein offener Antrag vor. Bitte ihn zuerst ablehnen oder zurückziehen lassen." };
+  /* P1: Beim Konflikt „Ist-Zeit lag schon vor“ darf die Leitung genau diese Zeit bestätigen — sonst bliebe er stehen. */
+  const konfliktOffen = stempel.konfliktGrund === IST_VORHANDEN && !(objekt(alt) && alt.korrigiert === true);
+  if (objekt(alt) && alt.bestaetigt && alt.start === start && alt.ende === ende && gleichePause && !altbestandUngeplant && !z2Gegeben && !konfliktOffen)
     return { status: 409, grund: "Diese Zeit ist schon so bestätigt — nichts zu korrigieren." };
   /* WP-14b (M2): Ein Stempel aus der Herbstnacht, dessen Uhrzeiten nicht zur gemessenen Dauer passen, lässt
      sich nicht „wie gestempelt" bestätigen — dieselben Uhrzeiten ergäben wieder die falsche Dauer. */
@@ -744,6 +750,8 @@ export function korrekturAnhaengen(m, k, wer, jetzt, id, opt = {}) {
   const erfassung = { start, ende, bestaetigt: true, grund: KORRIGIERT_TEXT, korrigiert: true, pruefstand: PRUEFSTAND.PERSON,
     ...(pauseGegeben ? { pause } : (objekt(alt) && alt.pause !== undefined ? { pause: alt.pause } : {})),
     ...((objekt(alt) && alt.ungeplant === true) || ohnePlan ? { ungeplant: true } : {}),
+    /* P1: Wer die Zeit vorher freigegeben hat, bleibt an der Ist-Zeit nachvollziehbar. */
+    ...(sa && sa.status === "genehmigt" ? { selbstauskunft: sa } : {}),
     ...(zweiterAbschnitt ? { zweiterAbschnitt } : {}) };
   /* Auffällig oft korrigiert: Die Leitung bekommt es in der Antwort gesagt. */
   const hinweis = bisher.length + 1 >= KORREKTUR_HINWEIS_AB
