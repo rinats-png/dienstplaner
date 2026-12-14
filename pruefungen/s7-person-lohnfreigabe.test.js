@@ -572,7 +572,6 @@ describe("W52-Review HOCH: Scheinperson — Karenz, Mindestalter, Zugang und Fak
     await schreiben(raum, { ...m0, personen: m0.personen.map((p) => (p.id === "p1" ? (({ angelegtAm: _s, ...rest }) => rest)(p) : p)) });
     const tL1 = await token("l1", raum);
     await zugangAnlegen("p1", raum, { alterTage: 400 });
-    await zugangAnlegen("p9", raum, { alterTage: 400, rolle: "planer" });
     const g = await anfrage("bestand", { methode: "GET", token: tL1 });
     const b = JSON.parse(JSON.stringify(g.bestand));
     const vorlage = b.mandanten[0].personen.find((p) => p.id === "p2");
@@ -581,6 +580,8 @@ describe("W52-Review HOCH: Scheinperson — Karenz, Mindestalter, Zugang und Fak
     const put = await anfrage("bestand", { methode: "PUT", token: tL1, rumpf: { bestand: b, etag: g.etag } });
     expect(put.status, put.roh).toBe(200);
     expect((await person(raum, "p9")).angelegtAm).toBe(new Date(JETZT).toISOString());   // vom Server, nicht vom Client
+    /* Erst die Person, dann ihr Zugang: Eine neu geführte Kennung übernimmt keinen früheren (S1, rueckkehr.mjs). */
+    await zugangAnlegen("p9", raum, { alterTage: 400, rolle: "planer" });
     /* Nacharbeit 2 (Befund 2): Altbestand ohne Stempel gilt als „jung“ (fail-closed) — der PUT erfindet keinen Stempel
        (auch nicht den vom Client; ein unveränderter Rundweg bleibt wertgleich); der erste Vergabeversuch setzt JETZT, die
        30 Tage beginnen sichtbar neu. Ersetzt die Erwartung „kein Stempel, Vergabe sofort“ aus dem W52-Review (Opus-Review:

@@ -59,6 +59,7 @@ import { zustandRuecksprungPruefen, KEINE_KOPIE } from "./server/lib/widerrufbuc
 import { ENTWICKLUNGSUMGEBUNGEN, pfefferStartFehler } from "./server/lib/umgebung.mjs";
 import { loeschbuchStart } from "./server/lib/loeschbuch.mjs";
 import { verlustbuchPruefen, befundText } from "./server/lib/verlustbuch.mjs";
+import { fruehereKennungenErfassen, vorbehaltAnwenden } from "./server/lib/fruehere-kennungen.mjs";
 import { hintergrundAbwarten, HINTERGRUND_FRIST_MS } from "./server/lib/passwortzuruecksetzen.mjs";
 import { kanalStarten, haltObergrenze, HALT_ORDNER } from "./server/lib/schreibhalt.mjs";
 import { vertrauteListe, herkunftBestimmen, xffOhneVertrauenMelden, adresseFuersProtokoll } from "./server/lib/schutz.mjs";
@@ -596,6 +597,18 @@ try {
       + "BETRIEBSHANDBUCH.md, CENTRIC_LOESCHBUCH; Ausnahme nur werkzeug/loeschbuch-ausnahme.mjs.");
   }
 } catch (e) { console.error(`FEHLER Löschbuch beim Start: ${e && e.message ? e.message : e}`); }
+
+/* S1: früher vergebene Personenkennungen aus den vorhandenen Zugängen erfassen, bevor Anfragen kommen — das Anlegen einer
+   Person liest dann nur das Verzeichnis ihres Raums. Scheitert es, holt der erste Schreibvorgang mit neuer Person es nach. */
+try {
+  /* Zuerst: während eines Lesefehlers vorgemerkte, jetzt lesbare Zugangseinträge beenden. */
+  const vb = await vorbehaltAnwenden(getStore({ name: "centric", consistency: "strong" }));
+  if (vb.beendet) console.warn(`Zugangsvorbehalt: ${vb.beendet} wieder lesbare Zugangseinträge beendet (die Person war inzwischen zurückgekehrt)`);
+  const fk = await fruehereKennungenErfassen(getStore({ name: "centric", consistency: "strong" }));
+  if (fk.unlesbar) console.error(`WARNUNG Frühere Kennungen: ${fk.unlesbar} Einträge nicht lesbar; bis dahin laufen neue Personen wie Rückkehrer`);
+  if (fk.beschaedigt.length) console.error(`WARNUNG Zugangseinträge dauerhaft nicht lesbar: ${fk.beschaedigt.length} `
+    + `(${fk.beschaedigt.slice(0, 5).map((k) => `${k.slice(0, k.indexOf(":") + 13)}…`).join(", ")}) — BETRIEBSHANDBUCH.md, „Unlesbarer Zugangseintrag“`);
+} catch (e) { console.error(`FEHLER Frühere Kennungen beim Start: ${e && e.message ? e.message : e}`); }
 
 const routen = await funktionenLaden();
 console.log("Funktionen: " + routen.map((r) => `${r.name} ${r.muster}`).join(", "));

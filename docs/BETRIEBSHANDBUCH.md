@@ -627,6 +627,56 @@ keine Sitzung, nur den Gerätewechsel. Erst der Wechsel erzeugt ein Geheimnis, d
 Restrisiko nach einer Wiederherstellung: siehe [RESTORE-ANLEITUNG.md](RESTORE-ANLEITUNG.md) §3 (Gerätewechsel seit der
 Sicherung werden zurückgenommen; eine Übergabe seit der Sicherung ebenso — dann wiederholen).
 
+### 5.1a Beendeten Zugang neu erteilen (`server/werkzeug/zugang-neu-erteilen.mjs`)
+
+Wofür: Ein früherer Zugang ist beendet (etwa nach einem versehentlich wirksamen Austritt oder einer Rücksicherung) und
+niemand in der Anwendung kann ihn neu vergeben: ein **Leitungscode** (`--art code`) oder die Zuordnung eines
+**bestätigten E-Mail-Kontos** (`--art konto`). Nichts Altes wird belebt; es entsteht Neues mit neu eingerichtetem
+zweiten Faktor, im früheren Umfang (Rolle, Einheit, Person, Betrieb).
+
+**Zustimmung zuerst klären.** Sie kommt von einer berechtigten Vertretung des Kunden und wird **ausschließlich** über
+einen der Wege eingeholt, die die Vorschau nennt. Jeder davon bestand mindestens sieben Tage vor der Anfrage:
+
+- `rueckruf:…` — hinterlegter, bestätigter Rückrufweg: die Nummer aus den Vertragsunterlagen anrufen, nie eine Nummer
+  aus der Anfrage. Die angerufene Person darf nicht die betroffene sein.
+- `leitung:…` — an die genannte Adresse einer anderen Leitung schreiben (neue Nachricht, nicht auf die Anfrage
+  antworten) und die Antwort von genau dieser Adresse abwarten.
+- `eigen:…` — nur Betriebe mit einer Leitung: die frühere bestätigte Adresse der Person, ebenso.
+
+Nennt die Vorschau keinen Weg, ist die Identität unklar oder bleibt die Antwort aus: **nichts erteilen.** Eine Anfrage
+über eine neu angegebene Adresse allein genügt nie. Anfrage, Rückfrage und Antwort außerhalb der Anwendung unter dem
+Aktenzeichen ablegen (Datum, Weg, wer zugestimmt hat, wer geprüft hat).
+
+**Ablauf** (Server gestoppt; das Werkzeug verweigert sonst). Nötig sind der Betreiberzugangscode **und** ein frischer
+Code seines zweiten Faktors; beide werden abgefragt, nie als Argument angegeben.
+
+```bash
+docker compose stop centric-dp-web
+docker compose run --rm --no-deps centric-dp-web node server/werkzeug/zugang-neu-erteilen.mjs vorschau \
+  --raum t-… --betrieb <Betriebskennung> --person <Personenkennung> --art code --anfrage-am JJJJ-MM-TT
+# Zustimmung einholen, dann dieselben Angaben mit:
+docker compose run --rm --no-deps centric-dp-web node server/werkzeug/zugang-neu-erteilen.mjs ausfuehren … \
+  --kanal <aus der Vorschau> --zustimmung-am JJJJ-MM-TT --aktenzeichen <ohne Namen> --bestaetigung <Abdruck>
+docker compose start centric-dp-web
+```
+
+- `--art konto` braucht `--email` (bestehendes, aktives Konto mit bestätigter Adresse). Ein Konto mit einer Rolle in
+  einem anderen Raum wird nie zugeordnet; dann ein eigenes Konto für diesen Betrieb.
+- `--austritt-aufheben`: nur wenn im Betrieb niemand den Personendatensatz selbst berichtigen kann; dann zählt die
+  eigene Adresse der Person nicht. Das gilt auch beim ersten versehentlich wirksamen Austritt (die Zugänge ruhen dann
+  und belegen den Umfang). In einem Betrieb mit nur einer Leitung bleibt dafür allein der Rückrufweg.
+- `--sperre-uebergehen`: Ein Zugang, den nicht die Rückkehr der Person beendet hat (bewusst gesperrt, oder nach einer
+  Rücksicherung ohne erkennbaren Grund), wird sonst nicht neu erteilt. Nur setzen, wenn der Betrieb den Grund der
+  Sperre geklärt hat; die Entscheidung steht im Vorgangsbuch und im Protokoll.
+- Ändert sich der Stand nach der Vorschau, wird abgewiesen: Vorschau wiederholen. Ein abgeschlossenes Aktenzeichen
+  gilt nie wieder; nach einem Abbruch dasselbe Aktenzeichen erneut verwenden.
+- Der Betreiberfaktor darf auch ein Wiederherstellungscode sein (er ist danach verbraucht).
+- Neue Codes und Geheimnisse erscheinen **einmal** auf dem Terminal. Nicht speichern, nicht mailen; persönlich oder
+  über den geprüften Weg übergeben. Ging die Ausgabe verloren: ein neuer Code wird mit neuem Vorgang erteilt (der
+  ungenutzte wird gesperrt); bei Konten `ersteinrichtungscode-neu` bzw. `kontofaktor-uebergeben` (5.1).
+- Nachweis: `CENTRIC_ZUSTAND/betreiber-wiedererteilungen.jsonl` (verkettet, ohne Namen, Adressen und Codes; nie
+  zurückspielen) und eine Protokollzeile.
+
 ### 5.2 Ablösebuch und Zustandsverzeichnis: Pflichten (E7-1, Review W13)
 
 - **Einzelner Ausfallpunkt:** Mit `CENTRIC_ABLOESEBUCH=true` ist das Konto-Widerrufbuch (`konto-widerrufe.json` unter
@@ -649,6 +699,22 @@ Sicherung werden zurückgenommen; eine Übergabe seit der Sicherung ebenso — d
 - **`NODE_ENV`:** Im Betrieb immer `production`. Läuft `development` oder `test` auf einer Ablage, die schon ein
   Konto-Widerrufbuch kennt, warnen Start und `/gesund` (Prüfung „umgebung“): Ablösebuch und Schlüsselepoche sind dann
   nicht gebunden.
+
+### 5.3 Unlesbarer Zugangseintrag
+
+Zeichen: Das Startprotokoll meldet `WARNUNG Zugangseinträge dauerhaft nicht lesbar` mit den ersten Schlüsseln
+(gekürzt), `/gesund?detail=1` zeigt unter `zugangseintraege` die Anzahl (`nichtLesbar`). Der Gesamtstatus von `/gesund`
+ändert sich dadurch nicht; ein beschädigter `konto:`- oder `mitglied:`-Eintrag meldet sich aber wie bisher über die
+Prüfungen der Widerrufbücher als Warnung. Die Datei liegt unter `CENTRIC_DATEN/centric/`, der Name beginnt wie der Schlüssel (`:` steht als `%3A`).
+Neue Personen und Rückkehrende anderer Räume werden dadurch nicht aufgehalten.
+
+1. Server anhalten. Dateien nur bei angehaltenem Server anfassen; die beschädigte Datei aufheben, nicht löschen.
+2. Rechte und Datenträger prüfen (Benutzer 1000). Ist der Inhalt beschädigt, genau diese Datei aus der Sicherung holen.
+3. Server starten. War während des Schadens eine Person zurückgekehrt oder neu angelegt worden, zu der der Eintrag
+   gehört, sperrt der Start ihn (`Zugangsvorbehalt: … beendet`). Andere Einträge gelten wie zuvor. Eine Reparatur im
+   laufenden Betrieb wird erst beim nächsten Start geprüft.
+
+Ohne Sicherung bleibt der Zugang verloren: die Datei beiseitelegen und den Zugang neu vergeben (Leitung bzw. 5.1a).
 
 ## 6. Import von Personal- und Schichtdaten aus Dateien (Funktion bleibt aus)
 

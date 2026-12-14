@@ -51,6 +51,9 @@ import { wirkungsbeginnFestschreiben } from "./schichtmodell-sperre.mjs";
 import { plandatenFristSichern } from "./plandaten-frist.mjs";
 import { betriebsfolgeFortschreiben } from "./betriebsfolge.mjs";
 import { berichtigungenAbgleichen } from "./modul-berichtigung.mjs";
+import { rueckkehrer, entfernteKennungen, ZUGANG_NICHT_BEENDET } from "./rueckkehr.mjs";
+import { kennungenMerken, frueherVerwendet } from "./fruehere-kennungen.mjs";
+import { betriebstag } from "./betriebszeit.mjs";
 import { korrekturFingerabdruck, korrekturMitwirkendeEintragen, hatLaufendeKorrektur, laufendeKorrekturMonate } from "./monatsabschluss.mjs";
 
 /* Für Endpunkte, die Lesen, Prüfen und Schreiben gemeinsam schützen müssen
@@ -618,6 +621,29 @@ async function abdruecke(zerlegt) {
   return aus;
 }
 
+/**
+ * S1, nur für das Zurückspielen einer Sicherung (Server steht): den Verlauf der Betriebsliste in den zurückgespielten
+ * Stand übernehmen, samt Abdruck im Standvermerk. Kein anderes Feld ändert sich; kein Scherbenlesen.
+ * @param {any} store @param {string} raum @param {{geaendert: (string|null), entfernt: Record<string, string>}} folge
+ */
+export async function betriebsfolgeNachtragen(store, raum, folge) {
+  await journalAbschliessen(store, raum);
+  const roh = await store.getWithMetadata(kernSchluessel(raum), { type: "json" });
+  if (!roh) {
+    const alt = await store.get(ALT(raum), { type: "json" });
+    if (!alt) throw new Error(`${raum}: kein Stand für den Verlauf der Betriebsliste`);
+    await store.setJSON(ALT(raum), { ...alt, betriebsfolge: folge });
+  } else {
+    const kern = { ...roh.data, betriebsfolge: folge };
+    await store.setJSON(kernSchluessel(raum), kern, { metadata: roh.metadata });
+    const stand = Number(roh.metadata?.stand);
+    const vermerk = Number.isFinite(stand) ? await store.get(STAND(raum, stand), { type: "json" }) : null;
+    if (vermerk && vermerk.abdruecke) await store.setJSON(STAND(raum, stand),
+      { ...vermerk, abdruecke: { ...vermerk.abdruecke, kern: kernAbdruck(kern) } });
+  }
+  lesecacheLeeren(raum);
+}
+
 /** Welche Kennungen unterscheiden sich zwischen zwei Abdruckmengen? */
 function abweichende(a, b) {
   const alle = new Set([...Object.keys(a || {}), ...Object.keys(b || {})]);
@@ -706,6 +732,36 @@ async function nebenspurenNachSchreiben(store, raum, r, merk, neuerBestandRoh, o
   }
 }
 
+/**
+ * S1 (rueckkehr.mjs): Gilt mit diesem Schreibvorgang eine Person wieder, enden vorher alle früheren Zugänge ihrer Kennung.
+ * Unmittelbar vor dem Festschreiben aufrufen (nach Konflikt- und Teileprüfung). Scheitert es, wird nicht geschrieben.
+ */
+async function zugaengeVorRueckkehrBeenden(store, raum, alterStand, neuerStand) {
+  const entfernt = entfernteKennungen(alterStand, neuerStand);
+  let zurueck = rueckkehrer(alterStand, neuerStand, betriebstag());
+  if (!entfernt.length && !zurueck.length) return;
+  const kontext = schreibKontext.getStore();
+  let r;
+  try {
+    if (entfernt.length) await kennungenMerken(store, raum, entfernt);
+    /* Eine unbekannte Kennung ohne Vorgeschichte ist eine neue Person: kein Zugang wird dafür gelesen. */
+    const unbekannt = zurueck.filter((x) => x.unbekannt);
+    if (unbekannt.length) zurueck = [...zurueck.filter((x) => !x.unbekannt), ...await frueherVerwendet(store, raum, unbekannt)];
+    if (!zurueck.length) return;
+    /* Erst bei Bedarf geladen: Konten, Einladungen und Sitzungen gehören sonst nicht zur Ablage. */
+    const { zugaengeDerPersonenZurueckziehen } = await import("./wiedereintritt-zugaenge.mjs");
+    r = await zugaengeDerPersonenZurueckziehen(store, { raum, personen: zurueck, durch: "Rückkehr der Person" });
+  } catch (e) {
+    const f = new Error(`${raum}: frühere Zugänge nicht beendet, nicht gespeichert (${String(e && /** @type {any} */ (e).message || e).slice(0, 120)})`);
+    /** @type {any} */ (f).code = ZUGANG_NICHT_BEENDET;
+    throw f;
+  }
+  for (const x of r.betroffen)
+    await protokoll("schreiben", "system", "zugang-beendet",
+      `Rückkehr: früherer Zugang bleibt gesperrt · Person ${x.personId.replace(/[^A-Za-z0-9_.@-]/g, "").slice(0, 40)}`,
+      { mandantId: x.mandantId, person: kontext ? kontext.person : null, weg: "bestand" });
+}
+
 /** Der eigentliche Schreibvorgang — nur unter der Sperre des Raums aufrufen. */
 async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
   erwarteterStand = null, durch = "unbekannt", neueEpoche: epocheWechseln = false, gelesen = null, nachweisDurch = undefined,
@@ -784,7 +840,7 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
   /* --- Erster Schreibvorgang oder Übernahme eines unzerlegten Betriebs --- */
   if (!kernMeta) {
     return schreibeAlles(store, raum, zNeu, abdNeu, (zeiger ?? 0) + 1, durch,
-      { neuAngelegt: true, abdVorher: null, epoche: neueEpoche() });
+      { neuAngelegt: true, abdVorher: null, epoche: neueEpoche(), vorher: merk.alt });
   }
 
   /* --- Wiederanlauf nach einem Abbruch ---
@@ -890,7 +946,7 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
   if (erwarteterStand === null || erwarteterStand === undefined
       || String(erwarteterStand) === String(aktuellerStand)) {
     return schreibeAlles(store, raum, zNeu, abdNeu, aktuellerStand + 1, durch,
-      { nurDiese: abweichende(abdAktuell, abdNeu), abdVorher: abdAktuell, epoche, aufraeumenVoll: wiederanlauf });
+      { nurDiese: abweichende(abdAktuell, abdNeu), abdVorher: abdAktuell, epoche, aufraeumenVoll: wiederanlauf, vorher: merk.alt });
   }
 
   /* --- Der Stand ist veraltet: Drei-Wege-Abgleich --- */
@@ -940,7 +996,7 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
   const abdZusammen = await abdruecke(zusammen);
   const erg = await schreibeAlles(store, raum, zusammen, abdZusammen,
     aktuellerStand + 1, durch, { nurDiese: abweichende(abdAktuell, abdZusammen), abdVorher: abdAktuell,
-      epoche, aufraeumenVoll: wiederanlauf });
+      epoche, aufraeumenVoll: wiederanlauf, vorher: jetzt.bestand });
   return { ...erg, zusammengefuehrt: [...meine].map(monatAusKennung) };
 }
 
@@ -989,6 +1045,8 @@ async function schreibeAlles(store, raum, zerlegt, abd, neuerStand, durch, opt =
       weg.push(schluessel);
     }
   }
+
+  await zugaengeVorRueckkehrBeenden(store, raum, opt.vorher, zerlegt.kern);
 
   /* Alles, was dieser Schreibvorgang ändert, als eine Liste von Schritten —
      erst vollständig ins Journal, dann ausgeführt (siehe „Das
@@ -1315,6 +1373,7 @@ async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erw
   }
   schritte.push({ art: "setzen", schluessel: STAND(raum, neuerStand), wert: { abdruecke: abdNeu, zeit, durch } });
   schritte.push({ art: "setzen", schluessel: STAND_ZEIGER(raum), wert: { nr: neuerStand, zeit, epoche } });
+  await zugaengeVorRueckkehrBeenden(store, raum, kernRoh.data, kernNeu);
   await festschreiben(store, raum, schritte, neuerStand, zeit);
   return { ok: true, stand: String(neuerStand), geschrieben, epoche };
 }

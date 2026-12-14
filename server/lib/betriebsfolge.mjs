@@ -66,6 +66,24 @@ export function betriebsfolgeFortschreiben(alt, neu, jetztIso = new Date().toISO
   return f.geaendert || Object.keys(f.entfernt).length ? { ...rest, betriebsfolge: f } : rest;
 }
 
+/**
+ * S1, Zurückspielen einer Sicherung: Was seit dem Sicherungsstand entfernt oder umgestellt wurde, bleibt entwertet.
+ * Der Verlauf des bisherigen Stands geht in den zurückgespielten über (je Angabe die spätere Zeit).
+ * @param {any} bisher bisheriger Stand @param {any} sicherung zurückzuspielender Stand
+ * @returns {{folge: {geaendert: (string|null), entfernt: Record<string, string>}, seither: string[], aendert: boolean}}
+ *   `seither`: Betriebe, die nach dem Sicherungsstand entfernt wurden
+ */
+export function betriebsfolgeNachRuecksprung(bisher, sicherung) {
+  const a = betriebsfolgeLesen(bisher), s = betriebsfolgeLesen(sicherung);
+  const folge = { geaendert: s.geaendert, entfernt: { ...s.entfernt } };
+  const spaeter = (x, y) => !!x && (!y || ms(x) > ms(y));
+  const seither = [];
+  let aendert = false;
+  if (spaeter(a.geaendert, s.geaendert)) { folge.geaendert = a.geaendert; aendert = true; }
+  for (const [k, v] of Object.entries(a.entfernt)) if (spaeter(v, s.entfernt[k])) { folge.entfernt[k] = v; seither.push(k); aendert = true; }
+  return { folge, seither, aendert };
+}
+
 /** Seit wann gilt die Bindung einer Sitzung? `bindungSeit` (Zeitpunkt, zu dem beim Anmelden bzw. bei der Auswahl der
     Bestand gelesen wurde) — sonst `seit` (Anlage der Sitzung). Der Lesezeitpunkt schließt den Wettlauf: Wird der Betrieb
     zwischen Lesen und Anlegen der Sitzung entfernt, ist sie älter als die Entfernung und gilt nicht. */

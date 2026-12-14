@@ -46,6 +46,17 @@ Immer gilt: **erst proben, dann zurückspielen** (`wiederherstellung-probe.sh --
 - Alle müssen sich neu anmelden (Sitzungen sind flüchtig und werden nicht gesichert).
 - Was seit der Sicherung geschah, ist zurückgenommen — auch Zugangsentzüge, Passwortänderungen, Sperren. Diese
   Liste (aus Protokollen) nach dem Start **erneut ausführen**.
+- **Austritte nach dem Sicherungsstand:** Wer im bisherigen Stand ausgeschieden war und in der Sicherung wieder gilt,
+  dessen Zugänge beendet `ablage-sicherung wiederherstellen` vor dem Tausch (braucht `--zustand`; die Meldung nennt die
+  Zahl). Ohne bisherigen Stand (neuer Host, beiseitegelegter Raum, `ablage-pruefen --kern-zurueck`) ist das **nicht**
+  erkennbar: Austritte vor dem Start des Servers mit den Betrieben abgleichen und betroffene Zugänge sperren. Hat ein
+  solcher Raum noch offene Zugänge, bricht das Werkzeug ab; weiter nur mit `--austritte-ungeprueft` und derselben Prüfung
+  vor dem Start. Einen zu Unrecht beendeten Leitungs- oder Konto-Zugang erteilt das Betreiberwerkzeug neu
+  (BETRIEBSHANDBUCH 5.1a).
+- **Nach dem Sicherungsstand entfernte Betriebe** stehen nach dem Zurückspielen wieder in den Daten, ihre bisherigen
+  Zugänge bleiben beendet (die Meldung nennt die Zahl). Fehlt ein Betrieb der Sicherung im bisherigen Stand ohne
+  Vermerk einer Entfernung, oder ist ein Raum nicht vergleichbar, bricht das Werkzeug ab (`--austritte-ungeprueft` nur
+  beim ersten Fall, mit derselben Prüfung vor dem Start).
 - Derselbe `CENTRIC_PFEFFER` ist Pflicht; ohne ihn ist keine Sicherung gegenprüfbar.
 - **Lohn-Standard und Einzelrecht „Lohnfreigabe“ (S7, W52):** Die Einführung des Standards steht je Betrieb in den
   Raumdaten (`einstellungen.lohnFreigabeStandard`) und kommt mit ihnen zurück; im Zustand ist nichts nachzuschreiben.

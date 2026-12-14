@@ -87,7 +87,7 @@ function block() {
 }
 
 /** Vier Blöcke zu vier Zeichen, rund 75 Bit. */
-const codeErzeugen = () => Array.from({ length: BLOECKE }, block).join("-");
+export const codeErzeugen = () => Array.from({ length: BLOECKE }, block).join("-");
 
 /** Prüfwert, gebunden an Raum und Code; nur mit Pfeffer. */
 function pruefwert(code, raum) {
