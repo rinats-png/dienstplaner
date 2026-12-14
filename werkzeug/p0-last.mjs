@@ -9,9 +9,9 @@
    Antworten verglichen: verloren, doppelt, falsch gemeldet.
 
      werkzeug/p0-last.sh -- --personen 150 --monate 24 [--parallel 50]
-       [--laeufe 3] [--ablauf stempel|voll] [--wiederholen] [--spur]
+       [--laeufe 3] [--ablauf stempel|voll|lesen] [--wiederholen] [--spur]
        [--code <Ordner mit server.mjs>] [--segmentweise] [--kerne 3] [--teilput 20] [--profil]
-       [--wellen 2]  (Welle 1 „start“, Welle 2 „ende“)
+       [--wellen 2]  (Welle 1 „start“, Welle 2 „ende“)  [--schalter CENTRIC_…,…]  [--gc]  [--nebenher N]
    ========================================================================== */
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -99,7 +99,7 @@ const haken = () => `data:text/javascript,${encodeURIComponent(`
     JSON.parse = function (x, r) { if (typeof x === "string" && x.length > 4e5) zeile("parse", x.length); return p.call(this, x, r); };
     JSON.stringify = function (...a) { const o = s.apply(this, a); if (o && o.length > 4e5) zeile("stringify", o.length); return o; };
   }
-  process.on("message", () => { messen(); process.send({ heapSpitzeMB: mb(spitze), heapGrenzeMB: mb(v8.getHeapStatistics().heap_size_limit),
+  process.on("message", () => { messen(); if (globalThis.gc) { gc(); gc(); } process.send({ jetztMB: mb(v8.getHeapStatistics().used_heap_size), heapSpitzeMB: mb(spitze), heapGrenzeMB: mb(v8.getHeapStatistics().heap_size_limit),
     schleifeMaxMs: Math.round(eld.max / 1e6) }); spitze = 0; eld.reset(); });
 `)}`;
 
@@ -111,10 +111,11 @@ async function lauf(nr) {
   const env = { PATH: process.env.PATH, ...env0, CENTRIC_DATEN: path.join(ort0, "data"), CENTRIC_ZUSTAND: path.join(ort0, "zustand"),
     CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(PORT), CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1", CENTRIC_ADMIN: "mess-admin-0123456789012345678901",
     CENTRIC_AUFRAEUMEN: "aus", CENTRIC_ZUSTELL_TAKT: "aus", CENTRIC_UEBERWACHUNG: "aus", CENTRIC_TEILSPEICHERUNG: "true",
-    ...(hat("--segmentweise") ? { CENTRIC_STEMPEL_SEGMENTWEISE: "true" } : {}) };
+    ...(hat("--segmentweise") ? { CENTRIC_STEMPEL_SEGMENTWEISE: "true" } : {}),
+    ...(wert("--schalter", null) ? Object.fromEntries(wert("--schalter").split(",").map((n) => [n, "true"])) : {}) };
   const heap = wert("--heap", null);
   const kerne = wert("--kerne", null);
-  const nodeArg = [...(heap ? [`--max-old-space-size=${heap}`] : []), ...(hat("--profil") ? ["--cpu-prof", `--cpu-prof-dir=${path.resolve(".messdaten/profil")}`] : []), "--import", haken(), "server.mjs"];
+  const nodeArg = [...(heap ? [`--max-old-space-size=${heap}`] : []), ...(hat("--gc") ? ["--expose-gc"] : []), ...(hat("--profil") ? ["--cpu-prof", `--cpu-prof-dir=${path.resolve(".messdaten/profil")}`] : []), "--import", haken(), "server.mjs"];
   /* In der cgroup wählt Node die Heapgrenze selbst (wie im Container). Der Prozess trägt sich vor dem exec ein. */
   const [cmd, args] = CGROUP ? ["sh", ["-c", `echo $$ > "${CGROUP}/cgroup.procs" && exec "$0" "$@"`, process.execPath, ...nodeArg]] : [process.execPath, nodeArg];
   const srv = spawn(kerne ? "taskset" : cmd, kerne ? ["-c", `0-${Number(kerne) - 1}`, cmd, ...args] : args, { cwd: CODE, env, stdio: ["ignore", "ignore", "pipe", "ipc"] });
@@ -143,9 +144,16 @@ async function lauf(nr) {
   const erg = { lauf: nr, personen: N, monate: M, bestandMB, kernKB, parallel: PARALLEL, ablauf: ABLAUF, node: process.versions.node };
   try {
     erg.leerlaufMB = await status("VmRSS");
+    if (ABLAUF === "voll" || ABLAUF === "lesen") {
+      const gelesen = [];
+      for (let i = 0; i < 3; i++) {
+        gelesen.push((await anfrage("/api/bestand", { token: leitung.token })).status);
+        if (hat("--gc")) { await new Promise((r) => setTimeout(r, 1500)); const z = await zaehler(); console.log("nach GET", i + 1, JSON.stringify(z)); }
+      }
+      for (let i = 0; i < 3; i++) gelesen.push((await anfrage("/api/bestand", { token: ma[i].token })).status);
+      erg.lesen = gelesen.join(" ");
+    }
     if (ABLAUF === "voll") {
-      for (let i = 0; i < 3; i++) await anfrage("/api/bestand", { token: leitung.token });
-      for (let i = 0; i < 3; i++) await anfrage("/api/bestand", { token: ma[i].token });
       /* Speichern der Planung (Teilweg): 20 einzelne Teil-PUT, dann 5 zugleich — wie der Messlauf auf dem Server. */
       const g = await anfrage("/api/bestand", { token: leitung.token });
       const m = g.daten && g.daten.bestand && g.daten.bestand.mandanten[0];
@@ -164,6 +172,10 @@ async function lauf(nr) {
         const r5 = await Promise.all(gut.map((k) => teil(k, null, "F")));
         erg.vorlaufTeilPut = { einzeln: zaehlt, fuenf: r5.map((r) => r.status) };
       }
+    }
+    if (ABLAUF === "lesen") {
+      if (tot()) erg.absturz = /heap out of memory|OOMDetails/.test(log) ? "Heap erschöpft" : `beendet ${srv.exitCode ?? srv.signalCode}`;
+      return erg;
     }
     await zaehler();
     await writeFile(`/proc/${srv.pid}/clear_refs`, "5").catch(() => {});
@@ -185,6 +197,8 @@ async function lauf(nr) {
       }
       return { ...r, person: s.person, gesamtMs: performance.now() - t0 };
     };
+    /* --nebenher N: zugleich N Abrufe des Bestands durch die Leitung (Plan geöffnet während des Schichtwechsels). */
+    const nebenher = Promise.all(Array.from({ length: Number(wert("--nebenher", 0)) }, () => anfrage("/api/bestand", { token: leitung.token })));
     const t0 = performance.now();
     const antworten = await Promise.all(ma.slice(0, PARALLEL).map((s, i) => stempeln(s, i, "start")));
     erg.dauerMs = Math.round(performance.now() - t0);
@@ -195,6 +209,8 @@ async function lauf(nr) {
       enden = await Promise.all(ma.slice(0, PARALLEL).map((s, i) => stempeln(s, i, "ende")));
       erg.welle2Ms = Math.round(performance.now() - t1);
     }
+    const neben = await nebenher;
+    if (neben.length) erg.nebenher = neben.map((r) => r.status).join(" ");
     laeuft = false; await pulsen;
     const zaehlen = (l) => l.reduce((a, x) => ((a[x] = (a[x] || 0) + 1), a), {});
     erg.status = zaehlen(antworten.map((r) => `${r.status}${r.daten && r.daten.code ? ` ${r.daten.code}` : ""}`));

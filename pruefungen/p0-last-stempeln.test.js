@@ -1,0 +1,199 @@
+/* ==========================================================================
+   STEMPELN UND LESEN BEI GROSSEN BETRIEBEN (Stabilisierung 14.12.2026)
+
+   - Viele gleichzeitige Stempel füllen die Reihe der Lesegrenze nicht: Die
+     Sitzungsprüfungen teilen sich ein Lesen des Kerns (gemeinsam-lesen.mjs).
+   - Stempeln legt keine zweite, tiefe Kopie des Bestands an (Lesecache).
+   - Ein gemeinsamer Lauf kopiert Stempel- und Zeittafel einmal, nicht je Stempel.
+   - Die Wiederholungsprüfung schlägt Tage nach, statt alle Stempel durchzugehen.
+   - Ein großer Bestand wird beim Lesen nicht als ein Text gebaut; die Bytes bleiben gleich.
+   Aufruf: npx vitest run pruefungen/p0-last-stempeln.test.js
+   ========================================================================== */
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { gemeinsamLesen } from "../server/lib/gemeinsam-lesen.mjs";
+import { mitStempelEintraegen } from "../server/lib/stempel-buendel.mjs";
+import { ereignisFinden, stempelSchluessel, tagePlus } from "../server/lib/zeiterfassung.mjs";
+
+const kopien = { n: 0 };
+vi.mock("../server/lib/nachgeben.mjs", async (original) => {
+  const echt = await original();
+  return { ...echt, tiefKopieSchritte: (...a) => { kopien.n += 1; return echt.tiefKopieSchritte(...a); } };
+});
+
+const WIRT = "127.0.0.1:3000";
+const RAUM = "p0-last";
+const GROSS = "p0-last-gross";
+const TAG = "2026-11-10";
+const N = 30;
+let wurzel, laden, daten, B, LG;
+const tokens = [];
+let leitungGross;
+
+let nr = 0;
+const roh = (pfad, { rumpf, token, methode = "POST" } = {}) => {
+  nr += 1;
+  const kopf = { host: WIRT, origin: `http://${WIRT}`, "content-type": "application/json",
+    "x-forwarded-for": `10.9.${Math.floor(nr / 250)}.${nr % 250}`, ...(token ? { authorization: `Bearer ${token}` } : {}) };
+  return daten(new Request(`http://${WIRT}${pfad}`, { method: methode, headers: kopf,
+    ...(methode === "GET" ? {} : { body: JSON.stringify(rumpf || {}) }) }), {});
+};
+const anfrage = async (pfad, o) => { const a = await roh(pfad, o); return { status: a.status, ...(await a.json().catch(() => ({}))) }; };
+
+beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(`${TAG}T05:00:00Z`));
+  wurzel = await mkdtemp(path.join(tmpdir(), "centric-p0last-"));
+  process.env.CENTRIC_DATEN = wurzel;
+  process.env.CENTRIC_ABLAGE = "dateien";
+  process.env.CENTRIC_PFEFFER = "pfeffer-nur-zum-pruefen-0123456789";
+  const { getStore } = await import("../server/lib/ablage.mjs");
+  laden = () => getStore({ name: "centric", consistency: "strong" });
+  daten = (await import("../server/funktionen/daten.mjs")).default;
+  const { kontoSchreiben } = await import("../server/lib/konten.mjs");
+  const { ablageSchluessel } = await import("../server/lib/codes.mjs");
+  B = await import("../server/lib/bestand.mjs");
+  LG = await import("../server/lib/lesegrenze.mjs");
+  const person = (i, rolle = "mitarbeiter") => ({ id: `p${i}`, vorname: "V", nachname: `N${i}`, rolle, bereich: "e1",
+    zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] });
+  const bestand = (personen) => ({ version: 9, mandanten: [{ id: "m1", name: "Haus", einheiten: [{ id: "e1", name: "WB 1" }],
+    dienstarten: [], personen, abweichungen: {}, abwesenheiten: [], erfassung: {}, einstempeln: {} }] });
+  const anmelden = async (code, angaben) => {
+    await kontoSchreiben(laden(), ablageSchluessel(code), { name: "Probe", betrieb: 0, mandantId: "m1",
+      angelegt: "2026-01-01T00:00:00.000Z", ...angaben });
+    const a = await anfrage("/api/anmelden", { rumpf: { zugangscode: code } });
+    expect(a.token, JSON.stringify(a)).toBeTruthy();
+    return a.token;
+  };
+  await B.bestandSchreiben(laden(), RAUM, bestand(Array.from({ length: N }, (_, i) => person(i))), { durch: "Pruefung" });
+  for (let i = 0; i < N; i++)
+    tokens.push(await anmelden(`LAST-${String(i).padStart(4, "0")}-0001`, { bestand: RAUM, rolle: "mitarbeiter", person: `p${i}` }));
+  /* Großer Bestand: Platzhalter in den Abweichungen, bis er über der Schwelle liegt (rund 36 MB). */
+  const gross = bestand([person(0, "leitung")]);
+  for (let i = 0; i < 1200; i++) gross.mandanten[0].abweichungen[`p0|${tagePlus("2024-01-01", i)}`] = `F${"ü".repeat(15000)}`;
+  await B.bestandSchreiben(laden(), GROSS, gross, { durch: "Pruefung" });
+  leitungGross = await anmelden("LAST-GROS-0001", { bestand: GROSS, rolle: "leitung", person: "p0" });
+}, 60000);
+afterAll(async () => {
+  vi.useRealTimers();
+  await rm(wurzel, { recursive: true, force: true });
+});
+
+describe("gleichzeitige Stempel", () => {
+  it("bei knappem Speicher und kurzer Reihe: keiner wird abgewiesen, keiner doppelt, jeder steht im Bestand", async () => {
+    const vorher = { heap: LG.LESEGRENZE.heap, jeBetrieb: LG.LESEGRENZE.jeBetrieb };
+    /* Kein Budget: immer nur eine Anfrage zugleich, höchstens vier Wartende je Betrieb. */
+    LG.LESEGRENZE.heap = () => ({ heap_size_limit: 1, used_heap_size: 1 });
+    LG.LESEGRENZE.jeBetrieb = 4;
+    LG.lesegrenzeZuruecksetzen();
+    kopien.n = 0;
+    try {
+      const antworten = await Promise.all(tokens.map((token) => anfrage("/api/stempeln", { token, rumpf: { art: "start" } })));
+      expect(antworten.map((a) => a.status)).toEqual(Array(N).fill(200));
+      expect(kopien.n, "tiefe Kopie des Bestands beim Stempeln").toBe(0);
+      const m = (await B.bestandLesen(laden(), RAUM)).bestand.mandanten[0];
+      expect(Object.keys(m.einstempeln)).toHaveLength(N);
+      antworten.forEach((a, i) => expect(m.einstempeln[`p${i}|${TAG}`]).toEqual(a.eintrag));
+    } finally {
+      LG.LESEGRENZE.heap = vorher.heap; LG.LESEGRENZE.jeBetrieb = vorher.jeBetrieb;
+    }
+  });
+});
+
+describe("großer Bestand beim Lesen", () => {
+  it("wird nicht als ein Text gebaut, die Antwort ist derselbe JSON-Text", async () => {
+    const echt = JSON.stringify;
+    let laengster = 0;
+    const spion = vi.spyOn(JSON, "stringify").mockImplementation((...a) => {
+      const t = echt(...a);
+      if (typeof t === "string" && t.length > laengster) laengster = t.length;
+      return t;
+    });
+    let text, status;
+    try {
+      const a = await roh("/api/bestand", { token: leitungGross, methode: "GET" });
+      status = a.status;
+      text = await a.text();
+    } finally { spion.mockRestore(); }
+    expect(status).toBe(200);
+    expect(text.length).toBeGreaterThan(17e6);
+    expect(laengster).toBeLessThan(1e6);
+    expect(JSON.stringify(JSON.parse(text)) === text).toBe(true);
+  }, 60000);
+});
+
+describe("ein Lesevorgang für viele", () => {
+  const offen = () => { let auf; const p = new Promise((r) => { auf = r; }); return { p, auf }; };
+
+  it("wer während eines Durchgangs kommt, bekommt den nächsten — nie ein vor seinem Eintreffen begonnenes Lesen", async () => {
+    let stand = 1;
+    const erstes = offen();
+    let aufrufe = 0;
+    const lesen = async () => { aufrufe += 1; const s = stand; if (aufrufe === 1) await erstes.p; return { stand: s, liste: [s] }; };
+    const a = gemeinsamLesen("k", lesen);
+    stand = 2;                                        // z. B. eine Sperre, nachdem das erste Lesen begonnen hat
+    const b = gemeinsamLesen("k", lesen), c = gemeinsamLesen("k", lesen);
+    erstes.auf();
+    const [ea, eb, ec] = await Promise.all([a, b, c]);
+    expect([ea.stand, eb.stand, ec.stand]).toEqual([1, 2, 2]);
+    expect(eb).toBe(ec);
+    expect(aufrufe).toBe(2);
+    expect(() => { eb.liste.push(3); }).toThrow(TypeError);
+    /* Danach ist nichts gemerkt. */
+    stand = 3;
+    expect((await gemeinsamLesen("k", lesen)).stand).toBe(3);
+  });
+
+  it("ein Fehler trifft den Durchgang, nicht den nächsten", async () => {
+    const erstes = offen();
+    let aufrufe = 0;
+    const lesen = async () => { aufrufe += 1; if (aufrufe === 1) await erstes.p; if (aufrufe === 2) throw new Error("belegt"); return {}; };
+    const a = gemeinsamLesen("f", lesen);
+    const b = gemeinsamLesen("f", lesen), c = gemeinsamLesen("f", lesen);
+    erstes.auf();
+    const erg = await Promise.allSettled([a, b, c]);
+    expect(erg.map((e) => e.status)).toEqual(["fulfilled", "rejected", "rejected"]);
+    await expect(gemeinsamLesen("f", lesen)).resolves.toEqual({});
+  });
+});
+
+describe("Tafeln im gemeinsamen Lauf", () => {
+  it("die erste Ergänzung kopiert, weitere ergänzen die eigene Kopie; der gelesene Betrieb bleibt unberührt", () => {
+    const gelesen = { id: "m1", einstempeln: { a: 1 }, erfassung: {} };
+    const eigene = new WeakSet();
+    const eins = mitStempelEintraegen(gelesen, { einstempeln: { b: 2 } }, eigene);
+    const zwei = mitStempelEintraegen(eins, { einstempeln: { c: 3 }, erfassung: { c: 4 } }, eigene);
+    expect(gelesen).toEqual({ id: "m1", einstempeln: { a: 1 }, erfassung: {} });
+    expect(zwei.einstempeln).toBe(eins.einstempeln);
+    expect(zwei).toEqual({ id: "m1", einstempeln: { a: 1, b: 2, c: 3 }, erfassung: { c: 4 } });
+    /* Allein (ohne gemeinsamen Lauf) wird immer kopiert. */
+    expect(mitStempelEintraegen(zwei, { einstempeln: { d: 5 } }).einstempeln).not.toBe(zwei.einstempeln);
+  });
+});
+
+describe("Stempel nachschlagen", () => {
+  const id = "0b6f3c1e-2a44-4c1b-9a7d-3f1f6a0c9d11";
+  const tafel = () => ({
+    [`p1|${TAG}`]: { ereignisStart: id }, "p1|2026-10-01": { ereignisEnde: "alt" }, [`p2|${TAG}`]: { ereignisStart: "fremd" },
+    "p1|2026-11-09": { abschnitt2: { ereignisEnde: "zweites" } },
+  });
+  const nurNachschlagen = (t) => new Proxy(t, { ownKeys: () => { throw new Error("alle Stempel durchgegangen"); } });
+
+  it("findet im Fenster, ohne alle Stempel des Betriebs durchzugehen", () => {
+    const m = { einstempeln: nurNachschlagen(tafel()) };
+    expect(ereignisFinden(m, "p1", id, TAG)).toMatchObject({ schluessel: `p1|${TAG}`, datum: TAG, art: "start" });
+    expect(ereignisFinden(m, "p1", "zweites", TAG)).toMatchObject({ datum: "2026-11-09", art: "ende", abschnitt: 2 });
+    expect(ereignisFinden(m, "p1", "fremd", TAG)).toBeNull();
+    expect(ereignisFinden(m, "p1", "alt", TAG)).toBeNull();
+    /* Offline spät eingegangen: Der Ereignistag zieht das Fenster zurück. */
+    expect(ereignisFinden(m, "p1", "alt", TAG, "2026-10-02")).toMatchObject({ datum: "2026-10-01" });
+  });
+
+  it("ein sehr weites Fenster liefert dasselbe über alle Schlüssel", () => {
+    expect(stempelSchluessel(tafel(), "p1", "2000-01-01", "2026-12-31").map(([, d]) => d).sort())
+      .toEqual(["2026-10-01", "2026-11-09", TAG]);
+    expect(stempelSchluessel(tafel(), "p1", "2026-11-09", TAG).map(([, d]) => d)).toEqual(["2026-11-09", TAG]);
+  });
+});

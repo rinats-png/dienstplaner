@@ -14,16 +14,22 @@ import { stempelBuendeln, EINZELN } from "../server/lib/stempel-buendel.mjs";
 
 /* Gezählt und auf Wunsch gestört wird am Schreiber selbst. */
 const schreiber = { aufrufe: 0, stoeren: /** @type {null | ((n: number, echt: any, store: any, raum: string) => Promise<any>)} */ (null) };
-/* Lesegrenze: die nächsten `absagen` Anteile über dem Kern-Anteil werden abgewiesen; Protokoll: mitgeschrieben. */
-const lese = { absagen: 0, voll: 0, sitzungen: new Set() };
+/* Lesegrenze: die nächsten `absagen` vollen Anteile werden abgewiesen (nicht der gemeinsame Anteil für den Kern);
+   Protokoll: mitgeschrieben. */
+const lese = { absagen: 0, voll: 0 };
 const spuren = [];
+const kernLesen = vi.hoisted(() => ({ merker: /** @type {any} */ (null) }));
+vi.mock("../server/lib/gemeinsam-lesen.mjs", async (original) => {
+  const echt = await original();
+  const { AsyncLocalStorage } = await import("node:async_hooks");
+  kernLesen.merker = new AsyncLocalStorage();
+  return { ...echt, gemeinsamLesen: (schluessel, lesen) => echt.gemeinsamLesen(schluessel, () => kernLesen.merker.run(true, lesen)) };
+});
 vi.mock("../server/lib/lesegrenze.mjs", async (original) => {
   const echt = await original();
   return { ...echt, lesenBelegen: async (kosten, opt) => {
-    /* Je Sitzung ist der zweite Anteil der volle. Der erste volle gehört dem, der allein geht, der zweite dem Führenden. */
-    const zweiter = lese.sitzungen.has(opt.sitzung);
-    lese.sitzungen.add(opt.sitzung);
-    if (lese.absagen > 0 && zweiter && ++lese.voll === 2) {
+    /* Der erste volle Anteil gehört dem, der allein geht, der zweite dem Führenden des gemeinsamen Laufs. */
+    if (lese.absagen > 0 && !kernLesen.merker?.getStore() && ++lese.voll === 2) {
       lese.absagen -= 1;
       throw Object.assign(new Error("Lesezugriffe ausgelastet"), { code: echt.LESEN_BELEGT, wartet: 2 });
     }
@@ -106,7 +112,7 @@ describe.each([["voller Weg", false], ["segmentweise", true]])("Gleichzeitige St
     vi.setSystemTime(new Date(Date.parse(`${TAG}T05:00:00Z`) + (minute += 3) * 60000));
     if (segmentweise) process.env[SCHALTER] = "true"; else delete process.env[SCHALTER];
     schreiber.stoeren = null;
-    lese.absagen = 0; lese.voll = 0; lese.sitzungen.clear();
+    lese.absagen = 0; lese.voll = 0;
     await leeren();
   });
 

@@ -101,7 +101,7 @@ import { austrittFehler, letzteLeitungFehler, austrittProtokollZeilen } from "..
 import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, ohneWirkung, speicherwegAnonym } from "../lib/loeschlauf.mjs";
 import { stichtage } from "../lib/aufbewahrung.mjs";
 import { standortLoeschen } from "../lib/standortloeschung.mjs";
-import { nachgeben, inHaeppchen, jsonStrom, jsonBytesSchritte } from "../lib/nachgeben.mjs";
+import { nachgeben, inHaeppchen, jsonStrom, jsonBytesSchritte, jsonFertigStrom } from "../lib/nachgeben.mjs";
 import { fensterAusAnfrage, sichtImFenster, monatAusSicht, monateDerSicht, FENSTER_ETAG_ENDUNG } from "../lib/lesefenster.mjs";
 import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionenSchritte, sichtBetrieb, beruehrteVersionenSchritte, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen } from "../lib/teilweg.mjs";
 import { bestandLesen, bestandLesenStreng, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
@@ -243,6 +243,13 @@ const antwort = (daten, status = 200, kopf = {}) =>
    bekommt kein Ende des Rumpfs und damit nie ein gültiges JSON (pruefungen/w144-get-strom.test.js). */
 const antwortStrom = (daten, status = 200, kopf = {}) =>
   new Response(jsonStrom(daten), { status, headers: jsonKopf(kopf) });
+
+/* Große Betriebe (Größe auf der Platte ab GROSSER_BESTAND): GET /api/bestand baut weder die Antwort noch die Zählung für
+   die Lesebremse als einen Text von der Größe des Bestands — neben dem gelesenen Bestand reicht der Speicher dafür nicht.
+   Gleiche Bytes, gleiche Kopfzeilen; fertig gebaut, bevor gesendet wird (lib/nachgeben.mjs, jsonFertigStrom). */
+const GROSSER_BESTAND = 32 * 1024 * 1024;
+const antwortGross = async (daten, status = 200, kopf = {}) =>
+  new Response(await jsonFertigStrom(daten), { status, headers: jsonKopf(kopf) });
 
 /* --------------------------------------------------------------------------
    DER RUMPF EINER ANFRAGE
@@ -2240,7 +2247,8 @@ async function behandeln(req, context, ctx) {
       if (mit) groesseMerken(s.bestand, mit.bestand);
       /* W144: Mit CENTRIC_BESTAND_STROM zählt die Bytes und schreibt die Antwort in Häppchen (unten antwortStrom). */
       const strom = bestandStromAn();
-      const bytesG = mit ? (strom ? await bytesMerkenH(s.bestand, mit) : bytesMerken(s.bestand, mit)) : null;
+      const gross = !!mit && ((await raumGroesseAblage(store, String(s.bestand))) ?? 0) >= GROSSER_BESTAND;
+      const bytesG = mit ? (strom || gross ? await bytesMerkenH(s.bestand, mit) : bytesMerken(s.bestand, mit)) : null;
       /* Delta-Review e8b9b93d, Punkt 3: Gilt für den Betrieb dieser Sitzung das strenge Regime (lib/erstleitung.mjs)?
          Die Oberfläche (src/app/zugangssitzung.js) richtet sich danach: nicht streng = bisheriger Ablauf. Nur ein
          Wahrheitswert, keine personenbezogene Angabe; am Server ermittelt, nie aus der Anfrage. */
@@ -2276,7 +2284,7 @@ async function behandeln(req, context, ctx) {
       /* WP-48.8: Das Fenster gilt nur, wenn die Antwort Versionen über ALLE Segmente trägt (teileG); sonst der volle Bestand
          ohne `fenster`. Der ETag einer Fensterantwort ist für den Voll-PUT ungültig (409 statt Monate zu verlieren). */
       const fensterAktiv = fensterG && teileG ? fensterG : null;
-      return (strom ? antwortStrom : antwort)({ bestand: fensterAktiv ? sichtImFenster(sichtG, fensterAktiv) : sichtG,
+      return (strom ? antwortStrom : gross ? antwortGross : antwort)({ bestand: fensterAktiv ? sichtImFenster(sichtG, fensterAktiv) : sichtG,
         etag: fensterAktiv ? `${mit.stand}${FENSTER_ETAG_ENDUNG}` : mit.stand, ...(teileG ? { teile: teileG } : {}),
         /* Oberfläche (src/app/lesefenster.js): `monate` = alle Monate der vollen Sicht, damit sie genau den Rest nachlädt
            und Vollständigkeit prüft; `fensterAngebot` = das Fenster steht dieser Sitzung zur Verfügung (nur mit Schalter). */
