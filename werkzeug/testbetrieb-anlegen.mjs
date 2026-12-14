@@ -81,7 +81,7 @@ export async function ausfuehren(argv, env = process.env) {
        die vorhandenen Faktor-Kapseln, bevor irgendetwas geschrieben wird. */
     let hinweis = null;
     if (env.CENTRIC_PFEFFER) {
-      const { pfefferGegenpruefen, NICHT_PRUEFBAR } = await imp("werkzeug/pfeffer-pruefen.mjs");
+      const { pfefferGegenpruefen, NICHT_PRUEFBAR } = await imp("server/lib/pfeffer-pruefen.mjs");
       const pp = await pfefferGegenpruefen(store, env.CENTRIC_PFEFFER);
       if (!pp.ok) return nein(pp.text);
       if (!pp.pruefbar) hinweis = NICHT_PRUEFBAR;

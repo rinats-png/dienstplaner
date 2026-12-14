@@ -782,7 +782,7 @@ describe("Review W14 zu 06d9d44d: M-1, L-5, L-6, L-7", () => {
 /* --------------------------------------------------------------------------
    Review W13 zu 4fbf9fb2 (Koordination 2026-12-03), Notfallweg:
      L-1  Die vier Betreiberwerkzeuge prüfen den Pfeffer VOR dem ersten Schreiben gegen die vorhandenen gepfefferten
-          Faktor-Kapseln (GCM-Merkmal, werkzeug/pfeffer-pruefen.mjs); passt er nicht: „Pfeffer passt nicht zum Betrieb“,
+          Faktor-Kapseln (GCM-Merkmal, server/lib/pfeffer-pruefen.mjs); passt er nicht: „Pfeffer passt nicht zum Betrieb“,
           nichts geschrieben. Doku: kein `set -a; . ./.env` (führt die .env als Shellcode aus); Pfeffer ohne $ und
           Leerzeichen, einheitlich gequotet; Node ≥ 20.6; das CENTRIC_DATEN-Präfix ist Pflicht.
      L-2  ENTWICKLUNG.md: begründet ausgenommen — dort steht nur der feste, öffentliche Entwicklungswert „dev“.
@@ -803,7 +803,7 @@ describe("Review W13 zu 4fbf9fb2: L-1, L-2, I-1", () => {
   it("L-1: Prüfhilfe — passender Pfeffer öffnet eine Kapsel, falscher keine; ohne Kapseln „nicht prüfbar“", async () => {
     const K = await mitErsteinrichtung("l1-hilfe");
     await faktorEinrichten(K);
-    const { pfefferGegenpruefen } = await import("../werkzeug/pfeffer-pruefen.mjs");
+    const { pfefferGegenpruefen } = await import("../server/lib/pfeffer-pruefen.mjs");
     expect(await pfefferGegenpruefen(laden(), process.env.CENTRIC_PFEFFER)).toEqual({ ok: true, pruefbar: true });
     const f = await pfefferGegenpruefen(laden(), FALSCH);
     expect(f.ok).toBe(false);

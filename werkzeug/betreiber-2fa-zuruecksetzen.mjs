@@ -65,7 +65,7 @@ async function main() {
     const { betreiberZweifaktorZuruecksetzen } = await imp("server/lib/betreiber-zweifaktor.mjs");
     const store = getStore({ name: "centric", consistency: "strong" });
     /* Review W13 L-1: Pfeffer gegen die vorhandenen Faktor-Kapseln prüfen, bevor irgendetwas geschrieben wird. */
-    const { pfefferGegenpruefen, NICHT_PRUEFBAR } = await imp("werkzeug/pfeffer-pruefen.mjs");
+    const { pfefferGegenpruefen, NICHT_PRUEFBAR } = await imp("server/lib/pfeffer-pruefen.mjs");
     const pp = await pfefferGegenpruefen(store, process.env.CENTRIC_PFEFFER);
     if (!pp.ok) ab(pp.text);
     if (!pp.pruefbar) process.stderr.write(`${NICHT_PRUEFBAR}\n`);
