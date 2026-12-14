@@ -394,12 +394,22 @@ async function betreiberSenden(pfad, init, { gueltig, offen, vorgabe }) {
 }
 
 /**
- * Einen Datenraum endgültig löschen — Betreiber, mit frischer Anmeldung.
- * Der Name muss noch einmal übergeben werden; der Server prüft ihn.
+ * Was die Löschung eines Datenraums mitnähme (W14): Art (demo | test | kunde), Umfang, die verlangte Eingabe und
+ * `stand`, an den die Löschung gebunden ist. Liest nur.
  */
-export async function raumLoeschen(raum) {
+export async function raumLoeschVorschau(raum) {
+  return betreiberSenden(`/api/raum-loeschen-vorschau?bestand=${encodeURIComponent(raum)}`, { method: "GET" },
+    { gueltig: (d) => d.raum === raum && !!d.stand && !!d.bestaetigung && !!d.umfang,
+      vorgabe: "Die Vorschau ließ sich nicht laden.", offen: "Die Vorschau ließ sich nicht laden. Es wurde nichts gelöscht." });
+}
+
+/**
+ * Einen Datenraum endgültig löschen — Betreiber, mit frischer Anmeldung.
+ * `bestaetigung` ist die Eingabe des Menschen, `vorschau` der `stand` der gezeigten Vorschau; beides prüft der Server.
+ */
+export async function raumLoeschen(raum, bestaetigung, vorschau) {
   return betreiberSenden("/api/raum-loeschen", { method: "POST",
-    body: JSON.stringify({ bestand: raum, bestaetigung: raum }) },
+    body: JSON.stringify({ bestand: raum, bestaetigung, vorschau }) },
   { gueltig: (d) => d.ok === true && Number.isFinite(d.geloescht), vorgabe: "Löschen fehlgeschlagen.",
     offen: `Ob der Datenraum „${raum}“ gelöscht wurde, ist offen. Bitte die Löschung erneut ausführen — sie ist gefahrlos wiederholbar.` });
 }

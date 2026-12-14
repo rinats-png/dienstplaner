@@ -679,6 +679,11 @@ let tBetreiber = null;
   /* Löschkonzept: Ein Betreiber löscht einen Raum vollständig. */
   const tBetr = await anmelden(CODE_BETREIBER);
   tBetreiber = tBetr;
+  /* W14: Vorschau holen und genau mit ihrer Bestätigung löschen. */
+  const raumWeg = async (t, raum) => {
+    const v = await (await fetch(`${BASIS}/api/raum-loeschen-vorschau?bestand=${raum}`, { headers: kopf(t) })).json().catch(() => ({}));
+    return post("raum-loeschen", t, JSON.stringify({ bestand: raum, bestaetigung: v.bestaetigung, vorschau: v.stand }));
+  };
   const raum = `probe-loesch-${Date.now().toString(36)}`;
   const anlegen = await post("bestand-anlegen", tBetr, JSON.stringify({ bestand: raum,
     inhalt: { version: 5, stand: 1, mandanten: [{ id: "m1", name: "Wegwerf", personen: [], dienstarten: [], einheiten: [] }] } }));
@@ -687,13 +692,15 @@ let tBetreiber = null;
   pruef("Löschen ohne wiederholten Namen wird abgewiesen", ohne.status === 400, `Status ${ohne.status}`);
   const eigen = await post("raum-loeschen", tBetr, JSON.stringify({ bestand: "probe2", bestaetigung: "probe2" }));
   pruef("Der eigene Raum lässt sich nicht löschen", eigen.status === 400, `Status ${eigen.status}`);
-  const weg = await post("raum-loeschen", tBetr, JSON.stringify({ bestand: raum, bestaetigung: raum }));
+  const blind = await post("raum-loeschen", tBetr, JSON.stringify({ bestand: raum, bestaetigung: raum }));
+  pruef("Löschen ohne Vorschau wird abgewiesen", blind.status === 409, `Status ${blind.status}`);
+  const weg = await raumWeg(tBetr, raum);
   const wegD = await weg.json().catch(() => ({}));
   pruef("Wegwerfraum gelöscht", weg.status === 200 && wegD.geloescht >= 1, `Status ${weg.status}, ${wegD.geloescht} Einträge`);
   const wieder = await post("bestand-anlegen", tBetr, JSON.stringify({ bestand: raum,
     inhalt: { version: 5, stand: 1, mandanten: [{ id: "m1", name: "Wegwerf", personen: [], dienstarten: [], einheiten: [] }] } }));
   pruef("Danach ist der Raum frei", wieder.status === 200, `Status ${wieder.status}`);
-  await post("raum-loeschen", tBetr, JSON.stringify({ bestand: raum, bestaetigung: raum }));
+  await raumWeg(tBetr, raum);
 
   /* Ein Selbststart verschwindet mit seinem Raum auch aus der Nachfassliste.
 
@@ -741,8 +748,7 @@ let tBetreiber = null;
     const selbstBelegt = await post("bestand-anlegen", tBetr2, JSON.stringify({ bestand: selbstD.raum,
       inhalt: { version: 5, stand: 1, mandanten: [{ id: "m-frei", name: "Frei" }] } }));
     pruef("Solange belegt: 409 vor der Kennungsprüfung", selbstBelegt.status === 409, `Status ${selbstBelegt.status}`);
-    const selbstWeg = await post("raum-loeschen", tBetr2,
-      JSON.stringify({ bestand: selbstD.raum, bestaetigung: selbstD.raum }));
+    const selbstWeg = await raumWeg(tBetr2, selbstD.raum);
     const selbstWegD = await selbstWeg.json().catch(() => ({}));
     pruef("Der Testbetrieb lässt sich als Raum löschen", selbstWeg.status === 200 && selbstWegD.geloescht >= 1,
       `Status ${selbstWeg.status}, ${selbstWegD.geloescht} Einträge`);
@@ -761,7 +767,7 @@ let tBetreiber = null;
     pruef("Und der Raum ist wieder frei (nicht belegt; „t-“ bleibt dem Selbststart vorbehalten)",
       selbstFrei.status === 400 && /Vorsilbe „t-“/.test(String(selbstFreiD.fehler || "")),
       `Status ${selbstFrei.status} ${selbstFreiD.fehler || ""}`);
-    await post("raum-loeschen", tBetr2, JSON.stringify({ bestand: selbstD.raum, bestaetigung: selbstD.raum }));
+    await raumWeg(tBetr2, selbstD.raum);
 
   }
 

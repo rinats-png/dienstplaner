@@ -1,6 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useState, useEffect } from "react";
 import * as SP from "../speicher.js";
+import { loeschFrage } from "../lib/raumloeschfrage.js";
 import { brancheVon } from "../../server/lib/branchen.mjs";
 import { H1, Seg, Btn, Card, Leer, CardHead, Lab, Pill } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
@@ -54,17 +55,17 @@ export function Selbststarts({ db, akt }) {
   /* Einen Testbetrieb endgültig löschen — Bestand, Monate, Sicherungen,
      Zugangscodes, Sitzungen und der Vermerk in dieser Liste. Bis hierher
      gab es dafür keinen Knopf: Selbststarts sind keine Mandanten der
-     Konsole, und nur für die gab es einen. Der Server verlangt den Namen
-     noch einmal; deshalb wird er hier abgefragt und nicht nur bestätigt. */
+     Konsole, und nur für die gab es einen. Erst die Vorschau des Servers,
+     dann die Eingabe, die sie verlangt (W14) — ein Selbststart, der
+     inzwischen Kunde ist, erscheint dort als Kundenraum. */
   const raumLoeschen = async (s) => {
-    const eingabe = window.prompt(`Löscht den Testbetrieb „${s.name}" unwiderruflich — `
-      + "Personal, Pläne, Sicherungen und alle Zugangscodes.\n\n"
-      + `Zur Bestätigung den Raumnamen eingeben:\n\n${s.raum}`);
-    if (eingabe === null) return;
-    if (eingabe.trim() !== s.raum) { setFehler("Löschung abgebrochen — der Raumname stimmte nicht."); return; }
     setLoescht(s.raum); setFehler(null); setHinweis(null);
     try {
-      const r = await SP.raumLoeschen(s.raum);
+      const v = await SP.raumLoeschVorschau(s.raum);
+      const eingabe = window.prompt(loeschFrage(v, s.name));
+      if (eingabe === null) return;
+      if (eingabe.trim() !== v.bestaetigung) { setFehler("Löschung abgebrochen — die Eingabe stimmte nicht."); return; }
+      const r = await SP.raumLoeschen(s.raum, v.bestaetigung, v.stand);
       setHinweis(`Datenraum „${s.raum}" gelöscht (${r.geloescht} Einträge).`);
       await laden();
     } catch (e) { await laden(); setFehler(e.message); }

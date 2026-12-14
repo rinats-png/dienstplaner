@@ -170,7 +170,11 @@ const kopie = (x) => JSON.parse(JSON.stringify(x));
 /* ---------------------------- Aufräumen --------------------------------- */
 
 async function raumLoeschen(token, bestand) {
-  const r = await http("/api/raum-loeschen", { methode: "POST", token, rumpf: { bestand, bestaetigung: bestand } });
+  /* W14: Löschen nur mit der Bestätigung genau der Vorschau; die Prüfräume sind hier keine Demoräume. */
+  const v = await http(`/api/raum-loeschen-vorschau?bestand=${encodeURIComponent(bestand)}`, { token });
+  if (v.status !== 200) return v.status;
+  const r = await http("/api/raum-loeschen", { methode: "POST", token,
+    rumpf: { bestand, bestaetigung: v.d.bestaetigung, vorschau: v.d.stand } });
   return r.status;
 }
 

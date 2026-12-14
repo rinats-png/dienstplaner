@@ -7,6 +7,7 @@ import { mehrzahl } from "../../lib/rollen.js";
 import { pilotSetzen, paketTag, zustimmungErfassen, grundlageErfassen, paketSchalten, grundEntziehen } from "../../paketlogik.js";
 import { paketVon } from "../../stufen.js";
 import * as SP from "../../speicher.js";
+import { loeschFrage } from "../../lib/raumloeschfrage.js";
 import { rechnungFaellig } from "../../preisgestaltung.js";
 import { eur } from "../../lib/format.js";
 import { tagGueltig } from "../../../server/lib/paketstand.mjs";
@@ -149,8 +150,14 @@ export function aktionenBetreiber(k) {
       }),
       loescheMandant: (id) => upd((s) => {
         const m = s.mandanten.find((x) => x.id === id);
-        if (window.prompt(`Löscht Mandant, Einheiten, Personal und Pläne unwiderruflich. Seine Rechnungen bleiben im Rechnungsausgang erhalten.\nZur Bestätigung den Namen eingeben:\n\n${m.name}`) !== m.name) {
-          melde("Löschung abgebrochen."); return s; }
+        /* MODINERT-L4: Rechnungen bleiben (Aufbewahrungspflicht; der Server nimmt keine Löschung an). */
+        const entfernen = (st) => bLog({ ...st, mandanten: st.mandanten.filter((x) => x.id !== id) }, `Mandant „${m.name}" gelöscht`);
+        const rechnungen = "Seine Rechnungen bleiben im Rechnungsausgang erhalten.";
+        if (!m.raum) {
+          if (window.prompt(`Löscht Mandant, Einheiten, Personal und Pläne unwiderruflich. ${rechnungen}\nZur Bestätigung den Namen eingeben:\n\n${m.name}`) !== m.name) {
+            melde("Löschung abgebrochen."); return s; }
+          melde(`${m.name} gelöscht.`); setDetail(null); return entfernen(s);
+        }
         /* Der Datenraum auf dem Server geht mit — Bestand, Monatsscherben,
            Sicherungen, Zugangscodes und offene Sitzungen. Vorher verschwand
            der Betrieb nur aus der Konsole; die Daten lagen weiter im
@@ -159,15 +166,21 @@ export function aktionenBetreiber(k) {
            SI-P6 (Review M1): Aus der Liste geht der Mandant erst, wenn der
            Server die Löschung als vollständig meldet. Sonst bleibt er stehen,
            damit dieselbe Löschung erneut ausgeführt werden kann — ein halb
-           gelöschter Raum ist bis dahin für neue Zugänge gesperrt. */
-        /* MODINERT-L4: Rechnungen bleiben (Aufbewahrungspflicht; der Server nimmt keine Löschung an). */
-        const entfernen = (st) => bLog({ ...st, mandanten: st.mandanten.filter((x) => x.id !== id) }, `Mandant „${m.name}" gelöscht`);
-        if (!m.raum) { melde(`${m.name} gelöscht.`); setDetail(null); return entfernen(s); }
+           gelöschter Raum ist bis dahin für neue Zugänge gesperrt.
+           W14: Erst die Vorschau des Servers, dann die Eingabe, die sie verlangt. */
         if (loeschtGerade.has(m.raum)) { melde(`${m.name} wird bereits gelöscht.`); return s; }
         loeschtGerade.add(m.raum);
-        SP.raumLoeschen(m.raum)
-          .then((r) => { melde(`${m.name} gelöscht — Datenraum „${m.raum}" (${r.geloescht} Einträge).`); setDetail(null); upd(entfernen); })
-          .catch((e) => melde(e.offen ? e.message : `Löschung unvollständig – erneut ausführen. ${e.message}`))
+        let gesendet = false;
+        SP.raumLoeschVorschau(m.raum)
+          .then(async (v) => {
+            const eingabe = window.prompt(loeschFrage(v, m.name, rechnungen));
+            if (eingabe === null || eingabe.trim() !== v.bestaetigung) { melde("Löschung abgebrochen."); return; }
+            gesendet = true;
+            const r = await SP.raumLoeschen(m.raum, v.bestaetigung, v.stand);
+            melde(`${m.name} gelöscht — Datenraum „${m.raum}" (${r.geloescht} Einträge).`); setDetail(null); upd(entfernen);
+          })
+          /* Vor dem Senden und bei einer Absage (4xx) ist nichts gelöscht. */
+          .catch((e) => melde(!gesendet || e.offen || e.status < 500 ? e.message : `Löschung unvollständig – erneut ausführen. ${e.message}`))
           .finally(() => loeschtGerade.delete(m.raum));
         return s;
       }),

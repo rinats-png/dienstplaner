@@ -175,6 +175,20 @@ function schluesselumfang(szenario, x) {
   }
 }
 
+/** B-7 (W14, 14.12.2026): Die Löschung braucht die Vorschau. Im Protokoll steht dafür GENAU eine Zeile „vorschau“, und die
+ *  Erfolgszeile nennt zusätzlich die Art des Raums. Beides fällt aus dem Vergleich; gelöscht und geantwortet wird wie in der Basis. */
+const B7_SZENARIO = "Raum löschen (Bestandsraum)";
+function loeschvorschau(szenario, x) {
+  const spur = (a) => (/^centric-spur\/.*\/loeschen\//.test(a.schluessel) && a.wert && a.wert.daten) || null;
+  const vorschauen = x.ablage.filter((a) => spur(a) && spur(a).ausgang === "vorschau");
+  if (szenario !== B7_SZENARIO) { expect(vorschauen, `${szenario}: B-7 keine Vorschau`).toEqual([]); return; }
+  expect(vorschauen.map((a) => spur(a).zusatz), "B-7: Protokoll der Vorschau").toEqual(["bd-loesch: kunde"]);
+  x.ablage = x.ablage.filter((a) => !vorschauen.includes(a));
+  const erfolg = x.ablage.filter((a) => spur(a) && spur(a).ausgang === "erfolg" && String(spur(a).zusatz).startsWith("bd-loesch: "));
+  expect(erfolg.map((a) => /^bd-loesch: kunde, \d+ Einträge$/.test(spur(a).zusatz)), "B-7: Erfolgszeile").toEqual([true]);
+  spur(erfolg[0]).zusatz = spur(erfolg[0]).zusatz.replace("kunde, ", "");
+}
+
 function bereinigt(szenario, ist) {
   const x = kopie(ist);
   personenstempel(szenario, x);
@@ -184,6 +198,7 @@ function bereinigt(szenario, ist) {
   fachpruefungsbericht(szenario, x);
   anmeldevermerk(szenario, x);
   schluesselumfang(szenario, x);
+  loeschvorschau(szenario, x);
   return x;
 }
 
