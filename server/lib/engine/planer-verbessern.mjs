@@ -77,6 +77,7 @@ import { neuesVorgabenBudget } from "../vorgabenwirkung.mjs";
 import { VORGABEN_WIRKUNG_GRENZE, aktiveVorgaben } from "../vorgaben.mjs";
 import { imDienst, einheitAm, RUHEZEIT_GESETZ, ruhezeitWirksam } from "../fachpruefung.mjs";
 import { besetzung, personTag } from "./plan.mjs";
+import { besetzungEinheit, bereichsEinheiten, einheitHatBedarf } from "./bereich.mjs";
 import { pruefen, ersatzruheBefunde, sonntagsArbeit } from "./befunde.mjs";
 import { ersatzVorschlaege, hindernisBefunde, verdraengt, planbefundAufwandHoechst, PLANBEFUND_GRENZE } from "./einsatz.mjs";
 import { nachpruefen, PLANER_GRENZE, PLANER_STANDARD } from "./planer.mjs";
@@ -350,10 +351,17 @@ function verschiebbar(stand, daId, d, ziel) {
 }
 /** Lücke eines Diensts an einem Tag: fehlende Personen und fehlende Qualifikationen. */
 const dienstLuecke = (e) => Math.max(0, -e.diff || 0) + (e.qual || []).reduce((s, q) => s + Math.max(0, q.noetig - q.ist), 0);
-/** Kein Dienst an keinem der Tage schlechter besetzt; ist der Bedarf nicht festgelegt, nicht weniger Personen (nie „egal“). */
+/** Fehlende Personen gegen den Bedarf einer Einheit; ohne hinterlegten Bedarf (soll null) keine Lücke. */
+const einheitLuecke = (e) => (e.soll === null ? 0 : Math.max(0, -e.diff));
+/** Kein Dienst an keinem der Tage schlechter besetzt; ist der Bedarf nicht festgelegt, nicht weniger Personen (nie „egal“). Ist ein Bedarf
+ *  je Einheit hinterlegt (E-15), darf auch dort keine Lücke wachsen: betriebsweit gleich kann in einer Einheit oder an einem Standort fehlen. */
 const besetzungHaelt = (vorher, nachher, tage) => tage.every((d) => {
   const a = besetzung(vorher, d), b = besetzung(nachher, d);
-  return Object.keys(a).every((k) => dienstLuecke(b[k]) <= dienstLuecke(a[k]) && !(a[k].bedarfOffen && b[k].anzahl < a[k].anzahl));
+  if (!Object.keys(a).every((k) => dienstLuecke(b[k]) <= dienstLuecke(a[k]) && !(a[k].bedarfOffen && b[k].anzahl < a[k].anzahl))) return false;
+  return bereichsEinheiten(vorher).filter((e) => einheitHatBedarf(vorher, e.id)).every((e) => {
+    const x = besetzungEinheit(vorher, e.id, d), y = besetzungEinheit(nachher, e.id, d);
+    return Object.keys(x).every((k) => einheitLuecke(y[k]) <= einheitLuecke(x[k]));
+  });
 });
 /** Zieltage einer Verschiebung: dieselbe Kalenderwoche und derselbe Monat, nach heute; nächster Tag zuerst. */
 function zieltage(d, heute) {

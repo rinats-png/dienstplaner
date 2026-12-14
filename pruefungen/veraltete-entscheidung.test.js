@@ -56,6 +56,7 @@ describe("Tausch", () => {
     const k = kontext(betrieb());
     aktionenAssistenz(k).tauschZuteilen("t", "b", null);
     expect(k.stand.abweichungen).toEqual({ [`a|${TAG}`]: "S", [`b|${TAG}`]: "F" });
+    expect(k.stand.aenderungen.map((x) => [x.personId, x.datum, x.von, x.nach])).toEqual([["a", TAG, "F", "S"], ["b", TAG, "S", "F"]]);
   });
   it("Abwesenheit ausdrücklich aufgehoben: getauscht, die Abwesenheit ist weg", () => {
     const k = kontext(betrieb({ abwesenheiten: [krank("b")] }));

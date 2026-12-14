@@ -26,6 +26,7 @@ import { PORT } from "./umgebung.mjs";
 import { UHR_VERSATZ_VAR } from "./zeitbasis.mjs";
 import { DATEN_PRAEFIX } from "./planer-freigabe.mjs";
 import { PLANER_YM, VERBESSERN_RAUM_PRAEFIX } from "./planer-seed.mjs";
+import { TAUSCH_ARTEN } from "./tausch-seed.mjs";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const PLANER_PORT = Number(process.env.E2E_PLANER_PORT || PORT + 1);
@@ -131,7 +132,9 @@ export async function planerTestumgebungStarten({ projekte, versatz, weg, dist }
     const umgebung = { basis: PLANER_BASIS, ym: PLANER_YM, raeume: Object.fromEntries(Object.entries(raeume).map(([p, r]) => [p, { raum: r, codes: codes[r] }])),
       raeumeMonatswechsel: Object.fromEntries(Object.entries(raeumeMonat).map(([p, r]) => [p, { raum: r, codes: codes[r] }])),
       raeumeGrundlagen: Object.fromEntries(Object.entries(raeumeGrund).map(([p, r]) => [p, { raum: r, codes: codes[r] }])),
-      raeumeVerbessern: Object.fromEntries(Object.entries(raeumeVerb).map(([p, r]) => [p, { raum: r, codes: codes[r] }])) };
+      raeumeVerbessern: Object.fromEntries(Object.entries(raeumeVerb).map(([p, r]) => [p, { raum: r, codes: codes[r] }])),
+      /* Begleiträume „Tauschen und Verschieben“: je Projekt und Art (e2e/tausch-seed.mjs), nur e2e/tauschen-verschieben.spec.mjs. */
+      raeumeTausch: Object.fromEntries(Object.entries(raeumeVerb).map(([p, r]) => [p, Object.fromEntries(TAUSCH_ARTEN.map((art) => [art, codes[`${r}-${art}`]]))])) };
     process.env[PLANER_UMGEBUNG_VAR] = JSON.stringify(umgebung);
     return { umgebung, aufraeumen };
   } catch (x) {

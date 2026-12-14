@@ -118,6 +118,8 @@ describe("P18-9a Tausch über den Sofortweg", () => {
     const m = mand(k);
     expect(m.abweichungen).toEqual({ "a1|2099-05-14": "S", "b1|2099-05-14": "F" });
     expect(m.anfragen.find((x) => x.id === "t1")).toMatchObject({ status: "genehmigt", partnerId: "b1" });
+    /* Änderungshistorie wie bei jeder Planänderung: je Person ein Eintrag mit Vorwert. */
+    expect(m.aenderungen.map((x) => [x.personId, x.datum, x.von, x.nach])).toEqual([["a1", "2099-05-14", "F", "S"], ["b1", "2099-05-14", "S", "F"]]);
     /* Die Mitteilung „sofort wirksam“ an beide schickt der Server; die Oberfläche nur die Entscheidung an die Antragstellerin. */
     expect(m.nachrichten.map((n) => [n.personId, n.art])).toEqual([["a1", "antragEntschieden"]]);
     expect(k.mUpd).toHaveBeenCalledTimes(1);
