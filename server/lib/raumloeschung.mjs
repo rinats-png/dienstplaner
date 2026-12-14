@@ -2,7 +2,7 @@
    RAUMLÖSCHUNG — „gelöscht" heißt gelöscht
 
    Ein Datenraum ist mehr als sein Bestand: Monatsscherben, Standvermerke,
-   Sicherungen, Zugangscodes, persönliche Mitgliedschaften, Push-Anmeldungen,
+   Sicherungen, Zugangscodes, persönliche Mitgliedschaften, Einladungen, Push-Anmeldungen,
    offene Sitzungen, Sicherungsschlüssel, Kalender-Feeds und der Vermerk in
    der Nachfassliste. Diese Funktion räumt alles davon ab — für die
    Betreiberkonsole (/api/raum-loeschen) und für den automatischen Löschlauf
@@ -234,6 +234,24 @@ export async function raumLoeschen(store, sitzungen, raum, opt = undefined) {
     }
     await praefixWeg(`raummitglied:${raum}:`);
   } catch (e) { fehler.push({ schluessel: `mitglied:*:${raum}`, grund: grundVon(e) }); }
+
+  /* V18: Die Einladungen des Raums (einladungen.mjs). Blieben sie liegen, erfasste der Serverstart den gelöschten Raum
+     erneut (fruehere-kennungen.mjs). Ihr Schlüssel trägt nur ein Kürzel — erkannt wird am Feld `raum`. Der Eintrag ist
+     der einzige Zeiger auf Token und Zustandsvermerk und geht deshalb zuletzt: erst das Token (sonst bliebe ein Code
+     ohne Vermerk), dann der Vermerk. */
+  try {
+    const { blobs } = await store.list({ prefix: "einladung:" });
+    for (const b of blobs) {
+      let v = null;
+      try { v = await store.get(b.key, { type: "json" }); }
+      catch (e) { fehler.push({ schluessel: b.key, grund: grundVon(e) }); continue; }
+      if (!v || v.raum !== raum) continue;
+      const vorher = fehler.length;
+      if (typeof v.tokenSchluessel === "string" && v.tokenSchluessel.startsWith("token:")) await weg(v.tokenSchluessel);
+      if (fehler.length === vorher) await weg(`einladungsstatus:${b.key.slice(b.key.lastIndexOf(":") + 1)}`);
+      if (fehler.length === vorher) await weg(b.key);
+    }
+  } catch (e) { fehler.push({ schluessel: "einladung:*", grund: grundVon(e) }); }
 
   /* 2c. Die Push-Anmeldungen des Raums. Sie hängen heute an Raum und Person
         (push:<raum>:<personId>, zustellung.mjs) und blieben bisher liegen: Ein
