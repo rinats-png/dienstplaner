@@ -276,6 +276,33 @@ describe("S1-Werkzeug: Leitungszugang nach versehentlich wirksamem Austritt", ()
     await codeFuehrtNurMitNeuemFaktorHinein(neuerCode(r));
   }, LIMIT);
 
+  /* Ein älteres Image kennt die Erstanmeldefrist nicht (Rückweg): Was nur verfristet ist, gälte dort wieder. */
+  it("die Neuerteilung sperrt verfristete Codes mit; ein älteres Image öffnet damit nichts, erneutes Erteilen bleibt möglich", async () => {
+    const raum = Z.raum("mitsperren");
+    await Z.betriebAnlegen(raum, { rolle: "leitung" });
+    await personAendern(raum, "p_2", (p) => { p.rolle = "leitung"; });
+    const k1 = await Z.kontoAnlegen(adresse("l1-mitsperren"));
+    await Z.mitgliedAnlegen(k1.id, raum, "leitung", "p_1");
+    await altern(k1, raum);
+    const alt = "alt-mitsperren-zugang-1846", s = SCH.ablageSchluessel(alt);
+    await KO.kontoSchreiben(Z.laden(), s, { name: "p_2", bestand: raum, rolle: "leitung", person: "p_2",
+      betrieb: 0, mandantId: "m1", erstanmeldungBis: new Date(Date.now() - 3600000).toISOString() });
+    const eins = await erteilen({ raum });
+    expect(eins.r.ok, eins.r.text).toBe(true);
+    const gesperrt = await KO.kontoLesen(Z.laden(), s);
+    expect(gesperrt).toMatchObject({ gesperrt: true, gesperrtDurch: "wiedererteilung-verfristet" });
+    expect(eins.v.text).toMatch(/1 verfristeter, nie benutzter Code wird mitgesperrt/);
+    const { erstanmeldungBis: _frist, ...ohneFrist } = gesperrt;
+    await KO.kontoSchreiben(Z.laden(), s, ohneFrist);
+    expect((await anmeldenMitCode(alt)).status, "wie unter einem Image ohne Frist").toBe(403);
+    await KO.kontoSchreiben(Z.laden(), s, gesperrt);
+    /* Ausgabe verloren: Der mitgesperrte Code belegt weiter den Umfang, ohne --sperre-uebergehen. */
+    const zwei = await erteilen({ raum });
+    expect(zwei.v.text).not.toMatch(/ACHTUNG: Nicht durch eine Rückkehr/);
+    expect(zwei.r.ok, zwei.r.text).toBe(true);
+    await codeFuehrtNurMitNeuemFaktorHinein(neuerCode(zwei.r));
+  }, LIMIT);
+
   it("bewusst gesperrter Zugang: nur mit eigener, vermerkter Entscheidung", async () => {
     const l = await betrieb("bewusst", { zwei: true });
     const s = SCH.ablageSchluessel(l.code);
@@ -1058,4 +1085,5 @@ describe("S1: ältere Sicherung zurückspielen", () => {
     expect(meldungen.join("\n")).toMatch(/keinen bisherigen Stand/);
     await rm(leer, { recursive: true, force: true });
   }, LIMIT);
+
 });

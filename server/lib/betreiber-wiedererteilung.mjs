@@ -13,6 +13,8 @@
        Personendatensatz, geschieht nichts.
      - Ein Zugang, den nicht die Rückkehr der Person beendet hat (bewusst gesperrt, Grund unbekannt), wird nur mit
        eigener, vermerkter Entscheidung neu erteilt. Ein Konto mit Rolle in einem anderen Raum wird nie zugeordnet.
+     - Ein verfristeter, nie benutzter Code der Person wird beim Neuerteilen mitgesperrt: Ein älteres Image kennt die
+       Frist nicht.
      - Zustimmung: nur über einen Kontaktweg, der nachweisbar vor der Anfrage bestand (kanaeleErmitteln). Gibt es
        keinen, geschieht nichts. Die Rückfrage selbst ist ein menschlicher Schritt; hier wird sie vermerkt.
      - Vorschau und Ausführung rechnen denselben Plan; ausgeführt wird nur, was noch genau den bestätigten Abdruck hat.
@@ -54,6 +56,8 @@ export const AKTENZEICHEN = /^[A-Za-z0-9._/-]{1,40}$/;
 const GLEICHES_ENDE_MS = 10 * 60 * 1000;
 const PROTOKOLL_WER = "betreiberwerkzeug";
 const RUECKKEHR = "Rückkehr der Person";
+/** Sperrgrund der mitgesperrten verfristeten Codes; sie belegen den Umfang weiter wie verfristete. */
+const VERFRISTET_GESPERRT = "wiedererteilung-verfristet";
 
 export class Abgewiesen extends Error {}
 const nein = (text) => { throw new Abgewiesen(text); };
@@ -129,12 +133,16 @@ async function zugaengeDesBetriebs(store, raum, mandantId) {
     if (e.person === null || e.person === undefined || ersteinrichtungsZugang(e)) continue;
     if (e.mandantId && e.mandantId !== mandantId) continue;
     const zu = !!e.gesperrt || await istWiderrufen(store, [s]);
-    /* Verfristet (nie benutzt): endete mit Ablauf der Frist — kein bewusster Einzelakt, also ohne --sperre-uebergehen. */
-    const verfallen = !zu && erstanmeldefristVersaeumt(e);
+    /* Verfristet (nie benutzt): endete mit Ablauf der Frist — kein bewusster Einzelakt, also ohne --sperre-uebergehen.
+       Das gilt auch, nachdem eine Neuerteilung ihn deshalb mitgesperrt hat. */
+    const fristGesperrt = zu && e.gesperrtDurch === VERFRISTET_GESPERRT;
+    const verfristetOffen = !zu && erstanmeldefristVersaeumt(e);
+    const verfallen = fristGesperrt || verfristetOffen;
     const abgelaufen = (!!e.laeuftAb && String(e.laeuftAb) < betriebstag()) || verfallen;
     aus.push({ art: "code", person: String(e.person), rolle: String(e.rolle), einheit: e.einheit ?? null, gilt: !zu && !abgelaufen,
-      unklarerBetrieb: !e.mandantId, verfallen,
-      am: zu ? fruehestes(e.gesperrtAm, buch.eintraege[s]?.am) : verfallen ? zeit(e.erstanmeldungBis) : null, durch: e.gesperrtDurch || null,
+      unklarerBetrieb: !e.mandantId, verfallen, verfristetOffen,
+      am: verfallen ? zeit(e.erstanmeldungBis) : zu ? fruehestes(e.gesperrtAm, buch.eintraege[s]?.am) : null,
+      durch: fristGesperrt ? null : e.gesperrtDurch || null,
       rueckkehr: zu && e.gesperrtDurch === RUECKKEHR, ersetzt: e.gesperrtDurch === "wiedererteilung-ersetzt",
       schluessel: s, werkzeugOhneFaktor: !!e.wiedererteilt && e.zweiterFaktor !== true });
   }
@@ -344,7 +352,8 @@ export async function planErmitteln(store,
     austrittAufheben: !personGilt, person: { status: person.status ?? null, austritt: person.austritt ?? null },
     beleg: { art: beleg.art, am: beleg.am === null ? null : new Date(beleg.am).toISOString(), durch: beleg.durch, ruhend },
     sperreUebergangen: gesperrt.length > 0, ruhtBisher: ruht,
-    ziel, ersetzteCodes: ersetzbar.map((z) => z.schluessel).sort(), kanaele };
+    ziel, ersetzteCodes: ersetzbar.map((z) => z.schluessel).sort(),
+    verfristeteCodes: eigene.filter((z) => z.verfristetOffen).map((z) => z.schluessel).sort(), kanaele };
   return { ...plan, abdruck: sha(JSON.stringify(plan)).slice(0, 16),
     anzeige: { betrieb: String(mandant.name || raum), person: [person.vorname, person.name].filter(Boolean).join(" ") } };
 }
@@ -369,7 +378,7 @@ async function entsperrPlan(store, { raum, mandantId, personId, anfrageAm, vorMs
     zugaenge: wieder.map((z) => ({ art: z.art, rolle: z.rolle, einheit: z.einheit,
       kennung: sha(z.art === "konto" ? z.accountId : z.schluessel).slice(0, 10) })).sort((a, b) => a.kennung.localeCompare(b.kennung)),
     konten: wieder.filter((z) => z.art === "konto").map((z) => z.accountId).sort(),
-    ziel: null, ersetzteCodes: [], kanaele };
+    ziel: null, ersetzteCodes: [], verfristeteCodes: [], kanaele };
   return { ...plan, abdruck: sha(JSON.stringify(plan)).slice(0, 16),
     anzeige: { betrieb: String(mandant.name || raum), person: [person.vorname, person.name].filter(Boolean).join(" ") } };
 }
@@ -463,6 +472,10 @@ export async function wiedererteilen(store, { wunsch, bestaetigung, kanal, zusti
   if (plan.ersetzteCodes.length) {
     for (const s of plan.ersetzteCodes) await kontoAendern(store, s, (k) => (k ? gesperrtesKonto(k, "wiedererteilung-ersetzt") : k));
     await widerrufen(store, plan.ersetzteCodes, "wiedererteilung-ersetzt");
+  }
+  if (plan.verfristeteCodes.length) {
+    for (const s of plan.verfristeteCodes) await kontoAendern(store, s, (k) => (k ? gesperrtesKonto(k, VERFRISTET_GESPERRT) : k));
+    await widerrufen(store, plan.verfristeteCodes, VERFRISTET_GESPERRT);
   }
 
   /* Ruht noch etwas (bloße Statussperre), endet es endgültig, bevor das Neue entsteht: nichts Altes lebt neben ihm. */

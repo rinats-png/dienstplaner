@@ -137,6 +137,7 @@ function planText(p) {
           : z.einrichtung === "ersteinrichtungscode" ? "Ersteinrichtungscode für den zweiten Faktor."
             : "für diese Rolle ist kein zweiter Faktor vorgesehen."),
     ...(p.ersetzteCodes.length ? [`${p.ersetzteCodes.length} früher vom Werkzeug ausgestellter, ungenutzter Code wird gesperrt.`] : []),
+    ...(p.verfristeteCodes.length ? [`${p.verfristeteCodes.length} verfristeter, nie benutzter Code wird mitgesperrt.`] : []),
     ...kanalZeilen(p),
   ];
 }

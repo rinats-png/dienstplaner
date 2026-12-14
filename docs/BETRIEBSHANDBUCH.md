@@ -689,13 +689,49 @@ docker compose start centric-dp-web
 - Der Betreiberfaktor darf auch ein Wiederherstellungscode sein (er ist danach verbraucht).
 - Jeder neue **Leitungscode** (auch außerhalb dieses Werkzeugs) muss binnen **72 Stunden** erstmals benutzt werden;
   danach wird neu erteilt. Die Laufzeit eines benutzten Zugangs bleibt unberührt. Ein Rückweg auf ein älteres Image
-  kennt die Frist nicht. Verfristet der erste Code eines noch leeren neuen Betriebs, wird der Betrieb unter neuer
+  kennt die Frist nicht (siehe „Vor einem Rückweg“ unten). Verfristet der erste Code eines noch leeren neuen Betriebs, wird der Betrieb unter neuer
   Raumkennung angelegt (der Kundenraum bleibt für neue Codes gesperrt).
 - Neue Codes und Geheimnisse erscheinen **einmal** auf dem Terminal. Nicht speichern, nicht mailen; persönlich oder
-  über den geprüften Weg übergeben. Ging die Ausgabe verloren: ein neuer Code wird mit neuem Vorgang erteilt (der
-  ungenutzte wird gesperrt); bei Konten `ersteinrichtungscode-neu` bzw. `kontofaktor-uebergeben` (5.1).
+  über den geprüften Weg übergeben. Ging die Ausgabe verloren: ein neuer Code wird mit neuem Vorgang erteilt. Dabei
+  sperrt das Werkzeug frühere ungenutzte Codes, die es selbst ausgestellt hat, und die verfristeten, nie benutzten Codes
+  **dieser Person**. Andere verfristete Codes bleiben ungesperrt stehen. Bei Konten `ersteinrichtungscode-neu` bzw.
+  `kontofaktor-uebergeben` (5.1).
 - Nachweis: `CENTRIC_ZUSTAND/betreiber-wiedererteilungen.jsonl` (verkettet, ohne Namen, Adressen und Codes; nie
   zurückspielen) und eine Protokollzeile.
+
+**Vor einem Rückweg auf ein Image ohne Erstanmeldefrist** (etwa `006029bd`): Dort gilt jeder nie benutzte Leitungscode
+wieder, auch ein verfristeter. Solange das neue Image läuft, unmittelbar vor dem Rückweg auflisten (liest nur; gezeigt
+werden Kennung, Raum, Betrieb, Person und Frist, nie ein Code):
+
+```bash
+docker compose run --rm --no-deps centric-dp-web node --input-type=module -e '
+import { getStore } from "./server/lib/ablage.mjs";
+import { alleKontenStreng } from "./server/lib/konten.mjs";
+import { erstanmeldefristVersaeumt } from "./server/lib/codes.mjs";
+const alle = await alleKontenStreng(getStore({ name: "centric", consistency: "strong" }));
+for (const [s, e] of Object.entries(alle)) {
+  if (!e || e.gesperrt || e.ersetztDurch || !e.erstanmeldungBis || e.angemeldetAm || e.zweiterFaktor === true) continue;
+  console.log(erstanmeldefristVersaeumt(e) ? "VERFRISTET" : "offen", s.slice(-8), e.bestand, e.mandantId ?? "-", e.person ?? "-", e.erstanmeldungBis);
+}'
+```
+
+Jede Kennung mit `VERFRISTET` als Betreiber sperren (Zugangscode und Code aus der App werden abgefragt und stehen in
+keiner Befehlszeile; die Anmeldung gilt für das Sperren 20 Minuten):
+
+```bash
+A=https://<app>
+read -rsp 'Betreibercode: ' C; echo; read -rsp 'Code aus der App: ' T; echo
+S=$(printf '{"zugangscode":"%s","zweifaktor":"%s"}' "$C" "$T" \
+  | curl -sS "$A/api/anmelden" -H 'content-type: application/json' --data @- | sed -n 's/.*"token":"\([^"]*\)".*/\1/p'); unset C T
+# je Kennung; die Antwort muss "gesperrt":1 nennen
+curl -sS "$A/api/zugang-sperren" -H @<(printf 'authorization: Bearer %s' "$S") -H 'content-type: application/json' \
+  --data '{"kennung":"<Kennung>"}'
+unset S
+```
+
+`offen` heißt: Die Frist läuft noch, entfällt aber mit dem Rückweg – sperren, wenn der Code nicht nachweislich beim
+Empfänger ist. Ein so von Hand gesperrter Code gilt dem Werkzeug als **bewusst** gesperrt: Eine spätere Neuerteilung
+verlangt `--sperre-uebergehen`. Danach die Auflistung wiederholen (keine Zeile mit `VERFRISTET`).
 
 **Ruhende Zugänge entsperren.** Eine bloße Statussperre (Person deaktiviert, weder ausgetreten noch entfernt) beendet
 die Zugänge nicht: Sie ruhen, auch wenn der Status wieder auf „aktiv“ steht. Die Leitung hebt das mit ihren Rechten auf,
