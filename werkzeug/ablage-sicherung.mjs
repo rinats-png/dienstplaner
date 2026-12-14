@@ -919,8 +919,8 @@ const OHNE_ENDGUELTIG = "Achtung, „--ohne-widerrufstand“ ersetzt nicht die v
 /** Die Zeile zu `alleZugaengeRuhen` — nur Anzahlen. */
 const ruhenMeldung = (az, n) => `Ohne verlässlichen Widerrufstand (${az}): ${n.personen} Personen mit Zugang ruhen, ${n.codes} `
   + `Zugangscodes ohne Person und ${n.verwalter} Verwalterschlüssel gesperrt, ${n.einladungen} offene Einladungen beendet. `
-  + `${n.betreiber} Betreiberzugänge bleiben — vor dem Start prüfen. Freigabe je Person: Betreiberwerkzeug „entsperren“ oder neue `
-  + "Einladung der Leitung.";
+  + `${n.betreiber} Betreiberzugänge bleiben — vor dem Start prüfen. Frühere Zugänge werden nicht wieder freigegeben: Leitungen `
+  + "erhalten neue durch die Neuerteilung im Betreiberwerkzeug, andere durch eine Einladung der Leitung.";
 
 /**
  * Bewusster Neuanfang eines verlorenen Buchs: Was darin stand, ist unbekannt. Der Betreiber entscheidet ausdrücklich,
