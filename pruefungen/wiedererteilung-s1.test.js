@@ -55,7 +55,7 @@ async function werkzeug(argv, { nachweis, terminal = true } = {}) {
   const n = nachweis || await betreiber();
   return W.ausfuehren(argv, process.env, { eingabe: async () => ({ code: n.code, totp: n.totp }), terminal });
 }
-const angaben = (w) => ["--raum", w.raum, "--betrieb", w.betrieb || "m1", "--person", w.person || "p_2", "--art", w.art || "code",
+const angaben = (w) => [...(w.sperre ? ["--sperre-uebergehen"] : []), "--raum", w.raum, "--betrieb", w.betrieb || "m1", "--person", w.person || "p_2", "--art", w.art || "code",
   "--anfrage-am", HEUTE, ...(w.email ? ["--email", w.email] : []), ...(w.aufheben ? ["--austritt-aufheben"] : [])];
 const vorschau = (w, o) => werkzeug(["vorschau", ...angaben(w)], o);
 const abdruck = (r) => /--bestaetigung: ([0-9a-f]{16})/.exec(r.text)?.[1];
@@ -204,11 +204,7 @@ describe("S1-Werkzeug: Leitungszugang nach versehentlich wirksamem Austritt", ()
     await austritt(l.raum);
     const ohneFlag = await vorschau({ raum: l.raum });
     expect(ohneFlag.text).toMatch(/gilt laut Daten nicht/);
-    const ohneWeg = await vorschau({ raum: l.raum, aufheben: true });
-    /* Noch ist kein Zugang beendet worden (kein Rückkehrschreiben): ohne Beleg nichts. */
-    expect(ohneWeg.ok).toBe(false);
-    await zurueck(l.raum);
-    await austritt(l.raum);
+    /* Erster wirksamer Austritt: Die Zugänge ruhen nur. Die Vorschau sagt das; die eigene Adresse zählt nicht. */
     const nurEigen = await vorschau({ raum: l.raum, aufheben: true });
     expect(nurEigen.ok, nurEigen.text).toBe(true);
     expect(kanaele(nurEigen)).toEqual([]);
@@ -222,12 +218,58 @@ describe("S1-Werkzeug: Leitungszugang nach versehentlich wirksamem Austritt", ()
     expect(w.ok, JSON.stringify(w)).toBe(true);
     expect((await V.rueckrufwegBestaetigen(Z.laden(), { id: w.id, von: "p_9", ms: alt })).ok).toBe(true);
     const { v, r } = await erteilen({ raum: l.raum, aufheben: true });
+    expect(v.text).toMatch(/Zugangscode ruht seit dem Austritt|Konto-Zugang ruht seit dem Austritt/);
+    expect(v.text).not.toMatch(/geltenden Zugang/);
     expect(kanaele(v)).toEqual([`rueckruf:${w.id}`]);
     expect(r.ok, r.text).toBe(true);
     const p = (await raumStand(l.raum)).bestand.mandanten[0].personen.find((x) => x.id === "p_2");
     expect(p.austritt ?? null).toBeNull();
     await alterZugangTot(l);
+    expect((await Z.A.mitgliedschaftLesen(Z.laden(), l.k2.id, l.raum)).status).toBe("entzogen");
     await codeFuehrtNurMitNeuemFaktorHinein(neuerCode(r));
+  }, LIMIT);
+
+  /* Derselbe Fall durchgängig für das E-Mail-Konto: erster Austritt, eine Leitung, nur der Rückrufweg. */
+  it("erster wirksamer Austritt bei einer Leitung: das eigene Konto kommt über den Rückrufweg zurück und öffnet den Betrieb", async () => {
+    const l = await betrieb("erstkonto", { zwei: false, kontoP2: true });
+    const alt = Date.now() - 30 * TAG;
+    const w = await V.rueckrufwegHinterlegen(Z.laden(), { raum: l.raum, mandantId: "m1", betrieb: 0, art: "telefon", bezug: "V-2024/8", person: "inhaber", von: "betreiber:x", ms: alt });
+    await V.rueckrufwegBestaetigen(Z.laden(), { id: w.id, von: "p_9", ms: alt });
+    await austritt(l.raum);
+    const { v, r } = await erteilen({ raum: l.raum, aufheben: true, art: "konto", email: l.k2.email });
+    expect(v.text).toMatch(/dasselbe wie zuvor/);
+    expect(r.ok, r.text).toBe(true);
+    const p = (await raumStand(l.raum)).bestand.mandanten[0].personen.find((x) => x.id === "p_2");
+    expect(p.austritt ?? null).toBeNull();
+    await alterZugangTot(l);
+    const m = await Z.A.mitgliedschaftLesen(Z.laden(), l.k2.id, l.raum);
+    expect([m.status, m.rolle, m.person]).toEqual(["aktiv", "leitung", "p_2"]);
+    const anm = await Z.anmelden(l.k2.email);
+    expect(anm.status, JSON.stringify(anm.daten)).toBe(200);
+  }, LIMIT);
+
+  it("ruhende Zugänge, die einander widersprechen: nichts", async () => {
+    const l = await betrieb("ruhtstreit", { zwei: false });
+    await KO.kontoSchreiben(Z.laden(), SCH.ablageSchluessel("alt-ruhtstreit-planer-1846"), { name: "p_2", bestand: l.raum, rolle: "planer", person: "p_2", betrieb: 0, mandantId: "m1" });
+    await austritt(l.raum);
+    const v = await vorschau({ raum: l.raum, aufheben: true });
+    expect(v.ok).toBe(false);
+    expect(v.text).toMatch(/widersprechen sich/);
+  }, LIMIT);
+
+  it("bewusst gesperrter Zugang: nur mit eigener, vermerkter Entscheidung", async () => {
+    const l = await betrieb("bewusst", { zwei: true });
+    const s = SCH.ablageSchluessel(l.code);
+    await KO.kontoSchreiben(Z.laden(), s, { ...await KO.kontoLesen(Z.laden(), s), gesperrt: true,
+      gesperrtAm: new Date().toISOString(), gesperrtDurch: "missbrauch" });
+    const ohne = await vorschau({ raum: l.raum });
+    expect(ohne.ok).toBe(false);
+    expect(ohne.text).toMatch(/nicht erkennbar durch eine Rückkehr.*missbrauch.*--sperre-uebergehen/s);
+    const { v, r, aktenzeichen } = await erteilen({ raum: l.raum, sperre: true });
+    expect(v.text).toMatch(/ACHTUNG: Nicht durch eine Rückkehr/);
+    expect(r.ok, r.text).toBe(true);
+    const buch = await L.vorgangsbuchLesen(process.env.CENTRIC_ZUSTAND);
+    expect(buch.filter((x) => x.aktenzeichen === aktenzeichen).map((x) => x.sperreUebergangen)).toEqual([true, true]);
   }, LIMIT);
 
   it("ein frisch hinterlegter Kontaktweg und eine frisch bestätigte Adresse zählen nicht", async () => {
@@ -289,6 +331,25 @@ describe("S1-Werkzeug: erneute Zuordnung eines E-Mail-Kontos", () => {
 });
 
 describe("S1-Werkzeug: Fehlzuordnung, fremder Mandant, Rechteumfang", () => {
+  it("Konto mit Rolle in einem anderen Raum, auch ohne Faktor: nichts, dort bleibt alles wie es war", async () => {
+    const l = await betrieb("fremdkonto", { kontoP2: true });
+    await versehen(l);
+    const andere = await betrieb("fremdraum", { zwei: false });
+    const k = await kontoAlt("fremd-leitung");
+    await Z.mitgliedAnlegen(k.id, andere.raum, "leitung", "p_1");
+    const dort = await Z.anmelden(k.email);
+    expect((await Z.betriebOeffnen(dort.keks, andere.raum)).status).toBe(200);
+    const vorher = await Z.A.accountLesenPerId(Z.laden(), k.id);
+
+    const v = await vorschau({ raum: l.raum, art: "konto", email: k.email });
+    expect(v.ok).toBe(false);
+    expect(v.text).toMatch(/Rolle in einem anderen Raum/);
+    const nachher = await Z.A.accountLesenPerId(Z.laden(), k.id);
+    expect([nachher.epoche, nachher.faktorPflicht]).toEqual([vorher.epoche, vorher.faktorPflicht]);
+    expect((await Z.betriebOeffnen(dort.keks, andere.raum)).status).toBe(200);
+    expect(await Z.A.mitgliedschaftLesen(Z.laden(), k.id, l.raum)).toBeNull();
+  }, LIMIT);
+
   it("fremde Person, fremder Betrieb, belegtes Konto, niedrigere Rolle, abweichender Datensatz: nichts", async () => {
     const l = await betrieb("fehl", { kontoP2: true });
     const fremd = await betrieb("fremd", { kontoP2: true });
@@ -310,7 +371,7 @@ describe("S1-Werkzeug: Fehlzuordnung, fremder Mandant, Rechteumfang", () => {
     const KF = await import("../server/lib/kontofaktor.mjs");
     const b = await KF.kontoFaktorBeginnen(Z.laden(), fremd.k1.id);
     await KF.kontoFaktorBestaetigen(Z.laden(), fremd.k1.id, TF.totp(TF.base32Dekodieren(b.geheimnis), Date.now()));
-    await nicht({ raum: l.raum, art: "konto", email: fremd.k1.email }, /anderen Räumen/);
+    await nicht({ raum: l.raum, art: "konto", email: fremd.k1.email }, /anderen Raum/);
     await nicht({ raum: l.raum, art: "konto", email: "niemand@example.org" }, /kein aktives Konto/);
     /* Die Leitung eines fremden Betriebs ist hier kein Kontaktweg. */
     const v = await vorschau({ raum: l.raum });
@@ -530,7 +591,10 @@ describe("S1: ältere Sicherung zurückspielen", () => {
     await alterZugangTot(l);
     expect((await Z.A.mitgliedschaftLesen(Z.laden(), l.k2.id, l.raum)).status).toBe("entzogen");
 
-    const { r } = await erteilen({ raum: l.raum, art: "konto", email: l.k2.email });
+    /* Nach dem zweiten Zurückspielen stammt der Entzug aus dem Widerrufbuch: Der Grund ist nicht mehr erkennbar. */
+    const ohne = await vorschau({ raum: l.raum, art: "konto", email: l.k2.email });
+    expect(ohne.text).toMatch(/nicht erkennbar durch eine Rückkehr/);
+    const { r } = await erteilen({ raum: l.raum, art: "konto", email: l.k2.email, sperre: true });
     expect(r.ok, r.text).toBe(true);
     expect((await Z.A.mitgliedschaftLesen(Z.laden(), l.k2.id, l.raum)).status).toBe("aktiv");
   }, LIMIT);
@@ -552,6 +616,65 @@ describe("S1: ältere Sicherung zurückspielen", () => {
     expect(meldung).toMatch(/NICHT abgeglichen/);
     /* Belegt die Grenze: Der Austritt nach dem Sicherungsstand ist hier nicht erkennbar, der Zugang gilt wieder. */
     expect((await KO.kontoLesen(Z.laden(), SCH.ablageSchluessel(l.code))).gesperrt).toBeFalsy();
+  }, LIMIT);
+
+  it("Sicherung von VOR dem Entfernen eines Betriebs: seine Zugänge gelten nicht wieder, auch der ohne Person", async () => {
+    const l = await betrieb("entfernt");
+    const g = await raumStand(l.raum);
+    const b = kopie(g.bestand);
+    const m2 = { ...kopie(b.mandanten[0]), id: "m2", name: "Zweiter Betrieb" };
+    m2.personen = m2.personen.filter((p) => p.id === "p_2").map((p) => ({ ...p, id: "q_1" }));
+    b.mandanten.push(m2);
+    expect((await Z.B.bestandSchreiben(Z.laden(), l.raum, b, { erwarteterStand: g.stand, durch: "Pruefung" })).ok).toBe(true);
+    const mit = "alt-entfernt-q1-zugang-1846", ohne = "alt-entfernt-ohne-zugang-1846";
+    const basis = { bestand: l.raum, rolle: "leitung", betrieb: 1, mandantId: "m2", angelegt: new Date(Date.now() - 1000).toISOString() };
+    await KO.kontoSchreiben(Z.laden(), SCH.ablageSchluessel(mit), { ...basis, name: "q_1", person: "q_1" });
+    await KO.kontoSchreiben(Z.laden(), SCH.ablageSchluessel(ohne), { ...basis, name: "Betrieb", person: null });
+    const k = await Z.kontoAnlegen(adresse("entfernt-q1"));
+    expect((await Z.A.mitgliedschaftAnlegen(Z.laden(), { accountId: k.id, raum: l.raum, betrieb: 1, mandantId: "m2",
+      person: "q_1", rolle: "leitung", status: "aktiv" })).ok).toBe(true);
+    for (const code of [mit, ohne]) expect((await anmeldenMitCode(code)).status, "vor dem Entfernen").toBe(200);
+    const sicherung = await sichern();
+    const g2 = await raumStand(l.raum);
+    const b2 = kopie(g2.bestand);
+    b2.mandanten = b2.mandanten.filter((m) => m.id !== "m2");
+    expect((await Z.B.bestandSchreiben(Z.laden(), l.raum, b2, { erwarteterStand: g2.stand, durch: "Pruefung" })).ok).toBe(true);
+    for (const code of [mit, ohne]) expect((await anmeldenMitCode(code)).status, "nach dem Entfernen").not.toBe(200);
+
+    const pruefen = async (wann) => {
+      expect((await raumStand(l.raum)).bestand.mandanten.map((m) => m.id), wann).toEqual(["m1", "m2"]);
+      for (const code of [mit, ohne]) expect((await anmeldenMitCode(code)).status, `${wann}: Code des Betriebs`).not.toBe(200);
+      const a = await Z.anmelden(k.email);
+      if (a.status === 200) expect((await Z.betriebOeffnen(a.keks, l.raum)).status, `${wann}: Konto`).not.toBe(200);
+    };
+    const meldung = await zurueckspielen(sicherung);
+    await pruefen("zurückgespielt");
+    expect(meldung).toMatch(/1 Betrieb/);
+    expect((await anmeldenMitCode(l.code)).status, "anderer Betrieb unberührt").toBe(200);
+    await zurueckspielen(sicherung);
+    await pruefen("ein zweites Mal");
+  }, LIMIT);
+
+  it("Betrieb fehlt im bisherigen Stand ohne Vermerk: abgewiesen, nur ausdrücklich und gemeldet", async () => {
+    const l = await betrieb("vorwaerts");
+    const frueh = await sichern();
+    const g = await raumStand(l.raum);
+    const b = kopie(g.bestand);
+    b.mandanten.push({ ...kopie(b.mandanten[0]), id: "m2", name: "Zweiter Betrieb" });
+    expect((await Z.B.bestandSchreiben(Z.laden(), l.raum, b, { erwarteterStand: g.stand, durch: "Pruefung" })).ok).toBe(true);
+    const spaet = await sichern();
+    await zurueckspielen(frueh);
+    await expect(zurueckspielen(spaet)).rejects.toThrow(/fehlen im bisherigen Stand ohne Vermerk/);
+    expect(await zurueckspielen(spaet, { austritteUngeprueft: true })).toMatch(/NICHT abgeglichen/);
+  }, LIMIT);
+
+  it("ein Raum ohne vergleichbaren Stand wird nicht still übergangen", async () => {
+    const l = await betrieb("leerstand");
+    const sicherung = await sichern();
+    const vorher = await Z.laden().getWithMetadata(`kern:${l.raum}`, { type: "json" });
+    await Z.laden().setJSON(`kern:${l.raum}`, null, { metadata: vorher.metadata });
+    await expect(zurueckspielen(sicherung)).rejects.toThrow(/nicht lesbar/);
+    await Z.laden().setJSON(`kern:${l.raum}`, vorher.data, { metadata: vorher.metadata });
   }, LIMIT);
 
   it("Sicherung von VOR der Neuerteilung: das Neue fehlt, nichts Altes lebt, das Aktenzeichen bleibt verbraucht", async () => {

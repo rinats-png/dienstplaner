@@ -417,7 +417,7 @@ describe("S1: nur wirklich Zurückkehrende durchlaufen die Beendigung", () => {
     const start = await F.fruehereKennungenErfassen(Z.laden());
     expect(start.unlesbar).toBe(0);
     expect(start.beschaedigt.sort()).toEqual([...schluessel].sort());
-    expect(F.zugangseintraegeLage().stufe).toBe("warnung");
+    expect(F.zugangseintraegeLage()).toMatchObject({ stufe: "ok", nichtLesbar: 4 });
 
     /* Neue Personen: kein Raum bleibt stehen, und nichts wird erneut erfasst. */
     const gelesen = [];
@@ -447,7 +447,7 @@ describe("S1: nur wirklich Zurückkehrende durchlaufen die Beendigung", () => {
     expect((await Z.A.mitgliedschaftLesen(Z.laden(), k7.id, l.raum)).status).toBe("entzogen");
     await zugangBleibtOffen(fremd);
     expect((await F.fruehereKennungenErfassen(Z.laden())).beschaedigt).toEqual([]);
-    expect(F.zugangseintraegeLage().stufe).toBe("ok");
+    expect(F.zugangseintraegeLage()).toEqual({ stufe: "ok", nichtLesbar: 0 });
   }, LIMIT);
 
   it("eine durch Rückkehr beendete Einladung nennt die Rückkehr als Grund", async () => {
@@ -458,5 +458,27 @@ describe("S1: nur wirklich Zurückkehrende durchlaufen die Beendigung", () => {
     await speichern(l, (m) => { p2(m).austritt = null; });
     const vermerk = await Z.laden().get(`einladungsstatus:${e.daten.id}`, { type: "json" });
     expect(vermerk).toMatchObject({ status: "widerrufen", grund: "rueckkehr" });
+  }, LIMIT);
+
+  /* Das Auslieferungstor verlangt genau „ok“: Der Hinweis steht in den Einzelheiten, nicht in der Stufe. */
+  it("ein unlesbarer Zugangseintrag ändert den Gesamtstatus von /gesund nicht; die Anzahl steht in den Einzelheiten", async () => {
+    const F = await import("../server/lib/fruehere-kennungen.mjs");
+    const G = await import("../server/lib/gesund.mjs");
+    const { writeFile, readFile } = await import("node:fs/promises");
+    const nichtOk = (e) => Object.entries(e.pruefungen).filter(([, v]) => v.stufe !== "ok").map(([n]) => n).sort();
+    await F.fruehereKennungenErfassen(Z.laden());
+    const vorher = await G.zustand({ frisch: true });
+    const key = "einladung:gesund:einzeln-1846";
+    await Z.laden().setJSON(key, { id: "einzeln-1846", raum: "t-gesund", mandantId: "m1", person: "p_1" });
+    const datei = await dateiZu(key);
+    const heil = await readFile(datei, "utf8");
+    await writeFile(datei, "{kaputt");
+    expect((await F.fruehereKennungenErfassen(Z.laden())).beschaedigt).toEqual([key]);
+    const e = await G.zustand({ frisch: true });
+    expect(e.pruefungen.zugangseintraege).toMatchObject({ stufe: "ok", nichtLesbar: 1 });
+    expect(nichtOk(e)).toEqual(nichtOk(vorher));
+    expect(G.oeffentlich(e).inhalt.status).toBe(G.oeffentlich(vorher).inhalt.status);
+    await writeFile(datei, heil);
+    await Z.laden().delete(key);
   }, LIMIT);
 });

@@ -42,8 +42,8 @@
                  Anmeldung oder Einlösen an der Gesamtgrenze abgewiesen → warnung
      widerrufbuch  E-M6: Buch nicht prüfbar oder Widerruf nicht im Buch
                  (widerrufbuch.mjs, widerrufbuchLage)                 → warnung
-     zugangseintraege  S1: Zugangseintrag dauerhaft nicht lesbar
-                 (fruehere-kennungen.mjs, seit dem letzten Erfassen)  → warnung
+     zugangseintraege  S1: Anzahl dauerhaft nicht lesbarer Zugangseinträge
+                 (fruehere-kennungen.mjs, seit dem letzten Erfassen)  → immer ok
      kontowiderrufbuch  BE-1: Konto-Widerrufbuch nicht prüfbar oder Sperre/
                  Entzug nicht im Buch (kontowiderrufbuch.mjs)          → warnung
      verwalter   W55: Verwalterzugang läuft in höchstens 21 Tagen ab

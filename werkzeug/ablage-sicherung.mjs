@@ -872,14 +872,17 @@ const raeumeIn = async (store) => {
  */
 export async function austritteAbgleichen({ ziel, stufe, zustandsVerz, jetzt, meldung, ungeprueftErlaubt = false }) {
   /* Erst hier geladen: Die übrigen Befehle des Werkzeugs brauchen nichts davon. */
-  const [{ bestandKernLesenStreng }, { rueckkehrer }, { betriebstag }, { frueherVerwendet },
-    { zugaengeDerPersonenZurueckziehen }] = await Promise.all([import("../server/lib/bestand.mjs"),
+  const [{ bestandKernLesenStreng, betriebsfolgeNachtragen }, { rueckkehrer }, { betriebstag }, { frueherVerwendet },
+    { zugaengeDerPersonenZurueckziehen }, { betriebsfolgeNachRuecksprung }] = await Promise.all([import("../server/lib/bestand.mjs"),
     import("../server/lib/rueckkehr.mjs"), import("../server/lib/betriebszeit.mjs"),
-    import("../server/lib/fruehere-kennungen.mjs"), import("../server/lib/wiedereintritt-zugaenge.mjs")]);
+    import("../server/lib/fruehere-kennungen.mjs"), import("../server/lib/wiedereintritt-zugaenge.mjs"),
+    import("../server/lib/betriebsfolge.mjs")]);
   const heute = betriebstag(jetzt);
   /** @type {Map<string, {mandantId: string, personId: string}[]>} */ const jeRaum = new Map();
   /** @type {string[]} */ const unklar = [];
-  let fehlend = 0;
+  /** @type {Map<string, any>} Raum → Verlauf der Betriebsliste */ const folgen = new Map();
+  /** @type {string[]} */ const ohneVermerk = [];
+  let fehlend = 0, entfernte = 0;
   const bisher = await aufOrdnern(ziel, null, raeumeIn);
   const inSicherung = await aufOrdnern(stufe, null, raeumeIn);
   /* Kein bisheriger Stand, aber noch offene Zugänge (Ablageschaden, beiseitegelegter Raum): Wer seither ausgeschieden
@@ -905,21 +908,45 @@ export async function austritteAbgleichen({ ziel, stufe, zustandsVerz, jetzt, me
       /* Personen stehen im Kern; eine beschädigte Monatsdatei hält den Abgleich nicht auf. */
       const alt = await aufOrdnern(ziel, null, (st) => bestandKernLesenStreng(st, raum));
       const neu = await aufOrdnern(stufe, null, (st) => bestandKernLesenStreng(st, raum));
-      if (!alt || !neu) continue;
+      /* Nie still übergehen: Ohne lesbaren Stand lässt sich nichts vergleichen. */
+      if (!alt || !neu) { unklar.push(raum); continue; }
       let zurueck = rueckkehrer(alt.bestand, neu.bestand, heute);
       const unbekannt = zurueck.filter((x) => x.unbekannt);
       if (unbekannt.length) zurueck = [...zurueck.filter((x) => !x.unbekannt),
         ...await aufOrdnern(ziel, null, (st) => frueherVerwendet(st, raum, unbekannt))];
+      /* Betriebe, die seit der Sicherung entfernt wurden: Der Verlauf geht mit, ihre Zugänge enden. */
+      const f = betriebsfolgeNachRuecksprung(alt.bestand, neu.bestand);
+      if (f.aendert) folgen.set(raum, f.folge);
+      const heutige = new Set((alt.bestand.mandanten || []).map((m) => m && m.id));
+      const weg = new Set(f.seither);
+      for (const m of neu.bestand.mandanten || []) {
+        if (!m || typeof m.id !== "string" || !m.id) continue;
+        if (!weg.has(m.id)) { if (!heutige.has(m.id)) ohneVermerk.push(`${raum}/${m.id}`); continue; }
+        entfernte++;
+        for (const p of Array.isArray(m.personen) ? m.personen : [])
+          if (p && p.id !== undefined && p.id !== null && p.id !== ""
+            && !zurueck.some((x) => x.mandantId === m.id && x.personId === String(p.id)))
+            zurueck.push({ mandantId: m.id, personId: String(p.id), unbekannt: false });
+      }
       if (zurueck.length) jeRaum.set(raum, zurueck);
     } catch { unklar.push(raum); }
   }
   if (unklar.length)
     throw new SicherungsFehler(`Austrittsabgleich: ${unklar.length} Raum/Räume nicht lesbar (${unklar.slice(0, 3).join(", ")}). `
       + "Ohne sie lassen sich Austritte nach dem Sicherungsstand nicht erkennen. Nichts wurde angefasst.", 2);
+  if (ohneVermerk.length) {
+    const liste = `${ohneVermerk.length} Betrieb(e) der Sicherung fehlen im bisherigen Stand ohne Vermerk einer Entfernung `
+      + `(${ohneVermerk.slice(0, 3).join(", ")})`;
+    if (!ungeprueftErlaubt)
+      throw new SicherungsFehler(`Austrittsabgleich: ${liste}. Ob ihre Zugänge wieder gelten dürfen, ist nicht erkennbar. `
+        + "Trotzdem zurückspielen: --austritte-ungeprueft, dann vor dem Start die Zugänge prüfen (RESTORE-ANLEITUNG.md). "
+        + "Nichts wurde angefasst.", 2);
+    meldung(`Austrittsabgleich: ${liste} — NICHT abgeglichen (--austritte-ungeprueft). Vor dem Start die Zugänge prüfen.`);
+  }
   if (fehlend)
     meldung(`Austrittsabgleich: ${fehlend} Raum/Räume der Sicherung haben keinen bisherigen Stand (gelöscht oder beiseitegelegt) `
       + "und sind nicht abgeglichen.");
-  if (!jeRaum.size) return { personen: 0 };
+  if (!jeRaum.size && !folgen.size) return { personen: 0 };
   if (!zustandsVerz)
     throw new SicherungsFehler("Die Sicherung ließe ausgeschiedene Personen wieder gelten. Ihre Zugänge zu beenden braucht "
       + "--zustand (Widerrufbücher). Nichts wurde angefasst.", 2);
@@ -929,7 +956,11 @@ export async function austritteAbgleichen({ ziel, stufe, zustandsVerz, jetzt, me
       const r = await zugaengeDerPersonenZurueckziehen(st, { raum, personen: liste, durch: "Rückkehr der Person" });
       personen += liste.length; codes += r.codes; konten += r.konten;
     }
+    for (const [raum, folge] of folgen) await betriebsfolgeNachtragen(st, raum, folge);
   });
+  if (entfernte) meldung(`Austrittsabgleich: ${entfernte} Betrieb(e) wurden nach der Sicherung entfernt. Sie stehen wieder in den `
+    + "Daten; ihre bisherigen Zugänge bleiben beendet.");
+  if (!jeRaum.size) return { personen: 0 };
   meldung(`Austrittsabgleich: ${personen} Person(en) gelten in der Sicherung, aber nicht im bisherigen Stand. Ihre Zugänge `
     + `bleiben beendet: ${codes} Codes gesperrt, ${konten} Konto-Zuordnungen entzogen.`);
   return { personen };

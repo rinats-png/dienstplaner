@@ -621,6 +621,29 @@ async function abdruecke(zerlegt) {
   return aus;
 }
 
+/**
+ * S1, nur für das Zurückspielen einer Sicherung (Server steht): den Verlauf der Betriebsliste in den zurückgespielten
+ * Stand übernehmen, samt Abdruck im Standvermerk. Kein anderes Feld ändert sich; kein Scherbenlesen.
+ * @param {any} store @param {string} raum @param {{geaendert: (string|null), entfernt: Record<string, string>}} folge
+ */
+export async function betriebsfolgeNachtragen(store, raum, folge) {
+  await journalAbschliessen(store, raum);
+  const roh = await store.getWithMetadata(kernSchluessel(raum), { type: "json" });
+  if (!roh) {
+    const alt = await store.get(ALT(raum), { type: "json" });
+    if (!alt) throw new Error(`${raum}: kein Stand für den Verlauf der Betriebsliste`);
+    await store.setJSON(ALT(raum), { ...alt, betriebsfolge: folge });
+  } else {
+    const kern = { ...roh.data, betriebsfolge: folge };
+    await store.setJSON(kernSchluessel(raum), kern, { metadata: roh.metadata });
+    const stand = Number(roh.metadata?.stand);
+    const vermerk = Number.isFinite(stand) ? await store.get(STAND(raum, stand), { type: "json" }) : null;
+    if (vermerk && vermerk.abdruecke) await store.setJSON(STAND(raum, stand),
+      { ...vermerk, abdruecke: { ...vermerk.abdruecke, kern: kernAbdruck(kern) } });
+  }
+  lesecacheLeeren(raum);
+}
+
 /** Welche Kennungen unterscheiden sich zwischen zwei Abdruckmengen? */
 function abweichende(a, b) {
   const alle = new Set([...Object.keys(a || {}), ...Object.keys(b || {})]);

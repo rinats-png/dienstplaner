@@ -8,6 +8,7 @@
 
      docker compose run --rm --no-deps centric-dp-web node server/werkzeug/zugang-neu-erteilen.mjs vorschau \
        --raum t-… --betrieb … --person … --art code|konto [--email …] --anfrage-am JJJJ-MM-TT [--austritt-aufheben]
+       [--sperre-uebergehen]
      … ausfuehren (dieselben Angaben) --kanal … --zustimmung-am JJJJ-MM-TT --aktenzeichen … --bestaetigung …
 
    Betreibercode und Code aus der App werden abgefragt (nicht angezeigt), nie als Argument angenommen. Neue Codes und
@@ -33,9 +34,10 @@ const NUR_AUSFUEHREN = ["kanal", "zustimmungAm", "aktenzeichen", "bestaetigung"]
 function argumente(argv) {
   const [befehl, ...rest] = argv;
   if (befehl !== "vorschau" && befehl !== "ausfuehren") throw new Abgewiesen("Erstes Wort: vorschau oder ausfuehren.");
-  /** @type {Record<string, any>} */ const a = { befehl, austrittAufheben: false };
+  /** @type {Record<string, any>} */ const a = { befehl, austrittAufheben: false, sperreUebergehen: false };
   for (let i = 0; i < rest.length; i++) {
     if (rest[i] === "--austritt-aufheben") { a.austrittAufheben = true; continue; }
+    if (rest[i] === "--sperre-uebergehen") { a.sperreUebergehen = true; continue; }
     const name = WERTE[rest[i]];
     if (!name || i + 1 >= rest.length || rest[i + 1].startsWith("--") || a[name] !== undefined)
       throw new Abgewiesen("Unbekanntes, doppeltes oder unvollständiges Argument (Stelle " + (i + 2) + ").");
@@ -74,8 +76,10 @@ function planText(p) {
   const z = p.ziel;
   return [
     `Raum ${p.raum} · Betrieb ${p.mandantId} „${rein(p.anzeige.betrieb)}“ · Person ${p.personId} „${rein(p.anzeige.person)}“`,
-    `Beleg: ${p.beleg.art === "konto" ? "Konto-Zugang" : "Zugangscode"} beendet am ${p.beleg.am}`
-      + `${p.beleg.durch ? ` (${rein(p.beleg.durch)})` : ""}`,
+    `Beleg: ${p.beleg.art === "konto" ? "Konto-Zugang" : "Zugangscode"} `
+      + (p.beleg.ruhend ? "ruht seit dem Austritt, endet mit dessen Aufhebung"
+        : `beendet am ${p.beleg.am}${p.beleg.durch ? ` (${rein(p.beleg.durch)})` : ""}`),
+    ...(p.sperreUebergangen ? ["ACHTUNG: Nicht durch eine Rückkehr beendet — neu nur, weil --sperre-uebergehen gesetzt ist."] : []),
     `Umfang wie zuvor: Rolle ${p.rolle}${p.einheit ? `, Einheit ${rein(p.einheit)}` : ""}`,
     ...(p.austrittAufheben ? [`Personendatensatz: Status „${p.person.status ?? "aktiv"}“, Austritt „${p.person.austritt ?? "-"}“ `
       + "-> aktiv, ohne Austritt (alle alten Zugänge dieser Person bleiben beendet)"] : []),
@@ -115,7 +119,7 @@ export async function ausfuehren(argv, env, { eingabe, terminal }) {
     const store = getStore({ name: "centric", consistency: "strong" });
     const betreiber = await betreiberNachweis(store, geheim);
     const wunsch = { raum: a.raum, mandantId: a.mandantId, personId: a.personId, art: a.art, email: a.email || null,
-      anfrageAm: a.anfrageAm, austrittAufheben: a.austrittAufheben };
+      anfrageAm: a.anfrageAm, austrittAufheben: a.austrittAufheben, sperreUebergehen: a.sperreUebergehen };
     if (a.befehl === "vorschau") {
       const p = await planErmitteln(store, wunsch);
       return { ok: true, text: ["VORSCHAU — nichts geändert.", ...planText(p), "",
@@ -124,7 +128,7 @@ export async function ausfuehren(argv, env, { eingabe, terminal }) {
     const r = await wiedererteilen(store, { wunsch, bestaetigung: a.bestaetigung, kanal: a.kanal,
       zustimmungAm: a.zustimmungAm, aktenzeichen: a.aktenzeichen, betreiber });
     const x = /** @type {any} */ (r);
-    return { ok: true, text: ["ERTEILT.", ...planText(r.plan).slice(0, 3),
+    return { ok: true, text: ["ERTEILT.", ...planText(r.plan).slice(0, r.plan.sperreUebergangen ? 4 : 3),
       ...(x.code ? ["", "Neuer Zugangscode (nur hier, einmal; nicht per E-Mail schicken):", `  ${x.code}`] : []),
       ...(x.ersteinrichtung ? ["", `Ersteinrichtungscode (nur hier, einmal; gültig bis ${x.ersteinrichtung.bis}):`,
         `  ${x.ersteinrichtung.code}`] : []),

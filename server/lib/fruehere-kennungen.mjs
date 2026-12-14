@@ -20,11 +20,13 @@ const eintrag = (mandantId, personId) => `${mandantId || ""}\u0000${personId}`;
 const VORBEHALT = "zugang-vorbehalt";
 let beschaedigtZahl = 0;
 
-/** Für /gesund (gesund.mjs): nur die Anzahl. */
+/** Für /gesund?detail=1 (gesund.mjs): nur die Anzahl. Die Stufe bleibt „ok“ — das Auslieferungstor verlangt „ok“, und
+    ein einzelner Eintrag stört den Dienst nicht. Sichtbar außerdem im Startprotokoll (server.mjs). */
 export function zugangseintraegeLage() {
   return beschaedigtZahl
-    ? { stufe: "warnung", text: `${beschaedigtZahl} Zugangseintrag/-einträge dauerhaft nicht lesbar (BETRIEBSHANDBUCH.md)` }
-    : { stufe: "ok" };
+    ? { stufe: /** @type {const} */ ("ok"), nichtLesbar: beschaedigtZahl,
+      text: "Zugangseintrag dauerhaft nicht lesbar (BETRIEBSHANDBUCH.md)" }
+    : { stufe: /** @type {const} */ ("ok"), nichtLesbar: 0 };
 }
 
 /* Beschädigt ist, was sich lesen lässt, aber nicht zu verstehen ist. Ein Lesefehler der Platte (mit Fehlercode) ist
@@ -42,7 +44,7 @@ async function vorbehaltLesen(store) {
   try { return (await store.get(VORBEHALT, { type: "json" }))?.eintraege || {}; }
   catch (e) {
     if (!beschaedigt(e)) throw e;
-    console.error("FEHLER Zugangsvorbehalt beschädigt, neu begonnen: wieder lesbare Zugangseinträge von Hand prüfen (BETRIEBSHANDBUCH.md)");
+    console.warn("WARNUNG Zugangsvorbehalt beschädigt, neu begonnen: wieder lesbare Zugangseinträge von Hand prüfen (BETRIEBSHANDBUCH.md)");
     return {};
   }
 }

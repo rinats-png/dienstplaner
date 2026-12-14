@@ -660,11 +660,17 @@ docker compose run --rm --no-deps centric-dp-web node server/werkzeug/zugang-neu
 docker compose start centric-dp-web
 ```
 
-- `--art konto` braucht `--email` (bestehendes, aktives Konto mit bestätigter Adresse).
+- `--art konto` braucht `--email` (bestehendes, aktives Konto mit bestätigter Adresse). Ein Konto mit einer Rolle in
+  einem anderen Raum wird nie zugeordnet; dann ein eigenes Konto für diesen Betrieb.
 - `--austritt-aufheben`: nur wenn im Betrieb niemand den Personendatensatz selbst berichtigen kann; dann zählt die
-  eigene Adresse der Person nicht.
+  eigene Adresse der Person nicht. Das gilt auch beim ersten versehentlich wirksamen Austritt (die Zugänge ruhen dann
+  und belegen den Umfang). In einem Betrieb mit nur einer Leitung bleibt dafür allein der Rückrufweg.
+- `--sperre-uebergehen`: Ein Zugang, den nicht die Rückkehr der Person beendet hat (bewusst gesperrt, oder nach einer
+  Rücksicherung ohne erkennbaren Grund), wird sonst nicht neu erteilt. Nur setzen, wenn der Betrieb den Grund der
+  Sperre geklärt hat; die Entscheidung steht im Vorgangsbuch und im Protokoll.
 - Ändert sich der Stand nach der Vorschau, wird abgewiesen: Vorschau wiederholen. Ein abgeschlossenes Aktenzeichen
   gilt nie wieder; nach einem Abbruch dasselbe Aktenzeichen erneut verwenden.
+- Der Betreiberfaktor darf auch ein Wiederherstellungscode sein (er ist danach verbraucht).
 - Neue Codes und Geheimnisse erscheinen **einmal** auf dem Terminal. Nicht speichern, nicht mailen; persönlich oder
   über den geprüften Weg übergeben. Ging die Ausgabe verloren: ein neuer Code wird mit neuem Vorgang erteilt (der
   ungenutzte wird gesperrt); bei Konten `ersteinrichtungscode-neu` bzw. `kontofaktor-uebergeben` (5.1).
@@ -696,8 +702,10 @@ docker compose start centric-dp-web
 
 ### 5.3 Unlesbarer Zugangseintrag
 
-Zeichen: `/gesund?detail=1` meldet `zugangseintraege` als Warnung, das Startprotokoll nennt die ersten Schlüssel
-(gekürzt). Die Datei liegt unter `CENTRIC_DATEN/centric/`, der Name beginnt wie der Schlüssel (`:` steht als `%3A`).
+Zeichen: Das Startprotokoll meldet `WARNUNG Zugangseinträge dauerhaft nicht lesbar` mit den ersten Schlüsseln
+(gekürzt), `/gesund?detail=1` zeigt unter `zugangseintraege` die Anzahl (`nichtLesbar`). Der Gesamtstatus von `/gesund`
+ändert sich dadurch nicht; ein beschädigter `konto:`- oder `mitglied:`-Eintrag meldet sich aber wie bisher über die
+Prüfungen der Widerrufbücher als Warnung. Die Datei liegt unter `CENTRIC_DATEN/centric/`, der Name beginnt wie der Schlüssel (`:` steht als `%3A`).
 Neue Personen und Rückkehrende anderer Räume werden dadurch nicht aufgehalten.
 
 1. Server anhalten. Dateien nur bei angehaltenem Server anfassen; die beschädigte Datei aufheben, nicht löschen.

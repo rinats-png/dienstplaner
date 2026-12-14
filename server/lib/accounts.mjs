@@ -1224,8 +1224,9 @@ export const mitgliedschaftAktivieren = (store, accountId, raum) =>
   statusSetzen(store, accountId, raum, "aktiv", { aktiviertAm: jetztISO() });
 
 /** Eingeladen oder aktiv → entzogen. Der Datensatz bleibt. */
-export const mitgliedschaftEntziehen = async (store, accountId, raum) => {
-  const erg = await statusSetzen(store, accountId, raum, "entzogen", { entzogenAm: jetztISO() },
+export const mitgliedschaftEntziehen = async (store, accountId, raum, { grund = "" } = {}) => {
+  /* `entzugsGrund` nur, wo der Entzug kein bewusster Einzelakt war (S1: Rückkehr); sonst fällt ein alter Wert weg. */
+  const erg = await statusSetzen(store, accountId, raum, "entzogen", { entzogenAm: jetztISO(), entzugsGrund: grund || undefined },
     { laufWeiterZaehlen: true });
   /* SI-P1: Mit der Mitgliedschaft enden die Sicherungsschlüssel, die dieses Konto für diesen Raum angelegt hat. */
   if (erg && erg.ok) {

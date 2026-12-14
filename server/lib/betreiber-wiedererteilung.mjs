@@ -7,7 +7,10 @@
      - Nie wird Altes belebt: kein Code entsperrt, keine Sitzung, kein Token, kein Faktor. Es entsteht Neues mit neuer
        Einrichtung des zweiten Faktors.
      - Der Umfang (Rolle, Einheit, Person, Betrieb) kommt nur aus den Daten: aus dem zuletzt beendeten Zugang der
-       Person. Ist er nicht belegbar oder widerspricht ihm der Personendatensatz, geschieht nichts.
+       Person, bei noch wirksamem Austritt aus ihren ruhenden Zugängen. Ist er nicht belegbar oder widerspricht ihm der
+       Personendatensatz, geschieht nichts.
+     - Ein Zugang, den nicht die Rückkehr der Person beendet hat (bewusst gesperrt, Grund unbekannt), wird nur mit
+       eigener, vermerkter Entscheidung neu erteilt. Ein Konto mit Rolle in einem anderen Raum wird nie zugeordnet.
      - Zustimmung: nur über einen Kontaktweg, der nachweisbar vor der Anfrage bestand (kanaeleErmitteln). Gibt es
        keinen, geschieht nichts. Die Rückfrage selbst ist ein menschlicher Schritt; hier wird sie vermerkt.
      - Vorschau und Ausführung rechnen denselben Plan; ausgeführt wird nur, was noch genau den bestätigten Abdruck hat.
@@ -25,7 +28,7 @@ import { bestandLesenStreng, bestandSchreiben } from "./bestand.mjs";
 import { aktivePerson } from "./personengueltig.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { accountLesenPerId, accountLesenPerMail, accountAendern, mitgliedschaftAnlegen, mitgliedschaftLesen,
-  mitgliedschaftenDesAccounts, mitgliedschaftenDesRaums, mitgliedlaufLesen, raumErlaubt } from "./accounts.mjs";
+  mitgliedSchluessel, mitgliedschaftenDesRaums, mitgliedlaufLesen, raumErlaubt } from "./accounts.mjs";
 import { kontoZugangImBuch, kontoFaktorPflichtImBuch, kontoFaktorPflichtVermerken } from "./kontowiderrufbuch.mjs";
 import { kontoFaktorStand, kontoFaktorUebergeben } from "./kontofaktor.mjs";
 import { faktorEpoche } from "./zweifaktor.mjs";
@@ -46,6 +49,7 @@ export const AKTENZEICHEN = /^[A-Za-z0-9._/-]{1,40}$/;
 /** Enden mehrere Zugänge innerhalb dieser Spanne, gelten sie als ein Ende. */
 const GLEICHES_ENDE_MS = 10 * 60 * 1000;
 const PROTOKOLL_WER = "betreiberwerkzeug";
+const RUECKKEHR = "Rückkehr der Person";
 
 export class Abgewiesen extends Error {}
 const nein = (text) => { throw new Abgewiesen(text); };
@@ -100,8 +104,10 @@ async function zugaengeDesBetriebs(store, raum, mandantId) {
     if (e.person === null || e.person === undefined || ersteinrichtungsZugang(e)) continue;
     if (e.mandantId && e.mandantId !== mandantId) continue;
     const zu = !!e.gesperrt || await istWiderrufen(store, [s]);
-    aus.push({ art: "code", person: String(e.person), rolle: String(e.rolle), einheit: e.einheit ?? null, gilt: !zu,
+    const abgelaufen = !!e.laeuftAb && String(e.laeuftAb) < betriebstag();
+    aus.push({ art: "code", person: String(e.person), rolle: String(e.rolle), einheit: e.einheit ?? null, gilt: !zu && !abgelaufen,
       unklarerBetrieb: !e.mandantId, am: zu ? fruehestes(e.gesperrtAm, buch.eintraege[s]?.am) : null, durch: e.gesperrtDurch || null,
+      rueckkehr: zu && e.gesperrtDurch === RUECKKEHR, ersetzt: e.gesperrtDurch === "wiedererteilung-ersetzt",
       schluessel: s, werkzeugOhneFaktor: !!e.wiedererteilt && e.zweiterFaktor !== true });
   }
   for (const m of await mitgliedschaftenDesRaums(store, raum, { streng: true })) {
@@ -109,6 +115,7 @@ async function zugaengeDesBetriebs(store, raum, mandantId) {
     const gilt = m.status !== "entzogen"
       && await kontoZugangImBuch(store, m.accountId, { raum, generation: m.generation }) === null;
     aus.push({ art: "konto", person: String(m.person), rolle: String(m.rolle), einheit: m.einheit ?? null, gilt,
+      status: m.status, rueckkehr: m.status === "entzogen" && m.entzugsGrund === "rueckkehr", ersetzt: false,
       am: zeit(m.entzogenAm), durch: null, accountId: m.accountId, generation: m.generation ?? null,
       aktiviert: zeit(m.aktiviertAm) });
   }
@@ -165,13 +172,44 @@ async function kanaeleErmitteln(store, { raum, mandantId, personId, mandant, zug
   return aus.sort((a, b) => a.id.localeCompare(b.id));
 }
 
+/** Hat das Konto in einem anderen Raum eine nicht entzogene Zuordnung? Streng gelesen: Ein Lesefehler wirft. */
+async function rolleAnderswo(store, accountId, raum) {
+  const { blobs } = await store.list({ prefix: mitgliedSchluessel(accountId, "") });
+  for (const b of blobs) {
+    if (b.key === mitgliedSchluessel(accountId, raum)) continue;
+    const m = await store.get(b.key, { type: "json" });
+    if (m && m.status !== "entzogen") return true;
+  }
+  return false;
+}
+
+/**
+ * Der Umfang, den die Daten belegen. Gilt die Person laut Daten nicht, ruhen ihre Zugänge nur (ein Austritt sperrt
+ * nichts): Sie enden beim Aufheben des Austritts, vor jedem Neuen, und belegen zuvor den Umfang. Sonst das jüngste Ende.
+ */
+function belegErmitteln(eigene, personGilt, austritt) {
+  const gueltig = eigene.filter((z) => z.gilt && !z.werkzeugOhneFaktor);
+  if (!gueltig.length) return { ruhend: false, ende: juengstesEnde(eigene.filter((z) => !z.gilt && !z.unklarerBetrieb && !z.ersetzt)) };
+  if (personGilt)
+    return nein("Die Person hat noch einen geltenden Zugang (Code oder Konto). Es wird nichts zusätzlich erteilt.");
+  const seit = tagMs(austritt);
+  const ende = gueltig.filter((z) => !z.unklarerBetrieb && (z.art === "code" || z.status === "aktiv"))
+    .map((z) => ({ ...z, am: Number.isFinite(seit) ? seit : null, durch: null, rueckkehr: true }));
+  if (!ende.length)
+    return nein("Die ruhenden Zugänge der Person belegen keinen Umfang (ohne Betrieb oder nie angenommen). Nichts wird erteilt.");
+  if (new Set(ende.map((z) => `${z.rolle}|${z.einheit ?? ""}`)).size !== 1)
+    return nein("Die ruhenden Zugänge der Person widersprechen sich; der Umfang ist nicht eindeutig.");
+  return { ruhend: true, ende };
+}
+
 /**
  * Der Plan — liest nur. Wirft `Abgewiesen`, wenn nichts erteilt werden darf.
  * @param {any} store
  * @param {{raum: string, mandantId: string, personId: string, art: "code"|"konto", email?: string|null,
- *   anfrageAm: string, austrittAufheben?: boolean}} w
+ *   anfrageAm: string, austrittAufheben?: boolean, sperreUebergehen?: boolean}} w
  */
-export async function planErmitteln(store, { raum, mandantId, personId, art, email = null, anfrageAm, austrittAufheben = false }) {
+export async function planErmitteln(store,
+  { raum, mandantId, personId, art, email = null, anfrageAm, austrittAufheben = false, sperreUebergehen = false }) {
   if (art !== "code" && art !== "konto") return nein("--art ist code oder konto.");
   const heute = betriebstag();
   const vorMs = tagMs(anfrageAm);
@@ -191,12 +229,12 @@ export async function planErmitteln(store, { raum, mandantId, personId, art, ema
   const eigene = zugaenge.filter((z) => z.person === personId);
   /* Ein vom Werkzeug ausgestellter Code ohne eingerichteten Faktor (verlorene Ausgabe, Abbruch) wird ersetzt. */
   const ersetzbar = eigene.filter((z) => z.gilt && z.werkzeugOhneFaktor);
-  if (eigene.some((z) => z.gilt && !z.werkzeugOhneFaktor))
-    return nein("Die Person hat noch einen geltenden Zugang (Code oder Konto). Es wird nichts zusätzlich erteilt.");
-  const ende = juengstesEnde(eigene.filter((z) => !z.gilt && !z.unklarerBetrieb));
+  const { ruhend, ende } = belegErmitteln(eigene, personGilt, person.austritt);
   if (!ende.length) return nein("Es gibt keinen beendeten Zugang dieser Person, aus dem sich der Umfang belegen lässt.");
 
   let rolle, einheit = null, ziel = null, beleg;
+  /* Die Zugänge, die den Umfang belegen: Ihr Ende darf kein bewusster Einzelakt gewesen sein. */
+  let belegt = ende;
   if (art === "code") {
     if (email) return nein("--email gehört nur zu --art konto.");
     beleg = ende.find((z) => z.rolle === "leitung");
@@ -216,26 +254,34 @@ export async function planErmitteln(store, { raum, mandantId, personId, art, ema
       ? "Die beendeten Konto-Zugänge widersprechen sich; der Umfang ist nicht eindeutig."
       : "Der zuletzt beendete Zugang war kein Konto. Ein Konto wird nur zugeordnet, wo eines zugeordnet war.");
     beleg = selbes || konten[0];
+    belegt = selbes ? [selbes] : konten;
     rolle = beleg.rolle;
     einheit = beleg.einheit;
     const da = await mitgliedschaftLesen(store, konto.id, raum);
-    if (da && !(da.status === "entzogen" && String(da.person) === personId && da.mandantId === mandantId))
+    if (da && !((da.status === "entzogen" || ruhend) && String(da.person) === personId && da.mandantId === mandantId))
       return nein("Dieses Konto ist in diesem Raum schon einer anderen Person oder einem anderen Betrieb zugeordnet.");
     const lauf = await mitgliedlaufLesen(store, konto.id, raum);
     const generation = lauf && lauf.ok ? lauf.generation : null;
     if (da && (generation === null || await kontoZugangImBuch(store, konto.id, { raum, generation }) !== null))
       return nein("Der Stand ist noch nicht an die Widerrufbücher angeglichen. Server einmal starten und stoppen.");
+    let anderswo;
+    try { anderswo = await rolleAnderswo(store, konto.id, raum); }
+    catch { return nein("Die Zuordnungen dieses Kontos lassen sich nicht vollständig lesen. Nichts wird erteilt."); }
+    if (anderswo)
+      return nein("Das Konto hat eine Rolle in einem anderen Raum: Die Zuordnung beendete dort seine Sitzungen und änderte "
+        + "seinen Faktor. Ein eigenes Konto für diesen Betrieb verwenden.");
     const faktor = (await kontoFaktorStand(store, konto.id)).aktiv || await kontoFaktorPflichtImBuch(store, konto.id);
-    const fremde = (await mitgliedschaftenDesAccounts(store, konto.id, { nurAktive: true })).filter((m) => m.raum !== raum);
-    if (faktor && fremde.length)
-      return nein("Das Konto hat Zugänge in anderen Räumen; sein zweiter Faktor wird von hier aus nicht ersetzt. "
-        + "Ein eigenes Konto für diesen Betrieb verwenden.");
     const einrichtung = faktor ? "faktor-uebergeben" : ERSTEINRICHTUNG_ROLLEN.includes(rolle) ? "ersteinrichtungscode" : "keiner";
     if (einrichtung === "ersteinrichtungscode" && (person.rolle !== rolle || !personId))
       return nein("Der Personendatensatz trägt nicht die frühere Rolle; der Ersteinrichtungscode wäre nicht möglich.");
     ziel = { accountId: konto.id, email: String(konto.email || email), einrichtung, generation,
       selbesKonto: eigene.some((z) => z.art === "konto" && z.accountId === konto.id) };
   }
+  const gesperrt = belegt.filter((z) => !z.rueckkehr);
+  if (gesperrt.length && !sperreUebergehen)
+    return nein("Der zuletzt beendete Zugang wurde nicht erkennbar durch eine Rückkehr der Person beendet"
+      + ` (Sperre: ${String(gesperrt[0].durch || "ohne Angabe").replace(/\p{C}/gu, "?")}). Bewusst Gesperrtes wird nicht neu `
+      + "erteilt; nach eigener Klärung mit dem Betrieb nur mit --sperre-uebergehen (wird vermerkt).");
   if (person.rolle !== undefined && person.rolle !== null && person.rolle !== rolle)
     return nein(`Der Personendatensatz trägt heute die Rolle „${person.rolle}“, der beendete Zugang „${rolle}“. `
       + "Unklar — nichts wird erteilt.");
@@ -244,7 +290,8 @@ export async function planErmitteln(store, { raum, mandantId, personId, art, ema
     zielAccountId: ziel ? ziel.accountId : null });
   const plan = { raum, mandantId, betrieb, personId, art, anfrageAm, stand: String(stand), rolle, einheit, personGilt,
     austrittAufheben: !personGilt, person: { status: person.status ?? null, austritt: person.austritt ?? null },
-    beleg: { art: beleg.art, am: new Date(/** @type {number} */ (beleg.am)).toISOString(), durch: beleg.durch },
+    beleg: { art: beleg.art, am: beleg.am === null ? null : new Date(beleg.am).toISOString(), durch: beleg.durch, ruhend },
+    sperreUebergangen: gesperrt.length > 0,
     ziel, ersetzteCodes: ersetzbar.map((z) => z.schluessel).sort(), kanaele };
   return { ...plan, abdruck: sha(JSON.stringify(plan)).slice(0, 16),
     anzeige: { betrieb: String(mandant.name || raum), person: [person.vorname, person.name].filter(Boolean).join(" ") } };
@@ -311,7 +358,7 @@ export async function wiedererteilen(store, { wunsch, bestaetigung, kanal, zusti
 
   const vermerk = { aktenzeichen, abdruck: plan.abdruck, raum: plan.raum, mandantId: plan.mandantId, personId: plan.personId,
     art: plan.art, rolle: plan.rolle, kanal, anfrageAm: plan.anfrageAm, zustimmungAm, betreiber,
-    austrittAufgehoben: plan.austrittAufheben, ...(plan.ziel ? { konto: sha(plan.ziel.accountId).slice(0, 10) } : {}) };
+    austrittAufgehoben: plan.austrittAufheben, sperreUebergangen: plan.sperreUebergangen, ...(plan.ziel ? { konto: sha(plan.ziel.accountId).slice(0, 10) } : {}) };
   await vorgangsbuchSchreiben(verz, { ...vermerk, schritt: "beginn" });
 
   if (plan.austrittAufheben) {
@@ -336,7 +383,8 @@ export async function wiedererteilen(store, { wunsch, bestaetigung, kanal, zusti
   let protokolliert = true;
   try {
     await protokoll("einrichten", PROTOKOLL_WER, "erfolg",
-      `Zugang neu erteilt (${plan.art}, ${plan.rolle}) · Aktenzeichen ${aktenzeichen}`, { mandantId: plan.mandantId, weg: "werkzeug" });
+      `Zugang neu erteilt (${plan.art}, ${plan.rolle}) · Aktenzeichen ${aktenzeichen}`
+        + (plan.sperreUebergangen ? " · Sperre übergangen" : ""), { mandantId: plan.mandantId, weg: "werkzeug" });
   } catch { protokolliert = false; }
   return { plan, ...ergebnis, protokolliert };
 }

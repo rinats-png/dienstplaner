@@ -71,7 +71,8 @@ export async function zugaengeDerPersonenZurueckziehen(store, { raum, personen, 
   let konten = 0;
   for (const m of await mitgliedschaftenDesRaums(store, raum, { streng: true })) {
     if (m.status === "entzogen" || !gemeint(m)) continue;
-    const erg = await mitgliedschaftEntziehen(store, m.accountId, raum);
+    const erg = await mitgliedschaftEntziehen(store, m.accountId, raum,
+      { grund: durch === "Rückkehr der Person" ? "rueckkehr" : "wiedereintritt" });
     if (!erg || !erg.ok) throw new Error("Mitgliedschaft nicht entziehbar");
     konten++;
     merken(m);
@@ -133,7 +134,7 @@ export async function vorbehaltenenZugangBeenden(store, key, x) {
     await insBuch(store, kette.length ? kette : [h0], beschaedigt.size > 0);
   } else if (key.startsWith("mitglied:")) {
     if (x.status === "entzogen") return;
-    const erg = await mitgliedschaftEntziehen(store, x.accountId, x.raum);
+    const erg = await mitgliedschaftEntziehen(store, x.accountId, x.raum, { grund: "rueckkehr" });
     if (!erg || !erg.ok) throw new Error("Mitgliedschaft nicht entziehbar");
   } else {
     await einladungenDerPersonenWiderrufen(store,
