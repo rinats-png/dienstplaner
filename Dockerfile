@@ -4,7 +4,8 @@
 #
 #  1. bauen     Oberfläche mit Vite übersetzen (braucht alle Werkzeuge)
 #  2. laufzeit  nur die Pakete, die der Server zur Laufzeit braucht
-#  3. bild      das schlanke Ergebnis: Node 22, dist/, Funktionen, Server
+#  3. bild      das schlanke Ergebnis: Node 22, dist/, Funktionen, Server, dazu
+#               die wenigen Module aus src/, die der Server selbst lädt
 #
 #  Bauen:  docker build \
 #            --build-arg VITE_ANWENDUNG_URL=https://app.centric-dienstplanung.de \
@@ -75,6 +76,15 @@ COPY server ./server
 # IMP-3: SheetJS-Parser (server/lib/import/parser-kern.mjs importiert vendor/sheetjs/xlsx.mjs)
 COPY vendor ./vendor
 COPY server.mjs package.json ./
+# Fachlogik aus src/, die der Server zur Laufzeit lädt (server/funktionen/daten.mjs: Urlaubskonto, Jahreswechsel und
+# Halbtag). Genau die Importhülle, nicht ganz src/ (keine Oberfläche). Die Prüfung abbild-huelle.test.js wird rot, sobald
+# Hülle und diese Zeilen auseinanderlaufen: fehlende wie überzählige Dateien.
+COPY src/aufbewahrung.js src/csvfeld.js src/fahrzeit.js src/istdaten.js src/migration.js src/paketlogik.js \
+     src/ppprl.js src/preisgestaltung.js src/regelregister.js src/regelwerk.js src/schutzkonflikte-hook.js \
+     src/standorte.js src/stempelpuffer.js src/stempelvorgang.js src/stufen.js src/tarifwerke.js \
+     src/warnstufen.js ./src/
+COPY src/lib/berechtigung.js src/lib/dateiname.js src/lib/datum.js src/lib/fachlogik.js src/lib/format.js \
+     src/lib/lohn-schalter.js src/lib/rollen.js src/lib/tauschgesuche.js ./src/lib/
 # Sicherung und Wiederherstellung der Ablage (BEREITSTELLUNG.md, 5.4) — im Bild,
 # damit der VPS kein eigenes Node braucht.
 COPY werkzeug/ablage-sicherung.mjs ./werkzeug/
