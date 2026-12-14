@@ -125,7 +125,8 @@ function planText(p) {
   return [
     `Raum ${p.raum} · Betrieb ${p.mandantId} „${rein(p.anzeige.betrieb)}“ · Person ${p.personId} „${rein(p.anzeige.person)}“`,
     `Beleg: ${p.beleg.art === "konto" ? "Konto-Zugang" : "Zugangscode"} `
-      + (p.beleg.ruhend ? "ruht seit dem Austritt, endet mit dessen Aufhebung"
+      + (p.beleg.ruhend ? (p.ohneWiderrufstand ? "ruht seit einem Lauf ohne Widerrufstand, endet mit der Neuerteilung"
+        : "ruht seit dem Austritt, endet mit dessen Aufhebung")
         : `beendet am ${p.beleg.am}${p.beleg.durch ? ` (${rein(p.beleg.durch)})` : ""}`),
     ...(p.sperreUebergangen ? ["ACHTUNG: Nicht durch eine Rückkehr beendet — neu nur, weil --sperre-uebergehen gesetzt ist."] : []),
     `Umfang wie zuvor: Rolle ${p.rolle}${p.einheit ? `, Einheit ${rein(p.einheit)}` : ""}`,

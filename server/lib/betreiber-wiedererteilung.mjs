@@ -13,6 +13,8 @@
        Personendatensatz, geschieht nichts.
      - Ein Zugang, den nicht die Rückkehr der Person beendet hat (bewusst gesperrt, Grund unbekannt), wird nur mit
        eigener, vermerkter Entscheidung neu erteilt. Ein Konto mit Rolle in einem anderen Raum wird nie zugeordnet.
+     - Nach einem Lauf ohne verlässlichen Widerrufstand (ohneStandSeit) wird nichts entsperrt, was aus der Zeit davor
+       stammt: Ob es inzwischen widerrufen war, weiß niemand. Dann nur neu.
      - Ein verfristeter, nie benutzter Code der Person wird beim Neuerteilen mitgesperrt: Ein älteres Image kennt die
        Frist nicht.
      - Zustimmung: nur über einen Kontaktweg, der nachweisbar vor der Anfrage bestand (kanaeleErmitteln). Gibt es
@@ -58,6 +60,8 @@ const PROTOKOLL_WER = "betreiberwerkzeug";
 const RUECKKEHR = "Rückkehr der Person";
 /** Sperrgrund der mitgesperrten verfristeten Codes; sie belegen den Umfang weiter wie verfristete. */
 const VERFRISTET_GESPERRT = "wiedererteilung-verfristet";
+/** Von werkzeug/ablage-sicherung.mjs (WIDERRUFSTAND_PROTOKOLL) geschrieben; liegt nicht unter server/. */
+const WIDERRUFSTAND_PROTOKOLL = "widerrufstand-protokoll.jsonl";
 
 export class Abgewiesen extends Error {}
 const nein = (text) => { throw new Abgewiesen(text); };
@@ -122,6 +126,35 @@ const fruehestes = (...werte) => {
 };
 
 /**
+ * Zeitpunkt des jüngsten Laufs ohne verlässlichen Widerrufstand (`--ohne-widerrufstand`); `null`: keiner vermerkt.
+ * Eine unlesbare Zeile oder Zeit zählt als „eben erst“ (Infinity): Dann gilt jeder vorhandene Zugang als älter.
+ * @returns {Promise<number|null>}
+ */
+async function ohneStandSeit(verz = zustandsVerzeichnis()) {
+  let roh;
+  try { roh = await readFile(path.join(verz, WIDERRUFSTAND_PROTOKOLL), "utf8"); }
+  catch (e) { if (/** @type {any} */ (e).code === "ENOENT") return null; throw e; }
+  let aus = null;
+  for (const zeile of roh.split("\n")) {
+    if (!zeile) continue;
+    let am = Infinity;
+    try {
+      const x = JSON.parse(zeile);
+      if (x.weg !== "ohne") continue;
+      am = zeit(x.zeit) ?? Infinity;
+    } catch { /* unlesbar */ }
+    aus = aus === null ? am : Math.max(aus, am);
+  }
+  return aus;
+}
+
+/** Bestand dieser Zugang schon vor einem solchen Lauf? Ohne belegte Anlagezeit: ja. */
+const ausDerZeitDavor = (z, seit) => {
+  const angelegt = z.art === "konto" ? z.aktiviert : z.angelegt;
+  return seit !== null && !(angelegt !== null && angelegt > seit);
+};
+
+/**
  * Alle Zugänge des Betriebs nach Person: geltende (`gilt`) und beendete. Codes einer Ersteinrichtung sind keine Zugänge.
  */
 async function zugaengeDesBetriebs(store, raum, mandantId) {
@@ -140,7 +173,7 @@ async function zugaengeDesBetriebs(store, raum, mandantId) {
     const verfallen = fristGesperrt || verfristetOffen;
     const abgelaufen = (!!e.laeuftAb && String(e.laeuftAb) < betriebstag()) || verfallen;
     aus.push({ art: "code", person: String(e.person), rolle: String(e.rolle), einheit: e.einheit ?? null, gilt: !zu && !abgelaufen,
-      unklarerBetrieb: !e.mandantId, verfallen, verfristetOffen,
+      unklarerBetrieb: !e.mandantId, verfallen, verfristetOffen, angelegt: zeit(e.angelegt),
       am: verfallen ? zeit(e.erstanmeldungBis) : zu ? fruehestes(e.gesperrtAm, buch.eintraege[s]?.am) : null,
       durch: fristGesperrt ? null : e.gesperrtDurch || null,
       rueckkehr: zu && e.gesperrtDurch === RUECKKEHR, ersetzt: e.gesperrtDurch === "wiedererteilung-ersetzt",
@@ -286,10 +319,14 @@ export async function planErmitteln(store,
   const eigene = zugaenge.filter((z) => z.person === personId);
   /* Ein vom Werkzeug ausgestellter Code ohne eingerichteten Faktor (verlorene Ausgabe, Abbruch) wird ersetzt. */
   const ersetzbar = eigene.filter((z) => z.gilt && z.werkzeugOhneFaktor);
-  if (personGilt && ruht && eigene.some((z) => z.gilt && !z.werkzeugOhneFaktor))
+  /* Ruhendes aus der Zeit vor einem Lauf ohne Widerrufstand wird nicht entsperrt (entsperrPlan); es belegt nur noch den
+     Umfang und endet vor dem Neuen. */
+  const seitOhne = ruht ? await ohneStandSeit() : null;
+  const vorOhne = personGilt && eigene.some((z) => z.gilt && !z.werkzeugOhneFaktor && ausDerZeitDavor(z, seitOhne));
+  if (personGilt && ruht && !vorOhne && eigene.some((z) => z.gilt && !z.werkzeugOhneFaktor))
     return nein("Der Zugang dieser Person ruht nach einer Sperre. Er wird nicht neu erteilt, sondern entsperrt "
       + "(entsperren-vorschau), oder die Leitung lädt neu ein.");
-  const { ruhend, ende } = belegErmitteln(eigene, personGilt, person.austritt);
+  const { ruhend, ende } = belegErmitteln(eigene, personGilt && !vorOhne, vorOhne ? undefined : person.austritt);
   if (!ende.length) return nein("Es gibt keinen beendeten Zugang dieser Person, aus dem sich der Umfang belegen lässt.");
 
   let rolle, einheit = null, ziel = null, beleg;
@@ -353,7 +390,8 @@ export async function planErmitteln(store,
     beleg: { art: beleg.art, am: beleg.am === null ? null : new Date(beleg.am).toISOString(), durch: beleg.durch, ruhend },
     sperreUebergangen: gesperrt.length > 0, ruhtBisher: ruht,
     ziel, ersetzteCodes: ersetzbar.map((z) => z.schluessel).sort(),
-    verfristeteCodes: eigene.filter((z) => z.verfristetOffen).map((z) => z.schluessel).sort(), kanaele };
+    verfristeteCodes: eigene.filter((z) => z.verfristetOffen).map((z) => z.schluessel).sort(), ohneWiderrufstand: vorOhne,
+    kanaele };
   return { ...plan, abdruck: sha(JSON.stringify(plan)).slice(0, 16),
     anzeige: { betrieb: String(mandant.name || raum), person: [person.vorname, person.name].filter(Boolean).join(" ") } };
 }
@@ -367,6 +405,11 @@ async function entsperrPlan(store, { raum, mandantId, personId, anfrageAm, vorMs
   const wieder = zugaenge.filter((z) => z.person === personId && z.gilt && (z.art !== "konto" || z.status === "aktiv"));
   if (!wieder.length)
     return nein("Es gibt keinen ruhenden Zugang dieser Person. Die Leitung lädt neu ein, oder der Betreiber erteilt neu.");
+  const seitOhne = await ohneStandSeit();
+  if (wieder.some((z) => ausDerZeitDavor(z, seitOhne)))
+    return nein("Zugänge dieser Person stammen aus der Zeit vor einem Lauf ohne verlässlichen Widerrufstand "
+      + `(${WIDERRUFSTAND_PROTOKOLL}): Ob sie inzwischen widerrufen waren, ist unbekannt. Es wird nicht entsperrt. `
+      + "Bei einer Leitung neu erteilen (vorschau), sonst lädt die Leitung neu ein. Nichts geschehen.");
   if (wieder.some((z) => person.rolle !== undefined && person.rolle !== null && person.rolle !== z.rolle))
     return nein("Die Rolle des Personendatensatzes weicht von der eines ruhenden Zugangs ab. Nichts wird entsperrt.");
   const rolle = person.rolle ?? wieder[0].rolle;

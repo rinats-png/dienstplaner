@@ -801,10 +801,13 @@ Sicherheitsbezug (Ausscheiden, verlorener Code, Vorfall). Nie mit `cp` über `zu
 
 Ohne eine der Angaben bricht das Werkzeug im zweiten und dritten Fall ab. Beim Weg ohne Stand ruhen alle Personen mit
 Zugang, offene Einladungen enden, Zugangscodes ohne Person und benannte Verwalterschlüssel sind gesperrt (nicht
-umkehrbar); Betreiberzugänge bleiben und sind vor dem Start zu prüfen. Freigabe je Person über das Betreiberwerkzeug
-(`entsperren`, §5.1a) oder eine neue Einladung der Leitung. **Vor `entsperren`** klären, ob der Zugang der Person nach dem
-Datenstand ersetzt oder entzogen wurde — im Zweifel neu vergeben statt entsperren, denn `entsperren` lässt die alten
-Zugangsmittel wieder gelten. Jede Entscheidung steht in `zustand/widerrufstand-protokoll.jsonl`.
+umkehrbar); Betreiberzugänge bleiben und sind vor dem Start zu prüfen. Freigabe je Person **nur durch neue Zugänge**:
+eine neue Einladung der Leitung oder, für eine Leitung, die Neuerteilung mit dem Betreiberwerkzeug (§5.1a; die ruhenden
+Zugänge enden dabei). `entsperren` weist ab, solange ein Zugang der Person aus der Zeit vor dem Lauf stammt, denn ob er
+inzwischen widerrufen war, ist unbekannt. Für seither neu Erteiltes gilt `entsperren` wie gewohnt. Jede Entscheidung
+steht in `zustand/widerrufstand-protokoll.jsonl`; das Werkzeug liest daraus den Zeitpunkt. Die Datei deshalb mit
+`zustand/` umziehen (auch auf einen neuen Server) und nie kürzen oder bearbeiten – fehlt sie, ist die Sperre gegen
+`entsperren` nicht mehr erkennbar; eine unlesbare Zeile sperrt `entsperren` für alle vorhandenen Zugänge.
 
 **Buch verloren auf demselben Server.** `widerrufbuch-neu` und `kontowiderrufbuch-neu` verlangen genau eines von
 `--ohne-widerrufstand <Aktenzeichen>` (wie oben) oder `--alte-zugaenge-freigeben <Aktenzeichen>` (alte Zugänge gelten
