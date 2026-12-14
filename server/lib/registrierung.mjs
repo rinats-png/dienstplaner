@@ -318,7 +318,7 @@ const BUCH_NICHT_PRUEFBAR = { ok: false, grund: "nicht-pruefbar",
 
 async function buchAbsage(store, accountId) {
   try {
-    if (await kontoZugangImBuch(store, accountId))
+    if (await kontoZugangImBuch(store, accountId, { ohneRaum: true }))
       return { ok: false, grund: "gesperrt", hinweis: "Dieser Zugang ist gesperrt." };
     return null;
   } catch {

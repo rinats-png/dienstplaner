@@ -169,7 +169,7 @@ export async function hintergrundAbwarten({ frist = Infinity } = {}) {
    -------------------------------------------------------------------------- */
 
 /** Sperre im Konto-Widerrufbuch? true = gesperrt; wirft, wenn nicht prüfbar. */
-const imBuch = (store, accountId) => kontoZugangImBuch(store, accountId);
+const imBuch = (store, accountId) => kontoZugangImBuch(store, accountId, { ohneRaum: true });
 
 /**
  * Eine Rücksetzmail anfordern. Gibt nur Protokolldaten zurück — nie etwas für die Antwort.

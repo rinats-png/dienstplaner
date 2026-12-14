@@ -248,7 +248,7 @@ async function zugangPruefen(store, { email, passwort }) {
   /* BE-1 (kontowiderrufbuch.mjs): Eine Sperre im Konto-Widerrufbuch gilt, auch wenn eine zurückgespielte Ablage das
      Konto „aktiv“ zeigt. Erst nach dem Passwort gefragt (keine Auskunft an Unbekannte). Ist das Buch nicht prüfbar,
      wirft es (fail-closed, der Endpunkt antwortet 503). */
-  if (await kontoZugangImBuch(store, konto.id)) return absage("gesperrt");
+  if (await kontoZugangImBuch(store, konto.id, { ohneRaum: true })) return absage("gesperrt");
   return { ok: true, konto };
 }
 
@@ -709,7 +709,7 @@ export async function sitzungPruefen(store, token, { jetzt = Date.now,
      Prüfwert (mehr) — etwa nach der Normalisierung eines abgelösten Passworts —, gilt keine Sitzung. */
   if (!hatPruefwert(konto)) return schluss("ohne-passwort");
   /* BE-1: Sperre im Konto-Widerrufbuch beendet die Sitzung; nicht prüfbar → wirft (fail-closed, 503). */
-  if (await kontoZugangImBuch(store, konto.id)) return schluss("gesperrt");
+  if (await kontoZugangImBuch(store, konto.id, { ohneRaum: true })) return schluss("gesperrt");
   /* OPT-1-F, Befund 3 (Zusatzprüfung): Hat das Konto einen aktiven zweiten Faktor, gilt keine Sitzung, die ohne ihn
      entstand — auch dann nicht, wenn das Abmelden oder die Epoche nach der Aktivierung scheiterte oder eine Anmeldung
      den Faktorstand vor der Aktivierung las. Ein Lesefehler ist kein Ja: abgewiesen, aber nicht gelöscht. */

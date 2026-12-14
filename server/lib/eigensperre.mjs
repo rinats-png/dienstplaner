@@ -73,7 +73,7 @@ async function codeNutzbar(store, schluessel, k, { raum, bestand, ort, jetzt, ei
   const b = codeBindung(bestand, k);
   if (!b.ok || b.mandantId !== ort.betrieb.id) return false;
   if (!leitetBetrieb(bestand, ort, k.person, k.rolle, jetzt)) return false;
-  try { return !(await istWiderrufen(store, [schluessel])); } catch { return false; }
+  try { return !(await istWiderrufen(store, [schluessel], { raum })); } catch { return false; }
 }
 
 async function kontoNutzbar(store, mitglied, { raum, bestand, ort, jetzt, eigenePerson }) {

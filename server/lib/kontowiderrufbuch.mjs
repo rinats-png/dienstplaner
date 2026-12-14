@@ -148,7 +148,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
-import { widerrufstandTorZu, TOR_GRUND } from "./widerrufstand-tor.mjs";
+import { widerrufstandTorZu, widerrufstandZuFuer, widerrufstandRaeumeZahl, TOR_GRUND } from "./widerrufstand-tor.mjs";
 
 export const KONTOBUCH_DATEI = "konto-widerrufe.json";
 export const KONTOBUCH_ANKER = "kontowiderrufbuch:anker";
@@ -569,6 +569,8 @@ const lage = { unklar: false, nachtrag: false };
 /** Für /gesund (Prüfung „kontowiderrufbuch“). Nur Zustände, keine Kennungen. @returns {{stufe: "ok"|"warnung", text?: string}} */
 export function kontoWiderrufbuchLage() {
   if (widerrufstandTorZu()) return { stufe: "warnung", text: `${TOR_GRUND}: nur der Betreiberzugang gilt, beheben und neu starten (BETRIEBSHANDBUCH.md §5.2a)` };
+  const raeume = widerrufstandRaeumeZahl();
+  if (raeume) return { stufe: "warnung", text: `${TOR_GRUND}: ${raeume} Raum/Räume gesperrt, beheben und neu starten (BETRIEBSHANDBUCH.md §5.2a)` };
   if (lage.unklar) return { stufe: "warnung", text: "Konto-Widerrufbuch nicht prüfbar: kein Konto-Zugang gilt (BEREITSTELLUNG.md §5.4)" };
   if (lage.nachtrag) return { stufe: "warnung", text: "Widerruf wirksam, Konto-Widerrufbuch nicht beschrieben (Nachtrag offen)" };
   if (verwurfImSpeicher.size) return { stufe: "warnung", text: "Verwurf einer Vormerkung nicht im Konto-Widerrufbuch (Nachtrag offen, A1)" };
@@ -687,11 +689,13 @@ export async function kontobuchGeprueft(store) {
 /**
  * Sperrt das Buch diesen Zugang? `null`: nein. Sonst der Grund („konto-widerrufen“, „mitglied-widerrufen“). Mit `raum`
  * zusätzlich die Mitgliedschaft (Generation, die sie trägt). Wirft, wenn das Buch nicht prüfbar ist (fail-closed:
- * der Aufrufer gewährt nichts).
- * @param {any} store @param {string} accountId @param {{raum?: string, generation?: unknown}} [o]
+ * der Aufrufer gewährt nichts) oder der Widerrufstand für `raum` nicht angewandt ist; ohne `raum` wirft es, sobald
+ * irgendein Raum gesperrt ist. `ohneRaum`: nur für Kontowege, die keinen Raum öffnen (Anmeldung, Passwort,
+ * Registrierung).
+ * @param {any} store @param {string} accountId @param {{raum?: string, generation?: unknown, ohneRaum?: boolean}} [o]
  */
-export async function kontoZugangImBuch(store, accountId, { raum, generation } = {}) {
-  const b = await kontobuchLesbar(store);
+export async function kontoZugangImBuch(store, accountId, { raum, generation, ohneRaum = false } = {}) {
+  const b = await kontobuchLesbar(store, Date.now(), ohneRaum ? widerrufstandTorZu() : widerrufstandZuFuer(raum));
   if (Object.hasOwn(b.konten, kontoKennung(accountId))) return "konto-widerrufen";
   if (typeof raum === "string" && raum) {
     const e = b.mitglieder[mitgliedKennung(accountId, raum)];
@@ -948,8 +952,8 @@ async function zustandPruefbar(ms) {
  * Rücksprungprüfung ist Teil dieser Stufe); aus: wie bisher nur das Buch selbst.
  * @param {any} store @param {number} [ms]
  */
-async function kontobuchLesbar(store, ms = Date.now()) {
-  if (widerrufstandTorZu()) throw new KontoWiderrufbuchFehler(`${TOR_GRUND}.`);
+async function kontobuchLesbar(store, ms = Date.now(), zu = widerrufstandTorZu()) {
+  if (zu) throw new KontoWiderrufbuchFehler(`${TOR_GRUND}.`);
   if (abloesebuchAn()) await zustandPruefbar(ms);
   return kontobuchGeprueft(store);
 }

@@ -96,6 +96,7 @@ import { kontoFaktorAktiv, kontoFaktorPruefen, kontoFaktorId } from "./kontofakt
 import { bremse, notbremse, entlasten, notentlasten, protokoll, GRENZEN } from "./schutz.mjs";
 import { mitgliedschaftenDesRaums, mitgliedlaufLesen, generationStimmt, accountSchluessel } from "./accounts.mjs";
 import { kontoZugangImBuch } from "./kontowiderrufbuch.mjs";
+import { widerrufstandZuFuer } from "./widerrufstand-tor.mjs";
 import { kontoZugangPruefen } from "./accountanmeldung.mjs";
 import { mailNormieren, mailBrauchbar } from "./adressen.mjs";
 import { kontofaktorBenachrichtigen } from "./kontofaktor-benachrichtigung.mjs";
@@ -1170,6 +1171,8 @@ export async function einladungEinloesen(store, { einladung, bestandLesen, jetzt
   const e0 = blick.eintrag;
   if (!e0) return nein(410, EINLADUNG_UNGUELTIG, blick.grund || "unbekannt");
   if (e0.art !== ART) return nein(410, EINLADUNG_UNGUELTIG, "andere art");
+  /* Widerrufstand für diesen Raum nicht angewandt: vor dem Verbrauch abbrechen (→ 503), die Einladung gilt weiter. */
+  if (widerrufstandZuFuer(e0.bestand)) throw new Error("Einladung: Widerrufstand nicht angewandt");
   const id = typeof e0.einladungId === "string" && ID_FORM.test(e0.einladungId)
     ? e0.einladungId : `t${h(token).slice(0, 31)}`;          // Einladungen aus der Zeit vor der Liste
 

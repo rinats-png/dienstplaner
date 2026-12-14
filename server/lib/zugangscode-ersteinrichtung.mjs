@@ -185,7 +185,7 @@ export function ersteinrichtungEinloesen(store, schluessel, einrichten, { jetzt 
       || !eintraege.some(([, e]) => ersteinrichtungOffen(e) && fristOffen(e, jetzt)))
       return { ok: false, grund: "verbraucht" };
     /* E-M6: Im Widerrufbuch (außerhalb der Ablage) = verbraucht, auch wenn eine zurückgespielte Ablage ihn offen zeigt. */
-    try { if (await istWiderrufen(store, eintraege.map(([s]) => s))) return { ok: false, grund: "verbraucht" }; }
+    try { if (await istWiderrufen(store, eintraege.map(([s]) => s), { raum: eintraege[0][1].bestand })) return { ok: false, grund: "verbraucht" }; }
     catch { return { ok: false, grund: "lesen" }; }
     /* Der Stand vor dem Verbrauch, für ein Zurücknehmen (Blocker 4). */
     const vorher = eintraege.map(([s, e]) => [s, structuredClone(e)]);
@@ -244,7 +244,7 @@ export async function ersteinrichtungFuerKonto(store, { code, accountId, jetzt =
   try { eintrag = await kontoLesenStreng(store, schluessel); } catch { return { ok: false, grund: "lesen" }; }
   if (!eintrag || eintrag.gesperrt || !ersteinrichtungGueltig(eintrag, c, jetzt)) return { ok: false, grund: "ungueltig" };
   /* E-M6: Steht er im Widerrufbuch, gilt er nie wieder; ist das Buch nicht prüfbar, gilt er auch nicht. */
-  try { if (await istWiderrufen(store, [schluessel])) return { ok: false, grund: "ungueltig" }; }
+  try { if (await istWiderrufen(store, [schluessel], { raum: eintrag.bestand })) return { ok: false, grund: "ungueltig" }; }
   catch { return { ok: false, grund: "lesen" }; }
   if (typeof eintrag.accountId !== "string" || eintrag.accountId !== accountId) return { ok: false, grund: "ungueltig" };
   let m;
