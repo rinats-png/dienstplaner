@@ -18,6 +18,7 @@
        [--wellen 2]  (Welle 1 „start“, Welle 2 „ende“)  [--schalter CENTRIC_…,…]  [--gc]  [--nebenher N]
        [--doppelt]           jeder Stempel zweimal zugleich mit derselben Kennung
        [--korrektur]         offene Korrekturrevision für den Vormonat
+       [--korrektur-monat M] mit --korrektur: offen ist M (JJJJ-MM; „heute“: der Monat der Stempel selbst) statt des Vormonats
        [--langsam N]         N Abrufe der Leitung, deren Antwort nie gelesen wird (vor der Welle geöffnet)
        [--kollege]           danach liest eine andere Person des Raums (Status in `kollege`)
        [--flut N [--vorlauf ms]]  ein Konto hält während der Wellen N Stempelanfragen zugleich offen (Welle nach 1500 ms)
@@ -59,12 +60,14 @@ const { getStore } = await imp("server/lib/ablage.mjs");
 const monatPlus = (mon, n) => { const [j, m] = mon.split("-").map(Number); const z = j * 12 + (m - 1) + n;
   return `${Math.floor(z / 12)}-${String((z % 12) + 1).padStart(2, "0")}`; };
 const raum = "mess-server";
+const korrekturMonat = wert("--korrektur-monat", monatPlus(LAUFEND, -1)).replace("heute",
+  new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(new Date()).slice(0, 7));
 let ort, tokens, bestandMB, kernKB;
 {
   const b = personenAngleichen(bestandErzeugen(N, monateBis(monatPlus(LAUFEND, 2), M)));
   const m = b.mandanten[0];
   for (const d of m.dienstarten) { d.mindest = { mo_do: 0, fr: 0, sa: 0, so: 0 }; d.mindestQual = {}; }
-  if (hat("--korrektur")) m.monatsabschluss = { [monatPlus(LAUFEND, -1)]: { korrektur: { offen: true, anlass: "fehler", grund: "Lastprüfung mit offener Korrektur" } } };
+  if (hat("--korrektur")) m.monatsabschluss = { [korrekturMonat]: { korrektur: { offen: true, anlass: "fehler", grund: "Lastprüfung mit offener Korrektur" } } };
   ort = m.standorte[0];
   bestandMB = Math.round(Buffer.byteLength(JSON.stringify(b)) / 1048576 * 100) / 100;
   await bestandSchreiben(getStore({ name: "centric", consistency: "strong" }), raum, b, { durch: "Mess" });

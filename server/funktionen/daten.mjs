@@ -146,7 +146,7 @@ import { KRANK_SCHRITTE, krankSchrittErlaubt, krankmeldungMelden, krankmeldungSc
 import { selbstauskunftStellen, selbstauskunftEntscheiden, zweiterAbschnittNachzuholen } from "../lib/selbstauskunft.mjs";
 import { schreibKontext } from "../lib/schreibkontext.mjs";
 import { abschlussSperre, abschlussWiderspruch, abschliessenSchritte, wiederoeffnen, lohnexportBestaetigen, lohnexportFreigeben, korrekturBeginnen, korrekturFreigeben, korrekturVerwerfen, abgewiesenVermerken, letzteWiederoeffnung,
-  monatAbgeschlossen, MONAT_ABGESCHLOSSEN, korrekturOffen, hatOffeneKorrektur, hatLaufendeKorrektur, laufendeKorrekturMonate,
+  monatAbgeschlossen, MONAT_ABGESCHLOSSEN, korrekturOffen, hatOffeneKorrektur, hatLaufendeKorrektur, laufendeKorrekturMonate, korrekturMitwirkendeEintragen,
   LOHNEXPORT_AN, LOHNEXPORT_AKTIONEN, LOHNEXPORT_NICHT_FREIGEGEBEN, KLAERUNG_AKTIONEN, klaerung, SELBSTKLAERUNG_HINWEIS } from "../lib/monatsabschluss.mjs";
 import { regelHinweise, uhrDauerAbweichend, spurGrund, spurHinweise, pauseZuLang } from "../lib/zeitregeln.mjs";
 import { schreibwegPruefen, zeitmodellFelder, beginnModellZwei } from "../lib/zeitmodell.mjs";
@@ -279,19 +279,27 @@ const NOCHMAL = Symbol("stempel-nochmal");
 /* Gemeinsamer Lauf: Dieser Stempel darf nur allein geschrieben werden. */
 const NUR_ALLEIN = Symbol("stempel-nur-allein");
 /* Laufende Korrekturrevision: Der Schreibweg trägt je Person ein, wer den korrigierten Monat verändert hat (bestand.mjs,
-   Mitwirkende) — gebündelt stünde dort nur, wer den Lauf führt. Gebündelt wird darum nur, was diesen Monat nicht
-   berühren kann: neue Stempel- und Zeiteinträge in Monaten NACH jeder laufenden Korrektur (dort trägt auch der einzelne
-   Schreibvorgang niemanden ein). Alles andere — Einträge im Korrekturmonat oder davor, Vermerke am Abschluss — geht
-   seinen eigenen Weg. */
-function nurNachKorrektur(m, eintraege) {
+   Mitwirkende) — gebündelt stünde dort nur, wer den Lauf führt, und er liest dafür den ganzen Bestand ein zweites Mal.
+   Wo es ohne Rechnung feststeht, trägt der Stempelweg selbst je Stempel ein; nur dann wird auch gebündelt:
+   - Monate NACH jeder laufenden Korrektur berühren sie nicht: niemand wird eingetragen.
+   - Der späteste Korrekturmonat selbst: Stempel und Zeiten gehören unverändert in seine Prüfsumme (istDesMonats), jede
+     Änderung daran ändert also den Fingerabdruck — die Person wirkt mit. Frühere Korrekturmonate bleiben unberührt.
+   Alles andere — ein Monat davor (dort entscheidet der Fingerabdruck), Vermerke am Abschluss — geht seinen eigenen Weg
+   und wird dort gerechnet. Ergebnis: die Monate, an denen dieser Stempel mitwirkt; null = steht nicht fest. */
+function mitwirkungImLauf(m, eintraege) {
   const monate = laufendeKorrekturMonate(m);
-  if (!monate.length) return true;
-  if (!eintraege) return false;
+  if (!monate.length) return [];
+  if (!eintraege) return null;
   const bis = monate.sort()[monate.length - 1];
-  return Object.values(eintraege).every((tafel) => Object.keys(tafel).every((k) => {
-    const monat = String(k).split("|")[1]?.slice(0, 7) || "";
-    return /^\d{4}-\d{2}$/.test(monat) && monat > bis;
-  }));
+  let wirkt = false;
+  for (const [feld, tafel] of Object.entries(eintraege)) {
+    for (const [k, neu] of Object.entries(tafel)) {
+      const monat = String(k).split("|")[1]?.slice(0, 7) || "";
+      if (!/^\d{4}-\d{2}$/.test(monat) || monat < bis) return null;
+      if (monat === bis && !isDeepStrictEqual(m[feld]?.[k], neu)) wirkt = true;
+    }
+  }
+  return wirkt ? [bis] : [];
 }
 
 /* Wem gehört eine Offline-Warteschlange (WP-07)? Raum, Betrieb und Person
@@ -4130,6 +4138,13 @@ async function behandeln(req, context, ctx) {
           return NOCHMAL;
       };
 
+      /* Voller Schreibweg eines Stempels. `eingetragen`: Jede mitwirkende Person steht schon drin (mitwirkungImLauf) — dann
+         ohne Schreibkontext, damit bestandSchreiben weder rechnet noch die schreibende Person zusätzlich einträgt. */
+      const stempelBestandSchreiben = (neuerBestand, o, eingetragen) => {
+        const schreiben = () => bestandSchreiben(store, s.bestand, neuerBestand, o);
+        return eingetragen && neuerBestand.mandanten.some(hatLaufendeKorrektur) ? schreibKontext.exit(schreiben) : schreiben();
+      };
+
       /* Der eigene Weg: lesen, stempeln, schreiben — unter der Raumsperre, mit Wiederholungen. */
       const einzeln = async () => {
         await lesenAnmelden(ctx, req, store, s, true);
@@ -4163,8 +4178,12 @@ async function behandeln(req, context, ctx) {
               segWeg = false; rueckfall = true;
               return { ok: false, grund: "rueckfall" };
             }
-            return bestandSchreiben(store, s.bestand, { ...bestand, mandanten: bestand.mandanten.map((x) => (x === m ? mNeu : x)) },
-              { erwarteterStand: mit.stand, durch: s.name || "Stempeluhr" });
+            /* Steht ohne Rechnung fest, wer mitwirkt, wird hier eingetragen; bestandSchreiben läse dafür den ganzen Bestand ein
+               zweites Mal. */
+            const mitwirkt = mitwirkungImLauf(m, eintraege);
+            const mEnd = mitwirkt?.length ? korrekturMitwirkendeEintragen(mNeu, s.person ?? null, mitwirkt) : mNeu;
+            return stempelBestandSchreiben({ ...bestand, mandanten: bestand.mandanten.map((x) => (x === m ? mEnd : x)) },
+              { erwarteterStand: mit.stand, durch: s.name || "Stempeluhr" }, !!mitwirkt);
           };
 
           const r = await stempelEinmal(mit, schreiben, versuch);
@@ -4178,8 +4197,8 @@ async function behandeln(req, context, ctx) {
 
       /* Gleichzeitige Stempel (lib/stempel-buendel.mjs): ein Lesen und ein Schreiben für alle, die am Tor warten. Jeder
          Stempel läuft durch dieselbe Prüfung wie allein; gespeichert ist erst, wenn der gemeinsame Schreibvorgang
-         gelungen ist. Bei Konflikt oder Zweifel: jeder für sich; bei laufender Korrekturrevision jeder, dessen Stempel den
-         korrigierten Monat berühren könnte (nurNachKorrektur). */
+         gelungen ist. Bei Konflikt oder Zweifel: jeder für sich; bei laufender Korrekturrevision jeder, bei dem ohne Rechnung
+         nicht feststeht, ob er mitwirkt (mitwirkungImLauf). */
       const gemeinsam = async (auftraege) => {
         const jeder = () => auftraege.map(() => EINZELN);
         let schreibt = false;
@@ -4198,9 +4217,14 @@ async function behandeln(req, context, ctx) {
           /* Stempel- und Zeittafel wachsen mit der Historie (Hunderttausende Einträge): je Lauf einmal kopiert, nicht je
              Stempel — sonst hielt die Speicherbereinigung den Server sekundenlang an. */
           const eigene = new WeakSet();
+          /* Wer den gerade gerechneten Stempel ausgelöst hat (Mitwirkende einer Korrektur). */
+          let person_ = null;
           const vormerken = async (m, mBasis, eintraege) => {
-            if (!nurNachKorrektur(m, eintraege)) throw NUR_ALLEIN;
-            const mNeu = eintraege ? mitStempelEintraegen(mBasis, eintraege, eigene) : mBasis;
+            /* Vor dem Ergänzen verglichen: eigene Tafeln werden an Ort und Stelle fortgeschrieben. */
+            const mitwirkt = mitwirkungImLauf(m, eintraege);
+            if (!mitwirkt) throw NUR_ALLEIN;
+            let mNeu = eintraege ? mitStempelEintraegen(mBasis, eintraege, eigene) : mBasis;
+            if (mitwirkt.length) mNeu = korrekturMitwirkendeEintragen(mNeu, person_, mitwirkt);
             gemerkt.durch = wer_;
             gemerkt.bestand = { ...gemerkt.bestand, mandanten: gemerkt.bestand.mandanten.map((x) => (x === m ? mNeu : x)) };
             return erg;
@@ -4213,6 +4237,7 @@ async function behandeln(req, context, ctx) {
             /* Je Stempel wird gerechnet; dazwischen kommen andere Anfragen dran. */
             await new Promise((weiterRechnen) => setImmediate(weiterRechnen));
             wer_ = auftrag.durch;
+            person_ = auftrag.person;
             const zeilenVorher = zeilen.length;
             try { ergebnisse.push({ wert: await auftrag.lauf(gemerkt, vormerken, spur) }); }
             catch (e) {
@@ -4230,8 +4255,7 @@ async function behandeln(req, context, ctx) {
             if (teile) geschrieben = await teileSchreiben(store, s.bestand, teile,
               { erwarteterStand: mit.stand, erwarteteEpoche: teilSt.epoche, durch: gemerkt.durch });
           } else {
-            geschrieben = await bestandSchreiben(store, s.bestand, gemerkt.bestand,
-              { erwarteterStand: mit.stand, durch: gemerkt.durch });
+            geschrieben = await stempelBestandSchreiben(gemerkt.bestand, { erwarteterStand: mit.stand, durch: gemerkt.durch }, true);
           }
           if (!geschrieben || !geschrieben.ok) return jeder();
           erg.stand = geschrieben.stand;
@@ -4253,7 +4277,7 @@ async function behandeln(req, context, ctx) {
       if (ctx.lesen) { ctx.lesen.frei(); ctx.lesen = null; }
       kernGelesen = undefined;
       const ergebnis = await stempelBuendeln(JSON.stringify([s.bestand, s.mandantId ?? s.betrieb ?? null, segMonate]),
-        { durch: s.name || "Stempeluhr", kennung: !!stEreignis.id,
+        { durch: s.name || "Stempeluhr", person: s.person ?? null, kennung: !!stEreignis.id,
           lauf: (mit, schreiben, spur) => stempelEinmal(mit, schreiben, 0, spur) }, { einzeln, gemeinsam });
       if (ergebnis instanceof Response) return ergebnis;
 

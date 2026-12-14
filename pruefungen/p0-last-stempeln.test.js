@@ -33,6 +33,12 @@ vi.mock("../server/lib/antwortpuffer.mjs", async (original) => {
   const echt = await original();
   return { ...echt, jsonGepuffert: (...a) => { gebaut.n += 1; return echt.jsonGepuffert(...a); } };
 });
+/* Rechnet der Schreibweg für die Mitwirkenden (dafür liest er den ganzen Bestand ein zweites Mal)? */
+const abdruecke = vi.hoisted(() => ({ n: 0 }));
+vi.mock("../server/lib/monatsabschluss.mjs", async (original) => {
+  const echt = await original();
+  return { ...echt, korrekturFingerabdruck: (...a) => { abdruecke.n += 1; return echt.korrekturFingerabdruck(...a); } };
+});
 /* Welche Stempeltafeln entstehen beim Ergänzen (eine je Lauf, nicht eine je Stempel)? */
 const tafeln = vi.hoisted(() => new Set());
 vi.mock("../server/lib/stempel-buendel.mjs", async (original) => {
@@ -50,6 +56,12 @@ const GROSS = "p0-last-gross";
 const GROSS2 = "p0-last-gross-2";
 const KORREKTUR = "p0-last-korrektur";
 const FLUT = "p0-last-flut";
+/* Offen ist der Monat der Stempel selbst: gebündelt, nacheinander und mit einem zweiten, früheren Korrekturmonat. */
+const IM_LAUF = "p0-last-im-korrekturmonat";
+const IM_EINZELN = "p0-last-im-korrekturmonat-einzeln";
+const DAVOR = "p0-last-vor-korrekturmonat";
+const P = 12;
+const tokensIm = [], tokensImE = [], tokensD = [];
 const tokensF = [];
 const TAG = "2026-11-10";
 const N = 30;
@@ -126,6 +138,16 @@ beforeAll(async () => {
   await B.bestandSchreiben(laden(), KORREKTUR, k, { durch: "Pruefung" });
   for (let i = 0; i < N; i++)
     tokensK.push(await anmelden(`KORR-${String(i).padStart(4, "0")}-0001`, { bestand: KORREKTUR, rolle: "mitarbeiter", person: `p${i}` }));
+  const offen = () => ({ korrektur: { offen: true, anlass: "fehler", grund: "Prüfung der Bündelung" } });
+  for (const [raum, liste, vorsilbe, monate] of [[IM_LAUF, tokensIm, "KIMG", ["2026-11"]],
+    [IM_EINZELN, tokensImE, "KIME", ["2026-11"]], [DAVOR, tokensD, "KDAV", ["2026-10", "2026-11"]]]) {
+    const b = bestand(Array.from({ length: P }, (_, i) => person(i)));
+    b.mandanten[0].monatsabschluss = Object.fromEntries(monate.map((mon) => [mon, offen()]));
+    if (raum === DAVOR) b.mandanten[0].einstempeln["p5|2026-10-31"] = { start: "22:00", startAm: "2026-10-31T21:00:00.000Z" };
+    await B.bestandSchreiben(laden(), raum, b, { durch: "Pruefung" });
+    for (let i = 0; i < P; i++)
+      liste.push(await anmelden(`${vorsilbe}-${String(i).padStart(4, "0")}-0001`, { bestand: raum, rolle: "mitarbeiter", person: `p${i}` }));
+  }
 }, 60000);
 afterAll(async () => {
   vi.useRealTimers();
@@ -416,7 +438,7 @@ describe("Sendefrist", () => {
 });
 
 describe("offene Korrekturrevision", () => {
-  it("wird gebündelt; nur der Stempel in den korrigierten Monat geht allein und steht mit seiner Person als mitwirkend", async () => {
+  it("wird gebündelt; wer in den korrigierten Monat stempelt, steht als mitwirkend — nicht wer den Lauf führt", async () => {
     vi.setSystemTime(new Date("2026-11-01T05:00:00Z"));
     const lesen = async () => B.bestandLesen(laden(), KORREKTUR);
     const vorher = Number((await lesen()).stand);
@@ -428,10 +450,65 @@ describe("offene Korrekturrevision", () => {
     expect(antworten[5].datum).toBe("2026-10-31");
     expect(m.einstempeln["p5|2026-10-31"].ende).toBe(antworten[5].zeit);
     expect(Object.keys(m.einstempeln)).toHaveLength(N);
-    /* Nicht ein Schreibvorgang je Stempel: der erste, der gemeinsame Lauf, der einzelne. */
+    /* Nicht ein Schreibvorgang je Stempel: der erste und der gemeinsame Lauf. */
     expect(Number(g.stand) - vorher).toBeLessThanOrEqual(4);
     /* p5 steht dort, nicht wer den gemeinsamen Lauf geführt hat. */
     expect(m.monatsabschluss["2026-10"].korrektur.autoren).toEqual(["p5"]);
+  });
+
+  const alle = Array.from({ length: P }, (_, i) => `p${i}`).sort();
+  const gelesen = async (raum) => B.bestandLesen(laden(), raum);
+  const mitwirkende = (g, mon) => [...(g.bestand.mandanten[0].monatsabschluss[mon].korrektur.autoren || [])].sort();
+
+  it("Stempel in den Korrekturmonat selbst, nacheinander: jeder ändert den Fingerabdruck, gerechnet wird dafür nichts", async () => {
+    const { korrekturFingerabdruck } = await vi.importActual("../server/lib/monatsabschluss.mjs");
+    for (const [art, zeit] of [["start", "05:20"], ["ende", "05:28"]]) {
+      vi.setSystemTime(new Date(`${TAG}T${zeit}:00Z`));
+      for (const [i, token] of tokensImE.entries()) {
+        const davor = (await gelesen(IM_EINZELN)).bestand.mandanten[0];
+        abdruecke.n = 0;
+        expect((await anfrage("/api/stempeln", { token, rumpf: { art } })).status).toBe(200);
+        expect(abdruecke.n).toBe(0);
+        const g = await gelesen(IM_EINZELN);
+        /* Die Regel, nach der ohne Rechnung eingetragen wird — hier an der Rechnung selbst geprüft. */
+        expect(korrekturFingerabdruck(g.bestand.mandanten[0], "2026-11")).not.toBe(korrekturFingerabdruck(davor, "2026-11"));
+        expect(mitwirkende(g, "2026-11")).toContain(`p${i}`);
+      }
+      expect(mitwirkende(await gelesen(IM_EINZELN), "2026-11")).toEqual(alle);
+    }
+  });
+
+  it("Stempel in den Korrekturmonat selbst, gleichzeitig: keiner wird abgewiesen, jede Person steht als mitwirkend", async () => {
+    const vorher = { heap: LG.LESEGRENZE.heap, jeBetrieb: LG.LESEGRENZE.jeBetrieb };
+    for (const [art, zeit] of [["start", "05:30"], ["ende", "05:38"]]) {
+      vi.setSystemTime(new Date(`${TAG}T${zeit}:00Z`));
+      const standVorher = Number((await gelesen(IM_LAUF)).stand);
+      LG.LESEGRENZE.heap = () => ({ heap_size_limit: 1, used_heap_size: 1 });
+      LG.LESEGRENZE.jeBetrieb = 4;
+      LG.lesegrenzeZuruecksetzen();
+      abdruecke.n = 0;
+      let antworten;
+      try { antworten = await Promise.all(tokensIm.map((token) => anfrage("/api/stempeln", { token, rumpf: { art } }))); }
+      finally { LG.LESEGRENZE.heap = vorher.heap; LG.LESEGRENZE.jeBetrieb = vorher.jeBetrieb; }
+      expect(antworten.map((a) => a.status)).toEqual(Array(P).fill(200));
+      expect(abdruecke.n).toBe(0);
+      const g = await gelesen(IM_LAUF);
+      expect(Number(g.stand) - standVorher).toBeLessThanOrEqual(2);
+      antworten.forEach((a, i) => expect(g.bestand.mandanten[0].einstempeln[`p${i}|${TAG}`]).toEqual(a.eintrag));
+      expect(mitwirkende(g, "2026-11")).toEqual(alle);
+    }
+  });
+
+  it("in einen Monat VOR einem offenen Korrekturmonat: geht allein, mitwirkend nach dem Fingerabdruck beider Monate", async () => {
+    vi.setSystemTime(new Date("2026-11-01T05:00:00Z"));
+    const antworten = await Promise.all(tokensD.map((token, i) =>
+      anfrage("/api/stempeln", { token, rumpf: { art: i === 5 ? "ende" : "start" } })));
+    expect(antworten.map((a) => a.status)).toEqual(Array(P).fill(200));
+    expect(antworten[5].datum).toBe("2026-10-31");
+    const g = await gelesen(DAVOR);
+    /* In den Oktober schrieb nur p5; in den November alle anderen (p5 über das Konto, wie beim eigenen Weg). */
+    expect(mitwirkende(g, "2026-10")).toEqual(["p5"]);
+    expect(mitwirkende(g, "2026-11").filter((x) => x !== "p5")).toEqual(alle.filter((x) => x !== "p5"));
   });
 });
 
