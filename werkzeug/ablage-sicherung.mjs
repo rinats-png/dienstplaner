@@ -873,12 +873,12 @@ const raeumeIn = async (store) => {
 export async function austritteAbgleichen({ ziel, stufe, zustandsVerz, jetzt, meldung, ungeprueftErlaubt = false }) {
   /* Erst hier geladen: Die übrigen Befehle des Werkzeugs brauchen nichts davon. */
   const [{ bestandKernLesenStreng, betriebsfolgeNachtragen }, { rueckkehrer }, { betriebstag }, { frueherVerwendet },
-    { zugaengeDerPersonenZurueckziehen }, { betriebsfolgeNachRuecksprung }] = await Promise.all([import("../server/lib/bestand.mjs"),
+    { zugaengeDerPersonenZurueckziehen, BETRIEB_ENTFERNT }, { betriebsfolgeNachRuecksprung }] = await Promise.all([import("../server/lib/bestand.mjs"),
     import("../server/lib/rueckkehr.mjs"), import("../server/lib/betriebszeit.mjs"),
     import("../server/lib/fruehere-kennungen.mjs"), import("../server/lib/wiedereintritt-zugaenge.mjs"),
     import("../server/lib/betriebsfolge.mjs")]);
   const heute = betriebstag(jetzt);
-  /** @type {Map<string, {mandantId: string, personId: string}[]>} */ const jeRaum = new Map();
+  /** @type {Map<string, {mandantId: string, personId: string, betriebEntfernt?: boolean}[]>} */ const jeRaum = new Map();
   /** @type {string[]} */ const unklar = [];
   /** @type {Map<string, any>} Raum → Verlauf der Betriebsliste */ const folgen = new Map();
   /** @type {string[]} */ const ohneVermerk = [];
@@ -926,7 +926,7 @@ export async function austritteAbgleichen({ ziel, stufe, zustandsVerz, jetzt, me
         for (const p of Array.isArray(m.personen) ? m.personen : [])
           if (p && p.id !== undefined && p.id !== null && p.id !== ""
             && !zurueck.some((x) => x.mandantId === m.id && x.personId === String(p.id)))
-            zurueck.push({ mandantId: m.id, personId: String(p.id), unbekannt: false });
+            zurueck.push({ mandantId: m.id, personId: String(p.id), unbekannt: false, betriebEntfernt: true });
       }
       if (zurueck.length) jeRaum.set(raum, zurueck);
     } catch { unklar.push(raum); }
@@ -953,8 +953,14 @@ export async function austritteAbgleichen({ ziel, stufe, zustandsVerz, jetzt, me
   let personen = 0, codes = 0, konten = 0;
   await aufOrdnern(stufe, zustandsVerz, async (st) => {
     for (const [raum, liste] of jeRaum) {
-      const r = await zugaengeDerPersonenZurueckziehen(st, { raum, personen: liste, durch: "Rückkehr der Person" });
-      personen += liste.length; codes += r.codes; konten += r.konten;
+      /* Entfernte Betriebe zuerst und mit eigenem Grund: Ein Code ohne Betrieb, der zu beidem passt, bleibt gesperrt. */
+      for (const [durch, gruppe] of [[BETRIEB_ENTFERNT, liste.filter((x) => x.betriebEntfernt)],
+        ["Rückkehr der Person", liste.filter((x) => !x.betriebEntfernt)]]) {
+        if (!gruppe.length) continue;
+        const r = await zugaengeDerPersonenZurueckziehen(st, { raum, personen: gruppe, durch });
+        codes += r.codes; konten += r.konten;
+      }
+      personen += liste.length;
     }
     for (const [raum, folge] of folgen) await betriebsfolgeNachtragen(st, raum, folge);
   });

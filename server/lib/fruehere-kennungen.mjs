@@ -58,22 +58,21 @@ const vorbehaltAendern = (store, aendern) => unterRaumsperre("@zugang-vorbehalt"
  * Vormerken, für wen diese unlesbaren Einträge enden müssen, falls sie zu ihm gehören.
  * @param {any} store @param {string} raum @param {Iterable<string>} schluessel
  * @param {{mandantId?: string, personId: string}[]} personen
+ * @param {string} [durch] abweichender Beendigungsgrund (wiedereintritt-zugaenge.mjs, BETRIEB_ENTFERNT)
  */
-export async function vorbehaltMerken(store, raum, schluessel, personen) {
+export async function vorbehaltMerken(store, raum, schluessel, personen, durch) {
   const liste = [...schluessel];
   if (!liste.length || !personen.length) return;
-  const neu = personen.map((x) => JSON.stringify([raum, x.mandantId || "", String(x.personId)]));
+  const neu = personen.map((x) => JSON.stringify([raum, x.mandantId || "", String(x.personId), ...(durch ? [durch] : [])]));
   await vorbehaltAendern(store, (v) => { for (const k of liste) v[k] = [...new Set([...(v[k] || []), ...neu])]; });
 }
 
-/** Gehört der wieder lesbare Eintrag zu einer vorgemerkten Person? Einträge ohne Betrieb gelten für jeden. */
+/** Die Vormerkungen, zu denen der wieder lesbare Eintrag gehört. Einträge ohne Betrieb gelten für jeden. */
 function vorgemerkt(key, x, liste) {
-  if (!x || x.rolle === "betreiber" || x.person === null || x.person === undefined) return false;
+  if (!x || x.rolle === "betreiber" || x.person === null || x.person === undefined) return [];
   const raum = key.startsWith("konto:") ? x.bestand : x.raum;
-  return liste.some((t) => {
-    const [r, m, p] = JSON.parse(t);
-    return r === raum && p === String(x.person) && (!x.mandantId || !m || m === x.mandantId);
-  });
+  return liste.map((t) => JSON.parse(t)).filter(([r, m, p]) =>
+    r === raum && p === String(x.person) && (!x.mandantId || !m || m === x.mandantId));
 }
 
 /**
@@ -87,9 +86,11 @@ export async function vorbehaltAnwenden(store) {
     try {
       const x = await store.get(key, { type: "json" });
       if (!x) { offen += 1; continue; }
-      if (vorgemerkt(key, x, liste)) {
+      const treffer = vorgemerkt(key, x, liste);
+      if (treffer.length) {
         const { vorbehaltenenZugangBeenden } = await import("./wiedereintritt-zugaenge.mjs");
-        await vorbehaltenenZugangBeenden(store, key, x);
+        /* Ein abweichender Grund (entfernter Betrieb) geht vor. */
+        await vorbehaltenenZugangBeenden(store, key, x, treffer.map((t) => t[3]).find(Boolean));
         beendet += 1;
       }
       await vorbehaltAendern(store, (v) => { delete v[key]; });

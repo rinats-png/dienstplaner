@@ -220,14 +220,20 @@ export async function raumLoeschen(store, sitzungen, raum, opt = undefined) {
         Mitgliedschaften und exakt auf diesen Raum filtern. Exakt heißt Zeichen
         für Zeichen: „t-Kunde" ist nicht „t-kunde", und kein anderer Raum darf
         durch eine lockere Suche mitgehen. */
+  /* Vor dem Löschen ins Konto-Widerrufbuch (kontowiderrufbuch.mjs): Die Konten bestehen weiter, und eine ältere Sicherung brächte
+     Raum und Mitgliedschaften sonst wirksam zurück. Ohne Vermerk wird nichts davon gelöscht — der Kern bleibt, der
+     nächste Lauf holt beides nach. */
   try {
     const { blobs } = await store.list({ prefix: "mitglied:" });
-    for (const b of blobs) {
-      const teile = b.key.split(":");
-      if (teile.length === 3 && teile[2] === raum) await weg(b.key);
+    const eigene = blobs.map((b) => b.key.split(":")).filter((t) => t.length === 3 && t[2] === raum);
+    if (eigene.length) {
+      const { raumMitgliedschaftenVermerken } = await import("./kontowiderrufbuch.mjs");
+      const vermerk = await raumMitgliedschaftenVermerken(store, raum, eigene.map((t) => t[1]));
+      if (!vermerk.geschrieben) throw new Error("Konto-Widerrufbuch nicht beschrieben — Mitgliedschaften nicht gelöscht");
+      for (const t of eigene) await weg(t.join(":"));
     }
+    await praefixWeg(`raummitglied:${raum}:`);
   } catch (e) { fehler.push({ schluessel: `mitglied:*:${raum}`, grund: grundVon(e) }); }
-  await praefixWeg(`raummitglied:${raum}:`);
 
   /* 2c. Die Push-Anmeldungen des Raums. Sie hängen heute an Raum und Person
         (push:<raum>:<personId>, zustellung.mjs) und blieben bisher liegen: Ein
