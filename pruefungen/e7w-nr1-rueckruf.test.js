@@ -10,6 +10,11 @@
      Keine Selbstfreigabe, kein zweiter Betreiberzugang.
    - Ohne Nachweis und Gegenzeichnung bleibt es gesperrt; ohne wirksames Ablösebuch (Z10) ebenfalls.
    Jeder Test baut seinen eigenen Raum; die Uhr läuft nur vorwärts (vi.setSystemTime). Keine Geheimnisse, kein Netz.
+
+   scrypt rechnet hier mit kleinsten Kennwerten: Jeder Fall richtet mehrere Zugänge mit Wiederherstellungscodes ein (30 bis
+   60 Ableitungen zu rund 32 MB), die Dauer hing damit an der Rechnerlast. Geprüft wird der Ablauf, nicht die Ableitung;
+   deren Kennwerte prüfen passwoerter.test.js und konto-wiederherstellung-kern.test.js. Ebenso entfällt hier das fsync
+   (150 bis 420 je Fall, Dauer hängt an der Plattenlast): geschrieben und gelesen wird wie sonst, nur ohne Warten auf die Platte.
    ========================================================================== */
 
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
@@ -18,6 +23,19 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
 import { abloesebuchWirksam } from "./hilfen/abloesebuch-wirksam.mjs";
+
+/* Dieselbe Funktion wie im Betrieb (gleiche Eingabe, gleicher Wert), nur ohne die absichtlich teuren Kennwerte. */
+vi.mock("node:crypto", async (original) => {
+  const o = /** @type {any} */ (await original());
+  const scrypt = (wert, salz, laenge, kennwerte, fertig) => o.scrypt(wert, salz, laenge, { ...kennwerte, N: 2, r: 1, p: 1 }, fertig);
+  return { ...o, default: { ...o, scrypt }, scrypt };
+});
+
+vi.mock("node:fs/promises", async (original) => {
+  const o = /** @type {any} */ (await original());
+  const open = async (...a) => Object.assign(await o.open(...a), { sync: async () => {} });
+  return { ...o, default: { ...o, open }, open };
+});
 
 const WIRT = "127.0.0.1:3000";
 const T0 = Date.UTC(2026, 10, 10, 9, 0, 15);

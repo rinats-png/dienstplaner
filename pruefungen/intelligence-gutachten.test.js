@@ -8,16 +8,29 @@
    G3  Nur Zählwerte und Tage: kein Name, keine Kennung, keine Abwesenheit, keine Begründung; nichts wird geschrieben.
    G4  Mandantentrennung, strenger Rumpf, kein Modell, kein Netz.
    G5  F13: Sätze nur aus Zählwerten des Berichts.
+
+   Die Warteschlange des Planers gehört dem Prozess: Aufträge früherer Prüfungen rechnen unter Last noch und belegen die
+   Plätze (je Person 2, je Betrieb 3); dann fehlt die Zahl zu Recht. Wer die Zahl prüft, beginnt darum mit leerer
+   Warteschlange und wartet auf das Ende des eigenen Auftrags; die fehlende Zahl wird mit belegten Plätzen geprüft.
    ========================================================================== */
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach, beforeEach } from "vitest";
 import { mkdtemp, rm, readFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { GUTACHTEN_HINWEIS, GUTACHTEN_TAGE_MAX, gutachtenText, verbesserungText } from "../server/lib/intelligence/funktionen/gutachten.mjs";
 import { PLANERTEXT_AN, vorschlagText } from "../server/lib/planer-erklaerung.mjs";
 import { PlanGutachten, GutachtenText, gutachtenHolen, verbesserungHolen, GUTACHTEN_UI } from "../src/ansichten/intelligence/Gutachten.jsx";
+
+/* Hülle um den ECHTEN Pool: Ist `faden.datei` beim Anlegen gesetzt, rechnet dort ein Testfaden. */
+const faden = vi.hoisted(() => ({ datei: null }));
+vi.mock("../server/lib/planer-rechenpool.mjs", async (original) => {
+  const o = /** @type {any} */ (await original());
+  return { ...o, rechenpoolErzeugen: (e) => o.rechenpoolErzeugen({ ...e, ...(faden.datei ? { workerDatei: faden.datei } : {}) }) };
+});
+const BELEGT = pathToFileURL(path.resolve("pruefungen/hilfen/planer-faden-belegt.mjs"));
 
 vi.setConfig({ testTimeout: 30000 });
 const WIRT = "127.0.0.1:3000";
@@ -26,7 +39,7 @@ const KI_AN = { betrieb: { an: true, am: AM }, funktionen: { F18: { an: true, am
 const TAG = "2099-03-04";
 const VORTAG = "2099-03-03";
 const YM = { ym: "2099-03" };
-let wurzel, laden, daten, modul, an = true, kontoSchreiben, ablageSchluessel, B, schutz, grenze;
+let wurzel, laden, daten, modul, an = true, kontoSchreiben, ablageSchluessel, B, schutz, grenze, auftraege;
 let nr = 0;
 const T = {};
 
@@ -43,6 +56,14 @@ const anfrage = async (handler, pfad, { methode = "POST", rumpf, token, herkunft
   return { ...d, http: a.status, text };
 };
 const gutachten = (token, rumpf = YM, extra) => anfrage((r) => modul.gutachtenBehandeln(r, an), "/api/gutachten", { token, rumpf, ...extra });
+const auftragStand = async (id, token) => {
+  const a = await anfrage(daten, `/api/planer-auftrag/${id}`, { methode: "GET", token });
+  return { status: a.http, daten: a };
+};
+/* Die Zahlen auf dem Weg der Oberfläche; gewartet wird auf das Ende des Auftrags selbst, nicht auf eine Zahl von Abfragen. */
+const auftragZahlen = (id, token) => verbesserungHolen(id, { abfragen: (x) => auftragStand(x, token), warte: async () => {
+  while (["wartet", "laeuft"].includes((await auftragStand(id, token)).daten.zustand)) await new Promise((f) => setTimeout(f, 100));
+} });
 const status = (token) => anfrage((r) => modul.gutachtenBehandeln(r, an), "/api/gutachten/status", { methode: "GET", token });
 
 async function sitzung(code, rolle, person, mandantId, raum = "aus", o = {}) {
@@ -102,6 +123,7 @@ beforeAll(async () => {
   ({ kontoSchreiben } = await import("../server/lib/konten.mjs"));
   ({ ablageSchluessel } = await import("../server/lib/codes.mjs"));
   B = await import("../server/lib/bestand.mjs");
+  auftraege = await import("../server/lib/planer-auftrag.mjs");
   await schreiben("aus", betrieb("m-a"));
   await schreiben("aus2", fremd("m-b"));
   await schreiben("aus3", betrieb("m-c", { einstellungen: { ruhezeit: 11, maxFolge: 6 } }));   // F1/F2 nicht freigegeben
@@ -118,7 +140,7 @@ beforeAll(async () => {
   T.lt_b = await sitzung("AUSB-LLLL-0011", "leitung", "lt", "m-b", "aus2");
   T.lt_c = await sitzung("AUSC-LLLL-0012", "leitung", "lt", "m-c", "aus3");
 }, 180000);
-afterAll(async () => { await (await import("../server/lib/planer-auftrag.mjs")).planerAuftraegeSchliessen(); await rm(wurzel, { recursive: true, force: true }); });
+afterAll(async () => { await auftraege.planerAuftraegeSchliessen(); await rm(wurzel, { recursive: true, force: true }); });
 beforeEach(() => { an = true; });
 afterEach(() => { an = true; delete process.env.CENTRIC_KI_MODUS; });
 
@@ -186,13 +208,11 @@ describe("G3 Inhalt", () => {
   it("Verbessern im Gutachten: Zählauftrag im Planer-Faden, nur Zahlen, nichts geschrieben", async () => {
     await aendern("aus", "m-a", (b) => { b.abweichungen = { ...b.abweichungen, [`k2|${TAG}`]: "F" }; });
     const vorher = await stand();
-    let r = await gutachten(T.lt);
-    /* Läuft noch ein früherer Zählauftrag, fehlt die Zahl (volle Warteschlange): unter Last kurz erneut fragen. */
-    for (let i = 0; i < 6 && !r.verbesserung; i++) { await new Promise((f) => setTimeout(f, 1500)); r = await gutachten(T.lt); }
+    await auftraege.planerAuftraegeSchliessen();   // leere Warteschlange
+    const r = await gutachten(T.lt);
     expect(r.verbesserung && r.verbesserung.auftragId, r.text).toMatch(/^pa-/);
-    const e = await verbesserungHolen(r.verbesserung.auftragId, { warte: () => new Promise((f) => setTimeout(f, 50)),
-      abfragen: async (id) => { const a = await anfrage(daten, `/api/planer-auftrag/${id}`, { methode: "GET", token: T.lt }); return { status: a.http, daten: a }; } });
-    expect(e, "Auftrag nicht fertig").not.toBeNull();
+    const e = await auftragZahlen(r.verbesserung.auftragId, T.lt);
+    expect(e, "Auftrag ohne Zahlen").not.toBeNull();
     expect(e.befunde).toBe(r.konflikte.reduce((n, k) => n + k.anzahl, 0));
     expect(e.geloest + e.offen).toBe(e.befunde);
     expect(e.aenderungen).toBeGreaterThan(0);
@@ -200,7 +220,40 @@ describe("G3 Inhalt", () => {
     for (const m of Object.values(MARKE)) expect(JSON.stringify(e)).not.toContain(m);
     expect(await stand()).toBe(vorher);
     await aendern("aus", "m-a", (b) => { delete b.abweichungen[`k2|${TAG}`]; });
-  }, 40_000);
+  });
+  it("Verbessern bei belegten Plätzen: keine Zahl, das Gutachten sonst gleich; mit freiem Platz kommt die Zahl", async () => {
+    const setzen = (schluessel) => aendern("aus", "m-a", (b) => { b.abweichungen = { ...b.abweichungen, [schluessel]: "F" }; });
+    const entfernen = (schluessel) => aendern("aus", "m-a", (b) => { delete b.abweichungen[schluessel]; });
+    const ohneAuftrag = ({ verbesserung, text, ...rest }) => rest;
+    await auftraege.planerAuftraegeSchliessen();
+    faden.datei = BELEGT;
+    try {
+      /* Zwei verschiedene Planstände: zwei Aufträge derselben Person, die nicht fertig werden. */
+      expect((await gutachten(T.lt)).verbesserung).not.toBeNull();
+      await setzen(`k1|${TAG}`);
+      expect((await gutachten(T.lt)).verbesserung).not.toBeNull();
+      await entfernen(`k1|${TAG}`);
+      await setzen(`k2|${TAG}`);
+      expect(auftraege.planerPoolStatus()).toMatchObject({ laufend: 2, zaehler: { abgelehnt: 0 } });
+      const ohne = await gutachten(T.lt);
+      expect([ohne.http, ohne.verbesserung], ohne.text).toEqual([200, null]);
+      expect(auftraege.planerPoolStatus().zaehler.abgelehnt).toBe(1);
+      expect(ohne.konflikte.map((k) => k.art)).toContain("ruhezeit");
+
+      await auftraege.planerAuftraegeSchliessen();
+      faden.datei = null;
+      const mit = await gutachten(T.lt);
+      expect(mit.verbesserung && mit.verbesserung.auftragId, mit.text).toMatch(/^pa-/);
+      expect(ohneAuftrag(mit)).toEqual(ohneAuftrag(ohne));
+      const e = await auftragZahlen(mit.verbesserung.auftragId, T.lt);
+      expect(e && e.befunde).toBe(ohne.konflikte.reduce((n, k) => n + k.anzahl, 0));
+    } finally {
+      faden.datei = null;
+      await auftraege.planerAuftraegeSchliessen();
+      await entfernen(`k1|${TAG}`);
+      await entfernen(`k2|${TAG}`);
+    }
+  });
   it("„alle gelöst“ nur nachgerechnet; bleibt etwas offen, wird es genannt", () => {
     const m = { id: "m", dienstarten: DIENSTE.map((d) => ({ ...d, mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } })), personen: [P("x1"), P("k1")],
       abweichungen: { [`x1|${VORTAG}`]: "S", [`x1|${TAG}`]: "F" }, abwesenheiten: [], einspruenge: [], qualifikationen: [], einheiten: [{ id: "e1", name: "Station" }],
