@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { seedZielPruefen } from "./planer-freigabe.mjs";
+import { tauschBestand, TAUSCH_ARTEN, TAUSCH_ZUGAENGE } from "./tausch-seed.mjs";
 
 /** Planungsmonat der Abnahme: der Monat nach dem Abnahmetag (e2e/zeitbasis.mjs, 2026-11-14), nie vergangen. */
 export const PLANER_YM = "2026-12";
@@ -122,6 +123,19 @@ async function seedSchreiben(raeume) {
       await kontoSchreiben(store, ablageSchluessel(code), { name: `E2E ${k}`, bestand: raum, rolle, person, betrieb, mandantId: g.mandanten[betrieb].id,
         demo: false, gruppe: null, hinweis: null, angelegt: AM });
       codes[raum][k] = code;
+    }
+    /* Begleiträume der Verbessern-Räume für „Tauschen und Verschieben“ (e2e/tausch-seed.mjs), ohne Aufbau-Übernahme. */
+    if (raum.startsWith(VERBESSERN_RAUM_PRAEFIX)) for (const art of TAUSCH_ARTEN) {
+      const name = `${raum}-${art}`;
+      const t = G.personenAngleichen(tauschBestand(baueLeerenBetrieb, art, STEUERUNG_FREI));
+      await B.bestandSchreiben(store, name, t, { durch: "E2E-Seed (synthetisch)" });
+      codes[name] = {};
+      for (const [k, [person, rolle]] of Object.entries(TAUSCH_ZUGAENGE)) {
+        const code = planerCode();
+        await kontoSchreiben(store, ablageSchluessel(code), { name: `E2E ${k}`, bestand: name, rolle, person, betrieb: 0, mandantId: t.mandanten[0].id,
+          demo: false, gruppe: null, hinweis: null, angelegt: AM });
+        codes[name][k] = code;
+      }
     }
   }
   return codes;

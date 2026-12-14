@@ -3,6 +3,7 @@ import { luecken, lueckeUeber, urlaubAusFruehererZeit } from "../../server/lib/b
 import { branchenListe } from "../../server/lib/branchen.mjs";
 import { s34aBranche, s34aEinrichten } from "../../server/lib/s34a.mjs";
 import { kontiKennzahlen } from "../../server/lib/modul-kontimodelle.mjs";
+import { HERKUNFT_TAUSCH } from "../../server/lib/aenderungsherkunft.mjs";
 import { uid, n1, eur, zahl, n2, sgn, zweiterZeiten, istPlatzhalterName } from "./format.js";
 import { nachtAnteil, imDienst, einheitenImZeitraum, einheitAm, einheitDienst, nachtschwelle, zyklusLaenge, versatzTageVon, schichtfolgeAm, teilzeitImModell, ohneSchichtfolge, imSchichtdienstAm } from "../../server/lib/fachpruefung.mjs";
 import { azvTag, anspruchVorschlag, verteilungStattFolge } from "../../server/lib/arbeitszeitverteilung.mjs";
@@ -1518,9 +1519,9 @@ export const istFreigegeben = (m, ym) => !!freigabeStand(m, ym);
 /** Vorlauf in Tagen zwischen Änderung und betroffenem Diensttag. */
 export const vorlauf = (datum) => between(heute(), datum);
 
-/** Kennzahl Planungssicherheit: Anteil kurzfristiger Änderungen an allen Änderungen. */
+/** Kennzahl Planungssicherheit: Anteil kurzfristiger Änderungen an allen Änderungen (ohne freiwillige Tausche). */
 export function planungssicherheit(m, ym, grenze = 14) {
-  const alle = (m.aenderungen || []).filter((a) => a.datum.slice(0, 7) === ym);
+  const alle = (m.aenderungen || []).filter((a) => a.datum.slice(0, 7) === ym && a.quelle !== HERKUNFT_TAUSCH);
   const kurz = alle.filter((a) => a.vorlauf < grenze);
   const jePerson = {};
   for (const a of kurz) jePerson[a.personId] = (jePerson[a.personId] || 0) + 1;
@@ -3487,6 +3488,14 @@ export function einrichtungsstand(m) {
 }
 
 
+/** Änderungshistorie eines bestätigten Tauschs: je geänderter Zelle ein Eintrag wie bei jeder Planänderung (Datenauskunft), mit der
+ *  Herkunft „tausch“: ein freiwilliger Tausch zählt nicht in Planungssicherheit und Verteilung. `zellen`: [personId, vorher, nachher], frei als „-“. */
+export function tauschEintraege(datum, zellen) {
+  const zeit = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
+  return zellen.filter(([, von, nach]) => von !== nach).map(([personId, von, nach]) =>
+    ({ id: uid("c"), personId, datum, von, nach, zeit, regelstand: REGELSTAND.version, vorlauf: vorlauf(datum), quelle: HERKUNFT_TAUSCH }));
+}
+
 /**
  * Setzt einen genehmigten Antrag im Bestand um: Abwesenheiten werden
  * eingetragen, Tauschgesuche als Abweichung geschrieben.
@@ -3505,7 +3514,8 @@ export function antragUmsetzen(m, a) {
     const dA = personTag(m, pA, a.von).dienstId;
     const dB = personTag(m, pB, a.von).dienstId;
     return { ...m, abweichungen: { ...m.abweichungen,
-      [`${pA.id}|${a.von}`]: dB || "-", [`${pB.id}|${a.von}`]: dA || "-" } };
+      [`${pA.id}|${a.von}`]: dB || "-", [`${pB.id}|${a.von}`]: dA || "-" },
+      aenderungen: [...tauschEintraege(a.von, [[pA.id, dA || "-", dB || "-"], [pB.id, dB || "-", dA || "-"]]), ...(m.aenderungen || [])].slice(0, 800) };
   }
   return m;
 }

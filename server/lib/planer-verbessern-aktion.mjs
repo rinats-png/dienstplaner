@@ -38,13 +38,13 @@
    ========================================================================== */
 import { randomBytes } from "node:crypto";
 import { PLANER_AN, PLANER_STANDARD } from "./engine/planer.mjs";
-import { verbesserungNachrechnen, verbessernNeueBefunde, VERBESSERN_GRENZE, VERBESSERN_NICHT_BEWERTET } from "./engine/planer-verbessern.mjs";
+import { verbesserungNachrechnen, verbessernNeueBefunde, VERBESSERN_GRENZE, VERBESSERN_NICHT_BEWERTET, ergebnisArtVon } from "./engine/planer-verbessern.mjs";
 import { vorschlagBasis, planerSperre, patchAnwenden, ersetzenAnwenden, ersetzenRueckgaengigPruefen, ersetzenRueckgaengigAnwenden, ERSETZEN_ART,
   ERSETZEN_PROTOKOLL, benutzerkennungOk } from "./engine/planer-uebernahme.mjs";
 import { kontextAus, planerAktionErlaubt, planerSchreiben, planerProtokoll, planerAenderungen, planerBetrieb, planerUnterbesetzt, planerSichtbarGrund,
   planerMonatstage as tageDes, planerSatzTage, sitzungKopie as planerSitzungKopie, planerRechenstand } from "./planer-aktion.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
-import { auftragStarten } from "./planer-auftrag.mjs";
+import { auftragStarten, bestandZuGrossFuerAuftrag } from "./planer-auftrag.mjs";
 import { bestandLesenStreng, unterRaumsperre } from "./bestand.mjs";
 import { monatAbgeschlossen } from "./monatsabschluss.mjs";
 import { RUECKGAENGIG_FELD, RUECKGAENGIG_GRENZE, RUECKGAENGIG_ID, aufbewahrenBis, rueckgaengigFaellig, rueckgaengigListe } from "./planer-rueckgaengig.mjs";
@@ -93,7 +93,7 @@ const LISTE_ID = /^vv-[0-9a-f]{32}$/;
 const planerFrei = () => /** @type {boolean} */ (PLANER_AN) === true;
 
 const STATUS = Object.freeze({
-  "anfrage-ungueltig": 400, "monat-ungueltig": 400, "auswahl-ungueltig": 400, "auswahl-leer": 400, "auswahl-doppelt": 400, "auswahl-zu-gross": 413,
+  "anfrage-ungueltig": 400, "monat-ungueltig": 400, "auswahl-ungueltig": 400, "auswahl-leer": 400, "auswahl-doppelt": 400, "auswahl-zu-gross": 413, "planer-bestand-zu-gross": 413,
   "keine-berechtigung": 403,
   "vorschlag-unbekannt": 404, "rueckgaengig-unbekannt": 404, "betrieb-unbekannt": 404,
   "vorschlag-abgelaufen": 410, "rueckgaengig-abgelaufen": 410,
@@ -193,8 +193,14 @@ const ablehnungsEintrag = (liste, kontext, benutzer, vorgang) => ({ modul: "plan
  */
 function warnungNach(mVor, mNach, eintraege, heute) {
   const liste = Array.isArray(eintraege) ? eintraege : [];
-  /* Die Dienste der wiederhergestellten Einteilungen: der Vorwert des von-Schlüssels (gerade Stellen), beim Tausch auch der zweite. */
+  /* Die Dienste der wiederhergestellten Einteilungen: der Vorwert des von-Schlüssels (gerade Stellen), beim Tausch auch der zweite. Beim
+     Verschieben zusätzlich der Dienst, der am Zieltag wieder wegfällt (ungerade Stelle an einem anderen Tag): dort entsteht die Lücke neu. */
   const dienste = liste.filter((e) => e && typeof e.vorher === "string" && e.vorher !== "-").map((e) => ({ schluessel: e.schluessel, nachher: e.vorher }));
+  for (let i = 0; i + 1 < liste.length; i += 2) {
+    const v = liste[i], n = liste[i + 1];
+    if (v && n && typeof v.schluessel === "string" && typeof n.schluessel === "string" && n.schluessel.slice(-10) !== v.schluessel.slice(-10))
+      dienste.push({ schluessel: n.schluessel, nachher: n.nachher });
+  }
   /* Paare: gerade Stelle = von-Schlüssel (wiederhergestellte Einteilung), ungerade = Gegenstück (wird frei bzw. beim Tausch ebenfalls wiederhergestellt). */
   const paare = [];
   const person = (k) => k.slice(0, k.lastIndexOf("|"));
@@ -215,11 +221,29 @@ const WARNUNG_UNBEWERTBAR = Object.freeze({ befunde: null, unterbesetzt: null, v
 
 /* ------------------------------------- Wege ------------------------------------- */
 
+/** Ausgang einer Berechnung als Protokollzeile: nur Zustand, Zahlen und feste Kennungen (nie Person, Tag oder Namen). */
+function ergebnisSpur({ code, daten }) {
+  const d = daten && daten.ok === true ? daten : null;
+  if (!d) return { ausgang: "abgewiesen", spur: `Verbessern Ergebnis: nicht durchgeführt (${code || "unbekannt"})` };
+  const k = d.konflikte, offen = d.ungeprueft + d.konflikteAbgeschnitten;
+  const rest = offen ? `, ${offen} von ${k} Konflikten nicht geprüft` : d.aufwand.ausgeschoepft ? ", an der Rechengrenze beendet" : "";
+  const text = {
+    gefunden: `gefunden, ${d.aenderungen.length} Änderungen${rest && `, unvollständig${rest}`}`,
+    "ohne-verbesserung": `Suche abgeschlossen ohne Verbesserung (${k} Konflikte)`,
+    "keine-zulaessige": `keine zulässige Änderung (${k} Konflikte)`,
+    "kein-tag": "kein Tag nach heute",
+    blockiert: `blockiert (${d.blockiert} von ${k} Konflikten)`,
+    unvollstaendig: `unvollständig${rest}${d.nichtBewertbar ? `, ${d.nichtBewertbar} Konflikte nicht bewertbar` : ""}`,
+  }[d.ergebnisArt];
+  return { ausgang: "erfolg", spur: `Verbessern Ergebnis: ${text}` };
+}
+
 /**
  * POST /api/planer-verbessern — Plan begutachten (Knopfdruck). Nichts wird geschrieben.
- * @param {{ store: any, sitzung: any, rumpf: any, jetzt: Date }} e
+ * `vermerken(ausgang, spur)`: schreibt den Ausgang der Hintergrundberechnung ins Protokoll.
+ * @param {{ store: any, sitzung: any, rumpf: any, jetzt: Date, vermerken?: (ausgang: string, spur: string) => any }} e
  */
-export async function verbessernVorschlag({ store, sitzung, rumpf, jetzt }) {
+export async function verbessernVorschlag({ store, sitzung, rumpf, jetzt, vermerken }) {
   const kontext = kontextAus(sitzung, jetzt);
   if (!planerAktionErlaubt(sitzung)) return nein("keine-berechtigung");
   if (!kontext.freigabe) return nein("planer-nicht-freigegeben");
@@ -230,11 +254,13 @@ export async function verbessernVorschlag({ store, sitzung, rumpf, jetzt }) {
   const ym = rumpf.ym;
   const heute = betriebstag(jetzt);
   if (ym < heute.slice(0, 7)) return nein("vergangen");
+  if (await bestandZuGrossFuerAuftrag(store, sitzung.bestand)) return nein("planer-bestand-zu-gross");
   const v = await verbessernVorpruefen(store, sitzung, ym, heute, jetzt, kontext, benutzer);
   if (v.absage) return v.absage;
   /* B-4 Schritt 2: gerechnet wird im Faden (planer-auftrag.mjs); Antwort 202 mit der Auftragskennung, die Liste baut der Abschluss. */
   const s = planerSitzungKopie(sitzung);
   const st = auftragStarten({ art: "verbessern", besitz: v.besitz, m: v.m, ym, heute, basis: v.basis,
+    amEnde: (x) => { if (vermerken) { const z = ergebnisSpur(x); Promise.resolve(vermerken(z.ausgang, z.spur)).catch(() => {}); } },
     abschluss: async (erg) => {
       const fertig = (x) => ({ zustand: x.daten.ok === true ? "fertig" : "fehlgeschlagen", code: x.daten.ok === true ? null : x.daten.code, status: x.status, daten: x.daten });
       if (!planerFrei()) return fertig(nein("planer-nicht-freigegeben"));
@@ -263,6 +289,7 @@ export async function verbessernZaehlAuftrag({ store, sitzung, ym, jetzt, auswer
   const benutzer = benutzerAus(sitzung);
   const heute = betriebstag(jetzt);
   if (!planerAktionErlaubt(sitzung) || !kontext.freigabe || !benutzer || ym < heute.slice(0, 7)) return null;
+  if (await bestandZuGrossFuerAuftrag(store, sitzung.bestand)) return null;
   const v = await verbessernVorpruefen(store, sitzung, ym, heute, jetzt, kontext, benutzer);
   /* Monat mit Entwurf: begutachtet wird dort ein anderer Stand als im Gutachten — dann keine Zahl. */
   if (v.absage || v.entwurf !== null) return null;
@@ -328,12 +355,12 @@ function verbessernEintragen({ ym, besitz, basis, entwurf = null, nachtraege = n
   if (imRaum.reduce((s, v) => s + groesse(v), 0) + liste.length > G.jeRaumAenderungen) return nein("zu-viele-vorschlaege");
   if (bleibt.reduce((s, v) => s + groesse(v), 0) + liste.length > G.gesamtAenderungen) return nein("zu-viele-vorschlaege");
   const zaehler = { konflikte: r.konflikte, konflikteAbgeschnitten: r.konflikteAbgeschnitten, unveraendert: r.unveraendert, mitgeloest: r.mitgeloest,
-    ungeprueft: r.ungeprueft, angeheftet: r.angeheftet };
+    ungeprueft: r.ungeprueft, angeheftet: r.angeheftet, blockiert: r.blockiert, ohneZulaessige: r.ohneZulaessige, nichtBewertbar: r.nichtBewertbar };
   const aufwand = { grenze: r.aufwand.grenze, verbraucht: r.aufwand.verbraucht, ausgeschoepft: r.aufwand.ausgeschoepft };
   const nichtBewertet = [...r.nichtBewertet];
   if (ersetzt) LISTEN.delete(ersetzt.id);
   if (liste.length) for (const v of weg) LISTEN.delete(v.id);
-  const gemeinsam = { ym, variante: VERBESSERN_VARIANTE, ziel, ...zaehler, nichtBewertet, aufwand, mitteilungen: { versandt: false } };
+  const gemeinsam = { ym, variante: VERBESSERN_VARIANTE, ziel, ergebnisArt: ergebnisArtVon(r), ...zaehler, nichtBewertet, aufwand, mitteilungen: { versandt: false } };
   if (!liste.length) return { status: 200, ausgang: "erfolg", spur: "Verbessern: 0 Änderungen", daten: { ok: true, vorschlag: null, aenderungen: [], ...gemeinsam } };
   const id = `vv-${randomBytes(16).toString("hex")}`;
   const gueltigBisMs = jetztMs + VERBESSERN_FRIST.hoechstMs;

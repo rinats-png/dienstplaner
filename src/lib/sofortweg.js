@@ -108,6 +108,7 @@ function tauschDanach(k, { id, interessentId }) {
   k.mUpd((m) => {
     const a = (m.anfragen || []).find((x) => x.id === id); if (!a) return m;
     k.melde(`Tausch bestätigt: ${name(m, a.personId)} und ${name(m, interessentId)}.`);
+    /* Die Änderungshistorie schreibt der Server im selben Schreiben wie den Tausch (`tausch: true`). */
     return { ...m,
       anfragen: m.anfragen.map((x) => (x.id === id
         ? { ...x, status: "genehmigt", partnerId: interessentId, antwort: `getauscht mit ${name(m, interessentId)}` } : x)),
@@ -208,7 +209,7 @@ function sendenFuer(k, m, art, args, plan, weg, klassisch, vorsatz, abgeschlosse
   const vermerkt = bestaetigungVermerken(m, args.best, k.wer(), plan.aktion);
   const bekannt = new Set((m.bestaetigungen || []).map((e) => e && e.id));
   const neue = (vermerkt.bestaetigungen || []).filter((e) => e && !bekannt.has(e.id));
-  return senden(k, m.id, { ...weg, zellen: plan.zellen, ...(neue.length ? { bestaetigungen: neue } : {}) },
+  return senden(k, m.id, { ...weg, zellen: plan.zellen, ...(neue.length ? { bestaetigungen: neue } : {}), ...(art === "tausch" ? { tausch: true } : {}) },
     () => (art === "tausch" ? tauschDanach(k, args) : art === "vergabe" ? vergabeDanach(k, args)
       : art === "einzel" ? einzelDanach(k, args, plan) : einsprungDanach(k, args, plan)),
     klassisch, vorsatz, abgeschlossen);

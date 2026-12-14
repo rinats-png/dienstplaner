@@ -1,7 +1,7 @@
 /* WP-39: Aktionen aus dem Aktionsobjekt `akt` in src/App.jsx (AppInnen), Text unveraendert.
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
 import { REGELSTAND } from "../../regelwerk.js";
-import { freigabeStand, vorlauf, schutzSperre, bestaetigungVermerken, personTag, istFreigegeben, befundeFuerEinteilung, abwesenheitAm, abwesenheitTagAufheben } from "../../lib/fachlogik.js";
+import { freigabeStand, vorlauf, schutzSperre, bestaetigungVermerken, personTag, istFreigegeben, befundeFuerEinteilung, abwesenheitAm, abwesenheitTagAufheben, tauschEintraege } from "../../lib/fachlogik.js";
 import { fKurz, heute, fDatum } from "../../lib/datum.js";
 import { einheitAm } from "../../../server/lib/fachpruefung.mjs";
 import { uid, zweiterZeiten } from "../../lib/format.js";
@@ -77,6 +77,8 @@ export function aktionenAssistenz(k) {
         const namen = (x) => { const p = m.personen.find((y) => y.id === x); return p ? `${p.vorname} ${p.nachname}` : "?"; };
         melde(`Tausch bestätigt: ${namen(a.personId)} und ${namen(interessentId)}.`);
         return { ...m, abweichungen: ab,
+          aenderungen: [...tauschEintraege(a.von, [[a.personId, t1.dienstId || "-", t2.dienstId || "-"], [interessentId, t2.dienstId || "-", t1.dienstId || "-"]]),
+            ...(m.aenderungen || [])].slice(0, 800),
           anfragen: m.anfragen.map((x) => x.id === id
             ? { ...x, status: "genehmigt", partnerId: interessentId, antwort: `getauscht mit ${namen(interessentId)}` } : x),
           nachrichten: [

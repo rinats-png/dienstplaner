@@ -6,7 +6,8 @@
    wirken direkt — als neue Version `sofortaenderung` mit eigener Mitteilung an die Betroffenen. P18-8b (Koordinator
    2026-12-03): auch HEUTE (Krank-Ersatz am selben Tag, laufende Schicht); Tage vor heute gehen über den PUT. Die Version vergibt nur
    der Server, deshalb dieser Weg.
-   POST /api/plan-sofort { ym, basisVersion, zellen: [{ person, tag, wert }], bestaetigungen? }
+   POST /api/plan-sofort { ym, basisVersion, zellen: [{ person, tag, wert }], bestaetigungen?, tausch? }
+   - tausch: true (bestätigter freiwilliger Tausch): die Änderungshistorie entsteht im selben Schreiben.
    - wert: Dienstart des Betriebs oder "-" setzt die Abweichung; null entfernt sie (die Schichtfolge greift).
    - Nur heute und künftige Tage eines Monats mit Version, nie abgeschlossen; Basisversion = aktuelle Version.
    - Rechte wie die Planbearbeitung (plan-entwurf.mjs umfangDer: plan.edit.all voll, Schichtverantwortung nur Personen
@@ -24,6 +25,9 @@
    Dunkel: Ohne ENTWURFSMODELL_AN === true antwortet die Aktion entwurfsmodell-aus, ohne zu lesen; daten.mjs leitet den
    Pfad dann gar nicht hierher. Der Schalter-Parameter ist nur für Prüfungen.
    ========================================================================== */
+import { randomUUID } from "node:crypto";
+import { REGELSTAND, between } from "./regelwerk.mjs";
+import { HERKUNFT_TAUSCH } from "./aenderungsherkunft.mjs";
 import { ENTWURFSMODELL_AN, verlaufBegrenzen, dienstzeitenFuerVersion, betriebMarkiert, laeuftNochVomVortag, aufgeloesterMonat, planInhaltHash, planDifferenz,
   pruefeEntwurfsmodell } from "./entwurfsmodell.mjs";
 import { umfangDer, aktivePerson } from "./plan-entwurf.mjs";
@@ -56,7 +60,7 @@ const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const MONAT = /^(\d{4})-(0[1-9]|1[0-2])$/;
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const KENNUNG = /^[A-Za-z0-9_.-]{1,64}$/;
-const RUMPF_FELDER = ["ym", "basisVersion", "zellen", "bestaetigungen"];
+const RUMPF_FELDER = ["ym", "basisVersion", "zellen", "bestaetigungen", "tausch"];
 const ZELLE_FELDER = ["person", "tag", "wert"];
 const nein = (code, mehr = {}) => ({ status: SOFORT_STATUS[code], daten: { ok: false, code, ...mehr } });
 const vortag = (d) => new Date(Date.parse(`${d}T12:00:00Z`) - 86400000).toISOString().slice(0, 10);
@@ -66,6 +70,7 @@ function rumpfOk(r) {
   if (typeof r.ym !== "string" || !MONAT.test(r.ym)) return false;
   if (!Number.isInteger(r.basisVersion) || r.basisVersion < 1) return false;
   if (r.bestaetigungen !== undefined && !(Array.isArray(r.bestaetigungen) && r.bestaetigungen.length <= BESTAETIGUNGEN_JE_SPEICHERN)) return false;
+  if (r.tausch !== undefined && r.tausch !== true) return false;
   if (!Array.isArray(r.zellen) || r.zellen.length < 1 || r.zellen.length > SOFORT_ZELLEN_JE_ANFRAGE) return false;
   return r.zellen.every((z) => istObjekt(z) && Object.keys(z).every((k) => ZELLE_FELDER.includes(k))
     && typeof z.person === "string" && KENNUNG.test(z.person) && typeof z.tag === "string" && TAG.test(z.tag)
@@ -159,7 +164,7 @@ export function sofortKern(m, { ym, v, version, zellen, ich, rolle, heute, am, j
     /* B-3 Nachtrag: keine Aufgabe an Platzhalterpersonen (`ohne`). */
     mandant = vorlaeufigAufgaben(m, mandant, originale, ich.id, { darfFreigeben: darfPlanFreigeben, heute, jetzt: jetzt || new Date(am), ohne });
   }
-  return { mandant, ym, version: neu, inhalt, nachher, diff, neueIds: mitteilungen.map((n) => n.id) };
+  return { mandant, ym, version: neu, inhalt, vorher, nachher, diff, neueIds: mitteilungen.map((n) => n.id) };
 }
 
 /**
@@ -198,6 +203,18 @@ export async function sofortSchreiben({ store, sitzung, raum, mit, m, neuM, b, a
   return null;
 }
 
+/** Änderungshistorie eines bestätigten Tauschs, je geänderter Zelle ein Eintrag. Die Herkunft „tausch“ (zählt nicht in den Kennzahlen)
+ *  nur, wenn es wirklich einer ist: zwei Personen, ein Tag, die Dienste über Kreuz. Sonst ein gewöhnlicher Eintrag. */
+function mitTauschHistorie(m, zellen, { vorher, nachher }, heute, jetzt) {
+  const k = zellen.map((z) => `${z.person}|${z.tag}`);
+  const alt = (i) => vorher[k[i]] || "-", neu = (i) => nachher[k[i]] || "-";
+  const echt = zellen.length === 2 && zellen[0].tag === zellen[1].tag && zellen[0].person !== zellen[1].person && neu(0) === alt(1) && neu(1) === alt(0);
+  const zeit = jetzt.toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
+  const eintraege = zellen.map((z, i) => ({ id: `c-tausch-${randomUUID()}`, personId: z.person, datum: z.tag, von: alt(i), nach: neu(i), zeit,
+    regelstand: REGELSTAND.version, vorlauf: between(heute, z.tag), ...(echt ? { quelle: HERKUNFT_TAUSCH } : {}) })).filter((e) => e.von !== e.nach);
+  return { ...m, aenderungen: [...eintraege, ...(Array.isArray(m.aenderungen) ? m.aenderungen : [])].slice(0, 800) };
+}
+
 /**
  * Die Aktion hinter POST /api/plan-sofort.
  * @param {{ store: any, sitzung: any, rumpf: any, jetzt: Date }} a
@@ -221,7 +238,7 @@ export async function sofortAktion({ store, sitzung, rumpf, jetzt }, an = ENTWUR
     /* Review W10 M-2: Bestätigungen und Fachprüfung im Bereich der Schichtverantwortung, wie der PUT. */
     const f = await fachlich(m, b.mandant, rumpf, sitzung, heute, { pruefmodus: false, imBereich: umfangDer(sitzung) === SCHREIBEN_EINHEIT ? schichtBereich(m, sitzung) : null });
     if (f.absage) return ab(f.absage);
-    const neuM = f.mandant;
+    const neuM = rumpf.tausch === true ? mitTauschHistorie(f.mandant, rumpf.zellen, /** @type {any} */ (b), heute, jetzt) : f.mandant;
     const w = await sofortSchreiben({ store, sitzung, raum, mit, m, neuM, b, am, durch: "Sofortänderung" });
     if (w) return ab(w);
     const betroffene = new Set(b.diff.map((d) => d.person)).size;

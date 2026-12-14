@@ -15,6 +15,7 @@
    ========================================================================== */
 
 import { beschaeftigungAusGespeichert } from "./beschaeftigung.mjs";
+import { HERKUNFT_TAUSCH } from "./aenderungsherkunft.mjs";
 import { archivVerlaufOhne } from "./dienstart-archiv.mjs";
 import { GEO_MODUS_TEXT } from "./geo.mjs";
 import { erfassungZusammen, heuteBerlin } from "./zeiterfassung.mjs";
@@ -3763,6 +3764,7 @@ export function einheitZusammen(altM, neuM, sitzung, { einsatzVerborgen = null }
           const s = { id: e.id, personId: e.personId ?? null, datum: e.datum, zeit: jetztText() };
           for (const f of ["von", "nach", "regelstand"]) if (typeof e[f] === "string" && e[f].length <= 200) s[f] = e[f];
           if (typeof e.vorlauf === "number" && Number.isFinite(e.vorlauf)) s.vorlauf = e.vorlauf;
+          if (e.quelle === HERKUNFT_TAUSCH) s.quelle = HERKUNFT_TAUSCH;   // nur diese Herkunft; alles andere setzt der Server selbst
           return s;
         } });
         if (r.grund) return nein(r.grund);

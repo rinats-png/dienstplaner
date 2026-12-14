@@ -387,7 +387,7 @@ export const VORSCHLAG_FEHLER = Object.freeze({
   "verbesserung-abgelehnt": "Die gewählten Änderungen sind auf dem aktuellen Plan so nicht mehr besser oder nicht zusammen möglich. Es wurde nichts übernommen.",
   "aufwand-erschoepft": "Die Prüfung ist für diesen Betrieb zu umfangreich und liegt über der Rechengrenze. Es wurde nichts verändert.",
   /* Laufmarke oder kurze Pause nach einer Rechnung (je Raum): Wartezeit kurz, anders als bei „planer-ausgelastet“. */
-  "pruefung-kurz-warten": "Gerade läuft schon eine Prüfung, oder die letzte ist eben erst zu Ende gegangen. Es wurde nichts verändert. Bitte kurz warten und dann noch einmal versuchen.",
+  "pruefung-kurz-warten": "Gerade läuft schon eine Prüfung, oder die letzte ist eben erst zu Ende gegangen (auch bei einer anderen angemeldeten Person). Es wurde nichts verändert. Bitte kurz warten und dann noch einmal versuchen.",
   "angeheftet": "Mindestens eine der gewählten Änderungen betrifft eine angeheftete Einteilung. Die ändert der Planer nicht. Es wurde nichts verändert.",
   /* Berechnung im Hintergrund (B-4 Schritt 2, server/lib/planer-auftrag.mjs) */
   "planer-ausgelastet": "Der Planer ist gerade ausgelastet. Es wurde nichts verändert. Bitte in einigen Minuten noch einmal versuchen.",
@@ -397,6 +397,7 @@ export const VORSCHLAG_FEHLER = Object.freeze({
   "planer-speicher-unwirksam": "Der Planer ist auf diesem Server nicht richtig eingerichtet. Es wurde nichts verändert. Bitte den Betreiber informieren.",
   "planer-worker-ausfall": "Die Berechnung ist unerwartet abgebrochen. Es wurde nichts verändert. Bitte noch einmal versuchen.",
   "planer-ergebnis-zu-gross": "Das Ergebnis der Berechnung war zu groß. Es wurde nichts verändert.",
+  "planer-bestand-zu-gross": "Der Datenbestand dieses Betriebs ist für diese Berechnung zu groß. Sie wurde nicht gestartet, es wurde nichts geprüft und nichts verändert. Ob sich der Plan verbessern lässt, ist damit offen. Bitte den Betreiber informieren.",
   "planer-rechenfehler": "Die Berechnung ist fehlgeschlagen. Es wurde nichts verändert. Bitte später noch einmal versuchen.",
   "planer-auftrag-ungueltig": "Die Berechnung ließ sich nicht starten. Es wurde nichts verändert.",
   "planer-abgebrochen": "Die Berechnung wurde abgebrochen. Es wurde nichts verändert.",
