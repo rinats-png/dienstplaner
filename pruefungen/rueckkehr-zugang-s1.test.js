@@ -204,3 +204,116 @@ describe("S1: Rückkehr belebt keinen beendeten Zugang", () => {
     await zugangBleibtOffen(l);
   }, LIMIT);
 });
+
+/* --- Nacharbeit (unabhängige Prüfung von 796958d9) ------------------------------------------------------------ */
+
+const einladen = async (token, personId) => {
+  await Z.taktLeeren();
+  return Z.bearer(einladung, "/api/einladung", token, { methode: "POST", rumpf: { personId, bestaetigung: { passwort: GUT } } });
+};
+
+describe("S1: wer einen beendeten Zugang neu vergeben kann", () => {
+  it("E-Mail-Konto: die Zuordnung zum Betrieb erneuert keine Handlung; neu entsteht nur ein Zugangscode", async () => {
+    const l = await lage("konto");
+    await austreten(l);
+    await speichern(l, (m) => { p2(m).austritt = null; });
+    const e = await einladen(l.token, "p_2");
+    expect(e.status, JSON.stringify(e.daten)).toBe(200);
+    const an = await Z.bearer(einladung, "/api/einladung/annehmen", null, { methode: "POST", rumpf: { einladung: e.daten.einladung } });
+    expect(an.status, JSON.stringify(an.daten)).toBe(200);
+    expect((await Z.A.mitgliedschaftLesen(Z.laden(), l.konto.id, l.raum)).status).toBe("entzogen");
+    const a = await Z.anmelden(l.konto.email);
+    expect(a.status).toBe(200);
+    expect((await Z.betriebOeffnen(a.keks, l.raum)).status).not.toBe(200);
+    const neu = await Z.A.mitgliedschaftAnlegen(Z.laden(), { accountId: l.konto.id, raum: l.raum, betrieb: 0, mandantId: "m1", person: "p_2", rolle: "mitarbeiter", status: "aktiv" });
+    expect(neu).toMatchObject({ ok: false, grund: "vorhanden" });
+  }, LIMIT);
+
+  it("Zugang einer Leitung: weder eine andere Leitung noch der Betreiber vergibt ihn neu", async () => {
+    const l = await Z.arbeitsbereich("leitung2", { rolle: "leitung" });
+    const kern = (await Z.B.bestandLesenStreng(Z.laden(), l.raum)).bestand;
+    kern.mandanten[0].personen.find((p) => p.id === "p_2").rolle = "leitung";
+    await Z.B.bestandSchreiben(Z.laden(), l.raum, kern, { durch: "Pruefung" });
+    const code = "alt-leitung2-zugang-1846";
+    await kontoSchreiben(Z.laden(), ablageSchluessel(code), { name: "p_2", bestand: l.raum, rolle: "leitung", person: "p_2", betrieb: 0, mandantId: "m1" });
+    await austreten(l);
+    await speichern(l, (m) => { p2(m).austritt = null; });
+    expect((await Z.K.kontoLesen(Z.laden(), ablageSchluessel(code))).gesperrt).toBeTruthy();
+    const e = await einladen(l.token, "p_2");
+    expect(e.status, JSON.stringify(e.daten)).toBe(403);
+    await kontoSchreiben(Z.laden(), ablageSchluessel("betreiber-zugang-s1-1846"), { name: "Betreiber", bestand: "betreiber-raum", rolle: "betreiber", person: null, betrieb: 0, angelegt: new Date().toISOString() });
+    const anm = await codeAnmelden("betreiber-zugang-s1-1846");
+    expect(anm.status, JSON.stringify(anm.daten)).toBe(200);
+    const betreiber = anm.daten.token;
+    await Z.taktLeeren();
+    const z = await Z.bearer(Z.daten, "/api/zugaenge", betreiber, { methode: "POST", rumpf: { bestand: l.raum, eintraege: [{ rolle: "leitung", personId: "p_2" }] } });
+    expect(z.status, JSON.stringify(z.daten)).toBe(409);
+    expect(z.daten.grund).toBe("kundenraum_gesperrt");
+  }, LIMIT);
+
+  it("die Texte nennen je Rolle und Zugangsart, wer neu vergibt", () => {
+    const heute = "2026-12-14";
+    expect(austrittZugangText(FORT, heute, "mitarbeiter")).toMatch(/Leitung einen Zugangscode/);
+    expect(austrittZugangText(FORT, heute, "mitarbeiter")).toMatch(/E-Mail-Konto.*nicht erneuern/);
+    for (const tag of [null, FORT, heute]) expect(austrittZugangText(tag, heute, "leitung")).toMatch(/Leitung.*niemand neu vergeben/);
+    expect(austrittZugangText(FORT, heute, "leitung")).not.toMatch(/Zugang einladen/);
+    const h = BESTAETIGUNG.hinweise.join(" ");
+    expect(h).toMatch(/unterhalb der Leitung/);
+    expect(h).toMatch(/Leitung.*E-Mail-Konto.*niemand neu vergeben/);
+  });
+});
+
+describe("S1: nur wirklich Zurückkehrende durchlaufen die Beendigung", () => {
+  const neuePerson = (id) => ({ id, vorname: "Neu", nachname: id, rolle: "mitarbeiter", bereich: "e1", status: "aktiv",
+    zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] });
+  const hinzufuegen = async (store, raum, id) => {
+    const mit = await Z.B.bestandLesenStreng(Z.laden(), raum);
+    const b = kopie(mit.bestand);
+    b.mandanten[0].personen.push(neuePerson(id));
+    await Z.B.bestandSchreiben(store, raum, b, { erwarteterStand: mit.stand, durch: "Pruefung" });
+  };
+  /** Ablage, die jedes Lesen von Zugängen mitschreibt; „kaputt“ wirft beim Lesen. */
+  const beobachtet = (gelesen, kaputt = null) => {
+    const st = Z.laden();
+    return new Proxy(st, { get: (z, n) => (n === "get" ? async (k, o) => {
+      if (/^(konto:|konten$|mitglied:|einladung:)/.test(String(k))) gelesen.push(String(k));
+      if (k === kaputt) throw new Error("unlesbar");
+      return z.get(k, o);
+    } : typeof z[n] === "function" ? z[n].bind(z) : z[n]) });
+  };
+
+  it("neue Person ohne Vorgeschichte: kein fremder Zugang wird gelesen, ein unlesbarer stört nicht", async () => {
+    const l = await lage("frisch");
+    await kontoSchreiben(Z.laden(), "fremd-unlesbar", { bestand: "t-fremd", rolle: "mitarbeiter", person: "p_x", betrieb: 0 });
+    await hinzufuegen(beobachtet([], "konto:fremd-unlesbar"), l.raum, "p_frisch1");
+    const gelesen = [];
+    await hinzufuegen(beobachtet(gelesen), l.raum, "p_frisch2");
+    expect(gelesen).toEqual([]);
+    await zugangBleibtOffen(l);
+    await Z.laden().delete("konto:fremd-unlesbar");
+  }, LIMIT);
+
+  it("Kennung erst nach dem Erfassen vergeben, dann entfernt und neu angelegt: der Zugang bleibt zu", async () => {
+    const l = await lage("spur");
+    await hinzufuegen(Z.laden(), l.raum, "p_3");
+    const code = "alt-spur-p3-zugang-1846";
+    await kontoSchreiben(Z.laden(), ablageSchluessel(code), { name: "p_3", bestand: l.raum, rolle: "mitarbeiter", person: "p_3", betrieb: 0, mandantId: "m1" });
+    await speichern(l, (m) => { m.personen = m.personen.filter((p) => p.id !== "p_3"); });
+    await hinzufuegen(Z.laden(), l.raum, "p_3");
+    expect((await Z.K.kontoLesen(Z.laden(), ablageSchluessel(code))).gesperrt).toBeTruthy();
+  }, LIMIT);
+
+  it("Altbestand: eine vor dieser Fassung entfernte Kennung wird an ihrem Zugang erkannt", async () => {
+    const l = await lage("altbestand");
+    const code = "alt-altbestand-p9-zugang-1846";
+    await kontoSchreiben(Z.laden(), ablageSchluessel(code), { name: "p_9", bestand: l.raum, rolle: "mitarbeiter", person: "p_9", betrieb: 0, mandantId: "m1" });
+    const k = await Z.kontoAnlegen(adresse("alt-p8"));
+    await Z.mitgliedAnlegen(k.id, l.raum, "mitarbeiter", "p_8");
+    const { fruehereKennungenErfassen } = await import("../server/lib/fruehere-kennungen.mjs");
+    await fruehereKennungenErfassen(Z.laden());
+    await hinzufuegen(Z.laden(), l.raum, "p_9");
+    await hinzufuegen(Z.laden(), l.raum, "p_8");
+    expect((await Z.K.kontoLesen(Z.laden(), ablageSchluessel(code))).gesperrt).toBeTruthy();
+    expect((await Z.A.mitgliedschaftLesen(Z.laden(), k.id, l.raum)).status).toBe("entzogen");
+  }, LIMIT);
+});

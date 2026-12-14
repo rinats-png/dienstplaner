@@ -51,7 +51,8 @@ import { wirkungsbeginnFestschreiben } from "./schichtmodell-sperre.mjs";
 import { plandatenFristSichern } from "./plandaten-frist.mjs";
 import { betriebsfolgeFortschreiben } from "./betriebsfolge.mjs";
 import { berichtigungenAbgleichen } from "./modul-berichtigung.mjs";
-import { rueckkehrer, ZUGANG_NICHT_BEENDET } from "./rueckkehr.mjs";
+import { rueckkehrer, entfernteKennungen, ZUGANG_NICHT_BEENDET } from "./rueckkehr.mjs";
+import { kennungenMerken, frueherVerwendet } from "./fruehere-kennungen.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { korrekturFingerabdruck, korrekturMitwirkendeEintragen, hatLaufendeKorrektur, laufendeKorrekturMonate } from "./monatsabschluss.mjs";
 
@@ -709,15 +710,21 @@ async function nebenspurenNachSchreiben(store, raum, r, merk, neuerBestandRoh, o
 }
 
 /**
- * S1 (rueckkehr.mjs): Gilt mit diesem Schreibvorgang eine Person neu, enden vorher alle früheren Zugänge ihrer Kennung.
+ * S1 (rueckkehr.mjs): Gilt mit diesem Schreibvorgang eine Person wieder, enden vorher alle früheren Zugänge ihrer Kennung.
  * Unmittelbar vor dem Festschreiben aufrufen (nach Konflikt- und Teileprüfung). Scheitert es, wird nicht geschrieben.
  */
 async function zugaengeVorRueckkehrBeenden(store, raum, alterStand, neuerStand) {
-  const zurueck = rueckkehrer(alterStand, neuerStand, betriebstag());
-  if (!zurueck.length) return;
+  const entfernt = entfernteKennungen(alterStand, neuerStand);
+  let zurueck = rueckkehrer(alterStand, neuerStand, betriebstag());
+  if (!entfernt.length && !zurueck.length) return;
   const kontext = schreibKontext.getStore();
   let r;
   try {
+    if (entfernt.length) await kennungenMerken(store, raum, entfernt);
+    /* Eine unbekannte Kennung ohne Vorgeschichte ist eine neue Person: kein Zugang wird dafür gelesen. */
+    const unbekannt = zurueck.filter((x) => x.unbekannt);
+    if (unbekannt.length) zurueck = [...zurueck.filter((x) => !x.unbekannt), ...await frueherVerwendet(store, raum, unbekannt)];
+    if (!zurueck.length) return;
     /* Erst bei Bedarf geladen: Konten, Einladungen und Sitzungen gehören sonst nicht zur Ablage. */
     const { zugaengeDerPersonenZurueckziehen } = await import("./wiedereintritt-zugaenge.mjs");
     r = await zugaengeDerPersonenZurueckziehen(store, { raum, personen: zurueck, durch: "Rückkehr der Person" });

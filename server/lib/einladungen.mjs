@@ -282,7 +282,8 @@ async function kontoZustimmung(store, { z, k, kontoleitungen }) {
  * `hatte`: Die Person hatte schon einen Zugang mit zweitem Faktor. `noetig`: Dann gibt es auch eine weitere Leitung
  * (Code-Zugang oder E-Mail-Konto).
  * @returns {Promise<{hatte: boolean, noetig: boolean, erfuellt?: boolean, ohnePerson?: boolean, gebremst?: number,
- *   klaerung?: {eigene?: string, offen: Array<{name: string, grund: string}>}, zweiteUngeklaert?: boolean, verknuepft?: string[]}>}
+ *   klaerung?: {eigene?: string, offen: Array<{name: string, grund: string}>}, zweiteUngeklaert?: boolean, verknuepft?: string[],
+ *   niemand?: boolean}>}
  */
 async function zweiteLeitungPruefen(store, { sitzung: s, bestand, m, ziel, zweite, k, jetzt }) {
   const konten = await alleKontenStreng(store);
@@ -358,6 +359,7 @@ async function zweiteLeitungPruefen(store, { sitzung: s, bestand, m, ziel, zweit
   /* Kann niemand zustimmen außer verknüpften Einträgen: Klartext mit den Auswegen. */
   if (!kandidaten.size && verknuepftHaltend.length)
     return { ...nicht, verknuepft: verknuepftHaltend };
+  if (!kandidaten.size) return { ...nicht, niemand: true };
   const offen = [];
   let einer = false;
   for (const person of kandidaten) {
@@ -405,6 +407,11 @@ const ZWEITE_FEHLT = `${ZWEITE_ANFANG}Für einen neuen muss eine weitere Leitung
 const ZWEITE_FALSCH = "Die Zustimmung der weiteren Leitung wurde nicht angenommen. Bitte Zugangscode bzw. Adresse und "
   + "Passwort und den nächsten Code aus ihrer App eingeben (jeder Code gilt nur einmal). Zustimmen kann nur eine aktive Leitung mit nicht gesperrtem "
   + "Zugang, nicht du selbst und nicht die eingeladene Person.";
+/* S1: Niemand kann zustimmen (die Pflicht halten nur gesperrte oder nicht nutzbare Zugänge) — dann nicht nach einer
+   Zustimmung fragen, die es nicht geben kann. Die Bedingung selbst bleibt. */
+const ZWEITE_NIEMAND = `${ZWEITE_ANFANG}Für einen neuen muss eine weitere Leitung zustimmen, und zurzeit kann das keine `
+  + "(Zugang gesperrt oder nicht nutzbar, oder Person nicht aktiv). Ist eine Leitung ausgeschieden, sperre ihren Zugang und "
+  + "führe sie als ausgeschieden. Sonst wende dich an den Betreiber.";
 const ZWEITE_OHNE_PERSON = `${ZWEITE_ANFANG}Dafür muss eine weitere Leitung zustimmen. Dein Anmeldezugang ist keiner `
   + "Person zugeordnet: Bitte mit deinem persönlichen Leitungszugang anmelden und erneut einladen.";
 
@@ -775,7 +782,7 @@ export async function einladungAusstellen(store, { sitzung: s, bestand, personId
       if (z.noetig && !z.erfuellt) {
         const zl = /** @type {any} */ (zweiteLeitung);
         const angegeben = typeof zl?.zugangscode === "string" || typeof zl?.email === "string";
-        return { ...nein(403, z.ohnePerson ? ZWEITE_OHNE_PERSON : angegeben ? ZWEITE_FALSCH : ZWEITE_FEHLT,
+        return { ...nein(403, z.ohnePerson ? ZWEITE_OHNE_PERSON : z.niemand ? ZWEITE_NIEMAND : angegeben ? ZWEITE_FALSCH : ZWEITE_FEHLT,
           "zweite leitung fehlt"), ...(z.ohnePerson ? {} : { zweiteLeitung: "erforderlich" }) };
       }
       bestaetigtZweit = z.noetig;

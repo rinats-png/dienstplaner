@@ -2,6 +2,7 @@
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
 import { ruhezeitVermerk } from "../../../server/lib/ruhezeit-freigabe.mjs";
 import { einheitAm, einheitDienst, imDienst, schichtfolgeAm, schichtfolgeOffen, planDienst } from "../../../server/lib/fachpruefung.mjs";
+import { neuVergebenText, NEU_VERGEBEN_LEITUNG } from "../../lib/zugangstexte.js";
 import { darfEinheit, vorlauf, istFreigegeben, personTag, schutzSperre, abwesenheitAm, bestaetigungVermerken, abwArt, abwesenheitTagAufheben, freigabeStand, planAbbild, EXPORT_STAND, lohnexportRueckfrage, VORLAGEN, genehmigungsStand, antragUmsetzen, eintrittPruefen, eintrittUebernehmen, eintrittVerlegung } from "../../lib/fachlogik.js";
 import { uid, zweiterZeiten } from "../../lib/format.js";
 import { REGELSTAND, addDays } from "../../regelwerk.js";
@@ -643,14 +644,19 @@ export function aktionenPlan(k) {
           const alle = s.mandanten.find((x) => x.id === s.session.mandantId)?.personen || [];
           if (p && p.rolle === "leitung" && !alle.some((x) => x.id !== pid && x.rolle === "leitung" && x.status === "aktiv" && !x.austritt)) {
             melde("Für die letzte Organisationsleitung kann kein Austritt eingetragen werden. Erst eine Nachfolge bestimmen."); return; }
-          if (austrittWeitZurueck(d, heute()) && !window.confirm(`Der Austritt ${d.split("-").reverse().join(".")} liegt mehr als 12 Monate zurück. `
-            + "Der Zugang endet damit sofort und bleibt auch nach einer Rücknahme gesperrt; der nächste Löschlauf kann die Person "
-            + "unwiderruflich anonymisieren. Trotzdem eintragen?")) return;
+          /* S1: Ein schon wirksamer Austritt beendet den Zugang; bei einer Leitung kann ihn danach niemand neu vergeben. */
+          const endet = p && p.rolle === "leitung" && d < heute() && !(p.austritt && p.austritt < heute());
+          const weit = austrittWeitZurueck(d, heute());
+          const tagText = d.split("-").reverse().join(".");
+          if ((weit || endet) && !window.confirm([weit ? `Der Austritt ${tagText} liegt mehr als 12 Monate zurück.` : `Austritt zum ${tagText} eintragen?`,
+            "Der Zugang endet damit sofort und bleibt auch nach einer Rücknahme gesperrt.",
+            p && p.rolle === "leitung" ? NEU_VERGEBEN_LEITUNG : "",
+            weit ? "Der nächste Löschlauf kann die Person unwiderruflich anonymisieren. Trotzdem eintragen?" : ""].filter(Boolean).join(" "))) return;
         }
         const vorher = ref.current.mandanten.find((x) => x.id === ref.current.session.mandantId)?.personen.find((x) => x.id === pid);
         /* S1: War der Austritt schon wirksam, hebt seine Rücknahme oder Verschiebung die Sperre des Zugangs nicht auf. */
         if (vorher && vorher.austritt && vorher.austritt < heute() && (!d || d >= heute()))
-          melde("Der frühere Zugang bleibt gesperrt. Neu vergibt ihn die Leitung unter Personal, „Zugang einladen“.");
+          melde(`Ein früherer Zugang bleibt gesperrt. ${neuVergebenText(vorher.rolle)}`);
         mUpd((m) => ({ ...m, personen: m.personen.map((p) => p.id === pid ? { ...p, austritt: d } : p) }),
           d ? "Austritt eingetragen" : "Austritt zurückgenommen");
       },

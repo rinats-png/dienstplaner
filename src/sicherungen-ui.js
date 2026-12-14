@@ -77,7 +77,8 @@ export const BESTAETIGUNG = Object.freeze({
   ]),
   hinweise: Object.freeze([
     "Der jetzige Stand wird vorher automatisch gesichert und steht danach oben in der Liste; darüber lässt sich das Zurückspielen wieder zurücknehmen.",
-    "Zugänge leben dadurch nicht wieder auf: Wer durch das Zurückspielen wieder als beschäftigt gilt (Austritt entfällt, Person kommt zurück), braucht eine neue Einladung der Leitung. Das gilt auch beim Zurücknehmen des Zurückspielens.",
+    "Zugänge leben dadurch nicht wieder auf: Wer durch das Zurückspielen wieder als beschäftigt gilt (Austritt entfällt, Person kommt zurück), hat danach keinen Zugang mehr. Das gilt auch beim Zurücknehmen des Zurückspielens.",
+    "Neu einladen kann die Leitung nur Personen mit einer Rolle unterhalb der Leitung (Zugangscode). Den Zugang einer Leitung und eine Zuordnung über ein E-Mail-Konto kann in der Anwendung niemand neu vergeben.",
     "Aufbewahrungsfristen gelten auch für Zurückgespieltes: Ist die Löschung nach Fristen auf dem Server eingeschaltet, wird Fälliges dabei entfernt, sonst nur gemeldet. Das Ergebnis steht nach dem Zurückspielen hier.",
   ]),
 });

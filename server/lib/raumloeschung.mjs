@@ -298,6 +298,9 @@ export async function raumLoeschen(store, sitzungen, raum, opt = undefined) {
      gehört zum Raum. */
   await praefixWeg(`aenderungsstand:${encodeURIComponent(raum)}:`);
 
+  /* S1 (fruehere-kennungen.mjs): früher vergebene Personenkennungen gehören zum Raum. */
+  await praefixWeg(`fruehere-kennungen:${encodeURIComponent(raum)}:`);
+
   /* Variante A (Entscheidung 12.12.2026 19:00 Nr. 6): Identitätsklärungen, festgehaltene Personenverknüpfungen und Trennungen
      gehören zum Raum. Ihr Schlüssel ist ein Hash (Raum nicht im Präfix) — daher je Eintrag am Feld `raum` erkannt. */
   for (const praefix of ["identitaetsklaerung:", "personenverknuepfung:", "personentrennung:"]) {

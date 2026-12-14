@@ -4,6 +4,7 @@ import { useState } from "react";
 import { heute, fKurz, fDatum, MON, DOW } from "../lib/datum.js";
 import { einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { kontoStandText, kontoVerlaufImJahr } from "../lib/kontostand.js";
+import { neuVergebenText, NEU_VERGEBEN_LEITUNG } from "../lib/zugangstexte.js";
 import { KontobeginnHinweis } from "../komponenten/kontobeginn-hinweis.jsx";
 import { kontoZeitraum, urlaubskonto, istStunden, sollStunden, stundenkonto, nachtJahr, darfEinheit, kontoSichtbar, abwArt, teilzeitProfil, kontoVerlauf, ABW, eintrittUebernehmen } from "../lib/fachlogik.js";
 import { darf, krankRolle } from "../lib/berechtigung.js";
@@ -31,10 +32,13 @@ import { darfHoechstzahlUeberschreiten } from "../warnstufen.js";
 
 
 /** S1: Was mit dem Zugang geschieht (server/lib/rueckkehr.mjs). */
-export function austrittZugangText(austritt, tag) {
-  if (!austritt) return "Nach dem Austrittstag endet der Zugang. Er lebt nicht wieder auf, auch wenn der Austritt danach zurückgenommen wird.";
-  if (austritt < tag) return "Der frühere Zugang ist beendet und bleibt es, auch nach einer Rücknahme. Neu vergibt ihn die Leitung unter Personal, „Zugang einladen“.";
-  return `Der Zugang gilt bis einschließlich ${fDatum(austritt)}. Eine Rücknahme bis dahin lässt ihn unverändert.`;
+export function austrittZugangText(austritt, tag, rolleDerPerson) {
+  const leitung = rolleDerPerson === "leitung";
+  if (!austritt) return "Nach dem Austrittstag endet der Zugang. Er lebt nicht wieder auf, auch wenn der Austritt danach zurückgenommen wird."
+    + (leitung ? ` ${NEU_VERGEBEN_LEITUNG}` : "");
+  if (austritt < tag) return `Der frühere Zugang ist beendet und bleibt es, auch nach einer Rücknahme. ${neuVergebenText(rolleDerPerson)}`;
+  return `Der Zugang gilt bis einschließlich ${fDatum(austritt)}. Eine Rücknahme bis dahin lässt ihn unverändert.`
+    + (leitung ? ` Danach gilt: ${NEU_VERGEBEN_LEITUNG}` : "");
 }
 
 /** Wiedereintritt (13.12. Nr. 7B): nur Leitung. Der Server führt die Zeiträume; alte Ansprüche sind Prüfpunkte, nie Übertrag. */
@@ -75,7 +79,7 @@ function Wiedereintritt({ sitz, m, p, akt }) {
       {punkte.length > 0 && <Hinweisband role="note" titel="Zur Prüfung, nicht automatisch übertragen">
         {punkte.join(" · ")}. Stundenkonto und Urlaub beginnen im neuen Zeitraum neu. Ein Fortbestand wird als Korrektur erfasst.</Hinweisband>}
       {ausgetreten && (<>
-        <p>Wiedereintritt: dieselbe Person, neuer Zeitraum. Rolle danach „Beschäftigte“, alte Zugänge und Rechte leben nicht auf.
+        <p>Wiedereintritt: dieselbe Person, neuer Zeitraum. Rolle danach „Beschäftigte“, alte Zugänge und Rechte leben nicht auf. {neuVergebenText("mitarbeiter")}
           „Austritt zurücknehmen“ ist nur für einen falsch eingetragenen Austritt gedacht.</p>
         <div data-entwurf="">
           <Field label="Wiedereintritt ab"><Inp type="date" value={ab} min={addDays(p.austritt, 1)} onChange={(e) => setAb(e.target.value)} /></Field>
@@ -471,7 +475,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
             ? <Btn kind="danger" onClick={() => { const d = window.prompt("Austritt zum (JJJJ-MM-TT):", d0); if (d) akt.setzeAustritt(p.id, d); }}>Austritt eintragen</Btn>
             : <Btn onClick={() => akt.setzeAustritt(p.id, null)}>Austritt zurücknehmen</Btn>}
           {!(p.rolle === "leitung" && !["leitung", "kunde"].includes(krankRolle(sitz))) && <div data-austritt-zugang=""
-            style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.45, marginTop: 6 }}>{austrittZugangText(p.austritt, heute())}</div>}
+            style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.45, marginTop: 6 }}>{austrittZugangText(p.austritt, heute(), p.rolle)}</div>}
           <Wiedereintritt sitz={sitz} m={m} p={p} akt={akt} />
         </div>
       </>)}

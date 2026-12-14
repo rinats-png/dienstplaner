@@ -246,32 +246,65 @@ describe("neuer Zugang und zweite Leitung", () => {
 
 describe("Änderungen an der Personalliste durch die ausstellende Leitung", () => {
   const v = (m) => m.personen.find((x) => x.id === "v");
-  /* S1 (rueckkehr.mjs): Gilt v oder w wieder, endet der frühere Zugang. Diese Fälle prüfen die Bedingung der zweiten
-     Leitung, nicht die Rückkehr — deshalb nimmt das Aufräumen genau diese Nebenwirkung seines Speicherns zurück. */
+  const konto = (n) => K.kontoLesen(laden(), CODES.ablageSchluessel(Z[n].code));
+  /* Testaufbau, kein Weg der Anwendung: Für eine Leitung lässt sich dort kein Zugang neu vergeben. */
+  let neu = 0;
+  const neuerZugang = async (name) => {
+    neu += 1;
+    Z[name].code = `ZL${name.toUpperCase()}0-NEU0-${String(neu).padStart(4, "0")}`;
+    await K.kontoSchreiben(laden(), CODES.ablageSchluessel(Z[name].code), { name: "Test", bestand: RAUM,
+      rolle: ROLLE[name] || "leitung", person: Z[name].person, betrieb: Z[name].betrieb, mandantId: Z[name].mandantId,
+      demo: false, angelegt: new Date(jetzt).toISOString() });
+    await einrichten(name);
+  };
+  /* Stellt die Personalliste wieder her. Ein dabei beendeter Zugang bleibt beendet (S1, rueckkehr.mjs): Er wird nicht
+     zurückgeschrieben, der nächste Fall bekommt sichtbar einen neuen. Von der Leitung Gesperrtes bleibt gesperrt. */
   const zurueck = async (t) => {
-    const schluessel = ["v", "w"].map((n) => CODES.ablageSchluessel(Z[n].code));
-    const vorher = await Promise.all(schluessel.map((h) => K.kontoLesen(laden(), h)));
+    const offen = [];
+    for (const n of ["v", "w"]) if (!(await konto(n)).gesperrt) offen.push(n);
     const r = await speichern(t, (m) => { m.personen = ["u", "v", "w"].map(person); });
     expect(r.status, r.roh).toBe(200);
-    for (const [i, h] of schluessel.entries()) await K.kontoSchreiben(laden(), h, vorher[i]);
+    for (const n of offen) if ((await konto(n)).gesperrt) await neuerZugang(n);
   };
   it.each([
-    ["ausgeschieden", (m) => { v(m).status = "ausgeschieden"; }],
-    ["Austritt", (m) => { v(m).austritt = "2020-01-31"; }],
-    ["doppelte Kennung", (m) => { m.personen.push({ ...v(m), personalnummer: "PN-v2" }); }],
-    ["andere Rolle", (m) => { v(m).rolle = "planer"; }],
-    ["gelöscht", (m) => { m.personen = m.personen.filter((x) => x.id !== "v"); }],
-    ["Personalnummer der Ausstellerin", (m) => { v(m).personalnummer = "PN-u"; }],
-  ])("weitere Leitung %s: die Bedingung bleibt", async (_, aendern) => {
+    ["ausgeschieden", (m) => { v(m).status = "ausgeschieden"; }, true],
+    ["Austritt", (m) => { v(m).austritt = "2020-01-31"; }, true],
+    ["doppelte Kennung", (m) => { m.personen.push({ ...v(m), personalnummer: "PN-v2" }); }, false],
+    ["andere Rolle", (m) => { v(m).rolle = "planer"; }, false],
+    ["gelöscht", (m) => { m.personen = m.personen.filter((x) => x.id !== "v"); }, false],
+    ["Personalnummer der Ausstellerin", (m) => { v(m).personalnummer = "PN-u"; }, false],
+  ])("weitere Leitung %s: die Bedingung bleibt", async (_, aendern, zugangEndet) => {
     const t = await angemeldet("u");
-    await zurueck(t);
+    const vorher = neu;
     await speichern(t, aendern);
-    const w = (await K.alleKontenStreng(laden()))[CODES.ablageSchluessel(Z.w.code)];
-    if (!w.gesperrt) await sperren(t, "w");
+    if (!(await konto("w")).gesperrt) await sperren(t, "w");
     const r = await einladen(t, "u", "w");
     expect(r.status, r.roh).toBe(403);
     expect(r.zweiteLeitung).toBe("erforderlich");
     await zurueck(t);
+    expect(neu > vorher, "v brauchte nach der Rückkehr einen neuen Zugang").toBe(zugangEndet);
+  });
+
+  it("zurückgekehrte Leitung und Planung: niemand kann zustimmen, die Antwort sagt es, die Bedingung bleibt", async () => {
+    const t = await angemeldet("u");
+    await speichern(t, (m) => { for (const x of m.personen) if (x.id !== "u") x.status = "ausgeschieden"; });
+    await speichern(t, (m) => { m.personen = ["u", "v", "w"].map(person); });
+    expect((await konto("v")).gesperrt).toBeTruthy();
+    expect((await konto("w")).gesperrt).toBeTruthy();
+    for (const zweite of [undefined, zweiteVon("v")]) {
+      weiter();
+      const r = await einladen(t, "u", "w", zweite);
+      expect(r.status, r.roh).toBe(403);
+      expect(r.fehler).toContain("zurzeit kann das keine");
+      expect(r.fehler).toContain("an den Betreiber");
+    }
+    expect((await einladen(t, "u", "v")).status, "eine Leitung lädt keine Leitung ein").toBe(403);
+    /* Der dokumentierte Weg des Betreibers (BETRIEBSHANDBUCH) löst die Planung, nicht die Leitung. */
+    process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG = "aus";
+    expect((await einladen(t, "u", "w")).status).toBe(200);
+    expect((await einladen(t, "u", "v")).status).toBe(403);
+    delete process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG;
+    await neuerZugang("v");
   });
 });
 
