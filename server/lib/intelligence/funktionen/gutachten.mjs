@@ -2,6 +2,8 @@
    INTELLIGENCE — F18 PLAN-GUTACHTEN, SERVERSEITIGER KERN (WP-I34)
 
    Gutachten zum eigenen Plan eines Monats: was gut aufgebaut ist, wo es Konflikte gibt, wo es eng werden kann.
+   Belastbarkeitsprobe (Plan 7.5): je Tag und Dienst, ob es bei einem Ausfall einen regelkonformen Ersatz gäbe — dieselbe
+   Rechnung wie tagesReserve/belastbarkeit (zusätzlich Eingeteilte, sonst ersatzVorschlaege), mit begrenztem Aufwand.
    Deterministisch aus Satzbausteinen und Zählwerten der Planprüfung. Kein Modell, kein Gateway, kein Anbieter; nichts wird
    geschrieben, eingeteilt oder versendet.
 
@@ -13,6 +15,8 @@ import { bestandFuerRolle } from "../../rechte.mjs";
 import { besetzung } from "../../engine/plan.mjs";
 import { mitTagesdatum } from "../../engine/zeit.mjs";
 import { pruefen, mitMerkmalen } from "../../engine/befunde.mjs";
+import { ersatzVorschlaege } from "../../engine/einsatz.mjs";
+import { neuesVorgabenBudget } from "../../vorgabenwirkung.mjs";
 import { dim_ } from "../../regelwerk.mjs";
 import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
 import { betriebIndexAusSitzung } from "../alias.mjs";
@@ -21,6 +25,8 @@ import { befundErklaeren, MIT_WORTLAUT, ERKLAERER_PERSONEN } from "./erklaerer.m
 
 /** Höchstzahl der genannten Tage je Konfliktgruppe; der Rest wird nur gezählt. */
 export const GUTACHTEN_TAGE_MAX = 10;
+/** Aufwandsgrenze der Belastbarkeitsprobe: höchstens so viele Personenprüfungen (Ersatzsuchen × Personen) je Gutachten. */
+export const GUTACHTEN_PROBE_AUFWAND = 40000;
 export const GUTACHTEN_HINWEIS = "Gegen die in CENTRIC hinterlegten Regeln geprüft und aus Zählwerten berechnet. Kein Nachweis, dass der Plan allen rechtlichen Anforderungen genügt. Am Plan wurde nichts geändert.";
 
 const STUFEN = ["kritisch", "Warnung", "Hinweis"];
@@ -48,6 +54,42 @@ function besetzungZaehlen(m, tage) {
   return z;
 }
 
+const tageTeil = (menge) => {
+  const alle = [...menge].sort();
+  return { tage: alle.slice(0, GUTACHTEN_TAGE_MAX), weitereTage: Math.max(0, alle.length - GUTACHTEN_TAGE_MAX) };
+};
+
+/**
+ * Belastbarkeitsprobe: je Tag und Dienst mit Bedarf und Einteilung (ohne Posten und Rufbereitschaft, wie belastbarkeit).
+ * Ist jemand zusätzlich eingeteilt, trägt der Dienst einen Ausfall ohne Ersatzsuche; sonst wird gesucht. Reicht der Aufwand
+ * nicht, zählt der Rest als „nicht geprüft“ (nie als gedeckt). Ergebnis: nur Dienstbezeichnung, Zählwerte und Tage.
+ */
+function belastbarkeitsProbe(m, tage, aufwand) {
+  const dienste = m.dienstarten.filter((d) => !d.posten && d.form !== "ruf");
+  /* Die Reihung der Ersatzsuche (Konten, Nächte) wird hier nicht gebraucht: leerer Kontext, sie ändert „möglich“ nicht. */
+  const ctx = { konten: new Map(), einspruenge: {}, nachtAnzahl: new Map(), median: 0, nachtMittel: 0, vorgabenBudget: neuesVorgabenBudget() };
+  const ohne = new Map();
+  let rest = aufwand, geprueft = 0, nichtGeprueft = 0;
+  for (const d of tage) {
+    const bes = besetzung(m, d);
+    for (const da of dienste) {
+      const b = bes[da.id];
+      if (!b || b.bedarfOffen || !(b.soll > 0) || !b.anzahl) continue;
+      if (b.anzahl > b.soll) { geprueft++; continue; }
+      if (rest < m.personen.length) { nichtGeprueft++; continue; }
+      rest -= m.personen.length;
+      geprueft++;
+      if (ersatzVorschlaege(m, d, da.id, ctx).some((x) => x.moeglich)) continue;
+      const g = ohne.get(da.id) || { dienst: String(da.name || da.kurz || da.id), tage: new Set() };
+      g.tage.add(d);
+      ohne.set(da.id, g);
+    }
+  }
+  return { geprueft, nichtGeprueft, unvollstaendig: ctx.vorgabenBudget.ausgeschoepft === true,
+    dienste: [...ohne.values()].sort((a, b) => b.tage.size - a.tage.size || a.dienst.localeCompare(b.dienst))
+      .map((g) => ({ dienst: g.dienst, anzahlTage: g.tage.size, ...tageTeil(g.tage) })) };
+}
+
 /** Befunde je Stufe und Art: Anzahl und Tage, nie Text oder Person. */
 function gruppieren(m, befunde) {
   const gruppen = new Map();
@@ -62,14 +104,11 @@ function gruppieren(m, befunde) {
   }
   return [...gruppen.values()]
     .sort((a, b) => STUFEN.indexOf(a.stufe) - STUFEN.indexOf(b.stufe) || b.anzahl - a.anzahl || a.art.localeCompare(b.art))
-    .map(({ tage, ...g }) => {
-      const alle = [...tage].sort();
-      return { ...g, tage: alle.slice(0, GUTACHTEN_TAGE_MAX), weitereTage: Math.max(0, alle.length - GUTACHTEN_TAGE_MAX) };
-    });
+    .map(({ tage, ...g }) => ({ ...g, ...tageTeil(tage) }));
 }
 
 /** Die drei Teile des Gutachtens und die Empfehlung zum Betrieb `m` (Rollensicht) und Monat. Rein bis auf den Merker der Engine. */
-export function gutachtenText(m, ym) {
+export function gutachtenText(m, ym, probeAufwand = GUTACHTEN_PROBE_AUFWAND) {
   const [j, mo] = ym.split("-").map(Number);
   const tage = Array.from({ length: dim_(j, mo - 1) }, (_, i) => `${ym}-${String(i + 1).padStart(2, "0")}`);
   const z = besetzungZaehlen(m, tage);
@@ -83,11 +122,17 @@ export function gutachtenText(m, ym) {
   if (z.offen) eng.push(`An ${stellenWort(z.offen)} (Tag und Dienst) sind weniger Personen eingeteilt als festgelegt.`);
   if (z.ohneReserve) eng.push(`An ${stellenWort(z.ohneReserve)} ist genau der Bedarf eingeteilt. Ein Ausfall führt dort zur Unterbesetzung.`);
   if (z.bedarfOffen) eng.push(`An ${stellenWort(z.bedarfOffen)} ist kein Bedarf festgelegt; die Besetzung ist dort nicht bewertbar.`);
+  const probe = belastbarkeitsProbe(m, tage, probeAufwand);
+  for (const d of probe.dienste) eng.push(`Dienst „${d.dienst}“: An ${d.anzahlTage === 1 ? "1 Tag" : `${d.anzahlTage} Tagen`} gibt es bei einem Ausfall weder eine zusätzlich eingeteilte Person noch einen regelkonformen Ersatz.`);
+  if (probe.nichtGeprueft) eng.push(`Die Belastbarkeitsprobe ist unvollständig: ${stellenWort(probe.nichtGeprueft)} (Tag und Dienst) wurden wegen der Größe des Plans nicht geprüft.`);
+  if (probe.unvollstaendig) eng.push("Nicht alle internen Vorgaben konnten in der Belastbarkeitsprobe bewertet werden. Die Reserve kann zu hoch erscheinen.");
+  if (probe.geprueft && !probe.dienste.length && !probe.nichtGeprueft && !probe.unvollstaendig)
+    gut.push("Für jeden geprüften Dienst gibt es bei einem Ausfall eine zusätzlich eingeteilte Person oder einen regelkonformen Ersatz.");
   const konflikte = gruppieren(m, befunde);
   const empfehlung = konflikte.length || z.offen
     ? "Die genannten Tage in der Prüfung öffnen. Ist der Planer freigeschaltet, zeigt „Plan verbessern“ einzelne Änderungen zur Auswahl."
     : "Die Prüfung nennt für diesen Monat keine Konflikte.";
-  return { gut, konflikte, eng, empfehlung };
+  return { gut, konflikte, eng, probe, empfehlung };
 }
 
 /**

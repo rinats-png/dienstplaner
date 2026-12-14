@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { GUTACHTEN_HINWEIS, GUTACHTEN_TAGE_MAX } from "../server/lib/intelligence/funktionen/gutachten.mjs";
+import { GUTACHTEN_HINWEIS, GUTACHTEN_TAGE_MAX, gutachtenText } from "../server/lib/intelligence/funktionen/gutachten.mjs";
 import { PLANERTEXT_AN, vorschlagText } from "../server/lib/planer-erklaerung.mjs";
 import { PlanGutachten, GutachtenText, gutachtenHolen, GUTACHTEN_UI } from "../src/ansichten/intelligence/Gutachten.jsx";
 
@@ -168,6 +168,20 @@ describe("G3 Inhalt", () => {
     for (const m of [...Object.values(MARKE), "Grippe", "J11", "Magen", "krank", "abwesend", "rechtssicher"]) expect(r.text).not.toContain(m);
     expect(await stand()).toBe(vorher);
     await aendern("aus", "m-a", (b) => { delete b.abweichungen[`k2|${TAG}`]; delete b.abweichungen[`k3|${TAG}`]; });
+  });
+  it("Belastbarkeitsprobe: Dienst und Tage ohne Ersatz; mit freier Person gedeckt; ohne Aufwand nie als gedeckt", async () => {
+    const r = await gutachten(T.lt);
+    const frueh = () => r.probe.dienste.find((d) => d.dienst === "Frueh");
+    expect([r.probe.geprueft, r.probe.nichtGeprueft, frueh()]).toEqual([2, 0, undefined]);   // Spät am Vortag, Früh am Tag: Ersatz ist frei
+    const eng = { id: "m", dienstarten: DIENSTE, personen: [P("x1")], abweichungen: { [`x1|${TAG}`]: "F" }, abwesenheiten: [],
+      einspruenge: [], qualifikationen: [], einheiten: [{ id: "e1", name: "Station" }], einstellungen: { ruhezeit: 11 } };
+    const o = gutachtenText(eng, "2099-03");
+    expect(o.probe.dienste).toEqual([{ dienst: "Frueh", anzahlTage: 1, tage: [TAG], weitereTage: 0 }]);
+    expect(o.eng.join(" ")).toMatch(/„Frueh“: An 1 Tag .*weder/);
+    const knapp = gutachtenText({ ...eng }, "2099-03", 0);
+    expect([knapp.probe.geprueft, knapp.probe.nichtGeprueft, knapp.probe.dienste]).toEqual([0, 1, []]);
+    expect(knapp.eng.join(" ")).toMatch(/unvollständig/);
+    expect(knapp.gut.join(" ")).not.toMatch(/Ausfall/);
   });
   it("leerer Monat: nichts zu begutachten, keine Stärken behauptet", async () => {
     const r = await gutachten(T.lt, { ym: "2099-07" });

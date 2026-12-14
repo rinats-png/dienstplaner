@@ -13,6 +13,7 @@ export const GUTACHTEN_ROLLEN = Object.freeze(["leitung", "planer"]);
 export const GUTACHTEN_UI = Object.freeze({
   titel: "Plan-Gutachten", knopf: "Gutachten erstellen", wartet: "Wird berechnet …", gut: "Gut aufgebaut", konflikte: "Konflikte",
   eng: "Wo es eng werden kann", empfehlung: "Empfehlung", tage: "Tage", weitere: "weitere", schritt: "Möglicher Schritt",
+  probe: "Tage ohne Ersatz bei Ausfall",
   zuViele: "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.", fehler: "Das Gutachten konnte nicht erstellt werden. Bitte noch einmal versuchen.",
 });
 
@@ -40,6 +41,11 @@ export function GutachtenText({ ergebnis }) {
           {k.weitereTage > 0 ? ` und ${k.weitereTage} ${T.weitere}` : ""}. {T.schritt}: {k.naechsterSchritt}</li>)}</ul>
       </>}
       <Saetze titel={T.eng} saetze={ergebnis.eng} />
+      {ergebnis.probe && ergebnis.probe.dienste.length > 0 && <>
+        <h3>{T.probe}</h3>
+        <ul>{ergebnis.probe.dienste.map((d, i) => <li key={i}>{d.dienst}: {d.tage.map(fLang).join(", ")}
+          {d.weitereTage > 0 ? ` und ${d.weitereTage} ${T.weitere}` : ""}</li>)}</ul>
+      </>}
       <p><strong>{T.empfehlung}:</strong> {ergebnis.empfehlung}</p>
       <p>{ergebnis.hinweis}</p>
     </div>);
