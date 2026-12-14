@@ -45,7 +45,7 @@
     "pruefung:oberflaeche": "vitest run pruefungen/oberflaeche-selbstservice.test.js pruefungen/telefon-bedienung.test.js pruefungen/zwischenabnahme-nachbesserung.test.js pruefungen/kleinkram-1213.test.js pruefungen/planung-durchgang-1213.test.js",
     "pruefung:render": "vitest run pruefungen/w2-zeitraum-personen.test.js pruefungen/w2-zeitraum-auslastung.test.js pruefungen/w2-schichtdienst-planer.test.js pruefungen/w2-sondereinsatz-loeschen.test.js pruefungen/w2-regelsperre-meldung.test.js pruefungen/regelsperre-eintrag-w9.test.js pruefungen/anw-t03-1-ablehnung-sichtbar.test.js pruefungen/w2-einfuehrung-dialog.test.js pruefungen/oberflaeche-render.test.js pruefungen/w79-f7-bedarf-offen.test.js pruefungen/w80-f7-rest.test.js pruefungen/personal-rollenauswahl-name.test.js pruefungen/rollen-oberflaeche-knoepfe.test.js pruefungen/leitungscode-ohne-person.test.js pruefungen/verwaltung-robust-w5.test.js pruefungen/w2-e3-grenzen.test.js pruefungen/w56-d2-stempeln-abschnitte.test.js pruefungen/w56-w5b-kontrollgang.test.js pruefungen/w56-review.test.js",
     "pruefung:personendaten": "vitest run pruefungen/personendaten.test.js",
-    "pruefung:mandanten": "vitest run pruefungen/mandanten.test.js",
+    "pruefung:mandanten": "vitest run pruefungen/mandanten.test.js pruefungen/mandantentrennung-matrix.test.js",
     "pruefung:mandanten-http": "node --import ./werkzeug/betreiber-faktor-vorlauf.mjs pruefungen/mandanten.mjs",
     "pruefung:sicherungen": "vitest run pruefungen/sicherungen.test.js pruefungen/sicherung-markenkollision.test.js pruefungen/sicherung-fehler-differenziert.test.js",
     "pruefung:wiederherstellung-schutz": "vitest run pruefungen/wiederherstellung-schutz.test.js pruefungen/p2-26-wiederherstellen-zuordnungen.test.js",
