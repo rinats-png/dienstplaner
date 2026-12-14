@@ -2333,9 +2333,9 @@ async function behandeln(req, context, ctx) {
         /* ZEIT-D: Nur dann erfasst die Oberfläche die Hinweise zur Gerätezeit und zeigt der Leitung die Gründe. Nur mit
            beiden Schaltern (plaus entsteht nur an Stempeln mit Zeitmodell 2); AUS: keine Angabe. */
         ...(s.rolle !== "betreiber" && zeitPlausibilitaetAn() && zeitmodellZwei() ? { zeitPlausibilitaet: true } : {}),
-        /* Auswertungskarten der Oberfläche: nur Kennzeichen für die Leitung; Inhalt und Rechte beim jeweiligen Weg. */
+        /* Auswertungskarten der Oberfläche: nur Kennzeichen (Leitung; Hinweise auch Planung); Inhalt und Rechte beim jeweiligen Weg. */
         ...(s.rolle === "leitung" && s.demo !== true && vorgabenProbelaufAn() ? { vorgabenProbelauf: true } : {}),
-        ...(s.rolle === "leitung" && s.demo !== true && leitstandHinweiseAn() ? { leitstandHinweise: true } : {}),
+        ...((s.rolle === "leitung" || s.rolle === "planer") && s.demo !== true && leitstandHinweiseAn() ? { leitstandHinweise: true } : {}),
         ...(s.rolle === "leitung" && s.demo !== true && s.person !== null && s.person !== undefined && einsatzAuswertungAn()
           ? { einsatzAuswertung: true } : {}),
         /* Nachweise verlängerter Einsätze (selber Schalter): auch für die eigene Person ohne Leitungsrolle. */

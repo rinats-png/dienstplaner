@@ -71,10 +71,14 @@ describe("Karte Probelauf", () => {
 });
 
 describe("Karte Leitstand-Hinweise", () => {
-  it("Schalter aus: nichts; an: nur die Leitung", () => {
+  it("Schalter aus: nichts; an: Leitung, Planung ohne Wochenbriefing", () => {
     expect(zeig(LeitstandHinweise, { sitz: sitz() })).toBe("");
     auswertungSchalterSetzen({ leitstandHinweise: true });
-    for (const r of ["planer", "mitarbeiter", "betriebsrat"]) expect(zeig(LeitstandHinweise, { sitz: sitz(r) }), r).toBe("");
+    for (const r of ["subplaner", "mitarbeiter", "betriebsrat"]) expect(zeig(LeitstandHinweise, { sitz: sitz(r) }), r).toBe("");
+    const planung = zeig(LeitstandHinweise, { sitz: sitz("planer") });
+    expect(planung).toContain("Frühwarnungen");
+    expect(planung).toContain("Abschluss-Prüfliste");
+    expect(planung).not.toContain("Wochenbriefing");
     const html = zeig(LeitstandHinweise, { sitz: sitz() });
     expect(html).toContain("data-leitstand-hinweise");
     expect(html).toContain("Wochenbriefing");
@@ -170,9 +174,10 @@ describe("GET /api/bestand meldet die Kennzeichen (echter Handler)", () => {
     for (const s of SCHALTER) delete process.env[s];
     expect(await lesen("LT")).toEqual([]);
   });
-  it("Schalter an: nur die Leitung bekommt sie, nie die Demo", async () => {
+  it("Schalter an: die Leitung alle, die Planung nur die Hinweise, nie die Demo", async () => {
     for (const s of SCHALTER) process.env[s] = "true";
     expect(await lesen("LT")).toEqual(KENNZEICHEN);
-    for (const wer of ["PL", "SV", "MA", "BR", "DLT"]) expect(await lesen(wer), wer).toEqual([]);
+    expect(await lesen("PL")).toEqual(["leitstandHinweise"]);
+    for (const wer of ["SV", "MA", "BR", "DLT"]) expect(await lesen(wer), wer).toEqual([]);
   });
 });

@@ -6,7 +6,7 @@
    ========================================================================== */
 import { bestandLesenStreng } from "./bestand.mjs";
 import { eigenerMandant, darf } from "./rechte.mjs";
-import { betriebSicht } from "./sicht.mjs";
+import { betriebSichtVoll } from "./sicht.mjs";
 import { fruehwarnungen, abschlussPruefliste, wochenbriefing } from "./leitstand-hinweise.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { mitTagesdatum } from "./engine/zeit.mjs";
@@ -38,7 +38,7 @@ export async function probelaufAusgeben({ store, sitzung, rumpf, jetzt }) {
 /* F11/F12: Leitung und Planung; F4: nur Leitung (Spezifikation Abschnitt 7.0). */
 const HINWEIS_ROLLEN = Object.freeze({ fruehwarnungen: ["leitung", "planer"], abschluss: ["leitung", "planer"], briefing: ["leitung"] });
 
-/** POST /api/leitstand-hinweise — gerechnet auf der Sicht der Rolle. */
+/** POST /api/leitstand-hinweise — gerechnet auf der Sicht der Rolle: Leitung und Planung wie GET /api/bestand (betriebSichtVoll). */
 export async function hinweiseAusgeben({ store, sitzung, rumpf, jetzt }) {
   if (!sitzungOk(sitzung) || !["leitung", "planer"].includes(sitzung.rolle)) return nein("keine-berechtigung");
   if (!rumpfNur(rumpf, ["art", "ym"]) || typeof rumpf.art !== "string" || !Object.hasOwn(HINWEIS_ROLLEN, rumpf.art)) return nein("anfrage-ungueltig");
@@ -46,7 +46,7 @@ export async function hinweiseAusgeben({ store, sitzung, rumpf, jetzt }) {
   let m;
   try { m = await eigenerBetrieb(store, sitzung); } catch { return nein("pruefung-fehlgeschlagen"); }
   if (!m) return nein("betrieb-unbekannt");
-  const sicht = betriebSicht(m, sitzung);
+  const sicht = betriebSichtVoll(m, sitzung);
   const heute = betriebstag(jetzt);
   const e = mitTagesdatum(heute, () => (rumpf.art === "fruehwarnungen" ? fruehwarnungen(sicht, heute)
     : rumpf.art === "abschluss" ? abschlussPruefliste(sicht, rumpf.ym) : wochenbriefing(sicht, heute)));

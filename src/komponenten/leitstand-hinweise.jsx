@@ -1,8 +1,8 @@
 /* ==========================================================================
-   LEITSTAND-HINWEISE OHNE KI (WP-I29, Oberfläche) — Karte der Leitung im Lagebild
+   LEITSTAND-HINWEISE OHNE KI (WP-I29, Oberfläche) — Karte für Leitung und Planung im Lagebild
 
    Nur lesend: POST /api/leitstand-hinweise, auf Anforderung. Sichtbar nur, wenn der Server `leitstandHinweise` meldet.
-   Die Sätze kommen vom Server; was er nicht bewertet, wird genannt. `start`: ein schon geladener Stand (Prüfung).
+   Das Wochenbriefing (F4) ist der Leitung vorbehalten. Die Sätze kommen vom Server; was er nicht bewertet, wird genannt. `start`: ein schon geladener Stand (Prüfung).
    ========================================================================== */
 import { useState } from "react";
 import * as SP from "../speicher.js";
@@ -29,11 +29,11 @@ function Ergebnis({ e }) {
 }
 
 export function LeitstandHinweise({ sitz, api = SP, start = null }) {
-  if (!auswertungAn("leitstandHinweise") || !sitz || !sitz.person || sitz.person.rolle !== "leitung") return null;
-  return <Karte api={api} start={start} />;
+  if (!auswertungAn("leitstandHinweise") || !sitz || !sitz.person || !["leitung", "planer"].includes(sitz.person.rolle)) return null;
+  return <Karte api={api} start={start} leitung={sitz.person.rolle === "leitung"} />;
 }
 
-function Karte({ api, start }) {
+function Karte({ api, start, leitung }) {
   const [ym, setYm] = useState((start && start.ym) || heute().slice(0, 7));
   const [ergebnis, setErgebnis] = useState(start);
   const [fehler, setFehler] = useState(null);
@@ -52,7 +52,7 @@ function Karte({ api, start }) {
       <div>Feste Regeln ohne KI auf dem gespeicherten Stand. Nur zum Lesen, ohne Namen.</div>
       <div className="zeilenkachel">
         <Btn disabled={laeuft} onClick={() => laden("fruehwarnungen")}>{HINWEIS_ARTEN.fruehwarnungen}</Btn>
-        <Btn disabled={laeuft} onClick={() => laden("briefing")}>{HINWEIS_ARTEN.briefing}</Btn>
+        {leitung && <Btn disabled={laeuft} onClick={() => laden("briefing")}>{HINWEIS_ARTEN.briefing}</Btn>}
         <Field label="Monat für den Abschluss"><Inp type="month" value={ym} disabled={laeuft}
           onChange={(ev) => { setYm(ev.target.value); setErgebnis(null); }} /></Field>
         <Btn disabled={laeuft || !ym} onClick={() => laden("abschluss")}>{HINWEIS_ARTEN.abschluss}</Btn>
