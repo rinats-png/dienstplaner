@@ -892,14 +892,14 @@ describe("9. Tauschen und Verschieben: erst die ausdrückliche Übernahme schrei
 
 describe("9. Rechnungen im Hauptprozess: nie mehrfach zugleich, nie unbegrenzt wiederholt", () => {
   const pruefe = (vorschlag, auswahl, token) => uebernehmen(vorschlag, auswahl, token, false);
-  it("parallele reine Prüfungen desselben Raums: eine rechnet, die andere ist `planer-ausgelastet`", async () => {
+  it("parallele reine Prüfungen desselben Raums: eine rechnet, die andere ist `pruefung-kurz-warten`", async () => {
     const r = await raum();
     frei(true);
     const v = await liste(r);
     const n0 = nachLaeufe();
     const [a, b] = await Promise.all([pruefe(v.vorschlag, [0], r.t.LT), pruefe(v.vorschlag, [1], r.t.LT)]);
     expect([a.status, b.status].sort()).toEqual([200, 429]);
-    expect((a.status === 429 ? a : b).code).toBe("planer-ausgelastet");
+    expect((a.status === 429 ? a : b).code).toBe("pruefung-kurz-warten");
     expect(nachLaeufe()).toBe(n0 + 1);
   });
   it("dieselbe reine Prüfung wird nicht neu gerechnet; eine andere Auswahl und die Bestätigung schon", async () => {
@@ -933,8 +933,8 @@ describe("9. Rechnungen im Hauptprozess: nie mehrfach zugleich, nie unbegrenzt w
     S.V._pruefhaken.dauerMs = 60000;
     expect((await pruefe(v.vorschlag, [0], r.t.LT)).status).toBe(200);
     const n0 = nachLaeufe(), vorher = await abdruck(r.name);
-    expect((await pruefe(v.vorschlag, [1], r.t.LT)).code).toBe("planer-ausgelastet");
-    expect((await uebernehmen(v.vorschlag, [1], r.t.LT)).code).toBe("planer-ausgelastet");
+    expect((await pruefe(v.vorschlag, [1], r.t.LT)).code).toBe("pruefung-kurz-warten");
+    expect((await uebernehmen(v.vorschlag, [1], r.t.LT)).code).toBe("pruefung-kurz-warten");
     expect([nachLaeufe(), await abdruck(r.name)]).toEqual([n0, vorher]);
     expect((await pruefe(v.vorschlag, [0], r.t.LT)).status).toBe(200);   // eben gerechnet: ohne neue Rechnung
     expect((await uebernehmen(v.vorschlag, [0], r.t.LT)).status).toBe(200);
@@ -947,7 +947,7 @@ describe("9. Rechnungen im Hauptprozess: nie mehrfach zugleich, nie unbegrenzt w
     for (const i of [0, 1, 0]) expect((await pruefe(v.vorschlag, [i], r.t.LT)).status).toBe(200);
     S.V._pruefhaken.dauerMs = 250;
     expect((await pruefe(v.vorschlag, [0, 1], r.t.LT)).status).toBe(200);
-    expect((await pruefe(v.vorschlag, [0], r.t.LT)).code).toBe("planer-ausgelastet");
+    expect((await pruefe(v.vorschlag, [0], r.t.LT)).code).toBe("pruefung-kurz-warten");
     await new Promise((f) => setTimeout(f, 1100)); // zeit-ok: die Pause läuft an der echten Uhr (performance.now), vier mal 250 ms
     expect((await pruefe(v.vorschlag, [0], r.t.LT)).status).toBe(200);
   });
@@ -961,7 +961,32 @@ describe("9. Rechnungen im Hauptprozess: nie mehrfach zugleich, nie unbegrenzt w
     expect([a.status, b.status].sort()).toEqual([200, 429]);
     S.V._pruefhaken.dauerMs = 60000;
     expect((await zurueck(false)).status).toBe(200);
-    expect((await zurueck(false)).code).toBe("planer-ausgelastet");
+    expect((await zurueck(false)).code).toBe("pruefung-kurz-warten");
     expect((await zurueck(true)).status).toBe(200);
+  });
+});
+
+describe("10. Abweisung durch Laufmarke oder Pause: die Meldung nennt die kurze Wartezeit", () => {
+  it("Laufmarke und Pause (Übernahme und Rücknahme) melden denselben Text; er nennt keine Minuten", async () => {
+    const { planerWegFehler, VORSCHLAG_FEHLER } = await import("../src/lib/planer-oberflaeche.js");
+    const r = await raum();
+    frei(true);
+    const v = await liste(r);
+    const pruefe = (auswahl) => uebernehmen(v.vorschlag, auswahl, r.t.LT, false);
+    const marke = (await Promise.all([pruefe([0]), pruefe([1])])).find((x) => x.status === 429);
+    const u = await uebernehmen(v.vorschlag, [0], r.t.LT);
+    const zurueck = () => post("rueckgaengig", { uebernahme: u.uebernahme }, r.t.LT);
+    S.V._pruefhaken.dauerMs = 60000;
+    expect((await zurueck()).status).toBe(200);
+    const pause = await zurueck();
+    for (const x of [marke, pause]) {
+      expect(x).toMatchObject({ status: 429, code: "pruefung-kurz-warten" });
+      const text = planerWegFehler(x.status, x).text;
+      expect(text).toBe(VORSCHLAG_FEHLER["pruefung-kurz-warten"]);
+      expect(text).toContain("kurz warten");
+      expect(text).not.toMatch(/Minute/);
+    }
+    /* Der gemeinsam genutzte Text der vollen Warteschlange bleibt. */
+    expect(VORSCHLAG_FEHLER["planer-ausgelastet"]).toContain("in einigen Minuten");
   });
 });

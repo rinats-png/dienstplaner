@@ -106,7 +106,7 @@ describe("2. Fehlerfälle: Text aus der Kennungstabelle, nie der Servertext", ()
     [409, "konflikt", true, false], [409, "seit-vorschlag-geaendert", true, true], [409, "bereits-uebernommen", true, true], [409, "bereits-abgelehnt", false, true],
     [409, "uebernahme-laeuft", true, true], [409, "monat-veroeffentlicht", false, false], [409, "plan-sichtbar", false, false], [409, "benutzerkennung-fehlt", false, false],
     [410, "vorschlag-abgelaufen", false, true], [404, "vorschlag-unbekannt", false, true], [422, "verbesserung-abgelehnt", false, false], [422, "aufwand-erschoepft", false, false],
-    [429, "zu-viele-vorschlaege", false, false], [429, "planer-ausgelastet", false, false], [503, "schreiben-fehlgeschlagen", false, false], [503, "planer-geschlossen", false, false],
+    [429, "zu-viele-vorschlaege", false, false], [429, "planer-ausgelastet", false, false], [429, "pruefung-kurz-warten", false, false], [503, "schreiben-fehlgeschlagen", false, false], [503, "planer-geschlossen", false, false],
     [500, "schreiben-unklar", true, true], [413, "auswahl-zu-gross", false, false], [400, "auswahl-ungueltig", false, true]];
   it("Übernahme: jede Absage trägt Text, neu laden und verbraucht wie die Tabelle; Meldung an die Anzeige", async () => {
     const { a, nachgeladen, meldungen } = aktionen();

@@ -30,7 +30,7 @@
    - Mitteilungen an Beschäftigte: keine (`versandt: false`).
    - Antworten nur mit Kennungen und Zahlen, Fehler als feste Kennungen (`code`).
    - Nachrechnung und Rücknahmewarnung rechnen synchron im Hauptprozess: je Raum steht höchstens eine reine Prüfung an
-     (`planer-ausgelastet`; die bestätigte Übernahme und Rücknahme nicht). Eine unveränderte reine Prüfung wird nicht neu gerechnet. Nach
+     (`pruefung-kurz-warten`; die bestätigte Übernahme und Rücknahme nicht). Eine unveränderte reine Prüfung wird nicht neu gerechnet. Nach
      einer langen Rechnung wird die nächste Rechnung des Raums eine Weile abgewiesen (VERBESSERN_PAUSE) — nie die Bestätigung der eben
      geprüften Auswahl und nie die bestätigte Rücknahme.
    Gehaltene Listen liegen nur im Arbeitsspeicher (wie die Planvorschläge): gebunden an Raum, Betrieb, Person und Monat, höchstens
@@ -99,7 +99,7 @@ const STATUS = Object.freeze({
   "vorschlag-abgelaufen": 410, "rueckgaengig-abgelaufen": 410,
   "verbesserung-abgelehnt": 422, "aufwand-erschoepft": 422, "rueckgaengig-ungueltig": 422, "betrieb-ungueltig": 422, "bestand-grenze": 422,
   "eintrag-abgelehnt": 422, "vorschlag-ungueltig": 422,
-  "zu-viele-vorschlaege": 429, "planer-ausgelastet": 429,
+  "zu-viele-vorschlaege": 429, "planer-ausgelastet": 429, "pruefung-kurz-warten": 429,
   "pruefung-fehlgeschlagen": 500, "anwendung-fehlgeschlagen": 500, "schreiben-unklar": 500,
   "schreiben-fehlgeschlagen": 503, "planer-geschlossen": 503,
   "planer-nicht-freigegeben": 409, "planer-pausiert": 409, "planer-im-betrieb-aus": 409, "vergangen": 409, "monat-abgeschlossen": 409,
@@ -383,7 +383,7 @@ export async function verbessernUebernahme({ store, sitzung, rumpf, jetzt }) {
   if (a.code) return nein(a.code);
   /* Reine Prüfung (schreibt nichts): je Raum steht höchstens eine an. */
   const raum = String(sitzung.bestand);
-  if (!bestaetigt && PRUEFT.has(raum)) return nein("planer-ausgelastet");
+  if (!bestaetigt && PRUEFT.has(raum)) return nein("pruefung-kurz-warten");
   /* Mehrfachklick: die Marke steht VOR dem ersten await; nur wer sie setzt, nimmt sie wieder weg. */
   const markeGesetzt = bestaetigt;
   if (markeGesetzt) v.laeuft = true;
@@ -425,7 +425,7 @@ export async function verbessernUebernahme({ store, sitzung, rumpf, jetzt }) {
       let nr;
       if (eben && (!bestaetigt || !eben.nr.ok)) nr = eben.nr;
       else {
-        if (pausiert(raum) && !(bestaetigt && eben && eben.frisch)) return nein("planer-ausgelastet");
+        if (pausiert(raum) && !(bestaetigt && eben && eben.frisch)) return nein("pruefung-kurz-warten");
         nr = gemessen(raum, () => verbesserungNachrechnen(mr, v.ym, a.auswahl, { heute }));
         v.geprueft = { gewaehlt, nr, frisch: !bestaetigt };   // `frisch`: einmal ohne Pause bestätigbar
       }
@@ -492,7 +492,7 @@ export async function verbessernRueckgaengig({ store, sitzung, rumpf, jetzt }) {
   /* Die reine Prüfung rechnet die Warnung: wie die Prüfung der Übernahme. Die bestätigte Rücknahme wird nie abgewiesen. */
   const raum = String(sitzung.bestand);
   if (!bestaetigt) {
-    if (PRUEFT.has(raum) || pausiert(raum)) return nein("planer-ausgelastet");
+    if (PRUEFT.has(raum) || pausiert(raum)) return nein("pruefung-kurz-warten");
     PRUEFT.add(raum);
   }
   const rechnen = async () => unterRaumsperre(raum, async () => {
