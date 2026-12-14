@@ -29,7 +29,7 @@ export function altlinkBereinigenAb(/** @type {any} */ eintrag) {
   return tag ? { stichtag: tag, ab: plusTage(tag, ALTLINK_BEREINIGEN_TAGE) } : null;
 }
 /** Steht der Altlink im Sperrbuch? Wirft bei unbekanntem Zustand des Buchs (fail-closed). @param {any} store @param {string} h */
-export const altlinkImSperrbuch = (store, h) => istWiderrufen(store, [sperrSchluessel(h)]);
+export const altlinkImSperrbuch = (store, h, raum) => istWiderrufen(store, [sperrSchluessel(h)], { raum });
 
 /**
  * Altfeed endgültig entfernen: der feedperson:-Index, der genau auf diesen Hash zeigt, feeddaten: und zuletzt feed:.

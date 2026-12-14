@@ -57,7 +57,7 @@ import { widerrufbuchStart, buchGeprueft } from "./server/lib/widerrufbuch.mjs";
 import { kontobuchStart, kontobuchGeprueft, KONTOBUCH_ANKER } from "./server/lib/kontowiderrufbuch.mjs";
 import { zustandRuecksprungPruefen, KEINE_KOPIE } from "./server/lib/widerrufbuchsicherung.mjs";
 import { widerrufstandBeimStart, einschraenkungenLesen, einschraenkungenNachtragen } from "./server/lib/widerrufstand.mjs";
-import { widerrufstandTorSchliessen } from "./server/lib/widerrufstand-tor.mjs";
+import { widerrufstandTorSchliessen, widerrufstandRaeumeSperren } from "./server/lib/widerrufstand-tor.mjs";
 import { ENTWICKLUNGSUMGEBUNGEN, pfefferStartFehler } from "./server/lib/umgebung.mjs";
 import { loeschbuchStart } from "./server/lib/loeschbuch.mjs";
 import { verlustbuchPruefen, befundText } from "./server/lib/verlustbuch.mjs";
@@ -596,11 +596,16 @@ try {
   const st = getStore({ name: "centric", consistency: "strong" });
   const n = await widerrufstandBeimStart(st);
   if (n.ruht || n.beendet) console.warn(`Widerrufstand: ${n.ruht} Zugänge ruhend gesetzt, ${n.beendet} Personen mit Austritt beendet`);
-  if (n.unlesbar) console.error(`WARNUNG Widerrufstand: ${n.unlesbar} Raum/Räume nicht lesbar und nicht abgeglichen`);
+  if (n.gesperrt.length) {
+    /* Nur diese Räume, bis zum nächsten Start (widerrufstand-tor.mjs). Nur die Anzahl ins Protokoll. */
+    widerrufstandRaeumeSperren(n.gesperrt);
+    console.error(`FEHLER Widerrufstand: ${n.gesperrt.length} Raum/Räume nicht abgeglichen (${n.unlesbar} nicht lesbar) und gesperrt `
+      + `(Zugänge dort: 503). ${n.ursache} Ursache beheben und neu starten (BETRIEBSHANDBUCH.md §5.2a).`);
+  }
   try { await einschraenkungenNachtragen(st, await einschraenkungenLesen(st)); }
   catch (e) { console.error(`WARNUNG Widerrufstand: ${e && e.message ? e.message : e} Einschränkungen der Ablage sind nicht ins Buch nachgetragen.`); }
 } catch (e) {
-  /* Nicht anwendbar (Buch unlesbar oder fehlend, Abgleich auch nach Wiederholung gescheitert): Eine ältere Ablage
+  /* Nicht anwendbar (Buch unlesbar oder fehlend, Raumliste nicht lesbar, auch nach Wiederholung): Eine ältere Ablage
      belebte sonst Ruhende und Ausgeschiedene — bis zum nächsten Start gilt nur der Betreiberzugang
      (widerrufstand-tor.mjs). Vorübergehend: Die Sperre widerruft nichts. */
   widerrufstandTorSchliessen();

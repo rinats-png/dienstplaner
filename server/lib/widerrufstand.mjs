@@ -18,6 +18,7 @@ import { einschraenkungen } from "./rueckkehr.mjs";
 import { geltendePerson } from "./personengueltig.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { protokoll } from "./schutz.mjs";
+import { widerrufstandZuFuer } from "./widerrufstand-tor.mjs";
 
 export const PERSONSPERRE = "personsperre";
 export const PERSONFREI = "personfrei";
@@ -103,8 +104,11 @@ export async function einschraenkungenFesthalten(store, raum, alterStand, neuerS
     /* Nur lesen, solange nichts einzutragen ist: Ein Stand ohne Einschränkung legt kein Buch an. */
     const { zustandsVerzeichnis } = await import("./schluesselepoche.mjs");
     const buch = await kontobuchLesen(zustandsVerzeichnis());
-    const { neu: dazu, frei } = aenderungenAmBuch(buch, liste, true);
-    if (dazu.length || frei.length) await eintragen(store, liste, { aufheben: true, grund: "gespeichert" });
+    /* Ist der Stand dieses Raums nicht angewandt (widerrufstand-tor.mjs), fehlt der Ablage womöglich eine
+       Einschränkung: dann nur ergänzen, nichts aufheben. */
+    const aufheben = !widerrufstandZuFuer(raum);
+    const { neu: dazu, frei } = aenderungenAmBuch(buch, liste, aufheben);
+    if (dazu.length || frei.length) await eintragen(store, liste, { aufheben, grund: "gespeichert" });
   } catch {
     await protokoll("schreiben", "system", "fehler", `${raum}: Widerrufstand der Personen nicht festgehalten`, { weg: "bestand" })
       .catch(() => {});
@@ -207,9 +211,10 @@ export async function widerrufstandAnwenden(store, { jetzt = new Date() } = {}) 
 }
 
 /**
- * Serverstart: wie widerrufstandAnwenden, aber vorübergehende Fehler begrenzt wiederholen, bevor das Tor schließt.
- * Wiederholt werden nur die Räume, die gescheitert oder nicht lesbar waren.
- * @returns {Promise<{ruht: number, beendet: number, unlesbar: number}>}
+ * Serverstart: wie widerrufstandAnwenden, aber vorübergehende Fehler begrenzt wiederholen. Wiederholt werden nur die
+ * Räume, die gescheitert oder nicht lesbar waren. Was danach noch offen ist, steht in `gesperrt` (der Aufrufer sperrt
+ * genau diese Räume). Wirft nur, wenn der gemeinsame Bestand (Buch, Raumliste) nicht prüfbar ist.
+ * @returns {Promise<{ruht: number, beendet: number, unlesbar: number, gesperrt: string[], ursache: string}>}
  */
 export async function widerrufstandBeimStart(store, { jetzt = new Date(), versuche = 3, pause = 1000 } = {}) {
   const zahlen = { ruht: 0, beendet: 0 };
@@ -219,9 +224,11 @@ export async function widerrufstandBeimStart(store, { jetzt = new Date(), versuc
     try { r = await anwenden(store, { jetzt, zahlen, nur }); }
     catch (e) { if (n >= versuche) throw e; }
     if (r) {
-      if (!r.gescheitert.length && (!r.unlesbar.length || n >= versuche)) return { ...zahlen, unlesbar: r.unlesbar.length };
-      if (n >= versuche) throw raumFehler(r);
-      nur = [...r.gescheitert, ...r.unlesbar];
+      const offen = [...r.gescheitert, ...r.unlesbar];
+      if (!offen.length || n >= versuche)
+        return { ...zahlen, unlesbar: r.unlesbar.length, gesperrt: offen,
+          ursache: r.gescheitert.length ? raumFehler(r).message : "" };
+      nur = offen;
     }
     await new Promise((ok) => setTimeout(ok, pause * n));
   }

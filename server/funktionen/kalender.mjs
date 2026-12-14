@@ -10,6 +10,7 @@ import { aktivePerson } from "../lib/personengueltig.mjs";
 import { feedTermine } from "../lib/kalenderfeed.mjs";
 import { wirkungsRaumMerken } from "../lib/wirkungsraum.mjs";
 import { feedHerkunftAus, feedHerkunftGilt } from "../lib/feedherkunft.mjs";
+import { widerrufstandZuFuer } from "../lib/widerrufstand-tor.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { kalenderUmstellungAn, kalenderUmstellungStichtag, KALENDER_UMSTELLUNG_FRUEHESTENS } from "../lib/schalter.mjs";
 import { istAltfeed, altlinkImSperrbuch, altlinkEntfernen } from "../lib/kalender-altlinks.mjs";
@@ -423,6 +424,9 @@ async function behandeln(req, anteil) {
 
       const eintrag = await store().get(`feed:${hash(geheim)}`, { type: "json" });
       if (!eintrag) return nichtGefunden();
+      /* Widerrufstand für diesen Raum nicht angewandt (widerrufstand-tor.mjs): vor jedem Zweig, der den Feed widerruft. */
+      if (widerrufstandZuFuer(eintrag.bestand))
+        return new Response("Vorübergehend nicht verfügbar", { status: 503, headers: { "retry-after": "60", "cache-control": "no-store" } });
 
       /* Commit D1f: Gilt die Berechtigung noch? Sonst dieselbe Antwort wie
          bei einem unbekannten Geheimnis. Ein Altfeed ohne Betriebskennung
@@ -435,7 +439,7 @@ async function behandeln(req, anteil) {
          Rücksicherung zurück, gilt er nicht und wird wieder entfernt — unabhängig vom Schalter. Buch nicht prüfbar: 503. */
       if (istAltfeed(eintrag)) {
         let gesperrt;
-        try { gesperrt = await altlinkImSperrbuch(store(), hash(geheim)); }
+        try { gesperrt = await altlinkImSperrbuch(store(), hash(geheim), eintrag.bestand); }
         catch { return new Response("Vorübergehend nicht verfügbar", { status: 503, headers: { "retry-after": "60", "cache-control": "no-store" } }); }
         if (gesperrt) {
           await altlinkEntfernen(store(), hash(geheim), eintrag).catch(() => {});

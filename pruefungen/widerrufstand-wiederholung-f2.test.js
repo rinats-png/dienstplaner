@@ -1,7 +1,7 @@
 /* ==========================================================================
    WIDERRUFSTAND BEIM START, FEHLER AN EINEM RAUM: Ein vorübergehender Fehler wird begrenzt wiederholt. Bleibt er,
-   gilt weiter fail-closed (nur der Betreiberzugang) — vorübergehend: Nach Behebung und Neustart gilt alles wieder,
-   was vorher galt. Echte Serverprozesse bzw. eine gestörte Ablage, nur synthetische Daten.
+   ist dieser Raum zu (widerrufstand-raumsperre-sm) — vorübergehend: Nach Behebung und Neustart gilt alles wieder,
+   was vorher galt. Global nur, wenn der gemeinsame Bestand nicht prüfbar ist. Echte Serverprozesse bzw. eine gestörte Ablage, nur synthetische Daten.
    ========================================================================== */
 // zeit-ok: echte Serverprozesse laufen auf der echten Uhr; alle fachlichen Daten sind davon unabhängig.
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -99,6 +99,7 @@ beforeAll(async () => {
   L.a = a.raum; L.b = b.raum;
   L.L1 = await code("L1", { bestand: a.raum, rolle: "leitung", person: "p_1" });
   L.L2 = await code("L2", { bestand: a.raum, rolle: "mitarbeiter", person: "p_2" });
+  L.L3 = await code("L3", { bestand: b.raum, rolle: "leitung", person: "p_1" });
   await S.widerrufbuchStart(Z.laden());
   await KB.kontobuchStart(Z.laden());
   const an = await Z.bearer(Z.daten, "/api/anmelden", null, { methode: "POST", rumpf: { zugangscode: L.L1 } });
@@ -126,25 +127,26 @@ afterAll(async () => {
 describe("Abgleich beim Start: Fehler an einem Raum", () => {
   it("vorübergehend nicht schreibbar: wird wiederholt und angewandt", () => auf(async (store) => {
     const n = await WS.widerrufstandBeimStart(gestoert(store, "setJSON", L.a, 1), { pause: 0 });
-    expect(n).toEqual({ ruht: 2, beendet: 0, unlesbar: 0 });
+    expect(n).toEqual({ ruht: 2, beendet: 0, unlesbar: 0, gesperrt: [], ursache: "" });
     expect([await ruht(store, L.a), await ruht(store, L.b)]).toEqual([true, true]);
   }), LIMIT);
 
   it("vorübergehend nicht lesbar: wird wiederholt und angewandt", () => auf(async (store) => {
     const n = await WS.widerrufstandBeimStart(gestoert(store, "getMetadata", L.a, 4), { pause: 0 });
-    expect(n).toEqual({ ruht: 2, beendet: 0, unlesbar: 0 });
+    expect(n).toEqual({ ruht: 2, beendet: 0, unlesbar: 0, gesperrt: [], ursache: "" });
     expect(await ruht(store, L.a)).toBe(true);
   }), LIMIT);
 
-  it("bleibend nicht schreibbar: nach begrenzten Versuchen Abbruch; die anderen Räume sind abgeglichen", () => auf(async (store) => {
-    await expect(WS.widerrufstandBeimStart(gestoert(store, "setJSON", L.a, 3), { pause: 0 }))
-      .rejects.toThrow(/1 Raum\/Räume.*Aussetzer/);
+  it("bleibend nicht schreibbar: nach begrenzten Versuchen gesperrt; die anderen Räume sind abgeglichen", () => auf(async (store) => {
+    const n = await WS.widerrufstandBeimStart(gestoert(store, "setJSON", L.a, 3), { pause: 0 });
+    expect([n.gesperrt, n.unlesbar]).toEqual([[L.a], 0]);
+    expect(n.ursache).toMatch(/1 Raum\/Räume.*Aussetzer/);
     expect([await ruht(store, L.a), await ruht(store, L.b)], "genau drei Versuche").toEqual([false, true]);
   }), LIMIT);
 
-  it("bleibend nicht lesbar: wie bisher gezählt, die anderen Räume sind abgeglichen", () => auf(async (store) => {
+  it("bleibend nicht lesbar: gezählt und gesperrt, die anderen Räume sind abgeglichen", () => auf(async (store) => {
     const n = await WS.widerrufstandBeimStart(gestoert(store, "getMetadata", L.a, Infinity), { pause: 0 });
-    expect(n).toEqual({ ruht: 1, beendet: 0, unlesbar: 1 });
+    expect(n).toEqual({ ruht: 1, beendet: 0, unlesbar: 1, gesperrt: [L.a], ursache: "" });
     expect(await ruht(store, L.b)).toBe(true);
   }), LIMIT);
 
@@ -165,12 +167,13 @@ describe("Serverstart", () => {
     } finally { await anhalten(s); }
   }, LIMIT);
 
-  it("bleibender Schreibfehler: nur vorübergehend gesperrt — nach dem Neustart gilt wieder, was vorher galt", async () => {
+  it("bleibender Schreibfehler: nur dieser Raum, nur vorübergehend gesperrt — nach dem Neustart gilt wieder, was vorher galt", async () => {
     const daten = await kopieVon(L.ablageAlt, "daten"), zustand = await kopieVon(L.zustand, "zustand");
     let s = await starten(daten, zustand, stoerung(1000));
     try {
       expect(await zugaenge(s), s.log()).toEqual({ leitungCode: 503, leitungSitzung: 503, leitungFeed: 503, gesperrtePerson: 503 });
-      expect(s.log()).toMatch(/FEHLER Widerrufstand: Abgleich in 1 Raum\/Räumen .*Neustart/);
+      expect(s.log()).toMatch(/FEHLER Widerrufstand: 1 Raum\/Räume .*gesperrt.*Aussetzer.*neu starten/);
+      expect(await status(s, "/api/anmelden", { rumpf: { zugangscode: L.L3 } }), "anderer Raum").toBe(200);
     } finally { await anhalten(s); }
     s = await starten(daten, zustand);
     try {

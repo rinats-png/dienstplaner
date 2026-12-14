@@ -97,6 +97,7 @@ import { istTestOderDemoraum, testraumMailFrei, testraumMailTagMax, testraumMail
 import { mailbestaetigungModus, adresseBestaetigt, bestaetigungEntfernen } from "./mailbestaetigung.mjs";
 import { aktivePerson } from "./personengueltig.mjs";
 import { bindungEntwertet } from "./betriebsfolge.mjs";
+import { widerrufstandZuFuer } from "./widerrufstand-tor.mjs";
 
 export const KANAELE = ["mail", "push"];
 const ENDGUELTIG = ["gesendet", "uebersprungen", "gescheitert"];
@@ -660,6 +661,8 @@ export async function nachfassen(store, { jetzt = Date.now(), max = 100, durchsi
   for (const w of faellig.slice(0, max)) {
     if (Number.isFinite(bis) && Date.now() >= bis) break;
     try {
+      /* Widerrufstand für diesen Raum nicht angewandt: nichts hinaus und nichts entfallen lassen, später erneut. */
+      if (widerrufstandZuFuer(w.raum)) { await zurueckstellen(w); continue; }
       if (!staende.has(w.raum)) {
         const g = await bestandLesen(store, w.raum).catch(() => null);
         staende.set(w.raum, g && g.bestand ? g.bestand : null);

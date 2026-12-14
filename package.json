@@ -160,7 +160,7 @@
     "pruefung:sicherung-ablage": "vitest run pruefungen/sicherung-ablage.test.js",
     "pruefung:passwoerter": "vitest run pruefungen/passwoerter.test.js",
     "pruefung:token": "vitest run pruefungen/token.test.js",
-    "pruefung:sitzungen": "vitest run pruefungen/sitzungen.test.js pruefungen/sitzungsende-anmeldung.test.js pruefungen/rueckkehr-zugang-s1.test.js pruefungen/wiedererteilung-s1.test.js pruefungen/widerrufstand-s1.test.js pruefungen/leitungscode-frist-s1.test.js pruefungen/widerrufstand-start-s1e.test.js pruefungen/widerrufbuch-neu-abbruch-s1e.test.js pruefungen/widerrufstand-wiederholung-f2.test.js pruefungen/widerrufstand-ohne-umkehrbarkeit-f2.test.js",
+    "pruefung:sitzungen": "vitest run pruefungen/sitzungen.test.js pruefungen/sitzungsende-anmeldung.test.js pruefungen/rueckkehr-zugang-s1.test.js pruefungen/wiedererteilung-s1.test.js pruefungen/widerrufstand-s1.test.js pruefungen/leitungscode-frist-s1.test.js pruefungen/widerrufstand-start-s1e.test.js pruefungen/widerrufbuch-neu-abbruch-s1e.test.js pruefungen/widerrufstand-wiederholung-f2.test.js pruefungen/widerrufstand-raumsperre-sm.test.js pruefungen/widerrufstand-aufrufer-sm.test.js pruefungen/widerrufstand-ohne-umkehrbarkeit-f2.test.js",
     "pruefung:post": "vitest run pruefungen/post.test.js",
     "pruefung:mail-push-produktion": "vitest run pruefungen/mail-push-produktion.test.js --testTimeout=60000",
     "pruefung:testraum-mail": "vitest run pruefungen/testraum-mail.test.js",

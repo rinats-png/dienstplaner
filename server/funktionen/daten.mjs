@@ -1722,7 +1722,7 @@ async function behandeln(req, context, ctx) {
       let widerrufUnklar = false;
       if (eintragV) {
         try {
-          if (await istWiderrufen(store, [neuS, altS, fundSchluessel, eintragV.ersetztDurch], { betreiber: eintragV.rolle === "betreiber" }))
+          if (await istWiderrufen(store, [neuS, altS, fundSchluessel, eintragV.ersetztDurch], { betreiber: eintragV.rolle === "betreiber", raum: eintragV.bestand }))
             eintragV = { ...eintragV, gesperrt: true };
         } catch { widerrufUnklar = true; eintragV = { ...eintragV, gesperrt: true }; }
       }

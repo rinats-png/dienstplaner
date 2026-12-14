@@ -838,11 +838,21 @@ wieder, auch inzwischen widerrufene). Beim Weg „ohne" werden erst alle Zugäng
 Bricht der Lauf ab (auch mit „Raum/Räume nicht lesbar"), Ursache beheben und **denselben Aufruf wiederholen**; bis dahin
 fehlt das Buch, und der Server lässt die betroffenen Zugänge nicht zu.
 
-**Nicht anwendbar beim Start.** Ist das Konto-Widerrufbuch unlesbar oder fehlt es, obwohl die Ablage eines kennt (oder
-bricht der Abgleich ab), startet der Server mit `FEHLER Widerrufstand`. Bis zum nächsten Start gilt dann **nur der
-Betreiberzugang**: Konto, Zugangscode, laufende Sitzungen und Kalenderfeeds antworten mit 503, `/gesund` warnt unter
-`kontowiderrufbuch`. Ursache beheben (beschädigte Datei beiseitelegen, Kopie zurückholen, §5.2) und **neu starten** —
-Zurücklegen im laufenden Betrieb genügt nicht. Ein Start ohne Buch, das es nie gab (neue Installation), sperrt nichts.
+**Nicht anwendbar beim Start.** Der Server versucht den Abgleich bis zu dreimal und meldet danach
+`FEHLER Widerrufstand`. Wie weit die Sperre reicht, hängt davon ab, was nicht prüfbar ist:
+
+- **Alle** – Konto-Widerrufbuch unlesbar oder fehlend (obwohl die Ablage eines kennt) oder Raumliste nicht lesbar: Bis
+  zum nächsten Start gilt nur der Betreiberzugang. Konto, Zugangscode, laufende Sitzungen und Kalenderfeeds antworten
+  mit 503.
+- **Einzelne Räume** – ein Raum ist nicht lesbar oder sein Abgleich scheitert: Nur dort antworten Zugangscode, laufende
+  Sitzungen, Betriebsauswahl, Kalenderfeeds, Sicherungsschlüssel, Einladungen und Ersteinrichtung mit 503; wartende
+  Mail- und Push-Zustellungen bleiben liegen. Andere Räume, die Kontoanmeldung und der Betreiberzugang gelten weiter.
+
+Nichts wird dabei widerrufen oder entfernt. `/gesund` steht auf Warnung; die Lage `kontowiderrufbuch` nennt nur die
+Anzahl der Räume. Ursache beheben (beschädigte Datei beiseitelegen, Kopie zurückholen, §5.2) und **neu starten** —
+Reparieren oder Zurücklegen im laufenden Betrieb genügt nicht. Während einer Sperre keine Zugänge in gesperrten Räumen
+neu erteilen; sie gälten erst nach dem Neustart und unterliegen dann dem Abgleich. Ein Start ohne Buch, das es nie gab
+(neue Installation), sperrt nichts.
 
 **Person ruht nach einem Neustart erneut.** Das Buch wird beim Start nur ergänzt, nie gelockert. Ließ sich eine
 Aufhebung (Entsperren, Rückkehr nach Austritt) nicht ins Buch schreiben (Protokoll: „Widerrufstand der Personen nicht
