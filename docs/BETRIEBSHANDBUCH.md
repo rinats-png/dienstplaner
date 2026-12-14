@@ -676,6 +676,9 @@ docker compose run --rm --no-deps centric-dp-web node server/werkzeug/zugang-neu
 docker compose start centric-dp-web
 ```
 
+- Vor Vorschau und Ausführung wendet das Werkzeug den Widerrufstand (§5.2a) auf den genannten Raum an. Das schränkt nur
+  ein und kann Zugänge ruhen lassen oder beenden; die Ausgabe nennt es dann. Lässt er sich nicht anwenden, wird nichts
+  erteilt oder entsperrt: Ursache beheben, dann erneut.
 - `--art konto` braucht `--email` (bestehendes, aktives Konto mit bestätigter Adresse). Ein Konto mit einer Rolle in
   einem anderen Raum wird nie zugeordnet; dann ein eigenes Konto für diesen Betrieb.
 - `--austritt-aufheben`: nur wenn im Betrieb niemand den Personendatensatz selbst berichtigen kann; dann zählt die
@@ -754,7 +757,8 @@ docker compose run --rm --no-deps centric-dp-web node server/werkzeug/zugang-neu
 ```
 
 Alle Sitzungen der Person (und die Anmeldungen ihrer Konten) enden; die Anmeldung ist mit allen Faktoren neu.
-Kalender-Feed, Sicherungsschlüssel und Push-Anmeldung richtet sie neu ein. Widerrufenes bleibt widerrufen.
+Kalender-Feed, Sicherungsschlüssel und Push-Anmeldung richtet sie neu ein. Widerrufenes bleibt widerrufen. Im
+Widerrufbuch hebt `entsperren` nur die Ruhe auf, nie einen Austritt.
 
 Noch offene Einladungen und laufende Ersteinrichtungscodes der Person nennt die Vorschau; `entsperren` widerruft sie,
 damit nichts Altes wieder einlösbar wird. Ändert sich daran etwas nach der Vorschau, wird abgewiesen (neue Vorschau).

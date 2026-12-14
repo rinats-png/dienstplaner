@@ -2,6 +2,8 @@
    WIEDERERTEILUNG EINES BEENDETEN ZUGANGS DURCH DEN BETREIBER (Stabilisierung S1, Betreiberentscheidung 14.12.2026)
 
    Regeln hinter server/werkzeug/zugang-neu-erteilen.mjs. Kein HTTP-Weg ruft dieses Modul auf.
+   Das Werkzeug wendet vorher den Widerrufstand des Zielraums an (zielraumAbgleichen); Entsperren hebt im Buch nur die
+   Ruhe auf, nie einen Austritt.
 
    Zwei Fälle der Neuerteilung: ein neuer Zugangscode für eine Leitung, oder die erneute Zuordnung eines bestätigten
    E-Mail-Kontos. Dritter Fall, `entsperren`: Die nach einer bloßen Statussperre ruhenden Zugänge (rueckkehr.mjs) gelten
@@ -47,6 +49,7 @@ import { ERSTEINRICHTUNG_ROLLEN, ersteinrichtungsZugang, ersteinrichtungOffen, e
 import { offeneEinladungen, einladungenDerPersonenWiderrufen } from "./einladungen.mjs";
 import { ueberallAbmelden } from "./accountanmeldung.mjs";
 import { zustandsVerzeichnis } from "./schluesselepoche.mjs";
+import { nurRuheAufheben, widerrufstandRaumAnwenden } from "./widerrufstand.mjs";
 import { protokoll } from "./schutz.mjs";
 
 export const VORGANGSBUCH = "betreiber-wiedererteilungen.jsonl";
@@ -101,6 +104,20 @@ async function betriebLesen(store, raum, mandantId) {
   const stellen = liste.map((m, i) => (m && m.id === mandantId ? i : -1)).filter((i) => i >= 0);
   if (stellen.length !== 1) return nein("In diesem Raum gibt es diesen Betrieb nicht (genau einmal).");
   return { bestand: g.bestand, stand: g.stand, mandant: liste[stellen[0]], betrieb: stellen[0] };
+}
+
+/**
+ * Vor Vorschau und Ausführung: den Widerrufstand des Zielraums anwenden (schränkt nur ein). Die Ablage kann älter sein
+ * als das Buch, und die Raumsperre des Servers gilt in diesem Prozess nicht. Scheitert es, geschieht nichts weiter.
+ * Aufrufer: nur unter der Prozesssperre.
+ */
+export async function zielraumAbgleichen(store, raum, mandantId) {
+  await betriebLesen(store, raum, mandantId);
+  try { return await widerrufstandRaumAnwenden(store, raum); }
+  catch {
+    return nein("Der Widerrufstand dieses Raums ließ sich nicht anwenden. Nichts erteilt oder entsperrt. Ursache beheben "
+      + "(BETRIEBSHANDBUCH.md §5.2a), dann erneut.");
+  }
 }
 
 /**
@@ -582,7 +599,7 @@ async function entsperren(store, plan) {
     const r = /** @type {any} */ (await ueberallAbmelden(accountId));
     if (!r || r.fehler) return nein("Die Sitzungen des Kontos ließen sich nicht beenden. Nichts entsperrt.");
   }
-  if (!(await ruheAufheben(store, plan.raum, wer, { durch: "betreiber-wiedererteilung" })).ok)
+  if (!(await nurRuheAufheben(() => ruheAufheben(store, plan.raum, wer, { durch: "betreiber-wiedererteilung" }))).ok)
     return nein("Die Ruhe ließ sich nicht aufheben (Stand geändert). Nichts entsperrt.");
 }
 

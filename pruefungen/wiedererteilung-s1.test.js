@@ -10,7 +10,14 @@ import path from "node:path";
 import { aufbauen, adresse, GUT } from "./hilfen/szenario.mjs";
 
 /* Für den Abbruch mitten im Ablauf: die Code-Erzeugung kann auf Ansage scheitern. */
-const stoerung = vi.hoisted(() => ({ code: false }));
+const stoerung = vi.hoisted(() => ({ code: false, abgleich: false }));
+vi.mock("../server/lib/wiedereintritt-zugaenge.mjs", async (echt) => {
+  const m = /** @type {any} */ (await echt());
+  return { ...m, zugaengeDerPersonenZurueckziehen: (...a) => {
+    if (stoerung.abgleich) throw new Error("Störung");
+    return m.zugaengeDerPersonenZurueckziehen(...a);
+  } };
+});
 vi.mock("../server/lib/zugangscode-ersteinrichtung.mjs", async (echt) => {
   const m = /** @type {any} */ (await echt());
   return { ...m, codeErzeugen: () => { if (stoerung.code) throw new Error("Störung"); return m.codeErzeugen(); } };
@@ -1290,5 +1297,60 @@ describe("S1: ältere Sicherung zurückspielen", () => {
       await vergessen();
       for (const d of [neueDaten, neuerZustand]) await rm(d, { recursive: true, force: true });
     }
+  }, LIMIT);
+});
+
+/* SM-1: Das Werkzeug läuft in einem eigenen Prozess ohne Raumsperre. Die Ablage ist hier älter als das Buch: Sie kennt nur
+   die Ruhe, das Buch auch den Austritt. */
+describe("S1-Werkzeug: Raum mit nicht angewandtem Widerrufstand", () => {
+  async function ablageAelterAlsBuch(was) {
+    const l = await betrieb(was);
+    await sperren(l.raum);
+    await aktivieren(l.raum);
+    const v = await entsperrVorschau(l.raum);
+    expect(v.ok, v.text).toBe(true);
+    const WS = await import("../server/lib/widerrufstand.mjs");
+    const KB = await import("../server/lib/kontowiderrufbuch.mjs");
+    const wer = KB.personKennung(l.raum, "m1", "p_2");
+    await WS.einschraenkungenNachtragen(Z.laden(), [{ wer, soll: [{ art: "austritt", ab: FORT }] }]);
+    const offen = async () => (WS.offeneEinschraenkungen(await KB.kontobuchGeprueft(Z.laden())).get(wer) || [])
+      .map((x) => x.art).sort();
+    expect(await offen()).toEqual(["austritt", "ruht"]);
+    const befehl = ["entsperren", ...entsperrAngaben(l.raum), "--kanal", kanaele(v)[0], "--zustimmung-am", HEUTE,
+      "--aktenzeichen", `AZ-${was}`, "--bestaetigung", abdruck(v)];
+    return { l, v, befehl, offen, WS };
+  }
+
+  it("Entsperren wendet den Stand zuerst an: Ein Austritt aus dem Buch bleibt, der Zugang endet", async () => {
+    const { l, befehl, offen } = await ablageAelterAlsBuch("abgleichzuerst");
+    const r = await werkzeug(befehl);
+    expect(r.ok, r.text).toBe(false);
+    expect(await offen()).toContain("austritt");
+    expect((await anmeldenMitCode(l.code)).status).not.toBe(200);
+    expect((await entsperrVorschau(l.raum)).text).toMatch(/keinen ruhenden Zugang/);
+  }, LIMIT);
+
+  it("scheitert das Anwenden, geschieht nichts: weder Vorschau noch Entsperren", async () => {
+    const { l, befehl, offen } = await ablageAelterAlsBuch("abgleichfehler");
+    stoerung.abgleich = true;
+    try {
+      for (const r of [await entsperrVorschau(l.raum), await werkzeug(befehl), await vorschau({ raum: l.raum })]) {
+        expect(r.ok, r.text).toBe(false);
+        expect(r.text).toMatch(/Widerrufstand dieses Raums/);
+      }
+    } finally { stoerung.abgleich = false; }
+    expect((await personVon(l.raum)).zugangRuht).toBe(true);
+    expect(await offen()).toEqual(["austritt", "ruht"]);
+    expect(await L.vorgangsbuchLesen()).not.toContainEqual(expect.objectContaining({ raum: l.raum }));
+  }, LIMIT);
+
+  it("Entsperren hebt im Buch nur die Ruhe auf, nie einen Austritt — auch ohne vorheriges Anwenden", async () => {
+    const { l, v, offen, WS } = await ablageAelterAlsBuch("nurruhe");
+    await L.wiedererteilen(Z.laden(), { wunsch: { raum: l.raum, mandantId: "m1", personId: "p_2", art: "entsperren", anfrageAm: HEUTE },
+      bestaetigung: abdruck(v), kanal: kanaele(v)[0], zustimmungAm: HEUTE, aktenzeichen: "AZ-nurruhe-direkt", betreiber: "pruefung" });
+    expect(await offen()).toEqual(["austritt"]);
+    /* Der nächste Serverstart beendet damit, was das Entsperren gerade freigab. */
+    await WS.widerrufstandAnwenden(Z.laden());
+    expect((await anmeldenMitCode(l.code)).status).not.toBe(200);
   }, LIMIT);
 });

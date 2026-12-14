@@ -35,7 +35,7 @@ import { Writable } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { ablageBelegen } from "../lib/prozesssperre.mjs";
 import { getStore } from "../lib/ablage.mjs";
-import { betreiberNachweis, planErmitteln, wiedererteilen, kontaktHinterlegen, kontaktWiderrufen, Abgewiesen }
+import { betreiberNachweis, planErmitteln, wiedererteilen, kontaktHinterlegen, kontaktWiderrufen, zielraumAbgleichen, Abgewiesen }
   from "../lib/betreiber-wiedererteilung.mjs";
 
 const WERTE = { "--raum": "raum", "--betrieb": "mandantId", "--person": "personId", "--art": "art", "--email": "email",
@@ -155,7 +155,8 @@ function planText(p) {
  * @returns {Promise<{ok: boolean, text: string}>}
  */
 export async function ausfuehren(argv, env, { eingabe, terminal }) {
-  const nein = (text) => ({ ok: false, text: `FEHLER: ${text}\n` });
+  let abgeglichen = "";
+  const nein = (text) => ({ ok: false, text: `${abgeglichen}FEHLER: ${text}\n` });
   let sperre = null;
   try {
     const a = argumente(argv);
@@ -179,11 +180,15 @@ export async function ausfuehren(argv, env, { eingabe, terminal }) {
       await kontaktWiderrufen({ raum: a.raum, mandantId: a.mandantId, kontakt: a.kontakt, betreiber });
       return { ok: true, text: ["WIDERRUFEN.", "", "Danach: Server starten.", ""].join("\n") };
     }
+    const n = await zielraumAbgleichen(store, a.raum, a.mandantId);
+    if (n.ruht || n.beendet)
+      abgeglichen = `Zuvor den Widerrufstand des Raums angewandt: ${n.ruht} Zugänge ruhend gesetzt, `
+        + `${n.beendet} Personen mit Austritt beendet.\n`;
     const wunsch = { raum: a.raum, mandantId: a.mandantId, personId: a.personId, art: a.art, email: a.email || null,
       anfrageAm: a.anfrageAm, austrittAufheben: a.austrittAufheben, sperreUebergehen: a.sperreUebergehen };
     if (a.befehl === "vorschau") {
       const p = await planErmitteln(store, wunsch);
-      return { ok: true, text: ["VORSCHAU — nichts geändert.", ...planText(p), "",
+      return { ok: true, text: [abgeglichen ? `${abgeglichen}VORSCHAU — nichts erteilt.` : "VORSCHAU — nichts geändert.", ...planText(p), "",
         `Abdruck für --bestaetigung: ${p.abdruck}`, ""].join("\n") };
     }
     const r = await wiedererteilen(store, { wunsch, bestaetigung: a.bestaetigung, kanal: a.kanal,
@@ -191,10 +196,10 @@ export async function ausfuehren(argv, env, { eingabe, terminal }) {
       rueckrufAm: a.rueckrufAm || null, nachweis: a.nachweis || null });
     const x = /** @type {any} */ (r);
     if (r.plan.art === "entsperren")
-      return { ok: true, text: ["ENTSPERRT.", planText(r.plan)[0],
+      return { ok: true, text: [`${abgeglichen}ENTSPERRT.`, planText(r.plan)[0],
         ...(r.protokolliert ? [] : ["WARNUNG: Protokollzeile nicht geschrieben (das Vorgangsbuch ist vollständig)."]),
         "", "Danach: Server starten.", ""].join("\n") };
-    return { ok: true, text: ["ERTEILT.", ...planText(r.plan).slice(0, r.plan.sperreUebergangen ? 4 : 3),
+    return { ok: true, text: [`${abgeglichen}ERTEILT.`, ...planText(r.plan).slice(0, r.plan.sperreUebergangen ? 4 : 3),
       ...(x.code ? ["", "Neuer Zugangscode (nur hier, einmal; nicht per E-Mail schicken; erste Anmeldung binnen 72 Stunden):", `  ${x.code}`] : []),
       ...(x.ersteinrichtung ? ["", `Ersteinrichtungscode (nur hier, einmal; gültig bis ${x.ersteinrichtung.bis}):`,
         `  ${x.ersteinrichtung.code}`] : []),

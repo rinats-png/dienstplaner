@@ -12,6 +12,7 @@
 
    Aus dem Buch wird die Ablage nur eingeschränkt, nie gelockert.
    ========================================================================== */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomBytes } from "node:crypto";
 import { kontobuchFortschreiben, kontobuchGeprueft, kontobuchLesen, personKennung } from "./kontowiderrufbuch.mjs";
 import { einschraenkungen } from "./rueckkehr.mjs";
@@ -39,7 +40,11 @@ export function offeneEinschraenkungen(buch) {
   return aus;
 }
 
-/** Was wäre zu schreiben? `aufheben`: auch Zeilen aufheben, die der neue Stand nicht mehr trägt. */
+const nurRuhe = new AsyncLocalStorage();
+/** Schreibvorgänge in `arbeit` heben im Buch höchstens die Ruhe auf, nie einen Austritt (Entsperren). */
+export const nurRuheAufheben = (arbeit) => nurRuhe.run(true, arbeit);
+
+/** Was wäre zu schreiben? `aufheben`: auch Zeilen aufheben, die der neue Stand nicht mehr trägt ("ruht": nur die Ruhe). */
 function aenderungenAmBuch(buch, liste, aufheben) {
   const offen = offeneEinschraenkungen(buch);
   const neu = [], frei = [];
@@ -47,7 +52,7 @@ function aenderungenAmBuch(buch, liste, aufheben) {
     const da = offen.get(wer) || [];
     const gewollt = new Map(soll.map((e) => [marke(e), e]));
     for (const [m, e] of gewollt) if (!da.some((x) => marke(x) === m)) neu.push({ wer, art: e.art, ab: e.ab });
-    if (aufheben) for (const x of da) if (!gewollt.has(marke(x))) frei.push(x.key);
+    if (aufheben) for (const x of da) if (!gewollt.has(marke(x)) && (aufheben !== "ruht" || x.art === "ruht")) frei.push(x.key);
   }
   return { neu, frei };
 }
@@ -106,7 +111,7 @@ export async function einschraenkungenFesthalten(store, raum, alterStand, neuerS
     const buch = await kontobuchLesen(zustandsVerzeichnis());
     /* Ist der Stand dieses Raums nicht angewandt (widerrufstand-tor.mjs), fehlt der Ablage womöglich eine
        Einschränkung: dann nur ergänzen, nichts aufheben. */
-    const aufheben = !widerrufstandZuFuer(raum);
+    const aufheben = !widerrufstandZuFuer(raum) && (nurRuhe.getStore() ? "ruht" : true);
     const { neu: dazu, frei } = aenderungenAmBuch(buch, liste, aufheben);
     if (dazu.length || frei.length) await eintragen(store, liste, { aufheben, grund: "gespeichert" });
   } catch {
@@ -208,6 +213,18 @@ export async function widerrufstandAnwenden(store, { jetzt = new Date() } = {}) 
   const r = await anwenden(store, { jetzt, zahlen });
   if (r.gescheitert.length) throw raumFehler(r);
   return { ...zahlen, unlesbar: r.unlesbar.length };
+}
+
+/**
+ * Nur ein Raum, für Werkzeuge im eigenen Prozess (sie sehen die Raumsperre des Servers nicht): vor jeder Handlung dort
+ * anwenden. Wirft, wenn der Raum nicht vollständig abgeglichen ist.
+ * @returns {Promise<{ruht: number, beendet: number}>}
+ */
+export async function widerrufstandRaumAnwenden(store, raum, { jetzt = new Date() } = {}) {
+  const zahlen = { ruht: 0, beendet: 0 };
+  const r = await anwenden(store, { jetzt, zahlen, nur: [raum] });
+  if (r.gescheitert.length || r.unlesbar.length) throw raumFehler(r);
+  return zahlen;
 }
 
 /**
