@@ -596,3 +596,9 @@ Inhalt: § 34a GewO – neue Sicherheits- und Leitstellenbetriebe prüfen Bewach
 - Inhalt: Plan verbessern schlägt zusätzlich Tauschen und Verschieben vor und ersetzt auf Posten mit Pool (sofort wirksam, da der Planvorschlag eingeschaltet ist; Übernahme nur nach Bestätigung). Abgeschaltet mitgeliefert: Erklärfunktion (F1/F2), Erklärtext zum Planvorschlag (F13), Plan-Gutachten (F18), Governance-Blatt, gesperrter Buchungsweg der Leitung.
 - Prüfungen: CI auf dem ausgelieferten Commit vollständig grün (18 Prüfungen); unabhängige Prüfungen der Änderungen mit „ausliefern ja“.
 - Vorprüfung 0 Fehler, Wiederherstellungsprobe (Snapshot `e0dd2a6a…`) 1912 gleich / 0 abweichend / 0 fehlend, 6 Bestände lesbar, healthy, 0 Neustarts, 200/200/200, API ohne Anmeldung 401.
+
+## 4bk — 14.12.2026, 02:15 Uhr (MEZ), Abschluss der Entwicklungsphase
+- Bild `centric-dp:006029bd` (`sha256:5ca21efd5cdc6d8de2dff1f9050823196c359590a53d06703818f67efbacdd1b`), Commit `006029bdf15e0d3a8973c8fc7c6c1c7fce4d3825`; Rückweg `centric-dp:ad832920`, Satz `.vor-20261214T011432Z`.
+- Inhalt: Plan-Gutachten (F18) um Belastbarkeitsprobe, nachgerechnete Änderungszahl, Weg zu „Plan verbessern“ und Sprung zum Tag ergänzt (abgeschaltet); Registernotizen und Betriebshandbuch nachgeführt.
+- Prüfungen: CI auf dem ausgelieferten Commit vollständig grün (18 von 18). Oberfläche des abgeschalteten Gutachtens nicht im Browser geprüft.
+- Vorprüfung 0 Fehler, Wiederherstellungsprobe (Snapshot `6d69a4b8…`) 1912 gleich / 0 abweichend / 0 fehlend, 6 Bestände lesbar, healthy, 0 Neustarts, 200/200/200, API ohne Anmeldung 401.
