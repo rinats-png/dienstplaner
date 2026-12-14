@@ -34,7 +34,7 @@
 # =====================================================================
 
 # ---------------------------------------------------------------------
-FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS bauen
+FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS bauen
 WORKDIR /app
 ENV CI=true
 COPY package.json package-lock.json ./
@@ -51,13 +51,13 @@ ENV VITE_ANWENDUNG_URL=$VITE_ANWENDUNG_URL \
 RUN npm run build
 
 # ---------------------------------------------------------------------
-FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS laufzeit
+FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS laufzeit
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 
 # ---------------------------------------------------------------------
-FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS bild
+FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS bild
 ENV NODE_ENV=production \
     PORT=3000 \
     CENTRIC_DATEN=/data \
