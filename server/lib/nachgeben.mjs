@@ -284,32 +284,6 @@ export function* jsonSchritte(wert, schreibe) {
 }
 
 /**
- * JSON.stringify(wert) als Strom (UTF-8), dessen Bytes VOR der Rückgabe vollständig gebaut sind — in Stücken, außerhalb
- * des Heaps. Für große Antworten: Ein Text in einem Stück läge so groß wie der Bestand selbst neben ihm im Heap. Anders
- * als jsonStrom hält der Strom den Wert nicht fest (er ist fertig, bevor gesendet wird; ein langsamer Empfänger
- * verlängert nicht, wie lange der Wert gebraucht wird).
- * @param {any} wert @param {{ stueckZeichen?: number }} [o] @returns {Promise<ReadableStream<Uint8Array>>}
- */
-export async function jsonFertigStrom(wert, { stueckZeichen = 65536 } = {}) {
-  /** @type {Array<Uint8Array | null>} */
-  const stuecke = [];
-  /** @type {string[]} */
-  let teile = [];
-  let laenge = 0;
-  const abschliessen = () => { if (laenge) stuecke.push(Buffer.from(teile.join(""), "utf8")); teile = []; laenge = 0; };
-  await inHaeppchen(jsonSchritte(wert, (s) => { teile.push(s); laenge += s.length; if (laenge >= stueckZeichen) abschliessen(); }));
-  abschliessen();
-  let i = 0;
-  return new ReadableStream({
-    pull(c) {
-      if (i >= stuecke.length) { c.close(); return; }
-      c.enqueue(/** @type {Uint8Array} */ (stuecke[i]));
-      stuecke[i++] = null;   // Gesendetes nicht festhalten
-    },
-  });
-}
-
-/**
  * Bytezahl (UTF-8) von JSON.stringify(wert), ohne den Text zu bauen, als Schritte.
  * @param {any} wert @returns {Generator<void, number, void>}
  */

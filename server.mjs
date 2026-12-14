@@ -28,6 +28,7 @@
    ========================================================================== */
 
 import { uebergangLauf } from "./server/lib/b3-uebergang.mjs";
+import { mitSendefristSenden } from "./server/lib/sendefrist.mjs";
 import { altfehlerLauf } from "./server/lib/altfehler-hinweis.mjs";
 import { verfallLauf } from "./server/lib/lohnfreigabe-verfall.mjs";
 import { createServer } from "node:http";
@@ -324,15 +325,10 @@ async function antwortSenden(antwort, res, nurKopf) {
   for (const [name, wert] of Object.entries(SICHERHEIT)) if (!(name in kopf)) kopf[name] = wert;
 
   res.writeHead(antwort.status, kopf);
-  if (nurKopf || !antwort.body) { res.end(); return; }
-  await new Promise((erfuellt, verworfen) => {
-    const strom = Readable.fromWeb(/** @type {any} */ (antwort.body));
-    strom.on("error", verworfen);
-    /* Geht der Aufrufer vorher, darf der Quellstrom nicht offen bleiben. */
-    res.on("close", () => { strom.destroy(); erfuellt(); });
-    res.on("error", verworfen);
-    strom.pipe(res);
-  });
+  if (nurKopf || !antwort.body) { antwort.body?.cancel().catch(() => {}); res.end(); return; }
+  /* Mit Sendefrist: Wer nicht liest, hält die Antwort nicht für immer im Speicher (lib/sendefrist.mjs). Geht der
+     Aufrufer vorher, wird der Quellstrom geschlossen. */
+  await mitSendefristSenden(Readable.fromWeb(/** @type {any} */ (antwort.body)), res);
 }
 
 /**

@@ -5,13 +5,22 @@
    Legt einen synthetischen Betrieb an (wie werkzeug/wp48-messung.mjs),
    startet `node server.mjs` — auf Wunsch in einer eigenen cgroup mit
    Speichergrenze (werkzeug/p0-last.sh) — und schickt N Stempel zugleich.
-   Danach wird der gespeicherte Stand von der Platte gelesen und mit den
-   Antworten verglichen: verloren, doppelt, falsch gemeldet.
+   Danach wird der gespeicherte Stand von der Platte gelesen und verglichen:
+   mit den Antworten (verloren, falsch gemeldet, Inhalt, Ereigniskennung,
+   doppelt gebucht) und mit dem Stand vor dem Lauf (nichts Fremdes geändert).
+   Antworten auf das Lesen werden auf ihren Inhalt geprüft. Exitcode 1, wenn
+   ein Lauf abstürzt oder eine Prüfung fehlschlägt (`befunde`); eine Absage
+   mit 503/429 ist kein Befund, mit --wiederholen am Ende doch.
 
      werkzeug/p0-last.sh -- --personen 150 --monate 24 [--parallel 50]
        [--laeufe 3] [--ablauf stempel|voll|lesen] [--wiederholen] [--spur]
        [--code <Ordner mit server.mjs>] [--segmentweise] [--kerne 3] [--teilput 20] [--profil]
        [--wellen 2]  (Welle 1 „start“, Welle 2 „ende“)  [--schalter CENTRIC_…,…]  [--gc]  [--nebenher N]
+       [--doppelt]           jeder Stempel zweimal zugleich mit derselben Kennung
+       [--korrektur]         offene Korrekturrevision für den Vormonat
+       [--langsam N]         N Abrufe der Leitung, deren Antwort nie gelesen wird (vor der Welle geöffnet)
+       [--drossel N --kbs 2048]  N Abrufe, die mit dieser Rate lesen; müssen vollständig ankommen
+       [--abwarten S]        danach S Sekunden warten und zählen, wie viele nie gelesene Abrufe der Server beendet hat
    ========================================================================== */
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -28,6 +37,7 @@ const PARALLEL = Number(wert("--parallel", 50)), LAEUFE = Number(wert("--laeufe"
 const ABLAUF = wert("--ablauf", "stempel");
 const CODE = path.resolve(wert("--code", "."));
 const CGROUP = process.env.CENTRIC_MESS_CGROUP || null;
+const befunde = [];
 const PORT = 3911;
 
 const imp = (p) => import(path.join(CODE, p));
@@ -52,6 +62,7 @@ let ort, tokens, bestandMB, kernKB;
   const b = personenAngleichen(bestandErzeugen(N, monateBis(monatPlus(LAUFEND, 2), M)));
   const m = b.mandanten[0];
   for (const d of m.dienstarten) { d.mindest = { mo_do: 0, fr: 0, sa: 0, so: 0 }; d.mindestQual = {}; }
+  if (hat("--korrektur")) m.monatsabschluss = { [monatPlus(LAUFEND, -1)]: { korrektur: { offen: true, anlass: "fehler", grund: "Lastprüfung mit offener Korrektur" } } };
   ort = m.standorte[0];
   bestandMB = Math.round(Buffer.byteLength(JSON.stringify(b)) / 1048576 * 100) / 100;
   await bestandSchreiben(getStore({ name: "centric", consistency: "strong" }), raum, b, { durch: "Mess" });
@@ -63,6 +74,23 @@ let ort, tokens, bestandMB, kernKB;
   for (const p of [m.personen[0], ...m.personen.filter((x) => x.rolle === "mitarbeiter").slice(0, PARALLEL)]) tokens.push(await sitzung(p));
 }
 const [leitung, ...ma] = tokens;
+/* Stand vor dem Lauf, je Eintrag als Text: Was nicht gestempelt wurde, muss genau so bleiben. */
+const TAFELN = ["einstempeln", "erfassung"];
+const eintragsTexte = (m) => Object.fromEntries(TAFELN.map((t) => [t, new Map(Object.entries(m[t] || {}).map(([k, v]) => [k, JSON.stringify(v)]))]));
+let saat, saatPersonen;
+{
+  const m = (await bestandLesenStreng(getStore({ name: "centric", consistency: "strong" }), raum)).bestand.mandanten[0];
+  saat = eintragsTexte(m);
+  saatPersonen = m.personen.length;
+}
+/* Antwort der Leitung auf das Lesen: vollständig und gültig (alle Personen, alle Stempel des Ausgangsstands). */
+function leseFehler(daten) {
+  const m = daten?.bestand?.mandanten?.[0];
+  if (!m) return "kein Bestand";
+  if (m.personen?.length !== saatPersonen) return `Personen ${m.personen?.length} statt ${saatPersonen}`;
+  for (const k of saat.einstempeln.keys()) if (!m.einstempeln?.[k]) return `Stempel ${k} fehlt`;
+  return null;
+}
 
 let ip = 0;
 const anfrage = (pfad, { methode = "GET", token, rumpf } = {}) => new Promise((fertig) => {
@@ -82,6 +110,34 @@ const anfrage = (pfad, { methode = "GET", token, rumpf } = {}) => new Promise((f
   if (text) r.write(text);
   r.end();
 });
+
+/* Abruf, dessen Antwort nicht (kbs = 0) oder gedrosselt gelesen wird. `kopf`: Status, sobald er da ist; `ende`: ganzer
+   Rumpf gelesen (oder abgerissen). */
+function langsamerAbruf(token, kbs) {
+  let melden, fertig, antwort = null, halten = kbs === 0;
+  const kopf = new Promise((r) => { melden = r; });
+  const ende = new Promise((r) => { fertig = r; });
+  const r = http.request({ host: "127.0.0.1", port: PORT, path: "/api/bestand", agent: false, headers: {
+    origin: `http://127.0.0.1:${PORT}`, "x-forwarded-for": `10.200.${(ip++) & 255}.5`, authorization: `Bearer ${token}` } }, (a) => {
+    antwort = a;
+    const teile = [];
+    let n = 0; const t0 = performance.now();
+    a.on("data", (d) => {
+      teile.push(d); n += d.length;
+      if (!kbs) return;
+      const zuFrueh = n / (kbs * 1024) * 1000 - (performance.now() - t0);
+      if (zuFrueh > 20) { a.pause(); setTimeout(() => a.resume(), zuFrueh); }
+    });
+    a.on("close", () => { let daten = null; try { daten = JSON.parse(Buffer.concat(teile)); } catch { /* unvollständig */ }
+      fertig({ status: a.statusCode, voll: a.complete && daten !== null, daten, bytes: n }); });
+    a.on("error", () => {});
+    if (halten) a.pause();
+    melden(a.statusCode);
+  });
+  r.on("error", (e) => { melden(e.code || "abbruch"); fertig({ status: e.code || "abbruch", voll: false, daten: null, bytes: 0 }); });
+  r.end();
+  return { kopf, ende, weiterlesen: () => { halten = false; antwort?.resume(); }, weg: () => r.destroy() };
+}
 
 /* Messhaken im Server: Heapspitze (5-ms-Takt, dazu nach jeder Speicherbereinigung); mit --spur jede große
    JSON-Umwandlung mit Heapstand und Aufrufer. */
@@ -142,12 +198,22 @@ async function lauf(nr) {
   const status = async (feld) => { try { return Math.round(Number(new RegExp(`${feld}:\\s+(\\d+)`).exec(await readFile(`/proc/${srv.pid}/status`, "utf8"))[1]) / 1024); }
     catch { return null; } };
   const erg = { lauf: nr, personen: N, monate: M, bestandMB, kernKB, parallel: PARALLEL, ablauf: ABLAUF, node: process.versions.node };
+  const befund = (t) => befunde.push(`Lauf ${nr}: ${t}`);
+  const lesenPruefen = (was, r) => {
+    if (r.status === 503) return;
+    if (r.status !== 200) return befund(`${was}: Status ${r.status}`);
+    const f = leseFehler(r.daten);
+    if (f) befund(`${was}: Antwort fehlerhaft (${f})`);
+  };
+  const langsame = [];
   try {
     erg.leerlaufMB = await status("VmRSS");
     if (ABLAUF === "voll" || ABLAUF === "lesen") {
       const gelesen = [];
       for (let i = 0; i < 3; i++) {
-        gelesen.push((await anfrage("/api/bestand", { token: leitung.token })).status);
+        const r = await anfrage("/api/bestand", { token: leitung.token });
+        lesenPruefen("Lesen", r);
+        gelesen.push(r.status);
         if (hat("--gc")) { await new Promise((r) => setTimeout(r, 1500)); const z = await zaehler(); console.log("nach GET", i + 1, JSON.stringify(z)); }
       }
       for (let i = 0; i < 3; i++) gelesen.push((await anfrage("/api/bestand", { token: ma[i].token })).status);
@@ -174,18 +240,23 @@ async function lauf(nr) {
       }
     }
     if (ABLAUF === "lesen") {
-      if (tot()) erg.absturz = /heap out of memory|OOMDetails/.test(log) ? "Heap erschöpft" : `beendet ${srv.exitCode ?? srv.signalCode}`;
+      if (tot()) { erg.absturz = /heap out of memory|OOMDetails/.test(log) ? "Heap erschöpft" : `beendet ${srv.exitCode ?? srv.signalCode}`; befund(`Absturz: ${erg.absturz}`); }
       return erg;
     }
     await zaehler();
     await writeFile(`/proc/${srv.pid}/clear_refs`, "5").catch(() => {});
     let laeuft = true; const puls = [];
     const pulsen = (async () => { while (laeuft && !tot()) { puls.push((await anfrage("/gesund")).ms); await new Promise((r) => setTimeout(r, 25)); } })();
+    /* Langsame Empfänger vor der Welle öffnen: ihre Antworten liegen dann schon im Server. */
+    for (let i = 0; i < Number(wert("--langsam", 0)); i++) { const x = langsamerAbruf(leitung.token, 0); langsame.push(x); await x.kopf; }
+    const gedrosselt = [];
+    for (let i = 0; i < Number(wert("--drossel", 0)); i++) { const x = langsamerAbruf(leitung.token, Number(wert("--kbs", 2048))); gedrosselt.push(x); await x.kopf; }
+    if (langsame.length) erg.langsam = (await Promise.all(langsame.map((x) => x.kopf))).join(" ");
     /* Jede Person stempelt einmal, alle zugleich, mit Ereigniskennung wie die Oberfläche. --wiederholen: wie der
        Stempelpuffer — bei 503/429 oder Abbruch dieselbe Kennung nach Retry-After noch einmal. */
     const versuche = [];
-    const stempeln = async (s, i, art) => {
-      const rumpf = { art, lat: ort.lat, lon: ort.lon, accuracy: 20, clientEventId: randomUUID() };
+    const stempeln = async (s, art, id) => {
+      const rumpf = { art, lat: ort.lat, lon: ort.lon, accuracy: 20, clientEventId: id };
       const t0 = performance.now();
       let r;
       for (let v = 0; v < (hat("--wiederholen") ? 12 : 1); v++) {
@@ -195,23 +266,42 @@ async function lauf(nr) {
         if (tot()) break;
         await new Promise((ok) => setTimeout(ok, (r.retry || 2) * 1000));
       }
-      return { ...r, person: s.person, gesamtMs: performance.now() - t0 };
+      return { ...r, person: s.person, art, id, gesamtMs: performance.now() - t0 };
+    };
+    /* Eine Welle; --doppelt schickt jeden Stempel zweimal zugleich. Je Person: die erfolgreiche Antwort, sonst die erste. */
+    const welle = async (art) => {
+      const paare = await Promise.all(ma.slice(0, PARALLEL).map((s) => {
+        const id = randomUUID();
+        return Promise.all((hat("--doppelt") ? [0, 1] : [0]).map(() => stempeln(s, art, id)));
+      }));
+      return paare.map((p) => p.find((r) => r.status === 200 && !r.daten?.wiederholt) || p.find((r) => r.status === 200) || p[0]);
     };
     /* --nebenher N: zugleich N Abrufe des Bestands durch die Leitung (Plan geöffnet während des Schichtwechsels). */
     const nebenher = Promise.all(Array.from({ length: Number(wert("--nebenher", 0)) }, () => anfrage("/api/bestand", { token: leitung.token })));
     const t0 = performance.now();
-    const antworten = await Promise.all(ma.slice(0, PARALLEL).map((s, i) => stempeln(s, i, "start")));
+    const antworten = await welle("start");
     erg.dauerMs = Math.round(performance.now() - t0);
     let enden = null;
     if (Number(wert("--wellen", 1)) > 1) {
       /* Ein Ende in derselben Minute ergäbe die Dauer 0 (zur Prüfung) — gespeichert wird es trotzdem. */
       const t1 = performance.now();
-      enden = await Promise.all(ma.slice(0, PARALLEL).map((s, i) => stempeln(s, i, "ende")));
+      enden = await welle("ende");
       erg.welle2Ms = Math.round(performance.now() - t1);
     }
     const neben = await nebenher;
-    if (neben.length) erg.nebenher = neben.map((r) => r.status).join(" ");
+    if (neben.length) { erg.nebenher = neben.map((r) => r.status).join(" "); neben.forEach((r) => lesenPruefen("Lesen nebenher", r)); }
     laeuft = false; await pulsen;
+    if (gedrosselt.length) {
+      const g = await Promise.all(gedrosselt.map((x) => x.ende));
+      erg.gedrosselt = g.map((r) => `${r.status}${r.status === 200 ? (r.voll ? " vollständig" : " ABGERISSEN") : ""}`).join(", ");
+      g.forEach((r) => { if (r.status === 200 && !r.voll) befund("gedrosselter Abruf abgerissen"); else if (r.status === 200) lesenPruefen("gedrosselt", r); else if (r.status !== 503) befund(`gedrosselt: Status ${r.status}`); });
+    }
+    if (langsame.length && Number(wert("--abwarten", 0)) && !tot()) {
+      await new Promise((r) => setTimeout(r, Number(wert("--abwarten")) * 1000));
+      langsame.forEach((x) => x.weiterlesen());
+      const l = await Promise.all(langsame.map((x) => x.ende));
+      erg.langsamNachWarten = l.map((r) => (r.status === 200 ? (r.voll ? "vollständig" : "vom Server beendet") : r.status)).join(", ");
+    }
     const zaehlen = (l) => l.reduce((a, x) => ((a[x] = (a[x] || 0) + 1), a), {});
     erg.status = zaehlen(antworten.map((r) => `${r.status}${r.daten && r.daten.code ? ` ${r.daten.code}` : ""}`));
     erg.versuche = zaehlen(versuche);
@@ -221,24 +311,48 @@ async function lauf(nr) {
     if (!tot()) Object.assign(erg, await zaehler(), { rssSpitzeMB: await status("VmHWM") });
     if (CGROUP) erg.cgroupSpitzeMB = await readFile(`${CGROUP}/memory.peak`, "utf8").then((t) => Math.round(Number(t) / 1048576)).catch(() => null);
     await new Promise((r) => setTimeout(r, 200));
-    if (tot()) erg.absturz = /heap out of memory|OOMDetails/.test(log) ? "Heap erschöpft" : `beendet ${srv.exitCode ?? srv.signalCode}`;
+    if (tot()) { erg.absturz = /heap out of memory|OOMDetails/.test(log) ? "Heap erschöpft" : `beendet ${srv.exitCode ?? srv.signalCode}`; befund(`Absturz: ${erg.absturz}`); }
+    langsame.forEach((x) => x.weg());
     if (!tot()) { srv.kill(); await new Promise((r) => (tot() ? r() : srv.once("exit", r))); }
     /* Abgleich mit der Platte. */
     process.env.CENTRIC_DATEN = env.CENTRIC_DATEN; process.env.CENTRIC_ZUSTAND = env.CENTRIC_ZUSTAND;
-    const da2 = await bestandLesenStreng(getStore({ name: "centric", consistency: "strong" }), raum);
-    const st = da2.bestand.mandanten[0].einstempeln || {};
-    const gespeichert = new Set(antworten.map((r) => r.person).filter((p) => st[`${p}|${tageHeute}`]?.start));
-    if (enden) {
-      const okEnde = enden.filter((r) => r.status === 200);
-      erg.welle2 = { status: enden.reduce((a, r) => ((a[r.status] = (a[r.status] || 0) + 1), a), {}),
-        gespeichert: enden.filter((r) => st[`${r.person}|${tageHeute}`]?.ende).length,
-        falscherErfolg: okEnde.filter((r) => !st[`${r.person}|${tageHeute}`]?.ende).length,
-        istZeiten: enden.filter((r) => da2.bestand.mandanten[0].erfassung?.[`${r.person}|${tageHeute}`]).length };
+    const mandant = (await bestandLesenStreng(getStore({ name: "centric", consistency: "strong" }), raum)).bestand.mandanten[0];
+    const st = mandant.einstempeln || {};
+    const alle = [...antworten, ...(enden || [])];
+    const feld = { start: "ereignisStart", ende: "ereignisEnde" };
+    /* Wo jede Ereigniskennung steht (auch im zweiten Abschnitt). */
+    const stellen = new Map();
+    for (const [k, e] of Object.entries(st)) for (const x of [e, e?.abschnitt2]) for (const f of Object.values(feld)) {
+      if (x?.[f]) stellen.set(x[f], [...(stellen.get(x[f]) || []), k]);
     }
-    const ok = antworten.filter((r) => r.status === 200).map((r) => r.person);
-    erg.gespeichert = gespeichert.size;
-    erg.falscherErfolg = ok.filter((p) => !gespeichert.has(p)).length;
-    erg.gespeichertOhneErfolg = [...gespeichert].filter((p) => !ok.includes(p)).length;
+    const gebucht = (r) => (stellen.get(r.id) || []).length;
+    const ok = (r) => r.status === 200;
+    const inhaltFalsch = alle.filter((r) => ok(r) && !(() => {
+      const k = `${r.person}|${r.daten?.datum || tageHeute}`, e = st[k], a = r.daten?.eintrag;
+      if (!e || !a || e[feld[r.art]] !== r.id || e[r.art] !== a[r.art]) return false;
+      /* Die letzte Welle: der ganze Eintrag und die Zeiterfassung wie in der Antwort. */
+      if (r.art === "ende" || !enden) { if (JSON.stringify(e) !== JSON.stringify(a)) return false; }
+      return !(r.art === "ende" && r.daten.erfassung) || JSON.stringify(mandant.erfassung?.[k]) === JSON.stringify(r.daten.erfassung);
+    })());
+    const erwartet = new Set(alle.filter(ok).map((r) => `${r.person}|${r.daten?.datum || tageHeute}`));
+    let fremd = 0;
+    for (const t of TAFELN) {
+      const jetzt = mandant[t] || {};
+      for (const [k, v] of saat[t]) if (!erwartet.has(k) && JSON.stringify(jetzt[k]) !== v) fremd += 1;
+      for (const k of Object.keys(jetzt)) if (!saat[t].has(k) && !erwartet.has(k)) fremd += 1;
+    }
+    erg.gespeichert = antworten.filter((r) => gebucht(r) > 0).length;
+    erg.falscherErfolg = alle.filter((r) => ok(r) && !gebucht(r)).length;
+    erg.gespeichertOhneErfolg = alle.filter((r) => !ok(r) && gebucht(r)).length;
+    erg.doppeltGebucht = alle.filter((r) => gebucht(r) > 1).length;
+    erg.inhaltFalsch = inhaltFalsch.length;
+    erg.fremdGeaendert = fremd;
+    if (hat("--korrektur")) erg.mitwirkende = Object.values(mandant.monatsabschluss || {}).flatMap((e) => e.korrektur?.autoren || []).length;
+    for (const f of ["falscherErfolg", "gespeichertOhneErfolg", "doppeltGebucht", "inhaltFalsch", "fremdGeaendert"]) if (erg[f]) befund(`${f} = ${erg[f]}`);
+    const unerwartet = alle.filter((r) => !ok(r) && !(!hat("--wiederholen") && (r.status === 503 || r.status === 429))).map((r) => r.status);
+    if (unerwartet.length) befund(`Stempel nicht gespeichert: ${JSON.stringify(zaehlen(unerwartet))}`);
+    if (enden) erg.welle2 = { status: zaehlen(enden.map((r) => r.status)), gespeichert: enden.filter((r) => gebucht(r) > 0).length,
+      istZeiten: enden.filter((r) => mandant.erfassung?.[`${r.person}|${r.daten?.datum || tageHeute}`]).length };
     process.env.CENTRIC_DATEN = env0.CENTRIC_DATEN; process.env.CENTRIC_ZUSTAND = env0.CENTRIC_ZUSTAND;
   } finally {
     if (!tot()) { srv.kill(); await new Promise((r) => (tot() ? r() : srv.once("exit", r))); }
@@ -254,3 +368,4 @@ try {
 } finally {
   await rm(wurzel, { recursive: true, force: true });
 }
+if (befunde.length) { console.log(JSON.stringify({ befunde })); process.exitCode = 1; }

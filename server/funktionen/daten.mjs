@@ -101,7 +101,8 @@ import { austrittFehler, letzteLeitungFehler, austrittProtokollZeilen } from "..
 import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, ohneWirkung, speicherwegAnonym } from "../lib/loeschlauf.mjs";
 import { stichtage } from "../lib/aufbewahrung.mjs";
 import { standortLoeschen } from "../lib/standortloeschung.mjs";
-import { nachgeben, inHaeppchen, jsonStrom, jsonBytesSchritte, jsonFertigStrom } from "../lib/nachgeben.mjs";
+import { nachgeben, inHaeppchen, jsonStrom, jsonBytesSchritte } from "../lib/nachgeben.mjs";
+import { ANTWORTPUFFER, antwortPlatzPruefen, jsonGepuffert } from "../lib/antwortpuffer.mjs";
 import { fensterAusAnfrage, sichtImFenster, monatAusSicht, monateDerSicht, FENSTER_ETAG_ENDUNG } from "../lib/lesefenster.mjs";
 import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionenSchritte, sichtBetrieb, beruehrteVersionenSchritte, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen } from "../lib/teilweg.mjs";
 import { bestandLesen, bestandLesenStreng, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
@@ -143,7 +144,7 @@ import { KRANK_SCHRITTE, krankSchrittErlaubt, krankmeldungMelden, krankmeldungSc
 import { selbstauskunftStellen, selbstauskunftEntscheiden, zweiterAbschnittNachzuholen } from "../lib/selbstauskunft.mjs";
 import { schreibKontext } from "../lib/schreibkontext.mjs";
 import { abschlussSperre, abschlussWiderspruch, abschliessenSchritte, wiederoeffnen, lohnexportBestaetigen, lohnexportFreigeben, korrekturBeginnen, korrekturFreigeben, korrekturVerwerfen, abgewiesenVermerken, letzteWiederoeffnung,
-  monatAbgeschlossen, MONAT_ABGESCHLOSSEN, korrekturOffen, hatOffeneKorrektur, hatLaufendeKorrektur,
+  monatAbgeschlossen, MONAT_ABGESCHLOSSEN, korrekturOffen, hatOffeneKorrektur, hatLaufendeKorrektur, laufendeKorrekturMonate,
   LOHNEXPORT_AN, LOHNEXPORT_AKTIONEN, LOHNEXPORT_NICHT_FREIGEGEBEN, KLAERUNG_AKTIONEN, klaerung, SELBSTKLAERUNG_HINWEIS } from "../lib/monatsabschluss.mjs";
 import { regelHinweise, uhrDauerAbweichend, spurGrund, spurHinweise, pauseZuLang } from "../lib/zeitregeln.mjs";
 import { schreibwegPruefen, zeitmodellFelder, beginnModellZwei } from "../lib/zeitmodell.mjs";
@@ -244,12 +245,12 @@ const antwort = (daten, status = 200, kopf = {}) =>
 const antwortStrom = (daten, status = 200, kopf = {}) =>
   new Response(jsonStrom(daten), { status, headers: jsonKopf(kopf) });
 
-/* Große Betriebe (Größe auf der Platte ab GROSSER_BESTAND): GET /api/bestand baut weder die Antwort noch die Zählung für
-   die Lesebremse als einen Text von der Größe des Bestands — neben dem gelesenen Bestand reicht der Speicher dafür nicht.
-   Gleiche Bytes, gleiche Kopfzeilen; fertig gebaut, bevor gesendet wird (lib/nachgeben.mjs, jsonFertigStrom). */
-const GROSSER_BESTAND = 32 * 1024 * 1024;
-const antwortGross = async (daten, status = 200, kopf = {}) =>
-  new Response(await jsonFertigStrom(daten), { status, headers: jsonKopf(kopf) });
+/* Größere Betriebe (Größe auf der Platte ab ANTWORTPUFFER.abBytes): GET /api/bestand baut weder die Antwort noch die
+   Zählung für die Lesebremse als einen Text von der Größe des Bestands — neben dem gelesenen Bestand reicht der Speicher
+   dafür nicht. Gleiche Bytes, gleiche Kopfzeilen; verdichtet gehalten und auf ein Budget angerechnet, bis die
+   Gegenstelle sie abgeholt hat (lib/antwortpuffer.mjs). */
+const antwortGepuffert = (raum) => async (daten, status = 200, kopf = {}) =>
+  new Response(await jsonGepuffert(daten, raum), { status, headers: jsonKopf(kopf) });
 
 /* --------------------------------------------------------------------------
    DER RUMPF EINER ANFRAGE
@@ -272,6 +273,23 @@ const RUMPF_MAX = 6 * 1024 * 1024;
 const STEMPEL_WIEDERHOLUNGEN = 3;
 /** Ein Versuch blieb ohne Speichern: aus dem frischen Stand noch einmal. */
 const NOCHMAL = Symbol("stempel-nochmal");
+/* Gemeinsamer Lauf: Dieser Stempel darf nur allein geschrieben werden. */
+const NUR_ALLEIN = Symbol("stempel-nur-allein");
+/* Laufende Korrekturrevision: Der Schreibweg trägt je Person ein, wer den korrigierten Monat verändert hat (bestand.mjs,
+   Mitwirkende) — gebündelt stünde dort nur, wer den Lauf führt. Gebündelt wird darum nur, was diesen Monat nicht
+   berühren kann: neue Stempel- und Zeiteinträge in Monaten NACH jeder laufenden Korrektur (dort trägt auch der einzelne
+   Schreibvorgang niemanden ein). Alles andere — Einträge im Korrekturmonat oder davor, Vermerke am Abschluss — geht
+   seinen eigenen Weg. */
+function nurNachKorrektur(m, eintraege) {
+  const monate = laufendeKorrekturMonate(m);
+  if (!monate.length) return true;
+  if (!eintraege) return false;
+  const bis = monate.sort()[monate.length - 1];
+  return Object.values(eintraege).every((tafel) => Object.keys(tafel).every((k) => {
+    const monat = String(k).split("|")[1]?.slice(0, 7) || "";
+    return /^\d{4}-\d{2}$/.test(monat) && monat > bis;
+  }));
+}
 
 /* Wem gehört eine Offline-Warteschlange (WP-07)? Raum, Betrieb und Person
    der Sitzung, als Prüfsumme. Die Oberfläche legt jedes Ereignis mit
@@ -553,7 +571,9 @@ const skZuletzt = new Map();
 /* Lesezugriffe begrenzen (lib/lesegrenze.mjs): einmal je Anfrage, vor dem ersten Lesen des Raums der Sitzung.
    Die Schätzung richtet sich nach der zuletzt gesehenen Antwortgröße des Raums, sonst nach seiner Größe auf der Platte;
    die Obergrenzen gelten je Sitzung und je Betrieb. */
-async function lesenAnmelden(ctx, req, store, sx, schreibend, nurKern = false) {
+/* `kennung` (gemeinsames Lesen für mehrere Anfragen): Der Anteil gehört dann keiner Sitzung — sonst träfen die Grenzen
+   der zufällig ersten Anfrage alle, die mit ihr warten. */
+async function lesenAnmelden(ctx, req, store, sx, schreibend, nurKern = false, kennung = null) {
   if (ctx.lesen) return;
   const raum = String(sx.bestand);
   /* nurKern (Stempeln): Die Sitzungsprüfung liest nur den Kern — der Anteil richtet sich nach ihm, nicht nach dem ganzen
@@ -563,8 +583,8 @@ async function lesenAnmelden(ctx, req, store, sx, schreibend, nurKern = false) {
   const bytes = kern || (raumBytes.get(raum)?.bytes ?? await raumGroesseAblage(store, raum));
   const frei = await lesenBelegen(lesekosten(bytes ?? undefined), { schreibend,
     /* je Sitzung (Merkmal der Anfrage als Prüfsumme): Reiter und Geräte mit eigener Anmeldung zählen getrennt */
-    sitzung: hash(merkmalAus(req) || "").slice(0, 32),
-    betrieb: `${raum}|${String(sx.mandantId ?? sx.betrieb ?? "")}` });
+    ...(kennung || { sitzung: hash(merkmalAus(req) || "").slice(0, 32),
+      betrieb: `${raum}|${String(sx.mandantId ?? sx.betrieb ?? "")}` }) });
   ctx.lesen = { frei };
 }
 
@@ -2109,7 +2129,9 @@ async function behandeln(req, context, ctx) {
       if (kernGelesen === undefined && pfad === "stempeln") {
         kernGelesen = await gemeinsamLesen(`kern:${s0.bestand}`, async () => {
           const anteil = { lesen: /** @type {any} */ (null) };
-          await lesenAnmelden(anteil, req, store, s0, true, true);
+          /* Je Raum läuft höchstens ein solches Lesen; die Lesegrenze zählt es für sich. */
+          await lesenAnmelden(anteil, req, store, s0, true, true,
+            { sitzung: `kern:${s0.bestand}`, betrieb: `${s0.bestand}|kern` });
           try { return await bestandKernLesenStreng(store, s0.bestand); } finally { anteil.lesen.frei(); }
         });
       }
@@ -2243,11 +2265,13 @@ async function behandeln(req, context, ctx) {
       if (fensterG && "fehler" in fensterG) return antwort({ fehler: "Ungültiges Fenster.", text: fensterG.fehler, code: "FENSTER_UNGUELTIG" }, 422);
       if (schichtmodellWirkungWirksam() && s.rolle !== "betreiber" && !s.nurSicherung
         && await wirkungsbeginnBeobachtenEinmal(store, s.bestand)) bestandGelesen = undefined;   // M-6: frisch lesen
+      /* Offene Antworten begrenzen: vor dem Lesen fragen, ob noch Platz ist (503 LESEN_BELEGT mit Retry-After). */
+      const gross = ((await raumGroesseAblage(store, String(s.bestand))) ?? 0) >= ANTWORTPUFFER.abBytes;
+      if (gross) antwortPlatzPruefen(String(s.bestand));
       const mit = await bestandJetzt();
       if (mit) groesseMerken(s.bestand, mit.bestand);
       /* W144: Mit CENTRIC_BESTAND_STROM zählt die Bytes und schreibt die Antwort in Häppchen (unten antwortStrom). */
       const strom = bestandStromAn();
-      const gross = !!mit && ((await raumGroesseAblage(store, String(s.bestand))) ?? 0) >= GROSSER_BESTAND;
       const bytesG = mit ? (strom || gross ? await bytesMerkenH(s.bestand, mit) : bytesMerken(s.bestand, mit)) : null;
       /* Delta-Review e8b9b93d, Punkt 3: Gilt für den Betrieb dieser Sitzung das strenge Regime (lib/erstleitung.mjs)?
          Die Oberfläche (src/app/zugangssitzung.js) richtet sich danach: nicht streng = bisheriger Ablauf. Nur ein
@@ -2284,7 +2308,8 @@ async function behandeln(req, context, ctx) {
       /* WP-48.8: Das Fenster gilt nur, wenn die Antwort Versionen über ALLE Segmente trägt (teileG); sonst der volle Bestand
          ohne `fenster`. Der ETag einer Fensterantwort ist für den Voll-PUT ungültig (409 statt Monate zu verlieren). */
       const fensterAktiv = fensterG && teileG ? fensterG : null;
-      return (strom ? antwortStrom : gross ? antwortGross : antwort)({ bestand: fensterAktiv ? sichtImFenster(sichtG, fensterAktiv) : sichtG,
+      /* `await`: Eine Absage beim Puffern (LESEN_BELEGT) gehört in die Fehlerbehandlung des Handlers. */
+      return await (strom ? antwortStrom : gross ? antwortGepuffert(String(s.bestand)) : antwort)({ bestand: fensterAktiv ? sichtImFenster(sichtG, fensterAktiv) : sichtG,
         etag: fensterAktiv ? `${mit.stand}${FENSTER_ETAG_ENDUNG}` : mit.stand, ...(teileG ? { teile: teileG } : {}),
         /* Oberfläche (src/app/lesefenster.js): `monate` = alle Monate der vollen Sicht, damit sie genau den Rest nachlädt
            und Vollständigkeit prüft; `fensterAngebot` = das Fenster steht dieser Sitzung zur Verfügung (nur mit Schalter). */
@@ -4070,7 +4095,8 @@ async function behandeln(req, context, ctx) {
 
       /* Gleichzeitige Stempel (lib/stempel-buendel.mjs): ein Lesen und ein Schreiben für alle, die am Tor warten. Jeder
          Stempel läuft durch dieselbe Prüfung wie allein; gespeichert ist erst, wenn der gemeinsame Schreibvorgang
-         gelungen ist. Bei laufender Korrekturrevision (Mitwirkende je Person), Konflikt oder Zweifel: jeder für sich. */
+         gelungen ist. Bei Konflikt oder Zweifel: jeder für sich; bei laufender Korrekturrevision jeder, dessen Stempel den
+         korrigierten Monat berühren könnte (nurNachKorrektur). */
       const gemeinsam = async (auftraege) => {
         const jeder = () => auftraege.map(() => EINZELN);
         let schreibt = false;
@@ -4080,7 +4106,7 @@ async function behandeln(req, context, ctx) {
           let teilSt = segMonate ? await bestandLesenAuswahlStreng(store, s.bestand, stempelAuswahl(s, segMonate)) : null;
           if (teilSt && teilSt.bestand.mandanten.some(hatLaufendeKorrektur)) teilSt = null;
           const mit = teilSt || await bestandLesenStreng(store, s.bestand, STEMPEL_LESEN);
-          if (!mit || mit.bestand.mandanten.some(hatLaufendeKorrektur)) return jeder();
+          if (!mit) return jeder();
           /* `durch`: wie nacheinander der Name hinter dem letzten geschriebenen Stempel (Standvermerk, Konfliktmeldung). */
           const gemerkt = { bestand: mit.bestand, stand: mit.stand, durch: "" };
           /* Der gemeinsame Stand nach dem Schreiben; bis dahin noch offen. */
@@ -4090,6 +4116,7 @@ async function behandeln(req, context, ctx) {
              Stempel — sonst hielt die Speicherbereinigung den Server sekundenlang an. */
           const eigene = new WeakSet();
           const vormerken = async (m, mBasis, eintraege) => {
+            if (!nurNachKorrektur(m, eintraege)) throw NUR_ALLEIN;
             const mNeu = eintraege ? mitStempelEintraegen(mBasis, eintraege, eigene) : mBasis;
             gemerkt.durch = wer_;
             gemerkt.bestand = { ...gemerkt.bestand, mandanten: gemerkt.bestand.mandanten.map((x) => (x === m ? mNeu : x)) };
@@ -4103,8 +4130,13 @@ async function behandeln(req, context, ctx) {
             /* Je Stempel wird gerechnet; dazwischen kommen andere Anfragen dran. */
             await new Promise((weiterRechnen) => setImmediate(weiterRechnen));
             wer_ = auftrag.durch;
+            const zeilenVorher = zeilen.length;
             try { ergebnisse.push({ wert: await auftrag.lauf(gemerkt, vormerken, spur) }); }
-            catch (e) { ergebnisse.push({ fehler: e }); }
+            catch (e) {
+              /* Nichts von diesem Stempel ist vorgemerkt; seine Zeilen schreibt sein eigener Weg. */
+              if (e === NUR_ALLEIN) { zeilen.length = zeilenVorher; ergebnisse.push(EINZELN); }
+              else ergebnisse.push({ fehler: e });
+            }
           }
           if (gemerkt.bestand === mit.bestand) return nachtragen();
           schreibt = true;

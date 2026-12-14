@@ -15,15 +15,23 @@
    - Nichts wird aufgehoben: Nach dem Durchgang ist das Gelesene vergessen.
    - Das Ergebnis ist tief eingefroren; wer es verändern wollte, scheitert laut.
    - Gelesen wird im Ablauf einer wartenden Anfrage, nie in dem der vorigen.
-   - Ein Fehler (nicht lesbar, ausgelastet) trifft alle desselben Durchgangs.
+   - Jede Anfrage hat ihre EIGENE Frist ab ihrem Eintreffen (beide Wartezeiten
+     zusammen). Ist sie um, geht nur sie; die anderen warten weiter.
+   - Ein Fehler des Lesens trifft alle desselben Durchgangs. Er darf deshalb
+     nicht an der einzelnen Anfrage hängen: Der Aufrufer liest unter einer
+     Kennung, die keiner Sitzung gehört (daten.mjs).
    - Die Zahl der Wartenden je Schlüssel ist begrenzt; darüber hinaus gilt die
      Absage der Lesegrenze (503, nichts gelesen, nichts gespeichert).
    ========================================================================== */
+import { AsyncResource } from "node:async_hooks";
 import { LESEN_BELEGT } from "./lesegrenze.mjs";
 
 export const WARTEND_JE_SCHLUESSEL = 300;
+/** Längste Wartezeit einer Anfrage (ms) — unter der Zeitgrenze, nach der die Oberfläche einen Stempel abbricht (20 s). */
+export const FRIST_MS = 18_000;
 
-/** schluessel → { naechste: Array<{ok, nein, lesen}> } — vorhanden, solange ein Durchgang läuft. */
+/** @typedef {{ ok: (w: any) => void, nein: (e: any) => void, lesen: () => Promise<any> }} Wartender */
+/** schluessel → { naechste: Set<Wartender> } — vorhanden, solange ein Durchgang läuft. */
 const laufend = new Map();
 
 /** Tief einfrieren (gelesenes JSON: keine Zyklen). */
@@ -34,38 +42,53 @@ function einfrieren(x) {
   return x;
 }
 
-function weiter(schluessel) {
-  const tor = laufend.get(schluessel);
-  if (!tor) return;
-  const los = tor.naechste.splice(0);
-  if (!los.length) { laufend.delete(schluessel); return; }
-  los[0].ok({ fuehren: los });
+const belegt = () => Object.assign(new Error("Lesezugriffe ausgelastet"), { code: LESEN_BELEGT, wartet: 3 });
+
+/** Ein Durchgang: lesen und an alle verteilen, die VOR seinem Beginn da waren. Danach der nächste. */
+async function durchgang(schluessel, gruppe) {
+  try {
+    /* Gelesen wird im Ablauf der ersten, die noch wartet. */
+    const erste = gruppe.values().next().value;
+    if (!erste) return;
+    const wert = einfrieren(await erste.lesen());
+    for (const x of gruppe) x.ok(wert);
+  } catch (e) {
+    for (const x of gruppe) x.nein(e);
+  } finally {
+    const tor = laufend.get(schluessel);
+    const naechste = tor.naechste;
+    if (naechste.size) { tor.naechste = new Set(); void durchgang(schluessel, naechste); }
+    else laufend.delete(schluessel);
+  }
 }
 
 /**
  * @template T
  * @param {string} schluessel  wer dasselbe lesen will, nennt denselben Schlüssel
  * @param {() => Promise<T>} lesen
+ * @param {{ fristMs?: number }} [o]
  * @returns {Promise<T>}
  */
-export async function gemeinsamLesen(schluessel, lesen) {
-  const tor = laufend.get(schluessel);
-  let gruppe = [];
-  if (tor) {
-    if (tor.naechste.length >= WARTEND_JE_SCHLUESSEL)
-      throw Object.assign(new Error("Lesezugriffe ausgelastet"), { code: LESEN_BELEGT, wartet: 3 });
-    const zug = await new Promise((ok, nein) => { tor.naechste.push({ ok, nein }); });
-    if (!zug.fuehren) return zug.wert;
-    gruppe = zug.fuehren.slice(1);
-  } else {
-    laufend.set(schluessel, { naechste: [] });
-  }
-  try {
-    const wert = einfrieren(await lesen());
-    for (const x of gruppe) x.ok({ wert });
-    return wert;
-  } catch (e) {
-    for (const x of gruppe) x.nein(e);
-    throw e;
-  } finally { weiter(schluessel); }
+export function gemeinsamLesen(schluessel, lesen, { fristMs = FRIST_MS } = {}) {
+  let tor = laufend.get(schluessel);
+  if (tor && tor.naechste.size >= WARTEND_JE_SCHLUESSEL) return Promise.reject(belegt());
+  return new Promise((erfuellt, verworfen) => {
+    /** @type {Set<Wartender> | null} */
+    let gruppe = null;
+    const wartender = {
+      lesen: AsyncResource.bind(lesen),
+      ok: (w) => { clearTimeout(uhr); erfuellt(w); },
+      nein: (e) => { clearTimeout(uhr); verworfen(e); },
+    };
+    const uhr = setTimeout(() => { gruppe?.delete(wartender); verworfen(belegt()); }, fristMs);
+    uhr.unref?.();
+    if (tor) {
+      gruppe = tor.naechste;
+      gruppe.add(wartender);
+    } else {
+      gruppe = new Set([wartender]);
+      laufend.set(schluessel, { naechste: new Set() });
+      void durchgang(schluessel, gruppe);
+    }
+  });
 }
