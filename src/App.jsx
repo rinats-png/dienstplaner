@@ -2181,6 +2181,7 @@ function AppInnen() {
             In dieser Umgebung lässt sich keine Datei speichern. Inhalt markieren und kopieren.</div>
           <textarea readOnly value={ausgabe.inhalt} onFocus={(e) => e.target.select()} className="inp"
             style={{ height: 340, fontFamily: "ui-monospace, monospace", fontSize: 12 }} /></>)}
+        {ausgabe && ausgabe.begleit && <textarea readOnly rows={8} value={ausgabe.begleit} aria-label="Begleitdatei: nicht geprüfte Ist-Zeiten" onFocus={(e) => e.target.select()} className="inp" />}
       </Sheet>
 
       {tabs.length > 0 && (

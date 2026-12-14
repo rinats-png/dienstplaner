@@ -317,7 +317,7 @@ describe("6. Oberfläche", () => {
     expect(d.indexOf("if (!window.confirm(warnung)) return;")).toBeGreaterThan(-1);
     expect(d.indexOf("if (!window.confirm(warnung)) return;")).toBeLessThan(d.indexOf("datevCSV("));
     /* Ersatzanzeige (Download nicht möglich): der Hinweis steht im Titel, der Inhalt bleibt die reine CSV. */
-    expect(d).toMatch(/setAusgabe\(\{ titel: `Lohnausgabe — \$\{ZUSCHLAGSBASIS_HINWEIS\}`, inhalt \}\)/);
+    expect(d).toMatch(/setAusgabe\(\{ titel: `Lohnausgabe — \$\{ZUSCHLAGSBASIS_HINWEIS\}`, inhalt, begleit: b \? b\.inhalt : undefined \}\)/);
   });
   it("Aktionen der Oberfläche senden wieder (kein Sperrtext mehr); die Bedienelemente hängen nicht mehr an LOHNEXPORT_AN", async () => {
     for (const d of ["src/app/aktionen/plan.js", "src/app/aktionen/stammdaten.js", "src/ansichten/lohnausgabe.jsx",

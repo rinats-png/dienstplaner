@@ -1,7 +1,8 @@
 /* Dateiausgaben der Abrechnungsdaten: Zeilen je Person nur für Personen, die auch die Tabelle zeigt (kontoSichtbar). */
 import { describe, it, expect, vi } from "vitest";
 const dateien = [];
-vi.mock("../src/lib/download.js", () => ({ lade: (name, inhalt) => { dateien.push(inhalt); return true; } }));
+const begleit = [];   // Begleitdateien zu ungeprüften Ist-Zeiten (14.12.2026 Nr. 6), getrennt von den drei Ausgaben
+vi.mock("../src/lib/download.js", () => ({ lade: (name, inhalt) => { (name.endsWith("_ungeprueft.txt") ? begleit : dateien).push(inhalt); return true; } }));
 import { bestandFuerRolle } from "../server/lib/rechte.mjs";
 import { aktionenAusgaben } from "../src/app/aktionen/ausgaben.js";
 import { aktionenStammdaten } from "../src/app/aktionen/stammdaten.js";
@@ -29,7 +30,7 @@ const bestand = () => ({ version: 9, stand: 1, session: null, mandanten: [{
 }] });
 
 function ausgeben(rolle, id) {
-  dateien.length = 0;
+  dateien.length = 0; begleit.length = 0;
   const m = bestandFuerRolle(bestand(), { rolle, person: id, betrieb: 0 }).mandanten[0];
   const sitz = { rolle: "kunde", mandant: m, person: m.personen.find((p) => p.id === id), zugangRolle: rolle };
   const k = { sitz, ref: { current: { mandanten: [m], session: { mandantId: "m1", personId: id } } }, melde: () => {}, setAusgabe: () => {}, ym };
@@ -38,7 +39,7 @@ function ausgeben(rolle, id) {
   const s = aktionenStammdaten(k);
   s.exportDATEV(ym);
   s.exportLohnBlatt(ym);
-  return { m, sitz, dateien: [...dateien] };
+  return { m, sitz, dateien: [...dateien], begleit: [...begleit] };
 }
 
 describe("Dateiausgaben im Sichtumfang der Tabelle", () => {
@@ -52,8 +53,10 @@ describe("Dateiausgaben im Sichtumfang der Tabelle", () => {
   });
 
   it("Schichtverantwortung: nur eigene Person und eigener Bereich", () => {
-    const { dateien: d } = ausgeben("subplaner", "s1");
+    const { dateien: d, begleit: b } = ausgeben("subplaner", "s1");
     expect(d).toHaveLength(3);
+    expect(b).toHaveLength(2);
+    for (const inhalt of b) for (const fremd of ["Name-b1", "Name-sp1", "Name-l1", "Weitere"]) expect(inhalt).not.toContain(fremd);
     for (const inhalt of d.slice(0, 2)) {
       expect(inhalt).toContain("Name-a1");
       for (const fremd of ["Name-b1", "Name-sp1", "Name-l1"]) expect(inhalt).not.toContain(fremd);

@@ -50,7 +50,7 @@ import { stufeRang, abwesenheitTagAufheben as abwTagAufheben, bestaetigungsEintr
 import { useSchutzkonflikte as useSchutzkonflikteBasis } from "../schutzkonflikte-hook.js";
 import { fristen as loeschFristen } from "../aufbewahrung.js";
 import { stempelVorgang, MARKIERUNG_TEXT } from "../stempelvorgang.js";
-import { csvText, csvFeld } from "../csvfeld.js";
+import { csvText, csvFeld, csvDatei } from "../csvfeld.js";
 
 /* WP-I12: Die Planrechnung steht im Rechenkern (server/lib/engine/); hier nur Weiterleitung und der Merkmalshaken. */
 export { ABW, ABW_NEUTRAL, abwArt, _c, cache, memo, absIdx, aktive, aktiveImZeitraum, abwesenheitAm, postenBesatzung, personTag, besetzung, sollStunden, istStunden, nachtTageImJahr, stundenkonto, kontoPrognose, kontoZeitraum, istZeitraum, istDauer, ungeplantAm, istTag, nachweisStand, qualGueltig } from "../../server/lib/engine/plan.mjs";
@@ -3980,10 +3980,61 @@ export function ungepruefteIstZeiten(m, ym, personId) {
     text: `${n === 1 ? "1 Ist-Zeit" : `${n} Ist-Zeiten`} im ${monat} ${n === 1 ? "ist" : "sind"} nicht geprüft (${teile.join("; ")}). `
       + `${n === 1 ? "Sie zählt" : "Sie zählen"} in Stunden, Stundenkonto, Zuschlägen und Lohnausgabe wie erfasst.` };
 }
+/** Für die Rückfrage vor Lohn- und Zuschläge-CSV, wenn ungeprüfte Ist-Zeiten eingehen. */
+export const UNGEPRUEFT_RUECKFRAGE = "Die CSV-Datei enthält dazu keine Kennzeichnung. Dazu wird eine Begleitdatei ausgegeben – bitte mit weitergeben.";
+/**
+ * Begleitdatei zum Lohn- und Zuschlagsexport (Entscheidung 14.12.2026 Nr. 6, Variante V1): die ungeprüften Ist-Zeiten des
+ * Monats als eigene Textdatei — kein Importformat; CSV, Name und Prüfsummen bleiben. `kennungen` (Personen-ID →
+ * Personalnummer, Name wie in der CSV) begrenzt, wer genannt wird: Wer nicht in der CSV steht, wird nur gezählt. Keine
+ * Zeiten, keine Gründe. Ohne ungeprüfte Zeiten null. `zusatz`: weitere Zeile am Ende.
+ */
+export function ungeprueftBegleitdatei(m, ym, csvName, kennungen, zusatz = "") {
+  const u = ungepruefteIstZeiten(m, ym);
+  if (!u) return null;
+  const liste = u.faelle.flatMap((f) => (kennungen.has(f.personId) ? [{ ...f, k: kennungen.get(f.personId) }] : []))
+    .sort((a, b) => String(a.k.personalnummer).localeCompare(String(b.k.personalnummer), "de", { numeric: true })
+      || String(a.k.nachname).localeCompare(String(b.k.nachname), "de") || String(a.k.vorname).localeCompare(String(b.k.vorname), "de")
+      || a.datum.localeCompare(b.datum));
+  const rest = u.anzahl - liste.length;
+  const name = `${csvName.replace(/\.csv$/, "")}_ungeprueft.txt`;
+  const zeilen = [`Begleitdatei zu ${csvName}`, `Nicht geprüfte Ist-Zeiten im ${u.monat}: ${u.anzahl}`,
+    "Keine Importdatei. Die Zeiten gehen wie erfasst in Stunden und Zuschläge ein; geprüft sind sie nicht.", "",
+    "Personalnummer;Nachname;Vorname;Datum;Prüfstand",
+    ...liste.map((f) => [f.k.personalnummer, f.k.nachname, f.k.vorname, f.datum, ungeprueftStandText(f)].map(csvText).join(";")),
+    ...(rest ? ["", `${liste.length ? "Weitere " : ""}${rest} nicht geprüfte ${rest === 1 ? "Ist-Zeit gehört" : "Ist-Zeiten gehören"} zu Personen ohne Zeile in ${csvName}; `
+      + "sie sind hier nicht namentlich aufgeführt."] : []),
+    ...(zusatz ? ["", zusatz] : [])];
+  return { name, anzahl: u.anzahl, inhalt: csvDatei(zeilen) };
+}
+/**
+ * Begleitdatei zur Lohnausgabe: genannt wird, wer in `saetze` (den Zeilen der CSV) steht — mit genau deren Angaben.
+ * Abgeschlossen trägt die CSV Nummer und Namen aus dem Abschluss, auch für Personen, die nicht mehr im Stamm stehen.
+ */
+export function lohnBegleitdatei(m, ym, csvName, saetze) {
+  const u = ungepruefteIstZeiten(m, ym);
+  if (!u) return null;
+  const personen = new Map(m.personen.map((p) => [String(p.id), p]));
+  const nummer = (p) => String(p.personalnummer || p.id);
+  const kennungen = new Map();
+  for (const pid of new Set(u.faelle.map((f) => f.personId))) {
+    const p = personen.get(pid) || { id: pid };
+    const fm = eingefrorenerMonat(m, p, ym);
+    const [pnr, nachname, vorname] = fm && Array.isArray(fm.nm) ? fm.nm : [nummer(p), p.nachname, p.vorname];
+    const mitNummer = saetze.filter((x) => String(x.personalnummer) === String(pnr));
+    /* Korrekturzeilen können den Namen einer früheren Fassung tragen: dann nur bei eindeutiger Personalnummer. */
+    const z = mitNummer.find((x) => x.nachname === nachname && x.vorname === vorname)
+      || (m.personen.filter((q) => nummer(q) === String(pnr)).length === 1 ? mitNummer[0] : undefined);
+    if (z) kennungen.set(pid, z);
+  }
+  const ma = mehrarbeitNr(m, ym);
+  const zusatz = mehrarbeitForm(m, ym) === "kontostand" && saetze.some((x) => String(x.lohnart) === ma)
+    ? `Aufgeführt ist nur der Monat. In die Lohnart ${ma} (Kontostand) gehen auch Zeiten früherer Monate ein; deren Prüfstand steht hier nicht.` : "";
+  return ungeprueftBegleitdatei(m, ym, csvName, kennungen, zusatz);
+}
 /** Rückfrage vor der Zuschläge-CSV: Planzeit, ungeprüfte Ist-Zeiten (auch ohne Prüffall), Prüffälle (`roh`); sonst leer. */
 export function zuschlagRueckfrage(m, ym, roh, plan) {
   const u = ungepruefteIstZeiten(m, ym);
-  const teile = [u && `${u.text} Die CSV-Datei enthält dazu keine Kennzeichnung.`, roh || (u && "Jetzt ausgeben?")].filter(Boolean).join("\n\n");
+  const teile = [u && `${u.text} ${UNGEPRUEFT_RUECKFRAGE}`, roh || (u && "Jetzt ausgeben?")].filter(Boolean).join("\n\n");
   return teile && plan ? `${plan}\n\n${teile}` : teile;
 }
 /** Vormonate des Kontoverlaufs (bis zu `monate` vor ym, ym selbst nicht) mit ungeprüften Ist-Zeiten, älteste zuerst. */

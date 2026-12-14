@@ -224,8 +224,16 @@ test.describe.serial("Lokale E2E-Abnahme Hauptfunktionen 2: Stempeln mit Pause, 
     expect(downloads, "abgebrochen: kein Download").toBe(0);
     /* bestätigen → CSV */
     rf.abbrechen(false);
-    const [datei] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Export", exact: true }).click()]);
+    /* Mit ungeprüften Ist-Zeiten zuerst die Begleitdatei (Entscheidung 14.12.2026 Nr. 6), dann die CSV. */
+    const ladungen = (endung) => page.waitForEvent("download", (d) => d.suggestedFilename().endsWith(endung));
+    const [begleit, datei] = await Promise.all([ladungen("_ungeprueft.txt"), ladungen(".csv"),
+      page.getByRole("button", { name: "Export", exact: true }).click()]);
     expect(datei.suggestedFilename()).toBe(`zuschlaege_VORLAEUFIG_mit_Planzeit_${YM}.csv`);
+    expect(begleit.suggestedFilename()).toBe(`zuschlaege_VORLAEUFIG_mit_Planzeit_${YM}_ungeprueft.txt`);
+    const liste = await readFile(await begleit.path(), "utf8");
+    expect(liste).toContain(`Begleitdatei zu ${datei.suggestedFilename()}`);
+    expect(liste).toContain("Personalnummer;Nachname;Vorname;Datum;Prüfstand");
+    console.log("Z4 Begleitdatei:\n" + liste);
     const csv = (await readFile(await datei.path(), "utf8")).replace(/^\uFEFF/, "").split("\n");
     expect(csv[0].split(";").slice(0, 8)).toEqual(["Nachname", "Vorname", "Personalnummer", "Gearbeitet und geplant", "Nacht", "Sonntag", "Feiertag", "Samstag"]);
     const zeileVon = (n) => (csv.find((z) => z.startsWith(`${n};`)) || "").split(";");
