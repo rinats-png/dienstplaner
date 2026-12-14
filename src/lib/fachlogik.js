@@ -1700,7 +1700,7 @@ export function zuschlagHerkunftText(h) {
   const namen = { nacht: "Nacht", sonntag: "Sonntag", feiertag: "Feiertag", samstag: "Samstag" };
   const teil = (x) => Object.entries(x || {}).filter(([, v]) => v > 0).map(([k, v]) => `${namen[k]} ${String(v).replace(".", ",")} h`).join(", ");
   const pl = teil(h.plan), vl = teil(h.vorlaeufig);
-  return [pl && `nach Plan: ${pl}`, vl && `vorläufiges Ist (nicht bestätigt): ${vl}`].filter(Boolean).join("; ");
+  return [pl && `nach Plan: ${pl}`, vl && `nach Plan, Ist-Eintrag nicht übernommen: ${vl}`].filter(Boolean).join("; ");
 }
 /** Summe der Herkunft über alle Personen des Monats als Zeile fürs Blatt (5B); leer, wenn alles auf bestätigtem Ist beruht. */
 export function zuschlagHerkunftZeilen(m, ym) {
@@ -1714,7 +1714,7 @@ export function zuschlagHerkunftZeilen(m, ym) {
       summe[q][k] = Math.round(((summe[q][k] || 0) + v) * 100) / 100;
   }
   const t = zuschlagHerkunftText(summe);
-  return t ? [`Zuschlagsstunden ohne bestätigte Ist-Zeit — ${t}.`] : [];
+  return t ? [`Zuschlagsstunden ohne gültige Ist-Zeit — ${t}.`] : [];
 }
 /** Fester Hinweis zur Grundlage der Zuschläge (5B) — eine Stelle für Abrechnungsdaten und Lohnausgabe. */
 export const ZUSCHLAG_GRUNDLAGE_HINWEIS = "Nacht-, Sonntags- und Feiertagszuschläge derzeit nach Ist-Zeiten (bestätigt, ohne Prüfangabe oder "
@@ -3942,7 +3942,7 @@ export function pauseAnwesenheitFaelle(m, ym) {
   const n = faelle.length;
   const monat = monatText(ym);
   return { anzahl: n, monat, faelle,
-    text: `${n === 1 ? "1 bestätigte Ist-Zeit" : `${n} bestätigte Ist-Zeiten`} im ${monat} mit einer Pause so lang wie die Anwesenheit `
+    text: `${n === 1 ? "1 Ist-Zeit" : `${n} Ist-Zeiten`} im ${monat} mit einer Pause so lang wie die Anwesenheit `
       + `oder länger: ${n === 1 ? "Sie zählt" : "Sie zählen"} mit 0 h im Stundenkonto und in der Lohnausgabe. Bitte prüfen und über die Korrektur berichtigen.` };
 }
 
@@ -4439,7 +4439,8 @@ export function vollExport(m0) {
       start: v.start || "", ende: v.ende || "",
       ...(geteilt ? { zweiterStart: v.zweiterAbschnitt?.start || "", zweiterEnde: v.zweiterAbschnitt?.ende || "" } : {}),
       stunden: v.stunden != null ? n2(v.stunden) : "",
-      notiz: v.notiz || "", status: zurPruefung(v) ? pruefFallText(istUngeplant(v) ? "ungeplant" : "lang", ohnePlanTag(m, pid, datum)) : v.bestaetigt ? (istUngeplant(v) ? UNGEPLANT_TEXT + ", " + bestaetigtText(v) : bestaetigtText(v)) : "offen" };
+      notiz: v.notiz || "", status: zurPruefung(v) ? pruefFallText(istUngeplant(v) ? "ungeplant" : "lang", ohnePlanTag(m, pid, datum)) : v.bestaetigt ? (istUngeplant(v) ? UNGEPLANT_TEXT + ", " : "") + bestaetigtText(v) + (v.korrigiert === true ? ", korrigiert" : "")
+        : v.selbstauskunft?.status === "abgelehnt" ? "abgelehnt, nicht übernommen" : v.selbstauskunft?.status === "zurueckgezogen" ? "zurückgezogen, nicht übernommen" : "offen" };
   });
 
   tabellen.anfragen = m.anfragen.map((a) => {

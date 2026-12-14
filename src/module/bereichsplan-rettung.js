@@ -9,9 +9,9 @@
                         Qualifikationen legt der Betrieb fest, ohne Vorgabe.
    FunktionsUebersicht  wer im Dienst welche Funktion besetzt, was offen ist.
    BesetzungsNachweis   je Tag, Dienst und Rettungsmittel: Soll, zugeordnet,
-                        bestätigtes Ist, offene Funktionen; CSV ohne Namen und
+                        erfasstes Ist, offene Funktionen; CSV ohne Namen und
                         Personenkennungen. Nur Planung und Leitung. Ohne
-                        bestätigte Ist-Zeit „ungeklärt“, nie „0“, nie der Plan.
+                        gültige Ist-Zeit „ungeklärt“, nie „0“, nie der Plan.
 
    Qualifikationen mit nurStatus (gesundheitsnah) stehen nicht zur Wahl.
    Kein JSX, keine Farbwerte (hell und dunkel über die Vorgaben der Seite).
@@ -34,7 +34,7 @@ const ANZEIGE_MAX = 40;
 
 export const RETTUNG_TEXTE = Object.freeze({
   hinweis: "Funktionen und Qualifikationen legt der Betrieb fest. Anforderungen aus Landesrecht sind nicht hinterlegt und werden nicht geprüft. Eine offene Funktion ist ein Hinweis, keine Sperre.",
-  nachweisHinweis: "Soll und Funktionen nach heutigem Stand. Ohne bestätigte Ist-Zeit aller Zugeordneten steht „ungeklärt“. Die Datei enthält keine Namen.",
+  nachweisHinweis: "Soll und Funktionen nach heutigem Stand. Ohne gültige Ist-Zeit aller Zugeordneten steht „ungeklärt“; gültig sind auch automatisch übernommene, nicht geprüfte Zeiten. Die Datei enthält keine Namen.",
   zeitraum: `Bitte einen Zeitraum von höchstens ${NACHWEIS_TAGE_MAX} Tagen wählen (von – bis).`,
 });
 
@@ -123,7 +123,7 @@ export function nachweisZeilen(m, von, bis) {
 }
 
 export const nachweisCsv = (zeilen) => csvDatei([
-  "Datum;Einheit;Rettungsmittel;Dienst;Soll;Zugeordnet;Ist bestätigt;Funktionen;Offene Funktionen laut Zuordnung;Stand",
+  "Datum;Einheit;Rettungsmittel;Dienst;Soll;Zugeordnet;Ist erfasst;Funktionen;Offene Funktionen laut Zuordnung;Stand",
   ...zeilen.map((z) => [z.datum, z.einheit, z.mittel, z.dienst, z.soll, z.zugeordnet, z.ist === null ? "ungeklärt" : z.ist,
     z.funktionen, z.offen.join(", "), z.status].map(csvText).join(";")),
 ]);

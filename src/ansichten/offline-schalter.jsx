@@ -70,7 +70,7 @@ function OfflineSchalterKarte({ sitz, akt }) {
         Ohne Netz gestempelt zählt die Uhrzeit des Geräts. Sie lässt sich mit Flugmodus und verstellter Uhr fälschen.
         Deshalb steht eine Ist-Zeit zur Prüfung, wenn ein offline erfasster Beginn oder ein offline erfasstes Ende
         15 Minuten oder später beim Server ankommt — bis die Leitung sie in den Stempelbefunden bestätigt.
-        {" "}Gelockert gilt sie dann als bestätigt; eine abweichende Geräteuhr und Stempel über 48 Stunden bleiben zur Prüfung.
+        {" "}Gelockert wird sie dann automatisch übernommen, nicht geprüft; eine abweichende Geräteuhr und Stempel über 48 Stunden bleiben zur Prüfung.
         {e.offlineStempelVertrauenAm && (
           <div style={{ marginTop: 10, ...NUM }}>Zuletzt geändert am {fDatum(String(e.offlineStempelVertrauenAm).slice(0, 10))}
             {durch && (durch.vorname || durch.nachname) ? ` von ${`${durch.vorname || ""} ${durch.nachname || ""}`.trim()}` : ""}.</div>)}

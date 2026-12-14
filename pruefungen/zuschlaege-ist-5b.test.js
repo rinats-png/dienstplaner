@@ -203,8 +203,8 @@ describe("5B: Monat, Abschluss, Anzeige", () => {
     expect(F.zuschlagStunden(g, g.personen[0], OKT)).toEqual(offen);
     expect(zu2H).toEqual(offenH);
     expect(zu2H.vorlaeufig.nacht).toBe(offenH.vorlaeufig.nacht);
-    expect(F.zuschlagHerkunftText(zu2H)).toContain("vorläufiges Ist");
-    expect(F.lohnausgabeText(g, OKT)).toContain("Zuschlagsstunden ohne bestätigte Ist-Zeit");
+    expect(F.zuschlagHerkunftText(zu2H)).toContain("Ist-Eintrag nicht übernommen");
+    expect(F.lohnausgabeText(g, OKT)).toContain("Zuschlagsstunden ohne gültige Ist-Zeit");
   });
 
   it("abgeschlossener Monat mit älterem Rechenstand bleibt unverändert und heißt „nach Planlage“", () => {

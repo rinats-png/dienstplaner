@@ -77,7 +77,7 @@ describe("K: bestätigte Ist-Zeit mit Pause ≥ Anwesenheit wird sichtbar gekenn
     for (const e of [PAUSE_GLEICH, PAUSE_LAENGER]) {
       const r = FL.pauseAnwesenheitFaelle({ ...m, erfassung: { [tag]: e } }, OKT);
       expect(r).toMatchObject({ anzahl: 1, faelle: [{ personId: "p2", datum }] });
-      expect(r.text).toMatch(/1 bestätigte Ist-Zeit im Oktober 2026 mit einer Pause so lang wie die Anwesenheit oder länger: Sie zählt mit 0 h/);
+      expect(r.text).toMatch(/1 Ist-Zeit im Oktober 2026 mit einer Pause so lang wie die Anwesenheit oder länger: Sie zählt mit 0 h/);
     }
     /* anderer Monat: nichts */
     expect(FL.pauseAnwesenheitFaelle({ ...m, erfassung: { [tag]: PAUSE_LAENGER } }, "2026-09")).toBeNull();
@@ -90,7 +90,7 @@ describe("K: bestätigte Ist-Zeit mit Pause ≥ Anwesenheit wird sichtbar gekenn
     expect(FL.lohnWarnung(ohne, OKT, null)).toBeNull();
     expect(FL.lohnWarnung(ohne, OKT, "W")).toBe("W");
     const z = FL.lohnPruefZeilen(mit, OKT);
-    expect(z[0]).toMatch(/^ACHTUNG: 1 bestätigte Ist-Zeit im Oktober 2026/);
+    expect(z[0]).toMatch(/^ACHTUNG: 1 Ist-Zeit im Oktober 2026/);
     expect(z[1]).toContain(datum);
     expect(z[1]).toContain(PAUSE_ANWESENHEIT_TEXT);
     expect(FL.lohnausgabeText(mit, OKT)).toContain(PAUSE_ANWESENHEIT_TEXT);
@@ -150,7 +150,7 @@ describe("K: bestätigte Ist-Zeit mit Pause ≥ Anwesenheit wird sichtbar gekenn
     const leer = text(h(Monatsabschluss, { sitz: sitz({ ...m, erfassung: { [tag]: NORMAL } }), ym: OKT, akt }));
     expect(leer).not.toMatch(/Pause so lang wie die Anwesenheit/);
     const offen = text(h(Monatsabschluss, { sitz: sitz({ ...m, erfassung: { [tag]: PAUSE_LAENGER } }), ym: OKT, akt }));
-    expect(offen).toMatch(/Prüffall: 1 bestätigte Ist-Zeit im Oktober 2026 mit einer Pause so lang wie die Anwesenheit/);
+    expect(offen).toMatch(/Prüffall: 1 Ist-Zeit im Oktober 2026 mit einer Pause so lang wie die Anwesenheit/);
     expect(offen).toContain("N2");
     const abg = text(h(Monatsabschluss, { sitz: sitz(zu({ ...m, erfassung: { [tag]: PAUSE_LAENGER } })), ym: OKT, akt }));
     expect(abg).toMatch(/Pause so lang wie die Anwesenheit.*berichtigen nur über Wiederöffnen/);

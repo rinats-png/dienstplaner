@@ -212,7 +212,7 @@ export function RuheHinweise({ sitz, ym }) {
         {liste.length === 1 ? "1 Hinweis zur Ruhezeit" : `${liste.length} Hinweise zur Ruhezeit`}</div>
       <div style={{ fontSize: 12.5, color: C.dim, marginBottom: 6, lineHeight: 1.45 }}>
         Zwischen den erfassten Zeiten liegen weniger als 11 Stunden (§ 5 ArbZG). Nur ein Hinweis: Nichts wird gesperrt oder
-        geändert. „vorläufig“: Mindestens eine der Zeiten ist noch nicht bestätigt.</div>
+        geändert. „vorläufig“: Mindestens eine der Zeiten gilt noch nicht als Ist-Zeit. Auch ohne diesen Vermerk kann eine Zeit ungeprüft sein.</div>
       {liste.map((h) => (
         <div key={`${h.personId}|${h.tag}`} style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center", padding: "5px 0", borderTop: `1px solid ${C.lineSoft}` }}>
           <span style={{ minWidth: 200, ...NUM }}>{name(h.personId)}</span>

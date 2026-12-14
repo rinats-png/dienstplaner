@@ -1,6 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { istUngeplant, UNGEPLANT_ABWESEND_TEXT } from "../istdaten.js";
-import { pruefstandVon, PRUEFSTAND } from "../../server/lib/pruefstand.mjs";
+import { pruefstandVon, PRUEFSTAND, AUTOMATISCH_TEXT } from "../../server/lib/pruefstand.mjs";
 import { postenBesatzung as eingefrorenerTag } from "../../server/lib/isteinfrieren.mjs";
 import { istTag, ungeplantAm, istDauer, abwesenheitAm } from "../lib/fachlogik.js";
 import { Rubrik } from "../ui/bausteine.jsx";
@@ -32,7 +32,9 @@ export function UngeplantHinweis({ m, p, d, ...rest }) {
   /* C1: An einem Tag mit Abwesenheit zählt auch ein bestätigter ungeplanter Dienst nicht (Konto, Lohn). */
   const abwesend = !!abwesenheitAm(m, p.id, d);
   /* P8: „bestätigt“ nur mit belegter Person; ein Alteintrag ohne das Feld heißt „ohne Prüfangabe“. */
-  const belegt = pruefstandVon(e) === PRUEFSTAND.OHNE_ANGABE ? "Ohne Prüfangabe" : "Von der Leitung bestätigt";
+  const stand = pruefstandVon(e);
+  const belegt = stand === PRUEFSTAND.PERSON ? "Von der Leitung bestätigt"
+    : stand === PRUEFSTAND.AUTOMATISCH ? AUTOMATISCH_TEXT[0].toUpperCase() + AUTOMATISCH_TEXT.slice(1) : "Ohne Prüfangabe";
   return (
     <div {...rest}>
       <Rubrik>Ungeplanter Dienst</Rubrik>
