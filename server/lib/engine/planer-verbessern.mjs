@@ -77,7 +77,7 @@ import { neuesVorgabenBudget } from "../vorgabenwirkung.mjs";
 import { VORGABEN_WIRKUNG_GRENZE, aktiveVorgaben } from "../vorgaben.mjs";
 import { imDienst, einheitAm, RUHEZEIT_GESETZ, ruhezeitWirksam } from "../fachpruefung.mjs";
 import { besetzung, personTag } from "./plan.mjs";
-import { besetzungEinheit, bereichsEinheiten, einheitHatBedarf } from "./bereich.mjs";
+import { besetzungEinheit, bereichsEinheiten, einheitHatBedarf, einsatzEinheitAm } from "./bereich.mjs";
 import { pruefen, ersatzruheBefunde, sonntagsArbeit } from "./befunde.mjs";
 import { ersatzVorschlaege, hindernisBefunde, verdraengt, planbefundAufwandHoechst, PLANBEFUND_GRENZE } from "./einsatz.mjs";
 import { nachpruefen, PLANER_GRENZE, PLANER_STANDARD } from "./planer.mjs";
@@ -354,16 +354,17 @@ function verschiebbar(stand, daId, d, ziel) {
 const dienstLuecke = (e) => Math.max(0, -e.diff || 0) + (e.qual || []).reduce((s, q) => s + Math.max(0, q.noetig - q.ist), 0);
 /** Fehlende Personen gegen den Bedarf einer Einheit; ohne hinterlegten Bedarf (soll null) keine Lücke. */
 const einheitLuecke = (e) => (e.soll === null ? 0 : Math.max(0, -e.diff));
-/** Kein Dienst an keinem der Tage schlechter besetzt; ist der Bedarf nicht festgelegt, nicht weniger Personen (nie „egal“). Ist ein Bedarf
- *  je Einheit hinterlegt (E-15), darf auch dort keine Lücke wachsen: betriebsweit gleich kann in einer Einheit oder an einem Standort fehlen. */
+/** Ist ein Bedarf je Einheit hinterlegt (E-15), darf an keinem der Tage in einer Einheit eine Lücke wachsen: betriebsweit gleich kann in
+ *  einer Einheit oder an einem Standort jemand fehlen. */
+const einheitenHalten = (vorher, nachher, tage) => tage.every((d) => bereichsEinheiten(vorher).filter((e) => einheitHatBedarf(vorher, e.id)).every((e) => {
+  const x = besetzungEinheit(vorher, e.id, d), y = besetzungEinheit(nachher, e.id, d);
+  return Object.keys(x).every((k) => einheitLuecke(y[k]) <= einheitLuecke(x[k]));
+}));
+/** Kein Dienst an keinem der Tage schlechter besetzt, auch nicht je Einheit; ist der Bedarf nicht festgelegt, nicht weniger Personen (nie „egal“). */
 const besetzungHaelt = (vorher, nachher, tage) => tage.every((d) => {
   const a = besetzung(vorher, d), b = besetzung(nachher, d);
-  if (!Object.keys(a).every((k) => dienstLuecke(b[k]) <= dienstLuecke(a[k]) && !(a[k].bedarfOffen && b[k].anzahl < a[k].anzahl))) return false;
-  return bereichsEinheiten(vorher).filter((e) => einheitHatBedarf(vorher, e.id)).every((e) => {
-    const x = besetzungEinheit(vorher, e.id, d), y = besetzungEinheit(nachher, e.id, d);
-    return Object.keys(x).every((k) => einheitLuecke(y[k]) <= einheitLuecke(x[k]));
-  });
-});
+  return Object.keys(a).every((k) => dienstLuecke(b[k]) <= dienstLuecke(a[k]) && !(a[k].bedarfOffen && b[k].anzahl < a[k].anzahl));
+}) && einheitenHalten(vorher, nachher, tage);
 /** Zieltage einer Verschiebung: dieselbe Kalenderwoche und derselbe Monat, nach heute; nächster Tag zuerst. */
 function zieltage(d, heute) {
   const mo = montag(d), l = [];
@@ -602,7 +603,11 @@ function verbessernRechnen(m, ym, o, anh) {
     if (!ersatzruheEntfernenOk(S, ohne, p, d)) { unveraendert++; continue; }
     const vbP = { ...vorgabenZaehlen(hindernisBefunde(ohne, p, d, da, pruefOpt)), sollOffen: ev.soll };
     const vorher = rangUmgebung(S, vorBs, a, b, vbP, vtSumme(S, null, d));
+    /* E-15: Öffnet das Abgeben in der Einheit der Person eine Lücke, kommt nur Ersatz aus derselben Einheit in Frage (vor den Versuchen). */
+    const eP = einsatzEinheitAm(S, p, d);
+    const nurEinheit = eP !== null && einheitLuecke(besetzungEinheit(ohne, eP, d)[da.id]) > einheitLuecke(besetzungEinheit(S, eP, d)[da.id]);
     const kand = neutralOrdnen(ersatzVorschlaege(ohne, d, da.id, ctx).filter((x) => x.moeglich && x.person.id !== p.id && istKennung(x.person.id)
+      && (!nurEinheit || einsatzEinheitAm(S, x.person, d) === eP)
       && !benutzt.has(`${x.person.id}|${d}`) && !anheftungSperrt(anh, x.person.id, d)
       && (!hat(S.abweichungen, `${x.person.id}|${d}`) || S.abweichungen[`${x.person.id}|${d}`] === "-")).map((x) => x.person), da, startwert);
     if (!kand.length) keinKandidat.add(K);
@@ -689,6 +694,9 @@ function verbessernRechnen(m, ym, o, anh) {
       const tageX = [...new Set([...entfernt, ...setzt].map((e) => e.datum))];
       const np = nachpruefen(ohne, S1, setzt, nachBudget, { verdraengungGeprueft: true });
       if (!np.durch || tageX.some((t) => verdraengt(S, S1, t, beruehrt)) || !besetzungHaelt(S, S1, tageX)) continue;
+      /* Die Nachrechnung prüft jede dieser Änderungen auch für sich allein gegen den Ausgangsstand: eine, die nur dank einer früheren besteht,
+         ließe die ganze Liste scheitern. */
+      if (aenderungen.length && !besetzungHaelt(S0, { ...S0, abweichungen: nachSchritten(S0.abweichungen, entfernt, setzt) }, tageX)) continue;
       if (entfernt.some((e) => !ersatzruheEntfernenOk(S, S1, personVon.get(e.personId), e.datum))) continue;
       const nachMon = befundeMitStufe(S1, von, bis);
       const nachBs = vereint(befundeMitStufe(S1, a, b), nachMon);
@@ -983,6 +991,8 @@ function bestandAbgleich(m, ym, liste, heute, anh, vorgabenAufwand, nachrechnen)
   const pm = pruefstand(m);
   const M = { ...pm, abweichungen: { ...basis } }, S = { ...pm, abweichungen: neu }, ohne = { ...pm, abweichungen: ohneAlle };
   for (const d of tageSet) if (verdraengt(M, S, d, schl)) return passtNicht("verdraengt");
+  /* Alle Änderungen gemeinsam, auch Ersetzungen: in keiner Einheit fehlt danach jemand mehr als vorher (E-15). */
+  if (!einheitenHalten(M, S, [...tageSet])) return passtNicht("verdraengt");
   /* Tauschen und Verschieben: je Änderung kein Dienst schlechter besetzt. */
   for (const x of liste) {
     if (x.typ === "ersetzen") continue;

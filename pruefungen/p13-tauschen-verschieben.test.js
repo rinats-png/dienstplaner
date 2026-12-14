@@ -275,3 +275,80 @@ describe("Tausch bestätigen durch die Schichtverantwortung (Schreibweg des Serv
     expect(JSON.stringify(g)).toBe(vorher);
   });
 });
+
+describe("Ersetzen: keine Einheit fällt durch die Übernahme unter ihren Bedarf (E-15)", () => {
+  const D = "2026-12-09";
+  /** `n1` Personen in Einheit 1 (F braucht dort `soll`), `n2` in Einheit 2; tp-1000 (Einheit 1) hat an D den Ruhezeitkonflikt. */
+  const zwei = (n1, n2, soll = 1) => {
+    const m = betrieb(n1 + n2);
+    const [e1] = m.einheiten.map((e) => e.id);
+    if (!m.einheiten[1]) m.einheiten.push({ ...m.einheiten[0], id: "e-zwei", name: "Einheit zwei" });
+    const e2 = m.einheiten[1].id;
+    m.personen.forEach((p, i) => { p.zugehoerigkeit = [{ einheitId: i < n1 ? e1 : e2, ab: "2020-01-01" }]; });
+    if (soll) m.einheiten[0].bedarf = { F: { mo_do: soll, fr: soll, sa: 0, so: 0 } };
+    ruhezeit(m, 0, D);
+    return { m, e1 };
+  };
+  const nach = (m, r) => {
+    const x = { ...m, abweichungen: { ...m.abweichungen } };
+    for (const a of r.aenderungen) { x.abweichungen[`${a.vonPersonId}|${a.datum}`] = "-"; x.abweichungen[`${a.nachPersonId}|${a.datum}`] = a.dienstId; }
+    return x;
+  };
+  const fehltNicht = (m, e1) => Math.max(0, -besetzungEinheit(m, e1, D).F.diff);
+  const nachrechnen = (m, liste) => verbesserungNachrechnen(m, "2026-12", liste.map(({ wirkung: _w, ...a }) => a), { heute: "2026-11-20" });
+
+  it("Ersatz aus einer anderen Einheit, der eine Lücke öffnet, wird nicht vorgeschlagen", () => {
+    const { m } = zwei(1, 1);
+    expect(lauf(m, "2026-12").aenderungen).toEqual([]);
+    const ohne = zwei(1, 1, 0).m;
+    expect(typen(lauf(ohne, "2026-12"))).toEqual([["ersetzen", D, P(0), P(1)]]);   // Gegenprobe ohne Bedarf je Einheit
+  });
+  it("der Ersatz aus der eigenen Einheit wird gefunden, auch hinter vielen aus der anderen", () => {
+    const { m, e1 } = zwei(2, 12);
+    const x = m.personen.splice(1, 1)[0];
+    m.personen.push(x);                                                             // in der Liste hinter allen anderen
+    const r = lauf(m, "2026-12");
+    expect(typen(r)).toEqual([["ersetzen", D, P(0), P(1)]]);
+    expect(fehltNicht(nach(m, r), e1)).toBe(0);
+  });
+  it("ist die Einheit über Bedarf, darf auch jemand aus der anderen übernehmen", () => {
+    const { m, e1 } = zwei(2, 1);
+    setze(m, 1, D, "F");
+    const r = lauf(m, "2026-12");
+    expect(typen(r)).toEqual([["ersetzen", D, P(0), P(2)]]);
+    expect(fehltNicht(nach(m, r), e1)).toBe(0);
+  });
+  it("Nachrechnung vor der Übernahme: ein inzwischen hinterlegter Bedarf macht die Ersetzung ungültig", () => {
+    const { m } = zwei(1, 1, 0);
+    const r = lauf(m, "2026-12");
+    expect(nachrechnen(m, r.aenderungen)).toMatchObject({ ok: true });
+    m.einheiten[0].bedarf = { F: { mo_do: 1, fr: 1, sa: 0, so: 0 } };
+    expect(nachrechnen(m, r.aenderungen)).toMatchObject({ ok: false, pruefung: "verdraengt" });
+  });
+  it("Nachrechnung: zwei Ersetzungen, die nur zusammen unter den Bedarf führen, werden gemeinsam abgelehnt", () => {
+    const { m, e1 } = zwei(3, 2, 0);
+    setze(m, 2, D, "F");
+    ruhezeit(m, 1, D);
+    const r = lauf(m, "2026-12");
+    expect(r.aenderungen.map((a) => [a.typ, a.vonPersonId])).toEqual([["ersetzen", P(0)], ["ersetzen", P(1)]]);
+    expect(r.aenderungen.every((a) => [P(3), P(4)].includes(a.nachPersonId))).toBe(true);
+    m.einheiten[0].bedarf = { F: { mo_do: 2, fr: 2, sa: 0, so: 0 } };               // drei da, zwei nötig: eine Abgabe geht, zwei nicht
+    for (const a of r.aenderungen) expect(nachrechnen(m, [a])).toMatchObject({ ok: true });
+    expect(nachrechnen(m, r.aenderungen)).toMatchObject({ ok: false, pruefung: "verdraengt" });
+    const neu = lauf(m, "2026-12");
+    expect(fehltNicht(nach(m, neu), e1) <= fehltNicht(m, e1)).toBe(true);
+  });
+  it("Ersetzen, dann Tauschen: jede vorgeschlagene Änderung besteht auch für sich; nie wird die ganze Liste verworfen", () => {
+    /* tp-1001 (Einheit zwei) ersetzt tp-1000; dadurch wäre in Einheit zwei scheinbar Luft für einen Tausch von tp-1002. */
+    const { m } = zwei(1, 2, 0);
+    m.personen.push({ ...m.personen[0], id: P(3), nachname: "Person3" });
+    m.einheiten[1].bedarf = { F: { mo_do: 1, fr: 1, sa: 0, so: 0 } };
+    ruhezeit(m, 2, D);
+    setze(m, 3, D, "N");
+    const r = lauf(m, "2026-12");
+    expect(r).toMatchObject({ ok: true });
+    expect(r.aenderungen.length).toBeGreaterThan(0);
+    for (const a of r.aenderungen) expect(nachrechnen(m, [a])).toMatchObject({ ok: true });
+    expect(nachrechnen(m, r.aenderungen)).toMatchObject({ ok: true });
+  });
+});
