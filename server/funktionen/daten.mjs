@@ -3922,9 +3922,15 @@ async function behandeln(req, context, ctx) {
               if (brauchtMarke(p2)) mk2setzen(PLAUS_MARKE);
             }
             if (mk2.length) a2.markierungen = mk2;
-            const neu2 = { ...alt, abschnitt2: a2 };
             let erf2 = art === "ende" ? erfassungZweiterAbschnitt(erfAlt2, alt, a2, { pruefen: spaet2, langMinuten: lang2 ? gesamt2 : null }) : null;
             if (erf2 && pauseMin2 !== undefined) erf2 = { ...erf2, pause: pauseMin2 };      // letzte Angabe ersetzt
+            /* V09: Bleibt die bestätigte Ist-Zeit unverändert (Korrektur, früherer Konflikt) und nennt sie dieses Ende nicht,
+               steht der Stempel wie beim ersten Paar zur Klärung (P1) — gebucht wird nichts. */
+            const zIst = erfAlt2 && erfAlt2.zweiterAbschnitt;
+            const nichtGebucht = art === "ende" && !erf2 && !!erfAlt2 && erfAlt2.bestaetigt === true && !(zIst && zIst.ende === zeit);
+            const neu2 = { ...alt, abschnitt2: a2, ...(nichtGebucht ? {
+              markierungen: [...new Set([...(Array.isArray(alt.markierungen) ? alt.markierungen : []), "KONFLIKT"])],
+              konfliktGrund: IST_VORHANDEN, konfliktAb: Array.isArray(alt.korrekturen) ? alt.korrekturen.length : 0 } : {}) };
             const erg2 = await stempelSchreiben(m, { einstempeln: { [k]: neu2 }, ...(erf2 ? { erfassung: { [k]: erf2 } } : {}) });
             if (erg2.ok) return { ergSt: erg2, urteil, neu: neu2, zeit, erfassung: erf2, hinweise: hinweise2, abschnitt: 2 };
             if (versuch < STEMPEL_WIEDERHOLUNGEN && !rueckfall)
@@ -4088,8 +4094,11 @@ async function behandeln(req, context, ctx) {
              Antrag liegt schon am Tag — etwa wenn ein offline erfasster Stempel erst danach eintrifft. Nicht still ersetzen:
              Der Stempel bleibt als Beleg mit KONFLIKT, die Leitung klärt ihn über die Stempelkorrektur. */
           const erfVor = (m.erfassung || {})[k];
-          const istVorhanden = mitErfassung && !korrigiert && !!erfVor
-            && (erfVor.bestaetigt === true || erfVor.selbstauskunft?.status === "offen");
+          /* V09: ebenso nach einer Stempelkorrektur, wenn das spätere Ende nicht das korrigierte ist (länger gearbeitet) —
+             sonst bliebe die Verlängerung unverbucht, ohne dass der Stempel irgendwo zur Klärung steht. */
+          const istVorhanden = mitErfassung && !!erfVor
+            && (erfVor.bestaetigt === true || erfVor.selbstauskunft?.status === "offen")
+            && (!korrigiert || erfVor.ende !== zeit);
           if (istVorhanden) {
             markieren("KONFLIKT");
             neu.markierungen = markierungen;

@@ -25,7 +25,8 @@ const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 
 /** Kennung am Anfang von erfassung.grund für ein zweites Paar, das nicht automatisch bestätigt wird. */
 export const GETEILT_PRUEFEN = "GETEILT_PRUEFEN";
-/** konfliktGrund am Stempel (P1): beim Ausstempeln lag schon eine bestätigte Ist-Zeit oder ein offener Antrag vor. */
+/** konfliktGrund am Stempel (P1): beim Ausstempeln lag schon eine bestätigte Ist-Zeit oder ein offener Antrag vor und der
+ *  Stempel wurde nicht gebucht (V09: auch nach einer Korrektur mit anderem Ende, auch beim zweiten Paar). */
 export const IST_VORHANDEN = "ist_vorhanden";
 /** Noch nicht geklärt, solange seit dem Konflikt keine Stempelkorrektur dazukam (`konfliktAb` = Zahl davor). Eine schon
  *  vorher korrigierte Ist-Zeit (`korrigiert`) klärt den neuen Stempel nicht. */
