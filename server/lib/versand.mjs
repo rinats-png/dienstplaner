@@ -73,7 +73,12 @@
    gehört, das sich abmeldet (gleicher Endpunkt); ohne Angabe zum Gerät
    (ältere Oberfläche) wie bisher immer. Der alte Schlüssel push:<raum>:<personId> trug keinen
    Betrieb; er wird nur übernommen, wenn die Kennung im Raum in genau einem
-   Betrieb vorkommt — sonst bleibt er liegen und wird nie benutzt.
+   Betrieb vorkommt — sonst bleibt er liegen und wird nie benutzt. Eine
+   Anmeldung von vor dem Entfernen des Betriebs erbt ein wieder eingefügter
+   nicht (betriebsfolge.mjs).
+
+   Empfänger ist nur, wer im Betrieb gilt und dessen Zugänge nicht ruhen
+   (personengueltig.mjs, aktivePerson) — geprüft bei jedem Versuch.
    ========================================================================== */
 
 import { createHash, createHmac } from "node:crypto";
@@ -90,6 +95,8 @@ import { zustellEreignis } from "./zustellzaehler.mjs";
 import { resturlaubHinweisNieHinaus } from "./resturlaub-hinweise.mjs";
 import { istTestOderDemoraum, testraumMailFrei, testraumMailTagMax, testraumMailGesamtMax } from "./testraum.mjs";
 import { mailbestaetigungModus, adresseBestaetigt, bestaetigungEntfernen } from "./mailbestaetigung.mjs";
+import { aktivePerson } from "./personengueltig.mjs";
+import { bindungEntwertet } from "./betriebsfolge.mjs";
 
 export const KANAELE = ["mail", "push"];
 const ENDGUELTIG = ["gesendet", "uebersprungen", "gescheitert"];
@@ -131,11 +138,16 @@ export function eindeutigImRaum(bestand, personId) {
 
 /** Die Push-Anmeldung der Person — mit Übernahme des alten Schlüssels. */
 export async function pushAnmeldung(store, raum, bestand, mandantId, personId) {
+  /* Ohne Zeitangabe gilt eine Anmeldung nach einem Entfernen des Betriebs als älter (fail-closed). */
+  const gilt = async (schluessel) => {
+    const meta = await store.getMetadata(schluessel).catch(() => null);
+    return !bindungEntwertet(bestand, mandantId, meta && meta.metadata && meta.metadata.zeit);
+  };
   const neu = await store.get(pushSchluessel(raum, mandantId, personId), { type: "json" }).catch(() => null);
-  if (neu) return neu;
+  if (neu) return (await gilt(pushSchluessel(raum, mandantId, personId))) ? neu : null;
   if (!eindeutigImRaum(bestand, personId)) return null;
   const alt = await store.get(altPushSchluessel(raum, personId), { type: "json" }).catch(() => null);
-  if (!alt) return null;
+  if (!alt || !(await gilt(altPushSchluessel(raum, personId)))) return null;
   await store.setJSON(pushSchluessel(raum, mandantId, personId), alt,
     { metadata: { zeit: new Date().toISOString(), uebernommen: "ja" } });
   await store.delete(altPushSchluessel(raum, personId)).catch(() => {});
@@ -468,8 +480,9 @@ async function kanalZustellen(store, { raum, bestand, m, n, p, kanal, jetzt, uhr
   const erstellt = Date.parse(n.erstellt || "");
   if (!Number.isFinite(erstellt) || jetzt - erstellt > ALTER_MAX_MS) return status("uebersprungen", { grund: "alt" });
   if (!gewuenscht(p, n.art)[kanal] || kanalAus(p, kanal)) return status("uebersprungen", { grund: "aus" });
-  /* S1: Ruht der Zugang nach einer Sperre, geht nichts an Geräte oder Adressen der Person. */
-  if (p.anonym === true || p.zugangRuht) return status("uebersprungen", { grund: "keinWeg" });
+  /* S1: Nichts geht an Geräte oder Adressen von Personen, die nicht (mehr) gelten — ausgeschieden, deaktiviert,
+     anonymisiert — oder deren Zugang nach einer Sperre ruht. Der Austrittstag zählt noch. */
+  if (!aktivePerson(m, p.id, kontingentTag(jetzt))) return status("uebersprungen", { grund: "keinWeg" });
   if (betrifftEntwurf(m, n, p)) return status("uebersprungen", { grund: "entwurf" });
   /* E-14: Resturlaub-Hinweise aus Demo- und Prüfbetrieben gehen nie hinaus (Mail und Push), auch nicht mit
      CENTRIC_TESTRAUM_MAIL — keine Nachricht an echte Personen (resturlaub-hinweise.mjs). */

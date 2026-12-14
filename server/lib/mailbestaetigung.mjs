@@ -249,12 +249,24 @@ function mailText(code) {
   };
 }
 
+/** Laufende Anforderungen je Person (ein Serverprozess). */
+const laufend = new Set();
+
 /**
  * Bestätigungscode anfordern und per Mail an die gespeicherte Adresse der Person senden.
  * @returns {Promise<{ok: true, trocken?: boolean}|{ok: false, grund: string}>}
  *   grund: keineAdresse · bestaetigt · nichtEingerichtet · testraum · warten · kontingent · versand
  */
 export async function bestaetigungAnfordern(store, { raum, m, p, jetzt = Date.now() }) {
+  /* Gleichzeitige Anforderungen läsen alle „noch kein Code“: mehrere Mails, nur der letzte Code gälte. */
+  const k = codeSchluessel(raum, m.id, p.id);
+  if (laufend.has(k)) return { ok: false, grund: "warten" };
+  laufend.add(k);
+  try { return await codeSenden(store, { raum, m, p, jetzt }); } finally { laufend.delete(k); }
+}
+
+/** @returns {Promise<{ok: true, trocken?: boolean}|{ok: false, grund: string}>} */
+async function codeSenden(store, { raum, m, p, jetzt }) {
   const an = personAdresse(p);
   if (!an) return { ok: false, grund: "keineAdresse" };
   const wert = adressWert(an);

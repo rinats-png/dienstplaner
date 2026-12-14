@@ -228,6 +228,16 @@ describe("Bibliothek mit fester Uhr: Frist, Tagesgrenzen, Test-/Demoräume", () 
     expect(ergebnisse.filter((r) => r.ok)).toHaveLength(MB.TAG_JE_ADRESSE);
     expect(ergebnisse.slice(MB.TAG_JE_ADRESSE).every((r) => r.grund === "kontingent")).toBe(true);
   });
+  it("gleichzeitige Anforderungen derselben Person: genau eine Mail, ihr Code gilt", async () => {
+    const tag = FEST + 9 * 24 * 3600_000;
+    const m = { id: "m-par", name: "par", personen: [] };
+    const p = { id: "par1", email: "par1@kunde.example" };
+    const r = await Promise.all(Array.from({ length: 5 }, () => MB.bestaetigungAnfordern(laden(), { raum: "rpar", m, p, jetzt: tag })));
+    expect(post.mails).toHaveLength(1);
+    expect(r.filter((x) => x.ok)).toHaveLength(1);
+    expect(r.filter((x) => !x.ok).every((x) => x.grund === "warten")).toBe(true);
+    expect(await MB.bestaetigen(laden(), { raum: "rpar", m, p, code: codeAus(post.mails[0]), jetzt: tag + 1000 })).toEqual({ ok: true });
+  });
   it("je Betrieb höchstens 30 am Tag", async () => {
     const tag = FEST + 5 * 24 * 3600_000;
     const m = { id: "m-gross", name: "G", personen: [] };
