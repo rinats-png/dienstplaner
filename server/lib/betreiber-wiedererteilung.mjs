@@ -71,6 +71,8 @@ export class Abgewiesen extends Error {}
 const nein = (text) => { throw new Abgewiesen(text); };
 const sha = (t) => createHash("sha256").update(String(t)).digest("hex");
 const tagMs = (tag) => (/^\d{4}-\d{2}-\d{2}$/.test(String(tag)) ? Date.parse(`${tag}T00:00:00Z`) : NaN);
+/** Eine unlesbare Frist darf Vorschau und Entsperren nicht abbrechen; die Einladung zählt weiter als offen. */
+const fristAnzeige = (w) => { const d = new Date(w); return Number.isNaN(d.getTime()) ? "unlesbar" : d.toISOString(); };
 const zeit = (w) => { const n = Date.parse(String(w || "")); return Number.isFinite(n) ? n : null; };
 
 /**
@@ -412,7 +414,7 @@ const nachKennung = (a, b) => a.kennung.localeCompare(b.kennung);
  */
 async function offenesDerPerson(store, raum, mandantId, personId) {
   const einladungen = (await offeneEinladungen(store, { raum, mandantId, personId }))
-    .map((x) => ({ kennung: kurz(x.id), rolle: x.rolle, bis: new Date(x.bis).toISOString() }));
+    .map((x) => ({ kennung: kurz(x.id), rolle: x.rolle, bis: fristAnzeige(x.bis) }));
   const codes = [];
   for (const [s, e] of Object.entries(await alleKontenStreng(store))) {
     if (!e || e.bestand !== raum || String(e.person) !== personId || (e.mandantId && e.mandantId !== mandantId)) continue;
@@ -541,12 +543,12 @@ export async function wiedererteilen(store, { wunsch, bestaetigung, kanal, zusti
     if (!r || r.ok === false) return nein("Der Personendatensatz ließ sich nicht speichern (Stand geändert). Nichts erteilt.");
   }
   if (plan.ersetzteCodes.length) {
-    for (const s of plan.ersetzteCodes) await kontoAendern(store, s, (k) => (k ? gesperrtesKonto(k, "wiedererteilung-ersetzt") : k));
     await widerrufen(store, plan.ersetzteCodes, "wiedererteilung-ersetzt");
+    for (const s of plan.ersetzteCodes) await kontoAendern(store, s, (k) => (k ? gesperrtesKonto(k, "wiedererteilung-ersetzt") : k));
   }
   if (plan.verfristeteCodes.length) {
-    for (const s of plan.verfristeteCodes) await kontoAendern(store, s, (k) => (k ? gesperrtesKonto(k, VERFRISTET_GESPERRT) : k));
     await widerrufen(store, plan.verfristeteCodes, VERFRISTET_GESPERRT);
+    for (const s of plan.verfristeteCodes) await kontoAendern(store, s, (k) => (k ? gesperrtesKonto(k, VERFRISTET_GESPERRT) : k));
   }
 
   /* Ruht noch etwas (bloße Statussperre), endet es endgültig, bevor das Neue entsteht: nichts Altes lebt neben ihm. */
@@ -571,8 +573,9 @@ async function entsperren(store, plan) {
     { raum: plan.raum, mandantId: plan.mandantId, personen: [plan.personId], grund: "entsperrt" });
   const codes = plan.ersteinrichtung.map((x) => x.schluessel);
   if (codes.length) {
-    for (const s of codes) await kontoAendern(store, s, (k) => (k ? gesperrtesKonto(k, BEIM_ENTSPERREN) : k));
+    /* Erst ins Buch: Ein Abbruch darf keinen gesperrten Code zurücklassen, den eine ältere Sicherung wieder öffnet. */
     await widerrufen(store, codes, BEIM_ENTSPERREN);
+    for (const s of codes) await kontoAendern(store, s, (k) => (k ? gesperrtesKonto(k, BEIM_ENTSPERREN) : k));
   }
   await sitzungenDerPersonenBeenden(store, { raum: plan.raum, personen: wer, feeds: true });
   for (const accountId of plan.konten) {
