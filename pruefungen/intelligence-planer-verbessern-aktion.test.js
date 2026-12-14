@@ -1110,3 +1110,58 @@ describe("11. Protokoll: der Ausgang der Berechnung ist je Zustand unterscheidba
     for (const z of [...a, ...b, ...c]) expect(z.zusatz).not.toMatch(/tp-\d|\d{4}-\d{2}-\d{2}|Zuname/);
   });
 });
+
+describe("12. Wiederverwendete Prüfung nur auf demselben gespeicherten Stand; Pause nach fehlgeschlagener Bestätigung", { timeout: 300000 }, () => {
+  const pruefe = (v, r) => uebernehmen(v.vorschlag, [0], r.t.LT, false);
+  const bestaetige = (v, r) => uebernehmen(v.vorschlag, [0], r.t.LT);
+  /* Ruhezeitkonflikt auf einem Sonntag (13.12.): ob die Ersatzperson ihn übernehmen darf, hängt am ganzen Kalenderjahr (§ 11 Abs. 1),
+     also an Tagen außerhalb des Fensters, an das die Liste gebunden ist (Monat ± 31 Tage). */
+  const sonntagsRaum = async () => {
+    const r = await raum({ ab: { [`${P(0)}|2026-12-12`]: "S", [`${P(0)}|2026-12-13`]: "F" } });
+    frei(true);
+    const v = await liste(r);
+    expect(v.status, JSON.stringify(v).slice(0, 400)).toBe(201);
+    return { r, v, q: v.aenderungen[0].nachPersonId };
+  };
+  /* 43 Sonntage von Januar bis Oktober: danach bleiben keine 15 freien Sonntage. */
+  const SONNTAGE = Array.from({ length: 43 }, (_, i) => new Date(Date.UTC(2026, 0, 4 + 7 * i)).toISOString().slice(0, 10));
+  const belegen = (r, q) => aendern(r.name, (m) => { for (const d of SONNTAGE) m.abweichungen[`${q}|${d}`] = "F"; });
+  const raeumen = (r, q) => aendern(r.name, (m) => { for (const d of SONNTAGE) delete m.abweichungen[`${q}|${d}`]; });
+  const schreibfehler = async (f) => { S.A._pruefhaken.ablage = kaputtAb(1); try { return await f(); } finally { S.A._pruefhaken.ablage = null; } };
+
+  it("eine bestandene Prüfung gilt nicht weiter, wenn sich außerhalb des Fensters etwas geändert hat", async () => {
+    const { r, v, q } = await sonntagsRaum();
+    expect((await pruefe(v, r)).status).toBe(200);
+    await belegen(r, q);
+    expect(await pruefe(v, r)).toMatchObject({ status: 422, code: "verbesserung-abgelehnt" });
+  });
+  it("eine Ablehnung bleibt nicht stehen, wenn ihr Grund außerhalb des Fensters wieder weg ist", async () => {
+    const { r, v, q } = await sonntagsRaum();
+    await belegen(r, q);
+    expect(await pruefe(v, r)).toMatchObject({ status: 422, code: "verbesserung-abgelehnt" });
+    await raeumen(r, q);
+    expect((await bestaetige(v, r)).status).toBe(200);
+  });
+  it("nach fehlgeschlagenem Schreiben geht die Bestätigung auf demselben Stand trotz Pause, ohne neue Rechnung", async () => {
+    const r = await raum();
+    frei(true);
+    const v = await liste(r);
+    S.V._pruefhaken.dauerMs = 60000;
+    expect((await pruefe(v, r)).status).toBe(200);
+    expect(await schreibfehler(() => bestaetige(v, r))).toMatchObject({ status: 503, code: "schreiben-fehlgeschlagen" });
+    const n0 = nachLaeufe();
+    expect((await pruefe(v, r)).status).toBe(200);
+    expect((await bestaetige(v, r)).status).toBe(200);
+    expect(nachLaeufe()).toBe(n0);
+  });
+  it("hat sich der Stand seit dem fehlgeschlagenen Schreiben geändert, gilt die Pause weiter", async () => {
+    const { r, v, q } = await sonntagsRaum();
+    S.V._pruefhaken.dauerMs = 60000;
+    expect((await pruefe(v, r)).status).toBe(200);
+    expect((await schreibfehler(() => bestaetige(v, r))).status).toBe(503);
+    await belegen(r, q);
+    const n0 = nachLaeufe();
+    expect((await bestaetige(v, r)).code).toBe("pruefung-kurz-warten");
+    expect(nachLaeufe()).toBe(n0);
+  });
+});
