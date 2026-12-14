@@ -8,6 +8,7 @@
    G3  Nur Zählwerte und Tage: kein Name, keine Kennung, keine Abwesenheit, keine Begründung; nichts wird geschrieben.
    G4  Mandantentrennung, strenger Rumpf, kein Modell, kein Netz.
    G5  F13: Sätze nur aus Zählwerten des Berichts.
+   G6  Jedes Gutachten ist als rechtlich nicht geprüft gekennzeichnet und nennt keine Rechtsgrundlage.
 
    Die Warteschlange des Planers gehört dem Prozess: Aufträge früherer Prüfungen rechnen unter Last noch und belegen die
    Plätze (je Person 2, je Betrieb 3); dann fehlt die Zahl zu Recht. Wer die Zahl prüft, beginnt darum mit leerer
@@ -271,6 +272,19 @@ describe("G3 Inhalt", () => {
     const ergebnis = { gut: [], eng: [], empfehlung: "E", hinweis: "H", konflikte: [{ stufe: "Warnung", art: "ruhezeit", anzahl: 1, thema: "T.", tage: [TAG], weitereTage: 0, naechsterSchritt: "S." }] };
     expect(renderToStaticMarkup(h(GutachtenText, { ergebnis, oeffneTag: () => {} }))).toMatch(/<button[^>]*>[^<]*März 2099/);
     expect(renderToStaticMarkup(h(GutachtenText, { ergebnis }))).not.toContain("<button");
+  });
+  it("als rechtlich nicht geprüft gekennzeichnet, auch auf der Karte und im leeren Monat; keine Rechtsgrundlage genannt", async () => {
+    await aendern("aus", "m-a", (b) => { b.abweichungen = { ...b.abweichungen, [`k2|${TAG}`]: "F" }; });
+    try {
+      for (const rumpf of [YM, { ym: "2099-07" }]) {
+        const r = await gutachten(T.lt, rumpf);
+        expect(r.hinweis, r.text).toMatch(/Rechtlich nicht geprüft/);
+        expect(r.text).not.toMatch(/§|ArbZG|BUrlG|MuSchG|JArbSchG|SGB|BetrVG|Gesetz|gesetzlich|Tarif/i);
+        expect(renderToStaticMarkup(h(GutachtenText, { ergebnis: r }))).toContain("Rechtlich nicht geprüft");
+      }
+    } finally {
+      await aendern("aus", "m-a", (b) => { delete b.abweichungen[`k2|${TAG}`]; });
+    }
   });
   it("leerer Monat: nichts zu begutachten, keine Stärken behauptet", async () => {
     const r = await gutachten(T.lt, { ym: "2099-07" });
