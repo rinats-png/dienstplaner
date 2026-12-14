@@ -28,7 +28,7 @@ import { befundErklaeren, MIT_WORTLAUT, ERKLAERER_PERSONEN } from "./erklaerer.m
 export const GUTACHTEN_TAGE_MAX = 10;
 /** Aufwandsgrenze der Belastbarkeitsprobe: höchstens so viele Personenprüfungen (Ersatzsuchen × Personen) je Gutachten. */
 export const GUTACHTEN_PROBE_AUFWAND = 40000;
-export const GUTACHTEN_HINWEIS = "Gegen die in CENTRIC hinterlegten Regeln geprüft und aus Zählwerten berechnet. Kein Nachweis, dass der Plan allen rechtlichen Anforderungen genügt. Am Plan wurde nichts geändert.";
+export const GUTACHTEN_HINWEIS = "Gegen die in CENTRIC hinterlegten Regeln geprüft und aus Zählwerten berechnet. Rechtlich nicht geprüft; kein Nachweis, dass der Plan allen rechtlichen Anforderungen genügt. Am Plan wurde nichts geändert.";
 
 const STUFEN = ["kritisch", "Warnung", "Hinweis"];
 const SONSTIGE = Object.freeze({ art: "weitere", thema: "Weitere Prüfungen zu einzelnen Einträgen. Art und Grund nennt das Gutachten nicht.",
