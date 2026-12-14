@@ -66,6 +66,7 @@ import { vertrauteListe, herkunftBestimmen, xffOhneVertrauenMelden, adresseFuers
 import "./server/lib/schichtmodell-wirkung.mjs";
 import { imWirkungsRaum } from "./server/lib/wirkungsraum.mjs";
 import { aufruferAufgelegt } from "./server/lib/aufgelegt.mjs";
+import { verbindungsfehlerBeantworten } from "./server/lib/verbindungsfehler.mjs";
 
 const PORT = Number(process.env.PORT) || 3000;
 
@@ -731,11 +732,8 @@ const server = createServer(async (req, res) => {
 
 /* Fehler an der Verbindung selbst (Reset, kaputte Kopfzeilen) sind kein
    Grund, den Prozess zu verlieren — Node beantwortet kaputte Anfragen mit
-   400, hier wird nur verhindert, dass ein Reset als Ausnahme hochsteigt. */
-server.on("clientError", (fehler, socket) => {
-  if (/** @type {any} */ (fehler).code === "ECONNRESET" || !socket.writable) { socket.destroy(); return; }
-  socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
-});
+   400; Zeitüberschreitungen siehe server/lib/verbindungsfehler.mjs. */
+server.on("clientError", verbindungsfehlerBeantworten);
 
 server.requestTimeout = 60_000;
 server.headersTimeout = 20_000;
