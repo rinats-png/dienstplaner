@@ -1,7 +1,8 @@
 /* ==========================================================================
    ABBILD GEGEN IMPORTHÜLLE
 
-   Das Laufzeitbild (Dockerfile, Stufe „bild") kopiert einzelne Dateien. Lädt
+   Das Laufzeitbild (Stufe „bild") kopiert einzelne Dateien, und zwar in zwei
+   Bauwegen: Dockerfile und tor/Dockerfile (Freigabetor). Beide werden geprüft. Lädt
    der Server oder ein mitkopiertes Werkzeug eine Datei, die dort fehlt, fällt
    das im Repository nicht auf (dort liegt alles), sondern erst im Betrieb mit
    ERR_MODULE_NOT_FOUND.
@@ -13,7 +14,8 @@
      - ein Ziel im Bild fehlt (auch: an falscher Stelle liegt),
      - eine Datei aus src/ im Bild liegt, die niemand lädt,
      - ein Paket geladen wird, das nicht unter „dependencies" steht,
-     - ein neuer berechneter Import auftaucht, dem die Prüfung nicht folgen kann.
+     - ein neuer berechneter Import auftaucht, dem die Prüfung nicht folgen kann,
+     - die beiden Bauwege verschiedene Dateien ins Bild legen.
 
    Aufruf: npx vitest run pruefungen/abbild-huelle.test.js
    ========================================================================== */
@@ -115,8 +117,15 @@ function huelle(dockerfile) {
   return { bild, geladen, fehlt: fehlt.sort(), ueberzaehlig, fremd, berechnet };
 }
 
-describe("Laufzeitbild und Importhülle", () => {
-  const dockerfile = lies("Dockerfile");
+describe("beide Bauwege", () => {
+  it("Dockerfile und tor/Dockerfile legen dieselben Dateien ins Bild", () => {
+    const dateien = (df) => [...bildDateien(lies(df))].map(([im, aus]) => `${aus} → ${im}`).sort();
+    expect(dateien("tor/Dockerfile")).toEqual(dateien("Dockerfile"));
+  });
+});
+
+describe.each(["Dockerfile", "tor/Dockerfile"])("Laufzeitbild und Importhülle: %s", (datei) => {
+  const dockerfile = lies(datei);
   const h = huelle(dockerfile);
 
   it("jedes Ladeziel von Server und Werkzeugen liegt im Bild", () => {
