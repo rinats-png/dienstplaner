@@ -455,6 +455,28 @@ describe("D Ausnahmeweg Datenrettung", { timeout: 120000 }, () => {
     } finally { stoer.sicherung = null; stoer.schreiben = null; }
   });
 
+  it("D7b Speicherschutz der laufenden Korrektur bricht vor dem Schreiben ab: nichts zurückgespielt, die Freigabe bleibt", async () => {
+    const { LESEGRENZE } = await import("../server/lib/lesegrenze.mjs");
+    await jetzigerStand();
+    /* Ein zweiter Betrieb des Raums mit verworfener Korrektur (sperrt das Wiederherstellen nicht, die Mitwirkenden werden
+       aber weiter erfasst): Ihr Vermerk braucht beim Schreiben Speicher. */
+    const zweiter = { ...betrieb(), id: "m-b", name: "B", monatsabschluss: { "2026-10": { korrektur: { offen: false, verworfen: true } } } };
+    await B.bestandSchreiben(laden(), RAUM, { version: 9, mandanten: [await gespeichert(), zweiter] }, { durch: "Pruefung" });
+    const { marke, freigabe } = await freigegeben();
+    const vorher = await B.bestandLesen(laden(), RAUM);
+    let w;
+    LESEGRENZE.heap = () => ({ heap_size_limit: 1000, used_heap_size: 999 });
+    try { w = await wiederherstellen(marke, { datenrettung: true }); }
+    finally { LESEGRENZE.heap = null; }
+    expect([w.status, w.code], w.roh).toEqual([503, "KORREKTUR_SPEICHER"]);
+    const nachher = await B.bestandLesen(laden(), RAUM);
+    expect([nachher.stand, nachher.bestand]).toEqual([vorher.stand, vorher.bestand]);
+    expect(await freigabeLesen()).toEqual(freigabe);
+    const ok = await wiederherstellen(marke, { datenrettung: true });
+    expect(ok.status, ok.roh).toBe(200);
+    expect(await freigabeLesen()).toBeNull();
+  });
+
   it("D8 Fehler beim Schreiben mit unklarem Ausgang: die Freigabe bleibt verbraucht", async () => {
     await jetzigerStand();
     const { marke } = await freigegeben();

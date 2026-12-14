@@ -524,7 +524,7 @@
   "409/voll-ohne-etag": {
    "status": 409,
    "fehler": "konflikt",
-   "antwort": "be96213ed3598b67",
+   "antwort": "a6097008a80f815b",
    "geaendert": [],
    "platte": {
     "kern": "eeb6c3cf85be43af",

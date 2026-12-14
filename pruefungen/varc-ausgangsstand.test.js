@@ -72,7 +72,7 @@ const KETTE = Object.freeze({
   /* R */
   absageText: "R", betriebstag: "R", darf: "R", eintragFestFehler: "R", heuteBerlin: "R", inHaeppchen: "R",
   loeschwegKontrolliertAn: "R", nachgeben: "R", personalnummerText: "R", planNachtragAn: "R", protokoll: "R",
-  schichtmodellWirkungWirksam: "R", schreibumfang: "R", sperreAntwort: "R",   // unterRaumsperre: seit C2 um `kette` herum
+  schichtmodellWirkungWirksam: "R", schreibumfang: "R", letzteSpeicherung: "R", sperreAntwort: "R",   // unterRaumsperre: seit C2 um `kette` herum
   vollsichtSchichtmodelle: "R", vorgangAusKopf: "R", zuVielAntwort: "R",
   /* R, C2: Rückfall vor dem Lesen, Protokoll des Versuchs (gepuffert bzw. freigegeben) */
   c2Rueckfall: "R", protokollDirekt: "R", cFreigeben: "R",

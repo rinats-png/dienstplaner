@@ -107,7 +107,7 @@ import { ANTWORTPUFFER, antwortPlatzPruefen, jsonGepuffert } from "../lib/antwor
 import { fensterAusAnfrage, sichtImFenster, monatAusSicht, monateDerSicht, FENSTER_ETAG_ENDUNG } from "../lib/lesefenster.mjs";
 import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionenSchritte, sichtBetrieb, beruehrteVersionenSchritte, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen } from "../lib/teilweg.mjs";
 import { bestandLesen, bestandLesenStreng, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
-  bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten, KORREKTUR_SPEICHER } from "../lib/bestand.mjs";
+  bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten, KORREKTUR_SPEICHER, platzFuerGanzenStand, schreibKontext, schreiberBetrieb } from "../lib/bestand.mjs";
 import { geoUrteil, bestandStandorteFehler, bestandDienstartOrtFehler } from "../lib/geo.mjs";
 import { teilwegAuswahl, c2Rueckfall, teilwegTeile, rueckfallZaehlen } from "../lib/teilweg-auswahl.mjs";
 import { personalnummerKonflikt, personalnummerText, personalnummerFristNeu, personalnummerVerlaufVoll, VERLAUF_VOLL_CODE } from "../lib/personalnummer.mjs";
@@ -144,7 +144,6 @@ import { klaerungsfristStand, klaerungFristMonat, klaerungenImMonat, KLAERUNGSFR
 import { KRANK_SCHRITTE, krankSchrittErlaubt, krankmeldungMelden, krankmeldungSchritt, krankProtokollZeilen,
   krankmeldungMitteilungen, krankBenachrichtigungZeilen } from "../lib/krankmeldung.mjs";
 import { selbstauskunftStellen, selbstauskunftEntscheiden, zweiterAbschnittNachzuholen } from "../lib/selbstauskunft.mjs";
-import { schreibKontext } from "../lib/schreibkontext.mjs";
 import { abschlussSperre, abschlussWiderspruch, abschliessenSchritte, wiederoeffnen, lohnexportBestaetigen, lohnexportFreigeben, korrekturBeginnen, korrekturFreigeben, korrekturVerwerfen, abgewiesenVermerken, letzteWiederoeffnung,
   monatAbgeschlossen, MONAT_ABGESCHLOSSEN, korrekturOffen, hatOffeneKorrektur, hatLaufendeKorrektur, laufendeKorrekturMonate, korrekturMitwirkendeEintragen,
   LOHNEXPORT_AN, LOHNEXPORT_AKTIONEN, LOHNEXPORT_NICHT_FREIGEGEBEN, KLAERUNG_AKTIONEN, klaerung, SELBSTKLAERUNG_HINWEIS } from "../lib/monatsabschluss.mjs";
@@ -597,6 +596,19 @@ async function lesenAnmelden(ctx, req, store, sx, schreibend, nurKern = false, k
     ...(kennung || { sitzung: hash(merkmalAus(req) || "").slice(0, 32),
       betrieb: `${raum}|${String(sx.mandantId ?? sx.betrieb ?? "")}` }) });
   ctx.lesen = { frei };
+}
+
+/**
+ * „Zuletzt gespeichert von … um …“ für die Antwort an diese Sitzung. Ein Raum kann mehrere Betriebe tragen: Name und Zeit
+ * stehen nur, wenn der Raum genau einen Betrieb hat oder zuletzt aus dem eigenen gespeichert wurde. Sonst null — die
+ * Konflikterkennung hängt am Stand (ETag), nicht an diesen Angaben.
+ * @param {{bestand?: any, stand?: (string|number), durch?: (string|null), zeit?: (string|null)}} gelesen @param {any} s
+ */
+function letzteSpeicherung(gelesen, s) {
+  const betrieb = schreiberBetrieb(s.bestand, gelesen);
+  const eigen = gelesen.bestand?.mandanten?.length === 1
+    || (betrieb !== null && betrieb === eigenerMandant(gelesen.bestand, s)?.id);
+  return eigen ? { durch: gelesen.durch, zeit: gelesen.zeit } : { durch: null, zeit: null };
 }
 
 const teilwegNutzbar = (s) => teilwegAn() && !!s && !s.nurSicherung
@@ -2190,10 +2202,12 @@ async function behandeln(req, context, ctx) {
     /* Messung 2026-11-29 (docs/acc45/WP48-TEILSPEICHERUNG.md 7.11): Die Sitzungsprüfung braucht nur Felder des Kerns
        (Betrieb, Personen, Rolle — mandantPruefen, sitzungPersonGilt, wirksameRolle). Die Schreibwege unten, die unter der
        Raumsperre ohnehin den ganzen Bestand streng lesen (PUT /bestand, POST /stempeln, mit Schalter der Teilweg und der
-       Löschlauf), lasen ihn hier ein erstes Mal ganz — gut ein Drittel ihrer Laufzeit. Für sie liest die Sitzungsprüfung
+       Löschlauf), lasen ihn hier ein erstes Mal ganz — gut ein Drittel ihrer Laufzeit. Ebenso das Verwerfen einer
+       Korrektur (POST /monatsabschluss), das sonst den Bestand während der ganzen Anfrage doppelt hielte. Für sie liest die Sitzungsprüfung
        nur den Kern (streng, dieselbe Klammer). Eine unlesbare Scherbe wird dort weiter unter der Sperre erkannt (503);
        alle anderen Wege lesen wie bisher. */
     const nurKernFuerSitzung = (pfad === "bestand" && req.method === "PUT") || (pfad === "stempeln" && req.method === "POST")
+      || (pfad === "monatsabschluss" && req.method === "POST" && !!rumpf && rumpf.aktion === "korrektur-verwerfen")
       || ((pfad === "bestand/teile" || pfad === "loeschlauf") && req.method === "POST" && teilwegAn());
     let kernGelesen;
     const sitzungsBestand = async () => {
@@ -2263,7 +2277,7 @@ async function behandeln(req, context, ctx) {
     /* Wer, auf welchem Weg, von wo — die Angaben, die ein Protokoll
        beantworten können muss. Ohne Namen, ohne Merkmale, ohne Inhalte. */
     /* Wer schreibt? Für den gemeinsamen Schreibpunkt (bestand.mjs): Mitwirkende an einer offenen Korrekturrevision (WP-16c). */
-    schreibKontext.enterWith({ person: s.person ?? null });
+    schreibKontext.enterWith({ person: s.person ?? null, betrieb: s.mandantId ?? null });
     if (!s.nurSicherung) ctx.raum = s.bestand;
     wirkungsRaumMerken(s.nurSicherung ? null : s.bestand);   // W71 Opus 1: Freigabe der Planwirkung je Raum UND Betrieb
     const wer = { rolle: s.rolle, person: s.person, weg: pfad,
@@ -2446,7 +2460,7 @@ async function behandeln(req, context, ctx) {
             { rolle: s.rolle, ...(tagSichtbar ? { tagSichtbar } : {}) }) : null;
           return f ? { schichtfolgeServer: f } : {};
         })(),
-        geaendert: mit.zeit, durch: mit.durch });
+        geaendert: letzteSpeicherung(mit, s).zeit, durch: letzteSpeicherung(mit, s).durch });
     }
 
     /* ----------------- Auswertung für den Betriebsrat (WP-27) ---------- */
@@ -2741,7 +2755,7 @@ async function behandeln(req, context, ctx) {
           return antwort({ fehler: "konflikt",
             text: "Der Stand ist ohne Versionsangabe nicht überschreibbar. Bitte neu laden.",
             bestand: bestandFuerAntwort(personenAngleichen(jetzt.bestand), s), etag: jetzt.stand,
-            durch: jetzt.durch, zeit: jetzt.zeit }, 409);
+            ...letzteSpeicherung(jetzt, s) }, 409);
         }
         /* N14-REST: ging die Antwort auf den eigenen letzten Voll-PUT verloren und hat seitdem niemand geschrieben, gilt
            die alte Basis als der heutige Stand (lib/put-vermerk.mjs). */
@@ -2791,7 +2805,7 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", ks, "konflikt", monat, wer);
           return antwort({ fehler: "konflikt", text: `Jemand anderes hat inzwischen gespeichert: ${monat}.`,
             monate: [monat], kernBetroffen: false, bestand: bestandFuerAntwort(personenAngleichen(jetzt.bestand), s),
-            etag: jetzt.stand, durch: jetzt.durch, zeit: jetzt.zeit }, 409);
+            etag: jetzt.stand, ...letzteSpeicherung(jetzt, s) }, 409);
         };
         for (const [id, gesendet] of gesendetNachId) {
           await nachgeben();                                                // W128: Phasengrenze
@@ -3470,7 +3484,7 @@ async function behandeln(req, context, ctx) {
                 : "Jemand anderes hat inzwischen gespeichert.",
             monate, kernBetroffen: !!erg.kernBetroffen,
             bestand: bestandFuerAntwort(personenAngleichen(erg.bestand), s), etag: erg.stand,
-            durch: erg.durch, zeit: erg.zeit }, 409);
+            ...letzteSpeicherung(erg, s) }, 409);
         }
 
         /* N14-REST: nur ohne Zusammenführung merken — sonst fehlen der Oberfläche fremde Änderungen. */
@@ -5080,7 +5094,9 @@ async function behandeln(req, context, ctx) {
         let teilM = abschlussSegmentweiseAn() && ABSCHLUSS_SEGMENT_AKTIONEN.includes(aktionM) && monatM !== "ungültig"
           ? await bestandLesenAuswahlStreng(store, s.bestand, abschlussAuswahl(s, monatM)) : null;
         if (teilM && teilM.bestand.mandanten.some(hatLaufendeKorrektur)) teilM = null;
-        let mitM = teilM || await bestandLesenStreng(store, s.bestand);
+        if (aktionM === "korrektur-verwerfen") await platzFuerGanzenStand(store, s.bestand);
+        /* merken: false — dieser Weg liest nicht ein zweites Mal; eine Kopie im Lesecache läge nur zusätzlich im Speicher. */
+        let mitM = teilM || await bestandLesenStreng(store, s.bestand, { merken: false });
         if (!mitM) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         let mM = eigenerMandant(mitM.bestand, s);
         if (!mM) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
@@ -5090,7 +5106,7 @@ async function behandeln(req, context, ctx) {
           /* Die Rechnung hat außerhalb des Monats etwas verändert (darf nicht sein): Segmentweise ginge das verloren —
              fail-closed zurück auf den vollen Weg, neu gelesen und neu gerechnet. */
           teilM = null;
-          mitM = await bestandLesenStreng(store, s.bestand);
+          mitM = await bestandLesenStreng(store, s.bestand, { merken: false });
           if (!mitM) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
           mM = eigenerMandant(mitM.bestand, s);
           if (!mM) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
@@ -7498,8 +7514,8 @@ async function behandeln(req, context, ctx) {
         /* W78 Nacharbeit (Opus zu P6 (5), Low a): Die Freigabe zur Datenrettung wird VOR dem ersten Schreiben verbraucht
            (unter der Raumsperre). Scheitert das, wird nichts geschrieben (fail-closed, 503) — so gibt es nie eine
            erfolgreiche Wiederherstellung mit noch brauchbarer Freigabe. V17: Scheitert es danach nachweislich vor dem
-           Schreiben (Sicherung davor, Konflikt, Zugänge nicht beendet), wird sie zurückgelegt; bei unklarem Ausgang
-           bleibt sie verbraucht. */
+           Schreiben (Sicherung davor, Konflikt, Zugänge nicht beendet, Speicherschutz der laufenden Korrektur), wird sie
+           zurückgelegt; bei unklarem Ausgang bleibt sie verbraucht. */
         const freigabeZuruecklegen = async () => {
           if (!rettungW) return;
           try {
@@ -7539,7 +7555,8 @@ async function behandeln(req, context, ctx) {
         const ergW = await bestandSchreiben(store, s.bestand, w.bestand, {
           erwarteterStand: jetztGelesen.stand, neueEpoche: true,   // WP-48.2: offene Teilstände laden neu
           durch: `${s.name || "unbekannt"} · wiederhergestellt aus ${marke}` }).catch(async (e) => {
-            if (e && /** @type {any} */ (e).code === ZUGANG_NICHT_BEENDET) await freigabeZuruecklegen();
+            /* Beide Abbrüche kommen aus bestandSchreiben vor dem Festschreiben: nichts zurückgespielt. */
+            if (e && [ZUGANG_NICHT_BEENDET, KORREKTUR_SPEICHER].includes(/** @type {any} */ (e).code)) await freigabeZuruecklegen();
             throw e;
           });
         if (!ergW.ok) {

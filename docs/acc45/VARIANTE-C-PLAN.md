@@ -365,7 +365,7 @@ selbst aufrufen, wird nicht verfolgt; dafür steht die Klasse der aufrufenden Fu
 
 - **R, Rahmen** (kein Datenumfang): `absageText`, `betriebstag`, `darf`, `eintragFestFehler`, `heuteBerlin`,
   `inHaeppchen`, `loeschwegKontrolliertAn`, `nachgeben`, `personalnummerText`, `planNachtragAn`, `protokoll`,
-  `schichtmodellWirkungWirksam`, `schreibumfang`, `sperreAntwort`, `unterRaumsperre`, `vollsichtSchichtmodelle`,
+  `schichtmodellWirkungWirksam`, `schreibumfang`, `letzteSpeicherung` (Antworttext), `sperreAntwort`, `unterRaumsperre`, `vollsichtSchichtmodelle`,
   `vorgangAusKopf`, `zuVielAntwort`; seit C2 `c2Rueckfall` (Kernänderung → Stufe 1), `protokollDirekt` und `cFreigeben`
   (Protokollzeilen des Versuchs auf der Auswahl warten bis zum Schreiben bzw. zur Antwort).
 - **A, Ablage** (in C ersetzt oder auf die Auswahl beschränkt): `anfrageMerken`, `anfragePruefen`,
