@@ -107,7 +107,7 @@ import { ANTWORTPUFFER, antwortPlatzPruefen, jsonGepuffert } from "../lib/antwor
 import { fensterAusAnfrage, sichtImFenster, monatAusSicht, monateDerSicht, FENSTER_ETAG_ENDUNG } from "../lib/lesefenster.mjs";
 import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionenSchritte, sichtBetrieb, beruehrteVersionenSchritte, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen } from "../lib/teilweg.mjs";
 import { bestandLesen, bestandLesenStreng, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
-  bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten } from "../lib/bestand.mjs";
+  bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten, KORREKTUR_SPEICHER } from "../lib/bestand.mjs";
 import { geoUrteil, bestandStandorteFehler, bestandDienstartOrtFehler } from "../lib/geo.mjs";
 import { teilwegAuswahl, c2Rueckfall, teilwegTeile, rueckfallZaehlen } from "../lib/teilweg-auswahl.mjs";
 import { personalnummerKonflikt, personalnummerText, personalnummerFristNeu, personalnummerVerlaufVoll, VERLAUF_VOLL_CODE } from "../lib/personalnummer.mjs";
@@ -7619,6 +7619,14 @@ async function behandeln(req, context, ctx) {
         text: lesend ? "Bitte in einigen Sekunden noch einmal versuchen."
           : "Es wurde nichts gespeichert. Bitte in einigen Sekunden noch einmal versuchen.",
         code: lesend ? LESEN_BELEGT : "SPEICHERN_BELEGT" }, 503, { "retry-after": String(/** @type {any} */ (e).wartet || 3) });
+    }
+    /* Laufende Korrektur bei einem großen Betrieb (lib/bestand.mjs): Die Rechnung der Mitwirkenden passt gerade nicht
+       in den Speicher. Geschrieben wurde nichts; 503, damit ein Stempel aus dem Puffer nicht verworfen wird. */
+    if (e && /** @type {any} */ (e).code === KORREKTUR_SPEICHER) {
+      await protokoll("fehler", kennung(req, null), pfad, "Korrektur: zu wenig Speicher für die Mitwirkenden").catch(() => {});
+      return antwort({ fehler: "Während der laufenden Korrektur ist dieser Betrieb zu groß für diese Änderung.",
+        text: "Es wurde nichts gespeichert. Bitte später noch einmal versuchen; bleibt es dabei, den Betreiber verständigen.",
+        code: KORREKTUR_SPEICHER }, 503, { "retry-after": "60" });
     }
     /* Der Prozess hat seine Ablagesperre verloren und nimmt keine neuen
        Schreibvorgänge mehr an (server.mjs, lib/prozesssperre.mjs). */

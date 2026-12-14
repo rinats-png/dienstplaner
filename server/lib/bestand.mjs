@@ -43,8 +43,9 @@ import { ereignis } from "./gesund-zaehler.mjs";
 import { protokoll } from "./schutz.mjs";
 import { verknuepfungenMerken } from "./personenverknuepfung.mjs";
 import { unterRaumsperre, sperreGehalten, sperrKontext, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT } from "./raumsperre.mjs";
-import { LESEN_BELEGT } from "./lesegrenze.mjs";
+import { LESEN_BELEGT, LESEGRENZE, raumGroesse } from "./lesegrenze.mjs";
 import { createHash, randomBytes } from "node:crypto";
+import v8 from "node:v8";
 import { schreibKontext } from "./schreibkontext.mjs";
 import { wirkungsbeginnFestschreiben } from "./schichtmodell-sperre.mjs";
 /* F36 (W188): Plandaten jenseits der Frist kommen auf keinem Schreibweg zurück. */
@@ -616,6 +617,66 @@ async function zusammenbauen({ kern, alt, scherben, etags }, raum, streng, segme
    Schreiben
    --------------------------------------------------------------------------- */
 
+/** Fehlercode: Der Speicher reicht für die Rechnung der Mitwirkenden nicht. Nichts geschrieben (→ 503). */
+export const KORREKTUR_SPEICHER = "KORREKTUR_SPEICHER";
+/** Was die Rechnung der Mitwirkenden an Heap noch braucht, je Byte Bestand auf der Platte (Schätzung aus Messungen). */
+export const MITWIRKENDE_FAKTOR = 0.4;
+
+/** Vor der Rechnung: Reicht der Heap dafür voraussichtlich nicht, wird abgesagt, bevor etwas geschrieben ist. */
+async function platzFuerMitwirkende(store, raum) {
+  const h = LESEGRENZE.heap ? LESEGRENZE.heap() : v8.getHeapStatistics();
+  const bytes = await raumGroesse(store, raum);
+  if (!bytes || h.used_heap_size + bytes * MITWIRKENDE_FAKTOR <= h.heap_size_limit) return;
+  throw Object.assign(new Error(`${raum}: zu wenig Speicher für die Mitwirkenden der Korrektur`), { code: KORREKTUR_SPEICHER });
+}
+
+/**
+ * Der gespeicherte Stand, mit dem die Mitwirkenden verglichen werden — ohne ihn ein zweites Mal ganz zu lesen (das
+ * spart Speicher). Ein Monat mit unverändertem Abdruck hat denselben
+ * Inhalt wie im neuen Stand; von der Platte kommen nur der Kern und die geänderten oder entfallenden Monate, so streng
+ * gelesen wie bisher. Eine Monatstabelle, in der sich nichts unterscheidet, wird vom neuen Stand mitbenutzt, sonst
+ * kopiert und auf den gespeicherten Inhalt zurückgesetzt. Nur unter der Raumsperre; das Ergebnis wird nur gelesen.
+ */
+async function gespeicherterStand(store, raum, neuerBestand, zNeu, abdNeu, abdAlt) {
+  const kern = ohneSitzung(await store.get(kernSchluessel(raum), { type: "json" }));
+  if (!kern) throw new Error("Kern fehlt");
+  const geaendert = [];
+  for (const id of abweichende(abdAlt, abdNeu)) {
+    if (id === "kern") continue;
+    const alt = id in abdAlt ? await store.get(scherbenSchluesselAus(raum, id), { type: "json" }) : null;
+    geaendert.push({ id, alt, neu: zNeu.scherben.get(id) });
+  }
+  const jeId = (liste) => new Map((liste || []).filter(Boolean).map((m) => [m.id, m]));
+  const neu = jeId(neuerBestand.mandanten), kernNeu = jeId(zNeu.kern.mandanten);
+  const leer = (x) => !x || Object.keys(x).length === 0;
+  const gleich = (a = {}, b = {}) => Object.keys(a).length === Object.keys(b).length
+    && Object.keys(a).every((k) => Object.prototype.hasOwnProperty.call(b, k) && JSON.stringify(a[k]) === JSON.stringify(b[k]));
+  const weiter = haeppchenUhr();
+  const mandanten = [];
+  for (const m of kern.mandanten) {
+    const n = m && neu.get(m.id);
+    if (!n) { mandanten.push(m); continue; }
+    const monate = geaendert.filter((g) => g.id.startsWith(`${m.id}::`));
+    const aus = { ...m };
+    for (const feld of MONATSFELDER) {
+      await weiter();
+      const ohneDatum = kernNeu.get(m.id)?.[feld];
+      if (leer(m[feld]) && leer(ohneDatum) && monate.every((g) => gleich(g.alt?.felder?.[feld], g.neu?.felder?.[feld]))) {
+        if (n[feld] !== undefined) aus[feld] = n[feld];
+        continue;
+      }
+      const tafel = { ...n[feld] };
+      for (const k of Object.keys(ohneDatum || {})) delete tafel[k];
+      for (const g of monate) for (const k of Object.keys(g.neu?.felder?.[feld] || {})) delete tafel[k];
+      Object.assign(tafel, m[feld]);
+      for (const g of monate) Object.assign(tafel, g.alt?.felder?.[feld]);
+      aus[feld] = tafel;
+    }
+    mandanten.push(aus);
+  }
+  return { ...kern, mandanten };
+}
+
 /** Fingerabdrücke aller Scherben eines zerlegten Bestands. */
 async function abdruecke(zerlegt) {
   const aus = { kern: kernAbdruck(zerlegt.kern) };
@@ -982,8 +1043,10 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
             && id.slice(String(x.id).length + 2) <= mon);
           if (!beruehrt) continue;
           if (veraltet) { monate.push(mon); continue; }
-          alt = alt || await streng("Bestand für die Mitwirkenden", () => bestandLesenStreng(store, raum));
-          const altX = ((alt && alt.bestand && alt.bestand.mandanten) || []).find((y) => y && y.id === x.id);
+          if (!alt) await platzFuerMitwirkende(store, raum);
+          alt = alt || await streng("Bestand für die Mitwirkenden",
+            () => gespeicherterStand(store, raum, neuerBestand, zNeu, abdNeu, abdAktuell));
+          const altX = ((alt && alt.mandanten) || []).find((y) => y && y.id === x.id);
           /* Der Übergang selbst (Beginn der Korrektur) ist keine Mitwirkung: war die Korrektur vorher nicht im Gang, nichts eintragen. */
           if (altX && !laufendeKorrekturMonate(altX).includes(mon)) continue;
           const a = altX ? korrekturFingerabdruck(altX, mon) : null, b = korrekturFingerabdruck(x, mon);
