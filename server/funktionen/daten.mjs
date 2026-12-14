@@ -7502,8 +7502,8 @@ async function behandeln(req, context, ctx) {
         /* W78 Nacharbeit (Opus zu P6 (5), Low a): Die Freigabe zur Datenrettung wird VOR dem ersten Schreiben verbraucht
            (unter der Raumsperre). Scheitert das, wird nichts geschrieben (fail-closed, 503) — so gibt es nie eine
            erfolgreiche Wiederherstellung mit noch brauchbarer Freigabe. V17: Scheitert es danach nachweislich vor dem
-           Schreiben (Sicherung davor, Konflikt, Zugänge nicht beendet), wird sie zurückgelegt; bei unklarem Ausgang
-           bleibt sie verbraucht. */
+           Schreiben (Sicherung davor, Konflikt, Zugänge nicht beendet, Speicherschutz der laufenden Korrektur), wird sie
+           zurückgelegt; bei unklarem Ausgang bleibt sie verbraucht. */
         const freigabeZuruecklegen = async () => {
           if (!rettungW) return;
           try {
@@ -7543,7 +7543,8 @@ async function behandeln(req, context, ctx) {
         const ergW = await bestandSchreiben(store, s.bestand, w.bestand, {
           erwarteterStand: jetztGelesen.stand, neueEpoche: true,   // WP-48.2: offene Teilstände laden neu
           durch: `${s.name || "unbekannt"} · wiederhergestellt aus ${marke}` }).catch(async (e) => {
-            if (e && /** @type {any} */ (e).code === ZUGANG_NICHT_BEENDET) await freigabeZuruecklegen();
+            /* Beide Abbrüche kommen aus bestandSchreiben vor dem Festschreiben: nichts zurückgespielt. */
+            if (e && [ZUGANG_NICHT_BEENDET, KORREKTUR_SPEICHER].includes(/** @type {any} */ (e).code)) await freigabeZuruecklegen();
             throw e;
           });
         if (!ergW.ok) {
