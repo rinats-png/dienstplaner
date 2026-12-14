@@ -12,13 +12,26 @@
           protokolliert; ohne Freigabe fail-closed.
    D5     Nacharbeit (Opus zu P6 (5), Low a): Die Freigabe wird vor dem ersten Schreiben verbraucht; lässt sie sich
           nicht verbrauchen, wird nichts geschrieben (503) — nie eine Wiederherstellung mit noch brauchbarer Freigabe.
+   D6–D8  Stabilisierung V17: Scheitert die Wiederherstellung nachweislich vor dem Schreiben, bleibt die Freigabe (gleicher
+          Ablauf) erhalten; bei unklarem Ausgang bleibt sie verbraucht.
    Nur synthetische Daten, Wegwerfablage im Temp-Verzeichnis.
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import { mkdtemp, rm, chmod } from "node:fs/promises";
+import { mkdtemp, rm, chmod, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
+
+/* V17: Störungen an genau zwei Stellen der Wiederherstellung; ohne Störung laufen die echten Funktionen. */
+const stoer = vi.hoisted(() => ({ sicherung: null, schreiben: null }));
+vi.mock("../server/lib/sicherungen.mjs", async (original) => {
+  const m = await original();
+  return { ...m, sicherungAnlegen: (...a) => (stoer.sicherung ? stoer.sicherung(...a) : m.sicherungAnlegen(...a)) };
+});
+vi.mock("../server/lib/bestand.mjs", async (original) => {
+  const m = await original();
+  return { ...m, bestandSchreiben: (...a) => (stoer.schreiben ? stoer.schreiben(...a) : m.bestandSchreiben(...a)) };
+});
 
 const WIRT = "127.0.0.1:3000";
 const EIGEN = `http://${WIRT}`;
@@ -383,6 +396,75 @@ describe("D Ausnahmeweg Datenrettung", { timeout: 120000 }, () => {
     const ok = await wiederherstellen(marke, { datenrettung: true });
     expect(ok.status, ok.roh).toBe(200);
     expect(await laden().get(`datenrettung:${RAUM}`, { type: "json" })).toBeNull();
+    expect((await wiederherstellen(marke, { datenrettung: true })).code).toBe("DATENRETTUNG_FEHLT");
+  });
+
+  /** Jetziger Stand, eine abweichende Sicherung und eine frische Freigabe dafür. */
+  async function freigegeben(sicher = betrieb({ zuordnungen: [zuordnung(tag(H, -30), { versatz: 1 })] })) {
+    const marke = await sicherungAblegen(sicher);
+    weiter();
+    expect((await verwaltung("/einrichten/datenrettung", { rumpf: { bestand: RAUM, betrieb: "m-a", marke, grund, zweifaktor: totp() } })).status).toBe(200);
+    await anmelden();
+    return { marke, freigabe: await freigabeLesen() };
+  }
+  const freigabeLesen = () => laden().get(`datenrettung:${RAUM}`, { type: "json" });
+
+  it("D6 frühere Zugänge lassen sich nicht beenden: nichts zurückgespielt, die Freigabe bleibt", async () => {
+    await jetzigerStand();
+    /* a2 ist heute entfernt; die Sicherung bringt die Person zurück, dafür werden vorher alle Zugänge gelesen. */
+    const ohne = betrieb();
+    await B.bestandSchreiben(laden(), RAUM, { version: 9, mandanten: [{ ...(await gespeichert()), personen: ohne.personen.filter((p) => p.id !== "a2") }] },
+      { durch: "Pruefung" });
+    const { marke, freigabe } = await freigegeben(betrieb());
+    const vorher = await gespeichert();
+    const kaputt = path.join(wurzel, "centric", "konto%3Av17-unlesbar.json");
+    await symlink(kaputt, kaputt);   // vorübergehender Lesefehler (ELOOP), kein dauerhaft beschädigter Eintrag
+    let w;
+    try { w = await wiederherstellen(marke, { datenrettung: true }); }
+    finally { await rm(kaputt, { force: true }); }
+    expect([w.status, w.code], w.roh).toEqual([503, "ZUGANG_NICHT_BEENDET"]);
+    expect((await gespeichert()).personen).toEqual(vorher.personen);
+    expect(await freigabeLesen()).toEqual(freigabe);
+    const ok = await wiederherstellen(marke, { datenrettung: true });
+    expect(ok.status, ok.roh).toBe(200);
+    expect(await freigabeLesen()).toBeNull();
+  });
+
+  it("D7 Sicherung vorher scheitert oder Konflikt beim Schreiben: die Freigabe bleibt, eine neuere wird nicht überschrieben", async () => {
+    await jetzigerStand();
+    const { marke, freigabe } = await freigegeben();
+    let w;
+    try {
+      stoer.sicherung = async () => { throw new Error("Störung (Probe)"); };
+      w = await wiederherstellen(marke, { datenrettung: true });
+      expect([w.status, w.code], w.roh).toEqual([503, "SICHERUNG_FEHLGESCHLAGEN"]);
+      expect(await freigabeLesen()).toEqual(freigabe);
+      stoer.sicherung = null;
+      stoer.schreiben = async () => ({ ok: false, grund: "konflikt", stand: "999" });
+      w = await wiederherstellen(marke, { datenrettung: true });
+      expect([w.status, w.fehler], w.roh).toEqual([409, "konflikt"]);
+      expect(await freigabeLesen()).toEqual(freigabe);
+      /* Während des Versuchs erteilt der Betreiber eine neue: Sie gilt. */
+      const neuer = { ...freigabe, grund: "Neue Freigabe während des Versuchs (synthetisch)" };
+      stoer.schreiben = async () => {
+        await laden().setJSON(`datenrettung:${RAUM}`, neuer);
+        return { ok: false, grund: "konflikt", stand: "999" };
+      };
+      expect((await wiederherstellen(marke, { datenrettung: true })).status).toBe(409);
+      expect(await freigabeLesen()).toEqual(neuer);
+    } finally { stoer.sicherung = null; stoer.schreiben = null; }
+  });
+
+  it("D8 Fehler beim Schreiben mit unklarem Ausgang: die Freigabe bleibt verbraucht", async () => {
+    await jetzigerStand();
+    const { marke } = await freigegeben();
+    let w;
+    try {
+      stoer.schreiben = async () => { throw new Error("Störung nach Beginn des Schreibens (Probe)"); };
+      w = await wiederherstellen(marke, { datenrettung: true });
+    } finally { stoer.schreiben = null; }
+    expect(w.status, w.roh).toBeGreaterThanOrEqual(500);
+    expect(await freigabeLesen()).toBeNull();
     expect((await wiederherstellen(marke, { datenrettung: true })).code).toBe("DATENRETTUNG_FEHLT");
   });
 });

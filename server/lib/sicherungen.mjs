@@ -109,8 +109,17 @@ export async function datenrettungGueltig(store, raum, { betrieb, marke, jetzt =
   return Number.isFinite(bis) && jetzt.getTime() < bis ? f : null;
 }
 
-/** Die Freigabe verbrauchen (nach dem Schreiben). @param {any} store @param {string} raum */
+/** Die Freigabe verbrauchen (vor dem ersten Schreiben). @param {any} store @param {string} raum */
 export async function datenrettungVerbrauchen(store, raum) { await store.delete(datenrettungSchluessel(raum)); }
+
+/**
+ * V17: Eine verbrauchte Freigabe zurücklegen, wenn nachweislich nichts zurückgespielt wurde — unverändert (gleicher
+ * Ablauf) und nie über eine inzwischen erteilte neue.
+ * @param {any} store @param {string} raum @param {object} freigabe wie von datenrettungGueltig gelesen
+ */
+export async function datenrettungZuruecklegen(store, raum, freigabe) {
+  await store.setJSONWennNeu(datenrettungSchluessel(raum), freigabe);
+}
 
 /** Wie oft bei einer belegten Marke neu gebildet wird, bevor das Anlegen scheitert. */
 export const MARKE_VERSUCHE = 50;

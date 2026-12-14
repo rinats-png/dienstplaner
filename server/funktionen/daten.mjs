@@ -189,7 +189,7 @@ import { kiSteuerungProtokollZeilen, kiSteuerungVerwerfen, betriebsratKontenZeil
 import { kontobeginnVerwerfen } from "../lib/stundenkonto-beginn.mjs";
 import { VORLAGEN, vorlageBestand, demoGestaltPruefen, demoOhneVertrag, codeBindung, betriebFuerNeuenCode,
   betriebslisteAendernPruefen } from "../lib/erstbefuellung.mjs";
-import { datenrettungGueltig, datenrettungVerbrauchen, betriebAusSicherung } from "../lib/sicherungen.mjs";
+import { datenrettungGueltig, datenrettungVerbrauchen, datenrettungZuruecklegen, betriebAusSicherung } from "../lib/sicherungen.mjs";
 import { SICHERUNG_ROLLEN, WIEDERHERSTELLEN_ROLLEN, MARKE, sicherungAnlegen, eigenerBetrieb,
   betriebsSicherung, auszuduennen, listenEintrag, betriebWiederherstellen,
   vollausgabeBetrieb, VORLAUF_DURCH } from "../lib/sicherungen.mjs";
@@ -7464,8 +7464,14 @@ async function behandeln(req, context, ctx) {
 
         /* W78 Nacharbeit (Opus zu P6 (5), Low a): Die Freigabe zur Datenrettung wird VOR dem ersten Schreiben verbraucht
            (unter der Raumsperre). Scheitert das, wird nichts geschrieben (fail-closed, 503) — so gibt es nie eine
-           erfolgreiche Wiederherstellung mit noch brauchbarer Freigabe. Scheitert danach das Schreiben, ist sie trotzdem
-           verbraucht; der Betreiber erteilt eine neue. */
+           erfolgreiche Wiederherstellung mit noch brauchbarer Freigabe. V17: Scheitert es danach nachweislich vor dem
+           Schreiben (Sicherung davor, Konflikt, Zugänge nicht beendet), wird sie zurückgelegt; bei unklarem Ausgang
+           bleibt sie verbraucht. */
+        const freigabeZuruecklegen = async () => {
+          if (!rettungW) return;
+          try { await datenrettungZuruecklegen(store, s.bestand, rettungW); }
+          catch { await protokoll("schreiben", kW, "fehler", `wiederherstellen ${marke}: Datenrettung, Freigabe nicht zurückgelegt`, wer); }
+        };
         if (rettungW) {
           try { await datenrettungVerbrauchen(store, s.bestand); }
           catch {
@@ -7482,6 +7488,7 @@ async function behandeln(req, context, ctx) {
             { metadata: { zeit: lesezeitW,
               durch: `automatisch vor Wiederherstellung von ${marke}`, automatisch: "ja", zeitquelle: "lesezeit" } });
         } catch (e) {
+          await freigabeZuruecklegen();
           await protokoll("schreiben", kW, "abgewiesen",
             `wiederherstellen ${marke}: Sicherung fehlgeschlagen, Änderung nicht durchgeführt`, wer);
           console.error(`Sicherung vor Wiederherstellung (${s.bestand}) fehlgeschlagen, nichts zurückgespielt: ${String(e && /** @type {any} */ (e).message || e).slice(0, 200)}`);
@@ -7495,8 +7502,12 @@ async function behandeln(req, context, ctx) {
 
         const ergW = await bestandSchreiben(store, s.bestand, w.bestand, {
           erwarteterStand: jetztGelesen.stand, neueEpoche: true,   // WP-48.2: offene Teilstände laden neu
-          durch: `${s.name || "unbekannt"} · wiederhergestellt aus ${marke}` });
+          durch: `${s.name || "unbekannt"} · wiederhergestellt aus ${marke}` }).catch(async (e) => {
+            if (e && /** @type {any} */ (e).code === ZUGANG_NICHT_BEENDET) await freigabeZuruecklegen();
+            throw e;
+          });
         if (!ergW.ok) {
+          await freigabeZuruecklegen();
           await protokoll("schreiben", kW, "konflikt", `wiederherstellen ${marke}`, wer);
           return antwort({ fehler: "konflikt",
             text: "Während der Wiederherstellung hat jemand gespeichert. Bitte neu laden.",
