@@ -27,6 +27,8 @@
         Zahlungsziel). Mitgeschickte `lfd`/`erstellt` sind 422.
      4. Paketpositionen (G9): eine Position mit `paketId` nur für ein buchbares
         Paket (Zustand 5), mit Abrechnungsgrund und ohne Pilot im Monat. Eine
+        als enthalten markierte Position (`frei`) braucht keinen Grund, darf aber
+        in `einzel` und `betrag` keinen Betrag nennen. Eine
         Position „Branchenpaket …“ ohne `paketId` ist 422. Heute ist kein Paket
         buchbar, also wird jede Paketposition abgewiesen.
      5. Storno nur als neue Gegenbuchung (`art: "storno"`, `bezug` = Nummer einer
@@ -109,6 +111,8 @@ function tageZwischen(a, b) {
 const betrag = (x) => zahl(x) && Math.abs(x) <= RECHNUNG_GRENZEN.betrag && Math.abs(Math.round(x * 100) - x * 100) < 1e-6;
 const ganz = (x, max) => Number.isInteger(x) && x >= 0 && x <= max;
 const fast = (a, b) => Math.abs(a - b) < 0.011;
+/** Positionsangabe ohne Betrag: fehlt, leer oder eine Null („0,00 €“, auch mit geschütztem Leerzeichen). */
+const ohneBetrag = (x) => x === undefined || /^(0([.,]0{1,2})?\s?€?)?$/.test(x);
 
 /** Unbekannte Schlüssel eines Objekts (eigene Schlüssel, auch „__proto__“ aus JSON). */
 const unbekannt = (o, erlaubt) => Object.keys(o).find((k) => !erlaubt.has(k));
@@ -224,7 +228,11 @@ function paketFehler(r, feld, mandant, o) {
     if (r.monat === undefined) return fehler(RECHNUNG_CODE.PAKET, "Eine Paketposition braucht den Monat der Rechnung.", `${feld}.monat`);
     const stichtag = `${r.monat}-01`;
     if (pilotImZeitraum(mandant, stichtag)) return fehler(RECHNUNG_CODE.PAKET, "Im Pilotzeitraum wird kein Paket berechnet.", pf);
-    if (p.frei === true) continue;   // in der Stufe enthalten: buchbar und ohne Pilot genügt, kein Preis
+    if (p.frei === true) {   // in der Stufe enthalten: buchbar und ohne Pilot genügt, kein Preis
+      if (!ohneBetrag(p.einzel) || !ohneBetrag(p.betrag))
+        return fehler(RECHNUNG_CODE.PAKET, "Eine als enthalten markierte Paketposition nennt keinen Betrag.", pf);
+      continue;
+    }
     /* P-4 serverseitig (W14 M-1, Review L1): ein Paket, das ein anderes Paket nach der Version im Monat enthält (Klinik
        enthält Pflege), wird nicht zusätzlich berechnet — geprüft gegen die Pakete derselben Rechnung UND gegen die Pakete
        des Betriebs im Monat (in der Stufe frei enthalten oder mit Abrechnungsgrund), nicht nur gegen diese Rechnung. */
