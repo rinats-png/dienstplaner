@@ -91,7 +91,8 @@ import { vollsichtSchichtmodelle, schichtfolgeFuerSicht, abweichungenTeilrollen,
 import { brGeltungTagFuer } from "../lib/sicht.mjs";
 import { ABSCHLUSS_SEGMENT_AKTIONEN, ABSCHLUSS_VERSUCHE, abschlussAuswahl, abschlussTeile } from "../lib/abschluss-segmentweise.mjs";
 import { stempelMonate, stempelAuswahl, stempelTeile, stempelBetrieb } from "../lib/stempel-segmentweise.mjs";
-import { stempelBuendeln, EINZELN } from "../lib/stempel-buendel.mjs";
+import { stempelBuendeln, mitStempelEintraegen, EINZELN } from "../lib/stempel-buendel.mjs";
+import { gemeinsamLesen } from "../lib/gemeinsam-lesen.mjs";
 import { kernSchluessel } from "../lib/scherben.mjs";
 import { wiedereintrittFehler, wiedereintrittPerson } from "../lib/beschaeftigung.mjs";
 import { zugaengeDerPersonZurueckziehen } from "../lib/wiedereintritt-zugaenge.mjs";
@@ -338,6 +339,9 @@ async function bytesMerkenH(raum, mit) {
   } catch { return null; }
 }
 
+/* Stempeln liest den Bestand einmal und schreibt ihn: ohne Lesecache. Der hielte unter der Raumsperre eine zweite, tiefe
+   Kopie des ganzen Bestands, die niemand liest — bei großen Betrieben mehr, als der Prozess hat. */
+const STEMPEL_LESEN = Object.freeze({ merken: false });
 /* Ein Stempel ist wenige hundert Bytes groß; wartende Stempel sollen nicht mehr festhalten. */
 const STEMPEL_RUMPF_MAX = 8 * 1024;
 
@@ -2093,7 +2097,16 @@ async function behandeln(req, context, ctx) {
     let kernGelesen;
     const sitzungsBestand = async () => {
       if (!nurKernFuerSitzung || bestandGelesen !== undefined) return bestandJetzt();
-      if (kernGelesen === undefined) await lesenAnmelden(ctx, req, store, s0, !lesend, pfad === "stempeln");
+      /* Stempeln: Gleichzeitige Sitzungsprüfungen desselben Raums teilen sich ein Lesen des Kerns und damit einen Platz
+         in der Lesegrenze (lib/gemeinsam-lesen.mjs) — sonst füllt ein Schichtwechsel die Reihe des Betriebs. */
+      if (kernGelesen === undefined && pfad === "stempeln") {
+        kernGelesen = await gemeinsamLesen(`kern:${s0.bestand}`, async () => {
+          const anteil = { lesen: /** @type {any} */ (null) };
+          await lesenAnmelden(anteil, req, store, s0, true, true);
+          try { return await bestandKernLesenStreng(store, s0.bestand); } finally { anteil.lesen.frei(); }
+        });
+      }
+      if (kernGelesen === undefined) await lesenAnmelden(ctx, req, store, s0, !lesend);
       if (kernGelesen === undefined) kernGelesen = await bestandKernLesenStreng(store, s0.bestand);
       return kernGelesen;
     };
@@ -3625,7 +3638,8 @@ async function behandeln(req, context, ctx) {
              auf den ersten Betrieb des Raums zurück. */
           const m = eigenerMandant(bestand, s);
           if (!m) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
-        const stempelSchreiben = (mNeu) => schreiben(m, mNeu);
+        /* `eintraege`: neue Einträge je Tafel des Betriebs — wie sie in den Betrieb kommen, entscheidet der Schreibweg. */
+        const stempelSchreiben = (mNeu, eintraege) => schreiben(m, mNeu, eintraege);
 
           const person = (m.personen || []).find((x) => String(x.id) === String(s.person));
           if (!person) return antwort({ fehler: "Person nicht gefunden." }, 404);
@@ -3797,11 +3811,9 @@ async function behandeln(req, context, ctx) {
             }
             if (mk2.length) a2.markierungen = mk2;
             const neu2 = { ...alt, abschnitt2: a2 };
-            let mandant2 = { ...m, einstempeln: { ...(m.einstempeln || {}), [k]: neu2 } };
             let erf2 = art === "ende" ? erfassungZweiterAbschnitt(erfAlt2, alt, a2, { pruefen: spaet2, langMinuten: lang2 ? gesamt2 : null }) : null;
             if (erf2 && pauseMin2 !== undefined) erf2 = { ...erf2, pause: pauseMin2 };      // letzte Angabe ersetzt
-            if (erf2) mandant2 = { ...mandant2, erfassung: { ...(m.erfassung || {}), [k]: erf2 } };
-            const erg2 = await stempelSchreiben(mandant2);
+            const erg2 = await stempelSchreiben(m, { einstempeln: { [k]: neu2 }, ...(erf2 ? { erfassung: { [k]: erf2 } } : {}) });
             if (erg2.ok) return { ergSt: erg2, urteil, neu: neu2, zeit, erfassung: erf2, hinweise: hinweise2, abschnitt: 2 };
             if (versuch < STEMPEL_WIEDERHOLUNGEN && !rueckfall)
               await spur("schreiben", kSt, "wiederholt",
@@ -3940,7 +3952,8 @@ async function behandeln(req, context, ctx) {
             || (!offlineVertrauen(m) && (offlineVerspaetet(alt.offlineStart) || offlineVerspaetet(stEreignis.info)));
           if (markierungen.length) neu.markierungen = markierungen;
 
-          let neuerMandant = { ...m, einstempeln: { ...(m.einstempeln || {}), [k]: neu } };
+          /* @type {Record<string, Record<string, any>>} */
+          const eintraege = { einstempeln: { [k]: neu } };
           /* B6.3: Ein Ende zu einem über 20 Stunden alten Beginn von gestern
              wird nicht angehängt (stempelZiel: eigenes START_FEHLT auf heute).
              Der alte Vorgang bekommt KONFLIKT und bleibt für die Korrektur
@@ -3949,12 +3962,11 @@ async function behandeln(req, context, ctx) {
              auch kein Kennzeichen; die Leitung klärt ihn nach dem Wiederöffnen. */
           if (ziel.konfliktAm && !monatAbgeschlossen(m, ziel.konfliktAm)) {
             const kAlt = `${person.id}|${ziel.konfliktAm}`;
-            const vorgang = neuerMandant.einstempeln[kAlt];
+            const vorgang = (m.einstempeln || {})[kAlt];
             if (vorgang) {
               const mk = Array.isArray(vorgang.markierungen) ? vorgang.markierungen : [];
-              neuerMandant = { ...neuerMandant, einstempeln: { ...neuerMandant.einstempeln,
-                [kAlt]: { ...vorgang, markierungen: mk.includes("KONFLIKT") ? mk : [...mk, "KONFLIKT"],
-                  konfliktGrund: "vorgang_veraltet" } } };
+              eintraege.einstempeln[kAlt] = { ...vorgang, markierungen: mk.includes("KONFLIKT") ? mk : [...mk, "KONFLIKT"],
+                konfliktGrund: "vorgang_veraltet" };
             }
           }
           /* Gibt es zu diesem Stempel schon eine Korrektur (WP-06), gilt deren
@@ -3962,7 +3974,7 @@ async function behandeln(req, context, ctx) {
           const korrigiert = Array.isArray(alt.korrekturen) && alt.korrekturen.length > 0;
           if (mitErfassung && !korrigiert) {
             const mitPause = (e) => (pauseMin !== undefined ? { ...e, pause: pauseMin } : e);
-            neuerMandant = { ...neuerMandant, erfassung: { ...(neuerMandant.erfassung || {}),
+            eintraege.erfassung = {
               /* Dauer 0 vor ungeplant: Bestätigt würde 06:00–06:00 als 24 Stunden zählen. */
               /* WP-14b (M3): ohne Plan auch mit der Marke ungeplant — nach der Korrektur zählt der Tag. */
               [k]: mitPause(dauerNull
@@ -3986,13 +3998,13 @@ async function behandeln(req, context, ctx) {
                 : offlinePruefen
                   ? { start: neu.start, ende: zeit, bestaetigt: false,
                     grund: "OFFLINE_PRUEFEN: offline gestempelt (spät eingegangen, Uhr des Geräts abweichend oder älter als 48 Stunden) — bitte prüfen" }
-                  : { start: neu.start, ende: zeit, bestaetigt: true, grund: "" }) } };
+                  : { start: neu.start, ende: zeit, bestaetigt: true, grund: "" }) };
           }
           /* Unter der gehaltenen Sperre kommt bestandSchreiben bzw. teileSchreiben ohne Warten
              durch (Wiedereintritt, lib/raumsperre.mjs). */
-          const ergSt = await stempelSchreiben(neuerMandant);
+          const ergSt = await stempelSchreiben(m, eintraege);
           if (ergSt.ok) {
-            return { ergSt, urteil, neu, zeit, erfassung: mitErfassung && !korrigiert ? neuerMandant.erfassung[k] : null, hinweise };
+            return { ergSt, urteil, neu, zeit, erfassung: mitErfassung && !korrigiert ? eintraege.erfassung[k] : null, hinweise };
           }
           /* Jeder gescheiterte Versuch steht im Protokoll — „wiederholt",
              solange noch einer folgt; erst der letzte ist ein Konflikt. Ein Rückfall auf den vollen Weg ist kein Versuch. */
@@ -4011,11 +4023,12 @@ async function behandeln(req, context, ctx) {
           let teilSt = segWeg ? await bestandLesenAuswahlStreng(store, s.bestand, stempelAuswahl(s, segMonate)) : null;
           if (teilSt && teilSt.bestand.mandanten.some(hatLaufendeKorrektur)) teilSt = null;
           if (!teilSt) segWeg = false;
-          const mit = teilSt || await bestandLesenStreng(store, s.bestand);
+          const mit = teilSt || await bestandLesenStreng(store, s.bestand, STEMPEL_LESEN);
           if (!mit) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
           const bestand = mit.bestand;
           /* Schreiben: segmentweise (Kern + berührte Scherben) oder der volle Weg wie bisher. */
-          const schreiben = async (m, mNeu) => {
+          const schreiben = async (m, mBasis, eintraege) => {
+            const mNeu = eintraege ? mitStempelEintraegen(mBasis, eintraege) : mBasis;
             if (teilSt) {
               const teile = stempelTeile(bestand, m, mNeu, segMonate);
               const e = teile ? await teileSchreiben(store, s.bestand, teile,
@@ -4058,14 +4071,18 @@ async function behandeln(req, context, ctx) {
         return await unterRaumsperre(s.bestand, async () => {
           let teilSt = segMonate ? await bestandLesenAuswahlStreng(store, s.bestand, stempelAuswahl(s, segMonate)) : null;
           if (teilSt && teilSt.bestand.mandanten.some(hatLaufendeKorrektur)) teilSt = null;
-          const mit = teilSt || await bestandLesenStreng(store, s.bestand);
+          const mit = teilSt || await bestandLesenStreng(store, s.bestand, STEMPEL_LESEN);
           if (!mit || mit.bestand.mandanten.some(hatLaufendeKorrektur)) return jeder();
           /* `durch`: wie nacheinander der Name hinter dem letzten geschriebenen Stempel (Standvermerk, Konfliktmeldung). */
           const gemerkt = { bestand: mit.bestand, stand: mit.stand, durch: "" };
           /* Der gemeinsame Stand nach dem Schreiben; bis dahin noch offen. */
           const erg = { ok: true, stand: mit.stand };
           let wer_ = "";
-          const vormerken = async (m, mNeu) => {
+          /* Stempel- und Zeittafel wachsen mit der Historie (Hunderttausende Einträge): je Lauf einmal kopiert, nicht je
+             Stempel — sonst hielt die Speicherbereinigung den Server sekundenlang an. */
+          const eigene = new WeakSet();
+          const vormerken = async (m, mBasis, eintraege) => {
+            const mNeu = eintraege ? mitStempelEintraegen(mBasis, eintraege, eigene) : mBasis;
             gemerkt.durch = wer_;
             gemerkt.bestand = { ...gemerkt.bestand, mandanten: gemerkt.bestand.mandanten.map((x) => (x === m ? mNeu : x)) };
             return erg;
@@ -4075,7 +4092,7 @@ async function behandeln(req, context, ctx) {
           const spur = async (...z) => { zeilen.push(z); };
           const nachtragen = async () => { for (const z of zeilen) await protokoll(...z); return ergebnisse; };
           for (const auftrag of auftraege) {
-            /* Je Stempel wird die Stempeltafel kopiert; dazwischen kommen andere Anfragen dran. */
+            /* Je Stempel wird gerechnet; dazwischen kommen andere Anfragen dran. */
             await new Promise((weiterRechnen) => setImmediate(weiterRechnen));
             wer_ = auftrag.durch;
             try { ergebnisse.push({ wert: await auftrag.lauf(gemerkt, vormerken, spur) }); }
