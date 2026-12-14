@@ -76,20 +76,34 @@ describe("Zustände ohne Änderungsliste", () => {
     expect(verbessernLeerText(d)).not.toMatch(KEINE);
   });
   it("unvollständig: an jeder Aufwandsgrenze entweder `aufwand` oder ein Zustand, der den Abbruch nennt", () => {
-    const m = betrieb(30);
+    /* Die Kosten wachsen mit der Personenzahl: 10 Personen bei gleich vielen Grenzen (mindestens 914, Schritt im Verhältnis
+       zum Verbrauch) durchlaufen dieselben Zustände wie 30, in rund einem Drittel der Zeit. */
+    const m = betrieb(10);
     const voll = lauf(m);
-    let gesehen = 0;
-    for (let aufwand = 0; aufwand < voll.aufwand.verbraucht; aufwand += 500) {
+    const schritt = Math.floor(voll.aufwand.verbraucht / 914);
+    expect(schritt).toBeGreaterThan(0);
+    const gesehen = { abgelehnt: 0, leer: 0, liste: 0 };
+    /** Prüft eine Grenze; liefert, woran sich zwei Läufe unterscheiden. */
+    const pruefe = (aufwand) => {
       const r = lauf(m, "2026-12-01", { aufwand });
-      if (!r.ok) { expect([aufwand, r.grund]).toEqual([aufwand, "aufwand"]); continue; }
+      const bild = JSON.stringify([r.ok, r.grund, r.aufwand?.verbraucht]);
+      if (!r.ok) { gesehen.abgelehnt++; expect([aufwand, r.grund]).toEqual([aufwand, "aufwand"]); return bild; }
       expect(r.aufwand.verbraucht).toBeLessThanOrEqual(aufwand);
-      if (r.aenderungen.length) continue;
-      gesehen++;
+      if (r.aenderungen.length) { gesehen.liste++; return bild; }
+      gesehen.leer++;
       const d = antwort(r);
       expect([aufwand, d.ergebnisArt]).toEqual([aufwand, "unvollstaendig"]);
       expect(verbessernLeerText(d)).not.toMatch(KEINE);
+      return bild;
+    };
+    let links = pruefe(0);
+    for (let aufwand = schritt; aufwand < voll.aufwand.verbraucht; aufwand += schritt) {
+      const rechts = pruefe(aufwand);
+      /* Wo sich das Ergebnis ändert, auch die genaue Schwelle prüfen: Reservefehler liegen dicht darüber. */
+      if (rechts !== links) for (let u = aufwand - schritt, o = aufwand; o - u > 1;) { const x = (u + o) >> 1; if (pruefe(x) === links) u = x; else o = x; }
+      links = rechts;
     }
-    expect(gesehen).toBeGreaterThan(0);
+    expect(Math.min(...Object.values(gesehen))).toBeGreaterThan(0);
   });
   it("unvollständig auch bei nicht bewertbaren Möglichkeiten (fehlende Ist-Daten)", () => {
     for (const d of [{ konflikte: 2, nichtBewertbar: 1 }, { konflikte: 0, datenOffen: true }]) {
