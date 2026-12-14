@@ -56,6 +56,7 @@ import { bindungErneuern, zustandPruefen, zustandsVerzeichnis, zustandsVerzeichn
 import { widerrufbuchStart, buchGeprueft } from "./server/lib/widerrufbuch.mjs";
 import { kontobuchStart, kontobuchGeprueft, KONTOBUCH_ANKER } from "./server/lib/kontowiderrufbuch.mjs";
 import { zustandRuecksprungPruefen, KEINE_KOPIE } from "./server/lib/widerrufbuchsicherung.mjs";
+import { widerrufstandAnwenden, einschraenkungenLesen, einschraenkungenNachtragen } from "./server/lib/widerrufstand.mjs";
 import { ENTWICKLUNGSUMGEBUNGEN, pfefferStartFehler } from "./server/lib/umgebung.mjs";
 import { loeschbuchStart } from "./server/lib/loeschbuch.mjs";
 import { verlustbuchPruefen, befundText } from "./server/lib/verlustbuch.mjs";
@@ -584,6 +585,19 @@ try {
       + "NICHT nachgezogen — vor einem Rücksprung auf ein älteres Bild beheben und neu starten (BEREITSTELLUNG.md §5.4)."
     : `WARNUNG Konto-Widerrufbuch: ${grund} Bis zur Klärung gilt kein Konto-Zugang (Anmeldung mit Passwort, `
       + "Betriebsauswahl, Konto-Arbeitssitzungen, Kalenderfeeds aus Konten: 503; BEREITSTELLUNG.md §5.4).");
+}
+
+/* S1 (server/lib/widerrufstand.mjs): Ruhe und Austritt je Person aus dem Konto-Widerrufbuch auf die Ablage anwenden (auch
+   nach einem Rücksprung ohne Werkzeug), danach die Einschränkungen der Ablage ins Buch nachtragen. Vor dem ersten
+   Anfrageweg; nur Anzahlen im Protokoll. */
+try {
+  const st = getStore({ name: "centric", consistency: "strong" });
+  const n = await widerrufstandAnwenden(st);
+  if (n.ruht || n.beendet) console.warn(`Widerrufstand: ${n.ruht} Zugänge ruhend gesetzt, ${n.beendet} Personen mit Austritt beendet`);
+  await einschraenkungenNachtragen(st, await einschraenkungenLesen(st));
+  if (n.unlesbar) console.error(`WARNUNG Widerrufstand: ${n.unlesbar} Raum/Räume nicht lesbar und nicht abgeglichen`);
+} catch (e) {
+  console.error(`WARNUNG Widerrufstand: ${e && e.message ? e.message : e} Ruhe und Austritte aus dem Buch sind nicht angewandt.`);
 }
 
 /* S-4 (server/lib/loeschbuch.mjs, Schalter CENTRIC_LOESCHBUCH): Start mit einer älteren Ablage — alle dokumentierten

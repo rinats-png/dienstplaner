@@ -875,6 +875,11 @@ Startprotokoll `Passwörter: n abgelöste im Buch, m in der Ablage zurückgesetz
 
 - **Immer mit `--zustand` wiederherstellen.** Ohne `--zustand` gibt das Werkzeug nur einen Hinweis aus und bricht
   **nicht** ab; die Widerrufe aus dem Buch werden dann erst vom nächsten Serverstart nachgezogen.
+- **Widerrufstand angeben (Weg 1, leeres `data/`, neuer Server):** Das Werkzeug kann an einem leeren Ziel nicht
+  erkennen, ob die Bücher aktuell sind, und bricht dann ab. Vorher bei gestopptem Dienst
+  `… ablage-sicherung.mjs widerrufstand --zustand /zustand` aufrufen (bzw. die getrennt festgehaltene Marke nehmen) und
+  beim Wiederherstellen `--widerrufstand <Marke>` angeben. Ohne verlässlichen Stand: `--ohne-widerrufstand
+  <Aktenzeichen>` — dann gilt kein alter Zugang (BETRIEBSHANDBUCH.md §5.2a).
 - **Mit `--zustand` wiederherstellen** (Weg 2 über `docker compose run` sieht
   `CENTRIC_ZUSTAND=/zustand` von selbst; bei Weg 1 `-v "$PWD/zustand:/zustand"
   -e CENTRIC_ZUSTAND=/zustand` ergänzen). Das Werkzeug übernimmt dann vor dem Tausch alles,
@@ -943,7 +948,12 @@ Startprotokoll `Passwörter: n abgelöste im Buch, m in der Ablage zurückgesetz
 - **Kein Buch mehr vorhanden** (Server neu, keine Kopie): bei gestopptem Dienst bewusst
 
       docker compose run -T --rm --no-deps centric-dp-web \
-        node werkzeug/ablage-sicherung.mjs widerrufbuch-neu --zustand /zustand --daten /data
+        node werkzeug/ablage-sicherung.mjs widerrufbuch-neu --zustand /zustand --daten /data \
+        --ohne-widerrufstand <Aktenzeichen>
+
+  Genau eine Entscheidung ist anzugeben: `--ohne-widerrufstand` (kein alter Zugang gilt, Freigabe je Person) oder
+  `--alte-zugaenge-freigeben` (alte Zugänge gelten wieder). BETRIEBSHANDBUCH.md §5.2a. Für einen neuen Server ist der
+  Weg `wiederherstellen … --zustand /zustand --ohne-widerrufstand <Aktenzeichen>`.
 
   Das übernimmt alles in `data/` Gesperrte; was **nur** im verlorenen Buch stand
   (Widerruf nach der Sicherung), ist danach nicht mehr geschützt → diese Codes und
@@ -958,7 +968,7 @@ Startprotokoll `Passwörter: n abgelöste im Buch, m in der Ablage zurückgesetz
   **kein Konto-Zugang** (Anmeldung mit Passwort, Betriebsauswahl, Konto-Sitzungen, Feeds aus
   Konten: 503), Zugangscodes bleiben. Getrennt sichern wie das Buch der Codes (derselbe BE-3-Job). Verloren und
   keine Kopie: bei gestopptem Dienst `node werkzeug/ablage-sicherung.mjs kontowiderrufbuch-neu
-  --zustand /zustand --daten /data` (sammelt aus `data/`; was nur im verlorenen Buch stand,
+  --zustand /zustand --daten /data --ohne-widerrufstand <Aktenzeichen>` (sammelt aus `data/`; was nur im verlorenen Buch stand,
   danach von Hand erneut sperren bzw. entziehen).
 - **Zweiter Faktor von Konten (BE-2 A1):** Im selben Konto-Widerrufbuch stehen (nur als HMAC-Kennung) Konten, deren
   Faktor einmal **aktiv** war, und eingelöste Wiederherstellungscodes. Fehlt einem solchen Konto nach dem Rücksprung der

@@ -771,8 +771,10 @@ describe("S1: ältere Sicherung zurückspielen", () => {
 
     const meldung = await zurueckspielen(sicherung, { austritteUngeprueft: true });
     expect(meldung).toMatch(/NICHT abgeglichen/);
-    /* Belegt die Grenze: Der Austritt nach dem Sicherungsstand ist hier nicht erkennbar, der Zugang gilt wieder. */
-    expect((await KO.kontoLesen(Z.laden(), SCH.ablageSchluessel(l.code))).gesperrt).toBeFalsy();
+    /* Im Bestand ist der Austritt hier nicht erkennbar; der Widerrufstand kennt ihn trotzdem (Stabilisierung S1,
+       Abschnitt 5): Der Zugang gilt nicht wieder. */
+    expect((await KO.kontoLesen(Z.laden(), SCH.ablageSchluessel(l.code))).gesperrt).toBe(true);
+    expect((await anmeldenMitCode(l.code)).status).not.toBe(200);
   }, LIMIT);
 
   it("Sicherung von VOR dem Entfernen eines Betriebs: seine Zugänge gelten nicht wieder, auch der ohne Person", async () => {

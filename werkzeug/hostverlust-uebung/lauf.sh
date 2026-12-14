@@ -92,7 +92,7 @@ mkdir -m 700 -p "$W/n1/daten" "$W/n1/zustand"; ST=$(date +%s.%N)
 nd "$W/n1/daten" - "$P1" "$WERK" wiederherstellen --sicherung "$W/aussen/$SATZ" --ziel "$W/n1/daten" --ohne-serverpruefung 2>&1 | grep -E 'Wiederhergestellt' | sed 's/^/   | /'
 log "   Zeit wiederherstellen: $(dauer) s"
 abgleich "$W/aussen/$SATZ" "$W/n1/daten"
-for cmd in kontowiderrufbuch-neu widerrufbuch-neu; do nd "$W/n1/daten" "$W/n1/zustand" "$P1" "$WERK" $cmd --zustand "$W/n1/zustand" --daten "$W/n1/daten" --ohne-serverpruefung | sed 's/^/   | /'; done
+for cmd in kontowiderrufbuch-neu widerrufbuch-neu; do nd "$W/n1/daten" "$W/n1/zustand" "$P1" "$WERK" $cmd --zustand "$W/n1/zustand" --daten "$W/n1/daten" --ohne-serverpruefung --alte-zugaenge-freigeben UEBUNG-A | sed 's/^/   | /'; done
 nd "$W/n1/daten" "$W/n1/zustand" "$P1" "$WERK" schluessel-erneuern --zustand "$W/n1/zustand" --daten "$W/n1/daten" --ohne-serverpruefung | sed 's/^/   | /'
 log "   Zeit Buecher und Epoche: $(dauer) s"
 start a "$W/n1/daten" "$W/n1/zustand" 4411; log "   Server bereit nach $(dauer) s"; sondieren 4411; stoppen

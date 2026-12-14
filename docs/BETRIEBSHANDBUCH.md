@@ -717,6 +717,48 @@ Kalender-Feed, Sicherungsschlüssel und Push-Anmeldung richtet sie neu ein. Wide
   Konto-Widerrufbuch kennt, warnen Start und `/gesund` (Prüfung „umgebung“): Ablösebuch und Schlüsselepoche sind dann
   nicht gebunden.
 
+### 5.2a Widerrufstand: getrennt sichern und zurückspielen
+
+**Was dazugehört.** Die drei Bücher unter `CENTRIC_ZUSTAND` (`zugang-widerrufe.json`, `konto-widerrufe.json`,
+`loeschungen.json`). Im Konto-Widerrufbuch steht auch je Person, ob ihr Zugang ruht oder beendet ist (nur
+HMAC-Kennungen, keine Namen). Die Bücher werden nur fortgeschrieben, sind gesiegelt und lassen sich vereinigen. Der
+Server trägt Ruhe und Austritt beim Speichern und beim Start ein und wendet sie beim Start und beim Wiederherstellen auf
+die Ablage an — immer nur einschränkend.
+
+**Unabhängig vom Produktionsserver festhalten** (vorbereitet, noch nicht eingerichtet; Ort und Takt legt der Betreiber
+fest). Zusammen gehören die drei Dateien und ihre Marke:
+
+    node werkzeug/ablage-sicherung.mjs widerrufstand --zustand /zustand
+    # WIDERRUFSTAND marke=<24 Zeichen> codes=… konten=… loeschungen=…
+
+Die Kopie liegt außerhalb des Servers und getrennt vom Pfeffer; die Marke wird zusätzlich an anderer Stelle notiert
+(Betriebsprotokoll), damit eine vertauschte oder alte Kopie auffällt. Sinnvoller Takt: täglich und nach jedem Entzug mit
+Sicherheitsbezug (Ausscheiden, verlorener Code, Vorfall). Nie mit `cp` über `zustand/` zurücklegen (§5.2).
+
+**Wiederherstellen.** `wiederherstellen … --zustand` entscheidet so:
+
+| Lage | Weg | Wirkung |
+|---|---|---|
+| Ziel mit bisherigem Stand, Bücher gehören dazu und sind nicht kürzer als dort je gesehen | nichts weiter | Sperren und Austritte seit der Sicherung gelten |
+| neuer Server oder leeres Ziel, aktuelle Kopie vorhanden | `--widerrufbuch-kopie <Kopie> --widerrufstand <Marke>` | nur wenn die Bücher genau die Marke tragen |
+| kein verlässlicher Stand | `--ohne-widerrufstand <Aktenzeichen>` | Daten zurück, **kein alter Zugang gilt** |
+
+Ohne eine der Angaben bricht das Werkzeug im zweiten und dritten Fall ab. Beim Weg ohne Stand ruhen alle Personen mit
+Zugang, offene Einladungen enden, Zugangscodes ohne Person und benannte Verwalterschlüssel sind gesperrt (nicht
+umkehrbar); Betreiberzugänge bleiben und sind vor dem Start zu prüfen. Freigabe je Person über das Betreiberwerkzeug
+(`entsperren`, §5.1a) oder eine neue Einladung der Leitung. **Vor `entsperren`** klären, ob der Zugang der Person nach dem
+Datenstand ersetzt oder entzogen wurde — im Zweifel neu vergeben statt entsperren, denn `entsperren` lässt die alten
+Zugangsmittel wieder gelten. Jede Entscheidung steht in `zustand/widerrufstand-protokoll.jsonl`.
+
+**Buch verloren auf demselben Server.** `widerrufbuch-neu` und `kontowiderrufbuch-neu` verlangen genau eines von
+`--ohne-widerrufstand <Aktenzeichen>` (wie oben) oder `--alte-zugaenge-freigeben <Aktenzeichen>` (alte Zugänge gelten
+wieder, auch inzwischen widerrufene).
+
+**Grenzen.** Widerrufe nach der letzten getrennten Kopie sind nach einem Totalverlust nicht erkennbar; eine alte Kopie
+mit passender alter Marke wird angenommen, wenn der Betreiber diese Marke angibt. Wiederherstellen **ohne** `--zustand`
+prüft nichts: Auf einem neuen Server bleibt dann alles gesperrt, solange die Bücher fehlen; werden alte Bücher von Hand
+dazugelegt, wirken sie ungeprüft.
+
 ### 5.3 Unlesbarer Zugangseintrag
 
 Zeichen: Das Startprotokoll meldet `WARNUNG Zugangseinträge dauerhaft nicht lesbar` mit den ersten Schlüsseln
