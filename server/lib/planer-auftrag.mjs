@@ -303,6 +303,8 @@ function ende(a, zustand, code, status = null, daten = null) {
   const byte = daten === null ? 0 : ergebnisGroesse(daten, ergebnisseByte());
   if (byte === Infinity) { zustand = "fehlgeschlagen"; code = C.zuGross; status = null; daten = null; }
   a.zustand = zustand; a.code = code; a.ergebnisStatus = status; a.ergebnis = daten; a.endeMs = Date.now(); a.byte = byte === Infinity ? 0 : byte;
+  /* Ausgang fürs Protokoll, genau einmal je Auftrag; ein Fehler dort ändert am Ergebnis nichts. */
+  try { a.amEnde?.({ zustand, code, daten }); } catch { /* nur Protokoll */ }
   aufraeumen();
 }
 
@@ -328,7 +330,8 @@ export function planwirkungFuerFaden(m, raum) {
  * Auftrag einreihen. Rechte, Freigabe, Besitz, Mandant, Abschluss und Sichtbarkeit hat der Aufrufer VORHER geprüft.
  * `abschluss(ergebnis)` baut nach dem Rechnen im Hauptfaden den Datensatz: { zustand: "fertig"|"fehlgeschlagen"|"veraltet", code?, status, daten }.
  * @param {{ art: "vorschlag" | "verbessern", besitz: any, m: any, ym: string, heute: string, basis: string, optionen?: Record<string, any>,
- *   abschluss: (ergebnis: any) => Promise<{ zustand: string, code?: string | null, status: number, daten: any }> }} e
+ *   abschluss: (ergebnis: any) => Promise<{ zustand: string, code?: string | null, status: number, daten: any }>,
+ *   amEnde?: (ausgang: { zustand: string, code: string | null, daten: any }) => void }} e
  * @returns {{ ok: boolean, auftragId?: string, zustand?: string, code?: string, grund?: string }}
  */
 export function auftragStarten(e) {
@@ -345,7 +348,7 @@ export function auftragStarten(e) {
   const vorhanden = AUFTRAEGE.get(r.auftragId);
   if (vorhanden) return { ok: true, auftragId: r.auftragId, zustand: zustandVon(vorhanden).zustand };   // derselbe laufende Auftrag (Mehrfachklick)
   const a = { id: r.auftragId, art: e.art, ym: e.ym, besitz: e.besitz, angelegtMs: Date.now(), endeMs: null, zustand: null, code: null, ergebnis: null,
-    ergebnisStatus: null, abschlussLaeuft: false, byte: 0, abgeholtMs: null };
+    ergebnisStatus: null, abschlussLaeuft: false, byte: 0, abgeholtMs: null, amEnde: e.amEnde || null };
   AUFTRAEGE.set(a.id, a);
   p.warten(a.id, e.besitz).then(async (bild) => {
     if (!bild) return ende(a, "fehlgeschlagen", C.unbekannt);

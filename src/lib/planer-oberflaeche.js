@@ -387,7 +387,7 @@ export const VORSCHLAG_FEHLER = Object.freeze({
   "verbesserung-abgelehnt": "Die gewählten Änderungen sind auf dem aktuellen Plan so nicht mehr besser oder nicht zusammen möglich. Es wurde nichts übernommen.",
   "aufwand-erschoepft": "Die Prüfung ist für diesen Betrieb zu umfangreich und liegt über der Rechengrenze. Es wurde nichts verändert.",
   /* Laufmarke oder kurze Pause nach einer Rechnung (je Raum): Wartezeit kurz, anders als bei „planer-ausgelastet“. */
-  "pruefung-kurz-warten": "Gerade läuft schon eine Prüfung, oder die letzte ist eben erst zu Ende gegangen. Es wurde nichts verändert. Bitte kurz warten und dann noch einmal versuchen.",
+  "pruefung-kurz-warten": "Gerade läuft schon eine Prüfung, oder die letzte ist eben erst zu Ende gegangen (auch bei einer anderen angemeldeten Person). Es wurde nichts verändert. Bitte kurz warten und dann noch einmal versuchen.",
   "angeheftet": "Mindestens eine der gewählten Änderungen betrifft eine angeheftete Einteilung. Die ändert der Planer nicht. Es wurde nichts verändert.",
   /* Berechnung im Hintergrund (B-4 Schritt 2, server/lib/planer-auftrag.mjs) */
   "planer-ausgelastet": "Der Planer ist gerade ausgelastet. Es wurde nichts verändert. Bitte in einigen Minuten noch einmal versuchen.",

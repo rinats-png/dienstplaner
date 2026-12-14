@@ -74,6 +74,59 @@ test.describe("Intelligence: Plan verbessern — Übernahme und Rücknahme (Test
     test.skip(!raumVon(testInfo), "nur in den Viewport-Projekten (eigener Raum der Verbessern-Probe)");
   });
 
+  test("Pause des Raums beim Prüfen: die Oberfläche zeigt Warten, keinen Fehler; danach geht es weiter", async ({ page }, testInfo) => {
+    await zumPlan(page, testInfo);
+    await oeffnen(page);
+    await wegAntwort(page, "planer-verbessern", () => knopf(page, "Plan begutachten").click(), 202);
+    await expect(flaeche(page).getByText(/^\d+ Änderung(en)? vorgeschlagen\.$/).first()).toBeVisible({ timeout: 180000 });
+    await flaeche(page).getByRole("button", { name: /^Auswählen \(Änderung übernehmen\): / }).first().click();
+    /* Echte Absage des Servers: mehrere gleichzeitige Prüfungen desselben Raums, eine rechnet, die übrigen sind abgewiesen. */
+    const weg = "**/api/planer-verbessern-uebernahme";
+    await page.route(weg, async (route) => {
+      const alle = await Promise.all(Array.from({ length: 6 }, () => route.fetch()));
+      await route.fulfill({ response: alle.find((a) => a.status() === 429) || alle[0] });
+    });
+    const [antwort] = await Promise.all([page.waitForResponse(istWeg("planer-verbessern-uebernahme"), { timeout: 60000 }), knopf(page, "Auswahl prüfen").click()]);
+    expect({ status: antwort.status(), code: (await antwort.json()).code }).toEqual({ status: 429, code: "pruefung-kurz-warten" });
+    await expect(flaeche(page).getByTestId("planer-verbessern-warten")).toContainText("Bitte kurz warten");
+    await expect(flaeche(page).getByRole("alert")).toHaveCount(0);
+    await expect(flaeche(page).getByTestId("planer-verbessern-ansage")).toContainText("Bitte kurz warten");
+    await expect(flaeche(page).getByRole("button", { name: /^Ausgewählt \(Änderung übernehmen\): / })).toHaveCount(1);
+    await expect(knopf(page, "Auswahl prüfen")).toBeEnabled();
+    await flaeche(page).getByTestId("planer-verbessern-warten").screenshot({ path: testInfo.outputPath("warten.png") });
+    await axePruefen(page, testInfo, "verbessern-warten");
+    await page.unroute(weg);
+    await wegAntwort(page, "planer-verbessern-uebernahme", () => knopf(page, "Auswahl prüfen").click(), 200);
+    await expect(flaeche(page).getByTestId("planer-verbessern-warten")).toHaveCount(0);
+  });
+
+  test("Ergebnis ohne Änderungsliste: je Zustand ein eigener Text; nur die abgeschlossene Suche sagt „keine Verbesserung“", async ({ page }, testInfo) => {
+    await zumPlan(page, testInfo);
+    await oeffnen(page);
+    /* Der Auftrag läuft echt; nur sein Ergebnis wird je Zustand ersetzt (die Zustände selbst prüfen die Handler-Prüfungen). */
+    let ersatz = null;
+    await page.route("**/api/planer-auftrag/*", async (route) => {
+      const antwort = await route.fetch();
+      const d = await antwort.json();
+      if (d.zustand === "fertig" && d.ergebnis) d.ergebnis = { ...d.ergebnis, vorschlag: undefined, aenderungen: [], konflikte: 2, ungeprueft: 0, konflikteAbgeschnitten: 0,
+        nichtBewertbar: 0, datenOffen: false, blockiert: 0, aufwand: { grenze: 10, verbraucht: 1, ausgeschoepft: false }, ...ersatz };
+      await route.fulfill({ response: antwort, json: d });
+    });
+    const keine = /keine Verbesserung gefunden/;
+    for (const [felder, erwartet, abgeschlossen] of [
+      [{ ergebnisArt: "ohne-verbesserung" }, "Das heißt nicht, dass keine Verbesserung möglich ist.", true],
+      [{ ergebnisArt: "unvollstaendig", ungeprueft: 2 }, "an der Rechengrenze beendet", false],
+      [{ ergebnisArt: "blockiert", blockiert: 2 }, "darf der Planer die Einteilung nicht ändern", false],
+      [{ ergebnisArt: "keine-zulaessige" }, "gibt es eine zulässige Änderung", false],
+      [{ ergebnisArt: "kein-tag", konflikte: 0 }, "kein Tag mehr nach heute", false]]) {
+      ersatz = felder;
+      await wegAntwort(page, "planer-verbessern", () => knopf(page, "Plan begutachten").click(), 202);
+      await expect(flaeche(page).getByText(erwartet).locator("visible=true").first(), felder.ergebnisArt).toBeVisible({ timeout: 120000 });
+      await expect(flaeche(page).getByText(keine).locator("visible=true"), felder.ergebnisArt).toHaveCount(abgeschlossen ? 2 : 0);
+      await expect(flaeche(page).getByRole("alert")).toHaveCount(0);
+    }
+  });
+
   test("Übernahme einer Änderung und Rücknahme: Server schreibt genau die Ersetzung und steht danach wie vorher", async ({ page }, testInfo) => {
     await zumPlan(page, testInfo);
     const vorher = await einteilungen(page);

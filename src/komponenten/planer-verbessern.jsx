@@ -112,22 +112,40 @@ export const VERBESSERN_TEXTE = Object.freeze({
   }),
 });
 
+/** Absage, die nur „kurz warten“ heißt (Laufmarke oder Pause je Raum, server/lib/planer-verbessern-aktion.mjs). */
+const WARTEN = "pruefung-kurz-warten";
+
 /**
- * Rückmeldung ohne Änderungsliste. „Keine Verbesserung gefunden“ nur, wenn auch alles geprüft wurde: Endete der Lauf an der Rechengrenze,
- * steht da, wie viele Konflikte offen blieben (nie ein stiller Abbruch). @param {any} d Antwort des Servers
+ * Rückmeldung ohne Änderungsliste, je Zustand des Servers (`ergebnisArt`): „Keine Verbesserung gefunden“ nur, wenn die Suche in ihren
+ * Grenzen abgeschlossen ist. Abgebrochen, unvollständig oder blockiert wird nie als Negativergebnis ausgegeben. @param {any} d Antwort
  */
 export function verbessernLeerText(d) {
   const zahl = (x) => (Number.isInteger(x) && x > 0 ? x : 0);
-  const konflikte = zahl(d && d.konflikte), offen = zahl(d && d.ungeprueft) + zahl(d && d.konflikteAbgeschnitten);
-  if (!konflikte) return VERBESSERN_TEXTE.keiner;   // nichts zu untersuchen, auch wenn die Verteilung unbewertet blieb
-  const kein = "Deshalb ist keine Änderung vorgeschlagen; es kann trotzdem Verbesserungen geben. Es wurde nichts verändert.";
-  if (offen >= konflikte) {
+  const konflikte = zahl(d && d.konflikte), offen = zahl(d && d.ungeprueft) + zahl(d && d.konflikteAbgeschnitten), art = d && d.ergebnisArt;
+  const nichts = "Es wurde nichts verändert.";
+  const kein = `Deshalb ist keine Änderung vorgeschlagen; es kann trotzdem Verbesserungen geben. ${nichts}`;
+  const keine = `Keine Änderung ist vorgeschlagen; es kann trotzdem Verbesserungen geben. ${nichts}`;
+  if (art === "kein-tag") return `In diesem Monat liegt kein Tag mehr nach heute. Der Planer ändert nur künftige Tage; es wurde nichts begutachtet.`;
+  if (offen && offen >= konflikte) {
     return `Die Prüfung wurde an der Rechengrenze beendet: ${konflikte === 1 ? "Der gefundene Konflikt wurde nicht vollständig geprüft"
       : `Keiner der ${konflikte} gefundenen Konflikte wurde vollständig geprüft`}. ${kein}`;
   }
-  if (offen) return `Die Prüfung wurde an der Rechengrenze beendet: ${offen} von ${konflikte} gefundenen Konflikten ${offen === 1 ? "wurde" : "wurden"} nicht vollständig geprüft. Keine Änderung ist vorgeschlagen; es kann trotzdem Verbesserungen geben. Es wurde nichts verändert.`;
-  if (d && d.aufwand && d.aufwand.ausgeschoepft === true) return "Die Prüfung ist an eine Rechengrenze gestoßen. Keine Änderung ist vorgeschlagen; es kann trotzdem Verbesserungen geben. Es wurde nichts verändert.";
+  if (offen) return `Die Prüfung wurde an der Rechengrenze beendet: ${offen} von ${konflikte} gefundenen Konflikten ${offen === 1 ? "wurde" : "wurden"} nicht vollständig geprüft. ${keine}`;
+  if (zahl(d && d.nichtBewertbar) || (d && d.datenOffen === true)) return `Die Prüfung ist unvollständig: Ein Teil ließ sich nicht bewerten, weil Ist-Daten fehlen. ${keine}`;
+  if (konflikte && d.aufwand && d.aufwand.ausgeschoepft === true) return `Die Prüfung ist an eine Rechengrenze gestoßen. ${keine}`;
+  const fest = zahl(d && d.blockiert);
+  if (art === "blockiert" && fest) return `Keine Änderung ist vorgeschlagen: Bei ${fest} von ${konflikte} gefundenen Konflikten darf der Planer die Einteilung nicht ändern (angeheftet oder durch eine Muss-Vorgabe geschützt).${fest < konflikte ? " Für die übrigen fand er in seinen Suchgrenzen keine Verbesserung." : ""} ${nichts}`;
+  if (art === "keine-zulaessige") return `${konflikte === 1 ? "Für den gefundenen Konflikt" : `Für keinen der ${konflikte} gefundenen Konflikte`} gibt es ${konflikte === 1 ? "keine" : "eine"} zulässige Änderung: Nach den Regeln des Planers ist niemand als Ersatz oder Tauschpartner einsetzbar und kein anderer Tag möglich. ${nichts}`;
   return VERBESSERN_TEXTE.keiner;
+}
+
+/** Zusatz zum abgeschlossenen Ergebnis ohne Verbesserung: die Suchgrenzen, keine Aussage über das Optimum; sonst null. @param {any} d */
+export function verbessernLeerZusatz(d) {
+  if (!d || d.ergebnisArt !== "ohne-verbesserung") return null;
+  const k = Number.isInteger(d.konflikte) ? d.konflikte : 0;
+  const was = k === 0 ? "Der Planer untersucht nur Konflikte an eingeteilten Diensten nach heute und hat dort keinen gefunden."
+    : `${k === 1 ? "Der gefundene Konflikt wurde" : `Die ${k} gefundenen Konflikte wurden`} in den Suchgrenzen des Planers untersucht (je Konflikt nur wenige Änderungen).`;
+  return `${was} Das heißt nicht, dass keine Verbesserung möglich ist.`;
 }
 
 /** „Do 03.12.“ — Wochentag und Tag, damit die Liste ohne Kalender lesbar ist. */
@@ -179,6 +197,8 @@ export function PlanerVerbessernAnsicht({ ym, offen = false, onOffen = () => {},
   const T = VERBESSERN_TEXTE;
   const monat = `${ym.slice(5, 7)}/${ym.slice(0, 4)}`;
   const gewaehlt = new Set(auswahl);
+  /* Die Pause nach einer Rechnung gilt für alle im Raum: Warten, kein Fehler. */
+  const warten = !!status && !status.ok && status.code === WARTEN;
   const mitteilung = ergebnis && (ergebnis.versandt === false ? T.keineMitteilung : T.mitteilungUnklar);
   const listeSatz = liste ? `${aenderungen(liste.zeilen.length)} vorgeschlagen.` : "";
   const gepSatz = geprueft ? `Geprüft: ${aenderungen(geprueft.anzahl)} können übernommen werden. Bisher wurde nichts geändert.` : "";
@@ -186,7 +206,7 @@ export function PlanerVerbessernAnsicht({ ym, offen = false, onOffen = () => {},
   const fristSatz = ergebnis && ergebnis.rueckgaengigBis ? `Zurücknehmen ist möglich bis ${datumLang(ergebnis.rueckgaengigBis)}.` : "";
   const rueckPSatz = rueck ? `${T.rueckPruefung}: ${aenderungen(rueck.anzahl)} werden auf den Stand vor der Übernahme zurückgesetzt. Bisher wurde nichts geändert.` : "";
   const rueckESatz = rueckErgebnis ? `${T.rueckErgebnisTitel}: ${aenderungen(rueckErgebnis.anzahl)}${zeitraumText(rueckErgebnis.zeitraum) ? ` (${zeitraumText(rueckErgebnis.zeitraum)})` : ""}.` : "";
-  const ansage = ({ liste: listeSatz, geprueft: gepSatz, ergebnis: `${ergebnis && ergebnis.ziel === "entwurf" ? T.ergebnisEntwurfText : ""} ${fristSatz} ${mitteilung}`, status: status && status.ok ? status.text : "",
+  const ansage = warten ? status.text : ({ liste: listeSatz, geprueft: gepSatz, ergebnis: `${ergebnis && ergebnis.ziel === "entwurf" ? T.ergebnisEntwurfText : ""} ${fristSatz} ${mitteilung}`, status: status && status.ok ? `${status.text} ${status.zusatz || ""}` : "",
     rueckPruefung: `${rueckPSatz} ${rueck ? besetzungSatz(rueck.warnung.unterbesetzt) : ""}`,
     rueckErgebnis: `Beschäftigte wurden dabei nicht benachrichtigt. ${rueckErgebnis ? besetzungSatz(rueckErgebnis.warnung.unterbesetzt) : ""}` })[ansageArt] || "";
   const bestaetigenFrei = !!geprueft && nbBestaetigt && !beschaeftigt;
@@ -253,7 +273,7 @@ export function PlanerVerbessernAnsicht({ ym, offen = false, onOffen = () => {},
           {ergebnis.verdraengt > 0 && <p>{T.verdraengt}</p>}
         </section>}
 
-        {status && (status.ok ? <p>{status.text}</p> : <Feldfehler text={status.text} />)}
+        {status && (status.ok || warten ? <><p data-testid={warten ? "planer-verbessern-warten" : undefined}>{status.text}</p>{status.zusatz && <p>{status.zusatz}</p>}</> : <Feldfehler text={status.text} />)}
         {status && !status.ok && status.code && Object.hasOwn(T.folge, status.code) && <p>{T.folge[status.code]}</p>}
 
         <section aria-label={T.rueckTitel}>
@@ -388,7 +408,7 @@ export function PlanerVerbessern({ m, ym, sitz, akt, startOffen = false, freigeg
     if (!gilt()) return;   // anderer Monat: am Plan hat sich nichts geändert, die Liste verfällt am Server
     if (!r.ok) { verwerfen(); setStatus(statusAus(r)); return; }
     const d = r.daten, n = Array.isArray(d.aenderungen) ? d.aenderungen.length : 0;
-    if (!d.vorschlag || n === 0) { verwerfen(); setAnsageArt("status"); setStatus({ ok: true, text: verbessernLeerText(d), code: null }); return; }
+    if (!d.vorschlag || n === 0) { verwerfen(); setAnsageArt("status"); setStatus({ ok: true, text: verbessernLeerText(d), zusatz: verbessernLeerZusatz(d), code: null }); return; }
     const zahl = (x) => (Number.isInteger(x) ? x : 0);
     setListe({ id: d.vorschlag, aenderungen: d.aenderungen, ziel: zielVon(d.ziel), grenze: !!(d.aufwand && d.aufwand.ausgeschoepft === true) || zahl(d.konflikteAbgeschnitten) > 0,
       zaehler: `${VERBESSERN_TEXTE.zaehler}: ${zahl(d.konflikte)}; unverändert: ${zahl(d.unveraendert)}; durch andere Änderungen schon behoben: ${zahl(d.mitgeloest)}; nicht vollständig geprüft: ${zahl(d.ungeprueft) + zahl(d.konflikteAbgeschnitten)}.` });
@@ -416,7 +436,7 @@ export function PlanerVerbessern({ m, ym, sitz, akt, startOffen = false, freigeg
         verdraengt: Number.isInteger(d.rueckgaengigVerdraengt) ? d.rueckgaengigVerdraengt : 0, versandt: mt.versandt, planFreigegeben: mt.planFreigegeben === true, ziel: zielVon(d.ziel) });
       verwerfen(); setRueckErgebnis(null); setAnsageArt("ergebnis");
     } else {
-      if (r.code !== "schreiben-fehlgeschlagen") { setGeprueft(null); setNbBestaetigt(false); }   // nur nach „nichts geschrieben, später noch einmal“ bleibt die Prüfung stehen
+      if (r.code !== "schreiben-fehlgeschlagen" && r.code !== WARTEN) { setGeprueft(null); setNbBestaetigt(false); }   // nur nach „nichts geschrieben, später noch einmal“ bleibt die Prüfung stehen
       setStatus(statusAus(r));
       if (r.verbraucht) verwerfen();
     }

@@ -6572,7 +6572,8 @@ async function behandeln(req, context, ctx) {
       }
       const bV = await bremse(artV, kV);
       if (!bV.frei) return zuVielAntwort(bV.wartet);
-      const eV = await verbessernAktion(pfad, { store, sitzung: s, rumpf, jetzt: new Date() });
+      const eV = await verbessernAktion(pfad, { store, sitzung: s, rumpf, jetzt: new Date(),
+        vermerken: (ausgang, spur) => protokoll("schreiben", kV, ausgang, spur, wer) });
       await protokoll(artV, kV, eV.ausgang, eV.spur, wer);
       return antwort(eV.daten, eV.status);
     }

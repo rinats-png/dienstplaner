@@ -391,6 +391,25 @@ describe("4. Fehler und Absagen: Text der Kennung, nie der Servertext", () => {
     expect([p.ergebnis, p.liste, p.status.text]).toEqual([null, null, VORSCHLAG_FEHLER["schreiben-unklar"]]);
     expect(b.akt.planerVerbessernRueckgaengigListe.mock.calls.length).toBe(geladen + 1);
   });
+  it("Pause des Raums (pruefung-kurz-warten): Warten, kein Fehler — kein role=alert, Ansage über die Status-Region; Liste, Auswahl und bei der Bestätigung die Prüfung bleiben", async () => {
+    const a = aufbau({ planerVerbessernPruefen: vi.fn(async () => fehler("pruefung-kurz-warten")) });
+    await biszurListe(a);
+    await a.tu((x) => x.onAlle());
+    let p = await a.tu((x) => x.onPruefen());
+    let html = markup(p);
+    expect([p.liste === null, p.auswahl.length]).toEqual([false, 2]);
+    expect(html).toContain('data-testid="planer-verbessern-warten"');
+    expect(html).not.toContain('role="alert"');
+    expect(html).toMatch(/data-testid="planer-verbessern-ansage">[^<]*Bitte kurz warten/);
+    RT.slots = []; RT.wartend = [];
+    const b = aufbau({ planerVerbessernUebernehmen: vi.fn(async () => fehler("pruefung-kurz-warten")) });
+    await biszurListe(b);
+    await b.tu((x) => x.onAlle()); await b.tu((x) => x.onPruefen()); await b.tu((x) => x.onNbBestaetigt(true));
+    p = await b.tu((x) => x.onBestaetigen());
+    html = markup(p);
+    expect([p.ergebnis, p.geprueft === null, p.nbBestaetigt]).toEqual([null, false, true]);
+    expect(html).not.toContain('role="alert"');
+  });
   it("eine Ausnahme der Aktion wird ein Fehler mit Allgemeintext (nie ein Absturz); die Rücknahme-Liste fehlgeschlagen: Fehlerzustand mit Neu-Laden", async () => {
     const a = aufbau({ planerVerbessernErzeugen: vi.fn(async () => { throw new Error("Netz weg"); }) });
     await a.sicht();

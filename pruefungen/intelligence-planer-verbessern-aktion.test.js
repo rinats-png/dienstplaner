@@ -990,3 +990,35 @@ describe("10. Abweisung durch Laufmarke oder Pause: die Meldung nennt die kurze 
     expect(VORSCHLAG_FEHLER["planer-ausgelastet"]).toContain("in einigen Minuten");
   });
 });
+
+describe("11. Protokoll: der Ausgang der Berechnung ist je Zustand unterscheidbar", () => {
+  const zeilen = async () => { const { spurLesen } = await import("../server/lib/schutz.mjs"); return (await spurLesen(1)).filter((z) => String(z.zusatz).startsWith("Verbessern Ergebnis: ")); };
+  /** Zeilen, die durch `f` hinzukommen (die Zeile entsteht beim Ende des Auftrags, ohne dass die Antwort auf sie wartet). */
+  const neue = async (f) => {
+    const vorher = (await zeilen()).length;
+    await f();
+    for (let i = 0; i < 200; i++) { const z = await zeilen(); if (z.length > vorher) { z.sort((a, b) => a.zeit.localeCompare(b.zeit)); return z.slice(vorher); }
+      await new Promise((r) => setTimeout(r, 10)); } // zeit-ok: Warten auf das Schreiben der Protokollzeile (echte Platte)
+    return [];
+  };
+  const eintrag = (z) => z.map((x) => [x.ausgang, x.zusatz]);
+  it("gefunden, blockiert, nicht durchgeführt — ohne Personen und Tage", async () => {
+    vi.setSystemTime(new Date(Date.parse(T0) + 60_000));
+    const r = await raum();
+    frei(true);
+    const a = await neue(() => liste(r));
+    expect(eintrag(a)).toEqual([["erfolg", "Verbessern Ergebnis: gefunden, 2 Änderungen"]]);
+    await aendern(r.name, (m) => { for (const k of ["2026-12-09", "2026-12-10"]) m.angeheftet[`${P(0)}|${k}`] = { am: T0, vonRolle: "leitung" };
+      for (const k of ["2026-12-10", "2026-12-11"]) m.angeheftet[`${P(1)}|${k}`] = { am: T0, vonRolle: "leitung" }; });
+    let v;
+    vi.setSystemTime(new Date(Date.parse(T0) + 120_000));
+    const b = await neue(async () => { v = await liste(r); });
+    expect(v).toMatchObject({ status: 200, ergebnisArt: "blockiert", aenderungen: [] });
+    expect(eintrag(b)).toEqual([["erfolg", `Verbessern Ergebnis: blockiert (${v.blockiert} von ${v.konflikte} Konflikten)`]]);
+    vi.setSystemTime(new Date(Date.parse(T0) + 180_000));
+    globalThis.__verbErsatz = () => ({ ok: false, grund: "aufwand" });
+    const c = await neue(() => liste(r));
+    expect(eintrag(c)).toEqual([["abgewiesen", "Verbessern Ergebnis: nicht durchgeführt (aufwand-erschoepft)"]]);
+    for (const z of [...a, ...b, ...c]) expect(z.zusatz).not.toMatch(/tp-\d|\d{4}-\d{2}-\d{2}|Zuname/);
+  });
+});
