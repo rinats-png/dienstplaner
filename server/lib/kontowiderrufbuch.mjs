@@ -771,14 +771,45 @@ export async function kontoSperreVermerken(store, accountId) {
  * @returns {Promise<{geschrieben: boolean}>}
  */
 export async function mitgliedEntzugVermerken(store, accountId, raum, generation) {
-  const eintrag = { kennung: mitgliedKennung(accountId, raum), generation: ganz(generation) ? generation : 2 };
+  return mitgliederEntzugVermerken(store, [{ accountId, raum, generation }]);
+}
+
+/* Viele Beziehungen in EINEM Schreiben. Wirft nie. */
+async function mitgliederEntzugVermerken(store, liste) {
+  const eintraege = liste.map(({ accountId, raum, generation }) =>
+    ({ kennung: mitgliedKennung(accountId, raum), generation: ganz(generation) ? generation : 2 }));
   try {
-    await fortschreiben(store, (b) => mitgliederEintragen(b, [eintrag], "mitglied-entzogen") > 0);
+    await fortschreiben(store, (b) => mitgliederEintragen(b, eintraege, "mitglied-entzogen") > 0);
     return { geschrieben: true };
   } catch {
-    await nachtragAufnehmen(store, { mitglieder: [eintrag] });
+    await nachtragAufnehmen(store, { mitglieder: eintraege });
     return { geschrieben: false };
   }
+}
+
+/**
+ * Vor dem Löschen der Mitgliedschaften eines Raums (raumloeschung.mjs): je Beziehung die Mindestgeneration ins Buch,
+ * sonst gälte sie nach dem Zurückspielen einer älteren Sicherung wieder. Der Lauf bleibt beim Löschen stehen und wird
+ * vorher auf dieses Minimum gehoben (erst Ablage, dann Buch), damit eine spätere Mitgliedschaft unter demselben
+ * Raumnamen gilt. Wirft bei unlesbarem oder unbrauchbarem Lauf; ein Fehler des Buchs kommt als `geschrieben: false`.
+ * @param {any} store @param {string} raum @param {string[]} accountIds
+ * @returns {Promise<{geschrieben: boolean}>}
+ */
+export async function raumMitgliedschaftenVermerken(store, raum, accountIds) {
+  const liste = [];
+  for (const accountId of accountIds) {
+    const m = await store.get(`${MITGLIED_PRAEFIX}${accountId}:${raum}`, { type: "json" });
+    const schluessel = `${MITGLIEDLAUF_PRAEFIX}${accountId}:${raum}`;
+    const l = await store.get(schluessel, { type: "json" });
+    if (l && !(l.accountId === accountId && l.raum === raum && ganz(l.generation)))
+      throw new KontoWiderrufbuchFehler("Mitgliedlauf unbrauchbar.");
+    const lauf = l ? l.generation : 1;
+    const eigen = m && ganz(m.generation) ? m.generation : lauf;
+    const generation = Math.max(m && m.status === "entzogen" ? lauf : lauf + 1, eigen + 1);
+    if (!l || l.generation < generation) await store.setJSON(schluessel, { accountId, raum, generation });
+    liste.push({ accountId, raum, generation });
+  }
+  return mitgliederEntzugVermerken(store, liste);
 }
 
 /**

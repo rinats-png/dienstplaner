@@ -599,6 +599,61 @@ describe("S1: ältere Sicherung zurückspielen", () => {
     expect((await Z.A.mitgliedschaftLesen(Z.laden(), l.k2.id, l.raum)).status).toBe("aktiv");
   }, LIMIT);
 
+  /** Ein Raum mit einem persönlichen Konto als Leitung, ohne Zugangscodes (so nimmt ihn auch der Löschlauf). */
+  const raumMitKonto = async (was) => {
+    const raum = Z.raum(was);
+    await Z.betriebAnlegen(raum);
+    const k = await Z.kontoAnlegen(adresse(was));
+    await Z.mitgliedAnlegen(k.id, raum);
+    return { raum, k };
+  };
+  const oeffnet = async ({ raum, k }) => {
+    const a = await Z.anmelden(k.email);
+    return a.status === 200 && (await Z.betriebOeffnen(a.keks, raum)).status === 200;
+  };
+  const raumLoeschen = async (raum) => (await import("../server/lib/raumloeschung.mjs")).raumLoeschen(Z.laden(), Z.S.sitzungsSpeicher(), raum);
+
+  it.each([
+    ["Betreiber-Löschung", async (raum) => { expect((await raumLoeschen(raum)).vollstaendig).toBe(true); }],
+    ["automatischer Löschlauf", async (raum) => {
+      await personAendern(raum, "p_1", (p, m) => { Object.assign(m, { selbstAngelegt: true, status: "test", laeuftAb: "2024-01-01" }); });
+      expect((await Z.AUF.testbetriebeAufraeumen(Z.laden(), Z.S.sitzungsSpeicher())).geloescht).toContain(raum);
+    }],
+  ])("Sicherung von VOR der Raumlöschung (%s): der Raum ist wieder da, die Mitgliedschaft gilt nicht", async (weg, loeschen) => {
+    const r = await raumMitKonto(weg === "Betreiber-Löschung" ? "raumweg" : "raumlauf");
+    expect(await oeffnet(r), "vor der Löschung").toBe(true);
+    const alt = await sichern();
+    await loeschen(r.raum);
+    expect(await Z.A.mitgliedschaftLesen(Z.laden(), r.k.id, r.raum)).toBeNull();
+    await zurueckspielen(alt);
+    expect((await raumStand(r.raum)).bestand, "Raum zurück").toBeTruthy();
+    expect((await Z.A.mitgliedschaftLesen(Z.laden(), r.k.id, r.raum)).status).toBe("entzogen");
+    expect(await oeffnet(r), "nach dem Zurückspielen").toBe(false);
+  }, LIMIT);
+
+  it("Raumlöschung ohne Widerrufsvermerk: die Mitgliedschaft bleibt; beim zweiten Lauf geht sie, der Name ist wieder frei", async () => {
+    const r = await raumMitKonto("raumbuch");
+    const buch = path.join(process.env.CENTRIC_ZUSTAND, "konto-widerrufe.json");
+    const heil = await readFile(buch, "utf8").catch(async () => {
+      await (await import("../server/lib/kontowiderrufbuch.mjs")).kontobuchStart(Z.laden());
+      return readFile(buch, "utf8");
+    });
+    await writeFile(buch, "{kaputt");
+    let erg;
+    try { erg = await raumLoeschen(r.raum); } finally { await writeFile(buch, heil); }
+    expect(erg.vollstaendig).toBe(false);
+    expect(erg.fehler.map((f) => f.schluessel)).toContain(`mitglied:*:${r.raum}`);
+    expect(await Z.A.mitgliedschaftLesen(Z.laden(), r.k.id, r.raum), "nicht gelöscht").toBeTruthy();
+    expect(await Z.laden().get(`kern:${r.raum}`), "Kern bleibt als Marker").toBeTruthy();
+
+    expect((await raumLoeschen(r.raum)).vollstaendig).toBe(true);
+    expect(await Z.A.mitgliedschaftLesen(Z.laden(), r.k.id, r.raum)).toBeNull();
+    /* Ein neuer Betrieb unter demselben Namen: eine neue Mitgliedschaft liegt über der Mindestgeneration. */
+    await Z.betriebAnlegen(r.raum);
+    await Z.mitgliedAnlegen(r.k.id, r.raum);
+    expect(await oeffnet(r)).toBe(true);
+  }, LIMIT);
+
   /* Raum ohne bisherigen Stand (Kern verloren), Zugänge noch offen: nichts wird verglichen. */
   it("Raum ohne bisherigen Stand mit offenen Zugängen: abgewiesen; nur ausdrücklich, und dann gemeldet", async () => {
     const l = await betrieb("ohnestand", { kontoP2: true });
