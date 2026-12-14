@@ -1149,6 +1149,23 @@ function scherbenSchluesselAus(raum, id) {
   return scherbenSchluessel(raum, id.slice(0, i), id.slice(i + 2));
 }
 
+/* Aus welchem Betrieb der jetzige Stand stammt — nur im Arbeitsspeicher, kein Datenformat. Raum → { marke, betrieb };
+   die Marke ist Stand und Zeit, wie sie im Kern stehen. Nach einem Neustart unbekannt, bis wieder gespeichert wird. */
+const SCHREIBER = new Map();
+/** Vor dem Festschreiben aufrufen: Ein Leser sieht den neuen Stand nie mit der Angabe zum alten. */
+function schreiberMerken(raum, stand, zeit) {
+  const betrieb = schreibKontext.getStore()?.betrieb;
+  if (betrieb) SCHREIBER.set(raum, { marke: `${stand}|${zeit}`, betrieb });
+  else SCHREIBER.delete(raum);
+}
+/** @param {string} raum @param {{stand?: (string|number), zeit?: (string|null)}} gelesen @returns {string|null} */
+export function schreiberBetrieb(raum, gelesen) {
+  const e = SCHREIBER.get(raum);
+  return e && e.marke === `${gelesen.stand}|${gelesen.zeit}` ? e.betrieb : null;
+}
+/* Von hier bezogen, damit Schreibpunkt und Handler sicher denselben Kontext meinen. */
+export { schreibKontext };
+
 /** Schreibt Kern und Scherben. `nurDiese` begrenzt auf das Geänderte. */
 async function schreibeAlles(store, raum, zerlegt, abd, neuerStand, durch, opt = {}) {
   const zeit = new Date().toISOString();
@@ -1202,6 +1219,7 @@ async function schreibeAlles(store, raum, zerlegt, abd, neuerStand, durch, opt =
   schritte.push({ art: "setzen", schluessel: STAND(raum, neuerStand), wert: { abdruecke: abd, zeit, durch } });
   schritte.push({ art: "setzen", schluessel: STAND_ZEIGER(raum), wert: { nr: neuerStand, zeit, epoche } });
 
+  schreiberMerken(raum, neuerStand, zeit);
   await festschreiben(store, raum, schritte, neuerStand, zeit, opt.aufraeumenVoll);
   await einschraenkungenFesthalten(store, raum, opt.vorher, zerlegt.kern);
 
@@ -1512,6 +1530,7 @@ async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erw
   schritte.push({ art: "setzen", schluessel: STAND(raum, neuerStand), wert: { abdruecke: abdNeu, zeit, durch } });
   schritte.push({ art: "setzen", schluessel: STAND_ZEIGER(raum), wert: { nr: neuerStand, zeit, epoche } });
   await zugaengeVorRueckkehrBeenden(store, raum, kernRoh.data, kernNeu);
+  schreiberMerken(raum, neuerStand, zeit);
   await festschreiben(store, raum, schritte, neuerStand, zeit);
   await einschraenkungenFesthalten(store, raum, kernRoh.data, kernNeu);
   return { ok: true, stand: String(neuerStand), geschrieben, epoche };
