@@ -2,7 +2,7 @@
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
 import { uid } from "../../lib/format.js";
 import { RADIUS_VORGABE, EINSATZORT_RADIUS_VORGABE } from "../../../server/lib/geo.mjs";
-import { waehltEinheit, eigeneEinheitVon, uebergabeAm, besetzung, uebergabenVon, tabelleCSV, vollExport, lohnWarnung, planAnteilHinweis, lohnZwischenstandHinweis, monatUnvollendet, ungepruefteIstZeiten, datevCSV, datevSaetze, lohnexportStand, EXPORT_STAND, lohnausgabeDateiname, lohnausgabeText, importGegenBestand, importOrgAufloesen, betriebMitKonten } from "../../lib/fachlogik.js";
+import { waehltEinheit, eigeneEinheitVon, uebergabeAm, besetzung, uebergabenVon, tabelleCSV, vollExport, lohnWarnung, planAnteilHinweis, lohnZwischenstandHinweis, monatUnvollendet, ungepruefteIstZeiten, lohnBegleitdatei, UNGEPRUEFT_RUECKFRAGE, datevCSV, datevSaetze, lohnexportStand, EXPORT_STAND, lohnausgabeDateiname, lohnausgabeText, importGegenBestand, importOrgAufloesen, betriebMitKonten } from "../../lib/fachlogik.js";
 import { einheitAm } from "../../../server/lib/fachpruefung.mjs";
 import { lade } from "../../lib/download.js";
 import { dateiTeil } from "../../lib/dateiname.js";
@@ -246,20 +246,27 @@ export function aktionenStammdaten(k) {
           ? `VORLÄUFIGE AUSGABE, nicht zur Abrechnung: ${planAnteilHinweis(sitz.mandant, ym)}`
           : lohnZwischenstandHinweis(sitz.mandant, ym);
         const plan = hinweis ? hinweis + "\n\n" : "";
-        /* Ungeprüfte Ist-Zeiten (Entscheidung 14.12.2026 Nr. 6): vor der Datei genannt; die CSV trägt keine Kennzeichnung. */
+        /* Ungeprüfte Ist-Zeiten (Entscheidung 14.12.2026 Nr. 6): vor der Datei genannt; die CSV trägt keine Kennzeichnung,
+           die Tage stehen in der Begleitdatei. */
         const ug = ungepruefteIstZeiten(sitz.mandant, ym);
-        const ungeprueft = ug ? `${ug.text} Die CSV-Datei enthält dazu keine Kennzeichnung.\n\n` : "";
+        const ungeprueft = ug ? `${ug.text} ${UNGEPRUEFT_RUECKFRAGE}\n\n` : "";
         const warnung = `${ZUSCHLAGSBASIS_HINWEIS} Dieser Hinweis steht nicht in der CSV-Datei.\n\n${ungeprueft}${plan}${roh || "Jetzt ausgeben?"}`;
         if (!window.confirm(warnung)) return;
         const m = betriebMitKonten(sitz, sitz.mandant);
         const inhalt = datevCSV(m, ym, { mitPlan });
-        const z = datevSaetze(m, ym, { mitPlan }).length;
+        const saetze = datevSaetze(m, ym, { mitPlan });
+        const z = saetze.length;
         /* Den Stand der ausgegebenen Datei merken (WP-16, Nachtrag dritter Review H-2): Bestätigt wird genau er. */
         const stand = lohnexportStand(sitz.mandant, ym);
         if (stand) EXPORT_STAND.set(`${sitz.mandant.id}|${ym}`, stand); else EXPORT_STAND.delete(`${sitz.mandant.id}|${ym}`);
-        if (lade(lohnausgabeDateiname(sitz.mandant, ym, "csv", { mitPlan }), inhalt, "text/csv;charset=utf-8"))
-          melde(`${z} Lohnartensätze ausgegeben. ${ZUSCHLAGSBASIS_HINWEIS}`);
-        else setAusgabe({ titel: `Lohnausgabe — ${ZUSCHLAGSBASIS_HINWEIS}`, inhalt });
+        const name = lohnausgabeDateiname(sitz.mandant, ym, "csv", { mitPlan });
+        /* Begleitdatei zuerst: Lässt der Browser nur eine Datei durch, fehlt die Lohndatei, nicht der Hinweis. */
+        const b = lohnBegleitdatei(m, ym, name, saetze);
+        const bFehlt = !!b && !lade(b.name, b.inhalt, "text/plain;charset=utf-8");
+        if (lade(name, inhalt, "text/csv;charset=utf-8")) {
+          melde(`${z} Lohnartensätze ausgegeben. ${ZUSCHLAGSBASIS_HINWEIS}${b && !bFehlt ? ` Begleitdatei: ${b.name}.` : ""}`);
+          if (bFehlt) setAusgabe({ titel: "Begleitdatei: nicht geprüfte Ist-Zeiten", inhalt: b.inhalt });
+        } else setAusgabe({ titel: `Lohnausgabe — ${ZUSCHLAGSBASIS_HINWEIS}`, inhalt, begleit: b ? b.inhalt : undefined });
       },
       exportLohnBlatt: (ym) => {
         const inhalt = lohnausgabeText(betriebMitKonten(sitz, sitz.mandant), ym);

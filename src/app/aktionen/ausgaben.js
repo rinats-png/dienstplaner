@@ -3,7 +3,7 @@
 import { faelligePersonen, faelligeText } from "../../../server/lib/austritt.mjs";
 import { anonymisiere as anonymPerson, vorschau as loeschVorschau, berichtstext as loeschBericht, raeumen as loeschlaufAusfuehren } from "../../aufbewahrung.js";
 import { heute, fKurz } from "../../lib/datum.js";
-import { datenauskunft, lohnWarnung, zuschlagRueckfrage, planAnteilHinweis, zuschlagWert, aktiveImZeitraum, personTag, abwArt, kontoSichtbar } from "../../lib/fachlogik.js";
+import { datenauskunft, lohnWarnung, zuschlagRueckfrage, planAnteilHinweis, zuschlagWert, ungeprueftBegleitdatei, betriebMitKonten, aktiveImZeitraum, personTag, abwArt, kontoSichtbar } from "../../lib/fachlogik.js";
 import { lade } from "../../lib/download.js";
 import { dateiTeil } from "../../lib/dateiname.js";
 import { kalenderDatei } from "../../lib/kalenderdatei.js";
@@ -163,16 +163,24 @@ export function aktionenAusgaben(k) {
         /* ANW-T03-10: Die Spalte trägt die Personalnummer des Betriebs, nie die interne Kennung; ohne Nummer bleibt sie
            leer (die Rückmeldung nennt die Anzahl). */
         let ohneNummer = 0;
+        const genannt = new Map();   // wer in der CSV steht, mit deren Angaben — nur diese nennt die Begleitdatei
         for (const p of m.personen.filter((x) => imDienst(x, `${ym2}-28`) && kontoSichtbar(k.sitz, x))) {
           if (!p.personalnummer) ohneNummer += 1;
           const w = zuschlagWert(m, p, ym2);
           z.push([csvText(p.nachname), csvText(p.vorname), csvText(p.personalnummer || ""), n1Ist(w.std.gesamt), n1Ist(w.std.nacht), n1Ist(w.std.sonntag),
             n1Ist(w.std.feiertag), n1Ist(w.std.samstag), ...w.zeilen.map((l) => n1Ist(l.wert)), n1Ist(w.summe)].join(";"));
+          genannt.set(String(p.id), { personalnummer: p.personalnummer || "", nachname: p.nachname, vorname: p.vorname });
         }
         const inhalt = "\uFEFF" + z.join("\n");
         const fehlt = ohneNummer ? ` Ohne Personalnummer: ${ohneNummer} (Spalte bleibt leer).` : "";
-        if (lade(`zuschlaege_${plan ? "VORLAEUFIG_mit_Planzeit_" : ""}${ym2}.csv`, inhalt, "text/csv;charset=utf-8")) melde(`${ZUSCHLAG_HINWEIS}. Datei erstellt.${fehlt}${plan ? ` ${plan}` : ""}`);
-        else setAusgabe({ titel: `Zuschläge – ${ZUSCHLAG_HINWEIS}${fehlt}`, inhalt });
+        const name = `zuschlaege_${plan ? "VORLAEUFIG_mit_Planzeit_" : ""}${ym2}.csv`;
+        /* Entscheidung 14.12.2026 Nr. 6: Begleitdatei zuerst, gezählt nur im Sichtumfang der Ausgabe. */
+        const b = ungeprueftBegleitdatei(betriebMitKonten(k.sitz, m), ym2, name, genannt);
+        const bFehlt = !!b && !lade(b.name, b.inhalt, "text/plain;charset=utf-8");
+        if (lade(name, inhalt, "text/csv;charset=utf-8")) {
+          melde(`${ZUSCHLAG_HINWEIS}. Datei erstellt.${fehlt}${plan ? ` ${plan}` : ""}${b && !bFehlt ? ` Begleitdatei: ${b.name}.` : ""}`);
+          if (bFehlt) setAusgabe({ titel: "Begleitdatei: nicht geprüfte Ist-Zeiten", inhalt: b.inhalt });
+        } else setAusgabe({ titel: `Zuschläge – ${ZUSCHLAG_HINWEIS}${fehlt}`, inhalt, begleit: b ? b.inhalt : undefined });
       },
 
       /* --- Ausgaben --- */

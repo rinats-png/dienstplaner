@@ -263,7 +263,7 @@ describe("SI-02 CSV-Exporte gegen Formel-Injection", () => {
   const block = (anfang, laenge = 1600) => { const i = app.indexOf(anfang); expect(i, anfang).toBeGreaterThan(-1); return app.slice(i, i + laenge); };
 
   it("Zuschlags-Export: Namen, Personalnummer und Regelnamen über csvText", () => {
-    const b = block("exportZuschlaege:");
+    const b = block("exportZuschlaege:", 1800);   // 14.12.: Angaben für die Begleitdatei stehen vor der Zeilenschleife
     expect(b).toMatch(/csvText\(p\.nachname\)/);
     expect(b).toMatch(/csvText\(p\.vorname\)/);
     expect(b).toMatch(/kopf\.map\(csvText\)/);
