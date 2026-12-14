@@ -24,7 +24,7 @@ const AUSSERHALB_SICHTFENSTER_TEXT = "Bei eingeschalteter Planwirkung ändert di
   + "Weiter entfernte Tage plant die Planung.";
 const PLATZHALTER_TEXT = "Dieser Zugang ist ein gemeinsamer Code und nicht an eine Person gebunden. Entscheiden können nur "
   + "personengebundene Zugänge — bitte mit einem persönlichen Zugang anmelden (Einladung durch die Leitung).";
-import { neueRaumKennung, expliziteKennungFehler } from "../lib/raumkennung.mjs";
+import { neueRaumKennung, expliziteKennungFehler, demoKennungFehler } from "../lib/raumkennung.mjs";
 import { loeschbuchAn, raumFreigabe, bestandVorFreigabe } from "../lib/loeschbuch.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import { bremse, lastbremse, entlasten, vermerkeZuruecknehmen, kennung, kennungPerson, kennungBetrieb, kennungRaum, kennungCode, stempelDeckel, herkunft, herkunftErlaubt, zuVielAntwort,
@@ -112,6 +112,7 @@ import { teilwegAuswahl, c2Rueckfall, teilwegTeile, rueckfallZaehlen } from "../
 import { personalnummerKonflikt, personalnummerText, personalnummerFristNeu, personalnummerVerlaufVoll, VERLAUF_VOLL_CODE } from "../lib/personalnummer.mjs";
 import { bestandRuhezeitFehler, RUHEZEIT_UNGUELTIG_CODE, bestandRufmerkerFehler, RUFMERKER_UNGUELTIG_CODE, REGEL_SPERRE_CODE, REGEL_SPERRE_FEHLER, eintragFestFehler, MODUL_WIRKT_NICHT_CODE, MODUL_WIRKT_NICHT_FEHLER } from "../lib/regelwerk.mjs";
 import { raumLoeschen } from "../lib/raumloeschung.mjs";
+import { loeschVorschau } from "../lib/loeschvorschau.mjs";
 import { stempelZiel, geplanterDienst, heuteBerlin, uhrzeitBerlin, startZuordenbar, tagePlus,
   offenSeitMinuten, langerDienstGrenze, stempelEreignis, ereignisFinden, OFFLINE_PRUEF_MARKIERUNGEN,
   offlineVerspaetet, offlineVertrauen, UHR_TOLERANZ_MS, pauseAngabe }
@@ -812,9 +813,35 @@ async function behandeln(req, context, ctx) {
        ist das kein Zustand, den man einem Auftragsverarbeitungsvertrag
        vorlegen möchte.
 
-       Drei Sicherungen: nur der Betreiber, nur mit frischer Anmeldung,
-       nur mit wiederholtem Raumnamen. Der eigene Raum lässt sich nicht
-       löschen — sonst sägt sich der Betreiber den Ast ab.              */
+       Vier Sicherungen: nur der Betreiber, nur mit frischer Anmeldung,
+       nur nach einer Vorschau und mit der Bestätigung genau dieser
+       Vorschau (W14, lib/loeschvorschau.mjs: ein Kundenraum verlangt mehr
+       als den Raumnamen). Der eigene Raum lässt sich nicht löschen —
+       sonst sägt sich der Betreiber den Ast ab.                        */
+    if (pfad === "raum-loeschen-vorschau" && req.method === "GET") {
+      const lB = await arbeitssitzungLesen(req, { store });
+      const aB = await ungueltigesMerkmal(req, lB);
+      if (aB) return aB;
+      const sB = lB.sitzung;
+      if (!sB || sB.rolle !== "betreiber") {
+        await protokoll("loeschen", kennung(req, null), "abgewiesen", "Löschvorschau ohne Recht");
+        return antwort({ fehler: "Nur für den Betreiber." }, 403);
+      }
+      if (!frisch(sB)) return neuAnmelden();
+      const kR = kennung(req, sB);
+      const bR = await bremse("zugaenge-lesen", kR);
+      if (!bR.frei) { await protokoll("loeschen", kR, "gebremst", bR.grund);
+        return zuVielAntwort(bR.wartet); }
+      const raum = url.searchParams.get("bestand");
+      if (!raum || !/^[a-z0-9][a-z0-9_-]{2,79}$/i.test(raum))
+        return antwort({ fehler: "Kein gültiger Raumname." }, 400);
+      if (raum === sB.bestand)
+        return antwort({ fehler: "Der eigene Datenraum lässt sich nicht löschen." }, 400);
+      const v = await loeschVorschau(store, raum);
+      await protokoll("loeschen", kR, "vorschau", `${raum}: ${v.art}`);
+      return antwort(v);
+    }
+
     if (pfad === "raum-loeschen" && req.method === "POST") {
       const lB = await arbeitssitzungLesen(req, { store });
       const aB = await ungueltigesMerkmal(req, lB);
@@ -830,13 +857,20 @@ async function behandeln(req, context, ctx) {
       if (!bR.frei) { await protokoll("loeschen", kR, "gebremst", bR.grund);
         return zuVielAntwort(bR.wartet); }
 
-      const { bestand: raum, bestaetigung } = rumpf;
+      const { bestand: raum, bestaetigung, vorschau } = rumpf;
       if (!raum || typeof raum !== "string" || !/^[a-z0-9][a-z0-9_-]{2,79}$/i.test(raum))
         return antwort({ fehler: "Kein gültiger Raumname." }, 400);
-      if (bestaetigung !== raum)
-        return antwort({ fehler: "Zur Bestätigung den Raumnamen wiederholen." }, 400);
+      const nichtGeloescht = async (grund, status, daten) => {
+        await protokoll("loeschen", kR, "abgewiesen", `${raum}: ${grund}`);
+        return antwort(daten, status);
+      };
+      if (typeof bestaetigung !== "string" || !bestaetigung)
+        return nichtGeloescht("ohne Bestätigung", 400, { fehler: "Zur Bestätigung die Eingabe aus der Vorschau senden." });
       if (raum === sB.bestand)
-        return antwort({ fehler: "Der eigene Datenraum lässt sich nicht löschen." }, 400);
+        return nichtGeloescht("eigener Raum", 400, { fehler: "Der eigene Datenraum lässt sich nicht löschen." });
+      if (typeof vorschau !== "string" || !vorschau)
+        return nichtGeloescht("ohne Vorschau", 409, { fehler: "Vor dem Löschen ist die Vorschau nötig. Nichts wurde gelöscht.",
+          code: "vorschau_noetig" });
 
       /* Die eigentliche Arbeit steht in lib/raumloeschung.mjs — dieselbe
          Funktion, die der Löschlauf für abgelaufene Testbetriebe nutzt.
@@ -846,15 +880,27 @@ async function behandeln(req, context, ctx) {
          seiner Folge steckt, legte sonst nach dem Löschen wieder Scherben
          und Standvermerke ab — Waisen ohne Kern. Der Löschlauf für
          abgelaufene Testbetriebe (aufraeumen.mjs) geht noch ohne sie. */
-      const ergebnis = await unterRaumsperre(raum, () => raumLoeschen(store, sitzungen(), raum));
+      /* Vergleich mit der Vorschau und Löschung unter derselben Sperre — dazwischen schreibt niemand in den Raum. */
+      const { v, ergebnis } = await unterRaumsperre(raum, async () => {
+        const v = await loeschVorschau(store, raum);
+        const passt = v.stand === vorschau && v.bestaetigung === bestaetigung;
+        return { v, ergebnis: passt ? await raumLoeschen(store, sitzungen(), raum) : null };
+      }).catch(async (e) => { await protokoll("loeschen", kR, "fehler", `${raum}: abgebrochen`); throw e; });
+      if (v.stand !== vorschau)
+        return nichtGeloescht("Vorschau veraltet", 409, { code: "vorschau_veraltet",
+          fehler: "Der Datenraum hat sich seit der Vorschau geändert. Nichts wurde gelöscht — bitte die Vorschau neu ansehen." });
+      if (!ergebnis)
+        return nichtGeloescht(`falsche Bestätigung (${v.art})`, 400, { fehler: v.echterKundenraum
+          ? `Das ist ein echter Kundenraum. Nichts wurde gelöscht. Zur Bestätigung „${v.bestaetigung}“ eingeben.`
+          : `Zur Bestätigung „${v.bestaetigung}“ eingeben.` });
       if (!ergebnis.vollstaendig) {
         await protokoll("loeschen", kR, "fehler",
-          `${raum}: ${ergebnis.fehler.length} Fehler, ${ergebnis.geloescht} Einträge`);
+          `${raum}: ${v.art}, ${ergebnis.fehler.length} Fehler, ${ergebnis.geloescht} Einträge`);
         return antwort({ fehler: "Der Datenraum wurde nicht vollständig gelöscht.",
           text: "Bitte noch einmal versuchen. Was liegen blieb, steht in der Antwort.",
           raum, geloescht: ergebnis.geloescht, offen: ergebnis.fehler }, 500);
       }
-      await protokoll("loeschen", kR, "erfolg", `${raum}: ${ergebnis.geloescht} Einträge`);
+      await protokoll("loeschen", kR, "erfolg", `${raum}: ${v.art}, ${ergebnis.geloescht} Einträge`);
       return antwort({ ok: true, raum, geloescht: ergebnis.geloescht });
     }
 
@@ -1401,6 +1447,9 @@ async function behandeln(req, context, ctx) {
         const kf = expliziteKennungFehler(String(ziel), namenB);
         if (kf) return antwort({ fehler: kf }, 400);
       }
+      /* Auch für den eigenen Raum der Sitzung: /einrichten lässt dort einen Betreibercode für „demo-…“ zu. */
+      const df = demoKennungFehler(ziel, vorlage);
+      if (df) return antwort({ fehler: df }, 400);
       const roh = (vorlage === "leer" || vorlage === "test")
         ? vorlageBestand(vorlage, { raum: ziel, name: nameV, branche: brancheV })
         : inhalt;

@@ -43,6 +43,7 @@ const FUNKTIONEN = path.join(WURZEL, "server", "funktionen");
 export const INVENTAR = {
   "/api/zugaenge": ["pentest.mjs", "sicherheit-intern.test.js"],
   "/api/raum-loeschen": ["pentest.mjs"],
+  "/api/raum-loeschen-vorschau": ["w14-loeschvorschau.test.js"],   // W14: nur Betreiber, frisch, nur lesend
   "/api/zugaenge-uebersicht": ["rechte.mjs", "server.test.js", "si-p5-sonden.test.js"],
   "/api/zugaenge-gemeinsam": ["w61-b3-2-zugangsuebergang.test.js"],
   "/api/zugang-br-zustaendigkeit": ["w213-vorbereitung.test.js"],   // W213 (N-04 b): nur mit CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG (sonst 404); nur Leitung persönlich, eigener Betrieb, BR-Code ohne Person

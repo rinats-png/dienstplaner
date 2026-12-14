@@ -31,7 +31,7 @@ vi.mock("../src/speicher.js", async (importOriginal) => {
   /** @type {any} */
   const o = await importOriginal();
   const m = { ...o };
-  for (const n of ["raumLoeschen", "lage", "zugangSperren", "demosStreng", "zugaengeUebersicht", "tarifwechsel"])
+  for (const n of ["raumLoeschen", "raumLoeschVorschau", "lage", "zugangSperren", "demosStreng", "zugaengeUebersicht", "tarifwechsel"])
     m[n] = (...a) => (spur.sp[n] || o[n])(...a);
   return m;
 });
@@ -133,21 +133,48 @@ describe("Aktionen der Konsole", () => {
     expect(a.stand().mandanten[0].status).toBe("aktiv");
     expect(a.meldungen).toEqual([]);
   });
+  const VORSCHAU = { raum: "r-abc", art: "kunde", grund: "Nicht gekennzeichnet.", betriebe: [{ name: "Nord", status: "aktiv", personen: 3 }],
+    umfang: { personen: 3 }, nichtLesbar: 0, stand: "s1", bestaetigung: "KUNDENRAUM r-abc" };
+  const warte = () => new Promise((r) => setTimeout(r, 0));
   it("Doppelklick beim Löschen sendet nur einmal; offener Ausgang lässt den Betrieb stehen", async () => {
-    vi.stubGlobal("window", { prompt: () => "Nord" });
+    const frage = vi.fn(() => "KUNDENRAUM r-abc");
+    vi.stubGlobal("window", { prompt: frage });
     let ab;
     const raum = vi.fn(() => new Promise((_, nein) => { ab = nein; }));
+    spur.sp.raumLoeschVorschau = async () => VORSCHAU;
     spur.sp.raumLoeschen = raum;
     const a = aktionen();
     a.akt.loescheMandant("m1"); a.akt.loescheMandant("m1");
-    expect(raum).toHaveBeenCalledTimes(1);
+    await warte();
+    expect(raum.mock.calls).toEqual([["r-abc", "KUNDENRAUM r-abc", "s1"]]);
+    expect(frage.mock.calls[0][0]).toMatch(/^ACHTUNG: ECHTER KUNDENRAUM — „Nord“[\s\S]*Zur Bestätigung eingeben: KUNDENRAUM r-abc$/);
     ab(Object.assign(new Error("Ausgang offen."), { offen: true }));
-    await new Promise((r) => setTimeout(r, 0));
+    await warte();
     expect(a.meldungen.at(-1)).toBe("Ausgang offen.");
     expect(a.stand().mandanten).toHaveLength(1);
     a.akt.loescheMandant("m1");
+    await warte();
     expect(raum).toHaveBeenCalledTimes(2);
-    ab(new Error("x"));
+    ab(Object.assign(new Error("intern"), { status: 500, offen: false }));
+    await warte();
+    expect(a.meldungen.at(-1)).toMatch(/^Löschung unvollständig/);
+  });
+  it("Löschen: falsche Eingabe, gescheiterte Vorschau und veralteter Stand löschen nichts und sagen es", async () => {
+    const raum = vi.fn(async () => { throw Object.assign(new Error("Der Datenraum hat sich geändert."), { status: 409, offen: false }); });
+    spur.sp.raumLoeschen = raum;
+    spur.sp.raumLoeschVorschau = async () => VORSCHAU;
+    vi.stubGlobal("window", { prompt: () => "r-abc" });          // der Raumname allein genügt bei einem Kundenraum nicht
+    const a = aktionen();
+    a.akt.loescheMandant("m1"); await warte();
+    expect([raum.mock.calls.length, a.meldungen.at(-1)]).toEqual([0, "Löschung abgebrochen."]);
+    spur.sp.raumLoeschVorschau = async () => { throw Object.assign(new Error("Die Vorschau ließ sich nicht laden."), { status: 0, offen: true }); };
+    a.akt.loescheMandant("m1"); await warte();
+    expect([raum.mock.calls.length, a.meldungen.at(-1)]).toEqual([0, "Die Vorschau ließ sich nicht laden."]);
+    spur.sp.raumLoeschVorschau = async () => VORSCHAU;
+    vi.stubGlobal("window", { prompt: () => "KUNDENRAUM r-abc" });
+    a.akt.loescheMandant("m1"); await warte();
+    expect(a.meldungen.at(-1)).toBe("Der Datenraum hat sich geändert.");
+    expect(a.stand().mandanten).toHaveLength(1);
   });
   it("Tarifwechsel erfasst, Nachladen scheitert: kein Fehlschlag gemeldet", async () => {
     spur.sp.tarifwechsel = async () => ({ ok: true, tarif: "pro", ab: "2027-01" });
@@ -178,6 +205,8 @@ describe("Ansichten", () => {
   it("Selbststarts: nach gescheiterter Löschung wird die Liste neu geholt, der Fehler bleibt stehen", async () => {
     const { Selbststarts } = await import("../src/ansichten/selbststarts.jsx");
     vi.stubGlobal("window", { prompt: () => "r-abc" });
+    spur.sp.raumLoeschVorschau = async () => ({ raum: "r-abc", art: "test", grund: "", betriebe: [], umfang: {}, nichtLesbar: 0,
+      stand: "s1", bestaetigung: "r-abc" });
     spur.sp.raumLoeschen = async () => { throw new Error("Ausgang offen."); };
     spur.sp.lage = vi.fn(async () => ({ selbststarts: [] }));
     const stand = { selbststarts: [{ raum: "r-abc", name: "Test", angelegt: "2026-12-01", laeuftAb: "2026-12-31" }] };

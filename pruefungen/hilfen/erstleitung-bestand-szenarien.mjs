@@ -835,7 +835,10 @@ export async function lauf({ wurzel, schalter, meldung = () => {} }) {
     await szenario("Raum löschen (Bestandsraum)", "gleich", async (s) => {
       await raumAnlegen("bd-loesch", [betrieb("bd-loesch", "bd-loesch", [person("l1", "leitung")])]);
       const c = await zugangAblegen("loesch-leitung", { bestand: "bd-loesch", mandantId: "bd-loesch" });
-      await s("Raum löschen", await anfrage("/api/raum-loeschen", { methode: "POST", token: BT, rumpf: { bestand: "bd-loesch", bestaetigung: "bd-loesch" } }));
+      /* W14: Löschen mit der Bestätigung der Vorschau; die Basis der Golden-Aufzeichnung kennt sie nicht (404). */
+      const v = (await anfrage("/api/raum-loeschen-vorschau?bestand=bd-loesch", { token: BT })).rumpf || {};
+      await s("Raum löschen", await anfrage("/api/raum-loeschen", { methode: "POST", token: BT,
+        rumpf: { bestand: "bd-loesch", bestaetigung: v.bestaetigung || "bd-loesch", vorschau: v.stand } }));
       await s("anmelden danach", await anmelden(c));
     });
 

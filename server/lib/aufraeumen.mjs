@@ -12,12 +12,15 @@
    drei Regeln:
 
    Nur, was eindeutig ein abgelaufener Testbetrieb ist. Erkannt wird ein
-   Raum am Kern (kern:t-…), nie an der Nachfassliste — die ist gekappt und
-   nur Anzeige. Gelöscht wird ausschließlich mit Präfix „t-", selbstAngelegt,
-   status „test" und einem Ablaufdatum, das plus Aufbewahrung hinter uns
-   liegt. Ein Betrieb, den jemand auf „aktiv" gesetzt hat, wird nie
-   angefasst — das ist der Riegel für eine spätere Übernahme in einen
-   echten Vertrag.
+   Raum am Kern (kern:t-…, samt noch offenem Schreibjournal), nie an der
+   Nachfassliste — die ist gekappt und nur Anzeige. Gelöscht wird
+   ausschließlich mit Präfix „t-" und nur, wenn JEDER Betrieb darin
+   selbstAngelegt, status „test" und ein Ablaufdatum hat, das plus
+   Aufbewahrung hinter uns liegt. Ein Betrieb ohne Status, mit anderem Status
+   oder in unbekannter Form hält den ganzen Raum fest; ein solcher Raum geht
+   nur noch von Hand (Löschvorschau). Ein Betrieb, den jemand auf „aktiv"
+   gesetzt hat, wird nie angefasst — das ist der Riegel für eine spätere
+   Übernahme in einen echten Vertrag.
 
    Und nur, was der Server selbst so angelegt hat. Den Kern schreibt der
    Betrieb mit jedem Speichern zurück; die Vertragsfelder darin sind zwar
@@ -26,7 +29,8 @@
    selbstAngelegt und laeuftAb seit /starten und werden nie vom Client
    berührt. Solange es sie gibt, muss eines davon die Merkmale tragen — was
    auch immer der Kern behauptet. Gezählt wird das späteste Ablaufdatum aus
-   Kern und Konten; im Zweifel wartet der Lauf.
+   allen Betrieben und allen Konten des Raums; ein unbrauchbares Ablaufdatum
+   an einem Konto hält den Raum fest. Im Zweifel wartet der Lauf.
 
    Für einen Raum, der überhaupt keinen Zugangscode mehr hat, kann diese
    Bedingung nicht mehr greifen. Das wird der Normalfall, sobald die
@@ -69,6 +73,7 @@ import { protokoll } from "./schutz.mjs";
 import { raumLoeschen } from "./raumloeschung.mjs";
 import { unterRaumsperre } from "./raumsperre.mjs";
 import { sitzungenAufraeumen } from "./sitzungsaufraeumen.mjs";
+import { bestandKernLesenStreng } from "./bestand.mjs";
 import { tokenAufraeumen } from "./token.mjs";
 import { unbestaetigteSelbstregistrierungenLoeschen } from "./accounts.mjs";
 import { registrierungVortag } from "./registrierung-lage.mjs";
@@ -86,10 +91,14 @@ const TAG_MS = 86400000;
 
 /** Ein gültiger Zeitpunkt aus laeuftAb — oder null. */
 const ablaufVon = (wert) => {
-  if (wert === null || wert === undefined || wert === "") return null;
+  if (typeof wert !== "string" || wert === "") return null;
   const ms = new Date(wert).getTime();
   return Number.isFinite(ms) ? ms : null;
 };
+
+/** Ablauf eines selbst angelegten Betriebs in der Testphase — null für alles andere (hält den Raum fest). */
+const testAblauf = (m) => (m && typeof m === "object" && !Array.isArray(m)
+  && m.selbstAngelegt === true && m.status === "test" ? ablaufVon(m.laeuftAb) : null);
 
 /**
  * Welche Räume dürfen weg? Reine Funktion, ohne Ablage.
@@ -113,14 +122,18 @@ export function zuLoeschendeTestraeume(kerne, jetzt, { aufbewahrungTage = AUFBEW
   const aus = [];
   for (const { raum, kern } of kerne || []) {
     if (typeof raum !== "string" || !raum.startsWith("t-")) continue;
-    /* Der Kern: irgendein Betrieb darin muss der selbst angelegte sein —
-       nicht zwingend der erste, ein Client kann die Reihenfolge ändern. Ein
-       eingeschleuster Betrieb trägt keine Vertragsfelder (rechte.mjs). */
-    const m = kern && Array.isArray(kern.mandanten)
-      ? kern.mandanten.find((x) => x && x.selbstAngelegt === true) : null;
-    if (!m || m.status !== "test") continue;
-    const kernAblauf = ablaufVon(m.laeuftAb);
-    if (kernAblauf === null) continue;
+    /* Der Kern: JEDER Betrieb darin muss ein selbst angelegter Testbetrieb mit
+       Ablaufdatum sein. Ein Betrieb ohne Status, mit anderem Status oder in
+       unbekannter Form hält den Raum fest — auch ein eingeschleuster. */
+    const betriebe = kern && Array.isArray(kern.mandanten) ? kern.mandanten : [];
+    const kernAblaeufe = betriebe.map(testAblauf);
+    if (!kernAblaeufe.length || kernAblaeufe.includes(null)) continue;
+    /* Die Ablaufdaten aller Konten des Raums zählen mit, auch ohne
+       Selbststart-Merkmal. Ohne Ablaufdatum sagt ein Konto nichts; ein
+       unbrauchbares hält den Raum fest. */
+    const kontoAblaeufe = (konten || []).filter((k) => k && k.bestand === raum
+      && k.laeuftAb !== undefined && k.laeuftAb !== null && k.laeuftAb !== "").map((k) => ablaufVon(k.laeuftAb));
+    if (kontoAblaeufe.includes(null)) continue;
     /* Die Konten: mindestens eines des Raums muss die Selbststart-Merkmale
        tragen, die nur /starten schreibt. */
     const eigene = (konten || []).filter((k) => k && k.bestand === raum
@@ -143,7 +156,7 @@ export function zuLoeschendeTestraeume(kerne, jetzt, { aufbewahrungTage = AUFBEW
     const nochCodes = (konten || []).some((k) => k && k.bestand === raum);
     const ohneCodes = !nochCodes && !kontenUnvollstaendig;
     if (!eigene.length && !angefangen.has(raum) && !ohneCodes) continue;
-    const ablauf = Math.max(kernAblauf, ...eigene.map((k) => ablaufVon(k.laeuftAb)));
+    const ablauf = Math.max(...kernAblaeufe, ...kontoAblaeufe);
     if (t >= ablauf + aufbewahrungTage * TAG_MS) aus.push(raum);
   }
   return aus;
@@ -174,6 +187,13 @@ async function kontenLesen(store, fehler) {
       unvollstaendig = true;
       fehler.push({ raum: null, grund: `Konto nicht lesbar: ${String(e && e.message || e).slice(0, 120)}` });
     }
+  }
+  /* Auch der alte Sammelblob (konten.mjs): Ein Code darin ist ein Code. */
+  try {
+    aus.push(...Object.values((await store.get("konten", { type: "json" })) || {}).filter(Boolean));
+  } catch (e) {
+    unvollstaendig = true;
+    fehler.push({ raum: null, grund: `Sammelblob nicht lesbar: ${String(e && e.message || e).slice(0, 120)}` });
   }
   return { konten: aus, unvollstaendig };
 }
@@ -216,7 +236,9 @@ export async function testbetriebeAufraeumen(store, sitzungen, { jetzt = new Dat
       const raum = b.key.slice("kern:".length);
       vermerk.geprueft++;
       let kern;
-      try { kern = await store.get(`kern:${raum}`, { type: "json" }); }
+      /* Streng und samt offenem Schreibjournal: Nach einem Abbruch steht der neue Stand (etwa ein weiterer,
+         aktiver Betrieb) womöglich erst dort. */
+      try { kern = (await bestandKernLesenStreng(store, raum))?.bestand; }
       catch (e) {
         const grund = `Kern nicht lesbar: ${String(e && e.message || e).slice(0, 120)}`;
         vermerk.fehler.push({ raum, grund });

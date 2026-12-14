@@ -384,6 +384,15 @@ const NACHTRAG_KONSOLE_1213 = [
 /* WP-19.R (13.12.2026): Branchenempfehlung Rettungsdienst wie der Server (branchen.mjs: Paket „pflege“); nur eine Zeichenkette. */
 const NACHTRAG_RETTUNG = { datei: "src/ansichten/pakete.jsx", stellen: [['rettung: ["pflege"],', 'rettung: ["klinik"],']] };
 
+/* Nachtrag W14 (Stabilisierung 14.12.2026): Löschen aus „Selbststarts“ erst nach der Vorschau des Servers und mit der darin
+   verlangten Eingabe (src/lib/raumloeschfrage.js). Nur Ablauf und Text, kein Radius, keine Farbe.
+   Prüfung des Inhalts: pruefungen/w14-loeschvorschau.test.js und betreiber-stoerungen.test.js. */
+const NACHTRAG_W14 = { datei: "src/ansichten/selbststarts.jsx", stellen: [
+  ['import { loeschFrage } from "../lib/raumloeschfrage.js";\n', ""],
+  ["  /* Einen Testbetrieb endgültig löschen — Bestand, Monate, Sicherungen,\n     Zugangscodes, Sitzungen und der Vermerk in dieser Liste. Bis hierher\n     gab es dafür keinen Knopf: Selbststarts sind keine Mandanten der\n     Konsole, und nur für die gab es einen. Erst die Vorschau des Servers,\n     dann die Eingabe, die sie verlangt (W14) — ein Selbststart, der\n     inzwischen Kunde ist, erscheint dort als Kundenraum. */\n  const raumLoeschen = async (s) => {\n    setLoescht(s.raum); setFehler(null); setHinweis(null);\n    try {\n      const v = await SP.raumLoeschVorschau(s.raum);\n      const eingabe = window.prompt(loeschFrage(v, s.name));\n      if (eingabe === null) return;\n      if (eingabe.trim() !== v.bestaetigung) { setFehler(\"Löschung abgebrochen — die Eingabe stimmte nicht.\"); return; }\n      const r = await SP.raumLoeschen(s.raum, v.bestaetigung, v.stand);\n      setHinweis(`Datenraum „${s.raum}\" gelöscht (${r.geloescht} Einträge).`);\n      await laden();\n    } catch (e) { await laden(); setFehler(e.message); }\n    finally { setLoescht(null); }\n  };\n\n",
+    "  /* Einen Testbetrieb endgültig löschen — Bestand, Monate, Sicherungen,\n     Zugangscodes, Sitzungen und der Vermerk in dieser Liste. Bis hierher\n     gab es dafür keinen Knopf: Selbststarts sind keine Mandanten der\n     Konsole, und nur für die gab es einen. Der Server verlangt den Namen\n     noch einmal; deshalb wird er hier abgefragt und nicht nur bestätigt. */\n  const raumLoeschen = async (s) => {\n    const eingabe = window.prompt(`Löscht den Testbetrieb „${s.name}\" unwiderruflich — `\n      + \"Personal, Pläne, Sicherungen und alle Zugangscodes.\\n\\n\"\n      + `Zur Bestätigung den Raumnamen eingeben:\\n\\n${s.raum}`);\n    if (eingabe === null) return;\n    if (eingabe.trim() !== s.raum) { setFehler(\"Löschung abgebrochen — der Raumname stimmte nicht.\"); return; }\n    setLoescht(s.raum); setFehler(null); setHinweis(null);\n    try {\n      const r = await SP.raumLoeschen(s.raum);\n      setHinweis(`Datenraum „${s.raum}\" gelöscht (${r.geloescht} Einträge).`);\n      await laden();\n    } catch (e) { await laden(); setFehler(e.message); }\n    finally { setLoescht(null); }\n  };\n\n"],
+] };
+
 /** Heutiger Quelltext mit den alten Werten der Tabelle (und dem alten Farbliteral) zurückgesetzt. */
 /* Restkonsole 13.12.: der wirkungslose Knopf „Alle löschen“ im Rechnungsausgang ist entfernt (Aufbewahrungspflicht). */
 const NACHTRAG_RECHNUNGSKNOPF = { datei: "src/ansichten/betreiberrechnungen.jsx", stellen: [
@@ -402,7 +411,7 @@ function rueckgerechnet(datei) {
   if (datei === FARBE.datei) t = t.replace(FARBE.nachher, FARBE.vorher);
   if (datei === NACHTRAG_PILOT.datei)
     for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
-  for (const n of [...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_RETTUNG]) if (datei === n.datei)
+  for (const n of [NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_RETTUNG]) if (datei === n.datei)
     for (const [neu, alt] of n.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   t = ohneW215(datei, t);   // W215: zuerst zurück, danach greifen die älteren Nachträge wie bisher
   return { text: t, ersetzt: i };

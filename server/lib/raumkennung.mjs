@@ -80,3 +80,15 @@ export function expliziteKennungFehler(kennung, namen, env = process.env) {
     return "Die Kennung enthält einen Teil des Betriebsnamens. Mit der Angabe „neu“ vergibt der Server eine technische Kennung.";
   return null;
 }
+
+/**
+ * „demo-“ ist Demoräumen vorbehalten (Löschvorschau, Demozugang ohne Code): Ein NEUER Raum mit dieser Vorsilbe
+ * entsteht nur mit der Vorlage „demo“. Nur für das Anlegen eines Raums — ein Betreibercode für den künftigen Demoraum
+ * (werkzeug/zugaenge-anlegen.sh) legt keinen an und bleibt möglich.
+ * @param {unknown} kennung @param {unknown} vorlage
+ * @returns {string|null}
+ */
+export function demoKennungFehler(kennung, vorlage) {
+  return /^demo-/i.test(String(kennung || "")) && vorlage !== "demo"
+    ? "Die Vorsilbe „demo-“ ist Demoräumen vorbehalten. Mit der Angabe „neu“ vergibt der Server eine Kennung." : null;
+}
