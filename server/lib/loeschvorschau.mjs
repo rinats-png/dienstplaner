@@ -31,7 +31,8 @@ export const GEZAEHLT = Object.freeze({
 });
 export const FLUECHTIG = Object.freeze(["zustellclaim", "zustellwarte", "zustellquote", "mailbestcode", "teilanfrage", "brist", "aenderungsstand"]);
 /* Schlüssel ohne Raum im Namen: am Feld des Eintrags erkannt, wie in raumloeschung.mjs. */
-const NACH_FELD = [["feed:", "bestand"], ["identitaetsklaerung:", "raum"], ["personenverknuepfung:", "raum"], ["personentrennung:", "raum"]];
+const NACH_FELD = [["feed:", "bestand"], ["identitaetsklaerung:", "raum"], ["personenverknuepfung:", "raum"], ["personentrennung:", "raum"],
+  ["einladung:", "raum"], ["rueckrufweg:", "raum"], ["vertretung:", "raum"]];
 const MIT_INHALT = new Set(["scherbe", "stand"]);
 
 /** Die Eingabe, die die Löschung bestätigt. Ein Kundenraum verlangt mehr als den Raumnamen. */

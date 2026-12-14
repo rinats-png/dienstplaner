@@ -141,6 +141,10 @@ const betriebKuerzel = (raum, mandantId) => h(raum, mandantId).slice(0, 24);
 const metaPraefix = (raum, mandantId) => `${META_PRAEFIX}${betriebKuerzel(raum, mandantId)}:`;
 const metaSchluessel = (raum, mandantId, id) => metaPraefix(raum, mandantId) + id;
 const statusSchluessel = (id) => STATUS_PRAEFIX + id;
+/** V21 (raumloeschung.mjs): die Nebenschlüssel eines Listeneintrags — Zustandsvermerk, Laufnummer, Blickmarke des Betriebs.
+    @param {{id: string, raum: string, mandantId: string, person: string}} meta */
+export const einladungsSchluessel = (meta) => [statusSchluessel(meta.id), nrSchluessel(meta.raum, meta.mandantId, meta.person),
+  BLICK_PRAEFIX + betriebKuerzel(meta.raum, meta.mandantId)];
 const ID_FORM = /^[A-Za-z0-9_-]{16,48}$/;
 
 async function nrLesen(store, schluessel) {

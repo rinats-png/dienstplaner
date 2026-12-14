@@ -29,7 +29,7 @@
     "pruefung:herkunft": "vitest run pruefungen/herkunft-xff.test.js",
     "pruefung:betreiber-zweifaktor": "vitest run pruefungen/betreiber-zweifaktor.test.js pruefungen/rollen-zweifaktor.test.js pruefungen/rollen-zweifaktor-merken.test.js pruefungen/zugangscode-ersteinrichtung.test.js",
     "pruefung:ablage": "vitest run pruefungen/ablage.test.js pruefungen/ablage-fremde-tmp.test.js --testTimeout=180000",
-    "pruefung:aufraeumen": "vitest run pruefungen/aufraeumen.test.js pruefungen/w14-loeschvorschau.test.js",
+    "pruefung:aufraeumen": "vitest run pruefungen/aufraeumen.test.js pruefungen/w14-loeschvorschau.test.js pruefungen/v21-kuendigung-export.test.js",
     "pruefung:bremse-lokal": "vitest run pruefungen/bremse-lokal.test.js",
     "pruefung:anmeldesperre": "vitest run pruefungen/anmeldesperre.test.js",
     "pruefung:bremse-wp47": "vitest run pruefungen/lesegrenze-wege.test.js pruefungen/rumpfgrenze.test.js pruefungen/bremse-wp47.test.js pruefungen/stempel-429-client.test.js pruefungen/w135-stempel-503-folgen.test.js pruefungen/w136-stempel-last-client.test.js pruefungen/w118-bremse-fenstergrenze.test.js pruefungen/w120-code-raten.test.js pruefungen/w124-deckel-herkunft.test.js pruefungen/lesegrenze.test.js pruefungen/p0-last-stempeln.test.js",
