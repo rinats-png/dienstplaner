@@ -120,7 +120,8 @@ describe("Voll-PUT mit veraltetem Stand: Konflikt vor Stempel-Absage", () => {
   });
 
   it("alte Ist-Zeit von Hand in der Kopie, inzwischen gestempelt; geändert wird nur ein anderer Monat ⇒ 409", async () => {
-    const { name, T } = await raum({ [K]: ist("05:00", "13:00") });
+    /* Unbestätigt: Nur eine solche Eingabe ersetzt der Stempel noch (P1 — eine bestätigte bleibt, mit KONFLIKT am Stempel). */
+    const { name, T } = await raum({ [K]: { ...ist("05:00", "13:00"), bestaetigt: false } });
     const g = await holen(T.leitung);
     await stempeln(T.mitarbeiter, "start");
     vi.setSystemTime(new Date(`${HEUTE}T06:20:00Z`));
