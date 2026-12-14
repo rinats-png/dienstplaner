@@ -6,8 +6,9 @@
    Auswahl prüfen und übernehmen; daneben ununterbrochen Stempelungen und /gesund. Je Abschnitt Zeiten, Ergebnis, Speicher,
    Rechenzeit und längste Verzögerung der Ereignisschleife.
 
-   Daten: ohne --konflikte wie der Generator (8 % zufällige Abweichungen, viele Konflikte); mit --konflikte K stehen im Zielmonat
-   statt dessen genau K Ruhezeit-Paare (Spätdienst, am Folgetag Frühdienst), damit eine Übernahme messbar ist.
+   Daten: ohne --konflikte wie der Generator (8 % zufällige Abweichungen, viele Konflikte; in künftigen Monaten haben dort alle
+   dieselbe Schichtfolge, es ist also nie jemand als Ersatz frei). Mit --konflikte K ist die Schichtfolge je Einheit versetzt und im
+   Zielmonat stehen nur K Ruhezeit-Paare (Spät-, am Folgetag Frühdienst): damit ist eine Übernahme messbar.
 
      werkzeug/p03-verbessern.sh --personen 175 --monate 24 [--laeufe 3] [--code <Ordner mit server.mjs>]
                                 [--monat 2027-01] [--konflikte 0] [--auswahl alle|eine] [--ohne-stempel]
@@ -27,7 +28,7 @@ const MONAT = wert("--monat", "2027-01"), AUSWAHL = wert("--auswahl", "alle"), S
 const CODE = path.resolve(wert("--code", "."));
 const CGROUP = process.env.CENTRIC_MESS_CGROUP || null;
 const KONFLIKTE = Number(wert("--konflikte", 0));
-const PORT = 3913, STEMPEL_TAKT_MS = 300, ANLAUF_MS = 8000, RUHE_MS = 8000;
+const PORT = 3913, STEMPEL_TAKT_MS = 1000, ANLAUF_MS = 8000, RUHE_MS = 8000;
 
 const imp = (p) => import(path.join(CODE, p));
 const { bestandErzeugen, monateBis, LAUFEND, perzentil } = await imp("werkzeug/wp48-messung.mjs");
@@ -53,6 +54,7 @@ let ort, leitung, ma, bestandMB;
   m.einstellungen.kiSteuerung = { betrieb: { an: true, ...st }, betriebsratFrage: { antwort: "nein", ...st }, planerSchalter: { an: true, ...st } };
   if (KONFLIKTE) {
     for (const k of Object.keys(m.abweichungen)) if (k.split("|")[1].startsWith(MONAT)) delete m.abweichungen[k];
+    m.einheiten.forEach((e, i) => { e.versatzTage = i; });
     for (let j = 0; j < KONFLIKTE; j++) {
       const p = m.personen[j + 1].id, tag = (n) => `${MONAT}-${String(n).padStart(2, "0")}`;
       m.abweichungen[`${p}|${tag(5 + 6 * j)}`] = "S";
