@@ -227,6 +227,9 @@ export const passwortKennung = (accountId, pruefwert, pfeffer) =>
  */
 export const abloeseKennung = (teil, pfeffer) =>
   createHmac("sha256", kennungsSchluessel(pfeffer)).update(`abgeloest|${String(teil)}`).digest("hex");
+/** S1: Kennung einer Person für Ruhe und Austritt (widerrufstand.mjs), nie Name oder Personalnummer im Klartext. */
+export const personKennung = (raum, mandantId, personId, pfeffer) => createHmac("sha256", kennungsSchluessel(pfeffer))
+  .update(`person|${String(raum)}\u0000${String(mandantId)}\u0000${String(personId)}`).digest("hex");
 /** Trägt das Konto einen Prüfwert im heutigen Format (wie accountanmeldung.mjs)? */
 const hatPruefwert = (a) => istMap(a) && typeof a.passwort === "string" && a.passwort.startsWith("s1$");
 
@@ -718,6 +721,13 @@ function fortschreiben(store, aendern) {
     await nachtragAbraeumen(store, a);
   }), { schreibt: true });
 }
+
+/**
+ * S1 (widerrufstand.mjs): eigene Abschnitte der Gestalt { <Kennung>: { … } } fortschreiben. `aendern` darf nur
+ * hinzufügen und meldet, ob es etwas geändert hat.
+ * @param {any} store @param {(b: any) => boolean} aendern
+ */
+export const kontobuchFortschreiben = (store, aendern) => fortschreiben(store, aendern);
 
 /**
  * Nachtrag festhalten (Bucheintrag scheiterte): im Speicher und in der Ablage (N). Wirft nie; scheitert auch N, hält

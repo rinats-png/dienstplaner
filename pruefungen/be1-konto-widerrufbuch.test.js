@@ -429,7 +429,10 @@ describe("BE-1: Kontosperren und entzogene Mitgliedschaften nach Rücksprung", (
     } finally { await s.stoppen(); }
     /* Ohne Kopie: bewusster Neuanfang sammelt aus der Ablage (die nachgezogen ist). */
     await rm(buchDatei());
-    const neu = werkzeug(["kontowiderrufbuch-neu", "--zustand", ZUSTAND, "--daten", DATEN, "--ohne-serverpruefung"]);
+    /* S1: Ein verlorenes Buch wird nur mit ausdrücklicher Entscheidung neu angelegt. */
+    expect(werkzeug(["kontowiderrufbuch-neu", "--zustand", ZUSTAND, "--daten", DATEN, "--ohne-serverpruefung"]).code).toBe(2);
+    const neu = werkzeug(["kontowiderrufbuch-neu", "--zustand", ZUSTAND, "--daten", DATEN, "--ohne-serverpruefung",
+      "--alte-zugaenge-freigeben", "PRUEF-BE1"]);
     expect(neu.code, neu.aus).toBe(0);
     const nb = await buchRoh();
     expect(nb.konten[M.kb.kontoKennung(K.K.id)]).toBeTruthy();

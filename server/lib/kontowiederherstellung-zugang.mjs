@@ -37,6 +37,7 @@
    Ereignis und pseudonyme Kennungen — nie Token, Geheimnis, Namen.
    ========================================================================== */
 
+import { erstanmeldefristVersaeumt } from "./codes.mjs";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { kontoLesenStreng, alleKontenStreng } from "./konten.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
@@ -105,7 +106,7 @@ function leitungscodePersonen(konten, bestand, t, ms) {
   for (const e of Object.values(konten || {})) {
     if (!e || typeof e !== "object" || e.gesperrt || e.rolle === "betreiber" || e.rolle === VERTRETUNG_ROLLE) continue;
     if (e.bestand !== t.raum || leer(e.person) || String(e.person) === String(t.person)) continue;
-    if (e.laeuftAb && new Date(e.laeuftAb).getTime() < ms) continue;
+    if ((e.laeuftAb && new Date(e.laeuftAb).getTime() < ms) || erstanmeldefristVersaeumt(e, ms)) continue;
     const b = codeBindung(bestand, e);
     if (!b.ok || leer(b.mandantId) || String(b.mandantId) !== String(t.mandantId)) continue;
     const rolle = wirksameRolle({ rolle: e.rolle, person: e.person, betrieb: b.betrieb, mandantId: b.mandantId }, bestand);

@@ -642,6 +642,22 @@ einen der Wege eingeholt, die die Vorschau nennt. Jeder davon bestand mindestens
 - `leitung:…` — an die genannte Adresse einer anderen Leitung schreiben (neue Nachricht, nicht auf die Anfrage
   antworten) und die Antwort von genau dieser Adresse abwarten.
 - `eigen:…` — nur Betriebe mit einer Leitung: die frühere bestätigte Adresse der Person, ebenso.
+- `kontakt:…` — vorab vermerkter Kundenkontakt (auch für Betriebe nur mit Zugangscodes): die in der genannten
+  Vertragsunterlage stehende Nummer anrufen und prüfen, dass die angerufene Person den Betrieb vertreten darf. Die
+  Ausführung verlangt zusätzlich `--rueckruf-am` und `--nachweis` (Fundstelle der Dokumentation). Ein früherer
+  Zugangscode oder neu genannte Kontaktdaten sind nie ein Nachweis.
+
+**Kundenkontakt vorab vermerken** (Server gestoppt), für jeden Betrieb ohne Leitung mit E-Mail-Konto – sobald der
+Vertrag vorliegt, nicht erst im Störungsfall. Vermerkt wird nur die Fundstelle, keine Namen und Nummern. Der Vermerk
+zählt ausschließlich für Anfragen, die mindestens sieben Tage später liegen; ohne ihn (und ohne anderen Weg) wird nicht
+erteilt. Das Vorgangsbuch liegt in `CENTRIC_ZUSTAND` und geht beim Serverwechsel mit; geht es verloren, sind die
+Vermerke neu anzulegen (mit neuer Wartezeit).
+
+```bash
+docker compose run --rm --no-deps centric-dp-web node server/werkzeug/zugang-neu-erteilen.mjs kontakt-hinterlegen \
+  --raum … --betrieb <Betriebskennung> --bezug <Fundstelle, ohne Namen>
+# zurücknehmen: kontakt-widerrufen --raum … --betrieb … --kontakt kontakt:K-…
+```
 
 Nennt die Vorschau keinen Weg, ist die Identität unklar oder bleibt die Antwort aus: **nichts erteilen.** Eine Anfrage
 über eine neu angegebene Adresse allein genügt nie. Anfrage, Rückfrage und Antwort außerhalb der Anwendung unter dem
@@ -671,6 +687,10 @@ docker compose start centric-dp-web
 - Ändert sich der Stand nach der Vorschau, wird abgewiesen: Vorschau wiederholen. Ein abgeschlossenes Aktenzeichen
   gilt nie wieder; nach einem Abbruch dasselbe Aktenzeichen erneut verwenden.
 - Der Betreiberfaktor darf auch ein Wiederherstellungscode sein (er ist danach verbraucht).
+- Jeder neue **Leitungscode** (auch außerhalb dieses Werkzeugs) muss binnen **72 Stunden** erstmals benutzt werden;
+  danach wird neu erteilt. Die Laufzeit eines benutzten Zugangs bleibt unberührt. Ein Rückweg auf ein älteres Image
+  kennt die Frist nicht. Verfristet der erste Code eines noch leeren neuen Betriebs, wird der Betrieb unter neuer
+  Raumkennung angelegt (der Kundenraum bleibt für neue Codes gesperrt).
 - Neue Codes und Geheimnisse erscheinen **einmal** auf dem Terminal. Nicht speichern, nicht mailen; persönlich oder
   über den geprüften Weg übergeben. Ging die Ausgabe verloren: ein neuer Code wird mit neuem Vorgang erteilt (der
   ungenutzte wird gesperrt); bei Konten `ersteinrichtungscode-neu` bzw. `kontofaktor-uebergeben` (5.1).
@@ -716,6 +736,48 @@ Kalender-Feed, Sicherungsschlüssel und Push-Anmeldung richtet sie neu ein. Wide
 - **`NODE_ENV`:** Im Betrieb immer `production`. Läuft `development` oder `test` auf einer Ablage, die schon ein
   Konto-Widerrufbuch kennt, warnen Start und `/gesund` (Prüfung „umgebung“): Ablösebuch und Schlüsselepoche sind dann
   nicht gebunden.
+
+### 5.2a Widerrufstand: getrennt sichern und zurückspielen
+
+**Was dazugehört.** Die drei Bücher unter `CENTRIC_ZUSTAND` (`zugang-widerrufe.json`, `konto-widerrufe.json`,
+`loeschungen.json`). Im Konto-Widerrufbuch steht auch je Person, ob ihr Zugang ruht oder beendet ist (nur
+HMAC-Kennungen, keine Namen). Die Bücher werden nur fortgeschrieben, sind gesiegelt und lassen sich vereinigen. Der
+Server trägt Ruhe und Austritt beim Speichern und beim Start ein und wendet sie beim Start und beim Wiederherstellen auf
+die Ablage an — immer nur einschränkend.
+
+**Unabhängig vom Produktionsserver festhalten** (vorbereitet, noch nicht eingerichtet; Ort und Takt legt der Betreiber
+fest). Zusammen gehören die drei Dateien und ihre Marke:
+
+    node werkzeug/ablage-sicherung.mjs widerrufstand --zustand /zustand
+    # WIDERRUFSTAND marke=<24 Zeichen> codes=… konten=… loeschungen=…
+
+Die Kopie liegt außerhalb des Servers und getrennt vom Pfeffer; die Marke wird zusätzlich an anderer Stelle notiert
+(Betriebsprotokoll), damit eine vertauschte oder alte Kopie auffällt. Sinnvoller Takt: täglich und nach jedem Entzug mit
+Sicherheitsbezug (Ausscheiden, verlorener Code, Vorfall). Nie mit `cp` über `zustand/` zurücklegen (§5.2).
+
+**Wiederherstellen.** `wiederherstellen … --zustand` entscheidet so:
+
+| Lage | Weg | Wirkung |
+|---|---|---|
+| Ziel mit bisherigem Stand, Bücher gehören dazu und sind nicht kürzer als dort je gesehen | nichts weiter | Sperren und Austritte seit der Sicherung gelten |
+| neuer Server oder leeres Ziel, aktuelle Kopie vorhanden | `--widerrufbuch-kopie <Kopie> --widerrufstand <Marke>` | nur wenn die Bücher genau die Marke tragen |
+| kein verlässlicher Stand | `--ohne-widerrufstand <Aktenzeichen>` | Daten zurück, **kein alter Zugang gilt** |
+
+Ohne eine der Angaben bricht das Werkzeug im zweiten und dritten Fall ab. Beim Weg ohne Stand ruhen alle Personen mit
+Zugang, offene Einladungen enden, Zugangscodes ohne Person und benannte Verwalterschlüssel sind gesperrt (nicht
+umkehrbar); Betreiberzugänge bleiben und sind vor dem Start zu prüfen. Freigabe je Person über das Betreiberwerkzeug
+(`entsperren`, §5.1a) oder eine neue Einladung der Leitung. **Vor `entsperren`** klären, ob der Zugang der Person nach dem
+Datenstand ersetzt oder entzogen wurde — im Zweifel neu vergeben statt entsperren, denn `entsperren` lässt die alten
+Zugangsmittel wieder gelten. Jede Entscheidung steht in `zustand/widerrufstand-protokoll.jsonl`.
+
+**Buch verloren auf demselben Server.** `widerrufbuch-neu` und `kontowiderrufbuch-neu` verlangen genau eines von
+`--ohne-widerrufstand <Aktenzeichen>` (wie oben) oder `--alte-zugaenge-freigeben <Aktenzeichen>` (alte Zugänge gelten
+wieder, auch inzwischen widerrufene).
+
+**Grenzen.** Widerrufe nach der letzten getrennten Kopie sind nach einem Totalverlust nicht erkennbar; eine alte Kopie
+mit passender alter Marke wird angenommen, wenn der Betreiber diese Marke angibt. Wiederherstellen **ohne** `--zustand`
+prüft nichts: Auf einem neuen Server bleibt dann alles gesperrt, solange die Bücher fehlen; werden alte Bücher von Hand
+dazugelegt, wirken sie ungeprüft.
 
 ### 5.3 Unlesbarer Zugangseintrag
 

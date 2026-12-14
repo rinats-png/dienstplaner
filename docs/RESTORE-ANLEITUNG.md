@@ -123,14 +123,11 @@ der Kopie außerhalb des Hosts sind dort nicht Teil.
 1. Neuer Host, Bild, `.env` mit **demselben** `CENTRIC_PFEFFER` aus der getrennten Verwahrung, leere Verzeichnisse `data/` und `zustand/`.
    Den Satz aus der Kopie außerhalb holen und mit `ablage-sicherung.mjs pruefen` prüfen.
 2. **Mit Kopie der Widerrufbücher** (Widerrufbuch-Sicherung, BETRIEB-SICHERUNG §7): ein Schritt mit
-   `wiederherstellen --sicherung … --ziel /data --zustand /zustand --widerrufbuch-kopie <Kopie>`.
-3. **Ohne Kopie der Widerrufbücher**, in dieser Reihenfolge:
-   1. ohne Zustand zurückspielen: `wiederherstellen --sicherung … --ziel /data`, `CENTRIC_ZUSTAND` dabei nicht oder leer in der Umgebung
-      (das Werkzeug liest die Variable als Zustandsverzeichnis); im Container `-e CENTRIC_ZUSTAND=` (leerer Wert) statt
-      `-e CENTRIC_ZUSTAND=/zustand`;
-   2. `kontowiderrufbuch-neu` und `widerrufbuch-neu` (je `--zustand /zustand --daten /data`), danach `schluessel-erneuern`;
-   3. erst dann den Server starten.
-   Die Bücher werden nach dem Zurückspielen angelegt, nie vorher (ein vorher angelegtes Buch gehört zu einem anderen Anker).
+   `wiederherstellen --sicherung … --ziel /data --zustand /zustand --widerrufbuch-kopie <Kopie> --widerrufstand <Marke>`
+   (die Marke steht bei der Kopie, BETRIEBSHANDBUCH.md §5.2a).
+3. **Ohne verlässliche Kopie der Widerrufbücher:**
+   `wiederherstellen --sicherung … --ziel /data --zustand /zustand --ohne-widerrufstand <Aktenzeichen>`, erst dann den
+   Server starten. Kein alter Zugang gilt; Freigabe je Person (BETRIEBSHANDBUCH.md §5.2a).
    Das Löschbuch (`zustand/loeschungen.json`, S-4) kommt nur aus der Kopie der Widerrufbuch-Sicherung (BETRIEB-SICHERUNG §7); es gibt dafür
    kein `*-neu`. Liegt keine Kopie vor, gilt der vorgesehene Ausnahmeweg (`werkzeug/loeschbuch-ausnahme.mjs`) bzw. die Entscheidung des Betreibers.
 4. Danach die Nachführliste aus Abschnitt 3 abarbeiten, bevor der Host über Adresse und Proxy erreichbar wird.

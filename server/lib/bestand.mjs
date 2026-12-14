@@ -55,6 +55,7 @@ import { rueckkehrer, entfernteKennungen, neuRuhende, ruheFortschreiben, ruheSch
 import { geltendePerson } from "./personengueltig.mjs";
 import { kennungenMerken, frueherVerwendet } from "./fruehere-kennungen.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
+import { einschraenkungenFesthalten } from "./widerrufstand.mjs";
 import { korrekturFingerabdruck, korrekturMitwirkendeEintragen, hatLaufendeKorrektur, laufendeKorrekturMonate } from "./monatsabschluss.mjs";
 
 /* Für Endpunkte, die Lesen, Prüfen und Schreiben gemeinsam schützen müssen
@@ -632,14 +633,20 @@ export async function betriebsfolgeNachtragen(store, raum, folge) {
 }
 
 /**
- * S1, nur für das Zurückspielen: `zugangRuht` an diesen Personen im zurückgespielten Stand setzen (nie entfernen).
- * @param {any} store @param {string} raum @param {{mandantId: string, personId: string}[]} personen
+ * S1, nur bei stehendem Server bzw. vor dem ersten Anfrageweg: einen Zugang einschränken (nie lockern). Ohne weitere
+ * Angabe `zugangRuht`; `ruht: false` setzt keine Ruhe; `austritt` übernimmt ein früheres Austrittsdatum.
+ * @param {any} store @param {string} raum @param {{mandantId: string, personId: string, ruht?: boolean, austritt?: string}[]} personen
  */
 export async function ruheNachtragen(store, raum, personen) {
-  const ziel = new Set(personen.map((x) => ruheSchluessel(x.mandantId, x.personId)));
+  const ziel = new Map(personen.map((x) => [ruheSchluessel(x.mandantId, x.personId), x]));
+  const einschraenken = (p, x) => {
+    const aus = x.ruht === false ? { ...p } : { ...p, zugangRuht: true };
+    if (x.austritt && (!p.austritt || String(p.austritt) > x.austritt)) aus.austritt = x.austritt;
+    return aus;
+  };
   await kernNachtragen(store, raum, "die Ruhe der Zugänge", (kern) => ({ ...kern,
     mandanten: kern.mandanten.map((m) => (!m || !Array.isArray(m.personen) ? m : { ...m,
-      personen: m.personen.map((p) => (p && ziel.has(ruheSchluessel(m.id, String(p.id))) ? { ...p, zugangRuht: true } : p)) })) }));
+      personen: m.personen.map((p) => { const x = p && ziel.get(ruheSchluessel(m.id, String(p.id))); return x ? einschraenken(p, x) : p; }) })) }));
 }
 
 /** Kern (oder Altbestand) eines ruhenden Stands ändern, samt Abdruck im Standvermerk. Kein Scherbenlesen. */
@@ -1118,6 +1125,7 @@ async function schreibeAlles(store, raum, zerlegt, abd, neuerStand, durch, opt =
   schritte.push({ art: "setzen", schluessel: STAND_ZEIGER(raum), wert: { nr: neuerStand, zeit, epoche } });
 
   await festschreiben(store, raum, schritte, neuerStand, zeit, opt.aufraeumenVoll);
+  await einschraenkungenFesthalten(store, raum, opt.vorher, zerlegt.kern);
 
   /* Der unzerlegte Altbestand hat ausgedient, sobald der Kern steht. Er
      bleibt als Sicherung liegen, wird aber nicht mehr gelesen.
@@ -1427,6 +1435,7 @@ async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erw
   schritte.push({ art: "setzen", schluessel: STAND_ZEIGER(raum), wert: { nr: neuerStand, zeit, epoche } });
   await zugaengeVorRueckkehrBeenden(store, raum, kernRoh.data, kernNeu);
   await festschreiben(store, raum, schritte, neuerStand, zeit);
+  await einschraenkungenFesthalten(store, raum, kernRoh.data, kernNeu);
   return { ok: true, stand: String(neuerStand), geschrieben, epoche };
 }
 

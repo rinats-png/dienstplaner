@@ -505,7 +505,8 @@ describe("BE-2 A1: Pflicht-Faktor und verbrauchte Wiederherstellungscodes nach R
     /* Dokumentierter Weg 2 (keine Kopie): `kontowiderrufbuch-neu` sammelt aus der Ablage — aktive Faktoren (auch
        Platzhalter) werden Pflicht, verbrauchte Codes bleiben verbraucht. */
     await rm(buchDatei());
-    const neu = werkzeug(["kontowiderrufbuch-neu", "--zustand", ZUSTAND, "--daten", DATEN, "--ohne-serverpruefung"]);
+    const neu = werkzeug(["kontowiderrufbuch-neu", "--zustand", ZUSTAND, "--daten", DATEN, "--ohne-serverpruefung",
+      "--alte-zugaenge-freigeben", "PRUEF-BE2"]);
     expect(neu.code, neu.aus).toBe(0);
     for (const name of ["J", "K", "R", "S"]) expect(await pflichtImBuch(name), `${name} Pflicht nach Neuanlage`).toBe(true);
     expect(await pflichtImBuch("N")).toBe(false);

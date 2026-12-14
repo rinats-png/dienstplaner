@@ -117,6 +117,20 @@ export function neuRuhende(alt, neu) {
   return aus;
 }
 
+/**
+ * Was an einem Personendatensatz einen Zugang schließt — für den Widerrufstand (widerrufstand.mjs): „austritt“ mit dem Tag
+ * (leer: sofort, auch Status und Anonymisierung), „ruht“ für die reine Statussperre.
+ * @returns {{art: "austritt"|"ruht", ab: string}[]}
+ */
+export function einschraenkungen(p) {
+  const aus = [];
+  const sofort = !!p.anonym || AUSTRITT_STATUS.has(p.status);
+  if (sofort) aus.push({ art: /** @type {const} */ ("austritt"), ab: "" });
+  else if (p.austritt) aus.push({ art: /** @type {const} */ ("austritt"), ab: String(p.austritt).slice(0, 10) });
+  if (p.zugangRuht || (statusAus(p) && !sofort)) aus.push({ art: /** @type {const} */ ("ruht"), ab: "" });
+  return aus;
+}
+
 /** Kennungen, die der neue Stand aus der Personalliste entfernt. @returns {{mandantId: string, personId: string}[]} */
 export function entfernteKennungen(alt, neu) {
   const aus = [];

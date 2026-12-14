@@ -59,7 +59,7 @@ const angaben = (w) => [...(w.sperre ? ["--sperre-uebergehen"] : []), "--raum", 
   "--anfrage-am", HEUTE, ...(w.email ? ["--email", w.email] : []), ...(w.aufheben ? ["--austritt-aufheben"] : [])];
 const vorschau = (w, o) => werkzeug(["vorschau", ...angaben(w)], o);
 const abdruck = (r) => /--bestaetigung: ([0-9a-f]{16})/.exec(r.text)?.[1];
-const kanaele = (r) => [...r.text.matchAll(/^ {2}((?:rueckruf|leitung|eigen):\S+)/gm)].map((m) => m[1]);
+const kanaele = (r) => [...r.text.matchAll(/^ {2}((?:rueckruf|leitung|eigen|kontakt):\S+)/gm)].map((m) => m[1]);
 let az = 0;
 /** Vorschau, dann Ausführung über den ersten (oder genannten) Kontaktweg. */
 async function erteilen(w, { kanal, aktenzeichen = `AZ-${++az}`, o } = {}) {
@@ -257,6 +257,25 @@ describe("S1-Werkzeug: Leitungszugang nach versehentlich wirksamem Austritt", ()
     expect(v.text).toMatch(/widersprechen sich/);
   }, LIMIT);
 
+  /* Betreiberentscheidung 14.12.: Nach verstrichener Frist für die erste Anmeldung wird kontrolliert neu erteilt. */
+  it("nie benutzter, verfristeter Leitungscode: das Werkzeug erteilt neu, ohne --sperre-uebergehen", async () => {
+    const raum = Z.raum("verfristet");
+    await Z.betriebAnlegen(raum, { rolle: "leitung" });
+    await personAendern(raum, "p_2", (p) => { p.rolle = "leitung"; });
+    const k1 = await Z.kontoAnlegen(adresse("l1-verfristet"));
+    await Z.mitgliedAnlegen(k1.id, raum, "leitung", "p_1");
+    await altern(k1, raum);
+    const alt = "alt-verfristet-zugang-1846";
+    await KO.kontoSchreiben(Z.laden(), SCH.ablageSchluessel(alt), { name: "p_2", bestand: raum, rolle: "leitung", person: "p_2",
+      betrieb: 0, mandantId: "m1", erstanmeldungBis: new Date(Date.now() - 3600000).toISOString() });
+    expect((await anmeldenMitCode(alt)).status).toBe(403);
+    const { v, r } = await erteilen({ raum });
+    expect(v.text).not.toMatch(/ACHTUNG: Nicht durch eine Rückkehr/);
+    expect(r.ok, r.text).toBe(true);
+    expect((await anmeldenMitCode(alt)).status).toBe(403);
+    await codeFuehrtNurMitNeuemFaktorHinein(neuerCode(r));
+  }, LIMIT);
+
   it("bewusst gesperrter Zugang: nur mit eigener, vermerkter Entscheidung", async () => {
     const l = await betrieb("bewusst", { zwei: true });
     const s = SCH.ablageSchluessel(l.code);
@@ -281,6 +300,68 @@ describe("S1-Werkzeug: Leitungszugang nach versehentlich wirksamem Austritt", ()
     const v = await vorschau({ raum: l.raum });
     expect(v.ok, v.text).toBe(true);
     expect(kanaele(v)).toEqual([]);
+  }, LIMIT);
+});
+
+/* Betreiberentscheidung 14.12., Abschnitt 4: Betriebe nur mit Zugangscodes. */
+describe("S1-Werkzeug: Betrieb nur mit Zugangscodes, vorab bekannter Kundenkontakt", () => {
+  const vermerken = async (raum, tageHer, bezug = "V-2024/17") => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(new Date().getTime() - tageHer * TAG));
+      const r = await werkzeug(["kontakt-hinterlegen", "--raum", raum, "--betrieb", "m1", "--bezug", bezug]);
+      expect(r.ok, r.text).toBe(true);
+      return /(kontakt:\S+)/.exec(r.text)?.[1];
+    } finally { vi.useRealTimers(); }
+  };
+  const ausfuehrung = (raum, v, kanal, extra) => werkzeug(["ausfuehren", ...angaben({ raum }), "--kanal", kanal, "--zustimmung-am", HEUTE,
+    "--aktenzeichen", `AZ-k${++az}`, "--bestaetigung", abdruck(v), ...extra]);
+
+  it("ohne vorab vermerkten Kontakt und mit erst jetzt vermerktem: kein Weg, nichts erteilt", async () => {
+    const l = await betrieb("nurcodes", { zwei: false });
+    await versehen(l);
+    expect(kanaele(await vorschau({ raum: l.raum }))).toEqual([]);
+    for (const tage of [0, 6]) await vermerken(l.raum, tage, `V-neu/${tage}`);
+    const v = await vorschau({ raum: l.raum });
+    expect(v.ok, v.text).toBe(true);
+    expect(v.text).not.toMatch(/kontakt:K-/);
+    const r = await ausfuehrung(l.raum, v, "kontakt:K-000000000000", ["--rueckruf-am", HEUTE, "--nachweis", "N-1"]);
+    expect(r.ok).toBe(false);
+    expect((await anmeldenMitCode(l.code)).status).not.toBe(200);
+  }, LIMIT);
+
+  it("vorab vermerkter Kontakt: erteilt wird nur mit Rückrufdatum und Nachweis; beides steht im Vorgangsbuch", async () => {
+    const l = await betrieb("codekontakt", { zwei: false });
+    const id = await vermerken(l.raum, 30);
+    await versehen(l);
+    const v = await vorschau({ raum: l.raum });
+    expect(v.text).toContain(id);
+    expect(v.text).toMatch(/--rueckruf-am.*--nachweis/s);
+    for (const extra of [[], ["--rueckruf-am", HEUTE], ["--nachweis", "N-2024/1"],
+      ["--rueckruf-am", "2020-01-01", "--nachweis", "N-2024/1"]]) {
+      const r = await ausfuehrung(l.raum, v, id, extra);
+      expect(r.ok, `${extra}: ${r.text}`).toBe(false);
+      expect(r.text).toMatch(/Rückruf|Nachweis/);
+    }
+    const r = await ausfuehrung(l.raum, v, id, ["--rueckruf-am", HEUTE, "--nachweis", "N-2024/1"]);
+    expect(r.ok, r.text).toBe(true);
+    await alterZugangTot(l);
+    await codeFuehrtNurMitNeuemFaktorHinein(neuerCode(r));
+    const fertig = (await L.vorgangsbuchLesen()).find((x) => x.raum === l.raum && x.schritt === "fertig");
+    expect(fertig).toMatchObject({ kanal: id, rueckrufAm: HEUTE, nachweis: "N-2024/1" });
+  }, LIMIT);
+
+  it("widerrufener Kontakt zählt nicht; er gilt nur für seinen Betrieb", async () => {
+    const l = await betrieb("kontaktweg", { zwei: false });
+    const anderer = await betrieb("kontaktfremd", { zwei: false });
+    const id = await vermerken(l.raum, 30);
+    await versehen(l);
+    await versehen(anderer);
+    expect(kanaele(await vorschau({ raum: l.raum }))).toEqual([id]);
+    expect(kanaele(await vorschau({ raum: anderer.raum }))).toEqual([]);
+    const w = await werkzeug(["kontakt-widerrufen", "--raum", l.raum, "--betrieb", "m1", "--kontakt", id]);
+    expect(w.ok, w.text).toBe(true);
+    expect(kanaele(await vorschau({ raum: l.raum }))).toEqual([]);
   }, LIMIT);
 });
 
@@ -519,11 +600,15 @@ describe("S1-Werkzeug: Berechtigung, Gleichzeitigkeit, Abbruch", () => {
     const l = await betrieb("buch");
     await versehen(l);
     const roh = await readFile(datei, "utf8");
+    const v = await vorschau({ raum: l.raum });
     await writeFile(datei, roh.replace('"rolle":"leitung"', '"rolle":"planer"'));
     try {
-      const { r } = await erteilen({ raum: l.raum });
-      expect(r.ok).toBe(false);
-      expect(r.text).toMatch(/Vorgangsbuch/);
+      /* Auch die Vorschau liest das Buch (vermerkte Kundenkontakte) und verweigert. */
+      for (const r of [await vorschau({ raum: l.raum }), await werkzeug(["ausfuehren", ...angaben({ raum: l.raum }), "--kanal", kanaele(v)[0],
+        "--zustimmung-am", HEUTE, "--aktenzeichen", "AZ-buch", "--bestaetigung", abdruck(v)])]) {
+        expect(r.ok).toBe(false);
+        expect(r.text).toMatch(/Vorgangsbuch/);
+      }
     } finally { await writeFile(datei, roh); }
   }, LIMIT);
 
@@ -622,6 +707,66 @@ describe("S1-Werkzeug: ruhenden Zugang entsperren", () => {
     expect(buch.map((x) => x.schritt)).toEqual(["beginn", "fertig"]);
     expect(buch[1]).toMatchObject({ art: "entsperren", personId: "p_2" });
     expect((await werkzeug(befehl)).text).toMatch(/schon erteilt/);
+  }, LIMIT);
+
+  /* Betreiberentscheidung 14.12., Abschnitt 3: Nach vorübergehender Sperre bleiben die Zugangsmittel; nichts wird neu erteilt. */
+  it("nach dem Entsperren gelten dieselben Zugangsmittel: Konto mit Passwort und Faktor öffnet den Betrieb wieder", async () => {
+    const l = await betrieb("behalten", { kontoP2: true });
+    const KF = await import("../server/lib/kontofaktor.mjs");
+    const b = await KF.kontoFaktorBeginnen(Z.laden(), l.k2.id);
+    const faktor = await KF.kontoFaktorBestaetigen(Z.laden(), l.k2.id, TF.totp(TF.base32Dekodieren(b.geheimnis), Date.now()));
+    expect(faktor.ok).toBe(true);
+    const anmeldung = async (zweifaktor) => {
+      await Z.taktLeeren();
+      const e = await Z.anfrageKonto({ pfad: "/api/account/anmelden", rumpf: { email: l.k2.email, passwort: GUT, ...(zweifaktor ? { zweifaktor } : {}) } });
+      const keks = new RegExp(`${Z.KEKS.replace(/[-$]/g, "\\$&")}=([^;]*)`).exec(String(e.antwort.headers.get("set-cookie") || ""))?.[1];
+      return { ...e, keks };
+    };
+    const zugaenge = async () => Object.entries(await KO.alleKonten(Z.laden())).filter(([, k]) => k.bestand === l.raum)
+      .map(([h, k]) => `${h}|${k.rolle}|${!!k.gesperrt}`).sort();
+    const vorher = await zugaenge();
+    const mitgliedVorher = await Z.A.mitgliedschaftLesen(Z.laden(), l.k2.id, l.raum);
+    await sperren(l.raum);
+    await aktivieren(l.raum);
+    const { r } = await entsperren(l.raum);
+    expect(r.ok, r.text).toBe(true);
+    expect(neuerCode(r)).toBeUndefined();
+    expect(r.text).not.toMatch(/Ersteinrichtungscode|Neuer zweiter Faktor/);
+
+    expect((await anmeldung()).status, "Passwort allein genügt nicht").not.toBe(200);
+    const a = await anmeldung(faktor.wiederherstellung[0]);
+    expect(a.status, JSON.stringify(a.daten)).toBe(200);
+    const w = await Z.betriebOeffnen(a.keks, l.raum);
+    expect(w.status, JSON.stringify(w.daten)).toBe(200);
+    expect(w.token).toBeTruthy();
+    expect((await anmeldenMitCode(l.code)).status, "derselbe Code").toBe(200);
+    expect(await zugaenge()).toEqual(vorher);
+    const m = await Z.A.mitgliedschaftLesen(Z.laden(), l.k2.id, l.raum);
+    expect([m.status, m.rolle, m.person, m.generation]).toEqual(["aktiv", "leitung", "p_2", mitgliedVorher.generation]);
+  }, LIMIT);
+
+  it("Betrieb nur mit Zugangscodes: entsperrt wird über den vorab vermerkten Kontakt, der Code bleibt derselbe", async () => {
+    const l = await betrieb("codesentsperren", { zwei: false });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    let id;
+    try {
+      vi.setSystemTime(new Date(new Date().getTime() - 30 * TAG));
+      const k = await werkzeug(["kontakt-hinterlegen", "--raum", l.raum, "--betrieb", "m1", "--bezug", "V-2024/21"]);
+      expect(k.ok, k.text).toBe(true);
+      id = /(kontakt:\S+)/.exec(k.text)?.[1];
+    } finally { vi.useRealTimers(); }
+    await sperren(l.raum);
+    await aktivieren(l.raum);
+    const v = await entsperrVorschau(l.raum);
+    expect(kanaele(v), v.text).toEqual([id]);
+    const befehl = ["entsperren", ...entsperrAngaben(l.raum), "--kanal", id, "--zustimmung-am", HEUTE,
+      "--aktenzeichen", "AZ-codes-entsperren", "--bestaetigung", abdruck(v)];
+    expect((await werkzeug(befehl)).text).toMatch(/--rueckruf-am/);
+    expect((await anmeldenMitCode(l.code)).status).toBe(403);
+    const r = await werkzeug([...befehl, "--rueckruf-am", HEUTE, "--nachweis", "N-2024/9"]);
+    expect(r.ok, r.text).toBe(true);
+    expect((await Z.bearer(Z.daten, "/api/bestand", l.sitzung)).status, "alte Sitzung").toBe(401);
+    expect((await anmeldenMitCode(l.code)).status).toBe(200);
   }, LIMIT);
 
   it("Neuerteilung mit --austritt-aufheben bei bloß Gesperrtem: das Ruhende endet, nichts Altes lebt neben dem Neuen", async () => {
@@ -771,8 +916,10 @@ describe("S1: ältere Sicherung zurückspielen", () => {
 
     const meldung = await zurueckspielen(sicherung, { austritteUngeprueft: true });
     expect(meldung).toMatch(/NICHT abgeglichen/);
-    /* Belegt die Grenze: Der Austritt nach dem Sicherungsstand ist hier nicht erkennbar, der Zugang gilt wieder. */
-    expect((await KO.kontoLesen(Z.laden(), SCH.ablageSchluessel(l.code))).gesperrt).toBeFalsy();
+    /* Im Bestand ist der Austritt hier nicht erkennbar; der Widerrufstand kennt ihn trotzdem (Stabilisierung S1,
+       Abschnitt 5): Der Zugang gilt nicht wieder. */
+    expect((await KO.kontoLesen(Z.laden(), SCH.ablageSchluessel(l.code))).gesperrt).toBe(true);
+    expect((await anmeldenMitCode(l.code)).status).not.toBe(200);
   }, LIMIT);
 
   it("Sicherung von VOR dem Entfernen eines Betriebs: seine Zugänge gelten nicht wieder, auch der ohne Person", async () => {

@@ -610,7 +610,8 @@ describe("E-M6: fail-closed", () => {
     expect(r1.code, "ein vorhandenes Buch wird nie ersetzt").not.toBe(0);
     await cp(buchDatei(), path.join(T, "buch-kopie.json"));
     await rm(buchDatei());
-    const r2 = werkzeug(["widerrufbuch-neu", "--zustand", ZUSTAND, "--daten", DATEN, "--ohne-serverpruefung"]);
+    const r2 = werkzeug(["widerrufbuch-neu", "--zustand", ZUSTAND, "--daten", DATEN, "--ohne-serverpruefung",
+      "--alte-zugaenge-freigeben", "PRUEF-EM6"]);
     expect(r2.code, r2.aus).toBe(0);
     const s = await starten();
     try {

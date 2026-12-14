@@ -16,6 +16,13 @@
      … entsperren-vorschau --raum … --betrieb … --person … --anfrage-am JJJJ-MM-TT
      … entsperren (dieselben Angaben) --kanal … --zustimmung-am … --aktenzeichen … --bestaetigung …
 
+   Betriebe nur mit Zugangscodes: den bekannten Kundenkontakt VORAB vermerken (zählt ab sieben Tagen):
+
+     … kontakt-hinterlegen --raum … --betrieb … --bezug <Fundstelle Vertragsunterlagen>
+     … kontakt-widerrufen --raum … --betrieb … --kontakt kontakt:K-…
+
+   Beim Kanal kontakt:… verlangen ausfuehren und entsperren zusätzlich --rueckruf-am und --nachweis.
+
    Betreibercode und Code aus der App werden abgefragt (nicht angezeigt), nie als Argument angenommen. Neue Codes und
    Geheimnisse erscheinen einmal auf dem Terminal; ohne Terminal wird nicht ausgeführt.
 
@@ -28,19 +35,22 @@ import { Writable } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { ablageBelegen } from "../lib/prozesssperre.mjs";
 import { getStore } from "../lib/ablage.mjs";
-import { betreiberNachweis, planErmitteln, wiedererteilen, Abgewiesen } from "../lib/betreiber-wiedererteilung.mjs";
+import { betreiberNachweis, planErmitteln, wiedererteilen, kontaktHinterlegen, kontaktWiderrufen, Abgewiesen }
+  from "../lib/betreiber-wiedererteilung.mjs";
 
 const WERTE = { "--raum": "raum", "--betrieb": "mandantId", "--person": "personId", "--art": "art", "--email": "email",
   "--anfrage-am": "anfrageAm", "--kanal": "kanal", "--zustimmung-am": "zustimmungAm", "--aktenzeichen": "aktenzeichen",
-  "--bestaetigung": "bestaetigung" };
+  "--bestaetigung": "bestaetigung", "--rueckruf-am": "rueckrufAm", "--nachweis": "nachweis", "--bezug": "bezug",
+  "--kontakt": "kontakt" };
 const NUR_AUSFUEHREN = ["kanal", "zustimmungAm", "aktenzeichen", "bestaetigung"];
 
 /** Argumente streng lesen: Unbekanntes wird abgewiesen (auch, damit nie ein Geheimnis als Argument stehen bleibt). */
 function argumente(argv) {
   const [wort, ...rest] = argv;
   const entsperren = wort === "entsperren" || wort === "entsperren-vorschau";
-  if (!entsperren && wort !== "vorschau" && wort !== "ausfuehren")
-    throw new Abgewiesen("Erstes Wort: vorschau, ausfuehren, entsperren-vorschau oder entsperren.");
+  const kontakt = wort === "kontakt-hinterlegen" ? "bezug" : wort === "kontakt-widerrufen" ? "kontakt" : null;
+  if (!entsperren && !kontakt && wort !== "vorschau" && wort !== "ausfuehren")
+    throw new Abgewiesen("Erstes Wort: vorschau, ausfuehren, entsperren-vorschau, entsperren, kontakt-hinterlegen oder kontakt-widerrufen.");
   const befehl = wort === "ausfuehren" || wort === "entsperren" ? "ausfuehren" : "vorschau";
   /** @type {Record<string, any>} */ const a = { befehl, austrittAufheben: false, sperreUebergehen: false };
   for (let i = 0; i < rest.length; i++) {
@@ -51,6 +61,15 @@ function argumente(argv) {
       throw new Abgewiesen("Unbekanntes, doppeltes oder unvollständiges Argument (Stelle " + (i + 2) + ").");
     a[name] = rest[++i];
   }
+  if (kontakt) {
+    const erlaubt = ["befehl", "austrittAufheben", "sperreUebergehen", "raum", "mandantId", kontakt];
+    if (a.austrittAufheben || a.sperreUebergehen || Object.keys(a).some((n) => !erlaubt.includes(n))
+      || !a.raum || !a.mandantId || !a[kontakt])
+      throw new Abgewiesen(`Genau: --raum --betrieb --${kontakt}.`);
+    a.befehl = wort;
+    return a;
+  }
+  if (a.bezug !== undefined || a.kontakt !== undefined) throw new Abgewiesen("--bezug und --kontakt gehören zu den kontakt-Befehlen.");
   if (entsperren) {
     if (a.art !== undefined || a.email !== undefined || a.austrittAufheben || a.sperreUebergehen)
       throw new Abgewiesen("Entsperren kennt weder --art noch --email noch die beiden Schalter.");
@@ -58,6 +77,8 @@ function argumente(argv) {
   } else if (a.art === "entsperren") throw new Abgewiesen("--art ist code oder konto.");
   for (const n of ["raum", "mandantId", "personId", "art", "anfrageAm"])
     if (!a[n]) throw new Abgewiesen("Pflichtangaben: --raum --betrieb --person --art --anfrage-am.");
+  if (befehl !== "ausfuehren" && (a.rueckrufAm !== undefined || a.nachweis !== undefined))
+    throw new Abgewiesen("--rueckruf-am und --nachweis gehören zu ausfuehren.");
   for (const n of NUR_AUSFUEHREN)
     if (befehl === "ausfuehren" ? !a[n] : a[n] !== undefined)
       throw new Abgewiesen("--kanal --zustimmung-am --aktenzeichen --bestaetigung gehören zu ausfuehren, alle vier.");
@@ -143,6 +164,15 @@ export async function ausfuehren(argv, env, { eingabe, terminal }) {
     sperre = s;
     const store = getStore({ name: "centric", consistency: "strong" });
     const betreiber = await betreiberNachweis(store, geheim);
+    if (a.befehl === "kontakt-hinterlegen") {
+      const k = await kontaktHinterlegen(store, { raum: a.raum, mandantId: a.mandantId, bezug: a.bezug, betreiber });
+      return { ok: true, text: ["VERMERKT.", `  ${k.id}`,
+        "Zählt für Anfragen, die mindestens sieben Tage später liegen.", "", "Danach: Server starten.", ""].join("\n") };
+    }
+    if (a.befehl === "kontakt-widerrufen") {
+      await kontaktWiderrufen({ raum: a.raum, mandantId: a.mandantId, kontakt: a.kontakt, betreiber });
+      return { ok: true, text: ["WIDERRUFEN.", "", "Danach: Server starten.", ""].join("\n") };
+    }
     const wunsch = { raum: a.raum, mandantId: a.mandantId, personId: a.personId, art: a.art, email: a.email || null,
       anfrageAm: a.anfrageAm, austrittAufheben: a.austrittAufheben, sperreUebergehen: a.sperreUebergehen };
     if (a.befehl === "vorschau") {
@@ -151,14 +181,15 @@ export async function ausfuehren(argv, env, { eingabe, terminal }) {
         `Abdruck für --bestaetigung: ${p.abdruck}`, ""].join("\n") };
     }
     const r = await wiedererteilen(store, { wunsch, bestaetigung: a.bestaetigung, kanal: a.kanal,
-      zustimmungAm: a.zustimmungAm, aktenzeichen: a.aktenzeichen, betreiber });
+      zustimmungAm: a.zustimmungAm, aktenzeichen: a.aktenzeichen, betreiber,
+      rueckrufAm: a.rueckrufAm || null, nachweis: a.nachweis || null });
     const x = /** @type {any} */ (r);
     if (r.plan.art === "entsperren")
       return { ok: true, text: ["ENTSPERRT.", planText(r.plan)[0],
         ...(r.protokolliert ? [] : ["WARNUNG: Protokollzeile nicht geschrieben (das Vorgangsbuch ist vollständig)."]),
         "", "Danach: Server starten.", ""].join("\n") };
     return { ok: true, text: ["ERTEILT.", ...planText(r.plan).slice(0, r.plan.sperreUebergangen ? 4 : 3),
-      ...(x.code ? ["", "Neuer Zugangscode (nur hier, einmal; nicht per E-Mail schicken):", `  ${x.code}`] : []),
+      ...(x.code ? ["", "Neuer Zugangscode (nur hier, einmal; nicht per E-Mail schicken; erste Anmeldung binnen 72 Stunden):", `  ${x.code}`] : []),
       ...(x.ersteinrichtung ? ["", `Ersteinrichtungscode (nur hier, einmal; gültig bis ${x.ersteinrichtung.bis}):`,
         `  ${x.ersteinrichtung.code}`] : []),
       ...(x.faktor ? ["", "Neuer zweiter Faktor (nur hier, einmal; nur persönlich übergeben; danach Gerätewechsel):",

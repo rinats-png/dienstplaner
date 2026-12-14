@@ -12,6 +12,7 @@
    offene Erstanmeldecodes; Zugehörigkeit zum Betrieb wie in /api/zugang-sperren: nur Zugänge, die nach der Regel der
    Anmeldung noch binden (gebundeneKonten, W243); dann Kennung bzw. beim eindeutigen Altcode die Stelle 0.
    ========================================================================== */
+import { erstanmeldefristVersaeumt } from "./codes.mjs";
 import { platzhalterZugang } from "./zugangsinventur.mjs";
 import { erstleitungOffen } from "./erstleitung.mjs";
 import { uebergangTag, UEBERGANG_TAGE } from "./b3-uebergang.mjs";
@@ -43,7 +44,7 @@ export function imBetrieb(k, raum, ort) {
 export function gemeinsamerCode(k, jetztMs) {
   if (!istObjekt(k) || k.demo === true || k.nurSicherung || k.gesperrt) return false;
   if (k.laeuftAb && !(new Date(k.laeuftAb).getTime() >= jetztMs)) return false;
-  if (erstleitungOffen(k, jetztMs)) return false;
+  if (erstleitungOffen(k, jetztMs) || erstanmeldefristVersaeumt(k, jetztMs)) return false;
   return ohnePerson(k.person) || platzhalterZugang(k);
 }
 
