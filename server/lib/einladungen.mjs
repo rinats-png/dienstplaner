@@ -830,13 +830,14 @@ export async function einladungAusstellen(store, { sitzung: s, bestand, personId
 }
 
 /** Wiedereintritt und Rückkehr: offene Einladungen der Personen von früher enden. @returns {Promise<string[]>} die Kennung je beendeter Einladung */
-export async function einladungenDerPersonenWiderrufen(store, { raum, mandantId, personen, jetzt = Date.now }) {
+export async function einladungenDerPersonenWiderrufen(store,
+  { raum, mandantId, personen, jetzt = Date.now, grund = "wiedereintritt", nur = null }) {
   const am = new Date(jetzt()).toISOString();
   const gemeint = new Set(personen.map(String));
   const beendet = [];
   for (const alt of await metaListe(store, raum, mandantId)) {
-    if (!gemeint.has(String(alt.person))) continue;
-    if (await store.setJSONWennNeu(statusSchluessel(alt.id), { status: "widerrufen", grund: "wiedereintritt", am })) beendet.push(String(alt.person));
+    if (!gemeint.has(String(alt.person)) || (nur !== null && alt.id !== nur)) continue;
+    if (await store.setJSONWennNeu(statusSchluessel(alt.id), { status: "widerrufen", grund, am })) beendet.push(String(alt.person));
     if (alt.tokenSchluessel) await store.delete(alt.tokenSchluessel);
   }
   return beendet;

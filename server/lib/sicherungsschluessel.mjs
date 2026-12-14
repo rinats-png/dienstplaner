@@ -25,6 +25,7 @@
 
 import { createHash } from "node:crypto";
 import { sitzungsSpeicher } from "./sitzungen.mjs";
+import { dauerhaftUnlesbar } from "./konten.mjs";
 import { bindungErneuern } from "./schluesselepoche.mjs";
 
 export const SK_STANDARD_TAGE = 90;
@@ -135,10 +136,11 @@ export async function widerrufsVermerk(roh, { ablage = null, jetzt = Date.now } 
  * Fehler stören den Aufrufer nicht (die Prüfung beim Gebrauch widerruft ohnehin), werden aber gezählt.
  * @param {(sk: any) => (boolean|Promise<boolean>)} passt
  * @param {string} grund
- * @param {{ablage?: any, jetzt?: () => number}} [o]
+ * @param {{ablage?: any, jetzt?: () => number, beschaedigteUebergehen?: boolean}} [o]  dauerhaft unlesbare Schlüssel (sie
+ *   gelten nicht) zählen dann nicht als Fehler
  * @returns {Promise<{widerrufen: number, fehler: number}>}
  */
-export async function schluesselWiderrufenWenn(passt, grund, { ablage = null, jetzt = Date.now } = {}) {
+export async function schluesselWiderrufenWenn(passt, grund, { ablage = null, jetzt = Date.now, beschaedigteUebergehen = false } = {}) {
   const a = ablage || sitzungsSpeicher();
   let widerrufen = 0;
   let fehler = 0;
@@ -147,13 +149,15 @@ export async function schluesselWiderrufenWenn(passt, grund, { ablage = null, je
     ({ blobs } = await a.list({ prefix: "sk:" }));
   } catch { return { widerrufen, fehler: 1 }; }
   for (const b of blobs) {
+    let gelesen = false;
     try {
       const sk = await a.get(b.key, { type: "json" });
+      gelesen = true;
       if (!sk || !(await passt(sk))) continue;
       const r = await schluesselWiderrufen(b.key, sk, grund, { ablage: a, jetzt });
       if (r) widerrufen++;
       if (r !== "voll") fehler++;
-    } catch { fehler++; }
+    } catch (e) { if (gelesen || !(beschaedigteUebergehen && dauerhaftUnlesbar(e))) fehler++; }
   }
   return { widerrufen, fehler };
 }

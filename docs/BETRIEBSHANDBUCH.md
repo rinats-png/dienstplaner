@@ -694,6 +694,20 @@ docker compose start centric-dp-web
   Konto-Widerrufbuch kennt, warnen Start und `/gesund` (Prüfung „umgebung“): Ablösebuch und Schlüsselepoche sind dann
   nicht gebunden.
 
+### 5.3 Unlesbarer Zugangseintrag
+
+Zeichen: `/gesund?detail=1` meldet `zugangseintraege` als Warnung, das Startprotokoll nennt die ersten Schlüssel
+(gekürzt). Die Datei liegt unter `CENTRIC_DATEN/centric/`, der Name beginnt wie der Schlüssel (`:` steht als `%3A`).
+Neue Personen und Rückkehrende anderer Räume werden dadurch nicht aufgehalten.
+
+1. Server anhalten. Dateien nur bei angehaltenem Server anfassen; die beschädigte Datei aufheben, nicht löschen.
+2. Rechte und Datenträger prüfen (Benutzer 1000). Ist der Inhalt beschädigt, genau diese Datei aus der Sicherung holen.
+3. Server starten. War während des Schadens eine Person zurückgekehrt oder neu angelegt worden, zu der der Eintrag
+   gehört, sperrt der Start ihn (`Zugangsvorbehalt: … beendet`). Andere Einträge gelten wie zuvor. Eine Reparatur im
+   laufenden Betrieb wird erst beim nächsten Start geprüft.
+
+Ohne Sicherung bleibt der Zugang verloren: die Datei beiseitelegen und den Zugang neu vergeben (Leitung bzw. 5.1a).
+
 ## 6. Import von Personal- und Schichtdaten aus Dateien (Funktion bleibt aus)
 
 Stand 2026-11-12. Maßgeblich sind der Parser-Vertrag [acc45/IMPORT-VERTRAG.md](acc45/IMPORT-VERTRAG.md), die Testmatrix

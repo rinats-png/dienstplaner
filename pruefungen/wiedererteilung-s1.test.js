@@ -535,6 +535,25 @@ describe("S1: ältere Sicherung zurückspielen", () => {
     expect((await Z.A.mitgliedschaftLesen(Z.laden(), l.k2.id, l.raum)).status).toBe("aktiv");
   }, LIMIT);
 
+  /* Raum ohne bisherigen Stand (Kern verloren), Zugänge noch offen: nichts wird verglichen. */
+  it("Raum ohne bisherigen Stand mit offenen Zugängen: abgewiesen; nur ausdrücklich, und dann gemeldet", async () => {
+    const l = await betrieb("ohnestand", { kontoP2: true });
+    const sicherung = await sichern();
+    await austritt(l.raum);
+    const kern = (await import("../server/lib/ablage.mjs")).dateiname(`kern:${l.raum}`);
+    const treffer = (await readdir(Z.wurzel, { recursive: true })).filter((n) => n === kern || n.endsWith(`/${kern}`));
+    expect(treffer.length).toBe(1);
+    await rm(path.join(Z.wurzel, treffer[0]));
+
+    await expect(zurueckspielen(sicherung)).rejects.toThrow(/ohne bisherigen Stand, aber mit offenen Zugängen/);
+    expect((await readdir(Z.wurzel, { recursive: true })).filter((n) => n.endsWith(kern))).toEqual([]);
+
+    const meldung = await zurueckspielen(sicherung, { austritteUngeprueft: true });
+    expect(meldung).toMatch(/NICHT abgeglichen/);
+    /* Belegt die Grenze: Der Austritt nach dem Sicherungsstand ist hier nicht erkennbar, der Zugang gilt wieder. */
+    expect((await KO.kontoLesen(Z.laden(), SCH.ablageSchluessel(l.code))).gesperrt).toBeFalsy();
+  }, LIMIT);
+
   it("Sicherung von VOR der Neuerteilung: das Neue fehlt, nichts Altes lebt, das Aktenzeichen bleibt verbraucht", async () => {
     const l = await betrieb("nachher");
     await versehen(l);

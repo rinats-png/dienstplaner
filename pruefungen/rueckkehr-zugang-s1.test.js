@@ -381,4 +381,82 @@ describe("S1: nur wirklich Zurückkehrende durchlaufen die Beendigung", () => {
     expect(await Z.laden().get(MARKE, { type: "json" })).toBeTruthy();
     await zugangBleibtOffen(anderer);
   }, LIMIT);
+
+  const dateiZu = async (schluessel) => {
+    const { dateiname } = await import("../server/lib/ablage.mjs");
+    const { readdir } = await import("node:fs/promises");
+    const name = dateiname(schluessel);
+    const treffer = (await readdir(process.env.CENTRIC_DATEN, { recursive: true })).filter((n) => n === name || n.endsWith(`/${name}`));
+    expect(treffer.length, `Datei zu ${schluessel.split(":")[0]}`).toBe(1);
+    return `${process.env.CENTRIC_DATEN}/${treffer[0]}`;
+  };
+
+  it("dauerhaft beschädigte fremde Zugangseinträge: neue Personen und Rückkehr gehen weiter, Gemeldetes endet nach der Reparatur", async () => {
+    const { readFile, writeFile } = await import("node:fs/promises");
+    const F = await import("../server/lib/fruehere-kennungen.mjs");
+    const { sitzungsSpeicher } = await import("../server/lib/sitzungen.mjs");
+    const fremd = await lage("fremdschaden");
+    const l = await lage("eigen");
+    /* p_7 hat nur noch Zugänge (früher entfernt), deren Einträge beschädigt sind: erst nach der Reparatur erkennbar. */
+    const code7 = "alt-eigen-p7-zugang-1846";
+    await altZugang(l.raum, "p_7", code7);
+    const k7 = await Z.kontoAnlegen(adresse("alt-eigen-p7"));
+    await Z.mitgliedAnlegen(k7.id, l.raum, "mitarbeiter", "p_7");
+
+    const einladungId = "vorbehalt-einladung-p7-1846";
+    const { createHash } = await import("node:crypto");
+    /* Schlüsselform wie einladungen.mjs: Kürzel des Betriebs. */
+    const einladungKey = `einladung:${createHash("sha256").update(JSON.stringify([l.raum, "m1"])).digest("hex").slice(0, 24)}:${einladungId}`;
+    await Z.laden().setJSON(einladungKey, { id: einladungId, raum: l.raum, mandantId: "m1", person: "p_7" });
+    const schluessel = [einladungKey, `konto:${ablageSchluessel(code7)}`, `konto:${ablageSchluessel(fremd.code)}`,
+      (await Z.laden().list({ prefix: "mitglied:" })).blobs.map((b) => b.key).find((k) => k.includes(k7.id))];
+    const dateien = await Promise.all(schluessel.map(dateiZu));
+    const inhalte = await Promise.all(dateien.map((d) => readFile(d, "utf8")));
+    for (const d of dateien) await writeFile(d, "{kaputt");
+
+    const start = await F.fruehereKennungenErfassen(Z.laden());
+    expect(start.unlesbar).toBe(0);
+    expect(start.beschaedigt.sort()).toEqual([...schluessel].sort());
+    expect(F.zugangseintraegeLage().stufe).toBe("warnung");
+
+    /* Neue Personen: kein Raum bleibt stehen, und nichts wird erneut erfasst. */
+    const gelesen = [];
+    await hinzufuegen(beobachtet(gelesen), l.raum, "p_neu1");
+    await hinzufuegen(beobachtet(gelesen), l.raum, "p_neu2");
+    expect(gelesen).toEqual([]);
+    await hinzufuegen(Z.laden(), l.raum, "p_7");
+
+    /* Rückkehr in einem dritten Raum trotz beschädigter Einträge anderer, auch einer fremden Sitzung. */
+    const dritt = await lage("dritter");
+    const sp = sitzungsSpeicher();
+    let fremdeSitzung = null;
+    for (const b of (await sp.list({ prefix: "t:" })).blobs)
+      if ((await sp.get(b.key, { type: "json" }))?.bestand === fremd.raum) { fremdeSitzung = b.key; break; }
+    expect(fremdeSitzung).toBeTruthy();
+    await writeFile(await dateiZu(fremdeSitzung), "{kaputt");
+    await speichern(dritt, (m) => { p2(m).austritt = FORT; });
+    await speichern(dritt, (m) => { p2(m).austritt = ""; });
+    await zugangBleibtZu(dritt);
+
+    /* Reparatur, dann Start: Was zur zurückgekehrten Kennung gehört, endet; der fremde Zugang bleibt, wie er war. */
+    for (const [i, d] of dateien.entries()) await writeFile(d, inhalte[i]);
+    expect(await F.vorbehaltAnwenden(Z.laden())).toEqual({ beendet: 3, offen: 0 });
+    expect(await Z.laden().get(`einladungsstatus:${einladungId}`, { type: "json" })).toMatchObject({ status: "widerrufen", grund: "rueckkehr" });
+    expect(await gesperrt(code7), "Code der neu angelegten Kennung").toBe(true);
+    expect((await codeAnmelden(code7)).status).not.toBe(200);
+    expect((await Z.A.mitgliedschaftLesen(Z.laden(), k7.id, l.raum)).status).toBe("entzogen");
+    await zugangBleibtOffen(fremd);
+    expect((await F.fruehereKennungenErfassen(Z.laden())).beschaedigt).toEqual([]);
+    expect(F.zugangseintraegeLage().stufe).toBe("ok");
+  }, LIMIT);
+
+  it("eine durch Rückkehr beendete Einladung nennt die Rückkehr als Grund", async () => {
+    const l = await Z.arbeitsbereich("einladungsgrund", { rolle: "leitung" });
+    const e = await Z.bearer(einladung, "/api/einladung", l.token, { methode: "POST", rumpf: { personId: "p_2", bestaetigung: { passwort: GUT } } });
+    expect(e.status, JSON.stringify(e.daten)).toBe(200);
+    await austreten(l);
+    await speichern(l, (m) => { p2(m).austritt = null; });
+    const vermerk = await Z.laden().get(`einladungsstatus:${e.daten.id}`, { type: "json" });
+    expect(vermerk).toMatchObject({ status: "widerrufen", grund: "rueckkehr" });
+  }, LIMIT);
 });

@@ -839,6 +839,22 @@ async function aufOrdnern(daten, zustand, arbeit) {
   }
 }
 
+/* Räume, in denen Zugänge an Personen hängen und offen sind (Codes, Konto-Mitgliedschaften). */
+async function raeumeMitZugaengen(store) {
+  const { alleKontenStreng, dauerhaftUnlesbar } = await import("../server/lib/konten.mjs");
+  const aus = new Set();
+  const person = (x) => x && x.person !== undefined && x.person !== null && x.person !== "";
+  for (const k of Object.values(await alleKontenStreng(store, { beschaedigt: new Set() })))
+    if (person(k) && !k.gesperrt && k.rolle !== "betreiber") aus.add(k.bestand);
+  for (const b of (await store.list({ prefix: "mitglied:" })).blobs) {
+    let m;
+    try { m = await store.get(b.key, { type: "json" }); }
+    catch (e) { if (dauerhaftUnlesbar(e)) continue; throw e; }
+    if (person(m) && m.status !== "entzogen") aus.add(m.raum);
+  }
+  return aus;
+}
+
 const raeumeIn = async (store) => {
   const aus = new Set();
   for (const praefix of BESTAND_PRAEFIXE)
@@ -854,7 +870,7 @@ const raeumeIn = async (store) => {
  * @param {{ziel: string, stufe: string, zustandsVerz: string|null, jetzt: Date,
  *   meldung: (s: string) => void}} o
  */
-export async function austritteAbgleichen({ ziel, stufe, zustandsVerz, jetzt, meldung }) {
+export async function austritteAbgleichen({ ziel, stufe, zustandsVerz, jetzt, meldung, ungeprueftErlaubt = false }) {
   /* Erst hier geladen: Die übrigen Befehle des Werkzeugs brauchen nichts davon. */
   const [{ bestandKernLesenStreng }, { rueckkehrer }, { betriebstag }, { frueherVerwendet },
     { zugaengeDerPersonenZurueckziehen }] = await Promise.all([import("../server/lib/bestand.mjs"),
@@ -865,12 +881,25 @@ export async function austritteAbgleichen({ ziel, stufe, zustandsVerz, jetzt, me
   /** @type {string[]} */ const unklar = [];
   let fehlend = 0;
   const bisher = await aufOrdnern(ziel, null, raeumeIn);
+  const inSicherung = await aufOrdnern(stufe, null, raeumeIn);
+  /* Kein bisheriger Stand, aber noch offene Zugänge (Ablageschaden, beiseitegelegter Raum): Wer seither ausgeschieden
+     ist, lässt sich nicht erkennen. Das Zurückspielen öffnete ihn wieder — nur auf ausdrückliche Anweisung. */
+  const mitZugang = await aufOrdnern(ziel, null, raeumeMitZugaengen);
+  const blind = [...inSicherung].filter((raum) => !bisher.has(raum) && mitZugang.has(raum));
+  if (blind.length) {
+    const liste = `${blind.length} Raum/Räume ohne bisherigen Stand, aber mit offenen Zugängen (${blind.slice(0, 3).join(", ")})`;
+    if (!ungeprueftErlaubt)
+      throw new SicherungsFehler(`Austrittsabgleich: ${liste}. Austritte nach dem Sicherungsstand sind dort nicht erkennbar. `
+        + "Trotzdem zurückspielen: --austritte-ungeprueft, dann vor dem Start die Zugänge prüfen (RESTORE-ANLEITUNG.md). "
+        + "Nichts wurde angefasst.", 2);
+    meldung(`Austrittsabgleich: ${liste} — NICHT abgeglichen (--austritte-ungeprueft). Vor dem Start die Zugänge prüfen.`);
+  }
   if (!bisher.size) {
     meldung("Austrittsabgleich: Es gibt keinen bisherigen Stand. Austritte NACH dem Sicherungsstand sind nicht erkennbar — "
       + "vor dem Start des Servers die betroffenen Zugänge prüfen (RESTORE-ANLEITUNG.md).");
     return { personen: 0 };
   }
-  for (const raum of await aufOrdnern(stufe, null, raeumeIn)) {
+  for (const raum of inSicherung) {
     if (!bisher.has(raum)) { fehlend++; continue; }
     try {
       /* Personen stehen im Kern; eine beschädigte Monatsdatei hält den Abgleich nicht auf. */
@@ -1239,7 +1268,8 @@ function vereinenMeldung(/** @type {Awaited<ReturnType<typeof vereinenKern>>} */
  *   `widerrufbuchKopien` (BE-3): Kopien der Widerrufbücher, die VOR dem Tausch mit dem Buch vereinigt werden.
  */
 export async function wiederherstellen({ sicherung, ziel, ersetzen = false, serverUrl,
-  serverPruefen = true, jetzt = new Date(), meldung = () => {}, zustand = null, widerrufbuchKopien = [] }) {
+  serverPruefen = true, jetzt = new Date(), meldung = () => {}, zustand = null, widerrufbuchKopien = [],
+  austritteUngeprueft = false }) {
   sicherung = path.resolve(sicherung); ziel = path.resolve(ziel);
   const zustandsVerz = zustand ? zustandOrtPruefen(zustand, ziel) : null;
   if (widerrufbuchKopien.length && !zustandsVerz)
@@ -1397,7 +1427,7 @@ export async function wiederherstellen({ sicherung, ziel, ersetzen = false, serv
   }
 
   /* 1e. S1: Austritte nach dem Sicherungsstand. Nach den Büchern (deren Anker stehen dann in der Stufe). */
-  try { await austritteAbgleichen({ ziel, stufe, zustandsVerz, jetzt, meldung }); }
+  try { await austritteAbgleichen({ ziel, stufe, zustandsVerz, jetzt, meldung, ungeprueftErlaubt: austritteUngeprueft }); }
   catch (e) {
     await rm(stufe, { recursive: true, force: true });
     throw e instanceof SicherungsFehler ? e
@@ -1461,7 +1491,7 @@ function argumente(/** @type {string[]} */ a) {
   for (let i = 0; i < a.length; i++) {
     if (!a[i].startsWith("--")) throw new SicherungsFehler(`Unerwartetes Argument: ${a[i]}`, 2);
     const k = a[i].slice(2);
-    if (["ersetzen", "ohne-serverpruefung"].includes(k)) o[k] = true;
+    if (["ersetzen", "ohne-serverpruefung", "austritte-ungeprueft"].includes(k)) o[k] = true;
     else if (i + 1 < a.length && !a[i + 1].startsWith("--")) {
       if (MEHRFACH.includes(k)) (mehr[k] ||= []).push(a[++i]);
       else o[k] = a[++i];
@@ -1476,7 +1506,7 @@ const HILFE = `Aufruf:
   ablage-sicherung.mjs pruefen          --sicherung <Ordner>
   ablage-sicherung.mjs wiederherstellen --sicherung <Ordner> [--ziel /data] [--ersetzen]
                                         [--server-url <URL>] [--ohne-serverpruefung] [--zustand <Ordner>]
-                                        [--widerrufbuch-kopie <Datei|Ordner> …]
+                                        [--widerrufbuch-kopie <Datei|Ordner> …] [--austritte-ungeprueft]
   ablage-sicherung.mjs schluessel-erneuern --zustand <Ordner> [--daten /data] [--server-url <URL>] [--ohne-serverpruefung]
   ablage-sicherung.mjs widerrufbuch-neu --zustand <Ordner> [--daten /data] [--server-url <URL>] [--ohne-serverpruefung]
   ablage-sicherung.mjs kontowiderrufbuch-neu --zustand <Ordner> [--daten /data] [--server-url <URL>] [--ohne-serverpruefung]
@@ -1543,7 +1573,7 @@ export async function main(/** @type {string[]} */ argv) {
         serverUrl: typeof o["server-url"] === "string" ? o["server-url"] : undefined,
         serverPruefen: !o["ohne-serverpruefung"], meldung: say,
         zustand: typeof o.zustand === "string" ? o.zustand : (process.env.CENTRIC_ZUSTAND || null),
-        widerrufbuchKopien: mehr["widerrufbuch-kopie"] || [] });
+        widerrufbuchKopien: mehr["widerrufbuch-kopie"] || [], austritteUngeprueft: !!o["austritte-ungeprueft"] });
       console.log(`Wiederhergestellt: ${r.dateien} Dateien nach ${r.ziel}`);
       console.log("Sicherungsschlüssel: Alle früheren sind ungültig. Eine Leitung legt in der App neue an; Automatisierungen danach kontrolliert umstellen.");
       if (r.beiseite) console.log(`Alter Inhalt liegt in ${r.beiseite} — nach erfolgreichem Start prüfen und dann von Hand entfernen.`);

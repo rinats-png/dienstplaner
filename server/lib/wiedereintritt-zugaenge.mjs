@@ -6,8 +6,9 @@
    Einladungen, Sitzungen, Sicherungsschlüssel, Kalender-Feed, bestätigte Mail-Adresse und Push-Anmeldungen. Ein Fehler wird
    weitergereicht (fail-closed): dann wird nicht gespeichert.
    ========================================================================== */
-import { alleKontenStreng, kontoAendern } from "./konten.mjs";
-import { widerrufen as widerrufbuchEintragen, gesperrtesKonto, kettenHuelle } from "./widerrufbuch.mjs";
+import { alleKontenStreng, kontoAendern, kontoSchreiben } from "./konten.mjs";
+import { widerrufen as widerrufbuchEintragen, gesperrtesKonto, kettenHuelle, nachtragAufnehmen } from "./widerrufbuch.mjs";
+import { vorbehaltMerken } from "./fruehere-kennungen.mjs";
 import { mitgliedschaftenDesRaums, mitgliedschaftEntziehen } from "./accounts.mjs";
 import { einladungenDerPersonenWiderrufen } from "./einladungen.mjs";
 import { sitzungenBeendenWenn, sitzungsSpeicher } from "./sitzungen.mjs";
@@ -46,14 +47,20 @@ export async function zugaengeDerPersonenZurueckziehen(store, { raum, personen, 
   const beendet = new Set();
   const merken = (k) => { if (gemeint(k)) beendet.add(String(k.person)); };
 
-  const alle = await alleKontenStreng(store);
+  /* Ein dauerhaft beschädigter Eintrag, gleich welchen Raums, hält die Rückkehr nicht auf: vorgemerkt, er endet, sobald er
+     wieder lesbar ist und zu einer dieser Personen gehört. */
+  /** @type {Set<string>} */ const beschaedigt = new Set();
+  const alle = await alleKontenStreng(store, { beschaedigt });
+  await vorbehaltMerken(store, raum, beschaedigt, personen);
   const ziele = Object.keys(alle).filter((h) => alle[h] && alle[h].bestand === raum && alle[h].rolle !== "betreiber" && gemeint(alle[h]));
   const kette = [...kettenHuelle(alle, ziele)];
   const hashes = new Set([...ziele, ...kette]);
   let codes = 0;
   for (const h of hashes) {
     if (!alle[h] || alle[h].gesperrt) continue;
-    await kontoAendern(store, h, (f) => {
+    /* Einzeln beschädigt, aber im Sammelblob: Die Anmeldung fiele auf diese Kopie zurück — gesperrt darüberschreiben. */
+    if (beschaedigt.has(`konto:${h}`)) await kontoSchreiben(store, h, gesperrtesKonto(alle[h], durch));
+    else await kontoAendern(store, h, (f) => {
       const basis = f || alle[h];
       return basis.gesperrt ? basis : gesperrtesKonto(basis, durch);
     });
@@ -73,14 +80,17 @@ export async function zugaengeDerPersonenZurueckziehen(store, { raum, personen, 
   let einladungen = 0;
   for (const mandantId of new Set(personen.map((x) => x.mandantId))) {
     const ids = personen.filter((x) => x.mandantId === mandantId).map((x) => String(x.personId));
-    const widerrufene = await einladungenDerPersonenWiderrufen(store, { raum, mandantId, personen: ids });
+      const widerrufene = await einladungenDerPersonenWiderrufen(store,
+      { raum, mandantId, personen: ids, grund: durch === "Rückkehr der Person" ? "rueckkehr" : "wiedereintritt" });
     einladungen += widerrufene.length;
     for (const id of widerrufene) beendet.add(id);
   }
   /* Jeder gemeldete Fehler bricht ab: dann wird nicht gespeichert, ein neuer Versuch holt den Rest nach. */
   const vollstaendig = (r) => { if (r && r.fehler) throw new Error("Zurückziehen unvollständig"); };
-  vollstaendig(await sitzungenBeendenWenn((s) => s.bestand === raum && (hashes.has(s.konto) || gemeint(s))));
-  if (hashes.size) vollstaendig(await schluesselWiderrufenWenn(schluesselDerZugaenge(hashes), "zugang-gesperrt", { ablage: sitzungsSpeicher() }));
+  vollstaendig(await sitzungenBeendenWenn((s) => s.bestand === raum && (hashes.has(s.konto) || gemeint(s)),
+    { beschaedigteUebergehen: true }));
+  if (hashes.size) vollstaendig(await schluesselWiderrufenWenn(schluesselDerZugaenge(hashes), "zugang-gesperrt",
+    { ablage: sitzungsSpeicher(), beschaedigteUebergehen: true }));
   vollstaendig(await herkunftsloseFeedsWiderrufen(store, personen.map((x) => ({ raum, mandantId: x.mandantId, personId: String(x.personId) }))));
   for (const x of personen) {
     vollstaendig(await bestaetigungEntfernen(store, raum, x.mandantId, String(x.personId)));
@@ -88,6 +98,45 @@ export async function zugaengeDerPersonenZurueckziehen(store, { raum, personen, 
     await store.delete(pushSchluessel(raum, x.mandantId, String(x.personId)));
     await store.delete(`push:${raum}:${x.personId}`);
   }
-  if (kette.length) await widerrufbuchEintragen(store, kette, "zugang-gesperrt");
+  if (kette.length) await insBuch(store, kette, beschaedigt.size > 0);
   return { codes, konten, einladungen, betroffen: personen.filter((x) => beendet.has(String(x.personId))) };
+}
+
+/* Das Widerrufbuch liest alle Zugänge streng. Ist einer beschädigt, hält es den Widerruf als Nachtrag fest (wirkt in der
+   Ablage schon; das Buch holt ihn beim nächsten gelungenen Schreiben nach). */
+async function insBuch(store, kette, beschaedigt) {
+  try { await widerrufbuchEintragen(store, kette, "zugang-gesperrt"); }
+  catch (e) {
+    if (!beschaedigt) throw e;
+    await nachtragAufnehmen(store, kette, "zugang-gesperrt");
+  }
+}
+
+/**
+ * Ein Zugangseintrag, der während der Rückkehr seiner Person nicht lesbar war und es jetzt wieder ist
+ * (fruehere-kennungen.mjs): nur ihn beenden, samt dem, was aus ihm entstand. Später neu Vergebenes bleibt.
+ * @param {any} store @param {string} key Ablageschlüssel @param {any} x Inhalt
+ */
+export async function vorbehaltenenZugangBeenden(store, key, x) {
+  const durch = "Rückkehr der Person";
+  if (key.startsWith("konto:")) {
+    const h0 = key.slice("konto:".length);
+    /** @type {Set<string>} */ const beschaedigt = new Set();
+    const alle = await alleKontenStreng(store, { beschaedigt });
+    const kette = [...kettenHuelle(alle, [h0])];
+    const hashes = new Set([h0, ...kette]);
+    for (const h of hashes)
+      if (alle[h] && !alle[h].gesperrt) await kontoAendern(store, h, (f) => (!f || f.gesperrt ? f : gesperrtesKonto(f, durch)));
+    const s = await sitzungenBeendenWenn((y) => hashes.has(y.konto));
+    const k = await schluesselWiderrufenWenn(schluesselDerZugaenge(hashes), "zugang-gesperrt", { ablage: sitzungsSpeicher() });
+    if (s.fehler || k.fehler) console.warn("Zugangsvorbehalt: Sitzungen oder Schlüssel nicht vollständig beendet (Zugang ist gesperrt)");
+    await insBuch(store, kette.length ? kette : [h0], beschaedigt.size > 0);
+  } else if (key.startsWith("mitglied:")) {
+    if (x.status === "entzogen") return;
+    const erg = await mitgliedschaftEntziehen(store, x.accountId, x.raum);
+    if (!erg || !erg.ok) throw new Error("Mitgliedschaft nicht entziehbar");
+  } else {
+    await einladungenDerPersonenWiderrufen(store,
+      { raum: x.raum, mandantId: x.mandantId, personen: [String(x.person)], nur: x.id, grund: "rueckkehr" });
+  }
 }

@@ -42,6 +42,8 @@
                  Anmeldung oder Einlösen an der Gesamtgrenze abgewiesen → warnung
      widerrufbuch  E-M6: Buch nicht prüfbar oder Widerruf nicht im Buch
                  (widerrufbuch.mjs, widerrufbuchLage)                 → warnung
+     zugangseintraege  S1: Zugangseintrag dauerhaft nicht lesbar
+                 (fruehere-kennungen.mjs, seit dem letzten Erfassen)  → warnung
      kontowiderrufbuch  BE-1: Konto-Widerrufbuch nicht prüfbar oder Sperre/
                  Entzug nicht im Buch (kontowiderrufbuch.mjs)          → warnung
      verwalter   W55: Verwalterzugang läuft in höchstens 21 Tagen ab
@@ -57,6 +59,7 @@
 import { statfs, readFile, writeFile, mkdir, unlink, open, readdir, stat } from "node:fs/promises";
 import { zustandPruefen, zustandsVerzeichnisPruefen } from "./schluesselepoche.mjs";
 import { widerrufbuchLage } from "./widerrufbuch.mjs";
+import { zugangseintraegeLage } from "./fruehere-kennungen.mjs";
 import { kontoWiderrufbuchLage } from "./kontowiderrufbuch.mjs";
 import { widerrufbuchSicherungPruefen } from "./widerrufbuchsicherung.mjs";
 import { randomBytes } from "node:crypto";
@@ -338,6 +341,8 @@ async function pruefenAlle(g, jetzt) {
     zustand: await zustandsVerzeichnisPruefen().catch(() => ({ stufe: "kritisch", text: "nicht prüfbar" })),
     /* E-M6 (widerrufbuch.mjs): Buch nicht prüfbar (kein Zugangscode gilt) oder ein Widerruf noch nicht im Buch. */
     widerrufbuch: widerrufbuchLage(),
+    /* S1: dauerhaft unlesbare Zugangseinträge (fruehere-kennungen.mjs) — nur die Anzahl. */
+    zugangseintraege: zugangseintraegeLage(),
     /* BE-1 (kontowiderrufbuch.mjs): Buch nicht prüfbar (kein Konto-Zugang) oder eine Sperre/ein Entzug nicht im Buch. */
     kontowiderrufbuch: kontoWiderrufbuchLage(),
     /* BE-3 (widerrufbuchsicherung.mjs): Sicherung der Bücher gescheitert, veraltet oder Rücksprung erkannt — Warnung,

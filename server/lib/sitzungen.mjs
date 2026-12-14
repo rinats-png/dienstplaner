@@ -53,6 +53,7 @@
    ========================================================================== */
 
 import { getStore } from "./ablage.mjs";
+import { dauerhaftUnlesbar } from "./konten.mjs";
 import { ablaufUrteil, verlaengernFaellig } from "./lebendigkeit.mjs";
 import { betreiberZweifaktorPflicht } from "./umgebung.mjs";
 import { betreiberHerkunftWiderrufen, leitungHerkunftWiderrufen } from "./schutz.mjs";
@@ -249,10 +250,14 @@ async function sitzungWeg(speicher, id) {
  *
  * Fehler bei einzelnen Dateien stoppen den Lauf nicht; sie werden gezählt.
  *
+ * `beschaedigteUebergehen`: Ein dauerhaft unlesbarer Datensatz zählt nicht als Fehler (er trägt keine Anmeldung; die
+ * Rückkehr einer Person soll nicht an fremden Schäden scheitern).
+ *
  * @param {(satz: any) => boolean} passt
+ * @param {{beschaedigteUebergehen?: boolean}} [wahl]
  * @returns {Promise<{beendet: number, fehler: number}>}
  */
-export async function sitzungenBeendenWenn(passt) {
+export async function sitzungenBeendenWenn(passt, { beschaedigteUebergehen = false } = {}) {
   const speicher = sitzungsSpeicher();
   let beendet = 0, fehler = 0;
   let blobs;
@@ -261,7 +266,7 @@ export async function sitzungenBeendenWenn(passt) {
   for (const b of blobs) {
     let satz = null;
     try { satz = await speicher.get(b.key, { type: "json" }); }
-    catch { fehler++; continue; }
+    catch (e) { if (!(beschaedigteUebergehen && dauerhaftUnlesbar(e))) fehler++; continue; }
     if (!satz || typeof satz !== "object" || !passt(satz)) continue;
     /* ABN-S2-a Stufe 2: Endet eine Betreibersitzung (Sperre, Faktorwechsel, alle Sitzungen), gelten die bekannten
        Herkünfte ihres Codes nicht mehr (schutz.mjs) — vor dem Löschen, auch wenn das Löschen scheitert. */
