@@ -921,7 +921,10 @@ describe("Kontositzung mit Betriebskennung", () => {
     await B.bestandSchreiben(laden(), raum, neu, { durch: "Pruefung" });
   }
   /** Der Grund, aus dem die Sitzung nicht mehr gilt — ohne sie wegzuräumen (kein Merkmal übergeben). */
-  const grundVon = async (token) => (await (await AS()).arbeitssitzungPruefen(laden(), await roh(token)));
+  const grundVon = async (token) => grundVonSatz(await roh(token));
+  /** Dasselbe für einen vorher gelesenen Satz: Eine Statussperre beendet die Sitzung schon beim Speichern (S1); die
+      Prüfung jeder Anfrage muss einen überlebenden Satz trotzdem abweisen. */
+  const grundVonSatz = async (satz) => (await (await AS()).arbeitssitzungPruefen(laden(), satz));
   /** Leitung mit Konto, die Betrieb A gewählt hat und dort einladen darf (Ausgangslage A1). */
   async function leitungMitKennung(pid, email) {
     await personSetzen(pid, "leitung");
@@ -1145,8 +1148,10 @@ describe("Kontositzung mit Betriebskennung", () => {
     it(`A1: Status „${status}" bei Konto-Sitzung → person-fort, Stempeln und Auskunft 401, Sitzung gelöscht`, async () => {
       const token = await mitarbeiterinMitKonto(`g1s${nummer}`, `g1-${status}@example.org`);
       expect((await stempelnMit(token, nummer)).status).toBe(200);
+      const satz = await roh(token);
       await personAendern(`g1s${nummer}`, { status });
-      expect(await grundVon(token)).toEqual({ ok: false, grund: "person-fort" });
+      expect(await roh(token), "schon beim Speichern beendet").toBe(null);
+      expect(await grundVonSatz(satz)).toEqual({ ok: false, grund: "person-fort" });
       const s = await stempelnMit(token, nummer + 100);
       expect(s.status, s.roh).toBe(401);
       expect((await auskunftMit(token)).status).toBe(401);

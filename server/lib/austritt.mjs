@@ -68,8 +68,8 @@ export function letzteLeitungFehler(altB, neuB) {
     const finde = (b) => personen(betriebe(b).find((m) => m.id === x.mandantId));
     const vorher = finde(altB).find((p) => p.id === x.id);
     if (!vorher || vorher.rolle !== "leitung") continue;
-    const nachfolge = finde(neuB).some((p) => p.id !== x.id && p.rolle === "leitung"
-      && (p.status === undefined || p.status === "aktiv") && !p.anonym && leer(p.austritt));
+    const nachfolge = mitRuhe(finde(neuB), finde(altB)).some((p) => p.id !== x.id && p.rolle === "leitung"
+      && (p.status === undefined || p.status === "aktiv") && !p.anonym && leer(p.austritt) && !p.zugangRuht);
     if (!nachfolge) return { code: LETZTE_LEITUNG,
       grund: "Für die letzte Organisationsleitung kann kein Austritt eingetragen werden. Erst eine Nachfolge bestimmen." };
   }
@@ -78,12 +78,19 @@ export function letzteLeitungFehler(altB, neuB) {
 
 /* Ebenso Status und Anonymisierung: Die letzte aktive Leitung lässt sich nicht stilllegen. Nur, wenn es vorher eine gab. */
 const aktiveLeitung = (p) => p.rolle === "leitung" && (p.status === undefined || p.status === null || p.status === "aktiv")
-  && !p.anonym && leer(p.austritt);
+  && !p.anonym && leer(p.austritt) && !p.zugangRuht;
+/* S1: Ob ein Zugang ruht, sagt nur der gespeicherte Stand (die Übermittlung trägt das Merkmal nicht). */
+const mitRuhe = (liste, gespeichert) => {
+  const ruht = new Set(gespeichert.filter((p) => p.zugangRuht).map((p) => String(p.id)));
+  return ruht.size ? liste.map((p) => (ruht.has(String(p.id)) ? { ...p, zugangRuht: true } : p)) : liste;
+};
 function letzteAktiveLeitungFehler(altB, neuB) {
   const alt = new Map(betriebe(altB).map((m) => [m.id, m]));
   for (const m of betriebe(neuB)) {
-    const vorher = personen(alt.get(m.id)).filter(aktiveLeitung);
-    if (!vorher.length || personen(m).some(aktiveLeitung)) continue;
+    const gespeichert = personen(alt.get(m.id));
+    const vorher = gespeichert.filter(aktiveLeitung);
+    const neu = mitRuhe(personen(m), gespeichert);
+    if (!vorher.length || neu.some(aktiveLeitung)) continue;
     const jetzt = new Map(personen(m).map((p) => [String(p.id), p]));
     /* Auch das Entfernen zählt (kein Austritt dort, weil es die Person nicht mehr gibt). Nur das Speichern ruft diese
        Regel; Wiederherstellung und Löschlauf des Datenschutzes laufen nicht darüber. */

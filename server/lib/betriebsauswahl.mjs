@@ -255,6 +255,7 @@ export async function betriebWaehlen(store,
   const person = (Array.isArray(mandant.personen) ? mandant.personen : [])
     .find((p) => p && String(p.id) === String(m.person));
   if (!person) return absage("person-fehlt");
+  if (person.zugangRuht) return absage("person-fort");
 
   /* Die Felder der Arbeitssitzung. Gespeichert wird die Rolle der
      Mitgliedschaft; was gilt, entscheidet `wirksameRolle` bei jeder Anfrage

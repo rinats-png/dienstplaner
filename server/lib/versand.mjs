@@ -468,7 +468,8 @@ async function kanalZustellen(store, { raum, bestand, m, n, p, kanal, jetzt, uhr
   const erstellt = Date.parse(n.erstellt || "");
   if (!Number.isFinite(erstellt) || jetzt - erstellt > ALTER_MAX_MS) return status("uebersprungen", { grund: "alt" });
   if (!gewuenscht(p, n.art)[kanal] || kanalAus(p, kanal)) return status("uebersprungen", { grund: "aus" });
-  if (p.anonym === true) return status("uebersprungen", { grund: "keinWeg" });
+  /* S1: Ruht der Zugang nach einer Sperre, geht nichts an Geräte oder Adressen der Person. */
+  if (p.anonym === true || p.zugangRuht) return status("uebersprungen", { grund: "keinWeg" });
   if (betrifftEntwurf(m, n, p)) return status("uebersprungen", { grund: "entwurf" });
   /* E-14: Resturlaub-Hinweise aus Demo- und Prüfbetrieben gehen nie hinaus (Mail und Push), auch nicht mit
      CENTRIC_TESTRAUM_MAIL — keine Nachricht an echte Personen (resturlaub-hinweise.mjs). */

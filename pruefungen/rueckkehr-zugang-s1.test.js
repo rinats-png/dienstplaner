@@ -73,6 +73,19 @@ async function zugangBleibtOffen(l) {
   expect((await Z.A.mitgliedschaftLesen(Z.laden(), l.konto.id, l.raum)).status).toBe("aktiv");
 }
 
+/** Kein Zugriff, aber nichts endgültig beendet: Die Anmeldung wird abgewiesen, Code und Mitgliedschaft bestehen. */
+async function zugangRuht(l) {
+  const anm = await codeAnmelden(l.code);
+  expect(anm.status, "Anmeldung mit ruhendem Code").toBe(403);
+  expect(anm.daten.token).toBeUndefined();
+  expect((await Z.bearer(Z.daten, "/api/bestand", l.sitzung)).status, "alte Sitzung").toBe(401);
+  const a = await Z.anmelden(l.konto.email);
+  if (a.status === 200) expect((await Z.betriebOeffnen(a.keks, l.raum)).status, "Betrieb mit Konto öffnen").not.toBe(200);
+  expect((await Z.K.kontoLesen(Z.laden(), ablageSchluessel(l.code))).gesperrt, "Code nicht endgültig gesperrt").toBeFalsy();
+  expect((await Z.A.mitgliedschaftLesen(Z.laden(), l.konto.id, l.raum)).status, "Mitgliedschaft nicht entzogen").toBe("aktiv");
+  expect((await person(l.raum)).zugangRuht).toBe(true);
+}
+
 const austreten = (l) => speichern(l, (m) => { p2(m).austritt = FORT; });
 
 describe("S1: Rückkehr belebt keinen beendeten Zugang", () => {
@@ -95,11 +108,11 @@ describe("S1: Rückkehr belebt keinen beendeten Zugang", () => {
     await zugangBleibtZu(l);
   }, LIMIT);
 
-  it("Stammdaten: Status wieder aktiv", async () => {
+  it("Stammdaten: Status wieder aktiv öffnet nichts (der Zugang ruht, beendet ist er nicht)", async () => {
     const l = await lage("status");
     await speichern(l, (m) => { p2(m).status = "inaktiv"; });
     await speichern(l, (m) => { p2(m).status = "aktiv"; });
-    await zugangBleibtZu(l);
+    await zugangRuht(l);
   }, LIMIT);
 
   it("Sicherung von vor dem Austritt zurückspielen", async () => {
@@ -481,5 +494,174 @@ describe("S1: nur wirklich Zurückkehrende durchlaufen die Beendigung", () => {
     expect(G.oeffentlich(e).inhalt.status).toBe(G.oeffentlich(vorher).inhalt.status);
     await writeFile(datei, heil);
     await Z.laden().delete(key);
+  }, LIMIT);
+});
+
+describe("S1: eine Statussperre ruht, bis sie ausdrücklich aufgehoben wird", () => {
+  const sperren = (l) => speichern(l, (m) => { p2(m).status = "gesperrt"; });
+  const aktivieren = (l) => speichern(l, (m) => { p2(m).status = "aktiv"; });
+  const feed = async (geheim) => (await Z.kalender(new Request(`http://127.0.0.1:3000/kalender/feed/${geheim}.ics`), {})).status;
+
+  it("während der Sperre nichts: Sitzung endet, Feed 404, Push weg; auch danach öffnet keine Datenänderung", async () => {
+    const l = await lage("ruhe");
+    const f = await Z.bearer(Z.kalender, "/kalender/einrichten", l.sitzung, { methode: "POST", rumpf: {} });
+    expect(f.status, JSON.stringify(f.daten)).toBe(200);
+    await Z.bearer(Z.kalender, "/kalender/daten", l.sitzung, { methode: "POST", rumpf: { geheim: f.daten.geheim, name: "J", betrieb: "H", termine: [] } });
+    expect(await feed(f.daten.geheim)).toBe(200);
+    await sperren(l);
+    expect(await feed(f.daten.geheim)).toBe(404);
+    expect(await Z.laden().get(pushSchluessel(l.raum, "m1", "p_2"), { type: "json" })).toBeFalsy();
+    await zugangRuht(l);
+    await aktivieren(l);
+    await zugangRuht(l);
+    expect(await feed(f.daten.geheim)).toBe(404);
+    /* Die Leitung bekommt das Merkmal nicht, und was sie übermittelt, entfernt es nicht. */
+    const g = await Z.bearer(Z.daten, "/api/bestand", l.token);
+    expect(p2(g.daten.bestand.mandanten[0]).zugangRuht).toBeUndefined();
+    await speichern(l, (m) => { p2(m).zugangRuht = false; p2(m).wochenstunden = 30; });
+    await zugangRuht(l);
+  }, LIMIT);
+
+  it("Teilweg, Rücksicherung in der Anwendung und ein Schreiben ohne Merkmal (Import, Lauf) heben nichts auf", async () => {
+    const l = await lage("wege");
+    const s = await Z.bearer(Z.daten, "/api/sicherung", l.token, { methode: "POST", rumpf: {} });
+    expect(s.status, JSON.stringify(s.daten)).toBe(200);
+    await sperren(l);
+
+    const mit = await Z.B.bestandLesenStreng(Z.laden(), l.raum);
+    const epoche = (await Z.laden().getMetadata(`kern:${l.raum}`)).metadata.epoche;
+    const kern = kopie(mit.bestand);
+    delete p2(kern.mandanten[0]).zugangRuht;
+    p2(kern.mandanten[0]).status = "aktiv";
+    const r = await Z.B.teileSchreiben(Z.laden(), l.raum, { kern }, { erwarteterStand: mit.stand, erwarteteEpoche: epoche, durch: "Pruefung" });
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    await zugangRuht(l);
+
+    const g = await Z.bearer(Z.daten, "/api/bestand", l.token);
+    const w = await Z.bearer(Z.daten, "/api/wiederherstellen", l.token, { methode: "POST", rumpf: { marke: s.daten.marke, etag: g.daten.etag } });
+    expect(w.status, JSON.stringify(w.daten)).toBe(200);
+    expect((await person(l.raum)).status).toBe("aktiv");
+    await zugangRuht(l);
+
+    const ohne = kopie((await Z.B.bestandLesenStreng(Z.laden(), l.raum)).bestand);
+    delete p2(ohne.mandanten[0]).zugangRuht;
+    expect((await Z.B.bestandSchreiben(Z.laden(), l.raum, ohne, { durch: "Pruefung" })).ok).toBe(true);
+    await zugangRuht(l);
+  }, LIMIT);
+
+  it("Altbestand: eine vor dieser Fassung gesperrte Person ruht, sobald sie wieder aktiv wird", async () => {
+    const l = await lage("altsperre");
+    const roh = await Z.laden().getWithMetadata(`kern:${l.raum}`, { type: "json" });
+    p2(roh.data.mandanten[0]).status = "inaktiv";
+    await Z.laden().setJSON(`kern:${l.raum}`, roh.data, { metadata: roh.metadata });
+    await aktivieren(l);
+    await zugangRuht(l);
+  }, LIMIT);
+
+  it("konkurrierend: ein älterer Stand, der „aktiv“ mitschickt, hebt die Sperre nicht auf", async () => {
+    const l = await lage("rennen");
+    const alt = await Z.bearer(Z.daten, "/api/bestand", l.token);
+    await sperren(l);
+    const b = kopie(alt.daten.bestand);
+    p2(b.mandanten[0]).wochenstunden = 12;
+    const w = await Z.bearer(Z.daten, "/api/bestand", l.token, { methode: "PUT", rumpf: { bestand: b, etag: alt.daten.etag } });
+    expect([200, 409, 412]).toContain(w.status);
+    expect((await person(l.raum)).zugangRuht).toBe(true);
+    await aktivieren(l);
+    await zugangRuht(l);
+  }, LIMIT);
+
+  it("Austritt während der Sperre und seine Rücknahme enden endgültig, auch über den Umweg „gesperrt“", async () => {
+    const l = await lage("umweg");
+    await austreten(l);
+    await speichern(l, (m) => { p2(m).status = "gesperrt"; p2(m).austritt = null; });
+    await aktivieren(l);
+    await zugangBleibtZu(l);
+
+    const l2 = await lage("gesperrtaus");
+    await sperren(l2);
+    await austreten(l2);
+    await speichern(l2, (m) => { p2(m).austritt = null; p2(m).status = "aktiv"; });
+    await zugangBleibtZu(l2);
+  }, LIMIT);
+
+  it("gesperrte Person entfernen und unter derselben Kennung neu anlegen: endgültig", async () => {
+    const l = await lage("sperrweg");
+    await sperren(l);
+    let alt;
+    await speichern(l, (m) => { alt = p2(m); m.personen = m.personen.filter((p) => p.id !== "p_2"); });
+    await speichern(l, (m) => { m.personen.push({ ...alt, status: "aktiv" }); });
+    await zugangBleibtZu(l);
+  }, LIMIT);
+
+  it("neue Einladung der Leitung: die alten Zugänge enden endgültig, nur der neue gilt", async () => {
+    const l = await lage("neuein");
+    const offen = await einladen(l.token, "p_1");
+    expect(offen.status, "eigene Person lässt sich nicht einladen").not.toBe(200);
+    await sperren(l);
+    expect((await einladen(l.token, "p_2")).status, "gesperrt: keine Einladung").toBe(404);
+    await aktivieren(l);
+    await zugangRuht(l);
+    const e = await einladen(l.token, "p_2");
+    expect(e.status, JSON.stringify(e.daten)).toBe(200);
+    expect((await person(l.raum)).zugangRuht).toBeUndefined();
+    const an = await Z.bearer(einladung, "/api/einladung/annehmen", null, { methode: "POST", rumpf: { einladung: e.daten.einladung } });
+    expect(an.status, JSON.stringify(an.daten)).toBe(200);
+    expect((await codeAnmelden(an.daten.zugangscode)).status).toBe(200);
+    await zugangBleibtZu({ ...l, raum: l.raum });
+  }, LIMIT);
+
+  it("eine ruhende Leitung zählt nicht als letzte aktive Leitung", async () => {
+    const { letzteLeitungFehler } = await import("../server/lib/austritt.mjs");
+    const L = (id, extra = {}) => ({ id, rolle: "leitung", status: "aktiv", ...extra });
+    const stand = (personen) => ({ mandanten: [{ id: "m1", personen }] });
+    const alt = stand([L("a"), L("b", { zugangRuht: true })]);
+    /* Die Übermittlung trägt das Merkmal nicht. */
+    expect(letzteLeitungFehler(alt, stand([L("a", { status: "gesperrt" }), L("b")]))).toMatchObject({ code: "LETZTE_LEITUNG" });
+    expect(letzteLeitungFehler(alt, stand([L("a", { austritt: "2099-01-01" }), L("b")]))).toMatchObject({ code: "LETZTE_LEITUNG" });
+    expect(letzteLeitungFehler(stand([L("a"), L("b")]), stand([L("a", { status: "gesperrt" }), L("b")]))).toBeNull();
+  });
+
+  it("mit einer ruhenden Person speichern auch andere Rollen weiter", async () => {
+    const l = await Z.arbeitsbereich("planung", { rolle: "planer" });
+    for (const status of ["gesperrt", "aktiv"]) {
+      const g = await Z.B.bestandLesenStreng(Z.laden(), l.raum);
+      const b = kopie(g.bestand);
+      p2(b.mandanten[0]).status = status;
+      expect((await Z.B.bestandSchreiben(Z.laden(), l.raum, b, { erwarteterStand: g.stand, durch: "Pruefung" })).ok).toBe(true);
+    }
+    await speichern(l, () => {});
+    expect((await person(l.raum)).zugangRuht).toBe(true);
+  }, LIMIT);
+
+  it("Mandantentrennung: die Sperre trifft nur diesen Betrieb, nicht dieselbe Kennung nebenan", async () => {
+    const l = await lage("zwei");
+    const g = await Z.B.bestandLesenStreng(Z.laden(), l.raum);
+    const b = kopie(g.bestand);
+    b.mandanten.push({ ...kopie(b.mandanten[0]), id: "m2", name: "Haus Zwei" });
+    expect((await Z.B.bestandSchreiben(Z.laden(), l.raum, b, { erwarteterStand: g.stand, durch: "Pruefung" })).ok).toBe(true);
+    const nebenan = "nebenan-zwei-zugang-1846";
+    await kontoSchreiben(Z.laden(), ablageSchluessel(nebenan), { name: "p_2", bestand: l.raum, rolle: "mitarbeiter", person: "p_2", betrieb: 1, mandantId: "m2" });
+    const anm = await codeAnmelden(nebenan);
+    const fremd = await lage("fremd");
+    const g2 = await Z.B.bestandLesenStreng(Z.laden(), l.raum);
+    const c = kopie(g2.bestand);
+    p2(c.mandanten[0]).status = "gesperrt";
+    expect((await Z.B.bestandSchreiben(Z.laden(), l.raum, c, { erwarteterStand: g2.stand, durch: "Pruefung" })).ok).toBe(true);
+    expect((await codeAnmelden(l.code)).status).toBe(403);
+    expect((await Z.bearer(Z.daten, "/api/bestand", anm.daten.token)).status, "Sitzung im Nachbarbetrieb").toBe(200);
+    expect((await codeAnmelden(nebenan)).status).toBe(200);
+    expect((await codeAnmelden(fremd.code)).status).toBe(200);
+    expect((await Z.bearer(Z.daten, "/api/bestand", fremd.sitzung)).status).toBe(200);
+  }, LIMIT);
+});
+
+describe("S1: Austritt im Statusfeld ist keine bloße Sperre", () => {
+  it.each(["ausgeschieden", "ausgetreten"])("Status „%s“ und zurück auf „aktiv“: endgültig", async (status) => {
+    const l = await lage(`statusaus-${status}`);
+    await speichern(l, (m) => { p2(m).status = status; });
+    await speichern(l, (m) => { p2(m).status = "gesperrt"; });
+    await speichern(l, (m) => { p2(m).status = "aktiv"; });
+    await zugangBleibtZu(l);
   }, LIMIT);
 });

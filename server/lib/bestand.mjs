@@ -51,7 +51,8 @@ import { wirkungsbeginnFestschreiben } from "./schichtmodell-sperre.mjs";
 import { plandatenFristSichern } from "./plandaten-frist.mjs";
 import { betriebsfolgeFortschreiben } from "./betriebsfolge.mjs";
 import { berichtigungenAbgleichen } from "./modul-berichtigung.mjs";
-import { rueckkehrer, entfernteKennungen, ZUGANG_NICHT_BEENDET } from "./rueckkehr.mjs";
+import { rueckkehrer, entfernteKennungen, neuRuhende, ruheFortschreiben, ruheSchluessel, ZUGANG_NICHT_BEENDET } from "./rueckkehr.mjs";
+import { geltendePerson } from "./personengueltig.mjs";
 import { kennungenMerken, frueherVerwendet } from "./fruehere-kennungen.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { korrekturFingerabdruck, korrekturMitwirkendeEintragen, hatLaufendeKorrektur, laufendeKorrekturMonate } from "./monatsabschluss.mjs";
@@ -627,14 +628,30 @@ async function abdruecke(zerlegt) {
  * @param {any} store @param {string} raum @param {{geaendert: (string|null), entfernt: Record<string, string>}} folge
  */
 export async function betriebsfolgeNachtragen(store, raum, folge) {
+  await kernNachtragen(store, raum, "den Verlauf der Betriebsliste", (kern) => ({ ...kern, betriebsfolge: folge }));
+}
+
+/**
+ * S1, nur für das Zurückspielen: `zugangRuht` an diesen Personen im zurückgespielten Stand setzen (nie entfernen).
+ * @param {any} store @param {string} raum @param {{mandantId: string, personId: string}[]} personen
+ */
+export async function ruheNachtragen(store, raum, personen) {
+  const ziel = new Set(personen.map((x) => ruheSchluessel(x.mandantId, x.personId)));
+  await kernNachtragen(store, raum, "die Ruhe der Zugänge", (kern) => ({ ...kern,
+    mandanten: kern.mandanten.map((m) => (!m || !Array.isArray(m.personen) ? m : { ...m,
+      personen: m.personen.map((p) => (p && ziel.has(ruheSchluessel(m.id, String(p.id))) ? { ...p, zugangRuht: true } : p)) })) }));
+}
+
+/** Kern (oder Altbestand) eines ruhenden Stands ändern, samt Abdruck im Standvermerk. Kein Scherbenlesen. */
+async function kernNachtragen(store, raum, was, aendern) {
   await journalAbschliessen(store, raum);
   const roh = await store.getWithMetadata(kernSchluessel(raum), { type: "json" });
   if (!roh) {
     const alt = await store.get(ALT(raum), { type: "json" });
-    if (!alt) throw new Error(`${raum}: kein Stand für den Verlauf der Betriebsliste`);
-    await store.setJSON(ALT(raum), { ...alt, betriebsfolge: folge });
+    if (!alt) throw new Error(`${raum}: kein Stand für ${was}`);
+    await store.setJSON(ALT(raum), aendern(alt));
   } else {
-    const kern = { ...roh.data, betriebsfolge: folge };
+    const kern = aendern(roh.data);
     await store.setJSON(kernSchluessel(raum), kern, { metadata: roh.metadata });
     const stand = Number(roh.metadata?.stand);
     const vermerk = Number.isFinite(stand) ? await store.get(STAND(raum, stand), { type: "json" }) : null;
@@ -699,6 +716,24 @@ export function bestandSchreiben(store, raum, neuerBestandRoh, opt = {}) {
 }
 
 /**
+ * Die Ruhe der Zugänge dieser Personen ausdrücklich aufheben (rueckkehr.mjs). Nur für das Betreiberwerkzeug und die neue
+ * Einladung der Leitung; beide prüfen die Berechtigung und beenden vorher, was nicht wieder gelten darf. Am frischen Stand
+ * unter der Raumsperre; gilt eine Person nicht (deaktiviert, ausgetreten), bleibt alles, wie es ist.
+ * @param {any} store @param {string} raum @param {{mandantId: string, personId: string}[]} personen
+ * @param {{durch: string}} o @returns {Promise<{ok: boolean}>}
+ */
+export function ruheAufheben(store, raum, personen, { durch }) {
+  return unterRaumsperre(raum, async () => {
+    const g = await bestandLesenStreng(store, raum);
+    const mandanten = g && g.bestand && Array.isArray(g.bestand.mandanten) ? g.bestand.mandanten : [];
+    if (!personen.every((x) => geltendePerson(mandanten.find((m) => m && m.id === x.mandantId), x.personId, betriebstag())))
+      return { ok: false };
+    const r = await bestandSchreiben(store, raum, g.bestand, { erwarteterStand: g.stand, durch, ruheAufheben: personen });
+    return { ok: !!r && r.ok !== false };
+  });
+}
+
+/**
  * Nebenspuren nach einem gelungenen Schreibvorgang — für bestandSchreiben und den Segmentschreiber mit Parität
  * (Variante C, C5): Protokollzeile F36, Löschbuch, Personenverknüpfungen. Nur unter der Raumsperre aufrufen.
  * @param {any} r Ergebnis des Schreibers @param {{alt: any, planVerworfen?: number}} merk
@@ -739,6 +774,17 @@ async function nebenspurenNachSchreiben(store, raum, r, merk, neuerBestandRoh, o
 async function zugaengeVorRueckkehrBeenden(store, raum, alterStand, neuerStand) {
   const entfernt = entfernteKennungen(alterStand, neuerStand);
   let zurueck = rueckkehrer(alterStand, neuerStand, betriebstag());
+  const ruhend = neuRuhende(alterStand, neuerStand);
+  /* Ruhe (rueckkehr.mjs): Sitzungen und was ohne Anmeldung öffnet, enden jetzt. Das hält die Sperre selbst nie auf —
+     sie wirkt über die Person; wer sie aufhebt, räumt noch einmal und vollständig. */
+  if (ruhend.length) {
+    try {
+      const { sitzungenDerPersonenBeenden } = await import("./wiedereintritt-zugaenge.mjs");
+      await sitzungenDerPersonenBeenden(store, { raum, personen: ruhend });
+    } catch {
+      await protokoll("schreiben", "system", "fehler", `${raum}: Sitzungen beim Sperren nicht vollständig beendet`, { weg: "bestand" });
+    }
+  }
   if (!entfernt.length && !zurueck.length) return;
   const kontext = schreibKontext.getStore();
   let r;
@@ -765,6 +811,7 @@ async function zugaengeVorRueckkehrBeenden(store, raum, alterStand, neuerStand) 
 /** Der eigentliche Schreibvorgang — nur unter der Sperre des Raums aufrufen. */
 async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
   erwarteterStand = null, durch = "unbekannt", neueEpoche: epocheWechseln = false, gelesen = null, nachweisDurch = undefined,
+  ruheAufheben = null,
 } = {}, merk = /** @type {{alt: any, planVerworfen?: number}} */ ({ alt: null })) {
   /* Opus-Review W71 (P6 (3)): Der Nachweis des Wirkungsbeginns nennt, wer am Server schreibt. `durch` kann aus der Anfrage
      stammen (PUT: Rumpf); der Aufrufer gibt dann `nachweisDurch` aus der Sitzung mit. Sonst ist `durch` serverseitig gesetzt. */
@@ -826,6 +873,9 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
     }
     /* W225: Verlauf der Betriebsliste (betriebsfolge.mjs) — aus dem gespeicherten Stand, unter der Raumsperre. */
     neuerBestand = betriebsfolgeFortschreiben(kernAlt, neuerBestand);
+    /* S1 (rueckkehr.mjs): `zugangRuht` kommt nie aus der Übermittlung. */
+    neuerBestand = ruheFortschreiben(kernAlt, neuerBestand, betriebstag(),
+      Array.isArray(ruheAufheben) ? new Set(ruheAufheben.map((x) => ruheSchluessel(x.mandantId, x.personId))) : null);
   } else {
     /* L-16 (W10): Ohne Kern kann ein unzerlegter Altbestand (bestand:<raum>) liegen — er ist dann der gespeicherte Stand.
        Nur ein wirklich leerer Raum (Rücksicherung, erstes Anlegen) behält einen gültigen mitgebrachten Wert. */
@@ -833,6 +883,7 @@ async function bestandSchreibenGesperrt(store, raum, neuerBestandRoh, {
     merk.alt = altbestand;
     neuerBestand = wirkungsbeginnFestschreiben(altbestand || null, neuerBestand, { durch: nachweisWer, raum });
     neuerBestand = betriebsfolgeFortschreiben(altbestand || null, neuerBestand);
+    neuerBestand = ruheFortschreiben(altbestand || null, neuerBestand, betriebstag());
   }
   let zNeu = await zerlegenH(neuerBestand);
   let abdNeu = await abdrueckeVon(zNeu, info);
@@ -1345,9 +1396,10 @@ async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erw
   const neuerStand = stand + 1;
   const zeit = new Date().toISOString();
   /* Wirkungsbeginn je Betrieb (E-9): wie im vollen Weg aus dem gespeicherten Kern übernommen oder festgeschrieben. */
-  const kernNeu = betriebsfolgeFortschreiben(kernRoh.data,
+  const kernNeu = ruheFortschreiben(kernRoh.data, betriebsfolgeFortschreiben(kernRoh.data,
     wirkungsbeginnFestschreiben(kernRoh.data, kern || kernRoh.data,
-      { durch: merk && typeof nachweisDurch === "string" && nachweisDurch ? nachweisDurch : durch, jetzt: zeit, raum }));
+      { durch: merk && typeof nachweisDurch === "string" && nachweisDurch ? nachweisDurch : durch, jetzt: zeit, raum })),
+  betriebstag());
   const abdNeu = { ...abd, kern: kernAbdruck(kernNeu) };
   let geschrieben = abdNeu.kern !== abd.kern ? 1 : 0;
   /** @type {Array<{art: "setzen"|"loeschen", schluessel: string, wert?: any, metadata?: object}>} */

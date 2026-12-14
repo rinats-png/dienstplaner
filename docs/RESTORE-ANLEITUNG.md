@@ -53,6 +53,9 @@ Immer gilt: **erst proben, dann zurückspielen** (`wiederherstellung-probe.sh --
   solcher Raum noch offene Zugänge, bricht das Werkzeug ab; weiter nur mit `--austritte-ungeprueft` und derselben Prüfung
   vor dem Start. Einen zu Unrecht beendeten Leitungs- oder Konto-Zugang erteilt das Betreiberwerkzeug neu
   (BETRIEBSHANDBUCH 5.1a).
+- **Sperren nach dem Sicherungsstand:** Wer im bisherigen Stand deaktiviert ist oder dessen Zugang ruht, ruht auch nach
+  dem Zurückspielen (Aufheben: BETRIEBSHANDBUCH 5.1a). Ohne bisherigen Stand ist das wie beim Austritt nicht erkennbar:
+  betroffene Personen vor dem Start mit den Betrieben abgleichen.
 - **Nach dem Sicherungsstand entfernte Betriebe** stehen nach dem Zurückspielen wieder in den Daten, ihre bisherigen
   Zugänge bleiben beendet (die Meldung nennt die Zahl). Fehlt ein Betrieb der Sicherung im bisherigen Stand ohne
   Vermerk einer Entfernung, oder ist ein Raum nicht vergleichbar, bricht das Werkzeug ab (`--austritte-ungeprueft` nur

@@ -3,9 +3,11 @@
 
    Regeln hinter server/werkzeug/zugang-neu-erteilen.mjs. Kein HTTP-Weg ruft dieses Modul auf.
 
-   Zwei Fälle: ein neuer Zugangscode für eine Leitung, oder die erneute Zuordnung eines bestätigten E-Mail-Kontos.
-     - Nie wird Altes belebt: kein Code entsperrt, keine Sitzung, kein Token, kein Faktor. Es entsteht Neues mit neuer
-       Einrichtung des zweiten Faktors.
+   Zwei Fälle der Neuerteilung: ein neuer Zugangscode für eine Leitung, oder die erneute Zuordnung eines bestätigten
+   E-Mail-Kontos. Dritter Fall, `entsperren`: Die nach einer bloßen Statussperre ruhenden Zugänge (rueckkehr.mjs) gelten
+   wieder; alle Sitzungen enden, die Anmeldung ist mit allen Faktoren neu.
+     - Nie wird Beendetes belebt: kein Code entsperrt, keine Sitzung, kein Token, kein Faktor. Eine Neuerteilung schafft
+       Neues mit neuer Einrichtung des zweiten Faktors und beendet vorher, was noch ruht.
      - Der Umfang (Rolle, Einheit, Person, Betrieb) kommt nur aus den Daten: aus dem zuletzt beendeten Zugang der
        Person, bei noch wirksamem Austritt aus ihren ruhenden Zugängen. Ist er nicht belegbar oder widerspricht ihm der
        Personendatensatz, geschieht nichts.
@@ -24,8 +26,9 @@ import { alleKontenStreng, kontoAendern } from "./konten.mjs";
 import { findeKonto, neuHash, gleich } from "./codes.mjs";
 import { istWiderrufen, widerrufen, gesperrtesKonto, buchGeprueft } from "./widerrufbuch.mjs";
 import { betreiberFaktorFrisch } from "./betreiber-zweifaktor.mjs";
-import { bestandLesenStreng, bestandSchreiben } from "./bestand.mjs";
-import { aktivePerson } from "./personengueltig.mjs";
+import { bestandLesenStreng, bestandSchreiben, ruheAufheben } from "./bestand.mjs";
+import { aktivePerson, geltendePerson } from "./personengueltig.mjs";
+import { sitzungenDerPersonenBeenden, zugaengeDerPersonenZurueckziehen } from "./wiedereintritt-zugaenge.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { accountLesenPerId, accountLesenPerMail, accountAendern, mitgliedschaftAnlegen, mitgliedschaftLesen,
   mitgliedSchluessel, mitgliedschaftenDesRaums, mitgliedlaufLesen, raumErlaubt } from "./accounts.mjs";
@@ -205,12 +208,12 @@ function belegErmitteln(eigene, personGilt, austritt) {
 /**
  * Der Plan — liest nur. Wirft `Abgewiesen`, wenn nichts erteilt werden darf.
  * @param {any} store
- * @param {{raum: string, mandantId: string, personId: string, art: "code"|"konto", email?: string|null,
+ * @param {{raum: string, mandantId: string, personId: string, art: "code"|"konto"|"entsperren", email?: string|null,
  *   anfrageAm: string, austrittAufheben?: boolean, sperreUebergehen?: boolean}} w
  */
 export async function planErmitteln(store,
   { raum, mandantId, personId, art, email = null, anfrageAm, austrittAufheben = false, sperreUebergehen = false }) {
-  if (art !== "code" && art !== "konto") return nein("--art ist code oder konto.");
+  if (art !== "code" && art !== "konto" && art !== "entsperren") return nein("--art ist code oder konto.");
   const heute = betriebstag();
   const vorMs = tagMs(anfrageAm);
   if (!Number.isFinite(vorMs) || anfrageAm > heute) return nein("--anfrage-am fehlt, ist kein Datum oder liegt in der Zukunft.");
@@ -219,7 +222,16 @@ export async function planErmitteln(store,
   if (treffer.length !== 1) return nein("Diese Person steht nicht genau einmal in der Personalliste des Betriebs.");
   const person = treffer[0];
   if (person.anonym) return nein("Diese Person ist anonymisiert.");
-  const personGilt = !!aktivePerson(mandant, personId, heute);
+  const personGilt = !!geltendePerson(mandant, personId, heute);
+  const ruht = !!person.zugangRuht;
+  if (art === "entsperren") {
+    if (email || austrittAufheben || sperreUebergehen)
+      return nein("Entsperren kennt weder --email noch --austritt-aufheben noch --sperre-uebergehen.");
+    if (!ruht) return nein("Der Zugang dieser Person ruht nicht.");
+    if (!personGilt)
+      return nein("Die Person gilt laut Daten nicht (ausgetreten oder deaktiviert). Erst setzt der Betrieb den Status auf „aktiv“.");
+    return entsperrPlan(store, { raum, mandantId, personId, anfrageAm, vorMs, mandant, betrieb, stand, person });
+  }
   if (!personGilt && !austrittAufheben)
     return nein("Die Person gilt laut Daten nicht (ausgetreten oder deaktiviert). Erst korrigiert der Betrieb den "
       + "Datensatz — oder, nur mit unabhängigem Kontaktweg, --austritt-aufheben.");
@@ -229,6 +241,9 @@ export async function planErmitteln(store,
   const eigene = zugaenge.filter((z) => z.person === personId);
   /* Ein vom Werkzeug ausgestellter Code ohne eingerichteten Faktor (verlorene Ausgabe, Abbruch) wird ersetzt. */
   const ersetzbar = eigene.filter((z) => z.gilt && z.werkzeugOhneFaktor);
+  if (personGilt && ruht && eigene.some((z) => z.gilt && !z.werkzeugOhneFaktor))
+    return nein("Der Zugang dieser Person ruht nach einer Sperre. Er wird nicht neu erteilt, sondern entsperrt "
+      + "(entsperren-vorschau), oder die Leitung lädt neu ein.");
   const { ruhend, ende } = belegErmitteln(eigene, personGilt, person.austritt);
   if (!ende.length) return nein("Es gibt keinen beendeten Zugang dieser Person, aus dem sich der Umfang belegen lässt.");
 
@@ -291,8 +306,33 @@ export async function planErmitteln(store,
   const plan = { raum, mandantId, betrieb, personId, art, anfrageAm, stand: String(stand), rolle, einheit, personGilt,
     austrittAufheben: !personGilt, person: { status: person.status ?? null, austritt: person.austritt ?? null },
     beleg: { art: beleg.art, am: beleg.am === null ? null : new Date(beleg.am).toISOString(), durch: beleg.durch, ruhend },
-    sperreUebergangen: gesperrt.length > 0,
+    sperreUebergangen: gesperrt.length > 0, ruhtBisher: ruht,
     ziel, ersetzteCodes: ersetzbar.map((z) => z.schluessel).sort(), kanaele };
+  return { ...plan, abdruck: sha(JSON.stringify(plan)).slice(0, 16),
+    anzeige: { betrieb: String(mandant.name || raum), person: [person.vorname, person.name].filter(Boolean).join(" ") } };
+}
+
+/**
+ * Plan des Entsperrens: welche ruhenden Zugänge wieder gelten. Umfang und Rolle bleiben, wie sie sind; weicht die Rolle
+ * des Personendatensatzes ab, geschieht nichts.
+ */
+async function entsperrPlan(store, { raum, mandantId, personId, anfrageAm, vorMs, mandant, betrieb, stand, person }) {
+  const zugaenge = await zugaengeDesBetriebs(store, raum, mandantId);
+  const wieder = zugaenge.filter((z) => z.person === personId && z.gilt && (z.art !== "konto" || z.status === "aktiv"));
+  if (!wieder.length)
+    return nein("Es gibt keinen ruhenden Zugang dieser Person. Die Leitung lädt neu ein, oder der Betreiber erteilt neu.");
+  if (wieder.some((z) => person.rolle !== undefined && person.rolle !== null && person.rolle !== z.rolle))
+    return nein("Die Rolle des Personendatensatzes weicht von der eines ruhenden Zugangs ab. Nichts wird entsperrt.");
+  const rolle = person.rolle ?? wieder[0].rolle;
+  /* Die eigene frühere Adresse zählt wie bei der Neuerteilung: die ruhenden Zugänge sind gerade nicht nutzbar. */
+  const kanaele = await kanaeleErmitteln(store, { raum, mandantId, personId, mandant, vorMs, personGilt: true, rolle,
+    zielAccountId: null, zugaenge: zugaenge.map((z) => (z.person === personId ? { ...z, gilt: false } : z)) });
+  const plan = { raum, mandantId, betrieb, personId, art: "entsperren", anfrageAm, stand: String(stand), rolle,
+    einheit: wieder[0].einheit, personGilt: true, austrittAufheben: false, sperreUebergangen: false, ruhtBisher: true,
+    zugaenge: wieder.map((z) => ({ art: z.art, rolle: z.rolle, einheit: z.einheit,
+      kennung: sha(z.art === "konto" ? z.accountId : z.schluessel).slice(0, 10) })).sort((a, b) => a.kennung.localeCompare(b.kennung)),
+    konten: wieder.filter((z) => z.art === "konto").map((z) => z.accountId).sort(),
+    ziel: null, ersetzteCodes: [], kanaele };
   return { ...plan, abdruck: sha(JSON.stringify(plan)).slice(0, 16),
     anzeige: { betrieb: String(mandant.name || raum), person: [person.vorname, person.name].filter(Boolean).join(" ") } };
 }
@@ -361,6 +401,10 @@ export async function wiedererteilen(store, { wunsch, bestaetigung, kanal, zusti
     austrittAufgehoben: plan.austrittAufheben, sperreUebergangen: plan.sperreUebergangen, ...(plan.ziel ? { konto: sha(plan.ziel.accountId).slice(0, 10) } : {}) };
   await vorgangsbuchSchreiben(verz, { ...vermerk, schritt: "beginn" });
 
+  if (plan.art === "entsperren") {
+    await entsperren(store, plan);
+    return abschliessen(store, verz, vermerk, plan, {}, aktenzeichen);
+  }
   if (plan.austrittAufheben) {
     const frisch = await betriebLesen(store, plan.raum, plan.mandantId);
     const bestand = structuredClone(frisch.bestand);
@@ -375,15 +419,39 @@ export async function wiedererteilen(store, { wunsch, bestaetigung, kanal, zusti
     await widerrufen(store, plan.ersetzteCodes, "wiedererteilung-ersetzt");
   }
 
+  /* Ruht noch etwas (bloße Statussperre), endet es endgültig, bevor das Neue entsteht: nichts Altes lebt neben ihm. */
+  if (plan.ruhtBisher) {
+    const wer = [{ mandantId: plan.mandantId, personId: plan.personId }];
+    await zugaengeDerPersonenZurueckziehen(store, { raum: plan.raum, personen: wer, durch: RUECKKEHR });
+    if (!(await ruheAufheben(store, plan.raum, wer, { durch: "betreiber-wiedererteilung" })).ok)
+      return nein("Die Ruhe ließ sich nicht aufheben (Stand geändert). Nichts erteilt.");
+  }
+
   const ergebnis = plan.art === "code"
     ? await codeErteilen(store, plan, aktenzeichen)
     : await kontoZuordnen(store, plan);
+  return abschliessen(store, verz, vermerk, plan, ergebnis, aktenzeichen);
+}
 
+/** Erst alles Laufende beenden (Sitzungen, Kontoanmeldungen, Schlüssel, Feed), dann die Ruhe aufheben. */
+async function entsperren(store, plan) {
+  const wer = [{ mandantId: plan.mandantId, personId: plan.personId }];
+  await sitzungenDerPersonenBeenden(store, { raum: plan.raum, personen: wer, feeds: true });
+  for (const accountId of plan.konten) {
+    const r = /** @type {any} */ (await ueberallAbmelden(accountId));
+    if (!r || r.fehler) return nein("Die Sitzungen des Kontos ließen sich nicht beenden. Nichts entsperrt.");
+  }
+  if (!(await ruheAufheben(store, plan.raum, wer, { durch: "betreiber-wiedererteilung" })).ok)
+    return nein("Die Ruhe ließ sich nicht aufheben (Stand geändert). Nichts entsperrt.");
+}
+
+async function abschliessen(store, verz, vermerk, plan, ergebnis, aktenzeichen) {
   await vorgangsbuchSchreiben(verz, { ...vermerk, schritt: "fertig" });
   let protokolliert = true;
   try {
     await protokoll("einrichten", PROTOKOLL_WER, "erfolg",
-      `Zugang neu erteilt (${plan.art}, ${plan.rolle}) · Aktenzeichen ${aktenzeichen}`
+      (plan.art === "entsperren" ? `Ruhender Zugang entsperrt (${plan.rolle}) · Aktenzeichen ${aktenzeichen}`
+        : `Zugang neu erteilt (${plan.art}, ${plan.rolle}) · Aktenzeichen ${aktenzeichen}`)
         + (plan.sperreUebergangen ? " · Sperre übergangen" : ""), { mandantId: plan.mandantId, weg: "werkzeug" });
   } catch { protokolliert = false; }
   return { plan, ...ergebnis, protokolliert };

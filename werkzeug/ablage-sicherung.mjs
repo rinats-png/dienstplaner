@@ -864,15 +864,17 @@ const raeumeIn = async (store) => {
 
 /**
  * Ein Austritt sperrt nichts; ein älterer Stand ließe die Person wieder gelten und damit ihre Zugänge. Wer laut der
- * BISHERIGEN Ablage nicht gilt, laut Sicherung aber gilt, ist ein Rückkehrer (dieselbe Regel wie beim Speichern):
- * seine Zugänge enden in der Stufe, mit Eintrag in die Widerrufbücher, bevor getauscht wird. Ohne bisherigen Stand
+ * BISHERIGEN Ablage ausgeschieden, anonymisiert oder entfernt ist, laut Sicherung aber gilt, ist ein Rückkehrer
+ * (dieselbe Regel wie beim Speichern): seine Zugänge enden in der Stufe, mit Eintrag in die Widerrufbücher, bevor
+ * getauscht wird. Wer bisher nur deaktiviert ist oder ruht, ruht auch im zurückgespielten Stand (`zugangRuht`). Ohne bisherigen Stand
  * (neuer Rechner) ist das nicht erkennbar; dann wird es gemeldet.
  * @param {{ziel: string, stufe: string, zustandsVerz: string|null, jetzt: Date,
  *   meldung: (s: string) => void}} o
  */
 export async function austritteAbgleichen({ ziel, stufe, zustandsVerz, jetzt, meldung, ungeprueftErlaubt = false }) {
   /* Erst hier geladen: Die übrigen Befehle des Werkzeugs brauchen nichts davon. */
-  const [{ bestandKernLesenStreng, betriebsfolgeNachtragen }, { rueckkehrer }, { betriebstag }, { frueherVerwendet },
+  const [{ bestandKernLesenStreng, betriebsfolgeNachtragen, ruheNachtragen }, { rueckkehrer, ruheFortschreiben },
+    { betriebstag }, { frueherVerwendet },
     { zugaengeDerPersonenZurueckziehen, BETRIEB_ENTFERNT }, { betriebsfolgeNachRuecksprung }] = await Promise.all([import("../server/lib/bestand.mjs"),
     import("../server/lib/rueckkehr.mjs"), import("../server/lib/betriebszeit.mjs"),
     import("../server/lib/fruehere-kennungen.mjs"), import("../server/lib/wiedereintritt-zugaenge.mjs"),
@@ -881,6 +883,7 @@ export async function austritteAbgleichen({ ziel, stufe, zustandsVerz, jetzt, me
   /** @type {Map<string, {mandantId: string, personId: string, betriebEntfernt?: boolean}[]>} */ const jeRaum = new Map();
   /** @type {string[]} */ const unklar = [];
   /** @type {Map<string, any>} Raum → Verlauf der Betriebsliste */ const folgen = new Map();
+  /** @type {Map<string, {mandantId: string, personId: string}[]>} */ const ruhende = new Map();
   /** @type {string[]} */ const ohneVermerk = [];
   let fehlend = 0, entfernte = 0;
   const bisher = await aufOrdnern(ziel, null, raeumeIn);
@@ -911,6 +914,10 @@ export async function austritteAbgleichen({ ziel, stufe, zustandsVerz, jetzt, me
       /* Nie still übergehen: Ohne lesbaren Stand lässt sich nichts vergleichen. */
       if (!alt || !neu) { unklar.push(raum); continue; }
       let zurueck = rueckkehrer(alt.bestand, neu.bestand, heute);
+      const ruht = (ruheFortschreiben(alt.bestand, neu.bestand, heute).mandanten || []).flatMap((m) =>
+        (m && Array.isArray(m.personen) ? m.personen : []).filter((p) => p && p.zugangRuht)
+          .map((p) => ({ mandantId: m.id, personId: String(p.id) })));
+      if (ruht.length) ruhende.set(raum, ruht);
       const unbekannt = zurueck.filter((x) => x.unbekannt);
       if (unbekannt.length) zurueck = [...zurueck.filter((x) => !x.unbekannt),
         ...await aufOrdnern(ziel, null, (st) => frueherVerwendet(st, raum, unbekannt))];
@@ -946,6 +953,9 @@ export async function austritteAbgleichen({ ziel, stufe, zustandsVerz, jetzt, me
   if (fehlend)
     meldung(`Austrittsabgleich: ${fehlend} Raum/Räume der Sicherung haben keinen bisherigen Stand (gelöscht oder beiseitegelegt) `
       + "und sind nicht abgeglichen.");
+  if (ruhende.size) await aufOrdnern(stufe, null, async (st) => {
+    for (const [raum, liste] of ruhende) await ruheNachtragen(st, raum, liste);
+  });
   if (!jeRaum.size && !folgen.size) return { personen: 0 };
   if (!zustandsVerz)
     throw new SicherungsFehler("Die Sicherung ließe ausgeschiedene Personen wieder gelten. Ihre Zugänge zu beenden braucht "

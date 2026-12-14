@@ -162,6 +162,10 @@ describe("Reaktivierung (D1g): ein widerrufener Verweis wird nie wieder gültig"
     /* S1 (rueckkehr.mjs): Auch Sitzung und Code von vorher sind zu; neu vergeben ist eine eigene Handlung. */
     expect((await anfrage(kalender, "/kalender/einrichten", { token: G.reakt.token, rumpf: {} })).status).toBe(401);
     await kontoSchreiben(laden(), ablageSchluessel("FEED-NEU0-0001"), { name: "reakt", bestand: RAUM, rolle: "mitarbeiter", person: "reakt", betrieb: 0, mandantId: "m-a" });
+    /* Bloßes „aktiv“ öffnet auch keinen neuen Code: Die Ruhe muss ausdrücklich aufgehoben werden. */
+    expect((await anfrage(daten, "/api/anmelden", { rumpf: { zugangscode: "FEED-NEU0-0001" } })).status).toBe(403);
+    expect((await B.ruheAufheben(laden(), RAUM, [{ mandantId: "m-a", personId: "reakt" }], { durch: "Pruefung" })).ok).toBe(true);
+    expect((await feed(G.reakt.geheim)).status).toBe(404);
     const token = (await anfrage(daten, "/api/anmelden", { rumpf: { zugangscode: "FEED-NEU0-0001" } })).token;
     const e = await anfrage(kalender, "/kalender/einrichten", { token, rumpf: {} });
     expect(e.status, e.text).toBe(200);

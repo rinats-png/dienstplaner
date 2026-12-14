@@ -80,11 +80,12 @@ import { ablageSchluessel, altHash, neuHash, gleich } from "./codes.mjs";
 import { darfVergeben } from "./rollenvergabe.mjs";
 import { kiBrPauseAktiv } from "./ki-steuerung.mjs";
 import { darf, eigenerMandant, wirksameRolle, sitzungsRolleBekannt } from "./rechte.mjs";
-import { aktivePerson } from "./personengueltig.mjs";
+import { aktivePerson, geltendePerson } from "./personengueltig.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
 import { betriebFuerNeuenCode, stelleDerKennung, codeBindung } from "./erstbefuellung.mjs";
 import { bindungEntwertet } from "./betriebsfolge.mjs";
 import { unterRaumsperre } from "./raumsperre.mjs";
+import { bestandLesenStreng, ruheAufheben } from "./bestand.mjs";
 import { rollenPflicht, rollenFaktorFrisch, rollenFaktorEingerichtet, rollenZweifaktorId } from "./betreiber-zweifaktor.mjs";
 import { zweifaktorStand } from "./zweifaktor.mjs";
 import { zugangZweiteLeitungAn } from "./schalter.mjs";
@@ -741,8 +742,9 @@ export async function einladungAusstellen(store, { sitzung: s, bestand, personId
 
   if (typeof personId !== "string" || !personId || personId.length > 80)
     return nein(400, "Keine Person angegeben.", "person fehlt");
-  /* Gesucht wird nur im eigenen Betrieb: Eine Person aus einem fremden Betrieb ist hier „gibt es nicht". */
-  const p = aktivePerson(m, personId, heuteBerlin(new Date(jetzt())));
+  /* Gesucht wird nur im eigenen Betrieb: Eine Person aus einem fremden Betrieb ist hier „gibt es nicht". Ruht ihr
+     Zugang nach einer Sperre (S1), ist die neue Einladung der ausdrückliche Weg zurück. */
+  const p = geltendePerson(m, personId, heuteBerlin(new Date(jetzt())));
   if (!p) return nein(404, "Diese Person gibt es in deinem Betrieb nicht (oder sie ist nicht aktiv).", "person unbekannt");
 
   if (rolle !== undefined && rolle !== null && rolle !== p.rolle)
@@ -757,8 +759,19 @@ export async function einladungAusstellen(store, { sitzung: s, bestand, personId
   /* N2: Laufnummer, Prüfung „schon ein Zugang" und das Ersetzen älterer Einladungen unter derselben Sperre wie
      das Einlösen — zwei gleichzeitige Ausstellungen lesen nicht beide dieselbe Nummer. */
   return unterRaumsperre(`@einladung:${ziel.raum}`, async () => {
+    /* S1: Ob der Zugang noch ruht, sagt der Stand unter dieser Sperre (eine Einladung davor kann ihn schon ersetzt
+       haben, dann darf dieser Aufruf den neuen Zugang nicht beenden). */
+    let ruht = false;
+    if (p.zugangRuht) {
+      try {
+        const frisch = await bestandLesenStreng(store, ziel.raum);
+        const fm = frisch && frisch.bestand && (frisch.bestand.mandanten || []).find((x) => x && x.id === ziel.mandantId);
+        ruht = !!geltendePerson(fm, ziel.person, heuteBerlin(new Date(jetzt())))?.zugangRuht;
+      } catch { return nein(503, NICHT_LESBAR, "bestand nicht lesbar"); }
+    }
     try {
-      if (await aktiverZugangVorhanden(store, { ...ziel, bestand }))
+      /* Ein ruhender Zugang zählt nicht — er endet unten endgültig, bevor die neue Einladung entsteht. */
+      if (!ruht && await aktiverZugangVorhanden(store, { ...ziel, bestand }))
         return nein(409, "Diese Person hat schon einen Zugang. Ein Code gehört genau einer Person — "
           + "für einen neuen bitte den alten zuerst sperren.", "zugang vorhanden");
     } catch { return nein(503, NICHT_LESBAR, "konten nicht lesbar"); }
@@ -802,6 +815,19 @@ export async function einladungAusstellen(store, { sitzung: s, bestand, personId
     const vermerkZweit = bestaetigtZweit ? { zweiteLeitung: { stand: "bestaetigt" } }
       : ohneZweite ? { zweiteLeitung: { stand: "entfallen", grund: grundZweit } } : {};
     const am = new Date(jetzt()).toISOString();
+    if (ruht) {
+      /* S1 (rueckkehr.mjs): Erst enden alle alten Zugänge dieser Person endgültig, dann endet die Ruhe. Scheitert ein
+         Schritt, entsteht keine Einladung; die alten Zugänge sind dann beendet oder ruhen weiter. */
+      try {
+        const { zugaengeDerPersonenZurueckziehen, NEUE_EINLADUNG } = await import("./wiedereintritt-zugaenge.mjs");
+        const wer = [{ mandantId: ziel.mandantId, personId: ziel.person }];
+        await zugaengeDerPersonenZurueckziehen(store, { raum: ziel.raum, personen: wer, durch: NEUE_EINLADUNG });
+        const frei = await ruheAufheben(store, ziel.raum, wer, { durch: NEUE_EINLADUNG });
+        if (!frei.ok) return nein(409, "Der Betrieb hat sich geändert. Bitte neu laden und erneut einladen.", "ruhe: stand geändert");
+      } catch { return nein(503, NICHT_LESBAR, "ruhender zugang nicht beendet"); }
+      await protokoll("zugang", k, "erfolg", "Ruhender Zugang durch neue Einladung ersetzt: alte Zugänge beendet",
+        { rolle: s.rolle, person: s.person ?? null, mandantId: ziel.mandantId });
+    }
     try {
       /* Ältere offene Einladungen dieser Person werden widerrufen (Grund „ersetzt"). Zusätzlich entwertet die
          neue Laufnummer jede ältere — auch eine, die in der Liste fehlt. */
