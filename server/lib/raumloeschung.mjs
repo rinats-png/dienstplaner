@@ -325,9 +325,40 @@ export async function raumLoeschen(store, sitzungen, raum, opt = undefined) {
   /* S1 (fruehere-kennungen.mjs): früher vergebene Personenkennungen gehören zum Raum. */
   await praefixWeg(`fruehere-kennungen:${encodeURIComponent(raum)}:`);
 
+  /* 4b. V21: Einladungen des Raums. Ein offenes Token ist ein Zugang in Wartestellung: Blieb es liegen, ließ es sich nach
+     einer Neuanlage unter demselben Namen (gleiche Betriebs- und Personenkennung, Frist sieben Tage) noch einlösen.
+     Zuerst die Token (am Inhalt erkannt, auch ohne Listeneintrag), dann je Eintrag Vermerke und Laufnummer, der Eintrag
+     zuletzt — er ist der Wegweiser für einen zweiten Versuch. Schlüsselform wie in einladungen.mjs. Ein dauerhaft
+     unlesbarer Eintrag (womöglich eines fremden Raums, ohnehin nicht einlösbar) hält die Löschung nicht auf. */
+  const vorEinladungen = fehler.length;
+  const { dauerhaftUnlesbar } = await import("./konten.mjs");
+  try {
+    const { blobs } = await store.list({ prefix: "token:" });
+    for (const b of blobs) {
+      let t = null;
+      try { t = await store.get(b.key, { type: "json" }); }
+      catch (e) { if (!dauerhaftUnlesbar(e)) fehler.push({ schluessel: b.key, grund: grundVon(e) }); continue; }
+      if (t && t.zweck === "einladung" && t.bestand === raum) await weg(b.key);
+    }
+  } catch (e) { fehler.push({ schluessel: "token:*", grund: grundVon(e) }); }
+  /* Blieb womöglich ein Token liegen, bleiben Vermerke und Laufnummer: Sie halten ältere Einladungen gesperrt. */
+  if (fehler.length === vorEinladungen) try {
+    const { einladungsSchluessel } = await import("./einladungen.mjs");
+    const { blobs } = await store.list({ prefix: "einladung:" });
+    for (const b of blobs) {
+      let v = null;
+      try { v = await store.get(b.key, { type: "json" }); }
+      catch (e) { if (!dauerhaftUnlesbar(e)) fehler.push({ schluessel: b.key, grund: grundVon(e) }); continue; }
+      if (!v || v.raum !== raum) continue;
+      for (const k of einladungsSchluessel(v)) if (await store.get(k, { type: "json" })) await weg(k);
+      await weg(b.key);
+    }
+  } catch (e) { fehler.push({ schluessel: "einladung:*", grund: grundVon(e) }); }
+
   /* Variante A (Entscheidung 12.12.2026 19:00 Nr. 6): Identitätsklärungen, festgehaltene Personenverknüpfungen und Trennungen
-     gehören zum Raum. Ihr Schlüssel ist ein Hash (Raum nicht im Präfix) — daher je Eintrag am Feld `raum` erkannt. */
-  for (const praefix of ["identitaetsklaerung:", "personenverknuepfung:", "personentrennung:"]) {
+     gehören zum Raum. Ihr Schlüssel ist ein Hash (Raum nicht im Präfix) — daher je Eintrag am Feld `raum` erkannt.
+     V21: ebenso Rückrufwege und Vertretungsbenennungen (kontowiederherstellung-vertretung.mjs). */
+  for (const praefix of ["identitaetsklaerung:", "personenverknuepfung:", "personentrennung:", "rueckrufweg:", "vertretung:"]) {
     try {
       const { blobs } = await store.list({ prefix: praefix });
       for (const b of blobs) {
