@@ -22,17 +22,27 @@
      Kennung, die keiner Sitzung gehört (daten.mjs).
    - Die Zahl der Wartenden je Schlüssel ist begrenzt; darüber hinaus gilt die
      Absage der Lesegrenze (503, nichts gelesen, nichts gespeichert).
+   - Ein Anteil (Konto) hält davon höchstens JE_ANTEIL: Eines allein füllt die
+     Reihe nicht, die allen anderen des Raums gehört.
    ========================================================================== */
 import { AsyncResource } from "node:async_hooks";
 import { LESEN_BELEGT } from "./lesegrenze.mjs";
 
 export const WARTEND_JE_SCHLUESSEL = 300;
+/** Zugleich offene Anfragen eines Anteils, laufend und wartend — wie die wartenden je Sitzung der Lesegrenze. */
+export const JE_ANTEIL = 24;
 /** Längste Wartezeit einer Anfrage (ms) — unter der Zeitgrenze, nach der die Oberfläche einen Stempel abbricht (20 s). */
 export const FRIST_MS = 18_000;
 
 /** @typedef {{ ok: (w: any) => void, nein: (e: any) => void, lesen: () => Promise<any> }} Wartender */
 /** schluessel → { naechste: Set<Wartender> } — vorhanden, solange ein Durchgang läuft. */
 const laufend = new Map();
+/** anteil → zugleich offene Anfragen */
+const jeAnteil = new Map();
+const anteilZaehlen = (anteil, n) => {
+  const jetzt = (jeAnteil.get(anteil) || 0) + n;
+  if (jetzt > 0) jeAnteil.set(anteil, jetzt); else jeAnteil.delete(anteil);
+};
 
 /** Tief einfrieren (gelesenes JSON: keine Zyklen). */
 function einfrieren(x) {
@@ -66,13 +76,15 @@ async function durchgang(schluessel, gruppe) {
  * @template T
  * @param {string} schluessel  wer dasselbe lesen will, nennt denselben Schlüssel
  * @param {() => Promise<T>} lesen
- * @param {{ fristMs?: number }} [o]
+ * @param {{ fristMs?: number, anteil?: string }} [o]  `anteil`: wessen Anfrage das ist
  * @returns {Promise<T>}
  */
-export function gemeinsamLesen(schluessel, lesen, { fristMs = FRIST_MS } = {}) {
+export function gemeinsamLesen(schluessel, lesen, { fristMs = FRIST_MS, anteil = "" } = {}) {
   let tor = laufend.get(schluessel);
+  if (anteil && (jeAnteil.get(anteil) || 0) >= JE_ANTEIL) return Promise.reject(belegt());
   if (tor && tor.naechste.size >= WARTEND_JE_SCHLUESSEL) return Promise.reject(belegt());
-  return new Promise((erfuellt, verworfen) => {
+  if (anteil) anteilZaehlen(anteil, 1);
+  const warten = new Promise((erfuellt, verworfen) => {
     /** @type {Set<Wartender> | null} */
     let gruppe = null;
     const wartender = {
@@ -91,4 +103,5 @@ export function gemeinsamLesen(schluessel, lesen, { fristMs = FRIST_MS } = {}) {
       void durchgang(schluessel, gruppe);
     }
   });
+  return anteil ? warten.finally(() => anteilZaehlen(anteil, -1)) : warten;
 }

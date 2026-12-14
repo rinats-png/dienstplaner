@@ -13,12 +13,14 @@
    mit 503/429 ist kein Befund, mit --wiederholen am Ende doch.
 
      werkzeug/p0-last.sh -- --personen 150 --monate 24 [--parallel 50]
-       [--laeufe 3] [--ablauf stempel|voll|lesen] [--wiederholen] [--spur]
+       [--laeufe 3] [--ablauf stempel|voll|lesen|zeit [--abrufe 24] [--kbs R]] [--wiederholen] [--spur]
        [--code <Ordner mit server.mjs>] [--segmentweise] [--kerne 3] [--teilput 20] [--profil]
        [--wellen 2]  (Welle 1 „start“, Welle 2 „ende“)  [--schalter CENTRIC_…,…]  [--gc]  [--nebenher N]
        [--doppelt]           jeder Stempel zweimal zugleich mit derselben Kennung
        [--korrektur]         offene Korrekturrevision für den Vormonat
        [--langsam N]         N Abrufe der Leitung, deren Antwort nie gelesen wird (vor der Welle geöffnet)
+       [--kollege]           danach liest eine andere Person des Raums (Status in `kollege`)
+       [--flut N [--vorlauf ms]]  ein Konto hält während der Wellen N Stempelanfragen zugleich offen (Welle nach 1500 ms)
        [--drossel N --kbs 2048]  N Abrufe, die mit dieser Rate lesen; müssen vollständig ankommen
        [--abwarten S]        danach S Sekunden warten und zählen, wie viele nie gelesene Abrufe der Server beendet hat
    ========================================================================== */
@@ -206,8 +208,34 @@ async function lauf(nr) {
     if (f) befund(`${was}: Antwort fehlerhaft (${f})`);
   };
   const langsame = [];
+  const zaehlen = (l) => l.reduce((a, x) => ((a[x] = (a[x] || 0) + 1), a), {});
   try {
     erg.leerlaufMB = await status("VmRSS");
+    /* zeit: --abrufe N nacheinander durch die Leitung, Dauer je Abruf (nach einem Vorlauf); mit --kbs gedrosselt gelesen. */
+    if (ABLAUF === "zeit") {
+      const kbs = Number(wert("--kbs", 0));
+      const holen = async () => {
+        if (!kbs) return anfrage("/api/bestand", { token: leitung.token });
+        const t0 = performance.now(), r = await langsamerAbruf(leitung.token, kbs).ende;
+        return { ...r, ms: performance.now() - t0 };
+      };
+      await holen();
+      let laeuft = true; const puls = [];
+      const pulsen = (async () => { while (laeuft && !tot()) { puls.push((await anfrage("/gesund")).ms); await new Promise((r) => setTimeout(r, 5)); } })();
+      const ms = [], stati = {};
+      let bytes = 0;
+      for (let i = 0; i < Number(wert("--abrufe", 24)); i++) {
+        const r = await holen();
+        stati[r.status] = (stati[r.status] || 0) + 1;
+        if (i === 0) lesenPruefen("Lesen", r);
+        if (r.status === 200) { ms.push(r.ms); bytes = r.bytes; }
+      }
+      laeuft = false; await pulsen;
+      Object.assign(erg, { status: stati, antwortMB: Math.round(bytes / 10485.76) / 100, medianMs: Math.round(perzentil(ms, 0.5)),
+        maxMs: Math.round(perzentil(ms, 1)), gesundP95Ms: Math.round(perzentil(puls, 0.95)), gesundMaxMs: Math.round(perzentil(puls, 1)),
+        rssSpitzeMB: await status("VmHWM") });
+      return erg;
+    }
     if (ABLAUF === "voll" || ABLAUF === "lesen") {
       const gelesen = [];
       for (let i = 0; i < 3; i++) {
@@ -251,7 +279,9 @@ async function lauf(nr) {
     for (let i = 0; i < Number(wert("--langsam", 0)); i++) { const x = langsamerAbruf(leitung.token, 0); langsame.push(x); await x.kopf; }
     const gedrosselt = [];
     for (let i = 0; i < Number(wert("--drossel", 0)); i++) { const x = langsamerAbruf(leitung.token, Number(wert("--kbs", 2048))); gedrosselt.push(x); await x.kopf; }
-    if (langsame.length) erg.langsam = (await Promise.all(langsame.map((x) => x.kopf))).join(" ");
+    if (langsame.length) erg.langsam = zaehlen(await Promise.all(langsame.map((x) => x.kopf)));
+    /* --kollege: eine andere Person des Raums liest, während die Abrufe offen sind. */
+    if (hat("--kollege")) erg.kollege = (await anfrage("/api/bestand", { token: ma[0].token })).status;
     /* Jede Person stempelt einmal, alle zugleich, mit Ereigniskennung wie die Oberfläche. --wiederholen: wie der
        Stempelpuffer — bei 503/429 oder Abbruch dieselbe Kennung nach Retry-After noch einmal. */
     const versuche = [];
@@ -268,6 +298,16 @@ async function lauf(nr) {
       }
       return { ...r, person: s.person, art, id, gesamtMs: performance.now() - t0 };
     };
+    /* --flut N: EIN Konto (Leitung) hält während der Wellen N Stempelanfragen zugleich offen. */
+    let flut = true; const flutStatus = {};
+    const flutend = Array.from({ length: Number(wert("--flut", 0)) }, async () => {
+      while (flut && !tot()) {
+        const r = await anfrage("/api/stempeln", { methode: "POST", token: leitung.token,
+          rumpf: { art: "start", lat: ort.lat, lon: ort.lon, accuracy: 20, clientEventId: randomUUID() } });
+        flutStatus[r.status] = (flutStatus[r.status] || 0) + 1;
+      }
+    });
+    if (flutend.length) await new Promise((ok) => setTimeout(ok, Number(wert("--vorlauf", 1500))));
     /* Eine Welle; --doppelt schickt jeden Stempel zweimal zugleich. Je Person: die erfolgreiche Antwort, sonst die erste. */
     const welle = async (art) => {
       const paare = await Promise.all(ma.slice(0, PARALLEL).map((s) => {
@@ -288,6 +328,8 @@ async function lauf(nr) {
       enden = await welle("ende");
       erg.welle2Ms = Math.round(performance.now() - t1);
     }
+    flut = false; await Promise.all(flutend);
+    if (flutend.length) erg.flut = flutStatus;
     const neben = await nebenher;
     if (neben.length) { erg.nebenher = neben.map((r) => r.status).join(" "); neben.forEach((r) => lesenPruefen("Lesen nebenher", r)); }
     laeuft = false; await pulsen;
@@ -302,8 +344,10 @@ async function lauf(nr) {
       const l = await Promise.all(langsame.map((x) => x.ende));
       erg.langsamNachWarten = l.map((r) => (r.status === 200 ? (r.voll ? "vollständig" : "vom Server beendet") : r.status)).join(", ");
     }
-    const zaehlen = (l) => l.reduce((a, x) => ((a[x] = (a[x] || 0) + 1), a), {});
     erg.status = zaehlen(antworten.map((r) => `${r.status}${r.daten && r.daten.code ? ` ${r.daten.code}` : ""}`));
+    /* Andere Absagen als Last (503/429) mit Meldung zeigen. */
+    const sonst = antworten.filter((r) => typeof r.status === "number" && r.status !== 200 && r.status !== 503 && r.status !== 429);
+    if (sonst.length) erg.sonst = zaehlen(sonst.map((r) => `${r.status} ${JSON.stringify(r.daten)}`.slice(0, 200)));
     erg.versuche = zaehlen(versuche);
     const ms = antworten.map((r) => r.gesamtMs);
     Object.assign(erg, { p50: Math.round(perzentil(ms, 0.5)), p95: Math.round(perzentil(ms, 0.95)), max: Math.round(perzentil(ms, 1)),
@@ -338,8 +382,10 @@ async function lauf(nr) {
     let fremd = 0;
     for (const t of TAFELN) {
       const jetzt = mandant[t] || {};
-      for (const [k, v] of saat[t]) if (!erwartet.has(k) && JSON.stringify(jetzt[k]) !== v) fremd += 1;
-      for (const k of Object.keys(jetzt)) if (!saat[t].has(k) && !erwartet.has(k)) fremd += 1;
+      /* Was das flutende Konto für sich selbst gestempelt hat, ist keine fremde Änderung. */
+      const eigen = (k) => erwartet.has(k) || (hat("--flut") && k.startsWith(`${leitung.person}|`));
+      for (const [k, v] of saat[t]) if (!eigen(k) && JSON.stringify(jetzt[k]) !== v) fremd += 1;
+      for (const k of Object.keys(jetzt)) if (!saat[t].has(k) && !eigen(k)) fremd += 1;
     }
     erg.gespeichert = antworten.filter((r) => gebucht(r) > 0).length;
     erg.falscherErfolg = alle.filter((r) => ok(r) && !gebucht(r)).length;
