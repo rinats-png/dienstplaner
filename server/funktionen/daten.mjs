@@ -245,12 +245,12 @@ const antwort = (daten, status = 200, kopf = {}) =>
 const antwortStrom = (daten, status = 200, kopf = {}) =>
   new Response(jsonStrom(daten), { status, headers: jsonKopf(kopf) });
 
-/* Größere Betriebe (Größe auf der Platte ab ANTWORTPUFFER.abBytes): GET /api/bestand baut weder die Antwort noch die
-   Zählung für die Lesebremse als einen Text von der Größe des Bestands — neben dem gelesenen Bestand reicht der Speicher
-   dafür nicht. Gleiche Bytes, gleiche Kopfzeilen; verdichtet gehalten und auf ein Budget angerechnet, bis die
-   Gegenstelle sie abgeholt hat (lib/antwortpuffer.mjs). */
-const antwortGepuffert = (raum) => async (daten, status = 200, kopf = {}) =>
-  new Response(await jsonGepuffert(daten, raum), { status, headers: jsonKopf(kopf) });
+/* Größere Betriebe (Größe auf der Platte ab ANTWORTPUFFER.abBytes): Die Antwort von GET /api/bestand bleibt auf ein
+   Budget angerechnet, bis die Gegenstelle sie abgeholt hat; große werden dabei nicht als ein Text von der Größe des
+   Bestands gebaut — neben dem gelesenen Bestand reicht der Speicher dafür nicht. Gleiche Bytes, gleiche Kopfzeilen
+   (lib/antwortpuffer.mjs). */
+const antwortGepuffert = (raum, konto, groesse) => async (daten, status = 200, kopf = {}) =>
+  new Response(await jsonGepuffert(daten, raum, { konto, groesse }), { status, headers: jsonKopf(kopf) });
 
 /* --------------------------------------------------------------------------
    DER RUMPF EINER ANFRAGE
@@ -2133,7 +2133,8 @@ async function behandeln(req, context, ctx) {
           await lesenAnmelden(anteil, req, store, s0, true, true,
             { sitzung: `kern:${s0.bestand}`, betrieb: `${s0.bestand}|kern` });
           try { return await bestandKernLesenStreng(store, s0.bestand); } finally { anteil.lesen.frei(); }
-        });
+          /* Je Konto begrenzt (auch über mehrere Sitzungen): Eines allein füllt die Reihe des Raums nicht. */
+        }, { anteil: `${s0.bestand}|${s0.konto || s0.herkunft?.accountId || `${s0.mandantId ?? s0.betrieb}|${s0.person ?? s0.rolle}`}` });
       }
       if (kernGelesen === undefined) await lesenAnmelden(ctx, req, store, s0, !lesend);
       if (kernGelesen === undefined) kernGelesen = await bestandKernLesenStreng(store, s0.bestand);
@@ -2266,13 +2267,17 @@ async function behandeln(req, context, ctx) {
       if (schichtmodellWirkungWirksam() && s.rolle !== "betreiber" && !s.nurSicherung
         && await wirkungsbeginnBeobachtenEinmal(store, s.bestand)) bestandGelesen = undefined;   // M-6: frisch lesen
       /* Offene Antworten begrenzen: vor dem Lesen fragen, ob noch Platz ist (503 LESEN_BELEGT mit Retry-After). */
-      const gross = ((await raumGroesseAblage(store, String(s.bestand))) ?? 0) >= ANTWORTPUFFER.abBytes;
-      if (gross) antwortPlatzPruefen(String(s.bestand));
+      const groesseG = (await raumGroesseAblage(store, String(s.bestand))) ?? 0;
+      const gross = groesseG >= ANTWORTPUFFER.abBytes;
+      /* Das Konto (Prüfsumme des Zugangs), damit eines allein nicht allen Platz belegt; ohne Angabe die Person. */
+      const kontoG = typeof s0.konto === "string" && s0.konto ? `k:${s0.konto}` : kennungPerson(s);
+      if (gross) antwortPlatzPruefen(String(s.bestand), kontoG);
       const mit = await bestandJetzt();
       if (mit) groesseMerken(s.bestand, mit.bestand);
       /* W144: Mit CENTRIC_BESTAND_STROM zählt die Bytes und schreibt die Antwort in Häppchen (unten antwortStrom). */
       const strom = bestandStromAn();
-      const bytesG = mit ? (strom || gross ? await bytesMerkenH(s.bestand, mit) : bytesMerken(s.bestand, mit)) : null;
+      /* Die Zählung in Häppchen nur, wo ein Text von der Größe des Bestands zu viel wäre. */
+      const bytesG = mit ? (strom || groesseG > ANTWORTPUFFER.direktBytes ? await bytesMerkenH(s.bestand, mit) : bytesMerken(s.bestand, mit)) : null;
       /* Delta-Review e8b9b93d, Punkt 3: Gilt für den Betrieb dieser Sitzung das strenge Regime (lib/erstleitung.mjs)?
          Die Oberfläche (src/app/zugangssitzung.js) richtet sich danach: nicht streng = bisheriger Ablauf. Nur ein
          Wahrheitswert, keine personenbezogene Angabe; am Server ermittelt, nie aus der Anfrage. */
@@ -2309,7 +2314,7 @@ async function behandeln(req, context, ctx) {
          ohne `fenster`. Der ETag einer Fensterantwort ist für den Voll-PUT ungültig (409 statt Monate zu verlieren). */
       const fensterAktiv = fensterG && teileG ? fensterG : null;
       /* `await`: Eine Absage beim Puffern (LESEN_BELEGT) gehört in die Fehlerbehandlung des Handlers. */
-      return await (strom ? antwortStrom : gross ? antwortGepuffert(String(s.bestand)) : antwort)({ bestand: fensterAktiv ? sichtImFenster(sichtG, fensterAktiv) : sichtG,
+      return await (strom ? antwortStrom : gross ? antwortGepuffert(String(s.bestand), kontoG, groesseG) : antwort)({ bestand: fensterAktiv ? sichtImFenster(sichtG, fensterAktiv) : sichtG,
         etag: fensterAktiv ? `${mit.stand}${FENSTER_ETAG_ENDUNG}` : mit.stand, ...(teileG ? { teile: teileG } : {}),
         /* Oberfläche (src/app/lesefenster.js): `monate` = alle Monate der vollen Sicht, damit sie genau den Rest nachlädt
            und Vollständigkeit prüft; `fensterAngebot` = das Fenster steht dieser Sitzung zur Verfügung (nur mit Schalter). */

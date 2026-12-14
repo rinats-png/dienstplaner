@@ -8,22 +8,31 @@
    - Die Wiederholungsprüfung schlägt Tage nach, statt alle Stempel durchzugehen.
    - Ein großer Bestand wird beim Lesen nicht als ein Text gebaut; die Bytes bleiben gleich.
    - Offene Antworten sind auf ein Budget angerechnet; wer nicht liest, verliert die Verbindung.
+   - Ein Konto allein sperrt seinen Raum nicht, volle Räume sperren fremde nicht.
+   - Bis direktBytes entsteht die Antwort mit einem JSON.stringify; was liegen bleibt, wird verdichtet.
    - Auch bei offener Korrekturrevision wird gebündelt, ohne Mitwirkende zu verlieren.
    - Wartende beim gemeinsamen Lesen haben eine eigene Frist und hängen nicht an der ersten Sitzung.
+   - Ein Konto allein füllt diese Reihe nicht.
    Aufruf: npx vitest run pruefungen/p0-last-stempeln.test.js
    ========================================================================== */
-import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { gemeinsamLesen, WARTEND_JE_SCHLUESSEL } from "../server/lib/gemeinsam-lesen.mjs";
+import { gemeinsamLesen, JE_ANTEIL, WARTEND_JE_SCHLUESSEL } from "../server/lib/gemeinsam-lesen.mjs";
 import { mitStempelEintraegen } from "../server/lib/stempel-buendel.mjs";
-import { ANTWORTPUFFER, jsonGepuffert, offeneAntwortBytes } from "../server/lib/antwortpuffer.mjs";
+import { ANTWORTPUFFER, antwortPlatzPruefen, jsonGepuffert, offeneAntwortBytes, offeneRohBytes } from "../server/lib/antwortpuffer.mjs";
 import { SENDEFRIST, mitSendefristSenden } from "../server/lib/sendefrist.mjs";
 import { Readable, Writable } from "node:stream";
 import { ereignisFinden, stempelSchluessel, tagePlus } from "../server/lib/zeiterfassung.mjs";
 
 const kopien = { n: 0 };
+/* Wie oft wurde eine gehaltene Antwort zu bauen begonnen (eine Absage davor zählt nicht)? */
+const gebaut = vi.hoisted(() => ({ n: 0 }));
+vi.mock("../server/lib/antwortpuffer.mjs", async (original) => {
+  const echt = await original();
+  return { ...echt, jsonGepuffert: (...a) => { gebaut.n += 1; return echt.jsonGepuffert(...a); } };
+});
 /* Welche Stempeltafeln entstehen beim Ergänzen (eine je Lauf, nicht eine je Stempel)? */
 const tafeln = vi.hoisted(() => new Set());
 vi.mock("../server/lib/stempel-buendel.mjs", async (original) => {
@@ -40,11 +49,16 @@ const RAUM = "p0-last";
 const GROSS = "p0-last-gross";
 const GROSS2 = "p0-last-gross-2";
 const KORREKTUR = "p0-last-korrektur";
+const FLUT = "p0-last-flut";
+const tokensF = [];
 const TAG = "2026-11-10";
 const N = 30;
 let wurzel, laden, daten, B, LG;
 const tokens = [];
 let leitungGross, leitungGross2;
+/* Drei Räume über der Schwelle (rund 2 MB) mit je drei Konten der Leitung: mittel[raum][konto]. */
+const mittel = [];
+let mittelZweiteSitzung;
 const tokensK = [];
 
 let nr = 0;
@@ -92,6 +106,19 @@ beforeAll(async () => {
   leitungGross = await anmelden("LAST-GROS-0001", { bestand: GROSS, rolle: "leitung", person: "p0" });
   await B.bestandSchreiben(laden(), GROSS2, gross, { durch: "Pruefung" });
   leitungGross2 = await anmelden("LAST-GROS-0002", { bestand: GROSS2, rolle: "leitung", person: "p0" });
+  const klein = bestand([person(0, "leitung")]);
+  for (let i = 0; i < 70; i++) klein.mandanten[0].abweichungen[`p0|${tagePlus("2024-01-01", i)}`] = `F${"ü".repeat(15000)}`;
+  for (let r = 0; r < 3; r++) {
+    await B.bestandSchreiben(laden(), `p0-last-mittel-${r}`, klein, { durch: "Pruefung" });
+    mittel.push([]);
+    for (let k = 0; k < 3; k++)
+      mittel[r].push(await anmelden(`MITT-000${r}-000${k}`, { bestand: `p0-last-mittel-${r}`, rolle: "leitung", person: "p0" }));
+  }
+  mittelZweiteSitzung = (await anfrage("/api/anmelden", { rumpf: { zugangscode: "MITT-0000-0000" } })).token;
+  expect(mittelZweiteSitzung).toBeTruthy();
+  await B.bestandSchreiben(laden(), FLUT, bestand([person(0), person(1)]), { durch: "Pruefung" });
+  for (let i = 0; i < 2; i++)
+    tokensF.push(await anmelden(`FLUT-000${i}-0001`, { bestand: FLUT, rolle: "mitarbeiter", person: `p${i}` }));
   /* Offene Korrektur für Oktober; p5 hat am 31.10. um 22 Uhr begonnen und noch nicht ausgestempelt. */
   const k = bestand(Array.from({ length: N }, (_, i) => person(i)));
   k.mandanten[0].monatsabschluss = { "2026-10": { korrektur: { offen: true, anlass: "fehler", grund: "Prüfung der Bündelung" } } };
@@ -133,6 +160,34 @@ describe("gleichzeitige Stempel", () => {
     expect(antworten.map((a) => a.status)).toEqual(Array(N).fill(200));
     expect(kopien.n).toBe(0);
   });
+});
+
+describe("viele Stempelanfragen eines Kontos", () => {
+  it("füllen die gemeinsame Sitzungsprüfung nicht: Die Kollegin stempelt, der Überschuss bekommt 503", async () => {
+    const vorher = LG.LESEGRENZE.heap;
+    LG.LESEGRENZE.heap = () => ({ heap_size_limit: 1, used_heap_size: 1 });   // immer nur ein Lesen zugleich
+    LG.lesegrenzeZuruecksetzen();
+    /* Den einen Platz besetzen: Das gemeinsame Lesen wartet, alle Anfragen sammeln sich davor. */
+    const frei = await LG.lesenBelegen(1, { sitzung: "halt", betrieb: "halt" });
+    try {
+      let fertig = 0;
+      const zahl = WARTEND_JE_SCHLUESSEL + 60;
+      const flut = Array.from({ length: zahl }, () => anfrage("/api/stempeln", { token: tokensF[0], rumpf: { art: "start" } })
+        .then((a) => { fertig += 1; return a; }));
+      /* Abgewiesen wird sofort, was nicht warten darf; der Rest hängt am Lesen. */
+      await vi.waitFor(() => expect(fertig).toBeGreaterThanOrEqual(zahl - WARTEND_JE_SCHLUESSEL - 1), { timeout: 20_000, interval: 20 });
+      for (let v = -1; v !== fertig;) { v = fertig; await new Promise((r) => setTimeout(r, 200)); }
+      const kollegin = anfrage("/api/stempeln", { token: tokensF[1], rumpf: { art: "start" } });
+      await new Promise((r) => setTimeout(r, 200));
+      frei();
+      expect((await kollegin).status).toBe(200);
+      const antworten = await Promise.all(flut);
+      expect(antworten.filter((a) => a.status === 503 && a.code === "SPEICHERN_BELEGT")).toHaveLength(zahl - JE_ANTEIL);
+      expect(antworten.filter((a) => a.status === 200)).toHaveLength(1);
+      const m = (await B.bestandLesen(laden(), FLUT)).bestand.mandanten[0];
+      expect(Object.keys(m.einstempeln).sort()).toEqual([`p0|${TAG}`, `p1|${TAG}`]);
+    } finally { frei(); LG.LESEGRENZE.heap = vorher; }
+  }, 60000);
 });
 
 describe("großer Bestand beim Lesen", () => {
@@ -199,6 +254,110 @@ describe("offene Antworten", () => {
     const text = await new Response(await jsonGepuffert(wert, "t", { stueckZeichen: 1000 })).text();
     expect(text === Buffer.from(JSON.stringify(wert)).toString()).toBe(true);
     expect(offeneAntwortBytes()).toBe(0);
+  });
+});
+
+describe("ein Konto und volle Räume sperren andere nicht", () => {
+  const vorher = { ...ANTWORTPUFFER };
+  const offen = [];
+  const holenMit = async (token) => {
+    const a = await roh("/api/bestand", { token, methode: "GET" });
+    if (a.status === 200) offen.push(a);
+    return a;
+  };
+  const holen = (raum, konto) => holenMit(mittel[raum][konto]);
+  /* Lange Schonfrist: Angerechnet ist je Antwort genau der Sockel. */
+  const budget = (sockel) => Object.assign(ANTWORTPUFFER, { schonfristMs: 60_000, grenze: sockel * ANTWORTPUFFER.sockel });
+  afterEach(async () => {
+    for (const a of offen.splice(0)) await a.body.cancel();
+    Object.assign(ANTWORTPUFFER, vorher);
+    expect(offeneAntwortBytes()).toBe(0);
+    expect(offeneRohBytes()).toBe(0);
+  });
+
+  it("ein Konto hält höchstens jeKonto Antworten offen, auch mit einer zweiten Sitzung; die Kollegin liest weiter", async () => {
+    for (let i = 0; i < ANTWORTPUFFER.jeKonto; i++) expect((await holen(0, 0)).status, `Abruf ${i + 1}`).toBe(200);
+    const vorab = gebaut.n;
+    const zuViel = await holen(0, 0);
+    expect(zuViel.status).toBe(503);
+    expect((await zuViel.json()).code).toBe("LESEN_BELEGT");
+    expect((await holenMit(mittelZweiteSitzung)).status).toBe(503);
+    expect(gebaut.n).toBe(vorab);                      // abgewiesen, bevor etwas gebaut wurde
+    expect((await holen(0, 1)).status).toBe(200);
+    await offen.shift().body.cancel();
+    expect((await holen(0, 0)).status).toBe(200);
+  }, 60000);
+
+  it("ein Konto belegt ab der zweiten Antwort höchstens ein Viertel des Budgets", async () => {
+    budget(6);
+    expect((await holen(0, 0)).status).toBe(200);
+    expect((await holen(0, 0)).status).toBe(200);
+    expect((await holen(0, 0)).status).toBe(503);
+    expect((await holen(0, 1)).status).toBe(200);
+  }, 60000);
+
+  it("ein Raum belegt höchstens die Hälfte, abgewiesen wird vor dem Bauen; ein fremder Raum liest", async () => {
+    budget(4);
+    expect((await holen(0, 0)).status).toBe(200);
+    expect((await holen(0, 1)).status).toBe(200);
+    const vorab = gebaut.n;
+    expect((await holen(0, 2)).status).toBe(503);
+    expect(gebaut.n).toBe(vorab);
+    expect((await holen(1, 0)).status).toBe(200);
+  }, 60000);
+
+  it("füllen zwei Räume das Budget, bekommt ein dritter noch eine Antwort aus der Reserve — und nur die", async () => {
+    budget(4);
+    for (const raum of [0, 1]) for (const konto of [0, 1]) expect((await holen(raum, konto)).status, `${raum}/${konto}`).toBe(200);
+    expect((await holen(2, 0)).status).toBe(200);
+    expect((await holen(2, 1)).status).toBe(503);
+    /* Die Reserve ist begrenzt: Auch ein Raum ohne offene Antwort kommt nicht darüber hinaus. */
+    expect(() => antwortPlatzPruefen("p0-last-weiterer", "k:weiterer")).toThrow();
+  }, 60000);
+});
+
+describe("direkt gebaute Antwort", () => {
+  const vorher = { ...ANTWORTPUFFER };
+  afterEach(() => { Object.assign(ANTWORTPUFFER, vorher); expect(offeneRohBytes()).toBe(0); expect(offeneAntwortBytes()).toBe(0); });
+  /* Zeichenpaare an beliebigen Stückgrenzen. */
+  const wert = { a: "x𝄞ü€\ud800".repeat(3000), b: Array.from({ length: 2000 }, (_, i) => ({ i, t: "𝄞".repeat(i % 13) })) };
+  const soll = JSON.stringify(wert);
+  const lesen = async (leser, teile = []) => { for (let r = await leser.read(); !r.done; r = await leser.read()) teile.push(r.value); return Buffer.concat(teile); };
+
+  it("der Raum der Leitung unter direktBytes entsteht mit einem JSON.stringify und liegt bis zum Abholen unverdichtet", async () => {
+    const echt = JSON.stringify;
+    let groesster = 0;
+    const spion = vi.spyOn(JSON, "stringify").mockImplementation((...a) => { const t = echt(...a); if (t && t.length > groesster) groesster = t.length; return t; });
+    let a;
+    try { a = await roh("/api/bestand", { token: mittel[0][0], methode: "GET" }); } finally { spion.mockRestore(); }
+    expect(a.status).toBe(200);
+    expect(groesster).toBeGreaterThan(1e6);
+    expect(offeneRohBytes()).toBeGreaterThan(2e6);
+    expect((await a.text()).length).toBe(groesster);
+  }, 60000);
+
+  it("was nach der Schonfrist noch liegt, wird verdichtet und angerechnet; die Bytes bleiben gleich", async () => {
+    ANTWORTPUFFER.schonfristMs = 20;
+    const strom = await jsonGepuffert(wert, "d", { groesse: 1e6, stueckZeichen: 1001 });
+    expect(offeneRohBytes()).toBe(Buffer.byteLength(soll));
+    const leser = strom.getReader();
+    const anfang = [(await leser.read()).value, (await leser.read()).value];
+    await vi.waitFor(() => expect(offeneRohBytes()).toBe(0), { timeout: 5000, interval: 10 });
+    expect(offeneAntwortBytes()).toBeGreaterThan(ANTWORTPUFFER.sockel);
+    expect(offeneAntwortBytes()).toBeLessThan(ANTWORTPUFFER.sockel + Buffer.byteLength(soll) / 2);
+    expect((await lesen(leser, anfang)).equals(Buffer.from(soll))).toBe(true);
+  });
+
+  it("unverdichtet liegt zusammen höchstens direktBytes; weitere werden verdichtet gebaut, Abbruch gibt frei", async () => {
+    ANTWORTPUFFER.schonfristMs = 60_000;
+    ANTWORTPUFFER.direktBytes = 1.5e6;
+    const erste = await jsonGepuffert(wert, "d", { groesse: 1e6 });
+    const belegt = offeneRohBytes();
+    expect(belegt).toBe(Buffer.byteLength(soll));
+    const zweite = await jsonGepuffert(wert, "d", { groesse: 1.4e6 });
+    expect(offeneRohBytes()).toBe(belegt);
+    expect((await new Response(zweite).text())).toBe(Buffer.from(soll).toString());
+    await erste.cancel();
   });
 });
 
@@ -341,6 +500,25 @@ describe("ein Lesevorgang für viele", () => {
     const erg = await Promise.allSettled([a, b, c]);
     expect(erg.map((e) => e.status)).toEqual(["fulfilled", "rejected", "rejected"]);
     await expect(gemeinsamLesen("f", lesen)).resolves.toEqual({});
+  });
+});
+
+describe("Anteil am gemeinsamen Lesen", () => {
+  it("ist je Anteil begrenzt und nach Ende, Fehler und Ablauf wieder frei", async () => {
+    let los;
+    const tor = new Promise((r) => { los = r; });
+    const offen = Array.from({ length: JE_ANTEIL }, () => gemeinsamLesen("a", async () => { await tor; return 1; }, { anteil: "k1" }));
+    await expect(gemeinsamLesen("a", async () => 1, { anteil: "k1" })).rejects.toMatchObject({ code: LG.LESEN_BELEGT });
+    const andere = gemeinsamLesen("a", async () => 2, { anteil: "k2" });
+    los();
+    await Promise.all([...offen, andere]);
+    await expect(gemeinsamLesen("a", async () => 3, { anteil: "k1" })).resolves.toBe(3);
+    const fehler = Array.from({ length: JE_ANTEIL }, () => gemeinsamLesen("b", async () => { throw new Error("x"); }, { anteil: "k3" }).catch(() => "f"));
+    await Promise.all(fehler);
+    const nie = Array.from({ length: JE_ANTEIL }, () => gemeinsamLesen("c", () => new Promise(() => {}), { anteil: "k4", fristMs: 30 }).catch(() => "z"));
+    await Promise.all(nie);
+    await expect(gemeinsamLesen("d", async () => 4, { anteil: "k3" })).resolves.toBe(4);
+    await expect(gemeinsamLesen("d", async () => 5, { anteil: "k4" })).resolves.toBe(5);
   });
 });
 
