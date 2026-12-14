@@ -13,7 +13,7 @@
    Die Schwellen sind Vorgaben im Code (Grenzen aus dem Vertrag), keine Betriebseinstellung (E4).
    Nichts in diesem Modul liest die Uhr, die Umgebung oder schreibt Daten.
    ========================================================================== */
-import { UHR_TOLERANZ_MS, OFFLINE_MAX_ALTER_MS, OFFLINE_SOFORT_MS, tagePlus } from "./zeiterfassung.mjs";
+import { UHR_TOLERANZ_MS, OFFLINE_MAX_ALTER_MS, OFFLINE_SOFORT_MS, tagePlus, stempelSchluessel } from "./zeiterfassung.mjs";
 
 /** Schwellen mit Grenzen (Vertrag 7.2). Einstellbar nur nach E4; hier nur die Vorgaben. */
 export const PLAUS_SCHWELLEN = Object.freeze({
@@ -128,10 +128,9 @@ export function vorherigerStempelAm(einstempeln, personId, datum, art, alt) {
   if (!einstempeln || typeof einstempeln !== "object" || !/^\d{4}-\d{2}-\d{2}$/.test(String(datum))) return null;
   const ab = tagePlus(String(datum), -3);
   let spaet = null;
-  for (const [k, e] of Object.entries(einstempeln)) {
-    if (!e || typeof e !== "object" || !k.startsWith(`${personId}|`)) continue;
-    const tag = k.slice(String(personId).length + 1);
-    if (tag < ab || tag > String(datum)) continue;
+  for (const [k] of stempelSchluessel(einstempeln, personId, ab, String(datum))) {
+    const e = einstempeln[k];
+    if (!e || typeof e !== "object") continue;
     for (const f of [e.startAm, e.endeAm, e.abschnitt2?.startAm, e.abschnitt2?.endeAm]) {
       const t = typeof f === "string" ? Date.parse(f) : NaN;
       if (Number.isFinite(t) && (spaet === null || t > spaet)) spaet = t;

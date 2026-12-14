@@ -27,6 +27,26 @@ export const WARTEND_MAX = 200;
 /** Antwort eines gemeinsamen Laufs: Dieser Stempel muss seinen eigenen Weg gehen. Nichts von ihm ist gespeichert. */
 export const EINZELN = Symbol("stempel-einzeln");
 
+/**
+ * Der Betrieb mit den neuen Einträgen eines Stempels. `betrieb` und seine Tafeln bleiben unverändert — außer Tafeln in
+ * `eigene`: Die hat derselbe gemeinsame Lauf selbst kopiert und ergänzt sie, statt sie je Stempel erneut zu kopieren.
+ * @param {any} betrieb
+ * @param {Record<string, Record<string, any>>} eintraege  je Tafel (einstempeln, erfassung): Schlüssel → Eintrag
+ * @param {WeakSet<object> | null} [eigene]
+ */
+export function mitStempelEintraegen(betrieb, eintraege, eigene = null) {
+  let aus = betrieb;
+  for (const [feld, neu] of Object.entries(eintraege)) {
+    const tafel = betrieb[feld];
+    if (eigene && tafel && eigene.has(tafel)) { Object.assign(tafel, neu); continue; }
+    const kopie = { ...(tafel || {}), ...neu };
+    if (eigene) eigene.add(kopie);
+    if (aus === betrieb) aus = { ...betrieb };
+    aus[feld] = kopie;
+  }
+  return aus;
+}
+
 /** schluessel → { wartend: Eintrag[] } — vorhanden, solange jemand unter diesem Schlüssel arbeitet. */
 const tore = new Map();
 

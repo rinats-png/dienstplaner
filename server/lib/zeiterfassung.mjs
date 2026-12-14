@@ -542,6 +542,22 @@ export function stempelEreignis(rumpf, eingang = new Date()) {
   return { id, zeitpunkt: new Date(zeit), offline: true, markierungen, info, quelle };
 }
 
+/** So viele Tage werden höchstens einzeln nachgeschlagen; ein weiteres Fenster geht über alle Schlüssel. */
+const NACHSCHLAGEN_MAX_TAGE = 400;
+
+/** Die Stempel einer Person von `ab` bis `bis` (beide JJJJ-MM-TT) als [Schlüssel, Tag], in der Folge der Tage. */
+export function stempelSchluessel(einstempeln, personId, ab, bis) {
+  const praefix = `${personId}|`;
+  const tage = Math.round((Date.parse(`${bis}T00:00:00Z`) - Date.parse(`${ab}T00:00:00Z`)) / 86400000);
+  if (!(tage >= 0 && tage <= NACHSCHLAGEN_MAX_TAGE))
+    return Object.keys(einstempeln).filter((k) => k.startsWith(praefix) && k.slice(praefix.length) >= ab && k.slice(praefix.length) <= bis)
+      .map((k) => [k, k.slice(praefix.length)]);
+  const aus = [];
+  for (let i = 0, t = ab; i <= tage; i++, t = tagePlus(t, 1))
+    if (Object.prototype.hasOwnProperty.call(einstempeln, praefix + t)) aus.push([praefix + t, t]);
+  return aus;
+}
+
 /**
  * Steht ein Ereignis mit dieser Kennung schon an einem Stempel der Person?
  * @returns {{ schluessel: string, datum: string, art: "start"|"ende", eintrag: object, gesamt?: object, abschnitt?: number } | null}
@@ -549,11 +565,12 @@ export function stempelEreignis(rumpf, eingang = new Date()) {
 export function ereignisFinden(m, personId, id, heute, ereignisTag = heute) {
   if (!id || !m || !m.einstempeln) return null;
   const ab = tagePlus([tagePlus(heute, -IDEMPOTENZ_TAGE), ereignisTag].sort()[0], -2);
-  const praefix = `${personId}|`;
-  for (const [k, e] of Object.entries(m.einstempeln)) {
-    if (!k.startsWith(praefix) || !e || typeof e !== "object") continue;
-    const datum = k.slice(praefix.length);
-    if (datum < ab) continue;
+  /* Die Tage des Fensters nachschlagen statt alle Stempel des Betriebs durchzugehen (bei langer Historie
+     Hunderttausende, je Stempel). Ein Stempel trägt nie einen Tag nach dem Eingang (stempelZiel: heute oder gestern des
+     Stempelzeitpunkts, der nie in der Zukunft liegt); zwei Tage Spielraum. */
+  for (const [k, datum] of stempelSchluessel(m.einstempeln, personId, ab, tagePlus([heute, ereignisTag].sort()[1], 2))) {
+    const e = m.einstempeln[k];
+    if (!e || typeof e !== "object") continue;
     if (e.ereignisStart === id) return { schluessel: k, datum, art: "start", eintrag: e };
     if (e.ereignisEnde === id) return { schluessel: k, datum, art: "ende", eintrag: e };
     /* Zweites Stempelpaar am geteilten Dienst (W56 D-2): `eintrag` ist das Paar, `gesamt` der Eintrag des Tages. */
