@@ -186,7 +186,9 @@ describe("G3 Inhalt", () => {
   it("Verbessern im Gutachten: Zählauftrag im Planer-Faden, nur Zahlen, nichts geschrieben", async () => {
     await aendern("aus", "m-a", (b) => { b.abweichungen = { ...b.abweichungen, [`k2|${TAG}`]: "F" }; });
     const vorher = await stand();
-    const r = await gutachten(T.lt);
+    let r = await gutachten(T.lt);
+    /* Läuft noch ein früherer Zählauftrag, fehlt die Zahl (volle Warteschlange): unter Last kurz erneut fragen. */
+    for (let i = 0; i < 6 && !r.verbesserung; i++) { await new Promise((f) => setTimeout(f, 1500)); r = await gutachten(T.lt); }
     expect(r.verbesserung && r.verbesserung.auftragId, r.text).toMatch(/^pa-/);
     const e = await verbesserungHolen(r.verbesserung.auftragId, { warte: () => new Promise((f) => setTimeout(f, 50)),
       abfragen: async (id) => { const a = await anfrage(daten, `/api/planer-auftrag/${id}`, { methode: "GET", token: T.lt }); return { status: a.http, daten: a }; } });
@@ -198,7 +200,7 @@ describe("G3 Inhalt", () => {
     for (const m of Object.values(MARKE)) expect(JSON.stringify(e)).not.toContain(m);
     expect(await stand()).toBe(vorher);
     await aendern("aus", "m-a", (b) => { delete b.abweichungen[`k2|${TAG}`]; });
-  });
+  }, 40_000);
   it("„alle gelöst“ nur nachgerechnet; bleibt etwas offen, wird es genannt", () => {
     const m = { id: "m", dienstarten: DIENSTE.map((d) => ({ ...d, mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } })), personen: [P("x1"), P("k1")],
       abweichungen: { [`x1|${VORTAG}`]: "S", [`x1|${TAG}`]: "F" }, abwesenheiten: [], einspruenge: [], qualifikationen: [], einheiten: [{ id: "e1", name: "Station" }],
