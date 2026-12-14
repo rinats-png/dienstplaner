@@ -5,7 +5,8 @@
 
    Zwei Fälle der Neuerteilung: ein neuer Zugangscode für eine Leitung, oder die erneute Zuordnung eines bestätigten
    E-Mail-Kontos. Dritter Fall, `entsperren`: Die nach einer bloßen Statussperre ruhenden Zugänge (rueckkehr.mjs) gelten
-   wieder; alle Sitzungen enden, die Anmeldung ist mit allen Faktoren neu.
+   wieder; alle Sitzungen und Push-Anmeldungen enden, die Anmeldung ist mit allen Faktoren neu. Offene Einladungen und
+   laufende Ersteinrichtungscodes der Person nennt die Vorschau; beim Entsperren werden sie widerrufen.
      - Nie wird Beendetes belebt: kein Code entsperrt, keine Sitzung, kein Token, kein Faktor. Eine Neuerteilung schafft
        Neues mit neuer Einrichtung des zweiten Faktors und beendet vorher, was noch ruht.
      - Der Umfang (Rolle, Einheit, Person, Betrieb) kommt nur aus den Daten: aus dem zuletzt beendeten Zugang der
@@ -41,8 +42,9 @@ import { kontoFaktorStand, kontoFaktorUebergeben } from "./kontofaktor.mjs";
 import { faktorEpoche } from "./zweifaktor.mjs";
 import { bindungGilt } from "./betriebsfolge.mjs";
 import { rueckrufwegLesen, rueckrufwegGeeignet, RUECKRUFWEG_KARENZ_MS } from "./kontowiederherstellung-vertretung.mjs";
-import { ERSTEINRICHTUNG_ROLLEN, ersteinrichtungsZugang, ersteinrichtungscodeAnlegen, codeErzeugen }
+import { ERSTEINRICHTUNG_ROLLEN, ersteinrichtungsZugang, ersteinrichtungOffen, ersteinrichtungscodeAnlegen, codeErzeugen }
   from "./zugangscode-ersteinrichtung.mjs";
+import { offeneEinladungen, einladungenDerPersonenWiderrufen } from "./einladungen.mjs";
 import { ueberallAbmelden } from "./accountanmeldung.mjs";
 import { zustandsVerzeichnis } from "./schluesselepoche.mjs";
 import { protokoll } from "./schutz.mjs";
@@ -60,6 +62,8 @@ const PROTOKOLL_WER = "betreiberwerkzeug";
 const RUECKKEHR = "Rückkehr der Person";
 /** Sperrgrund der mitgesperrten verfristeten Codes; sie belegen den Umfang weiter wie verfristete. */
 const VERFRISTET_GESPERRT = "wiedererteilung-verfristet";
+/** Sperrgrund der beim Entsperren widerrufenen, noch offenen Ersteinrichtungscodes. */
+const BEIM_ENTSPERREN = "wiedererteilung-entsperrt";
 /** Von werkzeug/ablage-sicherung.mjs (WIDERRUFSTAND_PROTOKOLL) geschrieben; liegt nicht unter server/. */
 const WIDERRUFSTAND_PROTOKOLL = "widerrufstand-protokoll.jsonl";
 
@@ -148,8 +152,10 @@ async function ohneStandSeit(verz = zustandsVerzeichnis()) {
   return aus;
 }
 
-/** Bestand dieser Zugang schon vor einem solchen Lauf? Ohne belegte Anlagezeit: ja. */
+/** Bestand dieser Zugang schon vor einem solchen Lauf? Der Lauf vermerkt es am Zugang selbst (alleZugaengeRuhen, gilt
+    auch ohne Protokoll); sonst zählt das Protokoll, und ohne belegte Anlagezeit: ja. */
 const ausDerZeitDavor = (z, seit) => {
+  if (z.ohneStand) return true;
   const angelegt = z.art === "konto" ? z.aktiviert : z.angelegt;
   return seit !== null && !(angelegt !== null && angelegt > seit);
 };
@@ -177,7 +183,8 @@ async function zugaengeDesBetriebs(store, raum, mandantId) {
       am: verfallen ? zeit(e.erstanmeldungBis) : zu ? fruehestes(e.gesperrtAm, buch.eintraege[s]?.am) : null,
       durch: fristGesperrt ? null : e.gesperrtDurch || null,
       rueckkehr: zu && e.gesperrtDurch === RUECKKEHR, ersetzt: e.gesperrtDurch === "wiedererteilung-ersetzt",
-      schluessel: s, werkzeugOhneFaktor: !!e.wiedererteilt && e.zweiterFaktor !== true });
+      schluessel: s, werkzeugOhneFaktor: !!e.wiedererteilt && e.zweiterFaktor !== true,
+      ohneStand: !!e.ohneWiderrufstand });
   }
   for (const m of await mitgliedschaftenDesRaums(store, raum, { streng: true })) {
     if (m.mandantId !== mandantId || m.person === null || m.person === undefined) continue;
@@ -186,7 +193,7 @@ async function zugaengeDesBetriebs(store, raum, mandantId) {
     aus.push({ art: "konto", person: String(m.person), rolle: String(m.rolle), einheit: m.einheit ?? null, gilt,
       status: m.status, rueckkehr: m.status === "entzogen" && m.entzugsGrund === "rueckkehr", ersetzt: false,
       am: zeit(m.entzogenAm), durch: null, accountId: m.accountId, generation: m.generation ?? null,
-      aktiviert: zeit(m.aktiviertAm) });
+      aktiviert: zeit(m.aktiviertAm), ohneStand: !!m.ohneWiderrufstand });
   }
   return aus;
 }
@@ -322,7 +329,7 @@ export async function planErmitteln(store,
   /* Ruhendes aus der Zeit vor einem Lauf ohne Widerrufstand wird nicht entsperrt (entsperrPlan); es belegt nur noch den
      Umfang und endet vor dem Neuen. */
   const seitOhne = ruht ? await ohneStandSeit() : null;
-  const vorOhne = personGilt && eigene.some((z) => z.gilt && !z.werkzeugOhneFaktor && ausDerZeitDavor(z, seitOhne));
+  const vorOhne = ruht && personGilt && eigene.some((z) => z.gilt && !z.werkzeugOhneFaktor && ausDerZeitDavor(z, seitOhne));
   if (personGilt && ruht && !vorOhne && eigene.some((z) => z.gilt && !z.werkzeugOhneFaktor))
     return nein("Der Zugang dieser Person ruht nach einer Sperre. Er wird nicht neu erteilt, sondern entsperrt "
       + "(entsperren-vorschau), oder die Leitung lädt neu ein.");
@@ -396,6 +403,26 @@ export async function planErmitteln(store,
     anzeige: { betrieb: String(mandant.name || raum), person: [person.vorname, person.name].filter(Boolean).join(" ") } };
 }
 
+const kurz = (x) => sha(x).slice(0, 10);
+const nachKennung = (a, b) => a.kennung.localeCompare(b.kennung);
+
+/**
+ * Was die Person während der Ruhe nicht nutzen kann, nach dem Entsperren aber wieder einlösen könnte: offene Einladungen
+ * und noch laufende Ersteinrichtungscodes. Beide stehen nicht unter den Zugängen (zugaengeDesBetriebs).
+ */
+async function offenesDerPerson(store, raum, mandantId, personId) {
+  const einladungen = (await offeneEinladungen(store, { raum, mandantId, personId }))
+    .map((x) => ({ kennung: kurz(x.id), rolle: x.rolle, bis: new Date(x.bis).toISOString() }));
+  const codes = [];
+  for (const [s, e] of Object.entries(await alleKontenStreng(store))) {
+    if (!e || e.bestand !== raum || String(e.person) !== personId || (e.mandantId && e.mandantId !== mandantId)) continue;
+    if (e.gesperrt || !ersteinrichtungOffen(e) || !(Date.parse(e.ersteinrichtung.bis) > Date.now())
+      || await istWiderrufen(store, [s])) continue;
+    codes.push({ schluessel: s, kennung: kurz(s), rolle: String(e.rolle), bis: String(e.ersteinrichtung.bis) });
+  }
+  return { einladungen: einladungen.sort(nachKennung), ersteinrichtung: codes.sort(nachKennung) };
+}
+
 /**
  * Plan des Entsperrens: welche ruhenden Zugänge wieder gelten. Umfang und Rolle bleiben, wie sie sind; weicht die Rolle
  * des Personendatensatzes ab, geschieht nichts.
@@ -416,12 +443,13 @@ async function entsperrPlan(store, { raum, mandantId, personId, anfrageAm, vorMs
   /* Die eigene frühere Adresse zählt wie bei der Neuerteilung: die ruhenden Zugänge sind gerade nicht nutzbar. */
   const kanaele = await kanaeleErmitteln(store, { raum, mandantId, personId, bestand, mandant, vorMs, personGilt: true, rolle,
     zielAccountId: null, zugaenge: zugaenge.map((z) => (z.person === personId ? { ...z, gilt: false } : z)) });
+  const offen = await offenesDerPerson(store, raum, mandantId, personId);
   const plan = { raum, mandantId, betrieb, personId, art: "entsperren", anfrageAm, stand: String(stand), rolle,
     einheit: wieder[0].einheit, personGilt: true, austrittAufheben: false, sperreUebergangen: false, ruhtBisher: true,
     zugaenge: wieder.map((z) => ({ art: z.art, rolle: z.rolle, einheit: z.einheit,
       kennung: sha(z.art === "konto" ? z.accountId : z.schluessel).slice(0, 10) })).sort((a, b) => a.kennung.localeCompare(b.kennung)),
     konten: wieder.filter((z) => z.art === "konto").map((z) => z.accountId).sort(),
-    ziel: null, ersetzteCodes: [], verfristeteCodes: [], kanaele };
+    ziel: null, ersetzteCodes: [], verfristeteCodes: [], ...offen, kanaele };
   return { ...plan, abdruck: sha(JSON.stringify(plan)).slice(0, 16),
     anzeige: { betrieb: String(mandant.name || raum), person: [person.vorname, person.name].filter(Boolean).join(" ") } };
 }
@@ -535,9 +563,17 @@ export async function wiedererteilen(store, { wunsch, bestaetigung, kanal, zusti
   return abschliessen(store, verz, vermerk, plan, ergebnis, aktenzeichen);
 }
 
-/** Erst alles Laufende beenden (Sitzungen, Kontoanmeldungen, Schlüssel, Feed), dann die Ruhe aufheben. */
+/** Erst alles Laufende und noch Einlösbare beenden (offene Einladungen und Ersteinrichtungscodes, Sitzungen,
+    Kontoanmeldungen, Schlüssel, Feed, Push-Anmeldungen), dann die Ruhe aufheben. */
 async function entsperren(store, plan) {
   const wer = [{ mandantId: plan.mandantId, personId: plan.personId }];
+  await einladungenDerPersonenWiderrufen(store,
+    { raum: plan.raum, mandantId: plan.mandantId, personen: [plan.personId], grund: "entsperrt" });
+  const codes = plan.ersteinrichtung.map((x) => x.schluessel);
+  if (codes.length) {
+    for (const s of codes) await kontoAendern(store, s, (k) => (k ? gesperrtesKonto(k, BEIM_ENTSPERREN) : k));
+    await widerrufen(store, codes, BEIM_ENTSPERREN);
+  }
   await sitzungenDerPersonenBeenden(store, { raum: plan.raum, personen: wer, feeds: true });
   for (const accountId of plan.konten) {
     const r = /** @type {any} */ (await ueberallAbmelden(accountId));

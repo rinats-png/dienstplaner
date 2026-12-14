@@ -756,6 +756,22 @@ docker compose run --rm --no-deps centric-dp-web node server/werkzeug/zugang-neu
 Alle Sitzungen der Person (und die Anmeldungen ihrer Konten) enden; die Anmeldung ist mit allen Faktoren neu.
 Kalender-Feed, Sicherungsschlüssel und Push-Anmeldung richtet sie neu ein. Widerrufenes bleibt widerrufen.
 
+Noch offene Einladungen und laufende Ersteinrichtungscodes der Person nennt die Vorschau; `entsperren` widerruft sie,
+damit nichts Altes wieder einlösbar wird. Ändert sich daran etwas nach der Vorschau, wird abgewiesen (neue Vorschau).
+Fehlt danach der zweite Faktor, einen neuen Ersteinrichtungscode ausstellen (Leitung in der Anwendung, für eine Leitung
+`werkzeug/ersteinrichtungscode-neu.mjs`).
+
+**Kein Weg nach einem Lauf ohne Widerrufstand (§5.2a).** `entsperren` ist dann für die alten Zugänge gesperrt, und die
+Neuerteilung für eine ruhende Leitung wird abgewiesen, wenn
+- ihr einziger Zugang ein alter Zugangscode ohne Betriebskennung ist,
+- ihre ruhenden Zugänge einander widersprechen (etwa Code und Konto mit verschiedener Einheit),
+- ihr einziger Zugang ein Konto ist, dessen Zuordnung nicht aktiv ist.
+
+Die Anwendung lässt keine Einladung für die Rolle Leitung zu; eine andere Leitung hilft hier also nicht. Ist es die
+einzige Leitung, hat der Betrieb dann keinen Zugang mehr, und das Werkzeug bietet keinen Weg. Außerdem sind auf einem
+neuen Server mit leerem `zustand/` die vorab vermerkten Kontakte weg: Ohne Rückrufweg in den Daten den Kontakt neu
+vermerken (`kontakt-hinterlegen`); er zählt erst für Anfragen, die mindestens sieben Tage später liegen.
+
 ### 5.2 Ablösebuch und Zustandsverzeichnis: Pflichten (E7-1, Review W13)
 
 - **Einzelner Ausfallpunkt:** Mit `CENTRIC_ABLOESEBUCH=true` ist das Konto-Widerrufbuch (`konto-widerrufe.json` unter
@@ -811,9 +827,10 @@ umkehrbar); Betreiberzugänge bleiben und sind vor dem Start zu prüfen. Freigab
 eine neue Einladung der Leitung oder, für eine Leitung, die Neuerteilung mit dem Betreiberwerkzeug (§5.1a; die ruhenden
 Zugänge enden dabei). `entsperren` weist ab, solange ein Zugang der Person aus der Zeit vor dem Lauf stammt, denn ob er
 inzwischen widerrufen war, ist unbekannt. Für seither neu Erteiltes gilt `entsperren` wie gewohnt. Jede Entscheidung
-steht in `zustand/widerrufstand-protokoll.jsonl`; das Werkzeug liest daraus den Zeitpunkt. Die Datei deshalb mit
-`zustand/` umziehen (auch auf einen neuen Server) und nie kürzen oder bearbeiten – fehlt sie, ist die Sperre gegen
-`entsperren` nicht mehr erkennbar; eine unlesbare Zeile sperrt `entsperren` für alle vorhandenen Zugänge.
+steht in `zustand/widerrufstand-protokoll.jsonl`; das Werkzeug liest daraus den Zeitpunkt. Die Sperre gegen
+`entsperren` steht zusätzlich an jedem Zugang selbst (in `data/`) und gilt auch, wenn die Datei fehlt. Die Datei
+trotzdem mit `zustand/` umziehen (auch auf einen neuen Server) und nie kürzen oder bearbeiten; eine unlesbare Zeile
+sperrt `entsperren` für alle vorhandenen Zugänge.
 
 **Buch verloren auf demselben Server.** `widerrufbuch-neu` und `kontowiderrufbuch-neu` verlangen genau eines von
 `--ohne-widerrufstand <Aktenzeichen>` (wie oben) oder `--alte-zugaenge-freigeben <Aktenzeichen>` (alte Zugänge gelten

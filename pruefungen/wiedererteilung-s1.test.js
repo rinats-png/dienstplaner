@@ -825,6 +825,82 @@ describe("S1-Werkzeug: ruhenden Zugang entsperren", () => {
     expect((await personVon(l.raum)).zugangRuht).toBe(true);
     expect((await anmeldenMitCode(l.code)).status).toBe(403);
   }, LIMIT);
+
+  /** p_2 (Planung) hat nur ein Konto; vor der Sperre wurden eine Einladung und ein Ersteinrichtungscode ausgestellt. */
+  async function mitOffenem(was) {
+    const E = await import("../server/lib/einladungen.mjs");
+    const EC = await import("../server/lib/zugangscode-ersteinrichtung.mjs");
+    const raum = Z.raum(was);
+    await Z.betriebAnlegen(raum, { rolle: "leitung" });
+    await personAendern(raum, "p_2", (p) => { p.rolle = "planer"; });
+    const k1 = await Z.kontoAnlegen(adresse(`l1-${was}`));
+    await Z.mitgliedAnlegen(k1.id, raum, "leitung", "p_1");
+    await altern(k1, raum);
+    const k2 = await Z.kontoAnlegen(adresse(`p2-${was}`));
+    await Z.mitgliedAnlegen(k2.id, raum, "planer", "p_2");
+    const sitzung = { rolle: "leitung", bestand: raum, mandantId: "m1", person: "p_1", betrieb: 0, herkunft: { accountId: k1.id } };
+    const einladung = await E.einladungAusstellen(Z.laden(), { sitzung, bestand: (await raumStand(raum)).bestand, personId: "p_2" });
+    expect(einladung.ok, JSON.stringify(einladung)).toBe(true);
+    const ec = await EC.ersteinrichtungscodeAnlegen(Z.laden(), { raum, mandantId: "m1", person: "p_2", accountId: k2.id, rolle: "planer" });
+    expect(ec.ok, JSON.stringify(ec)).toBe(true);
+    const einloesen = () => E.einladungEinloesen(Z.laden(), { einladung: einladung.einladung,
+      bestandLesen: async (r) => (await raumStand(r)).bestand });
+    const einrichten = () => EC.ersteinrichtungFuerKonto(Z.laden(), { code: ec.code, accountId: k2.id });
+    const offeneEinladungen = () => E.personenMitOffenerEinladung(Z.laden(), { raum, mandantId: "m1", personen: ["p_2"] });
+    await sperren(raum);
+    await aktivieren(raum);
+    return { E, EC, raum, k2, sitzung, einladung, ec, einloesen, einrichten, offeneEinladungen };
+  }
+
+  it("offene Einladung und Ersteinrichtungscode: die Vorschau nennt sie, mit dem Entsperren gelten sie nie wieder", async () => {
+    const l = await mitOffenem("offen");
+    const push = [`push:${l.raum}:m1:p_2`, `push:${l.raum}:p_2`];
+    for (const s of push) await Z.laden().setJSON(s, { endpoint: "https://push.example.org/alt", keys: {} });
+
+    const v = await entsperrVorschau(l.raum);
+    expect(v.ok, v.text).toBe(true);
+    expect(v.text).toMatch(/werden widerrufen/);
+    expect(v.text).toMatch(/offene Einladung .*Rolle planer/);
+    expect(v.text).toMatch(/offener Ersteinrichtungscode .*Rolle planer/);
+    for (const geheim of [l.einladung.einladung, l.ec.code]) expect(v.text).not.toContain(geheim);
+    expect(await l.offeneEinladungen(), "Vorschau ändert nichts").toEqual(["p_2"]);
+
+    const { r } = await entsperren(l.raum);
+    expect(r.ok, r.text).toBe(true);
+    expect((await personVon(l.raum)).zugangRuht).toBeUndefined();
+    for (const s of push) expect(await Z.laden().get(s, { type: "json" }), s).toBeNull();
+    const ein = await l.einloesen();
+    expect(ein.ok, "alte Einladung").toBe(false);
+    expect(ein.status).toBe(410);
+    expect((await l.einrichten()).ok, "alter Ersteinrichtungscode").toBe(false);
+    expect(await l.offeneEinladungen()).toEqual([]);
+    expect((await Z.A.mitgliedschaftLesen(Z.laden(), l.k2.id, l.raum)).status, "Konto-Zugang bleibt").toBe("aktiv");
+  }, LIMIT);
+
+  it("Änderung an Einladungen oder Ersteinrichtungscodes zwischen Vorschau und Ausführung: abgewiesen", async () => {
+    const l = await mitOffenem("zwischen");
+    const ausfuehrenMit = (v, aktenzeichen) => werkzeug(["entsperren", ...entsperrAngaben(l.raum), "--kanal", kanaele(v)[0],
+      "--zustimmung-am", HEUTE, "--aktenzeichen", aktenzeichen, "--bestaetigung", abdruck(v)]);
+
+    /* Die Leitung widerruft nach der Vorschau die Einladung. */
+    const v1 = await entsperrVorschau(l.raum);
+    const weg = await l.E.einladungWiderrufen(Z.laden(), { sitzung: l.sitzung, bestand: (await raumStand(l.raum)).bestand, id: l.einladung.id });
+    expect(weg.ok, JSON.stringify(weg)).toBe(true);
+    expect((await ausfuehrenMit(v1, "AZ-zw-1")).text).toMatch(/bestätigten Vorschau/);
+
+    /* Nach der Vorschau taucht ein weiterer offener Ersteinrichtungscode auf (etwa aus einer Rücksicherung). */
+    const v2 = await entsperrVorschau(l.raum);
+    const alt = await KO.kontoLesen(Z.laden(), SCH.ablageSchluessel(l.ec.code));
+    await KO.kontoSchreiben(Z.laden(), SCH.ablageSchluessel("zweiter-ersteinrichtungscode-1846"), alt);
+    expect((await ausfuehrenMit(v2, "AZ-zw-2")).text).toMatch(/bestätigten Vorschau/);
+    expect((await personVon(l.raum)).zugangRuht).toBe(true);
+    expect((await l.einrichten()).ok, "noch ruhend").toBe(false);
+
+    const { r } = await entsperren(l.raum);
+    expect(r.ok, r.text).toBe(true);
+    for (const code of [l.ec.code, "zweiter-ersteinrichtungscode-1846"])
+      expect((await KO.kontoLesen(Z.laden(), SCH.ablageSchluessel(code))).gesperrt).toBeTruthy();
+  }, LIMIT);
 });
 
 /* Zuletzt: Diese Fälle tauschen die ganze Ablage der Prüfung aus. */
@@ -1162,6 +1238,53 @@ describe("S1: ältere Sicherung zurückspielen", () => {
       await aktivieren(l.raum);
       await writeFile(path.join(neuerZustand, "widerrufstand-protokoll.jsonl"), "{abgerissen\n", { flag: "a" });
       expect((await entsperrVorschau(l.raum)).text).toMatch(/ohne verlässlichen Widerrufstand/);
+    } finally {
+      Object.assign(process.env, { CENTRIC_DATEN: bisher.daten, CENTRIC_ZUSTAND: bisher.zustand });
+      await vergessen();
+      for (const d of [neueDaten, neuerZustand]) await rm(d, { recursive: true, force: true });
+    }
+  }, LIMIT);
+
+  /* Umzug ohne die Datei, neu angelegtes oder anderes CENTRIC_ZUSTAND, Abbruch vor dem Vermerk: Die Sperre steht am Zugang. */
+  it("Protokoll fehlt nach einem Lauf ohne Widerrufstand: trotzdem wird nichts Altes entsperrt", async () => {
+    const l = await betrieb("ohneprotokoll", { zwei: false, kontoP2: true });
+    const entzogen = "alt-ohneprotokoll-entzogen-1846";
+    const s = SCH.ablageSchluessel(entzogen);
+    await KO.kontoSchreiben(Z.laden(), s, { name: "p_2", bestand: l.raum, rolle: "leitung", person: "p_2", betrieb: 0,
+      mandantId: "m1", angelegt: new Date().toISOString() });
+    const nurKonto = await betrieb("ohneprotokollkonto", { zwei: false, kontoP2: true });
+    const weg = SCH.ablageSchluessel(nurKonto.code);
+    await KO.kontoSchreiben(Z.laden(), weg, { ...await KO.kontoLesen(Z.laden(), weg), gesperrt: true,
+      gesperrtAm: new Date().toISOString(), gesperrtDurch: "Leitung" });
+    const sicherung = await sichern();
+    await KO.kontoSchreiben(Z.laden(), s, { ...await KO.kontoLesen(Z.laden(), s), gesperrt: true,
+      gesperrtAm: new Date().toISOString(), gesperrtDurch: "Leitung" });
+
+    const bisher = { daten: process.env.CENTRIC_DATEN, zustand: process.env.CENTRIC_ZUSTAND };
+    const neueDaten = await mkdtemp(path.join(tmpdir(), "centric-s1-daten-"));
+    const neuerZustand = await mkdtemp(path.join(tmpdir(), "centric-s1-zustand-"));
+    const vergessen = async () => {
+      (await import("../server/lib/widerrufbuch.mjs")).widerrufbuchVergessen();
+      (await import("../server/lib/kontowiderrufbuch.mjs")).kontowiderrufbuchVergessen();
+    };
+    try {
+      await vergessen();
+      await R.wiederherstellen({ sicherung, ziel: neueDaten, serverPruefen: false, zustand: neuerZustand,
+        ohneWiderrufstand: "PRUEF-OHNE-2", meldung: () => {} });
+      Object.assign(process.env, { CENTRIC_DATEN: neueDaten, CENTRIC_ZUSTAND: neuerZustand });
+      await (await import("../server/lib/widerrufbuch.mjs")).widerrufbuchStart(Z.laden());
+      await (await import("../server/lib/kontowiderrufbuch.mjs")).kontobuchStart(Z.laden());
+      await rm(path.join(neuerZustand, "widerrufstand-protokoll.jsonl"));
+
+      const v = await entsperrVorschau(l.raum);
+      /* Ließe die Vorschau es zu, zeigt der Versuch die Wirkung. */
+      if (v.ok) await werkzeug(["entsperren", ...entsperrAngaben(l.raum), "--kanal", kanaele(v)[0], "--zustimmung-am", HEUTE,
+        "--aktenzeichen", "AZ-ohneprotokoll", "--bestaetigung", abdruck(v)]);
+      expect((await anmeldenMitCode(entzogen)).status, "widerrufener Code").not.toBe(200);
+      expect(v.ok, v.text).toBe(false);
+      expect(v.text).toMatch(/ohne verlässlichen Widerrufstand.*neu erteilen/s);
+      expect((await entsperrVorschau(nurKonto.raum)).text, "auch ein Konto allein").toMatch(/ohne verlässlichen Widerrufstand/);
+      expect((await vorschau({ raum: l.raum })).text, "die Neuerteilung bleibt der Weg").not.toMatch(/entsperren-vorschau/);
     } finally {
       Object.assign(process.env, { CENTRIC_DATEN: bisher.daten, CENTRIC_ZUSTAND: bisher.zustand });
       await vergessen();

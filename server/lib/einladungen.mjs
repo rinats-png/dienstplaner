@@ -868,6 +868,18 @@ export async function personenMitOffenerEinladung(store, { raum, mandantId, pers
   return aus;
 }
 
+/** Die noch einlösbaren Einladungen einer Person (ohne Vermerk, Frist läuft). Nur lesend, für das Betreiberwerkzeug.
+    @returns {Promise<{id: string, rolle: string, bis: number}[]>} */
+export async function offeneEinladungen(store, { raum, mandantId, personId, jetzt = Date.now }) {
+  const aus = [];
+  for (const d of await metaListe(store, raum, mandantId)) {
+    if (String(d.person) !== String(personId)) continue;
+    const vermerk = await store.get(statusSchluessel(d.id), { type: "json" });
+    if (statusVon(d, vermerk, jetzt()) === "offen") aus.push({ id: d.id, rolle: String(d.rolle), bis: Number(d.bis) });
+  }
+  return aus;
+}
+
 /** Wiedereintritt und Rückkehr: offene Einladungen der Personen von früher enden. @returns {Promise<string[]>} die Kennung je beendeter Einladung */
 export async function einladungenDerPersonenWiderrufen(store,
   { raum, mandantId, personen, jetzt = Date.now, grund = "wiedereintritt", nur = null }) {
