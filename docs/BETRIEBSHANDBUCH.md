@@ -665,7 +665,7 @@ docker compose start centric-dp-web
 - `--austritt-aufheben`: nur wenn im Betrieb niemand den Personendatensatz selbst berichtigen kann; dann zählt die
   eigene Adresse der Person nicht. Das gilt auch beim ersten versehentlich wirksamen Austritt (die Zugänge ruhen dann
   und belegen den Umfang). In einem Betrieb mit nur einer Leitung bleibt dafür allein der Rückrufweg.
-- `--sperre-uebergehen`: Ein Zugang, den nicht die Rückkehr der Person beendet hat (bewusst gesperrt, oder nach einer
+- `--sperre-uebergehen`: Ein Zugang, den nicht die Rückkehr der Person beendet hat (bewusst gesperrt, Betrieb entfernt, oder nach einer
   Rücksicherung ohne erkennbaren Grund), wird sonst nicht neu erteilt. Nur setzen, wenn der Betrieb den Grund der
   Sperre geklärt hat; die Entscheidung steht im Vorgangsbuch und im Protokoll.
 - Ändert sich der Stand nach der Vorschau, wird abgewiesen: Vorschau wiederholen. Ein abgeschlossenes Aktenzeichen

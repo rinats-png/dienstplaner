@@ -705,9 +705,30 @@ describe("S1: ältere Sicherung zurückspielen", () => {
     const meldung = await zurueckspielen(sicherung);
     await pruefen("zurückgespielt");
     expect(meldung).toMatch(/1 Betrieb/);
+    /* Das Entfernen war ein bewusster Akt: neu nur mit ausdrücklicher Sperrübergehung. */
+    for (const w of [{ art: "code" }, { art: "konto", email: k.email }]) {
+      const v = await vorschau({ raum: l.raum, betrieb: "m2", person: "q_1", ...w });
+      expect(v.ok, v.text).toBe(false);
+      expect(v.text, w.art).toMatch(/nicht erkennbar durch eine Rückkehr der Person/);
+    }
     expect((await anmeldenMitCode(l.code)).status, "anderer Betrieb unberührt").toBe(200);
     await zurueckspielen(sicherung);
     await pruefen("ein zweites Mal");
+  }, LIMIT);
+
+  it("unlesbarer Zugang eines entfernten Betriebs: endet nach der Reparatur ebenfalls als „Betrieb entfernt“", async () => {
+    const l = await betrieb("entfernt-unlesbar");
+    const s = SCH.ablageSchluessel("alt-entfernt-unlesbar-zugang-1846");
+    await KO.kontoSchreiben(Z.laden(), s, { name: "q_1", bestand: l.raum, rolle: "leitung", person: "q_1", betrieb: 1, mandantId: "m2" });
+    const datei = path.join(Z.wurzel, "centric", `${encodeURIComponent(`konto:${s}`)}.json`);
+    const heil = await readFile(datei, "utf8");
+    await writeFile(datei, "{kaputt");
+    try {
+      const Q = await import("../server/lib/wiedereintritt-zugaenge.mjs");
+      await Q.zugaengeDerPersonenZurueckziehen(Z.laden(), { raum: l.raum, personen: [{ mandantId: "m2", personId: "q_1" }], durch: "Betrieb entfernt" });
+    } finally { await writeFile(datei, heil); }
+    await (await import("../server/lib/fruehere-kennungen.mjs")).vorbehaltAnwenden(Z.laden());
+    expect(await KO.kontoLesen(Z.laden(), s)).toMatchObject({ gesperrt: true, gesperrtDurch: "Betrieb entfernt" });
   }, LIMIT);
 
   it("Betrieb fehlt im bisherigen Stand ohne Vermerk: abgewiesen, nur ausdrücklich und gemeldet", async () => {

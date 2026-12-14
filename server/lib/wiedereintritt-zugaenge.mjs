@@ -17,6 +17,13 @@ import { herkunftsloseFeedsWiderrufen } from "./feedwiderruf.mjs";
 import { bestaetigungEntfernen } from "./mailbestaetigung.mjs";
 import { pushSchluessel } from "./versand.mjs";
 
+/** Beendigungsgrund für Zugänge eines entfernten Betriebs: ein bewusster Akt, keine Rückkehr — das Betreiberwerkzeug
+ *  erteilt sie nur mit ausdrücklicher Sperrübergehung neu. */
+export const BETRIEB_ENTFERNT = "Betrieb entfernt";
+/* `durch` (Codes) → Grund an Mitgliedschaft und Einladung. */
+const entzugsGrund = (durch) => durch === "Rückkehr der Person" ? "rueckkehr"
+  : durch === BETRIEB_ENTFERNT ? "betrieb-entfernt" : "wiedereintritt";
+
 /**
  * @param {any} store @param {{raum: string, mandantId: string, personId: string, durch: string}} wo
  * @returns {Promise<{codes: number, konten: number, einladungen: number}>}
@@ -51,7 +58,7 @@ export async function zugaengeDerPersonenZurueckziehen(store, { raum, personen, 
      wieder lesbar ist und zu einer dieser Personen gehört. */
   /** @type {Set<string>} */ const beschaedigt = new Set();
   const alle = await alleKontenStreng(store, { beschaedigt });
-  await vorbehaltMerken(store, raum, beschaedigt, personen);
+  await vorbehaltMerken(store, raum, beschaedigt, personen, durch === BETRIEB_ENTFERNT ? durch : undefined);
   const ziele = Object.keys(alle).filter((h) => alle[h] && alle[h].bestand === raum && alle[h].rolle !== "betreiber" && gemeint(alle[h]));
   const kette = [...kettenHuelle(alle, ziele)];
   const hashes = new Set([...ziele, ...kette]);
@@ -71,8 +78,7 @@ export async function zugaengeDerPersonenZurueckziehen(store, { raum, personen, 
   let konten = 0;
   for (const m of await mitgliedschaftenDesRaums(store, raum, { streng: true })) {
     if (m.status === "entzogen" || !gemeint(m)) continue;
-    const erg = await mitgliedschaftEntziehen(store, m.accountId, raum,
-      { grund: durch === "Rückkehr der Person" ? "rueckkehr" : "wiedereintritt" });
+    const erg = await mitgliedschaftEntziehen(store, m.accountId, raum, { grund: entzugsGrund(durch) });
     if (!erg || !erg.ok) throw new Error("Mitgliedschaft nicht entziehbar");
     konten++;
     merken(m);
@@ -82,7 +88,7 @@ export async function zugaengeDerPersonenZurueckziehen(store, { raum, personen, 
   for (const mandantId of new Set(personen.map((x) => x.mandantId))) {
     const ids = personen.filter((x) => x.mandantId === mandantId).map((x) => String(x.personId));
       const widerrufene = await einladungenDerPersonenWiderrufen(store,
-      { raum, mandantId, personen: ids, grund: durch === "Rückkehr der Person" ? "rueckkehr" : "wiedereintritt" });
+      { raum, mandantId, personen: ids, grund: entzugsGrund(durch) });
     einladungen += widerrufene.length;
     for (const id of widerrufene) beendet.add(id);
   }
@@ -116,10 +122,9 @@ async function insBuch(store, kette, beschaedigt) {
 /**
  * Ein Zugangseintrag, der während der Rückkehr seiner Person nicht lesbar war und es jetzt wieder ist
  * (fruehere-kennungen.mjs): nur ihn beenden, samt dem, was aus ihm entstand. Später neu Vergebenes bleibt.
- * @param {any} store @param {string} key Ablageschlüssel @param {any} x Inhalt
+ * @param {any} store @param {string} key Ablageschlüssel @param {any} x Inhalt @param {string} [durch]
  */
-export async function vorbehaltenenZugangBeenden(store, key, x) {
-  const durch = "Rückkehr der Person";
+export async function vorbehaltenenZugangBeenden(store, key, x, durch = "Rückkehr der Person") {
   if (key.startsWith("konto:")) {
     const h0 = key.slice("konto:".length);
     /** @type {Set<string>} */ const beschaedigt = new Set();
@@ -134,10 +139,10 @@ export async function vorbehaltenenZugangBeenden(store, key, x) {
     await insBuch(store, kette.length ? kette : [h0], beschaedigt.size > 0);
   } else if (key.startsWith("mitglied:")) {
     if (x.status === "entzogen") return;
-    const erg = await mitgliedschaftEntziehen(store, x.accountId, x.raum, { grund: "rueckkehr" });
+    const erg = await mitgliedschaftEntziehen(store, x.accountId, x.raum, { grund: entzugsGrund(durch) });
     if (!erg || !erg.ok) throw new Error("Mitgliedschaft nicht entziehbar");
   } else {
     await einladungenDerPersonenWiderrufen(store,
-      { raum: x.raum, mandantId: x.mandantId, personen: [String(x.person)], nur: x.id, grund: "rueckkehr" });
+      { raum: x.raum, mandantId: x.mandantId, personen: [String(x.person)], nur: x.id, grund: entzugsGrund(durch) });
   }
 }
