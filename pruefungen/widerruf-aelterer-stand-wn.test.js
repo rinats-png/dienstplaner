@@ -378,31 +378,26 @@ describe("Fall 4: Serververlust", () => {
     expect([n.code, /Widerrufstand stimmt nicht/.test(n.text)], n.text).toEqual([2, true]);
   }, LIMIT);
 
-  it.runIf(STABIL)("--ohne-widerrufstand: alles zu — nach dem Entsperren der Person gilt der widerrufene Code wieder", async () => {
+  it.runIf(STABIL)("--ohne-widerrufstand: alles zu — entsperren weist ab, der widerrufene Code bleibt draußen", async () => {
     const n = await neuerServer(L.sicherung0, L.buecher0, "--ohne-widerrufstand", "PRUEF-WN-2");
     expect(n.code, n.text).toBe(0);
     await mitServer(n.daten, n.zustand, async (s) => {
       const p = await proben(s);
       expect([p.code, p.konto, p.person, p.einladung], s.log()).toEqual([403, 403, 403, 410]);
     });
-    /* Was das Betreiberwerkzeug „entsperren“ am Ende tut (betreiber-wiedererteilung.mjs): die Ruhe aufheben. */
+    /* Ob der Code inzwischen widerrufen war, weiß nach diesem Lauf niemand: Das Betreiberwerkzeug entsperrt nicht. */
     const vorher = { d: process.env.CENTRIC_DATEN, z: process.env.CENTRIC_ZUSTAND };
     Object.assign(process.env, { CENTRIC_DATEN: n.daten, CENTRIC_ZUSTAND: n.zustand });
     try {
-      /* Die Vorschau des Werkzeugs nennt den inzwischen widerrufenen Code als „wieder nutzbar“, ohne Hinweis. */
       const { planErmitteln } = await import("../server/lib/betreiber-wiedererteilung.mjs");
-      const plan = await planErmitteln(Z.laden(), { raum: L.raum, mandantId: "m1", personId: "p_2", art: "entsperren",
-        anfrageAm: new Date().toISOString().slice(0, 10) });
-      expect(plan.zugaenge.map((x) => x.art)).toEqual(["code"]);
-      const { ruheAufheben } = await import("../server/lib/bestand.mjs");
-      const r = await ruheAufheben(Z.laden(), L.raum, [{ mandantId: "m1", personId: "p_2" }], { durch: "Pruefung" });
-      expect(r.ok, JSON.stringify(r)).toBe(true);
+      await expect(planErmitteln(Z.laden(), { raum: L.raum, mandantId: "m1", personId: "p_2", art: "entsperren",
+        anfrageAm: new Date().toISOString().slice(0, 10) })).rejects.toThrow(/ohne verlässlichen Widerrufstand/);
     } finally {
       process.env.CENTRIC_DATEN = vorher.d;
       if (vorher.z === undefined) delete process.env.CENTRIC_ZUSTAND; else process.env.CENTRIC_ZUSTAND = vorher.z;
     }
     await mitServer(n.daten, n.zustand, async (s) => {
-      expect((await ruf(s, "/api/anmelden", { rumpf: { zugangscode: L.widerrufen } })).status, s.log()).toBe(200);
+      expect((await ruf(s, "/api/anmelden", { rumpf: { zugangscode: L.widerrufen } })).status, s.log()).toBe(403);
     });
   }, LIMIT);
 
