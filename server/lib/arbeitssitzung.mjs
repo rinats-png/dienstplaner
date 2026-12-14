@@ -19,6 +19,7 @@ import { schluesselEpoche } from "./schluesselepoche.mjs";
 import { rollenSitzungOhneFaktor, zweifaktorRolle } from "./betreiber-zweifaktor.mjs";
 import { kontoFaktorAktiv } from "./kontofaktor.mjs";
 import { istWiderrufen } from "./widerrufbuch.mjs";
+import { widerrufstandTorZu } from "./widerrufstand-tor.mjs";
 import { wirkungsRaumMerken } from "./wirkungsraum.mjs";
 import { kontoFaktorPflichtImBuch, kontoZugangImBuch } from "./kontowiderrufbuch.mjs";
 
@@ -387,6 +388,8 @@ export async function sicherungsschluesselPruefen(store, sk, { bestandLader = nu
     if (String(m.person || "") !== String(e.person)) return nein("sk-person-gewechselt");
     if (m.mandantId !== sk.mandantId) return nein("sk-betrieb-gewechselt");
   } else {
+    /* Widerrufstand beim Start nicht angewandt: abgewiesen, nicht entfernt. */
+    if (widerrufstandTorZu()) return unklar("sk-widerrufstand");
     let z;
     try { z = await kontoLesenStreng(store, e.konto); } catch { return unklar("sk-zugang-fehler"); }
     if (!z) return nein("sk-zugang-fehlt");
@@ -495,7 +498,7 @@ async function zugangGesperrt(store, schluessel) {
      (feedherkunft.mjs): Die Sitzung trägt den alten Schlüssel, gesperrt wird aber der neue. Gesperrt an irgendeiner
      Stelle der Kette heißt gesperrt; ein fehlender Nachfolger ist keine Absage. Tiefe und Kreise sind begrenzt. */
   const gesehen = new Set();
-  let blob;
+  let blob, betreiber = false;
   for (let tiefe = 0; typeof schluessel === "string" && schluessel && tiefe < 5 && !gesehen.has(schluessel); tiefe++) {
     gesehen.add(schluessel);
     let z;
@@ -514,6 +517,7 @@ async function zugangGesperrt(store, schluessel) {
     }
     if (!z) break;
     if (z.gesperrt) return true;
+    if (tiefe === 0) betreiber = z.rolle === "betreiber";
     schluessel = z.ersetztDurch;
   }
   /* E-M6 (Review, Befund 4): Steht ein Glied der Kette im Widerrufbuch (außerhalb der gesicherten Ablage), gilt die
@@ -521,7 +525,7 @@ async function zugangGesperrt(store, schluessel) {
      gilt sie ebenso wenig wie eine Anmeldung mit dem Code: vorübergehend (→ 503), keine Absage und kein 401. Kosten:
      ein stat je Prüfung, das Buch selbst liegt im Speicher (widerrufbuch.mjs, buchGeprueft). */
   let widerrufen;
-  try { widerrufen = await istWiderrufen(store, [...gesehen]); }
+  try { widerrufen = await istWiderrufen(store, [...gesehen], { betreiber }); }
   catch (e) {
     const f = /** @type {Error & {code?: string}} */ (new Error(`Widerrufbuch nicht prüfbar (${String(e && e.message || e)})`));
     f.code = BESTAND_UNLESBAR;

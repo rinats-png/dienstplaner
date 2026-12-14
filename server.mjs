@@ -57,6 +57,7 @@ import { widerrufbuchStart, buchGeprueft } from "./server/lib/widerrufbuch.mjs";
 import { kontobuchStart, kontobuchGeprueft, KONTOBUCH_ANKER } from "./server/lib/kontowiderrufbuch.mjs";
 import { zustandRuecksprungPruefen, KEINE_KOPIE } from "./server/lib/widerrufbuchsicherung.mjs";
 import { widerrufstandAnwenden, einschraenkungenLesen, einschraenkungenNachtragen } from "./server/lib/widerrufstand.mjs";
+import { widerrufstandTorSchliessen } from "./server/lib/widerrufstand-tor.mjs";
 import { ENTWICKLUNGSUMGEBUNGEN, pfefferStartFehler } from "./server/lib/umgebung.mjs";
 import { loeschbuchStart } from "./server/lib/loeschbuch.mjs";
 import { verlustbuchPruefen, befundText } from "./server/lib/verlustbuch.mjs";
@@ -540,7 +541,8 @@ try {
    nach, dessen Schreiben zwischen Ablage und Buch abbrach) und das Buch in die Ablage nachziehen (Konto gesperrt, Lauf
    angehoben, Mitgliedschaft entzogen — Felder, die auch ein älteres Bild kennt). Getrennt vom Buch der Zugangscodes:
    Scheitert das hier, gilt kein Konto-Zugang (Anmeldung mit Passwort, Betriebsauswahl, Konto-Arbeitssitzungen, Feeds
-   aus Konten: 503); Zugangscodes bleiben unberührt. */
+   aus Konten: 503). Zugangscodes hängen am eigenen Buch; ist aber der Widerrufstand (unten) beim Start nicht
+   anwendbar, warten auch sie (widerrufstand-tor.mjs). */
 /* W13 (b): Rücksprung des Zustands gegen die letzte Buchsicherung (widerrufbuchsicherung.mjs). Fehlt etwas: fail-closed
    für Ablösebuch und Löschbuch (503), /gesund warnt, bis widerrufbuch-vereinen die Kopie zurückgeführt hat. */
 try {
@@ -594,10 +596,16 @@ try {
   const st = getStore({ name: "centric", consistency: "strong" });
   const n = await widerrufstandAnwenden(st);
   if (n.ruht || n.beendet) console.warn(`Widerrufstand: ${n.ruht} Zugänge ruhend gesetzt, ${n.beendet} Personen mit Austritt beendet`);
-  await einschraenkungenNachtragen(st, await einschraenkungenLesen(st));
   if (n.unlesbar) console.error(`WARNUNG Widerrufstand: ${n.unlesbar} Raum/Räume nicht lesbar und nicht abgeglichen`);
+  try { await einschraenkungenNachtragen(st, await einschraenkungenLesen(st)); }
+  catch (e) { console.error(`WARNUNG Widerrufstand: ${e && e.message ? e.message : e} Einschränkungen der Ablage sind nicht ins Buch nachgetragen.`); }
 } catch (e) {
-  console.error(`WARNUNG Widerrufstand: ${e && e.message ? e.message : e} Ruhe und Austritte aus dem Buch sind nicht angewandt.`);
+  /* Nicht anwendbar (Buch unlesbar oder fehlend, Abgleich abgebrochen): Eine ältere Ablage belebte sonst Ruhende und
+     Ausgeschiedene — bis zum nächsten Start gilt nur der Betreiberzugang (widerrufstand-tor.mjs). */
+  widerrufstandTorSchliessen();
+  console.error(`FEHLER Widerrufstand: ${e && e.message ? e.message : e} Ruhe und Austritte aus dem Buch sind nicht angewandt. `
+    + "Bis zur Behebung und einem Neustart gilt nur der Betreiberzugang (Konto, Zugangscode, Sitzungen, Kalenderfeeds: 503; "
+    + "BETRIEBSHANDBUCH.md §5.2a).");
 }
 
 /* S-4 (server/lib/loeschbuch.mjs, Schalter CENTRIC_LOESCHBUCH): Start mit einer älteren Ablage — alle dokumentierten

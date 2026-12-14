@@ -774,6 +774,12 @@ Zugangsmittel wieder gelten. Jede Entscheidung steht in `zustand/widerrufstand-p
 `--ohne-widerrufstand <Aktenzeichen>` (wie oben) oder `--alte-zugaenge-freigeben <Aktenzeichen>` (alte Zugänge gelten
 wieder, auch inzwischen widerrufene).
 
+**Nicht anwendbar beim Start.** Ist das Konto-Widerrufbuch unlesbar oder fehlt es, obwohl die Ablage eines kennt (oder
+bricht der Abgleich ab), startet der Server mit `FEHLER Widerrufstand`. Bis zum nächsten Start gilt dann **nur der
+Betreiberzugang**: Konto, Zugangscode, laufende Sitzungen und Kalenderfeeds antworten mit 503, `/gesund` warnt unter
+`kontowiderrufbuch`. Ursache beheben (beschädigte Datei beiseitelegen, Kopie zurückholen, §5.2) und **neu starten** —
+Zurücklegen im laufenden Betrieb genügt nicht. Ein Start ohne Buch, das es nie gab (neue Installation), sperrt nichts.
+
 **Grenzen.** Widerrufe nach der letzten getrennten Kopie sind nach einem Totalverlust nicht erkennbar; eine alte Kopie
 mit passender alter Marke wird angenommen, wenn der Betreiber diese Marke angibt. Wiederherstellen **ohne** `--zustand`
 prüft nichts: Auf einem neuen Server bleibt dann alles gesperrt, solange die Bücher fehlen; werden alte Bücher von Hand
