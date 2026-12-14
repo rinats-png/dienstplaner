@@ -11,6 +11,11 @@
        [--sperre-uebergehen]
      … ausfuehren (dieselben Angaben) --kanal … --zustimmung-am JJJJ-MM-TT --aktenzeichen … --bestaetigung …
 
+   Ruhende Zugänge nach einer bloßen Statussperre entsperren (ohne --art, --email und die beiden Schalter):
+
+     … entsperren-vorschau --raum … --betrieb … --person … --anfrage-am JJJJ-MM-TT
+     … entsperren (dieselben Angaben) --kanal … --zustimmung-am … --aktenzeichen … --bestaetigung …
+
    Betreibercode und Code aus der App werden abgefragt (nicht angezeigt), nie als Argument angenommen. Neue Codes und
    Geheimnisse erscheinen einmal auf dem Terminal; ohne Terminal wird nicht ausgeführt.
 
@@ -32,8 +37,11 @@ const NUR_AUSFUEHREN = ["kanal", "zustimmungAm", "aktenzeichen", "bestaetigung"]
 
 /** Argumente streng lesen: Unbekanntes wird abgewiesen (auch, damit nie ein Geheimnis als Argument stehen bleibt). */
 function argumente(argv) {
-  const [befehl, ...rest] = argv;
-  if (befehl !== "vorschau" && befehl !== "ausfuehren") throw new Abgewiesen("Erstes Wort: vorschau oder ausfuehren.");
+  const [wort, ...rest] = argv;
+  const entsperren = wort === "entsperren" || wort === "entsperren-vorschau";
+  if (!entsperren && wort !== "vorschau" && wort !== "ausfuehren")
+    throw new Abgewiesen("Erstes Wort: vorschau, ausfuehren, entsperren-vorschau oder entsperren.");
+  const befehl = wort === "ausfuehren" || wort === "entsperren" ? "ausfuehren" : "vorschau";
   /** @type {Record<string, any>} */ const a = { befehl, austrittAufheben: false, sperreUebergehen: false };
   for (let i = 0; i < rest.length; i++) {
     if (rest[i] === "--austritt-aufheben") { a.austrittAufheben = true; continue; }
@@ -43,6 +51,11 @@ function argumente(argv) {
       throw new Abgewiesen("Unbekanntes, doppeltes oder unvollständiges Argument (Stelle " + (i + 2) + ").");
     a[name] = rest[++i];
   }
+  if (entsperren) {
+    if (a.art !== undefined || a.email !== undefined || a.austrittAufheben || a.sperreUebergehen)
+      throw new Abgewiesen("Entsperren kennt weder --art noch --email noch die beiden Schalter.");
+    a.art = "entsperren";
+  } else if (a.art === "entsperren") throw new Abgewiesen("--art ist code oder konto.");
   for (const n of ["raum", "mandantId", "personId", "art", "anfrageAm"])
     if (!a[n]) throw new Abgewiesen("Pflichtangaben: --raum --betrieb --person --art --anfrage-am.");
   for (const n of NUR_AUSFUEHREN)
@@ -72,8 +85,22 @@ async function abfragen() {
   finally { rl.close(); }
 }
 
+const kanalZeilen = (p) => [
+  "",
+  p.kanaele.length ? "Zustimmung einholen über genau einen dieser Wege (--kanal):" : "Kein zulässiger Kontaktweg: Es wird nichts erteilt.",
+  ...p.kanaele.map((k) => `  ${k.id}  ${rein(k.anzeige)}`),
+];
+
 function planText(p) {
   const z = p.ziel;
+  if (p.art === "entsperren") return [
+    `Raum ${p.raum} · Betrieb ${p.mandantId} „${rein(p.anzeige.betrieb)}“ · Person ${p.personId} „${rein(p.anzeige.person)}“`,
+    "Zugang ruht nach einer Sperre. Wieder nutzbar werden:",
+    ...p.zugaenge.map((x) => `  ${x.art === "konto" ? "Konto-Zugang" : "Zugangscode"} ${x.kennung}, Rolle ${x.rolle}`
+      + (x.einheit ? `, Einheit ${rein(x.einheit)}` : "")),
+    "Alle Sitzungen dieser Person enden; die Anmeldung ist mit allen Faktoren neu. Beendetes bleibt beendet.",
+    ...kanalZeilen(p),
+  ];
   return [
     `Raum ${p.raum} · Betrieb ${p.mandantId} „${rein(p.anzeige.betrieb)}“ · Person ${p.personId} „${rein(p.anzeige.person)}“`,
     `Beleg: ${p.beleg.art === "konto" ? "Konto-Zugang" : "Zugangscode"} `
@@ -89,9 +116,7 @@ function planText(p) {
           : z.einrichtung === "ersteinrichtungscode" ? "Ersteinrichtungscode für den zweiten Faktor."
             : "für diese Rolle ist kein zweiter Faktor vorgesehen."),
     ...(p.ersetzteCodes.length ? [`${p.ersetzteCodes.length} früher vom Werkzeug ausgestellter, ungenutzter Code wird gesperrt.`] : []),
-    "",
-    p.kanaele.length ? "Zustimmung einholen über genau einen dieser Wege (--kanal):" : "Kein zulässiger Kontaktweg: Es wird nichts erteilt.",
-    ...p.kanaele.map((k) => `  ${k.id}  ${rein(k.anzeige)}`),
+    ...kanalZeilen(p),
   ];
 }
 
@@ -128,6 +153,10 @@ export async function ausfuehren(argv, env, { eingabe, terminal }) {
     const r = await wiedererteilen(store, { wunsch, bestaetigung: a.bestaetigung, kanal: a.kanal,
       zustimmungAm: a.zustimmungAm, aktenzeichen: a.aktenzeichen, betreiber });
     const x = /** @type {any} */ (r);
+    if (r.plan.art === "entsperren")
+      return { ok: true, text: ["ENTSPERRT.", planText(r.plan)[0],
+        ...(r.protokolliert ? [] : ["WARNUNG: Protokollzeile nicht geschrieben (das Vorgangsbuch ist vollständig)."]),
+        "", "Danach: Server starten.", ""].join("\n") };
     return { ok: true, text: ["ERTEILT.", ...planText(r.plan).slice(0, r.plan.sperreUebergangen ? 4 : 3),
       ...(x.code ? ["", "Neuer Zugangscode (nur hier, einmal; nicht per E-Mail schicken):", `  ${x.code}`] : []),
       ...(x.ersteinrichtung ? ["", `Ersteinrichtungscode (nur hier, einmal; gültig bis ${x.ersteinrichtung.bis}):`,

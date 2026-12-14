@@ -677,6 +677,23 @@ docker compose start centric-dp-web
 - Nachweis: `CENTRIC_ZUSTAND/betreiber-wiedererteilungen.jsonl` (verkettet, ohne Namen, Adressen und Codes; nie
   zurückspielen) und eine Protokollzeile.
 
+**Ruhende Zugänge entsperren.** Eine bloße Statussperre (Person deaktiviert, weder ausgetreten noch entfernt) beendet
+die Zugänge nicht: Sie ruhen, auch wenn der Status wieder auf „aktiv“ steht. Die Leitung hebt das mit ihren Rechten auf,
+indem sie die Person neu einlädt (die alten Zugänge enden dabei endgültig). Sollen die vorhandenen Zugänge wieder
+gelten (oder kann niemand einladen), entsperrt der Betreiber; der Betrieb setzt den Status vorher selbst auf „aktiv“.
+Zustimmung, Kontaktwege, Faktor, Vorschau, Abdruck und Aktenzeichen wie oben:
+
+```bash
+docker compose run --rm --no-deps centric-dp-web node server/werkzeug/zugang-neu-erteilen.mjs entsperren-vorschau \
+  --raum t-… --betrieb <Betriebskennung> --person <Personenkennung> --anfrage-am JJJJ-MM-TT
+# Zustimmung einholen, dann dieselben Angaben mit:
+docker compose run --rm --no-deps centric-dp-web node server/werkzeug/zugang-neu-erteilen.mjs entsperren … \
+  --kanal <aus der Vorschau> --zustimmung-am JJJJ-MM-TT --aktenzeichen <ohne Namen> --bestaetigung <Abdruck>
+```
+
+Alle Sitzungen der Person (und die Anmeldungen ihrer Konten) enden; die Anmeldung ist mit allen Faktoren neu.
+Kalender-Feed, Sicherungsschlüssel und Push-Anmeldung richtet sie neu ein. Widerrufenes bleibt widerrufen.
+
 ### 5.2 Ablösebuch und Zustandsverzeichnis: Pflichten (E7-1, Review W13)
 
 - **Einzelner Ausfallpunkt:** Mit `CENTRIC_ABLOESEBUCH=true` ist das Konto-Widerrufbuch (`konto-widerrufe.json` unter

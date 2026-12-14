@@ -11,7 +11,7 @@
    (mitteilungen.mjs nurVomServer). Rein: keine Ablage, kein Versand.
    ========================================================================== */
 import { servermitteilung } from "./mitteilungen.mjs";
-import { aktivePerson } from "./personengueltig.mjs";
+import { geltendePerson } from "./personengueltig.mjs";
 import { SK_ZWECKE } from "./sicherungsschluessel.mjs";
 
 export const PEXPORT_ART = "personalexportEingerichtet";
@@ -43,7 +43,7 @@ export function pexportMitteilungen(m, { zweck, nr, heute }) {
   const vorhanden = new Set(basis.filter((n) => n && typeof n === "object").map((n) => String(n.id)));
   const dazu = [];
   for (const p of (Array.isArray(m.personen) ? m.personen : [])) {
-    if (!p || typeof p !== "object" || !aktivePerson(m, p.id, heute)) continue;
+    if (!p || typeof p !== "object" || !geltendePerson(m, p.id, heute)) continue;
     const id = `n-pexport-${nr}-${p.id}`;
     if (vorhanden.has(id)) continue;
     dazu.push(servermitteilung({ id, personId: p.id, art: PEXPORT_ART, titel: PEXPORT_TITEL, text: pexportText(zweck),

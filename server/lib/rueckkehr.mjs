@@ -1,16 +1,19 @@
 /* ==========================================================================
-   RÜCKKEHR EINER PERSON (Stabilisierung S1): Der Datensatz darf zurückkommen, ein beendeter Zugang nicht.
+   RÜCKKEHR UND RUHE (Stabilisierung S1): Der Datensatz darf zurückkommen, ein beendeter Zugang nicht.
 
-   Ein Zugang scheitert, solange seine Person nicht gilt (personengueltig.mjs: ausgetreten, deaktiviert, anonymisiert,
-   entfernt). Gesperrt ist damit noch nichts: Gilt die Person wieder, öffnete derselbe Zugang wieder. Deshalb enden vor
-   jedem Schreiben, mit dem eine Person wieder gilt, alle vorhandenen Zugänge dieser Kennung endgültig. Gefragt wird an der
-   Ablage (bestand.mjs), also für jeden Schreibweg: Speichern, Teilweg, Rücksicherung, Import, Serveraktionen.
-   Neu vergeben werden Zugänge nur über die eigene Handlung (Einladung durch die Leitung, nur für Rollen unterhalb der
-   eigenen). Für den Zugang einer Leitung und für Konto-Mitgliedschaften gibt es keine solche Handlung.
+   Ein Zugang scheitert, solange seine Person nicht gilt (personengueltig.mjs). Zwei Fälle, verschieden behandelt:
 
-   Reine Funktion, ohne Ablage.
+   ENDGÜLTIG (Austritt, auch als Status „ausgeschieden“/„ausgetreten“, Anonymisierung, Entfernen): Vor jedem Schreiben, mit dem die Person wieder gilt oder mit dem ein
+   wirksamer Austritt bzw. eine Anonymisierung zurückgenommen wird, enden alle Zugänge dieser Kennung.
+
+   RUHE (reine Statussperre): Die Zugänge bleiben bestehen, öffnen aber nichts. Dafür führt der Server an der Person
+   `zugangRuht`. Kein Schreibweg setzt es aus der Übermittlung oder entfernt es: PUT, Teilweg, Import, Rücksicherung und
+   Läufe übernehmen es vom gespeicherten Stand. Aufgehoben wird es nur ausdrücklich (`ruheAufheben`): durch das
+   Betreiberwerkzeug oder durch eine neue Einladung der Leitung, die zuvor alle alten Zugänge beendet.
+
+   Gefragt wird an der Ablage (bestand.mjs), also für jeden Schreibweg. Reine Funktionen, ohne Ablage.
    ========================================================================== */
-import { aktivePerson } from "./personengueltig.mjs";
+import { geltendePerson } from "./personengueltig.mjs";
 
 export const ZUGANG_NICHT_BEENDET = "ZUGANG_NICHT_BEENDET";
 
@@ -33,10 +36,24 @@ function betriebsPaare(alt, neu) {
     .map((m) => ({ mandantId: m.id, frueher: jeKennung(vorher.get(m.id)), jetzt: jeKennung(m) }));
 }
 
+const statusAus = (p) => p.status !== undefined && p.status !== null && p.status !== "aktiv";
+/* Austritt, der im Status steht statt im Austrittsdatum: keine bloße Sperre. */
+const AUSTRITT_STATUS = new Set(["ausgeschieden", "ausgetreten"]);
+/** Wirksam ausgeschieden oder anonymisiert: was nur endgültig endet. */
+const endeWirksam = (p, heute) => !!p.anonym || AUSTRITT_STATUS.has(p.status) || (!!p.austritt && String(p.austritt) < heute);
+export const ruheSchluessel = (mandantId, personId) => `${mandantId}\u0000${personId}`;
+
+/** Reine Statussperre: deaktiviert, weder ausgetreten noch anonymisiert. Nur sie lässt die Zugänge ruhen. */
+const reineSperre = (p, heute) => statusAus(p) && !endeWirksam(p, heute);
+/** Nur eine Statussperre, sonst nichts: genau ein Eintrag. */
+const nurStatus = (liste, heute) => liste.length === 1 && reineSperre(liste[0], heute);
+
 /**
- * Wer gilt im neuen Stand, galt im gespeicherten aber nicht? Nur in Betrieben, die schon gespeichert sind (einen
- * entfernten und wieder eingefügten Betrieb deckt betriebsfolge.mjs). `unbekannt`: Der gespeicherte Stand kennt die
- * Kennung gar nicht — eine Rückkehr ist das nur, wenn sie früher vergeben war (fruehere-kennungen.mjs).
+ * Wessen Zugänge enden mit diesem Schreibvorgang endgültig? Wer wieder gilt, ohne bloß deaktiviert gewesen zu sein, und
+ * wessen wirksamer Austritt (oder Anonymisierung) zurückgenommen wird, auch wenn er deaktiviert bleibt. Nur in Betrieben,
+ * die schon gespeichert sind (einen entfernten und wieder eingefügten Betrieb deckt betriebsfolge.mjs). `unbekannt`: Der
+ * gespeicherte Stand kennt die Kennung gar nicht — eine Rückkehr ist das nur, wenn sie früher vergeben war
+ * (fruehere-kennungen.mjs).
  * @param {any} alt gespeicherter Stand oder Kern @param {any} neu zu schreibender Stand oder Kern
  * @param {string} heute JJJJ-MM-TT (Europe/Berlin)
  * @returns {{mandantId: string, personId: string, unbekannt: boolean}[]}
@@ -45,11 +62,58 @@ export function rueckkehrer(alt, neu, heute) {
   const aus = [];
   for (const { mandantId, frueher, jetzt } of betriebsPaare(alt, neu)) {
     for (const [id, liste] of jetzt) {
-      if (!aktivePerson({ personen: liste }, id, heute)) continue;
-      if (aktivePerson({ personen: frueher.get(id) || [] }, id, heute)) continue;
-      aus.push({ mandantId, personId: id, unbekannt: !frueher.has(id) });
+      const vorher = frueher.get(id) || [];
+      const wieder = !!geltendePerson({ personen: liste }, id, heute) && !geltendePerson({ personen: vorher }, id, heute)
+        && !nurStatus(vorher, heute);
+      const zurueckgenommen = vorher.some((p) => endeWirksam(p, heute)) && !liste.some((p) => endeWirksam(p, heute));
+      if (wieder || zurueckgenommen) aus.push({ mandantId, personId: id, unbekannt: !frueher.has(id) });
     }
   }
+  return aus;
+}
+
+/**
+ * `zugangRuht` für den zu schreibenden Stand festlegen — vom Server, gleich was die Übermittlung trägt. Ruht, wer schon
+ * ruhte, wer rein deaktiviert war oder wird; wessen Zugänge mit diesem Schreiben endgültig enden, hat nichts Ruhendes mehr.
+ * Ohne gespeicherten Stand (leerer Raum) und für neu hinzukommende Betriebe bleibt der mitgebrachte Wert.
+ * @param {any} alt @param {any} neu @param {string} heute
+ * @param {Set<string>|null} [aufheben] ausdrücklich aufgehoben (ruheSchluessel)
+ * @returns {any} `neu` selbst, wenn nichts zu ändern ist
+ */
+export function ruheFortschreiben(alt, neu, heute, aufheben = null) {
+  const paare = new Map(betriebsPaare(alt, neu).map((x) => [x.mandantId, x]));
+  if (!paare.size) return neu;
+  const endet = new Set(rueckkehrer(alt, neu, heute).map((x) => ruheSchluessel(x.mandantId, x.personId)));
+  let geaendert = false;
+  const mandanten = neu.mandanten.map((m) => {
+    const paar = m && paare.get(m.id);
+    if (!paar || !Array.isArray(m.personen)) return m;
+    let betrieb = false;
+    const personen = m.personen.map((p) => {
+      if (!p || p.id === undefined || p.id === null || p.id === "") return p;
+      const vorher = paar.frueher.get(String(p.id)) || [];
+      const k = ruheSchluessel(m.id, String(p.id));
+      const soll = !!vorher.length && !(aufheben && aufheben.has(k))
+        && (endet.has(k) ? statusAus(p)
+          : reineSperre(p, heute) || vorher.some((x) => x.zugangRuht || reineSperre(x, heute)));
+      if (soll ? p.zugangRuht === true : p.zugangRuht === undefined) return p;
+      betrieb = geaendert = true;
+      const rest = { ...p, zugangRuht: true };
+      if (!soll) delete rest.zugangRuht;
+      return rest;
+    });
+    return betrieb ? { ...m, personen } : m;
+  });
+  return geaendert ? { ...neu, mandanten } : neu;
+}
+
+/** Wessen Zugänge ruhen ab diesem Schreibvorgang neu? @returns {{mandantId: string, personId: string}[]} */
+export function neuRuhende(alt, neu) {
+  const aus = [];
+  for (const { mandantId, frueher, jetzt } of betriebsPaare(alt, neu))
+    for (const [id, liste] of jetzt)
+      if (frueher.has(id) && liste.some((p) => p.zugangRuht) && !frueher.get(id).some((p) => p.zugangRuht))
+        aus.push({ mandantId, personId: id });
   return aus;
 }
 

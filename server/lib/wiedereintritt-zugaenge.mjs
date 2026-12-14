@@ -20,9 +20,11 @@ import { pushSchluessel } from "./versand.mjs";
 /** Beendigungsgrund für Zugänge eines entfernten Betriebs: ein bewusster Akt, keine Rückkehr — das Betreiberwerkzeug
  *  erteilt sie nur mit ausdrücklicher Sperrübergehung neu. */
 export const BETRIEB_ENTFERNT = "Betrieb entfernt";
+/** Die Leitung lädt eine Person mit ruhendem Zugang neu ein: die alten Zugänge enden, nur der neue gilt. */
+export const NEUE_EINLADUNG = "Neue Einladung nach Sperre";
 /* `durch` (Codes) → Grund an Mitgliedschaft und Einladung. */
 const entzugsGrund = (durch) => durch === "Rückkehr der Person" ? "rueckkehr"
-  : durch === BETRIEB_ENTFERNT ? "betrieb-entfernt" : "wiedereintritt";
+  : durch === BETRIEB_ENTFERNT ? "betrieb-entfernt" : durch === NEUE_EINLADUNG ? "neu-eingeladen" : "wiedereintritt";
 
 /**
  * @param {any} store @param {{raum: string, mandantId: string, personId: string, durch: string}} wo
@@ -107,6 +109,48 @@ export async function zugaengeDerPersonenZurueckziehen(store, { raum, personen, 
   }
   if (kette.length) await insBuch(store, kette, beschaedigt.size > 0);
   return { codes, konten, einladungen, betroffen: personen.filter((x) => beendet.has(String(x.personId))) };
+}
+
+/**
+ * Ruhe (rueckkehr.mjs): Sitzungen und Sicherungsschlüssel dieser Personen beenden und ihre Push-Anmeldung entfernen.
+ * Codes, Mitgliedschaften und Einladungen bleiben. Beim Sperren und vor jedem Aufheben der Ruhe; vor dem Aufheben auch
+ * der Kalender-Feed (`feeds`; während der Ruhe widerruft ihn schon jeder Abruf, kalender.mjs).
+ * Wirft, wenn etwas nicht vollständig beendet ist.
+ * @param {any} store @param {{raum: string, personen: {mandantId: string, personId: string}[], feeds?: boolean}} wo
+ */
+export async function sitzungenDerPersonenBeenden(store, { raum, personen, feeds = false }) {
+  /** @type {Map<string, Set<string>>} */ const ziel = new Map();
+  for (const x of personen) {
+    const id = String(x.personId);
+    if (!ziel.has(id)) ziel.set(id, new Set());
+    ziel.get(id).add(x.mandantId);
+  }
+  const gemeint = (k) => {
+    if (!k || k.person === null || k.person === undefined) return false;
+    const betriebe = ziel.get(String(k.person));
+    return !!betriebe && (!k.mandantId || betriebe.has(k.mandantId));
+  };
+  const alle = await alleKontenStreng(store, { beschaedigt: new Set() });
+  const ziele = Object.keys(alle).filter((h) => alle[h] && alle[h].bestand === raum && alle[h].rolle !== "betreiber" && gemeint(alle[h]));
+  const hashes = new Set([...ziele, ...kettenHuelle(alle, ziele)]);
+  const vollstaendig = (r) => { if (r && r.fehler) throw new Error("Beenden unvollständig"); };
+  vollstaendig(await sitzungenBeendenWenn((s) => s.bestand === raum && (hashes.has(s.konto) || gemeint(s)),
+    { beschaedigteUebergehen: true }));
+  if (hashes.size) vollstaendig(await schluesselWiderrufenWenn(schluesselDerZugaenge(hashes), "zugang-gesperrt",
+    { ablage: sitzungsSpeicher(), beschaedigteUebergehen: true }));
+  if (feeds) vollstaendig(await herkunftsloseFeedsWiderrufen(store,
+    personen.map((x) => ({ raum, mandantId: x.mandantId, personId: String(x.personId) }))));
+  for (const x of personen) {
+    const index = `feedperson:${raum}:${x.mandantId}:${x.personId}`;
+    const idx = feeds ? await store.get(index, { type: "json" }) : null;
+    if (idx && typeof idx.hash === "string" && idx.hash) {
+      await store.delete(`feed:${idx.hash}`);
+      await store.delete(`feeddaten:${idx.hash}`);
+      await store.delete(index);
+    }
+    await store.delete(pushSchluessel(raum, x.mandantId, String(x.personId)));
+    await store.delete(`push:${raum}:${x.personId}`);
+  }
 }
 
 /* Das Widerrufbuch liest alle Zugänge streng. Ist einer beschädigt, hält es den Widerruf als Nachtrag fest (wirkt in der

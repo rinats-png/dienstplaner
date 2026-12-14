@@ -1941,6 +1941,15 @@ async function behandeln(req, context, ctx) {
       /* W225 (Betreibervorgabe 07.12.): Ein Code mit Kennung folgt seiner Kennung, nicht der gespeicherten Stelle. Wurde
          davor gelöscht oder umsortiert, gilt ab hier die JETZIGE Stelle — für Rolle, zweiten Faktor und Sitzung; sie wird
          unten am Code nachgetragen. */
+      /* S1 (rueckkehr.mjs): Ruht der Zugang der Person nach einer Sperre, beginnt keine Anmeldung — auch keine
+         Einrichtung eines zweiten Faktors und keine Freigabe. */
+      if (eintrag.rolle !== "betreiber" && (eigenerMandant(gelesenC && gelesenC.bestand,
+        { betrieb: bindungC.betrieb ?? eintrag.betrieb ?? 0, mandantId: bindungC.mandantId })
+        ?.personen || []).some((p) => p && p.zugangRuht && String(p.id) === String(eintrag.person))) {
+        await protokoll("anmelden", k, "abgewiesen", "Zugang ruht nach Sperre");
+        return antwort({ fehler: "Dieser Zugang ruht.",
+          text: "Bitte wende dich an die Organisationsleitung." }, 403);
+      }
       const betriebGespeichertC = eintrag.betrieb ?? 0;
       const stelleNeuC = eintrag.rolle !== "betreiber" && !!eintrag.mandantId && Number.isInteger(bindungC.betrieb)
         && bindungC.betrieb !== betriebGespeichertC;

@@ -345,7 +345,7 @@ export async function ersteinrichtungscodeAnlegen(store, { raum, mandantId, betr
   if (!m || typeof m !== "object" || m.id !== mandantId) return { ok: false, grund: "betrieb" };
   const p = Array.isArray(m.personen) ? m.personen.find((x) => x && String(x.id) === person) : null;
   if (!p) return { ok: false, grund: "person" };
-  if (p.rolle !== rolle || (p.status !== undefined && p.status !== "aktiv")) return { ok: false, grund: "rolle" };
+  if (p.rolle !== rolle || (p.status !== undefined && p.status !== "aktiv") || p.zugangRuht) return { ok: false, grund: "rolle" };
 
   /* OPT-1-F: Die Kontobindung wird ebenso wenig blind gesetzt. Das Konto muss im Raum aktive Leitung genau dieser
      Person in genau diesem Betrieb sein. */

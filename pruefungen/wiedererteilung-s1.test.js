@@ -553,6 +553,108 @@ describe("S1-Werkzeug: Berechtigung, Gleichzeitigkeit, Abbruch", () => {
   }, LIMIT);
 });
 
+const sperren = (raum, id = "p_2") => personAendern(raum, id, (p) => { p.status = "gesperrt"; });
+const aktivieren = (raum, id = "p_2") => personAendern(raum, id, (p) => { p.status = "aktiv"; });
+const personVon = async (raum, id = "p_2") => (await raumStand(raum)).bestand.mandanten[0].personen.find((p) => p.id === id);
+const entsperrAngaben = (raum) => ["--raum", raum, "--betrieb", "m1", "--person", "p_2", "--anfrage-am", HEUTE];
+const entsperrVorschau = (raum, o) => werkzeug(["entsperren-vorschau", ...entsperrAngaben(raum)], o);
+async function entsperren(raum, { aktenzeichen = `AZ-E-${++az}`, o } = {}) {
+  const v = await entsperrVorschau(raum);
+  expect(v.ok, v.text).toBe(true);
+  const befehl = ["entsperren", ...entsperrAngaben(raum), "--kanal", kanaele(v)[0], "--zustimmung-am", HEUTE,
+    "--aktenzeichen", aktenzeichen, "--bestaetigung", abdruck(v)];
+  return { v, befehl, r: await werkzeug(befehl, o) };
+}
+
+describe("S1-Werkzeug: ruhenden Zugang entsperren", () => {
+  it("Vorschau ändert nichts; entsperrt wird nur ausdrücklich: alte Sitzungen bleiben beendet, Anmeldung mit allen Faktoren", async () => {
+    const l = await betrieb("entsperren", { kontoP2: true });
+    /* Der Zugang trägt vor der Sperre einen zweiten Faktor. */
+    const beginn = await anmeldenMitCode(l.code, { zweifaktorAktion: "beginnen" });
+    expect(beginn.status, JSON.stringify(beginn.daten)).toBe(200);
+    const geheim = beginn.daten.geheimnis || beginn.daten.zweifaktor?.geheimnis;
+    const fertig = await anmeldenMitCode(l.code, { zweifaktorAktion: "bestaetigen", zweifaktor: TF.totp(TF.base32Dekodieren(geheim), Date.now()) });
+    expect(fertig.status, JSON.stringify(fertig.daten)).toBe(200);
+    const widerrufen = "alt-entsperren-gesperrt-1846";
+    await KO.kontoSchreiben(Z.laden(), SCH.ablageSchluessel(widerrufen), { name: "p_2", bestand: l.raum, rolle: "leitung", person: "p_2",
+      betrieb: 0, mandantId: "m1", gesperrt: true, gesperrtAm: new Date().toISOString(), gesperrtDurch: "Leitung" });
+    const konto = await Z.anmelden(l.k2.email);
+    expect(konto.status).toBe(200);
+    /* Ein Kalender-Feed, der während der Sperre nie abgerufen wird, darf mit dem Entsperren nicht weiterlaufen. */
+    const vorSperre = await anmeldenMitCode(l.code, { zweifaktor: fertig.daten.wiederherstellung[1] });
+    expect(vorSperre.status, JSON.stringify(vorSperre.daten)).toBe(200);
+    const f = await Z.bearer(Z.kalender, "/kalender/einrichten", vorSperre.daten.token, { methode: "POST", rumpf: {} });
+    expect(f.status, JSON.stringify(f.daten)).toBe(200);
+    await Z.bearer(Z.kalender, "/kalender/daten", vorSperre.daten.token, { methode: "POST", rumpf: { geheim: f.daten.geheim, name: "J", betrieb: "H", termine: [] } });
+    const feed = async () => (await Z.kalender(new Request(`http://127.0.0.1:3000/kalender/feed/${f.daten.geheim}.ics`), {})).status;
+    expect(await feed()).toBe(200);
+
+    const vorzeitig = await entsperrVorschau(l.raum);
+    expect(vorzeitig.text).toMatch(/ruht nicht/);
+    await sperren(l.raum);
+    expect((await entsperrVorschau(l.raum)).text).toMatch(/gilt laut Daten nicht/);
+    await aktivieren(l.raum);
+    const stand = (await raumStand(l.raum)).stand;
+    const v = await entsperrVorschau(l.raum);
+    expect(v.ok, v.text).toBe(true);
+    expect(v.text).toMatch(/nichts geändert/);
+    expect(v.text).toMatch(/Konto-Zugang/);
+    expect((await raumStand(l.raum)).stand).toBe(stand);
+    expect((await anmeldenMitCode(l.code)).status, "vor dem Entsperren").toBe(403);
+    /* Die Neuerteilung umgeht das nicht. */
+    expect((await vorschau({ raum: l.raum, art: "konto", email: l.k2.email })).text).toMatch(/ruht/);
+
+    const { r, befehl } = await entsperren(l.raum);
+    expect(r.ok, r.text).toBe(true);
+    expect((await personVon(l.raum)).zugangRuht).toBeUndefined();
+    expect(await feed(), "alter Kalender-Link").toBe(404);
+    expect((await Z.bearer(Z.daten, "/api/bestand", l.sitzung)).status, "alte Sitzung").toBe(401);
+    expect((await Z.betriebOeffnen(konto.keks, l.raum)).status, "alte Kontoanmeldung").not.toBe(200);
+    const neu = await anmeldenMitCode(l.code);
+    expect(neu.status, "Code wieder nutzbar, aber mit Faktor").not.toBe(200);
+    expect(neu.daten.zweifaktor).toBeTruthy();
+    expect(neu.daten.token).toBeUndefined();
+    const mit = await anmeldenMitCode(l.code, { zweifaktor: fertig.daten.wiederherstellung[0] });
+    expect(mit.status, JSON.stringify(mit.daten)).toBe(200);
+    expect((await anmeldenMitCode(widerrufen)).status, "widerrufener Code bleibt widerrufen").toBe(403);
+    expect((await KO.kontoLesen(Z.laden(), SCH.ablageSchluessel(widerrufen))).gesperrt).toBeTruthy();
+    const buch = (await L.vorgangsbuchLesen()).filter((x) => x.raum === l.raum);
+    expect(buch.map((x) => x.schritt)).toEqual(["beginn", "fertig"]);
+    expect(buch[1]).toMatchObject({ art: "entsperren", personId: "p_2" });
+    expect((await werkzeug(befehl)).text).toMatch(/schon erteilt/);
+  }, LIMIT);
+
+  it("Neuerteilung mit --austritt-aufheben bei bloß Gesperrtem: das Ruhende endet, nichts Altes lebt neben dem Neuen", async () => {
+    const l = await betrieb("gesperrtneu");
+    await sperren(l.raum);
+    const { r } = await erteilen({ raum: l.raum, aufheben: true });
+    expect(r.ok, r.text).toBe(true);
+    expect((await personVon(l.raum)).zugangRuht).toBeUndefined();
+    expect((await KO.kontoLesen(Z.laden(), SCH.ablageSchluessel(l.code))).gesperrt).toBeTruthy();
+    await alterZugangTot(l);
+    await codeFuehrtNurMitNeuemFaktorHinein(neuerCode(r));
+  }, LIMIT);
+
+  it("abgewiesen ohne frischen Faktor, bei geändertem Stand und ohne Kontaktweg; nichts ändert sich", async () => {
+    const l = await betrieb("entsperrnein");
+    await sperren(l.raum);
+    await aktivieren(l.raum);
+    const ohneFaktor = await entsperrVorschau(l.raum, { nachweis: await betreiber({ faktor: false }) });
+    expect(ohneFaktor.ok).toBe(false);
+    const v = await entsperrVorschau(l.raum);
+    await personAendern(l.raum, "p_2", (p) => { p.wochenstunden = 11; });
+    const alt = await werkzeug(["entsperren", ...entsperrAngaben(l.raum), "--kanal", kanaele(v)[0], "--zustimmung-am", HEUTE,
+      "--aktenzeichen", "AZ-alt", "--bestaetigung", abdruck(v)]);
+    expect(alt.text).toMatch(/bestätigten Vorschau/);
+    const allein = await betrieb("entsperrallein", { zwei: false });
+    await sperren(allein.raum);
+    await aktivieren(allein.raum);
+    expect((await entsperrVorschau(allein.raum)).text).toMatch(/Kein zulässiger Kontaktweg/);
+    expect((await personVon(l.raum)).zugangRuht).toBe(true);
+    expect((await anmeldenMitCode(l.code)).status).toBe(403);
+  }, LIMIT);
+});
+
 /* Zuletzt: Diese Fälle tauschen die ganze Ablage der Prüfung aus. */
 describe("S1: ältere Sicherung zurückspielen", () => {
   let R;
@@ -742,6 +844,26 @@ describe("S1: ältere Sicherung zurückspielen", () => {
     await zurueckspielen(frueh);
     await expect(zurueckspielen(spaet)).rejects.toThrow(/fehlen im bisherigen Stand ohne Vermerk/);
     expect(await zurueckspielen(spaet, { austritteUngeprueft: true })).toMatch(/NICHT abgeglichen/);
+  }, LIMIT);
+
+  it("Sicherung von VOR der Statussperre: die Person ruht auch im zurückgespielten Stand, beendet ist nichts", async () => {
+    const l = await betrieb("sperrsicherung", { kontoP2: true });
+    const vorSperre = await sichern();
+    await sperren(l.raum);
+    await zurueckspielen(vorSperre);
+    expect(await personVon(l.raum)).toMatchObject({ status: "aktiv", zugangRuht: true });
+    expect((await anmeldenMitCode(l.code)).status).toBe(403);
+    expect((await Z.bearer(Z.daten, "/api/bestand", l.sitzung)).status).toBe(401);
+    expect((await KO.kontoLesen(Z.laden(), SCH.ablageSchluessel(l.code))).gesperrt).toBeFalsy();
+    /* Auch wenn der bisherige Stand schon wieder „aktiv“ sagt, die Ruhe aber besteht. */
+    await zurueckspielen(vorSperre);
+    expect((await personVon(l.raum)).zugangRuht).toBe(true);
+    const ruhend = await sichern();
+    const { r } = await entsperren(l.raum);
+    expect(r.ok, r.text).toBe(true);
+    /* Eine ruhende Sicherung bringt die Ruhe zurück: lieber noch einmal entsperren als still öffnen. */
+    await zurueckspielen(ruhend);
+    expect((await anmeldenMitCode(l.code)).status).toBe(403);
   }, LIMIT);
 
   it("ein Raum ohne vergleichbaren Stand wird nicht still übergangen", async () => {
