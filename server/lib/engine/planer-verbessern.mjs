@@ -494,6 +494,7 @@ function verbessernRechnen(m, ym, o, anh) {
   };
   const pbHoechst = planbefundAufwandHoechst(m, j);
   const PB = { rest: pbGrenze, ausgeschoepft: false };
+  /* `n`: Änderungen, für die die Schlussprüfung reserviert bleibt — die gerade gesuchte eingeschlossen. */
   const pbLeisten = (k, n) => { if (PB.rest - k < 2 * n * pbHoechst) { PB.ausgeschoepft = true; return false; } PB.rest -= k; return true; };
   const aufwandAus = () => ({ grenze, verbraucht: grenze - (G.gilt ? G.rest : A.rest), ausgeschoepft: A.ausgeschoepft || PB.ausgeschoepft,
     planbefund: { grenze: pbGrenze, verbraucht: pbGrenze - PB.rest, ausgeschoepft: PB.ausgeschoepft } });
@@ -592,7 +593,7 @@ function verbessernRechnen(m, ym, o, anh) {
     const L = tageZwischen(a, b);
     /* Vorher: Auslöser im Prüfzeitraum, Umgebung, Einsatzprüfung der bestehenden Einteilung, Ersatzsuche, Ersatzruhe von p (B6). */
     const such = P * L + 3 * P + 1;
-    if (!leisten(vorherPauschal(L) + such, vorherGenau(S, a, b, L) + such, aenderungen.length, 1) || !pbLeisten(pbHoechst, aenderungen.length)) { ungeprueft = liste.length - i; abgebrochen = true; break; }
+    if (!leisten(vorherPauschal(L) + such, vorherGenau(S, a, b, L) + such, aenderungen.length, 1) || !pbLeisten(pbHoechst, aenderungen.length + 1)) { ungeprueft = liste.length - i; abgebrochen = true; break; }
     const ausloeser = ausloeserIds(S, von, bis, K.grund, p.id, d, da.id);
     /* B3: nicht auffindbar ohne frühere Änderung ⇒ unveraendert (nie mitgelöst); mit früherer Änderung im selben Zeitraum weg ⇒ mitgelöst. */
     if (!ausloeser.length) { if (aenderungen.length) mitgeloest++; else unveraendert++; continue; }
@@ -618,7 +619,7 @@ function verbessernRechnen(m, ym, o, anh) {
       const kq = `${q.id}|${d}`;
       const nach = P * L + 3 * P + 1 + 2 * W;
       if (!leisten(pruefKosten(P, nPruef) + pruefKosten(P, L) + nach, pruefKosten(P, nPruef, st) + pruefKosten(P, L, st) + nach, aenderungen.length, 1, !!beste)
-        || !pbLeisten(pbHoechst, aenderungen.length)) { abbruch = true; break; }
+        || !pbLeisten(pbHoechst, aenderungen.length + 1)) { abbruch = true; break; }
       const S1 = { ...ohne, abweichungen: { ...ohne.abweichungen, [kq]: da.id } };
       const np = nachpruefen(ohne, S1, [{ personId: q.id, datum: d, dienstId: da.id }], nachBudget, { verdraengungGeprueft: true });
       if (!np.durch) continue;

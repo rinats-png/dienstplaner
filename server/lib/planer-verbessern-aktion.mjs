@@ -30,7 +30,8 @@
    - Mitteilungen an Beschäftigte: keine (`versandt: false`).
    - Antworten nur mit Kennungen und Zahlen, Fehler als feste Kennungen (`code`).
    - Nachrechnung und Rücknahmewarnung rechnen synchron im Hauptprozess: je Raum steht höchstens eine reine Prüfung an
-     (`pruefung-kurz-warten`; die bestätigte Übernahme und Rücknahme nicht). Eine unveränderte reine Prüfung wird nicht neu gerechnet. Nach
+     (`pruefung-kurz-warten`; die bestätigte Übernahme und Rücknahme nicht). Eine unveränderte reine Prüfung auf demselben gespeicherten
+     Stand wird nicht neu gerechnet. Nach
      einer langen Rechnung wird die nächste Rechnung des Raums eine Weile abgewiesen (VERBESSERN_PAUSE) — nie die Bestätigung der eben
      geprüften Auswahl und nie die bestätigte Rücknahme.
    Gehaltene Listen liegen nur im Arbeitsspeicher (wie die Planvorschläge): gebunden an Raum, Betrieb, Person und Monat, höchstens
@@ -445,16 +446,20 @@ export async function verbessernUebernahme({ store, sitzung, rumpf, jetzt }) {
       /* Ohne die ausdrückliche Bestätigung des Nicht-Bewerteten wird gar nicht erst gerechnet. */
       if (bestaetigt && rumpf.nichtBewertetBestaetigt !== true) return nein("bestaetigung-fehlt", { nichtBewertet: [...v.nichtBewertet] });
       /* NEU geprüft auf genau diesem Stand: die gewählte Teilmenge gemeinsam, Rang am Server (nie die Wirkung der gehaltenen Liste).
-         Eine unveränderte reine Prüfung (Auswahl, Tag, Grundlage oben geprüft) antwortet mit dem eben Gerechneten. */
+         Wiederverwendet wird nur auf demselben gespeicherten Stand (jedes Schreiben zählt ihn weiter): die Grundlage oben sieht den
+         Monat ± 31 Tage, die Nachrechnung liest weiter (Ersatzruhe, Sonntagsfrei im Jahr). */
+      const stand = JSON.stringify([mit.stand, mit.zeit]);
       const gewaehlt = `${heute}|${[...rumpf.auswahl].sort((x, y) => x - y).join(",")}`;
       const eben = v.geprueft && v.geprueft.gewaehlt === gewaehlt ? v.geprueft : null;
       /** @type {any} */
       let nr;
-      if (eben && (!bestaetigt || !eben.nr.ok)) nr = eben.nr;
+      /* Die erste Bestätigung nach einer bestandenen reinen Prüfung rechnet immer neu. Blieb ihr Schreiben aus, gilt ihr Ergebnis für
+         denselben Stand weiter: ohne neue Rechnung, also auch in der Pause. */
+      if (eben && eben.stand === stand && !(bestaetigt && eben.frisch && eben.nr.ok)) nr = eben.nr;
       else {
         if (pausiert(raum) && !(bestaetigt && eben && eben.frisch)) return nein("pruefung-kurz-warten");
         nr = gemessen(raum, () => verbesserungNachrechnen(mr, v.ym, a.auswahl, { heute }));
-        v.geprueft = { gewaehlt, nr, frisch: !bestaetigt };   // `frisch`: einmal ohne Pause bestätigbar
+        v.geprueft = { gewaehlt, stand, nr, frisch: !bestaetigt };   // `frisch`: einmal ohne Pause bestätigbar
       }
       if (!nr.ok) return engineNein(nr);
       if (nr.nichtBewertet.some((x) => !v.nichtBewertet.includes(x))) return nein("nicht-bewertet-unbestaetigt", { nichtBewertet: [...nr.nichtBewertet] });

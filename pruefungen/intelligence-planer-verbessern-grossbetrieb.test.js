@@ -7,7 +7,7 @@
    G4  Texte: ohne Änderungsliste nie „keine Verbesserung“, wenn nicht alles geprüft wurde (Oberfläche und Gutachten).
    G5  Tauschen/Verschieben nicht (zu Ende) gelaufen: die Konflikte zählen als ungeprüft.
    G6  Angemeldet ist nie weniger als gerechnet.
-   G7  Die Schutzgrenze hält: Nachrechnung, Reserve der Schlussprüfung, Warnung der Rücknahme.
+   G7  Die Schutzgrenze hält: Nachrechnung, Reserve der Schlussprüfung (Aufwand und Planbefunde), Warnung der Rücknahme.
 
    Aufruf: npx vitest run pruefungen/intelligence-planer-verbessern-grossbetrieb.test.js
    ========================================================================== */
@@ -29,6 +29,7 @@ vi.mock("../server/lib/engine/befunde.mjs", async (original) => {
 });
 
 import { planVerbessern, verbesserungNachrechnen, verbessernNeueBefunde } from "../server/lib/engine/planer-verbessern.mjs";
+import { planbefundAufwandHoechst } from "../server/lib/engine/einsatz.mjs";
 import { verbesserungText } from "../server/lib/intelligence/funktionen/gutachten.mjs";
 import { mitTagesdatum } from "../server/lib/engine/zeit.mjs";
 import { addDays } from "../server/lib/regelwerk.mjs";
@@ -182,6 +183,20 @@ describe("G7: die Schutzgrenze hält", () => {
       expect([aufwand, r.ok, r.grund]).toEqual([aufwand, true, undefined]);
       expect(r.aufwand.verbraucht).toBeLessThanOrEqual(aufwand);
     }
+  });
+  it("Reserve der Planbefunde: an keiner Grenze wird eine gefundene Liste als unstimmig verworfen", () => {
+    const m = betrieb(5, 1);
+    const voll = planVerbessern(m, YM, { heute: HEUTE });
+    expect(voll.aenderungen).toHaveLength(1);
+    const H = planbefundAufwandHoechst(m, 2026);
+    let mit = 0;
+    for (let planbefundAufwand = 0; planbefundAufwand <= voll.aufwand.planbefund.verbraucht + 2 * H; planbefundAufwand += H / 2) {
+      const r = planVerbessern(m, YM, { heute: HEUTE, planbefundAufwand });
+      expect([planbefundAufwand / H, r.ok, r.pruefung]).toEqual([planbefundAufwand / H, true, undefined]);
+      expect(r.aufwand.planbefund.verbraucht).toBeLessThanOrEqual(planbefundAufwand);
+      mit += r.aenderungen.length;
+    }
+    expect(mit).toBeGreaterThan(0);
   });
   it("Warnung der Rücknahme: über dem Aufwandsbudget nicht bewertbar", () => {
     const paare = [{ datum: `${YM}-07`, dienstId: "F", wiederPersonId: "tp-1000", freiPersonId: "tp-1005" }];
