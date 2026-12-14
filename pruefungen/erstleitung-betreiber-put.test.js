@@ -35,6 +35,10 @@ import { serverStarten } from "./hilfen/port.mjs";
 import { baueAusAnlage } from "../src/lib/mandant-anlage.js";
 import { regimeAusBuchEntfernen } from "./hilfen/bestandsbetrieb-regime.mjs";
 
+/* Zeitgrenze nur als Schutz gegen Hänger, keine Aussage der Prüfung: echte Prozesse bzw. große Abläufe brauchen unter
+   Last mehr als die Vorgabe von 5 s (die pruefung:*-Skripte setzen dafür eigene Werte, der Gesamtlauf nicht). */
+vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
+
 /* Teil 2: die Ablage dieses Prüfprozesses kann das Schreiben der Regime-Marke verweigern (Schalter unten). Der Server
    aus Teil 1 läuft als eigener Prozess und ist davon nicht berührt. */
 const FEHLER = { regime: false };
@@ -55,7 +59,7 @@ vi.mock("../server/lib/ablage.mjs", async (original) => {
 });
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const OHNE_PERSON = "Ihr Zugang ist keiner Person zugeordnet.";
+const OHNE_PERSON = "Dein Zugang ist keiner Person zugeordnet.";
 const kopie = (x) => JSON.parse(JSON.stringify(x));
 const regimeSchluessel = (raum, mandantId) => `erstleitung-regime:${raum}:${mandantId}`;
 /** Ein Betrieb, wie ihn die Betreiberkonsole anlegt (src/lib/mandant-anlage.js, „neuerMandant“) — mit Leitungsperson. */

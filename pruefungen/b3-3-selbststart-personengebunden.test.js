@@ -18,6 +18,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { mitEinw } from "./hilfen/einwilligung.mjs";
 
 const SCHALTER = "CENTRIC_SELBSTSTART_PERSONENGEBUNDEN";
 let wurzel, getStore, starten, daten, lage, bestandLesen, kontoLesen, alleKonten, ablageSchluessel, sitzungAnlegen, schalter;
@@ -57,7 +58,7 @@ const herkunft = () => `10.67.${Math.floor(++n / 250) + 1}.${(n % 250) + 1}`;
 
 async function starte(rumpf) {
   const a = await starten(new Request("http://127.0.0.1:3000/starten", { method: "POST",
-    headers: { "content-type": "application/json", "x-forwarded-for": herkunft() }, body: JSON.stringify(rumpf) }));
+    headers: { "content-type": "application/json", "x-forwarded-for": herkunft() }, body: JSON.stringify(mitEinw(rumpf)) }));
   const d = await a.json();
   expect(a.status, JSON.stringify(d)).toBe(200);
   return d;

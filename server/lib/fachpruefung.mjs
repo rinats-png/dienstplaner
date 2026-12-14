@@ -14,6 +14,7 @@
      schutz/schutzWeich/…     die eine Schutzprüfung (schutzEinsatz)
      keineNacht               Einschränkung an der Person (Nachtfenster des Betriebs)
      qualifikation…           verbindliche Qualifikation fehlt (gesetzlich/betrieblich)
+     bewachungNachweis        Bewachungsaufgabe ohne Nachweis nach § 34a GewO
      kompetenz                Einweisung je Gerät (§ 4 MPBetreibV, § 12 BetrSichV)
      ruhezeit…                Ruhezeit zu den Diensten zwei Tage davor und danach
      maxDiensteWoche          Einschränkung an der Person
@@ -25,12 +26,16 @@
 
    Rein: keine Ablage, kein Datum von außen außer `heute`.
    ========================================================================== */
+import { inLuecke, lueckeUeber } from "./beschaeftigung.mjs";
 import { schutzEinsatz, nachtFenster, nachtschwelle, nachtAnteil } from "./schutzpruefung.mjs";
-import { pad, pISO, addDays, dow, between, montag, fenster, verbindlichkeit, fehlendeKompetenzen,
-  HOECHST_TAG, RUHEZEIT_GESETZ, ruhezeitLage, ruhezeitWirksam, ruhezeitAusgenommen, uhrversatz, dauerAm } from "./regelwerk.mjs";
+import { pad, pISO, addDays, dow, between, montag, verbindlichkeit, fehlendeKompetenzen,
+  HOECHST_TAG, RUHEZEIT_GESETZ, ruhezeitLage, ruhezeitWirksam, ruhezeitAusgenommen, ruhezeitStunden, dauerAm } from "./regelwerk.mjs";
 import { BEFUND_KATALOG } from "./bestaetigungen.mjs";
 import { anzuwendendesModell, modellLage, modellVerzeichnisGemerkt, modellTageAm, BETRIEB_MODELL, ZUORDNUNG_FELD, WIRKUNG_FELDER } from "./schichtmodell-kern.mjs";
 import { branchenBefunde } from "./branchenbefunde.mjs";
+import { s34aFehlt, S34A_REGEL } from "./s34a.mjs";
+import { istAbs2Verkuerzung, abs2Lage, abs2Heute, abs2PersonAusgeschlossen, ABS2_REGEL,
+  abs2Entfaellt, ABS2_ENTFAELLT_REGEL } from "./ruhezeit-ausnahme.mjs";
 
 const liste = (w) => (Array.isArray(w) ? w : []).filter((x) => x && typeof x === "object");
 /** Das erste Objekt einer Liste, das passt — ohne Zwischenliste (Laufzeit, WP-22). */
@@ -45,6 +50,10 @@ const fKurz = (s) => (s ? `${pad(pISO(s).getDate())}.${pad(pISO(s).getMonth() + 
    ungültig → 11 h) stehen in server/lib/regelwerk.mjs; hier weitergereicht, damit bisherige Importe gelten. */
 export { RUHEZEIT_GESETZ, ruhezeitLage, ruhezeitWirksam };
 /** Stufe einer zu kurzen Ruhezeit: unter dem Gesetz „recht", bis zur wirksamen Grenze (ruhezeitWirksam) „achtung", sonst null. */
+/** Befundarten der Ruhezeit, die NUR wegen des zweiten Abschnitts eines geteilten Dienstes fehlt (Betreiberentscheidung
+    12.12.2026, Abschnitt 3): unter 11 h bzw. unter der strengeren Vorgabe des Betriebs. Warnen, nicht sperren. */
+export const RUHE_GETEILT = "ruhezeitGeteilt";
+export const RUHE_GETEILT_BETRIEB = "ruhezeitGeteiltBetrieb";
 export function ruhezeitStufe(ruheStunden, einstellung) {
   const grenze = ruhezeitWirksam(einstellung);
   if (ruheStunden >= grenze) return null;
@@ -129,6 +138,8 @@ export function einheitDienst(m, eid, d) {
   const id = tage[i];
   return id && id !== "-" ? id : null;
 }
+/** Fährt die Person am Tag die Schichtfolge? `schichtdienstAb` (setzt der Server, s34a-bestand.mjs): davor nicht. */
+export const imSchichtdienstAm = (p, d) => p.imSchichtdienst !== false && !(p.schichtdienstAb && d < p.schichtdienstAb);
 /** Stabiler Streuwert je Person, damit Teilzeitkräfte nicht alle dieselben Tage haben. */
 function idStreu(id) {
   let h = 0;
@@ -323,7 +334,7 @@ export function wirkungsbeginnBetrieb(m, stichtag, beobachtet = null) {
  * @returns {{ art: string } & Record<string, any>}
  */
 export function schichtmodellLageAm(m, p, d) {
-  if (p.springer || p.imSchichtdienst === false) return { art: "ohne" };
+  if (p.springer || !imSchichtdienstAm(p, d)) return { art: "ohne" };
   const r = anzuwendendesModell(m, p, d);
   if (r.art === "mehrdeutig") return { art: "uneindeutig", zuordnungIds: r.zuordnungIds };
   if (r.art !== "modell") return r;
@@ -386,12 +397,39 @@ export function planDienst(m, p, d, eid = einheitAm(p, d)) {
     /* Teilrollen (Vorbedingung 1 vor AN): Dienst des Servers, nur wenn speicher.js ihn aus der Antwort gesetzt hat. */
     const s = serverFolgeAm(p, d);
     if (s) return s.plan;
-    return eid && !p.springer && p.imSchichtdienst !== false ? teilzeitDienst(m, p, d, einheitDienst(m, eid, d)) : null;
+    return eid && !p.springer && imSchichtdienstAm(p, d) ? teilzeitDienst(m, p, d, einheitDienst(m, eid, d)) : null;
   }
   const l = schichtmodellLageAm(m, p, d);
   if (l.art !== "dienst" || !l.dienstId) return null;
   if (l.quelle === "betrieb") return teilzeitDienst(m, p, d, l.dienstId);
   return teilzeitModell(p, d, l.dienstId);
+}
+
+/**
+ * Folgt die Person an diesem Tag KEINER Schichtfolge (Betreiberentscheidung 2026-12-12 Nr. 1)? Wahr für Springer,
+ * Beschäftigte außerhalb des Schichtdienstes (Geschäftszimmer, Verwaltung), ohne Einheit, in einem Pool, im Betrieb
+ * ohne Schichtfolge und — bei wirkender Planwirkung — ohne Modell an dem Tag. Dann sagt planDienst nichts über die
+ * Arbeitspflicht; sie kommt aus der Arbeitszeitverteilung (arbeitszeitverteilung.mjs) oder ist ungeklärt.
+ * Ein Tag „frei“ in einer Schichtfolge ist KEIN solcher Tag. Dieselben Bedingungen wie planDienst.
+ * @param {any} m @param {any} p @param {string} d @param {any} [eid]
+ */
+export function ohneSchichtfolge(m, p, d, eid = einheitAm(p, d)) {
+  const ohneBetriebsfolge = () => {
+    if (!eid || p.springer) return true;
+    const e = finde(m.einheiten, (x) => x.id === eid);
+    const tage = (m.zyklus && m.zyklus.tage) || null;
+    return !e || !!e.pool || !tage || !tage.length || typeof m.anker !== "string";
+  };
+  /* Vor `schichtdienstAb` (§ 34a) keine Folge — sonst änderten sich Gutschrift und Urlaubsstand rückwirkend. */
+  if (!imSchichtdienstAm(p, d)) return true;
+  if (!schichtmodellWirkungAm(d, m)) {
+    if (serverFolgeAm(p, d)) return false;   // Teilrollen: Die Folge rechnet der Server
+    return ohneBetriebsfolge();
+  }
+  const l = schichtmodellLageAm(m, p, d);
+  /* „uneindeutig“ und „ungueltig“ sind Klärungsfälle der Zuordnung, keine fehlende Folge — dort bleibt es wie bisher. */
+  if (l.art === "ohne" || l.art === "keine") return true;
+  return l.art === "dienst" && l.quelle === "betrieb" ? ohneBetriebsfolge() : false;
 }
 
 /**
@@ -595,6 +633,7 @@ export function imDienst(p, d) {
   if (p.eintritt === null || p.eintritt === "") return false;
   if (p.eintritt && d < p.eintritt) return false;
   if (p.austritt && d > p.austritt) return false;
+  if (inLuecke(p, d)) return false;
   return p.status !== "gesperrt";
 }
 /**
@@ -607,6 +646,7 @@ export function imDienstZeitraum(p, von, bis) {
   if (p.eintritt === null || p.eintritt === "") return false;
   if (p.eintritt && p.eintritt > bis) return false;
   if (p.austritt && p.austritt < von) return false;
+  if (lueckeUeber(p, von, bis)) return false;
   return p.status !== "gesperrt";
 }
 /**
@@ -661,8 +701,13 @@ const stufeVon = (regel, sonst) => (BEFUND_KATALOG[regel] && BEFUND_KATALOG[rege
  * @param {any} da Dienstart mit start/ende
  * @param {string} d Tag JJJJ-MM-TT
  * @param {{ dienstAm: (p: any, d: string) => any, alleinOhnePartner: (p: any, d: string, daId: any) => boolean, heute: string,
- *   branchen?: { personenImDienst: (d: string, daId: any) => any[], module?: readonly any[] } }} k
- * @returns {{ regel: string, stufe: string, text: string, quelle: string, art: string, offen?: boolean, neutral?: boolean }[]}
+ *   branchen?: { personenImDienst: (d: string, daId: any) => any[], module?: readonly any[] },
+ *   eingefroren?: (p: any, d: string) => boolean, vorgemerkt?: (p: any, d: string) => boolean,
+ *   vorher?: { dienstAm: (p: any, d: string) => any, art: (id: any) => any } }} k  vorher: Plan vor der Änderung (Server;
+ *   ohne Angabe gilt dienstAm). eingefroren: Tag in einem abgeschlossenen Zeitraum (dort kein neuer Befund
+ *   ruhezeitGeteilt; ohne Angabe: keiner abgeschlossen)
+ * @returns {{ regel: string, stufe: string, text: string, quelle: string, art: string, offen?: boolean, neutral?: boolean,
+ *   tag?: string, stunden?: number, entspricht?: string, ausgleichFehlt?: string }[]}
  */
 export function einteilungsBefunde(m, p, da, d, k) {
   const g = [];
@@ -693,6 +738,10 @@ export function einteilungsBefunde(m, p, da, d, k) {
         q.grundlage || v.label, "qualifikation", v.gesetzlich ? "recht" : "achtung");
     }
   }
+  /* § 34a GewO: nur Bewachungsaufgaben, Nachweise gültig am Tag der Einteilung (server/lib/s34a.mjs). */
+  const bew = s34aFehlt(m, p, da, (qid) => qualGueltig(m, p, qid, d));
+  if (bew) push(S34A_REGEL, `Für die Bewachungsaufgabe fehlt: ${bew.fehlt.join("; ")}${bew.offen ? " (Dienstart noch nicht eingeordnet, gilt als Bewachungsaufgabe)" : ""}`,
+    "§ 34a Abs. 1a GewO", "qualifikation", "recht");
   /* Kompetenzen, die diese Dienstart voraussetzt (Einweisung je Gerät). */
   for (const f of fehlendeKompetenzen(m.kompetenzen, p.kompetenzNachweise, da.id, d,
     (bmId) => { const bm = liste(m.betriebsmittel).find((x) => x.id === bmId); return bm ? bm.name : null; }))
@@ -704,32 +753,98 @@ export function einteilungsBefunde(m, p, da, d, k) {
      einer Rufbereitschaft kennt die Planung nicht.
      Zeitumstellung (2026-11-29): Ruhe wie die Planprüfung (befunde.mjs) mit
      uhrversatz — im März ist die Nacht eine Stunde kürzer, im Oktober länger,
-     als die Uhr zeigt. Vorher rechnete die Sperre nach der Uhr. */
-  const [nStart, nEnde] = fenster(d, da);
+     als die Uhr zeigt. Vorher rechnete die Sperre nach der Uhr.
+     Geteilter Dienst (Betreiberentscheidung 12.12.2026, Abschnitt 3): EINE Rechnung für alle Wege — ruhezeitStunden
+     (regelwerk.mjs) ab dem Ende des LETZTEN Abschnitts bis zum Beginn des nächsten Dienstes, über Mitternacht und mit
+     Zeitumstellung. Die Folge ist zweigeteilt, damit Bestandspläne nicht blockieren (Commit ff9712c8):
+     - reicht die Ruhe schon ab dem ersten Abschnitt nicht, bleibt es bei ruhezeitGesetz/ruhezeitBetrieb (wie bisher);
+     - fehlt sie nur wegen des zweiten Abschnitts, entsteht ruhezeitGeteilt (unter 11 h, Stufe recht) bzw.
+       ruhezeitGeteiltBetrieb (unter der strengeren Vorgabe, Achtung): deutliche, begründete Warnung mit Bestätigung im
+       Warndialog, keine Sperre — der Server setzt beide beim Speichern nicht durch (nicht in SERVER_REGELN), so dass
+       gewöhnliche Bearbeitungen und Änderungen bestehender Dienstarten nicht abgewiesen werden. Vorschläge schließen
+       beide aus (hindertVorschlag), die Selbstplanung sperrt (selbstplanung.js), die Planfreigabe zählt sie
+       (ruhezeit-freigabe.mjs). In abgeschlossenen Zeiträumen (k.eingefroren) entsteht dieser Befund nicht. */
+  /* Je Regel höchstens ein Befund; erst der gesetzliche Verstoß beendet die Suche — ein milderer Befund zu einem
+     Nachbartag verdeckt sonst den sperrenden zum anderen. */
+  const ruheGemeldet = new Set();
   for (const off of rufbereitschaft(da) ? [] : [-2, -1, 1, 2]) {
     const dd = addDays(d, off);
     const id = k.dienstAm(p, dd);
     if (!id) continue;
     const other = finde(m.dienstarten, (x) => x.id === id);
     if (!other || !other.start || !other.ende || rufbereitschaft(other)) continue;
-    const [oStart, oEnde] = fenster(dd, other);
-    const ruhe = oStart > nStart ? (oStart - nEnde + uhrversatz(nEnde, oStart)) / 60 : (nStart - oEnde + uhrversatz(oEnde, nStart)) / 60;
+    const [tagDavor, davor, danach] = off < 0 ? [dd, other, da] : [d, da, other];
+    const ruhe = ruhezeitStunden(tagDavor, davor, danach, Math.abs(off));
     const rs = ruhezeitStufe(ruhe, einst.ruhezeit);
-    if (rs) {
-      const lage = ruhezeitLage(einst.ruhezeit);
-      push(rs === "recht" ? "ruhezeitGesetz" : "ruhezeitBetrieb",
-        `Ruhezeit ${n1(Math.max(0, ruhe))} h zum Dienst am ${fKurz(dd)}${lage.hinweis ? ` — ${lage.hinweis}` : ""}`,
+    if (!rs) continue;
+    const lage = ruhezeitLage(einst.ruhezeit);
+    const zusatz = lage.hinweis ? ` — ${lage.hinweis}` : "";
+    const erster = davor.zweiterAbschnitt ? ruhezeitStunden(tagDavor, { ...davor, zweiterAbschnitt: null }, danach, Math.abs(off)) : ruhe;
+    if (ruhezeitStufe(erster, einst.ruhezeit) === rs) {
+      let ausgleichFehlt = "";   // § 5 Abs. 2: Sperre nur, weil der Ausgleich fehlt — das sagt der Befund dazu
+      /* § 5 Abs. 2 ArbZG (Entscheidung 12.12.2026 ab 19:00, Abschnitt 2): Bei hinterlegter Ausnahme, höchstens einer
+         Stunde Verkürzung und erfülltem oder eingeplantem Ausgleich (mit dieser Einteilung gerechnet) hebt die Ausnahme
+         die Sperre auf — es bleibt ein bestätigungspflichtiger Befund (ruhezeitAbs2). Sonst bleibt die Sperre. */
+      if (rs === "recht" && istAbs2Verkuerzung(ruhe) && !ruheGemeldet.has(ABS2_REGEL) && !abs2PersonAusgeschlossen(p, off < 0 ? d : dd)) {
+        const a2 = abs2Lage(einst, (t) => (t === d ? da.id : k.dienstAm(p, t)), (id) => finde(m.dienstarten, (x) => x.id === id),
+          off < 0 ? d : dd, typeof k.heute === "string" ? k.heute : abs2Heute());
+        if (a2 && a2.erfuellt) {
+          ruheGemeldet.add(ABS2_REGEL);
+          g.push({ regel: ABS2_REGEL, stufe: "achtung", art: "ruhezeit", quelle: "§ 5 Abs. 2 ArbZG",
+            text: `Ruhezeit ${n1(Math.max(0, ruhe))} h zum Dienst am ${fKurz(dd)} — verkürzt nach § 5 Abs. 2 ArbZG, Ausgleich ${a2.zustand === "erfuellt" ? "erfüllt" : "geplant"} (Ruhe bis ${fKurz(/** @type {string} */ (a2.ausgleich))})${zusatz}`,
+            zustand: a2.zustand, ausgleich: a2.ausgleich });
+          /* Die Ausnahme hebt nur die gesetzliche Elf-Stunden-Sperre auf. Eine strengere Vorgabe von Tarif oder Betrieb
+             (über 11 h) bleibt daneben bestehen und wird gemeldet wie ohne Ausnahme (ruhezeitBetrieb, Achtung). */
+          if (lage.stunden > RUHEZEIT_GESETZ && !ruheGemeldet.has("ruhezeitBetrieb")) {
+            ruheGemeldet.add("ruhezeitBetrieb");
+            push("ruhezeitBetrieb", `Ruhezeit ${n1(Math.max(0, ruhe))} h zum Dienst am ${fKurz(dd)} — unter der Vorgabe von ${n1(lage.stunden)} h${zusatz}`,
+              `Ruhezeit ${n1(lage.stunden)} h laut Tarif oder Betrieb`, "ruhezeit", "achtung");
+          }
+          continue;
+        }
+        if (a2 && a2.zustand) ausgleichFehlt = `Ausgleich nach § 5 Abs. 2 ArbZG fehlt (keine freie Ruhezeit ab 12 h im Kalendermonat oder in vier Wochen, Frist ${a2.zustand === "versaeumt" ? "war" : "bis"} ${fKurz(/** @type {string} */ (a2.fristende))})`;
+      }
+      const regel = rs === "recht" ? "ruhezeitGesetz" : "ruhezeitBetrieb";
+      if (ruheGemeldet.has(regel)) continue;
+      ruheGemeldet.add(regel);
+      push(regel, `Ruhezeit ${n1(Math.max(0, ruhe))} h zum Dienst am ${fKurz(dd)}${zusatz}${ausgleichFehlt ? ` — ${ausgleichFehlt}` : ""}`,
         rs === "recht" ? "§ 5 ArbZG" : `Ruhezeit ${n1(lage.stunden)} h laut Tarif oder Betrieb`, "ruhezeit", rs);
-      break;
+      if (ausgleichFehlt) Object.assign(g[g.length - 1], { ausgleichFehlt });
+      if (regel === "ruhezeitGesetz") break;
+      continue;
     }
+    if (typeof k.eingefroren === "function" && k.eingefroren(p, off < 0 ? d : dd)) continue;   // abgeschlossen: unverändert
+    const geteiltRegel = rs === "recht" ? RUHE_GETEILT : RUHE_GETEILT_BETRIEB;
+    if (ruheGemeldet.has(geteiltRegel)) continue;
+    ruheGemeldet.add(geteiltRegel);
+    g.push({ regel: geteiltRegel, stufe: rs,
+      text: `Ruhezeit ${n1(Math.max(0, ruhe))} h zum Dienst am ${fKurz(dd)} — geteilter Dienst: gerechnet ab Ende des letzten Abschnitts am ${fKurz(tagDavor)}${zusatz}`,
+      quelle: rs === "recht" ? "§ 5 Abs. 1 ArbZG" : `Ruhezeit ${n1(lage.stunden)} h laut Tarif oder Betrieb`, art: "ruhezeit",
+      tag: dd, stunden: ruhe, entspricht: rs === "recht" ? "ruhezeitGesetz" : "ruhezeitBetrieb" });
   }
-  /* Dienste je Woche: Montag bis Sonntag, der geprüfte Tag nicht doppelt gezählt. */
+  /* § 5 Abs. 2 ArbZG: Nimmt diese Einteilung einer anderen Verkürzung ihren Ausgleich? Sonst würde sie still „offen“. */
+  {
+    const art = (id) => (id === da.id ? da : finde(m.dienstarten, (x) => x.id === id));
+    const vorher = k.vorher || { dienstAm: k.dienstAm, art: (id) => finde(m.dienstarten, (x) => x.id === id) };
+    const heute = typeof k.heute === "string" ? k.heute : abs2Heute();
+    const weg = abs2Entfaellt(einst, p, { dienstId: (t) => vorher.dienstAm(p, t), art: vorher.art },
+      { dienstId: (t) => (t === d ? da.id : k.dienstAm(p, t)), art }, d, heute);
+    if (weg.length) g.push({ regel: ABS2_ENTFAELLT_REGEL, stufe: "achtung", art: "ruhezeit", quelle: "§ 5 Abs. 2 ArbZG",
+      text: weg.map((w) => `Ausgleich entfällt: Die Ruhe bis ${fKurz(w.ausgleich)} gleicht die verkürzte Ruhezeit am ${fKurz(w.verkuerzt)} nicht mehr aus — `
+        + `Ausgleich ${w.zustand === "versaeumt" ? "versäumt" : "offen"}, Frist ${w.zustand === "versaeumt" ? "war" : "bis"} ${fKurz(w.fristende)}`).join("; ") });
+  }
+  /* Dienste je Woche: Montag bis Sonntag, der geprüfte Tag nicht doppelt gezählt. `k.vorgemerkt` (wahlweise, Selbstplanung):
+     Tage, die noch nicht im Plan stehen, aber schon belegt sind; ein Tag mit beidem zählt einmal. */
   if (e.maxDiensteWoche) {
     const mo = montag(d);
     let n = 0;
-    for (let i = 0; i < 7; i++) { const t = addDays(mo, i); if (t !== d && k.dienstAm(p, t)) n++; }
-    if (n >= e.maxDiensteWoche)
-      push("maxDiensteWoche", `bereits ${n} von ${e.maxDiensteWoche} Diensten in der Woche`, SCHUTZ_QUELLE_EINSCHRAENKUNG, "schutz");
+    for (let i = 0; i < 7; i++) { const t = addDays(mo, i); if (t !== d && (k.dienstAm(p, t) || (k.vorgemerkt && k.vorgemerkt(p, t)))) n++; }
+    if (n >= e.maxDiensteWoche) {
+      /* Nur ausdrücklich als rein betrieblich gekennzeichnet: warnt (Leitung mit Begründung); sonst sperrt sie. */
+      if (e.maxDiensteWocheBetrieblich === true)
+        push("maxDiensteWocheBetrieb", `betriebliche Höchstzahl: bereits ${n} von ${e.maxDiensteWoche} Diensten in der Woche`, "Höchstzahl des Betriebs für diese Person");
+      else push("maxDiensteWoche", `bereits ${n} von ${e.maxDiensteWoche} Diensten in der Woche`, SCHUTZ_QUELLE_EINSCHRAENKUNG, "schutz");
+    }
   }
   /* Alleindienst: im Dienst braucht es jemanden ohne diese Einschränkung. */
   if (e.keinAlleindienst && k.alleinOhnePartner(p, d, da.id))

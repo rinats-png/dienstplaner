@@ -373,6 +373,9 @@ export const GRENZEN = {
   demo:      { versuche: 20,  fenster: 300,  sperre: 300,  failClosed: true },
   einrichten: { versuche: 5,   fenster: 600,  sperre: 1800, steigend: true, max: 86400, failClosed: true },
   zugaenge:   { ...ZUGAENGE_ZAHLEN },
+  /* Bloßes Ansehen der Zugänge eines Raums (/api/zugaenge-uebersicht) zählt nicht in `zugaenge`: Dort bleiben nur
+     ausstellende, zurückziehende und löschende Vorgänge. Die Übersicht liefert keine Codes und keine Prüfsummen. */
+  "zugaenge-lesen": { versuche: 60, fenster: 600, sperre: 600, steigend: true, max: 86400, failClosed: true },
   /* R-A2-1 (docs/acc45/SICHERHEITSBEWERTUNG-ABN-A2-S2.md §3.5): Einladen und Zurückziehen durch die Leitung zählen
      nicht mehr in `zugaenge` und damit nicht mehr in dessen installationsweiter Gesamtgrenze (WEITERE.zugaenge), die
      jetzt nur noch die Betreiberwege speisen. Dieselben Zahlen wie `zugaenge` — keine neue Grenze, nur getrennte Zähler:
@@ -405,6 +408,12 @@ export const GRENZEN = {
   /* Bytegrenze je RAUM für Bestandsabrufe (Review 1): kurze Sperre, fail closed.
      Ein Plattenfehler am Sperreintrag sperrt den Raum kurz, nie stumm frei. */
   "lesen-raum": { versuche: 300, fenster: 60, sperre: 15, failClosed: true },
+  /* Anteil EINER Person an der Raumgrenze (Härtung 11.12.2026): höchstens die Hälfte (lesenAnteilGrenze) je Fenster.
+     Gezählt vor der Raumgrenze; was hier abgewiesen wird, zählt im Raum nicht mit. Die Sperre dauert so lang wie das
+     Fenster (60 s): Nach einer Sperre wird der Zähler geleert, eine kürzere Sperre ließe eine Person, die Retry-After
+     befolgt, mehr als die Hälfte je Minute lesen. Damit erreicht eine Person allein die Raumgrenze nicht, und die übrigen
+     Personen des Raums lesen weiter. Gezählt im Prozessspeicher (lastbremse): kein Schreibvorgang je Abruf. */
+  "lesen-raum-anteil": { versuche: 150, fenster: 60, sperre: 60 },
   /* Eigene Arten (Review 2): Vollausgabe mit Sicherungsschlüssel und die
      Betriebsrat-Auswertung dürfen nicht über dieselbe Sperre wie der Bestand laufen. */
   vollausgabe: { versuche: 300, fenster: 60, sperre: 60 },
@@ -454,8 +463,18 @@ export const GRENZEN = {
   hilfe:      { versuche: 20,  fenster: 60,   sperre: 60 },
   /* Änderungsübersicht (WP-I24): je PERSON; Anzeigen und Quittieren von Hand, 30 je Minute reichen weit. */
   planaenderungen: { versuche: 30, fenster: 60, sperre: 60 },
+  /* Altplan-Vorschau (WP-I19): je PERSON; eine Tabelle von Hand, jede Anfrage prüft den Plan, 20 je Minute reichen weit. */
+  altplanvorschau: { versuche: 20, fenster: 60, sperre: 60 },
+  /* Einsatzauswertung (N08C): je PERSON; die Leitung ruft Person und Monat von Hand ab. */
+  einsatzauswertung: { versuche: 60, fenster: 60, sperre: 60 },
   /* Ausfall-Vorschlag (WP-I20): je PERSON; jede Anfrage rechnet die Ersatzsuche, von Hand ausgelöst, 20 je Minute reichen weit. */
   ausfallvorschlag: { versuche: 20, fenster: 60, sperre: 60 },
+  erklaerer: { versuche: 30, fenster: 60, sperre: 60 },      // WP-I22: Erklären je Befund oder Planzelle, nur gerechnet
+  governance: { versuche: 30, fenster: 60, sperre: 60 },      // WP-I36: Erklär- und Änderungsblatt, nur Lesen
+  gutachten: { versuche: 20, fenster: 60, sperre: 60 },       // WP-I34: Plan-Gutachten, je Anfrage eine Monatsprüfung
+  /* Nachrichten-Werkstatt (WP-I30) und Fragen an Daten (WP-I31): je PERSON; Eingaben von Hand, 20 je Minute reichen weit. */
+  nachrichtenwerkstatt: { versuche: 20, fenster: 60, sperre: 60 },
+  fragendaten: { versuche: 20, fenster: 60, sperre: 60 },
   /* Sicherungen je Betrieb: sechs je Stunde reichen für jedes „vorher
      sichern“ — und niemand verdrängt damit die Wiederherstellungspunkte. */
   sicherung:  { versuche: 6,   fenster: 3600, sperre: 3600 },
@@ -560,6 +579,16 @@ export function lesenGrenze(bytes) {
 }
 
 /**
+ * Wie viele Bestandsabrufe je Minute EINE Person zur Raumgrenze beitragen darf: die Hälfte von lesenGrenze,
+ * abgerundet, nie unter 1 (Art `lesen-raum-anteil`).
+ * @param {number} [bytes]
+ * @returns {number}
+ */
+export function lesenAnteilGrenze(bytes) {
+  return Math.max(1, Math.floor(lesenGrenze(bytes) / 2));
+}
+
+/**
  * Installationsweite Grenze für das Einlösen von Einladungen (ABN-S2-b): Anfragen je Fenster (Sekunden), über alle
  * Herkünfte, nur für /api/einladung/annehmen — getrennt von `anmelden:gesamt`. Vorschlag aus der Bewertung
  * (§8 Nr. 3): 200 je 300 s wie `anmelden-konto`. Betreiber kann anpassen (Betreiberentscheidung; keine
@@ -575,6 +604,7 @@ export const WEITERE = {
   einrichten: { gesamt: { versuche: 20, fenster: 600 } },
   /* Seit R-A2-1 nur noch Betreiberwege (/api/zugaenge, Raumweg, Übersicht, Zurückziehen durch den Betreiber). */
   zugaenge: { gesamt: { versuche: 40, fenster: 600 } },
+  "zugaenge-lesen": { gesamt: { versuche: 200, fenster: 600 } },
   /* R-A2-1: installationsweite Rategrenze für Nachweise beim Ausstellen einer Einladung — derselbe Wert wie bisher
      (40 je 10 Minuten), aber ein eigener Zähler: Fehlversuche füllen ihn, gelungene Nachweise nehmen ihren Vermerk
      zurück, Aufrufe ohne Nachweis zählen nicht. Restrisiko (Fehlversuche aus ≥ 4 Räumen): Bewertung §3.5. */
@@ -1326,7 +1356,7 @@ export const zuVielAntwort = (wartet) => new Response(JSON.stringify({
    Planinhalt. Nur wer (als Kürzel), was, wann, mit welchem Ausgang.
    -------------------------------------------------------------------------- */
 
-const SPUR_TAGE = 30;
+export const SPUR_TAGE = 30;
 
 /**
  * Die Adresse einer Anfrage, wie sie in ein Protokoll oder die Konsole darf:
@@ -1457,16 +1487,29 @@ export function spurFuerBetreiber(z) {
   return rest;
 }
 
-/** Alte Einträge entfernen. Wird beim Lesen gelegentlich mitgemacht. */
-export async function spurAufraeumen() {
+/**
+ * Einträge der Spur, deren Tag (UTC, erster Schlüsselteil) vor dem Stichtag `jetzt − SPUR_TAGE` liegt.
+ * `trocken`: nur zählen. Ein Fehler wird zurückgegeben, nicht verschluckt (RECHT-1 R-06): Vorher endete
+ * jeder Fehler still in `catch {}`, ein Ausfall war von „nichts fällig“ nicht zu unterscheiden.
+ * Schlüssel ohne Tag am Anfang (JJJJ-MM-TT) bleiben unberührt.
+ * @param {{ jetzt?: Date, trocken?: boolean }} [o]
+ * @returns {Promise<{ faellig: number, geloescht: number, fehler: string|null }>}
+ */
+export async function spurAufraeumen({ jetzt = new Date(), trocken = false } = {}) {
+  const erg = { faellig: 0, geloescht: 0, fehler: /** @type {string|null} */ (null) };
   try {
-    const grenze = new Date(Date.now() - SPUR_TAGE * 86400000).toISOString().slice(0, 10);
+    const grenze = new Date(jetzt.getTime() - SPUR_TAGE * 86400000).toISOString().slice(0, 10);
     const { blobs } = await spur().list();
     for (const b of blobs) {
-      const tag = b.key.split("/")[0];
-      if (tag < grenze) await spur().delete(b.key);
+      const tag = String(b.key).split("/")[0];
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(tag) || tag >= grenze) continue;
+      erg.faellig += 1;
+      if (trocken) continue;
+      await spur().delete(b.key);
+      erg.geloescht += 1;
     }
-  } catch { /* egal */ }
+  } catch (e) { erg.fehler = String((e && /** @type {any} */ (e).message) || e).slice(0, 160); }
+  return erg;
 }
 
 /* --------------------------------------------------------------------------
@@ -1765,6 +1808,201 @@ export function gueltigeDurchlassen(kennung) {
   return !((hartBis.get(kennung) || 0) > ms);
 }
 
+/* --------------------------------------------------------------------------
+   ABN-S2-a STUFE 2 — bekannte Herkunft für Betreiber und Leitungen
+   (Betreiberfreigabe 13.12.; SICHERHEITSBEWERTUNG-ABN-A2-S2.md §4.8, §4.9)
+
+   Ist der Dienst-Deckel gerissen (Stufe 2), lässt gueltigeDurchlassen niemanden
+   mehr vorbei. Eine Ausnahme für JEDE Herkunft wäre ein Ratekanal ohne
+   installationsweite Schranke. Diese Ausnahme gilt deshalb nur für Herkünfte,
+   von denen aus sich genau dieser Code mit seinem jetzigen zweiten Faktor in
+   diesem Prozess schon VOLLSTÄNDIG angemeldet hat (Anker aus Codeschlüssel und
+   Faktorkennung; daten.mjs vermerkt nur nach Code UND Faktor). Ein Rater von
+   einer fremden Herkunft sieht in Stufe 2 dasselbe wie vorher. Für eine bekannte
+   Herkunft bleiben harte Sperre und Bremse je Herkunft Pflicht (8 je 300 s,
+   nurHerkunft); der zweite Faktor bleibt Pflicht.
+
+   Alle Grenzen gelten JE CODE (Anker): höchstens `speicher` Herkünfte, je `tage`,
+   `versuche` Durchlässe je Fenster. Verdrängt wird nur innerhalb desselben Codes;
+   eine gemeinsame Liste oder Grenze ließe berechtigte Nutzer sich gegenseitig
+   verdrängen oder aussperren. Gegen unbegrenztes Wachsen eine Obergrenze für
+   alle Einträge (`gesamtSpeicher`): Ist sie erreicht, wird nichts Neues
+   vermerkt; Vermerktes bleibt. Nur Prozessspeicher, nur gekürzte Kennungen,
+   nach einem Neustart leer. Schalter im Code (`aktiv`), mit Release.
+   -------------------------------------------------------------------------- */
+export const BETREIBER_HERKUNFT = Object.freeze({
+  aktiv: true,
+  tage: 14,
+  speicher: 32,
+  versuche: Object.freeze({ versuche: 20, fenster: 300 }),
+  gesamtSpeicher: 50000,
+});
+export const LEITUNG_HERKUNFT = Object.freeze({
+  aktiv: true,
+  tage: 14,
+  speicher: 32,
+  versuche: Object.freeze({ versuche: 20, fenster: 300 }),
+  gesamtSpeicher: 50000,
+});
+
+/**
+ * Eine Liste bekannter Herkünfte je Anker.
+ * @param {{aktiv: boolean, tage: number, speicher: number, versuche: {versuche: number, fenster: number}, gesamtSpeicher: number}} G
+ * @param {string} praefix  Zählerpräfix im Prozessspeicher
+ */
+function herkunftsListe(G, praefix) {
+  /** Anker → { konten: Set, orte: Map(Kennung der Herkunft → Ende ms) }. */
+  const anker = new Map();
+  /** Kennung der Herkunft → Zahl der Anker, die sie vermerkt haben (billige Vorprüfung). */
+  const orte = new Map();
+  /** Ablageschlüssel → Set der Anker (Widerruf je Code ohne Durchlauf aller Einträge). */
+  const konten = new Map();
+  let eintraege = 0;
+  /** Frühester Zeitpunkt des nächsten Durchlaufs über alle Anker. */
+  let raeumenAb = 0;
+  let an = /** @type {boolean} */ (G.aktiv);
+
+  /** @param {string} a @param {string} ort */
+  const ortStreichen = (a, ort) => {
+    const e = anker.get(a);
+    if (!e || !e.orte.delete(ort)) return;
+    eintraege--;
+    const n = (orte.get(ort) || 1) - 1;
+    if (n > 0) orte.set(ort, n); else orte.delete(ort);
+  };
+  /** @param {string} a */
+  const ankerStreichen = (a) => {
+    const e = anker.get(a);
+    if (!e) return 0;
+    const n = e.orte.size;
+    for (const ort of [...e.orte.keys()]) ortStreichen(a, ort);
+    for (const ko of e.konten) {
+      const s = konten.get(ko);
+      if (s) { s.delete(a); if (!s.size) konten.delete(ko); }
+    }
+    anker.delete(a);
+    return n;
+  };
+  /* Abgelaufenes auch fremder Anker, höchstens stündlich: Es zählt sonst bis zum Neustart gegen `gesamtSpeicher`. */
+  /** @param {number} ms */
+  const raeumen = (ms) => {
+    if (ms < raeumenAb) return;
+    raeumenAb = ms + 3600000;
+    for (const [a, e] of anker) {
+      for (const [ort, bis] of e.orte) if (bis <= ms) ortStreichen(a, ort);
+      if (!e.orte.size) ankerStreichen(a);
+    }
+  };
+  /** @param {string} kennung */
+  const moeglich = (kennung) => {
+    const ms = Date.now();
+    return an && hartGesamtBis > ms && !((hartBis.get(kennung) || 0) > ms) && orte.has(kennung);
+  };
+  return {
+    /** @param {boolean} wert */
+    schalten(wert) { an = wert === true; },
+    zuruecksetzen() { this.widerrufen(); an = /** @type {boolean} */ (G.aktiv); },
+    /**
+     * @param {string} kennung
+     * @param {{anker?: string|null, konten?: unknown[]}} [bindung]
+     */
+    merken(kennung, { anker: a = null, konten: ks0 = [] } = {}) {
+      if (!an) return;
+      const ks = (Array.isArray(ks0) ? ks0 : []).filter((x) => typeof x === "string" && x);
+      if (typeof a !== "string" || !a || !ks.length) return;
+      const ms = Date.now();
+      raeumen(ms);
+      let e = anker.get(a);
+      if (e) for (const [ort, bis] of [...e.orte]) if (bis <= ms) ortStreichen(a, ort);
+      if (e && !e.orte.size) { ankerStreichen(a); e = undefined; }
+      if (!(e && e.orte.has(kennung)) && eintraege >= G.gesamtSpeicher) return;
+      if (!e) {
+        e = { konten: new Set(), orte: new Map() };
+        anker.set(a, e);
+      }
+      for (const ko of ks) {
+        e.konten.add(ko);
+        const s = konten.get(ko) || new Set();
+        s.add(a);
+        konten.set(ko, s);
+      }
+      ortStreichen(a, kennung);
+      while (e.orte.size >= G.speicher) {
+        let aeltester = "", frueh = Infinity;
+        for (const [ort, bis] of e.orte) if (bis < frueh) { frueh = bis; aeltester = ort; }
+        ortStreichen(a, aeltester);
+      }
+      e.orte.set(kennung, ms + G.tage * 86400000);
+      eintraege++;
+      orte.set(kennung, (orte.get(kennung) || 0) + 1);
+    },
+    /** @param {unknown[]} [ks] @returns {number} */
+    widerrufen(ks) {
+      if (!Array.isArray(ks)) {
+        const n = eintraege;
+        anker.clear(); orte.clear(); konten.clear(); eintraege = 0; raeumenAb = 0;
+        return n;
+      }
+      let n = 0;
+      for (const ko of ks) {
+        if (typeof ko !== "string") continue;
+        for (const a of [...(konten.get(ko) || [])]) n += ankerStreichen(a);
+      }
+      return n;
+    },
+    moeglich,
+    /** @param {string} kennung @param {string|null} a @returns {boolean} */
+    durchlassen(kennung, a) {
+      if (!moeglich(kennung) || typeof a !== "string" || !a) return false;
+      const e = anker.get(a);
+      const ms = Date.now();
+      if (!e || !((e.orte.get(kennung) || 0) > ms)) return false;
+      const g = G.versuche;
+      const gl = fensterLage(ms, g.fenster);
+      const z = `${praefix}:${a.slice(0, 32)}`;
+      if (gewichtet(notLesen(`${z}:${gl.index}`), notLesen(`${z}:${gl.index - 1}`), gl.anteil) >= g.versuche) return false;
+      notZaehlen(`${z}:${gl.index}`, gl.ende + g.fenster * 1000);
+      return true;
+    },
+  };
+}
+
+const betreiberListe = herkunftsListe(BETREIBER_HERKUNFT, "betrh");
+const leitungListe = herkunftsListe(LEITUNG_HERKUNFT, "leith");
+
+/**
+ * Anker einer Anmeldung: Prüfwert aus Codeschlüssel und Kennung des aktiven Faktors; ohne beides null.
+ * @param {unknown} codeSchluessel
+ * @param {unknown} faktorKennung
+ * @returns {string|null}
+ */
+export function betreiberAnker(codeSchluessel, faktorKennung) {
+  if (typeof codeSchluessel !== "string" || !codeSchluessel || typeof faktorKennung !== "string" || !faktorKennung) return null;
+  return createHash("sha256").update(`betreiberherkunft:${codeSchluessel}:${faktorKennung}`).digest("hex");
+}
+
+/** Nur für Prüfungen: die Betreiberausnahme ein- oder ausschalten (die Auslieferung liest allein BETREIBER_HERKUNFT.aktiv). @param {boolean} an */
+export const betreiberHerkunftPruefen = (an) => betreiberListe.schalten(an);
+/** Nach vollständiger Betreiberanmeldung (Code und Faktor) die Herkunft vermerken. @param {string} kennung @param {{anker?: string|null, konten?: unknown[]}} [b] */
+export const betreiberHerkunftMerken = (kennung, b) => betreiberListe.merken(kennung, b);
+/** Widerruf je Codeschlüssel, ohne Angabe alle; gestrichene Herkünfte. @param {unknown[]} [konten] @returns {number} */
+export const betreiberHerkunftWiderrufen = (konten) => betreiberListe.widerrufen(konten);
+/** Vorprüfung ohne Wirkung (lohnt das Lesen des Faktors?). @param {string} kennung @returns {boolean} */
+export const betreiberStufe2Moeglich = (kennung) => betreiberListe.moeglich(kennung);
+/** Stufe 2: gültiger Betreibercode von seiner bekannten Herkunft, Grenze je Code; zählt einen Durchlass. Vorher sperrAuswertungenAbwarten. @param {string} kennung @param {string|null} anker @returns {boolean} */
+export const betreiberStufe2Durchlassen = (kennung, anker) => betreiberListe.durchlassen(kennung, anker);
+
+/** Nur für Prüfungen: die Leitungsausnahme ein- oder ausschalten. @param {boolean} an */
+export const leitungHerkunftPruefen = (an) => leitungListe.schalten(an);
+/** Nach vollständiger Anmeldung einer wirksamen Leitung (Code und Faktor) die Herkunft vermerken. @param {string} kennung @param {{anker?: string|null, konten?: unknown[]}} [b] */
+export const leitungHerkunftMerken = (kennung, b) => leitungListe.merken(kennung, b);
+/** Widerruf je Codeschlüssel, ohne Angabe alle. @param {unknown[]} [konten] @returns {number} */
+export const leitungHerkunftWiderrufen = (konten) => leitungListe.widerrufen(konten);
+/** Vorprüfung ohne Wirkung. @param {string} kennung @returns {boolean} */
+export const leitungStufe2Moeglich = (kennung) => leitungListe.moeglich(kennung);
+/** Stufe 2: gültiger Leitungscode von seiner bekannten Herkunft, Grenze je Code. @param {string} kennung @param {string|null} anker @returns {boolean} */
+export const leitungStufe2Durchlassen = (kennung, anker) => leitungListe.durchlassen(kennung, anker);
+
 /** Kennung → Promise, das sich erfüllt, wenn alle bisher angemeldeten Auswertungen dieser Herkunft gezählt sind. */
 const auswertungen = new Map();
 /** Kennung → Zahl der angemeldeten, noch nicht gezählten Auswertungen (Diagnose und Prüfungen). */
@@ -1831,7 +2069,9 @@ export function sperrversuchZuruecksetzen() {
   hartGesamtBis = 0;
   raeumenAb = 500;
   zuletztGeraeumt = 0;
-  for (const k of [...not.keys()]) if (k.startsWith("sperrv:")) not.delete(k);
+  betreiberListe.zuruecksetzen();
+  leitungListe.zuruecksetzen();
+  for (const k of [...not.keys()]) if (k.startsWith("sperrv:") || k.startsWith("betrh:") || k.startsWith("leith:")) not.delete(k);
 }
 
 /* --------------------------------------------------------------------------

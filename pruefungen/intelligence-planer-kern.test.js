@@ -1113,7 +1113,7 @@ describe("9. Planbefunde im Assistenten und im Planer (Nachtdienste in Folge, §
     expect(e).not.toContain("nachtschwelle(st.einstellungen)");
     const b = readFileSync("server/lib/engine/befunde.mjs", "utf8");
     const pr = b.slice(b.indexOf("export function pruefen("), b.indexOf("export function nachtfolgeBefunde("));
-    for (const x of ["nachtfolgeBefunde(m, p, von, bis, vor)", "ersatzruheMonatsweise(m, p, von, bis, arbeitet)", "sonntagsfreiBefund(m, p, von, bis, arbeitet)"]) expect(pr).toContain(x);
+    for (const x of ["nachtfolgeBefunde(m, p, von, bis, vor, tagVon)", "ersatzruheMonatsweise(m, p, von, bis, arbeitet)", "sonntagsfreiBefund(m, p, von, bis, arbeitet)"]) expect(pr).toContain(x);
     for (const x of ["ersatzruhetage(", "freieSonntage(", "maxNachtFolge + 1"]) expect(pr).not.toContain(x);
   });
 });

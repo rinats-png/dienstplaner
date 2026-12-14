@@ -87,6 +87,18 @@ export function unterschiede(a, b) {
   return aus;
 }
 
+const geparst = (t) => { try { return { ok: true, w: JSON.parse(t) }; } catch { return { ok: false }; } };
+/** Inhalt gleich: JSON ohne Schlüsselreihenfolge, Zeilenprotokolle je Zeile, sonst Text. */
+export function inhaltGleich(a, b) {
+  if (a === b) return true;
+  const ja = geparst(a), jb = geparst(b);
+  /* Hülle der Dateiablage: `etag` ist der Hash der Bytes — bei gleichem Inhalt in anderer Schlüsselfolge anders. */
+  const ohneEtag = (w) => (w && typeof w === "object" && "fassung" in w && "daten" in w ? { ...w, etag: null } : w);
+  if (ja.ok && jb.ok) return isDeepStrictEqual(ohneEtag(ja.w), ohneEtag(jb.w));
+  const la = a.split("\n"), lb = b.split("\n");
+  return la.length === lb.length && la.every((x, i) => x === lb[i] || (geparst(x).ok && geparst(lb[i]).ok && isDeepStrictEqual(geparst(x).w, geparst(lb[i]).w)));
+}
+
 /** Das Ergebnis eines Schritts für das Orakel: Status, Code, Fehler, Text (bei Absagen), sonst nur der Status. */
 export function ausgang(a) {
   const j = json(a.text).w || {};
@@ -112,9 +124,9 @@ export function bestandUnterschiede(a, b) {
 }
 
 /**
- * Ein Lauf mit frischen Modulen, fester Uhr (FEST.uhr), eigener Ablage und demselben Raumnamen.
+ * Ein Lauf mit frischen Modulen, fester Uhr (FEST.uhr, wahlweise laeufer.uhr), eigener Ablage und demselben Raumnamen.
  * @param {any} vi  vitest-`vi` der Testdatei (Module zurücksetzen, Uhr)
- * @param {{umgebung: Record<string,string|undefined>}} laeufer
+ * @param {{umgebung: Record<string,string|undefined>, uhr?: number}} laeufer
  * @param {object} bestand  Ausgangsbestand
  * @param {(api: any) => Promise<void>} schritte
  * @returns {Promise<{antworten: any[], dateien: Record<string,string>, gespeichert: any}>}
@@ -126,7 +138,7 @@ export async function lauf(vi, laeufer, bestand, schritte) {
   process.env.CENTRIC_DATEN = wurzel;
   for (const [k, v] of Object.entries(laeufer.umgebung)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
   vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(FEST.uhr);
+  vi.setSystemTime(laeufer.uhr ?? FEST.uhr);
   globalThis.__w147 = { zufall: 0, budget: null, scherbenGelesen: 0, verfaelschen: false };
   let nr = 0;
   const antworten = [];

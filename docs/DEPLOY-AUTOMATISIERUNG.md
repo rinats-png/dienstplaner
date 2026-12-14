@@ -5,6 +5,9 @@ Secrets, SSH-Schlüssel und die Dateien auf dem VPS legt der Inhaber an; bis
 dahin gilt BEREITSTELLUNG.md Schritt 3 (von Hand, per Digest). Dieses Paket
 hatte keinen Zugriff auf VPS, Repository-Einstellungen oder Secrets.
 
+> **Überholt seit E-DEPLOY-1a (08.12.2026):** Der Job `vps` und seine Eingaben sind aus `deploy.yml` entfernt.
+> Der Workflow baut nur noch Bilder (von `main`). Der Weg unten über GitHub Actions besteht nicht mehr.
+
 ## 1. Weg
 
     GitHub Actions „Auslieferung“ (workflow_dispatch)

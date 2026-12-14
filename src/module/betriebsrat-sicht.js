@@ -128,7 +128,7 @@ function ModulKarte({ m, mod, liste }) {
   const geschaltetVon = e ? nameVon(m, e.geaendertVon) : "";
   const bestaetigtVon = b ? nameVon(m, b.bestaetigtVon) : "";
   return h("article", { style: RAHMEN, "aria-label": mod.name },
-    h("h3", { style: { margin: 0, fontSize: 15 } }, mod.name),
+    h("h2", { style: { margin: 0, fontSize: 15 } }, mod.name),
     h("p", { style: ZEILE }, "Stand: ", h("strong", null, ZUSTAND[modulZustand(m, mod.id, liste)]),
       mod.mitbestimmung ? " · mitbestimmungsrelevant (§ 87 Abs. 1 Nr. 6 BetrVG)" : ""),
     mod.beschreibung && h("p", { style: ZEILE }, mod.beschreibung),
@@ -153,13 +153,13 @@ export function BetriebsratModule({ sitz, liste = BRANCHENMODULE }) {
   const gesamt = istObjekt(m.einstellungen) && Array.isArray(m.einstellungen.modulprotokoll)
     ? m.einstellungen.modulprotokoll.filter(istObjekt).length : 0;
   return h("section", { "aria-label": "Branchenmodule", style: { display: "grid", gap: 12, maxWidth: "100%" } },
-    h("h2", { style: { margin: 0, fontSize: 18 } }, "Branchenmodule"),
+    h("h1", { style: { margin: 0, fontSize: 18 } }, "Branchenmodule"),
     h("p", { style: { margin: 0 } }, "Welche Branchenmodule eingeschaltet sind, wer die Mitbestimmung bestätigt hat und was im "
       + "Modulprotokoll steht (§ 87 Abs. 1 Nr. 6 BetrVG). Nur lesen: Ein- und Ausschalten ist Sache der Leitung. Grund und "
       + "Aktenzeichen eines Datenschutz-Ausnahmewegs stehen hier nicht."),
     h("div", { style: { display: "grid", gap: 10 } }, module.map((mod) => h(ModulKarte, { key: mod.id, m, mod, liste }))),
     h("section", { style: RAHMEN, "aria-label": "Modulprotokoll" },
-      h("h3", { style: { margin: 0, fontSize: 15 } }, "Modulprotokoll"),
+      h("h2", { style: { margin: 0, fontSize: 15 } }, "Modulprotokoll"),
       zeilen.length
         ? h("ul", { style: { margin: "8px 0 0", paddingLeft: 18, display: "grid", gap: 4 } },
           zeilen.map((z, i) => h("li", { key: `${z.am}-${i}` }, z.text)))

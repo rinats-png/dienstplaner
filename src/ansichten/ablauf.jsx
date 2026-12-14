@@ -5,11 +5,11 @@ import { C } from "../farben.js";
 import { klickbar, Card, CardHead, Lab, Rubrik, Btn, H1, Pill } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
 import { heute } from "../lib/datum.js";
-import { n1 } from "../lib/format.js";
+import { n1, istPlatzhalterName } from "../lib/format.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { Kennzahlen } from "../gestalt/ansichten.jsx";
 import { darf } from "../lib/berechtigung.js";
-import { rolle, mehrzahl } from "../lib/rollen.js";
+import { rolle, anzahlWort } from "../lib/rollen.js";
 import { Logo } from "../ui/logo.jsx";
 import { AblaufUebersicht } from "../komponenten/uebersichten-2.jsx";
 import { useDialogFokus } from "../ui/dialogfokus.js";
@@ -33,7 +33,7 @@ export const ABLAUF = [
     kurz: "Menschen erfassen, Zugangsarten vergeben",
     was: "Wer im Betrieb arbeitet — einzeln angelegt oder aus einer Liste eingelesen. Danach bekommt jede Person eine Zugangsart, die bestimmt, was sie sehen und ändern darf.",
     warum: "Ohne Personal bleibt der Plan leer. Die Zugangsart entscheidet über Rechte und wirkt auf die monatlichen Kosten.",
-    fertig: (m) => m.personen.filter((p) => imDienst(p, heute()) && p.imSchichtdienst !== false).length >= 2,
+    fertig: (m) => m.personen.filter((p) => imDienst(p, heute()) && p.imSchichtdienst !== false && !istPlatzhalterName(p)).length >= 2,
     stand: (m) => {
       const n = m.personen.filter((p) => imDienst(p, heute())).length;
       const pl = m.personen.filter((p) => ["planer", "subplaner"].includes(p.rolle)).length;
@@ -47,7 +47,10 @@ export const ABLAUF = [
     warum: "Die Besetzungsprüfung und die Ersatzsuche greifen darauf zu. Ohne Zuordnung kann die App nicht erkennen, ob ein Dienst fachlich gedeckt ist.",
     fertig: (m) => (m.qualifikationen || []).length > 0
       && m.personen.some((p) => imDienst(p, heute()) && (p.qualifikationen || []).length),
-    stand: (m) => `${(m.qualifikationen || []).length} Qualifikationen · ${m.personen.filter((p) => (p.qualifikationen || []).length).length} Personen zugeordnet`,
+    stand: (m) => {
+      const q = (m.qualifikationen || []).length, n = m.personen.filter((p) => (p.qualifikationen || []).length).length;
+      return `${q} Qualifikation${q === 1 ? "" : "en"} · ${n} Person${n === 1 ? "" : "en"} zugeordnet`;
+    },
   },
   {
     id: "schichtfolge", titel: "Schichtfolge festlegen", rolle: "planer", ziel: "folge",
@@ -56,7 +59,7 @@ export const ABLAUF = [
     warum: "Das ist die eigentliche Planung. Der Einrichtungsassistent führt durch die Auswahl und zeigt bei jedem Modell die gerechneten Kennzahlen.",
     fertig: (m) => m.zyklus && m.zyklus.tage && m.zyklus.tage.some((t) => t && t !== "-")
       && m.einheiten.filter((e) => !e.pool).length >= 2,
-    stand: (m) => `${m.zyklus.tage.length} Zyklustage · ${m.einheiten.filter((e) => !e.pool).length} ${mehrzahl(m.einheitLabel)}`,
+    stand: (m) => `${m.zyklus.tage.length} Zyklustage · ${anzahlWort(m.einheiten.filter((e) => !e.pool).length, m.einheitLabel)}`,
   },
   {
     id: "pruefen", titel: "Plan prüfen und freigeben", rolle: "planer", ziel: "plan",
@@ -117,8 +120,7 @@ export function Ablaufdiagramm({ sitz, gehZu, kompakt }) {
                 style={{ minWidth: kompakt ? 132 : 168, padding: kompakt ? "12px 13px" : "15px 16px",
                   borderRadius: "var(--v4-r-gross)", cursor: "pointer", position: "relative",
                   background: st.ok ? C.okLight : aktuell ? `${f}12` : C.bg,
-                  outline: offen === st.id ? `2px solid ${C.accent}` : aktuell ? `2px solid ${f}` : "none",
-                  opacity: st.mein ? 1 : .62 }}>
+                  outline: offen === st.id ? `2px solid ${C.accent}` : aktuell ? `2px solid ${f}` : "none" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 7 }}>
                   <span style={{ width: 20, height: 20, borderRadius: "var(--v4-r-pille)", flexShrink: 0, display: "flex",
                     alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700, ...NUM,
@@ -233,9 +235,9 @@ export const EINFUEHRUNG = {
     { titel: "Willkommen bei CENTRIC", ziel: null,
       text: "Hier findest du deinen Dienstplan, stempelst ein und stellst Anträge. Der Rundgang dauert eine Minute." },
     { titel: "Heute", ziel: null,
-      text: "Der Startbildschirm zeigt deinen Dienst des Tages mit einem großen Knopf zum Ein- und Ausstempeln. Beim Stempeln wird einmalig der Standort geprüft — gespeichert werden Ergebnis, grob gerundete Entfernung, Messgenauigkeit und Prüfort, keine Koordinate und kein Verlauf." },
+      text: "Der Startbildschirm zeigt deinen Dienst des Tages mit einem großen Knopf zum Ein- und Ausstempeln. Ist die Standortprüfung eingeschaltet, wird beim Stempeln einmalig der Standort geprüft — gespeichert werden Ergebnis, grob gerundete Entfernung, Messgenauigkeit und Prüfort, keine Koordinate und kein Verlauf." },
     { titel: "Mein Plan", ziel: null,
-      text: "Kommende Dienste als Liste oder Monatsansicht. Ein Tipp auf einen Tag öffnet die Möglichkeiten: Tausch suchen, frei beantragen oder einen Wunsch hinterlegen." },
+      text: "Kommende Dienste als Liste, Woche oder Monat. Ein Tipp auf einen Tag öffnet die Möglichkeiten: Tausch suchen, frei beantragen oder einen Wunsch hinterlegen." },
     { titel: "Anliegen", ziel: null,
       text: "Anträge, Krankmeldung, Tauschbörse und dein Stundenkonto. In der Tauschbörse stehen offene Gesuche aller — wer einspringen kann, meldet sich mit einem Tipp." },
     { titel: "Mehr", ziel: null,
@@ -351,8 +353,7 @@ export function Ablaufansicht({ sitz, akt, gehZu }) {
         <CardHead right={<Lab>Antippen für Erklärungen</Lab>}>Alle Stationen im Einzelnen</CardHead>
         {stationen.map((st, i) => (
           <div key={st.id} style={{ padding: "18px 22px",
-            borderBottom: i < stationen.length - 1 ? `1px solid ${C.lineSoft}` : "none",
-            opacity: st.mein ? 1 : .68 }}>
+            borderBottom: i < stationen.length - 1 ? `1px solid ${C.lineSoft}` : "none" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 13, flexWrap: "wrap", marginBottom: 9 }}>
               <span style={{ width: 24, height: 24, borderRadius: "var(--v4-r-pille)", flexShrink: 0, display: "flex",
                 alignItems: "center", justifyContent: "center", fontSize: 11.5, fontWeight: 700, ...NUM,

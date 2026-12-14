@@ -127,6 +127,15 @@ export const LOESCHREGELN = Object.freeze({
     gesetzlich: null,
     beleg: "Frist der Spur mit dem Konzept S-1 zu bestätigen",
     wiederherstellung: "–" }),
+  /* RECHT-1 R-06: Das Kürzel der Herkunft (gepfefferte Prüfsumme der Adressgruppe) steht auch im Vermerk der
+     Nachfassliste „selbststarts“ — bisher bis zur Löschung des Testraums (30 + 90 Tage). Entfernt wird nur dieses Feld;
+     der Vermerk selbst folgt weiter dem Raum (raumloeschung.mjs). Durchgesetzt vom täglichen Lauf (spurfrist.mjs). */
+  selbststartHerkunft: regel({ regelId: "AUFB-SELBSTSTART-HERKUNFT-01", status: "vorlaeufig",
+    arten: ["Kürzel der Herkunft (herkunft) im Vermerk der Nachfassliste selbststarts"],
+    frist: "30 Tage nach `angelegt` (SPUR_TAGE, dieselbe Frist wie die Spur)",
+    gesetzlich: null,
+    beleg: "mit AUFB-SPUR-01 zu bestätigen (RECHT-1 R-06)",
+    wiederherstellung: "–" }),
 });
 
 /**

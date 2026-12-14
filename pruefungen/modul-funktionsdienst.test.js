@@ -16,6 +16,7 @@ import { REGELN_BRANCHEN, pruefeBranchenkatalog } from "../server/lib/branchenka
 import { BETRIEB } from "../server/lib/sicht.mjs";
 import { pruefeRegister } from "../src/regelregister.js";
 import { pruefeRegel } from "../server/lib/regelbaukasten.mjs";
+import { branchenBefunde } from "../server/lib/branchenbefunde.mjs";
 import { FunktionsUebersicht } from "../src/module/funktionsdienst.jsx";
 
 const MO = "2026-11-02";
@@ -146,5 +147,23 @@ describe("Darstellung", () => {
   });
   it("ohne Bereiche: Leerhinweis", () => {
     expect(renderToStaticMarkup(h(FunktionsUebersicht, { m: {}, datum: MO, dienstId: "F", personenImDienst: [] }))).toMatch(/Noch keine Funktionsbereiche/);
+  });
+});
+
+describe("Eingehängt in die Branchenbefunde (WP-19.8)", () => {
+  const person = { id: "a1", qualifikationen: [] };
+  const rufe = (m, extra = {}) => branchenBefunde(m, { id: "F" }, MO,
+    { personenImDienst: () => [person], person, qualGueltig, heute: MO, module: AKTIV, ...extra });
+  const m = betrieb({ plan: { [`a1|${MO}`]: "op" } });
+  it("liefert dieselben Befunde wie funktionsBefunde, nur als Hinweis", () => {
+    const aus = rufe(m);
+    expect(aus.length).toBeGreaterThan(0);
+    expect(aus).toEqual(funktionsBefunde(m, { id: "F" }, MO, person, [person], opts()));
+    for (const b of aus) expect(b).toMatchObject({ art: "branche", stufe: "hinweis" });
+  });
+  it("nichts bei ausgeschaltetem Modul, ohne Qualifikationsprüfung oder ohne sichtbare Funktionsbereiche", () => {
+    expect(rufe(betrieb({ an: false, plan: { [`a1|${MO}`]: "op" } }))).toEqual([]);
+    expect(rufe(m, { qualGueltig: undefined })).toEqual([]);
+    expect(rufe({ ...m, funktionsbereiche: undefined })).toEqual([]);
   });
 });

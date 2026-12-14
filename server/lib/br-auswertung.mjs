@@ -55,7 +55,7 @@
    blockierten Prozess. Dauerhaft gespeichert wird nur das einmal ausgegebene
    Ist je Monat (brist:<raum>:<betrieb>:<monat>, siehe EINGEFROREN).
    ========================================================================== */
-import { addDays, dow, dauerAm, fenster, uhrversatz } from "./regelwerk.mjs";
+import { addDays, between, dow, dauerAm, ruhezeitStunden } from "./regelwerk.mjs";
 import { KLEINGRUPPE_K, kleingruppeK } from "./kleingruppe.mjs";
 import { dienstAm, einheitAm, imDienst, nachtAnteil, nachtschwelle, rufbereitschaft } from "./fachpruefung.mjs";
 import { RUECKBLICK_TAGE } from "./zeiterfassung.mjs";
@@ -63,6 +63,7 @@ import { istZeitFuer, ungeplanterDienst } from "./istdaten.mjs";
 import { eingefrorenerTag } from "./isteinfrieren.mjs";
 import { unterRaumsperre } from "./raumsperre.mjs";
 import { kernSchluessel } from "./scherben.mjs";
+import { istEntwurfstag, entwurfVerbergenFuer } from "./planfreigabe.mjs";
 
 /** Untergrenze der Mindestgruppe für Zählwerte an den Betriebsrat (kleingruppe.mjs; wirksam je Betrieb: kleingruppeK). */
 export const BR_MINDESTGRUPPE = KLEINGRUPPE_K;
@@ -89,6 +90,7 @@ const ZAHLEN = ["dienste", "nachtdienste", "sonntagsdienste", "langeDienste", "r
  * höchstens BR_HAEPPCHEN_MS am Stück nach.
  * @param {any} m Betrieb (vollständig)
  * @param {string} heute JJJJ-MM-TT
+ * @param {boolean} [brVerbergen] nur für Prüfungen: BR_ENTWURF_VERBERGEN (planfreigabe.mjs)
  * @returns {Generator<void, Auswertung, void>}
  *
  * @typedef {{ stand: string, von: string, bis: string, mindestgruppe: number,
@@ -96,7 +98,8 @@ const ZAHLEN = ["dienste", "nachtdienste", "sonntagsdienste", "langeDienste", "r
  *     dienste?: number, nachtdienste?: number, sonntagsdienste?: number, langeDienste?: number,
  *     ruhezeitUnter11?: number, istStunden?: number | null, istErfasst?: number | null }[] }} Auswertung
  */
-export function* auswertungSchritte(m, heute) {
+export function* auswertungSchritte(m, heute, brVerbergen = undefined) {
+  const entwurfBr = entwurfVerbergenFuer(m, "betriebsrat", brVerbergen);
   const von = `${monatPlus(monatVon(heute), -BR_MONATE_ZURUECK)}-01`;
   const bisMonat = monatPlus(monatVon(heute), BR_MONATE_VORAUS);
   const bis = addDays(`${monatPlus(bisMonat, 1)}-01`, -1);
@@ -136,7 +139,7 @@ export function* auswertungSchritte(m, heute) {
   let n = 0;
   for (const p of liste(m && m.personen)) {
     if (p.rolle === "betriebsrat" && p.imSchichtdienst === false) continue;
-    let vorher = null;                                                       // { d, ende } des letzten Dienstes
+    let vorher = null;                                                       // { d, da } des letzten Dienstes
     for (let d = von; d <= bis; d = addDays(d, 1)) {
       if ((++n & 15) === 0 && performance.now() - t > BR_HAEPPCHEN_MS) { yield; t = performance.now(); }
       /* Abgeschlossener Monat (WP-16, Review H1): Das Ist kommt nur aus dem eingefrorenen Stand —
@@ -153,7 +156,8 @@ export function* auswertungSchritte(m, heute) {
         }
       }
       if (!imDienst(p, d)) { vorher = null; continue; }
-      const id = dienstAm(m, p, d);
+      /* WP-23 Option C: Gilt der Entwurfsfilter für den Betriebsrat (BR_ENTWURF_VERBERGEN), zählt ein Entwurfstag nicht. */
+      const id = entwurfBr && istEntwurfstag(m, d, heute) ? null : dienstAm(m, p, d);
       const ist = fz === undefined ? erfassung[`${p.id}|${d}`] : null;     // abgeschlossen: oben aus dem eingefrorenen Ist
       if (!id) {
         vorher = null;
@@ -170,7 +174,6 @@ export function* auswertungSchritte(m, heute) {
       const x = da.get(String(id));
       if (!x || !x.start || !x.ende) continue;
       const eid = einheitAm(p, d) || "ohne";
-      const [start, ende] = fenster(d, x);
       const ruf = rufbereitschaft(x);                                      // dieselben Merker wie die Fachprüfung
       for (const z of [zeile(monatVon(d), String(eid)), zeile(monatVon(d), "*")]) {
         z.personenSet.add(String(p.id));
@@ -178,10 +181,12 @@ export function* auswertungSchritte(m, heute) {
         if (nachtAnteil(x, einst) >= nachtschwelle(einst)) z.nachtdienste++;
         if (dow(d) === 6) z.sonntagsdienste++;
         if (!ruf && dauerAm(d, x) > 10) z.langeDienste++;                     // mit Zeitumstellung (2026-11-29)
-        if (vorher && !ruf && (start - vorher.ende + uhrversatz(vorher.ende, start)) / 60 < 11) z.ruhezeitUnter11++;   // mit Zeitumstellung wie befunde.mjs
+        /* Wie befunde.mjs (ruhezeitStunden, mit Zeitumstellung): ab Ende des letzten Abschnitts; abgeschlossen wie bisher. */
+        if (vorher && !ruf && ruhezeitStunden(vorher.d, fz === undefined ? vorher.da : { ...vorher.da, zweiterAbschnitt: null }, x,
+          between(vorher.d, d)) < 11) z.ruhezeitUnter11++;
       }
       if (d < heute && ist && ist.bestaetigt) istZaehlen(p, d, x, String(eid));
-      vorher = ruf ? vorher : { d, ende };
+      vorher = ruf ? vorher : { d, da: x };
     }
   }
   const aus = [];
@@ -211,8 +216,8 @@ export function* auswertungSchritte(m, heute) {
 }
 
 /** Synchron zu Ende rechnen (Prüfungen, kleine Betriebe). Im Betrieb: auswertungHolen. */
-export function betriebsratAuswertung(m, heute) {
-  const it = auswertungSchritte(m, heute);
+export function betriebsratAuswertung(m, heute, brVerbergen = undefined) {
+  const it = auswertungSchritte(m, heute, brVerbergen);
   let r = it.next();
   while (!r.done) r = it.next();
   return r.value;

@@ -39,7 +39,9 @@ test.describe("A11Y-1: Arbeitstage mit aria-pressed und Haken", () => {
       const vorher = await verteilung.inputValue();
       if (vorher !== "wochentage") await verteilung.selectOption("wochentage");
 
-      const knopf = (wt) => akte.getByRole("button", { name: wt, exact: true });
+      /* Seit 12.12.2026 steht in der Akte eine zweite Wochentagsgruppe (Arbeitszeitverteilung): jede Gruppe hat ihren Namen. */
+      const gruppe = akte.getByRole("group", { name: "Arbeitstage Teilzeit", exact: true });
+      const knopf = (wt) => gruppe.getByRole("button", { name: wt, exact: true });
       for (const wt of TAGE) await expect(knopf(wt), `${breite.width} px: Knopf ${wt}`).toHaveAttribute("aria-pressed", /^(true|false)$/);
 
       const mo = knopf("Mo");

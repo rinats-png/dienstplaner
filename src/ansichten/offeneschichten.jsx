@@ -5,14 +5,14 @@ import { addDays, between } from "../regelwerk.js";
 import { C } from "../farben.js";
 import { Leer, Card, CardHead, Lab, Rubrik, Avatar, Btn, Inp, Field, H1, Pill } from "../ui/bausteine.jsx";
 import { heute, fLang, fKurz } from "../lib/datum.js";
-import { zahl } from "../lib/format.js";
+import { zahl, zeitText } from "../lib/format.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { Sheet } from "../ui/leisten.jsx";
 import { besetzung, hindernisse } from "../lib/fachlogik.js";
 import { lesbar } from "../ui/thema.js";
 import { neuesVorgabenBudget } from "../../server/lib/vorgabenwirkung.mjs";
 import { darf } from "../lib/berechtigung.js";
-import { OFFEN_STATUS, ausschreibungLage, bewerbbarOhneHinweis } from "../lib/offene-schichten.js";
+import { OFFEN_STATUS, ausschreibungLage, bewerbbarOhneHinweis, darfSichBewerben, meldungsStand } from "../lib/offene-schichten.js";
 
 
 /* ==========================================================================
@@ -116,7 +116,7 @@ export function OffeneSchichten({ sitz, akt, gehZu }) {
                     {darfVergeben && l.dringend && <Pill size="sm" tone="danger">dringend</Pill>}
                   </span>
                   <span style={{ display: "block", fontSize: 12.5, color: C.dim }}>
-                    {da ? `${da.start}–${da.ende}` : ""}</span>
+                    {da ? zeitText(da) : ""}</span>
                 </button>);
             })}
           </div>
@@ -132,7 +132,7 @@ export function OffeneSchichten({ sitz, akt, gehZu }) {
                     <h2 style={{ fontSize: 20, fontWeight: 660, letterSpacing: "-.02em", margin: 0 }}>
                       {da ? da.name : a.dienstId} · {fLang(a.datum)}</h2>
                     <div className="punktreihe" style={{ fontSize: 13, color: C.dim, marginTop: 4, display: "flex", flexWrap: "wrap", gap: "0 8px" }}>
-                      {da && <span>{da.start}–{da.ende}</span>}
+                      {da && <span>{zeitText(da)}</span>}
                       {darfVergeben && <span>{zahl(lage.moeglich)} kämen infrage</span>}
                       {darfVergeben && <span>{zahl(lage.anzahl)} {lage.anzahl === 1 ? "Meldung" : "Meldungen"}</span>}
                       <span>{lage.tage <= 0 ? "heute" : `in ${zahl(lage.tage)} Tagen`}</span></div>
@@ -141,6 +141,23 @@ export function OffeneSchichten({ sitz, akt, gehZu }) {
                   {lage.dringend && <Pill size="sm" tone="danger">dringend</Pill>}
                   {darfVergeben && <Btn size="sm" kind="plain" onClick={() => akt.ziehAusschreibungZurueck(a.id)}>Zurückziehen</Btn>}
                 </div>
+
+                {/* Sich melden wie am Telefon (mobil.jsx), sonst wäre die Ausschreibung in der Rechneransicht eine Sackgasse. */}
+                {!darfVergeben && darf(sitz, "req.create") && sitz.person.imSchichtdienst !== false && (() => {
+                  if ((a.bewerbungen || []).some((b) => b.personId === sitz.person.id))
+                    return (
+                      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
+                        <span style={{ fontSize: 13.5 }}>{meldungsStand(a.bewerbungen.length)}</span>
+                        <Btn size="sm" kind="quiet" onClick={() => akt.ziehBewerbungZurueck(a.id)}>Zurückziehen</Btn>
+                      </div>);
+                  const pruef = darfSichBewerben(m, sitz.person.id, a);
+                  if (!pruef.darf) return <div style={{ fontSize: 13.5, color: C.dim }}>Bewerbung nicht möglich: {pruef.grund}.</div>;
+                  return (
+                    <div style={{ display: "grid", gap: 10, justifyItems: "start" }}>
+                      {pruef.hinweise && <div className="hinweisfeld warn"><Icon n="warnung" size={14} /><span>{pruef.hinweise.join(" · ")}. Du kannst dich trotzdem melden; die Planung entscheidet.</span></div>}
+                      <Btn kind="primary" onClick={() => akt.bewirbDich(a.id, "")}>Ich übernehme das</Btn>
+                    </div>);
+                })()}
 
                 {/* Wer sich gemeldet hat und in welcher Rangfolge, sieht nur, wer vergibt.
                     Beschäftigte bekommen fremde Meldungen vom Server nicht (sicht.mjs). */}
@@ -236,7 +253,7 @@ export function OffeneSchichten({ sitz, akt, gehZu }) {
                   <div style={{ fontSize: 20, fontWeight: 620, marginTop: 8 }}>
                     {da ? da.name : neu.dienstId}
                     {da && <span style={{ fontSize: 15, color: C.dim, fontWeight: 400 }}>
-                      {" "}· {da.start}–{da.ende}</span>}</div>
+                      {" "}· {zeitText(da)}</span>}</div>
                 </div>
 
                 <div style={{ padding: "14px 16px", borderRadius: "var(--v4-r-mittel)",

@@ -1,5 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
-import { useState, useMemo } from "react";
+import { zweiterZeiten, ohneUhrzeit, zeitText } from "../lib/format.js";
+import { useState, useMemo, Fragment } from "react";
 import { heute, fLang, fDatum, fKurz, DOW } from "../lib/datum.js";
 import { addDays, montag, pad, toMin, dow } from "../regelwerk.js";
 import { tagesband, aktive, personTag, abwArt, sollAnzeige, besetztText } from "../lib/fachlogik.js";
@@ -43,8 +44,8 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
     const namen = s.personen.slice(0, 3).map((p) => p.nachname).join(", ");
     return (
       <div {...klickbar(() => oeffneTag(tag),
-        `${s.da.name} ${s.da.start}–${s.da.ende}${s.fortsetzung ? " (vom Vortag)" : ""}, ${s.bedarfOffen ? besetztText(s) : `${s.anzahl} von ${s.soll} besetzt`}${namen ? ` · ${namen}` : ""}`)}
-        title={`${s.da.name} ${s.da.start}–${s.da.ende} · ${besetztText(s)}${namen ? ` · ${namen}` : ""}`}
+        `${s.da.name} ${s.da.start}–${s.da.ende}${zweiterZeiten(s.da)}${s.fortsetzung ? " (vom Vortag)" : ""}, ${s.bedarfOffen ? besetztText(s) : `${s.anzahl} von ${s.soll} besetzt`}${namen ? ` · ${namen}` : ""}`)}
+        title={`${s.da.name} ${s.da.start}–${s.da.ende}${zweiterZeiten(s.da)} · ${besetztText(s)}${namen ? ` · ${namen}` : ""}`}
         style={{ position: "absolute", top: oben, height: hoehe,
           left: `calc(${index * breite}% + 2px)`, width: `calc(${breite}% - 4px)`,
           background: `${s.da.farbe}1C`, borderLeft: `3px solid ${s.da.farbe}`,
@@ -84,7 +85,7 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
         .toLowerCase().includes(s2))
       .sort((a, b) => {
         if (!!a.da !== !!b.da) return a.da ? -1 : 1;
-        if (a.da && b.da && a.da.start !== b.da.start) return a.da.start < b.da.start ? -1 : 1;
+        if (a.da && b.da && a.da.start !== b.da.start) return String(a.da.start || "") < String(b.da.start || "") ? -1 : 1;
         return a.p.nachname < b.p.nachname ? -1 : 1;
       });
   }, [m, datum, modus, suche]);
@@ -122,9 +123,10 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
             {zeilen.length === 0
               ? <Leer titel="Niemand im Dienst" text="An diesem Tag ist keine Person eingeteilt." />
               : zeilen.map((z, i) => {
-                const von = z.da ? toMin(z.da.start) : 0;
-                let bis = z.da ? toMin(z.da.ende) : 0;
-                if (z.da && bis <= von) bis += 1440;
+                const lage = z.da && !ohneUhrzeit(z.da);
+                const von = lage ? toMin(z.da.start) : 0;
+                let bis = lage ? toMin(z.da.ende) : 0;
+                if (lage && bis <= von) bis += 1440;
                 const links = (von / 1440) * 100;
                 const breite = z.da ? Math.min(100 - links, ((bis - von) / 1440) * 100) : 0;
                 const ueber = z.da && bis > 1440;      // läuft über Mitternacht
@@ -147,10 +149,13 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
                       {Array.from({ length: 12 }, (_, k) => (
                         <div key={k} style={{ position: "absolute", left: `${(k / 12) * 100}%`,
                           top: 0, bottom: 0, width: 1, background: C.lineSoft }} />))}
-                      {z.da ? (
+                      {z.da && ohneUhrzeit(z.da) ? (
+                        <Btn size="sm" kind="quiet" aria-label={`${z.da.kurz} · ohne Uhrzeit · ${fKurz(datum)}: ${z.da.name}`}
+                          onClick={() => oeffneTag(datum)}>{z.da.kurz} · ohne Uhrzeit</Btn>
+                      ) : z.da ? (
                         <div {...klickbar(() => oeffneTag(datum),
-                          `${fKurz(datum)}: ${z.da.name} ${z.da.start}–${z.da.ende}`)}
-                          title={`${z.da.name} ${z.da.start}–${z.da.ende}`}
+                          `${fKurz(datum)}: ${z.da.name} ${z.da.start}–${z.da.ende}${zweiterZeiten(z.da)}`)}
+                          title={`${z.da.name} ${z.da.start}–${z.da.ende}${zweiterZeiten(z.da)}`}
                           style={{ position: "absolute", left: `${links}%`, width: `${breite}%`,
                             top: 6, bottom: 6, borderRadius: "var(--v4-r-klein)", cursor: "pointer",
                             background: `${z.da.farbe}14`, borderLeft: `3px solid ${z.da.farbe}`,
@@ -158,7 +163,7 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
                           <span style={{ fontSize: 11.5, fontWeight: 650, color: lesbar(z.da.farbe),
                             whiteSpace: "nowrap" }}>{z.da.kurz}</span>
                           <span style={{ fontSize: 11, color: C.dim, marginLeft: 8,
-                            whiteSpace: "nowrap", ...NUM }}>{z.da.start}–{z.da.ende}</span>
+                            whiteSpace: "nowrap", ...NUM }}>{z.da.start}–{z.da.ende}{zweiterZeiten(z.da)}</span>
                         </div>
                       ) : (
                         <div style={{ position: "absolute", left: 0, right: 0, top: 12, bottom: 12,
@@ -225,6 +230,14 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
             })}
           </div>
 
+          {/* Ohne Uhrzeit kein Platz auf der Stundenachse: eigene Zeile darüber. */}
+          {spuren.flatMap((x) => x.b).some((s) => s.ohneUhrzeit) && <p className="leise">
+            {spuren.flatMap((x) => x.b.filter((s) => s.ohneUhrzeit).map((s) => <Fragment key={`${x.d}${s.da.id}`}>
+              <Btn size="sm" kind="quiet" onClick={() => oeffneTag(x.d)}>
+                {s.da.name} · ohne Uhrzeit · {s.bedarfOffen ? besetztText(s) : `${s.anzahl} von ${s.soll} besetzt`}</Btn>{" "}
+            </Fragment>))}
+          </p>}
+
           {/* Stundenachse links, Tagesspalten rechts */}
           <div style={{ display: "flex", position: "relative" }}>
             <div style={{ width: 58, flexShrink: 0, position: "relative", height: (BIS - VON) * ZH }}>
@@ -244,7 +257,7 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
                 const eng = knapp(eintrag.b);
                 const aus = nurKnapp && !eng;
                 // Überlappende Dienste nebeneinander legen
-                const sortiert = [...eintrag.b].sort((a, b) => a.von - b.von);
+                const sortiert = eintrag.b.filter((s) => !s.ohneUhrzeit).sort((a, b) => a.von - b.von);
                 const lagen = [];
                 for (const sp of sortiert) {
                   let l = 0;
@@ -270,7 +283,7 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
           <div key={d.id} style={{ display: "flex", alignItems: "center", gap: 9 }}>
             <span style={{ width: 14, height: 14, borderRadius: 5, background: `${d.farbe}2A`,
               borderLeft: `3px solid ${d.farbe}` }} />
-            <span style={{ fontSize: 13, color: C.dim, ...NUM }}>{d.name} · {d.start}–{d.ende}</span>
+            <span style={{ fontSize: 13, color: C.dim, ...NUM }}>{d.name} · {zeitText(d)}</span>
           </div>))}
         {modus === "tag" && <span style={{ fontSize: 12.5, color: C.dimmer, marginLeft: "auto" }}>
           Dienste über Mitternacht enden an der unteren Kante und beginnen am Folgetag oben.

@@ -8,7 +8,7 @@
    vorhandene Beschneidung (z. B. bewusste Auslassungspunkte mit text-overflow) nicht dem Textabstand angelastet wird;
    dieselbe Differenz zeigt aber auch, was dadurch neu abgeschnitten wird.
    1.3.1: Jede Ansicht hat genau eine sichtbare h1 und keine übersprungenen Ebenen (h1 -> h3 ohne h2).
-   Rollen und Ansichten wie e2e/wcag-matrix.spec.mjs; Breiten 320 und 1280 px. Nur lesend. Läuft nur im Projekt 1024x768.
+   Rollen wie e2e/wcag-matrix.spec.mjs, je Rolle ALLE Ansichten ihrer Navigation; Breiten 320 und 1280 px. Nur lesend. Läuft nur im Projekt 1024x768.
    Mutationsprobe (Selbsttest, ohne Anmeldung): ein Baustein mit fester Höhe und verdecktem Überlauf muss die Messung rot machen. */
 import { test, expect, anmelden, geheZu } from "./hilfen.mjs";
 
@@ -42,24 +42,31 @@ export function textabstandMessen() {
     if (x && e.scrollWidth > e.clientWidth + 2 && s.textOverflow !== "ellipsis") aus[`abg-b ${name(e)} "${(e.textContent || "").trim().slice(0, 30)}"`] = `${e.scrollWidth}>${e.clientWidth}`;
     if (y && e.scrollHeight > e.clientHeight + 2) aus[`abg-h ${name(e)} "${(e.textContent || "").trim().slice(0, 30)}"`] = `${e.scrollHeight}>${e.clientHeight}`;
   }
-  /* Nur Text, der tatsächlich zu sehen ist (im Bild und obenauf): Text unter einer festen Leiste oder einem Dialog ist
-     Schichtung, kein Textabstandsproblem. */
+  /* Nur Text, der tatsächlich zu sehen ist: im Bild, in derselben Schicht (Text unter einer festen Leiste oder einem Dialog
+     ist Schichtung, kein Textabstandsproblem) und an der Schnittstelle liegt einer der beiden obenauf. Beide zugleich können
+     nie obenauf liegen. */
+  const schicht = (e) => { for (let k = e; k; k = k.parentElement) if (/fixed|sticky/.test(getComputedStyle(k).position)) return k; return null; };
   const obenauf = (e, x, y) => {
     if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) return false;
     const t = document.elementFromPoint(x, y); return !!t && (e.contains(t) || t.contains(e)); };
-  const blaetter = alle.filter((e) => eigenerText(e))
-    .map((e) => { const rg = document.createRange(); rg.selectNodeContents(e); const r = rg.getBoundingClientRect(); return { e, r }; })
+  /* Nur für Vorleseprogramme (auf 1 px zugeschnitten, .nurLeser): nicht sichtbar, also weder überlappend noch abgeschnitten. */
+  const nurVorgelesen = (e) => { for (let k = e; k && k !== document.body; k = k.parentElement) if (k.clientWidth <= 1 && k.clientHeight <= 1 && getComputedStyle(k).overflow !== "visible") return true; return false; };
+  const blaetter = alle.filter((e) => eigenerText(e) && !nurVorgelesen(e))
+    /* je Zeilenkasten ein Rechteck: das umschließende Rechteck eines umbrochenen Fließtextstücks deckt auch fremden Text ab */
+    /* nur die eigenen Textknoten: Kinder (auch die nur vorgelesenen) sind eigene Blätter oder unsichtbar */
+    .flatMap((e) => [...e.childNodes].filter((n) => n.nodeType === 3 && n.textContent.trim())
+      .flatMap((n) => { const rg = document.createRange(); rg.selectNodeContents(n); return [...rg.getClientRects()].map((r) => ({ e, r })); }))
     .filter(({ r }) => r.width > 0 && r.height > 0);
   blaetter.sort((a, b) => a.r.top - b.r.top);
   for (let i = 0; i < blaetter.length; i++) {
     for (let j = i + 1; j < blaetter.length; j++) {
       if (blaetter[j].r.top >= blaetter[i].r.bottom) break;
       const a = blaetter[i], b = blaetter[j];
-      if (a.e.contains(b.e) || b.e.contains(a.e)) continue;
+      if (a.e === b.e) continue;
       const w = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
       const h = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
       const mx = Math.max(a.r.left, b.r.left) + w / 2, my = Math.max(a.r.top, b.r.top) + h / 2;
-      if (w > 2 && h > 2 && w * h > 4 && obenauf(a.e, mx, my) && obenauf(b.e, mx, my)) aus[`ueb ${name(a.e)} "${a.e.textContent.trim().slice(0, 20)}" x ${name(b.e)} "${b.e.textContent.trim().slice(0, 20)}"`] = `${Math.round(w)}x${Math.round(h)}`;
+      if (w > 2 && h > 2 && w * h > 4 && schicht(a.e) === schicht(b.e) && (obenauf(a.e, mx, my) || obenauf(b.e, mx, my))) aus[`ueb ${name(a.e)} "${a.e.textContent.trim().slice(0, 20)}" x ${name(b.e)} "${b.e.textContent.trim().slice(0, 20)}"`] = `${Math.round(w)}x${Math.round(h)}`;
     }
   }
   return aus;
@@ -77,6 +84,18 @@ export function ueberschriftenMessen() {
   for (let i = 1; i < hs.length; i++) if (hs[i].n > hs[i - 1].n + 1) b.push(`Ebene h${hs[i - 1].n} -> h${hs[i].n} ("${hs[i].t}")`);
   if (hs.length && hs[0].n > 1 && !h1.length) b.push(`erste Überschrift h${hs[0].n}`);
   return b;
+}
+
+/** Alle Ansichten, die die Navigation dieser Sitzung anbietet (Zähler hinter dem Namen weggelassen). */
+async function ansichtenAnbieten(page, rolle) {
+  const namen = (l) => l.allInnerTexts().then((t) => t.map((x) => x.replace(/\s*\d+\s*$/, "").trim()).filter(Boolean));
+  const pillen = page.locator(".bereiche .bpille");
+  if (await pillen.first().isVisible().catch(() => false)) {
+    const alle = [];
+    for (let i = 0, n = await pillen.count(); i < n; i++) { await pillen.nth(i).click(); alle.push(...await namen(page.locator(".unterleiste .utab"))); }
+    return [...new Set(alle)];
+  }
+  return [...TEXTABSTAND_ANSICHTEN[rolle]]; /* Telefonschale (Beschäftigte): feste Reiter */
 }
 
 /** Befunde in Ansichtsdateien (nicht Stil): begründet gelistet, an den Koordinator gemeldet, nicht still ausgenommen.
@@ -116,9 +135,14 @@ test.describe("WP40-TEXTABSTAND: 1.4.12 Textabstand und 1.3.1 Überschriften", (
     test.skip(testInfo.project.name !== PROJEKT, "ein Projekt genügt");
     await page.setContent(`<h1>Titel</h1><div id="k" style="width:120px"><span>Dienst Frühschicht lang</span> <span>zweite Zeile Text</span></div>`);
     const grund = await textabstandPruefen(page); expect(grund, "Grundzustand ohne feste Höhe: " + grund.join(" | ")).toEqual([]);
-    await page.evaluate(() => { const k = document.getElementById("k"); k.style.height = "1.2em"; k.style.overflow = "hidden"; });
+    /* Die Höhe passt genau zum Grundzustand: abgeschnitten wird erst durch den Textabstand. */
+    await page.evaluate(() => { const k = document.getElementById("k"); k.style.height = `${k.offsetHeight}px`; k.style.overflow = "hidden"; });
     const funde = await textabstandPruefen(page);
     expect(funde.length, "Mutation (feste Höhe) muss die Messung rot machen").toBeGreaterThan(0);
+    /* Überlappung: zwei fest gesetzte Texte, die erst durch den Textabstand ineinanderlaufen. */
+    await page.setContent(`<h1>Titel</h1><p style="position:relative;height:40px"><span id="a" style="position:absolute;white-space:nowrap">Dienst Frühschicht</span><span id="b" style="position:absolute;white-space:nowrap">Spätschicht</span></p>`);
+    await page.evaluate(() => { document.getElementById("b").style.left = `${document.getElementById("a").offsetWidth + 4}px`; });
+    expect((await textabstandPruefen(page)).filter((f) => f.startsWith("ueb ")).length, "Mutation (Überlappung)").toBeGreaterThan(0);
     await page.setContent("<h1>A</h1><h3>B</h3><h1>C</h1>");
     expect((await page.evaluate(ueberschriftenMessen)).length, "Mutation Überschriften").toBeGreaterThan(0);
   });
@@ -129,13 +153,19 @@ test.describe("WP40-TEXTABSTAND: 1.4.12 Textabstand und 1.3.1 Überschriften", (
       test.setTimeout(600_000);
       await page.setViewportSize(TEXTABSTAND_BREITEN[0]);
       await anmelden(page, rolle);
+      /* Die Liste der Ansichten steht nur in der breiten Navigation vollständig da: einmal dort lesen, für beide Breiten verwenden. */
+      await page.setViewportSize(TEXTABSTAND_BREITEN[1]);
+      await page.reload({ waitUntil: "load" });
+      await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
+      const angeboten = await ansichtenAnbieten(page, rolle);
+      expect(angeboten.length, `Navigation ${rolle}`).toBeGreaterThanOrEqual(TEXTABSTAND_ANSICHTEN[rolle].length);
       const befunde = [];
       let geprueft = 0;
       for (const breite of TEXTABSTAND_BREITEN) {
         await page.setViewportSize(breite);
         await page.reload({ waitUntil: "load" });
         await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
-        for (const ansicht of TEXTABSTAND_ANSICHTEN[rolle]) {
+        for (const ansicht of angeboten) {
           const ort = `${rolle} ${ansicht} @ ${breite.width}`;
           try { await oeffne(page, ansicht); } catch (e) { befunde.push(`${ort}: Navigation: ${String(e.message).split("\n")[0]}`); continue; }
           // Ladezustand abwarten („Die Auswertung wird berechnet“ hat keine h1; das ist kein Stand der Ansicht).

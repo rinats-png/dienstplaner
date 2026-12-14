@@ -1,28 +1,36 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
+import { kuenftigerBeginn } from "../../server/lib/beschaeftigung.mjs";
 import { ALLE_STANDORTE, einheitenAmStandort, personAmStandort, urlaubskonto, stundenkonto, nachtJahr, mehrereStandorte, kontoSichtbar, sollStunden, abwesenheitAm, abwArt, nachweisLage } from "../lib/fachlogik.js";
 import { Kennzahlen } from "../gestalt/ansichten.jsx";
+import { KontobeginnHinweis } from "../komponenten/kontobeginn-hinweis.jsx";
 import { useState, useEffect, useMemo } from "react";
 import { heute, fKurz, MON as MONATE } from "../lib/datum.js";
-import { darf } from "../lib/berechtigung.js";
+import { darf, krankRolle } from "../lib/berechtigung.js";
 /* W5: „Importieren“ nach derselben Regel wie /api/import (server/lib/import-recht.mjs), nicht nach der Betriebsmatrix. */
 import { importErlaubt } from "../lib/import-recht.js";
 import { rolle, ROLLEN, rollenName } from "../lib/rollen.js";
 import { imDienst, einheitAm, eintrittFehlt } from "../../server/lib/fachpruefung.mjs";
 import { H1, Btn, Card, Rubrik, klickbar, Filterleiste, Seg, Lab, Avatar, Sel, Pill, Fussleiste, Field, Inp } from "../ui/bausteine.jsx";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
-import { zahl, eur, sgnIst, n1Ist } from "../lib/format.js";
+import { zahl, eur, sgnIst, n1Ist, n1 } from "../lib/format.js";
 import { Standortwahl, Standortleiste, Sheet } from "../ui/leisten.jsx";
+import { useEntwurf } from "../ui/dialogfokus.js";
 import { C } from "../farben.js";
 import { lesbar, NUM } from "../ui/thema.js";
 import { vergebbareRollen } from "../../server/lib/rollenvergabe.mjs";
 import { stundenText } from "../istdaten.js";
 import { Icon } from "../gestalt/icons.jsx";
+import { DOW } from "../lib/datum.js";
+import { urlaubsReferenz, anspruchNachArbeitstagen } from "../../server/lib/arbeitszeitverteilung.mjs";
+import { UrlaubsfristenUebersicht } from "./urlaubsfristen.jsx";
 
 /* Datenreview PR #130 (4): Vorgabe der Einzelanlage. Kein Eintritt „heute“ und keine Funktion „Fachkraft“
    als stille Vorbelegung (leer; das Datum wird beim Speichern zu null). Wochenstunden und Urlaub sind
    Betriebsvorgaben (Einstellung Sollwochenstunden, 30 Tage) — sichtbar im Formular und mit Hinweis. */
 export const neuePersonFormular = (m) => ({ vorname: "", nachname: "", funktion: "", einheitId: m.einheiten[0].id,
-  wochenstunden: m.einstellungen.sollWochenstunden, urlaubsanspruch: 30, eintritt: "", rolle: "mitarbeiter" });
+  wochenstunden: m.einstellungen.sollWochenstunden, urlaubsanspruch: urlaubsReferenz(m), eintritt: "", rolle: "mitarbeiter",
+  /* Entscheidung 2026-12-12 Nr. 2: Arbeitstage (optional) bestimmen die Vorbelegung des Urlaubsanspruchs, nicht die Wochenstunden. */
+  arbeitstage: [], anspruchGeaendert: false });
 
 /* ================================ PERSONAL =============================== */
 export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDORTE, setStandortId = () => {} }) {
@@ -35,7 +43,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
   useEffect(() => { const t = setTimeout(() => setSuch(q), 200); return () => clearTimeout(t); }, [q]);
   const jahr = Number(ym.slice(0, 4)), d0 = heute();
   const zeigt = darf(sitz, "account.view.all");
-  const [f, setF] = useState(() => neuePersonFormular(m));
+  const [f, setF, leeren] = useEntwurf(() => neuePersonFormular(m));
 
   /* Die Einheiten des gewählten Standorts. Sie tragen zweierlei: die
      Auswahlknöpfe darunter und die Frage, wer überhaupt in der Liste steht. */
@@ -49,10 +57,10 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
 
   /* ANW-T03-2: Wer erst später eintritt, steht schon in der Liste (sonst wirkt er nicht angelegt und wird doppelt
      erfasst); Einheit und Standort gelten dann am Eintrittstag. */
-  const kuenftig = (p) => !eintrittFehlt(p) && !!p.eintritt && p.eintritt > d0 && !p.austritt && p.status !== "gesperrt";
-  const stichtag = (p) => (kuenftig(p) ? p.eintritt : d0);
+  const kuenftig = (p) => !eintrittFehlt(p) && !!kuenftigerBeginn(p, d0) && !p.austritt && p.status !== "gesperrt";
+  const stichtag = (p) => (kuenftig(p) ? kuenftigerBeginn(p, d0) : d0);
   const gelistet = (p) => imDienst(p, d0) || !!p.austritt || eintrittFehlt(p) || kuenftig(p);
-  const eintrittText = (p) => (kuenftig(p) ? `Eintritt am ${p.eintritt.split("-").reverse().join(".")}` : "");
+  const eintrittText = (p) => (kuenftig(p) ? `Eintritt am ${kuenftigerBeginn(p, d0).split("-").reverse().join(".")}` : "");
 
   /* Datenreview PR #130 (1): Ohne Eintritt ist eine Person an keinem Tag im Dienst — sie bleibt trotzdem in
      der Liste (sonst wäre sie unauffindbar und ihr Eintritt nicht nachzutragen). */
@@ -79,9 +87,9 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
     return { mitKonto: mitKonto.length, soll, plus, abw: abw.length, arten, bald, ab };
   }, [m, ym, standortId, zeigt, sitz, d0]);
 
-  /* Zugangsarten kosten nichts mehr — gerechnet wird je Standort.
-     Das ist für Betriebe der wichtigste Unterschied: Wer jemanden zur
-     Planung befördert, zahlt dafür keinen Aufpreis. */
+  /* Zugangsarten wirken nicht auf den Preis: bezahlt wird, wer plant, nicht je
+     Kopf (P-1). Nur Planer-Zugänge über dem Kontingent des Tarifs kosten
+     zusätzlich (P-5) — das rechnet preis() in fachlogik.js, nicht diese Ansicht. */
   const preisWirkung = () => 0;
 
   return (
@@ -115,6 +123,8 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
         kennzahlen.mitKonto > 0 && { label: "Mehrarbeit", wert: `+${n1Ist(kennzahlen.plus.reduce((s, k) => s + k, 0))}`, einheit: "h",
           sub: `auf ${kennzahlen.plus.length} Personen` },
       ]} />
+      {kennzahlen.mitKonto > 0 && <KontobeginnHinweis sitz={sitz} akt={akt} ym={ym} />}
+      <UrlaubsfristenUebersicht sitz={sitz} m={m} personen={zeilen.map((z) => z.p)} akt={akt} oeffnePerson={oeffnePerson} />
 
       {darf(sitz, "staff.edit") && m.personen.filter((p) => !p.austritt && gelistet(p)).length <= 1 && (
         <Card style={{ padding: 28, marginBottom: 22 }}>
@@ -168,7 +178,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
                   <Avatar person={p} style={{ opacity: p.austritt ? .45 : 1 }} />
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ fontSize: 15, fontWeight: 640 }}>{p.vorname} {p.nachname}</div>
-                    <div style={{ fontSize: 12.5, color: C.dim }}>{p.funktion || rollenName(m, p.rolle)}{p.austritt ? ` · ausgetreten ${fKurz(p.austritt)}` : ""}{eintrittFehlt(p) ? " · Eintritt fehlt" : ""}{kuenftig(p) ? ` · ${eintrittText(p)}` : ""}</div>
+                    <div style={{ fontSize: 12.5, color: C.dim }}>{p.funktion || rollenName(m, p.rolle)}{p.austritt ? ` · ${p.austritt < d0 ? "ausgetreten" : "Austritt"} ${fKurz(p.austritt)}` : ""}{eintrittFehlt(p) ? " · Eintritt fehlt" : ""}{kuenftig(p) ? ` · ${eintrittText(p)}` : ""}</div>
                   </div>
                   <Pill size="sm">{rollenName(m, p.rolle)}</Pill>
                 </div>
@@ -178,7 +188,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
                     return qq ? <Pill key={qid} size="sm">{qq.kurz}</Pill> : null; })}</div>
                 {konto && (
                   <div className="kachel-karte-werte">
-                    <div><Lab>Resturlaub</Lab><div style={{ fontSize: 15, fontWeight: 600, ...NUM }}>{url.rest} / {url.anspruch}</div></div>
+                    <div><Lab>Resturlaub</Lab><div style={{ fontSize: 15, fontWeight: 600, ...NUM }}>{url.beiLeitung ? url.vermerk : `${url.rest} / ${url.anspruch}`}</div></div>
                     <div><Lab>Stundenkonto</Lab><div style={{ fontSize: 15, fontWeight: 600, color: kto === null || Math.abs(kto) < 12 ? C.text : kto > 0 ? C.warn : C.accent, ...NUM }}>{sgnIst(kto)} h</div></div>
                   </div>)}
               </div>);
@@ -189,7 +199,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
         <Scrollbereich label="Personal, Tabelle mit Zugangsart, Qualifikationen und Konten">
         <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 980 }}>
           <thead><tr>{["Person", m.einheitLabel, "Zugangsart", "Qualifikationen", "Resturlaub", "Stundenkonto", `Nacht ${jahr}`, ""].map((h, i) => (
-            <th key={i} style={{ textAlign: i > 3 ? "right" : "left", padding: "14px 18px", borderBottom: `1px solid ${C.lineSoft}` }}><Lab>{h}</Lab></th>))}</tr></thead>
+            <th key={i} style={{ textAlign: i > 3 ? "right" : "left", padding: "14px 18px", borderBottom: `1px solid ${C.lineSoft}` }}><Lab>{h || <span className="nurLeser">Aktionen</span>}</Lab></th>))}</tr></thead>
           <tbody>{zeilen.map(({ p, url, kto, nacht }) => {
             const e = m.einheiten.find((x) => x.id === einheitAm(p, stichtag(p)));
             const r = rolle(p.rolle);
@@ -202,7 +212,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: 14, fontWeight: 550, opacity: p.austritt ? .5 : 1 }}>
                       {p.nachname}, {p.vorname}</div>
-                    <div style={{ fontSize: 12, color: C.dimmer }}>{p.funktion}{p.austritt ? ` · ausgetreten ${fKurz(p.austritt)}` : ""}{eintrittFehlt(p) ? `${p.funktion ? " · " : ""}Eintritt fehlt` : ""}{kuenftig(p) ? `${p.funktion ? " · " : ""}${eintrittText(p)}` : ""}</div>
+                    <div style={{ fontSize: 12, color: C.dimmer }}>{p.funktion}{p.austritt ? ` · ${p.austritt < d0 ? "ausgetreten" : "Austritt"} ${fKurz(p.austritt)}` : ""}{eintrittFehlt(p) ? `${p.funktion ? " · " : ""}Eintritt fehlt` : ""}{kuenftig(p) ? `${p.funktion ? " · " : ""}${eintrittText(p)}` : ""}</div>
                   </div>
                 </div></td>
               <td style={{ padding: "13px 18px", borderBottom: `1px solid ${C.lineSoft}`, fontSize: 13, color: e ? lesbar(e.farbe) : C.dimmer }}>{e ? e.name : "—"}</td>
@@ -213,7 +223,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
                     hier steht es, damit niemand eine Auswahl trifft, die
                     danach mit einer Fehlermeldung zurückkommt. */}
                 {(() => {
-                  const meine = vergebbareRollen(sitz.rolle === "kunde" ? "leitung" : sitz.rolle);
+                  const meine = darf(sitz, "staff.edit") ? vergebbareRollen(krankRolle(sitz) === "kunde" ? "leitung" : krankRolle(sitz)) : [];
                   const darfIch = meine.includes(p.rolle) || !meine.length ? meine : [];
                   return darfIch.length ? (
                     <Sel value={p.rolle} onChange={(ev) => akt.setzeRolle(p.id, ev.target.value)} style={{ width: 180 }}
@@ -235,8 +245,8 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
                     return qq ? <Pill key={qid} size="sm">{qq.kurz}</Pill> : null; })}</div></td>
               {zeigt && kontoSichtbar(sitz, p) ? (<>
                 <td style={{ padding: "13px 18px", borderBottom: `1px solid ${C.lineSoft}`, textAlign: "right" }}>
-                  <div style={{ fontSize: 14, color: url.rest < 5 ? C.warn : C.text, ...NUM }}>{url.rest}</div>
-                  <div style={{ fontSize: 11.5, color: C.dimmer, ...NUM }}>von {url.anspruch}</div></td>
+                  <div style={{ fontSize: 14, color: !url.beiLeitung && url.rest < 5 ? C.warn : C.text, ...NUM }}>{url.beiLeitung ? "–" : url.rest}</div>
+                  <div style={{ fontSize: 11.5, color: C.dimmer, ...NUM }}>{url.beiLeitung ? url.vermerk : `von ${url.anspruch}`}</div></td>
                 <td style={{ padding: "13px 18px", borderBottom: `1px solid ${C.lineSoft}`, textAlign: "right", fontSize: 14,
                   color: kto === null || Math.abs(kto) < 12 ? C.dim : kto > 0 ? C.warn : C.accent, ...NUM }}>{sgnIst(kto)} h</td>
                 <td style={{ padding: "13px 18px", borderBottom: `1px solid ${C.lineSoft}`, textAlign: "right" }}>
@@ -259,7 +269,8 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
           <Btn kind="primary" onClick={() => setNeu(true)}>Person hinzufügen</Btn>
         </Fussleiste>)}
 
-      <Sheet open={neu} onClose={() => { setNeu(false); setNeuFehler(null); }} titel="Person hinzufügen" width={580}>
+      <Sheet open={neu} onClose={() => { setNeu(false); setNeuFehler(null); }} titel="Person hinzufügen" width={580}
+        onVerwerfen={() => { leeren(); setNeu(false); setNeuFehler(null); }}>
         <div style={{ display: "grid", gap: 15 }}>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 13 }}>
             <Field label="Vorname"><Inp id="neu-person-vorname" value={f.vorname} aria-invalid={neuFehler && !f.vorname ? "true" : undefined} aria-describedby={neuFehler ? "neu-person-fehler" : undefined} onChange={(e) => { setF({ ...f, vorname: e.target.value }); setNeuFehler(null); }} /></Field>
@@ -273,10 +284,25 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
             <Field label={m.einheitLabel}><Sel value={f.einheitId} onChange={(e) => setF({ ...f, einheitId: e.target.value })}>
               {m.einheiten.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</Sel></Field>
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 13 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 13 }}>
             <Field label="Wochenstunden" hint="Vorgabe des Betriebs — bitte prüfen."><Inp type="number" step="0.5" value={f.wochenstunden} onChange={(e) => setF({ ...f, wochenstunden: Number(e.target.value) })} /></Field>
-            <Field label="Urlaubsanspruch" hint="Vorgabe 30 Tage — bitte prüfen."><Inp type="number" value={f.urlaubsanspruch} onChange={(e) => setF({ ...f, urlaubsanspruch: Number(e.target.value) })} /></Field>
+            <Field label="Urlaubsanspruch" hint={f.arbeitstage.length
+              ? `Nach ${f.arbeitstage.length} Arbeitstagen: ${n1(anspruchNachArbeitstagen(m, f.arbeitstage.length))} Tage (Referenz ${n1(urlaubsReferenz(m))} bei fünf Tagen) — bitte prüfen.`
+              : `Referenz ${n1(urlaubsReferenz(m))} Tage bei fünf Arbeitstagen — bitte prüfen.`}><Inp type="number" value={f.urlaubsanspruch} onChange={(e) => setF({ ...f, urlaubsanspruch: Number(e.target.value), anspruchGeaendert: true })} /></Field>
             <Field label="Eintritt" hint="Leer lassen, wenn noch offen: Geplant und abgerechnet wird erst ab dem Eintrittsdatum."><Inp type="date" value={f.eintritt} onChange={(e) => setF({ ...f, eintritt: e.target.value })} /></Field>
+          </div>
+          <div>
+            <Lab style={{ marginBottom: 8 }}>Arbeitstage (optional — für Urlaubstage und Gutschrift ohne Schichtfolge)</Lab>
+            <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }} role="group" aria-label="Arbeitstage">
+              {DOW.map((wt, i) => { const an = f.arbeitstage.includes(i);
+                return <button key={i} type="button" className="btn btn-sm" aria-pressed={an}
+                  style={{ background: an ? C.lineSoft : C.bg, color: an ? C.text : C.dimmer, fontWeight: 600, minWidth: 44 }}
+                  onClick={() => { const tage = an ? f.arbeitstage.filter((x) => x !== i) : [...f.arbeitstage, i].sort((a, b) => a - b);
+                    /* Vorbelegung folgt den Arbeitstagen, solange der Anspruch nicht von Hand geändert wurde. */
+                    const v = anspruchNachArbeitstagen(m, tage.length);
+                    setF({ ...f, arbeitstage: tage, urlaubsanspruch: f.anspruchGeaendert ? f.urlaubsanspruch : v === null ? urlaubsReferenz(m) : v }); }}>
+                  {an && <Icon n="haken" size={13} strokeWidth={2.4} />}{wt}</button>; })}
+            </div>
           </div>
           {/* ANW-T04-3: Folge des leeren Felds vor dem Speichern nennen; ein Datum setzt nur der ausdrückliche Klick. */}
           {!f.eintritt && <div role="status" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", fontSize: 13, color: C.warn }}>
@@ -295,7 +321,7 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
                 if (feld) feld.focus();
                 return;
               }
-              akt.neuePerson(f); setNeu(false); setNeuFehler(null); setF({ ...f, vorname: "", nachname: "", funktion: "", eintritt: "" });
+              akt.neuePerson(f); setNeu(false); setNeuFehler(null); setF({ ...f, vorname: "", nachname: "", funktion: "", eintritt: "", arbeitstage: [], anspruchGeaendert: false, urlaubsanspruch: urlaubsReferenz(m) });
             }}>Hinzufügen</Btn>
           </div>
         </div>

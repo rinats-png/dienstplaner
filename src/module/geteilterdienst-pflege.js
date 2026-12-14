@@ -17,7 +17,7 @@
 import { createElement as h, useState } from "react";
 import { pruefeGeteiltenDienst } from "../../server/lib/modul-geteilterdienst.mjs";
 import { AbschnittsAnzeige } from "./geteilterdienst.jsx";
-import { FELD, EINGABE, ZEILE, knopf, liste, meldungZeile, statusZeile, modulSchreibeVon, NUR_PLANUNG } from "./modul-pflege.js";
+import { FELD, EINGABE, ZEILE, knopf, liste, meldungZeile, statusZeile, modulSchreibeVon, NUR_PLANUNG, useSpeicherStatus } from "./modul-pflege.js";
 
 /** Der Schreibweg: Leitung und Planung, nur Feld dienstarten, nur bei wirkendem Modul. @param {any} k @param {readonly any[]} [register] */
 export const geteilterdienstSchreibeVon = (k, register) => modulSchreibeVon(k, ["dienstarten"], { modul: "geteilterdienst", stufe: "planung", liste: register });
@@ -42,7 +42,7 @@ export function ZweiterAbschnittPflege({ m, da, schreibe }) {
   const [offen, setOffen] = useState(false);
   const [f, setF] = useState({ start: z ? z.start : "", ende: z ? z.ende : "" });
   const [meldung, setMeldung] = useState("");
-  const [status, setStatus] = useState("");
+  const [status, setStatus, warte] = useSpeicherStatus();
   if (!da || !da.id) return null;
   const name = da.name || da.id;
   if (!schreibe) return z ? null : h("p", { style: { margin: 0 } }, `${name}: kein zweiter Abschnitt. ${NUR_PLANUNG}`);
@@ -50,7 +50,7 @@ export function ZweiterAbschnittPflege({ m, da, schreibe }) {
     const r = zweiterAbschnittSetzen(m.dienstarten, da.id, abschnitt);
     if ("grund" in r) { setMeldung(r.grund); setStatus(""); return; }
     setMeldung("");
-    setStatus(abschnitt ? `Zweiter Abschnitt von ${name} übernommen — wird gespeichert.` : `Zweiter Abschnitt von ${name} entfernt — wird gespeichert.`);
+    warte(abschnitt ? `Zweiter Abschnitt von ${name} übernommen — wird gespeichert.` : `Zweiter Abschnitt von ${name} entfernt — wird gespeichert.`, m, "dienstarten", r.dienstarten);
     setOffen(false);
     schreibe("dienstarten", r.dienstarten);
   };

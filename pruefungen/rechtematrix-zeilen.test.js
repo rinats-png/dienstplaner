@@ -74,7 +74,7 @@ const EIGENE_ZUORDNUNG = (x) => ({ id: `z-${x}`, modellId: `sm-${x}`, gueltigAb:
 
 /* b1 (Bereich e2) ist für jede Rolle eine fremde Person aus einem anderen Bereich. */
 const B1 = () => person("b1", "mitarbeiter", "e2", {
-  nachname: M("NACHNAME-B1"), funktion: M("FUNKTION-B1"), rolleSeit: M("ROLLESEIT-B1"), eintritt: M("EINTRITT-B1"),
+  nachname: M("NACHNAME-B1"), funktion: M("FUNKTION-B1"), rolleSeit: M("ROLLESEIT-B1"), eintritt: M("EINTRITT-B1"), unterbrechungen: M("LUECKE-B1"),
   rolleVerlauf: [{ ab: "2020-01-01", rolle: M("ROLLEVERLAUF-B1") }],
   telefon: M("TELEFON-B1"), mobil: M("MOBIL-B1"), anschrift: M("ANSCHRIFT-B1"), email: `${M("EMAIL-B1")}@x.de`,
   notfallkontakt: M("NOTFALLKONTAKT-B1"), notfall: M("NOTFALL-B1"),
@@ -89,14 +89,17 @@ const B1 = () => person("b1", "mitarbeiter", "e2", {
   pushSchluessel: { endpoint: M("PUSH-B1") }, zustellung: { planGeaendert: { mail: M("ZUSTELLUNG-B1") } },
   notiz: M("LEITUNGSNOTIZ-B1"), unbekanntesPersonenfeld: M("UNBEKANNT-PERSON"),
   /* Auflage B3: jedes übrige Feld aus PERSONENFELDER, damit jede Zuordnung geprüft wird. */
-  vorname: M("VORNAME-B1"), imSchichtdienst: true, springer: false, teilzeit: false, wochenstunden: 38.5, anonym: false,
+  vorname: M("VORNAME-B1"), imSchichtdienst: true, schichtdienstAb: "2020-01-01", springer: false, teilzeit: false, wochenstunden: 38.5, anonym: false,
   austritt: M("AUSTRITT-B1"),
   qualNachweise: [{ qualId: "pfk", ablauf: "2030-01-01", datei: M("DATEI-B1") }, { qualId: "masern", vorhanden: true }],
   kompetenzNachweise: [{ id: M("KOMPETENZ-B1") }], verfuegbarkeit: { aktiv: M("VERFUEGBARKEIT-B1") },
-  wunschfrei: [M("WUNSCHFREI-B1")], stundenuebertrag: M("STUNDEN-B1"), startsaldo: { ab: "2026-11-01", stunden: 5, am: M("STARTSALDO-B1"), von: "l1" }, urlaubsanspruch: M("URLAUB-B1"),
-  urlaubsuebertrag: M("URLAUBSUEBERTRAG-B1"), einarbeitung: { bis: M("EINARBEITUNG-B1") },
+  wunschfrei: [M("WUNSCHFREI-B1")], stundenuebertrag: M("STUNDEN-B1"), startsaldo: { ab: "2026-11-01", stunden: 5, am: M("STARTSALDO-B1"), von: "l1" }, kontobuchungen: [{ id: M("BUCHUNG-B1"), datum: "2026-11-02", art: "korrektur", stunden: 1, grund: "Probe", am: "2026-11-02T00:00:00.000Z", von: "l1" }], urlaubsanspruch: M("URLAUB-B1"), urlaubsanspruchJahr: { 2099: M("URLAUBJAHR-B1") },
+  zusatzurlaubSbv: { ab: M("SBV-B1") }, urlaubVorarbeitgeber: { 2099: M("VORURLAUB-B1") },
+  urlaubFrueher: M("URLAUBFRUEHER-B1"), urlaubsuebertrag: M("URLAUBSUEBERTRAG-B1"), einarbeitung: { bis: M("EINARBEITUNG-B1") },
+  /* Arbeitszeitverteilung (Entscheidung 2026-12-12): gültige Form, sonst wiese der Server das Schreiben ab (422). */
+  arbeitszeitverteilung: [{ ab: "2026-01-01", tage: [0, 1, 2] }],
   notizen: [{ text: M("NOTIZEN-AN-B1") }], urlaubshinweis: M("URLAUBSHINWEIS-B1"), personalnummer: M("PERSONALNUMMER-B1"), frueherePersonalnummern: [M("FRUEHERE-NR-B1")],
-  zuschlaege: [{ art: M("ZUSCHLAG-B1") }], nachweise: [M("NACHWEISE-B1")], neuerZugang: M("NEUERZUGANG-B1"),
+  zuschlaege: [{ art: M("ZUSCHLAG-B1") }], nachweise: [M("NACHWEISE-B1")], neuerZugang: M("NEUERZUGANG-B1"), s34aRuht: M("S34ARUHT-B1"),
   anonymSeit: M("ANONYMSEIT-B1"),
   beschaeftigungsmodell: M("MODELL-B1"), stundenGrenzeMonat: M("MONATSGRENZE-B1"),
   /* IMP-6 Teil 2: Zuordnungen zu Schichtmodellen (Kennungen als Marker). */
@@ -378,14 +381,16 @@ const ZEILEN = {
   "Kompetenznachweise (`kompetenzNachweise`)": { sonden: [mk("KOMPETENZ-B1")] },
   "Zuständigkeitsbereich, Verfügbarkeit, operative Einschränkungen (`bereich`, `verfuegbarkeit`, `einschraenkungen` ohne Wiedereingliederung)": {
     sonden: [mk("VERFUEGBARKEIT-B1")] },
-  "Konten, Wünsche, Einarbeitung (`stundenuebertrag`, `startsaldo`, `urlaubsanspruch`, `urlaubsuebertrag`, `wunschfrei`, `einarbeitung`)": {
-    sonden: [mk("STUNDEN-B1"), mk("STARTSALDO-B1"), mk("URLAUB-B1"), mk("URLAUBSUEBERTRAG-B1"), mk("WUNSCHFREI-B1"), mk("EINARBEITUNG-B1")] },
+  "Konten, Wünsche, Einarbeitung (`stundenuebertrag`, `startsaldo`, `kontobuchungen` – deren Grund nur LT/KD und die Person, `urlaubsanspruch`, `urlaubsanspruchJahr`, `urlaubsuebertrag`, `arbeitszeitverteilung`, `wunschfrei`, `einarbeitung`)": {
+    sonden: [mk("STUNDEN-B1"), mk("STARTSALDO-B1"), mk("BUCHUNG-B1"), mk("URLAUB-B1"), mk("URLAUBJAHR-B1"), mk("URLAUBSUEBERTRAG-B1"), mk("WUNSCHFREI-B1"), mk("EINARBEITUNG-B1")] },
+  "Zeitraum Schwerbehinderung für den Zusatzurlaub und Urlaub vom früheren Arbeitgeber (`zusatzurlaubSbv`, `urlaubVorarbeitgeber`; lesen und schreiben nur LT, eigene Daten über die Auskunft nach Art. 15)": {
+    sonden: [mk("SBV-B1"), mk("VORURLAUB-B1")] },
   "Beschäftigungsmodell und Monatsstundengrenze (`beschaeftigungsmodell`, `stundenGrenzeMonat`)": {
     sonden: [mk("MODELL-B1"), mk("MONATSGRENZE-B1")] },
   "Personalnummer (`personalnummer`, Lohnexport)": { sonden: [mk("PERSONALNUMMER-B1"), mk("FRUEHERE-NR-B1")] },
   "Zuschläge an der Person (`personen[].zuschlaege`) — fachliche Entscheidung offen (Lohnbestandteil?); nicht die Zuschlagsregeln des Betriebs (`zuschlaege` am Betrieb; schreiben nur mit `org.edit`, sonst 403 — `pruefungen/client-sperren-server.test.js`)": { sonden: [mk("ZUSCHLAG-B1")] },
-  "Verwaltungsangaben zur Person (`nachweise`, `urlaubshinweis`, `neuerZugang`, `anonymSeit`)": {
-    sonden: [mk("NACHWEISE-B1"), mk("URLAUBSHINWEIS-B1"), mk("NEUERZUGANG-B1"), mk("ANONYMSEIT-B1")] },
+  "Verwaltungsangaben zur Person (`nachweise`, `urlaubshinweis`, `neuerZugang`, `anonymSeit`, `s34aRuht`)": {
+    sonden: [mk("NACHWEISE-B1"), mk("URLAUBSHINWEIS-B1"), mk("NEUERZUGANG-B1"), mk("ANONYMSEIT-B1"), mk("S34ARUHT-B1")] },
   "Einstellungen der Anwendung an der Person (`weckzeit`, `benachrichtigung`, `thema`, `dichte`, `kontrastmodus`, `feldmodus`, `tour`, `einfuehrung`, `handbuch`, `startansicht`, `wenigerBewegung`)": {
     sonden: [mk("EINSTELLUNG-weckzeit-B1"), mk("EINSTELLUNG-wenigerBewegung-B1")] },
   "Zeiterfassung (fremd; Grund)": { sonden: [mk("ERF-ZEIT-B1"), mk("ERF-GRUND-B1")] },
@@ -701,7 +706,7 @@ function einheitZeile(name) {
    ------------------------------------------------------------------------ */
 const FELD_ZEILE = {
   "Personendaten für den Plan (Name, Zugehörigkeit, Rolle, Qualifikationen …)":
-    ["vorname", "nachname", "funktion", "imSchichtdienst", "springer", "teilzeit", "wochenstunden", "anonym"],
+    ["vorname", "nachname", "funktion", "imSchichtdienst", "schichtdienstAb", "springer", "teilzeit", "wochenstunden", "anonym", "unterbrechungen"],
   "Personengerüst für die Betreiberabrechnung (Rolle auch im Verlauf, Status, Ein-/Austritt, Zugehörigkeit)":
     ["id", "rolle", "status", "eintritt", "austritt", "zugehoerigkeit", "rolleSeit", "rolleVerlauf"],
   "Kontakt: Telefon, Anschrift": ["telefon", "mobil", "anschrift"],
@@ -716,14 +721,14 @@ const FELD_ZEILE = {
   "Kompetenznachweise (`kompetenzNachweise`)": ["kompetenzNachweise"],
   "Zuständigkeitsbereich, Verfügbarkeit, operative Einschränkungen (`bereich`, `verfuegbarkeit`, `einschraenkungen` ohne Wiedereingliederung)":
     ["bereich", "verfuegbarkeit", "einschraenkungen"],
-  "Konten, Wünsche, Einarbeitung (`stundenuebertrag`, `startsaldo`, `urlaubsanspruch`, `urlaubsuebertrag`, `wunschfrei`, `einarbeitung`)":
-    ["stundenuebertrag", "startsaldo", "urlaubsanspruch", "urlaubsuebertrag", "wunschfrei", "einarbeitung"],
+  "Konten, Wünsche, Einarbeitung (`stundenuebertrag`, `startsaldo`, `kontobuchungen` – deren Grund nur LT/KD und die Person, `urlaubsanspruch`, `urlaubsanspruchJahr`, `urlaubsuebertrag`, `arbeitszeitverteilung`, `wunschfrei`, `einarbeitung`)":
+    ["stundenuebertrag", "startsaldo", "kontobuchungen", "urlaubsanspruch", "urlaubsanspruchJahr", "urlaubsuebertrag", "urlaubFrueher", "arbeitszeitverteilung", "wunschfrei", "einarbeitung"],
   "Beschäftigungsmodell und Monatsstundengrenze (`beschaeftigungsmodell`, `stundenGrenzeMonat`)":
     ["beschaeftigungsmodell", "stundenGrenzeMonat"],
   "Personalnummer (`personalnummer`, Lohnexport)": ["personalnummer", "frueherePersonalnummern"],   // W204: frühere Nummern (Serverfeld) wie die Nummer
   "Zuschläge an der Person (`personen[].zuschlaege`) — fachliche Entscheidung offen (Lohnbestandteil?); nicht die Zuschlagsregeln des Betriebs (`zuschlaege` am Betrieb; schreiben nur mit `org.edit`, sonst 403 — `pruefungen/client-sperren-server.test.js`)": ["zuschlaege"],
-  "Verwaltungsangaben zur Person (`nachweise`, `urlaubshinweis`, `neuerZugang`, `anonymSeit`)":
-    ["nachweise", "urlaubshinweis", "neuerZugang", "anonymSeit"],
+  "Verwaltungsangaben zur Person (`nachweise`, `urlaubshinweis`, `neuerZugang`, `anonymSeit`, `s34aRuht`)":
+    ["nachweise", "urlaubshinweis", "neuerZugang", "anonymSeit", "s34aRuht"],
   "Einstellungen der Anwendung an der Person (`weckzeit`, `benachrichtigung`, `thema`, `dichte`, `kontrastmodus`, `feldmodus`, `tour`, `einfuehrung`, `handbuch`, `startansicht`, `wenigerBewegung`)":
     ["weckzeit", "benachrichtigung", "thema", "dichte", "kontrastmodus", "feldmodus", "tour", "einfuehrung", "handbuch",
       "startansicht", "wenigerBewegung"],

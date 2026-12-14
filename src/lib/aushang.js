@@ -6,6 +6,8 @@ import { MON, DOW } from "./datum.js";
 import { feiertag } from "../../server/lib/feiertage.mjs";
 import { landFuerEinheit, einheitDienst, abweichendVomBetriebsmodell } from "../../server/lib/fachpruefung.mjs";
 import { schichtmodellHinweis } from "./schichtmodell-schalter.js";
+import { zweiterZeiten, ohneUhrzeit } from "./format.js";
+import { istEntwurfstag } from "../../server/lib/planfreigabe.mjs";
 
 /** Meta-CSP der Druckseite: nur eingebettete Styles, keine Skripte, keine Verbindungen. */
 export const DRUCK_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
@@ -59,10 +61,11 @@ ${woch.map((w) => `<tr>${w.map((d) => {
   if (!d) return '<td style="border:none"></td>';
   const fei = feiertag(d, landFuerEinheit(m, einheitId));
   const we = dow(d) >= 5;
-  const id = einheitDienst(m, einheitId, d);
+  /* Entwurf (WP-23): Für Rollen, denen der Server die Entwurfstage vorenthält, auch keine Schichtfolge (wie personTag). */
+  const id = m.sichtEntwuerfe && istEntwurfstag(m, d, m.sichtEntwuerfe.heute) ? null : einheitDienst(m, einheitId, d);
   const da = id && map[id];
   return `<td class="${fei ? "fei" : we ? "we" : ""}"><div class="tag">${Number(d.slice(8))}${fei ? " · Feiertag" : ""}</div>
-${da ? `<div class="d" style="color:${farbeSicher(da.farbe)}">${h(da.kurz)}</div><div class="z">${h(da.start)}–${h(da.ende)}</div>` : ""}</td>`;
+${da ? `<div class="d" style="color:${farbeSicher(da.farbe)}">${h(da.kurz)}</div><div class="z">${ohneUhrzeit(da) ? "ohne Uhrzeit" : `${h(da.start)}–${h(da.ende)}${h(zweiterZeiten(da))}`}</div>` : ""}</td>`;
 }).join("")}</tr>`).join("")}
 </tbody></table>
 <div class="fuss"><span>CENTRIC · ${h(m.name)}</span><span>Zum Aushang bestimmt. Änderungen werden gesondert bekanntgegeben.</span></div>

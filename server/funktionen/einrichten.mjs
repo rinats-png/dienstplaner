@@ -1,3 +1,4 @@
+import { rechtstextStand } from "../lib/einwilligung.mjs";
 import { schichtmodellWirkungAn, schichtmodellWirkungAb, schichtmodellWirkungAbRoh, SCHICHTMODELL_WIRKUNG_FRUEHESTENS,
   schichtmodellWirkungBetriebStichtag } from "../lib/schalter.mjs";
 import { smtpStatus } from "../lib/post-smtp.mjs";
@@ -71,6 +72,9 @@ export default async (req) => {
 
   let body;
   try { body = req.method === "GET" ? {} : await req.json(); } catch { body = {}; }
+  /* Nur ein JSON-Objekt ist ein Rumpf; alles andere (null, Zahl, Liste, Text) zählt wie ein leerer —
+     dann fehlt der Schlüssel, und die Prüfung unten antwortet. */
+  if (!body || typeof body !== "object" || Array.isArray(body)) body = {};
   /* WP-19.5 Nachtrag (Review #505 A1): Tiefendeckel vor jeder Verwendung des Rumpfs. */
   if (zuTief(body)) return antwort(zuTiefRumpf(), 400);
   const { name, bestand: bestandAngabe, rolle, person, betrieb, hinweis, demo, gruppe } = body || {};
@@ -423,13 +427,16 @@ export default async (req) => {
     }
     const betriebsbereit = {
       mailweg,
-      registrierung: { schalterAn: schalterAn.registrierung, betriebsbereit: schalterAn.registrierung && mailweg },
+      registrierung: { schalterAn: schalterAn.registrierung, betriebsbereit: schalterAn.registrierung && mailweg && rechtstextStand() !== null },
       /* Z10 (W27): ohne wirksames Ablösebuch (CENTRIC_ABLOESEBUCH=true) bleibt der Verlustweg geschlossen (fail-closed). */
       kontowiederherstellung: { schalterAn: schalterAn.kontowiederherstellung,
         betriebsbereit: schalterAn.kontowiederherstellung && mailweg && abloesebuchAn && z10Buch === "ok" && z10Nachweis.ok },
     };
     if (schalterAn.registrierung && !mailweg)
       warnungen.push("Die öffentliche Registrierung ist eingeschaltet, aber der Mailweg funktioniert nicht (SMTP oder RESEND_API_KEY mit eigener Absenderadresse fehlt): nicht betriebsbereit.");
+    /* SELBSTSTART-1: Ohne freigegebenen Rechtstextstand bleibt die öffentliche Anlage geschlossen (lib/einwilligung.mjs). */
+    if ((schalterAn.registrierung || process.env.CENTRIC_SELBSTSTART === "true") && rechtstextStand() === null)
+      warnungen.push("Selbststart oder Registrierung ist eingeschaltet, aber kein Rechtstextstand ist freigegeben (FREIGEGEBENER_STAND, server/lib/einwilligung.mjs): die öffentliche Anlage bleibt geschlossen.");
     if (schalterAn.kontowiederherstellung && !mailweg)
       warnungen.push("Die Kontowiederherstellung ist eingeschaltet, aber der Mailweg funktioniert nicht: nicht betriebsbereit.");
     if (schalterAn.kontowiederherstellung && !abloesebuchAn)

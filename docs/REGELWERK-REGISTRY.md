@@ -10,6 +10,7 @@ Code:
 |---|---|
 | `src/regelregister.js` | Metadaten aller Regeln (Registry Light), Prüfstatus, Gültigkeit, Stufenbegrenzung |
 | `server/lib/regelbaukasten.mjs` | Rechnet neue Regeln: Zählregel, Grenzregel, Besetzungsregel, Paarregel — für Oberfläche und Server (seit WP-19; `src/regelbaukasten.js` reicht weiter und löst Kennungen über das ganze Register auf) |
+| `server/lib/regel-satz.mjs` | Übersetzt einen Satz mit festen Mustern in den Entwurf einer internen Vorgabe (F16). Rechnet und prüft selbst nicht: Prüfung und Testlauf kommen aus `server/lib/vorgaben.mjs` |
 | `server/lib/regelbaukasten-erweitert.mjs` | Rechnet Muster-, Block-, Verteilungs- und Wunschregel mit denselben Bausteinen (WP-I3); `pruefeRegel` wertet alle acht Regelarten aus, `testlauf` fährt Fälle gegen eine Regel; `src/regelbaukasten.js` reicht die Funktionen weiter |
 | `server/lib/regelgeltung.mjs` | Prüfstatus, Folgen, Geltung, Wirkung, Stufendeckel — eine Fassung, das Register reicht sie weiter (WP-19) |
 | `server/lib/regelstatus.mjs` | Eine kanonische Darstellung des Prüfstatus (`geprueft`, `vorlaeufig`, `abgelaufen`, `zurueckgezogen`) und die Abbildung der Status je Herkunft (WP-19.0) |

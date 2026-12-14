@@ -1,0 +1,117 @@
+import { getStore } from "../lib/ablage.mjs";
+import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
+import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
+import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
+import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
+import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
+import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
+import { kiNotschalterGreift } from "../lib/schalter.mjs";
+import { laufenderTag } from "../lib/planfreigabe.mjs";
+import { begutachten, verbesserungZaehlen } from "../lib/intelligence/funktionen/gutachten.mjs";
+import { verbessernZaehlAuftrag } from "../lib/planer-verbessern-aktion.mjs";
+import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+
+/* ==========================================================================
+   PLAN-GUTACHTEN (WP-I34, F18)
+
+     GET  /api/gutachten/status  { verfuegbar }
+     POST /api/gutachten         { ym }  Gutachten zum eigenen Plan des Monats
+
+   Zwei Ebenen, beide Vorgabe AUS: die Konstante GUTACHTEN_AN (unten; aus = 404 vor jeder Prüfung, `config.aktiv`; produktiv
+   erst nach der externen Einordnung nach der KI-Verordnung, E-17) und der Betrieb (Hauptschalter, Pause, Mitbestimmungsfrage,
+   Schalter F18; nicht freigegeben = 404). Nur Leitung und Planung nach der WIRKSAMEN Rolle.
+   Der Verbessern-Teil läuft als Planer-Auftrag im Faden (eigene Sperren wie /api/planer-verbessern). Rolle, Person, Raum und Betrieb
+   stammen nur aus der Sitzung. Kein Modell, kein Gateway, kein Netz, kein Schreiben.
+   ========================================================================== */
+
+/** Harte Konstante, nicht über die Umgebung schaltbar. Nur Prüfungen übergeben `an`. */
+export const GUTACHTEN_AN = false;
+
+const store = () => getStore({ name: "centric", consistency: "strong" });
+const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
+  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+
+const PLANUNG = new Set(["leitung", "planer"]);
+const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
+
+/** Fehlercode des Kerns → Antwort. Nie ein Text aus dem Kern (er könnte Daten nennen). */
+function kernFehler(e) {
+  const c = e && typeof e.code === "string" ? e.code : "";
+  if (c === "KI_AUS" || c === "KI_FUNKTION" || c === "KI_NICHT_GEFUNDEN") return antwort({ fehler: "Gibt es nicht." }, 404);
+  if (c === "KI_EINGABE") return antwort({ fehler: "Ungültig.", text: "Für diese Anfrage gibt es kein Gutachten." }, 400);
+  /* Bewusst 403, nie 401: ein 401 beendet in der Oberfläche die Sitzung. */
+  if (c === "KI_ROLLE" || c === "KI_NICHT_ANGEMELDET") return antwort({ fehler: "Keine Berechtigung." }, 403);
+  return null;
+}
+
+export default (req) => gutachtenBehandeln(req);
+
+/** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe GUTACHTEN_AN) */
+export async function gutachtenBehandeln(req, an = GUTACHTEN_AN) {
+  const url = new URL(req.url);
+  const pfad = url.pathname;
+  const istStatus = pfad === "/api/gutachten/status";
+  const istListe = pfad === "/api/gutachten";
+  if (!istStatus && !istListe) return antwort({ fehler: "Unbekannter Pfad." }, 404);
+  if ((istStatus && req.method !== "GET") || (istListe && req.method !== "POST")) return antwort({ fehler: "Methode nicht erlaubt." }, 405);
+  if (!istStatus && !herkunftErlaubt(req)) return antwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
+  /* Erste Ebene (auch hier, falls die Funktion ohne `config.aktiv` gerufen wird): aus = 404, noch vor der Sitzung. */
+  if (an !== true) return antwort({ fehler: "Gibt es nicht." }, 404);
+
+  try {
+    const s = (await arbeitssitzungLesen(req, { store: store() })).sitzung;
+    if (!s) return antwort({ fehler: "Nicht angemeldet." }, 401);
+    if (s.rolle === "betreiber" || !sitzungsRolleBekannt(s.rolle) || FREMD(s)) return antwort({ fehler: "Keine Berechtigung." }, 403);
+    if (typeof s.person !== "string" && typeof s.person !== "number") return antwort({ fehler: "Keine Berechtigung." }, 403);
+
+    const gelesen = await bestandLesen(store(), s.bestand);
+    const bestand = gelesen && gelesen.bestand;
+    const rolleWirksam = wirksameRolle(s, bestand);
+    if (rollenSitzungOhneFaktor(s, rolleWirksam)) {
+      await sitzungBeenden(merkmalAus(req));
+      return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+    }
+    if (!PLANUNG.has(rolleWirksam)) return antwort({ fehler: "Keine Berechtigung." }, 403);
+
+    /* Zweite Ebene: der Betrieb. Nicht freigegeben, pausiert oder unlesbar: für die Oberfläche „nicht vorhanden“. */
+    const mandant = eigenerMandant(bestand, s);
+    const frei = !!mandant && !kiNotschalterGreift(s.bestand, mandant.id) && kiBetriebsEntscheidung(mandant.einstellungen, "F18") === "OK";
+    if (istStatus) return antwort({ verfuegbar: frei });
+    if (!frei) return antwort({ fehler: "Gibt es nicht." }, 404);
+
+    const bz = await bremse("gutachten", kennungPerson(s));
+    if (!bz.frei) return zuVielAntwort(bz.wartet);
+
+    const rumpf = await req.json().catch(() => null);
+    if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
+    const sitzung = { ...s, rolle: rolleWirksam, person: String(s.person) };
+    const r = await begutachten({ sitzung, anfrage: rumpf, heute: laufenderTag(), ladeBestand: async () => bestand, freigegeben: frei });
+    /* Verbessern-Modus (Plan 7.5): gerechnet im Planer-Faden, die Zahlen holt die Oberfläche über den Planer-Auftrag. Ohne Recht,
+       Freigabe oder bei voller Warteschlange bleibt das Gutachten ohne diesen Teil. */
+    let auftragId = null;
+    if (!r.leer) {
+      try {
+        auftragId = await verbessernZaehlAuftrag({ store: store(), sitzung, ym: r.ym, jetzt: new Date(), auswerten: async (ergebnis) => {
+          const neu = await bestandLesen(store(), s.bestand);
+          return verbesserungZaehlen({ sitzung, bestand: neu && neu.bestand, ym: r.ym, heute: laufenderTag(), ergebnis });
+        } });
+      } catch { auftragId = null; }
+    }
+    return antwort({ ...r, verbesserung: auftragId ? { auftragId } : null });
+  } catch (e) {
+    const k = kernFehler(e);
+    if (k) return k;
+    if (voruebergehend(e)) return antwort({ fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." }, 503);
+    /* Nie der Text der Ausnahme: er könnte Plandaten nennen. */
+    await protokoll("fehler", kennungPerson(null), "gutachten", "Fehler im Plan-Gutachten").catch(() => {});
+    return antwort({ fehler: "Serverfehler", text: "Das hat nicht geklappt. Versuch es noch einmal." }, 500);
+  }
+}
+
+export const config = {
+  path: ["/api/gutachten", "/api/gutachten/status"],
+  rumpfMax: 1024,
+  aktiv: () => GUTACHTEN_AN === true,
+  lesegrenze: true,
+};

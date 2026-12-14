@@ -41,7 +41,9 @@ import { inHaeppchen, haeppchenUhr, tiefKopieSchritte } from "./nachgeben.mjs";
 import { ketteAn } from "./kette.mjs";
 import { ereignis } from "./gesund-zaehler.mjs";
 import { protokoll } from "./schutz.mjs";
+import { verknuepfungenMerken } from "./personenverknuepfung.mjs";
 import { unterRaumsperre, sperreGehalten, sperrKontext, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT } from "./raumsperre.mjs";
+import { LESEN_BELEGT } from "./lesegrenze.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import { schreibKontext } from "./schreibkontext.mjs";
 import { wirkungsbeginnFestschreiben } from "./schichtmodell-sperre.mjs";
@@ -351,6 +353,46 @@ async function schritteAusfuehren(store, schritte) {
   }
 }
 
+/* ---------------------------------------------------------------------------
+   W150: Scherben eines Lesens gleichzeitig lesen (docs/acc45/TEILPUT-STUFE2.md Abschnitt 8, Abhilfe 1)
+
+   Nacheinander kostete jede Scherbe eine eigene Runde der Ereignisschleife. Unter Last wartete ein anderer Betrieb
+   bei jedem Lesen Dutzende Runden, beim Teil-PUT eines kleinen Betriebs 60 bis 74. Jetzt laufen höchstens
+   SCHERBEN_LESEN.gleichzeitig Lesungen zugleich. Die Grenze hält Dateideskriptoren und den Speicher der gerade
+   geparsten Scherben klein.
+   - Das Ergebnis steht in der Reihenfolge der Liste, wie vorher.
+   - Wirft eine Lesung, beginnt keine weitere. Die laufenden werden abgewartet, es bleibt also keine offene Lesung
+     und keine unbehandelte Ablehnung. Geworfen wird der Fehler mit dem kleinsten Index, derselbe wie beim Lesen
+     nacheinander.
+   Vergleich alt (Grenze 1) gegen neu: pruefungen/w150-scherben-parallel.test.js.
+   --------------------------------------------------------------------------- */
+
+/** Höchstzahl gleichzeitiger Scherbenlesungen je Lesen. Nur für Prüfungen verstellbar (1 = nacheinander wie vor W150). */
+export const SCHERBEN_LESEN = { gleichzeitig: 6 };
+
+/**
+ * `arbeit` für jedes Element der Liste, höchstens SCHERBEN_LESEN.gleichzeitig zugleich; Ergebnisse in Listenfolge.
+ * @template T, R @param {T[]} liste @param {(x: T) => Promise<R>} arbeit @returns {Promise<R[]>}
+ */
+async function begrenztGleichzeitig(liste, arbeit) {
+  const grenze = Math.max(1, Math.floor(Number(SCHERBEN_LESEN.gleichzeitig)) || 1);
+  /** @type {any[]} */
+  const ergebnisse = new Array(liste.length);
+  let naechster = 0, fehlerIndex = -1;
+  /** @type {any} */
+  let fehler = null;
+  const arbeiter = async () => {
+    while (fehlerIndex < 0 && naechster < liste.length) {
+      const i = naechster++;
+      try { ergebnisse[i] = await arbeit(liste[i]); }
+      catch (e) { if (fehlerIndex < 0 || i < fehlerIndex) { fehlerIndex = i; fehler = e; } }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(grenze, liste.length) }, arbeiter));
+  if (fehlerIndex >= 0) throw fehler;
+  return ergebnisse;
+}
+
 /** Kern, Altbestand und Scherben so lesen, wie sie gerade auf der Platte liegen.
     mitEtag (WP-48.6): je Scherbe zusätzlich der ETag der Ablage (derselbe Inhalt wie get). */
 async function rohLesen(store, raum, versuch, kritisch, mitEtag = false, nurKern = false) {
@@ -365,16 +407,21 @@ async function rohLesen(store, raum, versuch, kritisch, mitEtag = false, nurKern
   if (kern && !nurKern) {
     const { blobs } = await versuch("Verzeichnis der Scherben",
       () => store.list({ prefix: `scherbe:${raum}:` }), { blobs: [] });
-    for (const b of blobs) {
-      let s;
+    /* W150: gleichzeitig, begrenzt; eingetragen in der Reihenfolge des Verzeichnisses wie vorher. */
+    const gelesen = await begrenztGleichzeitig(blobs, async (b) => {
       if (mitEtag) {
         const r = await versuch(`Scherbe ${b.key}`, () => store.getWithMetadata(b.key, { type: "json" }), null);
-        s = r ? r.data : null;
-        if (s && r && typeof r.etag === "string" && r.etag) etags.set(s, r.etag);
-      } else s = await versuch(`Scherbe ${b.key}`, () => store.get(b.key, { type: "json" }), null);
+        const s = r ? r.data : null;
+        return { s, etag: s && r && typeof r.etag === "string" && r.etag ? r.etag : null };
+      }
+      return { s: await versuch(`Scherbe ${b.key}`, () => store.get(b.key, { type: "json" }), null), etag: null };
+    });
+    blobs.forEach((b, i) => {
+      const { s, etag } = gelesen[i];
+      if (s && etag) etags.set(s, etag);
       if (s) scherben.set(b.key, s);
       else scherben.set(b.key, undefined);           // gelistet, aber nicht (mehr) da
-    }
+    });
   }
   return { kern, alt, scherben, etags };
 }
@@ -510,7 +557,7 @@ async function mitLesecache(store, raum, einmal) {
  * eine 503, und nichts wird auf Grund einer Lücke entschieden.
  */
 export function voruebergehend(e) {
-  return !!e && [BESTAND_UNLESBAR, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT].includes(/** @type {any} */ (e).code);
+  return !!e && [BESTAND_UNLESBAR, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, LESEN_BELEGT].includes(/** @type {any} */ (e).code);
 }
 
 async function zusammenbauen({ kern, alt, scherben, etags }, raum, streng, segmente = false) {
@@ -620,27 +667,43 @@ export function bestandSchreiben(store, raum, neuerBestandRoh, opt = {}) {
   return unterRaumsperre(raum, async () => {
     /** @type {{alt: any, planVerworfen?: number}} */ const merk = { alt: null };
     const r = await bestandSchreibenGesperrt(store, raum, neuerBestandRoh, opt, merk);
-    /* F36 (W188): wie viele Plandaten jenseits der Frist nicht übernommen wurden (plandaten-frist.mjs). */
-    if (r && r.ok && merk.planVerworfen) {
-      r.planVerworfen = merk.planVerworfen;
-      /* X2 (Opus-Prüfung W188): die Protokollzeile für JEDEN Weg, hier zentral — nur Anzahl und Weg, keine Person|Tag-Schlüssel.
-         Der Voll-PUT/Teilweg gibt Kennung und Sitzung mit (opt.planProtokoll), sonst Systemzeile mit dem Weg (`durch`). */
-      const pp = opt.planProtokoll && typeof opt.planProtokoll === "object" ? opt.planProtokoll : null;
-      await protokoll("schreiben", pp ? pp.kennung : "system", "plan-verworfen",
-        `${pp ? "" : `${raum}: `}${merk.planVerworfen} Plandaten jenseits der Aufbewahrungsfrist nicht übernommen`,
-        pp ? pp.wer : { weg: String(opt.durch || "unbekannt").slice(0, 60) });
-    }
-    /* S-4 (loeschbuch.mjs): Was dieser Schreibvorgang dokumentiert löscht (Person neu anonym, Löschlauf), steht danach
-       im Löschbuch — für JEDEN Schreibweg, NACH der Ablage (wirkt sofort; ein gescheitertes Buch wird nachgetragen). */
-    if (r && r.ok && merk.alt && erfassungAn()) {
-      /* F23 (d), Korrektur X: Sperrmenge (`ohne`) nur vom Serverweg (opt.sperrVermerk: Löschlauf der Leitung,
-         Datenschutzlauf) und nur mit CENTRIC_LOESCHWEG_KONTROLLIERT — sonst jeder Eintrag in der bisherigen Form. */
-      const liste = loeschungenAusSchreiben(merk.alt, neuerBestandRoh, { ohne: opt.sperrVermerk === true && loeschwegKontrolliertAn() })
-        .map((e) => ({ ...e, raum }));
-      if (liste.length) await loeschungenVermerken(store, liste);
-    }
+    await nebenspurenNachSchreiben(store, raum, r, merk, neuerBestandRoh, opt);
     return r;
   });
+}
+
+/**
+ * Nebenspuren nach einem gelungenen Schreibvorgang — für bestandSchreiben und den Segmentschreiber mit Parität
+ * (Variante C, C5): Protokollzeile F36, Löschbuch, Personenverknüpfungen. Nur unter der Raumsperre aufrufen.
+ * @param {any} r Ergebnis des Schreibers @param {{alt: any, planVerworfen?: number}} merk
+ * @param {any} neuerBestandRoh der übergebene Stand (Löschbuch und Verknüpfungen lesen nur Kernfelder)
+ */
+async function nebenspurenNachSchreiben(store, raum, r, merk, neuerBestandRoh, opt) {
+  /* F36 (W188): wie viele Plandaten jenseits der Frist nicht übernommen wurden (plandaten-frist.mjs). */
+  if (r && r.ok && merk.planVerworfen) {
+    r.planVerworfen = merk.planVerworfen;
+    /* X2 (Opus-Prüfung W188): die Protokollzeile für JEDEN Weg, hier zentral — nur Anzahl und Weg, keine Person|Tag-Schlüssel.
+       Der Voll-PUT/Teilweg gibt Kennung und Sitzung mit (opt.planProtokoll), sonst Systemzeile mit dem Weg (`durch`). */
+    const pp = opt.planProtokoll && typeof opt.planProtokoll === "object" ? opt.planProtokoll : null;
+    await protokoll("schreiben", pp ? pp.kennung : "system", "plan-verworfen",
+      `${pp ? "" : `${raum}: `}${merk.planVerworfen} Plandaten jenseits der Aufbewahrungsfrist nicht übernommen`,
+      pp ? pp.wer : { weg: String(opt.durch || "unbekannt").slice(0, 60) });
+  }
+  /* S-4 (loeschbuch.mjs): Was dieser Schreibvorgang dokumentiert löscht (Person neu anonym, Löschlauf), steht danach
+     im Löschbuch — für JEDEN Schreibweg, NACH der Ablage (wirkt sofort; ein gescheitertes Buch wird nachgetragen). */
+  if (r && r.ok && merk.alt && erfassungAn()) {
+    /* F23 (d), Korrektur X: Sperrmenge (`ohne`) nur vom Serverweg (opt.sperrVermerk: Löschlauf der Leitung,
+       Datenschutzlauf) und nur mit CENTRIC_LOESCHWEG_KONTROLLIERT — sonst jeder Eintrag in der bisherigen Form. */
+    const liste = loeschungenAusSchreiben(merk.alt, neuerBestandRoh, { ohne: opt.sperrVermerk === true && loeschwegKontrolliertAn() })
+      .map((e) => ({ ...e, raum }));
+    if (liste.length) await loeschungenVermerken(store, liste);
+  }
+  /* Variante A (Entscheidung 12.12.2026 19:00 Nr. 6): Verknüpfungen gleicher Personalnummer aus dem gespeicherten UND dem
+     neuen Stand festhalten (personenverknuepfung.mjs) — für JEDEN Schreibweg; eine entfernte Nummer löst sie nicht. */
+  if (r && r.ok) {
+    try { await verknuepfungenMerken(store, raum, merk.alt, neuerBestandRoh); }
+    catch { await protokoll("schreiben", "system", "fehler", `${raum}: Personenverknüpfung nicht festgehalten`, { weg: "bestand" }); }
+  }
 }
 
 /** Der eigentliche Schreibvorgang — nur unter der Sperre des Raums aufrufen. */
@@ -1112,8 +1175,11 @@ function teileGeprueft(teile, kernAlt) {
  * @param {{ kern?: object, scherben?: Array<{mandantId: string, monat: string, felder: object}> }} teile
  *   kern: der ganze Kern in zerlegter Form (ohne Monatsdaten); fehlt er, bleibt der gespeicherte.
  *   scherben: je Monat der ganze neue Inhalt der Scherbe; alle Felder leer = Scherbe entfernen.
- * @param {{ erwarteterStand: string|number, erwarteteEpoche: string, durch?: string }} opt
+ * @param {{ erwarteterStand: string|number, erwarteteEpoche: string, durch?: string, paritaet?: boolean, planProtokoll?: object }} opt
  *   erwarteterStand und erwarteteEpoche sind Pflicht (ohne sie: Fehler, nichts geschrieben).
+ *   paritaet (Variante C, C5): Plan-Invarianten und Nebenspuren wie bestandSchreiben; Ergebnis dann auch mit planVerworfen.
+ *   Dazu wie dort (C2): `nachweisDurch` nennt im Nachweis des Wirkungsbeginns die Sitzung statt `durch`, und
+ *   `geschrieben` zählt eine entfernte Scherbe nicht mit (schreibeAlles).
  * @returns {Promise<object>} { ok: true, stand, geschrieben, epoche } oder
  *   { ok: false, grund: "konflikt" | "epoche" | "unbestimmt", stand?, epoche? }
  */
@@ -1124,7 +1190,41 @@ export function teileSchreiben(store, raum, teile, opt = /** @type {any} */ ({})
   /* Die Epoche ist Pflicht (Design 2.3): Wer sie nicht kennt, hat nicht neu geladen. */
   if (!epocheGueltig(erwarteteEpoche))
     return Promise.reject(new Error("teileSchreiben: erwarteteEpoche fehlt"));
-  return unterRaumsperre(raum, () => teileSchreibenGesperrt(store, raum, teile, opt));
+  if (opt.paritaet !== true) return unterRaumsperre(raum, () => teileSchreibenGesperrt(store, raum, teile, opt));
+  /* Variante C (C5): mit `paritaet` stellt der Segmentschreiber die Plan-Invarianten von bestandSchreiben her
+     (Art.-16-Nachträge, F36 samt Protokollzeile, Löschbuch, Personenverknüpfungen); siehe paritaetHerstellen.
+     Ohne die Option (Stempeln, Abschluss, Wirkungsbeginn) unverändert. */
+  return unterRaumsperre(raum, async () => {
+    /** @type {{alt: any, planVerworfen?: number}} */ const merk = { alt: null };
+    const r = await teileSchreibenGesperrt(store, raum, teile, opt, merk);
+    await nebenspurenNachSchreiben(store, raum, r, merk, { mandanten: (istObjekt(teile.kern) ? teile.kern : merk.alt || {}).mandanten }, opt);
+    return r;
+  });
+}
+
+/**
+ * Variante C (C5): die Plan-Invarianten von bestandSchreiben auf Kern und übergebenen Scherben — in derselben Reihenfolge
+ * wie dort (Nachträge, dann F36; Wirkungsbeginn und Betriebsfolge folgen im Segmentschreiber). Gerechnet auf dem aus Kern
+ * und Scherben zusammengesetzten Stand; zurück kommen der Kern und je übergebener Scherbe ihr neuer Inhalt (leer
+ * gewordene als leere Scherbe, die der Segmentschreiber entfernt). null = nicht gleichwertig herstellbar (fail-closed,
+ * der Aufrufer schreibt nicht): ein Nachtrag auf einem Monatsfeld (er läse Monate außerhalb der Auswahl) oder eine
+ * Scherbe, die erst durch die Rechnung entstünde.
+ * @param {(schluessel: string) => Promise<any>} scherbeLesen
+ * @param {any} kernAlt gespeicherter Kern @param {any} kern neuer Kern oder null @param {Map<string, any>} scherben
+ */
+async function paritaetHerstellen(scherbeLesen, raum, kernAlt, kern, scherben) {
+  let b = await inHaeppchen(zusammensetzenSchritte(kern || kernAlt, [...scherben.values()]));
+  if (b.mandanten.some((x) => istObjekt(x) && Array.isArray(x.modulBerichtigungen)
+    && x.modulBerichtigungen.some((n) => istObjekt(n) && MONATSFELDER.includes(n.feld)))) return null;
+  if (b.mandanten.some((x) => istObjekt(x) && Array.isArray(x.modulBerichtigungen)))
+    b = { ...b, mandanten: b.mandanten.map(berichtigungenAbgleichen) };
+  const f = await plandatenFristSichern(scherbeLesen, raum, kernAlt, b);
+  const z = await zerlegenH(f.bestand);
+  if ([...z.scherben.keys()].some((id) => !scherben.has(id))) return null;
+  const aus = new Map();
+  for (const [id, s] of scherben) aus.set(id, z.scherben.get(id)
+    || { mandantId: s.mandantId, monat: s.monat, felder: Object.fromEntries(MONATSFELDER.map((x) => [x, {}])) });
+  return { kern: z.kern, scherben: aus, verworfen: f.verworfen };
 }
 
 /**
@@ -1146,7 +1246,8 @@ export function wirkungsbeginnBeobachten(store, raum) {
   });
 }
 
-async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erwarteteEpoche, durch = "unbekannt" }) {
+async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erwarteteEpoche, durch = "unbekannt", nachweisDurch = undefined },
+  merk = /** @type {{alt: any, planVerworfen?: number} | null} */ (null)) {
   const streng = async (was, arbeit) => {
     try { return await arbeit(); } catch (e) { throw unlesbar(raum, was, e); }
   };
@@ -1174,12 +1275,21 @@ async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erw
     return { ok: false, grund: "epoche", epoche, stand: String(stand) };
   if (String(erwarteterStand) !== String(stand)) return { ok: false, grund: "konflikt", stand: String(stand), epoche };
 
-  const { kern, scherben } = teileGeprueft(teile, kernRoh.data);
+  let { kern, scherben } = teileGeprueft(teile, kernRoh.data);
+  if (merk) {
+    /* Variante C (C5): Parität mit bestandSchreiben (paritaetHerstellen). */
+    const p = await paritaetHerstellen((k) => streng("Scherbe", () => store.get(k, { type: "json" })), raum, kernRoh.data, kern, scherben);
+    if (!p) return unbestimmt;
+    ({ kern, scherben } = p);
+    merk.alt = kernRoh.data;
+    merk.planVerworfen = p.verworfen;
+  }
   const neuerStand = stand + 1;
   const zeit = new Date().toISOString();
   /* Wirkungsbeginn je Betrieb (E-9): wie im vollen Weg aus dem gespeicherten Kern übernommen oder festgeschrieben. */
   const kernNeu = betriebsfolgeFortschreiben(kernRoh.data,
-    wirkungsbeginnFestschreiben(kernRoh.data, kern || kernRoh.data, { durch, jetzt: zeit, raum }));
+    wirkungsbeginnFestschreiben(kernRoh.data, kern || kernRoh.data,
+      { durch: merk && typeof nachweisDurch === "string" && nachweisDurch ? nachweisDurch : durch, jetzt: zeit, raum }));
   const abdNeu = { ...abd, kern: kernAbdruck(kernNeu) };
   let geschrieben = abdNeu.kern !== abd.kern ? 1 : 0;
   /** @type {Array<{art: "setzen"|"loeschen", schluessel: string, wert?: any, metadata?: object}>} */
@@ -1194,7 +1304,7 @@ async function teileSchreibenGesperrt(store, raum, teile, { erwarteterStand, erw
       await streng(`Scherbe ${schluessel}`, () => store.get(schluessel, { type: "json" }));
       delete abdNeu[id];
       schritte.push({ art: "loeschen", schluessel });
-      geschrieben++;
+      if (!merk) geschrieben++;
       continue;
     }
     const a = abdruck(s);
@@ -1259,15 +1369,13 @@ async function auswahlLesen(store, raum, waehle) {
   const gewaehlt = waehle(kernRoh.data);
   if (!Array.isArray(gewaehlt)) return null;
   const wahl = new Set(gewaehlt);
-  const liste = [];
   /* In der Reihenfolge des Verzeichnisses — wie bestandLesenStreng, damit der zusammengesetzte Betrieb dieselbe
-     Schlüsselfolge trägt wie im vollen Weg. */
-  for (const b of blobs) {
-    if (!wahl.has(scherbenKennung(raum, b.key))) continue;
+     Schlüsselfolge trägt wie im vollen Weg. W150: gleichzeitig, begrenzt; Ergebnis und erster Fehler wie nacheinander. */
+  const liste = await begrenztGleichzeitig(blobs.filter((b) => wahl.has(scherbenKennung(raum, b.key))), async (b) => {
     const s = await streng(`Scherbe ${b.key}`, () => store.get(b.key, { type: "json" }));
     if (s === undefined || s === null) throw unlesbar(raum, `Scherbe ${b.key}`, "verschwunden oder leer");
-    liste.push(s);
-  }
+    return s;
+  });
   /* W139: in Häppchen (dasselbe Ergebnis wie zusammensetzen). */
   return { bestand: await inHaeppchen(zusammensetzenSchritte(kernRoh.data, liste)), stand: String(stand), epoche,
     zeit: kernRoh.metadata?.zeit || null, durch: kernRoh.metadata?.durch || null };

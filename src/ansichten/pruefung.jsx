@@ -9,12 +9,13 @@ import { C } from "../farben.js";
 import { ISTDATEN_TEXT } from "../istdaten.js";
 import { NUM } from "../ui/thema.js";
 import { n1 } from "../lib/format.js";
-import { darf } from "../lib/berechtigung.js";
+import { darf, krankRolle } from "../lib/berechtigung.js";
 import { protokollFuellstand, WARNSTUFEN, befundText, ABWEICHUNG_GRUENDE } from "../warnstufen.js";
 import { Hinweisband, Kennzahlen, Leitraster, Punkt, Seitenkarte } from "../gestalt/ansichten.jsx";
 import { Erklaerkasten } from "../gestalt/bausteine.jsx";
 import { PruefUebersicht } from "../komponenten/uebersichten.jsx";
 import { StartBereich, bereichsAuswahl, bereichAusWahl, KeinBereich } from "../komponenten/startkacheln.jsx";
+import { BefundErklaerung, useErklaerer } from "./intelligence/Erklaerer.jsx";
 import { pruefenEinheit } from "../../server/lib/engine/bereich.mjs";
 import { einteilungenImZeitraum, HINDERNIS_TEXT } from "../lib/abwesenheit-einteilungen.js";
 
@@ -45,6 +46,7 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
   const [y, mo] = ym.split("-").map(Number);
   const von = `${ym}-01`, bis = `${ym}-${pad(dim_(y, mo - 1))}`;
   const [f, setF] = useState("alle");
+  const erklaerbar = useErklaerer(sitz.person && sitz.person.rolle).includes("F2");
   /* Bereichsumschalter (E-15): wie auf der Startseite. */
   const auswahl = bereichsAuswahl(sitz);
   const [bereichWahl, setBereich] = useState(null);
@@ -170,7 +172,7 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
            sieht die Leitung (und Planung) eine Warnung; an der Grenze werden
            neue Bestätigungen abgewiesen, alte nie verdrängt. Der Betriebsrat
            bekommt nur Zählwerte und braucht sie nicht. */
-        if (sitz.rolle === "betriebsrat" || !darf(sitz, "plan.edit.all")) return null;
+        if (krankRolle(sitz) === "betriebsrat" || !darf(sitz, "plan.edit.all")) return null;
         const f = protokollFuellstand((m.bestaetigungen || []).length);
         return f.warnung ? <Hinweisband ton={f.voll ? "danger" : "warn"} titel={f.text} /> : null;
       })()}
@@ -249,7 +251,7 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
             {gez.length === 0
               ? <Leer titel="Keine Befunde" text="Der Monat erfüllt in dieser Kategorie alle hinterlegten Regeln." />
               : gez.map((b, i) => (<Fragment key={b.id + i}>
-                <div className="listenzeile klick" {...klickbar(() => oeffneTag(b.datum))}
+                <div className="listenzeile klick befund-zeile" {...klickbar(() => oeffneTag(b.datum))}
                   style={{ alignItems: "flex-start", gap: 15 }}>
                   <span style={{ paddingTop: 5 }}><Punkt ton={b.schwere === "danger" ? "danger" : "warn"} gross /></span>
                   <div style={{ minWidth: 84 }}>
@@ -277,6 +279,7 @@ export function Pruefung({ sitz, ym, setYm, oeffneTag, akt }) {
                     })()}</div>
                 </div>
                 <FreigebenAmBefund sitz={sitz} befund={b} akt={akt} />
+                <BefundErklaerung frei={erklaerbar} befund={b} einheit={bereich} />
               </Fragment>))}
           </Card>
         </>}

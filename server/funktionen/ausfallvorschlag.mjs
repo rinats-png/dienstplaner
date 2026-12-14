@@ -6,6 +6,7 @@ import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rech
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
+import { kiNotschalterGreift } from "../lib/schalter.mjs";
 import { laufenderTag } from "../lib/planfreigabe.mjs";
 import { offenePersonenAm } from "../lib/klaerung.mjs";
 import { ausfallVorschlag } from "../lib/intelligence/funktionen/ausfallvorschlag.mjs";
@@ -82,7 +83,7 @@ export async function ausfallvorschlagBehandeln(req, an = AUSFALL_AN) {
 
     /* Zweite Ebene: der Betrieb. Nicht freigegeben, pausiert oder unlesbar: für die Oberfläche „nicht vorhanden“. */
     const mandant = eigenerMandant(bestand, s);
-    const betriebOk = !!mandant && kiBetriebsEntscheidung(mandant.einstellungen, "F3") === "OK";
+    const betriebOk = !!mandant && kiBetriebsEntscheidung(mandant.einstellungen, "F3") === "OK" && !kiNotschalterGreift(s.bestand, mandant.id);
     if (istStatus) return antwort({ verfuegbar: betriebOk });
     if (!betriebOk) return antwort({ fehler: "Gibt es nicht." }, 404);
 
@@ -118,4 +119,5 @@ export const config = {
   path: ["/api/ausfallvorschlag", "/api/ausfallvorschlag/status"],
   rumpfMax: 2048,
   aktiv: () => AUSFALL_AN === true,
+  lesegrenze: true,
 };

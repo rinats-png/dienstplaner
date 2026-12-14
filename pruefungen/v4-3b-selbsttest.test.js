@@ -87,9 +87,20 @@ const ABLAUF = "src/ansichten/testablauf.jsx";
  *  und urteilt über besetzungUrteil (server/lib/engine/plan.mjs): Status „offen“, nie „ok“; zwei Imports, Export
  *  besetzungSelbsttest für pruefungen/w80-f7-rest.test.js. +9 Zeilen (7760 → 7769), zeilenMehr -13 → -4;
  *  Prüfsumme 865776f1… → f746605a….
+ *  Neunte bewusste Abweichung (Textabgleich Preisarchitektur, 11.12.2026, Beschluss 03.12. P-1/P-5): die Tour- und Handbuch-Kopien
+ *  und die Kennzeichnung des Preismodells der Testkopie nennen nicht mehr „gerechnet wird je Standort“, Hochstufung und Mengenstaffel,
+ *  sondern Grundpreis je Betrieb, Zusatzplaner und Zusatzstandorte (nur Zeichenketten und ein Kommentar; Zeilenzahl unverändert,
+ *  zeilenMehr -4 bleibt); Prüfsumme f746605a… → 7b94ab96….
+ *  Zehnte bewusste Abweichung (Betreiberentscheidung 12.12.2026 19:00 Nr. 6): die Handbuch-Kopie nennt bei der
+ *  Organisationsleitung nicht mehr „Genau eine je Betrieb“, sondern mehrere gleichberechtigte Leitungspersonen und die
+ *  Zugangsliste (eine Zeichenkette; Zeilenzahl unverändert, zeilenMehr -4 bleibt); Prüfsumme 7b94ab96… → 881d2939….
+ *  Elfte bewusste Abweichung (Nachtrag Variante A, 12.12.2026): dieselbe Zeichenkette nennt die Identitätsklärung durch den
+ *  Betreiber für die Zustimmung einer weiteren Leitung (Zeilenzahl unverändert); Prüfsumme 881d2939… → 30eb30e3….
+ *  Zwölfte bewusste Abweichung (WP-19.R, 13.12.2026): paketeFuerBranche schlägt dem Rettungsdienst wie der Server das Paket
+ *  „pflege“ vor (eine Zeichenkette; Zeilenzahl unverändert); Prüfsumme 30eb30e3… → 4d7a269b….
  *  Die Datei bleibt byte-genau festgelegt: Prüfsumme der Datei mit diesen Änderungen. Jede weitere
  *  Änderung an der Datei macht die Prüfung rot, wie zuvor gegen die Basis. */
-const NACHTRAG_QS2 = { [PRUEF]: { sha256: "f746605a7e66789789f2b4d3bf049298c4ffa2b16e39d41d987dfb5e4b1246ce", zeilenMehr: -4 } };
+const NACHTRAG_QS2 = { [PRUEF]: { sha256: "4d7a269bfaaa69e3130b60c35305f4361b34401a7f04e4fdbdbd3d811a4fb5d6", zeilenMehr: -4 } };
 const erwartetSha = (fx, d) => (NACHTRAG_QS2[d] ? NACHTRAG_QS2[d].sha256 : fx.dateien[d].sha256);
 
 /** Feste Zuordnung je Stelle (Quelltextreihenfolge). alt = Radius vorher (px); keine feste Kante (Höhe aus Inhalt). */
@@ -151,11 +162,21 @@ const ATTRIBUTE_BASIS = {
 /** Inline-Stufen (borderRadius: "var(--v4-r-…)") im Quelltext ohne Kommentare. */
 const inlineStufen = (text) => [...ohneKommentare(text).matchAll(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g)].map((m) => m[1]);
 
+/* Erststart 12.12.2026: testablauf.jsx zeigt ohne gültiges Datum nichts (stichtag 1 → „Noch NaN Tage“). Zwei Zeilen,
+   wörtlich zurückgenommen (genau einmal, sonst Fehler). */
+const ERSTSTART_ZEILEN = "  /* Bestandsbetriebe tragen aus der früheren Anlage noch die Zahl 1: kein Datum, also kein angekündigtes Ende. */\n"
+  + "  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(tag)) return null;\n";
+const ohneErststart = (datei, text) => {
+  if (datei !== ABLAUF) return text;
+  if (text.split(ERSTSTART_ZEILEN).length !== 2) throw new Error("Erststart-Nachtrag in testablauf.jsx nicht genau einmal");
+  return text.replace(ERSTSTART_ZEILEN, "");
+};
+
 /** Heutiger Quelltext einer Datei mit den alten Werten der Tabelle zurückgesetzt. */
 function rueckgerechnet(datei, tabelle = SELBSTTEST_ZUORDNUNG, text = lies(datei)) {
   const stellen = tabelle[datei] || [];
   let i = 0, ersetzt = 0;
-  const aus = text.replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  const aus = ohneErststart(datei, text).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     if (!stellen.length) return m;
     const st = stellen[i++];
     if (!(st && st.stufe === stufe)) return m;   // Fehler fällt über die Prüfsumme auf
@@ -178,7 +199,7 @@ describe("V4-3b Selbsttest: Messung", () => {
   it("Zeile: Form-Literale 1 → 0, Farbliterale 77 (alle pruefung.jsx), Form 1/2, „voll V4“ 0/2 → 1/2; Inline-Stile 5", async () => {
     const inv = await inventar();
     const e = jeHauptansicht(inv)[ZEILE];
-    expect([e.dateien, e.sichtbar, e.zeilen]).toEqual([2, 2, 7843 + NACHTRAG_QS2[PRUEF].zeilenMehr]);
+    expect([e.dateien, e.sichtbar, e.zeilen]).toEqual([2, 2, 7843 + NACHTRAG_QS2[PRUEF].zeilenMehr + 2]);
     expect(HAUPTANSICHT_DATEIEN[ZEILE]).toEqual([PRUEF, ABLAUF]);
     expect(e.formLiterale).toBe(0);
     expect(e.farbLiterale).toBe(77);
@@ -194,7 +215,7 @@ describe("V4-3b Selbsttest: Messung", () => {
       .toEqual([[0, 0, 77, 0], [0, 0, 0, 5]]);
     /* Gesamt ohne src/v4: Form-Literale 19 → 18 (Dateien 14 → 13), Form erreicht 146, „voll“ 127 → 128 (von 159). */
     const z = zusammenfassung(inv).ohneV4;
-    expect([z.formLiterale, z.mitFormLiteralen, z.formErreicht, z.sichtbarVoll, z.sichtbar]).toEqual([18, 13, 157, 139, 170]); /* WP-I20 Rest (Koordinator 10.12.2026): +src/ansichten/intelligence/AusfallVorschlag.jsx (Karte Ausfall-Vorschlag, Token direkt, ohne Form-/Farbliterale; vorher 18, 13, 156, 138, 169); W72 (Koordinator 04.12.2026, Betreiberfreigabe des Lohnfreigaberechts; Nachtrag in pruefungen/v4-3b-betreiber.test.js NACHTRAG_W72): +src/ansichten/lohnfreigabe-freigaben.jsx (144 Zeilen mit der Nacharbeit, 22 Inline-Stile, nur vorhandene Bausteine und Tokens C.*, ohne Form-/Farbliterale); vorher 18, 13, 155, 137, 168. */ /* W61 B3-2 (Betreiberentscheidung 04.12. 11:00 Nr. 4, Koordinator; pruefungen/w61-nachtrag.mjs): +src/ansichten/zugangsuebergang.jsx (Leseansicht gemeinsame Zugangscodes, 112 Zeilen, 15 Inline-Stile, nur vorhandene Bausteine und Tokens C.*, ohne Form-/Farbliterale) und +4 Zeilen App.jsx (Import, Einhängung); (vorher 154, 136, 167); W3 Design-Abgleich 08 (Koordinator 2026-12-03): +src/ansichten/monatsplan-personen.jsx (Personenzeilen, Token direkt, voll V4; vorher 153, 135, 166); E-14 W8 Resturlaub-Hinweise: +src/ansichten/resturlaub-hinweise.jsx (Band und Betriebsschalter, 53 Zeilen, ohne Form-/Farbliterale, Farben über C.*); Form erreicht, voll V4 (vorher 152, 134, 165); W5: +src/konto.jsx, Form erreicht (vorher 151/133/164);  A2: +import-schicht.jsx (vorher 150/132/163);  WP-I7 Stufe 3: +planer-vorschlag.jsx (vorher 149/131/162); WP-I16: +ki-steuerung.jsx, Form erreicht (vorher 146/128/159); WP-I7 Teil 6: +anheftungen.jsx (vorher 147/129/160); Planer-Oberfläche Stufe 1: +planer-steuerung.jsx (vorher 148/130/161) */
+    expect([z.formLiterale, z.mitFormLiteralen, z.formErreicht, z.sichtbarVoll, z.sichtbar]).toEqual([18, 13, 170, 152, 183]); /* WP-I34: +intelligence/Gutachten.jsx (ohne Inline-Stile und Form-/Farbliterale, plan). */ /* WP-I36: +src/ansichten/intelligence/Governance.jsx (ohne Form-/Farbliterale, zugeordnet plan). */ /* WP-I22: +intelligence/Erklaerer.jsx. */ /* F10/F14 13.12.: +personalansatz.jsx (ohne Literale). */ /* Rückmeldungen 13.12.: +rueckmeldungen.jsx. */ /* Meldungen 13.12.: +betreibermeldungen.jsx (ohne Form-/Farbliterale). */ /* Urlaubsfristen 13.12.: +urlaubsfristen.jsx (ohne Form-/Farbliterale). */ /* Urlaubsanspruch 12.12.: +urlaubsanspruch.jsx (Karte, ohne Form-/Farbliterale). */ /* § 34a 12.12.: +src/ansichten/s34a.jsx (Karte, ohne Form-/Farbliterale). */ /* Eigensperre 12.12.: +src/ansichten/eigenzugang.jsx (Karte, ohne Form-/Farbliterale); vorher 159, 141, 172. */ /* WP-I30/I31 Rest: +src/ansichten/intelligence/NachrichtenWerkstatt.jsx und FragenAnDaten.jsx (Karten, Token direkt, ohne Form-/Farbliterale; zugeordnet plan, werkzeug/v4-inventar.mjs): Form erreicht +2, sichtbar +2 */ /* WP-I20 Rest (Koordinator 10.12.2026): +src/ansichten/intelligence/AusfallVorschlag.jsx (Karte Ausfall-Vorschlag, Token direkt, ohne Form-/Farbliterale; vorher 18, 13, 156, 138, 169); W72 (Koordinator 04.12.2026, Betreiberfreigabe des Lohnfreigaberechts; Nachtrag in pruefungen/v4-3b-betreiber.test.js NACHTRAG_W72): +src/ansichten/lohnfreigabe-freigaben.jsx (144 Zeilen mit der Nacharbeit, 22 Inline-Stile, nur vorhandene Bausteine und Tokens C.*, ohne Form-/Farbliterale); vorher 18, 13, 155, 137, 168. */ /* W61 B3-2 (Betreiberentscheidung 04.12. 11:00 Nr. 4, Koordinator; pruefungen/w61-nachtrag.mjs): +src/ansichten/zugangsuebergang.jsx (Leseansicht gemeinsame Zugangscodes, 112 Zeilen, 15 Inline-Stile, nur vorhandene Bausteine und Tokens C.*, ohne Form-/Farbliterale) und +4 Zeilen App.jsx (Import, Einhängung); (vorher 154, 136, 167); W3 Design-Abgleich 08 (Koordinator 2026-12-03): +src/ansichten/monatsplan-personen.jsx (Personenzeilen, Token direkt, voll V4; vorher 153, 135, 166); E-14 W8 Resturlaub-Hinweise: +src/ansichten/resturlaub-hinweise.jsx (Band und Betriebsschalter, 53 Zeilen, ohne Form-/Farbliterale, Farben über C.*); Form erreicht, voll V4 (vorher 152, 134, 165); W5: +src/konto.jsx, Form erreicht (vorher 151/133/164);  A2: +import-schicht.jsx (vorher 150/132/163);  WP-I7 Stufe 3: +planer-vorschlag.jsx (vorher 149/131/162); WP-I16: +ki-steuerung.jsx, Form erreicht (vorher 146/128/159); WP-I7 Teil 6: +anheftungen.jsx (vorher 147/129/160); Planer-Oberfläche Stufe 1: +planer-steuerung.jsx (vorher 148/130/161) */
   }, 60000);
 
   it("Nicht alle Hauptansichten haben Form 100 %: offene Zeilen ausgewiesen (V4-3b bleibt offen)", async () => {
@@ -202,8 +223,8 @@ describe("V4-3b Selbsttest: Messung", () => {
     const offen = Object.entries(zeilen).filter(([, x]) => x.formErreicht < x.sichtbar)
       .map(([n, x]) => `${n} ${x.formErreicht}/${x.sichtbar}`);
     /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs): die elf Dateien von NEU_SEIT_BASIS_W107 wechseln in ihre Zeilen (Plan 5, Einstellungen 2, Personal, Import, Betreiber, Einstieg je 1); vorher Einstieg 7/9, Einstellungen/Verwaltung 20/21, Querschnitt/Bausteine 31/34. */
-    expect(offen).toEqual(["Einstieg 8/10", "Zeit/Abrechnung 22/23", "Einstellungen/Verwaltung 22/23", "Branchenmodule 8/13",
-      "Querschnitt/Bausteine 20/23", "Selbsttest 1/2"]); /* W72 (Koordinator 04.12.2026, Betreiberfreigabe des Lohnfreigaberechts; Nachtrag in pruefungen/v4-3b-betreiber.test.js NACHTRAG_W72): +src/ansichten/lohnfreigabe-freigaben.jsx (144 Zeilen mit der Nacharbeit, 22 Inline-Stile, nur vorhandene Bausteine und Tokens C.*, ohne Form-/Farbliterale); vorher Querschnitt/Bausteine 30/33. */ /* W61 B3-2 (Betreiberentscheidung 04.12. 11:00 Nr. 4, Koordinator; pruefungen/w61-nachtrag.mjs): +src/ansichten/zugangsuebergang.jsx (Leseansicht gemeinsame Zugangscodes, 112 Zeilen, 15 Inline-Stile, nur vorhandene Bausteine und Tokens C.*, ohne Form-/Farbliterale) und +4 Zeilen App.jsx (Import, Einhängung); (vorher 29/32); W3 Design-Abgleich 08 (Koordinator 2026-12-03): +src/ansichten/monatsplan-personen.jsx (Personenzeilen, Token direkt, voll V4; vorher 28/31); E-14 W8 Resturlaub-Hinweise: +src/ansichten/resturlaub-hinweise.jsx (Band und Betriebsschalter, 53 Zeilen, ohne Form-/Farbliterale, Farben über C.*); (vorher 27/30); W5: +src/konto.jsx (vorher 26/29);  A2: +import-schicht.jsx (vorher 25/28);  WP-I7 Stufe 3: +planer-vorschlag.jsx (vorher 24/27); WP-I7 Teil 6: +anheftungen.jsx (vorher 22/25); Planer-Oberfläche Stufe 1: +planer-steuerung.jsx (vorher 23/26) */
+    expect(offen).toEqual(["Einstieg 8/10", "Zeit/Abrechnung 23/24", "Einstellungen/Verwaltung 22/23", "Branchenmodule 8/13",
+      "Querschnitt/Bausteine 21/24", "Selbsttest 1/2"]); /* W72 (Koordinator 04.12.2026, Betreiberfreigabe des Lohnfreigaberechts; Nachtrag in pruefungen/v4-3b-betreiber.test.js NACHTRAG_W72): +src/ansichten/lohnfreigabe-freigaben.jsx (144 Zeilen mit der Nacharbeit, 22 Inline-Stile, nur vorhandene Bausteine und Tokens C.*, ohne Form-/Farbliterale); vorher Querschnitt/Bausteine 30/33. */ /* W61 B3-2 (Betreiberentscheidung 04.12. 11:00 Nr. 4, Koordinator; pruefungen/w61-nachtrag.mjs): +src/ansichten/zugangsuebergang.jsx (Leseansicht gemeinsame Zugangscodes, 112 Zeilen, 15 Inline-Stile, nur vorhandene Bausteine und Tokens C.*, ohne Form-/Farbliterale) und +4 Zeilen App.jsx (Import, Einhängung); (vorher 29/32); W3 Design-Abgleich 08 (Koordinator 2026-12-03): +src/ansichten/monatsplan-personen.jsx (Personenzeilen, Token direkt, voll V4; vorher 28/31); E-14 W8 Resturlaub-Hinweise: +src/ansichten/resturlaub-hinweise.jsx (Band und Betriebsschalter, 53 Zeilen, ohne Form-/Farbliterale, Farben über C.*); (vorher 27/30); W5: +src/konto.jsx (vorher 26/29);  A2: +import-schicht.jsx (vorher 25/28);  WP-I7 Stufe 3: +planer-vorschlag.jsx (vorher 24/27); WP-I7 Teil 6: +anheftungen.jsx (vorher 22/25); Planer-Oberfläche Stufe 1: +planer-steuerung.jsx (vorher 23/26) */
   }, 60000);
 
   it("feste Tabelle: die Stelle trägt genau die Stufe der Zuordnungsregel; keine sichtbare Änderung (12 px → 12 px)", () => {

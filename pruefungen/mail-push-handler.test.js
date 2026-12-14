@@ -331,7 +331,10 @@ describe("Nachtrag B7: Rollen-Sonde für /zustellung/status und /zustellung/schl
       expect(r.status, r.text).toBe(200);
       /* Befund W1-L2 (2026-12-03): dazu ein Ja/Nein, ob die Mailbestätigung angeboten wird — die Oberfläche fragt
          /zustellung/mailbestaetigung nur dann (ausgeschaltet antwortet der Weg 404, und das wäre ein Konsolenfehler). */
-      expect(Object.keys(JSON.parse(r.text)).sort()).toEqual(["mail", "mailbestaetigung", "vapid"]);
+      /* PUSH-1 (2026-12-11): dazu ein Ja/Nein, ob neue Push-Anmeldungen erlaubt sind (Vorgabe true; false nur bei serverseitiger
+         Sperre) — die Oberfläche fragt dann nicht erst den Browser nach der Erlaubnis. Weiterhin keine Werte, keine Schalternamen. */
+      expect(Object.keys(JSON.parse(r.text)).sort()).toEqual(["mail", "mailbestaetigung", "pushAnmeldung", "vapid"]);
+      expect(r.pushAnmeldung).toBe(true);
       expect(r.vapid).toBe("oeffentlich-nur-zum-pruefen");
       expect(r.mail).toBe(true);
       expect(r.mailbestaetigung).toBe(false);

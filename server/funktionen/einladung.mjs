@@ -1,25 +1,37 @@
 import { getStore } from "../lib/ablage.mjs";
 import { bremse, vermerkeZuruecknehmen, eigeneVermerkeZuruecknehmen, kennung, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { einladungNachweisOhneGesamt, zugangZweiteLeitungAn } from "../lib/schalter.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { bestandLesenStreng } from "../lib/bestand.mjs";
 import { wirksameRolle } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { einloeseflutVermerken } from "../lib/gesund-zaehler.mjs";
 import { einladungAusstellen, einladungEinloesen, einladungenListe, einladungWiderrufen, frischeBestaetigung,
-  einladungRechtePruefen, faktorcodeAusstellen } from "../lib/einladungen.mjs";
+  einladungRechtePruefen, faktorcodeAusstellen, zugangsliste, GRUND_ABGESCHALTET } from "../lib/einladungen.mjs";
 
 /* ==========================================================================
    EINLADUNGEN (WP-18)
 
      POST /api/einladung             Leitung: Einladung für eine Person des eigenen Betriebs
-                                     { personId, rolle?, bestaetigung } → { id, einladung, bis, person, rolle }
+                                     { personId, rolle?, bestaetigung, zweiteLeitung? } → { id, einladung, bis,
+                                       person, rolle, ohneZweiteLeitung? }
+                                     zweiteLeitung: { zugangscode, zweifaktor } | { email, passwort, zweifaktor }
+                                       — Zustimmung einer weiteren
+                                       Leitung, wenn die Person schon einen Zugang mit zweitem Faktor hatte
+                                       (lib/einladungen.mjs); fehlt sie: 403 mit zweiteLeitung: "erforderlich"
                                      bestaetigung (B1, höchstens fünf Minuten alt):
                                        { zweifaktor } | { zugangscode } | { passwort } — siehe
                                        lib/einladungen.mjs, frischeBestaetigung; fehlt sie: 403
      POST /api/einladung/liste       Leitung: Einladungen des eigenen Betriebs, nur Metadaten (nie das Token)
                                      → { einladungen: [{ id, person, rolle, ausgestellt, bis, status, am? }],
                                          neuEingeloest }
+     POST /api/einladung/zugaenge    Leitung (Entscheidung 12.12.2026 19:00 Nr. 6): Zugangsliste des eigenen Betriebs,
+                                     nur lesend → { zugaenge: [{ art: code|konto|einladung, stand: aktiv|gesperrt|
+                                       ausstehend, rolle, person: {id, name}|null, seit?, bis?, gesperrtAm?,
+                                       selbstGesperrt?, entzogen?, ohneZweiteZustimmung?: { grund } }], gekuerzt }
+                                     — ohne Codes, Prüfwerte, Token, Adressen, Faktorangaben, fremde Betriebe
      POST /api/einladung/widerrufen  Leitung: { id } → { ok, widerrufen: true }; danach Einlösen 410
      POST /api/einladung/faktorcode  Leitung (E-16): Ersteinrichtungscode für das KONTO einer Person des eigenen
                                      Betriebs (Leitung, Planung, Kunde), damit sie den zweiten Faktor am Konto
@@ -72,7 +84,7 @@ async function rumpfLesen(req) {
 const nichtLesbar = () => antwort({ fehler: "Der Betrieb lässt sich gerade nicht lesen. Bitte später erneut versuchen." }, 503);
 
 const SITZUNGSWEGE = new Set(["/api/einladung", "/api/einladung/liste", "/api/einladung/widerrufen",
-  "/api/einladung/faktorcode"]);
+  "/api/einladung/faktorcode", "/api/einladung/zugaenge"]);
 
 /**
  * Sitzung, Bremse, Bestand und M1 für die Wege der Leitung.
@@ -116,7 +128,7 @@ export default async (req) => {
       /* ABN-A2 (docs/acc45/SICHERHEITSBEWERTUNG-ABN-A2-S2.md): Ausstellen zählt VOR der Rollenprüfung nur gegen
          `schreiben` je PERSON (Lastgrenze, keine Gesamtgrenze) — wer ohne Recht hämmert, bremst nur sich selbst. */
       const ausstellen = pfad === "/api/einladung" || pfad === "/api/einladung/faktorcode";
-      const bremsArt = pfad === "/api/einladung/liste" ? "lesen" : "schreiben";
+      const bremsArt = pfad === "/api/einladung/liste" || pfad === "/api/einladung/zugaenge" ? "lesen" : "schreiben";
       const l = await leitungSitzung(req, ablage, pfad.slice(5), bremsArt, ausstellen);
       if ("antwort" in l) return l.antwort;
       const { s, k, bestand, wer } = l;
@@ -143,11 +155,15 @@ export default async (req) => {
            mehr; die Gesamtgrenze von `zugaenge` (Betreiberwege, Zurückziehen durch den Betreiber) sehen sie nie. */
         const best = rumpf.bestaetigung && typeof rumpf.bestaetigung === "object" ? rumpf.bestaetigung : {};
         /* Streng: Jede nicht leere Zeichenkette gilt als Nachweis und zählt als Versuch (aus PR #277). */
+        /* Auch der Zugangscode einer zweiten Leitung wird verglichen und zählt als Versuch. */
+        const mitZweit = zugangZweiteLeitungAn() && pfad === "/api/einladung"
+          && (typeof rumpf.zweiteLeitung?.zugangscode === "string" || typeof rumpf.zweiteLeitung?.email === "string");
         const mitNachweis = ["zweifaktor", "zugangscode", "passwort"]
-          .some((x) => typeof best[x] === "string" && best[x] !== "");
+          .some((x) => typeof best[x] === "string" && best[x] !== "") || mitZweit;
         let bn = null;
         if (mitNachweis) {
-          bn = await bremse("einladung-nachweis", k);
+          /* ABN-A2-Folge (R-A2-1R): hinter dem Schalter zählt der Nachweis nur je Raum, nicht installationsweit. */
+          bn = await bremse("einladung-nachweis", k, undefined, { nurHerkunft: einladungNachweisOhneGesamt() });
           if (!bn.frei) {
             /* Abgewiesen, also nicht verglichen: auch der Gesamtvermerk dieses Aufrufs zurück (Review #536, R-A2-1R).
                Sonst ließen parallele Anfragen EINER Leitung, die alle an der eigenen Sperre abprallen, ihre
@@ -168,7 +184,7 @@ export default async (req) => {
         const f = await frischeBestaetigung(ablage, { sitzung: s, bestaetigung: rumpf.bestaetigung, k });
         /* Stimmt der Nachweis, war es kein Rateversuch: nur den eigenen Gesamtvermerk dieses Aufrufs zurücknehmen. Die
            Raumzähler bleiben (Rateschutz je Raum unverändert); falsche Nachweise bleiben überall gezählt. */
-        if (f.ok) await vermerkeZuruecknehmen(bn);
+        if (f.ok && !mitZweit) await vermerkeZuruecknehmen(bn);
         if (!f.ok) {
           await protokoll("einladung", k, "abgewiesen", f.grund, wer);
           return antwort({ fehler: f.fehler, ...("bestaetigung" in f ? { bestaetigung: f.bestaetigung } : {}) },
@@ -187,15 +203,23 @@ export default async (req) => {
               + "und ihrem Passwort, den zweiten Faktor am Konto ein. Persönlich übergeben, nicht per E-Mail." });
         }
         const e = await einladungAusstellen(ablage, { sitzung: s, bestand,
-          personId: rumpf.personId, rolle: rumpf.rolle });
+          personId: rumpf.personId, rolle: rumpf.rolle, zweiteLeitung: rumpf.zweiteLeitung, k });
+        /* Mit Angaben einer zweiten Leitung erst jetzt: Ein abgewiesener zweiter Nachweis bleibt gezählt. */
+        if (mitZweit && (e.ok || e.grund !== "zweite leitung fehlt")) await vermerkeZuruecknehmen(bn);
         if (!e.ok) {
           await protokoll("einladung", k, "abgewiesen", e.grund, wer);
-          return antwort({ fehler: e.fehler }, e.status);
+          if (e.status === 429) return zuVielAntwort(Number(/** @type {any} */ (e).wartet) || 60);
+          return antwort({ fehler: e.fehler, ...("zweiteLeitung" in e ? { zweiteLeitung: e.zweiteLeitung } : {}),
+            ...("klaerung" in e ? { klaerung: e.klaerung } : {}) }, e.status);
         }
         /* Im Protokoll nur die Kennung der Einladung, keine Angaben zur eingeladenen Person. */
-        await protokoll("einladung", k, "erfolg", `ausgestellt (${e.rolle}) · ${e.id}`, wer);
+        await protokoll("einladung", k, "erfolg",
+          `ausgestellt (${e.rolle}) · ${e.id}${e.zweiteLeitung ? " · zweite Leitung" : ""}`
+          + `${e.ohneZweiteLeitung ? (e.ohneZweiteLeitungGrund === GRUND_ABGESCHALTET
+            ? " · früherer zweiter Faktor, zweite Leitung abgeschaltet" : " · früherer zweiter Faktor, keine weitere Leitung") : ""}`, wer);
         return antwort({ ok: true, id: e.id, einladung: e.einladung, bis: e.bis, ausgestellt: e.ausgestellt,
-          person: e.person, rolle: e.rolle });
+          person: e.person, rolle: e.rolle,
+          ...(e.ohneZweiteLeitung ? { ohneZweiteLeitung: true, ohneZweiteLeitungGrund: e.ohneZweiteLeitungGrund } : {}) });
       }
 
       /* ------------------------------ Liste ---------------------------------- */
@@ -203,6 +227,16 @@ export default async (req) => {
         const e = await einladungenListe(ablage, { sitzung: s, bestand });
         if (!e.ok) return antwort({ fehler: e.fehler }, e.status);
         return antwort({ ok: true, einladungen: e.einladungen, neuEingeloest: e.neuEingeloest });
+      }
+
+      /* ---------------------------- Zugangsliste ----------------------------- */
+      if (pfad === "/api/einladung/zugaenge") {
+        const z = await zugangsliste(ablage, { sitzung: s, bestand });
+        if (!z.ok) {
+          await protokoll("einladung", k, "abgewiesen", z.grund, wer);
+          return antwort({ fehler: z.fehler }, z.status);
+        }
+        return antwort({ ok: true, zugaenge: z.zugaenge, gekuerzt: z.gekuerzt, klaerungen: z.klaerungen });
       }
 
       /* ---------------------------- Widerrufen ------------------------------- */
@@ -224,6 +258,8 @@ export default async (req) => {
       const b = await bremse("einladung-annehmen", k);
       if (!b.frei) {
         await protokoll("einladung", k, "gebremst", `${b.grund}${b.dimension ? ` (${b.dimension})` : ""}`);
+        /* ABN-S2-de: Einlöseflut für den Alarm `anmeldebremse` (nur gezählt, nur mit CENTRIC_ALARM_ANMELDEBREMSE geprüft). */
+        if (b.dimension === "gesamt") einloeseflutVermerken();
         return zuVielAntwort(b.wartet);
       }
       let e;
@@ -255,4 +291,6 @@ export default async (req) => {
 };
 
 export const config = { path: ["/api/einladung", "/api/einladung/liste", "/api/einladung/widerrufen",
-  "/api/einladung/faktorcode", "/api/einladung/annehmen"] };
+  "/api/einladung/faktorcode", "/api/einladung/zugaenge", "/api/einladung/annehmen"], rumpfMax: RUMPF_MAX,
+  lesegrenze: true,
+};

@@ -256,6 +256,8 @@ export function analysieren({ mandant, zeilen, zuordnung, heute }) {
     if (!werte.nachname) fehler.push("Nachname fehlt");
     if (!werte.vorname) fehler.push("Vorname fehlt");
     if (!werte.einheit) fehler.push("Einheit fehlt");
+    /* Zweimal eingefügte Kopfzeile: sonst entstünde die Person „Vorname Nachname“ (und mit ihr die Einheit „Einheit“). */
+    if (PFLICHT_SPALTEN.every((f) => norm(werte[f]) === norm(kopf[zu[f]]))) fehler.push("Wiederholte Kopfzeile");
     if (werte.email && !EMAIL.test(werte.email)) fehler.push("E-Mail ungültig");
     for (const [k, v] of Object.entries(werte)) if (v.length > 200) fehler.push(`${k} zu lang`);
     werte.qualifikationen = qualifikationenAusText(zellText(hol("qualifikationen", z)));

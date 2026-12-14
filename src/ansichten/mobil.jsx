@@ -4,27 +4,32 @@ import * as SP from "../speicher.js";
 import { istUngeplant } from "../istdaten.js";
 import { positionHolen, stempelVorgang, geoPruefungAn, MARKIERUNG_TEXT, koordMitGrund, vorlaeufigText } from "../stempelvorgang.js";
 import { nachtschwelle, nachtAnteil, einheitAm } from "../../server/lib/fachpruefung.mjs";
-import { verknuepfungAnwenden, reiterHoeren } from "../verknuepfung.js";
+import { verknuepfungAnwenden, reiterHoeren, mitteilungsSprung } from "../verknuepfung.js";
+import { meineMitteilungen, angezeigte } from "../lib/mitteilungsliste.js";
 import { pad, addDays, dow, between, dim_, dauer } from "../regelwerk.js";
 import { C } from "../farben.js";
 import { klickbar, Rubrik, Schalter, Btn, Inp, Sel, Field, Seg, Pill } from "../ui/bausteine.jsx";
 import { lesbar, NUM } from "../ui/thema.js";
-import { useDialogFokus } from "../ui/dialogfokus.js";
+import { useDialogFokus, useVerwerfSchutz } from "../ui/dialogfokus.js";
+import { VerwerfFrage } from "./fenster.jsx";
 import { DOW, MON, heute, fLang, fKurz, fDatum } from "../lib/datum.js";
-import { n1 } from "../lib/format.js";
+import { n1, zweiterZeiten, ohneUhrzeit, zeitText } from "../lib/format.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { feiertag } from "../../server/lib/feiertage.mjs";
-import { SelbstauskunftStatus } from "./selbstauskunft.jsx";
+import { EinsatzNachweisKarte } from "../komponenten/einsatz-auswertung.jsx";
+import { SelbstauskunftStatus, blattAbsenden, abweichendVorgabe, zweiterWert, ZweitesPaar } from "./selbstauskunft.jsx";
 import { AufgabeSymbol, GEO_HINWEIS, pauseVorgabe, PauseFeld, pauseZumStempel } from "./stempeluhr.jsx";
 import { KorrekturKarte } from "./korrekturen.jsx";
 import { Kontoblatt } from "./kontoblatt.jsx";
-import { StempelPuffer } from "./stempelpuffer.jsx";
+import { EigenerUrlaub } from "./urlaubsfristen.jsx";
+import { KontobeginnHinweis } from "../komponenten/kontobeginn-hinweis.jsx";
+import { StempelPuffer, StempelHinweis } from "./stempelpuffer.jsx";
 import { MailBestaetigung } from "./mailbestaetigung.jsx";
 import { UngeplantHinweis } from "./ungeplanthinweis.jsx";
 import { Zelle } from "../ui/leisten.jsx";
 import { ABW, abwArt, personTag, urlaubskonto, offeneErfassung, freigabeStand, nachweisStand, auslastung, tagesaufgaben, wunschAm, kontoVerlauf } from "../lib/fachlogik.js";
 import { ZUSTELLARTEN, zustellwege } from "../lib/zustellung.js";
-import { darfSichBewerben, meineOffenenSchichten } from "../lib/offene-schichten.js";
+import { darfSichBewerben, meineOffenenSchichten, meldungsStand } from "../lib/offene-schichten.js";
 import { CHECK_ZEITPUNKTE, checkStand } from "../lib/checklisten.js";
 import { darfSelbstEintragen, laufendeRunde, selbstplanStand } from "../lib/selbstplanung.js";
 import { NOTRUF_ARTEN } from "../lib/notrufe.js";
@@ -32,6 +37,7 @@ import { NAV_BETREIBER, NAV_KUNDE, ansichtErlaubt, modulArbeitBeschriftung } fro
 import { ModulArbeitsplatz } from "../module/arbeitsplatz.js";
 import { EigenerBereich } from "../module/eigener-bereich.js";
 import { urlaubAntragFehler } from "../lib/antragpruefung.js";
+import { beschaeftigungHinweis } from "../lib/veraltet.js";
 import { Fehlerband } from "../gestalt/ansichten.jsx";
 import { KrankmeldungenOffen } from "./krankmeldungen-offen.jsx";
 import { festEingeplant, FEST_EINGEPLANT_TEXT } from "./anheftungen.jsx";
@@ -41,6 +47,7 @@ import { KalenderAbo, kalenderAboErlaubt } from "../komponenten/kalender-abo.jsx
 import { PlanWoche } from "../komponenten/uebersichten-3.jsx";
 import { planWoche, wocheAb } from "../komponenten/uebersichten-daten.js";
 import { standHinweis } from "../lib/entwurfsansicht.js";
+import { offeneGesuche, gesuchVorbei, abwesendHinweis } from "../lib/tauschgesuche.js";
 
 /* „Fest eingeplant“ (WP-I7 Teil 7): sichtbarer Text, keine Aktion; nur an eigenen Einteilungen (Kennzeichen des Servers, anheftungen.jsx). */
 const MFest = () => (
@@ -85,19 +92,25 @@ export const MTitel = ({ children, rubrik, rechts }) => (
   </div>);
 
 /** Blatt, das von unten hereinfährt — auf dem Telefon die übliche Form. */
-export const MBlatt = ({ offen, onClose, titel, children }) => {
+export const MBlatt = ({ offen, onClose: zumachen, titel, children, schutz = false }) => {
   /* WP-40: Fokus hinein, Tab bleibt darin, Escape schließt, Fokus zurück. */
   const blattRef = useRef(null);
+  /* schutz: nur für Blätter, deren Eingaben erst beim Absenden gespeichert werden. "markiert": nur solange im Blatt
+     etwas als data-ungespeichert steht (Felder daneben, etwa die Tageswahl, sind keine Eingaben). */
+  const frage = useVerwerfSchutz(offen, zumachen);
+  const onClose = !schutz ? zumachen : () => (schutz === "markiert" && !blattRef.current?.querySelector("[data-ungespeichert]")
+    ? zumachen() : frage.schliessen());
   useDialogFokus(blattRef, offen, onClose);
   if (!offen) return null;
-  return (
+  return (<>
     <div onClick={onClose} className="m-blattrahmen" role="dialog" aria-modal="true" aria-label={titel || "Blatt"}>
-      <div ref={blattRef} tabIndex={-1} style={{ outline: "none" }} onClick={(e) => e.stopPropagation()} className="m-blatt">
+      <div ref={blattRef} tabIndex={-1} style={{ outline: "none" }} onClick={(e) => e.stopPropagation()} onChange={frage.merke} className="m-blatt">
         <div className="m-griff" aria-hidden="true" />
         {titel && <div className="m-blatttitel">{titel}</div>}
         {children}
       </div>
-    </div>);
+    </div>
+    {frage.frage && <VerwerfFrage onWeiter={frage.weiter} onVerwerfen={frage.verwerfen} />}</>);
 };
 
 /* ================================ HEUTE ================================= */
@@ -134,7 +147,7 @@ export function MHeute({ sitz, akt, setTab, oeffnen, zeige = (z) => setTab(z.tab
       {da ? (
         <section className="th-held" aria-label="Dein Dienst heute">
           <div className="th-oben"><span className="th-rubrik">Dein Dienst heute</span><span className="th-marke">{da.name}</span></div>
-          <div className="th-zeit">{da.start} – {da.ende}</div>
+          <div className="th-zeit">{ohneUhrzeit(da) ? "ohne Uhrzeit" : `${da.start} – ${da.ende}${zweiterZeiten(da, " – ")}`}</div>
           <div className="th-ort">{heldOrt(m, p, d0, da)}</div>
           {pauseText(da) && <div className="th-ort">{pauseText(da)}</div>}
           {festEingeplant(m, p.id, d0) && <MFest />}
@@ -144,7 +157,7 @@ export function MHeute({ sitz, akt, setTab, oeffnen, zeige = (z) => setTab(z.tab
         <section className="th-held" aria-label="Nächster Dienst">
           <button type="button" className="th-heldknopf" onClick={() => zeige({ tab: "plan", tag: naechster.d })}>
             <span className="th-oben"><span className="th-rubrik">Nächster Dienst</span><span className="th-marke">{naechster.da.name}</span></span>
-            <span className="th-zeit">{naechster.da.start} – {naechster.da.ende}</span>
+            <span className="th-zeit">{naechster.da.start} – {naechster.da.ende}{zweiterZeiten(naechster.da, " – ")}</span>
             <span className="th-ort">{DOW[dow(naechster.d)]}, {fKurz(naechster.d)} · {dauerText(naechster.da)}{naechster.da.ort ? ` · ${naechster.da.ort}` : ""}</span>
             <span className="th-weiter">Tag im Plan öffnen<Icon n="chevron-rechts" size={16} /></span>
           </button>
@@ -189,7 +202,7 @@ export function MHeute({ sitz, akt, setTab, oeffnen, zeige = (z) => setTab(z.tab
           <div style={{ flex: 1 }}>
             <div style={{ fontSize: 12.5, color: C.dimmer }}>Morgen</div>
             <div style={{ fontSize: 15, fontWeight: 500, ...NUM }}>
-              {morgenDa.name} · {morgenDa.start}–{morgenDa.ende}</div>
+              {morgenDa.name} · {zeitText(morgenDa)}</div>
           </div>
         </MKarte>)}
 
@@ -320,17 +333,19 @@ export function MPlan({ sitz, akt, oeffnen, startTag, startGenutzt }) {
           options={[{ id: "liste", label: "Liste" }, { id: "woche", label: "Woche" }, { id: "monat", label: "Monat" }]} />}>
         Mein Plan</MTitel>
 
-      {/* Swipebare Schnellfilter — auf dem Telefon schneller als jedes Auswahlfeld */}
+      {/* Swipebare Schnellfilter — auf dem Telefon schneller als jedes Auswahlfeld. Sie filtern die Liste; aus Woche und
+          Monat führt ein Tipp dorthin. */}
       <div className="reiterreihe reiterreihe-umbruch" style={{ marginBottom: 16 }}>
         {[["alle", "Alle"], ["dienst", "Nur Dienste"], ["frei", "Nur frei"],
           ["nacht", "Nachtdienste"], ["we", "Wochenende"]].map(([id, l]) => (
-          <button key={id} onClick={() => setSchnell(id)} aria-pressed={schnell === id}
+          <button key={id} onClick={() => { setSchnell(id); setAnsicht("liste"); }} aria-pressed={schnell === id}
             className={`m-filter${schnell === id ? " an" : ""}`}>
             {l}</button>))}
       </div>
 
       {/* WP-15: eigene Zeiten-Anträge (Selbstauskunft) — auch in der Smartphone-Ansicht. */}
       <SelbstauskunftStatus m={m} ich={ich} onErgebnis={akt.uebernehmeSelbstauskunft} melde={akt.melde} />
+      {ich && <EinsatzNachweisKarte sitz={sitz} m={m} personId={ich.id} />}
 
       {/* BP-B1: eigener Bereich, nur bei wirkendem Modul */}
       <EigenerBereich m={m} ich={ich} />
@@ -339,7 +354,7 @@ export function MPlan({ sitz, akt, oeffnen, startTag, startGenutzt }) {
           zweiter Knopf im Knopf. Klick und Tastatur öffnen wie bisher die Zeiten. */}
       {offen.length > 0 && (
         <MKarte ton="warn" onClick={() => oeffnen("zeiten")}>
-          <MZeile ton="warn" zeiger links={`${offen.length} Zeiten bestätigen`}
+          <MZeile ton="warn" zeiger links={offen.length === 1 ? "1 Zeit bestätigen" : `${offen.length} Zeiten bestätigen`}
             unten="Solange offen, bleibt dein Stundenkonto eine Hochrechnung" />
         </MKarte>)}
 
@@ -372,7 +387,7 @@ export function MPlan({ sitz, akt, oeffnen, startTag, startGenutzt }) {
                   <div style={{ fontSize: 16.5, fontWeight: 600, letterSpacing: "-.015em" }}>
                     {da ? da.name : t.abwesenheit ? abwArt(t.abwesenheit.art).label : t.quelle === "extern" ? "nicht beschäftigt" : t.quelle === "entwurf" ? "noch nicht veröffentlicht" : "frei"}</div>
                   <div style={{ fontSize: 14, color: C.dim, marginTop: 3, ...NUM }}>
-                    {da ? `${da.start} – ${da.ende} · ${dauerText(da)}` : t.abwesenheit ? `bis ${fDatum(t.abwesenheit.bis)}` : ""}
+                    {da ? (ohneUhrzeit(da) ? "ohne Uhrzeit" : `${da.start} – ${da.ende}${zweiterZeiten(da, " – ")} · ${dauerText(da)}`) : t.abwesenheit ? `bis ${fDatum(t.abwesenheit.bis)}` : ""}
                   </div>
                   {da && da.ort && <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 2 }}>{da.ort}</div>}
                   {da && festEingeplant(m, ich.id, d) && <MFest />}
@@ -423,19 +438,21 @@ export function MPlan({ sitz, akt, oeffnen, startTag, startGenutzt }) {
               <MKarte style={{ background: `${da.farbe}0E`, border: `1px solid ${da.farbe}33` }}>
                 <div style={{ fontSize: 20, fontWeight: 650 }}>{da.name}</div>
                 <div style={{ fontSize: 15.5, color: C.dim, marginTop: 4, ...NUM }}>
-                  {da.start} – {da.ende} · {dauerText(da)}</div>
+                  {ohneUhrzeit(da) ? "ohne Uhrzeit" : `${da.start} – ${da.ende}${zweiterZeiten(da, " – ")} · ${dauerText(da)}`}</div>
                 {da.ort && <div style={{ fontSize: 13.5, color: C.dimmer, marginTop: 4 }}>{da.ort}</div>}
                 {festEingeplant(m, ich.id, gewaehlt.datum) && <MFest />}
                 {nachtAnteil(da, m.einstellungen) > 0 && <div style={{ fontSize: 13, color: C.violet, marginTop: 8, ...NUM }}>
                   davon {n1(nachtAnteil(da, m.einstellungen))} h Nachtarbeit</div>}
               </MKarte>)}
+            {!da && <div className="th-frage">{gewaehlt.t.abwesenheit ? `${abwArt(gewaehlt.t.abwesenheit.art).label} bis ${fDatum(gewaehlt.t.abwesenheit.bis)}`
+              : gewaehlt.t.quelle === "extern" ? "Nicht beschäftigt." : gewaehlt.t.quelle === "entwurf" ? "Noch nicht veröffentlicht." : "Kein Dienst."}</div>}
             {da && (
               <div style={{ display: "grid", gap: 10 }}>
                 {gesuch ? (<>
                   <div className="th-frage">Für diesen Tag steht dein Tauschgesuch in der Tauschbörse.</div>
                   <Btn kind="quiet" className="th-aktion" onClick={() => { akt.zieheAntragZurueck(gesuch.id); setGewaehlt(null); }}>
                     Tauschgesuch zurücknehmen</Btn>
-                </>) : gewaehlt.frage ? (<>
+                </>) : gewaehlt.datum < heute() ? null : gewaehlt.frage ? (<>
                   <div className="th-frage" role="alert">Tauschgesuch veröffentlichen? Es ist sofort sichtbar: Alle im Betrieb, auch
                     aus anderen Bereichen, sowie Planung und Leitung sehen deinen Namen und diesen Tag. Du kannst es zurücknehmen,
                     solange es offen ist.</div>
@@ -478,8 +495,7 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
   const meine = m.anfragen.filter((a) => a.personId === ich.id)
     .sort((a, b) => (a.erstellt < b.erstellt ? 1 : -1));
   const einsatz = meine.filter((a) => a.typ === "einsatz" && a.status === "offen");
-  const boerse = m.anfragen.filter((a) => a.typ === "tausch" && a.status === "offen"
-    && !a.partnerId && a.personId !== ich.id);
+  const boerse = offeneGesuche(m.anfragen, heute()).filter((a) => a.personId !== ich.id);
   const ktoV = useMemo(() => kontoVerlauf(m, ich, heute().slice(0, 7), 6), [m, ich.id]);
   const ktoJetzt = ktoV.length ? ktoV[ktoV.length - 1].kto : 0;
   const ktoTrend = ktoV.length > 1 ? ktoJetzt - ktoV[0].kto : 0;
@@ -516,7 +532,7 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
             <MKarte key={a.id} ton="danger">
               <div style={{ fontSize: 16, fontWeight: 620 }}>{fLang(a.von)}</div>
               <div style={{ fontSize: 14, color: C.dim, marginTop: 4, ...NUM }}>
-                {da ? `${da.name} · ${da.start}–${da.ende} · ${n1(dauer(da))} h` : a.dienstId}</div>
+                {da ? `${da.name} · ${da.start}–${da.ende}${zweiterZeiten(da)} · ${n1(dauer(da))} h` : a.dienstId}</div>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 14 }}>
                 <Btn kind="ok" style={{ height: 46, borderRadius: "var(--v4-r-gross)" }}
                   onClick={() => akt.beantworteEinsatz(a.id, true)}>Zusagen</Btn>
@@ -534,6 +550,11 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
           const t = p && personTag(m, p, a.von);
           const da = t && map[t.dienstId];
           const gemeldet = (a.interessenten || []).includes(ich.id);
+          const meinTag = personTag(m, ich, a.von);
+          const meinDienst = map[meinTag.dienstId];
+          const abwesend = a.personId !== ich.id && meinTag.abwesenheit;
+          /* Derselbe Dienst: es gäbe nichts zu tauschen (lib/veraltet.js) — dann keine Meldung anbieten. */
+          const gleich = !!da && meinDienst === da;
           return (
             <MKarte key={a.id}>
               <div style={{ display: "flex", gap: 13, alignItems: "center" }}>
@@ -541,19 +562,27 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 15.5, fontWeight: 600 }}>{fKurz(a.von)}{da ? ` · ${da.name}` : ""}</div>
                   <div style={{ fontSize: 13, color: C.dim, marginTop: 3 }}>
-                    {p ? `${p.vorname} ${p.nachname}` : "?"} sucht Tausch</div>
+                    {p ? `${p.vorname} ${p.nachname}` : "?"} sucht Tausch{da ? ` · ${zeitText(da)}` : ""}</div>
                 </div>
               </div>
               {a.text && <div style={{ fontSize: 13, color: C.dimmer, marginTop: 9 }}>„{a.text}"</div>}
-              <Btn kind={gemeldet ? "quiet" : "primary"} style={{ width: "100%", height: 46, marginTop: 13, borderRadius: "var(--v4-r-gross)" }}
+              {(meinDienst || abwesend) && <div className="hinweisfeld warn" style={{ marginTop: 9 }}>
+                <Icon n="warnung" size={15} />
+                <span>{abwesend ? abwesendHinweis(abwArt(abwesend.art).label)
+                  : <>Du hast an diesem Tag bereits {meinDienst.name} ({zeitText(meinDienst)}) — {gleich ? "denselben Dienst, es gibt nichts zu tauschen." : "bei einer Meldung würden die Dienste getauscht."}</>}</span>
+              </div>}
+              {(gemeldet || !gleich) && <Btn kind={gemeldet ? "quiet" : "primary"} style={{ width: "100%", height: 46, marginTop: 13, borderRadius: "var(--v4-r-gross)" }}
                 onClick={() => gemeldet ? akt.tauschAbmelden(a.id) : akt.tauschMelden(a.id)}>
-                {gemeldet ? "Meldung zurücknehmen" : "Ich übernehme"}</Btn>
+                {gemeldet ? "Meldung zurücknehmen" : "Ich übernehme"}</Btn>}
             </MKarte>);
         })}
       </>)}
 
+      <EigenerUrlaub sitz={sitz} akt={akt} />
+
       <section ref={konto} tabIndex={-1} aria-label="Mein Stundenkonto" className="th-sprungziel">
         <Rubrik style={{ margin: "28px 0 12px" }}>Mein Stundenkonto</Rubrik>
+        {Number.isFinite(ktoJetzt) && <KontobeginnHinweis sitz={sitz} akt={akt} person={ich} ym={heute().slice(0, 7)} />}
         <Kontoblatt m={m} verlauf={ktoV} jetzt={ktoJetzt} trend={ktoTrend} />
       </section>
 
@@ -563,7 +592,8 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
           {zeilen.map((a) => (
             <MZeile key={a.id}
               links={`${a.typ === "tausch" ? "Tausch" : abwArt(a.art).label} ${fKurz(a.von)}`}
-              unten={a.bis !== a.von ? `bis ${fKurz(a.bis)}` : a.antwort || null}
+              unten={a.typ === "tausch" && a.status === "offen" && gesuchVorbei(a, heute()) ? "Tag vorbei — wird nicht mehr angeboten"
+                : a.bis !== a.von ? `bis ${fKurz(a.bis)}` : a.antwort || null}
               rechts={<span className="th-zeilenende"><Pill size="sm" tone={a.status === "offen" ? "warn" : a.status === "genehmigt" ? "ok" : "danger"}>
                 {a.status}</Pill>
                 {a.typ === "tausch" && a.status === "offen" && (
@@ -579,7 +609,7 @@ export function MMehr({ sitz, akt, oeffnen, aufRechner }) {
   const m = sitz.mandant, p = sitz.person;
   const ungelesen = (m.nachrichten || []).filter((n) => n.personId === p.id && !n.gelesen).length;
   const nachweise = p.qualifikationen.map((q) => nachweisStand(m, p, q))
-    .filter((s) => s.stand === "abgelaufen" || s.stand === "laeuft_ab");
+    .filter((s) => s.stand === "abgelaufen" || s.stand === "laeuft_ab" || s.stand === "fehlt");
   const e = m.einheiten.find((x) => x.id === einheitAm(p, heute()));
   const ausl = auslastung(m, p, heute().slice(0, 7));
 
@@ -612,7 +642,7 @@ export function MMehr({ sitz, akt, oeffnen, aufRechner }) {
           { key: "wuensche", icon: "stern", ton: "warn", titel: "Wunschdienste", unten: "Gern oder lieber nicht", onClick: () => oeffnen("wuensche") },
           { key: "verfuegbar", icon: "uhr", titel: "Verfügbarkeit", unten: "Wann kannst du arbeiten?", onClick: () => akt.oeffneVerfuegbarkeit(p.id) },
           { key: "nachweise", icon: "schild", ton: nachweise.some((x) => x.stand === "abgelaufen") ? "rot" : "ok", titel: "Meine Nachweise",
-            unten: nachweise.length ? nachweise.map((x) => x.qual.name).join(", ") : "alle gültig", onClick: () => oeffnen("nachweise") },
+            unten: nachweise.length ? nachweise.map((x) => `${x.qual.name} ${x.stand === "abgelaufen" ? "abgelaufen" : x.stand === "fehlt" ? "fehlt" : "läuft bald ab"}`).join(", ") : "alle gültig", onClick: () => oeffnen("nachweise") },
           ansichtErlaubt(sitz, "MODULARBEIT") && { key: "module", icon: "buch", titel: modulArbeitBeschriftung(sitz).titel,
             unten: modulArbeitBeschriftung(sitz).unten, onClick: () => oeffnen("module") },
           { key: "aushang", icon: "nadel", ton: "violett", titel: "Schwarzes Brett", unten: `${(m.aushang || []).length} Aushänge`, onClick: () => oeffnen("aushang") },
@@ -668,6 +698,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
   useEffect(() => reiterHoeren(setTab), []);   // Klick auf eine Push-Mitteilung bei offenem Fenster (W5)
   const [blatt, setBlatt] = useState(null);
   const [antrag, setAntrag] = useState(null);
+  const [korrektur, setKorrektur] = useState(null);   // abweichende Ist-Zeit im Blatt „Zeiten bestätigen“
   const [antragFehler, setAntragFehler] = useState("");
   const m = sitz.mandant, p = sitz.person;
   const ungelesen = (m.nachrichten || []).filter((n) => n.personId === p.id && !n.gelesen).length;
@@ -680,7 +711,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
   useEffect(() => {
     if (blatt !== "melden" || !SP.pushMoeglich()) return undefined;
     let aktiv = true;
-    SP.zustellwerte().then((w) => { if (aktiv) setPushBereit(!!(w && w.vapid)); });
+    SP.zustellwerte().then((w) => { if (aktiv) setPushBereit(!!(w && w.vapid) && !(w && w.pushAnmeldung === false)); });
     return () => { aktiv = false; };
   }, [blatt]);
   /* AB-2 (W9): Nach dem Reiterwechsel steht der Fokus am Anfang des neuen Inhalts, nicht unten auf dem Reiter. */
@@ -696,6 +727,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
       <main id="m-inhalt" ref={inhalt} tabIndex={-1} style={{ padding: "20px 18px 10px" }}>
         {/* B-P2: Hinweise der Schale (Offlineleiste) über jedem Reiter, nicht nur in der Rechneransicht. */}
         {hinweise}
+        <StempelHinweis />
         {tab === "heute" && <MHeute sitz={sitz} akt={akt} setTab={setTab} oeffnen={oeffnen} zeige={zeige} />}
         {tab === "plan" && <MPlan sitz={sitz} akt={akt} oeffnen={oeffnen} startTag={ziel && ziel.tag} startGenutzt={() => setZiel(null)} />}
         {tab === "anliegen" && <MAnliegen sitz={sitz} akt={akt} oeffnen={oeffnen} zumKonto={!!(ziel && ziel.konto)} kontoGezeigt={() => setZiel(null)} />}
@@ -713,19 +745,23 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
 
       {/* Blätter für die selteneren Ansichten */}
       <MBlatt offen={blatt === "post"} onClose={() => { akt.alleGelesen(); setBlatt(null); }} titel="Mitteilungen">
-        {(m.nachrichten || []).filter((n) => n.personId === p.id).length === 0
+        {meineMitteilungen(m, p.id).length === 0
           ? <div style={{ fontSize: 14.5, color: C.dim, padding: "10px 0 24px" }}>
               Hier erscheinen Entscheidungen zu deinen Anträgen und Änderungen an deinen Diensten.</div>
-          : (m.nachrichten || []).filter((n) => n.personId === p.id).slice(0, 30).map((n) => (
+          : angezeigte(meineMitteilungen(m, p.id), 30).map((n) => (
             <MKarte key={n.id} ton={n.art === "warn" ? "warn" : undefined}
               style={{ borderLeft: n.gelesen ? undefined : `3px solid ${n.art === "warn" ? C.warn : C.accent}` }}>
               <div style={{ fontSize: 15.5, fontWeight: n.gelesen ? 500 : 650 }}>{n.titel}</div>
               <div style={{ fontSize: 13.5, color: C.dim, marginTop: 5, lineHeight: 1.45 }}>{n.text}</div>
               <div style={{ fontSize: 11.5, color: C.dimmer, marginTop: 8, ...NUM }}>{n.zeit}</div>
+              {(mitteilungsSprung(sitz, n) || {}).mobilTab && (
+                <Btn size="sm" kind="quiet" aria-label={`Ansehen: ${n.titel}`} onClick={() => {
+                  const tab = mitteilungsSprung(sitz, n).mobilTab;
+                  akt.alleGelesen(); setBlatt(null); setTab(tab); }}>Ansehen</Btn>)}
             </MKarte>))}
       </MBlatt>
 
-      <MBlatt offen={blatt === "module"} onClose={() => setBlatt(null)} titel={modulArbeitBeschriftung(sitz).titel}><ModulArbeitsplatz sitz={sitz} akt={akt} ohneTitel /></MBlatt>
+      <MBlatt offen={blatt === "module"} onClose={() => setBlatt(null)} schutz="markiert" titel={modulArbeitBeschriftung(sitz).titel}><ModulArbeitsplatz sitz={sitz} akt={akt} ohneTitel /></MBlatt>
 
       <MBlatt offen={blatt === "checkliste"} onClose={() => setBlatt(null)} titel="Checkliste">
         {(() => {
@@ -857,7 +893,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: 15, fontWeight: 600 }}>{fLang(e.datum)}</div>
                         <div style={{ fontSize: 13.5, color: C.dim, marginTop: 3 }}>
-                          {da ? `${da.name} · ${da.start}–${da.ende}` : e.dienstId}</div>
+                          {da ? `${da.name} · ${da.start}–${da.ende}${zweiterZeiten(da)}` : e.dienstId}</div>
                       </div>
                       <button onClick={() => akt.selbstAustragen(e.datum)}
                         style={{ padding: "9px 14px", borderRadius: "var(--v4-r-mittel)", minHeight: 44,
@@ -892,7 +928,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
                           <span style={{ display: "block", fontSize: 14, fontWeight: 600 }}>
                             {da.name}</span>
                           <span style={{ display: "block", fontSize: 12, color: C.dim,
-                            marginTop: 2 }}>{da.start}–{da.ende}
+                            marginTop: 2 }}>{da.start}–{da.ende}{zweiterZeiten(da)}
                             {pruef.offen ? ` · ${pruef.offen} frei` : ""}</span>
                           {(pruef.hinweise || []).length > 0 && (
                             <span style={{ display: "flex", gap: 5, alignItems: "flex-start", fontSize: 12, color: C.warn,
@@ -962,10 +998,9 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
                     <div style={{ fontSize: 16, fontWeight: 620 }}>
                       {fLang(a.datum)}</div>
                     <div style={{ fontSize: 14.5, color: C.dim, marginTop: 4 }}>
-                      {da ? `${da.name} · ${da.start}–${da.ende}` : a.dienstId}</div>
+                      {da ? `${da.name} · ${da.start}–${da.ende}${zweiterZeiten(da)}` : a.dienstId}</div>
                     <div style={{ fontSize: 13, color: C.dim, marginTop: 8 }}>
-                      {anzahl === 1 ? "Du bist bisher die einzige Meldung."
-                        : `${anzahl} haben sich gemeldet. Die Planung entscheidet.`}</div>
+                      {meldungsStand(anzahl)}</div>
                     <button onClick={() => akt.ziehBewerbungZurueck(a.id)}
                       style={{ marginTop: 12, padding: "11px 18px", borderRadius: "var(--v4-r-mittel)",
                         border: `1px solid ${C.line}`, background: "transparent", color: C.dim,
@@ -985,7 +1020,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
                   <MKarte key={a.id} style={{ marginBottom: 10 }}>
                     <div style={{ fontSize: 16, fontWeight: 620 }}>{fLang(a.datum)}</div>
                     <div style={{ fontSize: 14.5, color: C.dim, marginTop: 4 }}>
-                      {da ? `${da.name} · ${da.start}–${da.ende}` : a.dienstId}
+                      {da ? `${da.name} · ${da.start}–${da.ende}${zweiterZeiten(da)}` : a.dienstId}
                       {da ? ` · ${n1(dauer(da))} h` : ""}</div>
                     {a.hinweis && <div style={{ fontSize: 13.5, color: C.dim, marginTop: 8,
                       lineHeight: 1.5, fontStyle: "italic" }}>„{a.hinweis}"</div>}
@@ -1017,7 +1052,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
         })()}
       </MBlatt>
 
-      <MBlatt offen={blatt === "melden"} onClose={() => setBlatt(null)} titel="Mitteilungen">
+      <MBlatt offen={blatt === "melden"} onClose={() => setBlatt(null)} titel="Benachrichtigungen">
         <div style={{ fontSize: 14, color: C.dim, lineHeight: 1.6, marginBottom: 20 }}>
           Wähle, worüber du unterrichtet werden willst. Im Postfach erscheint alles —
           hier geht es nur um E-Mail und Mitteilungen auf dem Gerät.
@@ -1094,7 +1129,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
         {p.qualifikationen.map((q) => {
           const s = nachweisStand(m, p, q);
           if (!s.qual) return null;
-          const tone = s.stand === "abgelaufen" ? "danger" : s.stand === "laeuft_ab" ? "warn" : "ok";
+          const tone = s.stand === "abgelaufen" ? "danger" : s.stand === "laeuft_ab" || s.stand === "fehlt" ? "warn" : "ok";
           return (
             <MKarte key={q} ton={tone === "ok" ? undefined : tone}>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
@@ -1107,7 +1142,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
                       : s.nurStatus ? "liegt vor"
                       : s.unbefristet ? "unbefristet gültig" : `gültig bis ${fDatum(s.ablauf)}`}</div>
                 </div>
-                <Pill size="sm" tone={tone}>{s.stand === "gueltig" ? "gültig" : s.stand === "laeuft_ab" ? "bald" : "abgelaufen"}</Pill>
+                <Pill size="sm" tone={tone}>{s.stand === "gueltig" ? "gültig" : s.stand === "laeuft_ab" ? "bald" : s.stand === "fehlt" ? "fehlt" : "abgelaufen"}</Pill>
               </div>
               {s.stand === "abgelaufen" && (
                 <div style={{ fontSize: 12.5, color: C.danger, marginTop: 10, lineHeight: 1.45 }}>
@@ -1130,7 +1165,23 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
             </MKarte>))}
       </MBlatt>
 
-      <MBlatt offen={blatt === "zeiten"} onClose={() => setBlatt(null)} titel="Zeiten bestätigen">
+      <MBlatt offen={blatt === "zeiten"} onClose={() => { setBlatt(null); setKorrektur(null); }} schutz="markiert" titel="Zeiten bestätigen">
+        {korrektur ? (
+          <div className="th-zeitform" data-ungespeichert>
+            <div className="th-frage">{fLang(korrektur.datum)}</div>
+            <Field label="Beginn"><Inp type="time" value={korrektur.start}
+              onChange={(e) => setKorrektur({ ...korrektur, start: e.target.value })} /></Field>
+            <Field label="Ende"><Inp type="time" value={korrektur.ende}
+              onChange={(e) => setKorrektur({ ...korrektur, ende: e.target.value })} /></Field>
+            <ZweitesPaar wert={korrektur} setWert={setKorrektur} />
+            <Field label="Grund" hint="Zum Beispiel verlängerte Übergabe oder Einsatz über die Schicht hinaus.">
+              <Inp value={korrektur.grund} onChange={(e) => setKorrektur({ ...korrektur, grund: e.target.value })} /></Field>
+            {korrektur.fehler && <Fehlerband>{korrektur.fehler}</Fehlerband>}
+            <Btn kind="primary" className="th-aktion" disabled={!!korrektur.sendet} onClick={() => blattAbsenden(korrektur,
+              (w) => akt.bestaetigeZeit(p.id, w.datum, w.start, w.ende, w.grund, zweiterWert(w)), setKorrektur)}>Bestätigen</Btn>
+            <Btn kind="quiet" className="th-aktion" onClick={() => setKorrektur(null)}>Zurück</Btn>
+          </div>
+        ) : (<>
         <div style={{ fontSize: 13.5, color: C.dim, marginBottom: 16, lineHeight: 1.5 }}>
           Solange die tatsächliche Zeit nicht bestätigt ist, bleibt dein Stundenkonto eine Hochrechnung.
         </div>
@@ -1142,18 +1193,20 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
             <MKarte key={d}>
               <div style={{ fontSize: 15.5, fontWeight: 600, ...NUM }}>{fLang(d)}</div>
               <div style={{ fontSize: 13.5, color: C.dim, marginTop: 4, ...NUM }}>
-                geplant {da.start}–{da.ende} · {dauerText(da)}</div>
+                geplant {da.start}–{da.ende}{zweiterZeiten(da)} · {dauerText(da)}</div>
               <Btn kind="ok" style={{ width: "100%", height: 46, marginTop: 13, borderRadius: "var(--v4-r-gross)" }}
                 onClick={() => akt.bestaetigeZeit(p.id, d, null, null, "")}>Wie geplant</Btn>
+              <Btn className="th-aktion th-abweichend" onClick={() => setKorrektur(abweichendVorgabe(d, da))}>Abweichend</Btn>
             </MKarte>);
         })}
+        </>)}
       </MBlatt>
 
       <MBlatt offen={blatt === "wuensche"} onClose={() => setBlatt(null)} titel="Wunschdienste">
         <MWuensche sitz={sitz} akt={akt} />
       </MBlatt>
 
-      <MBlatt offen={!!antrag} onClose={() => { setAntrag(null); setAntragFehler(""); }} titel="Frei beantragen">
+      <MBlatt offen={!!antrag} onClose={() => { setAntrag(null); setAntragFehler(""); }} titel="Frei beantragen" schutz>
         {antrag && (
           <div style={{ display: "grid", gap: 14 }}>
             <Field label="Art">
@@ -1162,16 +1215,17 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
                   .map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</Sel></Field>
             <Field label="Von"><Inp type="date" value={antrag.von} aria-describedby={antragFehler ? "antrag-fehler" : undefined}
               onChange={(e) => { setAntragFehler(""); setAntrag({ ...antrag, von: e.target.value }); }} /></Field>
-            <Field label="Bis"><Inp type="date" value={antrag.bis} aria-invalid={antragFehler ? "true" : undefined} aria-describedby={antragFehler ? "antrag-fehler" : undefined}
+            <Field label="Bis" hint={beschaeftigungHinweis(p, antrag.von, antrag.bis)}><Inp type="date" value={antrag.bis} aria-invalid={antragFehler ? "true" : undefined} aria-describedby={antragFehler ? "antrag-fehler" : undefined}
               onChange={(e) => { setAntragFehler(""); setAntrag({ ...antrag, bis: e.target.value }); }} /></Field>
             <Field label="Anmerkung"><Inp value={antrag.text}
               onChange={(e) => setAntrag({ ...antrag, text: e.target.value })} /></Field>
             {/* Ende vor Beginn und Überschneidungen wie in der Rechneransicht: Fehlertext im Blatt, das Blatt bleibt offen. */}
             {antragFehler && <Fehlerband id="antrag-fehler">{antragFehler}</Fehlerband>}
-            <Btn kind="primary" style={{ height: 52, borderRadius: "var(--v4-r-gross)", fontSize: 15.5 }}
+            {antrag.fehler && <Fehlerband>{antrag.fehler}</Fehlerband>}
+            <Btn kind="primary" disabled={!!antrag.sendet} style={{ height: 52, borderRadius: "var(--v4-r-gross)", fontSize: 15.5 }}
               onClick={() => { const fe = urlaubAntragFehler(m, p.id, antrag); if (fe) { setAntragFehler(fe); return; }
-                akt.stelleAntrag({ typ: "abwesenheit", art: antrag.art,
-                  von: antrag.von, bis: antrag.bis, text: antrag.text }); setAntrag(null); }}>
+                blattAbsenden(antrag, (w) => akt.stelleAntrag({ typ: "abwesenheit", art: w.art,
+                  von: w.von, bis: w.bis, text: w.text }), setAntrag); }}>
               Antrag stellen</Btn>
           </div>)}
       </MBlatt>

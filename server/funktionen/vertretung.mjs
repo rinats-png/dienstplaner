@@ -358,4 +358,6 @@ export default async (req) => {
 export const config = { path: ["/api/vertretung/benennen", "/api/vertretung/bestaetigen", "/api/vertretung/widersprechen",
   "/api/vertretung/rueckrufweg-hinterlegen", "/api/vertretung/rueckrufweg-bestaetigen", "/api/vertretung/rueckruf-vermerken",
   "/api/vertretung/gegenzeichnen", "/api/vertretung/liste"],
-  aktiv: () => vertretungswegAn() };
+  aktiv: () => vertretungswegAn(),
+  lesegrenze: true,
+};

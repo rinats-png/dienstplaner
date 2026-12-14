@@ -7,6 +7,7 @@ import {
   registrierungStarten, emailVerifizieren, passwortMitNachweisSetzen,
   HINWEIS_GENERISCH, HINWEISE_PROFIL, versandNachAntwort, START_MINDESTDAUER_MS,
 } from "../lib/registrierung.mjs";
+import { einwilligungPruefen, rechtstextStand, EINWILLIGUNG_HINWEISE, RECHTSTEXTE_PFLICHT } from "../lib/einwilligung.mjs";
 
 /* ==========================================================================
    REGISTRIERUNG — die beiden ersten Schritte, öffentlich erreichbar
@@ -76,6 +77,11 @@ const store = () => getStore({ name: "centric", consistency: "strong" });
    -------------------------------------------------------------------------- */
 export const oeffentlicheRegistrierungAn = () =>
   process.env.CENTRIC_PUBLIC_REGISTRATION === "true";
+
+/* SELBSTSTART-1 (Option B): Offen ist die öffentliche Registrierung nur, wenn der Schalter an ist UND ein Rechtstextstand
+   freigegeben ist (FREIGEGEBENER_STAND in lib/einwilligung.mjs). Ohne Stand antworten alle Wege wie bei „aus“ —
+   auch Bestätigen und Passwort setzen: Wer die Texte zurückzieht, schließt die ganze Anlage. Gelesen wird bei jeder Anfrage. */
+export const oeffentlicheRegistrierungOffen = () => oeffentlicheRegistrierungAn() && rechtstextStand() !== null;
 
 const ABGESCHALTET = { ok: false, fehler: "nicht-verfuegbar",
   hinweis: "Die Registrierung ist derzeit nicht verfügbar." };
@@ -157,7 +163,7 @@ const LINK_ABSAGE = {
 export default async (req) => {
   /* Zuerst der Schalter: Ohne ihn geschieht hier nichts, nicht einmal ein
      Lesevorgang. */
-  if (!oeffentlicheRegistrierungAn()) return antwort(ABGESCHALTET, 404);
+  if (!oeffentlicheRegistrierungOffen()) return antwort(ABGESCHALTET, 404);
 
   const url = new URL(req.url);
   const pfad = url.pathname.replace(/\/+$/, "");
@@ -166,6 +172,13 @@ export default async (req) => {
      wie überall sonst (schutz.mjs), nicht strenger und nicht lockerer. */
   if (!herkunftErlaubt(req))
     return antwort({ ok: false, fehler: "fremde-herkunft" }, 403);
+
+  /* SELBSTSTART-1: Was die Oberfläche vor dem Anzeigen des Formulars wissen muss — nur lesend, ohne Bremse, ohne
+     Datei. Ist kein Rechtstextstand freigegeben, ist die Anlage geschlossen und der Weg antwortet wie bei „aus“. */
+  if (pfad === "/api/registrierung/angebot") {
+    if (req.method !== "GET") return antwort({ ok: false, fehler: "nur-get" }, 405);
+    return antwort({ ok: true, rechtstextStand: rechtstextStand(), rechtstexte: RECHTSTEXTE_PFLICHT });
+  }
 
   const PFADE = ["/api/registrierung", "/api/registrierung/verifizieren",
     "/api/registrierung/passwort"];
@@ -202,7 +215,7 @@ export default async (req) => {
 async function starten(req, k) {
   const gelesen = await rumpfLesen(req);
   if (!gelesen.ok) return gelesen.antwort;
-  const { email, vorname, nachname, betriebsname } = gelesen.daten;
+  const { email, vorname, nachname, betriebsname, einwilligung } = gelesen.daten;
 
   /* Zwei Dimensionen: die Herkunft und die Adresse. Dieselbe Adresse aus
      hundert Herkünften ist ein Angriff auf ein Postfach — gezählt wird ihr
@@ -217,7 +230,19 @@ async function starten(req, k) {
     return zuVielAntwort(b.wartet);
   }
 
+  /* SELBSTSTART-1: Zustimmung zu den freigegebenen Rechtstexten, vor jeder Anlage und vor jedem Lesen des Bestands.
+     Das ist eine Aussage über die Eingabe und fällt für bekannte und unbekannte Adressen gleich aus. Ohne
+     freigegebenen Stand ist die Anlage geschlossen (wie „aus“). */
+  const ew = einwilligungPruefen(einwilligung);
+  if (!ew.ok) {
+    await protokoll("registrierung", k, "abgewiesen", `Einwilligung: ${ew.grund}`);
+    if (ew.grund === "geschlossen") return antwort(ABGESCHALTET, 404);
+    return antwort({ ok: false, fehler: "einwilligung", hinweis: EINWILLIGUNG_HINWEISE[ew.grund] },
+      ew.grund === "stand" ? 409 : 400);
+  }
+
   const e = await registrierungStarten(store(), {
+    einwilligung: ew.nachweis,
     email: feld(email), vorname: feld(vorname), nachname: feld(nachname),
     betriebsname: feld(betriebsname),
     /* R1: Versand nach der Antwort; ein Fehlschlag steht nur im Protokoll. */
@@ -335,5 +360,5 @@ async function erstesPasswort(req, k) {
 
 export const config = {
   path: ["/api/registrierung", "/api/registrierung/verifizieren",
-    "/api/registrierung/passwort"],
+    "/api/registrierung/passwort", "/api/registrierung/angebot"],
 };

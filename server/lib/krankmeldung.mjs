@@ -38,6 +38,7 @@ import { einheitAm, dienstAm } from "./fachpruefung.mjs";
 import { servermitteilung } from "./mitteilungen.mjs";
 import { laufenderTag } from "./planfreigabe.mjs";
 import { aktivePerson } from "./personengueltig.mjs";
+import { inLuecke } from "./beschaeftigung.mjs";
 
 export const KRANK_STATUS = Object.freeze({
   EINGEGANGEN: "eingegangen",
@@ -397,7 +398,7 @@ const tagNach = (s) => new Date(Date.parse(`${s}T00:00:00Z`) + 86400000).toISOSt
 const aktivAm = (m, p, heute) => {
   if (!aktivePerson(m, p.id, heute)) return false;
   if (p.eintritt === null || p.eintritt === "") return false;
-  return !(typeof p.eintritt === "string" && p.eintritt > heute);
+  return !(typeof p.eintritt === "string" && p.eintritt > heute) && !inLuecke(p, heute);
 };
 
 /**

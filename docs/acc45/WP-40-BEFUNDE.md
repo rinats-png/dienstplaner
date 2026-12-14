@@ -32,11 +32,13 @@ Gemessen: Rollen mitarbeiter, planer, leitung, subplaner; Breiten 320, 360, 390,
 
 ## Offen (größer, nicht in diesem Paket)
 
+Stand der Befunde 2 und 3: siehe "Nachführung 2026-12-12" am Ende.
+
 ### Befund 1: Messartefakt Sprunglink (kein Produktfehler)
 
 Der Sprunglink "Zum Inhalt springen" liegt beim Fokus über der Kopfzeile. Die erste Messung zählte ihn als verdeckt (4 Fälle, Tauschbörse, subplaner); die Messung prüft jetzt die Stapelreihenfolge (`elementFromPoint`) und zählt nur Überlagerungen, die tatsächlich obenauf liegen.
 
-### Befund 2: Korrektur beantragen, Absenden ohne Erklärung (3.3.1 / 3.3.3)
+### Befund 2: Korrektur beantragen, Absenden ohne Erklärung (3.3.1 / 3.3.3), behoben
 
 - Element: Formular "Korrektur beantragen" (`ZeitFormular` in `src/ansichten/korrekturen.jsx`), Telefonansicht "Heute" (Mitarbeit); gleiches Formular in Prioritäten und Tagesstart.
 - Messung: bei Grund unter 10 Zeichen ist die Schaltfläche "Antrag stellen" nur deaktiviert; es gibt keinen Text, der sagt, warum, und keine Verbindung zum Feld (nur der Platzhalter "Grund (mindestens 10 Zeichen)"). Gemessen bei 320, 360, 390.
@@ -98,4 +100,12 @@ Lücke vorher: Die CI misst nie bei 320 px (kleinster Viewport 360 px); Reflow 1
 
 ### Weiterhin offen (nicht Teil dieser Nachmessung)
 
-1.4.12 Textabstand, 200 % Zoom, Screenreader, Safari/echte Geräte, `wcag-wp40.mjs` läuft weiter nur von Hand (nicht in der CI); Betriebsrat und Betreiber nicht gemessen; Mitarbeit bei 768 px, Befund 2 (Korrektur beantragen: Texthinweis, Produktentscheidung). Die Browser-Abnahme ist damit nicht vollständig, ein unabhängiges Review liegt nicht vor; der Status bleibt IN_PROGRESS.
+1.4.12 Textabstand, 200 % Zoom, Screenreader, Safari/echte Geräte, `wcag-wp40.mjs` läuft weiter nur von Hand (nicht in der CI); Betriebsrat und Betreiber nicht gemessen; Mitarbeit bei 768 px, Befund 2 (Korrektur beantragen: Texthinweis, Produktentscheidung; inzwischen behoben, siehe Nachführung). Die Browser-Abnahme ist damit nicht vollständig, ein unabhängiges Review liegt nicht vor; der Status bleibt IN_PROGRESS.
+
+## Nachführung 2026-12-12 (Basis `rel4/kandidat-1112`, Branch `fertig/wcag2-1212`)
+
+- **Befund 2 behoben** (seit Commit 2b877b98, `ZeitFormular`): "Antrag stellen" bleibt bedienbar; am Grund-Feld steht der Hinweis "Grund mit mindestens 10 Zeichen." (`aria-describedby`). Senden mit ungültiger Eingabe sendet nichts und zeigt den Fehler (`role="alert"`), das betroffene Feld trägt `aria-invalid` und verweist auf die Meldung. Test: `pruefungen/korrektur-oberflaeche.test.js`.
+- **Befund 3 besteht nicht**: Der Streifen "Stempel abgelehnt: …" geht weiter nach 3 s; darunter bleibt am Stempelknopf "… abgelehnt: <Grund>" mit "Erneut senden" und "Zur Kenntnis" stehen (`src/ansichten/stempelpuffer.jsx`). Keine Änderung.
+- Messskript `wcag-wp40.mjs` nachgezogen (es erwartete noch den deaktivierten Knopf) und prüft jetzt auch, dass der Grund der Absage nach dem Streifen stehen bleibt. Lauf isoliert (`werkzeug/isoliert.sh`), nur Kriterium Fehlertext, Rolle Mitarbeit, 320/360/390 px: 0 Befunde, 0 Hinweise, nichts nicht geprüft.
+- Weiter nicht geprüft: Stempel und Korrektur bei 768 px (Zeitüberschreitung beim Klick auf "Einstempeln", auch in diesem Stand).
+- Beobachtet, nicht geändert: Die Meldung zum halb ausgefüllten zweiten Abschnitt (geteilter Dienst, Korrektur durch die Leitung) steht als `role="alert"`, ist aber mit den Feldern "2. Abschnitt" nicht verbunden.

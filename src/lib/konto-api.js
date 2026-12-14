@@ -18,6 +18,8 @@
 
 /** Pfad des Bestätigungslinks aus der Mail — derselbe Wert wie VERIFIZIERUNGSPFAD in server/lib/registrierung.mjs. */
 export const VERIFIZIERUNGSPFAD = "/verifizieren";
+/** Merker im Speicher des Reiters, über welchen Weg die Sitzung entstand (nur „konto“, kein Inhalt). */
+export const ANMELDEWEG_SCHLUESSEL = "centric:anmeldeweg";
 /** Pfad des Rücksetzlinks aus der Mail — derselbe Wert wie ZURUECKSETZPFAD in server/lib/passwortzuruecksetzen.mjs. */
 export const ZURUECKSETZPFAD = "/zuruecksetzen";
 /** Ablageschlüssel des Arbeitsmerkmals — derselbe Wert wie SCHLUESSEL in src/speicher.js. */
@@ -75,8 +77,24 @@ function erfolg({ status, d }, vorgabe) {
   throw e;
 }
 
-export async function registrieren({ email, vorname, nachname, betriebsname }, f) {
-  return erfolg(await rufe("/api/registrierung", { rumpf: { email, vorname, nachname, betriebsname }, f }));
+export async function registrieren({ email, vorname, nachname, betriebsname, einwilligung }, f) {
+  return erfolg(await rufe("/api/registrierung", { rumpf: { email, vorname, nachname, betriebsname,
+    ...(einwilligung ? { einwilligung } : {}) }, f }));
+}
+
+/**
+ * SELBSTSTART-1: Bietet der Server die Registrierung an? Nur dann zeigt die Anmeldeseite den Weg. Jede andere Antwort
+ * (404 bei ausgeschalteter Registrierung oder ohne freigegebenen Rechtstextstand, Fehler, kein Netz) heißt: nein.
+ * @returns {Promise<{rechtstextStand: string, rechtstexte: string[]}|null>}
+ */
+export async function registrierungAngebot(f) {
+  try {
+    const r = await rufe("/api/registrierung/angebot", { methode: "GET", f });
+    if (r.status === 200 && r.d && r.d.ok === true && typeof r.d.rechtstextStand === "string")
+      return { rechtstextStand: r.d.rechtstextStand,
+        rechtstexte: Array.isArray(r.d.rechtstexte) ? r.d.rechtstexte.filter((t) => typeof t === "string") : [] };
+  } catch { /* kein Netz: kein Angebot */ }
+  return null;
 }
 
 export async function verifizieren(token, f) {
@@ -115,8 +133,9 @@ export async function sitzung(f) {
 
 /** @returns {Promise<Array<{raum: string, name: string}>>} */
 export async function mitgliedschaften(f) {
-  const d = erfolg(await rufe("/api/account/mitgliedschaften", { methode: "GET", f }),
-    "Die Sitzung ist abgelaufen. Bitte melde dich neu an.");
+  const r = await rufe("/api/account/mitgliedschaften", { methode: "GET", f });
+  /* „Abgelaufen" nur bei 401 — ein 500 ist kein Sitzungsende. */
+  const d = erfolg(r, r.status === 401 ? "Die Sitzung ist abgelaufen. Bitte melde dich neu an." : ALLGEMEIN);
   return Array.isArray(d.mitgliedschaften) ? d.mitgliedschaften : [];
 }
 
@@ -128,6 +147,9 @@ export async function abmelden(f) {
   return erfolg(await rufe("/api/account/abmelden", { f }),
     "Die Sitzung konnte nicht vollständig beendet werden. Bitte versuche es noch einmal.");
 }
+
+/** Kein Netz, Bremse oder Serverfehler: Der Versuch lässt sich wiederholen — Eingaben und Schritt bleiben. */
+export const voruebergehend = (x) => !!x && (x.status === 0 || x.status === 429 || x.status >= 500);
 
 /** Das Token aus dem Fragment des Bestätigungslinks (`#token=…`), sonst null. */
 export function tokenAusFragment(hash) {
@@ -147,6 +169,8 @@ export const istZuruecksetzAdresse = (pfad) => String(pfad || "").replace(/\/+$/
  */
 export function arbeitssitzungAblegen(token, ablage = sessionStorage) {
   ablage.setItem(TOKEN_SCHLUESSEL, token);
+  /* Nach dem Sitzungsende zeigt die Anmeldung diesem Reiter den Kontoweg statt des Codefelds (app/sitzungsende.js). */
+  ablage.setItem(ANMELDEWEG_SCHLUESSEL, "konto");
 }
 
 /* --------------------------------------------------------------------------

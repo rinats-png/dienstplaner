@@ -12,7 +12,7 @@
    ändert nur Radiuswerte und das eine Farbliteral, nichts an Fachlogik, Rollen, Accessible Names, Klassennamen, Fokus.
 
    Geprüft:
-     - Messung (werkzeug/v4-inventar.mjs): keine Form- und keine Farbliterale; alle 12 Dateien mit V4-Form und
+     - Messung (werkzeug/v4-inventar.mjs): keine Form- und keine Farbliterale; alle 14 Dateien mit V4-Form und
        „voll V4“ (= Form und Farbe ohne Literale; Inline-Stile zählen nicht);
      - feste Tabelle je Datei: Stufe jeder Stelle; die Regel prüft die Tabelle; alt/kante gegen die Basis aus der
        Fixture (auch ohne Git-Verlauf), git show als Gegenprobe;
@@ -85,6 +85,54 @@ const altMisch = (a, grund) => {
   return "#" + [43, 52, 64].map((c, i) => Math.round(c * a + g[i] * (1 - a)).toString(16).padStart(2, "0")).join("");
 };
 
+/** Wiederholschutz Betreiberaktionen (12.12.2026): nur Vorgangskennung und Fehlertext, kein Radius, keine Farbe. Rückwärts
+ *  angewandt; Prüfung des Inhalts: pruefungen/betreiber-vorgang.test.js. */
+const NACHTRAG_EINMAL = { datei: "src/ansichten/mandantneuanlegen.jsx", stellen: [
+  ["import { useState, useRef } from \"react\";\n",
+    "import { useState } from \"react\";\n"],
+  ["  const [angelegt, setAngelegt] = useState(null);\n  /* Wiederholschutz: Ein neuer Versuch mit denselben Angaben schickt denselben Inhalt unter derselben Vorgangskennung. */\n  const raumVorgang = useRef(null);\n  const zugangVorgang = useRef(null);\n",
+    "  const [angelegt, setAngelegt] = useState(null);\n"],
+  ["      const angaben = JSON.stringify([name.trim(), branche, anschrift, kontakt, extra]);\n      if (!angelegt && raumVorgang.current?.angaben !== angaben) {\n        const neuerBetrieb = mandantAnlegen({ name: name.trim(), branche, anschrift, kontakt, zusatzRollen: extra });\n        raumVorgang.current = { angaben, kennung: SP.vorgangKennung(), m: neuerBetrieb,\n          inhalt: { version: 5, mandanten: [neuerBetrieb], session: null,\n            tarife: db.tarife, betreiber: db.betreiber || BETREIBER_LEER, stand: 1 } };\n      }\n      const m = angelegt ? angelegt.m : raumVorgang.current.m;\n",
+    "      const m = angelegt ? angelegt.m : mandantAnlegen({ name: name.trim(), branche, anschrift, kontakt,\n        zusatzRollen: extra });\n"],
+  ["        const neu = await SP.bestandAnlegen(null, raumVorgang.current.inhalt, undefined,\n          { neu: true, vorgang: raumVorgang.current.kennung });\n",
+    "        const neu = await SP.bestandAnlegen(null, { version: 5, mandanten: [m], session: null,\n          tarife: db.tarife, betreiber: db.betreiber || BETREIBER_LEER, stand: 1 }, undefined, { neu: true });\n"],
+  ["      }\n      zugangVorgang.current ||= SP.vorgangKennung();\n",
+    "      }\n"],
+  ["        m.personen.map((p) => ({ rolle: p.rolle, personId: p.id, name: m.name })), faktor.trim(), zugangVorgang.current);\n",
+    "        m.personen.map((p) => ({ rolle: p.rolle, personId: p.id, name: m.name })), faktor.trim());\n"],
+  ["    } catch (e) {\n      /* Schon ausgeführt oder halb ausgeführt: Erst der nächste, bewusste Klick ist ein neuer Vorgang. */\n      const verbraucht = e.grund === \"schon_ausgefuehrt\" || e.grund === \"vorgang_unvollstaendig\";\n      if (verbraucht) { raumVorgang.current = null; zugangVorgang.current = null; }\n      setFehler(e.grund === \"schon_ausgefuehrt\"\n        ? `${e.message} Ein weiterer Klick erzeugt zusätzliche Codes — die früheren bleiben bestehen, bis sie gesperrt werden.`\n        : e.message);\n    }\n",
+    "    } catch (e) { setFehler(e.message); }\n"],
+] };
+
+/** Liste „Mandanten“ (12.12.2026): Abschnitt für Betriebe in eigenen Datenräumen; kein Radius, keine Farbe außer C.*. Rückwärts
+ *  angewandt; Prüfung des Inhalts: pruefungen/stumm-1212.test.js. */
+const NACHTRAG_LISTE = { datei: "src/ansichten/betreibermandanten.jsx", stellen: [
+  ["Kpi, Card, CardHead, Pill,", "Kpi, Card, Pill,"],
+  ["/* Über „Neuer Mandant“ angelegte Betriebe liegen in eigenen Datenräumen, nicht in db.mandanten. */\nfunction EigeneDatenraeume({ protokoll }) {\n  const raeume = (protokoll || []).filter((p) => p && p.datenraum).map((p) => p.datenraum);\n  if (!raeume.length) return null;\n  return (\n    <Card style={{ marginTop: 20 }}>\n      <CardHead>Betriebe in eigenen Datenräumen</CardHead>\n      <div style={{ padding: \"14px var(--pad-x)\", fontSize: 13, color: C.dim, lineHeight: 1.55 }}>\n        Über „Neuer Mandant“ angelegt. Sie stehen nicht in der Liste oben und zählen nicht in die Kennzahlen.\n      </div>\n      {raeume.map((r) => (\n        <div key={r.raum} style={{ padding: \"14px var(--pad-x)\", borderTop: `1px solid ${C.lineSoft}` }}>\n          <div style={{ fontSize: 15, fontWeight: 620 }}>{r.name}</div>\n          <div style={{ fontSize: 12.5, color: C.dim, marginTop: 4 }}>\n            {(BRANCHEN.find((b) => b[0] === r.branche) || [])[1] || r.branche} · angelegt {fDatum(r.angelegt.slice(0, 10))} ·\n            {\" \"}{zahl(r.zugaenge)} Zugänge · Datenraum <code style={{ ...NUM }}>{r.raum}</code>\n          </div>\n        </div>))}\n    </Card>);\n}\n\n", ""],
+  ["      <EigeneDatenraeume protokoll={db.protokoll} />\n\n", ""],
+  /* Hinweis, wo die Identitätsklärung steht (Durchspielen 12.12.2026); nur Text. */
+  [" Identitätsklärung der Leitungen: unter „Selbststarts“.", ""],
+] };
+
+/** Betreiber unter Störungen (12.12.2026): nur Fehlerwege und Leerzustände, kein Radius, keine Farbe. Rückwärts angewandt;
+ *  Prüfung des Inhalts: pruefungen/betreiber-stoerungen.test.js. */
+const NACHTRAG_STOER = [
+  { datei: "src/ansichten/demozugaenge.jsx", stellen: [
+    ["setListe(await SP.demosStreng())", "setListe(await SP.demos())"],
+    ["} catch (e) { await laden(); setFehler(e.message); }   // Liste zeigt, was wirklich gilt", "} catch (e) { setFehler(e.message); }"],
+    ["} catch (e) { await laden(); setFehler(e.message); }", "} catch (e) { setFehler(e.message); }"],
+    ["liste.length === 0 ? (!fehler &&\n", "liste.length === 0 ? (\n"],
+    ["(konten.zugaenge || []).length === 0 ? (!kontenFehler &&\n", "(konten.zugaenge || []).length === 0 ? (\n"],
+    ["right={konten && !kontenFehler && <Lab>", "right={konten && <Lab>"],
+  ] },
+  { datei: "src/ansichten/mandantneuanlegen.jsx", stellen: [
+    ['<Btn kind="quiet" disabled={laeuft} onClick={onFertig}>', '<Btn kind="quiet" onClick={onFertig}>'],
+  ] },
+  { datei: "src/ansichten/selbststarts.jsx", stellen: [
+    ["} catch (e) { await laden(); setFehler(e.message); }", "} catch (e) { setFehler(e.message); }"],
+  ] },
+];
+
 /** W3 (2026-12-03, offener Punkt 3 der Belegfahrt, Auftrag des Koordinators): Pilot-Anzeige in pakete.jsx — Merkmalnamen statt
  *  Kennungen und Zustandstext aus paketZustandText („Im Pilot gebucht“ statt „Nicht buchbar“). Nur Text und Import, kein Radius,
  *  keine Farbe, kein neuer Inline-Stil. Die Rückrechnung nimmt genau diese Stellen wörtlich zurück (jede genau einmal); danach
@@ -127,6 +175,14 @@ const NACHTRAG_PREISQUELLE = {
 
 /* Nachtrag Preisquelle in der Mandantenanlage (P-1, P-6): Tarifliste aus der Preisquelle statt db.tarife, Testbetrieb
    höchstens 30 Tage. Einzelersetzungen, rückwärts angewandt (wie NACHTRAG_PILOT). */
+/* § 34a GewO (12.12.2026): nur der Hinweistext zu den Nachweisen in Sicherheitsbetrieben. */
+const NACHTRAG_S34A = {
+  datei: "src/ansichten/mandantanlegen.jsx",
+  stellen: [
+    ["              Ein Nachweis mit Ablauf warnt nicht von selbst. Sicherheitsbetriebe prüfen die Nachweise nach\n              § 34a GewO von Anfang an verbindlich für Bewachungsaufgaben; verwaltende und andere nicht bewachende\n              Dienstarten ordnet die Leitung unter Nachweise entsprechend ein.\n",
+      "              Ein Nachweis mit Ablauf warnt nicht von selbst. Wer eine Qualifikation als\n              verbindlich führen will — etwa die Sachkunde nach § 34a GewO für die\n              Tätigkeiten, die sie verlangen —, setzt das unter Qualifikationen. CENTRIC\n              sperrt dann nicht, sondern warnt bei jedem Einsatz ohne sie.\n"],
+  ],
+};
 const NACHTRAG_ANLEGEN = {
   datei: "src/ansichten/mandantanlegen.jsx",
   stellen: [
@@ -157,6 +213,12 @@ const NACHTRAG_RECHNER = {
 const NACHTRAG_DETAIL = {
   datei: "src/ansichten/betreiberdetail.jsx",
   stellen: [
+    /* Nachtrag Review C-2 (P-7): der Nachlass trägt seine Art (Jahresvorauszahlung, Pilotrabatt, vereinbart) und zeigt Nachkommastellen (12,3 %). */
+    ["import { preisversionFuer } from \"../../server/lib/preise.mjs\";\nimport { nachlassProzentText } from \"../preisgestaltung.js\";\n",
+      "import { preisversionFuer } from \"../../server/lib/preise.mjs\";\n"],
+    ["<span>{{ jahresvorauszahlung: \"Jahresvorauszahlung\", pilot: \"Pilotrabatt\" }[p.gestaltung.rabattArt] || \"Vereinbarter Nachlass\"}</span>\n"
+      + "                  <span style={NUM}>−{nachlassProzentText(p.gestaltung.rabatt)}</span></div>)}",
+      "<span>Vereinbarter Nachlass</span>\n                  <span style={NUM}>−{Math.round(p.gestaltung.rabatt * 100)} %</span></div>)}"],
     ["import { paketAnzeige, leistungenAnzeige } from \"../stufen.js\";\nimport { preisversionFuer } from \"../../server/lib/preise.mjs\";\n",
       "import { paketAnzeige, leistungenAnzeige } from \"../stufen.js\";\n"],
     ["                {/* Preisquelle (P-1, P-7): Version des Vertrags, nur lesbar — gewechselt wird nur über POST /api/preisversion. */}\n"
@@ -275,7 +337,60 @@ const NACHTRAG_W89 = {
   ],
 };
 
+/* Nachtrag Tariftext (Textabgleich 11.12.2026, Beschlusslage 03.12. P-1/P-5): der Hilfetext unter „Fester Monatspreis statt Tarifrechnung“
+   nennt Grundgebühr, Zusatzplaner und Zusatzstandorte statt der abgeschafften Standortpreise und Mengenstaffel. Nur Text, kein Radius,
+   keine Farbe. Rückwärts angewandt ergibt sich der vorherige Stand byte-gleich. */
+const NACHTRAG_TARIFTEXT = {
+  datei: "src/ansichten/preisgestaltung.jsx",
+  stellen: [
+    ["Ersetzt Grundgebühr, Zusatzplaner, Zusatzstandorte und Pakete. Der Tarifwert", "Ersetzt Standortpreise, Mengenstaffel und Pakete. Der Tarifwert"],
+  ],
+};
+
+/* Nachtrag Konsolendurchgang 13.12.: Anlagedialog ohne Zugangsversprechen, Zugangsdatei mit echten Zeilenumbrüchen, lange
+   Namen und Adressen in „Selbststarts“ umbrechen (390 px). Nur Text, overflowWrap und umbrechende Zeilen der Anlage (390 px), kein Radius, keine Farbe. */
+const NACHTRAG_KONSOLE_1213 = [
+  { datei: "src/ansichten/mandantanlegen.jsx", stellen: [
+    ["hint=\"Nur als Kontakt gespeichert; es wird nichts versendet.\"", "hint=\"Diese Person richtet alles Weitere selbst ein.\""],
+    ["f.kontakt ? `Kontakt: ${f.kontakt}` : \"Ohne Kontakt-E-Mail — bitte nachtragen\",\n              \"Keine Zugangscodes. Betriebe mit Zugängen entstehen unter „Neuer Mandant“.\",",
+      "f.kontakt ? `Hauptzugang an ${f.kontakt}` : \"Hauptzugang ohne E-Mail — bitte nachtragen\","],
+    [">Mandant anlegen</Btn>", ">Anlegen und Zugang erzeugen</Btn>"],
+    ["<div style={{ display: \"grid\", gridTemplateColumns: \"repeat(auto-fit,minmax(140px,1fr))\", gap: 12, alignItems: \"end\" }}>",
+      "<div style={{ display: \"grid\", gridTemplateColumns: \"2fr 1fr 1fr auto\", gap: 12, alignItems: \"end\" }}>"],
+    ["<div key={i} style={{ display: \"flex\", flexWrap: \"wrap\", gap: 11,\n                alignItems: \"center\", marginBottom: 10 }}>",
+      "<div key={i} style={{ display: \"grid\", gridTemplateColumns: \"2fr 90px 130px auto auto auto\", gap: 11,\n                alignItems: \"center\", marginBottom: 10 }}>"],
+    ["<Inp value={q.name} placeholder=\"Bezeichnung\" style={{ flex: \"1 1 200px\", width: \"auto\" }}\n",
+      "<Inp value={q.name} placeholder=\"Bezeichnung\"\n"],
+    ["<Inp value={q.kurz} maxLength={4} placeholder=\"Kürzel\" style={{ width: 90 }}\n",
+      "<Inp value={q.kurz} maxLength={4} placeholder=\"Kürzel\"\n"],
+    ["<Sel value={q.gueltigMonate === null ? \"\" : q.gueltigMonate} style={{ width: 140 }}\n",
+      "<Sel value={q.gueltigMonate === null ? \"\" : q.gueltigMonate}\n"],
+    ["<div style={{ flexBasis: \"100%\", marginTop: -4, marginBottom: 4,\n                  display: \"flex\", flexWrap: \"wrap\", gap: 8 }}>",
+      "<div style={{ gridColumn: \"1 / -1\", marginTop: -4, marginBottom: 4,\n                  display: \"grid\", gridTemplateColumns: \"1fr 190px 190px\", gap: 8 }}>"],
+    ["style={{ fontSize: 12.5, flex: \"1 1 220px\", width: \"auto\" }} />",
+      "style={{ fontSize: 12.5 }} />"],
+    ["<Sel value={q.ebene || \"betrieb\"} style={{ fontSize: 12.5, width: 190, maxWidth: \"100%\" }}",
+      "<Sel value={q.ebene || \"betrieb\"} style={{ fontSize: 12.5 }}"],
+    ["<Sel value={q.bezug || \"person\"} style={{ fontSize: 12.5, width: 190, maxWidth: \"100%\" }}",
+      "<Sel value={q.bezug || \"person\"} style={{ fontSize: 12.5 }}"],
+  ] },
+  { datei: "src/ansichten/mandantneuanlegen.jsx", stellen: [["].join(\"\\n\");", "].join(\"\\\\n\");"]] },
+  { datei: "src/ansichten/selbststarts.jsx", stellen: [
+    ["fontWeight: 620, overflowWrap: \"anywhere\" }}>{s.name}", "fontWeight: 620 }}>{s.name}"],
+    ["fontWeight: 550, overflowWrap: \"anywhere\" }}", "fontWeight: 550 }}"],
+  ] },
+];
+
+/* WP-19.R (13.12.2026): Branchenempfehlung Rettungsdienst wie der Server (branchen.mjs: Paket „pflege“); nur eine Zeichenkette. */
+const NACHTRAG_RETTUNG = { datei: "src/ansichten/pakete.jsx", stellen: [['rettung: ["pflege"],', 'rettung: ["klinik"],']] };
+
 /** Heutiger Quelltext mit den alten Werten der Tabelle (und dem alten Farbliteral) zurückgesetzt. */
+/* Restkonsole 13.12.: der wirkungslose Knopf „Alle löschen“ im Rechnungsausgang ist entfernt (Aufbewahrungspflicht). */
+const NACHTRAG_RECHNUNGSKNOPF = { datei: "src/ansichten/betreiberrechnungen.jsx", stellen: [
+  ["        <CardHead>Rechnungsausgang</CardHead>\n",
+    "        <CardHead right={db.rechnungen.length > 0 && <Btn size=\"sm\" kind=\"danger\" onClick={akt.rechnungenLeeren}>Alle löschen</Btn>}>\n          Rechnungsausgang</CardHead>\n"],
+] };
+
 function rueckgerechnet(datei) {
   const stellen = BETREIBER_ZUORDNUNG[datei];
   let i = 0;
@@ -287,17 +402,17 @@ function rueckgerechnet(datei) {
   if (datei === FARBE.datei) t = t.replace(FARBE.nachher, FARBE.vorher);
   if (datei === NACHTRAG_PILOT.datei)
     for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
-  for (const n of [NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72]) if (datei === n.datei)
+  for (const n of [...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_RETTUNG]) if (datei === n.datei)
     for (const [neu, alt] of n.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   t = ohneW215(datei, t);   // W215: zuerst zurück, danach greifen die älteren Nachträge wie bisher
   return { text: t, ersetzt: i };
 }
 
 describe("V4-3b Betreiberkonsole: Messung", () => {
-  it("keine Form- und keine Farbliterale, alle 12 Dateien mit V4-Form und „voll V4“", async () => {
+  it("keine Form- und keine Farbliterale, alle 14 Dateien mit V4-Form und „voll V4“", async () => {
     const inv = await inventar();
     const e = jeHauptansicht(inv)[SCHNITT];
-    expect(e.sichtbar).toBe(13); /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): +src/ansichten/lohnfreigabe-freigaben.jsx (Betreiber › Selbststarts), vorher 12. */
+    expect(e.sichtbar).toBe(14); /* Meldungen 13.12.: +betreibermeldungen.jsx. */ /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): +src/ansichten/lohnfreigabe-freigaben.jsx (Betreiber › Selbststarts), vorher 12. */
     expect(e.ohneForm).toEqual([]);
     expect(e.farbLiterale).toBe(0);
     expect(e.farbrein).toBe(e.sichtbar);
@@ -311,7 +426,7 @@ describe("V4-3b Betreiberkonsole: Messung", () => {
     const inv = await inventar();
     const dateien = ohneNeuW107(SCHNITT, inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei).sort());
     /* W107 (Koordinator 04.12.2026, Zuordnung nach dem ersten Navigationsweg; Nachtrag pruefungen/w107-nachtrag.mjs NEU_SEIT_BASIS_W107): lohnfreigabe-freigaben.jsx hat keine Basis (kein alter Wert); streng geprüft in befundeNeuW107. */
-    expect(neuW107(SCHNITT)).toEqual(["src/ansichten/lohnfreigabe-freigaben.jsx"]);
+    expect(neuW107(SCHNITT)).toEqual(["src/ansichten/betreibermeldungen.jsx", "src/ansichten/lohnfreigabe-freigaben.jsx"]);
     expect(befundeNeuW107(SCHNITT, inv, ladeBasisFixture(WURZEL), lies)).toEqual([]);
     expect(Object.keys(BETREIBER_ZUORDNUNG).sort()).toEqual(dateien);
     for (const [datei, stellen] of Object.entries(BETREIBER_ZUORDNUNG)) {

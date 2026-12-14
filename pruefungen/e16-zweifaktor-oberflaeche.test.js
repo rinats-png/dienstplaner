@@ -109,7 +109,8 @@ describe("2. Gerätewechsel am Konto", () => {
     expect(q).toContain("api.faktorWechselBeginnen(email, passwort, appCode.trim())");
     expect(q).toContain("api.faktorWechselBestaetigen(email, passwort, neuCode.trim())");
     const teil = q.slice(q.indexOf("export function GeraetWechseln"));
-    expect(teil).toContain("data-konto-wechsel-geheimnis");
+    expect(teil).toContain("data-konto-wechsel-geheimnis");   // Kennzeichen am Schlüssel (Nr. 47: Baustein FaktorSchluessel)
+    expect(teil).toContain("<FaktorSchluessel");
     expect(teil).toContain("Ich habe die neuen Wiederherstellungscodes sicher abgelegt.");
     expect(teil).toContain("onFertig");
   });
@@ -166,7 +167,7 @@ describe("Review W14 zu dbc39e5a: L-3 Faktorcode nicht stehen lassen, L-4 Wechse
     expect(html).toContain("Code verbergen");
     expect(html).toContain("data-faktorcode-verbergen");
     const q = lies("src/ansichten/einladungen.jsx");
-    expect(q).toContain("onChange={(e) => { setWahl(e.target.value); setFaktorcode(null); }}");
+    expect(q).toContain("onChange={(e) => { setWahl(e.target.value); setFaktorcode(null); setZweit(null); }}");
     expect(q).toContain("<FaktorcodeErgebnis ergebnis={faktorcode} onVerbergen={() => setFaktorcode(null)} />");
     expect(q).toContain("useEffect(() => () => setFaktorcode(null), [])");
   });

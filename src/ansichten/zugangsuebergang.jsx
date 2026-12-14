@@ -10,26 +10,46 @@
    zusätzlich mit Rückfrage. Sichtbar nur mit aktivem Übergang (Entwurfsmodell aktiviert, heute dunkel) und
    mindestens einem gemeinsamen Code.
    ========================================================================== */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as SP from "../speicher.js";
-import { Btn, Card, CardHead, Lab, Pill, Sel } from "../ui/bausteine.jsx";
+import { Btn, Card, CardHead, Inp, Lab, Pill, Sel } from "../ui/bausteine.jsx";
+import { BESTAETIGUNG } from "./einladungen.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
-import { fDatum } from "../lib/datum.js";
+import { fDatum, zeitpunktText } from "../lib/datum.js";
 import { ROLLENBEZEICHNUNG } from "../lib/rollen.js";
 
 const ART = { ohnePerson: "ohne Person", platzhalter: "Platzhalterperson" };
 const BR_ART = { einheit: "Einheit", alle: "Alle Einheiten", keine: "nicht festgelegt", unbekannt: "unbekannte Einheit", mehrdeutig: "mehrdeutig (Einheit „ALLE“)" };
+
+/* `Card` hat keinen Innenabstand: Die Texte der Vertretungskarten rücken hier vom Rand ab; die Tabellen bringen ihren
+   eigenen Zellenabstand mit und bleiben randbündig. */
+const Rand = ({ children }) => <div style={{ padding: "0 var(--pad-x)" }}>{children}</div>;
+
+/* Ein deaktivierter oder entfernter Knopf verliert den Fokus an <body>. Nach dem Lauf geht er an das Ziel, das die Aktion
+   hinterlegt hat — nur, wenn er wirklich verloren ist (wer inzwischen woanders steht, bleibt dort). */
+function useFokusZurueck(laeuft) {
+  const ziel = useRef(null);
+  useEffect(() => {
+    if (laeuft || !ziel.current) return;
+    const el = ziel.current(); ziel.current = null;
+    if (el && (!document.activeElement || document.activeElement === document.body)) el.focus();
+  }, [laeuft]);
+  return ziel;
+}
 
 /* W198 (F32): Geltungsbereich der Betriebsratscodes ohne Person — nur, wenn der Server `brGeltung` liefert
    (CENTRIC_BR_GELTUNG_SERVER). Die Leitung wählt je Code eine Einheit oder „Alle Einheiten“; der Server prüft und protokolliert. */
 function BrGeltung({ br, api, nachher }) {
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState(null);
-  const setzen = async (c, wert) => {
+  const ziel = useFokusZurueck(laeuft);
+  const setzen = async (c, wert, auswahl) => {
     if (laeuft || !wert || !c.kennung) return;
     if (typeof window !== "undefined" && window.confirm
       && !window.confirm(`Geltungsbereich des Betriebsratszugangs …${c.kennung} festlegen? Wer ihn gerade nutzt, wird abgemeldet.`)) return;
+    /* Die Auswahl ist während des Laufs deaktiviert: danach geht der Fokus an sie zurück. */
+    ziel.current = () => (auswahl.isConnected ? auswahl : null);
     setLaeuft(true); setFehler(null);
     try { await api.brEinheitSetzen({ kennung: c.kennung, einheit: wert }); if (nachher) await nachher(); }
     catch (e) { setFehler(String((e && e.message) || e)); }
@@ -39,9 +59,9 @@ function BrGeltung({ br, api, nachher }) {
   return (
     <Card data-br-geltung>
       <CardHead right={<Lab>{br.offen ? `${br.offen} offen` : "alle festgelegt"}</Lab>}>Betriebsratszugänge ohne Person</CardHead>
-      <p className="leise">
+      <Rand><p className="leise">
         Ein Betriebsratszugang ohne Person sieht Einzelpersonendaten nur für den eingeräumten Geltungsbereich: eine Einheit
-        oder alle Einheiten. Ohne Festlegung sieht er keine. Die Änderung gilt ab der nächsten Anmeldung.</p>
+        oder alle Einheiten. Ohne Festlegung sieht er keine. Die Änderung gilt ab der nächsten Anmeldung.</p></Rand>
       <table className="raster">
         <thead><tr><th>Kennung</th><th>Geltungsbereich</th><th>Seit</th><th /></tr></thead>
         <tbody>
@@ -53,7 +73,7 @@ function BrGeltung({ br, api, nachher }) {
               <td>{c.seit ? fDatum(c.seit) : "—"}</td>
               <td>
                 {c.kennung ? <Sel aria-label={`Geltungsbereich …${c.kennung}`} disabled={laeuft} value=""
-                  onChange={(e) => setzen(c, e.target.value)}>
+                  onChange={(e) => setzen(c, e.target.value, e.target)}>
                   <option value="">Festlegen …</option>
                   {br.einheiten.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
                   <option value="ALLE">Alle Einheiten</option>
@@ -61,7 +81,7 @@ function BrGeltung({ br, api, nachher }) {
             </tr>))}
         </tbody>
       </table>
-      {fehler && <p role="alert" className="leise">{fehler}</p>}
+      {fehler && <Rand><p role="alert" className="leise">{fehler}</p></Rand>}
     </Card>);
 }
 
@@ -77,9 +97,13 @@ function BrVorbereitung({ v, einheiten, api, nachher }) {
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState(null);
   const [meldung, setMeldung] = useState("");
+  const ziel = useFokusZurueck(laeuft);
+  const statusRef = useRef(null);
   const einheitName = (id) => (id === "ALLE" ? BR_ART.alle : (einheiten.find((e) => e.id === id) || {}).name || "unbekannte Einheit");
-  const speichern = async (z, wert) => {
+  const speichern = async (z, wert, knopf) => {
     if (laeuft) return;
+    /* Nach Erfolg bleibt der Knopf gesperrt (nichts geändert): dann die Auswahl derselben Zeile. */
+    ziel.current = () => (knopf.isConnected ? (knopf.disabled ? knopf.closest("tr").querySelector("select") : knopf) : statusRef.current);
     setLaeuft(true); setFehler(null); setMeldung("");
     try {
       await api.brZustaendigkeitSetzen({ kennung: z.kennung, einheit: wert === "" ? null : wert });
@@ -93,10 +117,10 @@ function BrVorbereitung({ v, einheiten, api, nachher }) {
   return (
     <Card data-br-vorbereitung>
       <CardHead right={<Lab>{v.offen ? `${v.offen} offen` : "nichts offen"}</Lab>}>Zuständigkeiten der Vertretung vorbereiten</CardHead>
-      <p className="leise">
-        Hier legen Sie vorab fest, für welche Einheit ein Betriebsratszugang ohne Person zuständig sein soll. Die Vorbereitung
+      <Rand><p className="leise">
+        Hier legst du vorab fest, für welche Einheit ein Betriebsratszugang ohne Person zuständig sein soll. Die Vorbereitung
         ändert heute weder Rechte noch Sicht. Wirken kann sie erst, wenn die Begrenzung gesondert freigegeben und die Festlegung
-        ausdrücklich übernommen wird. Zum Speichern muss die Anmeldung frisch sein.</p>
+        ausdrücklich übernommen wird. Zum Speichern muss die Anmeldung frisch sein.</p></Rand>
       <table className="raster raster-stapel" aria-label="Betriebsratszugänge ohne Person">
         <thead><tr><th scope="col">Kennung</th><th scope="col">Heute eingeräumt</th><th scope="col">Vorbereitet</th><th scope="col">Ändern</th></tr></thead>
         <tbody>
@@ -122,17 +146,161 @@ function BrVorbereitung({ v, einheiten, api, nachher }) {
                       <option value="ALLE">Alle Einheiten</option>
                     </Sel>{" "}
                     <Btn size="sm" disabled={laeuft || neu === bisher} aria-label={`Speichern: Zuständigkeit …${z.kennung}`}
-                      onClick={() => speichern(z, neu)}>Speichern</Btn></>}
+                      onClick={(e) => speichern(z, neu, e.currentTarget)}>Speichern</Btn></>}
                 </td>
               </tr>);
           })}
         </tbody>
       </table>
-      {unklarePersonen > 0 && <p className="leise">
-        Personengebundene Betriebsratszugänge ohne eindeutige Einheit der Person: {unklarePersonen}. Für sie wird hier nichts
-        festgelegt; die Einheit steht an der Person.</p>}
-      <p role="status" className="leise">{meldung}</p>
-      {fehler && <p role="alert" className="leise">{fehler}</p>}
+      <Rand>
+        {unklarePersonen > 0 && <p className="leise">
+          Personengebundene Betriebsratszugänge ohne eindeutige Einheit der Person: {unklarePersonen}. Für sie wird hier nichts
+          festgelegt; die Einheit steht an der Person.</p>}
+        <p role="status" className="leise" tabIndex={-1} ref={statusRef}>{meldung}</p>
+        {fehler && <p role="alert" className="leise">{fehler}</p>}
+      </Rand>
+    </Card>);
+}
+
+/* E7W-LISTE: Liste der Benennungen der Vertretung für die Leitung — nur lesend, nur wenn der Server `vertretungListe` kennzeichnet
+   (CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG samt Verlustweg, Vorgabe aus). Die Liste zeigt Stand und Zeiten; keine Codes, keine
+   Personen, kein Rückrufweg (so liefert sie der Server). Benennen, Widersprechen und Gegenzeichnen gehen über ihre Wege; Recht,
+   Betrieb, Fristen und Rückrufweg prüft allein der Server, seine Absage steht als Text da. Der Zugangscode der Vertretung steht
+   nur im Zustand dieser Karte, bis sie verschwindet. Ohne Inline-Stile (W109).
+   `vorgabe`: ein schon geladener Stand (Prüfung des Renderns; sonst lädt die Karte selbst). */
+export const BENENNUNG_STAND = {
+  "wartet-auf-rueckruf": ["wartet auf verifizierten Rückruf", "warn"],
+  "wartet-auf-gegenzeichnung": ["wartet auf Gegenzeichnung", "warn"],
+  "wartet-auf-frist": ["Wartefrist läuft", "warn"],
+  wirksam: ["wirksam", "ok"],
+  widersprochen: ["widersprochen", "neutral"],
+  verfallen: ["verfallen", "neutral"],
+  ungueltig: ["nicht mehr gültig", "danger"],
+};
+const benennungZeit = (iso) => (iso ? zeitpunktText(iso) : "—");
+
+/* Widersprechen nimmt nur etwas weg (jederzeit); gegenzeichnen nur, wo der Betreiber den Rückruf vermerkt hat und nie die
+   eigene Benennung. `offen`: Der Server hat widersprochen, den Zugang aber noch nicht gesperrt — erneut widersprechen. */
+export const benennungAktionen = (b, offen = null) => ({
+  widersprechen: b.stand !== "widersprochen" || b.id === offen,
+  gegenzeichnen: b.stand === "wartet-auf-gegenzeichnung" && !b.vonMir,
+});
+
+const BESTAETIGEN_TEXT = { benennen: "Bestätigen und benennen", gegenzeichnen: "Bestätigen und gegenzeichnen",
+  weg: "Bestätigen und Weg übernehmen" };
+
+export function VertretungBenennungen({ api = SP, vorgabe = null }) {
+  const [liste, setListe] = useState(vorgabe);
+  const [fehler, setFehler] = useState(null);
+  const [aus, setAus] = useState(false);
+  const [laeuft, setLaeuft] = useState(false);
+  const [meldung, setMeldung] = useState("");
+  const [frage, setFrage] = useState(null);       // { art, aktion, id }: der Server verlangt eine frische Bestätigung
+  const [antwort, setAntwort] = useState("");
+  const [neu, setNeu] = useState(null);           // die eben angelegte Benennung samt Zugangscode (einmal gezeigt)
+  const [nachholen, setNachholen] = useState(null);
+  const [wegId, setWegId] = useState("");         // Kennung des Rückrufwegs, die der Betreiber der Leitung nennt
+  const statusRef = useRef(null);
+  const ziel = useFokusZurueck(laeuft);
+  const laden = async () => {
+    try { const d = await api.vertretungListe(); setListe(Array.isArray(d && d.benennungen) ? d.benennungen : []); return true; }
+    catch (e) {
+      if (e && (e.status === 401 || e.status === 403 || e.status === 404)) setAus(true);
+      else setFehler(String((e && e.message) || e));
+      return false;
+    }
+  };
+  useEffect(() => { if (!vorgabe) laden(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const ausfuehren = async (aktion, id = null) => {
+    if (laeuft) return;
+    if (aktion === "widersprechen" && typeof window !== "undefined" && window.confirm
+      && !window.confirm(`Der Benennung ${id} widersprechen? Sie zählt danach nie mehr, ihr Zugangscode wird gesperrt.`)) return;
+    const best = frage && frage.aktion === aktion && frage.id === id && antwort.trim() ? { [frage.art]: antwort.trim() } : undefined;
+    ziel.current = () => statusRef.current;
+    setLaeuft(true); setFehler(null); setMeldung("");
+    try {
+      if (aktion === "benennen") { setNeu(await api.vertretungBenennen(best)); setMeldung("Vertretung benannt."); }
+      else if (aktion === "weg") {
+        await api.vertretungWegBestaetigen(id, best); setWegId("");
+        setMeldung("Rückrufweg bestätigt. Eine Vertretung lässt sich darüber frühestens sieben Tage später benennen.");
+      }
+      else if (aktion === "gegenzeichnen") { await api.vertretungGegenzeichnen(id, best); setMeldung(`Benennung ${id} gegengezeichnet.`); }
+      else {
+        await api.vertretungWidersprechen(id); setNachholen(null); setMeldung(`Benennung ${id} widersprochen.`);
+        setNeu((n) => (n && n.id === id ? null : n));
+      }
+      setFrage(null);
+    } catch (e) {
+      const art = e && e.status === 403 && BESTAETIGUNG[e.bestaetigung] ? e.bestaetigung : null;
+      setFrage(art ? { art, aktion, id } : null);
+      if (aktion === "widersprechen" && e && (e.offen || e.status === 503)) setNachholen(id);
+      setFehler(String((e && e.message) || e));
+    }
+    setAntwort("");
+    await laden();
+    setLaeuft(false);
+  };
+
+  if (aus) return null;
+  return (
+    <Card data-vertretung-liste>
+      <CardHead right={<Lab>{liste ? `${liste.length} benannt` : "…"}</Lab>}>Benennungen der Vertretung</CardHead>
+      <Rand>
+        <p className="leise">
+          Eine Vertretung gibt im Verlustfall mit frei, wenn dem Betrieb eine zweite Leitung fehlt. Sie bekommt einen eigenen
+          Zugangscode ohne Planungsrechte. Wirksam wird die Benennung erst nach dem verifizierten Rückruf, der Gegenzeichnung
+          durch eine andere Leitung und frühestens nach 72 Stunden. Widersprechen geht jederzeit.</p>
+        {!liste && !fehler && <p role="status" className="leise">Wird geladen …</p>}
+        {liste && !liste.length && <p className="leise">Für diesen Betrieb ist keine Vertretung benannt.</p>}
+      </Rand>
+      {liste && liste.length > 0 && (
+        <table className="raster raster-stapel" aria-label="Benennungen der Vertretung">
+          <thead><tr><th scope="col">Kennung</th><th scope="col">Stand</th><th scope="col">Benannt</th><th scope="col">Frühestens wirksam</th><th scope="col">Widersprochen</th><th scope="col">Aktion</th></tr></thead>
+          <tbody>
+            {liste.map((b) => {
+              const [text, ton] = BENENNUNG_STAND[b.stand] || [String(b.stand), "warn"];
+              const darf = benennungAktionen(b, nachholen);
+              return (
+                <tr key={b.id} data-benennung={b.id}>
+                  <td data-label="Kennung">{b.id}{b.vonMir ? " (von dir benannt)" : ""}</td>
+                  <td data-label="Stand"><Pill size="sm" tone={ton}>{text}</Pill></td>
+                  <td data-label="Benannt">{benennungZeit(b.benannt)}</td>
+                  <td data-label="Frühestens wirksam">{benennungZeit(b.wirksamFruehestens)}</td>
+                  <td data-label="Widersprochen">{benennungZeit(b.widersprochen)}</td>
+                  <td data-label="Aktion">
+                    {darf.gegenzeichnen && <Btn size="sm" disabled={laeuft} aria-label={`Gegenzeichnen: ${b.id}`}
+                      onClick={() => ausfuehren("gegenzeichnen", b.id)}>Gegenzeichnen</Btn>}{" "}
+                    {darf.widersprechen && <Btn size="sm" disabled={laeuft} aria-label={`Widersprechen: ${b.id}`}
+                      onClick={() => ausfuehren("widersprechen", b.id)}>Widersprechen</Btn>}</td>
+                </tr>);
+            })}
+          </tbody>
+        </table>)}
+      <Rand>
+        {frage && (<p className="leise">
+          {BESTAETIGUNG[frage.art].hinweis}{" "}
+          <Inp type={BESTAETIGUNG[frage.art].typ} value={antwort} onChange={(e) => setAntwort(e.target.value)}
+            aria-label={BESTAETIGUNG[frage.art].label} placeholder={BESTAETIGUNG[frage.art].label} autoComplete="off" />{" "}
+          <Btn size="sm" kind="primary" disabled={laeuft || !antwort.trim()} onClick={() => ausfuehren(frage.aktion, frage.id)}>
+            {BESTAETIGEN_TEXT[frage.aktion] || "Bestätigen"}</Btn></p>)}
+        <p className="leise">
+          Vor dem ersten Benennen braucht der Betrieb einen bestätigten Rückrufweg. Der Betreiber hinterlegt ihn aus den
+          Vertragsunterlagen und nennt dir seine Kennung. Bestätige ihn nur, wenn du weißt, wer darüber angerufen wird. Wer
+          bestätigt, kann selbst keine Vertretung benennen; der Weg zählt erst sieben Tage später.</p>
+        <p><Inp type="text" value={wegId} onChange={(e) => setWegId(e.target.value)} aria-label="Kennung des Rückrufwegs"
+          placeholder="Kennung des Rückrufwegs" autoComplete="off" />{" "}
+          <Btn size="sm" disabled={laeuft || !wegId.trim()} onClick={() => ausfuehren("weg", wegId.trim())}>Rückrufweg bestätigen</Btn></p>
+        <p><Btn size="sm" disabled={laeuft} onClick={() => ausfuehren("benennen")}>Vertretung benennen</Btn></p>
+        {neu && neu.zugangscode && (
+          <div data-vertretung-code>
+            <Lab>Zugangscode der Vertretung (Benennung {neu.id})</Lab>
+            <p><code>{neu.zugangscode}</code></p>
+            <p className="leise">{neu.hinweis}</p>
+          </div>)}
+        <p role="status" className="leise" tabIndex={-1} ref={statusRef}>{meldung}</p>
+        {fehler && <p role="alert" className="leise">{fehler}</p>}
+      </Rand>
     </Card>);
 }
 
@@ -156,6 +324,9 @@ export function ZugangsUebergang({ sitz, api = SP, oeffnePerson, vorgabe = null 
   const [stand, setStand] = useState(vorgabe);
   const [fehler, setFehler] = useState(null);
   const [laeuft, setLaeuft] = useState(false);
+  const [meldung, setMeldung] = useState("");
+  const ziel = useFokusZurueck(laeuft);
+  const statusRef = useRef(null);
 
   const laden = async () => {
     try { setStand(await api.gemeinsameZugaenge()); setFehler(null); }
@@ -172,20 +343,26 @@ export function ZugangsUebergang({ sitz, api = SP, oeffnePerson, vorgabe = null 
   const v = stand && stand.vertretung;
   const vorbereitung = v && Array.isArray(v.zugaenge) && v.zugaenge.length
     ? <BrVorbereitung v={v} einheiten={einheiten} api={api} nachher={laden} /> : null;
-  const brKarten = br || vorbereitung ? <>{br}{vorbereitung}</> : null;
-  if (!stand || !stand.uebergang || !Array.isArray(stand.codes) || !stand.codes.length) return brKarten;
+  const benennungen = stand && stand.vertretungListe === true ? <VertretungBenennungen api={api} /> : null;
+  const brKarten = br || vorbereitung || benennungen ? <>{br}{vorbereitung}{benennungen}</> : null;
+  /* Bleibt stehen, wenn mit dem letzten Code die ganze Karte verschwindet. */
+  const status = <p role="status" className="leise" tabIndex={-1} ref={statusRef}>{meldung}</p>;
+  if (!stand || !stand.uebergang || !Array.isArray(stand.codes) || !stand.codes.length)
+    return meldung ? <><Card><Rand>{status}</Rand></Card>{brKarten}</> : brKarten;
   const u = stand.uebergang;
   const personen = (sitz && sitz.mandant && Array.isArray(sitz.mandant.personen)) ? sitz.mandant.personen : [];
   const personVon = (id) => personen.find((x) => x && String(x.id) === String(id)) || null;
   const name = (id) => { const p = personVon(id); return p ? `${p.vorname || ""} ${p.nachname || ""}`.trim() : null; };
 
-  const sperren = async (c) => {
+  const sperren = async (c, knopf) => {
     if (laeuft) return;
+    /* Mit der Zeile verschwindet der Knopf: dann die Meldung (nicht der nächste „Sperren“-Knopf). */
+    ziel.current = () => (knopf.isConnected ? knopf : statusRef.current);
     const rolle = ROLLENBEZEICHNUNG[c.rolle] || c.rolle;
     if (typeof window !== "undefined" && window.confirm
       && !window.confirm(`Gemeinsamen Code (${rolle}, Kennung …${c.kennung}) jetzt sperren? Wer ihn noch nutzt, ist danach abgemeldet.`)) return;
-    setLaeuft(true); setFehler(null);
-    try { await api.zugangSperren({ kennung: c.kennung }); await laden(); }
+    setLaeuft(true); setFehler(null); setMeldung("");
+    try { await api.zugangSperren({ kennung: c.kennung }); await laden(); setMeldung(`Gemeinsamer Code …${c.kennung} gesperrt.`); }
     catch (e) { setFehler(String((e && e.message) || e)); }
     finally { setLaeuft(false); }
   };
@@ -219,11 +396,12 @@ export function ZugangsUebergang({ sitz, api = SP, oeffnePerson, vorgabe = null 
                 <td style={NUM}>{c.kennung ? `…${c.kennung}` : "älterer Code"}</td>
                 <td style={{ textAlign: "right" }}>
                   {c.person && oeffnePerson && personVon(c.person) && <Btn size="sm" onClick={() => oeffnePerson(personVon(c.person).id)}>Person öffnen</Btn>}{" "}
-                  {c.kennung ? <Btn size="sm" disabled={laeuft} onClick={() => sperren(c)}>Sperren</Btn> : null}</td>
+                  {c.kennung ? <Btn size="sm" disabled={laeuft} onClick={(e) => sperren(c, e.currentTarget)}>Sperren</Btn> : null}</td>
               </tr>))}
           </tbody>
         </table>
         {fehler && <div role="alert" style={{ marginTop: 8, fontSize: 13, color: C.danger }}>{fehler}</div>}
+        {status}
         <Lab style={{ marginTop: 18 }}>Schritte zum persönlichen Zugang</Lab>
         <ol style={{ margin: "8px 0 0", paddingLeft: 20, fontSize: 13.5, lineHeight: 1.6, color: C.text, maxWidth: "70ch" }}>
           {SCHRITTE.map((s) => (

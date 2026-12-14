@@ -1,6 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { RADIUS_VORGABE } from "../../server/lib/geo.mjs";
-import { addDays, montag, ruhezeitEinstellungFehler } from "../regelwerk.js";
+import { s34aBranche, s34aEinrichten } from "../../server/lib/s34a.mjs";
+import { addDays, montag, ruhezeitEinstellungFehler, pausePflicht, toMin } from "../regelwerk.js";
 import { heute } from "./datum.js";
 import { uid } from "./format.js";
 import { testbetriebRegeln, AKTUELLE_PREISVERSION } from "../../server/lib/preise.mjs";
@@ -8,6 +9,10 @@ import { BRANCHEN, PALETTE, DIENST_VORLAGEN, MODELLE } from "./fachlogik.js";
 import { ROLLEN, MATRIX_STD } from "./rollen.js";
 import { zustellungStandard } from "./zustellung.js";
 
+
+/** Vorbelegte Pause einer neuen Dienstart: die gesetzliche Mindestpause (§ 4 ArbZG) zur Dauer — sonst meldet ein gerade
+ *  eingerichteter Betrieb an jedem Dienst „Ruhepause zu kurz“. */
+export const pauseVorgabe = (d) => pausePflicht((((toMin(d.ende) - toMin(d.start)) + 1440) % 1440 || 1440) / 60);
 
 /** Ein Betrieb ohne Daten, aber mit brauchbaren Voreinstellungen. */
 export function leererMandant(name, branche, anschrift, kontakt) {
@@ -17,7 +22,9 @@ export function leererMandant(name, branche, anschrift, kontakt) {
   return {
     id: uid("m"), name, branche: branche || "sonstige",
     anschrift: anschrift || "", kontakt: kontakt || "",
-    status: "test", seit: jetzt, bis: null, stichtag: 1,
+    /* `stichtag` ist das ENDE der Testphase (Datum) und wird erst vom Betreiber gesetzt. Kein Platzhalter: Eine
+       Zahl stand als „Noch NaN Tage im Testzeitraum“ in jedem neu angelegten Betrieb. */
+    status: "test", seit: jetzt, bis: null, stichtag: null,
     tarif: "basis", pakete: [], rabattGrund: 0,
     version: 5, stand: 1,
 
@@ -53,7 +60,7 @@ export function leererMandant(name, branche, anschrift, kontakt) {
         faktor: 1, form: "regel", fachkraftQuote: null, zweiterAbschnitt: null,
         mindest: { mo_do: 2, fr: 2, sa: 1, so: 1 }, mindestQual: {} },
       { id: "N", name: "Nachtdienst", kurz: "N", start: "22:00", ende: "06:00",
-        pause: 0, farbe: "#316C81", ort: "", posten: false, quelle: null,
+        pause: 30, farbe: "#316C81", ort: "", posten: false, quelle: null,
         faktor: 1, form: "regel", fachkraftQuote: null, zweiterAbschnitt: null,
         mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 }, mindestQual: {} },
     ],
@@ -128,8 +135,11 @@ export function mandantAnlegen({ name, branche, anschrift, kontakt, zusatzRollen
   const einheitId = m.einheiten[0].id;
   const rollen = [...START_ZUGAENGE.map((z) => z.rolle), ...(zusatzRollen || [])];
   const personen = rollen.map((r, i) => zugangsPerson(r, einheitId, i + 1));
-  return { ...m, personen };
+  return neuerBetrieb({ ...m, personen });
 }
+
+/** § 34a GewO (Betreiberentscheidung 12.12.2026): neue Sicherheitsbetriebe prüfen Bewachungsaufgaben verbindlich. */
+const neuerBetrieb = (m) => (s34aBranche(m.branche) ? s34aEinrichten(m, { seit: heute(), von: "anlage" }) : m);
 
 /** Alle Zugänge eines Betriebs mit ihrem Stand — für die Betreiberkonsole. */
 export function zugangsUebersicht(m) {
@@ -172,7 +182,7 @@ const br = BRANCHEN.find((b) => b[0] === f.branche) || BRANCHEN[BRANCHEN.length 
   const dienstarten = mo.dienste.map((k, i) => {
     const v = DIENST_VORLAGEN[k];
     return { id: v.kurz + (mo.dienste.slice(0, i).some((x) => DIENST_VORLAGEN[x].kurz === v.kurz) ? i : ""),
-      name: v.name, kurz: v.kurz, start: v.start, ende: v.ende, pause: 0, farbe: v.farbe,
+      name: v.name, kurz: v.kurz, start: v.start, ende: v.ende, pause: pauseVorgabe(v), farbe: v.farbe,
       ort: standorte[0].name, posten: false, quelle: null, faktor: 1,
       ruhezeitNeutral: false, rufbereitschaft: false,
       mindest: { mo_do: 1, fr: 1, sa: mo.vollkonti ? 1 : 0, so: mo.vollkonti ? 1 : 0 }, mindestQual: {} };
@@ -223,5 +233,5 @@ const br = BRANCHEN.find((b) => b[0] === f.branche) || BRANCHEN[BRANCHEN.length 
     therapie: {}, aushang: [], einstempeln: {},
     wuensche: [], tagesnotizen: {}, planstaende: {},
   };
-  return m;
+  return neuerBetrieb(m);
 }

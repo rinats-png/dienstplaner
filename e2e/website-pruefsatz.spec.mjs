@@ -413,6 +413,21 @@ test.describe("E-10 Kontaktformular (Serverweg)", () => {
     await expect(page.locator("#k-name")).toHaveValue("");
   });
 
+  /* Der Server verwirft eine Marke über zwei Stunden still (Antwort wie Erfolg): Das Skript holt vorher eine neue. */
+  test("lange offene Seite: vor dem Senden wird eine frische Marke geholt", async ({ page }) => {
+    await page.clock.install();
+    const marken = [];
+    page.on("request", (r) => { if (r.url().endsWith("/api/kontakt/marke")) marken.push(r.url()); });
+    const gesendet = await oeffnen(page, 390);
+    await expect.poll(() => marken.length).toBe(1);
+    await page.clock.fastForward("03:00:00");
+    await ausfuellen(page);
+    await page.getByRole("button", { name: "Anfrage senden" }).click();
+    await expect.poll(async () => { await page.clock.runFor(1000); return gesendet.length; }, { timeout: 15000 }).toBe(1);
+    /* Laden, vor dem Senden (alt), nach dem Erfolg. */
+    await expect.poll(() => marken.length).toBe(3);
+  });
+
   test("Feldfehler des Servers erscheinen am Feld; Versandfehler nennt die Adresse", async ({ page }) => {
     await oeffnen(page, 390, { status: 400, body: { ok: false, fehler: "eingabe", hinweis: "Bitte prüfen Sie die markierten Felder.",
       felder: { mail: "Bitte geben Sie eine gültige E-Mail-Adresse an." } } });
@@ -448,5 +463,50 @@ test.describe("E-10 Kontaktformular (Serverweg)", () => {
     await expect(page.locator(".recht")).toContainText("bei Bereinigungsläufen entfernt, sobald er älter als 30 Tage ist");
     await expect(page.locator(".recht")).not.toContainText("nach 30 Tagen gelöscht");
     await expect(page.locator(".recht")).not.toContainText("überträgt keine Daten an uns");
+  });
+});
+
+/* Vorgabe (mailto) und Rechner: Fehler aus dem technischen Durchgang 13.12. */
+test.describe("Formular und Rechner: Vorgabebau", () => {
+  test("ohne JavaScript schickt das Formular nichts (keine Angaben in der Adresse), Hinweis mit der Adresse", async ({ browser }) => {
+    const ctx = await browser.newContext({ javaScriptEnabled: false });
+    const page = await ctx.newPage();
+    await page.goto(`${server.url}/kontakt.html`, { waitUntil: "load" });
+    const anfragen = [];
+    page.on("request", (r) => { if (r.isNavigationRequest()) anfragen.push(r.url()); });
+    await page.locator("#k-name").fill("Rina Probe");
+    await page.getByRole("button", { name: "Nachricht vorbereiten" }).click();
+    await page.waitForTimeout(500);
+    expect(anfragen).toEqual([]);
+    expect(page.url()).toBe(`${server.url}/kontakt.html`);
+    await expect(page.locator("#kform noscript a")).toBeVisible();
+    await ctx.close();
+  });
+
+  test("mailto: nur Leerzeichen als Name zählt nicht; Betreff nennt den Namen ohne Betrieb; Zeilenenden CRLF", async ({ page }) => {
+    await page.goto(`${server.url}/kontakt.html`, { waitUntil: "load" });
+    const ziele = [];
+    await page.exposeFunction("merkeZiel", (u) => ziele.push(u));
+    await page.evaluate(() => window.navigation.addEventListener("navigate", (e) => window.merkeZiel(e.destination.url)));
+    await page.locator("#k-name").fill("   ");
+    await page.locator("#k-mail").fill("rina@example.org");
+    await page.locator("#k-text").fill("eins\nzwei");
+    await page.locator("#k-ds").check();
+    await page.getByRole("button", { name: "Nachricht vorbereiten" }).click();
+    await expect(page.locator("#k-hinweis")).toHaveText(/prüfen Sie die Pflichtfelder/);
+    expect(ziele).toEqual([]);
+    await page.locator("#k-name").fill("Rina Probe");
+    await page.getByRole("button", { name: "Nachricht vorbereiten" }).click();
+    await expect(page.locator("#k-hinweis")).toHaveText(/info@centric-dienstplanung\.de/);
+    await expect.poll(() => ziele.length).toBe(1);
+    const u = new URL(ziele[0]);
+    expect(u.searchParams.get("subject")).toBe("CENTRIC — Vorführung buchen — Rina Probe");
+    expect(u.searchParams.get("body")).toContain("eins\r\nzwei");
+  });
+
+  test("Rechner: Mehrzahl der zusätzlichen Planer-Zugänge", async ({ page }) => {
+    await page.goto(`${server.url}/preise.html`, { waitUntil: "load" });
+    await page.locator("#ring-planer [role=slider]").press("End");
+    await expect(page.locator("#zeilen")).toContainText("Planer-Zugänge über dem Kontingent");
   });
 });

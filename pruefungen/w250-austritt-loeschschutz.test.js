@@ -6,11 +6,12 @@
    A4 Betreiber-Lage ohne Inhalt; Auskunft: betroffene Person sieht die Zeile, die handelnde keine fremden Daten
    A5 Löschlauf-Vorschau nennt Namen mit Austritt; Protokoll ohne Namen
    A6 Oberfläche: prüft, fragt bei mehr als 12 Monaten, Rückfrage des Löschlaufs mit Namen
+   A7/A8 Die letzte Organisationsleitung ohne Austritt bekommt keinen Austritt (Regel und Voll-PUT, serverseitig)
    Synthetische Daten.
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { aufbauen } from "./hilfen/szenario.mjs";
-import { austrittFehler, austrittProtokollZeilen, austrittWeitZurueck, faelligeText, NAMEN_MAX } from "../server/lib/austritt.mjs";
+import { austrittFehler, letzteLeitungFehler, austrittProtokollZeilen, austrittWeitZurueck, faelligeText, NAMEN_MAX } from "../server/lib/austritt.mjs";
 import { spurFuerBetreiber } from "../server/lib/schutz.mjs";
 import { protokollZurPerson } from "../server/lib/auskunft.mjs";
 import { aktionenPlan } from "../src/app/aktionen/plan.js";
@@ -184,5 +185,38 @@ describe("W250 Oberfläche", () => {
     expect(await aktionenAusgaben({ melde: () => {} }).loeschlauf()).toEqual({ ergebnis: "abgebrochen" });
     expect(confirm.mock.calls[0][0]).toContain("• Probe, Vera (Austritt 31.03.2016)");
     vi.doUnmock("../src/speicher.js");
+  });
+});
+
+describe("W250 letzte Organisationsleitung", () => {
+  const L = (id, austritt = null, extra = {}) => ({ id, rolle: "leitung", status: "aktiv", eintritt: "2022-01-01", austritt, ...extra });
+  it("A7 Regel: nur ein neuer Austritt der letzten Leitung ohne Austritt wird abgewiesen", () => {
+    expect(letzteLeitungFehler(stand(L("a")), stand(L("a", "2027-01-31")))).toMatchObject({ code: "LETZTE_LEITUNG" });
+    for (const zweite of [L("b", "2027-06-30"), L("b", null, { status: "gesperrt" }), L("b", null, { anonym: true }), L("b", null, { rolle: "planer" })])
+      expect(letzteLeitungFehler(stand(L("a"), zweite), stand(L("a", "2027-01-31"), zweite)), JSON.stringify(zweite)).not.toBeNull();
+    expect(letzteLeitungFehler(stand(L("a"), L("b")), stand(L("a", "2027-01-31"), L("b")))).toBeNull();
+    expect(letzteLeitungFehler(stand(L("a"), L("b")), stand(L("a", "2027-01-31"), L("b", "2027-01-31")))).not.toBeNull();
+    expect(letzteLeitungFehler(stand(L("a", "2027-01-31")), stand(L("a", "2027-02-28")))).toBeNull();
+    expect(letzteLeitungFehler(stand(L("a", "2027-01-31")), stand(L("a")))).toBeNull();
+    /* Rolle und Entfernen: je die passende Meldung; mit Nachfolge geht beides. */
+    expect(letzteLeitungFehler(stand(L("a")), stand(L("a", null, { rolle: "planer" }))).grund).toContain("in eine andere Rolle versetzen");
+    expect(letzteLeitungFehler(stand(L("a"), L("p", null, { rolle: "planer" })), stand(L("p", null, { rolle: "planer" }))).grund).toContain("entfernen");
+    expect(letzteLeitungFehler(stand(L("a")), stand(L("a", null, { status: "gesperrt" }))).grund).toContain("stilllegen");
+    expect(letzteLeitungFehler(stand(L("a"), L("b")), stand(L("b")))).toBeNull();
+  });
+
+  it("A8 Voll-PUT: die einzige Leitung 422 ohne Änderung, mit Nachfolge 200", async () => {
+    const l = await raum("a8");
+    let g = await lesen(l.token);
+    const austreten = (b0) => { const b = kopie(b0); b.mandanten[0].personen.find((p) => p.rolle === "leitung").austritt = "2027-12-31"; return b; };
+    const r = await speichern(l.token, austreten(g.daten.bestand), g.daten.etag);
+    expect([r.status, r.daten.code], JSON.stringify(r.daten).slice(0, 200)).toEqual([422, "LETZTE_LEITUNG"]);
+    expect((await gespeichert(l.raum)).personen.find((p) => p.rolle === "leitung").austritt || null).toBeNull();
+    const zwei = await raum("a9", { rolle: "leitung" });
+    g = await lesen(zwei.token);
+    const b = kopie(g.daten.bestand);
+    b.mandanten[0].personen.find((p) => p.rolle === "leitung" && p.id !== "ziel").austritt = "2027-12-31";
+    const ok = await speichern(zwei.token, b, g.daten.etag);
+    expect(ok.status, JSON.stringify(ok.daten).slice(0, 200)).toBe(200);
   });
 });

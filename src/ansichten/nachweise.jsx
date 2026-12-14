@@ -2,12 +2,14 @@
 import { useMemo, useState } from "react";
 import { nachweisLage, nachweisStand } from "../lib/fachlogik.js";
 import { imDienst, NACHWEIS_VORLAUF } from "../../server/lib/fachpruefung.mjs";
-import { heute, fKurz } from "../lib/datum.js";
+import { heute, fDatum } from "../lib/datum.js";
 import { H1, Seg, Card, Leer, Pill, Btn, Avatar } from "../ui/bausteine.jsx";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { Kennzahlen } from "../gestalt/ansichten.jsx";
 import { C } from "../farben.js";
 import { darf } from "../lib/berechtigung.js";
+import { s34aAktiv, s34aBranche } from "../../server/lib/s34a.mjs";
+import { Bewachung34a } from "./s34a.jsx";
 
 /* =============================== NACHWEISE ============================== */
 export function Nachweise({ sitz, akt }) {
@@ -36,6 +38,8 @@ export function Nachweise({ sitz, akt }) {
         { label: "Fehlen", wert: nl.fehlt.length, ton: nl.fehlt.length ? "warn" : "ok", sub: "pflichtig, aber nicht hinterlegt" },
         { label: "Gültig", wert: alleZeilen.filter((x) => x.stand === "gueltig").length, ton: "ok" }]} />
 
+      {(s34aAktiv(m) || s34aBranche(m.branche)) && <Bewachung34a sitz={sitz} akt={akt} />}
+
       {/* W155 (Design 24): Filter in der Listenkarte, darunter die Liste als Tabelle Person / Nachweis / Stand wie die
           Referenz — dieselben Zeilen, Texte und Knöpfe wie vorher; bis 480 px stapelt raster-stapel jede Zeile (WP-35). */}
       <Card>
@@ -50,7 +54,7 @@ export function Nachweise({ sitz, akt }) {
           <Scrollbereich label="Nachweise, Tabelle mit Person, Nachweis und Stand" style={{ padding: "0 12px 12px" }}>
           <table className="raster raster-stapel" style={{ minWidth: 640 }}>
             <thead><tr>{["Person", "Nachweis", "Stand", ""].map((h, i) => (
-              <th key={i} style={{ background: "transparent", textAlign: i === 3 ? "right" : "left" }}>{h}</th>))}</tr></thead>
+              <th key={i} style={{ background: "transparent", textAlign: i === 3 ? "right" : "left" }}>{h || <span className="nurLeser">Aktionen</span>}</th>))}</tr></thead>
             <tbody>{gezeigt.slice(0, 60).map((x, i) => {
               const tone = x.stand === "abgelaufen" ? "danger" : x.stand === "laeuft_ab" ? "warn"
                 : x.stand === "fehlt" ? "warn" : "ok";
@@ -67,16 +71,16 @@ export function Nachweise({ sitz, akt }) {
                   <td data-label="Stand">
                     <span style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                       <Pill size="sm" tone={tone}>
-                        {x.stand === "abgelaufen" ? `abgelaufen ${fKurz(x.ablauf)}`
+                        {x.stand === "abgelaufen" ? `abgelaufen ${fDatum(x.ablauf)}`
                           : x.stand === "laeuft_ab" ? `noch ${x.tage} Tage`
                           : x.stand === "fehlt" ? (x.nurStatus ? "nicht bestätigt" : "nicht hinterlegt")
                           : x.nurStatus ? "liegt vor"
-                          : x.unbefristet ? "unbefristet" : `bis ${fKurz(x.ablauf)}`}</Pill>
+                          : x.unbefristet ? "unbefristet" : `bis ${fDatum(x.ablauf)}`}</Pill>
                       {x.datei && <Pill size="sm">Datei hinterlegt</Pill>}
                       {x.nurStatus && <Pill size="sm">nur Status</Pill>}
                     </span></td>
                   <td style={{ textAlign: "right" }}>
-                    {darf(sitz, "staff.edit") && (
+                    {darf(sitz, "staff.edit") && (!x.qual.s34a || !s34aAktiv(m) || darf(sitz, "org.edit")) && (
                       <Btn size="sm" onClick={() => akt.oeffneNachweis(x.person.id, x.qual.id)}>
                         {x.nurStatus ? (x.stand === "gueltig" ? "Ändern" : "Bestätigen")
                           : x.stand === "gueltig" && x.unbefristet ? "Ansehen" : "Erneuern"}</Btn>)}</td>
@@ -84,6 +88,8 @@ export function Nachweise({ sitz, akt }) {
             })}</tbody>
           </table>
           </Scrollbereich>)}
+        {gezeigt.length > 60 && <div style={{ padding: "0 22px 16px", fontSize: 12.5, color: C.dim }}>
+          60 von {gezeigt.length} Nachweisen angezeigt — die dringendsten zuerst.</div>}
       </Card>
     </div>);
 }

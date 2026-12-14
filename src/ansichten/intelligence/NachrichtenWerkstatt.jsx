@@ -1,0 +1,202 @@
+/* ==========================================================================
+   NACHRICHTEN-WERKSTATT (WP-I30 Rest, F5) — Karte für Planung und Leitung
+
+   Zeigt den ENTWURF einer Mitteilung an Beschäftigte (server/lib/intelligence/funktionen/nachrichten-werkstatt.mjs) und die Liste der Personen,
+   die angesprochen werden dürfen. Die Karte SENDET NICHTS: der Entwurf lässt sich bearbeiten und kopieren; jede Mitteilung verfasst und verschickt
+   ein Mensch über die bestehenden Wege. Bei Tagesvorlagen sind die Empfänger ALLE Beschäftigten der Einheit, nicht nur die Eingeteilten
+   (das steht deutlich da).
+
+   N1  Nur Leitung und Planung bekommen etwas gerendert; jede andere Rolle null (kein Platzhalter, auch kein Wort dazu).
+   N2  Die Karte fragt zuerst den Server (status); ohne `verfuegbar: true` wird nichts gezeigt, auch nicht bei Fehler oder Zwischenzustand.
+   N3  Gezeigt wird nur, was der Server liefert; die Herkunftskennzeichnung (V-P18) steht so da, wie der Server sie nennt, und wird nach einer
+       eigenen Änderung des Textes zu „… und manuell bearbeitet“ (herkunft.mjs, dieselbe Funktion wie am Server). Ohne Modelltext kommt das Wort „KI“
+       in dieser Datei nicht vor.
+   N4  Texte nur als Text (React-Escaping), keine Links, kein Roh-HTML; umbrechender Text, nichts Klickbares kleiner als 24 px.
+   N5  Kein console.*, kein Netz in dieser Datei: die Abrufe stehen in speicher.js; Kopieren nur auf Knopfdruck.
+   N6  Eine Mitteilung der Absenderin an Beschäftigte entsteht nicht hier: es gibt keinen Versand-Knopf.
+   ========================================================================== */
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Btn, Inp, Sel, Field } from "../../ui/bausteine.jsx";
+import { werkstattStatus, werkstattLaden } from "../../speicher.js";
+import { herkunftKennzeichnung } from "../../../server/lib/intelligence/herkunft.mjs";
+
+export const WERKSTATT_ROLLEN = Object.freeze(["leitung", "planer"]);
+export const WERKSTATT_TEXTE = Object.freeze({
+  titel: "Nachricht entwerfen",
+  einfuehrung: "Wähle eine Vorlage oder schreibe Stichworte. Du bekommst einen Textentwurf und siehst, wen die Nachricht erreichen würde. Es wird nichts gesendet.",
+  vorlage: "Vorlage", vorlageWahl: "Bitte wählen", datum: "Tag", monat: "Monat", dienstart: "Dienst", einheit: "Bereich", stichworte: "Stichworte (kurz, ohne Namen und ohne Gesundheitsangaben)",
+  sprache: "Sprache", knopf: "Entwurf erstellen", wartet: "Wird erstellt …", wahl: "Bitte wählen",
+  entwurf: "Entwurf", betreff: "Betreff", text: "Text", empfaenger: "Wer die Nachricht erreichen würde", keineEmpfaenger: "Niemand",
+  tagesvorlage: "Bei einem Tag und einem Bereich sind das alle Beschäftigten des Bereichs, nicht nur die Eingeteilten.",
+  gekuerzt: "Die Liste ist gekürzt.", nichtGesendet: "Nichts wurde gesendet. Die Nachricht verfasst und verschickt ein Mensch.",
+  kopieren: "Text kopieren", kopiert: "Kopiert.", original: "Deutsche Fassung",
+  eingabe: "Bitte eine Vorlage und die verlangten Angaben wählen oder Stichworte schreiben (3 bis 200 Zeichen).",
+  zuViele: "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.",
+  fehler: "Der Entwurf konnte nicht erstellt werden. Bitte noch einmal versuchen.",
+  entwurfTag: "Dieser Zeitraum ist im Dienstplan noch nicht veröffentlicht. Eine Nachricht an Beschäftigte dazu ist erst nach der Veröffentlichung möglich.",
+  vergangen: "Dieser Tag liegt in der Vergangenheit. Dazu wird keine Nachricht entworfen.",
+});
+const RAHMEN = { border: "1px solid currentColor", borderRadius: "var(--v4-r-klein)", padding: 12, maxWidth: "100%", overflowWrap: "anywhere" };
+const TAG = /^\d{4}-\d{2}-\d{2}$/;
+const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
+const text = (w) => (typeof w === "string" ? w : "");
+const SPRACHEN = { de: "Deutsch", en: "Englisch", pl: "Polnisch", tr: "Türkisch" };
+
+/** Wohlgeformte Anfrage aus den Eingaben, sonst null (der Server prüft ohnehin alles noch einmal). */
+export function werkstattAnfrage(vorlage, parameter, e) {
+  if (!vorlage || typeof vorlage !== "object" || typeof vorlage.id !== "string" || !Array.isArray(vorlage.parameter) || !e || typeof e !== "object") return null;
+  const a = { vorlage: vorlage.id };
+  for (const p of vorlage.parameter) {
+    const w = typeof e[p] === "string" ? e[p].trim() : "";
+    if (!w) return null;
+    if (p === "datum" && !TAG.test(w)) return null;
+    if (p === "monat" && !MONAT.test(w)) return null;
+    if (p === "stichworte" && ([...w].length < ((parameter && parameter.min) || 3) || [...w].length > ((parameter && parameter.max) || 200))) return null;
+    a[p] = w;
+  }
+  if (e.sprache && e.sprache !== "de") a.sprache = e.sprache;
+  return a;
+}
+
+/** Nur ein ausdrückliches „ja“ des Servers zeigt die Karte; Fehler, Zwischenzustände und alles andere heißen: nichts zeigen. */
+export const werkstattFrei = (s) => !!s && typeof s === "object" && s.verfuegbar === true && Array.isArray(s.vorlagen);
+
+/** Fragt den Entwurf ab. Gibt { ergebnis, meldung } zurück: nach 200 mit Entwurf oder Ablehnung das Ergebnis, sonst ein Satz in Worten. */
+export async function werkstattAusfuehren(anfrage, laden) {
+  if (!anfrage) return { ergebnis: null, meldung: WERKSTATT_TEXTE.eingabe };
+  try {
+    const r = await laden(anfrage);
+    if (r && r.status === 200 && r.daten && typeof r.daten === "object" && (r.daten.status === "ok" || r.daten.status === "abgelehnt")) return { ergebnis: r.daten, meldung: "" };
+    return { ergebnis: null, meldung: r && r.status === 429 ? WERKSTATT_TEXTE.zuViele : r && r.status === 400 ? WERKSTATT_TEXTE.eingabe : WERKSTATT_TEXTE.fehler };
+  } catch { return { ergebnis: null, meldung: WERKSTATT_TEXTE.fehler }; }
+}
+
+/** Der Entwurf, die Herkunft und die Empfänger; `bearbeitet` und `onText` gehören dem Behälter. */
+export function WerkstattEntwurf({ rolle, ergebnis, bearbeitetText, onText, onKopieren, kopiert }) {
+  if (!WERKSTATT_ROLLEN.includes(rolle)) return null;
+  const e = ergebnis;
+  if (!e || typeof e !== "object") return null;
+  if (e.status === "abgelehnt") return <p role="status">{text(e.text) || WERKSTATT_TEXTE.fehler}</p>;
+  if (e.status !== "ok" || !e.entwurf || typeof e.entwurf !== "object") return null;
+  const aktuell = typeof bearbeitetText === "string" ? bearbeitetText : text(e.entwurf.text);
+  const bearbeitet = aktuell !== text(e.entwurf.text);
+  const h = e.herkunft && typeof e.herkunft === "object" ? herkunftKennzeichnung({ herkunft: e.herkunft.herkunft, bearbeitet }) : null;
+  const liste = Array.isArray(e.empfaenger) ? e.empfaenger : [];
+  const tagesvorlage = !!e.vorlage && ["schichtwechsel", "planaenderung", "dienstbeginn_erinnerung"].includes(e.vorlage.id);
+  return (
+    <div>
+      <h4 style={{ margin: "10px 0 4px" }}>{WERKSTATT_TEXTE.entwurf}</h4>
+      <p><strong>{WERKSTATT_TEXTE.betreff}:</strong> {text(e.entwurf.betreff)}</p>
+      <Field label={WERKSTATT_TEXTE.text}>
+        <textarea className="inp" rows={6} style={{ width: "100%", boxSizing: "border-box" }} value={aktuell} onChange={(ev) => onText && onText(ev.target.value)} />
+      </Field>
+      {h && h.text ? <p role="note">{h.text}</p> : null}
+      {e.uebersetzung && typeof e.uebersetzung === "object" ? <p role="note">{text(e.uebersetzung.hinweis)}</p> : null}
+      {e.original && typeof e.original === "object" ? <details><summary>{WERKSTATT_TEXTE.original}</summary><p>{text(e.original.betreff)}</p><p>{text(e.original.text)}</p></details> : null}
+      <Btn onClick={() => onKopieren && onKopieren(aktuell)}>{WERKSTATT_TEXTE.kopieren}</Btn>
+      {kopiert ? <span role="status"> {WERKSTATT_TEXTE.kopiert}</span> : null}
+      <h4 style={{ margin: "10px 0 4px" }}>{WERKSTATT_TEXTE.empfaenger}</h4>
+      {tagesvorlage ? <p>{WERKSTATT_TEXTE.tagesvorlage}</p> : null}
+      {liste.length === 0 ? <p>{WERKSTATT_TEXTE.keineEmpfaenger}</p> : (
+        <ul style={{ margin: 0, paddingLeft: 18 }}>
+          {liste.map((p, i) => <li key={`${text(p && p.personId)}|${i}`}>{text(p && p.name)}</li>)}
+        </ul>)}
+      {e.gekuerzt === true ? <p>{WERKSTATT_TEXTE.gekuerzt}</p> : null}
+      <p>{WERKSTATT_TEXTE.nichtGesendet}</p>
+    </div>);
+}
+
+const nameVon = (x) => text(x && (x.name || x.kurz)) || text(x && x.id);
+
+/** Die Eingaben und das Ergebnis; ohne eigenen Zustand (der Behälter NachrichtenWerkstattKarte hält ihn). */
+export function WerkstattFormular({ rolle, katalog, einheiten, dienstarten, eingaben, busy, meldung, ergebnis, bearbeitetText, kopiert, onEingabe, onLos, onText, onKopieren }) {
+  if (!WERKSTATT_ROLLEN.includes(rolle)) return null;
+  const vorlagen = Array.isArray(katalog && katalog.vorlagen) ? katalog.vorlagen : [];
+  const vorlage = vorlagen.find((v) => v && v.id === eingaben.vorlage) || null;
+  const sprachen = Array.isArray(katalog && katalog.sprachen) ? katalog.sprachen.filter((s) => SPRACHEN[s]) : ["de"];
+  const liste = (a) => (Array.isArray(a) ? a.filter((x) => x && (typeof x.id === "string" || typeof x.id === "number")) : []);
+  const braucht = (p) => !!vorlage && Array.isArray(vorlage.parameter) && vorlage.parameter.includes(p);
+  return (
+    <section aria-label={WERKSTATT_TEXTE.titel} style={RAHMEN}>
+      <h3 style={{ marginTop: 0 }}>{WERKSTATT_TEXTE.titel}</h3>
+      <p>{WERKSTATT_TEXTE.einfuehrung}</p>
+      <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", marginBottom: 10 }}>
+        <Field label={WERKSTATT_TEXTE.vorlage}>
+          <Sel value={eingaben.vorlage} onChange={(ev) => onEingabe("vorlage", ev.target.value)}>
+            <option value="">{WERKSTATT_TEXTE.vorlageWahl}</option>
+            {vorlagen.map((v) => <option key={text(v.id)} value={text(v.id)}>{text(v.titel)}</option>)}
+          </Sel>
+        </Field>
+        {braucht("datum") ? <Field label={WERKSTATT_TEXTE.datum}><Inp type="date" value={eingaben.datum} onChange={(ev) => onEingabe("datum", ev.target.value)} /></Field> : null}
+        {braucht("monat") ? <Field label={WERKSTATT_TEXTE.monat}><Inp type="month" value={eingaben.monat} onChange={(ev) => onEingabe("monat", ev.target.value)} /></Field> : null}
+        {braucht("dienstart") ? (
+          <Field label={WERKSTATT_TEXTE.dienstart}>
+            <Sel value={eingaben.dienstart} onChange={(ev) => onEingabe("dienstart", ev.target.value)}>
+              <option value="">{WERKSTATT_TEXTE.wahl}</option>
+              {liste(dienstarten).map((d) => <option key={String(d.id)} value={String(d.id)}>{nameVon(d)}</option>)}
+            </Sel>
+          </Field>) : null}
+        {braucht("einheit") ? (
+          <Field label={WERKSTATT_TEXTE.einheit}>
+            <Sel value={eingaben.einheit} onChange={(ev) => onEingabe("einheit", ev.target.value)}>
+              <option value="">{WERKSTATT_TEXTE.wahl}</option>
+              {liste(einheiten).filter((x) => !x.pool).map((x) => <option key={String(x.id)} value={String(x.id)}>{nameVon(x)}</option>)}
+            </Sel>
+          </Field>) : null}
+        {braucht("stichworte") ? (
+          <Field label={WERKSTATT_TEXTE.stichworte}>
+            <textarea className="inp" rows={3} maxLength={200} style={{ width: "100%", boxSizing: "border-box" }} value={eingaben.stichworte} onChange={(ev) => onEingabe("stichworte", ev.target.value)} />
+          </Field>) : null}
+        {sprachen.length > 1 ? (
+          <Field label={WERKSTATT_TEXTE.sprache}>
+            <Sel value={eingaben.sprache} onChange={(ev) => onEingabe("sprache", ev.target.value)}>
+              {sprachen.map((s) => <option key={s} value={s}>{SPRACHEN[s]}</option>)}
+            </Sel>
+          </Field>) : null}
+      </div>
+      <Btn onClick={onLos} disabled={busy}>{WERKSTATT_TEXTE.knopf}</Btn>
+      <p role="status" aria-live="polite">{busy ? WERKSTATT_TEXTE.wartet : meldung}</p>
+      <WerkstattEntwurf rolle={rolle} ergebnis={ergebnis} bearbeitetText={bearbeitetText} kopiert={kopiert} onText={onText} onKopieren={onKopieren} />
+    </section>);
+}
+
+const LEER = { vorlage: "", datum: "", monat: "", dienstart: "", einheit: "", stichworte: "", sprache: "de" };
+
+/* --------------------------------------------------------------------------
+   Karte (Einhängepunkt Prioritäten). Nein, unklar oder Fehler des Status heißt: nichts zeigen, auch keinen Platzhalter.
+   `einheiten`, `dienstarten`: aus der Sicht der Rolle (sitz.mandant); mehr kennt die Oberfläche nicht.
+   -------------------------------------------------------------------------- */
+export function NachrichtenWerkstattKarte({ rolle, einheiten, dienstarten, status = werkstattStatus, laden = werkstattLaden }) {
+  const [katalog, setKatalog] = useState(null);
+  const [eingaben, setEingaben] = useState(LEER);
+  const [busy, setBusy] = useState(false);
+  const [antwort, setAntwort] = useState(null);
+  const [meldung, setMeldung] = useState("");
+  const [bearbeitet, setBearbeitet] = useState(null);
+  const [kopiert, setKopiert] = useState(false);
+  const aktiv = useRef(true);
+  useEffect(() => {
+    aktiv.current = true;
+    /* Andere Rollen fragen den Server gar nicht erst. */
+    if (WERKSTATT_ROLLEN.includes(rolle)) status().then((s) => { if (aktiv.current && werkstattFrei(s)) setKatalog(s); }).catch(() => {});
+    return () => { aktiv.current = false; };
+  }, [status, rolle]);
+  const los = useCallback(async () => {
+    const vorlage = katalog && katalog.vorlagen.find((v) => v && v.id === eingaben.vorlage);
+    const a = werkstattAnfrage(vorlage, katalog && katalog.stichworte, eingaben);
+    setBusy(true); setMeldung(""); setAntwort(null); setBearbeitet(null); setKopiert(false);
+    const r = await werkstattAusfuehren(a, laden);
+    if (aktiv.current) { setAntwort(r.ergebnis); setMeldung(r.meldung); setBusy(false); }
+  }, [katalog, eingaben, laden]);
+  const kopieren = useCallback((t) => {
+    /* Nur auf Knopfdruck und nur in die Zwischenablage; ohne Erlaubnis des Browsers bleibt es beim Text im Feld. */
+    try { Promise.resolve(navigator.clipboard.writeText(t)).then(() => { if (aktiv.current) setKopiert(true); }).catch(() => {}); } catch { /* kein Zugriff */ }
+  }, []);
+  if (!katalog || !WERKSTATT_ROLLEN.includes(rolle)) return null;
+  return (
+    <div className="abschnitt">
+      <WerkstattFormular rolle={rolle} katalog={katalog} einheiten={einheiten} dienstarten={dienstarten} eingaben={eingaben} busy={busy} meldung={meldung}
+        ergebnis={antwort} bearbeitetText={bearbeitet} kopiert={kopiert} onEingabe={(k, w) => setEingaben((x) => ({ ...x, [k]: w }))} onLos={los}
+        onText={setBearbeitet} onKopieren={kopieren} />
+    </div>);
+}

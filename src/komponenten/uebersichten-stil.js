@@ -148,7 +148,7 @@ button.uv-zelle{cursor:pointer;}
 .uv-chip.violett{background:var(--v4-violet-light, var(--st-still)); color:var(--v4-violet, var(--st-akzent));}
 .uv-schritt{gap:10px; padding:18px;}
 .uv-schritt.jetzt{outline:2px solid var(--st-akzent); outline-offset:-2px;}
-.uv-schritt.fremd{opacity:.72;}
+/* .uv-schritt.fremd: keine Abdunklung mehr (opacity .72 unterschritt 4,5:1, WCAG 1.4.3); die zuständige Rolle steht als Text im Schritt. */
 .uv-eintrag.dunkel{background:var(--st-hero-fl); color:var(--st-hero-ink);}
 .uv-k.dunkel .uv-eintrag small{color:var(--st-hero-leise);}
 .uv-schichtring{display:flex; align-items:center; gap:14px; margin-top:14px;}
@@ -249,6 +249,8 @@ button.uv-zelle{cursor:pointer;}
 .uv-za-band{position:absolute; height:40px; margin-top:2px; border:0; border-radius:var(--v4-r-mittel); padding:0 10px;
   background:color-mix(in srgb, var(--f) 18%, var(--st-kachel)); font-family:inherit; font-size:12.5px; font-weight:600;
   text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer;}
+.uv-za-ohne{position:absolute; left:0; bottom:0; max-width:100%; display:flex; gap:4px; overflow-x:auto;}
+.uv-za-ohne .uv-za-band{position:static; flex:none; margin-bottom:2px;}
 .uv-za-band.weiter{background:color-mix(in srgb, var(--f) 12%, var(--st-kachel)); border:1px dashed color-mix(in srgb, var(--f) 60%, transparent);}
 .uv-za-band.rot{background:var(--uv-rot-h); color:var(--uv-rot) !important; box-shadow:inset 0 0 0 1.5px var(--uv-rot);}
 .uv-za-band.warn{box-shadow:inset 0 0 0 1.5px var(--uv-warn);}

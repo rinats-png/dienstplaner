@@ -1,5 +1,6 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { rechteDerRolle } from "./rollen.js";
+import { krankSchrittErlaubt } from "../../server/lib/krankmeldung.mjs";
 
 /* RB-3 (Betreiberentscheidung 2026-11-11): Rechte, die ein Zugang der Altrolle „kunde" nicht hat — auch im
    Probierraum nicht und auch dann nicht, wenn im Rollenwähler eine Person mit Leitungsrolle gewählt ist. Wie
@@ -29,3 +30,8 @@ export function krankRolle(sitz) {
   if (!sitz || !sitz.person) return null;
   return kundenZugang(sitz) ? "kunde" : sitz.person.rolle;
 }
+
+/** Der Betriebsratszugang ist ein Prüfzugang: Anträge, Wünsche, Verfügbarkeit, Ist-Bestätigung und Krankmeldung weist der
+    Server ab (stempeln darf er). Die Oberfläche bietet diese Handlungen deshalb nicht an. */
+export const nurPruefzugang = (sitz) => krankRolle(sitz) === "betriebsrat";
+export const darfKrankMelden = (sitz) => krankSchrittErlaubt(krankRolle(sitz), "melden");

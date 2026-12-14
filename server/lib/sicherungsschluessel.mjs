@@ -186,3 +186,51 @@ export async function schluesselDesKontosZaehlen(accountId, { ablage = null, jet
   } catch { /* nicht zählbar: die Warnung erscheint trotzdem */ }
   return { anzahl, warnung: SK_WARNUNG_PASSWORT };
 }
+
+/* ==========================================================================
+   UMFANG UND ZWECK (Nr. 46)
+
+   Ein Schlüssel trägt seinen Umfang und seinen Zweck. Umfang „betrieb": die Vollausgabe im Katalog der Leitung
+   (sicherungen.mjs EXPORT_PERSON.leitung). Umfang „personal": zusätzlich die Personaldaten (Katalog „sicherung");
+   nur ausdrücklich gewählt, nur mit einem Zweck aus SK_ZWECKE und nur mit frischem zweitem Faktor (daten.mjs).
+   Ohne Angabe entsteht ein Schlüssel im Umfang „betrieb" für die Datensicherung — so legen bestehende Werkzeuge und
+   Skripte, die nur `tage` schicken, weiter Schlüssel an. Schlüssel aus der Zeit davor (ohne `umfang`) behalten ihren
+   Umfang bis zum Ablauf, damit laufende Sicherungen nicht ausfallen; die Liste weist sie aus.
+   Die Laufzeit richtet sich nach dem Zweck: wiederkehrende Abrufe länger, einmalige kurz.
+   ========================================================================== */
+export const SK_UMFAENGE = Object.freeze(["betrieb", "personal"]);
+export const SK_ZWECKE = Object.freeze({
+  datensicherung: Object.freeze({ umfang: "betrieb", hoechstTage: SK_HOECHST_TAGE, wiederkehrend: true, text: "Datensicherung" }),
+  lohnabrechnung: Object.freeze({ umfang: "personal", hoechstTage: 90, wiederkehrend: true, text: "Regelmäßige Lohnabrechnung" }),
+  anbieterwechsel: Object.freeze({ umfang: "personal", hoechstTage: 14, wiederkehrend: false, text: "Wechsel des Lohn- oder Personalsystems" }),
+  einzelfall: Object.freeze({ umfang: "personal", hoechstTage: 14, wiederkehrend: false, text: "Einmaliger Export (Anlass angeben)" }),
+});
+export const SK_ANMERKUNG_MAX = 120;
+/** Wie lange eine bestandene Bestätigung mit dem zweiten Faktor für dieselbe Sitzung und denselben Zweck wiederverwendet wird. */
+export const SK_FAKTOR_WIEDER_MS = 5 * 60 * 1000;
+
+/**
+ * Die Angaben zum Anlegen lesen. Rein; nie ein Ja im Zweifel.
+ * @param {any} rumpf
+ * @returns {{ ok: true, umfang: string, zweck: string, anmerkung: string|null, tage: number }
+ *   | { ok: false, fehler: string }}
+ */
+export function skAnlageLesen(rumpf) {
+  const r = rumpf && typeof rumpf === "object" && !Array.isArray(rumpf) ? rumpf : {};
+  const umfang = r.umfang === undefined || r.umfang === null ? "betrieb" : r.umfang;
+  if (!SK_UMFAENGE.includes(umfang)) return { ok: false, fehler: "Unbekannter Umfang (betrieb oder personal)." };
+  const zweck = r.zweck === undefined || r.zweck === null ? (umfang === "betrieb" ? "datensicherung" : null) : r.zweck;
+  if (zweck === null) return { ok: false, fehler: "Für einen Schlüssel mit Personaldaten ist ein Zweck anzugeben." };
+  const z = typeof zweck === "string" && Object.prototype.hasOwnProperty.call(SK_ZWECKE, zweck) ? SK_ZWECKE[zweck] : null;
+  if (!z) return { ok: false, fehler: "Unbekannter Zweck." };
+  if (z.umfang !== umfang) return { ok: false, fehler: "Zweck und Umfang passen nicht zusammen." };
+  const anm = typeof r.anmerkung === "string" ? r.anmerkung.replace(/\s+/g, " ").trim() : "";
+  if (anm.length > SK_ANMERKUNG_MAX) return { ok: false, fehler: `Der Anlass ist zu lang (höchstens ${SK_ANMERKUNG_MAX} Zeichen).` };
+  if (zweck === "einzelfall" && !anm) return { ok: false, fehler: "Für einen einmaligen Export ist der Anlass anzugeben." };
+  const standard = Math.min(SK_STANDARD_TAGE, z.hoechstTage);
+  const tage = Math.min(z.hoechstTage, Math.max(1, Math.floor(Number(r.tage)) || standard));
+  return { ok: true, umfang, zweck, anmerkung: anm || null, tage };
+}
+
+/** Umfang eines Schlüssels für Liste und Protokoll: betrieb, personal oder bisher (ohne Angabe angelegt). */
+export const skUmfangAnzeige = (sk) => (sk && SK_UMFAENGE.includes(sk.umfang) ? sk.umfang : "bisher");

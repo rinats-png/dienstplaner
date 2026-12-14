@@ -65,9 +65,9 @@ const person = (id, rolle, einheit, extra = {}) => ({ id, vorname: "V", nachname
 
 /** Eine Person mit jedem Feld aus sicht.mjs PERSONENFELDER (Schutzmerkmale, Kalender, Lohn …). */
 const vollePerson = (id, einheit) => person(id, "mitarbeiter", einheit, {
-  funktion: "Pflege", eintritt: "2020-01-01", austritt: null, imSchichtdienst: true, springer: false, teilzeit: false,
-  wochenstunden: 39, anonym: false, qualNachweise: [], kompetenzNachweise: [], einschraenkungen: {},
-  verfuegbarkeit: {}, wunschfrei: [], stundenuebertrag: 0, startsaldo: null, urlaubsanspruch: 30, urlaubsuebertrag: 0, mobil: "0",
+  funktion: "Pflege", eintritt: "2020-01-01", austritt: null, unterbrechungen: [{ von: "2021-01-01", ab: "2021-02-01" }], imSchichtdienst: true, schichtdienstAb: "2020-01-01", springer: false, teilzeit: false,
+  wochenstunden: 39, anonym: false, s34aRuht: false, qualNachweise: [], kompetenzNachweise: [], einschraenkungen: {},
+  verfuegbarkeit: {}, wunschfrei: [], stundenuebertrag: 0, startsaldo: null, kontobuchungen: [], urlaubsanspruch: 30, urlaubsanspruchJahr: {}, urlaubsuebertrag: 0, urlaubFrueher: null, arbeitszeitverteilung: null, mobil: "0",
   anschrift: "Weg 2", notfallkontakt: "Kontakt", zustellung: { mail: true }, pushSchluessel: null,
   kalenderVerweis: `kv-${id}`, kalenderGeheim: `kg-${id}`, kalenderStand: 1, weckzeit: null, benachrichtigung: {},
   kontrastmodus: false, feldmodus: false, thema: "hell", dichte: "normal", tour: null, einfuehrung: null,
@@ -149,6 +149,10 @@ function reicherBestand() {
     angeheftet: {},
     /* IMP-6 Teil 2: ein gültiges Schichtmodell (Dienstarten des Betriebs). */
     schichtmodelle: [{ id: "wechsel", name: "Wechsel", tage: ["F", "N", "-"], geaendertAm: "2026-01-01T00:00:00.000Z", geaendertVon: "l1", version: 1 }],
+    /* Urlaubskonten (nur über POST /api/urlaubskonto): je ein Konto in eigener und fremder Einheit, eines mit Arbeitsunfähigkeit. */
+    urlaubskonten: { m0: { ereignisse: [{ id: "uk1", typ: "pruefvermerk", text: "ok", am: "2026-01-02T08:00:00.000Z", von: { personId: "l1", rolle: "leitung" } },
+      { id: "uk2", typ: "arbeitsunfaehigkeit", vonTag: "2026-01-05", bisTag: "2026-01-06", nachweis: true, langandauernd: false, am: "2026-01-07T08:00:00.000Z", von: { personId: "l1", rolle: "leitung" } }] },
+      b1: { ereignisse: [{ id: "uk3", typ: "pruefvermerk", text: "ok", am: "2026-01-02T08:00:00.000Z", von: { personId: "l1", rolle: "leitung" } }] } },
     /* W83 P6 (4): eine künftige Fassung des Modells (Betriebsebene). */
     schichtmodellFassungen: { wechsel: [{ gueltigAb: "2099-01-01", tage: ["N", "F", "-"], geaendertAm: "2026-01-01T00:00:00.000Z", geaendertVon: "l1", version: 1 }] },
   }] };

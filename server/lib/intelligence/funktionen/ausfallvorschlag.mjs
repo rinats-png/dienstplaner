@@ -28,6 +28,12 @@
       nicht in die Ausgabe.
    8  Ausgabe: Kennungen, Name aus der Sicht, Dienstkürzel und -zeit, Punkte, Hinderung (Regelkennung),
       Spielraum und ruhezeit.ist in Minuten — nichts sonst. Deterministisch.
+   9  Lösungswege (nur wenn es keinen direkten Kandidaten gibt; jeder vom Rechenkern einzeln durchgerechnet):
+      Tauschkette (A übernimmt den Dienst des Ausfalls, B übernimmt A's bisherigen Dienst; beide Schritte
+      „direkt zulässig“ nach der Engine) und, wenn weder ein Kandidat noch ein Weg bleibt, „nicht lösbar ohne
+      Regelabweichung“ mit der betroffenen Ruheregel und dem Spielraum in Minuten. Teilung, Verschiebung, Bereitschaft,
+      Mehrarbeit und der Weg über einen anderen Standort sind NICHT gebaut (Produktentscheidung offen, siehe
+      docs/acc45/wp-i20-nachweis.md). Nichts wird eingeteilt; ein Weg ist ein Vorschlag.
    ========================================================================== */
 import { bestandFuerRolle } from "../../rechte.mjs";
 import { addDays } from "../../regelwerk.mjs";
@@ -55,6 +61,8 @@ class AusFehler extends KiFehler {
 export const F3_TEXT = "Der erklärende Text ist derzeit nicht verfügbar. Die Kandidaten unten sind vollständig und geprüft.";
 export const F3_HINWEIS = "Vorschlag, noch keine Änderung";
 export const AUSFALL_GRENZEN = Object.freeze({ ausfaelle: 5, tageJeAusfall: 7, tageGesamt: 14, personen: 400 });
+/** Obergrenzen der Wegesuche je Ausfalltag (zählend statt nach der Uhr: gleiche Eingabe, gleiche Ausgabe). */
+export const WEGE_GRENZEN = Object.freeze({ tauschpartner: 6, wege: 3 });
 
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
 const istObj = (w) => !!w && typeof w === "object" && !Array.isArray(w);
@@ -100,6 +108,43 @@ const rechenbar = (m) => ({ ...m, personen: liste(m.personen).sort(nachKennung),
 
 const name = (p) => `${p.vorname ?? ""} ${p.nachname ?? ""}`.trim();
 
+
+const dienstInfo = (da) => ({ id: String(da.id), kurz: typeof da.kurz === "string" ? da.kurz : (typeof da.name === "string" ? da.name : String(da.id)),
+  beginn: da.start ?? null, ende: da.ende ?? null,
+  ...(da.zweiterAbschnitt && da.zweiterAbschnitt.start && da.zweiterAbschnitt.ende ? { zweiter: { beginn: da.zweiterAbschnitt.start, ende: da.zweiterAbschnitt.ende } } : {}) });
+
+/**
+ * Tauschketten der Tiefe 2 für den ausgefallenen Dienst `da` am Tag `d` (nur im Speicher auf Kopien gerechnet):
+ * A (hat an dem Tag einen anderen Dienst X) übernimmt `da` — nur wenn die Engine A für `da` direkt zulässt, nachdem A
+ * X abgegeben hat — und B übernimmt X — nur wenn die Engine B für X direkt zulässt, nachdem A `da` übernommen hat.
+ * Reihenfolge: nach Personenkennung; höchstens WEGE_GRENZEN.tauschpartner geprüfte Partner, höchstens WEGE_GRENZEN.wege Wege.
+ * Wer an dem Tag fehlt (Ausfall, offener Fall), hat in `gedacht` keinen Dienst und kommt nie als A oder B vor.
+ */
+function tauschketten(gedacht, d, da, opt) {
+  const wege = [];
+  let geprueft = 0;
+  for (const a of gedacht.personen) {
+    if (wege.length >= WEGE_GRENZEN.wege || geprueft >= WEGE_GRENZEN.tauschpartner) break;
+    let xId = null;
+    try { xId = personTag(gedacht, a, d).dienstId || null; } catch { xId = null; }
+    const xda = xId ? gedacht.dienstarten.find((x) => gleich(x.id, xId)) : null;
+    if (!xda || xda.posten || gleich(xda.id, da.id)) continue;
+    geprueft++;
+    const mitA = (wert) => ({ ...gedacht, abweichungen: { ...gedacht.abweichungen, [`${a.id}|${d}`]: wert } });
+    const ohneX = mitA("-");
+    if (!ersatzKandidaten(ohneX, d, String(da.id), opt).direkt.some((c) => gleich(c.personId, a.id))) continue;
+    const mitDa = mitA(String(da.id));
+    const b = ersatzKandidaten(mitDa, d, String(xda.id), opt).direkt.find((c) => !gleich(c.personId, a.id));
+    if (!b) continue;
+    const pb = gedacht.personen.find((x) => gleich(x.id, b.personId));
+    if (!pb) continue;
+    wege.push({ weg: "tauschkette", schritte: [
+      { personId: String(a.id), name: name(a), uebernimmt: dienstInfo(da), ruheIstMin: ruheIst(ohneX, a, d, da) },
+      { personId: String(pb.id), name: name(pb), uebernimmt: dienstInfo(xda), ruheIstMin: ruheIst(mitDa, pb, d, xda) }] });
+  }
+  return wege;
+}
+
 /**
  * @param {{
  *   sitzung: { rolle: string, person: string, bestand: string, betrieb?: number|string },
@@ -140,13 +185,13 @@ export async function ausfallVorschlag(o) {
       const p = r.personen.find((x) => gleich(x.id, a.personId));
       for (const d of a.tage) {
         const kopf = { personId: a.personId, datum: d, hinweis: F3_HINWEIS };
-        if (!p) { aus.push({ ...kopf, name: null, status: "unbekannt", dienst: null, direkt: [], nahe: [] }); continue; }
+        if (!p) { aus.push({ ...kopf, name: null, status: "unbekannt", dienst: null, direkt: [], nahe: [], wege: [], abweichung: null }); continue; }
         /* Der Dienst, den die Person ohne den Ausfall hätte: die Sicht ohne ihre Abwesenheiten am Tag. */
         const ohneAbw = { ...r, abwesenheiten: r.abwesenheiten.filter((x) => !gleich(x.personId, p.id)) };
         let dienstId = null;
         try { dienstId = personTag(ohneAbw, p, d).dienstId || null; } catch { dienstId = null; }
         const da = dienstId ? r.dienstarten.find((x) => gleich(x.id, dienstId)) : null;
-        if (!da) { aus.push({ ...kopf, name: name(p), status: "kein_dienst", dienst: null, direkt: [], nahe: [] }); continue; }
+        if (!da) { aus.push({ ...kopf, name: name(p), status: "kein_dienst", dienst: null, direkt: [], nahe: [], wege: [], abweichung: null }); continue; }
         /* Gedacht: genau diese Person fehlt an genau diesem Tag (neutral, nur im Speicher). */
         const fehlen = [p, ...r.personen.filter((q) => !gleich(q.id, p.id) && imFall(q.id, d))];
         const gedacht = { ...r, abwesenheiten: [...r.abwesenheiten, ...fehlen.map((q, i) => ({ id: `f3-gedacht-${i}`, personId: q.id, art: "abwesend", von: d, bis: d }))] };
@@ -159,11 +204,16 @@ export async function ausfallVorschlag(o) {
           const nahe = k.nahe.slice(0, KANDIDATEN_MAX)
             .map((c) => ({ personId: String(c.personId), name: name(person(c.personId)), punkte: c.punkte, hinderung: c.hinderung,
               spielraumMin: c.spielraumMin, ruheIstMin: c.ruheVorMin }));
-          aus.push({ ...kopf, name: name(p), status: "ok",
-            dienst: { id: String(da.id), kurz: typeof da.kurz === "string" ? da.kurz : (typeof da.name === "string" ? da.name : String(da.id)),
-              beginn: da.start ?? null, ende: da.ende ?? null },
-            direkt, nahe });
-        } catch { aus.push({ ...kopf, name: name(p), status: "nicht_rechenbar", dienst: null, direkt: [], nahe: [] }); }
+          /* Nur ohne direkten Kandidaten: Tauschketten; bleibt auch dann nichts, die Aussage „nicht lösbar ohne Regelabweichung“. */
+          let wege = [], wegeFehler = false;
+          if (!direkt.length) {
+            try { wege = tauschketten(gedacht, d, da, { vorgabenBudget, nachtraege: nachtraegeAmRand() }); } catch { wege = []; wegeFehler = true; }
+          }
+          /* Ein Fehler der Wegesuche ist keine Aussage „nicht lösbar“: dann bleibt es bei Kandidaten und Near-Miss. */
+          const abweichung = direkt.length || wege.length || wegeFehler ? null
+            : { aussage: "nicht_loesbar_ohne_regelabweichung", regel: nahe.length ? nahe[0].hinderung : null, spielraumMin: nahe.length ? nahe[0].spielraumMin : null };
+          aus.push({ ...kopf, name: name(p), status: "ok", dienst: dienstInfo(da), direkt, nahe, wege, abweichung });
+        } catch { aus.push({ ...kopf, name: name(p), status: "nicht_rechenbar", dienst: null, direkt: [], nahe: [], wege: [], abweichung: null }); }
       }
     }
     return aus;

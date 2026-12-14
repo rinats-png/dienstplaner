@@ -10,6 +10,9 @@ const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 export function modulstandNachladen(bestand) {
   const mandanten = istObjekt(bestand) && Array.isArray(bestand.mandanten) ? bestand.mandanten : [];
   return mandanten.some((m) => {
+    /* § 5 Abs. 2 ArbZG: ohne „am“ vom Server gilt die Ausnahme in der Planung der Oberfläche noch nicht (sie bliebe gesperrt). */
+    const abs2 = istObjekt(m) && istObjekt(m.einstellungen) ? m.einstellungen.ruhezeitAusnahmeAbs2 : null;
+    if (istObjekt(abs2) && typeof abs2.am !== "string") return true;
     const bm = istObjekt(m) && istObjekt(m.einstellungen) && istObjekt(m.einstellungen.branchenmodule) ? m.einstellungen.branchenmodule : {};
     return Object.values(bm).some((e) => istObjekt(e) && (
       (e.an === true && typeof e.eingeschaltetAm !== "string")

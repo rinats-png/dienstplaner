@@ -1,0 +1,158 @@
+# E-DEPLOY-1a, Stufe C: einen abgenommenen Kandidaten ausliefern (Tor-Aktion „ausliefern“, K2).
+# Nur nach Genehmigung des Betreibers in der Umgebung produktion (Prüfer: Betreiber, prevent_self_review, nur main).
+# Das Tor liefert nur ein Paar aus Commit und Bild aus, das es selbst aus main gebaut und abgenommen hat, nur nach
+# vorn (Nachfahre des laufenden Stands) und jedes Bild nur einmal. Vorgabe: rueckweg=gesperrt (E3, fail-closed).
+#
+# Job pruefen (ohne Geheimnisse): Eingaben, Linie von main, CI-Status.
+# Job ausliefern (Umgebung produktion, Geheimnis TOR_K2): kein Checkout, keine Fremd-Actions; Eingaben nur über env:.
+#   Prüft vor dem Laden des Schlüssels, dass der Betreiber (FREIGEBER) diesen Lauf genehmigt und nicht selbst gestartet hat.
+# Weitere Geheimnisse der Umgebung: TOR_ZIEL, TOR_KNOWN_HOSTS (wie freigabe.yml).
+name: "Tor: Ausliefern"
+run-name: "ausliefern ${{ inputs.commit }} ${{ inputs.bild }} rueckweg=${{ inputs.rueckweg }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "Commit (40 Hex), wie von freigabe.yml abgenommen"
+        type: string
+        required: true
+      bild:
+        description: "Bild-ID sha256:<64 Hex>, wie von freigabe.yml abgenommen"
+        type: string
+        required: true
+      rueckweg:
+        description: "Darf Stufe A später von diesem Stand zurück? (Vorgabe: gesperrt)"
+        type: choice
+        options: [gesperrt, erlaubt]
+        default: gesperrt
+
+permissions: {}
+
+concurrency:
+  group: tor-ausliefern
+  cancel-in-progress: false
+
+jobs:
+  pruefen:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Eingaben, Linie von main, CI-Status
+        env:
+          COMMIT: ${{ inputs.commit }}
+          BILD: ${{ inputs.bild }}
+          RUECKWEG: ${{ inputs.rueckweg }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Eingabe commit ist keine volle Commit-Kennung"; exit 1; }
+          [[ "$BILD" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::Eingabe bild ist keine Bild-ID sha256:<64 Hex>"; exit 1; }
+          [[ "$RUECKWEG" == gesperrt || "$RUECKWEG" == erlaubt ]] || { echo "::error::Eingabe rueckweg ungültig"; exit 1; }
+          rc=0
+          bash tor/lib/auf-main.sh . "$COMMIT" refs/remotes/origin/main || rc=$?
+          ((rc == 0)) || { echo "::error::Commit liegt nicht auf der ersten Elternlinie von main"; exit 1; }
+          ci="$(bash tor/werkzeug/ci-status.sh "$REPO" "$COMMIT")" || { echo "::error::$ci"; exit 1; }
+          echo "$ci"
+          # ED-7 A: Ohne gültige Erklärung zur Datenverträglichkeit liefert das Tor aus, geht aber bei einem Fehlschlag
+          # NICHT selbst zurück: Der Dienst bleibt gestört, bis der Betreiber entschieden hat. Der Server prüft die
+          # Erklärung beim Ausliefern gegen die dann laufende Revision; hier steht nur die Vorschau.
+          rw="$(git show "$COMMIT:deploy/rueckweg-datenstand" 2>/dev/null | head -c 2000 | python3 -I -S deploy/rueckweg-daten.py pruefen || true)"
+          [[ "$rw" =~ ^RUECKWEG-ERKLAERUNG\ [a-z-]+(\ [a-z]+=[A-Za-z0-9./_-]+)*$ ]] || rw="RUECKWEG-ERKLAERUNG nicht-ermittelbar"
+          echo "$rw"
+          printf '### Zur Freigabe\n\ncommit=%s\n\nbild=%s\n\nrueckweg=%s\n\n%s\n\n%s\n' "$COMMIT" "$BILD" "$RUECKWEG" "$ci" "$rw" >>"$GITHUB_STEP_SUMMARY"
+
+  ausliefern:
+    needs: pruefen
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: produktion
+    permissions:
+      actions: read
+    env:
+      # Numerische Konto-ID des Betreibers: Logins lassen sich umbenennen und neu vergeben. FREIGEBER nur zur Anzeige.
+      FREIGEBER: rinats-png
+      FREIGEBER_ID: "256062868"
+    steps:
+      - name: Unabhängige Freigabe prüfen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          LAUF: ${{ github.run_id }}
+          AUSLOESER: ${{ github.triggering_actor }}
+          GESTARTET: ${{ github.actor }}
+          GESTARTET_ID: ${{ github.actor_id }}
+        run: |
+          set -euo pipefail
+          # Genehmigungen gelten je Lauf, nicht je Versuch: Ein Wiederholungslauf könnte mit der alten Genehmigung
+          # durchgehen. Deshalb nur der erste Versuch; nach einer Störung einen neuen Lauf starten.
+          [[ "${GITHUB_RUN_ATTEMPT:-}" == 1 ]] || { echo "::error::Wiederholungslauf: bitte einen neuen Lauf starten"; exit 1; }
+          # Zusätzlich zur Umgebungsregel (Prüfer, prevent_self_review): Diesen Lauf hat für die Umgebung produktion
+          # genau der Betreiber genehmigt, und er hat ihn weder gestartet noch erneut angestoßen. Fehlt die Genehmigung
+          # (Umgebung ohne Prüfer, falsch eingestellt), endet der Lauf hier, bevor der Schlüssel geladen wird.
+          [[ "$FREIGEBER_ID" =~ ^[1-9][0-9]*$ && "$GESTARTET_ID" =~ ^[1-9][0-9]*$ ]] ||
+            { echo "::error::Konto-IDs nicht ermittelbar"; exit 1; }
+          [[ "$AUSLOESER" != "$FREIGEBER" && "$GESTARTET" != "$FREIGEBER" && "$GESTARTET_ID" != "$FREIGEBER_ID" ]] ||
+            { echo "::error::Der Lauf wurde vom Freigeber selbst gestartet; so gibt es keine unabhängige Freigabe"; exit 1; }
+          genehmigt="$(gh api "repos/$REPO/actions/runs/$LAUF/approvals" \
+            --jq '.[] | select(.state == "approved") | select(any(.environments[]; .name == "produktion")) | "\(.user.id) \(.user.login)"')" ||
+            { echo "::error::Genehmigungen nicht lesbar"; exit 1; }
+          # Verglichen wird die ID (erstes Feld); der Auslöser zusätzlich über seinen Login (zweites Feld).
+          ids="$(cut -d' ' -f1 <<<"$genehmigt")" logins="$(cut -d' ' -f2 <<<"$genehmigt")"
+          grep -qxF -- "$FREIGEBER_ID" <<<"$ids" || { echo "::error::keine Genehmigung des Betreibers für produktion"; exit 1; }
+          ! grep -qxF -e "$AUSLOESER" -e "$GESTARTET" <<<"$logins" && ! grep -qxF -- "$GESTARTET_ID" <<<"$ids" || { echo "::error::Selbstgenehmigung"; exit 1; }
+          echo "Genehmigung des Betreibers für produktion liegt vor."
+      - name: Ausliefern (K2)
+        env:
+          COMMIT: ${{ inputs.commit }}
+          BILD: ${{ inputs.bild }}
+          RUECKWEG: ${{ inputs.rueckweg }}
+          TOR_SCHLUESSEL: ${{ secrets.TOR_K2 }}
+          TOR_ZIEL: ${{ secrets.TOR_ZIEL }}
+          TOR_KNOWN_HOSTS: ${{ secrets.TOR_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ && "$BILD" =~ ^sha256:[0-9a-f]{64}$ && "$RUECKWEG" =~ ^(gesperrt|erlaubt)$ ]] ||
+            { echo "::error::Eingaben ungültig"; exit 1; }
+          # --- Verbindung (gleich in freigabe.yml, ausliefern.yml, website.yml) ---
+          [[ "$TOR_ZIEL" =~ ^[a-z_][a-z0-9_-]{0,31}@[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$ ]] ||
+            { echo "::error::Geheimnis TOR_ZIEL fehlt oder ist ungültig"; exit 1; }
+          # Öffentliches Protokoll: die Adresse auch ohne Konto maskieren; ssh-Meldungen werden unten verworfen.
+          echo "::add-mask::${TOR_ZIEL#*@}"
+          d="$(mktemp -d)"
+          trap 'rm -rf -- "$d"' EXIT
+          printf '%s\n' "$TOR_KNOWN_HOSTS" | { grep -v '^[[:space:]]*$' || true; } >"$d/known_hosts"
+          [[ -s "$d/known_hosts" ]] &&
+            ! grep -qvE '^[^@#[:space:]][^[:space:]]* (ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa) [A-Za-z0-9+/]+={0,2}$' "$d/known_hosts" ||
+            { echo "::error::Geheimnis TOR_KNOWN_HOSTS fehlt oder ist ungültig"; exit 1; }
+          { printf '%s' "$TOR_SCHLUESSEL" | base64 -d >"$d/schluessel"; } 2>/dev/null && [[ -s "$d/schluessel" ]] ||
+            { echo "::error::Geheimnis fehlt oder ist kein base64"; exit 1; }
+          tor() {
+            ssh -F /dev/null -i "$d/schluessel" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes \
+              -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$d/known_hosts" -o GlobalKnownHostsFile=/dev/null \
+              -o UpdateHostKeys=no -o RequestTTY=no -o ForwardAgent=no -o ForwardX11=no -o ClearAllForwardings=yes \
+              -o ConnectTimeout=30 -o ServerAliveInterval=30 -o ServerAliveCountMax=10 -o LogLevel=ERROR -- "$TOR_ZIEL" "$1" 2>/dev/null
+          }
+          # Nur Zeilen in der festen Form des Tors gelangen ins Protokoll.
+          melden() {
+            if [[ "$1" =~ ^TOR\ [a-z-]+\ [A-Z]+\ [a-z0-9-]+(\ [a-z-]+=[a-z0-9:-]+)*$ ]]; then echo "$1"; else echo "keine gültige Antwort des Tors"; fi
+          }
+          # --- Ablauf ---
+          aus="$(tor "ausliefern $COMMIT $BILD rueckweg=$RUECKWEG" </dev/null | head -c 512)" || true
+          melden "$aus"
+          [[ "$aus" =~ ^TOR\ ausliefern\ OK\ (ausgeliefert|ausgeliefert-nacharbeit)\ commit=$COMMIT\ bild=$BILD\ rueckweg=$RUECKWEG$ ]] ||
+            { echo "::error::ausliefern nicht erfolgreich"; exit 1; }
+          printf '### Ausgeliefert\n\ncommit=%s\n\nbild=%s\n\nrueckweg=%s\n\nergebnis=%s\n' "$COMMIT" "$BILD" "$RUECKWEG" \
+            "${BASH_REMATCH[1]}" >>"$GITHUB_STEP_SUMMARY"

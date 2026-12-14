@@ -289,7 +289,10 @@ describe("D — statischer Importgraph: kein Gateway-Modul vom Server aus erreic
     const rel = [...gesehen].map((d) => path.relative(WURZEL, d).split(path.sep).join("/"));
     expect(rel.length, "Graph wurde tatsächlich durchlaufen").toBeGreaterThan(50);
     expect(rel).toContain("server/funktionen/hilfe.mjs");
-    expect(rel.filter((d) => d.startsWith("server/lib/intelligence/gateway/")), "Gateway-Module im Servergraph").toEqual([]);
+    /* Erlaubt sind allein die beiden Konstantenmodule, die die Nachrichten-Werkstatt (WP-I30, hinter ihrem Schalter, Standard aus)
+       einliest: die Fehlercodes und der Schalter selbst. Anbieter, Router, Gateway-Kern, Attrappe und Live-Anbieter bleiben unerreichbar. */
+    const ERLAUBT = ["server/lib/intelligence/gateway/codes.mjs", "server/lib/intelligence/gateway/schalter.mjs"];
+    expect(rel.filter((d) => d.startsWith("server/lib/intelligence/gateway/") && !ERLAUBT.includes(d)), "Gateway-Module im Servergraph").toEqual([]);
     expect(rel.filter((d) => /anbieter-live|attrappe/.test(d))).toEqual([]);
   });
 });

@@ -29,7 +29,8 @@
    Rein: keine Ablage, keine Uhr (heute wird übergeben). Kein node:-Modul —
    die Datei erreicht über rechte.mjs auch das Oberflächenbündel.
    ========================================================================== */
-import { einheitAm, einheitDienst, imDienst, schichtmodellLageAm, schichtmodellStichtag, geschuetzteMonate, wirkungsbeginnBetrieb } from "./fachpruefung.mjs";
+import { einheitAm, einheitDienst, imDienst, schichtmodellLageAm, schichtmodellStichtag, geschuetzteMonate, wirkungsbeginnBetrieb,
+  imSchichtdienstAm } from "./fachpruefung.mjs";
 import { abgeschlosseneMonate, monatText } from "./monatsabschluss.mjs";
 import { BETRIEB_MODELL, ZUORDNUNG_FELD, MODELLE_FELD, gueltigesDatum, plusTage, modellVerzeichnis, IMPLIZIT, zuordnungenVon,
   anzuwendendesModell, modellLage, zwischen, FASSUNGEN_FELD, MONATSERSTER, fassungenVon } from "./schichtmodell-kern.mjs";
@@ -552,7 +553,7 @@ export function wirkungsVorpruefung(m, heute, { maxTage = 3700, ab = schichtmode
       if (!vergangen && !gm && !fm) continue;
       if (!imDienst(p, d)) continue;
       const eid = einheitAm(p, d);
-      const bisher = eid && !p.springer && p.imSchichtdienst !== false ? einheitDienst(m, eid, d) : null;
+      const bisher = eid && !p.springer && imSchichtdienstAm(p, d) ? einheitDienst(m, eid, d) : null;
       const l = schichtmodellLageAm(m, p, d);
       const neu = l.art === "dienst" ? l.dienstId : null;
       if ((bisher || null) === (neu || null)) continue;

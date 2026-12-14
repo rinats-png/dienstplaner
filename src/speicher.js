@@ -19,14 +19,18 @@
    ausdrücklich „Zugang merken" gewählt hat — auf dem eigenen Telefon
    sinnvoll, am Stationsrechner nicht. */
 import * as PUF from "./stempelpuffer.js";
+import { ANMELDEWEG_SCHLUESSEL } from "./lib/konto-api.js";
+import { zeitPlausibilitaetSetzen, zeitPlausibilitaetAbgemeldet, zeitHinweiseZuruecksetzen, kontaktMerken, kontaktHinweise } from "./lib/zeit-hinweise.js";
 import { mitEinmaligerAngabe } from "./module/ausnahmeweg.js";
 import { teilwegStart } from "./app/teilkonflikt.js";
 import { schichtmodellPflegeSetzen } from "./lib/schichtmodell-schalter.js";
+import { auswertungSchalterSetzen } from "./lib/auswertung-schalter.js";
 import { jugendfreizeitSetzen } from "../server/lib/jarbschg13.mjs";
 import { lohnSchalterSetzen } from "./lib/lohn-schalter.js";
 import { RUHEZEIT_UNGUELTIG_CODE, REGEL_SPERRE_CODE, eintragFestFehler, MODUL_WIRKT_NICHT_CODE } from "./regelwerk.js";
 import { schichtmodellWirkungSetzen, schichtmodellStichtagSetzen, stichtagGueltig, schichtfolgeServerSetzen, schichtfolgeServerAktiv } from "../server/lib/fachpruefung.mjs";
 import { teilSpeichern, teilEntscheiden, sicherungInhalt, sitzungsAbdruck, ruhig as teilRuhig } from "./app/teilweg-steuerung.js";
+import { vollUeberFenster } from "./app/lesefenster.js";
 import { istNachtragAbsage, nachtragLage, nachtragGruende, NACHTRAG_ZELLEN_MAX } from "./lib/plan-nachtrag.js";
 
 const SCHLUESSEL = "centric:token";
@@ -35,9 +39,19 @@ const WARTE = 1200;          // Millisekunden, bis nach der letzten Änderung ge
 
 let token = null;
 let etag = null;
+/* Der Stand, den die Oberfläche zuletzt gelesen oder gespeichert hat: Das Konfliktfenster unterscheidet damit eigene
+   Änderungen von denen anderer (app/uebernahme.js). Nur Anzeige, nie Grundlage eines Schreibens. */
+let gelesen = null, gelesenNeu = null;
+export const gelesenerStand = () => gelesen;
+/** Review 13.12. (B): ETag des zuletzt gelesenen, noch nicht übernommenen Stands (undefined = keiner). */
+let gelesenerEtag = undefined;
 let offen = null;            // ausstehender Schreibvorgang
 let uhr = null;
 let unterwegs = 0;           // Zahl der abgeschickten PUTs, deren Antwort aussteht (beim Schließen kann es mehr als einer sein)
+/* N14-REST: Mit keepalive nimmt der Browser zusammen höchstens 64 KiB an — ein größerer Rumpf wird sofort abgelehnt
+   (TypeError, nichts geht hinaus): Ein bloßer Reiterwechsel meldete dann „Keine Verbindung" und speicherte nicht.
+   Größere Rümpfe gehen deshalb ohne keepalive hinaus (beim echten Schließen fragt beforeunload nach). */
+export const KEEPALIVE_MAX = 60 * 1024;
 /** Fünfter Review B-2: Ein PUT, der nicht antwortet, bricht nach dieser Zeit ab (Fehlerart „netz“, Wiederholen möglich). */
 export const SCHREIBEN_ZEITGRENZE = 45000;
 
@@ -72,7 +86,19 @@ export const schreibenAusstehend = () => !!offen || unterwegs > 0 || teilOffen()
 let gespeichertBeobachter = null;
 /** @param {null | ((bestand: any) => void)} fn */
 export function beiGespeichert(fn) { gespeichertBeobachter = typeof fn === "function" ? fn : null; }
-const gespeichertMelden = (b) => { if (gespeichertBeobachter) { try { gespeichertBeobachter(b); } catch { /* egal */ } } };
+const gespeichertMelden = (b) => { bestaetigt(b); if (gespeichertBeobachter) { try { gespeichertBeobachter(b); } catch { /* egal */ } } };
+
+/* Auf die Bestätigung einer einzelnen Eingabe warten (Antrag): `erkennt` sagt, ob ein Bestand sie enthält. */
+const erwartet = new Set();
+/**
+ * @param {(bestand: any) => boolean} erkennt
+ * @param {() => void} gespeichert  einmal, sobald der Server einen Bestand mit der Eingabe angenommen hat (auch später)
+ * @param {() => void} offenGeblieben  nach jedem Sendeversuch mit der Eingabe, der nicht gespeichert hat
+ */
+export function bestaetigungErwarten(erkennt, gespeichert, offenGeblieben) { erwartet.add({ erkennt, gespeichert, offenGeblieben }); }
+const betroffen = (b) => [...erwartet].filter((w) => { try { return !!w.erkennt(b); } catch { return false; } });
+function bestaetigt(b) { for (const w of betroffen(b)) { erwartet.delete(w); try { w.gespeichert(); } catch { /* Anzeige */ } } }
+function unbestaetigt(b) { for (const w of betroffen(b)) { try { w.offenGeblieben(); } catch { /* Anzeige */ } } }
 /* W188 X1: Der Server hat beim Speichern Plandaten jenseits der Plandatenfrist nicht übernommen (200 mit `fristVerworfen` und
    `hinweis`). Genau ein Beobachter (src/app/modulstand.js): Meldung zeigen und den gespeicherten Stand nachladen. */
 let speicherhinweisBeobachter = null;
@@ -153,9 +179,16 @@ function sitzungEndet(gesendet) {
 /** Kennzeichen beim Schreiben: Die Oberfläche rechnet mit dem Dienst des Servers (Teilrollen, IMP-6). Ohne: keiner. */
 const schichtfolgeKopf = () => (schichtfolgeServerAktiv() ? { "x-centric-schichtfolge": "server" } : {});
 
+/* WP-40: Den Rumpf auch einer Absage lesen. Ungelesen hält der Browser die Anfrage offen (dunkle Schalter antworten
+   403/404), die Seite kommt nie zur Ruhe. */
+const rumpfVerwerfen = (a) => a.text?.().catch(() => {});
+
 async function ruf(pfad, opt = {}) {
   const gesendet = token;
+  if (opt.keepalive && typeof opt.body === "string" && new TextEncoder().encode(opt.body).length > KEEPALIVE_MAX)
+    opt = { ...opt, keepalive: false };
   const a = await fetch(`/api/${pfad}`, { ...opt, headers: { ...kopf(), ...(opt.headers || {}) } });
+  kontaktMerken(a);
   let d = null;
   try { d = await a.json(); } catch { /* leere Antwort */ }
   if (a.status === 401) { sitzungEndet(gesendet); throw new Error("nicht-angemeldet"); }
@@ -164,7 +197,21 @@ async function ruf(pfad, opt = {}) {
      der aktuelle — und das wäre schlimmer als gar keiner. */
   const ausSpeicher = a.headers.get("x-centric-offline") === "ja";
   return { status: a.status, daten: d, ausSpeicher,
-    geholt: a.headers.get("x-centric-geholt") || null };
+    geholt: a.headers.get("x-centric-geholt") || null, retryAfter: a.headers.get("retry-after") };
+}
+
+/* Lesezugriffe begrenzt (Server: 503 LESEN_BELEGT mit Retry-After): Das Lesen des Bestands wird höchstens
+   LESEN_WIEDERHOLUNGEN-mal nach der verlangten Wartezeit (höchstens 15 s, 0–20 % Streuung) wiederholt; danach gilt der
+   bisherige Fehlerweg (Ladefehler mit „Neu laden“). Keine Abmeldung, nichts wird verworfen. */
+export const LESEN_WIEDERHOLUNGEN = 3;
+export async function lesenMitWiederholung(holen, { warten = (ms) => new Promise((r) => setTimeout(r, ms)), zufall = Math.random } = {}) {
+  for (let n = 0; ; n++) {
+    const r = await holen();
+    if (n >= LESEN_WIEDERHOLUNGEN || !r || r.status !== 503 || !r.daten || r.daten.code !== "LESEN_BELEGT") return r;
+    const s = Number(r.retryAfter);
+    const z = Math.min(1, Math.max(0, Number(zufall()) || 0));
+    await warten(Math.round(Math.min(15, Math.max(1, Number.isFinite(s) && s > 0 ? s : 3)) * 1000 * (1 + 0.2 * z)));
+  }
 }
 
 /* ------------------------------ Anmeldung -------------------------------- */
@@ -176,6 +223,7 @@ export const zugangsdaten = () => zugang;
 function tokenAblegen(t, merken) {
   try {
     sessionStorage.setItem(SCHLUESSEL, t);
+    sessionStorage.removeItem(ANMELDEWEG_SCHLUESSEL);   // Code oder Demo; der Kontoweg setzt ihn wieder
     if (merken) { localStorage.setItem(SCHLUESSEL, t); localStorage.setItem(GEMERKT, "ja"); }
     else { localStorage.removeItem(SCHLUESSEL); localStorage.removeItem(GEMERKT); }
   } catch { /* privater Modus — dann gilt nur der laufende Reiter */ }
@@ -215,24 +263,36 @@ function anmeldungWechselt() {
     return;
   }
   teil = null; teilRoh = null; teilAuftrag = null;
-  etag = null;
+  etag = null; gelesenerEtag = undefined; gelesen = gelesenNeu = null;
   /* Review #382 A2: Die offene Konfliktfrage bleibt (nichts geht ohne Entscheidung hinaus), aber weder ihr ETag (ETags
      sind Zähler, derselbe Stand in einem anderen Raum ist möglich) noch die Absage mit dem Stand der bisherigen
      Anmeldung wirken weiter. Nach der Entscheidung geht der Auftrag ohne Versionsangabe hinaus (Server: 409). */
   if (konfliktSperre) konfliktSperre = { etag: null, daten: null };
 }
 
+/* Weg ins Konto (Einladung, Code, Demo): immer eine verständliche Meldung — auch ohne Netz, bei einer Antwort ohne JSON
+   (Proxy, Neustart) und bei 429 (mit der Wartezeit). `offen`: Text, wenn keine verwertbare Antwort ankam. */
+const KEIN_NETZ = "Keine Verbindung zum Server. Bitte prüfe die Verbindung und versuche es erneut.";
+async function zugangAntwort(anfrage, vorgabe, offen = KEIN_NETZ) {
+  const fehler = (text, status) => Object.assign(new Error(text), { status });
+  let a;
+  try { a = await anfrage; } catch { throw fehler(offen, 0); }
+  let d = null;
+  try { d = await a.json(); } catch { /* keine JSON-Antwort */ }
+  if (a.ok && d) return d;
+  if (a.status === 429)
+    throw fehler(`Zu viele Versuche. ${(d && d.text) || "Bitte warte einen Moment und versuche es erneut."}`, 429);
+  if (!d && (a.ok || a.status >= 500)) throw fehler(offen, a.status);
+  const f = fehler((d && d.fehler) || vorgabe, a.status);
+  /* WP-32b: Betreibercode mit zweitem Faktor — die Maske fragt dann nach dem Code. */
+  if (d && d.zweifaktor) /** @type {any} */ (f).zweifaktor = d.zweifaktor;
+  throw f;
+}
+
 export async function anmelden(zugangscode, merken, zweifaktor) {
-  const a = await fetch("/api/anmelden", { method: "POST",
+  const d = await zugangAntwort(fetch("/api/anmelden", { method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(zweifaktor ? { zugangscode, zweifaktor } : { zugangscode }) });
-  const d = await a.json();
-  if (!a.ok) {
-    /* WP-32b: Betreibercode mit zweitem Faktor — die Maske fragt dann nach dem Code. */
-    const f = new Error(d.fehler || "Anmeldung fehlgeschlagen.");
-    if (d.zweifaktor) /** @type {any} */ (f).zweifaktor = d.zweifaktor;
-    throw f;
-  }
+    body: JSON.stringify(zweifaktor ? { zugangscode, zweifaktor } : { zugangscode }) }), "Anmeldung fehlgeschlagen.");
   await offlineCacheLeeren();   // Rollenwechsel: nichts von der vorherigen Person bleibt liegen (WP-37)
   anmeldungWechselt();
   token = d.token; name = d.name;
@@ -241,21 +301,56 @@ export async function anmelden(zugangscode, merken, zweifaktor) {
   return d;
 }
 
+/**
+ * N14-REST: Nach dem Sitzungsende die Arbeitssitzung eines Kontos (/api/account/betrieb) übernehmen — nur wenn ein
+ * frisches GET mit ihr denselben Inhaber (Raum, Betrieb, Person) meldet wie die beendete Sitzung. Sonst wird die neue
+ * Sitzung gleich wieder beendet, nichts gesendet und nichts verworfen. Danach gilt der Weg wie nach der Code-Anmeldung
+ * (sitzungsendeKlaeren, nochmalSchreiben).
+ * @param {string} merkmal
+ * @returns {Promise<"ok"|"fremd"|"unklar">}
+ */
+export async function kontoSitzungUebernehmen(merkmal) {
+  const vor = vorSitzungsende;
+  const kopfNeu = { "content-type": "application/json", authorization: `Bearer ${merkmal}` };
+  const beenden = () => fetch("/api/abmelden", { method: "POST", headers: kopfNeu, body: "{}" }).then(rumpfVerwerfen, () => {});
+  let daten = null;
+  try {
+    const a = await fetch("/api/bestand", { headers: kopfNeu });
+    if (a.status === 200 && a.headers.get("x-centric-offline") !== "ja") daten = await a.json();
+    else await rumpfVerwerfen(a);
+  } catch { /* unten */ }
+  if (!vor || vorSitzungsende !== vor || !daten) { await beenden(); return "unklar"; }
+  if (daten.inhaber !== vor.inhaber) { await beenden(); return "fremd"; }
+  await offlineCacheLeeren();
+  token = merkmal; name = daten.name;
+  zugang = { rolle: daten.rolle, person: daten.person, betrieb: daten.betrieb, name: daten.name, demo: daten.demo === true,
+    schreiben: daten.schreiben || "voll", inhaber: daten.inhaber };
+  tokenAblegen(token, false);
+  try { sessionStorage.setItem(ANMELDEWEG_SCHLUESSEL, "konto"); } catch { /* privater Modus */ }
+  return "ok";
+}
+
+/** Wie `demos`, aber für die Betreiberansicht: ein Ladefehler ist keine leere Liste. */
+export async function demosStreng() {
+  let d = null;
+  try { const a = await fetch("/api/demos"); if (a.ok) d = await a.json(); else await rumpfVerwerfen(a); } catch { /* unten */ }
+  if (!Array.isArray(d?.demos)) throw new Error("Die Demozugänge ließen sich nicht laden.");
+  return d.demos;
+}
+
 /** Liste der Demozugänge — ohne Anmeldung abrufbar. */
 export async function demos() {
   try {
     const a = await fetch("/api/demos");
-    if (!a.ok) return [];
+    if (!a.ok) { await rumpfVerwerfen(a); return []; }
     return (await a.json()).demos || [];
   } catch { return []; }
 }
 
 /** Öffnet einen Demozugang ohne Code. */
 export async function demoOeffnen(id, merken) {
-  const a = await fetch("/api/demo", { method: "POST",
-    headers: { "content-type": "application/json" }, body: JSON.stringify({ id }) });
-  const d = await a.json();
-  if (!a.ok) throw new Error(d.fehler || "Demozugang nicht verfügbar.");
+  const d = await zugangAntwort(fetch("/api/demo", { method: "POST",
+    headers: { "content-type": "application/json" }, body: JSON.stringify({ id }) }), "Demozugang nicht verfügbar.");
   await offlineCacheLeeren();   // Rollenwechsel (WP-37)
   anmeldungWechselt();
   token = d.token; name = d.name;
@@ -269,15 +364,44 @@ export async function demoOeffnen(id, merken) {
   return d;
 }
 
+/* Wege der Betreiberkonsole unter Störung: Erfolg nur mit passendem Inhalt. Ohne Antwort, bei 2xx ohne diesen Inhalt
+   und bei 5xx ohne Erklärung ist der Ausgang OFFEN (`offen`: der Server kann schon geschrieben haben) — dann steht der
+   Text des Weges da, nie der rohe Browserfehler. Eine Absage trägt den Satz des Servers. */
+async function betreiberSenden(pfad, init, { gueltig, offen, vorgabe }) {
+  const unklar = (status) => Object.assign(new Error(offen), { status, offen: true });
+  const gesendet = token;
+  const abbruch = new AbortController();
+  const zeitgeber = setTimeout(() => abbruch.abort(), SCHREIBEN_ZEITGRENZE);
+  let a, d = null;
+  try {
+    a = await fetch(pfad, { ...init, headers: kopf(), signal: abbruch.signal });
+    try { d = await a.json(); } catch { /* keine JSON-Antwort */ }
+  } catch { throw unklar(0); } finally { clearTimeout(zeitgeber); }
+  kontaktMerken(a);
+  /* 401 mit `zweifaktor` „erforderlich“/„falsch“ ist die Absage des frischen Codes (betreiberFaktorFrisch), nicht das Ende
+     der Sitzung: Die Konsole bleibt angemeldet und zeigt den Satz des Servers. */
+  if (a.status === 401 && !(d && (d.zweifaktor === "erforderlich" || d.zweifaktor === "falsch"))) {
+    sitzungEndet(gesendet);
+    throw Object.assign(new Error("Deine Sitzung ist beendet — es wurde nichts ausgeführt. Bitte erneut anmelden."), { status: 401 });
+  }
+  if (a.ok && d && gueltig(d)) return d;
+  if (a.ok || (a.status >= 500 && !(d && (d.text || (a.status !== 500 && d.fehler))))) throw unklar(a.status);
+  /* 429: Der Text nennt nur die Wartezeit („Bitte in 30 Minuten …“) — ohne den Grund davor ist er unverständlich. */
+  const satz = (d && (d.text || d.fehler)) || vorgabe;
+  const f = Object.assign(new Error(a.status === 429 && d && d.text ? `Zu viele Versuche. ${d.text}` : satz), { status: a.status, offen: false });
+  for (const k of ["code", "grund", "zweifaktor"]) if (d && d[k]) /** @type {any} */ (f)[k] = d[k];
+  throw f;
+}
+
 /**
  * Einen Datenraum endgültig löschen — Betreiber, mit frischer Anmeldung.
  * Der Name muss noch einmal übergeben werden; der Server prüft ihn.
  */
 export async function raumLoeschen(raum) {
-  const { status, daten } = await ruf("raum-loeschen", { method: "POST",
-    body: JSON.stringify({ bestand: raum, bestaetigung: raum }) });
-  if (status !== 200) throw new Error(daten?.text || daten?.fehler || "Löschen fehlgeschlagen.");
-  return daten;
+  return betreiberSenden("/api/raum-loeschen", { method: "POST",
+    body: JSON.stringify({ bestand: raum, bestaetigung: raum }) },
+  { gueltig: (d) => d.ok === true && Number.isFinite(d.geloescht), vorgabe: "Löschen fehlgeschlagen.",
+    offen: `Ob der Datenraum „${raum}“ gelöscht wurde, ist offen. Bitte die Löschung erneut ausführen — sie ist gefahrlos wiederholbar.` });
 }
 
 /**
@@ -357,6 +481,14 @@ export async function pushGeraetAuffrischen() {
 }
 
 export function abmelden(still = false) {
+  /* „Abmelden" heißt auch: vom Konto (E-Mail und Passwort) abmelden — sonst steht an einem geteilten Gerät der
+     Arbeitsbereich ohne Passwort wieder offen. Ohne Kontositzung tut der Server nichts. Nicht beim stillen Sitzungsende. */
+  if (!still) {
+    try {
+      fetch("/api/account/abmelden", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: "{}", keepalive: true })
+        .catch(() => {});
+    } catch { /* ohne Netz: die Kontositzung läuft nach ihrer Ruhezeit ab */ }
+  }
   if (!still && token) {
     /* Synchron gestartet (M1): kein await vor fetch — ein sofortiges Neuladen
        bricht die Anfrage dank keepalive nicht ab. */
@@ -368,9 +500,11 @@ export function abmelden(still = false) {
   /* Der zuletzt geladene Bestand liegt im Speicher des Dienstarbeiters. Er
      gehört nicht dem nächsten Menschen an diesem Gerät. */
   offlineDatenLoeschen(stempelInhaber());
+  gelesenerEtag = undefined;   // Review 13.12. (B): kein gelesener ETag über das Abmelden hinaus
   token = null; etag = null; name = null; zugang = null;
   /* B-L4c: Der Merker des Sitzungsendes gilt nie über ein Abmelden hinaus (sitzungEndet setzt ihn danach neu). */
   vorSitzungsende = null; vorgaengerVerworfen = false;
+  zeitHinweiseZuruecksetzen(); gelesen = gelesenNeu = null;
   /* Der Stempelpuffer bleibt auf dem Gerät (WP-07) — wartende Stempel gehen
      nicht verloren. Ohne Inhaber wird aber nichts mehr gesendet und nichts
      mehr angezeigt; eine andere Person, die sich hier anmeldet, sieht ihn
@@ -385,9 +519,54 @@ export function abmelden(still = false) {
 }
 
 /* ------------------------------- Lesen ----------------------------------- */
+/* WP-48.8 Lesefenster (src/app/lesefenster.js): Nur wenn eine frische Antwort des Servers das Fenster angeboten hat
+   (`fensterAngebot`, Schalter CENTRIC_BESTAND_FENSTER), liest lies() über das Fenster und lädt den Rest nach — die
+   Anwendung bekommt immer die volle Sicht. Ohne Angebot (Vorgabe) bleibt die Anfrage GET /api/bestand unverändert.
+   Das Angebot liegt als bloßes Kennzeichen im localStorage (kein Inhalt, keine Person). */
+const FENSTER_MERKER = "centric.lesefenster";
+const fensterGemerkt = () => { try { return localStorage.getItem(FENSTER_MERKER) === "1"; } catch { return false; } };
+function fensterMerken(an) {
+  /* Ohne Angebot und ohne Merker (Vorgabe): kein Zugriff auf den Speicher. */
+  if (an === fensterGemerkt()) return;
+  try { if (an) localStorage.setItem(FENSTER_MERKER, "1"); else localStorage.removeItem(FENSTER_MERKER); } catch { /* egal */ }
+}
+let fensterBeobachter = null;
+/** Fortschritt des Nachladens für den Ladeschirm: { schritt, von, wartet? } oder null (fertig). */
+export function beiLesefenster(fn) { fensterBeobachter = typeof fn === "function" ? fn : null; }
+const fensterMelden = (lage) => { if (fensterBeobachter) { try { fensterBeobachter(lage); } catch { /* Anzeige */ } } };
+const heuteLokal = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const bestandAbruf = () => (fensterGemerkt()
+  /* Auch bei einem Fehler (Netz, Abmeldung) endet die Anzeige des Nachladens. */
+  ? vollUeberFenster({ holen: (q) => lesenMitWiederholung(() => ruf(q ? `bestand?${q}` : "bestand")), heute: heuteLokal(), melden: fensterMelden })
+    .finally(() => fensterMelden(null))
+  : lesenMitWiederholung(() => ruf("bestand")));
+
+/* WP-48.8 (7.14, Review 13.12. C): Der Dienstarbeiter legt Fensterabrufe nie ab; ohne Auffrischen zeigte „offline“ den Stand
+   des ersten Öffnens. Die zusammengesetzte Sicht ersetzt deshalb den abgelegten Offline-Stand — nur, wenn schon einer für
+   GENAU diese Sitzung liegt (nichts wird neu gespeichert; Form wie in public/sw.js). */
+async function offlineStandAuffrischen(daten, merkmal) {
+  try {
+    if (!merkmal || typeof caches === "undefined") return;
+    const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`Bearer ${merkmal}`));
+    const marke = [...new Uint8Array(h)].map((x) => x.toString(16).padStart(2, "0")).join("");
+    for (const n of await caches.keys()) {
+      if (!n.startsWith("centric-daten-")) continue;
+      const c = await caches.open(n);
+      const alt = await c.match("bestand");
+      if (!alt || alt.headers.get("x-centric-sitzung") !== marke || token !== merkmal) continue;
+      await c.put("bestand", new Response(JSON.stringify(daten), { status: 200, headers: {
+        "content-type": "application/json", "x-centric-geholt": new Date().toISOString(), "x-centric-sitzung": marke } }));
+      /* Währenddessen abgemeldet: nichts liegen lassen. */
+      if (token !== merkmal) await c.delete("bestand");
+    }
+  } catch { /* ohne Speicher bleibt der bisherige Offline-Stand */ }
+}
+
 export async function lies() {
   const gelesenFuer = token;
-  const { status, daten, ausSpeicher, geholt } = await ruf("bestand");
+  const { status, daten, ausSpeicher, geholt, ueberFenster } = await bestandAbruf();
+  /* Das Angebot gilt nur aus einer frischen, vollständigen Antwort der aktuellen Anmeldung. */
+  if (token === gelesenFuer && status === 200 && daten && !ausSpeicher) fensterMerken(daten.fensterAngebot === true);
   /* Folgepaket #381 (1): Die Antwort gehört zur Anmeldung, mit der gelesen wurde. Gilt inzwischen eine andere, wird
      nichts übernommen (weder ETag noch Zugang noch Bestand) — wie beim PUT. Still wie eine abgewiesene Sitzung
      (App.jsx zeigt für „nicht-angemeldet" keine Fehlerseite); die neue Anmeldung liest selbst. */
@@ -399,11 +578,19 @@ export async function lies() {
   /* W144: 200 ohne lesbaren Rumpf (Verbindung mitten im Strom getrennt, ruf liefert dann daten null) ist ein Fehler
      wie jeder andere — nichts wird übernommen, auch kein ETag. */
   if (status !== 200 || !daten) throw new Error(daten?.fehler || "Laden fehlgeschlagen.");
-  etag = daten.etag;
+  if (ueberFenster) await offlineStandAuffrischen(daten, gelesenFuer);
+  /* Review 13.12. (B): Der ETag gehört zum Bestand. Ein Nachlesen, dessen Stand die Oberfläche nicht übernimmt (lokale
+     Änderungen, App.jsx serverstandNachladen/stempelUebernehmen), schreibt ihn nicht fort — sonst nähme der Server den
+     nächsten Voll-PUT (alter Stand + eigene Änderung) ohne Abgleich an und überschriebe fremde Änderungen. Gilt erst mit
+     teilwegUebernehmen (dort übernimmt die Oberfläche den Stand). Ohne bisherigen ETag (erstes Lesen) wie bisher sofort. */
+  gelesenerEtag = daten.etag; gelesenNeu = daten.bestand;
+  if (etag === null || etag === undefined) { etag = daten.etag; gelesen = daten.bestand; }
   /* IMP-6/P2-24 B: Pflege der Schichtmodelle nur, wenn der Server den Schalter meldet (fehlt die Angabe: aus). */
   schichtmodellPflegeSetzen(daten.schichtmodellPflege === true);
   /* W205 (§ 13 JArbSchG, dunkel): Hinweis nur, wenn der Server den Schalter meldet (fehlt die Angabe: aus). */
   jugendfreizeitSetzen(daten.jugendFreizeitHinweis === true);
+  /* Auswertungskarten der Leitung: nur, wenn der Server den jeweiligen Schalter meldet. */
+  auswertungSchalterSetzen(daten);
   /* W9-Lohn: Lohnschalter nur, wenn der Server sie meldet (fehlt die Angabe: alle aus). */
   lohnSchalterSetzen(daten.lohn);
   /* IMP-6 Planwirkung (Vorgabe aus): Die Planrechnung der Oberfläche folgt den Schichtmodellen nur, wenn der Server es
@@ -415,6 +602,8 @@ export async function lies() {
      Serverdienst schickt die Oberfläche das Kennzeichen (schichtfolgeKopf) nicht, der Server nimmt dann die
      Betriebsfolge als gesehenen Plan (abweichungenTeilrollen) — nichts wird still umgedeutet
      (pruefungen/imp6-offline-merker.test.js). */
+  /* ZEIT-D: Hinweise zur Gerätezeit nur, wenn eine frische Antwort die Prüfung meldet (fehlt die Angabe: aus). */
+  if (!ausSpeicher) zeitPlausibilitaetSetzen(daten.zeitPlausibilitaet === true);
   if (!ausSpeicher) {
     /* P2-27 (Variante B): Wirkung nur mit gültigem Stichtag des Servers; vor ihm rechnet die Oberfläche wie bei AUS.
        Fehlt er, bleibt die Wirkung aus (fail-closed, wie am Server). */
@@ -447,7 +636,12 @@ export async function lies() {
   /* Jetzt ist der Inhaber bekannt: Wartendes senden — beim Start der
      Anwendung der Weg, auf dem ein offline erfasster Stempel nach einem
      Neustart hinausgeht. */
-  if (!ausSpeicher && quittungsAbnehmer) stempelSenden().catch(() => {});
+  /* Aus dem Speicher des Dienstarbeiters: nicht sofort senden, aber den Zeitgeber stellen — sonst wartete der Stempel
+     auf online oder focus, auch wenn der Server längst wieder antwortet. */
+  if (quittungsAbnehmer) {
+    if (!ausSpeicher) stempelSenden().catch(() => {});
+    else stempelPufferMelden().then(pufferPlanen).catch(() => {});
+  }
   return { bestand: daten.bestand, zugang, geaendert: daten.geaendert, durch: daten.durch,
     ausSpeicher: !!ausSpeicher, geholt,
     /* WP-48.5: Fähigkeit `teile` (nur mit Schalter, nie aus dem Speicher des Dienstarbeiters). Übernommen wird sie
@@ -477,6 +671,8 @@ export async function liesZumVergleich() {
  * @param {any} teilAntwort  `teilAntwort` aus lies() oder null
  */
 export function teilwegUebernehmen(teilAntwort) {
+  /* Review 13.12. (B): Jetzt übernimmt die Oberfläche den gelesenen Stand — erst jetzt gilt sein ETag. */
+  if (gelesenerEtag !== undefined) { etag = gelesenerEtag; gelesenerEtag = undefined; gelesen = gelesenNeu; }
   if (teilOffen()) return false;
   teil = null;
   teilRoh = teilAntwort && teilAntwort.teile ? teilAntwort : null;
@@ -555,7 +751,11 @@ export async function bereichsArchivSchrittSenden(angabe) {
  * @returns {Promise<{ ok: true, eintrag: any, schluessel: string, wiederholt?: boolean }>}
  */
 export async function wachbuchEintragen(angabe) {
-  const { status, daten } = await ruf("wachbuch", { method: "POST", body: JSON.stringify(angabe || {}) });
+  /* Zeitgrenze wie beim Speichern: ohne Antwort bliebe „Wird gespeichert …“ stehen und der Knopf gesperrt. */
+  const abbruch = new AbortController();
+  const uhr_ = setTimeout(() => abbruch.abort(), SCHREIBEN_ZEITGRENZE);
+  const { status, daten } = await ruf("wachbuch", { method: "POST", body: JSON.stringify(angabe || {}), signal: abbruch.signal })
+    .finally(() => clearTimeout(uhr_));
   if (status !== 200 || !daten || daten.ok !== true || !daten.eintrag || typeof daten.schluessel !== "string") {
     const f = /** @type {Error & { code?: string }} */ (new Error((daten && (daten.text || daten.fehler)) || "Der Wachbucheintrag wurde nicht gespeichert."));
     f.code = daten && typeof daten.code === "string" ? daten.code : undefined;
@@ -739,7 +939,7 @@ export function ausstehendGesichert() { if (gescheitert) gescheitert = { ...gesc
 export function teilwegVerwerfen() {
   /* Bis zum Neuladen geht nichts mehr hinaus — auch kein Voll-PUT des alten Stands über einen neu aufgesetzten. */
   neuLadenSperre = true;
-  teil = null; teilRoh = null; offen = null;
+  teil = null; teilRoh = null; offen = null; gescheitert = null;
   if (uhr) { clearTimeout(uhr); uhr = null; }
 }
 
@@ -765,6 +965,9 @@ const pufferBeobachter = new Set();
 let pufferKette = Promise.resolve();
 let pufferUhr = null;
 let quittungsAbnehmer = null;
+let fremdAbnehmer = null;
+/* Von diesem Reiter selbst quittiert: kommt über quittungsAbnehmer in den Bestand. */
+const selbstBestaetigt = new Set();
 
 /** Der Inhaber der angemeldeten Sitzung — oder null (abgemeldet, ohne Person, alter Server). */
 export const stempelInhaber = () => (zugang && zugang.inhaber) || null;
@@ -797,6 +1000,7 @@ async function stempelPufferMelden() {
 
 async function ereignisSenden(ev) {
   if (!token) return { status: 401, daten: null };
+  const gesendet = token;
   /* Höchstens 20 Sekunden je Versuch: In einem schwachen Netz hängt eine
      Anfrage sonst minutenlang, und die Reihe dahinter wartet mit. Ein
      abgebrochener Versuch ist ein vorübergehender Fehler — dieselbe Kennung
@@ -804,12 +1008,17 @@ async function ereignisSenden(ev) {
   const ab = typeof AbortController !== "undefined" ? new AbortController() : null;
   const uhr = ab ? setTimeout(() => ab.abort(), 20000) : null;
   let a;
+  let d = null;
   try {
     a = await fetch("/api/stempeln", { method: "POST", headers: kopf(),
-      body: JSON.stringify(PUF.rumpfFuer(ev)), ...(ab ? { signal: ab.signal } : {}) });
+      body: JSON.stringify(PUF.rumpfFuer(ev, new Date(), { mitHinweisen: !zeitPlausibilitaetAbgemeldet() })),
+      ...(ab ? { signal: ab.signal } : {}) });
+    kontaktMerken(a);
+    /* Die Grenze gilt auch für den Rumpf: Bliebe er aus, stünde die Reihe bis zum Neuladen. */
+    try { d = await a.json(); } catch (e) { if (ab && ab.signal.aborted) throw e; /* leere Antwort */ }
   } finally { if (uhr) clearTimeout(uhr); }
-  let d = null;
-  try { d = await a.json(); } catch { /* leere Antwort */ }
+  /* 401 beendet die Sitzung wie bei jedem Aufruf — nur, wenn der Puffer das Neuladen überlebt. */
+  if (a.status === 401 && (await pufferSpeicher()).dauerhaft) sitzungEndet(gesendet);
   return { status: a.status, daten: d, warteMs: PUF.retryAfterMs(a.headers.get("retry-after")) };
 }
 
@@ -835,6 +1044,7 @@ export function stempelSenden({ sofort = false } = {}) {
     const inhaber = stempelInhaber();
     if (!inhaber) return { ergebnisse: {}, angehalten: "ohne-inhaber" };
     const sp = await pufferSpeicher();
+    const wartetHier = new Set(PUF.vorlaeufige().filter((e) => e && e.zustand === "wartet").map((e) => e.id));
     if (sofort)
       for (const e of await PUF.ereignisseVon(sp, inhaber))
         if (e.zustand === "wartet" && e.naechsterVersuchAm) await sp.setzen({ ...e, naechsterVersuchAm: 0 });
@@ -842,12 +1052,19 @@ export function stempelSenden({ sofort = false } = {}) {
        statt eines je Stempel (Review L6). */
     const quittungen = [];
     const arbeit = () => PUF.abarbeiten(sp, inhaber, ereignisSenden,
-      { beiQuittung: (ev, daten) => { quittungen.push({ ev, daten }); } });
+      { beiQuittung: (ev, daten) => { selbstBestaetigt.add(ev.id); quittungen.push({ ev, daten }); } });
     const locks = typeof navigator !== "undefined" && navigator.locks;
     const erg = locks && typeof locks.request === "function"
       ? await locks.request("centric-stempelpuffer", arbeit) : await arbeit();
-    pufferPlanen(await stempelPufferMelden());
+    const liste = await stempelPufferMelden();
+    /* Abgemeldet ohne dauerhaften Puffer: kein Zeitgeber (sonst 401 im Sekundentakt); nach der Anmeldung sendet lies(). */
+    if (sp.dauerhaft || erg.angehalten !== "abgemeldet") pufferPlanen(liste);
     if (quittungen.length && quittungsAbnehmer) { try { quittungsAbnehmer(quittungen); } catch { /* Anzeige */ } }
+    /* Von einem anderen Reiter bestätigt: keine eigene Quittung, der eigene Bestand kennt den Stempel womöglich nicht.
+       Gemeldet im Vordergrund/bei Netz (sofort) oder wenn er hier eben noch wartete — nie aus dem Lauf nach lies(),
+       sonst könnten sich Nachladen und Senden im Kreis rufen. */
+    const fremd = liste.filter((e) => e.zustand === "bestaetigt" && !selbstBestaetigt.has(e.id) && (sofort || wartetHier.has(e.id)));
+    if (fremd.length && fremdAbnehmer) { try { fremdAbnehmer(fremd); } catch { /* Anzeige */ } }
     return erg;
   });
   pufferKette = lauf.catch(() => {});
@@ -866,7 +1083,7 @@ export async function stempelErfassen(datum, art, koord, pause = null) {
      eigenem Schlüssel (IndexedDB; im Rückfall je Ereignis ein
      localStorage-Feld), zwei Reiter überschreiben sich also nichts. */
   const ev = await PUF.erfassen(await pufferSpeicher(), { art, datum, koord, positionGrund: koord && koord.grund, inhaber, pause,
-    offline: typeof navigator !== "undefined" && navigator.onLine === false });
+    offline: typeof navigator !== "undefined" && navigator.onLine === false, kontakt: kontaktHinweise() });
   await stempelPufferMelden();
   return ev;
 }
@@ -888,11 +1105,12 @@ export async function stempelVerwerfen(id) {
 /**
  * Senden bei Start, Netz und Vordergrund einrichten. `beiQuittung(liste)`
  * bekommt je Sendelauf die bestätigten Stempel ([{ ev, daten }]) — auch die
- * im Hintergrund gesendeten.
+ * im Hintergrund gesendeten. `beiFremd(ereignisse)` bekommt die von einem anderen Reiter bestätigten.
  * Gibt eine Funktion zum Abbauen zurück.
  */
-export function stempelSyncEinrichten(beiQuittung) {
+export function stempelSyncEinrichten(beiQuittung, beiFremd) {
   quittungsAbnehmer = beiQuittung || null;
+  fremdAbnehmer = beiFremd || null;
   if (typeof window === "undefined") return () => {};
   const los = () => { stempelSenden({ sofort: true }).catch(() => {}); };
   const sichtbar = () => { if (document.visibilityState === "visible") los(); };
@@ -905,6 +1123,7 @@ export function stempelSyncEinrichten(beiQuittung) {
     window.removeEventListener("focus", los);
     document.removeEventListener("visibilitychange", sichtbar);
     if (quittungsAbnehmer === beiQuittung) quittungsAbnehmer = null;
+    if (fremdAbnehmer === beiFremd) fremdAbnehmer = null;
     if (pufferUhr) { clearTimeout(pufferUhr); pufferUhr = null; }
   };
 }
@@ -926,15 +1145,17 @@ export function schreib(bestand, { durch, onKonflikt, onFehler, onGespeichert, o
      CENTRIC_PLAN_NACHTRAG); die Oberfläche fragt je Zelle nach dem Grund und ruft nachtragSenden. Kein Konflikt. */
   /* onTeilLage(zustand): Konfliktfrage oder „neu laden" auf dem Teilweg (WP-48.5); onTeilLokal(bestand): der Teilweg
      hat den lokalen Stand neu aufgesetzt, die Oberfläche übernimmt ihn. Ohne Teilweg werden beide nie gerufen. */
-  if (neuLadenSperre) return Promise.resolve();   // WP-48.5: nach Sicherung als Datei, vor dem Neuladen
+  if (neuLadenSperre) { unbestaetigt(bestand); return Promise.resolve(); }   // WP-48.5: nach Sicherung als Datei, vor dem Neuladen
   if (onFehler) letzteOnFehler = onFehler;
   /* Delta-Review #381 (10): nach dem Verwerfen einer fremden Sitzung nichts mehr annehmen, bis neu geladen ist. */
   if (fremdSperre) {
+    unbestaetigt(bestand);
     if (onFehler) { try { onFehler(FREMD_LAGE()); } catch { /* Anzeige */ } }
     return Promise.resolve({ ok: false, gesperrt: true });
   }
   /* Review #350: nach einem Löschlauf nichts mehr senden (ohne Teilweg nie gesetzt). */
   if (neuLadenPflicht) {
+    unbestaetigt(bestand);
     pflichtAufnehmen({ bestand, durch, onKonflikt, onFehler, onGespeichert, onFachbefunde, onServerstand, onTeilLage, onTeilLokal, onNachtrag });
     return Promise.resolve({ ok: false, gesperrt: true });
   }
@@ -980,6 +1201,12 @@ let gescheitert = null;
 
 /** Gibt es Arbeit, die nicht durchkam? */
 export const ausstehend = () => (gescheitert ? { ...gescheitert.lage } : null);
+
+/** Was nach einem gelungenen Speichern von der Leiste „Nicht gespeichert“ bleibt. Eine Regelsperre ist damit korrigiert
+    (W9-B7). Eine Netz- oder Serverstörung ist erledigt, sobald nichts mehr aussteht — auch wenn das erneute Senden nicht
+    aus der Leiste kam (Antrag im Blatt). Andere Lagen bleiben. */
+export const lageNachSpeichern = (lage) => (lage && (lage.art === "regel"
+  || (["netz", "server", "unbekannt", "abgewiesen", "zuViel", "zuGross"].includes(lage.art) && !gescheitert)) ? null : lage);
 
 /** Nimmt den letzten gescheiterten Versuch noch einmal auf. */
 export async function nochmalSchreiben() {
@@ -1072,6 +1299,7 @@ export const konfliktOhneAbsage = () => !!konfliktSperre && !konfliktSperre.date
 export function konfliktLoesen(_wahl) {
   if (!konfliktSperre) return false;
   if (konfliktSperre.etag !== undefined && konfliktSperre.etag !== null) etag = konfliktSperre.etag;
+  if (konfliktSperre.daten && konfliktSperre.daten.bestand) gelesen = konfliktSperre.daten.bestand;
   konfliktSperre = null;
   gescheitert = null;
   return true;
@@ -1134,7 +1362,6 @@ function fehlerart(e, status) {
   if (status === 403 && e && eintragFestFehler(e.code)) return "eintragFest";
   if (status === 403 && e && e.code === MODUL_WIRKT_NICHT_CODE) return "modulAus";
   if (status === 403) return "keinRecht";
-  if (status === 409 && e && e.code === "STARTSALDO_ABGEWIESEN") return "startsaldo";   // B-N3: Absage mit Klartext, kein Konflikt
   if (status === 413) return "zuGross";
   /* P2-12 (Folgepunkt (1) Review #344): Ein Eintrag mit einem Kalendertag, den es nicht gibt (2026-02-30) — keine
      unbekannte Störung, und „Noch einmal senden" hülfe nicht (derselbe Stand, dasselbe 422). */
@@ -1143,6 +1370,10 @@ function fehlerart(e, status) {
   /* WP-22 (Review B zu #631): geänderte Mindestruhezeit außerhalb 11–24 h — derselbe Stand scheiterte wieder. */
   if (status === 422 && e && e.code === RUHEZEIT_UNGUELTIG_CODE) return "ruhezeit";
   if (status && status >= 500) return "server";
+  /* N14-REST: jede weitere Absage zum Inhalt (Personalnummer, Startsaldo, ungültiger Wert) trägt den Grund des Servers;
+     429 geht später noch einmal. Ein 409 mit fremdem Stand kommt hier nie an (Konfliktweg). */
+  if (status === 429) return "zuViel";
+  if (status === 400 || status === 409 || status === 422) return "abgewiesen";
   if (e && (e.name === "AbortError" || e.name === "TimeoutError")) return "netz";   // Zeitgrenze (B-2)
   if (e && e.teilNetz) return "netz";   // WP-48.5: Teilweg ohne Antwort (Ausgang unklar)
   if (e && (e.name === "TypeError" || /fetch|network|Failed to fetch/i.test(String(e.message))))
@@ -1204,15 +1435,19 @@ function jetztSchreiben(beimSchliessen) {
      falschen Alarm aus (die eigene Änderung würde verworfen). Er wartet auf den ersten und nimmt
      dann den neuen ETag; was er schreibt, holt er erst dann aus `offen`. */
   const vorher = laufend;
+  const ausfuehren = (schliessen) => {
+    const a = offen, ergebnis = schreibenAusfuehren(schliessen);
+    return erwartet.size && a ? ergebnis.finally(() => { if (!offen) unbestaetigt(a.bestand); }) : ergebnis;
+  };
   /* Fünfter Review B-3: Beim Schließen (beforeunload/visibilitychange) wartet nichts auf einen laufenden
      Request — der Seitentod käme vor dessen Antwort. Es geht sofort hinaus (keepalive); eine Ausnahmeangabe,
      die schon unterwegs ist, hängt dank angabenUnterwegs/angenommeneAngaben nicht doppelt an. */
   if (beimSchliessen && vorher) {
-    const sofort = schreibenAusfuehren(true);
+    const sofort = ausfuehren(true);
     sofort.catch(() => {});
     return sofort;
   }
-  const lauf = vorher ? vorher.catch(() => {}).then(() => schreibenAusfuehren(beimSchliessen)) : schreibenAusfuehren(beimSchliessen);
+  const lauf = vorher ? vorher.catch(() => {}).then(() => ausfuehren(beimSchliessen)) : ausfuehren(beimSchliessen);
   laufend = lauf;
   lauf.finally(() => { if (laufend === lauf) laufend = null; });
   return lauf;
@@ -1249,6 +1484,12 @@ export function ohneServerFelder(bestand) {
     return aus;
   }) };
 }
+
+/* N14-REST: Kennung dieser Seite und laufende Nummer des Voll-PUT — damit erkennt der Server nach einer verlorenen
+   Antwort den eigenen Vorgänger (server/lib/put-vermerk.mjs). Nur im Arbeitsspeicher: ein doppelter Reiter hat eine eigene. */
+let seite = null;
+let folge = 0;
+const vorgangKopf = () => ({ "x-centric-vorgang": `${seite || (seite = anfrageKennung())}.${++folge}` });
 
 /** Zufällige Anfragekennung für den Wiederholschutz des Teilwegs ([A-Za-z0-9_-], 24 Zeichen). */
 const KENNUNG_ZEICHEN = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -1386,6 +1627,7 @@ async function teilwegSchreiben(auftrag, beimSchliessen, vollGewuenscht, abbruch
   if (a.status === 422 && (d.code === KALENDERTAG_CODE || d.code === SCHICHTMODELL_CODE || d.code === RUHEZEIT_UNGUELTIG_CODE)) kalendertagAngaben(f, d);
   /* E1/B-P3: Begründung einer 403 auch auf dem Teilweg (wie beim Voll-PUT). */
   if (a.status === 403 && d.code === REGEL_SPERRE_CODE) /** @type {any} */ (f).ziel = regelZiel(d);   // W9-B7
+  if (!(/** @type {any} */ (f).text) && typeof d.text === "string") /** @type {any} */ (f).text = d.text.slice(0, 500);
   const g = grund403(a.status, d);
   if (g) /** @type {any} */ (f).grund = g;
   return { weiter: false, status: a.status, fehler: f };
@@ -1421,7 +1663,7 @@ async function sitzungsendeKlaeren() {
 
 /** B-L4c: Alles, was zur vorherigen Sitzung gehört und noch hinausgehen oder angezeigt werden könnte, verwerfen. */
 function vorgaengerVerwerfen() {
-  etag = null;
+  etag = null; gelesen = gelesenNeu = null;
   gescheitert = null;
   planNachtrag = null;
   offen = null;
@@ -1532,7 +1774,7 @@ async function schreibenAusfuehren(beimSchliessen) {
     auftrag.putGesendet = true;
     const antwort = await ruf("bestand", { method: "PUT",
       ...(beimSchliessen ? { keepalive: true } : {}),
-      ...(abbruch ? { signal: abbruch.signal } : {}), headers: schichtfolgeKopf(),
+      ...(abbruch ? { signal: abbruch.signal } : {}), headers: { ...schichtfolgeKopf(), ...vorgangKopf() },
       /* W196: `nachtrag` nur nach einer Absage ABWEICHUNG_VERGANGEN mit erfragten Gründen; sonst der Rumpf unverändert. */
       ...(planNachtrag ? { body: JSON.stringify({ bestand: hinaus, etag, durch: auftrag.durch, nachtrag: planNachtrag }) }
         : { body: JSON.stringify({ bestand: hinaus, etag, durch: auftrag.durch }) }) });
@@ -1587,6 +1829,12 @@ async function schreibenAusfuehren(beimSchliessen) {
       if (auftrag.ausnahme && angenommeneAngaben.has(auftrag.ausnahme)) auftrag.ausnahme = null;
       if (auftrag.ausnahme) { ausnahmeAbgewiesen(String(daten?.text || daten?.fehler || "Der Bestand hat sich geändert.")); return; }
       if (konfliktSperre) gescheitert = { auftrag, lage: konfliktLageText() };
+      /* N14-REST: Ohne Teilweg-Zustand (Rückfall ohne Fähigkeit) holt nichts die Eingabe nach — sie bleibt ausstehend und
+         sichtbar, auch wenn das Konfliktfenster mit „Später entscheiden" zugeht. */
+      const bleibtLiegen = vollSperre && !teil && !teilRoh;
+      if (bleibtLiegen) gescheitert = { auftrag, lage: { art: "vollGesperrt", text: "Gleichzeitig bearbeitet — erst neu laden.",
+        status: 409, zeit: new Date().toISOString() } };
+      if (bleibtLiegen && auftrag.onFehler) auftrag.onFehler(gescheitert.lage);
       if (auftrag.onKonflikt) auftrag.onKonflikt(daten);
       /* Ohne Konfliktfenster (z. B. der zweite Versuch nach „Meinen Stand übernehmen"): wenigstens die Leiste. */
       else if (konfliktSperre && auftrag.onFehler) auftrag.onFehler(gescheitert.lage);
@@ -1602,10 +1850,11 @@ async function schreibenAusfuehren(beimSchliessen) {
          in die Lage (grund403). */
       const g = grund403(status, daten);
       if (g) f.grund = g;
+      if (!f.text && typeof daten?.text === "string") f.text = daten.text.slice(0, 500);
       if (status === 403 && f.code === REGEL_SPERRE_CODE) f.ziel = regelZiel(daten);   // W9-B7: betroffener Eintrag
       throw f;
     }
-    etag = daten.etag;
+    etag = daten.etag; gelesen = auftrag.bestand;
     gescheitert = null;
     planNachtrag = null;   // W196: angenommen — der Nachtrag ist verbraucht
     /* WP-48.5: Rückfall vom Teilweg auf den Voll-PUT gelungen — dessen Basis und Versionen sind damit veraltet. Für den
@@ -1636,6 +1885,8 @@ async function schreibenAusfuehren(beimSchliessen) {
       /* WP-22 (Review B zu #631): Einstellung Ruhezeit abgewiesen (422 RUHEZEIT_EINSTELLUNG_UNGUELTIG). Die Leiste
          (speicherlage.jsx, V4-3b-Schnitt eingefroren) kennt die Lage noch nicht und zeigt die allgemeine; der
          verständliche Grund des Servers steht als „Begründung“ darunter (nie der Code). Eigene Leiste: offener Punkt. */
+      : art === "abgewiesen"
+        ? { art, text: String(e.text || e.message), status, zeit: new Date().toISOString() }
       : art === "ruhezeit"
         ? { art, text: String(e.message), grund: String(e.text || e.message).slice(0, 500), status, zeit: new Date().toISOString(),
           feld: typeof e.feld === "string" ? e.feld : null }
@@ -1676,15 +1927,28 @@ export async function auskunft(person) {
 export async function vollausgabe() {
   const { status, daten } = await ruf("vollausgabe");
   if (status !== 200) throw new Error(daten?.fehler || "Ausgabe fehlgeschlagen.");
+  /* Eine leere Antwort ist keine Vollausgabe — sonst läge eine leere Datei als „Sicherung“ außer Haus. */
+  if (daten?.centric !== "vollausgabe" || !daten.bestand) throw new Error("Die Antwort des Servers ist unvollständig — es wurde keine Datei erzeugt. Bitte erneut versuchen.");
   return daten;
 }
 
-/** Einen Sicherungsschlüssel anlegen. Er erscheint genau einmal. */
-export async function schluesselAnlegen(tage) {
-  const { status, daten } = await ruf("sicherungsschluessel",
-    { method: "POST", body: JSON.stringify({ tage }) });
-  if (status !== 200) throw new Error([daten?.fehler, daten?.text].filter(Boolean).join(" ") || "Anlegen fehlgeschlagen.");
-  return daten;
+/** Einen Sicherungsschlüssel anlegen. Er erscheint genau einmal. Ohne `angaben` entsteht er serverseitig im Umfang
+ *  „betrieb“. `zweifaktor` ist der Code aus der App (nur Umfang „personal“); der Fehler trägt das Feld der Antwort.
+ * @param {number} tage
+ * @param {{ umfang?: string, zweck?: string, anmerkung?: string, zweifaktor?: string }} [angaben]
+ */
+export async function schluesselAnlegen(tage, angaben = {}) {
+  const offen = "Ob ein Sicherungsschlüssel angelegt wurde, ist offen. Bitte in der Liste nachsehen und einen Schlüssel, "
+    + "dessen Wert du nicht notiert hast, widerrufen.";
+  let r;
+  try { r = await ruf("sicherungsschluessel", { method: "POST", body: JSON.stringify({ tage, ...angaben }) }); }
+  catch (e) { throw e && e.message === "nicht-angemeldet" ? e : new Error(offen); }
+  const { status, daten } = r;
+  if (status === 200 && daten?.schluessel && typeof daten.gueltigBis === "string") return daten;
+  if (status === 200 || (status >= 500 && !daten?.fehler)) throw new Error(offen);
+  const f = new Error([daten?.fehler, daten?.text].filter(Boolean).join(" ") || "Anlegen fehlgeschlagen.");
+  if (daten?.zweifaktor) /** @type {any} */ (f).zweifaktor = daten.zweifaktor;
+  throw f;
 }
 
 /** Alles zur Übersicht der Sicherungsschlüssel: aktive, widerrufene (mit Grund), Zahl, Grenze und die Warnung zum Passwort. */
@@ -1693,7 +1957,8 @@ export async function schluesselUebersicht() {
   if (status !== 200) throw new Error(daten?.fehler || "Abruf fehlgeschlagen.");
   return { schluessel: daten.schluessel || [], widerrufen: daten.widerrufen || [],
     aktiv: Number(daten.aktiv) || 0, grenze: Number(daten.grenze) || 5,
-    standardTage: Number(daten.standardTage) || 90, warnung: String(daten.warnung || "") };
+    standardTage: Number(daten.standardTage) || 90, warnung: String(daten.warnung || ""),
+    zwecke: Array.isArray(daten.zwecke) ? daten.zwecke : [] };
 }
 
 export async function schluesselListe() {
@@ -1706,6 +1971,7 @@ export async function schluesselWiderrufen(kennung) {
   const { status, daten } = await ruf("sicherungsschluessel",
     { method: "DELETE", body: JSON.stringify({ kennung }) });
   if (status !== 200) throw new Error(daten?.fehler || "Widerruf fehlgeschlagen.");
+  if (daten?.ok !== true) throw new Error("Ob der Schlüssel widerrufen wurde, ist offen. Bitte die Liste prüfen.");
   return daten;
 }
 
@@ -1714,11 +1980,10 @@ if (typeof window !== "undefined") {
   window.addEventListener("beforeunload", (e) => {
     /* WP-48.5: Auf dem Teilweg kann Ungespeichertes auch ohne wartenden Auftrag liegen (offene Frage, unklarer
        Ausgang, „neu laden") — dann nichts senden, aber nachfragen. Ohne Teilweg ist teilOffen() immer falsch. */
-    /* Review #350: nach einem Löschlauf: nichts senden, aber nachfragen, solange Ungesichertes gescheitert ist. */
-    const pflichtOffen = neuLadenPflicht && !!gescheitert && !gescheitert.gesichert;
-    /* Konfliktsperre: nichts senden (jetztSchreiben hält an), aber nachfragen, solange Ungesichertes aussteht. */
-    const konfliktUngesichert = !!konfliktSperre && !!gescheitert && !gescheitert.gesichert;
-    if (!offen && !teilOffen() && !pflichtOffen && !konfliktUngesichert) return;
+    /* N14-REST: auch nach jedem gescheiterten Speichern (Netz, Server, Sitzung, Absage, Konflikt, Löschlauf) und solange
+       eine Anfrage unterwegs ist, bis die Eingaben als Datei gesichert sind — sonst gingen sie beim Schließen ohne Frage verloren. */
+    const ungesichert = !!gescheitert && !gescheitert.gesichert;
+    if (!offen && !teilOffen() && !ungesichert && !unterwegs) return;
     if (offen && !neuLadenPflicht) jetztSchreiben(true);
     /* Zusätzlich nachfragen: keepalive ist zuverlässig, aber nicht
        garantiert. Bei einem Monatsplan wiegt eine Rückfrage leichter als
@@ -1734,8 +1999,30 @@ if (typeof window !== "undefined") {
 }
 
 /* --------------------------- Sicherungskopien ---------------------------- */
-export async function sicherung() {
-  const { status, daten } = await ruf("sicherung", { method: "POST" });
+const SICHERUNG_OFFEN = "Keine Antwort vom Server — ob die Sicherung angelegt wurde, ist offen. Bitte vor einem neuen Versuch "
+  + "in der Liste „Sicherungen“ nachsehen.";
+/* Doppelklick: Solange eine Sicherung läuft, hängt sich jeder weitere Aufruf an sie. */
+let sicherungLaeuft = null;
+export function sicherung() {
+  if (!sicherungLaeuft) sicherungLaeuft = sicherungSenden().finally(() => { sicherungLaeuft = null; });
+  return sicherungLaeuft;
+}
+async function sicherungSenden() {
+  /* Eine noch wartende Eingabe gehört in die Kopie des „heutigen Standes“. */
+  try { await schreibenAbschliessen(); } catch { /* bleibt ausstehend und wird gemeldet */ }
+  /* Zeitgrenze wie beim Speichern: ohne Antwort bliebe „Wird gesichert …“ stehen, und jeder weitere Aufruf hinge an
+     dieser Anfrage. Der Abbruch sagt nichts über den Server — der Ausgang ist offen. */
+  const abbruch = new AbortController();
+  const zeitgeber = setTimeout(() => abbruch.abort(), SCHREIBEN_ZEITGRENZE);
+  let r;
+  try { r = await ruf("sicherung", { method: "POST", signal: abbruch.signal }); }
+  catch (e) {
+    throw new Error(e && e.message === "nicht-angemeldet"
+      ? "Deine Sitzung ist beendet — es wurde keine Sicherung angelegt. Bitte erneut anmelden." : SICHERUNG_OFFEN);
+  } finally { clearTimeout(zeitgeber); }
+  const { status, daten } = r;
+  /* 5xx ohne die ausdrückliche Absage kann nach dem Anlegen gekommen sein; 200 ohne ok bestätigt nichts. */
+  if ((status >= 500 && daten?.code !== "SICHERUNG_FEHLGESCHLAGEN") || (status === 200 && daten?.ok !== true)) throw new Error(SICHERUNG_OFFEN);
   /* Eine Absage ist keine angelegte Sicherung — vorher meldete die
      Oberfläche „Sicherung angelegt“, gleich was der Server sagte. */
   if (status !== 200) throw new Error(daten?.fehler || "Die Sicherung wurde nicht angelegt.");
@@ -1744,8 +2031,9 @@ export async function sicherung() {
 export async function sicherungen() {
   const { status, daten } = await ruf("sicherungen");
   /* Eine Absage ist keine leere Liste (WP-25). */
-  if (status !== 200) throw new Error(daten?.text || daten?.fehler || "Die Sicherungen ließen sich nicht laden.");
-  return daten?.sicherungen || [];
+  if (status !== 200 || !Array.isArray(daten?.sicherungen))
+    throw new Error(daten?.text || daten?.fehler || "Die Sicherungen ließen sich nicht laden.");
+  return daten.sicherungen;
 }
 
 /**
@@ -1797,6 +2085,18 @@ export async function hilfeFrage(frage) {
   return { status: r.status, daten: r.daten };
 }
 
+/* Rückmeldungen und Supportanfragen (Beschlüsse 106/107). Ohne Pilot oder bei jedem Fehler: nicht verfügbar. */
+export async function rueckmeldungenHolen() {
+  try {
+    const r = await ruf("rueckmeldungen");
+    return r.status === 200 && r.daten && r.daten.verfuegbar === true ? r.daten : { verfuegbar: false };
+  } catch { return { verfuegbar: false }; }
+}
+export async function rueckmeldungSenden(rumpf) {
+  const r = await ruf("rueckmeldungen", { method: "POST", body: JSON.stringify(rumpf) });
+  return { status: r.status, daten: r.daten };
+}
+
 /* Änderungsübersicht (WP-I24): was die Oberfläche zeigen darf, die Liste seit dem letzten Besuch und „gesehen“.
    Der Server entscheidet alles (Schalter, Betrieb, Rolle); jeder Fehler heißt „nicht verfügbar“. */
 export async function aenderungenStatus() {
@@ -1814,6 +2114,38 @@ export async function aenderungenGesehen(zeitraum, stand) {
   return { status: r.status, daten: r.daten };
 }
 
+/* Erklärer (WP-I22, F1 Planzelle, F2 Befund): nur Lesen; der Server entscheidet alles (Schalter, Betrieb, Rolle). */
+export async function erklaererStatus() {
+  try {
+    const r = await ruf("erklaerer/status");
+    return r.status === 200 && r.daten && Array.isArray(r.daten.funktionen) ? { funktionen: r.daten.funktionen } : { funktionen: [] };
+  } catch { return { funktionen: [] }; }
+}
+export async function erklaererLaden(anfrage) {
+  const r = await ruf("erklaerer", { method: "POST", body: JSON.stringify(anfrage) });
+  return { status: r.status, daten: r.daten };
+}
+
+/* Plan-Gutachten (WP-I34, F18): nur Lesen; der Server entscheidet alles (Schalter, Betrieb, Rolle). */
+export async function gutachtenStatus() {
+  try {
+    const r = await ruf("gutachten/status");
+    return r.status === 200 && !!(r.daten && r.daten.verfuegbar === true);
+  } catch { return false; }
+}
+export async function gutachtenLaden(ym) {
+  const r = await ruf("gutachten", { method: "POST", body: JSON.stringify({ ym }) });
+  return { status: r.status, daten: r.daten };
+}
+
+/* Erklär- und Änderungsblatt (WP-I36): nur Lesen; ohne Freigabe des Servers (oder bei jedem Fehler) gibt es nichts anzuzeigen. */
+export async function governanceLaden() {
+  try {
+    const r = await ruf("governance");
+    return r.status === 200 && r.daten && r.daten.erklaerblatt ? r.daten : null;
+  } catch { return null; }
+}
+
 /* Ausfall-Vorschlag (WP-I20): was die Oberfläche zeigen darf und die Kandidaten für genannte Ausfälle. Nur Lesen und Rechnen auf dem Server;
    er entscheidet alles (Schalter, Betrieb, Rolle); jeder Fehler heißt „nicht verfügbar“. */
 export async function ausfallStatus() {
@@ -1827,13 +2159,36 @@ export async function ausfallLaden(anfrage) {
   return { status: r.status, daten: r.daten };
 }
 
+/* Nachrichten-Werkstatt (WP-I30) und Fragen an Daten (WP-I31): was die Oberfläche zeigen darf, Entwurf und Antwort. Der Server entscheidet alles
+   (Schalter, Betrieb, Rolle); jeder Fehler heißt „nicht verfügbar“. Es wird nichts gesendet oder geschrieben. */
+export async function werkstattStatus() {
+  try {
+    const r = await ruf("nachrichtenwerkstatt/status");
+    return r.status === 200 && r.daten && typeof r.daten.verfuegbar === "boolean" ? r.daten : { verfuegbar: false };
+  } catch { return { verfuegbar: false }; }
+}
+export async function werkstattLaden(anfrage) {
+  const r = await ruf("nachrichtenwerkstatt", { method: "POST", body: JSON.stringify(anfrage) });
+  return { status: r.status, daten: r.daten };
+}
+export async function fragenStatus() {
+  try {
+    const r = await ruf("fragendaten/status");
+    return r.status === 200 && r.daten && typeof r.daten.verfuegbar === "boolean" ? r.daten : { verfuegbar: false };
+  } catch { return { verfuegbar: false }; }
+}
+export async function fragenLaden(anfrage) {
+  const r = await ruf("fragendaten", { method: "POST", body: JSON.stringify(anfrage) });
+  return { status: r.status, daten: r.daten };
+}
+
 /** Was steht zur Verfügung? Push braucht einen Schlüssel, Mail einen Dienst. */
 /* Befund W1-L2 (2026-12-03): mit Sitzung — der Server beantwortet /zustellung/schluessel nur angemeldet (401 sonst). */
 export async function zustellwerte() {
   try {
     /* W5 P-1: Seit Nachtrag B7 verlangt der Server hier eine Sitzung — ohne Kopf kam immer 401, also nie ein Schlüssel. */
     const a = await fetch("/zustellung/schluessel", { headers: kopf() });
-    if (!a.ok) return { vapid: null, mail: false, mailbestaetigung: false };
+    if (!a.ok) { await rumpfVerwerfen(a); return { vapid: null, mail: false, mailbestaetigung: false }; }
     return await a.json();
   } catch { return { vapid: null, mail: false, mailbestaetigung: false }; }
 }
@@ -1847,7 +2202,7 @@ export async function mailBestaetigungStand() {
   if ((await zustellwerte()).mailbestaetigung !== true) return null;
   try {
     const a = await fetch("/zustellung/mailbestaetigung", { headers: kopf() });
-    if (!a.ok) return null;
+    if (!a.ok) { await rumpfVerwerfen(a); return null; }
     return await a.json();
   } catch { return null; }
 }
@@ -1871,7 +2226,7 @@ export async function zustellen(nachrichten) {
   try {
     const a = await fetch("/zustellung/senden", { method: "POST", headers: kopf(),
       body: JSON.stringify({ nachrichten }) });
-    if (!a.ok) return { ergebnis: [], fehler: `Status ${a.status}` };
+    if (!a.ok) { await rumpfVerwerfen(a); return { ergebnis: [], fehler: `Status ${a.status}` }; }
     return await a.json();
   } catch (e) { return { ergebnis: [], fehler: String(e.message) }; }
 }
@@ -1882,6 +2237,9 @@ const b64 = (s) => {
   return Uint8Array.from([...roh].map((c) => c.charCodeAt(0)));
 };
 
+const PUSH_ANMELDUNG_GESPERRT_TEXT = "Mitteilungen auf dem Gerät lassen sich derzeit nicht neu einschalten. "
+  + "Deine Mitteilungen findest du weiterhin in CENTRIC. Bitte später noch einmal versuchen.";
+
 /**
  * Push einschalten. Fragt den Browser um Erlaubnis — das muss aus einer
  * Nutzerhandlung heraus geschehen, sonst lehnen die Browser ab.
@@ -1889,8 +2247,10 @@ const b64 = (s) => {
 export async function pushEinschalten(personId) {
   if (!("serviceWorker" in navigator) || !("PushManager" in window))
     throw new Error("Dieses Gerät unterstützt keine Mitteilungen.");
-  const { vapid } = await zustellwerte();
+  const { vapid, pushAnmeldung } = await zustellwerte();
   if (!vapid) throw new Error("Mitteilungen sind für diesen Betrieb noch nicht eingerichtet.");
+  /* PUSH-1: Sind neue Anmeldungen serverseitig gesperrt, gar nicht erst nach der Erlaubnis des Browsers fragen. */
+  if (pushAnmeldung === false) throw new Error(PUSH_ANMELDUNG_GESPERRT_TEXT);
 
   const erlaubnis = await Notification.requestPermission();
   if (erlaubnis !== "granted") throw new Error("Du hast Mitteilungen abgelehnt. "
@@ -1907,7 +2267,17 @@ export async function pushEinschalten(personId) {
      ließe sich die Anmeldung einer Kollegin überschreiben. */
   const a = await fetch("/zustellung/anmelden", { method: "POST", headers: kopf(),
     body: JSON.stringify({ anmeldung: anmeldung.toJSON() }) });
-  if (!a.ok) throw new Error("Die Anmeldung konnte nicht gespeichert werden.");
+  if (!a.ok) {
+    /* PUSH-1: Der Server sperrt neue Anmeldungen (423, grund push-anmeldung-gesperrt): verständlicher Hinweis, die
+       Browser-Anmeldung dieses Geräts wird zurückgenommen, damit sie nicht ohne Eintrag im Server stehen bleibt. */
+    let d = null;
+    try { d = await a.json(); } catch { /* leer */ }
+    if (d && d.grund === "push-anmeldung-gesperrt") {
+      if (!vorhanden) { try { await anmeldung.unsubscribe(); geraetMerken(null); } catch { /* egal */ } }
+      throw new Error(PUSH_ANMELDUNG_GESPERRT_TEXT);
+    }
+    throw new Error("Die Anmeldung konnte nicht gespeichert werden.");
+  }
   return anmeldung.toJSON();
 }
 
@@ -1996,16 +2366,14 @@ export const pushAktiv = () => pushErlaubt() && !!gemerkterEndpunkt();
 
 /* `zweifaktor`: der aktuelle Code aus der Authenticator-App (SI-P6). Der Server verlangt ihn, sobald für den
    Betreibercode ein zweiter Faktor eingerichtet ist (in der Auslieferung immer); ein Code gilt nur einmal. */
-export async function zugaengeErzeugen(bestand, eintraege, zweifaktor = "") {
-  const a = await fetch("/api/zugaenge", { method: "POST", headers: kopf(),
-    body: JSON.stringify({ bestand, eintraege, ...(zweifaktor ? { zweifaktor } : {}) }) });
-  const d = await a.json();
-  if (!a.ok) {
-    const e = new Error(d.fehler || "Zugänge konnten nicht erzeugt werden.");
-    if (d.zweifaktor) e.zweifaktor = d.zweifaktor;
-    if (d.grund) e.grund = d.grund;
-    throw e;
-  }
+export async function zugaengeErzeugen(bestand, eintraege, zweifaktor = "", vorgang) {
+  const d = await betreiberSenden("/api/zugaenge", { method: "POST",
+    body: JSON.stringify({ bestand, eintraege, ...(zweifaktor ? { zweifaktor } : {}), ...(vorgang ? { vorgang } : {}) }) },
+  { gueltig: (x) => Array.isArray(x.zugaenge) && x.zugaenge.length === eintraege.length && x.zugaenge.every((z) => z && z.code),
+    vorgabe: "Zugänge konnten nicht erzeugt werden.",
+    offen: `Ob für den Raum „${bestand}“ Zugänge erzeugt wurden, ist offen; etwaige Codes sind nicht angekommen. `
+      + (vorgang ? "Ein erneuter Versuch zeigt, ob sie entstanden sind, ohne zusätzliche zu erzeugen."
+        : "Ein neuer Versuch erzeugt zusätzliche Codes — die früheren bleiben bestehen, bis sie gesperrt werden.") });
   return d.zugaenge;
 }
 
@@ -2074,16 +2442,43 @@ export function wartezeitMitStreuung(antwort, zufall = Math.random) {
  * Die eigene Zeit für einen vergangenen Diensttag bestätigen — „wie geplant"
  * (start und ende null) oder abweichend. Der Server prüft und antwortet
  * ausdrücklich; eine verworfene Angabe kommt als Fehler mit Grund zurück,
- * statt im allgemeinen Speichern still zu verschwinden.
+ * statt im allgemeinen Speichern still zu verschwinden. Geteilter Dienst (GD2): `zweiterAbschnitt` { start, ende } oder
+ * null (nicht gearbeitet) gehört zu einer abweichenden Zeit; undefined schickt das Feld nicht mit.
  */
-export async function zeitBestaetigen(datum, start, ende, grund, pause) {
-  const a = await fetch("/api/zeit-bestaetigen", { method: "POST", headers: kopf(),
-    body: JSON.stringify({ datum, start: start || null, ende: ende || null, grund: grund || "",
-      ...(pause === undefined || pause === null || pause === "" ? {} : { pause: Number(pause) }) }) });
-  let d = {};
-  try { d = await a.json(); } catch { /* keine Antwort */ }
-  if (!a.ok) throw new Error(d.text || d.fehler || "Die Zeit ließ sich nicht bestätigen.");
-  return d;
+export async function zeitBestaetigen(datum, start, ende, grund, pause, zweiterAbschnitt) {
+  const body = JSON.stringify({ datum, start: start || null, ende: ende || null, grund: grund || "",
+    ...(pause === undefined || pause === null || pause === "" ? {} : { pause: Number(pause) }),
+    ...(zweiterAbschnitt === undefined ? {} : { zweiterAbschnitt }) });
+  return meldungSenden(`zeit|${body}`, "Die Zeit ließ sich nicht bestätigen.",
+    (signal) => fetch("/api/zeit-bestaetigen", { method: "POST", headers: kopf(), signal, body }));
+}
+
+/* Die eigenen Meldewege (Zeit, Korrekturantrag, Krankmeldung) bei Störungen: Wartezeit begrenzt wie beim Speichern; ohne
+   lesbare Antwort eine verständliche Meldung statt „Failed to fetch“ oder eines scheinbaren Erfolgs; dieselbe Angabe
+   ist nie zweimal gleichzeitig unterwegs (Doppelklick) — beide Aufrufer erhalten dieselbe Antwort. */
+const OHNE_ANTWORT = "Keine Antwort vom Server — ob gespeichert wurde, ist offen. Bitte erneut senden; doppelt angelegt wird nichts.";
+const meldungenUnterwegs = new Map();
+/** @param {string} angabe @param {string} ersatz @param {(signal: AbortSignal) => Promise<Response>} anfrage @returns {Promise<any>} */
+function meldungSenden(angabe, ersatz, anfrage) {
+  const schluessel = `${token}|${angabe}`;
+  const laeuft = meldungenUnterwegs.get(schluessel);
+  if (laeuft) return laeuft;
+  const gesendet = token;
+  const lauf = (async () => {
+    const abbruch = new AbortController();
+    const zeitgeber = setTimeout(() => abbruch.abort(), SCHREIBEN_ZEITGRENZE);
+    let a, d = {};
+    try {
+      a = await anfrage(abbruch.signal);
+      try { d = await a.json(); } catch (e) { if (a.ok || abbruch.signal.aborted) throw e; }
+    } catch { throw new Error(OHNE_ANTWORT); } finally { clearTimeout(zeitgeber); }
+    /* Wie in ruf(): Die Sitzung endet, die Oberfläche führt zur Anmeldung (app/sitzungsende.js). */
+    if (a.status === 401) { sitzungEndet(gesendet); throw new Error("Deine Sitzung ist beendet — nichts gespeichert. Bitte melde dich erneut an."); }
+    if (!a.ok) throw new Error(d.text || d.fehler || ersatz);
+    return d;
+  })().finally(() => meldungenUnterwegs.delete(schluessel));
+  meldungenUnterwegs.set(schluessel, lauf);
+  return lauf;
 }
 
 /**
@@ -2097,24 +2492,41 @@ export async function zeitBestaetigen(datum, start, ende, grund, pause) {
  * "endgueltig" ({ id }). Der Server prüft Rolle, Bereich und Status; die Antwort nennt Kennung und Status.
  */
 export async function krankmeldung(aktion, angaben) {
-  const a = await fetch("/api/krankmeldung", { method: "POST", headers: kopf(),
-    body: JSON.stringify({ ...(angaben || {}), aktion }) });
-  let d = {};
-  try { d = await a.json(); } catch { /* keine Antwort */ }
-  if (!a.ok) throw new Error(d.text || d.fehler || "Die Krankmeldung ließ sich nicht speichern.");
-  return d;
+  const body = JSON.stringify({ ...(angaben || {}), aktion });
+  return meldungSenden(`krank|${body}`, "Die Krankmeldung ließ sich nicht speichern.",
+    (signal) => fetch("/api/krankmeldung", { method: "POST", headers: kopf(), signal, body }));
+}
+
+/**
+ * Urlaubskonto und Fristen (POST /api/urlaubskonto). angaben: { personId, ereignis }, { einstellung } oder { jahr }
+ * (Jahreswechsel). Rechte, Zeitpunkt, Person und Kennung des Ereignisses setzt und prüft der Server.
+ */
+export async function urlaubskontoSenden(aktion, angaben) {
+  const body = JSON.stringify({ aktion, ...angaben });
+  return meldungSenden(`urlaubskonto|${body}`, "Der Eintrag ließ sich nicht speichern.",
+    (signal) => fetch("/api/urlaubskonto", { method: "POST", headers: kopf(), signal, body }));
+}
+
+/** Wiedereintritt (POST /api/wiedereintritt): neuer Beschäftigungszeitraum derselben Person. Nur Leitung. */
+export async function wiedereintrittSenden(angaben) {
+  const body = JSON.stringify(angaben);
+  return meldungSenden(`wiedereintritt|${body}`, "Der Wiedereintritt ließ sich nicht eintragen.",
+    (signal) => fetch("/api/wiedereintritt", { method: "POST", headers: kopf(), signal, body }));
+}
+
+/** GET /api/zweiter-abschnitt-offen (nur lesend). Ohne Anmeldung oder bei Absage: keine Fälle. */
+export async function zweiterAbschnittOffen() {
+  if (!token) return [];
+  const { status, daten } = await ruf("zweiter-abschnitt-offen");
+  return status === 200 && daten && Array.isArray(daten.faelle) ? daten.faelle : [];
 }
 
 /* W56 D-2: `zweiterAbschnitt` (geteilter Dienst) — { start, ende } ersetzt, null entfernt, undefined lässt ihn, wie er ist. */
 export async function stempelKorrektur(personId, datum, start, ende, grund, pause, zweiterAbschnitt) {
-  const a = await fetch("/api/stempel-korrektur", { method: "POST", headers: kopf(),
-    body: JSON.stringify({ personId, datum, start, ende, grund: grund || "",
+  return entscheidungSenden("stempel-korrektur", "Die Korrektur ließ sich nicht speichern.",
+    { personId, datum, start, ende, grund: grund || "",
       ...(pause === undefined || pause === null || pause === "" ? {} : { pause: Number(pause) }),
-      ...(zweiterAbschnitt === undefined ? {} : { zweiterAbschnitt }) }) });
-  let d = {};
-  try { d = await a.json(); } catch { /* keine Antwort */ }
-  if (!a.ok) throw new Error(d.text || d.fehler || "Die Korrektur ließ sich nicht speichern.");
-  return d;
+      ...(zweiterAbschnitt === undefined ? {} : { zweiterAbschnitt }) });
 }
 
 /**
@@ -2122,13 +2534,34 @@ export async function stempelKorrektur(personId, datum, start, ende, grund, paus
  * gewünschter Beginn, gewünschtes Ende, Pause (optional) und Grund.
  */
 export async function korrekturAntrag(datum, start, ende, pause, grund) {
-  const a = await fetch("/api/korrektur-antrag", { method: "POST", headers: kopf(),
-    body: JSON.stringify({ datum, start, ende, grund: grund || "",
-      ...(pause === undefined || pause === null || pause === "" ? {} : { pause: Number(pause) }) }) });
-  let d = {};
-  try { d = await a.json(); } catch { /* keine Antwort */ }
-  if (!a.ok) throw new Error(d.text || d.fehler || "Der Antrag ließ sich nicht stellen.");
-  return d;
+  const body = JSON.stringify({ datum, start, ende, grund: grund || "",
+    ...(pause === undefined || pause === null || pause === "" ? {} : { pause: Number(pause) }) });
+  return meldungSenden(`korrektur|${body}`, "Der Antrag ließ sich nicht stellen.",
+    (signal) => fetch("/api/korrektur-antrag", { method: "POST", headers: kopf(), signal, body }));
+}
+
+/* Entscheidungen der Leitung und Planung (Korrektur, Antrag, Monatsabschluss) über den Weg der Meldungen: begrenzte
+   Wartezeit, 2xx ohne lesbare Antwort ist kein Erfolg, Doppelklick sendet nur einmal. Der Fehler trägt die Angaben der Absage. */
+async function entscheidungSenden(weg, ersatz, rumpf) {
+  const body = JSON.stringify(rumpf);
+  let absage = null;
+  try {
+    return await meldungSenden(`${weg}|${body}`, ersatz, async (signal) => {
+      const a = await fetch(`/api/${weg}`, { method: "POST", headers: kopf(), signal, body });
+      if (a.ok) return a;
+      const d = await a.json().catch(() => ({}));
+      absage = d;
+      return /** @type {any} */ ({ ok: false, status: a.status, json: async () => d });
+    });
+  } catch (e) {
+    if (e.message === OHNE_ANTWORT)
+      throw new Error("Keine Antwort vom Server — ob gespeichert wurde, ist offen. Bitte die Seite neu laden und den Stand prüfen.");
+    const f = e, d = absage;
+    /* Der Monatsabschluss trägt wie bisher immer alle vier Angaben, die übrigen nur die vorhandenen. */
+    if (d && weg === "monatsabschluss") { f.code = d.code || null; f.offen = d.offen || null; f.vormonate = d.vormonate || null; f.differenz = d.differenz || null; }
+    else if (d) for (const k of ["code", "offen", "vormonate", "differenz"]) if (d[k]) f[k] = d[k];
+    throw f;
+  }
 }
 
 /**
@@ -2145,23 +2578,15 @@ export async function monatsabschluss(aktion, monat, { grund = "", trotzPrueffae
     ? { abdruck: exportStand.abdruck, stand: exportStand.stand, revision: exportStand.revision, zeilen: exportStand.zeilen } : {};
   const trotz = trotzVormonat && typeof trotzVormonat === "object"
     ? { trotzVormonat: true, vormonatKategorie: trotzVormonat.kategorie, vormonatGrund: trotzVormonat.grund } : {};
-  const a = await fetch("/api/monatsabschluss", { method: "POST", headers: kopf(),
-    body: JSON.stringify({ aktion, monat, grund: grund || "", ...(trotzPrueffaellen ? { trotzPrueffaellen: true } : {}), ...stand, ...trotz,
+  return entscheidungSenden("monatsabschluss", "Der Monatsabschluss ließ sich nicht speichern.",
+    { aktion, monat, grund: grund || "", ...(trotzPrueffaellen ? { trotzPrueffaellen: true } : {}), ...stand, ...trotz,
       /* Korrekturrevision (WP-16c): Anlass und die gesehene Differenz (Prüfsumme). */
       ...(anlass ? { anlass } : {}), ...(differenz ? { differenz } : {}),
       /* W9-Lohn 6: Exportform der Korrektur (nur mit Schalter; der Server prüft). */
       ...(exportform ? { exportform } : {}),
       /* W9-Lohn 5 Nachtrag: Ausnahmeweg der einzigen freigabeberechtigten Person (der Server zählt selbst). */
       ...(ohneZweiteFreigabe && typeof ohneZweiteFreigabe.grund === "string"
-        ? { ohneZweiteFreigabe: true, ohneZweiteFreigabeGrund: ohneZweiteFreigabe.grund } : {}) }) });
-  let d = {};
-  try { d = await a.json(); } catch { /* keine Antwort */ }
-  if (!a.ok) {
-    const f = new Error(d.text || d.fehler || "Der Monatsabschluss ließ sich nicht speichern.");
-    f.code = d.code || null; f.offen = d.offen || null; f.vormonate = d.vormonate || null; f.differenz = d.differenz || null;
-    throw f;
-  }
-  return d;
+        ? { ohneZweiteFreigabe: true, ohneZweiteFreigabeGrund: ohneZweiteFreigabe.grund } : {}) });
 }
 
 /**
@@ -2201,12 +2626,8 @@ export async function zuschlagsbasisSetzen(zuschlagsbasis) {
  * gesendet); der Fehler trägt `code` (z. B. KLAERUNGSFRIST_ABGELAUFEN), damit die Oberfläche den Weg anbietet.
  */
 export async function korrekturEntscheiden(personId, datum, antragId, entscheidung, begruendung, nachklaerung) {
-  const a = await fetch("/api/korrektur-entscheiden", { method: "POST", headers: kopf(),
-    body: JSON.stringify({ personId, datum, antragId, entscheidung, begruendung: begruendung || "", ...(nachklaerung ? { nachklaerung } : {}) }) });
-  let d = {};
-  try { d = await a.json(); } catch { /* keine Antwort */ }
-  if (!a.ok) throw Object.assign(new Error(d.text || d.fehler || "Die Entscheidung ließ sich nicht speichern."), d.code ? { code: d.code } : {});
-  return d;
+  return entscheidungSenden("korrektur-entscheiden", "Die Entscheidung ließ sich nicht speichern.",
+    { personId, datum, antragId, entscheidung, begruendung: begruendung || "", ...(nachklaerung ? { nachklaerung } : {}) });
 }
 
 /**
@@ -2215,12 +2636,8 @@ export async function korrekturEntscheiden(personId, datum, antragId, entscheidu
  * erfassung[Person|Tag]) und bei der Freigabe die Regelhinweise.
  */
 export async function selbstauskunftEntscheiden(personId, datum, antragId, entscheidung, begruendung, nachklaerung) {
-  const a = await fetch("/api/selbstauskunft-entscheiden", { method: "POST", headers: kopf(),
-    body: JSON.stringify({ personId, datum, antragId, entscheidung, begruendung: begruendung || "", ...(nachklaerung ? { nachklaerung } : {}) }) });
-  let d = {};
-  try { d = await a.json(); } catch { /* keine Antwort */ }
-  if (!a.ok) throw Object.assign(new Error(d.text || d.fehler || "Die Entscheidung ließ sich nicht speichern."), d.code ? { code: d.code } : {});
-  return d;
+  return entscheidungSenden("selbstauskunft-entscheiden", "Die Entscheidung ließ sich nicht speichern.",
+    { personId, datum, antragId, entscheidung, begruendung: begruendung || "", ...(nachklaerung ? { nachklaerung } : {}) });
 }
 
 /**
@@ -2232,14 +2649,12 @@ export async function selbstauskunftEntscheiden(personId, datum, antragId, entsc
  * Verwalterübersicht, oder mit alleDesBetriebs sämtliche Zugänge des
  * Betriebs auf einmal — der eigene bleibt dabei bestehen.
  */
-export async function zugangSperren({ code, pruefsumme, id, kennung, alleDesBetriebs } = {}) {
-  const a = await fetch("/api/zugang-sperren", { method: "POST", headers: kopf(),
-    body: JSON.stringify({ code, pruefsumme, id, kennung, alleDesBetriebs: !!alleDesBetriebs }) });
-  const d = await a.json();
-  /* `text` trägt den Satz, der weiterhilft — etwa, dass die Anmeldung
-     jünger als zwanzig Minuten sein muss. */
-  if (!a.ok) throw new Error(d.text || d.fehler || "Der Zugang konnte nicht gesperrt werden.");
-  return d;
+export async function zugangSperren({ code, pruefsumme, id, kennung, alleDesBetriebs, einladung, eigenenSperren } = {}) {
+  /* `text` trägt den Satz, der weiterhilft — etwa, dass die Anmeldung jünger als zwanzig Minuten sein muss. */
+  return betreiberSenden("/api/zugang-sperren", { method: "POST",
+    body: JSON.stringify({ code, pruefsumme, id, kennung, alleDesBetriebs: !!alleDesBetriebs, einladung, eigenenSperren }) },
+  { gueltig: (d) => d.ok === true && Number.isFinite(d.gesperrt), vorgabe: "Der Zugang konnte nicht gesperrt werden.",
+    offen: "Ob der Zugang gesperrt wurde, ist offen. Bitte die Liste neu laden und prüfen, bevor du dich darauf verlässt." });
 }
 
 /**
@@ -2250,18 +2665,26 @@ export async function zugangSperren({ code, pruefsumme, id, kennung, alleDesBetr
 export async function zugaengeUebersicht(raum) {
   /* Ohne Raum nimmt der Server den Raum der Sitzung — den Demoraum. */
   const { status, daten } = await ruf(`zugaenge-uebersicht${raum ? `?bestand=${encodeURIComponent(raum)}` : ""}`);
-  if (status !== 200) throw new Error(daten?.text || daten?.fehler || "Die Übersicht konnte nicht geladen werden.");
+  if (status === 429 && daten?.text) throw new Error(`Zu viele Abrufe. ${daten.text}`);
+  if (status !== 200 || !Array.isArray(daten?.zugaenge))
+    throw new Error(daten?.text || daten?.fehler || "Die Übersicht konnte nicht geladen werden.");
   return daten;
 }
 
+/** Zufällige Kennung eines Betreibervorgangs: dieselbe bei jedem neuen Versuch, damit der Server nichts doppelt anlegt. */
+export const vorgangKennung = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+
 /* S-7: `{ neu: true }` lässt den Server eine zufällige Raumkennung ohne Namen vergeben; sie steht in `bestand` der
    Antwort. */
-export async function bestandAnlegen(bestand, inhalt, vorlage, { neu = false } = {}) {
-  const a = await fetch("/api/bestand-anlegen", { method: "POST", headers: kopf(),
-    body: JSON.stringify(neu ? { neu: true, inhalt, vorlage } : { bestand, inhalt, vorlage }) });
-  const d = await a.json();
-  if (!a.ok) throw new Error(d.fehler || "Der Betrieb konnte nicht angelegt werden.");
-  return d;
+export async function bestandAnlegen(bestand, inhalt, vorlage, { neu = false, vorgang } = {}) {
+  return betreiberSenden("/api/bestand-anlegen", { method: "POST",
+    body: JSON.stringify({ ...(neu ? { neu: true, inhalt, vorlage } : { bestand, inhalt, vorlage }), ...(vorgang ? { vorgang } : {}) }) },
+  { gueltig: (d) => d.ok === true && typeof d.bestand === "string" && !!d.bestand,
+    vorgabe: "Der Betrieb konnte nicht angelegt werden.",
+    offen: "Ob der Betrieb angelegt wurde, ist offen. " + (vorgang
+      ? "Bitte mit unveränderten Angaben erneut versuchen — dann entsteht kein zweiter Datenraum. "
+      : "Ein neuer Versuch kann einen weiteren, zweiten Datenraum anlegen; ")
+      + "Zugänge wurden noch nicht erzeugt." });
 }
 
 /* --------------------------------------------------------------------------
@@ -2297,22 +2720,26 @@ export async function modulBerichtigung(rumpf) {
     const a = await fetch("/api/modul-berichtigung", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) });
     let d = {};
     try { d = await a.json(); } catch { /* keine Antwort */ }
-    return a.ok ? { ok: true, ...d } : { ok: false, fehler: d.text || d.fehler || "Die Berichtigung ließ sich nicht speichern." };
+    if (a.ok && d && d.ok === true) return { ...d, ok: true };
+    /* 2xx ohne Bestätigung ist kein Erfolg. */
+    if (a.ok) return { ok: false, fehler: "Der Server hat die Berichtigung nicht bestätigt. Bitte neu laden und prüfen." };
+    return { ok: false, fehler: (d && (d.text || d.fehler)) || "Die Berichtigung ließ sich nicht speichern." };
   } catch { return { ok: false, fehler: "Keine Verbindung zum Server. Bitte erneut versuchen." }; }
 }
 
 export async function kalenderUmstellung() {
   try {
     const a = await fetch("/kalender/umstellung", { headers: kopf() });
-    if (!a.ok) return null;
+    if (!a.ok) { await rumpfVerwerfen(a); return null; }
     const d = await a.json();
     return d && typeof d === "object" && typeof d.fruehestens === "string" ? d : null;
   } catch { return null; }
 }
 
 export async function kalenderLoeschen(geheim) {
-  await fetch("/kalender/loeschen", { method: "POST", headers: kopf(),
+  const a = await fetch("/kalender/loeschen", { method: "POST", headers: kopf(),
     body: JSON.stringify({ geheim }) });
+  if (!a.ok) throw new Error("Der Kalender konnte nicht abgeschaltet werden.");
 }
 
 /** Auswertung für den Betriebsrat (WP-27): { status: "fertig", auswertung } oder { status: "berechnet", retryNachMs }. */
@@ -2337,7 +2764,7 @@ const lohnfreigabeAntwort = async (a) => {
 };
 export async function lohnfreigabeWartend() {
   const a = await fetch("/api/lohnfreigabe-wartend", { headers: kopf() });
-  if (a.status === 404) return null;
+  if (a.status === 404) { await rumpfVerwerfen(a); return null; }
   return lohnfreigabeAntwort(a);
 }
 export async function lohnfreigabeAnsicht(mandantId, kennung, zweifaktor) {
@@ -2349,10 +2776,34 @@ export async function lohnfreigabeEntscheiden(rumpf) {
     body: JSON.stringify(rumpf) }));
 }
 
+/* Identitätsklärung der Leitungspersonen (Entscheidung 12.12.2026 19:00 Nr. 6, Nachtrag: Variante A): Liste je Betrieb und
+   Bestätigen/Zurücknehmen mit frischem Code. Nur der Betreiber mit zweitem Faktor; der Server prüft alles. */
+export async function identitaetsklaerungen() {
+  return lohnfreigabeAntwort(await fetch("/api/identitaetsklaerungen", { headers: kopf() }));
+}
+/* Öffnen EINES Betriebs mit frischem Code: erst dann Namen, Stände und Verknüpfungen (die Liste bleibt ohne Namen). */
+export async function identitaetOeffnen(rumpf) {
+  return lohnfreigabeAntwort(await fetch("/api/identitaetsklaerung-oeffnen", { method: "POST", headers: kopf(),
+    body: JSON.stringify(rumpf) }));
+}
+export async function identitaetKlaeren(rumpf) {
+  return betreiberSenden("/api/identitaetsklaerung", { method: "POST", body: JSON.stringify(rumpf) },
+    { gueltig: (d) => d.ok === true, vorgabe: "Die Klärung ließ sich nicht speichern.",
+      offen: "Ob die Klärung gespeichert wurde, ist offen. Bitte die Liste neu laden und prüfen, bevor du erneut sendest." });
+}
+/* Trennung verknüpfter Einträge (Variante A): nur Betreiber mit frischem Code; der Server prüft alles. */
+export async function personenTrennen(rumpf) {
+  return betreiberSenden("/api/personentrennung", { method: "POST", body: JSON.stringify(rumpf) },
+    { gueltig: (d) => d.ok === true, vorgabe: "Die Trennung ließ sich nicht speichern.",
+      offen: "Ob die Trennung gespeichert wurde, ist offen. Bitte die Liste neu laden und prüfen, bevor du erneut sendest." });
+}
+
 /* W89 (F2, dunkel hinter CENTRIC_TARIFWECHSEL_ZUSTIMMUNG): Tarifwechsel über den eigenen Weg — { mandantId, zu, zustimmung, ab,
    zweifaktor }; der Server prüft alles (Zustimmung, Folgemonat, Code). Fehler mit status und code wie bei der Lohnfreigabe. */
 export async function tarifwechsel(rumpf) {
-  return lohnfreigabeAntwort(await fetch("/api/tarifwechsel", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) }));
+  return betreiberSenden("/api/tarifwechsel", { method: "POST", body: JSON.stringify(rumpf) },
+    { gueltig: (d) => d.ok === true && !!d.tarif && !!d.ab, vorgabe: "Das hat nicht geklappt.",
+      offen: "Ob der Tarifwechsel erfasst wurde, ist offen. Bitte die Seite neu laden und prüfen, bevor du erneut sendest." });
 }
 
 /** Betriebslage und Selbststarts — nur für den Betreiber. */
@@ -2363,28 +2814,68 @@ export async function lage(tage) {
   return d;
 }
 
+/* Nr. 32/33: Handlungen an den Meldungen der Überwachung (quittieren, Datenschutzvorfall, Push) — nur Betreiber. */
+export async function lageHandlung(rumpf) {
+  return betreiberSenden("/lage", { method: "POST", body: JSON.stringify(rumpf) },
+    { gueltig: (d) => d.ok === true, vorgabe: "Das hat nicht geklappt.",
+      offen: "Ob die Änderung gespeichert wurde, ist offen. Bitte die Seite neu laden." });
+}
+
+/** Push der Betreiberalarme auf diesem Gerät einschalten; der öffentliche VAPID-Schlüssel kommt aus /lage. */
+export async function betreiberPushEinschalten(vapid) {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window))
+    throw new Error("Dieses Gerät unterstützt keine Mitteilungen.");
+  if (!vapid) throw new Error("Push ist auf dem Server noch nicht eingerichtet.");
+  if (await Notification.requestPermission() !== "granted")
+    throw new Error("Du hast Mitteilungen abgelehnt. Das lässt sich in den Browsereinstellungen wieder ändern.");
+  await navigator.serviceWorker.register("/sw.js");
+  const reg = await navigator.serviceWorker.ready;
+  const anmeldung = await reg.pushManager.getSubscription()
+    || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(vapid) });
+  return lageHandlung({ aktion: "push-anmelden", anmeldung: anmeldung.toJSON() });
+}
+
 /* WP-18: Einladungen. Die Leitung stellt für eine Person ihres Betriebs eine Einladung aus (mit Sitzung); die Person
    löst sie ohne Sitzung ein und bekommt dabei einmal ihren persönlichen Zugangscode. Geprüft wird serverseitig
    (server/lib/einladungen.mjs). */
-export async function einladungAusstellen(personId, bestaetigung) {
-  const a = await fetch("/api/einladung", { method: "POST", headers: kopf(), body: JSON.stringify({ personId,
-    ...(bestaetigung ? { bestaetigung } : {}) }) });
-  const d = await a.json().catch(() => ({}));
+/* Wege der Leitung unter Störung: Wartezeit begrenzt; ohne lesbare Antwort gilt nichts als gelungen (sonst stünde
+   eine leere Einladung da) und `offen` sagt der Maske, dass der Server schon geschrieben haben kann. */
+async function leitungSenden(anfrage, vorgabe, offenText) {
+  const offen = (text, status) => Object.assign(new Error(text), { status, offen: true, bestaetigung: null });
+  const abbruch = new AbortController();
+  const zeitgeber = setTimeout(() => abbruch.abort(), SCHREIBEN_ZEITGRENZE);
+  let a, d = null;
+  try {
+    a = await anfrage(abbruch.signal);
+    try { d = await a.json(); } catch { /* keine JSON-Antwort */ }
+  } catch { throw offen(offenText, 0); } finally { clearTimeout(zeitgeber); }
+  if (a.ok && d) return d;
+  if (!d && (a.ok || a.status >= 500)) throw offen(offenText, a.status);
+  if (a.status === 429)
+    throw Object.assign(new Error(`Zu viele Versuche. ${(d && d.text) || "Bitte warte einen Moment."}`), { status: 429 });
   /* B1: 403 mit `bestaetigung` heißt „frische Bestätigung nötig" — die Ansicht fragt danach. */
-  if (!a.ok) throw Object.assign(new Error(d.fehler || "Die Einladung konnte nicht ausgestellt werden."),
-    { status: a.status, bestaetigung: d.bestaetigung || null });
-  return d;
+  throw Object.assign(new Error((d && d.fehler) || vorgabe),
+    { status: a.status, offen: a.status === 500, bestaetigung: (d && d.bestaetigung) || null,
+      zweiteLeitung: (d && d.zweiteLeitung) || null });
+}
+
+/* `zweiteLeitung`: Zustimmung einer weiteren Leitung, nur wenn der Server sie verlangt (403 mit `zweiteLeitung`). */
+export async function einladungAusstellen(personId, bestaetigung, zweiteLeitung) {
+  return leitungSenden((signal) => fetch("/api/einladung", { method: "POST", headers: kopf(), signal,
+    body: JSON.stringify({ personId, ...(bestaetigung ? { bestaetigung } : {}), ...(zweiteLeitung ? { zweiteLeitung } : {}) }) }),
+  "Die Einladung konnte nicht ausgestellt werden.",
+  "Keine Antwort vom Server — ob eine Einladung ausgestellt wurde, ist offen. Bitte erneut ausstellen: "
+    + "Eine neue Einladung macht eine frühere ungültig.");
 }
 
 /* E-16: Ersteinrichtungscode für den zweiten Faktor am Konto einer Person des Betriebs (nie für sich selbst; der
    Server entscheidet). Frische Bestätigung wie beim Einladen (B1). Der Code erscheint nur in dieser Antwort. */
 export async function faktorcodeAusstellen(personId, bestaetigung) {
-  const a = await fetch("/api/einladung/faktorcode", { method: "POST", headers: kopf(), body: JSON.stringify({ personId,
-    ...(bestaetigung ? { bestaetigung } : {}) }) });
-  const d = await a.json().catch(() => ({}));
-  if (!a.ok) throw Object.assign(new Error(d.fehler || "Der Code konnte nicht ausgestellt werden."),
-    { status: a.status, bestaetigung: d.bestaetigung || null });
-  return d;
+  return leitungSenden((signal) => fetch("/api/einladung/faktorcode", { method: "POST", headers: kopf(), signal,
+    body: JSON.stringify({ personId, ...(bestaetigung ? { bestaetigung } : {}) }) }),
+  "Der Code konnte nicht ausgestellt werden.",
+  "Keine Antwort vom Server — ob ein Code ausgestellt wurde, ist offen. Bitte erneut ausstellen: "
+    + "Ein neuer Code macht einen früheren ungültig.");
 }
 
 /* B3-2 (Entscheidung 04.12.2026 11:00 Nr. 4): gemeinsame Zugangscodes des eigenen Betriebs — nur lesend, nur die Leitung.
@@ -2413,6 +2904,86 @@ export async function brZustaendigkeitSetzen({ kennung, einheit }) {
   return d;
 }
 
+/* E7W-LISTE: Benennungen der Vertretung im eigenen Betrieb — nur lesend (POST /api/vertretung/liste, nur mit
+   CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG; der Server prüft Rolle und Betrieb). Antwort { benennungen: [{ id, stand,
+   benannt, wirksamFruehestens, widersprochen, vonMir }] }, ohne Code und ohne Personenkennung. */
+export async function vertretungListe() {
+  const a = await fetch("/api/vertretung/liste", { method: "POST", headers: kopf(), body: "{}" });
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) { const f = new Error(d.fehler || "Die Benennungen konnten nicht geladen werden."); f.status = a.status; throw f; }
+  return d;
+}
+
+/* E7-W: Benennen, Widersprechen, Gegenzeichnen (dieselben Schalter; Rechte, Betrieb und Fachregeln prüft allein der Server).
+   Antworten und Fehler wie bei den Wegen der Leitung oben (`bestaetigung`: frische Bestätigung nötig, `offen`: Ausgang unbekannt). */
+const vertretungSenden = (weg, rumpf, vorgabe, offenText) => leitungSenden((signal) =>
+  fetch(`/api/vertretung/${weg}`, { method: "POST", headers: kopf(), signal, body: JSON.stringify(rumpf) }), vorgabe, offenText);
+export const vertretungBenennen = (bestaetigung) => vertretungSenden("benennen", bestaetigung ? { bestaetigung } : {},
+  "Die Vertretung konnte nicht benannt werden.",
+  "Keine Antwort vom Server — ob eine Benennung angelegt wurde, ist offen. Bitte die Liste prüfen; einer Benennung, "
+    + "deren Zugangscode du nicht gesehen hast, widersprechen.");
+export const vertretungWidersprechen = (id) => vertretungSenden("widersprechen", { id },
+  "Der Widerspruch konnte nicht gespeichert werden.", "Keine Antwort vom Server — ob der Widerspruch gilt, ist offen. Bitte erneut widersprechen.");
+export const vertretungGegenzeichnen = (id, bestaetigung) => vertretungSenden("gegenzeichnen", { id, ...(bestaetigung ? { bestaetigung } : {}) },
+  "Die Gegenzeichnung konnte nicht gespeichert werden.", "Keine Antwort vom Server — ob die Gegenzeichnung gilt, ist offen. Bitte die Liste prüfen.");
+
+export const vertretungWegBestaetigen = (id, bestaetigung) => vertretungSenden("rueckrufweg-bestaetigen", { id, ...(bestaetigung ? { bestaetigung } : {}) },
+  "Der Rückrufweg konnte nicht bestätigt werden.", "Keine Antwort vom Server — ob der Rückrufweg bestätigt ist, ist offen. Bitte erneut bestätigen.");
+
+/* WP-I4: Plan-Probelauf einer gespeicherten Vorgabe — nur lesend (nur mit CENTRIC_VORGABEN_PROBELAUF; der Server prüft). */
+export async function vorgabenProbelauf({ id, ym }) {
+  const a = await fetch("/api/vorgaben-probelauf", { method: "POST", headers: kopf(), body: JSON.stringify({ id, ym }) });
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) { const f = new Error(d.fehler || "Der Probelauf ist gerade nicht möglich."); f.status = a.status; f.code = d.code; throw f; }
+  return d;
+}
+
+/* 1B: historische Dienstpläne — ohne Rumpf lesen, mit Rumpf speichern oder löschen (nur Leitung; der Server prüft). */
+export async function planhistorie(rumpf) {
+  const gesendet = token;
+  const a = await fetch("/api/planhistorie", rumpf ? { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) } : { headers: kopf() });
+  if (a.status === 401) sitzungEndet(gesendet);
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) { const f = new Error(d.fehler || "Die historischen Pläne sind gerade nicht verfügbar."); f.status = a.status; f.code = d.code; throw f; }
+  return d;
+}
+
+/* WP-I19: Altplan-Vorschau — nur lesend, nichts gespeichert (nur mit CENTRIC_ALTPLAN_VORSCHAU; der Server prüft). */
+export async function altplanVorschau({ tabelle, jahr }) {
+  const a = await fetch("/api/altplan-vorschau", { method: "POST", headers: kopf(), body: JSON.stringify({ tabelle, ...(jahr ? { jahr } : {}) }) });
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) { const f = new Error(d.text || d.fehler || "Die Vorschau ist gerade nicht möglich."); f.status = a.status; throw f; }
+  return d;
+}
+
+/* WP-I29: Frühwarnungen, Abschluss-Prüfliste, Wochenbriefing ohne KI — nur lesend (nur mit CENTRIC_LEITSTAND_HINWEISE;
+   der Server prüft). `ym` nur für die Abschluss-Prüfliste. */
+export async function leitstandHinweise({ art, ym }) {
+  const a = await fetch("/api/leitstand-hinweise", { method: "POST", headers: kopf(), body: JSON.stringify({ art, ...(ym ? { ym } : {}) }) });
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) { const f = new Error(d.fehler || "Die Hinweise sind gerade nicht verfügbar."); f.status = a.status; f.code = d.code; throw f; }
+  return d;
+}
+
+/* N08C: Einsätze einer Person je Monat — nur lesend, jeder Abruf wird protokolliert (nur mit
+   CENTRIC_EINSATZ_AUSWERTUNG; der Server prüft Rolle und Betrieb). */
+export async function einsatzAuswertung({ person, monat }) {
+  const a = await fetch(`/api/einsatzauswertung?${new URLSearchParams({ person: String(person), monat })}`, { headers: kopf() });
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) { const f = new Error(d.text || d.fehler || "Die Auswertung ist gerade nicht verfügbar."); f.status = a.status; throw f; }
+  return d;
+}
+
+/* N08C: Nachweise verlängerter Einsätze (selber Schalter; Berechtigung und Vier-Augen-Regel prüft der Server). Ohne
+   `rumpf` die Liste, sonst Erfassen oder Entscheiden. */
+export async function einsatzNachweis(rumpf = null) {
+  const a = await fetch(rumpf ? "/api/einsatzauswertung" : "/api/einsatzauswertung?nachweise=1",
+    { headers: kopf(), ...(rumpf ? { method: "POST", body: JSON.stringify(rumpf) } : {}) });
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) { const f = new Error(d.text || d.fehler || "Die Nachweise sind gerade nicht verfügbar."); f.status = a.status; f.code = d.code; throw f; }
+  return d;
+}
+
 /* WP-18 (B2): Liste der Einladungen des eigenen Betriebs — nur Metadaten, nie das Token. */
 export async function einladungenListe() {
   const a = await fetch("/api/einladung/liste", { method: "POST", headers: kopf(), body: "{}" });
@@ -2421,20 +2992,32 @@ export async function einladungenListe() {
   return d;
 }
 
-export async function einladungWiderrufen(id) {
-  const a = await fetch("/api/einladung/widerrufen", { method: "POST", headers: kopf(), body: JSON.stringify({ id }) });
+/* Entscheidung 12.12.2026 19:00 Nr. 6: Zugangsliste des eigenen Betriebs — aktive, gesperrte und ausstehende Zugänge
+   mit Rolle und Person, ohne Codes, Prüfwerte oder Adressen. Der Server entscheidet, wer sie sieht. */
+export async function zugangsliste() {
+  const a = await fetch("/api/einladung/zugaenge", { method: "POST", headers: kopf(), body: "{}" });
   const d = await a.json().catch(() => ({}));
-  if (!a.ok) throw new Error(d.fehler || "Die Einladung konnte nicht widerrufen werden.");
+  if (!a.ok) throw new Error(d.fehler || "Die Zugangsliste konnte nicht geladen werden.");
   return d;
 }
 
+export async function einladungWiderrufen(id) {
+  return leitungSenden((signal) => fetch("/api/einladung/widerrufen", { method: "POST", headers: kopf(), signal, body: JSON.stringify({ id }) }),
+    "Die Einladung konnte nicht widerrufen werden.",
+    "Keine Antwort vom Server — ob widerrufen wurde, ist offen. Steht die Einladung in der Liste noch auf „offen“, "
+      + "bitte erneut widerrufen.");
+}
+
+/* Kommt die Antwort nicht an, kann die Einladung schon eingelöst sein — der Code ließe sich nicht noch einmal zeigen. */
+const EINLADUNG_OHNE_ANTWORT = "Die Antwort vom Server ist nicht angekommen. Bitte prüfe die Verbindung und löse die "
+  + "Einladung noch einmal ein. Heißt es dann, sie sei schon verwendet, sag deiner Organisationsleitung, dass bei dir "
+  + "kein Code angekommen ist: Vor einer neuen Einladung muss der entstandene Zugang gesperrt werden.";
+
 export async function einladungAnnehmen(einladung) {
   /* B4: kein Referrer — die Einlöseseite gibt ihre Adresse nirgends weiter (das Token stand ohnehin nur im Fragment). */
-  const a = await fetch("/api/einladung/annehmen", { method: "POST", headers: { "content-type": "application/json" },
-    referrerPolicy: "no-referrer", body: JSON.stringify({ einladung }) });
-  const d = await a.json().catch(() => ({}));
-  if (!a.ok) throw new Error(d.fehler || "Die Einladung konnte nicht eingelöst werden.");
-  return d;
+  return zugangAntwort(fetch("/api/einladung/annehmen", { method: "POST", headers: { "content-type": "application/json" },
+    referrerPolicy: "no-referrer", body: JSON.stringify({ einladung }) }),
+    "Die Einladung konnte nicht eingelöst werden.", EINLADUNG_OHNE_ANTWORT);
 }
 
 /* W223 (N-05 a): Klärungsbericht der Lohnbuchhaltung (dunkel hinter CENTRIC_KLAERUNGSBERICHT). Die Probe fragt ohne Monat: Es kommt
@@ -2451,13 +3034,23 @@ export async function klaerungsberichtLesen(monat, abdruck) {
 /* W215: Vertragsdaten und Aufbewahrungsregister in der Betreiberkonsole (beide dunkel; ohne Schalter 404 → null). */
 const dunkelLesen = async (pfad) => {
   const a = await fetch(pfad, { headers: kopf() });
-  if (a.status === 404) return null;
+  if (a.status === 404) { await rumpfVerwerfen(a); return null; }
   return lohnfreigabeAntwort(a);
 };
 export const vertraegeLesen = () => dunkelLesen("/api/vertraege");
 export const vertragLesenEinzeln = (raum, mandantId) => dunkelLesen(`/api/vertraege?raum=${encodeURIComponent(raum)}&mandantId=${encodeURIComponent(mandantId)}`);
 export async function vertragAendern(rumpf) {
   return lohnfreigabeAntwort(await fetch("/api/vertrag-aendern", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) }));
+}
+/* Nr. 75: Vertragsunterlagen der Leitung; aus: null. */
+export const vertragsunterlagenLesen = () => dunkelLesen("/api/vertragsunterlagen");
+export async function vertragsunterlagenSenden(rumpf) {
+  return lohnfreigabeAntwort(await fetch("/api/vertragsunterlagen", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) }));
+}
+/* Nr. 67 / WP-I35: Selbstbuchung der Leitung; aus: null. */
+export const selbstbuchungLesen = () => dunkelLesen("/api/selbstbuchung");
+export async function selbstbuchungSenden(rumpf) {
+  return lohnfreigabeAntwort(await fetch("/api/selbstbuchung", { method: "POST", headers: kopf(), body: JSON.stringify(rumpf) }));
 }
 export const regelregisterLesen = () => dunkelLesen("/api/regelregister");
 export async function regelregisterAendern(rumpf) {

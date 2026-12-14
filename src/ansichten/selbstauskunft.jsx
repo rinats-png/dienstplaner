@@ -12,17 +12,21 @@
    Gespeichert wird über POST /api/selbstauskunft-entscheiden; `onErgebnis(pid, datum, erg)`
    übernimmt den neuen Stand (erg.eintrag) in den Zustand der Anwendung, `melde(text)`
    zeigt die Meldung.
+
+   - abweichendVorgabe, zweiterWert, ZweitesPaar (GD2): am geteilten Dienst Beginn und Ende des zweiten Abschnitts
+     (vorbelegt mit dem Plan) oder „nicht gearbeitet“. An jedem anderen Dienst fehlen Felder und Angabe.
    ========================================================================== */
 import { useState } from "react";
-import { Card, CardHead, Pill, Btn, Inp } from "../ui/bausteine.jsx";
+import { Card, CardHead, Pill, Btn, Inp, Field } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { fDatum } from "../lib/datum.js";
 import { selbstauskunftEntscheiden } from "../speicher.js";
+import { zweiterAbschnittLage } from "../../server/lib/schutzpruefung.mjs";
 
 const STATUS_TEXT = { offen: "offen — zählt noch nicht", genehmigt: "freigegeben", abgelehnt: "abgelehnt", zurueckgezogen: "zurückgezogen" };
 const STATUS_TON = { offen: "warn", genehmigt: "ok", abgelehnt: "danger" };
-const MARKEN = { BEGINN: "Beginn", ENDE: "Ende", DAUER: "Dauer", PAUSE: "Pause" };
+const MARKEN = { BEGINN: "Beginn", ENDE: "Ende", ABSCHNITT2: "Zweiter Abschnitt", DAUER: "Dauer", PAUSE: "Pause" };
 
 /** Alle Selbstauskünfte aus erfassung, optional nur einer Person; neueste Tage zuerst. */
 export function selbstauskuenfteVon(m, personId) {
@@ -33,8 +37,10 @@ export function selbstauskuenfteVon(m, personId) {
     .sort((a, b) => b.datum.localeCompare(a.datum));
 }
 
+/* GD2: zweiter Abschnitt eines geteilten Dienstes; null = ausdrücklich nicht gearbeitet; ohne Feld nichts. */
+const zweiterText = (z) => (z === undefined ? "" : z === null ? ", zweiter Abschnitt nicht gearbeitet" : ` und ${z.start}–${z.ende}`);
 const zeitText = (v) => (!v || (v.start === null && v.ende === null)
-  ? "wie geplant" : `${v.start}–${v.ende}${v.pause !== undefined ? `, Pause ${v.pause} min` : ""}`);
+  ? "wie geplant" : `${v.start}–${v.ende}${zweiterText(v.zweiterAbschnitt)}${v.pause !== undefined ? `, Pause ${v.pause} min` : ""}`);
 const min = (n) => `${n > 0 ? "+" : ""}${n} min`;
 
 function Abweichung({ a }) {
@@ -42,7 +48,7 @@ function Abweichung({ a }) {
   if (!ab) return <span style={{ color: C.dim }}>kein Plan hinterlegt</span>;
   if (!ab.abweichend) return <span style={{ color: C.dim }}>keine Abweichung vom Plan</span>;
   return (<span>
-    <b>Abweichung vom Plan</b> ({ab.plan.start}–{ab.plan.ende}, Pause {ab.plan.pause} min):{" "}
+    <b>Abweichung vom Plan</b> ({ab.plan.start}–{ab.plan.ende}{zweiterText(ab.plan.zweiterAbschnitt)}, Pause {ab.plan.pause} min):{" "}
     {ab.marken.map((x) => MARKEN[x] || x).join(", ")}
     {" "}(Beginn {min(ab.beginnMin)}, Ende {min(ab.endeMin)}, Dauer {min(ab.dauerMin)}{ab.pauseMin ? `, Pause ${min(ab.pauseMin)}` : ""})</span>);
 }
@@ -140,4 +146,39 @@ export function SelbstauskunftFreigabe({ m, ichId, onErgebnis, melde }) {
         })}
       </div>
     </Card>);
+}
+
+/** Vorbelegung von „Tatsächliche Zeit“ aus der geplanten Dienstart. */
+export function abweichendVorgabe(datum, da) {
+  const basis = { datum, start: da.start, ende: da.ende, grund: "" };
+  if (!zweiterAbschnittLage(da)) return basis;
+  return { ...basis, zweiter: { start: da.zweiterAbschnitt.start, ende: da.zweiterAbschnitt.ende }, ohneZweiten: false };
+}
+
+/** Was an den Server geht: undefined (kein geteilter Dienst), null (nicht gearbeitet) oder { start, ende }. */
+export const zweiterWert = (w) => (!w.zweiter ? undefined : w.ohneZweiten ? null : w.zweiter);
+
+/** Ein Blatt senden: Es schließt erst bei Erfolg; bei einer Absage bleiben die Angaben, der Grund steht im Blatt. */
+export async function blattAbsenden(wert, senden, setWert) {
+  const lauf = {};   // ein inzwischen neu geöffnetes Blatt trägt ihn nicht und bleibt unberührt
+  setWert({ ...wert, sendet: lauf, fehler: null });
+  const r = await senden(wert);
+  setWert((x) => (!x || x.sendet !== lauf ? x : r && r.fehler ? { ...x, sendet: false, fehler: r.fehler } : null));
+}
+
+export function ZweitesPaar({ wert, setWert }) {
+  if (!wert.zweiter) return null;
+  const setze = (feld, v) => setWert({ ...wert, zweiter: { ...wert.zweiter, [feld]: v } });
+  return (
+    <div style={{ display: "grid", gap: 10 }}>
+      {!wert.ohneZweiten && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 13 }}>
+          <Field label="Beginn zweiter Abschnitt"><Inp type="time" value={wert.zweiter.start} onChange={(e) => setze("start", e.target.value)} /></Field>
+          <Field label="Ende zweiter Abschnitt"><Inp type="time" value={wert.zweiter.ende} onChange={(e) => setze("ende", e.target.value)} /></Field>
+        </div>)}
+      <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13.5, minHeight: 32 }}>
+        <input type="checkbox" checked={wert.ohneZweiten} onChange={(e) => setWert({ ...wert, ohneZweiten: e.target.checked })} />
+        Zweiten Abschnitt nicht gearbeitet
+      </label>
+    </div>);
 }

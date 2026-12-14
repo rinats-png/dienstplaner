@@ -2,12 +2,18 @@
 // Den Lauf selbst zeigt die Browserabnahme (CI-Job browser-abnahme, npm run e2e; lokal: npx playwright test --project=v4-visuell).
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MMehr } from "../src/ansichten/mobil.jsx";
+import { Kopfblock } from "../src/gestalt/rahmen.jsx";
+import { demobestand } from "../src/lib/fachlogik.js";
 import konfiguration from "../playwright.config.mjs";
 import { ZONEN_SPEC } from "../e2e/zonen.mjs";
 import { WEBSITE_SPEC } from "../e2e/website.mjs";
 import { VIEWPORTS } from "../e2e/umgebung.mjs";
-import { BEREICHE, NAV_BETREIBER } from "../src/app/navigation.js";
+import { BEREICHE, NAV_BETREIBER, ansichtErlaubt } from "../src/app/navigation.js";
 import { VISUELL_SPEC, VISUELL_BREITEN, VISUELL_THEMEN, VISUELL_ANSICHTEN, VISUELL_BETREIBER_ANSICHT, VISUELL_BEKANNT, VISUELL_BESCHAEFTIGTE_BREITEN, VISUELL_BESCHAEFTIGTE_ANSICHTEN,
+  VISUELL_LEITUNG_BREITEN, VISUELL_RECHNER_BREITE, VISUELL_RECHNER_ANSICHTEN,
   bekannterBefund, befundeTrennen, ungenutzteEintraege, KEIN_FUND_BEWERTET, FOKUS_AUSWAHL, fokusMessen } from "../e2e/v4-visuell.mjs";
 
 const lies = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
@@ -83,6 +89,49 @@ describe("Rolle Beschäftigte (Telefonschale)", () => {
     const spec = lies("e2e/v4-visuell.spec.mjs");
     expect(spec).toContain('anmelden(page, "mitarbeiter")');
     expect(spec).toContain("VISUELL_BESCHAEFTIGTE_BREITEN");
+  });
+});
+
+describe("V4-4d: Rechneransicht der Beschäftigten und 1024 px für die Leitung", () => {
+  const nichts = () => {};
+  const akt = new Proxy({}, { get: () => nichts });
+  const sitz = () => {
+    const mandant = demobestand().mandanten.find((m) => m.id === "m-lindenhof");
+    const person = mandant.personen.find((x) => x.rolle === "mitarbeiter" && x.imSchichtdienst !== false);
+    return { rolle: "kunde", mandant, person };
+  };
+
+  it("der Umschalter steht unter „Mehr“", () => {
+    const html = renderToStaticMarkup(createElement(MMehr, { sitz: sitz(), akt, oeffnen: nichts, aufRechner: nichts }));
+    expect(html).toContain("Rechneransicht");
+    expect(html).toContain("Alle Tabellen und Auswertungen");
+  });
+
+  it("der Rückweg „Telefonansicht“ steht in der Kopfzeile nur, wenn die Rechneransicht gewählt ist", () => {
+    const kopf = (telefonansicht) => renderToStaticMarkup(createElement(Kopfblock, {
+      betrieb: "Betrieb", bereiche: BEREICHE.slice(0, 1), aktiveView: "start", zaehler: {}, zaehlerWarn: {}, konto: { name: "A B", rolle: "Beschäftigte" }, telefonansicht,
+    }));
+    expect(kopf(nichts)).toContain(">Telefonansicht</button>");
+    expect(kopf(null)).not.toContain("Telefonansicht");
+  });
+
+  it("jede Ansicht der Rechneransicht hat die Rolle schon (keine neuen Rechte) und steht im genannten Bereich", () => {
+    const s = sitz();
+    for (const [flaeche, ansicht, bereich] of VISUELL_RECHNER_ANSICHTEN) {
+      const eintrag = BEREICHE.find((b) => b.label === bereich)?.views.find((v) => v[1] === ansicht);
+      expect(eintrag, `${flaeche}: ${bereich} › ${ansicht}`).toBeTruthy();
+      expect(ansichtErlaubt(s, eintrag[2]), ansicht).toBe(true);
+      expect(flaeche).toMatch(/^rechner-/);
+    }
+    expect(VISUELL_RECHNER_BREITE.w).toBe(1280);
+  });
+
+  it("die Leitung wird bei 375, 1024 (Schublade) und 1280 px geprüft, die Spec nutzt beide Listen", () => {
+    expect(VISUELL_LEITUNG_BREITEN.map((b) => b.w)).toEqual([375, 1024, 1280]);
+    const spec = lies("e2e/v4-visuell.spec.mjs");
+    expect(spec).toContain("for (const b of VISUELL_LEITUNG_BREITEN)");
+    expect(spec).toContain("of VISUELL_RECHNER_ANSICHTEN)");
+    expect(spec).toContain("/^Rechneransicht/");
   });
 });
 

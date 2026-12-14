@@ -23,8 +23,9 @@ Je Ansicht, Breite (375 px Telefon, 1280 px Desktop) und Thema (hell, dunkel; ge
 | Einstellungen | Leitung | ja | ja | ja | ja | ja |
 | Pakete | Betreiber | ja | ja | ja | ja | ja |
 | Heute, Mein Plan, Anliegen (Urlaub, Krank, Tausch), Mehr (Profil) | Beschäftigte | ja (Verlauf aus, siehe Grenzen) | ja | ja | ja | ja |
+| Rechneransicht: Start, Meine Schichten, Tauschbörse, Wunschdienste, Einstellungen (nur 1280 px) | Beschäftigte | ja (Verlauf aus) | ja | ja | ja | ja |
 
-Die Beschäftigten (Schichtdienst) sehen immer die Telefonschale mit vier Reitern (`zeigeMobil` in `src/App.jsx`). Sie wird bei 375 px und bei 1024 px (Umbruch der Seitenleiste, `UMBRUCH.seitenleiste`) geprüft, im selben Lauf je Thema. Die Rechneransicht der Beschäftigten (Umschalter in „Mehr“) ist nicht Teil dieser Prüfung. Die Leitung bleibt bei 375 und 1280 px; 1024 px gibt es für sie nicht.
+Die Beschäftigten (Schichtdienst) sehen immer die Telefonschale mit vier Reitern (`zeigeMobil` in `src/App.jsx`). Sie wird bei 375 px und bei 1024 px (Umbruch der Seitenleiste, `UMBRUCH.seitenleiste`) geprüft, im selben Lauf je Thema. Seit V4-4d wechselt derselbe Lauf danach über „Mehr → Rechneransicht“ in die Rechneransicht (nur 1280 px, fünf Ansichten) und über „Telefonansicht“ zurück. Die Leitung wird bei 375, 1024 (Menütaste und Schublade) und 1280 px geprüft; die geöffnete Schublade selbst wird nicht gemessen (nur die Ansichten, die man darüber erreicht).
 
 Die Prüfungen:
 
@@ -50,6 +51,10 @@ Behebung: `planzellenSchrift` (`src/ui/bausteine.jsx`, nutzt nur `kontrastVon` a
 
 Folgepakete aus B1 (nicht umgesetzt): (1) `src/ansichten/wunschdienste.jsx` Zeile 118 (gleiche Technik: Tönung 1C mit Schrift in Tönungsfarbe; erst die tatsächliche Zellenfläche prüfen), Priorität P2. (2) Palettenfarbe #878C93 (3,35:1 auf der Karte): klären, ob sie als Schrift oder nur als Fläche/Kante dient; bis dahin SPAETER-PRODUKT. (3) Kontrastmessung der Glas-Karte über dem Verlauf, P2. (4) Optionaler Prüfsatz „nicht dunkler als nötig“ (Abstand der abgedunkelten Farbe von der Dienstfarbe höchstens 10 % für Nacht und Spät): Ein Fehlbau mit 20 % statt 2 % Schritt überlebt den heutigen Prüfsatz.
 
+### B2 Personal am Telefon 996 px breit (behoben in V4-4d)
+
+Befund (2026-12-12, Lauf V4-4d): Personal, Leitung, 375 px, hell und dunkel: Die Seite war 996 px breit (waagerechte Bildlaufleiste). Ursache: Der nur für Vorlesesoftware bestimmte Spaltenkopf (`.nurLeser`, absolut gesetzt) in der 980 px breiten Tabelle entkam dem Beschnitt des Rollbereichs. Behebung: `.scrollbereich{position:relative}` in `src/v4/app-stil.js`.
+
 Stand: Die Spec findet keinen echten Befund an der App mehr. Bildlauf, Außerhalb, Abschneiden, Überlappung und Fokus bestehen in allen geprüften Ansichten, Breiten und Themen; Kontrast besteht dort, wo axe Knoten bewertet (siehe Grenzen). `VISUELL_BEKANNT` in `e2e/v4-visuell.mjs` ist leer. Der erste Lauf von PR #538 (10 Tests) meldete "kein Befund"; das galt für den Kontrast auf angemeldeten Flächen nicht, weil axe dort keinen Knoten bewertete.
 
 Zwei Messfehler im ersten Entwurf (kein App-Fehler, im Test behoben):
@@ -67,7 +72,7 @@ Zwei Messfehler im ersten Entwurf (kein App-Fehler, im Test behoben):
 - Die Überlappungsprüfung nimmt feste und klebende Leisten sowie Bildlaufflächen aus. Ein Fehler dort bleibt unentdeckt.
 - Die Prüfungen „außerhalb“ und „Überlappung“ nehmen Elemente aus, deren Vorfahr waagerecht klemmt (`overflow-x` hidden, clip, auto oder scroll, mit `scrollWidth > clientWidth`). Ein Knopf, der sauber in einem solchen Behälter verschwindet, bleibt unentdeckt. Die Prüfung „abgeschnitten“ deckt nur Text im klemmenden Element selbst.
 - Es werden die Leitung (Kundenseite), die Beschäftigten (Telefonschale) und die Betreiberrolle geprüft; Planung, Schichtverantwortung und Betriebsrat haben die Kontrast- und Fokusprüfung nur über `e2e/barrierefreiheit.spec.mjs` (Standardthema).
-- Keine Tablet-Breiten für Leitung und Betreiber (768 px; 1024 px nur bei den Beschäftigten) und kein Querformat; die acht Gerätebreiten bleiben bei den bestehenden axe-Specs.
+- Keine Tablet-Breiten für den Betreiber und keine 768 px (1024 px bei Leitung und Beschäftigten) und kein Querformat; die acht Gerätebreiten bleiben bei den bestehenden axe-Specs.
 - Die Token-Nutzung im Quelltext (keine harten Farben) sichern weiter `pruefung:v4-tokens` und `pruefungen/v4-3b-*.test.js`; hier gibt es dazu keine eigene Prüfung. `v4-variablen.spec.mjs` sichert die Variablen je Thema.
 - V4-3d (Rest-Farb- und Formwerte) ist offen (Betreiberentscheidung in `ENTSCHEIDUNGSLISTE.md`); diese QA nimmt keine Entscheidung vorweg.
 - Die Zahl der Anmeldungen je Lauf ist klein (zwei Leitung, zwei Beschäftigte, zwei Betreiber); die Lastbremse „anmelden-code“ (20 je 300 s und Code) ist unkritisch.
@@ -84,6 +89,4 @@ Die Anmeldung ist der größte Posten; deshalb gibt es je Thema nur eine Anmeldu
 
 ## Folgepakete (nicht in diesem PR)
 
-- 1024 px für die Leitung (Schubladen-Navigation, geschätzt +45 s in der CI): nach Prüfung der Kontrastbefunde (B1 behoben).
-- Rechneransicht der Beschäftigten (Umschalter in „Mehr“; ein Lauf, nur 1280 px): kleines Paket.
 - Messung des Kontrasts mit eingeblendetem Verlauf (Titelzone).

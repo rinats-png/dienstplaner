@@ -2,16 +2,17 @@
 # UND die Regel "Code-Owner-Review erforderlich" im Ruleset aktiv ist (Betreiberhandlung).
 # Ein Konto gilt als Inhaber nur mit Schreibrecht im Repository.
 #
-# Nur die Release-Pfade (Vier-Augen-Prinzip, RUNBOOK-ERSTWECHSEL-V4R1 E14): Gewoehnliche PRs, auch SSOT-Aenderungen
-# an docs/acc45/work-packages.json, brauchen KEINE Inhaber-Freigabe. Es gibt bewusst keine Regel "*".
+# Betreiberentscheidung 2026-12-09 (ED-3 B): Jede Aenderung, die nach main gelangt, braucht die Freigabe des Betreibers
+# (Regel "*"). Das gilt nur dort, wo ein Ruleset Code-Owner-Review verlangt (main, integration/release-v4). Die
+# Entwicklungs- und Integrationslinie acc45/steuerung-archiv hat weder Ruleset noch Zweigschutz und bleibt davon
+# unberuehrt. Fuer die Pfade des Freigabetors (tor/) und der Release-Pfade stehen die Regeln zusaetzlich einzeln da,
+# damit sie auch bei einer spaeteren Aenderung der Regel "*" geschuetzt bleiben (die letzte passende Regel gilt).
 # Das Maschinenkonto (centric-dev-bot) steht bewusst NICHT hier: es darf eigene Aenderungen nicht freigeben.
-#
-# Hinweis: GitHub bewertet einen Release-PR gegen die CODEOWNERS des ZIELBRANCHES main. Auf main liegt noch keine solche
-# Datei. Entschieden 2026-11-30 (Weg C): kein eigener Vorab-PR; diese Datei kommt mit dem ersten Release-PR
-# (release/rc-v4-r1 nach main) nach main. Beim Erstwechsel erzwingt GitHub dort keine Code-Owner-Freigabe.
 #
 # Quelle Pflichtpfade: codeOwnerPfade in werkzeug/release-pruefung.mjs (Gate E14 b). Ergaenzt um die Release-Dateien
 # aus docs/acc45/RELEASE-PROZESS.md und BETREIBER-BRANCHSCHUTZ.md. Jede Regel nur mit dem Inhaber (Gate-Pruefung).
+*                                           @rinats-png
+/tor/                                       @rinats-png
 /.github/                                   @rinats-png
 /deploy/                                    @rinats-png
 /Dockerfile                                 @rinats-png

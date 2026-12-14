@@ -10,6 +10,8 @@ import { sgnIst } from "../lib/format.js";
 import { Urlaubsrunde } from "./urlaubsrunde.jsx";
 import { abwArt, urlaubskonto, stundenkonto, darfEntscheiden, auslastung, genehmigungsStand, darfStufe } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
+import { OhneGutschriftHinweis } from "./arbeitszeitverteilung.jsx";
+import { Icon } from "../gestalt/icons.jsx";
 import { wochenKapazitaet, wochenQuote, abwesendText } from "../lib/planhilfen.js";
 
 
@@ -35,10 +37,16 @@ export function AntraegeGeteilt({ sitz, akt }) {
   const wochen = useMemo(() => wochenKapazitaet(m, 8, probe), [m, probe]);
   const aktueller = alle[zeiger];
 
+  /* Der zweite Klick eines Doppelklicks trifft die nächste Stufe oder die nachgerückte Zeile: nicht entscheiden. */
+  const einmal = (ev, id, ja) => { if (ev) ev.stopPropagation(); if (!ev || !(ev.detail > 1)) akt.entscheideAntrag(id, ja); };
+
   /* --- Tastatur: J/K blättern, G genehmigen, A ablehnen, Leertaste wählt --- */
   useEffect(() => {
     const taste = (e) => {
       if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+      /* Strg+A, Cmd+G und gehaltene Tasten entscheiden nichts; hinter einem offenen Dialog auch kein Buchstabe. */
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      if (document.querySelector('[aria-modal="true"]')) return;
       const k = e.key.toLowerCase();
       if (k === "j" || e.key === "ArrowDown") { e.preventDefault(); setZeiger((z) => Math.min(alle.length - 1, z + 1)); }
       else if (k === "k" || e.key === "ArrowUp") { e.preventDefault(); setZeiger((z) => Math.max(0, z - 1)); }
@@ -67,8 +75,11 @@ export function AntraegeGeteilt({ sitz, akt }) {
     <div>
       <H1 rubrik="Anliegen"
         sub="Erst die Anträge, daneben die Kapazität. Bei Auswahl eines Antrags werden die betroffenen Wochen hervorgehoben — so ist vor der Entscheidung sichtbar, was sie auslöst."
-        right={<div className="seg-umbruch"><Seg value={reiter} onChange={setReiter}
-          options={[{ id: "einzeln", label: "Einzelanträge" }, { id: "runde", label: "Jahresurlaubsrunde" }]} /></div>}>
+        right={<div className="seg-umbruch" style={{ display: "flex", gap: 10, flexWrap: "wrap", minWidth: 0 }}>
+          <Seg value={reiter} onChange={setReiter}
+            options={[{ id: "einzeln", label: "Einzelanträge" }, { id: "runde", label: "Jahresurlaubsrunde" }]} />
+          {/* Krankmeldung ist kein Antrag — derselbe Weg wie im Lagebild, mit denselben Rechten. */}
+          <Btn onClick={() => akt.oeffneKrankmeldung(null)}><Icon n="krank" size={15} />Krankmeldung erfassen</Btn></div>}>
         Anträge</H1>
 
       {reiter === "runde" ? <Urlaubsrunde sitz={sitz} akt={akt} /> : (
@@ -154,11 +165,9 @@ export function AntraegeGeteilt({ sitz, akt }) {
                               <Pill size="sm" tone={st.erteilt ? "accent" : "warn"}>
                                 Stufe {st.erteilt + 1} von {st.noetig}</Pill>)}
                             {darfIch ? (<>
-                              <Btn size="sm" kind="ok" onClick={(ev) => { if (ev) ev.stopPropagation();
-                                akt.entscheideAntrag(a.id, true); }}>
+                              <Btn size="sm" kind="ok" onClick={(ev) => einmal(ev, a.id, true)}>
                                 {st.noetig > 1 && st.offen > 1 ? "Mitzeichnen" : "Genehmigen"}</Btn>
-                              <Btn size="sm" onClick={(ev) => { if (ev) ev.stopPropagation();
-                                akt.entscheideAntrag(a.id, false); }}>Ablehnen</Btn>
+                              <Btn size="sm" onClick={(ev) => einmal(ev, a.id, false)}>Ablehnen</Btn>
                             </>) : (
                               <span style={{ fontSize: 12, color: C.dim }}>wartet auf {st.naechste}</span>)}
                           </div>);
@@ -218,14 +227,16 @@ export function AntraegeGeteilt({ sitz, akt }) {
                   const p = m.personen.find((x) => x.id === aktueller.personId);
                   if (!p) return null;
                   const jahr = Number(aktueller.von.slice(0, 4));
-                  const uk = urlaubskonto(m, p, jahr);
+                  /* Antrag über den Jahreswechsel: Er belastet zwei Urlaubskonten — beide zeigen. */
+                  const jahre = [...new Set([jahr, Number(String(aktueller.bis || aktueller.von).slice(0, 4))])];
                   return (<>
                     <div style={{ fontSize: 15, fontWeight: 650 }}>{p.vorname} {p.nachname}</div>
                     <div style={{ fontSize: 12.5, color: C.dim, marginTop: 3 }}>{p.funktion}</div>
                     <div style={{ display: "grid", gap: 6, marginTop: 12, fontSize: 12.5 }}>
-                      <div style={{ display: "flex", justifyContent: "space-between" }}>
-                        <span style={{ color: C.dim }}>Urlaub übrig</span>
-                        <span style={NUM}>{uk.rest} von {uk.anspruch} Tagen</span></div>
+                      {jahre.map((j) => { const uk = urlaubskonto(m, p, j); return (
+                        <div key={j} style={{ display: "flex", justifyContent: "space-between" }}>
+                          <span style={{ color: C.dim }}>Urlaub übrig{jahre.length > 1 ? ` ${j}` : ""}</span>
+                          <span style={NUM}>{uk.beiLeitung ? uk.vermerk : `${uk.rest} von ${uk.anspruch} Tagen`}</span></div>); })}
                       <div style={{ display: "flex", justifyContent: "space-between" }}>
                         <span style={{ color: C.dim }}>Stundenkonto</span>
                         <span style={NUM}>{sgnIst(stundenkonto(m, p, aktueller.von.slice(0, 7)))} h</span></div>
@@ -233,6 +244,7 @@ export function AntraegeGeteilt({ sitz, akt }) {
                         <span style={{ color: C.dim }}>Auslastung</span>
                         <span style={NUM}>{auslastung(m, p, aktueller.von.slice(0, 7)).pct} %</span></div>
                     </div>
+                    {aktueller.typ === "abwesenheit" && <OhneGutschriftHinweis sitz={sitz} m={m} p={p} art={aktueller.art} von={aktueller.von} />}
                   </>);
                 })()}
               </Card>)}

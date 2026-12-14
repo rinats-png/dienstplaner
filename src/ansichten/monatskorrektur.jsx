@@ -11,6 +11,19 @@ import { zeitpunktText } from "../lib/datum.js";
 import { NUM } from "../ui/thema.js";
 import { Btn, Sel, Inp } from "../ui/bausteine.jsx";
 
+const VERWERFEN_FRAGE = "Grund für das Verwerfen der Korrektur (mindestens 10 Zeichen)";
+
+/**
+ * Fragt, bis der Grund lang genug ist oder abgebrochen wird. Ein zu kurzer Grund wurde früher ohne Meldung verschluckt.
+ * @param {(text: string, vorher: string) => string | null} frage
+ * @returns {string | null}
+ */
+export function grundErfragen(frage) {
+  let g = frage(VERWERFEN_FRAGE, "");
+  while (g !== null && g.trim().length < 10) g = frage(`Noch nicht verworfen: Der Grund ist zu kurz.\n${VERWERFEN_FRAGE}`, g);
+  return g === null ? null : g.trim();
+}
+
 /**
  * @param {{sitz: any, ym: string, akt: {monatKorrektur?: (aktion: string, monat: string, extra?: object) => Promise<any>} | null}} p
  */
@@ -29,6 +42,8 @@ export function MonatsKorrektur({ sitz, ym, akt }) {
   const kor = e.korrektur && typeof e.korrektur === "object" ? e.korrektur : null;
   const exportiert = e.abgeschlossen === true && !!e.lohnexport && typeof e.lohnexport === "object";
   const laeuft = !!kor && kor.offen === true;
+  /* Verworfen, noch nicht neu abgeschlossen: Neubeginn möglich. */
+  const verworfen = !!kor && kor.verworfen === true && e.abgeschlossen !== true;
   if (!exportiert && !laeuft && !revisionen.length) return null;
   const revision = Number.isInteger(e.revision) ? e.revision : 1;
   /* W9-Lohn 7 (nur mit CENTRIC_LOHN_FOLGEMONATE vom Server gesetzt; ohne Schalter fehlen beide Angaben): Kontostand veraltet
@@ -46,19 +61,22 @@ export function MonatsKorrektur({ sitz, ym, akt }) {
   };
   /* Ausweg bei hängender Korrektur (nur Leitung, Grund Pflicht, keine zweite Person): Sperren fallen, Revision N bleibt. */
   const verwerfen = async () => {
-    const g = typeof window !== "undefined" ? window.prompt("Grund für das Verwerfen der Korrektur (mindestens 10 Zeichen)") : null;
-    if (g && g.trim().length >= 10) await akt.monatKorrektur("korrektur-verwerfen", ym, { grund: g.trim() });
+    const g = grundErfragen((text, vorher) => window.prompt(text, vorher));
+    if (g !== null) await akt.monatKorrektur("korrektur-verwerfen", ym, { grund: g });
   };
   return (
     <div style={{ padding: "10px 18px", borderBottom: `1px solid ${C.lineSoft}` }}>
       <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
         <b style={{ fontSize: 13.5 }}>Korrektur nach Lohnexport — {monatText(ym)}</b>
         <span style={{ fontSize: 12.5, color: C.dim, ...NUM }}>Revision {revision}{revisionen.length ? ` · ${revisionen.length} abgelegt` : ""}</span>
-        {exportiert && !offen && <Btn size="sm" onClick={() => setOffen(true)}>Korrektur beginnen</Btn>}
+        {(exportiert || verworfen) && !offen && <Btn size="sm" onClick={() => setOffen(true)}>{verworfen ? "Korrektur neu beginnen" : "Korrektur beginnen"}</Btn>}
         {laeuft && <span style={{ fontSize: 12.5, color: C.warn }}>Korrektur läuft seit {zeitpunktText(kor.am)} — {KORREKTUR_ANLAESSE[kor.anlass] || kor.anlass}{kor.exportform === "storno" ? ` · ${EXPORTFORMEN.storno}` : ""}</span>}
         {laeuft && <Btn size="sm" onClick={verwerfen}>Korrektur verwerfen</Btn>}
         {laeuft && <Btn size="sm" onClick={freigeben}>{differenz ? "Differenz freigeben" : "Differenz ansehen / freigeben"}</Btn>}
       </div>
+      {verworfen && <div data-vermerk="korrektur-verworfen" style={{ fontSize: 12.5, color: C.warn, marginTop: 4 }}>
+        Korrektur verworfen. Geänderte Ist-Zeiten bleiben stehen. Ein Neubeginn setzt die Freigabe zurück; die Mitwirkenden nur, wenn
+        der Stand wieder der exportierten Revision entspricht.</div>}
       {veraltet.length > 0 && <div data-vermerk="konto-veraltet" style={{ fontSize: 12.5, color: C.warn, marginTop: 4 }}>
         {KONTO_VERALTET_TEXT}: {veraltet.map((x) => `${monatText(x.durch)} korrigiert (Revision ${x.revision})`).join(", ")} — die Korrektur dieses Monats rechnet das Konto neu.</div>}
       {uebertrag && <div data-vermerk="uebertrag-folgejahr" style={{ fontSize: 12.5, color: C.warn, marginTop: 4, ...NUM }}>

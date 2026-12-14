@@ -29,7 +29,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { istZeitFuer, zurPruefung } from "../server/lib/istdaten.mjs";
 import { pauseAnwesenheitFaelle } from "../src/lib/fachlogik.js";
-import { offenePunkte, abschlussSperre } from "../server/lib/monatsabschluss.mjs";
+import { offenePunkte, abschlussSperre, abgewiesenVermerken } from "../server/lib/monatsabschluss.mjs";
 import { nachtAnteil, nachtMinuten } from "../server/lib/schutzpruefung.mjs";
 
 /* 07–11 und 16–20: acht Stunden Arbeit, fünf Stunden Lücke (WP19-MODULPLAN Abschnitt 7 f). */
@@ -350,6 +350,9 @@ describe("GD-8 Monat abgeschlossen: Stempel je Abschnitt abgewiesen", () => {
     expect(m.einstempeln).toEqual(vorher);                         // die Ist-Daten des abgeschlossenen Monats bleiben unverändert
     const abgewiesen = m.monatsabschluss[MONAT].abgewiesen || [];
     expect(abgewiesen.map((x) => `${x.personId}|${x.datum}|${x.art}`).sort()).toEqual([`a1|${LETZTER}|ende`, `a2|${LETZTER}|ende`]);
+    /* GD-B3: Der Vermerk nennt den Abschnitt: a1 stempelte im zweiten Paar, a2 im ersten (ohne Feld). */
+    expect(abgewiesen.find((x) => x.personId === "a1")).toMatchObject({ abschnitt: 2 });
+    expect(abgewiesen.find((x) => x.personId === "a2").abschnitt).toBeUndefined();
     expect(abschlussSperre(m, LETZTER)).toMatchObject({ code: "MONAT_ABGESCHLOSSEN", monat: MONAT });
   });
 });
@@ -672,5 +675,20 @@ describe("E2E-Spec der Abnahme Geteilter Dienst: Seed, Räume, axe-Flächen", ()
   it("Registry im Code unverändert „vorlaeufig“ (keine Statusänderung durch diese Abnahme)", async () => {
     const { modulVon } = await import("../server/lib/branchenmodule.mjs");
     expect(modulVon("geteilterdienst").status).toBe("vorlaeufig");
+  });
+});
+
+describe("GD-B3 Vermerk eines abgewiesenen Stempels nennt den Abschnitt", () => {
+  const stand = () => ({ monatsabschluss: { "2026-11": { abgeschlossen: true } } });
+  const v = (ereignis, abschnitt) => ({ personId: "a1", datum: "2026-11-30", art: "ende", zeit: "10:00", zeitAm: "2026-11-30T09:00:00Z",
+    offline: false, ereignis, am: "2026-12-01T00:30:00Z", ...(abschnitt ? { abschnitt } : {}) });
+  it("derselbe Tag und dieselbe Art im ersten und im zweiten Paar sind zwei Einträge; eine Wiederholung im selben Paar zählt hoch", () => {
+    let m = abgewiesenVermerken(stand(), "2026-11", v("e1"));
+    m = abgewiesenVermerken(m, "2026-11", v("e2", 2));
+    m = abgewiesenVermerken(m, "2026-11", v("e3", 2));
+    const l = m.monatsabschluss["2026-11"].abgewiesen;
+    expect(l.length).toBe(2);
+    expect(l[0].abschnitt).toBeUndefined();
+    expect(l[1]).toMatchObject({ abschnitt: 2, anzahl: 2 });
   });
 });

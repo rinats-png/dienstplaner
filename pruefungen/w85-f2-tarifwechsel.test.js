@@ -63,9 +63,9 @@ const an = () => { process.env[SCHALTER] = "true"; };
 
 const HEUTE = "2026-12-10";
 const EINTRAG = (extra = {}) => ({ ab: "2027-01", von_tarif: "enterprise", zu_tarif: "basis", datum: "2026-12-10", von: "Betreiber (synthetisch)",
-  zustimmung: "Kundenschreiben AZ-SYN-1", preisversion: "2026-12-03", zweiterFaktor: true, ...extra });
+  zustimmung: "Kundenschreiben AZ-SYN-1", preisversion: "2026-12-11", zweiterFaktor: true, ...extra });
 const vertrag = (extra = {}) => ({ id: "m1", name: "Synth Betrieb", status: "aktiv", tarif: "pro", pakete: [], paketZustimmungen: [],
-  preisversion: "2026-12-03", preisversionZustimmungen: [], ...extra });
+  preisversion: "2026-12-11", preisversionZustimmungen: [], ...extra });
 const ANGABE = (extra = {}) => ({ zu: "basis", zustimmung: "Kundenschreiben vom 09.12.2026, AZ-SYN-7", ...extra });
 
 /* ======================================================================== */

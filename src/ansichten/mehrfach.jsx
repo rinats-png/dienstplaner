@@ -16,6 +16,8 @@ import { between } from "../regelwerk.js";
 import { waehlbareDienstarten } from "../lib/dienstart-archiv.js";
 
 /* ========================== MEHRFACHBEARBEITUNG ======================== */
+const ZEITRAUM_HINWEIS = "Bitte den Zeitraum prüfen: „Von“ und „Bis“ ausfüllen, „Bis“ nicht vor „Von“, höchstens ein Jahr.";
+export const zeitraumTage = (von, bis) => { const n = von && bis ? between(von, bis) + 1 : 0; return n > 0 && n <= 366 ? n : 0; };
 export function Mehrfach({ sitz, akt, onClose }) {
   const m = sitz.mandant;
   const [f, setF] = useState({ von: heute(), bis: addDays(heute(), 6), dienstId: "-", personen: [] });
@@ -23,7 +25,7 @@ export function Mehrfach({ sitz, akt, onClose }) {
   const [abwArtId, setAbwArtId] = useState("schulung");
   const kandidaten = m.personen.filter((p) => imDienst(p, f.von) && p.imSchichtdienst !== false
     && (darf(sitz, "plan.edit.all") || darfEinheit(sitz, einheitAm(p, f.von))));
-  const tage = Math.max(0, between(f.von, f.bis) + 1);
+  const tage = zeitraumTage(f.von, f.bis);   // 0: leer, verdreht oder über ein Jahr (vertippte Jahreszahl)
   const betroffen = f.personen.length * tage;
 
   return (
@@ -76,7 +78,7 @@ export function Mehrfach({ sitz, akt, onClose }) {
 
       <div className="karte" style={{ padding: 15, marginBottom: 18 }}>
         <div style={{ fontSize: 13.5, color: betroffen > 0 ? C.text : C.dimmer }}>
-          {betroffen === 0 ? "Noch nichts ausgewählt."
+          {betroffen === 0 ? (tage ? "Noch nichts ausgewählt." : ZEITRAUM_HINWEIS)
             : <>Ändert <b>{betroffen}</b> Einträge: {f.personen.length} Personen × {tage} Tage
               {art === "dienst" ? ` auf „${f.dienstId === "-" ? "frei" : (m.dienstarten.find((d) => d.id === f.dienstId) || {}).name}"`
                 : ` als ${abwArt(abwArtId).label}`}.</>}
@@ -87,7 +89,7 @@ export function Mehrfach({ sitz, akt, onClose }) {
         <Btn kind="quiet" onClick={onClose}>Abbrechen</Btn>
         <Btn kind="primary" disabled={!betroffen} onClick={() => {
           if (art === "dienst") akt.mehrfachDienst(f.personen, f.von, f.bis, f.dienstId);
-          else akt.mehrfachAbwesenheit(f.personen, f.von, f.bis, abwArtId);
+          else if (akt.mehrfachAbwesenheit(f.personen, f.von, f.bis, abwArtId) === false) return;
           onClose(); }}>
           {betroffen} Einträge ändern</Btn>
       </div>

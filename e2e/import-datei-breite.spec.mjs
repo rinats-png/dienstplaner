@@ -32,7 +32,7 @@
    zeit-ok: Datumswerte relativ zu „heute“ (Uhr des Testprozesses; der Import prüft den Eintritt nicht gegen den Tag), keine festen
    Kalendertage; Laufkennung nur als eindeutiger Raumname. */
 import { test, expect, geheZu, schreibvorgaengeVerfolgen, axePruefen } from "./hilfen.mjs";
-import { BASIS, BETREIBER_VAR } from "./umgebung.mjs";
+import { BASIS, BETREIBER_IMPORT_VAR } from "./umgebung.mjs";
 import { mappe, zip } from "../pruefungen/import-parser-hilfen.mjs";
 import { csvUtf16OhneBom, xlsm, ods, verschluesselt, xlsb, xlsxFormelzellen, csvZeilen, csvSpalten, csvZelle,
   bombeErklaertGross, bombeVerhaeltnis, bombeLuegenderKopf } from "../pruefungen/import-fixtures/erzeuge.mjs";
@@ -129,7 +129,7 @@ async function abbrechen(blatt) {
 
 /** Eigener leerer Betrieb mit Leitungszugang (je Projekt, also je Arbeiter getrennt). */
 async function betriebAnlegen(kuerzel) {
-  const bcode = process.env[BETREIBER_VAR];
+  const bcode = process.env[BETREIBER_IMPORT_VAR];
   if (!bcode) throw new Error("Kein Betreibercode (global-setup.mjs gelaufen?)");
   const bt = await anmeldenApi(bcode);
   const raum = `${kuerzel}-${Date.now().toString(36)}`;                // zeit-ok: nur eindeutiger Raumname je Lauf

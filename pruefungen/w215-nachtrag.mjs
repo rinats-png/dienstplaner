@@ -7,7 +7,13 @@
    ========================================================================== */
 export const W215_DATEI = "src/ansichten/selbststarts.jsx";
 
+/* Variante A (Entscheidung 12.12.2026 19:00 Nr. 6, Nachtrag): ebenso nur Import und Einbindung der Karte „Identitätsklärung
+   der Leitungen“ (src/ansichten/lohnfreigabe-freigaben.jsx, ohne Schalter); kein Radius, keine Farbe in selbststarts.jsx.
+   Prüfung des Inhalts: pruefungen/identitaetsklaerung-oberflaeche.test.js. */
 export const NACHTRAG_W215 = Object.freeze([
+  ["import { Identitaetsklaerung } from \"./lohnfreigabe-freigaben.jsx\";\n", ""],
+  ["      {/* Identitätsklärung der Leitungen (Entscheidung 12.12.2026 19:00 Nr. 6, Variante A): ohne Schalter. */}\n"
+    + "      <Identitaetsklaerung />\n", ""],
   ["import { VertragsdatenKarte, RegelregisterKarte } from \"./lohnfreigabe-freigaben.jsx\";\n", ""],
   ["      {/* W215: Vertragsdaten und Aufbewahrungsregister (dunkel: ohne Schalter 404, dann keine Karte). */}\n"
     + "      <VertragsdatenKarte />\n      <RegelregisterKarte />\n", ""],

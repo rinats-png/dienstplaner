@@ -14,7 +14,7 @@
    Betriebsvereinbarungen können strenger sein; deren Werte kommen aus den
    Einstellungen des Betriebs und überschreiben die Vorgaben.
    ========================================================================== */
-import { pad, iso, pISO, addDays, tagUTC, dow, toMin, dauer, zweiterAbschnittLage, NACHT_VON, NACHT_BIS, nachtMinuten, istNachtdienst, alterAm, schutzBefunde, schutzEinsatz, EINSATZREGEL_TEXTE, regelBefunde, schutzBefundeFuer, jugendMehrschichtig } from "./schutzpruefung.mjs";
+import { pad, iso, pISO, addDays, tagUTC, dow, toMin, dauer, zweiterAbschnittLage, ohneZeiten, NACHT_VON, NACHT_BIS, nachtMinuten, istNachtdienst, alterAm, schutzBefunde, schutzEinsatz, EINSATZREGEL_TEXTE, regelBefunde, schutzBefundeFuer, jugendMehrschichtig } from "./schutzpruefung.mjs";
 /* Die Schutzprüfung und ihre Zeit-Helfer stehen seit WP-11 in
    server/lib/schutzpruefung.mjs — eine Fassung für Oberfläche und Server. */
 export { pad, iso, pISO, addDays, dow, toMin, dauer, NACHT_VON, NACHT_BIS, nachtMinuten, istNachtdienst, alterAm, schutzBefunde, schutzEinsatz, EINSATZREGEL_TEXTE, regelBefunde, schutzBefundeFuer, jugendMehrschichtig };
@@ -88,6 +88,7 @@ export const montag = (s) => addDays(s, -dow(s));
 
 /** Anwesenheit von Beginn bis Ende, ohne Pausenabzug. */
 export function brutto(d) {
+  if (ohneZeiten(d)) return 0;
   let x = toMin(d.ende) - toMin(d.start);
   if (x <= 0) x += 1440;
   return x / 60;
@@ -99,6 +100,7 @@ export function brutto(d) {
  */
 export function fenster(datum, d) {
   const basis = between("2000-01-01", datum) * 1440;
+  if (ohneZeiten(d)) return [basis, basis];
   const start = basis + toMin(d.start);
   let ende = basis + toMin(d.ende);
   if (ende <= start) ende += 1440;
@@ -276,12 +278,22 @@ export function pausenAnwesenheit(d) {
 /* --------------------------------------------------------------------------
    § 5 ArbZG — RUHEZEIT
 
-   Elf Stunden ununterbrochen nach Beendigung der täglichen Arbeitszeit. In
-   Krankenhäusern und Pflegeeinrichtungen darf auf zehn verkürzt werden, wenn
-   der Ausgleich innerhalb eines Kalendermonats oder von vier Wochen erfolgt
-   (§ 5 Abs. 2) — aber nur als belegte Ausnahme mit Voraussetzungen und
-   Ausgleich. Dafür gibt es noch kein Datenmodell (eigenes Konzept:
-   docs/acc45/KONZEPT-ARBEITSZEIT-AUSNAHMEN.md, Freigabe offen). Darum gilt
+   Elf Stunden ununterbrochen nach Beendigung der täglichen Arbeitszeit —
+   beim geteilten Dienst ab Ende des letzten Abschnitts (ruhezeitStunden,
+   die eine Rechnung für alle Wege, Betreiberentscheidung 12.12.2026).
+   § 5 Abs. 2 erlaubt in den dort genannten Bereichen (Krankenhäuser und
+   andere Einrichtungen zur Behandlung, Pflege und Betreuung von Personen,
+   Gaststätten und andere Einrichtungen zur Bewirtung und Beherbergung,
+   Verkehrsbetriebe, Rundfunk, Landwirtschaft, Tierhaltung) eine Verkürzung
+   um höchstens eine Stunde, wenn jede Verkürzung innerhalb eines
+   Kalendermonats oder von vier Wochen durch eine andere Ruhezeit von
+   mindestens zwölf Stunden ausgeglichen wird — keine pauschale
+   Zehn-Stunden-Regel. Die Prüfung der Voraussetzungen steht in
+   ruhezeit-ausnahme.mjs (hinterlegt am Betrieb, nur org.edit): Bei
+   erfülltem oder eingeplantem Ausgleich wird aus der Sperre der Einteilung
+   ein bestätigungspflichtiger Befund (ruhezeitAbs2, fachpruefung.mjs), die
+   Planfreigabe ordnet die Zustände ein; die Grenze unten senkt sie
+   nicht (Konzept: docs/acc45/KONZEPT-ARBEITSZEIT-AUSNAHMEN.md). Darum gilt
    (Betreiberentscheidung 2026-11-29) für JEDE Ruhezeitprüfung die eine
    Rechnung ruhezeitLage: Die Einstellung des Betriebs darf die Grenze nur
    anheben, nie senken; fehlt sie oder ist sie ungültig, gelten die 11 h
@@ -457,17 +469,23 @@ export function bestandRufmerkerFehler(altBestand, neuBestand) {
       if (alt.get(`${m.id}\u0000${da.id}`) === kennung(da)) continue;     // unverändert: nie blockieren
       return { grund: `Die Dienstart „${String(da.name || da.id || "").slice(0, 60)}“ ist als Rufbereitschaft markiert, hat aber nicht die Art „Rufbereitschaft“. `
         + "Ein Merker allein nimmt einen Dienst nicht von Ruhezeit und Tageshöchstarbeitszeit aus. "
-        + "Wählen Sie als Art des Dienstes „Rufbereitschaft“ oder entfernen Sie den Merker.",
+        + "Wähle als Art des Dienstes „Rufbereitschaft“ oder entferne den Merker.",
         feld: `mandanten[${i}].dienstarten[${j}]` };
     }
   }
   return null;
 }
 
+/** Ende der täglichen Arbeitszeit eines Dienstes am Tag `datum`, in Minuten wie fenster(): beim geteilten Dienst das Ende des
+    zweiten Abschnitts (W56, Review Nr. 2). Ab hier läuft die Ruhezeit (§ 5 Abs. 1 ArbZG). */
+export function arbeitsEnde(datum, d) {
+  const z = zweiterAbschnittLage(d);
+  return z ? between("2000-01-01", datum) * 1440 + z.bis : fenster(datum, d)[1];
+}
+
 export function ruhezeitStunden(datumDavor, dienstDavor, dienstDanach, tageSpaeter = 1) {
-  /* Geteilter Dienst (W56, Review Nr. 2): Die tägliche Arbeitszeit endet mit dem zweiten Abschnitt, nicht mit dem ersten. */
-  const z = zweiterAbschnittLage(dienstDavor);
-  const ende = z ? between("2000-01-01", datumDavor) * 1440 + z.bis : fenster(datumDavor, dienstDavor)[1];
+  if (ohneZeiten(dienstDavor) || ohneZeiten(dienstDanach)) return Infinity;   // ohne Uhrzeiten nicht bewertbar (Befund: Schutzprüfung)
+  const ende = arbeitsEnde(datumDavor, dienstDavor);
   const [start] = fenster(addDays(datumDavor, tageSpaeter), dienstDanach);
   /* In der Nacht der Zeitumstellung ist die Ruhezeit eine Stunde kürzer
      oder länger, als die Uhr zeigt. Im März ist das der Fall, in dem elf
@@ -1044,8 +1062,8 @@ export function urlaubshinweisFaellig(offen, heuteDatum, letzterHinweis) {
     /* Übertragung bis zum 31. März nur bei dringenden betrieblichen oder
        persönlichen Gründen (§ 7 Abs. 3 Satz 2). */
     uebertragBis: `${jahr + 1}-03-31`,
-    text: `${offen} ${offen === 1 ? "Urlaubstag verfällt" : "Urlaubstage verfallen"} zum 31.12.${jahr}, `
-      + "wenn sie nicht genommen werden.",
+    text: `${offen} ${offen === 1 ? "Urlaubstag ist" : "Urlaubstage sind"} offen und ${offen === 1 ? "kann" : "können"} zum 31.12.${jahr} verfallen, `
+      + "wenn die Voraussetzungen erfüllt sind; Stand im Urlaubskonto.",
   };
 }
 

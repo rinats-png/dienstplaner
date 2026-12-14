@@ -1,0 +1,15 @@
+/* ==========================================================================
+   Schalter der Auswertungskarten der Leitung (nur lesend bzw. probeweise)
+
+   Quelle ist allein der Server: GET /api/bestand meldet der Leitung `vorgabenProbelauf`, `leitstandHinweise`,
+   `einsatzAuswertung`, `altplanVorschau` bzw. (Leitung und Planung) `planmusterImport` nur bei eingeschaltetem Schalter; src/speicher.js (lies) setzt die Merker. Fehlt die Angabe, bleibt
+   die Karte verborgen (fail-closed). `einsatzNachweis` (selber Schalter) geht an jede Sitzung mit eigener Person.
+   Die Merker steuern nur die Anzeige; die Rechte prüft jeder Weg selbst.
+   ========================================================================== */
+const an = { vorgabenProbelauf: false, leitstandHinweise: false, einsatzAuswertung: false, einsatzNachweis: false, altplanVorschau: false, planmusterImport: false, planhistorieArchiv: false };
+/** Nur aus src/speicher.js (Antwort des Servers) und aus Prüfungen. @param {any} antwort */
+export function auswertungSchalterSetzen(antwort) {
+  for (const k of Object.keys(an)) an[k] = !!antwort && antwort[k] === true;
+}
+/** @param {"vorgabenProbelauf"|"leitstandHinweise"|"einsatzAuswertung"|"einsatzNachweis"|"altplanVorschau"|"planmusterImport"|"planhistorieArchiv"} name */
+export const auswertungAn = (name) => an[name] === true;

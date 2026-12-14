@@ -229,3 +229,63 @@ Alle Werte in ms. Teil-PUT und Abschluss gaben in allen Zellen 200. Den Voll-PUT
 - S2 (Teilspeicherung): erfüllt lokal Nr. 1, 2 und 4. Nr. 5 verfehlt sie nur knapp bei 400 × 36, Nr. 3 ab 150 × 24 klar (Stufe 2, intern). Dazu fehlt die **Staging-Bestätigung (extern)**.
 - `funktionen.json` bleibt unverändert, weil WP-48.9 ausdrücklich Staging verlangt.
 - Rauchtest: unverändert `pruefungen/w122-wp48-messung-rauch.test.js` (in `pruefung:wp48-teilweg`), siehe `INTERN-BLOCKIERT.md` Nr. 1.
+
+## Nachtrag 13.12.2026: echter Server, heute / Teilweg / Lesefenster, vor Variante C
+Zweig `lokal/lastmessung-1213` auf `6a1b0322`. **Lokal, kein Produktionsnachweis.** Kein Schalter geändert, kein Produktcode geändert.
+
+**Aufbau:** `werkzeug/isoliert.sh -- node werkzeug/wp48-messung.mjs --server --personen P --monate M` (neuer Modus). Je Stand ein eigener
+`node server.mjs` mit Node 22.23.5 (im PATH), 4 Kernen (`taskset`), Heap 1024 MB (nachgeprüft: unter 2048 MB cgroup wählt Node 1048 MB, wie im
+Container), Dateiablage auf der Platte, HTTP über Loopback, ohne Caddy, TLS und Netz. Synthetischer Betrieb wie oben, Mindestbesetzung 0.
+Stände: heute (Schalter aus), Teil (`CENTRIC_TEILSPEICHERUNG`), Fenster (dazu `CENTRIC_BESTAND_FENSTER`). Rechner: i7-11850H, 47 GB, WSL2,
+09:14 bis 10:08 Uhr. Last vor und nach jeder Zelle protokolliert (Lastmittel 0,0 bis 2,0 zu Beginn, fremde Prozesse alle 5 s geprüft);
+das Fenster fremder Browsertests (09:53 bis 10:00) wurde ausgespart. Je Zelle ein Lauf; Zeiten p50 aus 3 (Lesen, Voll-PUT) bzw. 10 (Teil-PUT).
+
+**Zeiten in ms (Leitung), Antwortgrößen unkomprimiert** (Caddy komprimiert in der Auslieferung; nicht gemessen). Das volle GET ist so groß wie
+der Bestand, die Antwort für Beschäftigte 0,16 bis 1,39 MB.
+
+| Zelle | Bestand MB | GET heute / Teil | Fenster: erstes GET (MB) / vollständig | GET Beschäftigte | Voll-PUT | Teil-PUT p50 / p95 | 5 Teil-PUT zugleich (längste) | 20 Stempel zugleich (längster; gespeichert) |
+|---|---|---|---|---|---|---|---|---|
+| 60 × 12 | 5,08 | 79 / 116 | 103 (0,56) / 272 | 70 | 409 ms (5,08 MB) | 207 / 323 | 997 | 3615; 20 von 20 |
+| 60 × 24 | 10,53 | 150 / 205 | 183 (0,57) / 497 | 143 | 413 | 405 / 570 | 2078 | 6889; 20 von 20 |
+| 60 × 36 | 15,98 | 233 / 302 | 272 (0,58) / 743 | 197 | 413 | 678 / 886 | 3482 | 10362; 20 von 20 |
+| 150 × 12 | 12,75 | 178 / 252 | 242 (1,39) / 644 | 169 | 413 | 541 / 741 | 2596 | 8158; 20 von 20 |
+| 150 × 24 | 26,37 | 377 / 562 | 456 (1,41) / 1311 | 320 | 413 | 1068 / 1378 | 5454 | 15672; 19 von 20 |
+| 150 × 36 | 40,08 | 571 / 767 | 713 (1,45) / 2115 | 498 | 413 | 1777 / 2155 | 8965 | 15279; 11 von 20 |
+| 400 × 12 | 34,05 | 497 / 701 | 615 (3,7) / 1727 | 431 | 413 | 1715 / 2035 | 8513 | 15712; 14 von 20 |
+| 400 × 24 | 70,58 | 1092 / 1502 | 1298 (3,79) / 3873 | 975 | 413 | 3806 / 4327 | 15381 (1× 503) | 15215; 6 von 20 |
+| 400 × 36 | 107,1 | 1510 / 2105 | 1921 (3,86) / 5514 | 1380 | 413 (nicht gemessen) | 5692 / 6479 | 16806 (2× 503) | 18549; 5 von 20 |
+
+Die Schreibwege sind im Stand Fenster dieselben wie im Stand Teil (bis 400 × 24 gleich gemessen, ±5 %; 400 × 36 dort durch die
+Lesebremse nicht gemessen). Stempeln (heutiger Weg,
+`CENTRIC_STEMPEL_SEGMENTWEISE` aus und hier nicht gemessen): 503 heißt `SPEICHERN_BELEGT` nach 15 s Wartezeit, nichts gespeichert.
+
+**Spitzenspeicher des Serverprozesses in MB** (VmHWM je Schritt, Leerlauf 120 MB; Grenze des Containers 2048 MB, Heap davon rund 1 GB):
+
+| Zelle | Lesen Leitung | Teil-PUT | 5 Abrufe zugleich | 10 Abrufe zugleich | 3 Leitungsansichten zugleich |
+|---|---|---|---|---|---|
+| 60 × 12 | 162 | 214 | 274 | 308 | 521 |
+| 60 × 24 | 196 | 241 | 306 | 417 | 871 |
+| 60 × 36 | 215 | 252 | 394 | 516 | 1059 |
+| 150 × 12 | 248 | 250 | 410 | 479 | 986 |
+| 150 × 24 | 270 | 295 | 557 | 814 | 458 |
+| 150 × 36 | 333 | 385 | 688 | 1036 | 576 |
+| 400 × 12 | 308 | 344 | 615 | 930 | 522 |
+| 400 × 24 | 443 | 545 | 1027 | 1211 | 851 |
+| 400 × 36 | 566 | 680 | 1208 | – | 1147 |
+
+Höhere Stufen gleichzeitiger Abrufe sind hier nicht ausgewiesen (lokale Unterlagen). Die Lesebremse (429) griff in den Stufen mit vielen
+Abrufen wie entworfen.
+
+**Bewertung für Variante C (4.4, `VARIANTE-C-PLAN.md` §7):**
+- **Nr. 3 (Teil-PUT p95 < 1 s): verfehlt ab 150 × 24**, erfüllt bis 60 × 36 und 150 × 12. Gleiches Bild wie W208. **Nach den Bedingungen ist
+  Variante C (oder eine Begrenzung des Betriebsumfangs auf höchstens diese Größen) nötig;** F22 führt sie ohnehin als verbindlich.
+- Raumsperre: fünf gleichzeitige Teil-PUTs brauchen zusammen bis 16,8 s; über 15 s kommt 503.
+- **Variante C ändert nur den Teil-PUT.** Lesen (GET, auch mit Fenster: der Server liest je Abruf den ganzen Bestand), Spitzenspeicher beim
+  Lesen und Stempeln bleiben. Das Fenster verkleinert die erste Antwort (0,6 bis 3,86 MB), das vollständige Nachladen bleibt so groß wie das
+  volle GET und dauert etwas länger. Für Stempeln gibt es `CENTRIC_STEMPEL_SEGMENTWEISE` (W136), für das Lesen noch nichts Gebautes.
+- Nicht erneut gemessen: Nr. 4 Haltezeit Abschluss und Nr. 5 wie in W208 (dort `--abnahme`, in-process); Nr. 6, 7.
+
+**Produktionshardware (Einschätzung, nicht gemessen):** VPS mit 4 zugeteilten vCPU und 2048 MB. Der Server rechnet im Wesentlichen auf einem
+Faden, also zählt die Leistung je Kern; die eines VPS liegt erfahrungsgemäß unter diesem Laptop, dazu schwankt die Platte (fsync). Zeiten eher
+höher, die Größen, ab denen Ziele verfehlt werden, eher kleiner. Der Speicherbedarf hängt am Bestand, nicht am Rechner; langsamere Kerne halten
+Anfragen länger offen, sie überlappen dann häufiger. Die Messung nach VARC-1 auf der Zielmaschine bleibt nötig.

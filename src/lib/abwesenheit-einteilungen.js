@@ -10,7 +10,6 @@
    angeboten, was er abweisen würde. Abgeschlossene Monate bleiben unberührt.
    ========================================================================== */
 import { einheitAm, planDienst, schichtfolgeOffen } from "../../server/lib/fachpruefung.mjs";
-import { betriebstag } from "../../server/lib/betriebszeit.mjs";
 import { anheftungenLesen, anheftungSperrt } from "../../server/lib/engine/anheften.mjs";
 import { monatAbgeschlossen } from "../../server/lib/monatsabschluss.mjs";
 import { anBereichErlaubt, darfEinheit, istFreigegeben, vorlauf } from "./fachlogik.js";
@@ -19,7 +18,9 @@ import { zellenSetzen, ENTWURFSMODELL_AN } from "./entwurfsweg.js";
 import { baueMitteilung } from "./zustellung.js";
 import { fKurz } from "./datum.js";
 import { uid } from "./format.js";
-import { REGELSTAND, addDays } from "../regelwerk.js";
+import { REGELSTAND } from "../regelwerk.js";
+import { behalten } from "./mitteilungsliste.js";
+import { vorGestern } from "./vorgestern.js";
 
 export const HINDERNIS_TEXT = Object.freeze({
   abgeschlossen: "Monat abgeschlossen",
@@ -29,8 +30,7 @@ export const HINDERNIS_TEXT = Object.freeze({
   vergangen: "liegt vor gestern; freigeben in der Prüfung mit „Dienst freigeben“",
 });
 
-/** Vor gestern — dieselbe Grenze wie server/lib/plan-nachtrag.mjs: dort kann eine Änderung einen Grund verlangen. */
-export const vorGestern = (tag, heute = betriebstag()) => tag < addDays(heute, -1);
+export { vorGestern };
 
 /** Warum lässt sich die Einteilung dieser Person an diesem Tag hier nicht freigeben? (null: sie lässt sich freigeben) */
 function hindernis(sitz, m, p, tag) {
@@ -81,7 +81,7 @@ export function einteilungenFreigeben(sitz, m, zellen) {
     .map(([pid, tage]) => baueMitteilung(next, pid, "planGeaendert",
       tage.length === 1 ? `Dienst am ${fKurz(tage[0])} freigegeben` : `${tage.length} Dienste freigegeben`,
       `${tage.map(fKurz).join(", ")} · wegen Abwesenheit`, "meine", tage[0])).filter(Boolean);
-  return nachr.length ? { ...next, nachrichten: [...nachr, ...(next.nachrichten || [])].slice(0, 400) } : next;
+  return nachr.length ? { ...next, nachrichten: [...nachr, ...(next.nachrichten || [])].filter(behalten) } : next;
 }
 
 /* Freigeben mit Protokolleintrag in der Form von mUpd (App.jsx) — erst hier steht fest, wie viele wirklich entfernt sind. */

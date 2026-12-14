@@ -311,7 +311,7 @@ def konditionen_zeilen():
     r = block("rabatte")
     jv = zahl(r.get("jahresvorauszahlungProzent"))
     if jv is not None:
-        z.append((r, "Jahresvorauszahlung", f"{jv:g} % Nachlass auf die Jahressumme"))
+        z.append((r, "Jahresvorauszahlung", f"{jv:g} % Nachlass auf die rabattfähigen Bestandteile (Grundtarif, Planer, Standorte, Branchenpakete)"))
     pi = r.get("pilot") if isinstance(r.get("pilot"), dict) else {}
     pp, pm = zahl(pi.get("prozent")), zahl(pi.get("monate"))
     if pp is not None and pm is not None:
@@ -346,6 +346,17 @@ def testbetrieb_satz():
             + (", endet ohne automatische Verlängerung" if t.get("automatischeVerlaengerung") is False else "")
             + (f" ({kennzeichnung(t)})." if kennzeichnung(t) else ".")
             + " Bitte nur mit erfundenen Daten nutzen.")
+
+
+def einrichtung_satz():
+    """Die Einrichtung wie in der Konditionen-Tabelle (P-6) — aus der Quelle, gekennzeichnet."""
+    e = block("einrichtung")
+    es, ep = zahl(e.get("selbst")), zahl(e.get("persoenlichAb"))
+    if es is None or ep is None:
+        return "Die Konditionen der Einrichtung stehen in der Konditionentabelle."
+    return (f"Einrichtung durch den Betrieb selbst: {euro(es)}. Persönliche Einrichtung: ab {euro(ep)}"
+            + (f"; Datenübernahme {e['migration']}" if isinstance(e.get("migration"), str) and e.get("migration") else "")
+            + (f" ({kennzeichnung(e)})." if kennzeichnung(e) else "."))
 
 
 def mehrzahl(n, eins, viele):
@@ -647,13 +658,13 @@ def fuss_markup(cols):
         {marke(32)}
         <p>Dienstplanung für rotierende Schichtbetriebe. Der Plan wird gerechnet,
            nicht ausgerollt: vorwärts wie rückwärts, ohne Jahresgrenze.</p>
-        <address class="fuss-adr">Centric UG (haftungsbeschränkt)<br>Berliner Straße 49<br>64839 Münster<br>
+        <address class="fuss-adr">Rinat Schmidt<br>Berliner Straße 49<br>64839 Münster<br>
            <a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a></address>
       </div>
       <div class="fuss-spalten">{cols}</div>
     </div>
     <div class="fuss-unten">
-      <p>© 2026 Centric UG (haftungsbeschränkt)</p>
+      <p>© 2026 Rinat Schmidt</p>
       <p>Ohne Tracker, ohne Werbe-Cookies, Server in der EU.</p>
     </div>
   </div>
@@ -778,6 +789,40 @@ def faq_liste(paare):
     return '<div class="faq">' + "".join(
         f'<details><summary><span>{q}</span></summary><div class="faq-a">{a}</div></details>'
         for q, a in paare) + "</div>"
+
+
+# Referenzbereich (Beschluss 102, Option D): echte Kundenstimmen, freigegebene Logos, Fallstudien, nachgewiesene
+# Zeitersparnis und Prozessverbesserungen, anonymisierte Pilotergebnisse. Die Liste ist LEER, solange keine geeigneten
+# Referenzen mit dokumentierter Zustimmung vorliegen; dann erscheint kein Abschnitt. Nie Beispiele oder erfundene Werte.
+# Eintrag: {"art": "bewertung", "von": "…", "branche": "…", "text": "…",
+#           "zustimmung": {"am": "JJJJ-MM-TT", "beleg": "Fundstelle des Nachweises, außerhalb des Repositorys"},
+#           "logo": "data:image/png;base64,…" (freiwillig, nur freigegebene Logos)}
+REFERENZ_ARTEN = {"bewertung": "Kundenstimme", "fallstudie": "Fallstudie", "zeitersparnis": "Nachgewiesene Zeitersparnis",
+                  "prozess": "Prozessverbesserung", "pilot": "Ergebnis aus der Pilotphase (anonymisiert)"}
+REFERENZEN = []
+
+
+def referenz_abschnitt(eintraege=None):
+    """Der Abschnitt auf der Startseite; ohne Einträge leer. Ein Eintrag ohne dokumentierte Zustimmung bricht den Bau ab."""
+    eintraege = REFERENZEN if eintraege is None else eintraege
+    if not eintraege:
+        return ""
+    zellen = []
+    for r in eintraege:
+        z = r.get("zustimmung") or {}
+        if (r.get("art") not in REFERENZ_ARTEN or not r.get("von") or not r.get("text") or not z.get("beleg")
+                or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", z.get("am") or "")):
+            raise SystemExit("Referenz ohne Art, Herkunft, Text oder dokumentierte Zustimmung: " + str(r.get("von")))
+        logo = r.get("logo")
+        if logo and not logo.startswith("data:image/"):
+            raise SystemExit("Referenzlogo nur eingebettet (data:image/…): " + r["von"])
+        e = lambda t: str(t).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+        bild = f'<img src="{e(logo)}" alt="Logo {e(r["von"])}" height="40">' if logo else ""
+        branche = f', {e(r["branche"])}' if r.get("branche") else ""
+        zellen.append(f'<article class="zelle">{bild}<h3>{REFERENZ_ARTEN[r["art"]]}</h3>'
+                      f'<p>{e(r["text"])}</p><p class="klein">{e(r["von"])}{branche}</p></article>')
+    return sect(kopfzeile("Referenzen", "Erfahrungen aus Betrieben") + f'<div class="feld-3">{"".join(zellen)}</div>',
+                ident="referenzen")
 
 
 def cta(titel="Sehen Sie Ihren eigenen Plan gerechnet",
@@ -1005,10 +1050,10 @@ seiten["index.html"] = dict(
 {sect(f'''<div class="split split-preis">
   <div>
     <h2>Bezahlt wird, wer plant.</h2>
-    <p class="lead">Im vorläufigen Preismodell bestimmen zwei Entscheidungen den Preis:
+    <p class="lead">Zwei Entscheidungen bestimmen den Preis:
       wie viele Personen zentral mitplanen, und wie viele eigenständige Standorte Sie
-      führen, nicht die Zahl der Beschäftigten. Die Konditionen werden individuell
-      vereinbart.</p>
+      führen, nicht die Zahl der Beschäftigten. Nachlässe, Einrichtung und Testbetrieb
+      stehen auf der Preisseite.</p>
     <ul class="tick">
       <li>Standorte im Kontingent sind im Grundpreis der Stufe enthalten, unabhängig von ihrer Größe</li>
       <li>Vorläufige Preise: CENTRIC ist noch nicht allgemein buchbar</li>
@@ -1044,7 +1089,7 @@ seiten["index.html"] = dict(
       ]) +
       '<p class="mehr"><a class="btn btn-ghost" href="faq.html">Alle Fragen</a></p>')}
 
-{cta()}
+{referenz_abschnitt()}{cta()}
 """)
 
 # ── Funktionen ──────────────────────────────────────────────────────────────
@@ -1157,8 +1202,9 @@ Aktivierungsstand, Mitbestimmungsbestätigung und Modulprotokoll, keine Bearbeit
         <li>Ihre Dienstarten mit Start, Ende und Pause</li>
         <li>Das Rotationsmodell, das Sie heute fahren</li></ul></div>
       <div class="karte"><h3>Einrichtung und Schulung</h3>
-        <p>Ob und in welchem Umfang wir bei Einrichtung, Datenübernahme und Schulung
-           unterstützen, wird individuell vereinbart. Für die Vorveröffentlichung gelten
+        <p>Die Einrichtung durch den Betrieb selbst kostet nichts; persönliche Einrichtung
+           und Datenübernahme stehen mit ihren Konditionen auf der Preisseite, der Umfang
+           der Schulung wird individuell vereinbart. Für die Vorveröffentlichung gelten
            keine Zusagen.</p></div>
       </div>''', "sect-hell", "einrichtung")}
 
@@ -1251,7 +1297,7 @@ def tarif_tafel():
         f'<p class="tf-claim">{s["claim"]}</p>'
         f'<ul class="tick">{"".join(f"<li>{x}</li>" for x in s["leistungen"])}</ul>'
         f'<a class="btn {"btn-primary" if s["id"] == "pro" else ""} btn-voll" '
-        f'href="kontakt.html#demo">Angebot anfragen</a></div>'
+        f'href="kontakt.html?anliegen=angebot#demo">Angebot anfragen</a></div>'
         for s in STUFEN)
     unten = '<p class="klein tf-fuss">Alle Beträge je Monat und Betrieb, zuzüglich Umsatzsteuer.</p>'
     return f'<div class="tarif-tafel">{sp}</div>{unten}'
@@ -1263,7 +1309,7 @@ def rechner_abschnitt():
         return sect(kopfzeile("Rechner", "Ihr Preis für Ihren Betrieb",
                               "Den Preisrechner zeigen wir, sobald alle Preise der Quelle vorliegen. "
                               + hinweis(RECHNER_BLOCK)) +
-                    '<p><a class="btn btn-primary" href="kontakt.html#demo">Angebot anfragen</a></p>',
+                    '<p><a class="btn btn-primary" href="kontakt.html?anliegen=angebot#demo">Angebot anfragen</a></p>',
                     "sect-hell", "rechner")
     return sect(f'''{kopfzeile("Rechner", "Was kostet CENTRIC für Ihren Betrieb?",
       "Dieselbe Rechnung wie in der Anwendung: Grundgebühr der Stufe, Pauschale je "
@@ -1271,6 +1317,7 @@ def rechner_abschnitt():
       "Branchenpakete sind noch nicht buchbar und nicht Teil der Rechnung.")}
 <div class="rechner">
   <form class="rechner-ein" id="preisrechner">
+    <noscript><p class="klein">Der Preisrechner braucht JavaScript. Die Beträge stehen auf dieser Seite auch ohne ihn.</p></noscript>
     {ring_felder()}
     <fieldset class="feld feld-voll">
       <legend>Branchenpakete</legend>
@@ -1284,7 +1331,7 @@ def rechner_abschnitt():
     <dl class="ra-zeilen" id="zeilen"></dl>
     <p class="ra-kopf" id="jekopf"></p>
     {kennz_html(RECHNER_BLOCK, "ra-kennz")}
-    <a class="btn btn-primary btn-voll" href="kontakt.html#demo">Angebot anfragen</a>
+    <a class="btn btn-primary btn-voll" href="kontakt.html?anliegen=angebot#demo">Angebot anfragen</a>
   </div></aside>
 </div>
 <p class="klein">Vorgeschlagen wird die kleinste Stufe, die Ihre Planer-Zugänge ohne
@@ -1297,12 +1344,12 @@ das — auch wenn es die kleinere ist.</p>''', "sect-hell", "rechner")
 seiten["preise.html"] = dict(
     title="Preise — CENTRIC",
     desc=f"Bezahlt wird, wer plant: {TEASER_STUFEN}. "
-         + "Konditionen werden individuell vereinbart. "
+         + "Nachlässe, Einrichtung und Testbetrieb nach der Konditionentabelle. "
          "Branchenpakete sind noch nicht buchbar.",
     body=f"""
 {sect(kopfzeile("Preise", "Bezahlt wird, wer plant.",
-                "Im vorläufigen Preismodell geht die Zahl der Beschäftigten nicht in den Preis "
-                "ein; die Konditionen werden individuell vereinbart. Den Preis bestimmen zwei "
+                "Die Zahl der Beschäftigten geht nicht in den Preis ein; Nachlässe, "
+                "Einrichtung und Testbetrieb stehen in der Konditionentabelle. Den Preis bestimmen zwei "
                 "Organisationsentscheidungen: wie viele Personen zentral mitplanen, und wie "
                 "viele eigenständige Standorte der Betrieb führt. Alle Preise zuzüglich "
                 "Umsatzsteuer.", tag="h1")
@@ -1366,7 +1413,8 @@ Einrichtung — eine Patientenadresse, eine kleine Außenstelle, ein Notfallquar
         Pläne und Modulprotokoll.</p></div>
       <div class="karte"><h3>Datenmitnahme</h3><p>Export in offenen Formaten aus der
         Anwendung.</p></div>
-      <div class="karte"><h3>Einrichtung und Schulung</h3><p>Umfang nach individueller
+      <div class="karte"><h3>Einrichtung und Schulung</h3><p>Einrichtung und Datenübernahme
+        nach der Konditionentabelle; Umfang der Schulung nach individueller
         Vereinbarung.</p></div>
       </div>
       <p class="klein">Konditionen, Supportzeiten und Leistungsumfang werden individuell vereinbart; für die Vorveröffentlichung gelten keine Zusagen.</p>''')}
@@ -1375,10 +1423,9 @@ Einrichtung — eine Patientenadresse, eine kleine Außenstelle, ein Notfallquar
       faq_liste([
           ("Warum zahlt nur, wer plant?",
            "Weil Kopfpauschalen genau die Betriebe bestrafen, die viele Menschen "
-           "beschäftigen — und das sind in der Schichtarbeit alle. Im vorläufigen "
-           "Preismodell richtet sich der "
-           "Preis deshalb nach Planer-Zugängen und Standorten. Die Konditionen werden "
-           "individuell vereinbart."),
+           "beschäftigen — und das sind in der Schichtarbeit alle. Der "
+           "Preis richtet sich deshalb nach Planer-Zugängen und Standorten; Nachlässe, "
+           "Einrichtung und Testbetrieb stehen in der Konditionentabelle."),
           ("Was passiert, wenn ein Standort wächst?",
            "Ein Standort im Kontingent ist im Grundpreis der Stufe enthalten, unabhängig "
            "von seiner Größe — vier Personen wie vierhundert. Der Preis ändert sich erst, wenn ein "
@@ -1405,8 +1452,8 @@ Einrichtung — eine Patientenadresse, eine kleine Außenstelle, ein Notfallquar
            "Ja, einen rein lesenden Prüfzugang auf Pläne und Modulprotokoll. Die Konditionen "
            "werden individuell vereinbart."),
           ("Was kostet die Einrichtung?",
-           "Umfang und Konditionen von Einrichtung, Datenübernahme und Schulung werden "
-           "individuell vereinbart. Für die Vorveröffentlichung gelten keine Zusagen."),
+           einrichtung_satz() + " Der Umfang der Schulung wird individuell vereinbart. "
+           "Für die Vorveröffentlichung gelten keine Zusagen."),
       ]), "sect-hell")}
 
 {cta("Rechnen Sie mit Ihren eigenen Zahlen",
@@ -1564,7 +1611,7 @@ seiten["ueber-uns.html"] = dict(
           dict(h="Ihre Daten gehören Ihnen",
                t="Die Anwendung exportiert in offenen Formaten; Umfang und Bedingungen werden individuell vereinbart."),
           dict(h="Preis ohne Strafe fürs Wachsen",
-               t="Bezahlt wird, wer plant — im vorläufigen Preismodell zählen Planer-Zugänge und Standorte. "
+               t="Bezahlt wird, wer plant — es zählen Planer-Zugänge und Standorte. "
                  "Kopfpauschalen bestrafen genau die Betriebe, die viele Menschen "
                  "beschäftigen."),
           dict(h="Wir führen Ihren Betrieb nicht",
@@ -1757,9 +1804,9 @@ seiten["faq.html"] = dict(
      "Planung."),
 ]) + '<h2>Preise und Vertrag</h2>' + faq_liste([
     ("Warum zahlt nur, wer plant?",
-     "Weil Kopfpauschalen Betriebe mit vielen Beschäftigten strukturell bestrafen. Im "
-     "vorläufigen Preismodell richtet sich der Preis nach Planer-Zugängen und Standorten; "
-     "die Konditionen werden individuell vereinbart."),
+     "Weil Kopfpauschalen Betriebe mit vielen Beschäftigten strukturell bestrafen. Der "
+     "Preis richtet sich nach Planer-Zugängen und Standorten; Nachlässe, Einrichtung und "
+     "Testbetrieb stehen in der Konditionentabelle auf der Preisseite."),
     ("Was bestimmt dann den Preis?",
      "Zwei Entscheidungen, die der Betrieb selbst trifft: wie viele Personen zentral "
      "mitplanen, und wie viele eigenständige Standorte er führt. Beides ist im "
@@ -1803,8 +1850,10 @@ seiten["kontakt.html"] = dict(
                 tag="h1"), "sect-titel")}
 
 {sect(f'''<div class="kontakt" id="demo">
-  <form class="k-form" id="kform" novalidate>
+  <form class="k-form" id="kform" novalidate method="dialog">
     <h2>Vorführung oder Test anfragen</h2>
+    <noscript><p class="klein"><strong>Ohne JavaScript kann das Formular nichts senden.</strong> Schreiben Sie direkt an
+      <a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a>.</p></noscript>
     <p class="klein">Alle Felder mit * sind nötig. Das Formular öffnet Ihr E-Mail-Programm
       mit der fertigen Nachricht — es werden keine Daten an uns übertragen, bevor Sie
       selbst senden.</p>
@@ -1825,7 +1874,7 @@ seiten["kontakt.html"] = dict(
     <div class="feld feld-voll"><label for="k-anliegen">Anliegen</label>
       <select id="k-anliegen" name="anliegen">
         <option>Vorführung buchen</option><option>Testzugang anfordern</option>
-        <option>Angebot anfordern</option><option>AV-Unterlagen anfordern</option>
+        <option data-anliegen="angebot">Angebot anfordern</option><option>AV-Unterlagen anfordern</option>
         <option>Support</option></select></div>
     <div class="feld feld-voll"><label for="k-text">Ihr Modell in zwei Sätzen</label>
       <textarea id="k-text" name="text" rows="4"
@@ -1859,7 +1908,7 @@ seiten["kontakt.html"] = dict(
     </div>
     <div class="karte karte-still">
       <h3>Anschrift</h3>
-      <p>Centric UG (haftungsbeschränkt)<br>Berliner Straße 49<br>64839 Münster<br>Deutschland</p>
+      <p>Rinat Schmidt<br>Berliner Straße 49<br>64839 Münster<br>Deutschland</p>
       <p class="klein">Post erreicht uns hier; für alles Dringende nutzen Sie bitte
          Telefon oder E-Mail.</p>
     </div>
@@ -1873,8 +1922,8 @@ seiten["impressum.html"] = dict(
     desc="Anbieterkennzeichnung nach § 5 DDG.",
     body=sect('<div class="sect-kopf"><h1>Impressum</h1></div>', "sect-titel") + sect('''<div class="recht">
 <h2>Angaben nach § 5 DDG</h2>
-<p>Centric UG (haftungsbeschränkt)<br>Berliner Straße 49<br>64839 Münster<br>Deutschland</p>
-<h2>Vertreten durch</h2><p>Rinat Schmidt</p>
+<p>Rinat Schmidt<br>Berliner Straße 49<br>64839 Münster<br>Deutschland</p>
+<h2>Register</h2><p>Eine Eintragung in das Handelsregister besteht nicht; die Gründung der CENTRIC UG (haftungsbeschränkt) ist in Vorbereitung. Eine Umsatzsteuer-Identifikationsnummer besteht nicht.</p>
 <h2>Kontakt</h2>
 <p>Telefon: <a href="tel:+4917663872955">0176 63872955</a><br>
 E-Mail: <a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a></p>
@@ -1898,8 +1947,7 @@ seiten["datenschutz.html"] = dict(
     desc="Wie wir mit personenbezogenen Daten auf dieser Website und in der Anwendung umgehen.",
     body=sect('<div class="sect-kopf"><h1>Datenschutzerklärung</h1></div>', "sect-titel") + sect('''<div class="recht">
 <h2>1. Verantwortlicher</h2>
-<p>Centric UG (haftungsbeschränkt), Berliner Straße 49, 64839 Münster, Deutschland,
-vertreten durch Rinat Schmidt,
+<p>Rinat Schmidt, Berliner Straße 49, 64839 Münster, Deutschland,
 <a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a>.</p>
 
 <h2>2. Diese Website</h2>
@@ -1907,7 +1955,7 @@ vertreten durch Rinat Schmidt,
 (IP-Adresse, Zeitpunkt, aufgerufene Seite, übermittelter Verweis, Browserkennung). Die
 Verarbeitung erfolgt zur Auslieferung der Seite und zur Abwehr von Angriffen auf Grundlage
 von Artikel 6 Absatz 1 Buchstabe f DSGVO. Diese Daten stehen in den Protokollen des
-Servers und werden nach kurzer Frist gelöscht.</p>
+Servers; die Dauer der Speicherung ist noch nicht festgelegt und wird ergänzt, sobald die Protokolle des Servers eingerichtet und geprüft sind.</p>
 
 <h2 id="cookies">3. Cookies und Reichweitenmessung</h2>
 <p>Diese Website setzt keine Cookies, bindet keine externen Schriften, Karten oder Videos
@@ -1934,6 +1982,7 @@ der IP-Adresse. Diese Daten nutzen wir, um den Zugang
 bereitzustellen und bei Fragen erreichbar zu sein; Rechtsgrundlage ist Artikel 6 Absatz 1
 Buchstabe b DSGVO (vorvertragliche Maßnahme). Für diese Verarbeitung sind wir
 Verantwortlicher.</p>
+<p>Derzeit ist das Anlegen eines Testbetriebs über die Anwendung ausgeschaltet; Testbetriebe aus früherer Zeit sind noch gespeichert. Der öffentliche Demozugang der Anwendung führt in einen gemeinsamen Demobetrieb: Was dort eingegeben wird, speichert der Server, und andere Besucher können es sehen. Geben Sie dort keine echten Daten ein.</p>
 <p>Einen Testbetrieb nutzen Sie bitte ausschließlich mit erfundenen Daten. Echte
 Beschäftigtendaten gehören erst nach Abschluss der erforderlichen Vereinbarungen,
 insbesondere des Vertrags zur Auftragsverarbeitung, in die Anwendung. Die Anwendung prüft
@@ -2018,8 +2067,8 @@ den Löschlauf löst die Leitung des Betriebs in der Anwendung aus.</p>
 <p>Die Anwendung CENTRIC läuft auf einem virtuellen Server, den wir bei der IONOS SE
 mieten; das Rechenzentrum steht in Spanien, einem Mitgliedstaat der EU. Mit IONOS besteht
 ein Auftragsverarbeitungsvertrag. Den Betrieb der Server-Plattform erbringt für IONOS die
-Arsys Internet S.L.U., Logroño (Spanien). Die Liste der Unterauftragsverarbeiter mit Sitz
-und Zweck ist Bestandteil der AV-Unterlagen; sie liegt derzeit im Entwurf vor.</p>
+Arsys Internet S.L.U. (Spanien). Die Liste der Unterauftragsverarbeiter mit Sitz
+und Zweck ist Bestandteil der AV-Unterlagen; sie liegt derzeit im Entwurf vor (in der Anwendung unter „Rechtliches“).</p>
 <p>Weitere Empfänger: Den E-Mail-Versand aus der Anwendung erbringt der E-Mail-Dienst der
 IONOS SE; ob er vom genannten Auftragsverarbeitungsvertrag erfasst ist, ist noch nicht
 abschließend geklärt.
@@ -2742,6 +2791,12 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px soli
   .nav a[aria-current]{box-shadow:inset 2px 0 0 var(--akzent); padding-left:12px}
   .burger{display:inline-flex}
   .kopf-akt{margin-left:auto}
+  /* Ohne Skript: kein toter Menüknopf, die Navigation steht als umbrechende Zeile unter dem Kopf. */
+  html:not(.js) .kopf{position:static}
+  html:not(.js) .kopf-in{flex-wrap:wrap}
+  html:not(.js) .burger{display:none}
+  html:not(.js) .nav{display:flex; position:static; order:1; width:100%; flex-direction:row; flex-wrap:wrap; padding:0 0 8px; border:0; margin:0}
+  html:not(.js) .nav a{width:auto; border:0}
   .pakete-liste li{grid-template-columns:minmax(0,1fr)}
   .pakete-liste .pl-preis{text-align:left; justify-items:start; min-width:0}
   .cta{grid-template-columns:minmax(0,1fr); align-items:start}
@@ -3316,8 +3371,8 @@ JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
       zeilen += "<dt>Grundgeb\\u00fchr " + stufe.name + "</dt><dd>" +
                 eur(stufe.grund) + " \\u20ac</dd>";
       if (r.zusatzPlaner > 0)
-        zeilen += "<dt>" + r.zusatzPlaner + " Planer-Zugang" +
-                  (r.zusatzPlaner === 1 ? "" : "e") + " \\u00fcber dem Kontingent</dt><dd>" +
+        zeilen += "<dt>" + r.zusatzPlaner + " Planer-Zug" +
+                  (r.zusatzPlaner === 1 ? "ang" : "\\u00e4nge") + " \\u00fcber dem Kontingent</dt><dd>" +
                   eur(r.summePlaner) + " \\u20ac</dd>";
       if (r.posten.length > 0)
         zeilen += "<dt>" + r.posten.length + " Standort" +
@@ -3340,8 +3395,8 @@ JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
       elKopf.textContent = "Das sind " + eur(r.gesamt / koepfe) +
         " \\u20ac je Person und Monat bei " + koepfe.toLocaleString("de-DE") +
         " Personen \\u2014 und diese Zahl f\\u00e4llt weiter, wenn Sie morgen " +
-        "zehn weitere einstellen. Im vorl\\u00e4ufigen Preismodell geht die Zahl der " +
-        "Besch\\u00e4ftigten nicht in den Preis ein.";
+        "zehn weitere einstellen. Die Zahl der " +
+        "Besch\\u00e4ftigten geht nicht in den Preis ein.";
     };
 
     form.addEventListener("input", rechne);
@@ -3353,15 +3408,19 @@ JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
   /* ── Kontaktformular: baut eine E-Mail, überträgt selbst nichts ── */
   var kform = document.getElementById("kform");
   if (kform) {
+    /* „Angebot anfragen“ führt mit ?anliegen=angebot hierher: das passende Anliegen vorwählen. */
+    var wunsch = /[?&]anliegen=angebot(&|$)/.test(window.location.search) && kform.querySelector('option[data-anliegen="angebot"]');
+    if (wunsch) wunsch.selected = true;
     kform.addEventListener("submit", function (e) {
       e.preventDefault();
       var hinweis = document.getElementById("k-hinweis");
+      var f = kform.elements;
+      f.name.value = f.name.value.trim();
       if (!kform.checkValidity()) {
         kform.reportValidity();
-        hinweis.textContent = "Bitte füllen Sie die Pflichtfelder aus.";
+        hinweis.textContent = "Bitte prüfen Sie die Pflichtfelder und Ihre Angaben.";
         return;
       }
-      var f = kform.elements;
       var zeilen = [
         "Anliegen: " + f.anliegen.value,
         "Name: " + f.name.value,
@@ -3371,14 +3430,14 @@ JS = """/* CENTRIC — Website. Ohne Abhängigkeiten, ohne Tracking. */
         "Branche: " + f.branche.value,
         "Standorte: " + f.standorte.value,
         "",
-        f.text.value || "—"
-      ].join("\\n");
+        f.text.value.replace(/\\r?\\n/g, "\\r\\n") || "—"
+      ].join("\\r\\n");
       var url = "mailto:info@centric-dienstplanung.de" +
-        "?subject=" + encodeURIComponent("CENTRIC — " + f.anliegen.value + " — " + f.betrieb.value) +
+        "?subject=" + encodeURIComponent("CENTRIC — " + f.anliegen.value + " — " + (f.betrieb.value.trim() || f.name.value)) +
         "&body=" + encodeURIComponent(zeilen);
       window.location.href = url;
-      hinweis.textContent = "Ihr E-Mail-Programm wurde geöffnet. Senden Sie die Nachricht ab, " +
-        "dann melden wir uns.";
+      hinweis.textContent = "Die Nachricht wurde an Ihr E-Mail-Programm übergeben. Bitte senden Sie sie dort ab. " +
+        "Öffnet sich nichts, schreiben Sie an info@centric-dienstplanung.de.";
     });
   }
 })();
@@ -3430,6 +3489,8 @@ THEMA_JS = """/* CENTRIC — Erscheinungsbild (V4: System, Hell, Dunkel).
   var FOLGE = ["system", "hell", "dunkel"];
   var NAME = { system: "wie System", hell: "hell", dunkel: "dunkel" };
   var wurzel = document.documentElement;
+  /* Ohne Skript gibt es diese Klasse nicht; dann steht das Menü auf schmalen Bildschirmen offen. */
+  wurzel.classList.add("js");
   function gemerkt() {
     try {
       var w = window.localStorage.getItem(SCHLUESSEL);
@@ -3630,7 +3691,7 @@ KONTAKT_ZIEL = os.environ.get("CENTRIC_WEBSITE_KONTAKT_ZIEL", "/api/kontakt").st
 if not re.fullmatch(r"(https://[a-z0-9.-]+(:[0-9]{1,5})?)?/api/kontakt", KONTAKT_ZIEL):
     raise SystemExit(f"CENTRIC_WEBSITE_KONTAKT_ZIEL={KONTAKT_ZIEL!r}: erwartet /api/kontakt oder https://<host>/api/kontakt")
 
-KONTAKT_FORM_ALT_ANFANG = '  <form class="k-form" id="kform" novalidate>\n'
+KONTAKT_FORM_ALT_ANFANG = '  <form class="k-form" id="kform" novalidate method="dialog">\n'
 KONTAKT_FORM_ALT_ENDE = '  </form>\n'
 
 
@@ -3638,8 +3699,10 @@ def _fehlerzeile(ident):
     return f'<p class="k-fehler" id="{ident}-fehler" hidden></p>'
 
 
-KONTAKT_FORM_SERVER = f'''  <form class="k-form" id="kform" novalidate data-kontakt-weg="server" data-kontakt-ziel="{KONTAKT_ZIEL}">
+KONTAKT_FORM_SERVER = f'''  <form class="k-form" id="kform" novalidate method="dialog" data-kontakt-weg="server" data-kontakt-ziel="{KONTAKT_ZIEL}">
     <h2>Anfrage senden</h2>
+    <noscript><p class="klein"><strong>Ohne JavaScript kann das Formular nichts senden.</strong> Schreiben Sie direkt an
+      <a href="mailto:info@centric-dienstplanung.de">info@centric-dienstplanung.de</a>.</p></noscript>
     <p class="klein">Felder mit * sind nötig. Ihre Anfrage geht verschlüsselt an unser Postfach;
       auf der Website und im Server wird sie nicht gespeichert. Mehr dazu in der
       <a href="datenschutz.html#kontakt">Datenschutzerklärung</a>.</p>
@@ -3744,6 +3807,8 @@ KONTAKT_JS_SERVER = r"""  /* ── Kontaktformular (E-10): prüft hier und am S
     var POST = "info@centric-dienstplanung.de";
     var marke = null, markeZeit = 0;
     var MINDEST = 3500;
+    /* Unter MARKE_HOECHST_MS (server/lib/kontakt.mjs): Eine ältere Marke verwirft der Server still. */
+    var HOECHST = 110 * 60 * 1000;
     var TEXTE = {
       anliegen: "Bitte wählen Sie, worum es geht.",
       name: "Bitte geben Sie Ihren Namen an (2 bis 100 Zeichen).",
@@ -3839,6 +3904,7 @@ KONTAKT_JS_SERVER = r"""  /* ── Kontaktformular (E-10): prüft hier und am S
         nachricht: w.nachricht, einwilligung: true, website: w.website };
       besetzt(true);
       status("Ihre Anfrage wird gesendet …", false);
+      if (Date.now() - markeZeit > HOECHST) marke = null;
       (marke ? Promise.resolve() : markeHolen()).then(function () {
         if (!marke) throw new Error("ohne-marke");
         rumpf.marke = marke;

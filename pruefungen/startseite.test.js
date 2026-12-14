@@ -78,6 +78,14 @@ describe("Startseite (Rechner, Referenz 00)", () => {
     expect(S.gruss(5)).toBe("Guten Morgen");
   });
 
+  it("offene Krankmeldung steht in „Heute zu erledigen“, nicht nur unter „Alles Weitere“; wer nicht bestätigen darf, sieht sie dort nicht", () => {
+    const m = betrieb();
+    m.krankmeldungen = [{ id: "km1", personId: "mitarbeiter", von: HEUTE, bis: HEUTE, status: "eingegangen", verlauf: [] }];
+    const kachel = (rolle) => startHtml(sitzFuer(m, rolle)).split('aria-label="Heute zu erledigen"')[1].split("</section>")[0];
+    for (const rolle of ["leitung", "planer", "subplaner"]) expect(kachel(rolle), rolle).toContain("Krankmeldung zu bestätigen");
+    expect(kachel("mitarbeiter")).not.toContain("Krankmeldung zu bestätigen");
+  });
+
   it("Gruß wie in der Referenz, Kacheln je Recht", () => {
     const m = betrieb();
     for (const rolle of ROLLEN) {

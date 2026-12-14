@@ -288,6 +288,21 @@ describe("Löschlauf nach Aufbewahrungsfristen auf dem Server", () => {
     expect((await B.bestandLesen(laden(), R)).stand).toBe(vorher);
   });
 
+  it("WP-I24: Der Lauf räumt den Stand „zuletzt gesehen“ der Änderungsübersicht einer anonymisierten Person ab, nicht den anderer", async () => {
+    const R = "dsgvo-aenderungsstand";
+    await B.bestandSchreiben(laden(), R, alterBetrieb(), { durch: "Pruefung" });
+    const S = { ...(await import("../server/lib/aenderungsstand.mjs")), ...(await import("../server/lib/engine/aenderungen.mjs")) };
+    const zellen = { version: S.AENDERUNGEN_VERSION, von: "2026-10-05", bis: "2026-10-06", personen: ["p1"], zellen: { p1: ["F", "-"] }, dienste: { F: { kurz: "F", beginn: "06:00", ende: "14:00" } } };
+    const jetzt = FEST.getTime();
+    expect(await S.standSchreiben(laden(), { raum: R, person: "p1", betrieb: "m1", art: "eigen" }, zellen, jetzt)).toBe(true);
+    expect(await S.standSchreiben(laden(), { raum: R, person: "p2", betrieb: "m1", art: "eigen" }, { ...zellen, personen: ["p2"], zellen: { p2: ["F", "-"] } }, jetzt)).toBe(true);
+    const v = await D.datenschutzLauf(laden(), { jetzt: JETZT, spur: false, modus: "an" });
+    expect(v.fehler.filter((f) => f.raum === R)).toEqual([]);
+    expect((await B.bestandLesen(laden(), R)).bestand.mandanten[0].personen.find((p) => p.id === "p2").anonym).toBe(true);
+    expect(await laden().get(S.standSchluessel(R, "p2"), { type: "json" })).toBeNull();
+    expect(await laden().get(S.standSchluessel(R, "p1"), { type: "json" })).not.toBeNull();
+  });
+
   it("H2: Frist 1 Monat (in der Ablage) löscht trotzdem keine Plan-, Zeit- oder Stempeldaten unter 24 Monaten", async () => {
     const R = "dsgvo-untergrenze";
     await B.bestandSchreiben(laden(), R, alterBetrieb({ aufbewahrung: { plandatenMonate: 1 } }), { durch: "Pruefung" });

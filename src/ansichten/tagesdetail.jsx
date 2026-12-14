@@ -11,11 +11,12 @@ import { fLang, fDatum, fKurz } from "../lib/datum.js";
 import { C } from "../farben.js";
 import { Ablage, Ziehbar } from "../ui/ziehen.jsx";
 import { NUM } from "../ui/thema.js";
-import { n1, dienstZeiten } from "../lib/format.js";
+import { n1, dienstZeiten, zweiterZeiten } from "../lib/format.js";
 import { dauer } from "../regelwerk.js";
 import { Pill, Btn, Lab } from "../ui/bausteine.jsx";
 import { darf } from "../lib/berechtigung.js";
 import { Ersatzliste } from "./ersatzliste.jsx";
+import { ZellenErklaerung } from "./intelligence/Erklaerer.jsx";
 import { klaerungAm } from "./krankmeldungen-offen.jsx";
 import { KLAERUNG_HINWEIS } from "../../server/lib/klaerung.mjs";
 
@@ -126,7 +127,7 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
       <div style={{ fontSize: 12.5, color: C.dimmer, marginBottom: 12, lineHeight: 1.5 }}>
         {darf(sitz, "plan.edit.unit") ? ZIEHEN_TEXT : NUR_ANSICHT_TEXT}
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 22 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(230px, 100%), 1fr))", gap: 22 }}>
         {[["Eingeteilt", e.personen, true], ["Verfügbar", frei, false]].map(([titel, liste, drin]) => (
           <Ablage key={titel} id={`spalte:${drin ? "drin" : "frei"}`}
             nimmt={(l) => l.art === "person" && (drin ? l.dienstId !== aktiv : !!l.dienstId)}
@@ -148,7 +149,7 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
                   aktiv={darfEinheit(sitz, eid)}
                   nutzlast={{ art: "person", personId: p.id, dienstId: t.dienstId,
                     beschriftung: `${p.vorname} ${p.nachname}`, farbe: eh ? eh.farbe : C.accentDeep,
-                    zeit: e.da ? `${e.da.start}–${e.da.ende}` : null }}
+                    zeit: e.da ? `${e.da.start}–${e.da.ende}${zweiterZeiten(e.da)}` : null }}
                   style={{ display: "flex", alignItems: "center",
                   justifyContent: "space-between", gap: 9, padding: "10px 12px", marginBottom: 7 }}>
                   <div style={{ minWidth: 0 }}>
@@ -179,11 +180,12 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
         <Lab style={{ marginBottom: 11 }}>Abwesend</Lab>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
           {aktive(m, datum).filter((p) => abwesenheitAm(m, p.id, datum)).map((p) => (
-            <Pill key={p.id} size="sm">{p.nachname} · {abwArt(abwesenheitAm(m, p.id, datum).art).label}</Pill>))}
+            <Pill key={p.id} size="sm">{p.vorname} {p.nachname} · {abwArt(abwesenheitAm(m, p.id, datum).art).label}</Pill>))}
           {aktive(m, datum).filter((p) => abwesenheitAm(m, p.id, datum)).length === 0 &&
             <span style={{ fontSize: 13, color: C.dimmer }}>Niemand abwesend.</span>}
         </div>
       </div>
+      <ZellenErklaerung rolle={sitz.person && sitz.person.rolle} personen={aktive(m, datum)} datum={datum} />
     </Sheet>);
 }
 

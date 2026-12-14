@@ -126,7 +126,10 @@ const zweiBilder = (page) => page.evaluate(() => new Promise((r) => requestAnima
 
 async function themaSetzen(page, thema) {
   await page.emulateMedia({ colorScheme: thema === "dunkel" ? "dark" : "light" });
-  await expect.poll(() => page.evaluate(() => document.documentElement.getAttribute("data-thema"))).toBe(thema);
+  /* Der Wechsel rendert die Ansicht neu. „Prüfung“ blockierte dabei den Hauptthread unter Last bis zu 17 s (Ursache: ein
+     Übergang an jedem Element bei reduzierter Bewegung, behoben 12.12.2026). Die Grenze bleibt als Reserve für ausgelastete
+     Läufer über der 5-s-Vorgabe von expect.poll; zugesichert wird unverändert dasselbe Thema. */
+  await expect.poll(() => page.evaluate(() => document.documentElement.getAttribute("data-thema")), { timeout: 60_000 }).toBe(thema);
 }
 
 test.describe("W35: WCAG 2.2 AA je Rolle × Breite × Thema (axe, 2.5.8, 2.4.11, 1.4.10)", () => {
@@ -149,6 +152,9 @@ test.describe("W35: WCAG 2.2 AA je Rolle × Breite × Thema (axe, 2.5.8, 2.4.11,
           for (const thema of MATRIX_THEMEN) {
             await themaSetzen(page, thema);
             const flaeche = `matrix-${rolle}-${ansicht.toLowerCase().replace(/[^a-zäöüß0-9]+/g, "-")}-${breite.width}-${thema}`;
+            /* Von oben messen: Die Scrollposition der vorigen Ansicht bleibt sonst stehen, und die feststehende Kopfzeile
+               verdeckt je nach Inhaltshöhe zufällig eine Zeile (Meldung „Ziel teilweise verdeckt“). */
+            await page.evaluate(() => window.scrollTo(0, 0));
             try { await axePruefen(page, testInfo, flaeche); }
             catch (e) { befunde.push(`${ort} ${thema}: axe: ${String(e.message).split("\n").filter((z) => /serious|critical/.test(z)).join(" / ").slice(0, 600)}`); }
             const klein = await page.evaluate(zielgroessenMessen, ZIEL);

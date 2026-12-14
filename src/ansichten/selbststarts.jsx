@@ -9,6 +9,7 @@ import { zahl } from "../lib/format.js";
 import { fKurz } from "../lib/datum.js";
 import { LohnfreigabeFreigaben } from "./lohnfreigabe-freigaben.jsx";
 import { VertragsdatenKarte, RegelregisterKarte } from "./lohnfreigabe-freigaben.jsx";
+import { Identitaetsklaerung } from "./lohnfreigabe-freigaben.jsx";
 
 /* ==========================================================================
    SELBSTSTARTS — die Nachfassliste
@@ -66,7 +67,7 @@ export function Selbststarts({ db, akt }) {
       const r = await SP.raumLoeschen(s.raum);
       setHinweis(`Datenraum „${s.raum}" gelöscht (${r.geloescht} Einträge).`);
       await laden();
-    } catch (e) { setFehler(e.message); }
+    } catch (e) { await laden(); setFehler(e.message); }
     finally { setLoescht(null); }
   };
 
@@ -118,6 +119,8 @@ export function Selbststarts({ db, akt }) {
           {va.hinweis && <div style={{ fontSize: 13, color: C.dim, marginTop: 6 }}>{va.hinweis}</div>}
         </Card>))(stand.verwalterablauf)}
       {stand && <BetreibercodesHinweis lage={stand.betreibercodes} />}
+      {/* Identitätsklärung der Leitungen (Entscheidung 12.12.2026 19:00 Nr. 6, Variante A): ohne Schalter. */}
+      <Identitaetsklaerung />
       {/* W72: Betreiberfreigabe des Lohnfreigaberechts (dunkel: ohne Schalter 404, dann keine Karte). */}
       <LohnfreigabeFreigaben />
       {/* W215: Vertragsdaten und Aufbewahrungsregister (dunkel: ohne Schalter 404, dann keine Karte). */}
@@ -164,7 +167,7 @@ export function Selbststarts({ db, akt }) {
                     <div style={{ flex: 1, minWidth: 200 }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 9,
                         flexWrap: "wrap" }}>
-                        <span style={{ fontSize: 15.5, fontWeight: 620 }}>{s.name}</span>
+                        <span style={{ fontSize: 15.5, fontWeight: 620, overflowWrap: "anywhere" }}>{s.name}</span>
                         {neu && <Pill size="sm" tone="accent">neu</Pill>}
                         {rest <= 0 && <Pill size="sm">abgelaufen</Pill>}
                         {rest > 0 && rest <= 7 && (
@@ -177,7 +180,7 @@ export function Selbststarts({ db, akt }) {
                       {s.email ? (
                         <a href={`mailto:${s.email}`}
                           style={{ display: "inline-block", fontSize: 13.5, marginTop: 8,
-                            color: C.accent, fontWeight: 550 }}>{s.email}</a>
+                            color: C.accent, fontWeight: 550, overflowWrap: "anywhere" }}>{s.email}</a>
                       ) : (
                         <div style={{ fontSize: 13, color: C.dim, marginTop: 8,
                           fontStyle: "italic" }}>keine E-Mail angegeben</div>)}

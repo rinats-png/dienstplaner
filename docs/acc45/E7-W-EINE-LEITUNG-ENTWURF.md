@@ -131,10 +131,13 @@ Gebaut hinter `CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG`. Er schaltet nur bei g
 
   Die Kennung dient nur dem Ausschluss: Sie darf nicht gleich der benennenden, vermerkenden oder gegenzeichnenden Person
   sein, und im Vertretungsfall nicht gleich dem Träger.
-- Eine Oberfläche für Benennen, Bestätigen und Widersprechen gibt es noch nicht. Die Wege sind dunkel und nur über die
-  Schnittstelle erreichbar.
+- Die Wege sind dunkel. Oberfläche für Benennen, Widersprechen und Gegenzeichnen: Karte unten.
 - Die Liste der Benennungen für die Leitung ist der Weg `POST /api/vertretung/liste` (E7W-LISTE, nur lesend,
   zugeordnet über die Betriebskennung). Ein Widerspruch ohne Kennung trifft weiterhin alle.
+  Die Oberfläche dazu (nur lesend, Karte „Benennungen der Vertretung“ in der Zugangsverwaltung der Leitung,
+  `src/ansichten/zugangsuebergang.jsx`) erscheint nur, wenn `GET /api/zugaenge-gemeinsam` das Kennzeichen
+  `vertretungListe` liefert (Schalter und Verlustweg an). Dieselbe Karte führt Benennen, Widersprechen und Gegenzeichnen
+  (13.12., dieselben Wege und Regeln). Auch `rueckrufweg-bestaetigen` (Kennung vom Betreiber). Ohne Oberfläche bleiben nur die Wege des Betreibers.
 - Offen: Widersprechen, Gegenzeichnen und die Prüfung im Fall vergleichen zusätzlich die gespeicherte Stelle. Nach dem
   Umsortieren von Betrieben zeigt die Liste eine Benennung, die der Widerspruch nicht erreicht.
 

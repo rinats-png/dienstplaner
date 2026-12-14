@@ -77,7 +77,7 @@ describe("A1: Exporte fragen nach", () => {
     const z = app.slice(app.indexOf("exportZuschlaege: (ym2) => {"), app.indexOf("/* --- Ausgaben --- */"));
     expect(z.indexOf("exportWarnung(m, ym2)")).toBeGreaterThan(-1);
     expect(z.indexOf("window.confirm(warnung)")).toBeLessThan(z.indexOf("lade("));
-    const d = app.slice(app.indexOf("exportDATEV: (ym) => {"), app.indexOf("exportLohnBlatt: (ym) => {"));
+    const d = app.slice(app.indexOf("exportDATEV: (ym, wahl) => {"), app.indexOf("exportLohnBlatt: (ym) => {"));
     expect(d.indexOf("exportWarnung(sitz.mandant, ym)")).toBeGreaterThan(-1);
     expect(d.indexOf("window.confirm(warnung)")).toBeLessThan(d.indexOf("datevCSV("));
   });

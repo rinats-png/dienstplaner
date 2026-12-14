@@ -135,10 +135,13 @@ Reihenfolge ist die Nummer. Pakete mit gleichem Vorgänger können parallel lauf
   - Review W6b zu P18-5, L-2 (umgesetzt): `n-pub-` steht im reservierten Präfix-Muster von `nurVomServer`
     (`mitteilungen.mjs`); eine neue Mitteilung mit dieser Kennung vom Client wird verworfen. Die Ersetzung beim
     Veröffentlichen bleibt als zweite Schicht. Wirkung auch bei aus: Clients legen keine `n-pub-`-Kennung an (kein Treffer in `src/`).
-  - **Offene Entscheidung I-10 (Review W6b):** Die Art `planGeaendert` (dringend, Mail und Push) darf heute jede Rolle mit
-    Mitteilungsrecht anlegen; nur `planFreigegeben` ist nach RB-1 auf `darfPlanFreigeben` beschränkt. Mit eingeschaltetem
-    Modell bekommt `planGeaendert` eine amtliche Bedeutung. Zu entscheiden: bei an wie `planFreigegeben` nur
-    `darfPlanFreigeben`? Nicht vorweggenommen.
+  - **I-10 (Review W6b), entschieden als E-13 (Betreiber 03.12.2026) und umgesetzt:** Die Art `planGeaendert` (dringend, Mail
+    und Push) legt verbindlich nur an, wer `darfPlanFreigeben` hat (`planGeaendertVerbindlich` aus `rechte.mjs`, wie
+    `planFreigegeben` nach RB-1). Jede andere Rolle behält ihre Mitteilung, sie wird zur nicht dringenden Art
+    `planVorlaeufig` (`alsVorlaeufig` in `mitteilungen.mjs`: fester Titel und Text, keine Plandetails). Maßgeblich ist die
+    Fassung des Kandidaten; Nachweise `pruefungen/w8-e13-plangeaendert.test.js`, `w8-e13-bestaetigung.test.js`,
+    `entwuerfe-p18-e13-sofortweg.test.js`. Die frühere Einzelumsetzung (Titel „Vorläufig: …“, Kennzeichen `vorlaeufig`)
+    ist überholt und nicht übernommen.
   - **I-11 (Review W6b, für P18-8; gelöst durch P18-5 b unten):** Der Zweig „erste Version“ vergleicht gegen Version 0; wer im Monat
     nur unveränderte Dienste hat, stünde nicht in der Differenz. Mit der Migration (P18-8) fachlich zu klären, ob und an wen
     eine erste Version mitgeteilt wird (heute: Migration ohne Mitteilung).

@@ -20,6 +20,7 @@
    ========================================================================== */
 
 import { pushEndpunktErlaubt } from "./pushziel.mjs";
+import { pushBetriebBeobachten } from "./push-betrieb.mjs";
 
 /* Die Positivliste der Push-Dienste hat genau eine Quelle: ./pushziel.mjs
    (SI-01 + WP-30 + Parser-Gleichlauf S1). Hier nur weitergereicht, damit
@@ -67,6 +68,9 @@ async function pushBibliothek() {
  * @returns {Promise<{ok: boolean, trocken?: boolean, erloschen?: boolean, klasse?: string, status?: number, fehler?: string}>}
  */
 export async function sendePush(anmeldung, titel, text, ziel, opt = {}) {
+  /* PUSH-1: Sicherheitsabschaltung — kein Web Push verlässt den Server, für keinen Aufrufer (lib/push-betrieb.mjs).
+     Kein Netz, keine Bibliothek; „gesperrt“ ist weder Trockenlauf noch Zustellung. */
+  if (pushBetriebBeobachten().zustellungGesperrt) return { ok: false, erloschen: false, klasse: "gesperrt", fehler: "push-gesperrt" };
   const oeff = process.env.VAPID_PUBLIC, priv = process.env.VAPID_PRIVATE;
   if (!oeff || !priv) return { ok: true, trocken: true };
   /* Nie einen Host ansprechen, der kein Push-Dienst ist (SI-01) — auch nicht

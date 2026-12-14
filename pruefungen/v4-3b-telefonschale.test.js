@@ -28,12 +28,27 @@ import { inventar, jeHauptansicht, hauptansicht, ohneKommentare, globalerStil } 
 import { MobilSchale, MKarte, MBlatt, M_TABS } from "../src/ansichten/mobil.jsx";
 import { demobestand } from "../src/lib/fachlogik.js";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, sha256, basisText } from "./v4-radiusstufen.mjs";
+import { ohneStempelhinweis } from "./stempelhinweis-1213-nachtrag.mjs";   // 13.12.: Stempelhinweis über jedem Reiter, Kommentar dort
+import { ohneKleinkram1213 } from "./kleinkram-1213-nachtrag.mjs";   // 13.12.: Abwesenheitshinweis beim Tausch, Kommentar dort
+import { ohnePerf1212 } from "./perf-1212-nachtrag.mjs";   // Themenwechsel „Prüfung“: Übergänge und Befundzeilen, Kommentar dort
 import { ohneW110Kopfband } from "./w110-nachtrag.mjs";   // W110 Kopfband (Koordinator 04.12.): gestalt/stil.js +12 Zeilen, Kommentar dort
 import { ohneW136Lasttext } from "./w136-nachtrag.mjs";   // W136 c′ (Koordinator 05.12.): mobil.jsx Lasttext, 3 Stellen, Kommentar dort
 import { ohneW161Entwurf } from "./w161-nachtrag.mjs";   // W161 (Koordinator 05.12., zu W160 B2): mobil.jsx Monatskachel „noch nicht veröffentlicht“, 1 Stelle, Kommentar dort
 import { ohneW162NurFrei } from "./w162-nachtrag.mjs";   // W162 (Koordinator 05.12., Folge aus W161): mobil.jsx Liste „Nur frei“ ohne Absturz, 3 Stellen, Kommentar dort
 import { ohneW164Texte } from "./w164-nachtrag.mjs";   // W164 (Koordinator 05.12., Opus-Befunde zu W162): mobil.jsx leere Liste bei Entwurf, „nicht beschäftigt“, 4 Stellen, Kommentar dort
 import { ohneWp19Gd } from "./wp19-gd-nachtrag.mjs";   // WP-19.7 GD-B1 (Review-Auflage): mobil.jsx Pausenfeld beim zweiten Ausstempeln, 3 Stellen, Kommentar dort
+import { ohneVerwerfen1212 } from "./verwerfen-1212-nachtrag.mjs";   // Rückfrage „Eingaben verwerfen?“ (Kommentar dort)
+import { ohneStoerungAntrag } from "./stoerung-antrag-nachtrag.mjs";   // 12.12.: mobil.jsx „Frei beantragen“ bleibt bis zur Bestätigung offen, 4 Stellen, Kommentar dort
+import { ohneUrlaubsfristen } from "./urlaubsuebertrag-ui-nachtrag.mjs";   // 13.12.: eigener Resturlaub unter „Anliegen“, Kommentar dort
+import { ohneBeschaeftigung1213 } from "./beschaeftigung-1213-nachtrag.mjs";   // 13.12.: Hinweis am Feld „Bis“, Kommentar dort
+import { ohneEinsatzNachweis } from "./einsatznachweis-1213-nachtrag.mjs";   // 13.12.: Karte der Einsatznachweise, Kommentar dort
+import { ohneAblauf1213 } from "./ablauf-1213-nachtrag.mjs";   // 13.12.: Tauschmeldung bei gleichem Dienst, Text der eigenen Meldung
+import { ohneHoechst1212 } from "./hoechst-1212-nachtrag.mjs";   // 12.12.: Höchstzahl mit Begründung, vergangene Tauschgesuche
+import { ohneTausch1212 } from "./tausch-1212-nachtrag.mjs";   // 12.12.: Tauschbörse am Telefon, Zähler offene Schichten, „ohne Uhrzeit“
+import { ohneZeittext } from "./zeittext-nachtrag.mjs";   // 12.12.: zweiter Abschnitt in Zeittexten, Kommentar dort
+import { ohneAbschnitt2 } from "./abschnitt2-nachtrag.mjs";   // 12.12.: mobil.jsx zweiter Abschnitt hinter Beginn und Ende, 7 Zeilen, Kommentar dort
+import { ohneEinzahlZeit } from "./stempel-1212-nachtrag.mjs";   // 12.12.: mobil.jsx „1 Zeit bestätigen“, 1 Stelle, Kommentar dort
+import { ohneAbweichend } from "./abweichend-nachtrag.mjs";   // 12.12.: mobil.jsx „Zeiten bestätigen“ mit „Abweichend“, Kommentar dort
 import { ohneW168Leertext } from "./w168-nachtrag.mjs";   // W168 (Koordinator 05.12., Opus zu W164): mobil.jsx Leertext ganz/teilweise Entwurf, 1 Stelle, Kommentar dort
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -344,11 +359,62 @@ const NACHTRAG_W38_PLAN = [
  *  allen älteren Nachträgen, wörtlich zurückgenommen (jedes genau einmal). Prüfung: pruefungen/telefon-bedienung.test.js. */
 const NACHTRAG_BEDIENUNG = JSON.parse(lies("pruefungen/fixtures/telefon-bedienung.json"));
 
+/** Bewusste Abweichung (PUSH-1, 2026-12-11): „Einschalten“ wird bei serverseitig gesperrten neuen Anmeldungen nicht angeboten
+ *  (pushAnmeldung aus /zustellung/schluessel) — eine Stelle in mobil.jsx, kein Radius, keine Farbe, kein Inline-Stil. Die
+ *  Rückrechnung nimmt sie wörtlich zurück (genau einmal), zuerst, weil sie die jüngste Änderung ist. */
+const NACHTRAG_PUSH1 = [
+  ["setPushBereit(!!(w && w.vapid) && !(w && w.pushAnmeldung === false))", "setPushBereit(!!(w && w.vapid))"],
+];
+
+/** Bewusste Abweichung (Kontobeginn, 2026-12-12): Hinweis am Stundenkonto, wenn kein Kontobeginn hinterlegt ist — Import und
+ *  eine Zeile vor dem Kontoblatt. Die jüngste Änderung: Sie wird zuerst zurückgenommen. Prüfung: kontobeginn-hinweis.test.js. */
+const NACHTRAG_KONTOBEGINN = [
+  ['import { KontobeginnHinweis } from "../komponenten/kontobeginn-hinweis.jsx";\n', ""],
+  ['        {Number.isFinite(ktoJetzt) && <KontobeginnHinweis sitz={sitz} akt={akt} person={ich} ym={heute().slice(0, 7)} />}\n', ""],
+];
+
 /** Heutiger mobil.jsx-Quelltext mit den alten Werten der Tabelle zurückgesetzt (und dem Nachtrag zurückgenommen). */
+/** Bewusste Abweichung (Postfach, 2026-12-12): Mitteilungen neueste zuerst, Ungelesenes nie durch die Kürzung auf 30
+ *  verdeckt, Knopf „Ansehen“ zum Reiter. Kein Radius, keine Farbe, kein Inline-Stil. Die jüngste Änderung: Sie wird vor
+ *  allen älteren Nachträgen zurückgenommen. Prüfung des Inhalts: pruefungen/postfach-deckel-empfaenger.test.js. */
+const NACHTRAG_POSTFACH = [
+  ['import { verknuepfungAnwenden, reiterHoeren, mitteilungsSprung } from "../verknuepfung.js";\nimport { meineMitteilungen, angezeigte } from "../lib/mitteilungsliste.js";',
+    'import { verknuepfungAnwenden, reiterHoeren } from "../verknuepfung.js";'],
+  ["        {meineMitteilungen(m, p.id).length === 0\n", "        {(m.nachrichten || []).filter((n) => n.personId === p.id).length === 0\n"],
+  ["          : angezeigte(meineMitteilungen(m, p.id), 30).map((n) => (\n",
+    "          : (m.nachrichten || []).filter((n) => n.personId === p.id).slice(0, 30).map((n) => (\n"],
+  ["              {(mitteilungsSprung(sitz, n) || {}).mobilTab && (\n"
+    + "                <Btn size=\"sm\" kind=\"quiet\" aria-label={`Ansehen: ${n.titel}`} onClick={() => {\n"
+    + "                  const tab = mitteilungsSprung(sitz, n).mobilTab;\n"
+    + "                  akt.alleGelesen(); setBlatt(null); setTab(tab); }}>Ansehen</Btn>)}\n", ""],
+];
+
+/** Bewusste Abweichung (Telefon-Durchgang Beschäftigte, 13.12.2026): Schnellfilter nur in der Liste; Tagesblatt nennt freie
+ *  Tage und bietet für vergangene keine Tauschsuche; Titel „Benachrichtigungen“; fehlende Nachweise sichtbar. Kein Radius,
+ *  keine Farbe, kein Inline-Stil. Die Paare ([neu, alt]) werden als Erstes wörtlich zurückgenommen, jedes genau einmal. */
+const NACHTRAG_BESCHAEFTIGTE = JSON.parse(lies("pruefungen/fixtures/telefon-beschaeftigte.json"));
+
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
-  let heutig = lies(MOBIL);
+  let heutig = ohneAbschnitt2(MOBIL, ohneStoerungAntrag(MOBIL, ohneZeittext(MOBIL, ohneVerwerfen1212(MOBIL, ohneAbweichend(MOBIL, ohneTausch1212(MOBIL, ohneHoechst1212(MOBIL, ohneEinzahlZeit(MOBIL, ohneAblauf1213(MOBIL, ohneKleinkram1213(MOBIL, ohneBeschaeftigung1213(ohneUrlaubsfristen(ohneStempelhinweis(MOBIL, lies(MOBIL))))))))))))));   // jüngste Änderung: vor allen älteren Nachträgen
+  heutig = ohneEinsatzNachweis(heutig);
+  for (const [neu, alt] of NACHTRAG_BESCHAEFTIGTE) {
+    if (heutig.split(neu).length !== 2) throw new Error("Nachtrag Beschäftigte nicht genau einmal: " + neu.slice(0, 60));
+    heutig = heutig.replace(neu, () => alt);
+  }
+  for (const [neu, alt] of NACHTRAG_KONTOBEGINN) {
+    if (heutig.split(neu).length !== 2) throw new Error("Nachtrag Kontobeginn nicht genau einmal: " + neu.slice(0, 60));
+    heutig = heutig.replace(neu, () => alt);
+  }
+  for (const [neu, alt] of NACHTRAG_POSTFACH) {
+    if (heutig.split(neu).length !== 2) throw new Error("Nachtrag Postfach nicht genau einmal: " + neu.slice(0, 60));
+    heutig = heutig.replace(neu, () => alt);
+  }
+  for (const [neu, alt] of NACHTRAG_PUSH1) {
+    if (heutig.split(neu).length !== 2) throw new Error("Nachtrag PUSH-1 nicht genau einmal: " + neu.slice(0, 60));
+    heutig = heutig.replace(neu, () => alt);
+  }
   for (const [neu, alt] of NACHTRAG_BEDIENUNG) {
     if (heutig.split(neu).length !== 2) throw new Error("Nachtrag Bedienung nicht genau einmal: " + neu.slice(0, 60));
     heutig = heutig.replace(neu, () => alt);
@@ -402,7 +468,7 @@ function rueckgerechnetMobil() {
 
 /** Heutiger stil.js-Quelltext mit den alten Werten zurückgesetzt. */
 function rueckgerechnetStil(tabelle = STIL_ZUORDNUNG) {
-  let t = ohneW110Kopfband(STIL, lies(STIL));   // W110 Kopfband: Nachtrag pruefungen/w110-nachtrag.mjs, danach wie bisher
+  let t = ohneW110Kopfband(STIL, ohnePerf1212(STIL, lies(STIL)));   // W110 Kopfband: Nachtrag pruefungen/w110-nachtrag.mjs, danach wie bisher
   for (const s of tabelle) t = t.split(s.nachher).join(s.vorher);
   return t;
 }
@@ -431,7 +497,7 @@ describe("V4-3b Telefonschale: Messung", () => {
     expect(e.farbrein).toBe(1);
     /* „voll V4“ = Form und Farbe ohne Literale; Inline-Stile zählen nicht (separat: 241, V4-3d). */
     expect(e.voll).toBe(1);
-    expect(e.inlineStil).toBe(226);  /* W38 (NACHTRAG_W38_HEUTE): −3 Inline-Stile („Heute frei“ jetzt dunkle Heldenkachel th-held th-frei); vorher 229. W3 (NACHTRAG_W3_ABNAHME): −1 Inline-Stil (Filterpillen in „Mein Plan“, jetzt Klasse m-filter); vorher 230. W8 (NACHTRAG_W8_MEHR): −2 Inline-Stile unter „Mehr“ (Kartenrahmen, Haken der Checkliste), jetzt MehrListe; vorher 232. W3 vierter Auftrag (NACHTRAG_HEUTE): −9 Inline-Stile in MHeute (Gruß 3, Dienstkarte 6), jetzt Klassen th-… in start-stil.js; vorher 241 */
+    expect(e.inlineStil).toBe(227);  /* Tausch-1212 (pruefungen/tausch-1212-nachtrag.mjs): +1 (Außenabstand der Hinweisfläche in der Tauschbörse); vorher 226. */ /* W38 (NACHTRAG_W38_HEUTE): −3 Inline-Stile („Heute frei“ jetzt dunkle Heldenkachel th-held th-frei); vorher 229. W3 (NACHTRAG_W3_ABNAHME): −1 Inline-Stil (Filterpillen in „Mein Plan“, jetzt Klasse m-filter); vorher 230. W8 (NACHTRAG_W8_MEHR): −2 Inline-Stile unter „Mehr“ (Kartenrahmen, Haken der Checkliste), jetzt MehrListe; vorher 232. W3 vierter Auftrag (NACHTRAG_HEUTE): −9 Inline-Stile in MHeute (Gruß 3, Dienstkarte 6), jetzt Klassen th-… in start-stil.js; vorher 241 */
     expect(e.dialog).toBe(15);   /* W9-B2 (2026-12-03): +1 Blatt „Kalender abonnieren“ (NACHTRAG_W9_KALENDER); vorher 14. W3 (2026-12-03): +1 Blatt „Wachbuch“ (NACHTRAG_WACHBUCH); vorher 13 */
     expect(inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei)).toEqual([MOBIL]);
   }, 60000);

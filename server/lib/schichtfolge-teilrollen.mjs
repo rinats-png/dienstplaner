@@ -42,11 +42,11 @@
    (Planung, Leitung, Kundenrolle) rechnen selbst und bleiben unberührt.
    docs/acc45/IMP-6-MEHRFACHMODELLE.md, „Teilrollen: vom Server gerechneter Dienst“.
    ========================================================================== */
-import { schichtmodellWirkungAktiv, schichtmodellWirkungAm, schichtmodellLageAm, planDienst, einheitAm, einheitDienst, teilzeitDienst } from "./fachpruefung.mjs";
+import { schichtmodellWirkungAktiv, schichtmodellWirkungAm, schichtmodellLageAm, planDienst, einheitAm, einheitDienst, teilzeitDienst, imSchichtdienstAm } from "./fachpruefung.mjs";
 import { schreibumfang, darf, SCHREIBEN_VOLL, eigeneEinheit, einheitAm as einheitAmRechte } from "./rechte.mjs";
 import { SICHTFENSTER } from "./sicht.mjs";
 import { addDays } from "./regelwerk.mjs";
-import { planFreigabeAktiv, istEntwurfstag } from "./planfreigabe.mjs";
+import { istEntwurfstag, entwurfVerbergenFuer } from "./planfreigabe.mjs";
 
 const liste = (w) => (Array.isArray(w) ? w : []).filter((x) => x && typeof x === "object");
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
@@ -70,7 +70,7 @@ const betriebsLage = (l) => l.art === "ohne" || (l.art === "dienst" && l.quelle 
  * @param {any} roh gespeicherter eigener Betrieb (mit Zuordnungen und Modellen)
  * @param {any} sicht derselbe Betrieb in der Sicht der Rolle (bestimmt, welche Personen vorkommen dürfen)
  * @param {string} heute JJJJ-MM-TT (Europe/Berlin)
- * @param {{ rolle?: string, tagSichtbar?: (pid: any, tag: string) => boolean }} [o] Rolle der Sitzung; tagSichtbar: W186 Geltungsbereich
+ * @param {{ rolle?: string, tagSichtbar?: (pid: any, tag: string) => boolean, brVerbergen?: boolean }} [o] Rolle der Sitzung; tagSichtbar: W186 Geltungsbereich
  * @returns {null | { von: string, bis: string, personen: Record<string, any[]> }}
  */
 export function schichtfolgeFuerSicht(roh, sicht, heute, fenster = SICHTFENSTER, o = {}) {
@@ -78,7 +78,7 @@ export function schichtfolgeFuerSicht(roh, sicht, heute, fenster = SICHTFENSTER,
   /* W186 (F32 b): Betriebsrat ohne Person — nur Tage im Geltungsbereich (sicht.mjs brGeltungTagFuer); sonst kein Prädikat. */
   const tagSichtbar = o && typeof o === "object" && typeof o.tagSichtbar === "function" ? o.tagSichtbar : null;
   if (!schichtmodellWirkungAktiv() || !roh || !sicht || typeof heute !== "string" || !TAG.test(heute)) return null;
-  const entwurfVerbergen = rolle === "mitarbeiter" && planFreigabeAktiv(roh);
+  const entwurfVerbergen = entwurfVerbergenFuer(roh, rolle, o && typeof o === "object" ? o.brVerbergen : undefined);
   const von = addDays(heute, -fenster.vorTage), bis = addDays(heute, fenster.nachTage);
   const sichtbar = new Set(liste(sicht.personen).filter((p) => p.id !== undefined && p.id !== null).map((p) => String(p.id)));
   /** @type {Record<string, any[]>} */
@@ -97,10 +97,10 @@ export function schichtfolgeFuerSicht(roh, sicht, heute, fenster = SICHTFENSTER,
         /* W201 P2-29 B: kein null — derselbe Ausdruck, den die Oberfläche selbst rechnete (Folge der Einheit am Tag, Plan mit
            Teilzeit), also derselbe Wert wie bei einer Person mit gleichem Dienst aus einem eigenen Modell. */
         const eid = einheitAm(p, d);
-        const folge = eid ? einheitDienst(roh, eid, d) : null;
+        const folge = eid && imSchichtdienstAm(p, d) ? einheitDienst(roh, eid, d) : null;
         const rb = folge || "-";
         /* wie planDienst im Zweig AUS/Betriebsmodell, aber ohne die Angabe des Clients (serverFolge) zu lesen */
-        const pb = (eid ? teilzeitDienst(roh, p, d, folge) : null) || "-";
+        const pb = (folge ? teilzeitDienst(roh, p, d, folge) : null) || "-";
         reihe.push(rb === pb ? rb : [rb, pb]);
         continue;
       }

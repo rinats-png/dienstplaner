@@ -131,8 +131,13 @@ export function aktionenBetrieb(k) {
         name: `${m.einheitLabel} ${m.einheiten.length + 1}`, versatz: m.einheiten.length % m.zyklus.wochen,
         farbe: PALETTE[m.einheiten.length % PALETTE.length] }] }), "Einheit angelegt"),
       loescheEinheit: (id) => mUpd((m) => {
-        const n = m.personen.filter((p) => einheitAm(p, heute()) === id && imDienst(p, heute())).length;
-        if (n) { melde(`Der Einheit sind noch ${n} Personen zugeordnet.`); return m; }
+        /* Auch wer erst später eintritt oder später hierher wechselt: Sonst zeigte die Zuordnung ab dann ins Leere. */
+        const d0 = heute();
+        const n = m.personen.filter((p) => !(p.austritt && p.austritt < d0)
+          && ((einheitAm(p, d0) === id && imDienst(p, d0)) || (p.eintritt > d0 && einheitAm(p, p.eintritt) === id)
+            || (p.zugehoerigkeit || []).some((z) => z.einheitId === id && z.ab > d0))).length;
+        if (n) { melde(n === 1 ? "Der Einheit ist noch eine Person zugeordnet (heute oder künftig)."
+          : `Der Einheit sind noch ${n} Personen zugeordnet (heute oder künftig).`); return m; }
         /* Löschschutz wie am Server (rotationEinheitenSchutz): keine Einheit, auf die noch Rotationen verweisen. Nur die Zahl. */
         const r = rotationVerweise(m.rotationen, id);
         if (r) { melde(`Auf die Einheit verweisen noch ${r === 1 ? "ein Rotationseintrag" : `${r} Rotationseinträge`}. Erst die Rotationen lösen.`); return m; }

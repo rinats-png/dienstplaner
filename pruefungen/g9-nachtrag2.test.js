@@ -90,7 +90,7 @@ describe("M1: Wieder-Zubuchen nutzt keine alte Zustimmung", () => {
   it("Server: ein veralteter Client, der Paket und alte Zustimmung zurückschickt, bekommt keine Rückdatierung", () => {
     const heute = paketTag();
     /* W59 (Entscheidung 04.12.2026 11:00 Nr. 2): neue Buchungen nur unter der aktuellen Preisversion — Vertrag auf 2026-12-03, Pflege 39. */
-    const alt = bestand({ pakete: [], preisgestaltung: { pilot: PILOT }, preisversion: "2026-12-03" });
+    const alt = bestand({ pakete: [], preisgestaltung: { pilot: PILOT }, preisversion: "2026-12-11" });
     const m = put(alt, (x) => { x.pakete = ["industrie"]; x.paketZustimmungen = [Z("industrie", "2026-01-05")]; });
     expect(m.pakete).toEqual(["industrie"]);
     expect(m.paketZustimmungen.map((z) => z.datum)).toEqual([heute]);
@@ -192,7 +192,7 @@ describe("M4: Datum — Servertag für neue Einträge, echte Kalenderprüfung", 
   it("Server: neue Zustimmungen und Grundlagen bekommen den Servertag, gespeicherte bleiben unverändert", () => {
     const heute = paketTag();
     /* W59 (Entscheidung 04.12.2026 11:00 Nr. 2): neue Buchungen nur unter der aktuellen Preisversion — Vertrag auf 2026-12-03, Pflege 39. */
-    const alt = bestand({ pakete: ["industrie", "pflege"], paketZustimmungen: [Z("industrie", "2026-11-01")], preisversion: "2026-12-03" });
+    const alt = bestand({ pakete: ["industrie", "pflege"], paketZustimmungen: [Z("industrie", "2026-11-01")], preisversion: "2026-12-11" });
     const m = put(alt, (x) => {
       x.paketZustimmungen = [Z("industrie", "2026-11-01"), Z("pflege", "2020-01-01", 39)];
       x.paketGrundlage = [G("pflege", "2019-05-05", 39)];
@@ -205,7 +205,7 @@ describe("M4: Datum — Servertag für neue Einträge, echte Kalenderprüfung", 
     const heute = paketTag();
     /* W59 (Entscheidung 04.12.2026 11:00 Nr. 2): ein neuer Eintrag nur zum aktuellen Preis — deshalb hier umgekehrt: gespeichert
        zu einem früheren Preis (99), geändert auf den aktuellen (59); weiter ein neuer Eintrag mit Servertag. */
-    const alt = bestand({ pakete: ["industrie"], paketZustimmungen: [Z("industrie", "2026-11-01", 99)], preisversion: "2026-12-03" });
+    const alt = bestand({ pakete: ["industrie"], paketZustimmungen: [Z("industrie", "2026-11-01", 99)], preisversion: "2026-12-11" });
     const m = put(alt, (x) => { x.paketZustimmungen = [Z("industrie", "2026-11-01", 59)]; });
     expect(m.paketZustimmungen).toEqual([Z("industrie", heute, 59)]);
   });

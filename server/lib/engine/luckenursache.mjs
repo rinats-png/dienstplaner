@@ -35,7 +35,7 @@
    ========================================================================== */
 import { addDays } from "../regelwerk.mjs";
 import { aktive, besetzung, personTag, qualGueltig } from "./plan.mjs";
-import { hindernisBefunde, stufeRang } from "./einsatz.mjs";
+import { hindernisBefunde, hindertVorschlag } from "./einsatz.mjs";
 import { neuesVorgabenBudget } from "../vorgabenwirkung.mjs";
 import { VORGABEN_WIRKUNG_GRENZE } from "../vorgaben.mjs";
 
@@ -81,7 +81,7 @@ const betriebOk = (m) => !!m && typeof m === "object" && Array.isArray(m.persone
 /** Befund „nicht bewertbar“ (Daten fehlen: schutzOffen, künftig vorgabeOffen): Stufe Hinweis, aber nie stillschweigend zulässig. */
 const istOffen = (b) => /Offen$/.test(String(b.regel));
 /** Hindert der Befund den Einsatz? Ab „Achtung“ oder nicht bewertbar (fail closed). */
-const hindert = (b) => stufeRang(b.stufe) >= 2 || istOffen(b);
+const hindert = (b) => hindertVorschlag(b) || istOffen(b);
 
 /** Das Vorgaben-Budget des Einstiegs: ein übergebenes mit falscher Form oder zu großem Rest wird nie übernommen (Obergrenze der Wirkung). */
 function vorgabenBudgetPruefen(b) {
@@ -121,7 +121,7 @@ export function lueckenUrsache(m, d, dienstId, { budget = budgetNeu(), vorgabenB
     aus.geprueft++;
     /* Qualifikationslücke: nur Personen mit einer der fehlenden Qualifikationen können sie schließen. */
     if (qualFehlt.length && !qualFehlt.some((q) => qualGueltig(m, p, q.qid))) { aus.ohneQualifikation++; continue; }
-    const regeln = [...new Set(hindernisBefunde(m, p, d, da, { vorgabenBudget, vorgabenAutomatisch: true }).filter(hindert).map((x) => String(x.regel)))].sort(reihe);
+    const regeln = [...new Set(hindernisBefunde(m, p, d, da, { vorgabenBudget, vorgabenAutomatisch: true }).filter(hindert).map((x) => String(x.entspricht || x.regel)))].sort(reihe);
     if (regeln.includes("vorgabeOffen")) aus.vorgabenUnvollstaendig = true;      // Vorgaben nicht vollständig geprüft
     if (!regeln.length) { aus.direkt++; continue; }
     for (const r of regeln) zaehl.set(r, (zaehl.get(r) || 0) + 1);

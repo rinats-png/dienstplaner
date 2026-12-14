@@ -251,6 +251,16 @@ describe("P (Einheit): erfassungPauseFehler", () => {
     expect(erfassungPauseFehler(b({ "a|2026-11-02": { start: "22:00", ende: "06:00", bestaetigt: true, pause: 45 } }))).toBeNull();
     expect(erfassungPauseFehler(b({ "a|2026-11-02": { start: null, ende: null, bestaetigt: true, pause: 30 } }))).toBeNull();
   });
+  it("N-14c-3: Pause mit einer Uhrzeit, die keine HH:MM ist (\"8:00\", \"abc\", Zahl), wird nicht übersprungen ⇒ PAUSE_UNGUELTIG; leer/null/fehlend bleibt \"wie geplant\"", () => {
+    for (const e of [{ start: "8:00", ende: "16:00" }, { start: "08:00", ende: "6:20" }, { start: "06:00", ende: "abc" }, { start: 600, ende: "14:00" }, { start: "25:00", ende: "14:00" }])
+      expect(erfassungPauseFehler(b({ "a|2026-11-02": { bestaetigt: true, pause: 30, ...e } }), null), JSON.stringify(e)).toMatchObject({ code: PAUSE_UNGUELTIG });
+    for (const e of [{ start: "", ende: "" }, { start: null, ende: "14:00" }, { ende: "14:00" }, { start: "24:00", ende: "24:00" }])
+      expect(erfassungPauseFehler(b({ "a|2026-11-02": { bestaetigt: true, pause: 30, ...e } }), null), JSON.stringify(e)).toBeNull();
+    /* ohne Pausenangabe und als unveränderter Alteintrag bleibt es wie bisher speicherbar */
+    expect(erfassungPauseFehler(b({ "a|2026-11-02": { bestaetigt: true, start: "8:00", ende: "16:00" } }), null)).toBeNull();
+    const ALT8 = b({ "a|2026-11-02": { bestaetigt: true, start: "8:00", ende: "16:00", pause: 30 } });
+    expect(erfassungPauseFehler(ALT8, ALT8)).toBeNull();
+  });
   it("Alteintrag mit ungültiger Pause: unverändert (auch andere Schlüsselreihenfolge) ⇒ null; geändert ⇒ 422; gelöscht ⇒ null", () => {
     expect(erfassungPauseFehler(ALT, ALT)).toBeNull();
     expect(erfassungPauseFehler(b({ "a|2026-11-01": { pause: -30, bestaetigt: true, ende: "14:00", start: "06:00" } }), ALT)).toBeNull();

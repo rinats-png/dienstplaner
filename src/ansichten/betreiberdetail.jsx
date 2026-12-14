@@ -10,6 +10,7 @@ import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { paketAnzeige, leistungenAnzeige } from "../stufen.js";
 import { preisversionFuer } from "../../server/lib/preise.mjs";
+import { nachlassProzentText } from "../preisgestaltung.js";
 import { StandorteSpiegel } from "../ansichten/standortespiegel.jsx";
 import { Balken } from "../ui/leisten.jsx";
 import { Preisgestaltung } from "./preisgestaltung.jsx";
@@ -125,8 +126,8 @@ export function BetreiberDetail({ db, akt, mandantId, zurueck }) {
               {p.gestaltung.rabatt > 0 && (
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5,
                   color: C.ok, marginBottom: 9 }}>
-                  <span>Vereinbarter Nachlass</span>
-                  <span style={NUM}>−{Math.round(p.gestaltung.rabatt * 100)} %</span></div>)}
+                  <span>{{ jahresvorauszahlung: "Jahresvorauszahlung", pilot: "Pilotrabatt" }[p.gestaltung.rabattArt] || "Vereinbarter Nachlass"}</span>
+                  <span style={NUM}>−{nachlassProzentText(p.gestaltung.rabatt)}</span></div>)}
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
                 <span style={{ fontSize: 15 }}>Netto monatlich</span>
                 <span style={{ fontSize: 26, fontWeight: 650, ...NUM }}>{eur(p.gesamt)}</span></div>

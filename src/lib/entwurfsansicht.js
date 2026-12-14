@@ -159,7 +159,11 @@ export function pruefErgebnis(d) {
   const zahl = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
   const sperrend = Number.isInteger(b.sperrend) ? b.sperrend : 1;   // ohne Befunde: nicht freigebbar
   const e = { aenderungen: zahl(x.aenderungen), betroffene: zahl(x.betroffene), konflikte: zahl(x.konflikte), sperrend,
-    warnend: zahl(b.warnend), stammdatenGeaendert: x.stammdatenGeaendert === true };
+    warnend: zahl(b.warnend), stammdatenGeaendert: x.stammdatenGeaendert === true,
+    /* Bekannte Ruhezeitunterschreitungen (Betreiberentscheidung 12.12.2026, Abschnitt 3), vom Server gezählt. */
+    ruheUnter: zahl(istObjekt(x.ruhezeit) ? x.ruhezeit.unterschreitungen : 0), ruheAbs2: zahl(istObjekt(x.ruhezeit) ? x.ruhezeit.ausnahmenAbs2 : 0),
+    /* § 5 Abs. 2 ArbZG (Entscheidung 12.12.2026 ab 19:00, Abschnitt 2): Zustände der Ausgleiche, wenn der Server sie mitgibt. */
+    ruheAbs2Zustaende: istObjekt(x.ruhezeit) && istObjekt(x.ruhezeit.abs2) ? x.ruhezeit.abs2 : null };
   return { ...e, freigebbar: x.ok === true && e.sperrend === 0 && e.konflikte === 0 };
 }
 
@@ -168,11 +172,11 @@ export function pruefErgebnis(d) {
  * @param {any} m @param {{ fachbefunde?: any[], sammelVorschlag?: any[] }} lage @param {boolean} gelesen
  * @param {boolean} sammel @param {any} wer
  */
-export function bestaetigungenFuer(m, lage, gelesen, sammel, wer) {
+export function bestaetigungenFuer(m, lage, gelesen, sammel, wer, begruendung = "") {
   if (sammel) return (Array.isArray(lage.sammelVorschlag) ? lage.sammelVorschlag : []).map((g) => ({ id: uid("bs"), art: "sammel",
     regel: g.regel, einheitId: g.einheitId, von: g.von, bis: g.bis, aktion: "veroeffentlichen", gelesen }));
   const best = { eintraege: (Array.isArray(lage.fachbefunde) ? lage.fachbefunde : []).map((f) => ({ personId: f.personId, datum: f.datum,
-    dienstId: f.dienstId, befunde: f.befunde })), gelesen, grundArt: null };
+    dienstId: f.dienstId, befunde: f.befunde })), gelesen, grundArt: begruendung ? "sonstiges" : null, grundText: begruendung };
   const bekannt = new Set((istObjekt(m) && Array.isArray(m.bestaetigungen) ? m.bestaetigungen : []).map((e) => e && e.id));
   const neu = bestaetigungVermerken(istObjekt(m) ? m : {}, best, wer, "veroeffentlichen");
   return (neu.bestaetigungen || []).filter((e) => e && !bekannt.has(e.id));

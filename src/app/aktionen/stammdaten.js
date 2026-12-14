@@ -2,7 +2,7 @@
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
 import { uid } from "../../lib/format.js";
 import { RADIUS_VORGABE, EINSATZORT_RADIUS_VORGABE } from "../../../server/lib/geo.mjs";
-import { waehltEinheit, eigeneEinheitVon, uebergabeAm, besetzung, uebergabenVon, tabelleCSV, vollExport, lohnWarnung, datevCSV, datevSaetze, lohnexportStand, EXPORT_STAND, lohnausgabeDateiname, lohnausgabeText, importGegenBestand, importOrgAufloesen, betriebMitKonten } from "../../lib/fachlogik.js";
+import { waehltEinheit, eigeneEinheitVon, uebergabeAm, besetzung, uebergabenVon, tabelleCSV, vollExport, lohnWarnung, planAnteilHinweis, lohnZwischenstandHinweis, monatUnvollendet, datevCSV, datevSaetze, lohnexportStand, EXPORT_STAND, lohnausgabeDateiname, lohnausgabeText, importGegenBestand, importOrgAufloesen, betriebMitKonten } from "../../lib/fachlogik.js";
 import { einheitAm } from "../../../server/lib/fachpruefung.mjs";
 import { lade } from "../../lib/download.js";
 import { dateiTeil } from "../../lib/dateiname.js";
@@ -10,9 +10,10 @@ import { darf } from "../../lib/berechtigung.js";
 import { exportWarnung } from "../../istdaten.js";
 import { ZUSCHLAGSBASIS_HINWEIS } from "../../../server/lib/monatsabschluss.mjs";
 import { folgeDienst } from "../../komponenten/uebersichten-daten.js";
+import * as SP from "../../speicher.js";
 
 export function aktionenStammdaten(k) {
-  const { mUpd, melde, setAusgabe, setImp, sitz } = k;
+  const { mUpd, melde, serverstandNachladen, setAusgabe, setImp, sitz } = k;
   return {
       /* --- Beschäftigungsform, Standorte, Import, Dienstbuch --- */
       setzePerson: (pid, k, v) => mUpd((m) => ({ ...m, personen: m.personen.map((p) => p.id === pid ? { ...p, [k]: v } : p) }), null),
@@ -55,6 +56,23 @@ export function aktionenStammdaten(k) {
       setzeResturlaubModus: (modus) => mUpd((m) => ({ ...m,
         einstellungen: { ...(m.einstellungen || {}), resturlaubHinweise: modus } }),
         `Resturlaub-Hinweise: ${modus === "aus" ? "ausgeschaltet" : modus === "automatisch" ? "automatisch" : "nach Bestätigung"}`),
+      /* Urlaubskonto und Fristen: eigener Serverweg, danach den gespeicherten Stand nachladen. */
+      urlaubskonto: async (aktion, angaben) => {
+        /* Erst das eigene Speichern abschließen: sonst liefe es danach mit dem alten ETag in einen Konflikt. */
+        await SP.schreibenAbschliessen();
+        if (SP.schreibenAusstehend()) return { fehler: "Es sind noch nicht alle Änderungen gespeichert. Bitte kurz warten und erneut versuchen." };
+        try { await SP.urlaubskontoSenden(aktion, angaben); }
+        catch (e) { return { fehler: e.message }; }
+        return { ok: true, neu: await serverstandNachladen(null) };
+      },
+      /* Wiedereintritt: eigener Serverweg, danach den gespeicherten Stand nachladen. */
+      wiedereintritt: async (angaben) => {
+        await SP.schreibenAbschliessen();
+        if (SP.schreibenAusstehend()) return { fehler: "Es sind noch nicht alle Änderungen gespeichert. Bitte kurz warten und erneut versuchen." };
+        try { await SP.wiedereintrittSenden(angaben); }
+        catch (e) { return { fehler: e.message }; }
+        return { ok: true, neu: await serverstandNachladen(null) };
+      },
       /* Offline-Stempel vertrauen (WP-07): nur org.edit; wann und von wem, setzt der Server. */
       setzeOfflineVertrauen: (an) => mUpd((m) => ({ ...m,
         einstellungen: { ...(m.einstellungen || {}), offlineStempelVertrauen: !!an } }),
@@ -74,6 +92,14 @@ export function aktionenStammdaten(k) {
           return { ...p, startsaldo: { ab: kb, stunden } };
         }) };
       }, stunden === null ? `Startsaldo von ${name || "der Person"} entfernt` : `Startsaldo von ${name || "der Person"}: ${String(stunden).replace(".", ",")} h`),
+      /* Buchung im Stundenkonto von Hand (Nr. 97): Korrektur oder Auszahlung anhängen. Nur org.edit, nur nach dem letzten
+         Abschluss; Gespeichertes bleibt, wann und von wem setzt der Server (rechte.mjs kontobuchungenZusammen). */
+      bucheStundenkonto: (personId, buchung, name) => {
+        const eintrag = { id: uid("kb"), ...buchung };
+        mUpd((m) => ({ ...m, personen: (m.personen || []).map((p) => (String(p.id) !== String(personId) ? p
+          : { ...p, kontobuchungen: [...(Array.isArray(p.kontobuchungen) ? p.kontobuchungen : []), eintrag] })) }),
+        `${buchung.art === "auszahlung" ? "Auszahlung" : "Korrektur"} im Stundenkonto von ${name || "der Person"}: ${String(buchung.stunden).replace(".", ",")} h`);
+      },
       /* Jahreswechsel der Stundenkonten (E-KONTO-3 A): Regel je Jahr oder null (eigene Regel entfernen). Nur org.edit, nur
          Jahre ohne Abschluss; wann und von wem, setzt der Server (rechte.mjs uebertragZusammen). */
       setzeKontoUebertrag: (jahr, regel) => mUpd((m) => {
@@ -110,6 +136,10 @@ export function aktionenStammdaten(k) {
       setzeJugendMehrschichtig: (an) => mUpd((m) => ({ ...m,
         einstellungen: { ...(m.einstellungen || {}), jugendschutz: { mehrschichtig: !!an } } }),
         an ? "Als mehrschichtiger Betrieb hinterlegt" : "Nicht mehr als mehrschichtiger Betrieb hinterlegt"),
+      /* § 5 Abs. 2 ArbZG: { bereich, frist, nachweis } oder null (zurücknehmen). Nur org.edit; wann und von wem, setzt der Server. */
+      setzeRuhezeitAbs2: (wert) => mUpd((m) => ({ ...m,
+        einstellungen: { ...(m.einstellungen || {}), ruhezeitAusnahmeAbs2: wert } }),
+        wert ? "Ausnahme nach § 5 Abs. 2 ArbZG eingetragen" : "Ausnahme nach § 5 Abs. 2 ArbZG zurückgenommen"),
       /* W214 (N-09): Art der Vertretung — nur org.edit (Leitung) und nur mit Schalter; Wann/Wer setzt der Server. null entfernt. */
       setzeVertretungArt: (art) => mUpd((m) => ({ ...m,
         einstellungen: { ...(m.einstellungen || {}), vertretungArt: art ? { art } : null } }),
@@ -145,7 +175,7 @@ export function aktionenStammdaten(k) {
         melde(`${neue.length} Personen übernommen.`
           + (neuE || neuQ ? ` Neu angelegt: ${neuE} Einheiten, ${neuQ} Qualifikationen.` : "")
           + (uebersprungen.length ? ` Übersprungen: ${uebersprungen.map((u) => u.fehler).join("; ")}.` : ""));
-        return { ...org.mandant, personen: [...m.personen, ...neue] };
+        return neue.length || neuE || neuQ ? { ...org.mandant, personen: [...m.personen, ...neue] } : m;
       }, "Personal importiert"),
       /* M-8: bezug = Kennung des berichtigten Eintrags (Art „berichtigung“); Wer und Wann setzt der Server. */
       dienstbuchEintrag: (datum, art, text, einheitId = null, bezug = null) => mUpd((m) => ({ ...m, dienstbuch: [
@@ -204,21 +234,27 @@ export function aktionenStammdaten(k) {
       },
 
       /* --- DATEV --- */
-      exportDATEV: (ym) => {
+      /* `wahl.mitPlan`: die ausdrücklich vorläufige Ausgabe mit Planzeit; ohne sie nie künftige Planzeiten. */
+      exportDATEV: (ym, wahl) => {
         /* Ist-Zeiten zur Prüfung (WP-17, W1): Die Datei rechnet dort vorläufig
            mit der Planzeit — vor dem Download ausdrücklich sagen. */
         const roh = lohnWarnung(sitz.mandant, ym, exportWarnung(sitz.mandant, ym));
         /* Der Hinweis „Zuschlagsbasis vorläufig“ steht nicht in der CSV-Datei (Spalten und Dateiname bleiben unverändert):
            deshalb immer in der Rückfrage vor dem Download und in der Ersatzanzeige. */
-        const warnung = `${ZUSCHLAGSBASIS_HINWEIS} Dieser Hinweis steht nicht in der CSV-Datei.\n\n${roh || "Jetzt ausgeben?"}`;
+        const mitPlan = !!(wahl && wahl.mitPlan) && monatUnvollendet(sitz.mandant, ym);
+        const hinweis = mitPlan
+          ? `VORLÄUFIGE AUSGABE, nicht zur Abrechnung: ${planAnteilHinweis(sitz.mandant, ym)}`
+          : lohnZwischenstandHinweis(sitz.mandant, ym);
+        const plan = hinweis ? hinweis + "\n\n" : "";
+        const warnung = `${ZUSCHLAGSBASIS_HINWEIS} Dieser Hinweis steht nicht in der CSV-Datei.\n\n${plan}${roh || "Jetzt ausgeben?"}`;
         if (!window.confirm(warnung)) return;
         const m = betriebMitKonten(sitz, sitz.mandant);
-        const inhalt = datevCSV(m, ym);
-        const z = datevSaetze(m, ym).length;
+        const inhalt = datevCSV(m, ym, { mitPlan });
+        const z = datevSaetze(m, ym, { mitPlan }).length;
         /* Den Stand der ausgegebenen Datei merken (WP-16, Nachtrag dritter Review H-2): Bestätigt wird genau er. */
         const stand = lohnexportStand(sitz.mandant, ym);
         if (stand) EXPORT_STAND.set(`${sitz.mandant.id}|${ym}`, stand); else EXPORT_STAND.delete(`${sitz.mandant.id}|${ym}`);
-        if (lade(lohnausgabeDateiname(sitz.mandant, ym, "csv"), inhalt, "text/csv;charset=utf-8"))
+        if (lade(lohnausgabeDateiname(sitz.mandant, ym, "csv", { mitPlan }), inhalt, "text/csv;charset=utf-8"))
           melde(`${z} Lohnartensätze ausgegeben. ${ZUSCHLAGSBASIS_HINWEIS}`);
         else setAusgabe({ titel: `Lohnausgabe — ${ZUSCHLAGSBASIS_HINWEIS}`, inhalt });
       },

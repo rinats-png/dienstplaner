@@ -85,3 +85,9 @@ nicht vor und wird nur als Antwortersatz am Proxy nachgestellt. Die Lastgröße 
 Wanduhr ist die des Prüfrechners. Ein Stempel in einem bereits abgeschlossenen Monat lässt sich lokal nicht lebend herstellen (Abschluss gilt nur
 für vergangene Monate, der Stempel immer für heute); dieser Fall ist nur mit fester Uhr in `wp16c-abschlusspfad.test.js` abgedeckt. Offen bleibt der
 echte Lauf auf Staging/VPS (Betreiber/Prüfstand).
+
+## Unabhängige Durchsicht 2026-12-12 (Zweig `fertig/rev07-1212`, Basis `rel4/kandidat-1112` 88e50c2f)
+
+Stempelweg, Puffer und Idempotenz im Code durchgesehen (Wiederholung und Abbruch, Zuordnung der `clientEventId` je Person und Betrieb, Raumsperre,
+Nachtdienst, Monatsgrenze, Zeitumstellung, segmentweises Lesefenster): kein Fehler belegt, der zu doppelten oder verlorenen Stempeln führt; keine
+Codeänderung an diesem Paket. `wp07b-stempel-500`, `wp07b-last-abbruch`, `offline-stempeln`, `stempelpuffer` grün. N-07b-1 (Staging/VPS) bleibt offen; Status unverändert.

@@ -103,12 +103,12 @@ describe("P18-1 verhaltensneutral: niemand liest den Kern", () => {
     /* Entscheidung 4: einsatz-zusagen.mjs (dunkle Route, Test p18-11). A-4: entwurfsmodell-aktivierung.mjs (dunkle Routen, Test p18-14). */
     /* P18-11 (W33): entwurfsmodell-migration.mjs (dunkle Routen Migration und Rückweg, nur mit der Konstante; Test p18-11m). */
     /* P18-12: planer-entwurfsziel.mjs — Intelligence schreibt im Monat mit Version in den Entwurf; nur mit der Konstante und der Marke (Test p18-12). */
-    /* P18 Nr. 4 (W48): zustellregeln.mjs — Planmitteilungen ohne Tages- oder Veröffentlichungsbezug zurückhalten; nur mit der
+    /* P18 Nr. 4 (W48): entwurfsmitteilung.mjs (aus zustellregeln.mjs herausgelöst) — Planmitteilungen ohne Tages- oder Veröffentlichungsbezug zurückhalten; nur mit der
        Konstante und der Marke (betriebMarkiert), ohne Schalter unverändert (Test entwuerfe-p18-nr4). */
     expect(leser.map((p) => path.relative(WURZEL, p)).sort()).toEqual(["server/funktionen/daten.mjs", "server/lib/einsatz-zusagen.mjs",
-      "server/lib/entwurfsmodell-aktivierung.mjs", "server/lib/entwurfsmodell-migration.mjs", "server/lib/plan-entwurf.mjs",
+      "server/lib/entwurfsmitteilung.mjs", "server/lib/entwurfsmodell-aktivierung.mjs", "server/lib/entwurfsmodell-migration.mjs", "server/lib/plan-entwurf.mjs",
       "server/lib/plan-sofort.mjs", "server/lib/plan-veroeffentlichen.mjs", "server/lib/planer-entwurfsziel.mjs", "server/lib/rechte.mjs", "server/lib/sicherungen.mjs",
-      "server/lib/sicht.mjs", "server/lib/zustellregeln.mjs", "src/lib/entwurfsansicht.js", "src/lib/entwurfsweg.js", "src/lib/sofortweg.js"]);
+      "server/lib/sicht.mjs", "src/lib/entwurfsansicht.js", "src/lib/entwurfsweg.js", "src/lib/sofortweg.js"]);
   });
 });
 

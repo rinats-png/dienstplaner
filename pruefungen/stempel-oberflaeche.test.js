@@ -111,10 +111,10 @@ describe("W1-Rest: Ist-Zeiten zur Prüfung in Lohnausgabe, Konto und Export", ()
     const blatt = app.slice(app.indexOf("function lohnausgabeText("), app.indexOf("BELASTBARKEIT UND ENTSCHEIDUNG"));
     expect(blatt).toMatch(/\.\.\.lohnPruefZeilen\(m, ym\)/);
     expect(app).toMatch(/h\.faelle\.map\(\(f\) => `  \$\{f\.datum\}  \$\{nameVon\(f\.personId\)\}: \$\{pruefFallText\(f\.art\)\}`\)/);
-    const csv = app.slice(app.indexOf("exportDATEV: (ym) => {"), app.indexOf("exportLohnBlatt: (ym) => {"));
+    const csv = app.slice(app.indexOf("exportDATEV: (ym, wahl) => {"), app.indexOf("exportLohnBlatt: (ym) => {"));
     expect(csv.indexOf("exportWarnung(sitz.mandant, ym)")).toBeGreaterThan(-1);
     expect(csv.indexOf("window.confirm")).toBeGreaterThan(-1);
-    expect(csv.indexOf("window.confirm")).toBeLessThan(csv.indexOf("datevCSV(m, ym)"));
+    expect(csv.indexOf("window.confirm")).toBeLessThan(csv.indexOf("datevCSV(m, ym, { mitPlan })"));
     const abr = app.slice(app.indexOf("function Abrechnungsdaten("), app.indexOf("function Lohnausgabe("));
     expect(abr).toMatch(/pruefHinweis\(m, ym\)/);
     expect(abr).toMatch(/onClick=\{\(\) => setReiter\("stempel"\)\}>Zur Prüfliste/);

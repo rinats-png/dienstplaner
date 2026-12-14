@@ -1,5 +1,6 @@
 import { getStore } from "../lib/ablage.mjs";
 import { createHash, randomBytes } from "node:crypto";
+import { DIENSTART_BEGINN, DIENSTART_ENDE } from "../lib/gestalt.mjs";
 import { bremse, kennung, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { bestandLesen, bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
@@ -12,6 +13,8 @@ import { feedHerkunftAus, feedHerkunftGilt } from "../lib/feedherkunft.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { kalenderUmstellungAn, kalenderUmstellungStichtag, KALENDER_UMSTELLUNG_FRUEHESTENS } from "../lib/schalter.mjs";
 import { istAltfeed, altlinkImSperrbuch, altlinkEntfernen } from "../lib/kalender-altlinks.mjs";
+import { leseAnteil, LESEN_BELEGT } from "../lib/lesegrenze.mjs";
+import { merkmalAus } from "../lib/sitzungen.mjs";
 
 /* ==========================================================================
    KALENDER-FEED
@@ -63,10 +66,10 @@ const NUR_EIGENE = "Den Kalender gibt es nur für die eigene Person.";
 const indexSchluessel = (b) => `feedperson:${b.raum}:${b.mandantId}:${b.personId}`;
 
 /** Die Bindung der Sitzung: Raum, eigener Betrieb, eigene Person — oder null. */
-async function eigeneBindung(s) {
+async function eigeneBindung(s, lesen) {
   if (!s || s.person === null || s.person === undefined || s.rolle === "betreiber") return null;
   /* Kein .catch: „nicht lesbar" ist nicht „nicht deine Person" (→ 503). */
-  const gelesen = await bestandLesen(store(), s.bestand);
+  const gelesen = await lesen(s);
   const bestand = gelesen && gelesen.bestand;
   const m = bestand ? eigenerMandant(bestand, s) : null;
   if (!m || !Array.isArray(m.personen) || !m.personen.some((p) => p && String(p.id) === String(s.person))) return null;
@@ -219,6 +222,8 @@ async function umstellungsStand(s, b) {
 
 const antwort = (d, status = 200) => new Response(JSON.stringify(d),
   { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+/* Feed unbekannt, widerrufen oder gesperrt: wie jede andere Antwort ohne Plan nicht zwischenspeichern. */
+const nichtGefunden = () => new Response("Nicht gefunden", { status: 404, headers: { "cache-control": "no-store" } });
 
 /* Der Rumpf: kaputtes JSON ist ein Fehler des Aufrufers (400), kein
    Serverfehler. Achthundert Termine passen bequem in ein Megabyte. */
@@ -310,6 +315,7 @@ const zeile = (s) => {
   while (Buffer.from(rest, "utf8").length > 73) {
     let n = 73;
     while (Buffer.from(rest.slice(0, n), "utf8").length > 73) n--;
+    if (/[\uD800-\uDBFF]/.test(rest[n - 1])) n--;   // nie zwischen die Hälften eines Ersatzpaars (Emoji) falten
     teile.push(rest.slice(0, n));
     rest = rest.slice(n);
   }
@@ -319,11 +325,21 @@ const zeile = (s) => {
 
 /* Auch ein einzelnes \r ist für manche Kalender ein Zeilenende — es wird
    wie \n zu einem maskierten Umbruch, statt eine neue Zeile zu beginnen. */
+/* Übrige Steuerzeichen (C0 außer Tabulator, dazu DEL) sind in TEXT-Werten nach RFC 5545 nicht erlaubt: entfernt. */
+// eslint-disable-next-line no-control-regex
+const STEUERZEICHEN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
 const esc = (s) => String(s || "")
   .replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,")
-  .replace(/\r\n|\r|\n/g, "\\n");
+  .replace(/\r\n|\r|\n/g, "\\n").replace(STEUERZEICHEN, "");
 
 const stempel = (d) => d.toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
+
+const TAG_FORM = /^\d{4}-\d{2}-\d{2}$/;
+const istForm = (wert, muster) => typeof wert === "string" && muster.test(wert);
+/** Tag(e) und, bei Diensten mit Uhrzeit, Beginn und Ende in der erwarteten Form? */
+const terminFormGueltig = (t) => !!t && (t.ganztags
+  ? istForm(t.datum, TAG_FORM) && istForm(t.bis, TAG_FORM)
+  : istForm(t.datum, TAG_FORM) && istForm(t.endDatum, TAG_FORM) && istForm(t.von, DIENSTART_BEGINN) && istForm(t.bisZeit, DIENSTART_ENDE));
 
 /** Ortszeit als schwebender Wert — der Kalender rechnet mit der Zonenangabe. */
 const lokal = (datum, zeit) => `${datum.replace(/-/g, "")}T${zeit.replace(":", "")}00`;
@@ -352,6 +368,8 @@ export function baueICS(betrieb, termine, stempelZeit) {
 
   const jetzt = stempel(stempelZeit);
   for (const t of termine) {
+    /* Nur wohlgeformte Tage und Uhrzeiten gelangen in DTSTART/DTEND; ein Termin mit anderer Angabe wird ausgelassen. */
+    if (!terminFormGueltig(t)) continue;
     z.push("BEGIN:VEVENT");
     z.push(zeile(`UID:${t.id}@centric-dienstplanung`));
     z.push(`DTSTAMP:${jetzt}`);
@@ -374,7 +392,14 @@ export function baueICS(betrieb, termine, stempelZeit) {
   return z.join("\r\n") + "\r\n";
 }
 
+/* Lesezugriffe begrenzen (lib/lesegrenze.mjs): Der Anteil gilt bis zur fertigen Antwort. */
 export default async (req) => {
+  const anteil = leseAnteil(store());
+  try { return await behandeln(req, anteil); }
+  finally { anteil.frei(); }
+};
+
+async function behandeln(req, anteil) {
   const url = new URL(req.url);
   const pfad = url.pathname.replace(/^\/(kalender)\/?/, "");
 
@@ -388,7 +413,7 @@ export default async (req) => {
        Verweis ein langes Geheimnis — wer ihn hat, sieht diesen einen Plan. */
     if (pfad.startsWith("feed/")) {
       const geheim = pfad.slice(5).replace(/\.ics$/, "");
-      if (!geheim || geheim.length < 20) return new Response("Nicht gefunden", { status: 404 });
+      if (!geheim || geheim.length < 20) return nichtGefunden();
 
       /* Zuerst je Herkunft (WP-47b, Frage 11), bevor ein Zähler je Geheimnis entsteht. */
       const bh = await bremse("feed-herkunft", kennung(req, null));
@@ -397,42 +422,46 @@ export default async (req) => {
       if (!b.frei) return zuVielAntwort(b.wartet);
 
       const eintrag = await store().get(`feed:${hash(geheim)}`, { type: "json" });
-      if (!eintrag) return new Response("Nicht gefunden", { status: 404 });
+      if (!eintrag) return nichtGefunden();
 
       /* Commit D1f: Gilt die Berechtigung noch? Sonst dieselbe Antwort wie
          bei einem unbekannten Geheimnis. Ein Altfeed ohne Betriebskennung
          wird dabei widerrufen — keine Zuordnung zu einem Betrieb geraten. */
       if (!eintrag.mandantId) {
         await feedEndgueltigWiderrufen(hash(geheim), eintrag);
-        return new Response("Nicht gefunden", { status: 404 });
+        return nichtGefunden();
       }
       /* W87 F16: Ein bereinigter Altlink steht im Sperrbuch (Widerrufbuch, CENTRIC_ZUSTAND). Kommt sein Eintrag mit einer
          Rücksicherung zurück, gilt er nicht und wird wieder entfernt — unabhängig vom Schalter. Buch nicht prüfbar: 503. */
       if (istAltfeed(eintrag)) {
         let gesperrt;
         try { gesperrt = await altlinkImSperrbuch(store(), hash(geheim)); }
-        catch { return new Response("Vorübergehend nicht verfügbar", { status: 503, headers: { "retry-after": "60" } }); }
+        catch { return new Response("Vorübergehend nicht verfügbar", { status: 503, headers: { "retry-after": "60", "cache-control": "no-store" } }); }
         if (gesperrt) {
           await altlinkEntfernen(store(), hash(geheim), eintrag).catch(() => {});
-          return new Response("Nicht gefunden", { status: 404 });
+          return nichtGefunden();
         }
       }
       /* W80 F6: Altfeed ab dem Stichtag seines Betriebs — dieselbe Antwort wie ein unbekanntes Geheimnis, nichts gelöscht. */
-      if (altfeedGesperrt(eintrag, heuteBerlin())) return new Response("Nicht gefunden", { status: 404 });
+      if (altfeedGesperrt(eintrag, heuteBerlin())) return nichtGefunden();
       /* Commit D1g: Fehlt die Berechtigung, ist der Verweis endgültig
          verbraucht — auch wenn die Person später zurückkehrt. Ein Lesefehler
          wirft vorher (feedBetrieb) und widerruft nichts. */
+      /* Kalenderprogramme fragen von selbst: nachrangig hinter der Oberfläche, begrenzt je Feed und Raum; bei Auslastung
+         503 (unten) — vorher wird weder widerrufen noch ausgeliefert, das Programm behält seinen Stand. */
+      await anteil.belegen(eintrag.bestand, { nachrangig: true, sitzung: `feed:${hash(geheim).slice(0, 32)}`,
+        betrieb: `feed:${eintrag.bestand}` });
       const gelesen = await feedBetrieb(eintrag.bestand);
       const bestand = gelesen && gelesen.bestand;
       if (!feedPersonGilt(bestand, eintrag)) {
         await feedEndgueltigWiderrufen(hash(geheim), eintrag);
-        return new Response("Nicht gefunden", { status: 404 });
+        return nichtGefunden();
       }
       /* WP-24: Gilt die Berechtigung hinter der Person noch — Konto, Mitgliedschaft,
          Zugangscode? Ein Lesefehler wirft vorher und widerruft nichts. */
       if (!(await feedHerkunftGilt(store(), eintrag)).gilt) {
         await feedEndgueltigWiderrufen(hash(geheim), eintrag);
-        return new Response("Nicht gefunden", { status: 404 });
+        return nichtGefunden();
       }
 
       /* W71 (Opus zur Raumbindung): Der Feed hat keine Sitzung; die Planwirkung rechnet im Raum seines Eintrags,
@@ -460,7 +489,15 @@ export default async (req) => {
        Frist, Untätigkeit und — bei einer Sitzung aus einem Konto — der Anker.
        Eine eigene Fassung des Lesens gab es hier bis Phase A.1; sie kannte
        weder die Untätigkeit noch hat sie je verlängert. */
-    const s = (await arbeitssitzungLesen(req, { store: store() })).sitzung;
+    /* Sitzungsprüfung und Bindung brauchen den Bestand des Raums: ein Anteil, einmal gelesen. */
+    let gelesenS;
+    const lesen = async (sx) => {
+      await anteil.belegen(sx.bestand, { schreibend: req.method === "POST", sitzung: hash(merkmalAus(req) || "").slice(0, 32),
+        betrieb: `${sx.bestand}|${String(sx.mandantId ?? sx.betrieb ?? "")}` });
+      if (gelesenS === undefined) gelesenS = await bestandLesen(store(), sx.bestand);
+      return gelesenS;
+    };
+    const s = (await arbeitssitzungLesen(req, { store: store(), bestandLader: lesen })).sitzung;
     if (!s) return antwort({ fehler: "Nicht angemeldet." }, 401);
     /* Unbekannte Rolle: kein Zugriff, auch nicht auf den eigenen Kalender (Commit D1e). */
     if (!sitzungsRolleBekannt(s.rolle)) return antwort({ fehler: "Keine Berechtigung." }, 403);
@@ -471,12 +508,12 @@ export default async (req) => {
       /* Nacharbeit (2): gebremst je Person (Art „lesen“), vor jedem Lesen der Ablage. */
       const bl = await bremse("lesen", kennungPerson(s));
       if (!bl.frei) return zuVielAntwort(bl.wartet);
-      const bu = await eigeneBindung(s);
+      const bu = await eigeneBindung(s, lesen);
       if (!bu) return antwort({ fehler: NUR_EIGENE }, 403);
       return antwort(await umstellungsStand(s, bu));
     }
 
-    const b = (pfad === "einrichten" || pfad === "daten" || pfad === "loeschen") ? await eigeneBindung(s) : null;
+    const b = (pfad === "einrichten" || pfad === "daten" || pfad === "loeschen") ? await eigeneBindung(s, lesen) : null;
     if ((pfad === "einrichten" || pfad === "daten" || pfad === "loeschen") && req.method === "POST" && !b)
       return antwort({ fehler: NUR_EIGENE }, 403);
 
@@ -547,8 +584,14 @@ export default async (req) => {
   } catch (e) {
     /* Gerade nicht lesbar oder gerade gesperrt (bestand.mjs, voruebergehend):
        503 statt „Serverfehler" — und nie als „gibt es nicht" gewertet. */
-    if (voruebergehend(e)) return antwort({ fehler: "Gerade nicht verfügbar.",
-      text: "Bitte in einigen Sekunden noch einmal versuchen.", code: e.code }, 503);
+    if (voruebergehend(e)) {
+      const r = antwort({ fehler: "Gerade nicht verfügbar.",
+        text: "Bitte in einigen Sekunden noch einmal versuchen.", code: e.code }, 503);
+      /* Ausgelastet: Ein Kalenderprogramm soll erst später wiederkommen (60–119 s, gestreut), die Oberfläche bald. */
+      if (e.code === LESEN_BELEGT)
+        r.headers.set("retry-after", String(pfad.startsWith("feed/") ? 60 + Math.floor(Math.random() * 60) : e.wartet || 3));
+      return r;
+    }
     /* Nach außen nur, dass es schiefging; die Ursache ins Protokoll wie in
        daten.mjs. Bisher verschwand sie spurlos. Der Pfad des Feeds trägt das
        Geheimnis — protokolliert wird nur „feed". */
@@ -557,6 +600,6 @@ export default async (req) => {
     return antwort({ fehler: "Serverfehler",
       text: "Das hat nicht geklappt. Versuch es noch einmal." }, 500);
   }
-};
+}
 
-export const config = { path: ["/kalender/*"] };
+export const config = { path: ["/kalender/*"], rumpfMax: RUMPF_MAX };

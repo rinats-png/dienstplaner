@@ -1,6 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
+import { zeitText } from "../lib/format.js";
 import { useState } from "react";
-import { darfEntscheiden, hindernisse, personTag } from "../lib/fachlogik.js";
+import { abwArt, darfEntscheiden, hindernisse, personTag } from "../lib/fachlogik.js";
 import { einheitAm, imDienst } from "../../server/lib/fachpruefung.mjs";
 import { addDays } from "../regelwerk.js";
 import { neuesVorgabenBudget } from "../../server/lib/vorgabenwirkung.mjs";
@@ -10,8 +11,10 @@ import { darf } from "../lib/berechtigung.js";
 import { Leitraster } from "../gestalt/ansichten.jsx";
 import { C } from "../farben.js";
 import { Zelle, Sheet } from "../ui/leisten.jsx";
+import { useEntwurf } from "../ui/dialogfokus.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { NUM } from "../ui/thema.js";
+import { offeneGesuche, abwesendHinweis } from "../lib/tauschgesuche.js";
 
 /* ==========================================================================
    TAUSCHBÖRSE — offene Gesuche ohne festen Partner
@@ -22,8 +25,8 @@ export function Tauschboerse({ sitz, akt }) {
   const ich = sitz.person;
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
   const [neu, setNeu] = useState(false);
-  const [f, setF] = useState({ datum: "", partnerId: "", text: "" });
-  const boerse = m.anfragen.filter((a) => a.typ === "tausch" && a.status === "offen" && !a.partnerId);
+  const [f, setF, leeren] = useEntwurf({ datum: "", partnerId: "", text: "" });
+  const boerse = offeneGesuche(m.anfragen, heute());
   /* Wer über Anträge der Einheit entscheiden darf, sieht auch deren
      Tauschvorgänge — nicht nur die eigenen (Entscheidung C7). Es ist eine
      Frage der Anzeige: m.anfragen liefert der Server allen Rollen ohnehin
@@ -60,6 +63,8 @@ export function Tauschboerse({ sitz, akt }) {
             const eigen = a.personId === ich.id;
             const schonGemeldet = (a.interessenten || []).includes(ich.id);
             const eigenerDienst = personTag(m, ich, a.von);
+            /* Derselbe Dienst: es gäbe nichts zu tauschen (lib/veraltet.js) — dann keine Meldung anbieten. */
+            const gleich = !!da && eigenerDienst.dienstId === da.id;
             return (
               <div key={a.id} role="listitem" className="karte kachel-karte">
                 <div className="kachel-karte-kopf">
@@ -69,7 +74,7 @@ export function Tauschboerse({ sitz, akt }) {
                       {fLang(a.von)}{da ? ` · ${da.name}` : ""}</div>
                     <div style={{ fontSize: 12.5, color: C.dim, marginTop: 2 }}>
                       {p ? `${p.vorname} ${p.nachname}` : "?"} sucht Tausch
-                      {da ? ` · ${da.start}–${da.ende}` : ""}
+                      {da ? ` · ${zeitText(da)}` : ""}
                     </div>
                   </div>
                   <Pill size="sm" tone={(a.interessenten || []).length ? "accent" : "neutral"}>
@@ -102,8 +107,13 @@ export function Tauschboerse({ sitz, akt }) {
                 {!eigen && eigenerDienst.dienstId && (
                   <div className="hinweisfeld warn">
                     <Icon n="warnung" size={16} />
-                    <span>Du hast an diesem Tag bereits {(map[eigenerDienst.dienstId] || {}).name} — bei einer
-                    Meldung würden die Dienste getauscht.</span>
+                    <span>Du hast an diesem Tag bereits {(map[eigenerDienst.dienstId] || {}).name} — {gleich
+                      ? "denselben Dienst, es gibt nichts zu tauschen." : "bei einer Meldung würden die Dienste getauscht."}</span>
+                  </div>)}
+                {!eigen && ich.imSchichtdienst !== false && eigenerDienst.abwesenheit && (
+                  <div className="hinweisfeld warn">
+                    <Icon n="warnung" size={16} />
+                    <span>{abwesendHinweis(abwArt(eigenerDienst.abwesenheit.art).label)}</span>
                   </div>)}
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   {eigen
@@ -111,7 +121,7 @@ export function Tauschboerse({ sitz, akt }) {
                     : ich.imSchichtdienst !== false && (
                       schonGemeldet
                         ? <Btn size="sm" kind="quiet" onClick={() => akt.tauschAbmelden(a.id)}>Meldung zurücknehmen</Btn>
-                        : <Btn size="sm" kind="primary" onClick={() => akt.tauschMelden(a.id)}>Ich übernehme</Btn>)}
+                        : !gleich && <Btn size="sm" kind="primary" onClick={() => akt.tauschMelden(a.id)}>Ich übernehme</Btn>)}
                 </div>
               </div>);
           })}
@@ -142,7 +152,8 @@ export function Tauschboerse({ sitz, akt }) {
 
         </>} />
 
-      <Sheet open={neu} onClose={() => setNeu(false)} titel="Tauschgesuch einstellen" width={560}>
+      <Sheet open={neu} onClose={() => setNeu(false)} titel="Tauschgesuch einstellen" width={560}
+        onVerwerfen={() => { leeren(); setNeu(false); }}>
         <div style={{ display: "grid", gap: 15 }}>
           <Field label="Dienst, den du abgeben möchtest">
             <Sel value={f.datum} onChange={(e) => setF({ ...f, datum: e.target.value })}>
@@ -162,7 +173,7 @@ export function Tauschboerse({ sitz, akt }) {
           <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
             <Btn kind="quiet" onClick={() => setNeu(false)}>Abbrechen</Btn>
             <Btn kind="primary" disabled={!f.datum} onClick={() => {
-              akt.stelleAntrag({ typ: "tausch", von: f.datum, bis: f.datum,
+              akt.stelleAntrag({ typ: "tausch", von: f.datum, bis: f.datum, dienstId: personTag(m, ich, f.datum).dienstId,
                 partnerId: f.partnerId || null, text: f.text, interessenten: [] });
               setF({ datum: "", partnerId: "", text: "" }); setNeu(false); }}>Einstellen</Btn>
           </div>

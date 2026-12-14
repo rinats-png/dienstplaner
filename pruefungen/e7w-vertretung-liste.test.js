@@ -241,4 +241,25 @@ describe("E7W-LISTE", () => {
       } finally { process.env.CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG = "true"; }
     });
   }
+
+  /* Oberfläche (pruefungen/e7w-liste-ui.test.js): Die Karte erscheint nur mit diesem Kennzeichen, nie ohne Schalter. */
+  it("Kennzeichen vertretungListe in GET /api/zugaenge-gemeinsam nur mit Schalter (genau `true`)", async () => {
+    const { A } = await raum2();
+    const t = await sitzung(A);
+    const lesen = async () => { nr += 1; return lies(await daten(new Request(`http://${WIRT}/api/zugaenge-gemeinsam`,
+      { headers: kopf({ authorization: `Bearer ${t}` }) }), {})); };
+    const an = await lesen();
+    expect(an.status, an.roh).toBe(200);
+    expect(an.vertretungListe).toBe(true);
+    expect(an.roh).not.toContain("benennungen");
+    for (const wert of [undefined, "1", "TRUE"]) {
+      if (wert === undefined) delete process.env.CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG;
+      else process.env.CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG = wert;
+      try {
+        const aus = await lesen();
+        expect(aus.status, aus.roh).toBe(200);
+        expect(aus.vertretungListe).toBeUndefined();
+      } finally { process.env.CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG = "true"; }
+    }
+  });
 });

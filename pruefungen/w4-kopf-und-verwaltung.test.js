@@ -159,11 +159,12 @@ describe("42 Rechtliches: Abgleich nur im Stil", () => {
 
 describe("42 Rechtliches", () => {
   it("in der Anwendung Karten mit Symbol und Pfeil; im Rechtsfenster die bisherige Liste", async () => {
-    const { Rechtliches } = await import("../src/rechtstexte.jsx");
+    /* D-01 Vorschlag A: so viele Karten, wie src/rechtstexte-anzeige.js freigibt (vorher fest 5). */
+    const { Rechtliches, RECHTSTEXTE } = await import("../src/rechtstexte.jsx");
     const app = renderToStaticMarkup(h(Rechtliches, { flaeche: true }));
-    expect((app.match(/class="rechtskarte( an)?"/g) || []).length).toBe(5);
+    expect((app.match(/class="rechtskarte( an)?"/g) || []).length).toBe(RECHTSTEXTE.length);
     expect(app).toContain('class="rechtskarte an"');
-    expect((app.match(/class="symbolfeld klein"/g) || []).length).toBe(5);
+    expect((app.match(/class="symbolfeld klein"/g) || []).length).toBe(RECHTSTEXTE.length);
     const fenster = renderToStaticMarkup(h(Rechtliches, {}));
     expect(fenster).not.toContain("rechtskarte");
     /* Kein „Als PDF“ und kein „Bearbeiten“: Beides gibt es für die Rechtstexte nicht (Abweichung in design.json). */

@@ -1,18 +1,25 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
+import { luecken, lueckeUeber, urlaubAusFruehererZeit } from "../../server/lib/beschaeftigung.mjs";
 import { branchenListe } from "../../server/lib/branchen.mjs";
+import { s34aBranche, s34aEinrichten } from "../../server/lib/s34a.mjs";
 import { kontiKennzahlen } from "../../server/lib/modul-kontimodelle.mjs";
-import { uid, n1, eur, zahl, n2, sgn } from "./format.js";
-import { nachtAnteil, imDienst, einheitenImZeitraum, einheitAm, einheitDienst, nachtschwelle, zyklusLaenge, versatzTageVon, schichtfolgeAm, teilzeitImModell } from "../../server/lib/fachpruefung.mjs";
-import { addDays, montag, toMin, dim_, pad, AUSGLEICH_WOCHEN, ausgleichszeitraum, DURCHSCHNITT_TAG, EBENEN, fenster, dauer, stundengrenzeHinweis, REGELSTAND, between, kompetenzStand, dauerAm, ruhezeitWirksam } from "../regelwerk.js";
+import { uid, n1, eur, zahl, n2, sgn, zweiterZeiten, istPlatzhalterName } from "./format.js";
+import { nachtAnteil, imDienst, einheitenImZeitraum, einheitAm, einheitDienst, nachtschwelle, zyklusLaenge, versatzTageVon, schichtfolgeAm, teilzeitImModell, ohneSchichtfolge, imSchichtdienstAm } from "../../server/lib/fachpruefung.mjs";
+import { azvTag, anspruchVorschlag, verteilungStattFolge } from "../../server/lib/arbeitszeitverteilung.mjs";
+import { anspruchImJahr } from "../../server/lib/urlaubsanspruch.mjs";
+import { einstellungVon as urlaubsfristenEinstellung, urlaubsfristenRechnen, KONTEN_FELD as URLAUBSKONTEN_FELD } from "../../server/lib/urlaubsfristen.mjs";
+import { stempelAbgleich } from "../../server/lib/selbstauskunft.mjs";
+import { addDays, montag, toMin, dim_, pad, AUSGLEICH_WOCHEN, ausgleichszeitraum, DURCHSCHNITT_TAG, EBENEN, fenster, arbeitsEnde, dauer, stundengrenzeHinweis, REGELSTAND, between, kompetenzStand, dauerAm, ruhezeitWirksam, dow } from "../regelwerk.js";
 import { heute, fKurz, fDatum, MON, fLang, zeitpunktText } from "./datum.js";
 import { MATRIX_STD, ROLLEN, rollenName, anzahlWort } from "./rollen.js";
 import { planFreigabeAktiv } from "../../server/lib/planfreigabe.mjs";
 import { vergebbareRollen, RANG as ROLLEN_RANG } from "../../server/lib/rollenvergabe.mjs";
 import { orgSchluessel, orgAnzeigeName, orgNameMerken, orgAnlegen } from "../../server/lib/import/org.mjs";
 import { VERSION as BESTAND_VERSION } from "../migration.js";
-import { STUFEN, stufenFuer as tarifstufenFuer, kontaktEmpfohlenFuer } from "../stufen.js";
-import { preisversion, preisversionImMonat, tarifImMonat } from "../../server/lib/preise.mjs";
-import { eingefrorenerMonat, abschlussLuecke, freezeStatus, feiertagFuer, zuschlagTagAddieren, zuschlagStand, eingefrorenerBetrieb, eingefrorenFuerPerson, datevAusFreeze, datevHinweise, abschlussLuecken, abschlussLueckeText,
+import { STUFEN, stufenFuer as tarifstufenFuer } from "../stufen.js";
+import { preisversionImMonat, tarifImMonat, preisRechnen, rabattEingaben } from "../../server/lib/preise.mjs";
+import { intelligenceRechnungsEingaben } from "../../server/lib/intelligence-buchung.mjs";
+import { eingefrorenerMonat, eingefrorenerTag, abschlussLuecke, freezeStatus, feiertagFuer, zuschlagTagNachGrundlage, zuschlagHerkunftLeer, zuschlagStand, eingefrorenerBetrieb, eingefrorenFuerPerson, datevAusFreeze, datevHinweise, abschlussLuecken, abschlussLueckeText,
   ohneEintrittPrueffaelle, ohneEintrittFallText, OHNE_EINTRITT_TEXT, mindestWerte, mindestVorhanden, mindestLuecken, mindestUngueltig, mindestFeldStatus } from "../../server/lib/isteinfrieren.mjs";
 /* A-4: Mindestbesetzung robust lesen, ohne den Bestand zu verändern. Ein Altstand ohne mindest rechnet als 0
    (kein Absturz) und wird als „Mindestbesetzung fehlt" gezeigt (mindestVorhanden) — nie still gespeichert. */
@@ -30,9 +37,9 @@ import { zuschlagsbasisRechnung, zuschlagsbasisZeilen } from "../../server/lib/z
 import { UNGUELTIGER_KALENDERTAG } from "../../server/lib/betriebszeit.mjs";
 import { rechtsquelleTabelle, regelIdFuerBefund } from "../regelregister.js";
 import { darf, krankRolle } from "./berechtigung.js";
-import { jeStandort as aufstellungJeStandort, standortzuschlaege } from "../standorte.js";
+import { jeStandort as aufstellungJeStandort } from "../standorte.js";
 import { mandantPaketkosten, monatsanfang, paketTag, paketPositionen, kannMerkmal } from "../paketlogik.js";
-import { monatspreis } from "../preisgestaltung.js";
+import { monatspreis, nachlassProzentText } from "../preisgestaltung.js";
 /** W9-Lohn 5 Nachtrag: Vermerk am Lohnexport, den die einzige freigabeberechtigte Person selbst bestätigt hat. */
 export const OHNE_ZWEITE_FREIGABE_TEXT = "ohne zweite Freigabe";
 import { monatAbgeschlossen, datevZeilenAbdruck, VORMONAT_KATEGORIEN as VORMONAT_KATEGORIEN_SERVER, monatText, datevReihenfolge, lohnexportVergleich, exportZeilenFuer, ZUSCHLAGSBASIS_HINWEIS } from "../../server/lib/monatsabschluss.mjs";
@@ -50,7 +57,7 @@ import { pruefen } from "../../server/lib/engine/befunde.mjs";
 export { verteilung, planKennzahlen } from "../../server/lib/engine/kennzahlen.mjs";
 /* WP-I12a: Einsatzprüfung und Ersatzsuche stehen ebenfalls im Rechenkern. Der Client hängt die Regelkennung des Regelregisters ein (Frage 6). */
 export { SCHUTZ_QUELLE_NEUTRAL, SCHUTZ_QUELLE_EINSCHRAENKUNG, einschr, nachtJahr, FENSTER, fensterVon, verfuegbarFuer, wochenStundenGeplant, hindernisBefunde, ersatzVorschlaege } from "../../server/lib/engine/einsatz.mjs";
-import { SCHUTZ_QUELLE_NEUTRAL, nachtJahr, wochenStundenGeplant, hindernisBefunde, ersatzVorschlaege, regelIdHakenSetzen, verdraengt, folgeVorwaerts, planbefundeNeu, PLANBEFUND_GRENZE } from "../../server/lib/engine/einsatz.mjs";
+import { SCHUTZ_QUELLE_NEUTRAL, nachtJahr, wochenStundenGeplant, hindernisBefunde, ersatzVorschlaege, regelIdHakenSetzen, verdraengt, folgeVorwaerts, planbefundeNeu, PLANBEFUND_GRENZE, hindertVorschlag } from "../../server/lib/engine/einsatz.mjs";
 import { neuesVorgabenBudget, vorgabenPlanFortschreiben } from "../../server/lib/vorgabenwirkung.mjs";
 import { krankSchrittErlaubt } from "../../server/lib/krankmeldung.mjs";
 import { dateiTeil } from "./dateiname.js";
@@ -457,6 +464,38 @@ export function demobestand() {
   return { ...b, mandanten: b.mandanten.map((m, i) => ({ ...m, id: DEMO_KENNUNGEN[i] })) };
 }
 
+/* § 34a GewO in der Demo (Betreiberentscheidung 12.12.2026): Der Demo-Sicherheitsdienst prüft wie jeder neue Betrieb.
+   Erfundene Nachweise halten den Einstieg frei; zwei Testfälle sind absichtlich unvollständig und an der Person erklärt. */
+export const DEMO_34A_TESTFALL = "Demo-Testfall § 34a:";
+/** Was „Demo-Bestand anlegen“ übermittelt: demobestand() mit den Testnachweisen. */
+export function demoAnlage() {
+  const b = demobestand();
+  return { ...b, mandanten: b.mandanten.map((m) => (s34aBranche(m.branche) ? demoBewachung(m) : m)) };
+}
+function demoBewachung(m) {
+  const e = s34aEinrichten(m, { seit: heute(), von: "anlage" });
+  const qid = Object.fromEntries(e.qualifikationen.filter((q) => q.s34a).map((q) => [q.s34a, q.id]));
+  const [ohne, nurUnterrichtung] = e.personen.filter((p) => p.rolle === "mitarbeiter" && !p.springer && p.funktion === "Fachkraft").slice(-2); // vom Ende: die ersten Beschäftigten bleiben frei einplanbar
+  const nachweis = (id) => ({ qualId: id, ablauf: null, datei: null, vorhanden: true });
+  const personen = e.personen.map((p) => {
+    const testfall = p === ohne || p === nurUnterrichtung;
+    const dazu = [qid.zuverlaessigkeit, ...(p === nurUnterrichtung ? [qid.unterrichtung] : [])];
+    const bleibt = (id) => !(testfall && id === qid.sachkunde) && !dazu.includes(id);
+    return { ...p,
+      qualifikationen: [...p.qualifikationen.filter(bleibt), ...dazu],
+      qualNachweise: [...p.qualNachweise.filter((n) => bleibt(n.qualId)), ...dazu.map(nachweis)],
+      ...(p === ohne ? { notiz: `${DEMO_34A_TESTFALL} Unterrichtung oder Sachkunde fehlt absichtlich. Neue Bewachungsdienste werden abgewiesen, der Verwaltungsdienst bleibt möglich.` } : {}),
+      ...(p === nurUnterrichtung ? { notiz: `${DEMO_34A_TESTFALL} nur Unterrichtung. Objektdienste sind möglich, die Citystreife (Sachkunde) wird abgewiesen.` } : {}) };
+  });
+  const art = (d) => (d.form === "ruf" ? "keine" : "bewachung");
+  const muster = e.dienstarten[0];
+  const zusatz = (id, name, start, ende, farbe, s34a) => ({ ...muster, id, name, kurz: id, start, ende, farbe, s34a,
+    mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 }, mindestQual: {} });
+  return { ...e, personen, dienstarten: [...e.dienstarten.map((d) => ({ ...d, s34a: art(d) })),
+    zusatz("CS", "Citystreife (öffentlicher Raum)", "10:00", "18:00", "#8A1C5B", "sachkunde"),
+    zusatz("VW", "Verwaltungsdienst", "08:00", "16:00", "#4B5563", "keine")] };
+}
+
 export function startbestand() {
   const j = new Date().getFullYear();
   const mandanten = [
@@ -723,22 +762,129 @@ export function ausgleichVerstoesse(m, bis) {
   return aus.sort((a, b) => b.ueberhang - a.ueberhang);
 }
 
-export function urlaubskonto(m, p, jahr) {
-  return memo(m, `url|${p.id}|${jahr}`, () => {
-    let genommen = 0; const zeilen = [];
+/** Hat die Einheit eine Folge, nach der ein Urlaubstag zählen kann (dieselben Bedingungen wie einheitDienst)? */
+const einheitDienstMoeglich = (m, eid) => {
+  const e = (m.einheiten || []).find((x) => x.id === eid);
+  return !!e && !e.pool && !!(m.zyklus && m.zyklus.tage && m.zyklus.tage.length) && typeof m.anker === "string";
+};
+/** Gezählte Urlaubstage einer Person im Jahr (Urlaubskonto und Urlaubsfristen); `krank`: gezählte Tage mit zugleich
+    eingetragener Krankheit (§ 9 BUrlG prüft urlaubsfristen.mjs); `ungezaehlt`: nicht bewertbare Werktage. */
+function urlaubsverbrauch(m, p, jahr) {
+  return memo(m, `urlv|${p.id}|${jahr}`, () => {
+    let genommen = 0, verteilungOffen = 0; const zeilen = [], ungezaehlt = new Set();
+    const gezaehlt = new Set();   // Überschneiden sich zwei Urlaube, kostet der Kalendertag nur einen Urlaubstag.
     for (const a of absIdx(m).get(p.id) || []) {
       if (!abwArt(a.art).urlaub) continue;
       let tage = 0;
       for (let d = a.von; d <= a.bis; d = addDays(d, 1)) {
-        if (d.slice(0, 4) !== String(jahr) || feiertagFuer(m, d, p) || !imDienst(p, d)) continue;
+        if (d.slice(0, 4) !== String(jahr) || gezaehlt.has(d) || feiertagFuer(m, d, p) || !imDienst(p, d)) continue;
         /* IMP-6 Planwirkung (Vorgabe aus): bei AN zählt der Tag nach dem Modell der Person (Lücke: kein Urlaubstag); aus wie bisher. */
-        const eid = einheitAm(p, d); if (schichtfolgeAm(m, p, d, () => eid && einheitDienst(m, eid, d))) tage++;
+        const eid = einheitAm(p, d);
+        const nachFolge = () => !!schichtfolgeAm(m, p, d, () => eid && einheitDienst(m, eid, d));
+        /* Entscheidung 2026-12-12 Nr. 2: Ein Urlaubstag nur, wo ohne Urlaub Arbeitspflicht bestanden hätte — sofern sie
+           hinterlegt ist (Arbeitszeitverteilung). Abgeschlossene Monate zählen nach der beim Abschluss festgehaltenen
+           Verteilung (az) — der Abschluss ändert den Stand nicht; ohne sie (Altabschluss) wie bisher nach der Folge.
+           Ohne Schichtfolge und ohne Verteilung: wie bisher, die so vorläufig gezählten Tage gekennzeichnet (verteilungOffen). */
+        let zaehlt;
+        const zu = !!freezeStatus(m, d.slice(0, 7));
+        const fm = zu ? (m.istEingefroren || {})[`${p.id}|${d.slice(0, 7)}`] : null;
+        const v = azvTag(zu ? { arbeitszeitverteilung: fm ? fm.az : null } : p, d);
+        /* Nur freie Folge mit Verteilung: im abgeschlossenen Monat nur, wenn der Abschluss den Tag schon so festhielt (gs). */
+        const fz = zu ? eingefrorenerTag(m, p, d) : null;
+        if (zu && !ohneSchichtfolge(m, p, d, eid) ? !!v && typeof (fz && fz.gs) === "number" : verteilungStattFolge(m, p, d, eid)) {
+          if (v) zaehlt = v.arbeitstag;
+          else { zaehlt = nachFolge(); if (zaehlt && !zu) verteilungOffen++; }   // vorläufig gezählt
+        } else zaehlt = nachFolge() && (!v || v.arbeitstag);
+        /* Entscheidung 2026-12-12 Nr. 1 (nie still 0): Ohne jede Folge (Betrieb ohne Schichtfolge, ohne Einheit, Pool) und
+           ohne Verteilung ist der Verbrauch nicht bewertbar — nichts unterstellt, aber die Werktage werden genannt. */
+        if (!zaehlt && !v && !zu && dow(d) < 5 && (!eid || !einheitDienstMoeglich(m, eid))) ungezaehlt.add(d);
+        if (zaehlt) { tage++; gezaehlt.add(d); }
       }
       genommen += tage; zeilen.push({ ...a, tage });
     }
+    const krankListe = (absIdx(m).get(p.id) || []).filter((a) => a.art === "krank");
+    const daten = [...gezaehlt].sort();
+    const krank = daten.filter((d) => krankListe.some((a) => a.von <= d && a.bis >= d));
+    return { genommen, verteilungOffen, zeilen, daten, krank, ungezaehlt };
+  });
+}
+
+/**
+ * Würde die Person am Tag arbeiten (Voraussetzung für einen halben Urlaubstag)? "arbeit": Dienst im Plan oder Arbeitstag der
+ * Verteilung; "frei": kein Dienst, auch Sonn- und Feiertag ohne Dienst; "offen": aus Plan und Verteilung nicht bestimmbar.
+ */
+export function halbtagLage(m, p, d) {
+  const t = personTag(m, p, d);
+  if (t.quelle === "extern" || t.abwesenheit) return "frei";
+  if (t.abweichung !== null) return t.dienstId ? "arbeit" : "frei";
+  const v = azvTag(p, d);
+  if (verteilungStattFolge(m, p, d, einheitAm(p, d))) {
+    if (feiertagFuer(m, d, p) || dow(d) === 6) return "frei";
+    return v ? (v.arbeitstag ? "arbeit" : "frei") : "offen";
+  }
+  if (t.dienstId) return v && !v.arbeitstag ? "offen" : "arbeit";
+  return feiertagFuer(m, d, p) || dow(d) === 6 || (m.zyklus && m.zyklus.tage || []).some((x) => x && x !== "-") ? "frei" : "offen";
+}
+
+/** Neutraler Vermerk, wenn das Urlaubskonto für die Sitzung nicht rechenbar ist (Sicht der Planung, urlaubskonto.mjs). */
+export const URLAUB_BEI_LEITUNG = "Urlaubskonto liegt bei der Leitung";
+
+/**
+ * Urlaubsfristen einer Person (urlaubsfristen.mjs) — null, wenn der Betrieb keine Fristen führt.
+ * @param {any} m @param {any} p @param {string} stichtag @param {number} [bisJahr]
+ */
+export function urlaubsfristen(m, p, stichtag, bisJahr) {
+  const e = urlaubsfristenEinstellung(m);
+  if (!e || !p) return null;
+  const bis = Math.max(e.ab, Number(String(stichtag).slice(0, 4)), Number(bisJahr) || 0);
+  return memo(m, `urlf|${p.id}|${stichtag}|${bis}`, () => {
+    const ansprueche = {}, arbeitstage = {}, verbrauch = [], krankImUrlaub = [];
+    /* Liegt das Bezugsjahr des bisherigen Urlaubsübertrags vor dem ersten Fristenjahr, schreibt die Rechnung ihn mit den Jahren dazwischen fort. */
+    const von = Number.isInteger(e.altbestandJahr) && e.altbestandJahr < e.ab ? e.altbestandJahr : e.ab;
+    for (let j = von; j <= bis; j++) {
+      ansprueche[j] = anspruchImJahr(p, j);
+      const vs = anspruchVorschlag(m, p, j);
+      arbeitstage[j] = vs && !vs.wechsel ? vs.tage : null;
+      const v = urlaubsverbrauch(m, p, j);
+      for (const d of v.daten) verbrauch.push({ datum: d, tage: 1 });
+      krankImUrlaub.push(...v.krank);
+    }
+    const konto = m[URLAUBSKONTEN_FELD] && m[URLAUBSKONTEN_FELD][p.id];
+    /* Konto liegt bei der Leitung (Sicht der Planung, urlaubskonto.mjs): keine Zahlen, keine Fristen — nie falsche Werte. */
+    if (konto && konto.beiLeitung === true) return { beiLeitung: true, vermerk: URLAUB_BEI_LEITUNG };
+    return urlaubsfristenRechnen({ einstellung: e, stichtag, bisJahr: bis, ansprueche, verbrauch, krankImUrlaub, arbeitstage,
+      altbestand: typeof p.urlaubsuebertrag === "number" ? p.urlaubsuebertrag : 0, eintritt: p.eintritt || null, austritt: p.austritt || null,
+      unterbrechungen: luecken(p), ereignisse: konto && Array.isArray(konto.ereignisse) ? konto.ereignisse : [] });
+  });
+}
+
+export function urlaubskonto(m, p, jahr) {
+  return memo(m, `url|${p.id}|${jahr}`, () => {
+    const { genommen, verteilungOffen, zeilen, ungezaehlt } = urlaubsverbrauch(m, p, jahr);
     /* WP-27: Ohne Kontoangaben (Betriebsrat) kein Anspruch — nicht NaN. */
-    const anspruch = typeof p.urlaubsanspruch === "number" ? p.urlaubsanspruch + (p.urlaubsuebertrag || 0) : null;
-    return { anspruch, genommen, rest: anspruch === null ? null : anspruch - genommen, zeilen };
+    /* Ein Jahr ganz zwischen zwei Beschäftigungen hat keinen Anspruch. */
+    const basis = lueckeUeber(p, `${jahr}-01-01`, `${jahr}-12-31`) ? 0 : anspruchImJahr(p, jahr);   // übernommener Jahresanspruch, sonst der hinterlegte
+    const frueher = urlaubAusFruehererZeit(p, jahr);
+    /* Urlaubsfristen (Betreiberauftrag 13.12.): ab dem ersten Fristenjahr ist der Übertrag abgeleitet (Rest des Vorjahres),
+       der bisherige Urlaubsübertrag zählt nur einmal als Anfangsbestand; Rest mit Korrekturen, § 9 und festgestelltem Verfall. */
+    const ef = urlaubsfristenEinstellung(m);
+    const uf = ef && jahr >= ef.ab ? urlaubsfristen(m, p, `${jahr}-01-01`, jahr) : null;
+    if (uf && uf.beiLeitung) return { anspruch: null, genommen, rest: null, zeilen, beiLeitung: true, vermerk: URLAUB_BEI_LEITUNG };
+    const uj = uf && uf.jahre[jahr];
+    const genommenMitHalben = uj && uj.halbeTage ? genommen + uj.halbeTage : genommen;
+    /* Bei Fristenführung gilt stets Anspruch − genommen = Rest: auch später erfasste Korrekturen zu Vorjahren stehen im
+       Übertrag (alles außer Anspruch und Nachträgen des Jahres selbst), und nach dem Austritt entsteht kein neuer Anspruch. */
+    const anspruch = basis === null ? null : uj ? Math.round((uj.rest + genommenMitHalben) * 100) / 100 : basis + (frueher.uebertrag === null ? p.urlaubsuebertrag || 0 : 0);
+    /* Wiedereintritt: Was aus der früheren Beschäftigung nicht gilt, steht am Konto zur Prüfung. */
+    const pruefen = [
+      frueher.uebertrag !== null && `Übertrag ${frueher.uebertrag} Tage aus früherer Beschäftigung nicht angerechnet`,
+      frueher.anspruch !== null && `übernommener Jahresanspruch ${frueher.anspruch} Tage aus früherer Beschäftigung gilt nicht`,
+    ].filter(Boolean);
+    /* Vorbelegung nach Arbeitstagen nur als Vorschlag — der gespeicherte Anspruch bleibt (Entscheidung Nr. 2). */
+    const vs = anspruchVorschlag(m, p, jahr);
+    return { anspruch, genommen: genommenMitHalben, rest: anspruch === null ? null : uj ? uj.rest : anspruch - genommen, zeilen,
+      ...(uj ? { uebertrag: anspruch === null ? uj.uebertrag : Math.round((anspruch - uj.anspruch - uj.nachtraege) * 100) / 100 } : {}),
+      ...(verteilungOffen ? { verteilungOffen } : {}), ...(ungezaehlt.size ? { verteilungUngezaehlt: ungezaehlt.size } : {}), ...(vs ? { anspruchVorschlag: vs.anspruch, arbeitstageWechsel: vs.wechsel } : {}), ...(pruefen.length ? { pruefen } : {}) };
   });
 }
 
@@ -833,7 +979,8 @@ export function simulation(m) {
     const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
     let std = 0, dienste = 0;
     for (const id of m.zyklus.tage) if (id && id !== "-" && map[id]) { std += dauer(map[id]); dienste++; }
-    const wochenstunden = Math.round(std / m.zyklus.wochen * 100) / 100;
+    /* Geteilt durch die Zyklustage, nicht durch `zyklus.wochen`: Ein Zyklus über 16 Tage ist dort auf 3 Wochen aufgerundet. */
+    const wochenstunden = len ? Math.round(std * 7 / len * 100) / 100 : 0;
     const deckung = [];
     for (let i = 0; i < len; i++) {
       const z = {};
@@ -855,7 +1002,7 @@ export function simulation(m) {
           nl++; maxNacht = Math.max(maxNacht, nl); } else nl = 0;
         if ((!pv || pv === "-") && (!nx || nx === "-")) einzel++;
         if (nx && nx !== "-" && map[c] && map[nx]) {
-          const [, e1] = fenster("2024-01-01", map[c]); const [s2] = fenster("2024-01-02", map[nx]);
+          const e1 = arbeitsEnde("2024-01-01", map[c]); const [s2] = fenster("2024-01-02", map[nx]);
           const ruhe = (s2 - e1) / 60;
           if (ruhe < ruhezeitWirksam((m.einstellungen || {}).ruhezeit)) konflikte.push({ von: c, nach: nx, ruhe: Math.round(ruhe * 10) / 10, tag: i });
         }
@@ -922,45 +1069,57 @@ export function preis(db, m, ym = null) {
   const gewaehlt = st;
 
   const planerGesamt = planerZugaenge(m);
-  const zusatzPlaner = Math.max(0, planerGesamt - gewaehlt.planerInklusive);
-  const zusatzPlanerPreis = preisversion(versionId).zusatzPlaner;
-  const summePlaner = zusatzPlaner * zusatzPlanerPreis;
 
   const standorte = (m.standorte || []).length ? m.standorte : [{ id: "s1", name: m.name }];
   const standortPersonen = aufstellungJeStandort(m, heuteD).map((z) => z.personen);
-  const zuschlaege = standortzuschlaege(standortPersonen, gewaehlt.standorteInklusive);
-  const summeStandorte = zuschlaege.summe;
 
   /* Branchenpakete werden je Betrieb berechnet, nicht je Standort — und
-     die in der Stufe enthaltenen sind frei. Enterprise trägt zwei; das
-     stand bisher nur in `paketeFrei` und im Leistungstext der Karte, die
-     Rechnung stellte sie trotzdem in Rechnung. */
-  /* Abrechnungsgrund zählt erst für Zeiträume NACH seinem Datum: Stichtag = Beginn des Monats
-     (auch ohne Monatsangabe: der laufende Monat, Review N4). Pilot = ein Pilotzeitraum berührt
+     die in der Stufe enthaltenen sind frei. Abrechnungsgrund zählt erst für Zeiträume NACH seinem Datum: Stichtag = Beginn
+     des Monats (auch ohne Monatsangabe: der laufende Monat, Review N4). Pilot = ein Pilotzeitraum berührt
      diesen Monat (Review M5), nicht der heutige Stand. */
   const paketkosten_ = mandantPaketkosten(m, gewaehlt.paketeFrei || 0, undefined, undefined, ym ? `${ym}-01` : monatsanfang(paketTag()));
   const pilot = paketkosten_.pilot;
   const pakete = paketkosten_.gewaehlt;
-  const summePakete = paketkosten_.summe;
-  const tarifwert = Math.round((gewaehlt.grund + summePlaner + summeStandorte + summePakete) * 100) / 100;
+  const nichtBerechnet = new Set(paketkosten_.nichtBerechnet.map((p) => p.id));
+
+  /* EINE Rechnung: Grundtarif, Planer, Standortstaffel, Pakete, Intelligence und die Rabatte (Jahres-, Pilot-, vereinbarter
+     Nachlass; nie kombiniert, nur auf rabattfähige Posten) kommen aus preisRechnen der Version des Vertrags im Monat. */
+  const rechnung = preisRechnen(versionId, {
+    tarif: st.id, planer: planerGesamt, standortPersonen, pakete: pakete.map((p) => p.id),
+    berechenbar: (id) => !nichtBerechnet.has(id),
+    individuellerRabattProzent: Math.min(1, Math.max(0, Number(m.rabattGrund) || 0)) * 100,
+    ...rabattEingaben(versionId, m, monat),
+    ...intelligenceRechnungsEingaben(versionId, m, monat),
+  });
+  const posten = (art) => rechnung.posten.filter((x) => x.art === art);
+  const planerPosten = posten("planer")[0];
+  const zusatzPlaner = planerPosten ? planerPosten.menge : 0;
+  const zusatzPlanerPreis = planerPosten ? planerPosten.einzel : 0;
+  const summePlaner = planerPosten ? planerPosten.betrag : 0;
+  const zuschlagPosten = posten("standort").map((x) => ({ personen: x.personen, zuschlag: x.betrag }));
+  const zuschlaege = { posten: zuschlagPosten, summe: zuschlagPosten.reduce((a, x) => a + x.zuschlag, 0) };
+  const summeStandorte = zuschlaege.summe;
+  const summePakete = posten("paket").reduce((a, x) => a + x.betrag, 0);
+  const tarifwert = rechnung.zwischensumme;
 
   /* Was der Betreiber vereinbart hat, gilt vor dem, was die Tabelle rechnet.
-     Sonderpreis, Rabatt, kostenlose Zeit, ausgesetzter Monat — die
-     Reihenfolge steht in preisgestaltung.js und ist dort begründet. */
-  const g = monatspreis(m, tarifwert, heuteD.slice(0, 7), heuteD);
+     Sonderpreis, kostenlose Zeit, ausgesetzter Monat — die Reihenfolge steht in preisgestaltung.js und ist dort begründet.
+     Der Tarifwert nach Rabatt kommt aus der Preisquelle. */
+  const g = monatspreis(m, tarifwert, monat, heuteD, rechnung.gesamt, rechnung.rabatt && rechnung.rabatt.art,
+    rechnung.rabatt ? rechnung.rabatt.prozent : 0, rechnung.festbetrag);
   const gesamt = g.netto;
 
   const zahlt = stat(m.status).zahlt;
   const personen = aktive(m, heuteD).length;
   /* Jenseits dieser Größe rechnet die Formel zwar weiter, aber die
      Oberfläche zeigt statt einer Zahl „Sprich uns an" — siehe STUFEN. */
-  const kontaktEmpfohlen = kontaktEmpfohlenFuer(planerGesamt, zuschlaege.posten, versionId);
+  const kontaktEmpfohlen = rechnung.individuellesAngebot;
   return { t: gewaehlt, stufe: st, preisversion: versionId, zusatzPlanerPreis, planerGesamt, zusatzPlaner, summePlaner,
     standorte: standorte.length, standortzuschlaege: zuschlaege, summeStandorte,
     pakete, paketeFrei: paketkosten_.frei, paketeZahlend: paketkosten_.zahlend,
     /* G9: gebucht, aber ohne nutzbare Funktion — nicht berechnet. */
     paketeNichtBerechnet: paketkosten_.nichtBerechnet, paketeEnthalten: paketkosten_.enthalten, paketeOhneGrund: paketkosten_.ohneGrund, pilot,
-    summePakete, grund: gewaehlt.grund, gesamt, tarifwert, gestaltung: g,
+    summePakete, grund: gewaehlt.grund, gesamt, tarifwert, gestaltung: g, rechnung,
     zahlt, wirksam: zahlt ? gesamt : 0, personen, kontaktEmpfohlen,
     jeKopf: personen ? Math.round((gesamt / personen) * 100) / 100 : 0 };
 }
@@ -1121,6 +1280,14 @@ Die Abrechnung erfolgt nach vergebenen Zugängen zum Stichtag der Rechnungsstell
 </body></html>`;
 }
 
+/** Rechnungszeilen der gebuchten Intelligence-Tarife und Zusatzcredits aus der Preisquelle (nie rabattfähig). */
+function intelligencePositionen(p) {
+  return (p.rechnung ? p.rechnung.posten : []).filter((y) => y.art === "intelligence" || y.art === "creditZusatzpaket")
+    .map((x) => ({ text: x.art === "intelligence" ? x.text : `Zusatzcredits (${zahl(x.credits)} Credits)`,
+      menge: x.menge ? `${zahl(x.menge)}×` : "", einzel: eur(x.einzel ?? x.betrag),
+      betrag: eur(Math.round(x.betrag * p.anteil * 100) / 100) }));
+}
+
 /** Stellt die Rechnungsdaten aus dem aktuellen Bestand zusammen. */
 export function baueRechnung(db, m, monatISO) {
   const p = preisAnteilig(db, m, monatISO);
@@ -1133,12 +1300,15 @@ export function baueRechnung(db, m, monatISO) {
        irreführend: Sie summiert sich auf einen Betrag, der nicht in
        Rechnung gestellt wird. Stattdessen eine Zeile mit dem, was
        vereinbart wurde — und darunter, wofür sie gilt. */
+    const sonder = Math.round((g.netto - (g.festbetrag || 0)) * 100) / 100;
     positionen.push({ text: g.text, menge: "monatlich",
-      einzel: eur(g.netto), betrag: eur(Math.round(g.netto * p.anteil * 100) / 100) });
+      einzel: eur(sonder), betrag: eur(Math.round(sonder * p.anteil * 100) / 100) });
     positionen.push({
       text: `Umfasst ${zahl(p.standorte)} ${p.standorte === 1 ? "Standort" : "Standorte"} `
         + `und ${zahl(p.personen)} ${p.personen === 1 ? "Person" : "Personen"}`,
       menge: "", einzel: "", betrag: "" });
+    /* Intelligence und Zusatzcredits ersetzt der Sonderpreis nicht (Beschluss Nr. 56/60): eigene Zeilen, nie rabattiert. */
+    positionen.push(...intelligencePositionen(p));
   } else {
     positionen.push({ text: `Grundgebühr ${p.stufe.name}`,
       menge: `${zahl(p.stufe.planerInklusive)} Planer, ${zahl(p.stufe.standorteInklusive)} Standort${p.stufe.standorteInklusive === 1 ? "" : "e"} inklusive`,
@@ -1160,9 +1330,11 @@ export function baueRechnung(db, m, monatISO) {
        aber mit null — sonst fragt jemand, wo sein Paket geblieben ist. */
     /* G9: nicht berechnete Pakete (Zustand < 5, Pilot) erzeugen keine Position (paketlogik.js). */
     positionen.push(...paketPositionen(p, eur));
+    /* Intelligence und Zusatzcredits (nur mit ausdrücklicher Zustimmung gebucht, nie rabattfähig): aus der Preisquelle. */
+    positionen.push(...intelligencePositionen(p));
     if (g.rabatt > 0)
-      positionen.push({ text: "Vereinbarter Nachlass", menge: "", einzel: "",
-        betrag: `−${Math.round(g.rabatt * 100)} %` });
+      positionen.push({ text: { jahresvorauszahlung: "Jahresvorauszahlung", pilot: "Pilotrabatt" }[g.rabattArt] || "Vereinbarter Nachlass",
+        menge: "", einzel: "", betrag: `−${nachlassProzentText(g.rabatt)}` });
   }
 
   if (p.anteil < 1)
@@ -1207,6 +1379,9 @@ export const offeneErfassung = (m, p, bis) => {
     /* WP-15: Ein abgelehnter oder zurückgezogener Antrag lässt sich neu stellen; offen/freigegeben/erfasst nicht. */
     const erf = m.erfassung && m.erfassung[`${p.id}|${d}`];
     if (erf && !(erf.selbstauskunft && ["abgelehnt", "zurueckgezogen"].includes(erf.selbstauskunft.status))) continue;
+    /* Gestempelter Tag (auch: laufender Nachtdienst, vergessenes Gehen): Die Selbstauskunft lehnt der Server ab —
+       „Zeiten bestätigen“ führte nur in diese Absage. Dieselbe Regel wie dort; der Weg ist die Korrektur am Stempel. */
+    if (!stempelAbgleich(m, p.id, d).ok) continue;
     out.push(d);
   }
   return out;
@@ -1222,6 +1397,14 @@ export const offeneErfassung = (m, p, bis) => {
    - recht:    gesetzliche Vorgabe — „gelesen" ankreuzen, Grund freiwillig
    Die Maschine selbst (Planungsassistent) setzt weiter nur Einteilungen
    ohne Befund; der Mensch darf über den Warndialog abweichen. */
+/** Die handelnde Person fürs Protokoll. `sitz.rolle` ist in der App immer „kunde" (nur der Betreiber weicht
+    ab); die tatsächliche Rolle steht an der Person. */
+export const handelndePerson = (sitz) => {
+  const p = (sitz && sitz.person) || null;
+  return { personId: p ? p.id : null, name: p ? `${p.vorname} ${p.nachname}` : "unbekannt",
+    rolle: (p && p.rolle) || (sitz ? sitz.rolle : null) };
+};
+
 /* Stufen, Gründe und Protokolleinträge stehen in src/warnstufen.js. */
 
 
@@ -1388,7 +1571,8 @@ export function preisAnteilig(db, m, ym) {
      übernommen. Ein Betrieb kann im August kostenlos sein und im September
      zahlen — der Rechnungslauf im Oktober darf dann nicht die Augustlage
      verwenden. */
-  const g = monatspreis(m, p.tarifwert, ym, heute());
+  const g = monatspreis(m, p.tarifwert, ym, heute(), p.rechnung.gesamt, p.rechnung.rabatt && p.rechnung.rabatt.art,
+    p.rechnung.rabatt ? p.rechnung.rabatt.prozent : 0, p.rechnung.festbetrag);
   const grund = g.netto;
   const zahlt = p.zahlt && !g.frei && !g.ausgesetzt;
 
@@ -1416,10 +1600,28 @@ export function zuschlagsbasisFuer(m, ym) {
   if (fb) return fb.zb && typeof fb.zb === "object" ? fb.zb : null;
   return lohnSchalter("zuschlagsbasis") ? zuschlagsbasisRechnung(m) : null;
 }
-/** Zuschlagsrelevante Stunden einer Person in einem Monat. */
-export function zuschlagStunden(m, p, ym) {
+/* Lohnausgabe eines unvollendeten Monats (Betreiberentscheidung 2026-12-12 Nr. 5): keine künftige Planzeit. */
+/** Läuft der Monat noch oder liegt er vor uns (und ist er nicht abgeschlossen)? */
+export const monatUnvollendet = (m, ym, stichtag = heute()) => !monatAbgeschlossen(m, ym) && String(ym) >= stichtag.slice(0, 7);
+/** Letzter Tag, den der Zwischenstand einer Lohnausgabe auch ohne bestätigte Ist-Zeit enthält: gestern. */
+export const lohnBisTag = (stichtag = heute()) => addDays(stichtag, -1);
+/**
+ * Liegt der Dienst `da` vom Tag `d` noch (teilweise) vor uns? Künftige Tage immer; heute und ein Dienst von gestern über
+ * Mitternacht, solange keine bestätigte Ist-Zeit vorliegt.
+ */
+function nochNichtGeleistet(m, p, d, da, stichtag) {
+  if (d > stichtag) return true;
+  const ist = m.erfassung && m.erfassung[`${p.id}|${d}`];
+  if (ist && ist.bestaetigt) return false;
+  if (d === stichtag) return true;
+  if (d !== lohnBisTag(stichtag)) return false;
+  const ende = (da.zweiterAbschnitt && da.zweiterAbschnitt.ende) || da.ende;
+  return !!da.start && !!ende && ende <= da.start;
+}
+/** Zuschlagsrelevante Stunden einer Person in einem Monat. Mit `stichtag` nur die davor geleisteten Dienste. */
+export function zuschlagStunden(m, p, ym, stichtag = null) {
   const ohneIst = !istVerfuegbar(m, p, zeitraumMonat(ym));
-  return memo(m, `zus|${p.id}|${ym}`, () => {
+  return memo(m, `zus|${p.id}|${ym}|${stichtag || ""}`, () => {
     const [y, mo] = ym.split("-").map(Number);
     const n = dim_(y, mo - 1);
     const r = { nacht: 0, sonntag: 0, feiertag: 0, samstag: 0, gesamt: 0 };
@@ -1427,16 +1629,18 @@ export function zuschlagStunden(m, p, ym) {
     const stand = zuschlagStand(m, ym);
     /* W9-Lohn 4: abgeschlossen die eingefrorene Zuschlagsbasis, offen die des Betriebs — nur mit dem Lohnschalter. */
     const zb = zuschlagsbasisFuer(m, ym);
+    /* 5B (Rechenstand 5): Stunden, die nicht auf einer bestätigten Ist-Zeit beruhen — Plan oder vorläufiges Ist. */
+    const herkunft = zuschlagHerkunftLeer();
     try {
       for (let i = 1; i <= n; i++) {
         const d = `${ym}-${pad(i)}`;
         /* Abgeschlossener Monat: der eingefrorene Dienst und seine Ist-Dauer (WP-16, Review H1). */
         const t = istTag(m, p, d);
         const da = t.da;
-        if (!da) continue;
+        if (!da || (stichtag && nochNichtGeleistet(m, p, d, da, stichtag))) continue;
         const gearbeitet = t.idn.std;
         r.gesamt += gearbeitet;
-        zuschlagTagAddieren(m, p, d, da, r, stand, zb);
+        zuschlagTagNachGrundlage(m, p, d, da, r, stand, zb, herkunft);
       }
     } catch (e) {
       /* P2-12 (Variante B): Ein Kalendertag, den es nicht gibt, wirft in zeitpunktAusWanduhr. Die Oberfläche bricht
@@ -1455,20 +1659,77 @@ export function zuschlagStunden(m, p, ym) {
     /* Nacht-, Sonn- und Feiertagsanteile folgen dem Plan; die gearbeiteten
        Stunden gibt es ohne Ist-Daten nicht. */
     if (ohneIst) { r.gesamt = null; r.nichtVerfuegbar = true; }
+    /* 5B (Gegenprüfung 4): Ohne Ist-Zugang wären es in einem offenen Monat Planwerte — keine Zuschläge, sondern „nicht
+       verfügbar“. Abgeschlossene Monate bleiben, wie sie sind. */
+    if (ohneIst && !monatAbgeschlossen(m, ym)) Object.assign(r, { nacht: null, sonntag: null, feiertag: null, samstag: null, ohneIstZugang: true });
+    HERKUNFT.set(r, zuschlagHerkunftAnzeige(stand, fm, herkunft));
     return r;
   });
 }
+/* 5B: Herkunft je Ergebnis von zuschlagStunden — außerhalb des Ergebnisses, damit es (und alles, was daraus bytegleich
+   bleiben muss: Hashes, Golden-Werte abgeschlossener Monate) unverändert bleibt. */
+const HERKUNFT = new WeakMap();
+/** Herkunft der Zuschlagsstunden einer Person im Monat (5B); null, wenn keine Zahlen vorliegen. */
+export function zuschlagHerkunft(m, p, ym, stichtag = null) {
+  return HERKUNFT.get(zuschlagStunden(m, p, ym, stichtag)) || null;
+}
+/**
+ * Herkunft der Zuschlagsstunden (Betreiberentscheidung 13.12. Nr. 5B) für die Anzeige:
+ *   { grundlage: "ist"|"plan-alt", plan: {Art: h}, vorlaeufig: {Art: h} }
+ * Abgeschlossen aus dem Freeze (`zh`), offen gerechnet — beides gleich (abgeschlossen = offen). Rechenstand unter 5 (Altabschluss): „plan-alt“ — alle
+ * Zuschläge lagen damals auf der Planlage, eine Aufteilung gibt es nicht.
+ */
+function zuschlagHerkunftAnzeige(stand, fm, herkunft) {
+  const arten = ["nacht", "sonntag", "feiertag", "samstag"];
+  const rund = (x) => Object.fromEntries(arten.map((k) => [k, Math.round((Number(x[k]) || 0) * 100) / 100]));
+  if (stand < 5) return { grundlage: "plan-alt", plan: null, vorlaeufig: null };
+  if (fm) {
+    const zh = fm.zh && typeof fm.zh === "object" ? fm.zh : {};
+    const aus = (a) => Object.fromEntries(arten.map((k, i) => [k, Array.isArray(a) ? Number(a[i]) || 0 : 0]));
+    return { grundlage: "ist", plan: aus(zh.p), vorlaeufig: aus(zh.v) };
+  }
+  return { grundlage: "ist", plan: rund(herkunft.plan), vorlaeufig: rund(herkunft.vorlaeufig) };
+}
+/** Ein Satz zur Herkunft der Zuschlagsstunden einer Person (leer, wenn alles auf bestätigtem Ist beruht). */
+export function zuschlagHerkunftText(h) {
+  if (!h) return "";
+  if (h.grundlage === "plan-alt") return "Zuschläge nach Planlage (Abschluss vor Rechenstand 5).";
+  const namen = { nacht: "Nacht", sonntag: "Sonntag", feiertag: "Feiertag", samstag: "Samstag" };
+  const teil = (x) => Object.entries(x || {}).filter(([, v]) => v > 0).map(([k, v]) => `${namen[k]} ${String(v).replace(".", ",")} h`).join(", ");
+  const pl = teil(h.plan), vl = teil(h.vorlaeufig);
+  return [pl && `nach Plan: ${pl}`, vl && `vorläufiges Ist (nicht bestätigt): ${vl}`].filter(Boolean).join("; ");
+}
+/** Summe der Herkunft über alle Personen des Monats als Zeile fürs Blatt (5B); leer, wenn alles auf bestätigtem Ist beruht. */
+export function zuschlagHerkunftZeilen(m, ym) {
+  const summe = { grundlage: "ist", plan: {}, vorlaeufig: {} };
+  for (const p of m.personen || []) {
+    if (abschlussLuecke(m, p, ym)) continue;
+    const h = zuschlagHerkunft(m, p, ym);
+    if (!h) continue;
+    if (h.grundlage === "plan-alt") return [`Zuschlagsgrundlage: ${zuschlagHerkunftText(h)}`];
+    for (const q of ["plan", "vorlaeufig"]) for (const [k, v] of Object.entries(h[q] || {}))
+      summe[q][k] = Math.round(((summe[q][k] || 0) + v) * 100) / 100;
+  }
+  const t = zuschlagHerkunftText(summe);
+  return t ? [`Zuschlagsstunden ohne bestätigte Ist-Zeit — ${t}.`] : [];
+}
+/** Fester Hinweis zur Grundlage der Zuschläge (5B) — eine Stelle für Abrechnungsdaten und Lohnausgabe. */
+export const ZUSCHLAG_GRUNDLAGE_HINWEIS = "Nacht-, Sonntags- und Feiertagszuschläge nach bestätigten Ist-Zeiten; ohne Bestätigung "
+  + "nach Plan (gekennzeichnet). Samstag nach Plan (fachlich offen). Steuerliche Behandlung (§ 3b EStG) prüft das Lohnbüro.";
+/** Der Hinweis nur, wenn der Monat mit Rechenstand ≥ 5 rechnet (offen immer; abgeschlossen nach seinem Rechenstand) — sonst leer wie vor 5B. */
+export const zuschlagGrundlageHinweis = (m, ym) => (zuschlagStand(m, ym) >= 5 ? ZUSCHLAG_GRUNDLAGE_HINWEIS : "");
+
 /**
  * Bewertet die Zuschläge in Ausgleichsstunden.
  * Bewusst ohne Entgelt: Löhne gehören in die Lohnabrechnung, nicht in die Planung.
  * Ausgegeben wird, was die Lohnstelle braucht — Stunden je Zuschlagsart.
  */
-export function zuschlagWert(m, p, ym) {
-  const std = zuschlagStunden(m, p, ym);
+export function zuschlagWert(m, p, ym, stichtag = null) {
+  const std = zuschlagStunden(m, p, ym, stichtag);
   /* P2-12 (Folgepunkt (3) Review #344): Ein Kalendertag, den es nicht gibt, liefert keine Stunden — dann auch keine
      Zeilen mit 0 und keine Summe, sondern „nicht verfügbar" (std[art] wäre null und || 0 rechnete still weiter). Je
      aktiver Regel bleibt eine Zeile ohne Wert (null, angezeigt „–"), damit Spalten einer Ausgabe nicht verrutschen. */
-  if (std && std.ungueltigerKalendertag) {
+  if (std && (std.ungueltigerKalendertag || std.ohneIstZugang)) {
     const fbU = eingefrorenerBetrieb(m, ym);
     const regelnU = fbU && Array.isArray(fbU.zs) ? fbU.zs : m.zuschlaege;
     return { std, zeilen: (regelnU || []).filter((z) => z.aktiv).map((z) => ({ regel: z, stunden: null, wert: null })),
@@ -1559,7 +1820,9 @@ export function urlaubskonflikte(m) {
   for (const [k, liste] of Object.entries(proTag)) {
     const [eid, d] = k.split("|");
     const grenze = (r.kontingent && r.kontingent[eid]) || m.einstellungen.maxUrlaubJeEinheit;
-    if (liste.length > grenze) out.push({ einheitId: eid, datum: d, anzahl: liste.length, grenze, wuensche: liste });
+    /* Plätze belegen Personen: zwei überlappende Wünsche derselben Person sind ein Platz. */
+    const anzahl = new Set(liste.map((w) => w.personId)).size;
+    if (anzahl > grenze) out.push({ einheitId: eid, datum: d, anzahl, grenze, wuensche: liste });
   }
   out.sort((a, b) => (a.datum < b.datum ? -1 : 1));
   return out;
@@ -1658,7 +1921,7 @@ export function planeMonat(m, ym, grenzen = {}) {
   const ohneVorgaben = () => ({ vorgabenBudget: leeresVorgabenBudget(), vorgabenAutomatisch: false });
   /** Befunde ab Achtung ohne Vorgaben als Schlüssel (Regel und Text). */
   const harte = (st, p, d, dx) => new Set(hindernisBefunde(st, p, d, dx, ohneVorgaben())
-    .filter((x) => stufeRang(x.stufe) >= 2 && !String(x.regel).startsWith("vorgabe")).map((x) => `${x.regel}|${x.text}`));
+    .filter((x) => hindertVorschlag(x) && !String(x.regel).startsWith("vorgabe")).map((x) => `${x.regel}|${x.text}`));
   const verdraengungPruefen = (stand, vorher, d, hinweise) => {
     const liste = [];
     if (!verdraengt(bestand, stand, d, eigene, liste)) return null;
@@ -1683,7 +1946,7 @@ export function planeMonat(m, ym, grenzen = {}) {
       if (!daN) return "verdraengung";               // ohne Dienst danach (oder unbekannter Dienst): ungeprüft, nicht setzen
       if (!leisten(1)) return "aufwand";
       const bef = hindernisBefunde(stand, v.person, d, daN, { vorgabenBudget: ctx.vorgabenBudget, vorgabenAutomatisch: true });
-      if (bef.some((x) => stufeRang(x.stufe) >= 2)) return bef.some((x) => x.regel === "vorgabeOffen") && ctx.vorgabenBudget.ausgeschoepft ? "vorgabe" : "verdraengung";
+      if (bef.some(hindertVorschlag)) return bef.some((x) => x.regel === "vorgabeOffen") && ctx.vorgabenBudget.ausgeschoepft ? "vorgabe" : "verdraengung";
       /* Vorwärts: wer an d neu einen Dienst bekommt (vorher frei, hineingezogen), verlängert ggf. eine Folge danach wie eine Einteilung. */
       if (!v.vorher) {
         const f = folgeVorwaerts(vorher, v.person, d, daN, folgeLeisten, stand);
@@ -1807,7 +2070,7 @@ export function datenauskunft(m, personId) {
     : z.push("  —");
   z.push("", "ERFASSTE ZEITEN");
   const erf = Object.entries(m.erfassung || {}).filter(([k]) => k.startsWith(personId + "|"));
-  erf.length ? erf.forEach(([k, v]) => z.push(`  ${fDatum(k.split("|")[1])}: ${v.start || "wie geplant"}–${v.ende || ""}${v.grund ? ` (${v.grund})` : ""}`))
+  erf.length ? erf.forEach(([k, v]) => z.push(`  ${fDatum(k.split("|")[1])}: ${v.start || "wie geplant"}–${v.ende || ""}${zweiterZeiten(v)}${v.grund ? ` (${v.grund})` : ""}`))
     : z.push("  —");
   /* Monatsabschluss (WP-16, Nachtrag N6): wie die Auskunft des Servers (auskunft.mjs) — das eingefrorene Ist
      abgeschlossener Monate und die nach dem Abschluss abgewiesenen eigenen Stempel. */
@@ -1825,7 +2088,7 @@ export function datenauskunft(m, personId) {
     if (!e || typeof e !== "object") continue;
     for (const x of Array.isArray(e.abgewiesen) ? e.abgewiesen : [])
       if (x && String(x.personId) === String(personId))
-        abgew.push(`  ${fDatum(x.datum)}: ${x.art === "ende" ? "Ende" : "Beginn"}${x.zeit ? ` ${x.zeit}` : ""}${x.offline ? " (offline)" : ""}${x.anzahl > 1 ? ` · ${x.anzahl}×` : ""}`);
+        abgew.push(`  ${fDatum(x.datum)}: ${x.art === "ende" ? "Ende" : "Beginn"}${x.zeit ? ` ${x.zeit}` : ""}${x.abschnitt === 2 ? " (zweiter Abschnitt)" : ""}${x.offline ? " (offline)" : ""}${x.anzahl > 1 ? ` · ${x.anzahl}×` : ""}`);
     const n = e.abgewiesenGezaehlt && Number(e.abgewiesenGezaehlt[personId]);
     if (n) abgew.push(`  ${mon}: ${n} weitere (nur gezählt)`);
   }
@@ -2099,6 +2362,27 @@ export function eintrittUebernehmen(person, roh) {
   if (!t) return { ok: true, wert: bisher };
   const r = eintrittPruefen(t);
   return r.ok ? r : { ...r, wert: bisher };
+}
+
+/**
+ * W9-B3 / Review W14 L-1: Verlegt ein neuer Eintritt den Beginn der ersten Zugehörigkeit nach vorn? Dann { von (bisheriger
+ * Beginn), auf (neuer Eintritt), freigegeben (Monate „JJJJ-MM“ zwischen auf und dem Tag vor von mit freigegebenem Plan) },
+ * sonst null. Dieselbe Regel wie setzeEintritt: nur die früheste Zugehörigkeit, nur wenn sie später beginnt.
+ * @param {any} person
+ * @param {string | null} neu neuer Eintritt (JJJJ-MM-TT)
+ * @param {Record<string, any>} [freigaben] m.freigaben
+ */
+export function eintrittVerlegung(person, neu, freigaben = {}) {
+  const zug = person && Array.isArray(person.zugehoerigkeit) ? person.zugehoerigkeit : [];
+  if (!neu || !zug.length) return null;
+  const erste = zug.reduce((a, z) => (String(z.ab || "") < String(a.ab || "") ? z : a));
+  if (!erste.ab || !(erste.ab > neu)) return null;
+  const f = freigaben && typeof freigaben === "object" ? freigaben : {};
+  const bisMonat = addDays(erste.ab, -1).slice(0, 7);
+  const freigegeben = [];
+  for (let ym = neu.slice(0, 7); ym <= bisMonat; ym = addDays(`${ym}-28`, 7).slice(0, 7))
+    if (Object.prototype.hasOwnProperty.call(f, ym) && f[ym]) freigegeben.push(ym);
+  return { von: erste.ab, auf: neu, freigegeben };
 }
 
 /* IMP-1 Auflagen C/D/E/F: Hilfen der Importprüfung. */
@@ -2523,7 +2807,7 @@ export function tagesaufgaben(sitz) {
       const da = m.dienstarten.find((x) => x.id === t.dienstId);
       const st = stempelStand(m, p, d0);
       if (da && !st) push({ art: "stempel", dringend: true, ziel: "meine",
-        titel: `Heute ${da.name}`, text: `${da.start}–${da.ende} · noch nicht eingestempelt`, aktion: "Einstempeln" });
+        titel: `Heute ${da.name}`, text: `${da.start}–${da.ende}${zweiterZeiten(da)} · noch nicht eingestempelt`, aktion: "Einstempeln" });
       else if (da && st && !st.ende && !vorgang.veraltet) push({ art: "stempel", dringend: false, ziel: "meine",
         titel: `Im Dienst seit ${st.start}`, text: da.name, aktion: "Ausstempeln" });
     }
@@ -2535,7 +2819,7 @@ export function tagesaufgaben(sitz) {
         aktion: vorgang.veraltet ? "Ende erfassen" : "Ausstempeln" });
     const offen = offeneErfassung(m, p, addDays(d0, -1));
     if (offen.length) push({ art: "zeiten", dringend: false, ziel: "meine",
-      titel: `${offen.length} Zeiten bestätigen`, text: "Solange offen, bleibt das Stundenkonto eine Hochrechnung", anzahl: offen.length });
+      titel: offen.length === 1 ? "1 Zeit bestätigen" : `${offen.length} Zeiten bestätigen`, text: "Solange offen, bleibt das Stundenkonto eine Hochrechnung", anzahl: offen.length });
     const meineNachweise = p.qualifikationen.map((q) => nachweisStand(m, p, q))
       .filter((s) => s.stand === "abgelaufen" || s.stand === "laeuft_ab");
     if (meineNachweise.length) push({ art: "nachweis", dringend: meineNachweise.some((x) => x.stand === "abgelaufen"),
@@ -2654,7 +2938,7 @@ export function tagesband(m, datum) {
       const b = besetzung(m, datum)[da.id];
       const s = toMin(da.start);
       let e = toMin(da.ende); if (e <= s) e += 1440;
-      spuren.push({ da, von: s, bis: e, ueberNacht: e > 1440,
+      spuren.push({ da, von: s, bis: e, ueberNacht: e > 1440, ...(!da.start || !da.ende ? { ohneUhrzeit: true } : {}),
         anzahl: b.anzahl, soll: b.soll, status: b.status, personen: b.personen, ...(b.bedarfOffen ? { bedarfOffen: true } : {}) });
     }
     return spuren.sort((a, b) => a.von - b.von);
@@ -2883,7 +3167,7 @@ export function planVergleich(m, ym) {
       const damals = stand[k] !== undefined ? stand[k] : null;
       const jetztAb = m.abweichungen[k];
       const eid = einheitAm(p, d);
-      const plan = schichtfolgeAm(m, p, d, () => (eid && p.imSchichtdienst !== false ? einheitDienst(m, eid, d) : null));   // IMP-6: AUS wie bisher
+      const plan = schichtfolgeAm(m, p, d, () => (eid && imSchichtdienstAm(p, d) ? einheitDienst(m, eid, d) : null));   // IMP-6: AUS wie bisher
       const alt = damals !== null ? damals : plan;
       const neu = jetztAb !== undefined ? jetztAb : plan;
       if ((alt || "-") === (neu || "-")) continue;
@@ -3119,7 +3403,7 @@ export function kommandoSuche(sitz, nav, frage) {
 
   const aktionen = [
     ["krank", "Krankmeldung erfassen", darf(sitz, "plan.edit.unit")],
-    ["verfuegbarkeit", "Verfügbarkeit bearbeiten", sitz.person.imSchichtdienst !== false],
+    ["verfuegbarkeit", "Verfügbarkeit bearbeiten", sitz.person.imSchichtdienst !== false && sitz.person.rolle !== "betriebsrat"],
     ["assistent", "Planungsassistent starten", darf(sitz, "plan.edit.all")],
     ["wizard", "Schichtplanung einrichten", darf(sitz, "pattern.edit")],
     ["aushang", "Aushangplan drucken", darf(sitz, "plan.view.unit")],
@@ -3157,7 +3441,7 @@ export function briefingText(sitz) {
   const t = p.imSchichtdienst !== false ? personTag(m, p, heute()) : null;
   if (t && t.dienstId) {
     const da = m.dienstarten.find((x) => x.id === t.dienstId);
-    if (da) z.push(`Dein Dienst: ${da.name}, ${da.start}–${da.ende} Uhr`, "");
+    if (da) z.push(`Dein Dienst: ${da.name}, ${da.start}–${da.ende}${zweiterZeiten(da)} Uhr`, "");
   }
   if (!auf.length) z.push("Es liegt nichts an.");
   else { z.push(`${auf.length} ${auf.length === 1 ? "Vorgang" : "Vorgänge"}:`);
@@ -3173,11 +3457,14 @@ export function briefingText(sitz) {
    ========================================================================== */
 export function einrichtungsstand(m) {
   const aktivP = m.personen.filter((p) => imDienst(p, heute()));
-  const imDienstP = aktivP.filter((p) => p.imSchichtdienst !== false);
+  const schicht = aktivP.filter((p) => p.imSchichtdienst !== false);
+  const imDienstP = schicht.filter((p) => !istPlatzhalterName(p));
   const schritte = [
     { id: "personal", ziel: "personal", erledigt: imDienstP.length >= 2,
       titel: "Personal anlegen",
-      text: imDienstP.length === 0 ? "Noch niemand im Bestand — Liste einlesen oder einzeln anlegen"
+      text: imDienstP.length === 0
+        ? (schicht.length ? "Bisher nur Zugänge ohne Namen — Namen eintragen, Liste einlesen oder einzeln anlegen"
+          : "Noch niemand im Bestand — Liste einlesen oder einzeln anlegen")
         : `${imDienstP.length} Person${imDienstP.length === 1 ? "" : "en"} im Schichtdienst` },
     { id: "rollen", ziel: "personal", erledigt: aktivP.some((p) => ["planer", "subplaner"].includes(p.rolle)),
       titel: "Zugangsarten vergeben",
@@ -3426,8 +3713,11 @@ export function offeneUebergaben(m, tage = 3, einheitId = null) {
  * Mensch ändern die Zeilen nicht; der Server rechnet beim Bestätigen des Lohnexports dieselben Zeilen nach.
  * Unbrauchbarer Freeze (Version, Verzeichnis, Lohnarten): keine Zeilen — die Lohnausgabe nennt den Prüffall.
  * Altabschlüsse (Schema 1/2) rechnen wie bisher, gekennzeichnet als nicht reproduzierbar.
+ *
+ * Unvollendeter Monat: nur geleistete (bis gestern) oder bestätigte Dienste und keine Mehrarbeit (der Kontostand rechnet mit dem ganzen
+ * Monat). Nur die ausdrücklich vorläufige Ausgabe (`mitPlan`) enthält die Planzeit des ganzen Monats.
  */
-export function datevSaetze(m, ym) {
+export function datevSaetze(m, ym, { mitPlan = false } = {}) {
   const st = freezeStatus(m, ym);
   if (st && st.unbekannt) return [];
   /* Ab Revision 2 (WP-16c) nur die Differenz zur exportierten Revision — der gekennzeichnete Korrekturexport. */
@@ -3440,13 +3730,14 @@ export function datevSaetze(m, ym) {
   const la = (fb && "la" in fb ? fb.la : m.lohnarten) || LOHNARTEN_STD;
   /* W9-Lohn 3: offener Monat mit der Wahl „Zuwachs“ (nur mit dem Schalter) — vorläufig, wie das ganze offene Blatt. */
   const zuwachs = !fb && lohnSchalter("mehrarbeitWahl") && la.mehrarbeit && la.mehrarbeit.form === "zuwachs";
+  const stichtag = !mitPlan && monatUnvollendet(m, ym) ? heute() : null;
   const zeilen = [];
   for (const p of m.personen) {
     const fm = eingefrorenerMonat(m, p, ym);
     if (fm && (fm.i === 0 || fm.i === 1) ? fm.i !== 1 : !imDienst(p, `${ym}-28`)) continue;
     /* Freeze fehlt (N3): keine Zeilen statt 0 h — die Lohnausgabe nennt den Prüffall (lohnPruefZeilen, exportWarnung). */
     if (abschlussLuecke(m, p, ym)) continue;
-    const w = zuschlagWert(m, p, ym);
+    const w = zuschlagWert(m, p, ym, stichtag);
     const kto = stundenkonto(m, p, ym);
     const eintrag = (schluessel, stunden) => {
       if (!stunden || Math.abs(stunden) < 0.01) return;
@@ -3467,7 +3758,7 @@ export function datevSaetze(m, ym) {
          erfasste Zeit (Nachtrag vierter Review N-1, wie summeAusTagen im Freeze); ohne Ist-Zeit die Dauer an dem Tag. */
       const t = istTag(m, p, d);
       const da = t.da;
-      if (!da) continue;
+      if (!da || (stichtag && nochNichtGeleistet(m, p, d, da, stichtag))) continue;
       const std = t.idn && t.idn.std !== null && t.idn.std !== undefined && Number.isFinite(Number(t.idn.std)) ? Number(t.idn.std) : dauerAm(d, da);
       if (da.form === "bereitschaft") ber += std;
       else if (da.form === "ruf") ruf += std;   // nur die Form (P5, 2026-11-29), wie summeAusTagen (isteinfrieren.mjs)
@@ -3475,7 +3766,7 @@ export function datevSaetze(m, ym) {
     eintrag("bereitschaft", ber);
     eintrag("ruf", ruf);
     const ma = zuwachs ? kontoZuwachsOffen(m, p, ym) : kto;
-    if (Number.isFinite(ma) && ma > 0) eintrag("mehrarbeit", ma);
+    if (!stichtag && Number.isFinite(ma) && ma > 0) eintrag("mehrarbeit", ma);
   }
   return zeilen;
 }
@@ -3496,10 +3787,17 @@ export function lohnexportStand(m, ym) {
   return { monat: ym, abdruck: e.abdruck ?? null, stand: e.stand ?? null, revision: Number.isInteger(e.revision) ? e.revision : 1,
     zeilen: datevZeilenAbdruck(datevSaetze(m, ym)) };
 }
-/** Dateiname der Lohnausgabe: im abgeschlossenen Monat mit Revision und Prüfsumme (die Datei selbst bleibt im Format). */
-export function lohnausgabeDateiname(m, ym, endung) {
+/**
+ * Dateiname der Lohnausgabe: im abgeschlossenen Monat mit Revision und Prüfsumme (die Datei selbst bleibt im Format);
+ * im unvollendeten als Zwischenstand oder, mit Planzeit, ausdrücklich als vorläufig gekennzeichnet.
+ */
+export function lohnausgabeDateiname(m, ym, endung, { mitPlan = false } = {}) {
   const s = lohnexportStand(m, ym);
-  return `lohnausgabe_${dateiTeil(m.name || "")}_${ym}${s && s.abdruck ? `_${s.revision > 1 ? "korrektur_" : ""}r${s.revision}_${String(s.abdruck).slice(0, 12)}` : ""}.${endung}`;
+  const offen = monatUnvollendet(m, ym);
+  const vor = offen && mitPlan ? "VORLAEUFIG_mit_Planzeit_" : "";
+  const nach = s && s.abdruck ? `_${s.revision > 1 ? "korrektur_" : ""}r${s.revision}_${String(s.abdruck).slice(0, 12)}`
+    : offen && !mitPlan ? `_zwischenstand_${heute()}` : "";
+  return `lohnausgabe_${vor}${dateiTeil(m.name || "")}_${ym}${nach}.${endung}`;
 }
 
 /** Kategorien der Überstimmung offener oder geänderter Vormonate beim Lohnexport — dieselbe Liste wie der Server. */
@@ -3583,19 +3881,21 @@ export function ohneZeilenText(m, ym) {
  * Prüfsumme und Revision eines abgeschlossenen Monats stehen nicht in der Datei (das Spaltenformat bleibt, wie
  * Importe es erwarten), sondern im Dateinamen und im Blatt zum Gegenlesen (lohnausgabeText).
  */
-export function datevCSV(m, ym) {
+export function datevCSV(m, ym, wahl) {
   /* Feste Reihenfolge: Personalnummer, dann Lohnart. Vorher kam die Reihenfolge
      aus der Personalliste — zwei Ausgaben desselben Monats konnten sich
      unterscheiden, ohne dass sich eine Zahl geändert hatte. */
   /* Dieselbe Reihenfolge wie die Zeilen-Prüfsumme (datevReihenfolge, WP-16 Nachtrag vierter Review N-2). */
-  const z = datevSaetze(m, ym).slice().sort(datevReihenfolge);
+  const z = datevSaetze(m, ym, wahl).slice().sort(datevReihenfolge);
   const [jahr, monat] = ym.split("-");
+  /* Vorläufig mit Planzeit: auch in der Freitextspalte gekennzeichnet; Spalten und Lohnartennummern bleiben. */
+  const marke = wahl && wahl.mitPlan && monatUnvollendet(m, ym) ? "VORLÄUFIG mit Planzeit: " : "";
   const kopf = ["Personalnummer", "Nachname", "Vorname", "Lohnart", "Bezeichnung",
     "Stunden", "Monat", "Jahr"];
   const zeilen = [kopf.join(";")];
   /* Textfelder gegen Formel-Injection (SI-02), Zahlen über csvFeld. */
   for (const x of z) zeilen.push([csvText(x.personalnummer), csvText(x.nachname), csvText(x.vorname), csvText(x.lohnart),
-    csvText(x.bezeichnung), csvFeld(n2(x.stunden)), csvFeld(monat), csvFeld(jahr)].join(";"));
+    csvText(marke + x.bezeichnung), csvFeld(n2(x.stunden)), csvFeld(monat), csvFeld(jahr)].join(";"));
   return "\uFEFF" + zeilen.join("\r\n");
 }
 
@@ -3672,9 +3972,18 @@ export function lohnPruefZeilen(m, ym) {
  * gelöscht (A-3), Übertrag ohne Jahresbezug (A-4).
  */
 export const freezeGeloescht = (m, ym) => { const st = freezeStatus(m, ym); return !!st && st.grund === "geloescht"; };
+/** WP-16c: Während einer Korrektur ist der Monat offen — die Ausgabe trägt dann alle Werte, nicht die Differenz. */
+function korrekturLaeuftZeilen(m, ym) {
+  const e = m && m.monatsabschluss && m.monatsabschluss[ym];
+  const k = e && e.korrektur;
+  if (!k || (k.offen !== true && k.verworfen !== true)) return [];
+  return [`ACHTUNG: Der Lohnexport dieses Monats (Revision ${k.vonRevision}) ist bereits bestätigt, eine Korrektur läuft. `
+    + "Diese Ausgabe enthält alle Werte, nicht nur die Differenz — nicht an das Lohnbüro geben (sonst doppelt abgerechnet). "
+    + "Der Korrekturexport entsteht nach dem Abschluss.", ""];
+}
 export function freezeZeilen(m, ym) {
   const h = datevHinweise(m, ym);
-  if (!h) return [];
+  if (!h) return korrekturLaeuftZeilen(m, ym);
   const name = (x) => `  ${x.nachname || "?"}, ${x.vorname || "?"} (${x.personalnummer})`;
   const aus = [];
   /* Bestätigte Ausgabe gegen die heutige (A-3): Zeilen-Prüfsumme vergleichen, gelöschten Freeze benennen. */
@@ -3738,6 +4047,25 @@ export function ohneEintrittZeilen(m, ym) {
   return [`ACHTUNG: ${OHNE_EINTRITT_TEXT} (Prüffall) — ${f.length === 1 ? "1 Person ohne Eintrittsdatum fehlt" : `${f.length} Personen ohne Eintrittsdatum fehlen`} `
     + `in dieser Ausgabe, ihre Stempel sind gespeichert. ${rat}`,
   ...f.map((x) => `  ${ohneEintrittFallText(x)}`), ""];
+}
+
+/**
+ * Läuft der Monat noch (oder liegt er vor uns), enthalten Stunden und Zuschläge auch geplante, noch nicht geleistete
+ * Dienste — die Rechnung folgt dort dem Plan. Ausgaben und Ansicht sagen das; sonst null.
+ */
+export function planAnteilHinweis(m, ym, stichtag = heute()) {
+  if (monatAbgeschlossen(m, ym) || String(ym) < stichtag.slice(0, 7)) return null;
+  return `${monatText(ym)} ist noch nicht vorbei: Stunden und Zuschläge enthalten auch geplante, noch nicht geleistete Dienste (Planzeit).`;
+}
+
+/** Hinweis zur regulären Lohnausgabe eines unvollendeten Monats (Zwischenstand ohne künftige Planzeit); sonst null. */
+export function lohnZwischenstandHinweis(m, ym, stichtag = heute()) {
+  if (!monatUnvollendet(m, ym, stichtag)) return null;
+  const bis = lohnBisTag(stichtag);
+  return `${monatText(ym)} ist noch nicht vorbei: Die Lohnausgabe ist ein vorläufiger Zwischenstand `
+    + (bis < `${ym}-01` ? "und enthält nur bestätigte Ist-Zeiten. " : `mit Zeiten bis einschließlich ${fDatum(bis)} und bestätigten Ist-Zeiten von heute. `)
+    + "Sie enthält keine künftigen Planzeiten und keine Mehrarbeit (Kontostand erst nach Monatsende). "
+    + "Vergangene Tage ohne erfasste Ist-Zeit zählen mit der Planzeit; ein unbestätigter Dienst von gestern über Mitternacht zählt ab morgen.";
 }
 
 /** Rückfrage vor einem Lohn-Export: Prüffälle (WP-17) und Personen ohne Freeze im abgeschlossenen Monat (WP-16, N3). */
@@ -3805,6 +4133,9 @@ export function lohnausgabeText(m, ym) {
     ...(st ? [`Abschluss: Revision ${st.revision} · Prüfsumme ${st.abdruck} · Zeilen-Prüfsumme ${st.zeilen}`]
       : ["Monat nicht abgeschlossen — vorläufige Ausgabe, nicht als Lohnexport bestätigbar."]),
     ZUSCHLAGSBASIS_HINWEIS,
+    ...(zuschlagGrundlageHinweis(m, ym) ? [zuschlagGrundlageHinweis(m, ym)] : []),
+    ...zuschlagHerkunftZeilen(m, ym),
+    ...(lohnZwischenstandHinweis(m, ym) ? [`HINWEIS: ${lohnZwischenstandHinweis(m, ym)}`] : []),
     /* W9-Lohn 4: abweichende Zuschlagsbasis je Art (eingefroren oder, offen, mit Lohnschalter); sonst nichts. */
     ...zuschlagsbasisZeilen(zuschlagsbasisFuer(m, ym)).map((z) => `Zuschlagsbasis ${z}`),
     ...kontoVeraltetZeilen(m, ym),
@@ -4064,8 +4395,8 @@ export function vollExport(m0) {
   // Der gerechnete Plan wird ausgeschrieben — sonst wäre er ohne CENTRIC wertlos
   tabellen.dienstplan = [];
   const von = `${jahr}-01-01`, bis = `${jahr}-12-31`;
+  /* Alle Personen: Wer keiner Schichtfolge folgt (imSchichtdienst false), steht mit seinen ausdrücklichen Einteilungen im Plan. */
   for (const p of m.personen) {
-    if (p.imSchichtdienst === false) continue;
     for (let d = von; d <= bis; d = addDays(d, 1)) {
       const t = personTag(m, p, d);
       if (!t.dienstId && !t.abwesenheit) continue;
@@ -4073,6 +4404,7 @@ export function vollExport(m0) {
       tabellen.dienstplan.push({ personId: p.id, nachname: p.nachname, vorname: p.vorname, datum: d,
         dienst: da ? da.name : "", kurz: da ? da.kurz : "",
         start: da ? da.start : "", ende: da ? da.ende : "",
+        zweiterStart: (zweiterZeiten(da) && da.zweiterAbschnitt.start) || "", zweiterEnde: (zweiterZeiten(da) && da.zweiterAbschnitt.ende) || "",
         stunden: da ? n2(dauer(da)) : "",
         abwesenheit: t.abwesenheit ? abwArt(t.abwesenheit.art).label : "",
         quelle: t.quelle });
@@ -4086,11 +4418,15 @@ export function vollExport(m0) {
       tage: between(a.von, a.bis) + 1, notiz: a.notiz || "" };
   });
 
+  /* Geteilter Dienst: eigene Spalten für den zweiten Abschnitt der Ist-Zeit — nur wenn es einen gibt, sonst wie bisher. */
+  const geteilt = Object.values(m.erfassung || {}).some((v) => zweiterZeiten(v));
   tabellen.erfassung = Object.entries(m.erfassung || {}).map(([k, v]) => {
     const [pid, datum] = k.split("|");
     const p = m.personen.find((x) => x.id === pid);
     return { personId: pid, nachname: p ? p.nachname : "", datum,
-      start: v.start || "", ende: v.ende || "", stunden: v.stunden != null ? n2(v.stunden) : "",
+      start: v.start || "", ende: v.ende || "",
+      ...(geteilt ? { zweiterStart: v.zweiterAbschnitt?.start || "", zweiterEnde: v.zweiterAbschnitt?.ende || "" } : {}),
+      stunden: v.stunden != null ? n2(v.stunden) : "",
       notiz: v.notiz || "", status: zurPruefung(v) ? pruefFallText(istUngeplant(v) ? "ungeplant" : "lang") : v.bestaetigt ? (istUngeplant(v) ? UNGEPLANT_TEXT + ", bestätigt" : "bestätigt") : "offen" };
   });
 
@@ -4101,6 +4437,9 @@ export function vollExport(m0) {
       status: a.status, erstellt: a.erstellt, entschieden: a.entschieden || "",
       durch: a.durch || "", antwort: a.antwort || "" };
   });
+
+  /* Spalten für den zweiten Abschnitt nur, wenn ein Dienst im Plan einen hat — sonst wie bisher. */
+  if (!tabellen.dienstplan.some((z) => z.zweiterStart)) for (const z of tabellen.dienstplan) { delete z.zweiterStart; delete z.zweiterEnde; }
 
   tabellen.qualifikationen = m.personen.flatMap((p) =>
     (p.qualifikationen || []).map((q) => {

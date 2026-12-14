@@ -64,6 +64,16 @@ export function betreiberPflicht(env = process.env) {
 export const betreiberZweifaktorId = (codeSchluessel) =>
   createHash("sha256").update(`betreiber-code:${codeSchluessel}`).digest("hex");
 
+/**
+ * Kennung des AKTIVEN zweiten Faktors eines Betreibercodes, sonst null (ABN-S2-a Stufe 2: Anker der bekannten Herkunft).
+ * @param {any} store @param {string} codeSchluessel
+ * @returns {Promise<string|null>}
+ */
+export async function betreiberFaktorKennung(store, codeSchluessel) {
+  const st = await zweifaktorStand(store, betreiberZweifaktorId(codeSchluessel));
+  return st.aktiv && typeof st.faktorKennung === "string" ? st.faktorKennung : null;
+}
+
 /* --------------------------------------------------------------------------
    SI-P4: Zweiter Faktor auch für Leitung, Planung und Kunde
 
@@ -144,6 +154,17 @@ export function rollenSitzungOhneFaktor(s0, rolleJetzt = null, env = process.env
 /** Die id, unter der der zweite Faktor eines Leitungs-, Planungs- oder Kundencodes liegt. */
 export const rollenZweifaktorId = (codeSchluessel) =>
   createHash("sha256").update(`rollen-code:${codeSchluessel}`).digest("hex");
+
+/**
+ * Kennung des AKTIVEN zweiten Faktors eines Leitungs-, Planungs- oder Kundencodes, sonst null (ABN-S2-a Stufe 2:
+ * Anker der bekannten Leitungsherkunft).
+ * @param {any} store @param {string} codeSchluessel
+ * @returns {Promise<string|null>}
+ */
+export async function rollenFaktorKennung(store, codeSchluessel) {
+  const st = await zweifaktorStand(store, rollenZweifaktorId(codeSchluessel));
+  return st.aktiv && typeof st.faktorKennung === "string" ? st.faktorKennung : null;
+}
 
 /**
  * Review-Auflage N2: Vermerk am Zugang, dass für ihn ein zweiter Faktor eingerichtet ist (`zweiterFaktor: true`).
@@ -244,7 +265,7 @@ export const rollenZweifaktor = (a) => codeZweifaktor({ ...a, art: ART.rolle });
  * @param {{store: any, k: string, rumpf: any, codeSchluessel: string, kontoSchluessel?: string,
  *   altSchluessel?: string, name: string, art: typeof ART.betreiber, faktorVermerkt?: boolean,
  *   pflichtErzwungen?: boolean, ersteinrichtung?: boolean, verlustKontext?: any, nurHerkunft?: boolean}} a
- * @returns {Promise<{antwort?: Response, aktiv?: boolean}>}
+ * @returns {Promise<{antwort?: Response, aktiv?: boolean, faktorKennung?: string|null}>}
  */
 async function codeZweifaktor({ store, k, rumpf, codeSchluessel, kontoSchluessel, altSchluessel, name, art,
   faktorVermerkt = false, pflichtErzwungen = false, ersteinrichtung = false, verlustKontext = null,
@@ -582,7 +603,7 @@ async function codeZweifaktor({ store, k, rumpf, codeSchluessel, kontoSchluessel
     return { antwort: json({ fehler: `${art.pflichtText} Bitte zuerst `
       + "einrichten (zweifaktorAktion: beginnen, dann bestaetigen).", zweifaktor: "einrichten" }, 403) };
   }
-  return { aktiv: stand.aktiv };
+  return { aktiv: stand.aktiv, faktorKennung: stand.aktiv ? stand.faktorKennung : null };
 }
 
 /**

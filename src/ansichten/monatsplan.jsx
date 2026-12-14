@@ -18,7 +18,7 @@ import { Monatskennzahlen } from "../komponenten/monatskopf.jsx";
 import { Tagesfazit } from "./tagesfazit.jsx";
 import { Anheftungen } from "./anheftungen.jsx";
 import { PlanerVerteilung } from "./planer-steuerung.jsx";
-import { PlanerVorschlag } from "./planer-vorschlag.jsx";
+import { PlanerVorschlag } from "./planer-vorschlag.jsx"; import { PlanGutachten } from "./intelligence/Gutachten.jsx";
 import { PlanerVerbessern } from "../komponenten/planer-verbessern.jsx";
 import { Personenzeilen, personenDerEinheit, stundenSichtbar } from "./monatsplan-personen.jsx";
 import { PLANER_AN } from "../../server/lib/engine/planer.mjs";
@@ -236,6 +236,6 @@ export function Monatsplan({ sitz, ym, setYm, oeffneTag, akt, schmal,
       {/* V4.0-Schnitt (2026-11-29): ohne Freigabe des Planers (PLANER_AN) keine Planvorschlag-Fläche. Anheftungen und Verteilung
           bleiben: Anheftungen wirken auf die Ersatzsuche (einsatz.mjs), die Verteilung zeigt nur eine aktive Vorgabe (WP-I5). */}
       {PLANER_AN && <PlanerVorschlag m={m} ym={ym} sitz={sitz} akt={akt} />}
-      {PLANER_AN && <PlanerVerbessern m={m} ym={ym} sitz={sitz} akt={akt} />}
+      {PLANER_AN && <PlanerVerbessern m={m} ym={ym} sitz={sitz} akt={akt} />}<PlanGutachten ym={ym} sitz={sitz} oeffneTag={oeffneTag} />
     </div>);
 }

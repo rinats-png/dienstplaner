@@ -14,7 +14,7 @@
      gleich  Statuscodes, Antwortrümpfe, angelegte/geänderte/entfernte
              Ablagedateien (Bestand, Zugänge, Sitzungen, Protokoll, Marken,
              Sicherungen) müssen der Basis entsprechen — bis auf die unten
-             einzeln benannten, dokumentierten Abweichungen (B-1, B-2, B-4, B-5, B-6;
+             einzeln benannten, dokumentierten Abweichungen (B-1, B-2, B-4, B-5, B-6, B-8;
              B-4 = Fachprüfungsbericht der Wiederherstellung, P2-21/PR #419;
              B-5 = Preisversion neuer Betriebe, Preisentscheidung 03.12.2026;
              B-6 = Serverstempel `angelegtAm` neuer Personen, W52 Nacharbeit 2
@@ -28,13 +28,18 @@
 
    Aufruf: npx vitest run pruefungen/erstleitung-bestand-differenz.test.js --testTimeout=600000 --hookTimeout=900000
    ========================================================================== */
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { lauf, SCHALTER, uhrgetrieben } from "./hilfen/erstleitung-bestand-szenarien.mjs";
 import { sitzungAltweg } from "../src/app/zugangssitzung.js";
 import { ROLLENBEZEICHNUNG } from "../src/lib/rollen.js";
+import { AKTUELLE_PREISVERSION } from "../server/lib/preise.mjs";
+
+/* Zeitgrenze nur als Schutz gegen Hänger, keine Aussage der Prüfung: echte Prozesse bzw. große Abläufe brauchen unter
+   Last mehr als die Vorgabe von 5 s (die pruefung:*-Skripte setzen dafür eigene Werte, der Gesamtlauf nicht). */
+vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const GOLDEN = JSON.parse(readFileSync(new URL("./fixtures/erstleitung-bestand-differenz.golden.json", import.meta.url), "utf8"));
@@ -42,7 +47,7 @@ const kopie = (x) => JSON.parse(JSON.stringify(x));
 const NAMEN = Object.keys(GOLDEN.szenarien);
 const GLEICH = NAMEN.filter((k) => GOLDEN.szenarien[k].klasse === "gleich");
 const kipp = (praefix) => { const n = NAMEN.find((k) => k.startsWith(praefix)); if (!n) throw new Error(`Szenario ${praefix} fehlt`); return n; };
-const OHNE_PERSON = "Ihr Zugang ist keiner Person zugeordnet.";
+const OHNE_PERSON = "Dein Zugang ist keiner Person zugeordnet.";
 
 /* --------------------------------------------------------------------------
    BEKANNTE, DOKUMENTIERTE ABWEICHUNGEN (Bericht, Abschnitt „Befunde“).
@@ -111,7 +116,7 @@ function fachpruefungsbericht(szenario, x) {
 /** Genau zwei Formen: der gespeicherte Betrieb und die Sicht mit Preisgrundlage (Betreiber, Leitung) tragen beide Werte;
  *  die Sicht ohne Preisgrundlage (Planung, Beschäftigte, Betriebsrat …) bekommt nach der Katalogregel WEG nur die leere
  *  Liste und keine Version (sicht.mjs, wie die übrigen Vertragslisten). Jede andere Form oder ein anderer Wert ist rot. */
-const B5_VOLL = { preisversion: "2026-12-03", preisversionZustimmungen: [] };
+const B5_VOLL = { preisversion: AKTUELLE_PREISVERSION, preisversionZustimmungen: [] };
 const B5_WEG = { preisversionZustimmungen: [] };   // nach der Kopie (JSON) ohne den Schlüssel preisversion
 function preisfelder(szenario, x) {
   for (const f of x.b5 || []) {
@@ -138,6 +143,38 @@ function personenstempel(szenario, x) {
   expect(JSON.stringify(x), `${szenario}: B-6 nur an Personen`).not.toContain("\"angelegtAm\"");
 }
 
+/** B-7 (Betreiberentscheidung 12.12.2026): Die Anmeldung einer Leitung vermerkt `angemeldetAm` an ihrem Code
+ *  (lib/eigensperre.mjs). Genau dieses Feld an Leitungscodes fällt aus dem Vergleich; anderswo darf es nicht stehen. */
+function anmeldevermerk(szenario, x) {
+  const gehe = (o) => {
+    if (!o || typeof o !== "object") return;
+    if (o.rolle === "leitung") delete o.angemeldetAm;
+    Object.values(o).forEach(gehe);
+  };
+  gehe(x.ablage);
+  expect(JSON.stringify(x), `${szenario}: B-7 nur an Leitungscodes`).not.toContain("\"angemeldetAm\"");
+}
+
+/** B-8 (Nr. 46, 13.12.2026): Sicherungsschlüssel tragen Umfang und Zweck; ohne Angabe enthält ein neuer Schlüssel keine
+ *  Personaldaten (Inhalt „leitung“ statt „sicherung“, Kopffeld `personaldaten`). Genau diese Werte fallen aus dem Vergleich;
+ *  jeder andere Wert ist rot. */
+function schluesselumfang(szenario, x) {
+  const nimm = (o, feld, soll) => { if (o && o[feld] !== undefined) { expect(o[feld], `${szenario}: B-8 ${feld}`).toBe(soll); delete o[feld]; } };
+  for (const s of x.schritte || []) {
+    if (s.schritt === "Sicherungsschlüssel anlegen" && s.status === 200) { nimm(s.rumpf, "umfang", "betrieb"); nimm(s.rumpf, "zweck", "datensicherung"); }
+    if (/^Vollausgabe/.test(s.schritt) && s.status === 200 && s.rumpf) {
+      nimm(s.rumpf, "personaldaten", false); nimm(s.rumpf, "zweck", "datensicherung");
+      if (s.schritt === "Vollausgabe mit Sicherungsschlüssel") { expect(s.rumpf.inhalt, `${szenario}: B-8 Inhalt`).toBe("leitung"); s.rumpf.inhalt = "sicherung"; }
+    }
+  }
+  /* Ablage: dieselben Angaben am gespeicherten Schlüssel und in den zwei Protokollzeilen. */
+  for (const e of x.ablage || []) {
+    const d = e && e.wert && e.wert.daten; const w = e && e.wert;
+    for (const k of [w, d]) if (k && k.nurSicherung === true) { nimm(k, "umfang", "betrieb"); nimm(k, "zweck", "datensicherung"); }
+    for (const k of [w, d]) if (k && typeof k.zusatz === "string") k.zusatz = k.zusatz.replace(" · betrieb · datensicherung", "");
+  }
+}
+
 function bereinigt(szenario, ist) {
   const x = kopie(ist);
   personenstempel(szenario, x);
@@ -145,6 +182,8 @@ function bereinigt(szenario, ist) {
   ohneStrengAngabe(szenario, x);
   bindungBeimUmschluesseln(szenario, x);
   fachpruefungsbericht(szenario, x);
+  anmeldevermerk(szenario, x);
+  schluesselumfang(szenario, x);
   return x;
 }
 
@@ -163,6 +202,7 @@ function ohneRegime(x) {
   for (const s of y.schritte) if (s.rumpf && Array.isArray(s.rumpf.zugaenge))
     for (const z of s.rumpf.zugaenge) delete z.erstanmeldung;
   ohneStrengAngabe("kipp", y);
+  anmeldevermerk("kipp", y);
   return y;
 }
 

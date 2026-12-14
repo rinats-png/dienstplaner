@@ -71,7 +71,7 @@ export const FUNKTIONEN = deepFreeze({
   F7A: { name: "Altplan-Übernahme (Tabelle)", klasse: "D", zweck: "Spaltenköpfe und maskierte Beispiele → Dienstarten; Klarnamen bleiben lokal",
     rollen: PLANUNG, personenbezug: false, fremdtext: true, felder: [...DIENSTART, "qualifikation.vorhanden"] },
   F8: { name: "Schichtmodell-Analyse", klasse: "C", zweck: "Schichtfolge und Dienstarten bewerten, ohne Personen",
-    rollen: PLANUNG, personenbezug: false, fremdtext: false,
+    rollen: ["leitung"], personenbezug: false, fremdtext: false,
     felder: [...DIENSTART, "zyklus.tag", "kennzahl.wert", "einheit.vorhanden"] },
   F9: { name: "Hilfe-Assistent", klasse: "B", zweck: "Antwort nur aus dem Handbuch; keine Betriebsdaten",
     rollen: ["leitung", "planer", "mitarbeiter"], personenbezug: false, fremdtext: true, felder: [] },

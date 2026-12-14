@@ -72,37 +72,41 @@ const KETTE = Object.freeze({
   /* R */
   absageText: "R", betriebstag: "R", darf: "R", eintragFestFehler: "R", heuteBerlin: "R", inHaeppchen: "R",
   loeschwegKontrolliertAn: "R", nachgeben: "R", personalnummerText: "R", planNachtragAn: "R", protokoll: "R",
-  schichtmodellWirkungWirksam: "R", schreibumfang: "R", sperreAntwort: "R", unterRaumsperre: "R",
-  vollsichtSchichtmodelle: "R", zuVielAntwort: "R",
+  schichtmodellWirkungWirksam: "R", schreibumfang: "R", sperreAntwort: "R",   // unterRaumsperre: seit C2 um `kette` herum
+  vollsichtSchichtmodelle: "R", vorgangAusKopf: "R", zuVielAntwort: "R",
+  /* R, C2: Rückfall vor dem Lesen, Protokoll des Versuchs (gepuffert bzw. freigegeben) */
+  c2Rueckfall: "R", protokollDirekt: "R", cFreigeben: "R",
   /* A */
   anfrageMerken: "A", anfragePruefen: "A", bestandLesenStreng: "A", bestandSchreiben: "A", erstleitungRegimeVermerken: "A",
-  platzhalterPersonen: "A", sicherungAnlegen: "A", unveraenderteScherben: "A",
+  platzhalterPersonen: "A", sicherungAnlegen: "A", unveraenderteScherben: "A", istNachfolger: "A", schreibvorgangMerken: "A",
+  /* A, C2: Auswahl lesen und über den Segmentschreiber mit Parität schreiben */
+  teilwegAuswahl: "A", bestandLesenAuswahlStreng: "A", teilwegTeile: "A", teileSchreiben: "A",
   /* K */
   archivAngleichen: "K", archivFehler: "K", archivGeaendert: "K", aufgabenOhnePlatzhalter: "K", austrittFehler: "K",
-  austrittProtokollZeilen: "K", bestandDienstartOrtFehler: "K", bestandGrenzenFehler: "K", bestandKleingruppeFehler: "K",
+  austrittProtokollZeilen: "K", letzteLeitungFehler: "K", bestandDienstartOrtFehler: "K", bestandGrenzenFehler: "K", bestandKleingruppeFehler: "K",
   bestandRufmerkerFehler: "K", bestandRuhezeitFehler: "K", bestandStandorteFehler: "K", bestandTarifbindungFehler: "K",
   betriebslisteAendernPruefen: "K", betriebsratKontenZeilen: "K", dienstartenAngleichen: "K", dienstartenFehler: "K",
   eigenerMandant: "K", einheitenBedarfAngleichen: "K", einheitenBedarfFehler: "K", einsatzbereicheAngleichen: "K",
   einwilligungsAenderungen: "K", freigabeRuecknahmen: "K", gleicheIdentitaet: "K", jugendschutzProtokollZeilen: "K",
-  kiSteuerungProtokollZeilen: "K", kontobeginnProtokollZeilen: "K", krankBenachrichtigungZeilen: "K",
+  kiSteuerungProtokollZeilen: "K", kontobeginnProtokollZeilen: "K", kontobuchungProtokollZeilen: "K", krankBenachrichtigungZeilen: "K",
   krankProtokollZeilen: "K", modellKuerzungFehlerBestand: "K", modelleMitDienstartBetrieb: "K", modulProtokollZeilen: "K",
   neueBetriebsKennungen: "K", personalnummerFristNeu: "K", personalnummerKonflikt: "K", personalnummerVerlaufVoll: "K",
   rechnungenPruefen: "K", schichtzuordnungProtokollZeilen: "K", startsaldoEintragProtokollZeilen: "K", startsaldoProtokollZeilen: "K",
   uebertragProtokollZeilen: "K", vertretungArtProtokollZeilen: "K",
   /* M */
   abschlussWiderspruch: "M", abweichungenTeilrollen: "M", aenderungAusserhalbFenster: "M", anonymeKennungen: "M",
-  beruehrteVersionenSchritte: "M", direkteAenderungGesperrt: "M", erfassungPauseFehlerSchritte: "M",
+  beruehrteVersionenSchritte: "M", direkteAenderungGesperrt: "M", erfassungPauseFehlerSchritte: "M", erfassungZweiterAbschnittFehler: "M",
   kalendertagFehlerSchritte: "M", nachtraegeKuerzen: "M", nachtragFormFehler: "M", nachtragVermerken: "M",
   nachtragsfeldSetzen: "M", planNachtragPruefen: "M", selbstErfassungWiderspruchSchritte: "M", sichtBetrieb: "M",
-  stempelSichernSchritte: "M", stempelWiderspruchSchritte: "M", teileAnwenden: "M", teileVersionenSchritte: "M",
+  antragTagFehltSchritte: "M", veraltet: "M", veraltetIn: "M", stempelSichernSchritte: "M", stempelWiderspruchSchritte: "M", teileAnwenden: "M", teileVersionenSchritte: "M",
   /* U */
   fachpruefungOffen: "U", fachpruefungUebermittlungAsync: "U", sammelAnzahlSetzen: "U", schutzEntferntAnzahl: "U",
   schutzKonfliktMitteilungen: "U", strukturAenderung: "U", strukturBremse: "U",
   /* G */
   bestandFuerAntwort: "G", personenAngleichen: "G", pruefeGestaltSchritte: "G", schrumpfung: "G", speicherwegAnonym: "G",
-  uebergabenAngleichen: "G", zusammenfuehren: "G",
+  uebergabenAngleichen: "G", zusammenfuehren: "G", konfliktAntwort: "G",
   /* L */
-  loeschlaufVorbereiten: "L", ohneWirkung: "L", standortLoeschen: "L", stichtage: "L",
+  loeschlaufVorbereiten: "L", nachweiseFaellig: "L", ohneWirkung: "L", standortLoeschen: "L", stichtage: "L",
   /* Helfer aus daten.mjs selbst (oberste Ebene und Hüllen im Handler); Inhalt transitiv NICHT verfolgt */
   altZu: "K", antwort: "R", entscheidetKorrekturen: "L", entscheidetL: "L", finde: "L", gestaltVorab: "K",
   groesseMerken: "R", sicherungenAusduennen: "A", sichtbarIn: "M", sitzungEntscheidetAlt: "L",
@@ -110,7 +114,8 @@ const KETTE = Object.freeze({
 
 /** Die Kette von daten.mjs: vom Eintritt in die Raumsperre des Schreibwegs bis zu ihrem Ergebnis. */
 function ketteAus(text) {
-  const anfang = text.indexOf("const gesperrt = await unterRaumsperre(s.bestand, async () => {");
+  /* C2: Die Kette ist die Funktion `kette` (Versuch auf der Auswahl und Stufe 1 laufen dieselbe Kette). */
+  const anfang = text.indexOf("const kette = async (c) => {");
   const ende = text.indexOf("return { erg, jetzt, zuSchreiben, stempelVerworfen, teilAntwort };", anfang);
   if (anfang < 0 || ende < 0) return null;
   const importiert = new Map();
@@ -174,13 +179,17 @@ const INVARIANTEN = Object.freeze({
   betriebsfolgeFortschreiben: "Verlauf der Betriebsliste (W225)",
   korrekturMitwirkendeEintragen: "Mitwirkende an einer laufenden Korrekturrevision (WP-16c)",
   loeschungenVermerken: "Löschbuch für jeden Schreibweg (S-4)",
+  verknuepfungenMerken: "Verknüpfungen gleicher Personalnummer (Variante A, 12.12.2026)",
 });
 
 describe("Variante C, Ausgangsstand 2: Schreiber-Parität (heute)", () => {
   const b = lesen("server/lib/bestand.mjs");
-  const voll = funktionsrumpf(b, "export function bestandSchreiben(") + funktionsrumpf(b, "async function bestandSchreibenGesperrt(");
+  /* C5: die Nebenspuren (F36-Zeile, Löschbuch, Verknüpfungen) liegen in einer gemeinsamen Hilfe beider Schreiber. */
+  const nebenspuren = funktionsrumpf(b, "async function nebenspurenNachSchreiben(");
+  const voll = funktionsrumpf(b, "export function bestandSchreiben(") + funktionsrumpf(b, "async function bestandSchreibenGesperrt(")
+    + nebenspuren;
   const teil = funktionsrumpf(b, "export function teileSchreiben(") + funktionsrumpf(b, "async function teileSchreibenGesperrt(")
-    + funktionsrumpf(b, "function teileGeprueft(");
+    + funktionsrumpf(b, "function teileGeprueft(") + funktionsrumpf(b, "async function paritaetHerstellen(") + nebenspuren;
   /* Aufruf oder Übergabe als Funktion (`.map(berichtigungenAbgleichen)`), Kommentare nicht gewertet. */
   const ohneKommentar = (t) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
   const hat = (rumpf) => Object.keys(INVARIANTEN).filter((n) => new RegExp(`\\b${n}\\b`).test(ohneKommentar(rumpf)));
@@ -194,9 +203,12 @@ describe("Variante C, Ausgangsstand 2: Schreiber-Parität (heute)", () => {
     expect(hat(voll)).toEqual(Object.keys(INVARIANTEN));
   });
 
-  it("heute: der Segmentschreiber stellt vier davon nicht her (C5 muss sie für den Teilweg herstellen, dann hier umstellen)", () => {
+  it("C5: der Segmentschreiber mit Parität stellt alle her außer den Mitwirkenden einer Korrektur (dort Stufe 1, teilweg-auswahl.mjs)", () => {
+    expect(nebenspuren.length).toBeGreaterThan(500);
     const fehlt = Object.keys(INVARIANTEN).filter((n) => !hat(teil).includes(n));
-    expect(fehlt).toEqual(["berichtigungenAbgleichen", "plandatenFristSichern", "korrekturMitwirkendeEintragen", "loeschungenVermerken"]);
+    expect(fehlt).toEqual(["korrekturMitwirkendeEintragen"]);
+    /* Ohne die Option bleibt der Segmentschreiber (Stempeln, Abschluss, Wirkungsbeginn) wie bisher. */
+    expect(funktionsrumpf(b, "export function teileSchreiben(")).toContain("if (opt.paritaet !== true) return unterRaumsperre(raum, () => teileSchreibenGesperrt(store, raum, teile, opt));");
   });
 });
 

@@ -39,8 +39,9 @@ describe("W155 Nachweise als Tabelle", () => {
   it("Tabelle mit Kopf Person, Nachweis, Stand; vorhandene Stapelung bis 480 px; Filter in der Listenkarte", async () => {
     const html = await zeige("leitung");
     expect(html).toMatch(/<table class="raster raster-stapel"/);
-    const kopf = [...html.matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map((m) => m[1]);
-    expect(kopf).toEqual(["Person", "Nachweis", "Stand", ""]);
+    /* Zwischenabnahme C-3: die letzte Spalte (Knöpfe) trägt den nur für Bildschirmleser lesbaren Namen „Aktionen“ statt eines leeren th. */
+    const kopf = [...html.matchAll(/<th[^>]*>(.*?)<\/th>/g)].map((m) => m[1].replace(/<[^>]*>/g, ""));
+    expect(kopf).toEqual(["Person", "Nachweis", "Stand", "Aktionen"]);
     const karte = html.indexOf('class="karte');
     const filter = html.indexOf('role="tablist"');
     expect(karte).toBeGreaterThan(-1);

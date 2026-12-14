@@ -19,6 +19,8 @@ import { fKurz } from "./datum.js";
 import { uid } from "./format.js";
 import { REGELSTAND } from "../regelwerk.js";
 import * as SP from "../speicher.js";
+import { zuteilungVeraltet, vergabeVeraltet } from "./veraltet.js";
+import { behalten } from "./mitteilungsliste.js";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 
@@ -49,7 +51,7 @@ const jetztText = () => new Date().toLocaleString("de-DE", { timeZone: "Europe/B
 function tauschPlan(m, { id, interessentId }) {
   const a = (m.anfragen || []).find((x) => x.id === id);
   const pA = a && m.personen.find((x) => x.id === a.personId), pI = m.personen.find((x) => x.id === interessentId);
-  if (!a || !pA || !pI) return null;
+  if (!a || !pA || !pI || zuteilungVeraltet(m, id, interessentId, null)) return null;
   const daVon = (p) => (p ? m.dienstarten.find((x) => x.id === personTag(m, p, a.von).dienstId) : null);
   if (schutzSperre(m, pI, a.von, daVon(pA)) || schutzSperre(m, pA, a.von, daVon(pI))) return null;
   const t1 = personTag(m, pA, a.von), t2 = personTag(m, pI, a.von);
@@ -60,7 +62,7 @@ function vergabePlan(m, { asId, personId, best }) {
   const a = (m.ausschreibungen || []).find((x) => x.id === asId);
   const p = m.personen.find((x) => x.id === personId);
   const da = a && m.dienstarten.find((x) => x.id === a.dienstId);
-  if (!a || !p) return null;
+  if (!a || !p || vergabeVeraltet(m, asId, personId, best)) return null;
   if (schutzSperre(m, p, a.datum, da)) return null;
   if (abwesenheitAm(m, personId, a.datum)) {
     if (!(best && best.abwesenheitAufheben)) return null;
@@ -111,7 +113,7 @@ function tauschDanach(k, { id, interessentId }) {
         ? { ...x, status: "genehmigt", partnerId: interessentId, antwort: `getauscht mit ${name(m, interessentId)}` } : x)),
       nachrichten: [
         baueMitteilung(m, a.personId, "antragEntschieden", `Tausch am ${fKurz(a.von)} bestätigt`, `Getauscht mit ${name(m, interessentId)}.`, "meine"),
-        ...(m.nachrichten || [])].filter(Boolean).slice(0, 400) };
+        ...(m.nachrichten || [])].filter(Boolean).filter(behalten) };
   }, "Tausch zugeteilt");
 }
 function vergabeDanach(k, { asId, personId }) {
@@ -128,7 +130,7 @@ function vergabeDanach(k, { asId, personId }) {
       aenderungen: [{ id: uid("c"), personId, datum: a.datum, von: "-", nach: a.dienstId,
         zeit: jetzt, regelstand: REGELSTAND.version, vorlauf: vorlauf(a.datum) }, ...(m.aenderungen || [])].slice(0, 800),
       ausschreibungen: m.ausschreibungen.map((x) => (x.id !== asId ? x : { ...x, status: "vergeben", vergebenAn: personId, vergebenZeit: jetzt })),
-      nachrichten: [...nachr, ...(m.nachrichten || [])].slice(0, 400) };
+      nachrichten: [...nachr, ...(m.nachrichten || [])].filter(behalten) };
   }, "Offene Schicht vergeben");
 }
 
@@ -169,7 +171,7 @@ function abwesenheitAufgehoben(m, { personId, tag, dienst }) {
   const r = abwesenheitTagAufheben(m, personId, tag);
   const n = baueMitteilung(m, personId, "antragEntschieden", `${abwArt(abw.art).label} am ${fKurz(tag)} aufgehoben`,
     `Die Planung teilt dich für ${dienst} ein. Der übrige Zeitraum bleibt bestehen.`, "meine");
-  return { ...m, abwesenheiten: r.abwesenheiten, nachrichten: [n, ...(m.nachrichten || [])].filter(Boolean).slice(0, 400) };
+  return { ...m, abwesenheiten: r.abwesenheiten, nachrichten: [n, ...(m.nachrichten || [])].filter(Boolean).filter(behalten) };
 }
 const AUFGEHOBEN = "Abwesenheit aufgehoben, Einteilung nicht gespeichert: ";
 const NICHT_AUFGEHOBEN = "Die Aufhebung der Abwesenheit ist nicht gespeichert — eingeteilt wurde nicht. Bitte nach dem Speichern erneut versuchen.";

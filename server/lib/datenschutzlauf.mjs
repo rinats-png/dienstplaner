@@ -24,8 +24,9 @@
    regelt BETRIEB-SICHERUNG (restic), nicht diese Ablage.
 
    Die Spur (centric-spur, Protokoll) wird nach 30 Tagen gelöscht
-   (schutz.mjs, spurAufraeumen) — bisher nur nebenbei, wenn der Betreiber
-   zufällig die Lage ansah.
+   (schutz.mjs, spurAufraeumen). Durchgesetzt wird das täglich und
+   unabhängig vom Modus dieses Laufs in spurfrist.mjs (RECHT-1 R-06);
+   Schritt 4 unten bleibt, ist aber derselbe, idempotente Aufruf.
 
    Sicherheitsgurte (Review WP-26):
 
@@ -54,6 +55,9 @@
    datenschutzlauf:letzter.
    ========================================================================== */
 
+import { planhistorieNachfuehren } from "./planhistorie.mjs";
+import { rueckmeldungenNachfuehren } from "./rueckmeldung.mjs";
+import { nachweiseNachfuehren, nachweiseLesen } from "./einsatz-nachweis-ablage.mjs";
 import { vorschau, berichtstext, aufbewahrungFehler, stichtage } from "./aufbewahrung.mjs";
 /* F23 (a), W183: raeumen mit kontrolliertem Standort-Schritt (ohne Schalter dasselbe wie aufbewahrung.mjs). */
 import { raeumen } from "./standortloeschung.mjs";
@@ -66,6 +70,7 @@ import { heuteBerlin } from "./zeiterfassung.mjs";
 import { altlinksBereinigen } from "./kalender-altlinks.mjs";
 import { testansprueche } from "./provisionierung.mjs";
 import { bestaetigungEntfernen } from "./mailbestaetigung.mjs";
+import { standEntfernen } from "./aenderungsstand.mjs";
 import { loeschwegKontrolliertAn } from "./schalter.mjs";
 
 export const VERMERK = "datenschutzlauf:letzter";
@@ -202,6 +207,7 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln }) {
         if (g && g.bestand && Array.isArray(g.bestand.mandanten)) {
           const berichte = [];
           const mandanten = [];
+          const nachweisZiele = [];
           for (const m of g.bestand.mandanten) {
             if (!m || typeof m !== "object" || !Array.isArray(m.personen)) { mandanten.push(m); continue; }
             /* Ungültige Fristen: überspringen und melden — nie mit einem
@@ -213,6 +219,8 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln }) {
               mandanten.push(m);
               continue;
             }
+            /* N08C: Nachweise verlängerter Einsätze liegen neben dem Bestand — auch dran, wenn dort nichts fällig ist. */
+            nachweisZiele.push(m);
             const plan = vorschau(m, heute, { gesperrt });
             /* S-8: was nur an vorläufigen Regeln hängt — gezählt, nicht gelöscht. */
             if (gesperrt.size) {
@@ -249,7 +257,17 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln }) {
             berichte.push({ m, mandant, bericht });
             mandanten.push(mandant);
           }
-          if (berichte.length) {
+          /* N08C: Was bei den Nachweisen fällig ist (Stand dieses Laufs, neu Anonymisierte), steht vor dem Löschen fest —
+             der Betrieb wird dann gesichert, auch wenn am Bestand selbst nichts zu löschen ist. */
+          const nachweisArbeit = [];
+          for (const m of nachweisZiele) {
+            const stand = mandanten.find((x) => x && x.id === m.id) || m;
+            const fristTag = darf("plandaten") ? heute : null;
+            const r = await nachweiseNachfuehren(store, raum, stand, { fristTag, zaehlen: true });
+            if (r.entfernt || r.geleert) nachweisArbeit.push({ m, stand, fristTag, r });
+          }
+          const zuSichern = loeschen ? [...new Set([...berichte.map((x) => x.m), ...nachweisArbeit.map((x) => x.m)])] : [];
+          if (zuSichern.length) {
             /* Schutzsicherung vor dem löschenden Schreiben — wie im PUT-Pfad
                bei auffälligem Verlust (daten.mjs). Sie ist der Rückweg: Scheitert
                sie, wird in diesem Raum nichts gelöscht (Betreiberentscheidung
@@ -262,8 +280,9 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln }) {
             /* S-3: begrenzt — je betroffenem Betrieb nur dieser Betrieb (umfang „betrieb“, Rückweg über betriebAusSicherung),
                nicht der ganze Raum; eigene Kategorie mit höchstens VORLAUF_TAGE Tagen (sicherungsPlan). */
             try {
-              for (const { m } of berichte)
-                await sicherungAnlegen(store, raum, betriebsSicherung(g.bestand, { betrieb: m }, { stand: g.stand, jetzt }),
+              for (const m of zuSichern)
+                await sicherungAnlegen(store, raum, betriebsSicherung(g.bestand, { betrieb: m },
+                  { stand: g.stand, jetzt, einsatzNachweise: await nachweiseLesen(store, raum, m.id) }),
                   { jetzt, metadata: { zeit: jetzt.toISOString(), durch: VORLAUF_DURCH, automatisch: "ja", vorlauf: "datenschutzlauf",
                     mandantId: String(m.id) } });
             } catch (e) {
@@ -271,6 +290,8 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln }) {
               await protokoll("fehler", "system", "datenschutzlauf", `${raum}: Sicherung fehlgeschlagen, Änderung nicht durchgeführt (${code})`);
               throw Object.assign(new Error(`Sicherung fehlgeschlagen, Änderung nicht durchgeführt (${code})`), { sicherung: true });
             }
+          }
+          if (berichte.length) {
             const erg = await bestandSchreiben(store, raum, { ...g.bestand, mandanten },
               { erwarteterStand: g.stand, durch: "Löschlauf (Aufbewahrungsfristen)", sperrVermerk: true });
             if (!erg.ok) throw new Error("Konflikt beim Schreiben");
@@ -281,8 +302,23 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln }) {
               /* E-9, Review-Folgepunkt N4: Bestätigung und offener Code anonymisierter Personen sofort weg. */
               const vorher = new Set(m.personen.filter((p) => p && p.anonym !== true).map((p) => String(p.id)));
               for (const p of Array.isArray(mandant && mandant.personen) ? mandant.personen : [])
-                if (p && p.anonym === true && vorher.has(String(p.id))) await bestaetigungEntfernen(store, raum, m.id, p.id);
+                if (p && p.anonym === true && vorher.has(String(p.id))) {
+                  await bestaetigungEntfernen(store, raum, m.id, p.id);
+                  await standEntfernen(store, raum, p.id, m.id);   // WP-I24: Stand „zuletzt gesehen“ der Änderungsübersicht
+                }
             }
+          }
+          for (const { m, stand, fristTag, r } of nachweisArbeit) {
+            if (loeschen) await nachweiseNachfuehren(store, raum, stand, { fristTag });
+            const feld = loeschen ? "nachweiseGeraeumt" : "nachweiseFaellig";
+            vermerk[feld] = (vermerk[feld] || 0) + r.entfernt + r.geleert;
+            await protokoll("loeschlauf", "system", loeschen ? "erfolg" : "vorschau",
+              `${raum}/${m.id}: Einsatznachweise, ${r.entfernt} entfernt, ${r.geleert} Begründungen gelöscht${loeschen ? "" : " (fällig)"}`);
+          }
+          /* 1B: Historische Pläne nur mit der Anonymisierung nachziehen — ihre 24 Monate sind vorläufig und löschen nichts. */
+          if (loeschen) for (const m of mandanten) if (m && m.id !== undefined) {
+            await planhistorieNachfuehren(store, raum, m);
+            await rueckmeldungenNachfuehren(store, raum, m);
           }
         }
         /* 1b. Abbilder veröffentlichter Planversionen (WP-23 Option C, P18-6): mit der Plandatenfrist ihres Betriebs (ganzer Monat

@@ -13,6 +13,7 @@
 import { Icon } from "../gestalt/icons.jsx";
 import { Seg } from "../ui/bausteine.jsx";
 import { fKurz, DOW } from "../lib/datum.js";
+import { zweiterZeiten, zeitText } from "../lib/format.js";
 import { abwArt } from "../lib/fachlogik.js";
 import { addDays, dow, pad } from "../regelwerk.js";
 import { lesbar } from "../ui/thema.js";
@@ -111,15 +112,22 @@ export function ZeitachseWoche({ zeilen, heuteD, jetztMin, oeffneTag, aus }) {
           return (
             <div key={z.datum} className={`uv-za-tag${heute ? " heute" : ""}${aus && aus(z.datum) ? " aus" : ""}`}>
               <div className="datum"><small>{DOW[dow(z.datum)]}</small><b>{Number(z.datum.slice(8))}</b></div>
-              <div className="spur" style={{ height: z.lagen * LAGE_H }}>
+              <div className="spur" style={{ height: (z.lagen + (z.ohne ? 1 : 0)) * LAGE_H }}>
                 {z.teile.map((t) => (
                   <button key={t.key} type="button"
                     className={`uv-za-band${t.ton ? ` ${t.ton}` : ""}${t.fortsetzung ? " weiter" : ""}`}
                     style={{ left: pct(t.von), width: pct(t.bis - t.von), top: t.lage * LAGE_H, "--f": t.da.farbe,
-                      color: lesbar(t.da.farbe) }}
-                    aria-label={`${t.text ? `${t.text} · ` : ""}${t.da.name} ${t.da.start}–${t.da.ende}${t.fortsetzung ? " (vom Vortag)" : ""} · ${fKurz(z.datum)} öffnen`}
-                    title={`${t.da.name} ${t.da.start}–${t.da.ende}`}
+                      color: lesbar(t.da.farbe, 6) }}
+                    aria-label={`${t.text ? `${t.text} · ` : ""}${t.da.name} ${t.da.start}–${t.da.ende}${zweiterZeiten(t.da)}${t.fortsetzung ? " (vom Vortag)" : ""} · ${fKurz(z.datum)} öffnen`}
+                    title={`${t.da.name} ${t.da.start}–${t.da.ende}${zweiterZeiten(t.da)}`}
                     onClick={() => oeffneTag(z.datum)}>{t.text}</button>))}
+                {z.ohne && <div className="uv-za-ohne">
+                  {z.ohne.map((t) => (
+                    <button key={t.key} type="button" className={`uv-za-band${t.ton ? ` ${t.ton}` : ""}`}
+                      style={{ "--f": t.da.farbe, color: lesbar(t.da.farbe, 6) }}
+                      aria-label={`${t.da.name} · ${zeitText(t.da)} · ${t.text} · ${fKurz(z.datum)} öffnen`}
+                      onClick={() => oeffneTag(z.datum)}>{t.da.name} · {zeitText(t.da)} · {t.text}</button>))}
+                </div>}
                 {heute && zeigtJetzt && <span className="uv-za-jetzt" style={{ left: pct(jetztMin) }} />}
               </div>
             </div>);
@@ -181,8 +189,8 @@ export function PlanWoche({ m, woche, heuteD, blaettern, waehle, fest }) {
             onClick={() => waehle(x.datum, x.t)}>
             <span className="datum"><small>{DOW[dow(x.datum)]}</small><b>{Number(x.datum.slice(8))}</b></span>
             {da ? (<>
-              <span className="uv-pw-dienst" style={{ "--f": da.farbe, color: lesbar(da.farbe) }}>{da.name}</span>
-              <span className="uv-leise">{da.start}–{da.ende}{da.ort ? ` · ${da.ort}` : ""}</span>
+              <span className="uv-pw-dienst" style={{ "--f": da.farbe, color: lesbar(da.farbe, 5.2) }}>{da.name}</span>
+              <span className="uv-leise">{zeitText(da)}{da.ort ? ` · ${da.ort}` : ""}</span>
             </>) : <span className="uv-leise">{x.abwesenheit ? abwArt(x.abwesenheit.art).label
               : x.t && x.t.quelle === "entwurf" ? "noch nicht veröffentlicht" : "frei"}</span>}
             {da && fest(x.datum) && <span className="uv-pill still">{FEST_EINGEPLANT_TEXT}</span>}

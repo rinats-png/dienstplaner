@@ -183,10 +183,11 @@ pruef("B7 /zustellung/status Betreiber (keine Person): 400", (await rufe(tBetr, 
 pruef("B7 /zustellung/schluessel ohne Sitzung: 401", (await rufe(null, "/zustellung/schluessel", "GET")).status === 401);
 const sch = await rufe(tA1, "/zustellung/schluessel", "GET");
 /* W60: Seit Befund W1-L2 (a45a5582, 03.12.) nennt die Antwort auch, ob die Mailbestätigung angeboten wird — ein
-   Wahrheitswert, im Prüflauf (Schalter aus) false. Weiter nichts darüber hinaus. */
-pruef("B7 /zustellung/schluessel mit Sitzung: 200, nur vapid, mail und mailbestaetigung (aus)", sch.status === 200
-  && JSON.stringify(Object.keys(JSON.parse(sch.text)).sort()) === JSON.stringify(["mail", "mailbestaetigung", "vapid"])
-  && JSON.parse(sch.text).mailbestaetigung === false, sch.text);
+   Wahrheitswert, im Prüflauf (Schalter aus) false. PUSH-1 nennt dazu, ob die Push-Anmeldung offen ist (Wahrheitswert).
+   Weiter nichts darüber hinaus. */
+pruef("B7 /zustellung/schluessel mit Sitzung: 200, nur vapid, mail, mailbestaetigung (aus) und pushAnmeldung", sch.status === 200
+  && JSON.stringify(Object.keys(JSON.parse(sch.text)).sort()) === JSON.stringify(["mail", "mailbestaetigung", "pushAnmeldung", "vapid"])
+  && JSON.parse(sch.text).mailbestaetigung === false && typeof JSON.parse(sch.text).pushAnmeldung === "boolean", sch.text);
 
 const bestanden = ergebnisse.filter((r) => r.ok).length;
 console.log(`\n${bestanden} von ${ergebnisse.length} Prüfungen bestanden.`);

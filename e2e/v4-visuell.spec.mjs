@@ -1,6 +1,7 @@
 /* V4-4: Visuelle QA der App-Oberfläche in Hell und Dunkel (Projekt "v4-visuell", playwright.config.mjs).
-   Geprüft je Ansicht (Anmeldung, Dienstplan, Mitarbeiter, Abwesenheiten, Einstellungen, Pakete; Beschäftigte: vier Reiter der Telefonschale) bei 375 px (Telefon) und
-   1280 px (Desktop), je Hell und Dunkel — mit den erfundenen Testdaten des Testservers (e2e/global-setup.mjs):
+   Geprüft je Ansicht (Anmeldung, Dienstplan, Mitarbeiter, Abwesenheiten, Einstellungen, Pakete; Beschäftigte: vier Reiter der Telefonschale
+   und die Rechneransicht) bei 375 px (Telefon) und 1280 px (Desktop), die Leitung auch bei 1024 px, die Telefonschale bei 375 und
+   1024 px, die Rechneransicht nur bei 1280 px, je Hell und Dunkel — mit den erfundenen Testdaten des Testservers (e2e/global-setup.mjs):
      K  axe color-contrast (WCAG 1.4.3), alle Funde gelten, außer als bekannt geführt (VISUELL_BEKANNT, V4-4-BEFUNDE.md)
      L  keine waagerechte Bildlaufleiste der Seite
      A  kein Hauptelement außerhalb der Breite und kein abgeschnittener Text (overflow hidden ohne Auslassungspunkte)
@@ -16,6 +17,7 @@ import { mkdirSync } from "node:fs";
 import { test, expect, anmelden, geheZu } from "./hilfen.mjs";
 import { BETREIBER_VAR } from "./umgebung.mjs";
 import { VISUELL_BREITEN, VISUELL_THEMEN, VISUELL_ANSICHTEN, VISUELL_BETREIBER_ANSICHT, VISUELL_BEKANNT, BILDER_ORDNER, VISUELL_BESCHAEFTIGTE_BREITEN, VISUELL_BESCHAEFTIGTE_ANSICHTEN,
+  VISUELL_LEITUNG_BREITEN, VISUELL_RECHNER_BREITE, VISUELL_RECHNER_ANSICHTEN,
   befundeTrennen, ungenutzteEintraege, layoutMessen, fokusMessen, FOKUS_AUSWAHL } from "./v4-visuell.mjs";
 
 /* Parallel: Die Flächen lesen nur; jeder Arbeiter hat seinen eigenen Raum (e2e/umgebung.mjs), zwei Arbeiter halbieren die Laufzeit. */
@@ -168,14 +170,15 @@ for (const b of VISUELL_BREITEN) {
 /* Angemeldete Flächen: je Thema EINE Anmeldung je Rolle; danach beide Breiten im selben Lauf (spart die langsame Anmeldung).
    Telefon zuerst (Reiter bzw. Schublade), dann Desktop (Kopfzeile mit Unterleiste). */
 for (const t of VISUELL_THEMEN) {
-  test(`Leitung ${t.thema}: Dienstplan, Mitarbeiter, Abwesenheiten, Einstellungen bei 375 und 1280 px`, async ({ page }, testInfo) => {
+  test(`Leitung ${t.thema}: Dienstplan, Mitarbeiter, Abwesenheiten, Einstellungen bei 375, 1024 und 1280 px`, async ({ page }, testInfo) => {
+    test.setTimeout(300_000); /* V4-4d: mehr Flächen je Anmeldung (Leitung 12, Beschäftigte 13) als die übrigen Tests */
     await page.setViewportSize({ width: VISUELL_BREITEN[0].w, height: VISUELL_BREITEN[0].h });
     await themaWaehlen(page, t);
     await anmelden(page, "leitung");
     await themaGilt(page, t.thema);
     const alle = [];
     const genutzt = new Set();
-    for (const b of VISUELL_BREITEN) {
+    for (const b of VISUELL_LEITUNG_BREITEN) {
       await breiteSetzen(page, b);
       for (const [flaeche, , ansicht, bereich] of VISUELL_ANSICHTEN) {
         await ansichtOeffnen(page, ansicht, bereich);
@@ -183,12 +186,13 @@ for (const t of VISUELL_THEMEN) {
         alle.push(...bewerten(await flaechePruefen(page), { flaeche, viewport: b.id, thema: t.thema, genutzt }, testInfo).map((x) => `[${flaeche} ${b.id}] ${x}`));
       }
     }
-    ungenutztMelden(alle, genutzt, VISUELL_ANSICHTEN.map((a) => a[0]), VISUELL_BREITEN.map((b) => b.id), t.thema);
+    ungenutztMelden(alle, genutzt, VISUELL_ANSICHTEN.map((a) => a[0]), VISUELL_LEITUNG_BREITEN.map((b) => b.id), t.thema);
     expect(alle, `Leitung ${t.thema}`).toEqual([]);
   });
 
   /* Beschäftigte (wichtigster Nutzer, Telefon): Telefonschale mit vier Reitern; 375 und 1024 px im selben Lauf. */
-  test(`Beschäftigte ${t.thema}: Heute, Mein Plan, Anliegen, Mehr bei 375 und 1024 px`, async ({ page }, testInfo) => {
+  test(`Beschäftigte ${t.thema}: Heute, Mein Plan, Anliegen, Mehr bei 375 und 1024 px, Rechneransicht bei 1280 px`, async ({ page }, testInfo) => {
+    test.setTimeout(300_000); /* V4-4d: mehr Flächen je Anmeldung (Leitung 12, Beschäftigte 13) als die übrigen Tests */
     await page.setViewportSize({ width: VISUELL_BESCHAEFTIGTE_BREITEN[0].w, height: VISUELL_BESCHAEFTIGTE_BREITEN[0].h });
     await themaWaehlen(page, t);
     await anmelden(page, "mitarbeiter");
@@ -204,6 +208,21 @@ for (const t of VISUELL_THEMEN) {
       }
     }
     ungenutztMelden(alle, genutzt, VISUELL_BESCHAEFTIGTE_ANSICHTEN.map((a) => a[0]), VISUELL_BESCHAEFTIGTE_BREITEN.map((b) => b.id), t.thema);
+
+    /* V4-4d: Umschalter unter „Mehr“ in die Rechneransicht, dort nur 1280 px, danach zurück in die Telefonschale. */
+    const rb = VISUELL_RECHNER_BREITE;
+    await breiteSetzen(page, rb);
+    await geheZu(page, "Mehr");
+    await page.getByRole("button", { name: /^Rechneransicht/ }).click();
+    await expect(page.locator(".m-tabs"), "Telefonschale verlassen").toHaveCount(0);
+    for (const [flaeche, ansicht, bereich] of VISUELL_RECHNER_ANSICHTEN) {
+      await ansichtOeffnen(page, ansicht, bereich);
+      await bildAblegen(page, `${flaeche}-${rb.id}-${t.thema}`);
+      alle.push(...bewerten(await flaechePruefen(page), { flaeche, viewport: rb.id, thema: t.thema, genutzt }, testInfo).map((x) => `[${flaeche} ${rb.id}] ${x}`));
+    }
+    ungenutztMelden(alle, genutzt, VISUELL_RECHNER_ANSICHTEN.map((a) => a[0]), [rb.id], t.thema);
+    await page.getByRole("button", { name: "Telefonansicht", exact: true }).click();
+    await expect(page.locator(".m-tabs"), "zurück in der Telefonschale").toHaveCount(1);
     expect(alle, `Beschäftigte ${t.thema}`).toEqual([]);
   });
 

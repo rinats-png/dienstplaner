@@ -89,6 +89,15 @@ export function neueWachbuchKennung() {
   return `wb-${roh}`;
 }
 
+/** Sichtbarer Text einer Absage. Ohne Antwort (Netz, Zeitgrenze) ist offen, ob gespeichert wurde — die Wiederholung trägt dieselbe
+    Kennung; bei abgelaufener Anmeldung steht sonst nur der interne Code da. @param {any} e */
+export function wachbuchFehlertext(e) {
+  if (e && (e.name === "TypeError" || e.name === "AbortError"))
+    return "Keine Antwort vom Server — ob der Eintrag gespeichert wurde, ist offen. Bitte unverändert erneut „Eintragen“: Er wird nicht doppelt angelegt.";
+  if (e && e.message === "nicht-angemeldet") return "Die Anmeldung ist abgelaufen. Der Eintrag wurde nicht gespeichert.";
+  return (e && e.message) || "Der Eintrag wurde nicht gespeichert.";
+}
+
 /** Die Felder, die hinausgehen — nie vonId, erfasst oder einheitId; nachtragZu nur mit Wert (E-4); begruendung nur mit Wert und
     nur an einem Nachtrag (Frist überschritten). */
 export function wachbuchAngabe({ id, datum, uhrzeit, objektId, art, text, nachtragZu = null, begruendung = null }) {
@@ -143,15 +152,17 @@ export function WachbuchEintrag({ k }) {
       const erg = await k.akt.wachbuchEintragen(wachbuchAngabe({ id, datum: k.datum, uhrzeit, objektId: ziel, art, text, nachtragZu: zu,
         begruendung: spaet ? begruendung : null }));
       setMeldung(`${erg.wiederholt ? "Schon eingetragen" : "Eingetragen"}: ${erg.eintrag.uhrzeit} · erfasst ${String(erg.eintrag.erfasst).slice(0, 16).replace("T", " ")} (Serverzeit, UTC)`);
-      setText(""); setKennung(""); setBezug(""); setBegruendung("");
+      /* Was während des Sendens neu getippt wurde, bleibt stehen. */
+      const leeren = (gesendet) => (jetzt) => (jetzt === gesendet ? "" : jetzt);
+      setText(leeren(text)); setKennung(""); setBezug(leeren(bezug)); setBegruendung(leeren(begruendung));
     } catch (e) {
-      setFehler((e && e.message) || "Der Eintrag wurde nicht gespeichert.");
+      setFehler(wachbuchFehlertext(e));
     } finally {
       setLaeuft(false);
     }
   };
   const aendern = (setter) => (ev) => { setter(ev.target.value); setKennung(""); };
-  return h("form", { "aria-label": "Wachbucheintrag", style: RAHMEN, onSubmit: (ev) => { ev.preventDefault(); absenden(); } },
+  return h("form", { "aria-label": "Wachbucheintrag", "data-ungespeichert": text.trim() || begruendung.trim() ? "" : undefined, style: RAHMEN, onSubmit: (ev) => { ev.preventDefault(); absenden(); } },
     h("strong", null, spaet ? "Nachtrag nach Ablauf der Frist" : nurNachtrag ? "Nachtrag zu einem Eintrag" : "Neuer Eintrag"),
     h("p", { style: { margin: 0 } }, WACHBUCH_FRIST_HINWEIS),
     h("label", { style: FELD }, "Objekt",

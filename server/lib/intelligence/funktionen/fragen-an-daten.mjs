@@ -38,10 +38,11 @@ import { bestandFuerRolle } from "../../rechte.mjs";
 import { addDays } from "../../regelwerk.mjs";
 import { personTag, besetzung, abwesenheitAm, stundenkonto, qualGueltig } from "../../engine/plan.mjs";
 import { mitTagesdatum } from "../../engine/zeit.mjs";
-import { imDienst, einheitAm } from "../../fachpruefung.mjs";
+import { imDienst, einheitAm, nachweisStand } from "../../fachpruefung.mjs";
 import { istEntwurfstag } from "../../planfreigabe.mjs";
 import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
 import { betriebIndexAusSitzung } from "../alias.mjs";
+import { sperrlisteBilden, textPruefen } from "../leckpruefung.mjs";
 import { gatewayAn, SCHALTER_AUS } from "../gateway/schalter.mjs";
 import { GatewayFehler } from "../gateway/codes.mjs";
 import { KiFehler } from "../fehler.mjs";
@@ -51,11 +52,14 @@ export const FRAGEN_GRENZEN = Object.freeze({ frage: FRAGE_MAX, zeilen: 100, per
 export const F6_ROLLEN = Object.freeze(["leitung", "planer", "subplaner", "mitarbeiter"]);
 export const F6_TEXT_NICHT_VERFUEGBAR = "nicht verfügbar";
 export const F6_TEXT_ABGELEHNT = "Diese Frage wird nicht beantwortet.";
-export const F6_TEXT_NICHT_ERLAUBT = "Diese Frage kann für Ihre Rolle nicht beantwortet werden.";
+export const F6_TEXT_NICHT_ERLAUBT = "Diese Frage kann für deine Rolle nicht beantwortet werden.";
 export const F6_TEXT_KEIN_TREFFER = "Diese Frage gehört nicht zu den unterstützten Abfragen.";
 export const F6_HINWEIS_AUSFAELLE = "Kurzfristige Ausfälle sind nicht berücksichtigt; bitte im Plan prüfen.";
 
 const TAG = /^\d{4}-\d{2}-\d{2}$/;
+/* Nur für die Vorprüfung vor dem Modell: Planungsdaten (ohne Jahr oder ab 2020) hält die Leck-Prüfung sonst für eine Kontaktangabe.
+   Ältere Jahre (Geburtsdaten) bleiben stehen und sperren weiter. */
+const ohnePlanungsdatum = (t) => t.replace(/(?<![\d.])\d{1,2}\.\d{1,2}\.(20[2-9]\d(?!\d)|(?!\d))|(?<![\d-])20[2-9]\d-\d{2}-\d{2}(?![\d-])/g, " ");
 const istObj = (w) => !!w && typeof w === "object" && !Array.isArray(w);
 const liste = (w) => (Array.isArray(w) ? w.filter(istObj) : []);
 const gleich = (a, b) => a !== null && a !== undefined && b !== null && b !== undefined && String(a) === String(b);
@@ -63,6 +67,7 @@ const tagGueltig = (s) => typeof s === "string" && TAG.test(s) && !Number.isNaN(
 const nachKennung = (a, b) => (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0);
 const name = (p) => `${p.vorname ?? ""} ${p.nachname ?? ""}`.trim();
 const dienstKurz = (da) => (typeof da.kurz === "string" ? da.kurz : (typeof da.name === "string" ? da.name : String(da.id)));
+const zweiterTeil = (da) => (da.zweiterAbschnitt && da.zweiterAbschnitt.start && da.zweiterAbschnitt.ende ? { zweiter: { beginn: da.zweiterAbschnitt.start, ende: da.zweiterAbschnitt.ende } } : {});
 const falt = (s) => String(s).normalize("NFC").toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss")
   .replace(/[^a-z0-9.\-\s]+/g, " ").replace(/\s+/g, " ").trim();
 const wort = (t, w) => new RegExp(`(^|[^a-z0-9])${w}([^a-z0-9]|$)`).test(t);
@@ -155,7 +160,7 @@ const ABFRAGEN = Object.freeze([
         /* W79 F7: ohne festgelegten Bedarf kein Soll und keine Differenz (nie als erfüllt), aber gekennzeichnet. */
         const offen = c.rolle !== "subplaner" && e.bedarfOffen === true;
         const soll = c.rolle === "subplaner" || offen ? null : e.soll;
-        return { dienstId: String(da.id), dienst: dienstKurz(da), beginn: da.start ?? null, ende: da.ende ?? null, ist: e.anzahl, soll,
+        return { dienstId: String(da.id), dienst: dienstKurz(da), beginn: da.start ?? null, ende: da.ende ?? null, ...zweiterTeil(da), ist: e.anzahl, soll,
           differenz: soll === null ? null : e.anzahl - soll, ...(offen ? { bedarfOffen: true } : {}) };
       }).filter((z) => z && (z.ist > 0 || z.bedarfOffen === true || (z.soll !== null && z.soll > 0)));
       return { geltung: sc.art, parameter: { datum: c.tag, dienstId: c.dienst }, antwort: { datum: c.tag, dienste: zeilen },
@@ -220,12 +225,38 @@ const ABFRAGEN = Object.freeze([
         if (!t.dienstId || abwesenheitAm(c.sicht, p.id, d)) continue;
         const da = liste(c.sicht.dienstarten).find((x) => gleich(x.id, t.dienstId));
         if (!da) continue;
-        zeilen.push({ datum: d, dienstId: String(da.id), dienst: dienstKurz(da), beginn: da.start ?? null, ende: da.ende ?? null, entwurf: istEntwurfstag(c.sicht, d, c.heute) });
+        zeilen.push({ datum: d, dienstId: String(da.id), dienst: dienstKurz(da), beginn: da.start ?? null, ende: da.ende ?? null, ...zweiterTeil(da), entwurf: istEntwurfstag(c.sicht, d, c.heute) });
       }
       return { geltung: "eigene", parameter: { von: c.heute, bis: addDays(c.heute, FRAGEN_GRENZEN.dienstTage - 1) },
         antwort: { dienste: zeilen }, quellen: [{ rechnung: "plan", von: c.heute, bis: addDays(c.heute, FRAGEN_GRENZEN.dienstTage - 1) }] };
     } },
+  /* WP-I31 Rest: Qualifikationsnachweise mit Ablaufdatum, die bald ablaufen oder abgelaufen sind. Nur leitung/planer (Betrieb). Nachweise ohne Datum
+     (nurStatus, etwa Masernschutz) und Qualifikationen mit Gesundheitsbezug im Namen kommen nie vor. */
+  { id: "qualifikation_ablauf", titel: "Ablaufende Qualifikationsnachweise", beispiel: "Welche Nachweise laufen bald ab?", rollen: ["leitung", "planer"],
+    muster: [[/ablauf|ablaeuft|abgelaufen|laeuft\b.*\bab\b|verfall|auffrisch|nachweise? .*(bald|gueltig)/, 3]],
+    rechne(c) {
+      const sc = umfang(c.sicht, c.rolle, c.ich, c.tag);
+      const zeilen = [];
+      for (const p of sc.personen) {
+        const ids = (Array.isArray(p.qualifikationen) ? p.qualifikationen : []).filter((q) => typeof q === "string" || typeof q === "number");
+        for (const qid of ids) {
+          const st = nachweisStand(c.sicht, p, qid, c.heute);
+          if (!st || st.nurStatus || !st.ablauf || !st.qual || st.qual.nurStatus) continue;
+          if (st.stand !== "laeuft_ab" && st.stand !== "abgelaufen") continue;
+          const bezeichnung = typeof st.qual.name === "string" && st.qual.name ? st.qual.name : String(qid);
+          if (frageGesundheit(`${bezeichnung} ${String(qid)}`) || GESUNDHEITSNAH.test(falt(`${bezeichnung} ${String(qid)}`))) continue;
+          zeilen.push({ personId: String(p.id), name: name(p), qualifikationId: String(qid), qualifikation: bezeichnung, ablauf: st.ablauf,
+            stand: st.stand === "abgelaufen" ? "abgelaufen" : "laeuft_ab", tage: st.tage });
+        }
+      }
+      zeilen.sort((a, b) => (a.ablauf < b.ablauf ? -1 : a.ablauf > b.ablauf ? 1 : a.personId < b.personId ? -1 : a.personId > b.personId ? 1 : a.qualifikationId < b.qualifikationId ? -1 : a.qualifikationId > b.qualifikationId ? 1 : 0));
+      const k = kappen(zeilen);
+      return { geltung: sc.art, parameter: { stichtag: c.heute }, antwort: { stichtag: c.heute, eintraege: k.zeilen, gekuerzt: k.gekuerzt },
+        quellen: [{ rechnung: "nachweise", datum: c.heute }] };
+    } },
 ]);
+/* Qualifikationen mit Gesundheitsbezug (Impfung, Untersuchung, Tauglichkeit …) gehören nie in eine Auskunft, auch nicht mit Ablaufdatum. */
+const GESUNDHEITSNAH = /impf|untersuch|tauglich|arbeitsmedi|vorsorge|hepatit|masern|attest|bescheinig|gesundheit/;
 
 export const FRAGEN_KATALOG = Object.freeze(ABFRAGEN.map((a) => Object.freeze({ id: a.id, titel: a.titel, beispiel: a.beispiel, rollen: Object.freeze([...a.rollen]) })));
 
@@ -254,6 +285,7 @@ export function abfrageZuordnen(frage) {
  *   funktionenFreigegeben?: Iterable<string>,
  *   gateway?: { ausfuehren: (sitzung: any, anfrage: any) => Promise<any> } | null,
  *   ausgeschlossenAm?: (sicht: any, tag: string) => Iterable<string|number>,   // Pflicht für „frei_am_tag“ (offene Fälle)
+ *   modellZuordnung?: boolean,                        // zweiter Schritt: das Modell darf eine Katalogkennung wählen (nur mit gateway; Vorgabe aus)
  *   bremse?: (person: string) => Promise<{ frei: boolean }> | { frei: boolean },
  * }} o
  */
@@ -281,14 +313,17 @@ export async function frageAnDaten(o) {
   if (frageGesundheit(bereinigt) || ABGELEHNT.test(t)) return { ...kopf, status: "abgelehnt", text: F6_TEXT_ABGELEHNT };
 
   const id = abfrageZuordnen(bereinigt);
-  const abfrage = ABFRAGEN.find((a) => a.id === id);
+  let abfrage = ABFRAGEN.find((a) => a.id === id);
   const verfuegbar = ABFRAGEN.filter((a) => a.rollen.includes(sitzung.rolle)).map((a) => ({ id: a.id, titel: a.titel, beispiel: a.beispiel }));
-  if (!abfrage) return { ...kopf, status: "keine_passende_abfrage", text: F6_TEXT_KEIN_TREFFER, verfuegbareAbfragen: verfuegbar };
-  const kennung = { id: abfrage.id, titel: abfrage.titel };
-  if (!abfrage.rollen.includes(sitzung.rolle)) return { ...kopf, status: "nicht_erlaubt", abfrage: kennung, text: F6_TEXT_NICHT_ERLAUBT, verfuegbareAbfragen: verfuegbar };
+  /* Zweiter Schritt (WP-I31 Rest, nur auf ausdrücklichen Wunsch des Aufrufers: `modellZuordnung: true`): findet die Regel keine Abfrage, darf das Modell
+     EINE Kennung aus dem Katalog der Rolle nennen. Parameter (Tag, Monat, Qualifikation, Dienst) liest weiter nur der Kern aus der bereinigten Frage. */
+  const modellZuordnen = !abfrage && o.modellZuordnung === true && !!o.gateway && typeof o.gateway.ausfuehren === "function" && rolleDarf(funktionEintrag("F6"), sitzung.rolle);
+  if (!abfrage && !modellZuordnen) return { ...kopf, status: "keine_passende_abfrage", text: F6_TEXT_KEIN_TREFFER, verfuegbareAbfragen: verfuegbar };
+  let kennung = abfrage ? { id: abfrage.id, titel: abfrage.titel } : null;
+  if (abfrage && !abfrage.rollen.includes(sitzung.rolle)) return { ...kopf, status: "nicht_erlaubt", abfrage: kennung, text: F6_TEXT_NICHT_ERLAUBT, verfuegbareAbfragen: verfuegbar };
 
   /* Fail closed: ohne die Ausschlussfunktion (offene Fälle gehören nicht in diese Schicht) wird „wer ist frei“ nicht gerechnet. */
-  if (abfrage.id === "frei_am_tag" && typeof o.ausgeschlossenAm !== "function") throw new KiFehler("KI_INTERN", "Verdrahtung unvollständig.");
+  if (((abfrage && abfrage.id === "frei_am_tag") || modellZuordnen) && typeof o.ausgeschlossenAm !== "function") throw new KiFehler("KI_INTERN", "Verdrahtung unvollständig.");
   const bestand = await o.ladeBestand(sitzung.bestand);
   const idx = betriebIndexAusSitzung(sitzung, bestand);
   if (idx === null) throw new KiFehler("KI_NICHT_GEFUNDEN", "Nicht gefunden.");
@@ -302,6 +337,24 @@ export async function frageAnDaten(o) {
     abweichungen: istObj(m.abweichungen) ? m.abweichungen : {}, einspruenge: liste(m.einspruenge), qualifikationen: liste(m.qualifikationen),
     einheiten: liste(m.einheiten), einstellungen: istObj(m.einstellungen) ? m.einstellungen : {} };
 
+  /* Zuordnung durch das Modell: nur wenn die Frage lokal keinen Klarnamen, keine Kontaktdaten und keinen Gesundheitsbegriff trägt (Klarnamen
+     verbleiben lokal); die Antwort muss genau eine Kennung aus dem Katalog der Rolle sein, sonst gilt „keine passende Abfrage“. */
+  let zuordnung = "regel";
+  if (!abfrage) {
+    let gewaehlt = null;
+    try {
+      const sperrliste = sperrlisteBilden({ personen: sicht.personen }, { raum: "" });
+      if (textPruefen(ohnePlanungsdatum(bereinigt), sperrliste).ok) {
+        const g = await o.gateway.ausfuehren(sitzung, { funktion: "F6", eingabe: { fremdtext: [`Frage: ${bereinigt}`, `Abfragen: ${verfuegbar.map((a) => a.id).join(", ")}`] } });
+        const wahl = g && g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
+        const k = g && g.kennzeichnung;
+        if (wahl && k && k.kiGestuetzt === true && k.entwurf === true && verfuegbar.some((a) => a.id === wahl)) gewaehlt = ABFRAGEN.find((a) => a.id === wahl);
+      }
+    } catch { /* der Text der Ausnahme verlässt das Modul nie */ }
+    if (!gewaehlt) return { ...kopf, status: "keine_passende_abfrage", text: F6_TEXT_KEIN_TREFFER, verfuegbareAbfragen: verfuegbar };
+    abfrage = gewaehlt; kennung = { id: abfrage.id, titel: abfrage.titel }; zuordnung = "modell";
+  }
+
   const tagParam = tagAusFrage(t, o.heute);
   if (tagParam === undefined) return { ...kopf, status: "parameter_ungueltig", abfrage: kennung, text: "Das Datum in der Frage ist ungültig." };
   const ctx = { ausgeschlossenAm: o.ausgeschlossenAm, sicht, rolle: sitzung.rolle, ich: sitzung.person, heute: o.heute, tag: tagParam || o.heute, tagGenannt: !!tagParam,
@@ -312,8 +365,10 @@ export async function frageAnDaten(o) {
   /* Optionaler Formulierungstext: nur leitung/planer, nur Gateway, nur die bereinigte Frage (nie das Ergebnis). */
   let modell = kopf.modell;
   const darfModell = rolleDarf(funktionEintrag("F6"), sitzung.rolle);
+  /* C-2: wie bei der Zuordnung bleiben Klarnamen, Kontakt-, Gesundheits- und Zugangsmuster lokal; bei Befund wird das Modell nicht gefragt. */
   if (darfModell && o.gateway && typeof o.gateway.ausfuehren === "function") {
     try {
+      if (!textPruefen(ohnePlanungsdatum(bereinigt), sperrlisteBilden({ personen: sicht.personen }, { raum: "" })).ok) throw new Error("lokal");
       const g = await o.gateway.ausfuehren(sitzung, { funktion: "F6", eingabe: { fremdtext: [`Frage: ${bereinigt}`] } });
       const text = g && g.status === "fertig" && g.ergebnis && typeof g.ergebnis.text === "string" ? g.ergebnis.text.trim() : "";
       const k = g && g.kennzeichnung;
@@ -321,6 +376,6 @@ export async function frageAnDaten(o) {
         modell = { status: "fertig", text, kennzeichnung: { kiGestuetzt: true, entwurf: true, geprueft: k.geprueft === true } };
     } catch { /* der Text der Ausnahme verlässt das Modul nie: er könnte die Frage tragen */ }
   }
-  return { funktion: "F6", quelle: "berechnet", status: "ok", abfrage: kennung, geltung: r.geltung, parameter: r.parameter,
+  return { funktion: "F6", quelle: "berechnet", status: "ok", abfrage: kennung, ...(zuordnung === "modell" ? { zuordnung } : {}), geltung: r.geltung, parameter: r.parameter,
     ...(r.hinweis ? { hinweis: r.hinweis } : {}), antwort: r.antwort, quellen: r.quellen, modell };
 }

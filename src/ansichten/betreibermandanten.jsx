@@ -1,7 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useState } from "react";
 import { betreiberSicht, stat, BRANCHEN, STATUS } from "../lib/fachlogik.js";
-import { H1, Btn, KpiRow, Kpi, Card, Pill, Sel, Field, Inp } from "../ui/bausteine.jsx";
+import { H1, Btn, KpiRow, Kpi, Card, CardHead, Pill, Sel, Field, Inp } from "../ui/bausteine.jsx";
 import { eur0, zahl, eur } from "../lib/format.js";
 import { C } from "../farben.js";
 import { fDatum } from "../lib/datum.js";
@@ -70,6 +70,27 @@ export function TarifwechselFormular({ s, akt, offenVorgabe = false }) {
     </section>);
 }
 
+/* Über „Neuer Mandant“ angelegte Betriebe liegen in eigenen Datenräumen, nicht in db.mandanten. */
+function EigeneDatenraeume({ protokoll }) {
+  const raeume = (protokoll || []).filter((p) => p && p.datenraum).map((p) => p.datenraum);
+  if (!raeume.length) return null;
+  return (
+    <Card style={{ marginTop: 20 }}>
+      <CardHead>Betriebe in eigenen Datenräumen</CardHead>
+      <div style={{ padding: "14px var(--pad-x)", fontSize: 13, color: C.dim, lineHeight: 1.55 }}>
+        Über „Neuer Mandant“ angelegt. Sie stehen nicht in der Liste oben und zählen nicht in die Kennzahlen.
+      </div>
+      {raeume.map((r) => (
+        <div key={r.raum} style={{ padding: "14px var(--pad-x)", borderTop: `1px solid ${C.lineSoft}` }}>
+          <div style={{ fontSize: 15, fontWeight: 620 }}>{r.name}</div>
+          <div style={{ fontSize: 12.5, color: C.dim, marginTop: 4 }}>
+            {(BRANCHEN.find((b) => b[0] === r.branche) || [])[1] || r.branche} · angelegt {fDatum(r.angelegt.slice(0, 10))} ·
+            {" "}{zahl(r.zugaenge)} Zugänge · Datenraum <code style={{ ...NUM }}>{r.raum}</code>
+          </div>
+        </div>))}
+    </Card>);
+}
+
 export function BetreiberMandanten({ db, akt, oeffne }) {
   const [neu, setNeu] = useState(false);
   const [form, setForm] = useState({ name: "", branche: "sicherheit", tarif: "pro", kontakt: "", anschrift: "" });
@@ -80,7 +101,7 @@ export function BetreiberMandanten({ db, akt, oeffne }) {
 
   return (
     <div>
-      <H1 sub="Je Kunde ein Mandant und eine Stufe. Was den Preis bewegt, entscheidet der Kunde selbst — ein zusätzlicher Planer-Zugang oder ein Standort über dem Kontingent."
+      <H1 sub="Je Kunde ein Mandant und eine Stufe. Was den Preis bewegt, entscheidet der Kunde selbst — ein zusätzlicher Planer-Zugang oder ein Standort über dem Kontingent. Identitätsklärung der Leitungen: unter „Selbststarts“."
         right={<Btn kind="primary" onClick={() => setNeu(true)}>Mandant anlegen</Btn>}>Mandanten</H1>
 
       <KpiRow>
@@ -158,6 +179,8 @@ export function BetreiberMandanten({ db, akt, oeffne }) {
             </Card>);
         })}
       </div>
+
+      <EigeneDatenraeume protokoll={db.protokoll} />
 
       <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 18, lineHeight: 1.55, maxWidth: 760 }}>
         Diese Ansicht enthält keine personenbezogenen Daten. Sichtbar sind Anzahl und Art der vergebenen

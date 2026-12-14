@@ -101,7 +101,8 @@ sind Entscheidungen des Betreibers.
 - **Sicherheit, vorhanden:** Ausfall der Anfragebremse, Widerrufbücher einschließlich Rücksprung, unlesbare Bestände,
   abgelehnte Zustellschlüssel, gehäufte 5xx/Lastabweisungen.
 - **Sicherheit, nicht erfasst** (kein Zähler oder Signal vorhanden bzw. nicht ausgewertet): gehäufte Fehlanmeldungen und
-  falsche zweite Faktoren, Abweisungen der Anmeldebremse, Betreiber- und Verwalteranmeldungen, Rechteverletzungen (403),
+  falsche zweite Faktoren, Abweisungen der Anmeldebremse (Ausnahme: Gesamtgrenze der Anmeldung mit Zugangscode, wenn
+  `CENTRIC_ALARM_ANMELDEBREMSE=true`; dieses Skript meldet sie als `gesund-sonstige`), Betreiber- und Verwalteranmeldungen, Rechteverletzungen (403),
   SSH-Anmeldungen am Host, Dateiintegrität, Zertifikatsablauf (nur indirekt über die externe Abfrage), verfügbare
   Sicherheitsupdates. Das braucht eigene Pakete (Zähler in der Anwendung bzw. Host-Härtung).
 - Die Wiederherstellungsprobe wird nicht über dieses Skript gemeldet (eigener Ping, `docs/BETRIEB-SICHERUNG.md`).

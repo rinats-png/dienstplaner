@@ -19,7 +19,7 @@
 
    Aufruf: npx vitest run pruefungen/erstleitung.test.js --testTimeout=120000
    ========================================================================== */
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, mkdir, writeFile, rm, readdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
@@ -27,6 +27,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { serverStarten } from "./hilfen/port.mjs";
 import { regimeAusBuchEntfernen } from "./hilfen/bestandsbetrieb-regime.mjs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { mandantAnlegen } from "../src/lib/mandant-anlage.js";
+import { Testablauf } from "../src/ansichten/testablauf.jsx";
+
+/* Zeitgrenze nur als Schutz gegen Hänger, keine Aussage der Prüfung: echte Prozesse bzw. große Abläufe brauchen unter
+   Last mehr als die Vorgabe von 5 s (die pruefung:*-Skripte setzen dafür eigene Werte, der Gesamtlauf nicht). */
+vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ADMIN = "erstleitung-" + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
@@ -296,7 +304,7 @@ describe("Teil 1: echter Server", { concurrent: false }, () => {
     const alt = await codeAblegen("erstl-a");
     const a = await anmelden(alt);
     expect(a.status).toBe(403);
-    expect(a.fehler).toBe("Ihr Zugang ist keiner Person zugeordnet.");
+    expect(a.fehler).toBe("Dein Zugang ist keiner Person zugeordnet.");
     expect(a.token).toBeUndefined();
     expect(await personenIn("erstl-a")).toHaveLength(1);
     /* Betrieb mit Personen, aber ohne Leitung; ein Erstanmeldecode, nachdem Personen eingespielt wurden: abgewiesen. */
@@ -436,7 +444,7 @@ describe("Teil 1b: streng ab der Anlage (neue Betriebe), Bestandsbetriebe unver�
     expect(z.zugaenge[0].erstanmeldung).toBeUndefined();
     const a = await anmelden(z.zugaenge[0].code);
     expect(a.status).toBe(403);
-    expect(a.fehler).toBe("Ihr Zugang ist keiner Person zugeordnet.");
+    expect(a.fehler).toBe("Dein Zugang ist keiner Person zugeordnet.");
     expect(a.token).toBeUndefined();
     /* Frischer leerer Betrieb, Leitungscode ohne Vermerk (wie ihn kein Endpunkt mehr ausstellt): ebenso. */
     await betriebAnlegen("erstl-neu3");
@@ -584,5 +592,23 @@ describe("Teil 2: Schreibfehler mitten im Vorgang (in-process, echte Ablage)", {
     for (const falsch of [{ demo: true }, { gesperrt: true }, { rolle: "planer" }, { mandantId: "m2" }, { erstleitung: { mandantId: "m2" } },
       { erstleitung: true }, { erstleitungVerbraucht: { grund: "angelegt" } }, { bestand: "" }])
       expect(erstleitungOffen({ ...e, ...falsch }, JETZT), JSON.stringify(falsch)).toBe(false);
+  });
+});
+
+/* Erststart (12.12.2026): Ein vom Betreiber neu angelegter Betrieb trug `stichtag: 1`; jede Seite meldete
+   „Noch NaN Tage im Testzeitraum … Bis zum 1 … Danach werden die Zugänge abgewiesen“. */
+describe("Testablauf-Leiste nach dem Anlegen durch den Betreiber", () => {
+  const leiste = (mandant) => renderToStaticMarkup(createElement(Testablauf, { mandant, darfEinrichten: true }));
+
+  it("neuer Betrieb: kein erfundenes Testende und keine Leiste", () => {
+    const m = mandantAnlegen({ name: "Probe GmbH", branche: "sicherheit" });
+    expect(m.status).toBe("test");
+    expect(m.stichtag).toBeNull();
+    expect(leiste(m)).toBe("");
+  });
+
+  it("Bestand mit der Zahl 1: keine Leiste; gesetztes Datum: Leiste wie bisher", () => {
+    expect(leiste({ status: "test", stichtag: 1 })).toBe("");
+    expect(leiste({ status: "test", stichtag: "2000-01-01" })).toContain("abgelaufen");
   });
 });

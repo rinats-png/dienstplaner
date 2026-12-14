@@ -64,13 +64,13 @@ describe("GET /starten/modus", () => {
       if (w === undefined) delete process.env[P]; else process.env[P] = w;
       const a = await anfrage("/starten/modus");
       expect(a.status, String(w)).toBe(200);
-      expect(await a.json(), String(w)).toEqual({ personengebunden: false });
+      expect(await a.json(), String(w)).toEqual({ personengebunden: false, rechtstextStand: "R3-test" });
     }
     process.env[P] = "true";
     const a = await anfrage("/starten/modus");
     expect(a.status).toBe(200);
     expect(a.headers.get("cache-control")).toBe("no-store");
-    expect(await a.json()).toEqual({ personengebunden: true });
+    expect(await a.json()).toEqual({ personengebunden: true, rechtstextStand: "R3-test" });
   });
 
   it("schreibt nichts: kein Raum, kein Konto, kein Zählerstand der Bremse", async () => {

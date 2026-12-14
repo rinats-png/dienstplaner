@@ -477,8 +477,9 @@ describe("Wächter (Befund §4.1): Zugangs- und Wiederherstellungsinformationen 
     /* Jede weitere Datei mit Mailversand macht diese Liste rot. Aufnehmen erst nach Prüfung: Empfänger nur eine
        bestätigte Adresse oder das eigene Postfach, kein Geheimnis und kein Code im Text, keine Kopfzeile aus
        ungeprüfter Eingabe, Drosselung. Die Begründung je Weg steht unten als eigene Prüfung.
-       W4 (Auftrag Koordinator 03.12.): kontakt.mjs (E-10) und kontofaktor-benachrichtigung.mjs (E-16) aufgenommen. */
-    expect(nutzer.sort()).toEqual(["server/funktionen/kontakt.mjs", "server/lib/kontofaktor-benachrichtigung.mjs",
+       W4 (Auftrag Koordinator 03.12.): kontakt.mjs (E-10) und kontofaktor-benachrichtigung.mjs (E-16) aufgenommen.
+       Nr. 32/33 (geprüft 13.12.): alarm-kanaele.mjs sendet nur an die vom Betreiber in der Konsole hinterlegte eigene Adresse, fester Text. */
+    expect(nutzer.sort()).toEqual(["server/funktionen/kontakt.mjs", "server/lib/alarm-kanaele.mjs", "server/lib/kontofaktor-benachrichtigung.mjs",
       "server/lib/mailbestaetigung.mjs", "server/lib/passwortzuruecksetzen.mjs",
       "server/lib/registrierung.mjs", "server/lib/verlustbenachrichtigung.mjs", "server/lib/versand.mjs"]);
     /* W6 I.11 Verlustfall: nur an die bestätigte Adresse eines Kontos der Person, nie person.email; ohne Link/Code. */

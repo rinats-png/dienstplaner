@@ -100,7 +100,7 @@ export function BalkenDiagramm({ daten, hoehe = 150, wert = "y", label = "label"
             </div>);
         })}
       </div>
-      <div style={{ display: "flex", gap: 3, marginTop: 8 }}>
+      <div className="balken-achse" style={{ display: "flex", gap: 3, marginTop: 8 }}>
         {daten.map((d, i) => (
           <span key={i} style={{ flex: 1, fontSize: 10, color: aktiv === i ? C.text : C.dimmer,
             fontWeight: aktiv === i ? 700 : 500, textAlign: "center", overflow: "hidden",

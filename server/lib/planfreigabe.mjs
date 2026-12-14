@@ -66,6 +66,28 @@ export const planFreigabePflicht = (m) => !!(m && istObj(m.einstellungen) && m.e
 export const planFreigabeAktiv = (m) => planFreigabePflicht(m) || freigegebeneMonate(m).size > 0;
 
 /**
+ * Betriebsrat und Entwurf (WP-23, Option C): Bis zur Rechtsentscheidung „Betriebsratsrechte“ (H-32, Mitbestimmung nach
+ * § 87 BetrVG vor der Veröffentlichung) sieht der Betriebsrat den Plan wie bisher ganz — aus. Ist die Konstante `true`,
+ * gilt für den Betriebsrat dieselbe Regel wie für Beschäftigte (Sicht, Kalender-Feed, vom Server gerechneter Dienst,
+ * Auswertung): ein Entwurfstag geht nicht hinaus. Reine Code-Konstante (Muster VORGABEN_BETRIEBSRAT_LESEN), keine
+ * Umgebungsvariable, kein Kopf, kein Parameter einer Anfrage.
+ */
+export const BR_ENTWURF_VERBERGEN = false;
+
+/**
+ * Gilt für diese Rolle der Entwurfsfilter? Die EINE Entscheidung für Sicht, Kalender-Feed und den vom Server gerechneten
+ * Dienst: Beschäftigte immer (wenn der Betrieb die Freigabe benutzt), der Betriebsrat nur mit BR_ENTWURF_VERBERGEN.
+ * Planung, Leitung, Schichtverantwortung und die Altrolle „kunde“ planen selbst und sehen den Entwurf.
+ * @param {any} m  der Betrieb
+ * @param {string} rolle
+ * @param {boolean} [brVerbergen]  nur für Prüfungen (Vorgabe BR_ENTWURF_VERBERGEN)
+ */
+export function entwurfVerbergenFuer(m, rolle, brVerbergen = BR_ENTWURF_VERBERGEN) {
+  if (rolle !== "mitarbeiter" && !(rolle === "betriebsrat" && brVerbergen === true)) return false;
+  return planFreigabeAktiv(m);
+}
+
+/**
  * Ist dieser Tag ein Entwurfstag — liegt er nach heute und gehört zu einem
  * nicht freigegebenen Monat? Was heute oder früher liegt, ist in Kraft. Ein
  * ungültiger Tag gilt als Entwurf (fail-closed). Ohne aktive Freigabe ist

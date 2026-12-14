@@ -94,9 +94,14 @@ Alle Werte erfunden und rein illustrativ. Keine Abbildung einer echten Einrichtu
 | Qualifikationsregel (Platzhalter) | Fachkraftanteil je Schicht mind. 50 Prozent (Testparameter, Status `provisional`, nicht als geltende Quote zu lesen) |
 | Ruhezeit (Testparameter) | 11 Stunden zwischen Diensten |
 | Rollenkonten | Testkonten Planung, Leitung, Schichtverantwortung `WB-A`, Betriebsrat, drei Mitarbeitende-Konten (`MA-P03`, `MA-P07`, `MA-P12`) |
-| Ausgangsplan | vierwöchiger Plan, **freigegeben** für Wochen 1 bis 2, **Entwurf** für Wochen 3 bis 4; Wochenplan Tag 3 `WB-A` Frühdienst vollständig besetzt (`MA-P01` FK, `MA-P02` FK, `MA-P03` AS) |
+| Ausgangsplan | vierwöchiger Plan, **freigegeben** für Wochen 1 bis 2, **Entwurf** für Wochen 3 bis 4; Wochenplan Tag 3 `WB-A` Frühdienst vollständig besetzt (`MA-P01` FK, `MA-P02` FK, eine weitere AS aus `WB-A`, nicht `MA-P03`; siehe Vermerk unten) |
 | Abwesenheiten | `MA-P05` Urlaub Tag 3 bis Tag 5 (genehmigt); `MA-P08` Wunschfrei Tag 6 |
 | Springer | `MA-P20`, `MA-P21`, `MA-P22` (FK/AS/AS), Springer-Pool |
+
+**Vermerk 2026-12-12 (Widerspruch `MA-P03` Tag 3):** Der Ausgangsplan nannte `MA-P03` im Frühdienst Tag 3 (PS-P-02),
+PS-P-06 setzt dagegen voraus, dass `MA-P03` Tag 2 `S` hat und Tag 3 `F` erst durch Tausch von `MA-P07` bekäme. Es gilt
+die spätere und speziellere Angabe aus PS-P-06: `MA-P03` hat Tag 2 `S` und Tag 3 keinen Dienst. Noch offen: PS-P-02
+erwartet nach dem Ausfall von `MA-P01` „keine FK im Dienst", obwohl `MA-P02` (FK) im selben Dienst steht.
 
 ---
 
@@ -240,6 +245,8 @@ Alle Werte erfunden und rein illustrativ. Keine Abbildung einer echten Einrichtu
 - **Erwartet:** Zwei getrennte Zeitabschnitte, Pause dazwischen nicht als Arbeitszeit; Gesamtzeit korrekt; Offline-Paket
   wird einmalig synchronisiert. Hinweis: Stempelpfade dürfen nicht doppelt belegt werden (nur ein Paket gleichzeitig laut
   Strategie, Abschnitt A.4).
+- **Vermerk 2026-12-12:** Das Modul „Geteilte Dienste" gehört nur zum Paket Klinik; SD-P (Pflege) kann Schritt 1 derzeit
+  nicht ausführen. Zwei Stempelpaare je Tag sind noch nicht angebunden. Der Seed legt nur die Ausgangsdaten an.
 
 ### PS-P-11 Betriebsrat-Auswertung nur aggregiert, Mindestgruppe 3
 
@@ -252,6 +259,9 @@ Alle Werte erfunden und rein illustrativ. Keine Abbildung einer echten Einrichtu
   4. Versuchen, Einzelstempel oder Einzelpläne aufzurufen.
 - **Erwartet:** Gruppe 5: Aggregate. Gruppe 2: unterdrückt (Mindestgruppe 3). Kein Zugriff auf Einzelstempel oder
   personenbezogene Zeiten; Abfrage wird abgewiesen, nicht leer angezeigt.
+- **Vermerk 2026-12-12:** Seit der Betreiberentscheidung vom 2026-11-29 ist die Mindestgruppe 5 (nicht 3); Gruppe 5 und
+  Gruppe 2 verhalten sich wie beschrieben. Eine Gruppe ist im Produkt eine Einheit (Seed: `GR-2`, `GR-5`). Wegen der
+  Zweitsperre ist dann auch die Gesamtzeile des Monats unterdrückt.
 
 ### PS-P-12 Besetzungsnachweis exportieren, Sichten je Rolle
 
@@ -368,6 +378,8 @@ wieder; welche Nachweise im Betrieb tatsächlich gelten, ist Gegenstand der Erhe
 - **Erwartet:** Innerhalb: unauffällig. Außerhalb: Hinweis/Kennzeichnung gemäß Modus, kein stilles Verwerfen. Es werden keine
   Bewegungsprofile gespeichert, nur das Prüfergebnis zum Stempelzeitpunkt (Datenschutzgrenzen WP-20/29). Einschalten ist
   Leitungsentscheidung; Beteiligung der Beschäftigten ist betrieblich zu klären (nicht Teil des Tests).
+- **Vermerk 2026-12-12:** Ein Einsatzort hängt im Produkt an der Dienstart, nicht am Objekt. Im Seed verweist die
+  Dienstart `T` darauf; das gilt damit auch für die Tagdienste der weiteren Testobjekte.
 
 ### PS-S-07 Wachbuch-Eintrag, Nachtrag statt Überschreiben
 
@@ -395,6 +407,8 @@ wieder; welche Nachweise im Betrieb tatsächlich gelten, ist Gegenstand der Erhe
 - **Erwartet:** Kontrollierter Prozess nur für berechtigte Leitung mit Begründung; gesperrter Inhalt wird für andere Rollen
   nicht angezeigt; Audit zeigt Wer/Wann/Warum; Inhalt der Sperrung ist nicht unkontrolliert gelöscht (rechtliche
   Löschgrundlage ist extern zu klären, siehe `WP19-OFFENE-FACHNACHWEISE.md`).
+- **Vermerk 2026-12-12:** Das Modul Wachbuch ändert gespeicherte Einträge nie; eine Berichtigung oder Sperre ist nicht
+  vorgesehen. Die Schritte 1 bis 3 sind derzeit nicht ausführbar. Der Seed legt nur den Eintrag an.
 
 ### PS-S-09 Objektbericht mit Soll, bestätigtem Ist und „ungeklärt" (PDF und CSV)
 

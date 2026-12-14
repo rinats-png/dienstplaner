@@ -2,7 +2,7 @@
 import { useMemo } from "react";
 import { simulation, VORLAGEN } from "../lib/fachlogik.js";
 import { H1, Btn, Card, CardHead, Seg, Lab, klickbar, Sel } from "../ui/bausteine.jsx";
-import { mehrzahl } from "../lib/rollen.js";
+import { mehrzahl, anzahlWort } from "../lib/rollen.js";
 import { Kennzahlen, Hinweisband } from "../gestalt/ansichten.jsx";
 import { n2, sgn, n1 } from "../lib/format.js";
 import { C } from "../farben.js";
@@ -31,7 +31,7 @@ export function Schichtfolge({ sitz, akt }) {
 
   return (
     <div>
-      <H1 sub={`Ein Zyklus über ${m.zyklus.tage.length} Tage, ${m.einheiten.filter((e) => !e.pool).length} ${mehrzahl(m.einheitLabel)} mit eigenem Startpunkt. Der Plan wird daraus für jeden Tag berechnet — nichts wird ausgerollt, es gibt keine Jahresgrenze.`}
+      <H1 sub={`Ein Zyklus über ${m.zyklus.tage.length} Tage, ${anzahlWort(m.einheiten.filter((e) => !e.pool).length, m.einheitLabel)} mit eigenem Startpunkt. Der Plan wird daraus für jeden Tag berechnet — nichts wird ausgerollt, es gibt keine Jahresgrenze.`}
         /* W3-Abgleich (Referenz 14): Zykluslänge als Umschalter im Kopf vor „Neu einrichten“. */
         right={editierbar && <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
           <Seg value={String(m.zyklus.wochen)} options={[3, 4, 5, 6].map((w) => ({ id: String(w), label: `${w} Wo.` }))}
@@ -64,13 +64,13 @@ export function Schichtfolge({ sitz, akt }) {
           : live.gruppen.map((g) => <div key={g.art} style={{ marginBottom: 6 }}>
               <b>{g.beispiel.titel.split(" — ")[0]}</b>{g.anzahl > 1 ? ` (${g.anzahl}×)` : ""}: {g.beispiel.text}</div>)}
         <div style={{ fontSize: 12.5, color: C.dim, marginTop: 6 }}>
-          Die Prüfung läuft beim Ändern mit denselben Regeln wie die Planprüfung (Zeitraum {live.von} bis {live.bis}).
+          Die Prüfung läuft beim Ändern mit denselben Regeln wie die Planprüfung (Zeitraum {live.von.split("-").reverse().join(".")} bis {live.bis.split("-").reverse().join(".")}).
           Sie ist ein Hinweis, keine Sperre.</div>
       </Hinweisband>
 
       <div className="sf-raster">
         <Card style={{ minWidth: 0 }}>
-          <CardHead right={<Lab>{m.zyklus.wochen} Wochen</Lab>}>Zyklusraster</CardHead>
+          <CardHead right={<Lab>{m.zyklus.tage.length % 7 ? `${m.zyklus.tage.length} Tage` : m.zyklus.wochen === 1 ? "1 Woche" : `${m.zyklus.wochen} Wochen`}</Lab>}>Zyklusraster</CardHead>
           {editierbar && <div style={{ display: "flex", gap: 8, flexWrap: "wrap", padding: "16px 22px 0" }}>
             {m.dienstarten.filter((d) => !d.posten).map((d) => (
               <button key={d.id} type="button" onClick={() => setPinsel(d.id)} className="chip" aria-pressed={pinsel === d.id}
@@ -117,9 +117,9 @@ export function Schichtfolge({ sitz, akt }) {
                 <div style={{ fontSize: 12, color: C.dimmer, marginTop: 7, ...NUM }}>
                   {n2(v.wochenstunden)} h/Woche · benötigt {v.einheiten} {mehrzahl(m.einheitLabel)}</div>
               </div>))}
-            {m.einheiten.length !== m.zyklus.wochen && (
+            {sim.luecken.length > 0 && m.einheiten.length !== m.zyklus.wochen && (
               <Hinweisband ton="warn" style={{ marginBottom: 14, boxShadow: "none" }}>
-                Der Zyklus hat {m.zyklus.wochen} Wochen, es gibt {m.einheiten.length} {m.einheitLabel}n.
+                Der Zyklus hat {m.zyklus.wochen} {m.zyklus.wochen === 1 ? "Woche" : "Wochen"}, es gibt {anzahlWort(m.einheiten.length, m.einheitLabel)}.
                 Für lückenlose Deckung müssen beide Zahlen übereinstimmen.</Hinweisband>)}
             <Lab style={{ margin: "20px 0 12px" }}>Startpunkt je {m.einheitLabel}</Lab>
             {m.einheiten.map((e) => (

@@ -82,7 +82,7 @@ export function MandantAnlegen({ db, akt, onClose }) {
             <Field label="Ansprechpartner">
               <Inp value={f.kontaktName} onChange={(e) => setz("kontaktName", e.target.value)}
                 placeholder="Vor- und Nachname" /></Field>
-            <Field label="E-Mail des Hauptzugangs" hint="Diese Person richtet alles Weitere selbst ein.">
+            <Field label="E-Mail des Hauptzugangs" hint="Nur als Kontakt gespeichert; es wird nichts versendet.">
               <Inp value={f.kontakt} onChange={(e) => setz("kontakt", e.target.value)}
                 placeholder="leitung@kunde.de" /></Field>
           </div>
@@ -105,7 +105,7 @@ export function MandantAnlegen({ db, akt, onClose }) {
           </div>
           {f.standorte.map((s, i) => (
             <Card key={i} style={{ padding: 16, marginBottom: 12 }}>
-              <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1fr auto", gap: 12, alignItems: "end" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 12, alignItems: "end" }}>
                 <Field label="Bezeichnung"><Inp value={s.name}
                   onChange={(e) => setz("standorte", f.standorte.map((x, k) => k === i ? { ...x, name: e.target.value } : x))} /></Field>
                 <Field label="Bundesland"><Sel value={s.land}
@@ -185,13 +185,13 @@ export function MandantAnlegen({ db, akt, onClose }) {
           <Lab style={{ marginBottom: 11 }}>Qualifikationen</Lab>
           <Card style={{ padding: 18, marginBottom: 20 }}>
             {f.qualifikationen.map((q, i) => (
-              <div key={i} style={{ display: "grid", gridTemplateColumns: "2fr 90px 130px auto auto auto", gap: 11,
+              <div key={i} style={{ display: "flex", flexWrap: "wrap", gap: 11,
                 alignItems: "center", marginBottom: 10 }}>
-                <Inp value={q.name} placeholder="Bezeichnung"
+                <Inp value={q.name} placeholder="Bezeichnung" style={{ flex: "1 1 200px", width: "auto" }}
                   onChange={(e) => setz("qualifikationen", f.qualifikationen.map((x, k) => k === i ? { ...x, name: e.target.value } : x))} />
-                <Inp value={q.kurz} maxLength={4} placeholder="Kürzel"
+                <Inp value={q.kurz} maxLength={4} placeholder="Kürzel" style={{ width: 90 }}
                   onChange={(e) => setz("qualifikationen", f.qualifikationen.map((x, k) => k === i ? { ...x, kurz: e.target.value.toUpperCase() } : x))} />
-                <Sel value={q.gueltigMonate === null ? "" : q.gueltigMonate}
+                <Sel value={q.gueltigMonate === null ? "" : q.gueltigMonate} style={{ width: 140 }}
                   onChange={(e) => setz("qualifikationen", f.qualifikationen.map((x, k) => k === i
                     ? { ...x, gueltigMonate: e.target.value === "" ? null : Number(e.target.value) } : x))}>
                   <option value="">unbefristet</option>
@@ -215,24 +215,24 @@ export function MandantAnlegen({ db, akt, onClose }) {
                     Zeile. Sie ist der Unterschied zwischen „das Gesetz
                     verlangt es" und „so haben wir das festgelegt" — und
                     genau den muss man bei einer Prüfung belegen können. */}
-                <div style={{ gridColumn: "1 / -1", marginTop: -4, marginBottom: 4,
-                  display: "grid", gridTemplateColumns: "1fr 190px 190px", gap: 8 }}>
+                <div style={{ flexBasis: "100%", marginTop: -4, marginBottom: 4,
+                  display: "flex", flexWrap: "wrap", gap: 8 }}>
                   <Inp value={q.grundlage || ""}
                     placeholder="Rechtsgrundlage — z. B. § 23 IfSG, oder: betrieblich nach Gefährdungsbeurteilung"
                     onChange={(e) => setz("qualifikationen", f.qualifikationen.map((x, k) => k === i
                       ? { ...x, grundlage: e.target.value } : x))}
-                    style={{ fontSize: 12.5 }} />
+                    style={{ fontSize: 12.5, flex: "1 1 220px", width: "auto" }} />
                   {/* Ebene und Bezug sind unabhängig voneinander. § 34a GewO
                       ist Bundesrecht und gilt trotzdem nur für bestimmte
                       Tätigkeiten — „gesetzlich" und „für alle" ist nicht
                       dasselbe, und die Anwendung darf beides nicht
                       verwechseln. */}
-                  <Sel value={q.ebene || "betrieb"} style={{ fontSize: 12.5 }}
+                  <Sel value={q.ebene || "betrieb"} style={{ fontSize: 12.5, width: 190, maxWidth: "100%" }}
                     onChange={(e) => setz("qualifikationen", f.qualifikationen.map((x, k) => k === i
                       ? { ...x, ebene: e.target.value } : x))}>
                     {Object.entries(EBENEN).map(([k, v]) =>
                       <option key={k} value={k}>{v.label}</option>)}</Sel>
-                  <Sel value={q.bezug || "person"} style={{ fontSize: 12.5 }}
+                  <Sel value={q.bezug || "person"} style={{ fontSize: 12.5, width: 190, maxWidth: "100%" }}
                     onChange={(e) => setz("qualifikationen", f.qualifikationen.map((x, k) => k === i
                       ? { ...x, bezug: e.target.value } : x))}>
                     {Object.entries(BEZUEGE).map(([k, v]) =>
@@ -242,10 +242,9 @@ export function MandantAnlegen({ db, akt, onClose }) {
             <Btn size="sm" onClick={() => setz("qualifikationen", [...f.qualifikationen,
               { name: "", kurz: "", gueltigMonate: null, nachweisPflicht: false, grundlage: "" }])}>Qualifikation hinzufügen</Btn>
             <div style={{ fontSize: 12.5, color: C.dim, marginTop: 12, lineHeight: 1.55 }}>
-              Ein Nachweis mit Ablauf warnt nicht von selbst. Wer eine Qualifikation als
-              verbindlich führen will — etwa die Sachkunde nach § 34a GewO für die
-              Tätigkeiten, die sie verlangen —, setzt das unter Qualifikationen. CENTRIC
-              sperrt dann nicht, sondern warnt bei jedem Einsatz ohne sie.
+              Ein Nachweis mit Ablauf warnt nicht von selbst. Sicherheitsbetriebe prüfen die Nachweise nach
+              § 34a GewO von Anfang an verbindlich für Bewachungsaufgaben; verwaltende und andere nicht bewachende
+              Dienstarten ordnet die Leitung unter Nachweise entsprechend ein.
             </div>
           </Card>
 
@@ -312,7 +311,8 @@ export function MandantAnlegen({ db, akt, onClose }) {
               modell ? `${modell.name} mit ${f.gruppen} Gruppen · ${n2(modellPruefen(modell).wochenstunden)} h je Woche` : "eigenes Modell",
               `${f.qualifikationen.filter((q) => q.name.trim()).length} Qualifikationen, ${f.zuschlaege.filter((z) => z.aktiv).length} aktive Zuschlagsregeln`,
               `Regelwerk: ${n1(f.wochenstunden)} h Woche · ${n1(f.ruhezeit)} h Ruhezeit · höchstens ${f.maxFolge} Dienste in Folge`,
-              f.kontakt ? `Hauptzugang an ${f.kontakt}` : "Hauptzugang ohne E-Mail — bitte nachtragen",
+              f.kontakt ? `Kontakt: ${f.kontakt}` : "Ohne Kontakt-E-Mail — bitte nachtragen",
+              "Keine Zugangscodes. Betriebe mit Zugängen entstehen unter „Neuer Mandant“.",
             ]} />
           </Card>
 
@@ -320,7 +320,7 @@ export function MandantAnlegen({ db, akt, onClose }) {
             <Btn kind="quiet" onClick={() => setSchritt(3)}>Zurück</Btn>
             <div style={{ display: "flex", gap: 10 }}>
               <Btn kind="quiet" onClick={onClose}>Abbrechen</Btn>
-              <Btn kind="primary" onClick={fertig}>Anlegen und Zugang erzeugen</Btn>
+              <Btn kind="primary" onClick={fertig}>Mandant anlegen</Btn>
             </div>
           </div>
         </div>)}

@@ -163,8 +163,8 @@ export function leitungscodeOhnePerson(eintrag) {
 }
 
 /** Antwort der Anmeldung für einen Leitungscode ohne Person (dieselbe Meldung wie die Oberfläche, zugangssitzung.js). */
-export const OHNE_PERSON_ANTWORT = Object.freeze({ fehler: "Ihr Zugang ist keiner Person zugeordnet.",
-  text: "Bitte wenden Sie sich an den Betreiber: Er kann einen personengebundenen Zugangscode ausstellen." });
+export const OHNE_PERSON_ANTWORT = Object.freeze({ fehler: "Dein Zugang ist keiner Person zugeordnet.",
+  text: "Bitte wende dich an den Betreiber: Er kann einen personengebundenen Zugangscode ausstellen." });
 
 /* --------------------------------------------------------------------------
    E-D2: Marke „Erstanmeldung festgelegt“ je Betrieb — einmal anlegbar

@@ -340,3 +340,20 @@ E3 verlangt, dass nur `src/ansichten/schichtmodelle.jsx` und `src/app/aktionen/p
   B1d (nur Schichtverantwortung) rot L4; B5 rot S3; H3 rot W10; W3 rot L2/L5; V1, V2, V3, S1 weiter rot. R1 (Rollenfilter der
   Bibliothek) überlebt jetzt: gleichwertig, weil die neue Prüfung „nur Schichtverantwortung“ volle Rollen schon ausschließt (B1d rot).
   S4 als Zeichenkette entfallen; die Stufe in `daten.mjs` sichert S3 (Quelltext, um den Betreiber erweitert). Ohne Mutation 31/31.
+
+## Nachtrag 2026-12-11: Stand gegen die Registerzeile, offene Punkte (Zweig `import/buendel-1112`)
+
+Gegenüber der Registerzeile (Akzeptanz: „Keine feste Zykluslänge; arbeitszeitrechtliche Prüfung mit den Dienstarten des Betriebs; Nachtschicht über Mitternacht“) ist der Code vollständig; die Notiz im Register endet beim Stand 2026-11-20 und nennt die Folgearbeiten (W71 bis W209, E-9) nicht. Belege (Tests grün am 2026-12-11, Kopf `acc45/steuerung-archiv` 3ffb37a0):
+
+| Anforderung | Beleg |
+|---|---|
+| keine feste Zykluslänge (1 bis 1000, mehrere Modelle je Betrieb und je Person) | `import-schichtmodelle-imp6.test.js` („Zykluslänge ist die höchste Tagesnummer“, „jedes Modell mit eigener Periode“), `imp6-zyklen-grenzfaelle.test.js` |
+| arbeitszeitrechtliche Prüfung mit den Dienstarten des Betriebs | `schichtpruefung.mjs` über `engine/befunde.mjs`, `import-schichtmodelle-imp6.test.js` (Ruhezeit, Folge, Nachtfolge, Merkmale der Person), `import-schichtzyklus-uebernahme.test.js` (Prüfung im Faden, Differenz Faden = direkt) |
+| Nachtschicht über Mitternacht, Zeitumstellung | `import-schichtmodelle-imp6.test.js` („Nachtschicht endet am Folgetag, auch über den Monatswechsel“, „Oktobernacht 9 h, Märznacht 7 h“) |
+| Schreiben der Modelle und Zuordnungen, historischer Schutz, Protokoll | `import-schichtzyklus-uebernahme.test.js`, `imp6-mehrfachmodelle.test.js` |
+| Oberfläche, Planwirkung (aus), Teilrollen, Selbstauskunft, Wiederherstellen, Fassungen | `imp6-oberflaeche`, `imp6-planwirkung`, `imp6-teilrollen`, `w201-p2-29-teilrollen`, `w202-fassungen-ui`, `e9-schichtmodell-wirkungsbeginn`, `ABSCHLUSS-ABGLEICH.md` (P2-24 bis P2-31) |
+
+Läufe 2026-12-11 (`--maxWorkers=2`): 11 Dateien der Kette `pruefung:imp6-mehrfachmodelle` plus `import-schichtzyklus-uebernahme` 494 Tests grün; `import-schichtmodelle-imp6`, `import-schichtmodell-vorschau-imp6`, `import-analyse-cache-imp6`, `import-schicht-einhaengen`, `import-schicht-oberflaeche` 77 Tests grün. Kein Code in diesem Paket geändert; es wurde nichts erfunden.
+
+**Offen, keine Technik:** (1) Review (Opus) und Abnahme der Planwirkung, Staging und fachliche Freigabe (Register: `reviewt`, `stagingGeprueft`, `fachlichFreigegeben` false); (2) Einschalten der Planwirkung (`CENTRIC_SCHICHTMODELL_WIRKUNG`, Stichtag, Prüfbetrieb A) nur mit Betreiberfreigabe; (3) Restkanal am Fensterrand der Teilrollen und Datenschutzbeauftragter vor dem Einschalten (P2-29); (4) Datenrettung (`/einrichten/datenrettung`): Freigabe durch Betreiber/Verwalter statt „Leitung, Grund, Protokoll“ ist zu bestätigen (`ABSCHLUSS-ABGLEICH.md`); (5) Entscheidung des Koordinators, ob IMP-6 danach `INTEGRATED` wird. IMP-7 (nur Analyse) hängt nicht davon ab, siehe `IMP-7-PLANHISTORIE.md`.
+

@@ -53,7 +53,7 @@ export const schale = (page) => page.locator(".kopfleiste:visible, .m-tabs:visib
 export const text = (t) => String(t || "").replace(/\s+/g, " ").trim();
 
 /** Anmeldung über die echte Anmeldeseite. Kein Bild, solange der Code im Feld steht. Öffnet die Anwendung nicht (etwa
-    „Ihr Zugang ist keiner Person zugeordnet“), wirft sie mit dem geschwärzten Seitentext. */
+    „Dein Zugang ist keiner Person zugeordnet“), wirft sie mit dem geschwärzten Seitentext. */
 export async function anmeldenUI(page, code) {
   merkeGeheim(code);
   await warte();

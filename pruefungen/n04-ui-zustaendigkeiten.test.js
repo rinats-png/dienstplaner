@@ -44,7 +44,8 @@ describe("N04-UI Oberfläche", () => {
     /* Unverändert: der Knopf ist gesperrt (gespeichert wird nie schon mit der Auswahl). */
     expect(zeile("00000002")).toMatch(/<button[^>]*disabled=""/);
     expect(html).toContain('role="status"');
-    expect(html.slice(html.indexOf("<p class="))).not.toContain("style=");
+    /* Einzige erlaubte Inline-Angabe: der seitliche Innenabstand der Kartentexte (keine Farben, wegen der dunklen Ansicht). */
+    expect(html.replaceAll('style="padding:0 var(--pad-x)"', "").slice(html.indexOf("<p class="))).not.toContain("style=");
   });
 
   it("veraltete Einheit und älterer Code: benannt, kein Bedienelement für den älteren Code", () => {

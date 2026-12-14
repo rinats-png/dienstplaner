@@ -150,6 +150,17 @@ describe("Leitung und Planung: Anträge, offene Fälle, Altbestand", () => {
     expect(id, "Grund-Feld ist mit dem Hinweis verbunden").toBeTruthy();
     expect(markup).toMatch(new RegExp(`id="${id}"[^>]*>[^<]*mindestens 10 Zeichen`));
   });
+  it("ZeitFormular: zu kurzer Grund sendet nichts; Fehler als Alarm, am Grund-Feld mit Hinweis verbunden (WP-40 Befund 2)", async () => {
+    const onSenden = vi.fn();
+    const f = await K.sendenGeprueft({ start: "06:00", ende: "14:00", grund: "zu kurz" }, onSenden);
+    expect(onSenden).not.toHaveBeenCalled();
+    const markup = renderToStaticMarkup(h(A.ZeitFormular, { start: "06:00", ende: "14:00", knopf: "Antrag stellen", onSenden, fehlerVorgabe: f }));
+    const feld = (markup.match(/<input[^>]*aria-label="Grund"[^>]*>/) || [""])[0];
+    expect(feld).toContain('aria-invalid="true"');
+    const [hinweisId, fehlerId] = ((feld.match(/aria-describedby="([^"]+)"/) || [])[1] || "").split(" ");
+    expect(markup).toContain(`<span id="${hinweisId}"`);
+    expect(markup).toMatch(new RegExp(`id="${fehlerId}" role="alert"[^>]*>Bitte einen Grund mit mindestens 10 Zeichen angeben\\.`));
+  });
   it("ZeitFormular: Prüfung vor dem Senden nennt den Fehler", () => {
     expect(K.zeitFormularFehler({ start: "06:00", ende: "14:00", grund: "Stempel vergessen" })).toBe(null);
     expect(K.zeitFormularFehler({ start: "06:00", ende: "14:00", grund: "kurz" })).toBe("Bitte einen Grund mit mindestens 10 Zeichen angeben.");

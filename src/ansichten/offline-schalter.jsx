@@ -6,7 +6,8 @@ import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { fDatum } from "../lib/datum.js";
 import { betriebstag } from "../../server/lib/betriebszeit.mjs";
-import { kontoJahresAnfang } from "../../server/lib/engine/plan.mjs";
+import { kontoJahresAnfang, stundenkonto, auszahlungGedeckt } from "../../server/lib/engine/plan.mjs";
+import { buchungen, buchungFehler, BUCHUNG_GRUND_MAX } from "../../server/lib/stundenkonto-buchungen.mjs";
 import { ERSTES_UEBERTRAG_JAHR, uebertragRegeln, regelFuer, regelAnwenden, regelFehler, regelText,
   startsaldoEintrag, startsaldoSperre, startsaldoWirkung, STARTSALDO_WIRKT_NICHT_TEXT, STARTSALDO_MAX } from "../../server/lib/stundenkonto-uebertrag.mjs";
 import { sgn } from "../lib/format.js";
@@ -51,6 +52,7 @@ export function OfflineSchalter({ sitz, akt }) {
     <KontobeginnKarte sitz={sitz} akt={akt} />
     <StartsaldoKarte sitz={sitz} akt={akt} />
     <JahreswechselKarte sitz={sitz} akt={akt} />
+    <KontobuchungKarte sitz={sitz} akt={akt} />
   </>);
 }
 
@@ -114,8 +116,8 @@ function KontobeginnKarte({ sitz, akt }) {
           <div data-vermerk="kontobeginn-fehlt" role="note" style={{ marginTop: 12, padding: "10px 12px", border: `1px solid ${C.warn}`, color: C.text }}>
             <b>Für diesen Betrieb ist noch kein Beginn festgelegt.</b> Bis dahin rechnen die Stundenkonten ab dem 1. Januar, und die
             Wochen vor der Einführung erscheinen als Minusstunden; ab Januar 2027 gehen diese Stunden mit dem Saldo ins neue Jahr.
-            CENTRIC setzt den Tag nicht von sich aus, damit sich kein Konto unbemerkt ändert. Bitte wählen Sie den Tag, ab dem Ihr
-            Betrieb mit CENTRIC arbeitet (meist der Tag der Einführung), und bestätigen Sie ihn.
+            CENTRIC setzt den Tag nicht von sich aus, damit sich kein Konto unbemerkt ändert. Bitte wähle den Tag, ab dem dein
+            Betrieb mit CENTRIC arbeitet (meist der Tag der Einführung), und bestätige ihn.
           </div>)}
         {e.kontobeginnGeaendertAm && (
           <div style={{ marginTop: 10, ...NUM }}>Zuletzt geändert am {fDatum(berlinTag(e.kontobeginnGeaendertAm))}
@@ -161,7 +163,7 @@ function StartsaldoKarte({ sitz, akt }) {
       <CardHead right={<Pill tone={anzahl ? "ok" : "neutral"}>{anzahl ? `${anzahl} erfasst` : "keiner erfasst"}</Pill>}>
         Startsalden der Stundenkonten</CardHead>
       <div style={{ padding: 22, fontSize: 13.5, color: C.dim, lineHeight: 1.55, maxWidth: 860 }}>
-        Ein Startsaldo ist der Stand eines Stundenkontos zum Kontobeginn, wenn Ihr Betrieb vorher schon Stunden geführt hat (Plus- wie
+        Ein Startsaldo ist der Stand eines Stundenkontos zum Kontobeginn, wenn dein Betrieb vorher schon Stunden geführt hat (Plus- wie
         Minusstunden). Er zählt genau einmal, im Jahr des Kontobeginns, und ersetzt dort den bisherigen Stundenübertrag der Person;
         ab dem nächsten Jahr steckt er im Saldo zum 31. Dezember und läuft mit ihm weiter — er wird nicht noch einmal angerechnet.
         Nur die Leitung trägt ihn ein, jede Änderung steht im Protokoll. Sobald ein Monat ab dem Kontobeginn abgeschlossen ist,
@@ -316,6 +318,79 @@ function JahreswechselKarte({ sitz, akt }) {
               </tr>))}</tbody>
           </table>
         </div>
+      </div>
+    </Card>);
+}
+
+/**
+ * Buchungen im Stundenkonto von Hand (Nr. 97, server/lib/stundenkonto-buchungen.mjs): Korrektur oder Überstundenauszahlung.
+ * Nur anhängen (Berichtigung durch Gegenbuchung), nur nach dem letzten Abschluss. Der Server prüft erneut und setzt wann und von wem.
+ */
+function KontobuchungKarte({ sitz, akt }) {
+  const m = sitz.mandant;
+  const heute = betriebstag(new Date());
+  const darfSetzen = darf(sitz, "org.edit");
+  const [personId, setPersonId] = useState("");
+  const [art, setArt] = useState("korrektur");
+  const [datum, setDatum] = useState(heute);
+  const [stunden, setStunden] = useState("");
+  const [grund, setGrund] = useState("");
+  const [fehler, setFehler] = useState(null);
+  const personen = (m.personen || []).filter((p) => p && !p.anonym);
+  const name = (p) => `${p.vorname || ""} ${p.nachname || ""}`.trim() || String(p.id);
+  const liste = (m.personen || []).flatMap((p) => buchungen(p).map((b) => ({ p, b })))
+    .sort((x, y) => y.b.datum.localeCompare(x.b.datum) || String(y.b.am || "").localeCompare(String(x.b.am || "")));
+  if (!darfSetzen) return null;
+  const p = personen.find((x) => String(x.id) === personId) || null;
+  const stand = p ? stundenkonto(m, p, heute.slice(0, 7)) : null;
+  const buchen = () => {
+    const zahl = Number(String(stunden).trim().replace(",", "."));
+    if (!p) { setFehler("Bitte eine Person wählen."); return; }
+    /* Bei einer Auszahlung wird die ausgezahlte Stundenzahl eingegeben; gebucht wird sie als Abzug. */
+    const eintrag = { datum, art, stunden: art === "auszahlung" ? -Math.abs(zahl) : zahl, grund: grund.trim() };
+    const f = buchungFehler(m, p, { id: "neu", ...eintrag }, heute)
+      || (art === "auszahlung" && !auszahlungGedeckt(m, p, eintrag, heute)
+        ? "Ausgezahlt werden kann höchstens das Guthaben — heute, am Buchungstag und zum Jahresende." : null);
+    if (f) { setFehler(f); return; }
+    setFehler(null);
+    akt.bucheStundenkonto(p.id, eintrag, name(p));
+    setStunden(""); setGrund("");
+  };
+  const zelle = { padding: "4px 8px", textAlign: "left" };
+  return (
+    <Card style={{ marginBottom: 20 }}>
+      <CardHead>Buchungen im Stundenkonto</CardHead>
+      <div style={{ padding: 22, fontSize: 13.5, color: C.dim, lineHeight: 1.55, maxWidth: 860 }}>
+        Korrektur oder Überstundenauszahlung je Person. Eine Buchung ändert keine erfassten Arbeitszeiten, nur den Kontostand ab
+        ihrem Tag. Sie lässt sich nicht löschen; ein Irrtum wird mit einer Gegenbuchung berichtigt. Monate bis zum letzten
+        Abschluss bleiben unverändert. Freizeitausgleich wird nicht hier gebucht, sondern als Abwesenheit im Plan eingetragen.
+        {" "}<b>Eine Auszahlung erzeugt keine eigene Lohnzeile: Bitte an die Lohnabrechnung geben. Ob und auf welcher Grundlage
+        ausgezahlt wird, muss der Betrieb prüfen.</b>
+        <div style={{ marginTop: 14, display: "flex", gap: 12, alignItems: "flex-end", flexWrap: "wrap" }}>
+          <Field label="Person"><Sel value={personId} onChange={(ev) => { setPersonId(ev.target.value); setFehler(null); }}>
+            <option value="">bitte wählen</option>
+            {personen.map((x) => <option key={x.id} value={String(x.id)}>{name(x)}</option>)}</Sel></Field>
+          <Field label="Art der Buchung"><Sel value={art} onChange={(ev) => { setArt(ev.target.value); setFehler(null); }}>
+            <option value="korrektur">Korrektur (+ oder −)</option><option value="auszahlung">Überstunden auszahlen</option></Sel></Field>
+          <Field label="Tag"><Inp type="date" value={datum} max={heute} onChange={(ev) => setDatum(ev.target.value)} /></Field>
+          <Field label={art === "auszahlung" ? "ausgezahlte Stunden" : "Stunden"}>
+            <Inp inputMode="decimal" value={stunden} onChange={(ev) => setStunden(ev.target.value)} /></Field>
+          <Field label="Grund (keine Gesundheitsangaben)">
+            <Inp maxLength={BUCHUNG_GRUND_MAX} value={grund} onChange={(ev) => setGrund(ev.target.value)} /></Field>
+          <Btn onClick={buchen}>Buchen</Btn>
+        </div>
+        {p && <div style={{ marginTop: 8, ...NUM }}>Heutiger Kontostand: {stand === null ? "nicht verfügbar" : `${sgn(stand)} h`}</div>}
+        <Feldfehler text={fehler} />
+        {liste.length > 0 && (
+          <div role="region" aria-label="Gebuchte Korrekturen und Auszahlungen" tabIndex={0} style={{ maxHeight: 320, overflow: "auto", marginTop: 12 }}>
+            <table data-liste="kontobuchungen" style={{ borderCollapse: "collapse", fontSize: 12.5, width: "100%" }}>
+              <thead><tr><th style={zelle}>Tag</th><th style={zelle}>Person</th><th style={zelle}>Art</th><th style={zelle}>Stunden</th><th style={zelle}>Grund</th></tr></thead>
+              <tbody>{liste.map(({ p: q, b }) => (
+                <tr key={`${q.id}|${b.id}`}><td style={{ ...zelle, ...NUM }}>{fDatum(b.datum)}</td><td style={zelle}>{name(q)}</td>
+                  <td style={zelle}>{b.art === "auszahlung" ? "Auszahlung" : "Korrektur"}</td>
+                  <td style={{ ...zelle, ...NUM }}>{sgn(b.stunden)} h</td><td style={zelle}>{b.grund || "–"}</td></tr>))}</tbody>
+            </table>
+          </div>)}
       </div>
     </Card>);
 }

@@ -15,16 +15,19 @@
    Die Endpunkte stehen in server/funktionen/daten.mjs.
    ========================================================================== */
 
+import { BUCHUNGEN_FELD, ersterBuchungstag } from "./stundenkonto-buchungen.mjs";
+import { beschaeftigungBeiWiederherstellung } from "./beschaeftigung.mjs";
 import { gespeicherterBetrieb, rollenwechselErlaubt, VERTRAGSFELDER, BETREIBERSTAMM, darfPlanFreigeben, anonymWertGueltig } from "./rechte.mjs";
-import { PERSONENFELDER, VOLL_PERSON, VOLL_BETRIEB } from "./sicht.mjs";
+import { PERSONENFELDER, VOLL_PERSON, VOLL_BETRIEB, NUR_LEITUNG_FELDER, siehtLeitungsfelder } from "./sicht.mjs";
 import { stempelBeiWiederherstellung } from "./stempelintegritaet.mjs";
 import { abschlussBeiWiederherstellung } from "./monatsabschluss.mjs";
+import { urlaubskontenAusGespeichert } from "./urlaubskonto.mjs";
 import { raeumen, vorschau, berichtstext, aufbewahrungFehler, datenschutzModus } from "./aufbewahrung.mjs";
 import { LOESCHREGELN, gesperrteArten } from "./loeschregeln.mjs";
 import { heuteBerlin } from "./zeiterfassung.mjs";
 import { planFreigabeAktiv } from "./planfreigabe.mjs";
 import { MODULEINSTELLUNGEN_FELDER } from "./branchenmodule.mjs";
-import { KI_FELD } from "./ki-steuerung.mjs";
+import { KI_FELD, kiSteuerungSystemSperreStand } from "./ki-steuerung.mjs";
 import { versionNachWiederherstellung, PRUEFUNG, NACHARBEIT_HINWEIS, ENTWURFSMODELL_AN, betriebMarkiert } from "./entwurfsmodell.mjs";
 export { NACHARBEIT_HINWEIS };
 import { moduldatenBeiWiederherstellung } from "./modulschreibwege.mjs";
@@ -146,13 +149,15 @@ export function eigenerBetrieb(bestand, sitzung) {
 }
 
 /** Was in eine manuelle Sicherung kommt: nur der eigene Betrieb. */
-export function betriebsSicherung(bestand, ort, { stand = null, durch = null, jetzt = new Date() } = {}) {
+export function betriebsSicherung(bestand, ort, { stand = null, durch = null, jetzt = new Date(), einsatzNachweise = [] } = {}) {
   /* session am Betrieb ist kein Bestandsfeld (Commit D1c) — auch nicht in einer neuen Sicherung. */
   const { session, ...mandant } = ort.betrieb; // eslint-disable-line no-unused-vars
   return {
     centric: "sicherung", fassung: 2, umfang: "betrieb",
     mandantId: ort.betrieb.id, erzeugt: jetzt.toISOString(), stand, durch,
     mandant,
+    /* N08C: liegt neben dem Bestand (lib/einsatz-nachweis.mjs); ohne Einträge fehlt das Feld. */
+    ...(einsatzNachweise.length ? { einsatzNachweise } : {}),
   };
 }
 
@@ -329,7 +334,10 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
       else delete rein[f];
     }
     if (heute2) {
-      const sichtbar = String(p.id) === String(sitzung.person) ? PERSONENFELDER : VOLL_PERSON;
+      /* Was die zurückspielende Leitung selbst liest und schreibt, geht auf den Stand der Sicherung zurück — auch die
+         Urlaubsangaben nur für die Leitung (sie stehen bewusst in keinem der beiden Kataloge). */
+      const sichtbar = [...(String(p.id) === String(sitzung.person) ? PERSONENFELDER : VOLL_PERSON),
+        ...(siehtLeitungsfelder(sitzung.rolle) ? NUR_LEITUNG_FELDER : [])];
       for (const f of new Set([...Object.keys(rein), ...Object.keys(heute2)])) {
         if (sichtbar.includes(f)) continue;
         if (f in heute2) rein[f] = heute2[f];
@@ -343,6 +351,13 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
       if (nJetzt && nJetzt !== personalnummerNorm(rein.personalnummer)) liste.add(nJetzt);
       if (liste.size) rein[FRUEHERE_NUMMERN] = [...liste];
       else delete rein[FRUEHERE_NUMMERN];
+      /* Buchungen im Stundenkonto (Nr. 97): wie Dienstbuch und Übergaben nur angehängt — eine Sicherung nimmt keine weg
+         (sonst wäre Ausgezahltes erneut auszahlbar). Jetziger Stand, dazu nach Kennung, was nur die Sicherung hat. */
+      const gebucht = Array.isArray(heute2[BUCHUNGEN_FELD]) ? heute2[BUCHUNGEN_FELD] : [];
+      const bekannt = new Set(gebucht.map((b) => b && b.id));
+      const alle = [...gebucht, ...(Array.isArray(p[BUCHUNGEN_FELD]) ? p[BUCHUNGEN_FELD] : []).filter((b) => b && !bekannt.has(b.id))];
+      if (alle.length) rein[BUCHUNGEN_FELD] = alle;
+      else delete rein[BUCHUNGEN_FELD];
     }
     /* Wertform von `anonym` (rechte.mjs anonymWertFehler): Aus der Sicherung kommt nur wahr, falsch oder fehlend; sonst gilt
        der jetzige Stand der Person, ohne ihn fehlt das Feld. Abgewiesen wird die Rücksicherung deswegen nicht. */
@@ -374,6 +389,17 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
   for (const feld of [...VERTRAGSFELDER, ...BETREIBERSTAMM]) {
     if (feld in alt) zurueck[feld] = alt[feld];
     else delete zurueck[feld];
+  }
+  /* Buchungen im Stundenkonto (Nr. 97): Läge der Kontobeginn der Sicherung hinter einer Buchung, gilt der jetzige weiter. */
+  {
+    const gebucht = ersterBuchungstag(zurueck), kb = zurueck.einstellungen && zurueck.einstellungen.kontobeginn;
+    if (gebucht && typeof kb === "string" && kb > gebucht) {
+      const z = { ...zurueck.einstellungen }, a = alt.einstellungen || {};
+      for (const f of ["kontobeginn", "kontobeginnGeaendertAm", "kontobeginnGeaendertVon"]) {
+        if (f in a) z[f] = a[f]; else delete z[f];
+      }
+      zurueck.einstellungen = z;
+    }
   }
   /* Rückgängig-Daten der Planvorschlag- und Verbessern-Übernahme (planerRueckgaengig, WP-I7/WP-I9; Betreiberentscheidung 2026-11-28 a):
      Sie gehören zu genau dem Plan, auf dem die Übernahme lief. Nach dem Rückspielen ist das nicht mehr dieser Plan — weder der
@@ -415,9 +441,15 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
        eine alte Sicherung hebt keine Pause des Betriebsrats auf und schaltet nichts ein.
        Entwurfsmodell (P18, Review M-1): die Marke `entwurfsmodell` setzt nur der Migrationsweg — aus einer Sicherung
        wird sie weder gesetzt noch gelöscht (rechte.mjs entwurfsmodellAusGespeichert). */
-    for (const f of [...MODULEINSTELLUNGEN_FELDER, KI_FELD, "entwurfsmodell", "mitbestimmungsnachweis"]) {
+    for (const f of [...MODULEINSTELLUNGEN_FELDER, KI_FELD, "s34a", "entwurfsmodell", "mitbestimmungsnachweis"]) {
       if (f in altE) z[f] = altE[f]; else delete z[f];
     }
+    /* Review #716 C-2: Sind die heutigen Einstellungen selbst unlesbar (kein Objekt; vorhanden, aber Text, Liste, Zahl, Wahrheitswert), ist der
+       frühere Zustand der Steuerung — auch eine Pause des Betriebsrats — nicht bekannt. Dann wird die Steuerung nicht still gelöscht, sondern
+       die Sperre durch das System gesetzt (fail closed, mit Vermerk, keine Pause vorgetäuscht, nichts aus der Sicherung eingeschaltet).
+       Ein fehlendes Feld `einstellungen` ist „nicht vorhanden“, nicht unlesbar. */
+    if (alt.einstellungen !== undefined && alt.einstellungen !== null && (typeof alt.einstellungen !== "object" || Array.isArray(alt.einstellungen)))
+      z[KI_FELD] = kiSteuerungSystemSperreStand(alt.einstellungen, heute.toISOString());
     if ((zurueck.einstellungen && typeof zurueck.einstellungen === "object") || Object.keys(z).length) zurueck.einstellungen = z;
   }
   /* Interne Vorgaben (WP-I4): wie die Branchenmodule — sie gelten weiter, wie sie heute sind, samt Modulprotokoll (oben). Aus der Sicherung
@@ -486,11 +518,13 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
      (Art. 5 Abs. 1 lit. e DSGVO). Umgekehrt käme Gelöschtes zurück. */
   /* Lohnfreigabe (W52): Einzelrechte, ihr Verlauf und die Einführung des Standards gelten weiter, wie sie heute sind — eine
      alte Sicherung gibt kein Recht zurück und nimmt keine Einführung zurück (lohnfreigabe-person.mjs). */
-  const st0 = stempelBeiWiederherstellung(alt, lohnfreigabeAusGespeichert(alt, zurueck, { neueBehalten: true }));
+  const st0 = stempelBeiWiederherstellung(alt, beschaeftigungBeiWiederherstellung(alt, lohnfreigabeAusGespeichert(alt, zurueck, { neueBehalten: true })));
   /* Monatsabschluss (WP-16): Der Abschlussstand bleibt der heutige, und in heute abgeschlossenen Monaten
      bleiben Stempel und Ist-Zeiten, wie sie heute sind — eine Sicherung öffnet keinen Monat und dreht
      kein abgeschlossenes Ist zurück. Vor den Fristen (gleicher Grund wie oben). */
-  const st1 = { ...st0, mandant: abschlussBeiWiederherstellung(alt, st0.mandant).mandant };
+  /* Urlaubskonten (Ereignisse, nur angehängt) und Urlaubsfristen bleiben wie heute: eine Sicherung löscht keinen Hinweis,
+     keine Kenntnisnahme und keine Korrektur still. */
+  const st1 = { ...st0, mandant: urlaubskontenAusGespeichert(alt, abschlussBeiWiederherstellung(alt, st0.mandant).mandant, { neueBehalten: true }) };
   /* W94 F13: Ist-Zeiten (Erfassung samt Selbstauskünften und ihren Entscheidungen) sind Belege wie Stempel — sie ändern sich
      nur über Zeitbestätigung, Korrekturantrag und deren Freigabe durch eine zweite Person (bzw. das Speichern fremder Zeiten).
      Eine normale Rücksicherung drehte sonst die Entscheidung einer zweiten Person still zurück, über die eigene Zeit wie über
@@ -558,7 +592,7 @@ export function betriebWiederherstellen(jetzt, sicherung, sitzung,
   } else {
     const plan = vorschau(mitFristen, heuteIso, { gesperrt });
     fristen = { modus: datenschutz, geloescht: false, faellig: plan.gesamt,
-      text: plan.gesamt ? `Nach den Fristen fällig, aber nicht gelöscht (Datenschutzlauf „${datenschutz}"): ${berichtstext(plan)}`
+      text: plan.gesamt ? `Nach den Fristen fällig, aber nicht gelöscht (Datenschutzlauf „${datenschutz}"): ${berichtstext(plan, { faellig: true })}`
         : berichtstext(plan) };
   }
   ergebnis = berichtigungenBereinigen(ergebnis);
@@ -602,7 +636,7 @@ export const EXPORT_GEHEIMNISSE = ["kalenderGeheim", "kalenderVerweis", "kalende
 export const EXPORT_BETRIEB = VOLL_BETRIEB;
 export const EXPORT_PERSON = {
   leitung: VOLL_PERSON.filter((x) => !EXPORT_GEHEIMNISSE.includes(x)),
-  sicherung: PERSONENFELDER.filter((x) => !EXPORT_GEHEIMNISSE.includes(x)),
+  sicherung: [...PERSONENFELDER.filter((x) => !EXPORT_GEHEIMNISSE.includes(x)), ...NUR_LEITUNG_FELDER],
 };
 const nimmNur = (o, felder) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => felder.includes(k)));
 
@@ -630,12 +664,15 @@ export function exportBetrieb(m, { modus, an = ENTWURFSMODELL_AN }) {
 export function vollausgabeBetrieb(bestand, sitzung) {
   const liste = bestand && Array.isArray(bestand.mandanten) ? bestand.mandanten : [];
   if (sitzung.nurSicherung) {
+    /* Nr. 46: Umfang des Schlüssels (sicherungsschluessel.mjs, SK_UMFAENGE). „betrieb" liefert den Katalog der Leitung,
+       ohne die Felder des Entwurfsmodells; ohne Angabe (älterer Schlüssel) bleibt es beim Katalog „sicherung". */
+    const skModus = sitzung.umfang === "betrieb" ? "leitung" : "sicherung";
     if (sitzung.mandantId) {
       const m = liste.find((x) => x && x.id === sitzung.mandantId);
-      return m ? { betrieb: exportBetrieb(m, { modus: "sicherung" }), modus: "sicherung" }
+      return m ? { betrieb: exportBetrieb(m, { modus: skModus, an: false }), modus: skModus }
         : { verweigert: "Der Betrieb dieses Schlüssels besteht nicht mehr.", status: 404 };
     }
-    if (liste.length === 1) return { betrieb: exportBetrieb(liste[0], { modus: "sicherung" }), modus: "sicherung" };
+    if (liste.length === 1) return { betrieb: exportBetrieb(liste[0], { modus: skModus, an: false }), modus: skModus };
     return { verweigert: "Dieser ältere Sicherungsschlüssel ist keinem Betrieb zugeordnet. "
       + "Bitte einen neuen anlegen.", status: 403 };
   }

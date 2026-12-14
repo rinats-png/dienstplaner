@@ -31,7 +31,7 @@
    gelöschten Raum ist folgenlos.
    ========================================================================== */
 
-import { unterRaumsperre, KONTEN_SPERRE } from "./raumsperre.mjs";
+import { unterRaumsperre, KONTEN_SPERRE, SELBSTSTARTS_SPERRE } from "./raumsperre.mjs";
 import { journalSchluessel } from "./bestand.mjs";
 
 export { KONTEN_SPERRE };
@@ -246,6 +246,9 @@ export async function raumLoeschen(store, sitzungen, raum, opt = undefined) {
   await praefixWeg(`mailbest:${raum}:`);         // E-9: Bestätigungen der Personenadressen (lib/mailbestaetigung.mjs)
   await praefixWeg(`mailbestcode:${raum}:`);     // E-9: offene Bestätigungscodes (nur Hash)
   await praefixWeg(`importerledigt:${raum}:`);   // IMP-3: Wiederholschutz-Vermerke des Imports (lib/import/uebernahme.mjs)
+  await praefixWeg(`planhistorie:${raum}:`);    // 1B: historische Dienstpläne (lib/planhistorie.mjs)
+  await praefixWeg(`rueckmeldung:${raum}:`);    // Pilot-Rückmeldungen und Supportanfragen (lib/rueckmeldung.mjs)
+  await praefixWeg(`einsatznachweis:${raum}:`); // N08C: Nachweise verlängerter Einsätze (lib/einsatz-nachweis.mjs)
   await praefixWeg(`teilanfrage:${raum}:`);      // WP-48.3: Wiederholschutz der Teilspeicherung (lib/teilweg.mjs)
   await praefixWeg(`veroeffentlicht:${raum}:`);  // P18-4: Abbilder veröffentlichter Planversionen (lib/plan-veroeffentlichen.mjs)
 
@@ -295,13 +298,29 @@ export async function raumLoeschen(store, sitzungen, raum, opt = undefined) {
      gehört zum Raum. */
   await praefixWeg(`aenderungsstand:${encodeURIComponent(raum)}:`);
 
+  /* Variante A (Entscheidung 12.12.2026 19:00 Nr. 6): Identitätsklärungen, festgehaltene Personenverknüpfungen und Trennungen
+     gehören zum Raum. Ihr Schlüssel ist ein Hash (Raum nicht im Präfix) — daher je Eintrag am Feld `raum` erkannt. */
+  for (const praefix of ["identitaetsklaerung:", "personenverknuepfung:", "personentrennung:"]) {
+    try {
+      const { blobs } = await store.list({ prefix: praefix });
+      for (const b of blobs) {
+        let v = null;
+        try { v = await store.get(b.key, { type: "json" }); }
+        catch (e) { fehler.push({ schluessel: b.key, grund: grundVon(e) }); continue; }
+        if (v && v.raum === raum) await weg(b.key);
+      }
+    } catch (e) { fehler.push({ schluessel: praefix + "*", grund: grundVon(e) }); }
+  }
+
   /* 5. Der Vermerk in der Nachfassliste */
   try {
-    const liste = await store.get("selbststarts", { type: "json" });
-    if (Array.isArray(liste) && liste.some((x) => x && x.raum === raum)) {
-      await store.setJSON("selbststarts", liste.filter((x) => !x || x.raum !== raum));
-      geloescht++;
-    }
+    await unterRaumsperre(SELBSTSTARTS_SPERRE, async () => {
+      const liste = await store.get("selbststarts", { type: "json" });
+      if (Array.isArray(liste) && liste.some((x) => x && x.raum === raum)) {
+        await store.setJSON("selbststarts", liste.filter((x) => !x || x.raum !== raum));
+        geloescht++;
+      }
+    });
   } catch (e) { fehler.push({ schluessel: "selbststarts", grund: grundVon(e) }); }
 
   /* 5b. WP-I14: Ergebnisse und Decision Contexts der Intelligence (ki:erg:/ki:ktx: im Store centric-ki-lauf). Der Kern

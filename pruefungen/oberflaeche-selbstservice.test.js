@@ -109,7 +109,7 @@ describe("Ansichten mit gekürzten Daten", () => {
     expect(q).toContain("const zeigt = kontoSichtbar(sitz, p);");
     expect(APP).toContain('const kontoSichtbar = (sitz, p) => sitz.person.id === p.id\n  || (darf(sitz, "account.view.all")');
     const von = q.indexOf("{zeigt && (<>");
-    const bis = q.indexOf("Abwesenheiten {jahr}");
+    const bis = q.indexOf(">Abwesenheiten</Lab>");
     expect(von).toBeGreaterThan(0);
     expect(bis).toBeGreaterThan(von);
     /* Jede Anzeige von Urlaubsanspruch und Stundenkonto liegt im zeigt-Block. */
@@ -221,7 +221,7 @@ describe("Zeiten bestätigen", () => {
   const q = APP.slice(i, APP.indexOf("\n      setzeEinschraenkung:", i));
   it("die eigene Zeit geht an POST /api/zeit-bestaetigen", () => {
     expect(i).toBeGreaterThan(0);
-    expect(q).toContain("await SP.zeitBestaetigen(d, start, ende, grund)");
+    expect(q).toContain("await SP.zeitBestaetigen(d, start, ende, grund, undefined, zweiterAbschnitt)");
     const sp = readFileSync(path.join(HIER, "..", "src", "speicher.js"), "utf8");
     expect(sp).toContain('fetch("/api/zeit-bestaetigen"');
   });

@@ -419,9 +419,9 @@
   "nr": "T6",
   "name": "Betriebsmittel",
   "mindesttarif": "pro",
-  "begruendung": "P-2 Business: erweiterte Administration; Auslegung, der Wortlaut nennt Betriebsmittel nicht (Koordinator 03.12., dem Betreiber vorgelegt)",
+  "begruendung": "Betreiberbeschluss 11.12.2026 Nr. 55: ab Business (Basis nein, Business ja, Enterprise ja); vorher Auslegung des Koordinators vom 03.12.",
   "werbefaehig": true,
-  "stand": "Koordinator 03.12."
+  "stand": "Betreiber 11.12."
  },
  {
   "nr": "T7",
@@ -634,18 +634,18 @@
  {
   "nr": "R7",
   "name": "Zeiterfassung: Stempeln, Puffer, Offline, Standortprüfung",
-  "mindesttarif": "pro",
-  "begruendung": "P-2 Business: erweiterte Arbeitszeitmodelle (Zeiterfassung); Auslegung, der Wortlaut nennt Zeiterfassung nicht (Koordinator 03.12., dem Betreiber vorgelegt)",
+  "mindesttarif": "basis",
+  "begruendung": "Betreiberbeschluss 11.12.2026 Nr. 55 (Preisversion 2026-12-11): in allen drei Tarifen; Tarifentscheidung, keine Aktivierung noch ungeprüfter Funktionen (Abnahmen bleiben bestehen); vorher Business (Auslegung des Koordinators vom 03.12.)",
   "werbefaehig": false,
-  "stand": "Koordinator 03.12."
+  "stand": "Betreiber 11.12."
  },
  {
   "nr": "R8",
   "name": "Stempelkorrektur, Korrekturanträge, Zeit bestätigen",
-  "mindesttarif": "pro",
-  "begruendung": "P-2 Business: erweiterte Arbeitszeitmodelle (Korrekturen der Zeiterfassung, folgt R7); Auslegung (Koordinator 03.12., dem Betreiber vorgelegt)",
+  "mindesttarif": "basis",
+  "begruendung": "Betreiberbeschluss 11.12.2026 Nr. 55 (Preisversion 2026-12-11): in allen drei Tarifen; Tarifentscheidung, keine Aktivierung noch ungeprüfter Funktionen (Abnahmen bleiben bestehen); vorher Business (Auslegung des Koordinators vom 03.12.)",
   "werbefaehig": false,
-  "stand": "Koordinator 03.12."
+  "stand": "Betreiber 11.12."
  },
  {
   "nr": "R9",

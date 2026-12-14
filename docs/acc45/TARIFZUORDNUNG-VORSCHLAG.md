@@ -27,13 +27,13 @@ Maschinenlesbar: `docs/acc45/TARIFZUORDNUNG-VORSCHLAG.json` mit den Tarif-ids de
 
 - **R2 (PpUGV, PPP-RL) und R3 (Lenkzeiten): alle.** Das sind gesetzliche Schutzprüfungen nach P-3; sie stehen hinter keiner Tarifschranke. Wo eine Prüfung branchenspezifisch ist, läuft sie über das Paket, in dem sie liegt.
 - **P5 (Schichtmodelle je Person): Basis**, nach dem Wortlaut „Rotations- und Schichtmodelle“.
-- **T6 (Betriebsmittel), R7 und R8 (Zeiterfassung): Business.** Das ist eine Auslegung, die der Koordinator dem Betreiber vorlegt.
+- **T6 (Betriebsmittel): Business** (Basis nein, Business ja, Enterprise ja). **R7 und R8 (Zeiterfassung, Stempelkorrekturen): Basis, also in allen Tarifen.** Der Betreiber hat das am 11.12.2026 entschieden (Beschluss Nr. 55, Preisversion 2026-12-11); es ist eine Tarifentscheidung und keine Aktivierung noch ungeprüfter Funktionen, die technischen, fachlichen und datenschutzrechtlichen Abnahmen bleiben bestehen. Für Verträge unter den Preisversionen 2026-11-24 und 2026-12-03 gilt weiter die Auslegung vom 03.12. (alle drei ab Business). Die Zuordnung steht versioniert in `server/lib/preise.mjs` (`funktionen`, `tarifHatFunktion`); eine technische Sperre nach Tarif gibt es weiterhin nicht.
 - **Keine technische Tarifsperre.** Die Zuordnung wirkt vorerst nur auf Angebot und Werbung. Eine technische Sperre baut niemand ohne eigene Entscheidung.
 - **Widerspruch in `src/stufen.js`.** Die Korrektur ist Pflichtteil der Preisquelle (W12): Arbeitszeitprüfung ab Basis, AVV in allen Tarifen, Enterprise mit 1 Paket.
 
 ## Zählung
 
-Basis: 39, alle (P-3): 26, ohne Tarif: 22, Business: 20, Pakete: 16, Enterprise: 2, Intelligence (Zusatz): 2; werbefähig heute 61 von 127.
+Basis: 41, alle (P-3): 26, ohne Tarif: 22, Business: 18, Pakete: 16, Enterprise: 2, Intelligence (Zusatz): 2; werbefähig heute 61 von 127.
 
 ## Tabelle
 
@@ -91,7 +91,7 @@ Basis: 39, alle (P-3): 26, ohne Tarif: 22, Business: 20, Pakete: 16, Enterprise:
 | T3 | Nachweise und Nachweispflege | Business | P-2 Business: erweiterte Qualifikations- und Kompetenzverwaltung (Nachweise mit Ablauf) | ja |
 | T4 | Kompetenzen | Business | P-2 Business: erweiterte Qualifikations- und Kompetenzverwaltung | ja |
 | T5 | Einarbeitung | Business | P-2 Business: erweiterte Qualifikations- und Kompetenzverwaltung | ja |
-| T6 | Betriebsmittel | Business | P-2 Business: erweiterte Administration; Auslegung, der Wortlaut nennt Betriebsmittel nicht (Koordinator 03.12., dem Betreiber vorgelegt) | ja |
+| T6 | Betriebsmittel | Business | Betreiberbeschluss 11.12.2026 Nr. 55: Basis nein, Business ja, Enterprise ja | ja |
 | T7 | Verteilung der Belastung je Person | Business | P-2 Business: Belastungs- und Belastbarkeitsanalysen | ja |
 | T8 | Betrieb: Einheiten, Standorte, Einsatzorte, Jugendschutz, Geo-Schalter | Basis | P-2 Basis: Personalverwaltung/Betrieb; Jugendschutz zugleich gesetzliche Grundprüfung (P-3); Zahl der Standorte über das Kontingent | ja |
 | T10 | Personalimport aus Datei | Basis | P-2 Basis: Datenimport | ja |
@@ -118,8 +118,8 @@ Basis: 39, alle (P-3): 26, ohne Tarif: 22, Business: 20, Pakete: 16, Enterprise:
 | R4 | Belastung, Belastbarkeit | Business | P-2 Business: Belastungs- und Belastbarkeitsanalysen | ja |
 | R5 | Besetzung: Lagebild, Zeitachse, Start/Prioritäten, Planstand | Basis | P-2 Basis: Dienst- und Schichtplanung (Besetzung sehen); standortübergreifendes Lagebild über das Kontingent | ja |
 | R6 | Auswertung für den Betriebsrat | Business | P-2 Business: erweiterte Auswertungen; der Zugang des Betriebsrats bleibt in jeder Stufe frei | nein (Blocker: E-30 Rechtsprüfung) |
-| R7 | Zeiterfassung: Stempeln, Puffer, Offline, Standortprüfung | Business | P-2 Business: erweiterte Arbeitszeitmodelle (Zeiterfassung); Auslegung, der Wortlaut nennt Zeiterfassung nicht (Koordinator 03.12., dem Betreiber vorgelegt) | nein (Blocker: externe Abnahmen E-4 (Geo/GPS am Einsatzort) und E-6 (Offline- und Wie…) |
-| R8 | Stempelkorrektur, Korrekturanträge, Zeit bestätigen | Business | P-2 Business: erweiterte Arbeitszeitmodelle (Korrekturen der Zeiterfassung, folgt R7); Auslegung (Koordinator 03.12., dem Betreiber vorgelegt) | nein (Blocker: WP-14c, WP-07b REVIEW) |
+| R7 | Zeiterfassung: Stempeln, Puffer, Offline, Standortprüfung | Basis | Betreiberbeschluss 11.12.2026 Nr. 55: in allen Tarifen (Tarifentscheidung, keine Aktivierung) | nein (Blocker: externe Abnahmen E-4 (Geo/GPS am Einsatzort) und E-6 (Offline- und Wie…) |
+| R8 | Stempelkorrektur, Korrekturanträge, Zeit bestätigen | Basis | Betreiberbeschluss 11.12.2026 Nr. 55: in allen Tarifen (Tarifentscheidung, keine Aktivierung) | nein (Blocker: WP-14c, WP-07b REVIEW) |
 | R9 | Selbstauskunft mit Freigabe | alle (P-3) | P-3: Datenschutz (Selbstauskunft) | nein (Blocker: WP-15 REVIEW) |
 | R10 | Regelwerk, interne Vorgaben, Tarifwerk | Basis | P-2 Basis: regelbasierte Kernfunktionen; Grenze aktiver Vorgaben je Stufe bleibt E-21 (5/25/50, F8) | nein (entwickelt teilweise; Blocker: WP-I4) |
 | R11 | Planungsassistent (regelbasiert) | Basis | P-2 Basis: regelbasierte Kernfunktionen (Assistent ohne Sprachmodell) | ja |

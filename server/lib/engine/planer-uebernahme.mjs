@@ -129,11 +129,13 @@ export const PLANER_NIE_PERSONENFELDER = Object.freeze(["iban", "steuerId", "soz
  * am Betrieb, nachweise nur als Parametername, wunschfrei nur im Kommentar). `planungsregeln` ist abgeleitet (planungsregeln.mjs), wird aber
  * gelesen, wenn es vorliegt. `vorname`/`nachname` stehen in Befundtexten der Ausgabe. Jedes andere Feld — auch ein künftiges — geht NICHT an
  * den Planer; liest ihn eine Regel, muss es hier eingetragen werden (Wächter: Aufzeichnung der Lesezugriffe in der Prüfung).
+ * `arbeitszeitverteilung` (Betreiberentscheidung 12.12. 19:00 Nr. 1): für die Gutschrift bei Urlaub und Krankheit; nur in den
+ * Rechenfaden des Servers und den Fingerabdruck (Hash), nie an externe Anbieter; die Lesesicht der Rollen (sicht.mjs) bleibt.
  */
 export const PLANER_PERSONENFELDER = Object.freeze(["id", "vorname", "nachname", "funktion", "rolle", "bereich", "sichtbereich", "planungsregeln", "status",
-  "anonym", "zugehoerigkeit", "eintritt", "austritt", "imSchichtdienst", "springer", "teilzeit", "wochenstunden", "stundenuebertrag", "startsaldo", "qualifikationen",
+  "anonym", "zugehoerigkeit", "eintritt", "austritt", "unterbrechungen", "imSchichtdienst", "schichtdienstAb", "springer", "teilzeit", "wochenstunden", "stundenuebertrag", "startsaldo", "kontobuchungen", "qualifikationen",
   "qualNachweise", "kompetenzNachweise", "einschraenkungen", "verfuegbarkeit", "schutz", "mutterschutz", "mutterschutzEinwilligungen", "schwerbehindert",
-  "nachtvorsorge", "geburtstag", "geburtsdatum", "schichtmodellZuordnungen"]);
+  "nachtvorsorge", "geburtstag", "geburtsdatum", "schichtmodellZuordnungen", "arbeitszeitverteilung"]);
 const PLANER_FELD = new Set(PLANER_PERSONENFELDER);
 /**
  * Schlüssel, die in Einträgen VERSCHACHTELTER Listen zugelassener Personenfelder (z. B. `kompetenzNachweise[].durch` = Name der eintragenden
@@ -545,7 +547,7 @@ const vorwertOk = (w) => w === null || w === "-" || kennungOk(w);
  * Änderungseinträge mit Herkunft, Protokoll. Verlangt die Bestätigung und eine stabile Benutzerkennung. Der Bestand muss die Liste noch
  * tragen (`von|Tag` = Dienst, `nach|Tag` fehlt oder „-“), sonst `seit-vorschlag-geaendert` — die fachliche Prüfung (Regeln, Rang) ist
  * Sache von verbesserungNachrechnen und läuft VOR diesem Schritt auf demselben Stand.
- * @param {any} m @param {string} ym @param {{ datum: string, dienstId: any, vonPersonId: any, nachPersonId: any }[]} liste
+ * @param {any} m @param {string} ym @param {{ datum: string, dienstId: any, vonPersonId: any, nachPersonId: any, typ?: string, gegenDienstId?: any, zielDatum?: string }[]} liste
  * @param {any} kontext @param {{ benutzer: string, basis: string, variante: string }} o
  */
 export function ersetzenAnwenden(m, ym, liste, kontext, o) {
@@ -568,23 +570,30 @@ export function ersetzenAnwenden(m, ym, liste, kontext, o) {
     const gesehen = new Set();
     for (const x of liste) {
       if (!istObjekt(x) || !kennungOk(x.dienstId) || x.dienstId === "-" || !kennungOk(x.vonPersonId) || !kennungOk(x.nachPersonId)) return nein("auswahl-ungueltig");
-      const kv = `${x.vonPersonId}|${x.datum}`, kn = `${x.nachPersonId}|${x.datum}`;
+      /* Ohne Typ: Ersetzen. Tausch: beide Dienste wechseln; Verschieben: dieselbe Person, anderer Tag (`zielDatum`). */
+      const tausch = x.typ === "tauschen", schiebt = x.typ === "verschieben";
+      if (x.typ !== undefined && x.typ !== "ersetzen" && !tausch && !schiebt) return nein("auswahl-ungueltig");
+      if (tausch && (!kennungOk(x.gegenDienstId) || x.gegenDienstId === "-" || x.gegenDienstId === x.dienstId)) return nein("auswahl-ungueltig");
+      if (schiebt !== (x.vonPersonId === x.nachPersonId)) return nein("auswahl-ungueltig");
+      const zielTag = schiebt ? x.zielDatum : x.datum;
+      const kv = `${x.vonPersonId}|${x.datum}`, kn = `${x.nachPersonId}|${zielTag}`;
       if (!schluesselOk(kv, ym) || !schluesselOk(kn, ym) || kv === kn || gesehen.has(kv) || gesehen.has(kn)) return nein("auswahl-ungueltig");
       gesehen.add(kv); gesehen.add(kn);
-      if (vergangen(x.datum, kontext) || x.datum <= heute) return nein("vergangen");
+      if ([x.datum, zielTag].some((d) => vergangen(d, kontext) || d <= heute)) return nein("vergangen");
       if (anh.aktiv.has(kv) || anh.aktiv.has(kn)) return nein("angeheftet");
       if (!hat(ab, kv) || ab[kv] !== x.dienstId) return nein("seit-vorschlag-geaendert");
-      if (hat(ab, kn) && ab[kn] !== "-") return nein("seit-vorschlag-geaendert");
-      const vorN = hat(ab, kn) ? "-" : null;
-      patch.abweichungen[kv] = "-";
+      if (tausch ? !hat(ab, kn) || ab[kn] !== x.gegenDienstId : hat(ab, kn) && ab[kn] !== "-") return nein("seit-vorschlag-geaendert");
+      const vorN = hat(ab, kn) ? ab[kn] : null;
+      const nachV = tausch ? x.gegenDienstId : "-";
+      patch.abweichungen[kv] = nachV;
       patch.abweichungen[kn] = x.dienstId;
-      eintraege.push({ schluessel: kv, vorher: x.dienstId, nachher: "-" }, { schluessel: kn, vorher: vorN, nachher: x.dienstId });
+      eintraege.push({ schluessel: kv, vorher: x.dienstId, nachher: nachV }, { schluessel: kn, vorher: vorN, nachher: x.dienstId });
       const prov = { quelle: "planer-verbessern", herkunft: ERSETZEN_HERKUNFT, variante: o.variante, uebernommenVon: o.benutzer };
       aenderungen.push(
-        { id: kennung("c-vu-", o.basis, kontext.jetzt, kv), personId: x.vonPersonId, datum: x.datum, von: x.dienstId, nach: "-", zeit: zeitText(t), vorlauf: between(heute, x.datum), ...prov },
-        { id: kennung("c-vu-", o.basis, kontext.jetzt, kn), personId: x.nachPersonId, datum: x.datum, von: "-", nach: x.dienstId, zeit: zeitText(t), vorlauf: between(heute, x.datum), ...prov });
+        { id: kennung("c-vu-", o.basis, kontext.jetzt, kv), personId: x.vonPersonId, datum: x.datum, von: x.dienstId, nach: nachV, zeit: zeitText(t), vorlauf: between(heute, x.datum), ...prov },
+        { id: kennung("c-vu-", o.basis, kontext.jetzt, kn), personId: x.nachPersonId, datum: zielTag, von: vorN === null ? "-" : vorN, nach: x.dienstId, zeit: zeitText(t), vorlauf: between(heute, zielTag), ...prov });
     }
-    const tage = liste.map((x) => x.datum).sort();
+    const tage = liste.flatMap((x) => (x.typ === "verschieben" ? [x.datum, x.zielDatum] : [x.datum])).sort();
     const personen = new Set(liste.flatMap((x) => [String(x.vonPersonId), String(x.nachPersonId)]));
     return {
       ok: true,
@@ -612,9 +621,14 @@ function ersetzenRueckLesen(ym, r) {
       if (!istObjekt(e) || !schluesselOk(e.schluessel, ym) || schl.has(e.schluessel) || !vorwertOk(e.vorher) || !(e.nachher === "-" || kennungOk(e.nachher))) return null;
       schl.add(e.schluessel);
     }
-    /* von: Dienst → „-“; nach: fehlt/„-“ → derselbe Dienst; derselbe Tag. */
-    if (v.vorher === null || v.vorher === "-" || v.nachher !== "-" || !(n.vorher === null || n.vorher === "-") || n.nachher !== v.vorher
-      || v.schluessel.slice(-10) !== n.schluessel.slice(-10)) return null;
+    /* Drei Formen, je mit n: → Dienst des von-Schlüssels. Ersetzen (derselbe Tag): von Dienst → „-“, n fehlt/„-“. Verschieben (dieselbe
+       Person, anderer Tag): ebenso. Tausch (derselbe Tag): die zwei verschiedenen Dienste wechseln. */
+    if (v.vorher === null || v.vorher === "-" || n.nachher !== v.vorher) return null;
+    const gleicherTag = v.schluessel.slice(-10) === n.schluessel.slice(-10);
+    const gleichePerson = v.schluessel.slice(0, -10) === n.schluessel.slice(0, -10);
+    const frei = v.nachher === "-" && (n.vorher === null || n.vorher === "-") && gleicherTag !== gleichePerson;
+    const tausch = v.nachher !== "-" && v.nachher !== v.vorher && n.vorher === v.nachher && gleicherTag && !gleichePerson;
+    if (!frei && !tausch) return null;
   }
   if (typeof r.zustand !== "string" || r.zustand !== ersetzenZustand(ym, r.eintraege)) return null;
   return r.eintraege;

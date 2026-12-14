@@ -105,6 +105,14 @@ html[data-v4-app] .sheet-back{background:var(--v4-ueberlagerung);}
 html[data-v4-app] .blatt{background:var(--v4-glas-grund); border:1px solid var(--v4-line);
   border-radius:var(--v4-r-gross); box-shadow:var(--v4-schatten-blatt);}
 
+/* Verfügbarkeit: Am Telefon steht der Name des Zeitfensters über den sieben Tagen, sonst liefe der Sonntag aus dem Blatt. */
+:root[data-v4-app] .vf-raster{display:grid; grid-template-columns:104px repeat(7,minmax(0,1fr)); gap:7px;}
+@media (max-width:520px){
+  :root[data-v4-app] .vf-raster{grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px;}
+  :root[data-v4-app] .vf-raster > .vf-zeile{grid-column:1 / -1;}
+  :root[data-v4-app] .vf-raster > .vf-leer{display:none;}
+}
+
 /* Hinweise und Auswahl */
 html[data-v4-app] .toast{background:var(--v4-glas-grund); color:var(--v4-text); border:1px solid var(--v4-line);
   border-radius:var(--v4-r-mittel); box-shadow:var(--v4-schatten);}
@@ -170,6 +178,22 @@ html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var
 :root[data-v4-app] .hinweisfeld.warn{background:var(--v4-warn-light); color:var(--v4-warn);}
 :root[data-v4-app] .hinweisfeld.danger{background:var(--v4-danger-light); color:var(--v4-danger);}
 :root[data-v4-app] .hinweisfeld svg{flex-shrink:0; margin-top:2px;}
+/* WP-40 (1.4.10): Der Rollbereich ist Bezugsrahmen seiner absolut gesetzten Kinder. Sonst entkommt ein nur für
+   Vorlesesoftware sichtbarer Spaltenkopf (.nurLeser) dem Beschnitt und verbreitert die Seite (Personal bei 320 px: 676 px). */
+:root[data-v4-app] .scrollbereich{position:relative;}
+:root[data-v4-app] .plaus-hinweis{flex-basis:100%; font-size:12.5px; color:var(--v4-dim); line-height:1.45; margin-top:4px;}
+/* Auswertungskarten der Leitung: Abstand zu den Nachbarkarten ohne Inline-Stil. */
+:root[data-v4-app] .auswertung-karte{margin-top:16px; margin-bottom:16px;}
+/* Altplan-Vorschau (WP-I19): Formular untereinander, Ergebnistabellen rollen in sich statt die Seite zu verbreitern. */
+:root[data-v4-app] .altplan-formular{display:flex; flex-direction:column; align-items:flex-start; gap:var(--v4-abstand-3); margin-top:var(--v4-abstand-3);}
+:root[data-v4-app] .altplan-formular > div{align-self:stretch; min-width:0;}
+:root[data-v4-app] .altplan-text{width:100%; box-sizing:border-box;}
+:root[data-v4-app] .altplan-ergebnis{display:flex; flex-direction:column; gap:var(--v4-abstand-3); min-width:0;}
+:root[data-v4-app] .altplan-rollfeld{overflow:auto; max-height:420px; min-width:0;}
+:root[data-v4-app] .altplan-tabelle{width:100%; border-collapse:collapse; text-align:left; font-size:13px;}
+:root[data-v4-app] .altplan-tabelle caption{text-align:left; font-weight:640; padding-bottom:var(--v4-abstand-2);}
+:root[data-v4-app] .altplan-tabelle th, :root[data-v4-app] .altplan-tabelle td{text-align:left; vertical-align:top;
+  padding:var(--v4-abstand-2); border-bottom:1px solid var(--v4-line-soft);}
 :root[data-v4-app] .zeilenkacheln{display:flex; flex-direction:column; gap:8px; padding:0 22px 22px;}
 :root[data-v4-app] .zeilenkachel{display:flex; align-items:center; gap:12px; padding:12px 14px; border-radius:var(--v4-r-mittel);
   background:var(--v4-flaeche-still); min-width:0; flex-wrap:wrap;}
@@ -264,8 +288,15 @@ html[data-v4-app] .btn-ok:hover{background:var(--v4-accent-hi); border-color:var
 /* 35 Leistungsnachweis (W4): Vorschau als Blatt auf eingelassener Fläche, Titelzeile halbfett. */
 :root[data-v4-app] .nachweis-blatt{margin:18px var(--pad-x) 22px; padding:26px 30px; border-radius:var(--v4-r-kachel);
   background:var(--v4-flaeche-still); min-width:0;}
-:root[data-v4-app] .nachweis-blatt h3{margin:0 0 8px; font-size:16px; font-weight:640; letter-spacing:-.01em;}
+:root[data-v4-app] .nachweis-blatt h2{margin:0 0 8px; font-size:16px; font-weight:640; letter-spacing:-.01em;}
 @media (max-width: 600px){ :root[data-v4-app] .nachweis-blatt{margin:14px; padding:18px;} }
+/* WCAG 1.4.12: Auf dem Telefon sind die Balkenspalten schmaler als das Monatskürzel mit vergrößertem Zeichenabstand.
+   Die Beschriftungen stehen dort versetzt in zwei Zeilen und ragen in die Nachbarspalte, statt abgeschnitten zu werden. */
+@media (max-width: 420px){
+  :root[data-v4-app] .balken-achse{padding-bottom:1.6em;}
+  :root[data-v4-app] .balken-achse > span{display:flex; justify-content:center; min-width:0; overflow:visible !important;}
+  :root[data-v4-app] .balken-achse > span:nth-child(even){position:relative; top:1.6em;}
+}
 /* 40 Datenmitnahme (W4): ab 1181 px (Umbruch des W8-Rasters .uv-daten) steht „Sicherung außer Haus“ unter der dunklen
    Karte, das Kachelraster rechts über beide Zeilen. Der Bausatz bleibt unverändert: .uv-daten gibt seine Kinder per
    display:contents an .dm-raster ab. „Alles herunterladen“ im Akzent wie die Referenz (Paar accent/auf-akzent wie
@@ -327,6 +358,8 @@ html[data-v4-app] .untertitel{max-width:820px;}
    der Farbe seiner Fläche (Paar nacht/akzent4 wie die Referenz). Inline-Stile des gepinnten Bausteins nur hier überstimmt. */
 :root[data-v4-app] .ds-zwei > .karte > div:first-child{border-bottom-color:transparent !important; padding-bottom:4px !important;}
 :root[data-v4-app] .rechtsinhalt > div{max-width:none !important;}
+/* Zwischenabnahme B-2: lange Wörter in Überschriften („Verarbeitungstätigkeiten“ bei 28 px) sprengten bei 360 px die Seitenbreite; umbrechen statt überlaufen (Reflow 1.4.10). */
+:root[data-v4-app] .rechtsinhalt h2, :root[data-v4-app] .rechtsinhalt h3, :root[data-v4-app] .rechtsinhalt h4{overflow-wrap:break-word; hyphens:auto;}
 :root[data-v4-app] .rechtsinhalt [role="note"]{border:0 !important; border-radius:var(--v4-r-mittel) !important; margin-bottom:22px !important;}
 :root[data-v4-app] .rechtsinhalt h2:first-of-type{font-size:28px !important; letter-spacing:-.02em;}
 :root[data-v4-app] .rechtskarte .symbolfeld{color:var(--v4-nacht);}
@@ -341,6 +374,15 @@ html[data-v4-app] .untertitel{max-width:820px;}
   :root[data-v4-app] table.raster-stapel td{height:auto; padding:var(--v4-abstand-2) var(--v4-abstand-3);}
 }
 
+/* Einladen (einladungen.jsx): Zustimmung einer weiteren Leitung, nur auf Anforderung des Servers. Nur Tokens. */
+:root[data-v4-app] .zweite-leitung{display:flex; flex-wrap:wrap; gap:var(--v4-abstand-3); min-width:0;
+  margin:var(--v4-abstand-3) 0 0; padding:var(--v4-abstand-3) var(--v4-abstand-4);
+  border:1px solid var(--v4-line); border-radius:var(--v4-r-mittel);}
+:root[data-v4-app] .zweite-leitung legend{font-size:var(--v4-schrift-klein); color:var(--v4-text);}
+:root[data-v4-app] .zweite-leitung p{flex-basis:100%; margin:0; font-size:var(--v4-schrift-klein); color:var(--v4-dim);}
+:root[data-v4-app] .zweite-leitung label{display:flex; flex-direction:column; flex:1 1 220px; min-width:0;
+  gap:var(--v4-abstand-2); font-size:var(--v4-schrift-klein); color:var(--v4-dim);}
+
 /* Bewegung und Transparenz: reduziert, ohne Glas */
 @media (prefers-reduced-motion: reduce){
   html[data-v4-app] .btn, html[data-v4-app] .slink{transition:none;}
@@ -348,7 +390,7 @@ html[data-v4-app] .untertitel{max-width:820px;}
 /* Persönliche Einstellung „Bewegung reduzieren“ (src/app/persoenliche-wirkung.js, Wurzelklasse an <html>): dieselben
    Regeln wie die beiden prefers-reduced-motion-Blöcke (App.jsx und oben); die Systemeinstellung wirkt unabhängig davon. */
 html.weniger-bewegung *{animation-duration:.01ms !important; animation-iteration-count:1 !important;
-  transition-duration:.01ms !important;}
+  transition-property:none !important; transition-duration:.01ms !important;}
 html.weniger-bewegung .toast-uhr i{animation:none; opacity:.5;}
 html.weniger-bewegung .toast{animation:none;}
 html.weniger-bewegung .sheet-back{animation:none;}

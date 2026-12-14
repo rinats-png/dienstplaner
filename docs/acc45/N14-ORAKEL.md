@@ -151,4 +151,22 @@ Neue Basis nur bewusst: `W228_BASIS=1 npx vitest run pruefungen/w218-orakel-schr
 - **Rollen:** Betreiber, Kundenrolle, Sicherungsschlüssel mit festen Statuswerten.
 - **Nachtrag 09.12. (N14-REST, Zweig `n14/rest-0912`):** 409 nach verlorenem Schreiben auch für `selbstauskunft-entscheiden` und `krankmeldung` (Platte unverändert; Gegenprobe ohne Konflikt 200);
   Zugangsart „Konto“ für Leitung und Beschäftigte als eigener Fall, mit gleichen Statuswerten wie die Sitzung ohne Konto. Kein Produktcode geändert, kein Befund.
-- **Weiter offen:** 409-Wege der Module (Wachbuch, Lohnarten, Zuschlagsbasis/-regeln, Modulberichtigung, Lohnfreigabe-Wege, Klärungsweg-Revision nach Lohnexport); Zugangsart „Zugangscode“; Abschnitt 4 Nr. 3 und 6.
+- **Offen nach diesem Stand:** Abschnitt 4 Nr. 3 und 6. Die 409-Wege der Module und die Zugangsart „Zugangscode“ sind seit 13.12. erfasst (Abschnitt 8).
+
+## 8. Module und Zugangsart „Zugangscode“ (13.12.2026)
+`pruefungen/n14-orakel-module-zugang.test.js`, ausdrückliche Erwartungen; die Basen aus W216/W218/W228 bleiben unverändert. Nur Tests, kein Produktcode.
+
+- **Matrix:** 43 Wege (Grundwege, Wachbuch, Objektbericht, Modulberichtigung, Bereichsprotokoll, Lohnarten, Zuschlagsbasis/-regeln, Monatsabschluss samt Korrektur und
+  Klärungsweg, Lohnfreigabe-Wege, Betreiberwege) × Leitung, Planung, Schichtverantwortung, Beschäftigte, Betriebsrat, Kundenrolle, Betreiber (mit und ohne zweiten Faktor)
+  × Sitzung ohne Anmeldung / echte Anmeldung mit Zugangscode (`POST /api/anmelden`) × Teilweg (ohne Schalter nur die sechs Wege, die ihn fragen: die übrigen fragen ihn nicht). Zugangscode und Sitzung verhalten sich in jeder Zelle gleich.
+- **409 bei verlorenem Schreiben:** Jede Zelle, die schreibt, wird mit eingeschleustem Konflikt wiederholt: 409, Kern und Scherben unverändert. Abweisungen ändern nichts.
+- **Echter Konflikt:** je Datenfeld der zwölf Branchenmodule (Teilweg und Voll-PUT mit alter Basis; die fremde Änderung bleibt) und am Postenplan als Voll-PUT mit zwei zulässigen Werten (409).
+- **Fachliche 409:** Wiederholung derselben Anfrage, ungeeignete Person, Modul eingeschaltet, Klärungsfrist aus, Betreiberfreigabe zum Klärungsfall.
+- **CENTRIC_TEILPUT_INKREMENTELL:** auf diesem Stand serverseitig nicht vorhanden; der dritte Schalterstand läuft in der Datei selbsttätig, sobald `schalter.mjs` den Namen führt.
+
+**Festgehaltenes Verhalten (keine Befunde):**
+- Entzug, Ablehnung der Lohnfreigabe und Rücknahme des Lohn-Standards stehen zuerst im Widerrufbuch; geht danach das Schreiben verloren (409), gelingt die Wiederholung.
+- `lohnfreigabe-recht` darf auch bei einer Absage fehlende Personenstempel des Altbestands nachtragen (so gewollt).
+- Beschäftigte bekommen auf unzulässige Plan- oder Einstellungsänderungen 200 ohne Wirkung.
+
+**Hier nicht gemessen:** Nebenspuren (Abschnitt 6) für diese Wege; die segmentweisen Schalter (Stempel, Abschluss); Import.

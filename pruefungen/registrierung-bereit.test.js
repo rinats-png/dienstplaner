@@ -92,6 +92,18 @@ describe("(1) Freischalt-Prüfung", () => {
     await fall({ NODE_ENV: "development" }, "betreiber-pflicht");
   });
 
+  it("ohne freigegebenen Rechtstextstand ist die Registrierung nicht bereit (SELBSTSTART-1)", async () => {
+    const E = await import("../server/lib/einwilligung.mjs");
+    E.standFuerPruefungen(null);
+    try {
+      const e = await B.registrierungBereit(laden(), { env: GUT });
+      expect(punkt(e, "rechtstexte").ok).toBe(false);
+      expect(e.bereit).toBe(false);
+      expect(JSON.stringify(e)).not.toContain("R3-test");
+    } finally { E.standFuerPruefungen("R3-test"); }
+    expect(punkt(await B.registrierungBereit(laden(), { env: GUT }), "rechtstexte").ok).toBe(true);
+  });
+
   it("strengere Grenzen sind in Ordnung, 0 Testbetriebe je Tag auch", async () => {
     const e = await B.registrierungBereit(laden(), { env: { ...GUT, CENTRIC_KONTO_TESTBETRIEBE_JE_TAG: "0", CENTRIC_UNBESTAETIGT_LOESCHEN_TAGE: "3" } });
     expect(punkt(e, "grenze-testbetriebe").ok).toBe(true);

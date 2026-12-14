@@ -851,3 +851,40 @@ describe("7. Kalender", { timeout: 300000 }, () => {
     }
   });
 });
+
+describe("9. Tauschen und Verschieben: erst die ausdrückliche Übernahme schreibt, die Rücknahme stellt den Ausgangsstand her", { timeout: 300000 }, () => {
+  const fuell = (tag, wer, dienst) => Object.fromEntries(wer.map((i) => [`${P(i)}|${tag}`, dienst]));
+  /* Auch die Stabspersonen sind an dem Tag eingeteilt: kein Ersetzen möglich. */
+  const stab = (tag) => Object.fromEntries(STAB.map(([pid]) => [`${pid}|${tag}`, "F"]));
+  const fall = async (ab, f = () => {}) => {
+    const g = bestandFuer("m1", { ab, maxFolge: 0 });
+    f(g.mandanten[0]);
+    const r = await raum({ bestand: g });
+    frei(true);
+    return r;
+  };
+  const hinUndZurueck = async (r, erwartet, nachher) => {
+    const vorher = (await gespeichert(r.name)).abweichungen;
+    const v = await liste(r);
+    expect(v.status, JSON.stringify(v).slice(0, 600)).toBe(201);
+    expect(v.aenderungen.map((a) => a.typ)).toEqual([erwartet]);
+    expect((await gespeichert(r.name)).abweichungen).toEqual(vorher);
+    const u = await uebernehmen(v.vorschlag, [0], r.t.LT);
+    expect(u.status, JSON.stringify(u).slice(0, 600)).toBe(200);
+    const stand = (await gespeichert(r.name)).abweichungen;
+    for (const [k, w] of Object.entries(nachher)) expect(stand[k], k).toBe(w);
+    const z = await zuruecknehmen(u.uebernahme, r.t.LT);
+    expect(z.status, JSON.stringify(z).slice(0, 600)).toBe(200);
+    expect(z.warnung.befunde).not.toBeNull();
+    expect((await gespeichert(r.name)).abweichungen).toEqual(vorher);
+  };
+  it("Tausch", async () => {
+    const r = await fall({ [`${P(0)}|2026-12-09`]: "S", [`${P(0)}|2026-12-10`]: "F", [`${P(1)}|2026-12-10`]: "N", ...fuell("2026-12-10", [2, 3, 4], "F"), ...stab("2026-12-10") });
+    await hinUndZurueck(r, "tauschen", { [`${P(0)}|2026-12-10`]: "N", [`${P(1)}|2026-12-10`]: "F" });
+  });
+  it("Verschieben", async () => {
+    const r = await fall({ [`${P(0)}|2026-12-08`]: "S", ...fuell("2026-12-09", [0, 1, 2, 3, 4], "F"), ...stab("2026-12-09") },
+      (m) => { m.dienstarten.find((d) => d.id === "F").mindest = { mo_do: 1, fr: 1, sa: 0, so: 0 }; });
+    await hinUndZurueck(r, "verschieben", { [`${P(0)}|2026-12-09`]: "-", [`${P(0)}|2026-12-10`]: "F" });
+  });
+});

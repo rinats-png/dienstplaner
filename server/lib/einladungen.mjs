@@ -85,14 +85,21 @@ import { heuteBerlin } from "./zeiterfassung.mjs";
 import { betriebFuerNeuenCode, stelleDerKennung, codeBindung } from "./erstbefuellung.mjs";
 import { bindungEntwertet } from "./betriebsfolge.mjs";
 import { unterRaumsperre } from "./raumsperre.mjs";
-import { rollenPflicht, rollenFaktorFrisch, rollenFaktorEingerichtet } from "./betreiber-zweifaktor.mjs";
+import { rollenPflicht, rollenFaktorFrisch, rollenFaktorEingerichtet, rollenZweifaktorId } from "./betreiber-zweifaktor.mjs";
+import { zweifaktorStand } from "./zweifaktor.mjs";
+import { zugangZweiteLeitungAn } from "./schalter.mjs";
 import { accountLesenPerId } from "./accounts.mjs";
 import { passwortPruefen } from "./passwoerter.mjs";
 import { passwortAbgeloestImBuch } from "./kontowiderrufbuch.mjs";
 import { kontoFaktorAktiv, kontoFaktorPruefen, kontoFaktorId } from "./kontofaktor.mjs";
-import { bremse, entlasten, protokoll, GRENZEN } from "./schutz.mjs";
-import { mitgliedschaftenDesRaums } from "./accounts.mjs";
+import { bremse, notbremse, entlasten, notentlasten, protokoll, GRENZEN } from "./schutz.mjs";
+import { mitgliedschaftenDesRaums, mitgliedlaufLesen, generationStimmt, accountSchluessel } from "./accounts.mjs";
+import { kontoZugangImBuch } from "./kontowiderrufbuch.mjs";
+import { kontoZugangPruefen } from "./accountanmeldung.mjs";
+import { mailNormieren, mailBrauchbar } from "./adressen.mjs";
 import { kontofaktorBenachrichtigen } from "./kontofaktor-benachrichtigung.mjs";
+import { klaerungStand, klaerungenDesBetriebs, getrenntVon, zugaengeDerPerson } from "./identitaetsklaerung.mjs";
+import { verknuepfungenMerken, verknuepfte, verknuepfteImBetrieb, personalnummerWirksam } from "./personenverknuepfung.mjs";
 import { ERSTEINRICHTUNG_ROLLEN, ersteinrichtungscodeAnlegen, ersteinrichtungscodesDesKontosWiderrufen }
   from "./zugangscode-ersteinrichtung.mjs";
 
@@ -176,6 +183,253 @@ export async function aktiverZugangVorhanden(store, { raum, bestand, mandantId, 
   const konten = await alleKontenStreng(store);
   return Object.values(konten).some((k) => kontoDerPerson(k, raum, bestand, mandantId, person) && !k.gesperrt);
 }
+
+/* --------------------------------------------------------------------------
+   ZWEITE LEITUNG BEIM NEUEN ZUGANG (I.10; Betreiberentscheidung 12.12.2026: verbindlich; Schalter
+   CENTRIC_ZUGANG_ZWEITE_LEITUNG, Vorgabe AN, nur `aus` schaltet ab)
+
+   Hatte eine Person schon einen Zugang mit zweitem Faktor, ersetzt eine neue Einladung auch diesen Faktor. Dann braucht
+   sie den Zugangscode und einen frischen Code aus der App einer WEITEREN Leitung des Betriebs (nicht die ausstellende,
+   nicht die Zielperson). „Weitere Leitung" heißt: laut Personalliste Leitung (die Person zählt, nicht die Rolle am
+   Zugang) mit einem Zugang mit zweitem Faktor, der nicht gesperrt ist ODER zu einer aktiven Person gehört. Ausnahme:
+   Ein von der Leitung SELBST gesperrter Zugang (`selbstGesperrt`, lib/eigensperre.mjs) zählt nicht — niemand sonst kann
+   diesen Vermerk setzen, und ohne ihn bliebe die übrige Leitung bei jeder solchen Einladung stecken. Zustimmen
+   kann nur, wer beides ist: aktiv und nicht gesperrt. Gibt es keine weitere Leitung (Betrieb mit nur einer Leitung),
+   bleibt der bisherige Weg — Antwort und Protokoll sagen es. Gemerkt wird nichts: Die Zustimmung gilt genau für diesen
+   einen Aufruf, der Code aus der App nur einmal und nur in seinem Zeitfenster. Lesefehler bei Konten und Faktoren werden
+   weitergereicht (fail-closed). Alle anderen Wege der Leitung (Sperren, Planen, Verwalten) brauchen keine Zustimmung.
+   -------------------------------------------------------------------------- */
+
+/** Alle Zugänge (auch gesperrte) mit eingerichtetem zweitem Faktor: Schlüssel → Konto. */
+async function zugaengeMitFaktor(store, konten, passt) {
+  const aus = new Map();
+  for (const [schl, k] of Object.entries(konten)) {
+    if (!passt(k)) continue;
+    if (k.zweiterFaktor === true || (await zweifaktorStand(store, rollenZweifaktorId(schl))).aktiv) aus.set(schl, k);
+  }
+  return aus;
+}
+
+/* E-MAIL-KONTO ALS ZWEITE LEITUNG (Betreiberentscheidung 12.12.2026, Nachtrag): Es zählt die eigenständige Person,
+   nicht die Zugangsart. Ein Konto zählt nur, wenn es heute zustimmen KÖNNTE — dieselben Voraussetzungen wie ein Code:
+   aktives, bestätigtes Konto mit Passwort, schon einmal angemeldet (`letzteAnmeldung`), eingerichteter zweiter Faktor,
+   aktive Mitgliedschaft in genau diesem Betrieb mit stimmender Generation, nicht im Konto-Widerrufbuch, Person laut
+   Personalliste aktive Leitung (und nicht die handelnde oder eingeladene Person, auch nicht unter gleicher
+   Personalnummer). Ein nie benutztes oder faktorloses Konto zählt nicht. Ein ENTZOGENES oder GESPERRTES Konto einer
+   weiterhin aktiven Leitungsperson hält die Bedingung fest wie ein gesperrter Code (`haltend`), wenn es vorher hätte
+   zählen können (bestätigt, angemeldet, Faktor eingerichtet) — sonst wäre Entziehen der Umweg um die Zustimmung.
+   Zustimmen kann es nicht. Ausgenommen wie beim Code: eine selbst vorgenommene Sperre bzw. ein eigener Austritt
+   (`selbstGesperrt`/`selbstEntzogen`) und eine als ausgeschieden geführte Person.
+   Die Zustimmung verlangt Adresse und Passwort (dieselbe Prüfung wie die Anmeldung, kontoZugangPruefen) unter der
+   Anmeldebremse `anmelden-konto` samt Notbremse, dazu einen frischen Code aus der App (kontoFaktorFrisch, Bremse
+   `zweifaktor`, nur TOTP). Lesefehler werfen (fail-closed). */
+
+/**
+ * Konten weiterer Leitungen: `zustimmbar` (accountId → Mitgliedschaft) können zustimmen; `haltend` sind entzogene oder
+ * gesperrte Konten aktiver Leitungspersonen, die die Bedingung nur festhalten. Wirft bei Lesefehler.
+ */
+async function kontoLeitungen(store, { raum, m, eigenesKonto, passt }) {
+  const aus = new Map(), haltend = new Set();
+  for (const mi of await mitgliedschaftenDesRaums(store, raum, { nurAktive: false })) {
+    if (!mi || mi.mandantId !== m.id || (mi.status !== "aktiv" && mi.status !== "entzogen")) continue;
+    const id = String(mi.accountId || "");
+    const person = mi.person === null || mi.person === undefined ? "" : String(mi.person);
+    if (!id || id === eigenesKonto || !person || !passt(person)) continue;
+    const a = await accountLesenPerId(store, id);
+    if (!a || !a.emailVerifiziertAm || !a.letzteAnmeldung) continue;
+    const zu = mi.status === "entzogen" || a.status === "gesperrt";
+    if (zu) {
+      if (mi.selbstEntzogen !== true && a.selbstGesperrt !== true && await kontoFaktorAktiv(store, id)) haltend.add(id);
+      continue;
+    }
+    if (a.status !== "aktiv" || !a.passwort) continue;
+    const lauf = await mitgliedlaufLesen(store, id, raum);
+    if (!lauf.ok) throw new Error("Einladung: Mitgliedslauf nicht lesbar");
+    if (!generationStimmt(mi, "generation" in lauf ? lauf.generation : null)) continue;
+    if (await kontoZugangImBuch(store, id, { raum, generation: mi.generation })) continue;
+    if (!(await kontoFaktorAktiv(store, id))) continue;
+    aus.set(id, mi);
+  }
+  return { zustimmbar: aus, haltend };
+}
+
+/** Zustimmung mit Adresse, Passwort und Code aus der App. @returns {Promise<{ok: boolean, gebremst?: number, person?: string}>} */
+async function kontoZustimmung(store, { z, k, kontoleitungen }) {
+  const norm = mailNormieren(z.email);
+  const ziel = mailBrauchbar(norm) ? accountSchluessel(norm) : null;
+  const b = await bremse("anmelden-konto", k, ziel);
+  if (!b.frei) return { ok: false, gebremst: b.wartet || 60 };
+  const n = notbremse("anmelden-konto", k);
+  if (!n.frei) return { ok: false, gebremst: n.wartet || 60 };
+  const erst = await kontoZugangPruefen(store, { email: z.email, passwort: z.passwort });
+  if (!erst.ok || !("konto" in erst) || !kontoleitungen.has(String(erst.konto.id))) {
+    await new Promise((r) => setTimeout(r, 400));
+    return { ok: false };
+  }
+  /* Nur ein Code aus der App (sechs Ziffern), kein Wiederherstellungscode — wie beim Code-Zugang. */
+  const app = typeof z.zweifaktor === "string" ? z.zweifaktor.replace(/\s/g, "") : "";
+  if (!/^\d{6}$/.test(app)) return { ok: false };
+  const f = await kontoFaktorFrisch({ store, k, sitzung: { herkunft: { accountId: String(erst.konto.id) } }, code: app });
+  if (f.ok !== true && f.status === 503) throw new Error("Einladung: zweiter Faktor nicht prüfbar");
+  if (f.ok !== true && f.status === 429) return { ok: false, gebremst: Number(/** @type {any} */ (f).wartet) || 60 };
+  if (f.ok !== true) return { ok: false };
+  await entlasten("anmelden-konto", k, b);
+  notentlasten("anmelden-konto", k);
+  return { ok: true, person: String(kontoleitungen.get(String(erst.konto.id))?.person ?? "") };
+}
+
+/**
+ * `hatte`: Die Person hatte schon einen Zugang mit zweitem Faktor. `noetig`: Dann gibt es auch eine weitere Leitung
+ * (Code-Zugang oder E-Mail-Konto).
+ * @returns {Promise<{hatte: boolean, noetig: boolean, erfuellt?: boolean, ohnePerson?: boolean, gebremst?: number,
+ *   klaerung?: {eigene?: string, offen: Array<{name: string, grund: string}>}, zweiteUngeklaert?: boolean, verknuepft?: string[]}>}
+ */
+async function zweiteLeitungPruefen(store, { sitzung: s, bestand, m, ziel, zweite, k, jetzt }) {
+  const konten = await alleKontenStreng(store);
+  const satz = (id) => (Array.isArray(m.personen) ? m.personen : []).find((x) => x && String(x.id) === id);
+  /* Dieselbe Personalnummer ist dieselbe Person, auch unter zweiter Kennung. */
+  /* Platzhalter (leer, nur Nullen/Striche) sind keine Nummer (personalnummerWirksam). */
+  const nummer = (id) => personalnummerWirksam(satz(id));
+  const zielNummer = nummer(ziel.person);
+  /* Variante A: Die Verknüpfung über die Nummer ist serverseitig festgehalten (personenverknuepfung.mjs) — eine später
+     geänderte oder entfernte Nummer, ein neu gespeicherter oder importierter Eintrag hebt sie nicht auf. Zuerst den
+     heutigen Stand festhalten (Räume, die seit der Auslieferung nicht geschrieben wurden), dann die Verknüpften lesen. */
+  await verknuepfungenMerken(store, ziel.raum, bestand);
+  const zielIds = await verknuepfte(store, ziel.raum, m.id, [ziel.person, ...(zielNummer
+    ? (m.personen || []).filter((x) => x && nummer(String(x.id)) === zielNummer).map((x) => String(x.id)) : [])]);
+  /* Vom Betreiber festgestellt verschiedene Personen (identitaetsklaerung.mjs, Trennung): nur genau dieses Paar. */
+  for (const x of await getrenntVon(store, { raum: ziel.raum, bestand, m, person: String(ziel.person), kandidaten: zielIds, konten }))
+    zielIds.delete(x);
+  let hatte = (await zugaengeMitFaktor(store, konten,
+    (x) => [...zielIds].some((id) => kontoDerPerson(x, ziel.raum, bestand, m.id, id)))).size > 0;
+  if (!hatte) {
+    for (const mi of await mitgliedschaftenDesRaums(store, ziel.raum, { nurAktive: false })) {
+      if (!mi || mi.mandantId !== m.id || !zielIds.has(String(mi.person || ""))) continue;
+      if (await kontoFaktorAktiv(store, String(mi.accountId))) { hatte = true; break; }
+    }
+  }
+  if (!hatte) return { hatte: false, noetig: false };
+
+  const eigene = s.person === null || s.person === undefined || s.person === "" ? null : String(s.person);
+  const tag = heuteBerlin(new Date(jetzt()));
+  /* Festgehalten oder heute über die Nummer mit der handelnden Person verknüpfte Einträge zählen ebenso wenig als weitere
+     Leitung — außer der Betreiber hat das Paar ausdrücklich getrennt. Gleiche Nummer mit der eingeladenen Person: zielIds. */
+  const eigeneIds = eigene ? await verknuepfteImBetrieb(store, ziel.raum, m, eigene) : new Set();
+  if (eigene) for (const x of await getrenntVon(store, { raum: ziel.raum, bestand, m, person: eigene, kandidaten: eigeneIds, konten }))
+    eigeneIds.delete(x);
+  const weitere = (person) => !zielIds.has(person) && person !== eigene && !eigeneIds.has(person)
+    && satz(person)?.rolle === "leitung";
+  const leitungen = await zugaengeMitFaktor(store, konten, (x) => !!x
+    && x.person !== null && x.person !== undefined && weitere(String(x.person))
+    && (!x.gesperrt || (x.selbstGesperrt !== true && !!aktivePerson(m, x.person, tag)))
+    && kontoDerPerson(x, ziel.raum, bestand, m.id, x.person));
+  const eigenesKonto = String(s.herkunft?.accountId || "");
+  const kl = await kontoLeitungen(store, { raum: ziel.raum, m, eigenesKonto,
+    passt: (person) => weitere(person) && !!aktivePerson(m, person, tag) });
+  const kontoleitungen = kl.zustimmbar;
+  /* Andere aktive Leitungseinträge mit Zugang, die NUR über eine Personalnummer (festgehalten oder heute) mit der handelnden
+     oder der eingeladenen Person verknüpft sind: Sie können nicht zustimmen, halten die Pflicht aber aufrecht und führen nie
+     zur Einpersonenausnahme — sonst könnte eine Leitung die andere per Nummernänderung „mit sich verknüpfen“ und danach
+     ohne Zustimmung einladen. Auswege: Trennung durch den Betreiber; ein echter Doppeleintrag als ausgeschieden geführt. */
+  const verknuepftHaltend = [];
+  for (const id of new Set([...eigeneIds, ...zielIds])) {
+    if (id === eigene || id === String(ziel.person) || satz(id)?.rolle !== "leitung" || !aktivePerson(m, id, tag)) continue;
+    if ((await zugaengeDerPerson(store, { raum: ziel.raum, bestand, m, person: id, konten })).size)
+      verknuepftHaltend.push(personName(satz(id) || { id }));
+  }
+  if (!leitungen.size && !kontoleitungen.size && !kl.haltend.size && !verknuepftHaltend.length) return { hatte: true, noetig: false };
+
+  const nicht = { hatte: true, noetig: true, erfuellt: false };
+  /* Ohne eigene Person lässt sich nicht zeigen, dass die zweite Leitung jemand anderes ist. */
+  if (!eigene) return { ...nicht, ohnePerson: true };
+
+  /* Variante A (Entscheidung 12.12.2026 19:00 Nr. 6, Nachtrag): Zählen kann die Zustimmung nur zwischen Personen, deren
+     Identität der Betreiber bestätigt hat (identitaetsklaerung.mjs) — die auslösende UND die zustimmende. Die Pflicht
+     (`noetig`) bleibt davon unberührt. Ist schon vorher klar, dass es nicht gehen kann, sagt die Antwort im Klartext,
+     was fehlt — bevor jemand Code oder Passwort eingibt. */
+  const stand = new Map();
+  const geklaert = async (person) => {
+    if (!stand.has(person)) stand.set(person, await klaerungStand(store, { raum: ziel.raum, bestand, m, person, konten }));
+    return stand.get(person);
+  };
+  const eigenStand = await geklaert(eigene);
+  const kandidaten = new Set([...[...leitungen.values()].filter((x) => !x.gesperrt && aktivePerson(m, x.person, tag))
+    .map((x) => String(x.person)), ...[...kontoleitungen.values()].map((mi) => String(mi.person))]);
+  /* Kann niemand zustimmen außer verknüpften Einträgen: Klartext mit den Auswegen. */
+  if (!kandidaten.size && verknuepftHaltend.length)
+    return { ...nicht, verknuepft: verknuepftHaltend };
+  const offen = [];
+  let einer = false;
+  for (const person of kandidaten) {
+    const st = await geklaert(person);
+    if (st.stand === "geklaert") einer = true;
+    else offen.push({ name: personName(satz(person) || { id: person }), grund: st.grund });
+  }
+  /* Ohne jede Leitung, die heute zustimmen könnte (die Pflicht halten nur gesperrte Zugänge), bleibt die bisherige Antwort. */
+  if (eigenStand.stand !== "geklaert" || (kandidaten.size > 0 && !einer))
+    return { ...nicht, klaerung: { ...(eigenStand.stand !== "geklaert" ? { eigene: eigenStand.grund } : {}),
+      offen: einer ? [] : offen } };
+  const zweiteGeklaert = async (person) => !!person && (await geklaert(person)).stand === "geklaert";
+
+  const z = zweite && typeof zweite === "object" ? /** @type {any} */ (zweite) : {};
+  if (typeof z.email === "string" && z.email.trim()) {
+    const e = await kontoZustimmung(store, { z, k, kontoleitungen });
+    if (e.gebremst) return { ...nicht, gebremst: e.gebremst };
+    if (e.ok && !(await zweiteGeklaert(e.person))) return { ...nicht, zweiteUngeklaert: true };
+    return { ...nicht, erfuellt: e.ok };
+  }
+  const code = typeof z.zugangscode === "string" ? z.zugangscode.trim() : "";
+  if (!code) return nicht;
+  const schl = [ablageSchluessel(code), altHash(code)].find((h) => leitungen.has(h));
+  if (!schl || schl === s.konto || leitungen.get(schl).gesperrt
+    || !aktivePerson(m, leitungen.get(schl).person, tag)) return nicht;
+  /* Nur ein Code aus der App (sechs Ziffern), kein Wiederherstellungscode — wie kontoFaktorFrisch. */
+  const app = typeof z.zweifaktor === "string" ? z.zweifaktor.replace(/\s/g, "") : "";
+  if (!/^\d{6}$/.test(app)) return nicht;
+  const f = await rollenFaktorFrisch({ store, k, sitzung: { konto: schl }, code: app });
+  if (f.ok !== true && f.status === 503) throw new Error("Einladung: zweiter Faktor nicht prüfbar");
+  /* Erst nach bestandener Prüfung verraten, dass gerade diese Person ungeklärt ist (sonst ein Orakel für Codes). */
+  if (f.ok === true && !(await zweiteGeklaert(String(leitungen.get(schl).person)))) return { ...nicht, zweiteUngeklaert: true };
+  return { hatte: true, noetig: true, erfuellt: f.ok === true };
+}
+
+/** Der Grund am Vorgang, wenn die zweite Zustimmung entfällt (Einpersonenbetrieb, genehmigte Ausnahme). */
+export const GRUND_KEINE_WEITERE = "Keine weitere Leitung mit zweitem Faktor (Code oder E-Mail-Konto), die zustimmen könnte.";
+/** Der Grund, wenn der Betreiber die zweite Leitung abgeschaltet hat (CENTRIC_ZUGANG_ZWEITE_LEITUNG=aus). */
+export const GRUND_ABGESCHALTET = "Vom Betreiber abgeschaltet (CENTRIC_ZUGANG_ZWEITE_LEITUNG=aus).";
+
+/* Die Absage, wenn die Zustimmung fehlt. Bei falschen Angaben immer derselbe Satz — er verrät nicht, was nicht stimmt. */
+const ZWEITE_ANFANG = "Diese Person hatte schon einen Zugang mit zweitem Faktor. ";
+const ZWEITE_FEHLT = `${ZWEITE_ANFANG}Für einen neuen muss eine weitere Leitung mit ihrem Zugangscode oder ihrem `
+  + "E-Mail-Konto (Adresse und Passwort) und einem frischen Code aus der App zustimmen.";
+const ZWEITE_FALSCH = "Die Zustimmung der weiteren Leitung wurde nicht angenommen. Bitte Zugangscode bzw. Adresse und "
+  + "Passwort und den nächsten Code aus ihrer App eingeben (jeder Code gilt nur einmal). Zustimmen kann nur eine aktive Leitung mit nicht gesperrtem "
+  + "Zugang, nicht du selbst und nicht die eingeladene Person.";
+const ZWEITE_OHNE_PERSON = `${ZWEITE_ANFANG}Dafür muss eine weitere Leitung zustimmen. Dein Anmeldezugang ist keiner `
+  + "Person zugeordnet: Bitte mit deinem persönlichen Leitungszugang anmelden und erneut einladen.";
+
+/* Variante A: Klartext, welche Klärung fehlt (Namen nur aus dem eigenen Betrieb, die die Leitung ohnehin sieht). */
+const KLAERUNG_ANFANG = `${ZWEITE_ANFANG}Für einen neuen muss eine weitere Leitung zustimmen — und das zählt nur zwischen `
+  + "Leitungspersonen, deren Identität der Betreiber bestätigt hat. Personalnummern klären das nicht. ";
+const KLAERUNG_ENDE = "Bitte den Betreiber um die Identitätsklärung (Betreiberkonsole, Ansicht „Selbststarts“); danach erneut einladen.";
+/** @param {{eigene?: string, offen: Array<{name: string, grund: string}>}} k */
+export function klaerungText(k) {
+  const teile = [];
+  if (k.eigene) teile.push(`Deine eigene Identität: ${k.eigene}`);
+  if (k.offen && k.offen.length)
+    teile.push(`Keine weitere Leitung ist geklärt — offen: ${k.offen.map((x) => `${x.name} (${x.grund.replace(/\.$/, "")})`).join(", ")}.`);
+  return KLAERUNG_ANFANG + teile.join(" ") + " " + KLAERUNG_ENDE;
+}
+/** Variante A: Die einzige weitere Leitung ist nur über eine Personalnummer verknüpft. @param {string[]} namen */
+export function verknuepftText(namen) {
+  return `${ZWEITE_ANFANG}Für einen neuen muss eine weitere Leitung zustimmen. ${namen.join(", ")} `
+    + `${namen.length > 1 ? "sind" : "ist"} über eine Personalnummer (heute oder früher) mit dir oder der eingeladenen Person `
+    + "verknüpft und zählt deshalb nicht als weitere Person — die Pflicht bleibt trotzdem bestehen. Auswege: Der Betreiber "
+    + "stellt nach Prüfung fest, dass es verschiedene Personen sind; ist es ein doppelter Eintrag derselben Person, den "
+    + "Eintrag als ausgeschieden führen oder entfernen. Eine Änderung der Personalnummer hebt die Verknüpfung nicht auf.";
+}
+const ZWEITE_UNGEKLAERT = "Die Zustimmung kam von einer Leitung, deren Identität der Betreiber (noch) nicht bestätigt hat — "
+  + "sie zählt deshalb nicht. Bitte eine geklärte Leitung zustimmen lassen oder den Betreiber um die Klärung bitten.";
 
 /* --------------------------------------------------------------------------
    PRÜFEN, OB EINE SITZUNG FÜR DIESEN BETRIEB EINLADEN DARF
@@ -466,12 +720,14 @@ function jeKonto(accountId, arbeit) {
  * Die frische Bestätigung (B1) prüft der Endpunkt vorher (frischeBestaetigung).
  *
  * @param {object} store  Ablage „centric"
- * @param {{sitzung: any, bestand: any, personId: unknown, rolle?: unknown, jetzt?: () => number}} o
+ * @param {{sitzung: any, bestand: any, personId: unknown, rolle?: unknown, zweiteLeitung?: unknown, k?: string,
+ *   jetzt?: () => number}} o
  * @returns {Promise<{ok: true, id: string, einladung: string, bis: number, ausgestellt: string,
- *   person: {id: string, name: string}, rolle: string}
- *   | {ok: false, status: number, fehler: string, grund: string}>}
+ *   person: {id: string, name: string}, rolle: string, zweiteLeitung: boolean, ohneZweiteLeitung: boolean}
+ *   | {ok: false, status: number, fehler: string, grund: string, zweiteLeitung?: string, klaerung?: any}>}
  */
-export async function einladungAusstellen(store, { sitzung: s, bestand, personId, rolle, jetzt = Date.now }) {
+export async function einladungAusstellen(store, { sitzung: s, bestand, personId, rolle, zweiteLeitung, k = "",
+  jetzt = Date.now }) {
   const v = leitungPruefen(s, bestand);
   if (!v.ok) return /** @type {Nein} */ (v);
   const { m, vergeber } = v;
@@ -500,6 +756,44 @@ export async function einladungAusstellen(store, { sitzung: s, bestand, personId
           + "für einen neuen bitte den alten zuerst sperren.", "zugang vorhanden");
     } catch { return nein(503, NICHT_LESBAR, "konten nicht lesbar"); }
 
+    let bestaetigtZweit = false, ohneZweite = false, grundZweit = GRUND_KEINE_WEITERE;
+    if (zugangZweiteLeitungAn()) {
+      let z;
+      try { z = await zweiteLeitungPruefen(store, { sitzung: s, bestand, m, ziel, zweite: zweiteLeitung, k, jetzt }); }
+      catch { return nein(503, NICHT_LESBAR, "zweite leitung nicht prüfbar"); }
+      if (z.gebremst) return { ...nein(429, "Zu viele Versuche. Bitte später erneut versuchen.", "zweite leitung gebremst"),
+        wartet: z.gebremst };
+      if (z.noetig && !z.erfuellt && z.verknuepft)
+        return { ...nein(403, verknuepftText(z.verknuepft), "zweite leitung: nur verknuepfte eintraege"),
+          zweiteLeitung: "verknuepft" };
+      if (z.noetig && !z.erfuellt && z.klaerung)
+        return { ...nein(403, klaerungText(z.klaerung), "zweite leitung: identitaet ungeklaert"),
+          zweiteLeitung: "klaerung", klaerung: z.klaerung };
+      if (z.noetig && !z.erfuellt && z.zweiteUngeklaert)
+        return { ...nein(403, ZWEITE_UNGEKLAERT, "zweite leitung: zustimmende identitaet ungeklaert"),
+          zweiteLeitung: "klaerung" };
+      if (z.noetig && !z.erfuellt) {
+        const zl = /** @type {any} */ (zweiteLeitung);
+        const angegeben = typeof zl?.zugangscode === "string" || typeof zl?.email === "string";
+        return { ...nein(403, z.ohnePerson ? ZWEITE_OHNE_PERSON : angegeben ? ZWEITE_FALSCH : ZWEITE_FEHLT,
+          "zweite leitung fehlt"), ...(z.ohnePerson ? {} : { zweiteLeitung: "erforderlich" }) };
+      }
+      bestaetigtZweit = z.noetig;
+      ohneZweite = z.hatte && !z.noetig;
+    } else {
+      /* Schalter `aus` (Betreiber): Hatte die Person schon einen Faktor, steht der Entfall ebenso am Vorgang.
+         Nicht lesbar: lieber vermerkt als verschwiegen (der Schalter selbst sperrt nichts). */
+      let hatte = true;
+      try { hatte = (await zweiteLeitungPruefen(store, { sitzung: s, bestand, m, ziel, zweite: undefined, k, jetzt })).hatte; }
+      catch { hatte = true; }
+      if (hatte) { ohneZweite = true; grundZweit = GRUND_ABGESCHALTET; }
+    }
+
+    /* Entscheidung 12.12.2026 (Nachtrag): Der Entfall der zweiten Zustimmung steht am Vorgang selbst — an der
+       Einladung (Liste) und am Zugang, der aus ihr entsteht (konto.einladung) —, nicht nur im Protokoll. Gesetzt nur
+       hier am Server; der Rumpf kann ihn nicht setzen. */
+    const vermerkZweit = bestaetigtZweit ? { zweiteLeitung: { stand: "bestaetigt" } }
+      : ohneZweite ? { zweiteLeitung: { stand: "entfallen", grund: grundZweit } } : {};
     const am = new Date(jetzt()).toISOString();
     try {
       /* Ältere offene Einladungen dieser Person werden widerrufen (Grund „ersetzt"). Zusätzlich entwertet die
@@ -516,15 +810,28 @@ export async function einladungAusstellen(store, { sitzung: s, bestand, personId
       const id = randomBytes(12).toString("base64url");
       const { token, bis, schluessel } = await tokenAusstellen(store, { zweck: "einladung", nr, jetzt,
         inhalt: { art: ART, einladungId: id, bestand: ziel.raum, betrieb: ziel.betrieb, mandantId: ziel.mandantId,
-          person: ziel.person, rolle: p.rolle, von: s.person ?? null } });
+          person: ziel.person, rolle: p.rolle, von: s.person ?? null, ...vermerkZweit } });
       /* Die Metadaten für die Liste — ohne Token, ohne Namen (der kommt beim Anzeigen aus dem Bestand). */
       await store.setJSON(metaSchluessel(ziel.raum, ziel.mandantId, id), { id, raum: ziel.raum,
         mandantId: ziel.mandantId, betrieb: ziel.betrieb, person: ziel.person, rolle: p.rolle,
-        von: s.person ?? null, ausgestellt: am, bis, nr, tokenSchluessel: schluessel });
+        von: s.person ?? null, ausgestellt: am, bis, nr, tokenSchluessel: schluessel, ...vermerkZweit });
       return { ok: true, id, einladung: token, bis, ausgestellt: am,
-        person: { id: ziel.person, name: personName(p) }, rolle: p.rolle };
+        person: { id: ziel.person, name: personName(p) }, rolle: p.rolle, zweiteLeitung: bestaetigtZweit,
+        ohneZweiteLeitung: ohneZweite, ...(ohneZweite ? { ohneZweiteLeitungGrund: grundZweit } : {}) };
     } catch { return nein(503, NICHT_LESBAR, "ablage beim ausstellen"); }
   });
+}
+
+/** Wiedereintritt: offene Einladungen der Person aus der früheren Beschäftigung enden. @returns {Promise<number>} */
+export async function einladungenDerPersonWiderrufen(store, { raum, mandantId, person, jetzt = Date.now }) {
+  const am = new Date(jetzt()).toISOString();
+  let n = 0;
+  for (const alt of await metaListe(store, raum, mandantId)) {
+    if (String(alt.person) !== String(person)) continue;
+    if (await store.setJSONWennNeu(statusSchluessel(alt.id), { status: "widerrufen", grund: "wiedereintritt", am })) n++;
+    if (alt.tokenSchluessel) await store.delete(alt.tokenSchluessel);
+  }
+  return n;
 }
 
 /* --------------------------------------------------------------------------
@@ -532,6 +839,14 @@ export async function einladungAusstellen(store, { sitzung: s, bestand, personId
    -------------------------------------------------------------------------- */
 
 const PAUSE_BETRIEBSRAT = "Solange die Intelligence-Funktionen pausiert sind, entsteht kein neuer Betriebsrat-Zugang. Die Leitung hebt zuerst die Pause auf und lädt dann neu ein.";
+
+/** Nur die zwei bekannten Stände, nichts sonst aus der Ablage weiterreichen. */
+export function zweitStand(v) {
+  if (!v || typeof v !== "object") return null;
+  if (v.stand === "bestaetigt") return { stand: "bestaetigt" };
+  if (v.stand === "entfallen") return { stand: "entfallen", grund: typeof v.grund === "string" ? v.grund : GRUND_KEINE_WEITERE };
+  return null;
+}
 
 /** Alle Metadaten eines Betriebs. Wirft bei einem Lesefehler. */
 async function metaListe(store, raum, mandantId) {
@@ -619,12 +934,118 @@ export async function einladungenListe(store, { sitzung: s, bestand, jetzt = Dat
       rolle: e.rolle, ausgestellt: e.ausgestellt, bis: e.bis, status,
       ...(vermerk && vermerk.am ? { am: vermerk.am } : {}),
       ...(vermerk && vermerk.grund === "ersetzt" ? { ersetzt: true } : {}),
+      ...(zweitStand(e.zweiteLeitung) ? { zweiteLeitung: zweitStand(e.zweiteLeitung) } : {}),
       ...(istNeu ? { neu: true } : {}) });
   }
   aus.sort((a, b) => String(b.ausgestellt).localeCompare(String(a.ausgestellt)));
   /* Der Blick zählt als gesehen. Scheitert das Schreiben, erscheint der Hinweis beim nächsten Mal noch einmal. */
   await store.setJSON(blickS, { am: nun }).catch(() => {});
   return { ok: true, einladungen: aus.slice(0, 200), neuEingeloest: neu };
+}
+
+/* --------------------------------------------------------------------------
+   ZUGANGSLISTE DER LEITUNG (Betreiberentscheidung 12.12.2026 19:00 Nr. 6)
+
+   Eine eigene, nur lesende Liste für die Leitung (dieselbe Rechteprüfung wie Einladungen: `roles.assign`, nicht
+   Demo, nicht Betreiber, Sitzung an genau einen Betrieb gebunden): alle Zugänge GENAU DIESES Betriebs —
+   Zugangscodes, E-Mail-Konten (Mitgliedschaften) und offene Einladungen — mit Art, Stand (aktiv, gesperrt,
+   ausstehend), Rolle und Person, dazu der Vermerk „ohne zweite Zustimmung" mit Grund, wo er am Vorgang steht.
+   Nie in der Antwort: Code, Prüfwert oder Ablageschlüssel, Token, Adresse, Passwort- oder Faktorangaben,
+   Mitgliedschaften und Codes anderer Betriebe (auch nicht desselben Raums). Ein Lesefehler ist 503, keine Lücke.
+   Keine Schreibwirkung (anders als die Einladungsliste: kein „gesehen", kein Aufräumen).
+   -------------------------------------------------------------------------- */
+
+/** Höchstzahl der Einträge je Antwort. */
+const ZUGANGSLISTE_MAX = 500;
+
+const vermerkOhneZweite = (v) => {
+  const z = zweitStand(v);
+  return z && z.stand === "entfallen" ? { ohneZweiteZustimmung: { grund: z.grund } } : {};
+};
+
+/**
+ * @returns {Promise<{ok: true, zugaenge: Array<any>, gekuerzt: boolean, klaerungen: Array<object>}
+ *   | {ok: false, status: number, fehler: string, grund: string}>}
+ */
+export async function zugangsliste(store, { sitzung: s, bestand, jetzt = Date.now }) {
+  const v = leitungPruefen(s, bestand);
+  if (!v.ok) return /** @type {Nein} */ (v);
+  const { m } = v;
+  const raum = s.bestand;
+  const nun = jetzt();
+  const personen = Array.isArray(m.personen) ? m.personen : [];
+  const person = (id) => {
+    if (id === null || id === undefined || id === "") return null;
+    const p = personen.find((x) => x && String(x.id) === String(id));
+    return { id: String(id), name: p ? personName(p) : "Nicht mehr in der Personalliste" };
+  };
+  /** @type {any[]} */
+  const aus = [];
+
+  /* 1. Zugangscodes: gebunden an diesen Raum UND diesen Betrieb (dieselbe Bindung wie die Anmeldung). */
+  let konten;
+  try { konten = await alleKontenStreng(store); }
+  catch { return nein(503, NICHT_LESBAR, "zugangsliste: konten nicht lesbar"); }
+  for (const k of Object.values(konten)) {
+    if (!k || typeof k !== "object" || k.bestand !== raum || k.rolle === "betreiber" || k.demo === true) continue;
+    /* Ein umgeschlüsseltes Glied ist derselbe Zugang wie sein Nachfolger — nur einmal zeigen. */
+    if (typeof k.ersetztDurch === "string" && k.ersetztDurch) continue;
+    const b = codeBindung(bestand, k);
+    if (!b.ok || b.mandantId !== m.id) continue;
+    aus.push({ art: "code", stand: k.gesperrt ? "gesperrt" : "aktiv", rolle: String(k.rolle || ""),
+      person: person(k.person),
+      ...(typeof k.angelegt === "string" ? { seit: k.angelegt } : {}),
+      ...(k.gesperrt && typeof k.gesperrtAm === "string" ? { gesperrtAm: k.gesperrtAm } : {}),
+      ...(k.gesperrt && k.selbstGesperrt === true ? { selbstGesperrt: true } : {}),
+      ...vermerkOhneZweite(k.einladung && k.einladung.zweiteLeitung) });
+  }
+
+  /* 2. E-Mail-Konten: nur Mitgliedschaften dieses Betriebs. Entzogen zählt als gesperrt. */
+  let mitglieder;
+  try { mitglieder = await mitgliedschaftenDesRaums(store, raum, { streng: true }); }
+  catch { return nein(503, NICHT_LESBAR, "zugangsliste: mitgliedschaften nicht lesbar"); }
+  for (const mi of mitglieder) {
+    if (!mi || mi.mandantId !== m.id || mi.raum !== raum) continue;
+    const a = await accountLesenPerId(store, String(mi.accountId || ""));
+    const stand = mi.status === "entzogen" || (a && a.status === "gesperrt") ? "gesperrt"
+      : mi.status === "eingeladen" || !a || a.status !== "aktiv" ? "ausstehend" : "aktiv";
+    aus.push({ art: "konto", stand, rolle: String(mi.rolle || ""), person: person(mi.person),
+      ...(typeof (mi.aktiviertAm || mi.eingeladenAm) === "string" ? { seit: mi.aktiviertAm || mi.eingeladenAm } : {}),
+      ...(mi.status === "entzogen" ? { entzogen: true, ...(typeof mi.entzogenAm === "string" ? { gesperrtAm: mi.entzogenAm } : {}) } : {}),
+      ...(stand === "gesperrt" && (mi.selbstEntzogen === true || (a && a.selbstGesperrt === true)) ? { selbstGesperrt: true } : {}) });
+  }
+
+  /* 3. Offene Einladungen (noch nicht eingelöst, nicht abgelaufen, nicht widerrufen). */
+  let liste;
+  try { liste = await metaListe(store, raum, m.id); }
+  catch { return nein(503, NICHT_LESBAR, "zugangsliste: einladungen nicht lesbar"); }
+  for (const e of liste) {
+    let vermerk;
+    try { vermerk = await store.get(statusSchluessel(e.id), { type: "json" }); }
+    catch { return nein(503, NICHT_LESBAR, "zugangsliste: status nicht lesbar"); }
+    if (statusVon(e, vermerk, nun) !== "offen") continue;
+    aus.push({ art: "einladung", stand: "ausstehend", rolle: String(e.rolle || ""), person: person(e.person),
+      ...(typeof e.ausgestellt === "string" ? { seit: e.ausgestellt } : {}),
+      ...(Number.isFinite(Number(e.bis)) ? { bis: Number(e.bis) } : {}),
+      ...vermerkOhneZweite(e.zweiteLeitung) });
+  }
+
+  /* 4. Identitätsklärung (Variante A): je aktive Leitungsperson mit Zugang der Stand — geklärt (Art, Datum) oder offen
+     mit Grund. Nur lesend; setzen kann sie allein der Betreiber. */
+  let klaerungen;
+  try { klaerungen = await klaerungenDesBetriebs(store, { raum, bestand, m, jetzt }); }
+  catch { return nein(503, NICHT_LESBAR, "zugangsliste: klaerungen nicht lesbar"); }
+  const jeP = new Map(klaerungen.map((x) => [x.person, x.stand === "geklaert"
+    ? { stand: "geklaert", art: x.art, am: x.am } : { stand: "offen", grund: x.grund }]));
+  for (const z of aus) if (z.person && jeP.has(z.person.id)) z.identitaet = jeP.get(z.person.id);
+
+  const RANG_STAND = { aktiv: 0, ausstehend: 1, gesperrt: 2 };
+  aus.sort((a, b) => (RANG_STAND[a.stand] - RANG_STAND[b.stand])
+    || String(a.person?.name ?? "").localeCompare(String(b.person?.name ?? ""), "de")
+    || String(a.art).localeCompare(String(b.art)));
+  return { ok: true, zugaenge: aus.slice(0, ZUGANGSLISTE_MAX), gekuerzt: aus.length > ZUGANGSLISTE_MAX,
+    klaerungen: klaerungen.map((x) => ({ person: { id: x.person, name: x.name }, stand: x.stand,
+      ...(x.stand === "geklaert" ? { art: x.art, am: x.am } : { grund: x.grund }) })) };
 }
 
 /**
@@ -752,7 +1173,7 @@ export async function einladungEinloesen(store, { einladung, bestandLesen, jetzt
         name: m.name || e.bestand, bestand: e.bestand, rolle: e.rolle, person: e.person,
         betrieb: bindung.betrieb, mandantId: bindung.mandantId,
         demo: false, gruppe: null, hinweis: null, angelegt: am,
-        einladung: { von: e.von ?? null, am, id } });
+        einladung: { von: e.von ?? null, am, id, ...(zweitStand(e.zweiteLeitung) ? { zweiteLeitung: zweitStand(e.zweiteLeitung) } : {}) } });
       const fertig = await abschluss({ ok: true });
       return { ...fertig, zugangscode: code, rolle: e.rolle, name: m.name || e.bestand, person: e.person };
     });

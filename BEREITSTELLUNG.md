@@ -130,9 +130,11 @@ Die Anwendung **läuft auch ohne die optionalen Variablen**. Was fehlt:
 | `VAPID_PUBLIC`, `VAPID_PRIVATE` | Keine Push-Mitteilungen. |
 | `VITE_KONTAKT_MAIL` (Bauzeit) | Hilfe und Impressum zeigen `kontakt@example.org` mit sichtbarem Hinweis. |
 
-**Zu `CENTRIC_PFEFFER`:** Ohne ihn liegen die Zugangscodes als ungesalzenes
-SHA-256 im Speicher — bei drei Blöcken aus einem Alphabet von sechsundzwanzig
-Zeichen ist das mit einer Wortliste zurückrechenbar. Einmal setzen und **nie
+**Zu `CENTRIC_PFEFFER`:** In der Auslieferung (`NODE_ENV=production`) startet
+der Server ohne ihn nicht (Exit 1 mit Meldung, ABN-C1; `deploy.sh` bricht schon
+vorher ab). Ungesalzenes SHA-256 der Zugangscodes — bei drei Blöcken aus einem
+Alphabet von sechsundzwanzig Zeichen mit einer Wortliste zurückrechenbar — gibt
+es nur noch in Entwicklung und Test (`NODE_ENV` `development`/`test`). Einmal setzen und **nie
 wieder ändern**: `umschluesseln()` in `server/lib/codes.mjs` schlüsselt jeden
 Code beim nächsten Anmelden auf den neuen Hashwert um, und ohne denselben
 Pfeffer gilt danach keiner mehr.
@@ -592,7 +594,22 @@ Sicherungsschlüssel anlegen, dann auf einem eigenen Rechner täglich
 Der Schlüssel darf ausschließlich lesen. Er kann nichts ändern, nichts
 löschen und sich nicht anmelden. Er ist an den Betrieb gebunden, für den er angelegt
 wurde, und die Ausgabe enthält nur diesen Betrieb (Fassung 2). Ältere Schlüssel
-ohne Bindung gelten nur in einem Raum mit genau einem Betrieb. Unabhängig davon gehört `/data` auf dem
+ohne Bindung gelten nur in einem Raum mit genau einem Betrieb.
+
+**Umfang und Zweck des Schlüssels.** Beim Anlegen (`POST /api/sicherungsschluessel`) wählt die Leitung den Umfang:
+
+- `umfang: "betrieb"` (Vorgabe, wenn nichts angegeben ist; Zweck `datensicherung`, höchstens 365 Tage): die Ausgabe im
+  Umfang der Leitung, **ohne** Bank-, Steuer-, Sozialversicherungs- und Lohnangaben.
+- `umfang: "personal"`: zusätzlich die Personaldaten. Nur mit Exportrecht der Leitung, einem Zweck und einem frischen
+  Code aus der Authenticator-App (`zweifaktor`; eine Bestätigung gilt fünf Minuten für dieselbe Sitzung und denselben
+  Zweck). Zwecke: `lohnabrechnung` (regelmäßig, höchstens 90 Tage), `anbieterwechsel` und `einzelfall` (einmalig,
+  höchstens 14 Tage; bei `einzelfall` ist der Anlass in `anmerkung` Pflicht). Bei einmaligen Zwecken erhalten die
+  Beschäftigten des Betriebs eine Mitteilung in der App (ohne Dateninhalte). Zweck und Umfang stehen in der
+  Schlüsselliste und im Protokoll jedes Abrufs.
+
+**Skripte prüfen den Umfang.** Die Ausgabe trägt `inhalt` (`"leitung"` oder `"sicherung"`), `personaldaten`
+(`true`/`false`) und beim Schlüssel `zweck`. Wer Personaldaten erwartet (etwa für die Lohnabrechnung), prüft
+`personaldaten == true` und bricht sonst ab, statt eine unvollständige Datei weiterzugeben. Unabhängig davon gehört `/data` auf dem
 VPS in die Sicherung des Servers — es ist der einzige Ort, an dem die Daten
 liegen.
 
@@ -605,7 +622,7 @@ mit `werkzeug/ablage-sicherung.mjs` (5.4). Die Ausgabe trägt im Feld
 (`server/lib/sicherungen.mjs`), ein neues Feld geht erst hinaus, wenn es dort
 eingetragen ist:
 
-| | Leitung (angemeldet, `inhalt: "leitung"`) | Sicherungsschlüssel (`inhalt: "sicherung"`) |
+| | Leitung angemeldet oder Schlüssel `umfang: "betrieb"` (`inhalt: "leitung"`, `personaldaten: false`) | Schlüssel `umfang: "personal"` (`inhalt: "sicherung"`, `personaldaten: true`) |
 |---|---|---|
 | Plan, Regelwerk, Sammlungen (Abwesenheiten, Anträge, Nachrichten, Dienstbuch, Übergaben, Notizen, Ausschreibungen, Zeiterfassung …) | vollständig | vollständig |
 | Personen: Plan-, Qualifikations-, Kontakt- und Planungsangaben, Personalnummer | ja | ja |
@@ -614,8 +631,10 @@ eingetragen ist:
 | Betreiberinterna: Konditionen, Vertrag, Rechnungsangaben, interne Notiz, Raumkennung, Preisliste, Rechnungen, Betreiberstamm | **nie** | **nie** |
 | andere Betriebe des Raums | nie | nie |
 
-**Den Sicherungsschlüssel besonders schützen.** Seine Ausgabe enthält
-Personaldaten (Bank, Steuer, Sozialversicherung, Lohn, Notfallkontakte). Die
+Felder des Entwurfsmodells gehen nur an die angemeldete Leitung hinaus, nie über einen Schlüssel.
+
+**Den Sicherungsschlüssel besonders schützen.** Die Ausgabe eines Schlüssels mit Personaldaten enthält
+Bank, Steuer, Sozialversicherung, Lohn und Notfallkontakte. Die
 Datei gehört auf einen verschlüsselten Datenträger, der Schlüssel in einen
 Passwortspeicher; ein Schlüssel, der im Klartext in einem Skript oder Chat
 stand, wird zurückgezogen. Die rechtliche Einordnung des Exports erfolgt

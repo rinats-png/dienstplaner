@@ -4,6 +4,7 @@
       hinterlässt keine jugendschutz-Zeile; ein gültiger Wechsel hinterlässt genau eine.
    G2 Neue Betriebe übernehmen keine vom Client gelieferte Herkunft (geaendertVon/-Am): Betreiberkette (Konsolen-PUT) und
       bestand-anlegen verwerfen `jugendschutz` für neue Betriebe.
+   G4 Einen Betreiberweg gibt es nicht: der Konsolen-PUT lässt den gespeicherten Wert eines Betriebs unverändert.
    G3 Teilweg (CENTRIC_TEILSPEICHERUNG=true): die Planung schickt kern:einstellungen mit { mehrschichtig: true }
       per POST /api/bestand/teile — 200 oder abgewiesen, Wert unverändert, keine Protokollzeile.
    Synthetische Daten.
@@ -70,6 +71,19 @@ describe("W209 Nachbesserung: Schreibwege von jugendschutz.mehrschichtig", () =>
     const daten = readFileSync(new URL("../server/funktionen/daten.mjs", import.meta.url), "utf8");
     const anlegen = daten.slice(daten.indexOf('pfad === "bestand-anlegen"'), daten.indexOf("const formA = pruefeGestalt(neuerBestand)"));
     expect(anlegen).toContain("jugendschutzVerwerfen(");
+  });
+
+  it("G4 kein Betreiberweg (MEHRSCHICHTIG-BETREIBER, N-08 b „nur die autorisierte Leitung“): der Konsolen-PUT ändert den Wert nicht", () => {
+    for (const alt of [undefined, { mehrschichtig: true }, { mehrschichtig: false }]) {
+      const bestand = { version: 1, stand: 1, mandanten: [{ id: "m1", einheiten: [], personen: [], einstellungen: alt ? { jugendschutz: alt } : {} }] };
+      for (const gesendet of [{ mehrschichtig: true }, { mehrschichtig: false }, undefined]) {
+        const neu = kopie(bestand);
+        if (gesendet) neu.mandanten[0].einstellungen.jugendschutz = gesendet; else delete neu.mandanten[0].einstellungen.jugendschutz;
+        const e = zusammenfuehren(bestand, neu, { rolle: "betreiber", person: null, betrieb: 0 });
+        expect(e && !e.verweigert, e && e.verweigert).toBe(true);
+        expect(e.mandanten[0].einstellungen.jugendschutz).toEqual(alt);
+      }
+    }
   });
 
   it("G3 Teilweg: die Planung schickt kern:einstellungen mit mehrschichtig — Wert unverändert, keine Protokollzeile", async () => {

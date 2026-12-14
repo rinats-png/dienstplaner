@@ -19,7 +19,7 @@ import { istAnlage } from "../../server/lib/modul-anlagen.mjs";
 import { maschinenKompetenzVorlage, pruefeMaschinenKompetenz, mitVollstaendigenNachweisen } from "../../server/lib/modul-maschinenqual.mjs";
 import { kompetenzStand } from "../../server/lib/regelwerk.mjs";
 import { QualifikationsMatrix } from "./maschinenqual.jsx";
-import { RAHMEN, ZEILE, UEBERSCHRIFT, knopf, liste, neueKennung, meldungZeile, statusZeile, modulSchreibeVon, NUR_PLANUNG } from "./modul-pflege.js";
+import { RAHMEN, ZEILE, UEBERSCHRIFT, knopf, liste, neueKennung, meldungZeile, statusZeile, modulSchreibeVon, NUR_PLANUNG, useSpeicherStatus } from "./modul-pflege.js";
 
 /** Der Schreibweg: Leitung und Planung, nur Feld kompetenzen, nur bei wirkendem Modul. @param {any} k @param {readonly any[]} [register] */
 export const maschinenqualSchreibeVon = (k, register) => modulSchreibeVon(k, ["kompetenzen"], { modul: "maschinenqual", stufe: "planung", liste: register });
@@ -44,7 +44,7 @@ export function maschinenKompetenzAnlegen(m, anlage, befaehigt) {
 /** @param {{ m: any, schreibe: ((feld: string, wert: any) => void) | null }} props */
 export function MaschinenQualPflege({ m, schreibe }) {
   const [meldung, setMeldung] = useState("");
-  const [status, setStatus] = useState("");
+  const [status, setStatus, warte] = useSpeicherStatus();
   const anlagen = liste(m && m.betriebsmittel).filter(istAnlage);
   if (!schreibe) return h("p", null, `Qualifikationen je Anlage: ${NUR_PLANUNG}`);
   if (!anlagen.length) return h("p", null, "Zuerst Anlagen anlegen (Modul Anlagenbindung).");
@@ -52,7 +52,7 @@ export function MaschinenQualPflege({ m, schreibe }) {
     const r = maschinenKompetenzAnlegen(m, a, befaehigt);
     if ("grund" in r) { setMeldung(r.grund); setStatus(""); return; }
     setMeldung("");
-    setStatus("Angelegt — wird gespeichert. Die Nachweise je Person erfasst du in der Ansicht Kompetenzen.");
+    warte("Angelegt — wird gespeichert. Die Nachweise je Person erfasst du in der Ansicht Kompetenzen.", m, "kompetenzen", r.kompetenzen);
     schreibe("kompetenzen", r.kompetenzen);
   };
   return h("section", { "aria-label": "Qualifikationen je Anlage anlegen", style: { display: "grid", gap: 10, maxWidth: "100%" } },

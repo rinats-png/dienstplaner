@@ -8,14 +8,17 @@
    ========================================================================== */
 import { ABW_WEITERE, entgeltStatus } from "./abwesenheitsarten.mjs";
 import { imDienst, imDienstZeitraum, einheitAm, planDienst, nachtschwelle, nachweisStand as fpNachweisStand, qualGueltig as fpQualGueltig } from "../fachpruefung.mjs";
-import { postenBesatzung as postenBesatzungRechnen, mindestFuer, mindestTagOffen, eingefrorenerMonat, abschlussLuecke, freezeStatus, sollMonat, sollZeitraum, nachtAnteilAm, eingefrorenerTag, eingefrorenerDienst } from "../isteinfrieren.mjs";
+import { postenBesatzung as postenBesatzungRechnen, mindestFuer, mindestTagOffen, eingefrorenerMonat, abschlussLuecke, freezeStatus, sollMonat, sollZeitraum, nachtAnteilAm, eingefrorenerTag, eingefrorenerDienst, feiertagFuer } from "../isteinfrieren.mjs";
 import { istEntwurfstag } from "../planfreigabe.mjs";
-import { dim_, pad, addDays, istNachtdienst } from "../regelwerk.mjs";
+import { dim_, pad, addDays, dow, istNachtdienst } from "../regelwerk.mjs";
 import { istVerfuegbar, zeitraumMonat, IST_NICHT_VERFUEGBAR, zeitraumBisMonat, istZeitFuer, ungeplanterDienst } from "../istdaten.mjs";
 import { gewertet } from "../lohnrechnung.mjs";
 import { heute } from "./zeit.mjs";
 import { kontoAbAus, kontobasis, kontobeginn, monatsende } from "../stundenkonto-beginn.mjs";
 import { jahresAnfang, geraeumtVor } from "../stundenkonto-uebertrag.mjs";
+import { buchungen, buchungenSumme } from "../stundenkonto-buchungen.mjs";
+import { neustartIm } from "../beschaeftigung.mjs";
+import { gutschriftGrundlage } from "../arbeitszeitverteilung.mjs";
 
 export const ABW = [
   { id: "urlaub", label: "Urlaub", kurz: "U", farbe: "#2E6B4F", urlaub: true, bezahlt: true, rang: 3 },
@@ -150,16 +153,20 @@ export function istStunden(m, p, ym) {
   if (abschlussLuecke(m, p, ym)) return { ...IST_NICHT_VERFUEGBAR, abschlussLuecke: true };
   return memo(m, `ist|${p.id}|${ym}`, () => {
     const [y, mo] = ym.split("-").map(Number); const n = dim_(y, mo - 1);
-    let g = 0, gg = 0, nacht = 0, dienste = 0, naechte = 0, erfasst = 0, ungeklaert = 0, pruefFaelle = 0, ungeplantTage = 0;
+    let g = 0, gg = 0, nacht = 0, dienste = 0, naechte = 0, erfasst = 0, ungeklaert = 0, pruefFaelle = 0, ungeplantTage = 0, verteilungOffen = 0;
     for (let i = 1; i <= n; i++) {
       /* istTag: im abgeschlossenen Monat nur das eingefrorene Ist (WP-16, Review H1). */
-      const d = `${ym}-${pad(i)}`; const t = istTag(m, p, d);
+      const d = `${ym}-${pad(i)}`; const t = /** @type {any} */ (istTag(m, p, d));
       if (t.abwesenheit) {
         /* Ungeklärt ist nicht unbezahlt: nichts gutschreiben, aber zählen, damit
            die Prüfansicht sagen kann, dass das Konto dort unvollständig ist. */
         const es = entgeltStatus(abwArt(t.abwesenheit.art));
-        if (es === "bezahlt" && t.plan) gg += t.wochenstunden / 5;
-        else if (es === "ungeklaert" && t.plan) ungeklaert++;
+        const h = gutschriftStunden(t);
+        if (es === "bezahlt" && h > 0) gg += h;
+        else if (es === "ungeklaert" && (t.plan || h > 0)) ungeklaert++;
+        /* Ohne Schichtfolge und ohne Arbeitszeitverteilung (Entscheidung 2026-12-12 Nr. 1): nicht still 0 h — gezählt. */
+        /* Wochenende und Feiertag zählen nicht mit: Das Soll kennt dort keine Stunden. */
+        if (es !== "unbezahlt" && t.verteilungOffen && dow(d) < 5 && !feiertagFuer(m, d, p)) verteilungOffen++;
         continue;
       }
       /* Ohne geplanten Dienst zählt nur ein gestempelter und von der Leitung
@@ -177,13 +184,15 @@ export function istStunden(m, p, ym) {
     }
     /* Abgeschlossener Monat: Nachtstunden und Nachtdienste wie zum Abschluss (Nachtfenster von damals, M-neu-2). */
     const fm = eingefrorenerMonat(m, p, ym);
+    /* Kennzeichen „Arbeitszeitverteilung ungeklärt“ (2026-12-12) nur, wo es Tage gibt — sonst bleibt das Ergebnis wie bisher. */
+    const vo = verteilungOffen ? { verteilungOffen } : {};
     if (fm && Array.isArray(fm.z)) { nacht = Number(fm.z[0]) || 0; naechte = Number(fm.nn) || 0; }
     /* Schema 3 (WP-16, Nachtrag dritter Review N-d): die Summen wie zum Abschluss gerechnet — eine spätere Änderung an
        Anrechnungsfaktor oder Entgeltstatus (Code-Konstanten) ändert den abgeschlossenen Monat nicht. */
     if (fm && Number.isFinite(fm.g) && Number.isFinite(fm.gg) && Number.isFinite(fm.ig))
-      return { geleistet: fm.g, gutgeschrieben: fm.gg, gesamt: fm.ig, nacht: Math.round(nacht * 100) / 100, dienste, naechte, erfasst, ungeklaert,
+      return { ...vo, geleistet: fm.g, gutgeschrieben: fm.gg, gesamt: fm.ig, nacht: Math.round(nacht * 100) / 100, dienste, naechte, erfasst, ungeklaert,
         zurPruefung: pruefFaelle, ungeplant: ungeplantTage };
-    return { geleistet: Math.round(g * 100) / 100, gutgeschrieben: Math.round(gg * 100) / 100,
+    return { ...vo, geleistet: Math.round(g * 100) / 100, gutgeschrieben: Math.round(gg * 100) / 100,
       gesamt: Math.round((g + gg) * 100) / 100, nacht: Math.round(nacht * 100) / 100, dienste, naechte, erfasst, ungeklaert, zurPruefung: pruefFaelle, ungeplant: ungeplantTage };
   });
 }
@@ -198,10 +207,11 @@ export function istStunden(m, p, ym) {
    kennt. Die betriebliche Nachtschwelle aus den Einstellungen ist etwas
    anderes und gilt hier ausdrücklich nicht.
    -------------------------------------------------------------------------- */
-export function nachtTageImJahr(m, p, jahr) {
-  return memo(m, `nt|${p.id}|${jahr}`, () => {
+/** `genug`: höchstens bis zu dieser Zahl zählen (die Vorsorgeprüfung fragt nur, ob die Schwelle erreicht ist). */
+export function nachtTageImJahr(m, p, jahr, genug = Infinity) {
+  return memo(m, `nt|${p.id}|${jahr}|${genug}`, () => {
     let n = 0;
-    for (let d = `${jahr}-01-01`; d <= `${jahr}-12-31`; d = addDays(d, 1)) {
+    for (let d = `${jahr}-01-01`; d <= `${jahr}-12-31` && n < genug; d = addDays(d, 1)) {
       const t = personTag(m, p, d);
       if (t.abwesenheit || !t.dienstId) continue;
       const da = m.dienstarten.find((x) => x.id === t.dienstId);
@@ -221,7 +231,7 @@ export function istZeitraum(m, p, von, bis) {
     let g = 0;
     for (let d = von; d <= bis; d = addDays(d, 1)) {
       const t = istTag(m, p, d);
-      if (t.abwesenheit) { if (entgeltStatus(abwArt(t.abwesenheit.art)) === "bezahlt" && t.plan) g += t.wochenstunden / 5; continue; }
+      if (t.abwesenheit) { if (entgeltStatus(abwArt(t.abwesenheit.art)) === "bezahlt") g += gutschriftStunden(t); continue; }
       if (t.da) g += gewertet(t.da, t.idn.std);
     }
     return Math.round(g * 100) / 100;
@@ -246,19 +256,41 @@ export function kontoPrognose(m, p, ym) {
   if (!istVerfuegbar(m, p, zeitraumBisMonat(ym))) return null;
   return kontoRechnen(m, p, ym, null);
 }
+/**
+ * Deckt das Guthaben die Auszahlungen, wenn `eintrag` (stunden < 0) dazukommt? Geprüft wird nicht nur heute: am Buchungstag, an
+ * jedem späteren Auszahlungstag und zu jedem Jahresende dazwischen — sonst ließe sich nach einer Grenze oder einem Neustart
+ * dasselbe Vorjahresguthaben mehrfach auszahlen. Nicht rechenbar: nicht gedeckt.
+ * @param {any} m Betrieb @param {any} p Person ohne den neuen Eintrag @param {{datum: string, art: string, stunden: number}} eintrag @param {string} heuteTag
+ */
+export function auszahlungGedeckt(m, p, eintrag, heuteTag) {
+  const person = { ...p, kontobuchungen: [...buchungen(p), eintrag] };
+  const b = { ...m, personen: m.personen.map((x) => (x === p ? person : x)) };
+  const tage = new Set([heuteTag, eintrag.datum]);
+  for (const x of buchungen(p)) if (x.art === "auszahlung" && x.datum > eintrag.datum) tage.add(x.datum);
+  for (let j = Number(eintrag.datum.slice(0, 4)); j < Number(heuteTag.slice(0, 4)); j++) tage.add(`${j}-12-31`);
+  return [...tage].every((tag) => {
+    const k = istVerfuegbar(b, person, zeitraumBisMonat(tag.slice(0, 7))) ? kontoRechnen(b, person, tag.slice(0, 7), tag) : null;
+    return k !== null && k >= 0;
+  });
+}
 /** Ab wann und bis wann stundenkonto(m, p, ym) rechnet — für die Anzeige („Stand …, gerechnet ab …“). */
 export function kontoZeitraum(m, p, ym, stichtag = heute()) {
   /* Ein Monat ganz nach dem Stichtag zeigt den Stand am Stichtag (Review F3), wie stundenkonto. */
   const zukunft = !!stichtag && `${ym}-01` > stichtag && !freezeStatus(m, ym);
   if (zukunft) ym = stichtag.slice(0, 7);
   /* N1: Ein Monat mit Abschlussgeschichte (auch wiedergeöffnet) rechnet mit der Grundlage seines ersten Abschlusses. */
-  const ab = kontoAbAus(kontobasis(m, ym), ym.slice(0, 4)), ende = monatsende(ym);
+  const basisAb = kontoAbAus(kontobasis(m, ym), ym.slice(0, 4)), ende = monatsende(ym);
   const bis = stichtag && stichtag < ende ? stichtag : ende;
-  const eintritt = typeof p?.eintritt === "string" && p.eintritt > ab ? p.eintritt.slice(0, 10) : null;
+  /* Wiedereintritt: Das Konto beginnt mit dem neuen Zeitraum bei null; der alte Stand wird nicht übernommen. */
+  const neustart = neustartIm(p, basisAb, bis);
+  const ab = neustart || basisAb;
+  const eintritt = neustart || (typeof p?.eintritt === "string" && p.eintritt > ab ? p.eintritt.slice(0, 10) : null);
   /* Anfang des Jahres (E-KONTO-3 A): Startsaldo oder Übertrag aus dem Vorjahr, mit Regel und nicht übertragenen Stunden. */
   const ja = p && istVerfuegbar(m, p, zeitraumBisMonat(ym)) ? kontoJahresAnfang(m, p, Number(ym.slice(0, 4))) : null;
   return { ab, bis, kontobeginn: kontobeginn(m), eintritt, begonnen: ab <= bis, abgeschlossen: !!freezeStatus(m, ym), zukunft,
-    uebertrag: ja ? ja.anfang : null, jahresanfang: ja };
+    /* Nur mit Buchungen (Nr. 97) — sonst bleibt das Ergebnis wie bisher. */
+    ...(buchungenSumme(p, ab, bis) ? { buchungen: buchungenSumme(p, ab, bis) } : {}),
+    uebertrag: ja ? (neustart ? 0 : ja.anfang) : null, jahresanfang: neustart ? null : ja };
 }
 /**
  * Anfang des Kontos im Jahr `jahr` (E-KONTO-3 A, stundenkonto-uebertrag.mjs) — null, wenn der Vorjahressaldo nicht
@@ -293,10 +325,12 @@ function kontoRechnen(m, p, ym, stichtag) {
     /* Ein Monat ganz nach dem Stichtag (Review F3): der Stand am Stichtag, nicht „beginnt am“ oder „–“. */
     if (stich && `${ym}-01` > stich) return kontoRechnen(m, p, stich.slice(0, 7), stich);
     /* N1: kontobasis auch für den wiedergeöffneten Monat (nicht der heutige Kontobeginn). */
-    const ab = kontoAbAus(kontobasis(m, ym), ym.slice(0, 4)), ende = monatsende(ym);
+    const basisAb = kontoAbAus(kontobasis(m, ym), ym.slice(0, 4)), ende = monatsende(ym);
     const bis = stich && stich < ende ? stich : ende;
+    const neustart = neustartIm(p, basisAb, bis);
+    const ab = neustart || basisAb;
     if (ab > bis) return null;
-    const anfang = kontoJahresAnfang(m, p, Number(ym.slice(0, 4)));
+    const anfang = neustart ? { anfang: 0 } : kontoJahresAnfang(m, p, Number(ym.slice(0, 4)));
     if (!anfang) return null;
     let d = anfang.anfang;
     for (let k = ab.slice(0, 7); k <= bis.slice(0, 7); k = naechsterMonat(k)) {
@@ -320,6 +354,8 @@ function kontoRechnen(m, p, ym, stichtag) {
       if (soll === null || soll === undefined) return null;
       d += ist - soll;
     }
+    /* Buchungen von Hand (Nr. 97, stundenkonto-buchungen.mjs): Korrektur und Auszahlung ab ihrem Tag. */
+    d += buchungenSumme(p, ab, bis);
     return Math.round(d * 10) / 10;
   });
 }
@@ -356,7 +392,9 @@ export function istTag(m, p, d) {
     if (Array.isArray(fz.a) && fz.a.length) {
       const art = fz.a.reduce((best, x) => (best === null || abwArt(x).rang > abwArt(best).rang ? x : best), null);
       return { abwesenheit: { art }, plan: fz.pl ? true : null, da: null, idn: null,
-        wochenstunden: Number.isFinite(Number(fz.w)) ? Number(fz.w) : p.wochenstunden, eingefroren: true };
+        wochenstunden: Number.isFinite(Number(fz.w)) ? Number(fz.w) : p.wochenstunden, eingefroren: true,
+        /* Arbeitszeitverteilung (2026-12-12): Gutschrift und Kennzeichen, wie der Abschluss sie festhielt; Altabschlüsse ohne sie wie bisher. */
+        ...(typeof fz.gs === "number" && Number.isFinite(fz.gs) ? { gs: fz.gs } : {}), ...(fz.vo === 1 ? { verteilungOffen: true } : {}) };
     }
     const da = eingefrorenerDienst(fz);
     return { abwesenheit: null, plan: null, da, eingefroren: true, wochenstunden: p.wochenstunden,
@@ -364,7 +402,19 @@ export function istTag(m, p, d) {
   }
   const t = personTag(m, p, d);
   const da = t.dienstId ? m.dienstarten.find((x) => x.id === t.dienstId) : ungeplantAm(m, p, d);
-  return { abwesenheit: t.abwesenheit, plan: t.plan, da: da || null, idn: da ? istDauer(m, p, d, da) : null, wochenstunden: p.wochenstunden };
+  /* Ohne Schichtfolge (Entscheidung 2026-12-12 Nr. 1): Gutschrift aus der Arbeitszeitverteilung oder Kennzeichen „ungeklärt“. */
+  const gr = t.abwesenheit ? gutschriftGrundlage(m, p, d) : null;
+  return { abwesenheit: t.abwesenheit, plan: t.plan, da: da || null, idn: da ? istDauer(m, p, d, da) : null, wochenstunden: p.wochenstunden,
+    ...(gr && typeof gr.stunden === "number" ? { gs: gr.stunden } : {}), ...(gr && gr.offen ? { verteilungOffen: true } : {}) };
+}
+/**
+ * Stunden, die ein Abwesenheitstag gutschreiben würde (bei bezahltem Entgeltstatus): nach der Arbeitszeitverteilung (gs),
+ * sonst wie bisher Wochenstunden / 5 an Tagen mit Dienst nach der Schichtfolge, sonst 0.
+ * @param {{ plan: any, wochenstunden: any, gs?: number }} t
+ */
+export function gutschriftStunden(t) {
+  if (typeof t.gs === "number") return t.gs;
+  return t.plan ? t.wochenstunden / 5 : 0;
 }
 /* --------------------------- Nachweise und Ablauf ------------------------ */
 /* Gültigkeitsstand eines Nachweises: server/lib/fachpruefung.mjs (WP-22),

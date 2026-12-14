@@ -70,6 +70,7 @@
    kürzer stellen will, muss wissen, welche der beiden ihn bindet.
    ========================================================================== */
 
+import { urlaubskontenBereinigen } from "./urlaubsfristen.mjs";
 /* Branchenmodule (WP-19.0, Nachtrag G3): Personenfelder der Module („personId|Tag")
    und das Modulprotokoll hängen am selben Lauf — siehe moduldatenFaellig unten. */
 import { NACHTRAG_FELD, nachtraegeKuerzen, anonymeKennungen } from "./plan-nachtrag-daten.mjs";
@@ -490,6 +491,14 @@ function gesperrteStichtage(st, gesperrt) {
     ...(gesperrt.has("standort") ? { standort: NIE } : {}) };
 }
 
+/* RECHT-1: Die „Anmerkung" eines Abwesenheitsantrags ist derselbe Freitext wie der Grund der Abwesenheit (antragUmsetzen
+   kopiert sie dorthin). Sie folgt deshalb derselben Frist; ein Antrag ohne `typ` ist ein Abwesenheitsantrag. */
+const antragsTextFaellig = (a, grundStichtag) => {
+  if (!a || (a.typ || "abwesenheit") !== "abwesenheit" || !String(a.text || "").trim()) return false;
+  const ende = String(a.bis || a.von || "").slice(0, 10);
+  return !!ende && ende < grundStichtag;
+};
+
 /* Die Auswahl der Personen an einem Stichtag der Stammdaten — eine Regel für vorschau() und faelligePersonen(). */
 function personenBis(m, stamm) {
   return (m.personen || []).filter((p) => {
@@ -591,7 +600,7 @@ export function vorschau(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, ge
     if (!String(text).trim()) return false;
     const ende = String(a.bis || a.von || "").slice(0, 10);
     return ende && ende < st.grund;
-  }).length;
+  }).length + (Array.isArray(m.anfragen) ? m.anfragen.filter((a) => antragsTextFaellig(a, st.grund)).length : 0);
 
   /* Fälle der zweistufigen Krankmeldung (RB-2, Review M2): mit der Frist der Gründe — Anmerkung leeren,
      nicht wirksame Fälle entfernen (server/lib/krankmeldung.mjs). */
@@ -682,6 +691,10 @@ export function anonymisiere(p) {
        ausgeschiedenen Menschen ohne jeden Zweck. */
     einschraenkungen: {},
     schutz: undefined,
+    zusatzurlaubSbv: undefined,
+    urlaubVorarbeitgeber: undefined,
+    /* Buchungen im Stundenkonto bleiben (Saldo), ihr Freitext nicht. */
+    ...(Array.isArray(p.kontobuchungen) ? { kontobuchungen: p.kontobuchungen.map((b) => ({ ...b, grund: "" })) } : {}),
     anonym: true,
     anonymSeit: undefined,
   };
@@ -726,9 +739,11 @@ function raeumenKern(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, gesper
   /* S-8: Rückgängig-Daten nur, wenn ihre Regel bestätigt ist (loeschregeln.mjs). */
   const rueck = (/** @type {any} */ x) => (gesperrt.has("planerRueckgaengig") ? x : rueckgaengigRaeumen(x, heuteIso));
   /* Eine Frist des Modulprotokolls je Betrieb (modulprotokollMonate) gibt es nicht mehr (M1): Sie fällt hier weg. */
+  /* Urlaubskonten (urlaubsfristen.mjs): Konto anonymisierter Personen entfällt, Freitexte mit der Frist der Gründe. */
+  const urlaub = (/** @type {any} */ x) => urlaubskontenBereinigen(x, { grundStichtag: plan.stichtage && plan.stichtage.grund, heute: heuteIso });
   if (plan.gesamt === 0) {
     return {
-      mandant: berichtigungenBereinigen({ ...rueck(m), aufbewahrung: aufb() }),
+      mandant: urlaub(berichtigungenBereinigen({ ...rueck(m), aufbewahrung: aufb() })),
       bericht: { ...plan, ausgefuehrt: true },
     };
   }
@@ -797,7 +812,7 @@ function raeumenKern(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, gesper
     gekuerzt.monatsabschluss = abschlussPersonenRaeumen(m.monatsabschluss, { personen: personenNeu, grundStichtag: st.grund, lohnStichtag: lohn.stichtag }).wert;
 
   return {
-    mandant: berichtigungenBereinigen({
+    mandant: urlaub(berichtigungenBereinigen({
       ...rueck(m),
       ...gekuerzt,
       personen: personenNeu,
@@ -812,6 +827,9 @@ function raeumenKern(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, gesper
            keine Fehlzeitenstatistik mehr. */
         return { ...a, notiz: "", grund: "", grundGeloescht: heuteIso };
       }),
+      /* RECHT-1: ebenso der Freitext am Abwesenheitsantrag; der Antrag selbst bleibt. */
+      ...(Array.isArray(m.anfragen) ? { anfragen: m.anfragen.map((a) => (antragsTextFaellig(a, st.grund)
+        ? { ...a, text: "", grundGeloescht: heuteIso } : a)) } : {}),
       /* RB-2 (Review M2): Fälle der Krankmeldung mit der Frist der Gründe — nicht wirksame entfernen,
          wirksamen die Anmerkung nehmen. */
       ...(Array.isArray(m.krankmeldungen) ? { krankmeldungen: faelleRaeumen(m.krankmeldungen, st.grund, heuteIso) } : {}),
@@ -819,7 +837,7 @@ function raeumenKern(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, gesper
       ...(plan.modulprotokoll ? { einstellungen: { ...m.einstellungen,
         modulprotokoll: modulprotokollFaellig(m, heuteIso, { regel: regeln.modulprotokoll || MODULPROTOKOLL_FRIST, zweck: "loeschlauf" }).rest } } : {}),
       aufbewahrung: aufb(),
-    }),
+    })),
     bericht: { ...plan, ausgefuehrt: true },
   };
 }
@@ -828,34 +846,36 @@ function raeumenKern(m, heuteIso, { module = BRANCHENMODULE, regeln = {}, gesper
 const zahlwort = (n, eins, viele) => `${n} ${n === 1 ? eins : viele}`;
 
 /** Ein Satz für die Oberfläche und fürs Protokoll. */
-export function berichtstext(b) {
+export function berichtstext(b, { faellig = false } = {}) {
+  /* Vorschau und Rückfrage: Es ist noch nichts geschehen — „zu löschen“ statt „gelöscht“. */
+  const tat = (getan, offen) => (faellig ? offen : getan);
   if (!b) return "Nichts fällig — alle Fristen eingehalten.";
   if (b.gesamt === 0) return b.pruefhinweis || "Nichts fällig — alle Fristen eingehalten.";
   const teile = [];
   if (b.personen.length)
-    teile.push(`${zahlwort(b.personen.length, "Person", "Personen")} anonymisiert`);
+    teile.push(`${zahlwort(b.personen.length, "Person", "Personen")} ${tat("anonymisiert", "zu anonymisieren")}`);
   if (b.planSumme)
-    teile.push(`${zahlwort(b.planSumme, "Plan- oder Zeiteintrag", "Plan- und Zeiteinträge")} gelöscht`);
+    teile.push(`${zahlwort(b.planSumme, "Plan- oder Zeiteintrag", "Plan- und Zeiteinträge")} ${tat("gelöscht", "zu löschen")}`);
   if (b.aenderungen)
-    teile.push(`${zahlwort(b.aenderungen, "Änderungsvermerk", "Änderungsvermerke")} gelöscht`);
+    teile.push(`${zahlwort(b.aenderungen, "Änderungsvermerk", "Änderungsvermerke")} ${tat("gelöscht", "zu löschen")}`);
   if (b.planNachtraege)
-    teile.push(`${zahlwort(b.planNachtraege, "Eintrag", "Einträge")} im Nachtragsprotokoll gelöscht oder geleert`);
+    teile.push(`${zahlwort(b.planNachtraege, "Eintrag", "Einträge")} im Nachtragsprotokoll ${tat("gelöscht oder geleert", "zu löschen oder zu leeren")}`);
   if (b.standort)
-    teile.push(`${zahlwort(b.standort, "Standort-Ergebnis", "Standort-Ergebnisse")} entfernt`);
+    teile.push(`${zahlwort(b.standort, "Standort-Ergebnis", "Standort-Ergebnisse")} ${tat("entfernt", "zu entfernen")}`);
   if (b.gruende)
-    teile.push(`${zahlwort(b.gruende, "Abwesenheitsgrund", "Abwesenheitsgründe")} entfernt`);
+    teile.push(`${zahlwort(b.gruende, "Abwesenheitsgrund", "Abwesenheitsgründe")} ${tat("entfernt", "zu entfernen")}`);
   if (b.krankmeldungen)
-    teile.push(`${zahlwort(b.krankmeldungen, "Krankmeldungsfall", "Krankmeldungsfälle")} bereinigt`);
+    teile.push(`${zahlwort(b.krankmeldungen, "Krankmeldungsfall", "Krankmeldungsfälle")} ${tat("bereinigt", "zu bereinigen")}`);
   if (b.abgewiesen)
-    teile.push(`${zahlwort(b.abgewiesen, "abgewiesener Stempel", "abgewiesene Stempel")} am Monatsabschluss entfernt`);
+    teile.push(`${zahlwort(b.abgewiesen, "abgewiesener Stempel", "abgewiesene Stempel")} am Monatsabschluss ${tat("entfernt", "zu entfernen")}`);
   if (b.moduldaten)
-    teile.push(`${zahlwort(b.moduldaten, "Modulzuordnung", "Modulzuordnungen")} entfernt`);
+    teile.push(`${zahlwort(b.moduldaten, "Modulzuordnung", "Modulzuordnungen")} ${tat("entfernt", "zu entfernen")}`);
   if (b.uebergaben)
-    teile.push(`${zahlwort(b.uebergaben, "Übergabe- oder Dienstbucheintrag", "Übergabe- und Dienstbucheinträge")} gelöscht`);
+    teile.push(`${zahlwort(b.uebergaben, "Übergabe- oder Dienstbucheintrag", "Übergabe- und Dienstbucheinträge")} ${tat("gelöscht", "zu löschen")}`);
   if (b.planerRueckgaengig)
-    teile.push(`${zahlwort(b.planerRueckgaengig, "Rückgängig-Datensatz", "Rückgängig-Datensätze")} der Planvorschlag- und Verbessern-Übernahme entfernt`);
+    teile.push(`${zahlwort(b.planerRueckgaengig, "Rückgängig-Datensatz", "Rückgängig-Datensätze")} der Planvorschlag- und Verbessern-Übernahme ${tat("entfernt", "zu entfernen")}`);
   if (b.modulprotokoll)
-    teile.push(`${zahlwort(b.modulprotokoll, "Eintrag", "Einträge")} im Modulprotokoll entfernt`
+    teile.push(`${zahlwort(b.modulprotokoll, "Eintrag", "Einträge")} im Modulprotokoll ${tat("entfernt", "zu entfernen")}`
       + (b.bereichsprotokoll ? ` (davon ${zahlwort(b.bereichsprotokoll, "Eintrag", "Einträge")} des Bereichsprotokolls)` : ""));
   if (!teile.length) return b.pruefhinweis || "Nichts fällig — alle Fristen eingehalten.";
   return `${teile.join(", ")}.${b.pruefhinweis ? ` ${b.pruefhinweis}` : ""}`;

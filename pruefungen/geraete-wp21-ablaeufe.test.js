@@ -58,11 +58,13 @@ describe("WP-21 Teil 2: Meldungen und Zielgroesse", () => {
     expect(css).toMatch(/\.toast button\{min-height:24px; min-width:24px; padding:4px 8px;\}/);
     expect(css).toContain(`@media (max-width: ${UMBRUCH.seitenleiste}px){ .toast button{min-height:36px; padding:6px 10px;} }`);
   });
-  it("Schalter (Ein/Aus) sind auf Telefon und Tablet 24 px hoch (waren 23); die Rechneransicht behaelt 23", () => {
-    const regel = `@media (max-width: ${UMBRUCH.seitenleiste}px){ .schalter{height:24px;} .schalter i{top:3px;} }`;
+  it("Schalter (Ein/Aus) sind in jeder Breite 24 px hoch (waren 23; Rechneransicht seit der Zwischenabnahme B-3, WCAG 2.5.8)", () => {
+    const regel = ".schalter{height:24px;} .schalter i{top:3px;}";
     expect(css).toContain(regel);
     expect(css.replace(regel, "")).not.toMatch(/\.schalter/);
+    /* Die Grundregel in App.jsx bleibt (Breite 40, Knopf 18 px); die Hoehe 24 px kommt aus geraete.js und steht danach (geraeteStil() nach den Grundregeln). */
     expect(app).toMatch(/\.schalter\{width:40px; height:23px;/);
+    expect(app.indexOf(".schalter{width:40px")).toBeLessThan(app.indexOf("${geraeteStil()}"));
   });
   it("der Meldungsstreifen der Telefonansicht nimmt keine Eingaben an und verdeckt im Querformat keine Schaltflaeche", () => {
     expect(app).toMatch(/textAlign: "center",\n[\s\S]{0,260}?pointerEvents: "none" \}\}>\n\s+\{hinweis\}<\/div>\}/);

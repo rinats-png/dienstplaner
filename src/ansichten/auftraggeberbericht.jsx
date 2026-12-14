@@ -61,8 +61,9 @@ export function Auftraggeberbericht({ sitz, akt }) {
     ].filter((x) => x !== null).join("\n");
   };
 
-  const kopieren = () => {
-    try { navigator.clipboard.writeText(alsText()); } catch { /* egal */ }
+  const kopieren = async () => {
+    try { await navigator.clipboard.writeText(alsText()); akt.melden("Bericht kopiert."); }
+    catch { akt.melden("Kopieren nicht möglich. Bitte „Herunterladen“ verwenden."); }
   };
   const herunterladen = () => {
     const blob = new Blob([alsText()], { type: "text/plain;charset=utf-8" });
@@ -115,7 +116,7 @@ export function Auftraggeberbericht({ sitz, akt }) {
         <Card style={{ flex: 1, display: "grid", gridTemplateRows: "auto 1fr" }}>
           <CardHead right={<span className="zuschlag-pille">Textblatt</span>}>Vorschau</CardHead>
           <div className="nachweis-blatt">
-            <h3>{blatt[0]}</h3>
+            <h2>{blatt[0]}</h2>
             <pre style={{ margin: 0, fontSize: 13, lineHeight: 1.65, whiteSpace: "pre-wrap", fontFamily: "inherit",
               color: C.text }}>{blatt.slice(1).join("\n").replace(/^\n+/, "")}</pre>
           </div>

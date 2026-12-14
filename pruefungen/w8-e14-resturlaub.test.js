@@ -112,6 +112,12 @@ describe("Oberfläche: Ablauf je Modus", () => {
     expect(ablauf({ resturlaubHinweise: "aus" })).toEqual({ modus: "aus", automatisch: false, band: false, ausHinweis: true });
     expect(RESTURLAUB_AUS_HINWEIS).toMatch(/selbst/);
     expect(RESTURLAUB_AUS_HINWEIS).toMatch(/EuGH C-684\/16/);
+    expect(RESTURLAUB_AUS_HINWEIS).toMatch(/keinen Urlaub automatisch verfallen/);
+    for (const datei of ["src/ansichten/resturlaub-hinweise.jsx", "src/app/oeffnen.js"]) {
+      const t = readFileSync(path.join(WURZEL, datei), "utf8");
+      expect(t).toContain("CENTRIC lässt keinen Urlaub automatisch verfallen.");
+      expect(t).not.toMatch(/Übertragung ins nächste Jahr ist nur/);
+    }
   });
   it("Demozugang oder ohne Recht: weder Lauf noch Band; nichts fällig: kein Band", () => {
     expect(ablauf({ resturlaubHinweise: "automatisch" }, { demo: true })).toMatchObject({ automatisch: false, band: false });

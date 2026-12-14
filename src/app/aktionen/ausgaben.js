@@ -3,7 +3,7 @@
 import { faelligePersonen, faelligeText } from "../../../server/lib/austritt.mjs";
 import { anonymisiere as anonymPerson, vorschau as loeschVorschau, berichtstext as loeschBericht, raeumen as loeschlaufAusfuehren } from "../../aufbewahrung.js";
 import { heute, fKurz } from "../../lib/datum.js";
-import { datenauskunft, lohnWarnung, zuschlagWert, aktiveImZeitraum, personTag, abwArt, kontoSichtbar } from "../../lib/fachlogik.js";
+import { datenauskunft, lohnWarnung, planAnteilHinweis, zuschlagWert, aktiveImZeitraum, personTag, abwArt, kontoSichtbar } from "../../lib/fachlogik.js";
 import { lade } from "../../lib/download.js";
 import { dateiTeil } from "../../lib/dateiname.js";
 import { kalenderDatei } from "../../lib/kalenderdatei.js";
@@ -11,7 +11,7 @@ import { auskunftVomServer } from "../../lib/auskunft-ausgabe.js";
 import { exportWarnung } from "../../istdaten.js";
 import { csvText } from "../../csvfeld.js";
 import { imDienst, einheitAm } from "../../../server/lib/fachpruefung.mjs";
-import { n1, n1Ist } from "../../lib/format.js";
+import { n1Ist } from "../../lib/format.js";
 import * as SP from "../../speicher.js";
 import { loeschlaufSperre } from "../../../server/lib/loeschlauf-sperre.mjs";
 import { dim_, pad } from "../../regelwerk.js";
@@ -59,7 +59,7 @@ async function loeschlaufSchritte({ melde, serverstandNachladen, zeige, bestaeti
   if (!v.daten.faellig) { melde("Nichts fällig — alle Fristen eingehalten."); return { ergebnis: "nichts" }; }
   if (v.daten.zahlen && v.daten.zahlen.gesperrt > 0) return nichtAusfuehrbar(zeige, melde, v.daten.bericht, v.daten.warnung);
   const namen = faelligeText(v.daten.personen);
-  if (!bestaetigen(`${v.daten.bericht}\n\n${namen ? `${namen}\n\n` : ""}${v.daten.warnung ? `${v.daten.warnung}\n\n` : ""}Das lässt sich nicht rückgängig machen. `
+  if (!bestaetigen(`Noch ist nichts gelöscht. Nach der Bestätigung: ${v.daten.bericht}\n\n${namen ? `${namen}\n\n` : ""}${v.daten.warnung ? `${v.daten.warnung}\n\n` : ""}Das lässt sich nicht rückgängig machen. `
     + "Bei Zweifel vorher eine Sicherung anlegen.")) return { ergebnis: "abgebrochen" };
   /* Review #350: Ab hier ist die Bestätigung hinausgegangen. Hat der Server gelöscht — oder ist das unklar (Netz,
      Zeitgrenze, 5xx) —, geht aus dieser Seite nichts mehr hinaus, bis sie neu geladen ist (SP.neuLadenPflichtSetzen):
@@ -121,7 +121,7 @@ export function aktionenAusgaben(k) {
         if (sp) { nichtAusfuehrbar(setAusgabe, melde, sp.bericht, sp.warnung); return; }
         const namen = faelligeText(faelligePersonen(vor.personen));
         if (!window.confirm(
-          `${loeschBericht(vor)}\n\n${namen ? `${namen}\n\n` : ""}Das lässt sich nicht rückgängig machen. `
+          `Noch ist nichts gelöscht. Nach der Bestätigung: ${loeschBericht(vor)}\n\n${namen ? `${namen}\n\n` : ""}Das lässt sich nicht rückgängig machen. `
           + "Bei Zweifel vorher eine Sicherung anlegen.")) return;
         let text = "";
         /* WP-48.5 (3): Bei aktivem Teilweg (Kundenrolle) geht dieser Schreibvorgang als Voll-PUT — Stempel stehen nie im
@@ -151,10 +151,13 @@ export function aktionenAusgaben(k) {
         const s2 = ref.current; const m = s2.mandanten.find((x) => x.id === s2.session.mandantId);
         /* Dieselbe Rückfrage wie bei der Lohnausgabe (Nachprüfung WP-17, A1):
            Auch hier zählen Ist-Zeiten zur Prüfung vorläufig mit der Planzeit. */
-        const warnung = lohnWarnung(m, ym2, exportWarnung(m, ym2));
+        /* Laufender oder künftiger Monat: Die Zahlen enthalten Planzeit — in Spaltenkopf, Rückfrage und Meldung. */
+        const plan = planAnteilHinweis(m, ym2);
+        const roh = lohnWarnung(m, ym2, exportWarnung(m, ym2));
+        const warnung = roh && plan ? `${plan}\n\n${roh}` : roh;
         if (warnung && !window.confirm(warnung)) return;
         const regeln = (m.zuschlaege || []).filter((z) => z.aktiv);
-        const kopf = ["Nachname", "Vorname", "Personalnummer", "Gearbeitet", "Nacht", "Sonntag", "Feiertag", "Samstag",
+        const kopf = ["Nachname", "Vorname", "Personalnummer", plan ? "Gearbeitet und geplant" : "Gearbeitet", "Nacht", "Sonntag", "Feiertag", "Samstag",
           ...regeln.map((z) => `${z.name} (${z.prozent}%)`), "Zuschlagswert gesamt"];
         const z = [kopf.map(csvText).join(";")];   // Freitext gegen Formel-Injection (SI-02)
         /* ANW-T03-10: Die Spalte trägt die Personalnummer des Betriebs, nie die interne Kennung; ohne Nummer bleibt sie
@@ -163,12 +166,12 @@ export function aktionenAusgaben(k) {
         for (const p of m.personen.filter((x) => imDienst(x, `${ym2}-28`) && kontoSichtbar(k.sitz, x))) {
           if (!p.personalnummer) ohneNummer += 1;
           const w = zuschlagWert(m, p, ym2);
-          z.push([csvText(p.nachname), csvText(p.vorname), csvText(p.personalnummer || ""), n1(w.std.gesamt), n1(w.std.nacht), n1(w.std.sonntag),
-            n1(w.std.feiertag), n1(w.std.samstag), ...w.zeilen.map((l) => n1(l.wert)), n1Ist(w.summe)].join(";"));
+          z.push([csvText(p.nachname), csvText(p.vorname), csvText(p.personalnummer || ""), n1Ist(w.std.gesamt), n1Ist(w.std.nacht), n1Ist(w.std.sonntag),
+            n1Ist(w.std.feiertag), n1Ist(w.std.samstag), ...w.zeilen.map((l) => n1Ist(l.wert)), n1Ist(w.summe)].join(";"));
         }
         const inhalt = "\uFEFF" + z.join("\n");
         const fehlt = ohneNummer ? ` Ohne Personalnummer: ${ohneNummer} (Spalte bleibt leer).` : "";
-        if (lade(`zuschlaege_${ym2}.csv`, inhalt, "text/csv;charset=utf-8")) melde(`${ZUSCHLAG_HINWEIS}. Datei erstellt.${fehlt}`);
+        if (lade(`zuschlaege_${plan ? "VORLAEUFIG_mit_Planzeit_" : ""}${ym2}.csv`, inhalt, "text/csv;charset=utf-8")) melde(`${ZUSCHLAG_HINWEIS}. Datei erstellt.${fehlt}${plan ? ` ${plan}` : ""}`);
         else setAusgabe({ titel: `Zuschläge – ${ZUSCHLAG_HINWEIS}${fehlt}`, inhalt });
       },
 
@@ -178,13 +181,15 @@ export function aktionenAusgaben(k) {
         const [y, mo] = ym.split("-").map(Number); const n = dim_(y, mo - 1);
         const tage = Array.from({ length: n }, (_, i) => `${ym}-${pad(i + 1)}`);
         const z = [["Nachname", "Vorname", m.einheitLabel, ...tage.map(fKurz)].map(csvText).join(";")];
+        /* Zelle wie im Plan: das Kürzel der Dienstart, nie ihre interne Kennung (bei doppeltem oder geändertem Kürzel weicht sie ab). */
+        const kurz = new Map((m.dienstarten || []).map((d) => [d.id, d.kurz || d.id]));
         /* Wer an irgendeinem Tag des Monats beschäftigt ist (Eintritt/Austritt mitten im Monat); Einheit am ersten
            Beschäftigungstag des Monats. */
         for (const p of aktiveImZeitraum(m, tage[0], tage[tage.length - 1])) {
           const e = m.einheiten.find((x) => x.id === einheitAm(p, p.eintritt && p.eintritt > tage[0] ? p.eintritt : tage[0]));
           /* Freitext gegen Formel-Injection und Trennzeichen (SI-02) */
           z.push([csvText(p.nachname), csvText(p.vorname), csvText(e ? e.name : ""), ...tage.map((d) => {
-            const t = personTag(m, p, d); return csvText(t.abwesenheit ? abwArt(t.abwesenheit.art).label : t.dienstId || ""); })].join(";"));
+            const t = personTag(m, p, d); return csvText(t.abwesenheit ? abwArt(t.abwesenheit.art).label : kurz.get(t.dienstId) || t.dienstId || ""); })].join(";"));
         }
         const inhalt = "\uFEFF" + z.join("\n");
         if (lade(`dienstplan_${ym}.csv`, inhalt, "text/csv;charset=utf-8")) melde("CSV erstellt."); else setAusgabe({ titel: "CSV", inhalt });

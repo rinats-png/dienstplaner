@@ -632,18 +632,18 @@ describe("website-quelle CP-717-C2: keine unbelegten kommerziellen Zusagen", () 
     const faelle = [
       ["Ohne eine solche Vereinbarung wird keine bestimmte Verfügbarkeit geschuldet.", "Wir schulden eine Verfügbarkeit von 99 % im Monatsmittel."],
       ["Supportzeiten und Supportleistungen werden individuell vereinbart.", "Werktags 7 – 18 Uhr. Für Enterprise ein bevorzugter Rückruf."],
-      ["Umfang nach individueller\n        Vereinbarung.", "Ersteinrichtung und eine Planerschulung sind Teil des Einstiegs."],
+      ["Einrichtung und Datenübernahme\n        nach der Konditionentabelle; Umfang der Schulung nach individueller\n        Vereinbarung.", "Ersteinrichtung und eine Planerschulung sind Teil des Einstiegs."],
       ["Die Anwendung exportiert in offenen Formaten.", "Jederzeit, vollständig, in offenen Formaten — in jeder Stufe enthalten. Monatlich kündbar, 30 Tage testen."],
       /* Mutationsstelle nachgezogen (W4, 2026-12-03): „Protokoll“ → „Modulprotokoll“, weil der Server dem Betriebsrat
          nur das Modulprotokoll (Positivkatalog) liefert, kein Betriebsprotokoll (docs/handbuch/betriebsrat.md). */
       ["Rein lesender Prüfzugang auf\n        Pläne und Modulprotokoll.", "Rein lesender Prüfzugang auf Pläne und Modulprotokoll. Kostenfrei, in jedem Tarif."],
       ["Exportierte Pläne liegen als Datei vor und bleiben ohne Verbindung lesbar.", "Der Kalender-Feed und exportierte Pläne funktionieren unabhängig von der Anwendung."],
-      ["Im vorläufigen Preismodell bestimmen zwei Entscheidungen den Preis:", "Beschäftigte, Sub-Planer und Betriebsrat sind unbegrenzt und kostenfrei. Den Preis bestimmen:"],
-      ["Bezahlt wird, wer plant — im vorläufigen Preismodell zählen Planer-Zugänge und Standorte. ", "Der vollständige Export ist Teil jedes Tarifs. "],
+      ["Zwei Entscheidungen bestimmen den Preis:", "Beschäftigte, Sub-Planer und Betriebsrat sind unbegrenzt und kostenfrei. Den Preis bestimmen:"],
+      ["Bezahlt wird, wer plant — es zählen Planer-Zugänge und Standorte. ", "Der vollständige Export ist Teil jedes Tarifs. "],
       /* Ohne Entwurfshinweis fallen die unveränderten AGB-Klauseln (§ 3, § 4, § 9) wieder auf. */
       ['<p class="muster" id="entwurf"><strong>Vertragsentwurf.</strong>', '<p class="muster" id="entwurf"><strong>Fassung.</strong>'],
       /* Review #729 B-1: der Satz im Preisrechner (assets/site.js) wird ebenso geprüft. */
-      ['"zehn weitere einstellen. Im vorl', '"zehn weitere einstellen. Wer geplant wird, kostet nichts. Im vorl'],
+      ['"zehn weitere einstellen. Die Zahl der ', '"zehn weitere einstellen. Wer geplant wird, kostet nichts. Die Zahl der '],
     ];
     for (const [alt, neu] of faelle) {
       const r = bauenMitQuelle((roh) => {
@@ -731,6 +731,73 @@ describe("website-quelle W14: fail-closed, Kennzeichnung am Betrag, FAQ Testbetr
       expect(klartext(readFileSync(join(a, "preise.html"), "utf8"))).toMatch(/Testbetrieb 30 Tage, 0 €, ohne Zahlungsdaten/);
     } finally {
       rmSync(a, { recursive: true, force: true });
+    }
+  });
+
+  /* Textabgleich 11.12.2026 (Beschluss 03.12. P-6): Einrichtung wie in der Konditionentabelle, kein „vorläufiges Preismodell“. */
+  bauprobe("Einrichtung (FAQ, Leistungsumfang) wie die Konditionentabelle; kein „vorläufiges Preismodell“, Einrichtung nicht „individuell vereinbart“", () => {
+    const a = tmp("web-einr-");
+    try {
+      bauen(WEB, a);
+      const seiten = htmlSeiten(a);
+      const pr = klartext(seiten["preise.html"]);
+      expect(pr).toMatch(/Einrichtung durch den Betrieb selbst: 0 €\. Persönliche Einrichtung: ab 199 €; Datenübernahme nach Angebot \((Geplant|Technisch verfügbar|Freigegeben) – noch nicht buchbar\)\./);
+      expect(pr).toMatch(/Persönliche Einrichtung\s+ab 199 €/);
+      expect(pr).not.toMatch(/Konditionen von Einrichtung, Datenübernahme und Schulung werden individuell vereinbart/);
+      for (const [f, html] of Object.entries(seiten)) {
+        const t = klartext(html);
+        expect(t, f).not.toMatch(/vorläufigen?\s+Preismodell/);
+      }
+      expect(readFileSync(join(a, "assets", "site.js"), "utf8")).not.toMatch(/vorl\\u00e4ufigen Preismodell/);
+    } finally {
+      rmSync(a, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("website-quelle: Anfrageweg und Menü ohne Skript (13.12.)", () => {
+  const q = () => readFileSync(join(WEB, "build.py"), "utf8");
+  it("„Angebot anfragen“ wählt im Kontaktformular das Anliegen Angebot vor", () => {
+    expect(q()).not.toMatch(/href="kontakt\.html#demo">Angebot anfragen/);
+    expect(q().match(/href="kontakt\.html\?anliegen=angebot#demo">Angebot anfragen/g)).toHaveLength(3);
+    expect(q()).toContain('<option data-anliegen="angebot">Angebot anfordern</option>');
+    expect(q()).toContain("if (wunsch) wunsch.selected = true;");
+  });
+  it("ohne Skript kein toter Menüknopf, die Navigation ist sichtbar", () => {
+    expect(q()).toContain('wurzel.classList.add("js");');
+    expect(q()).toContain("html:not(.js) .burger{display:none}");
+    expect(q()).toMatch(/html:not\(\.js\) \.nav\{display:flex;/);
+  });
+});
+
+describe("website-quelle: Referenzbereich (Beschluss 102)", () => {
+  it("die Liste ist leer: nichts Erfundenes in der Quelle", () => {
+    expect(readFileSync(join(WEB, "build.py"), "utf8")).toContain("\nREFERENZEN = []\n");
+  });
+
+  bauprobe("ausgeblendet ohne Einträge; mit Zustimmung sichtbar und maskiert; ohne Zustimmung bricht der Bau ab", () => {
+    const q = tmp("web-r-");
+    const o = tmp("web-ro-");
+    try {
+      cpSync(WEB, q, { recursive: true });
+      const bp = join(q, "build.py");
+      const roh = readFileSync(bp, "utf8");
+      const start = () => readFileSync(join(o, "index.html"), "utf8");
+      bauen(q, o);
+      expect(start()).not.toContain('id="referenzen"');
+      const mit = (eintrag) => writeFileSync(bp, roh.replace("\nREFERENZEN = []\n", `\nREFERENZEN = [${eintrag}]\n`));
+      const basis = '"art": "bewertung", "von": "Synthetischer Prüfbetrieb", "text": "<b>Probe</b>"';
+      mit(`{${basis}, "zustimmung": {"am": "2026-12-13", "beleg": "Probe"}}`);
+      bauen(q, o);
+      expect(start()).toContain('id="referenzen"');
+      expect(start()).toContain("&lt;b&gt;Probe&lt;/b&gt;");
+      mit(`{${basis}}`);
+      const r = spawnSync(PY, ["-B", "-I", bp], { env: { ...process.env, CENTRIC_OUT: o, PYTHONDONTWRITEBYTECODE: "1" }, cwd: tmpdir(), encoding: "utf8" });
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain("Zustimmung");
+    } finally {
+      rmSync(q, { recursive: true, force: true });
+      rmSync(o, { recursive: true, force: true });
     }
   });
 });

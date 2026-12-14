@@ -897,6 +897,11 @@ function waehleTrenner(text, ext) {
     }
   }
   if (ext === "tsv" && zaehl["\t"] > 0) return "\t";
+  /* Trägt die erste Zeile (Kopf) nur EINE Art Trennzeichen mehrfach, gilt diese: Kommas in den Datenzeilen
+     („Ersthelfer, Brandschutz“, Dezimalkomma) überstimmen sonst das Semikolon aus Excel/LibreOffice. */
+  const kopf = probe.replace(/^[\r\n]+/, "").replace(/"[^"]*"/g, "").split(/[\r\n]/, 1)[0];
+  const imKopf = Object.keys(zaehl).filter((t) => kopf.includes(t));
+  if (imKopf.length === 1 && kopf.split(imKopf[0]).length > 2) return imKopf[0];
   let best = ";", max = 0;
   for (const t of ["\t", ";", ","]) if (zaehl[t] > max) { best = t; max = zaehl[t]; }
   return max === 0 ? (ext === "tsv" ? "\t" : ";") : best;
@@ -1066,6 +1071,8 @@ function zelle(c, versatz) {
       if (c.z && typeof c.z === "string" && XLSX.SSF.is_date(c.z)) {
         return { typ: "datum", roh: hatDatumsteil(c.z) ? c.v + versatz : c.v, text: String(c.w ?? "") };
       }
+      /* Format nur aus Nullen („00000“, Personalnummern): der angezeigte Text, sonst gingen führende Nullen verloren. */
+      if (/^0{2,}$/.test(String(c.z ?? "")) && Number.isInteger(c.v) && c.v >= 0 && typeof c.w === "string") return c.w;
       return c.v;
     }
     case "s": return c.v === "" ? null : String(c.v);

@@ -1,0 +1,190 @@
+/* ==========================================================================
+   SELBSTBUCHUNG DURCH DIE LEITUNG (Betreiberbeschluss 11.12.2026 Nr. 67, WP-I35) — dunkel
+
+   Gebaut: regulärer Tarifwechsel, Intelligence-Tarif (buchen, wechseln, kündigen), ein Zusatzpaket Credits für den
+   laufenden Monat. Tarif und Intelligence wirken ab dem Folgemonat (nie rückwirkend, keine anteilige Abrechnung).
+   Jede Buchung verlangt die ausdrückliche Zustimmung zum angezeigten Monatsgesamtpreis (netto); der Server rechnet ihn
+   selbst und bucht nur, wenn beide gleich sind. Sonderfälle (Nr. 67: individuelle Preise, Rabatte, Kulanz, große
+   Betriebe, Migration) und was nicht entschieden ist, bucht dieser Weg nicht: die Leitung kann eine Anfrage vermerken,
+   gebucht wird dann vom Betreiber über seine eigenen Wege.
+
+   Zwei Sperren: CENTRIC_VERTRAGSDATEN UND die Freigabe im Code (SELBSTBUCHUNG_FREIGEGEBEN = false). Der Tarifwechsel
+   braucht zusätzlich CENTRIC_TARIFWECHSEL_ZUSTIMMUNG (sonst läse die Anzeige den Verlauf nicht). Kein Versand.
+
+   Historie: Hashkette in der Betreiberablage `selbstbuchung:<raum>:<betrieb>`, nur angehängt.
+   ========================================================================== */
+import { createHash } from "node:crypto";
+import { vertragSchluessel } from "./vertragsstatus-ablage.mjs";
+import { preisRechnen, preisversion, preisversionImMonat, tarifImMonat, tarifWechseln, rabattEingaben, AKTUELLE_PREISVERSION,
+  PREISVERSION_CODE, TARIFWECHSEL_CODE } from "./preise.mjs";
+import { intelligenceBuchung, intelligenceImMonat, intelligenceRechnungsEingaben, intelligenceBuchungFehler } from "./intelligence-buchung.mjs";
+import { PAKET_FREIGABEN } from "./paketstand.mjs";
+import { einheitAm } from "./fachpruefung.mjs";
+
+export const SELBSTBUCHUNG_FREIGEGEBEN = false;
+let wirksam = SELBSTBUCHUNG_FREIGEGEBEN;
+export const selbstbuchungFreigegeben = () => wirksam;
+/** NUR FÜR PRÜFUNGEN: wirft außerhalb von vitest. */
+export function selbstbuchungFuerPruefungen(wert) {
+  if (!process.env.VITEST) throw new Error("selbstbuchungFuerPruefungen: nur unter vitest");
+  wirksam = wert === true;
+}
+
+export const SELBSTBUCHUNG_HINWEIS = "Alle Preise netto je Monat nach heutigem Personal- und Standortstand. Ungeprüfter Entwurf: Vertragsbedingungen sind noch nicht festgelegt. Nichts wird versendet.";
+
+const monatNach = (monat) => {
+  const z = Number(monat.slice(0, 4)) * 12 + Number(monat.slice(5, 7));
+  return `${Math.floor(z / 12)}-${String((z % 12) + 1).padStart(2, "0")}`;
+};
+const objekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const liste = (x) => (Array.isArray(x) ? x.filter(objekt) : []);
+
+/** Monatsgesamtpreis (netto) eines Betriebs; Branchenpakete sind ohne Freigabe nie berechnet (siehe sonderfall). */
+export function monatsRechnung(m, monat, heute) {
+  const versionId = preisversionImMonat(m, monat);
+  const aktiv = liste(m.personen).filter((p) => p.status !== "inaktiv" && (!p.austritt || p.austritt > heute) && (!p.eintritt || p.eintritt <= heute));
+  const standorte = liste(m.standorte).length ? liste(m.standorte) : [{ id: "s1" }];
+  const einheiten = liste(m.einheiten);
+  const standortPersonen = standorte.map((st) => {
+    const ids = new Set(einheiten.filter((e) => (e.standortId || standorte[0].id) === st.id).map((e) => e.id));
+    return aktiv.filter((p) => ids.has(einheitAm(p, heute))).length;
+  });
+  return preisRechnen(versionId, {
+    tarif: tarifImMonat(m, monat), planer: aktiv.filter((p) => p.rolle === "planer").length, standortPersonen,
+    ...rabattEingaben(versionId, m, monat), ...intelligenceRechnungsEingaben(versionId, m, monat),
+  });
+}
+
+/** Warum dieser Betrieb nicht selbst buchen kann (Nr. 67 „Gesonderte Betreiberfreigabe“), sonst null. */
+export function sonderfall(m, heute, freigaben = PAKET_FREIGABEN) {
+  const pg = objekt(m.preisgestaltung) ? m.preisgestaltung : {};
+  const monat = heute.slice(0, 7);
+  if (pg.sonderpreis || Number(m.rabattGrund) > 0) return "Für diesen Vertrag gilt ein individueller Preis oder Rabatt.";
+  if ((typeof pg.freiBis === "string" && pg.freiBis >= heute) || liste(pg.aussetzungen).some((a) => String(a.bis || a.von) >= monat))
+    return "Für diesen Vertrag gilt eine Kulanzvereinbarung.";
+  if (pg.pilot) return "Für diesen Vertrag läuft ein Pilotbetrieb.";
+  if (Array.isArray(m.pakete) && m.pakete.length && Object.keys(freigaben).length) return "Verträge mit Branchenpaketen bearbeitet der Betreiber.";
+  return null;
+}
+
+/** Läuft im Monat eine Jahresvorauszahlung? (Herabstufung und Kündigung darin sind nicht festgelegt.) */
+const imJahr = (m, monat) => rabattEingaben(preisversionImMonat(m, monat), m, monat).zahlweise === "jahr";
+
+const nein = (code, grund, sonder = false) => /** @type {any} */ ({ ok: false, code, grund, sonderfall: sonder, status: sonder ? 409 : 422 });
+const sonderNein = (grund) => nein("BETREIBERFREIGABE", grund, true);
+
+/**
+ * Rechnet eine Buchung, ohne zu schreiben. auftrag: { bereich: "tarif"|"intelligence"|"credits", zu? }
+ * (zu: Tarifkennung; bei intelligence null = kündigen). Ergebnis ok: { felder (Änderung am Betrieb), ab, von, zu, preisAlt, preisNeu }.
+ * @param {any} m @param {any} auftrag
+ * @param {{ heute: string, von: string, tarifwechsel: boolean }} k
+ * @returns {any}
+ */
+export function buchungRechnen(m, auftrag, { heute, von, tarifwechsel }) {
+  const { bereich, zu } = auftrag || {};
+  const jetzt = heute.slice(0, 7);
+  const ab = bereich === "credits" ? jetzt : monatNach(jetzt);
+  const sonder = sonderfall(m, heute);
+  if (sonder) return sonderNein(sonder);
+  if (preisversionImMonat(m, ab) !== AKTUELLE_PREISVERSION)
+    return sonderNein("Dieser Vertrag hat noch eine ältere Preisversion. Den Umstieg bearbeitet der Betreiber.");
+  const v = preisversion(AKTUELLE_PREISVERSION);
+  const zustimmung = { von, datum: heute };
+  let felder, vorher;
+
+  if (bereich === "tarif") {
+    if (!tarifwechsel) return nein("NICHT_FREIGEGEBEN", "Der Tarifwechsel ist zurzeit nicht möglich.");
+    const rang = v.tarife.map((t) => t.id);
+    vorher = tarifImMonat(m, ab);
+    if (rang.indexOf(zu) >= 0 && rang.indexOf(zu) < rang.indexOf(m.tarif) && imJahr(m, ab))
+      return sonderNein("Eine Herabstufung während der Jahresvorauszahlung bearbeitet der Betreiber.");
+    const w = /** @type {any} */ (tarifWechseln(m, { zu, zustimmung: "Selbstbuchung der Leitung", ab }, { heute, von }));
+    if (!w.ok) return w.code === PREISVERSION_CODE || w.code === TARIFWECHSEL_CODE.VERLAUF ? sonderNein(w.grund) : nein(w.code, w.grund);
+    felder = w.felder;
+  } else if (bereich === "intelligence" || bereich === "credits") {
+    const b = intelligenceBuchung(m);
+    const pg = objekt(m.preisgestaltung) ? m.preisgestaltung : {};
+    if (b && intelligenceBuchungFehler(b, AKTUELLE_PREISVERSION)) return sonderNein("Die gespeicherte Intelligence-Buchung muss der Betreiber prüfen.");
+    let neu;
+    if (bereich === "credits") {
+      if (!intelligenceImMonat(AKTUELLE_PREISVERSION, m, jetzt)) return nein("KEIN_TARIF", "Zusatzcredits gibt es nur mit einem laufenden Intelligence-Tarif.");
+      neu = { ...b, zusatzpakete: [...liste(b.zusatzpakete), { monat: jetzt, anzahl: 1, zustimmung }] };
+      vorher = b.tarif;
+    } else {
+      if (b && b.ab > jetzt) return nein("VORGEMERKT", "Es ist schon eine Änderung vorgemerkt. Sie muss erst wirksam sein.");
+      const laeuft = b && (b.bis === undefined || b.bis >= jetzt) ? v.intelligence.find((t) => t.id === b.tarif) : null;
+      vorher = laeuft ? laeuft.id : null;
+      const ziel = v.intelligence.find((t) => t.id === zu) || null;
+      if (zu !== null && !ziel) return nein("TARIF_UNBEKANNT", "Unbekannter Intelligence-Tarif.");
+      if (zu === null && (!laeuft || b.bis !== undefined)) return nein("UNVERAENDERT", "Es läuft kein ungekündigter Intelligence-Tarif.");
+      if (ziel && laeuft && ziel.id === laeuft.id && b.bis === undefined) return nein("UNVERAENDERT", "Dieser Tarif läuft schon.");
+      if (laeuft && (zu === null || ziel.preis < laeuft.preis) && imJahr(m, ab))
+        return sonderNein("Herabstufung oder Kündigung während der Jahresvorauszahlung bearbeitet der Betreiber.");
+      if (zu === null) neu = { ...b, bis: jetzt };
+      else {
+        const frueher = b ? [...liste(b.frueher), { tarif: b.tarif, ab: b.ab, bis: b.bis !== undefined && b.bis < jetzt ? b.bis : jetzt, zustimmung: b.zustimmung }] : [];
+        neu = { tarif: zu, ab, zustimmung, ...(b && b.zusatzpakete ? { zusatzpakete: b.zusatzpakete } : {}), ...(frueher.length ? { frueher } : {}) };
+      }
+    }
+    const f = intelligenceBuchungFehler(neu, AKTUELLE_PREISVERSION);
+    if (f) return nein("BUCHUNG_UNGUELTIG", f);
+    felder = { preisgestaltung: { ...pg, intelligence: neu } };
+  } else return nein("ANGABEN", "Unbekannter Buchungsbereich.");
+
+  /* Vergleich im Wirkungsmonat: ohne und mit der Buchung */
+  const alt = monatsRechnung(m, ab, heute);
+  const neu = monatsRechnung({ ...m, ...felder }, ab, heute);
+  if (bereich === "tarif" && (alt.individuellesAngebot || neu.individuellesAngebot))
+    return sonderNein("Ab 16 Planern oder neun zuschlagspflichtigen Standorten bearbeitet der Betreiber den Vertrag.");
+  return { ok: true, felder, ab, von: vorher, zu: bereich === "credits" ? vorher : zu, preisAlt: alt.gesamt, preisNeu: neu.gesamt };
+}
+
+/** Die Auswahl für die Oberfläche: je Möglichkeit neuer Gesamtpreis oder der Grund, warum nicht. */
+export function buchungsAngebot(m, k) {
+  const v = preisversion(AKTUELLE_PREISVERSION);
+  const jetzt = k.heute.slice(0, 7);
+  const option = (bereich, zu, name) => {
+    const r = buchungRechnen(m, { bereich, zu }, k);
+    return { bereich, zu, name, ...(r.ok ? { ab: r.ab, preisAlt: r.preisAlt, preisNeu: r.preisNeu } : { code: r.code, grund: r.grund, sonderfall: r.sonderfall }) };
+  };
+  const g = intelligenceImMonat(preisversionImMonat(m, jetzt), m, jetzt);
+  const b = intelligenceBuchung(m);
+  const optionen = [
+    ...(k.tarifwechsel ? v.tarife.filter((t) => t.id !== tarifImMonat(m, monatNach(jetzt))).map((t) => option("tarif", t.id, `Tarif ${t.name}`)) : []),
+    ...v.intelligence.filter((t) => !(b && b.tarif === t.id && b.bis === undefined)).map((t) => option("intelligence", t.id, `${t.name}, ${t.credits} Credits je Monat`)),
+    ...(b && b.bis === undefined ? [option("intelligence", null, "Intelligence kündigen")] : []),
+    ...(g && v.creditZusatzpaket ? [option("credits", undefined, `${v.creditZusatzpaket.credits} Zusatzcredits, einmalig ${v.creditZusatzpaket.preis} € für ${jetzt}`)] : []),
+  ];
+  const tarif = v.tarife.find((t) => t.id === tarifImMonat(m, jetzt));
+  return { hinweis: SELBSTBUCHUNG_HINWEIS, optionen, stand: { monat: jetzt, tarif: tarif ? tarif.name : null,
+    intelligence: g ? { name: g.name, credits: g.creditsGesamt, zusatzCredits: g.zusatzCredits } : null } };
+}
+
+/* ---- Historie ---- */
+const NULL_HASH = "0".repeat(64);
+const hashEintrag = (e) => createHash("sha256").update(JSON.stringify([e.nr, e.art, e.am, e.person, e.zu, e.von, e.ab, e.preisAlt, e.preisNeu, e.vorher])).digest("hex");
+export const historieGueltig = (kette) => Array.isArray(kette) && kette.every((e, i) =>
+  !!e && e.nr === i + 1 && e.vorher === (i ? kette[i - 1].hash : NULL_HASH) && e.hash === hashEintrag(e));
+
+/** @param {any[]} kette @param {{ art: string, am: string, person: string, zu?: any, von?: any, ab?: any, preisAlt?: any, preisNeu?: any }} f */
+export function historieAnhaengen(kette, f) {
+  const e = { nr: kette.length + 1, art: f.art, am: f.am, person: f.person, zu: f.zu ?? null, von: f.von ?? null, ab: f.ab ?? null,
+    preisAlt: f.preisAlt ?? null, preisNeu: f.preisNeu ?? null, vorher: kette.length ? kette[kette.length - 1].hash : NULL_HASH };
+  return [...kette, { ...e, hash: hashEintrag(e) }];
+}
+
+const schluessel = (raum, mandantId) => `selbstbuchung:${vertragSchluessel(raum, mandantId).slice("vertrag:".length)}`;
+
+/** @returns {Promise<{ok: true, kette: any[]} | {ok: false}>} */
+export async function historieLesen(store, raum, mandantId) {
+  try {
+    const roh = await store.get(schluessel(raum, mandantId), { type: "json" });
+    if (roh === null || roh === undefined) return { ok: true, kette: [] };
+    return historieGueltig(roh.eintraege) ? { ok: true, kette: roh.eintraege } : { ok: false };
+  } catch { return { ok: false }; }
+}
+
+export async function historieSchreiben(store, raum, mandantId, kette) {
+  if (!historieGueltig(kette)) throw new Error("Selbstbuchung: Historie nicht unversehrt, nicht geschrieben");
+  await store.setJSON(schluessel(raum, mandantId), { eintraege: kette });
+}

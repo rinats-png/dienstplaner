@@ -16,6 +16,7 @@
    unter /starten einhängt. Kein Nachbau, keine Attrappe.
    ========================================================================== */
 
+import { mitEinw } from "./hilfen/einwilligung.mjs";
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -79,7 +80,7 @@ async function anfrage(rumpf = {}, {
     headers: kopf,
     ...(methode === "GET" || methode === "HEAD"
       ? {}
-      : { body: rohRumpf !== null ? rohRumpf : JSON.stringify(rumpf) }),
+      : { body: rohRumpf !== null ? rohRumpf : JSON.stringify(mitEinw(rumpf)) }),
   });
   const antwort = await starten(req);
   let daten = null;

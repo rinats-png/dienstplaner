@@ -50,6 +50,8 @@ Nr. 3 bis 5 ändern teils gepinnte Dateien (Nachträge nötig). Nach Nr. 1 bis 5
 
 ## (c) Blockiert
 
+> Hinweis 11.12.2026: Die Zeilen dieses Abschnitts sind durch den Nachtrag (d) am Ende des Dokuments teilweise überholt (Betreiberauftrag 11.12.2026). Maßgeblich ist der Registerstand in `work-packages.json`.
+
 | Paket | Grund |
 |---|---|
 | E-8; W204-Auslieferung; produktionsnahe Messung; Variante C | Betreiber am Gerät; verbindliche Reihenfolge E-8 → W204 → N-14/WP-48.9 → Variante C |
@@ -66,3 +68,25 @@ Nr. 3 bis 5 ändern teils gepinnte Dateien (Nachträge nötig). Nach Nr. 1 bis 5
 | P2-38 | zurückgestellt bis Kundenbedarf |
 | E-7-1-Nachweis auf Kopie, ABN-S2-de, Website-Auslieferung, Staging-/Gerätetests, Pentest | Betreiber oder externe Stelle |
 | Intelligence mit Sprachmodell (WP-I18 ff.) | kein Anbieter, AVV und Rechtsprüfung (E-25 bis E-28) |
+
+## (d) Nachtrag 11.12.2026: Auswirkungen des konsolidierten Betreiberauftrags auf die Blockaden aus (c)
+
+Der Wortlaut des Auftrags liegt lokal und vertraulich. Hier stehen nur die Auswirkungen auf Paketstatus und Begründungen. Ein Beschluss ist kein Nachweis: nichts davon ist damit umgesetzt, geprüft, integriert oder ausgeliefert. Die Zuordnung der Zeilen zu Beschlüssen ist die der lokalen Konsolidierung; die Einzelbestätigung durch den Koordinator steht aus.
+
+| Zeile in (c) | Stand 07.12. | Stand 11.12.2026 |
+|---|---|---|
+| E-8; W204-Auslieferung; produktionsnahe Messung; Variante C | Betreiber am Gerät | Zwischenabnahmen laufen autonom; persönlich bleibt nur die Endabnahme nach vollständiger Fertigstellung. Variante C: Aktivierung nach vollständigem Nachweis eigenständig (VARIANTE-C-AKTIV), Reihenfolge der Pakete unverändert (WP48-9-MATRIX, N14-REST vor VARIANTE-C) |
+| N-13 Actions-Entlastung, Privatisierung | zurückgestellt | Repository bleibt während der Entwicklung öffentlich mit kostenlosen Standard-Actions; Privatstellung erst nach Nachweisen (Kostenfreiheit, Runner-Isolation, Branch-Schutz); Umstellung weiter nur mit Freigabe |
+| Aktivierungen dunkler Schalter | gesonderte Freigaben | Aktivierung ausgereifter Funktionen nach vollständiger Prüfung durch den Koordinator; gesonderte Sperren, Selbstregistrierung und Löschwirkungen ausgenommen (siehe AKTIVIERUNGEN) |
+| F23, F37, N-07-Fristen, S-9, N-09 d, N-11, N-06 Restkanal, FN-Nachweise | externe Prüfung | unverändert offen; externe anwaltliche Prüfung ist bis zur vollständigen Fertigstellung zurückgestellt; die Fachnachweise werden intern bearbeitet (externe/rechtliche Reste bleiben Freigabevoraussetzungen) |
+| N-08 c ungeplante lange Einsätze | vier offene Fragen | entschieden und zu entwickeln (Paket N08C-EINSAETZE, READY) |
+| A-7, A-6, A-4 | Betreiberauslegung | A-6: abgestuftes Berechtigungsmodell für Betriebsräte entschieden (Mindestgruppe, keine personenbezogenen Intelligence-Auswertungen), Protokollaufbewahrung und weitere Rechtsfragen im Rechtsregister; A-4 und A-7 sind vom Koordinator zu beantworten |
+| WP-48-GB Rest | P2-9, P2-20, P2-32 | unverändert |
+| IMP-6 Rest, IMP-8, IMP-7 | Datenmodellentscheidung | Datenmodell- und Fallfragen entscheidet der Koordinator; IMP-7 im Umfang (UMFANG-2), formal an IMP-6 gebunden |
+| Betreiberweg zu `mehrschichtig` | offene Betreiberfrage | im Umfang (UMFANG-2); Gegenstand zuerst zu klären (Paket MEHRSCHICHTIG-BETREIBER, READY) |
+| P2-38 | zurückgestellt bis Kundenbedarf | überholt: ZEIT-B und ZEIT-D sind im Umfang (UMFANG-2); ZEIT-D wird erst nach Betriebsrats- und Rechtsklärung produktiv gesetzt |
+| E-7-1-Nachweis auf Kopie, ABN-S2-de, Website-Auslieferung, Staging-/Gerätetests, Pentest | Betreiber oder externe Stelle | E-7-1 auf isolierter Kopie durch den Koordinator; Staging- und Gerätetests ohne dauerhafte Staging-Umgebung über lokale/isolierte Umgebungen (STAGING-1); ein kostenpflichtiger externer Penetrationstest entfällt, stattdessen interne Sicherheitsprüfungen (keine Zertifizierung) |
+| Intelligence mit Sprachmodell (WP-I18 ff.) | kein Anbieter, AVV und Rechtsprüfung | technische Anbindung ist vollständig zu entwickeln und zu testen; produktive Aktivierung erst nach kommerziellem Zugang, Auftragsverarbeitungsvertrag, Datenschutz, Budget und rechtlicher Freigabe |
+
+Zurückgestellte Pakete, die nach dem Auftrag vor der Markteinführung vollständig zu entwickeln und zu testen sind (UMFANG-2): IMP-7, WP-I30, WP-I31, WP-I35, DEP-3 (und DEP-4), V4-4c, ZEIT-B, ZEIT-D, WP-19.R, MEHRSCHICHTIG-BETREIBER, BETREIBERSITZUNG sowie die weiteren im Register als zurückgestellt geführten Pakete. Aktivierungen, rechtliche Freigaben und Kostengrenzen bleiben davon unberührt.
+

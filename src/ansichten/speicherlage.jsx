@@ -5,8 +5,10 @@ import { C } from "../farben.js";
 import { Btn, Inp, Pill } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
 import { hilfeVerweis } from "../kontakt.js";
-import { blattStapel, BLATT_ZU } from "../ui/leisten.jsx";
-import { lade } from "../lib/download.js"; import { standHinweis } from "../lib/entwurfsansicht.js";
+import { blattStapel, BLATT_ZU, Sheet } from "../ui/leisten.jsx";
+import { CODEFELD } from "../lib/eingabefelder.js";
+import * as KONTO from "../lib/konto-api.js";
+import { meinStandAngleichen, abweichungText, uebernahmeSenden } from "../app/uebernahme.js"; import { lade } from "../lib/download.js"; import { standHinweis } from "../lib/entwurfsansicht.js"; import { monatText } from "../../server/lib/monatsabschluss.mjs";
 
 
 /* ==========================================================================
@@ -135,6 +137,13 @@ export const SPEICHERLAGE = {
       + "dem letzten Speichern. Plane die Einteilung so um, dass die Regel eingehalten ist — das nächste Speichern nimmt "
       + "dann alle Änderungen mit. Sonst: die nicht gespeicherten Änderungen verwerfen und neu laden; vorher bei Bedarf als "
       + "Datei sichern.",
+    /* § 34a: „umplanen" hilft nicht, wenn noch niemand einen Nachweis hat (neuer Betrieb, erste Schichtfolge) — den Weg
+       dorthin nennen. Erst verwerfen: Solange die Änderung aussteht, scheitert auch das Speichern der Nachweise. */
+    textS34a: "Der Server hat die Einteilung geprüft und abgewiesen, weil ein Nachweis nach § 34a GewO fehlt. Das liegt "
+      + "nicht an deiner Rolle. Gespeichert wurde nichts, auch keine andere Änderung seit dem letzten Speichern. So geht es "
+      + "weiter: zuerst die Änderungen verwerfen und neu laden. Dann erfasst die Leitung unter Team → Nachweise die Nachweise "
+      + "der betroffenen Personen oder ordnet dort eine Dienstart ohne Bewachung als „Keine Bewachungsaufgabe“ ein. "
+      + "Danach die Änderung wiederholen.",
     verwerfen: true,
   },
   /* W1-Livelauf 2026-12-03: 403 UEBERGABE_UNVERAENDERLICH / DIENSTBUCH_… — der Eintrag ist fest (E-11, M-8), nicht die Rolle. */
@@ -156,6 +165,19 @@ export const SPEICHERLAGE = {
       + "Datei sichern.",
     verwerfen: true,
   },
+  /* N14-REST: eine Absage zum Inhalt (Personalnummer, Startsaldo, ungültiger Wert). Derselbe Stand scheiterte wieder. */
+  abgewiesen: {
+    titel: "Der Server hat die Änderung nicht angenommen — sie ist nicht gespeichert",
+    text: "Gespeichert wurde nichts, auch keine andere Änderung seit dem letzten Speichern. Der Grund steht unten. "
+      + "Korrigiere die Angabe — das nächste Speichern nimmt dann alle Änderungen mit. Oder verwirf die nicht gespeicherten "
+      + "Änderungen und lade neu; sichere sie vorher bei Bedarf als Datei.",
+    verwerfen: true,
+  },
+  zuViel: {
+    titel: "Gerade zu viele Anfragen — die letzten Änderungen sind noch nicht gespeichert",
+    text: "Warte einen Moment und sende dann noch einmal. Die Änderungen bleiben in diesem Reiter erhalten.",
+    nochmal: true,
+  },
   unbekannt: {
     titel: "Die letzten Änderungen sind nicht gespeichert",
     text: "Woran es lag, ist von hier aus nicht zu erkennen. Ein zweiter Versuch ist "
@@ -163,6 +185,17 @@ export const SPEICHERLAGE = {
     nochmal: true, hilfe: true,
   },
 };
+
+/** § 34a-Absage zum Lesen: Name der betroffenen Person (aus `ziel`, nur wenn sie im eigenen Bestand steht) und das Datum
+    in deutscher Schreibweise. Nur Anzeige — Prüfung und Servertext bleiben. */
+export function absageAnzeige(text, ziel, personen) {
+  const t = String(text || "");
+  if (!t.includes("§ 34a")) return t;
+  const p = ziel && (personen || []).find((x) => String(x.id) === String(ziel.personId));
+  const name = p ? [p.vorname, p.nachname].filter(Boolean).join(" ") : "";
+  return t.replace(/Einteilung am (\d{4})-(\d{2})-(\d{2})/,
+    (_, jahr, monat, tag) => `Einteilung${name ? ` von ${name}` : ""} am ${tag}.${monat}.${jahr}`);
+}
 
 /** Rückfrage vor dem Verwerfen (Review #354, Auflage 1). Abbrechen: nichts geschieht (der Auftrag bleibt ausstehend,
     kein Neuladen). Bestätigen: gescheiterter und wartender Auftrag verworfen, dann neu laden.
@@ -187,12 +220,79 @@ function fremdVerworfen(melde) {
 export const OHNE_ABSAGE_TEXT = "Die Konfliktfrage gehört zur vorherigen Anmeldung und lässt sich hier nicht mehr entscheiden. "
   + "Sichere deine Änderungen bei Bedarf als Datei, verwirf sie dann und lade neu.";
 
+/* N14-REST: Nach dem Sitzungsende mit dem Konto (E-Mail und Passwort, ggf. zweiter Faktor) wieder anmelden, ohne die
+   Eingaben zu verlieren. Nur die vorhandenen Wege (/api/account/anmelden, mitgliedschaften, betrieb); ob die neue
+   Arbeitssitzung zum selben Raum und zur selben Person gehört, prüft speicher.js vor der Übernahme. Die Felder stehen
+   ohne eigenen Stil in der Knopfzeile der Leiste. */
+export const KONTO_FREMD_TEXT = "Dieser Arbeitsbereich gehört nicht zur bisherigen Anmeldung. Es wurde nichts gesendet — "
+  + "deine Änderungen liegen weiter hier.";
+export const KONTO_UNKLAR_TEXT = "Die Anmeldung ließ sich nicht prüfen. Es wurde nichts gesendet. Versuche es noch einmal oder "
+  + "sichere die Änderungen als Datei.";
+
+/** @param {{ onAngemeldet: () => Promise<void> }} p */
+function KontoNeuAnmeldung({ onAngemeldet }) {
+  const [offen, setOffen] = useState(false);
+  const [email, setEmail] = useState("");
+  const [passwort, setPasswort] = useState("");
+  const [zf, setZf] = useState(null);
+  const [liste, setListe] = useState(null);
+  const [laeuft, setLaeuft] = useState(false);
+  const [fehler, setFehler] = useState(null);
+
+  const fuehreAus = async (fn) => {
+    if (laeuft) return;
+    setLaeuft(true); setFehler(null);
+    try { await fn(); }
+    catch (e) {
+      if (e && (e.zweifaktor === "erforderlich" || e.zweifaktor === "falsch")) setZf((v) => (v === null ? "" : v));
+      setFehler(String((e && e.message) || e));
+    }
+    finally { setLaeuft(false); }
+  };
+  const oeffnen = async (raum, einziger) => {
+    const erg = await SP.kontoSitzungUebernehmen((await KONTO.betriebOeffnen(raum)).token);
+    if (erg === "ok") { setListe(null); await onAngemeldet(); return; }
+    /* Falsches Konto: dessen Kontositzung nicht auf diesem Gerät stehen lassen. */
+    if (erg === "fremd" && einziger) { await KONTO.abmelden().catch(() => {}); setListe(null); }
+    setFehler(erg === "fremd" ? KONTO_FREMD_TEXT : KONTO_UNKLAR_TEXT);
+  };
+  const anmelden = () => {
+    if (!email.trim() || !passwort) return;
+    fuehreAus(async () => {
+      await KONTO.anmelden(email.trim(), passwort, zf && zf.trim() ? zf.trim() : undefined);
+      const m = await KONTO.mitgliedschaften();
+      setPasswort(""); setZf(null);
+      if (m.length === 1) await oeffnen(m[0].raum, true);
+      else if (m.length) setListe(m);
+      else setFehler(KONTO_FREMD_TEXT);
+    });
+  };
+  const eingabe = (e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) anmelden(); };
+
+  if (!offen) return <Btn size="sm" kind="quiet" onClick={() => setOffen(true)}>Mit E-Mail und Passwort anmelden</Btn>;
+  return (<>
+    {liste ? liste.map((m) => (
+      <Btn key={m.raum} size="sm" disabled={laeuft} onClick={() => fuehreAus(() => oeffnen(m.raum, false))}>{m.name || m.raum}</Btn>
+    )) : (<>
+      <Inp type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} onKeyDown={eingabe}
+        placeholder="E-Mail" aria-label="E-Mail" />
+      <Inp type="password" autoComplete="current-password" value={passwort} onChange={(e) => setPasswort(e.target.value)}
+        onKeyDown={eingabe} placeholder="Passwort" aria-label="Passwort" />
+      {zf !== null && <Inp value={zf} {...CODEFELD} onChange={(e) => setZf(e.target.value)} onKeyDown={eingabe}
+        placeholder="Code aus der App" aria-label="Code aus der App" />}
+      <Btn size="sm" disabled={laeuft || !email.trim() || !passwort} onClick={anmelden}>
+        {laeuft ? "Läuft …" : "Mit Konto anmelden und senden"}</Btn>
+    </>)}
+    {fehler && <span role="status">{fehler}</span>}
+  </>);
+}
+
 /* ANW-T03-1: Absagen des Servers zum Inhalt (eine Regel, ein fester Eintrag, die Rolle …). Ein zweiter Versuch ändert
    daran nichts; wer weiterarbeitet, hält den Stand sonst für gespeichert. Diese Leiste rückt deshalb ins Bild und nimmt
    den Fokus — je Absage einmal, nicht bei jedem weiteren Speicherversuch mit demselben Grund. Netz, Sitzung und
    Serverfehler nicht: Dort tippt jemand womöglich weiter, und die Eingaben gehen beim nächsten Versuch mit. */
 export const ABSAGE_ARTEN = Object.freeze(["regel", "keinRecht", "eintragFest", "modulAus", "kalendertag", "schichtmodell",
-  "stempelStand", "ausnahmeZurueck"]);
+  "stempelStand", "ausnahmeZurueck", "abgewiesen"]);
 /* B1 (Review): Wer gerade in ein Feld tippt, behält den Fokus — die Leiste (role=alert) wird angesagt und rückt erst
    ins Bild, wenn das Feld verlassen ist. */
 const tipptGerade = () => {
@@ -215,7 +315,7 @@ let zuletztGezeigt = null;
 const absageSchluessel = (lage) => (lage && ABSAGE_ARTEN.includes(lage.art)
   ? `${lage.art}|${lage.text || ""}|${lage.grund || ""}|${lage.bereich || ""}|${lage.ziel ? `${lage.ziel.personId}|${lage.ziel.datum}` : ""}` : null);
 
-export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null }) {
+export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null, personen = [] }) {
   const [laeuft, setLaeuft] = useState(false);
   const kasten = useRef(/** @type {HTMLDivElement | null} */ (null));
   const gezeigt = useRef(/** @type {string | null} */ (null));
@@ -241,6 +341,8 @@ export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null })
   /* Review #381 (1): Enter im Codefeld und der Knopf dürfen keinen zweiten Vorgang starten, solange einer läuft. */
   const laeuftJetzt = useRef(false);
   const [code, setCode] = useState("");
+  /* Zweiter Faktor: null, bis der Server ihn verlangt — ohne das Feld käme man hier nie wieder hinein. */
+  const [zf, setZf] = useState(null);
   const automatisch = !!(lage && SPEICHERLAGE[lage.art] && SPEICHERLAGE[lage.art].automatischNeuladen);
   useEffect(() => { if (automatisch) window.location.reload(); }, [automatisch]);
   if (!lage) return null;
@@ -272,12 +374,16 @@ export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null })
     laeuftJetzt.current = true;
     setLaeuft(true);
     try {
-      await SP.anmelden(c, SP.wirdGemerkt());
+      await SP.anmelden(c, SP.wirdGemerkt(), zf && zf.trim() ? zf.trim() : undefined);
+      setZf(null);
       const erg = await SP.nochmalSchreiben();
       if (erg.fremd) { fremdVerworfen(melde); return; }
       if (erg.ok) { aufGeloest(); melde("Angemeldet und gespeichert."); }
       else melde("Angemeldet — das Speichern hat trotzdem nicht geklappt.");
-    } catch (e) { melde(String(e.message || e)); }
+    } catch (e) {
+      if (e && (e.zweifaktor === "erforderlich" || e.zweifaktor === "falsch")) setZf("");
+      melde(String(e.message || e));
+    }
     finally { laeuftJetzt.current = false; setLaeuft(false); }
   };
 
@@ -297,14 +403,14 @@ export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null })
       background: C.dangerLight, border: `1px solid ${C.danger}44` }} ref={kasten} tabIndex={-1}>
       <div style={{ fontSize: 15, fontWeight: 650, marginBottom: 6 }}>{l.titel}</div>
       <p style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.6, margin: "0 0 14px", maxWidth: "72ch" }}>
-        {l.text}</p>
+        {l.textS34a && String(lage.text || "").includes("§ 34a") ? l.textS34a : l.text}</p>
       {ohneAbsage && <p style={{ fontSize: 13.5, lineHeight: 1.6, margin: "0 0 14px", maxWidth: "72ch" }}>
         {OHNE_ABSAGE_TEXT}</p>}
       {/* E1 (Review #397): Begründung des Servers zu einer 403 (speicher.js `grund`) — als Text, nie als Markup. */}
       {typeof lage.grund === "string" && lage.grund && <p style={{ fontSize: 13.5, lineHeight: 1.6, margin: "0 0 14px",
         maxWidth: "72ch", overflowWrap: "anywhere" }}>Begründung: {lage.grund}</p>}
       {l.verwerfen && (lage.bereich || lage.text) && <p style={{ fontSize: 13.5, lineHeight: 1.6, margin: "0 0 14px", maxWidth: "72ch" }}>
-        {lage.bereich ? <>Bereich: <strong>{lage.bereich}</strong>. </> : null}{lage.text}</p>}
+        {lage.bereich ? <>Bereich: <strong>{lage.bereich}</strong>. </> : null}{absageAnzeige(lage.text, lage.ziel, personen)}</p>}
       <div style={{ display: "flex", gap: 9, flexWrap: "wrap", alignItems: "center" }}>
         {l.konflikt && onKonflikt && !ohneAbsage && <Btn kind="primary" size="sm" onClick={onKonflikt}>Konflikt entscheiden</Btn>}
         {/* Review #382 A-a: ohne gültige Absage nichts zu entscheiden — sichern, dann verwerfen und neu laden. */}
@@ -317,8 +423,17 @@ export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null })
             onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && !laeuft) anmeldenUndSenden(); }}
             placeholder="Zugangscode" aria-label="Zugangscode"
             style={{ width: 190, textTransform: "uppercase", letterSpacing: ".05em" }} />
+          {zf !== null && <Inp value={zf} {...CODEFELD} onChange={(e) => setZf(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229 && !laeuft) anmeldenUndSenden(); }}
+            placeholder="Code aus der App" aria-label="Code aus der App" />}
           <Btn kind="primary" size="sm" disabled={laeuft || !code.trim()} onClick={anmeldenUndSenden}>
             {laeuft ? "Läuft …" : "Anmelden und senden"}</Btn>
+          <KontoNeuAnmeldung onAngemeldet={async () => {
+            const erg = await SP.nochmalSchreiben();
+            if (erg.fremd) fremdVerworfen(melde);
+            else if (erg.ok) { aufGeloest(); melde("Angemeldet und gespeichert."); }
+            else melde("Angemeldet — das Speichern hat trotzdem nicht geklappt.");
+          }} />
         </>)}
         {/* Der Ausweg, der nichts voraussetzt — kein Netz, keine Sitzung,
             kein Recht. Er funktioniert immer. */}
@@ -338,6 +453,25 @@ export function NichtGespeichert({ lage, melde, aufGeloest, onKonflikt = null })
     </div>);
 }
 
+/* Nach „Meinen Stand übernehmen“: Was wegen des zu neuen Zugangs nicht mitging (ENTSCHEIDENDE_NEU, app/uebernahme.js),
+   bleibt mit vollständiger Liste stehen, bis es über „Fertig“ geschlossen wird (nicht per Escape oder Klick daneben) — die eigenen Eingaben sind sonst nirgends mehr. */
+function UebernahmeRest({ rest, onSchliessen, melde }) {
+  const sichern = () => {
+    const marke = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+    if (lade(`centric-nicht-uebernommen-${marke}.json`, JSON.stringify({ ...rest.meiner, nichtUebernommen: rest.liste }, null, 2),
+      "application/json;charset=utf-8")) melde("Als Datei gesichert.");
+  };
+  return (
+    <Sheet open nurKnopf onClose={onSchliessen} titel="Nicht übernommen" width={560}>
+      <p>Dein Zugang ist für die Zeit von Leitung und Planung noch zu neu. Bei diesen Ist-Zeiten
+        ({rest.liste.length}) bleibt der gespeicherte Stand:
+        {rest.liste.map((a) => <span key={`${a.name}|${a.datum}`}><br />{a.name}, {a.datum.split("-").reverse().join(".")}:
+          {" "}{abweichungText(a)}</span>)}
+      </p>
+      <Btn size="sm" onClick={sichern}>Als Datei sichern</Btn>
+    </Sheet>);
+}
+
 /* P2-20 (Hinweis, Verhalten unverändert): „Meinen Stand übernehmen" schickt den ganzen eigenen Stand mit dem ETag
    der Absage; der Server schreibt ihn ohne Abgleich. Ersetzt wird damit auch, was andere seit dem letzten eigenen
    Laden an anderer Stelle geändert haben (weitere Monate, Stammdaten), die der Dialog nicht nennt — das sagt der
@@ -347,21 +481,29 @@ const WEITERES_ERSETZT = "Auch weitere Änderungen anderer seit deinem letzten L
 
 export function Konfliktfenster({ lage, onSchliessen, onUebernehmen, melde }) {
   const rahmen = useRef(null);
+  const nurKnopf = !!(lage && lage.nachUebernahme);   // die Liste schließt nur über ihre Schaltfläche, nicht per Escape
   useEffect(() => {
-    const f = (e) => { if (e.key === "Escape") onSchliessen(); };
+    const f = (e) => { if (e.key === "Escape" && !nurKnopf) onSchliessen(); };
     window.addEventListener("keydown", f);
     if (rahmen.current) rahmen.current.focus();
     return () => window.removeEventListener("keydown", f);
-  }, [onSchliessen]);
+  }, [onSchliessen, nurKnopf]);
 
-  const monate = Array.isArray(lage && lage.monate) ? lage.monate : [];
+  if (lage && lage.nachUebernahme) return <UebernahmeRest rest={lage.nachUebernahme} onSchliessen={onSchliessen} melde={melde} />;
+  const monate = Array.isArray(lage && lage.monate) ? lage.monate.map(monatText) : [];   // „2026-11“ → „November 2026“
   const kern = !!(lage && lage.kernBetroffen);
   const wer = (lage && lage.durch) || "jemand anderes";
   const wann = lage && lage.zeit ? new Date(lage.zeit) : null;
 
+  /* Was „Meinen Stand übernehmen“ nicht speichern kann, steht vor der Entscheidung da (app/uebernahme.js). */
+  const angleichen = (stand, o) => meinStandAngleichen(stand, lage && lage.bestand, SP.zugangsdaten(), { gelesen: SP.gelesenerStand(), ...o });
+  const fest = lage && !lage.ohneUebernehmen ? angleichen(lage.meiner).ausgelassen : [];
+
   const sichern = () => {
     const marke = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-    if (lade(`centric-mein-stand-${marke}.json`, JSON.stringify(lage.meiner ?? null, null, 2),
+    /* Die Liste „Nicht übernommen“ geht vollständig mit, mit eigenem und gespeichertem Wert. */
+    const inhalt = fest.length ? { ...lage.meiner, nichtUebernommen: fest } : lage.meiner ?? null;
+    if (lade(`centric-mein-stand-${marke}.json`, JSON.stringify(inhalt, null, 2),
       "application/json;charset=utf-8")) melde("Als Datei gesichert.");
   };
 
@@ -374,12 +516,12 @@ export function Konfliktfenster({ lage, onSchliessen, onUebernehmen, melde }) {
       <div ref={rahmen} tabIndex={-1} className="blatt"
         style={{ maxWidth: 560, padding: 28, outline: "none", maxHeight: "100%", overflowY: "auto" }}>
         <div style={{ fontSize: 18, fontWeight: 650, marginBottom: 10 }}>
-          {kern
-            ? "Die Stammdaten wurden gleichzeitig geändert"
-            : monate.length === 1
-              ? `${monate[0]} wurde gleichzeitig bearbeitet`
-              : monate.length > 1
-                ? `${monate.length} Monate wurden gleichzeitig bearbeitet`
+          {monate.length === 1   /* Eine Planänderung schreibt auch Protokoll und Mitteilungen („kern“): die Monate zuerst nennen. */
+            ? `${monate[0]} wurde gleichzeitig bearbeitet`
+            : monate.length > 1
+              ? `${monate.length} Monate wurden gleichzeitig bearbeitet`
+              : kern
+                ? "Die Stammdaten wurden gleichzeitig geändert"
                 : "Gleichzeitig bearbeitet"}
         </div>
 
@@ -422,12 +564,20 @@ export function Konfliktfenster({ lage, onSchliessen, onUebernehmen, melde }) {
             <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.5, marginBottom: 10 }}>
               Dein Stand wird gespeichert. Was {wer}
               {monate.length ? ` in ${monate.join(", ")}` : ""} geändert hat, ist
-              danach weg. {WEITERES_ERSETZT} Bitte vorher kurz Rücksprache halten.</div>
+              danach weg. {WEITERES_ERSETZT} Bitte vorher kurz Rücksprache halten.
+              {fest.length > 0 && <><br /><br /><strong>Nicht übernommen</strong> werden {fest.length > 20 ? `${fest.length} Ist-Zeiten` : "diese Ist-Zeiten"} (gestempelt,
+                abgeschlossen, Selbstauskunft oder eigene Zeit); dort bleibt der gespeicherte Stand.
+                {fest.slice(0, 20).map((a) => <span key={`${a.name}|${a.datum}`}><br />{a.name}, {a.datum.split("-").reverse().join(".")}:
+                  {" "}{abweichungText(a)}</span>)}
+                {fest.length > 20 && <><br />… und {fest.length - 20} weitere. Vollständig in der gesicherten Datei.</>}</>}</div>
             <Btn size="sm" kind="danger" onClick={() => {
               if (window.confirm(`Die Änderungen von ${wer}`
                 + `${monate.length ? ` in ${monate.join(", ")}` : ""} werden überschrieben. `
                 + `${WEITERES_ERSETZT} `
-                + "Das lässt sich nicht rückgängig machen.")) onUebernehmen();
+                + "Das lässt sich nicht rückgängig machen.")) {
+                const gelesen = SP.gelesenerStand();   // vor konfliktLoesen: danach gilt der Stand der Absage als gelesen
+                onUebernehmen((o) => uebernahmeSenden({ ...o, angleichen: (stand, x) => angleichen(stand, { gelesen, ...x }) }));
+              }
             }}>Meinen Stand übernehmen</Btn>
           </div>}
 

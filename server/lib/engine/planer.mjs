@@ -89,7 +89,7 @@ import { lueckenUrsache, budgetNeu } from "./luckenursache.mjs";
 import { neuesVorgabenBudget, vorgabenPlanFortschreiben } from "../vorgabenwirkung.mjs";
 import { VORGABEN_WIRKUNG_GRENZE } from "../vorgaben.mjs";
 import { besetzung, personTag, kontoPrognose } from "./plan.mjs";
-import { ersatzVorschlaege, hindernisBefunde, nachtJahr, stufeRang, verdraengt, folgeVorwaerts, planbefundeNeu, planbefundAufwandHoechst, PLANBEFUND_GRENZE } from "./einsatz.mjs";
+import { ersatzVorschlaege, hindernisBefunde, nachtJahr, stufeRang, verdraengt, folgeVorwaerts, planbefundeNeu, planbefundAufwandHoechst, PLANBEFUND_GRENZE, hindertVorschlag } from "./einsatz.mjs";
 import { verteilungAufwand, verteilungVorbereiten, verteilungBewerten, nachtZaehlen, nachtAm } from "./verteilung.mjs";
 import { wunschAufwand, wunschVorbereiten, wunschBewerten, wunschPerson } from "./wunsch.mjs";
 import { aktiveVorgaben } from "../vorgaben.mjs";
@@ -186,7 +186,7 @@ export { verdraengt };
  * @param {any} m Bestand (vor dem Planer) @param {any} stand fertiger Stand
  * @param {{ personId: any, datum: string, dienstId: any }[]} eigene @param {any} vorgabenBudget
  */
-export function nachpruefen(m, stand, eigene, vorgabenBudget) {
+export function nachpruefen(m, stand, eigene, vorgabenBudget, o = {}) {
   const basis = (m && m.abweichungen) || {};
   const hat = Object.prototype.hasOwnProperty;
   const opt = { vorgabenBudget, vorgabenAutomatisch: true };
@@ -197,7 +197,9 @@ export function nachpruefen(m, stand, eigene, vorgabenBudget) {
      Zusammenwirken mehrerer Einteilungen am selben Tag, mehrere Posten, Hineinziehen und Verdrängen). */
   const bestand = { ...m, abweichungen: { ...basis } };
   const schl = new Set(eigene.map((e) => `${e.personId}|${e.datum}`));
-  for (const d of new Set(eigene.map((e) => e.datum))) verdraengte += stand ? verdraengt(bestand, stand, d, schl) : 1;
+  /* `verdraengungGeprueft` (nur Verbessern): der Aufrufer prüft die Bestandspersonen selbst gegen den Stand VOR dem Entfernen — gegen einen
+     Zwischenstand ohne die alte Einteilung füllte der Pool einen Posten auf und gälte danach als verdrängt. */
+  if (!o.verdraengungGeprueft) for (const d of new Set(eigene.map((e) => e.datum))) verdraengte += stand ? verdraengt(bestand, stand, d, schl) : 1;
   if (verdraengte) durch = false;
   for (const e of eigene) {
     const p = m.personen.find((x) => x.id === e.personId);
@@ -324,7 +326,7 @@ export function planeVorschlag(m, ym, opt = {}) {
   const VERSUCHE = 3;
   /* `lst`: Anmeldung der Vorwärtsprüfung im Aufrufbudget (reicht es nicht: nicht einsetzbar). */
   const einsetzbar = (stand, p, d, da, jeP, lst, lstP) => (jeP[p.id] || 0) < maxProPerson && !anheftungSperrt(anh, p.id, d) && !personTag(stand, p, d).dienstId
-    && !hindernisBefunde(stand, p, d, da, pruefOpt).some((b) => stufeRang(b.stufe) >= 2)
+    && !hindernisBefunde(stand, p, d, da, pruefOpt).some(hindertVorschlag)
     && vorwaerts(stand, p, d, da, lst, undefined, lstP) === null;
 
   /* ---------- 2. Aufbauen ---------- */

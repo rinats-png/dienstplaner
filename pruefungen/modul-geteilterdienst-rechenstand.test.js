@@ -54,7 +54,7 @@ function mitGeteiltem() {
 
 describe("W10 M-5: Rechenstand 4", () => {
   it("RECHEN_STAND ist 4; die Schranke für Zuschläge des zweiten Abschnitts ist benannt und gleich 4", () => {
-    expect(RECHEN_STAND).toBe(4);
+    expect(RECHEN_STAND).toBe(5);
     expect(IE.RECHEN_STAND_GETEILT).toBe(4);
   });
   it("Rechenstand 3 rechnet den zweiten Abschnitt nicht, Rechenstand 4 schon", () => {
@@ -70,9 +70,9 @@ describe("W10 M-5: Rechenstand 4", () => {
     const roh = mitGeteiltem();
     const p = roh.personen[0];
     const neu = zu(roh, OKT);
-    expect(neu.istEingefroren[`*|${OKT}`].rv).toBe(4);
+    expect(neu.istEingefroren[`*|${OKT}`].rv).toBe(5);
     expect(IE.datevHinweise(neu, OKT).rechenstand).toBeUndefined();
-    expect(IE.zuschlagStand(neu, OKT)).toBe(4);
+    expect(IE.zuschlagStand(neu, OKT)).toBe(5);
     /* Derselbe Abschluss, wie er mit Rechenstand 3 entstanden wäre: z ohne den zweiten Abschnitt. */
     const z4 = neu.istEingefroren[`a1|${OKT}`].z;
     const z3 = [z4[0] - 2, z4[1] - 1, z4[2], z4[3] - 3];
@@ -98,7 +98,8 @@ describe("W10 L-11: zuschlagNeu im Wiederöffnungsereignis", () => {
       [`*|${OKT}`]: { ...neu.istEingefroren[`*|${OKT}`], rv: 3 } } };
     const r = auf(alt, OKT);
     expect(r.ereignis).toMatchObject({ istNeu: 0, zuschlagNeu: 1 });
-    expect(JSON.stringify(r.ereignis)).not.toMatch(/a1|Umstellung|Vera/);
+    /* Ohne die Prüfsumme (Hex kann zufällig „a1“ enthalten, seit Rechenstand 5 tut sie es). */
+    expect(JSON.stringify({ ...r.ereignis, abdruck: undefined })).not.toMatch(/a1|Umstellung|Vera/);
   });
   it("Altabschluss ohne eingefrorene Zuschläge zählt nicht", () => {
     expect(IE.zuschlagAbweichungen({ istEingefroren: {} }, OKT)).toBe(0);

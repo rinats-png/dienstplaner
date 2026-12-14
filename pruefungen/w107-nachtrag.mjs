@@ -30,14 +30,15 @@ export const NEU_SEIT_BASIS_W107 = Object.freeze({
     "src/ansichten/planer-vorschlag.jsx": Object.freeze([]),
     "src/ansichten/schichtmodelle.jsx": Object.freeze([]),
   }),
-  Personal: Object.freeze({ "src/ansichten/zugangsuebergang.jsx": Object.freeze([]) }),
+  Personal: Object.freeze({ "src/ansichten/arbeitszeitverteilung.jsx": Object.freeze([]), "src/ansichten/eigenzugang.jsx": Object.freeze([]), "src/ansichten/s34a.jsx": Object.freeze([]), "src/ansichten/urlaubsanspruch.jsx": Object.freeze([]), "src/ansichten/urlaubsfristen.jsx": Object.freeze([]), "src/ansichten/zugangsuebergang.jsx": Object.freeze([]) }),
   Import: Object.freeze({ "src/ansichten/import-schicht.jsx": Object.freeze([]) }),
   "Einstellungen/Verwaltung": Object.freeze({
     "src/ansichten/ki-steuerung.jsx": Object.freeze([]),
     "src/ansichten/resturlaub-hinweise.jsx": Object.freeze([]),
   }),
   /* W215 (06.12.2026): +eine Radiusstelle (Fehlerkasten der Karten Vertragsdaten und Aufbewahrungsregister, wie die der Betreiberfreigabe). */
-  Betreiberkonsole: Object.freeze({ "src/ansichten/lohnfreigabe-freigaben.jsx": Object.freeze(["mittel", "mittel"]) }),
+  /* Variante A (12.12.2026 19:00 Nr. 6): +1 „mittel“ (Fehlerhinweis der Karte Identitätsklärung, wie die Lohnfreigabe-Karte). */
+  Betreiberkonsole: Object.freeze({ "src/ansichten/betreibermeldungen.jsx": Object.freeze([]), "src/ansichten/lohnfreigabe-freigaben.jsx": Object.freeze(["mittel", "mittel", "mittel"]) }),
 });
 
 /** W109 (Opus, niedrig): Inline-Stile (style={{…}}, Zählung von werkzeug/v4-inventar.mjs) je W107-Datei, festgehalten zum
@@ -46,16 +47,22 @@ export const NEU_SEIT_BASIS_W107 = Object.freeze({
  *  Summe der zehn ohne konto.jsx ist 120. Ein Abbau senkt den Wert hier mit Begründung, ein Zuwachs ist rot. */
 export const INLINE_STIL_W107 = Object.freeze({
   "src/ansichten/anheftungen.jsx": 0,
+  "src/ansichten/betreibermeldungen.jsx": 13,   // Nr. 32/33 (13.12.2026): Ansicht „Meldungen“, nur vorhandene Bausteine und C.*
+  "src/ansichten/arbeitszeitverteilung.jsx": 17,   // Arbeitszeitverteilung (12.12.2026), neue Karte der Personalakte; +2 Vorschlag Urlaubsanspruch; +1 Hinweis „Keine Gutschrift“
   "src/ansichten/import-schicht.jsx": 0,
+  "src/ansichten/eigenzugang.jsx": 3,   // Eigensperre 12.12.: Kartenrumpf, Feldbeschriftung, Knopfzeile
   "src/ansichten/ki-steuerung.jsx": 30,
-  "src/ansichten/lohnfreigabe-freigaben.jsx": 65,   // W215: +43 (Karten Vertragsdaten und Aufbewahrungsregister)
+  "src/ansichten/lohnfreigabe-freigaben.jsx": 114,   // Nr. 67/WP-I35 13.12.2026: +9 (Karte Selbstbuchung samt Buchungsliste, nur vorhandene Muster und C.dim); Nr. 69/73 13.12.2026: +6 (Preisankündigung und Unterauftragsverarbeiter, nur Anzeige); Nr. 63/75 13.12.2026: +9 (Zahlungstermine, Erklärungen, Karte Vertragsunterlagen); Nr. 65/66/70 13.12.2026: +5 (Laufzeit und Termine in der Vertragsansicht); W215: +43 (Karten Vertragsdaten und Aufbewahrungsregister); Variante A 12.12.2026: +19 (Karte Identitätsklärung samt Trennung verknüpfter Einträge, nur vorhandene Muster); Klärung in eigenen Räumen 12.12.2026: +1 (Hinweisliste „nicht prüfbar“, Token C.danger)
   "src/ansichten/monatsplan-personen.jsx": 10,
   "src/ansichten/planer-steuerung.jsx": 0,
   "src/ansichten/planer-vorschlag.jsx": 0,
-  "src/ansichten/resturlaub-hinweise.jsx": 7,
+  "src/ansichten/resturlaub-hinweise.jsx": 8,   /* WP-48 Größenwarnung 13.12.: +1 Band (BestandGroesseHinweis, nur C.*), vorher 7 */
+  "src/ansichten/s34a.jsx": 19,   // § 34a GewO (12.12.2026): neue Karte „Bewachung“ unter Nachweise
   "src/ansichten/schichtmodelle.jsx": 36,
-  "src/ansichten/zugangsuebergang.jsx": 15,
-  "src/konto.jsx": 57,
+  "src/ansichten/urlaubsanspruch.jsx": 13,   // Urlaubsanspruch (12.12.2026), neue Karte der Personalakte (nur Leitung)
+  "src/ansichten/urlaubsfristen.jsx": 47,   // Resturlaub und Fristen (Betreiberauftrag 13.12.2026), Karten für Personal, Personalakte und Beschäftigte
+  "src/ansichten/zugangsuebergang.jsx": 16,   // +1 (12.12.2026): Innenabstand der Texte in den Vertretungskarten
+  "src/konto.jsx": 45,   // Nr. 47 (11.12.2026): −12, Schlüssel- und Codeanzeige des zweiten Faktors stehen im Baustein src/komponenten/faktor-assistent.jsx
 });
 
 /** Auf der Basis vorhanden und byte-gleich: von den Querschnitt-Schnitten nach Plan/Dienstplan verschoben. */

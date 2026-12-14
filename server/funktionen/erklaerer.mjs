@@ -1,0 +1,108 @@
+import { getStore } from "../lib/ablage.mjs";
+import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
+import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
+import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
+import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
+import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
+import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
+import { kiNotschalterGreift } from "../lib/schalter.mjs";
+import { laufenderTag } from "../lib/planfreigabe.mjs";
+import { erklaeren } from "../lib/intelligence/funktionen/erklaerer.mjs";
+import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+
+/* ==========================================================================
+   ERKLÄRER (WP-I22, F1 Plan-Erklärer, F2 Regel-Erklärer)
+
+     GET  /api/erklaerer/status  was die Oberfläche zeigen darf: { verfuegbar, funktionen: ["F1","F2"] (nur freigegebene) }
+     POST /api/erklaerer         { art: "zelle", personId, datum } (F1) oder { art: "befund", befundId, datum, einheit? } (F2)
+
+   Zwei Ebenen, beide Vorgabe AUS: die Konstante ERKLAERER_AN (unten; aus = 404 vor jeder Prüfung, `config.aktiv`) und der Betrieb
+   (Hauptschalter, Pause, Mitbestimmungsfrage und Schalter F1 bzw. F2 der Intelligence-Steuerung; nicht freigegeben = 404).
+   Nur Leitung und Planung nach der WIRKSAMEN Rolle; alle anderen 403. Rolle, Person, Raum und Betrieb stammen nur aus der Sitzung.
+   Kein Modell, kein Gateway, kein Netz, kein Schreiben.
+   ========================================================================== */
+
+/** Harte Konstante nach dem Muster von AUSFALL_AN, nicht über die Umgebung schaltbar. Nur Prüfungen übergeben `an`. */
+export const ERKLAERER_AN = false;
+
+const store = () => getStore({ name: "centric", consistency: "strong" });
+const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
+  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+
+const PLANUNG = new Set(["leitung", "planer"]);
+const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
+
+/** Fehlercode des Kerns → Antwort. Nie ein Text aus dem Kern (er könnte Daten nennen). */
+function kernFehler(e) {
+  const c = e && typeof e.code === "string" ? e.code : "";
+  if (c === "KI_AUS" || c === "KI_FUNKTION" || c === "KI_NICHT_GEFUNDEN") return antwort({ fehler: "Gibt es nicht." }, 404);
+  if (c === "KI_EINGABE") return antwort({ fehler: "Ungültig.", text: "Diese Anfrage kann nicht erklärt werden." }, 400);
+  /* Bewusst 403, nie 401: ein 401 beendet in der Oberfläche die Sitzung. */
+  if (c === "KI_ROLLE" || c === "KI_NICHT_ANGEMELDET") return antwort({ fehler: "Keine Berechtigung." }, 403);
+  return null;
+}
+
+export default (req) => erklaererBehandeln(req);
+
+/** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe ERKLAERER_AN) */
+export async function erklaererBehandeln(req, an = ERKLAERER_AN) {
+  const url = new URL(req.url);
+  const pfad = url.pathname;
+  const istStatus = pfad === "/api/erklaerer/status";
+  const istListe = pfad === "/api/erklaerer";
+  if (!istStatus && !istListe) return antwort({ fehler: "Unbekannter Pfad." }, 404);
+  if ((istStatus && req.method !== "GET") || (istListe && req.method !== "POST")) return antwort({ fehler: "Methode nicht erlaubt." }, 405);
+  if (!istStatus && !herkunftErlaubt(req)) return antwort({ fehler: "Diese Anfrage kommt nicht von der Anwendung." }, 403);
+  /* Erste Ebene (auch hier, falls die Funktion ohne `config.aktiv` gerufen wird): aus = 404, noch vor der Sitzung. */
+  if (an !== true) return antwort({ fehler: "Gibt es nicht." }, 404);
+
+  try {
+    const s = (await arbeitssitzungLesen(req, { store: store() })).sitzung;
+    if (!s) return antwort({ fehler: "Nicht angemeldet." }, 401);
+    if (s.rolle === "betreiber" || !sitzungsRolleBekannt(s.rolle) || FREMD(s)) return antwort({ fehler: "Keine Berechtigung." }, 403);
+    if (typeof s.person !== "string" && typeof s.person !== "number") return antwort({ fehler: "Keine Berechtigung." }, 403);
+
+    const gelesen = await bestandLesen(store(), s.bestand);
+    const bestand = gelesen && gelesen.bestand;
+    const rolleWirksam = wirksameRolle(s, bestand);
+    if (rollenSitzungOhneFaktor(s, rolleWirksam)) {
+      await sitzungBeenden(merkmalAus(req));
+      return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+    }
+    if (!PLANUNG.has(rolleWirksam)) return antwort({ fehler: "Keine Berechtigung." }, 403);
+
+    /* Zweite Ebene: der Betrieb. Nicht freigegeben, pausiert oder unlesbar: für die Oberfläche „nicht vorhanden“. */
+    const mandant = eigenerMandant(bestand, s);
+    const funktionen = ["F1", "F2"].filter((f) => mandant && !kiNotschalterGreift(s.bestand, mandant.id) && kiBetriebsEntscheidung(mandant.einstellungen, f) === "OK");
+    if (istStatus) return antwort({ verfuegbar: funktionen.length > 0, funktionen });
+    if (!funktionen.length) return antwort({ fehler: "Gibt es nicht." }, 404);
+
+    const bz = await bremse("erklaerer", kennungPerson(s));
+    if (!bz.frei) return zuVielAntwort(bz.wartet);
+
+    const rumpf = await req.json().catch(() => null);
+    if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
+    const sitzung = { ...s, rolle: rolleWirksam, person: String(s.person) };
+    const r = await erklaeren({
+      sitzung, anfrage: rumpf, heute: laufenderTag(), ladeBestand: async () => bestand,
+      schalter: { prozess: () => "an", laufzeit: () => "an" },
+      funktionenFreigegeben: funktionen,
+    });
+    return antwort(r);
+  } catch (e) {
+    const k = kernFehler(e);
+    if (k) return k;
+    if (voruebergehend(e)) return antwort({ fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." }, 503);
+    /* Nie der Text der Ausnahme: er könnte Plandaten nennen. */
+    await protokoll("fehler", kennungPerson(null), "erklaerer", "Fehler im Erklärer").catch(() => {});
+    return antwort({ fehler: "Serverfehler", text: "Das hat nicht geklappt. Versuch es noch einmal." }, 500);
+  }
+}
+
+export const config = {
+  path: ["/api/erklaerer", "/api/erklaerer/status"],
+  rumpfMax: 1024,
+  aktiv: () => ERKLAERER_AN === true,
+  lesegrenze: true,
+};

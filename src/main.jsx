@@ -13,15 +13,16 @@ import { Icon } from "./gestalt/icons.jsx";
 import { STUFEN, paketeAngebot, buchbareAuswahl, preisFuer, passendeStufe, branchenpaketeHinweis, leistungenAnzeige,
   oeffentlicherPreishinweis, TESTTAGE, preisKennzeichnung } from "./stufen.js";
 import { STANDORT_BAENDER } from "./standorte.js";
-import { ZweifaktorFeld, ZugangZweifaktor, anmeldeFaktorLage } from "./betreiber-2fa.jsx";
+import { ZweifaktorFeld, ZugangZweifaktor, anmeldeFaktorLage, fehlerNachEinrichtung } from "./betreiber-2fa.jsx";
 import { CODEFELD } from "./lib/eingabefelder.js";
 import { useVerlustSperre } from "./verlustweg.jsx";
 import { halter as verlustHalter } from "./lib/verlustweg-halter.js";
 import { v4EinstiegAnwenden, v4EinstiegVerlassen, v4ThemaGemerkt, v4SystemthemaBeobachten } from "./v4/thema.js";
-import { sitzungsendeBeobachten, sitzungsendeHinweisAbholen } from "./app/sitzungsende.js";
+import { sitzungsendeBeobachten, sitzungsendeHinweisAbholen, sitzungsendeKontoweg } from "./app/sitzungsende.js";
 
 /* Befund B-L4: der Hinweis nach dem Neuladen wegen Sitzungsende — einmal je Laden gelesen (nicht im Zustand, StrictMode). */
 const SITZUNGSENDE_BEIM_START = sitzungsendeHinweisAbholen();
+const SITZUNGSENDE_KONTO = !!SITZUNGSENDE_BEIM_START && sitzungsendeKontoweg();
 
 /* ==========================================================================
    EINSTIEG
@@ -419,6 +420,8 @@ function Preise({ onZurueck, onStarten }) {
           </div>))}
       </div>
 
+      {/* SELBSTSTART-1: Knopf und Zusage nur, wenn der Server den Selbststart anbietet (onStarten ist sonst null). */}
+      {onStarten && (<>
       <button onClick={onStarten}
         style={{ width: "100%", padding: 15, fontSize: 15.5, fontWeight: 600, borderRadius: "var(--v4-r-pille)",
           border: "none", background: C.accent, color: C.aufAkzent, fontFamily: "inherit",
@@ -427,6 +430,7 @@ function Preise({ onZurueck, onStarten }) {
       <div style={{ fontSize: 12, color: C.dim, textAlign: "center", marginBottom: 24 }}>
         Keine Zahlungsdaten · {K.testTage} Tage, {K.testKosten} €<Kennz t={K.testbetrieb} />
       </div>
+      </>)}
 
       <button onClick={onZurueck}
         style={{ border: "none", background: "transparent", color: C.accent, fontFamily: "inherit",
@@ -446,10 +450,18 @@ function SelbstStarten({ onZurueck, onFertig }) {
   /* W74 (Z14/B3-3): Unter CENTRIC_SELBSTSTART_PERSONENGEBUNDEN entsteht nur der Leitungscode. Ohne Antwort bleibt die
      bisherige Auswahl stehen; der Server entscheidet ohnehin. */
   const [nurLeitung, setNurLeitung] = useState(false);
+  /* SELBSTSTART-1: Antwort des Servers (undefined = noch offen, null = keine). Das Formular erscheint nur, wenn der Server den
+     Selbststart anbietet, sein Rechtstextstand zu den eingebauten Texten passt und diese frei von Entwurf und Platzhaltern sind. */
+  const [modus, setModus] = useState(undefined);
+  const [angenommen, setAngenommen] = useState(false);
+  const [einwFehler, setEinwFehler] = useState(null);
+  const [recht, setRecht] = useState(null);
+  const bereit = selbststartBereit(modus);
   useEffect(() => {
     let weg = false;
-    fetch("/starten/modus").then((a) => (a.ok ? a.json() : null))
-      .then((d) => { if (!weg && d && d.personengebunden === true) setNurLeitung(true); }, () => {});
+    fetch("/starten/modus").then((a) => a.json().then((d) => (a.ok ? d : null)))
+      .then((d) => { if (weg) return; setModus(d || null); if (d && d.personengebunden === true) setNurLeitung(true); },
+        () => { if (!weg) setModus(null); });
     return () => { weg = true; };
   }, []);
 
@@ -466,12 +478,15 @@ function SelbstStarten({ onZurueck, onFertig }) {
     subplaner: "Schichtverantwortung", mitarbeiter: "Beschäftigte", betriebsrat: "Betriebsrat" };
 
   const starten = async () => {
-    if (!name.trim() || !branche || laeuft) return;
+    if (!name.trim() || !branche || laeuft || !bereit) return;
+    /* Ohne Zustimmung geht nichts hinaus; der Hinweis steht sichtbar am Feld statt eines stumm gesperrten Knopfs. */
+    if (!angenommen) { setEinwFehler(EINWILLIGUNG_FEHLT); return; }
     setLaeuft(true); setFehler(null);
     try {
       const a = await fetch("/starten", { method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: name.trim(), branche, email: email.trim(), ...(nurLeitung ? {} : { rollen }) }) });
+        body: JSON.stringify({ name: name.trim(), branche, email: email.trim(), ...(nurLeitung ? {} : { rollen }),
+          einwilligung: selbststartEinwilligung() }) });
       const d = await a.json();
       if (!a.ok) throw new Error(d.text || d.fehler || "Das hat nicht geklappt.");
       setFertig(d);
@@ -559,6 +574,10 @@ function SelbstStarten({ onZurueck, onFertig }) {
           </div>))}
       </div>
 
+      {!bereit ? (
+        <Hinweis F={C}><span data-selbststart-zu="">{modus === undefined ? "Wird geladen …"
+          : "Der Selbststart ist derzeit nicht verfügbar. Zugang gibt es nur mit Zugangscode."}</span></Hinweis>
+      ) : (
       <div style={{ ...KARTE, padding: 26, display: "grid", gap: 20 }}>
         <div>
           <label htmlFor="betrieb-name" style={{ display: "block", fontSize: 12.5, fontWeight: 600,
@@ -628,6 +647,9 @@ function SelbstStarten({ onZurueck, onFertig }) {
               background: C.bg, color: C.text }} />
         </div>
 
+        <EinwilligungFeld F={C} id="selbst-einwilligung" angenommen={angenommen}
+          onAendern={(b) => { setAngenommen(b); if (b) setEinwFehler(null); }} fehler={einwFehler} onLesen={setRecht} />
+
         {fehler && (
           <div role="alert" style={{ padding: "13px 16px", borderRadius: "var(--v4-r-mittel)",
             background: C.dangerLight, color: C.danger, fontSize: 13.5, lineHeight: 1.5 }}>
@@ -643,7 +665,8 @@ function SelbstStarten({ onZurueck, onFertig }) {
         <div style={{ fontSize: 12, color: C.dim, textAlign: "center", lineHeight: 1.5 }}>
           Kostenlos · Keine Zahlungsdaten · {TESTTAGE} Tage Testzeitraum
         </div>
-      </div>
+        {recht && <RechtFenster start={recht} onClose={() => setRecht(null)} />}
+      </div>)}
 
       <button onClick={onZurueck}
         style={{ border: "none", background: "transparent", color: C.accent, fontFamily: "inherit",
@@ -656,7 +679,7 @@ function SelbstStarten({ onZurueck, onFertig }) {
 /* WP-18: Einlösen einer Einladung auf der Anmeldeseite (hier statt oben, fern der Kopfzeilen anderer Arbeit). */
 import { EinladungEinstieg } from "./ansichten/einladungen.jsx";
 /* W5: Konto mit E-Mail und Passwort (Registrierung, Bestätigungslink, erstes Passwort, Arbeitsbereich) — src/konto.jsx. */
-import { KontoEinstieg, VerifizierenSeite, ZuruecksetzenSeite } from "./konto.jsx";
+import { KontoEinstieg, VerifizierenSeite, ZuruecksetzenSeite, EinwilligungFeld, Hinweis, Fehler, selbststartBereit, selbststartEinwilligung, EINWILLIGUNG_FEHLT } from "./konto.jsx";
 import { istVerifizierungsAdresse, istZuruecksetzAdresse } from "./lib/konto-api.js";
 
 function Einstieg() {
@@ -684,9 +707,20 @@ function Einstieg() {
   const [demos, setDemos] = useState(null);
   /* B-L4: nach dem Sitzungsende (src/app/sitzungsende.js) gleich die Anmeldung mit Code und dem Hinweis. */
   const [mitCode, setMitCode] = useState(!!SITZUNGSENDE_BEIM_START);
+  /* Konto-Nutzer sehen nach dem Sitzungsende zuerst ihren Anmeldeweg, nicht das Codefeld. */
+  const [kontoZuerst, setKontoZuerst] = useState(SITZUNGSENDE_KONTO);
   const [betreiber, setBetreiber] = useState(false);
   const [selbst, setSelbst] = useState(false);
   const [preise, setPreise] = useState(false);
+  /* SELBSTSTART-1: „Selbst starten“ und „Betrieb anlegen und testen“ gibt es nur, wenn der Server den Selbststart anbietet
+     (GET /starten/modus, wie konto.jsx mit dem Angebot der Registrierung) und die eingebauten Rechtstexte dazu passen. */
+  const [selbstOffen, setSelbstOffen] = useState(false);
+  useEffect(() => {
+    let weg = false;
+    fetch("/starten/modus").then((a) => a.json().then((d) => (a.ok ? d : null)))
+      .then((d) => { if (!weg) setSelbstOffen(selbststartBereit(d)); }, () => {});
+    return () => { weg = true; };
+  }, []);
   const [merken, setMerken] = useState(SP.wirdGemerkt());
   /* W5: Bestätigungslink aus der Mail (CENTRIC_BASIS + /verifizieren#token=…) — eigene Seite vor allem anderen. */
   const [verifizieren, setVerifizieren] = useState(() => istVerifizierungsAdresse(window.location.pathname)
@@ -729,6 +763,11 @@ function Einstieg() {
         if (lage.codeFeld) { setZfNoetig(true); setZfCode(""); }
         if (lage.einrichtungOffen) setZfVerwalten(true); });
   };
+  /* Nach dem Einlösen einer Einladung: den Code ins Anmeldefeld übernehmen — angemeldet wird erst mit „Anmelden“. */
+  const zurAnmeldung = (neu) => {
+    setKontoZuerst(false); setMitCode(true); setBetreiber(false); setFehler(null); setCode(String(neu).toUpperCase());
+    setTimeout(() => { const feld = document.getElementById("code"); if (feld) feld.focus(); }, 0);
+  };
   const senden = () => { if (code.trim() && !laeuft)
     oeffne(SP.anmelden(code.trim().toUpperCase(), merken, zfNoetig ? zfCode.trim() : undefined)); };
 
@@ -744,7 +783,7 @@ function Einstieg() {
       <div style={{ width: "min(760px, 100%)", margin: "0 auto" }}>
         <Markenzeile />
         <Preise onZurueck={() => setPreise(false)}
-          onStarten={() => { setPreise(false); setSelbst(true); }} />
+          onStarten={selbstOffen ? () => { setPreise(false); setSelbst(true); } : null} />
         {fuss}
       </div>
     </div>);
@@ -770,7 +809,7 @@ function Einstieg() {
   return (
     <div style={SEITE}>
       <div aria-hidden="true" style={VERLAUF} />
-      <div style={{ width: "min(680px, 100%)", margin: "0 auto" }}>
+      <main style={{ width: "min(680px, 100%)", margin: "0 auto" }}>
 
         <Markenzeile />
 
@@ -789,6 +828,8 @@ function Einstieg() {
             <div style={{ fontSize: 14.5, color: C.dim }}>
               {ROLLENNAME[begruessung.rolle] || begruessung.rolle} — wird geöffnet …</div>
           </div>
+        ) : kontoZuerst ? (
+          <KontoEinstieg F={C} start="anmelden" hinweis={SITZUNGSENDE_BEIM_START} onCode={() => setKontoZuerst(false)} />
         ) : (<>
 
           {/* ---------------------- Testzugänge ---------------------- */}
@@ -808,6 +849,7 @@ function Einstieg() {
                 Leer, mit geführter Tour. Kein Verkaufsgespräch, keine Zahlungsdaten —
                 in einer Viertelstunde steht deine erste Schichtfolge.
               </p>
+              {selbstOffen ? (<>
               <button onClick={() => setSelbst(true)}
                 style={{ width: "100%", padding: 14, fontSize: 15.5, fontWeight: 600,
                   borderRadius: "var(--v4-r-pille)", border: "none", background: C.accent, color: C.aufAkzent,
@@ -815,7 +857,8 @@ function Einstieg() {
                 Selbst starten</button>
               <div style={{ fontSize: 12, color: C.dim, textAlign: "center", marginTop: 11 }}>
                 Kostenlos · {TESTTAGE} Tage Testzeitraum
-              </div>
+              </div></>) : (
+              <Hinweis F={C}><span data-selbststart-zu="">Der Selbststart ist derzeit nicht verfügbar. Zugang gibt es nur mit Zugangscode.</span></Hinweis>)}
               <button onClick={() => setPreise(true)}
                 style={{ display: "flex", alignItems: "center", gap: 6, margin: "14px auto 0", border: "none",
                   background: "transparent", color: C.accent, fontFamily: "inherit",
@@ -829,6 +872,9 @@ function Einstieg() {
               Fertig eingerichtete Beispielbetriebe zum Durchklicken. Antippen genügt,
               kein Code nötig — jede Rolle zeigt einen anderen Blickwinkel auf denselben Plan.
             </p>
+
+            {/* Sonst bliebe ein abgewiesener Demozugang (429, kein Netz) ohne jede Meldung. */}
+            <Fehler text={fehler} F={C} />
 
             {Object.entries(gruppen).map(([gruppe, liste]) => (
               <div key={gruppe} style={{ marginBottom: 30 }}>
@@ -872,11 +918,18 @@ function Einstieg() {
               Zugang auf diesem Gerät merken
             </label>
 
-            <button onClick={() => { setMitCode(true); setBetreiber(false); }}
+            <button onClick={() => { setMitCode(true); setBetreiber(false); setFehler(null); }}
               style={{ border: "none", background: "transparent", color: C.accent, fontFamily: "inherit",
                 fontSize: 14, fontWeight: 600, cursor: "pointer", padding: "8px 0" }}>
               Ich habe einen Zugangscode
             </button>
+
+            {/* Nur bei den Testzugängen: Codefeld und Konto-Anmeldung dienen auch Kunden. Die Bedingung hängt
+                allein an der öffentlichen Demoliste, nie an einem eingegebenen Code oder Konto. */}
+            <p style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.6, marginTop: 24, maxWidth: 520 }}>
+              Die Daten sind erfunden — Namen und Dienstpläne sind erzeugt, keine echten Personen.
+              Bitte auch keine echten Personaldaten eingeben.
+            </p>
           </>) : (<>
 
             {/* ------------------- Anmeldung mit Code ------------------- */}
@@ -955,18 +1008,15 @@ function Einstieg() {
                     opacity: zfVerwalten && verlustSperre ? 0.55 : 1, padding: "16px 0 0", display: "block", textAlign: "left" }}>
                   {zfVerwalten ? (verlustSperre ? "Schließen erst nach dem Sichern des angezeigten Werts" : "Zwei-Faktor-Einrichtung schließen")
                     : "Zweiten Faktor einrichten oder verwalten"}</button>)}
-              {zfVerwalten && <ZugangZweifaktor key={zfVerlust} F={C} verlustStart={zfVerlust > 0 && !betreiber} betreiber={betreiber} />}
+              {zfVerwalten && <ZugangZweifaktor key={zfVerlust} F={C} verlustStart={zfVerlust > 0 && !betreiber} betreiber={betreiber}
+                onEingerichtet={() => setFehler(fehlerNachEinrichtung)} />}
             </div>
           </>)}
         </>)}
 
-        <p style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.6, marginTop: 32, maxWidth: 520 }}>
-          Die Daten sind erfunden — Namen und Dienstpläne sind erzeugt, keine echten Personen.
-          Bitte auch keine echten Personaldaten eingeben.
-        </p>
         {/* WP-18: Einladung der Organisationsleitung einlösen → persönlicher Zugangscode. */}
-        {!begruessung && !verifizieren && <EinladungEinstieg F={C} />}
-        {!begruessung && !verifizieren && <KontoEinstieg key={kontoStart || "zu"} F={C} start={kontoStart} />}
+        {!begruessung && !verifizieren && <EinladungEinstieg F={C} onAnmelden={zurAnmeldung} />}
+        {!begruessung && !verifizieren && !kontoZuerst && <KontoEinstieg key={kontoStart || "zu"} F={C} start={kontoStart} />}
 
         {/* Der Betreiberzugang steht bewusst nicht bei den Testzugängen: Wer
             Datenräume anlegen kann, darf nicht mit einem Antippen erreichbar
@@ -974,7 +1024,7 @@ function Einstieg() {
             geht nichts. */}
         {!begruessung && !verifizieren && (
           <div style={{ marginTop: 26, paddingTop: 20, borderTop: `1px solid ${C.line}` }}>
-            <button onClick={() => { setMitCode(true); setBetreiber(true); setFehler(null); }}
+            <button onClick={() => { setKontoZuerst(false); setMitCode(true); setBetreiber(true); setFehler(null); }}
               style={{ border: "none", background: "transparent", color: C.dim,
                 fontFamily: "inherit", fontSize: 12.5, cursor: "pointer", padding: 0 }}>
               Betreiberkonsole
@@ -982,7 +1032,7 @@ function Einstieg() {
           </div>)}
 
         {fuss}
-      </div>
+      </main>
     </div>);
   })();
 

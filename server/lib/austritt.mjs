@@ -8,6 +8,7 @@
    ========================================================================== */
 
 import { kalendertagEcht } from "./betriebszeit.mjs";
+import { aktuellerBeginn } from "./beschaeftigung.mjs";
 
 export const AUSTRITT_UNGUELTIG = "AUSTRITT_UNGUELTIG";
 
@@ -42,7 +43,7 @@ export function austrittAenderungen(altB, neuB) {
       const v = vorher.get(String(p.id));
       const von = v && !leer(v.austritt) ? v.austritt : null;
       const nach = leer(p.austritt) ? null : p.austritt;
-      if (JSON.stringify(von) !== JSON.stringify(nach)) out.push({ mandantId: m.id, id: p.id, eintritt: p.eintritt, von, nach });
+      if (JSON.stringify(von) !== JSON.stringify(nach)) out.push({ mandantId: m.id, id: p.id, eintritt: aktuellerBeginn(p), von, nach });
     }
   }
   return out;
@@ -53,6 +54,44 @@ export function austrittFehler(altB, neuB) {
   for (const x of austrittAenderungen(altB, neuB)) {
     const grund = austrittWertFehler(x.nach, x.eintritt);
     if (grund) return { code: AUSTRITT_UNGUELTIG, grund };
+  }
+  return null;
+}
+
+export const LETZTE_LEITUNG = "LETZTE_LEITUNG";
+
+/** Ein NEU eingetragener Austritt darf nicht die letzte Organisationsleitung ohne Austritt treffen (dieselbe Regel wie in
+    der Oberfläche, plan.js setzeAustritt): { code, grund } oder null. Ein schon eingetragener Austritt bleibt änderbar. */
+export function letzteLeitungFehler(altB, neuB) {
+  for (const x of austrittAenderungen(altB, neuB)) {
+    if (x.von !== null || x.nach === null) continue;
+    const finde = (b) => personen(betriebe(b).find((m) => m.id === x.mandantId));
+    const vorher = finde(altB).find((p) => p.id === x.id);
+    if (!vorher || vorher.rolle !== "leitung") continue;
+    const nachfolge = finde(neuB).some((p) => p.id !== x.id && p.rolle === "leitung"
+      && (p.status === undefined || p.status === "aktiv") && !p.anonym && leer(p.austritt));
+    if (!nachfolge) return { code: LETZTE_LEITUNG,
+      grund: "Für die letzte Organisationsleitung kann kein Austritt eingetragen werden. Erst eine Nachfolge bestimmen." };
+  }
+  return letzteAktiveLeitungFehler(altB, neuB);
+}
+
+/* Ebenso Status und Anonymisierung: Die letzte aktive Leitung lässt sich nicht stilllegen. Nur, wenn es vorher eine gab. */
+const aktiveLeitung = (p) => p.rolle === "leitung" && (p.status === undefined || p.status === null || p.status === "aktiv")
+  && !p.anonym && leer(p.austritt);
+function letzteAktiveLeitungFehler(altB, neuB) {
+  const alt = new Map(betriebe(altB).map((m) => [m.id, m]));
+  for (const m of betriebe(neuB)) {
+    const vorher = personen(alt.get(m.id)).filter(aktiveLeitung);
+    if (!vorher.length || personen(m).some(aktiveLeitung)) continue;
+    const jetzt = new Map(personen(m).map((p) => [String(p.id), p]));
+    /* Auch das Entfernen zählt (kein Austritt dort, weil es die Person nicht mehr gibt). Nur das Speichern ruft diese
+       Regel; Wiederherstellung und Löschlauf des Datenschutzes laufen nicht darüber. */
+    const betroffen = vorher.find((v) => { const p = jetzt.get(String(v.id)); return !p || leer(p.austritt); });
+    if (!betroffen) continue;
+    const p = jetzt.get(String(betroffen.id));
+    const was = !p ? "entfernen" : p.rolle !== "leitung" ? "in eine andere Rolle versetzen" : "stilllegen";
+    return { code: LETZTE_LEITUNG, grund: `Die letzte aktive Organisationsleitung lässt sich nicht ${was}. Erst eine Nachfolge bestimmen.` };
   }
   return null;
 }

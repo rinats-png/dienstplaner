@@ -704,3 +704,18 @@ describe("7. Ziel der Übernahme (Entwurfsmodell): der Server nennt es, die Ober
     expect(VERBESSERN_TEXTE.rueckBestaetigenHinweisEntwurf).toMatch(/nicht benachrichtigt/);
   });
 });
+
+describe("Zeilentext je Änderungstyp", () => {
+  it("Ersetzen unverändert; Tausch nennt beide Dienste; Verschieben nennt den Zieltag", async () => {
+    const { verbessernZeilen, verbessernZeilenText } = await import("../src/lib/planer-oberflaeche.js");
+    const m = { personen: [{ id: "a", vorname: "A", nachname: "Eins" }, { id: "b", vorname: "B", nachname: "Zwei" }], dienstarten: [{ id: "F", name: "Früh" }, { id: "N", name: "Nacht" }] };
+    const roh = { datum: "2026-12-09", dienstId: "F", vonPersonId: "a", nachPersonId: "b", grund: "ruhezeit" };
+    const z = verbessernZeilen(m, [{ ...roh, index: 0, typ: "ersetzen" }, { ...roh, index: 1, typ: "tauschen", gegenDienstId: "N" },
+      { ...roh, index: 2, typ: "verschieben", nachPersonId: "a", zielDatum: "2026-12-10" }]);
+    const [e, t, v] = [0, 1, 2].map((i) => z.find((x) => x.index === i));
+    const tag = (d) => d;
+    expect(verbessernZeilenText(e, tag).satz).toBe(`${e.vonName} wird durch ${e.nachName} ersetzt.`);
+    expect(verbessernZeilenText(t, tag).satz).toBe(`${t.vonName} und ${t.nachName} tauschen: ${t.vonName} übernimmt Nacht, ${t.nachName} übernimmt Früh.`);
+    expect(verbessernZeilenText(v, tag).satz).toBe(`Der Dienst von ${v.vonName} wird auf 2026-12-10 verschoben.`);
+  });
+});

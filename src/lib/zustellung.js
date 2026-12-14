@@ -47,8 +47,8 @@ export const ZUSTELLARTEN = {
      Die Mitteilung ist damit kein Service, sondern die Erfüllung einer
      Pflicht. Deshalb geht sie über E-Mail hinaus und bleibt im Postfach
      nachweisbar stehen. */
-  urlaubVerfaellt: { titel: "Resturlaub verfällt", mail: true, push: false, dringend: false,
-    text: "Nicht genommener Urlaub verfällt zum Jahresende, wenn er nicht eingeplant wird." },
+  urlaubVerfaellt: { titel: "Resturlaub offen", mail: true, push: false, dringend: false,
+    text: "Nicht genommener Urlaub kann verfallen, wenn die Voraussetzungen erfüllt sind; Stand im Urlaubskonto." },
   nachweisLaeuftAb: { titel: "Nachweis läuft ab", mail: false, push: false, dringend: false,
     text: "Eine Qualifikation verliert demnächst ihre Gültigkeit." },
   zeitFehlt: { titel: "Zeiten offen", mail: false, push: true, dringend: false,
@@ -143,7 +143,8 @@ export function resturlaubModus(m) {
 }
 /** Hinweis bei „aus“: Die Pflicht bleibt beim Betrieb. */
 export const RESTURLAUB_AUS_HINWEIS = "Resturlaub-Hinweise sind ausgeschaltet. Der Betrieb muss seine Beschäftigten dann selbst "
-  + "rechtzeitig und ausdrücklich auf verfallenden Urlaub hinweisen (EuGH C-684/16, BAG 9 AZR 541/15) — sonst verfällt der Urlaub nicht.";
+  + "rechtzeitig und ausdrücklich auf einen möglichen Verfall hinweisen (EuGH C-684/16, BAG 9 AZR 541/15) — sonst verfällt der Urlaub nicht. "
+  + "CENTRIC lässt keinen Urlaub automatisch verfallen.";
 /**
  * Was beim Öffnen geschieht. `darfAnlegen`: urlaubshinweiseAnlegen (voller Schreibumfang, Leitung/Planung);
  * `demo`: Demozugang — dort läuft nichts, weder still noch über das Band; `faellig`: Zahl fälliger Hinweise.
@@ -161,7 +162,10 @@ export function urlaubshinweiseFaellig(m, stichtag) {
   const aus = [];
   for (const p of aktive(m, stichtag)) {
     const konto = urlaubskonto(m, p, jahr);
-    const offen = Math.max(0, (konto.anspruch || 0) - (konto.genommen || 0));
+    /* Der Rest des Kontos: bei Fristenführung samt Korrekturen, § 9 und Übertrag; sonst Anspruch − genommen. */
+    /* Rest unbekannt (Konto liegt bei der Leitung, urlaubskonto.mjs): nicht als 0 werten, sondern gar nicht urteilen. */
+    if (konto.rest === null || konto.rest === undefined) continue;
+    const offen = Math.max(0, konto.rest);
     const h = urlaubshinweisFaellig(offen, stichtag, p.urlaubshinweis || null);
     if (h.faellig) aus.push({ person: p, ...h });
   }

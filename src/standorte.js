@@ -23,7 +23,7 @@
    Die Frage „darf ich diesen Standort anlegen" stellt sich nicht mehr —
    ein leerer Standort kostet nichts, also gibt es nichts zu bestätigen.
    ========================================================================== */
-import { preisversion, AKTUELLE_PREISVERSION } from "../server/lib/preise.mjs";
+import { preisversion, AKTUELLE_PREISVERSION, standortZuschlagFuer } from "../server/lib/preise.mjs";
 
 /* --------------------------------------------------------------------------
    ZUSCHLAG
@@ -41,10 +41,10 @@ import { preisversion, AKTUELLE_PREISVERSION } from "../server/lib/preise.mjs";
 export const STANDORT_BAENDER = preisversion(AKTUELLE_PREISVERSION).standortStaffel
   .map((b) => ({ bis: b.bis === null ? Infinity : b.bis, zuschlag: b.zuschlag, label: b.label }));
 
-/** Der Zuschlag für einen zusätzlichen Standort dieser Größe. */
-export function standortZuschlag(personen) {
-  const n = Math.max(0, Math.round(Number(personen) || 0));
-  return (STANDORT_BAENDER.find((b) => n <= b.bis) || STANDORT_BAENDER[STANDORT_BAENDER.length - 1]).zuschlag;
+/** Der Zuschlag für einen zusätzlichen Standort dieser Größe — die Rechnung steht nur in der Preisquelle
+ *  (standortZuschlagFuer); `versionId`: Version des Vertrags, Vorgabe die aktuelle. */
+export function standortZuschlag(personen, versionId = AKTUELLE_PREISVERSION) {
+  return standortZuschlagFuer(preisversion(versionId), personen);
 }
 
 /**
@@ -55,13 +55,15 @@ export function standortZuschlag(personen) {
  * neuer, noch leerer Standort verdrängt keinen bestehenden aus dem
  * Kontingent, weil er unten in der sortierten Liste landet.
  *
+ * Nur zur Anzeige und für Prüfungen: die Monatsrechnung (fachlogik.preis, stufen.preisFuer) ruft preisRechnen.
+ *
  * @param standortPersonen  Personenzahl je Standort, beliebige Reihenfolge
  * @param inklusive         wie viele der größten Standorte kostenlos sind
  */
-export function standortzuschlaege(standortPersonen, inklusive) {
+export function standortzuschlaege(standortPersonen, inklusive, versionId = AKTUELLE_PREISVERSION) {
   const sortiert = [...standortPersonen].sort((a, b) => b - a);
   const zuschlagspflichtig = sortiert.slice(Math.max(0, inklusive));
-  const posten = zuschlagspflichtig.map((personen) => ({ personen, zuschlag: standortZuschlag(personen) }));
+  const posten = zuschlagspflichtig.map((personen) => ({ personen, zuschlag: standortZuschlag(personen, versionId) }));
   return { posten, summe: posten.reduce((a, p) => a + p.zuschlag, 0) };
 }
 

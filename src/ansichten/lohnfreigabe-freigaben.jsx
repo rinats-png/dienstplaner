@@ -14,12 +14,15 @@
    W215 (N-07): Am Ende der Datei zwei weitere dunkle Karten derselben Betreiberkonsole (Selbststarts): Vertragsdaten je Kundenbetrieb
    (CENTRIC_VERTRAGSDATEN) und Aufbewahrungsregister (CENTRIC_REGELREGISTER_SCHREIBEN); ohne Schalter 404, dann keine Karte. Das
    Vertragsende löst keine Löschung aus (S-9 rechtlich offen); das Register wirkt nicht auf den Löschlauf und legt keine Frist fest.
+
+   Variante A (Entscheidung 12.12.2026 19:00 Nr. 6, Nachtrag): Am Ende die Karte „Identitätsklärung der Leitungen“ (ohne Schalter).
    ========================================================================== */
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import * as SP from "../speicher.js";
 import { Card, CardHead, Btn, Pill, Field, Inp, Sel, Leer } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { CODEFELD } from "../lib/eingabefelder.js";
+import { lade } from "../lib/download.js";
 
 const SPERRE = { leitung: "gesperrt: Adresse der Leitung", vertrag: "gesperrt: Vertragsadresse", jung: "gesperrt: jünger als 30 Tage" };
 const kurz = (k) => `${String(k).slice(0, 9)}…`;
@@ -177,6 +180,198 @@ function useMitCode() {
   return { fehler, setFehler, hinweis, setHinweis, laeuft, mitCode, codeFeld };
 }
 
+/** Nr. 65/66: laufender Abschnitt und frühestes Ende bei Kündigung heute (nur Anzeige, ohne Beträge). */
+function Laufzeit({ l }) {
+  if (!l || !l.abschnitt) return null;
+  return (
+    <div data-laufzeit="" style={{ fontSize: 13.5, lineHeight: 1.55, display: "grid", gap: 4 }}>
+      <div>Laufzeit: {l.abschnitt.art === "jahr" ? "Jahr im Voraus" : "monatlich"}, {l.abschnitt.von} bis {l.abschnitt.bis}
+        {l.abschnitt.jahresbindungAbgelaufen ? " (Vorausjahr abgelaufen, keine neue Jahresbindung)" : ""}</div>
+      <div>{l.kuendigung.ok ? `Kündigung heute: frühestens zum ${l.kuendigung.wirksamZum}.` : l.kuendigung.grund}</div>
+      <div style={{ color: C.dim }}>{l.hinweis}</div>
+    </div>);
+}
+
+/** Nr. 70: Termine nach dem Vertragsende (nur Anzeige). */
+function Fristen({ f }) {
+  if (!f) return null;
+  return (
+    <div data-fristen="" style={{ fontSize: 13.5, lineHeight: 1.55, display: "grid", gap: 4 }}>
+      <div>Nach Vertragsende (Tag 0 = Vertragsende)</div>
+      <ul aria-label="Termine nach Vertragsende" style={{ margin: 0, paddingLeft: 20 }}>
+        {f.termine.map((t) => <li key={t.tag}>Tag {t.tag}, {t.datum}: {t.text}{t.erreicht ? " (Termin erreicht)" : ""}</li>)}
+      </ul>
+      <div style={{ color: C.dim }}>{f.hinweis}</div>
+    </div>);
+}
+
+/** Nr. 69: Termine, falls heute eine Preiserhöhung angekündigt würde (nur Anzeige). */
+function Preisankuendigung({ p }) {
+  if (!p) return null;
+  return (
+    <div data-preisankuendigung="" style={{ fontSize: 13.5, lineHeight: 1.55, display: "grid", gap: 4 }}>
+      <div>Preisankündigung (Vorbereitung): Bei Ankündigung heute gälte eine Erhöhung frühestens ab {p.fruehestensAb}
+        {p.bezahltBis ? ` (Jahreslaufzeit bezahlt bis ${p.bezahltBis})` : ""}; Sonderkündigung bis {p.sonderkuendigungBis}.</div>
+      <ul aria-label="Termine zur Preisankündigung" style={{ margin: 0, paddingLeft: 20 }}>
+        {p.stufen.map((s) => <li key={s.tageVorher}>{s.tageVorher} Tage vorher: {s.datum}</li>)}
+      </ul>
+      <div style={{ color: C.dim }}>{p.hinweis}</div>
+    </div>);
+}
+
+/** Nr. 73: angekündigte Unterauftragsverarbeiter (nur Anzeige; ohne Ankündigung nichts). */
+function Unterauftraege({ u }) {
+  if (!u || !u.ankuendigungen.length) return null;
+  return (
+    <div data-unterauftraege="" style={{ fontSize: 13.5, lineHeight: 1.55, display: "grid", gap: 4 }}>
+      <div>Angekündigte Unterauftragsverarbeiter</div>
+      <ul aria-label="Angekündigte Unterauftragsverarbeiter" style={{ margin: 0, paddingLeft: 20, overflowWrap: "anywhere" }}>
+        {u.ankuendigungen.map((a) => (
+          <li key={a.kennung}>{a.dienstleister}, geplant ab {a.geplantAm}. Zweck: {a.zweck}. Verarbeitung: {a.verarbeitung}. Speicherregion: {a.speicherregion}.
+            Datenschutzgrundlage: {a.datenschutzgrundlage}. Einspruch: {a.einspruch}. Termine: {a.stufen.map((s) => s.datum).join(", ")}.
+            {a.vollstaendig ? "" : " Unvollständig oder Vorlauf unter 28 Tagen."}</li>))}
+      </ul>
+      <div style={{ color: C.dim }}>{u.hinweis}</div>
+    </div>);
+}
+
+/** Nr. 63: Stufen je Rechnung (nur Anzeige, ohne Beträge). */
+function Zahlung({ z }) {
+  if (!z) return null;
+  return (
+    <div data-zahlung="" style={{ fontSize: 13.5, lineHeight: 1.55, display: "grid", gap: 4 }}>
+      <div>Zahlungstermine (Tag 0 = Fälligkeit)</div>
+      {z.rechnungen.map((r) => (
+        <ul key={r.nummer} aria-label={`Termine zur Rechnung ${r.nummer}`} style={{ margin: 0, paddingLeft: 20 }}>
+          {r.termine.map((t) => <li key={t.tag}>{r.nummer}, Tag {t.tag}, {t.datum}: {t.text}{t.erreicht ? " (Termin erreicht)" : ""}</li>)}
+        </ul>))}
+      <div style={{ color: C.dim }}>{z.hinweis}</div>
+    </div>);
+}
+
+/* ---- Nr. 75: Vertragsunterlagen (Leitung) ---- */
+const erklaerungText = (e) => (e.art === "kuendigung"
+  ? `${e.am.slice(0, 10)}: Kündigung erklärt${e.wirksamZum ? `, rechnerisch zum ${e.wirksamZum}` : ", Ende noch offen"}`
+  : `${e.am.slice(0, 10)}: Zustimmung zu AGB und AVV, Fassung ${e.fassung}`);
+
+/* ---- Nr. 67 / WP-I35: Selbstbuchung (Leitung), dunkel ---- */
+const BUCHUNGSART = { tarif: "Tarifwechsel", intelligence: "Intelligence", credits: "Zusatzcredits",
+  "anfrage-tarif": "Anfrage Tarif", "anfrage-intelligence": "Anfrage Intelligence", "anfrage-credits": "Anfrage Zusatzcredits" };
+const euroNetto = (n) => `${Number(n).toFixed(2).replace(".", ",")} € netto`;
+export const buchungText = (e) => [e.am.slice(0, 10), BUCHUNGSART[e.art] || e.art,
+  e.art.endsWith("intelligence") && e.zu === null ? "Kündigung" : e.art.endsWith("credits") ? null : e.zu,
+  e.ab ? `ab ${e.ab}` : null, e.preisNeu === null || e.preisNeu === undefined ? null : `${euroNetto(e.preisNeu)} je Monat`].filter(Boolean).join(", ");
+
+function Buchungen({ liste, label }) {
+  if (!Array.isArray(liste) || !liste.length) return null;
+  return (
+    <ul aria-label={label} style={{ margin: 0, paddingLeft: 20, fontSize: 13.5, lineHeight: 1.55 }}>
+      {liste.map((e) => <li key={e.nr}>{buchungText(e)}</li>)}
+    </ul>);
+}
+
+/** Aus oder nicht für diese Sitzung: keine Karte. @param {{ vorgabe?: any }} p Vorgabe nur für die Prüfung */
+export function SelbstbuchungKarte({ vorgabe } = {}) {
+  const [daten, setDaten] = useState(vorgabe || null);
+  const [wahl, setWahl] = useState(null);
+  const [zugestimmt, setZugestimmt] = useState(false);
+  const [meldung, setMeldung] = useState(null);
+  const [fehler, setFehler] = useState(null);
+  const [laeuft, setLaeuft] = useState(false);
+  useEffect(() => {
+    if (!vorgabe) SP.selbstbuchungLesen().then(setDaten).catch(() => {});
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!daten) return null;
+  const { stand } = daten;
+  const waehlen = (o) => { setWahl(o); setZugestimmt(false); setFehler(null); setMeldung(null); };
+  const senden = async (o, extra, text) => {
+    setFehler(null); setMeldung(null); setLaeuft(true);
+    try {
+      setDaten(await SP.selbstbuchungSenden({ bereich: o.bereich, ...(o.zu === undefined ? {} : { zu: o.zu }), ...extra }));
+      waehlen(null); setMeldung(text);
+    } catch (e) { setFehler(e.message); }
+    finally { setLaeuft(false); }
+  };
+  return (
+    <Card data-selbstbuchung="">
+      <CardHead>Tarif und Intelligence buchen</CardHead>
+      <div style={{ padding: "0 var(--pad-x) 18px", display: "grid", gap: 12, fontSize: 13.5, lineHeight: 1.55 }}>
+        <div style={{ color: C.dim }}>{daten.hinweis}</div>
+        <div>Laufender Monat {stand.monat}: Tarif {stand.tarif || "unbekannt"}. {stand.intelligence
+          ? `${stand.intelligence.name}, Kontingent ${stand.intelligence.credits} Credits (davon Zusatz ${stand.intelligence.zusatzCredits}).`
+          : "Keine Intelligence gebucht."}</div>
+        <ul aria-label="Buchungsmöglichkeiten" style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gap: 8 }}>
+          {daten.optionen.map((o) => <li key={`${o.bereich}:${o.zu}`} style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
+            <span>{o.name}{o.grund ? <span style={{ display: "block", color: C.dim }}>{o.grund}</span> : null}</span>
+            {o.grund
+              ? (o.sonderfall ? <Btn kind="quiet" disabled={laeuft} onClick={() => senden(o, { anfrage: true }, "Die Anfrage ist vermerkt.")}>Beim Betreiber anfragen</Btn> : null)
+              : <Btn disabled={laeuft} onClick={() => waehlen(o)}>Preis prüfen</Btn>}
+          </li>)}
+        </ul>
+        {wahl && <div role="group" aria-label="Buchung bestätigen" style={{ display: "grid", gap: 8 }}>
+          <div><strong>{wahl.name}</strong>: neuer Gesamtpreis {euroNetto(wahl.preisNeu)} für {wahl.bereich === "credits" ? `den Monat ${wahl.ab}` : `jeden Monat ab ${wahl.ab}`} (ohne diese Buchung {euroNetto(wahl.preisAlt)}).</div>
+          <label style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+            <input type="checkbox" checked={zugestimmt} onChange={(e) => setZugestimmt(e.target.checked)} />
+            <span>Ich stimme diesem Gesamtpreis ausdrücklich zu.</span></label>
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, flexWrap: "wrap" }}>
+            <Btn kind="quiet" onClick={() => waehlen(null)}>Abbrechen</Btn>
+            <Btn kind="primary" disabled={laeuft || !zugestimmt} onClick={() => senden(wahl, { gesamtpreis: wahl.preisNeu, zugestimmt }, "Gebucht. Bitte lade die Seite neu, bevor du weiterarbeitest.")}>Kostenpflichtig buchen</Btn>
+          </div>
+        </div>}
+        {meldung && <div role="status">{meldung}</div>}
+        <Fehler text={fehler} />
+        <Buchungen liste={daten.historie} label="Buchungshistorie" />
+      </div>
+    </Card>);
+}
+
+function Erklaerungen({ liste }) {
+  if (!Array.isArray(liste) || !liste.length) return null;
+  return (
+    <ul aria-label="Erklärungen der Leitung" style={{ margin: 0, paddingLeft: 20, fontSize: 13.5, lineHeight: 1.55 }}>
+      {liste.map((e) => <li key={e.nr}>{erklaerungText(e)}</li>)}
+    </ul>);
+}
+
+/** Aus oder nicht für diese Sitzung: keine Karte. @param {{ vorgabe?: any }} p Vorgabe nur für die Prüfung */
+export function VertragsunterlagenKarte({ vorgabe } = {}) {
+  const [daten, setDaten] = useState(vorgabe || null);
+  const [erklaert, setErklaert] = useState(false);
+  const [fehler, setFehler] = useState(null);
+  const [laeuft, setLaeuft] = useState(false);
+  useEffect(() => {
+    if (!vorgabe) SP.vertragsunterlagenLesen().then(setDaten).catch(() => {});
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!daten || !daten.freigegeben) return null;
+  const frei = daten.freigegeben;
+  const historie = Array.isArray(daten.historie) ? daten.historie : [];
+  const senden = async (rumpf) => {
+    setFehler(null); setLaeuft(true);
+    try { setDaten(await SP.vertragsunterlagenSenden({ ...rumpf, vertretungsberechtigt: erklaert })); setErklaert(false); }
+    catch (e) { setFehler(e.message); }
+    finally { setLaeuft(false); }
+  };
+  return (
+    <Card data-vertragsunterlagen="">
+      <CardHead>Vertragsunterlagen</CardHead>
+      <div style={{ padding: "0 var(--pad-x) 18px", display: "grid", gap: 12, fontSize: 13.5, lineHeight: 1.55 }}>
+        <div style={{ color: C.dim }}>{daten.hinweis}</div>
+        <ul aria-label="Freigegebene Unterlagen" style={{ margin: 0, paddingLeft: 20, overflowWrap: "anywhere" }}>
+          {frei.dokumente.map((d) => <li key={d.id}>{d.id.toUpperCase()}, Fassung {frei.fassung}, Prüfwert {d.sha256}</li>)}</ul>
+        <Erklaerungen liste={historie} />
+        <Fehler text={fehler} />
+        <label style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+          <input type="checkbox" checked={erklaert} onChange={(e) => setErklaert(e.target.checked)} />
+          <span>Ich erkläre, dass ich den Betrieb vertreten darf (Entwurf, rechtlich ungeprüft).</span></label>
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, flexWrap: "wrap" }}>
+          {historie.length > 0 && <Btn kind="quiet" onClick={() => lade("vertragsnachweis.json", JSON.stringify({ historie }, null, 2), "application/json")}>Nachweis herunterladen</Btn>}
+          <Btn kind="primary" disabled={laeuft || !erklaert} onClick={() => senden({ aktion: "annehmen", fassung: frei.fassung, dokumente: frei.dokumente })}>AGB und AVV zustimmen</Btn>
+          <Btn disabled={laeuft || !erklaert} onClick={() => senden({ aktion: "kuendigen" })}>Vertrag kündigen</Btn>
+        </div>
+      </div>
+    </Card>);
+}
+
 /** @param {{ vorgabe?: any, detailVorgabe?: any, fehlerVorgabe?: string }} p Vorgaben nur für die Prüfung (serverseitiges Rendern) */
 export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {}) {
   const [daten, setDaten] = useState(vorgabe === undefined ? undefined : vorgabe);
@@ -194,7 +389,7 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
   const fehler = m.fehler || fehlerVorgabe || null;
   const oeffnen = async (v) => {
     m.setFehler(null);
-    try { const d = await SP.vertragLesenEinzeln(v.raum, v.mandantId); setDetail(d && d.vertrag); setWechsel({ nach: "", am: heute(), beginn: "", ende: "", vermerk: "" }); }
+    try { const d = await SP.vertragLesenEinzeln(v.raum, v.mandantId); setDetail(d && { ...d.vertrag, laufzeit: d.laufzeit, preisankuendigung: d.preisankuendigung, erklaerungen: d.erklaerungen, zahlung: d.zahlung, fristen: d.fristen }); setWechsel({ nach: "", am: heute(), beginn: "", ende: "", vermerk: "" }); }
     catch (e) { m.setFehler(e.message); }
   };
   const anlegen = () => m.mitCode(async (c) => {
@@ -220,6 +415,7 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
         {m.codeFeld}
         <Fehler text={fehler} />
         {m.hinweis && <div role="status" style={{ fontSize: 14 }}>{m.hinweis}</div>}
+        <Unterauftraege u={daten.unterauftraege} />
         {daten.unlesbar ? <div style={{ fontSize: 13.5, color: C.warn }}>{daten.unlesbar} Datensatz/Datensätze nicht unversehrt; nichts wird überschrieben.</div> : null}
         {vertraege.length === 0 ? <Leer titel="Noch kein Vertragsdatensatz" text="Unten einen Betrieb anlegen." /> : (
           <ul aria-label="Verträge" style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 }}>
@@ -237,6 +433,12 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
               {detail.historie.map((e) => (
                 <li key={e.nr}>{e.am}: {e.von ? `${STATUS_TEXT[e.von]} → ` : ""}{STATUS_TEXT[e.nach]} ({e.durch}){e.vermerk ? ` — ${e.vermerk}` : ""}</li>))}
             </ol>
+            <Laufzeit l={detail.laufzeit} />
+            <Preisankuendigung p={detail.preisankuendigung} />
+            <Zahlung z={detail.zahlung} />
+            <Erklaerungen liste={detail.erklaerungen} />
+            <Buchungen liste={detail.buchungen} label="Buchungen und Anfragen der Leitung" />
+            <Fristen f={detail.fristen} />
             {moeglich.length === 0 ? <div style={{ fontSize: 13.5, color: C.dim }}>Abgeschlossen; kein weiterer Übergang.</div> : (
               <div style={{ display: "grid", gap: 10 }}>
                 <Field label="Nächster Status"><Sel value={wechsel.nach} onChange={(e) => setWechsel({ ...wechsel, nach: e.target.value })}>
@@ -346,6 +548,178 @@ export function RegelregisterKarte({ vorgabe, vorschauVorgabe, antragVorgabe, fe
               {historie.map((e) => <li key={e.nr}>{e.am}: {e.regel}, Fassung {e.version}, {e.status}, gültig ab {e.gueltigAb}</li>)}
             </ol>)}
         </section>
+      </div>
+    </Card>);
+}
+
+/* --------------------------------------------------------------------------
+   IDENTITÄTSKLÄRUNG DER LEITUNGEN (Entscheidung 12.12.2026 19:00 Nr. 6, Nachtrag: Variante A) — ohne Schalter.
+   Je Betrieb die aktiven Leitungspersonen mit Zugang: geklärt (Art, Datum) oder offen mit Grund (nie bestätigt, Name
+   geändert, neuer Zugang, zurückgenommen). Bestätigen mit einer Art aus der festen Auswahl und frischem Code; kein Freitext,
+   kein Dokument, keine Ausweisdaten. Zurücknehmen ebenso mit frischem Code. Der Server prüft alles (daten.mjs).
+   Auch Betriebe in eigenen Räumen (Selbststart): Der Raum kommt aus der Liste des Servers und geht unverändert zurück;
+   dort nur Betriebe mit offener oder erledigter Klärung und nur Leitungsnamen. Nicht prüfbare Räume stehen als Hinweis.
+   Wie die Betreiberfreigabe (W72): Die Liste nennt keine Namen — nur Betrieb und Zahl offener Klärungen. Namen, Stände und
+   Verknüpfungen zeigt erst das Öffnen EINES Betriebs mit frischem Code; Bestätigen, Zurücknehmen und Trennen liefern die
+   Ansicht gleich mit (kein erneutes Öffnen, kein zweiter Code).
+   -------------------------------------------------------------------------- */
+/** @param {{ vorgabe?: any, api?: any }} p Vorgabe nur für die Prüfung (serverseitiges Rendern) */
+export function Identitaetsklaerung({ vorgabe, api = SP } = {}) {
+  const [daten, setDaten] = useState(vorgabe === undefined ? undefined : vorgabe);
+  /* Der geöffnete Betrieb (Namen erst hier); nie aus der Liste. */
+  const [auf, setAuf] = useState(vorgabe && vorgabe.geoeffnet ? vorgabe.geoeffnet : null);
+  const [code, setCode] = useState("");
+  const [art, setArt] = useState({});
+  const [fehler, setFehler] = useState(null);
+  const [hinweis, setHinweis] = useState(null);
+  const [laeuft, setLaeuft] = useState(false);
+  /* Die Knöpfe stehen oft weit unter der Meldung (Telefon): Meldung in den Blick holen. */
+  const meldung = useRef(null);
+  useEffect(() => { if (fehler || hinweis) meldung.current?.scrollIntoView({ block: "center" }); }, [fehler, hinweis]);
+
+  const laden = async () => {
+    try { setDaten(await api.identitaetsklaerungen()); }
+    catch (e) { setFehler(e.message); setDaten({ betriebe: [], arten: {} }); }
+  };
+  useEffect(() => { if (vorgabe === undefined) laden(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (daten === null || daten === undefined) return null;
+  const betriebe = Array.isArray(daten.betriebe) ? daten.betriebe : [];
+  const arten = daten.arten && typeof daten.arten === "object" ? daten.arten : {};
+  const offenGesamt = betriebe.reduce((n, b) => n + (Number(b.offen) || 0), 0);
+  const nichtPruefbar = Array.isArray(daten.nichtPruefbar) ? daten.nichtPruefbar : [];
+  const wo = (b) => (b.fremd ? { raum: b.raum } : {});
+  const bk = (b) => `${b.fremd ? b.raum : ""}:${b.mandantId}`;
+
+  const oeffnen = async (b) => {
+    const c = code.trim();
+    setFehler(null); setHinweis(null);
+    if (!c) { setFehler("Bitte zuerst den aktuellen Code aus der Authenticator-App eingeben."); return; }
+    setLaeuft(true);
+    try {
+      const d = await api.identitaetOeffnen({ ...wo(b), mandantId: b.mandantId, zweifaktor: c });
+      setAuf(d.betrieb || null);
+    } catch (e) { setFehler(e.message); setAuf(null); } finally { setCode(""); setLaeuft(false); }
+  };
+
+  const senden = async (b, l, aktion) => {
+    const c = code.trim();
+    setFehler(null); setHinweis(null);
+    if (!c) { setFehler("Bitte zuerst den aktuellen Code aus der Authenticator-App eingeben."); return; }
+    const gewaehlt = art[`${bk(b)}:${l.person}`] || "";
+    if (aktion === "bestaetigen" && !gewaehlt) { setFehler("Bitte die Art des Nachweises wählen."); return; }
+    setLaeuft(true);
+    try {
+      const d = await api.identitaetKlaeren({ ...wo(b), mandantId: b.mandantId, person: l.person, aktion, zweifaktor: c,
+        ...(aktion === "bestaetigen" ? { art: gewaehlt } : {}) });
+      setAuf(d && d.betrieb ? d.betrieb : null);
+      setHinweis(aktion === "bestaetigen" ? `Identität von ${l.name} bestätigt.` : `Bestätigung für ${l.name} zurückgenommen.`);
+      await laden();
+    } catch (e) { setFehler(e.message); } finally { setCode(""); setLaeuft(false); }
+  };
+
+  const trennen = async (b, v, aktion) => {
+    const c = code.trim();
+    setFehler(null); setHinweis(null);
+    if (!c) { setFehler("Bitte zuerst den aktuellen Code aus der Authenticator-App eingeben."); return; }
+    const gewaehlt = art[`${bk(b)}:${v.a}|${v.b}`] || "";
+    if (aktion === "trennen" && !gewaehlt) { setFehler("Bitte die Art des Nachweises wählen."); return; }
+    setLaeuft(true);
+    try {
+      const d = await api.personenTrennen({ ...wo(b), mandantId: b.mandantId, a: v.a, b: v.b, aktion, zweifaktor: c,
+        ...(aktion === "trennen" ? { art: gewaehlt } : {}) });
+      setAuf(d && d.betrieb ? d.betrieb : null);
+      setHinweis(aktion === "trennen" ? `${v.aName} und ${v.bName} als verschiedene Personen festgestellt.`
+        : `Trennung von ${v.aName} und ${v.bName} zurückgenommen.`);
+      await laden();
+    } catch (e) { setFehler(e.message); } finally { setCode(""); setLaeuft(false); }
+  };
+
+  return (
+    <Card style={{ marginBottom: 20 }} data-identitaetsklaerung="">
+      <CardHead right={<Pill size="sm" tone={offenGesamt ? "warn" : undefined}>{offenGesamt} offen</Pill>}>
+        Identitätsklärung der Leitungen</CardHead>
+      <div style={{ padding: "0 var(--pad-x) 18px", display: "grid", gap: 14 }}>
+        <div style={{ fontSize: 13, color: C.dim, lineHeight: 1.55 }}>
+          Eine Zustimmung einer weiteren Leitung zählt nur zwischen Leitungspersonen, deren Identität hier bestätigt ist.
+          Offen wird eine Klärung bei einer neuen Leitung, einem neuen Zugang oder einem geänderten Namen — die
+          Personalnummer spielt keine Rolle. Gespeichert werden nur die Art des Nachweises, das Datum und wer bestätigt hat;
+          keine Kopie, keine Ausweisnummer. Die Liste nennt keine Namen; die Leitungen eines Betriebs zeigt erst das Öffnen,
+          mit einem frischen Code.
+        </div>
+        <Field label="Code aus der Authenticator-App (zweiter Faktor)" hint="Für Öffnen, Bestätigen und Zurücknehmen je ein neuer Code.">
+          <Inp {...CODEFELD} value={code} maxLength={16} onChange={(e) => setCode(e.target.value)} placeholder="6-stelliger Code"
+            style={{ maxWidth: 220 }} /></Field>
+        {(fehler || hinweis) && <div ref={meldung}>
+          {fehler && <div role="alert" style={{ padding: "13px 16px", borderRadius: "var(--v4-r-mittel)", background: C.dangerLight,
+            color: C.danger, fontSize: 13.5, lineHeight: 1.5 }}>{fehler}</div>}
+          {hinweis && <div role="status" style={{ fontSize: 14 }}>{hinweis}</div>}
+        </div>}
+        {nichtPruefbar.length > 0 && <ul aria-label="Nicht prüfbar" style={{ margin: 0, paddingLeft: 18, fontSize: 13, color: C.danger, lineHeight: 1.5 }}>
+          {nichtPruefbar.map((x, i) => <li key={i}>{x.eigen ? "Eigener Raum" : x.betrieb || x.raum || "Räume"}: {x.grund}</li>)}
+        </ul>}
+        {!betriebe.length ? (
+          <Leer titel="Keine Leitung mit Zugang" text="Sobald eine Leitung einen Zugang hat, erscheint sie hier zur Klärung." />
+        ) : betriebe.map((eintrag) => { const b = auf && bk(auf) === bk(eintrag) ? auf : null; return (
+          <section key={bk(eintrag)} aria-label={`Betrieb ${eintrag.betrieb || eintrag.mandantId}`} style={{ display: "grid", gap: 8 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <span style={{ fontSize: 14, fontWeight: 550 }}>{eintrag.betrieb || eintrag.mandantId}</span>
+              <Pill size="sm" tone={(b || eintrag).offen ? "warn" : undefined}>{(b || eintrag).offen} offen</Pill>
+              {eintrag.fremd && <Pill size="sm">eigener Raum des Betriebs</Pill>}
+              {!b && <Btn size="sm" kind="quiet" disabled={laeuft} onClick={() => oeffnen(eintrag)}
+                aria-label={`Betrieb ${eintrag.betrieb || eintrag.mandantId} öffnen`}>Öffnen</Btn>}
+              {b && <Btn size="sm" kind="quiet" onClick={() => setAuf(null)}
+                aria-label={`Betrieb ${eintrag.betrieb || eintrag.mandantId} schließen`}>Schließen</Btn>}
+            </div>
+            {b && <ul aria-label={`Leitungen ${b.betrieb || b.mandantId}`} style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 }}>
+              {b.leitungen.map((l) => (
+                <li key={l.person} data-stand={l.stand} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap",
+                  padding: "10px 0", borderTop: `1px solid ${C.lineSoft}` }}>
+                  <span style={{ fontSize: 14, fontWeight: 550 }}>{l.name}</span>
+                  <Pill size="sm" tone={l.stand === "geklaert" ? undefined : "warn"}>{l.stand === "geklaert" ? "geklärt" : "offen"}</Pill>
+                  <span style={{ fontSize: 13, color: C.dim }}>
+                    {l.stand === "geklaert" ? `${arten[l.art] || l.art} · ${String(l.am || "").slice(0, 10)}` : l.grund}
+                    {l.gleicherName ? " · Achtung: gleicher Name wie eine weitere Leitung dieses Betriebs" : ""}</span>
+                  <span style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    {l.stand !== "geklaert" && <Sel value={art[`${bk(b)}:${l.person}`] || ""} aria-label={`Nachweis für ${l.name}`}
+                      onChange={(e) => setArt({ ...art, [`${bk(b)}:${l.person}`]: e.target.value })}>
+                      <option value="">Art des Nachweises …</option>
+                      {Object.entries(arten).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+                    </Sel>}
+                    {l.stand !== "geklaert" && <Btn size="sm" disabled={laeuft} onClick={() => senden(b, l, "bestaetigen")}
+                      aria-label={`Identität von ${l.name} bestätigen`}>Bestätigen</Btn>}
+                    {l.stand === "geklaert" && <Btn size="sm" kind="quiet" disabled={laeuft} onClick={() => senden(b, l, "zuruecknehmen")}
+                      aria-label={`Bestätigung für ${l.name} zurücknehmen`}>Zurücknehmen</Btn>}
+                  </span>
+                </li>))}
+            </ul>}
+            {b && Array.isArray(b.verknuepfungen) && b.verknuepfungen.length > 0 && (
+              <ul aria-label={`Verknüpfte Einträge ${b.betrieb || b.mandantId}`} style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 }}>
+                {b.verknuepfungen.map((v) => {
+                  const kz = `${bk(b)}:${v.a}|${v.b}`;
+                  return (
+                    <li key={kz} data-verknuepfung={v.stand} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap",
+                      padding: "10px 0", borderTop: `1px solid ${C.lineSoft}` }}>
+                      <span style={{ fontSize: 14 }}>{v.aName} ↔ {v.bName}</span>
+                      <Pill size="sm" tone={v.stand === "getrennt" ? undefined : "warn"}>
+                        {v.stand === "getrennt" ? "verschiedene Personen" : "als dieselbe Person verknüpft"}</Pill>
+                      <span style={{ fontSize: 13, color: C.dim }}>
+                        {v.stand === "getrennt" ? `${arten[v.art] || v.art} · ${String(v.am || "").slice(0, 10)}`
+                          : "Gleiche Personalnummer (jetzt oder früher) — zählen füreinander nicht als weitere Leitung."}</span>
+                      <span style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        {v.stand !== "getrennt" && <Sel value={art[kz] || ""} aria-label={`Nachweis für ${v.aName} und ${v.bName}`}
+                          onChange={(e) => setArt({ ...art, [kz]: e.target.value })}>
+                          <option value="">Art des Nachweises …</option>
+                          {Object.entries(arten).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+                        </Sel>}
+                        {v.stand !== "getrennt" && <Btn size="sm" disabled={laeuft} onClick={() => trennen(b, v, "trennen")}
+                          aria-label={`${v.aName} und ${v.bName} als verschiedene Personen feststellen`}>Verschiedene Personen</Btn>}
+                        {v.stand === "getrennt" && <Btn size="sm" kind="quiet" disabled={laeuft} onClick={() => trennen(b, v, "zuruecknehmen")}
+                          aria-label={`Trennung von ${v.aName} und ${v.bName} zurücknehmen`}>Zurücknehmen</Btn>}
+                      </span>
+                    </li>);
+                })}
+              </ul>)}
+          </section>); })}
       </div>
     </Card>);
 }

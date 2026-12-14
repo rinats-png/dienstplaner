@@ -1,0 +1,69 @@
+import { getStore } from "../lib/ablage.mjs";
+import { bremse, kennungPerson, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
+import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
+import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
+import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
+import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
+import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
+import { kiSteuerungLesen } from "../lib/ki-steuerung.mjs";
+import { governanceBlaetter } from "../lib/intelligence/governance.mjs";
+import { RANGFOLGE } from "../lib/engine/planer.mjs";
+
+/* ==========================================================================
+   INTELLIGENCE — ERKLÄR- UND ÄNDERUNGSBLATT (WP-I36)
+
+     GET /api/governance   { stand, erklaerblatt, aenderungsblatt }
+
+   Vorgabe AUS: die Konstante GOVERNANCE_AN (aus = 404 vor jeder Prüfung, `config.aktiv`); die Einsicht für den Betriebsrat
+   wird erst nach rechtlicher Prüfung aktiviert. Nur Leitung, Planung und Betriebsrat nach der WIRKSAMEN Rolle (wie die
+   Transparenzansicht); Raum und Betrieb stammen nur aus der Sitzung. Nur Angaben über die Systeme und ihre Einstellungen,
+   keine Personen-, Plan- oder Leistungsdaten. Kein Modell, kein Netz, kein Schreiben.
+   ========================================================================== */
+
+/** Harte Konstante, nicht über die Umgebung schaltbar. Nur Prüfungen übergeben `an`. */
+export const GOVERNANCE_AN = false;
+
+const store = () => getStore({ name: "centric", consistency: "strong" });
+const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
+  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+
+export default (req) => governanceBehandeln(req);
+
+/** @param {Request} req @param {boolean} [an] nur für Prüfungen (Vorgabe GOVERNANCE_AN) */
+export async function governanceBehandeln(req, an = GOVERNANCE_AN) {
+  if (new URL(req.url).pathname !== "/api/governance") return antwort({ fehler: "Unbekannter Pfad." }, 404);
+  if (req.method !== "GET") return antwort({ fehler: "Methode nicht erlaubt." }, 405);
+  if (an !== true) return antwort({ fehler: "Gibt es nicht." }, 404);
+
+  try {
+    const s = (await arbeitssitzungLesen(req, { store: store() })).sitzung;
+    if (!s) return antwort({ fehler: "Nicht angemeldet." }, 401);
+    if (s.rolle === "betreiber" || !sitzungsRolleBekannt(s.rolle) || s.demo === true || s.nurSicherung === true
+      || s.intelligence === true || s.platzhalter === true) return antwort({ fehler: "Keine Berechtigung." }, 403);
+
+    const gelesen = await bestandLesen(store(), s.bestand);
+    const bestand = gelesen && gelesen.bestand;
+    const rolle = wirksameRolle(s, bestand);
+    if (rollenSitzungOhneFaktor(s, rolle)) {
+      await sitzungBeenden(merkmalAus(req));
+      return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
+    }
+    const mandant = eigenerMandant(bestand, s);
+    const blaetter = mandant ? governanceBlaetter(kiSteuerungLesen(mandant.einstellungen), rolle, RANGFOLGE) : null;
+    if (!blaetter) return antwort({ fehler: "Keine Berechtigung." }, 403);
+
+    const bz = await bremse("governance", kennungPerson(s));
+    if (!bz.frei) return zuVielAntwort(bz.wartet);
+    return antwort(blaetter);
+  } catch (e) {
+    if (voruebergehend(e)) return antwort({ fehler: "Gerade nicht verfügbar.", text: "Bitte in einigen Sekunden noch einmal versuchen." }, 503);
+    await protokoll("fehler", kennungPerson(null), "governance", "Fehler im Erklär- und Änderungsblatt").catch(() => {});
+    return antwort({ fehler: "Serverfehler", text: "Das hat nicht geklappt. Versuch es noch einmal." }, 500);
+  }
+}
+
+export const config = {
+  path: ["/api/governance"],
+  aktiv: () => GOVERNANCE_AN === true,
+  lesegrenze: true,
+};

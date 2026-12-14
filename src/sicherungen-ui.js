@@ -115,7 +115,8 @@ export const UNKLAR_TEXT = "Die Antwort des Servers kam nicht rechtzeitig an. Ob
 export function ergebnisMeldung({ status, daten } = { status: 0 }) {
   const d = daten || {};
   const nichts = "Es wurde nichts geändert.";
-  if (status === 200) {
+  /* 200 ohne Bestätigung im Rumpf (leer, Zwischenstation) fällt unten auf „Ergebnis unklar“. */
+  if (status === 200 && (d.ok === true || d.fristen)) {
     return { ok: true, titel: "Zurückgespielt", neuLaden: true, fristen: fristenHinweis(d.fristen),
       text: "Der Betrieb steht jetzt auf dem Stand der Sicherung. Der vorherige Stand ist als Sicherung abgelegt. "
         + "Bitte neu laden, damit alle Ansichten den neuen Stand zeigen." };

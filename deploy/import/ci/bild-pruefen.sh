@@ -52,11 +52,11 @@ ADMIN="$(openssl rand -hex 24)"
 printf 'CENTRIC_PFEFFER=%s\nCENTRIC_ADMIN=%s\nCENTRIC_BASIS=http://127.0.0.1:3000\n' \
   "$PFEFFER" "$ADMIN" >"$T/prod.env"
 chmod 600 "$T/prod.env"
-mkdir -p "$T/daten"
+mkdir -p "$T/daten" "$T/zustand"
 
 docker run -d --name "$NAME" --network none --read-only --tmpfs /tmp --cap-drop ALL \
   --security-opt no-new-privileges:true --user "$(id -u):$(id -g)" \
-  --env-file "$T/prod.env" -v "$T/daten:/data" "$BILD_ID" >/dev/null \
+  --env-file "$T/prod.env" -e CENTRIC_ZUSTAND=/zustand -v "$T/daten:/data" -v "$T/zustand:/zustand" "$BILD_ID" >/dev/null \
   || fehl "Server-Container startet nicht"
 
 gesund=""

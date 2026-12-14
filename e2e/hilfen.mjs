@@ -150,6 +150,9 @@ export async function anmeldenMitCode(page, zugang) {
 
 /** In eine Ansicht wechseln: Reiter unten (Telefonansicht) oder Menütaste und Seitenleiste. */
 export async function geheZu(page, name) {
+  /* Die Zweige unten prüfen einmalig, was da ist. Ohne gerenderte Schale (nach einem Neuladen unter Last) fiele die Wahl
+     auf den Seitenleisten-Zweig ohne Menütaste — der Eintrag existiert dann, bleibt aber unsichtbar. */
+  await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
   if (await page.locator(".m-tabs button:visible").count()) {
     /* Nach dem zugänglichen Namen, nicht nach dem Text: „Mein Plan“ steht als aria-label am Reiter (sichtbar „Plan“, d70f2496),
        am Reiter „Mehr“ kann die Zahl ungelesener Mitteilungen folgen („Mehr 2 ungelesen“). Verankert: genau dieser Name,
@@ -158,6 +161,21 @@ export async function geheZu(page, name) {
     const t = page.locator(".m-tabs").getByRole("button", { name: re }).first();
     await expect(t, `Reiter ${name}`).toHaveCount(1);
     await t.click();
+  } else if (await page.getByRole("navigation", { name: "Bereiche" }).isVisible().catch(() => false) && !(await page.locator(".seitenleiste .slink:visible").count())) {
+    /* Ab 1025 px steht die Navigation in der Kopfzeile (Bereiche) mit Unterleiste (Ansichten), ohne Seitenleiste (Zwischenabnahme 11.12.2026,
+       Viewport 1280x800): Bereiche der Reihe nach öffnen, bis die Ansicht in der Unterleiste steht. */
+    const kopf = page.getByRole("navigation", { name: "Bereiche" });
+    const re = new RegExp("^\\s*" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*\\d*\\s*$");
+    const anzahl = await kopf.getByRole("button").count();
+    let gefunden = false;
+    for (let i = 0; i < anzahl && !gefunden; i++) {
+      await kopf.getByRole("button").nth(i).click();
+      const unter = page.getByRole("navigation", { name: /^Ansichten in/ });
+      await unter.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+      const ziel = unter.getByRole("button").filter({ hasText: re });
+      if (await ziel.count()) { await ziel.first().click(); gefunden = true; }
+    }
+    expect(gefunden, `Navigationseintrag ${name} (Kopfzeile)`).toBe(true);
   } else {
     const menue = page.locator(".kopf-menue:visible").first();
     if (await menue.count() && !(await page.locator(".seitenleiste.offen").count())) { await menue.click(); await page.waitForTimeout(300); }

@@ -19,6 +19,7 @@ import { demobestand, aktiveImZeitraum } from "../src/lib/fachlogik.js";
 import { Einsatzplan } from "../src/ansichten/einsatzplan.jsx";
 import { Jahresansicht } from "../src/ansichten/jahresansicht.jsx";
 import { aktionenPlan } from "../src/app/aktionen/plan.js";
+import { planungsreife } from "../server/lib/engine/planungsreife.mjs";
 
 const P = (x) => ({ id: "p1", status: "aktiv", eintritt: "2020-01-01", austritt: null, zugehoerigkeit: [{ ab: "", einheitId: "E1" }], ...x });
 
@@ -146,5 +147,80 @@ describe("setzeEintritt zieht den Beginn der ersten Zugehörigkeit mit (W9-B3)",
     akt.setzeEintritt("w2-start", "10.12.2026");
     expect(st.m.personen[0].eintritt).toBe("2026-12-10");
     expect(st.m.personen[0].zugehoerigkeit).toEqual(person().zugehoerigkeit);
+  });
+});
+
+/* Review W14 L-1: Die Verlegung ist nicht still — ein Hinweis nennt sie und ab wann neu berechnet wird. Reicht sie in einen
+   Monat mit freigegebenem Plan, wird zuerst nachgefragt; ohne Zusage bleibt alles unverändert. */
+describe("setzeEintritt: Hinweis und Rückfrage bei freigegebenem Monat (W14 L-1)", () => {
+  const person = () => ({ id: "w2-l1", vorname: "Lea", nachname: "Start", eintritt: "2026-12-03", status: "aktiv",
+    zugehoerigkeit: [{ ab: "2026-12-03", einheitId: "E1" }] });
+  const mit = (freigaben, antwort) => {
+    const st = { m: { personen: [person()], freigaben } };
+    const meldungen = [];
+    const fragen = [];
+    vi.stubGlobal("window", { confirm: (t) => { fragen.push(t); return antwort; } });
+    const akt = aktionenPlan({ mUpd: (fn) => { st.m = fn(st.m); }, melde: (t) => meldungen.push(t), sitz: { mandant: st.m }, jetzt: () => new Date() });
+    return { st, akt, meldungen, fragen };
+  };
+  afterEach(() => { vi.unstubAllGlobals(); });
+  it("ohne Freigabe: verlegt, ohne Rückfrage, mit Hinweis", () => {
+    const { st, akt, meldungen, fragen } = mit({}, false);
+    akt.setzeEintritt("w2-l1", "19.11.2026");
+    expect(fragen).toEqual([]);
+    expect(st.m.personen[0].zugehoerigkeit).toEqual([{ ab: "2026-11-19", einheitId: "E1" }]);
+    expect(meldungen).toHaveLength(1);
+    expect(meldungen[0]).toMatch(/^Lea Start: Eintritt 19\.11\.(2026)? — erste Zugehörigkeit von 03\.12\.(2026)? auf 19\.11\.(2026)? verlegt, Dienste ab 19\.11\.(2026)? neu berechnet\.$/);
+  });
+  it("freigegebener Monat, Rückfrage abgelehnt: nichts geändert", () => {
+    const { st, akt, meldungen, fragen } = mit({ "2026-11": { stand: 1 } }, false);
+    akt.setzeEintritt("w2-l1", "19.11.2026");
+    expect(fragen).toHaveLength(1);
+    expect(fragen[0]).toMatch(/freigegebene Plan für November 2026/);
+    expect(st.m.personen[0]).toEqual(person());
+    expect(meldungen[0]).toMatch(/nicht geändert/);
+  });
+  it("freigegebener Monat, Rückfrage bestätigt: verlegt mit Hinweis", () => {
+    const { st, akt, meldungen, fragen } = mit({ "2026-11": { stand: 1 } }, true);
+    akt.setzeEintritt("w2-l1", "19.11.2026");
+    expect(fragen).toHaveLength(1);
+    expect(st.m.personen[0]).toMatchObject({ eintritt: "2026-11-19", zugehoerigkeit: [{ ab: "2026-11-19", einheitId: "E1" }] });
+    expect(meldungen.at(-1)).toMatch(/verlegt, Dienste ab/);
+  });
+  it("Freigabe nur außerhalb der Verlegung (Oktober, Januar): keine Rückfrage; Dezember (1.–2.12. betroffen): Rückfrage", () => {
+    const { st, akt, fragen } = mit({ "2026-10": { stand: 1 }, "2027-01": { stand: 1 } }, false);
+    akt.setzeEintritt("w2-l1", "19.11.2026");
+    expect(fragen).toEqual([]);
+    expect(st.m.personen[0].eintritt).toBe("2026-11-19");
+    const dez = mit({ "2026-12": { stand: 1 } }, false);
+    dez.akt.setzeEintritt("w2-l1", "19.11.2026");
+    expect(dez.fragen[0]).toMatch(/Dezember 2026/);
+    expect(dez.st.m.personen[0]).toEqual(person());
+  });
+  it("ohne Rückfrage-Möglichkeit (kein window) und freigegebener Monat: fail-safe nichts geändert", () => {
+    const { st, akt } = mit({ "2026-11": { stand: 1 } }, false);
+    vi.unstubAllGlobals();
+    akt.setzeEintritt("w2-l1", "19.11.2026");
+    expect(st.m.personen[0]).toEqual(person());
+  });
+});
+
+/* Review W14 L-2: Ein Eintritt vor der ersten Zugehörigkeit, der am Client vorbei kommt (Import, voller Schreibweg), wird
+   serverseitig nicht still verlegt (Freigaben verlangten eine Rückfrage), sondern in der Planungsreife als Hinweis genannt. */
+describe("Planungsreife: Eintritt vor der ersten Zugehörigkeit (W14 L-2)", () => {
+  const daten = (p) => ({ personen: [p], dienstarten: [{ id: "F", start: "06:00", ende: "14:00", mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } }],
+    abwesenheiten: [], vorgaben: [], qualifikationen: [] });
+  const P = (eintritt, ab) => ({ id: "w2-l2", eintritt, wochenstunden: 38.5, qualifikationen: [], zugehoerigkeit: [{ ab, einheitId: "E1" }] });
+  const luecke = (r) => r.luecken.find((l) => /erste Zugehörigkeit erst nach dem Eintritt/.test(l.text));
+  it("Lücke im Zeitraum: Hinweis mit Behebung, keine Blockade", () => {
+    const r = planungsreife(daten(P("2026-11-02", "2026-11-20")), { von: "2026-11-01", bis: "2026-11-30" });
+    expect(luecke(r)).toMatchObject({ punkt: "personal", ids: ["w2-l2"], hinweis: true });
+    expect(luecke(r).behebung).toMatch(/Eintrittsdatum erneut übernehmen/);
+    expect(r.bereit).toBe(true);
+  });
+  it("Lücke außerhalb des Zeitraums oder Zugehörigkeit ab Eintritt: kein Hinweis", () => {
+    expect(luecke(planungsreife(daten(P("2026-10-02", "2026-10-20")), { von: "2026-11-01", bis: "2026-11-30" }))).toBeUndefined();
+    expect(luecke(planungsreife(daten(P("2026-11-02", "2026-11-02")), { von: "2026-11-01", bis: "2026-11-30" }))).toBeUndefined();
+    expect(luecke(planungsreife(daten(P("2026-12-02", "2026-12-20")), { von: "2026-11-01", bis: "2026-11-30" }))).toBeUndefined();
   });
 });

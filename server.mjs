@@ -28,6 +28,7 @@
    ========================================================================== */
 
 import { uebergangLauf } from "./server/lib/b3-uebergang.mjs";
+import { altfehlerLauf } from "./server/lib/altfehler-hinweis.mjs";
 import { verfallLauf } from "./server/lib/lohnfreigabe-verfall.mjs";
 import { createServer } from "node:http";
 import { createReadStream } from "node:fs";
@@ -36,20 +37,25 @@ import { Readable } from "node:stream";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { getStore, ablageWurzel } from "./server/lib/ablage.mjs";
+import { sitzungBekannt, sitzungsRaum } from "./server/lib/sitzungen.mjs";
+import { rumpfPlatz, RUMPFGRENZE } from "./server/lib/rumpfgrenze.mjs";
+import { leseAnteil, LESEN_BELEGT } from "./server/lib/lesegrenze.mjs";
 import { ablageBelegen, VERLUST_WARTEN_MS } from "./server/lib/prozesssperre.mjs";
 import { betreiberSitzungenOhneFaktorBeenden } from "./server/lib/betreiber-zweifaktor.mjs";
 import { schreibstopp, alleFrei } from "./server/lib/raumsperre.mjs";
 import { testbetriebeAufraeumen } from "./server/lib/aufraeumen.mjs";
 import { datenschutzLauf, modusAusUmgebung } from "./server/lib/datenschutzlauf.mjs";
+import { spurFristLauf } from "./server/lib/spurfrist.mjs";
 import { zustand, oeffentlich, detailErlaubt, ueberwachungStarten } from "./server/lib/gesund.mjs";
 import { nachfassen, zustellungAufraeumen } from "./server/lib/versand.mjs";
+import { pushBetriebBeobachten } from "./server/lib/push-betrieb.mjs";
 import { ereignis } from "./server/lib/gesund-zaehler.mjs";
 import { voruebergehend } from "./server/lib/bestand.mjs";
 import { bindungErneuern, zustandPruefen, zustandsVerzeichnis, zustandsVerzeichnisPruefen } from "./server/lib/schluesselepoche.mjs";
 import { widerrufbuchStart, buchGeprueft } from "./server/lib/widerrufbuch.mjs";
 import { kontobuchStart, kontobuchGeprueft, KONTOBUCH_ANKER } from "./server/lib/kontowiderrufbuch.mjs";
 import { zustandRuecksprungPruefen, KEINE_KOPIE } from "./server/lib/widerrufbuchsicherung.mjs";
-import { ENTWICKLUNGSUMGEBUNGEN } from "./server/lib/umgebung.mjs";
+import { ENTWICKLUNGSUMGEBUNGEN, pfefferStartFehler } from "./server/lib/umgebung.mjs";
 import { loeschbuchStart } from "./server/lib/loeschbuch.mjs";
 import { verlustbuchPruefen, befundText } from "./server/lib/verlustbuch.mjs";
 import { hintergrundAbwarten, HINTERGRUND_FRIST_MS } from "./server/lib/passwortzuruecksetzen.mjs";
@@ -58,12 +64,15 @@ import { vertrauteListe, herkunftBestimmen, xffOhneVertrauenMelden, adresseFuers
 /* IMP-6 Planwirkung: Quelle der Planrechnung = CENTRIC_SCHICHTMODELL_WIRKUNG (Vorgabe aus; je Aufruf gelesen). */
 import "./server/lib/schichtmodell-wirkung.mjs";
 import { imWirkungsRaum } from "./server/lib/wirkungsraum.mjs";
+import { aufruferAufgelegt } from "./server/lib/aufgelegt.mjs";
 
 const PORT = Number(process.env.PORT) || 3000;
 
 /* Wem glaubt der Server X-Forwarded-For? (B-XFF-1, docs/CADDY-UND-XFF.md)
    Eine ungültige Liste hält den Start an — lieber kein Dienst als einer,
    der still jedem oder niemandem vertraut. */
+/* ABN-C1: Produktion ohne CENTRIC_PFEFFER startet nicht (vor jeder Ablage und jedem Port). */
+{ const pfefferFehler = pfefferStartFehler(); if (pfefferFehler) { console.error(pfefferFehler); process.exit(1); } }
 const VERTRAUT = vertrauteListe(process.env.CENTRIC_VERTRAUTE_PROXYS);
 if (!VERTRAUT.anzahl)
   console.warn("Herkunft: CENTRIC_VERTRAUTE_PROXYS ist leer — X-Forwarded-For wird ignoriert, es zählt "
@@ -122,6 +131,8 @@ const INHALT = {
 
 /**
  * @typedef {{ name: string, muster: string, exakt: string|null, praefix: string|null, rumpfMax: number,
+ *             ohneSitzungMax: number,
+ *             lesen: ((pfad: string) => boolean)|null,
  *             aktiv: (() => boolean)|null,
  *             handler: (req: Request, context: object) => Promise<Response>|Response }} Route
  */
@@ -149,6 +160,12 @@ async function funktionenLaden() {
         /* Abschaltbarer Weg (z. B. Import, CENTRIC_IMPORT_AKTIV): `config.aktiv()` wird je Anfrage gefragt;
            falsch → 404, bevor ein Rumpf gelesen oder die Funktion aufgerufen wird. */
         aktiv: typeof modul.config.aktiv === "function" ? modul.config.aktiv : null,
+        /* Ohne bekannte Sitzung wird je Anfrage höchstens so viel eingelesen; `config.ohneSitzungMax` ändert den Wert. */
+        ohneSitzungMax: Number.isInteger(modul.config.ohneSitzungMax) ? modul.config.ohneSitzungMax : 64 * 1024,
+        /* `config.lesegrenze`: Der Handler liest den Raum der Sitzung; server.mjs belegt dafür einen Anteil der
+           Lesegrenze (lib/lesegrenze.mjs). `true` oder eine Funktion (Pfad) → ja/nein. */
+        lesen: typeof modul.config.lesegrenze === "function" ? modul.config.lesegrenze
+          : modul.config.lesegrenze === true ? () => true : null,
         rumpfMax: (() => {   // IMP-3: Grenze je Weg, sonst der Wert der Funktion, sonst RUMPF_MAX
           const je = modul.config.rumpfMaxJeWeg && modul.config.rumpfMaxJeWeg[muster];
           const g = Number.isInteger(je) && je > 0 ? je : modul.config.rumpfMax;
@@ -186,33 +203,54 @@ function routeFuer(routen, pfad) {
    --------------------------------------------------------------------------- */
 
 /**
- * Liest den Rumpf ganz ein, bricht aber ab, sobald die Grenze reißt.
+ * Liest den Rumpf ganz ein, bricht aber ab, sobald die Grenze reißt. Endet immer: auch wenn der Aufrufer auflegt —
+ * vor oder während des Lesens.
  * @param {import("node:http").IncomingMessage} req
- * @returns {Promise<Buffer|null>}  null = zu groß
+ * @param {number} [grenze]
+ * @param {null | ((n: number) => boolean)} [platz]  großer Rumpf (lib/rumpfgrenze.mjs): je Stück, falsch = kein Platz;
+ *   dann gilt auch die längste Pause RUMPFGRENZE.stilleMs
+ * @returns {Promise<Buffer|null|"voll"|"weg">}  null = zu groß
  */
-function rumpfEinlesen(req, grenze = RUMPF_MAX) {
+function rumpfEinlesen(req, grenze = RUMPF_MAX, platz = null) {
   return new Promise((erfuellt, verworfen) => {
+    if (req.destroyed) { erfuellt("weg"); return; }
     const teile = [];
     let groesse = 0;
+    let uhr = null;
+    /* Nicht weiter behalten, nur noch verwerfen. */
+    const lassen = (ergebnis) => {
+      clearTimeout(uhr);
+      req.off("data", beiDaten);
+      req.on("data", () => {});
+      teile.length = 0;
+      erfuellt(ergebnis);
+    };
+    const warten = () => {
+      if (!platz) return;
+      clearTimeout(uhr);
+      uhr = setTimeout(() => lassen("voll"), RUMPFGRENZE.stilleMs);
+    };
     const beiDaten = (stueck) => {
       groesse += stueck.length;
-      if (groesse > grenze) {
+      const zuviel = groesse > grenze;
+      if (zuviel || (platz && !platz(stueck.length))) {
         /* Ab hier wird nichts mehr behalten, aber weiter gelesen und
            verworfen. Nur so bleibt der HTTP-Parser bis zum Ende der
            Nachricht im Takt, und dieselbe Verbindung kann danach die nächste
            Anfrage tragen. Ein Anhalten (pause) ließe den Rest liegen — die
            Verbindung wäre für den Aufrufer bis zum Zeitablauf verloren. */
-        req.off("data", beiDaten);
-        req.on("data", () => {});
-        teile.length = 0;
-        erfuellt(null);
+        lassen(zuviel ? null : "voll");
         return;
       }
+      warten();
       teile.push(stueck);
     };
+    warten();
     req.on("data", beiDaten);
-    req.on("end", () => erfuellt(Buffer.concat(teile)));
+    req.on("end", () => { clearTimeout(uhr); erfuellt(Buffer.concat(teile)); });
     req.on("error", verworfen);
+    /* Nach „end" ohne Wirkung; ohne „end" hat der Aufrufer aufgelegt. */
+    req.on("close", () => { clearTimeout(uhr); erfuellt("weg"); });
   });
 }
 
@@ -301,21 +339,47 @@ async function antwortSenden(antwort, res, nurKopf) {
  * @param {import("node:http").ServerResponse} res
  * @param {number} status
  * @param {object} inhalt
+ * @param {Record<string, string>} [koepfe]
  */
-function json(res, status, inhalt) {
+function json(res, status, inhalt, koepfe = {}) {
   const text = JSON.stringify(inhalt);
   res.writeHead(status, {
     ...SICHERHEIT,
     "content-type": "application/json; charset=utf-8",
     "content-length": Buffer.byteLength(text),
     "cache-control": "no-store",
+    ...koepfe,
   });
   res.end(text);
+}
+
+/* Ausgelastet (lib/rumpfgrenze.mjs, lib/lesegrenze.mjs): Es wurde nichts gelesen und nichts geschrieben. Den Rest
+   eines Rumpfs verwerfen, damit der Aufrufer die Antwort sieht. */
+function ausgelastet(req, res, wartet = 2 + Math.floor(Math.random() * 3)) {
+  req.resume();
+  const lesend = req.method === "GET" || req.method === "HEAD";
+  json(res, 503, { fehler: "Gerade sind sehr viele Anfragen unterwegs.",
+    text: lesend ? "Bitte in einigen Sekunden noch einmal versuchen."
+      : "Es wurde nichts gespeichert. Bitte in einigen Sekunden noch einmal versuchen.",
+    code: lesend ? LESEN_BELEGT : "SPEICHERN_BELEGT" }, { "retry-after": String(wartet) });
 }
 
 /* ---------------------------------------------------------------------------
    Statische Dateien und der Rückfall auf index.html
    --------------------------------------------------------------------------- */
+
+/* Für diese Endungen legt der Bau Brotli-Zwillinge an (werkzeug/br-vorkomprimieren.mjs).
+   API-Antworten laufen nie hier durch und werden nicht komprimiert. */
+const VORKOMPRIMIERT = new Set([".js", ".css", ".svg", ".html"]);
+
+/** Nennt `Accept-Encoding` br mit einem Gewicht über null? @param {string|string[]|undefined} kopf */
+function nimmtBr(kopf) {
+  return String(kopf || "").toLowerCase().split(",").some((teil) => {
+    const [name, ...angaben] = teil.split(";").map((t) => t.trim());
+    const q = angaben.find((a) => a.startsWith("q="));
+    return name === "br" && (!q || Number(q.slice(2)) > 0);
+  });
+}
 
 /** @param {string} rel  Pfad relativ zu dist/, beginnt mit "/" */
 function zwischenspeicher(rel) {
@@ -343,6 +407,8 @@ async function statisch(req, res, pfad) {
 
   let datei = path.normalize(path.join(DIST, rel));
   if (datei !== DIST && !datei.startsWith(DIST + path.sep)) { json(res, 404, { fehler: "Nicht gefunden." }); return; }
+  /* Die Zwillinge sind keine eigenen Adressen. */
+  if (datei.toLowerCase().endsWith(".br")) { json(res, 404, { fehler: "Nicht gefunden." }); return; }
 
   let info = await stat(datei).catch(() => null);
   if (info && info.isDirectory()) { datei = path.join(datei, "index.html"); info = await stat(datei).catch(() => null); }
@@ -360,7 +426,15 @@ async function statisch(req, res, pfad) {
     rel = "/index.html";
   }
 
-  const etag = `W/"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}"`;
+  /* Brotli-Zwilling: nur eine Datei, die nicht älter ist als ihr Original. Bei Range bleibt es beim
+     Original — Teilbereiche einer kodierten Antwort meinen andere Bytes. */
+  const zwilling = VORKOMPRIMIERT.has(path.extname(datei).toLowerCase())
+    ? await stat(`${datei}.br`).catch(() => null) : null;
+  const hatBr = !!zwilling && zwilling.isFile() && zwilling.mtimeMs >= info.mtimeMs;
+  const alsBr = hatBr && !req.headers.range && nimmtBr(req.headers["accept-encoding"]);
+
+  const etag = `W/"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}${alsBr ? "-br" : ""}"`;
+  /** @type {import("node:http").OutgoingHttpHeaders} */
   const kopf = {
     ...SICHERHEIT,
     "content-type": INHALT[path.extname(datei).toLowerCase()] || "application/octet-stream",
@@ -368,17 +442,20 @@ async function statisch(req, res, pfad) {
     "last-modified": info.mtime.toUTCString(),
     etag,
   };
+  /* Beide Fassungen tragen Vary, sonst gäbe ein Zwischenspeicher die eine für die andere aus. */
+  if (hatBr) kopf.vary = "Accept-Encoding";
   /* WP-18 (B4): Die Einlöseseite einer Einladung gibt ihre Adresse nirgends weiter. Das Token steht im Fragment
      (nie im Referrer), die Seite wird es sofort los — und ein Referrer wird hier gar nicht erst gesendet. Caddy
      ergänzt nur fehlende Köpfe (`?Referrer-Policy`), dieser bleibt. */
   if (pfad === "/einladung") kopf["referrer-policy"] = "no-referrer";
   const gesehen = String(req.headers["if-none-match"] || "").split(",").map((e) => e.trim());
   if (gesehen.includes(etag) || gesehen.includes("*")) { res.writeHead(304, kopf); res.end(); return; }
-  kopf["content-length"] = info.size;
+  if (alsBr) kopf["content-encoding"] = "br";
+  kopf["content-length"] = alsBr ? zwilling.size : info.size;
   res.writeHead(200, kopf);
   if (req.method === "HEAD") { res.end(); return; }
   await new Promise((erfuellt, verworfen) => {
-    const strom = createReadStream(datei);
+    const strom = createReadStream(alsBr ? `${datei}.br` : datei);
     strom.on("error", verworfen);
     res.on("close", () => { strom.destroy(); erfuellt(); });
     strom.pipe(res);
@@ -554,19 +631,81 @@ const server = createServer(async (req, res) => {
         json(res, 404, { fehler: "Gibt es nicht." });
         return;
       }
-      let rumpf;
-      if (req.method !== "GET" && req.method !== "HEAD") {
-        const laenge = Number(req.headers["content-length"] || 0);
-        if (laenge > route.rumpfMax) { zuGross(res); return; }
-        rumpf = await rumpfEinlesen(req, route.rumpfMax);
-        if (rumpf === null) { zuGross(res); return; }
+      /** @type {Awaited<ReturnType<typeof rumpfPlatz>>} */
+      let platz = null;
+      /** @type {null | ReturnType<typeof leseAnteil>} */
+      let lesen = null;
+      let antwort;
+      /* Legt der Aufrufer auf, endet jedes Warten. Vor dem ersten await angemeldet, sonst ginge das Ereignis verloren. */
+      const weg = new AbortController();
+      res.once("close", () => weg.abort());
+      try {
+        let rumpf;
+        if (req.method !== "GET" && req.method !== "HEAD") {
+          const laenge = Number(req.headers["content-length"] || 0);
+          if (laenge > route.rumpfMax) { zuGross(res); return; }
+          /* Größer (oder ohne Längenangabe) nur mit bekannter Sitzung; sonst dieselbe Absage wie ohne Anmeldung, ohne den
+             Rumpf zu behalten. */
+          let grenze = route.rumpfMax;
+          if (route.ohneSitzungMax && !(laenge > 0 && laenge <= route.ohneSitzungMax)) {
+            let bekannt;
+            try { bekannt = await sitzungBekannt(req.headers); } catch { ausgelastet(req, res); return; }   // nicht lesbar: nicht 401
+            if (!bekannt) grenze = Math.min(grenze, route.ohneSitzungMax);
+          }
+          /* Ohne Längenangabe (nie die Oberfläche) lässt sich nur sagen: zu groß. */
+          const abweisen = () => {
+            if (grenze === route.rumpfMax || !laenge) { zuGross(res); return; }
+            req.resume();
+            json(res, 401, { fehler: "Nicht angemeldet." });
+          };
+          if (laenge > grenze) { abweisen(); return; }
+          /* Große Rümpfe (angekündigt oder ohne Längenangabe gestückelt; leere Anfragen nie): nur mit gültiger Sitzung
+             und nur mit Platz (lib/rumpfgrenze.mjs). Ist die Sitzung gerade nicht lesbar: 503, nicht 401. */
+          const gross = laenge > RUMPFGRENZE.schwelle
+            || (req.headers["transfer-encoding"] !== undefined && grenze > RUMPFGRENZE.schwelle);
+          if (gross) {
+            let wer;
+            try { wer = await sitzungsRaum(req.headers); } catch { ausgelastet(req, res); return; }
+            if (res.destroyed || req.destroyed) return;
+            if (wer) platz = rumpfPlatz({ betrieb: wer.betrieb, abbruch: weg.signal });
+            else if (route.ohneSitzungMax) {
+              grenze = Math.min(grenze, route.ohneSitzungMax);
+              if (laenge > grenze) { abweisen(); return; }
+            }
+          }
+          rumpf = await rumpfEinlesen(req, grenze, platz && platz.empfangen);
+          if (rumpf === "weg") return;
+          if (rumpf === "voll") { ausgelastet(req, res); return; }
+          if (rumpf === null) { abweisen(); return; }
+          if (platz && !await platz.verarbeiten()) { ausgelastet(req, res); return; }
+        }
+        /* Lesegrenze für Handler, die den Raum lesen und selbst keinen Anteil belegen (config.lesegrenze). */
+        if (route.lesen && route.lesen(pfad)) {
+          let wer;
+          try { wer = await sitzungsRaum(req.headers); } catch { ausgelastet(req, res); return; }
+          if (wer && wer.raum) {
+            lesen = leseAnteil(getStore({ name: "centric", consistency: "strong" }));
+            try {
+              await lesen.belegen(wer.raum, { schreibend: req.method !== "GET" && req.method !== "HEAD",
+                sitzung: wer.sitzung, betrieb: wer.betrieb });
+            } catch (e) {
+              if (e.code !== LESEN_BELEGT) throw e;
+              ausgelastet(req, res, e.wartet);
+              return;
+            }
+          }
+        }
+        const anfrage = webRequest(req, url, rumpf);
+        if (!anfrage) { json(res, 400, { fehler: "Ungültiger Host." }); return; }
+        const kontext = { ip: anfrage.headers.get("x-forwarded-for") };
+        antwort = await imWirkungsRaum(null, () => route.handler(anfrage, kontext));   // W71: Raum der Anfrage für die Planwirkung
+        if (!(antwort instanceof Response)) throw new Error(`Funktion ${route.name}: keine Response`);
+        if (antwort.status >= 500) ereignis("5xx");
+      } finally {
+        /* Die Anteile gelten bis zur fertigen Antwort, nicht für das Senden. */
+        lesen?.frei();
+        platz?.frei();
       }
-      const anfrage = webRequest(req, url, rumpf);
-      if (!anfrage) { json(res, 400, { fehler: "Ungültiger Host." }); return; }
-      const kontext = { ip: anfrage.headers.get("x-forwarded-for") };
-      const antwort = await imWirkungsRaum(null, () => route.handler(anfrage, kontext));   // W71: Raum der Anfrage für die Planwirkung
-      if (!(antwort instanceof Response)) throw new Error(`Funktion ${route.name}: keine Response`);
-      if (antwort.status >= 500) ereignis("5xx");
       await antwortSenden(antwort, res, req.method === "HEAD");
       return;
     }
@@ -574,8 +713,9 @@ const server = createServer(async (req, res) => {
     await statisch(req, res, pfad);
   } catch (e) {
     /* Hat der Aufrufer selbst aufgelegt, gibt es niemanden mehr, dem eine
-       Antwort oder ein Protokolleintrag nützen würde. */
-    if (req.destroyed || res.destroyed) return;
+       Antwort oder ein Protokolleintrag nützen würde. Nicht req.destroyed:
+       das ist nach jedem gelesenen Rumpf wahr (server/lib/aufgelegt.mjs). */
+    if (aufruferAufgelegt(req, res)) return;
     ereignis("5xx");
     /* Nie die rohe Adresse: Der Pfad eines Kalender-Feeds trägt dessen Geheimnis (WP-24, Befund 9). */
     console.error(`${new Date().toISOString()} ${req.method} ${adresseFuersProtokoll(req.url)}:`, e && e.stack ? e.stack : e);
@@ -698,6 +838,17 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
     } catch (e) {
       console.error("Datenschutzlauf fehlgeschlagen:", e && e.message ? e.message : e);
     }
+    /* RECHT-1 R-06: Spur und Herkunftskürzel im Vermerk der Nachfassliste nach 30 Tagen — täglich, unabhängig vom
+       Modus des Datenschutzlaufs. Gelöscht wird nur bei bestätigter Löschregel (AUFB-SPUR-01,
+       AUFB-SELBSTSTART-HERKUNFT-01, loeschregeln.mjs); sonst nur gezählt (lib/spurfrist.mjs). */
+    try {
+      const f = await spurFristLauf(getStore({ name: "centric", consistency: "strong" }));
+      console.log(`Spurfrist: Spur ${f.spur.loescht ? `${f.spur.geloescht} gelöscht` : `${f.spur.faellig} fällig (Regel vorläufig)`}, `
+        + `Herkunft ${f.herkunft.loescht ? `${f.herkunft.entfernt} entfernt` : `${f.herkunft.faellig} fällig (Regel vorläufig)`}`
+        + `${f.spur.fehler || f.herkunft.fehler ? `, Fehler: ${f.spur.fehler || f.herkunft.fehler}` : ""}`);
+    } catch (e) {
+      console.error("Spurfrist fehlgeschlagen:", e && e.message ? e.message : e);
+    }
     /* B-3 (b): ab Tag 61 nach der Aktivierung je Betrieb ein Hinweis an die Leitung (nur App), kein Entzug
        (lib/b3-uebergang.mjs). Ohne aktivierten Betrieb (Entwurfsmodell aus) schreibt der Lauf nichts. */
     try {
@@ -705,6 +856,14 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
       if (u.gemeldet || u.fehler) console.log(`B-3 Übergang: ${u.gemeldet} Hinweise, ${u.fehler} Fehler`);
     } catch (e) {
       console.error("B-3 Übergang fehlgeschlagen:", e && e.message ? e.message : e);
+    }
+    /* Variante C, C4 (F22 1b): Altfehler in früheren Monaten an die Leitung des Betriebs melden (lib/altfehler-hinweis.mjs).
+       Ändert und sperrt nichts. Ohne CENTRIC_TEILPUT_INKREMENTELL liest und schreibt der Lauf nichts. */
+    try {
+      const a = await altfehlerLauf(getStore({ name: "centric", consistency: "strong" }));
+      if (a.gemeldet || a.fehler) console.log(`Hinweislauf Altfehler: ${a.gemeldet} Betriebe gemeldet, ${a.fehler} Fehler`);
+    } catch (e) {
+      console.error("Hinweislauf Altfehler fehlgeschlagen:", e && e.message ? e.message : e);
     }
     /* W62: wartende Vergaben des Lohnfreigaberechts verfallen nach 30 Tagen ohne Betreiberfreigabe; Hinweis an Leitung und
        Person nur in der App (lib/lohnfreigabe-verfall.mjs). Ohne CENTRIC_LOHN_FREIGABE_PERSON schreibt der Lauf nichts. */
@@ -746,6 +905,8 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
    Sekunden, höchstens ein Lauf zugleich; ein Fehler nimmt den Server nicht mit.
    Schalter CENTRIC_ZUSTELL_TAKT=aus (nur für Wartung).
    --------------------------------------------------------------------------- */
+/* PUSH-1: Betriebszustand von Web Push beim Start vermerken (nur wenn nicht Normalbetrieb; lib/push-betrieb.mjs). */
+pushBetriebBeobachten();
 if ((process.env.CENTRIC_ZUSTELL_TAKT || "an").trim().toLowerCase() !== "aus") {
   let nachfassenLaeuft = false;
   const takt = async () => {

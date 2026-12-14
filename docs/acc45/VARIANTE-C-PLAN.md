@@ -177,22 +177,101 @@ und die unabhängigen Reviews (Datenintegrität, Mandantentrennung); Sonnet für
 | **C7** | Messung M2, unabhängiges Opus-Review, Volllauf durch den Koordinator, Lastabnahme und Vorlage zur Aktivierung | Nachweis | Messplan, Abnahme 4.4 | 0,5–1 + Betreiber |
 | | **Summe** | | | **7,5–9,5** |
 
+**Stand 13.12.2026 (Zweig `lokal/variantec-1213`):** C1 als reine Auswahl gebaut (`server/lib/teilweg-auswahl.mjs`,
+`pruefungen/varc-c1-auswahl.test.js`), noch ohne Aufrufer in `daten.mjs`: Die Verdrahtung kommt zusammen mit C2, weil die
+Prüfungen auf einer kleineren Lesemenge erst dort gleichwertig gemacht werden. Teil 4 des Ausgangsstands bleibt deshalb
+unverändert. Liste wirkungsloser Kernfelder leer (jede Kernänderung = Horizont), Grenzmonate immer in der Auswahl.
+
+C5 (Schreiber-Parität) ebenda: Zeile-für-Zeile-Abgleich ergab neben den vier Punkten aus 1.3 Nr. 1 einen fünften, seit
+dem Plan neuen: Personenverknüpfungen (`verknuepfungenMerken`, Variante A vom 12.12.) fehlten im Segmentschreiber; jetzt im
+Pin. `teileSchreiben` hat die Option `paritaet` (nur für C; Stempeln, Abschluss und Wirkungsbeginn ohne Option unverändert):
+Art.-16-Nachträge, F36 samt Protokollzeile, leer gewordene Scherbe der Auswahl, Löschbuch und Verknüpfungen über dieselbe
+Hilfe wie `bestandSchreiben` (`nebenspurenNachSchreiben`). Mitwirkende einer Korrektur bleiben Rückfall (C1). Fail-closed
+`unbestimmt` bei einem Nachtrag auf einem Monatsfeld. Gleichwertigkeit gegen `bestandSchreiben` in
+`pruefungen/varc-c5-paritaet.test.js` (Bestand und Abdrücke gleich). Offen in C5: Aufruf vom Teilweg aus und 503 bei
+`konflikt`/`unbestimmt`/`epoche` (mit C2).
+
+**C2 (Zweig `lokal/variantec2-1213`, 13.12.):** Aufruf im Teilweg hinter `CENTRIC_TEILPUT_INKREMENTELL` (nur mit
+`CENTRIC_TEILSPEICHERUNG`, `teilputInkrementellAn` in `schalter.mjs`). Die Kette ist die Funktion `kette` in `daten.mjs`;
+mit Schalter läuft sie zuerst als Versuch auf Kern und Auswahl, schreibt über `teileSchreiben` mit Parität (dazu
+`nachweisDurch` und die Zählung `geschrieben` wie `bestandSchreiben`) und meldet sonst vor dem Schreiben `{ stufe1: Grund }`;
+dann läuft dieselbe Anfrage unter derselben Sperre den heutigen Weg. Protokollzeilen des Versuchs warten bis zum Schreiben
+bzw. zur Antwort (ein Rückfall hinterlässt keine). Rückfälle: Kernänderung (`kern`, vor dem Lesen: Löschen einer Dienstart
+liest alle vergangenen Einteilungen, Schutzangaben und § 34a Tage hinter dem Horizont, Startsaldo frühere Konto-Monate),
+Auswahl nicht lesbar oder zu groß (Gründe aus C1), Konflikt oder fehlender Betrieb beim Abgleich (die Absage nennt die
+Versionen aller Monate), fällige Anonymisierung beim Speichern, `strukturAenderung`, Schrumpfung ab der Schwelle,
+Monatsdaten außerhalb der Auswahl. Gezählt je Grund im Arbeitsspeicher (`rueckfaelle()`), nicht im Betriebsprotokoll
+(sonst wiche die Nebenspur vom heutigen Weg ab, I9). `konflikt`/`unbestimmt`/`epoche` des Segmentschreibers: 503
+`TEILWEG_ABLAGE`, nichts geschrieben, eine Protokollzeile. **Umfeld korrigiert:** ± 65 Tage um jede Zelle statt ± 7 (die
+Fachprüfung je Einteilung liest für § 5 Abs. 2 ArbZG 64 Tage, `ruhezeit-ausnahme.mjs`), alle Monate dazwischen.
+Nachweis `pruefungen/varc-c2-kette.test.js` (in `pruefung:wp48-teilweg`): Schalter aus (fünf Werte; „true“ ohne
+Teilspeicherung) byte-gleich und ohne Lesen der Auswahl; Schalter an je Rolle (Leitung, Planung, Beschäftigte, Leitung
+Betrieb 2, Betriebsrat) für Plan, Ist, Abschluss, Umfeld über die Monatsgrenze, neue und entfallende Scherbe,
+Kernänderung und Konflikt: Antworten byte-gleich, Ablage und Protokoll inhaltlich gleich (der Standvermerk trägt die
+Abdrücke in anderer Schlüsselfolge); Mutante „Umfeld 0 Tage“ wird rot. Benannte Abweichungen unter C: eine unlesbare
+Scherbe außerhalb der Auswahl sperrt nicht mehr (sie wird nicht gelesen); ein Gestalt-Altfehler außerhalb der Auswahl
+sperrt nicht mehr (F22 1b, C4). Offen in C2: Durchsicht der Regeln in `zusammenfuehren` (Klasse G) und der Branchenmodule
+auf Fenster über ± 65 Tage hinaus (bisher nur durch das Orakel abgedeckt), weitere Mutanten aus §6 Nr. 4. Der
+Schalter ist registriert (13.12.: `.env.example`, `haertung-soll.json`, `RELEASE-SCHALTER.json`, Handbuch,
+Inventurkonsole; Vorgabe aus). Aus C6 offen: W177-NEU und das N-14-Orakel mit Schalter an.
+
+**C4 (13.12.):** Die Gestaltprüfung läuft auf dem C-Weg auf Kern und Auswahl (mit C2); ein überlanger Altwert außerhalb
+der Auswahl sperrt nicht (benannte Abweichung 1b). Hinweislauf `server/lib/altfehler-hinweis.mjs` im täglichen Lauf, nur
+mit Schalter: Form- und Bezugsfehler in früheren Monaten an die Leitung des eigenen Betriebs, nur in der App, ohne
+Personenangaben, je Befundstand einmal. Nicht geprüft: Regelverstöße (Ruhezeit u. a.) und der Vergleich mit dem
+eingefrorenen Ist. Nachweis `pruefungen/varc-c4-hinweis.test.js`.
+
+**C6, Prüfteil (Zweig `lokal/vc-netz-1213`, 13.12.):** W177-NEU läuft mit Schalter an; W216, W218 (mit W228) laufen als
+Gegenprobe über `varc-c6-gegenprobe-*` unverändert gegen dieselben Basen. W216 ändert nur Kernfelder und prüft damit nur
+den Rückfall. Benannte Ausnahme: „jedes Schreiben verliert“ auf dem Teilweg ist unter C 503 `TEILWEG_ABLAGE` statt 409
+(1.3 Nr. 2). Durchsicht `zusammenfuehren`, Fachprüfung und Branchenmodule: ein Befund — Anheftungen außerhalb der Auswahl
+wären als verwaist aufgehoben worden; jetzt Rückfall `anheftung`. Sonst kein Lesen von Monatsdaten außerhalb der Auswahl
+gefunden, das eine Zellenänderung anders entscheidet. Mutanten VC1–VC14 in `werkzeug/wp48-mutanten.mjs` (VC15–VC18 mit C5, unten).
+
+**C3 (Zweig `lokal/vc-c3-1213`, 13.12.):** Ohne Änderung am Produktcode: Die Grenzmonate (Plan- und Standort-Stichtag)
+stehen seit C1 immer in der Auswahl, und `stempelSichern` sowie die Fristprüfungen (`loeschStichtag`, `standortStichtag`,
+verworfene Kopien) rechnen auf Kern und Auswahl. Der Teilweg schickt nur gespeicherte Einträge und geänderte Zellen, deren
+Monate stets in der Auswahl liegen; damit ist das Ergebnis gleich dem Vollweg. Die beiden `it.todo` (AP 4) in W177 sind
+Tests: Auswahl = Umfeld der Zelle und Grenzmonate, sonst keine alten Monate; feste Uhr am 30.11., 01.12. und 02.12.2026
+(Plan-Stichtag wandert von 2024-11 nach 2024-12, Standort von 2026-08 nach 2026-09) mit Löschen einer abgelaufenen
+Ist-Zeit eines gestempelten Tags und Absage am Stichtag selbst, Antworten und Ablage gleich dem Vollweg. Mutante VC6
+(Grenzmonat fehlt) macht beide rot; sichtbar ist sie nur im Scherbenzähler, weil der Teilweg den Grenzmonat inhaltlich
+nicht verändert (2b hält das heutige Verhalten, Plan Entwurf §2).
+
+**C5, Rest (Zweig `lokal/vc-c3-1213`, 13.12.):** Aufruf vom Teilweg und 503 `TEILWEG_ABLAGE` bei
+`konflikt`/`unbestimmt`/`epoche` waren mit C2 gebaut und geprüft. Neu: Rückfall `veraltet` in `konfliktAntwort` (409 der
+Stempel-Integrität bei veraltetem Stand trüge den gelesenen Stand; auf dem C-Weg nur Kern und Auswahl). Auf dem Teilweg
+heute nicht erreichbar (`etag = jetzt.stand`), daher nur Textpin. Tests in `varc-c2-kette` für die Rückfälle `anonym`
+(fällige Person im Betrieb), `struktur` (erzwungen; mit reinen Zellen nicht erreichbar, weil jede Kernänderung schon vor
+dem Lesen zurückfällt) und `ausserhalb` (zusätzlich gelesene Scherbe außerhalb der Auswahl): Antworten und Ablage wie
+Stufe 1, Segmentschreiber nicht gerufen. Mutanten VC15–VC18 werden rot (VC17: ohne Rückfall schriebe `bestandSchreiben` den
+Teilbestand).
+
+**W177 AP 6/AP 7 (Zweig `lokal/vc-ap67-1213`, 13.12.):** Die drei restlichen `it.todo` sind Tests. AP 6 (nach 1.3 Nr. 2
+ohne eigenen Drei-Wege-Abgleich): Ein veralteter Stand mit anderer Zelle wird unter C geschrieben, dieselbe Zelle fällt
+als `abgleich` auf Stufe 1 (409); gezählt in `rueckfaelle()`, nicht im Betriebsprotokoll (I9); Ablage gleich dem Vollweg,
+der selbst jeden veralteten Stand abweist (die Referenz lädt vor der fremden Zelle neu). AP 7: Schalter `true` ohne
+Teilspeicherung ist byte-gleich zum Server ohne Teilweg. Image-Wechsel: **abweichend vom Stand 05.12. (73cb0ceb,
+5a1dca7b, nicht mehr in der Rückwegkette) ist der Bezug `f8adcaca`**, Rückweg der Auslieferung 4bf. Die CI checkt flach
+aus, deshalb dort: dieselben Dateien mit demselben Inhalt wie nach Stufe 1, und ein frischer Prozess mit Schalter aus
+liest sie streng und schreibt darauf (`pruefungen/hilfen/w177-vorstand-lesen.mjs`). Mit voller Historie läuft dasselbe
+zusätzlich mit dem Servercode aus `f8adcaca` (sonst übersprungen). Bei einem neuen Rückweg-Image `VORSTAND` nachführen.
+
 C1–C6 bleiben hinter dem Schalter (Vorgabe aus). Ausgeliefert wird C wie jede Änderung nur mit Freigabe des Images;
 eingeschaltet wird erst nach Lastabnahme und gesonderter Freigabe (Betreiber 06.12., Freigaben).
 
 ## 5. Rückweg
 
 - **Schalter aus** (jeder Wert außer genau `true`): Stufe 1, byte-gleich zu heute (W177 Rückweg: 4 Folgen × 5 Werte).
-- **Image-Wechsel:** kein neues Datenformat, gleiche Scherben und Vermerke. Prüfung mit `datenvertraeglichkeit.mjs`
-  hin und zurück gegen Produktion `b698166b` und Rückweg `f0d1e9c5` (dort vorher die beiden Stände als Alt-Stand
-  nachziehen, Wiederanlaufstand).
+- **Image-Wechsel:** kein neues Datenformat, gleiche Scherben und Vermerke. Geprüft in W177 (Image-Wechsel, Bezug
+  `f8adcaca`); vor der Aktivierung zusätzlich `datenvertraeglichkeit.mjs` hin und zurück gegen die dann laufenden Images.
 - **Sicherung** vor und nach der Auslieferung; Schalter erst nach der Startprobe und nur für einzelne Betriebsgrößen.
 - Fällt im Betrieb ein Fall auf, der nur auf C anders ist: Schalter aus (Neuerzeugung des Containers), Fall ins Orakel.
 
 ## 6. Testplan
 
 1. **Prüfnetz W147/W177** dauerhaft in `pruefung:wp48-teilweg`; ab C6 läuft NEU mit Schalter an. Die `it.todo`
-   (AP 4–7) werden in C1–C6 zu Tests; keine neue Abweichung ohne Eintrag mit Grund.
+   (AP 4–7) sind zu Tests geworden; keine neue Abweichung ohne Eintrag mit Grund.
 2. **Vergleichsorakel N-14 als Gegenprobe:** W216, W218 und W228 laufen zusätzlich mit `CENTRIC_TEILPUT_INKREMENTELL=true`
    gegen **dieselben** Basen. Eine Abweichung ist ein Befund, keine neue Basis (`N14-ORAKEL.md` §2). Dafür lassen die
    Tests den Schalter in einem zweiten Durchgang zu (sie entfernen heute alle `CENTRIC_`-Variablen).
@@ -287,13 +366,15 @@ selbst aufrufen, wird nicht verfolgt; dafür steht die Klasse der aufrufenden Fu
 - **R, Rahmen** (kein Datenumfang): `absageText`, `betriebstag`, `darf`, `eintragFestFehler`, `heuteBerlin`,
   `inHaeppchen`, `loeschwegKontrolliertAn`, `nachgeben`, `personalnummerText`, `planNachtragAn`, `protokoll`,
   `schichtmodellWirkungWirksam`, `schreibumfang`, `sperreAntwort`, `unterRaumsperre`, `vollsichtSchichtmodelle`,
-  `zuVielAntwort`.
+  `vorgangAusKopf`, `zuVielAntwort`; seit C2 `c2Rueckfall` (Kernänderung → Stufe 1), `protokollDirekt` und `cFreigeben`
+  (Protokollzeilen des Versuchs auf der Auswahl warten bis zum Schreiben bzw. zur Antwort).
 - **A, Ablage** (in C ersetzt oder auf die Auswahl beschränkt): `anfrageMerken`, `anfragePruefen`,
   `bestandLesenStreng` (→ `bestandLesenAuswahlStreng`), `bestandSchreiben` (→ `teileSchreiben` mit Parität),
   `erstleitungRegimeVermerken`, `platzhalterPersonen`, `sicherungAnlegen` (nur Stufe 1), `unveraenderteScherben`
-  (auf die Auswahl beschränkt).
+  (auf die Auswahl beschränkt), `istNachfolger`, `schreibvorgangMerken` (Vermerk im Arbeitsspeicher, `put-vermerk.mjs`);
+  seit C2 `teilwegAuswahl`, `bestandLesenAuswahlStreng`, `teilwegTeile` und `teileSchreiben` (mit Parität).
 - **K, nur Kern** (bleibt ganz): `archivAngleichen`, `archivFehler`, `archivGeaendert`, `aufgabenOhnePlatzhalter`,
-  `austrittFehler`, `austrittProtokollZeilen`, `bestandDienstartOrtFehler`, `bestandGrenzenFehler`,
+  `austrittFehler`, `letzteLeitungFehler`, `austrittProtokollZeilen`, `bestandDienstartOrtFehler`, `bestandGrenzenFehler`,
   `bestandKleingruppeFehler`, `bestandRufmerkerFehler`, `bestandRuhezeitFehler`, `bestandStandorteFehler`,
   `bestandTarifbindungFehler`, `betriebslisteAendernPruefen`, `betriebsratKontenZeilen`, `dienstartenAngleichen`,
   `dienstartenFehler`, `eigenerMandant`, `einheitenBedarfAngleichen`, `einheitenBedarfFehler`,
@@ -303,20 +384,21 @@ selbst aufrufen, wird nicht verfolgt; dafür steht die Klasse der aufrufenden Fu
   `modulProtokollZeilen`, `neueBetriebsKennungen`, `personalnummerFristNeu`, `personalnummerKonflikt`,
   `personalnummerVerlaufVoll`, `rechnungenPruefen`, `schichtzuordnungProtokollZeilen`, `startsaldoEintragProtokollZeilen` (nur Protokollzeilen aus
   `personen[].startsaldo`, schreibt nichts in den Bestand), `startsaldoProtokollZeilen`,
-  `uebertragProtokollZeilen`, `vertretungArtProtokollZeilen`.
+  `uebertragProtokollZeilen`, `vertretungArtProtokollZeilen`, `kontobuchungProtokollZeilen`.
 - **M, Monatsdaten der Änderung** (Auswahl, I4): `abschlussWiderspruch`, `abweichungenTeilrollen`,
   `aenderungAusserhalbFenster`, `anonymeKennungen`, `beruehrteVersionenSchritte`, `direkteAenderungGesperrt`,
-  `erfassungPauseFehlerSchritte`, `kalendertagFehlerSchritte`, `nachtraegeKuerzen`, `nachtragFormFehler`,
+  `erfassungPauseFehlerSchritte`, `erfassungZweiterAbschnittFehler`, `kalendertagFehlerSchritte`, `nachtraegeKuerzen`, `nachtragFormFehler`,
   `nachtragVermerken`, `nachtragsfeldSetzen`, `planNachtragPruefen`, `selbstErfassungWiderspruchSchritte`,
-  `sichtBetrieb`, `stempelSichernSchritte`, `stempelWiderspruchSchritte`, `teileAnwenden`, `teileVersionenSchritte`.
+  `sichtBetrieb`, `antragTagFehltSchritte`, `veraltet`, `veraltetIn`, `stempelSichernSchritte`, `stempelWiderspruchSchritte`, `teileAnwenden`, `teileVersionenSchritte`.
 - **U, Umfeld der Fachprüfung** (Auswahl enthält ± 7 Tage bzw. Strukturhorizont): `fachpruefungOffen`,
   `fachpruefungUebermittlungAsync`, `sammelAnzahlSetzen`, `schutzEntferntAnzahl`, `schutzKonfliktMitteilungen`,
   `strukturAenderung`, `strukturBremse`.
 - **G, heute ganzer Bestand mit Wirkung** (Regel in C): `bestandFuerAntwort` und `personenAngleichen` (auf Kern und
   Auswahl; Sicht der Antwort nur berührte Segmente wie heute), `pruefeGestaltSchritte` (F22 1b, C4), `schrumpfung`
   (Auswahl, sonst Stufe 1), `speicherwegAnonym` (nicht leer: Stufe 1), `uebergabenAngleichen` (Kernliste),
-  `zusammenfuehren` (Rechte auf Kern und Auswahl, I10).
-- **L, nur Löschweg** (bleibt Stufe 1): `loeschlaufVorbereiten`, `ohneWirkung`, `standortLoeschen`, `stichtage`.
+  `zusammenfuehren` (Rechte auf Kern und Auswahl, I10), `konfliktAntwort` (die Antwort trägt den ganzen Bestand; auf der
+  Auswahl daher Rückfall auf Stufe 1, nie ein Teilbestand in der Antwort).
+- **L, nur Löschweg** (bleibt Stufe 1): `loeschlaufVorbereiten`, `nachweiseFaellig`, `ohneWirkung`, `standortLoeschen`, `stichtage`.
 - **Helfer aus `daten.mjs`** (direkt aufgerufen, Inhalt nicht verfolgt): `antwort` und `groesseMerken` (R; zählt Personen
   des Kerns), `sicherungenAusduennen` (A, nur Stufe 1), `gestaltVorab` (K; Betriebskennungen und Personenform des Rumpfs)
   und `altZu` (K), `sichtbarIn` (M; Sicht der Rolle für die Stempel-Integrität, in C aus Kern und Auswahl),

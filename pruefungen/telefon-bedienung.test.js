@@ -127,7 +127,8 @@ describe("Befund 4: Sprungziele auf „Heute“", () => {
 describe("Befund 6b: Mitteilungsknopf nur mit eingerichtetem Schlüssel", () => {
   it("Quelltext: Einschalten hängt am Schlüssel des Servers, Ausschalten bleibt möglich", () => {
     const q = lies("src/ansichten/mobil.jsx");
-    expect(q).toContain("setPushBereit(!!(w && w.vapid))");
+    /* PUSH-1 (2026-12-11): zusätzlich nicht anbieten, wenn der Server neue Anmeldungen sperrt (pushAnmeldung === false). */
+    expect(q).toContain("setPushBereit(!!(w && w.vapid) && !(w && w.pushAnmeldung === false))");
     expect(q).toContain("{SP.pushMoeglich() && (SP.pushAktiv() || pushBereit) && (");
   });
 });

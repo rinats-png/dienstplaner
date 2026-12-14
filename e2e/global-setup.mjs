@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { istLoopback } from "../pruefungen/browser/abnahme-kern.mjs";
-import { BASIS, E2E_MODUS, PORT, ROLLEN, ZUSATZ_ZUGAENGE, OEFFNEN_ZUGAENGE, ZONEN_ZUGAENGE, ZUGAENGE_VAR, BETREIBER_VAR, ZUGANG_POOL,
+import { BASIS, E2E_MODUS, PORT, ROLLEN, ZUSATZ_ZUGAENGE, OEFFNEN_ZUGAENGE, ZONEN_ZUGAENGE, ZUGAENGE_VAR, BETREIBER_VAR, BETREIBER_IMPORT_VAR, ZUGANG_POOL,
   RAEUME_VAR, RAEUME_HOECHSTENS, VIEWPORTS, BETREIBER_ABNAHME_VAR,
   ABNAHME_PORT, ABNAHME_BASIS_VAR } from "./umgebung.mjs";
 import { ABNAHME_ZEITPUNKT, UHR_VERSATZ_VAR, uhrVersetzen, abnahmeHeute } from "./zeitbasis.mjs";
@@ -90,7 +90,9 @@ export default async function globalSetup(config) {
         CENTRIC_PFEFFER: "e2e-pfeffer-" + Math.random().toString(36).slice(2), CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1",
         NODE_ENV: "development", CENTRIC_DEMO: "true", CENTRIC_SELBSTSTART: "true",
         /* Dateiimport (e2e/import-datei.spec.mjs): Server-Schalter nur an diesem Wegwerfserver an; in der Produktion setzt ihn allein der Betreiber. */
-        CENTRIC_IMPORT_AKTIV: "true" }) });
+        CENTRIC_IMPORT_AKTIV: "true",
+        /* IMP-7 (Z4 in e2e/import-schichtzyklus.spec.mjs): Musteranalyse alter Pläne, ebenfalls nur hier. */
+        CENTRIC_IMPORT_PLANMUSTER: "true" }) });
 
     let xff = 0;
     /* k = Raum des Arbeiters (siehe unten); je Raum eigene Herkunft, damit die Bremse „einrichten“ (je Herkunft)
@@ -198,13 +200,16 @@ export default async function globalSetup(config) {
           { cwd: WURZEL, stdio: "inherit", env: { ...process.env, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien" } });
       }
       personenZahl = personen.length;
-      return { codes, betreiber: e.d.zugangscode };
+      const z2 = await j0("/einrichten", { verwaltung: admin, name: "Betreiber Import", bestand: `${raum}-import`, rolle: "betreiber", person: null, betrieb: 0 });
+      if (!z2.d.zugangscode) throw new Error("Einrichtung des Import-Betreibers abgelehnt (Status " + z2.s + ")");
+      return { codes, betreiber: e.d.zugangscode, betreiberImport: z2.d.zugangscode };
     };
     for (let k = 0; k < raeume; k++) {
       const r = await raumEinrichten(k);
       process.env[`${ZUGAENGE_VAR}_${k}`] = JSON.stringify(r.codes);
       process.env[`${BETREIBER_VAR}_${k}`] = r.betreiber;
-      if (k === 0) { process.env[ZUGAENGE_VAR] = JSON.stringify(r.codes); process.env[BETREIBER_VAR] = r.betreiber; }
+      process.env[`${BETREIBER_IMPORT_VAR}_${k}`] = r.betreiberImport;
+      if (k === 0) { process.env[ZUGAENGE_VAR] = JSON.stringify(r.codes); process.env[BETREIBER_VAR] = r.betreiber; process.env[BETREIBER_IMPORT_VAR] = r.betreiberImport; }
     }
     process.env[RAEUME_VAR] = String(raeume);
     /* W238: eigener Betreiber für die Specs mit zwei neuen Betrieben (umgebung.mjs BETREIBER_ABNAHME_VAR). Ohne Demo-Bestand und

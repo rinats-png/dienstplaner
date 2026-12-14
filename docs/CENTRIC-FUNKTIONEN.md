@@ -521,7 +521,7 @@ Gezählt über 122 Funktionszeilen mit Status. Die drei Verweiszeilen P7, T9 und
 | WEBSITE-W6 | Rechtsabgleich der Website | P2 | BLOCKED |
 | WEBSITE-W7 | Preisprüfsatz EUR je Modul und Hinweis auf den Paketkarten | P2 | BLOCKED |
 | WEBSITE-W8 | Betreiberfragen W8-6 (Tarife und Selbststart live?) und W8-7 (AGB) | P2 | BLOCKED |
-| WEBSITE-W8-1 | Kundenzitate „Aus dem Betrieb“ ohne Kennzeichnung | P1 | BLOCKED |
+| WEBSITE-W8-1 | Kundenzitate „Aus dem Betrieb“ ohne Kennzeichnung: Quelle erledigt (63cf8d0d), Test vorhanden; produktiv zu prüfen | P1 | INTEGRATED |
 | DEP-1 | Abhängigkeit: web-push 4 Migration | P2 | REVIEW |
 | DEP-2 | Abhängigkeit: Vitest 5 Migration | P3 | REVIEW |
 | DEP-3 | Abhängigkeit: React 19 Migration | P3 | BLOCKED |

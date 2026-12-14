@@ -246,8 +246,8 @@ describe("B. CSV: Zeichensatz, Formelschutz, eigener Betrieb, Dateinamen", () =>
 
   it("Dateinamen behalten Umlaute (Datenmitnahme, Lohnausgabe) — vorher wurde „Süd“ zu „S_d“", () => {
     const m = betrieb();
-    expect(FL.lohnausgabeDateiname(m, ym, "csv")).toBe(`lohnausgabe_Haus_Süd_Station_3_EG_${ym}.csv`);
-    expect(FL.lohnausgabeDateiname({ ...m, name: "Nachtrag3" }, ym, "csv")).toBe(`lohnausgabe_Nachtrag3_${ym}.csv`);
+    expect(FL.lohnausgabeDateiname(m, "2020-01", "csv")).toBe("lohnausgabe_Haus_Süd_Station_3_EG_2020-01.csv");
+    expect(FL.lohnausgabeDateiname({ ...m, name: "Nachtrag3" }, "2020-01", "csv")).toBe("lohnausgabe_Nachtrag3_2020-01.csv");
     S(kontext(m).k).exportTabelle("personen", [{ name: "Jürgen" }]);
     expect(letzter().name).toBe("Haus_Süd_Station_3_EG_personen.csv");
     expect(letzter().typ).toBe("text/csv;charset=utf-8");

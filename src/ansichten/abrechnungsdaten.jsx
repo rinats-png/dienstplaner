@@ -2,7 +2,7 @@
 import { useState, useMemo } from "react";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { imDienst, einheitAm } from "../../server/lib/fachpruefung.mjs";
-import { kontoSichtbar, zuschlagWert, ausgleichBedarf, istStunden, darfEinheit, pauseAnwesenheitFaelle } from "../lib/fachlogik.js";
+import { kontoSichtbar, planAnteilHinweis, zuschlagWert, zuschlagHerkunft, zuschlagHerkunftText, zuschlagGrundlageHinweis, ausgleichBedarf, istStunden, darfEinheit, pauseAnwesenheitFaelle } from "../lib/fachlogik.js";
 import { pruefHinweis, ZUR_PRUEFUNG_TEXT } from "../istdaten.js";
 import { H1, Seg, Btn, Card, CardHead, Avatar, Inp, Sel, Leer, Pill } from "../ui/bausteine.jsx";
 import { MON, heute } from "../lib/datum.js";
@@ -18,10 +18,11 @@ import { Lohnausgabe } from "./lohnausgabe.jsx";
 import { StempelBefunde } from "./korrekturen.jsx";
 import { ZuschlagsregelnEditor } from "../komponenten/lohnvorbereitung.jsx";
 import { lohnSchalter } from "../lib/lohn-schalter.js";
+import { MonatsKnopf } from "../komponenten/monatsknopf.jsx";
 
 const ZUSCHLAG_ANLASS = { nacht: "Nachtarbeit", sonntag: "Sonntag", feiertag: "Feiertag", samstag: "Samstag" };
 
-export function Abrechnungsdaten({ sitz, ym, akt }) {
+export function Abrechnungsdaten({ sitz, ym, setYm, akt }) {
   const m = sitz.mandant;
   const [reiter, setReiter] = useState("zuschlaege");
   const [regelnBearbeiten, setRegelnBearbeiten] = useState(false);
@@ -31,6 +32,8 @@ export function Abrechnungsdaten({ sitz, ym, akt }) {
     .map((p) => ({ p, z: zuschlagWert(m, p, ym), a: ausgleichBedarf(m, p, ym), ist: istStunden(m, p, ym) })), [m, ym, sitz]);
   const summe = (f) => zeilen.reduce((a, z) => a + z.z.std[f], 0);
   const faellig = zeilen.filter((z) => z.a.faellig);
+  const plan = planAnteilHinweis(m, ym);
+  const stundenKopf = plan ? "Gearbeitet und geplant" : "Gearbeitet";
   const pruefOffen = useMemo(() => pruefHinweis(m, ym), [m, ym]);
   const pruefVor = useMemo(() => vormonateMitPruefung(m, ym), [m, ym]);
   /* WP-14c-Nachbesserung: bestätigte Ist-Zeiten mit Pause ≥ Anwesenheit (zählen 0 h) — sichtbar, nicht still. */
@@ -42,12 +45,16 @@ export function Abrechnungsdaten({ sitz, ym, akt }) {
           Der Name des Knopfs bleibt „Export“ (e2e hauptfunktionen-zeit-abrechnung, live/funktionen). */}
       <H1 sub={`${MON[Number(ym.slice(5)) - 1]} ${ym.slice(0, 4)} · Was die Lohnstelle braucht — und was das Stundenkonto verlangt. Entgelte bleiben bewusst außerhalb: Löhne gehören in die Lohnabrechnung, nicht in die Dienstplanung.`}
         right={<div className="seg-umbruch" style={{ display: "flex", gap: 10, flexWrap: "wrap", minWidth: 0 }}>
+          {/* Abschluss, Lohnexport und Korrektur gelten für vergangene Monate: der Monat muss hier wählbar sein. */}
+          {setYm && <MonatsKnopf ym={ym} setYm={setYm} />}
           <Seg value={reiter} onChange={setReiter} options={[{ id: "zuschlaege", label: "Zuschläge" },
             { id: "ausgleich", label: "Freizeitausgleich" }, { id: "lohn", label: "Lohnausgabe" },
             { id: "stempel", label: "Stempelbefunde" }]} />
           <Btn kind="primary" onClick={() => akt.exportZuschlaege(ym)}><Icon n="export" size={16} />Export</Btn></div>}>
         Abrechnungsdaten</H1>
 
+      {plan && (reiter === "zuschlaege" || reiter === "lohn") && (
+        <Hinweisband titel="Enthält Planzeit" style={{ marginBottom: 18 }}>{plan}</Hinweisband>)}
       {!pruefOffen && pruefVor.length > 0 && reiter !== "stempel" && (
         <Hinweisband ton="warn" titel="Vormonate mit offenen Prüffällen" style={{ marginBottom: 18 }}
           aktion={<Btn size="sm" onClick={() => setReiter("stempel")}>Zur Prüfliste</Btn>}>
@@ -81,17 +88,21 @@ export function Abrechnungsdaten({ sitz, ym, akt }) {
           <CardHead><span className="kartenkopf"><span className="symbolfeld klein a1"><Icon n="personen" size={17} /></span>
             <span>Je Person<small>Zuschlagswert in Stunden · {zeilen.length} {zeilen.length === 1 ? "Person" : "Personen"}</small></span></span></CardHead>
           {/* WP-21 Teil 2: zwischen 481 und 792 px (Tablet hoch) scrollt die Tabelle (760 px) quer; als benannter, per Tastatur erreichbarer Bereich mit Hinweis. Bis 480 px bleibt die Stapelung (WP-35). */}
+          {/* 5B: Grundlage der Zuschläge (bestätigtes Ist, Plan, vorläufiges Ist) — je Person darunter, was nicht auf bestätigtem Ist beruht. */}
+          {zuschlagGrundlageHinweis(m, ym) && <div data-zuschlag-grundlage style={{ padding: "10px 20px 0", fontSize: 12.5, color: C.dim, lineHeight: 1.55 }}>{zuschlagGrundlageHinweis(m, ym)}</div>}
           <Scrollbereich label="Abrechnungsdaten, Zuschläge je Person">
           <table className="raster raster-stapel" style={{ minWidth: 760 }}>
-            <thead><tr>{["Person", "Gearbeitet", "Nacht", "Sonntag", "Feiertag", "Samstag", "Zuschlagswert"].map((h, i) => (
+            <thead><tr>{["Person", stundenKopf, "Nacht", "Sonntag", "Feiertag", "Samstag", "Zuschlagswert"].map((h, i) => (
               <th key={i} style={{ textAlign: i ? "right" : "left" }}>{h}</th>))}</tr></thead>
             <tbody>{zeilen.map(({ p, z }) => (
               <tr key={p.id}>
                 <td style={{ fontSize: 13.5, fontWeight: 600 }}>
                   <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
                     <Avatar person={p} size="sm" style={{ width: 26, height: 26, fontSize: 10 }} />
-                    {p.nachname}, {p.vorname}</span></td>
-                {[["gesamt", "Gearbeitet"], ["nacht", "Nacht"], ["sonntag", "Sonntag"], ["feiertag", "Feiertag"], ["samstag", "Samstag"]].map(([f, kopf]) => (
+                    {p.nachname}, {p.vorname}</span>
+                  {zuschlagHerkunftText(zuschlagHerkunft(m, p, ym)) && <div data-zuschlag-herkunft style={{ fontSize: 11.5, fontWeight: 400, color: C.dim, marginTop: 3 }}>
+                    {zuschlagHerkunftText(zuschlagHerkunft(m, p, ym))}</div>}</td>
+                {[["gesamt", stundenKopf], ["nacht", "Nacht"], ["sonntag", "Sonntag"], ["feiertag", "Feiertag"], ["samstag", "Samstag"]].map(([f, kopf]) => (
                   <td key={f} data-label={kopf} style={{ textAlign: "right", fontSize: 13,
                     color: z.std[f] ? C.text : C.dim, ...NUM }}>{n1Ist(z.std[f])}</td>))}
                 <td data-label="Zuschlagswert" style={{ textAlign: "right", fontSize: 14, fontWeight: 600, ...NUM }}>{n1Ist(z.summe)} h</td>

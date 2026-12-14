@@ -414,13 +414,16 @@ describe("P18-9a Quelltext", () => {
       .map((p) => path.relative(WURZEL, p).split(path.sep).join("/")).sort();
     expect(nennen).toEqual([
       "src/App.jsx",                        // Anzeige, Krankmeldung, Einsprung (W3) — P18-9b
+      "src/ansichten/assistent2.jsx",       // Lesen (Umfang der Rückfrage vor „Neu einrichten“)
       "src/ansichten/dienstarten.jsx",      // Lesen (Verwendung einer Dienstart)
       "src/ansichten/einsatzplan.jsx",      // Schreiber (Planbearbeitung) — P18-9b Entwurf
+      "src/ansichten/import-schicht.jsx", // Lesen (Anzeige der Musteranalyse alter Pläne, IMP-7)
       "src/app/aktionen/assistenz.js",      // Tausch: Sofortweg (P18-9a); Assistent (Ersteinrichtung)
       "src/app/aktionen/ausschreibung.js",  // Vergabe: Sofortweg (P18-9a)
       "src/app/aktionen/begleitung.js",     // Schreiber — P18-9b
       "src/app/aktionen/plan.js",           // Schreiber (Planbearbeitung) — P18-9b Entwurf
       "src/app/aktionen/planung.js",        // Schreiber — P18-9b
+      "src/app/lesefenster.js",             // Lesen (WP-48.8: nennt das Monatsfeld nur in MONATSFELDER, setzt die Sicht zusammen; schreibt nicht)
       "src/app/teilkonflikt.js",            // Teilweg (Konfliktauflösung)
       "src/lib/abwesenheit-einteilungen.js", // Abwesenheit: Einteilung freigeben — bisheriger Weg; im Entwurfsmodell über zellenSetzen (P18-9b-3)
       "src/lib/dienstart-archiv.js",        // Lesen (W189 F31 a: nur vergangene Verwendung einer Dienstart)
@@ -429,6 +432,8 @@ describe("P18-9a Quelltext", () => {
       "src/lib/mandant-anlage.js",          // Anlage eines Betriebs (leer)
       "src/lib/planer-aktionen.js",         // Planer-Übernahme (Server, P18-12)
       "src/lib/planer-oberflaeche.js",      // Planer-Übernahme (Server, P18-12)
+      "src/lib/ruhewarnung.js",          // Lesen: rechnet die Ruhezeit auf einer Kopie, schreibt nicht
+      "src/lib/selbstplanung.js",           // Lesen (belegtDurch: Konflikt vor der Übernahme)
       "src/lib/sofortweg.js",               // P18-9a
       "src/pruefung.jsx",                   // Lesen (Prüfansicht)
       "src/speicher.js",                    // Transport

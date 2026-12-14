@@ -35,7 +35,7 @@
 
 import { createHash } from "node:crypto";
 import { getStore } from "../lib/ablage.mjs";
-import { importAn } from "../lib/schalter.mjs";
+import { importAn, planmusterAn } from "../lib/schalter.mjs";
 import { bremse, kennung, herkunft, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
@@ -49,12 +49,17 @@ import { besitzAus, vorgangAnlegen, vorgangFuellen, vorgangHolen, vorgangEntfern
   parserPlatzBelegen, _pruefhaken as _importPruefhaken } from "../lib/import/vorgaenge.mjs";
 import { uebernehmen, erledigteAufraeumen } from "../lib/import/uebernahme.mjs";
 import { schichtVorschauMitSpeicher, blaetterErkennen, zeilenGekuerzt, HINWEIS_ZEITRAUM, HINWEIS_GEPRUEFT } from "../lib/import/schichtvorschau.mjs";
+import { planhistorieAnalysieren, HINWEIS_PLANMUSTER } from "../lib/import/planmuster.mjs";
 import { schichtPruefungImFaden } from "../lib/import/schichtpruefung-faden.mjs";
 import { schichtPlanen, schichtUebernehmen, betriebHash, zeitraumGueltig } from "../lib/import/schichtuebernahme.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
+import { leseAnteil, LESEN_BELEGT } from "../lib/lesegrenze.mjs";
+import { merkmalAus } from "../lib/sitzungen.mjs";
 
 const laden = () => getStore({ name: "centric", consistency: "strong" });
 const ARTEN = ["personal", "schichtzyklus"];
+/** IMP-7: die Art `planhistorie` (nur Analyse) gibt es nur bei eingeschaltetem CENTRIC_IMPORT_PLANMUSTER. */
+const artenAktiv = () => (planmusterAn() ? [...ARTEN, "planhistorie"] : ARTEN);
 const JSON_MAX = 2 * 1024 * 1024;
 /** Nur Anzeige: Stammt die Datei aus dem Datumssystem 1904, hat der Parser die Werte bereits umgerechnet. */
 const datumHinweis = (v) => v.datumssystemQuelle === "1904" ? { datumHinweis: "Datei im System 1904, Werte umgerechnet" } : {};
@@ -120,7 +125,14 @@ const ERSTES_BLATT = (blaetter) => Math.max(0, blaetter.findIndex((b) => Array.i
    Methode, Herkunft, Sitzung und Rumpf. server.mjs prüft denselben Schalter (`config.aktiv`) schon vor dem Einlesen. */
 const AUS = () => antwort({ fehler: "Gibt es nicht." }, 404);
 
+/* Lesezugriffe begrenzen (lib/lesegrenze.mjs): Der Anteil gilt bis zur fertigen Antwort. */
 export default async (req) => {
+  const anteil = leseAnteil(laden());
+  try { return await behandeln(req, anteil); }
+  finally { anteil.frei(); }
+};
+
+async function behandeln(req, anteil) {
   if (!importAn()) return AUS();
   const url = new URL(req.url);
   const schritt = url.pathname.replace(/^\/api\/import\//, "");
@@ -132,10 +144,15 @@ export default async (req) => {
   try {
     /* -------------------- Sitzung, Rolle, eigener Betrieb -------------------- */
     let gelesen;
-    const lese = await arbeitssitzungLesen(req, { store, bestandLader: async (s0) => (gelesen = await bestandLesenStreng(store, s0.bestand)) });
+    const lesen = async (sx) => {
+      await anteil.belegen(sx.bestand, { schreibend: schritt === "uebernahme", sitzung: createHash("sha256").update(merkmalAus(req) || "").digest("hex").slice(0, 32),
+        betrieb: `${sx.bestand}|${String(sx.mandantId ?? sx.betrieb ?? "")}` });
+      return (gelesen = await bestandLesenStreng(store, sx.bestand));
+    };
+    const lese = await arbeitssitzungLesen(req, { store, bestandLader: lesen });
     if (!lese.sitzung) return fehlerAntwort(401, "NICHT_ANGEMELDET", "Nicht angemeldet.");
     const s0 = lese.sitzung;
-    if (gelesen === undefined) gelesen = await bestandLesenStreng(store, s0.bestand);
+    if (gelesen === undefined) await lesen(s0);
     const bestand = gelesen && gelesen.bestand;
     const s = s0.rolle === "betreiber" || s0.person === null || s0.person === undefined ? s0 : { ...s0, rolle: wirksameRolle(s0, bestand) };
     k = kennung(req, s);
@@ -155,7 +172,7 @@ export default async (req) => {
     /* ------------------------------- Upload -------------------------------- */
     if (schritt === "upload") {
       const art = url.searchParams.get("art") || "personal";
-      if (!ARTEN.includes(art)) return fehlerAntwort(400, "ART_UNBEKANNT", "Diese Importart gibt es nicht.");
+      if (!artenAktiv().includes(art)) return fehlerAntwort(400, "ART_UNBEKANNT", "Diese Importart gibt es nicht.");
       const typ = String(req.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
       if (typ !== "application/octet-stream")
         return fehlerAntwort(415, "FORMAT_DER_ANFRAGE", "Die Datei muss als application/octet-stream gesendet werden.");
@@ -178,6 +195,8 @@ export default async (req) => {
         await protokoll("import", k, "abgewiesen", "Datei: Parser des Raums belegt", wer);
         return parserBelegt("Für diesen Betrieb wird gerade schon eine Datei gelesen. Bitte in einigen Sekunden noch einmal versuchen.");
       }
+      /* Ab hier braucht der Upload den Bestand nicht mehr: Der Parser rechnet im eigenen Faden, der Anteil wird frei. */
+      anteil.frei();
       let erg, dateiHash;
       try {
         if (_importPruefhaken.vorParser) await _importPruefhaken.vorParser({ raum: besitz.raum });
@@ -240,6 +259,18 @@ export default async (req) => {
       const blatt = rumpf.blatt === undefined ? ERSTES_BLATT(v.blaetter) : rumpf.blatt;
       if (!Number.isInteger(blatt) || blatt < 0 || blatt >= v.blaetter.length) return fehlerAntwort(422, "BLATT_UNGUELTIG", "Dieses Tabellenblatt gibt es nicht.");
       const zeilen = v.blaetter[blatt].zeilen;
+      if (v.art === "planhistorie") {
+        /* IMP-7: nur Analyse wiederkehrender Muster (lesend; planmuster.mjs). Nichts wird gespeichert oder übernommen. */
+        if (!planmusterAn()) return NICHT_GEFUNDEN();
+        const br = await bremse("schreiben", k);
+        if (!br.frei) return zuVielAntwort(br.wartet);
+        const pm = planhistorieAnalysieren({ zeilen, zuordnung: rumpf.zuordnung, mandant: eigener, heute });
+        if (!pm.ok) return fehlerAntwort(422, pm.code, pm.nachricht);
+        v.zeilen = zeilen; v.zuordnung = pm.zuordnung; v.analyse = { art: v.art }; v.plan = null;
+        if (pm.ergebnis) await protokoll("import", k, "analysiert", `Planhistorie: ${pm.ergebnis.zaehler.personen} Personen · ${pm.ergebnis.zaehler.mitMuster} mit Muster · ${pm.ergebnis.zaehler.tageAusgewertet} Tage`, wer);
+        return antwort({ art: v.art, unterstuetzt: true, nurAnalyse: true, hinweis: HINWEIS_PLANMUSTER, blatt, spalten: pm.spalten,
+          zuordnung: pm.zuordnung, fehlendePflicht: pm.fehlendePflicht, ...(pm.ergebnis || {}) });
+      }
       if (v.art === "schichtzyklus") {
         /* IMP-6: Schichtmodelle, nur Analyse und Vorschau (lesend, nichts wird geschrieben; schichtvorschau.mjs). Modelltabelle:
            das gewählte Blatt, sonst das erste Blatt mit Modellspalten; Zuordnungstabelle: `zuordnungBlatt` (null = keine), sonst
@@ -276,6 +307,23 @@ export default async (req) => {
     /* ------------------------------- Vorschau ------------------------------ */
     if (schritt === "vorschau") {
       if (!v.analyse) return fehlerAntwort(409, "ANALYSE_FEHLT", "Bitte zuerst die Analyse ausführen.");
+      if (v.art === "planhistorie") {
+        /* IMP-7: ausgewählter Zeitraum (von, bis) für die Auswertung; nie bereit, nie eine Bestätigung. */
+        if (!planmusterAn()) return NICHT_GEFUNDEN();
+        const br = await bremse("schreiben", k);
+        if (!br.frei) return zuVielAntwort(br.wartet);
+        const mitZeitraum = rumpf.von !== undefined || rumpf.bis !== undefined;
+        if (mitZeitraum && !zeitraumGueltig(rumpf.von, rumpf.bis))
+          return fehlerAntwort(422, "ZEITRAUM_UNGUELTIG", "Der Zeitraum ist ungültig (von und bis als JJJJ-MM-TT, von nicht nach bis).");
+        const pm = planhistorieAnalysieren({ zeilen: v.zeilen, zuordnung: v.zuordnung, mandant: eigener, heute,
+          ...(mitZeitraum ? { von: rumpf.von, bis: rumpf.bis } : {}) });
+        if (!pm.ok) return fehlerAntwort(422, pm.code, pm.nachricht);
+        if (pm.fehlendePflicht.length)
+          return fehlerAntwort(422, "PFLICHTSPALTE_FEHLT", "Nicht alle Pflichtspalten sind zugeordnet.", { fehlendePflicht: pm.fehlendePflicht });
+        v.plan = null;
+        return antwort({ art: v.art, unterstuetzt: true, nurAnalyse: true, bereit: false, hinweis: HINWEIS_PLANMUSTER,
+          zeitraum: mitZeitraum ? { von: rumpf.von, bis: rumpf.bis } : null, ...pm.ergebnis });
+      }
       if (v.art === "schichtzyklus") {
         const br = await bremse("schreiben", k);
         if (!br.frei) return zuVielAntwort(br.wartet);
@@ -305,6 +353,8 @@ export default async (req) => {
         let pr = v.pruefung && v.pruefung.schluessel === schluessel ? v.pruefung.ergebnis : null;
         if (!pr) {
           const zeilenVorher = v.zeilen;
+          /* Gelesen ist; die Prüfung im Faden (bis zum Zeitlimit) soll andere Abrufe nicht aufhalten. */
+          anteil.frei();
           const f = await schichtPruefungImFaden({ mandant: eigener, modellZeilen: zeilenGekuerzt(v.zeilen),
             zuordnungZeilen: zeilenGekuerzt(v.zuordnungZeilen || null), modellSpalten: v.zuordnung, von: rumpf.von, bis: rumpf.bis });
           if (!f.ok) {
@@ -352,6 +402,10 @@ export default async (req) => {
 
     /* ------------------------------ Übernahme ------------------------------ */
     if (schritt === "uebernahme") {
+      if (v.art === "planhistorie") {
+        if (!planmusterAn()) return NICHT_GEFUNDEN();
+        return fehlerAntwort(422, "NUR_ANALYSE", "Historische Dienstpläne werden nur analysiert. Es wird nichts übernommen.");
+      }
       if (v.art === "schichtzyklus") return await schichtUebernahme();
       if (!v.plan) return fehlerAntwort(409, "VORSCHAU_FEHLT", "Bitte zuerst die Vorschau erstellen und prüfen.");
       if (typeof rumpf.bestaetigung !== "string" || !rumpf.bestaetigung)
@@ -423,18 +477,23 @@ export default async (req) => {
       return antwort({ ok: true, zaehler: z, etag: r.stand });
     }
   } catch (e) {
-    if (voruebergehend(e))
-      return fehlerAntwort(503, "VORUEBERGEHEND", "Gerade nicht verfügbar. Bitte in einigen Sekunden noch einmal versuchen.");
+    if (voruebergehend(e)) {
+      const r = fehlerAntwort(503, "VORUEBERGEHEND", "Gerade nicht verfügbar. Bitte in einigen Sekunden noch einmal versuchen.");
+      if (e.code === LESEN_BELEGT) r.headers.set("retry-after", String(e.wartet || 3));
+      return r;
+    }
     /* Kein Stacktrace, kein Text der Ausnahme nach außen und ins Protokoll — er könnte Werte tragen. */
     await protokoll("fehler", k, "import", "unerwarteter Fehler", wer).catch(() => {});
     return fehlerAntwort(500, "INTERNER_FEHLER", "Beim Import ist ein Fehler aufgetreten. Es wurde nichts übernommen.");
   }
-};
+}
 
 export const config = {
   path: ["/api/import/upload", "/api/import/analyse", "/api/import/vorschau", "/api/import/uebernahme", "/api/import/verwerfen"],
   aktiv: importAn,   // server.mjs: aus → 404 vor dem Einlesen des Rumpfs
   rumpfMax: 10 * 1024 * 1024,   // Obergrenze der Datei (nur upload)
+  /* Ohne bekannte Sitzung liest server.mjs keinen größeren Rumpf ein (401). */
+  ohneSitzungMax: 64 * 1024,
   rumpfMaxJeWeg: {
     "/api/import/upload": 10 * 1024 * 1024,
     "/api/import/analyse": 2 * 1024 * 1024,

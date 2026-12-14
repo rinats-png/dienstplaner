@@ -380,7 +380,7 @@ test.describe.serial("Lokale E2E-Abnahme Hauptfunktionen 1: Personal, Dienstart,
     await karte.getByRole("button", { name: "+ ZX" }).click();
     const warn = page.getByRole("dialog", { name: "Einteilung prüfen" });
     await expect(warn).toBeVisible();
-    await expect(warn.getByRole("button", { name: "Dennoch fortfahren" })).toBeDisabled();
+    await expect(warn.getByRole("button", { name: "Einteilen" })).toBeDisabled();
     await warn.getByRole("button", { name: "Ändern" }).click();
     await page.keyboard.press("Escape");
     await seiteZu(page, v);
@@ -393,5 +393,27 @@ test.describe.serial("Lokale E2E-Abnahme Hauptfunktionen 1: Personal, Dienstart,
     expect(w.status, String(w.text)).toBe(403);
     expect(String(w.text)).toContain(`Einteilung am ${T2} nicht möglich: Ruhezeit unter 11 Stunden.`);
     expect((await ab())[`a1|${T2}`], "abgewiesen: Folgetag bleibt frei").toBe("-");
+  });
+
+  test("H6 Wiedereintritt: ausgetretene Person bekommt einen neuen Zeitraum, dieselbe Kennung", async ({ page }) => {
+    await schreiben(C.lT, (m) => { m.personen = [...m.personen,
+      { ...person("w1", "mitarbeiter", `Zurueck-${MK}`, C.einheit.id, "Wanda"), austritt: tagPlus(heute, -40) }]; });
+    const v = await schreibvorgaengeVerfolgen(page);
+    await anmeldenBrowser(page, C.l);
+    await geheZu(page, "Personal");
+    await page.getByRole("button", { name: `Zurueck-${MK}, Wanda` }).click();
+    const akte = page.getByRole("dialog", { name: `Wanda Zurueck-${MK}` });
+    await expect(akte).toBeVisible();
+    await akte.getByLabel("Wiedereintritt ab").fill(heute);
+    await akte.locator("[data-wiedereintritt] select").selectOption(C.einheit.id);
+    rueckfragenSteuern(page);
+    await akte.getByRole("button", { name: "Wiedereintritt eintragen" }).click();
+    await expect.poll(async () => (await mandant(C.lT)).personen.filter((p) => p.id === "w1").map((p) => [p.austritt, (p.unterbrechungen || []).map((u) => u.ab)]),
+      { timeout: 20000 }).toEqual([[null, [heute]]]);
+    await expect(akte.getByText("Beschäftigungszeiträume:")).toBeVisible();
+    await expect(akte.getByRole("button", { name: "Austritt eintragen" })).toBeVisible();
+    await akte.locator("[data-wiedereintritt]").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: "test-results/wiedereintritt-hell.png" });
+    await seiteZu(page, v);
   });
 });

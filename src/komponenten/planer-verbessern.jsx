@@ -25,9 +25,12 @@ import { useState, useMemo, useEffect, useRef } from "react";
 import { Card, Btn, Feldfehler } from "../ui/bausteine.jsx";
 import { fKurz, DOW } from "../lib/datum.js";
 import { dow } from "../regelwerk.js";
-import { planerRechte, planerZustand, vorschlagErstellenGrund, verbessernZeilen, verbessernWirkungText, verbessernNichtBewertetTexte, verbessernWarnungAnzeige,
+import { planerRechte, planerZustand, vorschlagErstellenGrund, verbessernZeilen, verbessernZeilenText, verbessernWirkungText, verbessernNichtBewertetTexte, verbessernWarnungAnzeige,
   andererMonatHinweis, planerLaufText, VORSCHLAG_FEHLER } from "../lib/planer-oberflaeche.js";
 import * as SP from "../speicher.js";
+
+/** Ereignis, mit dem eine andere Fläche diese Ansicht öffnet. */
+export const VERBESSERN_OEFFNEN = "centric:verbessern-oeffnen";
 
 export const VERBESSERN_TEXTE = Object.freeze({
   titel: "Plan verbessern",
@@ -58,11 +61,11 @@ export const VERBESSERN_TEXTE = Object.freeze({
   ablehnenHinweis: "Die Ablehnung wird protokolliert (ohne Namen und Gründe). Der Plan bleibt unverändert.",
   /* W67 (R13): Weg „eigenen Plan trotzdem übernehmen“ (Plan-Warnen Abschn. 4.3): Freigabe über die Bestätigungsfrage mit Sammelbestätigung. */
   trotzdem: "Eigenen Plan trotzdem übernehmen: „Alle ablehnen“ wählen und den Plan wie gewohnt freigeben. "
-    + "Offene Befunde bestätigen Sie dort im Warndialog, auf Wunsch gesammelt; ein Grund ist freiwillig. Die Freigabe ist immer möglich.",
+    + "Offene Befunde bestätigst du dort im Warndialog, auf Wunsch gesammelt; ein Grund ist freiwillig. Die Freigabe ist immer möglich.",
   /* Ziel der Übernahme (WP-I9 PR-C; Entwurfsmodell, WP-23 Option C): kommt vom Server (`ziel`), nie aus einer Annahme der Oberfläche. Konservativ gilt immer: nichts wird
      automatisch veröffentlicht, niemand wird benachrichtigt; die Veröffentlichung ist ein eigener, ausdrücklicher Schritt der Leitung oder Planung. */
   zielEntwurf: "Ziel der Übernahme: der Entwurf dieses Monats. Der veröffentlichte Plan bleibt unverändert, Beschäftigte sehen davon nichts, und es wird nichts automatisch "
-    + "veröffentlicht. Veröffentlichen können Sie den Entwurf später selbst im Monatsplan unter „Veröffentlichen …“.",
+    + "veröffentlicht. Veröffentlichen kannst du den Entwurf später selbst im Monatsplan unter „Veröffentlichen …“.",
   zielPlan: "Ziel der Übernahme: der Plan dieses Monats, soweit Beschäftigte ihn noch nicht sehen (das prüft der Server). Es wird nichts automatisch veröffentlicht.",
   bestaetigenHinweisEntwurf: "Mit der Bestätigung werden genau diese Änderungen in den Entwurf eingetragen. Veröffentlicht wird nichts, Beschäftigte werden nicht benachrichtigt. "
     + "Bis zum genannten Datum lässt sich die Übernahme zurücknehmen, solange der Entwurf nicht veröffentlicht wurde.",
@@ -192,9 +195,9 @@ export function PlanerVerbessernAnsicht({ ym, offen = false, onOffen = () => {},
             {auswahl.length} von {liste.zeilen.length} ausgewählt</p>
           <ul aria-label={T.liste}>
             {liste.zeilen.map((z) => <li key={z.index}>
-              {tagText(z.datum)} · {z.dienstName}: {z.vonName} wird durch {z.nachName} ersetzt.{" "}
+              {tagText(z.datum)} · {z.dienstName}: {verbessernZeilenText(z, tagText).satz}{" "}
               <Btn size="sm" kind={gewaehlt.has(z.index) ? "primary" : "quiet"} aria-pressed={gewaehlt.has(z.index)} disabled={beschaeftigt}
-                aria-label={`${gewaehlt.has(z.index) ? T.gewaehlt : T.waehlen} (${T.waehlenName}): ${z.vonName} durch ${z.nachName}, ${tagText(z.datum)}, ${z.dienstName}`} onClick={() => onToggle(z.index)}>
+                aria-label={`${gewaehlt.has(z.index) ? T.gewaehlt : T.waehlen} (${T.waehlenName}): ${verbessernZeilenText(z, tagText).wer}, ${tagText(z.datum)}, ${z.dienstName}`} onClick={() => onToggle(z.index)}>
                 {gewaehlt.has(z.index) ? T.gewaehlt : T.waehlen}</Btn>
               <p>{T.grund}: {z.grundText}</p>
               <details>
@@ -279,6 +282,17 @@ const statusAus = (r) => ({ ok: false, text: r.text, code: r.code || null });
  */
 export function PlanerVerbessern({ m, ym, sitz, akt, startOffen = false, freigegeben }) {
   const [offen, setOffen] = useState(startOffen === true);
+  /* Aufruf von außen (Plan-Gutachten): nur öffnen und hinscrollen; gerechnet und übernommen wird erst hier. */
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.addEventListener !== "function") return undefined;
+    const zeige = () => {
+      setOffen(true);
+      const el = document.querySelector('[data-testid="planer-verbessern"]');
+      if (el) el.scrollIntoView({ block: "start" });
+    };
+    window.addEventListener(VERBESSERN_OEFFNEN, zeige);
+    return () => window.removeEventListener(VERBESSERN_OEFFNEN, zeige);
+  }, []);
   const [liste, setListe] = useState(null);           // { id, aenderungen, zaehler, grenze }
   const [auswahl, setAuswahl] = useState([]);
   const [geprueft, setGeprueft] = useState(null);     // { schluessel, anzahl, nichtBewertet }

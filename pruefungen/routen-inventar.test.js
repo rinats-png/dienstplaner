@@ -51,8 +51,10 @@ export const INVENTAR = {
   "/api/einladung": ["einladungen.test.js"],            // WP-18: Leitung stellt aus; Planung, Beschäftigte, Demo 403
   "/api/einladung/annehmen": ["einladungen.test.js"],   // WP-18: ohne Sitzung, einmalig
   "/api/einladung/liste": ["einladungen.test.js"],      // WP-18 (B2): nur Metadaten, nie das Token
+  "/api/einladung/zugaenge": ["zugangsliste.test.js"],  // Entscheidung 12.12.2026 19:00 Nr. 6: Zugangsliste der Leitung, nur lesend; mit Identitätsklärung (Variante A)
   "/api/einladung/widerrufen": ["einladungen.test.js"], // WP-18 (B2): sperrt dauerhaft, Einlösen danach 410
   "/api/einladung/faktorcode": ["e16-zweifaktor-pflicht.test.js"], // E-16: Ersteinrichtungscode für ein Konto des Betriebs
+  "/api/einladung/zugaenge": ["zugangsliste.test.js"],   // 12.12.: Zugangsliste der Leitung; nie Codes, Token oder Adressen
   "/api/vertretung/benennen": ["e7w-vertretung-http.test.js"],      // E7-W: Leitung benennt eine Vertretung (Schalter aus: 404)
   "/api/vertretung/bestaetigen": ["e7w-vertretung-http.test.js"],   // E7-W: immer 409 — nur verifizierter Rückruf (Betreiberentscheidung 03.12. abends)
   "/api/vertretung/widersprechen": ["e7w-vertretung-http.test.js"], // E7-W: jede Leitung des Betriebs; Betreiber 403
@@ -80,6 +82,7 @@ export const INVENTAR = {
   "/api/krankmeldung": ["rb2-krankmeldung.test.js"],                // RB-2: melden, vorläufig (SV), endgültig (Planung/Leitung)
   "/api/wachbuch": ["wachbuch-endpunkt.test.js", "wachbuch-endpunkt-registry.test.js"],   // WB-1: nur anhängen; LT/PL/MA mit Posten am Tag; Modul „geplant“ → 403
   "/api/objektbericht": ["objektbericht-endpunkt.test.js"],   // WP-19.3 M-OB1: nur lesend; nur Leitung und Planung (wirksame Rolle), nur bei wirkendem Modul (sonst 403), Betrieb aus der Sitzung; keine Personenfelder, kein Text; PDF/Weitergabe nicht
+  "/api/zweiter-abschnitt-offen": ["gdalt-zweiter-abschnitt.test.js"],   // GD2-Altbestand: nur lesend, staff.edit, eigener Betrieb
   "/api/selbstauskunft-entscheiden": ["rollen-failclosed.test.js", "selbstauskunft.test.js"],   // WP-15
   "/api/bereichsprotokoll-archivieren": ["modul-bereichsplan-archiv.test.js", "modul-bereichsplan-archiv-sperre.test.js"],   // WP-19.4 E7: nur Leitung, frisch, nach Export (Prüfsumme); Entfernen gesperrt (423), solange ARCHIV_ENTFERNEN_FREIGEGEBEN nicht true
   "/api/lohnfreigabe-recht": ["s7-person-lohnfreigabe.test.js"],   // S7, W52: Einzelrecht Lohnfreigabe nur durch die Leitung (Person, zweiter Faktor, frisch), nur mit Schalter (sonst 404)
@@ -87,9 +90,15 @@ export const INVENTAR = {
   "/api/regelregister": ["w210-regelregister-endpunkt.test.js"],   // W210 (N-07 a), dunkel (CENTRIC_REGELREGISTER_SCHREIBEN): aus 404; an: nur Betreiber mit zweitem Faktor, nur lesend, no-store
   "/api/regelregister-aendern": ["w210-regelregister-endpunkt.test.js"],   // W210 (N-07 a), dunkel wie regelregister; vorschau (nur Zahlen) und aendern (frischer Code, Vorschau-Hash, Pflichtbegründung, Rechtsgrundlage, Karenz 30 Tage); keine Löschwirkung
   "/api/vertraege": ["w215-vertraege-endpunkt.test.js"],   // W215 (N-07 c), dunkel (CENTRIC_VERTRAGSDATEN): aus 404; an: nur Betreiber mit zweitem Faktor, lesend
+  "/api/vertragsunterlagen": ["vertrag-annahme-1213.test.js"],   // Nr. 75, dunkel (CENTRIC_VERTRAGSDATEN und freigegebene Fassung im Code): sonst 404; an: nur Leitung mit zweitem Faktor, eigener Betrieb
+  "/api/selbstbuchung": ["selbstbuchung-1213.test.js"],   // Nr. 67/WP-I35, dunkel (CENTRIC_VERTRAGSDATEN und Freigabe im Code): sonst 404; an: nur Leitung mit zweitem Faktor, eigener Betrieb
   "/api/vertrag-aendern": ["w215-vertraege-endpunkt.test.js"],   // W215 (N-07 c), dunkel wie /api/vertraege: Anlegen und Übergang, frischer Code, Pflichtvermerk
   "/api/klaerungsbericht": ["w212-klaerungsbericht-endpunkt.test.js"],   // W212 N-05 a, dunkel (CENTRIC_KLAERUNGSBERICHT): aus 404; an: nur wer den Lohnexport freigeben darf, eigener Betrieb, nur lesend
-  "/api/lohnfreigabe-wartend": ["w72-freigabeansicht.test.js"],   // W72: Liste der wartenden Vergaben ohne Namen, nur Betreiber mit zweitem Faktor, nur lesend, no-store; nur mit Schalter (sonst 404)
+  "/api/lohnfreigabe-wartend": ["w72-freigabeansicht.test.js"],
+  "/api/identitaetsklaerungen": ["identitaetsklaerung.test.js", "identitaetsklaerung-raeume.test.js"],   // Variante A (12.12.2026 19:00 Nr. 6): offene Klärungen je Betrieb, auch in eigenen Räumen (Liste selbststarts), nur Betreiber mit zweitem Faktor
+  "/api/identitaetsklaerung-oeffnen": ["identitaetsklaerung-raeume.test.js"],   // Liste ohne Namen (wie W72): Namen und Stände EINES Betriebs erst nach Öffnen mit frischem Code, Raum nur aus der Liste
+  "/api/personentrennung": ["identitaetsklaerung.test.js", "identitaetsklaerung-raeume.test.js"],   // Variante A: Betreiber trennt verknüpfte Einträge, feste Auswahl, frischer Code
+  "/api/identitaetsklaerung": ["identitaetsklaerung.test.js", "identitaetsklaerung-raeume.test.js"],     // Variante A: Bestätigen/Zurücknehmen, feste Auswahl, frischer Code   // W72: Liste der wartenden Vergaben ohne Namen, nur Betreiber mit zweitem Faktor, nur lesend, no-store; nur mit Schalter (sonst 404)
   "/api/lohnfreigabe-freigabeansicht": ["w62-w59-nacharbeit.test.js"],   // W62 (Nacharbeit W59 Nr. 1): Name und selbst bestätigter Kontakt der Zielperson, nur Betreiber mit frischem Code, nur lesend
   "/api/lohnfreigabe-betreiberfreigabe": ["w59-lohnrecht-betreiber.test.js"],   // W59 (Entscheidung 04.12. 11:00 Nr. 1): Betreiberfreigabe des Einzelrechts bei genau einer Leitung; nur Betreiber, frischer Code, vermerkter Nachweis; nur mit Schalter (sonst 404)
   "/api/lohnfreigabe-standard": ["s7-person-lohnfreigabe.test.js"],   // S7, W52: Einführung des Lohn-Standards je Betrieb nur durch den Betreiber (zweiter Faktor, frisch), ohne Umgebungswert 404
@@ -117,7 +126,9 @@ export const INVENTAR = {
   "/api/planer-auftrag": ["intelligence-planer-auftrag.test.js"],                           // B-4 Schritt 2: Stand/Abbruch nur für den eigenen Auftrag, fremd 404
   "/api/monatsabschluss": ["rollen-failclosed.test.js"],   // WP-16: abschliessen staff.edit, wiederoeffnen/lohnexport org.edit; Matrixzeile §2
   "/api/lohnarten": ["lohnvorbereitung-http-w9.test.js"],       // W9-Lohn 2, dunkel (CENTRIC_LOHNARTEN_EDITOR): aus 404; an: org.edit, sonst 403
-  "/api/zuschlagsbasis": ["lohnvorbereitung-http-w9.test.js"],  // W9-Lohn 4, dunkel (CENTRIC_LOHN_ZUSCHLAGSBASIS): aus 404; an: org.edit, sonst 403
+  "/api/zuschlagsbasis": ["lohnvorbereitung-http-w9.test.js"],
+  "/api/wiedereintritt": ["wiedereintritt-1213.test.js"],   // 13.12. Nr. 7B: nur Leitung und Probierraum; Planung 403, ohne Sitzung 401
+  "/api/urlaubskonto": ["urlaubskonto-server.test.js"],  // Betreiberauftrag 13.12.: Rechte je Ereignistyp (org.edit, staff.edit, Person selbst), Verfall fest aus  // W9-Lohn 4, dunkel (CENTRIC_LOHN_ZUSCHLAGSBASIS): aus 404; an: org.edit, sonst 403
   "/api/zuschlagsregeln": ["w71-zuschlagsregeln.test.js"],      // W71 S6, dunkel (CENTRIC_LOHNARTEN_EDITOR): aus 404; an: org.edit, sonst 403
   "/api/zeit-bestaetigen": ["rollen-failclosed.test.js", "zeiterfassung.test.js"],   // stempel-datenschutz: nur Kommentar (S4)
   "/api/auskunft": ["dsgvo-server.test.js"],
@@ -137,6 +148,7 @@ export const INVENTAR = {
   "/api/registrierung": ["registrierung-http.test.js", "si-p5-sonden.test.js"],
   "/api/registrierung/verifizieren": ["registrierung-http.test.js", "si-p5-sonden.test.js"],
   "/api/registrierung/passwort": ["passwort-http.test.js", "si-p5-sonden.test.js"],
+  "/api/registrierung/angebot": ["selbststart-vollstaendig.test.js", "si-p5-sonden.test.js"],   // SELBSTSTART-1: nur lesend; aus oder ohne freigegebenen Rechtstextstand 404
   /* E-10 Kontaktformular der Website (öffentlich, Schalter CENTRIC_KONTAKTFORMULAR, Vorgabe aus). */
   "/api/kontakt": ["kontakt-formular.test.js"],
   "/api/kontakt/marke": ["kontakt-formular.test.js"],
@@ -162,7 +174,7 @@ export const INVENTAR = {
   "/zustellung/mailbestaetigung/anfordern": ["mailbestaetigung.test.js"],   // E-9: nur eigene Adresse, Kontingente
   "/zustellung/mailbestaetigung/bestaetigen": ["mailbestaetigung.test.js"], // E-9: Code einmalig, nur dieselbe Person
   "/zustellung/status": ["mail-push-handler.test.js", "zustellung-rechte.mjs"],   // WP-30, eigener Zustellstatus
-  "/lage": ["rechte.mjs", "server.test.js", "si-p5-sonden.test.js"],
+  "/lage": ["rechte.mjs", "server.test.js", "si-p5-sonden.test.js", "nr32-lage-weg.test.js"],
   "/starten": ["starten.test.js", "si-p5-sonden.test.js"],
   "/starten/neu": ["starten.test.js", "si-p5-sonden.test.js"],
   "/starten/modus": ["w74-selbststart-modus.test.js"],   // W74 Z14/B3-3: nur GET, nur lesend; Selbststart aus 403
@@ -172,13 +184,28 @@ export const INVENTAR = {
   "/api/import/vorschau": ["import-sonden.test.js", "import-rumpfgrenze.test.js"],      // IMP-3: wie analyse
   "/api/import/uebernahme": ["import-sonden.test.js", "import-rumpfgrenze.test.js"],    // IMP-3: wie analyse, plus Bestätigungscode
   "/api/import/verwerfen": ["import-sonden.test.js", "import-rumpfgrenze.test.js"],     // IMP-3: wie analyse
+  "/api/rueckmeldungen": ["rueckmeldungen-106-107.test.js"],   // 106/107: nur Pilotbetriebe, jede Person nur eigene; Betreiber zentral
+  "/api/planhistorie": ["planhistorie-1b.test.js"],   // 1B: nur Leitung; Speichern nur mit PLANHISTORIE_FREIGEGEBEN und Importschaltern, sonst 404
   "/api/hilfe/status": ["hilfe-assistent-i23.test.js"],    // WP-I23: jede bekannte Rolle außer Betreiber; Schalter CENTRIC_HILFE_ASSISTENT
   "/api/hilfe/frage": ["hilfe-assistent-i23.test.js"],     // WP-I23: wie status, 404 bei Schalter aus; Frage nie gespeichert
+  "/api/einsatzauswertung": ["einsatz-auswertung-n08c.test.js"],   // N08C: GET Auswertung nur Leitung persönlich, POST schreibt Nachweise/Bestätigungen; Schalter CENTRIC_EINSATZ_AUSWERTUNG aus: 404; protokolliert
+  "/api/altplan-vorschau": ["intelligence-altplan-http.test.js"],   // WP-I19: nur Vorschau, nur Leitung; Schalter CENTRIC_ALTPLAN_VORSCHAU aus: 404
+  "/api/vorgaben-probelauf": ["intelligence-vorgaben-probelauf.test.js"],   // WP-I4: nur lesend, nur org.edit; Schalter CENTRIC_VORGABEN_PROBELAUF aus: 404
+  "/api/leitstand-hinweise": ["intelligence-leitstand-hinweise.test.js"],   // WP-I29: nur lesend, Leitung/Planung (Briefing nur Leitung); Schalter CENTRIC_LEITSTAND_HINWEISE aus: 404
   "/api/planaenderungen/status": ["intelligence-aenderungen-http.test.js"],   // WP-I24: Leitung, Planung, Beschäftigte; Konstante AENDERUNGEN_AN aus: 404
   "/api/planaenderungen": ["intelligence-aenderungen-http.test.js"],          // WP-I24: Planungssicht bzw. nur eigene Änderungen; fremde Rollen 403; Betrieb ohne F15 404
   "/api/planaenderungen/gesehen": ["intelligence-aenderungen-http.test.js"],  // WP-I24: legt nur den eigenen Stand ab
+  "/api/erklaerer/status": ["intelligence-erklaerer.test.js"],   // WP-I22: nur Leitung, Planung; Konstante ERKLAERER_AN aus: 404
+  "/api/erklaerer": ["intelligence-erklaerer.test.js"],          // WP-I22: F1 Planzelle, F2 Befund, nur gerechnet; Betrieb ohne F1/F2 404; nichts geschrieben
+  "/api/governance": ["intelligence-governance.test.js"],   // WP-I36: Leitung, Planung, Betriebsrat; Konstante GOVERNANCE_AN aus: 404; nur Systemangaben
+  "/api/gutachten/status": ["intelligence-gutachten.test.js"],   // WP-I34: nur Leitung, Planung; Konstante GUTACHTEN_AN aus: 404
+  "/api/gutachten": ["intelligence-gutachten.test.js"],          // WP-I34: F18 Plan-Gutachten, nur gerechnet; Betrieb ohne F18 404; nichts geschrieben
   "/api/ausfallvorschlag/status": ["intelligence-ausfall-http.test.js"],   // WP-I20: nur Leitung, Planung; Konstante AUSFALL_AN aus: 404
   "/api/ausfallvorschlag": ["intelligence-ausfall-http.test.js"],          // WP-I20: Kandidaten nur gerechnet; andere Rollen 403; Betrieb ohne F3 404; nichts geschrieben
+  "/api/nachrichtenwerkstatt/status": ["intelligence-werkstatt-http.test.js"],   // WP-I30: nur Leitung, Planung; Konstante NACHRICHTENWERKSTATT_AN aus: 404
+  "/api/nachrichtenwerkstatt": ["intelligence-werkstatt-http.test.js"],          // WP-I30: Entwurf nur gerechnet, nichts gesendet; andere Rollen 403; Betrieb ohne F5 404
+  "/api/fragendaten/status": ["intelligence-werkstatt-http.test.js"],            // WP-I31: nur Leitung, Planung; Konstante FRAGENDATEN_AN aus: 404
+  "/api/fragendaten": ["intelligence-werkstatt-http.test.js"],                   // WP-I31: Antwort nur gerechnet; andere Rollen 403; Betrieb ohne F6 404; Frage nie wiederholt
 };
 
 /** Wege ohne eigene Zeile in RECHTEMATRIX.md — bewusst, mit Grund. */

@@ -263,7 +263,7 @@ export function rundeUmleiten(k, id, klassisch, best = null, an = ENTWURFSMODELL
     const ok = await gespeichert();
     const zellen = [...vorgemerkt.values()];
     if (!zellen.length) return;
-    if (!ok) { rundeNachtragen(k, id, zellen); k.melde(RUNDE_NICHT); return; }
+    if (!ok) { rundeNachtragen(k, id, zellen); k.melde(RUNDE_NICHT, null); return; }
     /* L-23: die Bestätigungen des Dialogs für genau diese Zellen. */
     const bestFuer = (teil) => {
       const keys = new Set(teil.map(schluessel));
@@ -413,7 +413,7 @@ async function zellenSenden(k, m, { entwurf, sofort, rest, heute, titel, bestaet
     k.mUpd((x) => ({ ...x, aenderungen: [...protokoll.map(({ z, vorher, nach }) => ({ id: uid("c"), personId: z.person, datum: z.tag, von: vorher, nach,
       zeit, regelstand: REGELSTAND.version, vorlauf: vorlauf(z.tag) })), ...(x.aenderungen || [])].slice(0, 1200) }), null);
   }
-  if (unklar) { k.melde(UNKLAR); return { nicht: nichtGespeichert }; }
+  if (unklar) { k.melde(UNKLAR, null); return { nicht: nichtGespeichert }; }
   const teile = [];
   if (zahl.entwurf) teile.push(`${zahl.entwurf} im Entwurf`);
   if (zahl.sofort) teile.push(`${zahl.sofort} sofort wirksam`);
@@ -425,6 +425,6 @@ async function zellenSenden(k, m, { entwurf, sofort, rest, heute, titel, bestaet
   if (befunde.length) satz += ` Die Prüfung des Entwurfs meldet ${befunde.join(" und ")}.`;
   if (zahl.nicht) satz += ` ${zahl.nicht} nicht gespeichert: ${gruende[0] || "unbekannt"}`;
   if (teilweise.size) satz += ` Achtung: ${[...teilweise].sort().join(", ")} nur teilweise gespeichert.`;
-  k.melde(satz);
+  k.melde(satz, zahl.direkt ? undefined : null);   // nur direkt Geändertes lässt sich zurücknehmen
   return { nicht: nichtGespeichert };
 }

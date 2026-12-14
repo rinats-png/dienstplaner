@@ -52,10 +52,19 @@ export const dow = (s) => {
 /* „HH:MM" ohne Zwischenzeichenketten (WP-22, Laufzeit); alles andere wie bisher. */
 const ziffer = (c) => c >= 48 && c <= 57;
 export const toMin = (t) => {
+  if (typeof t !== "string") return 0;          // fehlt ganz: wie ein leerer Wert, kein Absturz
   const a = t.charCodeAt(0), b = t.charCodeAt(1), c = t.charCodeAt(3), d = t.charCodeAt(4);
   if (t.charCodeAt(2) === 58 && ziffer(a) && ziffer(b) && ziffer(c) && ziffer(d)) return (a - 48) * 600 + (b - 48) * 60 + (c - 48) * 10 + (d - 48);
   return Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 };
+
+/* Eine Dienstart darf ohne Uhrzeiten gespeichert sein (gestalt.mjs dienstartenFehler). Fehlen BEIDE, gibt es keine
+   Anwesenheit: Dauer, Nacht und Ruhezeit rechnen nichts (sonst zählte 00:00–00:00 als 24 Stunden). Fehlt nur EINE,
+   gilt für sie wie bisher 00:00 — so entfällt keine Regel, die an der hinterlegten Zeit hängt. */
+const hatZeit = (t) => typeof t === "string" && t !== "";
+export const ohneZeiten = (d) => !hatZeit(d.start) && !hatZeit(d.ende);
+export const ZEITEN_FEHLEN_TEXT = "Bei dieser Dienstart fehlen Beginn oder Ende. Dauer, Ruhezeit und Nachteinsatz lassen sich nicht "
+  + "vollständig prüfen — bitte die Uhrzeiten bei der Dienstart eintragen.";
 
 const UHRZEIT_HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -99,6 +108,7 @@ export function zweiterAbschnittLage(d) {
 /** Bezahlte Stunden eines Dienstes, Pause abgezogen. Ein geteilter Dienst zählt beide Abschnitte
     (E-6 D-1); die Lücke dazwischen ist keine Arbeitszeit, die Pause wird einmal abgezogen. */
 export function dauer(d) {
+  if (ohneZeiten(d)) return 0;
   let x = toMin(d.ende) - toMin(d.start);
   if (x <= 0) x += 1440;                     // Ende vor Start heißt Folgetag
   const z = zweiterAbschnittLage(d);
@@ -111,6 +121,7 @@ export const NACHT_BIS = 6 * 60;
 
 /** Minuten eines Dienstes, die in die Nachtzeit fallen. Ein geteilter Dienst zählt beide Abschnitte (§ 6, W56 Review Nr. 6). */
 export function nachtMinuten(d) {
+  if (ohneZeiten(d)) return 0;
   const s = toMin(d.start);
   let e = toMin(d.ende);
   if (e <= s) e += 1440;
@@ -141,6 +152,7 @@ export const nachtFenster = (einst) => ({
 export const nachtschwelle = (einst) => (einst && einst.nachtschichtAbStunden) || 2;
 /** Nachtstunden eines Dienstes im Fenster des Betriebs; ohne Einstellungen gilt das Gesetz. */
 export function nachtAnteil(d, einst) {
+  if (ohneZeiten(d)) return 0;
   const f = nachtFenster(einst);
   const von = toMin(f.von), bis = toMin(f.bis);
   const s = toMin(d.start); let e = toMin(d.ende); if (e <= s) e += 1440;
@@ -209,6 +221,7 @@ export function einwilligungAm(person, art, datum) {
 
 /** Überschneidet der Dienst eines der Fenster (Minuten ab Mitternacht des Dienstbeginns)? */
 function ueberschneidet(d, fenster) {
+  if (ohneZeiten(d)) return false;
   const s = toMin(d.start);
   let e = toMin(d.ende);
   if (e <= s) e += 1440;
@@ -488,9 +501,18 @@ export function regelBefunde(planungsregeln, dienstart, datum, einst) {
  * - die Sicht erwartet planungsregeln (sichtbereich Bereich oder Pool), sie
  *   fehlen: ein sperrender Befund — ohne Daten ist niemand frei planbar;
  * - sonst die Rohdaten: schutzBefunde, mit Fundstelle.
+ * Fehlen der Dienstart Uhrzeiten, kommt auf jedem Weg ein „nicht bewertbar“ dazu (offen, sperrt nicht); die Regeln,
+ * die nur am Datum hängen (Wochenende, Sonntag), gelten unverändert.
  * @returns Liste von Befunden: { regel, text, hart, neutral? }
  */
 export function schutzBefundeFuer(person, dienstart, datum, einst) {
+  const aus = befundeNachDaten(person, dienstart, datum, einst);
+  if (!hatZeit(dienstart.start) || !hatZeit(dienstart.ende))
+    aus.push({ regel: "dienstzeitenFehlen", hart: false, offen: true, neutral: true, text: ZEITEN_FEHLEN_TEXT });
+  return aus;
+}
+
+function befundeNachDaten(person, dienstart, datum, einst) {
   if (Array.isArray(person.planungsregeln))
     return regelBefunde(person.planungsregeln, dienstart, datum, einst).map((b) => ({ ...b, neutral: true }));
   if (person.sichtbereich === "bereich" || person.sichtbereich === "pool")
