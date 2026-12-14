@@ -5,7 +5,8 @@
    (docs/, auch .docx) und Vergleichsbasen (pruefungen/basis) gehören zum
    Repository, nicht zum ausgelieferten Produkt. Geprüft wird:
    - das Laufzeitbild (Dockerfile, Stufe „bild") kopiert nur dist, server,
-     server.mjs, package.json, node_modules und benannte Werkzeuge;
+     server.mjs, package.json, node_modules, benannte Werkzeuge und einzelne
+     Module aus src/ (welche, prüft abbild-huelle.test.js);
    - dist entsteht aus index.html und public/; public/ enthält nur Icons,
      Manifest, Service Worker und das Vorschaubild — keine Entwürfe, keine
      Dokumente.
@@ -22,10 +23,11 @@ const lies = (f) => readFileSync(path.join(WURZEL, f), "utf8").replace(/\r\n/g, 
 describe("Auslieferung ohne Entwürfe und Dokumente", () => {
   it("das Laufzeitbild kopiert nur, was der Betrieb braucht", () => {
     const d = lies("Dockerfile");
-    const bild = d.slice(d.indexOf("AS bild"));
+    const bild = d.slice(d.indexOf("AS bild")).replace(/\\\n\s*/g, "");
     const kopien = [...bild.matchAll(/^COPY\s+(.+)$/gm)].map((x) => x[1]);
     const erlaubt = [/^--from=laufzeit \/app\/node_modules /, /^--from=bauen \/app\/dist /, /^server \.\/server$/,
-      /^server\.mjs package\.json \.\/$/, /^vendor \.\/vendor$/, /^werkzeug\/[\w.-]+\.mjs( werkzeug\/[\w.-]+\.mjs)* \.\/werkzeug\/$/];
+      /^server\.mjs package\.json \.\/$/, /^vendor \.\/vendor$/,
+      /^(src\/[\w-]+\.js )+\.\/src\/$/, /^(src\/lib\/[\w-]+\.js )+\.\/src\/lib\/$/, /^werkzeug\/[\w.-]+\.mjs( werkzeug\/[\w.-]+\.mjs)* \.\/werkzeug\/$/];
     for (const k of kopien) expect(erlaubt.some((r) => r.test(k)), k).toBe(true);
     const ohneKommentar = bild.split("\n").filter((z) => !z.trim().startsWith("#")).join("\n");
     expect(ohneKommentar).not.toMatch(/design|marketing|docs|\.docx/);

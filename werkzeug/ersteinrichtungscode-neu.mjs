@@ -83,7 +83,7 @@ export async function ausfuehren(argv, env = process.env) {
     const ZE = await imp("server/lib/zugangscode-ersteinrichtung.mjs");
     const store = getStore({ name: "centric", consistency: "strong" });
     /* Review W13 L-1: Pfeffer gegen die vorhandenen Faktor-Kapseln prüfen, bevor irgendetwas geschrieben wird. */
-    const { pfefferGegenpruefen, NICHT_PRUEFBAR } = await imp("werkzeug/pfeffer-pruefen.mjs");
+    const { pfefferGegenpruefen, NICHT_PRUEFBAR } = await imp("server/lib/pfeffer-pruefen.mjs");
     const pp = await pfefferGegenpruefen(store, env.CENTRIC_PFEFFER);
     if (!pp.ok) return nein(pp.text);
 

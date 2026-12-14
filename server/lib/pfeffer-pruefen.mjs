@@ -1,6 +1,9 @@
 /* ==========================================================================
    PFEFFER GEGENPRÜFEN — für die Betreiberwerkzeuge (Review W13 L-1)
 
+   Liegt unter server/lib/, weil Werkzeuge aus dem Auslieferungsabbild sie laden
+   und server/ dort vollständig vorhanden ist.
+
    Die Werkzeuge kontofaktor-uebergeben, ersteinrichtungscode-neu,
    betreiber-2fa-zuruecksetzen und testbetrieb-anlegen schreiben gepfefferte
    Werte (Faktor-Geheimnisse, Code-Prüfwerte). Ein falscher Pfeffer (Tippfehler,
