@@ -292,9 +292,16 @@ describe("Oberfläche: der gestempelte Dienst ohne Plan (UI)", () => {
     expect(t).not.toContain("Heute frei");
   });
   it("MHeute: bestätigt — 8 h und „zählt im Stundenkonto“", () => {
-    const t = text(h(A.MHeute, { sitz: sitzFuer(betrieb({ [`a1|${HEUTE}`]: erfassungUngeplant({ bestaetigt: true }) })), akt, setTab() {}, oeffnen() {} }));
+    /* Die Bestätigung eines gestempelten Tages läuft über die Stempelkorrektur: Sie setzt `korrigiert`. */
+    const t = text(h(A.MHeute, { sitz: sitzFuer(betrieb({ [`a1|${HEUTE}`]: erfassungUngeplant({ bestaetigt: true, korrigiert: true }) })), akt, setTab() {}, oeffnen() {} }));
     expect(t).toContain("06:00–14:00 · 8,0 h");
     expect(t).toContain("Von der Leitung bestätigt — zählt im Stundenkonto.");
+  });
+  it("MHeute: Alteintrag ohne Prüfangabe — zählt wie bisher, heißt nicht „bestätigt“", () => {
+    const t = text(h(A.MHeute, { sitz: sitzFuer(betrieb({ [`a1|${HEUTE}`]: erfassungUngeplant({ bestaetigt: true }) })), akt, setTab() {}, oeffnen() {} }));
+    expect(t).toContain("06:00–14:00 · 8,0 h");
+    expect(t).toContain("Ohne Prüfangabe — zählt im Stundenkonto.");
+    expect(t).not.toContain("Von der Leitung bestätigt");
   });
   it("Tagesstart (Rechner): dieselbe Aussage", () => {
     const t = text(h(A.Tagesstart, { sitz: sitzFuer(betrieb({ [`a1|${HEUTE}`]: erfassungUngeplant() })), akt, gehZu() {}, oeffneTag() {} }));

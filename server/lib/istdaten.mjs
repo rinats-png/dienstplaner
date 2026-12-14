@@ -28,6 +28,7 @@
 import { dauerAm } from "./regelwerk.mjs";
 import { pauseZuLang } from "./zeitregeln.mjs";
 import { istPrueffall } from "./pruefstand.mjs";
+import { geplanterDienst } from "./zeiterfassung.mjs";
 
 export const ISTDATEN_TEXT = "Ist-Arbeitszeit für diese Rolle nicht personenbezogen verfügbar.";
 
@@ -159,6 +160,8 @@ function erfassungenImMonat(m, ym, trifft) {
 export const ZUR_PRUEFUNG_TEXT = "zur Prüfung, Planzeit vorläufig";
 /** … und eines ungeplanten Dienstes, der noch nicht bestätigt und deshalb noch nicht gezählt ist (WP-13). */
 export const UNGEPLANT_PRUEFUNG_TEXT = "ungeplant, zur Prüfung, noch nicht gezählt";
+/** … und eines Prüffalls an einem Tag, für den kein Dienst geplant ist: Dort zählt keine Planzeit. */
+export const PRUEFUNG_OHNE_PLAN_TEXT = "zur Prüfung, keine Planzeit an diesem Tag";
 /** Kennzeichnung eines bestätigten ungeplanten Dienstes. */
 export const UNGEPLANT_TEXT = "ungeplant";
 /** Der Grund im Korrekturereignis, wenn die Leitung einen Prüffall bestätigt (WP-13, C2). */
@@ -180,8 +183,15 @@ export const UNGEPLANT_ABWESEND_TEXT = "zählt wegen der Abwesenheit an diesem T
     pauseUeberAnwesenheit) — sie zählt 0 h, die Leitung prüft und berichtigt sie über die Korrektur. */
 export const PAUSE_ANWESENHEIT_TEXT = "Pause so lang wie die Anwesenheit oder länger, zählt 0 h, zur Prüfung";
 
-/** Der Kennzeichnungstext eines Prüffalls (art aus pruefHinweis: "lang" | "ungeplant"). */
-export const pruefFallText = (art) => (art === "ungeplant" ? UNGEPLANT_PRUEFUNG_TEXT : ZUR_PRUEFUNG_TEXT);
+/** Der Kennzeichnungstext eines Prüffalls (art aus pruefHinweis: "lang" | "ungeplant"; ohnePlan: siehe ohnePlanTag). */
+export const pruefFallText = (art, ohnePlan) => (art === "ungeplant" ? UNGEPLANT_PRUEFUNG_TEXT
+  : ohnePlan ? PRUEFUNG_OHNE_PLAN_TEXT : ZUR_PRUEFUNG_TEXT);
+
+/** Ist für die Person an diesem Tag kein Dienst geplant? Ohne die Person im Bestand keine Aussage (false). */
+export function ohnePlanTag(m, pid, datum) {
+  const p = ((m && m.personen) || []).find((x) => x && String(x.id) === String(pid));
+  return !!p && !geplanterDienst(m, p, datum);
+}
 
 /* Ein DAUER_NULL-Prüffall aus der Zeit vor der Marke (WP-14b, M3): Der Stempel trägt UNGEPLANTER_DIENST — dann
    gibt es keine Planzeit, die vorläufig zählen könnte; er ist „ungeplant“, nicht „Planzeit vorläufig“. */
@@ -198,20 +208,27 @@ const MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "A
  * P8: dieselben Prüffälle wie beim Monatsabschluss (istPrueffall), also auch ein Eintrag ohne `bestaetigt`, den die
  * Stempelbefunde (erfassungenZurPruefung) nicht zum Bestätigen anbieten — vorher sperrte er den Abschluss, der Export schwieg.
  * Mit `personId` nur die Fälle dieser Person. Ohne offene Fälle null.
- * @returns {null | {anzahl: number, monat: string, faelle: Array<{personId: string, datum: string, art: string}>, lang: number, ungeplant: number, text: string}}
+ * @returns {null | {anzahl: number, monat: string, faelle: Array<{personId: string, datum: string, art: string, ohnePlan?: boolean}>, lang: number, ungeplant: number, text: string}}
  */
 export function pruefHinweis(m, ym, personId) {
   const faelle = erfassungenImMonat(m, ym, (e) => zurPruefung(e) || istPrueffall(e))
     .filter((f) => personId === undefined || personId === null || String(f.personId) === String(personId))
-    .map(({ personId: pid, datum, erfassung }) => ({ personId: pid, datum, art: istUngeplant(erfassung) || ohnePlanDauerNull(m, pid, datum, erfassung) ? "ungeplant" : "lang" }));
+    .map(({ personId: pid, datum, erfassung }) => {
+      const art = istUngeplant(erfassung) || ohnePlanDauerNull(m, pid, datum, erfassung) ? "ungeplant" : "lang";
+      return { personId: pid, datum, art, ...(art === "lang" && ohnePlanTag(m, pid, datum) ? { ohnePlan: true } : {}) };
+    });
   if (!faelle.length) return null;
   const [j, mo] = String(ym).split("-");
   const monat = `${MONATE[Number(mo) - 1] || mo} ${j}`;
   const n = faelle.length;
   const lang = faelle.filter((f) => f.art === "lang").length, ungeplant = n - lang;
   const teile = [];
-  if (lang) teile.push(`${lang === 1 ? "1 Ist-Zeit" : `${lang} Ist-Zeiten`} im ${monat} zur Prüfung: Bis zur Bestätigung zählen dort `
+  const ohnePlan = faelle.filter((f) => f.ohnePlan).length, mitPlan = lang - ohnePlan;
+  const istZeiten = (x) => (x === 1 ? "1 Ist-Zeit" : `${x} Ist-Zeiten`);
+  if (mitPlan) teile.push(`${istZeiten(mitPlan)} im ${monat} zur Prüfung: Bis zur Bestätigung zählen dort `
     + "im Stundenkonto und in der Lohnausgabe vorläufig die Planzeiten.");
+  if (ohnePlan) teile.push(`${istZeiten(ohnePlan)} im ${monat} zur Prüfung an ${ohnePlan === 1 ? "einem Tag" : "Tagen"} ohne geplanten Dienst: `
+    + "Dort gibt es keine Planzeit, die vorläufig zählen könnte.");
   if (ungeplant) teile.push(`${ungeplant === 1 ? "1 ungeplanter Dienst" : `${ungeplant} ungeplante Dienste`} im ${monat} zur Prüfung: `
     + "Bis zur Bestätigung durch die Leitung zählen sie nicht im Stundenkonto und nicht in der Lohnausgabe (es gibt keine Planzeit).");
   return { anzahl: n, monat, faelle, lang, ungeplant, text: teile.join(" ") };
@@ -242,7 +259,7 @@ export function vormonateMitPruefung(m, ym, personId, monate = 12) {
 export function exportWarnung(m, ym) {
   const h = pruefHinweis(m, ym);
   if (!h) return null;
-  return [h.text, `Betroffen: ${h.faelle.map((f) => `${f.datum} (${pruefFallText(f.art)})`).join(", ")}.`, "Trotzdem jetzt ausgeben?"].join("\n\n");
+  return [h.text, `Betroffen: ${h.faelle.map((f) => `${f.datum} (${pruefFallText(f.art, f.ohnePlan)})`).join(", ")}.`, "Trotzdem jetzt ausgeben?"].join("\n\n");
 }
 
 /**

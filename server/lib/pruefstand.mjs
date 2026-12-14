@@ -9,7 +9,8 @@
        "zur_pruefung"  wartet auf die Prüfung
 
    Einträge ohne das Feld werden NICHT nachträglich gedeutet: Gilt die Zeit, heißt der Zustand „ohne Angabe“ (außer eine
-   Korrektur oder eine freigegebene Selbstauskunft steht am Eintrag — dann ist die Person belegt). Rein, ohne Ablage.
+   Korrektur oder eine freigegebene Selbstauskunft steht am Eintrag — dann ist die Person belegt). „Ohne Angabe“ wird nie
+   „bestätigt“ genannt. Rein, ohne Ablage.
    ========================================================================== */
 
 export const PRUEFSTAND = Object.freeze({
@@ -43,8 +44,14 @@ export const istAutomatisch = (e) => pruefstandVon(e) === PRUEFSTAND.AUTOMATISCH
     die ist ein Antrag (offen) oder entschieden (abgelehnt, zurückgezogen). Auch ein Eintrag ohne das Feld `bestaetigt`. */
 export const istPrueffall = (e) => objekt(e) && e.bestaetigt !== true && !objekt(e.selbstauskunft);
 
-/** Die Bezeichnung in Listen und Ausgaben. Alteinträge ohne Angabe heißen wie bisher „bestätigt“. */
-export const bestaetigtText = (e) => (istAutomatisch(e) ? AUTOMATISCH_TEXT : e && e.bestaetigt ? "bestätigt" : "nicht bestätigt");
+export const OHNE_ANGABE_TEXT = "ohne Prüfangabe";
+
+/** Die Bezeichnung in Listen und Ausgaben. „bestätigt“ nur, wenn eine Person belegt ist; Alteinträge: „ohne Prüfangabe“. */
+export function bestaetigtText(e) {
+  if (!(e && e.bestaetigt)) return "nicht bestätigt";
+  const stand = pruefstandVon(e);
+  return stand === PRUEFSTAND.PERSON ? "bestätigt" : stand === PRUEFSTAND.AUTOMATISCH ? AUTOMATISCH_TEXT : OHNE_ANGABE_TEXT;
+}
 
 /** Die Ist-Zeit, wie die Stempeluhr sie neu schreibt: ohne Prüfanlass „automatisch“, sonst „zur Prüfung“. */
 export const vomStempel = (e) => ({ ...e, pruefstand: e.bestaetigt === true ? PRUEFSTAND.AUTOMATISCH : PRUEFSTAND.ZUR_PRUEFUNG });

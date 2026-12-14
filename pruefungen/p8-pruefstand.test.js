@@ -13,8 +13,11 @@ import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { PRUEFSTAND, pruefstandVon, istPrueffall, bestaetigtText, AUTOMATISCH_TEXT } from "../server/lib/pruefstand.mjs";
-import { istZeitFuer, pruefHinweis, exportWarnung, erfassungenZurPruefung } from "../src/istdaten.js";
+import { PRUEFSTAND, pruefstandVon, istPrueffall, bestaetigtText, AUTOMATISCH_TEXT, OHNE_ANGABE_TEXT } from "../server/lib/pruefstand.mjs";
+import { istZeitFuer, pruefHinweis, exportWarnung, erfassungenZurPruefung, ZUR_PRUEFUNG_TEXT, PRUEFUNG_OHNE_PLAN_TEXT } from "../src/istdaten.js";
+import { ABLAUF } from "../src/ansichten/ablauf.jsx";
+import { vollExport } from "../src/lib/fachlogik.js";
+import { leererMandant, zugangsPerson } from "../src/lib/mandant-anlage.js";
 import { offenePunkte } from "../server/lib/monatsabschluss.mjs";
 import { einsatzUebersicht } from "../server/lib/einsatz-uebersicht.mjs";
 import { regelHinweise } from "../server/lib/zeitregeln.mjs";
@@ -41,7 +44,9 @@ describe("eine Definition der Zustände", () => {
     /* Die Marke allein macht nichts gültig. */
     expect(pruefstandVon({ ...ALT, bestaetigt: false, pruefstand: "person" })).toBe("zur_pruefung");
     expect([bestaetigtText(AUTO), bestaetigtText(ALT), bestaetigtText({ bestaetigt: false })])
-      .toEqual([AUTOMATISCH_TEXT, "bestätigt", "nicht bestätigt"]);
+      .toEqual([AUTOMATISCH_TEXT, OHNE_ANGABE_TEXT, "nicht bestätigt"]);
+    expect([{ ...ALT, pruefstand: "person" }, { ...ALT, korrigiert: true }, { ...ALT, selbstauskunft: { status: "genehmigt" } },
+      { ...ALT, pruefstand: "zur_pruefung" }].map(bestaetigtText)).toEqual(["bestätigt", "bestätigt", "bestätigt", OHNE_ANGABE_TEXT]);
   });
 
   it("die Rechnung ist mit und ohne Zustand gleich", () => {
@@ -77,6 +82,36 @@ describe("eine Definition der Zustände", () => {
     const nurGueltig = { ...m, erfassung: { [`a1|2026-11-02`]: AUTO, [`a1|2026-11-03`]: ALT } };
     expect(offenePunkte(nurGueltig, "2026-11").zurPruefung).toBe(0);
     expect(exportWarnung(nurGueltig, "2026-11")).toBe(null);
+  });
+
+  it("Prüfhinweis: ohne geplanten Dienst wird keine vorläufige Planzeit behauptet", () => {
+    const offen = { start: "06:00", ende: "14:00", bestaetigt: false };
+    const m = { personen: [{ id: "a1", eintritt: "2020-01-01" }], dienstarten: [F], einstempeln: {}, abwesenheiten: [],
+      abweichungen: { [`a1|${VOR}`]: "F" }, erfassung: { [`a1|${TAG}`]: offen } };
+    const ohne = pruefHinweis(m, "2026-11");
+    expect(ohne.faelle).toEqual([{ personId: "a1", datum: TAG, art: "lang", ohnePlan: true }]);
+    expect(ohne.text).toMatch(/ohne geplanten Dienst: Dort gibt es keine Planzeit/);
+    expect(ohne.text).not.toMatch(/vorläufig die Planzeiten/);
+    expect(exportWarnung(m, "2026-11")).toContain(`${TAG} (${PRUEFUNG_OHNE_PLAN_TEXT})`);
+    expect(exportWarnung(m, "2026-11")).not.toContain(ZUR_PRUEFUNG_TEXT);
+    /* Gemischt: der geplante Tag behält seinen Satz, gezählt wird wie bisher. */
+    const beide = pruefHinweis({ ...m, erfassung: { ...m.erfassung, [`a1|${VOR}`]: offen } }, "2026-11");
+    expect(beide).toMatchObject({ anzahl: 2, lang: 2, ungeplant: 0 });
+    expect(beide.faelle.map((f) => !!f.ohnePlan)).toEqual([false, true]);
+    expect(beide.text).toMatch(/1 Ist-Zeit im November 2026 zur Prüfung: .*vorläufig die Planzeiten\. 1 Ist-Zeit .* an einem Tag ohne geplanten Dienst/);
+  });
+
+  it("Anzeige, Zähler und Vollexport nennen einen Alteintrag „ohne Prüfangabe“, nicht „bestätigt“", () => {
+    const erfassung = { "a1|2026-11-02": ALT, "a1|2026-11-03": AUTO, "a1|2026-11-04": { ...ALT, pruefstand: "person" },
+      "a1|2026-11-05": { ...ALT, ungeplant: true } };
+    const station = ABLAUF[ABLAUF.length - 1];
+    expect(station.stand({ erfassung, anfragen: [] }))
+      .toBe(`1 bestätigte Zeiten · 2 ohne Prüfangabe · 1 ${AUTOMATISCH_TEXT} · 0 Vorgänge`);
+    const m = leererMandant("P8", "pflege");
+    m.personen = [{ ...zugangsPerson("mitarbeiter", m.einheiten[0].id, 1), id: "a1" }];
+    m.erfassung = erfassung;
+    expect(vollExport(m).erfassung.map((z) => z.status))
+      .toEqual([OHNE_ANGABE_TEXT, AUTOMATISCH_TEXT, "bestätigt", `ungeplant, ${OHNE_ANGABE_TEXT}`]);
   });
 
   it("Einsatzübersicht kennzeichnet nur automatisch Übernommenes; ein Alteintrag sieht aus wie bisher", () => {

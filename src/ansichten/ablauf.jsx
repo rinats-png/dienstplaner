@@ -13,14 +13,15 @@ import { rolle, anzahlWort } from "../lib/rollen.js";
 import { Logo } from "../ui/logo.jsx";
 import { AblaufUebersicht } from "../komponenten/uebersichten-2.jsx";
 import { useDialogFokus } from "../ui/dialogfokus.js";
-import { giltAlsIst, istAutomatisch } from "../../server/lib/pruefstand.mjs";
+import { giltAlsIst, pruefstandVon, PRUEFSTAND, AUTOMATISCH_TEXT, OHNE_ANGABE_TEXT } from "../../server/lib/pruefstand.mjs";
 
 
-/* P8: „bestätigt“ heißt gültig und nicht bloß automatisch übernommen — beides wird getrennt genannt. */
+/* P8: „bestätigt“ zählt nur gültige Zeiten mit belegter Person — ohne Prüfangabe und automatisch Übernommenes getrennt. */
 function zeitenStand(m) {
-  const gueltig = Object.values(m.erfassung || {}).filter(giltAlsIst);
-  const auto = gueltig.filter(istAutomatisch).length;
-  return `${gueltig.length - auto} bestätigte Zeiten${auto ? ` · ${auto} automatisch übernommen, nicht geprüft` : ""}`;
+  const staende = Object.values(m.erfassung || {}).filter(giltAlsIst).map(pruefstandVon);
+  const zahl = (s) => staende.filter((x) => x === s).length;
+  const ohne = zahl(PRUEFSTAND.OHNE_ANGABE), auto = zahl(PRUEFSTAND.AUTOMATISCH);
+  return `${zahl(PRUEFSTAND.PERSON)} bestätigte Zeiten${ohne ? ` · ${ohne} ${OHNE_ANGABE_TEXT}` : ""}${auto ? ` · ${auto} ${AUTOMATISCH_TEXT}` : ""}`;
 }
 
 /**
