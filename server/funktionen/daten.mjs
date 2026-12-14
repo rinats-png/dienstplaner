@@ -4080,6 +4080,7 @@ async function behandeln(req, context, ctx) {
             markieren("KONFLIKT");
             neu.markierungen = markierungen;
             neu.konfliktGrund = IST_VORHANDEN;
+            neu.konfliktAb = Array.isArray(neu.korrekturen) ? neu.korrekturen.length : 0;
           }
           if (mitErfassung && !korrigiert && !istVorhanden) {
             const mitPause = (e) => (pauseMin !== undefined ? { ...e, pause: pauseMin } : e);

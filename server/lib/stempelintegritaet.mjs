@@ -52,7 +52,7 @@
 /** Kennzeichen, die nur der Server setzt; eine Kopie darf weniger tragen. */
 /* F23 (a), W183: `standortGeloescht` (Tag der Löschung der Standort-Ergebnisse) setzt nur der Löschweg des Servers
    (standortloeschung.mjs, standortLoeschen; CENTRIC_LOESCHWEG_KONTROLLIERT). Ohne Schalter kommt er nicht vor. */
-const KENNZEICHEN = new Set(["markierungen", "konfliktGrund", "standortGeloescht"]);
+const KENNZEICHEN = new Set(["markierungen", "konfliktGrund", "konfliktAb", "standortGeloescht"]);
 const KORREKTUREN = "korrekturen";
 /** Korrekturanträge (WP-14) liegen am Stempel; geschrieben werden sie nur von den Antrags-Wegen des Servers. */
 const ANTRAEGE = "antraege";
@@ -65,7 +65,7 @@ import { gemesseneDauerMin, dauerMinText } from "./istdaten.mjs";
 import { ketteAn } from "./kette.mjs";
 import { zweiterAbschnittLage } from "./schutzpruefung.mjs";
 import { PRUEFSTAND } from "./pruefstand.mjs";
-import { geteilterPlanDienst, IST_VORHANDEN } from "./modul-stempelabschnitt.mjs";
+import { geteilterPlanDienst, konfliktUngeklaert } from "./modul-stempelabschnitt.mjs";
 import { synchron, TAKT } from "./nachgeben.mjs";
 import { schreibwegPruefen } from "./zeitmodell.mjs";
 
@@ -695,7 +695,7 @@ export function korrekturAnhaengen(m, k, wer, jetzt, id, opt = {}) {
   if (sa && sa.status === "offen")
     return { status: 409, grund: "Für diesen Tag liegt ein offener Antrag vor. Bitte ihn zuerst ablehnen oder zurückziehen lassen." };
   /* P1: Beim Konflikt „Ist-Zeit lag schon vor“ darf die Leitung genau diese Zeit bestätigen — sonst bliebe er stehen. */
-  const konfliktOffen = stempel.konfliktGrund === IST_VORHANDEN && !(objekt(alt) && alt.korrigiert === true);
+  const konfliktOffen = konfliktUngeklaert(stempel);
   if (objekt(alt) && alt.bestaetigt && alt.start === start && alt.ende === ende && gleichePause && !altbestandUngeplant && !z2Gegeben && !konfliktOffen)
     return { status: 409, grund: "Diese Zeit ist schon so bestätigt — nichts zu korrigieren." };
   /* WP-14b (M2): Ein Stempel aus der Herbstnacht, dessen Uhrzeiten nicht zur gemessenen Dauer passen, lässt

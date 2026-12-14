@@ -107,6 +107,16 @@ describe("Stempel nach bestätigtem oder beantragtem Nachtrag", { timeout: 12000
     expect(offenePunkte(n, "2026-11").offeneStempel).toBe(0);
   });
 
+  it("eine schon vorher korrigierte Ist-Zeit klärt den später eintreffenden Stempel nicht", async () => {
+    await raumAnlegen("p1-korr", { erfassung: { [K]: { start: "06:00", ende: "17:00", pause: 45, bestaetigt: true, korrigiert: true } } });
+    await stempelNachreichen("p1-korr");
+    const m = await mandant("p1-korr");
+    expect(m.einstempeln[K]).toMatchObject({ konfliktGrund: "ist_vorhanden", konfliktAb: 0 });
+    expect(offenePunkte(m, "2026-11").offeneStempel).toBe(1);
+    const k = await korrigieren("p1-korr", "06:00", "17:00", 45);
+    expect(k.status, k.fehler).toBe(200);
+    expect(offenePunkte(await mandant("p1-korr"), "2026-11").offeneStempel).toBe(0);
+  });
   it("offener Antrag bleibt erhalten; die Freigabe ist wegen des Stempels verweigert", async () => {
     await raumAnlegen("p1-offen");
     const rumpf = await nachtragen("p1-offen", { freigeben: false });

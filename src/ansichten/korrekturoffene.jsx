@@ -8,7 +8,7 @@ import { NUM } from "../ui/thema.js";
 import { fKurz } from "../lib/datum.js";
 import { Pill, Btn } from "../ui/bausteine.jsx";
 import { MARKIERUNG_TEXT, endeFehlt } from "../stempelvorgang.js";
-import { zweitesPaarFehltPruefer } from "../../server/lib/modul-stempelabschnitt.mjs";
+import { zweitesPaarFehltPruefer, konfliktUngeklaert } from "../../server/lib/modul-stempelabschnitt.mjs";
 import { ZeitFormular, monatGesperrt } from "./korrekturen.jsx";
 import { zweiterAbschnittLage } from "../../server/lib/schutzpruefung.mjs";
 import { pauseZuLang } from "../../server/lib/zeitregeln.mjs";
@@ -60,7 +60,7 @@ export function KorrekturOffene({ sitz, ym, akt, offenStart = null }) {
     const laeuft = !!e.start && !!abschnitt && !!abschnitt.start && !abschnitt.ende && !endeFehlt(datum, abschnitt) && !fehlt2
       && !marken.includes("KONFLIKT") && !marken.includes("START_VERALTET") && !marken.includes("START_FEHLT")
       && !(ist && String(ist.grund || "").startsWith("GETEILT_PRUEFEN"));
-    if (offenerFall && !(ist && ist.bestaetigt === true && ist.korrigiert === true)) (laeuft ? laufend : fehlend).push({ pid, datum, e, ist, fehlt2 });
+    if (offenerFall && !(ist && ist.bestaetigt === true && ist.korrigiert === true && !konfliktUngeklaert(e))) (laeuft ? laufend : fehlend).push({ pid, datum, e, ist, fehlt2 });
     const person = m.personen.find((q) => String(q.id) === String(pid));
     /* WP-14b (M3): auch eine früher korrigierte Ist-Zeit ohne Marke — sie zählte nie (DAUER_NULL-Tag ohne Plan). */
     if (marken.includes("UNGEPLANTER_DIENST") && ist && ist.bestaetigt === true && !istUngeplant(ist)

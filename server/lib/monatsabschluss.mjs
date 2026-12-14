@@ -78,6 +78,7 @@ import { abschlussPersonenRaeumen } from "./aufbewahrung.mjs";
 import { ketteAn } from "./kette.mjs";
 /* W93: Lesender Stand des Abschlusses als Blattmodul (kein Importzyklus über modul-berichtigung.mjs); hier weiter exportiert. */
 import { MONAT, ABSCHLUSS_FELD, monatVon, abschlussEintrag, monatAbgeschlossen } from "./monatsabschluss-stand.mjs";
+import { konfliktUngeklaert } from "./modul-stempelabschnitt.mjs";
 export { MONAT, ABSCHLUSS_FELD, monatVon, abschlussEintrag, monatAbgeschlossen };
 /** W52: dieselbe Person — mit Einzelrecht-Schalter auch eine zweite Identität (gleiche Personalnummer). */
 /* Drift-Wächter (intelligence-rechenpool-planer, -planer-projektion): Dieses Modul liegt in der Rechenkette des Planers und
@@ -421,7 +422,7 @@ export function* offenePunkteSchritte(m, monat, opt) {
     const a2offen = objekt(e.abschnitt2) && !!e.abschnitt2.start && !e.abschnitt2.ende;
     const fall = !e.start || !e.ende || a2offen || marken.includes("KONFLIKT") || marken.includes("START_VERALTET") || marken.includes("START_FEHLT")
       || (zweitesFehlt !== null && zweitesFehlt(k, e) === true);
-    if (fall && !(objekt(ist) && ist.bestaetigt === true && ist.korrigiert === true)) offeneStempel++;
+    if (fall && !(objekt(ist) && ist.bestaetigt === true && ist.korrigiert === true && !konfliktUngeklaert(e))) offeneStempel++;
   }
   for (const k of Object.keys(erf)) {
     if ((++n & (TAKT - 1)) === 0) yield;

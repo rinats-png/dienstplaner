@@ -27,6 +27,10 @@ const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 export const GETEILT_PRUEFEN = "GETEILT_PRUEFEN";
 /** konfliktGrund am Stempel (P1): beim Ausstempeln lag schon eine bestätigte Ist-Zeit oder ein offener Antrag vor. */
 export const IST_VORHANDEN = "ist_vorhanden";
+/** Noch nicht geklärt, solange seit dem Konflikt keine Stempelkorrektur dazukam (`konfliktAb` = Zahl davor). Eine schon
+ *  vorher korrigierte Ist-Zeit (`korrigiert`) klärt den neuen Stempel nicht. */
+export const konfliktUngeklaert = (stempel) => !!stempel && stempel.konfliktGrund === IST_VORHANDEN
+  && (Array.isArray(stempel.korrekturen) ? stempel.korrekturen.length : 0) <= (stempel.konfliktAb || 0);
 /** Kennzeichen eines ersten Paars, nach dem kein zweites beginnt (unvollständig oder ungeklärt). */
 const ERSTES_PAAR_UNKLAR = ["START_FEHLT", "START_VERALTET", "KONFLIKT", "DAUER_NULL"];
 /** Kennzeichen am zweiten Paar, die die Ist-Zeit zur Prüfung stellen. */
