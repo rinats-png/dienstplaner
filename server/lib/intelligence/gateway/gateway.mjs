@@ -496,6 +496,8 @@ export function erzeugeGateway(o) {
         if (!treffer) await speicher.schreiben({ raum: sitzung.bestand, fingerprint: fp, funktion: anfrage.funktion, ergebnis, sperrliste });
         ctxId = await speicher.kontextSchreiben({ raum: sitzung.bestand, betriebId: String(bestand.mandanten[idx].id), rolle: sitzung.rolle, funktion: anfrage.funktion, fingerprint: fp,
           versionen: { ...o.versionen, ...o.kiVersionen, schema: SCHEMA_VERSION }, stufen: treffer || !stufeErreicht ? [] : [stufeErreicht], pruefCodes: [], treffer, paket });
+        /* G12: auch das Ablegen dauert; „vor der Rückgabe“ heißt danach. */
+        await weiterDarf();
       }
 
       /* Rückfall: kein Fehler nach außen, Kernanwendung bleibt nutzbar. */

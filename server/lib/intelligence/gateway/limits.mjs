@@ -176,6 +176,8 @@ export class Limits {
     const monat = iso.slice(0, 7);
     const tag = iso.slice(0, 10);
     let s = this.betrieb.get(key);
+    /* B6 auch über den Neustart: liegt die Uhr vor dem geladenen Stand, wird gesperrt statt zurückgesetzt. */
+    if ((s && (monat < s.monat || tag < s.tag)) || tag < this.gesamt.tag) throw new GatewayFehler("KI_LIMIT", "Zeitgeber unbrauchbar.");
     if (!s) {
       if (this.betrieb.size >= MAX_SCHLUESSEL) throw new GatewayFehler("KI_LIMIT", "Zu viele Betriebe im Zähler.");
       s = Limits._neu(monat, tag);
@@ -453,11 +455,10 @@ export class Limits {
 
   /** Vorabanzeige (I-3) aus dem Stand des Betriebs; bucht nichts. */
   vorab(betrieb, credits, kostenMaxMikroEuro = 0) {
-    let tarif = null;
-    try { tarif = tarifGueltig(this.k.tarifFuer(betrieb)); } catch { tarif = null; }
     const l = this._lesen(betrieb);
-    const grenzen = this.k.grenzenFuer ? this._tarif(betrieb, l.monat) : null;
-    return vorabanzeige({ tarif, grenzen, verbrauchtCredits: l.creditsMonat, verbrauchtMikroEuro: l.kostenMonat, credits, kostenMaxMikroEuro });
+    /* Dieselben Grenzen wie beim Reservieren: gelten gebuchte Grenzen, gibt es keinen Rückgriff auf den Klartarif. */
+    const grenzen = this._tarif(betrieb, l.monat);
+    return vorabanzeige({ tarif: null, grenzen, verbrauchtCredits: l.creditsMonat, verbrauchtMikroEuro: l.kostenMonat, credits, kostenMaxMikroEuro });
   }
 
   /**

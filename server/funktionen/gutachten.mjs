@@ -35,6 +35,9 @@ const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
 const PLANUNG = new Set(["leitung", "planer"]);
 const FREMD = (s) => s.demo === true || s.nurSicherung === true || s.intelligence === true || s.platzhalter === true;
 
+/** Darf F18 in diesem Betrieb jetzt antworten (Notschalter, Steuerung des Betriebs)? */
+const betriebFrei = (s, mandant) => !!mandant && !kiNotschalterGreift(s.bestand, mandant.id) && kiBetriebsEntscheidung(mandant.einstellungen, "F18") === "OK";
+
 /** Fehlercode des Kerns → Antwort. Nie ein Text aus dem Kern (er könnte Daten nennen). */
 function kernFehler(e) {
   const c = e && typeof e.code === "string" ? e.code : "";
@@ -75,8 +78,7 @@ export async function gutachtenBehandeln(req, an = GUTACHTEN_AN) {
     if (!PLANUNG.has(rolleWirksam)) return antwort({ fehler: "Keine Berechtigung." }, 403);
 
     /* Zweite Ebene: der Betrieb. Nicht freigegeben, pausiert oder unlesbar: für die Oberfläche „nicht vorhanden“. */
-    const mandant = eigenerMandant(bestand, s);
-    const frei = !!mandant && !kiNotschalterGreift(s.bestand, mandant.id) && kiBetriebsEntscheidung(mandant.einstellungen, "F18") === "OK";
+    const frei = betriebFrei(s, eigenerMandant(bestand, s));
     if (istStatus) return antwort({ verfuegbar: frei });
     if (!frei) return antwort({ fehler: "Gibt es nicht." }, 404);
 
@@ -94,6 +96,8 @@ export async function gutachtenBehandeln(req, an = GUTACHTEN_AN) {
       try {
         auftragId = await verbessernZaehlAuftrag({ store: store(), sitzung, ym: r.ym, jetzt: new Date(), auswerten: async (ergebnis) => {
           const neu = await bestandLesen(store(), s.bestand);
+          /* Gesperrt, während der Auftrag wartete oder rechnete: keine Zahlen. */
+          if (!betriebFrei(s, eigenerMandant(neu && neu.bestand, s))) return null;
           return verbesserungZaehlen({ sitzung, bestand: neu && neu.bestand, ym: r.ym, heute: laufenderTag(), ergebnis });
         } });
       } catch { auftragId = null; }

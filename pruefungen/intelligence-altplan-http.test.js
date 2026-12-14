@@ -9,10 +9,17 @@
 
    Feste Plantage im Jahr 2099; keine Abhängigkeit von Wochentag oder Monatsgrenze.
    ========================================================================== */
-import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+
+/* Hülle um den echten Kern: Ist `kern.fehler` gesetzt, wirft er ihn (für H6). */
+const kern = vi.hoisted(() => ({ fehler: null }));
+vi.mock("../server/lib/intelligence/funktionen/altplan.mjs", async (original) => {
+  const echt = await original();
+  return { ...echt, altplanVorschau: (o) => { if (kern.fehler) throw kern.fehler; return echt.altplanVorschau(o); } };
+});
 
 const WIRT = "127.0.0.1:3000";
 let wurzel, laden, daten, modul, B, schutz, grenze, kontoSchreiben, ablageSchluessel;
@@ -145,5 +152,15 @@ describe("WP-I19: Altplan-Vorschau über HTTP", () => {
     schutz.GRENZEN.altplanvorschau = { ...grenze, versuche: 1 };
     await vorschau(T.lt2);
     expect((await vorschau(T.lt2)).http).toBe(429);
+  });
+
+  it("H6 unerwarteter Fehler: feste 500-Antwort; der Text der Ausnahme verlässt den Handler nicht (nicht ins Serverprotokoll)", async () => {
+    an();
+    kern.fehler = new Error("Zeile für VZEBRAma NZEBRAma unlesbar");
+    try {
+      const r = await vorschau(T.lt);   // ein Wurf landete in server.mjs samt Meldung im Protokoll
+      expect(r.http).toBe(500);
+      expect(r.text).not.toContain("ZEBRA");
+    } finally { kern.fehler = null; }
   });
 });
