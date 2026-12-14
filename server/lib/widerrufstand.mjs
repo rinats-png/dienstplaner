@@ -119,14 +119,14 @@ async function raeume(store) {
   return aus;
 }
 
-/** Jeden lesbaren Kern besuchen. @returns {Promise<number>} unlesbare Räume */
-async function jeKern(store, arbeit) {
+/** Jeden lesbaren Kern besuchen (alle Räume oder `nur` diese). @returns {Promise<string[]>} unlesbare Räume */
+async function jeKern(store, arbeit, nur = null) {
   const { bestandKernLesenStreng } = await import("./bestand.mjs");
-  let unlesbar = 0;
-  for (const raum of await raeume(store)) {
+  const unlesbar = [];
+  for (const raum of nur || await raeume(store)) {
     let g;
     try { g = await bestandKernLesenStreng(store, raum); } catch { g = null; }
-    if (!g || !g.bestand) { unlesbar++; continue; }
+    if (!g || !g.bestand) { unlesbar.push(raum); continue; }
     await arbeit(raum, g.bestand);
   }
   return unlesbar;
@@ -147,17 +147,18 @@ export async function einschraenkungenNachtragen(store, liste) {
 }
 
 /**
- * Das Buch auf die Ablage anwenden (Serverstart, Wiederherstellung): Wer laut Buch ruht, ruht; wer laut Buch ausgeschieden
- * ist und in der Ablage noch gilt, verliert seine Zugänge. Ein künftiger Austritt wird als Datum übernommen.
- * @returns {Promise<{ruht: number, beendet: number, unlesbar: number}>}
+ * Ein Durchgang: das Buch auf die Ablage (alle Räume oder `nur` diese) anwenden. Ein Fehler an einem Raum hält die
+ * anderen nicht auf; er steht in `gescheitert`. Wirft nur, wenn der gemeinsame Bestand (Buch, Raumliste) nicht prüfbar ist.
+ * `zahlen` wird fortgeschrieben.
  */
-export async function widerrufstandAnwenden(store, { jetzt = new Date() } = {}) {
+async function anwenden(store, { jetzt, zahlen, nur = null }) {
   const offen = offeneEinschraenkungen(await kontobuchGeprueft(store));
-  const zahlen = { ruht: 0, beendet: 0, unlesbar: 0 };
-  if (!offen.size) return zahlen;
+  /** @type {string[]} */ const gescheitert = [];
+  /** @type {any} */ let fehler = null;
+  if (!offen.size) return { unlesbar: [], gescheitert, fehler };
   const heute = betriebstag(jetzt);
   const { ruheNachtragen } = await import("./bestand.mjs");
-  zahlen.unlesbar = await jeKern(store, async (raum, kern) => {
+  const raumAnwenden = async (raum, kern) => {
     const nachtragen = [], beenden = [];
     for (const x of personenIm(raum, kern).values()) {
       const zeilen = offen.get(x.wer);
@@ -173,6 +174,7 @@ export async function widerrufstandAnwenden(store, { jetzt = new Date() } = {}) 
       if (wirksam) beenden.push(wer);
       if (ruhen || datum) nachtragen.push({ ...wer, ruht: ruhen, austritt: datum });
     }
+    /* Erst beenden, dann ruhen: Nach einem Abbruch dazwischen findet der nächste Durchgang die Personen noch geltend. */
     if (beenden.length) {
       const { zugaengeDerPersonenZurueckziehen } = await import("./wiedereintritt-zugaenge.mjs");
       const r = await zugaengeDerPersonenZurueckziehen(store, { raum, personen: beenden, durch: "Rückkehr der Person" });
@@ -180,8 +182,49 @@ export async function widerrufstandAnwenden(store, { jetzt = new Date() } = {}) 
     }
     if (nachtragen.length) await ruheNachtragen(store, raum, nachtragen);
     zahlen.ruht += nachtragen.filter((x) => x.ruht).length;
-  });
-  return zahlen;
+  };
+  const unlesbar = await jeKern(store, async (raum, kern) => {
+    try { await raumAnwenden(raum, kern); }
+    catch (e) { gescheitert.push(raum); fehler = fehler || e; }
+  }, nur);
+  return { unlesbar, gescheitert, fehler };
+}
+
+const raumFehler = ({ gescheitert, fehler }) => new Error(
+  `Abgleich in ${gescheitert.length} Raum/Räumen gescheitert (${fehler && fehler.message ? fehler.message : fehler}).`, { cause: fehler });
+
+/**
+ * Das Buch auf die Ablage anwenden (Wiederherstellung; Serverstart über widerrufstandBeimStart): Wer laut Buch ruht,
+ * ruht; wer laut Buch ausgeschieden ist und in der Ablage noch gilt, verliert seine Zugänge. Ein künftiger Austritt wird
+ * als Datum übernommen.
+ * @returns {Promise<{ruht: number, beendet: number, unlesbar: number}>}
+ */
+export async function widerrufstandAnwenden(store, { jetzt = new Date() } = {}) {
+  const zahlen = { ruht: 0, beendet: 0 };
+  const r = await anwenden(store, { jetzt, zahlen });
+  if (r.gescheitert.length) throw raumFehler(r);
+  return { ...zahlen, unlesbar: r.unlesbar.length };
+}
+
+/**
+ * Serverstart: wie widerrufstandAnwenden, aber vorübergehende Fehler begrenzt wiederholen, bevor das Tor schließt.
+ * Wiederholt werden nur die Räume, die gescheitert oder nicht lesbar waren.
+ * @returns {Promise<{ruht: number, beendet: number, unlesbar: number}>}
+ */
+export async function widerrufstandBeimStart(store, { jetzt = new Date(), versuche = 3, pause = 1000 } = {}) {
+  const zahlen = { ruht: 0, beendet: 0 };
+  /** @type {string[]|null} */ let nur = null;
+  for (let n = 1; ; n++) {
+    let r = null;
+    try { r = await anwenden(store, { jetzt, zahlen, nur }); }
+    catch (e) { if (n >= versuche) throw e; }
+    if (r) {
+      if (!r.gescheitert.length && (!r.unlesbar.length || n >= versuche)) return { ...zahlen, unlesbar: r.unlesbar.length };
+      if (n >= versuche) throw raumFehler(r);
+      nur = [...r.gescheitert, ...r.unlesbar];
+    }
+    await new Promise((ok) => setTimeout(ok, pause * n));
+  }
 }
 
 /**
@@ -225,7 +268,7 @@ export async function alleZugaengeRuhen(store, { jetzt = new Date() } = {}) {
     await store.setJSON(b.key, gesperrtesKonto(v, GRUND, am));
     zahlen.verwalter++;
   }
-  zahlen.unlesbar = await jeKern(store, async (raum, kern) => {
+  zahlen.unlesbar = (await jeKern(store, async (raum, kern) => {
     const ruhen = [];
     for (const m of kern.mandanten || []) {
       const ids = (m && Array.isArray(m.personen) ? m.personen : []).filter(hatKennung).map((p) => String(p.id));
@@ -241,7 +284,7 @@ export async function alleZugaengeRuhen(store, { jetzt = new Date() } = {}) {
       const ids = (m && Array.isArray(m.personen) ? m.personen : []).filter(hatKennung).map((p) => String(p.id));
       if (ids.length) zahlen.einladungen += (await einladungenDerPersonenWiderrufen(store, { raum, mandantId: m.id, personen: ids })).length;
     }
-  });
+  })).length;
   return zahlen;
 }
 

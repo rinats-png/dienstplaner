@@ -908,8 +908,13 @@ async function widerrufstandBeurteilen({ zustandsVerz, ziel, stufe, erwartet, oh
   throw new SicherungsFehler("Kein verlässlicher Widerrufstand: Ob die Bücher im Zustandsverzeichnis aktuell sind, ist an diesem Ziel "
     + "nicht erkennbar (neuer Server, leeres Ziel oder älterer Zustand). Entweder --widerrufstand <Marke> (vom bisherigen Server "
     + "bzw. aus der getrennten Verwahrung) oder --ohne-widerrufstand <Aktenzeichen> (Daten zurück, kein alter Zugang gilt, "
-    + "Freigabe je Person). BETRIEBSHANDBUCH.md, Widerrufstand. Es wurde nichts zurückgespielt.", 2);
+    + `Freigabe je Person). ${OHNE_ENDGUELTIG} BETRIEBSHANDBUCH.md, Widerrufstand. Es wurde nichts zurückgespielt.`, 2);
 }
+
+/* „ohne" ist eine dauerhafte Entscheidung, kein Ersatz für die vorübergehende Sperre (Betreiberentscheidung S1). */
+const OHNE_ENDGUELTIG = "Achtung, „--ohne-widerrufstand“ ersetzt nicht die vorübergehende Sperre: Codes ohne Person und "
+  + "Verwalterschlüssel sind danach endgültig gesperrt, offene Einladungen beendet, Kalender-Feeds neu einzurichten. "
+  + "Solange eine Kopie der Widerrufbücher beschaffbar ist, erst diese holen.";
 
 /** Die Zeile zu `alleZugaengeRuhen` — nur Anzahlen. */
 const ruhenMeldung = (az, n) => `Ohne verlässlichen Widerrufstand (${az}): ${n.personen} Personen mit Zugang ruhen, ${n.codes} `
@@ -925,7 +930,8 @@ function entscheidungBeiVerlust({ ohneWiderrufstand, alteZugaengeFreigeben }) {
   if (!!ohneWiderrufstand === !!alteZugaengeFreigeben)
     throw new SicherungsFehler("Die Ablage kennt ein Widerrufbuch, das fehlt — was darin stand, ist unbekannt. Genau eines angeben: "
       + "--ohne-widerrufstand <Aktenzeichen> (kein alter Zugang gilt, Freigabe je Person) oder "
-      + "--alte-zugaenge-freigeben <Aktenzeichen> (alte Zugänge gelten wieder, auch inzwischen widerrufene). Nichts wurde angefasst.", 2);
+      + "--alte-zugaenge-freigeben <Aktenzeichen> (alte Zugänge gelten wieder, auch inzwischen widerrufene). "
+      + `${OHNE_ENDGUELTIG} Nichts wurde angefasst.`, 2);
   return ohneWiderrufstand
     ? { weg: "ohne", aktenzeichen: aktenzeichenPruefen(ohneWiderrufstand, "--ohne-widerrufstand") }
     : { weg: "freigegeben", aktenzeichen: aktenzeichenPruefen(alteZugaengeFreigeben, "--alte-zugaenge-freigeben") };
