@@ -2,7 +2,7 @@
 import { useState, useMemo } from "react";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { imDienst, einheitAm } from "../../server/lib/fachpruefung.mjs";
-import { kontoSichtbar, planAnteilHinweis, zuschlagWert, zuschlagHerkunft, zuschlagHerkunftText, zuschlagGrundlageHinweis, ausgleichBedarf, istStunden, darfEinheit, pauseAnwesenheitFaelle } from "../lib/fachlogik.js";
+import { kontoSichtbar, planAnteilHinweis, zuschlagWert, zuschlagHerkunft, zuschlagHerkunftText, zuschlagGrundlageHinweis, ausgleichBedarf, istStunden, darfEinheit, pauseAnwesenheitFaelle, ungepruefteIstZeiten } from "../lib/fachlogik.js";
 import { pruefHinweis, ZUR_PRUEFUNG_TEXT } from "../istdaten.js";
 import { H1, Seg, Btn, Card, CardHead, Avatar, Inp, Sel, Leer, Pill } from "../ui/bausteine.jsx";
 import { MON, heute } from "../lib/datum.js";
@@ -39,6 +39,8 @@ export function Abrechnungsdaten({ sitz, ym, setYm, akt }) {
   /* WP-14c-Nachbesserung: bestätigte Ist-Zeiten mit Pause ≥ Anwesenheit (zählen 0 h) — sichtbar, nicht still. */
   const pauseFaelle = useMemo(() => pauseAnwesenheitFaelle(m, ym), [m, ym]);
 
+  const ungeprueft = useMemo(() => ungepruefteIstZeiten(m, ym), [m, ym]);
+
   return (
     <div>
       {/* Designreferenz 36: Titel ohne Monat, der Monat führt die Unterzeile an; Export als Kopfknopf (dunkle Pille) mit Symbol.
@@ -73,6 +75,13 @@ export function Abrechnungsdaten({ sitz, ym, setYm, akt }) {
           aktion={<Btn size="sm" onClick={() => setReiter("stempel")}>Zu den Stempelbefunden</Btn>}>
           {pauseFaelle.text} Betroffen: {pauseFaelle.faelle.map((f) => f.datum).join(", ")}. In der Lohnausgabe gekennzeichnet („{PAUSE_ANWESENHEIT_TEXT}");
           der Export (Zuschläge) und die Lohnausgabe fragen vor dem Download nach.
+        </Hinweisband>)}
+
+      {ungeprueft && reiter !== "stempel" && (
+        <Hinweisband ton="warn" titel={`${ungeprueft.anzahl} Ist-Zeit${ungeprueft.anzahl === 1 ? "" : "en"} nicht geprüft · ${ungeprueft.monat}`}
+          style={{ marginBottom: 18 }}>
+          {ungeprueft.text} Die Tage je Person stehen im Blatt zum Gegenlesen (Lohnausgabe). Die CSV-Dateien enthalten dazu
+          keine Kennzeichnung; vor dem Download wird nachgefragt.
         </Hinweisband>)}
 
       {reiter === "zuschlaege" && (<>

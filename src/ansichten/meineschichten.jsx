@@ -28,6 +28,7 @@ import { festEingeplant, FEST_EINGEPLANT_TEXT } from "./anheftungen.jsx"; import
 import { dienstartAnzeige } from "../lib/dienstart-archiv.js";
 import { EigenerBereich } from "../module/eigener-bereich.js";
 import { EigenerUrlaub } from "./urlaubsfristen.jsx";
+import { UngeprueftHinweis } from "../komponenten/ungeprueft-hinweis.jsx";
 
 /* ==========================================================================
    MEINE SCHICHTEN — die Sicht der Mitarbeiterrolle
@@ -133,6 +134,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
             <div style={{ fontSize: 13, color: C.warn, marginBottom: 12, lineHeight: 1.5 }}>
               Vormonate mit offenen Prüffällen: {v.map((x) => `${x.monat} (${x.anzahl})`).join(", ")} — dort zählt vorläufig die Planzeit, soweit ein Dienst geplant ist.
             </div>); })()}
+          <UngeprueftHinweis m={m} ym={ym} personId={ich.id} style={{ marginBottom: 12 }} />
           {kto === null
             ? <div style={{ fontSize: 13.5, color: C.dim }}>{ISTDATEN_TEXT}</div>
             : <LinienDiagramm daten={kontoVerlauf(m, ich, ym, 12)} wert="kto" label="label" einheit=" h"

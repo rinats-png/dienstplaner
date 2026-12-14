@@ -1,7 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { useState } from "react";
 import { darf } from "../lib/berechtigung.js";
-import { OHNE_ZWEITE_FREIGABE_TEXT, KONTO_VERALTET_TEXT, freezeGeloescht, lohnexportRueckfrage, VORMONAT_KATEGORIEN, freezeZeilen, pauseAnwesenheitFaelle } from "../lib/fachlogik.js";
+import { OHNE_ZWEITE_FREIGABE_TEXT, KONTO_VERALTET_TEXT, freezeGeloescht, lohnexportRueckfrage, VORMONAT_KATEGORIEN, freezeZeilen, pauseAnwesenheitFaelle, ungepruefteIstZeiten } from "../lib/fachlogik.js";
 import { abschlussLuecken, abschlussLueckeText, ohneEintrittPrueffaelle, ohneEintrittFallText, OHNE_EINTRITT_TEXT } from "../../server/lib/isteinfrieren.mjs";
 import { heute, zeitpunktText, fKurz } from "../lib/datum.js";
 import { C } from "../farben.js";
@@ -36,6 +36,8 @@ export function Monatsabschluss({ sitz, ym, akt }) {
   /* WP-14c-Nachbesserung: bestätigte Ist-Zeiten mit Pause ≥ Anwesenheit (0 h) — Prüffall, offen wie abgeschlossen; nur
      Kennzeichnung (ob sie den Abschluss sperren, ist offen: ENTSCHEIDUNGSLISTE P2-6 b, P2-12 Schritt 3). */
   const pauseFaelle = pauseAnwesenheitFaelle(m, ym);
+  /* Entscheidung 14.12.2026 Nr. 6: Abschluss und Lohnexport übernehmen auch ungeprüfte Ist-Zeiten — sichtbar, nicht still. */
+  const ungeprueft = ungepruefteIstZeiten(m, ym);
   const rueckfrage = zu && !exportiert ? lohnexportRueckfrage(m, ym) : null;
   const bestaetigen = () => { if (rueckfrage && rueckfrage.vormonate) setTrotz({ kategorie: "", grund: "" }); else akt.lohnexportBestaetigen(ym); };
   const laufend = ym >= heute().slice(0, 7);
@@ -93,6 +95,9 @@ export function Monatsabschluss({ sitz, ym, akt }) {
           ? (exportiert ? " Der Monat ist abgeschlossen und der Lohnexport bestätigt — berichtigen nur über den Korrekturprozess."
             : " Der Monat ist abgeschlossen — berichtigen nur über Wiederöffnen und erneuten Abschluss.")
           : ""}</div>}
+      {ungeprueft && <div data-befund="ist-ungeprueft" style={{ fontSize: 12.5, color: C.warn, marginTop: 4 }}>
+        {ungeprueft.text} Abschluss und Lohnexport übernehmen sie unverändert; geprüft sind sie dadurch nicht.
+        Die Tage je Person stehen im Blatt zum Gegenlesen (Lohnausgabe).</div>}
       {trotz && zu && !exportiert && (
         <div style={RUECKFRAGE_KASTEN}>
           <div style={{ fontSize: 12.5, color: C.warn, whiteSpace: "pre-line", lineHeight: 1.45 }}>{rueckfrage ? rueckfrage.text : ""}</div>

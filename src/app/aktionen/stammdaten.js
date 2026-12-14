@@ -2,7 +2,7 @@
    Der Kontext k kommt aus AppInnen (useMemo von akt) und traegt dieselben Werte wie vorher der Abschluss. */
 import { uid } from "../../lib/format.js";
 import { RADIUS_VORGABE, EINSATZORT_RADIUS_VORGABE } from "../../../server/lib/geo.mjs";
-import { waehltEinheit, eigeneEinheitVon, uebergabeAm, besetzung, uebergabenVon, tabelleCSV, vollExport, lohnWarnung, planAnteilHinweis, lohnZwischenstandHinweis, monatUnvollendet, datevCSV, datevSaetze, lohnexportStand, EXPORT_STAND, lohnausgabeDateiname, lohnausgabeText, importGegenBestand, importOrgAufloesen, betriebMitKonten } from "../../lib/fachlogik.js";
+import { waehltEinheit, eigeneEinheitVon, uebergabeAm, besetzung, uebergabenVon, tabelleCSV, vollExport, lohnWarnung, planAnteilHinweis, lohnZwischenstandHinweis, monatUnvollendet, ungepruefteIstZeiten, datevCSV, datevSaetze, lohnexportStand, EXPORT_STAND, lohnausgabeDateiname, lohnausgabeText, importGegenBestand, importOrgAufloesen, betriebMitKonten } from "../../lib/fachlogik.js";
 import { einheitAm } from "../../../server/lib/fachpruefung.mjs";
 import { lade } from "../../lib/download.js";
 import { dateiTeil } from "../../lib/dateiname.js";
@@ -246,7 +246,10 @@ export function aktionenStammdaten(k) {
           ? `VORLÄUFIGE AUSGABE, nicht zur Abrechnung: ${planAnteilHinweis(sitz.mandant, ym)}`
           : lohnZwischenstandHinweis(sitz.mandant, ym);
         const plan = hinweis ? hinweis + "\n\n" : "";
-        const warnung = `${ZUSCHLAGSBASIS_HINWEIS} Dieser Hinweis steht nicht in der CSV-Datei.\n\n${plan}${roh || "Jetzt ausgeben?"}`;
+        /* Ungeprüfte Ist-Zeiten (Entscheidung 14.12.2026 Nr. 6): vor der Datei genannt; die CSV trägt keine Kennzeichnung. */
+        const ug = ungepruefteIstZeiten(sitz.mandant, ym);
+        const ungeprueft = ug ? `${ug.text} Die CSV-Datei enthält dazu keine Kennzeichnung.\n\n` : "";
+        const warnung = `${ZUSCHLAGSBASIS_HINWEIS} Dieser Hinweis steht nicht in der CSV-Datei.\n\n${ungeprueft}${plan}${roh || "Jetzt ausgeben?"}`;
         if (!window.confirm(warnung)) return;
         const m = betriebMitKonten(sitz, sitz.mandant);
         const inhalt = datevCSV(m, ym, { mitPlan });
