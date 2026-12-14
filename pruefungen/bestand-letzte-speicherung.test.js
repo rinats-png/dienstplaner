@@ -1,6 +1,7 @@
 // „Zuletzt gespeichert von … um …“ in GET /api/bestand und in der Konfliktantwort gilt je Betrieb: In einem Raum mit
 // mehreren Betrieben steht der Name nur, wenn zuletzt im eigenen Betrieb gespeichert wurde. Die Konflikterkennung selbst
 // hängt am ETag und bleibt. Synthetische Daten, eigene temporäre Ablage.
+// zeit-ok: „angelegt“ ist nur ein Füllwert des Kontos; keine Erwartung hängt an der Uhr
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
