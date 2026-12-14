@@ -642,6 +642,22 @@ einen der Wege eingeholt, die die Vorschau nennt. Jeder davon bestand mindestens
 - `leitung:…` — an die genannte Adresse einer anderen Leitung schreiben (neue Nachricht, nicht auf die Anfrage
   antworten) und die Antwort von genau dieser Adresse abwarten.
 - `eigen:…` — nur Betriebe mit einer Leitung: die frühere bestätigte Adresse der Person, ebenso.
+- `kontakt:…` — vorab vermerkter Kundenkontakt (auch für Betriebe nur mit Zugangscodes): die in der genannten
+  Vertragsunterlage stehende Nummer anrufen und prüfen, dass die angerufene Person den Betrieb vertreten darf. Die
+  Ausführung verlangt zusätzlich `--rueckruf-am` und `--nachweis` (Fundstelle der Dokumentation). Ein früherer
+  Zugangscode oder neu genannte Kontaktdaten sind nie ein Nachweis.
+
+**Kundenkontakt vorab vermerken** (Server gestoppt), für jeden Betrieb ohne Leitung mit E-Mail-Konto – sobald der
+Vertrag vorliegt, nicht erst im Störungsfall. Vermerkt wird nur die Fundstelle, keine Namen und Nummern. Der Vermerk
+zählt ausschließlich für Anfragen, die mindestens sieben Tage später liegen; ohne ihn (und ohne anderen Weg) wird nicht
+erteilt. Das Vorgangsbuch liegt in `CENTRIC_ZUSTAND` und geht beim Serverwechsel mit; geht es verloren, sind die
+Vermerke neu anzulegen (mit neuer Wartezeit).
+
+```bash
+docker compose run --rm --no-deps centric-dp-web node server/werkzeug/zugang-neu-erteilen.mjs kontakt-hinterlegen \
+  --raum … --betrieb <Betriebskennung> --bezug <Fundstelle, ohne Namen>
+# zurücknehmen: kontakt-widerrufen --raum … --betrieb … --kontakt kontakt:K-…
+```
 
 Nennt die Vorschau keinen Weg, ist die Identität unklar oder bleibt die Antwort aus: **nichts erteilen.** Eine Anfrage
 über eine neu angegebene Adresse allein genügt nie. Anfrage, Rückfrage und Antwort außerhalb der Anwendung unter dem

@@ -19,7 +19,7 @@
      - Vorgangsbuch unter CENTRIC_ZUSTAND (wird nie zurückgespielt), verkettet; ein abgeschlossenes Aktenzeichen gilt
        nie wieder.
    ========================================================================== */
-import { createHash, createHmac } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { open, readFile } from "node:fs/promises";
 import path from "node:path";
 import { alleKontenStreng, kontoAendern } from "./konten.mjs";
@@ -35,6 +35,7 @@ import { accountLesenPerId, accountLesenPerMail, accountAendern, mitgliedschaftA
 import { kontoZugangImBuch, kontoFaktorPflichtImBuch, kontoFaktorPflichtVermerken } from "./kontowiderrufbuch.mjs";
 import { kontoFaktorStand, kontoFaktorUebergeben } from "./kontofaktor.mjs";
 import { faktorEpoche } from "./zweifaktor.mjs";
+import { bindungGilt } from "./betriebsfolge.mjs";
 import { rueckrufwegLesen, rueckrufwegGeeignet, RUECKRUFWEG_KARENZ_MS } from "./kontowiederherstellung-vertretung.mjs";
 import { ERSTEINRICHTUNG_ROLLEN, ersteinrichtungsZugang, ersteinrichtungscodeAnlegen, codeErzeugen }
   from "./zugangscode-ersteinrichtung.mjs";
@@ -86,6 +87,27 @@ async function betriebLesen(store, raum, mandantId) {
   const stellen = liste.map((m, i) => (m && m.id === mandantId ? i : -1)).filter((i) => i >= 0);
   if (stellen.length !== 1) return nein("In diesem Raum gibt es diesen Betrieb nicht (genau einmal).");
   return { bestand: g.bestand, stand: g.stand, mandant: liste[stellen[0]], betrieb: stellen[0] };
+}
+
+/**
+ * Bekannten Kundenkontakt vermerken: nur die Fundstelle in den Vertragsunterlagen, keine Namen und Nummern. Er zählt
+ * erst für Anfragen, die KANAL_KARENZ_MS später liegen. Aufrufer: nur unter der Prozesssperre.
+ */
+export async function kontaktHinterlegen(store, { raum, mandantId, bezug, betreiber }) {
+  if (!AKTENZEICHEN.test(String(bezug || ""))) return nein("--bezug fehlt oder hat eine ungültige Form (keine Namen).");
+  await betriebLesen(store, raum, mandantId);
+  const kontakt = `K-${randomBytes(6).toString("hex")}`;
+  await vorgangsbuchSchreiben(zustandsVerzeichnis(), { schritt: "kontakt", kontakt, raum, mandantId, bezug, betreiber });
+  return { id: `kontakt:${kontakt}` };
+}
+
+/** Einen vermerkten Kontakt zurücknehmen (nimmt nur etwas weg). */
+export async function kontaktWiderrufen({ raum, mandantId, kontakt, betreiber }) {
+  const id = String(kontakt || "").replace(/^kontakt:/, "");
+  const verz = zustandsVerzeichnis();
+  if (!(await vorgangsbuchLesen(verz)).some((x) => x.schritt === "kontakt" && x.kontakt === id && x.raum === raum && x.mandantId === mandantId))
+    return nein("Diesen Kontakt gibt es für diesen Betrieb nicht.");
+  await vorgangsbuchSchreiben(verz, { schritt: "kontakt-widerrufen", kontakt: id, raum, mandantId, betreiber });
 }
 
 /* Nach einer Rücksicherung trägt die Ablage die Zeit des Nachziehens; das Widerrufbuch kennt die erste Sperre. Die
@@ -140,11 +162,13 @@ function juengstesEnde(beendet) {
  * Die Wege, auf denen die Zustimmung einer berechtigten Vertretung des Kunden eingeholt werden darf. Jeder bestand
  * nachweisbar `KANAL_KARENZ_MS` vor der Anfrage:
  *   rueckruf  ein hinterlegter, bestätigter Rückrufweg des Betriebs (nicht die betroffene Person)
+ *   kontakt   ein vom Betreiber VORAB vermerkter Kundenkontakt aus den Vertragsunterlagen (auch für Betriebe nur mit
+ *             Zugangscodes); die Ausführung verlangt zusätzlich Rückrufdatum und Nachweis
  *   leitung   die bestätigte Adresse einer ANDEREN, geltenden Leitung desselben Betriebs
  *   eigen     die frühere bestätigte Adresse der betroffenen Person — nur, wenn sie laut Daten gilt, Leitung war und
  *             es im Betrieb keine andere Leitung mit geltendem Zugang gibt (Betrieb mit einer Leitung)
  */
-async function kanaeleErmitteln(store, { raum, mandantId, personId, mandant, zugaenge, vorMs, personGilt, rolle, zielAccountId }) {
+async function kanaeleErmitteln(store, { raum, mandantId, personId, bestand, mandant, zugaenge, vorMs, personGilt, rolle, zielAccountId }) {
   const aus = [];
   const alt = (w) => w !== null && w + KANAL_KARENZ_MS <= vorMs;
   const ep = await faktorEpoche();
@@ -153,6 +177,16 @@ async function kanaeleErmitteln(store, { raum, mandantId, personId, mandant, zug
     if (!w || String(w.person) === personId
       || !rueckrufwegGeeignet(w, { raum, mandantId, vorMs, ausgeschlossen: [], ep })) continue;
     aus.push({ id: `rueckruf:${w.id}`, anzeige: `Telefon-Rückruf, Vertragsunterlagen ${w.bezug}, angerufene Person ${w.person}` });
+  }
+  /* Vermerkzeit setzt das Buch selbst; ein nach der Anfrage (oder kurz davor) vermerkter Kontakt zählt nie. */
+  const buch = await vorgangsbuchLesen();
+  const widerrufene = new Set(buch.filter((x) => x.schritt === "kontakt-widerrufen").map((x) => x.kontakt));
+  for (const x of buch) {
+    if (x.schritt !== "kontakt" || x.raum !== raum || x.mandantId !== mandantId || widerrufene.has(x.kontakt)) continue;
+    const seit = zeit(x.zeit);
+    if (!alt(seit) || !bindungGilt(bestand, mandantId, seit)) continue;
+    aus.push({ id: `kontakt:${x.kontakt}`, anzeige: `Rückruf beim vorab vermerkten Kundenkontakt, Vertragsunterlagen ${x.bezug} `
+      + `(vermerkt ${String(x.zeit).slice(0, 10)}); ausfuehren zusätzlich mit --rueckruf-am und --nachweis` });
   }
   const konto = async (accountId) => {
     const k = await accountLesenPerId(store, accountId);
@@ -220,7 +254,7 @@ export async function planErmitteln(store,
   const heute = betriebstag();
   const vorMs = tagMs(anfrageAm);
   if (!Number.isFinite(vorMs) || anfrageAm > heute) return nein("--anfrage-am fehlt, ist kein Datum oder liegt in der Zukunft.");
-  const { mandant, betrieb, stand } = await betriebLesen(store, raum, mandantId);
+  const { bestand, mandant, betrieb, stand } = await betriebLesen(store, raum, mandantId);
   const treffer = (Array.isArray(mandant.personen) ? mandant.personen : []).filter((p) => p && String(p.id) === personId);
   if (treffer.length !== 1) return nein("Diese Person steht nicht genau einmal in der Personalliste des Betriebs.");
   const person = treffer[0];
@@ -233,7 +267,7 @@ export async function planErmitteln(store,
     if (!ruht) return nein("Der Zugang dieser Person ruht nicht.");
     if (!personGilt)
       return nein("Die Person gilt laut Daten nicht (ausgetreten oder deaktiviert). Erst setzt der Betrieb den Status auf „aktiv“.");
-    return entsperrPlan(store, { raum, mandantId, personId, anfrageAm, vorMs, mandant, betrieb, stand, person });
+    return entsperrPlan(store, { raum, mandantId, personId, anfrageAm, vorMs, bestand, mandant, betrieb, stand, person });
   }
   if (!personGilt && !austrittAufheben)
     return nein("Die Person gilt laut Daten nicht (ausgetreten oder deaktiviert). Erst korrigiert der Betrieb den "
@@ -304,7 +338,7 @@ export async function planErmitteln(store,
     return nein(`Der Personendatensatz trägt heute die Rolle „${person.rolle}“, der beendete Zugang „${rolle}“. `
       + "Unklar — nichts wird erteilt.");
 
-  const kanaele = await kanaeleErmitteln(store, { raum, mandantId, personId, mandant, zugaenge, vorMs, personGilt, rolle,
+  const kanaele = await kanaeleErmitteln(store, { raum, mandantId, personId, bestand, mandant, zugaenge, vorMs, personGilt, rolle,
     zielAccountId: ziel ? ziel.accountId : null });
   const plan = { raum, mandantId, betrieb, personId, art, anfrageAm, stand: String(stand), rolle, einheit, personGilt,
     austrittAufheben: !personGilt, person: { status: person.status ?? null, austritt: person.austritt ?? null },
@@ -319,7 +353,7 @@ export async function planErmitteln(store,
  * Plan des Entsperrens: welche ruhenden Zugänge wieder gelten. Umfang und Rolle bleiben, wie sie sind; weicht die Rolle
  * des Personendatensatzes ab, geschieht nichts.
  */
-async function entsperrPlan(store, { raum, mandantId, personId, anfrageAm, vorMs, mandant, betrieb, stand, person }) {
+async function entsperrPlan(store, { raum, mandantId, personId, anfrageAm, vorMs, bestand, mandant, betrieb, stand, person }) {
   const zugaenge = await zugaengeDesBetriebs(store, raum, mandantId);
   const wieder = zugaenge.filter((z) => z.person === personId && z.gilt && (z.art !== "konto" || z.status === "aktiv"));
   if (!wieder.length)
@@ -328,7 +362,7 @@ async function entsperrPlan(store, { raum, mandantId, personId, anfrageAm, vorMs
     return nein("Die Rolle des Personendatensatzes weicht von der eines ruhenden Zugangs ab. Nichts wird entsperrt.");
   const rolle = person.rolle ?? wieder[0].rolle;
   /* Die eigene frühere Adresse zählt wie bei der Neuerteilung: die ruhenden Zugänge sind gerade nicht nutzbar. */
-  const kanaele = await kanaeleErmitteln(store, { raum, mandantId, personId, mandant, vorMs, personGilt: true, rolle,
+  const kanaele = await kanaeleErmitteln(store, { raum, mandantId, personId, bestand, mandant, vorMs, personGilt: true, rolle,
     zielAccountId: null, zugaenge: zugaenge.map((z) => (z.person === personId ? { ...z, gilt: false } : z)) });
   const plan = { raum, mandantId, betrieb, personId, art: "entsperren", anfrageAm, stand: String(stand), rolle,
     einheit: wieder[0].einheit, personGilt: true, austrittAufheben: false, sperreUebergangen: false, ruhtBisher: true,
@@ -382,9 +416,10 @@ async function vorgangsbuchSchreiben(verz, eintrag) {
  * aufheben — das beendet alle alten Zugänge —, dann das Neue, zuletzt den Abschluss.
  * @param {any} store
  * @param {{wunsch: Parameters<typeof planErmitteln>[1], bestaetigung: string, kanal: string, zustimmungAm: string,
- *   aktenzeichen: string, betreiber: string}} a
+ *   aktenzeichen: string, betreiber: string, rueckrufAm?: string|null, nachweis?: string|null}} a
  */
-export async function wiedererteilen(store, { wunsch, bestaetigung, kanal, zustimmungAm, aktenzeichen, betreiber }) {
+export async function wiedererteilen(store, { wunsch, bestaetigung, kanal, zustimmungAm, aktenzeichen, betreiber,
+  rueckrufAm = null, nachweis = null }) {
   if (!AKTENZEICHEN.test(String(aktenzeichen || ""))) return nein("--aktenzeichen fehlt oder hat eine ungültige Form.");
   const verz = zustandsVerzeichnis();
   if ((await vorgangsbuchLesen(verz)).some((x) => x.aktenzeichen === aktenzeichen && x.schritt === "fertig"))
@@ -398,9 +433,17 @@ export async function wiedererteilen(store, { wunsch, bestaetigung, kanal, zusti
   if (!Number.isFinite(tagMs(zustimmungAm)) || zustimmungAm < plan.anfrageAm || zustimmungAm > heute
     || tagMs(heute) - tagMs(zustimmungAm) > ZUSTIMMUNG_TAGE * 86_400_000)
     return nein(`--zustimmung-am fehlt, liegt vor der Anfrage, in der Zukunft oder ist älter als ${ZUSTIMMUNG_TAGE} Tage.`);
+  /* Der vermerkte Kontakt allein belegt nichts: Die Prüfung selbst muss geschehen sein und wird nie unterstellt. */
+  const perKontakt = String(kanal).startsWith("kontakt:");
+  if (perKontakt && (!Number.isFinite(tagMs(rueckrufAm)) || rueckrufAm < plan.anfrageAm || rueckrufAm > heute
+    || !AKTENZEICHEN.test(String(nachweis || ""))))
+    return nein("Über einen vermerkten Kontakt nur mit --rueckruf-am (Datum des Rückrufs, nicht vor der Anfrage) und "
+      + "--nachweis (Fundstelle des Autorisierungsnachweises). Ohne eindeutige Verifikation wird nichts erteilt.");
+  if (!perKontakt && (rueckrufAm || nachweis)) return nein("--rueckruf-am und --nachweis gehören nur zum Kontaktweg kontakt:….");
 
   const vermerk = { aktenzeichen, abdruck: plan.abdruck, raum: plan.raum, mandantId: plan.mandantId, personId: plan.personId,
     art: plan.art, rolle: plan.rolle, kanal, anfrageAm: plan.anfrageAm, zustimmungAm, betreiber,
+    ...(perKontakt ? { rueckrufAm, nachweis } : {}),
     austrittAufgehoben: plan.austrittAufheben, sperreUebergangen: plan.sperreUebergangen, ...(plan.ziel ? { konto: sha(plan.ziel.accountId).slice(0, 10) } : {}) };
   await vorgangsbuchSchreiben(verz, { ...vermerk, schritt: "beginn" });
 
