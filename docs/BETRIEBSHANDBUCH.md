@@ -696,8 +696,14 @@ docker compose start centric-dp-web
   sperrt das Werkzeug frühere ungenutzte Codes, die es selbst ausgestellt hat, und die verfristeten, nie benutzten Codes
   **dieser Person**. Andere verfristete Codes bleiben ungesperrt stehen. Bei Konten `ersteinrichtungscode-neu` bzw.
   `kontofaktor-uebergeben` (5.1).
+- Der Vermerk „erstmals benutzt“ wird nach der Anmeldung geschrieben; scheitert das Schreiben, meldet die Anmeldung
+  nichts. Ohne eingerichteten zweiten Faktor kann ein benutzter Code dann doch verfristen (Abweisung „Die Frist für die
+  erste Anmeldung ist abgelaufen“): neu erteilen. Die Frist wird vor den Schritten zum zweiten Faktor geprüft – die
+  Einrichtung nicht erst kurz vor Ablauf beginnen.
 - Nachweis: `CENTRIC_ZUSTAND/betreiber-wiedererteilungen.jsonl` (verkettet, ohne Namen, Adressen und Codes; nie
-  zurückspielen) und eine Protokollzeile.
+  zurückspielen) und eine Protokollzeile. Die Verkettung erkennt Änderungen, **aber keine Kürzung am Ende und keine
+  ältere Kopie**. Wurde `zustand/` doch aus einem älteren Stand zurückgeholt: alle seither mit `kontakt-widerrufen`
+  zurückgenommenen Kontakte erneut widerrufen und seither benutzte Aktenzeichen nicht wieder verwenden.
 
 **Vor einem Rückweg auf ein Image ohne Erstanmeldefrist** (etwa `006029bd`): Dort gilt jeder nie benutzte Leitungscode
 wieder, auch ein verfristeter. Solange das neue Image läuft, unmittelbar vor dem Rückweg auflisten (liest nur; gezeigt
