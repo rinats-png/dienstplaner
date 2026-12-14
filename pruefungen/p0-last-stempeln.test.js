@@ -88,17 +88,23 @@ describe("gleichzeitige Stempel", () => {
     LG.LESEGRENZE.heap = () => ({ heap_size_limit: 1, used_heap_size: 1 });
     LG.LESEGRENZE.jeBetrieb = 4;
     LG.lesegrenzeZuruecksetzen();
-    kopien.n = 0;
     try {
       const antworten = await Promise.all(tokens.map((token) => anfrage("/api/stempeln", { token, rumpf: { art: "start" } })));
       expect(antworten.map((a) => a.status)).toEqual(Array(N).fill(200));
-      expect(kopien.n, "tiefe Kopie des Bestands beim Stempeln").toBe(0);
       const m = (await B.bestandLesen(laden(), RAUM)).bestand.mandanten[0];
       expect(Object.keys(m.einstempeln)).toHaveLength(N);
       antworten.forEach((a, i) => expect(m.einstempeln[`p${i}|${TAG}`]).toEqual(a.eintrag));
     } finally {
       LG.LESEGRENZE.heap = vorher.heap; LG.LESEGRENZE.jeBetrieb = vorher.jeBetrieb;
     }
+  });
+
+  it("legt unter der Raumsperre keine tiefe Kopie des Bestands an", async () => {
+    vi.setSystemTime(new Date(`${TAG}T05:05:00Z`));
+    kopien.n = 0;
+    const antworten = await Promise.all(tokens.map((token) => anfrage("/api/stempeln", { token, rumpf: { art: "ende" } })));
+    expect(antworten.map((a) => a.status)).toEqual(Array(N).fill(200));
+    expect(kopien.n).toBe(0);
   });
 });
 
