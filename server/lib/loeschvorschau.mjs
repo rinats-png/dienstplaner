@@ -26,7 +26,8 @@ export const GEZAEHLT = Object.freeze({
   einsatznachweise: ["einsatznachweis"],
   rueckmeldungen: ["rueckmeldung"],
   weitere: ["stand", "journal-beiseite", "beiseite", "push", "zustellung", "unzustellbar", "mailbest", "importerledigt",
-    "feedperson", "erstleitung-marke", "erstleitung-regime"],
+    "feedperson", "erstleitung-marke", "erstleitung-regime",
+    "fruehere-kennungen"],
 });
 export const FLUECHTIG = Object.freeze(["zustellclaim", "zustellwarte", "zustellquote", "mailbestcode", "teilanfrage", "brist", "aenderungsstand"]);
 /* Schlüssel ohne Raum im Namen: am Feld des Eintrags erkannt, wie in raumloeschung.mjs. */
