@@ -16,7 +16,12 @@
    - Das Ergebnis ist tief eingefroren; wer es verändern wollte, scheitert laut.
    - Gelesen wird im Ablauf einer wartenden Anfrage, nie in dem der vorigen.
    - Ein Fehler (nicht lesbar, ausgelastet) trifft alle desselben Durchgangs.
+   - Die Zahl der Wartenden je Schlüssel ist begrenzt; darüber hinaus gilt die
+     Absage der Lesegrenze (503, nichts gelesen, nichts gespeichert).
    ========================================================================== */
+import { LESEN_BELEGT } from "./lesegrenze.mjs";
+
+export const WARTEND_JE_SCHLUESSEL = 300;
 
 /** schluessel → { naechste: Array<{ok, nein, lesen}> } — vorhanden, solange ein Durchgang läuft. */
 const laufend = new Map();
@@ -47,6 +52,8 @@ export async function gemeinsamLesen(schluessel, lesen) {
   const tor = laufend.get(schluessel);
   let gruppe = [];
   if (tor) {
+    if (tor.naechste.length >= WARTEND_JE_SCHLUESSEL)
+      throw Object.assign(new Error("Lesezugriffe ausgelastet"), { code: LESEN_BELEGT, wartet: 3 });
     const zug = await new Promise((ok, nein) => { tor.naechste.push({ ok, nein }); });
     if (!zug.fuehren) return zug.wert;
     gruppe = zug.fuehren.slice(1);

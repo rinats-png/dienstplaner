@@ -13,7 +13,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { gemeinsamLesen } from "../server/lib/gemeinsam-lesen.mjs";
+import { gemeinsamLesen, WARTEND_JE_SCHLUESSEL } from "../server/lib/gemeinsam-lesen.mjs";
 import { mitStempelEintraegen } from "../server/lib/stempel-buendel.mjs";
 import { ereignisFinden, stempelSchluessel, tagePlus } from "../server/lib/zeiterfassung.mjs";
 
@@ -162,6 +162,17 @@ describe("ein Lesevorgang für viele", () => {
     const erg = await Promise.allSettled([a, b, c]);
     expect(erg.map((e) => e.status)).toEqual(["fulfilled", "rejected", "rejected"]);
     await expect(gemeinsamLesen("f", lesen)).resolves.toEqual({});
+  });
+});
+
+describe("Grenze der Wartenden", () => {
+  it("über der Grenze kommt die Absage der Lesegrenze, die Wartenden davor werden bedient", async () => {
+    let auf;
+    const halt = new Promise((r) => { auf = r; });
+    const alle = Array.from({ length: WARTEND_JE_SCHLUESSEL + 1 }, () => gemeinsamLesen("g", async () => { await halt; return {}; }));
+    await expect(gemeinsamLesen("g", async () => ({}))).rejects.toMatchObject({ code: "LESEN_BELEGT", wartet: 3 });
+    auf();
+    await expect(Promise.all(alle)).resolves.toHaveLength(WARTEND_JE_SCHLUESSEL + 1);
   });
 });
 
