@@ -17,6 +17,8 @@ import { REGELN_BRANCHEN, pruefeBranchenkatalog } from "../server/lib/branchenka
 import { BETRIEB } from "../server/lib/sicht.mjs";
 import { pruefeRegister } from "../src/regelregister.js";
 import { RotationUebersicht } from "../src/module/rotation.jsx";
+import { rotationEintragen, RotationPflege } from "../src/module/rotation-pflege.js";
+import { bestandFuerAntwort, zusammenfuehren } from "../server/lib/rechte.mjs";
 
 const EINHEITEN = [{ id: "ch", name: "Chirurgie" }, { id: "in", name: "Innere" }, { id: "nt", name: "Notaufnahme" }];
 const K = (liste) => Object.fromEntries(liste.map((e) => [`${e.id}|${e.von}`, e]));
@@ -149,5 +151,53 @@ describe("Darstellung", () => {
   });
   it("ohne Rotation: Leerhinweis", () => {
     expect(renderToStaticMarkup(h(RotationUebersicht, { m: {}, datum: "2026-11-05", heute: "2026-11-06" }))).toMatch(/Noch keine Rotation/);
+  });
+});
+
+/* V14 / P11 (Betreiberentscheidung 2026-12-14): Eigene Einträge sind dem berechtigten Ersteller (Leitung, org.edit) unmittelbar
+   sichtbar; Veröffentlichung, Freigabe und Planwirkung bleiben getrennt. Echter Schreibweg, nur synthetische Daten. */
+describe("P11: eigene Einträge sind dem Ersteller sofort sichtbar", () => {
+  const LEITUNG = { rolle: "leitung", person: "l1", betrieb: 0 };
+  const person = (id, vorname, rolle) => ({ id, vorname, nachname: "Probe", rolle, bereich: "ch", status: "aktiv",
+    zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "ch" }] });
+  const bestand = () => ({ version: 3, stand: 1, session: null, mandanten: [{ ...betrieb(), name: "Haus",
+    dienstarten: [{ id: "F", name: "Früh", start: "06:00", ende: "14:00" }],
+    personen: [person("l1", "Lea", "leitung"), person("p1", "Pia", "planer"), person("ae", "Anna", "mitarbeiter")],
+    abweichungen: { "ae|2026-11-03": "F" }, freigaben: {}, planstaende: {}, nachrichten: [], protokoll: [] }] });
+  const sicht = (g, s = LEITUNG) => JSON.parse(JSON.stringify(bestandFuerAntwort(g, s))).mandanten[0];
+  const maske = (m) => renderToStaticMarkup(h(RotationPflege, { m, heute: "2026-11-02", schreibe: () => {} }));
+  const FAELLE = [
+    ["einsatz", { bis: "2026-11-10" }, "Anna Probe: Einsatz (befristet) Innere ab 2026-11-02 bis 2026-11-10"],
+    ["zugehoerigkeit", { bis: "" }, "Anna Probe: Wechsel der Zugehörigkeit Innere ab 2026-11-02"],
+    ["ziel", { bis: "" }, "Anna Probe: Ziel (Pflichtstation) Innere ab 2026-11-02 (Pflicht)"],
+  ];
+
+  it.each(FAELLE)("%s: sofort in der Maske, nach dem Speichern in der Antwort; Plan und Freigaben unverändert", (art, extra, zeile) => {
+    const g = bestand();
+    const gelesen = sicht(g);
+    const r = rotationEintragen(gelesen, { person: "ae", art, einheit: "in", von: "2026-11-02", pflicht: true, ...extra });
+    expect(r.grund).toBeUndefined();
+    /* Schon vor der Antwort des Servers (die Oberfläche übernimmt das Feld sofort). */
+    expect(maske({ ...gelesen, rotationen: r.rotationen })).toContain(zeile);
+    const gesendet = { ...bestandFuerAntwort(g, LEITUNG), mandanten: [{ ...gelesen, rotationen: r.rotationen }] };
+    const e = zusammenfuehren(g, JSON.parse(JSON.stringify(gesendet)), LEITUNG);
+    expect(e.verweigert).toBeFalsy();
+    const nachher = sicht(e);
+    expect(nachher.rotationen).toEqual(r.rotationen);
+    expect(maske(nachher)).toContain(zeile);
+    /* Getrennt: Das Eintragen veröffentlicht und gibt nichts frei, ändert keinen Plan und keine Zugehörigkeit. */
+    const [alt, neu] = [g.mandanten[0], e.mandanten[0]];
+    for (const feld of ["abweichungen", "freigaben", "planstaende", "nachrichten"]) expect(neu[feld], feld).toEqual(alt[feld]);
+    expect(neu.personen.find((p) => p.id === "ae").zugehoerigkeit).toEqual([{ ab: "2020-01-01", einheitId: "ch" }]);
+    /* Wirkung je Art wie beschlossen (X2, RO-3): Einsatz sofort, Wechsel erst nach Bestätigung, Ziel nie. */
+    expect(einheitAm(neu.rotationen, "ae", "2026-11-05")).toBe(art === "einsatz" ? "in" : null);
+  });
+
+  it("die Planung darf nicht eintragen (keine zusätzlichen Rechte)", () => {
+    const g = bestand();
+    const s = { rolle: "planer", person: "p1", betrieb: 0 };
+    const gelesen = JSON.parse(JSON.stringify(bestandFuerAntwort(g, s)));
+    gelesen.mandanten[0].rotationen = K([EIN({ personId: "ae" })]);
+    expect(zusammenfuehren(g, gelesen, s).verweigert).toMatch(/Organisationsleitung/);
   });
 });
