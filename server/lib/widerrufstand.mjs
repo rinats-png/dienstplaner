@@ -250,13 +250,20 @@ export async function alleZugaengeRuhen(store, { jetzt = new Date() } = {}) {
   for (const [h, k] of Object.entries(await alleKontenStreng(store, { beschaedigt: new Set() }))) {
     if (!k || k.gesperrt) continue;
     if (k.rolle === "betreiber") { zahlen.betreiber++; continue; }
-    if (k.person !== undefined && k.person !== null && k.person !== "") { merken(k.bestand, k.person); continue; }
+    if (k.person !== undefined && k.person !== null && k.person !== "") {
+      /* Am Zugang selbst, VOR dem Ruhen: `entsperren` hängt so nicht am Protokoll im Zustandsverzeichnis. */
+      await kontoSchreiben(store, h, { ...k, ohneWiderrufstand: am });
+      merken(k.bestand, k.person); continue;
+    }
     await kontoSchreiben(store, h, gesperrtesKonto(k, GRUND, am));
     zahlen.codes++;
   }
   for (const b of (await store.list({ prefix: "mitglied:" })).blobs) {
     const m = await store.get(b.key, { type: "json" });
-    if (m && m.status !== "entzogen" && m.person !== undefined && m.person !== null && m.person !== "") merken(m.raum, m.person);
+    if (m && m.status !== "entzogen" && m.person !== undefined && m.person !== null && m.person !== "") {
+      await store.setJSON(b.key, { ...m, ohneWiderrufstand: am });
+      merken(m.raum, m.person);
+    }
   }
   for (const b of (await store.list({ prefix: "feedperson:" })).blobs) {
     const [, raum, , personId] = b.key.split(":");

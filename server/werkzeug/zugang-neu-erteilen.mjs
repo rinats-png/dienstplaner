@@ -119,7 +119,11 @@ function planText(p) {
     "Zugang ruht nach einer Sperre. Wieder nutzbar werden:",
     ...p.zugaenge.map((x) => `  ${x.art === "konto" ? "Konto-Zugang" : "Zugangscode"} ${x.kennung}, Rolle ${x.rolle}`
       + (x.einheit ? `, Einheit ${rein(x.einheit)}` : "")),
-    "Alle Sitzungen dieser Person enden; die Anmeldung ist mit allen Faktoren neu. Beendetes bleibt beendet.",
+    ...(p.einladungen.length || p.ersteinrichtung.length ? ["Dabei werden widerrufen (sonst wären sie wieder einlösbar):",
+      ...p.einladungen.map((x) => `  offene Einladung ${x.kennung}, Rolle ${rein(x.rolle)}, gültig bis ${x.bis.slice(0, 10)}`),
+      ...p.ersteinrichtung.map((x) => `  offener Ersteinrichtungscode ${x.kennung}, Rolle ${rein(x.rolle)}, gültig bis ${x.bis.slice(0, 10)}`),
+    ] : []),
+    "Alle Sitzungen und Push-Anmeldungen dieser Person enden; die Anmeldung ist mit allen Faktoren neu. Beendetes bleibt beendet.",
     ...kanalZeilen(p),
   ];
   return [
