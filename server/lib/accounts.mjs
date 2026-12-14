@@ -1009,12 +1009,12 @@ export async function mitgliedschaftGenerationNachtragen(store, accountId, raum)
  * @param {{accountId?: string, raum?: string, betrieb?: number,
  *          mandantId?: string, person?: (string|null), rolle?: string,
  *          einheit?: (string|null), status?: string,
- *          eingeladenVon?: (string|null)}} o
+ *          eingeladenVon?: (string|null), ersetztEntzogene?: boolean}} o
  * @returns {Promise<{ok: true, mitgliedschaft: object}|{ok: false, grund: string}>}
  */
 export async function mitgliedschaftAnlegen(store, { accountId, raum, betrieb = 0,
   mandantId, person = null, rolle, einheit = null, status = "eingeladen",
-  eingeladenVon = null } = {}) {
+  eingeladenVon = null, ersetztEntzogene = false } = {}) {
   if (!accountId || typeof accountId !== "string") return { ok: false, grund: "accountId" };
   if (!raumErlaubt(raum))
     return { ok: false, grund: DEMO.test(String(raum)) ? "demoraum" : "raum" };
@@ -1037,7 +1037,12 @@ export async function mitgliedschaftAnlegen(store, { accountId, raum, betrieb = 
     /* Auch eine entzogene Mitgliedschaft steht im Weg: Sie ist der Beleg,
        dass es sie gab. Eine Wiederaufnahme ist ein eigener Vorgang — sie
        soll den Grabstein nicht stillschweigend überschreiben. */
-    if (vorhanden) return { ok: false, grund: "vorhanden" };
+    /* Dieser eigene Vorgang ist nur das Betreiberwerkzeug (betreiber-wiedererteilung.mjs): derselbe Grabstein, dieselbe
+       Person im selben Betrieb; der entzogene Stand bleibt als Vorgeschichte im Datensatz. */
+    const grabstein = vorhanden && ersetztEntzogene === true && vorhanden.status === "entzogen"
+      && vorhanden.accountId === accountId && vorhanden.raum === raum && vorhanden.mandantId === mandantId.trim()
+      && vorhanden.person === person ? vorhanden : null;
+    if (vorhanden && !grabstein) return { ok: false, grund: "vorhanden" };
 
     /* Die Generation dieser Beziehung. Beim ersten Mal entsteht der Lauf
        mit 1; nach einem Entzug steht dort schon eine höhere Zahl, und die
@@ -1055,6 +1060,8 @@ export async function mitgliedschaftAnlegen(store, { accountId, raum, betrieb = 
       eingeladenAm: nun,
       aktiviertAm: status === "aktiv" ? nun : null,
       entzogenAm: null,
+      ...(grabstein ? { fruehere: [...(Array.isArray(grabstein.fruehere) ? grabstein.fruehere : []),
+        { generation: grabstein.generation, rolle: grabstein.rolle, entzogenAm: grabstein.entzogenAm }] } : {}),
     };
 
     /* Wie beim Account: erst die Wahrheit, dann der Zeiger. Bleibt der
@@ -1071,7 +1078,7 @@ export async function mitgliedschaftAnlegen(store, { accountId, raum, betrieb = 
       await store.setJSON(raummitgliedSchluessel(raum, accountId), { accountId, raum });
     } catch (e) {
       let zurueck = "zurückgenommen";
-      try { await store.delete(schluessel); }
+      try { if (grabstein) await store.setJSON(schluessel, grabstein); else await store.delete(schluessel); }
       catch (e2) { zurueck = `NICHT zurückgenommen (${e2 && e2.message})`; }
       throw new AblageFehler(
         `Raumzeiger konnte nicht abgelegt werden: ${e && e.message} — Mitgliedschaft ${zurueck}`, e);

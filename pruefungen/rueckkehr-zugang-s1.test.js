@@ -254,7 +254,7 @@ describe("S1: wer einen beendeten Zugang neu vergeben kann", () => {
   it("die Texte nennen je Rolle und Zugangsart, wer neu vergibt", () => {
     const heute = "2026-12-14";
     expect(austrittZugangText(FORT, heute, "mitarbeiter")).toMatch(/Leitung einen Zugangscode/);
-    expect(austrittZugangText(FORT, heute, "mitarbeiter")).toMatch(/E-Mail-Konto.*nicht erneuern/);
+    expect(austrittZugangText(FORT, heute, "mitarbeiter")).toMatch(/E-Mail-Konto.*in der Anwendung nicht erneuern/);
     for (const tag of [null, FORT, heute]) expect(austrittZugangText(tag, heute, "leitung")).toMatch(/Leitung.*niemand neu vergeben/);
     expect(austrittZugangText(FORT, heute, "leitung")).not.toMatch(/Zugang einladen/);
     const h = BESTAETIGUNG.hinweise.join(" ");

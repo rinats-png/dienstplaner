@@ -157,7 +157,7 @@ import { hostname } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { BINDUNG_SCHLUESSEL, epocheDateiErneuern, ueberlappen } from "../server/lib/schluesselepoche.mjs";
 import { haltAnfordern } from "../server/lib/schreibhalt.mjs";
-import { dateiname } from "../server/lib/ablage.mjs";
+import { dateiname, getStore } from "../server/lib/ablage.mjs";
 import { ANKER_SCHLUESSEL, MARKE_PRAEFIX, VERWALTER_PRAEFIX, buchLesen, buchNeu, buchSchreiben, einsammeln, nachzuziehen,
   verwalterNachzuziehen, markenNachzuziehen, markeZerlegen, gesperrtesKonto, NACHTRAG_SCHLUESSEL, nachtragSchluessel,
   REGIME_PRAEFIX, regimeNachzuziehen, BESTAND_PRAEFIXE, bestandRaum, bestandBetriebe }
@@ -825,6 +825,88 @@ export async function widerrufbuchVorbereiten({ zustandsVerz, stufe, ziel, manif
 }
 
 /* ---------------------------------------------------------------------------
+   Austritte nach dem Sicherungsstand (S1)
+   --------------------------------------------------------------------------- */
+
+/** Die Ablage- und Zustandsbibliothek für die Dauer von `arbeit` auf andere Ordner richten (nur im Werkzeugprozess). */
+async function aufOrdnern(daten, zustand, arbeit) {
+  const vorher = { CENTRIC_DATEN: process.env.CENTRIC_DATEN, CENTRIC_ZUSTAND: process.env.CENTRIC_ZUSTAND };
+  process.env.CENTRIC_DATEN = daten;
+  if (zustand) process.env.CENTRIC_ZUSTAND = zustand;
+  try { return await arbeit(getStore({ name: "centric", consistency: "strong" })); }
+  finally {
+    for (const [k, v] of Object.entries(vorher)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
+}
+
+const raeumeIn = async (store) => {
+  const aus = new Set();
+  for (const praefix of BESTAND_PRAEFIXE)
+    for (const b of (await store.list({ prefix: praefix })).blobs) aus.add(b.key.slice(praefix.length));
+  return aus;
+};
+
+/**
+ * Ein Austritt sperrt nichts; ein älterer Stand ließe die Person wieder gelten und damit ihre Zugänge. Wer laut der
+ * BISHERIGEN Ablage nicht gilt, laut Sicherung aber gilt, ist ein Rückkehrer (dieselbe Regel wie beim Speichern):
+ * seine Zugänge enden in der Stufe, mit Eintrag in die Widerrufbücher, bevor getauscht wird. Ohne bisherigen Stand
+ * (neuer Rechner) ist das nicht erkennbar; dann wird es gemeldet.
+ * @param {{ziel: string, stufe: string, zustandsVerz: string|null, jetzt: Date,
+ *   meldung: (s: string) => void}} o
+ */
+export async function austritteAbgleichen({ ziel, stufe, zustandsVerz, jetzt, meldung }) {
+  /* Erst hier geladen: Die übrigen Befehle des Werkzeugs brauchen nichts davon. */
+  const [{ bestandKernLesenStreng }, { rueckkehrer }, { betriebstag }, { frueherVerwendet },
+    { zugaengeDerPersonenZurueckziehen }] = await Promise.all([import("../server/lib/bestand.mjs"),
+    import("../server/lib/rueckkehr.mjs"), import("../server/lib/betriebszeit.mjs"),
+    import("../server/lib/fruehere-kennungen.mjs"), import("../server/lib/wiedereintritt-zugaenge.mjs")]);
+  const heute = betriebstag(jetzt);
+  /** @type {Map<string, {mandantId: string, personId: string}[]>} */ const jeRaum = new Map();
+  /** @type {string[]} */ const unklar = [];
+  let fehlend = 0;
+  const bisher = await aufOrdnern(ziel, null, raeumeIn);
+  if (!bisher.size) {
+    meldung("Austrittsabgleich: Es gibt keinen bisherigen Stand. Austritte NACH dem Sicherungsstand sind nicht erkennbar — "
+      + "vor dem Start des Servers die betroffenen Zugänge prüfen (RESTORE-ANLEITUNG.md).");
+    return { personen: 0 };
+  }
+  for (const raum of await aufOrdnern(stufe, null, raeumeIn)) {
+    if (!bisher.has(raum)) { fehlend++; continue; }
+    try {
+      /* Personen stehen im Kern; eine beschädigte Monatsdatei hält den Abgleich nicht auf. */
+      const alt = await aufOrdnern(ziel, null, (st) => bestandKernLesenStreng(st, raum));
+      const neu = await aufOrdnern(stufe, null, (st) => bestandKernLesenStreng(st, raum));
+      if (!alt || !neu) continue;
+      let zurueck = rueckkehrer(alt.bestand, neu.bestand, heute);
+      const unbekannt = zurueck.filter((x) => x.unbekannt);
+      if (unbekannt.length) zurueck = [...zurueck.filter((x) => !x.unbekannt),
+        ...await aufOrdnern(ziel, null, (st) => frueherVerwendet(st, raum, unbekannt))];
+      if (zurueck.length) jeRaum.set(raum, zurueck);
+    } catch { unklar.push(raum); }
+  }
+  if (unklar.length)
+    throw new SicherungsFehler(`Austrittsabgleich: ${unklar.length} Raum/Räume nicht lesbar (${unklar.slice(0, 3).join(", ")}). `
+      + "Ohne sie lassen sich Austritte nach dem Sicherungsstand nicht erkennen. Nichts wurde angefasst.", 2);
+  if (fehlend)
+    meldung(`Austrittsabgleich: ${fehlend} Raum/Räume der Sicherung haben keinen bisherigen Stand (gelöscht oder beiseitegelegt) `
+      + "und sind nicht abgeglichen.");
+  if (!jeRaum.size) return { personen: 0 };
+  if (!zustandsVerz)
+    throw new SicherungsFehler("Die Sicherung ließe ausgeschiedene Personen wieder gelten. Ihre Zugänge zu beenden braucht "
+      + "--zustand (Widerrufbücher). Nichts wurde angefasst.", 2);
+  let personen = 0, codes = 0, konten = 0;
+  await aufOrdnern(stufe, zustandsVerz, async (st) => {
+    for (const [raum, liste] of jeRaum) {
+      const r = await zugaengeDerPersonenZurueckziehen(st, { raum, personen: liste, durch: "Rückkehr der Person" });
+      personen += liste.length; codes += r.codes; konten += r.konten;
+    }
+  });
+  meldung(`Austrittsabgleich: ${personen} Person(en) gelten in der Sicherung, aber nicht im bisherigen Stand. Ihre Zugänge `
+    + `bleiben beendet: ${codes} Codes gesperrt, ${konten} Konto-Zuordnungen entzogen.`);
+  return { personen };
+}
+
+/* ---------------------------------------------------------------------------
    Konto-Widerrufbuch (BE-1) — Konten, Mitgliedschaften und Läufe einer Ablage auf der Platte
    --------------------------------------------------------------------------- */
 
@@ -1312,6 +1394,14 @@ export async function wiederherstellen({ sicherung, ziel, ersetzen = false, serv
   } else {
     meldung("Hinweis: Kein Zustandsverzeichnis angegeben. Gesperrte Konten und entzogene Mitgliedschaften zieht erst der "
       + "Server dieser Fassung beim Start nach — vor einem Rücksprung auf ein älteres Bild mit --zustand wiederherstellen.");
+  }
+
+  /* 1e. S1: Austritte nach dem Sicherungsstand. Nach den Büchern (deren Anker stehen dann in der Stufe). */
+  try { await austritteAbgleichen({ ziel, stufe, zustandsVerz, jetzt, meldung }); }
+  catch (e) {
+    await rm(stufe, { recursive: true, force: true });
+    throw e instanceof SicherungsFehler ? e
+      : new SicherungsFehler(`Austrittsabgleich: ${/** @type {Error} */ (e).message} Nichts wurde angefasst.`, 2);
   }
 
   // 2. alten Inhalt beiseite, neuen an seinen Platz — Umbenennen, nichts löschen
