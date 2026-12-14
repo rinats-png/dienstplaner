@@ -24,7 +24,7 @@ const AUSSERHALB_SICHTFENSTER_TEXT = "Bei eingeschalteter Planwirkung ändert di
   + "Weiter entfernte Tage plant die Planung.";
 const PLATZHALTER_TEXT = "Dieser Zugang ist ein gemeinsamer Code und nicht an eine Person gebunden. Entscheiden können nur "
   + "personengebundene Zugänge — bitte mit einem persönlichen Zugang anmelden (Einladung durch die Leitung).";
-import { neueRaumKennung, expliziteKennungFehler } from "../lib/raumkennung.mjs";
+import { neueRaumKennung, expliziteKennungFehler, demoKennungFehler } from "../lib/raumkennung.mjs";
 import { loeschbuchAn, raumFreigabe, bestandVorFreigabe } from "../lib/loeschbuch.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import { bremse, lastbremse, entlasten, vermerkeZuruecknehmen, kennung, kennungPerson, kennungBetrieb, kennungRaum, kennungCode, stempelDeckel, herkunft, herkunftErlaubt, zuVielAntwort,
@@ -1447,6 +1447,9 @@ async function behandeln(req, context, ctx) {
         const kf = expliziteKennungFehler(String(ziel), namenB);
         if (kf) return antwort({ fehler: kf }, 400);
       }
+      /* Auch für den eigenen Raum der Sitzung: /einrichten lässt dort einen Betreibercode für „demo-…“ zu. */
+      const df = demoKennungFehler(ziel, vorlage);
+      if (df) return antwort({ fehler: df }, 400);
       const roh = (vorlage === "leer" || vorlage === "test")
         ? vorlageBestand(vorlage, { raum: ziel, name: nameV, branche: brancheV })
         : inhalt;

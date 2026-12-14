@@ -44,8 +44,10 @@ const betreiber = await (await fetch(`${BASIS}/api/anmelden`, { method: "POST", 
   body: JSON.stringify({ zugangscode: betreiberCode }) })).json();
 const raumAngelegt = await fetch(`${BASIS}/api/bestand-anlegen`, { method: "POST",
   headers: kopf({ authorization: `Bearer ${betreiber.token}` }),
-  body: JSON.stringify({ bestand: "demo-pruefung", inhalt: { version: 9, stand: 1, mandanten: [
-    { id: "m-pruef-0", name: "Prüfbetrieb", personen: [] }, { id: "m-pruef-1", name: "Prüfbetrieb Zwei", personen: [] }] } }),
+  /* „demo-“ entsteht nur mit der Vorlage „demo“ (die drei Demo-Kennungen). */
+  body: JSON.stringify({ bestand: "demo-pruefung", vorlage: "demo", inhalt: { version: 9, stand: 1, mandanten: [
+    { id: "m-nordwacht", name: "Prüfbetrieb", personen: [] }, { id: "m-lindenhof", name: "Prüfbetrieb Zwei", personen: [] },
+    { id: "m-steinbach", name: "Prüfbetrieb Drei", personen: [] }] } }),
 });
 pruef("Demoraum eingerichtet", raumAngelegt.status === 200, `Status ${raumAngelegt.status}`);
 

@@ -61,8 +61,12 @@ beforeAll(async () => {
 afterAll(async () => { await rm(wurzel, { recursive: true, force: true }); });
 
 describe("Art des Raums", () => {
-  it("Demoraum nur mit „demo-“ und ohne Zugang außerhalb der Demo", async () => {
+  it("Demoraum nur mit „demo-“, Demozugang und ohne Zugang außerhalb der Demo", async () => {
     await anlegen("demo-w14", betrieb("m-demo-w14", { status: "aktiv" }));
+    /* Die Vorsilbe allein genügt nicht — auch ein Betreiberzugang macht keine Demo. */
+    expect((await loeschVorschau(laden(), "demo-w14")).art).toBe("kunde");
+    await konto("demo-w14", { rolle: "betreiber" });
+    expect((await loeschVorschau(laden(), "demo-w14")).art).toBe("kunde");
     await konto("demo-w14", { demo: true });
     expect((await loeschVorschau(laden(), "demo-w14"))).toMatchObject({ art: "demo", echterKundenraum: false, bestaetigung: "demo-w14" });
     await konto("demo-w14");
@@ -89,6 +93,32 @@ describe("Art des Raums", () => {
     const v = await loeschVorschau(stur, "demo-w14-kaputt");
     expect(v).toMatchObject({ art: "kunde", bestaetigung: "KUNDENRAUM demo-w14-kaputt" });
     expect(v.nichtLesbar).toBeGreaterThan(0);
+  });
+});
+
+describe("Vorsilbe „demo-“ für neue Räume", () => {
+  const neuerRaum = (t, rumpf) => rufen("/api/bestand-anlegen", { token: t, rumpf });
+  it("ohne Vorlage „demo“ abgewiesen, auch für den eigenen Raum der Sitzung; nichts entsteht", async () => {
+    const { token: t } = await betreiber();
+    const inhalt = { version: 9, mandanten: [betrieb("m-neu")] };
+    for (const bestand of ["demo-w14-neu", "Demo-w14-neu"]) {
+      const a = await neuerRaum(t, { bestand, inhalt });
+      expect([a.status, a.d.fehler], bestand).toEqual([400, expect.stringMatching(/Demoräumen vorbehalten/)]);
+      expect(await besteht(bestand)).toBe(false);
+    }
+    const code = `${OP.slice(0, -4)}${String(++nr).padStart(4, "0")}`;
+    await konten.kontoSchreiben(laden(), ablage(code), { name: "Konsole", bestand: "demo-w14-eigen", rolle: "betreiber", person: null, betrieb: 0 });
+    const eigen = (await rufen("/api/anmelden", { rumpf: { zugangscode: code } })).d.token;
+    expect((await neuerRaum(eigen, { inhalt })).status).toBe(400);
+    expect(await besteht("demo-w14-eigen")).toBe(false);
+  });
+  it("mit Vorlage „demo“ wie bisher möglich", async () => {
+    const { token: t } = await betreiber();
+    const { DEMO_KENNUNGEN } = await import("../server/lib/erstbefuellung.mjs");
+    const a = await neuerRaum(t, { bestand: "demo-w14-vorlage", vorlage: "demo",
+      inhalt: { version: 9, mandanten: DEMO_KENNUNGEN.map((id) => betrieb(id)) } });
+    expect([a.status, a.d.fehler]).toEqual([200, undefined]);
+    expect(await besteht("demo-w14-vorlage")).toBe(true);
   });
 });
 
@@ -175,6 +205,7 @@ describe("Routen", () => {
   });
   it("die Vorschau eines anderen Raums gilt nicht", async () => {
     await anlegen("demo-w14-a"); await anlegen("demo-w14-b");
+    await konto("demo-w14-a", { demo: true }); await konto("demo-w14-b", { demo: true });
     const { token: t } = await betreiber();
     const v = (await vorschau(t, "demo-w14-a")).d;
     expect((await loesche(t, "demo-w14-b", { stand: v.stand, bestaetigung: "demo-w14-b" })).status).toBe(409);
@@ -183,6 +214,7 @@ describe("Routen", () => {
   });
   it("Protokoll: Vorschau, Abweisung und Erfolg mit Raum und Art, ohne Personennamen", async () => {
     await anlegen("demo-w14-spur");
+    await konto("demo-w14-spur", { demo: true });
     const { token: t } = await betreiber();
     const v = (await vorschau(t, "demo-w14-spur")).d;
     await loesche(t, "demo-w14-spur", { stand: v.stand, bestaetigung: "falsch" });

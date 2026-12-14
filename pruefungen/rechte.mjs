@@ -782,8 +782,10 @@ let tBetreiber = null;
     body: JSON.stringify({ verwaltung: GEHEIM, name: "Fremder Demobetrieb", bestand: "demo-fremd",
       rolle: "leitung", betrieb, demo: true, gruppe: "Prüfung" }) })).json());
   /* Codes gibt es nur für einen eingerichteten Raum (seit Oktober 2026). */
-  await post("bestand-anlegen", tBetr2, JSON.stringify({ bestand: "demo-fremd",
-    inhalt: { version: 5, stand: 1, mandanten: [{ id: "m-f0", name: "F0" }, { id: "m-f1", name: "F1" }] } }));
+  /* „demo-“ entsteht nur mit der Vorlage „demo“ (die drei Demo-Kennungen). */
+  await post("bestand-anlegen", tBetr2, JSON.stringify({ bestand: "demo-fremd", vorlage: "demo",
+    inhalt: { version: 5, stand: 1, mandanten: [{ id: "m-nordwacht", name: "F0" }, { id: "m-lindenhof", name: "F1" },
+      { id: "m-steinbach", name: "F2" }] } }));
   const dA = await demoAnlegen(0);
   const dB = await demoAnlegen(1);
   pruef("Zwei Demozugänge in einem fremden Raum angelegt", !!dA.zugangscode && !!dB.zugangscode,

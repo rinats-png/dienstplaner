@@ -4,7 +4,7 @@
    Rein lesend. Die Löschung selbst bleibt in raumloeschung.mjs; hier entsteht kein Löschweg.
 
    Art des Raums, nur aus dem, was der Server selbst weiß:
-     demo   Kennung „demo-…“, kein Zugang und keine Mitgliedschaft außerhalb der Demo
+     demo   Kennung „demo-…“, mindestens ein Demozugang, kein Zugang und keine Mitgliedschaft außerhalb der Demo
      test   Kennung „t-…“ (nur /starten bildet sie), ein selbst angelegter Betrieb, ALLE Betriebe in der Testphase
      kunde  alles andere — auch alles, was sich nicht vollständig lesen lässt
    Der Status „test“ allein zählt nicht: Jeder neu eingerichtete Betrieb startet so (testraum.mjs).
@@ -36,11 +36,13 @@ const MIT_INHALT = new Set(["scherbe", "stand"]);
 /** Die Eingabe, die die Löschung bestätigt. Ein Kundenraum verlangt mehr als den Raumnamen. */
 export const bestaetigungFuer = (raum, art) => (art === "demo" || art === "test" ? raum : `KUNDENRAUM ${raum}`);
 
-function artBestimmen(raum, { betriebe, unlesbar, kundenzugaenge, mitgliedschaften }) {
+function artBestimmen(raum, { betriebe, unlesbar, demozugaenge, kundenzugaenge, mitgliedschaften }) {
   if (unlesbar.length) return ["kunde", "Nicht alles ist lesbar — nicht eindeutig als Demo- oder Testraum erkennbar."];
   if (raum.startsWith("demo-")) {
     if (kundenzugaenge || mitgliedschaften)
       return ["kunde", "Die Kennung beginnt mit „demo-“, der Raum hat aber Zugänge außerhalb der Demo."];
+    /* Die Vorsilbe allein genügt nicht: Ein Kundenraum ohne jeden Zugang sähe sonst wie eine Demo aus. */
+    if (!demozugaenge) return ["kunde", "Die Kennung beginnt mit „demo-“, der Raum hat aber keinen Demozugang."];
     return ["demo", "Kennung „demo-…“, nur Demozugänge."];
   }
   if (raum.startsWith("t-") && betriebe.some((m) => m.selbstAngelegt) && betriebe.every((m) => m.status === "test"))
@@ -107,11 +109,12 @@ export async function loeschVorschau(store, raum) {
     const k = await lesen(key);
     if (k) konten.set(key.slice("konto:".length), k);
   }
+  let demozugaenge = 0;
   let kundenzugaenge = 0;
   for (const [s, k] of [...konten].sort(([a], [b]) => (a < b ? -1 : 1))) {
     if (!k || k.bestand !== raum) continue;
     umfang.zugaenge++;
-    if (k.demo !== true && k.rolle !== "betreiber") kundenzugaenge++;
+    if (k.rolle !== "betreiber") { if (k.demo === true) demozugaenge++; else kundenzugaenge++; }
     abdruck.push(`konto ${s} ${k.rolle} ${k.demo === true} ${!!k.gesperrt}`);
   }
 
@@ -130,7 +133,7 @@ export async function loeschVorschau(store, raum) {
   const liste = await lesen("selbststarts");
   if (Array.isArray(liste) && liste.some((x) => x && x.raum === raum)) { umfang.weitere++; abdruck.push("selbststarts"); }
 
-  const [art, grund] = artBestimmen(raum, { betriebe, unlesbar, kundenzugaenge, mitgliedschaften: mitglieder.length });
+  const [art, grund] = artBestimmen(raum, { betriebe, unlesbar, demozugaenge, kundenzugaenge, mitgliedschaften: mitglieder.length });
   const stand = createHash("sha256").update(JSON.stringify([1, raum, art, abdruck])).digest("hex");
   return {
     raum, art, echterKundenraum: art === "kunde", grund,
