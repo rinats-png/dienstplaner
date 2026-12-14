@@ -9,7 +9,7 @@ import { mailbestaetigungWarnung } from "../lib/mailbestaetigung.mjs";
 import { rollenPflicht, rollenPflichtUnerwartet } from "../lib/betreiber-zweifaktor.mjs";
 import { bremse, entlasten, kennung, herkunftErlaubt, zuVielAntwort,
   protokoll, GRENZEN, xffOhneVertrauen } from "../lib/schutz.mjs";
-import { ablageSchluessel } from "../lib/codes.mjs";
+import { ablageSchluessel, erstanmeldefrist } from "../lib/codes.mjs";
 import { kontoSchreiben, kontoAendern, alleKonten, raumUebersicht } from "../lib/konten.mjs";
 import { bestandLesen, raumBelegt } from "../lib/bestand.mjs";
 import { neueRaumKennung, expliziteKennungFehler } from "../lib/raumkennung.mjs";
@@ -771,7 +771,7 @@ export default async (req) => {
     /* Kennung aus dem Code selbst statt aus der Anzahl — die Anzahl war
        unter Nebenläufigkeit nicht eindeutig. */
     id: demo ? `d${ablageSchluessel(code).slice(-8)}` : null,
-    angelegt: new Date().toISOString(),
+    angelegt: new Date().toISOString(), ...(demo ? {} : erstanmeldefrist(rolle)),
     ...(erstE ? { erstleitung: erstleitungVermerk(bindungE.mandantId) } : {}) };
   /* Erster Vorgang der Ersteinrichtung: das Fenster vermerken, BEVOR ein Code entsteht (SI-P6). */
   if (lageE && lageE.art === "neu") {

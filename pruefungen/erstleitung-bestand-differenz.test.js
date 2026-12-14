@@ -189,6 +189,22 @@ function loeschvorschau(szenario, x) {
   spur(erfolg[0]).zusatz = spur(erfolg[0]).zusatz.replace("kunde, ", "");
 }
 
+/** B-9 (Betreiberentscheidung 14.12.2026): Ein neu ausgestellter Leitungscode trägt die Frist für die erste Anmeldung
+ *  (lib/codes.mjs; der Wert selbst ist in leitungscode-frist-s1.test.js geprüft). Genau dieses Feld an Leitungscodes fällt
+ *  aus dem Vergleich; anderswo darf es nicht stehen. */
+function erstanmeldefrist(szenario, x) {
+  const gehe = (o) => {
+    if (!o || typeof o !== "object") return;
+    if (o.rolle === "leitung" && o.erstanmeldungBis !== undefined) {
+      expect(o.erstanmeldungBis, `${szenario}: B-9 ist eine Zeit`).toBe("<ZEIT>");
+      delete o.erstanmeldungBis;
+    }
+    Object.values(o).forEach(gehe);
+  };
+  gehe(x.ablage);
+  expect(JSON.stringify(x), `${szenario}: B-9 nur an Leitungscodes`).not.toContain("\"erstanmeldungBis\"");
+}
+
 function bereinigt(szenario, ist) {
   const x = kopie(ist);
   personenstempel(szenario, x);
@@ -197,6 +213,7 @@ function bereinigt(szenario, ist) {
   bindungBeimUmschluesseln(szenario, x);
   fachpruefungsbericht(szenario, x);
   anmeldevermerk(szenario, x);
+  erstanmeldefrist(szenario, x);
   schluesselumfang(szenario, x);
   loeschvorschau(szenario, x);
   return x;
@@ -210,6 +227,7 @@ function ohneRegime(x) {
   personenstempel("kipp", y);
   preisfelder("kipp", y);
   fachpruefungsbericht("kipp", y);                                          // B-4: in den Kipp-Szenarien ohne Wiederherstellung leer
+  erstanmeldefrist("kipp", y);
   y.ablage = y.ablage.filter((a) => !/^centric\/erstleitung-regime:/.test(a.schluessel)).map((a) => {
     if (a.wert && a.wert.daten && a.wert.daten.erstleitung) { const c = kopie(a); delete c.wert.daten.erstleitung; return c; }
     return a;

@@ -257,6 +257,25 @@ describe("S1-Werkzeug: Leitungszugang nach versehentlich wirksamem Austritt", ()
     expect(v.text).toMatch(/widersprechen sich/);
   }, LIMIT);
 
+  /* Betreiberentscheidung 14.12.: Nach verstrichener Frist für die erste Anmeldung wird kontrolliert neu erteilt. */
+  it("nie benutzter, verfristeter Leitungscode: das Werkzeug erteilt neu, ohne --sperre-uebergehen", async () => {
+    const raum = Z.raum("verfristet");
+    await Z.betriebAnlegen(raum, { rolle: "leitung" });
+    await personAendern(raum, "p_2", (p) => { p.rolle = "leitung"; });
+    const k1 = await Z.kontoAnlegen(adresse("l1-verfristet"));
+    await Z.mitgliedAnlegen(k1.id, raum, "leitung", "p_1");
+    await altern(k1, raum);
+    const alt = "alt-verfristet-zugang-1846";
+    await KO.kontoSchreiben(Z.laden(), SCH.ablageSchluessel(alt), { name: "p_2", bestand: raum, rolle: "leitung", person: "p_2",
+      betrieb: 0, mandantId: "m1", erstanmeldungBis: new Date(Date.now() - 3600000).toISOString() });
+    expect((await anmeldenMitCode(alt)).status).toBe(403);
+    const { v, r } = await erteilen({ raum });
+    expect(v.text).not.toMatch(/ACHTUNG: Nicht durch eine Rückkehr/);
+    expect(r.ok, r.text).toBe(true);
+    expect((await anmeldenMitCode(alt)).status).toBe(403);
+    await codeFuehrtNurMitNeuemFaktorHinein(neuerCode(r));
+  }, LIMIT);
+
   it("bewusst gesperrter Zugang: nur mit eigener, vermerkter Entscheidung", async () => {
     const l = await betrieb("bewusst", { zwei: true });
     const s = SCH.ablageSchluessel(l.code);

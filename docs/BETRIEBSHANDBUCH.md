@@ -671,6 +671,10 @@ docker compose start centric-dp-web
 - Ändert sich der Stand nach der Vorschau, wird abgewiesen: Vorschau wiederholen. Ein abgeschlossenes Aktenzeichen
   gilt nie wieder; nach einem Abbruch dasselbe Aktenzeichen erneut verwenden.
 - Der Betreiberfaktor darf auch ein Wiederherstellungscode sein (er ist danach verbraucht).
+- Jeder neue **Leitungscode** (auch außerhalb dieses Werkzeugs) muss binnen **72 Stunden** erstmals benutzt werden;
+  danach wird neu erteilt. Die Laufzeit eines benutzten Zugangs bleibt unberührt. Ein Rückweg auf ein älteres Image
+  kennt die Frist nicht. Verfristet der erste Code eines noch leeren neuen Betriebs, wird der Betrieb unter neuer
+  Raumkennung angelegt (der Kundenraum bleibt für neue Codes gesperrt).
 - Neue Codes und Geheimnisse erscheinen **einmal** auf dem Terminal. Nicht speichern, nicht mailen; persönlich oder
   über den geprüften Weg übergeben. Ging die Ausgabe verloren: ein neuer Code wird mit neuem Vorgang erteilt (der
   ungenutzte wird gesperrt); bei Konten `ersteinrichtungscode-neu` bzw. `kontofaktor-uebergeben` (5.1).

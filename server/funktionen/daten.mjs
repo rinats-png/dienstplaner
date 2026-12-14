@@ -45,7 +45,7 @@ import { pruefeGestalt, schrumpfung, SICHERUNGSSCHWELLE, mandantenKennungenGepru
   pruefeGestaltSchritte } from "../lib/gestalt.mjs";
 import { einheitenBedarfAngleichen, einheitenBedarfFehler } from "../lib/einheitsbedarf.mjs";
 import { einsatzbereicheAngleichen } from "../lib/einsatzbereiche.mjs";
-import { ablageSchluessel, altHash } from "../lib/codes.mjs";
+import { ablageSchluessel, altHash, erstanmeldefrist, erstanmeldefristVersaeumt } from "../lib/codes.mjs";
 import { betreiberZweifaktor, betreiberFaktorFrisch, betreiberFaktorKennung, rollenFaktorKennung, betreiberZweifaktorId, rollenZweifaktor, zweifaktorRolle, merkenErlaubt,
   rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { ersteinrichtungOffen, ersteinrichtungsZugang } from "../lib/zugangscode-ersteinrichtung.mjs";
@@ -796,7 +796,7 @@ async function behandeln(req, context, ctx) {
           rolle: e.rolle, person: e.personId || null,
           betrieb: bindungZ.betrieb, mandantId: bindungZ.mandantId,
           demo: false, gruppe: null, hinweis: null,
-          angelegt: new Date().toISOString(),
+          angelegt: new Date().toISOString(), ...erstanmeldefrist(e.rolle),
           ...(erst ? { erstleitung: erstleitungVermerk(bindungZ.mandantId) } : {}) });
         erzeugt.push({ rolle: e.rolle, personId: e.personId || null, code, ...(erst ? { erstanmeldung: true } : {}) });
       }
@@ -1731,6 +1731,7 @@ async function behandeln(req, context, ctx) {
       const nutzbar = !!eintragV && typeof zugangscode === "string" && zugangscode.length >= 6
         && eintragV.rolle !== "betreiber" && !eintragV.gesperrt
         && !(eintragV.laeuftAb && new Date(eintragV.laeuftAb).getTime() < Date.now())
+        && !erstanmeldefristVersaeumt(eintragV)
         && sitzungsRolleBekannt(eintragV.rolle);
       /* Gleichzeitige Anfragen (Review SI-P7, HOCH): Ein Fehlversuch wird erst nach bremse() gezählt. Ein nutzbarer Code
          wartet deshalb, bis alle VOR ihm entschiedenen Auswertungen dieser Herkunft gezählt sind, und entscheidet erst dann
@@ -1847,6 +1848,11 @@ async function behandeln(req, context, ctx) {
         await protokoll("anmelden", k, "abgewiesen", "abgelaufen");
         return antwort({ fehler: "Der Testzeitraum ist abgelaufen.",
           text: "Melde dich bei uns, wenn du weitermachen möchtest — die Daten sind noch da." }, 403);
+      }
+      if (erstanmeldefristVersaeumt(eintrag)) {
+        await protokoll("anmelden", k, "abgewiesen", "Frist für die erste Anmeldung abgelaufen");
+        return antwort({ fehler: "Die Frist für die erste Anmeldung ist abgelaufen.",
+          text: "Bitte lass dir den Zugang neu erteilen." }, 403);
       }
 
       /* Eine Rolle, die es nicht gibt (Commit D1e): keine Sitzung. Vor dem

@@ -1,7 +1,7 @@
 import { getStore } from "../lib/ablage.mjs";
 import { randomBytes } from "node:crypto";
 import { bremse, kennung, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
-import { ablageSchluessel } from "../lib/codes.mjs";
+import { ablageSchluessel, erstanmeldefrist } from "../lib/codes.mjs";
 import { kontoSchreiben } from "../lib/konten.mjs";
 import { testbetriebAnlegen, selbststartVermerken, selbststartPersonen, selbststartTagReservieren } from "../lib/provisionierung.mjs";
 import { einwilligungPruefen, rechtstextStand, EINWILLIGUNG_HINWEISE } from "../lib/einwilligung.mjs";
@@ -226,7 +226,7 @@ export default async (req) => {
         name: String(name).trim(), bestand: raum, rolle,
         person: personen[i].id, betrieb: 0, mandantId, demo: false, gruppe: null, hinweis: null,
         selbstAngelegt: true, laeuftAb,
-        angelegt,
+        angelegt, ...erstanmeldefrist(rolle),
       });
       zugaenge.push({ rolle, code });
     }

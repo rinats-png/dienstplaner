@@ -23,7 +23,7 @@ import { createHash, createHmac } from "node:crypto";
 import { open, readFile } from "node:fs/promises";
 import path from "node:path";
 import { alleKontenStreng, kontoAendern } from "./konten.mjs";
-import { findeKonto, neuHash, gleich } from "./codes.mjs";
+import { findeKonto, neuHash, gleich, erstanmeldefrist, erstanmeldefristVersaeumt } from "./codes.mjs";
 import { istWiderrufen, widerrufen, gesperrtesKonto, buchGeprueft } from "./widerrufbuch.mjs";
 import { betreiberFaktorFrisch } from "./betreiber-zweifaktor.mjs";
 import { bestandLesenStreng, bestandSchreiben, ruheAufheben } from "./bestand.mjs";
@@ -107,9 +107,12 @@ async function zugaengeDesBetriebs(store, raum, mandantId) {
     if (e.person === null || e.person === undefined || ersteinrichtungsZugang(e)) continue;
     if (e.mandantId && e.mandantId !== mandantId) continue;
     const zu = !!e.gesperrt || await istWiderrufen(store, [s]);
-    const abgelaufen = !!e.laeuftAb && String(e.laeuftAb) < betriebstag();
+    /* Verfristet (nie benutzt): endete mit Ablauf der Frist — kein bewusster Einzelakt, also ohne --sperre-uebergehen. */
+    const verfallen = !zu && erstanmeldefristVersaeumt(e);
+    const abgelaufen = (!!e.laeuftAb && String(e.laeuftAb) < betriebstag()) || verfallen;
     aus.push({ art: "code", person: String(e.person), rolle: String(e.rolle), einheit: e.einheit ?? null, gilt: !zu && !abgelaufen,
-      unklarerBetrieb: !e.mandantId, am: zu ? fruehestes(e.gesperrtAm, buch.eintraege[s]?.am) : null, durch: e.gesperrtDurch || null,
+      unklarerBetrieb: !e.mandantId, verfallen,
+      am: zu ? fruehestes(e.gesperrtAm, buch.eintraege[s]?.am) : verfallen ? zeit(e.erstanmeldungBis) : null, durch: e.gesperrtDurch || null,
       rueckkehr: zu && e.gesperrtDurch === RUECKKEHR, ersetzt: e.gesperrtDurch === "wiedererteilung-ersetzt",
       schluessel: s, werkzeugOhneFaktor: !!e.wiedererteilt && e.zweiterFaktor !== true });
   }
@@ -292,7 +295,7 @@ export async function planErmitteln(store,
     ziel = { accountId: konto.id, email: String(konto.email || email), einrichtung, generation,
       selbesKonto: eigene.some((z) => z.art === "konto" && z.accountId === konto.id) };
   }
-  const gesperrt = belegt.filter((z) => !z.rueckkehr);
+  const gesperrt = belegt.filter((z) => !z.rueckkehr && !z.verfallen);
   if (gesperrt.length && !sperreUebergehen)
     return nein("Der zuletzt beendete Zugang wurde nicht erkennbar durch eine Rückkehr der Person beendet"
       + ` (Sperre: ${String(gesperrt[0].durch || "ohne Angabe").replace(/\p{C}/gu, "?")}). Bewusst Gesperrtes wird nicht neu `
@@ -473,7 +476,7 @@ async function codeErteilen(store, plan, aktenzeichen) {
     betrieb: plan.betrieb, mandantId: plan.mandantId, ...(plan.einheit ? { einheit: plan.einheit } : {}),
     demo: false, gruppe: null, hinweis: null, angelegt: new Date().toISOString(),
     ...(mandant.laeuftAb ? { laeuftAb: mandant.laeuftAb } : {}),
-    faktorPflicht: true, wiedererteilt: { aktenzeichen },
+    faktorPflicht: true, wiedererteilt: { aktenzeichen }, ...erstanmeldefrist(plan.rolle),
   }));
   return { code };
 }

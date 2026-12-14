@@ -158,7 +158,7 @@ export async function ausfuehren(argv, env, { eingabe, terminal }) {
         ...(r.protokolliert ? [] : ["WARNUNG: Protokollzeile nicht geschrieben (das Vorgangsbuch ist vollständig)."]),
         "", "Danach: Server starten.", ""].join("\n") };
     return { ok: true, text: ["ERTEILT.", ...planText(r.plan).slice(0, r.plan.sperreUebergangen ? 4 : 3),
-      ...(x.code ? ["", "Neuer Zugangscode (nur hier, einmal; nicht per E-Mail schicken):", `  ${x.code}`] : []),
+      ...(x.code ? ["", "Neuer Zugangscode (nur hier, einmal; nicht per E-Mail schicken; erste Anmeldung binnen 72 Stunden):", `  ${x.code}`] : []),
       ...(x.ersteinrichtung ? ["", `Ersteinrichtungscode (nur hier, einmal; gültig bis ${x.ersteinrichtung.bis}):`,
         `  ${x.ersteinrichtung.code}`] : []),
       ...(x.faktor ? ["", "Neuer zweiter Faktor (nur hier, einmal; nur persönlich übergeben; danach Gerätewechsel):",
