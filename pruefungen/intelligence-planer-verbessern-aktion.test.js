@@ -79,6 +79,7 @@ afterEach(() => {
   S.A._pruefhaken.vorSchreiben = null;
   S.A._pruefhaken.nachlesen = null;
   S.V._pruefhaken.hoechst = null;
+  S.V._pruefhaken.dauerMs = null;
   globalThis.__verbErsatz = undefined;
   vi.setSystemTime(new Date(T0));
   frei(false);
@@ -886,5 +887,81 @@ describe("9. Tauschen und Verschieben: erst die ausdrückliche Übernahme schrei
     const r = await fall({ [`${P(0)}|2026-12-08`]: "S", ...fuell("2026-12-09", [0, 1, 2, 3, 4], "F"), ...stab("2026-12-09") },
       (m) => { m.dienstarten.find((d) => d.id === "F").mindest = { mo_do: 1, fr: 1, sa: 0, so: 0 }; });
     await hinUndZurueck(r, "verschieben", { [`${P(0)}|2026-12-09`]: "-", [`${P(0)}|2026-12-10`]: "F" });
+  });
+});
+
+describe("9. Rechnungen im Hauptprozess: nie mehrfach zugleich, nie unbegrenzt wiederholt", () => {
+  const pruefe = (vorschlag, auswahl, token) => uebernehmen(vorschlag, auswahl, token, false);
+  it("parallele reine Prüfungen desselben Raums: eine rechnet, die andere ist `planer-ausgelastet`", async () => {
+    const r = await raum();
+    frei(true);
+    const v = await liste(r);
+    const n0 = nachLaeufe();
+    const [a, b] = await Promise.all([pruefe(v.vorschlag, [0], r.t.LT), pruefe(v.vorschlag, [1], r.t.LT)]);
+    expect([a.status, b.status].sort()).toEqual([200, 429]);
+    expect((a.status === 429 ? a : b).code).toBe("planer-ausgelastet");
+    expect(nachLaeufe()).toBe(n0 + 1);
+  });
+  it("dieselbe reine Prüfung wird nicht neu gerechnet; eine andere Auswahl und die Bestätigung schon", async () => {
+    const r = await raum();
+    frei(true);
+    const v = await liste(r);
+    const n0 = nachLaeufe();
+    const a = await pruefe(v.vorschlag, [0, 1], r.t.LT);
+    const b = await pruefe(v.vorschlag, [1, 0], r.t.LT);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    expect(b.wirkung).toEqual(a.wirkung);
+    expect(nachLaeufe()).toBe(n0 + 1);
+    expect((await pruefe(v.vorschlag, [0], r.t.LT)).status).toBe(200);
+    expect(nachLaeufe()).toBe(n0 + 2);
+    expect((await uebernehmen(v.vorschlag, [0], r.t.LT)).status).toBe(200);
+    expect(nachLaeufe()).toBe(n0 + 3);
+  });
+  it("Bestätigung ohne das Nicht-Bewertete: abgewiesen, ohne zu rechnen", async () => {
+    const r = await raum();
+    frei(true);
+    const v = await liste(r);
+    const n0 = nachLaeufe();
+    const x = await post("uebernahme", { vorschlag: v.vorschlag, auswahl: [0], bestaetigt: true }, r.t.LT);
+    expect(x.code).toBe("bestaetigung-fehlt");
+    expect(nachLaeufe()).toBe(n0);
+  });
+  it("nach langer Rechnung: Pause für weitere Prüfungen, die Bestätigung der geprüften Auswahl wartet nicht", async () => {
+    const r = await raum();
+    frei(true);
+    const v = await liste(r);
+    S.V._pruefhaken.dauerMs = 60000;
+    expect((await pruefe(v.vorschlag, [0], r.t.LT)).status).toBe(200);
+    const n0 = nachLaeufe(), vorher = await abdruck(r.name);
+    expect((await pruefe(v.vorschlag, [1], r.t.LT)).code).toBe("planer-ausgelastet");
+    expect((await uebernehmen(v.vorschlag, [1], r.t.LT)).code).toBe("planer-ausgelastet");
+    expect([nachLaeufe(), await abdruck(r.name)]).toEqual([n0, vorher]);
+    expect((await pruefe(v.vorschlag, [0], r.t.LT)).status).toBe(200);   // eben gerechnet: ohne neue Rechnung
+    expect((await uebernehmen(v.vorschlag, [0], r.t.LT)).status).toBe(200);
+  });
+  it("die Pause endet; eine kurze Rechnung setzt keine", async () => {
+    const r = await raum();
+    frei(true);
+    const v = await liste(r);
+    S.V._pruefhaken.dauerMs = 100;
+    for (const i of [0, 1, 0]) expect((await pruefe(v.vorschlag, [i], r.t.LT)).status).toBe(200);
+    S.V._pruefhaken.dauerMs = 250;
+    expect((await pruefe(v.vorschlag, [0, 1], r.t.LT)).status).toBe(200);
+    expect((await pruefe(v.vorschlag, [0], r.t.LT)).code).toBe("planer-ausgelastet");
+    await new Promise((f) => setTimeout(f, 1100)); // zeit-ok: die Pause läuft an der echten Uhr (performance.now), vier mal 250 ms
+    expect((await pruefe(v.vorschlag, [0], r.t.LT)).status).toBe(200);
+  });
+  it("Rücknahme: die reine Prüfung läuft nicht parallel und pausiert, die bestätigte Rücknahme nie", async () => {
+    const r = await raum();
+    frei(true);
+    const v = await liste(r);
+    const u = await uebernehmen(v.vorschlag, [0, 1], r.t.LT);
+    const zurueck = (bestaetigt) => post("rueckgaengig", { uebernahme: u.uebernahme, ...(bestaetigt ? { bestaetigt: true } : {}) }, r.t.LT);
+    const [a, b] = await Promise.all([zurueck(false), zurueck(false)]);
+    expect([a.status, b.status].sort()).toEqual([200, 429]);
+    S.V._pruefhaken.dauerMs = 60000;
+    expect((await zurueck(false)).status).toBe(200);
+    expect((await zurueck(false)).code).toBe("planer-ausgelastet");
+    expect((await zurueck(true)).status).toBe(200);
   });
 });

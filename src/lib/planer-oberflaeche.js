@@ -385,7 +385,7 @@ export const VORSCHLAG_FEHLER = Object.freeze({
   "bereits-abgelehnt": "Diese Änderungsliste ist schon abgelehnt. Bitte bei Bedarf eine neue erstellen.",
   "nicht-bewertet-unbestaetigt": "Für die gewählten Änderungen ist mehr nicht bewertet als angezeigt. Es wurde nichts übernommen. Bitte die Liste neu erstellen und prüfen.",
   "verbesserung-abgelehnt": "Die gewählten Änderungen sind auf dem aktuellen Plan so nicht mehr besser oder nicht zusammen möglich. Es wurde nichts übernommen.",
-  "aufwand-erschoepft": "Die Prüfung ist für diesen Betrieb zu umfangreich: Der Rechenaufwand wächst mit der Zahl der Personen und Vorgaben und liegt über der Grenze. Es wurde nichts verändert.",
+  "aufwand-erschoepft": "Die Prüfung ist für diesen Betrieb zu umfangreich und liegt über der Rechengrenze. Es wurde nichts verändert.",
   "angeheftet": "Mindestens eine der gewählten Änderungen betrifft eine angeheftete Einteilung. Die ändert der Planer nicht. Es wurde nichts verändert.",
   /* Berechnung im Hintergrund (B-4 Schritt 2, server/lib/planer-auftrag.mjs) */
   "planer-ausgelastet": "Der Planer ist gerade ausgelastet. Es wurde nichts verändert. Bitte in einigen Minuten noch einmal versuchen.",

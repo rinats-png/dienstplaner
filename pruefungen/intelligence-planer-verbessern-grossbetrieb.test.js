@@ -1,15 +1,34 @@
 /* ==========================================================================
-   „Plan verbessern“ in großen Betrieben: Aufwandsanmeldung und wahre Rückmeldung (nur synthetische Daten).
+   „Plan verbessern“ in großen Betrieben: Aufwandsanmeldung, Schutzgrenze und wahre Rückmeldung (nur synthetische Daten).
 
-   G1  Kleine Betriebe rechnen wie bisher (Verbrauch und Liste festgehalten).
-   G2  Große Betriebe: Vorschläge entstehen, und jeder vorgeschlagene lässt sich am Server nachrechnen (übernehmen).
+   G1  Wo die pauschale Anmeldung eine Änderung liefert, bleibt der Lauf, wie er war (Verbrauch und Liste festgehalten).
+   G2  Endet sie leer, rechnet der Lauf weiter: keine Lücke in den Übergängen, jede Liste lässt sich am Server nachrechnen.
    G3  Wo die Grenze bleibt: nichts erfunden, offene Konflikte gezählt, sonst `aufwand`.
    G4  Texte: ohne Änderungsliste nie „keine Verbesserung“, wenn nicht alles geprüft wurde (Oberfläche und Gutachten).
+   G5  Tauschen/Verschieben nicht (zu Ende) gelaufen: die Konflikte zählen als ungeprüft.
+   G6  Angemeldet ist nie weniger als gerechnet.
+   G7  Die Schutzgrenze hält: Nachrechnung, Reserve der Schlussprüfung, Warnung der Rücknahme.
 
    Aufruf: npx vitest run pruefungen/intelligence-planer-verbessern-grossbetrieb.test.js
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import { planVerbessern, verbesserungNachrechnen } from "../server/lib/engine/planer-verbessern.mjs";
+
+/* Zählt, was die Planprüfung wirklich rechnet (je Stand und Zeitraum einmal, danach Zwischenspeicher), in den Einheiten der Anmeldung. */
+const zaehler = vi.hoisted(() => ({ einheiten: 0, gesehen: new WeakMap() }));
+vi.mock("../server/lib/engine/befunde.mjs", async (original) => {
+  const o = /** @type {any} */ (await original());
+  return { ...o, pruefen: (m, von, bis) => {
+    let s = zaehler.gesehen.get(m);
+    if (!s) zaehler.gesehen.set(m, s = new Set());
+    if (!s.has(`${von}|${bis}`)) {
+      s.add(`${von}|${bis}`);
+      zaehler.einheiten += m.personen.length * ((Date.parse(bis) - Date.parse(von)) / 864e5 + 1 + 298);
+    }
+    return o.pruefen(m, von, bis);
+  } };
+});
+
+import { planVerbessern, verbesserungNachrechnen, verbessernNeueBefunde } from "../server/lib/engine/planer-verbessern.mjs";
 import { verbesserungText } from "../server/lib/intelligence/funktionen/gutachten.mjs";
 import { mitTagesdatum } from "../server/lib/engine/zeit.mjs";
 import { addDays } from "../server/lib/regelwerk.mjs";
@@ -36,29 +55,32 @@ function betrieb(n, konflikte = 3, ruhezeit = 11) {
   return m;
 }
 const lauf = (n, k, r) => { const m = betrieb(n, k, r); return { m, r: planVerbessern(m, YM, { heute: HEUTE }) }; };
-const ohneWirkung = (l) => l.map(({ wirkung, ...x }) => x);
-const nachrechnen = (m, r) => verbesserungNachrechnen(m, YM, ohneWirkung(r.aenderungen), { heute: HEUTE });
+const nachrechnen = (m, r) => verbesserungNachrechnen(m, YM, r.aenderungen.map(({ wirkung, ...x }) => x), { heute: HEUTE });
+const summe = (r) => r.aenderungen.length + r.ungeprueft + r.unveraendert + r.mitgeloest;
+/** Eine Änderung von Hand (für die Grenze der Nachrechnung, ohne Lauf). */
+const eine = () => [{ typ: "ersetzen", datum: `${YM}-07`, dienstId: "F", vonPersonId: "tp-1000", nachPersonId: "tp-1005", grund: "ruhezeit" }];
 
-describe("G1: kleine Betriebe unverändert", () => {
-  it("100 Personen: Verbrauch und Ergebnis wie vor der Änderung (pauschale Anmeldung mit Gesetzesstand)", () => {
-    const { r } = lauf(100);
-    expect([r.ok, r.aenderungen.length, r.konflikte, r.ungeprueft, r.aufwand.verbraucht]).toEqual([true, 1, 3, 2, 871653]);
+describe("G1: wo die pauschale Anmeldung liefert, bleibt der Lauf wie er war", () => {
+  /* Werte mit dem Stand vor der Änderung erzeugt. */
+  it.each([
+    [100, 871653, 1, 2],
+    [150, 917427, 1, 2],
+    [160, 978587, 1, 2],
+  ])("%i Personen: Verbrauch und Liste unverändert", (n, verbraucht, aenderungen, ungeprueft) => {
+    const { r } = lauf(n);
+    expect([r.ok, r.aufwand.verbraucht, r.aenderungen.length, r.konflikte, r.ungeprueft]).toEqual([true, verbraucht, aenderungen, 3, ungeprueft]);
+    expect(r.aenderungen[0]).toMatchObject({ datum: "2026-12-07", vonPersonId: "tp-1000" });
   });
 });
 
-describe("G2: große Betriebe erhalten übernehmbare Vorschläge", () => {
-  it.each([180, 250, 300])("%i Personen: mindestens eine Änderung, am Server nachrechenbar", (n) => {
+describe("G2: keine Lücke, jede Liste lässt sich übernehmen", () => {
+  it.each([161, 163, 164, 165, 166, 170, 173, 174, 175, 176, 180, 250, 300])("%i Personen: mindestens eine Änderung, am Server nachrechenbar", (n) => {
     const { m, r } = lauf(n);
     expect(r.ok).toBe(true);
     expect(r.aenderungen.length).toBeGreaterThan(0);
     expect(r.aufwand.verbraucht).toBeLessThanOrEqual(r.aufwand.grenze);
-    expect(r.aenderungen.length + r.ungeprueft + r.unveraendert + r.mitgeloest).toBe(r.konflikte);
+    expect(summe(r)).toBe(r.konflikte);
     expect(nachrechnen(m, r)).toMatchObject({ ok: true });
-  });
-  it("Ruhezeit über 11 h: der eigene Gesetzesstand wird mit angemeldet (200 Personen: nichts geprüft, nichts behauptet)", () => {
-    const { r } = lauf(200, 3, 12);
-    expect(r).toMatchObject({ ok: true, aenderungen: [], konflikte: 3, ungeprueft: 3 });
-    expect(r.aufwand.ausgeschoepft).toBe(true);
   });
 });
 
@@ -71,14 +93,28 @@ describe("G3: die verbleibende Grenze", () => {
   it("600 Personen: aufwand", () => {
     expect(lauf(600).r).toMatchObject({ ok: false, grund: "aufwand" });
   });
+  it("Ruhezeit über 11 h: der eigene Gesetzesstand wird mit angemeldet (200 Personen: nichts geprüft, nichts behauptet)", () => {
+    const { r } = lauf(200, 3, 12);
+    expect(r).toMatchObject({ ok: true, aenderungen: [], konflikte: 3, ungeprueft: 3 });
+  });
 });
 
 describe("G4: wahre Rückmeldung ohne Änderungsliste", () => {
-  it("nichts geprüft, teilweise geprüft, Grenze im zweiten Durchgang, alles geprüft", () => {
-    expect(verbessernLeerText({ konflikte: 3, ungeprueft: 3, konflikteAbgeschnitten: 0 })).toContain("Keiner der 3 gefundenen Konflikte wurde geprüft");
-    expect(verbessernLeerText({ konflikte: 7, ungeprueft: 2, konflikteAbgeschnitten: 1 })).toContain("3 von 7 gefundenen Konflikten wurden nicht geprüft");
-    expect(verbessernLeerText({ konflikte: 2, ungeprueft: 0, aufwand: { ausgeschoepft: true } })).toContain("an der Rechengrenze beendet");
-    for (const d of [{ konflikte: 0, ungeprueft: 0, aufwand: { ausgeschoepft: false } }, {}]) expect(verbessernLeerText(d)).toBe(VERBESSERN_TEXTE.keiner);
+  const text = (d) => verbessernLeerText(d);
+  it("nichts, ein Teil, Grenze ohne offene Konflikte; Einzahl und Mehrzahl", () => {
+    expect(text({ konflikte: 3, ungeprueft: 3 })).toContain("Keiner der 3 gefundenen Konflikte wurde vollständig geprüft");
+    expect(text({ konflikte: 1, ungeprueft: 1 })).toContain("Der gefundene Konflikt wurde nicht vollständig geprüft");
+    expect(text({ konflikte: 7, ungeprueft: 2, konflikteAbgeschnitten: 1 })).toContain("3 von 7 gefundenen Konflikten wurden nicht vollständig geprüft");
+    expect(text({ konflikte: 2, ungeprueft: 1 })).toContain("1 von 2 gefundenen Konflikten wurde nicht vollständig geprüft");
+    expect(text({ konflikte: 2, ungeprueft: 0, aufwand: { ausgeschoepft: true } })).toContain("an eine Rechengrenze gestoßen");
+    for (const d of [{ konflikte: 3, ungeprueft: 3 }, { konflikte: 2, ungeprueft: 1 }, { konflikte: 2, aufwand: { ausgeschoepft: true } }]) {
+      expect(text(d)).not.toContain("keine Verbesserung gefunden");
+      expect(text(d)).not.toContain("Bei den übrigen");
+    }
+  });
+  it("ohne Konflikte oder nach vollständiger Prüfung der gewohnte Satz", () => {
+    for (const d of [{ konflikte: 0, aufwand: { ausgeschoepft: false } }, { konflikte: 0, aufwand: { ausgeschoepft: true } }, { konflikte: 2, ungeprueft: 0 }, {}])
+      expect(text(d)).toBe(VERBESSERN_TEXTE.keiner);
   });
   it("Gutachten: „findet keine Änderung“ nur nach vollständiger Prüfung", () => {
     const m = betrieb(5, 1);
@@ -86,5 +122,71 @@ describe("G4: wahre Rückmeldung ohne Änderungsliste", () => {
     expect(satz({})).toContain("findet keine Änderung");
     expect(satz({ ungeprueft: 1 })).not.toContain("findet keine Änderung");
     expect(satz({ ungeprueft: 1 })).toContain("hat aber nicht alles geprüft");
+  });
+});
+
+describe("G5: Tauschen/Verschieben nicht zu Ende gelaufen", () => {
+  it("nur per Tausch lösbar: reicht die Grenze nicht für den zweiten Durchgang, zählt der Konflikt als ungeprüft", () => {
+    /* Alle übrigen haben am Konflikttag einen Dienst: Ersetzen geht nicht. */
+    const m = betrieb(6, 1);
+    for (let i = 1; i < 6; i++) m.abweichungen[`tp-${1000 + i}|${YM}-07`] = "S";
+    const voll = planVerbessern(m, YM, { heute: HEUTE });
+    expect(voll.aenderungen.map((a) => a.typ)).toEqual(["tauschen"]);
+    let leer = 0;
+    for (let aufwand = 0; aufwand <= voll.aufwand.verbraucht; aufwand += 500) {
+      const r = planVerbessern(m, YM, { heute: HEUTE, aufwand });
+      if (!r.ok || r.aenderungen.length) continue;
+      leer++;
+      expect([aufwand, r.ungeprueft, r.unveraendert]).toEqual([aufwand, 1, 0]);
+    }
+    expect(leer).toBeGreaterThan(0);
+  });
+});
+
+describe("G6: angemeldet ist nie weniger als gerechnet", () => {
+  it.each([[100, 11], [165, 11], [250, 11], [300, 11], [100, 12], [150, 12], [200, 12], [450, 11]])("%i Personen, Ruhezeit %i", (n, ruhe) => {
+    zaehler.einheiten = 0;
+    const { r } = lauf(n, 3, ruhe);
+    expect(zaehler.einheiten).toBeGreaterThan(0);
+    expect(zaehler.einheiten).toBeLessThanOrEqual(r.aufwand.verbraucht);
+  });
+  it("Nachrechnung: die Verteilung zählt zur Grenze — passt sie nicht mehr, bleibt sie unbewertet", () => {
+    const mit = (n) => {
+      const m = betrieb(n, 1);
+      const vt = (id, maxAbweichung) => ({ id, name: id, regelart: "verteilungsregel", parameter: { groesse: "nachtdienste", maxAbweichung },
+        geltung: { art: "betrieb" }, staerke: "soll", prioritaet: 1, status: "aktiv", grundlage: { art: "hausregel" }, bezug: "monat" });
+      m.vorgaben = [vt("vt-1", 1), vt("vt-2", 2)];
+      return verbesserungNachrechnen(m, YM, eine(), { heute: HEUTE });
+    };
+    const passt = mit(500), eng = mit(650);
+    expect([passt.ok, eng.ok]).toEqual([true, true]);
+    expect(passt.nichtBewertet).not.toContain("verteilung");
+    expect(eng.nichtBewertet).toContain("verteilung");
+  });
+});
+
+describe("G7: die Schutzgrenze hält", () => {
+  it("Nachrechnung: eine Änderung bis knapp unter die Grenze, darüber aufwand", () => {
+    expect(verbesserungNachrechnen(betrieb(690, 1), YM, eine(), { heute: HEUTE })).toMatchObject({ ok: true });
+    expect(verbesserungNachrechnen(betrieb(720, 1), YM, eine(), { heute: HEUTE })).toEqual({ ok: false, grund: "aufwand" });
+  });
+  it("Reserve: an jeder Stelle der Grenze bleibt Platz für die Schlussprüfung der gefundenen Änderung", () => {
+    const m = betrieb(250, 1);
+    const mitGrenze = (aufwand) => planVerbessern(m, YM, { heute: HEUTE, aufwand });
+    /* Kleinste Grenze, bei der die Änderung entsteht (Halbieren); knapp darunter darf nichts scheitern, nur fehlen. */
+    let unten = 500000, oben = 1000000;
+    expect(mitGrenze(oben).aenderungen).toHaveLength(1);
+    while (oben - unten > 1) { const mitte = (oben + unten) >> 1; if (mitGrenze(mitte).aenderungen?.length) oben = mitte; else unten = mitte; }
+    for (const aufwand of [oben, oben + 1, oben - 1, oben - 300, oben - 900]) {
+      const r = mitGrenze(aufwand);
+      expect([aufwand, r.ok, r.grund]).toEqual([aufwand, true, undefined]);
+      expect(r.aufwand.verbraucht).toBeLessThanOrEqual(aufwand);
+    }
+  });
+  it("Warnung der Rücknahme: über dem Aufwandsbudget nicht bewertbar", () => {
+    const paare = [{ datum: `${YM}-07`, dienstId: "F", wiederPersonId: "tp-1000", freiPersonId: "tp-1005" }];
+    const warnung = (ruhe) => { const m = betrieb(900, 1, ruhe); return verbessernNeueBefunde(m, structuredClone(m), paare, { heute: HEUTE }); };
+    expect(warnung(11)).not.toBeNull();
+    expect(warnung(12)).toBeNull();
   });
 });

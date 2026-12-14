@@ -119,9 +119,14 @@ export const VERBESSERN_TEXTE = Object.freeze({
 export function verbessernLeerText(d) {
   const zahl = (x) => (Number.isInteger(x) && x > 0 ? x : 0);
   const konflikte = zahl(d && d.konflikte), offen = zahl(d && d.ungeprueft) + zahl(d && d.konflikteAbgeschnitten);
-  if (offen && offen >= konflikte) return `Nicht geprüft: Für diesen Betrieb ist die Prüfung zu umfangreich. Keiner der ${konflikte} gefundenen Konflikte wurde geprüft. Das heißt nicht, dass es keine Verbesserung gibt. Es wurde nichts verändert.`;
-  if (offen) return `Die Prüfung wurde an der Rechengrenze beendet: ${offen} von ${konflikte} gefundenen Konflikten wurden nicht geprüft. Bei den übrigen wurde keine Verbesserung gefunden. Es wurde nichts verändert.`;
-  if (d && d.aufwand && d.aufwand.ausgeschoepft === true) return "Die Prüfung wurde an der Rechengrenze beendet. Bis dahin wurde keine Verbesserung gefunden; es kann trotzdem welche geben. Es wurde nichts verändert.";
+  if (!konflikte) return VERBESSERN_TEXTE.keiner;   // nichts zu untersuchen, auch wenn die Verteilung unbewertet blieb
+  const kein = "Deshalb ist keine Änderung vorgeschlagen; es kann trotzdem Verbesserungen geben. Es wurde nichts verändert.";
+  if (offen >= konflikte) {
+    return `Die Prüfung wurde an der Rechengrenze beendet: ${konflikte === 1 ? "Der gefundene Konflikt wurde nicht vollständig geprüft"
+      : `Keiner der ${konflikte} gefundenen Konflikte wurde vollständig geprüft`}. ${kein}`;
+  }
+  if (offen) return `Die Prüfung wurde an der Rechengrenze beendet: ${offen} von ${konflikte} gefundenen Konflikten ${offen === 1 ? "wurde" : "wurden"} nicht vollständig geprüft. Keine Änderung ist vorgeschlagen; es kann trotzdem Verbesserungen geben. Es wurde nichts verändert.`;
+  if (d && d.aufwand && d.aufwand.ausgeschoepft === true) return "Die Prüfung ist an eine Rechengrenze gestoßen. Keine Änderung ist vorgeschlagen; es kann trotzdem Verbesserungen geben. Es wurde nichts verändert.";
   return VERBESSERN_TEXTE.keiner;
 }
 
@@ -386,7 +391,7 @@ export function PlanerVerbessern({ m, ym, sitz, akt, startOffen = false, freigeg
     if (!d.vorschlag || n === 0) { verwerfen(); setAnsageArt("status"); setStatus({ ok: true, text: verbessernLeerText(d), code: null }); return; }
     const zahl = (x) => (Number.isInteger(x) ? x : 0);
     setListe({ id: d.vorschlag, aenderungen: d.aenderungen, ziel: zielVon(d.ziel), grenze: !!(d.aufwand && d.aufwand.ausgeschoepft === true) || zahl(d.konflikteAbgeschnitten) > 0,
-      zaehler: `${VERBESSERN_TEXTE.zaehler}: ${zahl(d.konflikte)}; unverändert: ${zahl(d.unveraendert)}; durch andere Änderungen schon behoben: ${zahl(d.mitgeloest)}; nicht geprüft: ${zahl(d.ungeprueft) + zahl(d.konflikteAbgeschnitten)}.` });
+      zaehler: `${VERBESSERN_TEXTE.zaehler}: ${zahl(d.konflikte)}; unverändert: ${zahl(d.unveraendert)}; durch andere Änderungen schon behoben: ${zahl(d.mitgeloest)}; nicht vollständig geprüft: ${zahl(d.ungeprueft) + zahl(d.konflikteAbgeschnitten)}.` });
     setAuswahl([]); setAnsageArt("liste");
   });
   const pruefen = () => ausfuehren(async (monat, gilt) => {

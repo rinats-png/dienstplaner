@@ -29,6 +29,10 @@
      Kennung, Variante, Vorgang — nie Person|Tag, Namen oder Gründe. Nicht gewählte Änderungen einer Übernahme zählen als abgelehnt.
    - Mitteilungen an Beschäftigte: keine (`versandt: false`).
    - Antworten nur mit Kennungen und Zahlen, Fehler als feste Kennungen (`code`).
+   - Nachrechnung und Rücknahmewarnung rechnen synchron im Hauptprozess: je Raum steht höchstens eine reine Prüfung an
+     (`planer-ausgelastet`; die bestätigte Übernahme und Rücknahme nicht). Eine unveränderte reine Prüfung wird nicht neu gerechnet. Nach
+     einer langen Rechnung wird die nächste Rechnung des Raums eine Weile abgewiesen (VERBESSERN_PAUSE) — nie die Bestätigung der eben
+     geprüften Auswahl und nie die bestätigte Rücknahme.
    Gehaltene Listen liegen nur im Arbeitsspeicher (wie die Planvorschläge): gebunden an Raum, Betrieb, Person und Monat, höchstens
    VERBESSERN_FRIST.hoechstMs. Ein Neustart verwirft sie — übernommen wurde dann nichts.
    ========================================================================== */
@@ -58,9 +62,28 @@ export const VERBESSERN_FRIST = Object.freeze({ hoechstMs: 24 * 60 * 60 * 1000 }
     nie eine fremde); Raum, Gesamtzahl und Gesamtgröße weisen nur ab (429). */
 export const VERBESSERN_HOECHST = Object.freeze({ jeBesitzer: 5, jeRaum: 30, jeRaumAenderungen: 5000, gesamt: 2000, gesamtAenderungen: 50000 });
 
-/** Nur für Prüfungen: Grenzen ersetzen (wirkt nur unter vitest). */
-export const _pruefhaken = Object.seal({ hoechst: null });
-const haken = () => (typeof process !== "undefined" && process.env && process.env.VITEST ? _pruefhaken : { hoechst: null });
+/** Rechnungen im Hauptprozess: ab `abMs` Dauer folgt für den Raum eine Pause von `faktor` mal der Dauer (Anteil höchstens 1 zu 1+faktor). */
+export const VERBESSERN_PAUSE = Object.freeze({ abMs: 250, faktor: 4 });
+/** Räume mit anstehender reiner Prüfung; Ende der Pause je Raum (performance.now). */
+const PRUEFT = new Set(), PAUSE = new Map();
+
+/** Nur für Prüfungen: Grenzen ersetzen, Dauer einer Rechnung vorgeben (wirkt nur unter vitest). */
+export const _pruefhaken = Object.seal({ hoechst: null, dauerMs: null });
+const haken = () => (typeof process !== "undefined" && process.env && process.env.VITEST ? _pruefhaken : { hoechst: null, dauerMs: null });
+
+const pausiert = (raum) => {
+  if ((PAUSE.get(raum) || 0) > performance.now()) return true;
+  PAUSE.delete(raum);
+  return false;
+};
+/** Synchron rechnen und die Pause des Raums nach der Dauer setzen. */
+function gemessen(raum, f) {
+  const t = performance.now();
+  try { return f(); } finally {
+    const ms = haken().dauerMs ?? performance.now() - t;
+    if (ms >= VERBESSERN_PAUSE.abMs) PAUSE.set(raum, performance.now() + VERBESSERN_PAUSE.faktor * ms);
+  }
+}
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const hat = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -137,7 +160,7 @@ export function listenAufraeumen(jetztMs = Date.now()) {
   for (const [id, v] of LISTEN) if (jetztMs > v.gueltigBisMs) LISTEN.delete(id);
 }
 /** Nur für Prüfungen. */
-export const _listen = { anzahl: () => LISTEN.size, leeren: () => LISTEN.clear(), roh: (id) => LISTEN.get(id) || null };
+export const _listen = { anzahl: () => LISTEN.size, leeren: () => { LISTEN.clear(); PAUSE.clear(); }, roh: (id) => LISTEN.get(id) || null };
 setInterval(() => listenAufraeumen(), 10 * 60 * 1000).unref();
 
 /** Die Liste holen — nur für den Besitzer (Raum, Person; Betrieb nach dem Lesen). { v } oder { code }. */
@@ -358,11 +381,15 @@ export async function verbessernUebernahme({ store, sitzung, rumpf, jetzt }) {
   if (v.laeuft) return nein("uebernahme-laeuft");
   const a = auswahlAus(rumpf.auswahl, v.aenderungen);
   if (a.code) return nein(a.code);
+  /* Reine Prüfung (schreibt nichts): je Raum steht höchstens eine an. */
+  const raum = String(sitzung.bestand);
+  if (!bestaetigt && PRUEFT.has(raum)) return nein("planer-ausgelastet");
   /* Mehrfachklick: die Marke steht VOR dem ersten await; nur wer sie setzt, nimmt sie wieder weg. */
   const markeGesetzt = bestaetigt;
   if (markeGesetzt) v.laeuft = true;
+  else PRUEFT.add(raum);
   try {
-    return await unterRaumsperre(String(sitzung.bestand), async () => {
+    return await unterRaumsperre(raum, async () => {
       const mit = await bestandLesenStreng(store, sitzung.bestand);
       const m = planerBetrieb(mit, sitzung);
       if (!m || String(m.id) !== v.besitz.mandantId) return nein("vorschlag-unbekannt");
@@ -388,16 +415,25 @@ export async function verbessernUebernahme({ store, sitzung, rumpf, jetzt }) {
       const basis = vorschlagBasis(mr, v.ym);
       /* Das Ziel (Entwurf oder Plan) gehört zur Liste: hat es sich seit dem Begutachten geändert (Veröffentlichung, Schalter, Marke), gilt die Liste als veraltet. */
       if (!basis || basis !== v.basis || (ev && (v.entwurf || null) !== entwurfHashVon(ev.roh, v.ym)) || zielName(ziel) !== v.ziel) { LISTEN.delete(v.id); return nein("seit-vorschlag-geaendert"); }
-      /* NEU geprüft auf genau diesem Stand: die gewählte Teilmenge gemeinsam, Rang am Server (nie die Wirkung der gehaltenen Liste). */
+      /* Ohne die ausdrückliche Bestätigung des Nicht-Bewerteten wird gar nicht erst gerechnet. */
+      if (bestaetigt && rumpf.nichtBewertetBestaetigt !== true) return nein("bestaetigung-fehlt", { nichtBewertet: [...v.nichtBewertet] });
+      /* NEU geprüft auf genau diesem Stand: die gewählte Teilmenge gemeinsam, Rang am Server (nie die Wirkung der gehaltenen Liste).
+         Eine unveränderte reine Prüfung (Auswahl, Tag, Grundlage oben geprüft) antwortet mit dem eben Gerechneten. */
+      const gewaehlt = `${heute}|${[...rumpf.auswahl].sort((x, y) => x - y).join(",")}`;
+      const eben = v.geprueft && v.geprueft.gewaehlt === gewaehlt ? v.geprueft : null;
       /** @type {any} */
-      const nr = verbesserungNachrechnen(mr, v.ym, a.auswahl, { heute });
+      let nr;
+      if (eben && (!bestaetigt || !eben.nr.ok)) nr = eben.nr;
+      else {
+        if (pausiert(raum) && !(bestaetigt && eben && eben.frisch)) return nein("planer-ausgelastet");
+        nr = gemessen(raum, () => verbesserungNachrechnen(mr, v.ym, a.auswahl, { heute }));
+        v.geprueft = { gewaehlt, nr, frisch: !bestaetigt };   // `frisch`: einmal ohne Pause bestätigbar
+      }
       if (!nr.ok) return engineNein(nr);
       if (nr.nichtBewertet.some((x) => !v.nichtBewertet.includes(x))) return nein("nicht-bewertet-unbestaetigt", { nichtBewertet: [...nr.nichtBewertet] });
       const ergebnis = { anzahl: a.auswahl.length, nichtGewaehlt: a.rest.length, zeitraum: zeitraumAus(a.auswahl), ziel: zielName(ziel), wirkung: nr.wirkung, nichtBewertet: [...nr.nichtBewertet] };
       if (!bestaetigt) return { status: 200, ausgang: "erfolg", spur: `Verbessern geprüft: ${a.auswahl.length} Änderungen`,
         daten: { ok: true, geprueft: true, geschrieben: false, ...ergebnis } };
-      /* Das nicht Bewertete muss AUSDRÜCKLICH bestätigt sein (eigenes Feld, nicht allein durch `bestaetigt`; die Oberfläche zeigt es vorher). */
-      if (rumpf.nichtBewertetBestaetigt !== true) return nein("bestaetigung-fehlt", { nichtBewertet: [...nr.nichtBewertet] });
       /** @type {any} */
       const r = ersetzenAnwenden(mr, v.ym, a.auswahl, kontext, { benutzer, basis: v.basis, variante: VERBESSERN_VARIANTE });
       if (!r.ok) return nein(r.grund);
@@ -436,6 +472,7 @@ export async function verbessernUebernahme({ store, sitzung, rumpf, jetzt }) {
     });
   } finally {
     if (markeGesetzt) v.laeuft = false;
+    else PRUEFT.delete(raum);
   }
 }
 
@@ -452,7 +489,13 @@ export async function verbessernRueckgaengig({ store, sitzung, rumpf, jetzt }) {
   if (!benutzer) return nein("benutzerkennung-fehlt");
   const bestaetigt = rumpf.bestaetigt === true;
   const kontext = kontextAus(sitzung, jetzt, bestaetigt);
-  return unterRaumsperre(String(sitzung.bestand), async () => {
+  /* Die reine Prüfung rechnet die Warnung: wie die Prüfung der Übernahme. Die bestätigte Rücknahme wird nie abgewiesen. */
+  const raum = String(sitzung.bestand);
+  if (!bestaetigt) {
+    if (PRUEFT.has(raum) || pausiert(raum)) return nein("planer-ausgelastet");
+    PRUEFT.add(raum);
+  }
+  const rechnen = async () => unterRaumsperre(raum, async () => {
     const mit = await bestandLesenStreng(store, sitzung.bestand);
     const m = planerBetrieb(mit, sitzung);
     if (!m) return nein("betrieb-unbekannt");
@@ -477,7 +520,7 @@ export async function verbessernRueckgaengig({ store, sitzung, rumpf, jetzt }) {
       const probe = patchAnwenden(mr, { abweichungen: Object.fromEntries(p.eintraege.map((e) => [e.schluessel, e.vorher])) });
       return { status: 200, ausgang: "erfolg", spur: `Verbessern Rücknahme geprüft: ${p.eintraege.length / 2} Änderungen`,
         daten: { ok: true, geprueft: true, geschrieben: false, anzahl: p.eintraege.length / 2, ziel: zielName(rz.ziel),
-          warnung: probe.ok ? warnungNach(mr, probe.mandant, p.eintraege, heute) : WARNUNG_UNBEWERTBAR } };
+          warnung: probe.ok ? gemessen(raum, () => warnungNach(mr, probe.mandant, p.eintraege, heute)) : WARNUNG_UNBEWERTBAR } };
     }
     const r = /** @type {any} */ (ersetzenRueckgaengigAnwenden(mr, satz.ym, satz, kontext, { benutzer, variante: VERBESSERN_VARIANTE }));
     if (!r.ok) return nein(r.grund, abgelehntAus(r));
@@ -504,6 +547,7 @@ export async function verbessernRueckgaengig({ store, sitzung, rumpf, jetzt }) {
     return { status: 200, ausgang: "erfolg", spur: `Verbessern zurückgenommen: ${r.protokoll.anzahl} Änderungen`,
       daten: { ok: true, geschrieben: true, anzahl: r.protokoll.anzahl, zeitraum: r.protokoll.zeitraum, ziel: zielName(rz.ziel), warnung: nachher ? warnungNach(mr, nachher, satz.eintraege, heute) : WARNUNG_UNBEWERTBAR, etag: w.stand } };
   });
+  try { return await rechnen(); } finally { if (!bestaetigt) PRUEFT.delete(raum); }
 }
 
 /**
