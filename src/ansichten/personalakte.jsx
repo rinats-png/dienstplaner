@@ -79,7 +79,7 @@ function Wiedereintritt({ sitz, m, p, akt }) {
       {punkte.length > 0 && <Hinweisband role="note" titel="Zur Prüfung, nicht automatisch übertragen">
         {punkte.join(" · ")}. Stundenkonto und Urlaub beginnen im neuen Zeitraum neu. Ein Fortbestand wird als Korrektur erfasst.</Hinweisband>}
       {ausgetreten && (<>
-        <p>Wiedereintritt: dieselbe Person, neuer Zeitraum. Rolle danach „Beschäftigte“, alte Zugänge und Rechte leben nicht auf. {neuVergebenText("mitarbeiter")}
+        <p>Wiedereintritt: dieselbe Person, neuer Zeitraum. Rolle danach „Beschäftigte“, alte Zugänge und Rechte leben nicht auf. {neuVergebenText("mitarbeiter")}{" "}
           „Austritt zurücknehmen“ ist nur für einen falsch eingetragenen Austritt gedacht.</p>
         <div data-entwurf="">
           <Field label="Wiedereintritt ab"><Inp type="date" value={ab} min={addDays(p.austritt, 1)} onChange={(e) => setAb(e.target.value)} /></Field>

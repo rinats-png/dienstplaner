@@ -605,7 +605,7 @@ try {
    Person liest dann nur das Verzeichnis ihres Raums. Scheitert es, holt der erste Schreibvorgang mit neuer Person es nach. */
 try {
   const fk = await fruehereKennungenErfassen(getStore({ name: "centric", consistency: "strong" }));
-  if (fk.unlesbar) console.error(`WARNUNG Frühere Kennungen: ${fk.unlesbar} Einträge nicht lesbar und übergangen`);
+  if (fk.unlesbar) console.error(`WARNUNG Frühere Kennungen: ${fk.unlesbar} Einträge nicht lesbar; bis dahin laufen neue Personen wie Rückkehrer`);
 } catch (e) { console.error(`FEHLER Frühere Kennungen beim Start: ${e && e.message ? e.message : e}`); }
 
 const routen = await funktionenLaden();

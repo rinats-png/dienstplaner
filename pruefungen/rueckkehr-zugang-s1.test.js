@@ -316,4 +316,69 @@ describe("S1: nur wirklich Zurückkehrende durchlaufen die Beendigung", () => {
     expect((await Z.K.kontoLesen(Z.laden(), ablageSchluessel(code))).gesperrt).toBeTruthy();
     expect((await Z.A.mitgliedschaftLesen(Z.laden(), k.id, l.raum)).status).toBe("entzogen");
   }, LIMIT);
+
+  const MARKE = "fruehere-kennungen-erfasst";
+  /** Ablage, in der das erste Lesen dieses Schlüssels scheitert (vorübergehender Fehler). */
+  const einmalUnlesbar = (schluessel) => {
+    const st = Z.laden();
+    let offen = true;
+    return new Proxy(st, { get: (z, n) => (n === "get" ? async (k, o) => {
+      if (k === schluessel && offen) { offen = false; throw Object.assign(new Error("zu viele Dateien"), { code: "EMFILE" }); }
+      return z.get(k, o);
+    } : typeof z[n] === "function" ? z[n].bind(z) : z[n]) });
+  };
+  const altZugang = async (raum, id, code) => kontoSchreiben(Z.laden(), ablageSchluessel(code),
+    { name: id, bestand: raum, rolle: "mitarbeiter", person: id, betrieb: 0, mandantId: "m1" });
+  const gesperrt = async (code) => !!(await Z.K.kontoLesen(Z.laden(), ablageSchluessel(code))).gesperrt;
+
+  it("Lesefehler beim Erfassen: keine Marke, eine unbekannte Kennung gilt im Zweifel als Rückkehr", async () => {
+    const F = await import("../server/lib/fruehere-kennungen.mjs");
+    const l = await lage("lesefehler");
+    const code = "alt-lesefehler-p9-zugang-1846";
+    await altZugang(l.raum, "p_9", code);
+    for (const schluessel of ["konten", `konto:${ablageSchluessel(code)}`]) {
+      await F.fruehereKennungenErfassen(Z.laden());
+      expect(await Z.laden().get(MARKE, { type: "json" })).toBeTruthy();
+      expect((await F.fruehereKennungenErfassen(einmalUnlesbar(schluessel))).unlesbar).toBe(1);
+      expect(await Z.laden().get(MARKE, { type: "json" }), `Marke nach Lesefehler (${schluessel.split(":")[0]})`).toBeFalsy();
+    }
+    /* Auch das Nachholen beim Anlegen stößt auf den Fehler: das Verzeichnis kennt p_9 womöglich nicht. */
+    await Z.laden().delete(`fruehere-kennungen:${encodeURIComponent(l.raum)}:liste`);
+    await hinzufuegen(einmalUnlesbar(`konto:${ablageSchluessel(code)}`), l.raum, "p_9");
+    expect(await gesperrt(code)).toBe(true);
+  }, LIMIT);
+
+  /** Überschreibt die Datei eines Ablageschlüssels mit Unlesbarem. */
+  const beschaedigen = async (muster) => {
+    const { readdir, writeFile } = await import("node:fs/promises");
+    const treffer = (await readdir(process.env.CENTRIC_DATEN, { recursive: true })).filter((n) => muster.test(n) && !n.endsWith(".tmp"));
+    expect(treffer.length, `Datei zu ${muster}`).toBe(1);
+    await writeFile(`${process.env.CENTRIC_DATEN}/${treffer[0]}`, "{kaputt");
+  };
+
+  it("beschädigtes Verzeichnis oder beschädigte Marke: nichts bleibt blockiert, das Verzeichnis entsteht neu", async () => {
+    const F = await import("../server/lib/fruehere-kennungen.mjs");
+    const l = await lage("beschaedigt");
+    const anderer = await lage("unberuehrt");
+    const code = "alt-beschaedigt-p9-zugang-1846";
+    await altZugang(l.raum, "p_9", code);
+    await F.fruehereKennungenErfassen(Z.laden());
+    const datei = new RegExp(`fruehere-kennungen.*${l.raum}.*liste`);
+
+    await beschaedigen(datei);
+    await hinzufuegen(Z.laden(), anderer.raum, "p_anders");
+    await hinzufuegen(Z.laden(), l.raum, "p_neu1");
+    await hinzufuegen(Z.laden(), l.raum, "p_9");
+    expect(await gesperrt(code), "früher vergebene Kennung trotz Schaden erkannt").toBe(true);
+
+    await beschaedigen(datei);
+    await speichern(l, (m) => { m.personen = m.personen.filter((p) => p.id !== "p_neu1"); });
+    await beschaedigen(datei);
+    expect((await F.fruehereKennungenErfassen(Z.laden())).unlesbar).toBe(0);
+
+    await beschaedigen(/fruehere-kennungen-erfasst/);
+    await hinzufuegen(Z.laden(), l.raum, "p_neu2");
+    expect(await Z.laden().get(MARKE, { type: "json" })).toBeTruthy();
+    await zugangBleibtOffen(anderer);
+  }, LIMIT);
 });
