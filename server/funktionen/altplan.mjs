@@ -2,11 +2,11 @@ import { getStore } from "../lib/ablage.mjs";
 import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort } from "../lib/schutz.mjs";
 import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
-import { wirksameRolle, sitzungsRolleBekannt } from "../lib/rechte.mjs";
+import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { laufenderTag } from "../lib/planfreigabe.mjs";
-import { altplanVorschauAn } from "../lib/schalter.mjs";
+import { altplanVorschauAn, kiNotschalterGreift } from "../lib/schalter.mjs";
 import { altplanZeilenAusTabelle } from "../lib/intelligence/funktionen/altplan-tabelle.mjs";
 import { altplanVorschau, ALTPLAN_GRENZEN } from "../lib/intelligence/funktionen/altplan.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
@@ -19,6 +19,7 @@ import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
    Schalter CENTRIC_ALTPLAN_VORSCHAU, nur genau "true" (Vorgabe AUS: nicht eingehängt, 404). Nur die WIRKSAME Leitung; Raum und
    Betrieb stammen nur aus der Sitzung. Der Rumpf trägt die bereits gelesenen Zellen EINES Tabellenblatts — keine Datei, kein
    Upload. Nichts wird gespeichert, übernommen oder protokolliert; kein Modell, kein Netz. Antworten nennen keine Zellinhalte.
+   Der Betreiber-Notschalter CENTRIC_KI_NOTSCHALTER sperrt auch diesen Weg (404 für den gesperrten Betrieb).
    ========================================================================== */
 
 /** Grenzen der Zellen: Titelzeilen und Kopf zusätzlich zu den Vorschau-Zeilen; Spalten für 93 Tage plus Personenfelder. */
@@ -54,6 +55,8 @@ export default async function altplanBehandeln(req) {
       return antwort({ fehler: "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", zweifaktor: "neu-anmelden" }, 401);
     }
     if (rolleWirksam !== "leitung") return antwort({ fehler: "Keine Berechtigung." }, 403);
+    const mandant = eigenerMandant(bestand, s);
+    if (!mandant || kiNotschalterGreift(s.bestand, mandant.id)) return antwort({ fehler: "Gibt es nicht." }, 404);
 
     const bz = await bremse("altplanvorschau", kennungPerson(s));
     if (!bz.frei) return zuVielAntwort(bz.wartet);
