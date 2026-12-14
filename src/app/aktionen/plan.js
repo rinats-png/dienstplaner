@@ -644,8 +644,13 @@ export function aktionenPlan(k) {
           if (p && p.rolle === "leitung" && !alle.some((x) => x.id !== pid && x.rolle === "leitung" && x.status === "aktiv" && !x.austritt)) {
             melde("Für die letzte Organisationsleitung kann kein Austritt eingetragen werden. Erst eine Nachfolge bestimmen."); return; }
           if (austrittWeitZurueck(d, heute()) && !window.confirm(`Der Austritt ${d.split("-").reverse().join(".")} liegt mehr als 12 Monate zurück. `
-            + "Der Zugang endet damit sofort; der nächste Löschlauf kann die Person unwiderruflich anonymisieren. Trotzdem eintragen?")) return;
+            + "Der Zugang endet damit sofort und bleibt auch nach einer Rücknahme gesperrt; der nächste Löschlauf kann die Person "
+            + "unwiderruflich anonymisieren. Trotzdem eintragen?")) return;
         }
+        const vorher = ref.current.mandanten.find((x) => x.id === ref.current.session.mandantId)?.personen.find((x) => x.id === pid);
+        /* S1: War der Austritt schon wirksam, hebt seine Rücknahme oder Verschiebung die Sperre des Zugangs nicht auf. */
+        if (vorher && vorher.austritt && vorher.austritt < heute() && (!d || d >= heute()))
+          melde("Der frühere Zugang bleibt gesperrt. Neu vergibt ihn die Leitung unter Personal, „Zugang einladen“.");
         mUpd((m) => ({ ...m, personen: m.personen.map((p) => p.id === pid ? { ...p, austritt: d } : p) }),
           d ? "Austritt eingetragen" : "Austritt zurückgenommen");
       },

@@ -1,0 +1,206 @@
+/* ==========================================================================
+   Rückkehr ausgeschiedener Personen (Stabilisierung S1): Der Personendatensatz darf zurückkommen, ein beendeter Zugang
+   nicht. Geprüft wird jeder Weg, auf dem eine Person wieder gilt, über die echten Handler; danach der berechtigte Weg
+   zurück (neue Einladung der Leitung). Synthetische Daten, feste Daten in der Vergangenheit.
+   ========================================================================== */
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { aufbauen, adresse, GUT } from "./hilfen/szenario.mjs";
+import { pushSchluessel } from "../server/lib/versand.mjs";
+import { austrittZugangText } from "../src/ansichten/personalakte.jsx";
+import { BESTAETIGUNG } from "../src/sicherungen-ui.js";
+
+const LIMIT = 180000;
+const kopie = (x) => JSON.parse(JSON.stringify(x));
+const FORT = "2024-03-31";
+
+let Z, einladung, kontoSchreiben, ablageSchluessel;
+beforeAll(async () => {
+  Z = await aufbauen("rueckkehr");
+  einladung = (await import("../server/funktionen/einladung.mjs")).default;
+  ({ kontoSchreiben } = await import("../server/lib/konten.mjs"));
+  ({ ablageSchluessel } = await import("../server/lib/codes.mjs"));
+}, LIMIT);
+afterAll(async () => { await Z.abbauen(); });
+
+const gespeichert = async (raum) => (await Z.B.bestandLesenStreng(Z.laden(), raum)).bestand.mandanten[0];
+const person = async (raum, id = "p_2") => (await gespeichert(raum)).personen.find((p) => p.id === id);
+
+/** Speichern der Leitung über den echten Weg: laden, ändern, PUT. */
+async function speichern(l, aendern) {
+  const g = await Z.bearer(Z.daten, "/api/bestand", l.token);
+  expect(g.status, JSON.stringify(g.daten)).toBe(200);
+  const b = kopie(g.daten.bestand);
+  aendern(b.mandanten[0]);
+  const w = await Z.bearer(Z.daten, "/api/bestand", l.token, { methode: "PUT", rumpf: { bestand: b, etag: g.daten.etag } });
+  expect(w.status, JSON.stringify(w.daten)).toBe(200);
+  return w;
+}
+const p2 = (m) => m.personen.find((p) => p.id === "p_2");
+
+const codeAnmelden = async (code) => {
+  await Z.taktLeeren();
+  return Z.bearer(Z.daten, "/api/anmelden", null, { methode: "POST", rumpf: { zugangscode: code } });
+};
+
+/** Arbeitsbereich mit p_2 und bestehenden Zugangswegen: Code, Sitzung aus dem Code, Konto, Push. */
+async function lage(name) {
+  const l = await Z.arbeitsbereich(name, { rolle: "leitung" });
+  const code = `alt-${name}-zugang-1846`;
+  await kontoSchreiben(Z.laden(), ablageSchluessel(code), { name: "p_2", bestand: l.raum, rolle: "mitarbeiter", person: "p_2", betrieb: 0, mandantId: "m1" });
+  const anm = await codeAnmelden(code);
+  expect(anm.status, JSON.stringify(anm.daten)).toBe(200);
+  const k = await Z.kontoAnlegen(adresse(`ma-${name}`));
+  await Z.mitgliedAnlegen(k.id, l.raum, "mitarbeiter", "p_2");
+  await Z.laden().setJSON(pushSchluessel(l.raum, "m1", "p_2"), [{ endpoint: "https://push.example.org/x" }]);
+  return { ...l, code, sitzung: anm.daten.token, konto: k };
+}
+
+/** Kein alter Weg der Person führt noch hinein. */
+async function zugangBleibtZu(l) {
+  expect((await Z.K.kontoLesen(Z.laden(), ablageSchluessel(l.code))).gesperrt, "Zugangscode gesperrt").toBeTruthy();
+  expect((await codeAnmelden(l.code)).status, "Anmeldung mit altem Code").not.toBe(200);
+  expect((await Z.bearer(Z.daten, "/api/bestand", l.sitzung)).status, "alte Sitzung").toBe(401);
+  expect((await Z.A.mitgliedschaftLesen(Z.laden(), l.konto.id, l.raum)).status, "Konto-Mitgliedschaft").toBe("entzogen");
+  const a = await Z.anmelden(l.konto.email);
+  if (a.status === 200) expect((await Z.betriebOeffnen(a.keks, l.raum)).status, "Betrieb mit altem Konto öffnen").not.toBe(200);
+  expect(await Z.laden().get(pushSchluessel(l.raum, "m1", "p_2"), { type: "json" }), "Push-Anmeldung").toBeFalsy();
+}
+
+/** Der alte Zugang gilt unverändert. */
+async function zugangBleibtOffen(l) {
+  expect((await Z.K.kontoLesen(Z.laden(), ablageSchluessel(l.code))).gesperrt).toBeFalsy();
+  expect((await codeAnmelden(l.code)).status).toBe(200);
+  expect((await Z.A.mitgliedschaftLesen(Z.laden(), l.konto.id, l.raum)).status).toBe("aktiv");
+}
+
+const austreten = (l) => speichern(l, (m) => { p2(m).austritt = FORT; });
+
+describe("S1: Rückkehr belebt keinen beendeten Zugang", () => {
+  it("Austritt zurücknehmen (Speichern, auch als Rückgängig): Person da, alter Zugang zu", async () => {
+    const l = await lage("zurueck");
+    await austreten(l);
+    /* Ausgeschieden trägt der Code nicht; gesperrt ist er dadurch noch nicht. */
+    const dabei = await codeAnmelden(l.code);
+    if (dabei.status === 200) expect((await Z.bearer(Z.daten, "/api/bestand", dabei.daten.token)).status).toBe(401);
+    expect((await Z.K.kontoLesen(Z.laden(), ablageSchluessel(l.code))).gesperrt).toBeFalsy();
+    await speichern(l, (m) => { p2(m).austritt = null; });
+    expect(await person(l.raum)).toMatchObject({ id: "p_2", austritt: null, rolle: "mitarbeiter" });
+    await zugangBleibtZu(l);
+  }, LIMIT);
+
+  it("Austritt auf ein späteres Datum ändern", async () => {
+    const l = await lage("spaeter");
+    await austreten(l);
+    await speichern(l, (m) => { p2(m).austritt = "2099-12-31"; });
+    await zugangBleibtZu(l);
+  }, LIMIT);
+
+  it("Stammdaten: Status wieder aktiv", async () => {
+    const l = await lage("status");
+    await speichern(l, (m) => { p2(m).status = "inaktiv"; });
+    await speichern(l, (m) => { p2(m).status = "aktiv"; });
+    await zugangBleibtZu(l);
+  }, LIMIT);
+
+  it("Sicherung von vor dem Austritt zurückspielen", async () => {
+    const l = await lage("sicherung");
+    const s = await Z.bearer(Z.daten, "/api/sicherung", l.token, { methode: "POST", rumpf: {} });
+    expect(s.status, JSON.stringify(s.daten)).toBe(200);
+    await austreten(l);
+    const g = await Z.bearer(Z.daten, "/api/bestand", l.token);
+    const w = await Z.bearer(Z.daten, "/api/wiederherstellen", l.token, { methode: "POST", rumpf: { marke: s.daten.marke, etag: g.daten.etag } });
+    expect(w.status, JSON.stringify(w.daten)).toBe(200);
+    expect((await person(l.raum)).austritt ?? null).toBeNull();
+    await zugangBleibtZu(l);
+  }, LIMIT);
+
+  it("Person entfernen und unter derselben Kennung neu anlegen", async () => {
+    const l = await lage("neu");
+    await austreten(l);
+    let alt;
+    await speichern(l, (m) => { alt = p2(m); m.personen = m.personen.filter((p) => p.id !== "p_2"); });
+    await speichern(l, (m) => { m.personen.push({ ...alt, austritt: null }); });
+    await zugangBleibtZu(l);
+  }, LIMIT);
+
+  it("Segmentschreiber (Teilweg) mit geändertem Kern", async () => {
+    const l = await lage("teil");
+    await austreten(l);
+    const mit = await Z.B.bestandLesenStreng(Z.laden(), l.raum);
+    const epoche = (await Z.laden().getMetadata(`kern:${l.raum}`)).metadata.epoche;
+    const kern = kopie(mit.bestand);
+    p2(kern.mandanten[0]).austritt = null;
+    const r = await Z.B.teileSchreiben(Z.laden(), l.raum, { kern }, { erwarteterStand: mit.stand, erwarteteEpoche: epoche, durch: "Pruefung" });
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    await zugangBleibtZu(l);
+  }, LIMIT);
+
+  it("eine vor dem Austritt ausgestellte Einladung lässt sich nach der Rückkehr nicht einlösen", async () => {
+    const l = await Z.arbeitsbereich("einladung", { rolle: "leitung" });
+    const e = await Z.bearer(einladung, "/api/einladung", l.token, { methode: "POST", rumpf: { personId: "p_2", bestaetigung: { passwort: GUT } } });
+    expect(e.status, JSON.stringify(e.daten)).toBe(200);
+    await austreten(l);
+    await speichern(l, (m) => { p2(m).austritt = null; });
+    await Z.taktLeeren();
+    const an = await Z.bearer(einladung, "/api/einladung/annehmen", null, { methode: "POST", rumpf: { einladung: e.daten.einladung } });
+    expect(an.status, JSON.stringify(an.daten)).not.toBe(200);
+  }, LIMIT);
+
+  it("lässt sich der Zugang nicht sperren, wird nichts gespeichert", async () => {
+    const l = await lage("fehler");
+    await austreten(l);
+    const mit = await Z.B.bestandLesenStreng(Z.laden(), l.raum);
+    const b = kopie(mit.bestand);
+    p2(b.mandanten[0]).austritt = null;
+    const st = Z.laden();
+    const kaputt = new Proxy(st, { get: (z, n) => (n === "delete" ? async (k) => { if (String(k).startsWith("mailbest")) throw new Error("Ablage"); return z.delete(k); }
+      : typeof z[n] === "function" ? z[n].bind(z) : z[n]) });
+    await expect(Z.B.bestandSchreiben(kaputt, l.raum, b, { erwarteterStand: mit.stand, durch: "Pruefung" })).rejects.toThrow();
+    expect((await person(l.raum)).austritt).toBe(FORT);
+  }, LIMIT);
+
+  it("der berechtigte Weg zurück: neue Einladung der Leitung, neuer Code", async () => {
+    const l = await lage("wieder");
+    await austreten(l);
+    await speichern(l, (m) => { p2(m).austritt = null; });
+    await Z.taktLeeren();
+    const e = await Z.bearer(einladung, "/api/einladung", l.token, { methode: "POST", rumpf: { personId: "p_2", bestaetigung: { passwort: GUT } } });
+    expect(e.status, JSON.stringify(e.daten)).toBe(200);
+    const an = await Z.bearer(einladung, "/api/einladung/annehmen", null, { methode: "POST", rumpf: { einladung: e.daten.einladung } });
+    expect(an.status, JSON.stringify(an.daten)).toBe(200);
+    expect((await codeAnmelden(an.daten.zugangscode)).status).toBe(200);
+    /* Ein weiteres Speichern zieht den neuen Zugang nicht wieder ein. */
+    await speichern(l, (m) => { p2(m).wochenstunden = 30; });
+    expect((await codeAnmelden(an.daten.zugangscode)).status).toBe(200);
+    expect((await codeAnmelden(l.code)).status).not.toBe(200);
+  }, LIMIT);
+
+  it("die Zugangsliste nennt den Zugang einer ausgeschiedenen Person ohne Wirkung", async () => {
+    const l = await lage("liste");
+    const eintraege = async () => (await Z.bearer(einladung, "/api/einladung/zugaenge", l.token, { methode: "POST", rumpf: {} }))
+      .daten.zugaenge.filter((z) => z.person && z.person.id === "p_2");
+    for (const z of await eintraege()) expect(z.ohneWirkung).toBeUndefined();
+    await austreten(l);
+    const fort = await eintraege();
+    expect(fort.length).toBeGreaterThan(0);
+    for (const z of fort) expect(z).toMatchObject({ ohneWirkung: true });
+  }, LIMIT);
+
+  it("die Oberfläche sagt, was mit dem Zugang geschieht", () => {
+    expect(austrittZugangText(null, "2026-12-14")).toMatch(/lebt nicht wieder auf/);
+    expect(austrittZugangText("2024-03-31", "2026-12-14")).toMatch(/bleibt es, auch nach einer Rücknahme/);
+    expect(austrittZugangText("2026-12-14", "2026-12-14")).toMatch(/bis einschließlich/);
+    expect(BESTAETIGUNG.hinweise.join(" ")).toMatch(/Zugänge leben dadurch nicht wieder auf/);
+  });
+
+  it("kein beendeter Zugang, kein Eingriff: künftiger oder heutiger Austritt zurückgenommen, gewöhnliches Speichern", async () => {
+    const l = await lage("offen");
+    const heute = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin" }).format(new Date());
+    for (const tag of ["2099-12-31", heute]) {
+      await speichern(l, (m) => { p2(m).austritt = tag; });
+      await speichern(l, (m) => { p2(m).austritt = null; });
+    }
+    await speichern(l, (m) => { p2(m).wochenstunden = 30; });
+    await zugangBleibtOffen(l);
+  }, LIMIT);
+});

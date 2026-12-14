@@ -822,16 +822,17 @@ export async function einladungAusstellen(store, { sitzung: s, bestand, personId
   });
 }
 
-/** Wiedereintritt: offene Einladungen der Person aus der früheren Beschäftigung enden. @returns {Promise<number>} */
-export async function einladungenDerPersonWiderrufen(store, { raum, mandantId, person, jetzt = Date.now }) {
+/** Wiedereintritt und Rückkehr: offene Einladungen der Personen von früher enden. @returns {Promise<string[]>} die Kennung je beendeter Einladung */
+export async function einladungenDerPersonenWiderrufen(store, { raum, mandantId, personen, jetzt = Date.now }) {
   const am = new Date(jetzt()).toISOString();
-  let n = 0;
+  const gemeint = new Set(personen.map(String));
+  const beendet = [];
   for (const alt of await metaListe(store, raum, mandantId)) {
-    if (String(alt.person) !== String(person)) continue;
-    if (await store.setJSONWennNeu(statusSchluessel(alt.id), { status: "widerrufen", grund: "wiedereintritt", am })) n++;
+    if (!gemeint.has(String(alt.person))) continue;
+    if (await store.setJSONWennNeu(statusSchluessel(alt.id), { status: "widerrufen", grund: "wiedereintritt", am })) beendet.push(String(alt.person));
     if (alt.tokenSchluessel) await store.delete(alt.tokenSchluessel);
   }
-  return n;
+  return beendet;
 }
 
 /* --------------------------------------------------------------------------
@@ -979,6 +980,9 @@ export async function zugangsliste(store, { sitzung: s, bestand, jetzt = Date.no
     const p = personen.find((x) => x && String(x.id) === String(id));
     return { id: String(id), name: p ? personName(p) : "Nicht mehr in der Personalliste" };
   };
+  /* S1: Ein nicht gesperrter Zugang einer Person, die heute nicht gilt, öffnet nichts und kommt mit ihr nicht zurück. */
+  const ruht = (id) => (id === null || id === undefined || id === "" || aktivePerson(m, id, heuteBerlin(new Date(nun)))
+    ? {} : { ohneWirkung: true });
   /** @type {any[]} */
   const aus = [];
 
@@ -993,7 +997,7 @@ export async function zugangsliste(store, { sitzung: s, bestand, jetzt = Date.no
     const b = codeBindung(bestand, k);
     if (!b.ok || b.mandantId !== m.id) continue;
     aus.push({ art: "code", stand: k.gesperrt ? "gesperrt" : "aktiv", rolle: String(k.rolle || ""),
-      person: person(k.person),
+      person: person(k.person), ...(k.gesperrt ? {} : ruht(k.person)),
       ...(typeof k.angelegt === "string" ? { seit: k.angelegt } : {}),
       ...(k.gesperrt && typeof k.gesperrtAm === "string" ? { gesperrtAm: k.gesperrtAm } : {}),
       ...(k.gesperrt && k.selbstGesperrt === true ? { selbstGesperrt: true } : {}),
@@ -1009,7 +1013,7 @@ export async function zugangsliste(store, { sitzung: s, bestand, jetzt = Date.no
     const a = await accountLesenPerId(store, String(mi.accountId || ""));
     const stand = mi.status === "entzogen" || (a && a.status === "gesperrt") ? "gesperrt"
       : mi.status === "eingeladen" || !a || a.status !== "aktiv" ? "ausstehend" : "aktiv";
-    aus.push({ art: "konto", stand, rolle: String(mi.rolle || ""), person: person(mi.person),
+    aus.push({ art: "konto", stand, rolle: String(mi.rolle || ""), person: person(mi.person), ...(stand === "gesperrt" ? {} : ruht(mi.person)),
       ...(typeof (mi.aktiviertAm || mi.eingeladenAm) === "string" ? { seit: mi.aktiviertAm || mi.eingeladenAm } : {}),
       ...(mi.status === "entzogen" ? { entzogen: true, ...(typeof mi.entzogenAm === "string" ? { gesperrtAm: mi.entzogenAm } : {}) } : {}),
       ...(stand === "gesperrt" && (mi.selbstEntzogen === true || (a && a.selbstGesperrt === true)) ? { selbstGesperrt: true } : {}) });
@@ -1024,7 +1028,7 @@ export async function zugangsliste(store, { sitzung: s, bestand, jetzt = Date.no
     try { vermerk = await store.get(statusSchluessel(e.id), { type: "json" }); }
     catch { return nein(503, NICHT_LESBAR, "zugangsliste: status nicht lesbar"); }
     if (statusVon(e, vermerk, nun) !== "offen") continue;
-    aus.push({ art: "einladung", stand: "ausstehend", rolle: String(e.rolle || ""), person: person(e.person),
+    aus.push({ art: "einladung", stand: "ausstehend", rolle: String(e.rolle || ""), person: person(e.person), ...ruht(e.person),
       ...(typeof e.ausgestellt === "string" ? { seit: e.ausgestellt } : {}),
       ...(Number.isFinite(Number(e.bis)) ? { bis: Number(e.bis) } : {}),
       ...vermerkOhneZweite(e.zweiteLeitung) });

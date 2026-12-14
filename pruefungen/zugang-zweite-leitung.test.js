@@ -246,9 +246,14 @@ describe("neuer Zugang und zweite Leitung", () => {
 
 describe("Änderungen an der Personalliste durch die ausstellende Leitung", () => {
   const v = (m) => m.personen.find((x) => x.id === "v");
+  /* S1 (rueckkehr.mjs): Gilt v oder w wieder, endet der frühere Zugang. Diese Fälle prüfen die Bedingung der zweiten
+     Leitung, nicht die Rückkehr — deshalb nimmt das Aufräumen genau diese Nebenwirkung seines Speicherns zurück. */
   const zurueck = async (t) => {
+    const schluessel = ["v", "w"].map((n) => CODES.ablageSchluessel(Z[n].code));
+    const vorher = await Promise.all(schluessel.map((h) => K.kontoLesen(laden(), h)));
     const r = await speichern(t, (m) => { m.personen = ["u", "v", "w"].map(person); });
     expect(r.status, r.roh).toBe(200);
+    for (const [i, h] of schluessel.entries()) await K.kontoSchreiben(laden(), h, vorher[i]);
   };
   it.each([
     ["ausgeschieden", (m) => { v(m).status = "ausgeschieden"; }],

@@ -95,6 +95,7 @@ import { stempelBuendeln, EINZELN } from "../lib/stempel-buendel.mjs";
 import { kernSchluessel } from "../lib/scherben.mjs";
 import { wiedereintrittFehler, wiedereintrittPerson } from "../lib/beschaeftigung.mjs";
 import { zugaengeDerPersonZurueckziehen } from "../lib/wiedereintritt-zugaenge.mjs";
+import { ZUGANG_NICHT_BEENDET } from "../lib/rueckkehr.mjs";
 import { monateMitAbschlussGeschichte } from "../lib/stundenkonto-beginn.mjs";
 import { austrittFehler, letzteLeitungFehler, austrittProtokollZeilen } from "../lib/austritt.mjs";
 import { loeschlaufRecht, loeschlaufFormFehler, loeschlaufVorbereiten, ohneWirkung, speicherwegAnonym } from "../lib/loeschlauf.mjs";
@@ -3313,7 +3314,7 @@ async function behandeln(req, context, ctx) {
         const erg = cTeile ? await teileSchreiben(store, s.bestand, cTeile, { erwarteterStand: etag, erwarteteEpoche: teilEpoche,
           durch: durch || s.name || "unbekannt", nachweisDurch: `${s.name || "unbekannt"} (${s.rolle || "unbekannt"})`,
           planProtokoll: { kennung: ks, wer }, paritaet: true })
-          .catch((e) => { if (e && e.code === BESTAND_UNLESBAR) throw e; return { ok: false, grund: "unbestimmt" }; })
+          .catch((e) => { if (e && (e.code === BESTAND_UNLESBAR || e.code === ZUGANG_NICHT_BEENDET)) throw e; return { ok: false, grund: "unbestimmt" }; })
           : await bestandSchreiben(store, s.bestand, zuSchreiben, {
           erwarteterStand: etag ?? null,
           durch: durch || s.name || "unbekannt",
@@ -7458,6 +7459,13 @@ async function behandeln(req, context, ctx) {
       return antwort({ fehler: "Der gespeicherte Stand ist gerade nicht vollständig lesbar.",
         text: "Es wurde nichts gespeichert. Bitte die Betriebsleitung bzw. den Betreiber verständigen.",
         code: "BESTAND_UNLESBAR" }, 503);
+    }
+    /* S1 (lib/rueckkehr.mjs): Eine Person sollte wieder gelten, ihre früheren Zugänge ließen sich nicht beenden. */
+    if (e && /** @type {any} */ (e).code === ZUGANG_NICHT_BEENDET) {
+      await protokoll("fehler", kennung(req, null), pfad, String(e.message || e).slice(0, 200)).catch(() => {});
+      console.error(`${pfad}: ${String(e.message || e).slice(0, 300)}`);
+      return antwort({ fehler: "Die früheren Zugänge ließen sich nicht beenden.",
+        text: "Es wurde nichts gespeichert. Bitte später noch einmal versuchen.", code: ZUGANG_NICHT_BEENDET }, 503);
     }
     /* Nach außen nur, dass es schiefging. Die Einzelheiten bleiben im
        Protokoll — eine Fehlermeldung mit Innenleben ist eine Landkarte

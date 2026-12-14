@@ -159,10 +159,14 @@ describe("Reaktivierung (D1g): ein widerrufener Verweis wird nie wieder gültig"
     expect(await laden().get("feedperson:feedraum:m-a:reakt", { type: "json" })).toBeNull();
     await aendern(RAUM, (b) => { pers(b, "reakt").status = "aktiv"; });
     expect((await feed(G.reakt.geheim)).status).toBe(404);              // der alte Bearer-Link bleibt tot
-    const e = await anfrage(kalender, "/kalender/einrichten", { token: G.reakt.token, rumpf: {} });
+    /* S1 (rueckkehr.mjs): Auch Sitzung und Code von vorher sind zu; neu vergeben ist eine eigene Handlung. */
+    expect((await anfrage(kalender, "/kalender/einrichten", { token: G.reakt.token, rumpf: {} })).status).toBe(401);
+    await kontoSchreiben(laden(), ablageSchluessel("FEED-NEU0-0001"), { name: "reakt", bestand: RAUM, rolle: "mitarbeiter", person: "reakt", betrieb: 0, mandantId: "m-a" });
+    const token = (await anfrage(daten, "/api/anmelden", { rumpf: { zugangscode: "FEED-NEU0-0001" } })).token;
+    const e = await anfrage(kalender, "/kalender/einrichten", { token, rumpf: {} });
     expect(e.status, e.text).toBe(200);
     expect(e.geheim).not.toBe(G.reakt.geheim);
-    const dt = await anfrage(kalender, "/kalender/daten", { token: G.reakt.token, rumpf: { geheim: e.geheim, name: "reakt", betrieb: "B", termine: TERMIN } });
+    const dt = await anfrage(kalender, "/kalender/daten", { token, rumpf: { geheim: e.geheim, name: "reakt", betrieb: "B", termine: TERMIN } });
     expect(dt.status, dt.text).toBe(200);
     expect((await feed(e.geheim)).status).toBe(200);
     expect((await feed(G.reakt.geheim)).status).toBe(404);

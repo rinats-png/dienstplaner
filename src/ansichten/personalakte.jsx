@@ -30,6 +30,13 @@ import { darfHoechstzahlUeberschreiten } from "../warnstufen.js";
 
 
 
+/** S1: Was mit dem Zugang geschieht (server/lib/rueckkehr.mjs). */
+export function austrittZugangText(austritt, tag) {
+  if (!austritt) return "Nach dem Austrittstag endet der Zugang. Er lebt nicht wieder auf, auch wenn der Austritt danach zurückgenommen wird.";
+  if (austritt < tag) return "Der frühere Zugang ist beendet und bleibt es, auch nach einer Rücknahme. Neu vergibt ihn die Leitung unter Personal, „Zugang einladen“.";
+  return `Der Zugang gilt bis einschließlich ${fDatum(austritt)}. Eine Rücknahme bis dahin lässt ihn unverändert.`;
+}
+
 /** Wiedereintritt (13.12. Nr. 7B): nur Leitung. Der Server führt die Zeiträume; alte Ansprüche sind Prüfpunkte, nie Übertrag. */
 function Wiedereintritt({ sitz, m, p, akt }) {
   const [ab, setAb] = useState("");
@@ -463,6 +470,8 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
             : !p.austritt
             ? <Btn kind="danger" onClick={() => { const d = window.prompt("Austritt zum (JJJJ-MM-TT):", d0); if (d) akt.setzeAustritt(p.id, d); }}>Austritt eintragen</Btn>
             : <Btn onClick={() => akt.setzeAustritt(p.id, null)}>Austritt zurücknehmen</Btn>}
+          {!(p.rolle === "leitung" && !["leitung", "kunde"].includes(krankRolle(sitz))) && <div data-austritt-zugang=""
+            style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.45, marginTop: 6 }}>{austrittZugangText(p.austritt, heute())}</div>}
           <Wiedereintritt sitz={sitz} m={m} p={p} akt={akt} />
         </div>
       </>)}

@@ -389,6 +389,7 @@ export function ZugangslisteTabelle({ zugaenge }) {
             <td>{ZUGANG_STAND[z.stand] || z.stand}
               {z.entzogen ? " · entzogen" : ""}{z.selbstGesperrt ? " · selbst gesperrt" : ""}
               {z.gesperrtAm ? ` (${bisText(Date.parse(z.gesperrtAm))})` : ""}
+              {z.ohneWirkung ? " · ohne Wirkung: Person nicht aktiv; nach einer Rückkehr bleibt er gesperrt" : ""}
               {z.art === "einladung" && z.bis ? ` · gültig bis ${bisText(z.bis)}` : ""}
               {z.ohneZweiteZustimmung && (
                 <div data-ohne-zweite-zustimmung="" style={{ fontSize: 12, color: C.dim, maxWidth: "28ch", overflowWrap: "anywhere" }}>
