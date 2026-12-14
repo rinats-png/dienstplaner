@@ -7493,7 +7493,10 @@ async function behandeln(req, context, ctx) {
            bleibt sie verbraucht. */
         const freigabeZuruecklegen = async () => {
           if (!rettungW) return;
-          try { await datenrettungZuruecklegen(store, s.bestand, rettungW); }
+          try {
+            if (await datenrettungZuruecklegen(store, s.bestand, rettungW))
+              await protokoll("schreiben", kW, "erfolg", `wiederherstellen ${marke}: Datenrettung, Freigabe zurückgelegt`, wer);
+          }
           catch { await protokoll("schreiben", kW, "fehler", `wiederherstellen ${marke}: Datenrettung, Freigabe nicht zurückgelegt`, wer); }
         };
         if (rettungW) {

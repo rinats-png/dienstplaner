@@ -118,7 +118,7 @@ export async function datenrettungVerbrauchen(store, raum) { await store.delete(
  * @param {any} store @param {string} raum @param {object} freigabe wie von datenrettungGueltig gelesen
  */
 export async function datenrettungZuruecklegen(store, raum, freigabe) {
-  await store.setJSONWennNeu(datenrettungSchluessel(raum), freigabe);
+  return store.setJSONWennNeu(datenrettungSchluessel(raum), freigabe);
 }
 
 /** Wie oft bei einer belegten Marke neu gebildet wird, bevor das Anlegen scheitert. */
