@@ -1194,7 +1194,9 @@ curl -X POST https://<app>/einrichten/datenrettung -H "authorization: Bearer <Ve
 ```
 
 Nur mit frischem Code aus der App (kein Nachweis, ohne eingerichteten Faktor 403 `ZWEIFAKTOR_NOETIG`), gilt eine Stunde und
-einmalig, nur für diesen Betrieb und diese Marke. Die Leitung löst sie in der Wiederherstellung mit `datenrettung: true` aus;
+einmalig, nur für diesen Betrieb und diese Marke. Scheitert die Wiederherstellung, bevor etwas zurückgespielt wurde (Sicherung
+des jetzigen Stands, Konflikt, `ZUGANG_NICHT_BEENDET`), gilt die Freigabe bis zum selben Ablauf weiter. Die Leitung löst
+sie in der Wiederherstellung mit `datenrettung: true` aus;
 ohne gültige Freigabe 403 `DATENRETTUNG_FEHLT` (nichts zurückgespielt, nie still Variante B). Protokoll: Serverprotokoll
 (Freigabe mit Raum, Betrieb, Marke, Verwalterkennung, Länge des Grunds; Wiederherstellung mit „Datenrettung mit
 Betreiberfreigabe“) und Betriebsprotokoll (mit Grund). Der Wirkungsbeginn bleibt auch hier.
