@@ -1,5 +1,5 @@
 import { getStore } from "../lib/ablage.mjs";
-import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort } from "../lib/schutz.mjs";
+import { bremse, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { wirksameRolle, sitzungsRolleBekannt, eigenerMandant } from "../lib/rechte.mjs";
@@ -18,7 +18,7 @@ import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 
    Schalter CENTRIC_ALTPLAN_VORSCHAU, nur genau "true" (Vorgabe AUS: nicht eingehängt, 404). Nur die WIRKSAME Leitung; Raum und
    Betrieb stammen nur aus der Sitzung. Der Rumpf trägt die bereits gelesenen Zellen EINES Tabellenblatts — keine Datei, kein
-   Upload. Nichts wird gespeichert, übernommen oder protokolliert; kein Modell, kein Netz. Antworten nennen keine Zellinhalte.
+   Upload. Nichts wird gespeichert oder übernommen, kein Inhalt protokolliert (bei einem Fehler nur eine feste Zeile); kein Modell, kein Netz. Antworten nennen keine Zellinhalte.
    Der Betreiber-Notschalter CENTRIC_KI_NOTSCHALTER sperrt auch diesen Weg (404 für den gesperrten Betrieb).
    ========================================================================== */
 
@@ -83,7 +83,9 @@ export default async function altplanBehandeln(req) {
     if (c === "KI_NICHT_GEFUNDEN") return antwort({ fehler: "Gibt es nicht." }, 404);
     if (c === "KI_ROLLE") return antwort({ fehler: "Keine Berechtigung." }, 403);
     if (voruebergehend(e)) return antwort({ fehler: "Gerade nicht möglich. Bitte gleich noch einmal." }, 503);
-    throw e;
+    /* Nie der Text der Ausnahme, auch nicht ins Serverprotokoll: er könnte Zellinhalte oder Plandaten nennen. */
+    await protokoll("fehler", kennungPerson(null), "altplanvorschau", "Fehler in der Altplan-Vorschau").catch(() => {});
+    return antwort({ fehler: "Serverfehler", text: "Das hat nicht geklappt. Versuch es noch einmal." }, 500);
   }
 }
 

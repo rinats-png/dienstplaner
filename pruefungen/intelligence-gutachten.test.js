@@ -255,6 +255,30 @@ describe("G3 Inhalt", () => {
       await entfernen(`k2|${TAG}`);
     }
   });
+  it("Notschalter oder F18 aus, während der Zählauftrag wartet oder rechnet: keine Zahlen", async () => {
+    await aendern("aus", "m-a", (b) => { b.abweichungen = { ...b.abweichungen, [`k2|${TAG}`]: "F" }; });
+    const faelle = [
+      ["Notschalter", async () => { process.env.CENTRIC_KI_NOTSCHALTER = "aus/m-a"; }, async () => { delete process.env.CENTRIC_KI_NOTSCHALTER; }],
+      ["F18 aus", () => aendern("aus", "m-a", (b) => { b.einstellungen.kiSteuerung.funktionen.F18.an = false; }),
+        () => aendern("aus", "m-a", (b) => { b.einstellungen.kiSteuerung.funktionen.F18.an = true; })],
+    ];
+    try {
+      for (const [name, sperren, freigeben] of faelle) {
+        await auftraege.planerAuftraegeSchliessen();   // neuer Faden: der Auftrag ist beim Sperren sicher noch nicht fertig
+        const r = await gutachten(T.lt);
+        const id = r.verbesserung && r.verbesserung.auftragId;
+        expect(id, `${name}: ${r.text}`).toMatch(/^pa-/);
+        try {
+          await sperren();
+          expect(["wartet", "laeuft"], name).toContain((await auftragStand(id, T.lt)).daten.zustand);
+          expect(await auftragZahlen(id, T.lt), name).toBeNull();
+        } finally { await freigeben(); }
+      }
+    } finally {
+      delete process.env.CENTRIC_KI_NOTSCHALTER;
+      await aendern("aus", "m-a", (b) => { delete b.abweichungen[`k2|${TAG}`]; });
+    }
+  });
   it("„alle gelöst“ nur nachgerechnet; bleibt etwas offen, wird es genannt", () => {
     const m = { id: "m", dienstarten: DIENSTE.map((d) => ({ ...d, mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } })), personen: [P("x1"), P("k1")],
       abweichungen: { [`x1|${VORTAG}`]: "S", [`x1|${TAG}`]: "F" }, abwesenheiten: [], einspruenge: [], qualifikationen: [], einheiten: [{ id: "e1", name: "Station" }],
