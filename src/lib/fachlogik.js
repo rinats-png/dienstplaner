@@ -3486,6 +3486,14 @@ export function einrichtungsstand(m) {
 }
 
 
+/** Änderungshistorie eines bestätigten Tauschs: je geänderter Zelle ein Eintrag wie bei jeder Planänderung (Planungssicherheit,
+ *  Datenauskunft). `zellen`: [personId, vorher, nachher], frei als „-“. */
+export function tauschEintraege(datum, zellen) {
+  const zeit = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
+  return zellen.filter(([, von, nach]) => von !== nach).map(([personId, von, nach]) =>
+    ({ id: uid("c"), personId, datum, von, nach, zeit, regelstand: REGELSTAND.version, vorlauf: vorlauf(datum) }));
+}
+
 /**
  * Setzt einen genehmigten Antrag im Bestand um: Abwesenheiten werden
  * eingetragen, Tauschgesuche als Abweichung geschrieben.
@@ -3504,7 +3512,8 @@ export function antragUmsetzen(m, a) {
     const dA = personTag(m, pA, a.von).dienstId;
     const dB = personTag(m, pB, a.von).dienstId;
     return { ...m, abweichungen: { ...m.abweichungen,
-      [`${pA.id}|${a.von}`]: dB || "-", [`${pB.id}|${a.von}`]: dA || "-" } };
+      [`${pA.id}|${a.von}`]: dB || "-", [`${pB.id}|${a.von}`]: dA || "-" },
+      aenderungen: [...tauschEintraege(a.von, [[pA.id, dA || "-", dB || "-"], [pB.id, dB || "-", dA || "-"]]), ...(m.aenderungen || [])].slice(0, 800) };
   }
   return m;
 }

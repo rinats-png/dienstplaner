@@ -13,7 +13,7 @@
    ========================================================================== */
 import { ENTWURFSMODELL_AN, betriebMarkiert } from "../../server/lib/entwurfsmodell.mjs";
 import { betriebstag } from "../../server/lib/betriebszeit.mjs";
-import { schutzSperre, personTag, abwesenheitAm, abwesenheitTagAufheben, abwArt, bestaetigungVermerken, anBereichErlaubt, vorlauf } from "./fachlogik.js";
+import { schutzSperre, personTag, abwesenheitAm, abwesenheitTagAufheben, abwArt, bestaetigungVermerken, anBereichErlaubt, vorlauf, tauschEintraege } from "./fachlogik.js";
 import { baueMitteilung } from "./zustellung.js";
 import { fKurz } from "./datum.js";
 import { uid } from "./format.js";
@@ -104,11 +104,14 @@ function einsprungPlan(m, { pid, d, dienstId, best }) {
 }
 
 /* Danach: der Rest wie bisher, ohne Planänderung und ohne `planGeaendert` (Server). */
-function tauschDanach(k, { id, interessentId }) {
+function tauschDanach(k, { id, interessentId }, plan) {
   k.mUpd((m) => {
     const a = (m.anfragen || []).find((x) => x.id === id); if (!a) return m;
     k.melde(`Tausch bestätigt: ${name(m, a.personId)} und ${name(m, interessentId)}.`);
+    /* Vorwerte aus dem Plan vor dem Senden: beim Tausch hatte jede Person den Dienst, den die andere jetzt hat. */
+    const [x1, x2] = plan.zellen;
     return { ...m,
+      aenderungen: [...tauschEintraege(a.von, [[x1.person, x2.wert, x1.wert], [x2.person, x1.wert, x2.wert]]), ...(m.aenderungen || [])].slice(0, 800),
       anfragen: m.anfragen.map((x) => (x.id === id
         ? { ...x, status: "genehmigt", partnerId: interessentId, antwort: `getauscht mit ${name(m, interessentId)}` } : x)),
       nachrichten: [
@@ -209,7 +212,7 @@ function sendenFuer(k, m, art, args, plan, weg, klassisch, vorsatz, abgeschlosse
   const bekannt = new Set((m.bestaetigungen || []).map((e) => e && e.id));
   const neue = (vermerkt.bestaetigungen || []).filter((e) => e && !bekannt.has(e.id));
   return senden(k, m.id, { ...weg, zellen: plan.zellen, ...(neue.length ? { bestaetigungen: neue } : {}) },
-    () => (art === "tausch" ? tauschDanach(k, args) : art === "vergabe" ? vergabeDanach(k, args)
+    () => (art === "tausch" ? tauschDanach(k, args, plan) : art === "vergabe" ? vergabeDanach(k, args)
       : art === "einzel" ? einzelDanach(k, args, plan) : einsprungDanach(k, args, plan)),
     klassisch, vorsatz, abgeschlossen);
 }

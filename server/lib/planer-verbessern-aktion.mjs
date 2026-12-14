@@ -193,8 +193,14 @@ const ablehnungsEintrag = (liste, kontext, benutzer, vorgang) => ({ modul: "plan
  */
 function warnungNach(mVor, mNach, eintraege, heute) {
   const liste = Array.isArray(eintraege) ? eintraege : [];
-  /* Die Dienste der wiederhergestellten Einteilungen: der Vorwert des von-Schlüssels (gerade Stellen), beim Tausch auch der zweite. */
+  /* Die Dienste der wiederhergestellten Einteilungen: der Vorwert des von-Schlüssels (gerade Stellen), beim Tausch auch der zweite. Beim
+     Verschieben zusätzlich der Dienst, der am Zieltag wieder wegfällt (ungerade Stelle an einem anderen Tag): dort entsteht die Lücke neu. */
   const dienste = liste.filter((e) => e && typeof e.vorher === "string" && e.vorher !== "-").map((e) => ({ schluessel: e.schluessel, nachher: e.vorher }));
+  for (let i = 0; i + 1 < liste.length; i += 2) {
+    const v = liste[i], n = liste[i + 1];
+    if (v && n && typeof v.schluessel === "string" && typeof n.schluessel === "string" && n.schluessel.slice(-10) !== v.schluessel.slice(-10))
+      dienste.push({ schluessel: n.schluessel, nachher: n.nachher });
+  }
   /* Paare: gerade Stelle = von-Schlüssel (wiederhergestellte Einteilung), ungerade = Gegenstück (wird frei bzw. beim Tausch ebenfalls wiederhergestellt). */
   const paare = [];
   const person = (k) => k.slice(0, k.lastIndexOf("|"));

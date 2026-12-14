@@ -991,6 +991,94 @@ describe("10. Abweisung durch Laufmarke oder Pause: die Meldung nennt die kurze 
   });
 });
 
+describe("10. Tauschen und Verschieben: Rechte, Parallelität, Freigabe, Warnung der Rücknahme, Nachvollziehbarkeit", { timeout: 300000 }, () => {
+  const fuell = (tag, wer, dienst) => Object.fromEntries(wer.map((i) => [`${P(i)}|${tag}`, dienst]));
+  const stab = (tag) => Object.fromEntries(STAB.map(([pid]) => [`${pid}|${tag}`, "F"]));
+  const tauschRaum = async () => {
+    const r = await raum({ bestand: bestandFuer("m1", { maxFolge: 0,
+      ab: { [`${P(0)}|2026-12-09`]: "S", [`${P(0)}|2026-12-10`]: "F", [`${P(1)}|2026-12-10`]: "N", ...fuell("2026-12-10", [2, 3, 4], "F"), ...stab("2026-12-10") } }) });
+    frei(true);
+    return r;
+  };
+  const schiebeRaum = async () => {
+    const g = bestandFuer("m1", { maxFolge: 0, ab: { [`${P(0)}|2026-12-08`]: "S", ...fuell("2026-12-09", [0, 1, 2, 3, 4], "F"), ...stab("2026-12-09") } });
+    g.mandanten[0].dienstarten.find((d) => d.id === "F").mindest = { mo_do: 1, fr: 1, sa: 0, so: 0 };
+    const r = await raum({ bestand: g });
+    frei(true);
+    return r;
+  };
+  const fertig = async (r) => { const v = await liste(r); expect(v.status, JSON.stringify(v).slice(0, 400)).toBe(201); return v; };
+
+  it("Rechte: nur Leitung und Planung übernehmen und nehmen zurück; alle anderen werden abgewiesen, nichts geschrieben", async () => {
+    for (const bau of [tauschRaum, schiebeRaum]) {
+      const r = await bau();
+      const v = await fertig(r);
+      const vorher = await abdruck(r.name);
+      for (const k of ["SV", "MA", "BR", "KD", "DLT", "DPL"]) {
+        expect((await liste(r, r.t[k])).status, `Liste ${k}`).toBe(403);
+        expect((await uebernehmen(v.vorschlag, [0], r.t[k])).status, `Übernahme ${k}`).toBe(403);
+        expect((await zuruecknehmen(`pu-${"0".repeat(32)}`, r.t[k])).status, `Rücknahme ${k}`).toBe(403);
+      }
+      expect(await abdruck(r.name)).toBe(vorher);
+    }
+  });
+
+  it("Parallele Änderung zwischen Liste und Übernahme: Liste veraltet, nichts geschrieben", async () => {
+    for (const [bau, person, tag] of [[tauschRaum, P(1), "2026-12-10"], [schiebeRaum, P(0), "2026-12-09"]]) {
+      const r = await bau();
+      const v = await fertig(r);
+      await aendern(r.name, (m) => { m.abweichungen[`${person}|${tag}`] = "-"; });
+      const vorher = await abdruck(r.name);
+      const u = await uebernehmen(v.vorschlag, [0], r.t.LT);
+      expect([u.status, u.code]).toEqual([409, "seit-vorschlag-geaendert"]);
+      expect(await abdruck(r.name)).toBe(vorher);
+    }
+  });
+
+  it("Gleichzeitige Übernahme derselben Liste durch zwei Anfragen: genau eine schreibt", async () => {
+    const r = await tauschRaum();
+    const v = await fertig(r);
+    const [a, b] = await Promise.all([uebernehmen(v.vorschlag, [0], r.t.LT), uebernehmen(v.vorschlag, [0], r.t.LT)]);
+    expect([a.status, b.status].sort()).toEqual([200, 409]);
+    const m = await gespeichert(r.name);
+    expect([m.abweichungen[`${P(0)}|2026-12-10`], m.abweichungen[`${P(1)}|2026-12-10`]]).toEqual(["N", "F"]);
+    expect(m.aenderungen.filter((x) => x.quelle === "planer-verbessern")).toHaveLength(2);
+  });
+
+  it("Veröffentlichter Monat: keine Übernahme und keine Rücknahme, nichts geschrieben", async () => {
+    for (const bau of [tauschRaum, schiebeRaum]) {
+      const r = await bau();
+      const v = await fertig(r);
+      const u = await uebernehmen(v.vorschlag, [0], r.t.LT);
+      expect(u.status).toBe(200);
+      await aendern(r.name, (m) => { m.freigaben = { [YM]: { am: T0, vonRolle: "leitung" } }; });
+      const vorher = await abdruck(r.name);
+      const z = await zuruecknehmen(u.uebernahme, r.t.LT);
+      expect([z.status, z.code]).toEqual([409, "monat-veroeffentlicht"]);
+      expect(await abdruck(r.name)).toBe(vorher);
+    }
+  });
+
+  it("Verschieben, Rücknahme: die Warnung nennt die Lücke am Zieltag, die dadurch wieder entsteht; Protokoll ohne Person und Tag", async () => {
+    const r = await schiebeRaum();
+    const v = await fertig(r);
+    const [a] = v.aenderungen;
+    const u = await uebernehmen(v.vorschlag, [0], r.t.LT);
+    expect(u.status).toBe(200);
+    const l = await anfrage("/api/planer-verbessern-rueckgaengig-liste", { methode: "POST", token: r.t.LT, rumpf: { ym: YM } });
+    expect(l.eintraege).toMatchObject([{ uebernahme: u.uebernahme, anzahl: 1, gesperrt: null }]);
+    for (const bestaetigt of [false, true]) {
+      const z = await zuruecknehmen(u.uebernahme, r.t.LT, bestaetigt);
+      expect(z.status, JSON.stringify(z).slice(0, 400)).toBe(200);
+      expect(z.warnung.unterbesetzt, `bestätigt: ${bestaetigt}`).toEqual([{ datum: a.zielDatum, dienstId: "F", fehlt: 1, qualFehlt: false }]);
+    }
+    const protokoll = (await gespeichert(r.name)).einstellungen.modulprotokoll.filter((e) => e.modul === "planer");
+    expect(protokoll.map((e) => [e.anzahl, e.von])).toEqual([[1, "zl1"], [1, "zl1"]]);
+    expect(protokoll.map((e) => e.art)).toHaveLength(2);
+    expect(JSON.stringify(protokoll)).not.toContain(P(0));
+  });
+});
+
 describe("11. Protokoll: der Ausgang der Berechnung ist je Zustand unterscheidbar", () => {
   const zeilen = async () => { const { spurLesen } = await import("../server/lib/schutz.mjs"); return (await spurLesen(1)).filter((z) => String(z.zusatz).startsWith("Verbessern Ergebnis: ")); };
   /** Zeilen, die durch `f` hinzukommen (die Zeile entsteht beim Ende des Auftrags, ohne dass die Antwort auf sie wartet). */
