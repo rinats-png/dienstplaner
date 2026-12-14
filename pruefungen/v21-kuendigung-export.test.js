@@ -17,7 +17,7 @@ const LIMIT = 60000;
 const RAUM = "r-v21-kuendigt", NACHBAR = "r-v21-bleibt";
 let Z, einladung, V, ablage, dateiname, H, nr = 0;
 
-const person = (id, rolle) => ({ id, vorname: "V", nachname: `Zz-${id}`, rolle, status: "aktiv", bereich: "ALLE",
+const person = (id, rolle) => ({ id, vorname: "V", nachname: `Zzmarke-${id}`, rolle, status: "aktiv", bereich: "ALLE",
   zugehoerigkeit: [{ ab: "2026-01-01", einheitId: "e1" }] });
 const betrieb = (id, personen) => ({ id, name: `Haus ${id}`, einheiten: [{ id: "e1", name: "WB" }], personen,
   abweichungen: {}, nachrichten: [], notrufe: [], anfragen: [] });
@@ -99,10 +99,10 @@ describe("Export je Rolle und je Betrieb", () => {
     for (const rolle of ["planer", "sv", "mitarbeiter", "br", "betreiber"]) {
       const v = await lesen("/api/vollausgabe", T[rolle]);
       expect(v.status, rolle).toBe(403);
-      expect(JSON.stringify(v.daten), rolle).not.toContain("Zz-");
+      expect(JSON.stringify(v.daten), rolle).not.toContain("Zzmarke-");
       const a = await lesen("/api/auskunft?person=al", T[rolle]);
       expect(a.status, `${rolle}: Auskunft`).toBe(403);
-      expect(JSON.stringify(a.daten), rolle).not.toContain("Zz-");
+      expect(JSON.stringify(a.daten), rolle).not.toContain("Zzmarke-");
     }
   }, LIMIT);
 
@@ -116,7 +116,7 @@ describe("Export je Rolle und je Betrieb", () => {
       const text = JSON.stringify(v.daten);
       expect(text, wer).toContain(eigen === "m1" ? "NACHWEIS-EINS" : "NACHWEIS-ZWEI");
       expect(text, wer).toContain(`PLAN-${eigen}`);
-      for (const marke of fremd === "m1" ? ["NACHWEIS-EINS", "PLAN-m1", "Zz-al"] : ["NACHWEIS-ZWEI", "PLAN-m2", "Zz-bl"])
+      for (const marke of fremd === "m1" ? ["NACHWEIS-EINS", "PLAN-m1", "Zzmarke-al"] : ["NACHWEIS-ZWEI", "PLAN-m2", "Zzmarke-bl"])
         expect(text, `${wer}: ${marke}`).not.toContain(marke);
     }
   }, LIMIT);
@@ -137,7 +137,7 @@ describe("Fehlerfälle beim Export", () => {
       ["Auskunft", "/api/auskunft?person=am", t]]) {
       const r = await lesen(pfad, token);
       expect(r.status, wer).toBe(503);
-      expect(JSON.stringify(r.daten), wer).not.toContain("Zz-");
+      expect(JSON.stringify(r.daten), wer).not.toContain("Zzmarke-");
     }
   }, LIMIT);
 
@@ -149,7 +149,7 @@ describe("Fehlerfälle beim Export", () => {
     await schreiben(raum, [haus1()]);
     const weg = await lesen("/api/vollausgabe", sk2);
     expect([401, 404]).toContain(weg.status);
-    expect(JSON.stringify(weg.daten)).not.toContain("Zz-");
+    expect(JSON.stringify(weg.daten)).not.toContain("Zzmarke-");
     const da = await lesen("/api/vollausgabe", sk1);
     expect(da.status).toBe(200);
     expect(da.daten.bestand.mandanten.map((m) => m.id)).toEqual(["m1"]);
