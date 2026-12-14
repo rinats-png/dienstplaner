@@ -23,6 +23,7 @@ async function anfrageBeiBelegterSchleife(behandler) {
   const geschlossen = new Promise((fertig) => klient.on("close", fertig));
   await angenommen;
   await new Promise((fertig) => klient.write("POST /x HTTP/1.1\r\nHost: a\r\nContent-Length: 2\r\n\r\n{}", () => fertig(undefined)));
+  // zeit-ok: echte Zeit nötig, um die Ereignisschleife über die Serverfrist hinaus zu belegen
   const bis = Date.now() + 1200;
   while (Date.now() < bis) { /* Ereignisschleife absichtlich belegt */ }
   await geschlossen;

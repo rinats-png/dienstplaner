@@ -393,6 +393,10 @@ pruef("Betriebsrat stößt keinen Versand an", sendB.status === 403, `Status ${s
           zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] },
         { id: "p2", nachname: "Vogt", rolle: "mitarbeiter",
           zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e2" }] },
+        /* Person 0 und 1 bleiben im Betrieb: Wer entfernt und wieder eingetragen wird, verliert seine Codes (S1),
+           und S5 ff. melden sich mit den vorab angelegten Codes an. */
+        { id: 0, nachname: "Kern", rolle: "mitarbeiter", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] },
+        { id: 1, nachname: "Vogt", rolle: "mitarbeiter", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] },
         /* Die Leitungsperson der Leitungscodes (A-3, siehe VORRAT_BEDARF) bleibt im Betrieb. */
         { id: 3, nachname: "Leitung", rolle: "leitung", bereich: "ALLE",
           zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] },
@@ -415,7 +419,7 @@ pruef("Betriebsrat stößt keinen Versand an", sendB.status === 403, `Status ${s
 
   const gelesen = await lies(tS1);
   pruef("Zerlegt geschrieben, vollständig gelesen",
-    gelesen.status === 200 && gelesen.bestand.mandanten[0].personen.length === 3);
+    gelesen.status === 200 && gelesen.bestand.mandanten[0].personen.length === 5);
   pruef("Der Stand ist eine fortlaufende Zahl",
     /^\d+$/.test(String(gelesen.etag)), `etag=${gelesen.etag}`);
 
@@ -535,19 +539,6 @@ let CODE_P1 = null;
    ein Beschäftigten-Token konnte die Zeiterfassung jeder anderen Person
    überschreiben und fremde Anträge mit Status „genehmigt" anlegen. */
 {
-  /* M1 hat den Betrieb mit p1/p2 neu geschrieben; Person 0 und 1 stehen seitdem nicht mehr darin. Seit SI-P2 gilt
-     die Sitzung eines Codes nur, solange seine Person im Betrieb steht (personengueltig.mjs) — die Leitung trägt
-     beide deshalb wieder ein, damit dieser Block prüft, was er prüfen soll (eigene vs. fremde Einträge). */
-  {
-    const rP = await lies(tL);
-    const bP = JSON.parse(JSON.stringify(rP.bestand));
-    const ids = new Set(bP.mandanten[0].personen.map((p) => String(p.id)));
-    for (const [id, nachname] of [[0, "Kern"], [1, "Vogt"]])
-      if (!ids.has(String(id))) bP.mandanten[0].personen.push({ id, nachname, rolle: "mitarbeiter",
-        zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] });
-    const wP = await schreib(tL, bP, rP.etag);
-    pruef("Vorbereitung S5: Person 0 und 1 wieder im Betrieb", wP.status === 200, `Status ${wP.status}`);
-  }
   /* Tage relativ zum Berliner Heute: S1 stempelt Person 0 HEUTE; ein fester „künftiger" Tag (bis 30.11.2026:
      „2026-12-01") fiel am 01.12.2026 auf den gestempelten Tag, und die Stempel-Integrität wies das Speichern zu Recht
      ab (403 STEMPEL_UNVERAENDERLICH). Deshalb hier nur Tage ab morgen. */

@@ -107,6 +107,8 @@ async function frisch(name) {
   delete process.env.CENTRIC_IMPORT_AKTIV;
   const raum =`w218-${name}`.replace(/[^a-z0-9-]/g, "-");
   await B.bestandSchreiben(laden(), raum, { version: 9, mandanten: [betrieb("m1", ""), betrieb("m2", "b")] }, { durch: "Pruefung" });
+  /* Wie der Serverstart (server.mjs): Die Marke „frühere Kennungen erfasst“ (S1) liegt vor der ersten Anfrage. */
+  await (await import("../server/lib/fruehere-kennungen.mjs")).fruehereKennungenErfassen(laden());
   const als = async (person, rolle) => (await sitzungAnlegen({ bestand: raum, name: `V ${person}`, rolle, person, betrieb: 0, mandantId: "m1",
     einheit: rolle === "mitarbeiter" ? "e1" : null }, 24 * 3600 * 1000)).token;
   return { raum, LT: () => als("l1", "leitung"), LT2: () => als("l2", "leitung"), PL: () => als("p1", "planer"),

@@ -195,6 +195,7 @@ describe("S1: Rückkehr belebt keinen beendeten Zugang", () => {
 
   it("kein beendeter Zugang, kein Eingriff: künftiger oder heutiger Austritt zurückgenommen, gewöhnliches Speichern", async () => {
     const l = await lage("offen");
+    // zeit-ok: Datum relativ zum heutigen Betriebstag, so wie der Server ihn bestimmt
     const heute = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin" }).format(new Date());
     for (const tag of ["2099-12-31", heute]) {
       await speichern(l, (m) => { p2(m).austritt = tag; });

@@ -171,7 +171,7 @@ describe("S1-Werkzeug: Leitungszugang nach versehentlich wirksamem Austritt", ()
     expect(buch[1]).toMatchObject({ aktenzeichen, rolle: "leitung", personId: "p_2", kanal: expect.stringMatching(/^leitung:/), zustimmungAm: HEUTE });
     const roh = await readFile(path.join(process.env.CENTRIC_ZUSTAND, L.VORGANGSBUCH), "utf8");
     expect(roh).not.toContain(code);
-    expect(roh).not.toContain("@");
+    expect(roh).not.toContain("@"); // kollision-ok: die Datei darf gar keine Adresse enthalten
   }, LIMIT);
 
   it("doppelte Ausführung: derselbe Befehl, dasselbe Aktenzeichen und ein zweiter Vorgang erteilen nichts", async () => {
