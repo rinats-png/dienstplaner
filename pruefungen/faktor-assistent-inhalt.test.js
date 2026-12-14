@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SCHRITT, STELLEN, FENSTER, otpauthAdresse } from "../server/lib/zweifaktor.mjs";
+import { darfVergeben } from "../server/lib/rollenvergabe.mjs";
 
 const lies = (d) => readFileSync(new URL(`../${d}`, import.meta.url), "utf8");
 const F = { bg: "#fff", text: "#111", dim: "#555", line: "#ccc", lineStark: "#999", accent: "#06c", aufAkzent: "#fff", danger: "#a00" };
@@ -193,6 +194,10 @@ describe("Verlust, Wechsel, Anmeldung: je Art, nur vorhandene Wege", () => {
   it("das Konto-Wechselverfahren nennt Passwort und Code vom alten Gerät", () => {
     expect(L.WECHSEL.konto).toMatch(/Passwort/);
     expect(L.WECHSEL.konto).toMatch(/alten Gerät/);
+  });
+  it("Zugangscode: Den Zugang einer Leitung vergibt nur der Betreiber, nicht die Leitung (rollenvergabe.mjs)", () => {
+    expect(darfVergeben("leitung", "leitung").ok).toBe(false);
+    for (const t of [L.WECHSEL.zugang, L.VERLUST.zugang.join(" ")]) expect(t).toMatch(/Zugang einer Leitung vergibt nur der Betreiber/);
   });
   it("keine Pflicht für gewöhnliche Mitarbeiter: der Begründungstext sagt es ausdrücklich", () => {
     expect(L.WARUM.join(" ")).toMatch(/Mitarbeiter-Zugänge brauchen keine zusätzliche App/);
