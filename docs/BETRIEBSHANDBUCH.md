@@ -689,13 +689,55 @@ docker compose start centric-dp-web
 - Der Betreiberfaktor darf auch ein Wiederherstellungscode sein (er ist danach verbraucht).
 - Jeder neue **Leitungscode** (auch außerhalb dieses Werkzeugs) muss binnen **72 Stunden** erstmals benutzt werden;
   danach wird neu erteilt. Die Laufzeit eines benutzten Zugangs bleibt unberührt. Ein Rückweg auf ein älteres Image
-  kennt die Frist nicht. Verfristet der erste Code eines noch leeren neuen Betriebs, wird der Betrieb unter neuer
+  kennt die Frist nicht (siehe „Vor einem Rückweg“ unten). Verfristet der erste Code eines noch leeren neuen Betriebs, wird der Betrieb unter neuer
   Raumkennung angelegt (der Kundenraum bleibt für neue Codes gesperrt).
 - Neue Codes und Geheimnisse erscheinen **einmal** auf dem Terminal. Nicht speichern, nicht mailen; persönlich oder
-  über den geprüften Weg übergeben. Ging die Ausgabe verloren: ein neuer Code wird mit neuem Vorgang erteilt (der
-  ungenutzte wird gesperrt); bei Konten `ersteinrichtungscode-neu` bzw. `kontofaktor-uebergeben` (5.1).
+  über den geprüften Weg übergeben. Ging die Ausgabe verloren: ein neuer Code wird mit neuem Vorgang erteilt. Dabei
+  sperrt das Werkzeug frühere ungenutzte Codes, die es selbst ausgestellt hat, und die verfristeten, nie benutzten Codes
+  **dieser Person**. Andere verfristete Codes bleiben ungesperrt stehen. Bei Konten `ersteinrichtungscode-neu` bzw.
+  `kontofaktor-uebergeben` (5.1).
+- Der Vermerk „erstmals benutzt“ wird nach der Anmeldung geschrieben; scheitert das Schreiben, meldet die Anmeldung
+  nichts. Ohne eingerichteten zweiten Faktor kann ein benutzter Code dann doch verfristen (Abweisung „Die Frist für die
+  erste Anmeldung ist abgelaufen“): neu erteilen. Die Frist wird vor den Schritten zum zweiten Faktor geprüft – die
+  Einrichtung nicht erst kurz vor Ablauf beginnen.
 - Nachweis: `CENTRIC_ZUSTAND/betreiber-wiedererteilungen.jsonl` (verkettet, ohne Namen, Adressen und Codes; nie
-  zurückspielen) und eine Protokollzeile.
+  zurückspielen) und eine Protokollzeile. Die Verkettung erkennt Änderungen, **aber keine Kürzung am Ende und keine
+  ältere Kopie**. Wurde `zustand/` doch aus einem älteren Stand zurückgeholt: alle seither mit `kontakt-widerrufen`
+  zurückgenommenen Kontakte erneut widerrufen und seither benutzte Aktenzeichen nicht wieder verwenden.
+
+**Vor einem Rückweg auf ein Image ohne Erstanmeldefrist** (etwa `006029bd`): Dort gilt jeder nie benutzte Leitungscode
+wieder, auch ein verfristeter. Solange das neue Image läuft, unmittelbar vor dem Rückweg auflisten (liest nur; gezeigt
+werden Kennung, Raum, Betrieb, Person und Frist, nie ein Code):
+
+```bash
+docker compose run --rm --no-deps centric-dp-web node --input-type=module -e '
+import { getStore } from "./server/lib/ablage.mjs";
+import { alleKontenStreng } from "./server/lib/konten.mjs";
+import { erstanmeldefristVersaeumt } from "./server/lib/codes.mjs";
+const alle = await alleKontenStreng(getStore({ name: "centric", consistency: "strong" }));
+for (const [s, e] of Object.entries(alle)) {
+  if (!e || e.gesperrt || e.ersetztDurch || !e.erstanmeldungBis || e.angemeldetAm || e.zweiterFaktor === true) continue;
+  console.log(erstanmeldefristVersaeumt(e) ? "VERFRISTET" : "offen", s.slice(-8), e.bestand, e.mandantId ?? "-", e.person ?? "-", e.erstanmeldungBis);
+}'
+```
+
+Jede Kennung mit `VERFRISTET` als Betreiber sperren (Zugangscode und Code aus der App werden abgefragt und stehen in
+keiner Befehlszeile; die Anmeldung gilt für das Sperren 20 Minuten):
+
+```bash
+A=https://<app>
+read -rsp 'Betreibercode: ' C; echo; read -rsp 'Code aus der App: ' T; echo
+S=$(printf '{"zugangscode":"%s","zweifaktor":"%s"}' "$C" "$T" \
+  | curl -sS "$A/api/anmelden" -H 'content-type: application/json' --data @- | sed -n 's/.*"token":"\([^"]*\)".*/\1/p'); unset C T
+# je Kennung; die Antwort muss "gesperrt":1 nennen
+curl -sS "$A/api/zugang-sperren" -H @<(printf 'authorization: Bearer %s' "$S") -H 'content-type: application/json' \
+  --data '{"kennung":"<Kennung>"}'
+unset S
+```
+
+`offen` heißt: Die Frist läuft noch, entfällt aber mit dem Rückweg – sperren, wenn der Code nicht nachweislich beim
+Empfänger ist. Ein so von Hand gesperrter Code gilt dem Werkzeug als **bewusst** gesperrt: Eine spätere Neuerteilung
+verlangt `--sperre-uebergehen`. Danach die Auflistung wiederholen (keine Zeile mit `VERFRISTET`).
 
 **Ruhende Zugänge entsperren.** Eine bloße Statussperre (Person deaktiviert, weder ausgetreten noch entfernt) beendet
 die Zugänge nicht: Sie ruhen, auch wenn der Status wieder auf „aktiv“ steht. Die Leitung hebt das mit ihren Rechten auf,
@@ -765,10 +807,13 @@ Sicherheitsbezug (Ausscheiden, verlorener Code, Vorfall). Nie mit `cp` über `zu
 
 Ohne eine der Angaben bricht das Werkzeug im zweiten und dritten Fall ab. Beim Weg ohne Stand ruhen alle Personen mit
 Zugang, offene Einladungen enden, Zugangscodes ohne Person und benannte Verwalterschlüssel sind gesperrt (nicht
-umkehrbar); Betreiberzugänge bleiben und sind vor dem Start zu prüfen. Freigabe je Person über das Betreiberwerkzeug
-(`entsperren`, §5.1a) oder eine neue Einladung der Leitung. **Vor `entsperren`** klären, ob der Zugang der Person nach dem
-Datenstand ersetzt oder entzogen wurde — im Zweifel neu vergeben statt entsperren, denn `entsperren` lässt die alten
-Zugangsmittel wieder gelten. Jede Entscheidung steht in `zustand/widerrufstand-protokoll.jsonl`.
+umkehrbar); Betreiberzugänge bleiben und sind vor dem Start zu prüfen. Freigabe je Person **nur durch neue Zugänge**:
+eine neue Einladung der Leitung oder, für eine Leitung, die Neuerteilung mit dem Betreiberwerkzeug (§5.1a; die ruhenden
+Zugänge enden dabei). `entsperren` weist ab, solange ein Zugang der Person aus der Zeit vor dem Lauf stammt, denn ob er
+inzwischen widerrufen war, ist unbekannt. Für seither neu Erteiltes gilt `entsperren` wie gewohnt. Jede Entscheidung
+steht in `zustand/widerrufstand-protokoll.jsonl`; das Werkzeug liest daraus den Zeitpunkt. Die Datei deshalb mit
+`zustand/` umziehen (auch auf einen neuen Server) und nie kürzen oder bearbeiten – fehlt sie, ist die Sperre gegen
+`entsperren` nicht mehr erkennbar; eine unlesbare Zeile sperrt `entsperren` für alle vorhandenen Zugänge.
 
 **Buch verloren auf demselben Server.** `widerrufbuch-neu` und `kontowiderrufbuch-neu` verlangen genau eines von
 `--ohne-widerrufstand <Aktenzeichen>` (wie oben) oder `--alte-zugaenge-freigeben <Aktenzeichen>` (alte Zugänge gelten

@@ -6,6 +6,7 @@
 // zeit-ok: Die Frist wird relativ zur Jetztzeit geprüft (szenario.uhr rückt sie vor); kein Kalenderbezug.
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { readFile, readdir } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { aufbauen, uhr } from "./hilfen/szenario.mjs";
 
@@ -110,5 +111,35 @@ describe("S1: ein neuer Leitungscode muss binnen 72 Stunden benutzt werden", () 
     const alles = await inhalt(Z.wurzel) + await inhalt(`${Z.wurzel}-zustand`);
     expect(alles.length).toBeGreaterThan(1000);
     for (const code of [erst, v.daten.zugangscode, betreiberCode]) expect(alles).not.toContain(code);
+  }, LIMIT);
+
+  /* Ein älteres Image kennt die Frist nicht: Vor einem Rückweg werden die unbenutzten Codes aufgelistet und gesperrt. */
+  it("Handbuch §5.1a: die Auflistung vor einem Rückweg liest nur; über die Kennung gesperrt gilt ein Code auch ohne Frist nicht", async () => {
+    const [verfristet, offen, benutzt] = await zugaenge(await betrieb(), [{ rolle: "leitung", personId: "p_1" },
+      { rolle: "leitung", personId: "p_1" }, { rolle: "leitung", personId: "p_1" }]);
+    expect((await anmelden(benutzt)).status).toBe(200);
+    const s = ablageSchluessel(verfristet);
+    await Z.K.kontoSchreiben(Z.laden(), s, { ...await konto(verfristet), erstanmeldungBis: new Date(Date.now() - STUNDE).toISOString() });
+
+    const handbuch = await readFile("docs/BETRIEBSHANDBUCH.md", "utf8");
+    const skript = /node --input-type=module -e '\n([^']*erstanmeldungBis[^']*)'/.exec(handbuch)?.[1];
+    expect(skript, "Auflistung im Handbuch").toBeTruthy();
+    const vorher = await inhalt(Z.wurzel) + await inhalt(`${Z.wurzel}-zustand`);
+    const p = spawnSync(process.execPath, ["--input-type=module", "-e", skript], { encoding: "utf8", env: process.env });
+    expect(p.status, p.stderr).toBe(0);
+    expect(await inhalt(Z.wurzel) + await inhalt(`${Z.wurzel}-zustand`), "nur lesend").toBe(vorher);
+    const zeile = (code) => p.stdout.split("\n").find((z) => z.includes(ablageSchluessel(code).slice(-8)));
+    expect(zeile(verfristet)).toMatch(/^VERFRISTET /);
+    expect(zeile(offen)).toMatch(/^offen /);
+    expect(zeile(benutzt)).toBeUndefined();
+    for (const code of [verfristet, offen]) expect(p.stdout).not.toContain(code);
+
+    const bt = await anmelden(betreiberCode);
+    const g = await post(Z.daten, "/api/zugang-sperren", { kennung: s.slice(-8) }, bt.daten.token);
+    expect(g.status, JSON.stringify(g.daten)).toBe(200);
+    expect(g.daten.gesperrt).toBe(1);
+    const { erstanmeldungBis: _frist, ...ohneFrist } = await konto(verfristet);
+    await Z.K.kontoSchreiben(Z.laden(), s, ohneFrist);
+    expect((await anmelden(verfristet)).status).toBe(403);
   }, LIMIT);
 });

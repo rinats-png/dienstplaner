@@ -276,6 +276,33 @@ describe("S1-Werkzeug: Leitungszugang nach versehentlich wirksamem Austritt", ()
     await codeFuehrtNurMitNeuemFaktorHinein(neuerCode(r));
   }, LIMIT);
 
+  /* Ein älteres Image kennt die Erstanmeldefrist nicht (Rückweg): Was nur verfristet ist, gälte dort wieder. */
+  it("die Neuerteilung sperrt verfristete Codes mit; ein älteres Image öffnet damit nichts, erneutes Erteilen bleibt möglich", async () => {
+    const raum = Z.raum("mitsperren");
+    await Z.betriebAnlegen(raum, { rolle: "leitung" });
+    await personAendern(raum, "p_2", (p) => { p.rolle = "leitung"; });
+    const k1 = await Z.kontoAnlegen(adresse("l1-mitsperren"));
+    await Z.mitgliedAnlegen(k1.id, raum, "leitung", "p_1");
+    await altern(k1, raum);
+    const alt = "alt-mitsperren-zugang-1846", s = SCH.ablageSchluessel(alt);
+    await KO.kontoSchreiben(Z.laden(), s, { name: "p_2", bestand: raum, rolle: "leitung", person: "p_2",
+      betrieb: 0, mandantId: "m1", erstanmeldungBis: new Date(Date.now() - 3600000).toISOString() });
+    const eins = await erteilen({ raum });
+    expect(eins.r.ok, eins.r.text).toBe(true);
+    const gesperrt = await KO.kontoLesen(Z.laden(), s);
+    expect(gesperrt).toMatchObject({ gesperrt: true, gesperrtDurch: "wiedererteilung-verfristet" });
+    expect(eins.v.text).toMatch(/1 verfristeter, nie benutzter Code wird mitgesperrt/);
+    const { erstanmeldungBis: _frist, ...ohneFrist } = gesperrt;
+    await KO.kontoSchreiben(Z.laden(), s, ohneFrist);
+    expect((await anmeldenMitCode(alt)).status, "wie unter einem Image ohne Frist").toBe(403);
+    await KO.kontoSchreiben(Z.laden(), s, gesperrt);
+    /* Ausgabe verloren: Der mitgesperrte Code belegt weiter den Umfang, ohne --sperre-uebergehen. */
+    const zwei = await erteilen({ raum });
+    expect(zwei.v.text).not.toMatch(/ACHTUNG: Nicht durch eine Rückkehr/);
+    expect(zwei.r.ok, zwei.r.text).toBe(true);
+    await codeFuehrtNurMitNeuemFaktorHinein(neuerCode(zwei.r));
+  }, LIMIT);
+
   it("bewusst gesperrter Zugang: nur mit eigener, vermerkter Entscheidung", async () => {
     const l = await betrieb("bewusst", { zwei: true });
     const s = SCH.ablageSchluessel(l.code);
@@ -1057,5 +1084,88 @@ describe("S1: ältere Sicherung zurückspielen", () => {
     await R.wiederherstellen({ sicherung: alt, ziel: leer, serverPruefen: false, meldung: (s) => meldungen.push(s) });
     expect(meldungen.join("\n")).toMatch(/keinen bisherigen Stand/);
     await rm(leer, { recursive: true, force: true });
+  }, LIMIT);
+
+  /* Total verlorene Bücher: Ob ein Zugang aus der Zeit davor inzwischen widerrufen war, weiß niemand. */
+  it("nach einem Lauf ohne Widerrufstand wird nicht entsperrt; nur eine Neuerteilung, danach gilt wieder das Gewohnte", async () => {
+    const l = await betrieb("ohnewiderruf", { zwei: false, kontoP2: true });
+    const entzogen = "alt-ohnewiderruf-entzogen-1846";
+    await KO.kontoSchreiben(Z.laden(), SCH.ablageSchluessel(entzogen), { name: "p_2", bestand: l.raum, rolle: "leitung",
+      person: "p_2", betrieb: 0, mandantId: "m1", angelegt: new Date().toISOString() });
+    const nurKonto = await betrieb("ohnewiderrufkonto", { zwei: false, kontoP2: true });
+    const weg = SCH.ablageSchluessel(nurKonto.code);
+    await KO.kontoSchreiben(Z.laden(), weg, { ...await KO.kontoLesen(Z.laden(), weg), gesperrt: true,
+      gesperrtAm: new Date().toISOString(), gesperrtDurch: "Leitung" });
+    const sicherung = await sichern();
+    /* Nach der Sicherung widerrufen — Daten und Bücher mit diesem Stand gehen verloren. */
+    await KO.kontoSchreiben(Z.laden(), SCH.ablageSchluessel(entzogen), { ...await KO.kontoLesen(Z.laden(), SCH.ablageSchluessel(entzogen)),
+      gesperrt: true, gesperrtAm: new Date().toISOString(), gesperrtDurch: "Leitung" });
+
+    const bisher = { daten: process.env.CENTRIC_DATEN, zustand: process.env.CENTRIC_ZUSTAND };
+    /* Neuer Server: leeres Ziel, leeres Zustandsverzeichnis. */
+    const neueDaten = await mkdtemp(path.join(tmpdir(), "centric-s1-daten-"));
+    const neuerZustand = await mkdtemp(path.join(tmpdir(), "centric-s1-zustand-"));
+    const vergessen = async () => {
+      (await import("../server/lib/widerrufbuch.mjs")).widerrufbuchVergessen();
+      (await import("../server/lib/kontowiderrufbuch.mjs")).kontowiderrufbuchVergessen();
+    };
+    try {
+      await vergessen();
+      await R.wiederherstellen({ sicherung, ziel: neueDaten, serverPruefen: false, zustand: neuerZustand,
+        ohneWiderrufstand: "PRUEF-OHNE-1", meldung: () => {} });
+      Object.assign(process.env, { CENTRIC_DATEN: neueDaten, CENTRIC_ZUSTAND: neuerZustand });
+      await (await import("../server/lib/widerrufbuch.mjs")).widerrufbuchStart(Z.laden());
+      await (await import("../server/lib/kontowiderrufbuch.mjs")).kontobuchStart(Z.laden());
+      let kontakt;
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        vi.setSystemTime(new Date(new Date().getTime() - 30 * TAG));
+        const k = await werkzeug(["kontakt-hinterlegen", "--raum", l.raum, "--betrieb", "m1", "--bezug", "V-2024/31"]);
+        expect(k.ok, k.text).toBe(true);
+        kontakt = /(kontakt:\S+)/.exec(k.text)?.[1];
+      } finally { vi.useRealTimers(); }
+      const nachweis = ["--rueckruf-am", HEUTE, "--nachweis", "N-2024/31"];
+      const entsperrBefehl = (v, az2) => ["entsperren", ...entsperrAngaben(l.raum), "--kanal", kontakt, "--zustimmung-am", HEUTE,
+        "--aktenzeichen", az2, "--bestaetigung", abdruck(v), ...nachweis];
+
+      const v = await entsperrVorschau(l.raum);
+      /* Ließe die Vorschau es zu, zeigt der Versuch die Wirkung. */
+      if (v.ok) await werkzeug(entsperrBefehl(v, "AZ-ohne-0"));
+      expect((await anmeldenMitCode(entzogen)).status, "widerrufener Code").not.toBe(200);
+      expect(v.ok, v.text).toBe(false);
+      expect(v.text).toMatch(/ohne verlässlichen Widerrufstand.*neu erteilen/s);
+      expect((await entsperrVorschau(nurKonto.raum)).text, "auch ein Konto allein").toMatch(/ohne verlässlichen Widerrufstand/);
+      expect((await personVon(l.raum)).zugangRuht).toBe(true);
+
+      const n = await vorschau({ raum: l.raum });
+      expect(n.ok, n.text).toBe(true);
+      expect(kanaele(n)).toEqual([kontakt]);
+      expect(n.text).toMatch(/ruht seit einem Lauf ohne Widerrufstand/);
+      const r = await werkzeug(["ausfuehren", ...angaben({ raum: l.raum }), "--kanal", kontakt, "--zustimmung-am", HEUTE,
+        "--aktenzeichen", "AZ-ohne-1", "--bestaetigung", abdruck(n), ...nachweis]);
+      expect(r.ok, r.text).toBe(true);
+      for (const code of [entzogen, l.code]) expect((await anmeldenMitCode(code)).status, "alter Code").toBe(403);
+      expect((await Z.A.mitgliedschaftLesen(Z.laden(), l.k2.id, l.raum)).status).toBe("entzogen");
+      await codeFuehrtNurMitNeuemFaktorHinein(neuerCode(r));
+
+      /* Eine spätere vorübergehende Sperre: Das seit dem Lauf Erteilte wird wie gewohnt entsperrt. */
+      await sperren(l.raum);
+      await aktivieren(l.raum);
+      const spaeter = await entsperrVorschau(l.raum);
+      expect(spaeter.ok, spaeter.text).toBe(true);
+      const e = await werkzeug(entsperrBefehl(spaeter, "AZ-ohne-2"));
+      expect(e.ok, e.text).toBe(true);
+      expect((await anmeldenMitCode(neuerCode(r))).daten.zweifaktor).toBeTruthy();
+
+      /* Unlesbare Protokollzeile: Der Zeitpunkt ist unbekannt, also wird nicht entsperrt. */
+      await sperren(l.raum);
+      await aktivieren(l.raum);
+      await writeFile(path.join(neuerZustand, "widerrufstand-protokoll.jsonl"), "{abgerissen\n", { flag: "a" });
+      expect((await entsperrVorschau(l.raum)).text).toMatch(/ohne verlässlichen Widerrufstand/);
+    } finally {
+      Object.assign(process.env, { CENTRIC_DATEN: bisher.daten, CENTRIC_ZUSTAND: bisher.zustand });
+      await vergessen();
+      for (const d of [neueDaten, neuerZustand]) await rm(d, { recursive: true, force: true });
+    }
   }, LIMIT);
 });
