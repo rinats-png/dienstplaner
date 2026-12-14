@@ -1,8 +1,8 @@
 /* ==========================================================================
    Schalter der Auswertungskarten der Leitung (nur lesend bzw. probeweise)
 
-   Quelle ist allein der Server: GET /api/bestand meldet der Leitung `vorgabenProbelauf`, `leitstandHinweise`,
-   `einsatzAuswertung`, `altplanVorschau` bzw. (Leitung und Planung) `planmusterImport` nur bei eingeschaltetem Schalter; src/speicher.js (lies) setzt die Merker. Fehlt die Angabe, bleibt
+   Quelle ist allein der Server: GET /api/bestand meldet der Leitung `vorgabenProbelauf`,
+   `einsatzAuswertung`, `altplanVorschau` bzw. (Leitung und Planung) `leitstandHinweise` und `planmusterImport` nur bei eingeschaltetem Schalter; src/speicher.js (lies) setzt die Merker. Fehlt die Angabe, bleibt
    die Karte verborgen (fail-closed). `einsatzNachweis` (selber Schalter) geht an jede Sitzung mit eigener Person.
    Die Merker steuern nur die Anzeige; die Rechte prüft jeder Weg selbst.
    ========================================================================== */

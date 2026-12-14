@@ -130,6 +130,28 @@ describe("Schalter und Weg POST /api/leitstand-hinweise (echter Handler)", () =>
     expect((await rufe("PL", { art: "briefing" })).status).toBe(403);
     expect(await U.abdruck(r.name)).toBe(vorher);
   });
+  it("Leitung und Planung: gerechnet auf ihrer vollen Sicht, auch was andere Personen betrifft", async () => {
+    an();
+    const g = baueLeerenBetrieb({ name: "T", branche: "pflege", email: "x@example.org", land: "HE", raum: "r" });
+    const m = betrieb();
+    m.qualifikationen = [...m.qualifikationen, { id: "qx", name: "Nachweis", gueltigMonate: 12 }];
+    m.personen[0] = { ...m.personen[0], qualifikationen: ["qx"], qualNachweise: [{ qualId: "qx", ablauf: "2026-12-12" }] };
+    m.abweichungen = { "p3|2026-12-14": "N", "p3|2026-12-15": "F" };
+    m.anfragen = [{ id: "r1", personId: "p2", typ: "tausch", status: "offen", datum: "2026-11-05" }];
+    g.mandanten[0] = { ...m, personen: [...m.personen, ...stab(m.einheiten[0].id)] };
+    const s = await U.raum("wpi29-sicht", g);
+    const hole = (wer, rumpf) => U.post("leitstand-hinweise", rumpf, s.t[wer]);
+    for (const wer of ["LT", "PL"]) {
+      const f = await hole(wer, { art: "fruehwarnungen" });
+      expect(f.ereignisse.find((e) => e.art === "ruhezeit"), wer).toMatchObject({ datum: "2026-12-15", anzahl: 1 });
+      expect(f.ereignisse.find((e) => e.art === "nachweisablauf"), wer).toMatchObject({ datum: "2026-12-12", anzahl: 1 });
+      const a = await hole(wer, { art: "abschluss", ym: "2026-11" });
+      expect(a.punkte.find((p) => p.art === "tausch_offen"), wer).toMatchObject({ anzahl: 1 });
+      expect(JSON.stringify([f, a]), wer).not.toMatch(/"p[123]"|Zuname/);
+    }
+    const b = await hole("LT", { art: "briefing" });
+    expect(arten(b.punkte)).toEqual(expect.arrayContaining(["verstoss", "vorgang", "frist"]));
+  });
   it("Schichtverantwortung, Beschäftigte, Betriebsrat, Demo: 403; ohne Sitzung 401; fremde Felder und Art abgewiesen", async () => {
     an();
     for (const wer of ["SV", "MA", "BR", "DLT"]) expect((await rufe(wer, { art: "fruehwarnungen" })).status, wer).toBe(403);
