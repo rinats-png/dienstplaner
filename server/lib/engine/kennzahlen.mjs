@@ -7,6 +7,7 @@ import { imDienst, nachtAnteil, nachtschwelle } from "../fachpruefung.mjs";
 import { addDays, dow, dauer } from "../regelwerk.mjs";
 import { feiertag } from "../feiertage.mjs";
 import { memo, personTag, besetzung } from "./plan.mjs";
+import { HERKUNFT_TAUSCH } from "../aenderungsherkunft.mjs";
 import { pruefen } from "./befunde.mjs";
 
 /* --------------------------- Verteilungsgerechtigkeit -------------------- */
@@ -17,7 +18,7 @@ import { pruefen } from "./befunde.mjs";
 export function verteilung(m, von, bis) {
   return memo(m, `vert|${von}|${bis}`, () => {
     const kurz = {};
-    for (const a of m.aenderungen || []) if (a.datum >= von && a.datum <= bis && a.vorlauf < 14)
+    for (const a of m.aenderungen || []) if (a.datum >= von && a.datum <= bis && a.vorlauf < 14 && a.quelle !== HERKUNFT_TAUSCH)
       kurz[a.personId] = (kurz[a.personId] || 0) + 1;
     const zeilen = m.personen.filter((p) => imDienst(p, bis)).map((p) => {
       let weNacht = 0, feier = 0, naechte = 0, wochenenden = 0, dienste = 0;

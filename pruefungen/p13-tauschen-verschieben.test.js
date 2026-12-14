@@ -15,8 +15,9 @@ import { besetzungEinheit } from "../server/lib/engine/bereich.mjs";
 import { mitTagesdatum } from "../server/lib/engine/zeit.mjs";
 import { addDays } from "../server/lib/regelwerk.mjs";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
-import { antragUmsetzen } from "../src/lib/fachlogik.js";
-import { zusammenfuehren } from "../server/lib/rechte.mjs";
+import { antragUmsetzen, planungssicherheit } from "../src/lib/fachlogik.js";
+import { verteilung } from "../server/lib/engine/kennzahlen.mjs";
+import { bestandFuerRolle, zusammenfuehren } from "../server/lib/rechte.mjs";
 
 vi.setConfig({ testTimeout: 180000 });
 beforeAll(() => { vi.useFakeTimers({ now: new Date("2026-11-20T10:00:00Z"), toFake: ["Date"] }); });
@@ -350,5 +351,52 @@ describe("Ersetzen: keine Einheit fällt durch die Übernahme unter ihren Bedarf
     expect(r.aenderungen.length).toBeGreaterThan(0);
     for (const a of r.aenderungen) expect(nachrechnen(m, [a])).toMatchObject({ ok: true });
     expect(nachrechnen(m, r.aenderungen)).toMatchObject({ ok: true });
+  });
+});
+
+describe("Freiwilliger Tausch: steht in der Historie, zählt nicht in Planungssicherheit und Verteilung", () => {
+  const tag = "2026-11-25";                                                        // fünf Tage nach „heute“: kurzfristig
+  const getauscht = () => {
+    const m = betrieb(2);
+    m.abweichungen = { [`${P(0)}|${tag}`]: "F", [`${P(1)}|${tag}`]: "S" };
+    return antragUmsetzen(m, { id: "t1", personId: P(0), typ: "tausch", von: tag, bis: tag, partnerId: P(1) });
+  };
+  const kurz = (m) => verteilung(m, "2026-11-01", "2026-11-30").zeilen.map((z) => [z.person.id, z.kurzfristig]).sort();
+
+  it("Historie trägt die Herkunft; beide Kennzahlen bleiben wie ohne Eintrag", () => {
+    const m = getauscht();
+    expect(m.aenderungen.map((x) => [x.personId, x.von, x.nach, x.quelle])).toEqual([[P(0), "F", "S", "tausch"], [P(1), "S", "F", "tausch"]]);
+    expect(planungssicherheit(m, "2026-11")).toMatchObject({ gesamt: 0, kurzfristig: 0, anteil: 0, jePerson: {} });
+    expect(kurz(m)).toEqual([[P(0), 0], [P(1), 0]]);
+  });
+  it("Gegenprobe: eine Änderung ohne diese Herkunft zählt in beiden", () => {
+    const m = getauscht();
+    m.aenderungen = [...m.aenderungen, { id: "c-x", personId: P(0), datum: tag, von: "S", nach: "N", vorlauf: 5 }];
+    expect(planungssicherheit(m, "2026-11")).toMatchObject({ gesamt: 1, kurzfristig: 1, anteil: 100 });
+    expect(kurz(m)).toEqual([[P(0), 1], [P(1), 0]]);
+  });
+  it("Schreibweg der Schichtverantwortung: die Herkunft „tausch“ bleibt, jede andere wird nicht übernommen", () => {
+    const m = betrieb(2);
+    m.personen.push({ id: "sv1", vorname: "Test", nachname: "Schichtleitung", rolle: "subplaner", status: "aktiv", wochenstunden: 40,
+      eintritt: "2020-01-01", zugehoerigkeit: [{ einheitId: m.einheiten[0].id, ab: "2020-01-01" }], qualifikationen: [] });
+    const alt = { version: 9, mandanten: [m], session: null };
+    const neu = structuredClone(alt);
+    neu.mandanten[0].aenderungen = [
+      { id: "c-t", personId: P(0), datum: tag, von: "F", nach: "S", vorlauf: 5, quelle: "tausch" },
+      { id: "c-p", personId: P(1), datum: tag, von: "S", nach: "F", vorlauf: 5, quelle: "planer-verbessern" }];
+    const e = zusammenfuehren(alt, neu, { rolle: "subplaner", person: "sv1", betrieb: 0 });
+    expect(e.verweigert).toBeUndefined();
+    expect(e.mandanten[0].aenderungen.map((x) => [x.id, x.quelle])).toEqual([["c-t", "tausch"], ["c-p", undefined]]);
+  });
+  it("gefilterte Sichten (Schichtverantwortung, Betriebsrat) geben nur diese Herkunft weiter", () => {
+    const m = getauscht();
+    m.personen.push({ id: "sv1", vorname: "Test", nachname: "Schichtleitung", rolle: "subplaner", status: "aktiv", wochenstunden: 40,
+      eintritt: "2020-01-01", zugehoerigkeit: [{ einheitId: m.einheiten[0].id, ab: "2020-01-01" }], qualifikationen: [] });
+    for (const p of m.personen) p.bereich = m.einheiten[0].id;
+    m.aenderungen.push({ id: "c-p", personId: P(0), datum: tag, von: "S", nach: "N", vorlauf: 5, quelle: "planer" });
+    for (const sitzung of [{ rolle: "subplaner", person: "sv1", betrieb: 0 }, { rolle: "betriebsrat", person: "sv1", betrieb: 0 }]) {
+      const sicht = bestandFuerRolle({ version: 9, mandanten: [m], session: null }, sitzung).mandanten[0];
+      expect(sicht.aenderungen.map((x) => x.quelle), sitzung.rolle).toEqual(["tausch", "tausch", undefined]);
+    }
   });
 });

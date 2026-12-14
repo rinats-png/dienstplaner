@@ -22,6 +22,7 @@
 
 import { einheitenOhneBedarf, einheitenBedarfNurEigene } from "./einheitsbedarf.mjs";
 import { einsatzbereicheSchichtSicht } from "./einsatzbereiche.mjs";
+import { HERKUNFT_TAUSCH } from "./aenderungsherkunft.mjs";
 import { planungsregelnAbleiten } from "./planungsregeln.mjs";
 import { SBV_FELD, VORURLAUB_FELD } from "./urlaubsanspruch.mjs";
 import { meldendePerson } from "./krankmeldung.mjs";
@@ -900,7 +901,7 @@ export const BETRIEB = {
   /* Freigabeleiste und Verteilung zeigen Planänderungen mit Vorlauf. Betriebsrat: nur die Felder, die jeder
      Schreiber setzt (AENDERUNG, wie die Schichtverantwortung) — Zusatzfelder (Freitexte) gingen vorher VOLL hinaus
      (T-11, Opus-Review N1). */
-  aenderungen: [WEG, R((w, ctx) => ohneEntwurfstage(w, ctx, (e) => e.datum).map((e) => (e && typeof e === "object" ? nimm(e, AENDERUNG) : e)))],
+  aenderungen: [WEG, R((w, ctx) => ohneEntwurfstage(w, ctx, (e) => e.datum).map((e) => (e && typeof e === "object" ? aenderungFelder(e) : e)))],
   /* Bestätigungsprotokoll (WP-10 d.1): Beschäftigte nicht, Betriebsrat ohne Namen. */
   bestaetigungen: [WEG, R(bestaetigungenBetriebsrat)],
 
@@ -1325,7 +1326,9 @@ const AENDERUNG = ["id", "personId", "datum", "von", "nach", "zeit", "regelstand
 const schichtAenderungen = (w, ctx) => liste(w)
   .filter((e) => e && (e.personId === null || e.personId === undefined
     || imScopeAm(ctx, e.personId, e.datum, e.datum, ["eigen", "bereich", "pool"])))
-  .map((e) => nimm(e, AENDERUNG));
+  .map(aenderungFelder);
+/** Die Felder eines Eintrags; die Herkunft nur beim freiwilligen Tausch, damit die Kennzahlen überall gleich rechnen. */
+function aenderungFelder(e) { return e.quelle === HERKUNFT_TAUSCH ? { ...nimm(e, AENDERUNG), quelle: HERKUNFT_TAUSCH } : nimm(e, AENDERUNG); }
 /* Notrufe: eigene, an sie gerichtete, aus dem eigenen Bereich (am Tag des Notrufs). */
 const schichtNotrufe = (w, ctx) => liste(w).filter((n) => n && (imScopeAm(ctx, n.personId, n.datum, n.datum, ["eigen", "bereich"])
   || liste(n.empfaenger).some((x) => gleich(x, ctx.ich))));

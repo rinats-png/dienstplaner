@@ -291,3 +291,36 @@ describe("P18-8a Quelltext", () => {
     expect(q).toMatch(/erwarteterStand: mit\.stand/);
   });
 });
+
+describe("Bestätigter Tausch: die Änderungshistorie entsteht im selben Schreiben (P13)", () => {
+  /* Am 13. haben beide nach der Folge Früh; b1 hat hier Spät. */
+  const lage = () => raum([betrieb({ extra: { abweichungen: { "b1|2099-05-13": "S" } } })]);
+  const kreuz = [{ person: "a1", tag: "2099-05-13", wert: "S" }, { person: "b1", tag: "2099-05-13", wert: "F" }];
+  const historie = async (r) => (await lesen(r)).bestand.mandanten[0].aenderungen;
+
+  it("zwei Personen über Kreuz: je ein Eintrag mit Herkunft „tausch“, ein Schreiben", async () => {
+    const r = await lage();
+    const stand = Number((await lesen(r)).stand);
+    const e = await sofort(r, kreuz, { extra: { tausch: true } });
+    expect(e.status, JSON.stringify(e.daten)).toBe(200);
+    expect(Number((await lesen(r)).stand)).toBe(stand + 1);
+    const eintraege = await historie(r);
+    expect(eintraege.map((x) => [x.personId, x.datum, x.von, x.nach, x.vorlauf, x.quelle])).toEqual([
+      ["a1", "2099-05-13", "F", "S", 3, "tausch"], ["b1", "2099-05-13", "S", "F", 3, "tausch"]]);
+    expect(new Set(eintraege.map((x) => x.id)).size).toBe(2);
+    expect(eintraege[0].regelstand).toBeTruthy();
+  });
+  it("kein Tausch über Kreuz: die Einträge entstehen, aber ohne Herkunft (sie zählen in den Kennzahlen)", async () => {
+    const r = await lage();
+    const e = await sofort(r, [{ person: "a1", tag: "2099-05-13", wert: "S" }, { person: "b1", tag: "2099-05-13", wert: "-" }], { extra: { tausch: true } });
+    expect(e.status, JSON.stringify(e.daten)).toBe(200);
+    expect((await historie(r)).map((x) => [x.personId, x.von, x.nach, x.quelle])).toEqual([["a1", "F", "S", undefined], ["b1", "S", "-", undefined]]);
+  });
+  it("ohne `tausch` schreibt der Server keine Einträge; ein anderer Wert ist keine gültige Anfrage", async () => {
+    const r = await lage();
+    for (const tausch of [false, "ja", 1]) expect((await sofort(r, kreuz, { extra: { tausch } })).daten.code).toBe("anfrage-ungueltig");
+    const e = await sofort(r, kreuz);
+    expect(e.status, JSON.stringify(e.daten)).toBe(200);
+    expect(await historie(r)).toEqual([]);
+  });
+});
