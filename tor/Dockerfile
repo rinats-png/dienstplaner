@@ -41,6 +41,13 @@ COPY --from=bauen /app/dist ./dist
 COPY server ./server
 COPY vendor ./vendor
 COPY server.mjs package.json ./
+# Fachlogik aus src/, die der Server zur Laufzeit lädt (Importhülle wie im Release-Dockerfile; abbild-huelle.test.js).
+COPY src/aufbewahrung.js src/csvfeld.js src/fahrzeit.js src/istdaten.js src/migration.js src/paketlogik.js \
+     src/ppprl.js src/preisgestaltung.js src/regelregister.js src/regelwerk.js src/schutzkonflikte-hook.js \
+     src/standorte.js src/stempelpuffer.js src/stempelvorgang.js src/stufen.js src/tarifwerke.js \
+     src/warnstufen.js ./src/
+COPY src/lib/berechtigung.js src/lib/dateiname.js src/lib/datum.js src/lib/fachlogik.js src/lib/format.js \
+     src/lib/lohn-schalter.js src/lib/rollen.js src/lib/tauschgesuche.js ./src/lib/
 COPY werkzeug/ablage-sicherung.mjs werkzeug/ablage-pruefen.mjs werkzeug/journal-pruefen.mjs ./werkzeug/
 COPY werkzeug/staging-smoke.mjs werkzeug/staging-geo.mjs werkzeug/staging-aufraeumen.mjs ./werkzeug/
 COPY werkzeug/betreiber-2fa-zuruecksetzen.mjs werkzeug/betreiber-faktor-vorlauf.mjs ./werkzeug/
