@@ -80,7 +80,8 @@ async function zugangRuht(l) {
   expect(anm.daten.token).toBeUndefined();
   expect((await Z.bearer(Z.daten, "/api/bestand", l.sitzung)).status, "alte Sitzung").toBe(401);
   const a = await Z.anmelden(l.konto.email);
-  if (a.status === 200) expect((await Z.betriebOeffnen(a.keks, l.raum)).status, "Betrieb mit Konto öffnen").not.toBe(200);
+  expect(a.status, "Konto-Anmeldung selbst bleibt möglich").toBe(200);
+  expect((await Z.betriebOeffnen(a.keks, l.raum)).status, "Betrieb mit Konto öffnen").not.toBe(200);
   expect((await Z.K.kontoLesen(Z.laden(), ablageSchluessel(l.code))).gesperrt, "Code nicht endgültig gesperrt").toBeFalsy();
   expect((await Z.A.mitgliedschaftLesen(Z.laden(), l.konto.id, l.raum)).status, "Mitgliedschaft nicht entzogen").toBe("aktiv");
   expect((await person(l.raum)).zugangRuht).toBe(true);

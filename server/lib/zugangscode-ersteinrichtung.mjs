@@ -56,6 +56,8 @@ import { createHmac, randomBytes } from "node:crypto";
 import { neuHash, pfeffrig, gleich } from "./codes.mjs";
 import { kontoLesenStreng, kontoSchreiben } from "./konten.mjs";
 import { bestandLesenStreng } from "./bestand.mjs";
+import { aktivePerson } from "./personengueltig.mjs";
+import { betriebstag } from "./betriebszeit.mjs";
 import { mitgliedschaftLesen, accountAendern } from "./accounts.mjs";
 import { istWiderrufen, widerrufen } from "./widerrufbuch.mjs";
 
@@ -224,7 +226,8 @@ export function ersteinrichtungEinloesen(store, schluessel, einrichten, { jetzt 
  *     außen, sondern ergibt `grund: "lesen"`),
  *   - ersteinrichtungGueltig (offen, Frist, Leitung, Prüfwert an Raum und Code gebunden, zeitkonstant verglichen),
  *   - der Code ist an GENAU dieses Konto gebunden (`accountId`),
- *   - das Konto ist dort jetzt aktive Leitung derselben Person im selben Betrieb (Mitgliedschaft frisch gelesen).
+ *   - das Konto ist dort jetzt aktive Leitung derselben Person im selben Betrieb (Mitgliedschaft frisch gelesen),
+ *   - die Person gilt im gespeicherten Betrieb (nicht gesperrt, ausgeschieden oder entfernt).
  * Gründe nach außen unterscheidet der Aufrufer nur zwischen „nicht prüfbar" (pfeffer, lesen) und „ungültig".
  * @param {any} store
  * @param {{code?: unknown, accountId?: unknown, jetzt?: number}} o
@@ -250,6 +253,11 @@ export async function ersteinrichtungFuerKonto(store, { code, accountId, jetzt =
      oder Kunde) — eine Herabstufung danach macht ihn wertlos, eine Hochstufung ebenso (neuer Code nötig). */
   if (!m || m.status !== "aktiv" || m.rolle !== eintrag.rolle || String(m.person || "") !== String(eintrag.person)
     || m.mandantId !== eintrag.mandantId) return { ok: false, grund: "ungueltig" };
+  /* S1: Eine gesperrte Person richtet nichts ein — die Mitgliedschaft allein bleibt während der Ruhe „aktiv“. */
+  let gelesen;
+  try { gelesen = await bestandLesenStreng(store, eintrag.bestand); } catch { return { ok: false, grund: "lesen" }; }
+  const betrieb = gelesen?.bestand?.mandanten?.find((x) => x && x.id === eintrag.mandantId);
+  if (!aktivePerson(betrieb, eintrag.person, betriebstag())) return { ok: false, grund: "ungueltig" };
   return { ok: true, schluessel, eintrag };
 }
 

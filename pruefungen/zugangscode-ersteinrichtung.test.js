@@ -874,3 +874,19 @@ describe("OPT-1-F Review: Fehlversuch nach gleichzeitiger Einlösung löscht kei
     expect((await ZF.zweifaktorStand(echt, id)).aktiv).toBe(true);
   }, LIMIT);
 });
+
+describe("S1: Ersteinrichtung am Konto nur für eine geltende Person", () => {
+  it("gesperrte Person: der offene Ersteinrichtungscode richtet keinen Faktor ein", async () => {
+    const K = await kontoMitCode("ruhe");
+    const s = laden();
+    expect((await E.ersteinrichtungFuerKonto(s, { code: K.code, accountId: K.accountId })).ok).toBe(true);
+    const { bestand, etag } = await B.bestandLesenStreng(s, K.raum);
+    bestand.mandanten[0].personen.find((p) => String(p.id) === String(K.person)).status = "gesperrt";
+    const w = await B.bestandSchreiben(s, K.raum, bestand, { durch: "S1", erwartet: etag });
+    expect(w && w.ok !== false, JSON.stringify(w)).toBe(true);
+    expect(await E.ersteinrichtungFuerKonto(s, { code: K.code, accountId: K.accountId }))
+      .toEqual({ ok: false, grund: "ungueltig" });
+    const a = await einrichtung(K, "beginnen");
+    expect(a.status, JSON.stringify(a.daten)).not.toBe(200);
+  }, LIMIT);
+});
