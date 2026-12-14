@@ -40,7 +40,7 @@
    ========================================================================== */
 import { randomBytes } from "node:crypto";
 import { PLANER_AN } from "./engine/planer.mjs";
-import { auftragStarten } from "./planer-auftrag.mjs";
+import { auftragStarten, bestandZuGrossFuerAuftrag } from "./planer-auftrag.mjs";
 import { erfuellungsbericht, BERICHT_RANGFOLGE, BERICHT_GRENZE } from "./engine/erfuellungsbericht.mjs";
 import { WEGE_MAX } from "./engine/luckenursache.mjs";
 import { VORGABEN_WIRKUNG_GRENZE } from "./vorgaben.mjs";
@@ -94,7 +94,7 @@ const planerFrei = () => /** @type {boolean} */ (PLANER_AN) === true;
 /** Statuscode je Kennung (Fehlertexte kommen später aus der Oberfläche). */
 const STATUS = Object.freeze({
   "anfrage-ungueltig": 400, "monat-ungueltig": 400, "auswahl-ungueltig": 400, "auswahl-leer": 400, "auswahl-doppelt": 400,
-  "auswahl-nicht-im-vorschlag": 400, "auswahl-zu-gross": 413, "vorschlag-zu-gross": 413,
+  "auswahl-nicht-im-vorschlag": 400, "auswahl-zu-gross": 413, "vorschlag-zu-gross": 413, "planer-bestand-zu-gross": 413,
   "keine-berechtigung": 403,
   "vorschlag-unbekannt": 404, "rueckgaengig-unbekannt": 404, "betrieb-unbekannt": 404,
   "vorschlag-abgelaufen": 410, "rueckgaengig-abgelaufen": 410,
@@ -399,6 +399,7 @@ export async function vorschlagErzeugen({ store, sitzung, rumpf, jetzt }) {
   const ym = rumpf.ym;
   const heute = betriebstag(jetzt);
   if (ym < heute.slice(0, 7)) return nein("vergangen");
+  if (await bestandZuGrossFuerAuftrag(store, sitzung.bestand)) return nein("planer-bestand-zu-gross");
   const v = await vorschlagVorpruefen(store, sitzung, ym, heute, jetzt);
   if (v.absage) return v.absage;
   /* B-4 Schritt 2: gerechnet wird im Faden (planer-auftrag.mjs), nie hier. Antwort 202 mit der Auftragskennung; den Vorschlag baut der

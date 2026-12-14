@@ -26,6 +26,7 @@ import { ANGEHEFTET_FELD } from "./engine/anheften.mjs";
 import { ABSCHLUSS_FELD } from "./monatsabschluss.mjs";
 import { IST_EINGEFROREN } from "./isteinfrieren.mjs";
 import { bestandLesenStreng } from "./bestand.mjs";
+import { raumGroesse } from "./lesegrenze.mjs";
 import { eigenerMandant } from "./rechte.mjs";
 import { planerLageAnmelden } from "./gesund.mjs";
 import { schichtmodellWirkungWirksam } from "./schalter.mjs";
@@ -324,6 +325,17 @@ export function planwirkungFuerFaden(m, raum) {
     stichtag = typeof st === "string" ? st : false;
   } catch { stichtag = false; }
   return Object.freeze({ an: true, raum: r, betrieb, stichtag });
+}
+
+/** Größter Raumbestand (Bytes auf der Platte), für den ein Planer-Auftrag aufgebaut wird. Belegt sind 200 Personen × 24 Monate
+    (33,7 MB) bei 512 MiB Container; bei 79 MB beendete der Aufbau den Serverprozess (Heap). Dazwischen nicht gemessen, deshalb knapp
+    über dem Belegten. Nur für Prüfungen verstellbar. */
+export const AUFTRAG_BESTAND = { maxBytes: 34 * 1024 * 1024 };
+/** VOR dem ersten Lesen des Bestands aufrufen: nur Dateigrößen (lib/lesegrenze.mjs). Unbekannte Größe sperrt nicht.
+    @param {any} store @param {any} raum @returns {Promise<boolean>} */
+export async function bestandZuGrossFuerAuftrag(store, raum) {
+  const bytes = await raumGroesse(store, String(raum));
+  return bytes !== null && bytes > AUFTRAG_BESTAND.maxBytes;
 }
 
 /**

@@ -44,7 +44,7 @@ import { vorschlagBasis, planerSperre, patchAnwenden, ersetzenAnwenden, ersetzen
 import { kontextAus, planerAktionErlaubt, planerSchreiben, planerProtokoll, planerAenderungen, planerBetrieb, planerUnterbesetzt, planerSichtbarGrund,
   planerMonatstage as tageDes, planerSatzTage, sitzungKopie as planerSitzungKopie, planerRechenstand } from "./planer-aktion.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
-import { auftragStarten } from "./planer-auftrag.mjs";
+import { auftragStarten, bestandZuGrossFuerAuftrag } from "./planer-auftrag.mjs";
 import { bestandLesenStreng, unterRaumsperre } from "./bestand.mjs";
 import { monatAbgeschlossen } from "./monatsabschluss.mjs";
 import { RUECKGAENGIG_FELD, RUECKGAENGIG_GRENZE, RUECKGAENGIG_ID, aufbewahrenBis, rueckgaengigFaellig, rueckgaengigListe } from "./planer-rueckgaengig.mjs";
@@ -93,7 +93,7 @@ const LISTE_ID = /^vv-[0-9a-f]{32}$/;
 const planerFrei = () => /** @type {boolean} */ (PLANER_AN) === true;
 
 const STATUS = Object.freeze({
-  "anfrage-ungueltig": 400, "monat-ungueltig": 400, "auswahl-ungueltig": 400, "auswahl-leer": 400, "auswahl-doppelt": 400, "auswahl-zu-gross": 413,
+  "anfrage-ungueltig": 400, "monat-ungueltig": 400, "auswahl-ungueltig": 400, "auswahl-leer": 400, "auswahl-doppelt": 400, "auswahl-zu-gross": 413, "planer-bestand-zu-gross": 413,
   "keine-berechtigung": 403,
   "vorschlag-unbekannt": 404, "rueckgaengig-unbekannt": 404, "betrieb-unbekannt": 404,
   "vorschlag-abgelaufen": 410, "rueckgaengig-abgelaufen": 410,
@@ -254,6 +254,7 @@ export async function verbessernVorschlag({ store, sitzung, rumpf, jetzt, vermer
   const ym = rumpf.ym;
   const heute = betriebstag(jetzt);
   if (ym < heute.slice(0, 7)) return nein("vergangen");
+  if (await bestandZuGrossFuerAuftrag(store, sitzung.bestand)) return nein("planer-bestand-zu-gross");
   const v = await verbessernVorpruefen(store, sitzung, ym, heute, jetzt, kontext, benutzer);
   if (v.absage) return v.absage;
   /* B-4 Schritt 2: gerechnet wird im Faden (planer-auftrag.mjs); Antwort 202 mit der Auftragskennung, die Liste baut der Abschluss. */
@@ -288,6 +289,7 @@ export async function verbessernZaehlAuftrag({ store, sitzung, ym, jetzt, auswer
   const benutzer = benutzerAus(sitzung);
   const heute = betriebstag(jetzt);
   if (!planerAktionErlaubt(sitzung) || !kontext.freigabe || !benutzer || ym < heute.slice(0, 7)) return null;
+  if (await bestandZuGrossFuerAuftrag(store, sitzung.bestand)) return null;
   const v = await verbessernVorpruefen(store, sitzung, ym, heute, jetzt, kontext, benutzer);
   /* Monat mit Entwurf: begutachtet wird dort ein anderer Stand als im Gutachten — dann keine Zahl. */
   if (v.absage || v.entwurf !== null) return null;

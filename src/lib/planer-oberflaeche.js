@@ -397,6 +397,7 @@ export const VORSCHLAG_FEHLER = Object.freeze({
   "planer-speicher-unwirksam": "Der Planer ist auf diesem Server nicht richtig eingerichtet. Es wurde nichts verändert. Bitte den Betreiber informieren.",
   "planer-worker-ausfall": "Die Berechnung ist unerwartet abgebrochen. Es wurde nichts verändert. Bitte noch einmal versuchen.",
   "planer-ergebnis-zu-gross": "Das Ergebnis der Berechnung war zu groß. Es wurde nichts verändert.",
+  "planer-bestand-zu-gross": "Der Datenbestand dieses Betriebs ist für diese Berechnung zu groß. Sie wurde nicht gestartet, es wurde nichts geprüft und nichts verändert. Ob sich der Plan verbessern lässt, ist damit offen. Bitte den Betreiber informieren.",
   "planer-rechenfehler": "Die Berechnung ist fehlgeschlagen. Es wurde nichts verändert. Bitte später noch einmal versuchen.",
   "planer-auftrag-ungueltig": "Die Berechnung ließ sich nicht starten. Es wurde nichts verändert.",
   "planer-abgebrochen": "Die Berechnung wurde abgebrochen. Es wurde nichts verändert.",
