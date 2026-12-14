@@ -148,6 +148,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
+import { widerrufstandTorZu, TOR_GRUND } from "./widerrufstand-tor.mjs";
 
 export const KONTOBUCH_DATEI = "konto-widerrufe.json";
 export const KONTOBUCH_ANKER = "kontowiderrufbuch:anker";
@@ -567,6 +568,7 @@ function nacheinander(fn) {
 const lage = { unklar: false, nachtrag: false };
 /** Für /gesund (Prüfung „kontowiderrufbuch“). Nur Zustände, keine Kennungen. @returns {{stufe: "ok"|"warnung", text?: string}} */
 export function kontoWiderrufbuchLage() {
+  if (widerrufstandTorZu()) return { stufe: "warnung", text: `${TOR_GRUND}: nur der Betreiberzugang gilt, beheben und neu starten (BETRIEBSHANDBUCH.md §5.2a)` };
   if (lage.unklar) return { stufe: "warnung", text: "Konto-Widerrufbuch nicht prüfbar: kein Konto-Zugang gilt (BEREITSTELLUNG.md §5.4)" };
   if (lage.nachtrag) return { stufe: "warnung", text: "Widerruf wirksam, Konto-Widerrufbuch nicht beschrieben (Nachtrag offen)" };
   if (verwurfImSpeicher.size) return { stufe: "warnung", text: "Verwurf einer Vormerkung nicht im Konto-Widerrufbuch (Nachtrag offen, A1)" };
@@ -947,6 +949,7 @@ async function zustandPruefbar(ms) {
  * @param {any} store @param {number} [ms]
  */
 async function kontobuchLesbar(store, ms = Date.now()) {
+  if (widerrufstandTorZu()) throw new KontoWiderrufbuchFehler(`${TOR_GRUND}.`);
   if (abloesebuchAn()) await zustandPruefbar(ms);
   return kontobuchGeprueft(store);
 }

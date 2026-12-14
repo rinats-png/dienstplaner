@@ -389,7 +389,7 @@ describe("BE-1: Kontosperren und entzogene Mitgliedschaften nach Rücksprung", (
     expect(existsSync(ablageDatei(M.kb.KONTOBUCH_NACHTRAG)), "Nachtrag abgeräumt").toBe(false);
   }, LIMIT);
 
-  it("Buch manipuliert oder fehlend: fail-closed für Konten (503), Zugangscodes unberührt, Werkzeug fasst nichts an", async () => {
+  it("Buch manipuliert oder fehlend: fail-closed für Konten und, nach einem Start, für Zugangscodes (503), Werkzeug fasst nichts an", async () => {
     const kopie = path.join(T, "konto-widerrufe.kopie.json");
     await copyFile(buchDatei(), kopie);
     /* Manipulation ohne Pfeffer: ein Eintrag entfernt (das, was ein Angreifer wollte) — Siegel passt nicht mehr. */
@@ -401,7 +401,8 @@ describe("BE-1: Kontosperren und entzogene Mitgliedschaften nach Rücksprung", (
       expect(s.log()).toMatch(/WARNUNG Konto-Widerrufbuch: .*falsches Siegel/);
       expect((await kontoAnmelden(s, "N")).status, "Konto-Anmeldung fail-closed").toBe(503);
       expect((await kontoAnmelden(s, "K")).status, "K fail-closed").not.toBe(200);
-      expect(await codeAnmelden(s), "Zugangscode unberührt").toBe(200);
+      /* S1: Beim Start nicht anwendbar, also wer ruht unbekannt: auch Zugangscodes warten (widerrufstand-tor.mjs). */
+      expect(await codeAnmelden(s), "Zugangscode fail-closed").toBe(503);
       const g = await (await fetch(`${s.basis}/gesund?detail=1`)).json();
       expect(g.pruefungen.kontowiderrufbuch.stufe).toBe("warnung");
       expect(g.pruefungen.widerrufbuch.stufe).toBe("ok");
@@ -417,7 +418,7 @@ describe("BE-1: Kontosperren und entzogene Mitgliedschaften nach Rücksprung", (
     try {
       expect(s.log()).toMatch(/Konto-Widerrufbuch fehlt, obwohl die Ablage eines kennt/);
       expect((await kontoAnmelden(s, "N")).status).toBe(503);
-      expect(await codeAnmelden(s)).toBe(200);
+      expect(await codeAnmelden(s)).toBe(503);
     } finally { await s.stoppen(); }
     expect(existsSync(buchDatei()), "nicht still neu angelegt").toBe(false);
     /* Kopie zurücklegen: alles wie vorher. */

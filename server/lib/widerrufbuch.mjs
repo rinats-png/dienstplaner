@@ -89,6 +89,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
+import { widerrufstandTorZu, TOR_GRUND } from "./widerrufstand-tor.mjs";
 
 export const BUCH_DATEI = "zugang-widerrufe.json";
 export const ANKER_SCHLUESSEL = "widerrufbuch:anker";
@@ -678,11 +679,14 @@ export async function buchGeprueft(store) {
 }
 
 /**
- * Steht einer dieser Ablageschlüssel im Buch? Wirft bei unbekanntem Zustand (fail-closed: der Aufrufer weist ab).
+ * Steht einer dieser Ablageschlüssel im Buch? Wirft bei unbekanntem Zustand (fail-closed: der Aufrufer weist ab), auch
+ * bei geschlossenem Tor (widerrufstand-tor.mjs) — außer für einen Betreiberzugang.
  * @param {any} store
  * @param {Array<string|null|undefined>} schluessel
+ * @param {{betreiber?: boolean}} [o]
  */
-export async function istWiderrufen(store, schluessel) {
+export async function istWiderrufen(store, schluessel, { betreiber = false } = {}) {
+  if (!betreiber && widerrufstandTorZu()) throw new WiderrufbuchFehler(`${TOR_GRUND}.`);
   const b = await buchGeprueft(store);
   return schluessel.some((s) => typeof s === "string" && s && Object.hasOwn(b.eintraege, s));
 }

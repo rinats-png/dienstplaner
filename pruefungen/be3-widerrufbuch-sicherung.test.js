@@ -803,7 +803,7 @@ describe("BE-3: Vereinigung verweigert, was nicht sicher ist — nichts angefass
 });
 
 describe("BE-3: unklares Buch → 503 (wie BE-1/E-M6), Vereinigung verweigert", () => {
-  it("Konto-Buch manipuliert: Konto-Anmeldung 503, Codes unberührt; Buch der Codes manipuliert: Code-Anmeldung 503", async () => {
+  it("Konto-Buch beim Start manipuliert: Konto- und Code-Anmeldung 503; Buch der Codes manipuliert: nur Code-Anmeldung 503", async () => {
     const original = { codes: await roh("codes"), konten: await roh("konten") };
     const kopieOrdner = path.join(T, "kopien", "gueltig");
     await buecherNach(kopieOrdner);
@@ -814,7 +814,8 @@ describe("BE-3: unklares Buch → 503 (wie BE-1/E-M6), Vereinigung verweigert", 
       let s = await starten();
       try {
         expect(await kontoAnmelden(s, "A2"), "Konto fail-closed").toBe(503);
-        expect(await codeAnmelden(s, "C2"), "Code unberührt").toBe(200);
+        /* S1 (widerrufstand-tor.mjs): Ruhe und Austritte aus diesem Buch sind nicht angewandt. */
+        expect(await codeAnmelden(s, "C2"), "Code fail-closed").toBe(503);
       } finally { await s.stoppen(); }
       const r = vereinen([kopieOrdner]);
       expect(r.code, r.aus).toBe(2);

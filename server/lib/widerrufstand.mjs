@@ -51,19 +51,21 @@ function aenderungenAmBuch(buch, liste, aufheben) {
   return { neu, frei };
 }
 
-async function eintragen(store, liste, { aufheben, grund }) {
+/** Die Änderungen in ein gelesenes (oder noch nicht geschriebenes) Buch eintragen. @returns {number} neue Zeilen */
+export function einschraenkungenInsBuch(b, liste, { aufheben = false, grund = "ablage" } = {}) {
+  const { neu, frei } = aenderungenAmBuch(b, liste, aufheben);
+  const am = new Date().toISOString();
+  if (neu.length && !b[PERSONSPERRE]) b[PERSONSPERRE] = {};
+  for (const e of neu) b[PERSONSPERRE][randomBytes(32).toString("hex")] = { am, grund, ...e };
+  if (frei.length && !b[PERSONFREI]) b[PERSONFREI] = {};
+  for (const k of frei) b[PERSONFREI][k] = { am, grund };
+  return neu.length + frei.length;
+}
+
+async function eintragen(store, liste, wahl) {
   if (!liste.length) return 0;
   let zahl = 0;
-  await kontobuchFortschreiben(store, (b) => {
-    const { neu, frei } = aenderungenAmBuch(b, liste, aufheben);
-    const am = new Date().toISOString();
-    if (neu.length && !b[PERSONSPERRE]) b[PERSONSPERRE] = {};
-    for (const e of neu) b[PERSONSPERRE][randomBytes(32).toString("hex")] = { am, grund, ...e };
-    if (frei.length && !b[PERSONFREI]) b[PERSONFREI] = {};
-    for (const k of frei) b[PERSONFREI][k] = { am, grund };
-    zahl = neu.length + frei.length;
-    return zahl > 0;
-  });
+  await kontobuchFortschreiben(store, (b) => (zahl = einschraenkungenInsBuch(b, liste, wahl)) > 0);
   return zahl;
 }
 
@@ -186,14 +188,15 @@ export async function widerrufstandAnwenden(store, { jetzt = new Date() } = {}) 
  * Ohne verlässlichen Widerrufstand (nur bei stehendem Server): Kein alter Zugang gilt. Jede Person mit Zugang ruht
  * (umkehrbar: entsperren bzw. neue Einladung), offene Einladungen enden; Zugangscodes ohne Person und benannte
  * Verwalterschlüssel lassen sich nicht ruhen und werden gesperrt. Betreiberzugänge bleiben (zweiter Faktor) und werden
- * gezählt, damit der Betreiber sie prüft.
+ * gezählt, damit der Betreiber sie prüft. Wiederholbar: Ein abgebrochener Lauf wird mit demselben Aufruf vollendet.
+ * `unlesbar`: Räume, deren Personen NICHT ruhend gesetzt werden konnten.
  */
 export async function alleZugaengeRuhen(store, { jetzt = new Date() } = {}) {
   const { alleKontenStreng, kontoSchreiben } = await import("./konten.mjs");
   const { gesperrtesKonto, VERWALTER_PRAEFIX } = await import("./widerrufbuch.mjs");
   const { ruheNachtragen } = await import("./bestand.mjs");
-  const { einladungenDerPersonenWiderrufen } = await import("./einladungen.mjs");
-  const zahlen = { personen: 0, codes: 0, verwalter: 0, einladungen: 0, betreiber: 0 };
+  const { einladungenDerPersonenWiderrufen, personenMitOffenerEinladung } = await import("./einladungen.mjs");
+  const zahlen = { personen: 0, codes: 0, verwalter: 0, einladungen: 0, betreiber: 0, unlesbar: 0 };
   const GRUND = "ohne-widerrufstand", am = jetzt.toISOString();
   /** @type {Map<string, Set<string>>} Raum → Personenkennungen mit Zugang (Betrieb unbekannt: in jedem) */
   const mitZugang = new Map();
@@ -222,18 +225,22 @@ export async function alleZugaengeRuhen(store, { jetzt = new Date() } = {}) {
     await store.setJSON(b.key, gesperrtesKonto(v, GRUND, am));
     zahlen.verwalter++;
   }
-  await jeKern(store, async (raum, kern) => {
+  zahlen.unlesbar = await jeKern(store, async (raum, kern) => {
     const ruhen = [];
     for (const m of kern.mandanten || []) {
       const ids = (m && Array.isArray(m.personen) ? m.personen : []).filter(hatKennung).map((p) => String(p.id));
       if (!ids.length) continue;
-      const beendet = await einladungenDerPersonenWiderrufen(store, { raum, mandantId: m.id, personen: ids });
-      zahlen.einladungen += beendet.length;
-      const mit = new Set([...(mitZugang.get(raum) || []), ...beendet]);
+      const eingeladen = await personenMitOffenerEinladung(store, { raum, mandantId: m.id, personen: ids });
+      const mit = new Set([...(mitZugang.get(raum) || []), ...eingeladen]);
       for (const id of ids) if (mit.has(id)) ruhen.push({ mandantId: m.id, personId: id });
     }
+    /* Erst ruhen, dann die Einladungen beenden: Nach einem Abbruch dazwischen findet der nächste Lauf sie noch offen. */
     if (ruhen.length) await ruheNachtragen(store, raum, ruhen);
     zahlen.personen += ruhen.length;
+    for (const m of kern.mandanten || []) {
+      const ids = (m && Array.isArray(m.personen) ? m.personen : []).filter(hatKennung).map((p) => String(p.id));
+      if (ids.length) zahlen.einladungen += (await einladungenDerPersonenWiderrufen(store, { raum, mandantId: m.id, personen: ids })).length;
+    }
   });
   return zahlen;
 }

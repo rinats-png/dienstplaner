@@ -772,7 +772,20 @@ Zugangsmittel wieder gelten. Jede Entscheidung steht in `zustand/widerrufstand-p
 
 **Buch verloren auf demselben Server.** `widerrufbuch-neu` und `kontowiderrufbuch-neu` verlangen genau eines von
 `--ohne-widerrufstand <Aktenzeichen>` (wie oben) oder `--alte-zugaenge-freigeben <Aktenzeichen>` (alte Zugänge gelten
-wieder, auch inzwischen widerrufene).
+wieder, auch inzwischen widerrufene). Beim Weg „ohne" werden erst alle Zugänge gesperrt, das neue Buch entsteht zuletzt:
+Bricht der Lauf ab (auch mit „Raum/Räume nicht lesbar"), Ursache beheben und **denselben Aufruf wiederholen**; bis dahin
+fehlt das Buch, und der Server lässt die betroffenen Zugänge nicht zu.
+
+**Nicht anwendbar beim Start.** Ist das Konto-Widerrufbuch unlesbar oder fehlt es, obwohl die Ablage eines kennt (oder
+bricht der Abgleich ab), startet der Server mit `FEHLER Widerrufstand`. Bis zum nächsten Start gilt dann **nur der
+Betreiberzugang**: Konto, Zugangscode, laufende Sitzungen und Kalenderfeeds antworten mit 503, `/gesund` warnt unter
+`kontowiderrufbuch`. Ursache beheben (beschädigte Datei beiseitelegen, Kopie zurückholen, §5.2) und **neu starten** —
+Zurücklegen im laufenden Betrieb genügt nicht. Ein Start ohne Buch, das es nie gab (neue Installation), sperrt nichts.
+
+**Person ruht nach einem Neustart erneut.** Das Buch wird beim Start nur ergänzt, nie gelockert. Ließ sich eine
+Aufhebung (Entsperren, Rückkehr nach Austritt) nicht ins Buch schreiben (Protokoll: „Widerrufstand der Personen nicht
+festgehalten“), oder wird eine Ablage von vor dem Entsperren zurückgespielt, setzt der nächste Start die Person wieder
+ruhend bzw. beendet ihre neuen Zugänge. Ursache beheben und erneut entsperren bzw. neu einladen.
 
 **Grenzen.** Widerrufe nach der letzten getrennten Kopie sind nach einem Totalverlust nicht erkennbar; eine alte Kopie
 mit passender alter Marke wird angenommen, wenn der Betreiber diese Marke angibt. Wiederherstellen **ohne** `--zustand`
