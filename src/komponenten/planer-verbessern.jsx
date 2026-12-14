@@ -29,6 +29,9 @@ import { planerRechte, planerZustand, vorschlagErstellenGrund, verbessernZeilen,
   andererMonatHinweis, planerLaufText, VORSCHLAG_FEHLER } from "../lib/planer-oberflaeche.js";
 import * as SP from "../speicher.js";
 
+/** Ereignis, mit dem eine andere Fläche diese Ansicht öffnet. */
+export const VERBESSERN_OEFFNEN = "centric:verbessern-oeffnen";
+
 export const VERBESSERN_TEXTE = Object.freeze({
   titel: "Plan verbessern",
   hinweis: "Der Planer begutachtet den bestehenden Plan dieses Monats und schlägt Änderungen vor, die einen Regelverstoß beheben. Nichts ändert sich, bevor Änderungen ausdrücklich ausgewählt, geprüft und die Übernahme bestätigt ist.",
@@ -279,6 +282,17 @@ const statusAus = (r) => ({ ok: false, text: r.text, code: r.code || null });
  */
 export function PlanerVerbessern({ m, ym, sitz, akt, startOffen = false, freigegeben }) {
   const [offen, setOffen] = useState(startOffen === true);
+  /* Aufruf von außen (Plan-Gutachten): nur öffnen und hinscrollen; gerechnet und übernommen wird erst hier. */
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.addEventListener !== "function") return undefined;
+    const zeige = () => {
+      setOffen(true);
+      const el = document.querySelector('[data-testid="planer-verbessern"]');
+      if (el) el.scrollIntoView({ block: "start" });
+    };
+    window.addEventListener(VERBESSERN_OEFFNEN, zeige);
+    return () => window.removeEventListener(VERBESSERN_OEFFNEN, zeige);
+  }, []);
   const [liste, setListe] = useState(null);           // { id, aenderungen, zaehler, grenze }
   const [auswahl, setAuswahl] = useState([]);
   const [geprueft, setGeprueft] = useState(null);     // { schluessel, anzahl, nichtBewertet }

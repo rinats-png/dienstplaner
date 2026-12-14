@@ -8,7 +8,8 @@ import { sitzungBeenden, merkmalAus } from "../lib/sitzungen.mjs";
 import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
 import { kiNotschalterGreift } from "../lib/schalter.mjs";
 import { laufenderTag } from "../lib/planfreigabe.mjs";
-import { begutachten } from "../lib/intelligence/funktionen/gutachten.mjs";
+import { begutachten, verbesserungZaehlen } from "../lib/intelligence/funktionen/gutachten.mjs";
+import { verbessernZaehlAuftrag } from "../lib/planer-verbessern-aktion.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 
 /* ==========================================================================
@@ -19,7 +20,8 @@ import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 
    Zwei Ebenen, beide Vorgabe AUS: die Konstante GUTACHTEN_AN (unten; aus = 404 vor jeder Prüfung, `config.aktiv`; produktiv
    erst nach der externen Einordnung nach der KI-Verordnung, E-17) und der Betrieb (Hauptschalter, Pause, Mitbestimmungsfrage,
-   Schalter F18; nicht freigegeben = 404). Nur Leitung und Planung nach der WIRKSAMEN Rolle. Rolle, Person, Raum und Betrieb
+   Schalter F18; nicht freigegeben = 404). Nur Leitung und Planung nach der WIRKSAMEN Rolle.
+   Der Verbessern-Teil läuft als Planer-Auftrag im Faden (eigene Sperren wie /api/planer-verbessern). Rolle, Person, Raum und Betrieb
    stammen nur aus der Sitzung. Kein Modell, kein Gateway, kein Netz, kein Schreiben.
    ========================================================================== */
 
@@ -85,7 +87,18 @@ export async function gutachtenBehandeln(req, an = GUTACHTEN_AN) {
     if (zuTief(rumpf)) return antwort(zuTiefRumpf(), 400);
     const sitzung = { ...s, rolle: rolleWirksam, person: String(s.person) };
     const r = await begutachten({ sitzung, anfrage: rumpf, heute: laufenderTag(), ladeBestand: async () => bestand, freigegeben: frei });
-    return antwort(r);
+    /* Verbessern-Modus (Plan 7.5): gerechnet im Planer-Faden, die Zahlen holt die Oberfläche über den Planer-Auftrag. Ohne Recht,
+       Freigabe oder bei voller Warteschlange bleibt das Gutachten ohne diesen Teil. */
+    let auftragId = null;
+    if (!r.leer) {
+      try {
+        auftragId = await verbessernZaehlAuftrag({ store: store(), sitzung, ym: r.ym, jetzt: new Date(), auswerten: async (ergebnis) => {
+          const neu = await bestandLesen(store(), s.bestand);
+          return verbesserungZaehlen({ sitzung, bestand: neu && neu.bestand, ym: r.ym, heute: laufenderTag(), ergebnis });
+        } });
+      } catch { auftragId = null; }
+    }
+    return antwort({ ...r, verbesserung: auftragId ? { auftragId } : null });
   } catch (e) {
     const k = kernFehler(e);
     if (k) return k;

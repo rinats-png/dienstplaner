@@ -33,7 +33,7 @@
    VERBESSERN_FRIST.hoechstMs. Ein Neustart verwirft sie — übernommen wurde dann nichts.
    ========================================================================== */
 import { randomBytes } from "node:crypto";
-import { PLANER_AN } from "./engine/planer.mjs";
+import { PLANER_AN, PLANER_STANDARD } from "./engine/planer.mjs";
 import { verbesserungNachrechnen, verbessernNeueBefunde, VERBESSERN_GRENZE, VERBESSERN_NICHT_BEWERTET } from "./engine/planer-verbessern.mjs";
 import { vorschlagBasis, planerSperre, patchAnwenden, ersetzenAnwenden, ersetzenRueckgaengigPruefen, ersetzenRueckgaengigAnwenden, ERSETZEN_ART,
   ERSETZEN_PROTOKOLL, benutzerkennungOk } from "./engine/planer-uebernahme.mjs";
@@ -226,6 +226,34 @@ export async function verbessernVorschlag({ store, sitzung, rumpf, jetzt }) {
     } });
   if (!st.ok) return nein(st.code, st.grund ? { grund: st.grund } : {});
   return { status: 202, ausgang: "erfolg", spur: "Verbessern: Auftrag angenommen", daten: { ok: true, auftragId: st.auftragId, zustand: st.zustand, ym } };
+}
+
+/**
+ * Zählauftrag für das Plan-Gutachten (F18): dieselben Sperren, Rechte und Grenzen wie /api/planer-verbessern, dieselbe Rechnung im
+ * Faden mit demselben Aufwandsbudget. Keine gehaltene Liste, kein Protokoll, nichts geschrieben; `auswerten(r)` liefert nur Zahlen.
+ * `optionen` nennt den Standard-Startwert ausdrücklich: So teilt sich der Auftrag nie mit dem der Verbessern-Fläche (anderes Ergebnis).
+ * @param {{ store: any, sitzung: any, ym: string, jetzt: Date, auswerten: (r: any) => Promise<any> }} e
+ * @returns {Promise<string | null>} Auftragskennung (Stand über GET /api/planer-auftrag/<id>) oder null: hier nicht verfügbar
+ */
+export async function verbessernZaehlAuftrag({ store, sitzung, ym, jetzt, auswerten }) {
+  const kontext = kontextAus(sitzung, jetzt);
+  const benutzer = benutzerAus(sitzung);
+  const heute = betriebstag(jetzt);
+  if (!planerAktionErlaubt(sitzung) || !kontext.freigabe || !benutzer || ym < heute.slice(0, 7)) return null;
+  const v = await verbessernVorpruefen(store, sitzung, ym, heute, jetzt, kontext, benutzer);
+  /* Monat mit Entwurf: begutachtet wird dort ein anderer Stand als im Gutachten — dann keine Zahl. */
+  if (v.absage || v.entwurf !== null) return null;
+  const s = planerSitzungKopie(sitzung);
+  const nein409 = { zustand: "veraltet", code: "seit-vorschlag-geaendert", status: 409, daten: null };
+  const st = auftragStarten({ art: "verbessern", besitz: v.besitz, m: v.m, ym, heute, basis: v.basis, optionen: { startwert: PLANER_STANDARD.startwert },
+    abschluss: async (erg) => {
+      const w = await verbessernVorpruefen(store, s, ym, heute, jetzt, kontextAus(s, jetzt), benutzer);
+      if (w.absage || w.basis !== v.basis || w.entwurf !== v.entwurf || w.nachtraege !== v.nachtraege) return nein409;
+      const r = erg && typeof erg === "object" ? erg.verbessern : null;
+      if (!r || r.ok !== true) return { zustand: "fehlgeschlagen", code: "pruefung-fehlgeschlagen", status: 422, daten: null };
+      return { zustand: "fertig", status: 200, daten: await auswerten(r) };
+    } });
+  return st.ok ? st.auftragId : null;
 }
 
 /** Prüfungen vor dem Rechnen und im Abschluss (frisch gelesen): Betrieb, Abschluss, Sichtbarkeit, Sperre, Person, Grenzen nach Zahl, Basis. */

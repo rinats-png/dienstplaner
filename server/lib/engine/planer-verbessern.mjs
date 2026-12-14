@@ -332,6 +332,8 @@ const schluesselVon = (e) => `${e.personId}|${e.datum}`;
 /** Abweichungen nach dem Entfernen (alles Entfernte „-“) und, wenn gesetzt, nach dem Setzen; eigenes Objekt. */
 const nachSchritten = (ab, entfernt, setzt = []) => ({ ...ab, ...Object.fromEntries(entfernt.map((e) => [schluesselVon(e), "-"])),
   ...Object.fromEntries(setzt.map((e) => [schluesselVon(e), e.dienstId])) });
+/** Abweichungen nach allen Änderungen einer Liste (nur gerechnet, für Zählungen wie das Plan-Gutachten); die Eingabe bleibt unverändert. */
+export const verbesserungAnwenden = (abweichungen, liste) => liste.reduce((ab, x) => { const s = schritte(x); return nachSchritten(ab, s.entfernt, s.setzt); }, { ...abweichungen });
 /**
  * Verschieben (wie im Planer: auf eine OFFENE Stelle): am Quelltag ist der Dienst nachweislich überbesetzt (Bedarf festgelegt und größer 0,
  * mehr Personen als nötig), am Zieltag fehlt ihm jemand. Ohne festgelegten Bedarf wird nie verschoben.

@@ -17,6 +17,7 @@ import { mitTagesdatum } from "../../engine/zeit.mjs";
 import { pruefen, mitMerkmalen } from "../../engine/befunde.mjs";
 import { ersatzVorschlaege } from "../../engine/einsatz.mjs";
 import { neuesVorgabenBudget } from "../../vorgabenwirkung.mjs";
+import { verbesserungAnwenden } from "../../engine/planer-verbessern.mjs";
 import { dim_ } from "../../regelwerk.mjs";
 import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
 import { betriebIndexAusSitzung } from "../alias.mjs";
@@ -135,6 +136,66 @@ export function gutachtenText(m, ym, probeAufwand = GUTACHTEN_PROBE_AUFWAND) {
   return { gut, konflikte, eng, probe, empfehlung };
 }
 
+/** Der Betrieb in der Sicht der Rolle, auf dem das Gutachten rechnet. */
+function gutachtenSicht(sitzung, bestand) {
+  const idx = betriebIndexAusSitzung(sitzung, bestand);
+  if (idx === null) throw new KiFehler("KI_NICHT_GEFUNDEN", "Nicht gefunden.");
+  const sb = bestandFuerRolle(bestand, { ...sitzung, betrieb: idx });
+  const sicht = sb && Array.isArray(sb.mandanten) ? sb.mandanten[0] : null;
+  if (!istObj(sicht)) throw new KiFehler("KI_NICHT_GEFUNDEN", "Nicht gefunden.");
+  if (liste(sicht.personen).length > ERKLAERER_PERSONEN) throw EINGABE();
+  return { ...sicht, personen: liste(sicht.personen), dienstarten: liste(sicht.dienstarten), abwesenheiten: liste(sicht.abwesenheiten),
+    abweichungen: istObj(sicht.abweichungen) ? sicht.abweichungen : {}, einspruenge: liste(sicht.einspruenge),
+    qualifikationen: liste(sicht.qualifikationen), einheiten: liste(sicht.einheiten),
+    einstellungen: istObj(sicht.einstellungen) ? sicht.einstellungen : {} };
+}
+
+const befundSchluessel = (b) => `${b.art}|${b.personId ?? ""}|${b.datum}|${b.ref ?? ""}`;
+const befundeZaehlen = (n) => (n === 1 ? "1 Befund" : `${n} Befunde`);
+
+/**
+ * Nachrechnung zur Liste des Verbessern-Modus: dieselbe Prüfung wie das Gutachten, einmal ohne und einmal mit den Änderungen.
+ * Gezählt werden die Befunde unter „Konflikte“. „Alle“ nur, wenn danach wirklich keiner übrig ist. Nur Zahlen und Sätze.
+ */
+export function verbesserungText(m, ym, r) {
+  const [j, mo] = ym.split("-").map(Number);
+  const von = `${ym}-01`, bis = `${ym}-${String(dim_(j, mo - 1)).padStart(2, "0")}`;
+  const offenNach = new Map();
+  const vorher = pruefen(m, von, bis);
+  for (const b of pruefen({ ...m, abweichungen: verbesserungAnwenden(m.abweichungen, r.aenderungen) }, von, bis)) {
+    const k = befundSchluessel(b);
+    offenNach.set(k, (offenNach.get(k) || 0) + 1);
+  }
+  let geloest = 0;
+  for (const b of vorher) {
+    const k = befundSchluessel(b), n = offenNach.get(k) || 0;
+    if (n) offenNach.set(k, n - 1); else geloest++;
+  }
+  const offen = vorher.length - geloest;
+  const neu = [...offenNach.values()].reduce((a, b) => a + b, 0);
+  const aenderungen = r.aenderungen.length;
+  const vorzeitig = r.ungeprueft > 0 || r.konflikteAbgeschnitten > 0 || r.aufwand.ausgeschoepft === true;
+  const saetze = [];
+  if (!vorher.length) saetze.push("Die Prüfung nennt für diesen Monat keine Befunde.");
+  else if (!aenderungen) saetze.push(`„Plan verbessern“ findet keine Änderung. Offen: ${befundeZaehlen(offen)}.`);
+  else {
+    saetze.push(`${aenderungen === 1 ? "1 Änderung löst" : `${aenderungen} Änderungen lösen`} ${geloest} von ${vorher.length === 1 ? "1 Befund" : `${vorher.length} Befunden`}.`);
+    if (!offen && !neu) saetze.push("Damit sind alle Konflikte gelöst (nachgerechnet).");
+    else {
+      if (offen) saetze.push(`Offen bleiben ${befundeZaehlen(offen)}.`);
+      if (neu) saetze.push(`Dabei entstehen neu ${befundeZaehlen(neu)}.`);
+    }
+  }
+  if (vorzeitig) saetze.push("Die Suche wurde wegen der Größe des Plans nicht vollständig durchgeführt.");
+  return { aenderungen, befunde: vorher.length, geloest, offen, neu, vorzeitig, saetze };
+}
+
+/** Wie `verbesserungText`, auf der Rollensicht und mit dem Tagesdatum des Gutachtens. */
+export function verbesserungZaehlen({ sitzung, bestand, ym, heute, ergebnis }) {
+  const m = gutachtenSicht(sitzung, bestand);
+  return mitTagesdatum(heute, () => mitMerkmalen(() => false, () => verbesserungText(m, ym, ergebnis)));
+}
+
 /**
  * @param {{ sitzung: { rolle: string, person: string, bestand: string, betrieb?: number|string }, anfrage: any, heute: string,
  *   ladeBestand: (raum: string) => any|Promise<any>, freigegeben: boolean }} o  Die Schalter prüft der Aufrufer (`freigegeben`).
@@ -148,17 +209,7 @@ export async function begutachten(o) {
   const a = o.anfrage;
   if (!istObj(a) || Object.keys(a).some((k) => k !== "ym") || typeof a.ym !== "string" || !/^20\d{2}-(0[1-9]|1[0-2])$/.test(a.ym)) throw EINGABE();
 
-  const bestand = await o.ladeBestand(sitzung.bestand);
-  const idx = betriebIndexAusSitzung(sitzung, bestand);
-  if (idx === null) throw new KiFehler("KI_NICHT_GEFUNDEN", "Nicht gefunden.");
-  const sb = bestandFuerRolle(bestand, { ...sitzung, betrieb: idx });
-  const sicht = sb && Array.isArray(sb.mandanten) ? sb.mandanten[0] : null;
-  if (!istObj(sicht)) throw new KiFehler("KI_NICHT_GEFUNDEN", "Nicht gefunden.");
-  if (liste(sicht.personen).length > ERKLAERER_PERSONEN) throw EINGABE();
-  const m = { ...sicht, personen: liste(sicht.personen), dienstarten: liste(sicht.dienstarten), abwesenheiten: liste(sicht.abwesenheiten),
-    abweichungen: istObj(sicht.abweichungen) ? sicht.abweichungen : {}, einspruenge: liste(sicht.einspruenge),
-    qualifikationen: liste(sicht.qualifikationen), einheiten: liste(sicht.einheiten),
-    einstellungen: istObj(sicht.einstellungen) ? sicht.einstellungen : {} };
+  const m = gutachtenSicht(sitzung, await o.ladeBestand(sitzung.bestand));
   return { funktion: "F18", quelle: "berechnet", ym: a.ym, hinweis: GUTACHTEN_HINWEIS,
     ...mitTagesdatum(o.heute, () => mitMerkmalen(() => false, () => gutachtenText(m, a.ym))) };
 }

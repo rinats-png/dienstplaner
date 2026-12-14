@@ -3171,7 +3171,7 @@
       "akzeptanz": "laut INTELLIGENCE-ENTWICKLUNGSPLAN.md Abschnitt 5 (Block 3)",
       "tests": "pruefungen/ki-*.test.js",
       "dateien": "siehe Plan Abschnitt 5",
-      "notiz": "SCHÄTZUNG laut Plan (nicht belegt); Plan ist Vorschlag zur Freigabe (E-21i). Stand 14.12.2026: berechnetes Plan-Gutachten (F18, a55f0467) und Erklärtext zum Planvorschlag (F13, a006db7d) gebaut, ausgeliefert mit centric-dp:ad832920 und abgeschaltet (GUTACHTEN_AN, PLANERTEXT_AN = false). Belastbarkeitsprobe (Plan 7.5) im Zweig lokal/f18rest-1213 ergänzt, noch nicht ausgeliefert. Offen aus Plan 7.1/7.5: Grundlage je Befund, Sprung in die Planzelle, Aussagen zur Verteilung, Änderungszahl und Knopf zum optimierten Vorschlag, Variantenvergleich. Aktivierung erst nach externer Einordnung (E-27). Status und Stufen nicht geändert."
+      "notiz": "SCHÄTZUNG laut Plan (nicht belegt); Plan ist Vorschlag zur Freigabe (E-21i). Stand 14.12.2026: berechnetes Plan-Gutachten (F18, a55f0467) und Erklärtext zum Planvorschlag (F13, a006db7d) gebaut, ausgeliefert mit centric-dp:ad832920 und abgeschaltet (GUTACHTEN_AN, PLANERTEXT_AN = false). Im Zweig lokal/f18rest-1213 ergänzt, noch nicht ausgeliefert: Belastbarkeitsprobe, nachgerechnete Änderungszahl aus dem Verbessern-Modus samt Knopf, Sprung vom Befund zum Tag (Plan 7.5). Offen aus Plan 7.1/7.5: Grundlage je Befund, Aussagen zur Verteilung, Variantenvergleich. Aktivierung erst nach externer Einordnung (E-27). Status und Stufen nicht geändert."
     },
     {
       "id": "WP-I35",

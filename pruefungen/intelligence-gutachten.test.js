@@ -15,14 +15,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { GUTACHTEN_HINWEIS, GUTACHTEN_TAGE_MAX, gutachtenText } from "../server/lib/intelligence/funktionen/gutachten.mjs";
+import { GUTACHTEN_HINWEIS, GUTACHTEN_TAGE_MAX, gutachtenText, verbesserungText } from "../server/lib/intelligence/funktionen/gutachten.mjs";
 import { PLANERTEXT_AN, vorschlagText } from "../server/lib/planer-erklaerung.mjs";
-import { PlanGutachten, GutachtenText, gutachtenHolen, GUTACHTEN_UI } from "../src/ansichten/intelligence/Gutachten.jsx";
+import { PlanGutachten, GutachtenText, gutachtenHolen, verbesserungHolen, GUTACHTEN_UI } from "../src/ansichten/intelligence/Gutachten.jsx";
 
 vi.setConfig({ testTimeout: 30000 });
 const WIRT = "127.0.0.1:3000";
 const AM = "2026-12-01T08:00:00.000Z";
-const KI_AN = { betrieb: { an: true, am: AM }, funktionen: { F18: { an: true, am: AM } }, betriebsratFrage: { antwort: "nein", am: AM, vonRolle: "leitung" } };
+const KI_AN = { betrieb: { an: true, am: AM }, funktionen: { F18: { an: true, am: AM } }, planerSchalter: { an: true, am: AM }, betriebsratFrage: { antwort: "nein", am: AM, vonRolle: "leitung" } };
 const TAG = "2099-03-04";
 const VORTAG = "2099-03-03";
 const YM = { ym: "2099-03" };
@@ -56,15 +56,15 @@ async function sitzung(code, rolle, person, mandantId, raum = "aus", o = {}) {
 const MARKE = { x1: "XAUSFALL", k1: "KDIREKT", k2: "KNAHE", k3: "KAUSZEIT", k4: "KOFFEN", ab: "ABGELEGEN", br: "BRAT", lt: "LTLEIT", pl: "PLPLAN", sv: "SVSCHICHT", ma: "MAEMPL", zz: "ZFREMD" };
 const P = (id, rolle = "mitarbeiter", extra = {}) => ({ id, vorname: `V${MARKE[id] || id}`, nachname: `N${MARKE[id] || id}`, rolle, bereich: "e1", wochenstunden: 38,
   imSchichtdienst: rolle === "mitarbeiter", qualifikationen: [], zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }], ...extra });
-const DIENSTE = [{ id: "F", kurz: "F", name: "Frueh", start: "06:00", ende: "14:00", mindest: { mo_do: 2, fr: 2, sa: 2, so: 2 } },
-  { id: "S", kurz: "S", name: "Spaet", start: "14:00", ende: "22:00", mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } }];
+const DIENSTE = [{ id: "F", kurz: "F", name: "Frueh", start: "06:00", ende: "14:00", pause: 30, mindest: { mo_do: 2, fr: 2, sa: 2, so: 2 } },
+  { id: "S", kurz: "S", name: "Spaet", start: "14:00", ende: "22:00", pause: 30, mindest: { mo_do: 1, fr: 1, sa: 1, so: 1 } }];
 const betrieb = (id, extra = {}) => ({ id, name: `Betrieb ${id}`, einheiten: [{ id: "e1", name: "Station" }], bundesland: "HB",
   dienstarten: DIENSTE.map((d) => ({ ...d, mindest: { ...d.mindest } })), qualifikationen: [],
   personen: [P("lt", "leitung"), P("pl", "planer"), P("pl3", "planer"), P("pl4", "planer"), P("sv", "subplaner"), P("br", "betriebsrat"), P("ku", "kunde"), P("ma"), P("x1"), P("k1"), P("k2"), P("k3"), P("k4")],
   abweichungen: { [`x1|${TAG}`]: "F", [`k2|${VORTAG}`]: "S" },
   abwesenheiten: [{ id: "ab1", personId: "k3", von: TAG, bis: "2099-03-05", art: "krank", grund: "Grippe", anmerkung: "Diagnose J11" }],
   krankmeldungen: [{ id: "km1", personId: "k4", von: TAG, bis: TAG, status: "eingegangen", verlauf: [], notiz: "Magen-Darm" }],
-  nachrichten: [], notrufe: [], anfragen: [], einstellungen: { ruhezeit: 11, maxFolge: 6, kiSteuerung: KI_AN }, ...extra });
+  nachrichten: [], notrufe: [], anfragen: [], einstellungen: { ruhezeit: 11, maxFolge: 6, kiSteuerung: KI_AN, planFreigabePflicht: true }, ...extra });
 /* Ein fremder Betrieb mit eigenen Namen: nichts davon darf je in einer Antwort an Raum „aus“ stehen und umgekehrt. */
 const FN = (id, vn, nn) => P(id, "mitarbeiter", { vorname: vn, nachname: nn });
 const fremd = (id) => betrieb(id, { personen: [P("lt", "leitung"), FN("x1", "Fremd", "Ausfallb"), FN("zz", "Fremd", "Zeta"), FN("k1", "Fremd", "Direktb")], abwesenheiten: [], krankmeldungen: [], abweichungen: { [`x1|${TAG}`]: "F" } });
@@ -118,7 +118,7 @@ beforeAll(async () => {
   T.lt_b = await sitzung("AUSB-LLLL-0011", "leitung", "lt", "m-b", "aus2");
   T.lt_c = await sitzung("AUSC-LLLL-0012", "leitung", "lt", "m-c", "aus3");
 }, 180000);
-afterAll(async () => { await rm(wurzel, { recursive: true, force: true }); });
+afterAll(async () => { await (await import("../server/lib/planer-auftrag.mjs")).planerAuftraegeSchliessen(); await rm(wurzel, { recursive: true, force: true }); });
 beforeEach(() => { an = true; });
 afterEach(() => { an = true; delete process.env.CENTRIC_KI_MODUS; });
 
@@ -182,6 +182,40 @@ describe("G3 Inhalt", () => {
     expect([knapp.probe.geprueft, knapp.probe.nichtGeprueft, knapp.probe.dienste]).toEqual([0, 1, []]);
     expect(knapp.eng.join(" ")).toMatch(/unvollständig/);
     expect(knapp.gut.join(" ")).not.toMatch(/Ausfall/);
+  });
+  it("Verbessern im Gutachten: Zählauftrag im Planer-Faden, nur Zahlen, nichts geschrieben", async () => {
+    await aendern("aus", "m-a", (b) => { b.abweichungen = { ...b.abweichungen, [`k2|${TAG}`]: "F" }; });
+    const vorher = await stand();
+    const r = await gutachten(T.lt);
+    expect(r.verbesserung && r.verbesserung.auftragId, r.text).toMatch(/^pa-/);
+    const e = await verbesserungHolen(r.verbesserung.auftragId, { warte: () => new Promise((f) => setTimeout(f, 50)),
+      abfragen: async (id) => { const a = await anfrage(daten, `/api/planer-auftrag/${id}`, { methode: "GET", token: T.lt }); return { status: a.http, daten: a }; } });
+    expect(e, "Auftrag nicht fertig").not.toBeNull();
+    expect(e.befunde).toBe(r.konflikte.reduce((n, k) => n + k.anzahl, 0));
+    expect(e.geloest + e.offen).toBe(e.befunde);
+    expect(e.aenderungen).toBeGreaterThan(0);
+    expect(e.saetze.join(" ").includes("alle Konflikte gelöst")).toBe(e.offen === 0 && e.neu === 0);
+    for (const m of Object.values(MARKE)) expect(JSON.stringify(e)).not.toContain(m);
+    expect(await stand()).toBe(vorher);
+    await aendern("aus", "m-a", (b) => { delete b.abweichungen[`k2|${TAG}`]; });
+  });
+  it("„alle gelöst“ nur nachgerechnet; bleibt etwas offen, wird es genannt", () => {
+    const m = { id: "m", dienstarten: DIENSTE.map((d) => ({ ...d, mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } })), personen: [P("x1"), P("k1")],
+      abweichungen: { [`x1|${VORTAG}`]: "S", [`x1|${TAG}`]: "F" }, abwesenheiten: [], einspruenge: [], qualifikationen: [], einheiten: [{ id: "e1", name: "Station" }],
+      einstellungen: { ruhezeit: 11 } };
+    const lauf = (aenderungen) => verbesserungText(m, "2099-03", { aenderungen, ungeprueft: 0, konflikteAbgeschnitten: 0, aufwand: { ausgeschoepft: false } });
+    const ohne = lauf([]);
+    expect([ohne.geloest, ohne.offen]).toEqual([0, ohne.befunde]);
+    expect(ohne.saetze.join(" ")).not.toMatch(/alle Konflikte/);
+    const mit = lauf([{ typ: "ersetzen", datum: TAG, dienstId: "F", vonPersonId: "x1", nachPersonId: "k1" }]);
+    expect(mit.geloest).toBeGreaterThan(0);
+    expect(mit.saetze.join(" ").includes("alle Konflikte gelöst")).toBe(mit.offen === 0 && mit.neu === 0);
+    expect(m.abweichungen[`x1|${TAG}`]).toBe("F");
+  });
+  it("Tage sind mit Sprungziel Knöpfe, ohne Text", () => {
+    const ergebnis = { gut: [], eng: [], empfehlung: "E", hinweis: "H", konflikte: [{ stufe: "Warnung", art: "ruhezeit", anzahl: 1, thema: "T.", tage: [TAG], weitereTage: 0, naechsterSchritt: "S." }] };
+    expect(renderToStaticMarkup(h(GutachtenText, { ergebnis, oeffneTag: () => {} }))).toMatch(/<button[^>]*>[^<]*März 2099/);
+    expect(renderToStaticMarkup(h(GutachtenText, { ergebnis }))).not.toContain("<button");
   });
   it("leerer Monat: nichts zu begutachten, keine Stärken behauptet", async () => {
     const r = await gutachten(T.lt, { ym: "2099-07" });
