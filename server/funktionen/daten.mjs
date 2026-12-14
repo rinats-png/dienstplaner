@@ -107,7 +107,7 @@ import { ANTWORTPUFFER, antwortPlatzPruefen, jsonGepuffert } from "../lib/antwor
 import { fensterAusAnfrage, sichtImFenster, monatAusSicht, monateDerSicht, FENSTER_ETAG_ENDUNG } from "../lib/lesefenster.mjs";
 import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionenSchritte, sichtBetrieb, beruehrteVersionenSchritte, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen } from "../lib/teilweg.mjs";
 import { bestandLesen, bestandLesenStreng, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
-  bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten, KORREKTUR_SPEICHER } from "../lib/bestand.mjs";
+  bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten, KORREKTUR_SPEICHER, platzFuerGanzenStand } from "../lib/bestand.mjs";
 import { geoUrteil, bestandStandorteFehler, bestandDienstartOrtFehler } from "../lib/geo.mjs";
 import { teilwegAuswahl, c2Rueckfall, teilwegTeile, rueckfallZaehlen } from "../lib/teilweg-auswahl.mjs";
 import { personalnummerKonflikt, personalnummerText, personalnummerFristNeu, personalnummerVerlaufVoll, VERLAUF_VOLL_CODE } from "../lib/personalnummer.mjs";
@@ -2190,10 +2190,12 @@ async function behandeln(req, context, ctx) {
     /* Messung 2026-11-29 (docs/acc45/WP48-TEILSPEICHERUNG.md 7.11): Die Sitzungsprüfung braucht nur Felder des Kerns
        (Betrieb, Personen, Rolle — mandantPruefen, sitzungPersonGilt, wirksameRolle). Die Schreibwege unten, die unter der
        Raumsperre ohnehin den ganzen Bestand streng lesen (PUT /bestand, POST /stempeln, mit Schalter der Teilweg und der
-       Löschlauf), lasen ihn hier ein erstes Mal ganz — gut ein Drittel ihrer Laufzeit. Für sie liest die Sitzungsprüfung
+       Löschlauf), lasen ihn hier ein erstes Mal ganz — gut ein Drittel ihrer Laufzeit. Ebenso das Verwerfen einer
+       Korrektur (POST /monatsabschluss), das sonst den Bestand während der ganzen Anfrage doppelt hielte. Für sie liest die Sitzungsprüfung
        nur den Kern (streng, dieselbe Klammer). Eine unlesbare Scherbe wird dort weiter unter der Sperre erkannt (503);
        alle anderen Wege lesen wie bisher. */
     const nurKernFuerSitzung = (pfad === "bestand" && req.method === "PUT") || (pfad === "stempeln" && req.method === "POST")
+      || (pfad === "monatsabschluss" && req.method === "POST" && !!rumpf && rumpf.aktion === "korrektur-verwerfen")
       || ((pfad === "bestand/teile" || pfad === "loeschlauf") && req.method === "POST" && teilwegAn());
     let kernGelesen;
     const sitzungsBestand = async () => {
@@ -5080,7 +5082,9 @@ async function behandeln(req, context, ctx) {
         let teilM = abschlussSegmentweiseAn() && ABSCHLUSS_SEGMENT_AKTIONEN.includes(aktionM) && monatM !== "ungültig"
           ? await bestandLesenAuswahlStreng(store, s.bestand, abschlussAuswahl(s, monatM)) : null;
         if (teilM && teilM.bestand.mandanten.some(hatLaufendeKorrektur)) teilM = null;
-        let mitM = teilM || await bestandLesenStreng(store, s.bestand);
+        if (aktionM === "korrektur-verwerfen") await platzFuerGanzenStand(store, s.bestand);
+        /* merken: false — dieser Weg liest nicht ein zweites Mal; eine Kopie im Lesecache läge nur zusätzlich im Speicher. */
+        let mitM = teilM || await bestandLesenStreng(store, s.bestand, { merken: false });
         if (!mitM) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
         let mM = eigenerMandant(mitM.bestand, s);
         if (!mM) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);
@@ -5090,7 +5094,7 @@ async function behandeln(req, context, ctx) {
           /* Die Rechnung hat außerhalb des Monats etwas verändert (darf nicht sein): Segmentweise ginge das verloren —
              fail-closed zurück auf den vollen Weg, neu gelesen und neu gerechnet. */
           teilM = null;
-          mitM = await bestandLesenStreng(store, s.bestand);
+          mitM = await bestandLesenStreng(store, s.bestand, { merken: false });
           if (!mitM) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
           mM = eigenerMandant(mitM.bestand, s);
           if (!mM) return antwort({ fehler: "Kein Betrieb vorhanden." }, 404);

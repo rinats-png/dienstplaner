@@ -622,6 +622,21 @@ export const KORREKTUR_SPEICHER = "KORREKTUR_SPEICHER";
 /** Was die Rechnung der Mitwirkenden an Heap noch braucht, je Byte Bestand auf der Platte (Schätzung aus Messungen). */
 export const MITWIRKENDE_FAKTOR = 0.4;
 
+/** Ganz lesen und wieder schreiben: so viel Heapgrenze braucht es mindestens je Byte Bestand (Schätzung aus Messungen). */
+export const GANZER_STAND_FAKTOR = 2.1;
+
+/**
+ * Vor dem Lesen des ganzen Bestands: Passt er grundsätzlich nicht in den Heap, wird abgesagt (nichts gelesen, nichts
+ * geschrieben). Verglichen wird mit der Grenze, nicht mit dem belegten Heap — noch nicht geräumter Müll führt so zu
+ * keiner Absage.
+ */
+export async function platzFuerGanzenStand(store, raum) {
+  const h = LESEGRENZE.heap ? LESEGRENZE.heap() : v8.getHeapStatistics();
+  const bytes = await raumGroesse(store, raum);
+  if (!bytes || bytes * GANZER_STAND_FAKTOR <= h.heap_size_limit) return;
+  throw Object.assign(new Error(`${raum}: Bestand zu groß für den Speicher`), { code: KORREKTUR_SPEICHER });
+}
+
 /** Vor der Rechnung: Reicht der Heap dafür voraussichtlich nicht, wird abgesagt, bevor etwas geschrieben ist. */
 async function platzFuerMitwirkende(store, raum) {
   const h = LESEGRENZE.heap ? LESEGRENZE.heap() : v8.getHeapStatistics();
