@@ -127,11 +127,11 @@ export function MeineSchichten({ sitz, akt, ym }) {
         <div style={{ padding: "22px 24px 18px" }}>
           {kto !== null && (() => { const h = pruefHinweis(m, ym, ich.id); return h && (
             <div style={{ fontSize: 13, color: C.warn, marginBottom: 12, lineHeight: 1.5 }}>
-              {h.faelle.map((f) => `${fKurz(f.datum)} (${pruefFallText(f.art)})`).join(", ")} — die Leitung prüft die gestempelte Zeit.
+              {h.faelle.map((f) => `${fKurz(f.datum)} (${pruefFallText(f.art, f.ohnePlan)})`).join(", ")} — die Leitung prüft die gestempelte Zeit.
             </div>); })()}
           {kto !== null && (() => { const v = vormonateMitPruefung(m, ym, ich.id); return v.length > 0 && (
             <div style={{ fontSize: 13, color: C.warn, marginBottom: 12, lineHeight: 1.5 }}>
-              Vormonate mit offenen Prüffällen: {v.map((x) => `${x.monat} (${x.anzahl})`).join(", ")} — dort zählt vorläufig die Planzeit.
+              Vormonate mit offenen Prüffällen: {v.map((x) => `${x.monat} (${x.anzahl})`).join(", ")} — dort zählt vorläufig die Planzeit, soweit ein Dienst geplant ist.
             </div>); })()}
           {kto === null
             ? <div style={{ fontSize: 13.5, color: C.dim }}>{ISTDATEN_TEXT}</div>

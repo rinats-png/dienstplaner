@@ -16,6 +16,7 @@ import { alterAm, addDays, toMin, zweiterAbschnittLage } from "./schutzpruefung.
 import { fenster, arbeitsEnde, uhrversatz } from "./regelwerk.mjs";
 import { geplanterDienst } from "./zeiterfassung.mjs";
 import { pruefZeitFuer } from "./istdaten.mjs";
+import { giltAlsIst, istAutomatisch, PRUEFSTAND } from "./pruefstand.mjs";
 import { fKurz } from "./engine/textformat.mjs";
 import { abschlussSperre } from "./monatsabschluss.mjs";
 import { kalendertagEcht, betriebstag, zeitpunktAusWanduhr } from "./betriebszeit.mjs";
@@ -61,7 +62,7 @@ export function einsatzUebersicht(m, p, ym) {
   };
   for (const tag of tage) {
     const er = erfassung[praefix + tag], st = stempel[praefix + tag];
-    const bestaetigt = objekt(er) && er.bestaetigt === true;
+    const bestaetigt = giltAlsIst(er);
     const ohneZeit = bestaetigt && !er.start && !er.ende;              // „wie geplant“
     const ausPlan = bestaetigt && (!er.start || !er.ende);             // Planzeit füllt, was fehlt
     const id = bestaetigt && (ausPlan || objekt(er.zweiterAbschnitt)) ? geplanterDienst(m, p, tag) : null;
@@ -102,6 +103,7 @@ export function einsatzUebersicht(m, p, ym) {
     if (!a.monate.includes(ym)) continue;
     const auswertung = { ...a, ok: undefined };
     einsaetze.push({ tag, quelle: bestaetigt ? "erfassung" : "stempel", bestaetigt,
+      pruefstand: istAutomatisch(er) ? PRUEFSTAND.AUTOMATISCH : undefined,        // fehlt sonst im JSON
       korrigiert: !bestaetigt && Array.isArray(st.korrekturen) && st.korrekturen.length > 0,
       abgeschlossen: !!einsatzAbschlussSperre(m, a.startAm, a.endeAm), auswertung });
   }

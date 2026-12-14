@@ -70,6 +70,7 @@
 import { loeschStichtag } from "./stempelintegritaet.mjs";
 import { synchron, TAKT, eigenSetzen, vereinigtSchritte } from "./nachgeben.mjs";
 import { kontobasis } from "./stundenkonto-beginn.mjs";
+import { istPrueffall } from "./pruefstand.mjs";
 import { geraeumtVor } from "./stundenkonto-uebertrag.mjs";
 import { IST_EINGEFROREN, istEinfrieren, istEinfrierenSchritte, istAbweichungen, zuschlagAbweichungen, FREEZE_SCHEMA, freezeStatus, datevAusFreeze, datevHinweise,
   ohneEintrittPrueffaelle, OHNE_EINTRITT_TEXT, abschlussLuecken } from "./isteinfrieren.mjs";
@@ -433,7 +434,7 @@ export function* offenePunkteSchritte(m, monat, opt) {
       if (e.selbstauskunft.status === "offen") { if (e.selbstauskunft.selbstKlaerung === true) selbstKlaerungen++; else antraege++; }
       if (e.bestaetigt !== true) continue;        // offen: Antrag; abgelehnt/zurückgezogen: kein Prüffall
     }
-    if (e.bestaetigt !== true) zurPruefung++;
+    if (istPrueffall(e)) zurPruefung++;
   }
   return { antraege, offeneStempel, zurPruefung, ...(selbstKlaerungen ? { selbstKlaerungen } : {}) };
 }

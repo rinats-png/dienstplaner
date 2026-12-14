@@ -20,6 +20,7 @@ import { monatText } from "../../../server/lib/monatsabschluss.mjs";
 import { klaerungenImMonat, KLAERUNGSFRIST_HINWEIS_LOHN } from "../../../server/lib/korrektur-klaerungsfrist.mjs";
 
 import { nurKorrekturGrund, bestaetigungsGrund } from "../../istdaten.js";
+import { PRUEFSTAND } from "../../../server/lib/pruefstand.mjs";
 import { rolle } from "../../lib/rollen.js";
 import { krankSchrittErlaubt } from "../../../server/lib/krankmeldung.mjs";
 import { krankRolle } from "../../lib/berechtigung.js";
@@ -463,7 +464,7 @@ export function aktionenPlan(k) {
             const alt = (m.erfassung || {})[`${pid}|${d}`] || {};
             const bleibt = alt.selbstauskunft ? { selbstauskunft: alt.selbstauskunft, korrigiert: true,
               ...(alt.pause !== undefined ? { pause: alt.pause } : {}), ...(alt.ungeplant === true ? { ungeplant: true } : {}) } : {};
-            return { ...m, erfassung: { ...(m.erfassung || {}), [`${pid}|${d}`]: { ...bleibt, start, ende, bestaetigt: true, grund: grund || "",
+            return { ...m, erfassung: { ...(m.erfassung || {}), [`${pid}|${d}`]: { ...bleibt, start, ende, bestaetigt: true, grund: grund || "", pruefstand: PRUEFSTAND.PERSON,
               ...(pause === undefined || pause === null || pause === "" ? {} : { pause: Number(pause) }),
               ...(zweiterAbschnitt ? { zweiterAbschnitt } : {}) } } };
           }, null);

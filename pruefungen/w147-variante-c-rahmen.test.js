@@ -22,6 +22,9 @@
       „monatsabschluss“: die Antwort von POST /api/monatsabschluss und die Dateien, die den Freeze tragen (Scherbe 2026-10,
       Kern, Stände 2–4) — rv 5 und die Herkunft der Zuschläge (zh). Alle Status und alle übrigen Folgen sind unverändert.
       Handmutanten W147: Löschfrist aus (loeschStichtag null) und Horizont 120 → 20 Tage, beide erkannt.
+      Nachtrag P8 (14.12.2026, Prüfzustand der Ist-Zeit): Referenz neu geschrieben. Geändert hat sich nur die Folge
+      „stempel-korrektur“ (Antworten und Dateien mit neu geschriebenen Ist-Zeiten, Feld `pruefstand`). Gegenprobe: ohne
+      das Feld stimmt die alte Referenz.
       Diagnose: W147_ZEIGEN=<Datei> hängt die schreibenden ALT-Antworten an diese Datei an.
 
    Bewusste Abweichungen, etwa für Altfehler nach Betreiberfrage 1, stehen als benannte Einträge in ERLAUBT und

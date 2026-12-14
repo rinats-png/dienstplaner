@@ -324,11 +324,11 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
         <Lab style={{ marginBottom: 11 }}>Stundenkonto über zwölf Monate</Lab>
         {zeigt && (() => { const h = pruefHinweis(m, ym, p.id); return h && (
           <Hinweisband ton="warn" titel={`${h.anzahl} Ist-Zeit${h.anzahl === 1 ? "" : "en"} zur Prüfung · ${h.monat}`} style={{ marginBottom: 14 }}>
-            {h.faelle.map((f) => `${fKurz(f.datum)} (${pruefFallText(f.art)})`).join(", ")}. Bestätigen unter Abrechnungsdaten · Stempelbefunde.
+            {h.faelle.map((f) => `${fKurz(f.datum)} (${pruefFallText(f.art, f.ohnePlan)})`).join(", ")}. Bestätigen unter Abrechnungsdaten · Stempelbefunde.
           </Hinweisband>); })()}
         {zeigt && (() => { const v = vormonateMitPruefung(m, ym, p.id); return v.length > 0 && (
           <Hinweisband ton="warn" titel="Vormonate mit offenen Prüffällen" style={{ marginBottom: 14 }}>
-            {v.map((x) => `${x.monat} (${x.anzahl})`).join(", ")} — dort zählt im Stundenkonto vorläufig die Planzeit.
+            {v.map((x) => `${x.monat} (${x.anzahl})`).join(", ")} — dort zählt im Stundenkonto vorläufig die Planzeit, soweit ein Dienst geplant ist.
           </Hinweisband>); })()}
       <Card style={{ padding: 22, marginBottom: 22 }}>
         {(() => {

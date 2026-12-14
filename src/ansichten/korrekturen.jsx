@@ -14,6 +14,7 @@ import { darf } from "../lib/berechtigung.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { GEO_SPOOFING_TEXT } from "../../server/lib/geo.mjs";
 import { abwesenheitAm } from "../lib/fachlogik.js";
+import { istAutomatisch, AUTOMATISCH_TEXT } from "../../server/lib/pruefstand.mjs";
 import { Monatsabschluss } from "./monatsabschluss.jsx";
 import { KorrekturAntraege } from "./korrekturantraege.jsx";
 import { MonatsKorrektur } from "./monatskorrektur.jsx";
@@ -166,7 +167,7 @@ export function KorrekturKarte({ sitz, akt }) {
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
               <span style={{ minWidth: 90, ...NUM }}>{fKurz(datum)}</span>
               <span style={{ ...NUM }}>Stempel {e.start || "–"}–{e.ende || "–"}</span>
-              {ist && ist.bestaetigt && <span style={{ color: C.dim, ...NUM }}>gilt {ist.start}–{ist.ende}{zweiterZeiten(ist)}{ist.pause !== undefined ? ` · Pause ${ist.pause} min` : ""}</span>}
+              {ist && ist.bestaetigt && <span style={{ color: C.dim, ...NUM }}>gilt {ist.start}–{ist.ende}{zweiterZeiten(ist)}{ist.pause !== undefined ? ` · Pause ${ist.pause} min` : ""}{istAutomatisch(ist) ? ` · ${AUTOMATISCH_TEXT}` : ""}</span>}
               {marken.map((x) => <Pill key={x} size="sm" tone="warn">{MARKIERUNG_TEXT[x] || x}</Pill>)}
               {letzter && <Pill size="sm" tone={letzter.status === "genehmigt" ? "ok" : letzter.status === "abgelehnt" ? "danger" : "accent"}>
                 Antrag {ANTRAG_STATUS_TEXT[letzter.status] || letzter.status}</Pill>}
@@ -280,6 +281,7 @@ export function StempelBefunde({ sitz, ym, akt }) {
               <td style={{ padding: "8px 14px" }}>{ref && ref.name ? ref.name : "–"}</td>
               <td style={{ padding: "8px 14px" }}>{[...(e.markierungen || []), ...(ohneEnde(datum, e, (m.erfassung || {})[`${pid}|${datum}`]) ? ["ENDE_FEHLT"] : [])].map((x) => (
                 <Pill key={x} size="sm" tone="warn">{MARKIERUNG_TEXT[x] || x}</Pill>))}
+                {istAutomatisch((m.erfassung || {})[`${pid}|${datum}`]) && <Pill size="sm" tone="neutral">{AUTOMATISCH_TEXT}</Pill>}
                 {mitPlaus && <PlausHinweise stempel={e} />}
                 {/* Korrekturereignisse (WP-06): das Original steht links, die
                     gültige Ist-Zeit nach der letzten Korrektur hier. */}

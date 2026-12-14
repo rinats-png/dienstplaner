@@ -199,7 +199,7 @@ describe("D-2 /api/stempeln: zwei Paare am geteilten Dienst", () => {
     const e2 = await stempeln("d2-ja", { art: "ende", clientEventId: id(4) });
     expect(e2.status, JSON.stringify(e2)).toBe(200);
     expect(e2).toMatchObject({ abschnitt: 2, zeit: "19:00" });
-    expect(e2.erfassung).toEqual({ start: "06:00", ende: "10:00", bestaetigt: true, grund: "", zweiterAbschnitt: { start: "15:00", ende: "19:00" } });
+    expect(e2.erfassung).toEqual({ start: "06:00", ende: "10:00", bestaetigt: true, grund: "", pruefstand: "automatisch", zweiterAbschnitt: { start: "15:00", ende: "19:00" } });
     m = await stand("d2-ja");
     expect(m.einstempeln[`a1|${TAG}`].abschnitt2).toMatchObject({ start: "15:00", ende: "19:00", ereignisEnde: id(4) });
     expect(istZeitFuer(m, m.personen[0], TAG, GET)).toMatchObject({ std: 8, erfasst: true });

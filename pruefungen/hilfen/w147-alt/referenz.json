@@ -373,13 +373,13 @@
      "schritt": "POST /api/stempel-korrektur LT",
      "status": 200,
      "kopf": "1fbf9744bbb6c9f8b33b3eae70100de2bf95bc04c82b8f4cc85dac9de02a6aa7",
-     "text": "ada450b94ec20e9a5ed3f5f2331f147e2a1ac64a27e1879ea7d540399cc8d636"
+     "text": "d747ce16edf8291946b2d4d21c9f651388e36de1c4cb0a63884a2522b2b6bedc"
     },
     {
      "schritt": "POST /api/bestand/teile LT",
      "status": 200,
      "kopf": "1fbf9744bbb6c9f8b33b3eae70100de2bf95bc04c82b8f4cc85dac9de02a6aa7",
-     "text": "04b53e03f65e790e429191d8085c05cc1fccfdb0bba648f586149b8eadad6c4b"
+     "text": "3cecf4f4917821b18bb1f3da83237d8cfbc025723719384a6950b0fd1e1b1970"
     },
     {
      "schritt": "POST /api/bestand/teile PL",
@@ -391,7 +391,7 @@
      "schritt": "POST /api/stempeln ende A1",
      "status": 200,
      "kopf": "1fbf9744bbb6c9f8b33b3eae70100de2bf95bc04c82b8f4cc85dac9de02a6aa7",
-     "text": "77e0e26a78520c95749aec55bd5c0960c2ff3d761ad20755bdc128afbde7b962"
+     "text": "9334723bdb5ffc07f4103dfa9c7f3513b080a162237f36717074a1780f31e60c"
     }
    ],
    "dateien": {
@@ -423,7 +423,7 @@
     "centric/scherbe%3Aw147-rahmen%3Am1%3A2026-09.json": "0a065f4f524d64a71f3e6e4f5c2adf32848ba59ee3768cc37e00719bee928440",
     "centric/scherbe%3Aw147-rahmen%3Am1%3A2026-10.json": "cec5d2232409d0319a393a167baa8fa4de1af9158734d9ee8641daa2854bfa88",
     "centric/scherbe%3Aw147-rahmen%3Am1%3A2026-11.json": "4f94bc72fae18dacfa937573ed5b5546de9f93bab693623f402293f57aa799e2",
-    "centric/scherbe%3Aw147-rahmen%3Am1%3A2026-12.json": "94db8c1451892e90b76219bab30fd377446c3dd041bc167dc71a82aeec432443",
+    "centric/scherbe%3Aw147-rahmen%3Am1%3A2026-12.json": "5a45a0fdfc5a086c16a0d4879268e41baa734519e075ce57a11ecd02e80c56e0",
     "centric/scherbe%3Aw147-rahmen%3Am1%3A2027-01.json": "70e167d101c33e860ffff5f89f686e1ea7e90f2cafa2b6da5dec97cdbcacf0a7",
     "centric/scherbe%3Aw147-rahmen%3Am1%3A2027-02.json": "a29cfa777d3d5253e012cc69056dba6ce4d709a85ba885831ab8909c256955bf",
     "centric/scherbe%3Aw147-rahmen%3Am2%3A2024-09.json": "a1a80d1d084e7b414cda7190caecb3aa721c29d3907124271cbf0ee428f547fa",
@@ -458,9 +458,9 @@
     "centric/scherbe%3Aw147-rahmen%3Am2%3A2027-02.json": "30ecd3c099d86f21f95118a82eae557144f653ec9c5d2d8d0cd1400b6f09f183",
     "centric/stand%3Aw147-rahmen%3A1.json": "21bc53941a7b3dd798a830e50509c09cc149450ce384cb4e4e5e5d74b801d765",
     "centric/stand%3Aw147-rahmen%3A2.json": "cbd36c47d6924ce5db2901bf84b9b1427f5384dc45b79e47a2a6100c869029d2",
-    "centric/stand%3Aw147-rahmen%3A3.json": "f304a02c2ea9bf2f1a46ef336b55333642045ed94f9378fe23c395e54bad004d",
-    "centric/stand%3Aw147-rahmen%3A4.json": "4785b91ab9d36a2039814df51e7a1856f2a65473d97ab0a62f846f60eee525eb",
-    "centric/stand%3Aw147-rahmen%3A5.json": "93dc6a76b20a3feee9e5321a34a0d5e9e943690180893135069866fde07ed419",
+    "centric/stand%3Aw147-rahmen%3A3.json": "17c7078f4f815396840a0d3c758c5b25fe84126c1a890fa864b6f897a31837f0",
+    "centric/stand%3Aw147-rahmen%3A4.json": "3edb107eefdca1915f2290fb38d050a64c71397398f23ce9d5c587b57f466797",
+    "centric/stand%3Aw147-rahmen%3A5.json": "4fecdb6ca530e3dbd1defb4b0ca5be25e919a2efba20464dab6bb51e3485b1ef",
     "centric/stand%3Aw147-rahmen%3Aaktuell.json": "47717951cc35d5d7b33eec362f71698b330d8a06bf9a1da10e1e5c2333d2b425",
     "centric/widerrufbuch%3Aanker.json": "bb9cff9e7585a4a7e48413ed9f07785a96d5f0cd016613706f2fd291c758a034"
    }

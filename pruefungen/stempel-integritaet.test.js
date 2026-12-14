@@ -207,7 +207,7 @@ describe("Korrektur nur als Ereignis (/api/stempel-korrektur)", () => {
     expect(korrekturen[0]).toMatchObject({ vorher: { start: "06:02", ende: "14:01", bestaetigt: true },
       nachher: { start: "06:02", ende: "15:30" }, wer: { personId: "l1", rolle: "leitung" }, grund: "Übergabe dauerte länger" });
     expect(Date.parse(korrekturen[0].wann)).toBeGreaterThan(Date.now() - 60000);
-    expect(g.erfassung[k]).toEqual({ start: "06:02", ende: "15:30", bestaetigt: true, grund: KORRIGIERT_TEXT, korrigiert: true });
+    expect(g.erfassung[k]).toEqual({ start: "06:02", ende: "15:30", bestaetigt: true, grund: KORRIGIERT_TEXT, korrigiert: true, pruefstand: "person" });
     /* Ist-Berechnung (Konto, Lohn, Export lesen dieselbe Erfassung): die korrigierte Zeit. */
     const ist = istZeitFuer(g, g.personen.find((p) => p.id === "a1"), GESTERN, g.dienstarten[0]);
     expect(ist).toMatchObject({ erfasst: true });

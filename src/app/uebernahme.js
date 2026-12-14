@@ -14,6 +14,7 @@
    ========================================================================== */
 
 import { personalnummerNorm, fruehereNummern } from "../../server/lib/personalnummer.mjs";
+import { bestaetigtText } from "../../server/lib/pruefstand.mjs";
 
 const objekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const gleich = (a, b) => {
@@ -98,7 +99,7 @@ export function abweichungText({ meiner, gespeichert }) {
     const t = [e.start ? `${e.start}–${e.ende || "?"}` : "keine Ist-Zeit"];
     if (anders("pause") && e.pause !== undefined && e.pause !== null) t.push(`Pause ${e.pause} Min.`);
     if (anders("zweiterAbschnitt")) t.push(e.zweiterAbschnitt ? `zweiter Abschnitt ${e.zweiterAbschnitt.start}–${e.zweiterAbschnitt.ende}` : "ohne zweiten Abschnitt");
-    if (anders("bestaetigt") && e.start) t.push(e.bestaetigt ? "bestätigt" : "nicht bestätigt");
+    if (anders("bestaetigt") && e.start) t.push(bestaetigtText(e));
     if (e.selbstauskunft) t.push("mit Selbstauskunft");
     return t.join(", ");
   });

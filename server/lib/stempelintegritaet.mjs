@@ -64,6 +64,7 @@ import { regelHinweise, pauseZuLang, uhrDauerAbweichend } from "./zeitregeln.mjs
 import { gemesseneDauerMin, dauerMinText } from "./istdaten.mjs";
 import { ketteAn } from "./kette.mjs";
 import { zweiterAbschnittLage } from "./schutzpruefung.mjs";
+import { PRUEFSTAND } from "./pruefstand.mjs";
 import { geteilterPlanDienst } from "./modul-stempelabschnitt.mjs";
 import { synchron, TAKT } from "./nachgeben.mjs";
 import { schreibwegPruefen } from "./zeitmodell.mjs";
@@ -740,7 +741,7 @@ export function korrekturAnhaengen(m, k, wer, jetzt, id, opt = {}) {
      UNGEPLANTER_DIENST bekommt sie mit jeder Prüfung durch die Leitung —
      auch wenn die vorige Ist-Zeit sie nicht trug (DAUER_NULL, frühere
      Korrektur ohne Marke; WP-14b, M3): Sonst zählte der Tag nie. */
-  const erfassung = { start, ende, bestaetigt: true, grund: KORRIGIERT_TEXT, korrigiert: true,
+  const erfassung = { start, ende, bestaetigt: true, grund: KORRIGIERT_TEXT, korrigiert: true, pruefstand: PRUEFSTAND.PERSON,
     ...(pauseGegeben ? { pause } : (objekt(alt) && alt.pause !== undefined ? { pause: alt.pause } : {})),
     ...((objekt(alt) && alt.ungeplant === true) || ohnePlan ? { ungeplant: true } : {}),
     ...(zweiterAbschnitt ? { zweiterAbschnitt } : {}) };

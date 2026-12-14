@@ -48,6 +48,8 @@
      Protokoll und Server bleiben unverändert.
    ========================================================================== */
 
+import { bestaetigtText } from "../../server/lib/pruefstand.mjs";
+
 export const TEILWEG_FORMAT = 1;
 
 /** Zellfelder: flache Schlüssel/Wert-Paare `Person|JJJJ-MM-TT` (wie server/lib/teilweg.mjs ZELLFELDER). */
@@ -735,7 +737,7 @@ function zellwertText(feld, w, m) {
     const d = Array.isArray(m && m.dienstarten) ? m.dienstarten.find((x) => x && x.id === w) : null;
     return d && d.name ? `${d.name} (${w})` : String(w);
   }
-  if (objekt(w) && (w.start || w.ende)) return `${w.start || "?"}–${w.ende || "?"}${w.bestaetigt ? ", bestätigt" : ""}`;
+  if (objekt(w) && (w.start || w.ende)) return `${w.start || "?"}–${w.ende || "?"}${w.bestaetigt ? `, ${bestaetigtText(w)}` : ""}`;
   return typeof w === "string" ? w : "geändert";
 }
 

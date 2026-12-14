@@ -13,7 +13,7 @@ import { NUM } from "../ui/thema.js";
 import { darf } from "../lib/berechtigung.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { vormonateMitPruefung } from "../istdaten.js";
-import { UNGEPLANT_PRUEFUNG_TEXT, PAUSE_ANWESENHEIT_TEXT } from "../istdaten.js";
+import { UNGEPLANT_PRUEFUNG_TEXT, PRUEFUNG_OHNE_PLAN_TEXT, PAUSE_ANWESENHEIT_TEXT } from "../istdaten.js";
 import { Lohnausgabe } from "./lohnausgabe.jsx";
 import { StempelBefunde } from "./korrekturen.jsx";
 import { ZuschlagsregelnEditor } from "../komponenten/lohnvorbereitung.jsx";
@@ -58,13 +58,13 @@ export function Abrechnungsdaten({ sitz, ym, setYm, akt }) {
       {!pruefOffen && pruefVor.length > 0 && reiter !== "stempel" && (
         <Hinweisband ton="warn" titel="Vormonate mit offenen Prüffällen" style={{ marginBottom: 18 }}
           aktion={<Btn size="sm" onClick={() => setReiter("stempel")}>Zur Prüfliste</Btn>}>
-          {pruefVor.map((v) => `${v.monat} (${v.anzahl})`).join(", ")}. Dort zählt im Stundenkonto vorläufig die Planzeit.
+          {pruefVor.map((v) => `${v.monat} (${v.anzahl})`).join(", ")}. Dort zählt im Stundenkonto vorläufig die Planzeit, soweit ein Dienst geplant ist.
         </Hinweisband>)}
       {pruefOffen && reiter !== "stempel" && (
         <Hinweisband ton="warn" titel={`${pruefOffen.anzahl} Ist-Zeit${pruefOffen.anzahl === 1 ? "" : "en"} zur Prüfung · ${pruefOffen.monat}`}
           style={{ marginBottom: 18 }}
           aktion={<Btn size="sm" onClick={() => setReiter("stempel")}>Zur Prüfliste</Btn>}>
-          {pruefOffen.text} Betroffene Tage sind in der Lohnausgabe gekennzeichnet („{ZUR_PRUEFUNG_TEXT}" bzw. „{UNGEPLANT_PRUEFUNG_TEXT}").
+          {pruefOffen.text} Betroffene Tage sind in der Lohnausgabe gekennzeichnet („{ZUR_PRUEFUNG_TEXT}" bzw. „{UNGEPLANT_PRUEFUNG_TEXT}"){pruefOffen.faelle.some((f) => f.ohnePlan) && ` — an Tagen ohne geplanten Dienst „${PRUEFUNG_OHNE_PLAN_TEXT}“`}.
           Der Export (Zuschläge) und die Lohnausgabe fragen vor dem Download nach.
         </Hinweisband>)}
       {pauseFaelle && reiter !== "stempel" && (

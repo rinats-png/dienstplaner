@@ -13,7 +13,16 @@ import { rolle, anzahlWort } from "../lib/rollen.js";
 import { Logo } from "../ui/logo.jsx";
 import { AblaufUebersicht } from "../komponenten/uebersichten-2.jsx";
 import { useDialogFokus } from "../ui/dialogfokus.js";
+import { giltAlsIst, pruefstandVon, PRUEFSTAND, AUTOMATISCH_TEXT, OHNE_ANGABE_TEXT } from "../../server/lib/pruefstand.mjs";
 
+
+/* P8: „bestätigt“ zählt nur gültige Zeiten mit belegter Person — ohne Prüfangabe und automatisch Übernommenes getrennt. */
+function zeitenStand(m) {
+  const staende = Object.values(m.erfassung || {}).filter(giltAlsIst).map(pruefstandVon);
+  const zahl = (s) => staende.filter((x) => x === s).length;
+  const ohne = zahl(PRUEFSTAND.OHNE_ANGABE), auto = zahl(PRUEFSTAND.AUTOMATISCH);
+  return `${zahl(PRUEFSTAND.PERSON)} bestätigte Zeiten${ohne ? ` · ${ohne} ${OHNE_ANGABE_TEXT}` : ""}${auto ? ` · ${auto} ${AUTOMATISCH_TEXT}` : ""}`;
+}
 
 /**
  * Der Betriebsablauf in sechs Stationen. Jede Station nennt die zuständige
@@ -78,7 +87,7 @@ export const ABLAUF = [
     was: "Beschäftigte stempeln ein, bestätigen Zeiten, stellen Anträge und Tauschgesuche. Die Schichtverantwortung schließt Lücken, die Planung entscheidet Anträge.",
     warum: "Hier entsteht die Wahrheit über den Monat — Grundlage für Stundenkonten, Zuschläge und Abrechnung.",
     fertig: (m) => Object.keys(m.erfassung || {}).length > 0 || (m.anfragen || []).length > 0,
-    stand: (m) => `${Object.keys(m.erfassung || {}).length} bestätigte Zeiten · ${(m.anfragen || []).length} Vorgänge`,
+    stand: (m) => `${zeitenStand(m)} · ${(m.anfragen || []).length} Vorgänge`,
   },
 ];
 
