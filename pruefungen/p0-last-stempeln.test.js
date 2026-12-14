@@ -512,6 +512,36 @@ describe("offene Korrekturrevision", () => {
   });
 });
 
+describe("laufende Korrektur und knapper Speicher", () => {
+  it("Reicht er für die Rechnung der Mitwirkenden nicht: 503 ohne Speichern, derselbe Stempel geht später durch", async () => {
+    vi.setSystemTime(new Date("2026-11-12T05:00:00Z"));
+    const raum = "p0-last-zu-gross";
+    const { kontoSchreiben } = await import("../server/lib/konten.mjs");
+    const { ablageSchluessel } = await import("../server/lib/codes.mjs");
+    /* Offen ist der Dezember: Der Stempel im November liegt davor, dort entscheidet der Fingerabdruck. */
+    await B.bestandSchreiben(laden(), raum, { version: 9, mandanten: [{ id: "m1", name: "Haus", einheiten: [{ id: "e1", name: "WB 1" }],
+      dienstarten: [], personen: [{ id: "p0", vorname: "V", nachname: "N0", rolle: "mitarbeiter", bereich: "e1",
+        zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] }], abweichungen: {}, abwesenheiten: [], erfassung: {}, einstempeln: {},
+      monatsabschluss: { "2026-12": { korrektur: { offen: true, anlass: "fehler", grund: "Prüfung bei knappem Speicher" } } } }] },
+      { durch: "Pruefung" });
+    await kontoSchreiben(laden(), ablageSchluessel("ENGP-0000-0001"), { name: "Probe", betrieb: 0, mandantId: "m1",
+      angelegt: "2026-01-01T00:00:00.000Z", bestand: raum, rolle: "mitarbeiter", person: "p0" });
+    const { token } = await anfrage("/api/anmelden", { rumpf: { zugangscode: "ENGP-0000-0001" } });
+    const rumpf = { art: "start", clientEventId: "11111111-2222-4333-8444-555555555555" };
+    const vorher = LG.LESEGRENZE.heap;
+    LG.LESEGRENZE.heap = () => ({ heap_size_limit: 1, used_heap_size: 1 });
+    LG.lesegrenzeZuruecksetzen();
+    let abgewiesen;
+    try { abgewiesen = await anfrage("/api/stempeln", { token, rumpf }); }
+    finally { LG.LESEGRENZE.heap = vorher; }
+    expect(abgewiesen).toMatchObject({ status: 503, code: "KORREKTUR_SPEICHER" });
+    expect((await B.bestandLesen(laden(), raum)).bestand.mandanten[0].einstempeln).toEqual({});
+    expect((await anfrage("/api/stempeln", { token, rumpf })).status).toBe(200);
+    const m = (await B.bestandLesen(laden(), raum)).bestand.mandanten[0];
+    expect(Object.keys(m.einstempeln)).toEqual(["p0|2026-11-12"]);
+  });
+});
+
 describe("Frist und Kennung beim gemeinsamen Lesen", () => {
   it("wer zu lange wartet, geht allein; die anderen warten weiter", async () => {
     let auf;
