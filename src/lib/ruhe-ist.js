@@ -9,6 +9,7 @@
 import { addDays, RUHEZEIT_GESETZ, ruhezeitStunden, ruhezeitAusgenommen } from "../../server/lib/regelwerk.mjs";
 import { abs2Lage, abs2PersonAusgeschlossen, abs2Heute, istAbs2Verkuerzung } from "../../server/lib/ruhezeit-ausnahme.mjs";
 import { istVerfuegbar } from "../istdaten.js";
+import { giltAlsIst } from "../../server/lib/pruefstand.mjs";
 import { personTag } from "./fachlogik.js";
 
 const UHR = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -25,7 +26,7 @@ function erfasst(m, p, datum) {
   const id = personTag(m, p, datum).dienstId;
   const plan = id ? (m.dienstarten || []).find((x) => x.id === id) : null;
   if (ruhezeitAusgenommen(plan)) return null;
-  const sicher = !!ist && ist.bestaetigt === true;
+  const sicher = giltAlsIst(ist);
   let q = null;
   if (ist && uhr(ist.start) && uhr(ist.ende)) q = ist;
   else if (sicher && !ist.start && !ist.ende) q = plan;                      // „wie geplant“ bestätigt

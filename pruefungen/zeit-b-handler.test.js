@@ -230,23 +230,27 @@ afterAll(async () => {
    nie durch einen ZEIT-B-Schritt-PR (Regel Teil B, Kopf). ------------------------------------------------------- */
 /* Nachgeführt (Betreiberentscheidung 13.12. Nr. 5B, Rechenstand 5): nacht.exporte (Nacht nach gestempelter, bestätigter
    Ist-Zeit 21:58–06:03 statt Plan 22:00–06:00), geschlossen.abdruck/monatsabschluss (rv 5, Herkunft zh im Freeze). */
+/* Nachgeführt (Entscheidung P8, 14.12.2026, Prüfzustand der Ist-Zeit): Neu geschriebene Ist-Zeiten tragen das Feld
+   `pruefstand`. Deshalb ändern sich `erfassung` und istAbdruck der Abläufe mit Ist-Zeit (bei `geschlossen` damit auch
+   monatsabschluss). Stempel, Antworten und Exporte unverändert; Teil A (zeit-b-altdaten) grün. Gegenprobe: ohne das Feld
+   gelten die vorigen Werte. */
 const ERWARTET = {
   tagdienst: {
     antworten: ["stempeln 200", "stempeln 200", "stempel-korrektur 200", "korrektur-antrag 200"],
-    einstempeln: "af61236fc959af3bd81816e2e53c0369", erfassung: "dd6f42bedc10df8efb20a346aca82c9f", monatsabschluss: "44136fa355b3678a1146ad16f7e8649e",
-    abdruck: {"2026-11": "81daad124bec8a5ca345923d58dcb14a"},
+    einstempeln: "af61236fc959af3bd81816e2e53c0369", erfassung: "1bc580120f5e0ead08be9f182d43ebff", monatsabschluss: "44136fa355b3678a1146ad16f7e8649e",
+    abdruck: {"2026-11": "744a46a6a6202dd06b6dfe3bffd2a9ce"},
     exporte: {"2026-11": {"zeilen": "4f53cda18c2baa0c0354bb5f9a3ecbe5", "datei": "1a52e5f5a989665130a2af241816b261"}},
   },
   nacht: {
     antworten: ["stempeln 200", "stempeln 200"],
-    einstempeln: "c7cbc4bff0664359491452dbe9518bdf", erfassung: "2b5eb58b8ce9fd92993bfc51610381f6", monatsabschluss: "44136fa355b3678a1146ad16f7e8649e",
-    abdruck: {"2026-11": "e143d9056f0435d0a65d431eabd39234"},
+    einstempeln: "c7cbc4bff0664359491452dbe9518bdf", erfassung: "32efc755a18101b74ef9a25bb340417d", monatsabschluss: "44136fa355b3678a1146ad16f7e8649e",
+    abdruck: {"2026-11": "751c8cc63921ca6bd054da553800671c"},
     exporte: {"2026-11": {"zeilen": "b6ab96a694acd5284dbcf7beec6203f2", "datei": "98c62be219130d46752fa8511883caea"}},
   },
   grenze20h: {
     antworten: ["stempeln 200", "stempeln 200", "stempeln 200", "stempeln 200"],
-    einstempeln: "0532d5ad226c25c4eae80eb6e429ed85", erfassung: "665f5d4a3c5557730cd70de0f06a817d", monatsabschluss: "44136fa355b3678a1146ad16f7e8649e",
-    abdruck: {"2026-11": "c09a136f8be5bcaa4f9fa0d3c4262c7b"},
+    einstempeln: "0532d5ad226c25c4eae80eb6e429ed85", erfassung: "5abd24aa9523316c9c1b907948573d91", monatsabschluss: "44136fa355b3678a1146ad16f7e8649e",
+    abdruck: {"2026-11": "eade30e0b94f1f717d51ed7e83916db9"},
     exporte: {"2026-11": {"zeilen": "4f53cda18c2baa0c0354bb5f9a3ecbe5", "datei": "1a52e5f5a989665130a2af241816b261"}},
   },
   f1: {
@@ -257,26 +261,26 @@ const ERWARTET = {
   },
   offline: {
     antworten: ["stempeln 200", "stempeln 200", "stempeln 200", "stempeln 200", "stempeln 200", "stempeln 200", "stempeln 200", "stempeln 200", "stempeln 200"],
-    einstempeln: "c88d0e86e525e46d195b47b33c4a81cb", erfassung: "ba4f4b2b07e81307e2bc20465d1d4d88", monatsabschluss: "44136fa355b3678a1146ad16f7e8649e",
-    abdruck: {"2026-11": "484217ecf5bd90b95a3a899527b8465b"},
+    einstempeln: "c88d0e86e525e46d195b47b33c4a81cb", erfassung: "c51325aaa9a3ae2aa9b3efe7463a79f3", monatsabschluss: "44136fa355b3678a1146ad16f7e8649e",
+    abdruck: {"2026-11": "8144a1498b3de5c9a9fed4948fee58a6"},
     exporte: {"2026-11": {"zeilen": "4f53cda18c2baa0c0354bb5f9a3ecbe5", "datei": "1a52e5f5a989665130a2af241816b261"}},
   },
   fruehjahr: {
     antworten: ["stempeln 200", "stempeln 200"],
-    einstempeln: "a71536e828112337396d1a5ab642b15a", erfassung: "7ed633c26ff19e616d579a38d90bb0bf", monatsabschluss: "44136fa355b3678a1146ad16f7e8649e",
-    abdruck: {"2026-03": "745c655208b61e06e6d1f81b9e3eb060"},
+    einstempeln: "a71536e828112337396d1a5ab642b15a", erfassung: "03f3ca03a60203a4fd961f914986d764", monatsabschluss: "44136fa355b3678a1146ad16f7e8649e",
+    abdruck: {"2026-03": "a7f5f523c21841f7fd0b025c5653e26d"},
     exporte: {"2026-03": {"zeilen": "a924113907f258e1242e2068cd94d300", "datei": "f713398aeb1c20b38c68f349659eee06"}},
   },
   herbst: {
     antworten: ["stempeln 200", "stempeln 200"],
-    einstempeln: "543c43be62f36b4201b64caf51ce17ec", erfassung: "c6112db5dfac74cb1eb6cf904bc11e19", monatsabschluss: "44136fa355b3678a1146ad16f7e8649e",
-    abdruck: {"2026-10": "8017feda42d7dfed1558dbbe308669e2"},
+    einstempeln: "543c43be62f36b4201b64caf51ce17ec", erfassung: "945f40fcc13a84a4ee470bcb96bb6c8f", monatsabschluss: "44136fa355b3678a1146ad16f7e8649e",
+    abdruck: {"2026-10": "f2b03848c9486995d9af3b1cd3e1243b"},
     exporte: {"2026-10": {"zeilen": "92b749daf8ee7c609e935676eaa2613b", "datei": "e1fc9c601451f30bb2f6995852563c13"}},
   },
   monatsgrenze: {
     antworten: ["stempeln 200", "stempeln 200"],
-    einstempeln: "37756e68314c3ee23d0bce141fd9b827", erfassung: "284c2428d692c1832adf3780d8864c1d", monatsabschluss: "44136fa355b3678a1146ad16f7e8649e",
-    abdruck: {"2026-10": "f7a4bd494aeda892a31991293470d1f8"},
+    einstempeln: "37756e68314c3ee23d0bce141fd9b827", erfassung: "17987d301d383aa56d325d9afc504292", monatsabschluss: "44136fa355b3678a1146ad16f7e8649e",
+    abdruck: {"2026-10": "60cd5f3866b819dfdee870b525b752c1"},
     exporte: {"2026-10": {"zeilen": "70bc28af5f2bbd16732dc4f68590b8c5", "datei": "5ff6acabe9781fb237ed8fea9b4116c0"}},
   },
   /* E-6 D-1c (W10 M-5, Nachbarpaket nach REGEL TEIL B): Der Abschluss schreibt Rechenstand 4 statt 3 (rv im Verzeichnis
@@ -284,14 +288,14 @@ const ERWARTET = {
      Ablaufs. Stempel, Erfassung, Antworten und alle übrigen Abläufe unverändert; Teil A (zeit-b-altdaten) grün. */
   geschlossen: {
     antworten: ["stempeln 200", "stempeln 200", "stempeln 200", "monatsabschluss 200", "stempeln 409 MONAT_ABGESCHLOSSEN", "stempeln 409 MONAT_ABGESCHLOSSEN"],
-    einstempeln: "3e97a126905fd07a38a34aa6966af421", erfassung: "f6ab0d16a90375e34a1afb401393b6fe", monatsabschluss: "83658ffb302596cd1bc787ff6936cd1a",
-    abdruck: {"2026-10": "a118782bea206ef1a3a2a6987ae8b959"},
+    einstempeln: "3e97a126905fd07a38a34aa6966af421", erfassung: "7b77e56229b0e25362b67093c71234d4", monatsabschluss: "c0da99e0769c67d0aed29d633a9c6b93",
+    abdruck: {"2026-10": "3db506d92ee57d2e11e25bc1978555ee"},
     exporte: {},
   },
   wiederholung: {
     antworten: ["stempeln 200", "stempeln 200", "stempeln 200", "stempeln 200", "stempeln 422 STEMPEL_EREIGNIS_WIDERSPRUCH"],
-    einstempeln: "098eae08f3dfd312348c5019b2e3fb26", erfassung: "9541ff9223599d25ffbcdfc8a7117b1e", monatsabschluss: "44136fa355b3678a1146ad16f7e8649e",
-    abdruck: {"2026-11": "3614b678d16d4118a58628475de9aec2"},
+    einstempeln: "098eae08f3dfd312348c5019b2e3fb26", erfassung: "cbfcb812f9d93062c26d8752e31286ce", monatsabschluss: "44136fa355b3678a1146ad16f7e8649e",
+    abdruck: {"2026-11": "40f3bb7aaae456ddd441e13f74cde55d"},
     exporte: {"2026-11": {"zeilen": "4f53cda18c2baa0c0354bb5f9a3ecbe5", "datei": "1a52e5f5a989665130a2af241816b261"}},
   },
 };

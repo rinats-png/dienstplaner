@@ -103,7 +103,7 @@ describe("GD2 ungeteilte Dienste unverändert", () => {
       abweichung: { abweichend: true, marken: ["BEGINN", "ENDE", "DAUER", "PAUSE"], beginnMin: -30, endeMin: 60, dauerMin: 90, pauseMin: -15,
         plan: { dienst: "Früh", start: "06:00", ende: "14:00", pause: 30 } }, stempel: "keiner", entschieden: null } }));
     const f = freigeben(r.mandant, "a2");
-    expect(Object.keys(f.eintrag)).toEqual(["start", "ende", "bestaetigt", "grund", "pause", "selbstauskunft"]);
+    expect(Object.keys(f.eintrag)).toEqual(["start", "ende", "bestaetigt", "grund", "pause", "pruefstand", "selbstauskunft"]);        // P8: Freigabe = durch eine Person
   });
 
   it("zweiterAbschnitt: null wird übergangen, ein Abschnitt wird nicht still verworfen, sondern abgewiesen", () => {

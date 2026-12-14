@@ -18,6 +18,7 @@ import { modulAktiv } from "./branchenmodule.mjs";
 import { istGeteilt, geteilteZeiten } from "./modul-geteilterdienst.mjs";
 import { dienstAm } from "./fachpruefung.mjs";
 import { zweiterAbschnittLage } from "./schutzpruefung.mjs";
+import { PRUEFSTAND } from "./pruefstand.mjs";
 import { offenerBeginn, langerDienstGrenze, geplanterDienst } from "./zeiterfassung.mjs";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -166,8 +167,8 @@ export function erfassungZweiterAbschnitt(erf, alt, a2, { pruefen: zusatz = fals
   const lang = gueltig && Number.isFinite(langMinuten);
   const pruefen = !gueltig || lang || zusatz || ZWEITES_PAAR_PRUEFEN.some((x) => mk.includes(x));
   if (!pruefen || erf.bestaetigt !== true) return { ...erf, zweiterAbschnitt };
-  if (lang) return { ...erf, zweiterAbschnitt, bestaetigt: false,
+  if (lang) return { ...erf, zweiterAbschnitt, bestaetigt: false, pruefstand: PRUEFSTAND.ZUR_PRUEFUNG,
     grund: `LANGER_DIENST: ${Math.round(Number(langMinuten) / 6) / 10} Stunden in beiden Abschnitten — bitte prüfen` };
-  return { ...erf, zweiterAbschnitt, bestaetigt: false,
+  return { ...erf, zweiterAbschnitt, bestaetigt: false, pruefstand: PRUEFSTAND.ZUR_PRUEFUNG,
     grund: `${GETEILT_PRUEFEN}: zweites Stempelpaar ${a2.start}–${a2.ende} ${gueltig ? "mit Kennzeichen" : "passt nicht hinter das erste"} — bitte prüfen` };
 }

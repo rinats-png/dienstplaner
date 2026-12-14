@@ -27,6 +27,7 @@
    ========================================================================== */
 import { dauerAm } from "./regelwerk.mjs";
 import { pauseZuLang } from "./zeitregeln.mjs";
+import { istPrueffall } from "./pruefstand.mjs";
 
 export const ISTDATEN_TEXT = "Ist-Arbeitszeit für diese Rolle nicht personenbezogen verfügbar.";
 
@@ -144,8 +145,12 @@ export function ungeplanterDienst(m, p, d) {
  * @returns {Array<{personId: string, datum: string, erfassung: object}>}
  */
 export function erfassungenZurPruefung(m, ym) {
+  return erfassungenImMonat(m, ym, zurPruefung);
+}
+
+function erfassungenImMonat(m, ym, trifft) {
   return Object.entries((m && m.erfassung) || {})
-    .filter(([k, e]) => String(k).split("|")[1] && String(k).split("|")[1].startsWith(ym) && zurPruefung(e))
+    .filter(([k, e]) => String(k).split("|")[1] && String(k).split("|")[1].startsWith(ym) && trifft(e))
     .map(([k, e]) => ({ personId: String(k).split("|")[0], datum: String(k).split("|")[1], erfassung: e }))
     .sort((a, b) => a.datum.localeCompare(b.datum));
 }
@@ -190,11 +195,13 @@ const MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "A
 /**
  * Der Hinweis für Lohnausgabe und Stundenkonto, solange im Monat Ist-Zeiten
  * zur Prüfung offen sind — dort zählt sonst still die Planzeit (WP-17, W1).
+ * P8: dieselben Prüffälle wie beim Monatsabschluss (istPrueffall), also auch ein Eintrag ohne `bestaetigt`, den die
+ * Stempelbefunde (erfassungenZurPruefung) nicht zum Bestätigen anbieten — vorher sperrte er den Abschluss, der Export schwieg.
  * Mit `personId` nur die Fälle dieser Person. Ohne offene Fälle null.
  * @returns {null | {anzahl: number, monat: string, faelle: Array<{personId: string, datum: string, art: string}>, lang: number, ungeplant: number, text: string}}
  */
 export function pruefHinweis(m, ym, personId) {
-  const faelle = erfassungenZurPruefung(m, ym)
+  const faelle = erfassungenImMonat(m, ym, (e) => zurPruefung(e) || istPrueffall(e))
     .filter((f) => personId === undefined || personId === null || String(f.personId) === String(personId))
     .map(({ personId: pid, datum, erfassung }) => ({ personId: pid, datum, art: istUngeplant(erfassung) || ohnePlanDauerNull(m, pid, datum, erfassung) ? "ungeplant" : "lang" }));
   if (!faelle.length) return null;

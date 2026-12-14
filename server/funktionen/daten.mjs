@@ -163,6 +163,7 @@ import { bestandTarifbindungFehler, TARIFBINDUNG_UNGUELTIG_CODE } from "../lib/t
 import { wachbuchAnhaengen, wachbuchEintragRolle, WACHBUCH_RUMPF_MAX, WB } from "../lib/modul-wachbuchweg.mjs";
 import { objektberichtAbfrage, objektberichtErzeugen, objektberichtRolle, OB } from "../lib/modul-objektberichtweg.mjs";
 import { zweitesPaar, zweitesPaarFehltPruefer, zweitesPaarGrenze, erfassungZweiterAbschnitt, paarUeberLuecke, GETEILT_PRUEFEN } from "../lib/modul-stempelabschnitt.mjs";
+import { vomStempel } from "../lib/pruefstand.mjs";
 import { bereichsprotokollArchivieren, bereichsprotokollArchivierbar, ARCHIV_ENTFERNEN_FREIGEGEBEN, ARCHIV_ENTFERNEN_GESPERRT,
   bereichsArchivBeantragen, bereichsArchivBestaetigen, bereichsArchivZurueckziehen, ARCHIV_VIER_AUGEN_PFLICHT } from "../lib/modul-bereichsplan.mjs";
 import { planerAktion, planerAktionErlaubt, rueckgaengigListeAusgeben } from "../lib/planer-aktion.mjs";
@@ -4010,7 +4011,7 @@ async function behandeln(req, context, ctx) {
             eintraege.erfassung = {
               /* Dauer 0 vor ungeplant: Bestätigt würde 06:00–06:00 als 24 Stunden zählen. */
               /* WP-14b (M3): ohne Plan auch mit der Marke ungeplant — nach der Korrektur zählt der Tag. */
-              [k]: mitPause(dauerNull
+              [k]: vomStempel(mitPause(dauerNull
                 ? { start: neu.start, ende: zeit, bestaetigt: false, ...(ungeplant ? { ungeplant: true } : {}),
                   grund: "DAUER_NULL: Beginn und Ende in derselben Minute — Zeiten bitte über die Korrektur eintragen" }
                 : uhrAbweichend
@@ -4031,7 +4032,7 @@ async function behandeln(req, context, ctx) {
                 : offlinePruefen
                   ? { start: neu.start, ende: zeit, bestaetigt: false,
                     grund: "OFFLINE_PRUEFEN: offline gestempelt (spät eingegangen, Uhr des Geräts abweichend oder älter als 48 Stunden) — bitte prüfen" }
-                  : { start: neu.start, ende: zeit, bestaetigt: true, grund: "" }) };
+                  : { start: neu.start, ende: zeit, bestaetigt: true, grund: "" })) };
           }
           /* Unter der gehaltenen Sperre kommt bestandSchreiben bzw. teileSchreiben ohne Warten
              durch (Wiedereintritt, lib/raumsperre.mjs). */

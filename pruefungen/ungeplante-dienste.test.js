@@ -153,7 +153,7 @@ describe("Server: /api/stempeln ohne Plan (Ereignisweg) und Bestätigung durch d
     expect(e1.erfassung).toMatchObject({ start: "06:00", ende: "14:00", bestaetigt: false, ungeplant: true });
     expect(e1.erfassung.grund).toMatch(/^UNGEPLANT: 8 Stunden/);
     const e2 = await anfrage("/api/stempeln", { token: await sitzung("a2", "mitarbeiter"), rumpf: { art: "ende" } });
-    expect(e2.erfassung).toEqual({ start: "06:00", ende: "14:00", bestaetigt: true, grund: "" });
+    expect(e2.erfassung).toEqual({ start: "06:00", ende: "14:00", bestaetigt: true, grund: "", pruefstand: "automatisch" });
     const m = await mandant();
     expect(m.erfassung[`a1|${TAG}`]).toEqual(e1.erfassung);
     expect(m.einstempeln[`a1|${TAG}`]).toMatchObject({ start: "06:00", ende: "14:00" });
@@ -174,7 +174,7 @@ describe("Server: /api/stempeln ohne Plan (Ereignisweg) und Bestätigung durch d
   it("Schichtverantwortung (H8+): Ist-Zeit des Bereichs mit Marke ungeplant, ohne Grund, ohne fremden Stempel", async () => {
     const r = await anfrage("/api/bestand", { methode: "GET", token: await sitzung("s1", "subplaner") });
     const m = r.bestand.mandanten[0];
-    expect(m.erfassung[`a1|${TAG}`]).toEqual({ start: "06:00", ende: "14:00", bestaetigt: false, ungeplant: true });
+    expect(m.erfassung[`a1|${TAG}`]).toEqual({ start: "06:00", ende: "14:00", bestaetigt: false, ungeplant: true, pruefstand: "zur_pruefung" });
     expect((m.einstempeln || {})[`a1|${TAG}`]).toBeUndefined();
     expect(r.roh).not.toMatch(/UNGEPLANT: 8 Stunden/);
   });

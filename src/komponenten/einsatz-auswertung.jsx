@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import * as SP from "../speicher.js";
 import { auswertungAn } from "../lib/auswertung-schalter.js";
 import { fKurz, zeitpunktText } from "../lib/datum.js";
+import { AUTOMATISCH_TEXT, PRUEFSTAND } from "../../server/lib/pruefstand.mjs";
 import { Btn, Card, Field, Inp, Sel } from "../ui/bausteine.jsx";
 import { krankRolle } from "../lib/berechtigung.js";
 
@@ -21,7 +22,7 @@ function Zeile({ e, monat }) {
   const anteil = a && a.jeMonat && a.jeMonat[monat];
   const zuschlag = anteil ? Object.keys(ARTEN).filter((k) => anteil.zuschlag.arbeitszeit[k] > 0)
     .map((k) => `${ARTEN[k]} ${stunden(anteil.zuschlag.arbeitszeit[k])}`).join(", ") : "";
-  const hinweise = [e.bestaetigt ? null : "noch nicht bestätigt", e.korrigiert ? "korrigiert" : null, e.abgeschlossen ? "Monat abgeschlossen" : null,
+  const hinweise = [e.bestaetigt ? (e.pruefstand === PRUEFSTAND.AUTOMATISCH ? AUTOMATISCH_TEXT : null) : "noch nicht bestätigt", e.korrigiert ? "korrigiert" : null, e.abgeschlossen ? "Monat abgeschlossen" : null,
     ...(a ? a.befunde.map((b) => b.text) : [FEHLER_EINSATZ])].filter(Boolean);
   return (
     <tr data-einsatz={e.tag}>

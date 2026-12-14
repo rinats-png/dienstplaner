@@ -355,7 +355,7 @@ describe("Review A1: offline erfasste Zeit ist ohne Schalter nie automatisch bes
     zeitAuf("2026-11-06T13:05:00Z");
     const e = await stempeln("rv-kurz", "a1", { art: "ende", clientEventId: ID(106), offline: true,
       erfasstAm: "2026-11-06T13:00:00.000Z", gesendetAm: "2026-11-06T13:05:00.000Z" });
-    expect(e.erfassung).toEqual({ start: "06:00", ende: "14:00", bestaetigt: true, grund: "" });
+    expect(e.erfassung).toEqual({ start: "06:00", ende: "14:00", bestaetigt: true, grund: "", pruefstand: "automatisch" });
   });
 
   it("Betriebsschalter „Offline-Stempeln vertrauen“: dann bestätigt (Uhrabweichung bleibt zur Prüfung)", async () => {

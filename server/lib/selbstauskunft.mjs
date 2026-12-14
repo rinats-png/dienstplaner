@@ -45,6 +45,7 @@
 
 import { selbstauskunftPruefen, geplanterDienst, heuteBerlin, tagePlus, ZWEITER_ABSCHNITT_FEHLT } from "./zeiterfassung.mjs";
 import { zweiterAbschnittLage } from "./schutzpruefung.mjs";
+import { PRUEFSTAND } from "./pruefstand.mjs";
 import { regelHinweise } from "./zeitregeln.mjs";
 import { kalendertagEcht, UNGUELTIGER_KALENDERTAG } from "./betriebszeit.mjs";
 import { schreibwegPruefen, ZEITMODELL_UNBEKANNT_CODE, ZEITMODELL_UNBEKANNT_TEXT } from "./zeitmodell.mjs";
@@ -241,7 +242,7 @@ export function selbstauskunftEntscheiden(m, r, durch, jetzt, opt = {}) {
   /* „Nicht gearbeitet“ (null) steht nur am Antrag — an der Ist-Zeit fehlt das Feld, wie bei Stempel und Korrektur. */
   const { zweiterAbschnitt: z2, ...erster } = u.eintrag;
   const e = z2 ? u.eintrag : erster;
-  const ist = { ...e, selbstauskunft: neuSa };
+  const ist = { ...e, pruefstand: PRUEFSTAND.PERSON, selbstauskunft: neuSa };
   const da = (m.dienstarten || []).find((d) => d && String(d.id) === String(geplanterDienst(m, person, String(datum))));
   const istZ = { start: e.start || (da && da.start), ende: e.ende || (da && da.ende),
     pause: e.pause !== undefined ? e.pause : (da && Number(da.pause)) || 0,

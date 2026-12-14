@@ -101,7 +101,7 @@ describe("GD-1 Ablauf „geteilter Dienst zwei Stempelpaare“", () => {
     const e = await zweiPaare(RAUM, "a1", 100, ["06:00:00Z", "10:00:00Z", "15:00:00Z", "19:00:00Z"]);
     expect(e.map((x) => x.status), JSON.stringify(e)).toEqual([200, 200, 200, 200]);
     expect(e.map((x) => x.abschnitt || 1)).toEqual([1, 1, 2, 2]);
-    expect(e[3].erfassung).toEqual({ start: "07:00", ende: "11:00", bestaetigt: true, grund: "", zweiterAbschnitt: { start: "16:00", ende: "20:00" } });
+    expect(e[3].erfassung).toEqual({ start: "07:00", ende: "11:00", bestaetigt: true, grund: "", pruefstand: "automatisch", zweiterAbschnitt: { start: "16:00", ende: "20:00" } });
     const m = await stand();
     expect(istZeitFuer(m, p("a1"), TAG, GET)).toMatchObject({ std: 8, erfasst: true });
     expect(offenePunkte(m, MONAT).offeneStempel).toBe(0);

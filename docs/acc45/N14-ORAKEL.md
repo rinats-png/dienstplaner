@@ -90,6 +90,10 @@ an sind nur `CENTRIC_TEILSPEICHERUNG` und in den Importfällen `CENTRIC_IMPORT_A
 `CENTRIC_STEMPEL_SEGMENTWEISE`, das der Test entfernt). Neue Basis nur bewusst: `W218_BASIS=1 npx vitest run pruefungen/w218-orakel-schreibwege.test.js`. Ursachensuche: `W218_KLARTEXT=<Ordner>` schreibt je Fall
 Status, Antwort und Platte im Klartext.
 
+**Nachtrag 14.12.2026 (Entscheidung P8, Prüfzustand der Ist-Zeit):** Neu geschriebene Ist-Zeiten tragen das Feld `pruefstand`. Basis neu geschrieben; geändert haben sich genau vier Fälle
+(`stempel/ende`, `stempel/ende-ueber-monatsgrenze`, `stempel/korrektur`, `korrektur/genehmigt`), je die Antwort und eine Monatsscherbe. Gegenprobe: Ohne das Feld stimmt die alte Basis in allen
+Fällen. Die Nebenspuren-Basis (W228) ist unverändert.
+
 **Festgehaltenes Verhalten (keine Befunde):**
 - `409 MONAT_ABGESCHLOSSEN` beim Stempeln schreibt trotz Absage den Kern (Vermerk des abgewiesenen Stempels am Abschluss). So gewollt (WP-16); eine Variante C muss das mitführen.
 - Ein Voll-PUT mit veraltetem ETag wird angenommen, wenn nur Monate betroffen sind, die der andere Schreiber nicht berührt hat; die fremde Änderung bleibt erhalten (im Test ausdrücklich geprüft).

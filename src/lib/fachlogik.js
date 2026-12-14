@@ -32,6 +32,7 @@ export const sollAnzeige = (b) => (b && b.bedarfOffen ? "–" : b.soll);
 export const besetztText = (b) => (b && b.bedarfOffen ? `${b.anzahl} eingeteilt, ${BEDARF_OFFEN_TEXT}` : `${b.anzahl} von ${b.soll}`);
 import { istVerfuegbar, zeitraumMonat, zurPruefung, ISTDATEN_TEXT, pruefHinweis, pruefFallText, istUngeplant, UNGEPLANT_TEXT, istZeitFuer, PAUSE_ANWESENHEIT_TEXT } from "../istdaten.js";
 import { LOHNARTEN_STD } from "../../server/lib/lohnrechnung.mjs";
+import { bestaetigtText } from "../../server/lib/pruefstand.mjs";
 import { lohnSchalter } from "./lohn-schalter.js";
 import { zuschlagsbasisRechnung, zuschlagsbasisZeilen } from "../../server/lib/zuschlagsbasis.mjs";
 import { UNGUELTIGER_KALENDERTAG } from "../../server/lib/betriebszeit.mjs";
@@ -1714,8 +1715,8 @@ export function zuschlagHerkunftZeilen(m, ym) {
   return t ? [`Zuschlagsstunden ohne bestätigte Ist-Zeit — ${t}.`] : [];
 }
 /** Fester Hinweis zur Grundlage der Zuschläge (5B) — eine Stelle für Abrechnungsdaten und Lohnausgabe. */
-export const ZUSCHLAG_GRUNDLAGE_HINWEIS = "Nacht-, Sonntags- und Feiertagszuschläge nach bestätigten Ist-Zeiten; ohne Bestätigung "
-  + "nach Plan (gekennzeichnet). Samstag nach Plan (fachlich offen). Steuerliche Behandlung (§ 3b EStG) prüft das Lohnbüro.";
+export const ZUSCHLAG_GRUNDLAGE_HINWEIS = "Nacht-, Sonntags- und Feiertagszuschläge nach Ist-Zeiten (bestätigt oder automatisch aus den "
+  + "Stempeln übernommen, nicht geprüft); sonst nach Plan (gekennzeichnet). Samstag nach Plan (fachlich offen). Steuerliche Behandlung (§ 3b EStG) prüft das Lohnbüro.";
 /** Der Hinweis nur, wenn der Monat mit Rechenstand ≥ 5 rechnet (offen immer; abgeschlossen nach seinem Rechenstand) — sonst leer wie vor 5B. */
 export const zuschlagGrundlageHinweis = (m, ym) => (zuschlagStand(m, ym) >= 5 ? ZUSCHLAG_GRUNDLAGE_HINWEIS : "");
 
@@ -4063,7 +4064,7 @@ export function lohnZwischenstandHinweis(m, ym, stichtag = heute()) {
   if (!monatUnvollendet(m, ym, stichtag)) return null;
   const bis = lohnBisTag(stichtag);
   return `${monatText(ym)} ist noch nicht vorbei: Die Lohnausgabe ist ein vorläufiger Zwischenstand `
-    + (bis < `${ym}-01` ? "und enthält nur bestätigte Ist-Zeiten. " : `mit Zeiten bis einschließlich ${fDatum(bis)} und bestätigten Ist-Zeiten von heute. `)
+    + (bis < `${ym}-01` ? "und enthält nur Ist-Zeiten (bestätigt oder automatisch übernommen). " : `mit Zeiten bis einschließlich ${fDatum(bis)} und den Ist-Zeiten von heute (bestätigt oder automatisch übernommen). `)
     + "Sie enthält keine künftigen Planzeiten und keine Mehrarbeit (Kontostand erst nach Monatsende). "
     + "Vergangene Tage ohne erfasste Ist-Zeit zählen mit der Planzeit; ein unbestätigter Dienst von gestern über Mitternacht zählt ab morgen.";
 }
@@ -4427,7 +4428,7 @@ export function vollExport(m0) {
       start: v.start || "", ende: v.ende || "",
       ...(geteilt ? { zweiterStart: v.zweiterAbschnitt?.start || "", zweiterEnde: v.zweiterAbschnitt?.ende || "" } : {}),
       stunden: v.stunden != null ? n2(v.stunden) : "",
-      notiz: v.notiz || "", status: zurPruefung(v) ? pruefFallText(istUngeplant(v) ? "ungeplant" : "lang") : v.bestaetigt ? (istUngeplant(v) ? UNGEPLANT_TEXT + ", bestätigt" : "bestätigt") : "offen" };
+      notiz: v.notiz || "", status: zurPruefung(v) ? pruefFallText(istUngeplant(v) ? "ungeplant" : "lang") : v.bestaetigt ? (istUngeplant(v) ? UNGEPLANT_TEXT + ", bestätigt" : bestaetigtText(v)) : "offen" };
   });
 
   tabellen.anfragen = m.anfragen.map((a) => {

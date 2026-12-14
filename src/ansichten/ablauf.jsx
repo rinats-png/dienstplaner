@@ -13,7 +13,15 @@ import { rolle, anzahlWort } from "../lib/rollen.js";
 import { Logo } from "../ui/logo.jsx";
 import { AblaufUebersicht } from "../komponenten/uebersichten-2.jsx";
 import { useDialogFokus } from "../ui/dialogfokus.js";
+import { giltAlsIst, istAutomatisch } from "../../server/lib/pruefstand.mjs";
 
+
+/* P8: „bestätigt“ heißt gültig und nicht bloß automatisch übernommen — beides wird getrennt genannt. */
+function zeitenStand(m) {
+  const gueltig = Object.values(m.erfassung || {}).filter(giltAlsIst);
+  const auto = gueltig.filter(istAutomatisch).length;
+  return `${gueltig.length - auto} bestätigte Zeiten${auto ? ` · ${auto} automatisch übernommen, nicht geprüft` : ""}`;
+}
 
 /**
  * Der Betriebsablauf in sechs Stationen. Jede Station nennt die zuständige
@@ -78,7 +86,7 @@ export const ABLAUF = [
     was: "Beschäftigte stempeln ein, bestätigen Zeiten, stellen Anträge und Tauschgesuche. Die Schichtverantwortung schließt Lücken, die Planung entscheidet Anträge.",
     warum: "Hier entsteht die Wahrheit über den Monat — Grundlage für Stundenkonten, Zuschläge und Abrechnung.",
     fertig: (m) => Object.keys(m.erfassung || {}).length > 0 || (m.anfragen || []).length > 0,
-    stand: (m) => `${Object.keys(m.erfassung || {}).length} bestätigte Zeiten · ${(m.anfragen || []).length} Vorgänge`,
+    stand: (m) => `${zeitenStand(m)} · ${(m.anfragen || []).length} Vorgänge`,
   },
 ];
 
