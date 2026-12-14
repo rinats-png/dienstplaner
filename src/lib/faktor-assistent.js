@@ -261,8 +261,8 @@ export const WECHSEL = Object.freeze({
     + "neues Gerät übertragen (Hilfe der App); dann ändert sich in CENTRIC nichts.",
   konto: "Sonst richte das neue Gerät in CENTRIC ein: Melde dich an und wähle „Gerät für den zweiten Faktor wechseln“. Das braucht dein Passwort und "
     + "einen aktuellen Code vom alten Gerät; bis der Wechsel bestätigt ist, gilt das alte weiter.",
-  zugang: "Sonst bittest du die Leitung oder den Betreiber um einen neuen Zugangscode; der alte gilt dann nicht mehr, und du richtest den Faktor "
-    + "am neuen Gerät neu ein.",
+  zugang: "Sonst bittest du die Leitung oder den Betreiber um einen neuen Zugangscode (den Zugang einer Leitung vergibt nur der Betreiber); "
+    + "der alte gilt dann nicht mehr, und du richtest den Faktor am neuen Gerät neu ein.",
   betreiber: "Den zweiten Faktor für den Betreibercode setzt der Serverbetreiber offline zurück; danach richtest du ihn neu ein.",
   verwalter: "Den Verwalterschlüssel erneuert der Betreiber; danach richtest du den zweiten Faktor neu ein.",
 });
@@ -280,7 +280,8 @@ export const VERLUST = Object.freeze({
   zugang: [
     "Hast du noch Wiederherstellungscodes? Dann gib sie anstelle des App-Codes ein.",
     "Sind Gerät und Codes weg, nutze den Weg „Zugang verloren“ (auf der Anmeldeseite unter dem Zweiten Faktor; er ist nur dort verfügbar, "
-    + "wo der Betreiber ihn freigeschaltet hat) oder bitte die Leitung oder den Betreiber um einen neuen Zugangscode.",
+    + "wo der Betreiber ihn freigeschaltet hat) oder bitte die Leitung oder den Betreiber um einen neuen Zugangscode. Den Zugang einer "
+    + "Leitung vergibt nur der Betreiber.",
   ],
   betreiber: ["Bei Verlust von Gerät und Codes setzt der Serverbetreiber den Faktor offline zurück (Betriebshandbuch). Eine Wiederherstellung über das Netz gibt es dafür nicht."],
   verwalter: ["Bei Verlust von Gerät und Codes wendest du dich an den Betreiber; er setzt den Faktor offline zurück. Eine Wiederherstellung über das Netz gibt es dafür nicht."],
