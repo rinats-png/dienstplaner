@@ -234,6 +234,16 @@ describe("Sendefrist", () => {
     expect(z.bytes).toBe(10 * 3 * SENDEFRIST.stueck);
   });
 
+  it("nach dem Abbruch ist die gehaltene Antwort wieder frei (Antwortstrom wie im Server)", async () => {
+    mitFristen({ stillstandMs: 80, hoechstMs: 60_000 });
+    const wert = { liste: Array.from({ length: 20000 }, (_, i) => `${i}-${Math.random()}`) };
+    const strom = Readable.fromWeb(await jsonGepuffert(wert, "s"));
+    expect(offeneAntwortBytes()).toBeGreaterThan(SENDEFRIST.stueck);
+    await mitSendefristSenden(strom, empfaenger(null));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(offeneAntwortBytes()).toBe(0);
+  });
+
   it("die Höchstdauer gilt auch für Tröpfchenweise; ein schon geschlossenes Ziel hält die Quelle nicht offen", async () => {
     mitFristen({ stillstandMs: 10_000, hoechstMs: 120 });
     const z = empfaenger(20);
