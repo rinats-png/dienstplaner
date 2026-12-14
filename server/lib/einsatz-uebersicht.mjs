@@ -16,7 +16,7 @@ import { alterAm, addDays, toMin, zweiterAbschnittLage } from "./schutzpruefung.
 import { fenster, arbeitsEnde, uhrversatz } from "./regelwerk.mjs";
 import { geplanterDienst } from "./zeiterfassung.mjs";
 import { pruefZeitFuer } from "./istdaten.mjs";
-import { giltAlsIst, istAutomatisch, PRUEFSTAND } from "./pruefstand.mjs";
+import { giltAlsIst, pruefstandVon, PRUEFSTAND } from "./pruefstand.mjs";
 import { fKurz } from "./engine/textformat.mjs";
 import { abschlussSperre } from "./monatsabschluss.mjs";
 import { kalendertagEcht, betriebstag, zeitpunktAusWanduhr } from "./betriebszeit.mjs";
@@ -103,8 +103,9 @@ export function einsatzUebersicht(m, p, ym) {
     if (!a.monate.includes(ym)) continue;
     const auswertung = { ...a, ok: undefined };
     einsaetze.push({ tag, quelle: bestaetigt ? "erfassung" : "stempel", bestaetigt,
-      pruefstand: istAutomatisch(er) ? PRUEFSTAND.AUTOMATISCH : undefined,        // fehlt sonst im JSON
-      korrigiert: !bestaetigt && Array.isArray(st.korrekturen) && st.korrekturen.length > 0,
+      /* Belegt sind „automatisch“ und „person“; ohne Angabe und am Stempel fehlt das Feld im JSON. */
+      pruefstand: bestaetigt && pruefstandVon(er) !== PRUEFSTAND.OHNE_ANGABE ? pruefstandVon(er) : undefined,
+      korrigiert: bestaetigt ? er.korrigiert === true : Array.isArray(st.korrekturen) && st.korrekturen.length > 0,
       abgeschlossen: !!einsatzAbschlussSperre(m, a.startAm, a.endeAm), auswertung });
   }
 

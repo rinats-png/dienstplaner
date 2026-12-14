@@ -77,7 +77,7 @@ export const IST_EINGEFROREN_LEGENDE = Object.freeze({
     da: "Dienstart, wie sie an dem Tag galt (Name, Beginn, Ende, Pause, Form)",
     d: "Verweis auf die Dienstart im Verzeichnis des Monats (aufgelöst als da)",
     std: "Ist-Stunden des Dienstes",
-    e: "1 = Zeit erfasst (Stempel oder bestätigte Zeit), sonst Planzeit",
+    e: "1 = gültige Ist-Zeit (aus Stempeln oder Eintrag, nicht zwingend geprüft), sonst Planzeit",
     p: "1 = Ist-Zeit war beim Abschluss zur Prüfung offen",
     a: "Abwesenheitsarten des Tages",
     pl: "1 = an dem Tag war nach Schichtfolge ein Dienst geplant",
@@ -89,7 +89,7 @@ export const IST_EINGEFROREN_LEGENDE = Object.freeze({
   monat: Object.freeze({
     s: "Soll-Stunden des Monats",
     z: "Zuschlagsstunden [Nacht, Sonntag, Feiertag, Samstag]",
-    zh: "Davon ohne bestätigte Ist-Zeit: {p: nach Plan, v: vorläufiges Ist} je [Nacht, Sonntag, Feiertag, Samstag]",
+    zh: "Davon ohne gültige Ist-Zeit: {p: nach Plan, v: nach Plan, Ist-Eintrag nicht übernommen} je [Nacht, Sonntag, Feiertag, Samstag]",
     nn: "Zahl der Nachtdienste",
     i: "1 = am 28. des Monats im Beschäftigungsverhältnis (Lohnausgabe)",
     u: "Einheit zu Monatsbeginn",

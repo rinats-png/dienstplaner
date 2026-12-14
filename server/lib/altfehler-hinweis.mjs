@@ -27,7 +27,7 @@ const UHR = /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/;
 const MONATE_IM_TEXT = 6;
 const TEXTE = Object.freeze({
   kalendertag: "Datum gibt es nicht", person: "Person unbekannt", dienstart: "Dienstart unbekannt", typ: "falscher Wert",
-  zeit: "ungültige Uhrzeit", pause: "ungültige Pause", unvollstaendig: "bestätigte Ist-Zeit unvollständig", laenge: "überlanger Text",
+  zeit: "ungültige Uhrzeit", pause: "ungültige Pause", unvollstaendig: "Ist-Zeit unvollständig", laenge: "überlanger Text",
 });
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const leer = (x) => x === undefined || x === null || x === "";

@@ -235,7 +235,7 @@ export function stempelWarteMeldung(art, r) {
 export function pufferZustandText(ev) {
   if (!ev) return "";
   if (ev.zustand === "wartet") return wartetWegenLast(ev) ? VORLAEUFIG_LAST : VORLAEUFIG_OFFLINE;
-  if (ev.zustand === "bestaetigt") return "bestätigt";
+  if (ev.zustand === "bestaetigt") return "übertragen";      // Quittung des Servers, keine Prüfung der Zeit
   if (ev.zustand === "abgelehnt") return `abgelehnt: ${(ev.fehler && ev.fehler.grund) || "ohne Angabe"}`;
   return "";
 }
