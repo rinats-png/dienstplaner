@@ -221,6 +221,12 @@ const befundKarte = (bs) => { const k = new Map(); for (const { b, s } of bs.lis
 /** Gibt es in `nachher` einen Befund, den es in `vorher` nicht oder nur in niedrigerer Stufe gab? */
 const neuerBefund = (vorher, nachher) => { for (const [id, s] of nachher) if (!vorher.has(id) || vorher.get(id) < s) return true; return false; };
 const amDienst = (b) => DIENST_ARTEN.includes(b.art);
+/** Vorher-Befunde eines Konflikts (Umgebung [a, b] und Prüfzeitraum), gerechnet erst beim ersten Gebrauch: besteht keine Möglichkeit die
+    Vorprüfungen oder reicht die Grenze nicht mehr, braucht sie niemand. Angemeldet (und als gerechnet vermerkt) wird unabhängig davon. */
+function vorherBefunde(stand, a, b, von, bis) {
+  let bs = null;
+  return () => bs || (bs = vereint(befundeMitStufe(stand, a, b), befundeMitStufe(stand, von, bis)));
+}
 /** Passt ein Befund zur Einteilung (Person am Tag bzw. ihr Dienst am Tag)? */
 const passtZu = (b, pid, d, daId) => b.datum === d && (amDienst(b) ? String(b.ref) === String(daId) || String(b.ref).startsWith(`${daId}|`) : b.personId === pid);
 /** Kennungen der Befunde des Grunds an der Einteilung im Prüfzeitraum [von, bis] (B3: derselbe Zeitraum wie die Auslösung). */
@@ -597,13 +603,12 @@ function verbessernRechnen(m, ym, o, anh) {
     const ausloeser = ausloeserIds(S, von, bis, K.grund, p.id, d, da.id);
     /* B3: nicht auffindbar ohne frühere Änderung ⇒ unveraendert (nie mitgelöst); mit früherer Änderung im selben Zeitraum weg ⇒ mitgelöst. */
     if (!ausloeser.length) { if (aenderungen.length) mitgeloest++; else unveraendert++; continue; }
-    const vorBs = vereint(befundeMitStufe(S, a, b), befundeMitStufe(S, von, bis));
+    const vorBs = vorherBefunde(S, a, b, von, bis);
     merken(S, a, b);
-    const vorKarte = befundKarte(vorBs);
     const ohne = { ...S, abweichungen: { ...S.abweichungen, [kp]: "-" } };
     if (!ersatzruheEntfernenOk(S, ohne, p, d)) { unveraendert++; continue; }
     const vbP = { ...vorgabenZaehlen(hindernisBefunde(ohne, p, d, da, pruefOpt)), sollOffen: ev.soll };
-    const vorher = rangUmgebung(S, vorBs, a, b, vbP, vtSumme(S, null, d));
+    let vorKarte = null, vorher = null;
     /* E-15: Öffnet das Abgeben in der Einheit der Person eine Lücke, kommt nur Ersatz aus derselben Einheit in Frage (vor den Versuchen). */
     const eP = einsatzEinheitAm(S, p, d);
     const nurEinheit = eP !== null && einheitLuecke(besetzungEinheit(ohne, eP, d)[da.id]) > einheitLuecke(besetzungEinheit(S, eP, d)[da.id]);
@@ -628,6 +633,7 @@ function verbessernRechnen(m, ym, o, anh) {
       const nachBs = vereint(befundeMitStufe(S1, a, b), nachMon);
       merken(S1, a, b);
       if (nachBs.istOffen) { unbewertbar.add(K); continue; }                     // Ist-Daten nicht bewertbar: nichts behaupten
+      if (!vorher) { vorKarte = befundKarte(vorBs()); vorher = rangUmgebung(S, vorBs(), a, b, vbP, vtSumme(S, null, d)); }
       if (neuerBefund(vorKarte, befundKarte(nachBs))) continue;
       const nachAus = new Set(nachMon.liste.map(({ b: x }) => String(x.id)));
       if (ausloeser.every((id) => nachAus.has(id))) continue;                   // mindestens ein Befund des Grunds im Prüfzeitraum weg
@@ -661,9 +667,9 @@ function verbessernRechnen(m, ym, o, anh) {
     if (!leisten(vorherPauschal(L) + such, vorherGenau(S, a, b, L) + such, neue, 1) || !pbLeisten(pbHoechst, neue)) break;
     const ausloeser = ausloeserIds(S, von, bis, K.grund, p.id, d, da.id);
     if (!ausloeser.length) { unveraendert--; mitgeloest++; untersucht.add(K); continue; }
-    const vorBs = vereint(befundeMitStufe(S, a, b), befundeMitStufe(S, von, bis));
+    const vorBs = vorherBefunde(S, a, b, von, bis);
     merken(S, a, b);
-    const vorKarte = befundKarte(vorBs);
+    let vorKarte = null;
     const partner = neutralOrdnen(m.personen.filter((q) => {
       const w = S.abweichungen[`${q.id}|${d}`];
       return q.id !== p.id && istKennung(q.id) && !benutzt.has(`${q.id}|${d}`) && !anheftungSperrt(anh, q.id, d)
@@ -703,6 +709,7 @@ function verbessernRechnen(m, ym, o, anh) {
       const nachBs = vereint(befundeMitStufe(S1, a, b), nachMon);
       merken(S1, a, b);
       if (nachBs.istOffen) { unbewertbar.add(K); continue; }
+      if (!vorKarte) vorKarte = befundKarte(vorBs());
       if (neuerBefund(vorKarte, befundKarte(nachBs))) continue;
       const nachAus = new Set(nachMon.liste.map(({ b: y }) => String(y.id)));
       if (ausloeser.every((id) => nachAus.has(id))) continue;
@@ -713,7 +720,7 @@ function verbessernRechnen(m, ym, o, anh) {
         vb.muss += z.muss; vb.soll += z.soll; vb.offen += z.offen;
         if (entfernenVorgaben(m, pe, e.datum).soll) vb.sollOffen = true;
       }
-      const vorher = rangUmgebung(S, vorBs, a, b, vb, vtSumme(S, null, d));
+      const vorher = rangUmgebung(S, vorBs(), a, b, vb, vtSumme(S, null, d));
       /* Zwei Tage (Verschieben): Verteilung ganz zählen, sonst nur der eine geänderte Tag. */
       const nachher = rangUmgebung(S1, nachBs, a, b, { muss: np.muss, soll: np.soll, offen: np.offenV, sollOffen: vb.sollOffen },
         vtSumme(S1, tageX.length === 1 ? S : null, d));
