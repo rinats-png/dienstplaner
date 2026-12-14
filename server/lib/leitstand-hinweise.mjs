@@ -102,7 +102,7 @@ export function abschlussPruefliste(m, ym) {
     if (!Number.isFinite(k)) kontoUnbekannt++;
     else if (k < 0) negativ++;
   }
-  const tausch = liste(m.anfragen).filter((a) => a && a.typ === "tausch" && a.status === "offen" && typeof a.datum === "string" && a.datum <= bis).length;
+  const tausch = liste(m.anfragen).filter((a) => a && a.typ === "tausch" && a.status === "offen" && typeof a.von === "string" && a.von <= bis).length;
   const ohneEintritt = ohneEintrittPrueffaelle(m, ym).length;
   const punkte = [];
   const punkt = (art, anzahl, schwere, ziel, satz) => { if (anzahl) punkte.push({ id: `${art}|${ym}`, art, anzahl, schwere, ziel, satz }); };

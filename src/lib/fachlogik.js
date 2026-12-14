@@ -4,6 +4,7 @@ import { branchenListe } from "../../server/lib/branchen.mjs";
 import { s34aBranche, s34aEinrichten } from "../../server/lib/s34a.mjs";
 import { kontiKennzahlen } from "../../server/lib/modul-kontimodelle.mjs";
 import { HERKUNFT_TAUSCH } from "../../server/lib/aenderungsherkunft.mjs";
+import { offeneGesuche } from "./tauschgesuche.js";
 import { uid, n1, eur, zahl, n2, sgn, zweiterZeiten, istPlatzhalterName } from "./format.js";
 import { nachtAnteil, imDienst, einheitenImZeitraum, einheitAm, einheitDienst, nachtschwelle, zyklusLaenge, versatzTageVon, schichtfolgeAm, teilzeitImModell, ohneSchichtfolge, imSchichtdienstAm } from "../../server/lib/fachpruefung.mjs";
 import { azvTag, anspruchVorschlag, verteilungStattFolge } from "../../server/lib/arbeitszeitverteilung.mjs";
@@ -2847,7 +2848,7 @@ export function tagesaufgaben(sitz) {
       text: zu.slice(0, 2).map((a) => { const ap = m.personen.find((x) => x.id === a.personId);
         return `${ap ? ap.nachname : "?"} · ${a.typ === "tausch" ? "Tausch" : abwArt(a.art).label} ${fKurz(a.von)}`; }).join(" · "),
       anzahl: zu.length });
-    const boerse = m.anfragen.filter((a) => a.typ === "tausch" && a.status === "offen" && (a.interessenten || []).length);
+    const boerse = offeneGesuche(m.anfragen, d0).filter((a) => (a.interessenten || []).length);
     if (boerse.length) push({ art: "boerse", dringend: false, ziel: "boerse",
       titel: `${boerse.length} Tauschgesuch${boerse.length > 1 ? "e" : ""} mit Meldung`, text: "Zuteilung steht aus" });
   }
