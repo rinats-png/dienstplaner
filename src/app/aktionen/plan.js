@@ -3,7 +3,7 @@
 import { ruhezeitVermerk } from "../../../server/lib/ruhezeit-freigabe.mjs";
 import { einheitAm, einheitDienst, imDienst, schichtfolgeAm, schichtfolgeOffen, planDienst } from "../../../server/lib/fachpruefung.mjs";
 import { neuVergebenText, NEU_VERGEBEN_LEITUNG } from "../../lib/zugangstexte.js";
-import { darfEinheit, vorlauf, istFreigegeben, personTag, schutzSperre, abwesenheitAm, bestaetigungVermerken, abwArt, abwesenheitTagAufheben, freigabeStand, planAbbild, EXPORT_STAND, lohnexportRueckfrage, VORLAGEN, genehmigungsStand, antragUmsetzen, eintrittPruefen, eintrittUebernehmen, eintrittVerlegung } from "../../lib/fachlogik.js";
+import { darfEinheit, vorlauf, istFreigegeben, personTag, schutzSperre, abwesenheitAm, bestaetigungVermerken, abwArt, abwesenheitTagAufheben, freigabeStand, planAbbild, EXPORT_STAND, lohnexportRueckfrage, ungepruefteIstZeiten, VORLAGEN, genehmigungsStand, antragUmsetzen, eintrittPruefen, eintrittUebernehmen, eintrittVerlegung } from "../../lib/fachlogik.js";
 import { uid, zweiterZeiten } from "../../lib/format.js";
 import { REGELSTAND, addDays } from "../../regelwerk.js";
 import { baueMitteilung } from "../../lib/zustellung.js";
@@ -356,7 +356,9 @@ export function aktionenPlan(k) {
         if (rf.vormonate && !trotzVormonat) { melde(`${rf.text} Bestätigen nur mit Kategorie und Begründung.`); return false; }
         /* W193 (F12 C): ungeklärte Anträge in eigener Sache — nur solche mit Frist (der Server setzt sie nur mit Schalter). */
         const klaerungK = klaerungenImMonat(sitz.mandant, monat, { nurMitFrist: true });
+        const ug = ungepruefteIstZeiten(sitz.mandant, monat);   // Entscheidung 14.12.2026 Nr. 6
         if (!window.confirm(`Lohnexport für ${monatText(monat)} bestätigen (Revision ${exportStand.revision}, Prüfsumme ${String(exportStand.abdruck).slice(0, 12)})?`
+          + (ug ? `\n\n${ug.text}` : "")
           + (klaerungK.offen ? `\n\n${KLAERUNGSFRIST_HINWEIS_LOHN(klaerungK)}` : "")
           + (rf.vormonate ? `\n\n${rf.text}\nBegründung: ${trotzVormonat.grund}` : "")
           + (ohneZweiteFreigabe ? `\n\nOhne zweite Freigabe (einzige freigabeberechtigte Person). Begründung: ${ohneZweiteFreigabe.grund}` : "")
@@ -380,7 +382,9 @@ export function aktionenPlan(k) {
         const exportStand = EXPORT_STAND.get(`${sitz.mandant.id}|${monat}`);
         if (!exportStand) { melde(`Bitte zuerst die Lohnausgabe für ${monatText(monat)} erzeugen — freigegeben wird genau die ausgegebene Datei.`); return false; }
         const klaerungF = klaerungenImMonat(sitz.mandant, monat, { nurMitFrist: true });   // W193 (F12 C), wie beim Bestätigen
+        const ug = ungepruefteIstZeiten(sitz.mandant, monat);
         if (!window.confirm(`Lohnexport für ${monatText(monat)} freigeben (Prüfsumme ${String(exportStand.abdruck).slice(0, 12)})?\n\nBestätigen muss danach eine andere Person.`
+          + (ug ? `\n\n${ug.text}` : "")
           + (klaerungF.offen ? `\n\n${KLAERUNGSFRIST_HINWEIS_LOHN(klaerungF)}` : ""))) return false;
         try {
           const erg = await SP.monatsabschluss("lohnexport-freigeben", monat, { exportStand });

@@ -3,7 +3,7 @@
 import { faelligePersonen, faelligeText } from "../../../server/lib/austritt.mjs";
 import { anonymisiere as anonymPerson, vorschau as loeschVorschau, berichtstext as loeschBericht, raeumen as loeschlaufAusfuehren } from "../../aufbewahrung.js";
 import { heute, fKurz } from "../../lib/datum.js";
-import { datenauskunft, lohnWarnung, planAnteilHinweis, zuschlagWert, aktiveImZeitraum, personTag, abwArt, kontoSichtbar } from "../../lib/fachlogik.js";
+import { datenauskunft, lohnWarnung, zuschlagRueckfrage, planAnteilHinweis, zuschlagWert, aktiveImZeitraum, personTag, abwArt, kontoSichtbar } from "../../lib/fachlogik.js";
 import { lade } from "../../lib/download.js";
 import { dateiTeil } from "../../lib/dateiname.js";
 import { kalenderDatei } from "../../lib/kalenderdatei.js";
@@ -154,7 +154,7 @@ export function aktionenAusgaben(k) {
         /* Laufender oder künftiger Monat: Die Zahlen enthalten Planzeit — in Spaltenkopf, Rückfrage und Meldung. */
         const plan = planAnteilHinweis(m, ym2);
         const roh = lohnWarnung(m, ym2, exportWarnung(m, ym2));
-        const warnung = roh && plan ? `${plan}\n\n${roh}` : roh;
+        const warnung = zuschlagRueckfrage(m, ym2, roh, plan);
         if (warnung && !window.confirm(warnung)) return;
         const regeln = (m.zuschlaege || []).filter((z) => z.aktiv);
         const kopf = ["Nachname", "Vorname", "Personalnummer", plan ? "Gearbeitet und geplant" : "Gearbeitet", "Nacht", "Sonntag", "Feiertag", "Samstag",

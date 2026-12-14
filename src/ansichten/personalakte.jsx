@@ -13,6 +13,7 @@ import { Sheet } from "../ui/leisten.jsx";
 import { Pill, KpiRow, Kpi, Lab, Field, Inp, Sel, Schalter, Card, Btn } from "../ui/bausteine.jsx";
 import { rollenName } from "../lib/rollen.js";
 import { n1, sgn, sgnIst, n1Ist } from "../lib/format.js";
+import { UngeprueftHinweis } from "../komponenten/ungeprueft-hinweis.jsx";
 import { ISTDATEN_TEXT, stundenText, pruefHinweis, pruefFallText, vormonateMitPruefung } from "../istdaten.js";
 import { C } from "../farben.js";
 import { Icon } from "../gestalt/icons.jsx";
@@ -330,6 +331,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
           <Hinweisband ton="warn" titel="Vormonate mit offenen Prüffällen" style={{ marginBottom: 14 }}>
             {v.map((x) => `${x.monat} (${x.anzahl})`).join(", ")} — dort zählt im Stundenkonto vorläufig die Planzeit, soweit ein Dienst geplant ist.
           </Hinweisband>); })()}
+        <UngeprueftHinweis m={m} ym={ym} personId={p.id} style={{ marginBottom: 14 }} />
       <Card style={{ padding: 22, marginBottom: 22 }}>
         {(() => {
           /* Hier stand kv.punkte[11].konto und kv.richtung — kontoVerlauf()

@@ -34,7 +34,7 @@ export const sollAnzeige = (b) => (b && b.bedarfOffen ? "–" : b.soll);
 export const besetztText = (b) => (b && b.bedarfOffen ? `${b.anzahl} eingeteilt, ${BEDARF_OFFEN_TEXT}` : `${b.anzahl} von ${b.soll}`);
 import { istVerfuegbar, zeitraumMonat, zurPruefung, ISTDATEN_TEXT, pruefHinweis, pruefFallText, ohnePlanTag, istUngeplant, UNGEPLANT_TEXT, istZeitFuer, PAUSE_ANWESENHEIT_TEXT } from "../istdaten.js";
 import { LOHNARTEN_STD } from "../../server/lib/lohnrechnung.mjs";
-import { bestaetigtText } from "../../server/lib/pruefstand.mjs";
+import { bestaetigtText, pruefstandVon, PRUEFSTAND, AUTOMATISCH_TEXT, OHNE_ANGABE_TEXT } from "../../server/lib/pruefstand.mjs";
 import { lohnSchalter } from "./lohn-schalter.js";
 import { zuschlagsbasisRechnung, zuschlagsbasisZeilen } from "../../server/lib/zuschlagsbasis.mjs";
 import { UNGUELTIGER_KALENDERTAG } from "../../server/lib/betriebszeit.mjs";
@@ -3946,6 +3946,70 @@ export function pauseAnwesenheitFaelle(m, ym) {
       + `oder länger: ${n === 1 ? "Sie zählt" : "Sie zählen"} mit 0 h im Stundenkonto und in der Lohnausgabe. Bitte prüfen und über die Korrektur berichtigen.` };
 }
 
+/* Betreiberentscheidung 14.12.2026, Nr. 6: Ist-Zeiten, die in Konto und Lohnausgabe zählen, ohne dass eine Person sie
+   geprüft hat („automatisch übernommen“ oder ohne Prüfangabe). Nur Kennzeichnung: keine Stunde, keine Lohnzeile, kein
+   Freeze und kein Eintrag ändert sich. Der Dienst des Tages wie in der Rechnung (istTag: im abgeschlossenen Monat der
+   eingefrorene, auch für Personen, die nicht mehr im Personalstamm stehen). */
+function ungepruefteFaelle(m, monate, personId) {
+  const erf = m && m.erfassung && typeof m.erfassung === "object" && !Array.isArray(m.erfassung) ? m.erfassung : {};
+  const personen = new Map((Array.isArray(m && m.personen) ? m.personen : []).filter(Boolean).map((p) => [String(p.id), p]));
+  const faelle = [];
+  for (const [k, e] of Object.entries(erf)) {
+    const [pid, d] = String(k).split("|");
+    if (!d || !monate.has(d.slice(0, 7)) || !e || typeof e !== "object" || !e.bestaetigt) continue;   // Wahrheitswert wie istZeitFuer
+    if (personId !== undefined && personId !== null && pid !== String(personId)) continue;
+    const stand = pruefstandVon(e);
+    if (stand === PRUEFSTAND.PERSON) continue;
+    const p = personen.get(pid) || { id: pid };
+    if (!personen.has(pid) && !eingefrorenerTag(m, p, d)) continue;
+    const t = istTag(m, p, d);
+    if (!t || !t.idn || !t.idn.erfasst) continue;
+    faelle.push({ personId: pid, datum: d, automatisch: stand === PRUEFSTAND.AUTOMATISCH });
+  }
+  return faelle.sort((a, b) => a.datum.localeCompare(b.datum) || a.personId.localeCompare(b.personId));
+}
+export const ungeprueftStandText = (f) => (f.automatisch ? AUTOMATISCH_TEXT : OHNE_ANGABE_TEXT);
+/** @returns {null | {anzahl: number, automatisch: number, ohneAngabe: number, monat: string, faelle: Array<{personId: string, datum: string, automatisch: boolean}>, text: string}} */
+export function ungepruefteIstZeiten(m, ym, personId) {
+  const faelle = ungepruefteFaelle(m, new Set([ym]), personId);
+  if (!faelle.length) return null;
+  const n = faelle.length, automatisch = faelle.filter((f) => f.automatisch).length, ohneAngabe = n - automatisch;
+  const monat = monatText(ym);
+  const teile = [automatisch ? `${automatisch} ${AUTOMATISCH_TEXT}` : "", ohneAngabe ? `${ohneAngabe} ${OHNE_ANGABE_TEXT}` : ""].filter(Boolean);
+  return { anzahl: n, automatisch, ohneAngabe, monat, faelle,
+    text: `${n === 1 ? "1 Ist-Zeit" : `${n} Ist-Zeiten`} im ${monat} ${n === 1 ? "ist" : "sind"} nicht geprüft (${teile.join("; ")}). `
+      + `${n === 1 ? "Sie zählt" : "Sie zählen"} in Stunden, Stundenkonto, Zuschlägen und Lohnausgabe wie erfasst.` };
+}
+/** Rückfrage vor der Zuschläge-CSV: Planzeit, ungeprüfte Ist-Zeiten (auch ohne Prüffall), Prüffälle (`roh`); sonst leer. */
+export function zuschlagRueckfrage(m, ym, roh, plan) {
+  const u = ungepruefteIstZeiten(m, ym);
+  const teile = [u && `${u.text} Die CSV-Datei enthält dazu keine Kennzeichnung.`, roh || (u && "Jetzt ausgeben?")].filter(Boolean).join("\n\n");
+  return teile && plan ? `${plan}\n\n${teile}` : teile;
+}
+/** Vormonate des Kontoverlaufs (bis zu `monate` vor ym, ym selbst nicht) mit ungeprüften Ist-Zeiten, älteste zuerst. */
+export function ungepruefteVormonate(m, ym, personId, monate = 11) {
+  const [j, mo] = String(ym).split("-").map(Number);
+  const gesucht = new Set(Array.from({ length: monate }, (_, i) => new Date(Date.UTC(j, mo - 2 - i, 1)).toISOString().slice(0, 7)));
+  const je = new Map();
+  for (const f of ungepruefteFaelle(m, gesucht, personId)) je.set(f.datum.slice(0, 7), (je.get(f.datum.slice(0, 7)) || 0) + 1);
+  return [...je].map(([k, anzahl]) => ({ ym: k, anzahl, monat: monatText(k) }));
+}
+/** Ungeprüfte Ist-Zeiten im Blatt zum Gegenlesen: je Person eine Zeile mit den Tagen und ihrem Stand. */
+function lohnUngeprueftZeilen(m, ym) {
+  const u = ungepruefteIstZeiten(m, ym);
+  if (!u) return [];
+  const je = new Map();
+  for (const f of u.faelle) je.set(f.personId, [...(je.get(f.personId) || []), f]);
+  const name = (pid) => { const p = m.personen.find((x) => String(x.id) === pid); return p ? `${p.nachname}, ${p.vorname}` : pid; };
+  const tage = (liste, automatisch) => {
+    const t = liste.filter((f) => f.automatisch === automatisch);
+    return t.length ? `${ungeprueftStandText(t[0])}: ${t.map((f) => f.datum).join(", ")}` : "";
+  };
+  return [`HINWEIS: ${u.text}`,
+    ...[...je].map(([pid, l]) => [name(pid), [tage(l, true), tage(l, false)].filter(Boolean).join(" · ")])
+      .sort((a, b) => a[0].localeCompare(b[0], "de")).map(([n, t]) => `  ${n} — ${t}`), ""];
+}
+
 /**
  * Ist-Zeiten zur Prüfung (WP-17, W1) im Blatt zum Gegenlesen: je betroffenem
  * Tag eine Zeile „zur Prüfung, Planzeit vorläufig". Ohne offene Fälle leer.
@@ -4154,6 +4218,7 @@ export function lohnausgabeText(m, ym) {
     ...klaerungZeilen(m, ym),
     "",
     ...lohnPruefZeilen(m, ym),
+    ...lohnUngeprueftZeilen(m, ym),
     "Summen je Lohnart",
     "—".repeat(58),
     `${breite("Lohnart", 10)}${breite("Bezeichnung", 32)}${"Personen".padStart(9)}${"Stunden".padStart(11)}`,
