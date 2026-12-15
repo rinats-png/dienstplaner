@@ -1738,4 +1738,44 @@ describe("Mutationsprüfung mu1: Zustimmungsfrist und Umgebung", () => {
       expect(gefragt, `${fehlt}: keine Abfrage`).toBe(false);
     }
   }, LIMIT);
+
+  /** Das Werkzeug mit Argumenten aufrufen, die schon beim Lesen der Argumente scheitern müssen: Es darf nichts abfragen. */
+  const ohneAbfrage = async (argv) => {
+    let gefragt = false;
+    const r = await W.ausfuehren(argv, process.env, { eingabe: async () => { gefragt = true; return { code: "x", totp: "y" }; }, terminal: true });
+    return { r, gefragt };
+  };
+
+  it("doppelte Argumente und Werte, die wie ein Argument aussehen, werden schon beim Lesen abgewiesen", async () => {
+    const l = await betrieb("argumente");
+    await versehen(l);
+    const gut = angaben({ raum: l.raum });
+    for (const [was, argv] of [
+      ["doppelt", ["vorschau", ...gut, "--person", "p_1"]],
+      ["Wert wie ein Argument", ["vorschau", ...angaben({ raum: l.raum, art: "konto", email: "--foo" })]],
+    ]) {
+      const { r, gefragt } = await ohneAbfrage(argv);
+      expect(r.ok, was).toBe(false);
+      expect(r.text, was).toMatch(/Unbekanntes, doppeltes oder unvollständiges Argument/);
+      expect(gefragt, `${was}: keine Abfrage`).toBe(false);
+    }
+  }, LIMIT);
+
+  it("Entsperren kennt weder --sperre-uebergehen noch --art noch --email", async () => {
+    const l = await betrieb("entsperrargumente");
+    for (const extra of [["--sperre-uebergehen"], ["--art", "code"], ["--email", "a@example.org"]]) {
+      const { r, gefragt } = await ohneAbfrage(["entsperren-vorschau", ...entsperrAngaben(l.raum), ...extra]);
+      expect(r.ok, extra.join(" ")).toBe(false);
+      expect(r.text, extra.join(" ")).toMatch(/Entsperren kennt weder/);
+      expect(gefragt, `${extra.join(" ")}: keine Abfrage`).toBe(false);
+    }
+  }, LIMIT);
+
+  it("der Plan selbst weist --austritt-aufheben ab (nicht nur das Werkzeug), für Neuerteilung und Entsperren", async () => {
+    const l = await betrieb("planaufheben");
+    await versehen(l);
+    for (const art of ["code", "konto", "entsperren"])
+      await expect(L.planErmitteln(Z.laden(), { raum: l.raum, mandantId: "m1", personId: "p_2", art, anfrageAm: HEUTE, austrittAufheben: true }),
+        art).rejects.toThrow(/--austritt-aufheben gibt es nicht mehr/);
+  }, LIMIT);
 });
