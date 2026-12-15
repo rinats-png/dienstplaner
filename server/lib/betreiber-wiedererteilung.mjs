@@ -5,6 +5,12 @@
    Das Werkzeug wendet vorher den Widerrufstand des Zielraums an (zielraumAbgleichen); Entsperren hebt im Buch nur die
    Ruhe auf, nie einen Austritt.
 
+   Betreiberentscheidung 15.12.2026 Nr. 10: Personenstatus, Austritt, Zugangsberechtigung, Widerrufstatus und Neuerteilung sind
+   getrennt. Keine Neuerteilung und kein Entsperren hebt einen eingetragenen Austritt auf (Datensatz oder Widerrufbuch), setzt
+   einen Status zurück oder macht eine ausgeschiedene Person wieder aktiv. Eine Wiedereinstellung ist eine eigene Handlung des
+   Betriebs im Programm (Datensatz berichtigen, Wiedereintritt: Berechtigung, Protokoll); erst danach erteilt das Werkzeug neu.
+   Das Werkzeug stellt nicht wieder ein.
+
    Zwei Fälle der Neuerteilung: ein neuer Zugangscode für eine Leitung, oder die erneute Zuordnung eines bestätigten
    E-Mail-Kontos. Dritter Fall, `entsperren`: Die nach einer bloßen Statussperre ruhenden Zugänge (rueckkehr.mjs) gelten
    wieder; alle Sitzungen und Push-Anmeldungen enden, die Anmeldung ist mit allen Faktoren neu. Offene Einladungen und
@@ -33,13 +39,14 @@ import { alleKontenStreng, kontoAendern } from "./konten.mjs";
 import { findeKonto, neuHash, gleich, erstanmeldefrist, erstanmeldefristVersaeumt } from "./codes.mjs";
 import { istWiderrufen, widerrufen, gesperrtesKonto, buchGeprueft } from "./widerrufbuch.mjs";
 import { betreiberFaktorFrisch } from "./betreiber-zweifaktor.mjs";
-import { bestandLesenStreng, bestandSchreiben, ruheAufheben } from "./bestand.mjs";
+import { bestandLesenStreng, ruheAufheben } from "./bestand.mjs";
 import { aktivePerson, geltendePerson } from "./personengueltig.mjs";
 import { sitzungenDerPersonenBeenden, zugaengeDerPersonenZurueckziehen } from "./wiedereintritt-zugaenge.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { accountLesenPerId, accountLesenPerMail, accountAendern, mitgliedschaftAnlegen, mitgliedschaftLesen,
   mitgliedSchluessel, mitgliedschaftenDesRaums, mitgliedlaufLesen, raumErlaubt } from "./accounts.mjs";
-import { kontoZugangImBuch, kontoFaktorPflichtImBuch, kontoFaktorPflichtVermerken } from "./kontowiderrufbuch.mjs";
+import { kontoZugangImBuch, kontoFaktorPflichtImBuch, kontoFaktorPflichtVermerken, kontobuchGeprueft, personKennung }
+  from "./kontowiderrufbuch.mjs";
 import { kontoFaktorStand, kontoFaktorUebergeben } from "./kontofaktor.mjs";
 import { faktorEpoche } from "./zweifaktor.mjs";
 import { bindungGilt } from "./betriebsfolge.mjs";
@@ -49,7 +56,7 @@ import { ERSTEINRICHTUNG_ROLLEN, ersteinrichtungsZugang, ersteinrichtungOffen, e
 import { offeneEinladungen, einladungenDerPersonenWiderrufen } from "./einladungen.mjs";
 import { ueberallAbmelden } from "./accountanmeldung.mjs";
 import { zustandsVerzeichnis } from "./schluesselepoche.mjs";
-import { nurRuheAufheben, widerrufstandRaumAnwenden } from "./widerrufstand.mjs";
+import { nurRuheAufheben, offeneEinschraenkungen, widerrufstandRaumAnwenden } from "./widerrufstand.mjs";
 import { protokoll } from "./schutz.mjs";
 
 export const VORGANGSBUCH = "betreiber-wiedererteilungen.jsonl";
@@ -69,6 +76,11 @@ const VERFRISTET_GESPERRT = "wiedererteilung-verfristet";
 const BEIM_ENTSPERREN = "wiedererteilung-entsperrt";
 /** Von werkzeug/ablage-sicherung.mjs (WIDERRUFSTAND_PROTOKOLL) geschrieben; liegt nicht unter server/. */
 const WIDERRUFSTAND_PROTOKOLL = "widerrufstand-protokoll.jsonl";
+
+/** Absage an jeden Versuch, einen Austritt durch das Werkzeug aufzuheben (Werkzeug und Plan sagen dasselbe). */
+export const AUSTRITT_BLEIBT = "--austritt-aufheben gibt es nicht mehr: Ein eingetragener Austritt wird durch keine Neuerteilung "
+  + "aufgehoben, auch kein Status. Eine Wiedereinstellung trägt die Leitung des Betriebs selbst ein (Datensatz berichtigen "
+  + "oder Wiedereintritt im Programm, mit Berechtigung und Protokoll); danach erst erteilt das Werkzeug neu. Nichts geschehen.";
 
 export class Abgewiesen extends Error {}
 const nein = (text) => { throw new Abgewiesen(text); };
@@ -191,17 +203,20 @@ async function zugaengeDesBetriebs(store, raum, mandantId) {
     if (e.person === null || e.person === undefined || ersteinrichtungsZugang(e)) continue;
     if (e.mandantId && e.mandantId !== mandantId) continue;
     const zu = !!e.gesperrt || await istWiderrufen(store, [s]);
+    /* Das Werkzeug trägt erst ins Buch und sperrt dann; bricht es dazwischen ab, steht der Grund nur im Buch. */
+    const eigenerGrund = (g) => (g === "wiedererteilung-ersetzt" || g === VERFRISTET_GESPERRT ? g : null);
+    const gesperrtDurch = e.gesperrtDurch || (zu ? eigenerGrund(buch.eintraege[s]?.grund) : null);
     /* Verfristet (nie benutzt): endete mit Ablauf der Frist — kein bewusster Einzelakt, also ohne --sperre-uebergehen.
        Das gilt auch, nachdem eine Neuerteilung ihn deshalb mitgesperrt hat. */
-    const fristGesperrt = zu && e.gesperrtDurch === VERFRISTET_GESPERRT;
+    const fristGesperrt = zu && gesperrtDurch === VERFRISTET_GESPERRT;
     const verfristetOffen = !zu && erstanmeldefristVersaeumt(e);
     const verfallen = fristGesperrt || verfristetOffen;
     const abgelaufen = (!!e.laeuftAb && String(e.laeuftAb) < betriebstag()) || verfallen;
     aus.push({ art: "code", person: String(e.person), rolle: String(e.rolle), einheit: e.einheit ?? null, gilt: !zu && !abgelaufen,
       unklarerBetrieb: !e.mandantId, verfallen, verfristetOffen, angelegt: zeit(e.angelegt),
       am: verfallen ? zeit(e.erstanmeldungBis) : zu ? fruehestes(e.gesperrtAm, buch.eintraege[s]?.am) : null,
-      durch: fristGesperrt ? null : e.gesperrtDurch || null,
-      rueckkehr: zu && e.gesperrtDurch === RUECKKEHR, ersetzt: e.gesperrtDurch === "wiedererteilung-ersetzt",
+      durch: fristGesperrt ? null : gesperrtDurch || null,
+      rueckkehr: zu && gesperrtDurch === RUECKKEHR, ersetzt: gesperrtDurch === "wiedererteilung-ersetzt",
       schluessel: s, werkzeugOhneFaktor: !!e.wiedererteilt && e.zweiterFaktor !== true,
       ohneStand: !!e.ohneWiderrufstand });
   }
@@ -291,17 +306,16 @@ async function rolleAnderswo(store, accountId, raum) {
 }
 
 /**
- * Der Umfang, den die Daten belegen. Gilt die Person laut Daten nicht, ruhen ihre Zugänge nur (ein Austritt sperrt
- * nichts): Sie enden beim Aufheben des Austritts, vor jedem Neuen, und belegen zuvor den Umfang. Sonst das jüngste Ende.
+ * Der Umfang, den die Daten belegen. Ruhende Zugänge (`personGilt` falsch) stammen nur noch aus der Zeit vor einem Lauf ohne
+ * Widerrufstand: Sie enden vor jedem Neuen und belegen zuvor den Umfang. Sonst das jüngste Ende.
  */
-function belegErmitteln(eigene, personGilt, austritt) {
+function belegErmitteln(eigene, personGilt) {
   const gueltig = eigene.filter((z) => z.gilt && !z.werkzeugOhneFaktor);
   if (!gueltig.length) return { ruhend: false, ende: juengstesEnde(eigene.filter((z) => !z.gilt && !z.unklarerBetrieb && !z.ersetzt)) };
   if (personGilt)
     return nein("Die Person hat noch einen geltenden Zugang (Code oder Konto). Es wird nichts zusätzlich erteilt.");
-  const seit = tagMs(austritt);
   const ende = gueltig.filter((z) => !z.unklarerBetrieb && (z.art === "code" || z.status === "aktiv"))
-    .map((z) => ({ ...z, am: Number.isFinite(seit) ? seit : null, durch: null, rueckkehr: true }));
+    .map((z) => ({ ...z, am: null, durch: null, rueckkehr: true }));
   if (!ende.length)
     return nein("Die ruhenden Zugänge der Person belegen keinen Umfang (ohne Betrieb oder nie angenommen). Nichts wird erteilt.");
   if (new Set(ende.map((z) => `${z.rolle}|${z.einheit ?? ""}`)).size !== 1)
@@ -310,14 +324,29 @@ function belegErmitteln(eigene, personGilt, austritt) {
 }
 
 /**
+ * Steht für die Person ein wirksamer Austritt im Widerrufbuch (nicht aufgehoben, `ab` leer oder vorbei)? Die Ablage kann ihn
+ * nicht kennen (ältere Sicherung, anderer Server); das Buch entscheidet. Ein künftiger Austritt zählt nicht. Nicht lesbar:
+ * nichts wird erteilt (fail-closed).
+ */
+async function austrittImBuch(store, raum, mandantId, personId) {
+  let zeilen;
+  try {
+    zeilen = offeneEinschraenkungen(await kontobuchGeprueft(store)).get(personKennung(raum, mandantId, personId)) || [];
+  } catch { return nein("Der Widerrufstand der Personen ist nicht lesbar. Nichts erteilt oder entsperrt."); }
+  const heute = betriebstag();
+  return zeilen.some((e) => e.art === "austritt" && (!e.ab || e.ab < heute));
+}
+
+/**
  * Der Plan — liest nur. Wirft `Abgewiesen`, wenn nichts erteilt werden darf.
  * @param {any} store
  * @param {{raum: string, mandantId: string, personId: string, art: "code"|"konto"|"entsperren", email?: string|null,
- *   anfrageAm: string, austrittAufheben?: boolean, sperreUebergehen?: boolean}} w
+ *   anfrageAm: string, austrittAufheben?: boolean, sperreUebergehen?: boolean}} w  `austrittAufheben` wird immer abgewiesen
  */
 export async function planErmitteln(store,
   { raum, mandantId, personId, art, email = null, anfrageAm, austrittAufheben = false, sperreUebergehen = false }) {
   if (art !== "code" && art !== "konto" && art !== "entsperren") return nein("--art ist code oder konto.");
+  if (austrittAufheben) return nein(AUSTRITT_BLEIBT);
   const heute = betriebstag();
   const vorMs = tagMs(anfrageAm);
   if (!Number.isFinite(vorMs) || anfrageAm > heute) return nein("--anfrage-am fehlt, ist kein Datum oder liegt in der Zukunft.");
@@ -328,18 +357,28 @@ export async function planErmitteln(store,
   if (person.anonym) return nein("Diese Person ist anonymisiert.");
   const personGilt = !!geltendePerson(mandant, personId, heute);
   const ruht = !!person.zugangRuht;
+  /* Betreiberentscheidung 15.12. Nr. 10: Was das Widerrufbuch als Austritt trägt, gilt, auch wenn die Ablage es nicht (mehr)
+     kennt (ältere Sicherung). Weder Neuerteilen noch Entsperren machen daraus wieder eine aktive Person. */
+  const buchAustrittAbweisen = async () => {
+    if (await austrittImBuch(store, raum, mandantId, personId))
+      nein("Diese Person hat einen eingetragenen Austritt (Widerrufbuch, auch ein Entfernen aus dem Betrieb). Er wird durch keine "
+        + "Neuerteilung und kein Entsperren aufgehoben. Eine Wiedereinstellung trägt die Leitung des Betriebs selbst ein "
+        + "(Wiedereintritt im Programm); danach erst erteilt das Werkzeug neu. Nichts geschehen.");
+  };
   if (art === "entsperren") {
-    if (email || austrittAufheben || sperreUebergehen)
-      return nein("Entsperren kennt weder --email noch --austritt-aufheben noch --sperre-uebergehen.");
+    if (email || sperreUebergehen)
+      return nein("Entsperren kennt weder --email noch --sperre-uebergehen.");
     if (!ruht) return nein("Der Zugang dieser Person ruht nicht.");
     if (!personGilt)
       return nein("Die Person gilt laut Daten nicht (ausgetreten oder deaktiviert). Erst setzt der Betrieb den Status auf „aktiv“.");
+    await buchAustrittAbweisen();
     return entsperrPlan(store, { raum, mandantId, personId, anfrageAm, vorMs, bestand, mandant, betrieb, stand, person });
   }
-  if (!personGilt && !austrittAufheben)
-    return nein("Die Person gilt laut Daten nicht (ausgetreten oder deaktiviert). Erst korrigiert der Betrieb den "
-      + "Datensatz — oder, nur mit unabhängigem Kontaktweg, --austritt-aufheben.");
-  if (personGilt && austrittAufheben) return nein("Die Person gilt bereits; --austritt-aufheben entfällt.");
+  if (!personGilt)
+    return nein("Die Person gilt laut Daten nicht (ausgetreten, anonymisiert oder deaktiviert). Eine Neuerteilung hebt weder "
+      + "einen Austritt noch einen Status auf. Erst nimmt der Betrieb es selbst zurück (Datensatz berichtigen oder "
+      + "Wiedereintritt im Programm); das Werkzeug stellt nicht wieder ein.");
+  await buchAustrittAbweisen();
 
   const zugaenge = await zugaengeDesBetriebs(store, raum, mandantId);
   const eigene = zugaenge.filter((z) => z.person === personId);
@@ -352,7 +391,7 @@ export async function planErmitteln(store,
   if (personGilt && ruht && !vorOhne && eigene.some((z) => z.gilt && !z.werkzeugOhneFaktor))
     return nein("Der Zugang dieser Person ruht nach einer Sperre. Er wird nicht neu erteilt, sondern entsperrt "
       + "(entsperren-vorschau), oder die Leitung lädt neu ein.");
-  const { ruhend, ende } = belegErmitteln(eigene, personGilt && !vorOhne, vorOhne ? undefined : person.austritt);
+  const { ruhend, ende } = belegErmitteln(eigene, !vorOhne);
   if (!ende.length) return nein("Es gibt keinen beendeten Zugang dieser Person, aus dem sich der Umfang belegen lässt.");
 
   let rolle, einheit = null, ziel = null, beleg;
@@ -412,7 +451,7 @@ export async function planErmitteln(store,
   const kanaele = await kanaeleErmitteln(store, { raum, mandantId, personId, bestand, mandant, zugaenge, vorMs, personGilt, rolle,
     zielAccountId: ziel ? ziel.accountId : null });
   const plan = { raum, mandantId, betrieb, personId, art, anfrageAm, stand: String(stand), rolle, einheit, personGilt,
-    austrittAufheben: !personGilt, person: { status: person.status ?? null, austritt: person.austritt ?? null },
+    person: { status: person.status ?? null, austritt: person.austritt ?? null },
     beleg: { art: beleg.art, am: beleg.am === null ? null : new Date(beleg.am).toISOString(), durch: beleg.durch, ruhend },
     sperreUebergangen: gesperrt.length > 0, ruhtBisher: ruht,
     ziel, ersetzteCodes: ersetzbar.map((z) => z.schluessel).sort(),
@@ -464,7 +503,7 @@ async function entsperrPlan(store, { raum, mandantId, personId, anfrageAm, vorMs
     zielAccountId: null, zugaenge: zugaenge.map((z) => (z.person === personId ? { ...z, gilt: false } : z)) });
   const offen = await offenesDerPerson(store, raum, mandantId, personId);
   const plan = { raum, mandantId, betrieb, personId, art: "entsperren", anfrageAm, stand: String(stand), rolle,
-    einheit: wieder[0].einheit, personGilt: true, austrittAufheben: false, sperreUebergangen: false, ruhtBisher: true,
+    einheit: wieder[0].einheit, personGilt: true, sperreUebergangen: false, ruhtBisher: true,
     zugaenge: wieder.map((z) => ({ art: z.art, rolle: z.rolle, einheit: z.einheit,
       kennung: sha(z.art === "konto" ? z.accountId : z.schluessel).slice(0, 10) })).sort((a, b) => a.kennung.localeCompare(b.kennung)),
     konten: wieder.filter((z) => z.art === "konto").map((z) => z.accountId).sort(),
@@ -511,8 +550,8 @@ async function vorgangsbuchSchreiben(verz, eintrag) {
 
 /**
  * Den bestätigten Plan ausführen. Aufrufer: nur unter der Prozesssperre der Ablage.
- * Reihenfolge so, dass ein Abbruch nie mehr öffnet als vorher: erst vermerken, dann (falls bestätigt) den Austritt
- * aufheben — das beendet alle alten Zugänge —, dann das Neue, zuletzt den Abschluss.
+ * Reihenfolge so, dass ein Abbruch nie mehr öffnet als vorher: erst vermerken, dann alles Alte beenden, dann das Neue,
+ * zuletzt den Abschluss. Ein Austritt wird nie aufgehoben (planErmitteln weist jeden ab).
  * @param {any} store
  * @param {{wunsch: Parameters<typeof planErmitteln>[1], bestaetigung: string, kanal: string, zustimmungAm: string,
  *   aktenzeichen: string, betreiber: string, rueckrufAm?: string|null, nachweis?: string|null}} a
@@ -543,21 +582,12 @@ export async function wiedererteilen(store, { wunsch, bestaetigung, kanal, zusti
   const vermerk = { aktenzeichen, abdruck: plan.abdruck, raum: plan.raum, mandantId: plan.mandantId, personId: plan.personId,
     art: plan.art, rolle: plan.rolle, kanal, anfrageAm: plan.anfrageAm, zustimmungAm, betreiber,
     ...(perKontakt ? { rueckrufAm, nachweis } : {}),
-    austrittAufgehoben: plan.austrittAufheben, sperreUebergangen: plan.sperreUebergangen, ...(plan.ziel ? { konto: sha(plan.ziel.accountId).slice(0, 10) } : {}) };
+    sperreUebergangen: plan.sperreUebergangen, ...(plan.ziel ? { konto: sha(plan.ziel.accountId).slice(0, 10) } : {}) };
   await vorgangsbuchSchreiben(verz, { ...vermerk, schritt: "beginn" });
 
   if (plan.art === "entsperren") {
     await entsperren(store, plan);
     return abschliessen(store, verz, vermerk, plan, {}, aktenzeichen);
-  }
-  if (plan.austrittAufheben) {
-    const frisch = await betriebLesen(store, plan.raum, plan.mandantId);
-    const bestand = structuredClone(frisch.bestand);
-    const p = bestand.mandanten[frisch.betrieb].personen.find((x) => x && String(x.id) === plan.personId);
-    p.status = "aktiv";
-    delete p.austritt;
-    const r = await bestandSchreiben(store, plan.raum, bestand, { erwarteterStand: frisch.stand, durch: "betreiber-wiedererteilung" });
-    if (!r || r.ok === false) return nein("Der Personendatensatz ließ sich nicht speichern (Stand geändert). Nichts erteilt.");
   }
   if (plan.ersetzteCodes.length) {
     await widerrufen(store, plan.ersetzteCodes, "wiedererteilung-ersetzt");
@@ -572,7 +602,8 @@ export async function wiedererteilen(store, { wunsch, bestaetigung, kanal, zusti
   if (plan.ruhtBisher) {
     const wer = [{ mandantId: plan.mandantId, personId: plan.personId }];
     await zugaengeDerPersonenZurueckziehen(store, { raum: plan.raum, personen: wer, durch: RUECKKEHR });
-    if (!(await ruheAufheben(store, plan.raum, wer, { durch: "betreiber-wiedererteilung" })).ok)
+    /* Nur die Ruhe: Ein Austritt im Buch bliebe auch dann, wenn der Plan ihn übersähe. */
+    if (!(await nurRuheAufheben(() => ruheAufheben(store, plan.raum, wer, { durch: "betreiber-wiedererteilung" }))).ok)
       return nein("Die Ruhe ließ sich nicht aufheben (Stand geändert). Nichts erteilt.");
   }
 

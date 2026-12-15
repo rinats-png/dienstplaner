@@ -291,7 +291,8 @@ export const skUmfangAnzeige = (sk) => (sk && SK_UMFAENGE.includes(sk.umfang) ? 
  * @property {() => Promise<boolean>} [serverGestoppt]  Pflicht bei „server-gestoppt": liefert genau `true`, wenn der Dienst steht
  * @property {(sk: any) => Promise<{ok: boolean, endgueltig?: boolean}>} pruefen
  * @property {boolean} [schmalerErlaubt]
- * @property {any} [ablage]
+ * @property {any} [ablage]  Dieselbe Ablage wie `pruefen` und der Serverbetrieb (`sitzungsSpeicher()`); `pruefen` liest die
+ *   Epoche über die Standardablage, eine abweichende Ablage ergäbe eine Fehlprüfung.
  * @property {() => number} [jetzt]
  */
 
@@ -431,6 +432,9 @@ export async function altschluesselPlan(auftrag) {
  * erneut geprüft; beim ersten Fehler ist Schluss. `widerrufen` nennt die vollständig beendeten Schlüssel (fürs
  * Protokoll). In `fehler` heißt `ohne-vermerk` oder `ohne-bindung`: gelöscht, aber gegen ein Zurückspielen nicht
  * vollständig geschützt; `nicht-gespeichert`: der Schlüssel gilt weiter.
+ * Nur im Serverprozess oder bei gestopptem Server aufrufen: Jeder Widerruf erneuert Epoche und Bindung nacheinander; liest der
+ * laufende Server dazwischen, erkennt er einen Rücksprung und beendet alle Schlüssel. Ein künftiger Aufrufer muss das
+ * (wie `werkzeug/ablage-sicherung.mjs`) selbst prüfen; ein Aufrufer gibt es noch nicht.
  * @param {AbloesungsAuftrag & {bestaetigung?: string}} auftrag
  */
 export async function altschluesselWiderrufen(auftrag) {

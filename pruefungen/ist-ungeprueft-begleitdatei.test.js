@@ -144,6 +144,27 @@ describe.each(WEGE)("%s", (name, aus, csvSoll, nameSoll) => {
   });
 });
 
+describe.each(WEGE)("%s: Namen in der Begleitdatei", (_name, aus) => {
+  const mitNamen = (nachname, vorname) => {
+    const { m } = gemischt();
+    return { ...m, personen: m.personen.map((p) => (p.id === "p2" ? { ...p, nachname, vorname } : p)) };
+  };
+  it("eine Formel im Namen wird entschärft", () => {
+    lauf(() => aus(kontext(mitNamen("=SUMME(A1)", "@x"))));
+    const z = zeilen(DATEIEN[0]);
+    expect(z).toHaveLength(2);
+    for (const l of z) expect(l.split(";").slice(1, 3)).toEqual(["'=SUMME(A1)", "'@x"]);
+  });
+  it("ein Zeilenumbruch im Namen täuscht keine zusätzliche Zeile vor", () => {
+    lauf(() => aus(kontext(mitNamen("Muster\r\n999;Frei\nErfunden", "V\u2028W\rX"))));
+    const [begleit] = DATEIEN;
+    const z = zeilen(begleit);
+    expect(z).toHaveLength(2);
+    expect(begleit.inhalt.split(/\r\n|\r|\n|\u2028|\u2029/).filter((l) => /^"?999|^Erfunden|^W|^X/.test(l))).toEqual([]);
+    for (const l of z) expect(l).toContain("Muster 999");
+  });
+});
+
 describe("Kennungen wie in der CSV", () => {
   it("Lohnausgabe: nach dem Abschluss umbenannt – die Begleitdatei nennt die Person wie die CSV", () => {
     const zuM = zu(gemischt().m);

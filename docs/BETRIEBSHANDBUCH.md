@@ -629,10 +629,25 @@ Sicherung werden zurückgenommen; eine Übergabe seit der Sicherung ebenso — d
 
 ### 5.1a Beendeten Zugang neu erteilen (`server/werkzeug/zugang-neu-erteilen.mjs`)
 
-Wofür: Ein früherer Zugang ist beendet (etwa nach einem versehentlich wirksamen Austritt oder einer Rücksicherung) und
-niemand in der Anwendung kann ihn neu vergeben: ein **Leitungscode** (`--art code`) oder die Zuordnung eines
+Wofür: Ein früherer Zugang ist beendet (etwa nach einem versehentlich wirksamen Austritt, den der Betrieb schon
+zurückgenommen hat, oder nach einer Rücksicherung) und niemand in der Anwendung kann ihn neu vergeben: ein **Leitungscode** (`--art code`) oder die Zuordnung eines
 **bestätigten E-Mail-Kontos** (`--art konto`). Nichts Altes wird belebt; es entsteht Neues mit neu eingerichtetem
 zweiten Faktor, im früheren Umfang (Rolle, Einheit, Person, Betrieb).
+
+**Austritt, Status und Neuerteilung sind getrennt (Betreiberentscheidung 15.12.2026 Nr. 10).** Das Werkzeug erteilt nur
+für eine Person, die laut Personalliste **und** laut Widerrufbuch (§5.2a) im Betrieb gilt. Es hebt nie einen eingetragenen
+Austritt auf (Austrittsdatum, Status „ausgeschieden“/„ausgetreten“, Anonymisierung, Austritt im Widerrufbuch) und setzt
+auch keinen Status („deaktiviert“) zurück; eine ausgeschiedene Person wird durch bloße Neuerteilung nicht wieder aktiv.
+Das gilt für `--art code` wie `--art konto`, für `entsperren`, für Betriebe mit und ohne E-Mail-Konten und über jeden
+Kontaktweg (auch `kontakt:…`): Weder Zustimmung noch Rückruf noch `--sperre-uebergehen` ändern daran etwas. Die Vorschau
+nennt dann den Grund, und es geschieht nichts. Eine **Wiedereinstellung** ist eine eigene Handlung des Betriebs im
+Programm (Datensatz berichtigen, oder Wiedereintritt: Leitung oder Kundenrolle, mit Protokoll; die alten Zugänge enden dabei, die Rolle
+beginnt neu als Mitarbeitende). Das Werkzeug stellt nicht wieder ein. Erst danach, wenn die Person wieder gilt, ist
+eine Neuerteilung möglich. Der Schalter `--austritt-aufheben` ist entfallen und wird abgewiesen.
+
+Offen (Betreiberfrage, nicht umgesetzt): Ist die einzige Leitung eines Betriebs ausgetreten, kann niemand im Betrieb sie
+wieder eintragen; das Werkzeug bietet keinen Weg mehr, und es gibt keine Wiedereinstellung durch den Betreiber. Das ist
+bis zu einer ausdrücklichen Entscheidung über eine eigene, autorisierte und protokollierte Handlung so gewollt.
 
 **Zustimmung zuerst klären.** Sie kommt von einer berechtigten Vertretung des Kunden und wird **ausschließlich** über
 einen der Wege eingeholt, die die Vorschau nennt. Jeder davon bestand mindestens sieben Tage vor der Anfrage:
@@ -681,9 +696,10 @@ docker compose start centric-dp-web
   erteilt oder entsperrt: Ursache beheben, dann erneut.
 - `--art konto` braucht `--email` (bestehendes, aktives Konto mit bestätigter Adresse). Ein Konto mit einer Rolle in
   einem anderen Raum wird nie zugeordnet; dann ein eigenes Konto für diesen Betrieb.
-- `--austritt-aufheben`: nur wenn im Betrieb niemand den Personendatensatz selbst berichtigen kann; dann zählt die
-  eigene Adresse der Person nicht. Das gilt auch beim ersten versehentlich wirksamen Austritt (die Zugänge ruhen dann
-  und belegen den Umfang). In einem Betrieb mit nur einer Leitung bleibt dafür allein der Rückrufweg.
+- Gilt die Person nicht (Austritt, Status, Anonymisierung) oder steht für sie ein Austritt im Widerrufbuch, wird nichts
+  erteilt (siehe oben). Das Widerrufbuch entscheidet auch dann, wenn die Ablage (etwa nach einer Rücksicherung) den
+  Austritt nicht mehr trägt: Die Vorschau nennt den „eingetragenen Austritt“. Ein erst künftiger Austritt steht der
+  Neuerteilung nicht entgegen und bleibt unberührt.
 - `--sperre-uebergehen`: Ein Zugang, den nicht die Rückkehr der Person beendet hat (bewusst gesperrt, Betrieb entfernt, oder nach einer
   Rücksicherung ohne erkennbaren Grund), wird sonst nicht neu erteilt. Nur setzen, wenn der Betrieb den Grund der
   Sperre geklärt hat; die Entscheidung steht im Vorgangsbuch und im Protokoll.
@@ -758,7 +774,8 @@ docker compose run --rm --no-deps centric-dp-web node server/werkzeug/zugang-neu
 
 Alle Sitzungen der Person (und die Anmeldungen ihrer Konten) enden; die Anmeldung ist mit allen Faktoren neu.
 Kalender-Feed, Sicherungsschlüssel und Push-Anmeldung richtet sie neu ein. Widerrufenes bleibt widerrufen. Im
-Widerrufbuch hebt `entsperren` nur die Ruhe auf, nie einen Austritt.
+Widerrufbuch hebt `entsperren` nur die Ruhe auf, nie einen Austritt; steht dort ein wirksamer Austritt der Person,
+weist `entsperren` ab (wie die Neuerteilung).
 
 Noch offene Einladungen und laufende Ersteinrichtungscodes der Person nennt die Vorschau; `entsperren` widerruft sie,
 damit nichts Altes wieder einlösbar wird. Ändert sich daran etwas nach der Vorschau, wird abgewiesen (neue Vorschau).
@@ -861,7 +878,12 @@ neu erteilen; sie gälten erst nach dem Neustart und unterliegen dann dem Abglei
 **Person ruht nach einem Neustart erneut.** Das Buch wird beim Start nur ergänzt, nie gelockert. Ließ sich eine
 Aufhebung (Entsperren, Rückkehr nach Austritt) nicht ins Buch schreiben (Protokoll: „Widerrufstand der Personen nicht
 festgehalten“), oder wird eine Ablage von vor dem Entsperren zurückgespielt, setzt der nächste Start die Person wieder
-ruhend bzw. beendet ihre neuen Zugänge. Ursache beheben und erneut entsperren bzw. neu einladen.
+ruhend bzw. beendet ihre neuen Zugänge. Ursache beheben und erneut entsperren bzw. neu einladen. Das gilt für eine
+Sperre oder Ruhe, nicht für einen Austritt: Trägt das Buch für die Person einen wirksamen Austritt (auch ein Entfernen aus
+dem Betrieb), weist die neue Einladung der Leitung mit 409 ab (nicht lesbares Buch: 503), ebenso `entsperren` und die
+Neuerteilung (§5.1a); das Buch bleibt unverändert. Hier gibt es keine Einladung, sondern die Wiedereinstellung durch die
+Leitung (Wiedereintritt im Programm oder berichtigter Datensatz, mit Protokoll); erst danach ist eine Einladung möglich
+(Betreiberentscheidung 15.12.2026 Nr. 10).
 
 **Grenzen.** Widerrufe nach der letzten getrennten Kopie sind nach einem Totalverlust nicht erkennbar; eine alte Kopie
 mit passender alter Marke wird angenommen, wenn der Betreiber diese Marke angibt. Wiederherstellen **ohne** `--zustand`

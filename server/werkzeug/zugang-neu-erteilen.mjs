@@ -7,11 +7,14 @@
    Liegt unter server/, damit es im Produktionsbild steht. Nur bei gestopptem Server (Prozesssperre), Aufruf im Bild:
 
      docker compose run --rm --no-deps centric-dp-web node server/werkzeug/zugang-neu-erteilen.mjs vorschau \
-       --raum t-… --betrieb … --person … --art code|konto [--email …] --anfrage-am JJJJ-MM-TT [--austritt-aufheben]
-       [--sperre-uebergehen]
+       --raum t-… --betrieb … --person … --art code|konto [--email …] --anfrage-am JJJJ-MM-TT [--sperre-uebergehen]
      … ausfuehren (dieselben Angaben) --kanal … --zustimmung-am JJJJ-MM-TT --aktenzeichen … --bestaetigung …
 
-   Ruhende Zugänge nach einer bloßen Statussperre entsperren (ohne --art, --email und die beiden Schalter):
+   Das Werkzeug erteilt nur für Personen, die laut Daten und Widerrufbuch gelten. Ein eingetragener Austritt und jeder
+   Status bleiben, wie sie sind (Betreiberentscheidung 15.12.2026 Nr. 10); eine Wiedereinstellung trägt die Leitung des
+   Betriebs selbst im Programm ein. `--austritt-aufheben` gibt es nicht mehr und wird abgewiesen.
+
+   Ruhende Zugänge nach einer bloßen Statussperre entsperren (ohne --art, --email und --sperre-uebergehen):
 
      … entsperren-vorschau --raum … --betrieb … --person … --anfrage-am JJJJ-MM-TT
      … entsperren (dieselben Angaben) --kanal … --zustimmung-am … --aktenzeichen … --bestaetigung …
@@ -35,8 +38,8 @@ import { Writable } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { ablageBelegen } from "../lib/prozesssperre.mjs";
 import { getStore } from "../lib/ablage.mjs";
-import { betreiberNachweis, planErmitteln, wiedererteilen, kontaktHinterlegen, kontaktWiderrufen, zielraumAbgleichen, Abgewiesen }
-  from "../lib/betreiber-wiedererteilung.mjs";
+import { betreiberNachweis, planErmitteln, wiedererteilen, kontaktHinterlegen, kontaktWiderrufen, zielraumAbgleichen, Abgewiesen,
+  AUSTRITT_BLEIBT } from "../lib/betreiber-wiedererteilung.mjs";
 
 const WERTE = { "--raum": "raum", "--betrieb": "mandantId", "--person": "personId", "--art": "art", "--email": "email",
   "--anfrage-am": "anfrageAm", "--kanal": "kanal", "--zustimmung-am": "zustimmungAm", "--aktenzeichen": "aktenzeichen",
@@ -52,9 +55,10 @@ function argumente(argv) {
   if (!entsperren && !kontakt && wort !== "vorschau" && wort !== "ausfuehren")
     throw new Abgewiesen("Erstes Wort: vorschau, ausfuehren, entsperren-vorschau, entsperren, kontakt-hinterlegen oder kontakt-widerrufen.");
   const befehl = wort === "ausfuehren" || wort === "entsperren" ? "ausfuehren" : "vorschau";
-  /** @type {Record<string, any>} */ const a = { befehl, austrittAufheben: false, sperreUebergehen: false };
+  /** @type {Record<string, any>} */ const a = { befehl, sperreUebergehen: false };
   for (let i = 0; i < rest.length; i++) {
-    if (rest[i] === "--austritt-aufheben") { a.austrittAufheben = true; continue; }
+    /* Vor jedem Zugriff auf die Ablage und vor der Abfrage der Codes: Das Werkzeug hebt keinen Austritt auf. */
+    if (rest[i] === "--austritt-aufheben") throw new Abgewiesen(AUSTRITT_BLEIBT);
     if (rest[i] === "--sperre-uebergehen") { a.sperreUebergehen = true; continue; }
     const name = WERTE[rest[i]];
     if (!name || i + 1 >= rest.length || rest[i + 1].startsWith("--") || a[name] !== undefined)
@@ -62,8 +66,8 @@ function argumente(argv) {
     a[name] = rest[++i];
   }
   if (kontakt) {
-    const erlaubt = ["befehl", "austrittAufheben", "sperreUebergehen", "raum", "mandantId", kontakt];
-    if (a.austrittAufheben || a.sperreUebergehen || Object.keys(a).some((n) => !erlaubt.includes(n))
+    const erlaubt = ["befehl", "sperreUebergehen", "raum", "mandantId", kontakt];
+    if (a.sperreUebergehen || Object.keys(a).some((n) => !erlaubt.includes(n))
       || !a.raum || !a.mandantId || !a[kontakt])
       throw new Abgewiesen(`Genau: --raum --betrieb --${kontakt}.`);
     a.befehl = wort;
@@ -71,8 +75,8 @@ function argumente(argv) {
   }
   if (a.bezug !== undefined || a.kontakt !== undefined) throw new Abgewiesen("--bezug und --kontakt gehören zu den kontakt-Befehlen.");
   if (entsperren) {
-    if (a.art !== undefined || a.email !== undefined || a.austrittAufheben || a.sperreUebergehen)
-      throw new Abgewiesen("Entsperren kennt weder --art noch --email noch die beiden Schalter.");
+    if (a.art !== undefined || a.email !== undefined || a.sperreUebergehen)
+      throw new Abgewiesen("Entsperren kennt weder --art noch --email noch --sperre-uebergehen.");
     a.art = "entsperren";
   } else if (a.art === "entsperren") throw new Abgewiesen("--art ist code oder konto.");
   for (const n of ["raum", "mandantId", "personId", "art", "anfrageAm"])
@@ -130,12 +134,10 @@ function planText(p) {
     `Raum ${p.raum} · Betrieb ${p.mandantId} „${rein(p.anzeige.betrieb)}“ · Person ${p.personId} „${rein(p.anzeige.person)}“`,
     `Beleg: ${p.beleg.art === "konto" ? "Konto-Zugang" : "Zugangscode"} `
       + (p.beleg.ruhend ? (p.ohneWiderrufstand ? "ruht seit einem Lauf ohne Widerrufstand, endet mit der Neuerteilung"
-        : "ruht seit dem Austritt, endet mit dessen Aufhebung")
+        : "ruht, endet mit der Neuerteilung")
         : `beendet am ${p.beleg.am}${p.beleg.durch ? ` (${rein(p.beleg.durch)})` : ""}`),
     ...(p.sperreUebergangen ? ["ACHTUNG: Nicht durch eine Rückkehr beendet — neu nur, weil --sperre-uebergehen gesetzt ist."] : []),
     `Umfang wie zuvor: Rolle ${p.rolle}${p.einheit ? `, Einheit ${rein(p.einheit)}` : ""}`,
-    ...(p.austrittAufheben ? [`Personendatensatz: Status „${p.person.status ?? "aktiv"}“, Austritt „${p.person.austritt ?? "-"}“ `
-      + "-> aktiv, ohne Austritt (alle alten Zugänge dieser Person bleiben beendet)"] : []),
     p.art === "code" ? "Neu: ein Zugangscode; der zweite Faktor wird bei der ersten Anmeldung eingerichtet."
       : `Neu: Zuordnung des Kontos ${rein(z.email)}${z.selbesKonto ? " (dasselbe wie zuvor)" : " (anderes als zuvor)"}; `
         + (z.einrichtung === "faktor-uebergeben" ? "neuer zweiter Faktor, persönliche Übergabe, alle Sitzungen des Kontos enden."
@@ -185,7 +187,7 @@ export async function ausfuehren(argv, env, { eingabe, terminal }) {
       abgeglichen = `Zuvor den Widerrufstand des Raums angewandt: ${n.ruht} Zugänge ruhend gesetzt, `
         + `${n.beendet} Personen mit Austritt beendet.\n`;
     const wunsch = { raum: a.raum, mandantId: a.mandantId, personId: a.personId, art: a.art, email: a.email || null,
-      anfrageAm: a.anfrageAm, austrittAufheben: a.austrittAufheben, sperreUebergehen: a.sperreUebergehen };
+      anfrageAm: a.anfrageAm, sperreUebergehen: a.sperreUebergehen };
     if (a.befehl === "vorschau") {
       const p = await planErmitteln(store, wunsch);
       return { ok: true, text: [abgeglichen ? `${abgeglichen}VORSCHAU — nichts erteilt.` : "VORSCHAU — nichts geändert.", ...planText(p), "",

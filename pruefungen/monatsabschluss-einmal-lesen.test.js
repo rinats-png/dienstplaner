@@ -70,7 +70,7 @@ async function verwerfen(token) {
   const a = await daten(new Request(`http://${WIRT}/api/monatsabschluss`, { method: "POST",
     headers: { host: WIRT, origin: `http://${WIRT}`, "content-type": "application/json", authorization: `Bearer ${token}`, "x-forwarded-for": "10.12.0.1" },
     body: JSON.stringify({ aktion: "korrektur-verwerfen", monat: OKT, grund: "Synthetisch verworfen" }) }), {});
-  return { ...(await a.json()), status: a.status };
+  return { ...(await a.json()), status: a.status, wartezeit: a.headers.get("retry-after") };
 }
 const stand = (raum) => B.bestandLesen(laden(), raum);
 
@@ -112,6 +112,11 @@ describe("Monatsabschluss: der Bestand liegt nur einmal im Speicher", { timeout:
     let r;
     try { r = await verwerfen(token); } finally { LESEGRENZE.heap = null; zaehler.an = false; }
     expect([r.status, r.code]).toEqual([503, B.KORREKTUR_SPEICHER]);
+    /* Der Text nennt das Verwerfen und verspricht nichts von einem neuen Versuch. */
+    expect(r.fehler).toMatch(/zu groß, um die Korrektur zu verwerfen/);
+    expect(r.text).toMatch(/Es wurde nichts gespeichert\..*Betreiber/);
+    expect(r.text).not.toMatch(/später noch einmal/);
+    expect(r.wartezeit).toBeNull();
     expect(zaehler.scherben).toEqual([]);
     const nachher = await stand("zu-gross");
     expect([nachher.stand, nachher.bestand]).toEqual([vorher.stand, vorher.bestand]);
