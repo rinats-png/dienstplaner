@@ -136,6 +136,12 @@ async function betrieb(was, { zwei = true, kontoP2 = false } = {}) {
 /** Versehentlich wirksamer Austritt, bemerkt und zurückgenommen: alle alten Zugänge von p_2 sind beendet. */
 async function versehen(l) { await austritt(l.raum); await zurueck(l.raum); }
 
+/** Der Code öffnet nichts: keine Anmeldung, oder eine Sitzung, mit der der Betrieb nicht lesbar ist. */
+async function codeOeffnetNichts(code, was = "") {
+  const a = await anmeldenMitCode(code);
+  if (a.status === 200) expect((await Z.bearer(Z.daten, "/api/bestand", a.daten.token)).status, `${was}: Sitzung`).not.toBe(200);
+}
+
 async function alterZugangTot(l) {
   expect((await anmeldenMitCode(l.code)).status, "alter Code").not.toBe(200);
   expect((await Z.bearer(Z.daten, "/api/bestand", l.sitzung)).status, "alte Sitzung").toBe(401);
@@ -206,48 +212,56 @@ describe("S1-Werkzeug: Leitungszugang nach versehentlich wirksamem Austritt", ()
     await codeFuehrtNurMitNeuemFaktorHinein(neuerCode(r));
   }, LIMIT);
 
-  it("Betrieb mit einer Leitung, Austritt noch wirksam: nur ein unabhängiger Rückrufweg, sonst nichts", async () => {
+  /* Betreiberentscheidung 15.12. Nr. 10: Ein eingetragener Austritt wird durch keine Neuerteilung aufgehoben. Der Betrieb
+     nimmt ihn selbst zurück (Datensatz korrigieren oder Wiedereintritt im Programm); erst danach erteilt das Werkzeug neu. */
+  it("Betrieb mit einer Leitung, Austritt noch wirksam: das Werkzeug erteilt nichts; erst nach der Rücknahme durch den Betrieb, über den Rückrufweg", async () => {
     const l = await betrieb("rueckruf", { zwei: false, kontoP2: true });
     await austritt(l.raum);
     const ohneFlag = await vorschau({ raum: l.raum });
+    expect(ohneFlag.ok).toBe(false);
     expect(ohneFlag.text).toMatch(/gilt laut Daten nicht/);
-    /* Erster wirksamer Austritt: Die Zugänge ruhen nur. Die Vorschau sagt das; die eigene Adresse zählt nicht. */
-    const nurEigen = await vorschau({ raum: l.raum, aufheben: true });
-    expect(nurEigen.ok, nurEigen.text).toBe(true);
-    expect(kanaele(nurEigen)).toEqual([]);
-    expect(nurEigen.text).toMatch(/Kein zulässiger Kontaktweg/);
-    const erzwungen = await werkzeug(["ausfuehren", ...angaben({ raum: l.raum, aufheben: true }), "--kanal", "eigen:0000000000",
-      "--zustimmung-am", HEUTE, "--aktenzeichen", "AZ-erzwungen", "--bestaetigung", abdruck(nurEigen)]);
-    expect(erzwungen.ok).toBe(false);
+    const mitFlag = await vorschau({ raum: l.raum, aufheben: true });
+    expect(mitFlag.ok).toBe(false);
+    expect(mitFlag.text).toMatch(/--austritt-aufheben gibt es nicht mehr/);
+    expect((await personVon(l.raum)).austritt).toBe(FORT);
 
     const alt = Date.now() - 30 * TAG;
     const w = await V.rueckrufwegHinterlegen(Z.laden(), { raum: l.raum, mandantId: "m1", betrieb: 0, art: "telefon", bezug: "V-2024/7", person: "inhaber", von: "betreiber:x", ms: alt });
     expect(w.ok, JSON.stringify(w)).toBe(true);
     expect((await V.rueckrufwegBestaetigen(Z.laden(), { id: w.id, von: "p_9", ms: alt })).ok).toBe(true);
-    const { v, r } = await erteilen({ raum: l.raum, aufheben: true });
-    expect(v.text).toMatch(/Zugangscode ruht seit dem Austritt|Konto-Zugang ruht seit dem Austritt/);
-    expect(v.text).not.toMatch(/geltenden Zugang/);
-    expect(kanaele(v)).toEqual([`rueckruf:${w.id}`]);
+    /* Auch mit unabhängigem Rückrufweg bleibt es dabei: Der Austritt steht noch. */
+    const erzwungen = await werkzeug(["ausfuehren", ...angaben({ raum: l.raum }), "--kanal", `rueckruf:${w.id}`,
+      "--zustimmung-am", HEUTE, "--aktenzeichen", "AZ-erzwungen", "--bestaetigung", "0000000000000000"]);
+    expect(erzwungen.ok).toBe(false);
+    expect((await personVon(l.raum)).austritt).toBe(FORT);
+    expect(await L.vorgangsbuchLesen()).not.toContainEqual(expect.objectContaining({ raum: l.raum }));
+
+    /* Der Betrieb nimmt den Austritt selbst zurück (im Programm, mit eigener Berechtigung und Protokoll). */
+    await zurueck(l.raum);
+    const { v, r } = await erteilen({ raum: l.raum }, { kanal: `rueckruf:${w.id}` });
+    expect(kanaele(v)).toContain(`rueckruf:${w.id}`);
     expect(r.ok, r.text).toBe(true);
-    const p = (await raumStand(l.raum)).bestand.mandanten[0].personen.find((x) => x.id === "p_2");
-    expect(p.austritt ?? null).toBeNull();
     await alterZugangTot(l);
     expect((await Z.A.mitgliedschaftLesen(Z.laden(), l.k2.id, l.raum)).status).toBe("entzogen");
     await codeFuehrtNurMitNeuemFaktorHinein(neuerCode(r));
   }, LIMIT);
 
-  /* Derselbe Fall durchgängig für das E-Mail-Konto: erster Austritt, eine Leitung, nur der Rückrufweg. */
-  it("erster wirksamer Austritt bei einer Leitung: das eigene Konto kommt über den Rückrufweg zurück und öffnet den Betrieb", async () => {
+  /* Dasselbe für das E-Mail-Konto: erster Austritt, eine Leitung. */
+  it("wirksamer Austritt bei einer Leitung: das eigene Konto wird nicht zugeordnet; nach der Rücknahme durch den Betrieb schon", async () => {
     const l = await betrieb("erstkonto", { zwei: false, kontoP2: true });
     const alt = Date.now() - 30 * TAG;
     const w = await V.rueckrufwegHinterlegen(Z.laden(), { raum: l.raum, mandantId: "m1", betrieb: 0, art: "telefon", bezug: "V-2024/8", person: "inhaber", von: "betreiber:x", ms: alt });
     await V.rueckrufwegBestaetigen(Z.laden(), { id: w.id, von: "p_9", ms: alt });
     await austritt(l.raum);
-    const { v, r } = await erteilen({ raum: l.raum, aufheben: true, art: "konto", email: l.k2.email });
+    for (const aufheben of [false, true]) {
+      const v = await vorschau({ raum: l.raum, aufheben, art: "konto", email: l.k2.email });
+      expect(v.ok, v.text).toBe(false);
+    }
+    expect((await personVon(l.raum)).austritt).toBe(FORT);
+    await zurueck(l.raum);
+    const { v, r } = await erteilen({ raum: l.raum, art: "konto", email: l.k2.email });
     expect(v.text).toMatch(/dasselbe wie zuvor/);
     expect(r.ok, r.text).toBe(true);
-    const p = (await raumStand(l.raum)).bestand.mandanten[0].personen.find((x) => x.id === "p_2");
-    expect(p.austritt ?? null).toBeNull();
     await alterZugangTot(l);
     const m = await Z.A.mitgliedschaftLesen(Z.laden(), l.k2.id, l.raum);
     expect([m.status, m.rolle, m.person]).toEqual(["aktiv", "leitung", "p_2"]);
@@ -255,13 +269,16 @@ describe("S1-Werkzeug: Leitungszugang nach versehentlich wirksamem Austritt", ()
     expect(anm.status, JSON.stringify(anm.daten)).toBe(200);
   }, LIMIT);
 
-  it("ruhende Zugänge, die einander widersprechen: nichts", async () => {
+  it("Austritt bei mehreren Zugängen verschiedener Rollen: nichts, der Umfang bleibt unberührt", async () => {
     const l = await betrieb("ruhtstreit", { zwei: false });
     await KO.kontoSchreiben(Z.laden(), SCH.ablageSchluessel("alt-ruhtstreit-planer-1846"), { name: "p_2", bestand: l.raum, rolle: "planer", person: "p_2", betrieb: 0, mandantId: "m1" });
     await austritt(l.raum);
-    const v = await vorschau({ raum: l.raum, aufheben: true });
-    expect(v.ok).toBe(false);
-    expect(v.text).toMatch(/widersprechen sich/);
+    for (const aufheben of [false, true]) {
+      const v = await vorschau({ raum: l.raum, aufheben });
+      expect(v.ok).toBe(false);
+      expect(v.text).toMatch(aufheben ? /--austritt-aufheben gibt es nicht mehr/ : /gilt laut Daten nicht/);
+    }
+    expect((await personVon(l.raum)).austritt).toBe(FORT);
   }, LIMIT);
 
   /* Betreiberentscheidung 14.12.: Nach verstrichener Frist für die erste Anmeldung wird kontrolliert neu erteilt. */
@@ -599,11 +616,10 @@ describe("S1-Werkzeug: Berechtigung, Gleichzeitigkeit, Abbruch", () => {
     expect((await vorschau({ raum: l.raum })).ok).toBe(true);
   }, LIMIT);
 
-  it("Abbruch nach dem Aufheben des Austritts und vor dem Code: nichts offen, Wiederholung gelingt", async () => {
+  it("Abbruch vor dem Code: nichts offen, Wiederholung gelingt", async () => {
     const l = await betrieb("abbruch");
     await versehen(l);
-    await austritt(l.raum);
-    const w = { raum: l.raum, aufheben: true };
+    const w = { raum: l.raum };
     stoerung.code = true;
     let erster;
     try { erster = await erteilen(w, { aktenzeichen: "AZ-abbruch" }); }
@@ -672,6 +688,13 @@ describe("S1-Werkzeug: Berechtigung, Gleichzeitigkeit, Abbruch", () => {
   }, LIMIT);
 });
 
+/** Steht für die Person ein nicht aufgehobener Austritt im Widerrufbuch (Konto-Widerrufbuch, widerrufstand.mjs)? */
+async function buchAustritt(raum, id = "p_2") {
+  const KB = await import("../server/lib/kontowiderrufbuch.mjs");
+  const WS = await import("../server/lib/widerrufstand.mjs");
+  const zeilen = WS.offeneEinschraenkungen(await KB.kontobuchGeprueft(Z.laden())).get(KB.personKennung(raum, "m1", id)) || [];
+  return zeilen.some((x) => x.art === "austritt");
+}
 const sperren = (raum, id = "p_2") => personAendern(raum, id, (p) => { p.status = "gesperrt"; });
 const aktivieren = (raum, id = "p_2") => personAendern(raum, id, (p) => { p.status = "aktiv"; });
 const personVon = async (raum, id = "p_2") => (await raumStand(raum)).bestand.mandanten[0].personen.find((p) => p.id === id);
@@ -803,15 +826,22 @@ describe("S1-Werkzeug: ruhenden Zugang entsperren", () => {
     expect((await anmeldenMitCode(l.code)).status).toBe(200);
   }, LIMIT);
 
-  it("Neuerteilung mit --austritt-aufheben bei bloß Gesperrtem: das Ruhende endet, nichts Altes lebt neben dem Neuen", async () => {
+  it("Neuerteilung hebt auch eine bloße Statussperre nicht auf: Status und Ruhe bleiben, das Ruhende bleibt ruhend", async () => {
     const l = await betrieb("gesperrtneu");
     await sperren(l.raum);
-    const { r } = await erteilen({ raum: l.raum, aufheben: true });
-    expect(r.ok, r.text).toBe(true);
-    expect((await personVon(l.raum)).zugangRuht).toBeUndefined();
-    expect((await KO.kontoLesen(Z.laden(), SCH.ablageSchluessel(l.code))).gesperrt).toBeTruthy();
-    await alterZugangTot(l);
-    await codeFuehrtNurMitNeuemFaktorHinein(neuerCode(r));
+    for (const aufheben of [false, true]) {
+      const v = await vorschau({ raum: l.raum, aufheben });
+      expect(v.ok, v.text).toBe(false);
+    }
+    const p = await personVon(l.raum);
+    expect([p.status, p.zugangRuht]).toEqual(["gesperrt", true]);
+    expect((await KO.kontoLesen(Z.laden(), SCH.ablageSchluessel(l.code))).gesperrt).toBeFalsy();
+    /* Erst der Betrieb setzt den Status zurück; dann entsperrt das Werkzeug, es erteilt nicht neu. */
+    await aktivieren(l.raum);
+    const nach = await vorschau({ raum: l.raum });
+    expect(nach.ok).toBe(false);
+    expect(nach.text).toMatch(/entsperrt/);
+    expect(await L.vorgangsbuchLesen()).not.toContainEqual(expect.objectContaining({ raum: l.raum }));
   }, LIMIT);
 
   it("abgewiesen ohne frischen Faktor, bei geändertem Stand und ohne Kontaktweg; nichts ändert sich", async () => {
@@ -948,12 +978,16 @@ describe("S1: ältere Sicherung zurückspielen", () => {
     await alterZugangTot(l);
     expect((await Z.A.mitgliedschaftLesen(Z.laden(), l.k2.id, l.raum)).status).toBe("entzogen");
 
-    /* Nach dem zweiten Zurückspielen stammt der Entzug aus dem Widerrufbuch: Der Grund ist nicht mehr erkennbar. */
-    const ohne = await vorschau({ raum: l.raum, art: "konto", email: l.k2.email });
-    expect(ohne.text).toMatch(/nicht erkennbar durch eine Rückkehr/);
-    const { r } = await erteilen({ raum: l.raum, art: "konto", email: l.k2.email, sperre: true });
-    expect(r.ok, r.text).toBe(true);
-    expect((await Z.A.mitgliedschaftLesen(Z.laden(), l.k2.id, l.raum)).status).toBe("aktiv");
+    /* Der Austritt steht im Widerrufbuch, auch wenn die zurückgespielte Ablage ihn nicht mehr trägt: Eine Neuerteilung
+       hebt ihn nicht auf (Betreiberentscheidung 15.12. Nr. 10), auch nicht mit --sperre-uebergehen. */
+    for (const sperre of [false, true]) {
+      const ohne = await vorschau({ raum: l.raum, art: "konto", email: l.k2.email, sperre });
+      expect(ohne.ok, ohne.text).toBe(false);
+      expect(ohne.text).toMatch(/eingetragenen Austritt/);
+    }
+    expect(await L.vorgangsbuchLesen()).not.toContainEqual(expect.objectContaining({ raum: l.raum }));
+    expect((await Z.A.mitgliedschaftLesen(Z.laden(), l.k2.id, l.raum)).status).toBe("entzogen");
+    expect(await buchAustritt(l.raum)).toBe(true);
   }, LIMIT);
 
   /** Ein Raum mit einem persönlichen Konto als Leitung, ohne Zugangscodes (so nimmt ihn auch der Löschlauf). */
@@ -1064,12 +1098,14 @@ describe("S1: ältere Sicherung zurückspielen", () => {
     const meldung = await zurueckspielen(sicherung);
     await pruefen("zurückgespielt");
     expect(meldung).toMatch(/1 Betrieb/);
-    /* Das Entfernen war ein bewusster Akt: neu nur mit ausdrücklicher Sperrübergehung. */
-    for (const w of [{ art: "code" }, { art: "konto", email: k.email }]) {
-      const v = await vorschau({ raum: l.raum, betrieb: "m2", person: "q_1", ...w });
-      expect(v.ok, v.text).toBe(false);
-      expect(v.text, w.art).toMatch(/nicht erkennbar durch eine Rückkehr der Person/);
-    }
+    /* Das Entfernen steht im Widerrufbuch als Austritt (Betreiberentscheidung 15.12. Nr. 10): Auch mit --sperre-uebergehen
+       erteilt das Werkzeug nicht neu; der Betrieb trägt die Person selbst wieder ein. */
+    for (const w of [{ art: "code" }, { art: "konto", email: k.email }])
+      for (const sperre of [false, true]) {
+        const v = await vorschau({ raum: l.raum, betrieb: "m2", person: "q_1", sperre, ...w });
+        expect(v.ok, v.text).toBe(false);
+        expect(v.text, w.art).toMatch(/eingetragenen Austritt/);
+      }
     expect((await anmeldenMitCode(l.code)).status, "anderer Betrieb unberührt").toBe(200);
     await zurueckspielen(sicherung);
     await pruefen("ein zweites Mal");
@@ -1327,7 +1363,8 @@ describe("S1-Werkzeug: Raum mit nicht angewandtem Widerrufstand", () => {
     expect(r.ok, r.text).toBe(false);
     expect(await offen()).toContain("austritt");
     expect((await anmeldenMitCode(l.code)).status).not.toBe(200);
-    expect((await entsperrVorschau(l.raum)).text).toMatch(/keinen ruhenden Zugang/);
+    /* Der Austritt steht im Buch: Entsperren bleibt abgewiesen, auch ohne ruhenden Zugang. */
+    expect((await entsperrVorschau(l.raum)).text).toMatch(/eingetragenen Austritt/);
   }, LIMIT);
 
   it("scheitert das Anwenden, geschieht nichts: weder Vorschau noch Entsperren", async () => {
@@ -1344,13 +1381,127 @@ describe("S1-Werkzeug: Raum mit nicht angewandtem Widerrufstand", () => {
     expect(await L.vorgangsbuchLesen()).not.toContainEqual(expect.objectContaining({ raum: l.raum }));
   }, LIMIT);
 
-  it("Entsperren hebt im Buch nur die Ruhe auf, nie einen Austritt — auch ohne vorheriges Anwenden", async () => {
-    const { l, v, offen, WS } = await ablageAelterAlsBuch("nurruhe");
-    await L.wiedererteilen(Z.laden(), { wunsch: { raum: l.raum, mandantId: "m1", personId: "p_2", art: "entsperren", anfrageAm: HEUTE },
-      bestaetigung: abdruck(v), kanal: kanaele(v)[0], zustimmungAm: HEUTE, aktenzeichen: "AZ-nurruhe-direkt", betreiber: "pruefung" });
-    expect(await offen()).toEqual(["austritt"]);
-    /* Der nächste Serverstart beendet damit, was das Entsperren gerade freigab. */
-    await WS.widerrufstandAnwenden(Z.laden());
-    expect((await anmeldenMitCode(l.code)).status).not.toBe(200);
+  it("Entsperren und Neuerteilung weisen einen im Buch eingetragenen Austritt ab — auch ohne vorheriges Anwenden", async () => {
+    const { l, v, offen } = await ablageAelterAlsBuch("nurruhe");
+    const wunsch = (art) => ({ raum: l.raum, mandantId: "m1", personId: "p_2", art, anfrageAm: HEUTE });
+    await expect(L.wiedererteilen(Z.laden(), { wunsch: wunsch("entsperren"),
+      bestaetigung: abdruck(v), kanal: kanaele(v)[0], zustimmungAm: HEUTE, aktenzeichen: "AZ-nurruhe-direkt", betreiber: "pruefung" }))
+      .rejects.toThrow(/eingetragenen Austritt/);
+    for (const art of ["code", "konto"])
+      for (const sperreUebergehen of [false, true])
+        await expect(L.wiedererteilen(Z.laden(), { wunsch: { ...wunsch(art), sperreUebergehen, ...(art === "konto" ? { email: "x@example.test" } : {}) },
+          bestaetigung: "0000000000000000", kanal: "leitung:0000000000", zustimmungAm: HEUTE, aktenzeichen: `AZ-nurruhe-${art}-${sperreUebergehen}`,
+          betreiber: "pruefung" })).rejects.toThrow(/eingetragenen Austritt/);
+    expect(await offen()).toEqual(["austritt", "ruht"]);
+    expect((await personVon(l.raum)).zugangRuht).toBe(true);
+    expect(await L.vorgangsbuchLesen()).not.toContainEqual(expect.objectContaining({ raum: l.raum }));
+    await codeOeffnetNichts(l.code, "alter Code");
   }, LIMIT);
+
+  it("Neuerteilung über das Werkzeug bei einem Austritt nur im Buch: abgewiesen, der alte Zugang endet, nichts Neues, der Austritt bleibt", async () => {
+    const { l, offen } = await ablageAelterAlsBuch("neuerteilbuch");
+    for (const sperre of [false, true]) {
+      const r = await vorschau({ raum: l.raum, sperre });
+      expect(r.ok, r.text).toBe(false);
+      expect(r.text).toMatch(/eingetragenen Austritt/);
+      expect(r.text).not.toMatch(/Neuer Zugangscode/);
+    }
+    const aus = await werkzeug(["ausfuehren", ...angaben({ raum: l.raum, sperre: true }), "--kanal", "leitung:0000000000",
+      "--zustimmung-am", HEUTE, "--aktenzeichen", "AZ-neuerteilbuch", "--bestaetigung", "0000000000000000"]);
+    expect(aus.ok).toBe(false);
+    expect(aus.text).not.toMatch(/Neuer Zugangscode/);
+    expect(await offen()).toContain("austritt");
+    await codeOeffnetNichts(l.code, "alter Code");
+    expect(await L.vorgangsbuchLesen()).not.toContainEqual(expect.objectContaining({ raum: l.raum }));
+  }, LIMIT);
+});
+
+/* Betreiberentscheidung 15.12.2026 Nr. 10: Personenstatus, Austritt, Zugangsberechtigung, Widerrufstatus und Neuerteilung sind
+   getrennt. Ein eingetragener Austritt bleibt, bis der Betrieb ihn selbst zurücknimmt (Datensatz im Programm, Wiedereintritt). */
+describe("S1-Werkzeug: Neuerteilung hebt keinen eingetragenen Austritt auf", () => {
+  const FAELLE = [
+    ["Austrittsdatum", (p) => { p.austritt = FORT; }],
+    ["Status „ausgeschieden“", (p) => { p.status = "ausgeschieden"; }],
+    ["Status „ausgetreten“", (p) => { p.status = "ausgetreten"; }],
+  ];
+  const vorher = async (raum) => { const p = await personVon(raum); return JSON.stringify([p.status ?? null, p.austritt ?? null, p.zugangRuht ?? null]); };
+
+  it.each(FAELLE)("%s: weder Code noch Konto, weder mit noch ohne --austritt-aufheben noch --sperre-uebergehen; nichts ändert sich", async (name, setzen) => {
+    const l = await betrieb(`austritt-${name.length}`, { zwei: false, kontoP2: true });
+    await personAendern(l.raum, "p_2", setzen);
+    const bisher = await vorher(l.raum);
+    const stand = (await raumStand(l.raum)).stand;
+    for (const art of ["code", "konto"])
+      for (const aufheben of [false, true])
+        for (const sperre of [false, true]) {
+          const v = await vorschau({ raum: l.raum, art, aufheben, sperre, ...(art === "konto" ? { email: l.k2.email } : {}) });
+          expect(v.ok, `${art} ${aufheben} ${sperre}: ${v.text}`).toBe(false);
+          expect(v.text).toMatch(aufheben ? /--austritt-aufheben gibt es nicht mehr/ : /gilt laut Daten nicht/);
+        }
+    expect(await vorher(l.raum)).toBe(bisher);
+    expect((await raumStand(l.raum)).stand).toBe(stand);
+    expect(await L.vorgangsbuchLesen()).not.toContainEqual(expect.objectContaining({ raum: l.raum }));
+    /* Der Kontakt zum Betrieb ändert daran nichts: auch die Ausführung mit einem gültigen Rückrufweg weist ab. */
+    const alt = Date.now() - 30 * TAG;
+    const w = await V.rueckrufwegHinterlegen(Z.laden(), { raum: l.raum, mandantId: "m1", betrieb: 0, art: "telefon", bezug: "V-2024/21", person: "inhaber", von: "betreiber:x", ms: alt });
+    await V.rueckrufwegBestaetigen(Z.laden(), { id: w.id, von: "p_9", ms: alt });
+    const r = await werkzeug(["ausfuehren", ...angaben({ raum: l.raum, aufheben: true }), "--kanal", `rueckruf:${w.id}`, "--zustimmung-am", HEUTE,
+      "--aktenzeichen", `AZ-austritt-${name.length}`, "--bestaetigung", "0000000000000000"]);
+    expect(r.ok).toBe(false);
+    expect(await vorher(l.raum)).toBe(bisher);
+    await codeOeffnetNichts(l.code, "alter Code");
+  }, LIMIT);
+
+  it("Betrieb nur mit Zugangscodes (Kontaktweg kontakt:): auch mit vermerktem Kontakt, Rückrufdatum und Nachweis wird bei Austritt nichts erteilt", async () => {
+    const l = await betrieb("austrittkontakt", { zwei: false });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    let kontakt;
+    try {
+      vi.setSystemTime(new Date(Date.now() - 8 * TAG));
+      const k = await werkzeug(["kontakt-hinterlegen", "--raum", l.raum, "--betrieb", "m1", "--bezug", "V-2024/22"]);
+      expect(k.ok, k.text).toBe(true);
+      kontakt = /(kontakt:\S+)/.exec(k.text)?.[1];
+    } finally { vi.useRealTimers(); }
+    await austritt(l.raum);
+    const bisher = await vorher(l.raum);
+    for (const aufheben of [false, true]) {
+      const v = await vorschau({ raum: l.raum, aufheben });
+      expect(v.ok, v.text).toBe(false);
+    }
+    const r = await werkzeug(["ausfuehren", ...angaben({ raum: l.raum, aufheben: true }), "--kanal", kontakt, "--zustimmung-am", HEUTE,
+      "--aktenzeichen", "AZ-austrittkontakt", "--bestaetigung", "0000000000000000", "--rueckruf-am", HEUTE, "--nachweis", "N-2024/22"]);
+    expect(r.ok).toBe(false);
+    const r2 = await werkzeug(["ausfuehren", ...angaben({ raum: l.raum }), "--kanal", kontakt, "--zustimmung-am", HEUTE,
+      "--aktenzeichen", "AZ-austrittkontakt", "--bestaetigung", "0000000000000000", "--rueckruf-am", HEUTE, "--nachweis", "N-2024/22"]);
+    expect(r2.ok).toBe(false);
+    expect(await vorher(l.raum)).toBe(bisher);
+    expect((await L.vorgangsbuchLesen()).filter((x) => x.raum === l.raum).map((x) => x.schritt)).toEqual(["kontakt"]);
+    await codeOeffnetNichts(l.code, "alter Code");
+  }, LIMIT);
+
+  it("ein erst künftiger Austritt bleibt bei der Neuerteilung unberührt: Datensatz und Widerrufbuch", async () => {
+    const l = await betrieb("austrittkuenftig");
+    await versehen(l);
+    const spaeter = new Date(Date.now() + 60 * TAG).toISOString().slice(0, 10);
+    await personAendern(l.raum, "p_2", (p) => { p.austritt = spaeter; });
+    expect(await buchAustritt(l.raum)).toBe(true);
+    const { r } = await erteilen({ raum: l.raum });
+    expect(r.ok, r.text).toBe(true);
+    expect((await personVon(l.raum)).austritt).toBe(spaeter);
+    expect(await buchAustritt(l.raum)).toBe(true);
+    await codeFuehrtNurMitNeuemFaktorHinein(neuerCode(r));
+  }, LIMIT);
+
+  it("Wiedereinstellung ist eine eigene Handlung des Betriebs: danach, und nur danach, erteilt das Werkzeug neu", async () => {
+    const l = await betrieb("austrittzurueck");
+    await austritt(l.raum);
+    expect((await vorschau({ raum: l.raum })).ok).toBe(false);
+    await zurueck(l.raum);
+    expect(await buchAustritt(l.raum)).toBe(false);
+    const { r } = await erteilen({ raum: l.raum });
+    expect(r.ok, r.text).toBe(true);
+    await alterZugangTot(l);
+    await codeFuehrtNurMitNeuemFaktorHinein(neuerCode(r));
+  }, LIMIT);
+
 });
