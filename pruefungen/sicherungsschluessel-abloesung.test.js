@@ -441,3 +441,74 @@ describe("H3: mehrere Betriebe im selben Raum", () => {
     expect(await Z.ablageArbeit().get(`skw:${hash(anderer)}`, { type: "json" })).toBeNull();
   }, LIMIT);
 });
+
+/* Mutationsprüfung mu1 (15.12.2026): die Prüfungen von Ersatz und Altschlüsseln, jede für sich. */
+describe("Mutationsprüfung mu1: Ersatz und Altschlüssel, Einzelprüfungen", () => {
+  const vermerk = (roh) => Z.ablageArbeit().setJSON(`skw:${hash(roh)}`, { bestand: "x", mandantId: "m1", grund: "pruefung", am: new Date(ms).toISOString(),
+    bis: ms + 400 * 86400000 });
+
+  it("ein Ersatz mit Widerrufsvermerk ist „unbekannt“ (nicht erst „ungültig“): kein Plan, nichts beendet", async () => {
+    const b = await Z.arbeitsbereich("mu1-ersatz-vermerk");
+    const alt = await anlegen(b);
+    const neu = await anlegen(b);
+    await vermerk(neu);
+    const plan = await SK.altschluesselPlan(await auftrag(b, [neu], nenne(alt)));
+    expect(plan).toEqual({ ok: false, grund: "ersatz-unbekannt" });
+    expect((await vollausgabe(alt)).status).toBe(200);
+  }, LIMIT);
+
+  it("bekommt der Ersatz unterwegs einen Widerrufsvermerk (der Schlüsselsatz bleibt), endet kein weiterer Altschlüssel", async () => {
+    const b = await Z.arbeitsbereich("mu1-ersatz-spaeter");
+    const eins = await anlegen(b);
+    const zwei = await anlegen(b);
+    const neu = await anlegen(b);
+    const a = await auftrag(b, [neu], nenne(eins, zwei));
+    const plan = await SK.altschluesselPlan(a);
+    expect(plan.widerrufen).toHaveLength(2);
+    /* Der Vermerk entsteht, während der erste Widerruf läuft (zweite Prüfung des Ersatzes in der Ausführung: die erste gehört
+       zum erneuten Erheben, die zweite zum ersten Widerruf): Der Satz des Ersatzes (sk:) bleibt unverändert gültig. */
+    const angelegt = (await satz(neu)).angelegt;
+    let geprueft = 0;
+    const mitVermerk = async (sk) => {
+      if (sk.angelegt === angelegt && ++geprueft === 2) await vermerk(neu);
+      return pruefen(sk);
+    };
+    const r = await SK.altschluesselWiderrufen({ ...a, pruefen: mitVermerk, bestaetigung: plan.bestaetigung });
+    expect(r).toMatchObject({ ok: false, grund: "ersatz-ungueltig" });
+    expect(r.widerrufen, "der erste endete, der zweite nicht mehr").toHaveLength(1);
+    expect([(await vollausgabe(eins)).status, (await vollausgabe(zwei)).status].sort()).toEqual([200, 401]);
+  }, LIMIT);
+
+  it("ein abgelaufener Altschlüssel wird nicht beendet (Grund „abgelaufen“), einer, der genau jetzt abläuft, schon", async () => {
+    const b = await Z.arbeitsbereich("mu1-abgelaufen");
+    const abgelaufen = await anlegen(b);
+    const genau = await anlegen(b);
+    const neu = await anlegen(b);
+    await Z.ablageArbeit().setJSON(`sk:${hash(abgelaufen)}`, { ...(await satz(abgelaufen)), bis: Date.now() - 1 });
+    await Z.ablageArbeit().setJSON(`sk:${hash(genau)}`, { ...(await satz(genau)), bis: Date.now() });
+    const plan = await SK.altschluesselPlan(await auftrag(b, [neu]));
+    expect(plan.ok, JSON.stringify(plan)).toBe(true);
+    expect(grundVon(plan, abgelaufen)).toBe("abgelaufen");
+    expect(kennungen(plan.widerrufen)).toEqual([kennung(genau)]);
+  }, LIMIT);
+
+  it("ein Widerruf, der nur teilweise gelingt (ohne Vermerk, ohne Bindung), gilt nicht als vollständig", async () => {
+    for (const [was, kaputt] of [["ohne-vermerk", (k) => k.startsWith("skw:")], ["ohne-bindung", (k) => k === "skbindung"]]) {
+      const b = await Z.arbeitsbereich(`mu1-teil-${was}`);
+      const alt = await anlegen(b);
+      const neu = await anlegen(b);
+      const echt = Z.ablageArbeit();
+      const lueckenhaft = {
+        get: (k, ...x) => (was === "ohne-bindung" && kaputt(k) ? Promise.reject(new Error("nicht lesbar")) : echt.get(k, ...x)),
+        list: (...x) => echt.list(...x),
+        setJSON: (k, v) => (was === "ohne-vermerk" && kaputt(k) ? Promise.reject(new Error("voll")) : echt.setJSON(k, v)),
+        delete: (...x) => echt.delete(...x),
+      };
+      const a = await auftrag(b, [neu], { ablage: lueckenhaft, ...nenne(alt) });
+      const plan = await SK.altschluesselPlan(a);
+      const r = await SK.altschluesselWiderrufen({ ...a, bestaetigung: plan.bestaetigung });
+      expect(r, was).toMatchObject({ ok: false, grund: "widerruf-unvollstaendig", widerrufen: [] });
+      expect(r.fehler, was).toEqual([{ kennung: kennung(alt), grund: was }]);
+    }
+  }, LIMIT);
+});

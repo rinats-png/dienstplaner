@@ -574,6 +574,18 @@ describe("Mutationsprüfung mu1: Grenzen der Ablaufrechnung", () => {
     expect(kette(await status2(T0), knapp)).toMatchObject({ stufe: "unterbrochen", grund: "sicherheitsreset" });
   }, LIMIT);
 
+  it("ein Vermerk gilt nur bis zu seinem eigenen Ende (Ablauf des Schlüssels plus ein Tag), auch wenn er jünger als 30 Tage ist", async () => {
+    zeitStellen(0);
+    const b = await Z.arbeitsbereich("ab-mu1-vermerkende");
+    const roh = await anlegen(b);
+    await aendern(roh, { bis: T0 + TAG });
+    await SK.schluesselWiderrufen(`sk:${hash(roh)}`, await satz(roh), "sicherheitsreset", { jetzt: () => T0 });
+    expect(kette(await status2(T0 + 2 * TAG), b), "genau am Ende des Vermerks gilt er noch").toMatchObject({ stufe: "unterbrochen" });
+    const danach = await status2(T0 + 2 * TAG + 1);
+    expect(betriebVon(danach, b), "eine Millisekunde danach nicht mehr").toBeUndefined();
+    expect(meldungenVon(danach, b)).toEqual([]);
+  }, LIMIT);
+
   it("ein Ablauf mehr als 400 Tage in der Zukunft ist beschädigt (unbekannt), genau 400 Tage noch nicht", async () => {
     zeitStellen(0);
     const b = await Z.arbeitsbereich("ab-mu1-defekt");
