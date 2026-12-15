@@ -610,7 +610,11 @@ describe("Nachprüfung S2: kein zweistufiges Umgehen über „keine alten Zugän
     const sicherung = await sicherungOhneZugaenge();
     const [d, z] = await lage(L.daten1, L.zustand1);
     for (const b of BUECHER) await cp(path.join(L.buecher0, b), path.join(z, b));   // Rücksprung der Bücher, Spiegel bleibt
-    const spiegelVorher = await readFile(path.join(z, "widerrufstand-hoechststand.json"), "utf8");
+    /* Widerrufe, die nur im verlorenen Buch standen (nicht in der Ablage; die sammelt das Werkzeug sonst nach): Der Spiegel
+       zählt drei Codes-Einträge mehr, als irgendwo anders stehen. */
+    const sp = path.join(z, "widerrufstand-hoechststand.json");
+    await writeFile(sp, JSON.stringify({ ...JSON.parse(await readFile(sp, "utf8")), codes: JSON.parse(await readFile(sp, "utf8")).codes + 3 }));
+    const spiegelVorher = await readFile(sp, "utf8");
     const s1 = werkzeug("wiederherstellen", "--sicherung", sicherung, "--ziel", d, "--zustand", z, "--ersetzen", "--ohne-serverpruefung");
     expect(s1.code, s1.text).toBe(0);
     expect(await readFile(path.join(z, "widerrufstand-hoechststand.json"), "utf8"), "Spiegel nicht neu begründet").toBe(spiegelVorher);
