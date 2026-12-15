@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const VERZ = path.join(WURZEL, "werkzeug", "ausliefern");
-const MINDESTFAELLE = 45;
+const MINDESTFAELLE = 50;
 
 describe("Auslieferungsvorlage", () => {
   it("Vorlage, Generator und Attrappentest liegen vor", () => {

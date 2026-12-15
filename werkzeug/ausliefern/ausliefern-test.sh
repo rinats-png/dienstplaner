@@ -398,6 +398,24 @@ if fall "Harter Abbruch vor dem Start von NEU (Prüfung besteht): status nennt z
   abschluss
 fi
 
+# ---- Marke und Prüfungen, die die Vorprüfung nicht ersetzt
+if fall "Marke neu-gestartet vorhanden, Zustand sonst unauffällig: ausliefern verweigert, nichts angefasst" echt; then
+  echo "marke" >"$T/rel/neu-gestartet"; aufruf env >/dev/null; warten
+  pruefe "Verweigerung benennt die Marke" 'grep -q "schon einmal gestartet" "$T/rel/status.txt"'
+  pruefe "kein Anhalten, kein Start, kein Rückwegsatz" '! grep -qE "compose.* (stop|up)" "$T/mock/aufrufe" && ! ls -d "$T"/app/.vor-* >/dev/null 2>&1'
+  pruefe "ENDE ABGEBROCHEN_OHNE_AENDERUNG, VOR unverändert" '[[ "$(ende)" == ABGEBROCHEN_OHNE_AENDERUNG ]]'; vor_unveraendert; abschluss
+fi
+if fall "zurueck: ruecksprung.sh fehlt im Build: verweigert, nichts verändert (kein Gate, kein Start)" attrappe; then
+  sed -i "s|image: centric-dp:$VORKURZ|image: centric-dp:$KN|" "$T/app/compose.override.yml"; echo false >"$T/mock/running"; rm -f "$T/build-neu/deploy/ruecksprung.sh"
+  ARGS=(zurueck "$VORID"); aufruf env >/dev/null; warten
+  pruefe "ABGEBROCHEN_OHNE_AENDERUNG, kein stop/up, Bildzeile NEU" '[[ "$(ende)" == ABGEBROCHEN_OHNE_AENDERUNG ]] && ! grep -qE "compose.* (stop|up)" "$T/mock/aufrufe" && grep -qx "    image: centric-dp:$KN" "$T/app/compose.override.yml"'; abschluss
+fi
+if fall "Prüfung des neuen Abbilds scheitert erst beim zweiten Aufruf (vor dem Anhalten): Abbruch ohne Änderung" attrappe; then
+  printf '#!/bin/bash\nM="$AUSL_TEST_WURZEL/mock"; echo "ruecksprung $*" >>"$M/gate-aufrufe"\nart="${1#--pruefen=}"; n=$(grep -c "pruefen=$art " "$M/gate-aufrufe")\n[[ "$art" == ausliefern && $n -ge 2 ]] && exit 4\nexit 0\n' >"$T/build-neu/deploy/ruecksprung.sh"
+  aufruf env >/dev/null; warten
+  pruefe "Meldung Rücksprungschutz vor dem Wechsel" 'grep -q "das neue Abbild besteht die Prüfung vor der Auslieferung nicht" "$T"/rel/lauf-*.log'; abbruch_vorher; abschluss
+fi
+
 # ---- Aufrufschutz
 if fall "Falscher oder fehlender Digest: Abbruch kurz, nichts gestartet" echt; then
   ARGS=(ausliefern "${DN:0:20}"); o1=$(aufruf env); ARGS=(ausliefern); o2=$(aufruf env); ARGS=(ausliefern "$VORID"); o3=$(aufruf env); ARGS=(ausliefern "${DN#sha256:}"); o4=$(aufruf env)
