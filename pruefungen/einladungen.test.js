@@ -1451,3 +1451,49 @@ describe("Mutationsprüfung mu1: Einlösen prüft den Stand beim Einlösen, nich
     expect(spaeter.status, spaeter.roh).toBe(200);
   });
 });
+
+describe("Mutationsprüfung mu1: Betriebsbindung der Einladungsverwaltung", () => {
+  const RAUM4 = "einladung-probe-mu1-betriebe";
+  const mit = (id) => betrieb(id, `Testbetrieb ${id}`, [person("mu1-l", "leitung"), person("mu1-m", "mitarbeiter"), person("mu1-n", "mitarbeiter")]);
+  const sitzungVon = (mandantId, betriebNr, extra = {}) => ({ bestand: RAUM4, rolle: "leitung", person: "mu1-l", betrieb: betriebNr, mandantId, ...extra });
+  beforeAll(async () => {
+    await B.bestandSchreiben(laden(), RAUM4, { version: 9, stand: 1, session: null, mandanten: [mit("m-x"), mit("m-y")] }, { durch: "Pruefung" });
+  });
+
+  it("ein Zugang derselben Personenkennung in einem anderen Betrieb desselben Raums zählt nicht als Zugang dieser Person", async () => {
+    await kontoSchreiben(laden(), ablageSchluessel("MU1B-ETRI-EB01"), { name: "Test", bestand: RAUM4, rolle: "mitarbeiter",
+      person: "mu1-m", betrieb: 1, mandantId: "m-y", demo: false, angelegt: "2026-01-01T00:00:00.000Z" });
+    const g = await B.bestandLesen(laden(), RAUM4);
+    expect(await E.aktiverZugangVorhanden(laden(), { raum: RAUM4, bestand: g.bestand, mandantId: "m-y", person: "mu1-m" })).toBe(true);
+    expect(await E.aktiverZugangVorhanden(laden(), { raum: RAUM4, bestand: g.bestand, mandantId: "m-x", person: "mu1-m" })).toBe(false);
+    const r = await E.einladungAusstellen(laden(), { sitzung: sitzungVon("m-x", 0), bestand: g.bestand, personId: "mu1-m" });
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+  });
+
+  it("eine Sitzung ohne Betriebskennung oder mit der Kennung eines anderen Betriebs verwaltet keine Einladungen (403)", async () => {
+    const g = await B.bestandLesen(laden(), RAUM4);
+    for (const [was, sitz] of [["ohne Kennung", sitzungVon(undefined, 0)], ["Kennung des anderen Betriebs bei Stelle 0", sitzungVon("m-y", 0)],
+      ["unbekannte Kennung", sitzungVon("m-z", 0)]]) {
+      const r = await E.einladungAusstellen(laden(), { sitzung: sitz, bestand: g.bestand, personId: "mu1-m" });
+      expect(r.ok, was).toBe(false);
+      expect(r.status, `${was}: ${JSON.stringify(r)}`).toBe(403);
+    }
+  });
+
+  it("eine Einladung, deren Eintrag zum anderen Betrieb gehört, lässt sich nicht widerrufen (404)", async () => {
+    const g = await B.bestandLesen(laden(), RAUM4);
+    const r = await E.einladungAusstellen(laden(), { sitzung: sitzungVon("m-y", 1), bestand: g.bestand, personId: "mu1-n" });
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    /* Der Eintrag liegt unter dem Schlüssel des Betriebs y, nennt aber den Betrieb x (verfälscht oder verschoben). */
+    const { blobs } = await laden().list({ prefix: "einladung:" });
+    const key = blobs.map((b) => b.key).find((k) => k.endsWith(`:${r.id}`));
+    expect(key, "Eintrag gefunden").toBeTruthy();
+    const eintrag = await laden().get(key, { type: "json" });
+    await laden().setJSON(key, { ...eintrag, mandantId: "m-x" });
+    const w = await E.einladungWiderrufen(laden(), { sitzung: sitzungVon("m-y", 1), bestand: g.bestand, id: r.id });
+    expect(w.ok, JSON.stringify(w)).toBe(false);
+    expect(w.status).toBe(404);
+    await laden().setJSON(key, eintrag);
+    expect((await E.einladungWiderrufen(laden(), { sitzung: sitzungVon("m-y", 1), bestand: g.bestand, id: r.id })).ok, "Gegenprobe: der eigene Eintrag lässt sich widerrufen").toBe(true);
+  });
+});
