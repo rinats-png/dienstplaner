@@ -2348,6 +2348,56 @@ describe("Mutationsprüfung mu1: Entsperren und Konto-Zuordnung, weitere Fälle"
       .rejects.toThrow(/widersprechen sich; der Umfang ist nicht eindeutig/);
   }, LIMIT);
 
+  it("Konto mit Faktor: lässt sich die Pflicht nicht ins Konto-Widerrufbuch schreiben oder der neue Faktor nicht anlegen, wird nichts zugeordnet", async () => {
+    const KF = await import("../server/lib/kontofaktor.mjs");
+    const KB = await import("../server/lib/kontowiderrufbuch.mjs");
+    const l = await betrieb("mu1-faktor-fehler", { kontoP2: true });
+    const b = await KF.kontoFaktorBeginnen(Z.laden(), l.k2.id);
+    expect((await KF.kontoFaktorBestaetigen(Z.laden(), l.k2.id, TF.totp(TF.base32Dekodieren(b.geheimnis), Date.now()))).ok).toBe(true);
+    await versehen(l);
+    const w = { raum: l.raum, art: "konto", email: l.k2.email };
+    const v = await vorschau(w);
+    expect(v.ok, v.text).toBe(true);
+    const befehl = (az) => ["ausfuehren", ...angaben(w), "--kanal", kanaele(v)[0], "--zustimmung-am", HEUTE,
+      "--aktenzeichen", az, "--bestaetigung", abdruck(v)];
+    const eins = [vi.spyOn(KB, "kontoFaktorPflichtImBuch").mockResolvedValue(false),
+      vi.spyOn(KB, "kontoFaktorPflichtVermerken").mockResolvedValue({ geschrieben: false })];
+    try {
+      const r = await werkzeug(befehl("AZ-mu1-pflicht"));
+      expect(r.ok, r.text).toBe(false);
+      expect(r.text).toMatch(/Die Faktorpflicht ließ sich nicht ins Konto-Widerrufbuch schreiben\./);
+    } finally { for (const x of eins) x.mockRestore(); }
+    const zwei = vi.spyOn(KF, "kontoFaktorUebergeben").mockResolvedValue({ ok: false, grund: "mu1-test" });
+    try {
+      const r = await werkzeug(befehl("AZ-mu1-faktor"));
+      expect(r.ok, r.text).toBe(false);
+      expect(r.text).toMatch(/Kein neuer zweiter Faktor \(mu1-test\)\./);
+    } finally { zwei.mockRestore(); }
+    expect((await Z.A.mitgliedschaftLesen(Z.laden(), l.k2.id, l.raum)).status, "nichts zugeordnet").toBe("entzogen");
+  }, LIMIT);
+
+  it("ein Kontakt lässt sich nur für seinen eigenen Betrieb widerrufen", async () => {
+    const l = await betrieb("mu1-kontakt-widerruf", { zwei: false });
+    const g = await raumStand(l.raum);
+    const neu = kopie(g.bestand);
+    neu.mandanten.push({ ...kopie(neu.mandanten[0]), id: "m2", name: "Zweiter Betrieb" });
+    expect((await Z.B.bestandSchreiben(Z.laden(), l.raum, neu, { erwarteterStand: g.stand, durch: "Pruefung" })).ok).toBe(true);
+    const { id } = await L.kontaktHinterlegen(Z.laden(), { raum: l.raum, mandantId: "m2", bezug: "V-2024/66", betreiber: "pruefung" });
+    await expect(L.kontaktWiderrufen({ raum: l.raum, mandantId: "m1", kontakt: id, betreiber: "pruefung" }), "anderer Betrieb")
+      .rejects.toThrow("Diesen Kontakt gibt es für diesen Betrieb nicht.");
+    await expect(L.kontaktWiderrufen({ raum: l.raum, mandantId: "m2", kontakt: id, betreiber: "pruefung" }), "eigener Betrieb").resolves.toBeUndefined();
+  }, LIMIT);
+
+  it("Konto-Zuordnung ohne Faktor: trägt der Personendatensatz nicht die frühere Rolle, wäre der Ersteinrichtungscode nicht möglich", async () => {
+    const l = await betrieb("mu1-ec-rolle", { kontoP2: true });
+    await versehen(l);
+    const neu = await kontoAlt("mu1-ec-rolle-neu");
+    await personAendern(l.raum, "p_2", (p) => { p.rolle = "planer"; });
+    const v = await vorschau({ raum: l.raum, art: "konto", email: neu.email });
+    expect(v.ok, v.text).toBe(false);
+    expect(v.text).toMatch(/trägt nicht die frühere Rolle; der Ersteinrichtungscode wäre nicht möglich/);
+  }, LIMIT);
+
   it("Konto-Zuordnung: lassen sich die Sitzungen des Kontos nicht beenden, wird nichts zugeordnet", async () => {
     const AA = await import("../server/lib/accountanmeldung.mjs");
     const l = await betrieb("mu1-konto-abmelden", { kontoP2: true });
