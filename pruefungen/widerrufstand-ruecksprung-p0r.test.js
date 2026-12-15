@@ -579,18 +579,22 @@ describe("Gegenreview R4: unveränderte Bücher werden im Takt nicht neu gelesen
   });
 });
 
+/** Eine Sicherung ohne Zugänge (nur Anker und Höchststand der aktuellen Ablage). */
+async function sicherungOhneZugaenge() {
+  const q = await kopieVon(L.daten1, "r5-quelle");
+  for (const n of await readdir(path.join(q, "centric"))) {
+    const k = decodeURIComponent(n);
+    if (!/^(widerrufbuch|kontowiderrufbuch|loeschbuch)[:%]/.test(k)) await rm(path.join(q, "centric", n), { recursive: true, force: true });
+  }
+  const ziel = await neuerOrdner("r5-sicherung");
+  const sg = werkzeug("sichern", "--quelle", q, "--ziel", ziel, "--ruhe", "0");
+  expect(sg.code, sg.text).toBe(0);
+  return path.join(ziel, (await readdir(ziel)).filter((n) => !n.startsWith("."))[0]);
+}
+
 describe("Gegenreview R5: Wiederherstellung ohne alte Zugänge in einen neuen Zustand", () => {
   it("Sicherung trägt einen Höchststand, aber keinen alten Zugang: startet ohne Sperre", async () => {
-    /* Eine Ablage ohne Zugänge (nur Anker und Höchststand), gesichert. */
-    const q = await kopieVon(L.daten1, "r5-quelle");
-    for (const n of await readdir(path.join(q, "centric"))) {
-      const k = decodeURIComponent(n);
-      if (!/^(widerrufbuch|kontowiderrufbuch|loeschbuch)[:%]/.test(k)) await rm(path.join(q, "centric", n), { recursive: true, force: true });
-    }
-    const ziel = await neuerOrdner("r5-sicherung");
-    const sg = werkzeug("sichern", "--quelle", q, "--ziel", ziel, "--ruhe", "0");
-    expect(sg.code, sg.text).toBe(0);
-    const sicherung = path.join(ziel, (await readdir(ziel)).filter((n) => !n.startsWith("."))[0]);
+    const sicherung = await sicherungOhneZugaenge();
     const n = await neuerServer(sicherung, L.buecher1);
     expect([n.code, /keine-alten-zugaenge|keine alten Zugänge/i.test(n.text)], n.text).toEqual([0, true]);
     await mitServer(n.daten, n.zustand, async (s) => {
@@ -598,5 +602,44 @@ describe("Gegenreview R5: Wiederherstellung ohne alte Zugänge in einen neuen Zu
       expect((await ruf(s, "/api/anmelden", { rumpf: { zugangscode: L.leitung } })).status, s.log()).not.toBe(503);
     });
     expect(existsSync(path.join(n.zustand, SPERRE))).toBe(false);
+  }, LIMIT);
+});
+
+describe("Nachprüfung S2: kein zweistufiges Umgehen über „keine alten Zugänge“", () => {
+  it("bestehender Zustand mit zurückgesprungenen Büchern: Schritt 1 setzt keinen Höchststand neu, Schritt 2 öffnet nicht", async () => {
+    const sicherung = await sicherungOhneZugaenge();
+    const [d, z] = await lage(L.daten1, L.zustand1);
+    for (const b of BUECHER) await cp(path.join(L.buecher0, b), path.join(z, b));   // Rücksprung der Bücher, Spiegel bleibt
+    const spiegelVorher = await readFile(path.join(z, "widerrufstand-hoechststand.json"), "utf8");
+    const s1 = werkzeug("wiederherstellen", "--sicherung", sicherung, "--ziel", d, "--zustand", z, "--ersetzen", "--ohne-serverpruefung");
+    expect(s1.code, s1.text).toBe(0);
+    expect(await readFile(path.join(z, "widerrufstand-hoechststand.json"), "utf8"), "Spiegel nicht neu begründet").toBe(spiegelVorher);
+    await mitServer(d, z, async (s) => { expect(s.log()).toMatch(/ALARM Widerrufstand: Rücksprung erkannt/); });
+    const s2 = werkzeug("wiederherstellen", "--sicherung", L.sicherung1, "--ziel", d, "--zustand", z, "--ersetzen", "--ohne-serverpruefung");
+    if (s2.code === 0) await mitServer(d, z, async (s) => { expect(await proben(s), s.log()).toEqual(GESPERRT); });
+    else expect(s2.code, s2.text).toBe(2);
+  }, LIMIT);
+});
+
+describe("Nachprüfung S1: --linie-uebernehmen verlangt eine Kopie, die den vermerkten Höchststand erreicht", () => {
+  it("Kopie der vermerkten Linie mit weniger Einträgen als vermerkt: abgewiesen; die vollständige: freigegeben", async () => {
+    const [d, z] = await lage(L.daten1, L.zustand1);
+    await rm(path.join(z, "zugang-widerrufe.json"));
+    const n = werkzeug("widerrufbuch-neu", "--zustand", z, "--daten", d, "--ohne-serverpruefung", "--alte-zugaenge-freigeben", "PRUEF-P0R-S1");
+    expect(n.code, n.text).toBe(0);
+    await mitServer(d, z, async (s) => { expect(await proben(s), s.log()).toEqual(AKTUELL); });
+    const neueLinie = await buecherKopie(z, "s1-neue-linie");
+    await cp(path.join(L.buecher1, "zugang-widerrufe.json"), path.join(z, "zugang-widerrufe.json"));
+    await mitServer(d, z, async (s) => { expect(await proben(s), s.log()).toEqual(GESPERRT); });
+    /* Der vermerkte Höchststand der Linie ist höher als die Kopie (sie ist veraltet). */
+    const spiegel = path.join(z, "widerrufstand-hoechststand.json");
+    const echt = await readFile(spiegel, "utf8");
+    await writeFile(spiegel, JSON.stringify({ ...JSON.parse(echt), codes: JSON.parse(echt).codes + 5 }));
+    let r = freigeben(z, d, "--kopie", neueLinie, "--linie-uebernehmen");
+    expect([r.code, /Höchststand/.test(r.text)], r.text).toEqual([2, true]);
+    await writeFile(spiegel, echt);
+    r = freigeben(z, d, "--kopie", neueLinie, "--linie-uebernehmen");
+    expect(r.code, r.text).toBe(0);
+    await mitServer(d, z, async (s) => { expect(await proben(s), s.log()).toEqual(AKTUELL); });
   }, LIMIT);
 });
