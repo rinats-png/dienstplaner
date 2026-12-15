@@ -28,6 +28,7 @@ Lokal gemessen unter Windows (Node 24), je Skript einzeln. Die CI (Ubuntu, Node 
 | `pruefung:sicherung-alarm` | nein | vorläufig (Stabilisierung 15.12.2026, `"vorlaeufig": true`): Schritt in `pruefung.yml` fehlt noch, weil Workflow-Änderungen nur mit Betreiberfreigabe erfolgen; bis dahin läuft das Skript lokal als Teil von `npm run pruefung`. Nach dem Einbau Ausnahme entfernen. | nicht gemessen in der CI |
 | `pruefung:fehlerzustaende-ui` | nein | vorläufig (Stabilisierung 15.12.2026, `"vorlaeufig": true`): Schritt in `pruefung.yml` fehlt noch, weil Workflow-Änderungen nur mit Betreiberfreigabe erfolgen; bis dahin läuft das Skript lokal als Teil von `npm run pruefung`. Nach dem Einbau Ausnahme entfernen. | nicht gemessen in der CI |
 | `pruefung:mu2-kern` | nein | vorläufig (Stabilisierung 15.12.2026, `"vorlaeufig": true`): Schritt in `pruefung.yml` fehlt noch, weil Workflow-Änderungen nur mit Betreiberfreigabe erfolgen; bis dahin läuft das Skript lokal als Teil von `npm run pruefung`. Nach dem Einbau Ausnahme entfernen. | nicht gemessen in der CI |
+| `pruefung:gesamtlauf-lokal` | nein | vorläufig (Stabilisierung 15.12.2026, `"vorlaeufig": true`): Schritt in `pruefung.yml` fehlt noch, weil Workflow-Änderungen nur mit Betreiberfreigabe erfolgen; bis dahin läuft das Skript lokal als Teil von `npm run pruefung`. Prüft das lokale Gesamtlauf-Werkzeug `werkzeug/gesamtlauf-lokal.mjs` (nur mit Attrappen, kein Vollauf; Beschreibung: `docs/LOKALER-GESAMTLAUF.md`). Nach dem Einbau Ausnahme entfernen. | nicht gemessen in der CI |
 
 `pruefung:serverlauf` steht zu Recht in der Sammelzeile (für Entwickler ohne Docker), ist aber in der CI
 bewusst ersetzt. Die Sammelzeile wurde nicht verändert.
@@ -45,6 +46,13 @@ Lauf neu. Er schlägt fehl, wenn
 Ein Eintrag mit `"vorlaeufig": true` meldet Veraltung nur als Warnung (gedacht für Skripte, deren Verdrahtung in einem
 anderen, noch offenen Pull Request liegt). Nur das Prüf-Gate `pruefung.yml` zählt; andere Workflows ersetzen es nicht.
 Neue Ausnahmen gehören mit Grund in die JSON-Datei und in die Tabelle oben.
+
+## Lokaler Gesamtlauf und CI
+
+Der lokale Gesamtlauf (`werkzeug/gesamtlauf-lokal.mjs`, Beschreibung `docs/LOKALER-GESAMTLAUF.md`) führt die sieben Freigabetor-Dateien
+`pruefungen/edeploy1*.test.js` in einem eigenen Schritt über `werkzeug/tor-pruefungen.sh` aus und alle übrigen Testdateien in
+`werkzeug/isoliert.sh`; das entspricht der Aufteilung der CI (die sieben Dateien laufen dort nur im Schritt „Tor gegen Attrappen
+(E-DEPLOY-1a)“ von `betrieb-deploy.yml`). Sein Ergebnis ist ein LOKALES Gesamtergebnis und ersetzt kein Ergebnis der GitHub-CI.
 
 ## Manuelle Skripte
 
