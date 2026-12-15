@@ -2198,3 +2198,88 @@ describe("Mutationsprüfung mu1: Wege der Zustimmung, gleiches Ende, Konto-Zuord
     expect((await personVon(l.raum)).zugangRuht, "die Ruhe bleibt").toBe(true);
   }, LIMIT);
 });
+
+describe("Mutationsprüfung mu1: Ausführung und Entsperren im Einzelnen", () => {
+  const wunsch = (raum, mehr = {}) => ({ raum, mandantId: "m1", personId: "p_2", art: "code", anfrageAm: HEUTE, ...mehr });
+
+  it("Rückrufdatum und Nachweis gehören nur zum Kontaktweg: bei einem anderen Kanal wird nichts erteilt", async () => {
+    const l = await betrieb("mu1-rueckruf-kanal", { zwei: true });
+    await versehen(l);
+    const plan = await L.planErmitteln(Z.laden(), wunsch(l.raum));
+    const kanal = plan.kanaele[0].id;
+    expect(kanal).toMatch(/^leitung:/);
+    await expect(L.wiedererteilen(Z.laden(), { wunsch: wunsch(l.raum), bestaetigung: plan.abdruck, kanal, zustimmungAm: HEUTE,
+      aktenzeichen: "AZ-mu1-rueckruf-kanal", betreiber: "pruefung", rueckrufAm: HEUTE, nachweis: "N-1" }))
+      .rejects.toThrow(/gehören nur zum Kontaktweg/);
+    expect((await L.vorgangsbuchLesen()).some((x) => x.aktenzeichen === "AZ-mu1-rueckruf-kanal"), "nichts vermerkt").toBe(false);
+  }, LIMIT);
+
+  it("verfristete, nie benutzte Codes werden bei der Neuerteilung auch ins Widerrufbuch eingetragen", async () => {
+    const WB = await import("../server/lib/widerrufbuch.mjs");
+    const raum = Z.raum("mu1-verfristet-buch");
+    await Z.betriebAnlegen(raum, { rolle: "leitung" });
+    await personAendern(raum, "p_2", (p) => { p.rolle = "leitung"; });
+    const k1 = await Z.kontoAnlegen(adresse("l1-mu1-verfristet-buch"));
+    await Z.mitgliedAnlegen(k1.id, raum, "leitung", "p_1");
+    await altern(k1, raum);
+    const s = SCH.ablageSchluessel("alt-mu1-verfristet-buch-zugang-1846");
+    await KO.kontoSchreiben(Z.laden(), s, { name: "p_2", bestand: raum, rolle: "leitung", person: "p_2", betrieb: 0, mandantId: "m1",
+      erstanmeldungBis: new Date(Date.now() - 3600000).toISOString() });
+    expect(await WB.istWiderrufen(Z.laden(), [s]), "vorher steht er nicht im Buch").toBe(false);
+    const { r } = await erteilen({ raum });
+    expect(r.ok, r.text).toBe(true);
+    expect(await WB.istWiderrufen(Z.laden(), [s]), "nachher steht er im Widerrufbuch").toBe(true);
+  }, LIMIT);
+
+  it("Entsperren: lassen sich die Sitzungen des Kontos nicht beenden, oder weicht die Rolle des Datensatzes ab, wird nichts entsperrt", async () => {
+    const AA = await import("../server/lib/accountanmeldung.mjs");
+    const l = await betrieb("mu1-entsperren-abmelden", { kontoP2: true });
+    await sperren(l.raum);
+    await aktivieren(l.raum);
+    const v = await entsperrVorschau(l.raum);
+    expect(v.ok, v.text).toBe(true);
+    const befehl = ["entsperren", ...entsperrAngaben(l.raum), "--kanal", kanaele(v)[0], "--zustimmung-am", HEUTE,
+      "--aktenzeichen", "AZ-mu1-abmelden", "--bestaetigung", abdruck(v)];
+    const spion = vi.spyOn(AA, "ueberallAbmelden").mockResolvedValue({ fehler: "nicht beendet" });
+    try {
+      const r = await werkzeug(befehl);
+      expect(r.ok).toBe(false);
+      expect(r.text).toMatch(/Die Sitzungen des Kontos ließen sich nicht beenden\. Nichts entsperrt\./);
+    } finally { spion.mockRestore(); }
+    expect((await personVon(l.raum)).zugangRuht, "die Ruhe bleibt").toBe(true);
+
+    await personAendern(l.raum, "p_2", (p) => { p.rolle = "planer"; });
+    const abweichend = await entsperrVorschau(l.raum);
+    expect(abweichend.ok).toBe(false);
+    expect(abweichend.text).toMatch(/Rolle des Personendatensatzes weicht von der eines ruhenden Zugangs ab/);
+  }, LIMIT);
+
+  it("ein Lauf ohne Widerrufstand: unlesbare Zeit und unbelegte Anlagezeit zählen als eben erst, der Zugang gilt als älter und wird nicht entsperrt", async () => {
+    const l = await betrieb("mu1-ohnestand", { zwei: true });
+    const protokoll = path.join(process.env.CENTRIC_ZUSTAND, "widerrufstand-protokoll.jsonl");
+    const alt = SCH.ablageSchluessel(l.code);
+    const mitAngelegt = async (angelegt) => {
+      const { angelegt: _alt, ...rest } = await KO.kontoLesen(Z.laden(), alt);
+      await KO.kontoSchreiben(Z.laden(), alt, { ...rest, ...(angelegt ? { angelegt } : {}) });
+    };
+    await sperren(l.raum);
+    await aktivieren(l.raum);
+    try {
+      await mitAngelegt(new Date().toISOString());
+      expect((await entsperrVorschau(l.raum)).ok, "ohne Protokoll: entsperrbar").toBe(true);
+      /* Gültiger Eintrag, aber unlesbare Zeit: eben erst. */
+      await writeFile(protokoll, `${JSON.stringify({ weg: "ohne", zeit: "kein-datum" })}\n`);
+      const unlesbar = await entsperrVorschau(l.raum);
+      expect(unlesbar.ok, unlesbar.text).toBe(false);
+      expect(unlesbar.text).toMatch(/ohne verlässlichen Widerrufstand/);
+      /* Gültige Zeit vor der Anlage des Zugangs: er entstand nach dem Lauf, er gilt als neu. */
+      await writeFile(protokoll, `${JSON.stringify({ weg: "ohne", zeit: new Date(Date.now() - 3_600_000).toISOString() })}\n`);
+      expect((await entsperrVorschau(l.raum)).ok, "Zugang jünger als der Lauf").toBe(true);
+      /* Ohne belegte Anlagezeit: vor dem Lauf angenommen. */
+      await mitAngelegt(null);
+      const ohneAnlage = await entsperrVorschau(l.raum);
+      expect(ohneAnlage.ok, ohneAnlage.text).toBe(false);
+      expect(ohneAnlage.text).toMatch(/ohne verlässlichen Widerrufstand/);
+    } finally { await rm(protokoll, { force: true }); }
+  }, LIMIT);
+});
