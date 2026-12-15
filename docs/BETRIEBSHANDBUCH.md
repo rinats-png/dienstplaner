@@ -973,7 +973,7 @@ eingesammelt). Dann die Bücher mit `widerrufbuch-pruefen --vorher <jüngste Kop
 `widerrufbuch-vereinen`. Die Unterscheidung beruht darauf, was die Ablage kennt; Widerrufe, die nur in einem Buch stehen
 (z. B. abgelöste Passwörter), zeigt sie nicht. Wiederherstellung einer Sicherung **ohne alte Zugänge** (Weg
 „keine-alten-zugaenge“): Nur wenn das Zustandsverzeichnis vorher **wirklich neu** war (keine Bücher, kein Spiegel
-`widerrufstand-hoechststand.json`, keine Sperrdatei), begründet das Werkzeug den Höchststand mit den Büchern neu, und der
+`widerrufstand-hoechststand.json`, keine Sperrdatei, kein `widerrufstand-protokoll.jsonl`, keine Schlüsselepoche), begründet das Werkzeug den Höchststand mit den Büchern neu, und der
 Server startet ohne Sperre. Trug der Zustand schon etwas, bleibt der Höchststand unverändert, und der Server prüft beim
 Start dagegen (ein älteres Buch sperrt). „Keine alten Zugänge“ zählt Kunden-Codes und ungesperrte Kundenkonten;
 Betreiberkonten und benannte Verwalterschlüssel zählen nicht mit — deren Widerruf aus einem verlorenen Buch ist auf diesem
@@ -983,7 +983,12 @@ Weg nicht belegt (Betreiberzugänge vor dem Start prüfen, Verwalterschlüssel b
 Code-Buch zusätzlich beim nächsten Lesen (Anmeldung mit Code, Code-Sitzung). Unveränderte Bücher liest der Takt bis zu
 60 s nicht neu (gleiche inode, Größe, Änderungs- und Statuszeit). Jede Änderung der Datei, auch mit zurückgesetzter
 Änderungszeit, ändert die Statuszeit; mehr als 10 s Verzug (bis 60 s) gibt es daher nur bei verstellter Systemuhr oder
-mit Root-Werkzeugen am Dateisystem. Beim Start wird immer voll geprüft. `--linie-uebernehmen` verlangt außerdem, dass die
+mit Root-Werkzeugen am Dateisystem. Beim Start wird immer voll geprüft. Scheitert die laufende Prüfung (z. B. Ablage oder Zustand
+nicht beschreibbar), sperrt das nicht; ab drei Fehlschlägen in Folge (30 s) steht `/gesund` auf Warnung („laufende
+Rücksprungprüfung nicht möglich“), es gibt eine `ALARM Widerrufstand`-Zeile, WARNUNG-Zeilen höchstens alle 5 min; beim
+ersten Erfolg wieder ok. Der Vergleich „Buch kürzer als zuletzt gesehen“ läuft vor dem fehleranfälligen Teil. Ob ein länger
+anhaltender Fehlschlag sperren soll, entscheidet der Betreiber. `zugang-neu-erteilen` (Wiedererteilung, Entsperren) bricht
+bei offener Rücksprungsperre oder einem Befund der Startprüfung mit Exit 2 ab; erst freigeben. `--linie-uebernehmen` verlangt außerdem, dass die
 Kopie der vermerkten Linie mindestens so viele Einträge trägt wie deren vermerkter Höchststand. Grenze: Wer `data/` und `zustand/` gemeinsam zurücksetzen kann, hebelt jede
 lokale Erkennung aus; dort schützt nur die Kopie außer Haus. Neue Buchlinien beginnen nur die Werkzeuge
 (`…-neu`, `--ohne-widerrufstand`).
