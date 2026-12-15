@@ -96,9 +96,27 @@ describe("W. Server-Einstieg: die Quelle der Planwirkung ist CENTRIC_SCHICHTMODE
       }
       process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_AB = " 2027-02-01 ";
       expect(FP.schichtmodellWirkungAktiv()).toBe(true);
-      expect(FP.schichtmodellStichtag()).toBe("2027-02-01");
-      expect(FP.schichtmodellWirkungAm("2027-01-31")).toBe(false);
-      expect(FP.schichtmodellWirkungAm("2027-02-01")).toBe(true);
+      /* P16 (Stabilisierung 15.12.2026): ohne Betrieb gibt es am Server keine Wirkung und keinen Stichtag — der allgemeine
+         Stichtag umginge sonst die Freigabe je Betrieb (CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE, fail-closed). Vorher stand hier
+         der allgemeine Stichtag; geprüft wird jetzt beides: ohne Betrieb gesperrt, mit freigegebenem Betrieb gilt der Stichtag. */
+      expect(FP.schichtmodellStichtag()).toBeNull();
+      expect(FP.schichtmodellWirkungAm("2027-02-01")).toBe(false);
+      expect(FP.schichtmodellWirkungAm("2027-02-01", null)).toBe(false);
+      const SP = await import("../server/lib/schichtmodell-sperre.mjs");
+      const vorherB = process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE;
+      try {
+        process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE = "raum-a/b1=2027-02-01";
+        const mB = { id: "b1", [SP.WIRKUNG_AB_FELD]: "2027-02-01" };
+        SP.imWirkungsRaum("raum-a", () => {
+          expect(FP.schichtmodellStichtag(mB)).toBe("2027-02-01");
+          expect(FP.schichtmodellWirkungAm("2027-01-31", mB)).toBe(false);
+          expect(FP.schichtmodellWirkungAm("2027-02-01", mB)).toBe(true);
+        });
+        /* nicht freigegebener Betrieb: gesperrt */
+        SP.imWirkungsRaum("raum-a", () => expect(FP.schichtmodellWirkungAm("2027-02-01", { ...mB, id: "b2" })).toBe(false));
+      } finally {
+        if (vorherB === undefined) delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE; else process.env.CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE = vorherB;
+      }
       delete process.env.CENTRIC_SCHICHTMODELL_WIRKUNG;
       expect(FP.schichtmodellWirkungAktiv()).toBe(false);                   // ohne Neustart wieder aus
     } finally {

@@ -3,6 +3,13 @@
 Stand: 2026-11-03 · Branch `acc45/docs/pilot-betriebskonzept` · Ziel: Auswertung abgeschlossen bis 2026-12-23,
 Auslieferung der Pilotumgebung spätestens 2026-12-09 · Gesamtprodukt: 2026-12-24
 
+**Stand-Hinweis 2026-12-15 (Stabilisierung):** Das Zeitraster dieses Konzepts (Tag 0 bis 09.12., Tag 1 am 10.12., Abschluss
+23.12.) ist überholt. Ein Pilot ist nicht gestartet, es gibt keinen Pilotmandanten; seit dem 14.12.2026 gilt ein
+Funktionsfreeze (Stabilisierung, keine Auslieferung ohne Betreiberfreigabe). Selbstregistrierung und Buchungen sind
+gesperrt. Form I (synthetisch, Seeds `werkzeug/pilot-seeds.mjs`, `docs/acc45/PILOT-SEEDS.md`) ist vorbereitet und lädt auf
+dem Stabilisierungsstand; Form II (echte Nutzer) setzt die Voraussetzungen aus Abschnitt 9 und dem Datenschutzrahmen voraus.
+Über Start, Betriebsform und neues Zeitraster entscheidet der Betreiber; dieses Dokument nimmt das nicht vorweg.
+
 **Zweck:** Betriebsrahmen für einen zweiwöchigen Pilot mit Pilot A (Pflegebetrieb) und Pilot B (junges
 Sicherheitsunternehmen): Testplan, Erfolgs- und Abbruchkriterien, Fehlererfassung, Monitoring, Priorisierung,
 Hotfix-Ablauf und Abschlussauswertung. Das Dokument ändert weder Produktcode noch Produktion oder Staging.

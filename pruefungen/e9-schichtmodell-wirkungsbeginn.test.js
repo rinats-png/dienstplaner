@@ -404,7 +404,7 @@ describe("F. Laufzeitsperre: Wirkungsbeginn je Betrieb, beim ersten Wirksamwerde
     expect(SW.wirkungsbeginnServer(mit("b", { freigaben: { "2027-05": { stand: 1 } } }), "2027-01-01", frei)).toBe(false);
     expect(SW.wirkungsbeginnServer(mit("b", { freigaben: { "2027-05": { stand: 1 } }, [FELD]: "kaputt" }), "2027-01-01", frei)).toBe(false);
     expect(SW.wirkungsbeginnServer(mit("b", { [FELD]: null }), "2027-01-01", frei)).toBe(false);
-    expect(SW.wirkungsbeginnServer(undefined, "2027-01-01")).toBe("2027-01-01");
+    expect(SW.wirkungsbeginnServer(undefined, "2027-01-01")).toBe(false);   // P16: ohne Betrieb gesperrt (zuvor der allgemeine Stichtag)
     expect(SW.wirkungsbeginnServer(mit("b", {}), null)).toBeNull();
   });
 
