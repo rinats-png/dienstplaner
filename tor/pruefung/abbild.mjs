@@ -23,6 +23,8 @@
                       Rechnung im Abbild; Ablage: Anlegen, Lesen, Migration eines älteren Standes
      8. Kind-/Faden   Parser (CSV, XLSX), Schichtprüfung, Planer (Vorschlag, Verbessern) rechnen wirklich
      9. Sicherheitsköpfe der Oberfläche (CSP, HSTS, nosniff, Rahmen, Referrer, Permissions)
+    10. Statik der Oberfläche: alle in index.html, CSS, Skripten (Lazy-Chunks), Manifest und dist/assets referenzierten Dateien
+                      (CSS, Schriften, Chunks, Icons, sw.js) antworten mit HTTP 200
 
    Umgebung (nur für Prüfungen außerhalb des Containers): CENTRIC_ABBILD_WURZEL (Vorgabe /app), CENTRIC_ABBILD_BASIS
    (Vorgabe http://127.0.0.1:3000). Der Container braucht CENTRIC_ADMIN (Verwalterschlüssel, Wegwerfwert).
@@ -39,6 +41,21 @@ const BASIS = (process.env.CENTRIC_ABBILD_BASIS || "http://127.0.0.1:3000").repl
 const ADMIN = process.env.CENTRIC_ADMIN || "";
 const ZEIT = 30_000;
 const GESAMTZEIT = 420_000;
+
+/* Geheimnisse (Wegwerf-Zugangscodes, Token, Verwalterschlüssel) gehören nie in die Ausgabe — auch nicht bei einer Probe, die
+   fehlschlägt und dabei eine Antwort zeigt. Bekannte Werte werden ersetzt, dazu Felder mit sprechendem Namen und lange Hex-/Zeichenfolgen. */
+const GEHEIM = new Set(ADMIN.length >= 8 ? [ADMIN] : []);
+const merke = (...w) => { for (const x of w) if (typeof x === "string" && x.length >= 8) GEHEIM.add(x); };
+const maskiere = (eingabe) => {
+  let t = String(eingabe);
+  for (const g of GEHEIM) t = t.split(g).join("***");
+  return t
+    .replace(/("[^"]*(?:zugangscode|code|token|passwort|geheimnis|secret|schluessel|nachweis|otpauth|uri)[^"]*"\s*:\s*")[^"]*(")/gi, "$1***$2")
+    .replace(/otpauth:\/\/\S+/gi, "otpauth://***")
+    .replace(/\b[0-9a-f]{32,}\b/gi, "***")
+    .replace(/\b[A-Za-z0-9_-]{40,}(\.[a-z0-9]{2,5})?(?![\w-])/g, (m, endung) => (endung ? m : "***"));   // Dateinamen mit Endung bleiben lesbar
+};
+{ const ausgabe = console.log.bind(console); console.log = (...a) => ausgabe(...a.map((x) => (typeof x === "string" ? maskiere(x) : x))); }
 
 let fehler = 0;
 const ok = (t) => console.log(`ok      ${t}`);
@@ -62,7 +79,8 @@ async function http(f, pfad, { methode = "GET", token, rumpf, kopf = {} } = {}) 
     const text = await a.text();
     let d = {};
     try { d = JSON.parse(text); } catch { /* kein JSON */ }
-    return { status: a.status, d: d && typeof d === "object" ? d : {}, text: text.slice(0, 120), kopf: a.headers };
+    if (d && typeof d === "object") merke(d.token, d.zugangscode, d.code, ...(Array.isArray(d.zugaenge) ? d.zugaenge.map((z) => z && z.code) : []));
+    return { status: a.status, d: d && typeof d === "object" ? d : {}, text: maskiere(text).slice(0, 120), kopf: a.headers };
   } catch (e) { return { status: 0, d: {}, text: kurz(e), kopf: new Headers() }; }
 }
 const roh = (pfad, o) => http(rohFetch, pfad, o);
@@ -191,13 +209,19 @@ else {
   const berlin = (d) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" }).format(d);
   const heute = berlin(new Date());
   const jahr = Number(heute.slice(0, 4));
-  const FEIER = new Set(["01-01", "05-01", "10-03", "11-01", "12-24", "12-25", "12-26", "12-31"]);
   const tagPlus = (n) => { const d = new Date(`${heute}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
   const wtag = (s) => new Date(`${s}T12:00:00Z`).getUTCDay();   // 0 So … 6 Sa
+  /* Der Halbtag liegt auf dem nächsten Werktag (Mo–Fr) ab morgen, der „freie“ Tag auf dem Samstag danach. Feiertage, auch
+     Landesfeiertage (Reformationstag, 6.1., 15.8. …), spielen dafür keine Rolle: Der Probebetrieb hat kein Land, und an einem Tag mit
+     eingetragenem Dienst (Abweichung) gilt „Arbeit“, an einem Samstag ohne Dienst „frei“ (fachlogik.js halbtagLage; alle Werktage
+     2026–2028 durchgerechnet in pruefungen/tor-abbild-laufzeit.test.js). Keine Auslassung von Tagen nötig, kein Fehlalarm an einzelnen Tagen.
+  */
   let n = 1;
-  while (wtag(tagPlus(n)) !== 2 || FEIER.has(tagPlus(n).slice(5))) n++;   // nächster Dienstag ohne feste Feiertage
+  while (wtag(tagPlus(n)) === 0 || wtag(tagPlus(n)) === 6) n++;
   const arbeitstag = tagPlus(n);
-  const freierTag = tagPlus(n + 4);   // der Samstag danach: kein Dienst vorgesehen
+  let m6 = n + 1;
+  while (wtag(tagPlus(m6)) !== 6) m6++;
+  const freierTag = tagPlus(m6);
   const tagesjahr = Number(arbeitstag.slice(0, 4));
 
   const betrieb = (id, name) => ({ id, name, status: "aktiv", einstellungen: {}, einheitLabel: "Bereich", einheiten: [{ id: "e1", name: "B1" }],
@@ -338,6 +362,74 @@ abschnitt("9 Sicherheitsköpfe");
   pruef("CSP ohne unsafe-eval und ohne Fremdquellen für Skripte", !/unsafe-eval/.test(csp) && !/script-src[^;]*https?:\/\//.test(csp), csp.slice(0, 120));
   const api401 = await roh("/api/bestand");
   pruef("API-Antworten nicht zwischenspeicherbar", /no-store|no-cache|private/.test(api401.kopf.get("cache-control") || ""), api401.kopf.get("cache-control") || "(kein Kopf)");
+}
+
+/* ---- 10. Statik der Oberfläche -------------------------------------------------------------------------------- */
+abschnitt("10 Statik der Oberfläche (alle referenzierten Dateien über HTTP)");
+{
+  const HOLEN_MAX = 400;
+  const gesehen = new Set();
+  const warteschlange = [];
+  const fehlend = [];
+  const arten = { js: 0, css: 0, schrift: 0, bild: 0, sonst: 0 };
+  const vormerken = (ref, von) => {
+    if (!ref || /^(data:|blob:|mailto:|tel:|#|javascript:)/i.test(ref)) return;
+    let u;
+    try { u = new URL(ref, `${BASIS}${von}`); } catch { return; }
+    if (u.origin !== BASIS) return;   // Verweise nach außen (z. B. og:image) gehören nicht zum Abbild
+    if (!gesehen.has(u.pathname)) { gesehen.add(u.pathname); warteschlange.push(u.pathname); }
+  };
+  for (const start of ["/", "/sw.js", "/manifest.webmanifest"]) vormerken(start, "/");
+  /* Auch jede ausgelieferte Datei unter dist/assets selbst (ohne die vorkomprimierten .br), damit nichts unabgefragt bleibt. */
+  for (const f of lauf(path.join(WURZEL, "dist/assets"))) if (!f.endsWith(".br")) vormerken(`/assets/${path.relative(path.join(WURZEL, "dist/assets"), f)}`, "/");
+  let abgeholt = 0;
+  let htmlGelesen = false, skripte = 0, stile = 0;
+  while (warteschlange.length && abgeholt < HOLEN_MAX) {
+    const pfad = /** @type {string} */ (warteschlange.shift());
+    abgeholt++;
+    let a;
+    try { a = await rohFetch(BASIS + pfad, { redirect: "manual", signal: AbortSignal.timeout(ZEIT) }); } catch (e) { fehlend.push(`${pfad} (${kurz(e)})`); continue; }
+    const puffer = Buffer.from(await a.arrayBuffer());
+    if (a.status !== 200 || puffer.length === 0) { fehlend.push(`${pfad} (${a.status}${puffer.length === 0 ? ", leer" : ""})`); continue; }
+    /* Ein Rückfall auf index.html (Einseitenanwendung) darf eine fehlende Datei nicht als vorhanden erscheinen lassen. */
+    if (pfad !== "/" && /\.(js|mjs|css|woff2?|ttf|otf|png|svg|ico|webp|jpe?g|webmanifest|json)$/i.test(pfad) && /text\/html/i.test(a.headers.get("content-type") || "")) {
+      fehlend.push(`${pfad} (HTML statt Datei)`); continue;
+    }
+    const endung = (pfad.match(/\.([a-z0-9]+)$/i) || ["", pfad === "/" ? "html" : ""])[1].toLowerCase();
+    const text = ["html", "js", "mjs", "css", "webmanifest", "json"].includes(endung) ? puffer.toString("utf8") : "";
+    if (endung === "js" || endung === "mjs") arten.js++;
+    else if (endung === "css") arten.css++;
+    else if (/^(woff2?|ttf|otf)$/.test(endung)) arten.schrift++;
+    else if (/^(png|svg|ico|webp|jpg|jpeg)$/.test(endung)) arten.bild++;
+    else arten.sonst++;
+    if (endung === "html") {
+      htmlGelesen = true;
+      for (const m of text.matchAll(/<(script)\b[^>]*\bsrc=["']([^"']+)["']|<link\b[^>]*\bhref=["']([^"']+)["']|<(img)\b[^>]*\bsrc=["']([^"']+)["']/gi)) {
+        const ref = m[2] || m[3] || m[5];
+        if (m[1]) skripte++;
+        else if (m[3] && /\.css(\?|$)/i.test(m[3])) stile++;
+        vormerken(ref, pfad);
+      }
+    } else if (endung === "css") {
+      for (const m of text.matchAll(/url\(\s*["']?([^)"'\s]+)["']?\s*\)/gi)) vormerken(m[1], pfad);
+    } else if (endung === "js" || endung === "mjs") {
+      /* Lazy-Chunks, Vorladelisten, Schriften und Bilder, wie Vite sie einträgt: "assets/…" und "./name-hash.js" */
+      for (const m of text.matchAll(/["'`]((?:\.\/|\/)?assets\/[\w.\-]+\.(?:js|mjs|css|woff2?|png|svg|webp|ico|json))["'`]/g)) vormerken(m[1].replace(/^\.?\//, "/"), "/");
+      for (const m of text.matchAll(/["'`]\.\/([\w-]+-[\w-]{6,}\.(?:js|mjs|css|woff2?))["'`]/g)) vormerken(`./${m[1]}`, pfad);
+    } else if (endung === "webmanifest" || endung === "json") {
+      try {
+        const mf = JSON.parse(text);
+        for (const i of mf.icons || []) vormerken(i && i.src, pfad);
+        for (const k of mf.shortcuts || []) for (const i of (k && k.icons) || []) vormerken(i && i.src, pfad);
+        vormerken(mf.start_url, pfad);
+      } catch (e) { fehlend.push(`${pfad} (kein gültiges JSON: ${kurz(e)})`); }
+    }
+  }
+  pruef(`index.html gelesen, Skript und Stylesheet eingebunden (${skripte} Skripte, ${stile} Stylesheets)`, htmlGelesen && skripte > 0 && stile > 0);
+  pruef(`alle referenzierten Dateien der Oberfläche antworten mit 200 (${abgeholt} abgefragt: ${arten.js} Skripte/Chunks, ${arten.css} CSS, ${arten.schrift} Schriften, ${arten.bild} Bilder)`,
+    fehlend.length === 0, `${fehlend.length} fehlen: ${fehlend.slice(0, 6).join("; ")}`);
+  for (const f of fehlend.slice(0, 20)) console.log(`        fehlt: ${f}`);
+  pruef("Abfragegrenze nicht erreicht", warteschlange.length === 0);
 }
 
 console.log(fehler ? `ABBILD FEHLGESCHLAGEN (${fehler})` : "ABBILD OK");

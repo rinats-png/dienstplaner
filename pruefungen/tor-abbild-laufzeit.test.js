@@ -19,6 +19,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
+import { createServer as httpServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -44,8 +45,21 @@ function bildDateien() {
   return dateien;
 }
 
-/** Ein „Abbild“ als Verzeichnis: die COPY-Dateien (ohne die genannten), node_modules des Repositorys, ein kleines dist/. */
-function abbildBauen(ziel, ohne = []) {
+/** Kleine Oberfläche mit allem, was die Statikprüfung verfolgt: Skript, Stylesheet, Schrift, Lazy-Chunk, Manifest, Symbol, sw.js. */
+const DIST = {
+  "dist/index.html": '<!doctype html><html><head><link rel="icon" href="/icon.svg"><link rel="manifest" href="/manifest.webmanifest">'
+    + '<script type="module" src="/assets/a.js"></script><link rel="stylesheet" href="/assets/a.css"></head><body><div id="root"></div></body></html>\n',
+  "dist/assets/a.js": `import("./lazy-AbCdEfGh.js");const v=["assets/lazy-AbCdEfGh.js"];// ${"x".repeat(2000)}\n`,
+  "dist/assets/a.css": "@font-face{font-family:p;src:url(/assets/schrift-Abc12345.woff2) format('woff2')}body{font-family:p}\n",
+  "dist/assets/lazy-AbCdEfGh.js": "export default 1;\n",
+  "dist/assets/schrift-Abc12345.woff2": "wOF2-attrappe",
+  "dist/manifest.webmanifest": JSON.stringify({ name: "x", start_url: "/", icons: [{ src: "/icon.svg", sizes: "any" }], shortcuts: [{ name: "k", url: "/?a=1", icons: [{ src: "/icon.svg" }] }] }),
+  "dist/icon.svg": "<svg xmlns='http://www.w3.org/2000/svg'/>",
+  "dist/sw.js": "// dienstarbeiter\n",
+};
+
+/** Ein „Abbild“ als Verzeichnis: die COPY-Dateien (ohne die genannten), node_modules des Repositorys, eine kleine Oberfläche. `zusatz`: Pfad → Inhalt. */
+function abbildBauen(ziel, ohne = [], zusatz = {}) {
   for (const [im, aus] of bildDateien()) {
     if (ohne.includes(im)) continue;
     const z = path.join(ziel, im.replace(/^\.\//, ""));
@@ -53,9 +67,11 @@ function abbildBauen(ziel, ohne = []) {
     cpSync(path.join(REPO, aus), z);
   }
   symlinkSync(path.join(REPO, "node_modules"), path.join(ziel, "node_modules"));
-  mkdirSync(path.join(ziel, "dist/assets"), { recursive: true });
-  writeFileSync(path.join(ziel, "dist/index.html"), '<!doctype html><html><head><script type="module" src="/assets/a.js"></script></head><body></body></html>\n');
-  writeFileSync(path.join(ziel, "dist/assets/a.js"), `// ${"x".repeat(2000)}\n`);
+  for (const [rel, inhalt] of Object.entries({ ...DIST, ...zusatz })) {
+    if (ohne.includes(rel)) continue;
+    mkdirSync(path.dirname(path.join(ziel, rel)), { recursive: true });
+    writeFileSync(path.join(ziel, rel), inhalt);
+  }
 }
 
 const freierPort = () => new Promise((ok, nein) => {
@@ -113,11 +129,11 @@ describe.skipIf(!LINUX)("tor/pruefung/abbild.mjs gegen ein Abbild aus dem Verzei
   afterAll(() => rmSync(wurzel, { recursive: true, force: true }));
 
   /** Ein Lauf: Abbild bauen (ohne …), Server starten, abbild.mjs ausführen, aufräumen. */
-  async function lauf(name, { ohne = [], ohneAdmin = false } = {}) {
+  async function lauf(name, { ohne = [], ohneAdmin = false, zusatz = {} } = {}) {
     const t = path.join(wurzel, name);
     const abbild = path.join(t, "app");
     mkdirSync(abbild, { recursive: true });
-    abbildBauen(abbild, ohne);
+    abbildBauen(abbild, ohne, zusatz);
     const s = await serverStarten(abbild, t);
     try {
       const r = await abbildPruefen(abbild, s.basis, s.env, ohneAdmin ? { CENTRIC_ADMIN: "" } : {});
@@ -174,4 +190,88 @@ describe.skipIf(!LINUX)("tor/pruefung/abbild.mjs gegen ein Abbild aus dem Verzei
     expect(r.code).toBe(1);
     expect(fehlerzeilen(r.aus).join("\n")).toMatch(/CENTRIC_ADMIN fehlt/);
   }, 300_000);
+
+  /* Statik der Oberfläche (Auflage 2): fehlt eine referenzierte Datei, wird das Abbild nicht abgenommen. */
+  it.each([
+    ["Stylesheet", "dist/assets/a.css"],
+    ["Schrift (woff2, aus dem CSS)", "dist/assets/schrift-Abc12345.woff2"],
+    ["Lazy-Chunk (aus dem Skript)", "dist/assets/lazy-AbCdEfGh.js"],
+    ["Symbol aus dem Manifest", "dist/icon.svg"],
+    ["Dienstarbeiter", "dist/sw.js"],
+  ])("Abbild ohne %s: rot", async (_name, datei) => {
+    const r = await lauf(`ohne-${path.basename(datei)}`, { ohne: [datei] });
+    expect(r.code).toBe(1);
+    expect(r.aus).toContain("ABBILD FEHLGESCHLAGEN");
+    expect(fehlerzeilen(r.aus).join("\n")).toContain(`/${datei.replace(/^dist\//, "")}`);
+    /* Nur diese eine Abweichung: sonst nichts rot außer der Statik. */
+    expect(fehlerzeilen(r.aus).filter((z) => !z.includes("referenzierten Dateien"))).toEqual([]);
+  }, 300_000);
+
+  /* Auflage 1: Ein Modul, das beim Import process.exit(0) ruft, beendet abbild.mjs mit Exit 0, aber ohne „ABBILD OK“.
+     tor.sh prüft deshalb die Schlusszeile (edeploy1-freigabetor.test.js: Attrappe ohne Schlusszeile ⇒ 5). */
+  it("Modul mit process.exit(0) beim Import: Exit 0, aber keine Schlusszeile „ABBILD OK“ (darum prüft tor.sh die Schlusszeile)", async () => {
+    const r = await lauf("exit0", { zusatz: { "server/lib/zzz-exit0.mjs": "process.exit(0);\n" } });
+    expect(r.code).toBe(0);
+    expect(r.aus.trim().split("\n").at(-1)).not.toBe("ABBILD OK");
+    expect(r.aus).not.toContain("ABBILD OK");
+  }, 300_000);
+});
+
+/* Auflage 3: Bei einem Fehlschlag keine Wegwerf-Zugangscodes, Token oder Schlüssel im Lauflog. Eine Attrappe antwortet auf alles mit
+   200 und Geheimnissen; die Proben „darf keinen Zugangscode liefern“ schlagen fehl und zeigen dabei die Antwort. */
+describe.skipIf(!LINUX)("tor/pruefung/abbild.mjs: Geheimnisse werden maskiert", () => {
+  const GEHEIMNISSE = ["TokenWertGeheim0123456789abcdef", "CODE-GEHEIM-1234-ABCD", "verwalter-schluessel-wegwerf-4711", "zugang-xyz-98765-geheim"];
+  it("Ausgabe enthält bei fehlschlagenden Proben keinen Zugangscode, kein Token, keinen Verwalterschlüssel", async () => {
+    const wurzel = mkdtempSync(path.join(tmpdir(), "tor-abbild-mask-"));
+    const abbild = path.join(wurzel, "app");
+    mkdirSync(abbild, { recursive: true });
+    abbildBauen(abbild);
+    const antwort = JSON.stringify({ ok: true, token: GEHEIMNISSE[0], zugangscode: GEHEIMNISSE[1], code: GEHEIMNISSE[3], fehler: `Schlüssel ${GEHEIMNISSE[2]}`, zugaenge: [{ code: GEHEIMNISSE[3] }] });
+    const srv = httpServer((q, a) => { q.resume(); a.writeHead(200, { "content-type": "application/json" }); a.end(antwort); });
+    await new Promise((ok) => srv.listen(0, "127.0.0.1", ok));
+    const basis = `http://127.0.0.1:${srv.address().port}`;
+    try {
+      const env = { HOME: wurzel, CENTRIC_ADMIN: GEHEIMNISSE[2], CENTRIC_PFEFFER: "p".repeat(40), CENTRIC_ZUSTAND: wurzel };
+      const r = await abbildPruefen(abbild, basis, env);
+      expect(r.code).toBe(1);
+      expect(fehlerzeilen(r.aus).length).toBeGreaterThan(5);
+      for (const g of GEHEIMNISSE) expect(r.aus, g).not.toContain(g);
+      expect(r.aus).toContain("***");
+    } finally { srv.close(); rmSync(wurzel, { recursive: true, force: true }); }
+  }, 300_000);
+});
+
+/* Auflage 5: Die Urlaubsprobe wählt den Halbtag auf einem beliebigen Werktag. Landesfeiertage (ohne Land im Probebetrieb) und
+   Feiertage dürfen keinen Fehlalarm geben: Mit eingetragenem Dienst gilt „Arbeit“, am Samstag ohne Dienst „frei“. */
+describe("Urlaubsprobe: Halbtag an jedem Werktag, auch an (Landes-)Feiertagen", () => {
+  it("alle Werktage 2027 und 2028 ohne Land: Halbtag 200; Samstage ohne Dienst: 422", async () => {
+    const { urlaubskontoAktion } = await import(path.join(REPO, "server/lib/urlaubskonto.mjs"));
+    const F = await import(path.join(REPO, "src/lib/fachlogik.js"));
+    const person = (id, rolle) => ({ id, vorname: "Probe", nachname: id, rolle, bereich: "e1", status: "aktiv", eintritt: "2020-01-01",
+      zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }], urlaubsanspruch: 30, urlaubsuebertrag: 0 });
+    const wer = { personId: "l", name: "x", rolle: "leitung" };
+    const wt = (d) => new Date(`${d}T12:00:00Z`).getUTCDay();
+    const schlecht = [];
+    let werktage = 0, samstage = 0;
+    for (const jahr of [2027, 2028]) {
+      for (let t = Date.parse(`${jahr}-01-01T12:00:00Z`); t < Date.parse(`${jahr + 1}-01-01T12:00:00Z`); t += 86400000) {
+        const d = new Date(t).toISOString().slice(0, 10);
+        if (wt(d) === 0) continue;
+        const heute = `${jahr}-03-01`;
+        let m = { id: "m", name: "x", status: "aktiv", einstellungen: {}, einheitLabel: "B", einheiten: [{ id: "e1", name: "B1" }],
+          dienstarten: [{ id: "F", name: "F", start: "06:00", ende: "14:00", mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 } }],
+          personen: [person("l", "leitung"), { ...person("m1", "mitarbeiter"), arbeitszeitverteilung: [{ ab: "2020-01-01", tage: [0, 1, 2, 3, 4] }] }],
+          abweichungen: wt(d) === 6 ? {} : { [`m1|${d}`]: "F" }, einstempeln: {}, erfassung: {}, anfragen: [], nachrichten: [], protokoll: [], abwesenheiten: [] };
+        const umg = { jetzt: new Date(`${heute}T10:00:00Z`), heute, fristen: F.urlaubsfristen, arbeitstag: F.halbtagLage };
+        const los = (rumpf) => { const r = urlaubskontoAktion(m, rumpf, wer, () => true, umg); if (r.mandant) m = r.mandant; return r; };
+        los({ aktion: "einstellung", einstellung: { ab: jahr - 1, halbeTage: { grundlage: "Probe" } } });
+        los({ aktion: "ereignis", personId: "m1", ereignis: { typ: "aufteilung", jahr, tage: { mindest: 20, vertrag: 10 } } });
+        const h = los({ aktion: "ereignis", personId: "m1", ereignis: { typ: "halbtag", datum: d } });
+        if (wt(d) === 6) { samstage++; if (h.mandant) schlecht.push(`${d} Samstag angenommen`); } else { werktage++; if (!h.mandant) schlecht.push(`${d}: ${h.grund}`); }
+      }
+    }
+    expect(schlecht).toEqual([]);
+    expect(werktage).toBeGreaterThan(500);
+    expect(samstage).toBeGreaterThan(100);
+  }, 120_000);
 });

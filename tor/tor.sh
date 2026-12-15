@@ -374,21 +374,29 @@ verlauf_laden() {
   done <"$VERLAUF"
 }
 
-# Kandidat: kandidaten/<64hex> mit genau vier Zeilen.
-K_COMMIT="" K_QUELLE="" K_BILD="" K_STATUS=""
+# Kandidat: kandidaten/<64hex> mit vier Zeilen (älteres Tor) oder fünf Zeilen (mit pruefstufe=<n>).
+# Prüfstufe = Version der Abnahme: 1 nur anmeldefreie Probe (smoke), 2 mit Laufzeitprüfung des Abbildes (pruefung/abbild.mjs).
+# Bei jeder Verschärfung der Abnahme erhöhen. Ein „abgenommen“ aus einer anderen Stufe (auch ohne Angabe: älteres Tor, vor einer
+# Neuinstallation) gilt beim Lesen als „gebaut“: Es muss mit dem jetzigen Tor neu abgenommen werden, bevor ausgeliefert werden kann.
+# Der Ablauf von ausliefern und rueckweg bleibt dafür unverändert (er verlangt weiter K_STATUS == abgenommen).
+PRUEFSTUFE=2
+K_COMMIT="" K_QUELLE="" K_BILD="" K_STATUS="" K_STUFE=""
 kandidat_lesen() { # $1 64hex
   local f="$ZUSTAND/kandidaten/$1"
   local -a z
   [[ "$1" =~ ^[0-9a-f]{64}$ ]] && vertraut_datei "$f" || return 1
   mapfile -t z <"$f"
-  ((${#z[@]} == 4)) || return 1
+  ((${#z[@]} == 4 || ${#z[@]} == 5)) || return 1
   [[ "${z[0]}" =~ ^commit=([0-9a-f]{40})$ ]] && K_COMMIT="${BASH_REMATCH[1]}" || return 1
   [[ "${z[1]}" =~ ^quelle-sha256=([0-9a-f]{64})$ ]] && K_QUELLE="${BASH_REMATCH[1]}" || return 1
   [[ "${z[2]}" == "bild-id=sha256:$1" ]] && K_BILD="sha256:$1" || return 1
   [[ "${z[3]}" =~ ^status=(gebaut|abgenommen)$ ]] && K_STATUS="${BASH_REMATCH[1]}" || return 1
+  K_STUFE=1
+  if ((${#z[@]} == 5)); then [[ "${z[4]}" =~ ^pruefstufe=([0-9]{1,3})$ ]] && K_STUFE="${BASH_REMATCH[1]}" || return 1; fi
+  [[ "$K_STATUS" != abgenommen || "$K_STUFE" == "$PRUEFSTUFE" ]] || K_STATUS=gebaut
 }
 kandidat_schreiben() { # commit quelle bild status
-  printf 'commit=%s\nquelle-sha256=%s\nbild-id=%s\nstatus=%s\n' "$1" "$2" "$3" "$4" | atomar_schreiben "$ZUSTAND/kandidaten/${3#sha256:}"
+  printf 'commit=%s\nquelle-sha256=%s\nbild-id=%s\nstatus=%s\npruefstufe=%s\n' "$1" "$2" "$3" "$4" "$PRUEFSTUFE" | atomar_schreiben "$ZUSTAND/kandidaten/${3#sha256:}"
 }
 
 # Bild lokal genau mit dieser ID und den Labels des Tors?
@@ -594,7 +602,13 @@ abnahme)
   # aber funktional defektes Abbild wird hier nicht abgenommen. Die Einzelheiten stehen im Lauflog dieser Abnahme.
   # Als Datei in /tmp des Containers (flüchtig) und nicht über stdin mit --input-type: Fäden und Kindprozesse des Servers erben diese Option, und Node
   # weist sie dort ab; die Schichtprüfung im Faden könnte so nie laufen.
-  "$DOCKER" exec -i "$NAME" sh -c 'cat >/tmp/abbild.mjs && exec node /tmp/abbild.mjs' <"$WURZEL/pruefung/abbild.mjs" >>"$LAUFLOG" 2>&1 || antwort 5 GESCHEITERT abbild "bild=$K_BILD"
+  # Maßgeblich ist die Schlusszeile „ABBILD OK“ und keine Zeile „FEHLER“, nicht der Exit-Code allein: Ein Modul, das beim Import
+  # process.exit(0) ruft, beendete das Skript sonst mit 0 ohne den Rest geprüft zu haben.
+  abbild_aus="$ARBEIT/abbild.aus"
+  "$DOCKER" exec -i "$NAME" sh -c 'cat >/tmp/abbild.mjs && exec node /tmp/abbild.mjs' <"$WURZEL/pruefung/abbild.mjs" >"$abbild_aus" 2>&1
+  abbild_rc=$?
+  cat -- "$abbild_aus" >>"$LAUFLOG" 2>/dev/null   # abbild.mjs gibt keine Zugangscodes, Token oder Schlüssel aus (maskiert)
+  ((abbild_rc == 0)) && [[ "$(tail -n 1 -- "$abbild_aus")" == "ABBILD OK" ]] && ! grep -q '^FEHLER' -- "$abbild_aus" || antwort 5 GESCHEITERT abbild "bild=$K_BILD"
   # Fehlende Module melden sich zuerst im Protokoll des Servers (ERR_MODULE_NOT_FOUND), auch wenn der Weg selbst abgefangen wird.
   serverlog="$("$DOCKER" logs "$NAME" 2>&1)" || antwort 5 GESCHEITERT protokoll "bild=$K_BILD"
   ! grep -qE 'ERR_MODULE_NOT_FOUND|Cannot find (module|package)' <<<"$serverlog" || antwort 5 GESCHEITERT modulfehler "bild=$K_BILD"
