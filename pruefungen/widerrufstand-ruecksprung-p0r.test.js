@@ -685,6 +685,38 @@ describe("Delta (a): wiederholte Fehlschläge der laufenden Prüfung", () => {
       });
     } finally { spion.mockRestore(); W.widerrufstandRuecksprungVergessen(); T2.widerrufstandTorZuruecksetzen(); }
   });
+
+  it("Testlücke aus dem Delta-Review: eine echte Erkennung sperrt auch mitten in einer Fehlschlagserie", async () => {
+    const W = await import("../server/lib/widerrufstand.mjs");
+    const B = await import("../server/lib/widerrufbuch.mjs");
+    const T2 = await import("../server/lib/widerrufstand-tor.mjs");
+    const daten = await neuerOrdner("delta-a2-daten");
+    const zustand = await buecherKopie(L.buecher1, "delta-a2-zustand");       // aktuelle Bücher (Stand 1)
+    const zeilen = [];
+    const spion = vi.spyOn(console, "error").mockImplementation((z) => { zeilen.push(String(z)); });
+    /* Die Ablage lässt sich lesen, aber nicht beschreiben: Der Durchgang scheitert erst nach den Vergleichen. */
+    const ablageProbe = { get: async () => null, delete: async () => {},
+      setJSON: async () => { throw new Error("Ablage nicht beschreibbar (Probe)"); } };
+    try {
+      await mitUmgebung({ CENTRIC_DATEN: daten, CENTRIC_ZUSTAND: zustand }, async () => {
+        W.widerrufstandRuecksprungVergessen();
+        T2.widerrufstandTorZuruecksetzen();
+        for (let i = 0; i < 5; i++) await W.widerrufstandTaktDurchgang(ablageProbe, 2_000_000 + i * 10_000);
+        expect(B.widerrufbuchLage().text, "Serie läuft: Warnung steht").toMatch(/laufende Rücksprungprüfung nicht möglich/);
+        expect(zeilen.filter((z) => /^ALARM Widerrufstand: laufende Rücksprungprüfung/.test(z))).toHaveLength(1);
+        expect(T2.widerrufstandRuecksprung(), "bis hierher keine Sperre").toBeNull();
+        expect(T2.widerrufstandTorZu()).toBe(false);
+        /* Mitten in der Serie springt ein Buch zurück (Stand 0 statt Stand 1). */
+        for (const b of BUECHER) await cp(path.join(L.buecher0, b), path.join(zustand, b));
+        await W.widerrufstandTaktDurchgang(ablageProbe, 2_100_000);
+        const r = T2.widerrufstandRuecksprung();
+        expect(r, "die Erkennung sperrt trotz Fehlschlagserie").not.toBeNull();
+        expect(r?.quelle).toBe("laufend");
+        expect(r?.fehlend).toBeGreaterThan(0);
+        expect(T2.widerrufstandTorZu(), "das Tor ist zu").toBe(true);
+      });
+    } finally { spion.mockRestore(); W.widerrufstandRuecksprungVergessen(); T2.widerrufstandTorZuruecksetzen(); }
+  });
 });
 
 describe("Delta (b): zugang-neu-erteilen bei offener Rücksprungsperre", () => {
@@ -703,6 +735,26 @@ describe("Delta (b): zugang-neu-erteilen bei offener Rücksprungsperre", () => {
   }, LIMIT);
 });
 
+describe("Delta (b), Quelle Höchststand: zugang-neu-erteilen ohne Sperrdatei und ohne Vermerk", () => {
+  it("Spiegel im Zustand zählt mehr, als die Bücher tragen: Exit 2 mit Quelle hoechststand, nichts geschehen", async () => {
+    /* Zustand von Stand 1 (mit Spiegel), aber die Bücher von Stand 0: kein Serverstart, also weder Sperrdatei noch Vermerk. */
+    const [d, z] = await lage(L.daten1, L.zustand1);
+    for (const b of BUECHER) await cp(path.join(L.buecher0, b), path.join(z, b));
+    expect(existsSync(path.join(z, SPERRE)), "Voraussetzung: keine Sperrdatei").toBe(false);
+    expect(existsSync(path.join(z, "widerrufstand-hoechststand.json")), "Voraussetzung: Spiegel vorhanden").toBe(true);
+    const env = { CENTRIC_DATEN: d, CENTRIC_ZUSTAND: z, CENTRIC_ABLAGE: "dateien", CENTRIC_PFEFFER: process.env.CENTRIC_PFEFFER };
+    const { ausfuehren } = await import("../server/werkzeug/zugang-neu-erteilen.mjs");
+    const eingabe = async () => ({ code: "unbenutzt", totp: "000000" });
+    for (const wort of ["vorschau", "entsperren-vorschau"]) {
+      const argv = [wort, "--raum", L.raum, "--betrieb", "m1", "--person", "p_2", "--anfrage-am", "2026-12-15",
+        ...(wort === "vorschau" ? ["--art", "code"] : [])];
+      const r = await mitUmgebung(env, () => ausfuehren(argv, env, { eingabe, terminal: false }));
+      expect([r.ok, r.code, /Quelle hoechststand\)/.test(r.text)], `${wort}: ${r.text}`).toEqual([false, 2, true]);
+    }
+    expect(existsSync(path.join(z, SPERRE)), "das lesende Werkzeug sperrt nicht selbst und schreibt nichts").toBe(false);
+  }, LIMIT);
+});
+
 describe("Delta: Protokoll- oder Epochendatei = benutzter Zustand (S2)", () => {
   it("nur Protokoll bzw. nur Epochendatei im Zustand: „keine alten Zugänge“ setzt den Höchststand nicht neu", async () => {
     const sicherung = await sicherungOhneZugaenge();
@@ -714,5 +766,32 @@ describe("Delta: Protokoll- oder Epochendatei = benutzter Zustand (S2)", () => {
       expect(r.code, r.text).toBe(0);
       expect(existsSync(path.join(zustand, "widerrufstand-hoechststand.json")), `${datei}: kein neu begründeter Spiegel`).toBe(false);
     }
+  }, LIMIT);
+});
+
+describe("Delta: Ausweg bei Falschsperre durch benutzten Zustand (Handbuch §5.2a)", () => {
+  it("abgebrochene Wiederherstellung, Wiederholung: Start sperrt (hoechststand-fehlt); widerrufstand-freigeben mit der Buchkopie öffnet, ohne --ohne-hoechststand", async () => {
+    const sicherung = await sicherungOhneZugaenge();
+    const daten = await neuerOrdner("ausweg-daten"), zustand = await neuerOrdner("ausweg-zustand");
+    await mitServer(daten, zustand, async () => {});                         // der neue Host lief schon einmal (legt Bücher und Spiegel an)
+    const wh = () => werkzeug("wiederherstellen", "--sicherung", sicherung, "--ziel", daten, "--zustand", zustand, "--ersetzen",
+      "--ohne-serverpruefung", "--widerrufbuch-kopie", L.buecher1);
+    const erster = wh();                                                      // bricht ab, hat aber die Schlüsselepoche schon erneuert
+    expect([erster.code, existsSync(path.join(zustand, "schluessel-epoche.json"))], erster.text).toEqual([2, true]);
+    for (const n of ["konto-widerrufe.json", "zugang-widerrufe.json", "widerrufstand-hoechststand.json", "schreibhalt"])
+      await rm(path.join(zustand, n), { recursive: true, force: true });      // vom Server angelegte Bücher beiseite
+    const zweiter = wh();
+    expect([zweiter.code, /keine-alten-zugaenge/.test(zweiter.text)], zweiter.text).toEqual([0, true]);
+    await mitServer(daten, zustand, async (s) => {
+      expect(s.log()).toMatch(/ALARM Widerrufstand: Rücksprung erkannt.*Quelle hoechststand-fehlt/);
+    });
+    expect(existsSync(path.join(zustand, SPERRE))).toBe(true);
+    const f = freigeben(zustand, daten, "--kopie", L.buecher1);              // ohne --ohne-hoechststand: die Ablage trägt einen
+    expect([f.code, /ergebnis=freigegeben/.test(f.text)], f.text).toEqual([0, true]);
+    await mitServer(daten, zustand, async (s) => {
+      expect(s.log()).not.toMatch(/Rücksprung erkannt/);
+    });
+    const datei = JSON.parse(await readFile(path.join(zustand, SPERRE), "utf8"));
+    expect(datei.freigabe && typeof datei.freigabe === "object", "Sperrdatei trägt die Freigabe (Aktenzeichen, Marke)").toBe(true);
   }, LIMIT);
 });

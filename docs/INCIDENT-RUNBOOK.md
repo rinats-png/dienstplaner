@@ -156,6 +156,10 @@ ungewöhnliche Lesezugriffe, fremde Änderungen an Rollen.
 - `deploy.sh` meldet und führt R0 bzw. Rücksprung selbst aus; Exit 8 heißt: R0 nicht sicher erreicht — **sofort** von
   Hand nachsehen (`docker compose ps`, `./abschalten.sh`).
 - Danach: [DEPLOY-AUTOMATISIERUNG.md](DEPLOY-AUTOMATISIERUNG.md) §1, Freigabeliste nachziehen.
+- **Rückweg auf das ältere Image hebt die Rücksprung-Sperre auf:** Der ältere Stand kennt weder die Sperre noch den Höchststand des
+  Widerrufstands; Zugänge, die der neuere Stand nur per Sperre geschlossen hielt (u. a. die Leitungen), sind danach offen. Die Widerrufe aus
+  den Büchern in `zustand/` gelten weiter (`zustand/` nie zurücktauschen). Vor dem Rückweg eine bestehende Sperre und die Marke prüfen
+  (`widerrufstand`), danach die Stichprobe eines Widerrufenen (BETRIEBSHANDBUCH.md §4, RESTORE-ANLEITUNG.md §3b).
 
 ## 12. Lastgrenze lehnt ehrliche Anfragen ab (`429-last`)
 
@@ -201,6 +205,10 @@ ungewöhnliche Lesezugriffe, fremde Änderungen an Rollen.
   widerrufbuch-vereinen --zustand <Ordner> --kopie <Kopie>` (BEREITSTELLUNG.md §5.4), starten, `/gesund` prüfen.
 - **Pflicht:** `zustand/` nie aus einer Handkopie zurückspielen; nach jeder Arbeit daran `widerrufbuch-vereinen`
   (BETRIEBSHANDBUCH.md §5.2).
+- **Server startet gesperrt (`ALARM Widerrufstand`), obwohl nichts zurückgelegt wurde:** Nach einer Wiederherstellung „keine alten
+  Zugänge“ auf einem Host, auf dem der Server schon lief, oder bei der Wiederholung einer abgebrochenen Wiederherstellung (Quelle
+  `hoechststand-fehlt`). Nichts ist widerrufen worden. Ausweg: Server stoppen, mit der jüngsten Kopie `widerrufstand-freigeben`
+  (BETRIEBSHANDBUCH.md §5.2a, „Sperre ohne echten Rücksprung“); ohne Kopie nur der dort genannte Weg mit `--ohne-widerrufstand`.
 - **Weitere Befunde mit `CENTRIC_ABLOESEBUCH=true` (Review W13 B1/B2):** `CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS fehlt`,
   `keine Kopie der letzten Buchsicherung` oder `Kopie … nicht prüfbar` führen ebenfalls zu 503 des Ablösebuchs und
   einem Fehler in `/gesund`. Abhilfe: Variable und Mount `/sicherung-status` setzen (BEREITSTELLUNG.md), den Job

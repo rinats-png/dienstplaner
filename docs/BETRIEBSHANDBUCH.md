@@ -558,6 +558,21 @@ Flut falscher Zugangscodes kann eine Neuanmeldung vorübergehend verzögern, ein
 - **Rückweg und neue Löschbuch-Arten (13.12.2026):** Das Löschbuch wird auch ohne `CENTRIC_LOESCHBUCH` fortgeschrieben. Nach dem ersten Eintrag der Art `rueckmeldung` (gelöschte Pilot-Rückmeldung) oder `planhistorie` (gelöschter historischer Plan) liest ein Stand ohne diese Art das Buch als beschädigt. Ein Rückweg auf einen solchen Stand ist vorher zu prüfen; ohne eingerichteten Pilotbetrieb und bei gesperrtem Historien-Import entstehen diese Einträge nicht.
 - **Rückweg und Löschbuch (W203, Opus-Vermerk):** Nach der ersten Raumlöschung mit einem Stand ab W203 (Löschbuch-Art `raum`) liest der Rückweg-Stand `5a1dca7b` das Löschbuch (`CENTRIC_ZUSTAND/loeschungen.json`) als beschädigt, weil er die Art `raum` nicht kennt. Ohne Schalter `CENTRIC_LOESCHBUCH` sperrt er dadurch keinen Raum. Alle weiteren Löscheinträge (Personen, Löschläufe, Konten) laufen dann aber nur als Nachtrag (`/gesund`: „Nachtrag offen“), bis wieder vorwärts ausgeliefert wird. **Empfehlung:** keine Raumlöschung, solange kein sicherer Vorwärtsstand feststeht.
 
+- **Rückweg auf ein Image vor der Rücksprung-Sperre (z. B. `006029bd`; Stand 15.12.2026):** Ein Rückweg, der nur das Image zurückstellt,
+  hebt den Schutz der Rücksprung-Sperre auf. Der ältere Stand kennt weder die Sperre (`zustand/widerrufstand-sperre.json`, Vermerk
+  in der Ablage) noch den Höchststand (`zustand/widerrufstand-hoechststand.json`, Ablage `widerrufbuch:hoechststand`) und liest
+  sie nicht: Er startet, `/gesund` steht auf ok, und Zugänge, die der neuere Stand nur wegen der Sperre geschlossen hielt
+  (u. a. die Leitungen), sind offen. Was in den Widerrufbüchern (`zugang-widerrufe.json`, `konto-widerrufe.json`) steht, gilt auch
+  im älteren Stand; solange `zustand/` unverändert bleibt, gehen diese Widerrufe beim Rückweg nicht verloren. Wird `zustand/` mit
+  zurückgetauscht, sind alle Widerrufe aufgehoben, ohne Hinweis: **`zustand/` nie zurücktauschen.** Empfohlen vor dem Rückweg:
+  (1) `widerrufstand` (Marke) notieren und prüfen, ob eine Sperre steht; steht eine, zuerst die Ursache (Rücksprung) klären,
+  statt sie durch das ältere Image zu umgehen; (2) die Widerrufe nach Marke und Buch prüfen; (3) nach dem Rückweg die Stichprobe
+  eines Widerrufenen (muss geschlossen sein). Kalender-Feeds und Einladungen stehen nur in `data/`, nicht in den Büchern: Nach
+  einem Zurücktauschen von `data/` können sie wieder offen sein und sind nachzuführen. Geht es später wieder vorwärts, meldet der
+  Server auf Daten ohne Höchststand `ALARM Widerrufstand: Höchststand fehlt in der Ablage` (Hinweis, keine Sperre); dann
+  `widerrufstand` prüfen (§5.2a). Auf einem **neuen Host** braucht `widerrufstand-freigeben` zusätzlich `--ohne-hoechststand`, wenn
+  der Höchststand in Ablage und Zustand fehlt. Lokal mit synthetischen Daten geprüft, nicht auf dem Produktionshost.
+
 ## 5. Schlüssel und Codes (ohne Geheimnisse)
 
 | Was | Wo verwahrt | Wechsel / Entzug |
@@ -964,6 +979,30 @@ zurückgelegten älteren Linie genügt nicht. Einfacher ist meist, die jüngste 
 Kopie steht, ist nicht nachweisbar — dann bleibt nur `wiederherstellen … --ohne-widerrufstand`. Die Freigabe löscht
 zuerst den Sperrvermerk in der Ablage, dann gibt sie die Datei frei; bricht sie dazwischen ab, startet der Server gesperrt,
 und dieselbe Freigabe ist zu wiederholen. Ein Vermerk in der Ablage sperrt immer, gleich was die Datei sagt.
+
+**Sperre ohne echten Rücksprung nach „keine alten Zugänge“ (zwei bekannte Fälle).** Der Weg setzt den Höchststand nur dann
+neu, wenn das Zustandsverzeichnis vorher wirklich neu war (siehe unten). Gilt es als benutzt, obwohl kein Widerruf verloren
+ist, bleibt der Höchststand der Sicherung ohne Spiegel im Zustand, und der Server startet **gesperrt** (`ALARM Widerrufstand`,
+Quelle `hoechststand-fehlt`). Das ist die vorsichtige Richtung (nichts wird widerrufen), aber eine Sperre ohne Ursache beim
+Betrieb. Die Fälle: (1) ein neuer Host, auf dem der Server vor der Wiederherstellung schon einmal gestartet wurde (er legt
+Bücher und den Höchststand-Spiegel an, je nach Einrichtung auch die Schlüsselepoche); (2) die Wiederholung einer abgebrochenen Wiederherstellung (die Schlüsselepoche ist
+dann schon erneuert; auch eine leere Protokolldatei zählt als benutzt). Weist `wiederherstellen` im Fall (1) ab („gehört
+nicht zu dieser Ablage“), die vom Server selbst angelegten Bücher und den Spiegel (`zugang-widerrufe.json`,
+`konto-widerrufe.json`, `widerrufstand-hoechststand.json`) **beiseitelegen, nicht löschen**, und den Aufruf wiederholen; danach
+gilt Fall (2). Ausweg bei gestopptem Dienst, in dieser Reihenfolge:
+
+1. Jüngste Kopie der Bücher außer Haus holen und `widerrufstand-freigeben --zustand … --daten … --aktenzeichen <AZ> --kopie <Kopie>`
+   (wie oben). Die Freigabe prüft vollständig und weist ab, wenn etwas fehlt (dann erst `widerrufbuch-vereinen`).
+   `--ohne-hoechststand` ist hier nicht nötig, weil die Ablage der Sicherung einen Höchststand trägt; nur wenn er an beiden
+   Orten fehlt, verlangt die Freigabe es ausdrücklich.
+2. Gibt es keine Kopie und meldete die Wiederherstellung „keine-alten-zugaenge“ (die Sicherung trägt keinen Kunden-Zugang), bleibt
+   `wiederherstellen … --ersetzen --ohne-widerrufstand <AZ>`; die Folgen stehen oben (Betreiberzugänge und Verwalterschlüssel
+   vorher prüfen).
+
+Vorbeugen: Auf einem neuen Host den Server **vor** der Wiederherstellung nicht starten (RESTORE-ANLEITUNG.md §3a). Der Ablauf
+(abgebrochene Wiederherstellung, Wiederholung, Sperre, Freigabe mit Kopie ohne `--ohne-hoechststand`) ist lokal mit
+synthetischen Daten geprüft (`pruefungen/widerrufstand-ruecksprung-p0r.test.js`, „Ausweg bei Falschsperre“); auf dem
+Produktionshost wurde er nicht ausgeführt.
 
 Fehlt nur der Höchststand in der Ablage, prüft der Server gegen den Spiegel, sperrt nicht und meldet
 `ALARM Widerrufstand (Hinweis, keine Sperre)`; `/gesund` steht bis zum nächsten Start auf Warnung. Zwei Lagen:

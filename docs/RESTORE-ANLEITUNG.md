@@ -132,8 +132,12 @@ der Kopie außerhalb des Hosts sind dort nicht Teil.
    `wiederherstellen --sicherung … --ziel /data --zustand /zustand --widerrufbuch-kopie <Kopie> --widerrufstand <Marke>`
    (die Marke steht bei der Kopie, BETRIEBSHANDBUCH.md §5.2a). Die Marke belegt nur Gleichheit, nicht Aktualität: Der
    Server startet danach **gesperrt** (nur Betreiberzugang). Bei gestopptem Dienst mit der jüngsten Kopie außer Haus
-   `widerrufstand-freigeben --zustand /zustand --daten /data --aktenzeichen <AZ> --kopie <Kopie>` (trägt die Sicherung
-   noch keinen Höchststand: zusätzlich `--ohne-hoechststand`); weist sie ab, erst `widerrufbuch-vereinen` mit dieser Kopie.
+   `widerrufstand-freigeben --zustand /zustand --daten /data --aktenzeichen <AZ> --kopie <Kopie>` (fehlt der Höchststand in
+   Ablage **und** Zustand, etwa weil die Sicherung noch keinen trug, endet die Freigabe mit Exit 2; dann zusätzlich
+   `--ohne-hoechststand`, eine bewusste Entscheidung); weist sie aus anderem Grund ab, erst `widerrufbuch-vereinen` mit dieser Kopie.
+   Den Server auf dem neuen Host **vor** diesem Schritt nicht starten: Ein vorher gestarteter Server (oder eine abgebrochene
+   Wiederherstellung) macht das Zustandsverzeichnis „benutzt“ und führt zu einer Sperre ohne echten Rücksprung; der Ausweg steht in
+   BETRIEBSHANDBUCH.md §5.2a („Sperre ohne echten Rücksprung“).
 3. **Ohne verlässliche Kopie der Widerrufbücher:**
    `wiederherstellen --sicherung … --ziel /data --zustand /zustand --ohne-widerrufstand <Aktenzeichen>`, erst dann den
    Server starten. Kein alter Zugang gilt; Freigabe je Person (BETRIEBSHANDBUCH.md §5.2a).
@@ -141,6 +145,15 @@ der Kopie außerhalb des Hosts sind dort nicht Teil.
    kein `*-neu`. Liegt keine Kopie vor, gilt der vorgesehene Ausnahmeweg (`werkzeug/loeschbuch-ausnahme.mjs`) bzw. die Entscheidung des Betreibers.
 4. Danach die Nachführliste aus Abschnitt 3 abarbeiten, bevor der Host über Adresse und Proxy erreichbar wird.
 5. Anmeldeprobe mit einem bekannten synthetischen Zugang, `/gesund`, Stichproben je Betrieb.
+
+## 3b. Image-Rückweg ist keine Wiederherstellung: Die Rücksprung-Sperre entfällt
+
+Wer nur das Image auf einen Stand vor der Rücksprung-Sperre zurückstellt (z. B. `006029bd`), stellt keine Daten wieder her, hebt aber
+den Schutz der Sperre auf: Der ältere Stand kennt weder Sperre noch Höchststand des Widerrufstands. Zugänge, die der neuere Stand nur
+per Sperre geschlossen hielt (u. a. die Leitungen), sind dann offen; die Widerrufe aus den Büchern in `zustand/` gelten weiter, solange
+`zustand/` bleibt. `zustand/` nie zurückspielen oder zurücktauschen, sonst sind alle Widerrufe aufgehoben. Vor dem Rückweg eine
+bestehende Sperre und die Marke (`widerrufstand`) prüfen, danach die Stichprobe eines Widerrufenen. Einzelheiten und Folgen für Feeds
+und Einladungen: BETRIEBSHANDBUCH.md §4 („Rückweg auf ein Image vor der Rücksprung-Sperre“).
 
 ## 4. Probe-Restore-Routine
 
