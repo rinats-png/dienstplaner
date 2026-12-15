@@ -1028,7 +1028,11 @@ exit 0
     expect(await bis(() => existsSync(path.join(u.d, "last.pid")))).toBe(true);
     p.kill("SIGKILL");
     expect(await bis(() => u.calls().some((c) => /^rm -f .*vm-server/.test(c)), 10000), u.calls().join("\n")).toBe(true);
-    expect(existsSync(path.join(u.basis, "lauf"))).toBe(false);
+    /* Der Hilfsprozess entfernt ERST die Container (Aufruf wird protokolliert) und DANN lauf/: Zwischen beidem liegt ein Zeitfenster, das unter Last
+       mehrere Zehntelsekunden dauert (nachgewiesen: unter Konkurrenz um einen Kern war lauf/ unmittelbar nach dem protokollierten Aufruf noch da).
+       Deshalb wird begrenzt auf das Ende gewartet, nicht der Zustand im Augenblick des Protokolleintrags geprüft; die Aussage („lauf/ verschwindet
+       von selbst“) bleibt, ein dauerhaft vorhandenes lauf/ bleibt rot. */
+    expect(await bis(() => !existsSync(path.join(u.basis, "lauf")), 10000), "lauf/ wurde vom Hilfsprozess nicht entfernt").toBe(true);
     /* der Hilfsprozess ist danach beendet: keine weiteren docker-Aufrufe */
     await warte(1000);
     const n = u.calls().length;
