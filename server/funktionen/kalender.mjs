@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { DIENSTART_BEGINN, DIENSTART_ENDE } from "../lib/gestalt.mjs";
 import { bremse, kennung, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
-import { bestandLesen, bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
+import { bestandLesen, bestandLesenStreng, voruebergehend, platzFuerGanzenStand, KORREKTUR_SPEICHER } from "../lib/bestand.mjs";
 import { eigenerMandant, sitzungsRolleBekannt, rolleBekannt } from "../lib/rechte.mjs";
 import { heuteBerlin } from "../lib/zeiterfassung.mjs";
 import { aktivePerson } from "../lib/personengueltig.mjs";
@@ -455,6 +455,14 @@ async function behandeln(req, anteil) {
          503 (unten) — vorher wird weder widerrufen noch ausgeliefert, das Programm behält seinen Stand. */
       await anteil.belegen(eintrag.bestand, { nachrangig: true, sitzung: `feed:${hash(geheim).slice(0, 32)}`,
         betrieb: `feed:${eintrag.bestand}` });
+      /* Der Feed liest den ganzen Bestand. Passt er nicht in den Heap, antwortet der Server vorher mit 503 und Wartezeit —
+         nichts wird gelesen, widerrufen oder ausgeliefert, das Kalenderprogramm behält seinen Stand. */
+      try { await platzFuerGanzenStand(store(), eintrag.bestand); }
+      catch (e) {
+        if (!e || e.code !== KORREKTUR_SPEICHER) throw e;
+        return new Response("Vorübergehend nicht verfügbar", { status: 503,
+          headers: { "retry-after": String(60 + Math.floor(Math.random() * 60)), "cache-control": "no-store" } });
+      }
       const gelesen = await feedBetrieb(eintrag.bestand);
       const bestand = gelesen && gelesen.bestand;
       if (!feedPersonGilt(bestand, eintrag)) {

@@ -637,6 +637,19 @@ export async function platzFuerGanzenStand(store, raum) {
   throw Object.assign(new Error(`${raum}: Bestand zu groß für den Speicher`), { code: KORREKTUR_SPEICHER });
 }
 
+/** Ab diesem Anteil der Heapgrenze (Bestand auf der Platte) liest die Sitzungsprüfung einer Abschlussaktion nur den Kern. */
+export const KERN_SITZUNG_ANTEIL = 0.25;
+
+/**
+ * Ist der Bestand so groß, dass er nicht zweimal gleichzeitig im Heap liegen soll (einmal für die Sitzungsprüfung, einmal
+ * unter der Raumsperre)? Dann liest die Sitzungsprüfung nur den Kern. Kleine Bestände lesen wie bisher.
+ */
+export async function bestandGrossFuerZweimal(store, raum) {
+  const h = LESEGRENZE.heap ? LESEGRENZE.heap() : v8.getHeapStatistics();
+  const bytes = await raumGroesse(store, raum);
+  return !!bytes && bytes > h.heap_size_limit * KERN_SITZUNG_ANTEIL;
+}
+
 /** Vor der Rechnung: Reicht der Heap dafür voraussichtlich nicht, wird abgesagt, bevor etwas geschrieben ist. */
 async function platzFuerMitwirkende(store, raum) {
   const h = LESEGRENZE.heap ? LESEGRENZE.heap() : v8.getHeapStatistics();

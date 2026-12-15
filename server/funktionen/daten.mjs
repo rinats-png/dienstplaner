@@ -107,7 +107,7 @@ import { ANTWORTPUFFER, antwortPlatzPruefen, jsonGepuffert } from "../lib/antwor
 import { fensterAusAnfrage, sichtImFenster, monatAusSicht, monateDerSicht, FENSTER_ETAG_ENDUNG } from "../lib/lesefenster.mjs";
 import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionenSchritte, sichtBetrieb, beruehrteVersionenSchritte, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen } from "../lib/teilweg.mjs";
 import { bestandLesen, bestandLesenStreng, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
-  bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten, KORREKTUR_SPEICHER, platzFuerGanzenStand, schreibKontext, schreiberBetrieb } from "../lib/bestand.mjs";
+  bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten, KORREKTUR_SPEICHER, platzFuerGanzenStand, bestandGrossFuerZweimal, schreibKontext, schreiberBetrieb } from "../lib/bestand.mjs";
 import { geoUrteil, bestandStandorteFehler, bestandDienstartOrtFehler } from "../lib/geo.mjs";
 import { teilwegAuswahl, c2Rueckfall, teilwegTeile, rueckfallZaehlen } from "../lib/teilweg-auswahl.mjs";
 import { personalnummerKonflikt, personalnummerText, personalnummerFristNeu, personalnummerVerlaufVoll, VERLAUF_VOLL_CODE } from "../lib/personalnummer.mjs";
@@ -2210,8 +2210,11 @@ async function behandeln(req, context, ctx) {
       || (pfad === "monatsabschluss" && req.method === "POST" && !!rumpf && rumpf.aktion === "korrektur-verwerfen")
       || ((pfad === "bestand/teile" || pfad === "loeschlauf") && req.method === "POST" && teilwegAn());
     let kernGelesen;
+    /* Die übrigen Abschlussaktionen: Ab einer Größe, bei der der Bestand nicht zweimal in den Heap passt (Sitzungsprüfung und
+       Lesen unter der Sperre), liest die Sitzungsprüfung ebenfalls nur den Kern; kleinere Bestände lesen wie bisher. */
+    const abschlussAktion = pfad === "monatsabschluss" && req.method === "POST" && !nurKernFuerSitzung;
     const sitzungsBestand = async () => {
-      if (!nurKernFuerSitzung || bestandGelesen !== undefined) return bestandJetzt();
+      if (bestandGelesen !== undefined || (!nurKernFuerSitzung && !(abschlussAktion && await bestandGrossFuerZweimal(store, s0.bestand)))) return bestandJetzt();
       /* Stempeln: Gleichzeitige Sitzungsprüfungen desselben Raums teilen sich ein Lesen des Kerns und damit einen Platz
          in der Lesegrenze (lib/gemeinsam-lesen.mjs) — sonst füllt ein Schichtwechsel die Reihe des Betriebs. */
       if (kernGelesen === undefined && pfad === "stempeln") {
@@ -5094,7 +5097,8 @@ async function behandeln(req, context, ctx) {
         let teilM = abschlussSegmentweiseAn() && ABSCHLUSS_SEGMENT_AKTIONEN.includes(aktionM) && monatM !== "ungültig"
           ? await bestandLesenAuswahlStreng(store, s.bestand, abschlussAuswahl(s, monatM)) : null;
         if (teilM && teilM.bestand.mandanten.some(hatLaufendeKorrektur)) teilM = null;
-        if (aktionM === "korrektur-verwerfen") await platzFuerGanzenStand(store, s.bestand);
+        /* Wird der ganze Bestand gelesen (jede Aktion ohne Teilweg), sagt der Server vorher ab, wenn er nicht in den Heap passt. */
+        if (!teilM) await platzFuerGanzenStand(store, s.bestand);
         /* merken: false — dieser Weg liest nicht ein zweites Mal; eine Kopie im Lesecache läge nur zusätzlich im Speicher. */
         let mitM = teilM || await bestandLesenStreng(store, s.bestand, { merken: false });
         if (!mitM) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
@@ -5106,6 +5110,7 @@ async function behandeln(req, context, ctx) {
           /* Die Rechnung hat außerhalb des Monats etwas verändert (darf nicht sein): Segmentweise ginge das verloren —
              fail-closed zurück auf den vollen Weg, neu gelesen und neu gerechnet. */
           teilM = null;
+          await platzFuerGanzenStand(store, s.bestand);
           mitM = await bestandLesenStreng(store, s.bestand, { merken: false });
           if (!mitM) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
           mM = eigenerMandant(mitM.bestand, s);
@@ -7650,7 +7655,9 @@ async function behandeln(req, context, ctx) {
        in den Speicher. Geschrieben wurde nichts; 503, damit ein Stempel aus dem Puffer nicht verworfen wird. */
     if (e && /** @type {any} */ (e).code === KORREKTUR_SPEICHER) {
       await protokoll("fehler", kennung(req, null), pfad, "Korrektur: zu wenig Speicher für die Mitwirkenden").catch(() => {});
-      return antwort({ fehler: "Während der laufenden Korrektur ist dieser Betrieb zu groß für diese Änderung.",
+      const abschlussAbsage = pfad === "monatsabschluss" && !String(rumpf && rumpf.aktion).startsWith("korrektur-");
+      return antwort({ fehler: abschlussAbsage ? "Dieser Betrieb ist für diese Abschlussaktion gerade zu groß für den Speicher."
+        : "Während der laufenden Korrektur ist dieser Betrieb zu groß für diese Änderung.",
         text: "Es wurde nichts gespeichert. Bitte später noch einmal versuchen; bleibt es dabei, den Betreiber verständigen.",
         code: KORREKTUR_SPEICHER }, 503, { "retry-after": "60" });
     }
