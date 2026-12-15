@@ -13,8 +13,9 @@
    - lokaler Trockenlauf (Saat, Server, Lastprofile) mit kleinen synthetischen Beständen.
    Aufruf: npx vitest run pruefungen/vps-messung.test.js
    ========================================================================== */
+// zeit-ok: echte Kindprozesse (Wache, Ablaufskript) mit Wanduhr-Takt; Frische der Wache und Wartezeiten sind der Prüfgegenstand, keine Erwartung hängt an Datum oder Wochentag.
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -22,7 +23,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { SERVER_UMGEBUNG, SYNTHETISCH } from "../werkzeug/vps-messung/gemeinsam.mjs";
 import { KIT_DATEIEN, kitBauen } from "../werkzeug/vps-messung/paket.mjs";
-import { BLOECKE, abgleichen, blockText } from "../werkzeug/vps-messung/vorlage-pruefen.mjs";
+import { BLOECKE, abgleichen, blockText, shaMarke, sshBeispiele, sshZeilePruefen } from "../werkzeug/vps-messung/vorlage-pruefen.mjs";
 
 const wurzel = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const sk = path.join(wurzel, "werkzeug", "vps-messung");
@@ -42,7 +43,7 @@ const trocken = (...args) => {
 const woerter = (zeile) => [...zeile.matchAll(/'([^']*)'|"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
 const befehle = (text) => text.split("\n").filter((z) => z.startsWith("$ ")).map((z) => woerter(z.slice(2)));
 const alleTrockenlaeufe = () => {
-  const aus = [["vorpruefung"], ["anlegen"], ["probe"], ["wache-start"], ["wache-stop"], ["aufraeumen"], ["rueckbau"]];
+  const aus = [["vorpruefung"], ["anlegen"], ["probe"], ["wache-start"], ["wache-stop"], ["abbruch-quittieren"], ["aufraeumen"], ["abgeholt"], ["rueckbau"]];
   for (const m of plan) { aus.push(["saat", m.name]); aus.push([m.werkzeug ? "werkzeug" : "messen", m.name]); }
   return aus.map((a) => ({ a, text: trocken(...a) }));
 };
@@ -107,15 +108,26 @@ describe("ablauf.sh: Sicherheitsrahmen im Wortlaut (Trockenlauf)", () => {
     expect(laeufe.length).toBeGreaterThan(30);
     for (const { text } of laeufe) expect(befehle(text).length).toBeGreaterThan(0);
   });
-  it("erlaubt nur bekannte Befehle; docker nur ps, inspect, stats, image, run, stop, rm, logs (Messserver)", () => {
-    const erlaubt = new Set(["nproc", "free", "uptime", "df", "test", "bash", "install", "rm", "nice", "cat", "kill", "BEZUG_MS=$(date", "CG=/sys/fs/cgroup/system.slice/docker-$(docker", "docker"]);
+  /* Die Skripte der `bash -c`-Aufrufe sind fest; hier steht ihr Wortlaut, damit jede Änderung auffällt. */
+  const BASH_SKRIPTE = new Set([
+    "command -v flock jq sha256sum nice ionice setsid nohup >/dev/null",
+    'cd "$1" && sha256sum -c SHA256SUMS',
+    'setsid nohup nice -n 19 bash "$1/wache.sh" --basis "$2" --max-sekunden 10800 >/dev/null 2>&1 </dev/null &',
+    'pid=$(cat "$1/wache.pid" 2>/dev/null || true); if [[ "$pid" =~ ^[0-9]+$ ]] && tr "\\0" " " < "/proc/$pid/cmdline" 2>/dev/null | grep -q wache.sh; then kill -TERM "$pid"; else echo "keine Wache"; fi',
+    'CG=/sys/fs/cgroup/system.slice/docker-$("$1" inspect --format "{{.Id}}" vm-server).scope; { echo "== $3 $(date -u +%FT%TZ)"; for f in memory.peak memory.events cpu.stat; do echo "-- $f"; cat "$CG/$f" 2>&1 || true; done; } >> "$2"',
+    '"$1" logs --tail 80 vm-server >> "$2" 2>&1 || true',
+  ]);
+  it("erlaubt nur bekannte Befehle; docker nur ps, inspect, stats, image, run, stop, rm; bash -c nur mit festen Skripten", () => {
+    const erlaubt = new Set(["nproc", "free", "uptime", "df", "test", "bash", "install", "rm", "nice", "touch", "mv", "BEZUG_MS=$(date", "docker"]);
     for (const { text } of laeufe) for (const w of befehle(text)) expect(erlaubt.has(w[0]), w.join(" ")).toBe(true);
-    for (const w of docker) expect(["ps", "inspect", "stats", "image", "run", "stop", "rm", "logs"], w.join(" ")).toContain(w[1]);
-    for (const w of docker.filter((x) => x[1] === "logs")) expect(w[w.indexOf(">>") - 1]).toBe("vm-server");
+    for (const w of docker) expect(["ps", "inspect", "stats", "image", "run", "stop", "rm"], w.join(" ")).toContain(w[1]);
+    for (const { text } of laeufe) for (const w of befehle(text).filter((x) => x[0] === "bash")) { expect(w[1], w.join(" ")).toBe("-c"); expect(BASH_SKRIPTE.has(w[2]), w[2]).toBe(true); }
     const alles = laeufe.map(({ text }) => text).join("\n");
     expect(alles).not.toMatch(/docker (exec|cp|commit|load|save|build|pull|restart|kill|update|network|volume|system|compose|login|push|tag|rename|attach)/);
     expect(alles).not.toMatch(/--privileged|--env-file|--volumes-from|--network host|--network bridge|--pid[ =]|--ipc|--userns|--device /);
     expect(alles).not.toMatch(/ -p |--publish|docker\.sock|centric-dienstplanung|\/\.env|\/data\/|zustand\.vor/);
+    const skripte = [...BASH_SKRIPTE].join("\n");
+    expect(skripte).not.toMatch(/centric-dp-web|docker (exec|rm|stop|run)|\.env|--env-file/);
   });
   it("liest die Produktion nur mit docker inspect --format, festen Feldern ohne Umgebung", () => {
     for (const w of docker.filter((x) => x.includes("centric-dp-web"))) {
@@ -132,6 +144,7 @@ describe("ablauf.sh: Sicherheitsrahmen im Wortlaut (Trockenlauf)", () => {
   it("stoppt und entfernt nur Messcontainer", () => {
     for (const w of docker.filter((x) => x[1] === "stop" || x[1] === "rm")) {
       const namen = w.slice(2).filter((a) => !a.startsWith("-") && !/^\d+$/.test(a));
+      if (w[1] === "stop") expect(w.slice(2), "stop nur eines Messservers am Ende der Messung").toEqual(["-t", "20", "vm-server"]);
       expect(namen.length).toBeGreaterThan(0);
       for (const n of namen) expect(MESSNAMEN, w.join(" ")).toContain(n);
     }
@@ -162,11 +175,21 @@ describe("ablauf.sh: Sicherheitsrahmen im Wortlaut (Trockenlauf)", () => {
       expect(wert("--cpuset-cpus")).toBe("4,5");
       expect(wert("--cpu-shares")).toBe("2");
       expect(wert("--memory-swap")).toBe(wert("--memory"));
-      expect(Number(wert("--pids-limit"))).toBeLessThanOrEqual(256);
+      expect(wert("--pids-limit")).toBe("256");
       expect(Number(wert("--cpus"))).toBeLessThanOrEqual(1.5);
-      expect(wert("--device-write-bps")).toMatch(/^\/dev\/vda:\d+mb$/);
+      /* Werte im Wortlaut (M33–M35 u. a.): jede Änderung dieser Grenzen muss hier auffallen, auch ohne die vertrauliche Vorlage. */
+      expect(wert("--device-write-bps")).toBe("/dev/vda:30mb");
+      expect(wert("--device-read-bps")).toBe("/dev/vda:60mb");
+      expect(w.flatMap((x, i) => (w[i - 1] === "--log-opt" ? [x] : []))).toEqual(["max-size=2m", "max-file=2"]);
+      expect(wert("--log-driver")).toBe("json-file");
+      expect(wert("--tmpfs")).toBe("/tmp:rw,noexec,nosuid,size=64m");
+      expect(wert("--oom-score-adj")).toBe("500");
+      expect(w).toContain("--no-healthcheck");
+      expect(wert("--stop-timeout")).toBe("20");
+      const t = w.indexOf("timeout");
+      if (name !== "vm-probe") expect(w.slice(t, t + 5), `${name} timeout mit -k`).toEqual(["timeout", "-s", "TERM", "-k", "10"]);
       const mem = wert("--memory"); const mb = mem.endsWith("g") ? parseInt(mem, 10) * 1024 : parseInt(mem, 10);
-      expect(mb, `${name} Speicher`).toBeLessThanOrEqual(name === "vm-saat" ? 1536 : 512);
+      expect(mb, `${name} Speicher`).toBeLessThanOrEqual(name === "vm-saat" || name === "vm-probe" ? 1536 : 512);
       if (name === "vm-server") expect(mb).toBe(512);
       const netz = wert("--network");
       expect(name === "vm-last" ? netz === "container:vm-server" : netz === "none", `${name} Netz ${netz}`).toBe(true);
@@ -177,9 +200,10 @@ describe("ablauf.sh: Sicherheitsrahmen im Wortlaut (Trockenlauf)", () => {
         expect(ziel).toMatch(/^\/(mess|messdaten|ergebnisse|data|zustand|sicherungen)$/);
         if (quelle.endsWith("/kit")) expect(art).toBe("ro");
       }
-      expect(w).not.toContain("-p");
+      expect(w).not.toContain("-p"); // kollision-ok: w ist die Wortliste eines Befehls; toContain vergleicht ganze Elemente, keinen Teiltext
       for (const e of w.flatMap((x, i) => (w[i - 1] === "-e" ? [x] : []))) expect(erlaubtEnv.has(e.split("=")[0]), e).toBe(true);
       expect(w[w.indexOf(BILD) + 1]).toBe(name === "vm-probe" ? "sh" : "timeout");
+      if (name === "vm-probe") expect([w[w.indexOf("sh") + 1], w[w.indexOf("sh") + 2].slice(0, 20)]).toEqual(["-c", "for f in memory.max "]);
       if (name === "vm-server") {
         expect(w).toContain("-d");
         const env = Object.fromEntries(w.flatMap((x, i) => (w[i - 1] === "-e" ? [x.split(/=(.*)/s).slice(0, 2)] : [])));
@@ -225,11 +249,41 @@ describe("ablauf.sh: Sicherheitsrahmen im Wortlaut (Trockenlauf)", () => {
 
 describe("Freigabevorlage", () => {
   const VORLAGE_VERTRAULICH = path.join(os.homedir(), ".local", "share", "centric-vertraulich", "stabil", "vps-messung-vorlage.md");
-  it("der Abgleich erkennt unveränderten Wortlaut und jede Abweichung", () => {
-    const text = BLOECKE.map(blockText).join("\n");
+  const grundgeruest = () => `${shaMarke()}\n${BLOECKE.map(blockText).join("\n")}\n\`\`\`\n${sshBeispiele().join("\n")}\n\`\`\`\n`;
+  it("der Abgleich erkennt unveränderten Wortlaut und jede Abweichung der Blöcke", () => {
+    const text = grundgeruest();
     expect(abgleichen(text)).toEqual([]);
     expect(abgleichen(text.replace("--memory 512m", "--memory 4096m")).join("\n")).toMatch(/weicht vom Trockenlauf ab/);
     expect(abgleichen(text.replace("<!-- trocken: aufraeumen -->", "<!-- trocken: x -->")).join("\n")).toMatch(/Block fehlt: aufraeumen/);
+  });
+  it("der Abgleich prüft auch die ssh-Zeilen (M3): fremde Befehle, geänderte Namen, Bilder und Hüllen sind Fehler", () => {
+    const text = grundgeruest();
+    const ersetze = (von, nach) => { expect(text, von).toContain(von); return abgleichen(text.replace(von, nach)).join("\n"); };
+    const z = sshBeispiele()[12];   // ablauf.sh anlegen
+    for (const [von, nach] of [
+      [z, "ssh centric-vps 'docker system prune -af'"],
+      [z, z.replace("anlegen", "anlegen; docker rm -f centric-dp-web")],
+      [z, z.replace("bash $K/ablauf.sh anlegen", "docker rm -f centric-dp-web")],
+      [z, z.replace("centric-vm:0123abcd", "latest")],
+      [z, z.replace("anlegen", "exec")],
+      [z, z.replace("K=/opt/apps/centric-vm-messung", "K=/opt/apps/centric-dienstplanung")],
+      [sshBeispiele()[13], sshBeispiele()[13].replace("b3-stempeln-150x24", "gibt-es-nicht")],
+      [sshBeispiele()[14], sshBeispiele()[14].replace(" && bash", "; rm -rf / && bash")],
+      [sshBeispiele()[3], "ssh centric-vps 'cd /opt/apps/centric-vm-messung/kit && sha256sum -c SHA256SUMS; rm x'"],
+      [sshBeispiele()[8], sshBeispiele()[8].replace("ergebnisse", "../data")],
+      [sshBeispiele()[11], "ssh centric-vps 'cat /opt/apps/centric-dienstplanung/.env'"],
+    ]) expect(ersetze(von, nach), nach).toMatch(/ssh-Zeile nicht zulässig/);
+    expect(sshZeilePruefen(sshBeispiele()[13])).toBe(null);
+    /* eine zusätzliche Zeile außerhalb der Blöcke fällt ebenfalls auf */
+    expect(abgleichen(`${text}\n\`\`\`\nssh centric-vps 'docker restart centric-dp-web'\n\`\`\`\n`).join("\n")).toMatch(/ssh-Zeile nicht zulässig/);
+    /* Entwurfszeilen (Stufe 2) stehen nur in der Entwurfsklammer und werden nicht freigegeben */
+    expect(abgleichen(`${text}\n<!-- entwurf-beginn -->\n\`\`\`\ndocker save x | ssh centric-vps 'docker load'\n\`\`\`\n<!-- entwurf-ende -->\n`)).toEqual([]);
+  });
+  it("die Summe von SHA256SUMS in der Vorlage muss zum Kit passen (fehlend, falsch, doppelt)", () => {
+    const text = grundgeruest();
+    expect(abgleichen(text.replace(/<!-- sha256sums: [0-9a-f]{64} -->/, "")).join("\n")).toMatch(/Marke .*fehlt/);
+    expect(abgleichen(text.replace(/sha256sums: [0-9a-f]/, "sha256sums: 0")).join("\n")).toMatch(/weicht vom Kit ab/);
+    expect(abgleichen(`${text}\n${shaMarke()}\n`).join("\n")).toMatch(/mehrfach/);
   });
   it("die Vorlage selbst (liegt vertraulich außerhalb des Repositorys) enthält den Wortlaut des Trockenlaufs", () => {
     const datei = process.env.VPS_VORLAGE || VORLAGE_VERTRAULICH;
@@ -238,61 +292,102 @@ describe("Freigabevorlage", () => {
   });
 });
 
+/* ------------------------------------------------------------------ Hilfen für Prozesse */
+const warte = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
+const bis = async (f, ms = 20000) => { const t = Date.now(); while (Date.now() - t < ms) { if (f()) return true; await warte(40); } return false; };
+const beendetIn = (p, ms) => new Promise((ok) => { if (p.exitCode !== null || p.signalCode) { ok(true); return; } const t = setTimeout(() => ok(false), ms); p.once("exit", () => { clearTimeout(t); ok(true); }); });
+const lebende = [];
+afterAll(() => { for (const p of lebende) { try { p.kill("SIGKILL"); } catch { /* schon beendet */ } } });
+const MESSNAMEN_ALLE = ["vm-saat", "vm-server", "vm-last", "vm-werkzeug", "vm-probe"];
+
 /* ------------------------------------------------------------------ wache.sh */
 describe("wache.sh", () => {
   let nr = 0;
-  /** Umgebung nachbilden: /proc, cgroup, docker. `ueberschreiben` setzt Werte; `docker` dient als Gegenstelle. */
-  function aufbau(w = {}) {
+  /** Umgebung nachbilden: /proc, cgroup, docker. `w` setzt Werte, `ohne` entfernt Dateien (relativ zum Aufbauordner); `docker` ist die Gegenstelle. */
+  function aufbau(w = {}, ohne = []) {
     const d = path.join(tmp, `wache${++nr}`);
     const basis = path.join(d, "centric-vm-messung");
     const proc = path.join(d, "proc"), cg = path.join(d, "cg"), pdir = path.join(cg, "docker-abc123.scope");
     mkdirSync(path.join(basis, "ergebnisse"), { recursive: true }); mkdirSync(path.join(proc, "pressure"), { recursive: true }); mkdirSync(pdir, { recursive: true });
-    const wert = { avail: 6000000, swapFree: 2000000, psiCpu: 0.3, psiMem: 0, psiIo: 0, prodMem: 60 * 1048576, oom: 0, gesund: "healthy", neustarts: 0, id: "abc123", ...w };
-    writeFileSync(path.join(proc, "meminfo"), `MemTotal: 8000000 kB\nMemAvailable: ${wert.avail} kB\nSwapTotal: 2000000 kB\nSwapFree: ${wert.swapFree} kB\n`);
+    const wert = { avail: 6000000, swapFree: 2000000, psiCpu: 0.3, psiMem: 0, psiIo: 0, pPsiCpu: 0, pPsiMem: 0, pPsiIo: 0, prodMem: 60 * 1048576, oom: 0, gesund: "healthy", neustarts: 0, id: "abc123", ...w };
+    const meminfo = `MemTotal: 8000000 kB\nMemAvailable: ${wert.avail} kB\nSwapTotal: 2000000 kB\nSwapFree: ${wert.swapFree} kB\n`;
+    writeFileSync(path.join(proc, "meminfo"), meminfo);
     writeFileSync(path.join(proc, "stat"), "cpu  1000 0 1000 98000 0 0 0 0 0 0\n");
-    for (const [n, v] of [["cpu", wert.psiCpu], ["memory", wert.psiMem], ["io", wert.psiIo]]) writeFileSync(path.join(proc, "pressure", n), `some avg10=${v} avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n`);
+    const psi = (v) => `some avg10=${v} avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n`;
+    for (const [n, v, pv] of [["cpu", wert.psiCpu, wert.pPsiCpu], ["memory", wert.psiMem, wert.pPsiMem], ["io", wert.psiIo, wert.pPsiIo]]) {
+      writeFileSync(path.join(proc, "pressure", n), psi(v)); writeFileSync(path.join(pdir, `${n}.pressure`), psi(pv));
+    }
     writeFileSync(path.join(pdir, "memory.current"), String(wert.prodMem));
     writeFileSync(path.join(pdir, "memory.events"), `low 0\nhigh 0\nmax 0\noom 0\noom_kill ${wert.oom}\n`);
     writeFileSync(path.join(pdir, "cpu.stat"), "usage_usec 1000000\n");
+    for (const n of ["vm-saat", "vm-server", "vm-last", "vm-werkzeug"]) writeFileSync(path.join(d, `da-${n}`), "1");   // vorhandene Messcontainer mit Etikett
+    for (const rel of ohne) rmSync(path.join(d, rel));
     const aufrufe = path.join(d, "docker-aufrufe.log");
     const dock = path.join(d, "docker");
-    /* Gegenstelle: protokolliert jeden Aufruf; bei `inspect` zählt sie CPU-Zeit und Takte hoch (Last der Produktion bzw. des Hosts). */
+    /* Gegenstelle: protokolliert jeden Aufruf. Etikettabfragen der Messcontainer beantwortet sie aus den Dateien da-<name>.
+       Bei jedem `inspect` der Produktion zählt sie hoch und kann (je nach Umgebung) CPU-Zeit und Takte erhöhen,
+       Dateien entfernen, MemAvailable streichen oder die Gesundheit kippen lassen. */
     writeFileSync(dock, `#!/usr/bin/env bash
 echo "$*" >> "${aufrufe}"
 if [ "$1" = inspect ]; then
+  case "$*" in *centric.vm-messung*)
+    for a in "$@"; do case "$a" in vm-*) [ -e "${d}/da-$a" ] && echo "/$a $(cat "${d}/da-$a")";; esac; done
+    exit 0;;
+  esac
+  n=$(cat "${d}/zaehler" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > "${d}/zaehler"
   if [ -n "\${LASTSCHRITT:-}" ]; then
-    n=$(cat "${d}/zaehler" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > "${d}/zaehler"
     echo "usage_usec $((1000000 + n * \${PROD_USEC:-0}))" > "${pdir}/cpu.stat"
     echo "cpu  $((1000 + n * \${BUSY:-0})) 0 1000 $((98000 + n * \${IDLE:-1000})) 0 0 0 0 0 0" > "${proc}/stat"
     printf 'MemTotal: 8000000 kB\\nMemAvailable: ${wert.avail} kB\\nSwapTotal: 2000000 kB\\nSwapFree: %s kB\\n' $((2000000 - n * \${SWAPD:-0})) > "${proc}/meminfo"
   fi
-  echo "${wert.id} ${wert.gesund} ${wert.neustarts} false 2026-12-14T01:14:35Z true"
+  if [ -n "\${ENTFERNE_AB:-}" ] && [ $n -ge "$ENTFERNE_AB" ]; then rm -f "${d}/$ENTFERNE_DATEI"; fi
+  if [ -n "\${OHNE_AVAIL_AB:-}" ] && [ $n -ge "$OHNE_AVAIL_AB" ]; then printf 'MemTotal: 8000000 kB\\nSwapTotal: 2000000 kB\\nSwapFree: 2000000 kB\\n' > "${proc}/meminfo"; fi
+  g="${wert.gesund}"; if [ -n "\${GESUND_AB:-}" ] && [ $n -ge "$GESUND_AB" ]; then g="\${GESUND_WERT:-unhealthy}"; fi
+  l=true; if [ -n "\${LAEUFT_AB:-}" ] && [ $n -ge "$LAEUFT_AB" ]; then l=false; fi
+  echo "${wert.id} $g ${wert.neustarts} false 2026-12-14T01:14:35Z $l"
 fi
 exit 0
 `);
     chmodSync(dock, 0o755);
-    const lauf = (extra = {}, args = []) => spawnSync("bash", [path.join(sk, "wache.sh"), "--basis", basis, ...args], { encoding: "utf8", timeout: 60000,
-      env: { PATH: process.env.PATH, DOCKER: dock, WACHE_PROC: proc, WACHE_CGROUP: cg, WACHE_INTERVALL: "0.05", WACHE_ZYKLEN: "4", ...extra } });
-    return { d, basis, proc, aufrufe, lauf, log: () => readFileSync(path.join(basis, "ergebnisse", "wache.log"), "utf8"),
-      calls: () => (existsSync(aufrufe) ? readFileSync(aufrufe, "utf8").split("\n").filter(Boolean) : []), abbruch: () => existsSync(path.join(basis, "ergebnisse", "ABBRUCH")) };
+    const umg = (extra = {}) => ({ PATH: process.env.PATH, VM_DOCKER: dock, WACHE_PROC: proc, WACHE_CGROUP: cg, WACHE_INTERVALL: "0.05", WACHE_ZYKLEN: "4", ...extra });
+    const lauf = (extra = {}, args = []) => spawnSync("bash", [path.join(sk, "wache.sh"), "--basis", basis, ...args], { encoding: "utf8", timeout: 60000, env: umg(extra) });
+    const starte = (extra = {}, args = []) => { const p = spawn("bash", [path.join(sk, "wache.sh"), "--basis", basis, ...args], { env: umg({ WACHE_ZYKLEN: "0", WACHE_INTERVALL: "0.2", ...extra }), stdio: "ignore" }); lebende.push(p); return p; };
+    const lies = (n) => (existsSync(path.join(basis, "ergebnisse", n)) ? readFileSync(path.join(basis, "ergebnisse", n), "utf8") : "");
+    return { d, basis, proc, pdir, aufrufe, lauf, starte, lies, log: () => lies("wache.log"), status: () => lies("wache.status"),
+      calls: () => (existsSync(aufrufe) ? readFileSync(aufrufe, "utf8").split("\n").filter(Boolean) : []), abbruch: () => existsSync(path.join(basis, "ergebnisse", "ABBRUCH")),
+      entfernt: () => a_entfernt(aufrufe) };
   }
+  const a_entfernt = (aufrufe) => (existsSync(aufrufe) ? readFileSync(aufrufe, "utf8").split("\n").filter((c) => c.startsWith("rm ")) : []);
   const nurLesendAnDerProduktion = (calls) => {
     for (const c of calls) {
       const w = c.split(" ");
       if (w.includes("centric-dp-web")) { expect(w[0], c).toBe("inspect"); expect(c).toContain("--format"); }
-      else expect(["stop", "rm"], c).toContain(w[0]);
-      for (const n of w.slice(1)) if (/^(vm-|centric-)/.test(n)) expect(["vm-saat", "vm-server", "vm-last", "vm-werkzeug", "centric-dp-web"], c).toContain(n);
+      else if (w[0] === "inspect") expect(c, c).toContain("centric.vm-messung");   // nur Etikettabfrage der Messcontainer
+      else expect(w[0], c).toBe("rm");   // nie stop, nie etwas anderes
+      for (const n of w.slice(1)) if (/^(vm-|centric-)/.test(n)) expect([...MESSNAMEN_ALLE, "centric-dp-web"], c).toContain(n);
     }
   };
+  const REMOVE = "rm -f vm-saat vm-server vm-last vm-werkzeug";
 
-  it("läuft bei ruhiger Produktion ohne Abbruch und ohne Stopp", () => {
+  it("läuft bei ruhiger Produktion ohne Abbruch und ohne Entfernen; die Standardwerte sind die zugesagten", () => {
     const a = aufbau();
     const r = a.lauf();
     expect(r.status, r.stderr).toBe(0);
     expect(a.abbruch()).toBe(false);
-    expect(a.calls().some((c) => c.startsWith("stop") || c.startsWith("rm"))).toBe(false);
-    expect(readFileSync(path.join(a.basis, "ergebnisse", "wache.status"), "utf8")).toMatch(/^beendet /);
+    expect(a.calls().some((c) => c.startsWith("rm") || c.startsWith("stop"))).toBe(false);
+    expect(a.status()).toMatch(/^beendet /);
     expect(a.log()).toMatch(/Wache beginnt/);
+    /* Standardwerte (M25, M26, M36 und die Schwellen): Wortlaut der Wache, nicht per Umgebung übersteuert. */
+    expect(a.log()).toContain("idle>=40%");
+    expect(a.log()).toContain("avail>=3584 MiB");
+    expect(a.log()).toContain("Swap+<=128 MiB");
+    expect(a.log()).toContain("prodMem<=300 MiB");
+    expect(a.log()).toContain("prodCPU<=60%");
+    expect(a.log()).toContain("Platz>=20 GiB");
+    expect(a.log()).toContain("Ordner<=4096 MiB");
+    expect(a.log()).toContain("Dauer<=10800 s");
+    expect(a.log()).toContain("PSI Produktion cpu/mem/io <= 10/2/10");
+    expect(a.log()).toContain("PSI Host cpu/mem/io <= 50/10/60");
     nurLesendAnDerProduktion(a.calls());
   });
   const faelle = [
@@ -300,31 +395,47 @@ exit 0
     ["OOM-Kill der Produktion", { oom: 1 }, {}, /OOM-Kill/],
     ["MemAvailable des Hosts zu klein", { avail: 2000000 }, {}, /MemAvailable/],
     ["Swap wächst", {}, { LASTSCHRITT: "1", SWAPD: "100000", WACHE_ZYKLEN: "8" }, /Swap/],
-    ["Speicherdruck", { psiMem: 5 }, {}, /Druck/],
-    ["CPU-Druck", { psiCpu: 40 }, {}, /Druck/],
-    ["Platten-Druck", { psiIo: 60 }, {}, /Druck/],
+    ["Speicherdruck der Produktion", { pPsiMem: 3 }, {}, /Druck Produktion/],
+    ["CPU-Druck der Produktion", { pPsiCpu: 12 }, {}, /Druck Produktion/],
+    ["Platten-Druck der Produktion", { pPsiIo: 15 }, {}, /Druck Produktion/],
+    ["Speicherdruck des Hosts (hohe Grenze)", { psiMem: 15 }, {}, /Druck Host/],
+    ["CPU-Druck des Hosts (hohe Grenze)", { psiCpu: 60 }, {}, /Druck Host/],
+    ["Platten-Druck des Hosts (hohe Grenze)", { psiIo: 70 }, {}, /Druck Host/],
     ["Produktion nicht gesund", { gesund: "unhealthy" }, { }, /nicht gesund|beim Start nicht gesund/],
+    ["Produktion wird nach dem Start nicht mehr gesund (M18)", {}, { GESUND_AB: "3" }, /Produktion nicht gesund/],
+    ["Produktion läuft nach dem Start nicht mehr", {}, { LAEUFT_AB: "3" }, /Produktion nicht gesund/],
     ["Platz zu gering", {}, { WACHE_MIN_PLATZ_GB: "99999999" }, /freier Platz/],
     ["Messordner zu groß", {}, { WACHE_MAX_ORDNER_MB: "1", GROSSE_DATEI: "1" }, /Messordner/],
     ["Gesamtdauer", {}, { WACHE_INTERVALL: "1.1" }, /Gesamtdauer/, ["--max-sekunden", "1"]],
   ];
   for (const [name, w, env, muster, args] of faelle) {
-    it(`bricht ab und stoppt nur Messcontainer: ${name}`, () => {
+    it(`bricht ab und entfernt nur Messcontainer (rm -f, kein stop): ${name}`, () => {
       const a = aufbau(w);
       if (env.GROSSE_DATEI) writeFileSync(path.join(a.basis, "gross.bin"), Buffer.alloc(3 * 1048576));
       const r = a.lauf(env, args || []);
       expect(r.status, `${r.stdout}${r.stderr}${a.log()}`).toBe(3);
       expect(a.abbruch()).toBe(true);
+      expect(a.status()).toMatch(/^abbruch /);
       expect(a.log()).toMatch(muster);
-      const stopp = a.calls().filter((c) => c.startsWith("stop") || c.startsWith("rm"));
-      if (!/beim Start nicht gesund/.test(a.log())) {
-        expect(stopp.length).toBe(2);
-        expect(stopp[0]).toBe("stop -t 5 vm-saat vm-server vm-last vm-werkzeug");
-        expect(stopp[1]).toBe("rm -f vm-saat vm-server vm-last vm-werkzeug");
-      }
+      if (!/beim Start nicht gesund/.test(a.log())) expect(a.entfernt(), a.log()).toEqual([REMOVE]);
+      expect(a.calls().some((c) => c.startsWith("stop"))).toBe(false);
       nurLesendAnDerProduktion(a.calls());
     });
   }
+  it("Host-Druck unterhalb der hohen Hostgrenzen führt nicht zum Abbruch (Messlast erzeugt ihn selbst)", () => {
+    const a = aufbau({ psiCpu: 30, psiMem: 5, psiIo: 40 });
+    const r = a.lauf();
+    expect(r.status, a.log()).toBe(0);
+    expect(a.abbruch()).toBe(false);
+  });
+  it("entfernt nur Container mit dem Messetikett (fester Name ohne Etikett bleibt)", () => {
+    const a = aufbau({ prodMem: 400 * 1048576 });
+    writeFileSync(path.join(a.d, "da-vm-server"), "");   // existiert, aber ohne Etikett
+    const r = a.lauf();
+    expect(r.status).toBe(3);
+    expect(a.entfernt()).toEqual(["rm -f vm-saat vm-last vm-werkzeug"]);
+    expect(a.log()).toMatch(/Etikett/);
+  });
   it("bricht ab, wenn die Produktion neu gestartet oder ersetzt wird", () => {
     const a = aufbau();
     /* Beim ersten inspect (Start) ist alles gleich; danach meldet die Gegenstelle einen Neustart. */
@@ -332,6 +443,7 @@ exit 0
     writeFileSync(dock, `#!/usr/bin/env bash
 echo "$*" >> "${a.aufrufe}"
 if [ "$1" = inspect ]; then
+  case "$*" in *centric.vm-messung*) for x in "$@"; do case "$x" in vm-*) echo "/$x 1";; esac; done; exit 0;; esac
   n=$(cat "${a.d}/z" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > "${a.d}/z"
   if [ $n -le 1 ]; then echo "abc123 healthy 0 false 2026-12-14T01:14:35Z true"; else echo "abc123 healthy 1 false 2026-12-15T07:00:00Z true"; fi
 fi
@@ -357,46 +469,203 @@ fi
     const a = aufbau({ gesund: "starting" });
     expect(a.lauf().status).toBe(3);
     expect(a.log()).toMatch(/beim Start nicht gesund/);
-    expect(a.calls().some((c) => c.startsWith("stop"))).toBe(false);
+    expect(a.calls().some((c) => c.startsWith("rm") || c.startsWith("stop"))).toBe(false);
+  });
+
+  /* ---- fail-closed: unlesbare oder unplausible Quellen (A2, M1) ---- */
+  const QUELLEN = ["cg/docker-abc123.scope/memory.current", "cg/docker-abc123.scope/memory.events", "cg/docker-abc123.scope/cpu.stat",
+    "cg/docker-abc123.scope/cpu.pressure", "cg/docker-abc123.scope/memory.pressure", "cg/docker-abc123.scope/io.pressure",
+    "proc/stat", "proc/meminfo", "proc/pressure/cpu", "proc/pressure/memory", "proc/pressure/io"];
+  for (const q of QUELLEN) {
+    it(`Selbsttest beim Start: ${q.split("/").slice(-2).join("/")} unlesbar → Abbruch statt prod=0MiB/0%`, () => {
+      const a = aufbau({}, [q]);
+      const r = a.lauf();
+      expect(r.status, a.log()).toBe(3);
+      expect(a.abbruch()).toBe(true);
+      expect(a.status()).toMatch(/^abbruch /);
+      expect(a.log()).toMatch(/nicht lesbar|unplausibel/);
+    });
+  }
+  it("Selbsttest: fehlendes MemAvailable bricht sauber ab (kein stiller Tod mit altem Status ok)", () => {
+    const a = aufbau();
+    writeFileSync(path.join(a.proc, "meminfo"), "MemTotal: 8000000 kB\nSwapTotal: 2000000 kB\nSwapFree: 2000000 kB\n");
+    const r = a.lauf();
+    expect(r.status, `${r.stderr}${a.log()}`).toBe(3);
+    expect(a.status()).toMatch(/^abbruch /);
+    expect(a.abbruch()).toBe(true);
+    expect(a.log()).toMatch(/MemAvailable/);
+  });
+  it("Selbsttest: unplausible Werte (MemAvailable größer als MemTotal, Druck über 100) brechen ab", () => {
+    let a = aufbau({ avail: 9000000 });
+    expect(a.lauf().status).toBe(3);
+    a = aufbau({ pPsiCpu: 400 });
+    expect(a.lauf().status).toBe(3);
+    expect(a.log()).toMatch(/unplausibel/);
+  });
+  for (const [name, env, muster] of [
+    ["cgroup-Datei der Produktion verschwindet", { ENTFERNE_AB: "2", ENTFERNE_DATEI: "cg/docker-abc123.scope/memory.current" }, /nicht lesbar/],
+    ["Druckdatei der Produktion verschwindet", { ENTFERNE_AB: "2", ENTFERNE_DATEI: "cg/docker-abc123.scope/io.pressure" }, /nicht lesbar/],
+    ["/proc/stat verschwindet", { ENTFERNE_AB: "2", ENTFERNE_DATEI: "proc/stat" }, /nicht lesbar/],
+    ["MemAvailable verschwindet", { OHNE_AVAIL_AB: "2" }, /MemAvailable/],
+  ]) {
+    it(`im Lauf: ${name} → Abbruch und Messcontainer entfernt`, () => {
+      const a = aufbau();
+      const r = a.lauf({ WACHE_ZYKLEN: "8", ...env });
+      expect(r.status, `${r.stderr}${a.log()}`).toBe(3);
+      expect(a.abbruch()).toBe(true);
+      expect(a.log()).toMatch(muster);
+      expect(a.entfernt()).toEqual([REMOVE]);
+    });
+  }
+
+  /* ---- Tod der Wache, Doppelstart ---- */
+  it("EXIT-Trap: bei unerwartetem Ende steht der Status auf „tot“ und die Messcontainer sind entfernt", async () => {
+    const a = aufbau();
+    const p = a.starte();
+    expect(await bis(() => /^ok /.test(a.status())), a.log()).toBe(true);
+    p.kill("SIGUSR1");   // kein vorgesehenes Ende
+    expect(await beendetIn(p, 10000)).toBe(true);
+    expect(a.status()).toMatch(/^tot /);
+    expect(a.entfernt()).toEqual([REMOVE]);
+    expect(a.log()).toMatch(/unerwartet/);
+  });
+  it("EXIT-Trap: ein vorgesehenes Ende (TERM durch wache-stop) setzt „beendet“ und entfernt nichts", async () => {
+    const a = aufbau();
+    const p = a.starte();
+    expect(await bis(() => /^ok /.test(a.status()))).toBe(true);
+    p.kill("SIGTERM");
+    expect(await beendetIn(p, 10000)).toBe(true);
+    expect(a.status()).toMatch(/^beendet /);
+    expect(a.entfernt()).toEqual([]);
+  });
+  it("verweigert einen Doppelstart, ohne die laufende Wache zu stören", async () => {
+    const a = aufbau();
+    const p = a.starte();
+    expect(await bis(() => /^ok /.test(a.status()))).toBe(true);
+    const pid = readFileSync(path.join(a.basis, "ergebnisse", "wache.pid"), "utf8").trim();
+    const r2 = a.lauf({ WACHE_ZYKLEN: "2" });
+    expect(r2.status, r2.stderr).toBe(4);
+    expect(r2.stderr).toMatch(/läuft bereits/);
+    expect(readFileSync(path.join(a.basis, "ergebnisse", "wache.pid"), "utf8").trim()).toBe(pid);
+    expect(a.status()).toMatch(/^ok /);
+    expect(p.exitCode).toBe(null);
+    p.kill("SIGTERM");
+    await beendetIn(p, 10000);
+  });
+  it("verweigert den Start bei ungeklärtem ABBRUCH und löscht ihn nicht", () => {
+    const a = aufbau();
+    writeFileSync(path.join(a.basis, "ergebnisse", "ABBRUCH"), "früherer Abbruch\n");
+    const r = a.lauf();
+    expect(r.status, r.stderr).toBe(4);
+    expect(r.stderr).toMatch(/ABBRUCH/);
+    expect(a.lies("ABBRUCH")).toBe("früherer Abbruch\n");
+    expect(a.status()).toBe("");
   });
 });
 
-/* ------------------------------------------------- ablauf.sh messen (nachgebildetes docker) */
-describe("ablauf.sh messen mit nachgebildetem docker", () => {
-  function umgebung(name) {
+/* ------------------------------------------------- ablauf.sh mit nachgebildetem docker und lebender Wache */
+describe("ablauf.sh mit nachgebildetem docker und lebender Wache", () => {
+  const ABLAUF = path.join(sk, "ablauf.sh");
+  const N = "b1-lesen-150x24";
+  function umgebung(name = N, { saat = true } = {}) {
     const d = mkdtempSync(path.join(tmp, "ab-"));
     const basis = path.join(d, "centric-vm-messung");
     for (const u of ["saat", "lauf", "ergebnisse"]) mkdirSync(path.join(basis, u), { recursive: true });
-    mkdirSync(path.join(basis, "saat", name, "data"), { recursive: true });
-    writeFileSync(path.join(basis, "saat", name, "tokens.json"), "{}");
+    if (saat) { mkdirSync(path.join(basis, "saat", name, "data"), { recursive: true }); writeFileSync(path.join(basis, "saat", name, "tokens.json"), "{}"); }
     const aufrufe = path.join(d, "calls.log");
     const dock = path.join(d, "docker");
-    writeFileSync(dock, `#!/usr/bin/env bash\necho "$*" >> "${aufrufe}"\n[ "$1" = inspect ] && echo "abc"\n[ "\${FEHLER_LAST:-0}" = 1 ] && [ "$1" = run ] && [[ "$*" == *vm-last* ]] && exit 3\nexit 0\n`);
+    const bin = path.join(d, "bin"); mkdirSync(bin);
+    /* docker: protokolliert; Etikettabfrage aus da-<name>; `run` führt optional hook-run-<name> aus (exec, damit der Prozess ein direktes Kind bleibt);
+       der Probecontainer gibt die Grenzen so aus, wie sie sein müssen (ABWEICHUNG=<datei> verfälscht eine davon). */
+    writeFileSync(dock, `#!/usr/bin/env bash
+echo "$*" >> "${aufrufe}"
+case "$1" in
+  inspect)
+    case "$*" in
+      *centric.vm-messung*) for a in "$@"; do case "$a" in vm-*) [ -e "${d}/da-$a" ] && echo "/$a $(cat "${d}/da-$a")";; esac; done; exit 0;;
+      *'{{.Id}}'*) echo abc; exit 0;;
+    esac; exit 0;;
+  run)
+    nm=""; mem=""; cpus=""
+    for ((i = 1; i <= $#; i++)); do
+      case "\${!i}" in --name) j=$((i + 1)); nm="\${!j}";; --memory) j=$((i + 1)); mem="\${!j}";; --cpus) j=$((i + 1)); cpus="\${!j}";; esac
+    done
+    if [ -x "${d}/hook-run-$nm" ]; then exec "${d}/hook-run-$nm"; fi
+    if [ "\${FEHLER_LAST:-0}" = 1 ] && [ "$nm" = vm-last ]; then exit 3; fi
+    if [ "$nm" = vm-probe ]; then
+      v="memory.max=$(( \${mem%m} * 1048576 ))
+memory.swap.max=0
+cpu.max=$(awk -v c="$cpus" 'BEGIN { printf "%d 100000", c * 100000 }')
+cpu.weight=1
+cpuset.cpus.effective=4-5
+pids.max=256
+io.max=254:0 rbps=62914560 wbps=31457280 riops=max wiops=max"
+      if [ -n "\${ABWEICHUNG:-}" ]; then v=$(printf '%s\\n' "$v" | sed "s/^\${ABWEICHUNG}=.*/\${ABWEICHUNG}=999/"); fi
+      printf '%s\\nuid=1000\\nnode=v22.0.0\\ntimeout-ok\\nok\\n' "$v"
+    fi
+    exit 0;;
+esac
+exit 0
+`);
     chmodSync(dock, 0o755);
-    const lauf = (...a) => spawnSync("bash", [path.join(sk, "ablauf.sh"), ...a], { encoding: "utf8",
-      env: { PATH: process.env.PATH, DOCKER: dock, CENTRIC_VM_BASIS: basis, CENTRIC_VM_BILD: BILD, FEHLER_LAST: process.env.FEHLER_LAST || "0" } });
-    return { basis, lauf, calls: () => (existsSync(aufrufe) ? readFileSync(aufrufe, "utf8").split("\n").filter(Boolean) : []) };
+    /* nice-Attrappe: führt optional hook-nice aus (z. B. Abbruch während der Kopie), sonst nice -n 19 CMD */
+    writeFileSync(path.join(bin, "nice"), `#!/usr/bin/env bash\nif [ -x "${d}/hook-nice" ]; then exec "${d}/hook-nice"; fi\nshift 2\nexec "$@"\n`);
+    chmodSync(path.join(bin, "nice"), 0o755);
+    const erg = (n) => path.join(basis, "ergebnisse", n);
+    const env = (extra = {}) => ({ PATH: `${bin}:${process.env.PATH}`, VM_DOCKER: dock, CENTRIC_VM_BASIS: basis, CENTRIC_VM_BILD: BILD, VM_PRUEF_TAKT: "0.3", FEHLER_LAST: process.env.FEHLER_LAST || "0", ...extra });
+    const lauf = (a, extra) => spawnSync("bash", [ABLAUF, ...a], { encoding: "utf8", env: env(extra), timeout: 60000 });
+    const starte = (a, extra) => { const p = spawn("bash", [ABLAUF, ...a], { env: env(extra), stdio: ["ignore", "pipe", "pipe"] }); lebende.push(p); p.aus = ""; p.fehl = ""; p.stdout.on("data", (x) => { p.aus += x; }); p.stderr.on("data", (x) => { p.fehl += x; }); return p; };
+    const hook = (datei, text) => { writeFileSync(path.join(d, datei), `#!/usr/bin/env bash\n${text}\n`); chmodSync(path.join(d, datei), 0o755); };
+    /* Eine lebende „Wache“: Prozess mit wache.sh im Namen, der den Status laufend erneuert. */
+    const wache = () => {
+      writeFileSync(erg("wache.status"), `ok ${Math.floor(Date.now() / 1000)}\n`);
+      const p = spawn("bash", ["-c", 'while :; do echo "ok $(date +%s)" > "$1/ergebnisse/wache.status"; sleep 0.5; done', "wache.sh", basis], { stdio: "ignore" });
+      lebende.push(p); writeFileSync(erg("wache.pid"), String(p.pid));
+      return p;
+    };
+    return { d, basis, erg, lauf, starte, hook, wache, da: (n, etikett = "1") => writeFileSync(path.join(d, `da-${n}`), etikett),
+      calls: () => (existsSync(aufrufe) ? readFileSync(aufrufe, "utf8").split("\n").filter(Boolean) : []),
+      runs: () => (existsSync(aufrufe) ? readFileSync(aufrufe, "utf8").split("\n").filter((c) => c.startsWith("run ")) : []) };
   }
-  it("verweigert ohne frische Wache, ohne Saat und nach Abbruch", () => {
-    const n = "b1-lesen-150x24";
-    const u = umgebung(n);
-    let r = u.lauf("messen", n);
+
+  it("verweigert ohne frische, lebende Wache, ohne Saat und nach Abbruch (messen)", () => {
+    const u = umgebung();
+    let r = u.lauf(["messen", N]);
     expect(r.status).toBe(2); expect(r.stderr).toMatch(/Wache/);
-    writeFileSync(path.join(u.basis, "ergebnisse", "wache.status"), `ok ${Math.floor(Date.now() / 1000) - 60}\n`);
-    r = u.lauf("messen", n); expect(r.status).toBe(2); expect(r.stderr).toMatch(/abgelaufen/);
-    writeFileSync(path.join(u.basis, "ergebnisse", "wache.status"), `ok ${Math.floor(Date.now() / 1000)}\n`);
-    writeFileSync(path.join(u.basis, "ergebnisse", "ABBRUCH"), "x\n");
-    r = u.lauf("messen", n); expect(r.status).toBe(2); expect(r.stderr).toMatch(/abgebrochen/);
-    rmSync(path.join(u.basis, "ergebnisse", "ABBRUCH"));
-    rmSync(path.join(u.basis, "saat", n), { recursive: true });
-    r = u.lauf("messen", n); expect(r.status).toBe(2); expect(r.stderr).toMatch(/Saat fehlt/);
-    expect(u.calls().filter((c) => c.startsWith("run"))).toEqual([]);
+    writeFileSync(u.erg("wache.status"), `ok ${Math.floor(Date.now() / 1000) - 60}\n`);
+    r = u.lauf(["messen", N]); expect(r.status).toBe(2); expect(r.stderr).toMatch(/abgelaufen|Wache/);
+    const w = u.wache();
+    writeFileSync(u.erg("ABBRUCH"), "x\n");
+    r = u.lauf(["messen", N]); expect(r.status).toBe(2); expect(r.stderr).toMatch(/abgebrochen/);
+    rmSync(u.erg("ABBRUCH"));
+    rmSync(path.join(u.basis, "saat", N), { recursive: true });
+    r = u.lauf(["messen", N]); expect(r.status).toBe(2); expect(r.stderr).toMatch(/Saat fehlt/);
+    expect(u.runs()).toEqual([]);
+    w.kill("SIGKILL");
+  });
+  it("verweigert bei frischem Status, aber toter Wache (kein Prozess wache.sh hinter wache.pid)", () => {
+    const u = umgebung();
+    writeFileSync(u.erg("wache.status"), `ok ${Math.floor(Date.now() / 1000)}\n`);
+    writeFileSync(u.erg("wache.pid"), "4000001\n");
+    for (const a of [["messen", N], ["saat", N], ["probe"]]) { const r = u.lauf(a); expect(r.status, a.join(" ")).toBe(2); expect(r.stderr, a.join(" ")).toMatch(/Wache/); }
+    writeFileSync(u.erg("wache.pid"), `${process.pid}\n`);   // lebt, ist aber keine Wache
+    const r = u.lauf(["saat", N]); expect(r.status).toBe(2); expect(r.stderr).toMatch(/Wache/);
+    expect(u.runs()).toEqual([]);
+  });
+  it("saat und probe starten ohne Wache nichts (H2); werkzeug ebenso", () => {
+    const u = umgebung("e1-werkzeuge-150x24");
+    for (const a of [["saat", "e1-werkzeuge-150x24"], ["probe"], ["werkzeug", "e1-werkzeuge-150x24"]]) { const r = u.lauf(a); expect(r.status, a.join(" ")).toBe(2); expect(r.stderr).toMatch(/Wache/); }
+    expect(u.runs()).toEqual([]);
+    const w = u.wache();
+    const r = u.lauf(["saat", "e1-werkzeuge-150x24"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(u.runs().length).toBe(1);
+    w.kill("SIGKILL");
   });
   it("startet Server vor Last, stoppt und entfernt den Server, räumt lauf/ auf und meldet Fehler der Last", () => {
-    const n = "b1-lesen-150x24";
-    const u = umgebung(n);
-    writeFileSync(path.join(u.basis, "ergebnisse", "wache.status"), `ok ${Math.floor(Date.now() / 1000)}\n`);
-    const r = u.lauf("messen", n);
+    const u = umgebung();
+    const w = u.wache();
+    const r = u.lauf(["messen", N]);
     expect(r.status, r.stderr).toBe(0);
     const c = u.calls();
     const i = (muster) => c.findIndex((x) => muster.test(x));
@@ -405,17 +674,190 @@ describe("ablauf.sh messen mit nachgebildetem docker", () => {
     expect(i(/^stop -t 20 vm-server/)).toBeGreaterThan(i(/^run --rm --name vm-last/));
     expect(i(/^rm vm-server/)).toBeGreaterThan(i(/^stop -t 20 vm-server/));
     expect(existsSync(path.join(u.basis, "lauf"))).toBe(false);
-    expect(existsSync(path.join(u.basis, "saat", n))).toBe(true);
-    expect(existsSync(path.join(u.basis, "ergebnisse", `${n}.host.txt`))).toBe(true);
+    expect(existsSync(path.join(u.basis, "saat", N))).toBe(true);
+    expect(existsSync(u.erg(`${N}.host.txt`))).toBe(true);
     process.env.FEHLER_LAST = "1";
     try {
-      const u2 = umgebung(n);
-      writeFileSync(path.join(u2.basis, "ergebnisse", "wache.status"), `ok ${Math.floor(Date.now() / 1000)}\n`);
-      const r2 = u2.lauf("messen", n);
+      const u2 = umgebung();
+      const w2 = u2.wache();
+      const r2 = u2.lauf(["messen", N]);
       expect(r2.status).toBe(3);
       expect(u2.calls().some((x) => /^stop -t 20 vm-server/.test(x))).toBe(true);
       expect(existsSync(path.join(u2.basis, "lauf"))).toBe(false);
+      w2.kill("SIGKILL");
     } finally { delete process.env.FEHLER_LAST; }
+    w.kill("SIGKILL");
+  });
+  it("prüft die Wache vor jedem docker run: ABBRUCH nach dem Start des Servers verhindert den Lastlauf (H1)", () => {
+    const u = umgebung();
+    const w = u.wache();
+    u.da("vm-server");
+    u.hook("hook-run-vm-server", `echo x > "${u.erg("ABBRUCH")}"; exit 0`);
+    const r = u.lauf(["messen", N]);
+    expect(r.status).not.toBe(0);
+    expect(u.runs().filter((c) => c.includes("vm-last"))).toEqual([]);
+    expect(u.calls().some((c) => c.startsWith("rm -f vm-server"))).toBe(true);
+    expect(existsSync(path.join(u.basis, "lauf"))).toBe(false);
+    w.kill("SIGKILL");
+  });
+  it("Abbruch der Wache WÄHREND der Kopie beendet die Messung, bevor ein Container startet (H1)", () => {
+    const u = umgebung();
+    const w = u.wache();
+    u.da("vm-server");
+    u.hook("hook-nice", `echo x > "${u.erg("ABBRUCH")}"; echo "abbruch $(date +%s)" > "${u.erg("wache.status")}"; exec sleep 30`);
+    const t0 = Date.now();
+    const r = u.lauf(["messen", N]);
+    expect(Date.now() - t0).toBeLessThan(20000);
+    expect(r.status).not.toBe(0);
+    expect(u.runs()).toEqual([]);
+    expect(u.calls().some((c) => c.startsWith("rm -f vm-"))).toBe(true);
+    expect(existsSync(path.join(u.basis, "lauf"))).toBe(false);
+    w.kill("SIGKILL");
+  }, 40000);
+  it("Tod der Wache WÄHREND der Kopie beendet die Messung (H1)", () => {
+    const u = umgebung();
+    const w = u.wache();
+    u.hook("hook-nice", `kill -KILL "$(cat "${u.erg("wache.pid")}")"; exec sleep 30`);
+    const t0 = Date.now();
+    const r = u.lauf(["messen", N]);
+    expect(Date.now() - t0).toBeLessThan(20000);
+    expect(r.status).not.toBe(0);
+    expect(u.runs()).toEqual([]);
+    w.kill("SIGKILL");
+  }, 40000);
+  it("Abbruch der Wache während der Saat stoppt den laufenden Saatcontainer (H2)", () => {
+    const u = umgebung();
+    const w = u.wache();
+    u.da("vm-saat");
+    u.hook("hook-run-vm-saat", `echo x > "${u.erg("ABBRUCH")}"; exec sleep 30`);
+    const t0 = Date.now();
+    const r = u.lauf(["saat", N]);
+    expect(Date.now() - t0).toBeLessThan(20000);
+    expect(r.status).not.toBe(0);
+    expect(u.calls().some((c) => c.startsWith("rm -f vm-saat"))).toBe(true);
+    w.kill("SIGKILL");
+  }, 40000);
+  it("Abbruch des Skripts (ssh-Abbruch, TERM) entfernt die Messcontainer und lauf/ (M7)", async () => {
+    const u = umgebung();
+    const w = u.wache();
+    u.da("vm-server"); u.da("vm-last");
+    u.hook("hook-run-vm-last", `echo gestartet > "${path.join(u.d, "last-gestartet")}"; exec sleep 30`);
+    const p = u.starte(["messen", N]);
+    expect(await bis(() => existsSync(path.join(u.d, "last-gestartet")))).toBe(true);
+    p.kill("SIGTERM");
+    expect(await beendetIn(p, 10000), p.fehl).toBe(true);
+    expect(u.calls().some((c) => /^rm -f .*vm-server/.test(c))).toBe(true);
+    expect(existsSync(path.join(u.basis, "lauf"))).toBe(false);
+    w.kill("SIGKILL");
+  }, 40000);
+  it("lässt keine zweite Messung gleichzeitig zu", async () => {
+    const u = umgebung();
+    const w = u.wache();
+    u.hook("hook-run-vm-saat", `echo gestartet > "${path.join(u.d, "saat-gestartet")}"; exec sleep 5`);
+    const p = u.starte(["saat", N]);
+    expect(await bis(() => existsSync(path.join(u.d, "saat-gestartet")))).toBe(true);
+    const r = u.lauf(["saat", N]);
+    expect(r.status, r.stderr).toBe(2);
+    expect(r.stderr).toMatch(/läuft schon|gleichzeitig/);
+    p.kill("SIGTERM"); await beendetIn(p, 10000);
+    w.kill("SIGKILL");
+  }, 40000);
+
+  it("probe: liest und vergleicht die Grenzen aller Messcontainer; weicht eine ab, Abbruch", () => {
+    const u = umgebung();
+    const w = u.wache();
+    const r = u.lauf(["probe"]);
+    expect(r.status, r.stderr).toBe(0);
+    const runs = u.runs();
+    expect(runs.length).toBe(4);   // Server, Last, Saat, Werkzeug mit je eigenen Grenzen
+    for (const [mem, cpus] of [["512m", "1.5"], ["256m", "0.5"], ["1536m", "1"], ["512m", "1"]]) expect(runs.some((c) => c.includes(`--memory ${mem} `) && c.includes(`--cpus ${cpus} `)), `${mem}/${cpus}`).toBe(true);
+    for (const f of ["memory.max", "memory.swap.max", "cpu.max", "cpu.weight", "cpuset.cpus.effective", "pids.max", "io.max"]) {
+      const r2 = u.lauf(["probe"], { ABWEICHUNG: f });
+      expect(r2.status, f).not.toBe(0);
+      expect(r2.stderr, f).toMatch(new RegExp(`${f.replace(/\./g, "\\.")}`));
+    }
+    w.kill("SIGKILL");
+  });
+
+  it("--trocken wird an jeder Stelle erkannt und führt nie etwas aus; unbekannte Zusatzargumente werden abgelehnt (N1)", () => {
+    const u = umgebung();
+    for (const a of [["aufraeumen", "--trocken"], ["vorpruefung", "--trocken"], ["rueckbau", "--trocken"], ["probe", "--trocken"], ["messen", N, "--trocken"], ["--trocken", "saat", N], ["wache-stop", "--trocken"], ["abgeholt", "--trocken"]]) {
+      const r = u.lauf(a);
+      expect(r.status, `${a.join(" ")}: ${r.stderr}`).toBe(0);
+      expect(r.stdout, a.join(" ")).toMatch(/^\$ /m);
+    }
+    expect(u.calls()).toEqual([]);
+    expect(existsSync(u.basis)).toBe(true);
+    for (const a of [["aufraeumen", "x"], ["vorpruefung", "extra"], ["saat", N, "extra"], ["messen"], ["plan", "x"], ["aufraeumen", "--echt"], ["rueckbau", "--trocken", "x"]]) {
+      const r = u.lauf(a);
+      expect(r.status, a.join(" ")).toBe(2);
+    }
+    expect(u.calls()).toEqual([]);
+  });
+  it("aufraeumen entfernt nur Container mit Messetikett; fehlende sind kein Fehler; ein Fremdcontainer gleichen Namens bleibt (N2)", () => {
+    let u = umgebung();
+    expect(u.lauf(["aufraeumen"]).status).toBe(0);
+    expect(u.calls().some((c) => c.startsWith("rm "))).toBe(false);
+    u = umgebung();
+    u.da("vm-saat"); u.da("vm-server", "");
+    const r = u.lauf(["aufraeumen"]);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/vm-server.*Etikett|Etikett.*vm-server/);
+    expect(u.calls().filter((c) => c.startsWith("rm "))).toEqual(["rm -f vm-saat"]);
+  });
+  it("vorpruefung weigert sich bei vorhandenen Containern mit festen Messnamen, auch ohne Etikett (N2)", () => {
+    const u = umgebung();
+    u.da("vm-last", "");
+    const r = u.lauf(["vorpruefung"]);
+    expect(r.status, r.stderr).toBe(2);
+    expect(r.stderr).toMatch(/vm-last/);
+  });
+  it("rueckbau löscht ergebnisse/ erst nach der Abholbestätigung (N4)", () => {
+    const u = umgebung();
+    writeFileSync(u.erg("b1.jsonl"), "{}\n");
+    let r = u.lauf(["rueckbau"]);
+    expect(r.status, r.stderr).toBe(2);
+    expect(r.stderr).toMatch(/abgeholt/);
+    expect(existsSync(u.erg("b1.jsonl"))).toBe(true);
+    expect(u.calls().some((c) => c.startsWith("rm ") || c.startsWith("image"))).toBe(false);
+    r = u.lauf(["abgeholt"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(existsSync(u.erg(".abgeholt"))).toBe(true);
+    r = u.lauf(["rueckbau"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(existsSync(u.basis)).toBe(false);
+    expect(u.calls().some((c) => c === `image rm ${BILD}`)).toBe(true);
+  });
+  it("wache-start verweigert bei laufender Wache und bei ungeklärtem ABBRUCH; abbruch-quittieren hebt den Befund auf, ohne ihn zu löschen (N3)", () => {
+    const u = umgebung();
+    const w = u.wache();
+    let r = u.lauf(["wache-start"]);
+    expect(r.status, r.stderr).toBe(2);
+    expect(r.stderr).toMatch(/läuft schon/);
+    w.kill("SIGKILL");
+    writeFileSync(u.erg("wache.pid"), "4000001\n");
+    writeFileSync(u.erg("ABBRUCH"), "früher\n");
+    r = u.lauf(["wache-start"]);
+    expect(r.status, r.stderr).toBe(2);
+    expect(r.stderr).toMatch(/ABBRUCH/);
+    r = u.lauf(["abbruch-quittieren"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(existsSync(u.erg("ABBRUCH"))).toBe(false);
+    expect(readdirSync(path.join(u.basis, "ergebnisse")).some((n) => /^ABBRUCH\./.test(n))).toBe(true);
+  });
+  it("wache-stop beendet nur einen Prozess, dessen /proc/<pid>/cmdline wache.sh enthält (M39)", async () => {
+    const u = umgebung();
+    const fremd = spawn("sleep", ["100"], { stdio: "ignore" }); lebende.push(fremd);
+    writeFileSync(u.erg("wache.pid"), `${fremd.pid}\n`);
+    let r = u.lauf(["wache-stop"]);
+    expect(r.stdout).toMatch(/keine Wache/);
+    await warte(300);
+    expect(fremd.exitCode).toBe(null); expect(fremd.signalCode).toBe(null);
+    const w = u.wache();
+    r = u.lauf(["wache-stop"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(await beendetIn(w, 5000)).toBe(true);
+    fremd.kill("SIGKILL");
   });
 });
 

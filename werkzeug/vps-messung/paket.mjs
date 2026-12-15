@@ -9,7 +9,8 @@
    geprüft. Der Ordner muss neu sein oder leer.
    ========================================================================== */
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { copyFile, mkdir, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -20,18 +21,24 @@ export const KIT_DATEIEN = Object.freeze([
   "werkzeug/vps-messung/messplan.json", "werkzeug/vps-messung/vorlage-pruefen.mjs",
 ]);
 
+/** Inhalt von SHA256SUMS für den Quellstand `wurzel` (ohne etwas zu schreiben); die Kitkopien sind byte-gleich. */
+export function summenText(wurzel) {
+  return `${KIT_DATEIEN.map((d) => `${createHash("sha256").update(readFileSync(path.join(wurzel, d))).digest("hex")}  ${d}`).join("\n")}\n`;
+}
+/** SHA-256 der Datei SHA256SUMS: bindet den Stand der Vorlage an den Stand des Kits (lokal und auf dem VPS vergleichbar). */
+export const summenPruefsumme = (wurzel) => createHash("sha256").update(summenText(wurzel)).digest("hex");
+
 export async function kitBauen(wurzel, ziel) {
   await mkdir(ziel, { recursive: true });
   if ((await readdir(ziel)).length) throw new Error(`${ziel} ist nicht leer`);
-  const summen = [];
   for (const d of KIT_DATEIEN) {
     const nach = path.join(ziel, d);
     await mkdir(path.dirname(nach), { recursive: true });
     await copyFile(path.join(wurzel, d), nach);
-    summen.push(`${createHash("sha256").update(await readFile(nach)).digest("hex")}  ${d}`);
   }
-  await writeFile(path.join(ziel, "SHA256SUMS"), `${summen.join("\n")}\n`);
-  return summen;
+  const text = summenText(wurzel);
+  await writeFile(path.join(ziel, "SHA256SUMS"), text);
+  return text.split("\n").filter(Boolean);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
