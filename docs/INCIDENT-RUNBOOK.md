@@ -246,3 +246,31 @@ keinen Weg über das Netz, keinen zweiten Betreiberzugang „für den Notfall“
 - **Nachbereitung:** Kontrolle erneut ausführen (`Betreibercodes aktiv 1`, mit Faktor 1), `/gesund` ohne „kritisch“.
   Vorgang festhalten (Datum, Anlass, wer den Server bedient hat); keine Codes, Geheimnisse oder Wiederherstellungscodes
   ins Protokoll, in Tickets oder Chats. Neue Wiederherstellungscodes offline verwahren.
+
+---
+
+## 16. Auskunft, Vollausgabe und manuelle Sicherung antworten 503, Einsatznachweise nicht lesbar
+
+- **Erkennen:** Für genau einen Betrieb antworten Auskunft (`/api/auskunft`), Vollausgabe (`/api/vollausgabe`, Sitzung und
+  Sicherungsschlüssel) und die manuelle Sicherung (`/api/sicherung`: `SICHERUNG_FEHLGESCHLAGEN`) mit 503, die
+  Vollausgabe/Auskunft mit `BESTAND_UNLESBAR`; der Serverprotokoll-Eintrag nennt „Einsatznachweise: Ablage unlesbar“. Andere
+  Betriebe und alle übrigen Wege arbeiten. Absicht: Eine Datei ohne die Nachweise wäre unvollständig, ohne dass es auffiele.
+  Die Raumlöschung (Kündigung) bleibt möglich; sie löscht die Ablage unabhängig von ihrer Form.
+- **Sofort:** Nichts löschen, nichts von Hand ändern. Die Ablage nicht durch erneutes Erfassen von Nachweisen überschreiben
+  lassen (der Erfassungsweg ersetzt eine unlesbare Ablage still durch eine leere Liste, wenn der Schalter
+  `CENTRIC_EINSATZ_AUSWERTUNG` an ist).
+- **Diagnose (nur lesend):** Die Datei liegt in `data/centric/` und heißt `einsatznachweis%3A<raum>%3A<64 Hexzeichen>.json`
+  (Schlüssel `einsatznachweis:<raum>:<Hash der Betriebskennung>`; Zeichen außer Buchstaben, Ziffern, `_` und `-` sind
+  `%XX`-kodiert). Erwartet wird ein Umschlag der Ablage, dessen Inhalt ein Objekt `{ v, mandantId, eintraege: [...] }`
+  ist. Unlesbar heißt: der Inhalt ist kein Objekt mit einer Liste `eintraege`. Eine syntaktisch kaputte Datei meldet
+  dagegen 500 (Ablage), nicht 503. Datei nur ansehen (`less`), nicht öffnen zum Speichern.
+- **Behebung:** Die Datei in einem Wartungsfenster als Ganzes beiseitelegen (nicht bearbeiten, nicht löschen), Name mit
+  Datum und Anlass versehen, z. B. `mv data/centric/<Datei> data/centric/<Datei>.beiseite-<JJJJMMTT>`, dazu eine Kopie
+  der Datei und der letzten Sicherung. Danach liefern die drei Wege wieder, ohne Nachweise; die beiseitegelegte Datei
+  ist der Beleg, was fehlt. Die Nachweise lassen sich nur aus einer Betriebssicherung ergänzen, die sie trägt
+  (`nachweiseWiederherstellen` ergänzt, überschreibt nicht, was schon steht). Dem Betrieb mitteilen, dass die Auskunft
+  oder Vollausgabe in der Zwischenzeit keine Einsatznachweise enthält, falls eine Frist läuft.
+  **Betreiberfrage (nicht umgesetzt, vorgemerkt):** Soll bei einer laufenden Frist (Art. 15, ein Monat) eine Auskunft mit
+  dem Vermerk „Nachweise nicht lesbar“ erlaubt sein? Bis zur Entscheidung gilt: nicht ausgeben, Ablage wie oben beiseitelegen.
+  `werkzeug/ablage-pruefen.mjs` kennt dieses Präfix noch nicht.
+- **Nachbereitung:** Ursache klären (Abbruch, Platte, von Hand geänderte Datei); Vorgang mit Datum und Dateiname festhalten.
