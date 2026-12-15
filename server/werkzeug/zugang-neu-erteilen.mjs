@@ -154,7 +154,7 @@ function planText(p) {
  * @param {string[]} argv
  * @param {NodeJS.ProcessEnv} env  die Ablage liest CENTRIC_* aus process.env — beides muss übereinstimmen
  * @param {{eingabe: () => Promise<{code: string, totp: string}>, terminal: boolean}} o
- * @returns {Promise<{ok: boolean, text: string}>}
+ * @returns {Promise<{ok: boolean, text: string, code?: number}>}
  */
 export async function ausfuehren(argv, env, { eingabe, terminal }) {
   let abgeglichen = "";
@@ -172,6 +172,14 @@ export async function ausfuehren(argv, env, { eingabe, terminal }) {
     if (!s.ok) return nein(`${s.grund} Den Server zuerst stoppen.`);
     sperre = s;
     const store = getStore({ name: "centric", consistency: "strong" });
+    /* P0 (Delta-Review b): Bei offener Rücksprungsperre oder einem Befund der Startprüfung (lesend) wird nichts erteilt
+       oder entsperrt — ein Widerruf, der nur im verlorenen Buch stand, sähe sonst „geltend“ aus. */
+    if (!a.befehl.startsWith("kontakt-")) {
+      const { widerrufstandLesendPruefen } = await import("../lib/widerrufstand.mjs");
+      const b = await widerrufstandLesendPruefen(store, path.resolve(env.CENTRIC_ZUSTAND));
+      if (b) return { ...nein(`Widerrufstand gesperrt (Rücksprungsperre, Quelle ${b.quelle}): Keine Wiedererteilung und kein `
+        + "Entsperren, bis ablage-sicherung.mjs widerrufstand-freigeben gelaufen ist (BETRIEBSHANDBUCH.md §5.2a). Nichts geschehen."), code: 2 };
+    }
     const betreiber = await betreiberNachweis(store, geheim);
     if (a.befehl === "kontakt-hinterlegen") {
       const k = await kontaktHinterlegen(store, { raum: a.raum, mandantId: a.mandantId, bezug: a.bezug, betreiber });
@@ -223,6 +231,6 @@ export async function ausfuehren(argv, env, { eingabe, terminal }) {
 const direkt = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
 if (direkt) {
   ausfuehren(process.argv.slice(2), process.env, { eingabe: abfragen, terminal: !!process.stdout.isTTY }).then((r) => {
-    (r.ok ? process.stdout : process.stderr).write(r.text, () => process.exit(r.ok ? 0 : 1));
+    (r.ok ? process.stdout : process.stderr).write(r.text, () => process.exit(r.ok ? 0 : (/** @type {any} */ (r).code || 1)));
   });
 }

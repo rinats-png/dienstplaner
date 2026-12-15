@@ -697,6 +697,42 @@ async function festhaltenAnmelden() {
 }
 
 /**
+ * Der Befund der Startprüfung, ohne etwas zu schreiben oder zu sperren (auch für Werkzeuge bei gestopptem Server):
+ * Sperre (Datei, Vermerk), Höchststand (Ablage, Spiegel) gegen die Bücher, Buchlinie.
+ * @param {any} store @param {string} verz @param {Record<string, any>} buecher
+ * @param {{s?: any, v?: any}} [schon] bereits gelesene Sperre und Vermerk
+ * @returns {Promise<{befund: null|{quelle: string, buecher: string[], fehlend: number}, ha: any, hz: any}>}
+ */
+export async function ruecksprungBefund(store, verz, buecher, schon = {}) {
+  const { eintragZahl, BUECHER } = await import("./widerrufbuchsicherung.mjs");
+  const s = schon.s !== undefined ? schon.s : await sperreLesen(verz);
+  const v = schon.v !== undefined ? schon.v : await sperrvermerkLesen(store);
+  const ha0 = { lage: "fehlt", wert: null };
+  const mit = (/** @type {any} */ b, ha = ha0, hz = ha0) => ({ befund: { buecher: [], fehlend: 0, ...b }, ha, hz });
+  if (s && s.offen) return mit({ quelle: s.beschaedigt ? "sperre-unlesbar" : "festgehalten" });
+  /* Review R1: Ein vorhandener Vermerk sperrt IMMER — auch wenn die Datei „freigegeben“ sagt. */
+  if (v.da) return mit({ quelle: "sperrvermerk" });
+  const ha = await hoechstAblageLesen(store), hz = await hoechstSpiegelLesen(verz);
+  if (ha.lage === "unlesbar" || hz.lage === "unlesbar") return mit({ quelle: "hoechststand-unlesbar" }, ha, hz);
+  const neuesFormat = (/** @type {any} */ h) => istMap(h) && istMap(h.buch) && Object.keys(h.buch).length > 0;
+  /* Spiegel weg, Ablage trägt ihn: Der Zustand (mit den Büchern) wurde angefasst — sperren. Ablage-Hälfte weg, Spiegel da:
+     auch nach einer Rücksicherung der Ablage ohne --zustand; die Bücher liegen beim Spiegel und werden gegen ihn
+     geprüft — Hinweis, keine Sperre. */
+  if (hz.lage === "fehlt" && neuesFormat(ha.wert)) return mit({ quelle: "hoechststand-fehlt" }, ha, hz);
+  const { wert, konflikt } = hoechstVereinen([ha.wert, hz.wert]);
+  if (konflikt.length) return mit({ quelle: "linie", buecher: konflikt.map((a) => BUECHER[a]) }, ha, hz);
+  const p = hoechstPruefen(wert, await zurAblage(store, buecher), eintragZahl, BUECHER);
+  if (p.linie.length) return mit({ quelle: "linie", buecher: p.linie }, ha, hz);
+  if (p.fehlend > 0) return mit({ quelle: "hoechststand", buecher: p.buecher, fehlend: p.fehlend }, ha, hz);
+  return { befund: null, ha, hz };
+}
+
+/** Lesend für Werkzeuge: Befund der Startprüfung für das Zustandsverzeichnis `verz` (null: keiner). @param {any} store @param {string} verz */
+export async function widerrufstandLesendPruefen(store, verz) {
+  return (await ruecksprungBefund(store, verz, await buecherOhneFehler(verz))).befund;
+}
+
+/**
  * Serverstart, VOR dem Start der Bücher (die sammeln aus der Ablage nach und verdeckten den Befund): Sperre (Datei und
  * Vermerk), Höchststand (Ablage und Spiegel) gegen die Bücher, Ausgangsstand für die laufende Prüfung.
  * @param {any} store
@@ -704,7 +740,7 @@ async function festhaltenAnmelden() {
  */
 export async function widerrufstandRuecksprungBeimStart(store) {
   const { widerrufstandRuecksprungSperren } = await import("./widerrufstand-tor.mjs");
-  const { eintragZahl, BUECHER } = await import("./widerrufbuchsicherung.mjs");
+  const { eintragZahl } = await import("./widerrufbuchsicherung.mjs");
   ablage = store;
   await festhaltenAnmelden();
   const verz = await zustandsOrt();
@@ -714,29 +750,12 @@ export async function widerrufstandRuecksprungBeimStart(store) {
 
   const s = await sperreLesen(verz);
   const v = await sperrvermerkLesen(store);
-  if (s && s.offen) {
-    /* Schon festgehalten: nur das Tor (eine unlesbare Datei wird lesbar neu geschrieben); fehlt der Vermerk, nachtragen. */
-    if (!v.da && !s.beschaedigt) await store.setJSON(SPERRVERMERK, { id: s.inhalt.id, seit: s.inhalt.seit }).catch(() => {});
-    return sperren({ quelle: s.beschaedigt ? "sperre-unlesbar" : "festgehalten", buecher: [], fehlend: 0 });
-  }
-  /* Review R1: Ein vorhandener Vermerk sperrt IMMER — auch wenn die Datei „freigegeben“ sagt (ein Edit der Datei genügt
-     nicht). Die Freigabe löscht zuerst den Vermerk. */
-  if (v.da) return sperren({ quelle: "sperrvermerk", buecher: [], fehlend: 0 });
-
-  const ha = await hoechstAblageLesen(store), hz = await hoechstSpiegelLesen(verz);
-  if (ha.lage === "unlesbar" || hz.lage === "unlesbar")
-    return sperren({ quelle: "hoechststand-unlesbar", buecher: [], fehlend: 0 });
-  const neuesFormat = (/** @type {any} */ h) => istMap(h) && istMap(h.buch) && Object.keys(h.buch).length > 0;
-  /* Spiegel weg, Ablage trägt ihn: Der Zustand (mit den Büchern) wurde angefasst — sperren. Ablage-Hälfte weg, Spiegel da:
-     auch nach einer Rücksicherung der Ablage ohne --zustand; die Bücher liegen beim Spiegel und werden gegen ihn
-     geprüft — ALARM-Hinweis, keine Sperre. */
-  if (hz.lage === "fehlt" && neuesFormat(ha.wert))
-    return sperren({ quelle: "hoechststand-fehlt", buecher: [], fehlend: 0 });
-  const { wert, konflikt } = hoechstVereinen([ha.wert, hz.wert]);
-  if (konflikt.length) return sperren({ quelle: "linie", buecher: konflikt.map((a) => BUECHER[a]), fehlend: 0 });
-  const p = hoechstPruefen(wert, await zurAblage(store, buecher), eintragZahl, BUECHER);
-  if (p.linie.length) return sperren({ quelle: "linie", buecher: p.linie, fehlend: 0 });
-  if (p.fehlend > 0) return sperren({ quelle: "hoechststand", buecher: p.buecher, fehlend: p.fehlend });
+  if (s && s.offen && !v.da && !s.beschaedigt)
+    /* Schon festgehalten: fehlt der Vermerk, nachtragen (eine unlesbare Datei wird beim Festhalten lesbar neu geschrieben). */
+    await store.setJSON(SPERRVERMERK, { id: s.inhalt.id, seit: s.inhalt.seit }).catch(() => {});
+  const r = await ruecksprungBefund(store, verz, buecher, { s, v });
+  if (r.befund) return sperren(r.befund);
+  const { ha, hz } = r;
   if (ha.lage === "fehlt" && hz.lage === "da")
     return { gesperrt: false, hinweisArt: "ablage-haelfte-fehlt", hinweis: "Höchststand fehlt in der Ablage — geprüft gegen den "
       + "Spiegel im Zustand, ohne Befund; er wird neu angelegt." };
@@ -790,6 +809,44 @@ export async function widerrufstandRuecksprungPruefen(store) {
   await hoechstSchreiben(store, verz, hoechstNachziehen(wert, passend, W.eintragZahl), { ablage: ha.wert, spiegel: hz.wert });
 }
 
+/* Delta-Review (a): Fehlschläge der laufenden Prüfung in Folge. Keine Sperre (ein einzelner I/O-Fehler sperrte sonst alle
+   Anmeldungen; eine Sperre bei länger anhaltendem Fehlschlag ist Betreiberentscheidung), aber nicht stumm: ab drei in
+   Folge Warnung auf /gesund und eine ALARM-Zeile; WARNUNG-Zeilen höchstens alle 5 min; erster Erfolg: wieder ok. */
+export const FEHLSCHLAG_ALARM_AB = 3;
+export const FEHLSCHLAG_LOG_ABSTAND_MS = 5 * 60 * 1000;
+const fehlschlag = { folge: 0, letzteZeile: -Infinity, alarm: false };
+
+/**
+ * Ein Durchgang im Takt, mit Zählung der Fehlschläge.
+ * @param {any} store @param {number} [jetzt]
+ */
+export async function widerrufstandTaktDurchgang(store, jetzt = Date.now()) {
+  const { widerrufstandLaufendSetzen } = await import("./widerrufstand-tor.mjs");
+  try {
+    await widerrufstandRuecksprungPruefen(store);
+    if (fehlschlag.alarm) console.error("Widerrufstand: laufende Rücksprungprüfung wieder möglich (nach "
+      + `${fehlschlag.folge} Fehlschlägen in Folge).`);
+    fehlschlag.folge = 0; fehlschlag.alarm = false; fehlschlag.letzteZeile = -Infinity;
+    widerrufstandLaufendSetzen(null);
+  } catch (e) {
+    fehlschlag.folge++;
+    const grund = /** @type {Error} */ (e).message || String(e);
+    if (jetzt - fehlschlag.letzteZeile >= FEHLSCHLAG_LOG_ABSTAND_MS) {
+      fehlschlag.letzteZeile = jetzt;
+      console.error(`WARNUNG Widerrufstand: Rücksprungprüfung gescheitert (${grund}); ${fehlschlag.folge} in Folge.`);
+    }
+    if (fehlschlag.folge >= FEHLSCHLAG_ALARM_AB && !fehlschlag.alarm) {
+      fehlschlag.alarm = true;
+      console.error(`ALARM Widerrufstand: laufende Rücksprungprüfung seit ${fehlschlag.folge} Durchgängen nicht möglich (${grund}). `
+        + "Höchststand und Buchlinie werden nicht verglichen; keine Sperre (beim Start wird voll geprüft). Ursache beheben "
+        + "(Ablage/Zustand beschreibbar?) (BETRIEBSHANDBUCH.md §5.2a).");
+      widerrufstandLaufendSetzen(`laufende Rücksprungprüfung nicht möglich (${fehlschlag.folge} Fehlschläge in Folge)`);
+    } else if (fehlschlag.alarm) {
+      widerrufstandLaufendSetzen(`laufende Rücksprungprüfung nicht möglich (${fehlschlag.folge} Fehlschläge in Folge)`);
+    }
+  }
+}
+
 /**
  * Laufende Prüfung starten (nach dem Start der Bücher): ein Durchgang sofort, dann im Takt und nach jedem Schreiben eines
  * Buchs (widerrufstandBuchGeschrieben, Review B5).
@@ -803,9 +860,8 @@ export function widerrufstandRuecksprungUeberwachen(store, { takt = RUECKSPRUNG_
     if (laeuft) { nochmal = true; return; }
     laeuft = true;
     try {
-      do { nochmal = false; await widerrufstandRuecksprungPruefen(store); } while (nochmal);
-    } catch (e) { console.error(`WARNUNG Widerrufstand: Rücksprungprüfung gescheitert (${/** @type {Error} */ (e).message || e})`); }
-    finally { laeuft = false; }
+      do { nochmal = false; await widerrufstandTaktDurchgang(store); } while (nochmal);
+    } finally { laeuft = false; }
   };
   void lauf();
   ueberwachung = setInterval(lauf, takt);
@@ -848,4 +904,6 @@ export async function widerrufstandHinweisEinordnen(start, { eingesammelt }) {
 export function widerrufstandRuecksprungVergessen() {
   if (ueberwachung) clearInterval(ueberwachung);
   ueberwachung = null; zuletzt = null; festhaltenAngemeldet = false; ablage = null; erstHinweis = false; gemerkt.clear();
+  fehlschlag.folge = 0; fehlschlag.alarm = false; fehlschlag.letzteZeile = -Infinity;
+  void import("./widerrufstand-tor.mjs").then((t) => t.widerrufstandLaufendSetzen(null));
 }

@@ -895,10 +895,13 @@ async function buecherSindAktuell(buecher, ziel) {
     !(Number.isInteger(hoechst[art]) && hoechst[art] > eintragZahl(buecher[art], /** @type {any} */ (art))));
 }
 
-/** Trägt das Zustandsverzeichnis nichts vom Widerrufstand (Bücher, Höchststand-Spiegel, Sperre, Referenzen)? */
+/** Trägt das Zustandsverzeichnis nichts vom Widerrufstand (Bücher, Höchststand-Spiegel, Sperre, Referenzen, Protokoll, Epoche)? */
 async function zustandIstNeu(z) {
   const W = await import("../server/lib/widerrufstand.mjs");
-  const namen = [...Object.values(BUECHER), W.HOECHST_SPIEGEL, W.SPERRE_DATEI, W.SPERRE_REFERENZ];
+  const { PROTOKOLL_DATEI } = await import("../server/lib/widerrufprotokoll.mjs");
+  const { EPOCHE_DATEI } = await import("../server/lib/schluesselepoche.mjs");
+  /* Delta-Review: auch Protokoll und Schlüsselepoche belegen einen benutzten Zustand. */
+  const namen = [...Object.values(BUECHER), W.HOECHST_SPIEGEL, W.SPERRE_DATEI, W.SPERRE_REFERENZ, PROTOKOLL_DATEI, EPOCHE_DATEI];
   for (const n of namen) if (await lstat(path.join(z, n)).then(() => true, (e) => e.code !== "ENOENT")) return false;
   return true;
 }

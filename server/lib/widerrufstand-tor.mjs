@@ -105,9 +105,15 @@ let hinweis = null;
 /** @param {string} text */
 export function widerrufstandHinweisSetzen(text) { hinweis = String(text).slice(0, 400); }
 export const widerrufstandHinweis = () => hinweis;
+/* Laufende Prüfung wiederholt gescheitert (Delta-Review a): für /gesund, bis zum ersten Erfolg. */
+/** @type {string|null} */
+let laufend = null;
+/** @param {string|null} text */
+export function widerrufstandLaufendSetzen(text) { laufend = text === null ? null : String(text).slice(0, 300); }
+export const widerrufstandLaufend = () => laufend;
 
 /** Nur Prüfungen (NODE_ENV=test): Tor, Raumsperren und Rücksprung zurücksetzen. */
 export function widerrufstandTorZuruecksetzen() {
   if (process.env.NODE_ENV !== "test") return;
-  zu = false; gesperrt.clear(); ruecksprung = null; hinweis = null; hoerer.clear(); festhalter.clear(); geschrieben.clear(); TOR_GRUND = START_GRUND;
+  zu = false; gesperrt.clear(); ruecksprung = null; hinweis = null; laufend = null; hoerer.clear(); festhalter.clear(); geschrieben.clear(); TOR_GRUND = START_GRUND;
 }

@@ -90,7 +90,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { widerrufstandZuFuer, TOR_GRUND, widerrufstandRuecksprungSperren, widerrufstandRuecksprung, RUECKSPRUNG_GRUND,
-  widerrufstandBuchGeschrieben, widerrufstandHinweis } from "./widerrufstand-tor.mjs";
+  widerrufstandBuchGeschrieben, widerrufstandHinweis, widerrufstandLaufend } from "./widerrufstand-tor.mjs";
 
 export const BUCH_DATEI = "zugang-widerrufe.json";
 export const ANKER_SCHLUESSEL = "widerrufbuch:anker";
@@ -537,6 +537,9 @@ export function widerrufbuchLage() {
   if (widerrufstandRuecksprung()) return { stufe: "warnung", text: `${RUECKSPRUNG_GRUND}: kein Zugangscode gilt` };
   if (lage.unklar) return { stufe: "warnung", text: "Widerrufbuch nicht prüfbar: kein Zugangscode gilt (BEREITSTELLUNG.md §5.4)" };
   if (lage.nachtrag) return { stufe: "warnung", text: "Widerruf wirksam, Widerrufbuch nicht beschrieben (Nachtrag offen)" };
+  /* P0 (Delta-Review a): laufende Prüfung wiederholt gescheitert — Warnung, keine Sperre. */
+  const lf = widerrufstandLaufend();
+  if (lf) return { stufe: "warnung", text: `Widerrufstand: ${lf} (BETRIEBSHANDBUCH.md §5.2a)` };
   /* P0 (Review R3): Hinweis ohne Sperre (Höchststand der Ablage fehlte beim Start). */
   const h = widerrufstandHinweis();
   if (h) return { stufe: "warnung", text: `Widerrufstand (Hinweis, nicht gesperrt): ${h}` };
