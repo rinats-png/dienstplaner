@@ -2290,3 +2290,64 @@ describe("Mutationsprüfung mu1: Ausführung und Entsperren im Einzelnen", () =>
     } finally { await rm(protokoll, { force: true }); }
   }, LIMIT);
 });
+
+describe("Mutationsprüfung mu1: Entsperren und Konto-Zuordnung, weitere Fälle", () => {
+  it("Entsperren: ein Konto, das nie angenommen wurde (eingeladen), ist kein ruhender Zugang", async () => {
+    const l = await betrieb("mu1-eingeladen", { zwei: false, kontoP2: true });
+    const alt = SCH.ablageSchluessel(l.code);
+    await KO.kontoSchreiben(Z.laden(), alt, { ...await KO.kontoLesen(Z.laden(), alt), gesperrt: true,
+      gesperrtAm: new Date().toISOString(), gesperrtDurch: "Leitung" });
+    await sperren(l.raum);
+    await aktivieren(l.raum);
+    const m = await Z.A.mitgliedschaftLesen(Z.laden(), l.k2.id, l.raum);
+    await Z.laden().setJSON(Z.A.mitgliedSchluessel(l.k2.id, l.raum), { ...m, status: "eingeladen" });
+    const v = await entsperrVorschau(l.raum);
+    expect(v.ok, v.text).toBe(false);
+    expect(v.text).toMatch(/Es gibt keinen ruhenden Zugang dieser Person/);
+    await Z.laden().setJSON(Z.A.mitgliedSchluessel(l.k2.id, l.raum), m);
+    expect((await entsperrVorschau(l.raum)).ok, "Gegenprobe: ein aktives Konto ist ruhend und entsperrbar").toBe(true);
+  }, LIMIT);
+
+  it("Entsperren: genannt werden nur die offenen Ersteinrichtungscodes des eigenen Betriebs, nicht die eines anderen Betriebs desselben Raums", async () => {
+    const l = await betrieb("mu1-ec-betrieb", { zwei: true });
+    await sperren(l.raum);
+    await aktivieren(l.raum);
+    const bis = new Date(Date.now() + 24 * 3_600_000).toISOString();
+    const ec = (name, mandantId) => KO.kontoSchreiben(Z.laden(), SCH.ablageSchluessel(name), { name: "p_2", bestand: l.raum, rolle: "leitung",
+      person: "p_2", betrieb: mandantId === "m1" ? 0 : 1, mandantId, ersteinrichtung: { bis, pruefwert: "x".repeat(64) } });
+    await ec("MU1E-IGEN-0001", "m1");
+    await ec("MU1E-FREM-0002", "m2");
+    const plan = await L.planErmitteln(Z.laden(), { raum: l.raum, mandantId: "m1", personId: "p_2", art: "entsperren", anfrageAm: HEUTE });
+    expect(plan.ersteinrichtung, JSON.stringify(plan.ersteinrichtung)).toHaveLength(1);
+  }, LIMIT);
+
+  it("ein neu erteilter Leitungscode bekommt eine Frist für die erste Anmeldung", async () => {
+    const l = await betrieb("mu1-erstfrist", { zwei: true });
+    await versehen(l);
+    const { r } = await erteilen({ raum: l.raum });
+    expect(r.ok, r.text).toBe(true);
+    const k = await KO.kontoLesen(Z.laden(), SCH.ablageSchluessel(neuerCode(r)));
+    expect(typeof k.erstanmeldungBis, JSON.stringify(k)).toBe("string");
+    expect(Date.parse(k.erstanmeldungBis), "in der Zukunft").toBeGreaterThan(Date.now());
+    expect(k.faktorPflicht).toBe(true);
+  }, LIMIT);
+
+  it("Konto-Zuordnung: lassen sich die Sitzungen des Kontos nicht beenden, wird nichts zugeordnet", async () => {
+    const AA = await import("../server/lib/accountanmeldung.mjs");
+    const l = await betrieb("mu1-konto-abmelden", { kontoP2: true });
+    await versehen(l);
+    const neu = await kontoAlt("mu1-neu");
+    const w = { raum: l.raum, art: "konto", email: neu.email };
+    const v = await vorschau(w);
+    expect(v.ok, v.text).toBe(true);
+    const befehl = ["ausfuehren", ...angaben(w), "--kanal", kanaele(v)[0], "--zustimmung-am", HEUTE,
+      "--aktenzeichen", "AZ-mu1-konto-abmelden", "--bestaetigung", abdruck(v)];
+    const spion = vi.spyOn(AA, "ueberallAbmelden").mockResolvedValue({ fehler: "nicht beendet" });
+    try {
+      const r = await werkzeug(befehl);
+      expect(r.ok, r.text).toBe(false);
+      expect(r.text).toMatch(/Die Sitzungen des Kontos ließen sich nicht beenden\./);
+    } finally { spion.mockRestore(); }
+    expect((await L.vorgangsbuchLesen()).some((x) => x.aktenzeichen === "AZ-mu1-konto-abmelden" && x.schritt === "fertig"), "nicht abgeschlossen").toBe(false);
+  }, LIMIT);
+});
