@@ -1837,6 +1837,29 @@ describe("Mutationsprüfung mu1: Zustimmungsfrist und Umgebung", () => {
     }
   }, LIMIT);
 
+  it("Vorschau kennt keine Ausführungsangaben, Ausführen verlangt alle vier; --art entsperren gibt es nur über die Entsperr-Befehle", async () => {
+    const l = await betrieb("argumente-ausfuehren");
+    const gut = angaben({ raum: l.raum });
+    const vier = [["--kanal", "leitung:x"], ["--zustimmung-am", HEUTE], ["--aktenzeichen", "AZ-mu1-args"], ["--bestaetigung", "0".repeat(16)]];
+    for (const [name, wert] of vier) {
+      const a = await ohneAbfrage(["vorschau", ...gut, name, wert]);
+      expect(a.r.ok, `vorschau mit ${name}`).toBe(false);
+      expect(a.r.text, `vorschau mit ${name}`).toMatch(/gehören zu ausfuehren, alle vier/);
+      expect(a.gefragt, `vorschau mit ${name}: keine Abfrage`).toBe(false);
+      const ohne = vier.filter(([n]) => n !== name).flat();
+      const b = await ohneAbfrage(["ausfuehren", ...gut, ...ohne]);
+      expect(b.r.ok, `ausfuehren ohne ${name}`).toBe(false);
+      expect(b.r.text, `ausfuehren ohne ${name}`).toMatch(/gehören zu ausfuehren, alle vier/);
+      expect(b.gefragt, `ausfuehren ohne ${name}: keine Abfrage`).toBe(false);
+    }
+    const nachweis = await ohneAbfrage(["vorschau", ...gut, "--nachweis", "N-1"]);
+    expect(nachweis.r.text).toMatch(/gehören zu ausfuehren/);
+    const art = await ohneAbfrage(["vorschau", ...angaben({ raum: l.raum, art: "entsperren" })]);
+    expect(art.r.ok).toBe(false);
+    expect(art.r.text).toMatch(/--art ist code oder konto\./);
+    expect(art.gefragt).toBe(false);
+  }, LIMIT);
+
   it("Entsperren kennt weder --sperre-uebergehen noch --art noch --email", async () => {
     const l = await betrieb("entsperrargumente");
     for (const extra of [["--sperre-uebergehen"], ["--art", "code"], ["--email", "a@example.org"]]) {
@@ -1919,6 +1942,37 @@ describe("Mutationsprüfung mu1: Planung des Werkzeugs, Zugänge und Kanäle", (
     expect(v.ok, v.text).toBe(true);
     expect(kanaele(v)).toContain(`rueckruf:${andere.id}`);
     expect(kanaele(v), "die betroffene Person bestätigt sich nicht selbst").not.toContain(`rueckruf:${selbst.id}`);
+  }, LIMIT);
+
+  const tagVor = (n) => new Date(Date.now() - n * TAG).toISOString().slice(0, 10);
+
+  it("die Zustimmung darf nicht vor der Anfrage liegen (auch wenn sie jünger als 14 Tage ist); am Tag der Anfrage geht sie", async () => {
+    const l = await betrieb("mu1-zustimmung-vorher");
+    await versehen(l);
+    const wunsch = { raum: l.raum, mandantId: "m1", personId: "p_2", art: "code", anfrageAm: tagVor(3) };
+    const plan = await L.planErmitteln(Z.laden(), wunsch);
+    const gemeinsam = { wunsch, bestaetigung: plan.abdruck, kanal: plan.kanaele[0].id, betreiber: "pruefung" };
+    await expect(L.wiedererteilen(Z.laden(), { ...gemeinsam, zustimmungAm: tagVor(4), aktenzeichen: "AZ-mu1-vorher" }))
+      .rejects.toThrow(/liegt vor der Anfrage/);
+    await L.wiedererteilen(Z.laden(), { ...gemeinsam, zustimmungAm: tagVor(3), aktenzeichen: "AZ-mu1-gleicher-tag" });
+    expect((await L.vorgangsbuchLesen()).some((x) => x.aktenzeichen === "AZ-mu1-gleicher-tag" && x.schritt === "fertig")).toBe(true);
+  }, LIMIT);
+
+  it("das Vorgangsbuch ist eine Kette: fehlt ein Eintrag davor oder sind Einträge vertauscht, wird nichts mehr erteilt", async () => {
+    const l = await betrieb("mu1-buchkette");
+    await versehen(l);
+    await erteilen({ raum: l.raum });
+    const buchDatei = path.join(process.env.CENTRIC_ZUSTAND, L.VORGANGSBUCH);
+    const original = await readFile(buchDatei, "utf8");
+    const zeilen = original.split("\n").filter(Boolean);
+    expect(zeilen.length, "mindestens beginn und fertig").toBeGreaterThanOrEqual(2);
+    try {
+      await writeFile(buchDatei, `${zeilen.slice(1).join("\n")}\n`);
+      await expect(L.vorgangsbuchLesen(), "erster Eintrag fehlt").rejects.toThrow(/verändert/);
+      await writeFile(buchDatei, `${[zeilen[1], zeilen[0], ...zeilen.slice(2)].join("\n")}\n`);
+      await expect(L.vorgangsbuchLesen(), "Einträge vertauscht").rejects.toThrow(/verändert/);
+    } finally { await writeFile(buchDatei, original); }
+    expect((await L.vorgangsbuchLesen()).length).toBe(zeilen.length);
   }, LIMIT);
 
   it("ist der Widerrufstand der Personen nicht lesbar, wird nichts erteilt (die Planung weist ab)", async () => {
