@@ -198,6 +198,9 @@ beforeEach(() => {
   writeFileSync(path.join(bin, "docker"), STUB);
   chmodSync(path.join(bin, "docker"), 0o755);
   writeFileSync(path.join(verz, "compose.yml"), "# Stub liest diese Datei nicht\n");
+  /* K2-Nachbesserung A2: ein alter, betriebener Stand hat Ablagedateien (ein Datenverzeichnis ohne jeden Eintrag gilt für ruecksprung.sh als unklar). */
+  mkdirSync(path.join(verz, "data", "centric"), { recursive: true });
+  writeFileSync(path.join(verz, "data", "centric", "raum%3Aprobe%3A2026-08.json"), "{}");
   writeFileSync(path.join(verz, ".env"), ENV_START);
   writeFileSync(path.join(verz, "FREIGEGEBENE-IMAGES.md"), liste([[A, COMMIT_A, "aktiv"], [B, COMMIT_B, "vorherig"]]));
   bild("bilder", A, ID_A, COMMIT_A);

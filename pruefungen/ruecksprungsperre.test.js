@@ -18,7 +18,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync,
+  chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -172,6 +172,7 @@ function abbild() {
       const rel = path.relative(verz, f);
       if (e.isDirectory()) { m.set(rel + "/", statSync(f).mode); geh(f); continue; }
       if (rel === "betrieb-protokoll.log") continue;
+      if (e.isSymbolicLink()) { m.set(rel, `link->${readlinkSync(f)}`); continue; }   // auch hängende Links: nicht auflösen
       const s = statSync(f);
       m.set(rel, `${createHash("sha256").update(readFileSync(f)).digest("hex")}|${s.size}|${s.mtimeMs}|${s.mode}`);
     }
@@ -249,11 +250,10 @@ describe.skipIf(!BASH)("Rücksprungsperre in deploy/ruecksprung.sh", { timeout: 
       expect(aufrufe()).not.toMatch(/ up -d /);
     });
 
-    it("leere, aber vorhandene Verzeichnisse (frischer alter Stand ohne Bücher): zulässig", () => {
+    it("leeres zustand/ bei vorhandener Ablage (alter Stand ohne Bücher, ohne Sicherungsschlüssel): zulässig", () => {
       rmSync(path.join(verz, "zustand"), { recursive: true });
-      rmSync(path.join(verz, "data"), { recursive: true });
       mkdirSync(path.join(verz, "zustand"));
-      mkdirSync(path.join(verz, "data"));
+      rmSync(da("centric-sitzungen"), { recursive: true });      // ohne Sicherungsschlüssel gibt es weder Epoche noch Bindung
       expect(lauf(["--trocken"]).code).toBe(0);
     });
 
@@ -463,9 +463,142 @@ describe.skipIf(!BASH)("Rücksprungsperre in deploy/ruecksprung.sh", { timeout: 
       verweigert(lauf(), abbild());
     });
 
-    it("die Epoche fehlt ganz (frischer Zustand): keine Spur, kein Grund zur Verweigerung", () => {
+    it("die Epoche fehlt ganz und die Ablage hat auch keine Bindung (nie ein Sicherungsschlüssel): keine Spur, kein Grund zur Verweigerung", () => {
+      /* Die Epoche entsteht erst mit dem ersten Sicherungsschlüssel (schluesselepoche.mjs, „erstmals“); ein betriebener alter Stand
+         ohne Schlüssel hat sie nicht. Das darf einen normalen Rücksprung nicht verweigern. */
+      rmSync(zu("schluessel-epoche.json"));
+      rmSync(da("centric-sitzungen", "skbindung.json"));
+      expect(lauf(["--trocken"]).code).toBe(0);
+    });
+
+    it("A2: die Epoche fehlt, aber die Ablage trägt die Bindung dazu (Zustandsverzeichnis ersetzt oder falsch eingehängt): unklar → verweigert", () => {
+      rmSync(zu("schluessel-epoche.json"));
+      const r = lauf();
+      verweigert(r, abbild());
+      expect(r.err).toContain("Schlüsselepoche fehlt trotz Bindung in der Ablage");
+      rmSync(path.join(verz, "betrieb-protokoll.log"));
+      verweigert(lauf(["--trocken"]), abbild(), { trocken: true });
+    });
+
+    it("A2: dasselbe bei leerem zustand/ (falscher Zustandspfad bei vorhandener Ablage) → verweigert; ein Ziel mit P0-Schutz prüft selbst", () => {
+      rmSync(path.join(verz, "zustand"), { recursive: true });
+      mkdirSync(path.join(verz, "zustand"));
+      const r = lauf();
+      verweigert(r, abbild());
+      expect(r.err).toContain("Schlüsselepoche fehlt trotz Bindung in der Ablage");
+      bild(A, ID_A, COMMIT_A, true);
+      expect(lauf(["--trocken"]).code).toBe(0);
+    });
+
+    it("A2: Datenverzeichnis ohne jeden Eintrag (falsch gesetzter Pfad, frischer Host) → verweigert, auch wenn zustand/ gefüllt ist", () => {
+      rmSync(path.join(verz, "data"), { recursive: true });
+      mkdirSync(path.join(verz, "data"));
+      const r = lauf();
+      verweigert(r, abbild());
+      expect(r.err).toContain("Datenverzeichnis leer");
+    });
+
+    it("A2: beide Verzeichnisse leer → verweigert; ein Ziel mit P0-Schutz prüft selbst", () => {
+      for (const v of ["data", "zustand"]) { rmSync(path.join(verz, v), { recursive: true }); mkdirSync(path.join(verz, v)); }
+      verweigert(lauf(), abbild());
+      bild(A, ID_A, COMMIT_A, true);
+      expect(lauf(["--trocken"]).code).toBe(0);
+    });
+
+    it("A2: nur ein versteckter Eintrag (z. B. .prozess) zählt als Inhalt: zulässig", () => {
+      rmSync(path.join(verz, "data"), { recursive: true });
+      mkdirSync(path.join(verz, "data"));
+      writeFileSync(da(".prozess"), "{}");
       rmSync(zu("schluessel-epoche.json"));
       expect(lauf(["--trocken"]).code).toBe(0);
+    });
+
+    /* ---- A2: symbolische Links unter data/ (grep -r folgt ihnen nicht) → unklar, fail-closed ---- */
+    it("A2: Link auf eine Personendatei mit zugangRuht außerhalb von data/ → unklar → verweigert (grep -r würde sie übersehen)", () => {
+      const aussen = path.join(tmp, "aussen", "person.json");
+      schreibe(aussen, JSON.stringify({ personen: [{ id: 7, zugangRuht: true }] }));
+      mkdirSync(da("centric", "unter"), { recursive: true });
+      symlinkSync(aussen, da("centric", "unter", "link.json"));
+      const r = lauf();
+      verweigert(r, abbild());
+      expect(r.err).toContain("symbolischer Link in der Ablage");
+      expect(r.alles).not.toContain("link.json");
+    });
+
+    it("A2: Link auf ein Verzeichnis, ein hängender Link und ein Link im Kreis → je unklar → verweigert", () => {
+      const faelle = {
+        verzeichnis: (l) => { mkdirSync(path.join(tmp, "fremd"), { recursive: true }); symlinkSync(path.join(tmp, "fremd"), l); },
+        haengend: (l) => symlinkSync(path.join(tmp, "gibtsnicht"), l),
+        kreis: (l) => symlinkSync(".", l),
+      };
+      for (const [name, anlegen] of Object.entries(faelle)) {
+        const l = da("centric", `link-${name}`);
+        anlegen(l);
+        const r = lauf(["--trocken"]);
+        expect(r.code, `${name}: ${r.alles}`).toBe(3);
+        expect(r.err, name).toContain("symbolischer Link in der Ablage");
+        rmSync(l);
+      }
+    });
+
+    it("A2: ein Ziel mit P0-Schutz wird durch einen Link nicht verweigert (das Ziel prüft selbst); der Pfad data/ selbst darf ein Link sein", () => {
+      mkdirSync(da("centric", "unter"), { recursive: true });
+      symlinkSync(path.join(tmp, "irgendwo"), da("centric", "unter", "link.json"));
+      verweigert(lauf(), abbild());
+      bild(A, ID_A, COMMIT_A, true);
+      const r = lauf(["--trocken"]);
+      expect(r.code, r.alles).toBe(0);
+      expect(r.alles).toMatch(/trägt den P0-Schutz/);
+    });
+
+    /* ---- A2: Fehler der Suchwerkzeuge selbst (Gegenproben zu drei Mutanten des Reviews): PATH-Attrappen für find und grep ---- */
+    const echt = (n) => spawnSync(BASH, ["-c", `command -v ${n}`], { encoding: "utf8" }).stdout.trim();
+    /** Ein Werkzeug im Attrappen-PATH, das scheitert (Exit 2, ohne Ausgabe), wenn die Bedingung (bash) zutrifft; sonst das echte. */
+    const werkzeugScheitertWenn = (name, bedingung, ausgabe = "") => {
+      writeFileSync(path.join(bin, name), `#!/usr/bin/env bash\nfor a in "$@"; do letzt="$a"; done\nif ${bedingung}; then ${ausgabe ? `printf '%s\\n' ${JSON.stringify(ausgabe)}; ` : ""}echo "attrappe: ${name} scheitert" >&2; exit 2; fi\nexec ${echt(name)} "$@"\n`);
+      chmodSync(path.join(bin, name), 0o755);
+    };
+
+    it("A2 (Mutant Z.120): find im Zustandsverzeichnis scheitert → „Zustandsverzeichnis nicht durchsuchbar“ → verweigert", () => {
+      werkzeugScheitertWenn("find", '[[ " $* " == *" -maxdepth "* ]]');
+      const r = lauf();
+      verweigert(r, abbild());
+      expect(r.err).toContain("Zustandsverzeichnis nicht durchsuchbar");
+    });
+
+    it("A2 (Mutant Z.162): find nach Ablage-Schlüsseln in data/ scheitert → „Ablage nicht durchsuchbar“ → verweigert", () => {
+      werkzeugScheitertWenn("find", '[[ " $* " == *" -name "* ]]');
+      const r = lauf();
+      verweigert(r, abbild());
+      expect(r.err).toContain("Ablage nicht durchsuchbar");
+    });
+
+    for (const buch of ["konto-widerrufe.json", "zugang-widerrufe.json"]) {
+      it(`A2 (Mutant Z.146): grep scheitert (Status 2) beim Widerrufbuch ${buch} trotz lesbarer Datei → „Widerrufbuch nicht lesbar“ → verweigert`, () => {
+        werkzeugScheitertWenn("grep", `[[ "$letzt" == */${buch} ]]`);
+        const r = lauf();
+        verweigert(r, abbild());
+        expect(r.err).toContain("Widerrufbuch nicht lesbar");
+      });
+    }
+
+    it("A2: grep über data/ scheitert (Status 2) → „Ablage nicht lesbar“ → verweigert, auch ohne Rechteentzug (also als root)", () => {
+      werkzeugScheitertWenn("grep", '[[ " $* " == *" -rlsF "* ]]');
+      const r = lauf();
+      verweigert(r, abbild());
+      expect(r.err).toContain("Ablage nicht lesbar");
+    });
+
+    it("A2: find nach Links bzw. nach Inhalt von data/ scheitert → je eigene Meldung → verweigert", () => {
+      werkzeugScheitertWenn("find", '[[ " $* " == *" -type l "* ]]');
+      let r = lauf();
+      verweigert(r, abbild());
+      expect(r.err).toContain("Ablage nicht auf Links durchsuchbar");
+      rmSync(path.join(verz, "betrieb-protokoll.log"));
+      werkzeugScheitertWenn("find", '[[ " $* " == *" -mindepth "* ]]');
+      r = lauf();
+      verweigert(r, abbild());
+      expect(r.err).toContain("Ablage nicht auf Inhalt durchsuchbar");
     });
 
     it("der Probelauf scheitert (Docker meldet Fehler) bei vorhandener Spur: das Ziel gilt als ungeschützt → verweigert", () => {

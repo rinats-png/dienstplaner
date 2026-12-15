@@ -584,7 +584,12 @@ Flut falscher Zugangscodes kann eine Neuanmeldung vorübergehend verzögern, ein
     oder Sperrvermerk in der Ablage; `personsperre`/`personfrei` in `konto-widerrufe.json` oder `zugang-widerrufe.json`; eine
     Person mit `zugangRuht` irgendwo in `data/`. **Ebenso, wenn der Zustand nicht eindeutig ist** (fail-closed): `data/` oder
     `zustand/` fehlt oder ist nicht lesbar, eine Datei darin ist nicht lesbar, die Schlüsselepoche ist vorhanden, aber beschädigt,
-    oder der Probelauf am Ziel scheitert. In Meldung und Protokoll stehen nur feste Wörter, nie Dateinamen oder Inhalte. Ein Ziel mit
+    oder der Probelauf am Ziel scheitert. Ebenfalls unklar (K2-Nachbesserung 15.12.2026): ein symbolischer Link unterhalb von `data/` (die
+    Suche nach `zugangRuht` folgt keinen Links; ein Link wird nicht verfolgt, sondern verweigert; der Pfad `data/` selbst darf ein Link
+    sein), ein Datenverzeichnis ganz ohne Eintrag (falscher Pfad oder frischer Host), eine fehlende Schlüsselepoche in `zustand/`, obwohl
+    die Ablage die zugehörige Bindung trägt (Zustandsverzeichnis ersetzt oder falsch eingehängt), und ein Fehler von `find` oder `grep`
+    selbst. Eine fehlende Epoche **ohne** Bindung gilt weiter als unbedenklich: Die Epoche entsteht erst mit dem ersten Sicherungsschlüssel,
+    ein betriebener Stand ohne Schlüssel hat sie nicht. Ebenso ist ein leeres `zustand/` bei vorhandener Ablage ohne Bindung zulässig. In Meldung und Protokoll stehen nur feste Wörter, nie Dateinamen oder Inhalte. Ein Ziel mit
     P0-Schutz (ein späterer Stand, der `widerrufstand.mjs` trägt) wird nicht durch die Sperre verweigert; es prüft den Widerrufstand
     selbst. Der Probelauf ist ein `docker run --rm --pull never --network none --read-only --cap-drop ALL` mit `test -f` auf zwei
     Dateien des Abbilds, ohne Volume.

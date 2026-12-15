@@ -11,7 +11,8 @@
 #    2b. Rücksprungsperre (S3, 15.12.2026): Trägt das Ziel den P0-Schutz des Widerrufstands nicht
 #       (altes Abbild ohne widerrufstand*.mjs) und hat der neuere Stand in data/ oder zustand/ Spuren
 #       hinterlassen (Sperrdatei, Sperrvermerk, Höchststand, Protokoll, personsperre/personfrei im
-#       Kontobuch, Person mit zugangRuht) oder ist der Zustand nicht eindeutig lesbar, wird verweigert
+#       Kontobuch, Person mit zugangRuht) oder ist der Zustand nicht eindeutig lesbar (auch: Link unter data/, data/ ohne
+#       Eintrag, Bindung der Schlüsselepoche in data/ ohne Epoche in zustand/), wird verweigert
 #       (Exit 3, nichts geändert): kein Abbild-Rückweg, Datenrückweg auf dem neueren Stand, sonst R0.
 #       Gilt für jeden Aufruf von ruecksprung.sh, auch von Hand und im Trockenlauf; es gibt keinen Notausstieg.
 #       Grenze: Erzwungen wird das nur HIER. deploy.sh <Digest> (auch mit Status "vorherig") und der Handweg
@@ -58,7 +59,7 @@ for arg in "$@"; do
   case "$arg" in
     --trocken) trocken=1 ;;
     --ohne-label) pruef_args+=(--ohne-label) ;;
-    -h | --hilfe) sed -n '2,45p' "$0"; exit 0 ;;
+    -h | --hilfe) sed -n '2,46p' "$0"; exit 0 ;;
     *) fehler "unbekannter Aufruf: $arg"; exit 2 ;;
   esac
 done
@@ -183,6 +184,37 @@ sp_ruhende_zugaenge() {
   if ((st >= 2)); then sp_unklar+=("Ablage nicht lesbar"); fi
 }
 
+# Symbolische Links unterhalb von data/ (der Pfad selbst darf ein Link sein, find -H löst ihn auf). grep -r folgt Links nicht: Eine
+# Personendatei hinter einem Link bliebe bei zugangRuht unentdeckt. Ein Link wird nicht verfolgt (er könnte aus data/ hinaus-,
+# ins Leere oder im Kreis führen, und der Container sähe sein Ziel anders), sondern gilt als unklar (fail-closed). Der Server
+# legt in der Ablage keine Links an; ein alter Rücksprung ohne Links ist davon nicht berührt.
+sp_ablage_links() {
+  local d="$1" treffer st=0
+  treffer="$(find -H "$d" -type l -print -quit 2>/dev/null)" || st=$?
+  if [[ -n "$treffer" ]]; then sp_unklar+=("symbolischer Link in der Ablage"); fi
+  if ((st != 0)); then sp_unklar+=("Ablage nicht auf Links durchsuchbar"); fi
+}
+
+# Ein Datenverzeichnis ohne jeden Eintrag zeigt keinen Stand, den die Suche prüfen könnte (falsch gesetzter Pfad, frischer Host):
+# unklar. Ein betriebener Stand hat Ablagedateien; der Kandidat ohne frühere Daten hat nichts, worauf ein Abbild-Rückweg führte.
+sp_ablage_leer() {
+  local d="$1" treffer st=0
+  treffer="$(find -H "$d" -mindepth 1 -print -quit 2>/dev/null)" || st=$?
+  if ((st != 0)); then sp_unklar+=("Ablage nicht auf Inhalt durchsuchbar")
+  elif [[ -z "$treffer" ]]; then sp_unklar+=("Datenverzeichnis leer"); fi
+}
+
+# Die Schlüsselepoche entsteht erst mit dem ersten Sicherungsschlüssel; ein betriebener Stand ohne Schlüssel hat sie nicht und
+# ist unbedenklich. Hat aber die Ablage schon die Bindung dazu (centric-sitzungen/skbindung, nur zusammen mit der Epoche angelegt),
+# muss sie im Zustandsverzeichnis stehen: fehlt sie, ist das Zustandsverzeichnis nicht das, zu dem die Ablage gehört (falscher Pfad,
+# nicht eingehängt, ersetzt), und die Widerrufbücher darin sind nicht belastbar: unklar.
+sp_bindung() {
+  local b="$1/centric-sitzungen/skbindung.json" e="$2/schluessel-epoche.json"
+  if [[ -e "$b" || -L "$b" ]] && [[ ! -e "$e" && ! -L "$e" ]]; then
+    sp_unklar+=("Schlüsselepoche fehlt trotz Bindung in der Ablage")
+  fi
+}
+
 # Trägt das Ziel den P0-Schutz? Probelauf ohne Netz, ohne Volume, schreibgeschützt, ohne Rechte; er prüft nur, ob die
 # beiden Module im Abbild liegen (WORKDIR /app, COPY server ./server). Jeder andere Ausgang gilt als "nein".
 sp_ziel_traegt_p0() {
@@ -207,6 +239,8 @@ sp_pruefen() {
     sp_ablage_schluessel "$d" 'widerrufbuch%3Ahoechststand.json*' "Höchststand in der Ablage"
     sp_ablage_schluessel "$d" 'widerrufstand%3Asperre.json*' "Sperrvermerk in der Ablage"
     sp_ruhende_zugaenge "$d"
+    sp_ablage_links "$d"
+    sp_ablage_leer "$d"
   else
     sp_unklar+=("Datenverzeichnis nicht lesbar")
   fi
@@ -217,6 +251,7 @@ sp_pruefen() {
   else
     sp_unklar+=("Zustandsverzeichnis nicht lesbar")
   fi
+  if [[ -d "$d" && -r "$d" && -x "$d" && -d "$z" && -r "$z" && -x "$z" ]]; then sp_bindung "$d" "$z"; fi
 
   if ((${#sp_spuren[@]} == 0 && ${#sp_unklar[@]} == 0)); then
     hinweis "Rücksprungsperre: keine Spur des neueren Stands in data/ und zustand/, Zustand eindeutig lesbar."

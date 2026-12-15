@@ -492,10 +492,12 @@ describe.skipIf(!BASH)("ruecksprung.sh", { timeout: 60_000 }, () => {
     bild(A, ID_A, COMMIT_A);
     bild(B, ID_B, COMMIT_B);
     container({ image: ID_B });
-    // S3: Die Rücksprungsperre liest data/ und zustand/ (leer = keine Spur des neueren Stands); fehlen sie, ist der Zustand
+    // S3: Die Rücksprungsperre liest data/ und zustand/ (zustand/ leer = keine Spur des neueren Stands); fehlen sie, ist der Zustand
     // nicht eindeutig und der Rücksprung wird verweigert (pruefungen/ruecksprungsperre.test.js).
-    mkdirSync(path.join(verz, "data"), { recursive: true });
+    mkdirSync(path.join(verz, "data", "centric"), { recursive: true });
     mkdirSync(path.join(verz, "zustand"), { recursive: true });
+    // K2-Nachbesserung A2: Ein Datenverzeichnis ganz ohne Eintrag gilt als unklar (kein betriebener Stand, ggf. falscher Pfad); ein alter Stand hat Ablagedateien.
+    writeFileSync(path.join(verz, "data", "centric", "raum%3Aprobe%3A2026-08.json"), "{}");
   });
 
   it("springt auf vorherig: .env, compose up --pull never, healthy, Digest, Protokoll", () => {
