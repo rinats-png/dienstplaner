@@ -1630,3 +1630,17 @@ Die Freigabevorlage der VPS-Messung wird mit den echten Werten erzeugt (`vorlage
 Werten geprüft (`vorlage-pruefen.mjs <Vorlage>`); sie liegt außerhalb des Repositorys. Jede Änderung an `werkzeug/vps-messung/`
 ändert die Prüfsumme des Pakets: Die Vorlage ist dann neu zu erzeugen und zu prüfen. Die Prüfung ist mit jedem gültigen Wert
 gleich streng; ein ungültiger Wert (etwa mit Leerzeichen) bricht sie ab.
+
+**Abweichungen zum früheren Verhalten (ehrlich, K2-Nachbesserung 15.12.2026):**
+- `werkzeug/vps-messung/ablauf.sh` leitet den Messordner ohne `CENTRIC_VM_BASIS` jetzt aus dem Ort des Skripts ab (Ordner oberhalb von
+  `kit/`, dessen Name mit `centric-vm` beginnt); sonst gilt der neutrale Beispielwert statt des früher fest eingetragenen Ordners. Im
+  vorgesehenen Paketaufbau ergibt sich derselbe Pfad wie bisher. Liegt das Kit anders und ist die Variable nicht gesetzt, legt `anlegen`
+  einen Beispielordner an; die Schutzprüfung (`basis_pruefen`: Name mit `centric-vm`, nie der Produktionsordner, kein `..`) bleibt.
+- `vorlage-pruefen.mjs` prüft `CENTRIC_VM_BASIS` jetzt nach derselben Regel wie `ablauf.sh` (`pruefungen/vps-messung.test.js` vergleicht
+  beide); bisher genügte jeder absolute Pfad. Ein abweichender Wert bricht das Werkzeug beim Laden ab.
+- `ALARM_REPO` in `werkzeug/sicherung-alarm/server-lauf.sh` ist ein **Platzhalter** (`$HOME/sicherungsarchiv`), kein echter Pfad. Ohne
+  `alarm.env`-Eintrag und ohne dort vorhandenes Archiv wird der Lagebericht nicht veröffentlicht (`ALARM_LAGEBERICHT_VEROEFFENTLICHEN=ja`
+  bleibt dann wirkungslos, es fällt nur über den Totmann auf). Bei der Einrichtung ist `ALARM_REPO` zu setzen und zu prüfen.
+- Die Prüfung der echten Freigabevorlage in `pruefungen/vps-messung.test.js` läuft nur, wenn die Vorlage gefunden wird (`VPS_VORLAGE`
+  oder `CENTRIC_VM_ABLAGE`); sonst meldet der Lauf „NICHT GEPRÜFT“ und weist den Test als übersprungen aus. Eine nicht geprüfte Vorlage
+  ist keine geprüfte: Vor jeder VPS-Messung die Werte setzen, die Vorlage neu erzeugen und den Test mit gefundener Vorlage grün sehen.
