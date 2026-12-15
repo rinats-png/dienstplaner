@@ -152,10 +152,18 @@ Wer nur das Image auf einen Stand vor der Rücksprung-Sperre zurückstellt (z. B
 den Schutz des Widerrufstands auf: Der ältere Stand kennt weder Sperre noch Höchststand noch die Ruhe von Zugängen. Zugänge, die der
 neuere Stand nur per Sperre geschlossen hielt (u. a. die Leitungen), sind dann offen. **Regel (15.12.2026): Nach dem ersten relevanten
 Schreibvorgang des neueren Stands gibt es keinen Abbild-Rückweg auf das alte ungeschützte Abbild.** `deploy/ruecksprung.sh`
-verweigert ihn technisch (Exit 3, auch von Hand und im Trockenlauf; Einzelheiten und Liste der Spuren: BETRIEBSHANDBUCH.md §4).
+verweigert ihn selbst (Exit 3, auch von Hand und im Trockenlauf; Einzelheiten und Liste der Spuren: BETRIEBSHANDBUCH.md §4).
+Das gilt nur für `deploy/ruecksprung.sh`. Ein Aufruf von `deploy/deploy.sh` mit dem Digest des alten Abbilds und der Handweg (`.env` und
+`docker compose up`) kennen die Sperre nicht; sie werden durch den **Sperrlisteneintrag** gehalten (Nr. 0 unten, eine Betriebsregel).
 Die Meldung lautet sinngemäß: kein Abbild-Rückweg; Datenrückweg auf dem Kandidaten nach Anleitung, bei nicht behebbarem Defekt Dienst
 aus (R0).
 
+0. **Vor der Auslieferung des Kandidaten (verbindlich, Betriebsregel):** Alle Abbilder ohne P0-Schutz (`006029bd`, `ad832920` und
+   jedes weitere mit Status `aktiv` oder `vorherig`) stehen in der Freigabeliste `FREIGEGEBENE-IMAGES.md` auf dem VPS auf
+   `gesperrt` (Zelle Status, Zelle Grund gefüllt; Format und Kontrolle: BETRIEBSHANDBUCH.md §4, „Verbindlicher Betriebsschritt“).
+   Erst dann verweigern `deploy/deploy.sh` und `deploy/ruecksprung.sh` beide ein solches Abbild; ohne diesen Eintrag liefert `deploy/deploy.sh` das alte
+   Abbild aus. Folge: Auch vor dem ersten Schreiben des Kandidaten gibt es dann keinen Abbild-Rückweg mehr, nur R0 oder den
+   Datenrückweg (Nr. 1 und 2). Eine zusätzliche Prüfung in `deploy/deploy.sh` ist eine ausstehende Betreiberentscheidung.
 1. **Datenrückweg auf dem neueren Stand:** Das Abbild bleibt. Daten wie in Abschnitt 3a dieser Anleitung, Schritt 2 oder 3, wiederherstellen
    (`wiederherstellen … --widerrufstand <Marke>`, mit Kopie der Widerrufbücher außer Haus); der Server startet **gesperrt**, danach bei
    gestopptem Dienst `widerrufstand-freigeben` (BETRIEBSHANDBUCH.md §5.2a). `zustand/` nie zurückspielen oder zurücktauschen: sonst sind
@@ -168,7 +176,8 @@ aus (R0).
    Einladungen, die nur in `data/` stehen (BETRIEBSHANDBUCH.md §4).
 
 Zulässig bleibt der Rücksprung, solange der neuere Stand nichts hinterlassen hat (er ist nie gesund geworden) und der Zustand
-eindeutig lesbar ist, sowie ein Rücksprung auf ein Abbild, das den P0-Schutz selbst trägt.
+eindeutig lesbar ist, sowie ein Rücksprung auf ein Abbild, das den P0-Schutz selbst trägt. Beides gilt nur für ein Ziel, das nicht
+nach Nr. 0 gesperrt ist; ein gesperrtes Abbild ist nie ein Ziel.
 
 ## 4. Probe-Restore-Routine
 

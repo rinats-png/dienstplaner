@@ -552,3 +552,52 @@ describe.skipIf(!BASH)("Rücksprungsperre in deploy/ruecksprung.sh", { timeout: 
     });
   });
 });
+
+/* ==========================================================================
+   (g) Dokumentation: Sperrlistenschritt und ehrliche Abgrenzung (K2-Nachbesserung B2, Review 15.12.2026)
+   deploy.sh liefert auch einen „vorherig“-Digest aus und kennt die Sperre nicht. Die Lücke ist ohne Codeänderung an deploy.sh nur
+   durch die Betriebsregel „Sperrliste“ zu schließen. Die Dokumentation muss den Schritt nennen und darf nicht „technisch erzwungen“
+   für mehr behaupten als für ruecksprung.sh. Rein lesend, ohne Docker.
+   ========================================================================== */
+describe("(g) Dokumentation nennt den Sperrlistenschritt und behauptet keine Erzwingung außerhalb von ruecksprung.sh", () => {
+  const doc = (n) => readFileSync(path.join(WURZEL, n), "utf8").replace(/\r\n/g, "\n");
+  const BH = "docs/BETRIEBSHANDBUCH.md";
+  const NENNEN = {
+    [BH]: [/Verbindlicher Betriebsschritt VOR der Auslieferung des Kandidaten/, /FREIGEGEBENE-IMAGES\.md/, /\bgesperrt\b/, /Digest \| Commit \| Datum \| Abnahmebericht \| Status \| Grund/,
+      /deploy\.sh sha256:<alt> --trocken/, /Exit 3/, /ausstehende\s+Betreiberentscheidung/, /006029bd/, /ad832920/],
+    "docs/RESTORE-ANLEITUNG.md": [/Sperrlisteneintrag/, /\bgesperrt\b/, /006029bd/, /ad832920/, /ausstehende Betreiberentscheidung/],
+    "docs/DEPLOY-AUTOMATISIERUNG.md": [/Sperrliste/, /\bgesperrt\b/, /keine\*\* eigene Spurenprüfung/, /ausstehende\nBetreiberentscheidung/],
+    "docs/INCIDENT-RUNBOOK.md": [/\bgesperrt\b/, /deploy\.sh sha256:<altes Abbild>/, /Betriebsregel/],
+    "BEREITSTELLUNG.md": [/Sperrliste/, /\bgesperrt\b/, /006029bd/],
+  };
+  for (const [datei, muster] of Object.entries(NENNEN)) {
+    it(`${datei} nennt den Sperrlistenschritt`, () => {
+      const t = doc(datei);
+      const fehlend = muster.filter((m) => !m.test(t)).map(String);
+      expect(fehlend, `${datei}: Aussage nicht mehr auffindbar (umformuliert?)`).toEqual([]);
+    });
+  }
+
+  it("keine Dokumentation und kein Skriptkopf behauptet die Rücksprungsperre als technisch erzwungen, ohne sie auf ruecksprung.sh zu beschränken", () => {
+    const dateien = [BH, "docs/RESTORE-ANLEITUNG.md", "docs/DEPLOY-AUTOMATISIERUNG.md", "docs/INCIDENT-RUNBOOK.md", "BEREITSTELLUNG.md", "deploy/ruecksprung.sh"];
+    const schlecht = [];
+    for (const d of dateien) {
+      doc(d).split("\n").forEach((zeile, i) => {
+        if (!/(technisch erzwungen|verweigert ihn technisch|Technisch erzwungen)/.test(zeile)) return;
+        if (/nicht\s+(nur\s+)?(durch\s+)?(technisch\s+)?erzwungen|nicht technisch erzwungen/.test(zeile)) return;
+        schlecht.push(`${d}:${i + 1}: ${zeile.trim().slice(0, 120)}`);
+      });
+    }
+    expect(schlecht, schlecht.join("\n")).toEqual([]);
+  });
+
+  it("die Abgrenzung nennt, dass die Sperre nur in ruecksprung.sh erzwungen wird und deploy.sh sie nicht kennt", () => {
+    const bh = doc(BH);
+    expect(bh).toMatch(/Erzwungen ist die Sperre \*\*nur in `ruecksprung\.sh`\*\*/);
+    expect(bh).toMatch(/`deploy\.sh sha256:<älteres Abbild>`/);
+    const rs = doc("deploy/ruecksprung.sh");
+    expect(rs).toMatch(/Erzwungen wird das nur HIER\. deploy\.sh/);
+    // deploy.sh selbst bleibt unverändert: ohne Codeänderung an dem geschützten Pfad
+    expect(doc("deploy/deploy.sh")).not.toMatch(/rücksprungsperre|sp_pruefen|zugangRuht/i);
+  });
+});

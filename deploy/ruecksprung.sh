@@ -13,7 +13,10 @@
 #       hinterlassen (Sperrdatei, Sperrvermerk, Höchststand, Protokoll, personsperre/personfrei im
 #       Kontobuch, Person mit zugangRuht) oder ist der Zustand nicht eindeutig lesbar, wird verweigert
 #       (Exit 3, nichts geändert): kein Abbild-Rückweg, Datenrückweg auf dem neueren Stand, sonst R0.
-#       Gilt für jeden Aufruf, auch von Hand und im Trockenlauf; es gibt keinen Notausstieg.
+#       Gilt für jeden Aufruf von ruecksprung.sh, auch von Hand und im Trockenlauf; es gibt keinen Notausstieg.
+#       Grenze: Erzwungen wird das nur HIER. deploy.sh <Digest> (auch mit Status "vorherig") und der Handweg
+#       (.env + docker compose up) kennen die Sperre nicht; sie werden durch die Betriebsregel "Sperrliste"
+#       gehalten: Abbilder ohne P0-Schutz stehen in FREIGEGEBENE-IMAGES.md auf "gesperrt" (docs/BETRIEBSHANDBUCH.md §4).
 #    3. Härtung der aufgelösten Konfiguration mit dem Ziel prüfen (haertung-pruefen.sh config,
 #       W88 F14e); Abweichung → verweigert, nichts geändert. Dann .env sichern
 #       (.env.vor-ruecksprung-<UTC>), IMAGE_DIGEST setzen.
@@ -55,7 +58,7 @@ for arg in "$@"; do
   case "$arg" in
     --trocken) trocken=1 ;;
     --ohne-label) pruef_args+=(--ohne-label) ;;
-    -h | --hilfe) sed -n '2,42p' "$0"; exit 0 ;;
+    -h | --hilfe) sed -n '2,45p' "$0"; exit 0 ;;
     *) fehler "unbekannter Aufruf: $arg"; exit 2 ;;
   esac
 done

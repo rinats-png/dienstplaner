@@ -357,6 +357,59 @@ describe.skipIf(!BASH)("deploy.sh gegen Docker-Stub", { timeout: 180000 }, () =>
     expect(containerStatus()).toBe("running");
   });
 
+  /* K2-Nachbesserung B2 (Review 15.12.2026): deploy.sh liefert auch einen Digest mit Status „vorherig“ aus und kennt die
+     Rücksprungsperre von ruecksprung.sh nicht. Geschlossen wird das ohne Codeänderung an deploy.sh durch die Betriebsregel:
+     jedes Abbild ohne P0-Schutz steht in der Freigabeliste auf „gesperrt“ (docs/BETRIEBSHANDBUCH.md §4). */
+  describe("B2: Auslieferung eines älteren Abbilds ohne P0-Schutz (Betriebsregel Sperrliste)", () => {
+    /* Lage nach der Auslieferung des Kandidaten: aktiv = A (neu, läuft), das Vorgängerabbild B ist alt; der neue Stand hat Spuren hinterlassen. */
+    const nachKandidat = (statusB, grund = "") => {
+      writeFileSync(path.join(verz, "FREIGEGEBENE-IMAGES.md"), liste([[A, COMMIT_A, "aktiv"], [B, COMMIT_B, statusB, grund]]));
+      writeFileSync(path.join(verz, ".env"), ENV_START.replace(`IMAGE_DIGEST=${B}`, `IMAGE_DIGEST=${A}`));
+      writeFileSync(path.join(stubDir, "container", "image"), ID_A + "\n");
+      mkdirSync(path.join(verz, "zustand"), { recursive: true });
+      writeFileSync(path.join(verz, "zustand", "widerrufstand-sperre.json"), "{}");
+      writeFileSync(path.join(verz, "zustand", "widerrufstand-hoechststand.json"), "{}");
+    };
+
+    it("Sperrliste: Eintrag „gesperrt“ für das alte Abbild → deploy.sh Exit 3, auch im Trockenlauf, nichts verändert", () => {
+      nachKandidat("gesperrt", "kein P0-Schutz des Widerrufstands");
+      const vorher = env();
+      for (const zusatz of [[], ["--trocken"], ["--bei-fehler=ruecksprung"]]) {
+        const r = lauf([B, ...zusatz]);
+        expect(r.code, r.alles).toBe(3);
+        expect(r.alles).toMatch(/GESPERRT/);
+        expect(aufrufe()).not.toMatch(/^(pull|compose|run|exec)/m);
+        expect(env()).toBe(vorher);
+        expect(containerBild()).toBe(ID_A);
+      }
+    });
+
+    it("Sperrliste: ein Digest-Präfix (mindestens 8 Hex) sperrt jedes Abbild, dessen Digest damit beginnt", () => {
+      writeFileSync(path.join(verz, "FREIGEGEBENE-IMAGES.md"), liste([[A, COMMIT_A, "aktiv"], [B.slice(0, 15), COMMIT_B, "gesperrt", "kein P0-Schutz"]]));
+      const r = lauf([B]);
+      expect(r.code, r.alles).toBe(3);
+      expect(r.alles).toMatch(/GESPERRT/);
+    });
+
+    it("Rücksprungweg bleibt dicht: ruecksprung.sh findet bei gesperrtem Vorgänger kein Ziel (Exit 3)", () => {
+      nachKandidat("gesperrt", "kein P0-Schutz des Widerrufstands");
+      const r = spawnSync(BASH, [p(path.join(DEPLOY, "ruecksprung.sh"))], { encoding: "utf8",
+        env: { ...process.env, PATH: bin + path.delimiter + process.env.PATH, STUB_DIR: p(stubDir), CENTRIC_VERZ: p(verz),
+          CENTRIC_FREIGABEN: p(path.join(verz, "FREIGEGEBENE-IMAGES.md")) } });
+      expect(r.status, r.stdout + r.stderr).toBe(3);
+      expect(env()).toContain(`IMAGE_DIGEST=${A}`);
+    });
+
+    it("KENNZEICHNUNG DER OFFENEN LÜCKE: ohne Sperrlisteneintrag liefert deploy.sh das Vorgängerabbild trotz Spuren aus (Betreiberentscheidung offen)", () => {
+      /* Dieser Test hält fest, WAS NICHT durch Code geschützt ist: deploy.sh hat keine eigene Spurenprüfung. Entscheidet der Betreiber
+         für die Prüfung in deploy.sh (geschützter Pfad), kippt diese Erwartung zu Exit 3 und der Test ist dann umzuschreiben. */
+      nachKandidat("vorherig");
+      const r = lauf([B, "--trocken"]);
+      expect(r.code, r.alles).toBe(0);
+      expect(r.alles).toContain("TROCKENLAUF");
+    });
+  });
+
   it("nicht freigegebener Digest und Tag statt Digest: abgelehnt", () => {
     expect(lauf(["sha256:" + "c".repeat(64)]).code).toBe(4);
     expect(lauf(["latest"]).code).toBe(2);

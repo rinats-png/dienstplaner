@@ -160,7 +160,10 @@ ungewöhnliche Lesezugriffe, fremde Änderungen an Rollen.
   Stand kennt weder die Sperre noch den Höchststand noch die Ruhe von Zugängen; Zugänge, die der neuere Stand nur per Sperre
   geschlossen hielt (u. a. die Leitungen), wären danach offen. `ruecksprung.sh` verweigert ihn (Exit 3, auch von Hand und im
   Trockenlauf, ohne Notausstieg), sobald Spuren des neueren Stands vorliegen oder der Zustand nicht eindeutig lesbar ist
-  (BETRIEBSHANDBUCH.md §4). Dann: **Datenrückweg auf dem neueren Stand** (`wiederherstellen … --widerrufstand <Marke>`, danach
+  (BETRIEBSHANDBUCH.md §4). Das erzwingt nur `ruecksprung.sh`: `deploy.sh sha256:<altes Abbild>` und der Handweg kennen die
+  Sperre nicht. Sie sind nur dicht, wenn vor der Auslieferung des Kandidaten alle Abbilder ohne P0-Schutz in
+  `FREIGEGEBENE-IMAGES.md` auf `gesperrt` gesetzt wurden (Betriebsregel, BETRIEBSHANDBUCH.md §4); im Ernstfall nie ein altes
+  Abbild von Hand oder mit `deploy.sh` starten. Dann: **Datenrückweg auf dem neueren Stand** (`wiederherstellen … --widerrufstand <Marke>`, danach
   `widerrufstand-freigeben`, RESTORE-ANLEITUNG.md §3b), bei nicht behebbarem Defekt **R0** (`./abschalten.sh`, Dienst aus). Die
   Notfallregel „Zugänge im alten Abbild sperren“ ist ausgeschlossen (irreversible Massenwiderrufung). `zustand/` nie zurücktauschen.
 

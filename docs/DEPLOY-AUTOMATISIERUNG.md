@@ -39,7 +39,20 @@ nicht sicher erreicht — sofort von Hand nachsehen. `ruecksprung.sh` hat eine
 eigene Rücksprungsperre (15.12.2026): Ein Ziel ohne P0-Schutz des Widerrufstands
 wird verweigert, sobald der neuere Stand Spuren in `data/` oder `zustand/`
 hinterlassen hat oder der Zustand nicht eindeutig lesbar ist; dann gilt R0
-(BETRIEBSHANDBUCH.md §4).
+(BETRIEBSHANDBUCH.md §4). Diese Sperre erzwingt nur `ruecksprung.sh` selbst.
+`deploy.sh` hat **keine** eigene Spurenprüfung: Ein Aufruf mit dem Digest eines
+älteren Abbilds mit Status `vorherig` (oder `aktiv`) wird ausgeliefert. Gehalten
+wird das durch die **Betriebsregel Sperrliste** (verbindlicher Schritt vor jeder
+Auslieferung eines Kandidaten mit P0-Schutz): Alle Abbilder ohne P0-Schutz
+stehen in `FREIGEGEBENE-IMAGES.md` auf `gesperrt` (Status-Zelle, Grund Pflicht,
+Einträge nie löschen), dann endet `deploy.sh` mit Exit 3, ebenso `digest-pruefen.sh`
+und `ruecksprung.sh`. Folge: Es gibt dann keinen Eintrag `vorherig` ohne
+P0-Schutz, ein Fehler der Auslieferung führt zu R0 statt zum Rücksprung, und ein
+Fehler nach dem Anhalten und vor dem Wechsel startet den gesperrten bisherigen
+Stand nicht wieder (R0). Format, Kontrollbefehle und Reihenfolge: BETRIEBSHANDBUCH.md §4.
+Eine zusätzliche Prüfung in `deploy.sh` (Vorschlag: dieselbe Spurenprüfung vor
+der Auslieferung eines `vorherig`-Digests) ist eine **ausstehende
+Betreiberentscheidung**; `deploy/deploy.sh` ist ein geschützter Pfad.
 
 **Trockenlauf** (`--trocken` bzw. Eingabe `trocken`): Schritte 1–3 ohne Pull,
 dann der Plan. Kein Stop, keine Sicherung, keine `.env`, kein Protokoll.
@@ -169,8 +182,10 @@ nur `contents: read`.
 ## 4. Ablauf einer Auslieferung
 
 1. Bild bauen (Auslieferung mit `bauen`), abnehmen, Digest in
-   `FREIGEGEBENE-IMAGES.md` als `aktiv` (bisheriges → `vorherig`) eintragen,
-   die Liste auf den VPS kopieren.
+   `FREIGEGEBENE-IMAGES.md` als `aktiv` eintragen, das bisherige `aktiv` und
+   `vorherig` ohne P0-Schutz auf `gesperrt` setzen (Sperrliste, nicht `vorherig`;
+   BETRIEBSHANDBUCH.md §4), die Liste auf den VPS kopieren und mit
+   `./deploy.sh sha256:<alt> --trocken` (muss Exit 3 liefern) kontrollieren.
 2. Auslieferung starten: `bauen` aus, `ausliefern` an, `digest`, erst
    `trocken` an. Freigabe in der Umgebung erteilen. Log lesen.
 3. Dasselbe ohne `trocken`. Bei Fehler steht der Dienst (R0) — Ursache klären,

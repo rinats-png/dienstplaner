@@ -227,6 +227,11 @@ Compose lädt im App-Verzeichnis `compose.override.yml` ohne `-f` von selbst. F�
 ausdrückliche Aufruf aus [ABLAUF-E8-DEPLOY.md](docs/acc45/ABLAUF-E8-DEPLOY.md) (W77):
 `docker compose -f compose.yml -f compose.override.yml up -d --pull never --force-recreate centric-dp-web`.
 
+**Sperrliste (Betriebsregel ab 15.12.2026):** Vor der Auslieferung eines Kandidaten mit P0-Schutz des Widerrufstands werden alle
+früheren Abbilder ohne diesen Schutz (u. a. `006029bd`, `ad832920`) in `FREIGEGEBENE-IMAGES.md` auf `gesperrt` gesetzt
+(Format und Kontrolle: `docs/BETRIEBSHANDBUCH.md` §4). Nur so lehnen `deploy.sh`, `digest-pruefen.sh` und `ruecksprung.sh` sie ab; die Handschritte
+dieses Abschnitts (`.env` und `docker compose up`) prüft kein Code.
+
 `digest-pruefen.sh` prüft Format, Eintrag und Status in der Liste, Sperre (auch
 per Präfix und auf die Bild-ID), ob das Bild lokal liegt, und ob das Label
 `org.opencontainers.image.revision` zum Commit der Liste passt. Bilder vor WP-03
