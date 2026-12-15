@@ -10,7 +10,7 @@
    dieselbe Schichtfolge, es ist also nie jemand als Ersatz frei). Mit --konflikte K ist die Schichtfolge je Einheit versetzt und im
    Zielmonat stehen nur K Ruhezeit-Paare (Spät-, am Folgetag Frühdienst): damit ist eine Übernahme messbar.
 
-     werkzeug/p03-verbessern.sh --personen 175 --monate 24 [--laeufe 3] [--code <Ordner mit server.mjs>]
+     werkzeug/p03-verbessern.sh --personen <N> --monate <M> [--laeufe <L>] [--code <Ordner mit server.mjs>]
                                 [--monat 2027-01] [--konflikte 0] [--auswahl alle|eine] [--ohne-stempel]
    ========================================================================== */
 import { spawn } from "node:child_process";

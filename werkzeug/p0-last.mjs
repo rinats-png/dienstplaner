@@ -12,7 +12,7 @@
    ein Lauf abstürzt oder eine Prüfung fehlschlägt (`befunde`); eine Absage
    mit 503/429 ist kein Befund, mit --wiederholen am Ende doch.
 
-     werkzeug/p0-last.sh -- --personen 150 --monate 24 [--parallel 50]
+     werkzeug/p0-last.sh -- --personen <N> --monate <M> [--parallel <K>]
        [--laeufe 3] [--ablauf stempel|voll|lesen|zeit [--abrufe 24] [--kbs R]] [--wiederholen] [--spur]
        [--code <Ordner mit server.mjs>] [--segmentweise] [--kerne 3] [--teilput 20] [--profil]
        [--wellen 2]  (Welle 1 „start“, Welle 2 „ende“)  [--schalter CENTRIC_…,…]  [--gc]  [--nebenher N]

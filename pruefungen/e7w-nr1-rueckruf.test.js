@@ -12,7 +12,7 @@
    Jeder Test baut seinen eigenen Raum; die Uhr läuft nur vorwärts (vi.setSystemTime). Keine Geheimnisse, kein Netz.
 
    scrypt rechnet hier mit kleinsten Kennwerten: Jeder Fall richtet mehrere Zugänge mit Wiederherstellungscodes ein (30 bis
-   60 Ableitungen zu rund 32 MB), die Dauer hing damit an der Rechnerlast. Geprüft wird der Ablauf, nicht die Ableitung;
+   60 Ableitungen mit hohem Speicherbedarf), die Dauer hing damit an der Rechnerlast. Geprüft wird der Ablauf, nicht die Ableitung;
    deren Kennwerte prüfen passwoerter.test.js und konto-wiederherstellung-kern.test.js. Ebenso entfällt hier das fsync
    (150 bis 420 je Fall, Dauer hängt an der Plattenlast): geschrieben und gelesen wird wie sonst, nur ohne Warten auf die Platte.
    ========================================================================== */

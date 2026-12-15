@@ -68,7 +68,7 @@ const N = 30;
 let wurzel, laden, daten, B, LG;
 const tokens = [];
 let leitungGross, leitungGross2;
-/* Drei Räume über der Schwelle (rund 2 MB) mit je drei Konten der Leitung: mittel[raum][konto]. */
+/* Drei Räume über der Schwelle mit je drei Konten der Leitung: mittel[raum][konto]. */
 const mittel = [];
 let mittelZweiteSitzung;
 const tokensK = [];
@@ -111,7 +111,7 @@ beforeAll(async () => {
   await B.bestandSchreiben(laden(), RAUM, bestand(Array.from({ length: N }, (_, i) => person(i))), { durch: "Pruefung" });
   for (let i = 0; i < N; i++)
     tokens.push(await anmelden(`LAST-${String(i).padStart(4, "0")}-0001`, { bestand: RAUM, rolle: "mitarbeiter", person: `p${i}` }));
-  /* Großer Bestand: Platzhalter in den Abweichungen, bis er über der Schwelle liegt (rund 36 MB). */
+  /* Großer Bestand: Platzhalter in den Abweichungen, bis er über der Schwelle liegt. */
   const gross = bestand([person(0, "leitung")]);
   for (let i = 0; i < 1200; i++) gross.mandanten[0].abweichungen[`p0|${tagePlus("2024-01-01", i)}`] = `F${"ü".repeat(15000)}`;
   await B.bestandSchreiben(laden(), GROSS, gross, { durch: "Pruefung" });

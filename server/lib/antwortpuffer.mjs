@@ -2,9 +2,8 @@
    OFFENE ANTWORTEN BEGRENZEN (je Prozess)
 
    Die Antwort auf das Lesen des Bestands liegt im Speicher, bis die Gegenstelle
-   sie abgeholt hat — bei großen Betrieben über hundert Megabyte, außerhalb des
-   Heaps und damit unsichtbar für die Lesegrenze. Wenige langsame Abrufe
-   beendeten so den Prozess.
+   sie abgeholt hat — außerhalb des Heaps und damit unsichtbar für die
+   Lesegrenze. Darum wird der dafür belegte Speicher hier begrenzt.
 
    Darum liegt eine große Antwort hier, in Stücken, und wird angerechnet, bis
    das Stück gesendet ist oder der Abruf endet:
@@ -36,7 +35,7 @@ import { LESEN_BELEGT } from "./lesegrenze.mjs";
 export const ANTWORTPUFFER = {
   /** Ab dieser Größe des Raums auf der Platte wird die Antwort so gehalten. */
   abBytes: 1024 * 1024,
-  /** Anteil der Heapgrenze, den offene Antworten belegen dürfen (bei 512 MiB rund 65 MB). */
+  /** Anteil der Heapgrenze, den offene Antworten belegen dürfen. */
   anteil: 0.25,
   /** Reserve für Räume ohne offene Antwort, als Anteil am Budget. */
   reserve: 0.25,
