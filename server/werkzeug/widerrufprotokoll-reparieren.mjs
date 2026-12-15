@@ -12,7 +12,7 @@
    Liegt unter server/, damit es im Produktionsbild steht. Nur bei gestopptem Server (Prozesssperre), Aufruf im Bild:
 
      docker compose run --rm --no-deps centric-dp-web node server/werkzeug/widerrufprotokoll-reparieren.mjs befund
-       [--kopie <Datei>] [--ohne-nachweis-ab-jetzt]
+       [--kopie <Datei>]
      … reparieren (dieselben Angaben) --aktenzeichen … --bestaetigung <Abdruck aus befund>
 
    befund        ändert nichts: Zustand der Datei, jede unlesbare Zeile (Nummer, Art, Prüfsumme, lesbare Felder), was sich
@@ -22,9 +22,6 @@
                  Dateiende an (nichts wird gelöscht oder ersetzt), 4. protokolliert im Vorgangsbuch.
                  Lässt sich zu einer Zeile nichts nachweisen, geschieht nichts weiter: Die Sperre bleibt.
    --kopie       eine Kopie des Protokolls aus der Sicherung; sie muss mit allen heilen Zeilen übereinstimmen.
-   --ohne-nachweis-ab-jetzt
-                 ausdrücklich, nur wenn sonst nichts nachweisbar ist: Bestehende Zugänge bleiben für „entsperren“ gesperrt,
-                 nur nach der Reparatur angelegte werden wieder entsperrbar.
 
    Betreibercode und Code aus der App werden abgefragt (nicht angezeigt), nie als Argument angenommen. Reparieren nur an
    einem Terminal. Ausgang: 0 = erledigt, 1 = abgelehnt oder Fehler.
@@ -54,9 +51,8 @@ const SCHRITT = "protokoll-reparatur";
 function argumente(argv) {
   const [wort, ...rest] = argv;
   if (wort !== "befund" && wort !== "reparieren") throw new Abgewiesen("Erstes Wort: befund oder reparieren.");
-  /** @type {Record<string, any>} */ const a = { befehl: wort, ohneNachweisAbJetzt: false };
+  /** @type {Record<string, any>} */ const a = { befehl: wort };
   for (let i = 0; i < rest.length; i++) {
-    if (rest[i] === "--ohne-nachweis-ab-jetzt") { a.ohneNachweisAbJetzt = true; continue; }
     const name = WERTE[rest[i]];
     if (!name || i + 1 >= rest.length || rest[i + 1].startsWith("--") || a[name] !== undefined)
       throw new Abgewiesen("Unbekanntes, doppeltes oder unvollständiges Argument (Stelle " + (i + 2) + ").");
@@ -103,8 +99,7 @@ const ART = {
   siegel: () => "Reparaturvermerk mit falschem Siegel (Veränderung nicht ausgeschlossen)",
 };
 const GRUND = { kopie: "Kopie aus der Sicherung (alle heilen Zeilen stimmen überein)",
-  zeilenanfang: "Zeilenanfang (lesbares Anfangsstück der Zeile)", folgezeile: "Folgezeile (die Datei wird nur angehängt; Obergrenze)",
-  "ohne-nachweis": "ohne Nachweis, ausdrücklich ab dem Zeitpunkt der Reparatur" };
+  zeilenanfang: "Zeilenanfang (lesbares Anfangsstück der Zeile)", folgezeile: "Folgezeile (die Datei wird nur angehängt; Obergrenze)" };
 
 /** Nur Zeit, Weg und Befehl der beschädigten Zeile: nie ihr Inhalt. */
 function lesbar(z) {
@@ -119,7 +114,7 @@ function lesbar(z) {
 function wirkungText(e) {
   if (e.ohneAm === null) return `keine Wirkung (die Zeile nennt keinen Lauf ohne Widerrufstand). Grundlage: ${GRUND[e.grundlage]}`;
   return `als Lauf ohne Widerrufstand um ${iso(e.ohneAm)} behandeln${e.vorsorglich ? " (vorsorglich, Obergrenze)" : ""}. Grundlage: ${GRUND[e.grundlage]}`
-    + (e.grundlage === "ohne-nachweis" ? ". Bestehende Zugänge bleiben für „entsperren“ gesperrt; nur nach der Reparatur angelegte werden wieder entsperrbar" : "");
+;
 }
 
 /** Zeiten der Kennzeichen „ohne Widerrufstand“ an den Zugängen (Gegenprobe; nur lesend). */
@@ -189,9 +184,8 @@ export async function ausfuehren(argv, env, { eingabe, terminal, jetzt = new Dat
       const fehler = kopiePruefen(ist, kopie);
       if (fehler) return nein(`${fehler} Nichts geschehen.`);
     }
-    const plan = reparaturPlanen(ist, { kopie, jetzt, ohneNachweisAbJetzt: a.ohneNachweisAbJetzt });
-    const abdruck = reparaturAbdruck({ dateiSha256: ist.dateiSha256, kopieSha256: kopie ? kopie.dateiSha256 : null,
-      ohneNachweisAbJetzt: a.ohneNachweisAbJetzt, plan });
+    const plan = reparaturPlanen(ist, { kopie, jetzt });
+    const abdruck = reparaturAbdruck({ dateiSha256: ist.dateiSha256, kopieSha256: kopie ? kopie.dateiSha256 : null, plan });
     const machbar = !plan.unreparierbar.length && !plan.zuViele;
 
     if (a.befehl === "befund") {
@@ -214,7 +208,7 @@ export async function ausfuehren(argv, env, { eingabe, terminal, jetzt = new Dat
           zeilen.push("    Siegel falsch: Veränderung nicht ausgeschlossen. Kein Weg dieses Werkzeugs; Ursache klären. Die Sperre bleibt.");
         else if (plan.ohneNachweis.some((x) => x.nr === z.nr))
           zeilen.push("    kein Nachweis: weder lesbarer Anfang noch Folgezeile noch Kopie. Die Sperre bleibt. Möglich: --kopie <Protokoll aus der "
-            + "Sicherung> oder, ausdrücklich, --ohne-nachweis-ab-jetzt (bestehende Zugänge bleiben für „entsperren“ gesperrt).");
+            + "Sicherung>.");
       }
       if (plan.zuViele)
         zeilen.push(`Mehr als ${MAX_BESCHAEDIGT} beschädigte Zeilen ohne Kopie: Datenträger und Verlauf prüfen, eine Kopie aus der Sicherung `
@@ -254,7 +248,7 @@ export async function ausfuehren(argv, env, { eingabe, terminal, jetzt = new Dat
     if (buch.some((x) => x.aktenzeichen === a.aktenzeichen && String(x.schritt).startsWith(SCHRITT)))
       return nein("Dieses Aktenzeichen wurde schon verwendet. Ein neues Aktenzeichen je Reparatur.");
     const beginn = { schritt: `${SCHRITT}-beginn`, aktenzeichen: a.aktenzeichen, abdruck, betreiber, dateiSha256: ist.dateiSha256,
-      bytes: ist.bytes, isoliert: `${ISOLIERT_VERZ}/${kopieName}`, ohneNachweisAbJetzt: a.ohneNachweisAbJetzt,
+      bytes: ist.bytes, isoliert: `${ISOLIERT_VERZ}/${kopieName}`,
       ...(kopie ? { kopieSha256: kopie.dateiSha256 } : {}),
       zeilen: ist.offen.map((z) => ({ nr: z.nr, art: z.art, sha256: z.sha256 })),
       vorgesehen: plan.eintraege.map((e) => ({ nr: e.nr, grundlage: e.grundlage, ohneAm: e.ohneAm === null ? null : iso(e.ohneAm) })) };
@@ -272,7 +266,7 @@ export async function ausfuehren(argv, env, { eingabe, terminal, jetzt = new Dat
       return await ab("Der Stand entspricht nicht (mehr) der bestätigten Vorschau. Erneut befund aufrufen.");
     if (plan.ohneNachweis.length)
       return await ab(`Zu Zeile ${plan.ohneNachweis.map((x) => x.nr).join(", ")} gibt es keinen Nachweis (kein lesbarer Anfang, `
-        + "keine Folgezeile, keine Kopie). Möglich: --kopie <Protokoll aus der Sicherung>, oder ausdrücklich --ohne-nachweis-ab-jetzt.");
+        + "keine Folgezeile, keine Kopie). Möglich: --kopie <Protokoll aus der Sicherung>.");
 
     /* 2. Vermerke anfügen; die Datei wird nur ergänzt. */
     let r;

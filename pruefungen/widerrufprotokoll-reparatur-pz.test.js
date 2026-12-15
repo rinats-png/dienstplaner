@@ -30,6 +30,8 @@ const E2 = { zeit: ZEIT2, befehl: "wiederherstellen", weg: "ohne", aktenzeichen:
 const E3 = { zeit: ZEIT3, befehl: "wiederherstellen", weg: "bisheriger-stand", marke: "ghi789" };
 const E4 = { zeit: "2026-12-10T11:00:00.000Z", befehl: "widerrufbuch-neu", weg: "ohne", aktenzeichen: "AZ-OHNE-2" };
 const zeile = (e) => `${JSON.stringify(e)}\n`;
+/** Dieselbe Zeile mit zwei zerstörten Bytes (gleiche Länge): als beschädigte Zeile an die Kopiezeile gebunden. */
+const zerstoert = (e) => { const t = JSON.stringify(e); return `${t.slice(0, 90)}\u0001${t.slice(91, -1)}\u0001`; };
 const ms = (iso) => Date.parse(iso);
 
 let Z, P, W, L, TF, ZW, KO, SCH, S;
@@ -123,10 +125,29 @@ describe("Protokoll lesen: eine beschädigte Zeile wird nie still übergangen", 
     expect(a.seit).toBe(Infinity);
     const nullen = P.protokollAuswerten(Buffer.concat([Buffer.from(zeile(E1)), Buffer.alloc(40), Buffer.from("\n")]));
     expect(nullen.offen[0].art).toBe("ungueltig");
+    /* Mitten im Zeichen abgerissen: keine gültige UTF-8-Folge, also beschädigt (nie lockerer als zuvor). */
     const mitten = Buffer.from(`{"zeit":"${ZEIT3}","aktenzeichen":"Ä`);
     const halb = P.protokollAuswerten(Buffer.concat([Buffer.from(zeile(E1)), mitten.subarray(0, mitten.length - 1)]));
-    expect(halb.offen[0].art).toBe("abgerissen");
-    expect(halb.offen[0].teil.felder.zeit).toBe(ZEIT3);
+    expect(halb.offen[0].art).toBe("kodierung");
+    expect(halb.seit).toBe(Infinity);
+  });
+
+  /* Prüfauflage A1 (Review): nie lockerer als das alte Lesen (UTF-8 mit Ersatzzeichen, BOM bleibt Zeichen → JSON.parse scheitert). */
+  it("Byte-Ordnungsmarke und unvollständige UTF-8-Folge am Zeilenende sind beschädigt, nicht heil", () => {
+    const B = (t) => Buffer.from(t);
+    const BOM = Buffer.from([0xef, 0xbb, 0xbf]);
+    const faelle = {
+      bomOhne: Buffer.concat([BOM, B(zeile(E2))]),
+      bomMitZeile2: Buffer.concat([B(zeile(E2)), BOM, B(zeile(E4))]),
+      bomNachMit: Buffer.concat([B(zeile(E1)), BOM, B(zeile(E3))]),
+      utf8Rest: Buffer.concat([B(JSON.stringify(E4)), Buffer.from([0xe2, 0x82]), B("\n")]),
+      utf8RestMit: Buffer.concat([B(zeile(E2)), B(JSON.stringify(E3)), Buffer.from([0xe2]), B("\n")]),
+    };
+    for (const [name, buf] of Object.entries(faelle)) {
+      const a = P.protokollAuswerten(buf);
+      expect(a.offen.length, name).toBe(1);
+      expect(a.seit, name).toBe(Infinity);
+    }
   });
 
   it("abgerissene Zeile, an die danach ohne Zeilenende eine heile angehängt wurde (verklebt): beides erkannt", () => {
@@ -163,7 +184,7 @@ describe("Reparaturplan: nur, was sich nachweisen lässt", () => {
   it("eine gelesene Zeit außerhalb der Nachbarzeilen wird nicht geglaubt", () => {
     const spaet = JSON.stringify({ ...E3, zeit: "2027-03-01T00:00:00.000Z" }).slice(0, 55);
     const { p } = plan(zeile(E1) + spaet + "\n" + zeile(E4));
-    expect(p.eintraege).toEqual([expect.objectContaining({ nr: 2, grundlage: "folgezeile", ohneAm: ms(E4.zeit) })]);
+    expect(p.eintraege).toEqual([expect.objectContaining({ nr: 2, grundlage: "folgezeile", ohneAm: ms(E4.zeit) + P.TOLERANZ_MS })]);
     const zuspaet = plan(zeile(E1) + spaet);
     expect(zuspaet.p.eintraege).toEqual([]);
     expect(zuspaet.p.ohneNachweis.map((x) => x.nr)).toEqual([2]);
@@ -171,7 +192,15 @@ describe("Reparaturplan: nur, was sich nachweisen lässt", () => {
 
   it("mitten in der Datei: die Zeile ist vor der Folgezeile entstanden (Obergrenze); unlesbarer Anfang genügt", () => {
     const { p } = plan(zeile(E1) + "\u0000\u0000{{{{\n" + zeile(E3));
-    expect(p.eintraege).toEqual([expect.objectContaining({ nr: 2, grundlage: "folgezeile", ohneAm: ms(ZEIT3) })]);
+    expect(p.eintraege).toEqual([expect.objectContaining({ nr: 2, grundlage: "folgezeile", ohneAm: ms(ZEIT3) + P.TOLERANZ_MS })]);
+  });
+
+  /* N1 (Review): „geordnet“ erlaubt Rücksprünge bis zur Toleranz; die Obergrenze muss sie einrechnen. */
+  it("Folgezeile mit zurückgesprungener Uhr: die Obergrenze liegt um die Toleranz später", () => {
+    const echt = "2026-12-05T10:00:50.000Z", folge = "2026-12-05T10:00:00.000Z";
+    const { a, p } = plan(zeile(E1) + "####\n" + zeile({ ...E3, zeit: folge }));
+    expect(a.geordnet).toBe(true);
+    expect(p.eintraege[0].ohneAm).toBeGreaterThanOrEqual(ms(echt));
   });
 
   it("ungeordnete Zeiten: keine Obergrenze aus der Folgezeile", () => {
@@ -181,14 +210,10 @@ describe("Reparaturplan: nur, was sich nachweisen lässt", () => {
     expect(p.ohneNachweis.map((x) => x.nr)).toEqual([2]);
   });
 
-  it("letzte Zeile ohne lesbaren Anfang: kein Nachweis, die Sperre bleibt; nur ausdrücklich ab dem Reparaturzeitpunkt", () => {
-    const text = zeile(E1) + zeile(E2) + "{\"ze";
-    const ohne = plan(text);
-    expect(ohne.p.eintraege).toEqual([]);
-    expect(ohne.p.ohneNachweis).toEqual([expect.objectContaining({ nr: 3 })]);
-    const mit = plan(text, { ohneNachweisAbJetzt: true });
-    expect(mit.p.ohneNachweis).toEqual([]);
-    expect(mit.p.eintraege).toEqual([expect.objectContaining({ nr: 3, grundlage: "ohne-nachweis", ohneAm: JETZT.getTime() })]);
+  it("letzte Zeile ohne lesbaren Anfang und ohne Kopie: kein Nachweis, die Sperre bleibt (nichts wird geplant)", () => {
+    const { p } = plan(zeile(E1) + zeile(E2) + "{\"ze");
+    expect(p.eintraege).toEqual([]);
+    expect(p.ohneNachweis).toEqual([expect.objectContaining({ nr: 3 })]);
   });
 
   it("Siegelverletzung (veränderter Vermerk): kein Weg des Werkzeugs, Ursache ist zu klären", () => {
@@ -199,7 +224,7 @@ describe("Reparaturplan: nur, was sich nachweisen lässt", () => {
 
   it("Kopie aus der Sicherung: stimmt sie mit allen heilen Zeilen überein, liefert sie die verlorene Zeile", () => {
     const heil = zeile(E1) + zeile(E2) + zeile(E3);
-    const beschaedigt = zeile(E1) + "\u0001\u0001\u0001\n" + zeile(E3);
+    const beschaedigt = zeile(E1) + zerstoert(E2) + "\n" + zeile(E3);
     const a = P.protokollAuswerten(Buffer.from(beschaedigt));
     const k = P.protokollAuswerten(Buffer.from(heil));
     expect(P.kopiePruefen(a, k)).toBeNull();
@@ -221,6 +246,44 @@ describe("Reparaturplan: nur, was sich nachweisen lässt", () => {
     expect(nurKurz.eintraege[0].grundlage, "die Kopie kennt die Zeile nicht: Folgezeile").toBe("folgezeile");
   });
 
+  /* Prüfauflage A4 (Review): Die Kopie darf nie zu milderer Wirkung führen, als die beschädigte Zeile selbst belegt. */
+  describe("Kopie ist an die beschädigten Bytes gebunden", () => {
+    const kaputtEnde = (e) => `${JSON.stringify(e).slice(0, -1)}\u0001`;
+    const mitKopie = (datei, kop) => {
+      const a = P.protokollAuswerten(Buffer.from(datei));
+      const k = P.protokollAuswerten(Buffer.from(kop));
+      return { a, k, fehler: P.kopiePruefen(a, k), p: P.kopiePruefen(a, k) ? null : P.reparaturPlanen(a, { jetzt: JETZT, kopie: k }) };
+    };
+    it("lesbare Felder der beschädigten Zeile widersprechen der Kopie (Weg „ohne“ gegen „marke“): Kopie abgewiesen", () => {
+      const kopieText = zeile(E1) + zeile({ ...E2, weg: "marke" }) + zeile(E3);
+      const r = mitKopie(zeile(E1) + kaputtEnde(E2) + "\n" + zeile(E3), kopieText);
+      expect(r.a.offen[0].art).toBe("ungueltig");
+      expect(r.fehler).toMatch(/widerspricht.*Zeile 2/);
+    });
+    it("Art „Zeit unlesbar“ (die Zeile sagt selbst „ohne“): eine Kopie mit anderem Weg wird abgewiesen", () => {
+      const r = mitKopie(zeile(E1) + zeile({ ...E2, zeit: "gestern" }) + zeile(E3), zeile(E1) + zeile({ ...E2, weg: "marke" }) + zeile(E3));
+      expect(r.a.offen[0].art).toBe("zeit");
+      expect(r.fehler).toMatch(/widerspricht.*Zeile 2/);
+    });
+    it("ohne lesbare Felder und ohne Bytes-Nähe: die Kopie gilt höchstens so mild wie die Folgezeile erlaubt", () => {
+      const r = mitKopie(zeile(E1) + "\u0000\u0000\u0000\n" + zeile(E3), zeile(E1) + zeile({ ...E2, weg: "marke" }) + zeile(E3));
+      expect(r.fehler).toBeNull();
+      expect(r.p.eintraege).toEqual([expect.objectContaining({ nr: 2, grundlage: "kopie", ohneAm: ms(ZEIT3) + P.TOLERANZ_MS })]);
+    });
+    it("nur wenige Bytes beschädigt (gleiche Länge): die Kopiezeile gilt genau", () => {
+      const heil = JSON.stringify(E2);
+      const kaputt = `${heil.slice(0, 90)}\u0001${heil.slice(91, -1)}\u0001`;
+      const r = mitKopie(zeile(E1) + kaputt + "\n" + zeile(E3), zeile(E1) + zeile(E2) + zeile(E3));
+      expect(r.fehler).toBeNull();
+      expect(r.p.eintraege).toEqual([expect.objectContaining({ nr: 2, grundlage: "kopie", ohneAm: ms(ZEIT2) })]);
+    });
+    it("verklebte Zeile in der Datei: die Zeilennummern verschieben sich, die Kopie ist nicht verwendbar", () => {
+      const r = mitKopie(zeile(E1) + zeile(E2).slice(0, 55) + zeile(E4), zeile(E1) + zeile(E2) + zeile(E4));
+      expect(r.a.offen[0].art).toBe("verklebt");
+      expect(r.fehler).toMatch(/verklebt/);
+    });
+  });
+
   it("zu viele beschädigte Zeilen ohne Kopie: Datenträger prüfen, kein selbsttätiger Weg", () => {
     let text = zeile(E1);
     for (let i = 0; i < 11; i++) text += "###\n" + zeile({ ...E3, zeit: `2026-12-09T09:00:0${i % 10}.000Z` });
@@ -236,7 +299,7 @@ describe("Reparaturvermerk: gesiegelt, ans Byte der Zeile gebunden, nur am Ende 
     await protokollSetzen(text);
     const roh = await protokollLesen();
     const a = P.protokollAuswerten(roh);
-    const p = P.reparaturPlanen(a, { jetzt: JETZT, ohneNachweisAbJetzt: true, ...o });
+    const p = P.reparaturPlanen(a, { jetzt: JETZT, ...o });
     const r = await P.reparaturAnhaengen(ZUSTAND, a.dateiSha256, p.eintraege, { betreiber: "bbbbbbbb", aktenzeichen: "AZ-T-1", jetzt: JETZT });
     return { roh, a, p, r, neu: await protokollLesen() };
   };
@@ -290,6 +353,15 @@ describe("Reparaturvermerk: gesiegelt, ans Byte der Zeile gebunden, nur am Ende 
     expect(a.seit).toBe(Infinity);
   });
 
+  /* N2 (Review): Der Vermerk gilt nur für genau diese Zeile an genau dieser Stelle der Datei (Prüfsumme des Dateianfangs). */
+  it("ein Vermerk, in eine andere Datei mit gleicher Zeile an gleicher Nummer kopiert, gilt dort nicht", async () => {
+    const { neu } = await anhaengen(zeile(E1) + "###\n" + zeile(E3));
+    const zeilen = neu.toString().split("\n");
+    const andere = P.protokollAuswerten(Buffer.from([JSON.stringify(E4), zeilen[1], zeilen[2], zeilen[3], ""].join("\n")));
+    expect(andere.offen.map((x) => x.nr)).toEqual([2]);
+    expect(andere.seit).toBe(Infinity);
+  });
+
   it("anderer Pfeffer: der Vermerk gilt nicht (das Siegel hängt am Geheimnis des Servers)", async () => {
     const { neu } = await anhaengen(zeile(E1) + "###\n" + zeile(E3));
     const bisher = process.env.CENTRIC_PFEFFER;
@@ -297,14 +369,15 @@ describe("Reparaturvermerk: gesiegelt, ans Byte der Zeile gebunden, nur am Ende 
     try {
       expect(P.protokollAuswerten(neu).seit).toBe(Infinity);
     } finally { process.env.CENTRIC_PFEFFER = bisher; }
-    expect(P.protokollAuswerten(neu).seit, "die verlorene Zeile gilt als Lauf ohne, bis zur Folgezeile").toBe(ms(ZEIT3));
+    expect(P.protokollAuswerten(neu).seit, "die verlorene Zeile gilt als Lauf ohne, bis zur Folgezeile").toBe(ms(ZEIT3) + P.TOLERANZ_MS);
   });
 
   it("hat sich die Datei seit dem Plan verändert, wird nichts angehängt", async () => {
-    await protokollSetzen(zeile(E1) + "###\n");
+    await protokollSetzen(zeile(E1) + "###\n" + zeile(E3));
     const a = P.protokollAuswerten(await protokollLesen());
-    const p = P.reparaturPlanen(a, { jetzt: JETZT, ohneNachweisAbJetzt: true });
-    await writeFile(DATEI(), zeile(E1) + "###\n" + zeile(E3));
+    const p = P.reparaturPlanen(a, { jetzt: JETZT });
+    expect(p.eintraege).toHaveLength(1);
+    await writeFile(DATEI(), zeile(E1) + "###\n" + zeile(E3) + zeile(E4));
     const vorher = await protokollLesen();
     await expect(P.reparaturAnhaengen(ZUSTAND, a.dateiSha256, p.eintraege, { betreiber: "b", aktenzeichen: "AZ-T-2", jetzt: JETZT })).rejects.toThrow(/verändert/);
     expect((await protokollLesen()).equals(vorher)).toBe(true);
@@ -500,25 +573,26 @@ describe("Werkzeug widerrufprotokoll-reparieren", () => {
     expect(v.map((x) => x.schritt)).toEqual(["protokoll-reparatur-beginn", "protokoll-reparatur-abgewiesen"]);
   }, LIMIT);
 
-  it("nichts Lesbares am Ende: nur mit ausdrücklichem --ohne-nachweis-ab-jetzt, und dann gilt der Reparaturzeitpunkt", async () => {
-    await protokollSetzen(zeile(E1) + zeile(E2) + "{\"ze");
-    const { b, r } = await reparieren(["--ohne-nachweis-ab-jetzt"]);
-    expect(b.text).toMatch(/ohne Nachweis/);
-    expect(b.text).toMatch(/bestehende Zugänge bleiben für „entsperren“ gesperrt/i);
-    expect(r.ok, r.text).toBe(true);
-    const a = P.protokollAuswerten(await protokollLesen());
-    expect(a.offen).toEqual([]);
-    expect(a.seit).toBe(JETZT.getTime());
-    /* Der Abdruck gehört zur Wahl: Der Abdruck ohne den Schalter passt nicht zur Ausführung mit ihm. */
-  }, LIMIT);
-
-  it("der Abdruck bindet den Schalter: Vorschau ohne ihn berechtigt nicht zur Ausführung mit ihm", async () => {
+  /* Prüfauflage A3 (Review): Die Option ist gestrichen; ohne Nachweis bleibt die Sperre. */
+  it("--ohne-nachweis-ab-jetzt gibt es nicht mehr: abgewiesen, nichts geändert", async () => {
     await protokollSetzen(zeile(E1) + zeile(E2) + "{\"ze");
     const vorher = await protokollLesen();
-    const b = await werkzeug(["befund"]);
-    const r = await werkzeug(["reparieren", "--ohne-nachweis-ab-jetzt", "--aktenzeichen", "AZ-SCHALTER", "--bestaetigung", abdruck(b)]);
-    expect(r.ok).toBe(false);
+    for (const befehl of ["befund", "reparieren"]) {
+      const r = await werkzeug([befehl, "--ohne-nachweis-ab-jetzt", ...(befehl === "reparieren" ? ["--aktenzeichen", "AZ-X1", "--bestaetigung", "0123456789abcdef"] : [])]);
+      expect(r.ok).toBe(false);
+      expect(r.text).toMatch(/Unbekanntes/);
+    }
     expect((await protokollLesen()).equals(vorher)).toBe(true);
+  }, LIMIT);
+
+  it("der Abdruck hängt nicht von der Uhrzeit ab: Befund und Reparieren zu verschiedenen Zeiten passen zusammen", async () => {
+    await protokollSetzen(zeile(E1) + zeile(E2) + JSON.stringify(E3).slice(0, 62));
+    const b = await werkzeug(["befund"]);
+    const spaeter = { optionen: { jetzt: new Date(JETZT.getTime() + 45_000) } };
+    const b2 = await werkzeug(["befund"], spaeter);
+    expect(abdruck(b2)).toBe(abdruck(b));
+    const r = await werkzeug(["reparieren", "--aktenzeichen", "AZ-ZEIT-1", "--bestaetigung", abdruck(b)], spaeter);
+    expect(r.ok, r.text).toBe(true);
   }, LIMIT);
 
   it("mehrere Zeilen: mitten in der Datei beschädigt (Obergrenze aus der Folgezeile) und am Ende abgerissen", async () => {
@@ -542,7 +616,7 @@ describe("Werkzeug widerrufprotokoll-reparieren", () => {
 
   it("mit Kopie aus der Sicherung: die verlorene Zeile wird nachgewiesen wiederhergestellt", async () => {
     const heil = zeile(E1) + zeile(E2) + zeile(E3);
-    await protokollSetzen(zeile(E1) + "\u0001\u0002###\n" + zeile(E3));
+    await protokollSetzen(zeile(E1) + zerstoert(E2) + "\n" + zeile(E3));
     const kopieDatei = path.join(`${ZUSTAND}-kopien`, "protokoll-aus-sicherung.jsonl");
     await mkdir(path.dirname(kopieDatei), { recursive: true });
     await writeFile(kopieDatei, heil);

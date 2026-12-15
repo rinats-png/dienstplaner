@@ -843,8 +843,8 @@ nie übergangen: Sie sperrt `entsperren` für alle Zugänge, bis sie mit dem Wer
 **Unlesbare Zeile im Protokoll reparieren** (`server/werkzeug/widerrufprotokoll-reparieren.mjs`). Anlass: `entsperren-vorschau`
 weist ab und nennt „eine unlesbare Zeile“. Häufigste Ursache ist ein Abriss nach Absturz oder bei vollem Datenträger (die
 letzte Zeile endet ohne Zeilenende); ein Speicherfehler oder eine Veränderung ist ebenfalls möglich. Die Datei **nie von
-Hand** bearbeiten, kürzen oder die Zeile löschen: Das Entfernen der Zeile hebt die Sperre nicht auf, sondern verfälscht den
-Nachweis. Server stoppen, dann im Bild (Betreibercode und Code aus der App werden abgefragt, wie bei §5.1a):
+Hand** bearbeiten, kürzen oder die Zeile löschen: Das wäre eine nicht erkennbare Manipulation des Nachweises und kein
+Reparaturweg (technisch verkürzt Löschen die Sperre; siehe „Restgrenze“ unten). Server stoppen, dann im Bild (Betreibercode und Code aus der App werden abgefragt, wie bei §5.1a):
 
     docker compose run --rm --no-deps centric-dp-web node server/werkzeug/widerrufprotokoll-reparieren.mjs befund [--kopie <Datei>]
     docker compose run --rm --no-deps centric-dp-web node server/werkzeug/widerrufprotokoll-reparieren.mjs reparieren \
@@ -857,21 +857,30 @@ Nachweis. Server stoppen, dann im Bild (Betreibercode und Code aus der App werde
   gehört mit `zustand/` in die Sicherung). Dann fügt es je beschädigter Zeile einen **gesiegelten Vermerk ans Ende** an:
   Nichts wird gelöscht oder ersetzt. Der Vermerk bindet sich an Zeilennummer und Prüfsumme der Zeile und hält eine
   Obergrenze für den Zeitpunkt eines möglichen Laufs „ohne Widerrufstand“ fest; ältere Zugänge bleiben gesperrt, später
-  angelegte sind wieder entsperrbar. Vorgangsbuch (`beginn`, `fertig` oder `abgewiesen`) und Betriebsprotokoll halten es fest.
+  angelegte sind wieder entsperrbar. Er gilt nur für genau diese Zeile an genau dieser Stelle der Datei (Zeilennummer,
+  Prüfsumme der Zeile und des Dateianfangs bis dorthin). Vorgangsbuch (`beginn`, `fertig` oder `abgewiesen`) und Betriebsprotokoll halten es fest.
   Ohne Betreibernachweis (Betreibercode, frischer zweiter Faktor), ohne Terminal, ohne Aktenzeichen oder bei einem anderen
   Abdruck geschieht nichts.
 - Grundlagen, in dieser Reihenfolge: **Kopie** (das Protokoll aus der Sicherung; es muss mit allen heilen Zeilen
   byteweise übereinstimmen), **Zeilenanfang** (der abgerissene Anfang nennt Zeit und gegebenenfalls Weg),
-  **Folgezeile** (die Zeile entstand vor der nächsten heilen; nur bei geordneten Zeiten). Nennt der Anfang einen anderen Weg
-  als „ohne“, bleibt der Vermerk ohne Wirkung.
+  **Folgezeile** (die Zeile entstand vor der nächsten heilen; nur bei geordneten Zeiten; Obergrenze = deren Zeit plus eine
+  Minute Toleranz für eine zurückgesprungene Uhr). Nennt der Anfang einen anderen Weg als „ohne“, bleibt der Vermerk ohne
+  Wirkung. Die Kopie gilt genau nur, wenn die beschädigten Bytes der Anfang der Kopiezeile sind oder ihr bei gleicher
+  Länge (höchstens 16 abweichende Bytes) fast gleichen; sonst wirkt sie höchstens so mild, wie die Folgezeile erlaubt.
+  Widerspricht ein lesbares Feld der beschädigten Zeile (Weg, Zeit, Befehl) der Kopie, oder enthält die Datei eine
+  verklebte Zeile (die Zeilennummern verschieben sich), wird die Kopie abgewiesen.
 - **Ohne Nachweis bleibt die Sperre.** Das gilt für eine letzte Zeile ohne lesbaren Anfang, ohne Kopie: Es wird nichts
   angefügt (nur die Sicherung der Datei und der Vermerk `abgewiesen`). Dann eine Kopie des Protokolls aus der Sicherung
-  suchen (`--kopie`). Nur wenn keine existiert und der Betrieb es bewusst entscheidet: `--ohne-nachweis-ab-jetzt`
-  (bestehende Zugänge bleiben für `entsperren` gesperrt, nur nach der Reparatur angelegte werden entsperrbar; sie
-  stehen im Befund). Der Abdruck gilt nur für genau diese Wahl.
+  suchen (`--kopie`). Einen Ausweg ohne Nachweis gibt es bewusst nicht.
 - Kein selbsttätiger Weg: **falsches Siegel** (ein Vermerk ist verändert: Ursache klären, Veränderung nicht ausgeschlossen),
   **mehr als zehn** beschädigte Zeilen ohne Kopie (Datenträger und Verlauf prüfen), **Widerrufbücher oder Vorgangsbuch nicht
   prüfbar**. Das Werkzeug ändert dann nichts außer der Sicherung der Datei.
+- **Restgrenze.** Die Zeilen der Datei sind nicht gesiegelt und nicht verkettet; das Siegel schützt nur die Vermerke. Wer
+  Schreibzugriff auf die Datei hat, kann eine Zeile oder die ganze Datei löschen oder eine Zeit ändern und so die Sperre
+  verkürzen, ohne dass es erkennbar ist (das war schon vor dieser Änderung so). Abgemildert wird das nur dadurch, dass der
+  Lauf „ohne Widerrufstand“ jeden Zugang selbst kennzeichnet (in `data/`). Eine HMAC-Kette über die Zeilen wäre die
+  technische Lösung und ist eine spätere Betreiberentscheidung. Die Auswertung ist bei sehr vielen beschädigten Zeilen
+  langsam (quadratisch); das betrifft nur die Werkzeuge, nicht den Server.
 - Danach Server starten. Was später in die Datei geschrieben wird, beginnt nach einem Abriss auf einer eigenen Zeile; die
   beschädigte Zeile bleibt als Zeile mit Vermerk stehen und darf nie nachträglich verändert werden (der Vermerk verfiele).
 

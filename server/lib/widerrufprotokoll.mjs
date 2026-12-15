@@ -14,12 +14,25 @@
      Vermerk. Ein Vermerk gilt nur für eine Zeile vor ihm.
    - Was ein Vermerk festhält, ist immer eine OBERGRENZE für den Zeitpunkt eines möglichen Laufs „ohne“ (Zugänge, die
      nach ihr angelegt wurden, sind unberührt; ältere bleiben gesperrt). Mehr Sperre als der echte Lauf, nie weniger:
-       kopie         die Zeile steht heil in einer Kopie aus der Sicherung (alle heilen Zeilen stimmen byteweise überein)
+       kopie         die Zeile steht heil in einer Kopie aus der Sicherung (alle heilen Zeilen stimmen byteweise überein,
+                     lesbare Felder der beschädigten Zeile widersprechen nicht). Gilt genau nur, wenn die beschädigten Bytes
+                     der Anfang der Kopiezeile sind oder ihr (bei gleicher Länge) fast gleichen; sonst höchstens so mild,
+                     wie die Folgezeile erlaubt.
        zeilenanfang  der abgerissene Anfang der Zeile ist gültiges JSON-Anfangsstück und nennt Weg und/oder Zeit
-       folgezeile    die Datei wird nur angehängt: Die Zeile entstand vor der nächsten heilen Zeile (nur bei geordneten Zeiten)
-       ohne-nachweis nichts davon; nur auf ausdrückliche Angabe des Betreibers: Obergrenze ist der Zeitpunkt der Reparatur
-   - Das Siegel (HMAC mit dem Pfeffer des Servers) schützt den Vermerk vor Veränderung; ohne den Pfeffer lässt er sich
-     nicht herstellen. Dateizugriff allein genügt also nicht, um die Sperre aufzuheben.
+       folgezeile    die Datei wird nur angehängt: Die Zeile entstand vor der nächsten heilen Zeile (nur bei geordneten
+                     Zeiten; Obergrenze = Zeit der Folgezeile + Toleranz für zurückgesprungene Uhren)
+     Lässt sich nichts davon nachweisen, wird kein Vermerk geschrieben: Die Sperre bleibt.
+   - Das Siegel (HMAC mit dem Pfeffer des Servers) schützt NUR die Vermerke: Ohne den Pfeffer lässt sich kein Vermerk
+     herstellen oder ändern, und ein Vermerk gilt nur für genau diese Zeile an genau dieser Stelle der Datei (Nummer,
+     Prüfsumme der Zeile und des Dateianfangs bis dorthin).
+   - RESTGRENZE (war schon vor dieser Änderung so): Die Zeilen der Datei selbst sind nicht gesiegelt und nicht verkettet.
+     Wer Schreibzugriff auf die Datei hat, kann eine Zeile oder die ganze Datei löschen oder eine Zeit ändern und so die
+     Sperre verkürzen, ohne dass es erkennbar ist. Abgemildert wird das nur dadurch, dass der Lauf „ohne“ jeden Zugang
+     selbst kennzeichnet (`ohneWiderrufstand`, in data/). Eine HMAC-Kette über die Zeilen wäre die technische Lösung; sie
+     ist nicht gebaut und eine spätere Betreiberentscheidung.
+   - Laufzeit: Die Auswertung sucht je beschädigter Zeile ihren Vermerk (quadratisch in der Zahl der beschädigten Zeilen);
+     das betrifft nur die Offline-Werkzeuge und ist bei wenigen beschädigten Zeilen unerheblich (viele sind ohnehin ohne Kopie
+     gesperrt, MAX_BESCHAEDIGT).
    - Nichts in dieser Datei gibt eine Berechtigung: Wer reparieren darf, regelt server/werkzeug/widerrufprotokoll-reparieren.mjs
      (Betreibercode und frischer zweiter Faktor).
    ========================================================================== */
@@ -37,7 +50,9 @@ export const TOLERANZ_MS = 60_000;
 export const MAX_BESCHAEDIGT = 10;
 /** Läufe gelten als derselbe, wenn ihre Zeiten so nah beieinanderliegen (Gegenprobe der Kennzeichen an Zugängen). */
 export const GLEICHER_LAUF_MS = 15 * 60_000;
-export const GRUNDLAGEN = ["kopie", "zeilenanfang", "folgezeile", "ohne-nachweis"];
+export const GRUNDLAGEN = ["kopie", "zeilenanfang", "folgezeile"];
+/** So viele Bytes dürfen sich bei gleicher Länge unterscheiden, damit eine Kopiezeile als dieselbe Zeile gilt. */
+export const MAX_BYTEABWEICHUNG = 16;
 const GRENZE_VERKLEBT = 65_536;
 
 const sha = (b) => createHash("sha256").update(b).digest("hex");
@@ -52,7 +67,7 @@ const siegel = (rest) => createHmac("sha256", schluessel()).update(JSON.stringif
 
 /**
  * Eine gesiegelte Vermerkzeile (ohne Zeilenende). Reihenfolge der Felder ist Teil des Siegels.
- * @param {{zeit: string, bezug: {nr: number, sha256: string, bytes: number, art: string}, wirkung: {ohneAm: string|null, grundlage: string, vorsorglich?: boolean},
+ * @param {{zeit: string, bezug: {nr: number, sha256: string, praefixSha256: string, bytes: number, art: string}, wirkung: {ohneAm: string|null, grundlage: string, vorsorglich?: boolean},
  *   aktenzeichen: string, betreiber: string, kopieSha256?: string}} v
  */
 export function reparaturZeile(v) {
@@ -67,11 +82,12 @@ function vermerkPruefen(x) {
     const { hmac, ...rest } = x;
     const b = rest.bezug, w = rest.wirkung;
     if (typeof hmac !== "string" || !gleich(hmac, siegel(rest))) return null;
-    if (!b || !Number.isInteger(b.nr) || b.nr < 1 || typeof b.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(b.sha256)) return null;
+    if (!b || !Number.isInteger(b.nr) || b.nr < 1 || typeof b.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(b.sha256)
+      || typeof b.praefixSha256 !== "string" || !/^[0-9a-f]{64}$/.test(b.praefixSha256)) return null;
     if (!w || !GRUNDLAGEN.includes(w.grundlage)) return null;
     const am = w.ohneAm === null ? null : zeit(w.ohneAm);
     if (w.ohneAm !== null && am === null) return null;
-    return { nr: b.nr, sha256: b.sha256, grundlage: w.grundlage, ohneAm: am, vorsorglich: !!w.vorsorglich,
+    return { nr: b.nr, sha256: b.sha256, praefixSha256: b.praefixSha256, grundlage: w.grundlage, ohneAm: am, vorsorglich: !!w.vorsorglich,
       aktenzeichen: String(rest.aktenzeichen || ""), betreiber: String(rest.betreiber || "") };
   } catch { return null; }
 }
@@ -189,7 +205,7 @@ function zeileEinordnen(roh, verkleben = true) {
     ohneAm: /** @type {number|null} */ (null), vermerk: /** @type {any} */ (null), teil: /** @type {any} */ (null),
     verklebt: /** @type {any} */ (null) };
   let text;
-  try { text = new TextDecoder("utf-8", { fatal: true }).decode(roh, { stream: true }); }
+  try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(roh); }
   catch { z.art = "kodierung"; return z; }
   let x, gelesen = true;
   try { x = JSON.parse(text); } catch { gelesen = false; }
@@ -235,13 +251,19 @@ function zeileEinordnen(roh, verkleben = true) {
  */
 export function protokollAuswerten(buf) {
   const zeilen = [];
-  let ab = 0;
+  let ab = 0, gehasht = 0;
+  const lauf = createHash("sha256");
   for (let nr = 1; ab < buf.length; nr++) {
     let bis = buf.indexOf(0x0a, ab);
     const endet = bis >= 0;
     if (!endet) bis = buf.length;
     const roh = buf.subarray(ab, bis);
-    if (roh.length) zeilen.push({ nr, ab, bytes: roh.length, sha256: sha(roh), roh, ende: endet, ...zeileEinordnen(roh) });
+    if (roh.length) {
+      const z = { nr, ab, bytes: roh.length, sha256: sha(roh), roh, ende: endet, ...zeileEinordnen(roh), praefixSha256: "" };
+      /* Prüfsumme des Dateianfangs bis einschließlich dieser Zeile: Der Vermerk bindet sich daran (nur bei beschädigten). */
+      if (z.art !== null) { lauf.update(buf.subarray(gehasht, bis)); gehasht = bis; z.praefixSha256 = lauf.copy().digest("hex"); }
+      zeilen.push(z);
+    }
     ab = bis + 1;
   }
   /* Geordnet: Die Zeiten der heilen Zeilen laufen (bis auf die Toleranz) nicht rückwärts. */
@@ -257,7 +279,8 @@ export function protokollAuswerten(buf) {
   const mehr = (am) => { seit = seit === null ? am : Math.max(seit, am); };
   for (const z of zeilen) {
     if (z.art === null) { if (z.ohneAm !== null) mehr(z.ohneAm); continue; }
-    const v = z.art === "siegel" ? null : zeilen.find((y) => y.nr > z.nr && y.vermerk && y.vermerk.nr === z.nr && y.vermerk.sha256 === z.sha256);
+    const v = z.art === "siegel" ? null : zeilen.find((y) => y.nr > z.nr && y.vermerk && y.vermerk.nr === z.nr && y.vermerk.sha256 === z.sha256
+      && y.vermerk.praefixSha256 === z.praefixSha256);
     if (v) {
       gebunden.push({ zeile: z, vermerk: v.vermerk });
       if (v.vermerk.ohneAm !== null) mehr(v.vermerk.ohneAm);
@@ -289,6 +312,8 @@ export async function protokollLesen(verz) {
  * @returns {string|null} Fehlertext oder null
  */
 export function kopiePruefen(a, k) {
+  if (a.zeilen.some((z) => z.art === "verklebt"))
+    return "Kopie nicht verwendbar: Die Datei enthält eine verklebte Zeile, ab ihr verschieben sich die Zeilennummern.";
   for (const z of a.zeilen) {
     const y = k.zeilen.find((x) => x.nr === z.nr);
     if (!y || y.art !== null) continue;
@@ -296,6 +321,13 @@ export function kopiePruefen(a, k) {
       return `Kopie passt nicht: Zeile ${z.nr} ist in der Datei und in der Kopie heil, aber verschieden.`;
     if (z.art === "abgerissen" && !(y.roh.length >= z.roh.length && y.roh.subarray(0, z.roh.length).equals(z.roh)))
       return `Kopie passt nicht: Zeile ${z.nr} der Datei ist nicht der Anfang der Zeile in der Kopie.`;
+    /* Lesbare Felder der beschädigten Zeile dürfen der Kopie nie widersprechen (sonst wäre die Kopie milder als die Zeile). */
+    if (z.art !== null && z.art !== "siegel") {
+      const felder = z.art === "zeit" ? { befehl: z.eintrag.befehl, weg: z.eintrag.weg } : (z.teil ? z.teil.felder : {});
+      for (const feld of ["zeit", "befehl", "weg"])
+        if (felder[feld] !== undefined && y.eintrag[feld] !== felder[feld])
+          return `Kopie widerspricht der Datei in Zeile ${z.nr}: Das lesbare Feld „${feld}“ der beschädigten Zeile weicht ab.`;
+    }
   }
   for (const y of k.zeilen) {
     if (y.art !== null) continue;
@@ -304,6 +336,14 @@ export function kopiePruefen(a, k) {
       return `Kopie passt nicht: Zeile ${y.nr} der Kopie fehlt in der Datei.`;
   }
   return null;
+}
+
+/** Gleiche Länge und höchstens MAX_BYTEABWEICHUNG verschiedene Bytes: dieselbe Zeile, nur beschädigt. */
+function nahe(x, y) {
+  if (x.length !== y.length) return false;
+  let n = 0;
+  for (let i = 0; i < x.length; i++) if (x[i] !== y[i] && ++n > MAX_BYTEABWEICHUNG) return false;
+  return true;
 }
 
 /** Die nächste heile Zeile mit lesbarer Zeit nach `nr`, sonst null. */
@@ -328,24 +368,28 @@ function anfangAuswerten(felder, { unten, oben, jetzt }) {
 /**
  * Was lässt sich zu jeder offenen Zeile nachweisen?
  * @param {ReturnType<typeof protokollAuswerten>} a
- * @param {{kopie?: ReturnType<typeof protokollAuswerten>|null, jetzt: Date, ohneNachweisAbJetzt?: boolean}} o
+ * @param {{kopie?: ReturnType<typeof protokollAuswerten>|null, jetzt: Date}} o
  * @returns {{eintraege: any[], ohneNachweis: any[], unreparierbar: any[], zuViele: boolean}}
  */
-export function reparaturPlanen(a, { kopie = null, jetzt, ohneNachweisAbJetzt = false }) {
+export function reparaturPlanen(a, { kopie = null, jetzt }) {
   const eintraege = [], ohneNachweis = [], unreparierbar = [];
   const offen = a.offen;
   const nachKopie = (z) => (kopie ? kopie.zeilen.find((y) => y.nr === z.nr && y.art === null) : undefined);
   const zuViele = offen.filter((z) => !nachKopie(z)).length > MAX_BESCHAEDIGT;
   for (const z of offen) {
-    const fuer = { nr: z.nr, sha256: z.sha256, bytes: z.bytes, art: z.art };
+    const fuer = { nr: z.nr, sha256: z.sha256, praefixSha256: z.praefixSha256, bytes: z.bytes, art: z.art };
     if (z.art === "siegel") { unreparierbar.push(fuer); continue; }
+    const unten = vorzeit(a, z.nr), oben = folgezeit(a, z.nr);
+    /* Obergrenze aus der Folgezeile: Rücksprünge der Uhr bis TOLERANZ_MS gelten noch als „geordnet“. */
+    const folge = a.geordnet && oben !== null ? oben + TOLERANZ_MS : null;
     const k = nachKopie(z);
     if (k) {
-      eintraege.push({ ...fuer, grundlage: "kopie", ohneAm: k.ohneAm, kopieSha256: k.sha256 });
+      /* Genau nur, wenn die Bytes zur Kopiezeile gehören; sonst nie milder, als die Folgezeile erlaubt. */
+      const gebunden = z.art === "abgerissen" ? k.roh.subarray(0, z.roh.length).equals(z.roh) : nahe(z.roh, k.roh);
+      const ohneAm = gebunden || folge === null ? k.ohneAm : Math.max(k.ohneAm ?? -Infinity, folge);
+      eintraege.push({ ...fuer, grundlage: "kopie", ohneAm, kopieSha256: k.sha256, ...(gebunden ? {} : { vorsorglich: true }) });
       continue;
     }
-    const unten = vorzeit(a, z.nr), oben = folgezeit(a, z.nr);
-    const folge = a.geordnet && oben !== null ? oben : null;
     let wirkung = null;
     if (z.art === "abgerissen") {
       const r = anfangAuswerten(z.teil.felder, { unten, oben, jetzt });
@@ -353,15 +397,13 @@ export function reparaturPlanen(a, { kopie = null, jetzt, ohneNachweisAbJetzt = 
     } else if (z.art === "verklebt") {
       const ende = z.verklebt.ende;
       const r = anfangAuswerten(z.verklebt.kopf.felder, { unten, oben: ende.zeit ?? oben, jetzt });
-      const kopf = r ?? (ende.zeit !== null ? { ohneAm: ende.zeit, vorsorglich: true } : folge !== null ? { ohneAm: folge, vorsorglich: true } : null);
+      const kopf = r ?? (ende.zeit !== null ? { ohneAm: ende.zeit + TOLERANZ_MS, vorsorglich: true } : folge !== null ? { ohneAm: folge, vorsorglich: true } : null);
       if (kopf) {
         const am = [kopf.ohneAm, ende.ohneAm].filter((w) => w !== null);
         wirkung = { ohneAm: am.length ? Math.max(...am) : null, grundlage: "zeilenanfang", ...(kopf.vorsorglich ? { vorsorglich: true } : {}) };
       }
     }
     if (!wirkung && folge !== null) wirkung = { ohneAm: folge, grundlage: "folgezeile", vorsorglich: true };
-    if (!wirkung && ohneNachweisAbJetzt)
-      wirkung = { ohneAm: Math.max(jetzt.getTime(), unten === -Infinity ? 0 : unten), grundlage: "ohne-nachweis", vorsorglich: true };
     if (wirkung) eintraege.push({ ...fuer, ...wirkung });
     else ohneNachweis.push(fuer);
   }
@@ -395,7 +437,7 @@ export async function isolieren(verz, buf, jetzt = new Date()) {
  * Weicht die Datei vom erwarteten Stand ab, wird nichts geschrieben. Aufrufer: nur unter der Prozesssperre.
  * @param {string} verz
  * @param {string} erwartetSha  Prüfsumme der Datei, auf die sich der Plan bezieht
- * @param {Array<{nr: number, sha256: string, bytes: number, art: string, grundlage: string, ohneAm: number|null, vorsorglich?: boolean, kopieSha256?: string}>} eintraege
+ * @param {Array<{nr: number, sha256: string, praefixSha256: string, bytes: number, art: string, grundlage: string, ohneAm: number|null, vorsorglich?: boolean, kopieSha256?: string}>} eintraege
  * @param {{betreiber: string, aktenzeichen: string, jetzt?: Date}} o
  * @returns {Promise<{neueSha: string, angefuegt: number}>}
  */
@@ -406,7 +448,7 @@ export async function reparaturAnhaengen(verz, erwartetSha, eintraege, { betreib
     const vorher = await f.readFile();
     if (sha(vorher) !== erwartetSha) throw new Error("Das Protokoll hat sich seit der Vorschau verändert. Nichts angefügt.");
     const zeilen = eintraege.map((e) => reparaturZeile({ zeit: jetzt.toISOString(),
-      bezug: { nr: e.nr, sha256: e.sha256, bytes: e.bytes, art: e.art },
+      bezug: { nr: e.nr, sha256: e.sha256, praefixSha256: e.praefixSha256, bytes: e.bytes, art: e.art },
       wirkung: { ohneAm: e.ohneAm === null ? null : iso(e.ohneAm), grundlage: e.grundlage, ...(e.vorsorglich ? { vorsorglich: true } : {}) },
       aktenzeichen, betreiber, ...(e.kopieSha256 ? { kopieSha256: e.kopieSha256 } : {}) }));
     const vor = vorher.length && vorher[vorher.length - 1] !== 0x0a ? "\n" : "";
@@ -417,8 +459,8 @@ export async function reparaturAnhaengen(verz, erwartetSha, eintraege, { betreib
   return { neueSha: sha(nachher), angefuegt: eintraege.length };
 }
 
-/** Der Abdruck einer Vorschau: Datei, Kopie, Wahl und Plan. */
-export function reparaturAbdruck({ dateiSha256, kopieSha256 = null, ohneNachweisAbJetzt = false, plan }) {
-  return sha(JSON.stringify({ dateiSha256, kopieSha256, ohneNachweisAbJetzt, eintraege: plan.eintraege.map((e) => [e.nr, e.sha256, e.grundlage, e.ohneAm]),
+/** Der Abdruck einer Vorschau: Datei, Kopie und Plan (nie die Uhrzeit des Aufrufs). */
+export function reparaturAbdruck({ dateiSha256, kopieSha256 = null, plan }) {
+  return sha(JSON.stringify({ dateiSha256, kopieSha256, eintraege: plan.eintraege.map((e) => [e.nr, e.sha256, e.grundlage, e.ohneAm]),
     ohneNachweis: plan.ohneNachweis.map((e) => e.nr) })).slice(0, 16);
 }
