@@ -553,25 +553,57 @@ Flut falscher Zugangscodes kann eine Neuanmeldung vorübergehend verzögern, ein
   unsicheres Bild.
 - **Rücksprung:** `./ruecksprung.sh` nur auf den Eintrag `vorherig` der Freigabeliste, nie auf ein gesperrtes Bild,
   nie auf ein Kennzeichen. `deploy.sh --bei-fehler=ruecksprung` nur, wenn das neue Bild noch nichts geschrieben hat.
+  Zusätzlich gilt die **Rücksprungsperre** in `ruecksprung.sh` selbst (Stand 15.12.2026, auch bei Aufruf von Hand und im
+  Trockenlauf): Kein Abbild-Rückweg auf ein Abbild ohne den P0-Schutz des Widerrufstands, sobald der neuere Stand Spuren
+  hinterlassen hat oder der Zustand nicht eindeutig lesbar ist (nächster Punkt).
 - **Nach jeder Auslieferung:** Freigabeliste nachziehen (`aktiv`, `vorherig`; das Verlassene ggf. `gesperrt` mit
   Grund), Smoke und Alarmruhe abwarten.
 - **Rückweg und neue Löschbuch-Arten (13.12.2026):** Das Löschbuch wird auch ohne `CENTRIC_LOESCHBUCH` fortgeschrieben. Nach dem ersten Eintrag der Art `rueckmeldung` (gelöschte Pilot-Rückmeldung) oder `planhistorie` (gelöschter historischer Plan) liest ein Stand ohne diese Art das Buch als beschädigt. Ein Rückweg auf einen solchen Stand ist vorher zu prüfen; ohne eingerichteten Pilotbetrieb und bei gesperrtem Historien-Import entstehen diese Einträge nicht.
 - **Rückweg und Löschbuch (W203, Opus-Vermerk):** Nach der ersten Raumlöschung mit einem Stand ab W203 (Löschbuch-Art `raum`) liest der Rückweg-Stand `5a1dca7b` das Löschbuch (`CENTRIC_ZUSTAND/loeschungen.json`) als beschädigt, weil er die Art `raum` nicht kennt. Ohne Schalter `CENTRIC_LOESCHBUCH` sperrt er dadurch keinen Raum. Alle weiteren Löscheinträge (Personen, Löschläufe, Konten) laufen dann aber nur als Nachtrag (`/gesund`: „Nachtrag offen“), bis wieder vorwärts ausgeliefert wird. **Empfehlung:** keine Raumlöschung, solange kein sicherer Vorwärtsstand feststeht.
 
-- **Rückweg auf ein Image vor der Rücksprung-Sperre (z. B. `006029bd`; Stand 15.12.2026):** Ein Rückweg, der nur das Image zurückstellt,
-  hebt den Schutz der Rücksprung-Sperre auf. Der ältere Stand kennt weder die Sperre (`zustand/widerrufstand-sperre.json`, Vermerk
-  in der Ablage) noch den Höchststand (`zustand/widerrufstand-hoechststand.json`, Ablage `widerrufbuch:hoechststand`) und liest
-  sie nicht: Er startet, `/gesund` steht auf ok, und Zugänge, die der neuere Stand nur wegen der Sperre geschlossen hielt
-  (u. a. die Leitungen), sind offen. Was in den Widerrufbüchern (`zugang-widerrufe.json`, `konto-widerrufe.json`) steht, gilt auch
-  im älteren Stand; solange `zustand/` unverändert bleibt, gehen diese Widerrufe beim Rückweg nicht verloren. Wird `zustand/` mit
-  zurückgetauscht, sind alle Widerrufe aufgehoben, ohne Hinweis: **`zustand/` nie zurücktauschen.** Empfohlen vor dem Rückweg:
-  (1) `widerrufstand` (Marke) notieren und prüfen, ob eine Sperre steht; steht eine, zuerst die Ursache (Rücksprung) klären,
-  statt sie durch das ältere Image zu umgehen; (2) die Widerrufe nach Marke und Buch prüfen; (3) nach dem Rückweg die Stichprobe
-  eines Widerrufenen (muss geschlossen sein). Kalender-Feeds und Einladungen stehen nur in `data/`, nicht in den Büchern: Nach
-  einem Zurücktauschen von `data/` können sie wieder offen sein und sind nachzuführen. Geht es später wieder vorwärts, meldet der
-  Server auf Daten ohne Höchststand `ALARM Widerrufstand: Höchststand fehlt in der Ablage` (Hinweis, keine Sperre); dann
-  `widerrufstand` prüfen (§5.2a). Auf einem **neuen Host** braucht `widerrufstand-freigeben` zusätzlich `--ohne-hoechststand`, wenn
-  der Höchststand in Ablage und Zustand fehlt. Lokal mit synthetischen Daten geprüft, nicht auf dem Produktionshost.
+- **Regel: Kein Abbild-Rückweg auf das alte ungeschützte Abbild nach dem ersten relevanten Schreibvorgang (z. B. `006029bd`;
+  Stand 15.12.2026).** Ein Rückweg, der nur das Image zurückstellt, hebt den Schutz des Widerrufstands auf: Der ältere Stand kennt
+  weder die Sperre (`zustand/widerrufstand-sperre.json`, Vermerk in der Ablage) noch den Höchststand
+  (`zustand/widerrufstand-hoechststand.json`, Ablage `widerrufbuch:hoechststand`) noch die Ruhe von Zugängen (Personenfeld
+  `zugangRuht`). Er startet, `/gesund` steht auf ok, und Zugänge, die der neuere Stand nur wegen der Sperre oder der Ruhe geschlossen
+  hielt (u. a. die Leitungen), sind offen.
+  - **Technisch erzwungen, nicht nur Vorschrift:** `ruecksprung.sh` liest vor jedem Rücksprung (auch von Hand, auch mit `--trocken`)
+    nur lesend `data/` und `zustand/` (Pfade `CENTRIC_DATEN_PFAD` und `CENTRIC_ZUSTAND_PFAD` wie bei `deploy.sh`, Vorgabe
+    `data/` und `zustand/` neben `compose.yml`) und verweigert (Exit 3, nichts geändert, eine Protokollzeile `verweigert:
+    rücksprungsperre`; im Trockenlauf keine), wenn das Ziel kein `widerrufstand.mjs` im Abbild trägt **und** eines der folgenden
+    zutrifft: Sperrdatei, Sperr-Referenzbücher, Höchststand-Spiegel, Widerrufprotokoll (auch das isolierte) im Zustand; Höchststand
+    oder Sperrvermerk in der Ablage; `personsperre`/`personfrei` in `konto-widerrufe.json` oder `zugang-widerrufe.json`; eine
+    Person mit `zugangRuht` irgendwo in `data/`. **Ebenso, wenn der Zustand nicht eindeutig ist** (fail-closed): `data/` oder
+    `zustand/` fehlt oder ist nicht lesbar, eine Datei darin ist nicht lesbar, die Schlüsselepoche ist vorhanden, aber beschädigt,
+    oder der Probelauf am Ziel scheitert. In Meldung und Protokoll stehen nur feste Wörter, nie Dateinamen oder Inhalte. Ein Ziel mit
+    P0-Schutz (ein späterer Stand, der `widerrufstand.mjs` trägt) wird nicht durch die Sperre verweigert; es prüft den Widerrufstand
+    selbst. Der Probelauf ist ein `docker run --rm --pull never --network none --read-only --cap-drop ALL` mit `test -f` auf zwei
+    Dateien des Abbilds, ohne Volume.
+  - **Es gibt keinen Notausstieg** (keine Umgebungsvariable, kein Schalter): Wer `IMAGE_DIGEST` in der `.env` von Hand ändert und
+    `docker compose up` ruft, umgeht die Sperre und verletzt die Regel; das ist nicht zulässig. Meldet die Sperre „nicht lesbar“,
+    ist die Ursache zu beheben (Aufruf als der Benutzer, der auch `deploy.sh` ausführt; Rechte von `data/` und `zustand/`;
+    richtige Pfade), nicht die Sperre.
+  - **Stattdessen: Datenrückweg auf dem neueren Stand (Kandidat).** Das Abbild bleibt, die Daten gehen zurück:
+    `wiederherstellen … --widerrufstand <Marke>` (RESTORE-ANLEITUNG.md §3a/§3b); der Server startet gesperrt, danach bei
+    gestopptem Dienst `widerrufstand-freigeben` mit der jüngsten Kopie außer Haus (§5.2a unten). `zustand/` nie zurücktauschen.
+  - **Bei nicht behebbarem Defekt des neueren Stands: R0** (`./abschalten.sh`), also kein Dienst, statt eines ungeschützten Abbilds.
+    Lieber kein Dienst als ein unsicheres Bild.
+  - **Ausgeschlossen: die Notfallregel „Zugänge im alten Abbild sperren“.** Sie schriebe dauerhafte Widerrufe in die Bücher
+    (`zugang-widerrufe.json`, `konto-widerrufe.json`) und wäre damit eine irreversible Massenwiderrufung; die Betreiberentscheidung
+    vom 15.12.2026 untersagt das als Ersatz für eine vorübergehende Sicherheitssperre.
+  - Was weiter gilt: Die Widerrufe aus den Büchern in `zustand/` gelten auch im älteren Stand, solange `zustand/` bleibt; wird
+    `zustand/` mit zurückgetauscht, sind alle Widerrufe aufgehoben, ohne Hinweis. Kalender-Feeds und Einladungen stehen nur in
+    `data/`, nicht in den Büchern: Nach einem Zurücktauschen von `data/` können sie wieder offen sein und sind nachzuführen. Die
+    Hinweise zu Löschbuch-Arten und Erstanmeldefrist (oben und §5.1a) betreffen Rückwege, die zulässig sind, etwa auf einen Stand mit
+    P0-Schutz oder solange der neuere Stand nichts hinterlassen hat; auf ein ungeschütztes Abbild ist der Rückweg nach dieser Regel
+    nach dem ersten Schreiben nicht mehr zulässig. Ein Rücksprung vor dem ersten Schreiben (der neuere Stand ist nie gesund
+    geworden, `deploy.sh --bei-fehler=ruecksprung`) bleibt möglich. Geht es später wieder vorwärts, meldet der Server auf Daten ohne
+    Höchststand `ALARM Widerrufstand: Höchststand fehlt in der Ablage` (Hinweis, keine Sperre); dann `widerrufstand` prüfen
+    (§5.2a). Auf einem **neuen Host** braucht `widerrufstand-freigeben` zusätzlich `--ohne-hoechststand`, wenn der Höchststand in
+    Ablage und Zustand fehlt.
+  - Lokal mit Attrappen und synthetischen Daten geprüft (`pruefungen/ruecksprungsperre.test.js`); auf dem Produktionshost nicht
+    ausgeführt. **Grenze:** Die Sperre erkennt nur Spuren in `data/` und `zustand/`; ein Rücksprung vor dem ersten Schreiben des
+    neueren Stands ist weder erkennbar noch betroffen, und wer beide Verzeichnisse selbst verändert, kann die Erkennung aushebeln.
 
 ## 5. Schlüssel und Codes (ohne Geheimnisse)
 
@@ -739,7 +771,8 @@ docker compose start centric-dp-web
   ältere Kopie**. Wurde `zustand/` doch aus einem älteren Stand zurückgeholt: alle seither mit `kontakt-widerrufen`
   zurückgenommenen Kontakte erneut widerrufen und seither benutzte Aktenzeichen nicht wieder verwenden.
 
-**Vor einem Rückweg auf ein Image ohne Erstanmeldefrist** (etwa `006029bd`): Dort gilt jeder nie benutzte Leitungscode
+**Vor einem Rückweg auf ein Image ohne Erstanmeldefrist** (etwa `006029bd`; nach dem ersten Schreiben des neueren Stands ist dieser
+Abbild-Rückweg durch die Rücksprungsperre ausgeschlossen, §4, und gilt nur noch davor): Dort gilt jeder nie benutzte Leitungscode
 wieder, auch ein verfristeter. Solange das neue Image läuft, unmittelbar vor dem Rückweg auflisten (liest nur; gezeigt
 werden Kennung, Raum, Betrieb, Person und Frist, nie ein Code):
 

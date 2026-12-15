@@ -97,7 +97,9 @@ case "$1" in
         cat "$z/bilder/$hex/id" >"$c/image"
         echo running >"$c/status"; [[ -f "$c/restarts" ]] || echo 0 >"$c/restarts"
         if [[ -f "$z/health_nach_up" && "$dg" == "$(cat "$z/neues_digest" 2>/dev/null)" ]]; then cp "$z/health_nach_up" "$c/health"; else echo healthy >"$c/health"; fi
-        if [[ -f "$z/schreibt_nach_up" ]]; then mkdir -p "$proj/data/centric"; echo neu >"$proj/data/centric/neu.json"; fi ;;
+        if [[ -f "$z/schreibt_nach_up" ]]; then mkdir -p "$proj/data/centric"; echo neu >"$proj/data/centric/neu.json"; fi
+        # S3: das neue Bild hinterlässt nur im Zustandsverzeichnis eine Spur des P0-Schutzes (data/ bleibt unberührt)
+        if [[ -f "$z/schreibt_zustand_nach_up" && "$dg" == "$(cat "$z/neues_digest" 2>/dev/null)" ]]; then mkdir -p "$proj/zustand"; echo '{}' >"$proj/zustand/widerrufstand-hoechststand.json"; fi ;;
       stop) echo exited >"$c/status" ;;
       config)
         if [[ -f "$z/haertung_abweichung" ]]; then ro=false; else ro=true; fi
@@ -125,6 +127,7 @@ case "$1" in
     done
     case "$ep" in
       grep) [[ -f "$z/kennt_xff" ]] ;;
+      test) [[ -f "$z/ziel_geschuetzt" ]] ;;   # S3: Probelauf der Rücksprungsperre (trägt das Ziel den P0-Schutz?)
       node)
         case "$alles" in
           *" sichern "*)
@@ -513,6 +516,52 @@ describe.skipIf(!BASH)("Review-Auflagen WP-31", { timeout: 180000 }, () => {
     expect(r.alles).toMatch(/bereits Daten geschrieben/);
     expect(containerStatus()).toBe("exited");
     expect(protokoll()).toMatch(/ruecksprung verweigert/);
+  });
+
+  it("S3 (e): schrieb das neue Bild nur in zustand/ (data/ unberührt), verweigert ruecksprung.sh selbst → R0, wie ein Aufruf von Hand", () => {
+    setze("schreibt_zustand_nach_up");
+    setze("smoke_fehler");
+    const r = lauf([A, "--bei-fehler=ruecksprung"]);
+    expect(r.code, r.alles).toBe(1);
+    expect(r.alles).not.toMatch(/bereits Daten geschrieben/);       // deploy.sh selbst sah in data/ nichts
+    expect(r.alles).toMatch(/Rücksprung VERWEIGERT \(Rücksprungsperre\)/);
+    expect(r.alles).toMatch(/Rücksprung gescheitert — R0/);
+    expect(containerStatus()).toBe("exited");
+    expect(protokoll()).toMatch(/ruecksprung\.sh verweigert: rücksprungsperre: spuren: Höchststand-Spiegel/);
+    expect(protokoll()).not.toMatch(/ruecksprung erfolgreich/);
+    expect(protokoll()).toMatch(/fehlgeschlagen, R0 erreicht/);
+  });
+
+  it("S3 (e): dieselbe Spur, aber das Ziel trägt den P0-Schutz → Rücksprung wie bisher", () => {
+    setze("schreibt_zustand_nach_up");
+    setze("smoke_fehler");
+    setze("ziel_geschuetzt");
+    const r = lauf([A, "--bei-fehler=ruecksprung"]);
+    expect(r.code, r.alles).toBe(1);
+    expect(containerStatus()).toBe("running");
+    expect(containerBild()).toBe(ID_B);
+    expect(env()).toContain(`IMAGE_DIGEST=${B}`);
+    expect(protokoll()).toMatch(/ruecksprung erfolgreich nach=sha256:b{64}/);
+  });
+
+  it("S3 (e): hat das neue Bild in data/ geschrieben, bleibt es bei der Verweigerung durch deploy.sh; ruecksprung.sh wird gar nicht erst aufgerufen", () => {
+    setze("schreibt_nach_up");
+    setze("smoke_fehler");
+    const r = lauf([A, "--bei-fehler=ruecksprung"]);
+    expect(r.code, r.alles).toBe(1);
+    expect(r.alles).toMatch(/bereits Daten geschrieben/);
+    expect(r.alles).not.toMatch(/Rücksprungsperre/);
+    expect(aufrufe()).not.toMatch(/--entrypoint test/);
+    expect(containerStatus()).toBe("exited");
+  });
+
+  it("S3 (e): ohne Spur springt --bei-fehler=ruecksprung unverändert, ohne Probelauf", () => {
+    setze("smoke_fehler");
+    const r = lauf([A, "--bei-fehler=ruecksprung"]);
+    expect(r.code, r.alles).toBe(1);
+    expect(containerBild()).toBe(ID_B);
+    expect(aufrufe()).not.toMatch(/--entrypoint test/);
+    expect(r.alles).toMatch(/Rücksprungsperre: keine Spur/);
   });
 
   it("M3: Treffer am Anfang eines großen Logs wird gefunden → R0", () => {
