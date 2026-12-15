@@ -2,7 +2,7 @@ import { getStore } from "../lib/ablage.mjs";
 import { bremse, vermerkeZuruecknehmen, eigeneVermerkeZuruecknehmen, kennung, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { einladungNachweisOhneGesamt, zugangZweiteLeitungAn } from "../lib/schalter.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
-import { raumBedienbar, raumGesperrtAntwort } from "../lib/loeschbuch.mjs";
+import { raumTor, raumGesperrtAntwort, RaumNichtFreiFehler } from "../lib/loeschbuch.mjs";
 import { bestandLesenStreng } from "../lib/bestand.mjs";
 import { wirksameRolle } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
@@ -96,9 +96,10 @@ async function leitungSitzung(req, ablage, art, bremsArt, jePerson = false) {
   if (!s) return { antwort: antwort({ fehler: "Nicht angemeldet." }, 401) };
   const k = kennung(req, s);
   /* AU-3 (V-6): Löschbuch wie in daten.mjs (Aus: keine Wirkung). */
-  if (s.rolle !== "betreiber" && s.bestand && !(await raumBedienbar(ablage, s.bestand, { sitzungGeprueft: true }))) {
+  const tor = s.rolle !== "betreiber" ? await raumTor(ablage, s.bestand) : null;
+  if (tor) {
     await protokoll("loeschbuch", k, "abgewiesen", "Raum nicht freigegeben (Einladung)");
-    return { antwort: raumGesperrtAntwort() };
+    return { antwort: tor };
   }
   const b = await bremse(bremsArt, jePerson ? kennungPerson(s) : k);
   if (!b.frei) { await protokoll("einladung", k, "gebremst", b.grund); return { antwort: zuVielAntwort(b.wartet) }; }
@@ -272,8 +273,12 @@ export default async (req) => {
       try {
         e = await einladungEinloesen(ablage, { einladung: rumpf.einladung,
           bestandLesen: (raum) => bestandLesenStreng(ablage, raum) });
-      } catch {
+      } catch (fehler) {
         /* Nur vor dem Verbrauch: Die Einladung gilt noch. */
+        if (fehler instanceof RaumNichtFreiFehler) {
+          await protokoll("loeschbuch", k, "abgewiesen", "Raum nicht freigegeben (Einlösen)");
+          return raumGesperrtAntwort();
+        }
         await protokoll("einladung", k, "fehler", "Einlösen nicht möglich (nichts verbraucht)");
         return nichtLesbar();
       }

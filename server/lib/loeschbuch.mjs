@@ -246,6 +246,7 @@ async function atomarSchreiben(verz, datei, inhalt) {
 
 /** L atomar schreiben (Zwischendatei, fsync, Umbenennen), 0600. */
 export async function loeschbuchSchreiben(verz, b, { pfeffer } = /** @type {{pfeffer?: string}} */ ({})) {
+  zwischen = null;
   const fertig = { ...b, siegel: "" };
   fertig.siegel = loeschbuchSiegel(fertig, pfeffer);
   try { await atomarSchreiben(verz, LOESCHBUCH_DATEI, JSON.stringify(fertig)); }
@@ -457,10 +458,31 @@ async function ankerLesen(store) {
   } catch (e) { throw new LoeschbuchFehler(`Anker des Löschbuchs nicht lesbar (${/** @type {any} */ (e).message || e}).`); }
 }
 
+/* Zwischenspeicher der Prüfung für die Freigabe (AU-3, M-1): Das Prüfen der Kette kostet bei vielen Einträgen
+   zig Millisekunden je Aufruf. Nur lesende Aufrufer (raumFreigabe) nutzen ihn; gültig höchstens ZWISCHEN_MS und nur,
+   solange Datei-Stempel (Inode, Größe, Änderungszeit in ns) unverändert sind. Jedes Schreiben des Buchs verwirft ihn.
+   Der Anker wird bei jedem Aufruf frisch aus der Ablage gelesen. */
+const ZWISCHEN_MS = 3000;
+/** @type {{stempel: string, bis: number, buch: any}|null} */
+let zwischen = null;
+const stempelVon = async (verz) => {
+  try { const st = await stat(path.join(verz, LOESCHBUCH_DATEI), { bigint: true }); return `${verz}|${st.ino}:${st.size}:${st.mtimeNs}`; }
+  catch { return ""; }
+};
+
 /** Das geprüfte Buch; beim allerersten Mal (weder Buch noch Anker) angelegt. Wirft LoeschbuchFehler. */
-async function buchJetzt(store) {
+async function buchJetzt(store, { lesend = false } = {}) {
   const verz = await verzeichnis();
-  const buch = await loeschbuchLesen(verz);
+  let buch;
+  if (lesend) {
+    const stempel = await stempelVon(verz);
+    if (stempel && zwischen && zwischen.stempel === stempel && zwischen.bis > Date.now()) buch = zwischen.buch;
+    else {
+      zwischen = null;
+      buch = await loeschbuchLesen(verz);
+      if (buch && stempel && stempel === await stempelVon(verz)) zwischen = { stempel, bis: Date.now() + ZWISCHEN_MS, buch };
+    }
+  } else buch = await loeschbuchLesen(verz);
   const anker = await ankerLesen(store);
   if (buch) {
     if (anker && !buch.ids.includes(anker.id))
@@ -475,9 +497,9 @@ async function buchJetzt(store) {
 }
 
 /** Das geprüfte Buch (für Prüfungen und das Werkzeug). */
-export function loeschbuchGeprueft(store) {
+export function loeschbuchGeprueft(store, { lesend = false } = {}) {
   return nacheinander(async () => {
-    try { const b = await buchJetzt(store); lage.unklar = false; return b; }
+    try { const b = await buchJetzt(store, { lesend }); lage.unklar = false; return b; }
     catch (e) { lage.unklar = true; throw e; }
   });
 }
@@ -643,7 +665,7 @@ export async function raumFreigabe(store, raum, { ms = Date.now() } = {}) {
   if (!loeschbuchAn()) return { frei: true, angewandt: 0 };
   let b;
   try {
-    b = await loeschbuchGeprueft(store);
+    b = await loeschbuchGeprueft(store, { lesend: true });
     await widerrufbuecherPruefbar(store);
   } catch {
     if (await ausnahmeGilt(raum, ms)) return { frei: true, angewandt: 0, ausnahme: true };
@@ -671,23 +693,47 @@ export async function raumFreigabe(store, raum, { ms = Date.now() } = {}) {
 }
 
 /**
- * Für die Wege außerhalb von daten.mjs (Kalender, Zustellung, Einladung; AU-3, V-6): darf dieser Raum jetzt bedient
- * werden? Dieselbe Freigabe wie in daten.mjs. Aus: immer ja, ohne ein Lesen. Mit `sitzungGeprueft`: wurden eben
- * Löschungen angewandt (`angewandt > 0`), ist die schon geprüfte Sitzung veraltet — dann ebenfalls nein (erneut versuchen).
- * @param {any} store @param {string} raum @param {{sitzungGeprueft?: boolean}} [o]
- * @returns {Promise<boolean>}
+ * Für die Wege außerhalb von daten.mjs (Kalender, Zustellung, Einladung; AU-3, V-6): das Urteil der Freigabe.
+ * `ja` bedienen; `nein` nicht freigegeben (503, später erneut); `neu` eben wurden Löschungen angewandt — nur mit
+ * `sitzungGeprueft`: die schon geprüfte Sitzung ist veraltet, ein sofortiger zweiter Versuch gelingt (bewusst strenger als
+ * daten.mjs, das die gelesene Sitzung nach dem Anwenden fortsetzt). Aus: immer `ja`, ohne ein Lesen. Ohne Raumkennung
+ * (kein nichtleerer Text) und Schalter an: `nein` (fail-closed).
+ * @param {any} store @param {unknown} raum @param {boolean} [sitzungGeprueft]
+ * @returns {Promise<"ja"|"nein"|"neu">}
  */
-export async function raumBedienbar(store, raum, { sitzungGeprueft = false } = {}) {
+export async function raumUrteil(store, raum, sitzungGeprueft = false) {
+  if (!loeschbuchAn()) return "ja";
+  if (typeof raum !== "string" || raum === "") return "nein";
   const fr = await raumFreigabe(store, raum);
-  if (!fr.frei) return false;
-  return !(sitzungGeprueft && fr.angewandt > 0);
+  if (!fr.frei) return "nein";
+  return sitzungGeprueft && fr.angewandt > 0 ? "neu" : "ja";
 }
 
+/** Darf dieser Raum bedient werden (Feed, Einlösen: kein Sitzungsurteil nötig)? */
+export async function raumBedienbar(store, raum) { return (await raumUrteil(store, raum)) === "ja"; }
+
 /** Die 503-Antwort dieser Wege, im Wortlaut wie in daten.mjs (kein Betriebsname, keine Auskunft zum Grund). */
-export const raumGesperrtAntwort = () => new Response(JSON.stringify({ fehler: "Der Betrieb ist vorübergehend nicht verfügbar.",
+export const raumGesperrtAntwort = (/** @type {number} */ wartet = 300) => new Response(JSON.stringify({
+  fehler: "Der Betrieb ist vorübergehend nicht verfügbar.",
   text: "Nach einer Wiederherstellung ließ sich nicht nachweisen, dass alle Löschungen angewandt sind. Der Betreiber ist informiert.",
   code: "LOESCHBUCH" }), { status: 503, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store",
-  "retry-after": "300" } });
+  "retry-after": String(wartet) } });
+
+/**
+ * Das Tor für Wege mit Sitzung außerhalb von daten.mjs: `null` (weiter) oder die 503-Antwort. Nach dem Anwenden
+ * ausstehender Löschungen kurze Wartezeit (2 s), sonst 300 s.
+ * @param {any} store @param {unknown} raum
+ * @returns {Promise<Response|null>}
+ */
+export async function raumTor(store, raum) {
+  const u = await raumUrteil(store, raum, true);
+  return u === "ja" ? null : raumGesperrtAntwort(u === "neu" ? 2 : 300);
+}
+
+/** Fehler „Raum nicht freigegeben“ für Wege, die vor dem Verbrauch abbrechen (Einlösen); der Handler macht daraus 503. */
+export class RaumNichtFreiFehler extends Error {
+  constructor() { super("Raum nicht freigegeben (Löschbuch)"); this.code = "LOESCHBUCH"; }
+}
 
 /**
  * In-App-Wiederherstellung (daten.mjs): den zurückzuspielenden Bestand VOR dem Schreiben bereinigen. Aus: unverändert.
@@ -698,7 +744,7 @@ export async function bestandVorFreigabe(store, raum, bestand, { ms = Date.now()
   if (!loeschbuchAn()) return { ok: true, bestand, angewandt: 0 };
   let b;
   try {
-    b = await loeschbuchGeprueft(store);
+    b = await loeschbuchGeprueft(store, { lesend: true });
     await widerrufbuecherPruefbar(store);
   } catch {
     if (await ausnahmeGilt(raum, ms)) return { ok: true, bestand, angewandt: 0 };
@@ -786,7 +832,7 @@ export async function loeschbuchStart(store) {
 }
 
 /** Für Prüfungen: Speicher zurücksetzen. */
-export function loeschbuchVergessen() { lage.unklar = false; lage.nachtrag = false; imSpeicher.length = 0; }
+export function loeschbuchVergessen() { zwischen = null; lage.unklar = false; lage.nachtrag = false; imSpeicher.length = 0; }
 
 /** Gibt es die Datei? (Werkzeug) */
 export async function loeschbuchDa(verz) { try { await stat(path.join(verz, LOESCHBUCH_DATEI)); return true; } catch { return false; } }

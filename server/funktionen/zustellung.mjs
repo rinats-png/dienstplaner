@@ -3,7 +3,7 @@ import { getStore } from "../lib/ablage.mjs";
 import { bremse, kennung, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
-import { raumBedienbar, raumGesperrtAntwort } from "../lib/loeschbuch.mjs";
+import { raumTor } from "../lib/loeschbuch.mjs";
 import { eigenerMandant, wirksameRolle, imEigenenBereich, sitzungsRolleBekannt } from "../lib/rechte.mjs";
 import { zustellen, pushAnmelden, pushAbmelden, geraetAusRumpf, zustellStatusEigene } from "../lib/versand.mjs";
 import { pushEndpunktErlaubt } from "../lib/pushziel.mjs";
@@ -82,10 +82,10 @@ export default async (req) => {
     if (!sitzungsRolleBekannt(s.rolle) && !(pfad === "abmelden" && req.method === "POST"))
       return antwort({ fehler: "Keine Berechtigung." }, 403);
     /* AU-3 (V-6): Löschbuch wie in daten.mjs (Aus: keine Wirkung); Abmelden des eigenen Geräts bleibt immer möglich. */
-    if (s.rolle !== "betreiber" && s.bestand && !(pfad === "abmelden" && req.method === "POST")
-      && !(await raumBedienbar(store(), s.bestand, { sitzungGeprueft: true }))) {
+    const tor = s.rolle !== "betreiber" && !(pfad === "abmelden" && req.method === "POST") ? await raumTor(store(), s.bestand) : null;
+    if (tor) {
       await protokoll("loeschbuch", kennung(req, s), "abgewiesen", "Raum nicht freigegeben (Zustellung)");
-      return raumGesperrtAntwort();
+      return tor;
     }
 
     /* Öffentlicher Schlüssel für die Push-Anmeldung im Browser. Nachtrag

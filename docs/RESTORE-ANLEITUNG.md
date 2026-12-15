@@ -59,7 +59,9 @@ Immer gilt: **erst proben, dann zurückspielen** (`wiederherstellung-probe.sh --
 - **Löschbuch (`CENTRIC_LOESCHBUCH=true`):** Die Ablage nur bei **gestopptem** Dienst zurückspielen und den Dienst danach **neu
   starten**. Der Start wendet das Löschbuch an, bevor ein Raum ausgeliefert wird (Startprotokoll „Löschbuch: N Räume
   geprüft …“; steht dort „Raum/Räume nicht freigegeben“, den Raum nicht öffnen, BETRIEBSHANDBUCH `CENTRIC_LOESCHBUCH`).
-  Ein Austausch bei laufendem Dienst ist nicht vorgesehen: Das Löschbuch greift dann erst bei der ersten Freigabe eines Raums.
+  Ein Austausch bei laufendem Dienst ist nicht vorgesehen: Das Löschbuch greift dann je Raum erst bei dessen nächster
+  Freigabe (Aufruf in der App, Kalender, Zustellung, Einladung). **Löschungen von Konten** (Eintragsart `konto`) wendet nur
+  der Start an: Kein Weg über HTTP ruft die Freigabe für Konten auf. Auch deshalb gilt: nach jedem Zurückspielen neu starten.
 - **Nach dem Sicherungsstand entfernte Betriebe** stehen nach dem Zurückspielen wieder in den Daten, ihre bisherigen
   Zugänge bleiben beendet (die Meldung nennt die Zahl). Fehlt ein Betrieb der Sicherung im bisherigen Stand ohne
   Vermerk einer Entfernung, oder ist ein Raum nicht vergleichbar, bricht das Werkzeug ab (`--austritte-ungeprueft` nur

@@ -15,7 +15,8 @@
    ========================================================================== */
 
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -23,7 +24,7 @@ vi.setConfig({ testTimeout: 30000, hookTimeout: 60000 });
 
 const WIRT = "127.0.0.1:3000";
 const PFEFFER = "pfeffer-au3-loeschbuch-wege-0123456789";
-let wurzel, zustand, laden, kal, zust, einl, B, E, L, alleKonten;
+let wurzel, zustand, laden, kal, zust, einl, B, E, L, alleKonten, sitzungAnlegen;
 let nr = 0;
 let zaehler = 0;
 let daten, kontoSchreiben, ablageSchluessel;
@@ -37,7 +38,7 @@ const anfrage = async (handler, pfad, { methode = "POST", rumpf, token } = {}) =
     ...(methode === "GET" ? {} : { body: JSON.stringify(rumpf || {}) }) }), {});
   const text = await a.text();
   let d = {}; try { d = JSON.parse(text); } catch { /* leer */ }
-  return { status: a.status, roh: text, ...d };
+  return { status: a.status, roh: text, wartet: a.headers.get("retry-after"), ...d };
 };
 const person = (id, rolle) => ({ id, vorname: `Test${id}`, nachname: `Person${id}`, rolle, bereich: "e1", status: "aktiv",
   zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] });
@@ -93,6 +94,7 @@ beforeAll(async () => {
   E = await import("../server/lib/einladungen.mjs");
   L = await import("../server/lib/loeschbuch.mjs");
   ({ alleKonten } = await import("../server/lib/konten.mjs"));
+  ({ sitzungAnlegen } = await import("../server/lib/sitzungen.mjs"));
   L.loeschbuchErfassungSetzen(true);
 });
 afterAll(async () => {
@@ -129,6 +131,7 @@ describe("Raum nicht freigegeben (Buch trägt „raum“): alle fünf Wege 503, 
         const r = await w[k]();
         expect(r.status, `${k}: ${r.roh}`).toBe(503);
         expect(r.roh, `${k}: kein Betriebsname`).not.toContain("Geheimname");
+        if (k !== "feed") expect(r.code, `${k}: gleiche 503-Form`).toBe("LOESCHBUCH");
         expect(r.zugangscode, k).toBeUndefined();
       }
       expect(await konten(z.raum, "m2"), "kein Zugang angelegt").toHaveLength(0);
@@ -169,6 +172,104 @@ describe("Buch trägt „person“ für eine noch aktive Person (älteres Bild o
       expect(e.status, `Einlösen: ${e.roh}`).toBe(409);
       expect(await konten(z.raum, "m3"), "kein Zugang für die anonymisierte Person").toHaveLength(0);
     } finally { aus(); }
+  });
+});
+
+describe("A2 (Review au3): Sonderfälle des Tors", () => {
+  it("veraltete Sitzung: werden beim ersten Aufruf Löschungen angewandt, antwortet auch eine unbeteiligte Sitzung 503 (kurze Wartezeit), der Sofortversuch gelingt", async () => {
+    const z = await raumAnlegen("au3-lb-stale", "m2");
+    aus();
+    expect((await L.loeschungenVermerken(laden(), [{ art: "person", raum: z.raum, mandantId: "m-a", personId: "m3" }])).geschrieben).toBe(true);
+    await laden().delete(L.LOESCHBUCH_STAND(z.raum));          // älteres Bild: der Eintrag ist noch nicht angewandt
+    an();
+    try {
+      const erst = await wege(z).zustellStatus();               // Sitzung m1: unbeteiligt, aber die Freigabe wendet gerade an
+      expect(erst.status, erst.roh).toBe(503);
+      expect(erst.code).toBe("LOESCHBUCH");
+      expect(erst.wartet, "nach dem Anwenden: kurze Wartezeit").toBe("2");
+      const zweit = await wege(z).zustellStatus();
+      expect(zweit.status, zweit.roh).toBe(200);
+    } finally { aus(); }
+  });
+  it("nicht freigegeben: lange Wartezeit (300 s)", async () => {
+    const z = await raumAnlegen("au3-lb-lang", "m2");
+    aus();
+    await L.loeschungenVermerken(laden(), [{ art: "raum", raum: z.raum }]);
+    an();
+    try { expect((await wege(z).zustellStatus()).wartet).toBe("300"); } finally { aus(); }
+  });
+  it("abmelden des eigenen Geräts bleibt im gesperrten Raum möglich (Zustellung), alles andere dort 503", async () => {
+    const z = await raumAnlegen("au3-lb-abmelden", "m2");
+    aus();
+    await L.loeschungenVermerken(laden(), [{ art: "raum", raum: z.raum }]);
+    an();
+    try {
+      const a = await anfrage(zust, "/zustellung/abmelden", { token: z.t.m1, rumpf: {} });
+      expect(a.status, a.roh).toBe(200);
+      expect((await wege(z).zustellStatus()).status).toBe(503);
+    } finally { aus(); }
+  });
+  it("Betreiber-Sitzung: vom Tor ausgenommen (keine Raumdaten, nur der öffentliche Schlüssel der Zustellung)", async () => {
+    const z = await raumAnlegen("au3-lb-betreiber", "m2");
+    aus();
+    await L.loeschungenVermerken(laden(), [{ art: "raum", raum: z.raum }]);
+    const tok = (await sitzungAnlegen({ bestand: z.raum, name: "Betreiber", rolle: "betreiber", person: null, betrieb: 0, mandantId: null, einheit: null }, 2 * 3600 * 1000)).token;
+    an();
+    try {
+      const r = await anfrage(zust, "/zustellung/schluessel", { methode: "GET", token: tok });
+      expect(r.code, r.roh).not.toBe("LOESCHBUCH");
+      expect(r.status, r.roh).not.toBe(503);
+      for (const [m, pfad, h] of [[kal, "/kalender/einrichten", {}], [einl, "/api/einladung/liste", {}]]) {
+        const b = await anfrage(m, pfad, { token: tok, rumpf: h });
+        expect(b.code, `${pfad}: ${b.roh}`).not.toBe("LOESCHBUCH");
+      }
+      expect((await wege(z).zustellStatus()).code, "Gegenprobe: die Person im selben Raum wird abgewiesen").toBe("LOESCHBUCH");
+    } finally { aus(); }
+  });
+  it("kein Raum, keine Freigabe: ohne Raumkennung und Schalter an nein, Schalter aus ja", async () => {
+    an();
+    try {
+      for (const raum of [undefined, null, "", 7]) expect(await L.raumUrteil(laden(), raum), String(raum)).toBe("nein");
+      expect(await L.raumBedienbar(laden(), undefined)).toBe(false);
+    } finally { aus(); }
+    expect(await L.raumUrteil(laden(), undefined)).toBe("ja");
+  });
+  it("Feed-Eintrag ohne Raumkennung (beschädigt): Schalter an 503, nie am Tor vorbei", async () => {
+    const geheim = "au3-ohne-raumkennung-0123456789abcdef";
+    await laden().setJSON(`feed:${createHash("sha256").update(geheim).digest("hex")}`, { mandantId: "m-a", personId: "m1", seit: "2026-01-01T00:00:00.000Z" });
+    an();
+    try {
+      const r = await anfrage(kal, `/kalender/feed/${geheim}.ics`, { methode: "GET" });
+      expect(r.status, r.roh).toBe(503);
+    } finally { aus(); }
+  });
+});
+
+describe("A2 (Review au3): Löschbuch unlesbar → die neuen Wege antworten 503 (fail-closed)", () => {
+  it("beschädigte Datei loeschungen.json: Feed, Kalender, Zustellung, Einladung (Leitung), Einlösen 503; danach wieder wie vorher", async () => {
+    const z = await raumAnlegen("au3-lb-defekt", "m2");
+    aus();
+    expect((await wege(z).feed()).status, "vorher: Feed liefert").toBe(200);
+    an();
+    await L.raumBedienbar(laden(), z.raum);                      // Buch vorhanden und geprüft
+    const datei = path.join(zustand, L.LOESCHBUCH_DATEI);
+    const heil = await readFile(datei, "utf8");
+    try {
+      await writeFile(datei, heil.slice(0, Math.floor(heil.length / 2)));
+      const w = wege(z);
+      for (const k of ["feed", "kalenderSitzung", "zustellStatus", "pushAnmelden", "einladungListe", "einladungAnnehmen"]) {
+        const r = await w[k]();
+        expect(r.status, `${k}: ${r.roh}`).toBe(503);
+        expect(r.zugangscode, k).toBeUndefined();
+      }
+      expect(await konten(z.raum, "m2")).toHaveLength(0);
+    } finally {
+      await writeFile(datei, heil);
+      L.loeschbuchVergessen();
+      aus();
+    }
+    an();
+    try { expect((await wege(z).zustellStatus()).status, "nach der Heilung").toBe(200); } finally { aus(); }
   });
 });
 
