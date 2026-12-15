@@ -430,3 +430,149 @@ describe("Eigensperre: anderer nutzbarer Leitungszugang", () => {
       jetzt })).toBe(false);
   });
 });
+
+/* Mutationsprüfung mu1 (15.12.2026): Das Widerrufbuch entscheidet über die Zustimmung, nicht die Ablage allein. */
+describe("Mutationsprüfung mu1: Konto im Widerrufbuch", () => {
+  it("ein Konto, das im Widerrufbuch steht, kann der Einladung nicht zustimmen; vorher konnte es das", async () => {
+    weiter(900);   // die Bremsen der vorigen Fälle sind abgelaufen
+    await konto("buch", { person: "c" });
+    const KB = await import("../server/lib/kontowiderrufbuch.mjs");
+    const t = await angemeldet("a");
+    const vorher = await einladen(t, "a", "p", perKonto("buch"));
+    expect(vorher.status, vorher.roh).toBe(200);
+    await KB.kontoSperreVermerken(laden(), KO.buch.id);
+    const r = await einladen(t, "a", "p", perKonto("buch"));
+    expect(r.status, r.roh).toBe(403);
+    expect(r.einladung).toBeUndefined();
+  });
+});
+
+/* Mutationsprüfung mu1 (15.12.2026): Ein entzogenes oder gesperrtes Konto einer aktiven Leitung hält die Pflicht der zweiten
+   Zustimmung fest, ein selbst entzogenes oder selbst gesperrtes nicht (sonst wäre die eigene Sperre eine Falle). */
+describe("Mutationsprüfung mu1: selbst entzogenes oder gesperrtes Konto hält die Zustimmung nicht fest", () => {
+  it("Selbst-Entzug und Selbst-Sperre halten nichts fest; ein von anderen entzogenes Konto derselben Art schon", async () => {
+    weiter(900);
+    /* Ein eigener Betrieb (m5), damit der Stand der anderen Fälle nichts verfälscht. */
+    const g = await B.bestandLesenStreng(laden(), RAUM);
+    const neu = structuredClone(g.bestand);
+    neu.mandanten.push(betrieb("m5", ["l5", "s2", "s3", "s4", "t2", "t3"]));
+    for (const id of ["t2", "t3"]) neu.mandanten[4].personen.find((x) => x.id === id).rolle = "planer";
+    const w = await B.bestandSchreiben(laden(), RAUM, neu, { durch: "mu1", erwartet: g.etag });
+    expect(w && w.ok !== false, JSON.stringify(w)).toBe(true);
+    expect(neu.mandanten.length, "m5 hat Stelle 4").toBe(5);
+
+    /* Code-Zugänge: l5 (Leitung) und die beiden Ziele, deren Zugang gesperrt wird. */
+    for (const [i, [name, rolle]] of [["l5", "leitung"], ["t2", "planer"], ["t3", "planer"]].entries()) {
+      Z[name] = { person: name, betrieb: 4, mandantId: "m5", code: `ZM${i}0-PRUE-009${i}` };
+      await K.kontoSchreiben(laden(), CODES.ablageSchluessel(Z[name].code), { name: "Test", bestand: RAUM, rolle,
+        person: name, betrieb: 4, mandantId: "m5", demo: false, angelegt: "2026-01-01T00:00:00.000Z" });
+      await einrichten(name);
+    }
+    const eigen = (name) => konto(name, { person: name, mandantId: "m5", betrieb: 4 });
+
+    const selbstEntzogen = await eigen("s2");
+    await A.mitgliedschaftEntziehen(laden(), selbstEntzogen.id, RAUM);
+    await laden().setJSON(A.mitgliedSchluessel(selbstEntzogen.id, RAUM),
+      { ...(await A.mitgliedschaftLesen(laden(), selbstEntzogen.id, RAUM)), selbstEntzogen: true });
+
+    const selbstGesperrt = await eigen("s3");
+    await A.accountSperren(laden(), selbstGesperrt.id);
+    const zeiger = await laden().get(A.kontoIdSchluessel(selbstGesperrt.id), { type: "json" });
+    expect(zeiger && zeiger.schluessel, "Schlüssel des Kontos gefunden").toBeTruthy();
+    await laden().setJSON(zeiger.schluessel, { ...(await laden().get(zeiger.schluessel, { type: "json" })), selbstGesperrt: true });
+
+    const t = await angemeldet("l5");
+    await sperren(t, "t2");
+    await sperren(t, "t3");
+    const frei = await einladen(t, "l5", "t2");
+    expect(frei.status, frei.roh).toBe(200);
+    expect(frei.ohneZweiteLeitung, `kein Konto hält fest: bisheriger Weg ${frei.roh}`).toBe(true);
+
+    const fremd = await eigen("s4");
+    await A.mitgliedschaftEntziehen(laden(), fremd.id, RAUM);
+    const fest = await einladen(t, "l5", "t3");
+    expect(fest.status, fest.roh).toBe(403);
+    expect(fest.zweiteLeitung).toBe("erforderlich");
+  });
+});
+
+/* Mutationsprüfung mu1 (15.12.2026): Die Mitgliedschaft eines Kontos zählt nur mit stimmender Generation, und ein nicht lesbarer
+   Mitgliedslauf macht die Prüfung zum Fehler (503), nie zum „kein weiteres Konto“. */
+describe("Mutationsprüfung mu1: Generation und Mitgliedslauf der zustimmenden Konten", () => {
+  it("ein Konto mit überholter Generation zählt nicht; ein nicht lesbarer Lauf macht die Einladung zum Fehler statt zum bisherigen Weg", async () => {
+    weiter(900);
+    const g = await B.bestandLesenStreng(laden(), RAUM);
+    const neu = structuredClone(g.bestand);
+    neu.mandanten.push(betrieb("m6", ["l6", "g6", "h6", "t6", "t7", "t8"]));
+    const stelle = neu.mandanten.length - 1;
+    for (const id of ["t6", "t7", "t8"]) neu.mandanten[stelle].personen.find((x) => x.id === id).rolle = "planer";
+    const w = await B.bestandSchreiben(laden(), RAUM, neu, { durch: "mu1", erwartet: g.etag });
+    expect(w && w.ok !== false, JSON.stringify(w)).toBe(true);
+
+    for (const [i, [name, rolle]] of [["l6", "leitung"], ["t6", "planer"], ["t7", "planer"], ["t8", "planer"]].entries()) {
+      Z[name] = { person: name, betrieb: stelle, mandantId: "m6", code: `ZN${i}0-PRUE-008${i}` };
+      await K.kontoSchreiben(laden(), CODES.ablageSchluessel(Z[name].code), { name: "Test", bestand: RAUM, rolle,
+        person: name, betrieb: stelle, mandantId: "m6", demo: false, angelegt: "2026-01-01T00:00:00.000Z" });
+      await einrichten(name);
+    }
+    const t = await angemeldet("l6");
+    for (const ziel of ["t6", "t7", "t8"]) await sperren(t, ziel);
+
+    /* g6: Mitgliedschaft aus einer früheren Generation. */
+    const alt = await konto("g6", { person: "g6", mandantId: "m6", betrieb: stelle });
+    const m = await A.mitgliedschaftLesen(laden(), alt.id, RAUM);
+    expect(m.generation, "die Mitgliedschaft trägt eine Generation").toBeGreaterThanOrEqual(1);
+    await laden().setJSON(A.mitgliedSchluessel(alt.id, RAUM), { ...m, generation: m.generation + 5 });
+    const ohne = await einladen(t, "l6", "t6");
+    expect(ohne.status, ohne.roh).toBe(200);
+    expect(ohne.ohneZweiteLeitung, `überholte Generation zählt nicht ${ohne.roh}`).toBe(true);
+
+    /* h6: stimmt die Generation, zählt es und muss zustimmen. */
+    const gut = await konto("h6", { person: "h6", mandantId: "m6", betrieb: stelle });
+    const verlangt = await einladen(t, "l6", "t7");
+    expect(verlangt.status, verlangt.roh).toBe(403);
+    expect(verlangt.zweiteLeitung).toBe("erforderlich");
+
+    /* Fehlt der Mitgliedslauf von h6, ist das ein Lesefehler: nichts wird ausgestellt, auch nicht auf dem bisherigen Weg. */
+    await laden().delete(A.mitgliedlaufSchluessel(gut.id, RAUM));
+    const fehler = await einladen(t, "l6", "t8");
+    expect(fehler.status, fehler.roh).toBeGreaterThanOrEqual(500);
+    expect(fehler.einladung).toBeUndefined();
+  });
+});
+
+/* Mutationsprüfung mu1 (15.12.2026): Ein Konto im Konto-Widerrufbuch ist nicht zustimmungsfähig und hält auch nichts fest: Ist es die
+   einzige weitere Leitung, gilt der bisherige Weg. Ohne die Prüfung im Buch würde die Zustimmung eines Kontos verlangt, das nicht zustimmen kann. */
+describe("Mutationsprüfung mu1: Konto im Widerrufbuch als einzige weitere Leitung", () => {
+  it("das Konto im Widerrufbuch zählt nicht als weitere Leitung (bisheriger Weg); ohne Eintrag müsste es zustimmen", async () => {
+    weiter(900);
+    const KB = await import("../server/lib/kontowiderrufbuch.mjs");
+    const g = await B.bestandLesenStreng(laden(), RAUM);
+    const neu = structuredClone(g.bestand);
+    neu.mandanten.push(betrieb("m7", ["l7", "b7", "t9", "t10"]));
+    const stelle = neu.mandanten.length - 1;
+    for (const id of ["t9", "t10"]) neu.mandanten[stelle].personen.find((x) => x.id === id).rolle = "planer";
+    const w = await B.bestandSchreiben(laden(), RAUM, neu, { durch: "mu1", erwartet: g.etag });
+    expect(w && w.ok !== false, JSON.stringify(w)).toBe(true);
+    for (const [i, [name, rolle]] of [["l7", "leitung"], ["t9", "planer"], ["t10", "planer"]].entries()) {
+      Z[name] = { person: name, betrieb: stelle, mandantId: "m7", code: `ZP${i}0-PRUE-007${i}` };
+      await K.kontoSchreiben(laden(), CODES.ablageSchluessel(Z[name].code), { name: "Test", bestand: RAUM, rolle,
+        person: name, betrieb: stelle, mandantId: "m7", demo: false, angelegt: "2026-01-01T00:00:00.000Z" });
+      await einrichten(name);
+    }
+    const t = await angemeldet("l7");
+    await sperren(t, "t9");
+    await sperren(t, "t10");
+    const b7 = await konto("b7", { person: "b7", mandantId: "m7", betrieb: stelle });
+
+    /* Gegenprobe: zählt das Konto, muss es zustimmen. */
+    const verlangt = await einladen(t, "l7", "t9");
+    expect(verlangt.status, verlangt.roh).toBe(403);
+    expect(verlangt.zweiteLeitung).toBe("erforderlich");
+
+    await KB.kontoSperreVermerken(laden(), b7.id);
+    const frei = await einladen(t, "l7", "t10");
+    expect(frei.status, frei.roh).toBe(200);
+    expect(frei.ohneZweiteLeitung, `das Konto im Buch zählt nicht ${frei.roh}`).toBe(true);
+  });
+});

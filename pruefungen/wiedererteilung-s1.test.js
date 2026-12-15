@@ -7,6 +7,7 @@ import { readFile, writeFile, rm, mkdtemp, cp, readdir } from "node:fs/promises"
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { aufbauen, adresse, GUT } from "./hilfen/szenario.mjs";
 
 /* Für den Abbruch mitten im Ablauf: die Code-Erzeugung kann auf Ansage scheitern. */
@@ -1616,7 +1617,7 @@ describe("S1: Austritt im Widerrufbuch und die übrigen Zugangswege", () => {
     await aktivieren(raum);
     const E = await import("../server/lib/einladungen.mjs");
     const einladen2 = async () => E.einladungAusstellen(Z.laden(), { sitzung, bestand: (await raumStand(raum)).bestand, personId: "p_2" });
-    return { raum, einladen2 };
+    return { raum, einladen2, sitzung };
   }
 
   it.each([["mit E-Mail-Konto", true], ["Betrieb nur mit Zugangscodes", false]])(
@@ -1652,6 +1653,82 @@ describe("S1: Austritt im Widerrufbuch und die übrigen Zugangswege", () => {
     expect((await personVon(raum)).zugangRuht).toBe(true);
   }, LIMIT);
 
+  /* mu1: Die Ruhe-Zweige der neuen Einladung (Betriebsstand lesen, alte Zugänge beenden, Ruhe aufheben) schlagen bei
+     jedem Fehler fehl-geschlossen aus: keine Einladung, die Ruhe bleibt. */
+  it("mu1: neue Einladung für eine ruhende Person: die alten Zugänge sind danach beendet, eine alte Einladung ersetzt", async () => {
+    const { raum, einladen2 } = await planungRuht("einladungalt", { konto: false });
+    const alt = SCH.ablageSchluessel("alt-einladungalt-planer-1846");
+    expect((await KO.kontoLesenStreng(Z.laden(), alt)).gesperrt, "vorher: ruhend, nicht endgültig beendet").toBeFalsy();
+    const r = await einladen2();
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    const danach = await KO.kontoLesenStreng(Z.laden(), alt);
+    expect(danach.gesperrt, "der alte Zugang ist beendet").toBe(true);
+    expect((await personVon(raum)).zugangRuht).toBeUndefined();
+  }, LIMIT);
+
+  it.each([
+    ["der Betriebsstand ist nicht lesbar", "bestand-lesen"],
+    ["die alten Zugänge lassen sich nicht beenden", "zurueckziehen"],
+    ["die Ruhe lässt sich nicht aufheben (Betrieb inzwischen geändert)", "ruhe-aufheben"],
+  ])("mu1: ruhende Person, %s: keine Einladung, die Ruhe bleibt", async (name, was) => {
+    const { raum, einladen2 } = await planungRuht(`einladungfehler-${was}`, { konto: false });
+    const Q = await import("../server/lib/wiedereintritt-zugaenge.mjs");
+    const meta = await import("../server/lib/einladungen.mjs");
+    const offen = async () => (await meta.offeneEinladungen(Z.laden(), { raum, mandantId: "m1", personId: "p_2" })).length;
+    const vorher = await offen();
+    /* Der erste Lesevorgang (Stand für den Aufruf) bleibt echt; erst das Lesen unter der Sperre scheitert. */
+    const echt = Z.B.bestandLesenStreng;
+    let lesen = 0;
+    const spion = was === "bestand-lesen" ? vi.spyOn(Z.B, "bestandLesenStreng")
+      .mockImplementation((...a) => (++lesen === 1 ? echt(...a) : Promise.reject(new Error("unlesbar"))))
+      : was === "zurueckziehen" ? vi.spyOn(Q, "zugaengeDerPersonenZurueckziehen").mockRejectedValue(new Error("nicht beendet"))
+        : vi.spyOn(Z.B, "ruheAufheben").mockResolvedValue({ ok: false });
+    try {
+      const r = await einladen2();
+      expect(r.ok, JSON.stringify(r)).toBe(false);
+      expect(r.status).toBe(was === "ruhe-aufheben" ? 409 : 503);
+    } finally { spion.mockRestore(); }
+    expect((await personVon(raum)).zugangRuht, "die Ruhe bleibt").toBe(true);
+    expect(await offen(), "keine Einladung entstanden").toBe(vorher);
+  }, LIMIT);
+
+  it("mu1: wer nicht ruht und schon einen Zugang hat, bekommt keine neue Einladung; ein Lesefehler der Konten ist 503", async () => {
+    const E = await import("../server/lib/einladungen.mjs");
+    const raum = Z.raum("einladungzugang");
+    await Z.betriebAnlegen(raum, { rolle: "leitung" });
+    await personAendern(raum, "p_2", (p) => { p.rolle = "planer"; });
+    await KO.kontoSchreiben(Z.laden(), SCH.ablageSchluessel("alt-einladungzugang-planer-1846"), { name: "p_2", bestand: raum, rolle: "planer",
+      person: "p_2", betrieb: 0, mandantId: "m1" });
+    const sitzung = { rolle: "leitung", bestand: raum, mandantId: "m1", person: "p_1", betrieb: 0 };
+    const stelle = async () => E.einladungAusstellen(Z.laden(), { sitzung, bestand: (await raumStand(raum)).bestand, personId: "p_2" });
+    const a = await stelle();
+    expect(a.ok, JSON.stringify(a)).toBe(false);
+    expect(a.status).toBe(409);
+    const K = await import("../server/lib/konten.mjs");
+    /* Nur das Lesen der Konten für die Prüfung „schon ein Zugang" scheitert; spätere Lesevorgänge sind echt. */
+    const spion = vi.spyOn(K, "alleKontenStreng").mockRejectedValueOnce(new Error("unlesbar"));
+    try {
+      const b = await stelle();
+      expect(b.ok, JSON.stringify(b)).toBe(false);
+      expect(b.status).toBe(503);
+    } finally { spion.mockRestore(); }
+  }, LIMIT);
+
+  it("mu1: eine ältere Einladung hat die Ruhe schon beendet und einen neuen Zugang entstehen lassen: eine Einladung nach altem Stand beendet ihn nicht", async () => {
+    const E = await import("../server/lib/einladungen.mjs");
+    const { raum, einladen2, sitzung } = await planungRuht("einladungueberholt", { konto: false });
+    const alterStand = (await raumStand(raum)).bestand;
+    expect(alterStand.mandanten[0].personen.find((p) => p.id === "p_2").zugangRuht, "der alte Stand zeigt noch die Ruhe").toBe(true);
+    const erste = await einladen2();
+    expect(erste.ok, JSON.stringify(erste)).toBe(true);
+    const neu = SCH.ablageSchluessel("neu-einladungueberholt-planer-1846");
+    await KO.kontoSchreiben(Z.laden(), neu, { name: "p_2", bestand: raum, rolle: "planer", person: "p_2", betrieb: 0, mandantId: "m1" });
+    const zweite = await E.einladungAusstellen(Z.laden(), { sitzung, bestand: alterStand, personId: "p_2" });
+    expect(zweite.ok, JSON.stringify(zweite)).toBe(false);
+    expect(zweite.status).toBe(409);
+    expect((await KO.kontoLesenStreng(Z.laden(), neu)).gesperrt, "der neue Zugang bleibt").toBeFalsy();
+  }, LIMIT);
+
   /* Ein erst künftiger Austritt im Buch (die Ablage trägt ihn nicht) wird vom Plan nicht abgewiesen; dann hält allein
      nurRuheAufheben die Austrittszeile. Ohne diesen Parameter hebt ruheAufheben sie mit auf (Mutation). */
   it("Entsperren und Neuerteilung heben im Buch nur die Ruhe auf, auch einen künftigen Austritt nie", async () => {
@@ -1684,5 +1761,700 @@ describe("S1: Austritt im Widerrufbuch und die übrigen Zugangswege", () => {
     await austritt(raum);
     const r = await anlegen();
     expect(r.ok, JSON.stringify(r)).toBe(false);
+  }, LIMIT);
+
+  /* Mutationsprüfung mu1: Ein Austritt „ab heute“ im Buch gilt noch nicht (der Tag zählt noch zur Zugehörigkeit); ab gestern
+     gilt er. Gleiche Grenze in der Einladung (einladungen.mjs) und im Plan des Werkzeugs (austrittImBuch). */
+  it("mu1: Austritt im Buch ab heute hält Einladung und Entsperren nicht auf, ab gestern schon", async () => {
+    const gestern = new Date(Date.parse(`${HEUTE}T00:00:00Z`) - TAG).toISOString().slice(0, 10);
+    const heute = await planungRuht("buchab-heute", { konto: true });
+    await buchAustrittNachtragen(heute.raum, HEUTE);
+    const ein = await heute.einladen2();
+    expect(ein.ok, JSON.stringify(ein)).toBe(true);
+    expect(await buchZeilen(heute.raum), "die Austrittszeile bleibt, nur die Ruhe endet").toEqual(["austritt"]);
+    const spaeter = new Date(Date.parse(`${HEUTE}T00:00:00Z`) + 60 * TAG).toISOString().slice(0, 10);
+    const fern = await planungRuht("buchab-spaeter", { konto: true });
+    await buchAustrittNachtragen(fern.raum, spaeter);
+    const fernEin = await fern.einladen2();
+    expect(fernEin.ok, "ein erst künftiger Austritt hält die Einladung nicht auf: " + JSON.stringify(fernEin)).toBe(true);
+    expect(await buchZeilen(fern.raum)).toEqual(["austritt"]);
+    const frueher = await planungRuht("buchab-gestern", { konto: true });
+    await buchAustrittNachtragen(frueher.raum, gestern);
+    const nein = await frueher.einladen2();
+    expect(nein.ok).toBe(false);
+    expect(nein.status).toBe(409);
+    expect(await buchZeilen(frueher.raum)).toEqual(["austritt", "ruht"]);
+
+    for (const [ab, erlaubt] of [[HEUTE, true], [gestern, false]]) {
+      const l = await betrieb(`buchab-entsperren-${erlaubt}`);
+      await sperren(l.raum);
+      await aktivieren(l.raum);
+      await buchAustrittNachtragen(l.raum, ab);
+      const wunsch = { raum: l.raum, mandantId: "m1", personId: "p_2", art: "entsperren", anfrageAm: HEUTE };
+      if (erlaubt) expect((await L.planErmitteln(Z.laden(), wunsch)).art).toBe("entsperren");
+      else await expect(L.planErmitteln(Z.laden(), wunsch)).rejects.toThrow(/Austritt/);
+    }
+  }, LIMIT);
+});
+
+/* ==========================================================================
+   Mutationsprüfung mu1 (Stabilisierung 15.12.2026): Grenzwerte der Zustimmungsfrist und der Umgebungsprüfung des
+   Werkzeugs, die die Tests bisher nur weit von der Grenze entfernt prüften.
+   ========================================================================== */
+describe("Mutationsprüfung mu1: Zustimmungsfrist und Umgebung", () => {
+  const tagVor = (n) => new Date(Date.parse(`${HEUTE}T00:00:00Z`) - n * TAG).toISOString().slice(0, 10);
+
+  it("die Zustimmung darf genau 14 Tage alt sein, einen Tag älter nicht", async () => {
+    expect(L.ZUSTIMMUNG_TAGE).toBe(14);
+    const l = await betrieb("zustfrist");
+    await versehen(l);
+    const args = angaben({ raum: l.raum }).map((x, i, a) => (a[i - 1] === "--anfrage-am" ? tagVor(20) : x));
+    const v = await werkzeug(["vorschau", ...args]);
+    expect(v.ok, v.text).toBe(true);
+    const befehl = (zustimmung, aktenzeichen) => ["ausfuehren", ...args, "--kanal", kanaele(v)[0], "--zustimmung-am", zustimmung,
+      "--aktenzeichen", aktenzeichen, "--bestaetigung", abdruck(v)];
+    const alt = await werkzeug(befehl(tagVor(15), "AZ-zustfrist-15"));
+    expect(alt.ok, alt.text).toBe(false);
+    expect(alt.text).toMatch(/älter als 14 Tage/);
+    expect(await L.vorgangsbuchLesen()).not.toContainEqual(expect.objectContaining({ aktenzeichen: "AZ-zustfrist-15" }));
+    const genau = await werkzeug(befehl(tagVor(14), "AZ-zustfrist-14"));
+    expect(genau.ok, genau.text).toBe(true);
+    expect(neuerCode(genau)).toBeTruthy();
+  }, LIMIT);
+
+  it("Umgebung unvollständig (Daten, Zustand oder Pfeffer fehlen): nichts geschieht, auch keine Abfrage der Codes", async () => {
+    const l = await betrieb("umgebung");
+    await versehen(l);
+    for (const fehlt of ["CENTRIC_DATEN", "CENTRIC_ZUSTAND", "CENTRIC_PFEFFER"]) {
+      let gefragt = false;
+      const r = await W.ausfuehren(["vorschau", ...angaben({ raum: l.raum })], { ...process.env, [fehlt]: "" },
+        { eingabe: async () => { gefragt = true; return { code: "x", totp: "y" }; }, terminal: true });
+      expect(r.ok, fehlt).toBe(false);
+      expect(r.text, fehlt).toMatch(/müssen gesetzt sein/);
+      expect(gefragt, `${fehlt}: keine Abfrage`).toBe(false);
+    }
+  }, LIMIT);
+
+  /** Das Werkzeug mit Argumenten aufrufen, die schon beim Lesen der Argumente scheitern müssen: Es darf nichts abfragen. */
+  const ohneAbfrage = async (argv) => {
+    let gefragt = false;
+    const r = await W.ausfuehren(argv, process.env, { eingabe: async () => { gefragt = true; return { code: "x", totp: "y" }; }, terminal: true });
+    return { r, gefragt };
+  };
+
+  it("doppelte Argumente und Werte, die wie ein Argument aussehen, werden schon beim Lesen abgewiesen", async () => {
+    const l = await betrieb("argumente");
+    await versehen(l);
+    const gut = angaben({ raum: l.raum });
+    for (const [was, argv] of [
+      ["doppelt", ["vorschau", ...gut, "--person", "p_1"]],
+      ["Wert wie ein Argument", ["vorschau", ...angaben({ raum: l.raum, art: "konto", email: "--foo" })]],
+    ]) {
+      const { r, gefragt } = await ohneAbfrage(argv);
+      expect(r.ok, was).toBe(false);
+      expect(r.text, was).toMatch(/Unbekanntes, doppeltes oder unvollständiges Argument/);
+      expect(gefragt, `${was}: keine Abfrage`).toBe(false);
+    }
+  }, LIMIT);
+
+  it("Rückruf-Angaben gehören nur zu ausfuehren; die Kontakt-Befehle kennen nur ihre eigenen Argumente und keine Sperre-Übergehen", async () => {
+    const l = await betrieb("argumente-kontakt");
+    for (const [name, wert] of [["--rueckruf-am", HEUTE], ["--nachweis", "N-1"]]) {
+      const v = await ohneAbfrage(["vorschau", ...angaben({ raum: l.raum }), name, wert]);
+      expect(v.r.ok, `vorschau mit ${name}`).toBe(false);
+      expect(v.r.text, `vorschau mit ${name}`).toMatch(/gehören zu ausfuehren/);
+      expect(v.gefragt, `vorschau mit ${name}: keine Abfrage`).toBe(false);
+    }
+    for (const [wort, eigen] of [["kontakt-hinterlegen", ["--bezug", "Vertrag-1"]], ["kontakt-widerrufen", ["--kontakt", "kontakt:K-0000000000"]]]) {
+      const basis = [wort, "--raum", l.raum, "--betrieb", "m1", ...eigen];
+      for (const [was, mehr] of [["--sperre-uebergehen", ["--sperre-uebergehen"]], ["--art", ["--art", "code"]], ["--person", ["--person", "p_2"]],
+        ["--kanal", ["--kanal", "leitung:x"]]]) {
+        const a = await ohneAbfrage([...basis, ...mehr]);
+        expect(a.r.ok, `${wort} mit ${was}`).toBe(false);
+        expect(a.r.text, `${wort} mit ${was}`).toMatch(/Genau: --raum --betrieb/);
+        expect(a.gefragt, `${wort} mit ${was}: keine Abfrage`).toBe(false);
+      }
+    }
+  }, LIMIT);
+
+  it("Vorschau kennt keine Ausführungsangaben, Ausführen verlangt alle vier; --art entsperren gibt es nur über die Entsperr-Befehle", async () => {
+    const l = await betrieb("argumente-ausfuehren");
+    const gut = angaben({ raum: l.raum });
+    const vier = [["--kanal", "leitung:x"], ["--zustimmung-am", HEUTE], ["--aktenzeichen", "AZ-mu1-args"], ["--bestaetigung", "0".repeat(16)]];
+    for (const [name, wert] of vier) {
+      const a = await ohneAbfrage(["vorschau", ...gut, name, wert]);
+      expect(a.r.ok, `vorschau mit ${name}`).toBe(false);
+      expect(a.r.text, `vorschau mit ${name}`).toMatch(/gehören zu ausfuehren, alle vier/);
+      expect(a.gefragt, `vorschau mit ${name}: keine Abfrage`).toBe(false);
+      const ohne = vier.filter(([n]) => n !== name).flat();
+      const b = await ohneAbfrage(["ausfuehren", ...gut, ...ohne]);
+      expect(b.r.ok, `ausfuehren ohne ${name}`).toBe(false);
+      expect(b.r.text, `ausfuehren ohne ${name}`).toMatch(/gehören zu ausfuehren, alle vier/);
+      expect(b.gefragt, `ausfuehren ohne ${name}: keine Abfrage`).toBe(false);
+    }
+    const nachweis = await ohneAbfrage(["vorschau", ...gut, "--nachweis", "N-1"]);
+    expect(nachweis.r.text).toMatch(/gehören zu ausfuehren/);
+    const art = await ohneAbfrage(["vorschau", ...angaben({ raum: l.raum, art: "entsperren" })]);
+    expect(art.r.ok).toBe(false);
+    expect(art.r.text).toMatch(/--art ist code oder konto\./);
+    expect(art.gefragt).toBe(false);
+  }, LIMIT);
+
+  it("Entsperren kennt weder --sperre-uebergehen noch --art noch --email", async () => {
+    const l = await betrieb("entsperrargumente");
+    for (const extra of [["--sperre-uebergehen"], ["--art", "code"], ["--email", "a@example.org"]]) {
+      const { r, gefragt } = await ohneAbfrage(["entsperren-vorschau", ...entsperrAngaben(l.raum), ...extra]);
+      expect(r.ok, extra.join(" ")).toBe(false);
+      expect(r.text, extra.join(" ")).toMatch(/Entsperren kennt weder/);
+      expect(gefragt, `${extra.join(" ")}: keine Abfrage`).toBe(false);
+    }
+  }, LIMIT);
+
+  it("der Plan selbst weist --austritt-aufheben ab (nicht nur das Werkzeug), für Neuerteilung und Entsperren", async () => {
+    const l = await betrieb("planaufheben");
+    await versehen(l);
+    for (const art of ["code", "konto", "entsperren"])
+      await expect(L.planErmitteln(Z.laden(), { raum: l.raum, mandantId: "m1", personId: "p_2", art, anfrageAm: HEUTE, austrittAufheben: true }),
+        art).rejects.toThrow(/--austritt-aufheben gibt es nicht mehr/);
+  }, LIMIT);
+
+  it("Betreibernachweis: ein gesperrter, ersetzter, abgelaufener oder im Widerrufbuch stehender Betreiberzugang gilt nicht", async () => {
+    const WB = await import("../server/lib/widerrufbuch.mjs");
+    const ablehnen = async (n, was) => {
+      await expect(L.betreiberNachweis(Z.laden(), { code: n.code, totp: n.totp }), was).rejects.toThrow(/Betreibernachweis abgelehnt/);
+    };
+    for (const [was, felder] of [["gesperrt", { gesperrt: true }], ["ersetzt", { ersetztDurch: "neuer-betreiberzugang" }],
+      ["abgelaufen", { laeuftAb: "2020-01-01" }]]) {
+      const n = await betreiber();
+      await KO.kontoSchreiben(Z.laden(), n.schluessel, { ...(await KO.kontoLesenStreng(Z.laden(), n.schluessel)), ...felder });
+      await ablehnen(n, was);
+    }
+    const widerrufen = await betreiber();
+    await WB.widerrufen(Z.laden(), [widerrufen.schluessel], "pruefung");
+    await ablehnen(widerrufen, "im Widerrufbuch");
+    /* Gegenprobe: ein bis heute gültiger Betreiberzugang mit frischem Faktor wird angenommen. */
+    const gut = await betreiber();
+    await KO.kontoSchreiben(Z.laden(), gut.schluessel, { ...(await KO.kontoLesenStreng(Z.laden(), gut.schluessel)), laeuftAb: HEUTE });
+    await Z.taktLeeren();
+    expect(await L.betreiberNachweis(Z.laden(), { code: gut.code, totp: gut.totp })).toBe(String(gut.schluessel).slice(-8));
+  }, LIMIT);
+});
+
+/* mu1, Teil 2: Zugänge des Betriebs, Kanäle und Lesefehler des Widerrufstands in der Planung des Werkzeugs. */
+describe("Mutationsprüfung mu1: Planung des Werkzeugs, Zugänge und Kanäle", () => {
+  it("ein Zugang derselben Personenkennung in einem anderen Betrieb des Raums zählt weder als geltend noch wird er beendet", async () => {
+    const l = await betrieb("mu1-fremderbetrieb");
+    await versehen(l);
+    const fremd = SCH.ablageSchluessel("fremd-mu1-fremderbetrieb-1846");
+    await KO.kontoSchreiben(Z.laden(), fremd, { name: "p_2", bestand: l.raum, rolle: "leitung", person: "p_2", betrieb: 1, mandantId: "m-fremd" });
+    const v = await vorschau({ raum: l.raum });
+    expect(v.ok, v.text).toBe(true);
+    const { r } = await erteilen({ raum: l.raum });
+    expect(r.ok, r.text).toBe(true);
+    expect((await KO.kontoLesenStreng(Z.laden(), fremd)).gesperrt, "der Zugang des anderen Betriebs bleibt, wie er war").toBeFalsy();
+  }, LIMIT);
+
+  it("ein Zugang, der nur im Widerrufbuch steht (ohne Sperrvermerk in der Ablage), gilt als beendet", async () => {
+    const l = await betrieb("mu1-nurbuch");
+    await versehen(l);
+    const schl = SCH.ablageSchluessel(l.code);
+    const konto = await KO.kontoLesenStreng(Z.laden(), schl);
+    expect(konto.gesperrt, "Ausgangslage: die Rückkehr hat den alten Zugang gesperrt").toBe(true);
+    const { gesperrt, ...ohne } = konto;
+    await KO.kontoSchreiben(Z.laden(), schl, ohne);
+    const v = await vorschau({ raum: l.raum });
+    expect(v.ok, v.text).toBe(true);
+  }, LIMIT);
+
+  it("ein hinterlegter Rückrufweg bei der betroffenen Person selbst ist kein Kanal; bei einer anderen Person schon", async () => {
+    const l = await betrieb("mu1-kanal", { zwei: false, kontoP2: true });
+    await versehen(l);
+    const alt = Date.now() - 30 * TAG;
+    const fuer = async (person, bezug) => {
+      const w = await V.rueckrufwegHinterlegen(Z.laden(), { raum: l.raum, mandantId: "m1", betrieb: 0, art: "telefon", bezug, person, von: "betreiber:x", ms: alt });
+      expect(w.ok, JSON.stringify(w)).toBe(true);
+      expect((await V.rueckrufwegBestaetigen(Z.laden(), { id: w.id, von: "p_9", ms: alt })).ok).toBe(true);
+      return w;
+    };
+    const selbst = await fuer("p_2", "V-mu1/1");
+    const andere = await fuer("inhaber", "V-mu1/2");
+    const v = await vorschau({ raum: l.raum });
+    expect(v.ok, v.text).toBe(true);
+    expect(kanaele(v)).toContain(`rueckruf:${andere.id}`);
+    expect(kanaele(v), "die betroffene Person bestätigt sich nicht selbst").not.toContain(`rueckruf:${selbst.id}`);
+  }, LIMIT);
+
+  const tagVor = (n) => new Date(Date.now() - n * TAG).toISOString().slice(0, 10);
+
+  it("eine anonymisierte oder nicht genau einmal geführte Person wird nicht beplant", async () => {
+    const l = await betrieb("mu1-person-form");
+    await versehen(l);
+    const wunsch = (personId) => ({ raum: l.raum, mandantId: "m1", personId, art: "code", anfrageAm: HEUTE });
+    await expect(L.planErmitteln(Z.laden(), wunsch("p_gibt_es_nicht"))).rejects.toThrow(/nicht genau einmal/);
+    await personAendern(l.raum, "p_2", (p, m) => { m.personen.push({ ...p }); });
+    await expect(L.planErmitteln(Z.laden(), wunsch("p_2")), "doppelt geführt").rejects.toThrow(/nicht genau einmal/);
+    await personAendern(l.raum, "p_2", (p, m) => { m.personen = m.personen.filter((x, i, alle) => x.id !== "p_2" || alle.findIndex((y) => y.id === "p_2") === i); });
+    expect((await L.planErmitteln(Z.laden(), wunsch("p_2"))).personGilt, "Gegenprobe: nur einmal geführt").toBe(true);
+    await personAendern(l.raum, "p_2", (p) => { p.anonym = true; });
+    await expect(L.planErmitteln(Z.laden(), wunsch("p_2"))).rejects.toThrow("Diese Person ist anonymisiert.");
+  }, LIMIT);
+
+  it("die Zustimmung darf nicht vor der Anfrage liegen (auch wenn sie jünger als 14 Tage ist); am Tag der Anfrage geht sie", async () => {
+    const l = await betrieb("mu1-zustimmung-vorher");
+    await versehen(l);
+    const wunsch = { raum: l.raum, mandantId: "m1", personId: "p_2", art: "code", anfrageAm: tagVor(3) };
+    const plan = await L.planErmitteln(Z.laden(), wunsch);
+    const gemeinsam = { wunsch, bestaetigung: plan.abdruck, kanal: plan.kanaele[0].id, betreiber: "pruefung" };
+    await expect(L.wiedererteilen(Z.laden(), { ...gemeinsam, zustimmungAm: tagVor(4), aktenzeichen: "AZ-mu1-vorher" }))
+      .rejects.toThrow(/liegt vor der Anfrage/);
+    await L.wiedererteilen(Z.laden(), { ...gemeinsam, zustimmungAm: tagVor(3), aktenzeichen: "AZ-mu1-gleicher-tag" });
+    expect((await L.vorgangsbuchLesen()).some((x) => x.aktenzeichen === "AZ-mu1-gleicher-tag" && x.schritt === "fertig")).toBe(true);
+  }, LIMIT);
+
+  it("das Vorgangsbuch ist eine Kette: fehlt ein Eintrag davor oder sind Einträge vertauscht, wird nichts mehr erteilt", async () => {
+    const l = await betrieb("mu1-buchkette");
+    await versehen(l);
+    await erteilen({ raum: l.raum });
+    const buchDatei = path.join(process.env.CENTRIC_ZUSTAND, L.VORGANGSBUCH);
+    const original = await readFile(buchDatei, "utf8");
+    const zeilen = original.split("\n").filter(Boolean);
+    expect(zeilen.length, "mindestens beginn und fertig").toBeGreaterThanOrEqual(2);
+    try {
+      await writeFile(buchDatei, `${zeilen.slice(1).join("\n")}\n`);
+      await expect(L.vorgangsbuchLesen(), "erster Eintrag fehlt").rejects.toThrow(/verändert/);
+      await writeFile(buchDatei, `${[zeilen[1], zeilen[0], ...zeilen.slice(2)].join("\n")}\n`);
+      await expect(L.vorgangsbuchLesen(), "Einträge vertauscht").rejects.toThrow(/verändert/);
+    } finally { await writeFile(buchDatei, original); }
+    expect((await L.vorgangsbuchLesen()).length).toBe(zeilen.length);
+  }, LIMIT);
+
+  it("ist der Widerrufstand der Personen nicht lesbar, wird nichts erteilt (die Planung weist ab)", async () => {
+    const l = await betrieb("mu1-standunlesbar");
+    await versehen(l);
+    const wunsch = { raum: l.raum, mandantId: "m1", personId: "p_2", art: "code", anfrageAm: HEUTE };
+    const KB = await import("../server/lib/kontowiderrufbuch.mjs");
+    const spion = vi.spyOn(KB, "kontobuchGeprueft").mockRejectedValue(new Error("unlesbar"));
+    try {
+      await expect(L.planErmitteln(Z.laden(), wunsch)).rejects.toThrow(/Der Widerrufstand der Personen ist nicht lesbar\. Nichts erteilt oder entsperrt\./);
+    } finally { spion.mockRestore(); }
+    expect((await L.planErmitteln(Z.laden(), wunsch)).abdruck, "Gegenprobe: wieder lesbar").toBeTruthy();
+  }, LIMIT);
+
+  it("Konto zuordnen: ein Konto im Widerrufbuch wird nicht zugeordnet; ebenso keines, das in diesem Raum einer anderen Person gehört (auch nicht entzogen)", async () => {
+    const KB = await import("../server/lib/kontowiderrufbuch.mjs");
+    const l = await betrieb("mu1-konto", { zwei: false, kontoP2: true });
+    await versehen(l);
+    const gut = await vorschau({ raum: l.raum, art: "konto", email: l.k2.email });
+    expect(gut.ok, gut.text).toBe(true);
+
+    const buch = await kontoAlt("mu1-buch");
+    await KB.kontoSperreVermerken(Z.laden(), buch.id);
+    const imBuch = await vorschau({ raum: l.raum, art: "konto", email: buch.email });
+    expect(imBuch.ok).toBe(false);
+    expect(imBuch.text).toMatch(/Dieses Konto ist laut Widerrufbuch gesperrt\./);
+
+    const fremd = await kontoAlt("mu1-fremd");
+    await Z.mitgliedAnlegen(fremd.id, l.raum, "leitung", "p_1");
+    await Z.A.mitgliedschaftEntziehen(Z.laden(), fremd.id, l.raum);
+    const andere = await vorschau({ raum: l.raum, art: "konto", email: fremd.email });
+    expect(andere.ok).toBe(false);
+    expect(andere.text).toMatch(/schon einer anderen Person oder einem anderen Betrieb zugeordnet/);
+  }, LIMIT);
+
+  it("Entsperren: lässt sich die Ruhe nicht aufheben (Stand geändert), wird nichts entsperrt", async () => {
+    const l = await betrieb("mu1-ruheaufheben");
+    await sperren(l.raum);
+    await aktivieren(l.raum);
+    const v = await entsperrVorschau(l.raum);
+    expect(v.ok, v.text).toBe(true);
+    const befehl = ["entsperren", ...entsperrAngaben(l.raum), "--kanal", kanaele(v)[0], "--zustimmung-am", HEUTE,
+      "--aktenzeichen", "AZ-mu1-ruheaufheben", "--bestaetigung", abdruck(v)];
+    const spion = vi.spyOn(Z.B, "ruheAufheben").mockResolvedValue({ ok: false });
+    try {
+      const r = await werkzeug(befehl);
+      expect(r.ok).toBe(false);
+      expect(r.text).toMatch(/Die Ruhe ließ sich nicht aufheben \(Stand geändert\)\. Nichts entsperrt\./);
+    } finally { spion.mockRestore(); }
+    expect((await personVon(l.raum)).zugangRuht, "die Ruhe bleibt").toBe(true);
+    expect((await anmeldenMitCode(l.code)).status, "der Zugang bleibt zu").not.toBe(200);
+  }, LIMIT);
+});
+
+/* Mutationsprüfung mu1 (15.12.2026): Wer der Neuerteilung zustimmen darf (Kanäle), wann mehrere beendete Zugänge als "gleiches Ende"
+   zählen, welche Konten zugeordnet werden dürfen und dass der Raum und der Betrieb stimmen müssen. Nur erfundene Testdaten. */
+describe("Mutationsprüfung mu1: Wege der Zustimmung, gleiches Ende, Konto-Zuordnung", () => {
+  const wunsch = (raum, mehr = {}) => ({ raum, mandantId: "m1", personId: "p_2", art: "code", anfrageAm: HEUTE, ...mehr });
+  const kontoDatensatz = async (k) => Z.laden().get(Z.A.accountSchluessel(k.email), { type: "json" });
+  const kontoSetzen = async (k, aenderung) => Z.laden().setJSON(Z.A.accountSchluessel(k.email), { ...(await kontoDatensatz(k)), ...aenderung });
+
+  it("Raum und Betrieb müssen stimmen: Demo- und unbekannte Räume, fehlender oder doppelter Betrieb weisen ab", async () => {
+    const l = await betrieb("mu1-raumform", { zwei: false });
+    await versehen(l);
+    for (const raum of ["demo-test", "DEMO-test", "a/b", ""]) {
+      await expect(L.planErmitteln(Z.laden(), wunsch(raum)), raum).rejects.toThrow("Dieser Raum ist unbekannt oder ein Demoraum.");
+    }
+    await expect(L.planErmitteln(Z.laden(), wunsch(l.raum, { mandantId: "m-gibt-es-nicht" }))).rejects.toThrow(/diesen Betrieb nicht \(genau einmal\)/);
+    const g = await raumStand(l.raum);
+    const neu = kopie(g.bestand);
+    neu.mandanten.push({ ...kopie(neu.mandanten[0]) });
+    const w = await Z.B.bestandSchreiben(Z.laden(), l.raum, neu, { erwarteterStand: g.stand, durch: "Pruefung" });
+    if (w && w.ok !== false) {
+      await expect(L.planErmitteln(Z.laden(), wunsch(l.raum)), "Betrieb doppelt").rejects.toThrow(/diesen Betrieb nicht \(genau einmal\)/);
+    }
+  }, LIMIT);
+
+  it("die Adresse einer anderen Leitung zählt nur, wenn ihr Zugang gilt, ihr Konto aktiv ist und die Person aktive Leitung ist", async () => {
+    const fall = async (was, aendern) => {
+      const l = await betrieb(`mu1-kanal-${was}`);
+      await versehen(l);
+      expect(kanaele(await vorschau({ raum: l.raum })), `${was}: Gegenprobe`).toEqual([expect.stringMatching(/^leitung:/)]);
+      await aendern(l);
+      expect(kanaele(await vorschau({ raum: l.raum })), was).toEqual([]);
+    };
+    await fall("entzogen", (l) => Z.A.mitgliedschaftEntziehen(Z.laden(), l.k1.id, l.raum));
+    await fall("ausgetreten", (l) => personAendern(l.raum, "p_1", (p) => { p.austritt = FORT; }));
+    await fall("konto-gesperrt-ohne-buch", (l) => kontoSetzen(l.k1, { status: "gesperrt" }));
+  }, LIMIT);
+
+  it("ein vorab vermerkter Kundenkontakt zählt nur für seinen Betrieb und nur, solange dessen Bindung seit dem Vermerk gilt", async () => {
+    const l = await betrieb("mu1-kontakt", { zwei: false });
+    await versehen(l);
+    const vermerken = async (raum, mandantId) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        vi.setSystemTime(new Date(Date.now() - 30 * TAG));
+        return (await L.kontaktHinterlegen(Z.laden(), { raum, mandantId, bezug: "V-2024/55", betreiber: "pruefung" })).id;
+      } finally { vi.useRealTimers(); }
+    };
+    /* Ein zweiter Betrieb im selben Raum, mit eigenem Kontakt: er gehört nicht zu m1. */
+    const g = await raumStand(l.raum);
+    const neu = kopie(g.bestand);
+    neu.mandanten.push({ ...kopie(neu.mandanten[0]), id: "m2", name: "Zweiter Betrieb" });
+    expect((await Z.B.bestandSchreiben(Z.laden(), l.raum, neu, { erwarteterStand: g.stand, durch: "Pruefung" })).ok).toBe(true);
+    const fremd = await vermerken(l.raum, "m2");
+    expect(kanaele(await vorschau({ raum: l.raum })), "Kontakt des anderen Betriebs").toEqual([]);
+    const eigen = await vermerken(l.raum, "m1");
+    expect(kanaele(await vorschau({ raum: l.raum })), "eigener Kontakt").toEqual([eigen]);
+    expect(fremd).not.toBe(eigen);
+    /* Wurde der Betrieb nach dem Vermerk entfernt (und steht unter der Kennung wieder da), gilt der Kontakt nicht. */
+    await Z.B.betriebsfolgeNachtragen(Z.laden(), l.raum, { geaendert: null, entfernt: { m1: new Date().toISOString() } });
+    expect(kanaele(await vorschau({ raum: l.raum })), "Bindung seit dem Vermerk entwertet").toEqual([]);
+  }, LIMIT);
+
+  it("gleiches Ende: ein weiterer beendeter Zugang zählt bis genau zehn Minuten vor dem jüngsten Ende, nicht darüber", async () => {
+    const l = await betrieb("mu1-gleichesende", { zwei: true });
+    await versehen(l);
+    const ende = Date.now() - 3 * 3_600_000;
+    const alt = SCH.ablageSchluessel(l.code);
+    await KO.kontoSchreiben(Z.laden(), alt, { ...await KO.kontoLesen(Z.laden(), alt), gesperrtAm: new Date(ende).toISOString() });
+    const zweit = SCH.ablageSchluessel("mu1-zweiter-zugang-p2-1846");
+    const setzen = (ms) => KO.kontoSchreiben(Z.laden(), zweit, { name: "p_2", bestand: l.raum, rolle: "leitung", person: "p_2", betrieb: 0,
+      mandantId: "m1", angelegt: new Date(ende - 48 * 3_600_000).toISOString(), gesperrt: true, gesperrtAm: new Date(ms).toISOString(),
+      gesperrtDurch: "Leitung" });
+    await setzen(ende - 600_000);
+    const genau = await vorschau({ raum: l.raum });
+    expect(genau.ok, "genau zehn Minuten: der bewusst gesperrte Zugang gehört zum Ende").toBe(false);
+    expect(genau.text).toMatch(/nicht erkennbar durch eine Rückkehr/);
+    await setzen(ende - 600_001);
+    const knapp = await vorschau({ raum: l.raum });
+    expect(knapp.ok, knapp.text).toBe(true);
+    await setzen(ende - 30 * 60_000);
+    expect((await vorschau({ raum: l.raum })).ok, "eine halbe Stunde davor: gehört nicht mehr dazu").toBe(true);
+  }, LIMIT);
+
+  it("Konto-Zuordnung: die Adresse muss bestätigt sein, der Stand an die Widerrufbücher angeglichen und die Zuordnungen lesbar", async () => {
+    const l = await betrieb("mu1-konto-stand", { kontoP2: true });
+    await versehen(l);
+    const mit = (mehr = {}) => vorschau({ raum: l.raum, art: "konto", email: l.k2.email, ...mehr });
+    const gut = await mit();
+    expect(gut.ok, `Gegenprobe: ${gut.text}`).toBe(true);
+
+    /* nicht bestätigte Adresse */
+    const bestaetigt = (await kontoDatensatz(l.k2)).emailVerifiziertAm;
+    await kontoSetzen(l.k2, { emailVerifiziertAm: null });
+    const unbestaetigt = await mit();
+    expect(unbestaetigt.ok).toBe(false);
+    expect(unbestaetigt.text).toMatch(/kein aktives Konto mit bestätigter Adresse/);
+    await kontoSetzen(l.k2, { emailVerifiziertAm: bestaetigt });
+
+    /* Mitgliedslauf fehlt: der Stand ist nicht angeglichen */
+    const lauf = Z.A.mitgliedlaufSchluessel(l.k2.id, l.raum);
+    const laufSatz = await Z.laden().get(lauf, { type: "json" });
+    expect(laufSatz, "der Lauf besteht").toBeTruthy();
+    await Z.laden().delete(lauf);
+    const ohneLauf = await mit();
+    expect(ohneLauf.ok).toBe(false);
+    expect(ohneLauf.text).toMatch(/noch nicht an die Widerrufbücher angeglichen/);
+    await Z.laden().setJSON(lauf, laufSatz);
+    expect((await mit()).ok, "wieder hergestellt").toBe(true);
+
+    /* Zuordnung in einem anderen Raum nicht lesbar: nichts wird erteilt */
+    const anderswo = Z.A.mitgliedSchluessel(l.k2.id, "mu1-anderer-raum");
+    const m = await Z.A.mitgliedschaftLesen(Z.laden(), l.k2.id, l.raum);
+    await Z.laden().setJSON(anderswo, { ...m, raum: "mu1-anderer-raum", status: "entzogen" });
+    const store = Z.laden();
+    const defekt = new Proxy(store, { get: (ziel, name) => (name === "get"
+      ? async (k, ...rest) => { if (k === anderswo) throw new Error("EIO"); return ziel.get(k, ...rest); }
+      : typeof ziel[name] === "function" ? ziel[name].bind(ziel) : ziel[name]) });
+    await expect(L.planErmitteln(defekt, wunsch(l.raum, { art: "konto", email: l.k2.email })), "Lesefehler")
+      .rejects.toThrow(/nicht vollständig lesen/);
+    expect((await L.planErmitteln(store, wunsch(l.raum, { art: "konto", email: l.k2.email }))).art, "lesbar und entzogen: kein Hindernis").toBe("konto");
+  }, LIMIT);
+
+  it("Neuerteilung bei ruhender Person: lässt sich die Ruhe nicht aufheben, wird nichts erteilt", async () => {
+    const l = await betrieb("mu1-ruhe-neu", { zwei: true });
+    const alt = SCH.ablageSchluessel(l.code);
+    await KO.kontoSchreiben(Z.laden(), alt, { ...await KO.kontoLesen(Z.laden(), alt), ohneWiderrufstand: true });
+    await Z.B.ruheNachtragen(Z.laden(), l.raum, [{ mandantId: "m1", personId: "p_2" }]);
+    const plan = await L.planErmitteln(Z.laden(), wunsch(l.raum));
+    expect(plan.ruhtBisher, "die Person ruht").toBe(true);
+    const spion = vi.spyOn(Z.B, "ruheAufheben").mockResolvedValue({ ok: false });
+    try {
+      await expect(L.wiedererteilen(Z.laden(), { wunsch: wunsch(l.raum), bestaetigung: plan.abdruck, kanal: plan.kanaele[0].id,
+        zustimmungAm: HEUTE, aktenzeichen: "AZ-mu1-ruhe-neu", betreiber: "pruefung" }))
+        .rejects.toThrow("Die Ruhe ließ sich nicht aufheben (Stand geändert). Nichts erteilt.");
+    } finally { spion.mockRestore(); }
+    expect((await L.vorgangsbuchLesen()).some((x) => x.aktenzeichen === "AZ-mu1-ruhe-neu" && x.schritt === "fertig"), "nicht abgeschlossen").toBe(false);
+    expect((await personVon(l.raum)).zugangRuht, "die Ruhe bleibt").toBe(true);
+  }, LIMIT);
+});
+
+describe("Mutationsprüfung mu1: Ausführung und Entsperren im Einzelnen", () => {
+  const wunsch = (raum, mehr = {}) => ({ raum, mandantId: "m1", personId: "p_2", art: "code", anfrageAm: HEUTE, ...mehr });
+
+  it("Rückrufdatum und Nachweis gehören nur zum Kontaktweg: bei einem anderen Kanal wird nichts erteilt", async () => {
+    const l = await betrieb("mu1-rueckruf-kanal", { zwei: true });
+    await versehen(l);
+    const plan = await L.planErmitteln(Z.laden(), wunsch(l.raum));
+    const kanal = plan.kanaele[0].id;
+    expect(kanal).toMatch(/^leitung:/);
+    await expect(L.wiedererteilen(Z.laden(), { wunsch: wunsch(l.raum), bestaetigung: plan.abdruck, kanal, zustimmungAm: HEUTE,
+      aktenzeichen: "AZ-mu1-rueckruf-kanal", betreiber: "pruefung", rueckrufAm: HEUTE, nachweis: "N-1" }))
+      .rejects.toThrow(/gehören nur zum Kontaktweg/);
+    expect((await L.vorgangsbuchLesen()).some((x) => x.aktenzeichen === "AZ-mu1-rueckruf-kanal"), "nichts vermerkt").toBe(false);
+  }, LIMIT);
+
+  it("verfristete, nie benutzte Codes werden bei der Neuerteilung auch ins Widerrufbuch eingetragen", async () => {
+    const WB = await import("../server/lib/widerrufbuch.mjs");
+    const raum = Z.raum("mu1-verfristet-buch");
+    await Z.betriebAnlegen(raum, { rolle: "leitung" });
+    await personAendern(raum, "p_2", (p) => { p.rolle = "leitung"; });
+    const k1 = await Z.kontoAnlegen(adresse("l1-mu1-verfristet-buch"));
+    await Z.mitgliedAnlegen(k1.id, raum, "leitung", "p_1");
+    await altern(k1, raum);
+    const s = SCH.ablageSchluessel("alt-mu1-verfristet-buch-zugang-1846");
+    await KO.kontoSchreiben(Z.laden(), s, { name: "p_2", bestand: raum, rolle: "leitung", person: "p_2", betrieb: 0, mandantId: "m1",
+      erstanmeldungBis: new Date(Date.now() - 3600000).toISOString() });
+    expect(await WB.istWiderrufen(Z.laden(), [s]), "vorher steht er nicht im Buch").toBe(false);
+    const { r } = await erteilen({ raum });
+    expect(r.ok, r.text).toBe(true);
+    expect(await WB.istWiderrufen(Z.laden(), [s]), "nachher steht er im Widerrufbuch").toBe(true);
+  }, LIMIT);
+
+  it("Entsperren: lassen sich die Sitzungen des Kontos nicht beenden, oder weicht die Rolle des Datensatzes ab, wird nichts entsperrt", async () => {
+    const AA = await import("../server/lib/accountanmeldung.mjs");
+    const l = await betrieb("mu1-entsperren-abmelden", { kontoP2: true });
+    await sperren(l.raum);
+    await aktivieren(l.raum);
+    const v = await entsperrVorschau(l.raum);
+    expect(v.ok, v.text).toBe(true);
+    const befehl = ["entsperren", ...entsperrAngaben(l.raum), "--kanal", kanaele(v)[0], "--zustimmung-am", HEUTE,
+      "--aktenzeichen", "AZ-mu1-abmelden", "--bestaetigung", abdruck(v)];
+    const spion = vi.spyOn(AA, "ueberallAbmelden").mockResolvedValue({ fehler: "nicht beendet" });
+    try {
+      const r = await werkzeug(befehl);
+      expect(r.ok).toBe(false);
+      expect(r.text).toMatch(/Die Sitzungen des Kontos ließen sich nicht beenden\. Nichts entsperrt\./);
+    } finally { spion.mockRestore(); }
+    expect((await personVon(l.raum)).zugangRuht, "die Ruhe bleibt").toBe(true);
+
+    await personAendern(l.raum, "p_2", (p) => { p.rolle = "planer"; });
+    const abweichend = await entsperrVorschau(l.raum);
+    expect(abweichend.ok).toBe(false);
+    expect(abweichend.text).toMatch(/Rolle des Personendatensatzes weicht von der eines ruhenden Zugangs ab/);
+  }, LIMIT);
+
+  it("ein Lauf ohne Widerrufstand: unlesbare Zeit und unbelegte Anlagezeit zählen als eben erst, der Zugang gilt als älter und wird nicht entsperrt", async () => {
+    const l = await betrieb("mu1-ohnestand", { zwei: true });
+    const protokoll = path.join(process.env.CENTRIC_ZUSTAND, "widerrufstand-protokoll.jsonl");
+    const alt = SCH.ablageSchluessel(l.code);
+    const mitAngelegt = async (angelegt) => {
+      const { angelegt: _alt, ...rest } = await KO.kontoLesen(Z.laden(), alt);
+      await KO.kontoSchreiben(Z.laden(), alt, { ...rest, ...(angelegt ? { angelegt } : {}) });
+    };
+    await sperren(l.raum);
+    await aktivieren(l.raum);
+    try {
+      await mitAngelegt(new Date().toISOString());
+      expect((await entsperrVorschau(l.raum)).ok, "ohne Protokoll: entsperrbar").toBe(true);
+      /* Gültiger Eintrag, aber unlesbare Zeit: eben erst. */
+      await writeFile(protokoll, `${JSON.stringify({ weg: "ohne", zeit: "kein-datum" })}\n`);
+      const unlesbar = await entsperrVorschau(l.raum);
+      expect(unlesbar.ok, unlesbar.text).toBe(false);
+      expect(unlesbar.text).toMatch(/ohne verlässlichen Widerrufstand/);
+      /* Gültige Zeit vor der Anlage des Zugangs: er entstand nach dem Lauf, er gilt als neu. */
+      await writeFile(protokoll, `${JSON.stringify({ weg: "ohne", zeit: new Date(Date.now() - 3_600_000).toISOString() })}\n`);
+      expect((await entsperrVorschau(l.raum)).ok, "Zugang jünger als der Lauf").toBe(true);
+      /* Anlage und Lauf zur selben Millisekunde: im Zweifel vor dem Lauf. */
+      const gleich = new Date(Date.now() - 1_800_000).toISOString();
+      await mitAngelegt(gleich);
+      await writeFile(protokoll, `${JSON.stringify({ weg: "ohne", zeit: gleich })}\n`);
+      const gleichzeitig = await entsperrVorschau(l.raum);
+      expect(gleichzeitig.ok, gleichzeitig.text).toBe(false);
+      expect(gleichzeitig.text).toMatch(/ohne verlässlichen Widerrufstand/);
+      /* Ohne belegte Anlagezeit: vor dem Lauf angenommen. */
+      await mitAngelegt(null);
+      const ohneAnlage = await entsperrVorschau(l.raum);
+      expect(ohneAnlage.ok, ohneAnlage.text).toBe(false);
+      expect(ohneAnlage.text).toMatch(/ohne verlässlichen Widerrufstand/);
+    } finally { await rm(protokoll, { force: true }); }
+  }, LIMIT);
+});
+
+const sha256kurz = (t) => createHash("sha256").update(String(t)).digest("hex").slice(0, 10);
+
+describe("Mutationsprüfung mu1: Entsperren und Konto-Zuordnung, weitere Fälle", () => {
+  it("Entsperren: ein Konto, das nie angenommen wurde (eingeladen), ist kein ruhender Zugang", async () => {
+    const l = await betrieb("mu1-eingeladen", { zwei: false, kontoP2: true });
+    const alt = SCH.ablageSchluessel(l.code);
+    await KO.kontoSchreiben(Z.laden(), alt, { ...await KO.kontoLesen(Z.laden(), alt), gesperrt: true,
+      gesperrtAm: new Date().toISOString(), gesperrtDurch: "Leitung" });
+    await sperren(l.raum);
+    await aktivieren(l.raum);
+    const m = await Z.A.mitgliedschaftLesen(Z.laden(), l.k2.id, l.raum);
+    await Z.laden().setJSON(Z.A.mitgliedSchluessel(l.k2.id, l.raum), { ...m, status: "eingeladen" });
+    const v = await entsperrVorschau(l.raum);
+    expect(v.ok, v.text).toBe(false);
+    expect(v.text).toMatch(/Es gibt keinen ruhenden Zugang dieser Person/);
+    await Z.laden().setJSON(Z.A.mitgliedSchluessel(l.k2.id, l.raum), m);
+    expect((await entsperrVorschau(l.raum)).ok, "Gegenprobe: ein aktives Konto ist ruhend und entsperrbar").toBe(true);
+  }, LIMIT);
+
+  it("Entsperren: genannt werden nur die offenen Ersteinrichtungscodes des eigenen Betriebs, nicht die eines anderen Betriebs desselben Raums", async () => {
+    const l = await betrieb("mu1-ec-betrieb", { zwei: true });
+    await sperren(l.raum);
+    await aktivieren(l.raum);
+    const bis = new Date(Date.now() + 24 * 3_600_000).toISOString();
+    const ec = (name, mandantId) => KO.kontoSchreiben(Z.laden(), SCH.ablageSchluessel(name), { name: "p_2", bestand: l.raum, rolle: "leitung",
+      person: "p_2", betrieb: mandantId === "m1" ? 0 : 1, mandantId, ersteinrichtung: { bis, pruefwert: "x".repeat(64) } });
+    await ec("MU1E-IGEN-0001", "m1");
+    await ec("MU1E-FREM-0002", "m2");
+    /* Abgelaufen und im Widerrufbuch: beide zählen nicht als offen. */
+    await KO.kontoSchreiben(Z.laden(), SCH.ablageSchluessel("MU1E-ABGL-0003"), { name: "p_2", bestand: l.raum, rolle: "leitung", person: "p_2",
+      betrieb: 0, mandantId: "m1", ersteinrichtung: { bis: new Date(Date.now() - 3_600_000).toISOString(), pruefwert: "x".repeat(64) } });
+    await ec("MU1E-WIDR-0004", "m1");
+    const WB = await import("../server/lib/widerrufbuch.mjs");
+    await WB.widerrufen(Z.laden(), [SCH.ablageSchluessel("MU1E-WIDR-0004")], "pruefung");
+    const plan = await L.planErmitteln(Z.laden(), { raum: l.raum, mandantId: "m1", personId: "p_2", art: "entsperren", anfrageAm: HEUTE });
+    expect(plan.ersteinrichtung, JSON.stringify(plan.ersteinrichtung)).toHaveLength(1);
+    expect(plan.ersteinrichtung[0].kennung).toBe(sha256kurz(SCH.ablageSchluessel("MU1E-IGEN-0001")));
+  }, LIMIT);
+
+  it("ein neu erteilter Leitungscode bekommt eine Frist für die erste Anmeldung", async () => {
+    const l = await betrieb("mu1-erstfrist", { zwei: true });
+    await versehen(l);
+    const { r } = await erteilen({ raum: l.raum });
+    expect(r.ok, r.text).toBe(true);
+    const k = await KO.kontoLesen(Z.laden(), SCH.ablageSchluessel(neuerCode(r)));
+    expect(typeof k.erstanmeldungBis, JSON.stringify(k)).toBe("string");
+    expect(Date.parse(k.erstanmeldungBis), "in der Zukunft").toBeGreaterThan(Date.now());
+    expect(k.faktorPflicht).toBe(true);
+  }, LIMIT);
+
+  it("ruhende Zugänge aus der Zeit vor einem Lauf ohne Widerrufstand, die sich im Umfang widersprechen, belegen nichts: es wird nichts erteilt", async () => {
+    const l = await betrieb("mu1-umfang-konflikt", { zwei: true });
+    const alt = SCH.ablageSchluessel(l.code);
+    await KO.kontoSchreiben(Z.laden(), alt, { ...await KO.kontoLesen(Z.laden(), alt), ohneWiderrufstand: true });
+    const zweit = SCH.ablageSchluessel("mu1-umfang-zweit-zugang-1846");
+    const zweiter = (einheit) => KO.kontoSchreiben(Z.laden(), zweit, { name: "p_2", bestand: l.raum, rolle: "leitung", person: "p_2", betrieb: 0,
+      mandantId: "m1", ohneWiderrufstand: true, ...(einheit ? { einheit } : {}) });
+    await Z.B.ruheNachtragen(Z.laden(), l.raum, [{ mandantId: "m1", personId: "p_2" }]);
+    await zweiter(null);
+    expect((await L.planErmitteln(Z.laden(), { raum: l.raum, mandantId: "m1", personId: "p_2", art: "code", anfrageAm: HEUTE })).ruhtBisher,
+      "Gegenprobe: gleicher Umfang belegt den Umfang").toBe(true);
+    await zweiter("einheit-x");
+    await expect(L.planErmitteln(Z.laden(), { raum: l.raum, mandantId: "m1", personId: "p_2", art: "code", anfrageAm: HEUTE }))
+      .rejects.toThrow(/widersprechen sich; der Umfang ist nicht eindeutig/);
+  }, LIMIT);
+
+  it("Konto mit Faktor: lässt sich die Pflicht nicht ins Konto-Widerrufbuch schreiben oder der neue Faktor nicht anlegen, wird nichts zugeordnet", async () => {
+    const KF = await import("../server/lib/kontofaktor.mjs");
+    const KB = await import("../server/lib/kontowiderrufbuch.mjs");
+    const l = await betrieb("mu1-faktor-fehler", { kontoP2: true });
+    const b = await KF.kontoFaktorBeginnen(Z.laden(), l.k2.id);
+    expect((await KF.kontoFaktorBestaetigen(Z.laden(), l.k2.id, TF.totp(TF.base32Dekodieren(b.geheimnis), Date.now()))).ok).toBe(true);
+    await versehen(l);
+    const w = { raum: l.raum, art: "konto", email: l.k2.email };
+    const v = await vorschau(w);
+    expect(v.ok, v.text).toBe(true);
+    const befehl = (az) => ["ausfuehren", ...angaben(w), "--kanal", kanaele(v)[0], "--zustimmung-am", HEUTE,
+      "--aktenzeichen", az, "--bestaetigung", abdruck(v)];
+    const eins = [vi.spyOn(KB, "kontoFaktorPflichtImBuch").mockResolvedValue(false),
+      vi.spyOn(KB, "kontoFaktorPflichtVermerken").mockResolvedValue({ geschrieben: false })];
+    try {
+      const r = await werkzeug(befehl("AZ-mu1-pflicht"));
+      expect(r.ok, r.text).toBe(false);
+      expect(r.text).toMatch(/Die Faktorpflicht ließ sich nicht ins Konto-Widerrufbuch schreiben\./);
+    } finally { for (const x of eins) x.mockRestore(); }
+    const zwei = vi.spyOn(KF, "kontoFaktorUebergeben").mockResolvedValue({ ok: false, grund: "mu1-test" });
+    try {
+      const r = await werkzeug(befehl("AZ-mu1-faktor"));
+      expect(r.ok, r.text).toBe(false);
+      expect(r.text).toMatch(/Kein neuer zweiter Faktor \(mu1-test\)\./);
+    } finally { zwei.mockRestore(); }
+    expect((await Z.A.mitgliedschaftLesen(Z.laden(), l.k2.id, l.raum)).status, "nichts zugeordnet").toBe("entzogen");
+  }, LIMIT);
+
+  it("ein Kontakt wird nur mit einer Fundstelle in der gültigen Form vermerkt, nicht mit Namen oder Leerem", async () => {
+    const l = await betrieb("mu1-kontakt-form", { zwei: false });
+    const vorher = (await L.vorgangsbuchLesen()).length;
+    for (const bezug of ["Max Mustermann", "Frau Müller, 0171 1234567", "", undefined, null, "x".repeat(300)]) {
+      await expect(L.kontaktHinterlegen(Z.laden(), { raum: l.raum, mandantId: "m1", bezug, betreiber: "pruefung" }), String(bezug))
+        .rejects.toThrow(/--bezug fehlt oder hat eine ungültige Form/);
+    }
+    expect((await L.vorgangsbuchLesen()).length, "nichts vermerkt").toBe(vorher);
+    expect((await L.kontaktHinterlegen(Z.laden(), { raum: l.raum, mandantId: "m1", bezug: "V-2024/77", betreiber: "pruefung" })).id)
+      .toMatch(/^kontakt:K-/);
+  }, LIMIT);
+
+  it("ein Kontakt lässt sich nur für seinen eigenen Betrieb widerrufen", async () => {
+    const l = await betrieb("mu1-kontakt-widerruf", { zwei: false });
+    const g = await raumStand(l.raum);
+    const neu = kopie(g.bestand);
+    neu.mandanten.push({ ...kopie(neu.mandanten[0]), id: "m2", name: "Zweiter Betrieb" });
+    expect((await Z.B.bestandSchreiben(Z.laden(), l.raum, neu, { erwarteterStand: g.stand, durch: "Pruefung" })).ok).toBe(true);
+    const { id } = await L.kontaktHinterlegen(Z.laden(), { raum: l.raum, mandantId: "m2", bezug: "V-2024/66", betreiber: "pruefung" });
+    await expect(L.kontaktWiderrufen({ raum: l.raum, mandantId: "m1", kontakt: id, betreiber: "pruefung" }), "anderer Betrieb")
+      .rejects.toThrow("Diesen Kontakt gibt es für diesen Betrieb nicht.");
+    await expect(L.kontaktWiderrufen({ raum: l.raum, mandantId: "m2", kontakt: id, betreiber: "pruefung" }), "eigener Betrieb").resolves.toBeUndefined();
+  }, LIMIT);
+
+  it("Konto-Zuordnung ohne Faktor: trägt der Personendatensatz nicht die frühere Rolle, wäre der Ersteinrichtungscode nicht möglich", async () => {
+    const l = await betrieb("mu1-ec-rolle", { kontoP2: true });
+    await versehen(l);
+    const neu = await kontoAlt("mu1-ec-rolle-neu");
+    await personAendern(l.raum, "p_2", (p) => { p.rolle = "planer"; });
+    const v = await vorschau({ raum: l.raum, art: "konto", email: neu.email });
+    expect(v.ok, v.text).toBe(false);
+    expect(v.text).toMatch(/trägt nicht die frühere Rolle; der Ersteinrichtungscode wäre nicht möglich/);
+  }, LIMIT);
+
+  it("Konto-Zuordnung: lassen sich die Sitzungen des Kontos nicht beenden, wird nichts zugeordnet", async () => {
+    const AA = await import("../server/lib/accountanmeldung.mjs");
+    const l = await betrieb("mu1-konto-abmelden", { kontoP2: true });
+    await versehen(l);
+    const neu = await kontoAlt("mu1-neu");
+    const w = { raum: l.raum, art: "konto", email: neu.email };
+    const v = await vorschau(w);
+    expect(v.ok, v.text).toBe(true);
+    const befehl = ["ausfuehren", ...angaben(w), "--kanal", kanaele(v)[0], "--zustimmung-am", HEUTE,
+      "--aktenzeichen", "AZ-mu1-konto-abmelden", "--bestaetigung", abdruck(v)];
+    const spion = vi.spyOn(AA, "ueberallAbmelden").mockResolvedValue({ fehler: "nicht beendet" });
+    try {
+      const r = await werkzeug(befehl);
+      expect(r.ok, r.text).toBe(false);
+      expect(r.text).toMatch(/Die Sitzungen des Kontos ließen sich nicht beenden\./);
+    } finally { spion.mockRestore(); }
+    expect((await L.vorgangsbuchLesen()).some((x) => x.aktenzeichen === "AZ-mu1-konto-abmelden" && x.schritt === "fertig"), "nicht abgeschlossen").toBe(false);
   }, LIMIT);
 });

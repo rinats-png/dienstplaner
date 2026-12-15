@@ -16,7 +16,7 @@
    Aufruf: npx vitest run pruefungen/sicherungsschluessel-ablauf.test.js
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile, stat, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { aufbauen, hash } from "./hilfen/szenario.mjs";
@@ -539,5 +539,385 @@ describe("schluesselEpocheLesen: nur lesen", () => {
     await rm(path.join(z, E.EPOCHE_DATEI), { recursive: true });
     await writeFile(path.join(z, E.EPOCHE_DATEI), JSON.stringify({ epoche: "a".repeat(32), bindung: "b".repeat(32) }));
     expect(await E.schluesselEpocheLesen({ ablage: boese })).toEqual({ ok: false, grund: "nicht-lesbar" });
+  });
+});
+
+/* ==========================================================================
+   Mutationsprüfung mu1 (Stabilisierung 15.12.2026): Grenzen der Vermerk- und Ablaufrechnung, die die Tests bisher nur
+   zwischen den Grenzen prüften. Jeder Test benennt die Rechnung, die er bindet.
+   ========================================================================== */
+describe("Mutationsprüfung mu1: Grenzen der Ablaufrechnung", () => {
+  /** Die Datensicherung eines frischen Betriebs wird zur Zeit `wann` aus Systemgrund widerrufen (Vermerk `am` = wann). */
+  async function widerrufenUm(was, wann) {
+    zeitStellen(0);
+    const b = await Z.arbeitsbereich(was);
+    const roh = await anlegen(b);
+    await SK.schluesselWiderrufen(`sk:${hash(roh)}`, await satz(roh), "sicherheitsreset", { jetzt: () => wann });
+    return b;
+  }
+  const status2 = (ms2) => AB.sicherungsschluesselAblauf({ ablage: Z.ablageArbeit(), jetzt: () => ms2 });
+
+  it("ein Systemgrund-Vermerk gilt genau 30 Tage als aktuelle Unterbrechung, nicht eine Millisekunde länger", async () => {
+    const b = await widerrufenUm("ab-mu1-fenster", T0);
+    const genau = await status2(T0 + 30 * TAG);
+    expect(kette(genau, b)).toMatchObject({ stufe: "unterbrochen", grund: "sicherheitsreset" });
+    expect(meldungenVon(genau, b)).toHaveLength(1);
+    const danach = await status2(T0 + 30 * TAG + 1);
+    expect(betriebVon(danach, b), "30 Tage und eine Millisekunde: keine Meldung mehr").toBeUndefined();
+    expect(meldungenVon(danach, b)).toEqual([]);
+  }, LIMIT);
+
+  it("ein Vermerk mit Zeit in der Zukunft (mehr als ein Tag Uhrabweichung) zählt nicht, bei genau einem Tag schon", async () => {
+    const weit = await widerrufenUm("ab-mu1-zukunft", T0 + TAG + 1);
+    expect(betriebVon(await status2(T0), weit), "mehr als ein Tag voraus: ignoriert").toBeUndefined();
+    const knapp = await widerrufenUm("ab-mu1-zukunft2", T0 + TAG);
+    expect(kette(await status2(T0), knapp)).toMatchObject({ stufe: "unterbrochen", grund: "sicherheitsreset" });
+  }, LIMIT);
+
+  it("ein Vermerk gilt nur bis zu seinem eigenen Ende (Ablauf des Schlüssels plus ein Tag), auch wenn er jünger als 30 Tage ist", async () => {
+    zeitStellen(0);
+    const b = await Z.arbeitsbereich("ab-mu1-vermerkende");
+    const roh = await anlegen(b);
+    await aendern(roh, { bis: T0 + TAG });
+    await SK.schluesselWiderrufen(`sk:${hash(roh)}`, await satz(roh), "sicherheitsreset", { jetzt: () => T0 });
+    expect(kette(await status2(T0 + 2 * TAG), b), "genau am Ende des Vermerks gilt er noch").toMatchObject({ stufe: "unterbrochen" });
+    const danach = await status2(T0 + 2 * TAG + 1);
+    expect(betriebVon(danach, b), "eine Millisekunde danach nicht mehr").toBeUndefined();
+    expect(meldungenVon(danach, b)).toEqual([]);
+  }, LIMIT);
+
+  it("überlang ist ein Schlüssel erst ab einem Tag über der Höchstlaufzeit (Toleranz genau ein Tag)", async () => {
+    zeitStellen(0);
+    for (const [was, ueber, erwartet] of [["genau ein Tag Toleranz", 181 * TAG, false], ["eine Millisekunde mehr", 181 * TAG + 1, true]]) {
+      const b = await Z.arbeitsbereich(`ab-mu1-ueberlang-${erwartet}`);
+      const roh = await anlegen(b);
+      await aendern(roh, { angelegt: new Date(T0).toISOString(), bis: T0 + ueber });
+      const r = await status(0);
+      expect(kette(r, b).schluessel[0].ueberlang, was).toBe(erwartet);
+      expect(kette(r, b).stufe, was).toBe(erwartet ? "hinweis" : "ok");
+    }
+  }, LIMIT);
+
+  it("ein älterer Schlüssel gilt als ersetzt, wenn der beste noch MEHR als die Vorwarnzeit (30 Tage) vor sich hat, bei genau 30 nicht", async () => {
+    zeitStellen(0);
+    for (const [tage, ersetzt] of [[30, false], [31, true]]) {
+      const b = await Z.arbeitsbereich(`ab-mu1-ersetzt-${tage}`);
+      const alt = await spaeter(b, 0, 20);
+      const neu = await spaeter(b, 0, tage);
+      const zeilen = kette(await status(0), b).schluessel;
+      expect(zeilen.find((k) => k.kennung === kennung(neu)), `${tage} Tage`).toMatchObject({ tageBis: tage, ersetzt: false });
+      expect(zeilen.find((k) => k.kennung === kennung(alt)), `${tage} Tage`).toMatchObject({ tageBis: 20, ersetzt });
+    }
+  }, LIMIT);
+
+  it("die Tage bis zum Ablauf werden aufgerundet: eine Millisekunde vor dem Ende ist es noch 1 Tag, am Ende 0", async () => {
+    zeitStellen(0);
+    const b = await Z.arbeitsbereich("ab-mu1-aufrunden");
+    const roh = await anlegen(b);
+    await aendern(roh, { bis: T0 + 10 * TAG });
+    expect(kette(await status2(T0 + 9 * TAG + 12 * 3600000), b).tageBis).toBe(1);
+    expect(kette(await status2(T0 + 10 * TAG - 1), b).tageBis).toBe(1);
+    expect(kette(await status2(T0 + 10 * TAG), b).tageBis).toBe(0);
+  }, LIMIT);
+
+  it("vom Betrieb gewollte Gründe (Widerruf durch die Leitung, vorzeitige Ablösung) sind ein Hinweis, keine Unterbrechung; Systemgründe schon", async () => {
+    for (const [grund, stufe] of [["von-der-leitung-widerrufen", "hinweis"], ["vorzeitig-abgeloest", "hinweis"], ["sicherheitsreset", "unterbrochen"]]) {
+      zeitStellen(0);
+      const b = await Z.arbeitsbereich(`ab-mu1-grund-${grund}`);
+      const roh = await anlegen(b);
+      await SK.schluesselWiderrufen(`sk:${hash(roh)}`, await satz(roh), grund, { jetzt: () => T0 });
+      expect(kette(await status2(T0 + TAG), b), grund).toMatchObject({ stufe });
+    }
+  }, LIMIT);
+
+  it("ein Widerrufsvermerk ohne Betrieb (Raum oder Betriebskennung fehlen) zählt für keinen Betrieb", async () => {
+    zeitStellen(0);
+    const ab = (z) => Z.ablageArbeit().setJSON(`skw:${"d".repeat(64)}`, z);
+    for (const [was, z] of [["ohne Raum", { mandantId: "m1" }], ["ohne Betriebskennung", { bestand: "irgendein-raum" }], ["beides leer", {}]]) {
+      await ab({ ...z, grund: "sicherheitsreset", am: new Date(T0).toISOString(), bis: T0 + 5 * TAG, angelegt: null, ersteller: null, zweck: null });
+      const r = await status2(T0 + TAG);
+      expect(r.betriebe.filter((x) => x.raum === "irgendein-raum" || x.raum === undefined || x.raum === null || x.raum === ""), was).toEqual([]);
+      expect(r.meldungen.filter((m) => m.kennung === "dddddddd"), was).toEqual([]);
+    }
+    await Z.ablageArbeit().delete(`skw:${"d".repeat(64)}`);
+  }, LIMIT);
+
+  it("ein nur vorübergehender Lesefehler eines Schlüssels macht den Status unbekannt; ein dauerhafter wird gezählt und der Rest bewertet", async () => {
+    zeitStellen(0);
+    const b = await Z.arbeitsbereich("ab-mu1-lesefehler");
+    await anlegen(b);
+    const echt = Z.ablageArbeit();
+    const mit = (code) => ({ get: async (k, ...x) => { if (String(k).startsWith("sk:")) throw Object.assign(new Error("Lesefehler"), { code }); return echt.get(k, ...x); },
+      list: (...x) => echt.list(...x) });
+    const vorueber = await AB.sicherungsschluesselAblauf({ ablage: mit("EBUSY"), jetzt: nach(1) });
+    expect(vorueber).toMatchObject({ ok: false, stufe: "unbekannt", grund: "ablage-nicht-lesbar" });
+    const dauer = await AB.sicherungsschluesselAblauf({ ablage: mit("EIO"), jetzt: nach(1) });
+    expect(dauer.ok, "kein Abbruch der ganzen Abfrage").toBe(true);
+    expect(dauer.unlesbar).toBeGreaterThan(0);
+    expect(dauer.meldungen.some((m) => m.kennung === "unlesbar")).toBe(true);
+  }, LIMIT);
+
+  it("ein Ablauf mehr als 400 Tage in der Zukunft ist beschädigt (unbekannt), genau 400 Tage noch nicht", async () => {
+    zeitStellen(0);
+    const b = await Z.arbeitsbereich("ab-mu1-defekt");
+    const roh = await anlegen(b);
+    await aendern(roh, { bis: T0 + 450 * TAG });
+    const r450 = await status(0);
+    expect(betriebVon(r450, b)).toMatchObject({ stufe: "unbekannt", grund: "schluessel-defekt" });
+    expect(meldungenVon(r450, b).map((m) => m.art)).toEqual(["sk-ablauf-unbekannt"]);
+    await aendern(roh, { bis: T0 + 400 * TAG });
+    const r400 = await status(0);
+    expect(betriebVon(r400, b).stufe, "400 Tage: überlang (Hinweis), aber lesbar").toBe("hinweis");
+    expect(meldungenVon(r400, b)).toEqual([]);
+  }, LIMIT);
+  it("ein Schlüssel, der genau jetzt abläuft, gilt noch (dringend, 0 Tage); eine Millisekunde später ist die Kette unterbrochen", async () => {
+    zeitStellen(0);
+    const b = await Z.arbeitsbereich("ab-mu1-genau");
+    await spaeter(b, 0, 10);
+    expect(kette(await status2(T0 + 10 * TAG), b)).toMatchObject({ stufe: "dringend", tageBis: 0 });
+    expect(kette(await status2(T0 + 10 * TAG + 1), b)).toMatchObject({ stufe: "unterbrochen", tageBis: null });
+  }, LIMIT);
+
+  it("ein Schlüssel aus einer anderen Epoche (zurückgespielte Ablage) zählt nicht und hält die Kette nicht", async () => {
+    zeitStellen(0);
+    const b = await Z.arbeitsbereich("ab-mu1-epoche");
+    const roh = await anlegen(b);
+    await aendern(roh, { epoche: "f".repeat(32) });
+    const r = await status(1);
+    expect(kette(r, b)).toMatchObject({ stufe: "unterbrochen" });
+    expect(kette(r, b).schluessel[0].zustand).toBe("ohne-wirkung");
+  }, LIMIT);
+
+  it("ein Schlüssel ohne Ersteller (null oder fehlend) zählt nicht", async () => {
+    zeitStellen(0);
+    for (const [was, felder] of [["null", { ersteller: null }], ["fehlend", null]]) {
+      const b = await Z.arbeitsbereich(`ab-mu1-ersteller-${was}`);
+      const roh = await anlegen(b);
+      if (felder) await aendern(roh, felder);
+      else { const { ersteller, ...rest } = await satz(roh); await Z.ablageArbeit().setJSON(`sk:${hash(roh)}`, rest); }
+      const r = await status(1);
+      expect(kette(r, b), was).toMatchObject({ stufe: "unterbrochen" });
+      expect(kette(r, b).schluessel[0].zustand, was).toBe("ohne-wirkung");
+    }
+  }, LIMIT);
+
+  it("ein widerrufener Schlüssel, dessen Datensatz wieder auftaucht, zählt nicht: der Vermerk entscheidet", async () => {
+    zeitStellen(0);
+    const b = await Z.arbeitsbereich("ab-mu1-vermerk");
+    const roh = await anlegen(b);
+    const sk = await satz(roh);
+    await SK.schluesselWiderrufen(`sk:${hash(roh)}`, sk, "sicherheitsreset");
+    await Z.ablageArbeit().setJSON(`sk:${hash(roh)}`, sk);
+    const r = await status(1);
+    expect(kette(r, b)).toMatchObject({ stufe: "unterbrochen", grund: "sicherheitsreset" });
+    expect(kette(r, b).schluessel).toEqual([]);
+  }, LIMIT);
+});
+
+/* Mutationsprüfung mu1: Anfangs- und Fehlerzustände der Schlüsselepoche (schluesselepoche.mjs), jeweils mit eigener
+   Ablage im Speicher und eigenem Zustandsverzeichnis. */
+describe("Mutationsprüfung mu1: Schlüsselepoche und Widerruf, Anfangs- und Fehlerzustände", () => {
+  let verz;
+  let alt;
+  let n = 0;
+  const speicher = () => {
+    const m = new Map();
+    return { m, sperre: new Set(),
+      get: async (k) => (m.has(k) ? structuredClone(m.get(k)) : null),
+      setJSON: async function (k, v) { if (this.sperre.has(k)) throw new Error("nicht beschreibbar"); m.set(k, structuredClone(v)); },
+      delete: async (k) => { m.delete(k); },
+      list: async ({ prefix }) => ({ blobs: [...m.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })) }) };
+  };
+  beforeAll(async () => {
+    alt = process.env.CENTRIC_ZUSTAND;
+    verz = await mkdtemp(path.join(tmpdir(), "centric-skmu1-zustand-"));
+  });
+  afterAll(async () => {
+    if (alt === undefined) delete process.env.CENTRIC_ZUSTAND; else process.env.CENTRIC_ZUSTAND = alt;
+    await rm(verz, { recursive: true, force: true });
+  });
+  beforeEach(() => { process.env.CENTRIC_ZUSTAND = path.join(verz, `z${++n}`); });
+  const skSatz = (epoche) => ({ bestand: "r", mandantId: "m1", bis: Date.now() + 30 * TAG, ...(epoche ? { epoche } : {}) });
+  const SK1 = `sk:${"a".repeat(64)}`;
+
+  it("erste Epoche: ein Altschlüssel ohne Epoche bleibt liegen (er gilt nicht, wird aber erst beim Gebrauch beendet)", async () => {
+    const a = speicher();
+    a.m.set(SK1, skSatz(null));
+    const r = await E.schluesselEpoche({ ablage: a });
+    expect(r.erneuert).toBe("erstmals");
+    expect(a.m.has(SK1), "nicht widerrufen").toBe(true);
+    expect(a.m.has(`skw:${"a".repeat(64)}`), "kein Vermerk").toBe(false);
+  });
+
+  it("bindungErneuern ohne Epoche und ohne Bindung (nurWennVorhanden): nichts wird angelegt", async () => {
+    const a = speicher();
+    expect(await E.bindungErneuern({ ablage: a, nurWennVorhanden: true })).toEqual({ erneuert: false });
+    expect(a.m.size, "keine Bindung geschrieben").toBe(0);
+    await expect(readFile(path.join(E.zustandsVerzeichnis(), E.EPOCHE_DATEI))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("scheitert das Schreiben der Bindung, bleibt E vorn: die nächste Abfrage meldet eine Unstimmigkeit, nicht ok", async () => {
+    const a = speicher();
+    const erste = await E.schluesselEpoche({ ablage: a });
+    expect((await E.schluesselEpocheLesen({ ablage: a })).ok).toBe(true);
+    a.sperre.add(E.BINDUNG_SCHLUESSEL);
+    await expect(E.bindungErneuern({ ablage: a })).rejects.toThrow(/Schlüsselbindung nicht schreibbar/);
+    expect(await E.schluesselEpocheLesen({ ablage: a })).toEqual({ ok: false, grund: "ablage-zurueckgespielt" });
+    a.sperre.clear();
+    expect((await E.schluesselEpoche({ ablage: a })).epoche, "neue Epoche statt der alten").not.toBe(erste.epoche);
+  });
+
+  it("passt die Bindung nicht zur Epoche, wird bei bindungErneuern eine NEUE Epoche begonnen und der Schlüssel der alten widerrufen", async () => {
+    const a = speicher();
+    const erste = await E.schluesselEpoche({ ablage: a });
+    a.m.set(SK1, skSatz(erste.epoche));
+    a.m.set(E.BINDUNG_SCHLUESSEL, { bindung: "0".repeat(32) });   // eine zurückgespielte Ablage
+    const r = await E.bindungErneuern({ ablage: a });
+    expect(r).toMatchObject({ erneuert: true, neueEpoche: true });
+    expect(a.m.has(SK1), "der Schlüssel der alten Epoche ist beendet").toBe(false);
+    expect(a.m.get(`skw:${"a".repeat(64)}`)).toMatchObject({ grund: "ablage-wiederhergestellt" });
+    const lesen = await E.schluesselEpocheLesen({ ablage: a });
+    expect(lesen.ok).toBe(true);
+    expect(lesen.epoche, "wirklich eine neue Epoche").not.toBe(erste.epoche);
+  });
+  it("schluesselWiderrufen: lässt sich die Bindung nicht erneuern, wird der Widerruf nicht als vollständig gemeldet", async () => {
+    const a = speicher();
+    await E.schluesselEpoche({ ablage: a });
+    a.sperre.add(E.BINDUNG_SCHLUESSEL);
+    const sk = { bestand: "r", mandantId: "m1", bis: Date.now() + 30 * TAG, epoche: "x" };
+    a.m.set(SK1, sk);
+    expect(await SK.schluesselWiderrufen(SK1, sk, "sicherheitsreset", { ablage: a })).toBe("ohne-bindung");
+    expect(a.m.has(SK1), "der Schlüssel ist trotzdem gelöscht").toBe(false);
+    expect(a.m.get(`skw:${"a".repeat(64)}`), "und der Vermerk steht").toMatchObject({ grund: "sicherheitsreset" });
+  });
+
+  it("schluesselWiderrufen ohne bestehende Epoche legt keine an", async () => {
+    const a = speicher();
+    const sk = { bestand: "r", mandantId: "m1", bis: Date.now() + 30 * TAG };
+    a.m.set(SK1, sk);
+    expect(await SK.schluesselWiderrufen(SK1, sk, "sicherheitsreset", { ablage: a })).toBe("voll");
+    expect(a.m.has(E.BINDUNG_SCHLUESSEL), "keine Bindung angelegt").toBe(false);
+    await expect(readFile(path.join(E.zustandsVerzeichnis(), E.EPOCHE_DATEI))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("schluesselWiderrufen: nur Ablageschlüssel sk:… werden widerrufen, nichts anderes (auch kein Vermerk skw:… oder Index)", async () => {
+    const a = speicher();
+    a.m.set("skw:abc", { grund: "x" });
+    a.m.set("skraum:r:abc", { x: 1 });
+    for (const schluessel of ["skw:abc", "skraum:r:abc", "abc", "", 7]) {
+      expect(await SK.schluesselWiderrufen(schluessel, { bestand: "r", mandantId: "m1" }, "sicherheitsreset", { ablage: a })).toBe(false);
+    }
+    expect([...a.m.keys()].sort(), "nichts gelöscht oder geschrieben").toEqual(["skraum:r:abc", "skw:abc"]);
+  });
+});
+
+/* mu1, Teil 2: Pfade, Epochendatei und Lesefehler der Schlüsselepoche. */
+describe("Mutationsprüfung mu1: Zustandsverzeichnis, Epochendatei und Lesefehler", () => {
+  let wurzel;
+  let alt;
+  let n = 0;
+  const speicher = (o = {}) => {
+    const m = new Map();
+    return { m,
+      get: async (k) => { if (o.lesefehler) throw new Error("nicht lesbar"); return m.has(k) ? structuredClone(m.get(k)) : null; },
+      setJSON: async (k, v) => { if (o.schreibfehler) throw new Error("nicht beschreibbar"); m.set(k, structuredClone(v)); },
+      delete: async (k) => { m.delete(k); },
+      list: async ({ prefix }) => ({ blobs: [...m.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })) }) };
+  };
+  beforeAll(async () => {
+    alt = process.env.CENTRIC_ZUSTAND;
+    wurzel = await mkdtemp(path.join(tmpdir(), "centric-skmu1b-"));
+  });
+  afterAll(async () => {
+    if (alt === undefined) delete process.env.CENTRIC_ZUSTAND; else process.env.CENTRIC_ZUSTAND = alt;
+    await rm(wurzel, { recursive: true, force: true });
+  });
+  beforeEach(() => { process.env.CENTRIC_ZUSTAND = path.join(wurzel, `z${++n}`); });
+
+  it("Zustandsverzeichnis und Ablage dürfen sich in keiner Richtung überlappen; Namensvettern gelten nicht als überlappend", async () => {
+    const oben = path.join(wurzel, "oben");
+    const unten = path.join(oben, "unten");
+    await mkdir(unten, { recursive: true });
+    expect(E.ueberlappen(oben, unten)).toBe(true);
+    expect(E.ueberlappen(unten, oben)).toBe(true);
+    expect(E.ueberlappen(oben, oben)).toBe(true);
+    expect(E.ueberlappen(path.join(wurzel, "ab"), path.join(wurzel, "abc"))).toBe(false);
+  });
+
+  it("eine Epochendatei ohne gültige Bindung (oder Epoche) zählt als unbrauchbar: neue Epoche, nicht die alte", async () => {
+    const verz = path.join(wurzel, `epoche-form-${n}`);
+    await mkdir(verz, { recursive: true });
+    const datei = path.join(verz, E.EPOCHE_DATEI);
+    const gut = "a".repeat(32);
+    for (const [was, inhalt] of [["ohne Bindung", { epoche: gut }], ["Bindung falsch geformt", { epoche: gut, bindung: "xyz" }],
+      ["Epoche zu lang", { epoche: `${gut}a`, bindung: gut }], ["Bindung zu kurz", { epoche: gut, bindung: gut.slice(1) }],
+      ["Großbuchstaben", { epoche: gut.toUpperCase().replace(/A/g, "F"), bindung: gut }],
+      ["Epoche falsch geformt", { epoche: "xyz", bindung: gut }], ["kein JSON", "{ kaputt"]]) {
+      await writeFile(datei, typeof inhalt === "string" ? inhalt : JSON.stringify(inhalt));
+      expect(await E.epocheDateiLesen(verz), was).toBeNull();
+    }
+    await writeFile(datei, JSON.stringify({ epoche: gut, bindung: "b".repeat(32) }));
+    expect(await E.epocheDateiLesen(verz)).toMatchObject({ epoche: gut });
+  });
+
+  it("ein Lesefehler der Epochendatei (nicht: fehlt) wirft, statt als fehlend zu gelten", async () => {
+    const verz = path.join(wurzel, `epoche-fehler-${n}`);
+    await mkdir(path.join(verz, E.EPOCHE_DATEI), { recursive: true });   // ein Verzeichnis statt der Datei: EISDIR
+    await expect(E.epocheDateiLesen(verz)).rejects.toMatchObject({ code: "BESTAND_UNLESBAR" });
+    process.env.CENTRIC_ZUSTAND = verz;
+    const a = speicher();
+    await expect(E.schluesselEpoche({ ablage: a })).rejects.toMatchObject({ code: "BESTAND_UNLESBAR" });
+    expect(a.m.size, "keine Bindung geschrieben, keine neue Epoche begonnen").toBe(0);
+  });
+
+  it("die Epochendatei ist nur für den Dienst lesbar und schreibbar (Modus 0600)", async () => {
+    if (process.platform === "win32") return;
+    await E.schluesselEpoche({ ablage: speicher() });
+    const modus = (await stat(path.join(E.zustandsVerzeichnis(), E.EPOCHE_DATEI))).mode & 0o777;
+    expect(modus.toString(8)).toBe("600");
+  });
+
+  it("ein nicht schreibbares Zustandsverzeichnis ist „kritisch“ (der Dienst meldet 503), ein noch nicht angelegtes nicht", async () => {
+    if (process.platform === "win32" || (process.getuid && process.getuid() === 0)) return;   // Root darf immer schreiben
+    const verz = process.env.CENTRIC_ZUSTAND;
+    expect((await E.zustandsVerzeichnisPruefen()).stufe, "noch nicht angelegt, Elternverzeichnis schreibbar").toBe("ok");
+    await mkdir(verz, { recursive: true });
+    expect((await E.zustandsVerzeichnisPruefen()).stufe).toBe("ok");
+    await chmod(verz, 0o500);
+    try {
+      expect(await E.zustandsVerzeichnisPruefen()).toEqual({ stufe: "kritisch", text: "Zustandsverzeichnis nicht schreibbar" });
+    } finally { await chmod(verz, 0o700); }
+  });
+
+  it("ein Lesefehler oder Schreibfehler der Bindung beginnt keine Epoche, sondern wirft (der Dienst antwortet 503)", async () => {
+    await expect(E.schluesselEpoche({ ablage: speicher({ lesefehler: true }) })).rejects.toThrow(/Schlüsselbindung nicht lesbar/);
+    const a = speicher({ schreibfehler: true });
+    await expect(E.schluesselEpoche({ ablage: a })).rejects.toThrow(/Schlüsselbindung nicht schreibbar/);
+    expect(a.m.size, "keine Bindung steht").toBe(0);
+  });
+
+  it("der Grund der neuen Epoche folgt aus dem Zustand von Epochendatei und Bindung (erstmals, Datei fehlt, zurückgespielt, Bindung fehlt)", async () => {
+    const a = speicher();
+    const erste = await E.schluesselEpoche({ ablage: a });
+    expect(erste.erneuert).toBe("erstmals");
+    expect((await E.schluesselEpoche({ ablage: a })).erneuert, "unverändert: keine neue Epoche").toBeNull();
+    const datei = path.join(E.zustandsVerzeichnis(), E.EPOCHE_DATEI);
+    await rm(datei);
+    expect((await E.schluesselEpoche({ ablage: a })).erneuert, "Datei weg, Bindung da").toBe("epoche-fehlt");
+    a.m.set(E.BINDUNG_SCHLUESSEL, { bindung: "0".repeat(32) });
+    expect((await E.schluesselEpoche({ ablage: a })).erneuert, "Bindung passt nicht").toBe("ablage-zurueckgespielt");
+    a.m.delete(E.BINDUNG_SCHLUESSEL);
+    expect((await E.schluesselEpoche({ ablage: a })).erneuert, "Bindung fehlt, Datei da").toBe("bindung-fehlt");
+  });
+
+  it("schluesselEpocheLesen: ein Lesefehler der Bindung ist nicht-lesbar, nie ok; eine Bindung, die nicht zur Datei passt, ist zurückgespielt", async () => {
+    const a = speicher();
+    const erste = await E.schluesselEpoche({ ablage: a });
+    expect(await E.schluesselEpocheLesen({ ablage: a })).toEqual({ ok: true, epoche: erste.epoche });
+    expect(await E.schluesselEpocheLesen({ ablage: speicher({ lesefehler: true }) })).toEqual({ ok: false, grund: "nicht-lesbar" });
+    a.m.set(E.BINDUNG_SCHLUESSEL, { bindung: "0".repeat(32) });
+    expect(await E.schluesselEpocheLesen({ ablage: a })).toEqual({ ok: false, grund: "ablage-zurueckgespielt" });
+    a.m.delete(E.BINDUNG_SCHLUESSEL);
+    expect(await E.schluesselEpocheLesen({ ablage: a })).toEqual({ ok: false, grund: "bindung-fehlt" });
   });
 });
