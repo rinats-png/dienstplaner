@@ -430,3 +430,19 @@ describe("Eigensperre: anderer nutzbarer Leitungszugang", () => {
       jetzt })).toBe(false);
   });
 });
+
+/* Mutationsprüfung mu1 (15.12.2026): Das Widerrufbuch entscheidet über die Zustimmung, nicht die Ablage allein. */
+describe("Mutationsprüfung mu1: Konto im Widerrufbuch", () => {
+  it("ein Konto, das im Widerrufbuch steht, kann der Einladung nicht zustimmen; vorher konnte es das", async () => {
+    weiter(900);   // die Bremsen der vorigen Fälle sind abgelaufen
+    await konto("buch", { person: "c" });
+    const KB = await import("../server/lib/kontowiderrufbuch.mjs");
+    const t = await angemeldet("a");
+    const vorher = await einladen(t, "a", "p", perKonto("buch"));
+    expect(vorher.status, vorher.roh).toBe(200);
+    await KB.kontoSperreVermerken(laden(), KO.buch.id);
+    const r = await einladen(t, "a", "p", perKonto("buch"));
+    expect(r.status, r.roh).toBe(403);
+    expect(r.einladung).toBeUndefined();
+  });
+});
