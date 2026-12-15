@@ -21,7 +21,7 @@
    ========================================================================== */
 
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import { mkdtemp, rm, readFile } from "node:fs/promises";
+import { mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { hotp, base32Dekodieren, schrittZu } from "../server/lib/zweifaktor.mjs";
@@ -889,4 +889,100 @@ describe("S1: Ersteinrichtung am Konto nur für eine geltende Person", () => {
     const a = await einrichtung(K, "beginnen");
     expect(a.status, JSON.stringify(a.daten)).not.toBe(200);
   }, LIMIT);
+});
+
+/* ==========================================================================
+   Mutationsprüfung mu1 (Stabilisierung 15.12.2026): Grenzen und Fehlerwege des Einlösens, die bisher nur über den
+   Kontoweg und nicht gegen das Einlösen selbst geprüft waren.
+   ========================================================================== */
+describe("Mutationsprüfung mu1: Einlösen des Ersteinrichtungscodes", () => {
+  let WB;
+  beforeAll(async () => { WB = await import("../server/lib/widerrufbuch.mjs"); });
+  const verbrauchen = async (schl) => {
+    const { ersteinrichtung, ...rest } = await K.kontoLesenStreng(laden(), schl);
+    await K.kontoSchreiben(laden(), schl, { ...rest, ersteinrichtungVerbraucht: { am: new Date(jetzt).toISOString(), grund: "eingerichtet" } });
+  };
+  /** Das Einlösen mit einer Einrichtung, die nur zählt, ob sie gerufen wurde. */
+  const versuch = async (schluessel, o = {}) => {
+    let gerufen = 0;
+    const r = await E.ersteinrichtungEinloesen(laden(), schluessel, async () => { gerufen += 1; return { ok: true }; }, o);
+    return { r, gerufen };
+  };
+
+  it("die Gültigkeit beträgt 72 Stunden", async () => {
+    expect(E.ERSTEINRICHTUNG_STUNDEN).toBe(72);
+    const e = await neuerCode("l3");
+    expect(new Date(e.bis).getTime() - jetzt).toBe(72 * STUNDE);
+  });
+
+  it("die Frist gilt auf die Millisekunde: bis zum Ende davor einlösbar, am Ende und danach nicht", async () => {
+    const e = await neuerCode("l3");
+    const schl = CODES.neuHash(e.code);
+    const bis = new Date(e.bis).getTime();
+    for (const wann of [bis, bis + 1, bis + 24 * STUNDE]) {
+      const { r, gerufen } = await versuch([schl], { jetzt: wann });
+      expect(r, `jetzt = bis + ${wann - bis}`).toEqual({ ok: false, grund: "verbraucht" });
+      expect(gerufen).toBe(0);
+    }
+    expect((await K.kontoLesenStreng(laden(), schl)).ersteinrichtung, "nichts verbraucht").toBeTruthy();
+    const { r, gerufen } = await versuch([schl], { jetzt: bis - 1 });
+    expect(r.ok).toBe(true);
+    expect(gerufen).toBe(1);
+  });
+
+  it("ein gesperrter Zugang löst nichts ein, auch wenn der Vermerk noch offen und die Frist nicht um ist", async () => {
+    const e = await neuerCode("l3");
+    const schl = CODES.neuHash(e.code);
+    await K.kontoSchreiben(laden(), schl, { ...(await K.kontoLesenStreng(laden(), schl)), gesperrt: true });
+    const { r, gerufen } = await versuch([schl]);
+    expect(r).toEqual({ ok: false, grund: "verbraucht" });
+    expect(gerufen).toBe(0);
+  });
+
+  it("gehört zum Zugang ein verbrauchter Schlüssel neben einem offenen, wird nichts eingerichtet", async () => {
+    const a = await neuerCode("l3");
+    const b = await neuerCode("l4");
+    const sa = CODES.neuHash(a.code), sb = CODES.neuHash(b.code);
+    await verbrauchen(sb);
+    const { r, gerufen } = await versuch([sa, sb]);
+    expect(r).toEqual({ ok: false, grund: "verbraucht" });
+    expect(gerufen).toBe(0);
+    expect((await K.kontoLesenStreng(laden(), sa)).ersteinrichtung, "der offene bleibt offen").toBeTruthy();
+  });
+
+  it("gehört zum Zugang ein gesperrter Schlüssel neben einem offenen, wird nichts eingerichtet", async () => {
+    const a = await neuerCode("l3");
+    const b = await neuerCode("l4");
+    const sa = CODES.neuHash(a.code), sb = CODES.neuHash(b.code);
+    await K.kontoSchreiben(laden(), sb, { ...(await K.kontoLesenStreng(laden(), sb)), gesperrt: true });
+    const { r, gerufen } = await versuch([sa, sb]);
+    expect(r).toEqual({ ok: false, grund: "verbraucht" });
+    expect(gerufen).toBe(0);
+  });
+
+  it("steht der Code im Widerrufbuch, ist er verbraucht, auch wenn die (zurückgespielte) Ablage ihn offen zeigt", async () => {
+    const e = await neuerCode("l3");
+    const schl = CODES.neuHash(e.code);
+    await WB.widerrufen(laden(), [schl], "pruefung");
+    const { r, gerufen } = await versuch([schl]);
+    expect(r).toEqual({ ok: false, grund: "verbraucht" });
+    expect(gerufen).toBe(0);
+    expect((await K.kontoLesenStreng(laden(), schl)).ersteinrichtung, "in der Ablage unverändert offen").toBeTruthy();
+  });
+
+  it("ist das Widerrufbuch nicht lesbar, wird nichts eingerichtet (fail-closed)", async () => {
+    const e = await neuerCode("l3");
+    const schl = CODES.neuHash(e.code);
+    const datei = path.join(`${wurzel}-zustand`, WB.BUCH_DATEI);
+    const vorher = await readFile(datei, "utf8").catch(() => null);
+    await writeFile(datei, "{ das ist kein Buch");
+    try {
+      const { r, gerufen } = await versuch([schl]);
+      expect(r).toEqual({ ok: false, grund: "lesen" });
+      expect(gerufen).toBe(0);
+    } finally {
+      if (vorher === null) await rm(datei, { force: true }); else await writeFile(datei, vorher);
+    }
+    expect((await K.kontoLesenStreng(laden(), schl)).ersteinrichtung, "nichts verbraucht").toBeTruthy();
+  });
 });
