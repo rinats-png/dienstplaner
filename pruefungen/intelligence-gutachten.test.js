@@ -303,7 +303,8 @@ describe("G3 Inhalt", () => {
       for (const rumpf of [YM, { ym: "2099-07" }]) {
         const r = await gutachten(T.lt, rumpf);
         expect(r.hinweis, r.text).toMatch(/Rechtlich nicht geprüft/);
-        expect(r.text).not.toMatch(/§|ArbZG|BUrlG|MuSchG|JArbSchG|SGB|BetrVG|Gesetz|gesetzlich|Tarif/i);
+        /* Die ganze Antwort, nicht nur der Fließtext. */
+        expect(JSON.stringify(r)).not.toMatch(/§|ArbZG|BUrlG|MuSchG|JArbSchG|SGB|BetrVG|Gesetz|gesetzlich|Tarif/i);
         expect(renderToStaticMarkup(h(GutachtenText, { ergebnis: r }))).toContain("Rechtlich nicht geprüft");
       }
     } finally {
@@ -339,8 +340,15 @@ describe("G5 F13 Erklärtext und Oberfläche", () => {
     const s = vorschlagText({ zusammenfassung: { eigeneEinteilungen: 3, stellen: { gesamt: 30, voll: 28 }, konflikte: { gesamt: 2 } },
       kategorien: [{ kategorie: "gesetz", status: "erfuellt", umfang: "vorschlag" }, { kategorie: "besetzung", status: "offen" }, { kategorie: "fremd", status: "offen" }] });
     expect(s).toContain("Mit dem Vorschlag sind 28 von 30 Stellen voll besetzt.");
-    expect(s).toContain("Gesetzliche Regeln: erfüllt (geprüft nur in den vorgeschlagenen Einteilungen).");
+    expect(s).toContain("Gesetzliche Regeln: erfüllt (geprüft nur in den vorgeschlagenen Einteilungen; rechtlich nicht geprüft).");
     expect(s.join(" ")).not.toMatch(/fremd|rechtssicher/);
+  });
+  it("jede Aussage zu gesetzlichen Regeln trägt „rechtlich nicht geprüft“, in jedem Status; andere Sätze nicht", () => {
+    for (const status of ["erfuellt", "verletzt", "offen", "nicht-bewertbar"]) {
+      const s = vorschlagText({ zusammenfassung: {}, kategorien: [{ kategorie: "gesetz", status }, { kategorie: "besetzung", status }] });
+      expect(s.find((x) => x.startsWith("Gesetzliche Regeln:")), status).toMatch(/rechtlich nicht geprüft\)\.$/);
+      expect(s.filter((x) => /nicht geprüft/.test(x)), status).toHaveLength(1);
+    }
   });
   it("ohne Freigabe oder mit anderer Rolle wird nichts gerendert; Antwort als Text; Fehler als Satz", async () => {
     for (const rolle of ["leitung", "mitarbeiter"]) expect(renderToStaticMarkup(h(PlanGutachten, { ym: "2099-03", sitz: { person: { rolle } } }))).toBe("");

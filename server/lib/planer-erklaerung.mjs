@@ -23,8 +23,11 @@ export function vorschlagText(bericht) {
   if (zahl(stellen.gesamt) && zahl(stellen.voll) !== null) saetze.push(`Mit dem Vorschlag sind ${stellen.voll} von ${stellen.gesamt} Stellen voll besetzt.`);
   for (const x of bericht.kategorien) {
     if (!x || !NAME[x.kategorie] || !STATUS[x.status]) continue;
-    const grenze = x.umfang === "vorschlag" && x.status === "erfuellt" ? " (geprüft nur in den vorgeschlagenen Einteilungen)" : "";
-    saetze.push(`${NAME[x.kategorie]}: ${STATUS[x.status]}${grenze}.`);
+    const teile = [];
+    if (x.umfang === "vorschlag" && x.status === "erfuellt") teile.push("geprüft nur in den vorgeschlagenen Einteilungen");
+    /* Gegen die hinterlegten Regeln geprüft, nicht rechtlich (wie das Gutachten, GUTACHTEN_HINWEIS). */
+    if (x.kategorie === "gesetz") teile.push("rechtlich nicht geprüft");
+    saetze.push(`${NAME[x.kategorie]}: ${STATUS[x.status]}${teile.length ? ` (${teile.join("; ")})` : ""}.`);
   }
   if (zahl(k.gesamt)) saetze.push(`Offene Konflikte: ${k.gesamt}. Wo, warum und welche Wege es gibt, steht im Erfüllungsbericht.`);
   saetze.push("Nichts davon gilt, bevor Sie die Auswahl prüfen und die Übernahme bestätigen.");

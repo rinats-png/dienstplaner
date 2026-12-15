@@ -2225,7 +2225,15 @@ async function mailBestaetigungRuf(weg, rumpf) {
     return a.ok ? { ok: true } : { ok: false, text: (d && (d.fehler || d.text)) || "Das hat nicht geklappt." };
   } catch { return { ok: false, text: "Keine Verbindung. Bitte später erneut versuchen." }; }
 }
-export const mailBestaetigungAnfordern = () => mailBestaetigungRuf("anfordern");
+/* Z19: Der Server sendet den Code nur an die GESPEICHERTE Adresse. Die Eingabe wird verzögert gespeichert (WARTE): Wer die
+   Adresse ändert und gleich „Code senden“ drückt, bekäme den Code sonst an die alte Adresse und die Meldung „verschickt“.
+   Darum zuerst abschließen, was aussteht; gelingt das nicht, wird nichts angefordert. */
+export async function mailBestaetigungAnfordern() {
+  await schreibenAbschliessen();
+  if (schreibenAusstehend() || ausstehend())
+    return { ok: false, text: "Die Adresse ist noch nicht gespeichert. Bitte prüfen, ob „Nicht gespeichert“ angezeigt wird, und danach erneut versuchen." };
+  return mailBestaetigungRuf("anfordern");
+}
 export const mailBestaetigen = (code) => mailBestaetigungRuf("bestaetigen", { code: String(code || "").slice(0, 40) });
 
 /** Zustellung gespeicherter Mitteilungen anstoßen — nur ihre Kennungen

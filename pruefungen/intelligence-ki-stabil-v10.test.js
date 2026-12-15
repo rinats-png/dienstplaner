@@ -121,6 +121,13 @@ describe("K4 Uhr hinter dem geladenen Zählerstand", () => {
     uhr.t = Date.UTC(2026, 11, 10, 12);
     expect(reservieren(l)).toMatchObject({ ok: false, grund: "credits" });
   });
+  it("Uhr zurück: die Vorabanzeige meldet dieselbe Sperre wie das Reservieren; richtig gestellt wieder der Stand", () => {
+    const { l, uhr } = laden(Date.UTC(2026, 10, 15), stand("2026-12", "2026-12-10"));
+    expect(reservieren(l)).toMatchObject({ ok: false, code: "KI_LIMIT", grund: "zaehler" });
+    for (const credits of [0, 1]) expect(l.vorab("b1", credits)).toMatchObject({ moeglich: false, grund: "zaehler", rest: 0 });
+    uhr.t = Date.UTC(2026, 11, 10, 12);
+    expect(l.vorab("b1", 1)).toMatchObject({ moeglich: false, grund: "credits" });
+  });
   it("Uhr vorwärts (nächster Monat): normaler Monatswechsel", () => {
     expect(reservieren(laden(Date.UTC(2027, 0, 2), stand("2026-12", "2026-12-10")).l).ok).toBe(true);
   });
