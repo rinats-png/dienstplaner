@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { DIENSTART_BEGINN, DIENSTART_ENDE } from "../lib/gestalt.mjs";
 import { bremse, kennung, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
-import { bestandLesen, bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
+import { bestandLesen, bestandLesenStreng, voruebergehend, platzFuerGanzenStand, KORREKTUR_SPEICHER } from "../lib/bestand.mjs";
 import { eigenerMandant, wirksameRolle, sitzungsRolleBekannt, rolleBekannt } from "../lib/rechte.mjs";
 import { heuteBerlin } from "../lib/zeiterfassung.mjs";
 import { aktivePerson } from "../lib/personengueltig.mjs";
@@ -460,6 +460,13 @@ async function behandeln(req, anteil) {
          503 (unten) — vorher wird weder widerrufen noch ausgeliefert, das Programm behält seinen Stand. */
       await anteil.belegen(eintrag.bestand, { nachrangig: true, sitzung: `feed:${hash(geheim).slice(0, 32)}`,
         betrieb: `feed:${eintrag.bestand}` });
+      /* Der Feed liest den ganzen Bestand. Passt er nicht in den Heap (dauerhaft, keine Wartezeit), antwortet der Server vorher mit 503 —
+         nichts wird gelesen, widerrufen oder ausgeliefert, das Kalenderprogramm behält seinen Stand. */
+      try { await platzFuerGanzenStand(store(), eintrag.bestand); }
+      catch (e) {
+        if (!e || e.code !== KORREKTUR_SPEICHER) throw e;
+        return new Response("Zu groß für den Speicher", { status: 503, headers: { "cache-control": "no-store" } });
+      }
       const gelesen = await feedBetrieb(eintrag.bestand);
       const bestand = gelesen && gelesen.bestand;
       if (!feedPersonGilt(bestand, eintrag)) {
@@ -503,6 +510,8 @@ async function behandeln(req, anteil) {
     const lesen = async (sx) => {
       await anteil.belegen(sx.bestand, { schreibend: req.method === "POST", sitzung: hash(merkmalAus(req) || "").slice(0, 32),
         betrieb: `${sx.bestand}|${String(sx.mandantId ?? sx.betrieb ?? "")}` });
+      /* Die Sitzungsprüfung liest den ganzen Bestand: Passt er nicht in den Heap, wird vorher abgesagt (503, nichts gelesen). */
+      if (gelesenS === undefined) await platzFuerGanzenStand(store(), sx.bestand);
       if (gelesenS === undefined) gelesenS = await bestandLesen(store(), sx.bestand);
       return gelesenS;
     };
@@ -600,6 +609,9 @@ async function behandeln(req, anteil) {
   } catch (e) {
     /* Gerade nicht lesbar oder gerade gesperrt (bestand.mjs, voruebergehend):
        503 statt „Serverfehler" — und nie als „gibt es nicht" gewertet. */
+    /* Zu groß für den Speicher ist dauerhaft: keine Wartezeit. */
+    if (e && e.zuGross) return antwort({ fehler: "Dieser Betrieb ist für diese Aktion zu groß für den Speicher.",
+      text: "Ein neuer Versuch hilft voraussichtlich nicht; bitte den Betreiber verständigen.", code: KORREKTUR_SPEICHER }, 503);
     if (voruebergehend(e)) {
       const r = antwort({ fehler: "Gerade nicht verfügbar.",
         text: "Bitte in einigen Sekunden noch einmal versuchen.", code: e.code }, 503);
