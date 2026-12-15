@@ -24,7 +24,7 @@ import { fileURLToPath } from "node:url";
 import { SERVER_UMGEBUNG, SYNTHETISCH } from "../werkzeug/vps-messung/gemeinsam.mjs";
 import { KIT_DATEIEN, kitBauen } from "../werkzeug/vps-messung/paket.mjs";
 import { ABLAGE_LOKAL, BLOECKE, SSH_ALIAS, VPS_BASIS, abgleichen, basisGueltig, blockText, lokaleBeispiele, shaMarke, sshBeispiele, sshZeilePruefen, zeilePruefen } from "../werkzeug/vps-messung/vorlage-pruefen.mjs";
-import { VARIANTE_STUFE1, vorlageBauen, vorlageErzeugen, zielPruefen } from "../werkzeug/vps-messung/vorlage-erzeugen.mjs";
+import { VARIANTE_STUFE1, schreibWurzeln, vorlageBauen, vorlageErzeugen, zielPruefen } from "../werkzeug/vps-messung/vorlage-erzeugen.mjs";
 
 /* Zeitgrenze je Test: Viele Fälle starten dutzende Kindprozesse (ablauf.sh --trocken je Block, nachgebildetes docker, Wache). Ohne Last brauchen die
    langsamsten ohne eigene Grenze rund 2 bis 4 s; unter Konkurrenz um denselben Kern (nachgestellt mit einem Rechenprozess auf demselben Kern) stieg die
@@ -469,10 +469,18 @@ describe("Vorlage erzeugen (vorlage-erzeugen.mjs)", () => {
     expect(() => zielPruefen("vorlage.md")).toThrow(/absoluter Pfad/);
     expect(() => zielPruefen(path.join(tmp, "vorlage.txt"))).toThrow(/absoluter Pfad/);
     expect(() => zielPruefen(path.join(tmp, "gibt-es-nicht", "vorlage.md"))).toThrow(/Elternordner/);
-    expect(() => zielPruefen(path.join(os.homedir(), "vorlage-ausserhalb.md"))).toThrow(/weder in der Ablage/);
-    expect(() => zielPruefen(path.join(tmp, "..", "..", "vorlage.md"))).toThrow();
+    /* „Außerhalb“ wird unabhängig von HOME und TMPDIR gewählt: Unter werkzeug/isoliert.sh ist HOME ein Wegwerfordner im Temp-Verzeichnis, dort läge
+       das Heimatverzeichnis INNERHALB des erlaubten Bereichs. Gewählt wird ein vorhandener Systemordner, der nachweislich weder in den Schreibwurzeln
+       (Ablage, Temp) noch im Repository liegt; der Test schreibt dort nichts (zielPruefen wirft vorher). */
+    const aussen = ["/usr/share", "/usr", path.parse(process.cwd()).root].find((d) => existsSync(d)
+      && !schreibWurzeln().some((w) => existsSync(w) && (realpathSync(d) === realpathSync(w) || realpathSync(d).startsWith(`${realpathSync(w)}${path.sep}`)))
+      && !realpathSync(d).startsWith(`${realpathSync(wurzel)}${path.sep}`));
+    expect(aussen, "kein Ordner außerhalb von Ablage, Temp und Repository gefunden").toBeTruthy();
+    const ausserhalb = path.join(aussen, "vorlage-ausserhalb.md");
+    expect(() => zielPruefen(ausserhalb)).toThrow(/weder in der Ablage/);
+    expect(() => zielPruefen(path.join(aussen, "..", "vorlage-ausserhalb.md"))).toThrow(/weder in der Ablage/);
     expect(zielPruefen(path.join(tmp, "ok.md"))).toContain("ok.md");
-    expect(existsSync(path.join(os.homedir(), "vorlage-ausserhalb.md"))).toBe(false);
+    expect(existsSync(ausserhalb)).toBe(false);
   });
   it("Aufruf über die Kommandozeile: Hinweis ohne Argumente (Exit 2), Erfolg mit gültigen Angaben, Abbruch bei ungültigem Bild (Exit 1, nichts geschrieben)", () => {
     const quelle = path.join(tmp, "muster-cli.md");
