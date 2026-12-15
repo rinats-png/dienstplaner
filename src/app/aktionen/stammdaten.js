@@ -248,7 +248,8 @@ export function aktionenStammdaten(k) {
         const plan = hinweis ? hinweis + "\n\n" : "";
         /* Ungeprüfte Ist-Zeiten (Entscheidung 14.12.2026 Nr. 6): vor der Datei genannt; die CSV trägt keine Kennzeichnung,
            die Tage stehen in der Begleitdatei. */
-        const ug = ungepruefteIstZeiten(sitz.mandant, ym);
+        /* Gezählt wie in der Begleitdatei: nur Personen im Sichtumfang der Ausgabe (K3-30). */
+        const ug = ungepruefteIstZeiten(betriebMitKonten(sitz, sitz.mandant), ym);
         const ungeprueft = ug ? `${ug.text} ${UNGEPRUEFT_RUECKFRAGE}\n\n` : "";
         const warnung = `${ZUSCHLAGSBASIS_HINWEIS} Dieser Hinweis steht nicht in der CSV-Datei.\n\n${ungeprueft}${plan}${roh || "Jetzt ausgeben?"}`;
         if (!window.confirm(warnung)) return;

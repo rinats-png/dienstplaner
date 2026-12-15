@@ -188,3 +188,36 @@ describe("Kennungen wie in der CSV", () => {
     expect(DATEIEN[0].inhalt).not.toContain("früherer Monate");
   });
 });
+
+/* K3-30 (Nachtrag 15.12.2026 07:00 Nr. 7): Sichtumfang. Wer Personen nicht sehen darf (fremder Bereich), liest weder in der
+   Rückfrage noch in der Begleitdatei etwas über deren ungeprüfte Zeiten: nicht ihre Namen und nicht ihre Zahl. */
+describe.each(WEGE)("%s: Personen außerhalb der Sicht", (_name, aus) => {
+  const mitFremder = () => {
+    const { m, tage } = grund();
+    const x = { ...mitErfassung(m, [[`p2|${tage("p2")[0]}`, AUTO], [`p2|${tage("p2")[1]}`, ZEIT],
+      [`p3|${tage("p3")[0]}`, AUTO], [`p3|${tage("p3")[1]}`, AUTO], [`p3|${tage("p3")[2]}`, ZEIT]]),
+      personen: m.personen.map((p) => (p.id === "p3" ? { ...p, sichtbereich: "fremd", nachname: "Fremdname", vorname: "Fremdvorname" } : p)) };
+    return x;
+  };
+  const mitFrage = (m) => {
+    const fragen = [];
+    globalThis.window = { confirm: (t) => { fragen.push(String(t)); return true; } };
+    try { aus(kontext(m)); } finally { delete globalThis.window; }
+    return fragen;
+  };
+  it("Begleitdatei und CSV nennen die fremde Person nicht, die Zahl zählt nur die sichtbaren Zeiten", () => {
+    const fragen = mitFrage(mitFremder());
+    const [begleit, csv] = DATEIEN;
+    expect(csv.inhalt).not.toContain("Fremdname");
+    expect(begleit.inhalt).not.toMatch(/Fremdname|Fremdvorname/);
+    expect(begleit.inhalt).toContain("Nicht geprüfte Ist-Zeiten im Oktober 2026: 2");
+    expect(begleit.inhalt).not.toContain("nicht namentlich");
+    expect(fragen).toHaveLength(1);
+  });
+  it("die Rückfrage vor dem Export nennt nur die Zahl der sichtbaren ungeprüften Zeiten", () => {
+    const fragen = mitFrage(mitFremder());
+    expect(fragen[0]).toMatch(/\b2 Ist-Zeiten im Oktober 2026 sind nicht geprüft/);
+    expect(fragen[0]).not.toMatch(/\b5 Ist-Zeiten/);
+    expect(fragen[0]).not.toContain("Fremdname");
+  });
+});

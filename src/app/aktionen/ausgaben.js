@@ -154,7 +154,8 @@ export function aktionenAusgaben(k) {
         /* Laufender oder künftiger Monat: Die Zahlen enthalten Planzeit — in Spaltenkopf, Rückfrage und Meldung. */
         const plan = planAnteilHinweis(m, ym2);
         const roh = lohnWarnung(m, ym2, exportWarnung(m, ym2));
-        const warnung = zuschlagRueckfrage(m, ym2, roh, plan);
+        /* Die Zahl der ungeprüften Zeiten zählt nur den Sichtumfang der Ausgabe, wie die Begleitdatei (K3-30). */
+        const warnung = zuschlagRueckfrage(betriebMitKonten(k.sitz, m), ym2, roh, plan);
         if (warnung && !window.confirm(warnung)) return;
         const regeln = (m.zuschlaege || []).filter((z) => z.aktiv);
         const kopf = ["Nachname", "Vorname", "Personalnummer", plan ? "Gearbeitet und geplant" : "Gearbeitet", "Nacht", "Sonntag", "Feiertag", "Samstag",
