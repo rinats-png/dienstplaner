@@ -16,7 +16,7 @@
    Aufruf: npx vitest run pruefungen/sicherungsschluessel-ablauf.test.js
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile, stat, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { aufbauen, hash } from "./hilfen/szenario.mjs";
@@ -586,6 +586,30 @@ describe("Mutationsprüfung mu1: Grenzen der Ablaufrechnung", () => {
     expect(meldungenVon(danach, b)).toEqual([]);
   }, LIMIT);
 
+  it("überlang ist ein Schlüssel erst ab einem Tag über der Höchstlaufzeit (Toleranz genau ein Tag)", async () => {
+    zeitStellen(0);
+    for (const [was, ueber, erwartet] of [["genau ein Tag Toleranz", 181 * TAG, false], ["eine Millisekunde mehr", 181 * TAG + 1, true]]) {
+      const b = await Z.arbeitsbereich(`ab-mu1-ueberlang-${erwartet}`);
+      const roh = await anlegen(b);
+      await aendern(roh, { angelegt: new Date(T0).toISOString(), bis: T0 + ueber });
+      const r = await status(0);
+      expect(kette(r, b).schluessel[0].ueberlang, was).toBe(erwartet);
+      expect(kette(r, b).stufe, was).toBe(erwartet ? "hinweis" : "ok");
+    }
+  }, LIMIT);
+
+  it("ein älterer Schlüssel gilt als ersetzt, wenn der beste noch MEHR als die Vorwarnzeit (30 Tage) vor sich hat, bei genau 30 nicht", async () => {
+    zeitStellen(0);
+    for (const [tage, ersetzt] of [[30, false], [31, true]]) {
+      const b = await Z.arbeitsbereich(`ab-mu1-ersetzt-${tage}`);
+      const alt = await spaeter(b, 0, 20);
+      const neu = await spaeter(b, 0, tage);
+      const zeilen = kette(await status(0), b).schluessel;
+      expect(zeilen.find((k) => k.kennung === kennung(neu)), `${tage} Tage`).toMatchObject({ tageBis: tage, ersetzt: false });
+      expect(zeilen.find((k) => k.kennung === kennung(alt)), `${tage} Tage`).toMatchObject({ tageBis: 20, ersetzt });
+    }
+  }, LIMIT);
+
   it("ein Ablauf mehr als 400 Tage in der Zukunft ist beschädigt (unbekannt), genau 400 Tage noch nicht", async () => {
     zeitStellen(0);
     const b = await Z.arbeitsbereich("ab-mu1-defekt");
@@ -749,7 +773,7 @@ describe("Mutationsprüfung mu1: Zustandsverzeichnis, Epochendatei und Lesefehle
     const m = new Map();
     return { m,
       get: async (k) => { if (o.lesefehler) throw new Error("nicht lesbar"); return m.has(k) ? structuredClone(m.get(k)) : null; },
-      setJSON: async (k, v) => { m.set(k, structuredClone(v)); },
+      setJSON: async (k, v) => { if (o.schreibfehler) throw new Error("nicht beschreibbar"); m.set(k, structuredClone(v)); },
       delete: async (k) => { m.delete(k); },
       list: async ({ prefix }) => ({ blobs: [...m.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })) }) };
   };
@@ -779,6 +803,8 @@ describe("Mutationsprüfung mu1: Zustandsverzeichnis, Epochendatei und Lesefehle
     const datei = path.join(verz, E.EPOCHE_DATEI);
     const gut = "a".repeat(32);
     for (const [was, inhalt] of [["ohne Bindung", { epoche: gut }], ["Bindung falsch geformt", { epoche: gut, bindung: "xyz" }],
+      ["Epoche zu lang", { epoche: `${gut}a`, bindung: gut }], ["Bindung zu kurz", { epoche: gut, bindung: gut.slice(1) }],
+      ["Großbuchstaben", { epoche: gut.toUpperCase().replace(/A/g, "F"), bindung: gut }],
       ["Epoche falsch geformt", { epoche: "xyz", bindung: gut }], ["kein JSON", "{ kaputt"]]) {
       await writeFile(datei, typeof inhalt === "string" ? inhalt : JSON.stringify(inhalt));
       expect(await E.epocheDateiLesen(verz), was).toBeNull();
@@ -795,6 +821,46 @@ describe("Mutationsprüfung mu1: Zustandsverzeichnis, Epochendatei und Lesefehle
     const a = speicher();
     await expect(E.schluesselEpoche({ ablage: a })).rejects.toMatchObject({ code: "BESTAND_UNLESBAR" });
     expect(a.m.size, "keine Bindung geschrieben, keine neue Epoche begonnen").toBe(0);
+  });
+
+  it("die Epochendatei ist nur für den Dienst lesbar und schreibbar (Modus 0600)", async () => {
+    if (process.platform === "win32") return;
+    await E.schluesselEpoche({ ablage: speicher() });
+    const modus = (await stat(path.join(E.zustandsVerzeichnis(), E.EPOCHE_DATEI))).mode & 0o777;
+    expect(modus.toString(8)).toBe("600");
+  });
+
+  it("ein nicht schreibbares Zustandsverzeichnis ist „kritisch“ (der Dienst meldet 503), ein noch nicht angelegtes nicht", async () => {
+    if (process.platform === "win32" || (process.getuid && process.getuid() === 0)) return;   // Root darf immer schreiben
+    const verz = process.env.CENTRIC_ZUSTAND;
+    expect((await E.zustandsVerzeichnisPruefen()).stufe, "noch nicht angelegt, Elternverzeichnis schreibbar").toBe("ok");
+    await mkdir(verz, { recursive: true });
+    expect((await E.zustandsVerzeichnisPruefen()).stufe).toBe("ok");
+    await chmod(verz, 0o500);
+    try {
+      expect(await E.zustandsVerzeichnisPruefen()).toEqual({ stufe: "kritisch", text: "Zustandsverzeichnis nicht schreibbar" });
+    } finally { await chmod(verz, 0o700); }
+  });
+
+  it("ein Lesefehler oder Schreibfehler der Bindung beginnt keine Epoche, sondern wirft (der Dienst antwortet 503)", async () => {
+    await expect(E.schluesselEpoche({ ablage: speicher({ lesefehler: true }) })).rejects.toThrow(/Schlüsselbindung nicht lesbar/);
+    const a = speicher({ schreibfehler: true });
+    await expect(E.schluesselEpoche({ ablage: a })).rejects.toThrow(/Schlüsselbindung nicht schreibbar/);
+    expect(a.m.size, "keine Bindung steht").toBe(0);
+  });
+
+  it("der Grund der neuen Epoche folgt aus dem Zustand von Epochendatei und Bindung (erstmals, Datei fehlt, zurückgespielt, Bindung fehlt)", async () => {
+    const a = speicher();
+    const erste = await E.schluesselEpoche({ ablage: a });
+    expect(erste.erneuert).toBe("erstmals");
+    expect((await E.schluesselEpoche({ ablage: a })).erneuert, "unverändert: keine neue Epoche").toBeNull();
+    const datei = path.join(E.zustandsVerzeichnis(), E.EPOCHE_DATEI);
+    await rm(datei);
+    expect((await E.schluesselEpoche({ ablage: a })).erneuert, "Datei weg, Bindung da").toBe("epoche-fehlt");
+    a.m.set(E.BINDUNG_SCHLUESSEL, { bindung: "0".repeat(32) });
+    expect((await E.schluesselEpoche({ ablage: a })).erneuert, "Bindung passt nicht").toBe("ablage-zurueckgespielt");
+    a.m.delete(E.BINDUNG_SCHLUESSEL);
+    expect((await E.schluesselEpoche({ ablage: a })).erneuert, "Bindung fehlt, Datei da").toBe("bindung-fehlt");
   });
 
   it("schluesselEpocheLesen: ein Lesefehler der Bindung ist nicht-lesbar, nie ok; eine Bindung, die nicht zur Datei passt, ist zurückgespielt", async () => {

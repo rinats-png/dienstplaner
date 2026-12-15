@@ -158,6 +158,11 @@ describe("Mutationsprüfung mu1: Frist des Widerrufsvermerks", () => {
     expect(trifft(null)).toBe(false);
   });
 
+  it("schluesselWiderrufenWenn: lässt sich die Liste der Schlüssel nicht lesen, zählt das als Fehler, nicht als „nichts zu tun“", async () => {
+    const a = { ...speicher(), list: async () => { throw new Error("nicht lesbar"); } };
+    expect(await SK.schluesselWiderrufenWenn(() => true, "sicherheitsreset", { ablage: a })).toEqual({ widerrufen: 0, fehler: 1 });
+  });
+
   it("schluesselWiderrufenWenn: ein Fehler nach erfolgreichem Lesen zählt immer als Fehler, auch bei beschaedigteUebergehen", async () => {
     const a = speicher();
     a.m.set(`sk:${"b".repeat(64)}`, { bestand: "r", mandantId: "m1", bis: Date.now() + TAG });

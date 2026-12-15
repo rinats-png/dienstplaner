@@ -970,6 +970,20 @@ describe("Mutationsprüfung mu1: Einlösen des Ersteinrichtungscodes", () => {
     expect((await K.kontoLesenStreng(laden(), schl)).ersteinrichtung, "in der Ablage unverändert offen").toBeTruthy();
   });
 
+  it("ist der Zugang in der Ablage nicht lesbar, wird nichts eingerichtet (fail-closed), und der Code bleibt unberührt", async () => {
+    const e = await neuerCode("l3");
+    const schl = CODES.neuHash(e.code);
+    const echt = laden();
+    const kaputt = new Proxy(echt, { get: (ziel, name) => (name === "get"
+      ? async (k, ...rest) => { if (String(k).startsWith("konto:")) throw Object.assign(new Error("EIO"), { code: "EIO" }); return ziel.get(k, ...rest); }
+      : typeof ziel[name] === "function" ? ziel[name].bind(ziel) : ziel[name]) });
+    let gerufen = 0;
+    const r = await E.ersteinrichtungEinloesen(kaputt, [schl], async () => { gerufen += 1; return { ok: true }; });
+    expect(r).toEqual({ ok: false, grund: "lesen" });
+    expect(gerufen).toBe(0);
+    expect((await K.kontoLesenStreng(echt, schl)).ersteinrichtung, "nichts verbraucht").toBeTruthy();
+  });
+
   it("ist das Widerrufbuch nicht lesbar, wird nichts eingerichtet (fail-closed)", async () => {
     const e = await neuerCode("l3");
     const schl = CODES.neuHash(e.code);

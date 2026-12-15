@@ -1380,6 +1380,19 @@ describe("Mutationsprüfung mu1: Einlösen prüft den Stand beim Einlösen, nich
     }
   });
 
+  it("die Einladung nennt die Rolle der Personalliste: eine abweichend angefragte Rolle (auch eine niedrigere) gibt 409, die richtige geht", async () => {
+    await personSetzen("mu1-rolle", "mitarbeiter");
+    const g = await B.bestandLesen(laden(), RAUM);
+    for (const rolle of ["planer", "subplaner", "leitung"]) {
+      const r = await E.einladungAusstellen(laden(), { sitzung: leitungSitz(), bestand: g.bestand, personId: "mu1-rolle", rolle });
+      expect(r.ok, rolle).toBe(false);
+      expect(r.status, `${rolle}: ${JSON.stringify(r)}`).toBe(409);
+    }
+    const gut = await E.einladungAusstellen(laden(), { sitzung: leitungSitz(), bestand: g.bestand, personId: "mu1-rolle", rolle: "mitarbeiter" });
+    expect(gut.ok, JSON.stringify(gut)).toBe(true);
+    expect(gut.rolle).toBe("mitarbeiter");
+  });
+
   it("hat die Person inzwischen einen Zugang, gibt das Einlösen keinen zweiten (409)", async () => {
     const r = await ausstellen("mu1-zugang");
     await kontoSchreiben(laden(), ablageSchluessel("MU1Z-UGAN-G001"), { name: "Test", bestand: RAUM, rolle: "mitarbeiter",
