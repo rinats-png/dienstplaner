@@ -122,7 +122,7 @@
     "pruefung:beschaeftigung": "vitest run pruefungen/beschaeftigung.test.js",
     "pruefung:konsistenz": "vitest run pruefungen/konsistenz.test.js",
     "pruefung:laufzeit": "vitest run pruefungen/laufzeit.test.js",
-    "pruefung:schutzdaten": "vitest run pruefungen/datenschutz-schutz.test.js",
+    "pruefung:schutzdaten": "vitest run pruefungen/datenschutz-schutz.test.js pruefungen/fehlerweg-nutzdaten.test.js",
     "pruefung:warnen": "vitest run pruefungen/warnen.test.js pruefungen/kette-a-rundreise.test.js pruefungen/review-wp10.test.js",
     "pruefung:auslieferung": "vitest run pruefungen/auslieferung.test.js pruefungen/abbild-huelle.test.js",
     "pruefung:schutz-eine": "vitest run pruefungen/schutzpruefung-eine.test.js pruefungen/review-wp11.test.js pruefungen/nachpruefung-wp11.test.js pruefungen/dienstart-ohne-zeiten.test.js pruefungen/tausch-telefon-offene-zaehler.test.js pruefungen/luecken-1212.test.js",

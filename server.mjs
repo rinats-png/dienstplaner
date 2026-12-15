@@ -70,8 +70,12 @@ import "./server/lib/schichtmodell-wirkung.mjs";
 import { imWirkungsRaum } from "./server/lib/wirkungsraum.mjs";
 import { aufruferAufgelegt } from "./server/lib/aufgelegt.mjs";
 import { verbindungsfehlerBeantworten } from "./server/lib/verbindungsfehler.mjs";
+import { konsoleBereinigen } from "./server/lib/fehlertext.mjs";
 
 const PORT = Number(process.env.PORT) || 3000;
+
+/* I13: Texte und Fehler in console.error/warn tragen keinen Ausschnitt gelesener Inhalte (lib/fehlertext.mjs). */
+konsoleBereinigen();
 
 /* Wem glaubt der Server X-Forwarded-For? (B-XFF-1, docs/CADDY-UND-XFF.md)
    Eine ungültige Liste hält den Start an — lieber kein Dienst als einer,
