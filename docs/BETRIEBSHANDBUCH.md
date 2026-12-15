@@ -883,9 +883,10 @@ Reparaturweg (technisch verkürzt Löschen die Sperre; siehe „Restgrenze“ un
   **Folgezeile** (die Zeile entstand vor der nächsten heilen; nur bei geordneten Zeiten; Obergrenze = deren Zeit plus eine
   Minute Toleranz für eine zurückgesprungene Uhr). Nennt der Anfang einen anderen Weg als „ohne“, bleibt der Vermerk ohne
   Wirkung. Eine zu spät gelesene Zeit (nach den Nachbarzeilen) wird nicht verworfen, sondern ist selbst die Obergrenze. Die
-  Kopie gilt genau nur, wenn die beschädigten Bytes der Anfang der Kopiezeile sind oder ihr bei gleicher Länge fast
-  gleichen (höchstens 4 abweichende Bytes, keines in Zeit, Weg oder Befehl). Sonst gilt sie nur, wenn es eine Folgezeile
-  gibt, und höchstens so mild wie diese; ohne Folgezeile wird eine nicht gebundene Kopie nie verwendet (die Sperre
+  Kopie gilt genau nur, wenn die beschädigten Bytes der Anfang der Kopiezeile sind (und das vollständige Feld Zeit
+  enthalten) oder ihr bei gleicher Länge gleichen bis auf höchstens 4 Bytes; Unterschiede in Zeit, Weg oder Befehl nur an
+  offensichtlich zerstörten Stellen der beschädigten Zeile (die Kopie bestimmt dort nur diese Bytes), und die Kopiezeile
+  muss Zeit, Weg und Befehl tragen. Sonst gilt sie nur, wenn es eine Folgezeile gibt, und höchstens so mild wie diese; ohne Folgezeile wird eine nicht gebundene Kopie nie verwendet (die Sperre
   bleibt). Widerspricht ein lesbares Feld der beschädigten Zeile (Weg, Zeit, Befehl) der Kopie, oder enthält die Datei
   eine noch offene verklebte Zeile (die Zeilennummern verschieben sich), wird die Kopie abgewiesen. Der Abdruck hängt
   nicht von der Uhrzeit ab.
@@ -895,6 +896,12 @@ Reparaturweg (technisch verkürzt Löschen die Sperre; siehe „Restgrenze“ un
 - Kein selbsttätiger Weg: **falsches Siegel** (ein Vermerk ist verändert: Ursache klären, Veränderung nicht ausgeschlossen),
   **mehr als zehn** beschädigte Zeilen ohne Kopie (Datenträger und Verlauf prüfen), **Widerrufbücher oder Vorgangsbuch nicht
   prüfbar**. Das Werkzeug ändert dann nichts außer der Sicherung der Datei.
+- **Grenzen der Reparatur.** (a) Ist eine Zeile schon vor dem vollständigen Feld Zeit abgerissen oder ändert ein Bitfehler
+  gültige Zeichen in Zeit, Weg oder Befehl, gibt es ohne Folgezeile keine Bindung, auch nicht mit Kopie: Die Sperre bleibt, bis
+  eine spätere Zeile folgt. (b) Eine Zeit weit in der Zukunft (etwa eine gekippte Jahreszahl) sperrt `entsperren` für alle
+  älteren Zugänge bis dahin, ob die Zeile heil oder beschädigt ist; der Befund meldet sie als „Zeit in der Zukunft“. Das
+  Werkzeug bietet dafür keinen Weg; er wäre eine gesonderte Betreiberentscheidung (Kopie-Abgleich, der genau die Zeit
+  abweichen lässt).
 - **Restgrenze.** Die Zeilen der Datei sind nicht gesiegelt und nicht verkettet; das Siegel schützt nur die Vermerke. Wer
   Schreibzugriff auf die Datei hat, kann eine Zeile oder die ganze Datei löschen oder eine Zeit ändern und so die Sperre
   verkürzen, ohne dass es erkennbar ist (das war schon vor dieser Änderung so). Abgemildert wird das nur dadurch, dass der

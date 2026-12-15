@@ -210,6 +210,17 @@ export async function ausfuehren(argv, env, { eingabe, terminal, jetzt = new Dat
           zeilen.push("    kein Nachweis: weder lesbarer Anfang noch Folgezeile noch Kopie. Die Sperre bleibt. Möglich: --kopie <Protokoll aus der "
             + "Sicherung>.");
       }
+      /* Zeit in der Zukunft: nur Anzeige. Eine solche Zeit (etwa gekippte Jahreszahl) sperrt entsprechend lange; dieses Werkzeug
+         bietet dafür keinen Weg (gesonderte Entscheidung, siehe Handbuch). */
+      const grenze = jetzt.getTime() + 86_400_000;
+      const zukunft = [];
+      for (const z of ist.zeilen) {
+        const zt = z.art === null ? (z.ohneAm ?? z.zeit) : Date.parse(String((z.teil && z.teil.felder.zeit) || (z.verklebt && z.verklebt.kopf.felder.zeit) || ""));
+        if (Number.isFinite(zt) && zt > grenze) zukunft.push(`Zeile ${z.nr}: ${iso(zt)}`);
+      }
+      if (zukunft.length)
+        zeilen.push(`Zeit in der Zukunft: ${zukunft.join("; ")}. Das sperrt „entsperren“ für Zugänge bis dahin; dieses Werkzeug bietet dafür `
+          + "keinen Weg (gesonderte Entscheidung nötig).");
       if (plan.zuViele)
         zeilen.push(`Mehr als ${MAX_BESCHAEDIGT} beschädigte Zeilen ohne Kopie: Datenträger und Verlauf prüfen, eine Kopie aus der Sicherung `
           + "einbringen (--kopie). Kein selbsttätiger Weg.");

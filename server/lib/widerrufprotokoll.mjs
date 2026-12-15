@@ -16,9 +16,10 @@
      nach ihr angelegt wurden, sind unberührt; ältere bleiben gesperrt). Mehr Sperre als der echte Lauf, nie weniger:
        kopie         die Zeile steht heil in einer Kopie aus der Sicherung (alle heilen Zeilen stimmen byteweise überein,
                      lesbare Felder der beschädigten Zeile widersprechen nicht). Gilt nur, wenn die beschädigten Bytes der
-                     Anfang der Kopiezeile sind oder ihr bei gleicher Länge fast gleichen (höchstens MAX_BYTEABWEICHUNG
-                     Bytes, keines in zeit/weg/befehl). Sonst gilt sie nur mit einer Folgezeile und höchstens so mild wie
-                     diese; ohne Folgezeile wird eine ungebundene Kopie nie verwendet (die Sperre bleibt).
+                     Anfang der Kopiezeile sind (und die vollständige Zeit enthalten) oder ihr bei gleicher Länge gleichen
+                     bis auf höchstens MAX_BYTEABWEICHUNG Bytes, die in zeit/befehl/weg nur an offensichtlich zerstörten
+                     Stellen abweichen dürfen (die Kopie bestimmt dort nur diese Bytes). Sonst gilt sie nur mit einer Folgezeile und höchstens so mild wie diese; ohne Folgezeile
+                     wird eine ungebundene Kopie nie verwendet (die Sperre bleibt).
        zeilenanfang  der abgerissene Anfang der Zeile ist gültiges JSON-Anfangsstück und nennt Weg und/oder Zeit. Eine
                      gelesene Zeit wird nie verworfen: Liegt sie später als die Nachbarzeilen, ist sie selbst die
                      Obergrenze (strenger); nur eine Zeit vor der Vorzeile zählt nicht (dann die Folgezeile).
@@ -199,19 +200,34 @@ export function praefixPruefen(text) {
 /* ------------------------------------------------------------------ Zeilen ---------------------------------------- */
 
 const FELDER_ROH = ["zeit", "befehl", "weg"];
-/** Die Werte von zeit, befehl und weg, soweit sie als `"name":"wert"` in den Rohbytes stehen (für Zeilen ohne lesbares JSON). */
+/** Die Werte von zeit, befehl und weg, soweit sie unversehrt (nur druckbares ASCII) als `"name":"wert"` in den Rohbytes
+    stehen (für Zeilen ohne lesbares JSON). Ein Wert mit zerstörten Bytes gilt als nicht gelesen. */
 function felderAusBytes(roh) {
   const t = roh.toString("latin1");
   /** @type {Record<string, string>} */ const f = {};
-  for (const n of FELDER_ROH) { const m = new RegExp(`"${n}":"([^"\\\\]*)"`).exec(t); if (m) f[n] = m[1]; }
+  for (const n of FELDER_ROH) { const m = new RegExp(`"${n}":"([\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]*)"`).exec(t); if (m) f[n] = m[1]; }
   return f;
 }
-/** Byte-Bereiche in `roh`, in denen zeit/befehl/weg samt Name und Wert stehen. */
-function geschuetzteBereiche(roh) {
+/** Byte-Bereiche der Zeile, in denen zeit, befehl und weg samt Name und Wert stehen: Sie bestimmen die Wirkung. */
+function wirkungsbereiche(roh) {
   const t = roh.toString("latin1");
   const aus = [];
   for (const n of FELDER_ROH) { const m = new RegExp(`"${n}":"[^"\\\\]*"`).exec(t); if (m) aus.push([m.index, m.index + m[0].length]); }
   return aus;
+}
+/** Welche Bytes der Zeile sind offensichtlich zerstört (Steuerzeichen, 0x7f, nicht zu einer gültigen UTF-8-Folge gehörend)? */
+function zerstoerteBytes(roh) {
+  const f = new Uint8Array(roh.length);
+  const dek = new TextDecoder("utf-8", { fatal: true });
+  for (let i = 0; i < roh.length;) {
+    const b = roh[i];
+    if (b < 0x80) { if (b < 0x20 || b === 0x7f) f[i] = 1; i++; continue; }
+    const n = b >= 0xf0 ? 4 : b >= 0xe0 ? 3 : b >= 0xc2 ? 2 : 0;
+    let ok = false;
+    if (n && i + n <= roh.length) { try { dek.decode(roh.subarray(i, i + n)); ok = true; } catch { /* ungültig */ } }
+    if (ok) i += n; else { f[i] = 1; i++; }
+  }
+  return f;
 }
 
 /**
@@ -367,17 +383,25 @@ export function kopiePruefen(a, k) {
 }
 
 /**
- * Gehört die beschädigte Zeile `x` zur Kopiezeile `y`? Anfangsstück, oder gleiche Länge mit höchstens
- * MAX_BYTEABWEICHUNG verschiedenen Bytes, von denen keines in zeit/befehl/weg der Kopiezeile liegt.
+ * Gehört die beschädigte Zeile `z` zur Kopiezeile `k`?
+ *   - Anfangsstück: die beschädigten Bytes sind der Anfang der Kopiezeile UND enthalten das vollständige Feld zeit
+ *     (ein kürzeres Anfangsstück passte zu jeder fremden Zeile).
+ *   - oder gleiche Länge, höchstens MAX_BYTEABWEICHUNG Unterschiede, und die Kopiezeile trägt zeit, befehl und weg (sonst
+ *     könnte eine Kopie ein Feld durch Umbenennen verschwinden lassen). Ein Unterschied innerhalb von zeit/befehl/weg
+ *     (Name oder Wert) zählt nur an einem offensichtlich zerstörten Byte der beschädigten Zeile: Gültige Bytes dort
+ *     binden nie. Außerhalb dieser Felder (Aktenzeichen, Marke, Zahlen) ändert die Kopie die Wirkung nicht.
  */
-function nahe(x, y) {
-  if (y.length >= x.length && y.subarray(0, x.length).equals(x)) return true;
+function nahe(z, k) {
+  const x = z.roh, y = k.roh;
+  if (y.length >= x.length && y.subarray(0, x.length).equals(x) && felderAusBytes(x).zeit !== undefined) return true;
   if (x.length !== y.length) return false;
-  const schutz = geschuetzteBereiche(y);
+  if (!k.eintrag || !FELDER_ROH.every((n) => typeof k.eintrag[n] === "string")) return false;
+  const kaputt = zerstoerteBytes(x), bereiche = wirkungsbereiche(y);
   let n = 0;
   for (let i = 0; i < x.length; i++) {
     if (x[i] === y[i]) continue;
-    if (++n > MAX_BYTEABWEICHUNG || schutz.some(([von, bis]) => i >= von && i < bis)) return false;
+    if (++n > MAX_BYTEABWEICHUNG) return false;
+    if (!kaputt[i] && bereiche.some(([von, bis]) => i >= von && i < bis)) return false;
   }
   return true;
 }
@@ -420,7 +444,7 @@ export function reparaturPlanen(a, { kopie = null }) {
     const folge = a.geordnet && oben !== null ? oben + TOLERANZ_MS : null;
     const k = nachKopie(z);
     /* Genau nur, wenn die Bytes zur Kopiezeile gehören; sonst nur mit Folgezeile und nie milder als sie; sonst gar nicht. */
-    const gebunden = !!k && nahe(z.roh, k.roh);
+    const gebunden = !!k && nahe(z, k);
     if (k && (gebunden || folge !== null)) {
       const ohneAm = gebunden ? k.ohneAm : Math.max(k.ohneAm ?? -Infinity, /** @type {number} */ (folge));
       eintraege.push({ ...fuer, grundlage: "kopie", ohneAm, kopieSha256: k.sha256, ...(gebunden ? {} : { vorsorglich: true }) });
