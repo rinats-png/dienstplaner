@@ -188,3 +188,94 @@ describe("Kennungen wie in der CSV", () => {
     expect(DATEIEN[0].inhalt).not.toContain("früherer Monate");
   });
 });
+
+/* K3-30 (Nachtrag 15.12.2026 07:00 Nr. 7): Sichtumfang. Wer Personen nicht sehen darf (fremder Bereich), liest weder in der
+   Rückfrage noch in der Begleitdatei etwas über deren ungeprüfte Zeiten: nicht ihre Namen und nicht ihre Zahl. */
+describe.each(WEGE)("%s: Personen außerhalb der Sicht", (_name, aus) => {
+  const mitFremder = () => {
+    const { m, tage } = grund();
+    const x = { ...mitErfassung(m, [[`p2|${tage("p2")[0]}`, AUTO], [`p2|${tage("p2")[1]}`, ZEIT],
+      [`p3|${tage("p3")[0]}`, AUTO], [`p3|${tage("p3")[1]}`, AUTO], [`p3|${tage("p3")[2]}`, ZEIT]]),
+      personen: m.personen.map((p) => (p.id === "p3" ? { ...p, sichtbereich: "fremd", nachname: "Fremdname", vorname: "Fremdvorname" } : p)) };
+    return x;
+  };
+  const mitFrage = (m) => {
+    const fragen = [];
+    globalThis.window = { confirm: (t) => { fragen.push(String(t)); return true; } };
+    try { aus(kontext(m)); } finally { delete globalThis.window; }
+    return fragen;
+  };
+  it("Begleitdatei und CSV nennen die fremde Person nicht, die Zahl zählt nur die sichtbaren Zeiten", () => {
+    const fragen = mitFrage(mitFremder());
+    const [begleit, csv] = DATEIEN;
+    expect(csv.inhalt).not.toContain("Fremdname");
+    expect(begleit.inhalt).not.toMatch(/Fremdname|Fremdvorname/);
+    expect(begleit.inhalt).toContain("Nicht geprüfte Ist-Zeiten im Oktober 2026: 2");
+    expect(begleit.inhalt).not.toContain("nicht namentlich");
+    expect(fragen).toHaveLength(1);
+  });
+  it("die Rückfrage vor dem Export nennt nur die Zahl der sichtbaren ungeprüften Zeiten", () => {
+    const fragen = mitFrage(mitFremder());
+    expect(fragen[0]).toMatch(/\b2 Ist-Zeiten im Oktober 2026 sind nicht geprüft/);
+    expect(fragen[0]).not.toMatch(/\b5 Ist-Zeiten/);
+    expect(fragen[0]).not.toContain("Fremdname");
+  });
+});
+
+/* K3-30, Nachbesserung nach dem unabhängigen Review (K1): Die Rückfrage vor dem Export bildet ALLE ihre Teile über den Sichtumfang
+   der Ausgabe, nicht nur die Zahl der ungeprüften Zeiten. Prüffälle fremder Personen (Pause = Anwesenheit, Konto fehlt,
+   Eintrittsdatum fehlt) erscheinen weder mit Namen oder Personalnummer noch mit Zahl oder Datum. Die Prüffälle der sichtbaren
+   Personen bleiben unverändert. */
+describe.each(WEGE)("%s: Prüffälle fremder Personen in der Rückfrage", (_name, aus) => {
+  const FREMD = { nachname: "Fremdname", vorname: "Fremdvorname", personalnummer: "PN-FREMD-77" };
+  const alsFremd = (m, sicht = "fremd") => ({ ...m, personen: m.personen.map((p) => (p.id === "p3" ? { ...p, ...FREMD, sichtbereich: sicht } : p)) });
+  const frage = (m, rolle = "leitung") => {
+    const fragen = [];
+    globalThis.window = { confirm: (t) => { fragen.push(String(t)); return true; } };
+    try { aus(kontext(m, { rolle })); } finally { delete globalThis.window; }
+    return fragen;
+  };
+  const PAUSE = { start: "06:00", ende: "14:00", pause: 480, bestaetigt: true };   // Pause = Anwesenheit
+  const keinFremdes = (t) => { expect(t).not.toMatch(/Fremdname|Fremdvorname|PN-FREMD-77/); };
+
+  it("Pause = Anwesenheit einer fremden Person: weder Zahl noch Datum in der Rückfrage", () => {
+    const { m, tage } = grund();
+    const d = tage("p3")[0];
+    const f = frage(alsFremd(mitErfassung(m, [[`p3|${d}`, PAUSE]])));
+    expect(f.join("\n")).not.toContain(d);   // beim Zuschläge-Weg entfällt die Rückfrage ganz, wenn nichts Sichtbares offen ist
+    expect(f.join("\n")).not.toMatch(/Pause so lang|so lang wie die Anwesenheit/);
+  });
+  it("Pause = Anwesenheit der SICHTBAREN Person bleibt in der Rückfrage (Gegenprobe)", () => {
+    const { m, tage } = grund();
+    const d = tage("p2")[0];
+    const f = frage(alsFremd(mitErfassung(m, [[`p2|${d}`, PAUSE]])));
+    expect(f[0]).toContain(d);
+  });
+  it("abgeschlossener Monat, Konto fehlt im Freeze einer fremden Person: keine Meldung über Konto und Zahl der Person", () => {
+    const { m: roh } = grund();
+    const m1 = zu(alsFremd(roh, null));
+    const w = { ...m1.istEingefroren };
+    for (const k of Object.keys(w)) if (k.startsWith("p3|") && k.endsWith(OKT)) { const { k: _k, ...rest } = w[k]; w[k] = rest; }
+    // Gegenprobe: ohne Sichtgrenze nennt die Rückfrage die Person (sonst wäre der Test leer)
+    const offen = frage({ ...m1, istEingefroren: w, personen: m1.personen.map((p) => (p.id === "p3" ? { ...p, sichtbereich: undefined } : p)) });
+    expect(offen.join("\n")).toMatch(/Konto zum Abschluss nicht rechenbar/);   // ohne Sichtgrenze meldet die Rückfrage den Fall (Zahl)
+    const f = frage({ ...m1, istEingefroren: w, personen: m1.personen.map((p) => (p.id === "p3" ? { ...p, sichtbereich: "fremd" } : p)) });
+    f.forEach(keinFremdes);
+    expect(f.join("\n")).not.toMatch(/Konto zum Abschluss nicht rechenbar/);
+  });
+  it("Eintrittsdatum fehlt bei einer fremden Person mit Stempel: nicht in der Rückfrage", () => {
+    const { m, tage } = grund();
+    const d = tage("p3")[0];
+    const x = alsFremd({ ...m, einstempeln: { [`p3|${d}`]: { start: "06:00" } },
+      personen: m.personen.map((p) => (p.id === "p3" ? { ...p, eintritt: null } : p)) });
+    const f = frage({ ...x, personen: x.personen.map((p) => (p.id === "p3" ? { ...p, ...FREMD, sichtbereich: "fremd" } : p)) });
+    f.forEach(keinFremdes);
+    expect(f.join("\n")).not.toMatch(/Eintrittsdatum fehlt/);   // die Kopfzeile nennt sonst die Zahl der fremden Personen
+  });
+  it("Springer-Pool wie fremd: Prüffälle des Pools stehen nicht in der Rückfrage", () => {
+    const { m, tage } = grund();
+    const d = tage("p3")[0];
+    const f = frage(alsFremd(mitErfassung(m, [[`p3|${d}`, PAUSE]]), "pool"));
+    expect(f.join("\n")).not.toContain(d);
+  });
+});

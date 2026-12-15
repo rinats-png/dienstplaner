@@ -153,8 +153,10 @@ export function aktionenAusgaben(k) {
            Auch hier zählen Ist-Zeiten zur Prüfung vorläufig mit der Planzeit. */
         /* Laufender oder künftiger Monat: Die Zahlen enthalten Planzeit — in Spaltenkopf, Rückfrage und Meldung. */
         const plan = planAnteilHinweis(m, ym2);
-        const roh = lohnWarnung(m, ym2, exportWarnung(m, ym2));
-        const warnung = zuschlagRueckfrage(m, ym2, roh, plan);
+        /* Sichtumfang (K3-30): Rückfrage, Datei und Begleitdatei rechnen über dieselben Personen. */
+        const mk = betriebMitKonten(k.sitz, m);
+        const roh = lohnWarnung(mk, ym2, exportWarnung(mk, ym2));
+        const warnung = zuschlagRueckfrage(mk, ym2, roh, plan);
         if (warnung && !window.confirm(warnung)) return;
         const regeln = (m.zuschlaege || []).filter((z) => z.aktiv);
         const kopf = ["Nachname", "Vorname", "Personalnummer", plan ? "Gearbeitet und geplant" : "Gearbeitet", "Nacht", "Sonntag", "Feiertag", "Samstag",
@@ -175,7 +177,7 @@ export function aktionenAusgaben(k) {
         const fehlt = ohneNummer ? ` Ohne Personalnummer: ${ohneNummer} (Spalte bleibt leer).` : "";
         const name = `zuschlaege_${plan ? "VORLAEUFIG_mit_Planzeit_" : ""}${ym2}.csv`;
         /* Entscheidung 14.12.2026 Nr. 6: Begleitdatei zuerst, gezählt nur im Sichtumfang der Ausgabe. */
-        const b = ungeprueftBegleitdatei(betriebMitKonten(k.sitz, m), ym2, name, genannt);
+        const b = ungeprueftBegleitdatei(mk, ym2, name, genannt);
         const bFehlt = !!b && !lade(b.name, b.inhalt, "text/plain;charset=utf-8");
         if (lade(name, inhalt, "text/csv;charset=utf-8")) {
           melde(`${ZUSCHLAG_HINWEIS}. Datei erstellt.${fehlt}${plan ? ` ${plan}` : ""}${b && !bFehlt ? ` Begleitdatei: ${b.name}.` : ""}`);

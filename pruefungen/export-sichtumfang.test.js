@@ -95,6 +95,52 @@ describe("Dateiausgaben im Sichtumfang der Tabelle", () => {
     expect(Object.keys(mk.istEingefroren)).toContain("*|2026-01");
   });
 
+  /* K3 (Review K3-30): Kommt die Erfassung fremder Personen überhaupt im Browser an? Nein — der Server schneidet sie schon in der Sicht
+     (sicht.mjs: schichtErfassung, einstempeln NUR_EIGENE, istEingefroren je Person und Tag). Die Rückfrage im Browser ist die zweite
+     Schicht; der Test fährt den echten Sichtweg (bestandFuerRolle) und prüft beides. */
+  it("Serverweg: Erfassung und Stempel fremder Personen kommen nicht an; die Rückfrage nennt sie auch nicht", () => {
+    const b = bestand();
+    const mm = b.mandanten[0];
+    const PAUSE = { start: "22:00", ende: "06:00", pause: 480, bestaetigt: true };
+    mm.erfassung = { ...mm.erfassung, [`b1|${ym}-03`]: PAUSE, [`sp1|${ym}-03`]: PAUSE, [`a1|${ym}-04`]: PAUSE };
+    mm.abweichungen = { ...mm.abweichungen, [`b1|${ym}-04`]: "N", [`a1|${ym}-04`]: "N" };
+    mm.einstempeln = { [`b1|${ym}-05`]: { start: "22:00" } };
+    const m = bestandFuerRolle(b, { rolle: "subplaner", person: "s1", betrieb: 0 }).mandanten[0];
+    for (const feld of ["erfassung", "einstempeln"]) for (const k of Object.keys(m[feld] || {})) expect(k.split("|")[0]).not.toMatch(/^(b1|sp1|l1)$/);
+    const fragen = [];
+    const sitz = { rolle: "kunde", mandant: m, person: m.personen.find((p) => p.id === "s1"), zugangRolle: "subplaner" };
+    const k = { sitz, ref: { current: { mandanten: [m], session: { mandantId: "m1", personId: "s1" } } }, melde: () => {}, setAusgabe: () => {}, ym };
+    globalThis.window = { confirm: (t) => { fragen.push(String(t)); return true; } };
+    aktionenAusgaben(k).exportZuschlaege(ym);
+    aktionenStammdaten(k).exportDATEV(ym);
+    const text = fragen.join("\n");
+    expect(text).not.toContain(`${ym}-03`);   // Tage der fremden Personen
+    expect(text).not.toContain(`${ym}-05`);
+    expect(text).toContain(`${ym}-04`);       // der sichtbaren Person a1: bleibt
+  });
+
+  /* Auflage A1 des Reviews: Der Freeze (istEingefroren) fremder Personen erreicht den Browser der Schichtverantwortung nicht — Tageseinträge
+     und Monatseinträge je Person; das Verzeichnis des Betriebs und die eigenen und Bereichseinträge bleiben. Mutation: SCHICHT.istEingefroren
+     auf VOLL macht diesen Test rot. */
+  it("Serverweg: Freeze (istEingefroren) fremder Personen kommt nicht an, der eigene und der des Bereichs bleiben", () => {
+    const b = bestand();
+    const mm = b.mandanten[0];
+    const tag = () => ({ d: "N", u: "e1" });
+    const monat = (pn) => ({ s: 100, z: [0, 0, 0, 0], i: 1, nm: [pn, "Name", "V"], k: 1 });
+    mm.istEingefroren = {};
+    for (const p of ["s1", "a1", "b1", "sp1", "l1"]) {
+      mm.istEingefroren[`${p}|${ym}-03`] = tag();
+      mm.istEingefroren[`${p}|${ym}`] = monat(`PN-${p}`);
+    }
+    const m = bestandFuerRolle(b, { rolle: "subplaner", person: "s1", betrieb: 0 }).mandanten[0];
+    const keys = Object.keys(m.istEingefroren || {});
+    for (const k of keys) expect(k.split("|")[0], k).not.toMatch(/^(b1|sp1|l1)$/);
+    expect(JSON.stringify(m.istEingefroren || {})).not.toMatch(/PN-(b1|sp1|l1)/);
+    // Gegenprobe: eigene und Bereichseinträge sind da, sonst wäre der Test leer
+    expect(keys).toContain(`s1|${ym}-03`);
+    expect(keys).toContain(`a1|${ym}-03`);
+  });
+
   it("Leitung: unverändert alle", () => {
     const { dateien: d } = ausgeben("leitung", "l1");
     for (const inhalt of d.slice(0, 2)) for (const n of ["Name-a1", "Name-b1", "Name-sp1"]) expect(inhalt).toContain(n);
