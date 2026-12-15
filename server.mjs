@@ -528,6 +528,7 @@ widerrufstandBeiRuecksprung((r) => {
 });
 try {
   const r = await widerrufstandRuecksprungBeimStart(getStore({ name: "centric", consistency: "strong" }));
+  if (r.hinweis) console.error(`ALARM Widerrufstand (Hinweis, keine Sperre): ${r.hinweis}`);
   if (r.gesperrt && r.quelle === "festgehalten")
     console.error("ALARM Widerrufstand: Sperre nach Rücksprung besteht fort (festgehalten, nicht freigegeben). Kein Zugang außer dem "
       + "Betreiberzugang (503). Freigabe: ablage-sicherung.mjs widerrufstand-freigeben (BETRIEBSHANDBUCH.md §5.2a).");

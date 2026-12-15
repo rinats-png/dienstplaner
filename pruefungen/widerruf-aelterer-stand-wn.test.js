@@ -290,7 +290,7 @@ describe("Fall 2: älteres Buch UND älterer Datenstand (Schnappschuss, Handkopi
       expect(s.log()).toMatch(/FEHLER Rücksprung des Zustands/);
       if (STABIL) {
         expect(await gesund(s)).toMatchObject({ ...GESUND_RUECKSPRUNG, widerrufbuchsicherung: "warnung" });
-        expect(await proben(s), s.log()).toMatchObject({ ...RUECKSPRUNG, sitzung: 503, feed: 503 });
+        expect(await proben(s), s.log()).toEqual({ ...RUECKSPRUNG, sitzung: 503, feed: 503, einladung: 503 });
       } else {
         expect(await gesund(s)).toEqual({ ...GESUND_OK, status: "warnung", widerrufbuchsicherung: "warnung" });
         expect(await proben(s), s.log()).toEqual(OFFEN);

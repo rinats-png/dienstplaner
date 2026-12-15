@@ -89,8 +89,8 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
-import { widerrufstandZuFuer, TOR_GRUND, widerrufstandRuecksprungSperren, widerrufstandRuecksprung, RUECKSPRUNG_GRUND }
-  from "./widerrufstand-tor.mjs";
+import { widerrufstandZuFuer, TOR_GRUND, widerrufstandRuecksprungSperren, widerrufstandRuecksprung, RUECKSPRUNG_GRUND,
+  widerrufstandBuchGeschrieben } from "./widerrufstand-tor.mjs";
 
 export const BUCH_DATEI = "zugang-widerrufe.json";
 export const ANKER_SCHLUESSEL = "widerrufbuch:anker";
@@ -689,6 +689,7 @@ async function standJetzt(store) {
   const geschrieben = await buchSchreiben(verz, neu);
   await store.setJSON(ANKER_SCHLUESSEL, { id: geschrieben.id });
   gesehen = { verz, buch: geschrieben };
+  widerrufstandBuchGeschrieben();
   return geschrieben;
 }
 
@@ -749,6 +750,7 @@ function fortschreiben(store, aendern) {
     if (n || erg.geaendert) {
       const geschrieben = await buchSchreiben(verz, b);
       gesehen = { verz, buch: geschrieben };
+      widerrufstandBuchGeschrieben();
       const marke = await markeVon();
       zwischen = marke ? { marke, buch: geschrieben } : null;
     }
@@ -865,6 +867,7 @@ export async function widerrufbuchStart(store) {
     const eingesammelt = einsammeln(b, a.konten, a);
     const geschrieben = eingesammelt ? await buchSchreiben(verz, b) : b;
     gesehen = { verz, buch: geschrieben };
+    widerrufstandBuchGeschrieben();
     const marke = await markeVon();
     zwischen = marke ? { marke, buch: geschrieben } : null;
     await nachtragAbraeumen(store, a);

@@ -39,14 +39,18 @@ export let TOR_GRUND = START_GRUND;
 /**
  * @typedef {{quelle: string, buecher: string[], fehlend: number, seit: string, referenz?: Record<string, any>}} Ruecksprung
  */
-/** @type {Ruecksprung|null} */
+/** @type {(Ruecksprung & {quellen: string[]})|null} */
 let ruecksprung = null;
 /** @type {Set<(r: Ruecksprung) => unknown>} */
 const hoerer = new Set();
+/** @type {Set<(r: Ruecksprung) => unknown>} */
+const festhalter = new Set();
+/** Was Hörer zu sehen bekommen: nur Metadaten, nie die Referenzbücher (Review H3). */
+const metadaten = (/** @type {Ruecksprung} */ r) => Object.freeze({ quelle: r.quelle, seit: r.seit, buecher: [...r.buecher], fehlend: r.fehlend });
 
 /**
- * Rücksprung melden: Tor global zu (bis zur Freigabe), Grund umstellen, Hörer benachrichtigen (Alarmierung, Festhalten
- * im Zustandsverzeichnis). Wiederholte Meldungen zählen die Bücher dazu, benachrichtigen aber nur bei Neuem.
+ * Rücksprung melden: Tor global zu (bis zur Freigabe), Grund umstellen, Festhalten (mit Referenz) und Hörer (nur
+ * Metadaten) benachrichtigen. Wiederholte Meldungen benachrichtigen nur bei Neuem.
  * @param {{quelle: string, buecher?: string[], fehlend?: number, referenz?: Record<string, any>}} befund
  * @returns {boolean} true, wenn diese Meldung neu war
  */
@@ -55,28 +59,48 @@ export function widerrufstandRuecksprungSperren(befund) {
   TOR_GRUND = RUECKSPRUNG_GRUND;
   const buecher = [...new Set((befund.buecher || []).map(String))];
   const fehlend = Number.isInteger(befund.fehlend) && /** @type {number} */ (befund.fehlend) > 0 ? /** @type {number} */ (befund.fehlend) : 0;
-  const neu = !ruecksprung || buecher.some((b) => !ruecksprung?.buecher.includes(b)) || fehlend > ruecksprung.fehlend;
+  const quelle = String(befund.quelle || "unbekannt").slice(0, 40);
+  const neu = !ruecksprung || buecher.some((b) => !ruecksprung?.buecher.includes(b)) || fehlend > ruecksprung.fehlend
+    || !ruecksprung.quellen.includes(quelle);
   if (!neu) return false;
-  ruecksprung = { quelle: String(befund.quelle || "unbekannt").slice(0, 40), seit: ruecksprung?.seit || new Date().toISOString(),
+  ruecksprung = { quelle, seit: ruecksprung?.seit || new Date().toISOString(),
     buecher: [...new Set([...(ruecksprung?.buecher || []), ...buecher])], fehlend: Math.max(fehlend, ruecksprung?.fehlend || 0),
-    ...(befund.referenz ? { referenz: befund.referenz } : {}) };
+    quellen: [...(ruecksprung?.quellen || []), quelle] };
+  const voll = { ...ruecksprung, buecher: buecher, fehlend, ...(befund.referenz ? { referenz: befund.referenz } : {}) };
+  for (const h of festhalter) {
+    try { Promise.resolve(h(voll)).catch(() => {}); } catch { /* hält die Sperre nicht auf */ }
+  }
+  const m = metadaten({ ...voll });
   for (const h of hoerer) {
-    try { Promise.resolve(h(ruecksprung)).catch(() => {}); } catch { /* ein Hörer hält die Sperre nicht auf */ }
+    try { Promise.resolve(h(m)).catch(() => {}); } catch { /* ein Hörer hält die Sperre nicht auf */ }
   }
   return true;
 }
-/** Der gemeldete Rücksprung (null: keiner). Ohne Referenzbücher. */
-export const widerrufstandRuecksprung = () => (ruecksprung ? { quelle: ruecksprung.quelle, seit: ruecksprung.seit,
-  buecher: [...ruecksprung.buecher], fehlend: ruecksprung.fehlend } : null);
+/** Der gemeldete Rücksprung (null: keiner). Nur Metadaten. */
+export const widerrufstandRuecksprung = () => (ruecksprung ? metadaten(ruecksprung) : null);
 /**
- * Hörer für einen Rücksprung anmelden (Alarmierung). Bekommt nur Quelle, Bücher (Dateinamen), Anzahl, Zeitpunkt und
- * die Referenzbücher (nur für das Festhalten; nie nach außen geben).
+ * Hörer für einen Rücksprung anmelden (Alarmierung). Bekommt nur Quelle, Bücher (Dateinamen), Anzahl und Zeitpunkt.
  * @param {(r: Ruecksprung) => unknown} fn @returns {() => void} abmelden
  */
 export function widerrufstandBeiRuecksprung(fn) { hoerer.add(fn); return () => { hoerer.delete(fn); }; }
+/**
+ * NUR widerrufstand.mjs: Festhalten im Zustandsverzeichnis — bekommt zusätzlich die Referenzbücher.
+ * @param {(r: Ruecksprung) => unknown} fn @returns {() => void}
+ */
+export function widerrufstandBeiRuecksprungFesthalten(fn) { festhalter.add(fn); return () => { festhalter.delete(fn); }; }
+
+/* Ein Buch wurde geschrieben (widerrufbuch.mjs, kontowiderrufbuch.mjs): Die Rücksprungprüfung zieht den Höchststand
+   sofort nach (Review B5), nicht erst im Takt. */
+/** @type {Set<() => unknown>} */
+const geschrieben = new Set();
+export function widerrufstandBuchGeschrieben() {
+  for (const h of geschrieben) { try { Promise.resolve(h()).catch(() => {}); } catch { /* nur Anstoß */ } }
+}
+/** @param {() => unknown} fn @returns {() => void} */
+export function widerrufstandBeiBuchGeschrieben(fn) { geschrieben.add(fn); return () => { geschrieben.delete(fn); }; }
 
 /** Nur Prüfungen (NODE_ENV=test): Tor, Raumsperren und Rücksprung zurücksetzen. */
 export function widerrufstandTorZuruecksetzen() {
   if (process.env.NODE_ENV !== "test") return;
-  zu = false; gesperrt.clear(); ruecksprung = null; hoerer.clear(); TOR_GRUND = START_GRUND;
+  zu = false; gesperrt.clear(); ruecksprung = null; hoerer.clear(); festhalter.clear(); geschrieben.clear(); TOR_GRUND = START_GRUND;
 }
