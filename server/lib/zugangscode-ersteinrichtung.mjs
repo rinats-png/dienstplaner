@@ -56,7 +56,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { neuHash, pfeffrig, gleich } from "./codes.mjs";
 import { kontoLesenStreng, kontoSchreiben } from "./konten.mjs";
 import { bestandLesenStreng } from "./bestand.mjs";
-import { aktivePerson } from "./personengueltig.mjs";
+import { aktivePerson, geltendePerson } from "./personengueltig.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { mitgliedschaftLesen, accountAendern } from "./accounts.mjs";
 import { istWiderrufen, widerrufen } from "./widerrufbuch.mjs";
@@ -354,6 +354,9 @@ export async function ersteinrichtungscodeAnlegen(store, { raum, mandantId, betr
   const p = Array.isArray(m.personen) ? m.personen.find((x) => x && String(x.id) === person) : null;
   if (!p) return { ok: false, grund: "person" };
   if (p.rolle !== rolle || (p.status !== undefined && p.status !== "aktiv") || p.zugangRuht) return { ok: false, grund: "rolle" };
+  /* Betreiberentscheidung 15.12.2026 Nr. 10: Für eine ausgetretene oder anonymisierte Person entsteht kein Code (auch wenn
+     das Einlösen ohnehin an aktivePerson scheitert). */
+  if (!geltendePerson(m, person, betriebstag())) return { ok: false, grund: "person" };
 
   /* OPT-1-F: Die Kontobindung wird ebenso wenig blind gesetzt. Das Konto muss im Raum aktive Leitung genau dieser
      Person in genau diesem Betrieb sein. */
