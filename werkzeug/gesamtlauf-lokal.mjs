@@ -318,6 +318,25 @@ function versionEcht(befehl) {
   return r.status === 0 ? r.stdout.trim() : "nicht ermittelbar";
 }
 
+/**
+ * Node-Version, die tor-pruefungen.sh für Schritt 2 wählt (Nachbildung seiner Regel): die in der Reihenfolge der Shell-Erweiterung
+ * letzte Installation `$HOME/.nvm/versions/node/v22.*`, sonst das Node im PATH (das Skript verlangt dann ebenfalls Node 22).
+ */
+export function torNodeVersion(home = process.env.HOME || "", pfad = null) {
+  const ordner = join(home, ".nvm", "versions", "node");
+  let namen = [];
+  try {
+    namen = readdirSync(ordner).filter((n) => /^v22\./.test(n)).sort();
+  } catch {
+    // keine nvm-Installation
+  }
+  for (const n of namen.reverse()) {
+    const v = versionEcht([join(ordner, n, "bin", "node"), "-v"]);
+    if (v !== "nicht ermittelbar") return v;
+  }
+  return pfad === null ? versionEcht(["node", "-v"]) : pfad;
+}
+
 /** HEAD, Baum-Hash, Zweig und Arbeitsbaum (verfolgt und unverfolgt, ohne Ignoriertes). */
 export function stand(repo, git = gitEcht) {
   const head = git(repo, "rev-parse", "HEAD");
@@ -372,7 +391,7 @@ export function gesamtlauf(o, deps = {}) {
   const d = {
     ausfuehren: ausfuehrenEcht,
     git: gitEcht,
-    versionen: () => ({ node: versionEcht(["node", "-v"]), npx: versionEcht(["npx", "--no-install", "node", "-v"]) }),
+    versionen: () => ({ node: versionEcht(["node", "-v"]), npx: versionEcht(["npx", "--no-install", "node", "-v"]), nodeTor: torNodeVersion() }),
     jetzt: () => new Date().toISOString(),
     melden: (t) => process.stderr.write(`gesamtlauf-lokal: ${t}\n`),
     logSchreiben: () => {},
@@ -491,7 +510,8 @@ export function blattBilden(e) {
   const sauberText = (s) => (s.sauber ? "sauber" : `UNSAUBER (${z(s.statusZeilen)} Zeile(n) in git status)`);
   L.push(`| Arbeitsbaum vor dem Lauf | ${sauberText(v)} |`);
   if (nach) L.push(`| Arbeitsbaum nach dem Lauf | ${sauberText(nach)}${nach.head === v.head && nach.tree === v.tree ? "" : "; HEAD oder Baum-Hash hat sich während des Laufs geändert"} |`);
-  L.push(`| Node (PATH) | ${k.node} |`, `| Node (npx) | ${k.npx} |`);
+  L.push(`| Node (PATH) | ${k.node} |`, `| Node (npx, Schritt 1 und übrige Schritte) | ${k.npx} |`);
+  if (k.nodeTor) L.push(`| Node (Schritt 2, Auswahl wie in tor-pruefungen.sh) | ${k.nodeTor} |`);
   if (e.mengen) L.push(`| Testdateien gesamt | ${e.mengen.alle} (Schritt 1: ${e.mengen.schritt1.length}, Schritt 2: ${e.mengen.schritt2.length}) |`);
   if (e.namenCiListe !== undefined) L.push(`| Weitere npm-Schritte | ${e.weitere.length} (aus ${e.namenCiListe} Schritten der CI-Liste; die übrigen sind reine Vitest-Läufe und gehören zu Schritt 1) |`);
   L.push("");

@@ -26,6 +26,7 @@ import {
   npmSchritte,
   gesamtlauf,
   aufruf,
+  torNodeVersion,
 } from "../werkzeug/gesamtlauf-lokal.mjs";
 import { TOR_DATEIEN } from "../werkzeug/gesamtlauf-ausweisen.mjs";
 
@@ -161,7 +162,7 @@ function attrappe(fx, { s1 = {}, s2 = {}, npm = {}, exit1 = 0, exit2 = 0, npmExi
 }
 
 const JETZT = "2026-12-15T12:00:00.000Z";
-const deps = (a, extra = {}) => ({ ausfuehren: a.ausfuehren, jetzt: () => JETZT, versionen: () => ({ node: "v22.23.5", npx: "v22.23.5" }), melden: () => {}, ...extra });
+const deps = (a, extra = {}) => ({ ausfuehren: a.ausfuehren, jetzt: () => JETZT, versionen: () => ({ node: "v22.23.5", npx: "v22.23.5", nodeTor: "v22.23.5" }), melden: () => {}, ...extra });
 const lauf = (fx, a, o = {}, extra = {}) => gesamtlauf({ repo: fx.dir, nurVitestUndTor: false, kurzprobe: null, ...o }, deps(a, extra));
 
 // =====================================================================================================================
@@ -621,6 +622,7 @@ describe("Ausgabeform des Ausweisblatts", () => {
     expect(blatt).toContain("| Arbeitsbaum vor dem Lauf | sauber |");
     expect(blatt).toContain("| Arbeitsbaum nach dem Lauf | sauber |");
     expect(blatt).toContain("| Node (PATH) | v22.23.5 |");
+    expect(blatt).toContain("| Node (Schritt 2, Auswahl wie in tor-pruefungen.sh) | v22.23.5 |");
     expect(blatt).toContain(`| Datum (UTC) | ${JETZT} |`);
     expect(blatt).toContain("| Testdateien gesamt | 4 (Schritt 1: 2, Schritt 2: 2) |");
   });
@@ -657,6 +659,20 @@ describe("Ausgabeform des Ausweisblatts", () => {
     expect(namen.slice(0, 2)).toEqual(["schritt1-vitest", "schritt2-tor"]);
     expect(namen).toHaveLength(6);
     expect(r.markdown).not.toContain("rauschen");
+  });
+});
+
+describe("Node-Version von Schritt 2", () => {
+  it("nimmt wie tor-pruefungen.sh die letzte Installation v22.* unter ~/.nvm, sonst die Rückfallangabe", () => {
+    const heim = mkdtempSync(join(tmpdir(), "gesamtlauf-lokal-nvm-"));
+    sauber.push(heim);
+    for (const v of ["v22.1.0", "v22.9.0", "v20.5.0"]) {
+      mkdirSync(join(heim, ".nvm/versions/node", v, "bin"), { recursive: true });
+      writeFileSync(join(heim, ".nvm/versions/node", v, "bin/node"), `#!/bin/sh\necho ${v}-attrappe\n`);
+      chmodSync(join(heim, ".nvm/versions/node", v, "bin/node"), 0o755);
+    }
+    expect(torNodeVersion(heim, "v99")).toBe("v22.9.0-attrappe");
+    expect(torNodeVersion(join(heim, "leer"), "v99")).toBe("v99");
   });
 });
 
