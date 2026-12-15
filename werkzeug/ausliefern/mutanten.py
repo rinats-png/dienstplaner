@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""Mutanten der Auslieferungsvorlage: je Mutante genau eine Ersetzung in einer Kopie der Vorlage, der Attrappentest muss rot werden.
+Aufruf: python3 mutanten.py [Nummer ...]   (ohne Nummer: alle). Ändert nie die Vorlage selbst (arbeitet auf einer Kopie des Verzeichnisses).
+Nicht Teil der CI: lokaler Nachweis, dass jede Schutzstelle von einem Test getragen wird."""
+import os, shutil, subprocess, sys, tempfile
+
+HIER = os.path.dirname(os.path.abspath(__file__))
+
+# (Name, Datei, alt, neu) — "alt" muss genau einmal vorkommen
+M = [
+ ("Gate in vor_neustart entfernt", "ausliefern.sh.vorlage", '  schutz_gate neustart "$D_VOR" || { meld "Wiederanlauf von VOR verweigert', '  true || { meld "Wiederanlauf von VOR verweigert'),
+ ("vor_neustart mit Namenssperre (ausliefern statt neustart)", "ausliefern.sh.vorlage", '  schutz_gate neustart "$D_VOR" || { meld "Wiederanlauf von VOR verweigert', '  schutz_gate ausliefern "$D_VOR" || { meld "Wiederanlauf von VOR verweigert'),
+ ("Gate in lauf_zurueck entfernt", "ausliefern.sh.vorlage", '  schutz_gate neustart "$D_VOR" || stopp "Rücksprungschutz: der Wiederanlauf von $TAG_VOR', '  true || stopp "Rücksprungschutz: der Wiederanlauf von $TAG_VOR'),
+ ("Marke wird in lauf_zurueck nicht beachtet", "ausliefern.sh.vorlage", '  [[ ! -e "$NEU_MARKE" ]] || stopp "Kein Rückweg:', '  true || stopp "Kein Rückweg:'),
+ ("Marke fehlt vor dem ersten up", "ausliefern.sh.vorlage", '''  printf '%s neu-gestartet (Beginn des Wechsels)\\n' "$(zeit)" >>"$NEU_MARKE" || stopp "Marke neu-gestartet nicht schreibbar"''', '  true'),
+ ("erneutes Ausliefern nach der Marke erlaubt", "ausliefern.sh.vorlage", '  [[ ! -e "$NEU_MARKE" ]] || stopp "Das neue Abbild wurde schon einmal gestartet', '  true || stopp "Das neue Abbild wurde schon einmal gestartet'),
+ ("Rückwegsatz nicht als verbraucht markiert", "ausliefern.sh.vorlage", '  mv "$R" "$R.verbraucht" && R="$R.verbraucht"', '  true && R="$R"'),
+ ("Phase wechsel: Wiederanlauf von VOR statt R0", "ausliefern.sh.vorlage", '        if r0_nach_wechsel; then ERGEBNIS="HANDLUNG_NOETIG"; GRUND+=" — R0: Dienst aus', '        if { override_setzen "$ZEILE_NEU" "$ZEILE_VOR" && dc 300 up -d --pull never "$DIENST"; }; then ERGEBNIS="HANDLUNG_NOETIG"; GRUND+=" — R0: Dienst aus'),
+ ("R0 stellt die Bildzeile auf VOR zurück", "ausliefern.sh.vorlage", '  protokoll "R0 nach Start des neuen Abbilds (kein Abbild-Rückweg)"', '  protokoll "R0 nach Start des neuen Abbilds (kein Abbild-Rückweg)"; override_setzen "$ZEILE_NEU" "$ZEILE_VOR"'),
+ ("R0 stellt CENTRIC_PROD_IMAGE auf VOR", "ausliefern.sh.vorlage", '  sich_env_setzen "$REF_NEU" || meld "Hinweis: CENTRIC_PROD_IMAGE nicht auf NEU umstellbar', '  sich_env_setzen "$REF_VOR" || meld "Hinweis: CENTRIC_PROD_IMAGE nicht auf NEU umstellbar'),
+ ("R0 hält nichts an", "ausliefern.sh.vorlage", '  [[ -f "$ABSCHALTEN" ]] && { CENTRIC_VERZ="$APP" timeout 180 /bin/bash "$ABSCHALTEN" >/dev/null 2>&1 || rc=$?; } || rc=1\n  if ((rc != 0)); then dc 180 stop "$DIENST" >/dev/null 2>&1 || true; fi', '  true'),
+ ("Gate-Ausgang wird ignoriert", "ausliefern.sh.vorlage", '  if ((rc != 0)); then GATE_AUS="Ausgang $rc:', '  rc=0; if ((rc != 0)); then GATE_AUS="Ausgang $rc:'),
+ ("Gate: nur Ausgang 3 verweigert", "ausliefern.sh.vorlage", '  if ((rc != 0)); then GATE_AUS="Ausgang $rc: $(tail -n 1 <<<"$GATE_AUS" | cut -c1-200)"; fi\n  return "$rc"', '  if ((rc != 0)); then GATE_AUS="Ausgang $rc: $(tail -n 1 <<<"$GATE_AUS" | cut -c1-200)"; fi\n  ((rc == 3)) || rc=0\n  return "$rc"'),
+ ("fehlendes ruecksprung.sh gilt als bestanden", "ausliefern.sh.vorlage", '  [[ -f "$RUECKSPRUNG" && -f "$FREIGABEN" ]] || { GATE_AUS="ruecksprung.sh oder Freigabeliste im Build fehlt"; return 4; }', '  [[ -f "$RUECKSPRUNG" && -f "$FREIGABEN" ]] || { GATE_AUS="fehlt"; return 0; }'),
+ ("Registry-Referenz statt lokaler Bild-ID", "ausliefern.sh.vorlage", 'CENTRIC_BILD_REPO=centric-dp timeout 300', 'CENTRIC_BILD_REPO=ghcr.io/rinats-png/dienstplaner timeout 300'),
+ ("Freigabeliste des Builds nicht übergeben", "ausliefern.sh.vorlage", 'CENTRIC_FREIGABEN="$FREIGABEN" ', ''),
+ ("Prüfung vor der Auslieferung (Ziel NEU) entfällt", "ausliefern.sh.vorlage", '  schutz_gate ausliefern "$D_NEU" || stopp "Rücksprungschutz: das neue Abbild besteht', '  true || stopp "Rücksprungschutz: das neue Abbild besteht'),
+ ("Prüfung Neustart VOR vor dem Anhalten entfällt", "ausliefern.sh.vorlage", '  schutz_gate neustart "$D_VOR" || stopp "Rücksprungschutz: der Wiederanlauf des bisherigen Stands bestünde', '  true || stopp "Rücksprungschutz: der Wiederanlauf des bisherigen Stands bestünde'),
+ ("Probelauf am Bild NEU in der Vorprüfung entfällt", "ausliefern.sh.vorlage", "'schutz_gate schutz \"$D_NEU\"'", "'true'"),
+ ("Hinweis nach hartem Abbruch nennt zurueck ohne Prüfung", "ausliefern.sh.vorlage", '      elif schutz_gate neustart "$D_VOR"; then', '      elif true; then'),
+ ("Hinweis nach hartem Abbruch mit Marke nennt zurueck", "ausliefern.sh.vorlage", '      if [[ -e "$NEU_MARKE" ]]; then\n        echo "Dienst prüfen', '      if false; then\n        echo "Dienst prüfen'),
+ ("Phase wechsel beginnt erst nach dem ersten up", "ausliefern.sh.vorlage", '  phase wechsel\n  mv "$R"', '  mv "$R"'),
+ ("Generator nimmt ein neues Abbild aus der Sperrtabelle", "erzeugen.sh", '((gesperrt == 0)) || { fehler', '((gesperrt == 0 || 1)) || { fehler'),
+ ("Generator prüft die Commit-Zeile der Sperrtabelle nicht", "erzeugen.sh", '[[ "$nd" == "${BASH_REMATCH[1]}" || "$nr" == "${BASH_REMATCH[2]}" ]] && gesperrt=1', '[[ "$nd" == "${BASH_REMATCH[1]}" ]] && gesperrt=1'),
+ ("Generator erlaubt NEU gleich VOR", "erzeugen.sh", '[[ "$nd" != "$vd" && "$nr" != "$vr" ]] ||', 'true ||'),
+ ("Generator überschreibt vorhandene Skripte", "erzeugen.sh", '[[ ! -e "$ziel" ]] ||', 'true ||'),
+]
+
+def main():
+    sel = [int(a) for a in sys.argv[1:]] or list(range(1, len(M) + 1))
+    gesamt = 0; ueberlebt = []
+    for n in sel:
+        name, datei, alt, neu = M[n - 1]
+        t = tempfile.mkdtemp(prefix="ausl-mut.")
+        try:
+            # Das Werkzeugverzeichnis liegt unter <Wurzel>/werkzeug/ausliefern: eine Kopie mit deploy/ daneben
+            w = os.path.join(t, "w"); shutil.copytree(os.path.join(HIER, "..", "..", "deploy"), os.path.join(w, "deploy"))
+            shutil.copytree(HIER, os.path.join(w, "werkzeug", "ausliefern"))
+            p = os.path.join(w, "werkzeug", "ausliefern", datei)
+            s = open(p, encoding="utf-8").read()
+            if s.count(alt) != 1:
+                print(f"{n:2d} FEHLER (Ersetzung nicht eindeutig, {s.count(alt)}x): {name}"); ueberlebt.append(n); continue
+            open(p, "w", encoding="utf-8").write(s.replace(alt, neu))
+            r = subprocess.run(["bash", os.path.join(w, "werkzeug", "ausliefern", "ausliefern-test.sh")], capture_output=True, text=True, timeout=900)
+            rot = r.returncode != 0
+            fails = sum(1 for z in r.stdout.splitlines() if "FAIL" in z)
+            print(f"{n:2d} {'ROT (%d)' % fails if rot else 'UEBERLEBT'}: {name}", flush=True)
+            if not rot: ueberlebt.append(n)
+        finally:
+            shutil.rmtree(t, ignore_errors=True)
+    print("FERTIG, überlebt:", ueberlebt or "keine")
+    return 1 if ueberlebt else 0
+
+if __name__ == "__main__":
+    sys.exit(main())
