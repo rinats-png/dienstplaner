@@ -284,6 +284,7 @@ auch ohne Sitzung mit **404** und `{ "fehler": "Gibt es nicht." }` (ohne `code`)
 | 405 | (ohne Rumpf, Kopf `Allow: POST`) | alle | Methode nicht POST |
 | 403 | `HERKUNFT` | alle | Anfrage kommt nicht von der Anwendung |
 | 401 | `NICHT_ANGEMELDET` | alle | keine Sitzung |
+| 401 | `ZWEITER_FAKTOR` | alle | nur unter `CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT`: die Sitzung trägt keinen bestandenen zweiten Faktor, die wirksame Rolle (Rolle der Person, nicht die Rolle des Zugangscodes) verlangt aber einen; die Sitzung wird beendet, Antwort `{ fehler, code, zweifaktor: "neu-anmelden" }`; geprüft vor der Rechteprüfung (AU-2); die Rolle „Betreiber“ wird hier nicht geprüft (sie ist vom Import ohnehin ausgeschlossen) |
 | 403 | `KEINE_BERECHTIGUNG` | alle | nur Leitung und Planung mit vollem Schreibumfang; Betreiber, Rückfallrolle „kunde", Schichtverantwortung, Beschäftigte, Betriebsrat abgewiesen; auch bei der Übernahme, falls die Rolle dort nicht zulässig ist |
 | 404 | `NICHT_GEFUNDEN` | alle | kein eigener Betrieb in der Sitzung; Vorgang unbekannt oder gehört einem anderen Betrieb, Raum oder einer anderen Person |
 | 400 | `ART_UNBEKANNT` | upload | `art` weder `personal` noch `schichtzyklus` (noch `planhistorie`, solange `CENTRIC_IMPORT_PLANMUSTER` nicht `true` ist, §14) || 415 | `FORMAT_DER_ANFRAGE` | upload | Inhaltstyp nicht `application/octet-stream` |
