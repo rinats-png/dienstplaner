@@ -253,3 +253,51 @@ describe("SI-P2: der Kalenderfeed und die Sitzung folgen derselben Regel", () =>
     }
   }, LIMIT);
 });
+
+/* ==========================================================================
+   V-5 (K3-32, Charakterisierung, Lesen): Die ANMELDUNG mit dem Code einer ausgeschiedenen Person gelingt (200, Token; ns.md
+   Punkt 5). Gebunden wird, was das Token danach tatsächlich öffnet: nichts. Jede Anwendungsanfrage mit ihm wird abgelehnt
+   (SI-P2, person-fort); die Antwort der Anmeldung trägt nur Angaben, die am Code selbst stehen. Erfundene Daten.
+   ========================================================================== */
+describe("V-5: Anmeldung mit dem Code einer ausgeschiedenen Person", () => {
+  const RAUM_V5 = "r-v5-austritt";
+  const PFADE = ["/api/bestand", "/api/vollausgabe", "/api/auskunft"];
+  const kopf = (id, rolle, extra = {}) => ({ id, vorname: "V", nachname: `N${id}`, rolle, status: "aktiv", bereich: "ALLE",
+    zugehoerigkeit: [{ ab: "2026-01-01", einheitId: "e1" }], ...extra });
+  let nr = 0;
+
+  beforeAll(async () => {
+    const m = { id: "m1", name: "Haus", einheiten: [{ id: "e1", name: "WB" }],
+      personen: [kopf("al", "leitung", { austritt: "2026-01-31" }), kopf("am", "mitarbeiter", { austritt: "2026-01-31" }),
+        kopf("bl", "leitung"), kopf("bm", "mitarbeiter")],
+      abweichungen: {}, nachrichten: [], notrufe: [], anfragen: [] };
+    const e = await Z.B.bestandSchreiben(Z.laden(), RAUM_V5, { version: 9, mandanten: [m] }, { durch: "Pruefung" });
+    expect(e.ok, JSON.stringify(e)).toBe(true);
+  }, LIMIT);
+
+  async function anmelden(pid, rolle) {
+    const { ablageSchluessel } = await import("../server/lib/codes.mjs");
+    const code = `VFNF-${String(++nr).padStart(4, "0")}-CODE`;
+    await Z.K.kontoSchreiben(Z.laden(), ablageSchluessel(code), { name: `n${pid}`, bestand: RAUM_V5, rolle, person: pid, betrieb: 0, mandantId: "m1" });
+    return Z.bearer(Z.daten, "/api/anmelden", null, { methode: "POST", rumpf: { zugangscode: code } });
+  }
+
+  it.each([["leitung", "al", "leitung"], ["mitarbeiter", "am", "mitarbeiter"]])("%s: Token ja, aber nichts, was es öffnet; die Antwort trägt nur Angaben des Codes", async (_n, pid, rolle) => {
+    const a = await anmelden(pid, rolle);
+    expect(a.status).toBe(200);
+    const ERLAUBT = ["betrieb", "gueltigBis", "hinweis", "merkenErlaubt", "name", "person", "rolle", "token", "zweifaktor", "demo"];
+    expect(Object.keys(a.daten).filter((k) => !ERLAUBT.includes(k))).toEqual([]);
+    expect(JSON.stringify(a.daten)).not.toMatch(/Haus|mandanten|personen/);
+    for (const pfad of PFADE) {
+      const r = await Z.bearer(Z.daten, pfad, a.daten.token);
+      expect([401, 403], `${pfad}: ${r.status} ${JSON.stringify(r.daten)}`).toContain(r.status);
+    }
+  }, LIMIT);
+
+  it("Gegenprobe: dieselben Wege mit einer aktiven Person sind erreichbar (200)", async () => {
+    const a = await anmelden("bl", "leitung");
+    const aus = {};
+    for (const pfad of PFADE) aus[pfad] = (await Z.bearer(Z.daten, pfad, a.daten.token)).status;
+    expect(Object.values(aus), JSON.stringify(aus)).toEqual([200, 200, 200]);
+  }, LIMIT);
+});
