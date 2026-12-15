@@ -671,6 +671,25 @@ export async function raumFreigabe(store, raum, { ms = Date.now() } = {}) {
 }
 
 /**
+ * Für die Wege außerhalb von daten.mjs (Kalender, Zustellung, Einladung; AU-3, V-6): darf dieser Raum jetzt bedient
+ * werden? Dieselbe Freigabe wie in daten.mjs. Aus: immer ja, ohne ein Lesen. Mit `sitzungGeprueft`: wurden eben
+ * Löschungen angewandt (`angewandt > 0`), ist die schon geprüfte Sitzung veraltet — dann ebenfalls nein (erneut versuchen).
+ * @param {any} store @param {string} raum @param {{sitzungGeprueft?: boolean}} [o]
+ * @returns {Promise<boolean>}
+ */
+export async function raumBedienbar(store, raum, { sitzungGeprueft = false } = {}) {
+  const fr = await raumFreigabe(store, raum);
+  if (!fr.frei) return false;
+  return !(sitzungGeprueft && fr.angewandt > 0);
+}
+
+/** Die 503-Antwort dieser Wege, im Wortlaut wie in daten.mjs (kein Betriebsname, keine Auskunft zum Grund). */
+export const raumGesperrtAntwort = () => new Response(JSON.stringify({ fehler: "Der Betrieb ist vorübergehend nicht verfügbar.",
+  text: "Nach einer Wiederherstellung ließ sich nicht nachweisen, dass alle Löschungen angewandt sind. Der Betreiber ist informiert.",
+  code: "LOESCHBUCH" }), { status: 503, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store",
+  "retry-after": "300" } });
+
+/**
  * In-App-Wiederherstellung (daten.mjs): den zurückzuspielenden Bestand VOR dem Schreiben bereinigen. Aus: unverändert.
  * An und Buch oder Widerrufbücher nicht prüfbar (ohne Ausnahme des Betreibers): ok false — nichts zurückspielen.
  * @returns {Promise<{ok: true, bestand: any, angewandt: number}|{ok: false, grund?: string}>}
