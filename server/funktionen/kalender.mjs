@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { DIENSTART_BEGINN, DIENSTART_ENDE } from "../lib/gestalt.mjs";
 import { bremse, kennung, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
-import { bestandLesen, bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
+import { bestandLesen, bestandLesenStreng, voruebergehend, platzFuerGanzenStand, KORREKTUR_SPEICHER } from "../lib/bestand.mjs";
 import { eigenerMandant, wirksameRolle, sitzungsRolleBekannt, rolleBekannt } from "../lib/rechte.mjs";
 import { heuteBerlin } from "../lib/zeiterfassung.mjs";
 import { aktivePerson } from "../lib/personengueltig.mjs";
@@ -11,6 +11,7 @@ import { feedTermine } from "../lib/kalenderfeed.mjs";
 import { wirkungsRaumMerken } from "../lib/wirkungsraum.mjs";
 import { feedHerkunftAus, feedHerkunftGilt } from "../lib/feedherkunft.mjs";
 import { widerrufstandZuFuer } from "../lib/widerrufstand-tor.mjs";
+import { raumBedienbar, raumTor } from "../lib/loeschbuch.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { kalenderUmstellungAn, kalenderUmstellungStichtag, KALENDER_UMSTELLUNG_FRUEHESTENS } from "../lib/schalter.mjs";
 import { istAltfeed, altlinkImSperrbuch, altlinkEntfernen } from "../lib/kalender-altlinks.mjs";
@@ -427,6 +428,10 @@ async function behandeln(req, anteil) {
       /* Widerrufstand für diesen Raum nicht angewandt (widerrufstand-tor.mjs): vor jedem Zweig, der den Feed widerruft. */
       if (widerrufstandZuFuer(eintrag.bestand))
         return new Response("Vorübergehend nicht verfügbar", { status: 503, headers: { "retry-after": "60", "cache-control": "no-store" } });
+      /* AU-3 (V-6): Löschbuch wie in daten.mjs (Aus: keine Wirkung) — vor dem Lesen des Bestands und vor jedem Widerruf;
+         die Freigabe wendet ausstehende Löschungen an, danach prüft der Feed die Person am frischen Bestand. */
+      if (!(await raumBedienbar(store(), eintrag.bestand)))
+        return new Response("Vorübergehend nicht verfügbar", { status: 503, headers: { "retry-after": "300", "cache-control": "no-store" } });
 
       /* Commit D1f: Gilt die Berechtigung noch? Sonst dieselbe Antwort wie
          bei einem unbekannten Geheimnis. Ein Altfeed ohne Betriebskennung
@@ -455,6 +460,13 @@ async function behandeln(req, anteil) {
          503 (unten) — vorher wird weder widerrufen noch ausgeliefert, das Programm behält seinen Stand. */
       await anteil.belegen(eintrag.bestand, { nachrangig: true, sitzung: `feed:${hash(geheim).slice(0, 32)}`,
         betrieb: `feed:${eintrag.bestand}` });
+      /* Der Feed liest den ganzen Bestand. Passt er nicht in den Heap (dauerhaft, keine Wartezeit), antwortet der Server vorher mit 503 —
+         nichts wird gelesen, widerrufen oder ausgeliefert, das Kalenderprogramm behält seinen Stand. */
+      try { await platzFuerGanzenStand(store(), eintrag.bestand); }
+      catch (e) {
+        if (!e || e.code !== KORREKTUR_SPEICHER) throw e;
+        return new Response("Zu groß für den Speicher", { status: 503, headers: { "cache-control": "no-store" } });
+      }
       const gelesen = await feedBetrieb(eintrag.bestand);
       const bestand = gelesen && gelesen.bestand;
       if (!feedPersonGilt(bestand, eintrag)) {
@@ -498,6 +510,8 @@ async function behandeln(req, anteil) {
     const lesen = async (sx) => {
       await anteil.belegen(sx.bestand, { schreibend: req.method === "POST", sitzung: hash(merkmalAus(req) || "").slice(0, 32),
         betrieb: `${sx.bestand}|${String(sx.mandantId ?? sx.betrieb ?? "")}` });
+      /* Die Sitzungsprüfung liest den ganzen Bestand: Passt er nicht in den Heap, wird vorher abgesagt (503, nichts gelesen). */
+      if (gelesenS === undefined) await platzFuerGanzenStand(store(), sx.bestand);
       if (gelesenS === undefined) gelesenS = await bestandLesen(store(), sx.bestand);
       return gelesenS;
     };
@@ -505,6 +519,12 @@ async function behandeln(req, anteil) {
     if (!s) return antwort({ fehler: "Nicht angemeldet." }, 401);
     /* Unbekannte Rolle: kein Zugriff, auch nicht auf den eigenen Kalender (Commit D1e). */
     if (!sitzungsRolleBekannt(s.rolle)) return antwort({ fehler: "Keine Berechtigung." }, 403);
+    /* AU-3 (V-6): Löschbuch wie in daten.mjs (Aus: keine Wirkung). */
+    const tor = s.rolle !== "betreiber" ? await raumTor(store(), s.bestand) : null;
+    if (tor) {
+      await protokoll("loeschbuch", kennung(req, s), "abgewiesen", "Raum nicht freigegeben (Kalender)");
+      return tor;
+    }
 
     /* Alle Wege ab hier: nur für die eigene Person. */
     /* W80 F6: Stand der Umstellung — nur mit Schalter; aus: wie ein unbekannter Pfad. */
@@ -589,6 +609,9 @@ async function behandeln(req, anteil) {
   } catch (e) {
     /* Gerade nicht lesbar oder gerade gesperrt (bestand.mjs, voruebergehend):
        503 statt „Serverfehler" — und nie als „gibt es nicht" gewertet. */
+    /* Zu groß für den Speicher ist dauerhaft: keine Wartezeit. */
+    if (e && e.zuGross) return antwort({ fehler: "Dieser Betrieb ist für diese Aktion zu groß für den Speicher.",
+      text: "Ein neuer Versuch hilft voraussichtlich nicht; bitte den Betreiber verständigen.", code: KORREKTUR_SPEICHER }, 503);
     if (voruebergehend(e)) {
       const r = antwort({ fehler: "Gerade nicht verfügbar.",
         text: "Bitte in einigen Sekunden noch einmal versuchen.", code: e.code }, 503);

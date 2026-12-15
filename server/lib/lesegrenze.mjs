@@ -116,7 +116,7 @@ export async function raumGroesse(store, raum, jetzt = Date.now()) {
   /* Gleichzeitige Anfragen desselben Raums teilen eine Ermittlung. */
   const ermitteln = async () => {
     let n = 0;
-    for (const p of [`kern:${raum}`, `scherbe:${raum}:`, `bestand:${raum}`]) n += await store.bytes({ prefix: p, genau: !p.endsWith(":") });
+    for (const p of [`kern:${raum}`, `scherbe:${raum}:`, `bestand:${raum}`, `journal:${raum}`]) n += await store.bytes({ prefix: p, genau: !p.endsWith(":") });
     return n;
   };
   if (GROESSE.size > 5000) GROESSE.clear();

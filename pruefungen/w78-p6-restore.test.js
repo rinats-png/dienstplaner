@@ -465,8 +465,11 @@ describe("D Ausnahmeweg Datenrettung", { timeout: 120000 }, () => {
     const { marke, freigabe } = await freigegeben();
     const vorher = await B.bestandLesen(laden(), RAUM);
     let w;
+    /* Den Stand holt der Test vorher: GET /api/bestand sagt bei dieser künstlichen Grenze selbst ab (zu groß), gemeint ist hier der
+       Speicherschutz beim Schreiben der Wiederherstellung. */
+    const stand = await anfrage("/api/bestand", { methode: "GET", token: T.l1 });
     LESEGRENZE.heap = () => ({ heap_size_limit: 1000, used_heap_size: 999 });
-    try { w = await wiederherstellen(marke, { datenrettung: true }); }
+    try { w = await anfrage("/api/wiederherstellen", { token: T.l1, rumpf: { marke, etag: stand.etag, datenrettung: true } }); }
     finally { LESEGRENZE.heap = null; }
     expect([w.status, w.code], w.roh).toEqual([503, "KORREKTUR_SPEICHER"]);
     const nachher = await B.bestandLesen(laden(), RAUM);

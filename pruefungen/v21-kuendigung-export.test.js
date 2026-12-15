@@ -242,3 +242,119 @@ describe("Kündigung: Raumlöschung nach dem Export", () => {
     expect(await echt.get(tokenSchluessel, { type: "json" })).toBeFalsy();
   }, LIMIT);
 });
+
+/* RG (W17, N4 und N2): Der Export lässt Nachweise nie still weg, und die Raumlöschung lässt keinen zweiten Faktor eines
+   Code-Zugangs des Raums und keine offene Datenrettungsfreigabe liegen. */
+describe("Export: unlesbare Einsatznachweise ergeben keinen Teilexport", () => {
+  it("falsch geformte Ablage: Vollausgabe (Sitzung, Schlüssel) und Auskunft 503 ohne Inhalt, die Betriebssicherung scheitert sichtbar", async () => {
+    const raum = "r-v21-nachweisdefekt";
+    await schreiben(raum, [haus1()]);
+    await Z.laden().setJSON(H.nachweisSchluessel(raum, "m1"), { v: 1, mandantId: "m1", eintraege: [{ id: "NACHWEIS-DEFEKT", personId: "am" }] });
+    const t = await zugang(raum, "leitung", "al");
+    const sk = await schluessel(t);
+    for (const [wer, pfad, token] of [["Leitung", "/api/vollausgabe", t], ["Schlüssel", "/api/vollausgabe", sk], ["Auskunft", "/api/auskunft?person=am", t]]) {
+      const r = await lesen(pfad, token);
+      expect(r.status, `${wer} (heil)`).toBe(200);
+      /* Die Vollausgabe nennt die Nachweise, die Auskunft der Leitung zählt sie ohne Namen Dritter. */
+      expect(r.daten.einsatzNachweise, wer).toHaveLength(1);
+    }
+    /* Die Ablage ist da, hat aber nicht die erwartete Form. */
+    await Z.laden().setJSON(H.nachweisSchluessel(raum, "m1"), { v: 1, mandantId: "m1", eintraege: "kaputt" });
+    for (const [wer, pfad, token] of [["Leitung", "/api/vollausgabe", t], ["Schlüssel", "/api/vollausgabe", sk], ["Auskunft", "/api/auskunft?person=am", t]]) {
+      const r = await lesen(pfad, token);
+      expect(r.status, `${wer}: ${JSON.stringify(r.daten).slice(0, 200)}`).toBe(503);
+      expect(JSON.stringify(r.daten), wer).not.toContain("Zzmarke-");
+    }
+    const sich = await post("/api/sicherung", t, {});
+    expect(sich.status, JSON.stringify(sich.daten)).toBe(503);
+    expect(sich.daten.code).toBe("SICHERUNG_FEHLGESCHLAGEN");
+    /* Gegenprobe: fehlt die Ablage ganz, ist das kein Fehler (kein Nachweis vorhanden). */
+    await Z.laden().delete(H.nachweisSchluessel(raum, "m1"));
+    expect((await lesen("/api/vollausgabe", t)).status).toBe(200);
+  }, LIMIT);
+});
+
+describe("Kündigung: zweiter Faktor der Code-Zugänge und Datenrettungsfreigabe gehen mit dem Raum", () => {
+  it("nach der Löschung liegt weder zweifaktor: der Codes des Raums noch datenrettung: des Raums; Nachbarraum unberührt", async () => {
+    const [raum, nachbar] = ["r-v21-faktor", "r-v21-faktor-nachbar"];
+    const { rollenZweifaktorId, betreiberZweifaktorId } = await import("../server/lib/betreiber-zweifaktor.mjs");
+    const { datenrettungFreigeben } = await import("../server/lib/sicherungen.mjs");
+    await schreiben(raum, [haus1()]);
+    await schreiben(nachbar, [haus1()]);
+    const code = (n) => ablage(`VEIN-${String(n).padStart(4, "0")}-CODE`);
+    await zugang(raum, "leitung", "al"); const eigen1 = code(nr);
+    await zugang(raum, "planer", "ap"); const eigen2 = code(nr);
+    await zugang(nachbar, "leitung", "al"); const fremd = code(nr);
+    const faktoren = [`zweifaktor:${rollenZweifaktorId(eigen1)}`, `zweifaktor:${betreiberZweifaktorId(eigen2)}`];
+    const fremdFaktor = `zweifaktor:${rollenZweifaktorId(fremd)}`;
+    for (const k of [...faktoren, fremdFaktor]) await Z.laden().setJSON(k, { stand: "aktiv", geheimnis: "synthetisch" });
+    for (const r of [raum, nachbar]) await datenrettungFreigeben(Z.laden(), { raum: r, betrieb: "m1", marke: "m", grund: "x".repeat(25), durch: "Pruefung" });
+
+    const l = await loeschen(raum);
+    expect(l.status, JSON.stringify(l.daten)).toBe(200);
+    for (const k of faktoren) expect(await Z.laden().get(k, { type: "json" }), k).toBeFalsy();
+    expect(await Z.laden().get(`datenrettung:${raum}`, { type: "json" })).toBeFalsy();
+    expect(await Z.laden().get(fremdFaktor, { type: "json" }), "Nachbar: Faktor").toBeTruthy();
+    expect(await Z.laden().get(`datenrettung:${nachbar}`, { type: "json" }), "Nachbar: Freigabe").toBeTruthy();
+  }, LIMIT);
+});
+
+describe("Kündigung: scheitert das Entfernen des zweiten Faktors, bleibt die Löschung wiederholbar", () => {
+  it("der Faktor bleibt gesperrt-sichtbar im Ergebnis, die Code-Einträge stehen noch; der zweite Lauf räumt alles", async () => {
+    const raum = "r-v21-faktor-haengt";
+    const { rollenZweifaktorId } = await import("../server/lib/betreiber-zweifaktor.mjs");
+    const { raumLoeschen } = await import("../server/lib/raumloeschung.mjs");
+    await schreiben(raum, [haus1()]);
+    await zugang(raum, "leitung", "al");
+    const codeSchl = ablage(`VEIN-${String(nr).padStart(4, "0")}-CODE`);
+    const faktor = `zweifaktor:${rollenZweifaktorId(codeSchl)}`;
+    await Z.laden().setJSON(faktor, { stand: "aktiv", geheimnis: "synthetisch" });
+    const echt = Z.laden();
+    const stoert = new Proxy(echt, { get: (ziel, feld) => {
+      if (feld === "delete") return async (k) => {
+        if (k === faktor) throw Object.assign(new Error("Platte"), { code: "EBUSY" });
+        return ziel.delete(k);
+      };
+      const wert = ziel[feld];
+      return typeof wert === "function" ? wert.bind(ziel) : wert;
+    } });
+    const erst = await raumLoeschen(stoert, Z.ablageArbeit(), raum);
+    expect(erst.vollstaendig).toBe(false);
+    expect(erst.fehler.map((f) => f.schluessel)).toContain("zweifaktor:*");
+    expect(await echt.get(faktor, { type: "json" })).toBeTruthy();
+    expect(await echt.get(`konto:${codeSchl}`, { type: "json" }), "Code-Eintrag als Wegweiser").toBeTruthy();
+    const zweit = await raumLoeschen(echt, Z.ablageArbeit(), raum);
+    expect(zweit, JSON.stringify(zweit)).toMatchObject({ vollstaendig: true });
+    expect(await echt.get(faktor, { type: "json" })).toBeFalsy();
+    expect(await echt.get(`konto:${codeSchl}`, { type: "json" })).toBeFalsy();
+  }, LIMIT);
+});
+
+describe("Kündigung: ein Lesefehler an einem Faktor hält die übrigen Codes nicht auf", () => {
+  it("der zweite Code verliert seinen Faktor trotzdem, der Fehler wird gemeldet, der Wiederholungslauf räumt den Rest", async () => {
+    const raum = "r-v21-faktor-lesefehler";
+    const { rollenZweifaktorId } = await import("../server/lib/betreiber-zweifaktor.mjs");
+    const { raumLoeschen } = await import("../server/lib/raumloeschung.mjs");
+    await schreiben(raum, [haus1()]);
+    await zugang(raum, "leitung", "al"); const c1 = ablage(`VEIN-${String(nr).padStart(4, "0")}-CODE`);
+    await zugang(raum, "planer", "ap"); const c2 = ablage(`VEIN-${String(nr).padStart(4, "0")}-CODE`);
+    const [f1, f2] = [c1, c2].map((c) => `zweifaktor:${rollenZweifaktorId(c)}`);
+    for (const k of [f1, f2]) await Z.laden().setJSON(k, { stand: "aktiv", geheimnis: "synthetisch" });
+    const echt = Z.laden();
+    /* Der Faktor des ersten Codes ist nicht lesbar (Lesefehler); die Reihenfolge der Codes ist nicht festgelegt. */
+    const stoert = new Proxy(echt, { get: (ziel, feld) => {
+      if (feld === "get") return async (k, o) => { if (k === f1) throw Object.assign(new Error("Platte"), { code: "EIO" }); return ziel.get(k, o); };
+      const w = ziel[feld];
+      return typeof w === "function" ? w.bind(ziel) : w;
+    } });
+    const erst = await raumLoeschen(stoert, Z.ablageArbeit(), raum);
+    expect(erst.vollstaendig).toBe(false);
+    expect(erst.fehler.map((f) => f.schluessel)).toContain("zweifaktor:*");
+    expect(await echt.get(f2, { type: "json" }), "der übrige Faktor ist trotz des Fehlers weg").toBeFalsy();
+    expect(await echt.get(f1, { type: "json" }), "der nicht lesbare bleibt bis zum Wiederholungslauf").toBeTruthy();
+    expect(await echt.get(`konto:${c1}`, { type: "json" }), "Wegweiser bleibt").toBeTruthy();
+    const zweit = await raumLoeschen(echt, Z.ablageArbeit(), raum);
+    expect(zweit, JSON.stringify(zweit)).toMatchObject({ vollstaendig: true });
+    expect(await echt.get(f1, { type: "json" })).toBeFalsy();
+  }, LIMIT);
+});
