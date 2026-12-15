@@ -27,6 +27,7 @@ M = [
  ("Prüfung vor der Auslieferung (Ziel NEU) entfällt", "ausliefern.sh.vorlage", '  schutz_gate ausliefern "$D_NEU" || stopp "Rücksprungschutz: das neue Abbild besteht', '  true || stopp "Rücksprungschutz: das neue Abbild besteht'),
  ("Prüfung Neustart VOR vor dem Anhalten entfällt", "ausliefern.sh.vorlage", '  schutz_gate neustart "$D_VOR" || stopp "Rücksprungschutz: der Wiederanlauf des bisherigen Stands bestünde', '  true || stopp "Rücksprungschutz: der Wiederanlauf des bisherigen Stands bestünde'),
  ("Probelauf am Bild NEU in der Vorprüfung entfällt", "ausliefern.sh.vorlage", "'schutz_gate schutz \"$D_NEU\"'", "'true'"),
+ ("Bildzeile wird vor der Prüfung auf VOR gesetzt (Prüfung nach der Änderung)", "ausliefern.sh.vorlage", '  [[ ! -e "$NEU_MARKE" ]] || { meld "Marke neu-gestartet vorhanden: kein Wiederanlauf des bisherigen Stands"; return 1; }', '  [[ ! -e "$NEU_MARKE" ]] || { meld "Marke neu-gestartet vorhanden: kein Wiederanlauf des bisherigen Stands"; return 1; }\n  override_setzen "$ZEILE_NEU" "$ZEILE_VOR"'),
  ("Hinweis nach hartem Abbruch nennt zurueck ohne Prüfung", "ausliefern.sh.vorlage", '      elif schutz_gate neustart "$D_VOR"; then', '      elif true; then'),
  ("Hinweis nach hartem Abbruch mit Marke nennt zurueck", "ausliefern.sh.vorlage", '      if [[ -e "$NEU_MARKE" ]]; then\n        echo "Dienst prüfen', '      if false; then\n        echo "Dienst prüfen'),
  ("Phase wechsel beginnt erst nach dem ersten up", "ausliefern.sh.vorlage", '  phase wechsel\n  mv "$R"', '  mv "$R"'),
