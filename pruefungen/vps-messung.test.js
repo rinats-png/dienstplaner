@@ -16,7 +16,7 @@
 // zeit-ok: echte Kindprozesse (Wache, Ablaufskript) mit Wanduhr-Takt; Frische der Wache und Wartezeiten sind der Prüfgegenstand, keine Erwartung hängt an Datum oder Wochentag.
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -24,6 +24,7 @@ import { fileURLToPath } from "node:url";
 import { SERVER_UMGEBUNG, SYNTHETISCH } from "../werkzeug/vps-messung/gemeinsam.mjs";
 import { KIT_DATEIEN, kitBauen } from "../werkzeug/vps-messung/paket.mjs";
 import { ABLAGE_LOKAL, BLOECKE, SSH_ALIAS, VPS_BASIS, abgleichen, basisGueltig, blockText, lokaleBeispiele, shaMarke, sshBeispiele, sshZeilePruefen, zeilePruefen } from "../werkzeug/vps-messung/vorlage-pruefen.mjs";
+import { VARIANTE_STUFE1, vorlageBauen, vorlageErzeugen, zielPruefen } from "../werkzeug/vps-messung/vorlage-erzeugen.mjs";
 
 const wurzel = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const sk = path.join(wurzel, "werkzeug", "vps-messung");
@@ -355,6 +356,120 @@ describe("Freigabevorlage", () => {
     const meldungen = abgleichen(readFileSync(alt, "utf8"));
     expect(meldungen.length).toBeGreaterThan(0);
     expect(meldungen.join("\n")).toMatch(/weicht vom Trockenlauf ab|Block fehlt/);
+  });
+});
+
+/* ------------------------------------------------------------------ Vorlage erzeugen (ein Aufruf nach jeder Kitänderung) */
+describe("Vorlage erzeugen (vorlage-erzeugen.mjs)", () => {
+  const BILD_REAL = "centric-dp:0123abcd";
+  const DATUM = "2026-12-15";
+  /** Neutrale Mustervorlage mit allen Platzhaltern; die Blöcke sind die des Abgleichs (BLOECKE). */
+  const muster = () => [
+    "# Muster", "<!-- sha256sums: @@SHA@@ -->", "",
+    "Messplan (@@ANZAHL@@ Messungen, Summe @@ZEITSUMME@@ s)", "",
+    "```", "cd ~/development/projects/dienstplaner-vm", "node werkzeug/vps-messung/paket.mjs --ziel @@KIT@@", "mkdir -p @@ABLAGE@@/stabil/vps-messung/@@DATUM@@",
+    "ssh @@SSH@@ 'ls @@BASIS@@/ergebnisse' ist Prosa im Codeblock nicht erlaubt", "```",
+    "@@AB anlegen@@", "@@PAAR b3-stempeln-gross messen@@",
+    ...BLOECKE.map((b) => `@@BLOCK ${b}@@`),
+    "```", "@@ETAPPE1@@", "```", "```", "@@ETAPPE2@@", "```", "```", "@@VARIANTE@@", "```", "```", "@@HAUPT_AUS@@", "```", "@@TABELLE@@", ""].join("\n");
+  /* Die Zeile mit Prosa im Codeblock ist absichtlich ungültig: sie wird für die Grundmuster entfernt. */
+  const gueltig = () => muster().split("\n").filter((z) => !z.includes("ist Prosa im Codeblock")).join("\n");
+  const opt = { bild: BILD_REAL, datum: DATUM };
+  let n = 0;
+  const ziel = () => path.join(tmp, `vorlage-${++n}.md`);
+
+  it("erzeugt aus dem Muster eine Vorlage, die der Abgleich ohne Abweichung bestätigt (Messnamen aus dem Messplan, Marke, Blöcke, Tabelle)", () => {
+    const t = vorlageBauen(gueltig(), opt);
+    expect(t).not.toMatch(/@@/);
+    expect(abgleichen(t)).toEqual([]);
+    expect(t).toContain(shaMarke().replace("<!-- sha256sums: ", "").replace(" -->", ""));
+    expect(t).toContain(`Messplan (${plan.length} Messungen, Summe ${plan.reduce((a, m) => a + m.zeitgrenze, 0)} s)`);
+    for (const m of plan) expect(t, m.name).toContain(`\`${m.name}\``);   // Tabelle
+    expect(t.split("\n").filter((z) => z.startsWith("| ") && /^\| [0-9]+ \|/.test(z)).length).toBe(plan.length);
+    expect(t).toContain(`mkdir -p ${ABLAGE_LOKAL}/stabil/vps-messung/${DATUM}`);
+  });
+  it("Etappen und Varianten stammen aus dem Messplan: je Messung eine Kette mit Wache-Protokoll, Variante nur für die dafür vorgesehenen Messungen", () => {
+    const t = vorlageBauen(gueltig(), opt);
+    const zeilen = t.split("\n");
+    const ketten = (name) => zeilen.filter((z) => z.includes(`ablauf.sh saat ${name} && `));
+    for (const m of plan) expect(ketten(m.name).length, m.name).toBeGreaterThanOrEqual(1);
+    for (const v of VARIANTE_STUFE1) {
+      expect(plan.map((m) => m.name)).toContain(v);
+      expect(ketten(v).filter((z) => z.includes("CENTRIC_VM_OHNE_ZUSATZ=1")).length, v).toBeGreaterThanOrEqual(2);   // Variante und Hauptlauf bei ausgeschaltetem Schalter
+    }
+    const ohneSchalter = plan.filter((m) => !m.werkzeug && Object.keys(m.server || {}).length).length;
+    expect(zeilen.filter((z) => z.includes("CENTRIC_VM_OHNE_ZUSATZ=1")).length).toBe(ohneSchalter + VARIANTE_STUFE1.length);
+    const wache = zeilen.filter((z) => z.includes("wache.log'")).length;
+    expect(wache).toBeGreaterThanOrEqual(plan.length);
+  });
+  it("bricht ab bei übrig gebliebenem Platzhalter, unbekanntem Block, unbekannter Messung und ungültigem Bild oder Datum", () => {
+    expect(() => vorlageBauen(`${gueltig()}\n@@UNBEKANNT@@\n`, opt)).toThrow(/Platzhalter nicht ersetzt/);
+    expect(() => vorlageBauen(`${gueltig()}\n@@BLOCK gibt-es-nicht@@\n`, opt)).toThrow();
+    expect(() => vorlageBauen(`${gueltig()}\n@@PAAR gibt-es-nicht messen@@\n`, opt)).toThrow(/steht nicht im Messplan/);
+    for (const bild of ["latest", "centric-dp:xyz", "centric-dp:0123abcd; rm -rf /", undefined]) expect(() => vorlageBauen(gueltig(), { bild, datum: DATUM }), String(bild)).toThrow(/--bild/);
+    for (const datum of ["15.12.2026", "2026-12-15; x", undefined]) expect(() => vorlageBauen(gueltig(), { bild: BILD_REAL, datum }), String(datum)).toThrow(/--datum/);
+  });
+  it("schreibt nur nach bestandenem Abgleich: eine fremde Zeile im Muster ergibt keine Datei", () => {
+    const quelle = path.join(tmp, "muster-fremd.md");
+    writeFileSync(quelle, `${gueltig()}\n\`\`\`\ncurl -s https://beispiel.invalid/x\n\`\`\`\n`);
+    const z = ziel();
+    expect(() => vorlageErzeugen({ quelle, ziel: z, ...opt })).toThrow(/Abgleich nicht in Ordnung, nichts geschrieben/);
+    expect(existsSync(z)).toBe(false);
+    expect(existsSync(`${z}.neu`)).toBe(false);
+    /* auch die Zeile mit Prosa im Codeblock (ssh-Zeile mit Zusatztext) wird nicht freigegeben */
+    writeFileSync(quelle, muster());
+    expect(() => vorlageErzeugen({ quelle, ziel: z, ...opt })).toThrow(/Zeile nicht zulässig/);
+    expect(existsSync(z)).toBe(false);
+  });
+  it("schreibt atomar, behält die bisherige Datei als .vorher und bestätigt die Datei mit vorlage-pruefen.mjs", () => {
+    const quelle = path.join(tmp, "muster-gut.md");
+    writeFileSync(quelle, gueltig());
+    const z = ziel();
+    writeFileSync(z, "alte Vorlage\n");
+    const r = vorlageErzeugen({ quelle, ziel: z, ...opt });
+    expect(r.ziel).toBe(path.join(realpathSync(path.dirname(z)), path.basename(z)));
+    expect(readFileSync(`${z}.vorher`, "utf8")).toBe("alte Vorlage\n");
+    expect(existsSync(`${z}.neu`)).toBe(false);
+    expect(statSync(z).mode & 0o777).toBe(0o600);
+    expect(abgleichen(readFileSync(z, "utf8"))).toEqual([]);
+    const pruef = spawnSync(process.execPath, [path.join(sk, "vorlage-pruefen.mjs"), z], { encoding: "utf8", env: process.env });
+    expect(pruef.status, pruef.stdout + pruef.stderr).toBe(0);
+    expect(pruef.stdout).toMatch(/^in Ordnung: /);
+  });
+  it("ein veränderter Kitstand macht die erzeugte Vorlage ungültig, die Neuerzeugung heilt es (Marke gebunden an SHA256SUMS)", () => {
+    const t = vorlageBauen(gueltig(), opt);
+    const veraltet = t.replace(/<!-- sha256sums: [0-9a-f]{64} -->/, `<!-- sha256sums: ${"0".repeat(64)} -->`);
+    expect(abgleichen(veraltet).join("\n")).toMatch(/weicht vom Kit ab/);
+    expect(abgleichen(vorlageBauen(gueltig(), opt))).toEqual([]);
+  });
+  it("das Ziel muss in der Ablage oder im Temp-Verzeichnis liegen, nie im Repository, absolut und mit vorhandenem Elternordner", () => {
+    expect(() => zielPruefen(path.join(wurzel, "docs", "vorlage.md"))).toThrow(/im Repository/);
+    expect(() => zielPruefen(path.join(wurzel, "vorlage.md"))).toThrow(/im Repository/);
+    expect(() => zielPruefen("vorlage.md")).toThrow(/absoluter Pfad/);
+    expect(() => zielPruefen(path.join(tmp, "vorlage.txt"))).toThrow(/absoluter Pfad/);
+    expect(() => zielPruefen(path.join(tmp, "gibt-es-nicht", "vorlage.md"))).toThrow(/Elternordner/);
+    expect(() => zielPruefen(path.join(os.homedir(), "vorlage-ausserhalb.md"))).toThrow(/weder in der Ablage/);
+    expect(() => zielPruefen(path.join(tmp, "..", "..", "vorlage.md"))).toThrow();
+    expect(zielPruefen(path.join(tmp, "ok.md"))).toContain("ok.md");
+    expect(existsSync(path.join(os.homedir(), "vorlage-ausserhalb.md"))).toBe(false);
+  });
+  it("Aufruf über die Kommandozeile: Hinweis ohne Argumente (Exit 2), Erfolg mit gültigen Angaben, Abbruch bei ungültigem Bild (Exit 1, nichts geschrieben)", () => {
+    const quelle = path.join(tmp, "muster-cli.md");
+    writeFileSync(quelle, gueltig());
+    const z = ziel();
+    const lauf = (...a) => spawnSync(process.execPath, [path.join(sk, "vorlage-erzeugen.mjs"), ...a], { encoding: "utf8", env: process.env });
+    expect(lauf().status).toBe(2);
+    const schlecht = lauf("--quelle", quelle, "--ziel", z, "--bild", "latest");
+    expect(schlecht.status).toBe(1);
+    expect(schlecht.stderr).toMatch(/--bild/);
+    expect(existsSync(z)).toBe(false);
+    const gut = lauf("--quelle", quelle, "--ziel", z, "--bild", BILD_REAL, "--datum", DATUM);
+    expect(gut.status, gut.stderr).toBe(0);
+    expect(gut.stdout).toMatch(/Abgleich in Ordnung/);
+    expect(existsSync(z)).toBe(true);
+  });
+  it("das Werkzeug gehört nicht zum Kit: die Prüfsumme des Pakets ändert sich durch das Erzeugungswerkzeug nicht", () => {
+    expect(KIT_DATEIEN).not.toContain("werkzeug/vps-messung/vorlage-erzeugen.mjs");
   });
 });
 
