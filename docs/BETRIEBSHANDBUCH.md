@@ -553,94 +553,77 @@ Flut falscher Zugangscodes kann eine Neuanmeldung vorübergehend verzögern, ein
   unsicheres Bild.
 - **Rücksprung:** `./ruecksprung.sh` nur auf den Eintrag `vorherig` der Freigabeliste, nie auf ein gesperrtes Bild,
   nie auf ein Kennzeichen. `deploy.sh --bei-fehler=ruecksprung` nur, wenn das neue Bild noch nichts geschrieben hat.
-  Zusätzlich gilt die **Rücksprungsperre** in `ruecksprung.sh` selbst (Stand 15.12.2026, auch bei Aufruf von Hand und im
-  Trockenlauf): Kein Abbild-Rückweg auf ein Abbild ohne den P0-Schutz des Widerrufstands, sobald der neuere Stand Spuren
-  hinterlassen hat oder der Zustand nicht eindeutig lesbar ist (nächster Punkt). Sie wirkt nur in `ruecksprung.sh`;
-  `deploy.sh` und der Handweg kennen sie nicht und werden nur durch den Eintrag in der Freigabeliste („Sperrliste“) gehalten
-  (Betriebsschritt im nächsten Punkt).
+  Beide Skripte prüfen vor jeder Handlung den **Rücksprungschutz** (Stand 15.12.2026, auch bei Aufruf von Hand und im
+  Trockenlauf): Ein Abbild ohne den P0-Schutz des Widerrufstands wird nur bei sauberem, eindeutig lesbarem Zustand
+  gestartet; zusätzlich gilt die fest eingebaute Sperre (nächster Punkt).
 - **Nach jeder Auslieferung:** Freigabeliste nachziehen (`aktiv`, `vorherig`; das Verlassene ggf. `gesperrt` mit
-  Grund), Smoke und Alarmruhe abwarten.
-  **Ausnahme bei der Auslieferung des Kandidaten mit P0-Schutz:** `deploy.sh` schließt mit dem Hinweis „bisher → vorherig“
-  (Hinweiszeile am Ende der Auslieferung). Diesen Hinweis dort **nicht** befolgen: Das bisherige Abbild ohne P0-Schutz
-  (`006029bd`) bleibt `gesperrt` und wird nicht `vorherig` (Betriebsschritt unten, „Sperrliste“). Sonst wäre die Auslieferung
-  des alten Abbilds über `deploy.sh` wieder offen.
+  Grund), Smoke und Alarmruhe abwarten. `deploy.sh` schließt mit einem Hinweis zum bisherigen Abbild: „→ vorherig“ steht nur
+  da, wenn es den Rücksprungschutz trägt; sonst lautet der Hinweis, es auf `gesperrt` zu setzen. Diesem Hinweis wird gefolgt;
+  ein Abbild ohne Rücksprungschutz wird nie `vorherig`.
 - **Rückweg und neue Löschbuch-Arten (13.12.2026):** Das Löschbuch wird auch ohne `CENTRIC_LOESCHBUCH` fortgeschrieben. Nach dem ersten Eintrag der Art `rueckmeldung` (gelöschte Pilot-Rückmeldung) oder `planhistorie` (gelöschter historischer Plan) liest ein Stand ohne diese Art das Buch als beschädigt. Ein Rückweg auf einen solchen Stand ist vorher zu prüfen; ohne eingerichteten Pilotbetrieb und bei gesperrtem Historien-Import entstehen diese Einträge nicht.
 - **Rückweg und Löschbuch (W203, Opus-Vermerk):** Nach der ersten Raumlöschung mit einem Stand ab W203 (Löschbuch-Art `raum`) liest der Rückweg-Stand `5a1dca7b` das Löschbuch (`CENTRIC_ZUSTAND/loeschungen.json`) als beschädigt, weil er die Art `raum` nicht kennt. Ohne Schalter `CENTRIC_LOESCHBUCH` sperrt er dadurch keinen Raum. Alle weiteren Löscheinträge (Personen, Löschläufe, Konten) laufen dann aber nur als Nachtrag (`/gesund`: „Nachtrag offen“), bis wieder vorwärts ausgeliefert wird. **Empfehlung:** keine Raumlöschung, solange kein sicherer Vorwärtsstand feststeht.
 
-- **Regel: Kein Abbild-Rückweg auf das alte ungeschützte Abbild nach dem ersten relevanten Schreibvorgang (z. B. `006029bd`;
-  Stand 15.12.2026).** Ein Rückweg, der nur das Image zurückstellt, hebt den Schutz des Widerrufstands auf: Der ältere Stand kennt
+- **Regel: Kein Abbild-Rückweg auf ein Abbild ohne Rücksprungschutz nach dem ersten relevanten Schreibvorgang (Stand 15.12.2026).**
+  Ein Rückweg, der nur das Image zurückstellt, hebt den Schutz des Widerrufstands auf: Ein Abbild vor dem Rücksprungschutz kennt
   weder die Sperre (`zustand/widerrufstand-sperre.json`, Vermerk in der Ablage) noch den Höchststand
   (`zustand/widerrufstand-hoechststand.json`, Ablage `widerrufbuch:hoechststand`) noch die Ruhe von Zugängen (Personenfeld
-  `zugangRuht`). Er startet, `/gesund` steht auf ok, und Zugänge, die der neuere Stand nur wegen der Sperre oder der Ruhe geschlossen
-  hielt (u. a. die Leitungen), sind offen.
-  - **Was durch Code erzwungen wird und was nicht (ehrliche Abgrenzung):** Erzwungen ist die Sperre **nur in `ruecksprung.sh`**
-    (auch bei Aufruf von Hand, auch mit `--trocken`, auch über `deploy.sh --bei-fehler=ruecksprung`, das `ruecksprung.sh` aufruft).
-    **Nicht** durch diesen Code gehalten sind: `deploy.sh sha256:<älteres Abbild>` (er liefert auch einen Digest mit Status
-    `vorherig` aus und hat keine Spurenprüfung), die Auslieferung von Hand nach BEREITSTELLUNG.md Schritt 3 und das Ändern von
-    `IMAGE_DIGEST` in der `.env` mit `docker compose up`. Diese Wege schließt die Betriebsregel „Sperrliste“ (übernächster
-    Punkt) und, für den Handweg, die Vorschrift. Eine zusätzliche Prüfung in `deploy.sh` ist eine **ausstehende
-    Betreiberentscheidung** (geschützter Pfad, Vorschlag unten).
-  - `ruecksprung.sh` liest vor jedem Rücksprung (auch von Hand, auch mit `--trocken`)
-    nur lesend `data/` und `zustand/` (Pfade `CENTRIC_DATEN_PFAD` und `CENTRIC_ZUSTAND_PFAD` wie bei `deploy.sh`, Vorgabe
-    `data/` und `zustand/` neben `compose.yml`) und verweigert (Exit 3, nichts geändert, eine Protokollzeile `verweigert:
-    rücksprungsperre`; im Trockenlauf keine), wenn das Ziel kein `widerrufstand.mjs` im Abbild trägt **und** eines der folgenden
-    zutrifft: Sperrdatei, Sperr-Referenzbücher, Höchststand-Spiegel, Widerrufprotokoll (auch das isolierte) im Zustand; Höchststand
-    oder Sperrvermerk in der Ablage; `personsperre`/`personfrei` in `konto-widerrufe.json` oder `zugang-widerrufe.json`; eine
-    Person mit `zugangRuht` irgendwo in `data/`. **Ebenso, wenn der Zustand nicht eindeutig ist** (fail-closed): `data/` oder
-    `zustand/` fehlt oder ist nicht lesbar, eine Datei darin ist nicht lesbar, die Schlüsselepoche ist vorhanden, aber beschädigt,
-    oder der Probelauf am Ziel scheitert. Ebenfalls unklar (K2-Nachbesserung 15.12.2026): ein symbolischer Link unterhalb von `data/` (die
-    Suche nach `zugangRuht` folgt keinen Links; ein Link wird nicht verfolgt, sondern verweigert; der Pfad `data/` selbst darf ein Link
-    sein), ein Datenverzeichnis ganz ohne Eintrag (falscher Pfad oder frischer Host), eine fehlende Schlüsselepoche in `zustand/`, obwohl
-    die Ablage die zugehörige Bindung trägt (Zustandsverzeichnis ersetzt oder falsch eingehängt), und ein Fehler von `find` oder `grep`
-    selbst. Eine fehlende Epoche **ohne** Bindung gilt weiter als unbedenklich: Die Epoche entsteht erst mit dem ersten Sicherungsschlüssel,
-    ein betriebener Stand ohne Schlüssel hat sie nicht. Ebenso ist ein leeres `zustand/` bei vorhandener Ablage ohne Bindung zulässig. In Meldung und Protokoll stehen nur feste Wörter, nie Dateinamen oder Inhalte. Ein Ziel mit
-    P0-Schutz (ein späterer Stand, der `widerrufstand.mjs` trägt) wird nicht durch die Sperre verweigert; es prüft den Widerrufstand
-    selbst. Der Probelauf ist ein `docker run --rm --pull never --network none --read-only --cap-drop ALL` mit `test -f` auf zwei
-    Dateien des Abbilds, ohne Volume.
-  - **Verbindlicher Betriebsschritt VOR der Auslieferung des Kandidaten: alle Abbilder ohne P0-Schutz in die Sperrliste.** Die
-    Sperrliste ist die Freigabeliste `FREIGEGEBENE-IMAGES.md` auf dem VPS neben `compose.yml`: Jede Zeile mit Status `gesperrt`
-    wird von `digest-pruefen.sh`, `deploy.sh` und `ruecksprung.sh` bei jedem Aufruf neu gelesen und lehnt das Abbild ab (Exit 3);
-    `deploy.sh` liefert nur Zeilen mit Status `aktiv` oder `vorherig` aus, ein nicht eingetragener Digest endet mit Exit 4. Ohne
-    Code zu ändern, ist die Lücke also so zu schließen: **Kein Abbild ohne P0-Schutz darf nach der Auslieferung des Kandidaten
-    noch als `aktiv` oder `vorherig` in der Liste stehen.**
-    1. Welche Abbilder: jedes früher ausgelieferte Abbild, das `server/lib/widerrufstand.mjs` und `server/lib/widerrufstand-tor.mjs`
-       nicht trägt, darunter `006029bd` (laufend vor dem Kandidaten) und der bisherige Rückweg `ad832920` sowie jedes weitere
-       Abbild mit Status `aktiv` oder `vorherig`. Prüfung je Abbild (lesend, wie der Probelauf in `ruecksprung.sh`):
-       `docker run --rm --pull never --network none --read-only --cap-drop ALL --entrypoint test <Repo>@<Digest> -f /app/server/lib/widerrufstand.mjs -a -f /app/server/lib/widerrufstand-tor.mjs`;
-       Exit 0 heißt „trägt den Schutz“, alles andere gilt als „ungeschützt“. (Dieser Aufruf ist am echten Abbild noch nicht
-       nachgewiesen; er ist vor dem ersten Gebrauch lesend auf dem VPS zu prüfen.)
-    2. Format (genau das der Tabelle, Spalten `Digest | Commit | Datum | Abnahmebericht | Status | Grund`): Die bestehende Zeile
-       des Abbilds bleibt, nur die Zelle **Status** wird `gesperrt` und die Zelle **Grund** wird gefüllt (Pflicht, ohne `|`), z. B.
-       ``| `sha256:<voller Manifest-Digest>` | `<40 Hex Commit>` | <Datum> | <Bericht> | gesperrt | kein P0-Schutz des Widerrufstands; nur Datenrückweg |``.
-       Einträge werden nie gelöscht. Fehlt die Zeile, genügt eine neue mit demselben Format; der Digest darf bei `gesperrt` auch ein
-       Präfix von mindestens 8 Hex-Zeichen sein (es sperrt jedes Abbild, dessen Digest oder Bild-ID damit beginnt). Der Commit
-       der Zeile sperrt zusätzlich jedes Abbild mit diesem Commit im Label `org.opencontainers.image.revision`. Wichtig: Keine
-       Zeile `aktiv` oder `vorherig` darf denselben Digest oder Commit tragen; die Liste ist sonst fehlerhaft und die Skripte
-       starten nichts.
-    3. Reihenfolge: in derselben Änderung der Liste, die den Kandidaten als `aktiv` einträgt (bisheriges `aktiv` und bisheriges
-       `vorherig`, soweit ohne P0-Schutz, → `gesperrt`, **nicht** `vorherig`), Kopie auf den VPS **vor** `deploy.sh`. Die Liste liegt in `deploy/` und
-       wird im Repository nur mit Freigabe geändert; auf dem VPS ist sie die Kopie neben `compose.yml`.
-    4. Kontrolle vor der Auslieferung des Kandidaten (je Abbild, nichts wird verändert): `./digest-pruefen.sh sha256:<alt>` und
-       `./deploy.sh sha256:<alt> --trocken` müssen beide mit Exit 3 und „GESPERRT“ enden; `./ruecksprung.sh --trocken` darf kein
-       Ziel finden (Exit 3, „kein Eintrag mit Status vorherig“). Lokal mit Attrappen nachgewiesen
-       (`pruefungen/deploy-automatik.test.js`, Gruppe „B2“; auf dem Produktionshost nicht ausgeführt).
-    5. **Folge, bewusst:** Ein Rückweg auf ein solches Abbild ist damit auch vor dem ersten Schreiben des Kandidaten nicht mehr
-       möglich: `deploy.sh --bei-fehler=ruecksprung` findet kein Ziel (R0), und scheitert die Auslieferung nach dem Anhalten und
-       vor dem Wechsel, startet `deploy.sh` den gesperrten bisherigen Stand nicht wieder (R0 statt Neustart). Das ist die
-       Betreiberregel „lieber kein Dienst als ein unsicheres Abbild“; ein Rückweg bleibt der Datenrückweg auf dem Kandidaten
-       (RESTORE-ANLEITUNG.md §3b). Ein späteres Ziel mit P0-Schutz bleibt als `vorherig` zulässig.
-    6. Die Sperrliste ist eine **Betriebsregel**, kein Code: Wer die Liste ändert oder umgeht (Handweg, `.env` mit `docker
-       compose up`), hebt sie auf. Dass `deploy.sh` selbst dieselbe Spurenprüfung vor einem `vorherig`-Digest macht
-       (Vorschlag: dieselbe Prüfung wie `sp_pruefen` in `ruecksprung.sh`, vor dem Anhalten des Dienstes), ist **nicht umgesetzt** und
-       eine **ausstehende Betreiberentscheidung** (`deploy/deploy.sh` ist ein geschützter Pfad).
-  - **Es gibt keinen Notausstieg** in `ruecksprung.sh` (keine Umgebungsvariable, kein Schalter): Wer `IMAGE_DIGEST` in der `.env` von Hand ändert und
-    `docker compose up` ruft, umgeht die Sperre und verletzt die Regel; das ist nicht zulässig und wird durch keinen Code gehalten. Meldet die Sperre „nicht lesbar“,
-    ist die Ursache zu beheben (Aufruf als der Benutzer, der auch `deploy.sh` ausführt; Rechte von `data/` und `zustand/`;
-    richtige Pfade), nicht die Sperre.
+  `zugangRuht`). Zugänge, die der neuere Stand nur wegen der Sperre oder der Ruhe geschlossen hielt (u. a. die Leitungen),
+  würden dort nicht mehr als geschlossen behandelt.
+  - **Was die Auslieferung prüft (Code in `deploy.sh` und `ruecksprung.sh`):** Beide Skripte prüfen vor jeder Handlung am Bestand
+    (vor Verzeichnissen, Anhalten, Sicherung und `.env`), auch mit `--trocken` und `--bei-fehler=ruecksprung`:
+    1. **Eingebaute Sperre:** Abbilder vor dem Rücksprungschutz, die in `ruecksprung.sh` fest eingetragen sind, sind als
+       Rücksprungziel gesperrt, unabhängig von Freigabeliste, Spuren und Zustand (Bild-ID, Commit der Listenzeile, Revisions-Label).
+       `deploy.sh` fragt sie über `ruecksprung.sh --pruefen=vorab|ausliefern` ab. Die Tabelle steht nur in `ruecksprung.sh`.
+    2. **Rücksprungsperre:** `data/` und `zustand/` werden nur lesend untersucht (Pfade `CENTRIC_DATEN_PFAD` und `CENTRIC_ZUSTAND_PFAD`,
+       Vorgabe `data/` und `zustand/` neben `compose.yml`). Trägt das Ziel kein `widerrufstand.mjs` und kein `widerrufstand-tor.mjs`
+       im Abbild **und** trifft eines der folgenden zu, wird verweigert (Exit 3, nichts geändert; Protokollzeile `verweigert:
+       rücksprungsperre` bei `ruecksprung.sh`, bei `deploy.sh` `abgebrochen`; im Trockenlauf keine): Sperrdatei, Sperr-Referenzbücher,
+       Höchststand-Spiegel, Widerrufprotokoll (auch das isolierte) im Zustand; Höchststand oder Sperrvermerk in der Ablage;
+       `personsperre`/`personfrei` in `konto-widerrufe.json` oder `zugang-widerrufe.json`; eine Person mit `zugangRuht` irgendwo in `data/`.
+       **Ebenso, wenn der Zustand nicht eindeutig ist** (fail-closed): `data/` oder `zustand/` fehlt oder ist nicht lesbar, `data/` ist leer,
+       eine Datei darin ist nicht lesbar, ein symbolischer Link liegt unterhalb von `data/`, die Schlüsselepoche ist beschädigt oder fehlt
+       trotz Bindung in der Ablage, `find` oder `grep` scheitern, oder die Schutzprobe ist nicht möglich. Eine fehlende Epoche **ohne**
+       Bindung und ein leeres `zustand/` bei vorhandener Ablage ohne Bindung gelten als unbedenklich. In Meldung und Protokoll stehen nur
+       feste Wörter, nie Dateinamen oder Inhalte.
+    3. **Ein Abbild mit P0-Schutz wird nie aufgehalten**: jede reguläre Erstinstallation, Wiederherstellung auf einem neuen Host
+       (leeres `zustand/`, wiederhergestelltes `data/`, auch vor `widerrufstand-freigeben`) und jeder Folgestand prüft den Widerrufstand
+       selbst. Ein Abbild ohne P0-Schutz wird dagegen auch bei leerem `data/` nicht ausgeliefert.
+    4. **Schutzprobe:** `docker run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges
+       --entrypoint test <Repo>@<Digest> -f /app/server/lib/widerrufstand.mjs -a -f /app/server/lib/widerrufstand-tor.mjs` (kein Volume;
+       Exit 0 = Schutz, Exit 1 = Datei fehlt). Ist der Probelauf technisch nicht möglich (anderer Exit), folgt ein Rückfall ohne Ausführung
+       im Abbild (`docker create`, `docker cp` der beiden Module, Behälter nie gestartet und wieder entfernt). Scheitert auch das, meldet
+       die Prüfung „nicht feststellbar“; das gilt wie „nicht geschützt“. Der Trockenlauf prüft am lokal vorhandenen Abbild; liegt es nicht
+       vor und bestehen Spuren, endet er mit der Aufforderung, das Abbild bewusst per Digest zu holen. Die Schutzprobe läuft nur, wenn eine
+       Spur oder Unklarheit besteht.
+    5. **Neustart des bisherigen Stands vor dem Wechsel** (die Auslieferung scheitert vor dem Umschalten): kein Rücksprung. Er wird nur
+       nach der Prüfung auf Spuren und Zustand (Nr. 2) erlaubt, ohne eingebaute Namenssperre; bei Spuren oder unklarem Zustand und
+       ohne Schutz gilt R0.
+    6. **Fehler nach dem Umschalten** (das neue Bild lief und hat geschrieben): `--bei-fehler=ruecksprung` verweigert bei Spuren
+       ein Abbild ohne Rücksprungschutz; es gilt R0 oder der Datenrückweg unten.
+  - **Sperrliste (zusätzliche Betriebsregel):** Die Freigabeliste `FREIGEGEBENE-IMAGES.md` auf dem VPS neben `compose.yml` führt Abbilder
+    vor dem Rücksprungschutz auf `gesperrt`; `digest-pruefen.sh`, `deploy.sh` und `ruecksprung.sh` lesen sie bei jedem Aufruf neu und lehnen
+    ein gesperrtes Abbild ab (Exit 3). Format genau das der Tabelle (`Digest | Commit | Datum | Abnahmebericht | Status | Grund`): die
+    Zelle **Status** wird `gesperrt`, die Zelle **Grund** wird gefüllt (Pflicht, ohne `|`); bei lokal gebauten Abbildern steht in der
+    Zelle Digest die Bild-ID (bei `gesperrt` auch ein Präfix von mindestens 8 Hex-Zeichen). Einträge werden nie gelöscht. Keine Zeile
+    `aktiv` oder `vorherig` darf denselben Digest oder Commit tragen (die Liste ist sonst fehlerhaft). Kontrolle je Abbild, nichts wird
+    verändert: `./digest-pruefen.sh sha256:<alt>` und `./deploy.sh sha256:<alt> --trocken` enden mit Exit 3; `./ruecksprung.sh --trocken`
+    findet kein Ziel. Die Auslieferung über das Tor (`vps-deploy.sh`) verlangt ein **nicht gesperrtes Rückwegbild** und prüft Commit und
+    Bild-ID des Ziels gegen dieselbe Liste: Der Eintrag für das **laufende** Abbild wird daher unmittelbar **nach** der erfolgreichen
+    Auslieferung des Kandidaten gesetzt, Einträge für nicht laufende Abbilder jederzeit. Die Liste im Repository ist nicht die Liste auf
+    dem VPS; sie wird als Kopie neben `compose.yml` eingespielt.
+  - **Wege, die kein Skript dieses Verzeichnisses durchlaufen** (Handweg nach BEREITSTELLUNG.md, Zurücksetzen von `IMAGE_DIGEST` oder
+    der Bildzeile in `.env` bzw. `compose.override.yml`, Zurückspielen von Rückwegsätzen `.env.vor-*` und `compose.override.yml.vor-*`,
+    eigene Auslieferungsskripte): Betriebsregel. Vor dem Start eines Abbilds auf diesen Wegen muss
+    `./ruecksprung.sh --pruefen=ausliefern sha256:<Digest>` mit Exit 0 enden (nur lesend); ein Rückwegsatz wird nicht ohne diese Prüfung
+    des Abbilds zurückgespielt. Wo ein Auslieferungsskript außerhalb des Repositorys einen automatischen Rückweg enthält, ruft es diese
+    Prüfung auf oder verzichtet auf den Rückweg (R0). Technisch erzwungen wird die Prüfung nur in `deploy.sh` und `ruecksprung.sh`.
+  - **Es gibt keinen Notausstieg** in `ruecksprung.sh` und `deploy.sh` (keine Umgebungsvariable, kein Schalter). Meldet die Prüfung
+    „nicht lesbar“, ist die Ursache zu beheben (Aufruf als der Benutzer, der auch `deploy.sh` ausführt; Rechte von `data/` und `zustand/`;
+    richtige Pfade), nicht die Prüfung.
   - **Stattdessen: Datenrückweg auf dem neueren Stand (Kandidat).** Das Abbild bleibt, die Daten gehen zurück:
     `wiederherstellen … --widerrufstand <Marke>` (RESTORE-ANLEITUNG.md §3a/§3b); der Server startet gesperrt, danach bei
     gestopptem Dienst `widerrufstand-freigeben` mit der jüngsten Kopie außer Haus (§5.2a unten). `zustand/` nie zurücktauschen.
-  - **Bei nicht behebbarem Defekt des neueren Stands: R0** (`./abschalten.sh`), also kein Dienst, statt eines ungeschützten Abbilds.
+  - **Bei nicht behebbarem Defekt des neueren Stands: R0** (`./abschalten.sh`), also kein Dienst, statt eines Abbilds ohne Rücksprungschutz.
     Lieber kein Dienst als ein unsicheres Bild.
   - **Ausgeschlossen: die Notfallregel „Zugänge im alten Abbild sperren“.** Sie schriebe dauerhafte Widerrufe in die Bücher
     (`zugang-widerrufe.json`, `konto-widerrufe.json`) und wäre damit eine irreversible Massenwiderrufung; die Betreiberentscheidung
@@ -649,16 +632,13 @@ Flut falscher Zugangscodes kann eine Neuanmeldung vorübergehend verzögern, ein
     `zustand/` mit zurückgetauscht, sind alle Widerrufe aufgehoben, ohne Hinweis. Kalender-Feeds und Einladungen stehen nur in
     `data/`, nicht in den Büchern: Nach einem Zurücktauschen von `data/` können sie wieder offen sein und sind nachzuführen. Die
     Hinweise zu Löschbuch-Arten und Erstanmeldefrist (oben und §5.1a) betreffen Rückwege, die zulässig sind, etwa auf einen Stand mit
-    P0-Schutz oder solange der neuere Stand nichts hinterlassen hat; auf ein ungeschütztes Abbild ist der Rückweg nach dieser Regel
-    nach dem ersten Schreiben nicht mehr zulässig. Ein Rücksprung vor dem ersten Schreiben (der neuere Stand ist nie gesund
-    geworden, `deploy.sh --bei-fehler=ruecksprung`) bleibt nur auf ein Ziel möglich, das nicht in der Sperrliste steht (also auf
-    ein Abbild mit P0-Schutz); ein altes ungeschütztes Abbild steht nach dem Betriebsschritt oben auf `gesperrt`. Geht es später wieder vorwärts, meldet der Server auf Daten ohne
-    Höchststand `ALARM Widerrufstand: Höchststand fehlt in der Ablage` (Hinweis, keine Sperre); dann `widerrufstand` prüfen
+    Rücksprungschutz oder solange der neuere Stand nichts hinterlassen hat. Geht es später wieder vorwärts, meldet der Server auf Daten
+    ohne Höchststand `ALARM Widerrufstand: Höchststand fehlt in der Ablage` (Hinweis, keine Sperre); dann `widerrufstand` prüfen
     (§5.2a). Auf einem **neuen Host** braucht `widerrufstand-freigeben` zusätzlich `--ohne-hoechststand`, wenn der Höchststand in
     Ablage und Zustand fehlt.
-  - Lokal mit Attrappen und synthetischen Daten geprüft (`pruefungen/ruecksprungsperre.test.js`); auf dem Produktionshost nicht
-    ausgeführt. **Grenze:** Die Sperre erkennt nur Spuren in `data/` und `zustand/`; ein Rücksprung vor dem ersten Schreiben des
-    neueren Stands ist weder erkennbar noch betroffen, und wer beide Verzeichnisse selbst verändert, kann die Erkennung aushebeln.
+  - Lokal mit Attrappen und synthetischen Daten geprüft (`pruefungen/ruecksprungsperre.test.js`, `pruefungen/deploy-automatik.test.js`);
+    auf dem Produktionshost nicht ausgeführt. Die Prüfung erkennt Spuren in `data/` und `zustand/`; wer beide Verzeichnisse selbst
+    verändert, kann die Erkennung aushebeln.
 
 ## 5. Schlüssel und Codes (ohne Geheimnisse)
 
@@ -826,8 +806,8 @@ docker compose start centric-dp-web
   ältere Kopie**. Wurde `zustand/` doch aus einem älteren Stand zurückgeholt: alle seither mit `kontakt-widerrufen`
   zurückgenommenen Kontakte erneut widerrufen und seither benutzte Aktenzeichen nicht wieder verwenden.
 
-**Vor einem Rückweg auf ein Image ohne Erstanmeldefrist** (etwa `006029bd`; nach dem ersten Schreiben des neueren Stands ist dieser
-Abbild-Rückweg durch die Rücksprungsperre ausgeschlossen, §4, und gilt nur noch davor): Dort gilt jeder nie benutzte Leitungscode
+**Vor einem Rückweg auf ein Image ohne Erstanmeldefrist** (ein Abbild vor dem Rücksprungschutz; ein Abbild-Rückweg dorthin ist durch die
+eingebaute Sperre und die Rücksprungsperre ausgeschlossen, §4, und bleibt nur als Wissen über solche Stände): Dort gilt jeder nie benutzte Leitungscode
 wieder, auch ein verfristeter. Solange das neue Image läuft, unmittelbar vor dem Rückweg auflisten (liest nur; gezeigt
 werden Kennung, Raum, Betrieb, Person und Frist, nie ein Code):
 

@@ -994,3 +994,99 @@ describe("K3-R: Wächter am Inhalt: die Erklärung der Rückweg-Datenverträglic
   });
 });
 
+/* ==========================================================================
+   (g) Dokumentation und öffentliche Texte (K3-R, Betreiberfreigabe 15.12.2026 für deploy/deploy.sh, deploy/ruecksprung.sh,
+   deploy/FREIGEGEBENE-IMAGES.md)
+   Frühere Fassung dieses Abschnitts (K2-Nachbesserung B2): deploy.sh kenne die Sperre nicht und bleibe unverändert
+   (`expect(deploy.sh).not.toMatch(/rücksprungsperre|sp_pruefen|zugangRuht/i)`). Diese Erwartung ist durch die Betreiberfreigabe
+   überholt und ersetzt: deploy.sh prüft jetzt selbst (positive Tests in „K3-R: deploy.sh fragt die Prüfung vor jeder Handlung ab“ und in
+   deploy-automatik.test.js), enthält aber weiterhin keine zweite Kopie der Spurenprüfung (Test unten). Rein lesend, ohne Docker.
+   ========================================================================== */
+describe("(g) Dokumentation nennt Rücksprungschutz und Sperrliste und behauptet Erzwingung nur für deploy.sh und ruecksprung.sh", () => {
+  const doc = (n) => readFileSync(path.join(WURZEL, n), "utf8").replace(/\r\n/g, "\n");
+  const BH = "docs/BETRIEBSHANDBUCH.md";
+  const NENNEN = {
+    [BH]: [/Rücksprungschutz/, /FREIGEGEBENE-IMAGES\.md/, /\bgesperrt\b/, /Digest \| Commit \| Datum \| Abnahmebericht \| Status \| Grund/,
+      /deploy\.sh sha256:<alt> --trocken/, /Exit 3/, /--pruefen=ausliefern/, /nicht gesperrtes Rückwegbild/, /Bild-ID/, /Schutzprobe/, /nicht feststellbar/,
+      /Neustart des bisherigen Stands/, /Technisch erzwungen wird die Prüfung nur in `deploy\.sh` und `ruecksprung\.sh`/],
+    "docs/RESTORE-ANLEITUNG.md": [/Rücksprungschutz/, /\bgesperrt\b/, /--pruefen=ausliefern/, /neuen Host/],
+    "docs/DEPLOY-AUTOMATISIERUNG.md": [/Prüfung vor der Auslieferung/, /Sperrliste/, /\bgesperrt\b/, /--pruefen=vorab\|ausliefern/, /nie aufgehalten/],
+    "docs/INCIDENT-RUNBOOK.md": [/\bgesperrt\b/, /--pruefen=ausliefern/, /Betriebsregel/, /Rücksprungschutz/],
+    "BEREITSTELLUNG.md": [/Sperrliste/, /\bgesperrt\b/, /--pruefen=ausliefern/],
+  };
+  for (const [datei, muster] of Object.entries(NENNEN)) {
+    it(`${datei} nennt die Prüfung und die Sperrliste`, () => {
+      const t = doc(datei);
+      const fehlend = muster.filter((m) => !m.test(t)).map(String);
+      expect(fehlend, `${datei}: Aussage nicht mehr auffindbar (umformuliert?)`).toEqual([]);
+    });
+  }
+
+  it("keine Dokumentation und kein Skriptkopf behauptet technische Erzwingung außerhalb von deploy.sh und ruecksprung.sh", () => {
+    const dateien = [BH, "docs/RESTORE-ANLEITUNG.md", "docs/DEPLOY-AUTOMATISIERUNG.md", "docs/INCIDENT-RUNBOOK.md", "BEREITSTELLUNG.md", "deploy/ruecksprung.sh", "deploy/deploy.sh"];
+    const schlecht = [];
+    for (const d of dateien) {
+      doc(d).split("\n").forEach((zeile, i) => {
+        if (!/(technisch erzwungen|verweigert ihn technisch|Technisch erzwungen)/.test(zeile)) return;
+        if (/nicht\s+(nur\s+)?(durch\s+)?(technisch\s+)?erzwungen|nicht technisch erzwungen/.test(zeile)) return;
+        if (/`deploy\.sh` und `ruecksprung\.sh`/.test(zeile)) return;
+        schlecht.push(`${d}:${i + 1}: ${zeile.trim().slice(0, 120)}`);
+      });
+    }
+    expect(schlecht, schlecht.join("\n")).toEqual([]);
+  });
+
+  it("die Hinweiszeile am Ende von deploy.sh empfiehlt ein Abbild ohne Schutz nie als vorherig; das Handbuch beschreibt das", () => {
+    const ds = doc("deploy/deploy.sh");
+    expect(ds).toMatch(/nie vorherig/);
+    expect(ds).toMatch(/--pruefen=schutz "\$bisher"/);
+    expect(ds).not.toMatch(/bisher \$\{bisher:-<leer>\} → vorherig/);
+    expect(doc(BH)).toMatch(/„→ vorherig“ steht nur\s+da, wenn es den Rücksprungschutz trägt/);
+  });
+
+  it("die Spurenprüfung steht nur in ruecksprung.sh: deploy.sh trägt keine zweite Kopie, die gemeinsame Bibliothek und digest-pruefen.sh sind unberührt", () => {
+    const rs = doc("deploy/ruecksprung.sh");
+    expect(rs).toMatch(/Dieselbe Prüfung nutzt deploy\.sh vor jeder Auslieferung/);
+    expect(rs).toMatch(/sp_pruefen\(\)/);
+    expect(doc("deploy/deploy.sh")).not.toMatch(/sp_pruefen|sp_zustand|zugangRuht|widerrufstand-sperre|hoechststand/);
+    expect(doc("deploy/freigabe-lib.sh")).not.toMatch(/zugangRuht|widerrufstand|RS_GESPERRT/);
+    expect(doc("deploy/digest-pruefen.sh")).not.toMatch(/zugangRuht|widerrufstand|RS_GESPERRT/);
+  });
+
+  it("Regeln für öffentliche Texte: keine Nennung bestimmter Abbilder in Prosa, keine Beschreibung von Lücken, keine Pfade der vertraulichen Ablage", () => {
+    const NAMEN = /006029bd|ad832920/;
+    const verboten = [/ungeschützt/, /\bLücke\b/i, /offene Lücke/, /kennen die Sperre nicht/, /kennt die Sperre nicht/, /centric-vertraulich/, /\/home\/p15/];
+    const befund = [];
+    const pruefe = (name, text) => {
+      text.split("\n").forEach((z, i) => {
+        if (NAMEN.test(z) && !/^\s*(\$'sha256:|\|\s*`sha256:)/.test(z)) befund.push(`${name}:${i + 1}: Abbildname in Prosa`);
+        for (const v of verboten) if (v.test(z)) befund.push(`${name}:${i + 1}: ${v}`);
+      });
+    };
+    for (const d of ["deploy/deploy.sh", "deploy/ruecksprung.sh", "deploy/FREIGEGEBENE-IMAGES.md"]) pruefe(d, doc(d));
+    // die Handbuch-Passagen dieses Strangs
+    const bh = doc(BH); pruefe(`${BH}#4`, bh.slice(bh.indexOf("- **Rücksprung:** `./ruecksprung.sh`"), bh.indexOf("## 5. Schlüssel und Codes")));
+    const rs = doc("docs/RESTORE-ANLEITUNG.md"); pruefe("RESTORE#3b", rs.slice(rs.indexOf("## 3b."), rs.indexOf("## 4. Probe-Restore")));
+    const ir = doc("docs/INCIDENT-RUNBOOK.md"); pruefe("INCIDENT#11", ir.slice(ir.indexOf("## 11."), ir.indexOf("## 12.")));
+    const da_ = doc("docs/DEPLOY-AUTOMATISIERUNG.md"); pruefe("DEPLOY-AUTOMATISIERUNG#Fehlerstrategie", da_.slice(da_.indexOf("**Fehlerstrategie:**"), da_.indexOf("**Trockenlauf**")));
+    expect(befund, befund.join("\n")).toEqual([]);
+  });
+
+  it("FREIGEGEBENE-IMAGES.md: Abbilder vor dem Rücksprungschutz stehen auf gesperrt (Bild-ID und voller Commit), kein Eintrag aktiv oder vorherig mit ihrem Digest oder Commit", () => {
+    const t = doc("deploy/FREIGEGEBENE-IMAGES.md");
+    const zeilen = t.split("\n").filter((z) => /^\|\s*`sha256:/.test(z)).map((z) => z.split("|").slice(1, 7).map((f) => f.replace(/`/g, "").trim()));
+    const nach = Object.fromEntries(zeilen.map((z) => [z[0], z]));
+    expect(nach["sha256:0b1929273a79d6c010c9a0303b0d624a8e61e3555df77c08773bd573dd3e452f"][4]).toBe("gesperrt");   // früher aktiv
+    expect(nach[SPERREN[1].id]).toBeTruthy();
+    expect(nach[SPERREN[1].id][1]).toBe(SPERREN[1].commit);
+    expect(nach[SPERREN[1].id][4]).toBe("gesperrt");
+    for (const z of zeilen) if (z[4] !== "gesperrt") for (const sp of SPERREN) { expect(z[0]).not.toBe(sp.id); expect(z[1]).not.toBe(sp.commit); }
+  });
+
+  it("die eingebaute Tabelle in ruecksprung.sh trägt genau die Einträge, die die Tests (Bild-ID und Commit, voll) benennen", () => {
+    const rs = doc("deploy/ruecksprung.sh");
+    const zeilen = rs.split("\n").filter((z) => /^\s*\$'sha256:/.test(z));
+    expect(zeilen).toHaveLength(SPERREN.length);
+    for (const sp of SPERREN) expect(zeilen.some((z) => z.includes(sp.id) && z.includes(sp.commit))).toBe(true);
+  });
+});

@@ -35,24 +35,29 @@ hatte keinen Zugriff auf VPS, Repository-Einstellungen oder Secrets.
 Rücksprung (`ruecksprung.sh`) nur mit `--bei-fehler=ruecksprung` **und** nur,
 wenn es einen Eintrag `vorherig` gibt, der nicht gesperrt und nicht das eben
 gescheiterte Bild ist; scheitert der Rücksprung, R0. Exit 8 heißt: auch R0
-nicht sicher erreicht — sofort von Hand nachsehen. `ruecksprung.sh` hat eine
-eigene Rücksprungsperre (15.12.2026): Ein Ziel ohne P0-Schutz des Widerrufstands
-wird verweigert, sobald der neuere Stand Spuren in `data/` oder `zustand/`
-hinterlassen hat oder der Zustand nicht eindeutig lesbar ist; dann gilt R0
-(BETRIEBSHANDBUCH.md §4). Diese Sperre erzwingt nur `ruecksprung.sh` selbst.
-`deploy.sh` hat **keine** eigene Spurenprüfung: Ein Aufruf mit dem Digest eines
-älteren Abbilds mit Status `vorherig` (oder `aktiv`) wird ausgeliefert. Gehalten
-wird das durch die **Betriebsregel Sperrliste** (verbindlicher Schritt vor jeder
-Auslieferung eines Kandidaten mit P0-Schutz): Alle Abbilder ohne P0-Schutz
-stehen in `FREIGEGEBENE-IMAGES.md` auf `gesperrt` (Status-Zelle, Grund Pflicht,
-Einträge nie löschen), dann endet `deploy.sh` mit Exit 3, ebenso `digest-pruefen.sh`
-und `ruecksprung.sh`. Folge: Es gibt dann keinen Eintrag `vorherig` ohne
-P0-Schutz, ein Fehler der Auslieferung führt zu R0 statt zum Rücksprung, und ein
-Fehler nach dem Anhalten und vor dem Wechsel startet den gesperrten bisherigen
-Stand nicht wieder (R0). Format, Kontrollbefehle und Reihenfolge: BETRIEBSHANDBUCH.md §4.
-Eine zusätzliche Prüfung in `deploy.sh` (Vorschlag: dieselbe Spurenprüfung vor
-der Auslieferung eines `vorherig`-Digests) ist eine **ausstehende
-Betreiberentscheidung**; `deploy/deploy.sh` ist ein geschützter Pfad.
+nicht sicher erreicht — sofort von Hand nachsehen.
+
+**Prüfung vor der Auslieferung (Rücksprungschutz, 15.12.2026):** `deploy.sh` fragt vor
+jeder Handlung am Bestand `ruecksprung.sh --pruefen=vorab|ausliefern` (vor dem
+Pull, vor Verzeichnissen, Anhalten, Sicherung und `.env`; auch mit `--trocken` und
+`--bei-fehler=ruecksprung`). Geprüft werden die fest eingebaute Sperre für Abbilder
+vor dem Rücksprungschutz und die Rücksprungsperre: Ein Ziel ohne P0-Schutz des
+Widerrufstands (kein `widerrufstand.mjs` im Abbild) wird nur bei sauberem, eindeutig
+lesbarem Zustand ausgeliefert; bei Spuren des neueren Stands in `data/` oder `zustand/`
+oder unklarem Zustand endet `deploy.sh` mit Exit 3 und ändert nichts. Ein Ziel mit
+P0-Schutz (jede reguläre Erstinstallation, Wiederherstellung, jeder Folgestand) wird
+nie aufgehalten. Jeder Ausgang von `ruecksprung.sh` außer 0 heißt: nicht ausliefern;
+fehlt das Skript neben `deploy.sh`, endet `deploy.sh` mit Exit 4. Der Neustart des
+bisherigen Stands bei einem Fehler vor dem Wechsel läuft über dieselbe Prüfung auf
+Spuren und Zustand (ohne eingebaute Namenssperre); bei Spuren oder unklarem Zustand und ohne
+P0-Schutz gilt R0. Die Hinweiszeile am Ende der Auslieferung empfiehlt ein bisheriges
+Abbild nur als `vorherig`, wenn es den Rücksprungschutz trägt; sonst lautet der Hinweis,
+es auf `gesperrt` zu setzen. Zusätzlich gilt die **Sperrliste** (Betriebsregel): Abbilder
+vor dem Rücksprungschutz stehen in `FREIGEGEBENE-IMAGES.md` auf `gesperrt` (Status-Zelle,
+Grund Pflicht, Einträge nie löschen), dann endet auch `digest-pruefen.sh` mit Exit 3.
+Der Eintrag für das laufende Abbild folgt unmittelbar nach der Auslieferung des Kandidaten
+(die Auslieferung über das Tor verlangt ein nicht gesperrtes Rückwegbild). Format,
+Kontrollbefehle und Reihenfolge: BETRIEBSHANDBUCH.md §4.
 
 **Trockenlauf** (`--trocken` bzw. Eingabe `trocken`): Schritte 1–3 ohne Pull,
 dann der Plan. Kein Stop, keine Sicherung, keine `.env`, kein Protokoll.
@@ -183,8 +188,8 @@ nur `contents: read`.
 
 1. Bild bauen (Auslieferung mit `bauen`), abnehmen, Digest in
    `FREIGEGEBENE-IMAGES.md` als `aktiv` eintragen, das bisherige `aktiv` und
-   `vorherig` ohne P0-Schutz auf `gesperrt` setzen (Sperrliste, nicht `vorherig`;
-   BETRIEBSHANDBUCH.md §4), die Liste auf den VPS kopieren und mit
+   `vorherig` ohne P0-Schutz nach der Auslieferung auf `gesperrt` setzen (Sperrliste,
+   nicht `vorherig`; BETRIEBSHANDBUCH.md §4), die Liste auf den VPS kopieren und mit
    `./deploy.sh sha256:<alt> --trocken` (muss Exit 3 liefern) kontrollieren.
 2. Auslieferung starten: `bauen` aus, `ausliefern` an, `digest`, erst
    `trocken` an. Freigabe in der Umgebung erteilen. Log lesen.
