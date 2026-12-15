@@ -104,13 +104,16 @@ describe.each([
     daten = await mkdtemp(path.join(tmpdir(), "centric-f1put-daten-"));
     await mkdir(path.join(statik, "assets"));
     await writeFile(path.join(statik, "index.html"), "<!doctype html><title>CENTRIC F1</title>");
-    const st = await serverStarten({ cwd: WURZEL, wartenMs: 30_000, env: {
-      CENTRIC_STATIK: statik, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: ADMIN,
-      CENTRIC_PFEFFER: PFEFFER, CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1", NODE_ENV: "development",
-      CENTRIC_DEMO: undefined, CENTRIC_SELBSTSTART: undefined, CENTRIC_IMPORT_AKTIV: undefined, CENTRIC_REGISTRIERUNG: undefined,
-      CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT: undefined, CENTRIC_TEILSPEICHERUNG: undefined,
-      CENTRIC_ERSTLEITUNG_STRENG: schalter } });
-    ({ kind, basis: v.basis } = st);
+    const starten = async () => {
+      const st = await serverStarten({ cwd: WURZEL, wartenMs: 30_000, env: {
+        CENTRIC_STATIK: statik, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: ADMIN,
+        CENTRIC_PFEFFER: PFEFFER, CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1", NODE_ENV: "development",
+        CENTRIC_DEMO: undefined, CENTRIC_SELBSTSTART: undefined, CENTRIC_IMPORT_AKTIV: undefined, CENTRIC_REGISTRIERUNG: undefined,
+        CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT: undefined, CENTRIC_TEILSPEICHERUNG: undefined,
+        CENTRIC_ERSTLEITUNG_STRENG: schalter } });
+      ({ kind, basis: v.basis } = st);
+    };
+    await starten();
     process.env.CENTRIC_DATEN = daten;
     process.env.CENTRIC_ABLAGE = "dateien";
     process.env.CENTRIC_PFEFFER = PFEFFER;
@@ -130,8 +133,13 @@ describe.each([
     expect(an.status, an.fehler).toBe(200);
     [M0] = an.mandanten;
     await store().delete(regimeSchluessel(RAUM, M0));
-    /* Kopplung E-M6 (Review C1): auch der Eintrag im Widerrufbuch — ein Raum von vor A-3 hat keinen. */
+    /* Kopplung E-M6 (Review C1): auch der Eintrag im Widerrufbuch — ein Raum von vor A-3 hat keinen. Nur bei gestopptem
+       Server (P0: ein laufender Server wertet ein kürzeres Buch als Rücksprung und sperrt alles). */
+    const aus = new Promise((ok) => kind.once("exit", ok));
+    kind.kill("SIGTERM");
+    await aus;
     await regimeAusBuchEntfernen(RAUM, [M0]);
+    await starten();
     expect(await L.erstleitungStreng(store(), RAUM, M0)).toBe(false);
     const b1 = await einrichten({ name: "Betreiber Raum", bestand: RAUM, rolle: "betreiber", betrieb: 0 });
     expect(b1.status, b1.fehler).toBe(200);
