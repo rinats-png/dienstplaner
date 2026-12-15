@@ -21,6 +21,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { createServer } from "node:net";
 import { createServer as httpServer } from "node:http";
 import { tmpdir } from "node:os";
+import { brotliCompressSync } from "node:zlib";
 import path from "node:path";
 
 const REPO = process.cwd();
@@ -67,10 +68,17 @@ function abbildBauen(ziel, ohne = [], zusatz = {}) {
     cpSync(path.join(REPO, aus), z);
   }
   symlinkSync(path.join(REPO, "node_modules"), path.join(ziel, "node_modules"));
-  for (const [rel, inhalt] of Object.entries({ ...DIST, ...zusatz })) {
+  const alle = { ...DIST, ...zusatz };
+  for (const [rel, inhalt] of Object.entries(alle)) {
     if (ohne.includes(rel)) continue;
     mkdirSync(path.dirname(path.join(ziel, rel)), { recursive: true });
     writeFileSync(path.join(ziel, rel), inhalt);
+  }
+  /* Brotli-Zwillinge wie werkzeug/br-vorkomprimieren.mjs (js, css, svg, html), danach geschrieben und damit nicht älter als das Original;
+     `zusatz` mit einem Pfad auf ".br" ersetzt den Zwilling (z. B. leer oder zerbrochen). */
+  for (const [rel, inhalt] of Object.entries(DIST)) {
+    if (!/\.(js|css|svg|html)$/.test(rel) || ohne.includes(rel) || `${rel}.br` in zusatz) continue;
+    writeFileSync(path.join(ziel, `${rel}.br`), brotliCompressSync(Buffer.from(inhalt)));
   }
 }
 
@@ -207,6 +215,25 @@ describe.skipIf(!LINUX)("tor/pruefung/abbild.mjs gegen ein Abbild aus dem Verzei
     expect(fehlerzeilen(r.aus).filter((z) => !z.includes("referenzierten Dateien"))).toEqual([]);
   }, 300_000);
 
+  /* Brotli-Zwillinge: Die Abfrage ohne br bemerkt einen kaputten Zwilling nicht, ein Browser mit br bekommt aber genau ihn. */
+  it("vollständiges Abbild: die Brotli-Zwillinge werden geprüft (Abschnitt 10b)", async () => {
+    const r = await lauf("br-gruen");
+    expect(r.code).toBe(0);
+    expect(r.aus).toMatch(/ok\s+alle Brotli-Zwillinge sind gültig .*\(6 Zwillinge\)/);
+  }, 300_000);
+
+  it.each([
+    ["leerer Zwilling des Hauptskripts", "dist/assets/a.js.br", Buffer.alloc(0), "leer"],
+    ["zerbrochener Zwilling des Stylesheets", "dist/assets/a.css.br", Buffer.from("kein brotli"), "nicht entpackbar|entpackt nicht"],
+    ["Zwilling mit fremdem Inhalt (index.html)", "dist/index.html.br", brotliCompressSync(Buffer.from("<html>anderes</html>")), "entpackt nicht gleich"],
+  ])("Abbild mit %s: rot", async (_name, datei, inhalt, muster) => {
+    const r = await lauf(`br-${path.basename(datei)}`, { zusatz: { [datei]: inhalt } });
+    expect(r.code).toBe(1);
+    expect(r.aus).toContain("ABBILD FEHLGESCHLAGEN");
+    expect(fehlerzeilen(r.aus).join("\n")).toMatch(new RegExp(`${datei.replace(/^dist/, "").replace(/\./g, "\\.")}.*(${muster})`));
+    expect(fehlerzeilen(r.aus).filter((z) => !z.includes("Brotli-Zwillinge"))).toEqual([]);
+  }, 300_000);
+
   /* Auflage 1: Ein Modul, das beim Import process.exit(0) ruft, beendet abbild.mjs mit Exit 0, aber ohne „ABBILD OK“.
      tor.sh prüft deshalb die Schlusszeile (edeploy1-freigabetor.test.js: Attrappe ohne Schlusszeile ⇒ 5). */
   it("Modul mit process.exit(0) beim Import: Exit 0, aber keine Schlusszeile „ABBILD OK“ (darum prüft tor.sh die Schlusszeile)", async () => {
@@ -237,6 +264,28 @@ describe.skipIf(!LINUX)("tor/pruefung/abbild.mjs: Geheimnisse werden maskiert", 
       expect(fehlerzeilen(r.aus).length).toBeGreaterThan(5);
       for (const g of GEHEIMNISSE) expect(r.aus, g).not.toContain(g);
       expect(r.aus).toContain("***");
+    } finally { srv.close(); rmSync(wurzel, { recursive: true, force: true }); }
+  }, 300_000);
+});
+
+/* Fehlerkennungen der Server-Antworten ("code":"keine-berechtigung") bleiben lesbar, Geheimnisse nicht. */
+describe.skipIf(!LINUX)("tor/pruefung/abbild.mjs: Fehlerkennungen bleiben lesbar", () => {
+  it("\"code\":\"keine-berechtigung\" steht in der Ausgabe, ein Code mit Ziffern und der bekannte Schlüssel nicht", async () => {
+    const wurzel = mkdtempSync(path.join(tmpdir(), "tor-abbild-kennung-"));
+    const abbild = path.join(wurzel, "app");
+    mkdirSync(abbild, { recursive: true });
+    abbildBauen(abbild);
+    const schluessel = "verwalter-schluessel-wegwerf-4712";
+    const antwort = JSON.stringify({ fehler: "Nicht erlaubt.", code: "keine-berechtigung", ids: [{ code: "PRUEFUNG_FEHLGESCHLAGEN" }, { code: "ab12-cd34-ef56" }], hinweis: schluessel });
+    const srv = httpServer((q, a) => { q.resume(); a.writeHead(403, { "content-type": "application/json" }); a.end(antwort); });
+    await new Promise((ok) => srv.listen(0, "127.0.0.1", ok));
+    try {
+      const env = { HOME: wurzel, CENTRIC_ADMIN: schluessel, CENTRIC_PFEFFER: "p".repeat(40), CENTRIC_ZUSTAND: wurzel };
+      const r = await abbildPruefen(abbild, `http://127.0.0.1:${srv.address().port}`, env);
+      expect(r.aus).toContain('"code":"keine-berechtigung"');
+      expect(r.aus).toContain('"code":"PRUEFUNG_FEHLGESCHLAGEN"');
+      expect(r.aus).not.toContain("ab12-cd34-ef56");
+      expect(r.aus).not.toContain(schluessel);
     } finally { srv.close(); rmSync(wurzel, { recursive: true, force: true }); }
   }, 300_000);
 });
