@@ -446,3 +446,52 @@ describe("Mutationsprüfung mu1: Konto im Widerrufbuch", () => {
     expect(r.einladung).toBeUndefined();
   });
 });
+
+/* Mutationsprüfung mu1 (15.12.2026): Ein entzogenes oder gesperrtes Konto einer aktiven Leitung hält die Pflicht der zweiten
+   Zustimmung fest, ein selbst entzogenes oder selbst gesperrtes nicht (sonst wäre die eigene Sperre eine Falle). */
+describe("Mutationsprüfung mu1: selbst entzogenes oder gesperrtes Konto hält die Zustimmung nicht fest", () => {
+  it("Selbst-Entzug und Selbst-Sperre halten nichts fest; ein von anderen entzogenes Konto derselben Art schon", async () => {
+    weiter(900);
+    /* Ein eigener Betrieb (m5), damit der Stand der anderen Fälle nichts verfälscht. */
+    const g = await B.bestandLesenStreng(laden(), RAUM);
+    const neu = structuredClone(g.bestand);
+    neu.mandanten.push(betrieb("m5", ["l5", "s2", "s3", "s4", "t2", "t3"]));
+    for (const id of ["t2", "t3"]) neu.mandanten[4].personen.find((x) => x.id === id).rolle = "planer";
+    const w = await B.bestandSchreiben(laden(), RAUM, neu, { durch: "mu1", erwartet: g.etag });
+    expect(w && w.ok !== false, JSON.stringify(w)).toBe(true);
+    expect(neu.mandanten.length, "m5 hat Stelle 4").toBe(5);
+
+    /* Code-Zugänge: l5 (Leitung) und die beiden Ziele, deren Zugang gesperrt wird. */
+    for (const [i, [name, rolle]] of [["l5", "leitung"], ["t2", "planer"], ["t3", "planer"]].entries()) {
+      Z[name] = { person: name, betrieb: 4, mandantId: "m5", code: `ZM${i}0-PRUE-009${i}` };
+      await K.kontoSchreiben(laden(), CODES.ablageSchluessel(Z[name].code), { name: "Test", bestand: RAUM, rolle,
+        person: name, betrieb: 4, mandantId: "m5", demo: false, angelegt: "2026-01-01T00:00:00.000Z" });
+      await einrichten(name);
+    }
+    const eigen = (name) => konto(name, { person: name, mandantId: "m5", betrieb: 4 });
+
+    const selbstEntzogen = await eigen("s2");
+    await A.mitgliedschaftEntziehen(laden(), selbstEntzogen.id, RAUM);
+    await laden().setJSON(A.mitgliedSchluessel(selbstEntzogen.id, RAUM),
+      { ...(await A.mitgliedschaftLesen(laden(), selbstEntzogen.id, RAUM)), selbstEntzogen: true });
+
+    const selbstGesperrt = await eigen("s3");
+    await A.accountSperren(laden(), selbstGesperrt.id);
+    const zeiger = await laden().get(A.kontoIdSchluessel(selbstGesperrt.id), { type: "json" });
+    expect(zeiger && zeiger.schluessel, "Schlüssel des Kontos gefunden").toBeTruthy();
+    await laden().setJSON(zeiger.schluessel, { ...(await laden().get(zeiger.schluessel, { type: "json" })), selbstGesperrt: true });
+
+    const t = await angemeldet("l5");
+    await sperren(t, "t2");
+    await sperren(t, "t3");
+    const frei = await einladen(t, "l5", "t2");
+    expect(frei.status, frei.roh).toBe(200);
+    expect(frei.ohneZweiteLeitung, `kein Konto hält fest: bisheriger Weg ${frei.roh}`).toBe(true);
+
+    const fremd = await eigen("s4");
+    await A.mitgliedschaftEntziehen(laden(), fremd.id, RAUM);
+    const fest = await einladen(t, "l5", "t3");
+    expect(fest.status, fest.roh).toBe(403);
+    expect(fest.zweiteLeitung).toBe("erforderlich");
+  });
+});
