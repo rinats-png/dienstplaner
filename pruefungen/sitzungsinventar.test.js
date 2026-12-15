@@ -86,6 +86,7 @@ describe("Wer spricht die Sitzungsspeicher an?", () => {
       "server/lib/kundenraumschutz.mjs",         // SI-P6: nur LESEN — Kundensitzung im offenen Fenster der Ersteinrichtung schließt das Fenster
       "server/lib/schluesselepoche.mjs",         // Bindung skbindung (Wiederherstellungsschutz der sk:)
       "server/lib/schreibhalt.mjs",              // WP-28c: nur der Name, zur Einordnung „nie halten“ (kein Zugriff)
+      "server/lib/sicherungsschluessel-ablauf.mjs", // 15.12.2026: nur LESEN — Ablaufstatus der sk:-Schlüssel (Vorwarnung)
       "server/lib/sicherungsschluessel.mjs",     // Widerruf der sk:-Schlüssel mit Vermerk (SI-P1)
       "server/lib/sitzungen.mjs",                // die Primitive
       "server/lib/wiedereintritt-zugaenge.mjs",  // 7B: beendet vor dem Wiedereintritt die Sitzungen der Person (nur Beenden)
@@ -110,8 +111,14 @@ describe("Wer spricht die Sitzungsspeicher an?", () => {
     /* sk: — Primitive, daten.mjs (Sicherungsschlüssel verwalten), Raumlöschung, Widerruf (SI-P1). */
     /* schreibhalt.mjs (WP-28c): nur als Präfix der Einordnung, was gehalten wird — kein Zugriff auf die Ablage. */
     expect(sk, "sk:").toEqual(["server/funktionen/daten.mjs", "server/lib/raumloeschung.mjs",
-      "server/lib/schreibhalt.mjs", "server/lib/sicherungsschluessel.mjs", "server/lib/sitzungen.mjs"]);
+      "server/lib/schreibhalt.mjs", "server/lib/sicherungsschluessel-ablauf.mjs", "server/lib/sicherungsschluessel.mjs",
+      "server/lib/sitzungen.mjs"]);
     expect(as, "as:").toEqual(["server/lib/accountsitzungen.mjs"]);
+  });
+  it("sicherungsschluessel-ablauf.mjs liest nur: kein Schreiben, kein Löschen, kein Widerruf", () => {
+    const q = quellen.get("server/lib/sicherungsschluessel-ablauf.mjs");
+    expect(q).toBeTruthy();
+    expect(q).not.toMatch(/\.setJSON\(|\.delete\(|schluesselWiderrufen|bindungErneuern|\bschluesselEpoche\b/);
   });
   it("schreibhalt.mjs nennt die Sitzungsspeicher nur zur Einordnung: kein getStore, kein Import der Ablage", () => {
     const q = quellen.get("server/lib/schreibhalt.mjs");
