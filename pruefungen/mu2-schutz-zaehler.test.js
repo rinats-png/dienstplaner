@@ -25,6 +25,7 @@ vi.mock("../server/lib/ablage.mjs", async (original) => {
 });
 
 let wurzel, S;
+let zaehler = 0;   // eindeutige Kennungen je Aufruf
 beforeAll(async () => {
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-mu2-schutz-"));
   process.env.CENTRIC_DATEN = wurzel;
@@ -102,7 +103,7 @@ describe("MU2: bremse bei Ausfall der Ablage", () => {
     const art = "stempeln";   // keine failClosed-Art: bei Ausfall zählt der Prozessspeicher weiter
     expect(S.GRENZEN[art].failClosed).toBeFalsy();
     const grenze = S.GRENZEN[art].versuche;
-    const kennung = `mu2-ausfall-${Date.now()}`;
+    const kennung = `mu2-ausfall-${++zaehler}`;
     zustand.ausfall = true;
     try {
       for (let i = 1; i <= grenze; i++) {
@@ -122,7 +123,7 @@ describe("MU2: bremse bei Ausfall der Ablage", () => {
     expect(S.GRENZEN.anmelden.failClosed).toBe(true);
     zustand.ausfall = true;
     try {
-      expect(await S.bremse("anmelden", `mu2-zu-${Date.now()}`)).toMatchObject({ frei: false, grund: "gesperrt" });
+      expect(await S.bremse("anmelden", `mu2-zu-${++zaehler}`)).toMatchObject({ frei: false, grund: "gesperrt" });
     } finally { zustand.ausfall = false; }
   });
 });
