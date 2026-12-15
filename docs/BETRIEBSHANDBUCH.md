@@ -886,7 +886,9 @@ Reparaturweg (technisch verkürzt Löschen die Sperre; siehe „Restgrenze“ un
   Kopie gilt genau nur, wenn die beschädigten Bytes der Anfang der Kopiezeile sind (und das vollständige Feld Zeit
   enthalten) oder ihr bei gleicher Länge gleichen bis auf höchstens 4 Bytes; Unterschiede in Zeit, Weg oder Befehl nur an
   offensichtlich zerstörten Stellen der beschädigten Zeile (die Kopie bestimmt dort nur diese Bytes), und die Kopiezeile
-  muss Zeit, Weg und Befehl tragen. Sonst gilt sie nur, wenn es eine Folgezeile gibt, und höchstens so mild wie diese; ohne Folgezeile wird eine nicht gebundene Kopie nie verwendet (die Sperre
+  muss Zeit, Weg und Befehl tragen. Ergänzt die Kopie ein zerstörtes Byte im Weg, muss sie einen bekannten Weg tragen
+  (ohne, marke, bisheriger-stand, keine-alten-zugaenge, freigegeben); ergänzt sie eines in der Zeit, darf ihre Zeit nicht vor der
+  vorangehenden Zeile (minus Toleranz) liegen. Sonst gilt sie nur, wenn es eine Folgezeile gibt, und höchstens so mild wie diese; ohne Folgezeile wird eine nicht gebundene Kopie nie verwendet (die Sperre
   bleibt). Widerspricht ein lesbares Feld der beschädigten Zeile (Weg, Zeit, Befehl) der Kopie, oder enthält die Datei
   eine noch offene verklebte Zeile (die Zeilennummern verschieben sich), wird die Kopie abgewiesen. Der Abdruck hängt
   nicht von der Uhrzeit ab.
@@ -902,6 +904,12 @@ Reparaturweg (technisch verkürzt Löschen die Sperre; siehe „Restgrenze“ un
   älteren Zugänge bis dahin, ob die Zeile heil oder beschädigt ist; der Befund meldet sie als „Zeit in der Zukunft“. Das
   Werkzeug bietet dafür keinen Weg; er wäre eine gesonderte Betreiberentscheidung (Kopie-Abgleich, der genau die Zeit
   abweichen lässt).
+- **Herkunft der Kopie.** Hinter einem Anfangsstück mit vollständigem Feld Zeit bestimmt die Kopie die Fortsetzung der Zeile
+  (Weg, Befehl, Rest); das ist nicht prüfbar. Für die Herkunft der Kopie (nur ein Protokoll aus der eigenen Sicherung
+  verwenden) ist der Betreiber verantwortlich.
+- **Zeilen ohne Weg.** Die Rücksprung-Freigabe (`widerrufstand-freigeben`) schreibt Zeilen ohne Feld Weg. Sie sind heil und
+  ohne Wirkung auf die Sperre; ist eine solche Zeile beschädigt, bindet eine Kopiezeile bei gleicher Länge nie (die Kopiezeile
+  muss Zeit, Befehl und Weg tragen), das Anfangsstück mit vollständiger Zeit und die Folgezeile bleiben möglich.
 - **Restgrenze.** Die Zeilen der Datei sind nicht gesiegelt und nicht verkettet; das Siegel schützt nur die Vermerke. Wer
   Schreibzugriff auf die Datei hat, kann eine Zeile oder die ganze Datei löschen oder eine Zeit ändern und so die Sperre
   verkürzen, ohne dass es erkennbar ist (das war schon vor dieser Änderung so). Abgemildert wird das nur dadurch, dass der
