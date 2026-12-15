@@ -2059,3 +2059,142 @@ describe("Mutationsprüfung mu1: Planung des Werkzeugs, Zugänge und Kanäle", (
     expect((await anmeldenMitCode(l.code)).status, "der Zugang bleibt zu").not.toBe(200);
   }, LIMIT);
 });
+
+/* Mutationsprüfung mu1 (15.12.2026): Wer der Neuerteilung zustimmen darf (Kanäle), wann mehrere beendete Zugänge als "gleiches Ende"
+   zählen, welche Konten zugeordnet werden dürfen und dass der Raum und der Betrieb stimmen müssen. Nur erfundene Testdaten. */
+describe("Mutationsprüfung mu1: Wege der Zustimmung, gleiches Ende, Konto-Zuordnung", () => {
+  const wunsch = (raum, mehr = {}) => ({ raum, mandantId: "m1", personId: "p_2", art: "code", anfrageAm: HEUTE, ...mehr });
+  const kontoDatensatz = async (k) => Z.laden().get(Z.A.accountSchluessel(k.email), { type: "json" });
+  const kontoSetzen = async (k, aenderung) => Z.laden().setJSON(Z.A.accountSchluessel(k.email), { ...(await kontoDatensatz(k)), ...aenderung });
+
+  it("Raum und Betrieb müssen stimmen: Demo- und unbekannte Räume, fehlender oder doppelter Betrieb weisen ab", async () => {
+    const l = await betrieb("mu1-raumform", { zwei: false });
+    await versehen(l);
+    for (const raum of ["demo-test", "DEMO-test", "a/b", ""]) {
+      await expect(L.planErmitteln(Z.laden(), wunsch(raum)), raum).rejects.toThrow("Dieser Raum ist unbekannt oder ein Demoraum.");
+    }
+    await expect(L.planErmitteln(Z.laden(), wunsch(l.raum, { mandantId: "m-gibt-es-nicht" }))).rejects.toThrow(/diesen Betrieb nicht \(genau einmal\)/);
+    const g = await raumStand(l.raum);
+    const neu = kopie(g.bestand);
+    neu.mandanten.push({ ...kopie(neu.mandanten[0]) });
+    const w = await Z.B.bestandSchreiben(Z.laden(), l.raum, neu, { erwarteterStand: g.stand, durch: "Pruefung" });
+    if (w && w.ok !== false) {
+      await expect(L.planErmitteln(Z.laden(), wunsch(l.raum)), "Betrieb doppelt").rejects.toThrow(/diesen Betrieb nicht \(genau einmal\)/);
+    }
+  }, LIMIT);
+
+  it("die Adresse einer anderen Leitung zählt nur, wenn ihr Zugang gilt, ihr Konto aktiv ist und die Person aktive Leitung ist", async () => {
+    const fall = async (was, aendern) => {
+      const l = await betrieb(`mu1-kanal-${was}`);
+      await versehen(l);
+      expect(kanaele(await vorschau({ raum: l.raum })), `${was}: Gegenprobe`).toEqual([expect.stringMatching(/^leitung:/)]);
+      await aendern(l);
+      expect(kanaele(await vorschau({ raum: l.raum })), was).toEqual([]);
+    };
+    await fall("entzogen", (l) => Z.A.mitgliedschaftEntziehen(Z.laden(), l.k1.id, l.raum));
+    await fall("ausgetreten", (l) => personAendern(l.raum, "p_1", (p) => { p.austritt = FORT; }));
+    await fall("konto-gesperrt-ohne-buch", (l) => kontoSetzen(l.k1, { status: "gesperrt" }));
+  }, LIMIT);
+
+  it("ein vorab vermerkter Kundenkontakt zählt nur für seinen Betrieb und nur, solange dessen Bindung seit dem Vermerk gilt", async () => {
+    const l = await betrieb("mu1-kontakt", { zwei: false });
+    await versehen(l);
+    const vermerken = async (raum, mandantId) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        vi.setSystemTime(new Date(Date.now() - 30 * TAG));
+        return (await L.kontaktHinterlegen(Z.laden(), { raum, mandantId, bezug: "V-2024/55", betreiber: "pruefung" })).id;
+      } finally { vi.useRealTimers(); }
+    };
+    /* Ein zweiter Betrieb im selben Raum, mit eigenem Kontakt: er gehört nicht zu m1. */
+    const g = await raumStand(l.raum);
+    const neu = kopie(g.bestand);
+    neu.mandanten.push({ ...kopie(neu.mandanten[0]), id: "m2", name: "Zweiter Betrieb" });
+    expect((await Z.B.bestandSchreiben(Z.laden(), l.raum, neu, { erwarteterStand: g.stand, durch: "Pruefung" })).ok).toBe(true);
+    const fremd = await vermerken(l.raum, "m2");
+    expect(kanaele(await vorschau({ raum: l.raum })), "Kontakt des anderen Betriebs").toEqual([]);
+    const eigen = await vermerken(l.raum, "m1");
+    expect(kanaele(await vorschau({ raum: l.raum })), "eigener Kontakt").toEqual([eigen]);
+    expect(fremd).not.toBe(eigen);
+    /* Wurde der Betrieb nach dem Vermerk entfernt (und steht unter der Kennung wieder da), gilt der Kontakt nicht. */
+    await Z.B.betriebsfolgeNachtragen(Z.laden(), l.raum, { geaendert: null, entfernt: { m1: new Date().toISOString() } });
+    expect(kanaele(await vorschau({ raum: l.raum })), "Bindung seit dem Vermerk entwertet").toEqual([]);
+  }, LIMIT);
+
+  it("gleiches Ende: ein weiterer beendeter Zugang zählt bis genau zehn Minuten vor dem jüngsten Ende, nicht darüber", async () => {
+    const l = await betrieb("mu1-gleichesende", { zwei: true });
+    await versehen(l);
+    const ende = Date.now() - 3 * 3_600_000;
+    const alt = SCH.ablageSchluessel(l.code);
+    await KO.kontoSchreiben(Z.laden(), alt, { ...await KO.kontoLesen(Z.laden(), alt), gesperrtAm: new Date(ende).toISOString() });
+    const zweit = SCH.ablageSchluessel("mu1-zweiter-zugang-p2-1846");
+    const setzen = (ms) => KO.kontoSchreiben(Z.laden(), zweit, { name: "p_2", bestand: l.raum, rolle: "leitung", person: "p_2", betrieb: 0,
+      mandantId: "m1", angelegt: new Date(ende - 48 * 3_600_000).toISOString(), gesperrt: true, gesperrtAm: new Date(ms).toISOString(),
+      gesperrtDurch: "Leitung" });
+    await setzen(ende - 600_000);
+    const genau = await vorschau({ raum: l.raum });
+    expect(genau.ok, "genau zehn Minuten: der bewusst gesperrte Zugang gehört zum Ende").toBe(false);
+    expect(genau.text).toMatch(/nicht erkennbar durch eine Rückkehr/);
+    await setzen(ende - 600_001);
+    const knapp = await vorschau({ raum: l.raum });
+    expect(knapp.ok, knapp.text).toBe(true);
+    await setzen(ende - 30 * 60_000);
+    expect((await vorschau({ raum: l.raum })).ok, "eine halbe Stunde davor: gehört nicht mehr dazu").toBe(true);
+  }, LIMIT);
+
+  it("Konto-Zuordnung: die Adresse muss bestätigt sein, der Stand an die Widerrufbücher angeglichen und die Zuordnungen lesbar", async () => {
+    const l = await betrieb("mu1-konto", { kontoP2: true });
+    await versehen(l);
+    const mit = (mehr = {}) => vorschau({ raum: l.raum, art: "konto", email: l.k2.email, ...mehr });
+    const gut = await mit();
+    expect(gut.ok, `Gegenprobe: ${gut.text}`).toBe(true);
+
+    /* nicht bestätigte Adresse */
+    const bestaetigt = (await kontoDatensatz(l.k2)).emailVerifiziertAm;
+    await kontoSetzen(l.k2, { emailVerifiziertAm: null });
+    const unbestaetigt = await mit();
+    expect(unbestaetigt.ok).toBe(false);
+    expect(unbestaetigt.text).toMatch(/kein aktives Konto mit bestätigter Adresse/);
+    await kontoSetzen(l.k2, { emailVerifiziertAm: bestaetigt });
+
+    /* Mitgliedslauf fehlt: der Stand ist nicht angeglichen */
+    const lauf = Z.A.mitgliedlaufSchluessel(l.k2.id, l.raum);
+    const laufSatz = await Z.laden().get(lauf, { type: "json" });
+    expect(laufSatz, "der Lauf besteht").toBeTruthy();
+    await Z.laden().delete(lauf);
+    const ohneLauf = await mit();
+    expect(ohneLauf.ok).toBe(false);
+    expect(ohneLauf.text).toMatch(/noch nicht an die Widerrufbücher angeglichen/);
+    await Z.laden().setJSON(lauf, laufSatz);
+    expect((await mit()).ok, "wieder hergestellt").toBe(true);
+
+    /* Zuordnung in einem anderen Raum nicht lesbar: nichts wird erteilt */
+    const anderswo = Z.A.mitgliedSchluessel(l.k2.id, "mu1-anderer-raum");
+    const m = await Z.A.mitgliedschaftLesen(Z.laden(), l.k2.id, l.raum);
+    await Z.laden().setJSON(anderswo, { ...m, raum: "mu1-anderer-raum", status: "entzogen" });
+    const store = Z.laden();
+    const defekt = new Proxy(store, { get: (ziel, name) => (name === "get"
+      ? async (k, ...rest) => { if (k === anderswo) throw new Error("EIO"); return ziel.get(k, ...rest); }
+      : typeof ziel[name] === "function" ? ziel[name].bind(ziel) : ziel[name]) });
+    await expect(L.planErmitteln(defekt, wunsch(l.raum, { art: "konto", email: l.k2.email })), "Lesefehler")
+      .rejects.toThrow(/nicht vollständig lesen/);
+    expect((await L.planErmitteln(store, wunsch(l.raum, { art: "konto", email: l.k2.email }))).art, "lesbar und entzogen: kein Hindernis").toBe("konto");
+  }, LIMIT);
+
+  it("Neuerteilung bei ruhender Person: lässt sich die Ruhe nicht aufheben, wird nichts erteilt", async () => {
+    const l = await betrieb("mu1-ruhe-neu", { zwei: true });
+    const alt = SCH.ablageSchluessel(l.code);
+    await KO.kontoSchreiben(Z.laden(), alt, { ...await KO.kontoLesen(Z.laden(), alt), ohneWiderrufstand: true });
+    await Z.B.ruheNachtragen(Z.laden(), l.raum, [{ mandantId: "m1", personId: "p_2" }]);
+    const plan = await L.planErmitteln(Z.laden(), wunsch(l.raum));
+    expect(plan.ruhtBisher, "die Person ruht").toBe(true);
+    const spion = vi.spyOn(Z.B, "ruheAufheben").mockResolvedValue({ ok: false });
+    try {
+      await expect(L.wiedererteilen(Z.laden(), { wunsch: wunsch(l.raum), bestaetigung: plan.abdruck, kanal: plan.kanaele[0].id,
+        zustimmungAm: HEUTE, aktenzeichen: "AZ-mu1-ruhe-neu", betreiber: "pruefung" }))
+        .rejects.toThrow("Die Ruhe ließ sich nicht aufheben (Stand geändert). Nichts erteilt.");
+    } finally { spion.mockRestore(); }
+    expect((await L.vorgangsbuchLesen()).some((x) => x.aktenzeichen === "AZ-mu1-ruhe-neu" && x.schritt === "fertig"), "nicht abgeschlossen").toBe(false);
+    expect((await personVon(l.raum)).zugangRuht, "die Ruhe bleibt").toBe(true);
+  }, LIMIT);
+});
