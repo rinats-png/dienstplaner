@@ -7,7 +7,7 @@
    Echte Serverprozesse, echtes Werkzeug, nur synthetische Daten.
    ========================================================================== */
 // zeit-ok: echte Serverprozesse und Sicherungsstempel laufen auf der echten Uhr; alle fachlichen Daten sind davon unabhängig.
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { spawnSync } from "node:child_process";
 import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -645,5 +645,74 @@ describe("Nachprüfung S1: --linie-uebernehmen verlangt eine Kopie, die den verm
     r = freigeben(z, d, "--kopie", neueLinie, "--linie-uebernehmen");
     expect(r.code, r.text).toBe(0);
     await mitServer(d, z, async (s) => { expect(await proben(s), s.log()).toEqual(AKTUELL); });
+  }, LIMIT);
+});
+
+/* ==========================================================================
+   Delta-Review (review-delta.md): Takt nicht stumm fail-open, Wiedererteilung beachtet die Sperre, benutzter Zustand
+   ========================================================================== */
+/** Prozessumgebung für Bibliotheksaufrufe im Prüfprozess setzen und danach zurück. */
+async function mitUmgebung(werte, arbeit) {
+  const vorher = Object.fromEntries(Object.keys(werte).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, werte);
+  try { return await arbeit(); }
+  finally { for (const [k, v] of Object.entries(vorher)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
+}
+
+describe("Delta (a): wiederholte Fehlschläge der laufenden Prüfung", () => {
+  it("ab drei in Folge: /gesund-Warnung und genau eine ALARM-Zeile, Logzeilen gedrosselt; erster Erfolg: wieder ok", async () => {
+    const W = await import("../server/lib/widerrufstand.mjs");
+    const B = await import("../server/lib/widerrufbuch.mjs");
+    const T2 = await import("../server/lib/widerrufstand-tor.mjs");
+    const daten = await neuerOrdner("delta-a-daten");
+    const zeilen = [];
+    const spion = vi.spyOn(console, "error").mockImplementation((z) => { zeilen.push(String(z)); });
+    let kaputt = true;
+    const ablageProbe = { get: async () => null, delete: async () => {},
+      setJSON: async () => { if (kaputt) throw new Error("Ablage nicht beschreibbar (Probe)"); } };
+    try {
+      await mitUmgebung({ CENTRIC_DATEN: daten, CENTRIC_ZUSTAND: `${daten}-zustand` }, async () => {
+        W.widerrufstandRuecksprungVergessen();
+        for (let i = 0; i < 5; i++) await W.widerrufstandTaktDurchgang(ablageProbe, 1_000_000 + i * 10_000);
+        expect(B.widerrufbuchLage().stufe).toBe("warnung");
+        expect(B.widerrufbuchLage().text).toMatch(/laufende Rücksprungprüfung nicht möglich/);
+        expect(zeilen.filter((z) => /^ALARM Widerrufstand: laufende Rücksprungprüfung/.test(z))).toHaveLength(1);
+        expect(zeilen.filter((z) => /^WARNUNG Widerrufstand: Rücksprungprüfung gescheitert/.test(z)).length, "gedrosselt").toBe(1);
+        expect(T2.widerrufstandRuecksprung(), "keine Sperre").toBeNull();
+        kaputt = false;
+        await W.widerrufstandTaktDurchgang(ablageProbe, 1_100_000);
+        expect(B.widerrufbuchLage().stufe).toBe("ok");
+      });
+    } finally { spion.mockRestore(); W.widerrufstandRuecksprungVergessen(); T2.widerrufstandTorZuruecksetzen(); }
+  });
+});
+
+describe("Delta (b): zugang-neu-erteilen bei offener Rücksprungsperre", () => {
+  it("Sperrdatei oder Sperrvermerk: Exit 2, klarer Text, nichts geschehen", async () => {
+    const [d, z] = await lage(L.daten1, L.buecher0);
+    await mitServer(d, z, async (s) => { expect(await proben(s), s.log()).toEqual(GESPERRT); });
+    const env = { CENTRIC_DATEN: d, CENTRIC_ZUSTAND: z, CENTRIC_ABLAGE: "dateien", CENTRIC_PFEFFER: process.env.CENTRIC_PFEFFER };
+    const { ausfuehren } = await import("../server/werkzeug/zugang-neu-erteilen.mjs");
+    const argv = ["vorschau", "--raum", L.raum, "--betrieb", "m1", "--person", "p_2", "--art", "code", "--anfrage-am", "2026-12-15"];
+    const eingabe = async () => ({ code: "unbenutzt", totp: "000000" });
+    const r1 = await mitUmgebung(env, () => ausfuehren(argv, env, { eingabe, terminal: false }));
+    expect([r1.ok, r1.code, /Widerrufstand.*gesperrt|Rücksprungsperre/.test(r1.text)], r1.text).toEqual([false, 2, true]);
+    await rm(path.join(z, SPERRE));                                        // nur noch der Vermerk in der Ablage
+    const r2 = await mitUmgebung(env, () => ausfuehren(argv, env, { eingabe, terminal: false }));
+    expect([r2.ok, r2.code], r2.text).toEqual([false, 2]);
+  }, LIMIT);
+});
+
+describe("Delta: Protokoll- oder Epochendatei = benutzter Zustand (S2)", () => {
+  it("nur Protokoll bzw. nur Epochendatei im Zustand: „keine alten Zugänge“ setzt den Höchststand nicht neu", async () => {
+    const sicherung = await sicherungOhneZugaenge();
+    for (const datei of ["widerrufstand-protokoll.jsonl", "schluessel-epoche.json"]) {
+      const daten = await neuerOrdner("delta-s2-daten"), zustand = await neuerOrdner("delta-s2-zustand");
+      await writeFile(path.join(zustand, datei), datei.endsWith(".jsonl") ? "" : "{}");
+      const r = werkzeug("wiederherstellen", "--sicherung", sicherung, "--ziel", daten, "--zustand", zustand,
+        "--ohne-serverpruefung", "--widerrufbuch-kopie", L.buecher1);
+      expect(r.code, r.text).toBe(0);
+      expect(existsSync(path.join(zustand, "widerrufstand-hoechststand.json")), `${datei}: kein neu begründeter Spiegel`).toBe(false);
+    }
   }, LIMIT);
 });
