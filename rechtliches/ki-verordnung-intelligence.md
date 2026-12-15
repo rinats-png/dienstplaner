@@ -44,3 +44,37 @@ Verordnung (EU) 2024/1689: Art. 4 (KI-Kompetenz), Art. 5 (verbotene Praktiken), 
 - Ob KI-gestützte Planung diskriminierungsfrei und arbeitszeitrechtlich korrekt ist.
 
 Dokument- und Aussagenaußenwirkung: In AGB, Datenschutzerklärung und AVV gilt KI bis zur Freigabe als **nicht aktiv**.
+
+## 6. Technische Dokumentation (Nachtrag 2026-12-15, Quelltext-Lesung, ohne Rechtsbewertung)
+
+Dieser Abschnitt beschreibt nur, was der Quelltext auf dem Stabilisierungsstand tut. Er enthält keine rechtliche Einordnung, keine Klassifizierung nach der Verordnung und keine Aussage zur Zulässigkeit; diese Fragen bleiben bei Abschnitt 5. Stand der Belege: Quelltext, nicht auf der Produktion geprüft.
+
+### 6.1 Datenflüsse
+
+| Weg | Stand im Quelltext | Beleg |
+|---|---|---|
+| Übermittlung an einen KI-Anbieter | Es gibt keinen Pfad. In `server/lib/intelligence/` steht kein Netzcode (kein `fetch`, kein `https`, kein `undici`); der Live-Stumpf `gateway/anbieter-live.mjs` meldet ohne Netzzugriff immer `nicht_freigegeben`. Weder `server.mjs` noch `server/funktionen/` binden Gateway oder Live-Stumpf ein. | `server/lib/intelligence/gateway/anbieter-live.mjs`; Prüfung `pruefungen/intelligence-governance.test.js` („kein externer KI-Anbieter“) |
+| Umgebungsschalter des Gateways | `CENTRIC_KI_MODUS`, `CENTRIC_KI_ANBIETER_LIVE`, `CENTRIC_KI_ANBIETER_SCHLUESSEL` sind nur als Namen im Gateway vorhanden; niemand liest sie aus `process.env`. | `gateway/schalter.mjs`, `gateway/anbieter-live.mjs` |
+| Modellkatalog | Nur Konfiguration (Kennungen und Preise der Stufen 1 bis 3), ohne Netz, Schlüssel und Adresse. Die Stufennamen `modell.mock`, `modell.test`, `modell.live` gibt es im Quelltext nicht. | `anbieter/modellkatalog.mjs` |
+| Eingabe der Funktionen | Aus der Rollensicht, geschnitten durch eine Positivliste je Funktion (erlaubte Rollen, Felder, Personenbezug, Fremdtext); alles Übrige wird verweigert. | `server/lib/intelligence/positivliste.mjs`, `felder.mjs`, `faktenpaket.mjs` |
+| Protokoll des Gateways | Weißliste ohne Personen, Texte, Schlüssel und Raum; das Startereignis ist Pflicht, sonst findet kein Aufruf statt. | `gateway/audit.mjs` |
+| Entwicklungswerkzeug | Nicht Teil der Software und nicht Gegenstand dieses Abschnitts (siehe `tom-register.md`, T-24). | |
+
+### 6.2 Zweck und Entscheidungswirkung der Funktionen
+
+Die Funktionen F1 bis F18 stehen in `positivliste.mjs` mit Name, Klasse, Zweck, auslösenden Rollen und Personenbezug. Auf dem Stabilisierungsstand sind die Funktionsschalter (`ERKLAERER_AN`, `GUTACHTEN_AN`, `PLANERTEXT_AN`, `AUSFALL_AN`, `FRAGENDATEN_AN`, `NACHRICHTENWERKSTATT_AN`, `AENDERUNGEN_AN`, `GOVERNANCE_AN`) feste Konstanten `false`, nicht über die Umgebung schaltbar; die Routen antworten dann 404 vor jeder Prüfung. Alle Texte der Funktionen F1, F2, F13 und F18 werden aus festen Satzbausteinen und den Zahlen des regelbasierten Rechenkerns berechnet, nicht von einem Sprachmodell erzeugt. Ein Vorschlag des Planers ändert nichts, bis eine berechtigte Person ihn prüft und die Übernahme bestätigt.
+
+### 6.3 Menschliche Aufsicht im Code
+
+- Übernahme eines Planvorschlags: nur Leitung und Planung mit Recht `plan.edit.all`, nie Demo. Auch im Modus „automatisch“ verlangt der Server die ausdrückliche Bestätigung einer Person (`kontext.bestaetigt === true`, sonst „bestaetigung-fehlt“); die Oberfläche zeigt „Übernahme bestätigen“ erst nach der Prüfung der Auswahl. Belege: `server/lib/engine/planer-uebernahme.mjs`, `src/ansichten/planer-vorschlag.jsx`.
+- Der Planer ändert oder entfernt nie einen bestehenden Eintrag und setzt nichts an angehefteten Tagen (`server/lib/engine/planer.mjs`).
+- Pause und Steuerung durch die Leitung, Frage nach der Mitbestimmungsvertretung, Notschalter: `server/lib/ki-steuerung.mjs`, `server/lib/schalter.mjs` (`CENTRIC_KI_NOTSCHALTER`, Vorgabe frei, jede unklare Angabe sperrt alle Betriebe).
+- Erklär- und Änderungsblatt für Leitung, Planung und Betriebsrat (Gewichtung des Rechenkerns, eingeschaltete Funktionen, Änderungen der Steuerung): `server/lib/intelligence/governance.mjs`, Route `/api/governance`, derzeit aus (`GOVERNANCE_AN = false`, sperrt die Route für alle drei Rollen). Das Blatt trägt den Vermerk „Rechtlich nicht geprüft“.
+
+### 6.4 Schutzmaßnahmen im Code
+
+Gateway: Prüfer des Antwortschemas, Eingabe- und Ausgabegrenzen (`gateway/limits.mjs`), Kosten- und Mengenbegrenzung (`gateway/credits.mjs`, fail-closed), Attrappe für Test und Demo, zwei unabhängige Schalter mit Vorgabe aus. Eingabe: Fremdtext wird gekapselt (`kapsel.mjs`), Personen erscheinen nur unter Aliassen (`alias.mjs`), Leckprüfung (`leckpruefung.mjs`). Ausgabe der Erklärer: Befundarten zu Schutz, Einschränkung, Vorsorge und Abwesenheit nennen nie Art oder Grund; jede Erklärung trägt den Hinweis „rechtlich nicht geprüft“.
+
+### 6.5 Was nicht dokumentiert oder nicht nachgewiesen ist
+
+Fairness- und Diskriminierungsprüfung (Abschnitt 4 Nr. 6): kein Nachweis. Laufzeitverhalten auf der Produktion, Zweckbestimmung je Betrieb, Klassifizierung nach Art. 6 und Anhang III, Angaben zu Anbieter, AVV und DSFA: offen (Abschnitt 5, `dsfa-screening.md`, `auftragsverarbeitung.md`).

@@ -29,7 +29,7 @@
 
 Standardmäßig an ist nur zulässig, wenn diese vier Dinge vorher stehen:
 
-1. **Auftragsverarbeitung:** Anthropic steht von Anfang an als Unterauftragsverarbeiter in AVV, Anlage 2, mit Verarbeitungsort, Drittlandgrundlage und der Zusage „kein Training“. Datenschutzerklärung und Verarbeitungsverzeichnis werden angepasst.
+1. **Auftragsverarbeitung:** Ein KI-Anbieter müsste vor jeder Anbindung als Unterauftragsverarbeiter in AVV, Anlage 2, stehen, mit Verarbeitungsort, Drittlandgrundlage und der Zusage „kein Training“. Datenschutzerklärung und Verarbeitungsverzeichnis würden angepasst. **Stand 15.12.2026:** Die Anbieterentscheidung ist offen; kein Anbieter ist genehmigt oder angebunden (`rechtliches/auftragsverarbeitung.md`, Anlage 2: „nicht aktiv, nicht genehmigt“; `rechtliches/ki-verordnung-intelligence.md`). Diese Voraussetzung ist Soll-Spezifikation, keine Entscheidung.
 2. **Mitbestimmung:** Bei der Ersteinrichtung fragt CENTRIC: „Gibt es einen Betriebsrat, Personalrat oder eine MAV?“ Bei **Ja** bleibt Intelligence **pausiert**, bis die Betriebsleitung bestätigt, dass eine Vereinbarung vorliegt. Die Muster-Betriebsvereinbarung ist dort verlinkt. Bei **Nein** ist Intelligence sofort aktiv. Begründung: § 87 Abs. 1 Nr. 6 BetrVG bzw. MAVO/MVG verlangt die Beteiligung **vor** der Einführung.
 3. **Information der Beschäftigten:** Ein Text liegt bereit (Spezifikation, Abschnitt App-Texte), und KI-gestützte Inhalte sind als solche gekennzeichnet.
 4. **Notschalter beim Anbieter:** Er schaltet Intelligence für alle oder einzelne Betriebe ab. Planung und Prüfung bleiben dabei voll nutzbar.
