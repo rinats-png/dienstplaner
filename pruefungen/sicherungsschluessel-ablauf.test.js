@@ -541,3 +541,189 @@ describe("schluesselEpocheLesen: nur lesen", () => {
     expect(await E.schluesselEpocheLesen({ ablage: boese })).toEqual({ ok: false, grund: "nicht-lesbar" });
   });
 });
+
+/* ==========================================================================
+   Mutationsprüfung mu1 (Stabilisierung 15.12.2026): Grenzen der Vermerk- und Ablaufrechnung, die die Tests bisher nur
+   zwischen den Grenzen prüften. Jeder Test benennt die Rechnung, die er bindet.
+   ========================================================================== */
+describe("Mutationsprüfung mu1: Grenzen der Ablaufrechnung", () => {
+  /** Die Datensicherung eines frischen Betriebs wird zur Zeit `wann` aus Systemgrund widerrufen (Vermerk `am` = wann). */
+  async function widerrufenUm(was, wann) {
+    zeitStellen(0);
+    const b = await Z.arbeitsbereich(was);
+    const roh = await anlegen(b);
+    await SK.schluesselWiderrufen(`sk:${hash(roh)}`, await satz(roh), "sicherheitsreset", { jetzt: () => wann });
+    return b;
+  }
+  const status2 = (ms2) => AB.sicherungsschluesselAblauf({ ablage: Z.ablageArbeit(), jetzt: () => ms2 });
+
+  it("ein Systemgrund-Vermerk gilt genau 30 Tage als aktuelle Unterbrechung, nicht eine Millisekunde länger", async () => {
+    const b = await widerrufenUm("ab-mu1-fenster", T0);
+    const genau = await status2(T0 + 30 * TAG);
+    expect(kette(genau, b)).toMatchObject({ stufe: "unterbrochen", grund: "sicherheitsreset" });
+    expect(meldungenVon(genau, b)).toHaveLength(1);
+    const danach = await status2(T0 + 30 * TAG + 1);
+    expect(betriebVon(danach, b), "30 Tage und eine Millisekunde: keine Meldung mehr").toBeUndefined();
+    expect(meldungenVon(danach, b)).toEqual([]);
+  }, LIMIT);
+
+  it("ein Vermerk mit Zeit in der Zukunft (mehr als ein Tag Uhrabweichung) zählt nicht, bei genau einem Tag schon", async () => {
+    const weit = await widerrufenUm("ab-mu1-zukunft", T0 + TAG + 1);
+    expect(betriebVon(await status2(T0), weit), "mehr als ein Tag voraus: ignoriert").toBeUndefined();
+    const knapp = await widerrufenUm("ab-mu1-zukunft2", T0 + TAG);
+    expect(kette(await status2(T0), knapp)).toMatchObject({ stufe: "unterbrochen", grund: "sicherheitsreset" });
+  }, LIMIT);
+
+  it("ein Ablauf mehr als 400 Tage in der Zukunft ist beschädigt (unbekannt), genau 400 Tage noch nicht", async () => {
+    zeitStellen(0);
+    const b = await Z.arbeitsbereich("ab-mu1-defekt");
+    const roh = await anlegen(b);
+    await aendern(roh, { bis: T0 + 450 * TAG });
+    const r450 = await status(0);
+    expect(betriebVon(r450, b)).toMatchObject({ stufe: "unbekannt", grund: "schluessel-defekt" });
+    expect(meldungenVon(r450, b).map((m) => m.art)).toEqual(["sk-ablauf-unbekannt"]);
+    await aendern(roh, { bis: T0 + 400 * TAG });
+    const r400 = await status(0);
+    expect(betriebVon(r400, b).stufe, "400 Tage: überlang (Hinweis), aber lesbar").toBe("hinweis");
+    expect(meldungenVon(r400, b)).toEqual([]);
+  }, LIMIT);
+  it("ein Schlüssel, der genau jetzt abläuft, gilt noch (dringend, 0 Tage); eine Millisekunde später ist die Kette unterbrochen", async () => {
+    zeitStellen(0);
+    const b = await Z.arbeitsbereich("ab-mu1-genau");
+    await spaeter(b, 0, 10);
+    expect(kette(await status2(T0 + 10 * TAG), b)).toMatchObject({ stufe: "dringend", tageBis: 0 });
+    expect(kette(await status2(T0 + 10 * TAG + 1), b)).toMatchObject({ stufe: "unterbrochen", tageBis: null });
+  }, LIMIT);
+
+  it("ein Schlüssel aus einer anderen Epoche (zurückgespielte Ablage) zählt nicht und hält die Kette nicht", async () => {
+    zeitStellen(0);
+    const b = await Z.arbeitsbereich("ab-mu1-epoche");
+    const roh = await anlegen(b);
+    await aendern(roh, { epoche: "f".repeat(32) });
+    const r = await status(1);
+    expect(kette(r, b)).toMatchObject({ stufe: "unterbrochen" });
+    expect(kette(r, b).schluessel[0].zustand).toBe("ohne-wirkung");
+  }, LIMIT);
+
+  it("ein Schlüssel ohne Ersteller (null oder fehlend) zählt nicht", async () => {
+    zeitStellen(0);
+    for (const [was, felder] of [["null", { ersteller: null }], ["fehlend", null]]) {
+      const b = await Z.arbeitsbereich(`ab-mu1-ersteller-${was}`);
+      const roh = await anlegen(b);
+      if (felder) await aendern(roh, felder);
+      else { const { ersteller, ...rest } = await satz(roh); await Z.ablageArbeit().setJSON(`sk:${hash(roh)}`, rest); }
+      const r = await status(1);
+      expect(kette(r, b), was).toMatchObject({ stufe: "unterbrochen" });
+      expect(kette(r, b).schluessel[0].zustand, was).toBe("ohne-wirkung");
+    }
+  }, LIMIT);
+
+  it("ein widerrufener Schlüssel, dessen Datensatz wieder auftaucht, zählt nicht: der Vermerk entscheidet", async () => {
+    zeitStellen(0);
+    const b = await Z.arbeitsbereich("ab-mu1-vermerk");
+    const roh = await anlegen(b);
+    const sk = await satz(roh);
+    await SK.schluesselWiderrufen(`sk:${hash(roh)}`, sk, "sicherheitsreset");
+    await Z.ablageArbeit().setJSON(`sk:${hash(roh)}`, sk);
+    const r = await status(1);
+    expect(kette(r, b)).toMatchObject({ stufe: "unterbrochen", grund: "sicherheitsreset" });
+    expect(kette(r, b).schluessel).toEqual([]);
+  }, LIMIT);
+});
+
+/* Mutationsprüfung mu1: Anfangs- und Fehlerzustände der Schlüsselepoche (schluesselepoche.mjs), jeweils mit eigener
+   Ablage im Speicher und eigenem Zustandsverzeichnis. */
+describe("Mutationsprüfung mu1: Schlüsselepoche und Widerruf, Anfangs- und Fehlerzustände", () => {
+  let verz;
+  let alt;
+  let n = 0;
+  const speicher = () => {
+    const m = new Map();
+    return { m, sperre: new Set(),
+      get: async (k) => (m.has(k) ? structuredClone(m.get(k)) : null),
+      setJSON: async function (k, v) { if (this.sperre.has(k)) throw new Error("nicht beschreibbar"); m.set(k, structuredClone(v)); },
+      delete: async (k) => { m.delete(k); },
+      list: async ({ prefix }) => ({ blobs: [...m.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })) }) };
+  };
+  beforeAll(async () => {
+    alt = process.env.CENTRIC_ZUSTAND;
+    verz = await mkdtemp(path.join(tmpdir(), "centric-skmu1-zustand-"));
+  });
+  afterAll(async () => {
+    if (alt === undefined) delete process.env.CENTRIC_ZUSTAND; else process.env.CENTRIC_ZUSTAND = alt;
+    await rm(verz, { recursive: true, force: true });
+  });
+  beforeEach(() => { process.env.CENTRIC_ZUSTAND = path.join(verz, `z${++n}`); });
+  const skSatz = (epoche) => ({ bestand: "r", mandantId: "m1", bis: Date.now() + 30 * TAG, ...(epoche ? { epoche } : {}) });
+  const SK1 = `sk:${"a".repeat(64)}`;
+
+  it("erste Epoche: ein Altschlüssel ohne Epoche bleibt liegen (er gilt nicht, wird aber erst beim Gebrauch beendet)", async () => {
+    const a = speicher();
+    a.m.set(SK1, skSatz(null));
+    const r = await E.schluesselEpoche({ ablage: a });
+    expect(r.erneuert).toBe("erstmals");
+    expect(a.m.has(SK1), "nicht widerrufen").toBe(true);
+    expect(a.m.has(`skw:${"a".repeat(64)}`), "kein Vermerk").toBe(false);
+  });
+
+  it("bindungErneuern ohne Epoche und ohne Bindung (nurWennVorhanden): nichts wird angelegt", async () => {
+    const a = speicher();
+    expect(await E.bindungErneuern({ ablage: a, nurWennVorhanden: true })).toEqual({ erneuert: false });
+    expect(a.m.size, "keine Bindung geschrieben").toBe(0);
+    await expect(readFile(path.join(E.zustandsVerzeichnis(), E.EPOCHE_DATEI))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("scheitert das Schreiben der Bindung, bleibt E vorn: die nächste Abfrage meldet eine Unstimmigkeit, nicht ok", async () => {
+    const a = speicher();
+    const erste = await E.schluesselEpoche({ ablage: a });
+    expect((await E.schluesselEpocheLesen({ ablage: a })).ok).toBe(true);
+    a.sperre.add(E.BINDUNG_SCHLUESSEL);
+    await expect(E.bindungErneuern({ ablage: a })).rejects.toThrow(/Schlüsselbindung nicht schreibbar/);
+    expect(await E.schluesselEpocheLesen({ ablage: a })).toEqual({ ok: false, grund: "ablage-zurueckgespielt" });
+    a.sperre.clear();
+    expect((await E.schluesselEpoche({ ablage: a })).epoche, "neue Epoche statt der alten").not.toBe(erste.epoche);
+  });
+
+  it("passt die Bindung nicht zur Epoche, wird bei bindungErneuern eine NEUE Epoche begonnen und der Schlüssel der alten widerrufen", async () => {
+    const a = speicher();
+    const erste = await E.schluesselEpoche({ ablage: a });
+    a.m.set(SK1, skSatz(erste.epoche));
+    a.m.set(E.BINDUNG_SCHLUESSEL, { bindung: "0".repeat(32) });   // eine zurückgespielte Ablage
+    const r = await E.bindungErneuern({ ablage: a });
+    expect(r).toMatchObject({ erneuert: true, neueEpoche: true });
+    expect(a.m.has(SK1), "der Schlüssel der alten Epoche ist beendet").toBe(false);
+    expect(a.m.get(`skw:${"a".repeat(64)}`)).toMatchObject({ grund: "ablage-wiederhergestellt" });
+    const lesen = await E.schluesselEpocheLesen({ ablage: a });
+    expect(lesen.ok).toBe(true);
+    expect(lesen.epoche, "wirklich eine neue Epoche").not.toBe(erste.epoche);
+  });
+  it("schluesselWiderrufen: lässt sich die Bindung nicht erneuern, wird der Widerruf nicht als vollständig gemeldet", async () => {
+    const a = speicher();
+    await E.schluesselEpoche({ ablage: a });
+    a.sperre.add(E.BINDUNG_SCHLUESSEL);
+    const sk = { bestand: "r", mandantId: "m1", bis: Date.now() + 30 * TAG, epoche: "x" };
+    a.m.set(SK1, sk);
+    expect(await SK.schluesselWiderrufen(SK1, sk, "sicherheitsreset", { ablage: a })).toBe("ohne-bindung");
+    expect(a.m.has(SK1), "der Schlüssel ist trotzdem gelöscht").toBe(false);
+    expect(a.m.get(`skw:${"a".repeat(64)}`), "und der Vermerk steht").toMatchObject({ grund: "sicherheitsreset" });
+  });
+
+  it("schluesselWiderrufen ohne bestehende Epoche legt keine an", async () => {
+    const a = speicher();
+    const sk = { bestand: "r", mandantId: "m1", bis: Date.now() + 30 * TAG };
+    a.m.set(SK1, sk);
+    expect(await SK.schluesselWiderrufen(SK1, sk, "sicherheitsreset", { ablage: a })).toBe("voll");
+    expect(a.m.has(E.BINDUNG_SCHLUESSEL), "keine Bindung angelegt").toBe(false);
+    await expect(readFile(path.join(E.zustandsVerzeichnis(), E.EPOCHE_DATEI))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("schluesselWiderrufen: nur Ablageschlüssel sk:… werden widerrufen, nichts anderes (auch kein Vermerk skw:… oder Index)", async () => {
+    const a = speicher();
+    a.m.set("skw:abc", { grund: "x" });
+    a.m.set("skraum:r:abc", { x: 1 });
+    for (const schluessel of ["skw:abc", "skraum:r:abc", "abc", "", 7]) {
+      expect(await SK.schluesselWiderrufen(schluessel, { bestand: "r", mandantId: "m1" }, "sicherheitsreset", { ablage: a })).toBe(false);
+    }
+    expect([...a.m.keys()].sort(), "nichts gelöscht oder geschrieben").toEqual(["skraum:r:abc", "skw:abc"]);
+  });
+});
