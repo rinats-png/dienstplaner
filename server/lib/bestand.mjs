@@ -563,7 +563,7 @@ async function mitLesecache(store, raum, einmal) {
  * eine 503, und nichts wird auf Grund einer Lücke entschieden.
  */
 export function voruebergehend(e) {
-  return !!e && [BESTAND_UNLESBAR, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, LESEN_BELEGT].includes(/** @type {any} */ (e).code);
+  return !!e && [BESTAND_UNLESBAR, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, LESEN_BELEGT, KORREKTUR_SPEICHER].includes(/** @type {any} */ (e).code);
 }
 
 async function zusammenbauen({ kern, alt, scherben, etags }, raum, streng, segmente = false) {
@@ -634,7 +634,21 @@ export async function platzFuerGanzenStand(store, raum) {
   const h = LESEGRENZE.heap ? LESEGRENZE.heap() : v8.getHeapStatistics();
   const bytes = await raumGroesse(store, raum);
   if (!bytes || bytes * GANZER_STAND_FAKTOR <= h.heap_size_limit) return;
-  throw Object.assign(new Error(`${raum}: Bestand zu groß für den Speicher`), { code: KORREKTUR_SPEICHER });
+  /* zuGross: dauerhafte Bedingung (Größe gegen Grenze), kein vorübergehender Engpass — ein neuer Versuch hilft nicht. */
+  throw Object.assign(new Error(`${raum}: Bestand zu groß für den Speicher`), { code: KORREKTUR_SPEICHER, zuGross: true });
+}
+
+/** Ab diesem Anteil der Heapgrenze (Bestand auf der Platte) liest die Sitzungsprüfung einer Abschlussaktion nur den Kern. */
+export const KERN_SITZUNG_ANTEIL = 0.25;
+
+/**
+ * Ist der Bestand so groß, dass er nicht zweimal gleichzeitig im Heap liegen soll (einmal für die Sitzungsprüfung, einmal
+ * unter der Raumsperre)? Dann liest die Sitzungsprüfung nur den Kern. Kleine Bestände lesen wie bisher.
+ */
+export async function bestandGrossFuerZweimal(store, raum) {
+  const h = LESEGRENZE.heap ? LESEGRENZE.heap() : v8.getHeapStatistics();
+  const bytes = await raumGroesse(store, raum);
+  return !!bytes && bytes > h.heap_size_limit * KERN_SITZUNG_ANTEIL;
 }
 
 /** Vor der Rechnung: Reicht der Heap dafür voraussichtlich nicht, wird abgesagt, bevor etwas geschrieben ist. */

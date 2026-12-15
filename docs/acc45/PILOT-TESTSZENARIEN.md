@@ -37,7 +37,7 @@ sobald Testmandant vorhanden; `Modul:<WP>` = erst nach Freischaltung des Moduls;
 | PS-P-08 | Stempelkorrektur durch Antrag und Freigabe | Leitung | WP-06,WP-14 | Zeiterfassung | Kern | geplant |
 | PS-P-09 | Monatsabschluss mit Pausenprüfung und Lohnexport | Leitung | WP-16,WP-16c | Monatsabschluss | Kern (WP-16 noch Review) | geplant |
 | PS-P-10 | Geteilter Dienst mit zwei Stempelpaaren | Mitarbeitende | WP-19.7,WP-07 | Offline-Stempeln | Modul:WP-19.7 | geplant |
-| PS-P-11 | Betriebsrat-Auswertung nur aggregiert, Mindestgruppe 3 | Betriebsrat | WP-27,WP-43 | Datenschutz | Kern | geplant |
+| PS-P-11 | Betriebsrat-Auswertung nur aggregiert, Mindestgruppe 5 | Betriebsrat | WP-27,WP-43 | Datenschutz | Kern | geplant |
 | PS-P-12 | Besetzungsnachweis exportieren, Sichten je Rolle | Leitung | WP-26,WP-43,WP-19.4 | Export | Kern, teils Modul:WP-19.4 | geplant |
 | PS-S-01 | Objekt mit Posten anlegen, Sollbesetzung | Planung | WP-19.1 | Planung | Modul:WP-19.1 | geplant |
 | PS-S-02 | Posten ohne Mindestqualifikation besetzt: Hinweis, keine Sperre | Planung | WP-11,WP-19.1 | Besetzung | Modul:WP-19.1 | geplant |
@@ -118,6 +118,8 @@ erwartet nach dem Ausfall von `MA-P01` „keine FK im Dienst", obwohl `MA-P02` (
   verschwindet der Befund; die Fachkraftbedingung (mind. 1 FK) bleibt erfüllt.
 - **Abgrenzung:** Keine automatische Sperre. Wird die Unterdeckung bewusst belassen, ist sie mit Begründung zu
   dokumentieren (dokumentierte Unterdeckung).
+- **Vermerk 2026-12-15 (Seed):** `MA-P12` steht im Seed schon an Tag 4 im Frühdienst; die Umbesetzung in Schritt 4 führt dort zu einer
+  Unterdeckung. Der Befund gilt für den Betrieb (Soll 9, Seed 3+2+2 = 7), nicht je Wohnbereich; `WB-C` ist ebenfalls knapp.
 
 ### PS-P-02 Krankmeldung Frühdienst, Ersatzsuche mit Schutzprüfung
 
@@ -233,6 +235,11 @@ erwartet nach dem Ausfall von `MA-P01` „keine FK im Dienst", obwohl `MA-P02` (
   protokolliert). Der Export enthält nur abgeschlossene Zeiten. Schritt 5: Änderung nur über Korrekturrevision mit
   Differenz und Korrekturexport (WP-16c, derzeit blockiert; Szenario bis dahin nur bis Schritt 4 ausführbar).
 - **Rückfrage an Pilot A:** Welches Exportformat verlangt die Lohnabrechnung (siehe `PILOT-ERHEBUNG-PFLEGE.md`, 7.3)?
+- **Vermerk 2026-12-15 (Produkt):** Die Ist-Zeit entsteht schon beim Ausstempeln; der Weg „Zeit bestätigen“ danach wird mit 422
+  („erst nach dem Dienst“) abgewiesen, einen zusätzlichen Bestätigungsschritt gibt es nicht. Eine kurze Pause (15 statt 30 min)
+  ist ein Hinweis mit Stempelkennzeichen, kein Prüffall des Monatsabschlusses; Prüffälle sind unvollständige Stempel,
+  Ist-Zeiten zur Prüfung und offene Anträge. Der Lohnexport setzt eine vorher in der Oberfläche erzeugte Ausgabe voraus und ist
+  nur im Browser spielbar.
 
 ### PS-P-10 Geteilter Dienst mit zwei Stempelpaaren
 
@@ -248,7 +255,7 @@ erwartet nach dem Ausfall von `MA-P01` „keine FK im Dienst", obwohl `MA-P02` (
 - **Vermerk 2026-12-12:** Das Modul „Geteilte Dienste" gehört nur zum Paket Klinik; SD-P (Pflege) kann Schritt 1 derzeit
   nicht ausführen. Zwei Stempelpaare je Tag sind noch nicht angebunden. Der Seed legt nur die Ausgangsdaten an.
 
-### PS-P-11 Betriebsrat-Auswertung nur aggregiert, Mindestgruppe 3
+### PS-P-11 Betriebsrat-Auswertung nur aggregiert, Mindestgruppe 5
 
 - **Rolle:** Betriebsrat · **WP:** WP-27, WP-43 · **Voraussetzung:** Kern
 - **Ausgangsdaten:** SD-P; Auswertungszeitraum Referenzmonat; eine Gruppe mit 2 Personen, eine mit 5 Personen.
@@ -257,7 +264,7 @@ erwartet nach dem Ausfall von `MA-P01` „keine FK im Dienst", obwohl `MA-P02` (
   2. Zahlen für die Gruppe mit 5 Personen ansehen.
   3. Zahlen für die Gruppe mit 2 Personen ansehen.
   4. Versuchen, Einzelstempel oder Einzelpläne aufzurufen.
-- **Erwartet:** Gruppe 5: Aggregate. Gruppe 2: unterdrückt (Mindestgruppe 3). Kein Zugriff auf Einzelstempel oder
+- **Erwartet:** Gruppe 5: Aggregate. Gruppe 2: unterdrückt (Mindestgruppe 5, Betreiberentscheidung 2026-11-29). Kein Zugriff auf Einzelstempel oder
   personenbezogene Zeiten; Abfrage wird abgewiesen, nicht leer angezeigt.
 - **Vermerk 2026-12-12:** Seit der Betreiberentscheidung vom 2026-11-29 ist die Mindestgruppe 5 (nicht 3); Gruppe 5 und
   Gruppe 2 verhalten sich wie beschrieben. Eine Gruppe ist im Produkt eine Einheit (Seed: `GR-2`, `GR-5`). Wegen der
@@ -449,6 +456,8 @@ wieder; welche Nachweise im Betrieb tatsächlich gelten, ist Gegenstand der Erhe
   4. Als Betriebsrat Auswertung ansehen (nur Aggregat).
 - **Erwartet:** Eigener Bereich sichtbar, ohne Stempelgrund; fremder Bereich nicht abrufbar (Abweisung, nicht leere Anzeige);
   bei geschützten Ist-Zeiten „nicht verfügbar" statt Planzeit (Hotfix-Stand H8+); Betriebsrat nur Aggregat.
+- **Vermerk 2026-12-15 (Seed):** Der „Bereich“ der Schichtverantwortung ist im Seed die Schichtgruppe (`SG-1`/`SG-2`), nicht das
+  Objekt; die Zuständigkeit für `OBJ-1` ist über `SG-1` zu prüfen.
 
 ---
 

@@ -511,14 +511,16 @@ describe.skipIf(!BASH)("BE-3: eigener Sicherungsjob (Stub-restic, lokales Reposi
     expect(st.letzte_erfolgreiche, "letzte erfolgreiche Sicherung bleibt stehen").toMatch(/^\d{4}-/);
     expect(await snapshots(), "kein neuer Snapshot").toHaveLength(2);
     expect((await stubLog()).split("restic backup").length).toBe(vorher);
-    /* /gesund warnt; nichts wird gesperrt. */
+    /* /gesund warnt; P0 (Betreiberentscheidung 3, 15.12.2026): Codes und Konten bleiben NICHT offen (503, auch nach
+       Neustart), bis vereinigt und mit `widerrufstand-freigeben` freigegeben ist (nächster Fall). Nichts wird widerrufen. */
     s = await starten({ env: { CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS: STATUS() } });
     try {
       const g = await gesundDetail(s);
       expect(g.pruefungen.widerrufbuchsicherung.stufe).toBe("warnung");
       expect(g.pruefungen.widerrufbuchsicherung.text).toMatch(/widerrufbuch-vereinen/);
-      expect(await codeAnmelden(s, "C2"), "Anmeldungen bleiben offen").toBe(200);
-      expect(await kontoAnmelden(s, "A2")).toBe(200);
+      expect(await codeAnmelden(s, "C2"), "Anmeldungen gesperrt (vorübergehend)").toBe(503);
+      expect(await kontoAnmelden(s, "A2")).toBe(503);
+      expect(s.log()).toMatch(/ALARM Widerrufstand: .*Quelle letzte-kopie/);
     } finally { await s.stoppen(); }
   }, LIMIT);
 
@@ -559,6 +561,10 @@ describe.skipIf(!BASH)("BE-3: eigener Sicherungsjob (Stub-restic, lokales Reposi
     expect((await roh("codes")).equals(vorher.codes)).toBe(true);
     expect((await roh("konten")).equals(vorher.konten)).toBe(true);
     expect(await sicherungsOrdner()).toHaveLength(vorherSicherungen.length + 1);
+    /* P0: Die Sperre nach dem erkannten Rücksprung hebt nur die Freigabe auf — sie prüft, dass die Kopie ganz enthalten ist. */
+    const f = werkzeug(["widerrufstand-freigeben", "--zustand", ZUSTAND, "--daten", DATEN, "--aktenzeichen", "PRUEF-BE3-P0R",
+      "--kopie", kopie, "--ohne-serverpruefung"]);
+    expect(f.code, f.aus).toBe(0);
     /* Der Server zieht die Ablage nach: C1 und A1 bleiben widerrufen, die übrigen unberührt. */
     const s = await starten();
     try {

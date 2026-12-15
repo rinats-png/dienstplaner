@@ -629,8 +629,9 @@ Vorwarnung: `sicherungsschluesselAblauf()` (`server/lib/sicherungsschluessel-abl
 die Stufe `ok`, `hinweis`, `bald` (Datensicherung 30 Tage, Lohnabrechnung 21 Tage vor Ablauf), `dringend` (7 Tage)
 oder `unterbrochen` (kein wirksamer Schlüssel mehr; nach 30 Tagen `ruhend`) samt Meldungen mit fester `id` für das
 Begrenzen von Wiederholungen. Sie liest nur, versendet nichts und nennt nur die achtstellige Kennung. Der Dienst für die
-Alarmierung (Worker) ruft sie auf. **Die Vorwarnung wirkt erst mit diesem Anschluss an die Alarmierung** (Betreiberentscheidung 8); bis dahin
-ist nur die Datenfunktion bereitgestellt und es gibt **keine automatische Vorwarnung**: Dann den Ablauf in der
+Alarmierung ruft sie auf: das Werkzeug `werkzeug/sicherung-alarm.mjs` (docs/BETRIEB-SICHERUNGSALARM.md) mit `--schluessel-modul`, nur lesend.
+**Die Vorwarnung wirkt erst, wenn dieser Alarmlauf auf dem Server eingerichtet ist** (Betreiberentscheidung 8; Einrichtung nur mit Freigabe,
+Schalter `ALARM_SCHLUESSEL=ja`). Bis dahin gibt es **keine automatische Vorwarnung**: Dann den Ablauf in der
 Liste der Leitung (`gueltigBis`) im Kalender führen und die Verkürzung nicht ohne diesen Anschluss in Betrieb nehmen. Ist die Ablage nicht lesbar, ein Schlüssel unlesbar oder sein Ablauf unbrauchbar, ist der Status `unbekannt`, nicht `ok`. Sind schon fünf
 Schlüssel aktiv und einer in der Warnzone, meldet sie zusätzlich `sk-erneuerung-blockiert` (das Anlegen würde 409 liefern; erst einen
 nicht mehr benötigten widerrufen). Widerrufsvermerke werden je Zweck ausgewertet: Ein Systemgrund bei der Datensicherung bleibt
@@ -910,7 +911,8 @@ Startprotokoll `Passwörter: n abgelöste im Buch, m in der Ablage zurückgesetz
   erkennen, ob die Bücher aktuell sind, und bricht dann ab. Vorher bei gestopptem Dienst
   `… ablage-sicherung.mjs widerrufstand --zustand /zustand` aufrufen (bzw. die getrennt festgehaltene Marke nehmen) und
   beim Wiederherstellen `--widerrufstand <Marke>` angeben. Ohne verlässlichen Stand: `--ohne-widerrufstand
-  <Aktenzeichen>` — dann gilt kein alter Zugang (BETRIEBSHANDBUCH.md §5.2a).
+  <Aktenzeichen>` — dann gilt kein alter Zugang (BETRIEBSHANDBUCH.md §5.2a). Nach `--widerrufstand` startet der
+  Server gesperrt bis `widerrufstand-freigeben` mit der jüngsten Kopie außer Haus (BETRIEBSHANDBUCH.md §5.2a).
 - **Mit `--zustand` wiederherstellen** (Weg 2 über `docker compose run` sieht
   `CENTRIC_ZUSTAND=/zustand` von selbst; bei Weg 1 `-v "$PWD/zustand:/zustand"
   -e CENTRIC_ZUSTAND=/zustand` ergänzen). Das Werkzeug übernimmt dann vor dem Tausch alles,
@@ -926,6 +928,10 @@ Startprotokoll `Passwörter: n abgelöste im Buch, m in der Ablage zurückgesetz
   diese Fassung einmal starten), **erst dann** auf das ältere Bild zurück. Nie mit dem
   Werkzeug eines älteren Bildes wiederherstellen und gleich das ältere Bild starten — dann
   lebt ein widerrufener Code wieder auf (Gegenprobe im Test).
+  **Widerrufstand-Sperre (P0):** Ein Bild vor P0 kennt die Sperre nach einem Rücksprung nicht und **ignoriert sie** —
+  es öffnet alle Zugänge wieder. Bei offener Sperre (`ALARM Widerrufstand`, `zustand/widerrufstand-sperre.json` ohne
+  `freigabe`) daher **kein Zurückrollen auf ein Bild vor P0**; erst freigeben (BETRIEBSHANDBUCH.md §5.2a). Geschützt ist nur
+  mit einem Bild ab P0.
 - **Widerruf und Buch:** Ein Widerruf wirkt sofort in `data/` (Sperre, Sitzungen enden),
   erst danach wird das Buch geschrieben. Antwortet die App mit „Widerruf wirksam,
   Widerrufbuch nicht beschrieben“ oder meldet `/gesund` die Prüfung `widerrufbuch`:

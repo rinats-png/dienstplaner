@@ -205,6 +205,18 @@ function erstanmeldefrist(szenario, x) {
   expect(JSON.stringify(x), `${szenario}: B-9 nur an Leitungscodes`).not.toContain("\"erstanmeldungBis\"");
 }
 
+/** B-10 (Betreiberentscheidung 15.12.2026 Nr. 9): Höchstlaufzeit eines Sicherungsschlüssels zur Datensicherung 180 statt
+ *  365 Tage (lib/sicherungsschluessel.mjs; geprüft in sicherungsschluessel-laufzeit.test.js). Genau dieser Wert in der
+ *  Antwort beim Anlegen fällt aus dem Vergleich; jeder andere Wert ist rot. */
+function sicherungslaufzeit(szenario, x) {
+  for (const s of x.schritte || []) {
+    if (s.schritt === "Sicherungsschlüssel anlegen" && s.status === 200 && s.rumpf && s.rumpf.hoechstTage !== undefined) {
+      expect(s.rumpf.hoechstTage, `${szenario}: B-10 hoechstTage`).toBe(180);
+      s.rumpf.hoechstTage = 365;
+    }
+  }
+}
+
 function bereinigt(szenario, ist) {
   const x = kopie(ist);
   personenstempel(szenario, x);
@@ -215,6 +227,7 @@ function bereinigt(szenario, ist) {
   anmeldevermerk(szenario, x);
   erstanmeldefrist(szenario, x);
   schluesselumfang(szenario, x);
+  sicherungslaufzeit(szenario, x);
   loeschvorschau(szenario, x);
   return x;
 }

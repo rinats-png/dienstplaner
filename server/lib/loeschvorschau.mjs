@@ -29,7 +29,7 @@ export const GEZAEHLT = Object.freeze({
     "feedperson", "erstleitung-marke", "erstleitung-regime",
     "fruehere-kennungen"],
 });
-export const FLUECHTIG = Object.freeze(["zustellclaim", "zustellwarte", "zustellquote", "mailbestcode", "teilanfrage", "brist", "aenderungsstand"]);
+export const FLUECHTIG = Object.freeze(["zustellclaim", "zustellwarte", "zustellquote", "mailbestcode", "teilanfrage", "brist", "aenderungsstand", "datenrettung"]);
 /* Schlüssel ohne Raum im Namen: am Feld des Eintrags erkannt, wie in raumloeschung.mjs. */
 const NACH_FELD = [["feed:", "bestand"], ["identitaetsklaerung:", "raum"], ["personenverknuepfung:", "raum"], ["personentrennung:", "raum"],
   ["einladung:", "raum"], ["rueckrufweg:", "raum"], ["vertretung:", "raum"]];

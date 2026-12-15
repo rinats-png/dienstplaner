@@ -33,6 +33,7 @@
 
 import { unterRaumsperre, KONTEN_SPERRE, SELBSTSTARTS_SPERRE } from "./raumsperre.mjs";
 import { journalSchluessel } from "./bestand.mjs";
+import { fehlerBereinigen } from "./fehlertext.mjs";
 
 export { KONTEN_SPERRE };
 
@@ -41,7 +42,7 @@ export { KONTEN_SPERRE };
  *   fehler: Array<{ schluessel: string, grund: string }> }} Loeschergebnis
  */
 
-const grundVon = (e) => String((e && e.message) || e || "unbekannt").slice(0, 160);
+const grundVon = (e) => fehlerBereinigen(String((e && e.message) || e || "unbekannt").slice(0, 160));   // I13: ohne Inhaltsausschnitt
 
 /**
  * Löscht einen Datenraum vollständig.
@@ -143,8 +144,33 @@ export async function raumLoeschen(store, sitzungen, raum, opt = undefined) {
       for (const [s, k] of eigeneKonten) if (!k.gesperrt) await kontoSchreiben(store, s, W.gesperrtesKonto(k, "raumloeschung"));
     } catch (e2) { fehler.push({ schluessel: "konto:*", grund: grundVon(e2) }); }
   }
+  /* V21/N2 (RG): Der zweite Faktor eines Code-Zugangs des Raums (zweifaktor:<Prüfsumme aus dem Code>, kein Raumbezug im
+     Schlüssel) gehört zum Raum und blieb bisher liegen. Die Codes sind jetzt im Widerrufbuch; der Faktor geht über
+     zweifaktorAbschalten (Nachweise mit, Ablösung ins Buch, damit eine ältere Sicherung ihn nicht zurückbringt). Je Code
+     beide Arten (Betreiber- und Rollenzugang). Scheitert es, bleiben die Code-Einträge stehen: Nur über sie findet ein
+     erneuter Lauf den Faktor wieder (sein Schlüssel verrät den Raum nicht). */
+  /** @type {Set<string>} */ const faktorErledigt = new Set();
+  let faktorFehler = false;
+  const faktorenEntfernen = async (/** @type {Iterable<string>} */ codes) => {
+    let ids;
+    try {
+      const { betreiberZweifaktorId, rollenZweifaktorId } = await import("./betreiber-zweifaktor.mjs");
+      ids = (/** @type {string} */ s) => [betreiberZweifaktorId(s), rollenZweifaktorId(s)];
+    } catch (e) { faktorFehler = true; fehler.push({ schluessel: "zweifaktor:*", grund: grundVon(e) }); return; }
+    /* Je Code für sich: Ein Lesefehler an einem Faktor hält die übrigen nicht auf; der Fehler wird gemeldet (Review rg A2). */
+    for (const s of codes) {
+      if (faktorErledigt.has(s)) continue;
+      try {
+        const { zweifaktorAbschalten } = await import("./zweifaktor.mjs");
+        for (const id of ids(s))
+          if (await store.get(`zweifaktor:${id}`, { type: "json" })) { await zweifaktorAbschalten(store, id); geloescht++; }
+        faktorErledigt.add(s);
+      } catch (e) { faktorFehler = true; fehler.push({ schluessel: "zweifaktor:*", grund: grundVon(e) }); }
+    }
+  };
+  await faktorenEntfernen(eigeneKonten.map(([s]) => s));
   /** @type {Set<string>} */ const codesDesRaums = new Set(eigeneKonten.map(([s]) => s));
-  try {
+  if (!faktorFehler) try {
     await unterRaumsperre(KONTEN_SPERRE, async () => {
       const sammel = await store.get("konten", { type: "json" });
       if (sammel && typeof sammel === "object") {
@@ -167,7 +193,8 @@ export async function raumLoeschen(store, sitzungen, raum, opt = undefined) {
       if (k && k.bestand === raum) zuLoeschen.push(b.key.slice("konto:".length));
     }
   } catch (e) { fehler.push({ schluessel: "konto:*", grund: grundVon(e) }); }
-  for (const schl of zuLoeschen) await weg(`konto:${schl}`);
+  if (!faktorFehler) await faktorenEntfernen([...codesDesRaums, ...zuLoeschen]);
+  if (!faktorFehler) for (const schl of zuLoeschen) await weg(`konto:${schl}`);
   /* 2a'. Was nicht im Buch steht (Buch scheiterte, oder ein Code kam nach dem Lesen hinzu): jetzt eintragen, sonst als
          Nachtrag festhalten. Erst NACH dem Löschen — die Ablage ist dann schon sicher. */
   for (const s of zuLoeschen) codesDesRaums.add(s);
@@ -183,6 +210,10 @@ export async function raumLoeschen(store, sitzungen, raum, opt = undefined) {
       catch (e) { fehler.push({ schluessel: W.NACHTRAG_SCHLUESSEL, grund: grundVon(e) }); }
     }
   }
+
+  /* V21/N2 (RG): eine offene Datenrettungsfreigabe (datenrettung:<raum>, höchstens eine Stunde gültig) gehört zum Raum. */
+  try { await store.delete(`datenrettung:${raum}`); }                // fehlt sie, ist nichts zu tun
+  catch (e) { fehler.push({ schluessel: `datenrettung:${raum}`, grund: grundVon(e) }); }
 
   /* 2c. E-M6/PR #281: Die Marken „Erstanmeldung festgelegt“ dieses Raums (erstleitung-marke:<raum>:<mandantId>) sind
          Daten des Raums und gehen mit. Nur exakt dieser Raum (Zerlegung, nicht bloß das Präfix — „r“ trifft nie „r-x“).

@@ -15,6 +15,19 @@ export async function nachweiseLesen(store, raum, mandantId) {
   return o && Array.isArray(o.eintraege) ? o.eintraege : [];
 }
 
+/**
+ * Wie nachweiseLesen, aber für Ausgaben (Vollausgabe, Auskunft, Betriebssicherung): Ist die Ablage da und hat nicht die
+ * erwartete Form, wird NICHT mit `[]` weitergemacht — sonst fehlten die Nachweise still in der Datei. Der Fehler trägt
+ * BESTAND_UNLESBAR (→ 503, nichts ausgegeben). Fehlt die Ablage ganz, gibt es keine Nachweise.
+ * @param {any} store @param {string} raum @param {string} mandantId @returns {Promise<any[]>}
+ */
+export async function nachweiseLesenStreng(store, raum, mandantId) {
+  const o = await store.get(nachweisSchluessel(raum, mandantId), { type: "json" });
+  if (o === null || o === undefined) return [];
+  if (!Array.isArray(o.eintraege)) throw Object.assign(new Error("Einsatznachweise: Ablage unlesbar"), { code: "BESTAND_UNLESBAR" });
+  return o.eintraege;
+}
+
 async function ablegen(store, raum, mandantId, eintraege) {
   const schluessel = nachweisSchluessel(raum, mandantId);
   if (eintraege.length) await store.setJSON(schluessel, { v: 1, mandantId, eintraege });

@@ -32,6 +32,7 @@ import { schichtmodellWirkungSetzen, schichtmodellStichtagSetzen, stichtagGuelti
 import { teilSpeichern, teilEntscheiden, sicherungInhalt, sitzungsAbdruck, ruhig as teilRuhig } from "./app/teilweg-steuerung.js";
 import { vollUeberFenster } from "./app/lesefenster.js";
 import { istNachtragAbsage, nachtragLage, nachtragGruende, NACHTRAG_ZELLEN_MAX } from "./lib/plan-nachtrag.js";
+import { satzBei503, satzDerZugangsabsage, LAST_CODES, MONAT_ABGESCHLOSSEN_CODE } from "./lib/fehlertext.js";
 
 const SCHLUESSEL = "centric:token";
 const GEMERKT = "centric:gemerkt";
@@ -283,7 +284,13 @@ async function zugangAntwort(anfrage, vorgabe, offen = KEIN_NETZ) {
   if (a.status === 429)
     throw fehler(`Zu viele Versuche. ${(d && d.text) || "Bitte warte einen Moment und versuche es erneut."}`, 429);
   if (!d && (a.ok || a.status >= 500)) throw fehler(offen, a.status);
-  const f = fehler((d && d.fehler) || vorgabe, a.status);
+  /* Stabilisierung 15.12.: Bei 403 (Zugang ruht, zurückgezogen), 409 und 503 (Sperre, Last) gehört der Hinweis des Servers
+     („Bitte wende dich an die Organisationsleitung.“) dazu — vorher ging er verloren. */
+  const satz = satzDerZugangsabsage(a.status, d);
+  const f = fehler(satz || vorgabe, a.status);
+  /* 503 mit Satz des Servers: Der Server hat geantwortet und nennt den Grund — kein unklarer Ausgang (die Einladung wird dabei nicht
+     verbraucht, ausgenommen NEU_EINLADEN, das der Satz selbst sagt). */
+  if (a.status === 503 && satz) /** @type {any} */ (f).erklaert503 = true;
   /* WP-32b: Betreibercode mit zweitem Faktor — die Maske fragt dann nach dem Code. */
   if (d && d.zweifaktor) /** @type {any} */ (f).zweifaktor = d.zweifaktor;
   throw f;
@@ -387,9 +394,12 @@ async function betreiberSenden(pfad, init, { gueltig, offen, vorgabe }) {
   if (a.ok && d && gueltig(d)) return d;
   if (a.ok || (a.status >= 500 && !(d && (d.text || (a.status !== 500 && d.fehler))))) throw unklar(a.status);
   /* 429: Der Text nennt nur die Wartezeit („Bitte in 30 Minuten …“) — ohne den Grund davor ist er unverständlich. */
-  const satz = (d && (d.text || d.fehler)) || vorgabe;
+  const satz = satzBei503(a.status, d) || (d && (d.text || d.fehler)) || vorgabe;
   const f = Object.assign(new Error(a.status === 429 && d && d.text ? `Zu viele Versuche. ${d.text}` : satz), { status: a.status, offen: false });
   for (const k of ["code", "grund", "zweifaktor"]) if (d && d[k]) /** @type {any} */ (f)[k] = d[k];
+  /* Sperre wirksam, aber nicht vollständig festgehalten (503 „Widerruf wirksam, Widerrufbuch nicht beschrieben“): Die Maske
+     muss wissen, dass der Zugang trotz der Fehlermeldung gesperrt ist. */
+  if (d && d.widerrufWirksam === true) /** @type {any} */ (f).widerrufWirksam = true;
   throw f;
 }
 
@@ -587,7 +597,7 @@ export async function lies() {
   }
   /* W144: 200 ohne lesbaren Rumpf (Verbindung mitten im Strom getrennt, ruf liefert dann daten null) ist ein Fehler
      wie jeder andere — nichts wird übernommen, auch kein ETag. */
-  if (status !== 200 || !daten) throw new Error(daten?.fehler || "Laden fehlgeschlagen.");
+  if (status !== 200 || !daten) throw new Error(satzBei503(status, daten) || daten?.fehler || "Laden fehlgeschlagen.");
   if (ueberFenster) await offlineStandAuffrischen(daten, gelesenFuer);
   /* Review 13.12. (B): Der ETag gehört zum Bestand. Ein Nachlesen, dessen Stand die Oberfläche nicht übernimmt (lokale
      Änderungen, App.jsx serverstandNachladen/stempelUebernehmen), schreibt ihn nicht fort — sonst nähme der Server den
@@ -1214,9 +1224,9 @@ export const ausstehend = () => (gescheitert ? { ...gescheitert.lage } : null);
 
 /** Was nach einem gelungenen Speichern von der Leiste „Nicht gespeichert“ bleibt. Eine Regelsperre ist damit korrigiert
     (W9-B7). Eine Netz- oder Serverstörung ist erledigt, sobald nichts mehr aussteht — auch wenn das erneute Senden nicht
-    aus der Leiste kam (Antrag im Blatt). Andere Lagen bleiben. */
+    aus der Leiste kam (Antrag im Blatt). Das gilt auch für „sperre“ (503 mit Erklärung: vorübergehend). Andere Lagen bleiben. */
 export const lageNachSpeichern = (lage) => (lage && (lage.art === "regel"
-  || (["netz", "server", "unbekannt", "abgewiesen", "zuViel", "zuGross"].includes(lage.art) && !gescheitert)) ? null : lage);
+  || (["netz", "server", "unbekannt", "abgewiesen", "zuViel", "zuGross", "sperre"].includes(lage.art) && !gescheitert)) ? null : lage);
 
 /** Nimmt den letzten gescheiterten Versuch noch einmal auf. */
 export async function nochmalSchreiben() {
@@ -1371,6 +1381,8 @@ function fehlerart(e, status) {
   /* W1-Livelauf: abgeschlossene Übergabe (E-11) oder Dienstbuch (M-8) — der Eintrag ist fest, nicht die Rolle fehlt. */
   if (status === 403 && e && eintragFestFehler(e.code)) return "eintragFest";
   if (status === 403 && e && e.code === MODUL_WIRKT_NICHT_CODE) return "modulAus";
+  /* Stabilisierung 15.12.: Ein abgeschlossener Monat ist keine Rollenfrage — erst nach dem Wiederöffnen durch die Leitung. */
+  if (status === 403 && e && e.code === MONAT_ABGESCHLOSSEN_CODE) return "monatAbgeschlossen";
   if (status === 403) return "keinRecht";
   if (status === 413) return "zuGross";
   /* P2-12 (Folgepunkt (1) Review #344): Ein Eintrag mit einem Kalendertag, den es nicht gibt (2026-02-30) — keine
@@ -1379,6 +1391,11 @@ function fehlerart(e, status) {
   if (status === 422 && e && e.code === SCHICHTMODELL_CODE) return "schichtmodell";
   /* WP-22 (Review B zu #631): geänderte Mindestruhezeit außerhalb 11–24 h — derselbe Stand scheiterte wieder. */
   if (status === 422 && e && e.code === RUHEZEIT_UNGUELTIG_CODE) return "ruhezeit";
+  /* Stabilisierung 15.12.: 503 mit Erklärung des Servers. Last (Wartehinweis): gleich wie 429, nichts ist geschrieben. Sperre
+     des Widerrufstands, zu großer Betrieb, nicht lesbarer Bestand u. a.: „Der Server hat die Änderung nicht angenommen“ mit
+     dem Grund — nicht „ein Fehler auf der Gegenseite, ein zweiter Versuch hilft oft“. Ohne Erklärung (Proxy, Neustart) bleibt „server“. */
+  if (status === 503 && e && LAST_CODES.includes(e.code)) return "zuViel";
+  if (status === 503 && e && (e.code || e.erklaert503)) return "sperre";
   if (status && status >= 500) return "server";
   /* N14-REST: jede weitere Absage zum Inhalt (Personalnummer, Startsaldo, ungültiger Wert) trägt den Grund des Servers;
      429 geht später noch einmal. Ein 409 mit fremdem Stand kommt hier nie an (Konfliktweg). */
@@ -1631,8 +1648,10 @@ async function teilwegSchreiben(auftrag, beimSchliessen, vollGewuenscht, abbruch
   }
   /* W196: Plan-Nachtrag fehlt (409 ABWEICHUNG_VERGANGEN) — wie beim Voll-PUT: kein Konflikt, Auftrag bleibt ausstehend. */
   if (istNachtragAbsage(a.status, d)) { nachtragAbgewiesen(auftrag, d); return { weiter: false, status: 409 }; }
-  const f = new Error(String((d.code === "PERSONALNUMMER_DOPPELT" ? d.text : null) || d.fehler || r.meldung
+  const satz503 = satzBei503(a.status, d);
+  const f = new Error(String((d.code === "PERSONALNUMMER_DOPPELT" ? d.text : null) || satz503 || d.fehler || r.meldung
     || "Speichern fehlgeschlagen."));
+  if (satz503) /** @type {any} */ (f).erklaert503 = true;
   if (typeof d.code === "string") /** @type {any} */ (f).code = d.code;
   if (a.status === 422 && (d.code === KALENDERTAG_CODE || d.code === SCHICHTMODELL_CODE || d.code === RUHEZEIT_UNGUELTIG_CODE)) kalendertagAngaben(f, d);
   /* E1/B-P3: Begründung einer 403 auch auf dem Teilweg (wie beim Voll-PUT). */
@@ -1854,6 +1873,9 @@ async function schreibenAusfuehren(beimSchliessen) {
     if (status === 403 && auftrag.ausnahme) { ausnahmeAbgewiesen(String(daten?.fehler || "Abgewiesen."), grund403(status, daten)); return; }
     if (status !== 200) {
       const f = new Error(daten?.fehler || "Speichern fehlgeschlagen.");
+      /* Stabilisierung 15.12.: 503 mit Erklärung — Grund und Hinweis des Servers zusammen. */
+      const satz503 = satzBei503(status, daten);
+      if (satz503) { f.message = satz503; f.erklaert503 = true; }
       if (daten && typeof daten.code === "string") f.code = daten.code;
       if (status === 422 && (f.code === KALENDERTAG_CODE || f.code === SCHICHTMODELL_CODE || f.code === RUHEZEIT_UNGUELTIG_CODE)) kalendertagAngaben(f, daten);
       /* E1 (Review #397): Die Begründung einer 403 (`text`, etwa „Einteilung am … nicht möglich: Ruhezeit …") geht mit
@@ -1890,13 +1912,16 @@ async function schreibenAusfuehren(beimSchliessen) {
         ? { art, text: String(e.text || e.grund || e.message), status, zeit: new Date().toISOString(),
           feld: typeof e.feld === "string" ? e.feld : null, bereich: "Schichtmodelle" }
       /* Befund 5: Regelsperre — der Grund des Servers ist der Text der Leiste (speicherlage.jsx „regel“). */
-      : art === "regel" || art === "eintragFest" || art === "modulAus"
+      : art === "regel" || art === "eintragFest" || art === "modulAus" || art === "monatAbgeschlossen"
         ? { art, text: String(e.grund || e.message), status, zeit: new Date().toISOString(), ziel: e.ziel || null }
       /* WP-22 (Review B zu #631): Einstellung Ruhezeit abgewiesen (422 RUHEZEIT_EINSTELLUNG_UNGUELTIG). Die Leiste
          (speicherlage.jsx, V4-3b-Schnitt eingefroren) kennt die Lage noch nicht und zeigt die allgemeine; der
          verständliche Grund des Servers steht als „Begründung“ darunter (nie der Code). Eigene Leiste: offener Punkt. */
       : art === "abgewiesen"
         ? { art, text: String(e.text || e.message), status, zeit: new Date().toISOString() }
+      /* Stabilisierung 15.12.: Der Satz des Servers (Grund und Hinweis) steht als Begründung in der Leiste; die Kennung klein daneben. */
+      : art === "sperre"
+        ? { art, text: String(e.code || e.message), grund: String(e.message).slice(0, 500), status, zeit: new Date().toISOString() }
       : art === "ruhezeit"
         ? { art, text: String(e.message), grund: String(e.text || e.message).slice(0, 500), status, zeit: new Date().toISOString(),
           feld: typeof e.feld === "string" ? e.feld : null }
@@ -1936,7 +1961,7 @@ export async function auskunft(person) {
 
 export async function vollausgabe() {
   const { status, daten } = await ruf("vollausgabe");
-  if (status !== 200) throw new Error(daten?.fehler || "Ausgabe fehlgeschlagen.");
+  if (status !== 200) throw new Error(satzBei503(status, daten) || daten?.fehler || "Ausgabe fehlgeschlagen.");
   /* Eine leere Antwort ist keine Vollausgabe — sonst läge eine leere Datei als „Sicherung“ außer Haus. */
   if (daten?.centric !== "vollausgabe" || !daten.bestand) throw new Error("Die Antwort des Servers ist unvollständig — es wurde keine Datei erzeugt. Bitte erneut versuchen.");
   return daten;
@@ -1964,7 +1989,7 @@ export async function schluesselAnlegen(tage, angaben = {}) {
 /** Alles zur Übersicht der Sicherungsschlüssel: aktive, widerrufene (mit Grund), Zahl, Grenze und die Warnung zum Passwort. */
 export async function schluesselUebersicht() {
   const { status, daten } = await ruf("sicherungsschluessel");
-  if (status !== 200) throw new Error(daten?.fehler || "Abruf fehlgeschlagen.");
+  if (status !== 200) throw new Error(satzBei503(status, daten) || daten?.fehler || "Abruf fehlgeschlagen.");
   return { schluessel: daten.schluessel || [], widerrufen: daten.widerrufen || [],
     aktiv: Number(daten.aktiv) || 0, grenze: Number(daten.grenze) || 5,
     standardTage: Number(daten.standardTage) || 90, warnung: String(daten.warnung || ""),
@@ -1973,14 +1998,15 @@ export async function schluesselUebersicht() {
 
 export async function schluesselListe() {
   const { status, daten } = await ruf("sicherungsschluessel");
-  if (status !== 200) throw new Error(daten?.fehler || "Abruf fehlgeschlagen.");
+  if (status !== 200) throw new Error(satzBei503(status, daten) || daten?.fehler || "Abruf fehlgeschlagen.");
   return daten.schluessel || [];
 }
 
 export async function schluesselWiderrufen(kennung) {
   const { status, daten } = await ruf("sicherungsschluessel",
     { method: "DELETE", body: JSON.stringify({ kennung }) });
-  if (status !== 200) throw new Error(daten?.fehler || "Widerruf fehlgeschlagen.");
+  /* 503: „Der Schlüssel gilt weiter“ steht im Hinweis — ohne ihn sähe der Widerruf nach einem bloßen Fehler aus. */
+  if (status !== 200) throw new Error(satzBei503(status, daten) || daten?.fehler || "Widerruf fehlgeschlagen.");
   if (daten?.ok !== true) throw new Error("Ob der Schlüssel widerrufen wurde, ist offen. Bitte die Liste prüfen.");
   return daten;
 }
@@ -2222,16 +2248,24 @@ async function mailBestaetigungRuf(weg, rumpf) {
     const a = await fetch(`/zustellung/mailbestaetigung/${weg}`, { method: "POST", headers: kopf(), body: JSON.stringify(rumpf || {}) });
     let d = null;
     try { d = await a.json(); } catch { /* leer */ }
-    return a.ok ? { ok: true } : { ok: false, text: (d && (d.fehler || d.text)) || "Das hat nicht geklappt." };
+    return a.ok ? { ok: true } : { ok: false, text: satzBei503(a.status, d) || (d && (d.fehler || d.text)) || "Das hat nicht geklappt." };
   } catch { return { ok: false, text: "Keine Verbindung. Bitte später erneut versuchen." }; }
 }
+/** Lagen, deren `text` der Satz des Servers ist (nicht eine Rohmeldung des Browsers). */
+const SATZ_DES_SERVERS_ARTEN = ["regel", "eintragFest", "modulAus", "monatAbgeschlossen", "abgewiesen", "kalendertag", "schichtmodell"];
 /* Z19: Der Server sendet den Code nur an die GESPEICHERTE Adresse. Die Eingabe wird verzögert gespeichert (WARTE): Wer die
    Adresse ändert und gleich „Code senden“ drückt, bekäme den Code sonst an die alte Adresse und die Meldung „verschickt“.
    Darum zuerst abschließen, was aussteht; gelingt das nicht, wird nichts angefordert. */
 export async function mailBestaetigungAnfordern() {
   await schreibenAbschliessen();
-  if (schreibenAusstehend() || ausstehend())
-    return { ok: false, text: "Die Adresse ist noch nicht gespeichert. Bitte prüfen, ob „Nicht gespeichert“ angezeigt wird, und danach erneut versuchen." };
+  if (schreibenAusstehend() || ausstehend()) {
+    /* Stabilisierung 15.12.: Woran das Speichern scheiterte, sagt die Leiste; hier steht es auch (Satz des Servers, wenn die Lage
+       einen trägt — bei Netz und Serverfehler nur die Leiste, ihr Rohtext ist nichts für diese Zeile). */
+    const l = ausstehend();
+    const satz = l && (typeof l.grund === "string" && l.grund ? l.grund
+      : SATZ_DES_SERVERS_ARTEN.includes(l.art) && typeof l.text === "string" ? l.text : "");
+    return { ok: false, text: `Die Adresse ist noch nicht gespeichert.${satz ? ` ${satz}` : ""} Bitte die Meldung zum Speichern beachten und danach erneut versuchen.` };
+  }
   return mailBestaetigungRuf("anfordern");
 }
 export const mailBestaetigen = (code) => mailBestaetigungRuf("bestaetigen", { code: String(code || "").slice(0, 40) });
@@ -2435,7 +2469,7 @@ export async function stempeln(datum, art, koord, pause = null) {
     try { d = await a.json(); } catch { /* keine Antwort */ }
     if (a.status === 429)
       throw new Error("Gerade stempeln sehr viele gleichzeitig. Dein Stempel ist noch NICHT erfasst — bitte in einigen Sekunden noch einmal tippen.");
-    if (!a.ok) throw new Error(d.text || d.fehler || "Das Stempeln hat nicht geklappt.");
+    if (!a.ok) throw new Error(satzBei503(a.status, d) || d.text || d.fehler || "Das Stempeln hat nicht geklappt.");
     return d;
   }
 }
@@ -2492,7 +2526,7 @@ function meldungSenden(angabe, ersatz, anfrage) {
     } catch { throw new Error(OHNE_ANTWORT); } finally { clearTimeout(zeitgeber); }
     /* Wie in ruf(): Die Sitzung endet, die Oberfläche führt zur Anmeldung (app/sitzungsende.js). */
     if (a.status === 401) { sitzungEndet(gesendet); throw new Error("Deine Sitzung ist beendet — nichts gespeichert. Bitte melde dich erneut an."); }
-    if (!a.ok) throw new Error(d.text || d.fehler || ersatz);
+    if (!a.ok) throw new Error(satzBei503(a.status, d) || d.text || d.fehler || ersatz);
     return d;
   })().finally(() => meldungenUnterwegs.delete(schluessel));
   meldungenUnterwegs.set(schluessel, lauf);
@@ -2773,7 +2807,7 @@ export async function brAuswertung() {
 const lohnfreigabeAntwort = async (a) => {
   const d = await a.json().catch(() => ({}));
   if (!a.ok) {
-    const e = new Error(d.fehler || "Das hat nicht geklappt.");
+    const e = new Error(satzBei503(a.status, d) || d.fehler || "Das hat nicht geklappt.");
     /** @type {any} */ (e).status = a.status;
     if (d.code) /** @type {any} */ (e).code = d.code;
     throw e;
@@ -2872,7 +2906,7 @@ async function leitungSenden(anfrage, vorgabe, offenText) {
   if (a.status === 429)
     throw Object.assign(new Error(`Zu viele Versuche. ${(d && d.text) || "Bitte warte einen Moment."}`), { status: 429 });
   /* B1: 403 mit `bestaetigung` heißt „frische Bestätigung nötig" — die Ansicht fragt danach. */
-  throw Object.assign(new Error((d && d.fehler) || vorgabe),
+  throw Object.assign(new Error(satzBei503(a.status, d) || (d && d.fehler) || vorgabe),
     { status: a.status, offen: a.status === 500, bestaetigung: (d && d.bestaetigung) || null,
       zweiteLeitung: (d && d.zweiteLeitung) || null });
 }
@@ -3006,7 +3040,7 @@ export async function einsatzNachweis(rumpf = null) {
 export async function einladungenListe() {
   const a = await fetch("/api/einladung/liste", { method: "POST", headers: kopf(), body: "{}" });
   const d = await a.json().catch(() => ({}));
-  if (!a.ok) throw new Error(d.fehler || "Die Einladungen konnten nicht geladen werden.");
+  if (!a.ok) throw new Error(satzBei503(a.status, d) || d.fehler || "Die Einladungen konnten nicht geladen werden.");
   return d;
 }
 
@@ -3015,7 +3049,7 @@ export async function einladungenListe() {
 export async function zugangsliste() {
   const a = await fetch("/api/einladung/zugaenge", { method: "POST", headers: kopf(), body: "{}" });
   const d = await a.json().catch(() => ({}));
-  if (!a.ok) throw new Error(d.fehler || "Die Zugangsliste konnte nicht geladen werden.");
+  if (!a.ok) throw new Error(satzBei503(a.status, d) || d.fehler || "Die Zugangsliste konnte nicht geladen werden.");
   return d;
 }
 
