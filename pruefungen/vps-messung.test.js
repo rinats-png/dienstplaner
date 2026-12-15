@@ -14,9 +14,9 @@
    Aufruf: npx vitest run pruefungen/vps-messung.test.js
    ========================================================================== */
 // zeit-ok: echte Kindprozesse (Wache, Ablaufskript) mit Wanduhr-Takt; Frische der Wache und Wartezeiten sind der Prüfgegenstand, keine Erwartung hängt an Datum oder Wochentag.
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, lstatSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -25,6 +25,12 @@ import { SERVER_UMGEBUNG, SYNTHETISCH } from "../werkzeug/vps-messung/gemeinsam.
 import { KIT_DATEIEN, kitBauen } from "../werkzeug/vps-messung/paket.mjs";
 import { ABLAGE_LOKAL, BLOECKE, SSH_ALIAS, VPS_BASIS, abgleichen, basisGueltig, blockText, lokaleBeispiele, shaMarke, sshBeispiele, sshZeilePruefen, zeilePruefen } from "../werkzeug/vps-messung/vorlage-pruefen.mjs";
 import { VARIANTE_STUFE1, vorlageBauen, vorlageErzeugen, zielPruefen } from "../werkzeug/vps-messung/vorlage-erzeugen.mjs";
+
+/* Zeitgrenze je Test: Viele Fälle starten dutzende Kindprozesse (ablauf.sh --trocken je Block, nachgebildetes docker, Wache). Ohne Last brauchen die
+   langsamsten ohne eigene Grenze rund 2 bis 4 s; unter Konkurrenz um denselben Kern (nachgestellt mit einem Rechenprozess auf demselben Kern) stieg die
+   Dauer auf 6 bis 8 s und riss die Standardgrenze von 5 s (Test „ssh-Zeilen (M3)“ und „R3“ rot, Ursache belegt). Die Grenze ist nur ein Schutz gegen
+   Hängen; geprüft wird weiterhin dieselbe Aussage. Tests mit eigener Grenze behalten sie. */
+vi.setConfig({ testTimeout: 60000 });
 
 const wurzel = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const sk = path.join(wurzel, "werkzeug", "vps-messung");
@@ -367,7 +373,7 @@ describe("Vorlage erzeugen (vorlage-erzeugen.mjs)", () => {
   const muster = () => [
     "# Muster", "<!-- sha256sums: @@SHA@@ -->", "",
     "Messplan (@@ANZAHL@@ Messungen, Summe @@ZEITSUMME@@ s)", "",
-    "```", "cd ~/development/projects/dienstplaner-vm", "node werkzeug/vps-messung/paket.mjs --ziel @@KIT@@", "mkdir -p @@ABLAGE@@/stabil/vps-messung/@@DATUM@@",
+    "```", "node werkzeug/vps-messung/paket.mjs --ziel @@KIT@@", "mkdir -p @@ABLAGE@@/stabil/vps-messung/@@DATUM@@",
     "ssh @@SSH@@ 'ls @@BASIS@@/ergebnisse' ist Prosa im Codeblock nicht erlaubt", "```",
     "@@AB anlegen@@", "@@PAAR b3-stempeln-gross messen@@",
     ...BLOECKE.map((b) => `@@BLOCK ${b}@@`),
@@ -435,6 +441,21 @@ describe("Vorlage erzeugen (vorlage-erzeugen.mjs)", () => {
     const pruef = spawnSync(process.execPath, [path.join(sk, "vorlage-pruefen.mjs"), z], { encoding: "utf8", env: process.env });
     expect(pruef.status, pruef.stdout + pruef.stderr).toBe(0);
     expect(pruef.stdout).toMatch(/^in Ordnung: /);
+  });
+  it("ein an .neu oder .vorher liegender Link wird nicht verfolgt: das Ziel des Links bleibt unverändert", () => {
+    const quelle = path.join(tmp, "muster-link.md");
+    writeFileSync(quelle, gueltig());
+    const z = ziel();
+    const fremd = path.join(tmp, "fremde-datei.txt");
+    writeFileSync(fremd, "unveraendert\n");
+    writeFileSync(z, "alte Vorlage\n");
+    symlinkSync(fremd, `${z}.neu`);
+    symlinkSync(fremd, `${z}.vorher`);
+    vorlageErzeugen({ quelle, ziel: z, ...opt });
+    expect(readFileSync(fremd, "utf8")).toBe("unveraendert\n");
+    expect(lstatSync(`${z}.vorher`).isSymbolicLink()).toBe(false);
+    expect(readFileSync(`${z}.vorher`, "utf8")).toBe("alte Vorlage\n");
+    expect(existsSync(`${z}.neu`)).toBe(false);
   });
   it("ein veränderter Kitstand macht die erzeugte Vorlage ungültig, die Neuerzeugung heilt es (Marke gebunden an SHA256SUMS)", () => {
     const t = vorlageBauen(gueltig(), opt);

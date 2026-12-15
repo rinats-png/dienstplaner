@@ -25,7 +25,7 @@
      @@SSH@@ @@BASIS@@ @@ABLAGE@@ @@KIT@@ @@DATUM@@ @@BILD@@   Werte des Betreibers, Kitordner auf dem Lenovo, Datum, Messbild
    Bleibt ein Platzhalter übrig oder ist ein Blockname unbekannt, bricht das Werkzeug ab.
    ========================================================================== */
-import { existsSync, readFileSync, realpathSync, renameSync, writeFileSync, copyFileSync } from "node:fs";
+import { constants, copyFileSync, existsSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -108,9 +108,13 @@ export function vorlageErzeugen({ quelle, ziel, bild, datum }) {
   const text = vorlageBauen(readFileSync(quelle, "utf8"), { bild, datum });
   const abweichungen = abgleichen(text);
   if (abweichungen.length) throw new Error(`Abgleich nicht in Ordnung, nichts geschrieben:\n${abweichungen.join("\n")}`);
+  /* Die Hilfsnamen werden zuerst entfernt (ein dort liegender Link wird selbst entfernt, nie verfolgt) und dann exklusiv angelegt:
+     Ein vorhandener Link kann das Schreiben nicht an eine fremde Stelle umlenken. */
   const temp = `${echtesZiel}.neu`;
-  writeFileSync(temp, text, { mode: 0o600 });
-  if (existsSync(echtesZiel)) copyFileSync(echtesZiel, `${echtesZiel}.vorher`);
+  const vorher = `${echtesZiel}.vorher`;
+  rmSync(temp, { force: true });
+  writeFileSync(temp, text, { mode: 0o600, flag: "wx" });
+  if (existsSync(echtesZiel)) { rmSync(vorher, { force: true }); copyFileSync(echtesZiel, vorher, constants.COPYFILE_EXCL); }
   renameSync(temp, echtesZiel);
   return { ziel: echtesZiel, zeichen: text.length, marke: shaMarke() };
 }
