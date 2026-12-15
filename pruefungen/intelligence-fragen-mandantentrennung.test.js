@@ -7,8 +7,10 @@
 
    M1  Je Betrieb nur die eigenen Namen, in allen fünf Abfragearten; Gegenprobe: die eigenen erscheinen.
    M2  Untergeschobene Angaben (Query und Rumpf: bestand, betrieb, mandantId) ändern nichts.
-   M3  Widersprüchliche Sitzungen (Kennung des einen, Stelle des anderen; unbekannte Kennung; Stelle außerhalb; Kennung des
-       anderen Betriebs mit der Person des ersten): nie eine Antwort mit Daten, nie die Daten des anderen Betriebs.
+   M3  Sitzungen mit nicht zusammenpassenden Betriebsangaben (Kennung des einen, Stelle des anderen; unbekannte Kennung; Stelle
+       außerhalb): Die Anmeldung lehnt die meisten ab, sie erreichen die Route nie. Was durchkommt, gilt für den Betrieb der
+       Kennung. Ehrlich: Der Test bindet insgesamt nur gegen einen festen Betriebsindex (M1, M4, M5); M3 prüft die Antwort, nicht die
+       Bindung von Kennung und Stelle selbst; die tragen `w225-betriebsbindung.test.js` (Mutationen dort rot, hier grün; Review rg).
    M4  Die Freigabe gilt je Betrieb: ein Betrieb ohne Freigabe bekommt nichts, auch wenn der Nachbar freigegeben ist, und umgekehrt.
    M5  Eine Person, die nur im anderen Betrieb steht, hat auch mit einer Leitungssitzung keinen Zugang.
    Nur erfundene Daten, Wegwerfablage im Temp-Verzeichnis.
