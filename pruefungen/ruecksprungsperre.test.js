@@ -41,7 +41,9 @@ const RAUMNAME = "raum-kunde-zebra";
 const R0_SATZ = "kein Abbild-Rückweg; Datenrückweg auf dem Kandidaten nach Anleitung, bei nicht behebbarem Defekt Dienst aus (R0)";
 
 /* Attrappe für docker: derselbe lesende Umfang wie in deploy-skripte.test.js, dazu der Probelauf `docker run … test -f`.
-   Der Probelauf antwortet 0, wenn bilder/<hex>/geschuetzt existiert, sonst 1; run_fehler lässt ihn scheitern (125). */
+   Der Probelauf prüft wie `test -f A -a -f B` nur die Dateien, die der Aufruf nennt (Auflage A1: ein gestrichener Dateiname ändert das Ergebnis).
+   Im Abbild liegen: bilder/<hex>/geschuetzt = beide Module, nur_basis = nur widerrufstand.mjs, nur_tor = nur widerrufstand-tor.mjs.
+   run_fehler lässt ihn scheitern (125). cp prüft ebenso die genannte Datei. */
 const STUB = `#!/usr/bin/env bash
 z="$STUB_DIR"
 printf '%s\\n' "$*" >>"$z/aufrufe.log"
@@ -93,7 +95,15 @@ case "$1" in
     printf '%s\\n' "$*" >>"$z/probe.log"
     [[ -f "$z/run_fehler" ]] && { echo "stub: docker run scheitert" >&2; exit 125; }
     [[ -f "$z/test_technisch" ]] && { echo "stub: test nicht ausfuehrbar" >&2; exit 126; }
-    [[ -f "$z/bilder/$hex/geschuetzt" ]] ;;
+    ok=1; n=0
+    for a in "$@"; do
+      case "$a" in
+        /app/server/lib/*)
+          n=$((n + 1)); f="\${a##*/}"
+          if [[ -f "$z/bilder/$hex/geschuetzt" ]] || { [[ "$f" == widerrufstand.mjs && -f "$z/bilder/$hex/nur_basis" ]]; } || { [[ "$f" == widerrufstand-tor.mjs && -f "$z/bilder/$hex/nur_tor" ]]; }; then :; else ok=0; fi ;;
+      esac
+    done
+    ((n > 0 && ok)) ;;
   # Rückfall der Schutzprobe ohne Ausführung im Abbild (create, cp, rm); technische Fehler per Flagdatei
   create)
     [[ -f "$z/create_fehler" ]] && { echo "stub: create scheitert" >&2; exit 1; }
@@ -101,7 +111,8 @@ case "$1" in
     for a in "$@"; do ref="$a"; done; echo "\${ref##*@sha256:}" >"$z/probe_behaelter"; echo probe0123456789 ;;
   cp)
     hex="$(cat "$z/probe_behaelter" 2>/dev/null)"
-    [[ -f "$z/bilder/$hex/geschuetzt" ]] || { echo "stub: Could not find the file" >&2; exit 1; } ;;
+    f="\${2##*/}"
+    if [[ -f "$z/bilder/$hex/geschuetzt" ]] || { [[ "$f" == widerrufstand.mjs && -f "$z/bilder/$hex/nur_basis" ]]; } || { [[ "$f" == widerrufstand-tor.mjs && -f "$z/bilder/$hex/nur_tor" ]]; }; then :; else echo "stub: Could not find the file" >&2; exit 1; fi ;;
   rm) : ;;
   pull) echo "stub: pull ist verboten" >&2; exit 99 ;;
   *) echo "stub: docker $1 nicht nachgebildet" >&2; exit 9 ;;
@@ -756,6 +767,14 @@ describe.skipIf(!BASH)("K3-R: eingebaute Sperre als Rücksprungziel (ohne Liste,
       expect(pruefe("schutz", A).code).toBe(3);
       expect(pruefe("neustart", A).code).toBe(0);   // R3: der Neustart des bisherigen Stands unterliegt der Namenssperre nicht
     });
+    for (const laenge of [7, 12]) {
+      it(`Sperre ${sp.nr}: auch ein gekürztes Label (${laenge} Zeichen) sperrt`, () => {
+        bild(A, ID_A, sp.commit.slice(0, laenge), true);
+        const r = pruefe("ausliefern", A);
+        expect(r.code, r.alles).toBe(3);
+        expect(r.err).toMatch(/Auslieferung VERWEIGERT: Ziel .* ist gesperrt/);
+      });
+    }
   }
   it("andere Abbilder (auch ohne Schutz) werden von der Namenssperre nicht berührt", () => {
     const r = lauf();
@@ -880,6 +899,39 @@ describe.skipIf(!BASH)("K3-R: interner Aufruf ruecksprung.sh --pruefen=vorab|aus
       expect(r.code, r.alles).toBe(3);
       expect(r.err).toMatch(/trägt den P0-Schutz des Widerrufstands nicht/);
       expect(aufrufe()).not.toMatch(/^create /m);
+    });
+    // Auflage A1 (Opus-Review): Beide Module müssen im Aufruf stehen; die Attrappe wertet nur die genannten Dateien aus, wie `test -f`.
+    describe("Abbild mit nur EINEM der beiden Module gilt als nicht geschützt (beide Wege, Auflage A1)", () => {
+      const nurEines = (hexziel, marke) => { writeFileSync(path.join(stubDir, "bilder", hexziel.slice(7), marke), ""); };
+      for (const [marke, name] of [["nur_basis", "nur widerrufstand.mjs"], ["nur_tor", "nur widerrufstand-tor.mjs"]]) {
+        it(`Probelauf: ${name} im Abbild: Exit 3, ‚trägt nicht‘, beide Dateinamen im Aufruf`, () => {
+          nurEines(A, marke);
+          const r = pruefe("ausliefern", A);
+          expect(r.code, r.alles).toBe(3);
+          expect(r.err).toMatch(/trägt den P0-Schutz des Widerrufstands nicht/);
+          const probe = sonden();
+          expect(probe).toMatch(/-f \/app\/server\/lib\/widerrufstand\.mjs -a -f \/app\/server\/lib\/widerrufstand-tor\.mjs/);
+          expect(aufrufe()).not.toMatch(/^create /m);
+        });
+        it(`Rückfall create/cp: ${name} im Abbild: Exit 3, beide Dateien werden abgefragt`, () => {
+          writeFileSync(path.join(stubDir, "test_technisch"), "");
+          nurEines(A, marke);
+          const r = pruefe("ausliefern", A);
+          expect(r.code, r.alles).toBe(3);
+          expect(r.err).toMatch(/trägt den P0-Schutz des Widerrufstands nicht/);
+          expect(aufrufe()).toMatch(/^cp probe0123456789:\/app\/server\/lib\/widerrufstand\.mjs -$/m);
+          expect(aufrufe()).toMatch(/^cp probe0123456789:\/app\/server\/lib\/widerrufstand-tor\.mjs -$/m);
+        });
+        it(`schutz: ${name} im Abbild gilt nicht als geschützt`, () => {
+          nurEines(A, marke);
+          expect(pruefe("schutz", A).code).toBe(3);
+        });
+      }
+      it("Kontrolle: beide Module im Abbild: Probelauf und Rückfall Exit 0", () => {
+        expect(pruefe("ausliefern", B).code).toBe(0);
+        writeFileSync(path.join(stubDir, "test_technisch"), "");
+        expect(pruefe("ausliefern", B).code).toBe(0);
+      });
     });
     it("test nicht ausführbar, Rückfall findet die Module: Exit 0", () => {
       writeFileSync(path.join(stubDir, "test_technisch"), "");

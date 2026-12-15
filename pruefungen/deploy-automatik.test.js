@@ -113,7 +113,8 @@ case "$1" in
     for a in "$@"; do ref="$a"; done; hex="\${ref##*@sha256:}"; echo "$hex" >"$z/probe_behaelter"; echo probe0123456789 ;;
   cp)
     hex="$(cat "$z/probe_behaelter" 2>/dev/null)"
-    [[ -f "$z/ziel_geschuetzt" || -f "$z/geschuetzt_$hex" ]] || { echo "stub: Could not find the file" >&2; exit 1; } ;;
+    f="\${2##*/}"
+    if [[ -f "$z/ziel_geschuetzt" || -f "$z/geschuetzt_$hex" ]] || { [[ "$f" == widerrufstand.mjs && -f "$z/nur_basis_$hex" ]]; } || { [[ "$f" == widerrufstand-tor.mjs && -f "$z/nur_tor_$hex" ]]; }; then :; else echo "stub: Could not find the file" >&2; exit 1; fi ;;
   rm) : ;;
   pull)
     [[ -f "$z/pull_verboten" ]] && { echo "stub: pull verboten" >&2; exit 99; }
@@ -139,7 +140,16 @@ case "$1" in
         r="\${alles##*@sha256:}"; hex="\${r%% *}"
         printf '%s\\n' "$alles" >>"$z/probe.log"
         [[ -f "$z/test_technisch" ]] && { echo "stub: test nicht ausfuehrbar" >&2; exit 126; }
-        [[ -f "$z/ziel_geschuetzt" || -f "$z/geschuetzt_$hex" ]] ;;
+        # wie \`test -f A -a -f B\`: nur die genannten Dateien zählen (Auflage A1); nur_basis_<hex> / nur_tor_<hex> = ein Modul
+        ok=1; n=0
+        for a in "$@"; do
+          case "$a" in
+            /app/server/lib/*)
+              n=$((n + 1)); f="\${a##*/}"
+              if [[ -f "$z/ziel_geschuetzt" || -f "$z/geschuetzt_$hex" ]] || { [[ "$f" == widerrufstand.mjs && -f "$z/nur_basis_$hex" ]]; } || { [[ "$f" == widerrufstand-tor.mjs && -f "$z/nur_tor_$hex" ]]; }; then :; else ok=0; fi ;;
+          esac
+        done
+        ((n > 0 && ok)) ;;
       node)
         case "$alles" in
           *" sichern "*)
@@ -613,6 +623,22 @@ describe.skipIf(!BASH)("K3-R: Prüfung vor der Auslieferung in deploy.sh", { tim
       rmSync(path.join(verz, "data"), { recursive: true }); rmSync(path.join(verz, "zustand"), { recursive: true });
       mkdirSync(da("centric"), { recursive: true }); writeFileSync(da("centric", "raum%3Aprobe%3A2026-08.json"), "{}"); mkdirSync(zu());
     }
+  });
+
+  it("Auflage A1: ein Abbild mit nur EINEM der beiden Module gilt als nicht geschützt (Probelauf und Rückfall create/cp)", () => {
+    schreibe(da("centric", "widerrufbuch%3Ahoechststand.json"));
+    for (const marke of ["nur_basis_", "nur_tor_"]) {
+      for (const technisch of [false, true]) {
+        setze(marke + A.slice(7));
+        if (technisch) setze("test_technisch");
+        const r = lauf([A, "--trocken"]);
+        expect(r.code, `${marke} technisch=${technisch}: ${r.alles}`).toBe(3);
+        rmSync(path.join(stubDir, marke + A.slice(7)));
+        if (technisch) rmSync(path.join(stubDir, "test_technisch"));
+      }
+    }
+    setze("geschuetzt_" + A.slice(7));                               // Kontrolle: beide Module
+    expect(lauf([A, "--trocken"]).code).toBe(0);
   });
 
   it("unklarer Zustand (zustand/ fehlt, data/ leer): Ziel ohne Schutz verweigert, Ziel mit Schutz ausgeliefert", () => {
