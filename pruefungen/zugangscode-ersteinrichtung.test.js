@@ -1119,12 +1119,40 @@ describe("Mutationsprüfung mu1: Code am Konto, Anlegen und Widerruf", () => {
     expect(await anlegen(), "deaktivierte Person").toEqual({ ok: false, grund: "rolle" });
   }, LIMIT);
 
+  it("keine Rolle außer Leitung, Planung, Unterplanung und Kunde bekommt einen Code; der Verbrauch hält Prüfwert und Frist als Nachweis fest", async () => {
+    expect(E.ERSTEINRICHTUNG_ROLLEN).toEqual(["leitung", "planer", "subplaner", "kunde"]);
+    for (const rolle of ["betreiber", "admin", "", null, 5]) {
+      expect(await neuerCode("l2", { rolle }), String(rolle)).toEqual({ ok: false, grund: "rolle" });
+    }
+    const k = await kontoMitCode("mu1-nachweis");
+    const vorher = await K.kontoLesenStreng(laden(), k.schluessel);
+    expect(await E.ersteinrichtungscodesDesKontosWiderrufen(laden(), { accountId: k.accountId, raum: k.raum })).toEqual({ widerrufen: 1 });
+    const nach = await K.kontoLesenStreng(laden(), k.schluessel);
+    expect(nach.ersteinrichtungVerbraucht).toMatchObject({ grund: "ersetzt", pruefwert: vorher.ersteinrichtung.pruefwert, bis: vorher.ersteinrichtung.bis });
+    expect(nach.ersteinrichtung, "der offene Vermerk ist weg").toBeUndefined();
+    expect((await pruefen(k)).ok, "und der Code gilt nicht mehr").toBe(false);
+  }, LIMIT);
+
+  it("ist der Bestand beim Anlegen nicht lesbar, entsteht kein Code (grund bestand)", async () => {
+    const k = await kontoMitCode("mu1-anlegen-lesen");
+    const vorher = (await laden().list({ prefix: "konto:" })).blobs.length;
+    const spion = vi.spyOn(B, "bestandLesenStreng").mockRejectedValue(new Error("EIO"));
+    try {
+      expect(await E.ersteinrichtungscodeAnlegen(laden(), { raum: k.raum, mandantId: "m1", betrieb: 0, person: k.person,
+        accountId: k.accountId, name: "Haus", jetzt: () => jetzt })).toEqual({ ok: false, grund: "bestand" });
+    } finally { spion.mockRestore(); }
+    expect((await laden().list({ prefix: "konto:" })).blobs.length, "nichts angelegt").toBe(vorher);
+  }, LIMIT);
+
   it("der Widerruf der offenen Codes eines Kontos trifft nur dessen Codes im Raum", async () => {
     const mein = await neuerCode("l2");
     const fremd = await neuerCode("l2");
     const sMein = CODES.neuHash(mein.code), sFremd = CODES.neuHash(fremd.code);
     await KS.kontoSchreiben(laden(), sMein, { ...(await KS.kontoLesenStreng(laden(), sMein)), accountId: "mu1-konto-a" });
     await KS.kontoSchreiben(laden(), sFremd, { ...(await KS.kontoLesenStreng(laden(), sFremd)), accountId: "mu1-konto-b" });
+    expect(await E.ersteinrichtungscodesDesKontosWiderrufen(laden(), { accountId: "mu1-konto-a", raum: "anderer-raum" }), "anderer Raum: nichts")
+      .toEqual({ widerrufen: 0 });
+    expect(E.ersteinrichtungOffen(await KS.kontoLesenStreng(laden(), sMein)), "der Code im eigenen Raum bleibt offen").toBe(true);
     expect(await E.ersteinrichtungscodesDesKontosWiderrufen(laden(), { accountId: "mu1-konto-a", raum: RAUM })).toEqual({ widerrufen: 1 });
     expect(E.ersteinrichtungVerbraucht(await KS.kontoLesenStreng(laden(), sMein))).toBe(true);
     expect(E.ersteinrichtungOffen(await KS.kontoLesenStreng(laden(), sFremd)), "der Code des anderen Kontos bleibt offen").toBe(true);
