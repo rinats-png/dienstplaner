@@ -2332,6 +2332,22 @@ describe("Mutationsprüfung mu1: Entsperren und Konto-Zuordnung, weitere Fälle"
     expect(k.faktorPflicht).toBe(true);
   }, LIMIT);
 
+  it("ruhende Zugänge aus der Zeit vor einem Lauf ohne Widerrufstand, die sich im Umfang widersprechen, belegen nichts: es wird nichts erteilt", async () => {
+    const l = await betrieb("mu1-umfang-konflikt", { zwei: true });
+    const alt = SCH.ablageSchluessel(l.code);
+    await KO.kontoSchreiben(Z.laden(), alt, { ...await KO.kontoLesen(Z.laden(), alt), ohneWiderrufstand: true });
+    const zweit = SCH.ablageSchluessel("mu1-umfang-zweit-zugang-1846");
+    const zweiter = (einheit) => KO.kontoSchreiben(Z.laden(), zweit, { name: "p_2", bestand: l.raum, rolle: "leitung", person: "p_2", betrieb: 0,
+      mandantId: "m1", ohneWiderrufstand: true, ...(einheit ? { einheit } : {}) });
+    await Z.B.ruheNachtragen(Z.laden(), l.raum, [{ mandantId: "m1", personId: "p_2" }]);
+    await zweiter(null);
+    expect((await L.planErmitteln(Z.laden(), { raum: l.raum, mandantId: "m1", personId: "p_2", art: "code", anfrageAm: HEUTE })).ruhtBisher,
+      "Gegenprobe: gleicher Umfang belegt den Umfang").toBe(true);
+    await zweiter("einheit-x");
+    await expect(L.planErmitteln(Z.laden(), { raum: l.raum, mandantId: "m1", personId: "p_2", art: "code", anfrageAm: HEUTE }))
+      .rejects.toThrow(/widersprechen sich; der Umfang ist nicht eindeutig/);
+  }, LIMIT);
+
   it("Konto-Zuordnung: lassen sich die Sitzungen des Kontos nicht beenden, wird nichts zugeordnet", async () => {
     const AA = await import("../server/lib/accountanmeldung.mjs");
     const l = await betrieb("mu1-konto-abmelden", { kontoP2: true });
