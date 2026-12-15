@@ -972,8 +972,19 @@ Fehlt nur der Höchststand in der Ablage, prüft der Server gegen den Spiegel, s
 eingesammelt). Dann die Bücher mit `widerrufbuch-pruefen --vorher <jüngste Kopie>` prüfen und, falls etwas fehlt,
 `widerrufbuch-vereinen`. Die Unterscheidung beruht darauf, was die Ablage kennt; Widerrufe, die nur in einem Buch stehen
 (z. B. abgelöste Passwörter), zeigt sie nicht. Wiederherstellung einer Sicherung **ohne alte Zugänge** (Weg
-„keine-alten-zugaenge“) in einen neuen Zustand: Das Werkzeug begründet den Höchststand mit den Büchern neu, der Server
-startet ohne Sperre (nichts kann aufleben). Grenze: Wer `data/` und `zustand/` gemeinsam zurücksetzen kann, hebelt jede
+„keine-alten-zugaenge“): Nur wenn das Zustandsverzeichnis vorher **wirklich neu** war (keine Bücher, kein Spiegel
+`widerrufstand-hoechststand.json`, keine Sperrdatei), begründet das Werkzeug den Höchststand mit den Büchern neu, und der
+Server startet ohne Sperre. Trug der Zustand schon etwas, bleibt der Höchststand unverändert, und der Server prüft beim
+Start dagegen (ein älteres Buch sperrt). „Keine alten Zugänge“ zählt Kunden-Codes und ungesperrte Kundenkonten;
+Betreiberkonten und benannte Verwalterschlüssel zählen nicht mit — deren Widerruf aus einem verlorenen Buch ist auf diesem
+Weg nicht belegt (Betreiberzugänge vor dem Start prüfen, Verwalterschlüssel bei Zweifel neu ausgeben).
+
+**Erkennungsverzug.** Im Betrieb erkennt der Server ein zurückgelegtes Buch spätestens im nächsten Takt (10 s); das
+Code-Buch zusätzlich beim nächsten Lesen (Anmeldung mit Code, Code-Sitzung). Unveränderte Bücher liest der Takt bis zu
+60 s nicht neu (gleiche inode, Größe, Änderungs- und Statuszeit). Jede Änderung der Datei, auch mit zurückgesetzter
+Änderungszeit, ändert die Statuszeit; mehr als 10 s Verzug (bis 60 s) gibt es daher nur bei verstellter Systemuhr oder
+mit Root-Werkzeugen am Dateisystem. Beim Start wird immer voll geprüft. `--linie-uebernehmen` verlangt außerdem, dass die
+Kopie der vermerkten Linie mindestens so viele Einträge trägt wie deren vermerkter Höchststand. Grenze: Wer `data/` und `zustand/` gemeinsam zurücksetzen kann, hebelt jede
 lokale Erkennung aus; dort schützt nur die Kopie außer Haus. Neue Buchlinien beginnen nur die Werkzeuge
 (`…-neu`, `--ohne-widerrufstand`).
 

@@ -620,7 +620,7 @@ describe("Nachprüfung S2: kein zweistufiges Umgehen über „keine alten Zugän
     expect(await readFile(path.join(z, "widerrufstand-hoechststand.json"), "utf8"), "Spiegel nicht neu begründet").toBe(spiegelVorher);
     await mitServer(d, z, async (s) => { expect(s.log()).toMatch(/ALARM Widerrufstand: Rücksprung erkannt/); });
     const s2 = werkzeug("wiederherstellen", "--sicherung", L.sicherung1, "--ziel", d, "--zustand", z, "--ersetzen", "--ohne-serverpruefung");
-    if (s2.code === 0) await mitServer(d, z, async (s) => { expect(await proben(s), s.log()).toEqual(GESPERRT); });
+    if (s2.code === 0) await mitServer(d, z, async (s) => { expect(await proben(s), s.log()).toEqual({ ...GESPERRT, sitzung: 401 }); });   // Sitzungen gehören nicht zur Sicherung
     else expect(s2.code, s2.text).toBe(2);
   }, LIMIT);
 });

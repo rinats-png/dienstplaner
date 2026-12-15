@@ -895,7 +895,16 @@ async function buecherSindAktuell(buecher, ziel) {
     !(Number.isInteger(hoechst[art]) && hoechst[art] > eintragZahl(buecher[art], /** @type {any} */ (art))));
 }
 
-/** Trägt die Sicherung überhaupt etwas, das ein veralteter Stand wieder öffnen könnte? */
+/** Trägt das Zustandsverzeichnis nichts vom Widerrufstand (Bücher, Höchststand-Spiegel, Sperre, Referenzen)? */
+async function zustandIstNeu(z) {
+  const W = await import("../server/lib/widerrufstand.mjs");
+  const namen = [...Object.values(BUECHER), W.HOECHST_SPIEGEL, W.SPERRE_DATEI, W.SPERRE_REFERENZ];
+  for (const n of namen) if (await lstat(path.join(z, n)).then(() => true, (e) => e.code !== "ENOENT")) return false;
+  return true;
+}
+
+/** Trägt die Sicherung überhaupt etwas, das ein veralteter Stand wieder öffnen könnte? (Betreiberkonten und benannte
+ * Verwalterschlüssel zählen hier nicht mit.) */
 async function hatAlteZugaenge(stufe) {
   if ((await aufOrdnern(stufe, null, raeumeMitZugaengen)).size) return true;
   const { konten } = await kontenImOrdner(path.join(stufe, "centric"));
@@ -1017,7 +1026,7 @@ export async function widerrufstandFreigeben({ zustand, daten, kopien = [], akte
       + `(--kopie, die jüngste außer Haus). ${bleibt}`, 2);
   let gelesen = 0;
   /** @type {Set<string>} */ const kopieArten = new Set();
-  /** @type {Array<{art: string, id: string}>} */ const kopieLinien = [];
+  /** @type {Array<{art: string, id: string, zahl: number}>} */ const kopieLinien = [];
   /** @type {Array<{art: string, datei: string, geaendert: string}>} */ const herkunft = [];
   for (const [quelle, istKopie] of [...referenzen.map((r) => [r, false]), ...kopien.map((k) => [k, true])]) {
     for (const k of await kopienFinden([/** @type {string} */ (quelle)])) {
@@ -1025,7 +1034,7 @@ export async function widerrufstandFreigeben({ zustand, daten, kopien = [], akte
       gelesen++;
       if (istKopie) {
         kopieArten.add(k.art);
-        if (alt && typeof alt.id === "string") kopieLinien.push({ art: k.art, id: alt.id });
+        if (alt && typeof alt.id === "string") kopieLinien.push({ art: k.art, id: alt.id, zahl: eintragZahl(alt, /** @type {any} */ (k.art)) });
         herkunft.push({ art: k.art, datei: k.datei, geaendert: (await stat(k.datei)).mtime.toISOString() });
       }
       if (buecher[k.art] && k.art !== "loeschungen" && !gemeinsameHerkunft(buecher[k.art], alt))
@@ -1042,7 +1051,14 @@ export async function widerrufstandFreigeben({ zustand, daten, kopien = [], akte
      (oben geprüft) — eine alte Kopie der zurückgelegten alten Linie belegt nichts. */
   for (const art of ["codes", "konten"].filter((a) => abweichend.includes(BUECHER[a]))) {
     const vermerkt = [ha.wert, hz.wert].map((h) => (h && h.buch && typeof h.buch[art] === "string" ? h.buch[art] : null)).filter(Boolean);
-    if (!kopieLinien.some((k) => k.art === art && vermerkt.includes(k.id)))
+    /* Nachprüfung S1: Die Kopie muss auch den vermerkten Höchststand ihrer Linie erreichen (eine veraltete belegt nichts). */
+    const soll = (/** @type {string} */ id) => Math.max(0, ...[ha.wert, hz.wert]
+      .filter((h) => h && h.buch && h.buch[art] === id && Number.isInteger(h[art])).map((h) => h[art]));
+    const passend = kopieLinien.filter((k) => k.art === art && vermerkt.includes(k.id));
+    if (passend.length && !passend.some((k) => k.zahl >= soll(k.id)))
+      throw new SicherungsFehler(`--linie-uebernehmen: Die Kopie von ${BUECHER[art]} trägt weniger Einträge als der vermerkte Höchststand `
+        + `ihrer Linie (${Math.max(...passend.map((k) => k.zahl))} < ${soll(passend[0].id)}): veraltet. Die jüngste Kopie vorlegen. ${bleibt}`, 2);
+    if (!passend.length)
       throw new SicherungsFehler(`--linie-uebernehmen: Keine Kopie von ${BUECHER[art]} aus der vermerkten (jüngsten) Linie. Eine Kopie `
         + `der zurückgelegten Linie belegt nicht, dass nichts fehlt. Die jüngste Kopie zurücklegen bzw. vereinigen, sonst nur `
         + `wiederherstellen --ohne-widerrufstand. ${bleibt}`, 2);
@@ -1629,6 +1645,9 @@ export async function wiederherstellen({ sicherung, ziel, ersetzen = false, serv
   if ((erwartet !== null || ohneWiderrufstand !== null) && !zustand)
     throw new SicherungsFehler("--widerrufstand und --ohne-widerrufstand brauchen --zustand. Nichts wurde angefasst.", 2);
   const zustandsVerz = zustand ? zustandOrtPruefen(zustand, ziel) : null;
+  /* Nachprüfung S2: War das Zustandsverzeichnis vor diesem Lauf wirklich neu (keine Bücher, kein Höchststand-Spiegel, keine
+     Sperre)? Nur dann darf der Weg „keine alten Zugänge“ den Höchststand neu begründen. */
+  const zustandWarNeu = zustandsVerz ? await zustandIstNeu(zustandsVerz) : false;
   if (widerrufbuchKopien.length && !zustandsVerz)
     throw new SicherungsFehler("--widerrufbuch-kopie braucht --zustand (das Zustandsverzeichnis mit den Widerrufbüchern). Nichts wurde angefasst.", 2);
 
@@ -1844,9 +1863,12 @@ export async function wiederherstellen({ sicherung, ziel, ersetzen = false, serv
       }
       /* P0 (Review B3): „ohne Widerrufstand“ beginnt neue Buchlinien — nur das Werkzeug vermerkt sie im Höchststand (Ablage
          und Spiegel). Sonst bleibt die Ablage wie gesichert; der Server führt beim Start Ablage- und Spiegelwert zusammen. */
-      /* Review R5: Ohne alte Zugänge (nichts kann aufleben) begründet das Werkzeug den Höchststand neu mit den Büchern dieses
-         Zustands — sonst sperrte der Start wegen des Höchststands der Sicherung ohne Spiegel. */
-      if (ohneWiderrufstand !== null || (stand && stand.weg === "keine-alten-zugaenge"))
+      /* Review R5 / Nachprüfung S2: Ohne alte Kunden-Zugänge in der Sicherung UND in ein wirklich neues Zustandsverzeichnis
+         begründet das Werkzeug den Höchststand neu mit den Büchern (sonst sperrte der Start wegen des Höchststands der
+         Sicherung ohne Spiegel). Trug der Zustand schon Bücher, Spiegel oder Sperre, bleibt der Höchststand, wie er ist —
+         der Server prüft beim Start dagegen (kein zweistufiges Umgehen). Betreiberkonten und benannte Verwalterschlüssel
+         zählt „keine alten Zugänge“ nicht; ihr Widerruf aus einem verlorenen Buch ist damit nicht belegt. */
+      if (ohneWiderrufstand !== null || (stand && stand.weg === "keine-alten-zugaenge" && zustandWarNeu))
         await aufOrdnern(stufe, zustandsVerz, (st) => hoechstWerkzeug({ z: zustandsVerz, store: st, neueLinie: ["codes", "konten"] }));
     } catch (e) {
       await rm(stufe, { recursive: true, force: true });
