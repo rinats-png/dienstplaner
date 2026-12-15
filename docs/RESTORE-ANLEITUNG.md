@@ -185,3 +185,60 @@ keine Schlüsselepoche und keine Widerrufbücher findet (Warnungen im Log, kein 
 trotzdem. Fehlt diese Einbindung, scheitert die Probe in `probe-container` (`KRITISCH Zustandsverzeichnis`, `/gesund` 503).
 
 Schlägt eine Probe fehl: [BETRIEB-SICHERUNG.md](BETRIEB-SICHERUNG.md) §3 (Tabelle nach `schritt`).
+
+## 5. Lokale Wiederherstellungsprobe der Widerrufbuch-Kette (Entwicklung, synthetisch)
+
+Neben der Probe-Restore-Routine auf dem Server (§4) gibt es eine lokale Probe, die den Notfall „neuer Host aus der Sicherung“ mit
+den echten Betriebsskripten (`deploy/sicherung/*.sh`), einem echten restic und synthetischen Daten nachspielt. Sie rührt weder
+Server noch Produktion noch `~/.config/centric-sicherung` an; der Server läuft nur innerhalb von `werkzeug/isoliert.sh`
+(Loopback, kein externes Netz). Dateien, Aufruf und Ergebnisformat: `werkzeug/wiederherstellungsprobe/`.
+
+**Was sie prüft** (Stand 0 = vor allen Widerrufen, danach sechs Widerrufe in drei Stufen, Bücher-Kopien B1 bis B3):
+Sicherung und Rückholung der Ablage und der Widerrufbücher einschließlich Siegel und Prüfsummen; die Wiederherstellung mit Marke
+(`--widerrufstand`) und ohne (`--ohne-widerrufstand`); Gegenproben mit älteren Büchern (müssen abgelehnt werden oder gesperrt
+bleiben); den Betreiberschritt `widerrufstand-freigeben`; den Rückweg (`schluessel-erneuern`, `data/` byteweise wie vorher);
+nach jedem Schritt je Zugangsart, ob widerrufene Zugänge „zu“ und nie widerrufene Leitungen „offen“ sind; und dass kein Geheimnis in
+Logs und Statusdateien steht.
+
+**Welche Probe maßgeblich ist** (Betreiberentscheidung vom 15.12.2026, Entscheidung 5 Option B):
+
+| Probe | Datei | Rolle | Soll |
+|---|---|---|---|
+| p0r-Variante | `wh-lauf-p0r.mjs` | **maßgeblich**, bildet den Freigabeschritt mit ab | 55 von 55 Prüfungen, 0 Abweichungen |
+| Originalprobe | `wh-lauf.mjs` | **Vergleichslauf**, geschrieben vor der Rücksprung-Sperre, unverändert bis auf Parametrisierung der Pfade | 52 Prüfungen, genau die acht Abweichungen unten |
+
+Aufruf (rein lokal, rund zwei Minuten je Lauf, empfohlen unter Node 22; die Programmdatei von restic muss vorliegen, es wird nur sie
+kopiert, nie ein Repository):
+
+    WH_RESTIC=<restic-Programmdatei> [WH_ARBEIT=<Arbeitsordner>] werkzeug/wiederherstellungsprobe/starten.sh beide
+
+`starten.sh` wertet jedes Ergebnis automatisch mit `abgrenzung.mjs` aus: Die p0r-Probe muss ohne jede Abweichung enden („55/55“),
+die Originalprobe muss **genau** die acht dokumentierten Abweichungen mit dem dokumentierten Befund zeigen („wie dokumentiert“).
+Jede zusätzliche, fehlende oder veränderte Abweichung, jede fehlende oder neue Prüfung und jedes in sich widersprüchliche Ergebnis
+ist rot (Meldung „erneut untersuchen“). Die Liste mit Begründung je Punkt ist `erwartete-abweichungen.json`; die Auswertung ist
+ohne restic in `npm run pruefung:wiederherstellungsprobe-abgrenzung` getestet.
+
+**Die acht Abweichungen der Originalprobe.** Alle haben dieselbe Ursache und dieselbe Richtung: Seit der Rücksprung-Sperre (siehe
+§3a Nr. 2) startet der Server nach `wiederherstellen … --widerrufstand <Marke>` **gesperrt**, bis der Betreiber den Schritt
+`widerrufstand-freigeben` ausgeführt hat. Die Marke belegt nur, dass die Bücher dieselben sind wie notiert, nicht dass sie die
+jüngsten sind; der Server sperrt deshalb zuerst. Die Originalprobe kennt diesen Schritt nicht und erwartete mehr Offenheit. In keinem
+der acht Fälle blieb ein Zugang fälschlich offen; kein Fehlverhalten des Produkts.
+
+| Kennung | Was die alte Probe erwartete | Was geschieht | Warum |
+|---|---|---|---|
+| N1 | Idealfall (neuer Host, jüngste Kopie, passende Marke): Widerrufenes zu, Leitung A und B offen | Widerrufenes zu, aber auch Leitung A und B antworten 503 bis zur Freigabe | Der Idealfall ist für den Server nicht von einer veralteten Kopie zu unterscheiden; er sperrt zuerst. In der p0r-Probe folgt die Freigabe, danach gilt die alte Erwartung unverändert |
+| N1.feed | Kalender-Feed „offen“ (festgehaltenes Restverhalten: Feeds und Einladungen stehen nur in `data/`, nicht in den Büchern, BETRIEBSHANDBUCH.md §4) | Feed 503 | Die Sperre gilt für alle Kundenzugänge und verdeckt das Restverhalten nur, solange sie steht; nach der Freigabe zeigt die p0r-Probe den Feed weiter „offen“ |
+| N1r | Zweiter Start desselben Hosts: unverändert wie N1 | Bleibt gesperrt | Ein Neustart hebt die Sperre bewusst nicht auf (sonst ließe sie sich durch Neustarten umgehen) |
+| N1r.feed | Feed „offen“ | Feed 503 | wie N1.feed |
+| N4 | Bedienfehler (ältere Bücher B2, zu alte Marke M1): der zuletzt gesperrte Code lebt wieder auf, sonst wie N1 | Alles gesperrt, auch dieser Code; die Freigabe mit der jüngsten Kopie wird abgewiesen (Exit 2) | Die Sperre greift unabhängig davon, ob die Marke stimmt; der Bedienfehler fällt auf, statt still Zugänge zu öffnen |
+| N4.feed | Feed „offen“ | Feed 503 | wie N1.feed |
+| N4.l | Teilpunkt zu N4: der zuletzt gesperrte Code „offen“ | Code bleibt zu | wie N4 |
+| N5 | Vollständig älterer Stand samt Marke: alle Widerrufe leben auf (Sitzung und Einladung ausgenommen, weil nicht in der Sicherung); zugleich Kontrolle, dass die Probe „offen“ erkennt | Alles gesperrt, nichts lebt auf; Freigabe mit der jüngsten Kopie wird abgewiesen | wie N4; die Kontrolle bleibt durch N8, N10 und die Feed-Prüfpunkte erhalten |
+
+**Praktische Folge für den Ernstfall:** Nach einer Wiederherstellung mit Marke ist der Dienst für Kunden zu, bis der Betreiber die
+Freigabe (§3a Nr. 2) ausgeführt hat; die Freigabe gehört als feste Zeile in die Checkliste und in jede Übung.
+
+**Grenzen der Probe:** Docker-Ersatz statt Container (Isolationsmerkmale des Containers werden nicht nachgebildet), Kleinstdaten
+(rund 70 Dateien), lokale restic-Repositorys statt Speicherziel außer Haus; der Freigabeaufruf nutzt `--ohne-hoechststand`, weil die
+synthetische Sicherung keinen Höchststand trägt (die Freigabe mit vorhandenem Höchststand ist durch Tests belegt, nicht in der
+Probe); die Zeit des Betreibers für den Freigabeschritt ist nicht gemessen.

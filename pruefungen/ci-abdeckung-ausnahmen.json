@@ -57,5 +57,10 @@
     "skript": "pruefung:ruecksprungsperre",
     "grund": "S3 (Stabilisierung 15.12.2026): Schritt in .github/workflows/pruefung.yml fehlt noch, weil Workflow-Änderungen nur mit ausdrücklicher Betreiberfreigabe erfolgen (geschützter Pfad); bis dahin läuft das Skript lokal als Teil von npm run pruefung. Nach dem Einbau diesen Eintrag entfernen.",
     "vorlaeufig": true
+  },
+  {
+    "skript": "pruefung:wiederherstellungsprobe-abgrenzung",
+    "grund": "Stabilisierung 15.12.2026 (Entscheidung 5 Option B): Schritt in .github/workflows/pruefung.yml fehlt noch, weil Workflow-Änderungen nur mit ausdrücklicher Betreiberfreigabe erfolgen (geschützter Pfad); bis dahin läuft das Skript lokal als Teil von npm run pruefung. Nach dem Einbau diesen Eintrag entfernen.",
+    "vorlaeufig": true
   }
 ]
