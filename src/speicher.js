@@ -286,7 +286,11 @@ async function zugangAntwort(anfrage, vorgabe, offen = KEIN_NETZ) {
   if (!d && (a.ok || a.status >= 500)) throw fehler(offen, a.status);
   /* Stabilisierung 15.12.: Bei 403 (Zugang ruht, zurückgezogen), 409 und 503 (Sperre, Last) gehört der Hinweis des Servers
      („Bitte wende dich an die Organisationsleitung.“) dazu — vorher ging er verloren. */
-  const f = fehler(satzDerZugangsabsage(a.status, d) || vorgabe, a.status);
+  const satz = satzDerZugangsabsage(a.status, d);
+  const f = fehler(satz || vorgabe, a.status);
+  /* 503 mit Satz des Servers: Der Server hat geantwortet und nennt den Grund — kein unklarer Ausgang (die Einladung wird dabei nicht
+     verbraucht, ausgenommen NEU_EINLADEN, das der Satz selbst sagt). */
+  if (a.status === 503 && satz) /** @type {any} */ (f).erklaert503 = true;
   /* WP-32b: Betreibercode mit zweitem Faktor — die Maske fragt dann nach dem Code. */
   if (d && d.zweifaktor) /** @type {any} */ (f).zweifaktor = d.zweifaktor;
   throw f;
@@ -1220,9 +1224,9 @@ export const ausstehend = () => (gescheitert ? { ...gescheitert.lage } : null);
 
 /** Was nach einem gelungenen Speichern von der Leiste „Nicht gespeichert“ bleibt. Eine Regelsperre ist damit korrigiert
     (W9-B7). Eine Netz- oder Serverstörung ist erledigt, sobald nichts mehr aussteht — auch wenn das erneute Senden nicht
-    aus der Leiste kam (Antrag im Blatt). Andere Lagen bleiben. */
+    aus der Leiste kam (Antrag im Blatt). Das gilt auch für „sperre“ (503 mit Erklärung: vorübergehend). Andere Lagen bleiben. */
 export const lageNachSpeichern = (lage) => (lage && (lage.art === "regel"
-  || (["netz", "server", "unbekannt", "abgewiesen", "zuViel", "zuGross"].includes(lage.art) && !gescheitert)) ? null : lage);
+  || (["netz", "server", "unbekannt", "abgewiesen", "zuViel", "zuGross", "sperre"].includes(lage.art) && !gescheitert)) ? null : lage);
 
 /** Nimmt den letzten gescheiterten Versuch noch einmal auf. */
 export async function nochmalSchreiben() {

@@ -288,3 +288,143 @@ describe("Mailbestätigung (Z19): der Hinweis nennt, woran das Speichern scheite
     expect(r.text).toBe("Gerade nicht verfügbar. Bitte in einigen Sekunden noch einmal versuchen.");
   });
 });
+
+/* ---------------------------------------------------------------------------
+   Review-Auflagen (stabil/review-ui.md, 15.12.): A1, H1, H3 und der Einladungstext
+   --------------------------------------------------------------------------- */
+describe("A1: die Leiste „sperre“ geht weg, sobald wieder gespeichert ist", () => {
+  it("503-Sperre, danach gelingt ein Speichern: Leiste weg (wie bei server, zuViel, regel)", async () => {
+    umgebung();
+    const SP = await import("../src/speicher.js");
+    await SP.anmelden("code-nur-zum-pruefen", false);
+    let leiste = null;
+    tabelle["PUT /api/bestand"] = () => antwortVon(503, sperre);
+    SP.schreib(bestand("a@beispiel.example"), { onFehler: (l) => { leiste = l; } });
+    await SP.schreibenAbschliessen();
+    expect(leiste.art).toBe("sperre");
+    tabelle["PUT /api/bestand"] = () => antwortVon(200, { ok: true }, { etag: '"2"' });
+    SP.schreib(bestand("b@beispiel.example"), { onGespeichert: () => { leiste = SP.lageNachSpeichern(leiste); } });
+    await SP.schreibenAbschliessen();
+    expect(SP.ausstehend()).toBeNull();
+    expect(leiste).toBeNull();
+  });
+
+  it("solange noch etwas aussteht, bleibt sie; der abgeschlossene Monat bleibt wie eintragFest stehen", async () => {
+    umgebung();
+    const SP = await import("../src/speicher.js");
+    await SP.anmelden("code-nur-zum-pruefen", false);
+    const monat = { art: "monatAbgeschlossen", text: "x" };
+    expect(SP.lageNachSpeichern(monat)).toBe(monat);
+    expect(SP.lageNachSpeichern({ art: "sperre" })).toBeNull();
+  });
+});
+
+describe("H1: „offline“ nur, wenn der Server wirklich nicht geantwortet hat", () => {
+  it("500, 502, 504, 408: weder „offline“ noch „Netz“ in Meldung, Puffer und Stempeluhr", () => {
+    for (const status of [500, 502, 504, 408]) {
+      const t = stempelWarteMeldung("start", { status });
+      expect(t, String(status)).not.toMatch(/offline|Netz/i);
+      expect(t, String(status)).toMatch(/auf dem Gerät gespeichert/);
+      const ev = { id: "e1", zustand: "wartet", art: "start", datum: "2026-12-15", erfasstAm: "2026-12-15T07:00:00.000Z", fehler: { status } };
+      expect(pufferZustandText(ev), String(status)).not.toMatch(/offline/);
+      const st = Object.values(mitVorlaeufigen({}, "p1", [ev]))[0];
+      expect(vorlaeufigText(st), String(status)).toBe(pufferZustandText(ev));
+    }
+  });
+
+  it("ohne Antwort (Status 0 oder fehlt) bleibt es „offline“", () => {
+    expect(stempelWarteMeldung("start", { status: 0 })).toMatch(/offline gespeichert/);
+    expect(pufferZustandText({ zustand: "wartet", fehler: { status: 0 } })).toBe("vorläufig (offline gespeichert)");
+  });
+});
+
+describe("H3: Kürzen an der Satzgrenze, der Schlusssatz bleibt", () => {
+  const satz = (n) => `${"Dies ist der ausführliche Grund Nummer ".concat(String(n))} und er ist recht lang geschrieben, damit die Grenze erreicht wird.`;
+
+  it("zu langer Grund plus kurzer Hinweis: Hinweis vollständig, Grund endet an einem Satzende, höchstens 500 Zeichen", async () => {
+    const { grundUndHinweis } = await import("../src/lib/fehlertext.js");
+    const grund = [1, 2, 3, 4, 5, 6].map(satz).join(" ");
+    const hinweis = "Der Schlüssel gilt weiter. Bitte versuche es gleich noch einmal.";
+    const r = grundUndHinweis({ fehler: grund, text: hinweis });
+    expect(r.length).toBeLessThanOrEqual(500);
+    expect(r.endsWith(hinweis)).toBe(true);
+    const vorn = r.slice(0, r.length - hinweis.length).trim();
+    expect(vorn.endsWith(".")).toBe(true);
+    expect(grund.startsWith(vorn)).toBe(true);
+  });
+
+  it("ein einzelner zu langer Text: Ende an einem Satzende", async () => {
+    const { grundUndHinweis } = await import("../src/lib/fehlertext.js");
+    const lang = [1, 2, 3, 4, 5, 6, 7, 8].map(satz).join(" ");
+    const r = grundUndHinweis({ fehler: lang });
+    expect(r.length).toBeLessThanOrEqual(500);
+    expect(r.endsWith(".")).toBe(true);
+  });
+
+  it("kurze Paare bleiben unverändert", async () => {
+    const { grundUndHinweis } = await import("../src/lib/fehlertext.js");
+    expect(grundUndHinweis({ fehler: "A ist so.", text: "Bitte B." })).toBe("A ist so. Bitte B.");
+  });
+});
+
+describe("Einladung einlösen bei 503: kein Hinweis auf einen Verbindungsabbruch, wenn der Server geantwortet hat", () => {
+  const NICHT_LESBAR = "Der Betrieb lässt sich gerade nicht lesen. Bitte später erneut versuchen.";
+
+  it("SP.einladungAnnehmen: 503 mit Satz des Servers trägt die Kennzeichnung; 503 ohne Rumpf und Netzfehler nicht", async () => {
+    umgebung({ "POST /api/einladung/annehmen": () => antwortVon(503, { fehler: NICHT_LESBAR }) });
+    let SP = await import("../src/speicher.js");
+    let e = await SP.einladungAnnehmen("einladung-abc").then(() => null, (x) => x);
+    expect(e.message).toBe(NICHT_LESBAR);
+    expect(e.erklaert503).toBe(true);
+    vi.resetModules();
+    umgebung({ "POST /api/einladung/annehmen": () => antwortVon(503, undefined) });
+    SP = await import("../src/speicher.js");
+    e = await SP.einladungAnnehmen("einladung-abc").then(() => null, (x) => x);
+    expect(e.erklaert503).toBeFalsy();
+    vi.resetModules();
+    umgebung();
+    globalThis.fetch = () => Promise.reject(new TypeError("Failed to fetch"));
+    SP = await import("../src/speicher.js");
+    e = await SP.einladungAnnehmen("einladung-abc").then(() => null, (x) => x);
+    expect(e.erklaert503).toBeFalsy();
+    expect(e.status).toBe(0);
+  });
+
+  /** Die Maske ohne Browser: useState hält die Werte der Reihe nach (Einladung, läuft, Fehler, Ergebnis) und merkt sich die Setzer. */
+  async function maske(abgelehnt) {
+    vi.resetModules();
+    const gesetzt = [];
+    const werte = ["einladung-abc"];
+    vi.doMock("react", async (original) => {
+      const R = await original();
+      let i = 0;
+      return { ...R, useState: (v) => { const nr = i++ % 4; return [nr === 0 && werte.length ? werte[0] : v, (x) => gesetzt.push([nr, x])]; },
+        useEffect: () => {}, useRef: (v) => ({ current: v }), useMemo: (f) => f() };
+    });
+    try {
+      const E = await import("../src/ansichten/einladungen.jsx");
+      const baum = E.EinladungAnnehmen({ api: { einladungAnnehmen: async () => { throw abgelehnt; } } });
+      const knoepfe = [];
+      const geh = (k) => { if (!k || typeof k !== "object") return; if (Array.isArray(k)) { k.forEach(geh); return; }
+        if (k.type === "button") knoepfe.push(k); geh(k.props && k.props.children); };
+      geh(baum);
+      await knoepfe[0].props.onClick();
+      const f = gesetzt.filter(([nr, x]) => nr === 2 && typeof x === "string");
+      return f.length ? f[f.length - 1][1] : null;
+    } finally { vi.doUnmock("react"); vi.resetModules(); }
+  }
+
+  it("503 mit Satz des Servers: nur dieser Satz", async () => {
+    const f = await maske(Object.assign(new Error(NICHT_LESBAR), { status: 503, erklaert503: true }));
+    expect(f).toBe(NICHT_LESBAR);
+  });
+
+  it("echter Verbindungsabbruch (kein HTTP-Status) und andere Absagen: der alte Hinweis bleibt", async () => {
+    const netz = await maske(Object.assign(new Error("Keine Verbindung zum Server."), { status: 0 }));
+    expect(netz).toContain("Brach beim Einlösen die Verbindung ab");
+    const ohneRumpf = await maske(Object.assign(new Error("Die Antwort vom Server ist nicht angekommen."), { status: 503 }));
+    expect(ohneRumpf).toContain("Brach beim Einlösen die Verbindung ab");
+    const gone = await maske(Object.assign(new Error("Diese Einladung ist nicht (mehr) gültig."), { status: 410 }));
+    expect(gone).toContain("Brach beim Einlösen die Verbindung ab");
+  });
+});
