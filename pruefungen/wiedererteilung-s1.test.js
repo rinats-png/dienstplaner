@@ -1778,4 +1778,25 @@ describe("Mutationsprüfung mu1: Zustimmungsfrist und Umgebung", () => {
       await expect(L.planErmitteln(Z.laden(), { raum: l.raum, mandantId: "m1", personId: "p_2", art, anfrageAm: HEUTE, austrittAufheben: true }),
         art).rejects.toThrow(/--austritt-aufheben gibt es nicht mehr/);
   }, LIMIT);
+
+  it("Betreibernachweis: ein gesperrter, ersetzter, abgelaufener oder im Widerrufbuch stehender Betreiberzugang gilt nicht", async () => {
+    const WB = await import("../server/lib/widerrufbuch.mjs");
+    const ablehnen = async (n, was) => {
+      await expect(L.betreiberNachweis(Z.laden(), { code: n.code, totp: n.totp }), was).rejects.toThrow(/Betreibernachweis abgelehnt/);
+    };
+    for (const [was, felder] of [["gesperrt", { gesperrt: true }], ["ersetzt", { ersetztDurch: "neuer-betreiberzugang" }],
+      ["abgelaufen", { laeuftAb: "2020-01-01" }]]) {
+      const n = await betreiber();
+      await KO.kontoSchreiben(Z.laden(), n.schluessel, { ...(await KO.kontoLesenStreng(Z.laden(), n.schluessel)), ...felder });
+      await ablehnen(n, was);
+    }
+    const widerrufen = await betreiber();
+    await WB.widerrufen(Z.laden(), [widerrufen.schluessel], "pruefung");
+    await ablehnen(widerrufen, "im Widerrufbuch");
+    /* Gegenprobe: ein bis heute gültiger Betreiberzugang mit frischem Faktor wird angenommen. */
+    const gut = await betreiber();
+    await KO.kontoSchreiben(Z.laden(), gut.schluessel, { ...(await KO.kontoLesenStreng(Z.laden(), gut.schluessel)), laeuftAb: HEUTE });
+    await Z.taktLeeren();
+    expect(await L.betreiberNachweis(Z.laden(), { code: gut.code, totp: gut.totp })).toBe(String(gut.schluessel).slice(-8));
+  }, LIMIT);
 });
