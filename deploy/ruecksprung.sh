@@ -8,16 +8,18 @@
 #    1. Ziel = der eine Eintrag "vorherig" in FREIGEGEBENE-IMAGES.md.
 #       Keiner da, gesperrt oder Prüfung fehlgeschlagen → verweigert, R0.
 #    2. digest-pruefen.sh für das Ziel (Liste, Sperre, lokal, Label).
+#    2a. Eingebaute Sperre (K3, 15.12.2026): Abbilder vor dem Rücksprungschutz, die unten in RS_GESPERRT stehen, sind
+#       als Rücksprungziel gesperrt, unabhängig von Freigabeliste, Spuren und Zustand (auch vor dem ersten Schreibvorgang
+#       des neueren Stands, auch im Trockenlauf). Gilt für Bild-ID, Commit und Revisions-Label.
 #    2b. Rücksprungsperre (S3, 15.12.2026): Trägt das Ziel den P0-Schutz des Widerrufstands nicht
-#       (altes Abbild ohne widerrufstand*.mjs) und hat der neuere Stand in data/ oder zustand/ Spuren
+#       (Abbild ohne widerrufstand*.mjs) und hat der neuere Stand in data/ oder zustand/ Spuren
 #       hinterlassen (Sperrdatei, Sperrvermerk, Höchststand, Protokoll, personsperre/personfrei im
 #       Kontobuch, Person mit zugangRuht) oder ist der Zustand nicht eindeutig lesbar (auch: Link unter data/, data/ ohne
 #       Eintrag, Bindung der Schlüsselepoche in data/ ohne Epoche in zustand/), wird verweigert
 #       (Exit 3, nichts geändert): kein Abbild-Rückweg, Datenrückweg auf dem neueren Stand, sonst R0.
 #       Gilt für jeden Aufruf von ruecksprung.sh, auch von Hand und im Trockenlauf; es gibt keinen Notausstieg.
-#       Grenze: Erzwungen wird das nur HIER. deploy.sh <Digest> (auch mit Status "vorherig") und der Handweg
-#       (.env + docker compose up) kennen die Sperre nicht; sie werden durch die Betriebsregel "Sperrliste"
-#       gehalten: Abbilder ohne P0-Schutz stehen in FREIGEGEBENE-IMAGES.md auf "gesperrt" (docs/BETRIEBSHANDBUCH.md §4).
+#       Dieselbe Prüfung nutzt deploy.sh vor jeder Auslieferung (interner Aufruf, siehe unten): Die Auslieferung prüft vor
+#       jeder Handlung, dass ein Ziel ohne P0-Schutz nur bei sauberem, eindeutig lesbarem Zustand ausgeliefert wird.
 #    3. Härtung der aufgelösten Konfiguration mit dem Ziel prüfen (haertung-pruefen.sh config,
 #       W88 F14e); Abweichung → verweigert, nichts geändert. Dann .env sichern
 #       (.env.vor-ruecksprung-<UTC>), IMAGE_DIGEST setzen.
@@ -40,6 +42,13 @@
 #  Pfade der Rücksprungsperre (nur lesend): CENTRIC_DATEN_PFAD ($CENTRIC_VERZ/data) und
 #  CENTRIC_ZUSTAND_PFAD ($CENTRIC_VERZ/zustand), dieselben Namen wie deploy.sh.
 #
+#  Interner Aufruf (von deploy.sh, ändert nichts, kein Protokoll):
+#    ruecksprung.sh --pruefen=vorab|ausliefern|schutz sha256:<64 hex>
+#      vorab      eingebaute Sperre nach Digest und Commit der Freigabeliste (ohne Docker)
+#      ausliefern eingebaute Sperre (auch Bild-ID, Label) und Rücksprungsperre; 0 = darf ausgeliefert werden, 3 = verweigert
+#      neustart   nur die Rücksprungsperre (Spuren, Zustand), ohne Namenssperre: Neustart des bisherigen Stands vor dem Wechsel
+#      schutz     0 nur, wenn das lokal vorhandene Abbild den P0-Schutz trägt und nicht eingebaut gesperrt ist
+#
 #  Rückgabe: 0 erfolgreich (oder Trockenlauf in Ordnung) · 1 Rücksprung
 #  fehlgeschlagen (nach einer Härtungsabweichung: R0 erreicht) · 2 Aufruf ·
 #  3 verweigert (auch durch die Rücksprungsperre) · 4 Konfiguration · 8 Härtung
@@ -55,11 +64,15 @@ TAKT="${CENTRIC_TAKT:-2}"
 
 trocken=0
 pruef_args=()
+pruefart=""        # interner Aufruf von deploy.sh: vorab | ausliefern | schutz
+pruef_digest=""
 for arg in "$@"; do
   case "$arg" in
     --trocken) trocken=1 ;;
     --ohne-label) pruef_args+=(--ohne-label) ;;
-    -h | --hilfe) sed -n '2,46p' "$0"; exit 0 ;;
+    --pruefen=vorab | --pruefen=ausliefern | --pruefen=neustart | --pruefen=schutz) pruefart="${arg#--pruefen=}" ;;
+    sha256:*) pruef_digest="$arg" ;;
+    -h | --hilfe) sed -n '2,55p' "$0"; exit 0 ;;
     *) fehler "unbekannter Aufruf: $arg"; exit 2 ;;
   esac
 done
@@ -72,32 +85,106 @@ if [[ -n "${IMAGE_DIGEST+x}" ]]; then
   exit 4
 fi
 
+# Im internen Aufruf (--pruefen=...) ändert das Skript nichts und schreibt kein Protokoll; deploy.sh protokolliert selbst.
+if [[ -n "$pruefart" ]]; then
+  digest_format_ok "$pruef_digest" || { fehler "--pruefen=$pruefart verlangt genau einen Digest sha256:<64 hex>"; exit 2; }
+  trocken=1
+elif [[ -n "$pruef_digest" ]]; then
+  fehler "unbekannter Aufruf: $pruef_digest"; exit 2
+fi
+AKTION="Rücksprung"
+[[ -z "$pruefart" ]] || AKTION="Auslieferung"
+
 verweigern() {
-  fehler "Rücksprung VERWEIGERT: $*"
+  fehler "$AKTION VERWEIGERT: $*"
   fehler "$R0_HINWEIS"
   ((trocken)) || protokoll "verweigert: $*"
   exit 3
 }
 
-# 1. Ziel bestimmen
-if ! freigaben_pruefen; then
-  verweigern "Freigabeliste $CENTRIC_FREIGABEN ist fehlerhaft"
-fi
-mapfile -t vorherige < <(digests_mit_status vorherig)
-if ((${#vorherige[@]} == 0)); then
-  verweigern "kein Eintrag mit Status vorherig in $CENTRIC_FREIGABEN — es gibt kein freigegebenes Rücksprungziel"
-fi
-ziel="${vorherige[0]}"
-if grund="$(gesperrt_grund "$ziel")"; then
-  verweigern "Ziel $ziel ist gesperrt: $grund"
-fi
+# --- Eingebaute Sperre: Abbilder vor dem Rücksprungschutz als Rücksprungziel -------------------------------
+# Gilt ohne Freigabeliste und ohne jede Spur (auch vor dem ersten Schreibvorgang des neueren Stands). Je Eintrag:
+#   Bild-ID <Tab> Commit <Tab> Grund. Nur Daten. Diese Tabelle ist die einzige Quelle: deploy.sh fragt über --pruefen.
+RS_GESPERRT=(
+  $'sha256:5ca21efd5cdc6d8de2dff1f9050823196c359590a53d06703818f67efbacdd1b\t006029bdf15e0d3a8973c8fc7c6c1c7fce4d3825\tRücksprungziel gesperrt (Rücksprungschutz)'
+  $'sha256:1b51901acbd7b4194cdd889269d6c2f5668feb00482594d368ba352297b69e9a\tad83292074b69056bc1ae2661433106a249c5b4a\tRücksprungziel gesperrt (Rücksprungschutz)'
+)
+RS_GRUND=""
+# $1 Digest/Bild-ID (sha256:...) oder Commit/Label (7 bis 40 Hex); 0 und RS_GRUND, wenn eingebaut gesperrt.
+rs_eingebaut() {
+  local wert="$1" e id commit grund
+  [[ -n "$wert" ]] || return 1
+  for e in "${RS_GESPERRT[@]}"; do
+    IFS=$'\t' read -r id commit grund <<<"$e"
+    if [[ "$wert" =~ ^sha256:[0-9a-f]{8,64}$ ]]; then
+      if [[ "$wert" == "$id"* ]]; then RS_GRUND="$grund"; return 0; fi
+    elif [[ "$wert" =~ ^[0-9a-f]{7,40}$ ]]; then
+      if [[ "$wert" == "$commit"* || "$commit" == "$wert"* ]]; then RS_GRUND="$grund"; return 0; fi
+    fi
+  done
+  return 1
+}
+# Digest und Commit des Listeneintrags (ohne Docker).
+rs_eingebaut_digest() {
+  local eintrag lc
+  if rs_eingebaut "$ziel"; then return 0; fi
+  if eintrag="$(eintrag_zu_digest "$ziel")"; then
+    IFS=$'\t' read -r _ lc _ <<<"$eintrag"
+    if rs_eingebaut "$lc"; then return 0; fi
+  fi
+  return 1
+}
+# Bild-ID und Revisions-Label des lokal vorhandenen Abbilds.
+rs_eingebaut_abbild() {
+  local label
+  if rs_eingebaut "$soll_id"; then return 0; fi
+  [[ -n "$soll_id" ]] || return 1
+  label="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$ref" 2>/dev/null || true)"
+  [[ "$label" != "<no value>" ]] || label=""
+  if rs_eingebaut "$label"; then return 0; fi
+  return 1
+}
 
-# 2. Ziel vollständig prüfen
-if ! "$FREIGABE_SKRIPT_VERZ/digest-pruefen.sh" "$ziel" "${pruef_args[@]}"; then
-  verweigern "digest-pruefen.sh lehnt $ziel ab (siehe oben)"
+# 1. Ziel bestimmen
+if [[ -n "$pruefart" ]]; then
+  # Interner Aufruf von deploy.sh: das Ziel ist der Digest, den deploy.sh ausliefern oder starten will.
+  ziel="$pruef_digest"
+  ref="$CENTRIC_BILD_REPO@$ziel"
+  soll_id=""
+  freigaben_pruefen || verweigern "Freigabeliste $CENTRIC_FREIGABEN ist fehlerhaft"
+  # Der Neustart des bisherigen Stands vor dem Wechsel ist kein Rücksprung: Er unterliegt nur der Prüfung auf Spuren und Zustand,
+  # nicht der Namenssperre (nichts Neues hat je geschrieben, solange keine Spur vorliegt).
+  if [[ "$pruefart" != neustart ]] && rs_eingebaut_digest; then verweigern "Ziel $ziel ist gesperrt: $RS_GRUND"; fi
+  [[ "$pruefart" != vorab ]] || exit 0
+  docker_erreichbar || verweigern "Docker antwortet nicht — der Rücksprungschutz des Ziels ist nicht prüfbar"
+  soll_id="$(bild_id "$ref")"
+  if [[ "$pruefart" != neustart ]] && rs_eingebaut_abbild; then verweigern "Ziel $ziel ist gesperrt: $RS_GRUND"; fi
+else
+  if ! freigaben_pruefen; then
+    verweigern "Freigabeliste $CENTRIC_FREIGABEN ist fehlerhaft"
+  fi
+  mapfile -t vorherige < <(digests_mit_status vorherig)
+  if ((${#vorherige[@]} == 0)); then
+    verweigern "kein Eintrag mit Status vorherig in $CENTRIC_FREIGABEN — es gibt kein freigegebenes Rücksprungziel"
+  fi
+  ziel="${vorherige[0]}"
+  if grund="$(gesperrt_grund "$ziel")"; then
+    verweigern "Ziel $ziel ist gesperrt: $grund"
+  fi
+  if rs_eingebaut_digest; then
+    verweigern "Ziel $ziel ist gesperrt: $RS_GRUND"
+  fi
+
+  # 2. Ziel vollständig prüfen
+  if ! "$FREIGABE_SKRIPT_VERZ/digest-pruefen.sh" "$ziel" "${pruef_args[@]}"; then
+    verweigern "digest-pruefen.sh lehnt $ziel ab (siehe oben)"
+  fi
+  ref="$CENTRIC_BILD_REPO@$ziel"
+  soll_id="$(bild_id "$ref")"
+  if rs_eingebaut_abbild; then
+    verweigern "Ziel $ziel ist gesperrt: $RS_GRUND"
+  fi
 fi
-ref="$CENTRIC_BILD_REPO@$ziel"
-soll_id="$(bild_id "$ref")"
 
 # --- Rücksprungsperre (S3, Betreiberentscheidung 15.12.2026, Punkt 4 Option B) -------------------------
 # Ein Abbild ohne den P0-Schutz des Widerrufstands (kein widerrufstand.mjs im Abbild) kennt weder Sperre noch
@@ -215,24 +302,54 @@ sp_bindung() {
   fi
 }
 
-# Trägt das Ziel den P0-Schutz? Probelauf ohne Netz, ohne Volume, schreibgeschützt, ohne Rechte; er prüft nur, ob die
-# beiden Module im Abbild liegen (WORKDIR /app, COPY server ./server). Jeder andere Ausgang gilt als "nein".
+# Trägt das Ziel den P0-Schutz? Zuerst ein Probelauf ohne Netz, ohne Volume, schreibgeschützt, ohne Rechte; er prüft nur, ob die beiden
+# Module im Abbild liegen (WORKDIR /app, COPY server ./server): Ausgang 0 = ja, 1 = nein (Datei fehlt). Jeder andere Ausgang heißt, dass der
+# Probelauf technisch nicht möglich war (kein test im Abbild, Start verweigert, Docker-Fehler); dann ein Rückfall ohne Ausführung im Abbild
+# (docker create und cp der beiden Dateien, der Behälter wird nicht gestartet und danach entfernt). Scheitert auch das: unklar.
+# SP_PROBE hält "ja", "nein" oder "unklar" (nicht feststellbar); der Rückgabewert ist 0 nur bei "ja". Beides ungleich "ja" verweigert.
+SP_PROBE=""
+SP_DATEIEN=(widerrufstand.mjs widerrufstand-tor.mjs)
 sp_ziel_traegt_p0() {
+  local rc=0 cid="" f fehlt=0
+  SP_PROBE="unklar"
   docker run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
-    --entrypoint test "$ref" -f /app/server/lib/widerrufstand.mjs -a -f /app/server/lib/widerrufstand-tor.mjs >/dev/null 2>&1
+    --entrypoint test "$ref" -f "/app/server/lib/${SP_DATEIEN[0]}" -a -f "/app/server/lib/${SP_DATEIEN[1]}" >/dev/null 2>&1 || rc=$?
+  case "$rc" in
+    0) SP_PROBE="ja"; return 0 ;;
+    1) SP_PROBE="nein"; return 1 ;;
+  esac
+  cid="$(docker create --pull never --network none "$ref" 2>/dev/null)" || return 1
+  [[ "$cid" =~ ^[0-9a-zA-Z]{8,64}$ ]] || return 1
+  for f in "${SP_DATEIEN[@]}"; do
+    docker cp "$cid:/app/server/lib/$f" - >/dev/null 2>&1 || fehlt=1
+  done
+  docker rm -f "$cid" >/dev/null 2>&1 || true
+  if ((fehlt)); then SP_PROBE="nein"; return 1; fi
+  SP_PROBE="ja"
+  return 0
 }
 
 sp_verweigern() { # $1 Meldung, $2 Protokolltext (feste Wörter)
-  fehler "Rücksprung VERWEIGERT (Rücksprungsperre): $1"
-  fehler "Das Ziel $ziel trägt den P0-Schutz des Widerrufstands nicht: Auf diesem Abbild wären gesperrte oder ruhende Zugänge offen."
-  fehler "$R0_RUECKWEG"
+  fehler "$AKTION VERWEIGERT (Rücksprungsperre): $1"
+  if [[ "$SP_PROBE" == unklar ]]; then
+    fehler "Ob das Ziel $ziel den P0-Schutz des Widerrufstands trägt, ist nicht feststellbar (Probelauf und Rückfall scheiterten): gilt als nicht geschützt."
+  else
+    fehler "Das Ziel $ziel trägt den P0-Schutz des Widerrufstands nicht."
+  fi
+  if [[ -n "$pruefart" ]]; then
+    [[ -n "$soll_id" ]] || fehler "Das Abbild liegt lokal nicht vor: bewusst per Digest holen (docker pull) und die Prüfung wiederholen."
+    fehler "Ausgeliefert wird ein Abbild mit P0-Schutz; sonst bleibt der Dienst aus (R0)."
+  else
+    fehler "$R0_RUECKWEG"
+  fi
   fehler "$R0_HINWEIS"
   ((trocken)) || protokoll "verweigert: rücksprungsperre: $2"
   exit 3
 }
 
 sp_pruefen() {
-  local d z art sp_liste="" un_liste="" n_sp=0 n_un=0
+  local art="$1" d z art_sp sp_liste="" un_liste="" n_sp=0 n_un=0 name="Rücksprungsperre"
+  [[ "$art" == ruecksprung ]] || name="Auslieferungsprüfung (Rücksprungschutz)"
   d="$(sp_pfad "$DATEN_PFAD")"
   z="$(sp_pfad "$ZUSTAND_PFAD")"
   if [[ -d "$d" && -r "$d" && -x "$d" ]]; then
@@ -254,17 +371,17 @@ sp_pruefen() {
   if [[ -d "$d" && -r "$d" && -x "$d" && -d "$z" && -r "$z" && -x "$z" ]]; then sp_bindung "$d" "$z"; fi
 
   if ((${#sp_spuren[@]} == 0 && ${#sp_unklar[@]} == 0)); then
-    hinweis "Rücksprungsperre: keine Spur des neueren Stands in data/ und zustand/, Zustand eindeutig lesbar."
+    hinweis "$name: keine Spur des neueren Stands in data/ und zustand/, Zustand eindeutig lesbar."
     return 0
   fi
   if ((${#sp_spuren[@]} > 0)); then
-    while IFS= read -r art; do sp_liste="${sp_liste:+$sp_liste; }$art"; n_sp=$((n_sp + 1)); done < <(printf '%s\n' "${sp_spuren[@]}" | sort -u)
+    while IFS= read -r art_sp; do sp_liste="${sp_liste:+$sp_liste; }$art_sp"; n_sp=$((n_sp + 1)); done < <(printf '%s\n' "${sp_spuren[@]}" | sort -u)
   fi
   if ((${#sp_unklar[@]} > 0)); then
-    while IFS= read -r art; do un_liste="${un_liste:+$un_liste; }$art"; n_un=$((n_un + 1)); done < <(printf '%s\n' "${sp_unklar[@]}" | sort -u)
+    while IFS= read -r art_sp; do un_liste="${un_liste:+$un_liste; }$art_sp"; n_un=$((n_un + 1)); done < <(printf '%s\n' "${sp_unklar[@]}" | sort -u)
   fi
   if sp_ziel_traegt_p0; then
-    hinweis "Rücksprungsperre: Spuren/Unklarheit (${sp_liste:-keine}${un_liste:+; unklar: $un_liste}), aber das Ziel trägt den P0-Schutz — die Sperre greift nicht, das Ziel prüft den Widerrufstand selbst."
+    hinweis "$name: Spuren/Unklarheit (${sp_liste:-keine}${un_liste:+; unklar: $un_liste}), aber das Ziel trägt den P0-Schutz — die Sperre greift nicht, das Ziel prüft den Widerrufstand selbst."
     return 0
   fi
   local meldung="" protokolltext=""
@@ -275,7 +392,11 @@ sp_pruefen() {
   fi
   sp_verweigern "$meldung" "$protokolltext"
 }
-sp_pruefen
+case "$pruefart" in
+  schutz) [[ -n "$soll_id" ]] && sp_ziel_traegt_p0 && exit 0; exit 3 ;;
+  ausliefern | neustart) sp_pruefen "$pruefart"; exit 0 ;;
+esac
+sp_pruefen ruecksprung
 
 # 3. .env
 envdatei="$CENTRIC_VERZ/.env"

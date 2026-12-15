@@ -12,9 +12,15 @@
 #                           [--trocken] [--bei-fehler=r0|ruecksprung]“
 #
 #  Ablauf — bricht beim ersten Fehler ab:
-#    1. Liste, Sperre, Status (aktiv/vorherig) — ohne Docker, ohne Pull
+#    1. Liste, Sperre, Status (aktiv/vorherig) — ohne Docker, ohne Pull; dazu die eingebaute Sperre für
+#       Rücksprungziele (ruecksprung.sh --pruefen=vorab)
 #    2. docker pull NUR dieses Digests (fehlt es lokal), dann
 #       digest-pruefen.sh (Liste, Sperre, Bild-ID, Revision-Label)
+#   2c. Rücksprungschutz (K3, 15.12.2026): Vor jeder Handlung am Bestand prüft ruecksprung.sh --pruefen=ausliefern, dass das Ziel
+#       den P0-Schutz des Widerrufstands trägt oder dass data/ und zustand/ keine Spur eines neueren Stands zeigen und eindeutig lesbar
+#       sind. Sonst Exit 3, nichts verändert. Ein Abbild mit P0-Schutz (jede reguläre Erstinstallation, Wiederherstellung und jeder
+#       Folgestand) wird dadurch nie aufgehalten. Gilt auch für --trocken und --bei-fehler=ruecksprung; für den Neustart des
+#       bisherigen Stands nach einem Fehler vor dem Wechsel gilt dieselbe Prüfung auf Spuren und Zustand (ohne Namenssperre).
 #    3. Vorprüfung: CENTRIC_VERTRAUTE_PROXYS muss in der .env gesetzt sein
 #       (Auflage B1, immer — schon in Schritt 1); zusätzlich wird vermerkt,
 #       ob das Bild die Liste kennt. Sonst Abbruch vor jedem Wechsel.
@@ -86,6 +92,7 @@ SICHERUNGEN="${CENTRIC_DEPLOY_SICHERUNGEN:-$CENTRIC_VERZ/deploy-sicherungen}"
 ZUSTAND_PFAD="${CENTRIC_ZUSTAND_PFAD:-$CENTRIC_VERZ/zustand}"
 SMOKE="$FREIGABE_SKRIPT_VERZ/deploy-smoke.mjs"
 ABGLEICH="$FREIGABE_SKRIPT_VERZ/deploy-abgleich.mjs"
+RUECKSPRUNG="$FREIGABE_SKRIPT_VERZ/ruecksprung.sh"
 XFF_WARNUNG="WARNUNG: Anfrage mit X-Forwarded-For"
 
 nutzung() {
@@ -114,7 +121,7 @@ for arg in "${args[@]}"; do
     --bei-fehler=r0) bei_fehler="r0" ;;
     --bei-fehler=ruecksprung) bei_fehler="ruecksprung" ;;
     --ohne-label) pruef_args+=(--ohne-label) ;;
-    -h | --hilfe) sed -n '2,66p' "$0"; exit 0 ;;
+    -h | --hilfe) sed -n '2,81p' "$0"; exit 0 ;;
     -*) fehler "unbekannter Schalter: $arg"; nutzung; exit 2 ;;
     *)
       [[ -z "$digest" ]] || { fehler "nur ein Digest erlaubt"; nutzung; exit 2; }
@@ -171,6 +178,10 @@ if grep -Eq '^[[:space:]]*(export[[:space:]]+)?IMAGE_TAG=' "$envdatei"; then
   abbruch 4 "$envdatei enthält noch IMAGE_TAG (Migration: BEREITSTELLUNG.md 3.3)"
 fi
 [[ -f "$SMOKE" && -f "$ABGLEICH" ]] || abbruch 4 "deploy-smoke.mjs oder deploy-abgleich.mjs fehlt neben deploy.sh"
+# K3: die Prüfung vor der Auslieferung steckt in ruecksprung.sh (eine Quelle, kein zweites Exemplar). Fehlt das Skript oder endet der
+# Aufruf anders als mit 0, wird nicht ausgeliefert.
+[[ -f "$RUECKSPRUNG" ]] || abbruch 4 "ruecksprung.sh fehlt neben deploy.sh (Prüfung vor der Auslieferung)"
+"$RUECKSPRUNG" --pruefen=vorab "$digest" || abbruch 3 "Ziel ist als Rücksprungziel gesperrt oder die Prüfung nicht möglich (siehe oben)"
 [[ -d "$DATEN_PFAD" ]] || abbruch 4 "Datenverzeichnis $DATEN_PFAD fehlt"
 pfeffer="$(env_wert "$envdatei" CENTRIC_PFEFFER)"
 # B1 (Review WP-32b): ohne Vertrauensliste nie wechseln — auch wenn das Bild
@@ -211,6 +222,12 @@ if ((bild_da)); then
   soll_id="$(bild_id "$ref")"
 fi
 
+# --- 2c. Rücksprungschutz des Ziels (K3) ----------------------------------
+# Vor dem Anlegen von Verzeichnissen, dem Anhalten, der Sicherung und der .env. Ein Ziel ohne P0-Schutz wird nur bei sauberem,
+# eindeutig lesbarem Zustand ausgeliefert; bei Spuren oder Unklarheit Exit 3. Ein Ziel mit P0-Schutz wird nie aufgehalten.
+"$RUECKSPRUNG" --pruefen=ausliefern "$digest" ||
+  abbruch 3 "Rücksprungschutz: Ziel ohne P0-Schutz bei Spuren oder unklarem Zustand wird nicht ausgeliefert (siehe oben)"
+
 # --- 3. Vorprüfung: kennt das Bild die Vertrauensliste? ------------------
 # Die Liste selbst ist nach Schritt 1 Pflicht (B1); hier nur der Vermerk.
 kennt_xff="unbekannt"
@@ -246,11 +263,12 @@ if [[ -n "$HOECHSTALTER" && ! "$HOECHSTALTER" =~ ^[1-9][0-9]{0,2}$ ]]; then
 fi
 
 # Darf der bisherige Stand wieder gestartet werden (H1)? Nur, wenn er
-# freigegeben, nicht gesperrt und aktiv/vorherig ist — dieselbe Prüfung wie
-# für jedes Ziel. Sonst gilt im Fehlerfall vor dem Wechsel R0.
+# freigegeben, nicht gesperrt und aktiv/vorherig ist und die Prüfung vor der Auslieferung
+# (Rücksprungschutz) besteht — dieselbe Prüfung wie für jedes Ziel. Sonst gilt im Fehlerfall vor dem Wechsel R0.
 bisher_startbar() {
   [[ -n "$bisher" ]] && digest_format_ok "$bisher" &&
-    "$FREIGABE_SKRIPT_VERZ/digest-pruefen.sh" "$bisher" "${pruef_args[@]}" >/dev/null 2>&1
+    "$FREIGABE_SKRIPT_VERZ/digest-pruefen.sh" "$bisher" "${pruef_args[@]}" >/dev/null 2>&1 &&
+    "$RUECKSPRUNG" --pruefen=neustart "$bisher" >/dev/null 2>&1
 }
 
 # --- 3b. Platz für die Sicherung (N4) ----------------------------------
@@ -292,6 +310,7 @@ if ((trocken)); then
   hinweis "  Ziel:         $digest (Status $status, Commit $commit)"
   hinweis "  Bild lokal:   $([[ $bild_da == 1 ]] && echo "ja, geprüft" || echo "nein — würde gezogen und dann geprüft")"
   hinweis "  XFF-Liste:    gesetzt; Bild kennt sie: $kennt_xff"
+  hinweis "  Rücksprungschutz: Prüfung vor der Auslieferung bestanden (eingebaute Sperre, Spuren, Zustand)"
   hinweis "  Bisher:       ${bisher:-<leer>} — bei Sicherungsfehler $(bisher_startbar && echo "wieder starten" || echo "R0 (nicht startbar)")"
   hinweis "  Platz:        Daten $daten_bytes Bytes, frei $frei_bytes Bytes"
   hinweis "  Härtung:      haertung-pruefen.sh config vor dem Stop, container nach healthy (F14e; Dateien: $(compose_dateien | tr '\n' ' '))"
@@ -587,4 +606,11 @@ else
   warnung "Marke der geschützten Sicherung nicht geschrieben — die vorige bleibt geschützt."
 fi
 hinweis "Ausgeliefert: $CENTRIC_DIENST läuft healthy auf $digest (Commit $commit)."
-hinweis "FREIGEGEBENE-IMAGES.md: $digest → aktiv, bisher ${bisher:-<leer>} → vorherig (falls nicht schon so)."
+# Ein Abbild ohne P0-Schutz (oder ohne feststellbaren Schutz) wird nie als vorherig empfohlen.
+if [[ -z "$bisher" ]]; then
+  hinweis "FREIGEGEBENE-IMAGES.md: $digest → aktiv (kein bisheriger Stand)."
+elif digest_format_ok "$bisher" && "$RUECKSPRUNG" --pruefen=schutz "$bisher" >/dev/null 2>&1; then
+  hinweis "FREIGEGEBENE-IMAGES.md: $digest → aktiv, bisher $bisher → vorherig (falls nicht schon so)."
+else
+  hinweis "FREIGEGEBENE-IMAGES.md: $digest → aktiv; bisher $bisher trägt den Rücksprungschutz nicht oder ist nicht feststellbar: auf gesperrt setzen (mit Grund), nie vorherig."
+fi

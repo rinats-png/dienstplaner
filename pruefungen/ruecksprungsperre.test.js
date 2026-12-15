@@ -92,7 +92,17 @@ case "$1" in
     hex="\${ref##*@sha256:}"
     printf '%s\\n' "$*" >>"$z/probe.log"
     [[ -f "$z/run_fehler" ]] && { echo "stub: docker run scheitert" >&2; exit 125; }
+    [[ -f "$z/test_technisch" ]] && { echo "stub: test nicht ausfuehrbar" >&2; exit 126; }
     [[ -f "$z/bilder/$hex/geschuetzt" ]] ;;
+  # Rückfall der Schutzprobe ohne Ausführung im Abbild (create, cp, rm); technische Fehler per Flagdatei
+  create)
+    [[ -f "$z/create_fehler" ]] && { echo "stub: create scheitert" >&2; exit 1; }
+    [[ -f "$z/create_unsinn" ]] && { echo "Fehlertext statt einer Behälter-Kennung"; exit 0; }
+    for a in "$@"; do ref="$a"; done; echo "\${ref##*@sha256:}" >"$z/probe_behaelter"; echo probe0123456789 ;;
+  cp)
+    hex="$(cat "$z/probe_behaelter" 2>/dev/null)"
+    [[ -f "$z/bilder/$hex/geschuetzt" ]] || { echo "stub: Could not find the file" >&2; exit 1; } ;;
+  rm) : ;;
   pull) echo "stub: pull ist verboten" >&2; exit 99 ;;
   *) echo "stub: docker $1 nicht nachgebildet" >&2; exit 9 ;;
 esac
@@ -182,7 +192,7 @@ function abbild() {
 }
 
 /** Nur lesende Docker-Aufrufe: Prüfung, Härtung (config), Probelauf; nie up/stop/pull. */
-const NUR_LESEND = (log) => !/^compose .* (up|stop|down|restart)\b/m.test(log) && !/^(pull|stop|rm|start|restart) /m.test(log);
+const NUR_LESEND = (log) => !/^compose .* (up|stop|down|restart)\b/m.test(log) && !/^(pull|stop|start|restart) /m.test(log) && !/^rm (?!-f probe0123456789$)/m.test(log);
 
 beforeEach(() => {
   tmp = mkdtempSync(path.join(tmpdir(), "centric-rsperre-"));
@@ -607,10 +617,11 @@ describe.skipIf(!BASH)("Rücksprungsperre in deploy/ruecksprung.sh", { timeout: 
       verweigert(lauf(), abbild());
     });
 
-    it("der Probelauf scheitert bei unklarem Zustand: ebenfalls verweigert, auch wenn das Ziel in Wahrheit geschützt wäre", () => {
+    it("Probelauf UND Rückfall scheitern bei unklarem Zustand: verweigert, auch wenn das Ziel in Wahrheit geschützt wäre (nicht feststellbar)", () => {
       bild(A, ID_A, COMMIT_A, true);
       rmSync(path.join(verz, "zustand"), { recursive: true });
       writeFileSync(path.join(stubDir, "run_fehler"), "");
+      writeFileSync(path.join(stubDir, "create_fehler"), "");
       verweigert(lauf(), abbild());
     });
 
@@ -635,7 +646,7 @@ describe.skipIf(!BASH)("Rücksprungsperre in deploy/ruecksprung.sh", { timeout: 
       expect(envText()).toContain(`IMAGE_DIGEST=${B}`);
     });
 
-    it("die Sperre steht in ruecksprung.sh selbst, deploy.sh und die gemeinsame Bibliothek sind unberührt", () => {
+    it("die Sperre steht in ruecksprung.sh selbst (eine Quelle); die gemeinsame Bibliothek ist unberührt", () => {
       const r = readFileSync(path.join(DEPLOY, "ruecksprung.sh"), "utf8");
       expect(r).toMatch(/widerrufstand-sperre|widerrufstand-\*/);
       const lib = readFileSync(path.join(DEPLOY, "freigabe-lib.sh"), "utf8");
@@ -675,8 +686,15 @@ describe.skipIf(!BASH)("Rücksprungsperre in deploy/ruecksprung.sh", { timeout: 
       const bis = text.indexOf("# 3. .env");
       expect(von).toBeGreaterThan(0);
       expect(bis).toBeGreaterThan(von);
-      const abschnitt = text.slice(von, bis).split("\n").filter((z) => !/^\s*#/.test(z)).join("\n");
+      let abschnitt = text.slice(von, bis).split("\n").filter((z) => !/^\s*#/.test(z)).join("\n");
       expect(abschnitt.length).toBeGreaterThan(500);
+      /* Der Rückfall der Schutzprobe legt einen Behälter an (nie gestartet) und entfernt ihn wieder: die einzigen zulässigen Ausnahmen,
+         je genau einmal und nur in sp_ziel_traegt_p0. */
+      for (const erlaubt of ['docker create --pull never --network none "$ref"', 'docker cp "$cid:/app/server/lib/$f" -', 'docker rm -f "$cid"']) {
+        expect(abschnitt.split(erlaubt).length - 1, erlaubt).toBe(1);
+        expect(abschnitt.slice(abschnitt.indexOf("sp_ziel_traegt_p0() {"), abschnitt.indexOf("sp_verweigern() {"))).toContain(erlaubt);
+        abschnitt = abschnitt.replace(erlaubt, "docker AUSNAHME");
+      }
       expect(abschnitt).not.toMatch(/(^|[\s;|&(])(rm|mv|cp|touch|chmod|chown|tee|mkdir|ln|truncate|dd|install|sed\s+-i)\s/m);
       const ohneRechnung = abschnitt.replace(/\(\([^\n]*?\)\)/g, ""); // ((a > b)) ist ein Vergleich, keine Umleitung
       const ziele = [...ohneRechnung.matchAll(/(?<![<])>>?\s*([^\s;|)]*)/g)].map((m) => m[1]);
@@ -687,58 +705,292 @@ describe.skipIf(!BASH)("Rücksprungsperre in deploy/ruecksprung.sh", { timeout: 
 });
 
 /* ==========================================================================
-   (g) Dokumentation: Sperrlistenschritt und ehrliche Abgrenzung (K2-Nachbesserung B2, Review 15.12.2026)
-   deploy.sh liefert auch einen „vorherig“-Digest aus und kennt die Sperre nicht. Die Lücke ist ohne Codeänderung an deploy.sh nur
-   durch die Betriebsregel „Sperrliste“ zu schließen. Die Dokumentation muss den Schritt nennen und darf nicht „technisch erzwungen“
-   für mehr behaupten als für ruecksprung.sh. Rein lesend, ohne Docker.
+   K3-R (Betreiberfreigabe 15.12.2026 abends): eingebaute Sperre, interner Aufruf --pruefen und Wächter
    ========================================================================== */
-describe("(g) Dokumentation nennt den Sperrlistenschritt und behauptet keine Erzwingung außerhalb von ruecksprung.sh", () => {
-  const doc = (n) => readFileSync(path.join(WURZEL, n), "utf8").replace(/\r\n/g, "\n");
-  const BH = "docs/BETRIEBSHANDBUCH.md";
-  const NENNEN = {
-    [BH]: [/Verbindlicher Betriebsschritt VOR der Auslieferung des Kandidaten/, /FREIGEGEBENE-IMAGES\.md/, /\bgesperrt\b/, /Digest \| Commit \| Datum \| Abnahmebericht \| Status \| Grund/,
-      /deploy\.sh sha256:<alt> --trocken/, /Exit 3/, /ausstehende\s+Betreiberentscheidung/, /006029bd/, /ad832920/],
-    "docs/RESTORE-ANLEITUNG.md": [/Sperrlisteneintrag/, /\bgesperrt\b/, /006029bd/, /ad832920/, /ausstehende Betreiberentscheidung/],
-    "docs/DEPLOY-AUTOMATISIERUNG.md": [/Sperrliste/, /\bgesperrt\b/, /keine\*\* eigene Spurenprüfung/, /ausstehende\nBetreiberentscheidung/],
-    "docs/INCIDENT-RUNBOOK.md": [/\bgesperrt\b/, /deploy\.sh sha256:<altes Abbild>/, /Betriebsregel/],
-    "BEREITSTELLUNG.md": [/Sperrliste/, /\bgesperrt\b/, /006029bd/],
-  };
-  for (const [datei, muster] of Object.entries(NENNEN)) {
-    it(`${datei} nennt den Sperrlistenschritt`, () => {
-      const t = doc(datei);
-      const fehlend = muster.filter((m) => !m.test(t)).map(String);
-      expect(fehlend, `${datei}: Aussage nicht mehr auffindbar (umformuliert?)`).toEqual([]);
+const SPERREN = [
+  { nr: 1, id: "sha256:5ca21efd5cdc6d8de2dff1f9050823196c359590a53d06703818f67efbacdd1b", commit: "006029bdf15e0d3a8973c8fc7c6c1c7fce4d3825" },
+  { nr: 2, id: "sha256:1b51901acbd7b4194cdd889269d6c2f5668feb00482594d368ba352297b69e9a", commit: "ad83292074b69056bc1ae2661433106a249c5b4a" },
+];
+const pruefe = (art, digest, opt) => lauf([`--pruefen=${art}`, digest], opt);
+const SPUR_ARTEN = [
+  ["Sperrdatei", () => schreibe(zu("widerrufstand-sperre.json"), "{}")],
+  ["Höchststand-Spiegel", () => schreibe(zu("widerrufstand-hoechststand.json"), "{}")],
+  ["Höchststand in der Ablage", () => schreibe(da("centric", "widerrufbuch%3Ahoechststand.json"), "{}")],
+  ["Sperrvermerk in der Ablage", () => schreibe(da("centric", "widerrufstand%3Asperre.json"), "{}")],
+  ["zugangRuht", () => schreibe(da("centric", "person.json"), JSON.stringify({ personen: [{ zugangRuht: true }] }))],
+  ["personsperre", () => schreibe(zu("konto-widerrufe.json"), JSON.stringify({ konten: {}, eintraege: [{ art: "personsperre" }] }))],
+];
+
+describe.skipIf(!BASH)("K3-R: eingebaute Sperre als Rücksprungziel (ohne Liste, ohne Spur, vor dem ersten Schreibvorgang)", { timeout: 120_000 }, () => {
+  for (const sp of SPERREN) {
+    it(`Sperre ${sp.nr}: Bild-ID im Rücksprung, auch wenn das Ziel den Schutz trägt und der Zustand sauber ist (scharf und Trockenlauf)`, () => {
+      bild(A, sp.id, COMMIT_A, true);
+      const vorher = abbild();
+      for (const args of [[], ["--trocken"]]) {
+        const r = lauf(args);
+        expect(r.code, r.alles).toBe(3);
+        expect(r.err).toMatch(/Rücksprung VERWEIGERT: Ziel sha256:a{64} ist gesperrt: Rücksprungziel gesperrt \(Rücksprungschutz\)/);
+      }
+      expect(abbild()).toEqual(vorher);
+      expect(NUR_LESEND(aufrufe())).toBe(true);
+      expect(protokoll().split("\n").filter(Boolean)).toHaveLength(1);   // nur der scharfe Lauf protokolliert
+      expect(envText()).toContain(`IMAGE_DIGEST=${B}`);
+    });
+    it(`Sperre ${sp.nr}: Commit der Listenzeile sperrt vor jedem Docker-Aufruf`, () => {
+      writeFileSync(path.join(verz, "FREIGEGEBENE-IMAGES.md"), liste([[B, COMMIT_B, "aktiv"], [A, sp.commit, "vorherig"]]));
+      const r = lauf();
+      expect(r.code, r.alles).toBe(3);
+      expect(aufrufe()).toBe("");
+    });
+    it(`Sperre ${sp.nr}: steht die Bild-ID als Digest in der Liste, sperrt sie ebenfalls ohne Docker`, () => {
+      writeFileSync(path.join(verz, "FREIGEGEBENE-IMAGES.md"), liste([[B, COMMIT_B, "aktiv"], [sp.id, COMMIT_A, "vorherig"]]));
+      const r = lauf();
+      expect(r.code, r.alles).toBe(3);
+      expect(aufrufe()).toBe("");
+    });
+    it(`Sperre ${sp.nr}: Label des lokalen Abbilds (Listenzeile unverdächtig) im internen Aufruf`, () => {
+      bild(A, ID_A, sp.commit, true);
+      const r = pruefe("ausliefern", A);
+      expect(r.code, r.alles).toBe(3);
+      expect(r.err).toMatch(/Auslieferung VERWEIGERT: Ziel .* ist gesperrt/);
+      expect(pruefe("schutz", A).code).toBe(3);
+      expect(pruefe("neustart", A).code).toBe(0);   // R3: der Neustart des bisherigen Stands unterliegt der Namenssperre nicht
+    });
+  }
+  it("andere Abbilder (auch ohne Schutz) werden von der Namenssperre nicht berührt", () => {
+    const r = lauf();
+    expect(r.code, r.alles).toBe(0);
+  });
+});
+
+describe.skipIf(!BASH)("K3-R: interner Aufruf ruecksprung.sh --pruefen=vorab|ausliefern|neustart|schutz (von deploy.sh)", { timeout: 120_000 }, () => {
+  it("Aufruf: Art ohne Digest, Digest ohne Art, kein Digest-Format: Exit 2", () => {
+    expect(lauf(["--pruefen=ausliefern"]).code).toBe(2);
+    expect(lauf(["--pruefen=ausliefern", "latest"]).code).toBe(2);
+    expect(lauf(["--pruefen=gibtesnicht", A]).code).toBe(2);
+    expect(lauf([A]).code).toBe(2);
+  });
+
+  it("vorab: ohne Docker; Digest und Commit der Liste", () => {
+    let r = pruefe("vorab", A);
+    expect(r.code, r.alles).toBe(0);
+    expect(aufrufe()).toBe("");
+    writeFileSync(path.join(verz, "FREIGEGEBENE-IMAGES.md"), liste([[A, SPERREN[0].commit, "aktiv"]]));
+    r = pruefe("vorab", A);
+    expect(r.code, r.alles).toBe(3);
+    expect(aufrufe()).toBe("");
+    writeFileSync(path.join(verz, "FREIGEGEBENE-IMAGES.md"), "# kaputt\n| `sha256:zz` | kaputt |\n");
+    expect(pruefe("vorab", A).code).toBe(3);   // fehlerhafte Liste: verweigert
+  });
+
+  it("ausliefern, sauberer Zustand: Exit 0 für Ziele mit und ohne Schutz, ohne Probelauf", () => {
+    for (const d of [A, B]) {
+      const r = pruefe("ausliefern", d);
+      expect(r.code, r.alles).toBe(0);
+    }
+    expect(sonden()).toBe("");
+  });
+
+  for (const [name, spur] of SPUR_ARTEN) {
+    it(`ausliefern, Spur „${name}“: Ziel ohne Schutz Exit 3, Ziel mit Schutz Exit 0; neustart ebenso`, () => {
+      spur();
+      const vorher = abbild();
+      let r = pruefe("ausliefern", A);
+      expect(r.code, r.alles).toBe(3);
+      expect(r.err).toMatch(/Auslieferung VERWEIGERT \(Rücksprungsperre\)/);
+      expect(r.err).not.toMatch(/Rücksprung VERWEIGERT/);
+      expect(r.alles).not.toContain(GEHEIM);
+      expect(pruefe("neustart", A).code).toBe(3);
+      expect(pruefe("ausliefern", B).code).toBe(0);
+      expect(pruefe("neustart", B).code).toBe(0);
+      expect(abbild()).toEqual(vorher);                                  // nichts geschrieben
+      expect(protokoll()).toBe("");                                      // auch kein Protokoll, nicht einmal bei Verweigerung
+      expect(NUR_LESEND(aufrufe())).toBe(true);
     });
   }
 
-  it("keine Dokumentation und kein Skriptkopf behauptet die Rücksprungsperre als technisch erzwungen, ohne sie auf ruecksprung.sh zu beschränken", () => {
-    const dateien = [BH, "docs/RESTORE-ANLEITUNG.md", "docs/DEPLOY-AUTOMATISIERUNG.md", "docs/INCIDENT-RUNBOOK.md", "BEREITSTELLUNG.md", "deploy/ruecksprung.sh"];
-    const schlecht = [];
-    for (const d of dateien) {
-      doc(d).split("\n").forEach((zeile, i) => {
-        if (!/(technisch erzwungen|verweigert ihn technisch|Technisch erzwungen)/.test(zeile)) return;
-        if (/nicht\s+(nur\s+)?(durch\s+)?(technisch\s+)?erzwungen|nicht technisch erzwungen/.test(zeile)) return;
-        schlecht.push(`${d}:${i + 1}: ${zeile.trim().slice(0, 120)}`);
-      });
-    }
-    expect(schlecht, schlecht.join("\n")).toEqual([]);
+  it("ausliefern, Wiederherstellung auf einem neuen Host (Ablage mit Höchststand und Sperrvermerk, leeres zustand/): Ziel mit Schutz Exit 0, ohne Schutz Exit 3", () => {
+    rmSync(path.join(verz, "zustand"), { recursive: true }); mkdirSync(path.join(verz, "zustand"));
+    schreibe(da("centric", "widerrufbuch%3Ahoechststand.json"), "{}");
+    schreibe(da("centric", "widerrufstand%3Asperre.json"), "{}");
+    rmSync(da("centric-sitzungen"), { recursive: true });    // kein Sicherungsschlüssel, daher keine Bindung ohne Epoche
+    expect(pruefe("ausliefern", B).code).toBe(0);
+    expect(pruefe("ausliefern", A).code).toBe(3);
+    for (const n of ["widerrufstand-sperre.json", "widerrufstand-hoechststand.json", "widerrufstand-protokoll.jsonl"]) schreibe(zu(n), "{}");   // nach widerrufstand-freigeben
+    expect(pruefe("ausliefern", B).code).toBe(0);
   });
 
-  it("das Handbuch nimmt den Hinweis „bisher → vorherig“ aus deploy.sh bei der Auslieferung des Kandidaten ausdrücklich aus", () => {
-    // deploy.sh gibt am Ende bedingungslos den Hinweis aus, das bisherige Abbild werde „vorherig“ (öffnet sonst die Lücke).
-    expect(doc("deploy/deploy.sh")).toMatch(/bisher \$\{bisher:-<leer>\} → vorherig/);
-    const bh = doc(BH);
-    expect(bh).toMatch(/Ausnahme bei der Auslieferung des Kandidaten mit P0-Schutz/);
-    expect(bh).toMatch(/„bisher → vorherig“[\s\S]{0,200}nicht\*\* befolgen/);
+  it("ausliefern, Erstinstallation (data/ und zustand/ leer): Ziel mit Schutz Exit 0; Ziel ohne Schutz Exit 3 (unklar)", () => {
+    for (const v of ["data", "zustand"]) { rmSync(path.join(verz, v), { recursive: true }); mkdirSync(path.join(verz, v)); }
+    expect(pruefe("ausliefern", B).code).toBe(0);
+    expect(pruefe("ausliefern", A).code).toBe(3);
+    rmSync(path.join(verz, "zustand"), { recursive: true });   // zustand/ fehlt ganz
+    expect(pruefe("ausliefern", B).code).toBe(0);
+    expect(pruefe("ausliefern", A).code).toBe(3);
   });
 
-  it("die Abgrenzung nennt, dass die Sperre nur in ruecksprung.sh erzwungen wird und deploy.sh sie nicht kennt", () => {
-    const bh = doc(BH);
-    expect(bh).toMatch(/Erzwungen ist die Sperre \*\*nur in `ruecksprung\.sh`\*\*/);
-    expect(bh).toMatch(/`deploy\.sh sha256:<älteres Abbild>`/);
-    const rs = doc("deploy/ruecksprung.sh");
-    expect(rs).toMatch(/Erzwungen wird das nur HIER\. deploy\.sh/);
-    // deploy.sh selbst bleibt unverändert: ohne Codeänderung an dem geschützten Pfad
-    expect(doc("deploy/deploy.sh")).not.toMatch(/rücksprungsperre|sp_pruefen|zugangRuht/i);
+  it("ausliefern: unklarer Zustand (nicht lesbar, Link) verweigert ein Ziel ohne Schutz, ein Ziel mit Schutz nicht", () => {
+    rmSync(path.join(verz, "zustand"), { recursive: true });
+    expect(pruefe("ausliefern", A).code).toBe(3);
+    expect(pruefe("neustart", A).code).toBe(3);
+    expect(pruefe("ausliefern", B).code).toBe(0);
+    mkdirSync(path.join(verz, "zustand"));
+    schreibe(path.join(tmp, "aussen.json"), "{}");
+    symlinkSync(path.join(tmp, "aussen.json"), da("centric", "link.json"));
+    expect(pruefe("ausliefern", A).code).toBe(3);
+    expect(pruefe("ausliefern", B).code).toBe(0);
+  });
+
+  it("ausliefern: Abbild lokal nicht vorhanden: ohne Spur Exit 0; mit Spur Exit 3 mit Aufforderung zum bewussten Holen (nie ein Pull)", () => {
+    const X = "sha256:" + "c".repeat(64);
+    expect(pruefe("ausliefern", X).code).toBe(0);
+    schreibe(zu("widerrufstand-sperre.json"), "{}");
+    const r = pruefe("ausliefern", X);
+    expect(r.code, r.alles).toBe(3);
+    expect(r.err).toMatch(/liegt lokal nicht vor/);
+    expect(aufrufe()).not.toMatch(/^pull /m);
+  });
+
+  it("schutz: ein Abbild, das der Probelauf als geschützt meldet, aber nicht lokal eingetragen ist (keine Bild-ID), gilt nicht als geschützt", () => {
+    const X = "sha256:" + "d".repeat(64);
+    mkdirSync(path.join(stubDir, "bilder", X.slice(7)), { recursive: true });   // Verzeichnis ohne Bild-ID: image inspect liefert nichts
+    writeFileSync(path.join(stubDir, "bilder", X.slice(7), "geschuetzt"), "");
+    expect(pruefe("schutz", X).code).toBe(3);
+  });
+
+  it("neustart: auch ein Abbild, dessen Listenzeile einen eingebauten Commit trägt, wird bei sauberem Zustand nicht verweigert (nur Spuren und Zustand zählen)", () => {
+    writeFileSync(path.join(verz, "FREIGEGEBENE-IMAGES.md"), liste([[A, SPERREN[0].commit, "vorherig"]]));
+    expect(pruefe("neustart", A).code).toBe(0);
+    expect(pruefe("ausliefern", A).code).toBe(3);
+    expect(pruefe("vorab", A).code).toBe(3);
+  });
+
+  it("schutz: Exit 0 nur für ein lokal vorhandenes Abbild mit Schutz; sonst Exit 3 (ohne Schutz, nicht lokal, Docker fehlt)", () => {
+    expect(pruefe("schutz", B).code).toBe(0);
+    expect(pruefe("schutz", A).code).toBe(3);
+    expect(pruefe("schutz", "sha256:" + "c".repeat(64)).code).toBe(3);
+    writeFileSync(path.join(bin, "docker"), "#!/usr/bin/env bash\nexit 1\n");
+    expect(pruefe("schutz", B).code).toBe(3);
+  });
+
+  describe("der Probelauf ist keine einzelne Fehlerquelle: Rückfall ohne Ausführung im Abbild", () => {
+    beforeEach(() => { schreibe(zu("widerrufstand-sperre.json"), "{}"); });
+    it("Datei fehlt (Ausgang 1): endgültig ‚nicht geschützt‘, kein Rückfall", () => {
+      const r = pruefe("ausliefern", A);
+      expect(r.code, r.alles).toBe(3);
+      expect(r.err).toMatch(/trägt den P0-Schutz des Widerrufstands nicht/);
+      expect(aufrufe()).not.toMatch(/^create /m);
+    });
+    it("test nicht ausführbar, Rückfall findet die Module: Exit 0", () => {
+      writeFileSync(path.join(stubDir, "test_technisch"), "");
+      const r = pruefe("ausliefern", B);
+      expect(r.code, r.alles).toBe(0);
+      expect(aufrufe()).toMatch(/^create --pull never --network none /m);
+      expect(aufrufe()).toMatch(/^cp probe0123456789:\/app\/server\/lib\/widerrufstand\.mjs -$/m);
+      expect(aufrufe()).toMatch(/^cp probe0123456789:\/app\/server\/lib\/widerrufstand-tor\.mjs -$/m);
+      expect(aufrufe()).toMatch(/^rm -f probe0123456789$/m);
+      expect(aufrufe()).not.toMatch(/^start /m);
+    });
+    it("test nicht ausführbar, Rückfall findet die Module nicht: Exit 3, ‚trägt nicht‘", () => {
+      writeFileSync(path.join(stubDir, "test_technisch"), "");
+      const r = pruefe("ausliefern", A);
+      expect(r.code, r.alles).toBe(3);
+      expect(r.err).toMatch(/trägt den P0-Schutz des Widerrufstands nicht/);
+    });
+    it("create liefert keine Behälter-Kennung (Fehlertext bei Exit 0): nicht feststellbar, nie ‚trägt nicht‘ oder ‚ja‘", () => {
+      writeFileSync(path.join(stubDir, "test_technisch"), "");
+      writeFileSync(path.join(stubDir, "create_unsinn"), "");
+      const r = pruefe("ausliefern", B);
+      expect(r.code, r.alles).toBe(3);
+      expect(r.err).toMatch(/nicht feststellbar/);
+      expect(aufrufe()).not.toMatch(/^cp /m);
+    });
+    it("Docker-Fehler beim Probelauf (Ausgang 125), Rückfall gelingt: Exit 0", () => {
+      writeFileSync(path.join(stubDir, "run_fehler"), "");
+      expect(pruefe("ausliefern", B).code).toBe(0);
+    });
+    it("beides scheitert technisch: Exit 3 mit der eigenen Meldung ‚nicht feststellbar‘", () => {
+      writeFileSync(path.join(stubDir, "run_fehler"), "");
+      writeFileSync(path.join(stubDir, "create_fehler"), "");
+      const r = pruefe("ausliefern", B);
+      expect(r.code, r.alles).toBe(3);
+      expect(r.err).toMatch(/nicht feststellbar/);
+      expect(r.err).not.toMatch(/trägt den P0-Schutz des Widerrufstands nicht/);
+    });
   });
 });
+
+describe("K3-R: deploy.sh fragt die Prüfung vor jeder Handlung ab (Reihenfolge und Auswertung)", () => {
+  const ds = readFileSync(path.join(DEPLOY, "deploy.sh"), "utf8").replace(/\r\n/g, "\n");
+  const pos = (t) => { const i = ds.indexOf(t); expect(i, `nicht gefunden: ${t}`).toBeGreaterThan(0); return i; };
+  it("vorab vor Docker und Pull; ausliefern vor dem Anlegen von Verzeichnissen, dem Anhalten und der .env", () => {
+    const vorab = pos('--pruefen=vorab "$digest"');
+    const docker = pos("docker_erreichbar || abbruch 7");
+    const pull = pos('docker pull "$ref"');
+    const ausl = pos('--pruefen=ausliefern "$digest"');
+    const mkdirS = pos('mkdir -p "$SICHERUNGEN"');
+    const mkdirZ = pos('mkdir -p "$ZUSTAND_PFAD"');
+    const stop = pos('compose stop "$CENTRIC_DIENST"');
+    const env = pos('mv -f "$neu" "$envdatei"');
+    expect(vorab).toBeLessThan(docker);
+    expect(vorab).toBeLessThan(pull);
+    expect(pull).toBeLessThan(ausl);
+    expect(ausl).toBeLessThan(mkdirS);
+    expect(ausl).toBeLessThan(mkdirZ);
+    expect(ausl).toBeLessThan(stop);
+    expect(stop).toBeLessThan(env);
+  });
+  it("jede Abfrage verweigert bei jedem Exit außer 0 (kein Vergleich mit einer bestimmten Zahl)", () => {
+    expect(ds).toMatch(/"\$RUECKSPRUNG" --pruefen=vorab "\$digest" \|\| abbruch 3/);
+    expect(ds).toMatch(/"\$RUECKSPRUNG" --pruefen=ausliefern "\$digest" \|\|\n\s+abbruch 3/);
+    expect(ds).toMatch(/\[\[ -f "\$RUECKSPRUNG" \]\] \|\| abbruch 4/);
+    expect(ds).not.toMatch(/--pruefen=[a-z]+ [^\n]*(-eq|==|!=) *[0-9]/);
+  });
+  it("der Neustart des bisherigen Stands fragt neustart ab (Spuren und Zustand, ohne Namenssperre), der Hinweis am Ende schutz", () => {
+    const f = ds.slice(ds.indexOf("bisher_startbar() {"), ds.indexOf("# --- 3b."));
+    expect(f).toMatch(/--pruefen=neustart "\$bisher"/);
+    expect(f).not.toMatch(/--pruefen=(ausliefern|vorab)/);
+    expect(ds.slice(ds.lastIndexOf("Ausgeliefert:"))).toMatch(/--pruefen=schutz "\$bisher"/);
+  });
+  it("deploy.sh kennt die Sperre und die Spurenprüfung ausdrücklich (statt unverändert zu bleiben): positive Aussagen im Skriptkopf", () => {
+    expect(ds).toMatch(/Rücksprungschutz \(K3, 15\.12\.2026\)/);
+    expect(ds).toMatch(/--pruefen=ausliefern/);
+    expect(ds).not.toMatch(/→ vorherig \(falls nicht schon so\)\."\n$/);   // die Hinweiszeile steht nur noch bedingt
+  });
+});
+
+describe("K3-R: Wächter am Inhalt: die Erklärung der Rückweg-Datenverträglichkeit führt nie auf ein Abbild ohne Schutz", () => {
+  const git = (...a) => spawnSync("git", a, { cwd: WURZEL, encoding: "utf8" });
+  const datenstand = readFileSync(path.join(DEPLOY, "rueckweg-datenstand"), "utf8");
+  const gegen = (datenstand.match(/^gegenueber=([0-9a-f]{40})$/m) || [])[1];
+  const hat = (rev) => git("cat-file", "-e", `${rev}:server/lib/widerrufstand.mjs`).status === 0;
+  const da_ = (rev) => git("cat-file", "-t", rev).status === 0;
+  const PYTHON = spawnSync("python3", ["--version"]).status === 0;
+  /* Revisionen, die den Schutz nicht tragen (aus dem Git-Baum geprüft, nicht angenommen). */
+  const OHNE_SCHUTZ = [SPERREN[0].commit, SPERREN[1].commit, "274bfa0baca5681f383eea334aab69875f31d5c1", "73c41fed449283bd375f2173657053a5ed059700", "b698166bc6e776e4c8c4a489087b3453c57eb01a"];
+  /* Bekannte Abweichung: Die Datei nennt b698166b als Basis. Das ist ungefährlich nur, solange das laufende Abbild eine andere
+     Revision hat (rueckweg-daten.py meldet dann „andere-basis“). Die Datei zu ändern ist nicht Teil der Freigabe (Betreiberentscheidung). */
+  const BEKANNT = new Set(["b698166bc6e776e4c8c4a489087b3453c57eb01a"]);
+
+  it("die Datei nennt eine Basis (40 Hex)", () => { expect(gegen).toMatch(/^[0-9a-f]{40}$/); });
+
+  it.skipIf(!da_(gegen || "0".repeat(40)))("die Basis trägt server/lib/widerrufstand.mjs im Git-Baum, oder sie ist als bekannte Abweichung geführt", () => {
+    expect(hat(gegen) || BEKANNT.has(gegen), `rueckweg-datenstand: gegenueber=${gegen} trägt keinen Schutz und ist nicht als bekannte Abweichung geführt`).toBe(true);
+  });
+
+  it.skipIf(!PYTHON)("für jede Revision ohne Schutz liefert rueckweg-daten.py ‚nein‘ (kein automatischer Rückweg), außer der bekannten Abweichung", () => {
+    for (const rev of OHNE_SCHUTZ) {
+      if (!da_(rev)) continue;
+      expect(hat(rev), `${rev} trägt unerwartet den Schutz: Liste OHNE_SCHUTZ prüfen`).toBe(false);
+      const r = spawnSync("python3", ["-I", path.join(DEPLOY, "rueckweg-daten.py"), "pruefen", "--gegen", rev], { input: datenstand, encoding: "utf8" });
+      if (BEKANNT.has(rev)) { expect(r.status, `${rev}: bekannte Abweichung ändert sich`).toBe(0); continue; }
+      expect(r.status, `${rev}: ${r.stdout}`).toBe(1);
+      expect(r.stdout).toMatch(/RUECKWEG-AUTO nein/);
+    }
+  });
+
+  it.skipIf(!da_("5b91f7eda6261f1ffb16340d6c98a2a62af3b50f"))("Gegenprobe: eine Revision mit Schutz (Kandidat) trägt die Datei im Git-Baum", () => {
+    expect(hat("5b91f7eda6261f1ffb16340d6c98a2a62af3b50f")).toBe(true);
+  });
+});
+
