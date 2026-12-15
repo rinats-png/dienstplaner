@@ -1510,3 +1510,75 @@ describe("Mutationsprüfung mu1: Betriebsbindung der Einladungsverwaltung", () =
     expect((await E.einladungWiderrufen(laden(), { sitzung: sitzungVon("m-y", 1), bestand: g.bestand, id: r.id })).ok, "Gegenprobe: der eigene Eintrag lässt sich widerrufen").toBe(true);
   });
 });
+
+/* Mutationsprüfung mu1: Beenden und Auflisten offener Einladungen einer Person (Wiedereintritt, Rückkehr, Betreiberwerkzeug) und die
+   Laufnummer, die jede ältere Einladung entwertet. Nur erfundene Testdaten. */
+describe("Mutationsprüfung mu1: Einladungen einer Person beenden und auflisten", () => {
+  const ausstellen = async (id) => {
+    await personSetzen(id, "mitarbeiter");
+    const g = await B.bestandLesen(laden(), RAUM);
+    const r = await E.einladungAusstellen(laden(), { sitzung: leitungSitz(), bestand: g.bestand, personId: id });
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    return r;
+  };
+  const metaDerEinladung = async (id) => {
+    const { blobs } = await laden().list({ prefix: "einladung:" });
+    const key = blobs.map((b) => b.key).find((k) => k.endsWith(`:${id}`));
+    expect(key, "Eintrag gefunden").toBeTruthy();
+    return { key, meta: await laden().get(key, { type: "json" }) };
+  };
+  const offen = async (p) => (await E.offeneEinladungen(laden(), { raum: RAUM, mandantId: "m-a", personId: p })).map((x) => x.id);
+
+  it("offeneEinladungen nennt nur die Einladungen der gefragten Person", async () => {
+    const a = await ausstellen("mu1-of-a");
+    const b = await ausstellen("mu1-of-b");
+    expect(await offen("mu1-of-a")).toEqual([a.id]);
+    expect(await offen("mu1-of-b")).toEqual([b.id]);
+    expect(await offen("mu1-of-c")).toEqual([]);
+  });
+
+  it("einladungenDerPersonenWiderrufen beendet nur die der genannten Personen, löscht das Token und achtet auf die Einschränkung auf eine Einladung", async () => {
+    const a = await ausstellen("mu1-wi-a");
+    const b = await ausstellen("mu1-wi-b");
+    const ma = await metaDerEinladung(a.id);
+    const mb = await metaDerEinladung(b.id);
+    expect(ma.meta.tokenSchluessel, "Token liegt unter einem Schlüssel").toBeTruthy();
+    const arg = (personen, nur) => ({ raum: RAUM, mandantId: "m-a", personen, ...(nur === undefined ? {} : { nur }) });
+
+    expect(await E.einladungenDerPersonenWiderrufen(laden(), arg(["mu1-wi-a"], "gibt-es-nicht")), "falsche Einladung: nichts").toEqual([]);
+    expect(await offen("mu1-wi-a"), "bleibt offen").toEqual([a.id]);
+
+    expect(await E.einladungenDerPersonenWiderrufen(laden(), arg(["mu1-wi-a"], b.id)), "Einladung einer anderen Person: nichts").toEqual([]);
+    expect(await offen("mu1-wi-b")).toEqual([b.id]);
+
+    expect(await E.einladungenDerPersonenWiderrufen(laden(), arg(["mu1-wi-a"]))).toEqual(["mu1-wi-a"]);
+    expect(await offen("mu1-wi-a"), "beendet").toEqual([]);
+    expect(await laden().get(ma.meta.tokenSchluessel, { type: "json" }), "das Token ist gelöscht").toBeFalsy();
+    expect(await offen("mu1-wi-b"), "die andere Person ist unberührt").toEqual([b.id]);
+    expect(await laden().get(mb.meta.tokenSchluessel, { type: "json" }), "und ihr Token auch").toBeTruthy();
+    expect((await annehmen(b.einladung)).status, "ihre Einladung lässt sich noch einlösen").toBe(200);
+  });
+
+  it("eine ältere Einladung, die in der Liste fehlt, wird durch die neue Laufnummer trotzdem entwertet", async () => {
+    await personSetzen("mu1-nr", "mitarbeiter");
+    const g = await B.bestandLesen(laden(), RAUM);
+    const erste = await E.einladungAusstellen(laden(), { sitzung: leitungSitz(), bestand: g.bestand, personId: "mu1-nr" });
+    expect(erste.ok, JSON.stringify(erste)).toBe(true);
+    const { key } = await metaDerEinladung(erste.id);
+    await laden().delete(key);                                   // die Liste kennt sie nicht mehr
+    const zweite = await E.einladungAusstellen(laden(), { sitzung: leitungSitz(), bestand: g.bestand, personId: "mu1-nr" });
+    expect(zweite.ok, JSON.stringify(zweite)).toBe(true);
+    const alt = await annehmen(erste.einladung);
+    expect(alt.status, alt.roh).not.toBe(200);
+    expect(await kontenDerPerson("mu1-nr"), "kein Zugang aus der alten Einladung").toHaveLength(0);
+    expect((await annehmen(zweite.einladung)).status, "die neue gilt").toBe(200);
+  });
+
+  it("die Betreiber-Sitzung verwaltet keine Einladungen (403), auch nicht mit sonst passenden Angaben", async () => {
+    await personSetzen("mu1-betr", "mitarbeiter");
+    const g = await B.bestandLesen(laden(), RAUM);
+    const r = await E.einladungAusstellen(laden(), { sitzung: { ...leitungSitz(), rolle: "betreiber" }, bestand: g.bestand, personId: "mu1-betr" });
+    expect(r.ok).toBe(false);
+    expect(r.status, JSON.stringify(r)).toBe(403);
+  });
+});
