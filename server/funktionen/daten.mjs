@@ -157,7 +157,7 @@ import { zustellen, pushSchluessel, pushDerGesperrtenEntfernen, geraetAbmelden, 
 import { standFuerAuskunft } from "../lib/aenderungsstand.mjs";
 import { planhistorieLesen, planhistorieSicht, planhistorieNachfuehren, PLANHISTORIE_FREIGEGEBEN } from "../lib/planhistorie.mjs";
 import { rueckmeldungenLesen, rueckmeldungenFuerPerson, rueckmeldungenNachfuehren } from "../lib/rueckmeldung.mjs";
-import { nachweiseLesen, nachweiseNachfuehren, nachweiseWiederherstellen, nachweiseFaellig } from "../lib/einsatz-nachweis-ablage.mjs";
+import { nachweiseLesenStreng, nachweiseNachfuehren, nachweiseWiederherstellen, nachweiseFaellig } from "../lib/einsatz-nachweis-ablage.mjs";
 import { auskunftBauen, auskunftQuelleLeitung, protokollZurPerson, kontoFuerAuskunft, AUSKUNFT_FUER_ANDERE } from "../lib/auskunft.mjs";
 import { modulProtokollZeilen, bestandOhneModuleinstellungen, BRANCHENMODULE, bestandGrenzenFehler, GRENZE_UNGUELTIG_CODE } from "../lib/branchenmodule.mjs";
 import { bestandTarifbindungFehler, TARIFBINDUNG_UNGUELTIG_CODE } from "../lib/tarifbindung.mjs";
@@ -6875,7 +6875,7 @@ async function behandeln(req, context, ctx) {
       const mitBerichtigung = modulBerichtigungAn();
       const mRohA = mitBerichtigung ? eigenerMandant(mitA.bestand, s) : null;
       const inhalt = auskunftBauen(mitBerichtigung && selbst ? berichtigungenWirken(mA) : mA, personA, { raum: s.bestand, erstellt,
-        umfang: selbst ? "selbst" : "leitung", einsatzNachweise: await nachweiseLesen(store, s.bestand, mA.id),
+        umfang: selbst ? "selbst" : "leitung", einsatzNachweise: await nachweiseLesenStreng(store, s.bestand, mA.id),
         planhistorie: await planhistorieLesen(store, s.bestand, mA.id),
         /* Beschlüsse 106/107: eigene Meldungen sieht nur die Person selbst, deshalb nur in ihrer eigenen Auskunft. */
         rueckmeldungen: selbst ? rueckmeldungenFuerPerson(await rueckmeldungenLesen(store, s.bestand, mA.id), personA.id) : [],
@@ -6916,7 +6916,7 @@ async function behandeln(req, context, ctx) {
         ? `Schlüssel · ${skUmfangAnzeige(s)} · ${typeof s.zweck === "string" ? s.zweck : "ohne Zweck"} · ${va.betrieb.id}`
         : `Sitzung · ${va.betrieb.id}`);
       const marke = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
-      const nachweiseV = await nachweiseLesen(store, s.bestand, va.betrieb.id);
+      const nachweiseV = await nachweiseLesenStreng(store, s.bestand, va.betrieb.id);
       const historieV = planhistorieSicht(await planhistorieLesen(store, s.bestand, va.betrieb.id), va.betrieb.personen);
       return antwort({
         centric: "vollausgabe",
@@ -7239,7 +7239,7 @@ async function behandeln(req, context, ctx) {
         try {
           marke = await sicherungAnlegen(store, s.bestand,
             betriebsSicherung(mit.bestand, o, { stand: mit.stand, durch: s.name || null,
-              einsatzNachweise: await nachweiseLesen(store, s.bestand, o.betrieb.id) }),
+              einsatzNachweise: await nachweiseLesenStreng(store, s.bestand, o.betrieb.id) }),
             { metadata: { zeit: new Date().toISOString(), durch: s.name || null,
               mandantId: o.betrieb.id, rolle: s.rolle } });
         } catch (e) { fehlerS = e; }

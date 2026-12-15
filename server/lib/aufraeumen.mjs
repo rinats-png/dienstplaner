@@ -81,6 +81,7 @@ import { standBereinigen } from "./aenderungsstand.mjs";
 
 /* Laufzeit des Testbetriebs: eine Quelle für Server, Preisquelle und Oberfläche (server/lib/testbetrieb.mjs). */
 import { TESTTAGE } from "./testbetrieb.mjs";
+import { vermerkBereinigen } from "./fehlertext.mjs";
 export { TESTTAGE };
 export const AUFBEWAHRUNG_TAGE = 90;
 const SPERRE = "aufraeumen:sperre";
@@ -333,7 +334,7 @@ export async function testbetriebeAufraeumen(store, sitzungen, { jetzt = new Dat
 }
 
 async function vermerkSchreiben(store, vermerk) {
-  try { await store.setJSON(VERMERK, vermerk); } catch { /* der Lauf darf daran nicht scheitern */ }
+  try { await store.setJSON(VERMERK, vermerkBereinigen(vermerk)); } catch { /* der Lauf darf daran nicht scheitern */ }   // I13: Fehlertexte ohne Inhaltsausschnitt
 }
 
 /** Der letzte Vermerk — für Konsole und Betriebslage. */
