@@ -149,6 +149,27 @@ describe("Mutationsprüfung mu1: Frist des Widerrufsvermerks", () => {
     expect(a.m.get(`skw:${hash(roh)}`).bis).toBe(jetzt + 366 * TAG);
     expect(await SK.widerrufsVermerk(roh, { ablage: a, jetzt: () => jetzt + 300 * TAG })).not.toBeNull();
   });
+  it("das Zählen der Schlüssel eines Kontos: ein Schlüssel zählt bis einschließlich seines Ablaufs, nur der des Kontos", async () => {
+    const a = speicher();
+    const jetzt = 1_800_000_000_000;
+    const satzFuer = (accountId, bis) => ({ bestand: "r", mandantId: "m1", bis, ersteller: { art: "konto", accountId } });
+    a.m.set(`sk:${"1".repeat(64)}`, satzFuer("k1", jetzt));            // läuft genau jetzt ab: zählt noch
+    a.m.set(`sk:${"2".repeat(64)}`, satzFuer("k1", jetzt - 1));        // schon abgelaufen
+    a.m.set(`sk:${"3".repeat(64)}`, satzFuer("k1", jetzt + TAG));
+    a.m.set(`sk:${"4".repeat(64)}`, satzFuer("k2", jetzt + TAG));      // anderes Konto
+    expect((await SK.schluesselDesKontosZaehlen("k1", { ablage: a, jetzt: () => jetzt })).anzahl).toBe(2);
+  });
+
+  it("Angaben zum Anlegen: Laufzeit mindestens 1 Tag, Anlass genau bis zur Höchstlänge, Zweck nur aus dem Katalog (nicht aus dem Prototyp)", () => {
+    expect(SK.skAnlageLesen({ tage: -5 })).toMatchObject({ ok: true, tage: 1 });
+    expect(SK.skAnlageLesen({ tage: 0.4 })).toMatchObject({ ok: true, tage: 90 });
+    expect(SK.skAnlageLesen({ umfang: "personal", zweck: "einzelfall", anmerkung: "x".repeat(SK.SK_ANMERKUNG_MAX) }).ok).toBe(true);
+    expect(SK.skAnlageLesen({ umfang: "personal", zweck: "einzelfall", anmerkung: "x".repeat(SK.SK_ANMERKUNG_MAX + 1) }).ok).toBe(false);
+    for (const zweck of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+      expect(SK.skAnlageLesen({ umfang: "personal", zweck }), zweck).toEqual({ ok: false, fehler: "Unbekannter Zweck." });
+    }
+  });
+
   it("schluesselDerZugaenge trifft nur Schlüssel, die ein Zugangscode (Art code) der genannten Zugänge angelegt hat", () => {
     const trifft = SK.schluesselDerZugaenge(new Set(["z1"]));
     expect(trifft({ ersteller: { art: "code", konto: "z1" } })).toBe(true);

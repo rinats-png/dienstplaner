@@ -479,6 +479,18 @@ describe("Mutationsprüfung mu1: Ersatz und Altschlüssel, Einzelprüfungen", ()
     expect([(await vollausgabe(eins)).status, (await vollausgabe(zwei)).status].sort()).toEqual([200, 401]);
   }, LIMIT);
 
+  it("ein Schlüssel für einen einmaligen Zweck kann nie Ersatz sein, ein wiederkehrender (Lohnabrechnung) schon", async () => {
+    const b = await Z.arbeitsbereich("mu1-einmalig");
+    const alt = await anlegen(b);
+    for (const [zweck, geeignet] of [["einzelfall", false], ["anbieterwechsel", false], ["lohnabrechnung", true]]) {
+      const neu = await anlegen(b);
+      await Z.ablageArbeit().setJSON(`sk:${hash(neu)}`, { ...(await satz(neu)), umfang: "personal", zweck });
+      const plan = await SK.altschluesselPlan(await auftrag(b, [neu], nenne(alt)));
+      if (geeignet) expect(plan.grund, zweck).not.toBe("ersatz-nicht-geeignet");
+      else expect(plan, zweck).toEqual({ ok: false, grund: "ersatz-nicht-geeignet" });
+    }
+  }, LIMIT);
+
   it("ein abgelaufener Altschlüssel wird nicht beendet (Grund „abgelaufen“), einer, der genau jetzt abläuft, schon", async () => {
     const b = await Z.arbeitsbereich("mu1-abgelaufen");
     const abgelaufen = await anlegen(b);

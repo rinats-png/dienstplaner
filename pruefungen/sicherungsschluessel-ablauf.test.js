@@ -610,6 +610,53 @@ describe("Mutationsprüfung mu1: Grenzen der Ablaufrechnung", () => {
     }
   }, LIMIT);
 
+  it("die Tage bis zum Ablauf werden aufgerundet: eine Millisekunde vor dem Ende ist es noch 1 Tag, am Ende 0", async () => {
+    zeitStellen(0);
+    const b = await Z.arbeitsbereich("ab-mu1-aufrunden");
+    const roh = await anlegen(b);
+    await aendern(roh, { bis: T0 + 10 * TAG });
+    expect(kette(await status2(T0 + 9 * TAG + 12 * 3600000), b).tageBis).toBe(1);
+    expect(kette(await status2(T0 + 10 * TAG - 1), b).tageBis).toBe(1);
+    expect(kette(await status2(T0 + 10 * TAG), b).tageBis).toBe(0);
+  }, LIMIT);
+
+  it("vom Betrieb gewollte Gründe (Widerruf durch die Leitung, vorzeitige Ablösung) sind ein Hinweis, keine Unterbrechung; Systemgründe schon", async () => {
+    for (const [grund, stufe] of [["von-der-leitung-widerrufen", "hinweis"], ["vorzeitig-abgeloest", "hinweis"], ["sicherheitsreset", "unterbrochen"]]) {
+      zeitStellen(0);
+      const b = await Z.arbeitsbereich(`ab-mu1-grund-${grund}`);
+      const roh = await anlegen(b);
+      await SK.schluesselWiderrufen(`sk:${hash(roh)}`, await satz(roh), grund, { jetzt: () => T0 });
+      expect(kette(await status2(T0 + TAG), b), grund).toMatchObject({ stufe });
+    }
+  }, LIMIT);
+
+  it("ein Widerrufsvermerk ohne Betrieb (Raum oder Betriebskennung fehlen) zählt für keinen Betrieb", async () => {
+    zeitStellen(0);
+    const ab = (z) => Z.ablageArbeit().setJSON(`skw:${"d".repeat(64)}`, z);
+    for (const [was, z] of [["ohne Raum", { mandantId: "m1" }], ["ohne Betriebskennung", { bestand: "irgendein-raum" }], ["beides leer", {}]]) {
+      await ab({ ...z, grund: "sicherheitsreset", am: new Date(T0).toISOString(), bis: T0 + 5 * TAG, angelegt: null, ersteller: null, zweck: null });
+      const r = await status2(T0 + TAG);
+      expect(r.betriebe.filter((x) => x.raum === "irgendein-raum" || x.raum === undefined || x.raum === null || x.raum === ""), was).toEqual([]);
+      expect(r.meldungen.filter((m) => m.kennung === "dddddddd"), was).toEqual([]);
+    }
+    await Z.ablageArbeit().delete(`skw:${"d".repeat(64)}`);
+  }, LIMIT);
+
+  it("ein nur vorübergehender Lesefehler eines Schlüssels macht den Status unbekannt; ein dauerhafter wird gezählt und der Rest bewertet", async () => {
+    zeitStellen(0);
+    const b = await Z.arbeitsbereich("ab-mu1-lesefehler");
+    await anlegen(b);
+    const echt = Z.ablageArbeit();
+    const mit = (code) => ({ get: async (k, ...x) => { if (String(k).startsWith("sk:")) throw Object.assign(new Error("Lesefehler"), { code }); return echt.get(k, ...x); },
+      list: (...x) => echt.list(...x) });
+    const vorueber = await AB.sicherungsschluesselAblauf({ ablage: mit("EBUSY"), jetzt: nach(1) });
+    expect(vorueber).toMatchObject({ ok: false, stufe: "unbekannt", grund: "ablage-nicht-lesbar" });
+    const dauer = await AB.sicherungsschluesselAblauf({ ablage: mit("EIO"), jetzt: nach(1) });
+    expect(dauer.ok, "kein Abbruch der ganzen Abfrage").toBe(true);
+    expect(dauer.unlesbar).toBeGreaterThan(0);
+    expect(dauer.meldungen.some((m) => m.kennung === "unlesbar")).toBe(true);
+  }, LIMIT);
+
   it("ein Ablauf mehr als 400 Tage in der Zukunft ist beschädigt (unbekannt), genau 400 Tage noch nicht", async () => {
     zeitStellen(0);
     const b = await Z.arbeitsbereich("ab-mu1-defekt");
