@@ -540,3 +540,39 @@ describe("Mutationsprüfung mu1: Generation und Mitgliedslauf der zustimmenden K
     expect(fehler.einladung).toBeUndefined();
   });
 });
+
+/* Mutationsprüfung mu1 (15.12.2026): Ein Konto im Konto-Widerrufbuch ist nicht zustimmungsfähig und hält auch nichts fest: Ist es die
+   einzige weitere Leitung, gilt der bisherige Weg. Ohne die Prüfung im Buch würde die Zustimmung eines Kontos verlangt, das nicht zustimmen kann. */
+describe("Mutationsprüfung mu1: Konto im Widerrufbuch als einzige weitere Leitung", () => {
+  it("das Konto im Widerrufbuch zählt nicht als weitere Leitung (bisheriger Weg); ohne Eintrag müsste es zustimmen", async () => {
+    weiter(900);
+    const KB = await import("../server/lib/kontowiderrufbuch.mjs");
+    const g = await B.bestandLesenStreng(laden(), RAUM);
+    const neu = structuredClone(g.bestand);
+    neu.mandanten.push(betrieb("m7", ["l7", "b7", "t9", "t10"]));
+    const stelle = neu.mandanten.length - 1;
+    for (const id of ["t9", "t10"]) neu.mandanten[stelle].personen.find((x) => x.id === id).rolle = "planer";
+    const w = await B.bestandSchreiben(laden(), RAUM, neu, { durch: "mu1", erwartet: g.etag });
+    expect(w && w.ok !== false, JSON.stringify(w)).toBe(true);
+    for (const [i, [name, rolle]] of [["l7", "leitung"], ["t9", "planer"], ["t10", "planer"]].entries()) {
+      Z[name] = { person: name, betrieb: stelle, mandantId: "m7", code: `ZP${i}0-PRUE-007${i}` };
+      await K.kontoSchreiben(laden(), CODES.ablageSchluessel(Z[name].code), { name: "Test", bestand: RAUM, rolle,
+        person: name, betrieb: stelle, mandantId: "m7", demo: false, angelegt: "2026-01-01T00:00:00.000Z" });
+      await einrichten(name);
+    }
+    const t = await angemeldet("l7");
+    await sperren(t, "t9");
+    await sperren(t, "t10");
+    const b7 = await konto("b7", { person: "b7", mandantId: "m7", betrieb: stelle });
+
+    /* Gegenprobe: zählt das Konto, muss es zustimmen. */
+    const verlangt = await einladen(t, "l7", "t9");
+    expect(verlangt.status, verlangt.roh).toBe(403);
+    expect(verlangt.zweiteLeitung).toBe("erforderlich");
+
+    await KB.kontoSperreVermerken(laden(), b7.id);
+    const frei = await einladen(t, "l7", "t10");
+    expect(frei.status, frei.roh).toBe(200);
+    expect(frei.ohneZweiteLeitung, `das Konto im Buch zählt nicht ${frei.roh}`).toBe(true);
+  });
+});
