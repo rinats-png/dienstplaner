@@ -48,15 +48,24 @@ const GESAMTZEIT = 420_000;
    fehlschlägt und dabei eine Antwort zeigt. Bekannte Werte werden ersetzt, dazu Felder mit sprechendem Namen und lange Hex-/Zeichenfolgen. */
 const GEHEIM = new Set(ADMIN.length >= 8 ? [ADMIN] : []);
 const merke = (...w) => { for (const x of w) if (typeof x === "string" && x.length >= 8) GEHEIM.add(x); };
-const KENNUNG = /^[A-Za-z][A-Za-z_-]{2,}$/;   // Fehlerkennung wie keine-berechtigung oder PRUEFUNG_FEHLGESCHLAGEN: keine Ziffern, keine Sonderzeichen
+/* Felder mit diesen Wörtern im Namen tragen Geheimnisse; dazu gehört jedes Feld mit „code“ im Namen (zugangscode, leitungscode,
+   ersteinrichtungscode …). Ausnahme: nur das Feld exakt "code" mit einer echten Fehlerkennung der Server-Antworten, klein mit Bindestrich
+   (keine-berechtigung) oder GROSS_MIT_UNTERSTRICH (PRUEFUNG_FEHLGESCHLAGEN). Ein Zugangscode XXXX-XXXX-XXXX trifft keine der beiden Formen. */
+const GEHEIMFELD = /zugangscode|token|passwort|geheimnis|secret|schluessel|nachweis|otpauth|code/i;
+const KENNUNG = /^(?:[a-z]+(?:-[a-z]+)*|[A-Z]+(?:_[A-Z]+)*)$/;
+const lesbar = (feld, wert) => feld === "code" && KENNUNG.test(wert);
+/** Merkt sich jeden Zeichenfolgenwert eines Geheimfeldes (beliebig tief in der Antwort), damit er auch außerhalb des Feldes ersetzt wird. */
+const lerne = (x, feld = "", tiefe = 0) => {
+  if (tiefe > 8) return;
+  if (typeof x === "string") { if (GEHEIMFELD.test(feld) && !lesbar(feld, x)) merke(x); }
+  else if (Array.isArray(x)) for (const e of x) lerne(e, feld, tiefe + 1);
+  else if (x && typeof x === "object") for (const [k, v] of Object.entries(x)) lerne(v, k, tiefe + 1);
+};
 const maskiere = (eingabe) => {
   let t = String(eingabe);
   for (const g of GEHEIM) t = t.split(g).join("***");
   return t
-    .replace(/("[^"]*(?:zugangscode|token|passwort|geheimnis|secret|schluessel|nachweis|otpauth)[^"]*"\s*:\s*")[^"]*(")/gi, "$1***$2")
-    /* „code“ ist bei den Server-Antworten meist die Fehlerkennung ("code":"keine-berechtigung") und soll lesbar bleiben; ein Wert mit
-       Ziffern oder anderen Zeichen gilt als Code und wird ersetzt. Die in Antworten gelernten Codes sind oben schon bekannt. */
-    .replace(/("code"\s*:\s*")([^"]*)(")/gi, (m, a, wert, z) => (KENNUNG.test(wert) ? m : `${a}***${z}`))
+    .replace(/"([^"]*)"(\s*:\s*)"([^"]*)"/g, (m, feld, trenner, wert) => (GEHEIMFELD.test(feld) && !lesbar(feld, wert) ? `"${feld}"${trenner}"***"` : m))
     .replace(/otpauth:\/\/\S+/gi, "otpauth://***")
     .replace(/\b[0-9a-f]{32,}\b/gi, "***")
     .replace(/\b[A-Za-z0-9_-]{40,}(\.[a-z0-9]{2,5})?(?![\w-])/g, (m, endung) => (endung ? m : "***"));   // Dateinamen mit Endung bleiben lesbar
@@ -85,7 +94,7 @@ async function http(f, pfad, { methode = "GET", token, rumpf, kopf = {} } = {}) 
     const text = await a.text();
     let d = {};
     try { d = JSON.parse(text); } catch { /* kein JSON */ }
-    if (d && typeof d === "object") merke(d.token, d.zugangscode, typeof d.code === "string" && KENNUNG.test(d.code) ? undefined : d.code, ...(Array.isArray(d.zugaenge) ? d.zugaenge.map((z) => z && z.code) : []));
+    if (d && typeof d === "object") lerne(d);
     return { status: a.status, d: d && typeof d === "object" ? d : {}, text: maskiere(text).slice(0, 120), kopf: a.headers };
   } catch (e) { return { status: 0, d: {}, text: kurz(e), kopf: new Headers() }; }
 }

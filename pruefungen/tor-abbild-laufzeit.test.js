@@ -276,7 +276,7 @@ describe.skipIf(!LINUX)("tor/pruefung/abbild.mjs: Fehlerkennungen bleiben lesbar
     mkdirSync(abbild, { recursive: true });
     abbildBauen(abbild);
     const schluessel = "verwalter-schluessel-wegwerf-4712";
-    const antwort = JSON.stringify({ fehler: "Nicht erlaubt.", code: "keine-berechtigung", ids: [{ code: "PRUEFUNG_FEHLGESCHLAGEN" }, { code: "ab12-cd34-ef56" }], hinweis: schluessel });
+    const antwort = JSON.stringify({ fehler: "Nicht erlaubt.", code: "keine-berechtigung", ids: [{ code: "PRUEFUNG_FEHLGESCHLAGEN" }, { code: "ab12-cd34-ef56" }, { leitungscode: "ABCD-EFGH-JKLM" }, { code: "QRTU-VWXY-ACDE" }], hinweis: schluessel });
     const srv = httpServer((q, a) => { q.resume(); a.writeHead(403, { "content-type": "application/json" }); a.end(antwort); });
     await new Promise((ok) => srv.listen(0, "127.0.0.1", ok));
     try {
@@ -285,9 +285,66 @@ describe.skipIf(!LINUX)("tor/pruefung/abbild.mjs: Fehlerkennungen bleiben lesbar
       expect(r.aus).toContain('"code":"keine-berechtigung"');
       expect(r.aus).toContain('"code":"PRUEFUNG_FEHLGESCHLAGEN"');
       expect(r.aus).not.toContain("ab12-cd34-ef56");
+      expect(r.aus).not.toContain("ABCD-EFGH-JKLM");
+      expect(r.aus).not.toContain("QRTU-VWXY-ACDE");
       expect(r.aus).not.toContain(schluessel);
     } finally { srv.close(); rmSync(wurzel, { recursive: true, force: true }); }
   }, 300_000);
+});
+
+/* Delta-Review T1: Die Maskierung darf nur das Feld exakt "code" mit einer echten Fehlerkennung lesbar lassen. Zugangscodes im Format
+   XXXX-XXXX-XXXX haben zu 7 % keine Ziffer; Felder wie leitungscode oder ersteinrichtungscode sind immer Geheimnisse.
+   Die Maskierung wird aus abbild.mjs herausgeschnitten und einzeln ausgeführt (die Datei ist ein Skript mit Nebenwirkungen). */
+describe("tor/pruefung/abbild.mjs: Maskierung (Einheit, 200 000 Zugangscodes)", () => {
+  const quelltext = readFileSync(path.join(process.cwd(), "tor/pruefung/abbild.mjs"), "utf8");
+  const von = quelltext.indexOf("const GEHEIM = ");
+  const bis = quelltext.indexOf("{ const ausgabe = console.log");
+  const maske = () => new Function("ADMIN", `${quelltext.slice(von, bis)}\nreturn { maskiere, merke, lerne, GEHEIM };`)("");
+  const ALPHABET = "ACDEFGHJKLMNPQRTUVWXY34679";   // Zugangscodes der Einladungen (server/lib/einladungen.mjs)
+  /** Feste Saat (mulberry32), damit der Lauf wiederholbar ist. */
+  const zufall = (saat) => () => { saat = (saat + 0x6D2B79F5) | 0; let t = Math.imul(saat ^ (saat >>> 15), 1 | saat); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+
+  it("200 000 Zugangscodes XXXX-XXXX-XXXX (feste Saat): in keinem Feld Klartext, auch nicht ohne Ziffer, auch nicht im Feld „code“", () => {
+    const { maskiere } = maske();
+    const z = zufall(20261215);
+    let ohneZiffer = 0, klartext = 0;
+    for (let n = 0; n < 200_000; n++) {
+      const code = [0, 1, 2].map(() => Array.from({ length: 4 }, () => ALPHABET[Math.floor(z() * ALPHABET.length)]).join("")).join("-");
+      if (!/[0-9]/.test(code)) ohneZiffer++;
+      const aus = maskiere(JSON.stringify({ code, zugangscode: code, leitungscode: code, ersteinrichtungscode: code, zugaenge: [{ code }] }));
+      if (aus.includes(code)) klartext++;
+    }
+    expect(ohneZiffer).toBeGreaterThan(10_000);   // die Sonde enthält die kritische Klasse tatsächlich (rund 7 bis 8 %)
+    expect(klartext).toBe(0);
+  }, 120_000);
+
+  it("Felder, deren Name „code“ enthält, werden immer maskiert; nur das Feld exakt „code“ mit echter Fehlerkennung bleibt lesbar", () => {
+    const { maskiere } = maske();
+    for (const feld of ["leitungscode", "ersteinrichtungscode", "zugangscode", "wiederherstellungscode", "Code"]) {
+      for (const wert of ["keine-berechtigung", "PRUEFUNG_FEHLGESCHLAGEN", "abc"]) {
+        expect(maskiere(JSON.stringify({ [feld]: wert })), `${feld}=${wert}`).toBe(`{"${feld}":"***"}`);
+      }
+    }
+    for (const kennung of ["keine-berechtigung", "auswahl-ungueltig", "vorschau", "PRUEFUNG_FEHLGESCHLAGEN", "KI_LIMIT", "UEBERSCHNEIDUNG"]) {
+      expect(maskiere(JSON.stringify({ code: kennung }))).toBe(`{"code":"${kennung}"}`);
+    }
+    for (const nein of ["ABCD-EFGH-JKLM", "ABCD-EFGH-JKL2", "abcd_efgh", "Keine-Berechtigung", "KEINE-BERECHTIGUNG", "ab12", "", "A_"]) {
+      expect(maskiere(JSON.stringify({ code: nein })), nein).toBe('{"code":"***"}');
+    }
+  });
+
+  it("Geheimnisse aus Antworten werden unabhängig vom Feldnamen im Text ersetzt, sobald sie gelernt sind (Felder mit „code“, „token“ im Namen)", () => {
+    const { maskiere, merke } = maske();
+    merke("QWERTZUI-1234");
+    expect(maskiere("Fehler bei QWERTZUI-1234 aufgetreten")).toBe("Fehler bei *** aufgetreten");
+  });
+
+  it("lerne: Werte aus Geheimfeldern (auch tief verschachtelt, auch leitungscode) werden gemerkt, eine Fehlerkennung im Feld „code“ nicht", () => {
+    const { maskiere, lerne, GEHEIM } = maske();
+    lerne({ code: "keine-berechtigung", ok: false, innen: { liste: [{ leitungscode: "ABCD-EFGH-JKLM" }, { code: "WXYZ-WXYZ-ABCD" }] } });
+    expect(GEHEIM.has("keine-berechtigung")).toBe(false);
+    expect(maskiere("Text ABCD-EFGH-JKLM und WXYZ-WXYZ-ABCD und keine-berechtigung")).toBe("Text *** und *** und keine-berechtigung");
+  });
 });
 
 /* Auflage 5: Die Urlaubsprobe wählt den Halbtag auf einem beliebigen Werktag. Landesfeiertage (ohne Land im Probebetrieb) und

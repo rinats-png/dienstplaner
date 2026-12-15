@@ -404,6 +404,16 @@ describe.skipIf(!LINUX)("abnahme: äußerer Zeitgeber um die Laufzeitprüfung", 
     expect(text.split(FRIST)).toHaveLength(2);
     schreibe(f, text.split(FRIST).join("ABBILD_FRIST=2"), 0o755);
   };
+  it("die Zählschleife zählt fein (höchstens 0,25 s je Schritt): eine sofort fertige Prüfung kostet keine volle Sekunde", () => {
+    const text = lies(path.join(QUELLE_TOR, "tor.sh"));
+    const schleife = text.match(/for \(\(_s = 0; _s < ([^;]+); _s\+\+\)\); do[^\n]*\n([\s\S]*?)\n  done/);
+    expect(schleife).not.toBeNull();
+    const schlaf = Number(schleife[2].match(/sleep ([0-9.]+)/)?.[1]);
+    expect(schlaf).toBeGreaterThan(0);
+    expect(schlaf).toBeLessThanOrEqual(0.25);
+    /* Die Schrittzahl deckt die Frist: Schritte × Schlaf = ABBILD_FRIST (Sekunden). */
+    expect(schleife[1].replace(/\s/g, "")).toBe(`ABBILD_FRIST*${Math.round(1 / schlaf)}`);
+  });
   it("die Frist liegt über dem eigenen Zeitgeber von abbild.mjs (420 s) und unter einer Stunde", () => {
     const frist = Number(lies(path.join(QUELLE_TOR, "tor.sh")).match(/ABBILD_FRIST=(\d+)/)?.[1]);
     const innen = Number(lies(path.join(QUELLE_TOR, "pruefung/abbild.mjs")).match(/GESAMTZEIT = ([\d_]+)/)?.[1].replace(/_/g, ""));
