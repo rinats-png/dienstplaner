@@ -72,8 +72,9 @@ export function wirkungsbeginnHeuteSetzen(f) { heuteQuelle = typeof f === "funct
 const heute = () => heuteQuelle();
 
 /**
- * Der Wirkungsbeginn eines Betriebs am Server: der festgeschriebene Wert, sonst false (gesperrt); ohne Betrieb der
- * Stichtag; ohne gültigen Stichtag null.
+ * Der Wirkungsbeginn eines Betriebs am Server: der festgeschriebene Wert, sonst false (gesperrt); ohne Betrieb (kein
+ * Objekt) ebenfalls false — der allgemeine Stichtag umginge sonst die Freigabe je Betrieb (P16, fail-closed); ohne
+ * gültigen Stichtag null.
  * @param {any} m Betrieb (gespeicherter Stand)
  * @param {string | null} [ab] Stichtag (Vorgabe: aus der Umgebung, nur wenn zulässig)
  * @param {{ raum?: string | null, freigabe?: (raum: any, id: any) => string | null }} [o] W71 P6 (1), Opus-Review: Raum
@@ -82,7 +83,7 @@ const heute = () => heuteQuelle();
  */
 export function wirkungsbeginnServer(m, ab = schichtmodellWirkungAb(), { raum = wirkungsRaum(), freigabe = schichtmodellWirkungBetriebStichtag } = {}) {
   if (!stichtagGueltig(ab)) return null;
-  if (!objekt(m)) return /** @type {string} */ (ab);
+  if (!objekt(m)) return false;                                         // P16: ohne Betrieb keine Wirkung (nicht der allgemeine Stichtag)
   const f = freigabeTag(freigabe, raum, m.id);
   if (f === null) return false;                                         // P6 (1): Raum/Betrieb nicht freigegeben — gesperrt
   if (!(hatFeld(m) && stichtagGueltig(m[WIRKUNG_AB_FELD]))) return false;

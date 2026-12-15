@@ -1,3 +1,4 @@
+// zeit-ok: Die Uhr wird nur für den TOTP-Schritt gelesen, den der Server mit derselben laufenden Uhr prüft; ein fester Zeitpunkt würde die Prüfung nicht stärker machen.
 /* ==========================================================================
    AU-2 (Stabilisierung 15.12.2026): /api/import/* prüft den zweiten Faktor gegen die WIRKSAME Rolle
 
