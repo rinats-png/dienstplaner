@@ -605,7 +605,24 @@ abnahme)
   # Maßgeblich ist die Schlusszeile „ABBILD OK“ und keine Zeile „FEHLER“, nicht der Exit-Code allein: Ein Modul, das beim Import
   # process.exit(0) ruft, beendete das Skript sonst mit 0 ohne den Rest geprüft zu haben.
   abbild_aus="$ARBEIT/abbild.aus"
-  "$DOCKER" exec -i "$NAME" sh -c 'cat >/tmp/abbild.mjs && exec node /tmp/abbild.mjs' <"$WURZEL/pruefung/abbild.mjs" >"$abbild_aus" 2>&1
+  # Äußerer Zeitgeber: abbild.mjs begrenzt sich selbst (420 s), aber eine Schleife vor dem ersten Zeitgeber oder ein hängender
+  # docker exec dürfte die Abnahme nicht aufhalten. Ohne externes Werkzeug (timeout ist nicht im Vertrauenskreis des Tors):
+  # Der Aufruf läuft im Hintergrund, die Frist wird in Sekunden gezählt. Nach Ablauf wird der Client beendet; den Container
+  # entfernt der Aufräumer.
+  ABBILD_FRIST=480
+  "$DOCKER" exec -i "$NAME" sh -c 'cat >/tmp/abbild.mjs && exec node /tmp/abbild.mjs' <"$WURZEL/pruefung/abbild.mjs" >"$abbild_aus" 2>&1 &
+  abbild_pid=$!
+  for ((_s = 0; _s < ABBILD_FRIST; _s++)); do
+    kill -0 "$abbild_pid" 2>/dev/null || break
+    sleep 1
+  done
+  if kill -0 "$abbild_pid" 2>/dev/null; then
+    kill -KILL "$abbild_pid" 2>/dev/null
+    wait "$abbild_pid" 2>/dev/null
+    cat -- "$abbild_aus" >>"$LAUFLOG" 2>/dev/null
+    antwort 5 GESCHEITERT abbild "bild=$K_BILD frist=${ABBILD_FRIST}s"
+  fi
+  wait "$abbild_pid"
   abbild_rc=$?
   cat -- "$abbild_aus" >>"$LAUFLOG" 2>/dev/null   # abbild.mjs gibt keine Zugangscodes, Token oder Schlüssel aus (maskiert)
   ((abbild_rc == 0)) && [[ "$(tail -n 1 -- "$abbild_aus")" == "ABBILD OK" ]] && ! grep -q '^FEHLER' -- "$abbild_aus" || antwort 5 GESCHEITERT abbild "bild=$K_BILD"
