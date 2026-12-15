@@ -1,3 +1,4 @@
+// zeit-ok: Die Uhr dient nur als Zeitstempel eines Testeintrags (erstellt); keine Prüfung hängt vom Wert ab.
 /* ==========================================================================
    AU-1 und AU-3 (Stabilisierung 15.12.2026): frühe Wege in daten.mjs
 

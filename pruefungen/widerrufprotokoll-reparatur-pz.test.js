@@ -1,3 +1,4 @@
+// zeit-ok: Der Server schreibt Tag, Zeitstempel und TOTP-Schritt aus der laufenden Uhr; der Test liest dieselbe Uhr nur für Vergleich mit dem Tag und für den TOTP-Schritt (keine Zeitabhängigkeit im Sinne von Grenzfällen: Tageswechsel um Mitternacht Berlin ist dokumentiert in den Tests über feste Zeilen).
 /* ==========================================================================
    Unlesbare Zeile in zustand/widerrufstand-protokoll.jsonl (Stabilisierung, Betreiberentscheidung 4 vom 15.12.2026).
    Synthetische Daten. Geprüft: die Lesefunktionen (server/lib/widerrufprotokoll.mjs), der Reparaturplan, das
