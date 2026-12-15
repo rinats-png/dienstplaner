@@ -91,7 +91,8 @@ import { zweifaktorStand } from "./zweifaktor.mjs";
 import { zugangZweiteLeitungAn } from "./schalter.mjs";
 import { accountLesenPerId } from "./accounts.mjs";
 import { passwortPruefen } from "./passwoerter.mjs";
-import { passwortAbgeloestImBuch } from "./kontowiderrufbuch.mjs";
+import { passwortAbgeloestImBuch, kontobuchGeprueft, personKennung } from "./kontowiderrufbuch.mjs";
+import { nurRuheAufheben, offeneEinschraenkungen } from "./widerrufstand.mjs";
 import { kontoFaktorAktiv, kontoFaktorPruefen, kontoFaktorId } from "./kontofaktor.mjs";
 import { bremse, notbremse, entlasten, notentlasten, protokoll, GRENZEN } from "./schutz.mjs";
 import { mitgliedschaftenDesRaums, mitgliedlaufLesen, generationStimmt, accountSchluessel } from "./accounts.mjs";
@@ -774,6 +775,15 @@ export async function einladungAusstellen(store, { sitzung: s, bestand, personId
         ruht = !!geltendePerson(fm, ziel.person, heuteBerlin(new Date(jetzt())))?.zugangRuht;
       } catch { return nein(503, NICHT_LESBAR, "bestand nicht lesbar"); }
     }
+    /* Betreiberentscheidung 15.12.2026 Nr. 10: Ein im Widerrufbuch eingetragener (wirksamer) Austritt wird durch keine neue
+       Einladung aufgehoben, auch wenn die Ablage ihn nicht (mehr) trägt (ältere Sicherung). Nicht lesbar: keine Einladung. */
+    try {
+      const heute = heuteBerlin(new Date(jetzt()));
+      const zeilen = offeneEinschraenkungen(await kontobuchGeprueft(store)).get(personKennung(ziel.raum, ziel.mandantId, ziel.person)) || [];
+      if (zeilen.some((e) => e.art === "austritt" && (!e.ab || e.ab < heute)))
+        return nein(409, "Für diese Person ist ein Austritt eingetragen. Eine neue Einladung hebt ihn nicht auf. "
+          + "Erst trägt die Leitung die Wiedereinstellung selbst ein (Wiedereintritt).", "austritt im widerrufbuch");
+    } catch { return nein(503, NICHT_LESBAR, "widerrufbuch nicht lesbar"); }
     try {
       /* Ein ruhender Zugang zählt nicht — er endet unten endgültig, bevor die neue Einladung entsteht. */
       if (!ruht && await aktiverZugangVorhanden(store, { ...ziel, bestand }))
@@ -827,7 +837,7 @@ export async function einladungAusstellen(store, { sitzung: s, bestand, personId
         const { zugaengeDerPersonenZurueckziehen, NEUE_EINLADUNG } = await import("./wiedereintritt-zugaenge.mjs");
         const wer = [{ mandantId: ziel.mandantId, personId: ziel.person }];
         await zugaengeDerPersonenZurueckziehen(store, { raum: ziel.raum, personen: wer, durch: NEUE_EINLADUNG });
-        const frei = await ruheAufheben(store, ziel.raum, wer, { durch: NEUE_EINLADUNG });
+        const frei = await nurRuheAufheben(() => ruheAufheben(store, ziel.raum, wer, { durch: NEUE_EINLADUNG }));
         if (!frei.ok) return nein(409, "Der Betrieb hat sich geändert. Bitte neu laden und erneut einladen.", "ruhe: stand geändert");
       } catch { return nein(503, NICHT_LESBAR, "ruhender zugang nicht beendet"); }
       await protokoll("zugang", k, "erfolg", "Ruhender Zugang durch neue Einladung ersetzt: alte Zugänge beendet",

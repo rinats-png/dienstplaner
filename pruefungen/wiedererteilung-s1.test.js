@@ -1505,3 +1505,108 @@ describe("S1-Werkzeug: Neuerteilung hebt keinen eingetragenen Austritt auf", () 
   }, LIMIT);
 
 });
+
+/* Auflagen der unabhängigen Prüfung von 48cdb12c (Betreiberentscheidung 15.12.2026 Nr. 10). */
+describe("S1: Austritt im Widerrufbuch und die übrigen Zugangswege", () => {
+  const WSM = async () => ({ WS: await import("../server/lib/widerrufstand.mjs"), KB: await import("../server/lib/kontowiderrufbuch.mjs") });
+  const buchZeilen = async (raum) => {
+    const { WS, KB } = await WSM();
+    return (WS.offeneEinschraenkungen(await KB.kontobuchGeprueft(Z.laden())).get(KB.personKennung(raum, "m1", "p_2")) || [])
+      .map((x) => x.art).sort();
+  };
+  const buchAustrittNachtragen = async (raum, ab = FORT) => {
+    const { WS, KB } = await WSM();
+    await WS.einschraenkungenNachtragen(Z.laden(), [{ wer: KB.personKennung(raum, "m1", "p_2"), soll: [{ art: "austritt", ab }] }]);
+  };
+
+  /** Betrieb mit einer Leitung p_1 (Sitzung) und p_2 als Planung, ruhend nach Statussperre; mit E-Mail-Konto oder nur mit Code. */
+  async function planungRuht(was, { konto }) {
+    const raum = Z.raum(was);
+    await Z.betriebAnlegen(raum, { rolle: "leitung" });
+    await personAendern(raum, "p_2", (p) => { p.rolle = "planer"; });
+    let sitzung = { rolle: "leitung", bestand: raum, mandantId: "m1", person: "p_1", betrieb: 0 };
+    if (konto) {
+      const k1 = await Z.kontoAnlegen(adresse(`l1-${was}`));
+      await Z.mitgliedAnlegen(k1.id, raum, "leitung", "p_1");
+      await altern(k1, raum);
+      const k2 = await Z.kontoAnlegen(adresse(`p2-${was}`));
+      await Z.mitgliedAnlegen(k2.id, raum, "planer", "p_2");
+      sitzung = { ...sitzung, herkunft: { accountId: k1.id } };
+    } else {
+      await KO.kontoSchreiben(Z.laden(), SCH.ablageSchluessel(`alt-${was}-planer-1846`), { name: "p_2", bestand: raum, rolle: "planer",
+        person: "p_2", betrieb: 0, mandantId: "m1" });
+    }
+    await sperren(raum);
+    await aktivieren(raum);
+    const E = await import("../server/lib/einladungen.mjs");
+    const einladen2 = async () => E.einladungAusstellen(Z.laden(), { sitzung, bestand: (await raumStand(raum)).bestand, personId: "p_2" });
+    return { raum, einladen2 };
+  }
+
+  it.each([["mit E-Mail-Konto", true], ["Betrieb nur mit Zugangscodes", false]])(
+    "neue Einladung der Leitung hebt keinen Austritt im Buch auf (%s): 409, Buch und Person unverändert", async (name, konto) => {
+      const { raum, einladen2 } = await planungRuht(`einladungbuch-${konto}`, { konto });
+      await buchAustrittNachtragen(raum);
+      expect(await buchZeilen(raum)).toEqual(["austritt", "ruht"]);
+      const r = await einladen2();
+      expect(r.ok, JSON.stringify(r)).toBe(false);
+      expect(r.status).toBe(409);
+      expect(r.fehler).toMatch(/Austritt/);
+      expect(await buchZeilen(raum)).toEqual(["austritt", "ruht"]);
+      expect((await personVon(raum)).zugangRuht).toBe(true);
+    }, LIMIT);
+
+  it("Gegenprobe: ohne Austritt im Buch ersetzt die neue Einladung den ruhenden Zugang wie bisher", async () => {
+    const { raum, einladen2 } = await planungRuht("einladungohnebuch", { konto: true });
+    const r = await einladen2();
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    expect((await personVon(raum)).zugangRuht).toBeUndefined();
+    expect(await buchZeilen(raum)).toEqual([]);
+  }, LIMIT);
+
+  it("ein nicht lesbares Widerrufbuch: keine neue Einladung (503)", async () => {
+    const { raum, einladen2 } = await planungRuht("einladungbuchkaputt", { konto: true });
+    const KB = await import("../server/lib/kontowiderrufbuch.mjs");
+    const spion = vi.spyOn(KB, "kontobuchGeprueft").mockRejectedValue(new Error("unlesbar"));
+    try {
+      const r = await einladen2();
+      expect(r.ok).toBe(false);
+      expect(r.status).toBe(503);
+    } finally { spion.mockRestore(); }
+    expect((await personVon(raum)).zugangRuht).toBe(true);
+  }, LIMIT);
+
+  /* Ein erst künftiger Austritt im Buch (die Ablage trägt ihn nicht) wird vom Plan nicht abgewiesen; dann hält allein
+     nurRuheAufheben die Austrittszeile. Ohne diesen Parameter hebt ruheAufheben sie mit auf (Mutation). */
+  it("Entsperren und Neuerteilung heben im Buch nur die Ruhe auf, auch einen künftigen Austritt nie", async () => {
+    const spaeter = new Date(Date.now() + 60 * TAG).toISOString().slice(0, 10);
+    const Q = await import("../server/lib/wiedereintritt-zugaenge.mjs");
+    for (const art of ["entsperren", "code"]) {
+      const l = await betrieb(`nurruhe-${art}`);
+      await sperren(l.raum);
+      await aktivieren(l.raum);
+      await buchAustrittNachtragen(l.raum, spaeter);
+      expect(await buchZeilen(l.raum), art).toEqual(["austritt", "ruht"]);
+      if (art === "code") await Q.zugaengeDerPersonenZurueckziehen(Z.laden(), { raum: l.raum, personen: [{ mandantId: "m1", personId: "p_2" }], durch: "Rückkehr der Person" });
+      const wunsch = { raum: l.raum, mandantId: "m1", personId: "p_2", art, anfrageAm: HEUTE };
+      const plan = await L.planErmitteln(Z.laden(), wunsch);
+      await L.wiedererteilen(Z.laden(), { wunsch, bestaetigung: plan.abdruck, kanal: plan.kanaele[0].id, zustimmungAm: HEUTE,
+        aktenzeichen: `AZ-nurruhe-unit-${art}`, betreiber: "pruefung" });
+      expect(await buchZeilen(l.raum), `${art}: nur die Ruhe ist aufgehoben`).toEqual(["austritt"]);
+    }
+  }, LIMIT);
+
+  it("ein Ersteinrichtungscode entsteht nicht für eine ausgetretene Person", async () => {
+    const EC = await import("../server/lib/zugangscode-ersteinrichtung.mjs");
+    const raum = Z.raum("ecaustritt");
+    await Z.betriebAnlegen(raum, { rolle: "leitung" });
+    await personAendern(raum, "p_2", (p) => { p.rolle = "leitung"; });
+    const k = await Z.kontoAnlegen(adresse("ecaustritt"));
+    await Z.mitgliedAnlegen(k.id, raum, "leitung", "p_2");
+    const anlegen = () => EC.ersteinrichtungscodeAnlegen(Z.laden(), { raum, mandantId: "m1", person: "p_2", accountId: k.id, rolle: "leitung" });
+    expect((await anlegen()).ok, "Gegenprobe vor dem Austritt").toBe(true);
+    await austritt(raum);
+    const r = await anlegen();
+    expect(r.ok, JSON.stringify(r)).toBe(false);
+  }, LIMIT);
+});

@@ -878,7 +878,12 @@ neu erteilen; sie gälten erst nach dem Neustart und unterliegen dann dem Abglei
 **Person ruht nach einem Neustart erneut.** Das Buch wird beim Start nur ergänzt, nie gelockert. Ließ sich eine
 Aufhebung (Entsperren, Rückkehr nach Austritt) nicht ins Buch schreiben (Protokoll: „Widerrufstand der Personen nicht
 festgehalten“), oder wird eine Ablage von vor dem Entsperren zurückgespielt, setzt der nächste Start die Person wieder
-ruhend bzw. beendet ihre neuen Zugänge. Ursache beheben und erneut entsperren bzw. neu einladen.
+ruhend bzw. beendet ihre neuen Zugänge. Ursache beheben und erneut entsperren bzw. neu einladen. Das gilt für eine
+Sperre oder Ruhe, nicht für einen Austritt: Trägt das Buch für die Person einen wirksamen Austritt (auch ein Entfernen aus
+dem Betrieb), weist die neue Einladung der Leitung mit 409 ab (nicht lesbares Buch: 503), ebenso `entsperren` und die
+Neuerteilung (§5.1a); das Buch bleibt unverändert. Hier gibt es keine Einladung, sondern die Wiedereinstellung durch die
+Leitung (Wiedereintritt im Programm oder berichtigter Datensatz, mit Protokoll); erst danach ist eine Einladung möglich
+(Betreiberentscheidung 15.12.2026 Nr. 10).
 
 **Grenzen.** Widerrufe nach der letzten getrennten Kopie sind nach einem Totalverlust nicht erkennbar; eine alte Kopie
 mit passender alter Marke wird angenommen, wenn der Betreiber diese Marke angibt. Wiederherstellen **ohne** `--zustand`
