@@ -6,6 +6,16 @@
    Bestätigung. Es gibt dafür keinen Endpunkt und kein neues Recht: Die
    Funktionen ruft nur auf, wer Zugriff auf die Ablage hat.
 
+   Auflagen aus dem Review (B1, B2), seit 15.12.2026 in den Funktionen selbst:
+   B1  Beendet wird nur, was der Betreiber ausdrücklich nennt (`beenden`, achtstellige Kennungen); der Plan ist die
+       Schnittmenge aus dem Genannten und dem, was der Ersatz ablösen darf. Ohne Liste gibt es nur eine Vorschau der
+       Kandidaten und keine Bestätigung.
+   B2  `ausfuehrung` ist Pflicht: "serverprozess" oder "server-gestoppt". Bei "server-gestoppt" muss der Aufrufer einen
+       Nachweis (`serverGestoppt`) übergeben, der genau `true` liefert; er wird vor der Vorschau und vor jedem einzelnen
+       Widerruf wieder gefragt. Läuft der Server (oder ist es unklar), geschieht nichts, auch keine Prüfung des Ersatzes
+       (sie könnte eine neue Schlüsselepoche beginnen).
+   H3  Ein zweiter Betrieb im selben Raum wird weder beendet noch als Ersatz anerkannt.
+
    Aufruf: npx vitest run pruefungen/sicherungsschluessel-abloesung.test.js
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
@@ -53,8 +63,9 @@ async function altbestand(b) {
 }
 
 const auftrag = async (b, ersatz, mehr = {}) => ({
-  raum: b.raum, mandantId: "m1", ersatz: ersatz.map(kennung), pruefen, ...mehr,
+  raum: b.raum, mandantId: "m1", ersatz: ersatz.map(kennung), pruefen, ausfuehrung: "serverprozess", ...mehr,
 });
+const nenne = (...roh) => ({ beenden: roh.map(kennung) });
 
 describe("Vorschau", () => {
   it("nennt nur ältere Schlüssel gleichen Zwecks und ändert nichts", async () => {
@@ -74,7 +85,9 @@ describe("Vorschau", () => {
     expect(grundVon(plan, bisher), "der Ersatz liefert weniger Daten").toBe("umfang-schmaler");
     expect(JSON.stringify(plan), "kein fremder Betrieb").not.toContain(kennung(fremdAlt));
     expect(JSON.stringify(plan), "weder Schlüssel noch ganze Prüfsumme").not.toContain(hash(alt));
-    expect(plan.bestaetigung).toMatch(/^[0-9a-f]{16}$/);
+    expect(plan.bestaetigung, "ohne Liste der zu beendenden Kennungen keine Bestätigung").toBeNull();
+    const mitListe = await SK.altschluesselPlan(await auftrag(b, [neu], nenne(alt)));
+    expect(mitListe.bestaetigung).toMatch(/^[0-9a-f]{16}$/);
     for (const roh of [alt, bisher, neu, spaeter, fremdAlt]) expect((await vollausgabe(roh)).status).toBe(200);
   }, LIMIT);
 
@@ -82,11 +95,14 @@ describe("Vorschau", () => {
     const b = await Z.arbeitsbereich("schmal");
     const bisher = await altbestand(b);
     const neu = await anlegen(b);
-    const plan = await SK.altschluesselPlan(await auftrag(b, [neu], { schmalerErlaubt: true }));
+    const plan = await SK.altschluesselPlan(await auftrag(b, [neu], { schmalerErlaubt: true, ...nenne(bisher) }));
     expect(kennungen(plan.widerrufen)).toEqual([kennung(bisher)]);
     expect(plan.widerrufen[0].umfangSchmaler).toBe(true);
-    const ohne = await SK.altschluesselPlan(await auftrag(b, [neu]));
-    expect(plan.bestaetigung).not.toBe(ohne.bestaetigung);
+    expect(plan.bestaetigung).toMatch(/^[0-9a-f]{16}$/);
+    const ohne = await SK.altschluesselPlan(await auftrag(b, [neu], nenne(bisher)));
+    expect(ohne.widerrufen).toEqual([]);
+    expect(ohne.nichtBeendbar).toEqual([{ kennung: kennung(bisher), grund: "umfang-schmaler" }]);
+    expect(ohne.bestaetigung).toBeNull();
   }, LIMIT);
 
   it("trennt nach Zweck; wirkungslose bleiben außen vor", async () => {
@@ -142,7 +158,7 @@ describe("Ausführung", () => {
     const alt = await anlegen(b);
     const neu = await anlegen(b);
     for (const bestaetigung of [undefined, "", "0".repeat(16)]) {
-      const r = await SK.altschluesselWiderrufen(await auftrag(b, [neu], { bestaetigung }));
+      const r = await SK.altschluesselWiderrufen(await auftrag(b, [neu], { bestaetigung, ...nenne(alt) }));
       expect(r).toMatchObject({ ok: false, grund: "plan-geaendert", widerrufen: [] });
     }
     expect((await vollausgabe(alt)).status).toBe(200);
@@ -153,7 +169,7 @@ describe("Ausführung", () => {
     const alt = await anlegen(b);
     const kopie = await satz(alt);
     const neu = await anlegen(b);
-    const a = await auftrag(b, [neu]);
+    const a = await auftrag(b, [neu], nenne(alt));
     const plan = await SK.altschluesselPlan(a);
     const r = await SK.altschluesselWiderrufen({ ...a, bestaetigung: plan.bestaetigung });
     expect(r).toMatchObject({ ok: true, widerrufen: [kennung(alt)], fehler: [] });
@@ -168,16 +184,16 @@ describe("Ausführung", () => {
     expect((await vollausgabe(neu)).status).toBe(200);
   }, LIMIT);
 
-  it("bricht ab, wenn sich der Bestand seit der Vorschau geändert hat", async () => {
+  it("bricht ab, wenn sich ein genannter Schlüssel seit der Vorschau geändert hat", async () => {
     const b = await Z.arbeitsbereich("geaendert");
     const eins = await anlegen(b);
     const zwei = await anlegen(b);
     const neu = await anlegen(b);
-    const a = await auftrag(b, [neu]);
+    const a = await auftrag(b, [neu], nenne(eins, zwei));
     const plan = await SK.altschluesselPlan(a);
     await SK.schluesselWiderrufen(`sk:${hash(eins)}`, await satz(eins), "von-der-leitung-widerrufen");
     const r = await SK.altschluesselWiderrufen({ ...a, bestaetigung: plan.bestaetigung });
-    expect(r).toMatchObject({ ok: false, grund: "plan-geaendert", widerrufen: [] });
+    expect(r).toMatchObject({ ok: false, grund: "beenden-nicht-moeglich", widerrufen: [] });
     expect((await vollausgabe(zwei)).status).toBe(200);
   }, LIMIT);
 
@@ -186,7 +202,7 @@ describe("Ausführung", () => {
     const eins = await anlegen(b);
     const zwei = await anlegen(b);
     const neu = await anlegen(b);
-    const a = await auftrag(b, [neu]);
+    const a = await auftrag(b, [neu], nenne(eins, zwei));
     const plan = await SK.altschluesselPlan(a);
     expect(plan.widerrufen).toHaveLength(2);
     /* Der Ersatz besteht die Vorschau und den ersten Widerruf, dann nicht mehr. */
@@ -213,11 +229,191 @@ describe("Ausführung", () => {
       setJSON: (k, v) => (k.startsWith("skw:") ? Promise.reject(new Error("voll")) : echt.setJSON(k, v)),
       delete: (k) => (k === `sk:${hash(alt)}` ? Promise.reject(new Error("voll")) : echt.delete(k)),
     };
-    const a = await auftrag(b, [neu], { ablage: taub });
+    const a = await auftrag(b, [neu], { ablage: taub, ...nenne(alt) });
     const plan = await SK.altschluesselPlan(a);
     const r = await SK.altschluesselWiderrufen({ ...a, bestaetigung: plan.bestaetigung });
     expect(r).toMatchObject({ ok: false, grund: "widerruf-unvollstaendig", widerrufen: [] });
     expect(r.fehler).toEqual([{ kennung: kennung(alt), grund: "nicht-gespeichert" }]);
     expect((await vollausgabe(alt)).status).toBe(200);
+  }, LIMIT);
+});
+
+describe("Auflage B1: nur beenden, was ausdrücklich genannt ist", () => {
+  it("zwei ältere Schlüssel, einer genannt: nur dieser endet, der andere bleibt mit Grund", async () => {
+    const b = await Z.arbeitsbereich("b1-eins");
+    const lohnbuero = await anlegen(b);
+    const steuerberatung = await anlegen(b);
+    const neu = await anlegen(b);
+    const a = await auftrag(b, [neu], nenne(lohnbuero));
+    const plan = await SK.altschluesselPlan(a);
+    expect(kennungen(plan.widerrufen)).toEqual([kennung(lohnbuero)]);
+    expect(grundVon(plan, steuerberatung)).toBe("nicht-genannt");
+    expect(plan.nichtBeendbar).toEqual([]);
+    const r = await SK.altschluesselWiderrufen({ ...a, bestaetigung: plan.bestaetigung });
+    expect(r).toMatchObject({ ok: true, widerrufen: [kennung(lohnbuero)] });
+    expect((await vollausgabe(lohnbuero)).status).toBe(401);
+    expect((await vollausgabe(steuerberatung)).status, "nicht genannt, nicht beendet").toBe(200);
+    expect((await vollausgabe(neu)).status).toBe(200);
+  }, LIMIT);
+
+  it("Altbestand ohne Zweck wird nur beendet, wenn man ihn nennt", async () => {
+    const b = await Z.arbeitsbereich("b1-altbestand");
+    const bisher = await altbestand(b);
+    const neu = await anlegen(b);
+    const a = await auftrag(b, [neu], { schmalerErlaubt: true });
+    const vorschau = await SK.altschluesselPlan(a);
+    expect(kennungen(vorschau.widerrufen), "die Vorschau nennt den Kandidaten").toEqual([kennung(bisher)]);
+    expect(vorschau.bestaetigung).toBeNull();
+    const r = await SK.altschluesselWiderrufen({ ...a, bestaetigung: "0".repeat(16) });
+    expect(r).toMatchObject({ ok: false, grund: "beenden-fehlt", widerrufen: [] });
+    expect((await vollausgabe(bisher)).status).toBe(200);
+    const genannt = await SK.altschluesselPlan({ ...a, ...nenne(bisher) });
+    expect(kennungen(genannt.widerrufen)).toEqual([kennung(bisher)]);
+    expect(genannt.bestaetigung).toMatch(/^[0-9a-f]{16}$/);
+  }, LIMIT);
+
+  it("ohne oder mit unbrauchbarer Liste wird nichts ausgeführt", async () => {
+    const b = await Z.arbeitsbereich("b1-ohne");
+    const alt = await anlegen(b);
+    const neu = await anlegen(b);
+    const grund = async (beenden) => {
+      const a = await auftrag(b, [neu], beenden === undefined ? {} : { beenden });
+      return SK.altschluesselWiderrufen({ ...a, bestaetigung: "0".repeat(16) });
+    };
+    expect(await grund(undefined)).toMatchObject({ ok: false, grund: "beenden-fehlt", widerrufen: [] });
+    expect(await grund([])).toMatchObject({ ok: false, grund: "beenden-fehlt" });
+    expect(await grund(["zz"])).toMatchObject({ ok: false, grund: "beenden-ungueltig" });
+    expect(await grund("alle")).toMatchObject({ ok: false, grund: "beenden-ungueltig" });
+    expect(await grund([kennung(alt), 5])).toMatchObject({ ok: false, grund: "beenden-ungueltig" });
+    expect((await vollausgabe(alt)).status).toBe(200);
+  }, LIMIT);
+
+  it("Genanntes, das nicht beendet werden darf, bricht alles ab: Ersatz, Neueres, Unbekanntes, Fremdes", async () => {
+    const b = await Z.arbeitsbereich("b1-unmoeglich");
+    const fremd = await Z.arbeitsbereich("b1-unmoeglich-fremd");
+    const fremdAlt = await anlegen(fremd);
+    const alt = await anlegen(b);
+    const neu = await anlegen(b);
+    const spaeter = await anlegen(b);
+    const probe = async (...roh) => {
+      const a = await auftrag(b, [neu], { beenden: [kennung(alt), ...roh] });
+      const plan = await SK.altschluesselPlan(a);
+      const r = await SK.altschluesselWiderrufen({ ...a, bestaetigung: plan.bestaetigung ?? "0".repeat(16) });
+      return { plan, r };
+    };
+    const { plan, r } = await probe(kennung(neu), kennung(spaeter), "00000000", kennung(fremdAlt));
+    expect(plan.nichtBeendbar).toEqual([
+      { kennung: kennung(neu), grund: "ersatz" },
+      { kennung: kennung(spaeter), grund: "neuer-als-ersatz" },
+      { kennung: "00000000", grund: "unbekannt" },
+      { kennung: kennung(fremdAlt), grund: "unbekannt" },
+    ]);
+    expect(plan.bestaetigung).toBeNull();
+    expect(r).toMatchObject({ ok: false, grund: "beenden-nicht-moeglich", widerrufen: [] });
+    for (const roh of [alt, neu, spaeter, fremdAlt]) expect((await vollausgabe(roh)).status).toBe(200);
+  }, LIMIT);
+
+  it("eine Bestätigung gilt nur für genau die genannten Kennungen", async () => {
+    const b = await Z.arbeitsbereich("b1-bestaetigung");
+    const eins = await anlegen(b);
+    const zwei = await anlegen(b);
+    const neu = await anlegen(b);
+    const planEins = await SK.altschluesselPlan(await auftrag(b, [neu], nenne(eins)));
+    const r = await SK.altschluesselWiderrufen({ ...(await auftrag(b, [neu], nenne(eins, zwei))), bestaetigung: planEins.bestaetigung });
+    expect(r).toMatchObject({ ok: false, grund: "plan-geaendert", widerrufen: [] });
+    expect((await vollausgabe(zwei)).status).toBe(200);
+  }, LIMIT);
+});
+
+describe("Auflage B2: Ausführungsart und Nachweis, dass der Server steht", () => {
+  const beide = async (a) => [await SK.altschluesselPlan(a), await SK.altschluesselWiderrufen({ ...a, bestaetigung: "0".repeat(16) })];
+
+  it("ohne gültige Ausführungsart geschieht nichts, auch keine Prüfung", async () => {
+    const b = await Z.arbeitsbereich("b2-art");
+    const alt = await anlegen(b);
+    const neu = await anlegen(b);
+    let geprueft = 0;
+    const zaehlt = async (sk) => { geprueft++; return pruefen(sk); };
+    for (const ausfuehrung of [undefined, "", "lokal", "Serverprozess", 1, true]) {
+      const a = await auftrag(b, [neu], { ...nenne(alt), ausfuehrung, pruefen: zaehlt });
+      for (const r of await beide(a)) expect(r).toMatchObject({ ok: false, grund: "ausfuehrung-fehlt" });
+    }
+    expect(geprueft).toBe(0);
+    expect((await vollausgabe(alt)).status).toBe(200);
+  }, LIMIT);
+
+  it("bei gestopptem Server ist der Nachweis Pflicht und muss genau true liefern", async () => {
+    const b = await Z.arbeitsbereich("b2-nachweis");
+    const alt = await anlegen(b);
+    const neu = await anlegen(b);
+    let geprueft = 0;
+    const zaehlt = async (sk) => { geprueft++; return pruefen(sk); };
+    const mit = (serverGestoppt) => auftrag(b, [neu], { ...nenne(alt), ausfuehrung: "server-gestoppt", pruefen: zaehlt,
+      ...(serverGestoppt === undefined ? {} : { serverGestoppt }) });
+    for (const r of await beide(await mit(undefined))) expect(r).toMatchObject({ ok: false, grund: "server-nachweis-fehlt" });
+    for (const nachweis of [async () => false, async () => "ja", async () => 1, async () => undefined, async () => ({}),
+      async () => { throw new Error("unklar"); }]) {
+      for (const r of await beide(await mit(nachweis))) expect(r, String(nachweis)).toMatchObject({ ok: false, grund: "server-laeuft" });
+    }
+    for (const kein of ["ja", true, {}]) {
+      for (const r of await beide(await mit(kein))) expect(r).toMatchObject({ ok: false, grund: "server-nachweis-fehlt" });
+    }
+    expect(geprueft, "solange der Server läuft oder unklar ist, wird nichts geprüft (das könnte eine Epoche beginnen)").toBe(0);
+    expect((await vollausgabe(alt)).status).toBe(200);
+  }, LIMIT);
+
+  it("mit Nachweis läuft es, und der Nachweis wird vor der Vorschau und vor jedem Widerruf wiederholt", async () => {
+    const b = await Z.arbeitsbereich("b2-ja");
+    const eins = await anlegen(b);
+    const zwei = await anlegen(b);
+    const neu = await anlegen(b);
+    let fragen = 0;
+    const gestoppt = async () => { fragen++; return true; };
+    const a = await auftrag(b, [neu], { ...nenne(eins, zwei), ausfuehrung: "server-gestoppt", serverGestoppt: gestoppt });
+    const plan = await SK.altschluesselPlan(a);
+    expect(plan.ok).toBe(true);
+    expect(fragen).toBe(1);
+    fragen = 0;
+    const r = await SK.altschluesselWiderrufen({ ...a, bestaetigung: plan.bestaetigung });
+    expect(r).toMatchObject({ ok: true });
+    expect(r.widerrufen).toHaveLength(2);
+    expect(fragen, "einmal vorab, einmal je Widerruf").toBe(3);
+  }, LIMIT);
+
+  it("startet der Server mitten in der Ausführung, hört sie sofort auf", async () => {
+    const b = await Z.arbeitsbereich("b2-mitten");
+    const eins = await anlegen(b);
+    const zwei = await anlegen(b);
+    const neu = await anlegen(b);
+    let fragen = 0;
+    const gestoppt = async () => ++fragen <= 3;
+    const a = await auftrag(b, [neu], { ...nenne(eins, zwei), ausfuehrung: "server-gestoppt", serverGestoppt: gestoppt });
+    const plan = await SK.altschluesselPlan(a);
+    fragen = 1;
+    const r = await SK.altschluesselWiderrufen({ ...a, bestaetigung: plan.bestaetigung });
+    expect(r).toMatchObject({ ok: false, grund: "server-laeuft" });
+    expect(r.widerrufen).toHaveLength(1);
+    expect([(await vollausgabe(eins)).status, (await vollausgabe(zwei)).status].sort()).toEqual([200, 401]);
+  }, LIMIT);
+});
+
+describe("H3: mehrere Betriebe im selben Raum", () => {
+  it("ein Schlüssel eines zweiten Betriebs wird weder beendet noch als Ersatz anerkannt", async () => {
+    const b = await Z.arbeitsbereich("h3-betriebe");
+    const alt = await anlegen(b);
+    const neu = await anlegen(b);
+    /* Zuletzt und ohne weiteren Schreibweg danach: Der Abgleich des Servers würde einen Schlüssel eines Betriebs, den es
+       in diesem Raum gar nicht gibt, sonst gleich selbst beenden. Älter als alle anderen, damit er ein Kandidat wäre. */
+    const anderer = await anlegen(b);
+    await Z.ablageArbeit().setJSON(`sk:${hash(anderer)}`, { ...(await satz(anderer)), mandantId: "m2", angelegt: "2027-01-01T00:00:00.000Z" });
+    const plan = await SK.altschluesselPlan(await auftrag(b, [neu], nenne(alt)));
+    expect(kennungen(plan.widerrufen)).toEqual([kennung(alt)]);
+    expect(JSON.stringify(plan), "nicht einmal genannt").not.toContain(kennung(anderer));
+    const nennt = await SK.altschluesselPlan(await auftrag(b, [neu], nenne(alt, anderer)));
+    expect(nennt.nichtBeendbar).toEqual([{ kennung: kennung(anderer), grund: "unbekannt" }]);
+    const alsErsatz = await SK.altschluesselPlan(await auftrag(b, [anderer], nenne(alt)));
+    expect(alsErsatz).toMatchObject({ ok: false, grund: "ersatz-unbekannt" });
+    expect(await satz(anderer), "und bleibt, wie er war").toMatchObject({ mandantId: "m2" });
+    expect(await Z.ablageArbeit().get(`skw:${hash(anderer)}`, { type: "json" })).toBeNull();
   }, LIMIT);
 });

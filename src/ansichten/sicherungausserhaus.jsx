@@ -122,11 +122,11 @@ export function SicherungAusserHaus({ sitz, melde }) {
   const personal = umfang === "personal";
   const zwecke = (info.zwecke || []).filter((z) => z.umfang === "personal");
   const gewaehlt = personal ? zwecke.find((z) => z.id === zweck) : (info.zwecke || []).find((z) => z.id === "datensicherung");
-  const hoechst = (gewaehlt && gewaehlt.hoechstTage) || 365;
+  const hoechst = (gewaehlt && gewaehlt.hoechstTage) || 180;
   const anlassFehlt = zweck === "einzelfall" && !anmerkung.trim();
   const unvollstaendig = personal && (!gewaehlt || anlassFehlt);
   /* Die Laufzeit folgt der Wahl: Standard, höchstens das, was der Zweck erlaubt. */
-  const laufzeitNeu = (z) => setTage(Math.min(info.standardTage, (z && z.hoechstTage) || 365));
+  const laufzeitNeu = (z) => setTage(Math.min(info.standardTage, (z && z.hoechstTage) || 180));
   const umfangWaehlen = (u) => { setUmfang(u); setZweck(""); setAnmerkung(""); setCode(""); setFehler(null); laufzeitNeu(null); };
   const zweckWaehlen = (id) => { setZweck(id); setFehler(null); laufzeitNeu(zwecke.find((z) => z.id === id)); };
 

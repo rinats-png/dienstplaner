@@ -4,7 +4,8 @@
    1. Eine Passwortänderung und ein Sicherheitsreset widerrufen die Sicherungsschlüssel des Kontos dauerhaft.
       Vor der Änderung steht eine verständliche Warnung, ein Ersatzschlüssel lässt sich kontrolliert einrichten,
       und alte Schlüssel werden nie wieder gültig (Widerrufsvermerk `skw:`).
-   2. Standardlaufzeit 90 Tage, Höchstlaufzeit 365 Tage, längere Laufzeit nur ausdrücklich; bestehende Schlüssel
+   2. Standardlaufzeit 90 Tage, Höchstlaufzeit 365 Tage (seit 15.12.2026: 180, siehe sicherungsschluessel-laufzeit.test.js),
+      längere Laufzeit nur ausdrücklich; bestehende Schlüssel
       werden nicht verkürzt.
    3. Höchstens fünf gleichzeitig aktive Schlüssel je Betrieb; widerrufene und abgelaufene zählen nicht; bei Erreichen
       wird serverseitig abgelehnt, ohne etwas zu löschen.
@@ -203,23 +204,25 @@ describe("Entscheidung 2: Laufzeit", () => {
     const a = await anlegen(b.token);
     expect(a.daten.tage).toBe(90);
     expect(a.daten.standardTage).toBe(90);
-    expect(a.daten.hoechstTage).toBe(365);
+    expect(a.daten.hoechstTage).toBe(180);
     const bis = new Date(a.daten.gueltigBis).getTime();
     expect(Math.abs(bis - (Date.now() + 90 * TAG))).toBeLessThan(60000);
   }, LIMIT);
 
-  it("eine längere Laufzeit gilt nur, wenn sie ausdrücklich gewählt wird; höchstens 365 Tage", async () => {
+  it("eine längere Laufzeit gilt nur, wenn sie ausdrücklich gewählt wird; höchstens 180 Tage", async () => {
     const b = await Z.arbeitsbereich("e2-lang");
     expect((await anlegen(b.token, 120)).daten.tage).toBe(120);
-    expect((await anlegen(b.token, 365)).daten.tage).toBe(365);
-    expect((await anlegen(b.token, 1000)).daten.tage).toBe(365);
+    expect((await anlegen(b.token, 365)).daten.tage).toBe(180);
+    expect((await anlegen(b.token, 1000)).daten.tage).toBe(180);
     expect((await anlegen(b.token, "viel")).daten.tage, "unbrauchbar → Standard, nicht Höchstwert").toBe(90);
     expect((await anlegen(b.token, -5)).daten.tage).toBe(1);
   }, LIMIT);
 
   it("bestehende Schlüssel werden nicht verkürzt (auch nicht durch Auflisten)", async () => {
     const b = await Z.arbeitsbereich("e2-bestand");
-    const a = await anlegen(b.token, 365);
+    const a = await anlegen(b.token, 180);
+    /* Ein Schlüssel aus der Zeit der früheren Höchstlaufzeit von 365 Tagen. */
+    await Z.ablageArbeit().setJSON(`sk:${hash(a.daten.schluessel)}`, { ...(await satz(a.daten.schluessel)), bis: Date.now() + 365 * TAG });
     const vorher = await satz(a.daten.schluessel);
     await liste(b.token);
     await anlegen(b.token);
