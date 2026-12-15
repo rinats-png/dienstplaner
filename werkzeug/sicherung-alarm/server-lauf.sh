@@ -180,7 +180,13 @@ haupt() {
     werkzeug+=(--schluessel-modul "$ALARM_SCHLUESSEL_MODUL" --schluessel-pflicht)
     # Daten und Zustand der Anwendung (nur lesend) nur, wenn das Bild das Prüfmodul wirklich enthält und die Verzeichnisse da
     # sind: Ohne Modul gäbe es nichts zu lesen, und Docker legt fehlende Verzeichnisse als root an.
-    if modul_im_bild && [[ -d "$ALARM_DATEN" && -d "$ALARM_ZUSTAND_APP" ]]; then
+    # Jeder Fall ohne Einhängung wird protokolliert. Läuft das Modul trotzdem (falsches „nein“ der Vorprüfung, Verzeichnis fehlt),
+    # meldet das Werkzeug die nicht lesbare Schlüsselepoche als Warnung (sk:epoche-nicht-lesbar), statt „alles in Ordnung“ zu zeigen.
+    if ! modul_im_bild; then
+      meldung_log "Schlüsselprüfung: Prüfmodul im Bild nicht gefunden (Übergang bis zum Bild mit Modul); Daten und Zustand nicht eingehängt"
+    elif [[ ! -d "$ALARM_DATEN" || ! -d "$ALARM_ZUSTAND_APP" ]]; then
+      meldung_log "Schlüsselprüfung: Daten- oder Zustandsverzeichnis der Anwendung fehlt ($ALARM_DATEN, $ALARM_ZUSTAND_APP); nicht eingehängt"
+    else
       args+=(-v "$ALARM_DATEN:/daten:ro" -v "$ALARM_ZUSTAND_APP:/zustand-app:ro" -e CENTRIC_DATEN=/daten -e CENTRIC_ZUSTAND=/zustand-app)
       [[ -n "${CENTRIC_ABLAGE:-}" ]] || args+=(-e CENTRIC_ABLAGE=dateien)
     fi

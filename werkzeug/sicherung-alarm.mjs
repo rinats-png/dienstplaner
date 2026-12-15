@@ -326,6 +326,10 @@ export function schluesselBefunde(ergebnis, { pflicht = false, gesehen = false }
       if (vor && RANG[b.stufe] > RANG[vor.stufe]) Object.assign(vor, b);
     }
   }
+  // Läuft das Modul ohne Daten (Verzeichnisse nicht eingehängt, falscher Pfad), meldet es „ok“ und leere Meldungen: blind, nicht gesund.
+  if (!(istObjekt(ergebnis.epoche) && ergebnis.epoche.ok === true)) {
+    aus.push(befund("sk:epoche-nicht-lesbar", "warnung", "Die Schlüsselepoche der Anwendung ist nicht lesbar (Daten oder Zustand der Anwendung fehlen oder sind falsch eingehängt): Der Ablauf der Sicherungsschlüssel lässt sich nicht beurteilen."));
+  }
   return aus;
 }
 
@@ -366,6 +370,7 @@ export function lageberichtPruefen(roh) {
     letzterErfolg: zeitMs(k.letzterErfolg) === null ? null : k.letzterErfolg,
     fehlerFolge: Number.isInteger(k.fehlerFolge) && k.fehlerFolge >= 0 && k.fehlerFolge < 1e6 ? k.fehlerFolge : 0,
     begrenzt: k.begrenzt === true,
+    erschoepft: k.erschoepft === true,
   };
   const ungemeldet = Array.isArray(roh.ungemeldet) ? roh.ungemeldet.filter((x) => typeof x === "string" && ID_MUSTER.test(x)).slice(0, 200) : [];
   const aeltesteUngemeldet = zeitMs(roh.aeltesteUngemeldet) === null ? null : roh.aeltesteUngemeldet;
@@ -762,7 +767,9 @@ export async function serverLauf({ statusVerz, zustandVerz, jetzt = Date.now(), 
   z.zuletzt = jetzt;
 
   const mail = z.kanaele.mail || { letzterErfolg: 0, fehlerFolge: 0 };
-  const mailBegr = !mailPlatz(z, jetzt, g).frei;
+  const platzEnde = mailPlatz(z, jetzt, g);
+  const mailBegr = !platzEnde.normalFrei; // Reservezone oder erschöpft
+  const mailErschoepft = !platzEnde.frei;
   // Das Wichtigste zuerst, begrenzt: Der Lenovo liest höchstens 64 KB; der Rest steht als Zahl im Bericht.
   const rangfolge = (a, b) => RANG[b.stufe] - RANG[a.stufe] || a.seit - b.seit || (a.id < b.id ? -1 : 1);
   const alleOffen = [...e.offen].sort(rangfolge);
@@ -772,7 +779,7 @@ export async function serverLauf({ statusVerz, zustandVerz, jetzt = Date.now(), 
   const lagebericht = {
     version: VERSION, art: "sicherung-lagebericht", zeit: iso(jetzt), lauf: z.lauf, modus: senden ? "scharf" : "trocken",
     offen: offenBericht, weitere,
-    kanaele: { mail: { letzterErfolg: isoOderNull(mail.letzterErfolg), fehlerFolge: mail.fehlerFolge, begrenzt: mailBegr } },
+    kanaele: { mail: { letzterErfolg: isoOderNull(mail.letzterErfolg), fehlerFolge: mail.fehlerFolge, begrenzt: mailBegr, erschoepft: mailErschoepft } },
     ungemeldet: ungemeldetIds.sort((a, b) => (RANG[z.befunde[b]?.stufe ?? "hinweis"] - RANG[z.befunde[a]?.stufe ?? "hinweis"]) || (a < b ? -1 : 1)).slice(0, g.lageberichtMaxOffen),
     aeltesteUngemeldet: aelteste ? iso(aelteste) : null,
     stand: standVon(status),
@@ -850,13 +857,21 @@ export function lenovoBefunde(e, jetzt, g = GRENZEN) {
   // Alarmweg des Servers
   const m = b.kanaele.mail;
   if (b.modus === "scharf") {
-    if (m.fehlerFolge >= g.kanalFehlerSchwelle || b.ungemeldet.length) {
-      const alt = zeitMs(b.aeltesteUngemeldet);
+    // Fiel der Serverlauf selbst aus, ist die Ursache `serverlauf:…` (oben gespiegelt), nicht der Mailweg.
+    const ungemeldet = b.ungemeldet.filter((x) => !x.startsWith("serverlauf:"));
+    if (m.fehlerFolge >= g.kanalFehlerSchwelle || ungemeldet.length) {
+      // Alter der ältesten wirklich ungemeldeten (ohne Serverlauf-Ausfall): aus den Einträgen, sonst der Sammelwert des Berichts
+      const seiten = b.offen.filter((o) => ungemeldet.includes(o.id)).map((o) => zeitMs(o.seit)).filter((x) => x !== null);
+      const alt = seiten.length ? Math.min(...seiten) : (ungemeldet.length === b.ungemeldet.length ? zeitMs(b.aeltesteUngemeldet) : null);
       if (m.fehlerFolge >= g.kanalFehlerSchwelle || (alt !== null && bt - alt > 30 * MIN)) {
-        aus.push(befund("alarmweg:mail-gestoert", "kritisch", `Der Mailweg des Servers ist gestört: ${m.fehlerFolge} Zustellversuche in Folge fehlgeschlagen, ${b.ungemeldet.length} Meldung(en) nicht zugestellt.`));
+        aus.push(befund("alarmweg:mail-gestoert", "kritisch", `Der Mailweg des Servers ist gestört: ${m.fehlerFolge} Zustellversuche in Folge fehlgeschlagen, ${ungemeldet.length} Meldung(en) nicht zugestellt.`));
       }
     }
-    if (m.begrenzt) aus.push(befund("alarmweg:mail-begrenzt", "warnung", "Der Server hat die Tagesgrenze für Alarmmails erreicht; weitere Meldungen gehen erst am nächsten Tag hinaus."));
+    if (m.begrenzt) {
+      aus.push(befund("alarmweg:mail-begrenzt", "warnung", m.erschoepft
+        ? "Der Server hat die Tagesgrenze für Alarmmails erreicht; weitere Meldungen gehen erst am nächsten Tag hinaus."
+        : "Der Server hat die Tagesgrenze für Alarmmails fast erreicht: Nur noch neue oder verschärfte kritische Meldungen gehen per Mail hinaus; Warnungen, Erinnerungen und Entwarnungen warten bis zum nächsten Tag (00:00 UTC)."));
+    }
     const erfolg = zeitMs(m.letzterErfolg);
     if (erfolg === null || jetzt - erfolg > g.mailErfolgMaxH * H) {
       aus.push(befund("alarmweg:mail-ohne-erfolg", "warnung", erfolg === null ? "Der Mailweg des Servers hat noch nie erfolgreich zugestellt." : `Der Mailweg des Servers hat seit ${alterText(jetzt - erfolg)} nichts mehr erfolgreich zugestellt (erwartet täglich).`, { bestaetigung: 4 }));

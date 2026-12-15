@@ -69,11 +69,11 @@ async function lauf(t, kanal, mehr = {}) {
 const mailAttrappe = () => { const k = { name: "mail", gesendet: [], async senden(n) { k.gesendet.push(n); return { ok: true }; } }; return k; };
 
 describe("Ablaufprüfung der Sicherungsschlüssel im Sicherungsalarm", () => {
-  it("ohne Schlüssel im Bestand: keine Meldung (und nicht „Modul fehlt“)", async () => {
+  it("ohne Schlüssel im Bestand und ohne Schlüsselepoche (frische Ablage): keine Schlüsselmeldung, aber nicht „alles in Ordnung“, sondern „Epoche nicht lesbar“ (und nicht „Modul fehlt“)", async () => {
     zeitStellen(0);
     const r = await A.schluesselPruefen(MODUL);
-    expect(r).toMatchObject({ ok: true, meldungen: [] });
-    expect(A.schluesselBefunde(r)).toEqual([]);
+    expect(r).toMatchObject({ ok: true, meldungen: [], epoche: { ok: false } });
+    expect(A.schluesselBefunde(r).map((x) => x.id)).toEqual(["sk:epoche-nicht-lesbar"]);
   }, LIMIT);
 
   it("bald ablaufend: Warnung nach zwei Läufen, dringend sofort (verschärft), Erneuerung beendet die Meldung; keine Kennungen oder Schlüssel in Meldungen", async () => {

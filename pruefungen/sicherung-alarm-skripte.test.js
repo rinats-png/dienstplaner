@@ -10,7 +10,7 @@
 
    Aufruf: npx vitest run pruefungen/sicherung-alarm-skripte.test.js
    ========================================================================== */
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdtemp, mkdir, readFile, writeFile, rm, chmod, readdir, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -23,6 +23,12 @@ const WERKZEUG = path.resolve("werkzeug/sicherung-alarm.mjs");
 const iso = (ms) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 const MIN = 60000, H = 3600000;
 const PW = "Pa$$wort-GEHEIM-4711";
+
+/* Zeitgrenze: Jeder Test startet mehrere Hüllskripte (bash, jq, flock, node) nacheinander. Unter hoher paralleler Last
+   (mehrere Prüfläufe, Browser, Lastmessung gleichzeitig) reicht die Standardgrenze von 5 s nicht; die Tests selbst
+   sind zeitunabhängig (keine Wartezeiten, außer dem ausdrücklichen Fristtest). Ursache eines einmaligen Ausfalls unter Last,
+   nicht nachgestellt (6 Läufe unter 42 fremden Rechenprozessen auf 14 Kernen: 0,1 bis 0,7 s je Test). */
+vi.setConfig({ testTimeout: 60000 });
 
 let dir, bin;
 beforeEach(async () => {
@@ -167,6 +173,18 @@ describe("server-lauf.sh", () => {
     expect(v).toContain("--schluessel-pflicht");
     expect(v).toContain("--schluessel-modul");
     expect(v.join("\n")).not.toMatch(/\/daten|zustand-app|CENTRIC_DATEN/);
+  });
+
+  it("jeder Fall ohne Einhängung wird im Protokoll genannt (Übergang: Prüfmodul nicht im Bild; sonst: Verzeichnis fehlt)", async () => {
+    await mkdir(path.join(dir, "daten")); await mkdir(path.join(dir, "zst"));
+    const { docker } = await serverAufbau({ ALARM_DATEN: path.join(dir, "daten"), ALARM_ZUSTAND_APP: path.join(dir, "zst") });
+    const ohneModul = sLauf(docker, [], { ATTRAPPE_BILD: "sha256:" + "a".repeat(64), ATTRAPPE_MODUL_RC: "1" });
+    expect(ohneModul.stderr).toMatch(/Prüfmodul im Bild nicht gefunden/);
+    const mitModul = sLauf(docker, [], { ATTRAPPE_BILD: "sha256:" + "a".repeat(64) });
+    expect(mitModul.stderr).not.toMatch(/nicht gefunden|fehlt/);
+    await rm(path.join(dir, "zst"), { recursive: true });
+    const ohneVerz = sLauf(docker, [], { ATTRAPPE_BILD: "sha256:" + "a".repeat(64) });
+    expect(ohneVerz.stderr).toMatch(/Daten- oder Zustandsverzeichnis der Anwendung fehlt/);
   });
 
   it("fehlende Verzeichnisse werden nie eingehängt (Docker würde sie als root anlegen); Pflicht bleibt", async () => {
@@ -668,7 +686,7 @@ while (($#)); do
   esac
 done
 umb() { local s="$1" c; for c in "\${!karte[@]}"; do [[ "$s" == "$c" || "$s" == "$c"/* ]] && s="\${karte[$c]}\${s#"$c"}"; done; s="\${s/#\\/app/${appWurzel}}"; printf '%s' "$s"; }
-if [[ "$ep" == test ]]; then [[ -f "$(umb "\${rest[1]}")" ]]; exit $?; fi
+if [[ "$ep" == test ]]; then [[ -n "\${ATTRAPPE_MODUL_FALSCH:-}" ]] && exit 1; [[ -f "$(umb "\${rest[1]}")" ]]; exit $?; fi
 args=(); for a in "\${rest[@]}"; do args+=("$(umb "$a")"); done
 for e in "\${env_args[@]}"; do
   if [[ "$e" == *=* ]]; then export "\${e%%=*}=$(umb "\${e#*=}")"; fi
@@ -735,6 +753,26 @@ describe("server-lauf.sh mit dem echten Werkzeug (Behälter nachgebildet)", () =
     expect(sk).toMatchObject({ stufe: "warnung" });
     expect(sk.text).toMatch(/Bekannte Einschränkung/);
     expect(JSON.parse(await lesen("alarm", "zustand", "zustand.json")).schluesselModulGesehen).toBe(false);
+  });
+
+  it("R1: Vorprüfung liefert fälschlich „nein“, das Modul ist aber da: Das Werkzeug läuft ohne Daten, meldet die nicht lesbare Epoche, das Skript protokolliert es", async () => {
+    const docker = await aufbau({ ALARM_SENDEN: "nein", ALARM_SCHLUESSEL: "ja" });
+    const r = sLauf(docker, [], { ATTRAPPE_MODUL_FALSCH: "1" });
+    expect(r.status, r.stderr + r.stdout).toBe(0);
+    expect(r.stderr).toMatch(/Prüfmodul im Bild nicht gefunden/);
+    const lb = JSON.parse(await lesen("repo", "lagebericht.json"));
+    expect(lb.offen.find((o) => o.id === "sk:epoche-nicht-lesbar")).toMatchObject({ stufe: "warnung" });
+    expect(lb.offen.find((o) => o.id === "sk:pruefung-nicht-verfuegbar")).toBeUndefined();
+  });
+
+  it("R1: Modul im Bild, aber Daten- oder Zustandsverzeichnis fehlen: nicht eingehängt, im Protokoll genannt, Epoche-Befund im Lagebericht", async () => {
+    const docker = await aufbau({ ALARM_SENDEN: "nein", ALARM_SCHLUESSEL: "ja", ALARM_DATEN: path.join(dir, "gibt-es-nicht"), ALARM_ZUSTAND_APP: path.join(dir, "auch-nicht") });
+    const r = sLauf(docker, [], {});
+    expect(r.status, r.stderr + r.stdout).toBe(0);
+    expect(r.stderr).toMatch(/Daten- oder Zustandsverzeichnis der Anwendung fehlt/);
+    expect(await gibt("gibt-es-nicht")).toBe(false);
+    const lb = JSON.parse(await lesen("repo", "lagebericht.json"));
+    expect(lb.offen.map((o) => o.id)).toContain("sk:epoche-nicht-lesbar");
   });
 
   it("Probe-Aufruf wird vom Werkzeug verstanden (ohne erreichbaren Server: Rückgabe 3, keine Störung verbucht)", async () => {

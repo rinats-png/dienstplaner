@@ -151,7 +151,7 @@ describe("Meldungsarten: Wiederherstellungsprüfung", () => {
 describe("Meldungsarten: Sicherungsschlüssel (nur lesend, über sicherungsschluesselAblauf)", () => {
   const meld = (m) => ({ id: "sk-ablauf|bald|raum-1|mandant-geheim|datensicherung|abcd1234", art: "sk-ablauf-bald", stufe: "bald", raum: "raum-1", mandantId: "mandant-geheim",
     zweck: "datensicherung", kennung: "abcd1234", tageBis: 20, grund: null, text: "Langer Text der Quelle mit raum-1 und mandant-geheim", ...m });
-  const erg = (...m) => ({ ok: true, stufe: "bald", betriebe: [], unlesbar: 0, meldungen: m });
+  const erg = (...m) => ({ ok: true, stufe: "bald", epoche: { ok: true }, betriebe: [], unlesbar: 0, meldungen: m });
 
   it("bald und dringend: Warnung bzw. kritisch; dieselbe Kennung bei Eskalation", () => {
     const bald = A.schluesselBefunde(erg(meld()));
@@ -553,7 +553,7 @@ describe("Serverlauf: Zustellung und Kanalausfall", () => {
   it("Schlüssel im Lauf: bald ablaufend wird als Warnung nach zwei Läufen gemeldet", async () => {
     await statusSchreiben();
     const m = kanal("mail");
-    const ersatz = async () => ({ ok: true, meldungen: [{ art: "sk-ablauf-bald", raum: "r", mandantId: "m", zweck: "datensicherung", kennung: "0a1b2c3d", tageBis: 12 }] });
+    const ersatz = async () => ({ ok: true, epoche: { ok: true }, meldungen: [{ art: "sk-ablauf-bald", raum: "r", mandantId: "m", zweck: "datensicherung", kennung: "0a1b2c3d", tageBis: 12 }] });
     await sLauf({ kanaele: [m], senden: true, schluesselErsatz: ersatz });
     expect(m.gesendet).toEqual([]);
     await sLauf({ kanaele: [m], senden: true, schluesselErsatz: ersatz, jetzt: T + 15 * MIN });
@@ -1032,7 +1032,7 @@ describe("Schlüsselprüfung: fehlendes Prüfmodul bleibt nicht still (bekannte 
     expect(vonSk(), "ein Hinweis auf die Einschränkung, keine Dauermeldung").toHaveLength(1);
     expect((await lesen("zustand.json")).schluesselModulGesehen).toBe(false);
     // das Bild mit Modul wird ausgeliefert
-    const da = async () => ({ ok: true, meldungen: [] });
+    const da = async () => ({ ok: true, epoche: { ok: true }, meldungen: [] });
     await lauf({ schluesselErsatz: da });
     expect((await lesen("zustand.json")).schluesselModulGesehen).toBe(true);
     // Rückweg auf ein Bild ohne Modul: jetzt eine gewöhnliche Warnung, die erinnert wird
@@ -1133,7 +1133,7 @@ describe("Mailweg dauerhaft defekt: Rückzug statt Anmeldeversuch alle 15 Minute
 describe("Lagebericht bleibt klein und lesbar", () => {
   it("viele offene Meldungen: das Wichtigste zuerst, begrenzt, Rest als Zahl; unter der Lesegrenze des Lenovo; vom Lenovo als gekürzt gemeldet", async () => {
     await statusSchreiben();
-    const viele = async () => ({ ok: true, meldungen: Array.from({ length: 150 }, (_, i) => ({ art: i < 100 ? "sk-kette-unterbrochen" : "sk-ablauf-bald", raum: "r" + i, mandantId: "m" + i, zweck: "datensicherung", kennung: "0a1b2c3d", tageBis: 20 })) });
+    const viele = async () => ({ ok: true, epoche: { ok: true }, meldungen: Array.from({ length: 150 }, (_, i) => ({ art: i < 100 ? "sk-kette-unterbrochen" : "sk-ablauf-bald", raum: "r" + i, mandantId: "m" + i, zweck: "datensicherung", kennung: "0a1b2c3d", tageBis: 20 })) });
     const m = kanal("mail");
     await sLauf({ kanaele: [m], senden: true, schluesselErsatz: viele });
     await sLauf({ kanaele: [m], senden: true, schluesselErsatz: viele, jetzt: T + 15 * MIN });
@@ -1157,5 +1157,123 @@ describe("Lagebericht bleibt klein und lesbar", () => {
     const p = A.lageberichtPruefen({ ...bericht(), weitere: "viele" });
     expect(p.ok).toBe(true);
     expect(p.bericht.weitere).toBe(0);
+  });
+});
+
+/* ==========================================================================
+   Gegenreview 15.12.2026 (R1 bis R4)
+   ========================================================================== */
+
+describe("R1: Schlüsselepoche nicht lesbar: das Prüfmodul meldet „ok“, ist aber blind", () => {
+  const ohneDaten = () => ({ ok: true, stufe: "ok", erhoben: "2026-12-15T07:00:00Z", epoche: { ok: false, grund: "keine-epoche" }, betriebe: [], meldungen: [], unlesbar: 0 });
+
+  it("epoche.ok=false: Warnung sk:epoche-nicht-lesbar, gewöhnlich (nicht „bekannt“), ohne Grundtext der Quelle", () => {
+    const b = A.schluesselBefunde(ohneDaten(), { pflicht: true, gesehen: true });
+    expect(b).toMatchObject([{ id: "sk:epoche-nicht-lesbar", stufe: "warnung" }]);
+    expect(b[0].bekannt).toBeUndefined();
+    expect(b[0].text).toMatch(/Daten|Zustand/);
+    expect(b[0].text).not.toContain("keine-epoche");
+  });
+
+  it("Epoche fehlt in der Antwort ganz oder ist kein Objekt: derselbe Befund; nur epoche.ok=true ist in Ordnung", () => {
+    const basis = { ok: true, stufe: "ok", betriebe: [], meldungen: [], unlesbar: 0 };
+    expect(A.schluesselBefunde(basis).map((x) => x.id)).toEqual(["sk:epoche-nicht-lesbar"]);
+    expect(A.schluesselBefunde({ ...basis, epoche: "ok" }).map((x) => x.id)).toEqual(["sk:epoche-nicht-lesbar"]);
+    expect(A.schluesselBefunde({ ...basis, epoche: { ok: true } })).toEqual([]);
+  });
+
+  it("neben echten Meldungen: beides; bei nicht lesbarer Ablage nur der Ablagebefund (keine Doppelung)", () => {
+    const m = { art: "sk-kette-unterbrochen", raum: "r", mandantId: "m", zweck: "datensicherung", kennung: "0a1b2c3d", tageBis: null };
+    const b = A.schluesselBefunde({ ...ohneDaten(), meldungen: [m] });
+    expect(b.map((x) => x.id).sort()).toEqual([expect.stringMatching(/^sk:unterbrochen:/), "sk:epoche-nicht-lesbar"].sort((x, y) => String(x).localeCompare(String(y))));
+    const a = A.schluesselBefunde({ ok: false, stufe: "unbekannt", grund: "ablage-nicht-lesbar", epoche: { ok: false, grund: "x" } });
+    expect(a.map((x) => x.id)).toEqual(["sk:ablage-unbekannt"]);
+  });
+
+  it("wird erinnert (gewöhnliche Warnung), nicht als bekannte Einschränkung nur einmal", () => {
+    let z = A.leererZustand();
+    const art = [];
+    for (let i = 0; i < 24 * 3; i++) {
+      const t = T + i * H;
+      const e = A.entprellen(A.schluesselBefunde(ohneDaten()), z, t);
+      z = A.zugestellt(e.zustand, e.faellig, t);
+      art.push(...e.faellig.map((x) => x.art));
+    }
+    expect(art).toEqual(["neu", "erinnerung", "erinnerung"]);
+  });
+
+  it("Serverlauf: Modul vorhanden, aber ohne Daten (Epoche nicht lesbar): Mail nach zwei Läufen, Gesehen-Merker gesetzt", async () => {
+    await statusSchreiben();
+    const m = kanal("mail");
+    const ersatz = async () => ohneDaten();
+    await sLauf({ kanaele: [m], senden: true, schluesselErsatz: ersatz, schluesselPflicht: true });
+    await sLauf({ kanaele: [m], senden: true, schluesselErsatz: ersatz, schluesselPflicht: true, jetzt: T + 15 * MIN });
+    expect(m.gesendet).toHaveLength(1);
+    expect(m.gesendet[0].text).toContain("sk:epoche-nicht-lesbar");
+    expect((await lesen("zustand.json")).schluesselModulGesehen).toBe(true);
+  });
+});
+
+describe("R2: Reserve gilt auch für verschärfte Meldungen", () => {
+  it("bei 21 von 24 Mails geht die Verschärfung Warnung -> kritisch hinaus, eine gleichbleibende Warnung nicht", async () => {
+    await statusSchreiben();
+    const g = { ...A.GRENZEN, tagesberichtStundeUtc: 23 };
+    const m = kanal("mail");
+    const bald = async () => ({ ok: true, epoche: { ok: true }, meldungen: [{ art: "sk-ablauf-bald", raum: "r", mandantId: "m", zweck: "datensicherung", kennung: "0a1b2c3d", tageBis: 20 }] });
+    const dringend = async () => ({ ok: true, epoche: { ok: true }, meldungen: [{ art: "sk-ablauf-dringend", raum: "r", mandantId: "m", zweck: "datensicherung", kennung: "0a1b2c3d", tageBis: 5 }] });
+    await sLauf({ kanaele: [m], senden: true, schluesselErsatz: bald, g });
+    await sLauf({ kanaele: [m], senden: true, schluesselErsatz: bald, g, jetzt: T + 15 * MIN });
+    expect(m.gesendet).toHaveLength(1);
+    const z = await lesen("zustand.json");
+    z.mails = { tag: "2026-12-15", n: 21 };
+    await writeFile(path.join(dir, "z", "zustand.json"), JSON.stringify(z));
+    const r = await sLauf({ kanaele: [m], senden: true, schluesselErsatz: dringend, g, jetzt: T + 30 * MIN });
+    expect(r.rc).toBe(0);
+    expect(m.gesendet, "Verschärfung geht in der Reserve hinaus").toHaveLength(2);
+    expect(m.gesendet[1].text).toContain("VERSCHÄRFT");
+  });
+});
+
+describe("R3: Ausfall des Serverlaufs wird nicht als „Mailweg gestört“ ausgegeben", () => {
+  it("Lagebericht mit serverlauf:bild und älterer ungemeldeter Meldung: nur die Ursache, kein Mailwegbefund", () => {
+    const b = bericht({ offen: [{ id: "serverlauf:bild", stufe: "kritisch", text: "Der Alarmlauf auf dem Server findet kein Anwendungsbild.", seit: vor(40 * MIN), meldbar: true, gemeldet: false }],
+      ungemeldet: ["serverlauf:bild"], aeltesteUngemeldet: vor(40 * MIN) });
+    const f = lBef({ lagebericht: lb(b) });
+    expect(ids(f)).toEqual(["server/serverlauf:bild"]);
+  });
+
+  it("andere ungemeldete Meldungen neben dem Ausfall: der Mailwegbefund bleibt (er ist dann auch wahr)", () => {
+    const b = bericht({ offen: [{ id: "serverlauf:bild", stufe: "kritisch", text: "x", seit: vor(40 * MIN), meldbar: true, gemeldet: false }, { id: "sicherung:fehlgeschlagen", stufe: "kritisch", text: "y", seit: vor(50 * MIN), meldbar: true, gemeldet: false }],
+      ungemeldet: ["serverlauf:bild", "sicherung:fehlgeschlagen"], aeltesteUngemeldet: vor(50 * MIN) });
+    expect(ids(lBef({ lagebericht: lb(b) }))).toContain("alarmweg:mail-gestoert");
+  });
+});
+
+describe("R4: „begrenzt“ im Lagebericht bildet die Reservezone ab und der Lenovo benennt den Zustand genau", () => {
+  const g = { ...A.GRENZEN, mailsProTag: 10, mailReserve: 2, tagesberichtStundeUtc: 23 };
+  const mitMails = async (n) => { const z = A.leererZustand(); z.mails = { tag: "2026-12-15", n }; await writeFile(path.join(dir, "z", "zustand.json"), JSON.stringify(z)); };
+
+  it("Reservezone: begrenzt=true, erschoepft=false; Tagesgrenze ganz erreicht: beides true; darunter beides false", async () => {
+    await statusSchreiben();
+    await mitMails(7);
+    await sLauf({ kanaele: [kanal("mail")], senden: true, g });
+    expect((await lesen("lagebericht.json")).kanaele.mail).toMatchObject({ begrenzt: false, erschoepft: false });
+    await mitMails(8);
+    await sLauf({ kanaele: [kanal("mail")], senden: true, g });
+    expect((await lesen("lagebericht.json")).kanaele.mail).toMatchObject({ begrenzt: true, erschoepft: false });
+    await mitMails(10);
+    await sLauf({ kanaele: [kanal("mail")], senden: true, g });
+    expect((await lesen("lagebericht.json")).kanaele.mail).toMatchObject({ begrenzt: true, erschoepft: true });
+  });
+
+  it("Lenovo: Text unterscheidet „fast erreicht“ (nur noch neue kritische Meldungen) und „erreicht“", () => {
+    const mail = (m) => bericht({ kanaele: { mail: { letzterErfolg: vor(3 * H), fehlerFolge: 0, begrenzt: true, ...m } } });
+    const reserve = mit(lBef({ lagebericht: lb(mail({ erschoepft: false })) }), "alarmweg:mail-begrenzt");
+    expect(reserve.text).toMatch(/fast erreicht/);
+    expect(reserve.text).toMatch(/neue oder versch/);
+    const voll = mit(lBef({ lagebericht: lb(mail({ erschoepft: true })) }), "alarmweg:mail-begrenzt");
+    expect(voll.text).toMatch(/erreicht/);
+    expect(voll.text).not.toMatch(/fast erreicht/);
+    expect(A.lageberichtPruefen(bericht({ kanaele: { mail: { begrenzt: true, erschoepft: "ja" } } })).bericht.kanaele.mail.erschoepft).toBe(false);
   });
 });

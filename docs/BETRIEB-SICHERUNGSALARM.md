@@ -31,6 +31,7 @@ Lagebericht. Bei dauerhaft defektem Mailweg wird höchstens stündlich neu versu
 | `sk:ablauf:…` | Warnung (30 Tage) / kritisch (7 Tage) | Sicherungsschlüssel eines Betriebs läuft ab | Erneuerung nach `BEREITSTELLUNG.md` 5.3 |
 | `sk:unterbrochen:…` | kritisch | Kein wirksamer Sicherungsschlüssel mehr (fehlt, abgelaufen, nach Wiederherstellung) | Leitung des Betriebs informieren |
 | `sk:blockiert:…`, `sk:unbekannt:…`, `sk:ablage-unbekannt`, `sk:pruefung-fehlgeschlagen` | Warnung | Erneuerung blockiert (Höchstzahl), Ablauf nicht feststellbar, Prüfung gestört | `BEREITSTELLUNG.md` 5.3 |
+| `sk:epoche-nicht-lesbar` | Warnung (mit Erinnerung) | Das Prüfmodul läuft, kann aber die Schlüsselepoche nicht lesen (Daten oder Zustand der Anwendung nicht eingehängt oder falscher Pfad, frische Ablage). „Keine Meldungen“ der Prüfung wären dann nicht aussagekräftig. | Einhängung und Pfade des Serverlaufs prüfen (Protokoll nennt den Grund) |
 | `sk:pruefung-nicht-verfuegbar` | Warnung | **Bekannte Einschränkung (Übergang):** Das Prüfmodul fehlt im Abbild, solange noch kein Abbild damit ausgeliefert wurde. Wird einmal gemeldet, nicht erinnert, steht im Tageslagebericht unter „Bekannte Einschränkungen“. Ab dem Abbild mit Modul gilt ein späteres Fehlen (zum Beispiel Rückweg auf ein älteres Abbild) als gewöhnliche Warnung mit Erinnerung. | Schlüsselablauf bis dahin von Hand im Kalender führen |
 | `lagebericht:*` | kritisch / Warnung | Lagebericht des Servers bleibt aus, ist unlesbar, ungültig oder gekürzt | Serverlauf und Abholweg prüfen |
 | `serverlauf:*` | kritisch | Der Serverlauf selbst läuft nicht (Konfiguration, Bild, Umgebung, Zeitüberschreitung, Werkzeug, Zustand) | Protokoll des Serverlaufs, Betreiberunterlagen |
@@ -45,7 +46,7 @@ Betriebsverweis (Hash, kein Klartext). **Nie** Geheimnisse, Adressen, Pfade, Bet
 - Kritisch: sofort. Warnung: nach zwei Beobachtungen in Folge (ungefähr 30 Minuten; bei Statusdateien zählt jeder neue Stand einmal).
 - Fortbestehend: **Erinnerung nach 24 Stunden**, außerdem der **Tageslagebericht** (ab 06:00 UTC, eine Mail je Tag, auch bei Ruhe) mit allen offenen Störungen. Eine fortbestehende Störung wird nie verschwiegen. Bekannte Einschränkungen werden einmal gemeldet und danach nur im Tageslagebericht geführt.
 - Entwarnung einmal, nach zwei ruhigen Läufen und frühestens eine Stunde nach der Meldung. Flattern: dieselbe Kennung höchstens einmal je Stunde.
-- Mails je Tag höchstens 24; die letzten vier Plätze sind neuen oder verschärften kritischen Meldungen vorbehalten. Darüber bleibt alles ungemeldet und der Arbeitsplatzlauf meldet „Tagesgrenze erreicht“.
+- Mails je Tag höchstens 24; die letzten vier Plätze sind neuen oder verschärften kritischen Meldungen vorbehalten. In der Reservezone (ab dem 21. Mail) meldet der Arbeitsplatzlauf „Tagesgrenze fast erreicht“, bei erschöpftem Kontingent „Tagesgrenze erreicht“; was nicht hinausgeht, bleibt ungemeldet.
 - Verschärfung (zum Beispiel Schlüssel läuft in 7 statt 30 Tagen ab) meldet sofort.
 - Schlägt der Versand fehl, gilt nichts als gemeldet; der nächste Lauf versucht es erneut.
 
