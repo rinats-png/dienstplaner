@@ -14,9 +14,10 @@
      gleich  Statuscodes, Antwortrümpfe, angelegte/geänderte/entfernte
              Ablagedateien (Bestand, Zugänge, Sitzungen, Protokoll, Marken,
              Sicherungen) müssen der Basis entsprechen — bis auf die unten
-             einzeln benannten, dokumentierten Abweichungen (B-1, B-2, B-4, B-5, B-6, B-8;
+             einzeln benannten, dokumentierten Abweichungen (B-1, B-2, B-4, B-5, B-6, B-8, B-11;
              B-4 = Fachprüfungsbericht der Wiederherstellung, P2-21/PR #419;
              B-5 = Preisversion neuer Betriebe, Preisentscheidung 03.12.2026;
+             B-11 = Höchststand des Widerrufstands als eigene Ablagedatei (P0, Rücksprungerkennung);
              B-6 = Serverstempel `angelegtAm` neuer Personen, W52 Nacharbeit 2
              Befund 2, Bericht 04.12. 09:00 Nr. 1 — fail-closed, ohne Schalter).
      kipp    die Vorgänge, die einen Betrieb auf das strenge Regime stellen,
@@ -217,6 +218,27 @@ function sicherungslaufzeit(szenario, x) {
   }
 }
 
+/** B-11 (P0, Rücksprung des Widerrufstands): Der Server führt den Höchststand der Widerrufbücher als eigene Ablagedatei
+ *  `centric/widerrufbuch:hoechststand` und zieht ihn bei jeder Änderung eines Buches nach (Zugang, Konto, Sitzung). Die
+ *  Basis vor P0 kannte die Datei nicht. Sie ist reiner Betriebszustand: Statuscodes, Antwortrümpfe und alle übrigen
+ *  Ablagedateien müssen weiter der Basis gleichen. Herausgenommen wird NUR diese eine Datei, und nur in dieser Form:
+ *  höchstens ein Eintrag je Szenario, Art „neu“ oder „geaendert“, nur die Felder buch/codes/konten, die Zähler ganze Zahlen
+ *  ab 0, die Buchkennungen Zeichenketten. Jede andere Form (weitere Felder, anderer Typ, Zähler als Text) bleibt rot. */
+const HOECHSTSTAND_SCHLUESSEL = "centric/widerrufbuch:hoechststand";
+function hoechststand(szenario, x) {
+  const treffer = x.ablage.filter((a) => a.schluessel === HOECHSTSTAND_SCHLUESSEL);
+  expect(treffer.length, `${szenario}: B-11 höchstens ein Höchststand`).toBeLessThanOrEqual(1);
+  for (const t of treffer) {
+    expect(["neu", "geaendert"], `${szenario}: B-11 Art`).toContain(t.art);
+    const d = t.wert && t.wert.daten;
+    expect(d && typeof d === "object" && !Array.isArray(d), `${szenario}: B-11 Form`).toBe(true);
+    expect(Object.keys(d).filter((k) => !["buch", "codes", "konten"].includes(k)), `${szenario}: B-11 fremde Felder`).toEqual([]);
+    for (const k of ["codes", "konten"]) if (k in d) expect(Number.isInteger(d[k]) && d[k] >= 0, `${szenario}: B-11 Zähler ${k}`).toBe(true);
+    for (const v of Object.values(d.buch || {})) expect(typeof v, `${szenario}: B-11 Buchkennung`).toBe("string");
+  }
+  x.ablage = x.ablage.filter((a) => a.schluessel !== HOECHSTSTAND_SCHLUESSEL);
+}
+
 function bereinigt(szenario, ist) {
   const x = kopie(ist);
   personenstempel(szenario, x);
@@ -229,6 +251,7 @@ function bereinigt(szenario, ist) {
   schluesselumfang(szenario, x);
   sicherungslaufzeit(szenario, x);
   loeschvorschau(szenario, x);
+  hoechststand(szenario, x);
   return x;
 }
 
@@ -241,6 +264,7 @@ function ohneRegime(x) {
   preisfelder("kipp", y);
   fachpruefungsbericht("kipp", y);                                          // B-4: in den Kipp-Szenarien ohne Wiederherstellung leer
   erstanmeldefrist("kipp", y);
+  hoechststand("kipp", y);                                                  // B-11: Höchststand des Widerrufstands (P0)
   y.ablage = y.ablage.filter((a) => !/^centric\/erstleitung-regime:/.test(a.schluessel)).map((a) => {
     if (a.wert && a.wert.daten && a.wert.daten.erstleitung) { const c = kopie(a); delete c.wert.daten.erstleitung; return c; }
     return a;

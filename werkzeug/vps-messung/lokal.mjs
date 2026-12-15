@@ -43,7 +43,9 @@ try {
   if (rc) throw new Error(`Saat endete mit ${rc}`);
   await cp(path.join(wurzel, "saat"), path.join(wurzel, "lauf"), { recursive: true });
   const env = { PATH: process.env.PATH, ...SERVER_UMGEBUNG, PORT: String(PORT), CENTRIC_DATEN: path.join(wurzel, "lauf", "data"),
-    CENTRIC_ZUSTAND: path.join(wurzel, "lauf", "zustand"), ...(m.server || {}) };
+    CENTRIC_ZUSTAND: path.join(wurzel, "lauf", "zustand"), ...(m.server || {}),
+    /* Loopback zuletzt und ausdrücklich: auch eine Vorgabe des Messplans (m.server) kann die Lauschadresse nicht öffnen (W247). */
+    CENTRIC_LAUSCHADRESSE: "127.0.0.1" };
   server = spawn(process.execPath, ["server.mjs"], { cwd: code, env, stdio: ["ignore", "ignore", "pipe"] });
   let log = "";
   server.stderr.on("data", (d) => { log = (log + d).slice(-4000); });
