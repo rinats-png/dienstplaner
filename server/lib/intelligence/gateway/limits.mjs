@@ -45,7 +45,7 @@
 
 import { createHash } from "node:crypto";
 import { GatewayFehler } from "./codes.mjs";
-import { TARIFE, tarifGueltig, warnstufe, vorabanzeige, WARNSTUFEN } from "./credits.mjs";
+import { TARIFE, tarifGueltig, warnstufe, vorabanzeige, WARNSTUFEN, BESTAETIGUNG_AB_CREDITS } from "./credits.mjs";
 
 /** Eingabegrenzen je Vorgang in Token (Spez. 7.2): Sicherheitsgrenze der Eingabe, kein Preis mehr. */
 export const EINGABE_GRENZEN = Object.freeze({ klein: 20000, mittel: 60000, gross: 150000 });
@@ -453,8 +453,21 @@ export class Limits {
     };
   }
 
+  /** Der Grund, aus dem `reservieren` wegen der Uhr sperren würde (ohne etwas zu verändern), sonst null. */
+  _uhrSperre(betrieb) {
+    const t = this.k.jetzt();                       // nicht `_zeit()`: Die Anzeige verändert nichts.
+    if (!Number.isFinite(t) || t < this.letzteZeit) return "zeit";
+    const iso = new Date(t).toISOString();
+    const monat = iso.slice(0, 7), tag = iso.slice(0, 10);
+    const s = this.betrieb.get(betriebSchluessel(betrieb));
+    return (s && (monat < s.monat || tag < s.tag)) || tag < this.gesamt.tag ? "zaehler" : null;
+  }
+
   /** Vorabanzeige (I-3) aus dem Stand des Betriebs; bucht nichts. */
   vorab(betrieb, credits, kostenMaxMikroEuro = 0) {
+    /* Dieselbe Uhrsperre wie beim Reservieren (B6): liegt die Uhr vor dem Zählerstand, ist nichts möglich. */
+    const sperre = this._uhrSperre(betrieb);
+    if (sperre) return { credits, rest: 0, restNach: 0, warnstufeNach: 100, bestaetigen: credits >= BESTAETIGUNG_AB_CREDITS, moeglich: false, grund: sperre };
     const l = this._lesen(betrieb);
     /* Dieselben Grenzen wie beim Reservieren: gelten gebuchte Grenzen, gibt es keinen Rückgriff auf den Klartarif. */
     const grenzen = this._tarif(betrieb, l.monat);

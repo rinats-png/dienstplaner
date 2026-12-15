@@ -862,10 +862,25 @@ export async function widerrufstand({ zustand }) {
   return widerrufstandMarke(b);
 }
 
-async function protokollieren(zustandsVerz, eintrag) {
+/**
+ * Eine Zeile ans Protokoll anfügen. Endet die Datei ohne Zeilenende (Abriss bei einem früheren Schreiben), beginnt die
+ * neue Zeile auf einer eigenen: Sonst klebte sie an dem Rest und wäre selbst unlesbar. Der Rest bleibt unverändert
+ * stehen und gilt als beschädigte Zeile (server/lib/widerrufprotokoll.mjs; Reparatur: BETRIEBSHANDBUCH.md §5.2a).
+ */
+export async function protokollieren(zustandsVerz, eintrag) {
   await mkdir(zustandsVerz, { recursive: true, mode: 0o700 });
-  const fh = await open(path.join(zustandsVerz, WIDERRUFSTAND_PROTOKOLL), "a", 0o600);
-  try { await fh.appendFile(`${JSON.stringify(eintrag)}\n`); await fh.sync(); } finally { await fh.close(); }
+  const fh = await open(path.join(zustandsVerz, WIDERRUFSTAND_PROTOKOLL), "a+", 0o600);
+  try {
+    const { size } = await fh.stat();
+    let vor = "";
+    if (size > 0) {
+      const letztes = Buffer.alloc(1);
+      await fh.read(letztes, 0, 1, size - 1);
+      if (letztes[0] !== 0x0a) vor = "\n";
+    }
+    await fh.appendFile(`${vor}${JSON.stringify(eintrag)}\n`);
+    await fh.sync();
+  } finally { await fh.close(); }
 }
 
 /** Gehören die Bücher zum bisherigen Stand des Ziels und sind sie nicht kürzer als dort je gesehen? */

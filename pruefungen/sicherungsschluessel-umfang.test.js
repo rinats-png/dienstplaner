@@ -63,7 +63,7 @@ async function leitung(was, { faktor = false } = {}) {
 describe("Angaben (rein)", () => {
   it("ohne Angabe: betrieb/datensicherung; Personaldaten nur mit Zweck; Laufzeit je Zweck", () => {
     expect(SK.skAnlageLesen({})).toMatchObject({ ok: true, umfang: "betrieb", zweck: "datensicherung", tage: 90 });
-    expect(SK.skAnlageLesen({ tage: 365 })).toMatchObject({ ok: true, tage: 365 });
+    expect(SK.skAnlageLesen({ tage: 365 })).toMatchObject({ ok: true, tage: 180 });   // seit 15.12.2026 höchstens 180
     expect(SK.skAnlageLesen({ umfang: "personal" }).ok).toBe(false);
     expect(SK.skAnlageLesen({ umfang: "personal", zweck: "datensicherung" }).ok).toBe(false);
     expect(SK.skAnlageLesen({ umfang: "betrieb", zweck: "lohnabrechnung" }).ok).toBe(false);
@@ -128,7 +128,7 @@ describe("Anlegen und Vollausgabe", () => {
     const l = await leitung("einmal", { faktor: true });
     const a = await anlegen(l.token, { umfang: "personal", zweck: "einzelfall", anmerkung: "Anfrage Steuerberatung Akte 7", zweifaktor: l.code() });
     expect(a.status, JSON.stringify(a.daten)).toBe(200);
-    expect(a.daten.tage).toBe(14);
+    expect(a.daten.tage, "Einzelfall: seit 15.12.2026 höchstens 7 Tage").toBe(7);
     const n = (await nachrichten(l.raum)).filter((x) => x.art === "personalexportEingerichtet");
     expect(n.map((x) => x.personId).sort()).toEqual(["p_1", "p_2"]);
     expect(JSON.stringify(n)).not.toContain("Steuerberatung");

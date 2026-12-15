@@ -39,6 +39,7 @@ import { importAn, planmusterAn } from "../lib/schalter.mjs";
 import { bremse, kennung, herkunft, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
+import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { eigenerMandant, wirksameRolle, darf } from "../lib/rechte.mjs";
 /* W5: eine Regel mit der Oberfläche (Knopf „Importieren“) — deckungsgleich mit Matrix und Schreibumfang (import-recht-w5.test.js). */
 import { importRolleErlaubt, schichtImportRolleErlaubt } from "../lib/import-recht.mjs";
@@ -54,7 +55,7 @@ import { schichtPruefungImFaden } from "../lib/import/schichtpruefung-faden.mjs"
 import { schichtPlanen, schichtUebernehmen, betriebHash, zeitraumGueltig } from "../lib/import/schichtuebernahme.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { leseAnteil, LESEN_BELEGT } from "../lib/lesegrenze.mjs";
-import { merkmalAus } from "../lib/sitzungen.mjs";
+import { merkmalAus, sitzungBeenden } from "../lib/sitzungen.mjs";
 
 const laden = () => getStore({ name: "centric", consistency: "strong" });
 const ARTEN = ["personal", "schichtzyklus"];
@@ -158,6 +159,14 @@ async function behandeln(req, anteil) {
     k = kennung(req, s);
     const eigener = bestand && s.rolle !== "betreiber" ? eigenerMandant(bestand, s) : null;
     wer = { ...wer, rolle: s.rolle, person: s.person ?? null, mandantId: eigener ? eigener.id : null };
+    /* AU-2 (Audit 15.12.2026): Unter CENTRIC_ROLLEN_ZWEIFAKTOR_PFLICHT trägt eine Sitzung ohne bestandenen zweiten Faktor keine
+       Rechte einer Rolle mit Faktor — auch nicht, wenn die Person erst nach der Anmeldung dazu wurde (wie daten.mjs, einladung.mjs,
+       zustellung.mjs): Sitzung beenden, 401 „neu-anmelden“. Geprüft gegen die wirksame Rolle, vor der Rechteprüfung des Imports. */
+    if (s.rolle !== "betreiber" && rollenSitzungOhneFaktor(s0, s.rolle)) {
+      await sitzungBeenden(merkmalAus(req));
+      await protokoll("zweifaktor", k, "abgewiesen", "Pflicht: Sitzung ohne zweiten Faktor beendet (Import)", wer);
+      return fehlerAntwort(401, "ZWEITER_FAKTOR", "Für diese Rolle ist ein zweiter Faktor Pflicht. Bitte neu anmelden.", { zweifaktor: "neu-anmelden" });
+    }
     /* Auflage (IMP-3-Review): Betreiber und die alte Rückfallrolle „kunde" (Zugang ohne Person/Rolle) importieren nie —
        Personaldaten gehören dem Betrieb und werden nur von Leitung und Planung mit Person übernommen. */
     if (!importRolleErlaubt(s.rolle)) {

@@ -29,7 +29,7 @@
 
 Standardmäßig an ist nur zulässig, wenn diese vier Dinge vorher stehen:
 
-1. **Auftragsverarbeitung:** Anthropic steht von Anfang an als Unterauftragsverarbeiter in AVV, Anlage 2, mit Verarbeitungsort, Drittlandgrundlage und der Zusage „kein Training“. Datenschutzerklärung und Verarbeitungsverzeichnis werden angepasst.
+1. **Auftragsverarbeitung:** Ein KI-Anbieter müsste vor jeder Anbindung als Unterauftragsverarbeiter in AVV, Anlage 2, stehen, mit Verarbeitungsort, Drittlandgrundlage und der Zusage „kein Training“. Datenschutzerklärung und Verarbeitungsverzeichnis würden angepasst. **Stand 15.12.2026:** Die Anbieterentscheidung ist offen; kein Anbieter ist genehmigt oder angebunden (`rechtliches/auftragsverarbeitung.md`, Anlage 2: „nicht aktiv, nicht genehmigt“; `rechtliches/ki-verordnung-intelligence.md`). Diese Voraussetzung ist Soll-Spezifikation, keine Entscheidung.
 2. **Mitbestimmung:** Bei der Ersteinrichtung fragt CENTRIC: „Gibt es einen Betriebsrat, Personalrat oder eine MAV?“ Bei **Ja** bleibt Intelligence **pausiert**, bis die Betriebsleitung bestätigt, dass eine Vereinbarung vorliegt. Die Muster-Betriebsvereinbarung ist dort verlinkt. Bei **Nein** ist Intelligence sofort aktiv. Begründung: § 87 Abs. 1 Nr. 6 BetrVG bzw. MAVO/MVG verlangt die Beteiligung **vor** der Einführung.
 3. **Information der Beschäftigten:** Ein Text liegt bereit (Spezifikation, Abschnitt App-Texte), und KI-gestützte Inhalte sind als solche gekennzeichnet.
 4. **Notschalter beim Anbieter:** Er schaltet Intelligence für alle oder einzelne Betriebe ab. Planung und Prüfung bleiben dabei voll nutzbar.
@@ -120,7 +120,7 @@ F13 (Optimierer) bleibt ein eigenes spätes Projekt mit gesonderter Prüfung nac
 | Phase | Wann | Was |
 |---|---|---|
 | 0 | jetzt | Nichts bauen. In den Kundengesprächen fragen: Wie werden Altpläne heute übertragen, wie lange dauert das? Was kostet eine Krankmeldung am Abend an Zeit? Wäre ein Ersatzvorschlag mit Begründung ein Kaufgrund? |
-| 1 | nach P0 (Produktion, Rechtstexte, Überwachung, Sicherung) und **parallel zu den ersten Piloten** | Decision Engine als Faktenpaket (ohne Modell). „Warum nicht einplanbar?“ und Ersatzliste mit Regelbegründung deterministisch. Muster-Betriebsvereinbarung anwaltlich prüfen lassen. AVV mit Anthropic abschließen. |
+| 1 | nach P0 (Produktion, Rechtstexte, Überwachung, Sicherung) und **parallel zu den ersten Piloten** | Decision Engine als Faktenpaket (ohne Modell). „Warum nicht einplanbar?“ und Ersatzliste mit Regelbegründung deterministisch. Muster-Betriebsvereinbarung anwaltlich prüfen lassen. Anbieter offen; kein Anbieter genehmigt, eine AVV erst nach der Anbieterentscheidung. |
 | 2 | wenn **mindestens 2 Piloten** CENTRIC wöchentlich nutzen **und** Altplan-Übernahme bzw. Ausfall als Schmerzpunkt bestätigt ist | Gateway mit Stufenkette Haiku 5.5 → Sonnet 5.5 → Opus 5.5 für **Funktion A und B**, standardmäßig aktiv (mit den Voraussetzungen aus Abschnitt 2), als technischer Pilot mit 2–3 Betrieben. |
 | 3 | nach dem technischen Piloten | Commercial Beta mit 8–15 Betrieben, weitere Funktionen nach Abschnitt 5. Erst jetzt über Preis und Kontingent für Intelligence entscheiden (Spezifikation D-08, D-11, D-27). |
 

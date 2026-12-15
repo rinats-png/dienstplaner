@@ -153,7 +153,7 @@ import { plausibilitaetFuerStempel, geraeteZeiten, vorherigerStempelAm, brauchtM
 import { neueServermitteilungen } from "../lib/mitteilungen.mjs";
 import { bestaetigtAm, bestaetigungEntfernen } from "../lib/mailbestaetigung.mjs";
 import { standEntfernen } from "../lib/aenderungsstand.mjs";
-import { zustellen, pushSchluessel, geraetAbmelden, geraetAusRumpf, personBereinigen, zustellStatusEigene } from "../lib/versand.mjs";
+import { zustellen, pushSchluessel, pushDerGesperrtenEntfernen, geraetAbmelden, geraetAusRumpf, personBereinigen, zustellStatusEigene } from "../lib/versand.mjs";
 import { standFuerAuskunft } from "../lib/aenderungsstand.mjs";
 import { planhistorieLesen, planhistorieSicht, planhistorieNachfuehren, PLANHISTORIE_FREIGEGEBEN } from "../lib/planhistorie.mjs";
 import { rueckmeldungenLesen, rueckmeldungenFuerPerson, rueckmeldungenNachfuehren } from "../lib/rueckmeldung.mjs";
@@ -525,6 +525,16 @@ async function sicherungenAusduennen(store, raum) {
  *
  * @returns {Promise<Response|null>}  die Absage, oder null, wenn der Pfad weitermacht
  */
+/* AU-1 (Audit 15.12.2026): Die frühen Wege vor dem zentralen Prüfpunkt rechnen mit der Rolle der PERSON laut Personalliste
+   (wirksameRolle), nicht mit der Rolle, die der Zugangscode trägt — wie alle übrigen Wege. Nur für Sitzungen mit Person
+   und ohne Betreiber/Sicherung wird (nur der Kern) gelesen; sonst gilt die Rolle der Sitzung. */
+async function rolleDerPerson(store, s) {
+  if (!s || s.nurSicherung || s.rolle === "betreiber" || s.person === null || s.person === undefined) return s ? s.rolle : null;
+  /* Nur der Kern (enthält Betriebe, Personen und Rollen): kein zweiter ganzer Bestand im Speicher (R-1). */
+  const g = await bestandKernLesenStreng(store, s.bestand);
+  return wirksameRolle(s, g && g.bestand);
+}
+
 async function ungueltigesMerkmal(req, lese) {
   if (lese.abgewiesen) {
     await protokoll("zugaenge", kennung(req, null), "abgewiesen",
@@ -964,7 +974,8 @@ async function behandeln(req, context, ctx) {
       if (aB) return aB;
       const sB = lB.sitzung;
       if (!sB) return antwort({ fehler: "Nicht angemeldet." }, 401);
-      if (sB.rolle !== "leitung" || sB.demo === true || sB.platzhalter === true || sB.person === null || sB.person === undefined || sB.person === "") {
+      if (sB.rolle !== "leitung" || sB.demo === true || sB.platzhalter === true || sB.person === null || sB.person === undefined || sB.person === ""
+        || (await rolleDerPerson(store, sB)) !== "leitung") {
         await protokoll("zugaenge", kennung(req, sB), "abgewiesen", "Gemeinsame Codes ohne Recht");
         return antwort({ fehler: "Nur für die Leitung mit persönlichem Zugang." }, 403);
       }
@@ -998,7 +1009,7 @@ async function behandeln(req, context, ctx) {
       const sZ = lZ.sitzung;
       if (!sZ) return antwort({ fehler: "Nicht angemeldet." }, 401);
       if (sZ.rolle !== "leitung" || !darf(sZ.rolle, "org.edit") || sZ.demo === true || sZ.platzhalter === true || sZ.nurSicherung
-        || sZ.person === null || sZ.person === undefined || sZ.person === "") {
+        || sZ.person === null || sZ.person === undefined || sZ.person === "" || (await rolleDerPerson(store, sZ)) !== "leitung") {
         await protokoll("zugaenge", kennung(req, sZ), "abgewiesen", `Zuständigkeit Betriebsrat-Zugang ohne Recht (${sZ.rolle})`);
         return antwort({ fehler: "Die Zuständigkeit eines Betriebsratszugangs legt nur die Leitung persönlich fest." }, 403);
       }
@@ -1044,7 +1055,7 @@ async function behandeln(req, context, ctx) {
       const sE = lE.sitzung;
       if (!sE) return antwort({ fehler: "Nicht angemeldet." }, 401);
       if (sE.rolle !== "leitung" || !darf(sE.rolle, "org.edit") || sE.demo === true || sE.platzhalter === true || sE.nurSicherung
-        || sE.person === null || sE.person === undefined || sE.person === "") {
+        || sE.person === null || sE.person === undefined || sE.person === "" || (await rolleDerPerson(store, sE)) !== "leitung") {
         await protokoll("zugaenge", kennung(req, sE), "abgewiesen", `Geltungsbereich Betriebsrat-Zugang ohne Recht (${sE.rolle})`);
         return antwort({ fehler: "Den Geltungsbereich eines Betriebsratszugangs legt nur die Leitung persönlich fest." }, 403);
       }
@@ -1101,7 +1112,7 @@ async function behandeln(req, context, ctx) {
       if (aB) return aB;
       const sB = lB.sitzung;
       /* Eine Sitzung aus /api/demo (öffentlich, ohne Code) sperrt nichts: Sonst könnte jeder Besucher die übrigen Demozugänge zurückziehen. */
-      const darfSperren = sB && !sB.demo && (sB.rolle === "betreiber" || sB.rolle === "leitung");
+      const darfSperren = sB && !sB.demo && (sB.rolle === "betreiber" || (sB.rolle === "leitung" && (await rolleDerPerson(store, sB)) === "leitung"));
       if (!darfSperren) {
         await protokoll("zugaenge", kennung(req, null), "abgewiesen", "Sperrung ohne Recht");
         return antwort({ fehler: "Nur die Organisationsleitung darf Zugänge zurückziehen." }, 403);
@@ -1363,6 +1374,12 @@ async function behandeln(req, context, ctx) {
           return !!sit.konto && gesperrteHashes.has(sit.konto);
         })).beendet;
       } catch { /* Sitzungen laufen ohnehin nach spätestens zwölf Stunden ab */ }
+
+      /* AU-3: Auch die Push-Anmeldung der Person des gesperrten Zugangs endet (lib/versand.mjs), sonst gingen Mitteilungen weiter an das Gerät. */
+      try {
+        await pushDerGesperrtenEntfernen(store, [...gesperrteHashes].map((h) => konten[h]).filter((k) => k && k.gesperrt),
+          async (raum) => (raum === sB.bestand && eigenerBestand ? eigenerBestand : (await bestandKernLesenStreng(store, raum))?.bestand ?? null));
+      } catch { /* die Sperre gilt; bei einem Ablagefehler bleibt die Anmeldung, bis dieselbe Sperre erneut ausgeführt wird */ }
 
       /* SI-P1: Auch die Sicherungsschlüssel, die ein gesperrter Zugang angelegt hat, enden jetzt und endgültig. Sonst
          lebten sie wieder auf, wenn der Zugang entsperrt wird, bevor ein Schlüssel benutzt wurde. */
@@ -5094,7 +5111,7 @@ async function behandeln(req, context, ctx) {
         let teilM = abschlussSegmentweiseAn() && ABSCHLUSS_SEGMENT_AKTIONEN.includes(aktionM) && monatM !== "ungültig"
           ? await bestandLesenAuswahlStreng(store, s.bestand, abschlussAuswahl(s, monatM)) : null;
         if (teilM && teilM.bestand.mandanten.some(hatLaufendeKorrektur)) teilM = null;
-        if (aktionM === "korrektur-verwerfen") await platzFuerGanzenStand(store, s.bestand);
+        if (aktionM === "korrektur-verwerfen") await platzFuerGanzenStand(store, s.bestand).catch((e) => { throw Object.assign(e, { beimVerwerfen: true }); });
         /* merken: false — dieser Weg liest nicht ein zweites Mal; eine Kopie im Lesecache läge nur zusätzlich im Speicher. */
         let mitM = teilM || await bestandLesenStreng(store, s.bestand, { merken: false });
         if (!mitM) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
@@ -7649,6 +7666,13 @@ async function behandeln(req, context, ctx) {
     /* Laufende Korrektur bei einem großen Betrieb (lib/bestand.mjs): Die Rechnung der Mitwirkenden passt gerade nicht
        in den Speicher. Geschrieben wurde nichts; 503, damit ein Stempel aus dem Puffer nicht verworfen wird. */
     if (e && /** @type {any} */ (e).code === KORREKTUR_SPEICHER) {
+      /* Verwerfen: Der Bestand ist für den Speicher zu groß; ein neuer Versuch ändert daran nichts. */
+      if (/** @type {any} */ (e).beimVerwerfen) {
+        await protokoll("fehler", kennung(req, null), pfad, "Korrektur verwerfen: Bestand zu groß für den Speicher").catch(() => {});
+        return antwort({ fehler: "Dieser Betrieb ist zu groß, um die Korrektur zu verwerfen.",
+          text: "Es wurde nichts gespeichert. Ein neuer Versuch hilft voraussichtlich nicht; bitte den Betreiber verständigen.",
+          code: KORREKTUR_SPEICHER }, 503);
+      }
       await protokoll("fehler", kennung(req, null), pfad, "Korrektur: zu wenig Speicher für die Mitwirkenden").catch(() => {});
       return antwort({ fehler: "Während der laufenden Korrektur ist dieser Betrieb zu groß für diese Änderung.",
         text: "Es wurde nichts gespeichert. Bitte später noch einmal versuchen; bleibt es dabei, den Betreiber verständigen.",
