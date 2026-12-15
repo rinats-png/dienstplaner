@@ -156,16 +156,17 @@ ungewöhnliche Lesezugriffe, fremde Änderungen an Rollen.
 - `deploy.sh` meldet und führt R0 bzw. Rücksprung selbst aus; Exit 8 heißt: R0 nicht sicher erreicht — **sofort** von
   Hand nachsehen (`docker compose ps`, `./abschalten.sh`).
 - Danach: [DEPLOY-AUTOMATISIERUNG.md](DEPLOY-AUTOMATISIERUNG.md) §1, Freigabeliste nachziehen.
-- **Kein Abbild-Rückweg auf das alte ungeschützte Abbild nach dem ersten relevanten Schreibvorgang (Regel 15.12.2026):** Der ältere
-  Stand kennt weder die Sperre noch den Höchststand noch die Ruhe von Zugängen; Zugänge, die der neuere Stand nur per Sperre
-  geschlossen hielt (u. a. die Leitungen), wären danach offen. `ruecksprung.sh` verweigert ihn (Exit 3, auch von Hand und im
-  Trockenlauf, ohne Notausstieg), sobald Spuren des neueren Stands vorliegen oder der Zustand nicht eindeutig lesbar ist
-  (BETRIEBSHANDBUCH.md §4). Das erzwingt nur `ruecksprung.sh`: `deploy.sh sha256:<altes Abbild>` und der Handweg kennen die
-  Sperre nicht. Sie sind nur dicht, wenn vor der Auslieferung des Kandidaten alle Abbilder ohne P0-Schutz in
-  `FREIGEGEBENE-IMAGES.md` auf `gesperrt` gesetzt wurden (Betriebsregel, BETRIEBSHANDBUCH.md §4); im Ernstfall nie ein altes
-  Abbild von Hand oder mit `deploy.sh` starten. Dann: **Datenrückweg auf dem neueren Stand** (`wiederherstellen … --widerrufstand <Marke>`, danach
-  `widerrufstand-freigeben`, RESTORE-ANLEITUNG.md §3b), bei nicht behebbarem Defekt **R0** (`./abschalten.sh`, Dienst aus). Die
-  Notfallregel „Zugänge im alten Abbild sperren“ ist ausgeschlossen (irreversible Massenwiderrufung). `zustand/` nie zurücktauschen.
+- **Kein Abbild-Rückweg auf ein Abbild ohne Rücksprungschutz nach dem ersten relevanten Schreibvorgang (Regel 15.12.2026):** Ein
+  Abbild vor dem Rücksprungschutz kennt weder die Sperre noch den Höchststand noch die Ruhe von Zugängen; Zugänge, die der neuere Stand
+  nur per Sperre geschlossen hielt (u. a. die Leitungen), würden dort nicht mehr als geschlossen behandelt. `deploy.sh` und
+  `ruecksprung.sh` prüfen das selbst vor jeder Handlung (Exit 3, auch von Hand und im Trockenlauf, ohne Notausstieg): Ein Abbild
+  ohne Rücksprungschutz wird nur bei sauberem, eindeutig lesbarem Zustand gestartet, und die fest eingebaute Sperre gilt zusätzlich
+  (BETRIEBSHANDBUCH.md §4). Die Freigabeliste `FREIGEGEBENE-IMAGES.md` führt solche Abbilder auf `gesperrt` (Sperrliste, zusätzliche
+  Betriebsregel). Wege ohne diese Skripte (Handweg, `.env` mit `docker compose up`, Rückwegsätze, eigene Auslieferungsskripte) starten ein
+  Abbild erst, wenn `./ruecksprung.sh --pruefen=ausliefern sha256:<Digest>` mit Exit 0 endet. Im Ernstfall: **Datenrückweg auf dem neueren
+  Stand** (`wiederherstellen … --widerrufstand <Marke>`, danach `widerrufstand-freigeben`, RESTORE-ANLEITUNG.md §3b), bei nicht
+  behebbarem Defekt **R0** (`./abschalten.sh`, Dienst aus). Die Notfallregel „Zugänge im alten Abbild sperren“ ist ausgeschlossen
+  (irreversible Massenwiderrufung). `zustand/` nie zurücktauschen.
 
 ## 12. Lastgrenze lehnt ehrliche Anfragen ab (`429-last`)
 

@@ -12,7 +12,7 @@
    die CI („Betrieb: Deploy-Skripte“) ist dann maßgeblich.
    ========================================================================== */
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll } from "vitest";
 import { spawnSync, execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -313,10 +313,11 @@ describe("FREIGEGEBENE-IMAGES.md (die echte Liste)", () => {
     .filter((z) => /^\|\s*`sha256:/.test(z))
     .map((z) => z.split("|").slice(1, 7).map((f) => f.replace(/`/g, "").trim()));
 
-  it("führt H8+ als aktiv, f03a8514 und 0861adee als gesperrt", () => {
+  it("führt H8+ (Abbild vor dem Rücksprungschutz), f03a8514 und 0861adee als gesperrt", () => {
     const nach = Object.fromEntries(zeilen.map((z) => [z[0], z]));
     expect(nach[H8][1]).toBe(H8_COMMIT);
-    expect(nach[H8][4]).toBe("aktiv");
+    expect(nach[H8][4]).toBe("gesperrt");   // K3-R: vorher aktiv; jedes Abbild vor dem Rücksprungschutz ist gesperrt
+    expect(nach[H8][5]).toMatch(/Rücksprungschutz/);
     expect(nach[P00][4]).toBe("gesperrt");
     expect(nach[P00][5]).toMatch(/P0-0/);
     expect(nach[ALT_PRAEFIX][4]).toBe("gesperrt");
@@ -325,14 +326,32 @@ describe("FREIGEGEBENE-IMAGES.md (die echte Liste)", () => {
   it("hat höchstens einen aktiv- und einen vorherig-Eintrag, nur gültige Status", () => {
     const status = zeilen.map((z) => z[4]);
     for (const s of status) expect(["aktiv", "vorherig", "gesperrt"]).toContain(s);
-    expect(status.filter((s) => s === "aktiv").length).toBe(1);
+    expect(status.filter((s) => s === "aktiv").length).toBeLessThanOrEqual(1);
     expect(status.filter((s) => s === "vorherig").length).toBeLessThanOrEqual(1);
   });
 });
 
 /* ------------------------------------------------------------------ */
 describe.skipIf(!BASH)("digest-pruefen.sh", { timeout: 60_000 }, () => {
-  const echt = path.join(DEPLOY, "FREIGEGEBENE-IMAGES.md");
+  /* K3-R: In der echten Liste steht H8+ auf gesperrt. Die Abläufe unten prüfen eine Kopie der echten Liste, in der nur die
+     Status-Zelle von H8+ auf aktiv steht (alle anderen Zeilen, auch die Sperren, unverändert). */
+  const echtOriginal = path.join(DEPLOY, "FREIGEGEBENE-IMAGES.md");
+  let echtVerz, echt;
+  beforeAll(() => {
+    echtVerz = mkdtempSync(path.join(tmpdir(), "centric-echteliste-"));
+    echt = path.join(echtVerz, "FREIGEGEBENE-IMAGES.md");
+    const text = readFileSync(echtOriginal, "utf8").split("\n").map((z) => (z.includes(H8) ? z.replace("| gesperrt |", "| aktiv |") : z)).join("\n");
+    expect(text).not.toBe(readFileSync(echtOriginal, "utf8"));
+    writeFileSync(echt, text);
+  });
+  afterAll(() => { rmSync(echtVerz, { recursive: true, force: true }); });
+
+  it("die echte Liste sperrt H8+: digest-pruefen.sh lehnt es ab (Exit 3)", () => {
+    bild(H8, ID_A, H8_COMMIT);
+    const r = lauf("digest-pruefen.sh", [H8], { freigaben: echtOriginal });
+    expect(r.code, r.alles).toBe(3);
+    expect(r.alles).toMatch(/GESPERRT/);
+  });
 
   it("lässt das aktive H8+-Bild mit passendem Label zu", () => {
     bild(H8, ID_A, H8_COMMIT);

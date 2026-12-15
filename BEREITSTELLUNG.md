@@ -227,10 +227,11 @@ Compose lädt im App-Verzeichnis `compose.override.yml` ohne `-f` von selbst. F�
 ausdrückliche Aufruf aus [ABLAUF-E8-DEPLOY.md](docs/acc45/ABLAUF-E8-DEPLOY.md) (W77):
 `docker compose -f compose.yml -f compose.override.yml up -d --pull never --force-recreate centric-dp-web`.
 
-**Sperrliste (Betriebsregel ab 15.12.2026):** Vor der Auslieferung eines Kandidaten mit P0-Schutz des Widerrufstands werden alle
-früheren Abbilder ohne diesen Schutz (u. a. `006029bd`, `ad832920`) in `FREIGEGEBENE-IMAGES.md` auf `gesperrt` gesetzt
-(Format und Kontrolle: `docs/BETRIEBSHANDBUCH.md` §4). Nur so lehnen `deploy.sh`, `digest-pruefen.sh` und `ruecksprung.sh` sie ab; die Handschritte
-dieses Abschnitts (`.env` und `docker compose up`) prüft kein Code.
+**Rücksprungschutz und Sperrliste (ab 15.12.2026):** `deploy.sh` und `ruecksprung.sh` prüfen vor jeder Handlung, dass ein Ziel ohne
+P0-Schutz des Widerrufstands nur bei sauberem, eindeutig lesbarem Zustand gestartet wird, und kennen eine fest eingebaute Sperre für
+Abbilder vor dem Rücksprungschutz (`docs/BETRIEBSHANDBUCH.md` §4). Zusätzlich führt `FREIGEGEBENE-IMAGES.md` solche Abbilder auf `gesperrt`
+(Sperrliste, Betriebsregel). Die Handschritte dieses Abschnitts (`.env` und `docker compose up`) durchlaufen kein Skript: Vor dem Start muss
+`./ruecksprung.sh --pruefen=ausliefern sha256:<Digest>` mit Exit 0 enden.
 
 `digest-pruefen.sh` prüft Format, Eintrag und Status in der Liste, Sperre (auch
 per Präfix und auf die Bild-ID), ob das Bild lokal liegt, und ob das Label
