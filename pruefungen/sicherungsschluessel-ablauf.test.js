@@ -727,3 +727,72 @@ describe("Mutationsprüfung mu1: Schlüsselepoche und Widerruf, Anfangs- und Feh
     expect([...a.m.keys()].sort(), "nichts gelöscht oder geschrieben").toEqual(["skraum:r:abc", "skw:abc"]);
   });
 });
+
+/* mu1, Teil 2: Pfade, Epochendatei und Lesefehler der Schlüsselepoche. */
+describe("Mutationsprüfung mu1: Zustandsverzeichnis, Epochendatei und Lesefehler", () => {
+  let wurzel;
+  let alt;
+  let n = 0;
+  const speicher = (o = {}) => {
+    const m = new Map();
+    return { m,
+      get: async (k) => { if (o.lesefehler) throw new Error("nicht lesbar"); return m.has(k) ? structuredClone(m.get(k)) : null; },
+      setJSON: async (k, v) => { m.set(k, structuredClone(v)); },
+      delete: async (k) => { m.delete(k); },
+      list: async ({ prefix }) => ({ blobs: [...m.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })) }) };
+  };
+  beforeAll(async () => {
+    alt = process.env.CENTRIC_ZUSTAND;
+    wurzel = await mkdtemp(path.join(tmpdir(), "centric-skmu1b-"));
+  });
+  afterAll(async () => {
+    if (alt === undefined) delete process.env.CENTRIC_ZUSTAND; else process.env.CENTRIC_ZUSTAND = alt;
+    await rm(wurzel, { recursive: true, force: true });
+  });
+  beforeEach(() => { process.env.CENTRIC_ZUSTAND = path.join(wurzel, `z${++n}`); });
+
+  it("Zustandsverzeichnis und Ablage dürfen sich in keiner Richtung überlappen; Namensvettern gelten nicht als überlappend", async () => {
+    const oben = path.join(wurzel, "oben");
+    const unten = path.join(oben, "unten");
+    await mkdir(unten, { recursive: true });
+    expect(E.ueberlappen(oben, unten)).toBe(true);
+    expect(E.ueberlappen(unten, oben)).toBe(true);
+    expect(E.ueberlappen(oben, oben)).toBe(true);
+    expect(E.ueberlappen(path.join(wurzel, "ab"), path.join(wurzel, "abc"))).toBe(false);
+  });
+
+  it("eine Epochendatei ohne gültige Bindung (oder Epoche) zählt als unbrauchbar: neue Epoche, nicht die alte", async () => {
+    const verz = path.join(wurzel, `epoche-form-${n}`);
+    await mkdir(verz, { recursive: true });
+    const datei = path.join(verz, E.EPOCHE_DATEI);
+    const gut = "a".repeat(32);
+    for (const [was, inhalt] of [["ohne Bindung", { epoche: gut }], ["Bindung falsch geformt", { epoche: gut, bindung: "xyz" }],
+      ["Epoche falsch geformt", { epoche: "xyz", bindung: gut }], ["kein JSON", "{ kaputt"]]) {
+      await writeFile(datei, typeof inhalt === "string" ? inhalt : JSON.stringify(inhalt));
+      expect(await E.epocheDateiLesen(verz), was).toBeNull();
+    }
+    await writeFile(datei, JSON.stringify({ epoche: gut, bindung: "b".repeat(32) }));
+    expect(await E.epocheDateiLesen(verz)).toMatchObject({ epoche: gut });
+  });
+
+  it("ein Lesefehler der Epochendatei (nicht: fehlt) wirft, statt als fehlend zu gelten", async () => {
+    const verz = path.join(wurzel, `epoche-fehler-${n}`);
+    await mkdir(path.join(verz, E.EPOCHE_DATEI), { recursive: true });   // ein Verzeichnis statt der Datei: EISDIR
+    await expect(E.epocheDateiLesen(verz)).rejects.toMatchObject({ code: "BESTAND_UNLESBAR" });
+    process.env.CENTRIC_ZUSTAND = verz;
+    const a = speicher();
+    await expect(E.schluesselEpoche({ ablage: a })).rejects.toMatchObject({ code: "BESTAND_UNLESBAR" });
+    expect(a.m.size, "keine Bindung geschrieben, keine neue Epoche begonnen").toBe(0);
+  });
+
+  it("schluesselEpocheLesen: ein Lesefehler der Bindung ist nicht-lesbar, nie ok; eine Bindung, die nicht zur Datei passt, ist zurückgespielt", async () => {
+    const a = speicher();
+    const erste = await E.schluesselEpoche({ ablage: a });
+    expect(await E.schluesselEpocheLesen({ ablage: a })).toEqual({ ok: true, epoche: erste.epoche });
+    expect(await E.schluesselEpocheLesen({ ablage: speicher({ lesefehler: true }) })).toEqual({ ok: false, grund: "nicht-lesbar" });
+    a.m.set(E.BINDUNG_SCHLUESSEL, { bindung: "0".repeat(32) });
+    expect(await E.schluesselEpocheLesen({ ablage: a })).toEqual({ ok: false, grund: "ablage-zurueckgespielt" });
+    a.m.delete(E.BINDUNG_SCHLUESSEL);
+    expect(await E.schluesselEpocheLesen({ ablage: a })).toEqual({ ok: false, grund: "bindung-fehlt" });
+  });
+});
