@@ -313,3 +313,124 @@ describe("Fall 4: Wiederherstellung über die Marke", () => {
     });
   }, LIMIT);
 });
+
+/* ==========================================================================
+   Auflagen aus dem unabhängigen Review (stabil/review-p0r.md, B1–B4, H3)
+   ========================================================================== */
+/** Datei eines Ablageschlüssels im Ordner centric/ (Namen sind kodiert). */
+async function ablageDatei(daten, schluessel) {
+  const n = (await readdir(path.join(daten, "centric")).catch(() => [])).find((x) => decodeURIComponent(x) === `${schluessel}.json`
+    || decodeURIComponent(x).startsWith(`${schluessel}.`));
+  return n ? path.join(daten, "centric", n) : null;
+}
+const ohneDaten = (z, ...mehr) => werkzeug("widerrufstand-freigeben", "--zustand", z, "--aktenzeichen", "PRUEF-P0R-2",
+  "--ohne-serverpruefung", ...mehr);
+/** Aktueller Datenstand, aktueller Zustand (mit Spiegel des Höchststands), aber die Bücher von vor den Widerrufen. */
+async function altesBuchImZustand() {
+  const [d, z] = await lage(L.daten1, L.zustand1);
+  for (const b of BUECHER) await cp(path.join(L.buecher0, b), path.join(z, b));
+  return [d, z];
+}
+
+describe("Review B1: Freigabe öffnet nie bei unvollständigen Angaben", () => {
+  it("leerer oder fremder --daten-Ordner, fehlendes --daten, fehlender Anker, unlesbarer Höchststand: abgewiesen; nur der richtige Ordner gibt frei", async () => {
+    const [d, z] = await lage(L.daten1, L.buecher0);
+    await mitServer(d, z, async (s) => { expect(await proben(s), s.log()).toEqual(GESPERRT); });
+    const offen = async () => JSON.parse(await readFile(path.join(z, SPERRE), "utf8")).freigabe === undefined;
+    const leer = await neuerOrdner("leer");
+    let r = freigeben(z, leer, "--kopie", L.buecher1);
+    expect(r.code, r.text).toBe(2);
+    r = freigeben(z, L.daten0, "--kopie", L.buecher1);                 // andere Ablage desselben Betriebs (älter)
+    expect(r.code, r.text).toBe(2);
+    r = ohneDaten(z, "--kopie", L.buecher1);                            // kein --daten, CENTRIC_DATEN leer: nie /data
+    expect(r.code, r.text).toBe(2);
+    expect(r.text).toMatch(/--daten/);
+    /* Anker fehlt. */
+    const d2 = await kopieVon(d, "daten-ohne-anker");
+    await rm(await ablageDatei(d2, "kontowiderrufbuch:anker"));
+    r = freigeben(z, d2, "--kopie", L.buecher1);
+    expect(r.code, r.text).toBe(2);
+    /* Höchststand unlesbar. */
+    const d3 = await kopieVon(d, "daten-hoechst-kaputt");
+    await writeFile(await ablageDatei(d3, "widerrufbuch:hoechststand"), "{kaputt");
+    r = freigeben(z, d3, "--kopie", L.buecher1);
+    expect(r.code, r.text).toBe(2);
+    expect(await offen()).toBe(true);
+    r = freigeben(z, d, "--kopie", L.buecher1);
+    expect(r.code, r.text).toBe(0);
+  }, LIMIT);
+});
+
+describe("Review B2: Höchststand unlesbar oder gelöscht", () => {
+  it("unlesbar in der Ablage: gesperrt (nicht prüfbar)", async () => {
+    const [d, z] = await lage(L.daten1, L.zustand1);
+    await writeFile(await ablageDatei(d, "widerrufbuch:hoechststand"), "{kaputt");
+    await mitServer(d, z, async (s) => {
+      expect(await proben(s), s.log()).toEqual(GESPERRT);
+      expect(s.log()).toMatch(/ALARM Widerrufstand: .*Quelle hoechststand-unlesbar/);
+    });
+  }, LIMIT);
+
+  it("in der Ablage gelöscht, älteres Buch: der Spiegel im Zustand erkennt es", async () => {
+    const [d, z] = await altesBuchImZustand();
+    await rm(await ablageDatei(d, "widerrufbuch:hoechststand"));
+    await mitServer(d, z, async (s) => { expect(await proben(s), s.log()).toEqual(GESPERRT); });
+  }, LIMIT);
+
+  it("Spiegel im Zustand gelöscht, Ablage trägt ihn: gesperrt", async () => {
+    const [d, z] = await lage(L.daten1, L.zustand1);
+    await rm(path.join(z, "widerrufstand-hoechststand.json"));
+    await mitServer(d, z, async (s) => {
+      expect(await proben(s), s.log()).toEqual(GESPERRT);
+      expect(s.log()).toMatch(/ALARM Widerrufstand: .*Quelle hoechststand-fehlt/);
+    });
+  }, LIMIT);
+});
+
+describe("Review B3: Buchlinie", () => {
+  it("nach widerrufbuch-neu (neue Linie, vom Werkzeug vermerkt) offen; das ältere Buch der früheren Linie zurückgelegt: gesperrt", async () => {
+    const [d, z] = await lage(L.daten1, L.zustand1);
+    await rm(path.join(z, "zugang-widerrufe.json"));
+    const n = werkzeug("widerrufbuch-neu", "--zustand", z, "--daten", d, "--ohne-serverpruefung", "--alte-zugaenge-freigeben", "PRUEF-P0R-3");
+    expect(n.code, n.text).toBe(0);
+    await mitServer(d, z, async (s) => {
+      expect(await proben(s), s.log()).toEqual(AKTUELL);
+      expect(s.log()).not.toMatch(/ALARM Widerrufstand/);
+    });
+    await cp(path.join(L.buecher0, "zugang-widerrufe.json"), path.join(z, "zugang-widerrufe.json"));
+    await mitServer(d, z, async (s) => {
+      expect(await proben(s), s.log()).toEqual(GESPERRT);
+      expect(s.log()).toMatch(/ALARM Widerrufstand: .*Quelle linie/);
+    });
+  }, LIMIT);
+});
+
+describe("Review B4: die Sperre hängt nicht allein an der Sperrdatei", () => {
+  it("Sperrdatei gelöscht (nach Erkennung und nach Marken-Wiederherstellung): weiter gesperrt, ALARM", async () => {
+    const [d, z] = await lage(L.daten1, L.buecher0);
+    await mitServer(d, z, async (s) => { expect(await proben(s), s.log()).toEqual(GESPERRT); });
+    await mitServer(d, z, async (s) => { expect(await proben(s), s.log()).toEqual(GESPERRT); });
+    await rm(path.join(z, SPERRE));
+    await mitServer(d, z, async (s) => {
+      expect(await proben(s), s.log()).toEqual(GESPERRT);
+      expect(s.log()).toMatch(/ALARM Widerrufstand: .*Quelle sperrvermerk/);
+    });
+    const m = await neuerServer(L.sicherung1, L.buecher1, "--widerrufstand", L.marke1);
+    expect(m.code, m.text).toBe(0);
+    await rm(path.join(m.zustand, SPERRE));
+    await mitServer(m.daten, m.zustand, async (s) => { expect((await proben(s)).leitung, s.log()).toBe(503); });
+  }, LIMIT);
+});
+
+describe("Review H3: Hörer bekommen keine Referenzbücher", () => {
+  it("nur Quelle, Bücher (Namen), Anzahl, Zeitpunkt", async () => {
+    const T2 = await import("../server/lib/widerrufstand-tor.mjs");
+    const erhalten = [];
+    T2.widerrufstandBeiRuecksprung((r) => { erhalten.push(r); });
+    try {
+      T2.widerrufstandRuecksprungSperren({ quelle: "pruefung", buecher: ["zugang-widerrufe.json"], fehlend: 1, referenz: { codes: { geheim: 1 } } });
+      expect(erhalten).toHaveLength(1);
+      expect(Object.keys(erhalten[0]).sort()).toEqual(["buecher", "fehlend", "quelle", "seit"]);
+    } finally { T2.widerrufstandTorZuruecksetzen(); }
+  });
+});
