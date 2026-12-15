@@ -67,11 +67,11 @@ case "$1" in
     read -r id rev q <"$d"
     case "$*" in *tor.quelle*) echo "$id $rev $q" ;; *revision*) echo "$id $rev" ;; *) echo "$id" ;; esac ;;
   run) f run_fehler && exit 1; printf '%s\n' "$*" >"$z/run.log" ;;
-  logs) echo "CENTRIC läuft auf Port 3000" ;;
-  exec) cat >/dev/null; f smoke_fehler && exit 1; echo SMOKE OK ;;
+  logs) echo "CENTRIC läuft auf Port 3000"; if f modulfehler; then echo "Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/app/src/lib/fachlogik.js'"; fi ;;
+  exec) cat >/dev/null; case "@{*}" in *abbild.mjs*) f abbild_fehler && { echo "FEHLER  Probe"; exit 1; }; echo "ABBILD OK" ;; *) f smoke_fehler && exit 1; echo SMOKE OK ;; esac ;;
   inspect) case "$*" in
       *'{{.Image}}'*) cat "$z/laeuft" 2>/dev/null ;;
-      *Health*) cat "$z/health" 2>/dev/null || echo healthy ;;
+      *Health*) cat "$z/health" 2>/dev/null || { f ungesund && echo unhealthy || echo healthy; } ;;
       *RestartCount*) echo "true 0" ;;
       *) echo true ;;
     esac ;;

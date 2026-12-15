@@ -111,7 +111,7 @@ baum_vertraut() { # $1 Verzeichnis
 }
 
 baum_vertraut "$WURZEL" || unsicher wurzel
-for _f in tor.sh tor.conf lib/lockfile.py Dockerfile Dockerfile.dockerignore compose.yml pruefung/smoke.mjs; do
+for _f in tor.sh tor.conf lib/lockfile.py Dockerfile Dockerfile.dockerignore compose.yml pruefung/smoke.mjs pruefung/abbild.mjs; do
   code_vertraut "$WURZEL/$_f" f || unsicher wurzel
 done
 unset _f
@@ -565,9 +565,13 @@ abnahme)
     if ((EUID == 0)); then chown 1000:1000 "$ARBEIT/data" "$ARBEIT/zustand" && chmod 711 "$ARBEIT" || unsicher zustand; fi
     ablage=(-v "$ARBEIT/data:/data" -v "$ARBEIT/zustand:/zustand")
   fi
-  { printf 'CENTRIC_PFEFFER=%s\n' "$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"; printf 'CENTRIC_VERTRAUTE_PROXYS=127.0.0.1\n'; } >"$ARBEIT/abnahme.env" || unsicher zustand
+  # Wegwerfgeheimnisse nur für diesen Container (Pfeffer, Verwalterschlüssel der Laufzeitprüfung); nie in Ausgabe oder Protokoll.
+  { printf 'CENTRIC_PFEFFER=%s\n' "$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"; printf 'CENTRIC_ADMIN=%s\n' "$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+    printf 'CENTRIC_VERTRAUTE_PROXYS=127.0.0.1\n'; } >"$ARBEIT/abnahme.env" || unsicher zustand
+  # Die Gesundheitsprüfung des Abbildes (HEALTHCHECK im Dockerfile) läuft hier im Sekundentakt, damit sie abgewartet werden kann.
   "$DOCKER" run -d --name "$NAME" --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
     --user 1000:1000 --tmpfs /tmp --pids-limit 512 --memory 1024m --cpus 1 --env-file "$ARBEIT/abnahme.env" \
+    --health-interval 2s --health-timeout 5s --health-start-period 1s --health-retries 3 \
     -e NODE_ENV=production -e PORT=3000 -e CENTRIC_DATEN=/data -e CENTRIC_ABLAGE=dateien -e CENTRIC_ZUSTAND=/zustand \
     "${ablage[@]}" "$K_BILD" </dev/null >>"$LAUFLOG" 2>&1 || antwort 5 GESCHEITERT start "bild=$K_BILD"
   bereit=0
@@ -577,7 +581,23 @@ abnahme)
     sleep 2
   done
   ((bereit)) || antwort 5 GESCHEITERT start "bild=$K_BILD"
+  # Die Gesundheitsprüfung des Abbildes selbst muss „healthy“ melden (nicht nur der Start der Anwendung).
+  gesund=""
+  for _ in $(seq 30); do
+    gesund="$("$DOCKER" inspect -f '{{.State.Health.Status}}' "$NAME" 2>/dev/null)"
+    [[ "$gesund" != healthy && "$gesund" != unhealthy ]] || break
+    sleep 2
+  done
+  [[ "$gesund" == healthy ]] || antwort 5 GESCHEITERT gesundheit "bild=$K_BILD"
   "$DOCKER" exec -i "$NAME" node --input-type=module - <"$WURZEL/pruefung/smoke.mjs" >>"$LAUFLOG" 2>&1 || antwort 5 GESCHEITERT smoke "bild=$K_BILD"
+  # Laufzeitprüfung des Abbildes (Importhülle, alle Module, Urlaubskonto, Anmeldung, Schalter, Ablage, Fäden). Ein gebautes,
+  # aber funktional defektes Abbild wird hier nicht abgenommen. Die Einzelheiten stehen im Lauflog dieser Abnahme.
+  # Als Datei in /tmp des Containers (flüchtig) und nicht über stdin mit --input-type: Fäden und Kindprozesse des Servers erben diese Option, und Node
+  # weist sie dort ab; die Schichtprüfung im Faden könnte so nie laufen.
+  "$DOCKER" exec -i "$NAME" sh -c 'cat >/tmp/abbild.mjs && exec node /tmp/abbild.mjs' <"$WURZEL/pruefung/abbild.mjs" >>"$LAUFLOG" 2>&1 || antwort 5 GESCHEITERT abbild "bild=$K_BILD"
+  # Fehlende Module melden sich zuerst im Protokoll des Servers (ERR_MODULE_NOT_FOUND), auch wenn der Weg selbst abgefangen wird.
+  serverlog="$("$DOCKER" logs "$NAME" 2>&1)" || antwort 5 GESCHEITERT protokoll "bild=$K_BILD"
+  ! grep -qE 'ERR_MODULE_NOT_FOUND|Cannot find (module|package)' <<<"$serverlog" || antwort 5 GESCHEITERT modulfehler "bild=$K_BILD"
   [[ "$("$DOCKER" inspect -f '{{.State.Running}} {{.RestartCount}}' "$NAME" 2>/dev/null)" == "true 0" ]] || antwort 5 GESCHEITERT lauf "bild=$K_BILD"
   kandidat_schreiben "$K_COMMIT" "$K_QUELLE" "$K_BILD" abgenommen || unsicher zustand
   antwort 0 OK abgenommen "commit=$K_COMMIT" "bild=$K_BILD"

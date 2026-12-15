@@ -56,9 +56,9 @@ case "$1" in
   image)
     ref="@{@: -1}"; d="$z/bilder/@{ref#sha256:}"; [[ -f "$d" ]] || exit 1; cat "$d" ;;
   run) f run_fehler && exit 1; printf '%s\n' "$*" >"$z/run.log" ;;
-  logs) f nie_bereit || echo "CENTRIC läuft auf Port 3000" ;;
-  exec) cat >/dev/null; f smoke_fehler && exit 1; echo SMOKE OK ;;
-  inspect) case "$*" in *'{{.Image}}'*) cat "$z/laeuft" 2>/dev/null ;; *RestartCount*) echo "true 0" ;; *) echo true ;; esac ;;
+  logs) f nie_bereit || echo "CENTRIC läuft auf Port 3000"; if f modulfehler; then echo "Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/app/src/lib/fachlogik.js'"; fi ;;
+  exec) cat >/dev/null; case "@{*}" in *abbild.mjs*) f abbild_fehler && { echo "FEHLER  Probe"; exit 1; }; echo "ABBILD OK" ;; *) f smoke_fehler && exit 1; echo SMOKE OK ;; esac ;;
+  inspect) case "$*" in *'{{.Image}}'*) cat "$z/laeuft" 2>/dev/null ;; *Health*) f ungesund && echo unhealthy || echo healthy ;; *RestartCount*) echo "true 0" ;; *) echo true ;; esac ;;
   rm) ;;
   *) exit 1 ;;
 esac
@@ -301,7 +301,28 @@ describe.skipIf(!LINUX)("abnahme (Stufe A): isoliert, ohne Netz, Wegwerf-Geheimn
     expect(lies(path.join(zustand, "kandidaten", b.slice(7)))).toContain("status=abgenommen");
     expect(aufrufe()).toMatch(/docker rm -f centric-tor-abnahme\n$/);
   });
-  it.each([["smoke_fehler", "smoke"], ["nie_bereit", "start"], ["run_fehler", "start"]])("%s ⇒ 5, bleibt „gebaut“", (datei, grund) => {
+  it("prüft das Abbild zur Laufzeit: Gesundheit abwarten, Smoke, danach die Laufzeitprüfung abbild.mjs, Protokoll der Module", () => {
+    abgenommen(C1);
+    const run = lies(path.join(stub, "run.log"));
+    expect(run).toMatch(/--health-interval \d+s/);
+    const log = aufrufe().split("\n");
+    const i = (teil) => log.findIndex((z) => z.includes(teil));
+    expect(i("inspect -f {{.State.Health.Status}} centric-tor-abnahme")).toBeGreaterThan(i("run -d"));
+    expect(i("exec -i centric-tor-abnahme node --input-type=module -")).toBeGreaterThan(i("Health.Status"));
+    expect(log.filter((z) => z.startsWith("docker exec "))).toEqual([
+      "docker exec -i centric-tor-abnahme node --input-type=module -",
+      "docker exec -i centric-tor-abnahme sh -c cat >/tmp/abbild.mjs && exec node /tmp/abbild.mjs"]);
+    expect(log.findLastIndex((z) => z.includes("logs centric-tor-abnahme"))).toBeGreaterThan(i("/tmp/abbild.mjs"));
+  });
+  it("die Laufzeitprüfung läuft im selben Container ohne Netz und mit eigenem Wegwerf-Verwalterschlüssel", () => {
+    const quellText = lies(path.join(QUELLE_TOR, "tor.sh"));
+    expect(quellText).toMatch(/printf 'CENTRIC_ADMIN=%s\\n' "\$\(od -An -N32 -tx1 \/dev\/urandom/);
+    expect(quellText).not.toMatch(/CENTRIC_ADMIN=[0-9a-f]{8}/);
+    const abbild = lies(path.join(QUELLE_TOR, "pruefung/abbild.mjs"));
+    expect(abbild).not.toMatch(/https?:\/\/(?!127\.0\.0\.1|localhost)[a-z0-9.-]+\.[a-z]{2,}/i);
+  });
+  it.each([["smoke_fehler", "smoke"], ["abbild_fehler", "abbild"], ["modulfehler", "modulfehler"], ["ungesund", "gesundheit"],
+    ["nie_bereit", "start"], ["run_fehler", "start"]])("%s ⇒ 5, bleibt „gebaut“", (datei, grund) => {
     quelle(C1); kandidatAnfrage(C1); lauf("kandidat");
     schreibe(path.join(stub, datei), "");
     if (datei === "nie_bereit") schreibe(path.join(stub, "docker"), DOCKER.replace("@STUB@", stub).replace('*) echo true ;;', '*) echo false ;;'), 0o755);
@@ -312,6 +333,26 @@ describe.skipIf(!LINUX)("abnahme (Stufe A): isoliert, ohne Netz, Wegwerf-Geheimn
   });
   it("ohne Kandidat ⇒ abgelehnt", () => {
     expect(lauf("abnahme").aus).toBe("TOR abnahme ABGELEHNT kandidat\n");
+  });
+});
+
+/* Mutationsbelege der Laufzeitprüfung: Jede Prüfung einzeln entfernt ⇒ das jeweils defekte Abbild wird abgenommen. */
+describe.skipIf(!LINUX)("abnahme: Mutationsbelege der Laufzeitprüfung des Abbildes", () => {
+  const MUTANTEN = [
+    ["Laufzeitprüfung abbild.mjs", "abbild_fehler", "|| antwort 5 GESCHEITERT abbild", "|| :"],
+    ["Gesundheitsprüfung des Abbildes", "ungesund", "|| antwort 5 GESCHEITERT gesundheit", "|| :"],
+    ["Modulfehler im Serverprotokoll", "modulfehler", "|| antwort 5 GESCHEITERT modulfehler", "|| :"],
+    ["Smoke", "smoke_fehler", "|| antwort 5 GESCHEITERT smoke", "|| :"],
+  ];
+  it.each(MUTANTEN)("%s: Original lehnt das defekte Abbild ab, Mutant nimmt es ab", (_n, datei, alt, neu) => {
+    quelle(C1); kandidatAnfrage(C1); lauf("kandidat");
+    schreibe(path.join(stub, datei), "");
+    expect(lauf("abnahme").code).toBe(5);
+    const f = path.join(tor, "tor.sh");
+    const text = lies(f);
+    expect(text.split(alt)).toHaveLength(2);
+    schreibe(f, text.split(alt).join(neu), 0o755);
+    expect(lauf("abnahme").aus).toContain("TOR abnahme OK abgenommen");
   });
 });
 
