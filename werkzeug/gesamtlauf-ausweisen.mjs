@@ -4,14 +4,20 @@
 // über werkzeug/tor-pruefungen.sh nach und führt beide Zahlen in einem Ausweisblatt (Markdown) zusammen.
 //
 //   node werkzeug/gesamtlauf-ausweisen.mjs --log <vitest-log> [--repo <worktree>] [--ausgabe <blatt.md>]
-//        [--nachlauf-log <datei> | --ohne-nachlauf] [--gegenprobe-log <datei> | --ohne-gegenprobe]
+//        --stand <commit> [--nachlauf-log <datei> --nachlauf-stand <commit> | --ohne-nachlauf]
+//        [--gegenprobe-log <datei> --gegenprobe-stand <commit> | --ohne-gegenprobe]
 //
+//   --stand           Commit, auf dem der Gesamtlauf lief (Angabe des Aufrufers; das Log enthält ihn nicht). Fehlt er oder
+//                     weichen die Eingaben der Tor-Prüfungen (tor/, deploy/, .github/, edeploy1*, tor-pruefungen.sh,
+//                     isoliert.sh) zwischen diesem Stand und dem Nachlauf ab, ist das Urteil höchstens NICHT_NACHGEWIESEN.
+//                     Ebenso bei unsauberem Arbeitsbaum des Nachlaufs oder übernommenen Logs ohne Standangabe.
 //   --log             Textausgabe des Gesamtlaufs (vitest, Standard-Reporter; z. B. /tmp/rel4/ci-lokal-__vitest__.log).
 //   --repo            Worktree, in dem nachgefahren wird (Vorgabe: dieses Repository). Sollte der Worktree des Gesamtlaufs sein.
-//   --nachlauf-log    Ausgabe eines früheren Laufs von werkzeug/tor-pruefungen.sh statt eines neuen Laufs (wird im Blatt als
-//                     „übernommen“ gekennzeichnet).
+//   --nachlauf-log    Ausgabe eines früheren Laufs von werkzeug/tor-pruefungen.sh statt eines neuen Laufs; mit --nachlauf-stand
+//                     (Commit, auf dem er lief), sonst nie AUSGEWIESEN. Im Blatt als „übernommen“ gekennzeichnet.
 //   --ohne-nachlauf   Nichts nachfahren; das Blatt meldet dann „nicht nachgewiesen“ (nie grün).
-//   --gegenprobe-log  Ausgabe eines früheren Laufs der drei Isolierungsdateien in werkzeug/isoliert.sh.
+//   --gegenprobe-log  Ausgabe eines früheren Laufs der drei Isolierungsdateien in werkzeug/isoliert.sh (mit --gegenprobe-stand).
+//                     Hinweis: isoliert.sh verweigert Worktrees unter /tmp (Exit 97); der Grund steht dann im Blatt.
 //   --ohne-gegenprobe Keine Gegenprobe; Fehlschläge ohne eigenen Namensraum-Hinweis gelten dann als echt.
 //
 // Einordnung je Fehlschlag (Test mit Datei und vollem Namen):
@@ -25,9 +31,9 @@
 // seccomp gesperrt) n/n grün ist, ohne Übersprungene, und die Dateien dieselbe Testzahl haben wie im Gesamtlauf.
 //
 // Urteil und Exitcode:
-//   GRUEN                  0   Gesamtlauf ohne Fehlschlag; keine Isolierungsfälle.
-//   AUSGEWIESEN           10   Z = 0, alle Fehlschläge sind Isolierungsfälle, Nachlauf n/n grün. Der Gesamtlauf ist NICHT
-//                              vollständig grün und wird nicht so ausgewiesen.
+//   GRUEN                  0   Gesamtlauf ohne Fehlschlag, mindestens ein bestandener Test, keine unbehandelten Fehler.
+//   AUSGEWIESEN           10   Z = 0, alle Fehlschläge sind Isolierungsfälle, Nachlauf n/n grün, Stand belegt und sauber. Der
+//                              Gesamtlauf ist NICHT bestanden und wird nicht so ausgewiesen.
 //   ROT                    1   Z > 0 (echte Fehlschläge).
 //   NICHT_NACHGEWIESEN     1   Z = 0, aber Nachlauf fehlt, nicht n/n grün oder nicht vergleichbar.
 //   UNKLAR                 2   Log unlesbar oder in sich widersprüchlich (keine Zahl wird behauptet).
@@ -109,24 +115,35 @@ export function dateizeilen(text) {
   return d;
 }
 
+/** Zusammenfassungsblock: die Zeilen unmittelbar vor der letzten „Duration“-Zeile (Anker am Logende des Berichts). */
+export function zusammenfassungBereich(text) {
+  const z = text.split("\n");
+  let d = -1;
+  for (let i = z.length - 1; i >= 0; i--) {
+    if (/^\s*Duration\s{2,}\S/.test(z[i])) {
+      d = i;
+      break;
+    }
+  }
+  return d < 0 ? null : z.slice(Math.max(0, d - 12), d + 1).join("\n");
+}
+
 /** Liest die Textausgabe eines vitest-Gesamtlaufs. Widersprüche stehen in `probleme`; dann keine Zahl behaupten. */
 export function gesamtlaufLesen(roh) {
   const text = ansiEntfernen(roh).replace(/\r\n/g, "\n");
   const probleme = [];
-  const letzte = (re) => {
-    let m = null;
-    for (const x of text.matchAll(re)) m = x;
-    return m;
-  };
-  const tz = letzte(/^\s*Tests\s{2,}(.+)$/gm);
-  const fz = letzte(/^\s*Test Files\s{2,}(.+)$/gm);
-  const ez = letzte(/^\s*Errors\s{2,}(\d+) errors?/gm);
+  const bereich = zusammenfassungBereich(text);
+  if (bereich === null) probleme.push("Zeile „Duration“ fehlt: Zusammenfassung nicht am Logende verankert (Lauf abgebrochen oder Log abgeschnitten)");
+  const tz = bereich && /^\s*Tests\s{2,}(.+)$/m.exec(bereich);
+  const fz = bereich && /^\s*Test Files\s{2,}(.+)$/m.exec(bereich);
+  const ez = bereich && /^\s*Errors\s{2,}(\d+) errors?/m.exec(bereich);
   if (!tz) probleme.push("Zusammenfassungszeile „Tests …“ fehlt (Lauf abgebrochen oder Log abgeschnitten)");
   if (!fz) probleme.push("Zusammenfassungszeile „Test Files …“ fehlt");
   const tests = tz ? zusammenfassungZeile(tz[1]) : null;
   const dateien = fz ? zusammenfassungZeile(fz[1]) : null;
   if (tests && tests.gesamt === null) probleme.push("Gesamtzahl der Tests in Klammern fehlt");
-  const unbehandelt = ez ? zahl(ez[1]) : 0;
+  // „Unhandled Errors“ gilt auch ohne Zeile „Errors N“ als Fehler (mindestens einer).
+  const unbehandelt = Math.max(ez ? zahl(ez[1]) : 0, /^⎯+ Unhandled (?:Errors?|Rejections?)\b/m.test(text) ? 1 : 0);
 
   // Fehlschlagblöcke: aufeinanderfolgende „ FAIL  …“-Zeilen teilen sich die darauffolgende Meldung.
   const zeilen = text.split("\n");
@@ -165,6 +182,7 @@ export function gesamtlaufLesen(roh) {
   if (tests) {
     if (testFehl.length !== tests.failed)
       probleme.push(`Fehlschlagblöcke (${testFehl.length}) stimmen nicht mit „${tests.failed} failed“ überein`);
+    if (tests.passed === 0) probleme.push("kein einziger Test bestanden (leere oder vollständig übersprungene Suite)");
     const sumTeile = tests.failed + tests.passed + tests.skipped + tests.todo + tests.expectedFail;
     if (tests.gesamt !== null && sumTeile !== tests.gesamt)
       probleme.push(`Teilzahlen (${sumTeile}) ergeben nicht die Gesamtzahl (${tests.gesamt})`);
@@ -197,6 +215,8 @@ export function klassifizieren(fehlschlaege, gegenprobe = null) {
     } else {
       const g = GRUND_MERKMALE.find((x) => x.muster.test(f.erste));
       if (g) isolierung.push({ ...f, art: "direkt", merkmal: g.id });
+      else if (gegenprobe && gegenprobe.has(f.kopf) && /timed out|timeout|Zeitüberschreitung/i.test(f.erste))
+        echt.push({ ...f, grund: "Zeitüberschreitung (kann Last statt Namensraum sein), nie ohne Weiteres Isolierungsfall" });
       else if (gegenprobe && gegenprobe.has(f.kopf)) isolierung.push({ ...f, art: "folge", merkmal: "gegenprobe" });
       else
         echt.push({
@@ -215,10 +235,14 @@ export function nachlaufLesen(roh, exitCode = null) {
   const text = ansiEntfernen(roh).replace(/\r\n/g, "\n");
   const probleme = [];
   const sz = /^Tor-Prüfungen: (\d+) gesamt, (\d+) grün, (\d+) rot, (\d+) übersprungen, (\d+) offen\s*$/m.exec(text);
-  const tz = /^\s*Tests\s{2,}(.+)$/m.exec(text);
+  const bereich = zusammenfassungBereich(text);
+  const tz = bereich && /^\s*Tests\s{2,}(.+)$/m.exec(bereich);
   const dateien = dateizeilen(text);
   const r = { exit: exitCode, dateien, probleme, schluss: null, gesamt: null, gruen: null, bestanden: false };
-  if (exitCode === 97) probleme.push("Voraussetzung fehlt (Exitcode 97): nichts ausgeführt");
+  if (exitCode === 97) {
+    const grund = text.split("\n").find((l) => l.trim() !== "");
+    probleme.push(`Voraussetzung fehlt (Exitcode 97): nichts ausgeführt${grund ? `; ${schwaerzen(grund, 160)}` : ""}`);
+  }
   if (!sz) {
     probleme.push("Schlusszeile „Tor-Prüfungen: …“ fehlt: der Lauf ist nicht grün durchgelaufen");
     if (tz) {
@@ -236,7 +260,8 @@ export function nachlaufLesen(roh, exitCode = null) {
   if (!(gesamt > 0)) probleme.push("keine Tests ausgeführt");
   if (gruen !== gesamt) probleme.push(`nur ${gruen} von ${gesamt} grün`);
   if (rot || uebersprungen || offen) probleme.push(`${rot} rot, ${uebersprungen} übersprungen, ${offen} offen`);
-  if (tz) {
+  if (!tz) probleme.push("vitest-Zusammenfassung („Tests …“ vor „Duration“) fehlt neben der Schlusszeile");
+  else {
     const t = zusammenfassungZeile(tz[1]);
     if (t.passed !== gruen || t.failed !== 0 || t.skipped !== 0) probleme.push("Schlusszeile widerspricht der vitest-Zusammenfassung");
   }
@@ -245,6 +270,7 @@ export function nachlaufLesen(roh, exitCode = null) {
     if (!d) probleme.push(`Datei ${f} fehlt im Nachlauf`);
     else if (d.failed || d.skipped) probleme.push(`Datei ${f}: ${d.failed} rot, ${d.skipped} übersprungen`);
   }
+  // Hinweis: „gruen !== gesamt“ und „rot/übersprungen/offen“ decken sich gegenseitig; beides bleibt als doppelte Absicherung.
   r.bestanden = probleme.length === 0;
   return r;
 }
@@ -284,7 +310,9 @@ export function ausweisBilden({ gesamt, klasse, nachlauf, gegenprobe = null, met
         else if (n && g.tests !== n.tests) nachProbleme.push(`${f}: ${g.tests} Tests im Gesamtlauf, ${n.tests} im Nachlauf (anderer Stand?)`);
       }
     }
-    if (meta.standAbweichend) nachProbleme.push(`Nachprüfung auf anderem Stand (${meta.standNach}) als der Gesamtlauf (${meta.standGesamt})`);
+    // Fail-closed: ohne ausdrücklich übergebene (leere) Liste gilt der Stand als ungeprüft.
+    if (Array.isArray(meta.begrenzungen)) nachProbleme.push(...meta.begrenzungen);
+    else nachProbleme.push("Stand von Gesamtlauf und Nachlauf nicht geprüft");
   }
   const nachlaufOk = I > 0 && nachProbleme.length === 0 && !!nachlauf && nachlauf.bestanden;
 
@@ -304,6 +332,7 @@ export function ausweisBilden({ gesamt, klasse, nachlauf, gegenprobe = null, met
   const teilSumme = (fn) => ISOLIERUNGSDATEIEN.reduce((s, f) => s + fn(f), 0);
   const nachIso = nachlaufOk ? `${teilSumme((f) => nachlauf.dateien[f].tests)}/${teilSumme((f) => nachlauf.dateien[f].tests)}` : null;
 
+  const sicherSkip = gesamt.tests && (gesamt.tests.skipped || gesamt.tests.todo) ? ` (${gesamt.tests.skipped} übersprungen und ${gesamt.tests.todo} offene Fälle sind nicht mitgezählt)` : "";
   const kopfzeile =
     urteil === "UNKLAR"
       ? "Gesamtlauf nicht auswertbar; es wird keine Zahl behauptet."
@@ -311,18 +340,19 @@ export function ausweisBilden({ gesamt, klasse, nachlauf, gegenprobe = null, met
           I === 0 ? "nicht erforderlich" : nachlaufOk ? `${nachText} in ${TOR_DATEIEN.length} Dateien, davon ${nachIso} in den ${ISOLIERUNGSDATEIEN.length} Dateien der Isolierungsfälle` : "NEIN"
         }) + ${Z} echte`;
   const urteilText = {
-    GRUEN: "Vollständig grün: der Gesamtlauf hat keinen Fehlschlag.",
+    GRUEN: `Vollständig grün: der Gesamtlauf hat keinen Fehlschlag${sicherSkip}.`,
     AUSGEWIESEN:
-      "Nicht vollständig grün, aber ausgewiesen: Alle Fehlschläge sind bekannte Isolierungsfälle und separat n/n grün nachgewiesen; keine echten Fehlschläge. Die Isolierungsfälle gelten im Gesamtlauf weiterhin als nicht bestanden.",
+      "Gesamtlauf NICHT bestanden. Alle Fehlschläge sind bekannte Isolierungsfälle (Umgebungsgrenze), keiner ist ein echter Fehlschlag; die Isolierungsfälle sind getrennt nachgewiesen (Abschnitt Nachprüfung) und gelten im Gesamtlauf weiterhin als nicht bestanden.",
     ROT: `${Z} echte Fehlschläge.`,
-    NICHT_NACHGEWIESEN: "Es gibt Isolierungsfälle, aber die Nachprüfung fehlt, ist nicht n/n grün oder nicht vergleichbar. Kein grüner Befund.",
+    NICHT_NACHGEWIESEN: "Es gibt Isolierungsfälle, aber ihre Nachprüfung fehlt, ist unvollständig, nicht belegt oder nicht vergleichbar (Abschnitt Nachprüfung). Kein positiver Befund.",
     UNKLAR: "Der Gesamtlauf ist nicht eindeutig auswertbar.",
   }[urteil];
 
   const md = [];
   md.push("# Ausweisblatt Gesamtlauf", "");
-  md.push(`- Erstellt: ${meta.zeit || "-"} · Stand des Nachlaufs: ${meta.standNach || "unbekannt"}${meta.sauber === false ? " (Arbeitsbaum nicht sauber)" : ""}`);
-  md.push(`- Gesamtlauf-Log: ${meta.logName || "-"} (sha256 ${meta.logSha || "-"}); gelaufen in ${gesamt.wurzel ? basename(gesamt.wurzel) : "unbekannt"}, Stand ${meta.standGesamt || "unbekannt"}`);
+  md.push(`- Erstellt: ${meta.zeit || "-"}`);
+  md.push(`- Gesamtlauf-Log: ${meta.logName || "-"} (sha256 ${meta.logSha || "-"}); Worktree laut Log: ${gesamt.wurzel ? basename(gesamt.wurzel) : "unbekannt"}`);
+  md.push(`- Stand des Gesamtlaufs: ${meta.standGesamt ? `${meta.standGesamt} (Angabe des Aufrufers, nicht aus dem Log belegt)` : "NICHT BELEGT"}; Stand des Nachlaufs: ${meta.standNach || "unbekannt"}`);
   md.push("", "## Ergebnis", "", `**${urteil}** – ${urteilText}`, "", kopfzeile, "");
   if (gesamt.tests) {
     const t = gesamt.tests;
@@ -338,6 +368,19 @@ export function ausweisBilden({ gesamt, klasse, nachlauf, gegenprobe = null, met
     md.push(`| ${kurz(f)} | ${j.direkt + j.folge} | ${j.direkt} | ${j.folge} | ${BEZUG_1214[f]} |`);
   }
   md.push(`| **Summe** | **${I}** | ${iso.filter((x) => x.art === "direkt").length} | ${iso.filter((x) => x.art === "folge").length} | ${Object.values(BEZUG_1214).reduce((a, b) => a + b, 0)} |`, "");
+  const folgen = iso.filter((x) => x.art === "folge");
+  if (folgen.length) {
+    const gruppen = new Map();
+    for (const x of folgen) {
+      const k = schwaerzen(x.erste.replace(/\/tmp\/[^\s'"]+/g, "/tmp/…").replace(/\d+/g, "N"), 110);
+      gruppen.set(k, (gruppen.get(k) || 0) + 1);
+    }
+    md.push("Folgefehler nach Meldungsform (ein abweichender Text fällt hier auf):", "");
+    md.push("| Anzahl | Meldung (Zahlen und Pfade normiert) |", "|---:|---|");
+    for (const [k, n] of [...gruppen].sort((a, b) => b[1] - a[1]).slice(0, 20)) md.push(`| ${n} | ${k || "(leer)"} |`);
+    if (gruppen.size > 20) md.push(`| … | ${gruppen.size - 20} weitere Formen |`);
+    md.push("");
+  }
   if (gegenprobe) {
     md.push(`Gegenprobe (isoliert.sh, drei Dateien): ${gegenprobe.ausgefuehrt ? `${gegenprobe.rot} Fälle rot` : `nicht ausgeführt (${gegenprobe.grund})`}.`, "");
   }
@@ -361,8 +404,8 @@ export function ausweisBilden({ gesamt, klasse, nachlauf, gegenprobe = null, met
       md.push(`| ${kurz(f)} | ${n ? n.tests : "-"} | ${n ? n.failed : "-"} | ${g ? g.tests : "-"} |`);
     }
     md.push("");
-    if (nachProbleme.length) md.push("Mängel der Nachprüfung:", "", ...nachProbleme.map((p) => `- ${p}`), "");
   }
+  if (nachProbleme.length) md.push("Mängel der Nachprüfung:", "", ...nachProbleme.map((p) => `- ${p}`), "");
   md.push("## Grundlage und Grenzen", "");
   md.push(
     "- Ursache: Der Gesamtlauf läuft in werkzeug/isoliert.sh, also in einem unprivilegierten Benutzernamensraum. Darin ist nur die eigene UID abgebildet; Wurzel und Systemwerkzeuge (`/`, `/usr/bin/git`, `/usr/bin/ssh-keygen`) gehören dort „nobody“. Das Freigabetor verlangt Eigentümer root oder den Ausführenden und bricht fail-closed ab (richtiges Verhalten). Ein Namensraum mit abgebildeter UID 0 des Rechners ist ohne Rechte nicht herstellbar.",
@@ -390,7 +433,18 @@ function git(repo, ...args) {
 }
 
 function aufruf(argv) {
-  const o = { log: null, repo: resolve(fileURLToPath(new URL("..", import.meta.url))), ausgabe: null, nachlaufLog: null, ohneNachlauf: false, gegenprobeLog: null, ohneGegenprobe: false };
+  const o = {
+    log: null,
+    repo: resolve(fileURLToPath(new URL("..", import.meta.url))),
+    ausgabe: null,
+    stand: null,
+    nachlaufLog: null,
+    nachlaufStand: null,
+    ohneNachlauf: false,
+    gegenprobeLog: null,
+    gegenprobeStand: null,
+    ohneGegenprobe: false,
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const wert = () => {
@@ -400,13 +454,18 @@ function aufruf(argv) {
     if (a === "--log") o.log = wert();
     else if (a === "--repo") o.repo = resolve(wert());
     else if (a === "--ausgabe") o.ausgabe = wert();
+    else if (a === "--stand") o.stand = wert();
     else if (a === "--nachlauf-log") o.nachlaufLog = wert();
+    else if (a === "--nachlauf-stand") o.nachlaufStand = wert();
+    else if (a === "--gegenprobe-stand") o.gegenprobeStand = wert();
     else if (a === "--ohne-nachlauf") o.ohneNachlauf = true;
     else if (a === "--gegenprobe-log") o.gegenprobeLog = wert();
     else if (a === "--ohne-gegenprobe") o.ohneGegenprobe = true;
     else throw new Error(`unbekannte Option ${a}`);
   }
   if (!o.log) throw new Error("--log fehlt");
+  for (const [n, v] of [["--stand", o.stand], ["--nachlauf-stand", o.nachlaufStand], ["--gegenprobe-stand", o.gegenprobeStand]])
+    if (v !== null && !/^[0-9a-f]{7,40}$/.test(v)) throw new Error(`${n} erwartet einen Commit (7 bis 40 Hexzeichen)`);
   if (o.nachlaufLog && o.ohneNachlauf) throw new Error("--nachlauf-log und --ohne-nachlauf schließen sich aus");
   if (o.gegenprobeLog && o.ohneGegenprobe) throw new Error("--gegenprobe-log und --ohne-gegenprobe schließen sich aus");
   return o;
@@ -428,8 +487,40 @@ export function gegenprobeAusfuehren(repo, zeitS = 1300) {
   const args = ["--zeit", String(zeitS - 60), "--", "node", "node_modules/vitest/vitest.mjs", "run", ...ISOLIERUNGSDATEIEN, "--testTimeout=60000"];
   const r = spawnSync(skript, args, { cwd: repo, encoding: "utf8", maxBuffer: 512 * 1024 * 1024, timeout: zeitS * 1000 });
   if (r.error || r.status === null) return { grund: `Lauf nicht beendet (${r.error ? r.error.code || r.error.message : r.signal})` };
-  if (r.status === 97 || r.status === 124) return { grund: `isoliert.sh Exitcode ${r.status}` };
+  if (r.status === 97 || r.status === 124) {
+    const z = String(r.stderr || "").split("\n").find((l) => l.trim() !== "");
+    return { grund: `isoliert.sh Exitcode ${r.status}${z ? `: ${schwaerzen(z, 200)}` : ""}` };
+  }
   return { text: `${r.stdout}\n${r.stderr}`, exit: r.status };
+}
+
+/** Eingaben der sieben Tor-Dateien: Änderungen daran machen einen Nachlauf auf anderem Stand unvergleichbar. */
+export const EINGABEN = ["tor", "deploy", ".github", "werkzeug/release-pruefung.mjs", "werkzeug/tor-pruefungen.sh", "werkzeug/isoliert.sh", "pruefungen/edeploy1*"];
+
+const vollerStand = (repo, ref) => git(repo, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`);
+
+/** Sind die Eingaben der Tor-Prüfungen in beiden Ständen gleich? { ok, grund } */
+export function eingabenGleich(repo, a, b) {
+  const va = vollerStand(repo, a);
+  const vb = vollerStand(repo, b);
+  if (!va) return { ok: false, grund: `Stand ${a} im Repository nicht auffindbar` };
+  if (!vb) return { ok: false, grund: `Stand ${b} im Repository nicht auffindbar` };
+  if (va === vb) return { ok: true };
+  const r = spawnSync("git", ["-C", repo, "diff", "--quiet", va, vb, "--", ...EINGABEN], { encoding: "utf8" });
+  if (r.status === 0) return { ok: true };
+  if (r.status === 1) return { ok: false, grund: `Stand ${a.slice(0, 8)} und ${b.slice(0, 8)} unterscheiden sich in den Eingaben der Tor-Prüfungen (tor/, deploy/, .github/, edeploy-Prüfungen, tor-pruefungen.sh, isoliert.sh)` };
+  return { ok: false, grund: "Standvergleich nicht möglich (git-Fehler)" };
+}
+
+/** Arbeitsbaum des Nachlaufs: keine Änderung an verfolgten Dateien, nichts Unverfolgtes in den Eingaben. */
+export function sauberProbleme(repo) {
+  const a = git(repo, "status", "--porcelain", "--untracked-files=no");
+  const b = git(repo, "status", "--porcelain", "--untracked-files=all", "--", ...EINGABEN);
+  if (a === null || b === null) return ["Zustand des Arbeitsbaums nicht ermittelbar (kein Git-Repository?)"];
+  const p = [];
+  if (a !== "") p.push("Arbeitsbaum des Nachlaufs nicht sauber (geänderte verfolgte Dateien)");
+  if (b !== "") p.push("Unverfolgte Dateien in den Eingaben der Tor-Prüfungen (tor/, deploy/, .github/, edeploy1*)");
+  return p;
 }
 
 export function hauptlauf(argv, { jetzt = () => new Date().toISOString() } = {}) {
@@ -446,7 +537,25 @@ export function hauptlauf(argv, { jetzt = () => new Date().toISOString() } = {})
   }
   const logText = readFileSync(o.log, "utf8");
   const gesamt = gesamtlaufLesen(logText);
-  const meta = { zeit: jetzt(), logName: basename(o.log), logSha: sha(logText) };
+  const meta = { zeit: jetzt(), logName: basename(o.log), logSha: sha(logText), standGesamt: o.stand, begrenzungen: [] };
+  const begr = new Set();
+  if (!o.stand) begr.add("Stand des Gesamtlaufs nicht belegt (--stand fehlt)");
+  // Bindung eines Laufs (frisch im Repository oder übernommen) an den Stand des Gesamtlaufs.
+  const frischBinden = (name) => {
+    if (o.stand) {
+      const g = eingabenGleich(o.repo, o.stand, "HEAD");
+      if (!g.ok) begr.add(`${name}: ${g.grund}`);
+    }
+    for (const p of sauberProbleme(o.repo)) begr.add(`${name}: ${p}`);
+    meta.standNach = git(o.repo, "rev-parse", "--short=8", "HEAD") || "unbekannt";
+  };
+  const uebernommenBinden = (name, flag, st) => {
+    if (!st) begr.add(`${name} übernommen, aber ohne Standangabe (${flag} fehlt)`);
+    else if (o.stand) {
+      const g = eingabenGleich(o.repo, o.stand, st);
+      if (!g.ok) begr.add(`${name}: ${g.grund}`);
+    }
+  };
 
   // Gegenprobe nur, wenn Folgefehler vorkommen (edeploy-Fehlschläge ohne eigenen Grund in der Meldung).
   const ohne = klassifizieren(gesamt.fehlschlaege, null);
@@ -455,8 +564,13 @@ export function hauptlauf(argv, { jetzt = () => new Date().toISOString() } = {})
   let menge = null;
   if (offen && !o.ohneGegenprobe && !gesamt.probleme.length) {
     let g;
-    if (o.gegenprobeLog) g = { text: readFileSync(o.gegenprobeLog, "utf8") };
-    else g = gegenprobeAusfuehren(o.repo);
+    if (o.gegenprobeLog) {
+      g = { text: readFileSync(o.gegenprobeLog, "utf8") };
+      uebernommenBinden("Gegenprobe", "--gegenprobe-stand", o.gegenprobeStand);
+    } else {
+      g = gegenprobeAusfuehren(o.repo);
+      frischBinden("Gegenprobe");
+    }
     if (g.text === undefined) gegenprobe = { ausgefuehrt: false, grund: g.grund };
     else {
       const gl = gesamtlaufLesen(g.text);
@@ -472,18 +586,17 @@ export function hauptlauf(argv, { jetzt = () => new Date().toISOString() } = {})
   // Nachlauf nur, wenn es etwas nachzuweisen gibt.
   let nachlauf = null;
   if (klasse.isolierung.length > 0) {
-    meta.standGesamt = gesamt.wurzel && existsSync(gesamt.wurzel) ? git(gesamt.wurzel, "rev-parse", "--short=8", "HEAD") : null;
-    meta.standNach = git(o.repo, "rev-parse", "--short=8", "HEAD");
-    meta.sauber = git(o.repo, "status", "--porcelain", "--", "tor", "deploy", "pruefungen/edeploy1*", "werkzeug/tor-pruefungen.sh") === "";
-    meta.standAbweichend = !!(meta.standGesamt && meta.standNach && meta.standGesamt !== meta.standNach);
     if (o.ohneNachlauf) meta.nachlaufGrund = "--ohne-nachlauf";
     else if (o.nachlaufLog) {
       const t = readFileSync(o.nachlaufLog, "utf8");
       nachlauf = nachlaufLesen(t, null);
       meta.nachlaufQuelle = `übernommen aus ${basename(o.nachlaufLog)}`;
       meta.nachlaufSha = sha(t);
+      meta.standNach = o.nachlaufStand || "unbekannt";
+      uebernommenBinden("Nachlauf", "--nachlauf-stand", o.nachlaufStand);
     } else {
       const n = nachlaufAusfuehren(o.repo);
+      frischBinden("Nachlauf");
       if (n.text === undefined) meta.nachlaufGrund = n.grund;
       else {
         nachlauf = nachlaufLesen(n.text, n.exit);
@@ -492,6 +605,7 @@ export function hauptlauf(argv, { jetzt = () => new Date().toISOString() } = {})
       }
     }
   }
+  meta.begrenzungen = [...begr];
   const a = ausweisBilden({ gesamt, klasse, nachlauf, gegenprobe, meta });
   if (o.ausgabe) writeFileSync(o.ausgabe, `${a.markdown}\n`);
   else process.stdout.write(`${a.markdown}\n`);
