@@ -1017,6 +1017,7 @@ export async function widerrufstandFreigeben({ zustand, daten, kopien = [], akte
       + `(--kopie, die jüngste außer Haus). ${bleibt}`, 2);
   let gelesen = 0;
   /** @type {Set<string>} */ const kopieArten = new Set();
+  /** @type {Array<{art: string, id: string}>} */ const kopieLinien = [];
   /** @type {Array<{art: string, datei: string, geaendert: string}>} */ const herkunft = [];
   for (const [quelle, istKopie] of [...referenzen.map((r) => [r, false]), ...kopien.map((k) => [k, true])]) {
     for (const k of await kopienFinden([/** @type {string} */ (quelle)])) {
@@ -1024,6 +1025,7 @@ export async function widerrufstandFreigeben({ zustand, daten, kopien = [], akte
       gelesen++;
       if (istKopie) {
         kopieArten.add(k.art);
+        if (alt && typeof alt.id === "string") kopieLinien.push({ art: k.art, id: alt.id });
         herkunft.push({ art: k.art, datei: k.datei, geaendert: (await stat(k.datei)).mtime.toISOString() });
       }
       if (buecher[k.art] && k.art !== "loeschungen" && !gemeinsameHerkunft(buecher[k.art], alt))
@@ -1036,6 +1038,15 @@ export async function widerrufstandFreigeben({ zustand, daten, kopien = [], akte
   }
   if (kopiePflicht && !(kopieArten.has("codes") && kopieArten.has("konten")))
     throw new SicherungsFehler(`Kopien müssen beide Zugangsbücher (${BUECHER.codes}, ${BUECHER.konten}) enthalten. ${bleibt}`, 2);
+  /* Review R2: Eine Linie übernehmen nur mit einer Kopie der VERMERKTEN Linie, die im vorliegenden Buch ganz enthalten ist
+     (oben geprüft) — eine alte Kopie der zurückgelegten alten Linie belegt nichts. */
+  for (const art of ["codes", "konten"].filter((a) => abweichend.includes(BUECHER[a]))) {
+    const vermerkt = [ha.wert, hz.wert].map((h) => (h && h.buch && typeof h.buch[art] === "string" ? h.buch[art] : null)).filter(Boolean);
+    if (!kopieLinien.some((k) => k.art === art && vermerkt.includes(k.id)))
+      throw new SicherungsFehler(`--linie-uebernehmen: Keine Kopie von ${BUECHER[art]} aus der vermerkten (jüngsten) Linie. Eine Kopie `
+        + `der zurückgelegten Linie belegt nicht, dass nichts fehlt. Die jüngste Kopie zurücklegen bzw. vereinigen, sonst nur `
+        + `wiederherstellen --ohne-widerrufstand. ${bleibt}`, 2);
+  }
   const { marke } = W.widerrufstandMarke(/** @type {any} */ (buecher));
   const neueLinie = linieUebernehmen ? ["codes", "konten"].filter((a) => abweichend.includes(BUECHER[a])) : [];
   await protokollieren(z, { zeit: jetzt.toISOString(), befehl: "widerrufstand-freigeben", aktenzeichen: az, marke,
@@ -1833,7 +1844,9 @@ export async function wiederherstellen({ sicherung, ziel, ersetzen = false, serv
       }
       /* P0 (Review B3): „ohne Widerrufstand“ beginnt neue Buchlinien — nur das Werkzeug vermerkt sie im Höchststand (Ablage
          und Spiegel). Sonst bleibt die Ablage wie gesichert; der Server führt beim Start Ablage- und Spiegelwert zusammen. */
-      if (ohneWiderrufstand !== null)
+      /* Review R5: Ohne alte Zugänge (nichts kann aufleben) begründet das Werkzeug den Höchststand neu mit den Büchern dieses
+         Zustands — sonst sperrte der Start wegen des Höchststands der Sicherung ohne Spiegel. */
+      if (ohneWiderrufstand !== null || (stand && stand.weg === "keine-alten-zugaenge"))
         await aufOrdnern(stufe, zustandsVerz, (st) => hoechstWerkzeug({ z: zustandsVerz, store: st, neueLinie: ["codes", "konten"] }));
     } catch (e) {
       await rm(stufe, { recursive: true, force: true });

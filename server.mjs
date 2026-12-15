@@ -56,7 +56,7 @@ import { bindungErneuern, zustandPruefen, zustandsVerzeichnis, zustandsVerzeichn
 import { widerrufbuchStart, buchGeprueft } from "./server/lib/widerrufbuch.mjs";
 import { kontobuchStart, kontobuchGeprueft, KONTOBUCH_ANKER } from "./server/lib/kontowiderrufbuch.mjs";
 import { zustandRuecksprungPruefen, KEINE_KOPIE } from "./server/lib/widerrufbuchsicherung.mjs";
-import { widerrufstandBeimStart, einschraenkungenLesen, einschraenkungenNachtragen, widerrufstandRuecksprungBeimStart,
+import { widerrufstandBeimStart, einschraenkungenLesen, einschraenkungenNachtragen, widerrufstandRuecksprungBeimStart, widerrufstandHinweisEinordnen,
   widerrufstandRuecksprungUeberwachen } from "./server/lib/widerrufstand.mjs";
 import { widerrufstandTorSchliessen, widerrufstandRaeumeSperren, widerrufstandRuecksprungSperren, widerrufstandBeiRuecksprung }
   from "./server/lib/widerrufstand-tor.mjs";
@@ -526,9 +526,12 @@ widerrufstandBeiRuecksprung((r) => {
     + "Server stoppen, widerrufbuch-vereinen mit der jüngsten Kopie bzw. der festgehaltenen Referenz, dann "
     + "ablage-sicherung.mjs widerrufstand-freigeben (BETRIEBSHANDBUCH.md §5.2a).");
 });
+/* Hinweis ohne Sperre (fehlender Ablage-Höchststand) wird erst nach dem Start der Bücher eingeordnet (Review R3). */
+let ruecksprungStart = /** @type {{hinweisArt?: string}} */ ({});
+let ausAblageEingesammelt = 0;
 try {
   const r = await widerrufstandRuecksprungBeimStart(getStore({ name: "centric", consistency: "strong" }));
-  if (r.hinweis) console.error(`ALARM Widerrufstand (Hinweis, keine Sperre): ${r.hinweis}`);
+  ruecksprungStart = r;
   if (r.gesperrt && r.quelle === "festgehalten")
     console.error("ALARM Widerrufstand: Sperre nach Rücksprung besteht fort (festgehalten, nicht freigegeben). Kein Zugang außer dem "
       + "Betreiberzugang (503). Freigabe: ablage-sicherung.mjs widerrufstand-freigeben (BETRIEBSHANDBUCH.md §5.2a).");
@@ -549,6 +552,7 @@ try {
        ist aber nicht nachgezogen — ein älteres Bild auf diesen Daten nähme dort ungesperrte Codes an. */
 try {
   const r = await widerrufbuchStart(getStore({ name: "centric", consistency: "strong" }));
+  ausAblageEingesammelt += Number(r.eingesammelt) || 0;
   console.log(`Widerrufbuch: ${r.eintraege} Einträge, ${r.eingesammelt} aus der Ablage eingesammelt, ${r.nachgezogen} in der Ablage nachgezogen, ${r.marken} Marken, ${r.regime} Regime-Marken angelegt`);
 } catch (e) {
   const grund = e && e.message ? e.message : String(e);
@@ -595,6 +599,7 @@ if (ENTWICKLUNGSUMGEBUNGEN.includes(String(process.env.NODE_ENV || "").trim().to
 }
 try {
   const r = await kontobuchStart(getStore({ name: "centric", consistency: "strong" }));
+  ausAblageEingesammelt += Number(r.eingesammelt) || 0;
   console.log(`Konto-Widerrufbuch: ${r.konten} gesperrte Konten, ${r.mitglieder} entzogene Beziehungen, ${r.eingesammelt} aus der Ablage eingesammelt, ${r.nachgezogen} in der Ablage nachgezogen, ${r.laeufe} Läufe angehoben`
     /* BE-2 A1: Pflicht-Faktoren und verbrauchte Wiederherstellungscodes (nur Anzahlen). */
     + `; Faktoren: ${r.faktorpflicht} Pflicht, ${r.faktorGesperrt} nach Rücksprung gesperrt, ${r.whverbraucht} verbrauchte Wiederherstellungscodes, ${r.whNachgezogen} Faktoren nachgezogen`
@@ -642,6 +647,10 @@ try {
 }
 
 /* P0: laufende Rücksprungprüfung der Bücher (Takt, widerrufstand.mjs); setzt den Höchststand in der Ablage. */
+try {
+  const h = await widerrufstandHinweisEinordnen(ruecksprungStart, { eingesammelt: ausAblageEingesammelt });
+  if (h) console.error(`ALARM Widerrufstand (Hinweis, keine Sperre): ${h}`);
+} catch (e) { console.error(`WARNUNG Widerrufstand: Hinweis nicht eingeordnet (${e && e.message ? e.message : e})`); }
 widerrufstandRuecksprungUeberwachen(getStore({ name: "centric", consistency: "strong" }));
 
 /* S-4 (server/lib/loeschbuch.mjs, Schalter CENTRIC_LOESCHBUCH): Start mit einer älteren Ablage — alle dokumentierten

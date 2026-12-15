@@ -928,6 +928,10 @@ Startprotokoll `Passwörter: n abgelöste im Buch, m in der Ablage zurückgesetz
   diese Fassung einmal starten), **erst dann** auf das ältere Bild zurück. Nie mit dem
   Werkzeug eines älteren Bildes wiederherstellen und gleich das ältere Bild starten — dann
   lebt ein widerrufener Code wieder auf (Gegenprobe im Test).
+  **Widerrufstand-Sperre (P0):** Ein Bild vor P0 kennt die Sperre nach einem Rücksprung nicht und **ignoriert sie** —
+  es öffnet alle Zugänge wieder. Bei offener Sperre (`ALARM Widerrufstand`, `zustand/widerrufstand-sperre.json` ohne
+  `freigabe`) daher **kein Zurückrollen auf ein Bild vor P0**; erst freigeben (BETRIEBSHANDBUCH.md §5.2a). Geschützt ist nur
+  mit einem Bild ab P0.
 - **Widerruf und Buch:** Ein Widerruf wirkt sofort in `data/` (Sperre, Sitzungen enden),
   erst danach wird das Buch geschrieben. Antwortet die App mit „Widerruf wirksam,
   Widerrufbuch nicht beschrieben“ oder meldet `/gesund` die Prüfung `widerrufbuch`:

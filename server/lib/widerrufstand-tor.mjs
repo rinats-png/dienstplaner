@@ -99,8 +99,15 @@ export function widerrufstandBuchGeschrieben() {
 /** @param {() => unknown} fn @returns {() => void} */
 export function widerrufstandBeiBuchGeschrieben(fn) { geschrieben.add(fn); return () => { geschrieben.delete(fn); }; }
 
+/* Hinweis ohne Sperre (Review R3, widerrufstand.mjs): für /gesund, Laufzeit des Prozesses. */
+/** @type {string|null} */
+let hinweis = null;
+/** @param {string} text */
+export function widerrufstandHinweisSetzen(text) { hinweis = String(text).slice(0, 400); }
+export const widerrufstandHinweis = () => hinweis;
+
 /** Nur Prüfungen (NODE_ENV=test): Tor, Raumsperren und Rücksprung zurücksetzen. */
 export function widerrufstandTorZuruecksetzen() {
   if (process.env.NODE_ENV !== "test") return;
-  zu = false; gesperrt.clear(); ruecksprung = null; hoerer.clear(); festhalter.clear(); geschrieben.clear(); TOR_GRUND = START_GRUND;
+  zu = false; gesperrt.clear(); ruecksprung = null; hinweis = null; hoerer.clear(); festhalter.clear(); geschrieben.clear(); TOR_GRUND = START_GRUND;
 }

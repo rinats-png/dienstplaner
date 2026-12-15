@@ -956,12 +956,24 @@ und als Vermerk in der Ablage; **ein Neustart hebt sie nicht auf.** Aufheben, be
     node werkzeug/ablage-sicherung.mjs widerrufstand-freigeben --zustand /zustand --daten /data \
         --aktenzeichen <AZ> --kopie <Kopie>
 
-`--daten` ist Pflicht (kein Standard). Fehlt der Höchststand an beiden Orten (neuer Host mit einer Sicherung, die noch
+Die Ablage muss genannt sein: am Host mit `--daten`, im Container genügt `CENTRIC_DATEN=/data` (`docker compose run`);
+einen stillen Standard gibt es nicht. Fehlt der Höchststand an beiden Orten (neuer Host mit einer Sicherung, die noch
 keinen trug), weist die Freigabe ab; nur bewusst mit `--ohne-hoechststand`. Eine abweichende Buchlinie nur mit
-`--linie-uebernehmen` und Kopie. Was fehlt und in keiner Kopie steht, ist nicht nachweisbar — dann bleibt nur
-`wiederherstellen … --ohne-widerrufstand`. Fehlt nur der Höchststand in der Ablage (z. B. `data/` beim Rückweg oder
-ohne `--zustand` zurückgelegt), prüft der Server gegen den Spiegel und meldet nur
-`ALARM Widerrufstand (Hinweis, keine Sperre)`. Grenze: Wer `data/` und `zustand/` gemeinsam zurücksetzen kann, hebelt jede
+`--linie-uebernehmen` und einer Kopie **der vermerkten (jüngsten) Linie**, die ganz enthalten ist; eine Kopie der
+zurückgelegten älteren Linie genügt nicht. Einfacher ist meist, die jüngste Kopie zurückzulegen. Was fehlt und in keiner
+Kopie steht, ist nicht nachweisbar — dann bleibt nur `wiederherstellen … --ohne-widerrufstand`. Die Freigabe löscht
+zuerst den Sperrvermerk in der Ablage, dann gibt sie die Datei frei; bricht sie dazwischen ab, startet der Server gesperrt,
+und dieselbe Freigabe ist zu wiederholen. Ein Vermerk in der Ablage sperrt immer, gleich was die Datei sagt.
+
+Fehlt nur der Höchststand in der Ablage, prüft der Server gegen den Spiegel, sperrt nicht und meldet
+`ALARM Widerrufstand (Hinweis, keine Sperre)`; `/gesund` steht bis zum nächsten Start auf Warnung. Zwei Lagen:
+„die Bücher tragen alles aus der Ablage“ — Rückweg (älteres `data/`) oder gelöschter Ablage-Höchststand, unbedenklich;
+„Zustand möglicherweise älter als die Ablage“ — die Ablage kannte Widerrufe, die die Bücher nicht trugen (sie sind jetzt
+eingesammelt). Dann die Bücher mit `widerrufbuch-pruefen --vorher <jüngste Kopie>` prüfen und, falls etwas fehlt,
+`widerrufbuch-vereinen`. Die Unterscheidung beruht darauf, was die Ablage kennt; Widerrufe, die nur in einem Buch stehen
+(z. B. abgelöste Passwörter), zeigt sie nicht. Wiederherstellung einer Sicherung **ohne alte Zugänge** (Weg
+„keine-alten-zugaenge“) in einen neuen Zustand: Das Werkzeug begründet den Höchststand mit den Büchern neu, der Server
+startet ohne Sperre (nichts kann aufleben). Grenze: Wer `data/` und `zustand/` gemeinsam zurücksetzen kann, hebelt jede
 lokale Erkennung aus; dort schützt nur die Kopie außer Haus. Neue Buchlinien beginnen nur die Werkzeuge
 (`…-neu`, `--ohne-widerrufstand`).
 
