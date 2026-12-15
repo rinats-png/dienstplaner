@@ -5,7 +5,8 @@
    F2 „Was bedeutet dieser Befund?“ für einen Befund der Planprüfung (Kennung wie in der Prüfansicht).
 
    Deterministisch aus Satzbausteinen und den Zahlen der Engine. Kein Modell, kein Gateway, kein Anbieter; nichts wird
-   geschrieben, eingeteilt oder versendet. Die Fundstelle (Rechtsgrundlage) zeigt die Prüfansicht selbst; hier steht keine.
+   geschrieben, eingeteilt oder versendet. Die Fundstelle (Rechtsgrundlage) zeigt die Prüfansicht selbst; der übernommene Befundwortlaut nennt teils Vorschriften, deshalb
+   trägt jede Antwort den Hinweis „rechtlich nicht geprüft“ (ERKLAERER_TEXT).
 
    Reihenfolge (jede Stufe verweigert im Zweifel):
    1  Schalter (zwei Ebenen, Vorgabe aus) — vor allem anderen.
@@ -34,7 +35,7 @@ class AusFehler extends KiFehler {
 }
 
 export const ERKLAERER_PERSONEN = 400;
-export const ERKLAERER_TEXT = "Diese Erklärung ist aus den Planregeln berechnet. Eine ausformulierte Fassung ist derzeit nicht verfügbar.";
+export const ERKLAERER_TEXT = "Diese Erklärung ist aus den hinterlegten Planregeln berechnet und rechtlich nicht geprüft. Eine ausformulierte Fassung ist derzeit nicht verfügbar.";
 
 /** Befundarten, deren Wortlaut (Zahlen, Dienste) übernommen wird. Alles andere: nur der feste Satz. */
 export const MIT_WORTLAUT = Object.freeze(["fachkraft", "besetzung", "qualifikation", "aufgabe", "ruhezeit", "folge", "nachtfolge",

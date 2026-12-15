@@ -96,6 +96,7 @@ import { resturlaubHinweisNieHinaus } from "./resturlaub-hinweise.mjs";
 import { istTestOderDemoraum, testraumMailFrei, testraumMailTagMax, testraumMailGesamtMax } from "./testraum.mjs";
 import { mailbestaetigungModus, adresseBestaetigt, bestaetigungEntfernen } from "./mailbestaetigung.mjs";
 import { aktivePerson } from "./personengueltig.mjs";
+import { ohneKennungEindeutig } from "./erstbefuellung.mjs";
 import { bindungEntwertet } from "./betriebsfolge.mjs";
 import { widerrufstandZuFuer } from "./widerrufstand-tor.mjs";
 
@@ -215,6 +216,35 @@ export async function pushAbmelden(store, raum, bestand, mandantId, personId, ge
   if (await diesesGeraet(neu)) await store.delete(neu).catch(() => {});
   if (eindeutig && await diesesGeraet(altPushSchluessel(raum, personId)))
     await store.delete(altPushSchluessel(raum, personId)).catch(() => {});
+}
+
+/**
+ * AU-3 (Audit 15.12.2026): Wird der Zugangscode einer Person gesperrt, endet auch die Push-Anmeldung der Person — sonst
+ * ginge jede Mitteilung weiter an das Gerät des gesperrten Zugangs. Es gilt die Anmeldung der Person (je Person ein Gerät,
+ * keine Zuordnung zum Code); sie wird wie beim Abmelden entfernt (neuer und, wenn die Kennung im Raum eindeutig ist,
+ * alter Schlüssel). Wer weiter einen anderen gültigen Zugang hat, meldet das Gerät neu an (strenger, nie weiter).
+ * Konten ohne Person bleiben unberührt; der Betrieb kommt aus `mandantId`, ohne Kennung nur bei eindeutiger Stelle (ohneKennungEindeutig).
+ * @param {any} store
+ * @param {any[]} konten  die gesperrten Konten (Raum `bestand`, Betrieb, Person)
+ * @param {(raum: string) => Promise<any>} bestandVon  liefert den Bestand des Raums (oder null)
+ * @returns {Promise<number>} wie vielen Personen die Anmeldung entzogen wurde
+ */
+export async function pushDerGesperrtenEntfernen(store, konten, bestandVon) {
+  const raeume = new Map();
+  let n = 0;
+  for (const k of konten) {
+    if (!istObjekt(k) || typeof k.bestand !== "string" || !k.bestand || k.person === null || k.person === undefined || k.person === "") continue;
+    if (!raeume.has(k.bestand)) raeume.set(k.bestand, await Promise.resolve(bestandVon(k.bestand)).catch(() => null));
+    const bestand = raeume.get(k.bestand);
+    const ms = bestand && Array.isArray(bestand.mandanten) ? bestand.mandanten : [];
+    /* Ohne Kennung nur nach der Bindungsregel (W243/W225): genau ein Betrieb an Stelle 0, sonst wird nichts geraten. */
+    const mandantId = typeof k.mandantId === "string" && k.mandantId ? k.mandantId
+      : (ohneKennungEindeutig(bestand, k.betrieb) ? ms[0].id : null);
+    if (typeof mandantId !== "string" || !mandantId) continue;
+    await pushAbmelden(store, k.bestand, bestand, mandantId, String(k.person));
+    n += 1;
+  }
+  return n;
 }
 
 /** Was die Person für diese Art bekommen möchte (ohne Prüfung der Wege). */

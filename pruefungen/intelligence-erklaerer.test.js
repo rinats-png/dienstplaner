@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { befundErklaeren } from "../server/lib/intelligence/funktionen/erklaerer.mjs";
+import { befundErklaeren, ERKLAERER_TEXT } from "../server/lib/intelligence/funktionen/erklaerer.mjs";
 import { pruefen } from "../server/lib/engine/befunde.mjs";
 import { BefundErklaerung, ZellenErklaerung, Erklaerung, erklaerungHolen, ERKLAERER_TEXTE } from "../src/ansichten/intelligence/Erklaerer.jsx";
 
@@ -206,6 +206,16 @@ describe("E4 Inhalt", () => {
       expect(z.befunde.map((b) => b.art)).toContain("ruhezeit");
     });
     expect((await erklaere(T.pl, RUHE)).http).toBe(404);
+  });
+  it("jede Antwort trägt den Hinweis „rechtlich nicht geprüft“ (der Befundwortlaut nennt teils Vorschriften), auch ohne Befund (I4)", async () => {
+    expect(ERKLAERER_TEXT).toMatch(/[Rr]echtlich nicht geprüft/);
+    const zelle = await erklaere(T.lt);
+    expect(zelle.zusammenfassung.text).toMatch(/[Rr]echtlich nicht geprüft/);
+    await mitRuhe(async () => {
+      const r = await erklaere(T.pl, RUHE);
+      expect(r.zusammenfassung.text).toMatch(/[Rr]echtlich nicht geprüft/);
+      expect(renderToStaticMarkup(h(Erklaerung, { ergebnis: r }))).toMatch(/[Rr]echtlich nicht geprüft/);
+    });
   });
   it("Schutz-, Einschränkungs- und Abwesenheitsbefunde übernehmen nie den Wortlaut", () => {
     for (const art of ["schutz", "einschraenkung", "vorsorge", "abwesend", "ueberlappung", "nachweis", "sperre", "entgelt", "neu-und-unbekannt"]) {

@@ -24,7 +24,8 @@
      8. Kind-/Faden   Parser (CSV, XLSX), Schichtprüfung, Planer (Vorschlag, Verbessern) rechnen wirklich
      9. Sicherheitsköpfe der Oberfläche (CSP, HSTS, nosniff, Rahmen, Referrer, Permissions)
     10. Statik der Oberfläche: alle in index.html, CSS, Skripten (Lazy-Chunks), Manifest und dist/assets referenzierten Dateien
-                      (CSS, Schriften, Chunks, Icons, sw.js) antworten mit HTTP 200
+                      (CSS, Schriften, Chunks, Icons, sw.js) antworten mit HTTP 200; 10b jeder Brotli-Zwilling (*.br) entpackt zum
+                      Original und wird mit Accept-Encoding br unverändert ausgeliefert
 
    Umgebung (nur für Prüfungen außerhalb des Containers): CENTRIC_ABBILD_WURZEL (Vorgabe /app), CENTRIC_ABBILD_BASIS
    (Vorgabe http://127.0.0.1:3000). Der Container braucht CENTRIC_ADMIN (Verwalterschlüssel, Wegwerfwert).
@@ -32,6 +33,7 @@
    ========================================================================== */
 
 import { readdirSync, readFileSync, existsSync, statSync } from "node:fs";
+import { brotliDecompressSync } from "node:zlib";
 import { builtinModules } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -46,11 +48,15 @@ const GESAMTZEIT = 420_000;
    fehlschlägt und dabei eine Antwort zeigt. Bekannte Werte werden ersetzt, dazu Felder mit sprechendem Namen und lange Hex-/Zeichenfolgen. */
 const GEHEIM = new Set(ADMIN.length >= 8 ? [ADMIN] : []);
 const merke = (...w) => { for (const x of w) if (typeof x === "string" && x.length >= 8) GEHEIM.add(x); };
+const KENNUNG = /^[A-Za-z][A-Za-z_-]{2,}$/;   // Fehlerkennung wie keine-berechtigung oder PRUEFUNG_FEHLGESCHLAGEN: keine Ziffern, keine Sonderzeichen
 const maskiere = (eingabe) => {
   let t = String(eingabe);
   for (const g of GEHEIM) t = t.split(g).join("***");
   return t
-    .replace(/("[^"]*(?:zugangscode|code|token|passwort|geheimnis|secret|schluessel|nachweis|otpauth|uri)[^"]*"\s*:\s*")[^"]*(")/gi, "$1***$2")
+    .replace(/("[^"]*(?:zugangscode|token|passwort|geheimnis|secret|schluessel|nachweis|otpauth)[^"]*"\s*:\s*")[^"]*(")/gi, "$1***$2")
+    /* „code“ ist bei den Server-Antworten meist die Fehlerkennung ("code":"keine-berechtigung") und soll lesbar bleiben; ein Wert mit
+       Ziffern oder anderen Zeichen gilt als Code und wird ersetzt. Die in Antworten gelernten Codes sind oben schon bekannt. */
+    .replace(/("code"\s*:\s*")([^"]*)(")/gi, (m, a, wert, z) => (KENNUNG.test(wert) ? m : `${a}***${z}`))
     .replace(/otpauth:\/\/\S+/gi, "otpauth://***")
     .replace(/\b[0-9a-f]{32,}\b/gi, "***")
     .replace(/\b[A-Za-z0-9_-]{40,}(\.[a-z0-9]{2,5})?(?![\w-])/g, (m, endung) => (endung ? m : "***"));   // Dateinamen mit Endung bleiben lesbar
@@ -79,7 +85,7 @@ async function http(f, pfad, { methode = "GET", token, rumpf, kopf = {} } = {}) 
     const text = await a.text();
     let d = {};
     try { d = JSON.parse(text); } catch { /* kein JSON */ }
-    if (d && typeof d === "object") merke(d.token, d.zugangscode, d.code, ...(Array.isArray(d.zugaenge) ? d.zugaenge.map((z) => z && z.code) : []));
+    if (d && typeof d === "object") merke(d.token, d.zugangscode, typeof d.code === "string" && KENNUNG.test(d.code) ? undefined : d.code, ...(Array.isArray(d.zugaenge) ? d.zugaenge.map((z) => z && z.code) : []));
     return { status: a.status, d: d && typeof d === "object" ? d : {}, text: maskiere(text).slice(0, 120), kopf: a.headers };
   } catch (e) { return { status: 0, d: {}, text: kurz(e), kopf: new Headers() }; }
 }
@@ -430,6 +436,38 @@ abschnitt("10 Statik der Oberfläche (alle referenzierten Dateien über HTTP)");
     fehlend.length === 0, `${fehlend.length} fehlen: ${fehlend.slice(0, 6).join("; ")}`);
   for (const f of fehlend.slice(0, 20)) console.log(`        fehlt: ${f}`);
   pruef("Abfragegrenze nicht erreicht", warteschlange.length === 0);
+}
+
+/* ---- 10b. Brotli-Zwillinge (*.br) ------------------------------------------------------------------------------ */
+/* Browser holen die Oberfläche mit „Accept-Encoding: br“ und bekommen dann den Zwilling; ein leerer oder zerbrochener Zwilling
+   bliebe bei der Abfrage ohne br unbemerkt. Darum: jeder Zwilling unter dist/ (1) entpackt auf der Platte zu genau dem Original und
+   (2) wird mit „Accept-Encoding: br“ über HTTP abgefragt und liefert (entpackt) dieselben Bytes wie das Original. */
+abschnitt("10b Brotli-Zwillinge (*.br, Abfrage mit Accept-Encoding br)");
+{
+  const dist = path.join(WURZEL, "dist");
+  const zwillinge = lauf(dist).filter((f) => f.endsWith(".br"));
+  const defekt = [];
+  for (const z of zwillinge.slice(0, 400)) {
+    const original = z.slice(0, -3);
+    const rel = `/${path.relative(dist, original).split(path.sep).join("/")}`;
+    let soll;
+    try { soll = readFileSync(original); } catch { defekt.push(`${rel} (Original fehlt)`); continue; }
+    try {
+      const roh = readFileSync(z);
+      if (roh.length === 0) { defekt.push(`${rel}.br (leer)`); continue; }
+      if (!brotliDecompressSync(roh).equals(soll)) { defekt.push(`${rel}.br (entpackt nicht gleich dem Original)`); continue; }
+    } catch (e) { defekt.push(`${rel}.br (nicht entpackbar: ${kurz(e)})`); continue; }
+    try {
+      const a = await rohFetch(BASIS + rel, { redirect: "manual", headers: { "accept-encoding": "br" }, signal: AbortSignal.timeout(ZEIT) });
+      const puffer = Buffer.from(await a.arrayBuffer());
+      if (a.status !== 200) defekt.push(`${rel} (mit br: ${a.status})`);
+      else if (!puffer.equals(soll)) defekt.push(`${rel} (mit br: ${puffer.length} Bytes statt ${soll.length})`);
+    } catch (e) { defekt.push(`${rel} (mit br: ${kurz(e)})`); }
+  }
+  pruef(`alle Brotli-Zwillinge sind gültig und werden mit Accept-Encoding br unverändert ausgeliefert (${zwillinge.length} Zwillinge)`,
+    defekt.length === 0, `${defekt.length} defekt: ${defekt.slice(0, 6).join("; ")}`);
+  for (const f of defekt.slice(0, 20)) console.log(`        defekt: ${f}`);
+  pruef("Zahl der Zwillinge unter der Grenze", zwillinge.length <= 400);
 }
 
 console.log(fehler ? `ABBILD FEHLGESCHLAGEN (${fehler})` : "ABBILD OK");

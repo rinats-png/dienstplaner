@@ -14,8 +14,9 @@ import { RANGFOLGE } from "../lib/engine/planer.mjs";
 
      GET /api/governance   { stand, erklaerblatt, aenderungsblatt }
 
-   Vorgabe AUS: die Konstante GOVERNANCE_AN (aus = 404 vor jeder Prüfung, `config.aktiv`); die Einsicht für den Betriebsrat
-   wird erst nach rechtlicher Prüfung aktiviert. Nur Leitung, Planung und Betriebsrat nach der WIRKSAMEN Rolle (wie die
+   Vorgabe AUS: die Konstante GOVERNANCE_AN (aus = 404 vor jeder Prüfung, `config.aktiv`). Sie sperrt die ganze Route für alle
+   drei Rollen (Leitung, Planung, Betriebsrat), nicht nur die Einsicht des Betriebsrats; die Aktivierung folgt erst nach der
+   rechtlichen Prüfung und der Betreiberentscheidung. Nur Leitung, Planung und Betriebsrat nach der WIRKSAMEN Rolle (wie die
    Transparenzansicht); Raum und Betrieb stammen nur aus der Sitzung. Nur Angaben über die Systeme und ihre Einstellungen,
    keine Personen-, Plan- oder Leistungsdaten. Kein Modell, kein Netz, kein Schreiben.
    ========================================================================== */
