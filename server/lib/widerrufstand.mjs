@@ -466,8 +466,9 @@ async function buecherOhneFehler(verz) {
 }
 
 /**
- * Höchststand gegen Bücher: Wie viele Einträge fehlen (nur dieselbe Buchlinie; eine neue Linie entsteht allein durch
- * `…-neu` im Werkzeug)?
+ * Höchststand gegen Bücher: Wie viele Einträge fehlen (nur dieselbe Buchlinie, erkennbar an der eigenen Kennung `id`;
+ * eine neue Linie entsteht allein durch `…-neu` bzw. „ohne Widerrufstand“ im Werkzeug, die frühere Kennungen nur in
+ * `ids` übernehmen)?
  * @param {any} hoechst @param {Record<string, any>} buecher
  * @returns {{fehlend: number, buecher: string[]}}
  */
@@ -479,7 +480,7 @@ export function hoechststandFehlend(hoechst, buecher, eintragZahl, BUECHER) {
     const b = buecher[art];
     if (!b || !Number.isInteger(hoechst[art])) continue;
     const linie = istMap(hoechst.buch) ? hoechst.buch[art] : undefined;
-    if (typeof linie === "string" && !(Array.isArray(b.ids) && b.ids.includes(linie))) continue;
+    if (typeof linie === "string" && linie !== b.id) continue;
     const z = eintragZahl(b, art);
     if (hoechst[art] > z) { fehlend += hoechst[art] - z; welche.push(BUECHER[art]); }
   }
@@ -498,7 +499,7 @@ export function hoechststandNeu(hoechst, buecher, eintragZahl) {
     if (typeof linien[art] !== "string") {
       /* Älterer Vermerk ohne Linie (widerrufbuchsicherung.mjs): Linie ergänzen, Zahl nie verkleinern. */
       linien[art] = b.id; neu[art] = Math.max(Number.isInteger(neu[art]) ? neu[art] : 0, z); anders = true;
-    } else if (!(Array.isArray(b.ids) && b.ids.includes(linien[art]))) {
+    } else if (linien[art] !== b.id) {
       /* Neue Linie (`…-neu` im Werkzeug, bei stehendem Server): neu beginnen. */
       linien[art] = b.id; neu[art] = z; anders = true;
     } else if (!(Number.isInteger(neu[art]) && neu[art] >= z)) { neu[art] = z; anders = true; }
