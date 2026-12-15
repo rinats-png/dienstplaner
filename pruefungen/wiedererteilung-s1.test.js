@@ -1666,4 +1666,76 @@ describe("S1: Austritt im Widerrufbuch und die übrigen Zugangswege", () => {
     const r = await anlegen();
     expect(r.ok, JSON.stringify(r)).toBe(false);
   }, LIMIT);
+
+  /* Mutationsprüfung mu1: Ein Austritt „ab heute“ im Buch gilt noch nicht (der Tag zählt noch zur Zugehörigkeit); ab gestern
+     gilt er. Gleiche Grenze in der Einladung (einladungen.mjs) und im Plan des Werkzeugs (austrittImBuch). */
+  it("mu1: Austritt im Buch ab heute hält Einladung und Entsperren nicht auf, ab gestern schon", async () => {
+    const gestern = new Date(Date.parse(`${HEUTE}T00:00:00Z`) - TAG).toISOString().slice(0, 10);
+    const heute = await planungRuht("buchab-heute", { konto: true });
+    await buchAustrittNachtragen(heute.raum, HEUTE);
+    const ein = await heute.einladen2();
+    expect(ein.ok, JSON.stringify(ein)).toBe(true);
+    expect(await buchZeilen(heute.raum), "die Austrittszeile bleibt, nur die Ruhe endet").toEqual(["austritt"]);
+    const spaeter = new Date(Date.parse(`${HEUTE}T00:00:00Z`) + 60 * TAG).toISOString().slice(0, 10);
+    const fern = await planungRuht("buchab-spaeter", { konto: true });
+    await buchAustrittNachtragen(fern.raum, spaeter);
+    const fernEin = await fern.einladen2();
+    expect(fernEin.ok, "ein erst künftiger Austritt hält die Einladung nicht auf: " + JSON.stringify(fernEin)).toBe(true);
+    expect(await buchZeilen(fern.raum)).toEqual(["austritt"]);
+    const frueher = await planungRuht("buchab-gestern", { konto: true });
+    await buchAustrittNachtragen(frueher.raum, gestern);
+    const nein = await frueher.einladen2();
+    expect(nein.ok).toBe(false);
+    expect(nein.status).toBe(409);
+    expect(await buchZeilen(frueher.raum)).toEqual(["austritt", "ruht"]);
+
+    for (const [ab, erlaubt] of [[HEUTE, true], [gestern, false]]) {
+      const l = await betrieb(`buchab-entsperren-${erlaubt}`);
+      await sperren(l.raum);
+      await aktivieren(l.raum);
+      await buchAustrittNachtragen(l.raum, ab);
+      const wunsch = { raum: l.raum, mandantId: "m1", personId: "p_2", art: "entsperren", anfrageAm: HEUTE };
+      if (erlaubt) expect((await L.planErmitteln(Z.laden(), wunsch)).art).toBe("entsperren");
+      else await expect(L.planErmitteln(Z.laden(), wunsch)).rejects.toThrow(/Austritt/);
+    }
+  }, LIMIT);
+});
+
+/* ==========================================================================
+   Mutationsprüfung mu1 (Stabilisierung 15.12.2026): Grenzwerte der Zustimmungsfrist und der Umgebungsprüfung des
+   Werkzeugs, die die Tests bisher nur weit von der Grenze entfernt prüften.
+   ========================================================================== */
+describe("Mutationsprüfung mu1: Zustimmungsfrist und Umgebung", () => {
+  const tagVor = (n) => new Date(Date.parse(`${HEUTE}T00:00:00Z`) - n * TAG).toISOString().slice(0, 10);
+
+  it("die Zustimmung darf genau 14 Tage alt sein, einen Tag älter nicht", async () => {
+    expect(L.ZUSTIMMUNG_TAGE).toBe(14);
+    const l = await betrieb("zustfrist");
+    await versehen(l);
+    const args = angaben({ raum: l.raum }).map((x, i, a) => (a[i - 1] === "--anfrage-am" ? tagVor(20) : x));
+    const v = await werkzeug(["vorschau", ...args]);
+    expect(v.ok, v.text).toBe(true);
+    const befehl = (zustimmung, aktenzeichen) => ["ausfuehren", ...args, "--kanal", kanaele(v)[0], "--zustimmung-am", zustimmung,
+      "--aktenzeichen", aktenzeichen, "--bestaetigung", abdruck(v)];
+    const alt = await werkzeug(befehl(tagVor(15), "AZ-zustfrist-15"));
+    expect(alt.ok, alt.text).toBe(false);
+    expect(alt.text).toMatch(/älter als 14 Tage/);
+    expect(await L.vorgangsbuchLesen()).not.toContainEqual(expect.objectContaining({ aktenzeichen: "AZ-zustfrist-15" }));
+    const genau = await werkzeug(befehl(tagVor(14), "AZ-zustfrist-14"));
+    expect(genau.ok, genau.text).toBe(true);
+    expect(neuerCode(genau)).toBeTruthy();
+  }, LIMIT);
+
+  it("Umgebung unvollständig (Daten, Zustand oder Pfeffer fehlen): nichts geschieht, auch keine Abfrage der Codes", async () => {
+    const l = await betrieb("umgebung");
+    await versehen(l);
+    for (const fehlt of ["CENTRIC_DATEN", "CENTRIC_ZUSTAND", "CENTRIC_PFEFFER"]) {
+      let gefragt = false;
+      const r = await W.ausfuehren(["vorschau", ...angaben({ raum: l.raum })], { ...process.env, [fehlt]: "" },
+        { eingabe: async () => { gefragt = true; return { code: "x", totp: "y" }; }, terminal: true });
+      expect(r.ok, fehlt).toBe(false);
+      expect(r.text, fehlt).toMatch(/müssen gesetzt sein/);
+      expect(gefragt, `${fehlt}: keine Abfrage`).toBe(false);
+    }
+  }, LIMIT);
 });
