@@ -1932,4 +1932,43 @@ describe("Mutationsprüfung mu1: Planung des Werkzeugs, Zugänge und Kanäle", (
     } finally { spion.mockRestore(); }
     expect((await L.planErmitteln(Z.laden(), wunsch)).abdruck, "Gegenprobe: wieder lesbar").toBeTruthy();
   }, LIMIT);
+
+  it("Konto zuordnen: ein Konto im Widerrufbuch wird nicht zugeordnet; ebenso keines, das in diesem Raum einer anderen Person gehört (auch nicht entzogen)", async () => {
+    const KB = await import("../server/lib/kontowiderrufbuch.mjs");
+    const l = await betrieb("mu1-konto", { zwei: false, kontoP2: true });
+    await versehen(l);
+    const gut = await vorschau({ raum: l.raum, art: "konto", email: l.k2.email });
+    expect(gut.ok, gut.text).toBe(true);
+
+    const buch = await kontoAlt("mu1-buch");
+    await KB.kontoSperreVermerken(Z.laden(), buch.id);
+    const imBuch = await vorschau({ raum: l.raum, art: "konto", email: buch.email });
+    expect(imBuch.ok).toBe(false);
+    expect(imBuch.text).toMatch(/Dieses Konto ist laut Widerrufbuch gesperrt\./);
+
+    const fremd = await kontoAlt("mu1-fremd");
+    await Z.mitgliedAnlegen(fremd.id, l.raum, "leitung", "p_1");
+    await Z.A.mitgliedschaftEntziehen(Z.laden(), fremd.id, l.raum);
+    const andere = await vorschau({ raum: l.raum, art: "konto", email: fremd.email });
+    expect(andere.ok).toBe(false);
+    expect(andere.text).toMatch(/schon einer anderen Person oder einem anderen Betrieb zugeordnet/);
+  }, LIMIT);
+
+  it("Entsperren: lässt sich die Ruhe nicht aufheben (Stand geändert), wird nichts entsperrt", async () => {
+    const l = await betrieb("mu1-ruheaufheben");
+    await sperren(l.raum);
+    await aktivieren(l.raum);
+    const v = await entsperrVorschau(l.raum);
+    expect(v.ok, v.text).toBe(true);
+    const befehl = ["entsperren", ...entsperrAngaben(l.raum), "--kanal", kanaele(v)[0], "--zustimmung-am", HEUTE,
+      "--aktenzeichen", "AZ-mu1-ruheaufheben", "--bestaetigung", abdruck(v)];
+    const spion = vi.spyOn(Z.B, "ruheAufheben").mockResolvedValue({ ok: false });
+    try {
+      const r = await werkzeug(befehl);
+      expect(r.ok).toBe(false);
+      expect(r.text).toMatch(/Die Ruhe ließ sich nicht aufheben \(Stand geändert\)\. Nichts entsperrt\./);
+    } finally { spion.mockRestore(); }
+    expect((await personVon(l.raum)).zugangRuht, "die Ruhe bleibt").toBe(true);
+    expect((await anmeldenMitCode(l.code)).status, "der Zugang bleibt zu").not.toBe(200);
+  }, LIMIT);
 });
