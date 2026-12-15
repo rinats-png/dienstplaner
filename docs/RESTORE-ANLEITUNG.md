@@ -124,7 +124,10 @@ der Kopie außerhalb des Hosts sind dort nicht Teil.
    Den Satz aus der Kopie außerhalb holen und mit `ablage-sicherung.mjs pruefen` prüfen.
 2. **Mit Kopie der Widerrufbücher** (Widerrufbuch-Sicherung, BETRIEB-SICHERUNG §7): ein Schritt mit
    `wiederherstellen --sicherung … --ziel /data --zustand /zustand --widerrufbuch-kopie <Kopie> --widerrufstand <Marke>`
-   (die Marke steht bei der Kopie, BETRIEBSHANDBUCH.md §5.2a).
+   (die Marke steht bei der Kopie, BETRIEBSHANDBUCH.md §5.2a). Die Marke belegt nur Gleichheit, nicht Aktualität: Der
+   Server startet danach **gesperrt** (nur Betreiberzugang). Bei gestopptem Dienst mit der jüngsten Kopie außer Haus
+   `widerrufstand-freigeben --zustand /zustand --daten /data --aktenzeichen <AZ> --kopie <Kopie>` (trägt die Sicherung
+   noch keinen Höchststand: zusätzlich `--ohne-hoechststand`); weist sie ab, erst `widerrufbuch-vereinen` mit dieser Kopie.
 3. **Ohne verlässliche Kopie der Widerrufbücher:**
    `wiederherstellen --sicherung … --ziel /data --zustand /zustand --ohne-widerrufstand <Aktenzeichen>`, erst dann den
    Server starten. Kein alter Zugang gilt; Freigabe je Person (BETRIEBSHANDBUCH.md §5.2a).

@@ -148,7 +148,8 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
-import { widerrufstandTorZu, widerrufstandZuFuer, widerrufstandRaeumeZahl, TOR_GRUND } from "./widerrufstand-tor.mjs";
+import { widerrufstandTorZu, widerrufstandZuFuer, widerrufstandRaeumeZahl, TOR_GRUND, widerrufstandRuecksprung,
+  widerrufstandBuchGeschrieben } from "./widerrufstand-tor.mjs";
 
 export const KONTOBUCH_DATEI = "konto-widerrufe.json";
 export const KONTOBUCH_ANKER = "kontowiderrufbuch:anker";
@@ -568,6 +569,10 @@ function nacheinander(fn) {
 const lage = { unklar: false, nachtrag: false };
 /** Für /gesund (Prüfung „kontowiderrufbuch“). Nur Zustände, keine Kennungen. @returns {{stufe: "ok"|"warnung", text?: string}} */
 export function kontoWiderrufbuchLage() {
+  /* P0: Nach einem Rücksprung hebt ein Neustart nichts auf (Review B7). Stufe bewusst „warnung“, nicht „kritisch“: /gesund 503
+     ließe Auslieferungskontrollen auf ein älteres Abbild zurückgehen, das die Sperre nicht kennt. */
+  if (widerrufstandRuecksprung()) return { stufe: "warnung", text: `${TOR_GRUND}: nur der Betreiberzugang gilt. Ein Neustart hebt `
+    + "die Sperre NICHT auf — Server stoppen, widerrufbuch-vereinen, widerrufstand-freigeben (BETRIEBSHANDBUCH.md §5.2a)" };
   if (widerrufstandTorZu()) return { stufe: "warnung", text: `${TOR_GRUND}: nur der Betreiberzugang gilt, beheben und neu starten (BETRIEBSHANDBUCH.md §5.2a)` };
   const raeume = widerrufstandRaeumeZahl();
   if (raeume) return { stufe: "warnung", text: `${TOR_GRUND}: ${raeume} Raum/Räume gesperrt, beheben und neu starten (BETRIEBSHANDBUCH.md §5.2a)` };
@@ -670,6 +675,7 @@ async function standJetzt(store) {
   const neu = kontobuchNeu();
   kontobuchEinsammeln(neu, await ablageStand(store));
   const geschrieben = await kontobuchSchreiben(verz, neu);
+  widerrufstandBuchGeschrieben();
   await store.setJSON(KONTOBUCH_ANKER, { id: geschrieben.id });
   return geschrieben;
 }
@@ -721,6 +727,7 @@ function fortschreiben(store, aendern) {
     const geaendert = aendern(b);
     if (n || geaendert) {
       const geschrieben = await kontobuchSchreiben(verz, b);
+      widerrufstandBuchGeschrieben();
       const marke = await markeVon();
       zwischen = marke ? { marke, buch: geschrieben } : null;
     }
@@ -1110,6 +1117,7 @@ export async function kontobuchStart(store) {
     const a = await ablageStand(store);
     const eingesammelt = kontobuchEinsammeln(b, a);
     const geschrieben = eingesammelt ? await kontobuchSchreiben(verz, b) : b;
+    widerrufstandBuchGeschrieben();
     const marke = await markeVon();
     zwischen = marke ? { marke, buch: geschrieben } : null;
     await nachtragAbraeumen(store, a);

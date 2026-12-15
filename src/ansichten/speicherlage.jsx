@@ -178,6 +178,26 @@ export const SPEICHERLAGE = {
     text: "Warte einen Moment und sende dann noch einmal. Die Änderungen bleiben in diesem Reiter erhalten.",
     nochmal: true,
   },
+  /* Stabilisierung 15.12.2026 (Betreiberentscheidung 3): 503 mit Erklärung des Servers — Sperre des Widerrufstands, nicht
+     lesbarer Bestand, zu großer Betrieb. Kein „Fehler auf der Gegenseite“ und kein „zweiter Versuch hilft oft“: Ob er
+     hilft, sagt der Grund darunter. */
+  sperre: {
+    titel: "Der Server hat die Änderung nicht angenommen — sie ist noch nicht gespeichert",
+    text: "Der Server ist erreichbar, kann diese Änderung aber gerade nicht entgegennehmen. Es wurde nichts gespeichert, auch "
+      + "keine andere Änderung seit dem letzten Speichern; die Änderungen bleiben in diesem Reiter erhalten. Der Grund steht "
+      + "unten, und mit ihm, ob ein neuer Versuch hilft. Bleibt es dabei, sichere die Arbeit als Datei und verständige die "
+      + "Betriebsleitung bzw. den Betreiber.",
+    nochmal: true,
+  },
+  /* Stabilisierung 15.12.2026: 403 MONAT_ABGESCHLOSSEN — der Monat ist abgeschlossen, nicht die Rolle fehlt. */
+  monatAbgeschlossen: {
+    titel: "Der Monat ist abgeschlossen — die Änderung ist nicht gespeichert",
+    text: "Die Änderung betrifft Zeiten oder Stempel eines abgeschlossenen Monats. Das liegt nicht an deiner Rolle: Ein "
+      + "abgeschlossener Monat bleibt, wie er ist, bis die Leitung ihn wieder öffnet. Gespeichert wurde nichts, auch keine "
+      + "andere Änderung seit dem letzten Speichern. Der Grund steht unten. Die nicht gespeicherten Änderungen verwerfen und "
+      + "neu laden; vorher bei Bedarf als Datei sichern.",
+    verwerfen: true,
+  },
   unbekannt: {
     titel: "Die letzten Änderungen sind nicht gespeichert",
     text: "Woran es lag, ist von hier aus nicht zu erkennen. Ein zweiter Versuch ist "
@@ -292,7 +312,7 @@ function KontoNeuAnmeldung({ onAngemeldet }) {
    den Fokus — je Absage einmal, nicht bei jedem weiteren Speicherversuch mit demselben Grund. Netz, Sitzung und
    Serverfehler nicht: Dort tippt jemand womöglich weiter, und die Eingaben gehen beim nächsten Versuch mit. */
 export const ABSAGE_ARTEN = Object.freeze(["regel", "keinRecht", "eintragFest", "modulAus", "kalendertag", "schichtmodell",
-  "stempelStand", "ausnahmeZurueck", "abgewiesen"]);
+  "stempelStand", "ausnahmeZurueck", "abgewiesen", "monatAbgeschlossen"]);
 /* B1 (Review): Wer gerade in ein Feld tippt, behält den Fokus — die Leiste (role=alert) wird angesagt und rückt erst
    ins Bild, wenn das Feld verlassen ist. */
 const tipptGerade = () => {
