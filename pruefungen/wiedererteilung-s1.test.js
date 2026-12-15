@@ -1597,7 +1597,7 @@ describe("S1: Austritt im Widerrufbuch und die übrigen Zugangswege", () => {
     await aktivieren(raum);
     const E = await import("../server/lib/einladungen.mjs");
     const einladen2 = async () => E.einladungAusstellen(Z.laden(), { sitzung, bestand: (await raumStand(raum)).bestand, personId: "p_2" });
-    return { raum, einladen2 };
+    return { raum, einladen2, sitzung };
   }
 
   it.each([["mit E-Mail-Konto", true], ["Betrieb nur mit Zugangscodes", false]])(
@@ -1631,6 +1631,82 @@ describe("S1: Austritt im Widerrufbuch und die übrigen Zugangswege", () => {
       expect(r.status).toBe(503);
     } finally { spion.mockRestore(); }
     expect((await personVon(raum)).zugangRuht).toBe(true);
+  }, LIMIT);
+
+  /* mu1: Die Ruhe-Zweige der neuen Einladung (Betriebsstand lesen, alte Zugänge beenden, Ruhe aufheben) schlagen bei
+     jedem Fehler fehl-geschlossen aus: keine Einladung, die Ruhe bleibt. */
+  it("mu1: neue Einladung für eine ruhende Person: die alten Zugänge sind danach beendet, eine alte Einladung ersetzt", async () => {
+    const { raum, einladen2 } = await planungRuht("einladungalt", { konto: false });
+    const alt = SCH.ablageSchluessel("alt-einladungalt-planer-1846");
+    expect((await KO.kontoLesenStreng(Z.laden(), alt)).gesperrt, "vorher: ruhend, nicht endgültig beendet").toBeFalsy();
+    const r = await einladen2();
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    const danach = await KO.kontoLesenStreng(Z.laden(), alt);
+    expect(danach.gesperrt, "der alte Zugang ist beendet").toBe(true);
+    expect((await personVon(raum)).zugangRuht).toBeUndefined();
+  }, LIMIT);
+
+  it.each([
+    ["der Betriebsstand ist nicht lesbar", "bestand-lesen"],
+    ["die alten Zugänge lassen sich nicht beenden", "zurueckziehen"],
+    ["die Ruhe lässt sich nicht aufheben (Betrieb inzwischen geändert)", "ruhe-aufheben"],
+  ])("mu1: ruhende Person, %s: keine Einladung, die Ruhe bleibt", async (name, was) => {
+    const { raum, einladen2 } = await planungRuht(`einladungfehler-${was}`, { konto: false });
+    const Q = await import("../server/lib/wiedereintritt-zugaenge.mjs");
+    const meta = await import("../server/lib/einladungen.mjs");
+    const offen = async () => (await meta.offeneEinladungen(Z.laden(), { raum, mandantId: "m1", personId: "p_2" })).length;
+    const vorher = await offen();
+    /* Der erste Lesevorgang (Stand für den Aufruf) bleibt echt; erst das Lesen unter der Sperre scheitert. */
+    const echt = Z.B.bestandLesenStreng;
+    let lesen = 0;
+    const spion = was === "bestand-lesen" ? vi.spyOn(Z.B, "bestandLesenStreng")
+      .mockImplementation((...a) => (++lesen === 1 ? echt(...a) : Promise.reject(new Error("unlesbar"))))
+      : was === "zurueckziehen" ? vi.spyOn(Q, "zugaengeDerPersonenZurueckziehen").mockRejectedValue(new Error("nicht beendet"))
+        : vi.spyOn(Z.B, "ruheAufheben").mockResolvedValue({ ok: false });
+    try {
+      const r = await einladen2();
+      expect(r.ok, JSON.stringify(r)).toBe(false);
+      expect(r.status).toBe(was === "ruhe-aufheben" ? 409 : 503);
+    } finally { spion.mockRestore(); }
+    expect((await personVon(raum)).zugangRuht, "die Ruhe bleibt").toBe(true);
+    expect(await offen(), "keine Einladung entstanden").toBe(vorher);
+  }, LIMIT);
+
+  it("mu1: wer nicht ruht und schon einen Zugang hat, bekommt keine neue Einladung; ein Lesefehler der Konten ist 503", async () => {
+    const E = await import("../server/lib/einladungen.mjs");
+    const raum = Z.raum("einladungzugang");
+    await Z.betriebAnlegen(raum, { rolle: "leitung" });
+    await personAendern(raum, "p_2", (p) => { p.rolle = "planer"; });
+    await KO.kontoSchreiben(Z.laden(), SCH.ablageSchluessel("alt-einladungzugang-planer-1846"), { name: "p_2", bestand: raum, rolle: "planer",
+      person: "p_2", betrieb: 0, mandantId: "m1" });
+    const sitzung = { rolle: "leitung", bestand: raum, mandantId: "m1", person: "p_1", betrieb: 0 };
+    const stelle = async () => E.einladungAusstellen(Z.laden(), { sitzung, bestand: (await raumStand(raum)).bestand, personId: "p_2" });
+    const a = await stelle();
+    expect(a.ok, JSON.stringify(a)).toBe(false);
+    expect(a.status).toBe(409);
+    const K = await import("../server/lib/konten.mjs");
+    /* Nur das Lesen der Konten für die Prüfung „schon ein Zugang" scheitert; spätere Lesevorgänge sind echt. */
+    const spion = vi.spyOn(K, "alleKontenStreng").mockRejectedValueOnce(new Error("unlesbar"));
+    try {
+      const b = await stelle();
+      expect(b.ok, JSON.stringify(b)).toBe(false);
+      expect(b.status).toBe(503);
+    } finally { spion.mockRestore(); }
+  }, LIMIT);
+
+  it("mu1: eine ältere Einladung hat die Ruhe schon beendet und einen neuen Zugang entstehen lassen: eine Einladung nach altem Stand beendet ihn nicht", async () => {
+    const E = await import("../server/lib/einladungen.mjs");
+    const { raum, einladen2, sitzung } = await planungRuht("einladungueberholt", { konto: false });
+    const alterStand = (await raumStand(raum)).bestand;
+    expect(alterStand.mandanten[0].personen.find((p) => p.id === "p_2").zugangRuht, "der alte Stand zeigt noch die Ruhe").toBe(true);
+    const erste = await einladen2();
+    expect(erste.ok, JSON.stringify(erste)).toBe(true);
+    const neu = SCH.ablageSchluessel("neu-einladungueberholt-planer-1846");
+    await KO.kontoSchreiben(Z.laden(), neu, { name: "p_2", bestand: raum, rolle: "planer", person: "p_2", betrieb: 0, mandantId: "m1" });
+    const zweite = await E.einladungAusstellen(Z.laden(), { sitzung, bestand: alterStand, personId: "p_2" });
+    expect(zweite.ok, JSON.stringify(zweite)).toBe(false);
+    expect(zweite.status).toBe(409);
+    expect((await KO.kontoLesenStreng(Z.laden(), neu)).gesperrt, "der neue Zugang bleibt").toBeFalsy();
   }, LIMIT);
 
   /* Ein erst künftiger Austritt im Buch (die Ablage trägt ihn nicht) wird vom Plan nicht abgewiesen; dann hält allein
