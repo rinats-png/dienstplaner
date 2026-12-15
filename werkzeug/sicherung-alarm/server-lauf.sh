@@ -27,7 +27,7 @@ ALARM_CONTAINER="centric-dp-web"
 ALARM_IMAGE=""
 ALARM_REPO="$HOME/widerrufbuch-restic-repo"
 ALARM_LAGEBERICHT_VEROEFFENTLICHEN="nein"
-ALARM_SCHLUESSEL="nein"
+ALARM_SCHLUESSEL="ja"
 ALARM_DATEN="/opt/apps/centric-dienstplanung/data"
 ALARM_ZUSTAND_APP="/opt/apps/centric-dienstplanung/zustand"
 ALARM_SCHLUESSEL_MODUL="/app/server/lib/sicherungsschluessel-ablauf.mjs"
@@ -103,6 +103,12 @@ umgebung_lesen() {
   done <"$ALARM_PROD_ENV"
 }
 
+# Enthält das Anwendungsbild das Prüfmodul der Sicherungsschlüssel? Ohne Netz, ohne Einhängungen, ohne Zugangsdaten.
+modul_im_bild() {
+  timeout 30 "$DOCKER" run --rm --pull never --network none --user "$(id -u):$(id -g)" --read-only --cap-drop ALL --security-opt no-new-privileges \
+    --memory 64m --pids-limit 16 --entrypoint test "$BILD" -f "$ALARM_SCHLUESSEL_MODUL" >/dev/null 2>&1
+}
+
 lageberichtveroeffentlichen() {
   [[ "$ALARM_LAGEBERICHT_VEROEFFENTLICHEN" == ja ]] || return 0
   local quelle="$A/zustand/lagebericht.json" ziel="$ALARM_REPO/lagebericht.json" tmp
@@ -112,6 +118,35 @@ lageberichtveroeffentlichen() {
   cp -- "$quelle" "$tmp" && sync "$tmp" 2>/dev/null; mv -f -- "$tmp" "$ziel" || { rm -f -- "$tmp"; meldung_log "Lagebericht nicht veröffentlicht (Schreibfehler)"; return 1; }
 }
 
+# Fällt der Lauf selbst aus (Konfiguration, Bild, Umgebung, Frist, Werkzeug), kann er nichts mailen: Er legt dann einen
+# Lagebericht mit fester kritischer Meldung ab. Der Lenovo holt ihn, spiegelt die Meldung und nennt die Ursache, statt nur
+# "Lagebericht ausgeblieben" zu melden. Der Mailstand und die übrigen offenen Meldungen des letzten Berichts bleiben erhalten.
+ausfall_melden() {
+  local id="$1" text="$2"
+  [[ "$ALARM_LAGEBERICHT_VEROEFFENTLICHEN" == ja ]] || return 0
+  [[ "$ALARM_REPO" =~ ^/[A-Za-z0-9._/-]+$ && -d "$ALARM_REPO" && -f "$ALARM_REPO/config" ]] || return 0
+  command -v jq >/dev/null 2>&1 || return 0
+  local jetzt ziel="$ALARM_REPO/lagebericht.json" basis="" tmp b
+  jetzt="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  for b in "$ziel" "$A/zustand/lagebericht.json"; do
+    if [[ -s "$b" ]] && jq -e '.version == 1 and .art == "sicherung-lagebericht" and (.offen | type) == "array"' "$b" >/dev/null 2>&1; then basis="$b"; break; fi
+  done
+  tmp="$ziel.neu.$$"
+  if [[ -n "$basis" ]]; then
+    jq --arg zeit "$jetzt" --arg id "$id" --arg text "$text" '
+      ((.offen | map(select(.id == $id)) | .[0].seit) // $zeit) as $seit
+      | .zeit = $zeit | .modus = "scharf" | del(.stand)
+      | .offen = ([{id: $id, stufe: "kritisch", text: $text, seit: $seit, meldbar: true, gemeldet: false}] + [.offen[] | select(.id | startswith("serverlauf:") | not)])
+      | .ungemeldet = ([$id] + [(.ungemeldet // [])[] | select(startswith("serverlauf:") | not)])
+      | .aeltesteUngemeldet = ((.aeltesteUngemeldet // $seit))' "$basis" >"$tmp" 2>/dev/null || { rm -f -- "$tmp"; return 1; }
+  else
+    jq -n --arg zeit "$jetzt" --arg id "$id" --arg text "$text" '{version: 1, art: "sicherung-lagebericht", zeit: $zeit, lauf: 0, modus: "scharf",
+      offen: [{id: $id, stufe: "kritisch", text: $text, seit: $zeit, meldbar: true, gemeldet: false}],
+      kanaele: {mail: {letzterErfolg: null, fehlerFolge: 0, begrenzt: false}}, ungemeldet: [$id], aeltesteUngemeldet: $zeit}' >"$tmp" 2>/dev/null || { rm -f -- "$tmp"; return 1; }
+  fi
+  mv -f -- "$tmp" "$ziel" || { rm -f -- "$tmp"; return 1; }
+}
+
 haupt() {
   local modus="${1:-lauf}"
   [[ "$modus" == lauf || "$modus" == probe ]] || { meldung_log "Aufruf: server-lauf.sh [probe]"; return 2; }
@@ -119,11 +154,14 @@ haupt() {
   exec 9>"$A/lauf.sperre"
   flock -n 9 || { meldung_log "vorheriger Lauf läuft noch"; return 0; }
   konfig_lesen || return 2
-  pruefe_werte "$modus" || return 2
-  bild_bestimmen || return 5
+  pruefe_werte "$modus" || { ausfall_melden "serverlauf:konfiguration" "Der Alarmlauf auf dem Server hat eine ungültige Konfiguration und läuft nicht."; return 2; }
+  bild_bestimmen || { ausfall_melden "serverlauf:bild" "Der Alarmlauf auf dem Server findet kein Anwendungsbild (Container nicht gefunden, ALARM_IMAGE nicht gesetzt) und läuft nicht."; return 5; }
   local senden=0
   [[ "$ALARM_SENDEN" == ja || "$modus" == probe ]] && senden=1
-  ((senden)) && { umgebung_lesen || return 5; }
+  if ((senden)) && ! umgebung_lesen; then
+    ausfall_melden "serverlauf:umgebung" "Der Alarmlauf auf dem Server kann die Umgebungsdatei der Anwendung nicht lesen und läuft nicht."
+    return 5
+  fi
 
   local -a args=(run --rm --pull never --name "centric-alarm-lauf-$$" --user "$(id -u):$(id -g)" --read-only --cap-drop ALL
     --security-opt no-new-privileges --memory 192m --pids-limit 64 --cpus 0.5 --tmpfs "/tmp:rw,noexec,nosuid,size=16m"
@@ -138,9 +176,14 @@ haupt() {
   fi
   [[ "$modus" == probe ]] && werkzeug+=(--probe)
   if [[ "$ALARM_SCHLUESSEL" == ja ]]; then
-    args+=(-v "$ALARM_DATEN:/daten:ro" -v "$ALARM_ZUSTAND_APP:/zustand-app:ro" -e CENTRIC_DATEN=/daten -e CENTRIC_ZUSTAND=/zustand-app)
-    [[ -n "${CENTRIC_ABLAGE:-}" ]] || args+=(-e CENTRIC_ABLAGE=dateien)
-    werkzeug+=(--schluessel-modul "$ALARM_SCHLUESSEL_MODUL")
+    # Mit Pflicht: Ein fehlendes Prüfmodul ist eine Meldung (Übergang: einmalig als bekannte Einschränkung), nie Schweigen.
+    werkzeug+=(--schluessel-modul "$ALARM_SCHLUESSEL_MODUL" --schluessel-pflicht)
+    # Daten und Zustand der Anwendung (nur lesend) nur, wenn das Bild das Prüfmodul wirklich enthält und die Verzeichnisse da
+    # sind: Ohne Modul gäbe es nichts zu lesen, und Docker legt fehlende Verzeichnisse als root an.
+    if modul_im_bild && [[ -d "$ALARM_DATEN" && -d "$ALARM_ZUSTAND_APP" ]]; then
+      args+=(-v "$ALARM_DATEN:/daten:ro" -v "$ALARM_ZUSTAND_APP:/zustand-app:ro" -e CENTRIC_DATEN=/daten -e CENTRIC_ZUSTAND=/zustand-app)
+      [[ -n "${CENTRIC_ABLAGE:-}" ]] || args+=(-e CENTRIC_ABLAGE=dateien)
+    fi
   fi
   local rc=0
   timeout "$ALARM_FRIST_S" "$DOCKER" "${args[@]}" --entrypoint node "$BILD" "${werkzeug[@]}" || rc=$?
@@ -152,7 +195,10 @@ haupt() {
   local u
   for u in "${UMGEBUNG_NAMEN[@]}"; do unset "$u"; done
   # Der Lagebericht wird auch nach einem Versandfehler (Rückgabe 3) veröffentlicht: Er enthält gerade diese Lage.
-  if ((rc == 0 || rc == 3)); then lageberichtveroeffentlichen || true; fi
+  if ((rc == 0 || rc == 3)); then lageberichtveroeffentlichen || true
+  elif ((rc == 124)); then ausfall_melden "serverlauf:frist" "Der Alarmlauf auf dem Server wurde wegen Zeitüberschreitung abgebrochen." || true
+  elif ((rc == 4)); then ausfall_melden "serverlauf:zustand" "Der Alarmlauf auf dem Server kann seinen Zustand nicht schreiben." || true
+  else ausfall_melden "serverlauf:werkzeug" "Das Werkzeug des Alarmlaufs auf dem Server ist mit einem Fehler beendet." || true; fi
   ((rc == 0)) || meldung_log "Werkzeug endete mit Rückgabe $rc"
   return "$rc"
 }

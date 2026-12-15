@@ -81,7 +81,7 @@ abholung_anpassen() {
   sicherung="$ABH/abholen.sh.vor-$(date -u +%Y%m%dT%H%M%SZ)"
   neu="$ABH/abholen.sh.neu"
   cp -p -- "$ABH/abholen.sh" "$sicherung" || return 1
-  sed "s#--exclude='/locks/\*\*'#--exclude='/locks/**' --exclude='/lagebericht.json'#g" "$ABH/abholen.sh" >"$neu" || return 1
+  sed "s#--exclude='/locks/\*\*'#--exclude='/locks/**' --exclude='/lagebericht.json*'#g" "$ABH/abholen.sh" >"$neu" || return 1
   if ! bash -n "$neu" || [[ "$(grep -c "lagebericht.json" "$neu")" != 2 ]]; then rm -f "$neu"; echo "Abbruch: Änderung nicht stimmig, nichts geändert"; return 1; fi
   chmod --reference="$ABH/abholen.sh" "$neu" && mv -f -- "$neu" "$ABH/abholen.sh" && tat "abholen.sh angepasst (Sicherung: $sicherung)"
 }

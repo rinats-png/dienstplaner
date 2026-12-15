@@ -34,7 +34,7 @@
    (alle Kanäle ausgefallen), 4 Zustand/Lagebericht nicht schreibbar.
    ========================================================================== */
 
-import { readFile, writeFile, rename, mkdir, open, appendFile, stat, unlink } from "node:fs/promises";
+import { readFile, writeFile, rename, mkdir, open, appendFile, stat, unlink, access } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import path from "node:path";
@@ -54,6 +54,9 @@ export const GRENZEN = Object.freeze({
   entwarnungLaeufe: 2,
   kanalFehlerSchwelle: 3,
   mailsProTag: 24,
+  mailReserve: 4,             // davon nur für neue oder verschärfte kritische Meldungen
+  kanalBackoffS: 3600,        // Mailweg mit Fehlern in Folge: höchstens stündlich neu versuchen
+  lageberichtMaxOffen: 60,    // Obergrenze der Einträge im Lagebericht (Rest als Zahl)
   tagesberichtStundeUtc: 6,
   mailErfolgMaxH: 26,
   zukunftToleranzMin: 10,
@@ -150,7 +153,7 @@ function gemeinsam(k, was, st, jetzt, g, { erfolgOk = ["ok"], erlaubt = ["ok", "
   const d = st.daten;
   const t = zeitMs(d.zeit);
   if (t === null || t > jetzt + g.zukunftToleranzMin * MIN) {
-    b.push(befund(`${k}:status-zeit`, "kritisch", `Die Statusdatei ${was} trägt keine gültige oder eine zukünftige Zeit.`));
+    b.push(befund(`${k}:status-zeit`, "kritisch", `Die Statusdatei ${was} trägt keine gültige oder eine zukünftige Zeit.`, { bestaetigung: 2 })); // Uhrabweichung: kein Sofortalarm
     return { b, d: null };
   }
   if (!erlaubt.includes(d.ergebnis)) {
@@ -267,10 +270,16 @@ const SK_ZWECKE = new Set(["datensicherung", "lohnabrechnung"]);
  * dieselbe Störung.
  * @param {any} ergebnis  Rückgabe von sicherungsschluesselAblauf, oder `null` (Modul nicht verfügbar), oder `{fehler: true}`
  */
-export function schluesselBefunde(ergebnis, { pflicht = false } = {}) {
+export function schluesselBefunde(ergebnis, { pflicht = false, gesehen = false } = {}) {
   /** @type {any[]} */ const aus = [];
   if (ergebnis === null || ergebnis === undefined) {
-    aus.push(befund("sk:pruefung-nicht-verfuegbar", pflicht ? "warnung" : "hinweis", "Der Ablauf der Sicherungsschlüssel wird nicht geprüft (Prüfmodul im Abbild nicht vorhanden)."));
+    if (!pflicht) aus.push(befund("sk:pruefung-nicht-verfuegbar", "hinweis", "Der Ablauf der Sicherungsschlüssel wird nicht geprüft (Prüfmodul nicht eingerichtet oder im Abbild nicht vorhanden)."));
+    else if (!gesehen) {
+      // Übergang: Das Prüfmodul war noch nie vorhanden (Produktionsbild vor der Auslieferung des Moduls). Einmal melden, nicht erinnern.
+      aus.push(befund("sk:pruefung-nicht-verfuegbar", "warnung", "Bekannte Einschränkung: Der Ablauf der Sicherungsschlüssel wird noch nicht geprüft, weil das Prüfmodul im Abbild noch fehlt. Ablauf der Schlüssel bis dahin von Hand im Kalender führen.", { bekannt: true }));
+    } else {
+      aus.push(befund("sk:pruefung-nicht-verfuegbar", "warnung", "Der Ablauf der Sicherungsschlüssel wird nicht mehr geprüft: Das Prüfmodul fehlt im Abbild (Rückweg auf ein älteres Abbild?)."));
+    }
     return aus;
   }
   if (ergebnis.fehler === true || !istObjekt(ergebnis)) {
@@ -282,7 +291,7 @@ export function schluesselBefunde(ergebnis, { pflicht = false } = {}) {
     return aus;
   }
   const meldungen = Array.isArray(ergebnis.meldungen) ? ergebnis.meldungen : [];
-  const gesehen = new Set();
+  const schon = new Set();
   for (const m of meldungen) {
     if (!istObjekt(m) || typeof m.art !== "string") continue;
     const ref = betriebRef(String(m.raum ?? "-"), String(m.mandantId ?? "-"));
@@ -311,7 +320,7 @@ export function schluesselBefunde(ergebnis, { pflicht = false } = {}) {
       default:
         b = befund(`sk:sonstige:${ref}`, "hinweis", `Hinweis zu den Sicherungsschlüsseln des Betriebs ${ref}.`);
     }
-    if (!gesehen.has(b.id)) { gesehen.add(b.id); aus.push(b); }
+    if (!schon.has(b.id)) { schon.add(b.id); aus.push(b); }
     else {
       const vor = aus.find((x) => x.id === b.id);
       if (vor && RANG[b.stufe] > RANG[vor.stufe]) Object.assign(vor, b);
@@ -328,11 +337,10 @@ export function schluesselBefunde(ergebnis, { pflicht = false } = {}) {
 export async function schluesselPruefen(modul, ersatz = null) {
   if (ersatz) { try { return await ersatz(); } catch { return { fehler: true }; } }
   if (!modul) return null;
+  // „Fehlt“ heißt: genau diese Datei ist nicht da. Fehlt ein Untermodul, ist die Prüfung gestört, nicht abwesend.
+  try { await access(path.resolve(modul)); } catch { return null; }
   let m;
-  try { m = await import(pathToFileURL(path.resolve(modul)).href); } catch (e) {
-    const code = e && /** @type {any} */ (e).code;
-    return code === "ERR_MODULE_NOT_FOUND" || code === "ENOENT" ? null : { fehler: true };
-  }
+  try { m = await import(pathToFileURL(path.resolve(modul)).href); } catch { return { fehler: true }; }
   if (typeof m.sicherungsschluesselAblauf !== "function") return { fehler: true };
   try { return await m.sicherungsschluesselAblauf({}); } catch { return { fehler: true }; }
 }
@@ -361,13 +369,14 @@ export function lageberichtPruefen(roh) {
   };
   const ungemeldet = Array.isArray(roh.ungemeldet) ? roh.ungemeldet.filter((x) => typeof x === "string" && ID_MUSTER.test(x)).slice(0, 200) : [];
   const aeltesteUngemeldet = zeitMs(roh.aeltesteUngemeldet) === null ? null : roh.aeltesteUngemeldet;
+  const weitere = Number.isInteger(roh.weitere) && roh.weitere > 0 && roh.weitere < 1e6 ? roh.weitere : 0;
   return { ok: true, bericht: { version: VERSION, art: "sicherung-lagebericht", zeit: roh.zeit, lauf: Number.isInteger(roh.lauf) ? roh.lauf : 0,
-    modus: roh.modus === "scharf" ? "scharf" : "trocken", offen, kanaele: { mail }, ungemeldet, aeltesteUngemeldet } };
+    modus: roh.modus === "scharf" ? "scharf" : "trocken", offen, weitere, kanaele: { mail }, ungemeldet, aeltesteUngemeldet } };
 }
 
 /* ------------------------------------------------------------ Zustand und Entprellung */
 
-export const leererZustand = () => ({ version: VERSION, lauf: 0, befunde: {}, abgeschlossen: {}, kanaele: {}, mails: { tag: "", n: 0 }, tagesbericht: { letzter: 0 }, zuletzt: 0 });
+export const leererZustand = () => ({ version: VERSION, lauf: 0, befunde: {}, abgeschlossen: {}, kanaele: {}, mails: { tag: "", n: 0 }, tagesbericht: { letzter: 0 }, schluesselModulGesehen: false, zuletzt: 0 });
 
 /** Zustand aus der Datei streng prüfen; Unbrauchbares wird verworfen (lieber doppelt melden als gar nicht). */
 export function zustandNormalisieren(roh) {
@@ -393,6 +402,7 @@ export function zustandNormalisieren(roh) {
   }
   if (istObjekt(roh.mails)) z.mails = { tag: typeof roh.mails.tag === "string" && /^\d{4}-\d{2}-\d{2}$/.test(roh.mails.tag) ? roh.mails.tag : "", n: Math.floor(nat(roh.mails.n)) };
   if (istObjekt(roh.tagesbericht)) z.tagesbericht = { letzter: nat(roh.tagesbericht.letzter) };
+  z.schluesselModulGesehen = roh.schluesselModulGesehen === true;
   return { zustand: z, verworfen };
 }
 
@@ -400,7 +410,7 @@ const kopie = (x) => JSON.parse(JSON.stringify(x));
 
 /**
  * Entprellung. Rein. Ändert nichts am Zustand, was erst nach erfolgreicher Zustellung gelten darf (gemeldet).
- * @param {{id:string, stufe:string, text:string, beleg?:string, bestaetigung?:number}[]} befunde
+ * @param {{id:string, stufe:string, text:string, beleg?:string, bestaetigung?:number, bekannt?:boolean}[]} befunde
  * @returns {{zustand: any, faellig: {id:string, art:"neu"|"erinnerung"|"eskaliert"|"behoben", stufe:string, text:string, seit:number}[], offen: any[]}}
  */
 export function entprellen(befunde, zustandIn, jetzt, g = GRENZEN) {
@@ -429,10 +439,10 @@ export function entprellen(befunde, zustandIn, jetzt, g = GRENZEN) {
     if (bestaetigt && jetzt >= s.sperreBis) {
       if (s.gemeldetAm === 0) art = "neu";
       else if (RANG[f.stufe] > RANG[s.gemeldetStufe ?? "hinweis"]) art = "eskaliert";
-      else if (jetzt - s.gemeldetAm >= g.erinnerungS * 1000) art = "erinnerung";
+      else if (jetzt - s.gemeldetAm >= g.erinnerungS * 1000 && !f.bekannt) art = "erinnerung"; // bekannte Einschränkung: einmal, dann nur im Tageslagebericht
     }
     if (art) faellig.push({ id: f.id, art, stufe: f.stufe, text: f.text, seit: s.seit });
-    offen.push({ id: f.id, stufe: f.stufe, text: f.text, seit: s.seit, folge: s.folge, meldbar: bestaetigt, gemeldet: s.gemeldetAm > 0 });
+    offen.push({ id: f.id, stufe: f.stufe, text: f.text, seit: s.seit, folge: s.folge, meldbar: bestaetigt, gemeldet: s.gemeldetAm > 0, ...(f.bekannt ? { bekannt: true } : {}) });
   }
   for (const [id, s] of Object.entries(z.befunde)) {
     if (aktuell.has(id)) continue;
@@ -508,7 +518,7 @@ export function nachrichtBauen({ faellig = [], offen = [], kanaele = {}, jetzt, 
     const teile = [];
     if (neue) teile.push(`${neue} Meldung${neue === 1 ? "" : "en"}${kritisch ? ` (${kritisch} kritisch)` : ""}`);
     if (behoben) teile.push(`${behoben} behoben`);
-    const wichtig = offen.filter((o) => o.stufe !== "hinweis");
+    const wichtig = offen.filter((o) => o.stufe !== "hinweis" && !o.bekannt);
     if (tagesbericht) teile.unshift(wichtig.length ? `Tageslagebericht: ${wichtig.length} offen` : "Tageslagebericht: alles in Ordnung");
     betreff = `[CENTRIC] Sicherungsalarm (${ort}): ${teile.join(", ") || "Lagebericht"}`;
     for (const art of ["neu", "eskaliert", "erinnerung", "behoben"]) {
@@ -522,10 +532,12 @@ export function nachrichtBauen({ faellig = [], offen = [], kanaele = {}, jetzt, 
     }
     if (tagesbericht) {
       const schonGemeldet = offen.filter((o) => !faellig.some((f) => f.id === o.id));
-      const hinweise = schonGemeldet.filter((o) => o.stufe === "hinweis");
-      const sonst = schonGemeldet.filter((o) => o.stufe !== "hinweis");
+      const hinweise = schonGemeldet.filter((o) => o.stufe === "hinweis" && !o.bekannt);
+      const bekannte = schonGemeldet.filter((o) => o.bekannt);
+      const sonst = schonGemeldet.filter((o) => o.stufe !== "hinweis" && !o.bekannt);
       linien.push(wichtig.length ? "OFFENE STÖRUNGEN (Stand jetzt)" : "Es sind keine Störungen offen.");
       for (const o of sonst.slice(0, 30)) linien.push(...zeile(o, 2));
+      if (bekannte.length) { linien.push("", "BEKANNTE EINSCHRÄNKUNGEN (keine Störung, werden nicht erinnert)"); for (const o of bekannte.slice(0, 10)) linien.push(...zeile(o, 2)); }
       if (hinweise.length) { linien.push("", "HINWEISE"); for (const o of hinweise.slice(0, 10)) linien.push(...zeile(o, 2)); }
       linien.push("");
     }
@@ -678,7 +690,8 @@ const tagVon = (ms) => iso(ms).slice(0, 10);
 function mailPlatz(z, jetzt, g) {
   const tag = tagVon(jetzt);
   const n = z.mails.tag === tag ? z.mails.n : 0;
-  return { frei: n < g.mailsProTag, tag, n };
+  const reserve = Math.min(g.mailReserve ?? 0, Math.max(0, g.mailsProTag - 1));
+  return { frei: n < g.mailsProTag, normalFrei: n < g.mailsProTag - reserve, tag, n };
 }
 
 /* ------------------------------------------------------------ Lauf: Server */
@@ -697,7 +710,9 @@ export async function serverLauf({ statusVerz, zustandVerz, jetzt = Date.now(), 
   let z = gel.zustand;
   const status = await serverStatusLesen(statusVerz);
   let befunde = serverBefunde(status, jetzt, g);
-  befunde.push(...schluesselBefunde(await schluesselPruefen(schluesselModul, schluesselErsatz), { pflicht: schluesselPflicht }));
+  const sk = await schluesselPruefen(schluesselModul, schluesselErsatz);
+  befunde.push(...schluesselBefunde(sk, { pflicht: schluesselPflicht, gesehen: z.schluesselModulGesehen === true }));
+  if (sk !== null) z.schluesselModulGesehen = true; // ab jetzt ist sein Fehlen eine echte Störung, keine bekannte Einschränkung
   if (gel.verworfen) befunde.push(befund("alarmweg:zustand-unlesbar", "warnung", "Der Zustand des Sicherungsalarms war nicht lesbar und wurde neu begonnen; bereits gemeldete Störungen können erneut gemeldet werden."));
   befunde.push(...kanalBefunde(z, g));
   z.lauf += 1;
@@ -708,13 +723,21 @@ export async function serverLauf({ statusVerz, zustandVerz, jetzt = Date.now(), 
 
   // Tageslagebericht: einmal je Tag ab Stunde X (UTC); bei Fehlschlag am nächsten Lauf erneut.
   const tagesFaellig = senden && !probe && new Date(jetzt).getUTCHours() >= g.tagesberichtStundeUtc && tagVon(z.tagesbericht.letzter || 0) !== tagVon(jetzt);
-  const mailBegrenzt = !mailPlatz(z, jetzt, g).frei;
+  const platz = mailPlatz(z, jetzt, g);
+  // Die letzten Plätze des Tages gehören neuen oder verschärften kritischen Meldungen.
+  const dringend = faelligkeit.some((f) => f.stufe === "kritisch" && (f.art === "neu" || f.art === "eskaliert"));
+  const mailBegrenzt = !platz.frei || (!platz.normalFrei && !dringend);
+  const kz = z.kanaele.mail;
+  const rueckzug = !probe && !!kz && kz.fehlerFolge >= g.kanalFehlerSchwelle && jetzt - kz.letzterFehler < g.kanalBackoffS * 1000;
   let rc = 0;
   let zugestelltOk = null;
   const zielKanaele = kanaele;
   if ((faelligkeit.length || tagesFaellig || probe) && zielKanaele.length && (senden || probe)) {
     if (mailBegrenzt && !probe) {
       zugestelltOk = false; // Obergrenze erreicht: nichts geht hinaus, nichts gilt als gemeldet; Lagebericht zeigt es
+    } else if (rueckzug) {
+      zugestelltOk = false; // Mailweg dauerhaft gestört: nicht alle 15 Minuten anmelden (Postfachsperre), nur stündlich neu versuchen
+      rc = 3;
     } else {
       const n = nachrichtBauen({ faellig: faelligkeit, offen: e.offen, kanaele: z.kanaele, jetzt, quelle: "server", tagesbericht: tagesFaellig, probe });
       const r = await zustellen(zielKanaele, n, z, jetzt);
@@ -740,13 +763,17 @@ export async function serverLauf({ statusVerz, zustandVerz, jetzt = Date.now(), 
 
   const mail = z.kanaele.mail || { letzterErfolg: 0, fehlerFolge: 0 };
   const mailBegr = !mailPlatz(z, jetzt, g).frei;
-  const offenBericht = e.offen.map((o) => ({ id: o.id, stufe: o.stufe, text: o.text, seit: iso(o.seit), meldbar: o.meldbar, gemeldet: gemeldet(o) }));
+  // Das Wichtigste zuerst, begrenzt: Der Lenovo liest höchstens 64 KB; der Rest steht als Zahl im Bericht.
+  const rangfolge = (a, b) => RANG[b.stufe] - RANG[a.stufe] || a.seit - b.seit || (a.id < b.id ? -1 : 1);
+  const alleOffen = [...e.offen].sort(rangfolge);
+  const offenBericht = alleOffen.slice(0, g.lageberichtMaxOffen).map((o) => ({ id: o.id, stufe: o.stufe, text: o.text, seit: iso(o.seit), meldbar: o.meldbar, gemeldet: gemeldet(o) }));
+  const weitere = alleOffen.length - offenBericht.length;
   // Offene gemeldete und noch nicht behobene: solange sie im Zustand stehen
   const lagebericht = {
     version: VERSION, art: "sicherung-lagebericht", zeit: iso(jetzt), lauf: z.lauf, modus: senden ? "scharf" : "trocken",
-    offen: offenBericht,
+    offen: offenBericht, weitere,
     kanaele: { mail: { letzterErfolg: isoOderNull(mail.letzterErfolg), fehlerFolge: mail.fehlerFolge, begrenzt: mailBegr } },
-    ungemeldet: ungemeldetIds,
+    ungemeldet: ungemeldetIds.sort((a, b) => (RANG[z.befunde[b]?.stufe ?? "hinweis"] - RANG[z.befunde[a]?.stufe ?? "hinweis"]) || (a < b ? -1 : 1)).slice(0, g.lageberichtMaxOffen),
     aeltesteUngemeldet: aelteste ? iso(aelteste) : null,
     stand: standVon(status),
   };
@@ -783,7 +810,7 @@ export function lenovoBefunde(e, jetzt, g = GRENZEN) {
     const t = zeitMs(d.zeit);
     const letzter = zeitMs(d.letzte_erfolgreiche);
     const meldung = typeof d.meldung === "string" ? d.meldung : "";
-    if (t === null || t > jetzt + g.zukunftToleranzMin * MIN) aus.push(befund("abholung:status-zeit", "kritisch", "Die Statusdatei der Abholung trägt keine gültige oder eine zukünftige Zeit."));
+    if (t === null || t > jetzt + g.zukunftToleranzMin * MIN) aus.push(befund("abholung:status-zeit", "kritisch", "Die Statusdatei der Abholung trägt keine gültige oder eine zukünftige Zeit.", { bestaetigung: 2 }));
     if (d.ergebnis === "fehler") {
       if (/Pr[üu]fsumme|weichen/i.test(meldung)) aus.push(befund("abholung:integritaet", "kritisch", "Integritätsfehler bei der Abholung: Geholte Dateien haben eine falsche Prüfsumme oder weichen von der Fassung auf dem Server ab."));
       else aus.push(befund("abholung:fehlgeschlagen", "kritisch", "Die Abholung der Widerrufbuch-Sicherung ist fehlgeschlagen.", { beleg: d.zeit, bestaetigung: 2 }));
@@ -810,8 +837,9 @@ export function lenovoBefunde(e, jetzt, g = GRENZEN) {
   const p = lageberichtPruefen(lb.daten);
   if (!p.ok) { aus.push(befund("lagebericht:ungueltig", "kritisch", `Der Lagebericht des Servers ist ungültig (${p.grund}).`)); return aus; }
   const b = p.bericht;
+  if (b.weitere > 0) aus.push(befund("lagebericht:gekuerzt", "warnung", `Der Lagebericht des Servers nennt ${b.weitere} weitere Meldung(en) nicht einzeln; Einzelheiten stehen im Zustand auf dem Server.`));
   const bt = zeitMs(b.zeit);
-  if (bt === null || bt > jetzt + g.zukunftToleranzMin * MIN) { aus.push(befund("lagebericht:ungueltig", "kritisch", "Der Lagebericht des Servers trägt eine zukünftige Zeit.")); return aus; }
+  if (bt === null || bt > jetzt + g.zukunftToleranzMin * MIN) { aus.push(befund("lagebericht:ungueltig", "kritisch", "Der Lagebericht des Servers trägt eine zukünftige Zeit.", { bestaetigung: 2 })); return aus; }
   if (jetzt - bt > g.lageberichtMaxMin * MIN) {
     aus.push(befund("lagebericht:ausgeblieben", e.erwartet ? "kritisch" : "hinweis", `Der Lagebericht des Servers ist ${alterText(jetzt - bt)} alt (Grenze ${g.lageberichtMaxMin} Minuten); der Alarmlauf auf dem Server hat nicht gemeldet.`, { bestaetigung: 2 }));
   }

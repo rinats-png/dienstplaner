@@ -79,7 +79,7 @@ lagebericht_holen() { # setzt ABRUF: ok | fehler | keiner
   [[ -f "$ALARM_SCHLUESSEL_DATEI" ]] || { meldung_log "Schlüsseldatei der Abholung fehlt"; ABRUF="fehler"; return 0; }
   local tmp="$A/lagebericht.neu" rc=0
   rm -f -- "$tmp"
-  rsync -t --timeout=30 -e "ssh -F /dev/null -i $ALARM_SCHLUESSEL_DATEI -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$ALARM_KNOWN_HOSTS" \
+  rsync -t --max-size=256K --timeout=30 -e "ssh -F /dev/null -i $ALARM_SCHLUESSEL_DATEI -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$ALARM_KNOWN_HOSTS" \
     "${ALARM_FERN}lagebericht.json" "$tmp" >/dev/null 2>&1 || rc=$?
   if ((rc == 0)); then
     mv -f -- "$tmp" "$A/lagebericht.json" && ABRUF="ok" || ABRUF="fehler"

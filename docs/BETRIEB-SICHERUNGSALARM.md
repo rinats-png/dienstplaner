@@ -1,41 +1,41 @@
 # Betrieb: Alarmierung bei Sicherungsfehlern (Betreiberentscheidung 8)
 
-Stand 15.12.2026. **Nur Code und Anleitung: nichts ist auf dem Server oder dem Lenovo eingerichtet, nichts wird versendet.**
-Die Einrichtung auf dem Server ändert den Produktionsserver (Cron, Dateien im Heimverzeichnis) und braucht die Freigabe des
-Betreibers. Ergänzt `docs/BETRIEB-ALARMIERUNG.md` (Host-Skript `deploy/alarm/alarm.sh`: Gesundheit, Platte, Container;
-dort ist ein neuer Mailanbieter vorgesehen, hier nicht), `docs/BETRIEB-SICHERUNG.md` und `docs/INCIDENT-RUNBOOK.md`.
+Stand 15.12.2026. **Nur Code und Anleitung: Die Einrichtung ändert den Produktionsserver und braucht die Freigabe des Betreibers.**
+Ergänzt `docs/BETRIEB-ALARMIERUNG.md` (Host-Skript für Gesundheit, Platte und Container), `docs/BETRIEB-SICHERUNG.md` und
+`docs/INCIDENT-RUNBOOK.md`. Einzelheiten der Einrichtung und der Grenzen stehen in den vertraulichen Betreiberunterlagen.
 
 ## 1. Aufbau: zwei unabhängige Wege plus Selbstüberwachung
 
-| Teil | Wo | Was |
-|---|---|---|
-| Serverlauf | Cron auf dem VPS, alle 15 Minuten (`werkzeug/sicherung-alarm/server-lauf.sh`) | Liest die Statusdateien unter `~/sicherung` **nur lesend**, bewertet sie, entprellt, mailt über den **vorhandenen Versandweg des Produkts** (`server/lib/post-smtp.mjs`, dieselben Zugangsdaten wie die Anwendung; nichts wird kopiert, keine neue Anbindung) und schreibt einen Lagebericht. Läuft in einem kurzlebigen, gehärteten Behälter aus dem Bild der laufenden Anwendung, unabhängig von deren Gesundheit. |
-| Lenovo-Lauf | systemd-Nutzerzeitgeber alle 15 Minuten (`lenovo-lauf.sh`) | Holt den Lagebericht über den **bestehenden, lesenden Abholweg** (derselbe Schlüssel, nur lesend), prüft die eigene Abholung, meldet lokal: Windows-Benachrichtigung, Meldungsdatei `meldungen.log`, `OFFEN.md`, `betriebsstatus.json`. |
-| Selbstüberwachung | beide | **Toter Mann:** Bleibt der Lagebericht länger als 45 Minuten aus oder ist er nicht abholbar, meldet der Lenovo das. **Alarmweg gestört:** Fällt der Mailweg aus (Fehler in Folge, ungemeldete Meldungen), erkennt der Lenovo es am Lagebericht; fällt ein lokaler Weg aus, wird das über den anderen gemeldet. Je ein stiller Test der lokalen Wege bei jedem Lauf; der Mailweg hat den täglichen Lagebericht als Lebenszeichen. |
+| Teil | Was |
+|---|---|
+| Serverlauf (`werkzeug/sicherung-alarm.mjs`, Hülle `werkzeug/sicherung-alarm/server-lauf.sh`) | Läuft regelmäßig (alle 15 Minuten), liest die Statusdateien der Sicherungen **nur lesend**, bewertet sie, entprellt und mailt über den **vorhandenen Versandweg des Produkts** (`server/lib/post-smtp.mjs`; keine neue Anbindung, kein neuer Anbieter). Läuft in einem kurzlebigen, gehärteten Behälter (schreibgeschützt, ohne Zusatzrechte, mit Grenzen für Speicher, Prozesse und CPU, ohne Docker-Socket und ohne Port). Schreibt außerdem einen Lagebericht. |
+| Arbeitsplatzlauf (`werkzeug/sicherung-alarm/lenovo-lauf.sh`) | Läuft beim Betreiber lokal, holt den Lagebericht, prüft die eigene Seite der Sicherung und meldet lokal (Benachrichtigung, Meldungsdatei, Übersicht). Unabhängig vom Mailweg. |
+| Selbstüberwachung | **Toter Mann:** Bleibt der Lagebericht aus, meldet das der Arbeitsplatzlauf. **Alarmweg gestört:** Fällt der Mailweg aus, erkennt es der Arbeitsplatzlauf; lokale Wege werden bei jedem Lauf still geprüft. Ein täglicher Lagebericht per Mail ist das Lebenszeichen des Mailwegs. Fällt der Serverlauf selbst aus (Konfiguration, Bild, Umgebung, Zeitüberschreitung), steht das als Meldung `serverlauf:…` im Lagebericht. |
 
 Ohne Mailweg gehen Meldungen nicht verloren: Sie bleiben „ungemeldet“, werden bei jedem Lauf erneut versucht und stehen im
-Lagebericht, den der Lenovo ausgibt. Ohne Lenovo (aus, schläft) meldet weiter die Mail.
+Lagebericht. Bei dauerhaft defektem Mailweg wird höchstens stündlich neu versucht (Schutz des Postfachs vor Sperre).
 
-## 2. Gemeldet wird
+## 2. Meldungen und Handlung
 
 | Kennung (Anfang) | Stufe | Bedeutung | Handlung |
 |---|---|---|---|
-| `sicherung:fehlgeschlagen` / `:warnung` | kritisch / Warnung | Serversicherung gescheitert bzw. mit Warnung (Schritt genannt) | `~/sicherung/cron.log` und `log/` ansehen, `docs/BETRIEB-SICHERUNG.md` Abschnitt 3 |
-| `sicherung:ueberfaellig` | kritisch | Letzter Erfolg älter als 30 Stunden (Cron steht, Host aus) | Lauf von Hand, Cron prüfen |
+| `sicherung:fehlgeschlagen` / `:warnung` | kritisch / Warnung | Serversicherung gescheitert bzw. mit Warnung (Schritt genannt) | Protokoll der Sicherung ansehen, `docs/BETRIEB-SICHERUNG.md` |
+| `sicherung:ueberfaellig` | kritisch | Letzter Erfolg älter als 30 Stunden | Lauf von Hand, Zeitplan prüfen |
 | `sicherung:integritaet` | kritisch | „ok“, aber ohne Dateien, Größe oder Sicherungskennung | Sicherung nicht vertrauen, Wiederherstellungsprobe |
-| `widerrufbuch:fehlgeschlagen` / `:ueberfaellig` | kritisch | Stündliche Sicherung der Widerrufbücher scheitert bzw. ist über 150 Minuten alt | `docs/INCIDENT-RUNBOOK.md` (Widerrufbuch-Sicherung) |
+| `widerrufbuch:fehlgeschlagen` / `:ueberfaellig` | kritisch | Stündliche Sicherung der Widerrufbücher scheitert bzw. ist über 150 Minuten alt | `docs/INCIDENT-RUNBOOK.md` |
 | `widerrufbuch:ruecksprung` / `:vergleich-fehlt` | kritisch | Rücksprung erkannt, Sicherung pausiert | Stand prüfen, **nicht** zurückspielen |
 | `widerrufbuch:integritaet` | kritisch | Fehlende Bücher, unvollständiger Nachweis | wie oben |
 | `wiederherstellungsprobe:*`, `widerrufbuch-probe:*` | kritisch / Warnung | Probe gescheitert, mit Abweichungen, Rücksprung, oder über 35 Tage alt | `docs/RESTORE-ANLEITUNG.md` |
-| `abholung:fehlgeschlagen` / `:veraltet` / `:ueberfaellig` / `:timer-aus` / `:status-*` | kritisch / Warnung | Abholung auf dem Lenovo scheitert (zwei Läufe), geholter Stand älter als 150 Minuten (zwei Läufe), seit 6 Stunden ohne Erfolg, Zeitgeber aus, Statusdatei fehlt oder unbrauchbar | Netz, Schlüssel, `abholung.log` |
-| `abholung:integritaet` | kritisch | Falsche Prüfsumme oder Abweichung gegenüber dem Server | Nicht zurückspielen; Ursache klären |
-| `sk:ablauf:…` | Warnung (30 Tage) / kritisch (7 Tage) | Sicherungsschlüssel eines Betriebs läuft ab | Erneuerung nach BEREITSTELLUNG 5.3 |
+| `abholung:*` | kritisch / Warnung | Die externe Kopie der Widerrufbuch-Sicherung ist fehlgeschlagen, veraltet oder überfällig, ihr Zeitgeber ist aus, ihr Status fehlt, oder ihre Prüfsummen weichen ab | `docs/BETRIEB-SICHERUNG.md`, Betreiberunterlagen |
+| `*:status-fehlt`, `*:status-unlesbar`, `*:status-zeit` | kritisch (Proben: fehlend nur Warnung) | Eine Statusdatei fehlt, ist unlesbar oder trägt eine unbrauchbare Zeit (Zeitfehler erst bei der zweiten Beobachtung) | Ursache klären; nie als „alles in Ordnung“ lesen |
+| `sk:ablauf:…` | Warnung (30 Tage) / kritisch (7 Tage) | Sicherungsschlüssel eines Betriebs läuft ab | Erneuerung nach `BEREITSTELLUNG.md` 5.3 |
 | `sk:unterbrochen:…` | kritisch | Kein wirksamer Sicherungsschlüssel mehr (fehlt, abgelaufen, nach Wiederherstellung) | Leitung des Betriebs informieren |
-| `sk:blockiert:…`, `sk:unbekannt:…`, `sk:ablage-unbekannt` | Warnung | Erneuerung blockiert (Höchstzahl), Ablauf nicht feststellbar | siehe BEREITSTELLUNG 5.3 |
-| `sk:pruefung-nicht-verfuegbar` | Hinweis | Das Bild enthält die Schlüsselprüfung noch nicht | wirkt nach der Auslieferung des Kandidaten mit `sicherungsschluessel-ablauf.mjs` |
-| `lagebericht:ausgeblieben` / `:abruf-fehlgeschlagen` / `:fehlt` / `:ungueltig` | kritisch | Der Serverlauf meldet nicht (Cron, Docker, Server, Abholweg) oder der Bericht ist unbrauchbar | `~/centric-alarm/alarm.log`, Server erreichbar? |
-| `alarmweg:mail-gestoert` / `:mail-ohne-erfolg` / `:mail-begrenzt` | kritisch / Warnung | Mailweg des Servers gestört, seit 26 Stunden ohne Zustellung, Tagesgrenze erreicht | `docs/MAIL-SMTP-IONOS.md`, Passwort/Postfach |
-| `alarmweg:fenster-gestoert`, `alarmweg:datei-gestoert` | Warnung / kritisch | Lokaler Meldeweg ausgefallen | Windows-Benachrichtigungen, Platz |
+| `sk:blockiert:…`, `sk:unbekannt:…`, `sk:ablage-unbekannt`, `sk:pruefung-fehlgeschlagen` | Warnung | Erneuerung blockiert (Höchstzahl), Ablauf nicht feststellbar, Prüfung gestört | `BEREITSTELLUNG.md` 5.3 |
+| `sk:pruefung-nicht-verfuegbar` | Warnung | **Bekannte Einschränkung (Übergang):** Das Prüfmodul fehlt im Abbild, solange noch kein Abbild damit ausgeliefert wurde. Wird einmal gemeldet, nicht erinnert, steht im Tageslagebericht unter „Bekannte Einschränkungen“. Ab dem Abbild mit Modul gilt ein späteres Fehlen (zum Beispiel Rückweg auf ein älteres Abbild) als gewöhnliche Warnung mit Erinnerung. | Schlüsselablauf bis dahin von Hand im Kalender führen |
+| `lagebericht:*` | kritisch / Warnung | Lagebericht des Servers bleibt aus, ist unlesbar, ungültig oder gekürzt | Serverlauf und Abholweg prüfen |
+| `serverlauf:*` | kritisch | Der Serverlauf selbst läuft nicht (Konfiguration, Bild, Umgebung, Zeitüberschreitung, Werkzeug, Zustand) | Protokoll des Serverlaufs, Betreiberunterlagen |
+| `alarmweg:mail-gestoert` / `:mail-ohne-erfolg` / `:mail-begrenzt` | kritisch / Warnung | Mailweg gestört, 26 Stunden ohne Zustellung, Tagesgrenze erreicht | `docs/MAIL-SMTP-IONOS.md`, Zugangsdaten und Postfach |
+| `alarmweg:fenster-gestoert`, `alarmweg:datei-gestoert` | Warnung / kritisch | Lokaler Meldeweg ausgefallen | Benachrichtigungen des Arbeitsplatzes, freier Platz |
 
 Eine Meldung enthält nur Stufe, festen Text, Kennung, UTC-Zeit, bei Schlüsseln die achtstellige Kennung der Liste und einen
 Betriebsverweis (Hash, kein Klartext). **Nie** Geheimnisse, Adressen, Pfade, Betriebsnamen, Sicherungskennungen oder Fehlertexte.
@@ -43,47 +43,37 @@ Betriebsverweis (Hash, kein Klartext). **Nie** Geheimnisse, Adressen, Pfade, Bet
 ## 3. Wiederholungen
 
 - Kritisch: sofort. Warnung: nach zwei Beobachtungen in Folge (ungefähr 30 Minuten; bei Statusdateien zählt jeder neue Stand einmal).
-- Fortbestehend: **Erinnerung nach 24 Stunden**, außerdem der **Tageslagebericht** (ab 06:00 UTC, eine Mail je Tag, auch bei Ruhe) mit allen offenen Störungen. Eine fortbestehende Störung wird nie verschwiegen.
+- Fortbestehend: **Erinnerung nach 24 Stunden**, außerdem der **Tageslagebericht** (ab 06:00 UTC, eine Mail je Tag, auch bei Ruhe) mit allen offenen Störungen. Eine fortbestehende Störung wird nie verschwiegen. Bekannte Einschränkungen werden einmal gemeldet und danach nur im Tageslagebericht geführt.
 - Entwarnung einmal, nach zwei ruhigen Läufen und frühestens eine Stunde nach der Meldung. Flattern: dieselbe Kennung höchstens einmal je Stunde.
-- Mails je Tag höchstens 24; darüber bleibt alles ungemeldet und der Lenovo meldet „Tagesgrenze erreicht“.
+- Mails je Tag höchstens 24; die letzten vier Plätze sind neuen oder verschärften kritischen Meldungen vorbehalten. Darüber bleibt alles ungemeldet und der Arbeitsplatzlauf meldet „Tagesgrenze erreicht“.
 - Verschärfung (zum Beispiel Schlüssel läuft in 7 statt 30 Tagen ab) meldet sofort.
 - Schlägt der Versand fehl, gilt nichts als gemeldet; der nächste Lauf versucht es erneut.
 
 ## 4. Einrichtung (nur mit Freigabe)
 
-Das Paket (`werkzeug/sicherung-alarm.mjs`, `werkzeug/sicherung-alarm/*`) wird mit der Prüfsummendatei übergeben. Reihenfolge,
-mit Trockenlauf und Probe vor dem scharfen Betrieb:
-
-1. **Lenovo**: `installieren-lenovo.sh --pruefen`, `--installieren`, `--abholung-anpassen` (nimmt `lagebericht.json` aus dem
-   Integritätsabgleich der Abholung aus, Sicherung der alten Datei), Trockenlauf von Hand, `--aktivieren`.
-2. **Server**: Dateien nach `~/centric-alarm`, `alarm.env` (600) aus `alarm-server.env.beispiel`, `server-lauf.sh` im Trockenlauf
-   (`ALARM_SENDEN=nein`), dann `server-lauf.sh probe` (eine gekennzeichnete Probemail), dann `ALARM_SENDEN=ja`,
-   `ALARM_LAGEBERICHT_VEROEFFENTLICHEN=ja`, Cron-Zeile, im Lenovo `ALARM_ERWARTET=ja`. Wörtliche Schritte: Betreibervorlage.
-3. **Schlüsselprüfung** (`ALARM_SCHLUESSEL=ja`) erst, wenn das laufende Bild `server/lib/sicherungsschluessel-ablauf.mjs` enthält.
+Die Einrichtung folgt der Betreibervorlage, in dieser Reihenfolge: Trockenlauf (`ALARM_SENDEN=nein`, schreibt nur Zustand und
+Lagebericht), Probemeldung (`server-lauf.sh probe`), scharfer Betrieb. Konfigurationsvorlagen: `werkzeug/sicherung-alarm/alarm-server.env.beispiel`
+und `alarm-lenovo.env.beispiel`; der Arbeitsplatz wird mit `werkzeug/sicherung-alarm/installieren-lenovo.sh` (`--pruefen`,
+`--installieren`, `--aktivieren`) eingerichtet. Die Schlüsselprüfung ist Standard (`ALARM_SCHLUESSEL=ja`) und mit Pflicht
+(`--schluessel-pflicht`): Ein fehlendes Prüfmodul ist eine Meldung, nie Schweigen. Daten und Zustand der Anwendung werden nur dann
+(und nur lesend) in den Behälter eingehängt, wenn das Abbild das Modul enthält.
 
 Der Behälter des Serverlaufs ist schreibgeschützt, ohne Rechte (`--cap-drop ALL`, `no-new-privileges`), mit Speicher-, Prozess-
-und CPU-Grenze, ohne Docker-Socket und ohne Portfreigabe; das Statusverzeichnis, die Daten und der Zustand der Anwendung sind
-nur lesend eingehängt. Zugangsdaten stehen nur in der Umgebung des Aufrufs (`-e NAME`), nie in der Befehlszeile.
+und CPU-Grenze, ohne Docker-Socket und ohne Portfreigabe. Zugangsdaten stehen nur in der Umgebung des Aufrufs (`-e NAME`),
+nie in der Befehlszeile.
 
 ## 5. Prüfen und Tagesbericht
 
 `node werkzeug/sicherung-alarm.mjs tagesbericht --zustand-verz <Verzeichnis>` druckt Zeilen für Tagesbericht und Betriebsstatus
-(offene Störungen, Stand der Meldewege); auf dem Lenovo außerdem `OFFEN.md`. Tests: `npm run pruefung:sicherung-alarm`.
+(offene Störungen, Stand der Meldewege). Tests: `npm run pruefung:sicherung-alarm`.
 
 ## 6. Grenzen
 
-- Fallen Server **und** Lenovo **und** das Postfach zugleich aus, meldet niemand; eine unabhängige Außenüberwachung bleibt
-  Betreiberentscheidung (`docs/BETRIEB-ALARMIERUNG.md` Abschnitt 3).
-- Ein Ausfall des **Lenovo** (aus, WSL beendet, Abholung gescheitert) wird nur lokal gemeldet. Der Server sieht den Zugriff des
-  Lenovo nicht (kein lesbares SSH-Protokoll, kein Schreibweg). Ein Rückmeldeweg Lenovo zum Server wäre ein neuer, eigens zu
-  genehmigender Zugang.
-- Der Prüftakt ist 15 Minuten; kürzere Störungen werden nicht gesehen. Der Lagebericht wird bei jedem Lauf erneuert.
-- Die Schlüsselprüfung sieht nur Sicherungsschlüssel der Betriebe (Datensicherung, Lohnabrechnung), nicht die Schlüssel des
-  Betreibers (restic, Abholung).
-- Zeit: alle Grenzen rechnen in UTC; die Statusdateien tragen UTC.
+- Der Prüftakt ist 15 Minuten; kürzere Störungen werden nicht gesehen. Alle Grenzen rechnen in UTC.
+- Die Schlüsselprüfung sieht nur Sicherungsschlüssel der Betriebe (Datensicherung, Lohnabrechnung), nicht die Schlüssel des Betreibers.
+- Weitere Grenzen der Überwachung und ihre Abdeckung: vertrauliche Betreiberunterlagen.
 
 ## 7. Rückweg
 
-Server: Cron-Zeile entfernen, `~/centric-alarm` löschen, `lagebericht.json` im Repository der Widerrufbuch-Sicherung löschen.
-Lenovo: `systemctl --user disable --now centric-alarm.timer`, Einheiten und `~/.local/share/centric-alarm` löschen, `abholen.sh`
-aus `abholen.sh.vor-*` zurück. Anwendung, Daten und Sicherungen sind nicht betroffen.
+Die Einrichtung ist stufenweise und einzeln rückbaubar (Zeitplan-Eintrag entfernen, Arbeitsverzeichnis löschen, lokalen Zeitgeber
+abschalten; Schritte in der Betreibervorlage). Anwendung, Daten und Sicherungen sind nicht betroffen.

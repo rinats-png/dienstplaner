@@ -441,32 +441,34 @@ describe("Serverlauf: Zustellung und Kanalausfall", () => {
 
   it("Mailausfall verliert nichts: ungemeldet, im Lagebericht, später zugestellt; Kanal wird als gestört erkannt", async () => {
     await statusSchreiben({ sicherung: sicherung({ ergebnis: "fehler", schritt: "restic-backup", zeit: vor(10 * MIN) }) });
+    const GX = { ...OHNE_TAGESBERICHT, widerrufbuchMaxMin: 100000 }; // der Zeitablauf des Tests soll keine Überfälligkeit erzeugen
     const steuer = { aus: true };
     const m = kanal("mail", steuer);
     let t = T;
     for (let i = 0; i < 4; i++) {
-      const r = await sLauf({ kanaele: [m], senden: true, jetzt: t });
+      const r = await sLauf({ kanaele: [m], senden: true, jetzt: t, g: GX });
       expect(r.rc, "alle Kanäle ausgefallen: Rückgabe 3").toBe(3);
       t += 15 * MIN;
     }
     const lb = await lesen("lagebericht.json");
     expect(lb.ungemeldet).toContain("sicherung:fehlgeschlagen");
-    expect(lb.kanaele.mail.fehlerFolge).toBe(4);
+    expect(lb.kanaele.mail.fehlerFolge, "der vierte Lauf liegt im Rückzug (höchstens stündlich neu versuchen)").toBe(3);
     expect(lb.aeltesteUngemeldet).toBe(iso(T));
     expect(lb.offen.map((o) => o.id)).toContain("alarmweg:mail-gestoert");
     // Mail kommt zurück: die alte Störung geht hinaus, dazu der Hinweis auf den gestörten Weg
     steuer.aus = false;
-    const r = await sLauf({ kanaele: [m], senden: true, jetzt: t });
+    t += 40 * MIN;
+    const r = await sLauf({ kanaele: [m], senden: true, jetzt: t, g: GX });
     expect(r.rc).toBe(0);
     expect(m.gesendet).toHaveLength(1);
     expect(m.gesendet[0].text).toContain("sicherung:fehlgeschlagen");
     expect(m.gesendet[0].text).toContain("alarmweg:mail-gestoert");
     expect((await lesen("lagebericht.json")).ungemeldet).toEqual([]);
     // danach: der Mailweg gilt als gesund, der Hinweis wird entwarnt
-    await sLauf({ kanaele: [m], senden: true, jetzt: t + 15 * MIN });
+    await sLauf({ kanaele: [m], senden: true, jetzt: t + 15 * MIN, g: GX });
     expect(m.gesendet, "Flattergrenze: die Entwarnung wartet eine Stunde nach der Meldung").toHaveLength(1);
-    await sLauf({ kanaele: [m], senden: true, jetzt: t + 62 * MIN });
-    await sLauf({ kanaele: [m], senden: true, jetzt: t + 77 * MIN });
+    await sLauf({ kanaele: [m], senden: true, jetzt: t + 62 * MIN, g: GX });
+    await sLauf({ kanaele: [m], senden: true, jetzt: t + 77 * MIN, g: GX });
     const letzte = m.gesendet.at(-1);
     expect(letzte.text).toContain("BEHOBEN");
     expect(letzte.text).toContain("alarmweg:mail-gestoert");
@@ -487,7 +489,7 @@ describe("Serverlauf: Zustellung und Kanalausfall", () => {
     const m = kanal("mail");
     let t = T;
     // je Lauf eine neue Störung, jede einzeln meldbar
-    const g = { ...A.GRENZEN, mailsProTag: 3 };
+    const g = { ...A.GRENZEN, mailsProTag: 3, mailReserve: 0 };
     for (let i = 0; i < 4; i++) {
       await statusSchreiben({ sicherung: sicherung({ ergebnis: "fehler", schritt: "s" + i, zeit: vor(10 * MIN) }), widerrufbuch: widerrufbuch({ ergebnis: i % 2 ? "fehler" : "ruecksprung", schritt: "w" + i }) });
       await sLauf({ kanaele: [m], senden: true, jetzt: t, g });
@@ -897,4 +899,263 @@ describe("Echter Versandweg (server/lib/post-smtp.mjs) gegen einen lokalen SMTP-
       expect((await lesen("lagebericht.json")).kanaele.mail.fehlerFolge).toBe(1);
     } finally { await new Promise((ok) => server.close(ok)); }
   }, 30000);
+});
+
+/* ==========================================================================
+   Nacharbeit nach dem unabhängigen Review (15.12.2026)
+   ========================================================================== */
+
+describe("Stufen und Meldbarkeit der Statusdatei-Befunde sind festgenagelt (ein Wechsel auf „hinweis“ machte sie stumm)", () => {
+  const meldbarNach = (befunde, id, laeufe) => {
+    let z = A.leererZustand();
+    let meldbar = false;
+    for (let i = 0; i < laeufe; i++) {
+      const e = A.entprellen(befunde.filter((b) => b.id === id), z, T + i * 15 * MIN);
+      z = e.zustand;
+      meldbar = e.offen.length === 1 && e.offen[0].meldbar;
+    }
+    return meldbar;
+  };
+
+  it("Server: fehlende und unlesbare Statusdatei sind kritisch und beim ersten Lauf meldbar (Proben: fehlend nur Warnung, nach zwei Läufen)", () => {
+    for (const [feld, kopf] of [["sicherung", "sicherung"], ["widerrufbuch", "widerrufbuch"]]) {
+      const f = A.serverBefunde({ ...gesund(), [feld]: fehlt, ...(feld === "sicherung" ? { letzte: fehlt } : {}) }, T);
+      expect(mit(f, `${kopf}:status-fehlt`), kopf).toMatchObject({ stufe: "kritisch" });
+      expect(meldbarNach(f, `${kopf}:status-fehlt`, 1), `${kopf} fehlt sofort meldbar`).toBe(true);
+      const u = A.serverBefunde({ ...gesund(), [feld]: unlesbar }, T);
+      expect(mit(u, `${kopf}:status-unlesbar`), kopf).toMatchObject({ stufe: "kritisch" });
+      expect(meldbarNach(u, `${kopf}:status-unlesbar`, 1)).toBe(true);
+    }
+    for (const [feld, kopf] of [["probe", "wiederherstellungsprobe"], ["widerrufbuchProbe", "widerrufbuch-probe"]]) {
+      const f = A.serverBefunde({ ...gesund(), [feld]: fehlt }, T);
+      expect(mit(f, `${kopf}:status-fehlt`), kopf).toMatchObject({ stufe: "warnung" });
+      expect(meldbarNach(f, `${kopf}:status-fehlt`, 1)).toBe(false);
+      expect(meldbarNach(f, `${kopf}:status-fehlt`, 2), `${kopf} fehlt nach zwei Läufen meldbar`).toBe(true);
+      const u = A.serverBefunde({ ...gesund(), [feld]: unlesbar }, T);
+      expect(mit(u, `${kopf}:status-unlesbar`), kopf).toMatchObject({ stufe: "kritisch" });
+      expect(meldbarNach(u, `${kopf}:status-unlesbar`, 1)).toBe(true);
+    }
+  });
+
+  it("Server: ungültige oder zukünftige Zeit ist kritisch und wird erst bei der zweiten Beobachtung gemeldet (Uhrabweichung ist kein Sofortalarm)", () => {
+    for (const [feld, kopf] of [["sicherung", "sicherung"], ["widerrufbuch", "widerrufbuch"], ["probe", "wiederherstellungsprobe"], ["widerrufbuchProbe", "widerrufbuch-probe"]]) {
+      const mach = feld === "sicherung" ? sicherung : feld === "widerrufbuch" ? widerrufbuch : feld === "probe" ? probe : wbProbe;
+      for (const zeit of ["gestern", iso(T + 3 * H)]) {
+        const f = A.serverBefunde({ ...gesund(), [feld]: mach({ zeit }) }, T);
+        expect(mit(f, `${kopf}:status-zeit`), `${kopf} ${zeit}`).toMatchObject({ stufe: "kritisch", bestaetigung: 2 });
+        expect(meldbarNach(f, `${kopf}:status-zeit`, 1)).toBe(false);
+        expect(meldbarNach(f, `${kopf}:status-zeit`, 2)).toBe(true);
+      }
+    }
+  });
+
+  it("Server: unbekanntes Ergebnis bleibt Warnung", () => {
+    expect(mit(A.serverBefunde({ ...gesund(), sicherung: sicherung({ ergebnis: "seltsam" }) }, T), "sicherung:status-unbekannt")).toMatchObject({ stufe: "warnung" });
+  });
+
+  it("Lenovo: Abholung fehlt oder unlesbar ist kritisch und sofort meldbar; ungültige Zeit kritisch nach zweiter Beobachtung", () => {
+    const f = lBef({ abholung: fehlt });
+    expect(mit(f, "abholung:status-fehlt")).toMatchObject({ stufe: "kritisch" });
+    expect(meldbarNach(f, "abholung:status-fehlt", 1)).toBe(true);
+    const u = lBef({ abholung: unlesbar });
+    expect(mit(u, "abholung:status-unlesbar")).toMatchObject({ stufe: "kritisch" });
+    expect(meldbarNach(u, "abholung:status-unlesbar", 1)).toBe(true);
+    for (const zeit of ["gestern", iso(T + 3 * H)]) {
+      const z = lBef({ abholung: ok(abholung({ zeit })) });
+      expect(mit(z, "abholung:status-zeit"), zeit).toMatchObject({ stufe: "kritisch", bestaetigung: 2 });
+      expect(meldbarNach(z, "abholung:status-zeit", 1)).toBe(false);
+      expect(meldbarNach(z, "abholung:status-zeit", 2)).toBe(true);
+    }
+  });
+
+  it("Lenovo: unbrauchbarer Lagebericht ist kritisch und sofort meldbar; nur die zukünftige Zeit wartet auf die zweite Beobachtung", () => {
+    for (const roh of [{ ...bericht(), version: 2 }, { ...bericht(), offen: "x" }]) {
+      const f = lBef({ lagebericht: lb(roh) });
+      expect(mit(f, "lagebericht:ungueltig"), JSON.stringify(roh)).toMatchObject({ stufe: "kritisch" });
+      expect(meldbarNach(f, "lagebericht:ungueltig", 1)).toBe(true);
+    }
+    const u = lBef({ lagebericht: unlesbar });
+    expect(mit(u, "lagebericht:ungueltig")).toMatchObject({ stufe: "kritisch" });
+    expect(meldbarNach(u, "lagebericht:ungueltig", 1)).toBe(true);
+    const z = lBef({ lagebericht: lb(bericht({ zeit: iso(T + 5 * H) })) });
+    expect(mit(z, "lagebericht:ungueltig")).toMatchObject({ stufe: "kritisch", bestaetigung: 2 });
+    expect(meldbarNach(z, "lagebericht:ungueltig", 1)).toBe(false);
+    expect(meldbarNach(z, "lagebericht:ungueltig", 2)).toBe(true);
+  });
+});
+
+describe("Schlüsselprüfung: fehlendes Prüfmodul bleibt nicht still (bekannte Einschränkung bis zum Bild mit Modul)", () => {
+  it("mit Pflicht: Warnung, einmalig und als bekannte Einschränkung gekennzeichnet; war das Modul schon einmal da, ist das Fehlen eine gewöhnliche Warnung", () => {
+    const erst = A.schluesselBefunde(null, { pflicht: true });
+    expect(erst).toMatchObject([{ id: "sk:pruefung-nicht-verfuegbar", stufe: "warnung", bekannt: true }]);
+    expect(erst[0].text).toMatch(/Bekannte Einschr/);
+    const spaeter = A.schluesselBefunde(null, { pflicht: true, gesehen: true });
+    expect(spaeter).toMatchObject([{ id: "sk:pruefung-nicht-verfuegbar", stufe: "warnung" }]);
+    expect(spaeter[0].bekannt).toBeUndefined();
+    expect(A.schluesselBefunde(null)[0]).toMatchObject({ stufe: "hinweis" });
+  });
+
+  it("Entprellung: eine bekannte Einschränkung wird einmal gemeldet (nach zwei Beobachtungen), danach nie erinnert; eine gewöhnliche Warnung wird nach 24 h erinnert", () => {
+    const f = (bekannt) => [{ id: "sk:pruefung-nicht-verfuegbar", stufe: "warnung", text: "x", ...(bekannt ? { bekannt: true } : {}) }];
+    for (const bekannt of [true, false]) {
+      let z = A.leererZustand();
+      const meldungen = [];
+      for (let i = 0; i < 4 * 24 * 3; i++) { // drei Tage, alle 15 Minuten
+        const t = T + i * 15 * MIN;
+        const e = A.entprellen(f(bekannt), z, t);
+        z = A.zugestellt(e.zustand, e.faellig, t);
+        for (const x of e.faellig) meldungen.push(x.art);
+      }
+      expect(meldungen, bekannt ? "bekannt" : "gewöhnlich").toEqual(bekannt ? ["neu"] : ["neu", "erinnerung", "erinnerung"]);
+    }
+    const e = A.entprellen(f(true), A.leererZustand(), T);
+    expect(e.offen[0]).toMatchObject({ bekannt: true });
+  });
+
+  it("Tageslagebericht führt die bekannte Einschränkung in eigenem Abschnitt, zählt sie nicht als offene Störung und nennt sie jeden Tag", () => {
+    const offen = [{ id: "sk:pruefung-nicht-verfuegbar", stufe: "warnung", text: "Prüfung der Schlüssel nicht verfügbar", seit: T, bekannt: true, gemeldet: true, meldbar: true }];
+    const n = A.nachrichtBauen({ faellig: [], offen, kanaele: {}, jetzt: T, quelle: "server", tagesbericht: true });
+    expect(n.betreff).toContain("Tageslagebericht: alles in Ordnung");
+    expect(n.text).toContain("BEKANNTE EINSCHRÄNKUNGEN");
+    expect(n.text).toContain("sk:pruefung-nicht-verfuegbar");
+    expect(n.text).not.toContain("OFFENE STÖRUNGEN");
+  });
+
+  it("Serverlauf: Modul fehlt von Anfang an: genau eine Mail über viele Tage; danach Modul da: keine Meldung; später wieder weg: Warnung mit Erinnerung", async () => {
+    await statusSchreiben();
+    const m = kanal("mail");
+    const nicht = path.join(dir, "gibt-es-nicht.mjs");
+    let t = T;
+    const lauf = async (mehr = {}) => { const r = await sLauf({ kanaele: [m], senden: true, jetzt: t, schluesselModul: nicht, schluesselPflicht: true, g: { ...A.GRENZEN, tagesberichtStundeUtc: 99 }, ...mehr }); t += 60 * MIN; return r; };
+    for (let i = 0; i < 24 * 3; i++) await lauf();
+    const vonSk = () => m.gesendet.filter((x) => x.text.includes("sk:pruefung-nicht-verfuegbar"));
+    expect(vonSk(), "ein Hinweis auf die Einschränkung, keine Dauermeldung").toHaveLength(1);
+    expect((await lesen("zustand.json")).schluesselModulGesehen).toBe(false);
+    // das Bild mit Modul wird ausgeliefert
+    const da = async () => ({ ok: true, meldungen: [] });
+    await lauf({ schluesselErsatz: da });
+    expect((await lesen("zustand.json")).schluesselModulGesehen).toBe(true);
+    // Rückweg auf ein Bild ohne Modul: jetzt eine gewöhnliche Warnung, die erinnert wird
+    const vorher = vonSk().length;
+    for (let i = 0; i < 24 * 3; i++) await lauf();
+    expect(vonSk().length - vorher, "Entwarnung, neue Warnung und Erinnerungen").toBeGreaterThanOrEqual(3);
+    expect(vonSk().at(-1).text).toContain("ERINNERUNG");
+  }, 30000);
+
+  it("Prüfmodul vorhanden, aber ein Untermodul fehlt: Fehler der Prüfung (Warnung), nicht „Modul fehlt“", async () => {
+    const modul = path.join(dir, "ablauf.mjs");
+    await writeFile(modul, `import "./fehlt-ganz.mjs";\nexport async function sicherungsschluesselAblauf() { return { ok: true, meldungen: [] }; }\n`);
+    expect(await A.schluesselPruefen(modul)).toEqual({ fehler: true });
+    const heil = path.join(dir, "ablauf-heil.mjs");
+    await writeFile(heil, `export async function sicherungsschluesselAblauf() { return { ok: true, meldungen: [] }; }\n`);
+    expect(await A.schluesselPruefen(heil)).toMatchObject({ ok: true });
+    expect(await A.schluesselPruefen(path.join(dir, "weg.mjs"))).toBeNull();
+  });
+
+  it("Zustand: schluesselModulGesehen übersteht das Lesen, Unsinn wird zu false", () => {
+    const z = A.leererZustand();
+    expect(z.schluesselModulGesehen).toBe(false);
+    expect(A.zustandNormalisieren({ ...z, schluesselModulGesehen: true }).zustand.schluesselModulGesehen).toBe(true);
+    expect(A.zustandNormalisieren({ ...z, schluesselModulGesehen: "ja" }).zustand.schluesselModulGesehen).toBe(false);
+  });
+});
+
+describe("Mailkontingent: Reserve für neue kritische Meldungen", () => {
+  const g = { ...A.GRENZEN, mailsProTag: 6, mailReserve: 2, tagesberichtStundeUtc: 23 };
+  const zustandMitMails = async (n) => {
+    const z = A.leererZustand();
+    z.mails = { tag: "2026-12-15", n };
+    await writeFile(path.join(dir, "z", "zustand.json"), JSON.stringify(z));
+  };
+
+  it("in der Reserve gehen nur neue oder verschärfte kritische Meldungen hinaus, Warnungen und Erinnerungen nicht", async () => {
+    await zustandMitMails(4);
+    await statusSchreiben({ probe: probe({ zeit: vor(40 * TAG) }) });
+    const m = kanal("mail");
+    await sLauf({ kanaele: [m], senden: true, g });
+    await sLauf({ kanaele: [m], senden: true, g, jetzt: T + 15 * MIN });
+    expect(m.gesendet, "Warnung (Probe überfällig) bleibt in der Reserve zurück").toHaveLength(0);
+    expect((await lesen("lagebericht.json")).ungemeldet).toContain("wiederherstellungsprobe:ueberfaellig");
+    await statusSchreiben({ probe: probe({ zeit: vor(40 * TAG) }), sicherung: sicherung({ ergebnis: "fehler", schritt: "restic-backup", zeit: vor(5 * MIN) }) });
+    await sLauf({ kanaele: [m], senden: true, g, jetzt: T + 30 * MIN });
+    expect(m.gesendet, "die neue kritische Störung geht trotzdem hinaus").toHaveLength(1);
+    expect(m.gesendet[0].text).toContain("sicherung:fehlgeschlagen");
+    expect((await lesen("zustand.json")).mails.n).toBe(5);
+  });
+
+  it("ist das Tageslimit ganz erreicht, geht auch nichts Kritisches mehr hinaus, und der Lagebericht zeigt es", async () => {
+    await zustandMitMails(6);
+    await statusSchreiben({ sicherung: sicherung({ ergebnis: "fehler", schritt: "x", zeit: vor(5 * MIN) }) });
+    const m = kanal("mail");
+    await sLauf({ kanaele: [m], senden: true, g });
+    expect(m.gesendet).toHaveLength(0);
+    expect((await lesen("lagebericht.json")).kanaele.mail.begrenzt).toBe(true);
+  });
+});
+
+describe("Mailweg dauerhaft defekt: Rückzug statt Anmeldeversuch alle 15 Minuten", () => {
+  it("nach drei Fehlschlägen wird höchstens stündlich neu versucht; die Meldung bleibt ungemeldet und im Lagebericht; die Probe umgeht den Rückzug", async () => {
+    await statusSchreiben({ sicherung: sicherung({ ergebnis: "fehler", schritt: "restic-backup", zeit: vor(10 * MIN) }) });
+    let versuche = 0;
+    const steuer = { aus: true };
+    const k = { name: "mail", async pruefen() { return { ok: true }; }, async senden() { versuche += 1; return steuer.aus ? { ok: false, klasse: "anmeldung" } : { ok: true }; } };
+    let t = T;
+    for (let i = 0; i < 3; i++) { await sLauf({ kanaele: [k], senden: true, jetzt: t }); t += 15 * MIN; }
+    expect(versuche).toBe(3);
+    // 3 Stunden lang alle 15 Minuten: Rückzug, höchstens stündlich
+    for (let i = 0; i < 12; i++) { const r = await sLauf({ kanaele: [k], senden: true, jetzt: t }); expect(r.rc).toBe(3); t += 15 * MIN; }
+    expect(versuche, "3 + höchstens vier Wiederholungen in drei Stunden").toBeLessThanOrEqual(7);
+    expect(versuche).toBeGreaterThanOrEqual(5);
+    const lb2 = await lesen("lagebericht.json");
+    expect(lb2.ungemeldet).toContain("sicherung:fehlgeschlagen");
+    expect(lb2.kanaele.mail.fehlerFolge).toBeGreaterThanOrEqual(3);
+    // Erholung: der nächste Versuch gelingt, danach wieder normal
+    steuer.aus = false;
+    t += 70 * MIN;
+    const ende = await sLauf({ kanaele: [k], senden: true, jetzt: t });
+    expect(ende.rc).toBe(0);
+    expect((await lesen("zustand.json")).kanaele.mail.fehlerFolge).toBe(0);
+  });
+
+  it("die Probemeldung wird auch im Rückzug versucht", async () => {
+    await statusSchreiben();
+    const k = kanal("mail", { aus: true });
+    let t = T;
+    for (let i = 0; i < 3; i++) { await sLauf({ kanaele: [k], senden: true, jetzt: t }); t += 1 * MIN; }
+    const steuer = { aus: false };
+    const k2 = kanal("mail", steuer);
+    const r = await sLauf({ kanaele: [k2], probe: true, senden: true, jetzt: t });
+    expect(r.rc).toBe(0);
+    expect(k2.gesendet).toHaveLength(1);
+  });
+});
+
+describe("Lagebericht bleibt klein und lesbar", () => {
+  it("viele offene Meldungen: das Wichtigste zuerst, begrenzt, Rest als Zahl; unter der Lesegrenze des Lenovo; vom Lenovo als gekürzt gemeldet", async () => {
+    await statusSchreiben();
+    const viele = async () => ({ ok: true, meldungen: Array.from({ length: 150 }, (_, i) => ({ art: i < 100 ? "sk-kette-unterbrochen" : "sk-ablauf-bald", raum: "r" + i, mandantId: "m" + i, zweck: "datensicherung", kennung: "0a1b2c3d", tageBis: 20 })) });
+    const m = kanal("mail");
+    await sLauf({ kanaele: [m], senden: true, schluesselErsatz: viele });
+    await sLauf({ kanaele: [m], senden: true, schluesselErsatz: viele, jetzt: T + 15 * MIN });
+    const datei = path.join(dir, "z", "lagebericht.json");
+    const groesse = (await stat(datei)).size;
+    expect(groesse).toBeLessThan(60 * 1024);
+    const lb2 = await lesen("lagebericht.json");
+    expect(lb2.offen.length).toBeLessThanOrEqual(60);
+    expect(lb2.weitere).toBe(150 - lb2.offen.length);
+    expect(lb2.ungemeldet.length).toBeLessThanOrEqual(60);
+    expect(lb2.offen.every((o) => o.stufe === "kritisch")).toBe(true);
+    const p = A.lageberichtPruefen(lb2);
+    expect(p.ok).toBe(true);
+    const f = A.lenovoBefunde({ abholung: ok(abholung()), lagebericht: ok({ ...lb2, zeit: iso(T) }), abruf: "ok", timer: "aktiv", erwartet: true }, T);
+    expect(mit(f, "lagebericht:gekuerzt")).toMatchObject({ stufe: "warnung" });
+    expect(mit(f, "lagebericht:gekuerzt").text).toContain(String(lb2.weitere));
+  });
+
+  it("ohne Kürzung kein Hinweis; ungültige Zahl für „weitere“ macht den Bericht nicht ungültig, wird aber nicht übernommen", () => {
+    expect(mit(lBef(), "lagebericht:gekuerzt")).toBeUndefined();
+    const p = A.lageberichtPruefen({ ...bericht(), weitere: "viele" });
+    expect(p.ok).toBe(true);
+    expect(p.bericht.weitere).toBe(0);
+  });
 });

@@ -15,6 +15,7 @@ import { mkdtemp, mkdir, readFile, writeFile, rm, chmod, readdir, stat } from "n
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import * as A from "../werkzeug/sicherung-alarm.mjs";
 
 const SERVER = path.resolve("werkzeug/sicherung-alarm/server-lauf.sh");
 const LENOVO = path.resolve("werkzeug/sicherung-alarm/lenovo-lauf.sh");
@@ -45,6 +46,8 @@ if [[ "$1" == inspect ]]; then
   exit 1
 fi
 if [[ "$1" == rm ]]; then echo "rm $*" >>"$LOG"; exit 0; fi
+# Prüfung, ob das Bild das Prüfmodul der Schlüssel enthält (docker run ... --entrypoint test <Bild> -f <Pfad>)
+if [[ " $* " == *" --entrypoint test "* ]]; then printf '%s\\n' "$@" >"$ATTRAPPE_DIR/modulprobe.argv"; exit "\${ATTRAPPE_MODUL_RC:-0}"; fi
 printf '%s\\n' "$@" >"$ATTRAPPE_DIR/run.argv"
 echo "run" >>"$LOG"
 # Umgebung des Prozesses: nur Namen und „Wert gleich erwartet“, nie der Wert
@@ -81,7 +84,7 @@ const argv = async () => (await lesen("run.argv")).split("\n").filter((x) => x !
 
 describe("server-lauf.sh", () => {
   it("Trockenlauf: Einwegbehälter gehärtet, Status nur lesend, keine Zugangsdaten, kein Senden, kein Datenzugriff", async () => {
-    const { docker } = await serverAufbau({ ALARM_SENDEN: "nein" });
+    const { docker } = await serverAufbau({ ALARM_SENDEN: "nein", ALARM_SCHLUESSEL: "nein" });
     const r = sLauf(docker, [], { ATTRAPPE_BILD: "sha256:" + "a".repeat(64) });
     expect(r.status, r.stderr).toBe(0);
     const v = await argv();
@@ -101,7 +104,7 @@ describe("server-lauf.sh", () => {
   });
 
   it("Senden: Zugangsdaten nur als Name in der Befehlszeile, Wert nur in der Umgebung; Pfeffer und fremde Namen nie", async () => {
-    const { docker } = await serverAufbau({ ALARM_SENDEN: "ja", ALARM_AN: "betreiber@beispiel.test" });
+    const { docker } = await serverAufbau({ ALARM_SENDEN: "ja", ALARM_AN: "betreiber@beispiel.test", ALARM_SCHLUESSEL: "nein" });
     const r = sLauf(docker, [], { ATTRAPPE_BILD: "sha256:" + "b".repeat(64) });
     expect(r.status, r.stderr).toBe(0);
     const v = await argv();
@@ -136,8 +139,9 @@ describe("server-lauf.sh", () => {
     expect(await gibt("run.argv")).toBe(false);
   });
 
-  it("Schlüsselprüfung: Daten und Zustand der Anwendung nur lesend eingehängt", async () => {
-    const { docker } = await serverAufbau({ ALARM_SCHLUESSEL: "ja", ALARM_DATEN: path.join(dir, "daten"), ALARM_ZUSTAND_APP: path.join(dir, "zst") });
+  it("Schlüsselprüfung ist Standard und mit Pflicht: Daten und Zustand der Anwendung nur lesend eingehängt, wenn das Bild das Modul enthält", async () => {
+    await mkdir(path.join(dir, "daten")); await mkdir(path.join(dir, "zst"));
+    const { docker } = await serverAufbau({ ALARM_DATEN: path.join(dir, "daten"), ALARM_ZUSTAND_APP: path.join(dir, "zst") });
     expect(sLauf(docker, [], { ATTRAPPE_BILD: "sha256:" + "a".repeat(64) }).status).toBe(0);
     const v = await argv();
     const mounts = v.filter((x, i) => v[i - 1] === "-v");
@@ -145,8 +149,42 @@ describe("server-lauf.sh", () => {
     expect(mounts).toContain(`${path.join(dir, "zst")}:/zustand-app:ro`);
     expect(mounts.filter((m) => !m.endsWith(":ro")).length).toBe(1);
     expect(v).toContain("--schluessel-modul");
+    expect(v).toContain("--schluessel-pflicht");
     expect(v).toContain("/app/server/lib/sicherungsschluessel-ablauf.mjs");
     expect(v).toContain("CENTRIC_DATEN=/daten");
+    // die Vorprüfung des Bildes: ohne Netz, ohne Mounts, ohne Zugangsdaten
+    const p = (await lesen("modulprobe.argv")).split("\n").filter(Boolean);
+    expect(p).toEqual(expect.arrayContaining(["--network", "none", "--read-only", "--cap-drop", "ALL", "--entrypoint", "test", "-f", "/app/server/lib/sicherungsschluessel-ablauf.mjs"]));
+    expect(p).not.toContain("-v");
+    expect(p).not.toContain("-e");
+  });
+
+  it("Übergang: enthält das Bild das Prüfmodul (noch) nicht, bleibt die Pflicht (Meldung statt Schweigen), aber Daten und Zustand werden gar nicht eingehängt", async () => {
+    await mkdir(path.join(dir, "daten")); await mkdir(path.join(dir, "zst"));
+    const { docker } = await serverAufbau({ ALARM_DATEN: path.join(dir, "daten"), ALARM_ZUSTAND_APP: path.join(dir, "zst") });
+    expect(sLauf(docker, [], { ATTRAPPE_BILD: "sha256:" + "a".repeat(64), ATTRAPPE_MODUL_RC: "1" }).status).toBe(0);
+    const v = await argv();
+    expect(v).toContain("--schluessel-pflicht");
+    expect(v).toContain("--schluessel-modul");
+    expect(v.join("\n")).not.toMatch(/\/daten|zustand-app|CENTRIC_DATEN/);
+  });
+
+  it("fehlende Verzeichnisse werden nie eingehängt (Docker würde sie als root anlegen); Pflicht bleibt", async () => {
+    const { docker } = await serverAufbau({ ALARM_DATEN: path.join(dir, "gibt-es-nicht"), ALARM_ZUSTAND_APP: path.join(dir, "auch-nicht") });
+    expect(sLauf(docker, [], { ATTRAPPE_BILD: "sha256:" + "a".repeat(64) }).status).toBe(0);
+    const v = await argv();
+    expect(v.join("\n")).not.toMatch(/gibt-es-nicht|auch-nicht/);
+    expect(v).toContain("--schluessel-pflicht");
+    expect(await gibt("gibt-es-nicht")).toBe(false);
+  });
+
+  it("ALARM_SCHLUESSEL=nein schaltet die Prüfung ausdrücklich ab: kein Modul, keine Pflicht, kein Datenzugriff", async () => {
+    const { docker } = await serverAufbau({ ALARM_SCHLUESSEL: "nein" });
+    expect(sLauf(docker, [], { ATTRAPPE_BILD: "sha256:" + "a".repeat(64) }).status).toBe(0);
+    const v = await argv();
+    expect(v).not.toContain("--schluessel-modul");
+    expect(v).not.toContain("--schluessel-pflicht");
+    expect(await gibt("modulprobe.argv")).toBe(false);
   });
 
   it("Bild: das der laufenden Anwendung; sonst ALARM_IMAGE; sonst Rückgabe 5, kein Behälter", async () => {
@@ -213,7 +251,7 @@ describe("server-lauf.sh", () => {
     expect(await gibt("repo", "lagebericht.json")).toBe(true);
     await rm(path.join(dir, "repo", "lagebericht.json"));
     expect(sLauf(docker, [], { ATTRAPPE_BILD: "sha256:" + "a".repeat(64), ATTRAPPE_LAGEBERICHT: bericht, ATTRAPPE_RC: "4" }).status).toBe(4);
-    expect(await gibt("repo", "lagebericht.json")).toBe(false);
+    expect(JSON.parse(await lesen("repo", "lagebericht.json")).offen.map((o) => o.id), "Rückgabe 4: der Bericht des Werkzeugs gilt nicht, es wird der Ausfall gemeldet").toEqual(["serverlauf:zustand"]);
   });
 
   it("Frist: ein hängender Behälter wird nach ALARM_FRIST_S beendet und entfernt", async () => {
@@ -239,6 +277,82 @@ describe("server-lauf.sh", () => {
     if (sc.error) return; // shellcheck nicht installiert: nur Syntax
     expect(sc.stdout).toBe("");
     expect(sc.status).toBe(0);
+  });
+});
+
+/* ------------------------------------------------------------ Server: Ausfall des Laufs selbst */
+
+describe("server-lauf.sh: fällt der Lauf selbst aus, sagt es der Lagebericht (Lenovo meldet, auch ohne Mailweg)", () => {
+  const BILD = "sha256:" + "a".repeat(64);
+  const lesenLb = async () => JSON.parse(await lesen("repo", "lagebericht.json"));
+  const pruefen = (b) => { const p = A.lageberichtPruefen(b); expect(p.ok, JSON.stringify(p)).toBe(true); return p.bericht; };
+  const lenovoSicht = (b) => A.lenovoBefunde({ abholung: { zustand: "ok", daten: abholung() }, lagebericht: { zustand: "ok", daten: b }, abruf: "ok", timer: "aktiv", erwartet: true }, Date.now());
+
+  it("kein Bild (Container weg, kein ALARM_IMAGE): Rückgabe 5 und ein gültiger Lagebericht mit kritischer Meldung serverlauf:bild", async () => {
+    const { docker } = await serverAufbau({ ALARM_LAGEBERICHT_VEROEFFENTLICHEN: "ja", ALARM_SCHLUESSEL: "nein" });
+    const r = sLauf(docker, []);
+    expect(r.status).toBe(5);
+    const b = pruefen(await lesenLb());
+    expect(b.offen).toMatchObject([{ id: "serverlauf:bild", stufe: "kritisch", meldbar: true, gemeldet: false }]);
+    expect(b.ungemeldet).toEqual(["serverlauf:bild"]);
+    expect(Date.now() - Date.parse(b.zeit)).toBeLessThan(60000);
+    const f = lenovoSicht(b);
+    expect(f.find((x) => x.id === "server/serverlauf:bild")).toMatchObject({ stufe: "kritisch" });
+    expect(await gibt("run.argv")).toBe(false);
+    expect((await readdir(path.join(dir, "repo"))).sort()).toEqual(["config", "lagebericht.json"]);
+    expect((await stat(path.join(dir, "repo", "lagebericht.json"))).mode & 0o777).toBe(0o600);
+    expect(r.stdout + r.stderr).not.toContain(PW);
+  });
+
+  it("Umgebungsdatei der Anwendung nicht lesbar (beim Senden): serverlauf:umgebung", async () => {
+    const { docker } = await serverAufbau({ ALARM_LAGEBERICHT_VEROEFFENTLICHEN: "ja", ALARM_SENDEN: "ja", ALARM_AN: "betreiber@beispiel.test" }, { envDatei: false });
+    expect(sLauf(docker, [], { ATTRAPPE_BILD: BILD }).status).toBe(5);
+    expect((await lesenLb()).offen.map((o) => o.id)).toEqual(["serverlauf:umgebung"]);
+  });
+
+  it("Behälter hängt (Frist), Werkzeug scheitert, Zustand nicht schreibbar: je eigene Kennung", async () => {
+    const { docker } = await serverAufbau({ ALARM_LAGEBERICHT_VEROEFFENTLICHEN: "ja", ALARM_FRIST_S: "2", ALARM_SCHLUESSEL: "nein" });
+    expect(sLauf(docker, [], { ATTRAPPE_BILD: BILD, ATTRAPPE_SCHLAF: "30" }).status).toBe(124);
+    expect((await lesenLb()).offen.map((o) => o.id)).toEqual(["serverlauf:frist"]);
+    expect(sLauf(docker, [], { ATTRAPPE_BILD: BILD, ATTRAPPE_RC: "1" }).status).toBe(1);
+    expect((await lesenLb()).offen.map((o) => o.id)).toEqual(["serverlauf:werkzeug"]);
+    expect(sLauf(docker, [], { ATTRAPPE_BILD: BILD, ATTRAPPE_RC: "4" }).status).toBe(4);
+    expect((await lesenLb()).offen.map((o) => o.id)).toEqual(["serverlauf:zustand"]);
+  }, 30000);
+
+  it("ungültiger Konfigurationswert bei eingeschalteter Veröffentlichung: serverlauf:konfiguration; ohne Veröffentlichung wird nichts geschrieben", async () => {
+    const { docker } = await serverAufbau({ ALARM_LAGEBERICHT_VEROEFFENTLICHEN: "ja", ALARM_FRIST_S: "0" });
+    expect(sLauf(docker, [], { ATTRAPPE_BILD: BILD }).status).toBe(2);
+    expect((await lesenLb()).offen.map((o) => o.id)).toEqual(["serverlauf:konfiguration"]);
+    await rm(path.join(dir, "alarm"), { recursive: true, force: true });
+    await rm(path.join(dir, "repo", "lagebericht.json"));
+    const { docker: d2 } = await serverAufbau({ ALARM_LAGEBERICHT_VEROEFFENTLICHEN: "nein", ALARM_FRIST_S: "0" });
+    expect(sLauf(d2, [], { ATTRAPPE_BILD: BILD }).status).toBe(2);
+    expect(await gibt("repo", "lagebericht.json")).toBe(false);
+  });
+
+  it("der Ausfallbericht übernimmt den Mailstand und die offenen Meldungen des letzten guten Berichts (der Lenovo soll den Mailweg nicht neu bewerten müssen)", async () => {
+    const { docker } = await serverAufbau({ ALARM_LAGEBERICHT_VEROEFFENTLICHEN: "ja", ALARM_SCHLUESSEL: "nein" });
+    const alt = lagebericht({ zeit: iso(Date.now() - 20 * MIN), offen: [{ id: "sicherung:warnung", stufe: "warnung", text: "x", seit: iso(Date.now() - H), meldbar: true, gemeldet: true }],
+      kanaele: { mail: { letzterErfolg: iso(Date.now() - 2 * H), fehlerFolge: 0, begrenzt: false } } });
+    await mkdir(path.join(dir, "alarm", "zustand"), { recursive: true });
+    await writeFile(path.join(dir, "alarm", "zustand", "lagebericht.json"), JSON.stringify(alt));
+    expect(sLauf(docker, []).status).toBe(5);
+    const b = pruefen(await lesenLb());
+    expect(b.offen.map((o) => o.id)).toEqual(["serverlauf:bild", "sicherung:warnung"]);
+    expect(b.kanaele.mail.letzterErfolg).toBe(alt.kanaele.mail.letzterErfolg);
+    expect(Date.parse(b.zeit)).toBeGreaterThan(Date.parse(alt.zeit));
+    // ein später wieder gesunder Lauf ersetzt ihn vollständig
+    const gut = JSON.stringify(lagebericht({ lauf: 9 }));
+    expect(sLauf(docker, [], { ATTRAPPE_BILD: BILD, ATTRAPPE_LAGEBERICHT: gut }).status).toBe(0);
+    expect(await lesen("repo", "lagebericht.json")).toBe(gut);
+  });
+
+  it("ohne Repository (config fehlt) wird nichts geschrieben", async () => {
+    const { docker } = await serverAufbau({ ALARM_LAGEBERICHT_VEROEFFENTLICHEN: "ja" });
+    await rm(path.join(dir, "repo", "config"));
+    expect(sLauf(docker, []).status).toBe(5);
+    expect(await gibt("repo", "lagebericht.json")).toBe(false);
   });
 });
 
@@ -307,6 +421,7 @@ describe("lenovo-lauf.sh", () => {
     const v = (await lesen("rsync.argv")).split("\n").filter(Boolean);
     const alles = v.join(" ");
     expect(alles).not.toMatch(/--delete|--remove|--files-from|\s-a\s|-rt|--recursive/);
+    expect(v, "ein manipulierter Server kann keine große Datei unterschieben").toContain("--max-size=256K");
     expect(v.at(-2)).toBe("admin@server.beispiel.test:./lagebericht.json");
     expect(v.at(-1)).toBe(path.join(dir, "alarm-l", "lagebericht.neu"));
     const ssh = v[v.indexOf("-e") + 1];
@@ -493,8 +608,8 @@ describe("installieren-lenovo.sh", () => {
     const r = iLauf(paket, "--abholung-anpassen");
     expect(r.status, r.stdout + r.stderr).toBe(0);
     const neu = await lesen("abholung", "abholen.sh");
-    expect(neu.match(/--exclude='\/lagebericht\.json'/g)).toHaveLength(2);
-    expect(neu.match(/--exclude='\/locks\/\*\*' --exclude='\/lagebericht\.json'/g)).toHaveLength(2);
+    expect(neu.match(/--exclude='\/lagebericht\.json\*'/g)).toHaveLength(2);
+    expect(neu.match(/--exclude='\/locks\/\*\*' --exclude='\/lagebericht\.json\*'/g)).toHaveLength(2);
     expect((await stat(path.join(dir, "abholung", "abholen.sh"))).mode & 0o777).toBe(0o700);
     const sicherungen = (await readdir(path.join(dir, "abholung"))).filter((n) => n.startsWith("abholen.sh.vor-"));
     expect(sicherungen).toHaveLength(1);
@@ -512,7 +627,7 @@ describe("installieren-lenovo.sh", () => {
     spawnSync("bash", [path.join(dir, "abholung", "abholen.sh")], { env: { PATH: `${bin}:/usr/bin:/bin`, HOME: dir, ATTRAPPE_DIR: dir, ABHOLUNG_ZIEL: path.join(dir, "ziel") }, encoding: "utf8" });
     const aufrufe = (await lesen("rsync-abholung.log")).trim().split("\n");
     expect(aufrufe).toHaveLength(2);
-    for (const a of aufrufe) expect(a).toContain("--exclude=/lagebericht.json");
+    for (const a of aufrufe) expect(a).toContain("--exclude=/lagebericht.json*");
   });
 
   it("--abholung-anpassen weicht aus, wenn die Datei anders aussieht (ändert nichts)", async () => {
@@ -540,19 +655,20 @@ const DOCKER_ECHT = (appWurzel) => `#!/usr/bin/env bash
 if [[ "$1" == inspect ]]; then echo "sha256:${"c".repeat(64)}"; exit 0; fi
 [[ "$1" == run ]] || exit 0
 shift
-declare -A karte; env_args=(); prev=""; image=""; rest=()
+declare -A karte; env_args=(); prev=""; image=""; rest=(); ep=node
 while (($#)); do
   a="$1"; shift
   case "$a" in
     -v) m="$1"; shift; h="\${m%%:*}"; r="\${m#*:}"; c="\${r%%:*}"; karte["$c"]="$h" ;;
     -e) env_args+=("$1"); shift ;;
-    --entrypoint) shift ;;
+    --entrypoint) ep="$1"; shift ;;
     --name|--user|--security-opt|--cap-drop|--memory|--pids-limit|--cpus|--tmpfs|--pull) shift ;;
     --rm|--read-only) ;;
     sha256:*) image="$a"; rest=("$@"); break ;;
   esac
 done
 umb() { local s="$1" c; for c in "\${!karte[@]}"; do [[ "$s" == "$c" || "$s" == "$c"/* ]] && s="\${karte[$c]}\${s#"$c"}"; done; s="\${s/#\\/app/${appWurzel}}"; printf '%s' "$s"; }
+if [[ "$ep" == test ]]; then [[ -f "$(umb "\${rest[1]}")" ]]; exit $?; fi
 args=(); for a in "\${rest[@]}"; do args+=("$(umb "$a")"); done
 for e in "\${env_args[@]}"; do
   if [[ "$e" == *=* ]]; then export "\${e%%=*}=$(umb "\${e#*=}")"; fi
@@ -578,7 +694,7 @@ describe("server-lauf.sh mit dem echten Werkzeug (Behälter nachgebildet)", () =
     await writeFile(path.join(dir, "sicherung", "probe-status.json"), JSON.stringify({ zeit: bei(H), ergebnis: "ok", manifest: 5, gleich: 5, abweichend: 0, fehlend: 0, ueberzaehlig: 0, bestaende_erwartet: 6, bestaende_lesbar: 6, healthy: "ja" }));
     await writeFile(path.join(dir, "sicherung", "widerrufbuch-probe-status.json"), JSON.stringify({ zeit: bei(H), ergebnis: "ok", neuester: "9".repeat(64), vergleich: "9".repeat(64), live_fehlend: 0, gegenprobe_fehlend: 0 }));
     const docker = await skript("docker", DOCKER_ECHT(path.resolve(".")));
-    const k = { ALARM_STATUS_VERZ: path.join(dir, "sicherung"), ALARM_PROD_ENV: path.join(dir, "prod.env"), ALARM_REPO: path.join(dir, "repo"), ALARM_LAGEBERICHT_VEROEFFENTLICHEN: "ja", ...konfig };
+    const k = { ALARM_STATUS_VERZ: path.join(dir, "sicherung"), ALARM_PROD_ENV: path.join(dir, "prod.env"), ALARM_REPO: path.join(dir, "repo"), ALARM_LAGEBERICHT_VEROEFFENTLICHEN: "ja", ALARM_SCHLUESSEL: "nein", ...konfig };
     await writeFile(path.join(a, "alarm.env"), Object.entries(k).map(([n, w]) => `${n}=${w}`).join("\n") + "\n", { mode: 0o600 });
     return docker;
   }
@@ -608,6 +724,17 @@ describe("server-lauf.sh mit dem echten Werkzeug (Behälter nachgebildet)", () =
     for (const n of await readdir(path.join(dir, "alarm", "zustand"))) alles += await lesen("alarm", "zustand", n);
     expect(alles).not.toContain(PW);
     expect(alles).not.toContain("betreiber@beispiel.test");
+  });
+
+  it("Übergang durchgängig: Standard mit Pflicht, Bild ohne Prüfmodul: der Lagebericht trägt die bekannte Einschränkung, nichts wird eingehängt", async () => {
+    const docker = await aufbau({ ALARM_SENDEN: "nein", ALARM_SCHLUESSEL: "ja", ALARM_SCHLUESSEL_MODUL: "/app/server/lib/gibt-es-nicht.mjs" });
+    const r = sLauf(docker, [], {});
+    expect(r.status, r.stderr + r.stdout).toBe(0);
+    const lb = JSON.parse(await lesen("repo", "lagebericht.json"));
+    const sk = lb.offen.find((o) => o.id === "sk:pruefung-nicht-verfuegbar");
+    expect(sk).toMatchObject({ stufe: "warnung" });
+    expect(sk.text).toMatch(/Bekannte Einschränkung/);
+    expect(JSON.parse(await lesen("alarm", "zustand", "zustand.json")).schluesselModulGesehen).toBe(false);
   });
 
   it("Probe-Aufruf wird vom Werkzeug verstanden (ohne erreichbaren Server: Rückgabe 3, keine Störung verbucht)", async () => {
