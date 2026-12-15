@@ -1837,6 +1837,26 @@ describe("Mutationsprüfung mu1: Zustimmungsfrist und Umgebung", () => {
     }
   }, LIMIT);
 
+  it("Rückruf-Angaben gehören nur zu ausfuehren; die Kontakt-Befehle kennen nur ihre eigenen Argumente und keine Sperre-Übergehen", async () => {
+    const l = await betrieb("argumente-kontakt");
+    for (const [name, wert] of [["--rueckruf-am", HEUTE], ["--nachweis", "N-1"]]) {
+      const v = await ohneAbfrage(["vorschau", ...angaben({ raum: l.raum }), name, wert]);
+      expect(v.r.ok, `vorschau mit ${name}`).toBe(false);
+      expect(v.r.text, `vorschau mit ${name}`).toMatch(/gehören zu ausfuehren/);
+      expect(v.gefragt, `vorschau mit ${name}: keine Abfrage`).toBe(false);
+    }
+    for (const [wort, eigen] of [["kontakt-hinterlegen", ["--bezug", "Vertrag-1"]], ["kontakt-widerrufen", ["--kontakt", "kontakt:K-0000000000"]]]) {
+      const basis = [wort, "--raum", l.raum, "--betrieb", "m1", ...eigen];
+      for (const [was, mehr] of [["--sperre-uebergehen", ["--sperre-uebergehen"]], ["--art", ["--art", "code"]], ["--person", ["--person", "p_2"]],
+        ["--kanal", ["--kanal", "leitung:x"]]]) {
+        const a = await ohneAbfrage([...basis, ...mehr]);
+        expect(a.r.ok, `${wort} mit ${was}`).toBe(false);
+        expect(a.r.text, `${wort} mit ${was}`).toMatch(/Genau: --raum --betrieb/);
+        expect(a.gefragt, `${wort} mit ${was}: keine Abfrage`).toBe(false);
+      }
+    }
+  }, LIMIT);
+
   it("Vorschau kennt keine Ausführungsangaben, Ausführen verlangt alle vier; --art entsperren gibt es nur über die Entsperr-Befehle", async () => {
     const l = await betrieb("argumente-ausfuehren");
     const gut = angaben({ raum: l.raum });
@@ -1945,6 +1965,19 @@ describe("Mutationsprüfung mu1: Planung des Werkzeugs, Zugänge und Kanäle", (
   }, LIMIT);
 
   const tagVor = (n) => new Date(Date.now() - n * TAG).toISOString().slice(0, 10);
+
+  it("eine anonymisierte oder nicht genau einmal geführte Person wird nicht beplant", async () => {
+    const l = await betrieb("mu1-person-form");
+    await versehen(l);
+    const wunsch = (personId) => ({ raum: l.raum, mandantId: "m1", personId, art: "code", anfrageAm: HEUTE });
+    await expect(L.planErmitteln(Z.laden(), wunsch("p_gibt_es_nicht"))).rejects.toThrow(/nicht genau einmal/);
+    await personAendern(l.raum, "p_2", (p, m) => { m.personen.push({ ...p }); });
+    await expect(L.planErmitteln(Z.laden(), wunsch("p_2")), "doppelt geführt").rejects.toThrow(/nicht genau einmal/);
+    await personAendern(l.raum, "p_2", (p, m) => { m.personen = m.personen.filter((x, i, alle) => x.id !== "p_2" || alle.findIndex((y) => y.id === "p_2") === i); });
+    expect((await L.planErmitteln(Z.laden(), wunsch("p_2"))).personGilt, "Gegenprobe: nur einmal geführt").toBe(true);
+    await personAendern(l.raum, "p_2", (p) => { p.anonym = true; });
+    await expect(L.planErmitteln(Z.laden(), wunsch("p_2"))).rejects.toThrow("Diese Person ist anonymisiert.");
+  }, LIMIT);
 
   it("die Zustimmung darf nicht vor der Anfrage liegen (auch wenn sie jünger als 14 Tage ist); am Tag der Anfrage geht sie", async () => {
     const l = await betrieb("mu1-zustimmung-vorher");

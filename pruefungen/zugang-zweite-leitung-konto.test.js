@@ -495,3 +495,48 @@ describe("Mutationsprüfung mu1: selbst entzogenes oder gesperrtes Konto hält d
     expect(fest.zweiteLeitung).toBe("erforderlich");
   });
 });
+
+/* Mutationsprüfung mu1 (15.12.2026): Die Mitgliedschaft eines Kontos zählt nur mit stimmender Generation, und ein nicht lesbarer
+   Mitgliedslauf macht die Prüfung zum Fehler (503), nie zum „kein weiteres Konto“. */
+describe("Mutationsprüfung mu1: Generation und Mitgliedslauf der zustimmenden Konten", () => {
+  it("ein Konto mit überholter Generation zählt nicht; ein nicht lesbarer Lauf macht die Einladung zum Fehler statt zum bisherigen Weg", async () => {
+    weiter(900);
+    const g = await B.bestandLesenStreng(laden(), RAUM);
+    const neu = structuredClone(g.bestand);
+    neu.mandanten.push(betrieb("m6", ["l6", "g6", "h6", "t6", "t7", "t8"]));
+    const stelle = neu.mandanten.length - 1;
+    for (const id of ["t6", "t7", "t8"]) neu.mandanten[stelle].personen.find((x) => x.id === id).rolle = "planer";
+    const w = await B.bestandSchreiben(laden(), RAUM, neu, { durch: "mu1", erwartet: g.etag });
+    expect(w && w.ok !== false, JSON.stringify(w)).toBe(true);
+
+    for (const [i, [name, rolle]] of [["l6", "leitung"], ["t6", "planer"], ["t7", "planer"], ["t8", "planer"]].entries()) {
+      Z[name] = { person: name, betrieb: stelle, mandantId: "m6", code: `ZN${i}0-PRUE-008${i}` };
+      await K.kontoSchreiben(laden(), CODES.ablageSchluessel(Z[name].code), { name: "Test", bestand: RAUM, rolle,
+        person: name, betrieb: stelle, mandantId: "m6", demo: false, angelegt: "2026-01-01T00:00:00.000Z" });
+      await einrichten(name);
+    }
+    const t = await angemeldet("l6");
+    for (const ziel of ["t6", "t7", "t8"]) await sperren(t, ziel);
+
+    /* g6: Mitgliedschaft aus einer früheren Generation. */
+    const alt = await konto("g6", { person: "g6", mandantId: "m6", betrieb: stelle });
+    const m = await A.mitgliedschaftLesen(laden(), alt.id, RAUM);
+    expect(m.generation, "die Mitgliedschaft trägt eine Generation").toBeGreaterThanOrEqual(1);
+    await laden().setJSON(A.mitgliedSchluessel(alt.id, RAUM), { ...m, generation: m.generation + 5 });
+    const ohne = await einladen(t, "l6", "t6");
+    expect(ohne.status, ohne.roh).toBe(200);
+    expect(ohne.ohneZweiteLeitung, `überholte Generation zählt nicht ${ohne.roh}`).toBe(true);
+
+    /* h6: stimmt die Generation, zählt es und muss zustimmen. */
+    const gut = await konto("h6", { person: "h6", mandantId: "m6", betrieb: stelle });
+    const verlangt = await einladen(t, "l6", "t7");
+    expect(verlangt.status, verlangt.roh).toBe(403);
+    expect(verlangt.zweiteLeitung).toBe("erforderlich");
+
+    /* Fehlt der Mitgliedslauf von h6, ist das ein Lesefehler: nichts wird ausgestellt, auch nicht auf dem bisherigen Weg. */
+    await laden().delete(A.mitgliedlaufSchluessel(gut.id, RAUM));
+    const fehler = await einladen(t, "l6", "t8");
+    expect(fehler.status, fehler.roh).toBeGreaterThanOrEqual(500);
+    expect(fehler.einladung).toBeUndefined();
+  });
+});

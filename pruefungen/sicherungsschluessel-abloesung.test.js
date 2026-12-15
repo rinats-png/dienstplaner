@@ -479,6 +479,54 @@ describe("Mutationsprüfung mu1: Ersatz und Altschlüssel, Einzelprüfungen", ()
     expect([(await vollausgabe(eins)).status, (await vollausgabe(zwei)).status].sort()).toEqual([200, 401]);
   }, LIMIT);
 
+  it("der Ersatz gilt nur bei ausdrücklichem „ok: true“ der Prüfung; Betrieb und Raum werden beide verlangt", async () => {
+    const b = await Z.arbeitsbereich("mu1-ersatz-strikt");
+    const alt = await anlegen(b);
+    const neu = await anlegen(b);
+    const plan = (mehr) => SK.altschluesselPlan({ ...(auftrag_(b, neu, alt)), ...mehr });
+    const auftrag_ = (bb, ersatzRoh) => ({ raum: bb.raum, mandantId: "m1", ersatz: [kennung(ersatzRoh)], pruefen, ausfuehrung: "serverprozess" });
+    expect((await plan({ pruefen: async () => ({ ok: true }) })).ok, "Gegenprobe: ok true gilt").toBe(true);
+    for (const [was, antwort] of [["leer", {}], ["ok fehlt", { grund: "x" }], ["ok als Zahl", { ok: 1 }], ["ok als Text", { ok: "ja" }]]) {
+      expect(await plan({ pruefen: async () => antwort }), was).toEqual({ ok: false, grund: "ersatz-ungueltig" });
+    }
+    expect(await plan({ mandantId: undefined }), "ohne Betrieb").toEqual({ ok: false, grund: "betrieb-fehlt" });
+    expect(await plan({ raum: undefined }), "ohne Raum").toEqual({ ok: false, grund: "betrieb-fehlt" });
+    expect(await plan({ raum: "", mandantId: "" }), "beides leer").toEqual({ ok: false, grund: "betrieb-fehlt" });
+  }, LIMIT);
+
+  it("eine Kennung, die zu zwei Schlüsseln des Betriebs passt, ist als Ersatz nicht eindeutig", async () => {
+    const b = await Z.arbeitsbereich("mu1-kennung-doppelt");
+    await anlegen(b);
+    const neu = await anlegen(b);
+    const eintrag = await satz(neu);
+    const k = kennung(neu);
+    const zwilling = `${k}${"0".repeat(56)}`;
+    expect(zwilling.length).toBe(64);
+    expect(`sk:${zwilling}`).not.toBe(`sk:${hash(neu)}`);
+    await Z.ablageArbeit().setJSON(`sk:${zwilling}`, eintrag);
+    try {
+      expect(await SK.altschluesselPlan({ raum: b.raum, mandantId: "m1", ersatz: [k], pruefen, ausfuehrung: "serverprozess" }))
+        .toEqual({ ok: false, grund: "ersatz-unbekannt" });
+    } finally { await Z.ablageArbeit().delete(`sk:${zwilling}`); }
+    expect((await SK.altschluesselPlan({ raum: b.raum, mandantId: "m1", ersatz: [k], pruefen, ausfuehrung: "serverprozess" })).grund,
+      "ohne den Zwilling ist sie eindeutig").not.toBe("ersatz-unbekannt");
+  }, LIMIT);
+
+  it("grundAusPruefung bildet jeden Prüfgrund auf den festen Widerrufsgrund ab, alles Unbekannte auf die Berechtigung des Erstellers", () => {
+    for (const [pruef, erwartet] of [["sk-epoche", "passwort-geaendert"], ["sk-account-status", "konto-gesperrt"],
+      ["sk-zugang-gesperrt", "zugang-gesperrt"], ["sk-wiederherstellung", "ablage-wiederhergestellt"], ["sk-ohne-epoche", "ohne-epoche"],
+      ["irgendwas", "ersteller-berechtigung"], ["", "ersteller-berechtigung"], [undefined, "ersteller-berechtigung"]]) {
+      expect(SK.grundAusPruefung(pruef), String(pruef)).toBe(erwartet);
+    }
+  });
+
+  it("ohne Angabe von Tagen gilt der Standard, höchstens aber die Höchstdauer des Zwecks (einmalig 7, Lohnabrechnung 90 Tage)", () => {
+    expect(SK.skAnlageLesen({ umfang: "personal", zweck: "einzelfall", anmerkung: "Anlass" })).toMatchObject({ ok: true, tage: 7 });
+    expect(SK.skAnlageLesen({ umfang: "personal", zweck: "anbieterwechsel" })).toMatchObject({ ok: true, tage: 14 });
+    expect(SK.skAnlageLesen({ umfang: "personal", zweck: "lohnabrechnung" })).toMatchObject({ ok: true, tage: 90 });
+    expect(SK.skAnlageLesen({ umfang: "personal", zweck: "einzelfall", anmerkung: "Anlass", tage: 30 })).toMatchObject({ ok: true, tage: 7 });
+  });
+
   it("ein Schlüssel für einen einmaligen Zweck kann nie Ersatz sein, ein wiederkehrender (Lohnabrechnung) schon", async () => {
     const b = await Z.arbeitsbereich("mu1-einmalig");
     const alt = await anlegen(b);
