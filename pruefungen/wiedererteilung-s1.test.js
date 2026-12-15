@@ -2376,6 +2376,18 @@ describe("Mutationsprüfung mu1: Entsperren und Konto-Zuordnung, weitere Fälle"
     expect((await Z.A.mitgliedschaftLesen(Z.laden(), l.k2.id, l.raum)).status, "nichts zugeordnet").toBe("entzogen");
   }, LIMIT);
 
+  it("ein Kontakt wird nur mit einer Fundstelle in der gültigen Form vermerkt, nicht mit Namen oder Leerem", async () => {
+    const l = await betrieb("mu1-kontakt-form", { zwei: false });
+    const vorher = (await L.vorgangsbuchLesen()).length;
+    for (const bezug of ["Max Mustermann", "Frau Müller, 0171 1234567", "", undefined, null, "x".repeat(300)]) {
+      await expect(L.kontaktHinterlegen(Z.laden(), { raum: l.raum, mandantId: "m1", bezug, betreiber: "pruefung" }), String(bezug))
+        .rejects.toThrow(/--bezug fehlt oder hat eine ungültige Form/);
+    }
+    expect((await L.vorgangsbuchLesen()).length, "nichts vermerkt").toBe(vorher);
+    expect((await L.kontaktHinterlegen(Z.laden(), { raum: l.raum, mandantId: "m1", bezug: "V-2024/77", betreiber: "pruefung" })).id)
+      .toMatch(/^kontakt:K-/);
+  }, LIMIT);
+
   it("ein Kontakt lässt sich nur für seinen eigenen Betrieb widerrufen", async () => {
     const l = await betrieb("mu1-kontakt-widerruf", { zwei: false });
     const g = await raumStand(l.raum);
