@@ -113,7 +113,7 @@ async function senden(token, rumpf) {
   const r = await daten(new Request(`http://${WIRT}/api/monatsabschluss`, { method: "POST",
     headers: { host: WIRT, origin: `http://${WIRT}`, "content-type": "application/json", authorization: `Bearer ${token}`, "x-forwarded-for": "10.14.0.1" },
     body: JSON.stringify(rumpf) }), {});
-  return { ...(await r.json()), status: r.status };
+  return { ...(await r.json()), status: r.status, wartezeit: r.headers.get("retry-after") };
 }
 /** Freigeben zeigt erst die Differenz (409, nichts geschrieben) und gibt dann mit ihrer Prüfsumme frei. */
 async function ausfuehren(aktion, t) {
@@ -162,6 +162,12 @@ describe("Abschlussaktionen bei großem Bestand", { timeout: 240000 }, () => {
         try { return await senden(t.token, { ...AKTIONEN[aktion].rumpf(t.m), ...(vorschau ? { differenz: vorschau } : {}) }); } finally { zaehler.an = false; }
       });
       expect([r.status, r.code]).toEqual([503, B.KORREKTUR_SPEICHER]);
+      /* Zu groß ist eine dauerhafte Bedingung: keine Wartezeit, kein Hinweis auf spätere Versuche; kein Text zu einer
+         "laufenden Korrektur" (beim Beginnen läuft noch keine). */
+      expect(r.wartezeit).toBeNull();
+      expect(r.fehler).toMatch(/zu groß/);
+      expect(r.fehler).not.toMatch(/laufenden Korrektur/);
+      expect(r.text).toMatch(/Ein neuer Versuch hilft voraussichtlich nicht/);
       expect(zaehler.scherben).toEqual([]);
       const nachher = await stand(t.raum);
       expect([nachher.stand, nachher.bestand]).toEqual([vorher.stand, vorher.bestand]);
@@ -202,9 +208,56 @@ describe("Kalender-Feed bei großem Bestand", { timeout: 120000 }, () => {
       try { return await abrufen("10.15.0.2"); } finally { zaehler.an = false; }
     });
     expect(r.status).toBe(503);
-    expect(Number(r.headers.get("retry-after"))).toBeGreaterThanOrEqual(60);
+    expect(r.headers.get("retry-after")).toBeNull();      // zu groß ist dauerhaft: keine Wartezeit
     expect(zaehler.scherben).toEqual([]);
     expect((await stand(raum)).stand).toBe(vorher.stand);
     expect(await laden().get(`feed:${createHash("sha256").update(GEHEIM).digest("hex")}`, { type: "json" })).toBeTruthy();
   });
+});
+
+describe("Größe des Raums", () => {
+  it("das Schreibjournal zählt zur Größe des Raums", async () => {
+    const t = await aufbau("abschliessen");
+    const vorher = await raumGroesse(laden(), t.raum);
+    await laden().setJSON(`journal:${t.raum}`, { id: "j", fuellung: "x".repeat(20000) });
+    const nachher = await raumGroesse(laden(), t.raum, Date.now() + 10 * 60 * 1000);
+    expect(nachher - vorher).toBeGreaterThanOrEqual(20000);
+    await laden().delete(`journal:${t.raum}`);
+  });
+});
+
+describe("Rechte im Kernweg der Abschlussaktionen: klein gegen groß gleich", { timeout: 240000 }, () => {
+  /* Jeder Fall wird einmal mit normaler Heapgrenze (Sitzungsprüfung liest ganz) und einmal mit enger Grenze (3 x Bestand:
+     Sitzungsprüfung liest nur den Kern) ausgeführt; Antwort und Wirkung auf den Bestand müssen übereinstimmen. */
+  const FAELLE = {
+    "Leitung gültig": () => {},
+    "Rolle Mitarbeiter": () => {},
+    "im Bestand herabgestuft": (m) => { m.personen.find((p) => p.id === "l1").rolle = "mitarbeiter"; },
+    "Austritt in der Vergangenheit": (m) => { m.personen.find((p) => p.id === "l1").austritt = "2026-10-01"; },
+    "Person nicht im Betrieb": (m) => { m.personen = m.personen.filter((p) => p.id !== "l1"); },
+    "fremde Mandanten-ID": (m) => { m.id = "m-fremd"; },
+    "Person gelöscht": (m) => { m.personen = m.personen.map((p) => (p.id === "l1" ? { ...p, anonym: true, vorname: "", nachname: "" } : p)); },
+  };
+  async function lauf(fall, eng) {
+    const raum = `rechte-${++nummer}`;
+    const m = betrieb();
+    m.id = "m1";
+    FAELLE[fall](m);
+    await B.bestandSchreiben(laden(), raum, { version: VERSION, mandanten: [m] }, { durch: "Pruefung" });
+    const ma = fall === "Rolle Mitarbeiter";
+    const token = (await sitzungAnlegen({ bestand: raum, name: ma ? "a1" : "l1", rolle: ma ? "mitarbeiter" : "leitung", person: ma ? "a1" : "l1", betrieb: 0, mandantId: "m1", einheit: null }, 3600000)).token;
+    const vorher = await stand(raum);
+    const antwort = await (eng ? mitGrenze(raum, 3, () => senden(token, AKTIONEN.abschliessen.rumpf())) : senden(token, AKTIONEN.abschliessen.rumpf()));
+    const nachher = await stand(raum);
+    return { status: antwort.status, code: antwort.code ?? null, geschrieben: nachher.stand !== vorher.stand };
+  }
+  for (const fall of Object.keys(FAELLE)) {
+    it(fall, async () => {
+      const klein = await lauf(fall, false);
+      const gross = await lauf(fall, true);
+      expect(gross).toEqual(klein);
+      if (fall === "Leitung gültig") expect(klein).toMatchObject({ status: 200, geschrieben: true });
+      else expect(klein.geschrieben).toBe(false);
+    });
+  }
 });

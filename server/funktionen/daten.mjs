@@ -7661,9 +7661,17 @@ async function behandeln(req, context, ctx) {
           text: "Es wurde nichts gespeichert. Ein neuer Versuch hilft voraussichtlich nicht; bitte den Betreiber verständigen.",
           code: KORREKTUR_SPEICHER }, 503);
       }
+      /* Jede andere Absage wegen der Größe (platzFuerGanzenStand, zuGross) ist ebenso dauerhaft: keine Wartezeit. */
+      if (/** @type {any} */ (e).zuGross) {
+        await protokoll("fehler", kennung(req, null), pfad, "Bestand zu groß für den Speicher").catch(() => {});
+        return antwort({ fehler: "Dieser Betrieb ist für diese Aktion zu groß für den Speicher.",
+          text: "Es wurde nichts gespeichert. Ein neuer Versuch hilft voraussichtlich nicht; bitte den Betreiber verständigen.",
+          code: KORREKTUR_SPEICHER }, 503);
+      }
+      /* Vorübergehend: Die Rechnung der Mitwirkenden passt gerade nicht (belegter Heap). */
       await protokoll("fehler", kennung(req, null), pfad, "Korrektur: zu wenig Speicher für die Mitwirkenden").catch(() => {});
-      const abschlussAbsage = pfad === "monatsabschluss" && !String(rumpf && rumpf.aktion).startsWith("korrektur-");
-      return antwort({ fehler: abschlussAbsage ? "Dieser Betrieb ist für diese Abschlussaktion gerade zu groß für den Speicher."
+      return antwort({ fehler: pfad === "monatsabschluss" && rumpf && rumpf.aktion === "korrektur-beginnen"
+        ? "Die Korrektur lässt sich gerade nicht beginnen: Der Betrieb ist für diese Änderung zu groß für den Speicher."
         : "Während der laufenden Korrektur ist dieser Betrieb zu groß für diese Änderung.",
         text: "Es wurde nichts gespeichert. Bitte später noch einmal versuchen; bleibt es dabei, den Betreiber verständigen.",
         code: KORREKTUR_SPEICHER }, 503, { "retry-after": "60" });

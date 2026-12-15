@@ -455,13 +455,12 @@ async function behandeln(req, anteil) {
          503 (unten) — vorher wird weder widerrufen noch ausgeliefert, das Programm behält seinen Stand. */
       await anteil.belegen(eintrag.bestand, { nachrangig: true, sitzung: `feed:${hash(geheim).slice(0, 32)}`,
         betrieb: `feed:${eintrag.bestand}` });
-      /* Der Feed liest den ganzen Bestand. Passt er nicht in den Heap, antwortet der Server vorher mit 503 und Wartezeit —
+      /* Der Feed liest den ganzen Bestand. Passt er nicht in den Heap (dauerhaft, keine Wartezeit), antwortet der Server vorher mit 503 —
          nichts wird gelesen, widerrufen oder ausgeliefert, das Kalenderprogramm behält seinen Stand. */
       try { await platzFuerGanzenStand(store(), eintrag.bestand); }
       catch (e) {
         if (!e || e.code !== KORREKTUR_SPEICHER) throw e;
-        return new Response("Vorübergehend nicht verfügbar", { status: 503,
-          headers: { "retry-after": String(60 + Math.floor(Math.random() * 60)), "cache-control": "no-store" } });
+        return new Response("Zu groß für den Speicher", { status: 503, headers: { "cache-control": "no-store" } });
       }
       const gelesen = await feedBetrieb(eintrag.bestand);
       const bestand = gelesen && gelesen.bestand;

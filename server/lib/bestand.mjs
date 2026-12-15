@@ -634,7 +634,8 @@ export async function platzFuerGanzenStand(store, raum) {
   const h = LESEGRENZE.heap ? LESEGRENZE.heap() : v8.getHeapStatistics();
   const bytes = await raumGroesse(store, raum);
   if (!bytes || bytes * GANZER_STAND_FAKTOR <= h.heap_size_limit) return;
-  throw Object.assign(new Error(`${raum}: Bestand zu groß für den Speicher`), { code: KORREKTUR_SPEICHER });
+  /* zuGross: dauerhafte Bedingung (Größe gegen Grenze), kein vorübergehender Engpass — ein neuer Versuch hilft nicht. */
+  throw Object.assign(new Error(`${raum}: Bestand zu groß für den Speicher`), { code: KORREKTUR_SPEICHER, zuGross: true });
 }
 
 /** Ab diesem Anteil der Heapgrenze (Bestand auf der Platte) liest die Sitzungsprüfung einer Abschlussaktion nur den Kern. */
