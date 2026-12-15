@@ -837,7 +837,7 @@ Alle Werte stehen in der Konfiguration, nicht im Code, und werden nach dem erste
 
 ### 8.2 Voraussetzungen für „standardmäßig aktiv“ (E-1)
 
-1. **Auftragsverarbeitung:** Anthropic (bzw. AWS EMEA SARL bei Nutzung von AWS Bedrock Frankfurt) als Unterauftragsverarbeiter in AVV, Anlage 2, mit Verarbeitungsort (EU / Zero-Data-Retention), Drittlandgrundlage und der Zusage „kein Training“. Alle drei Modelle (Haiku, Sonnet, Opus) werden in der Anlage benannt. Datenschutzerklärung und Verarbeitungsverzeichnis werden angepasst.
+1. **Auftragsverarbeitung:** Der gewählte Anbieter (als Option genannt: Anthropic, bzw. AWS EMEA SARL bei Nutzung von AWS Bedrock Frankfurt) müsste vor jeder Anbindung als Unterauftragsverarbeiter in AVV, Anlage 2, stehen, mit Verarbeitungsort (EU / Zero-Data-Retention), Drittlandgrundlage und der Zusage „kein Training“. Die eingesetzten Modelle würden in der Anlage benannt. Datenschutzerklärung und Verarbeitungsverzeichnis würden angepasst. **Stand 15.12.2026:** Die Anbieterentscheidung ist offen; kein Anbieter ist genehmigt oder angebunden (`rechtliches/auftragsverarbeitung.md`, Anlage 2: „nicht aktiv, nicht genehmigt“; `rechtliches/ki-verordnung-intelligence.md`). Diese Voraussetzung ist Soll-Spezifikation, keine Entscheidung.
 2. **Mitbestimmung:** Bei der Einrichtung fragt CENTRIC: „Gibt es einen Betriebsrat, Personalrat oder eine MAV?“
    - **Ja:** Intelligence bleibt pausiert, bis die Leitung bestätigt, dass eine Vereinbarung vorliegt. Die Muster-Betriebsvereinbarung ist dort verlinkt.
    - **Nein:** Intelligence ist sofort aktiv.

@@ -142,6 +142,30 @@ describe("Stempel nach einer Korrektur: nicht still unverbucht", { timeout: 1200
     expect(offenePunkte(m, "2026-11").offeneStempel).toBe(0);
   });
 
+  it("früheres Ausstempeln: steht ebenfalls zur Klärung, das Konto ändert sich nicht von selbst", async () => {
+    await korrigiertDannAusgestempelt("v09-frueher", `${TAG}T12:00:00Z`);
+    expect(await konto("v09-frueher")).toEqual({ stunden: 7.5, erfasst: 1 });
+    const m = await mandant("v09-frueher");
+    expect(m.einstempeln[K]).toMatchObject({ ende: "13:00", konfliktGrund: IST_VORHANDEN });
+    expect(offenePunkte(m, "2026-11").offeneStempel).toBe(1);
+  });
+
+  it("offline nachgereichtes späteres Ende: ebenso zur Klärung, nicht gebucht", async () => {
+    await raumAnlegen("v09-offline");
+    zeitAuf(`${TAG}T05:00:00Z`);
+    expect((await stempeln("v09-offline", { art: "start", clientEventId: id(13) })).status).toBe(200);
+    zeitAuf(`${TAG}T13:30:00Z`);
+    expect((await korrigieren("v09-offline", { start: "06:00", ende: "14:00" })).status).toBe(200);
+    zeitAuf("2026-11-11T09:00:00Z");
+    const e = await stempeln("v09-offline", { art: "ende", offline: true, erfasstAm: `${TAG}T16:00:00.000Z`,
+      gesendetAm: "2026-11-11T09:00:00.000Z" });
+    expect(e.status, e.fehler).toBe(200);
+    expect(await konto("v09-offline")).toEqual({ stunden: 7.5, erfasst: 1 });
+    const m = await mandant("v09-offline");
+    expect(m.einstempeln[K]).toMatchObject({ ende: "17:00", konfliktGrund: IST_VORHANDEN });
+    expect(offenePunkte(m, "2026-11").offeneStempel).toBe(1);
+  });
+
   it("Ausstempeln zur korrigierten Zeit: kein Klärungsfall", async () => {
     await korrigiertDannAusgestempelt("v09-gleich", `${TAG}T13:00:00Z`);
     const m = await mandant("v09-gleich");

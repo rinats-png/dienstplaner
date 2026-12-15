@@ -568,7 +568,7 @@ Flut falscher Zugangscodes kann eine Neuanmeldung vorübergehend verzögern, ein
 | `CENTRIC_ADMIN` | nur vorübergehend in der `.env` | nach dem ersten Verwalterkonto entfernen |
 | Betreibercodes, Zugangscodes | erscheinen genau einmal bei der Anlage | zurückziehen in der Konsole bzw. per Leitung; Sitzungen enden mit |
 | Zwei-Faktor-Wiederherstellungscodes | offline bei der Person | jeder gilt einmal; der Server zeigt sie je Einrichtung genau einmal, die Oberfläche bietet dabei zusätzlich Textdatei und „Alle kopieren“ an (bewusste Lockerung, siehe SICHERHEIT.md „Zweiter Faktor: Anzeige und Sicherung“) |
-| Sicherungsschlüssel der Leitung (Vollausgabe) | bei der Leitung | Widerruf über die vollständige Kennung; endet endgültig (Widerrufsvermerk `skw:`, kein Wiederaufleben), wenn die Person, die ihn angelegt hat, gesperrt wird, ausscheidet, herabgestuft wird, ihr Passwort ändert oder die Kontosicherheit zurückgesetzt wird (SI-P1; das Skript sieht 401 mit Grund, bei `curl -f` einen Fehlercode). Standard 90 Tage, höchstens 365; höchstens fünf aktive je Betrieb. Schlüssel aus der Zeit davor tragen keinen Ersteller und gelten nicht mehr: neu anlegen. Umfang und Zweck (BEREITSTELLUNG 5.3): ohne Angabe `umfang: "betrieb"` ohne Personaldaten; `umfang: "personal"` nur mit Exportrecht, Zweck und frischem Code aus der App, Laufzeit je Zweck (Lohnabrechnung 90, einmalig 14 Tage), bei einmaligen Zwecken Mitteilung an die Beschäftigten. Skripte prüfen in der Ausgabe `personaldaten` |
+| Sicherungsschlüssel der Leitung (Vollausgabe) | bei der Leitung | Widerruf über die vollständige Kennung; endet endgültig (Widerrufsvermerk `skw:`, kein Wiederaufleben), wenn die Person, die ihn angelegt hat, gesperrt wird, ausscheidet, herabgestuft wird, ihr Passwort ändert oder die Kontosicherheit zurückgesetzt wird (SI-P1; das Skript sieht 401 mit Grund, bei `curl -f` einen Fehlercode). Standard 90 Tage, höchstens 180 (Datensicherung; seit 15.12.2026, früher angelegte behalten ihren Ablauf bis höchstens ein Jahr nach Anlage); höchstens fünf aktive je Betrieb. Erneuerung ohne Unterbrechung und Vorwarnstufen: BEREITSTELLUNG 5.3 („Laufzeit, Vorwarnung und Erneuerung“) Schlüssel aus der Zeit davor tragen keinen Ersteller und gelten nicht mehr: neu anlegen. Umfang und Zweck (BEREITSTELLUNG 5.3): ohne Angabe `umfang: "betrieb"` ohne Personaldaten; `umfang: "personal"` nur mit Exportrecht, Zweck und frischem Code aus der App, Laufzeit je Zweck (Lohnabrechnung 90, Anbieterwechsel 14, Einzelfall 7 Tage), bei einmaligen Zwecken Mitteilung an die Beschäftigten. Skripte prüfen in der Ausgabe `personaldaten` |
 | SSH-Schlüssel der Auslieferung, Alarm-Webhook | GitHub-Umgebung bzw. `.env` | [DEPLOY-AUTOMATISIERUNG.md](DEPLOY-AUTOMATISIERUNG.md) §3 |
 
 Der Verlust eines Codes ist kein Notfall: zurückziehen, neu anlegen. Der Verlust des Pfeffers ist einer:
@@ -629,10 +629,25 @@ Sicherung werden zurückgenommen; eine Übergabe seit der Sicherung ebenso — d
 
 ### 5.1a Beendeten Zugang neu erteilen (`server/werkzeug/zugang-neu-erteilen.mjs`)
 
-Wofür: Ein früherer Zugang ist beendet (etwa nach einem versehentlich wirksamen Austritt oder einer Rücksicherung) und
-niemand in der Anwendung kann ihn neu vergeben: ein **Leitungscode** (`--art code`) oder die Zuordnung eines
+Wofür: Ein früherer Zugang ist beendet (etwa nach einem versehentlich wirksamen Austritt, den der Betrieb schon
+zurückgenommen hat, oder nach einer Rücksicherung) und niemand in der Anwendung kann ihn neu vergeben: ein **Leitungscode** (`--art code`) oder die Zuordnung eines
 **bestätigten E-Mail-Kontos** (`--art konto`). Nichts Altes wird belebt; es entsteht Neues mit neu eingerichtetem
 zweiten Faktor, im früheren Umfang (Rolle, Einheit, Person, Betrieb).
+
+**Austritt, Status und Neuerteilung sind getrennt (Betreiberentscheidung 15.12.2026 Nr. 10).** Das Werkzeug erteilt nur
+für eine Person, die laut Personalliste **und** laut Widerrufbuch (§5.2a) im Betrieb gilt. Es hebt nie einen eingetragenen
+Austritt auf (Austrittsdatum, Status „ausgeschieden“/„ausgetreten“, Anonymisierung, Austritt im Widerrufbuch) und setzt
+auch keinen Status („deaktiviert“) zurück; eine ausgeschiedene Person wird durch bloße Neuerteilung nicht wieder aktiv.
+Das gilt für `--art code` wie `--art konto`, für `entsperren`, für Betriebe mit und ohne E-Mail-Konten und über jeden
+Kontaktweg (auch `kontakt:…`): Weder Zustimmung noch Rückruf noch `--sperre-uebergehen` ändern daran etwas. Die Vorschau
+nennt dann den Grund, und es geschieht nichts. Eine **Wiedereinstellung** ist eine eigene Handlung des Betriebs im
+Programm (Datensatz berichtigen, oder Wiedereintritt: Leitung oder Kundenrolle, mit Protokoll; die alten Zugänge enden dabei, die Rolle
+beginnt neu als Mitarbeitende). Das Werkzeug stellt nicht wieder ein. Erst danach, wenn die Person wieder gilt, ist
+eine Neuerteilung möglich. Der Schalter `--austritt-aufheben` ist entfallen und wird abgewiesen.
+
+Offen (Betreiberfrage, nicht umgesetzt): Ist die einzige Leitung eines Betriebs ausgetreten, kann niemand im Betrieb sie
+wieder eintragen; das Werkzeug bietet keinen Weg mehr, und es gibt keine Wiedereinstellung durch den Betreiber. Das ist
+bis zu einer ausdrücklichen Entscheidung über eine eigene, autorisierte und protokollierte Handlung so gewollt.
 
 **Zustimmung zuerst klären.** Sie kommt von einer berechtigten Vertretung des Kunden und wird **ausschließlich** über
 einen der Wege eingeholt, die die Vorschau nennt. Jeder davon bestand mindestens sieben Tage vor der Anfrage:
@@ -681,9 +696,10 @@ docker compose start centric-dp-web
   erteilt oder entsperrt: Ursache beheben, dann erneut.
 - `--art konto` braucht `--email` (bestehendes, aktives Konto mit bestätigter Adresse). Ein Konto mit einer Rolle in
   einem anderen Raum wird nie zugeordnet; dann ein eigenes Konto für diesen Betrieb.
-- `--austritt-aufheben`: nur wenn im Betrieb niemand den Personendatensatz selbst berichtigen kann; dann zählt die
-  eigene Adresse der Person nicht. Das gilt auch beim ersten versehentlich wirksamen Austritt (die Zugänge ruhen dann
-  und belegen den Umfang). In einem Betrieb mit nur einer Leitung bleibt dafür allein der Rückrufweg.
+- Gilt die Person nicht (Austritt, Status, Anonymisierung) oder steht für sie ein Austritt im Widerrufbuch, wird nichts
+  erteilt (siehe oben). Das Widerrufbuch entscheidet auch dann, wenn die Ablage (etwa nach einer Rücksicherung) den
+  Austritt nicht mehr trägt: Die Vorschau nennt den „eingetragenen Austritt“. Ein erst künftiger Austritt steht der
+  Neuerteilung nicht entgegen und bleibt unberührt.
 - `--sperre-uebergehen`: Ein Zugang, den nicht die Rückkehr der Person beendet hat (bewusst gesperrt, Betrieb entfernt, oder nach einer
   Rücksicherung ohne erkennbaren Grund), wird sonst nicht neu erteilt. Nur setzen, wenn der Betrieb den Grund der
   Sperre geklärt hat; die Entscheidung steht im Vorgangsbuch und im Protokoll.
@@ -758,7 +774,8 @@ docker compose run --rm --no-deps centric-dp-web node server/werkzeug/zugang-neu
 
 Alle Sitzungen der Person (und die Anmeldungen ihrer Konten) enden; die Anmeldung ist mit allen Faktoren neu.
 Kalender-Feed, Sicherungsschlüssel und Push-Anmeldung richtet sie neu ein. Widerrufenes bleibt widerrufen. Im
-Widerrufbuch hebt `entsperren` nur die Ruhe auf, nie einen Austritt.
+Widerrufbuch hebt `entsperren` nur die Ruhe auf, nie einen Austritt; steht dort ein wirksamer Austritt der Person,
+weist `entsperren` ab (wie die Neuerteilung).
 
 Noch offene Einladungen und laufende Ersteinrichtungscodes der Person nennt die Vorschau; `entsperren` widerruft sie,
 damit nichts Altes wieder einlösbar wird. Ändert sich daran etwas nach der Vorschau, wird abgewiesen (neue Vorschau).
@@ -770,6 +787,10 @@ Neuerteilung für eine ruhende Leitung wird abgewiesen, wenn
 - ihr einziger Zugang ein alter Zugangscode ohne Betriebskennung ist,
 - ihre ruhenden Zugänge einander widersprechen (etwa Code und Konto mit verschiedener Einheit),
 - ihr einziger Zugang ein Konto ist, dessen Zuordnung nicht aktiv ist.
+
+Auch eine unlesbare Zeile im Protokoll `zustand/widerrufstand-protokoll.jsonl` sperrt `entsperren`, bis sie behandelt ist; die
+Vorschau nennt sie dann als Ursache. Reparatur nur mit dem Werkzeug (§5.2a, „Unlesbare Zeile im Protokoll reparieren“), nie durch
+Bearbeiten der Datei.
 
 Die Anwendung lässt keine Einladung für die Rolle Leitung zu; eine andere Leitung hilft hier also nicht. Ist es die
 einzige Leitung, hat der Betrieb dann keinen Zugang mehr, und das Werkzeug bietet keinen Weg. Außerdem sind auf einem
@@ -833,8 +854,62 @@ Zugänge enden dabei). `entsperren` weist ab, solange ein Zugang der Person aus 
 inzwischen widerrufen war, ist unbekannt. Für seither neu Erteiltes gilt `entsperren` wie gewohnt. Jede Entscheidung
 steht in `zustand/widerrufstand-protokoll.jsonl`; das Werkzeug liest daraus den Zeitpunkt. Die Sperre gegen
 `entsperren` steht zusätzlich an jedem Zugang selbst (in `data/`) und gilt auch, wenn die Datei fehlt. Die Datei
-trotzdem mit `zustand/` umziehen (auch auf einen neuen Server) und nie kürzen oder bearbeiten; eine unlesbare Zeile
-sperrt `entsperren` für alle vorhandenen Zugänge.
+trotzdem mit `zustand/` umziehen (auch auf einen neuen Server) und nie kürzen oder bearbeiten. Eine unlesbare Zeile wird
+nie übergangen: Sie sperrt `entsperren` für alle Zugänge, bis sie mit dem Werkzeug der nächsten Anleitung behandelt ist.
+
+**Unlesbare Zeile im Protokoll reparieren** (`server/werkzeug/widerrufprotokoll-reparieren.mjs`). Anlass: `entsperren-vorschau`
+weist ab und nennt „eine unlesbare Zeile“. Häufigste Ursache ist ein Abriss nach Absturz oder bei vollem Datenträger (die
+letzte Zeile endet ohne Zeilenende); ein Speicherfehler oder eine Veränderung ist ebenfalls möglich. Die Datei **nie von
+Hand** bearbeiten, kürzen oder die Zeile löschen: Das wäre eine nicht erkennbare Manipulation des Nachweises und kein
+Reparaturweg (technisch verkürzt Löschen die Sperre; siehe „Restgrenze“ unten). Server stoppen, dann im Bild (Betreibercode und Code aus der App werden abgefragt, wie bei §5.1a):
+
+    docker compose run --rm --no-deps centric-dp-web node server/werkzeug/widerrufprotokoll-reparieren.mjs befund [--kopie <Datei>]
+    docker compose run --rm --no-deps centric-dp-web node server/werkzeug/widerrufprotokoll-reparieren.mjs reparieren \
+        [--kopie <Datei>] --aktenzeichen … --bestaetigung <Abdruck aus befund>
+
+- `befund` ändert nichts. Er nennt je beschädigter Zeile Nummer, Art (abgerissen, verklebt, ungültig, ungültige Zeichen, Siegel
+  falsch), Länge, Prüfsumme und die lesbaren Felder (Zeit, Weg, Befehl; nie den Inhalt), was sich daraus nachweisen lässt,
+  und Gegenproben (Widerrufbücher, Vorgangsbuch, Reihenfolge der Zeiten, Kennzeichen „ohne Widerrufstand“ an den Zugängen).
+- `reparieren` sichert zuerst die Datei **unverändert** nach `zustand/widerrufprotokoll-isoliert/` (nur lesbar, geprüft;
+  gehört mit `zustand/` in die Sicherung). Dann fügt es je beschädigter Zeile einen **gesiegelten Vermerk ans Ende** an:
+  Nichts wird gelöscht oder ersetzt. Der Vermerk bindet sich an Zeilennummer und Prüfsumme der Zeile und hält eine
+  Obergrenze für den Zeitpunkt eines möglichen Laufs „ohne Widerrufstand“ fest; ältere Zugänge bleiben gesperrt, später
+  angelegte sind wieder entsperrbar. Er gilt nur für genau diese Zeile an genau dieser Stelle der Datei (Zeilennummer,
+  Prüfsumme der Zeile und des Dateianfangs bis dorthin). Vorgangsbuch (`beginn`, `fertig` oder `abgewiesen`) und Betriebsprotokoll halten es fest.
+  Ohne Betreibernachweis (Betreibercode, frischer zweiter Faktor), ohne Terminal, ohne Aktenzeichen oder bei einem anderen
+  Abdruck geschieht nichts.
+- Grundlagen, in dieser Reihenfolge: **Kopie** (das Protokoll aus der Sicherung; es muss mit allen heilen Zeilen
+  byteweise übereinstimmen), **Zeilenanfang** (der abgerissene Anfang nennt Zeit und gegebenenfalls Weg),
+  **Folgezeile** (die Zeile entstand vor der nächsten heilen; nur bei geordneten Zeiten; Obergrenze = deren Zeit plus eine
+  Minute Toleranz für eine zurückgesprungene Uhr). Nennt der Anfang einen anderen Weg als „ohne“, bleibt der Vermerk ohne
+  Wirkung. Eine zu spät gelesene Zeit (nach den Nachbarzeilen) wird nicht verworfen, sondern ist selbst die Obergrenze. Die
+  Kopie gilt genau nur, wenn die beschädigten Bytes der Anfang der Kopiezeile sind (und das vollständige Feld Zeit
+  enthalten) oder ihr bei gleicher Länge gleichen bis auf höchstens 4 Bytes; Unterschiede in Zeit, Weg oder Befehl nur an
+  offensichtlich zerstörten Stellen der beschädigten Zeile (die Kopie bestimmt dort nur diese Bytes), und die Kopiezeile
+  muss Zeit, Weg und Befehl tragen. Sonst gilt sie nur, wenn es eine Folgezeile gibt, und höchstens so mild wie diese; ohne Folgezeile wird eine nicht gebundene Kopie nie verwendet (die Sperre
+  bleibt). Widerspricht ein lesbares Feld der beschädigten Zeile (Weg, Zeit, Befehl) der Kopie, oder enthält die Datei
+  eine noch offene verklebte Zeile (die Zeilennummern verschieben sich), wird die Kopie abgewiesen. Der Abdruck hängt
+  nicht von der Uhrzeit ab.
+- **Ohne Nachweis bleibt die Sperre.** Das gilt für eine letzte Zeile ohne lesbaren Anfang, ohne Kopie: Es wird nichts
+  angefügt (nur die Sicherung der Datei und der Vermerk `abgewiesen`). Dann eine Kopie des Protokolls aus der Sicherung
+  suchen (`--kopie`). Einen Ausweg ohne Nachweis gibt es bewusst nicht.
+- Kein selbsttätiger Weg: **falsches Siegel** (ein Vermerk ist verändert: Ursache klären, Veränderung nicht ausgeschlossen),
+  **mehr als zehn** beschädigte Zeilen ohne Kopie (Datenträger und Verlauf prüfen), **Widerrufbücher oder Vorgangsbuch nicht
+  prüfbar**. Das Werkzeug ändert dann nichts außer der Sicherung der Datei.
+- **Grenzen der Reparatur.** (a) Ist eine Zeile schon vor dem vollständigen Feld Zeit abgerissen oder ändert ein Bitfehler
+  gültige Zeichen in Zeit, Weg oder Befehl, gibt es ohne Folgezeile keine Bindung, auch nicht mit Kopie: Die Sperre bleibt, bis
+  eine spätere Zeile folgt. (b) Eine Zeit weit in der Zukunft (etwa eine gekippte Jahreszahl) sperrt `entsperren` für alle
+  älteren Zugänge bis dahin, ob die Zeile heil oder beschädigt ist; der Befund meldet sie als „Zeit in der Zukunft“. Das
+  Werkzeug bietet dafür keinen Weg; er wäre eine gesonderte Betreiberentscheidung (Kopie-Abgleich, der genau die Zeit
+  abweichen lässt).
+- **Restgrenze.** Die Zeilen der Datei sind nicht gesiegelt und nicht verkettet; das Siegel schützt nur die Vermerke. Wer
+  Schreibzugriff auf die Datei hat, kann eine Zeile oder die ganze Datei löschen oder eine Zeit ändern und so die Sperre
+  verkürzen, ohne dass es erkennbar ist (das war schon vor dieser Änderung so). Abgemildert wird das nur dadurch, dass der
+  Lauf „ohne Widerrufstand“ jeden Zugang selbst kennzeichnet (in `data/`). Eine HMAC-Kette über die Zeilen wäre die
+  technische Lösung und ist eine spätere Betreiberentscheidung. Die Auswertung ist bei sehr vielen beschädigten Zeilen
+  langsam (quadratisch); das betrifft nur die Werkzeuge, nicht den Server.
+- Danach Server starten. Was später in die Datei geschrieben wird, beginnt nach einem Abriss auf einer eigenen Zeile; die
+  beschädigte Zeile bleibt als Zeile mit Vermerk stehen und darf nie nachträglich verändert werden (der Vermerk verfiele).
 
 **Buch verloren auf demselben Server.** `widerrufbuch-neu` und `kontowiderrufbuch-neu` verlangen genau eines von
 `--ohne-widerrufstand <Aktenzeichen>` (wie oben) oder `--alte-zugaenge-freigeben <Aktenzeichen>` (alte Zugänge gelten
@@ -861,7 +936,12 @@ neu erteilen; sie gälten erst nach dem Neustart und unterliegen dann dem Abglei
 **Person ruht nach einem Neustart erneut.** Das Buch wird beim Start nur ergänzt, nie gelockert. Ließ sich eine
 Aufhebung (Entsperren, Rückkehr nach Austritt) nicht ins Buch schreiben (Protokoll: „Widerrufstand der Personen nicht
 festgehalten“), oder wird eine Ablage von vor dem Entsperren zurückgespielt, setzt der nächste Start die Person wieder
-ruhend bzw. beendet ihre neuen Zugänge. Ursache beheben und erneut entsperren bzw. neu einladen.
+ruhend bzw. beendet ihre neuen Zugänge. Ursache beheben und erneut entsperren bzw. neu einladen. Das gilt für eine
+Sperre oder Ruhe, nicht für einen Austritt: Trägt das Buch für die Person einen wirksamen Austritt (auch ein Entfernen aus
+dem Betrieb), weist die neue Einladung der Leitung mit 409 ab (nicht lesbares Buch: 503), ebenso `entsperren` und die
+Neuerteilung (§5.1a); das Buch bleibt unverändert. Hier gibt es keine Einladung, sondern die Wiedereinstellung durch die
+Leitung (Wiedereintritt im Programm oder berichtigter Datensatz, mit Protokoll); erst danach ist eine Einladung möglich
+(Betreiberentscheidung 15.12.2026 Nr. 10).
 
 **Grenzen.** Widerrufe nach der letzten getrennten Kopie sind nach einem Totalverlust nicht erkennbar; eine alte Kopie
 mit passender alter Marke wird angenommen, wenn der Betreiber diese Marke angibt. Wiederherstellen **ohne** `--zustand`

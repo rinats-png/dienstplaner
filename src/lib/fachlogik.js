@@ -3982,6 +3982,8 @@ export function ungepruefteIstZeiten(m, ym, personId) {
 }
 /** Für die Rückfrage vor Lohn- und Zuschläge-CSV, wenn ungeprüfte Ist-Zeiten eingehen. */
 export const UNGEPRUEFT_RUECKFRAGE = "Die CSV-Datei enthält dazu keine Kennzeichnung. Dazu wird eine Begleitdatei ausgegeben – bitte mit weitergeben.";
+/** Die Begleitdatei wird als Text gelesen: Ein Zeilenumbruch in einem Namen darf keine zusätzliche Zeile vortäuschen. */
+const einzeilig = (w) => String(w ?? "").replace(/[\r\n\u0085\u2028\u2029]+/g, " ");
 /**
  * Begleitdatei zum Lohn- und Zuschlagsexport (Entscheidung 14.12.2026 Nr. 6, Variante V1): die ungeprüften Ist-Zeiten des
  * Monats als eigene Textdatei — kein Importformat; CSV, Name und Prüfsummen bleiben. `kennungen` (Personen-ID →
@@ -4000,7 +4002,7 @@ export function ungeprueftBegleitdatei(m, ym, csvName, kennungen, zusatz = "") {
   const zeilen = [`Begleitdatei zu ${csvName}`, `Nicht geprüfte Ist-Zeiten im ${u.monat}: ${u.anzahl}`,
     "Keine Importdatei. Die Zeiten gehen wie erfasst in Stunden und Zuschläge ein; geprüft sind sie nicht.", "",
     "Personalnummer;Nachname;Vorname;Datum;Prüfstand",
-    ...liste.map((f) => [f.k.personalnummer, f.k.nachname, f.k.vorname, f.datum, ungeprueftStandText(f)].map(csvText).join(";")),
+    ...liste.map((f) => [f.k.personalnummer, f.k.nachname, f.k.vorname, f.datum, ungeprueftStandText(f)].map(einzeilig).map(csvText).join(";")),
     ...(rest ? ["", `${liste.length ? "Weitere " : ""}${rest} nicht geprüfte ${rest === 1 ? "Ist-Zeit gehört" : "Ist-Zeiten gehören"} zu Personen ohne Zeile in ${csvName}; `
       + "sie sind hier nicht namentlich aufgeführt."] : []),
     ...(zusatz ? ["", zusatz] : [])];

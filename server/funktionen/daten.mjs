@@ -5098,7 +5098,7 @@ async function behandeln(req, context, ctx) {
           ? await bestandLesenAuswahlStreng(store, s.bestand, abschlussAuswahl(s, monatM)) : null;
         if (teilM && teilM.bestand.mandanten.some(hatLaufendeKorrektur)) teilM = null;
         /* Wird der ganze Bestand gelesen (jede Aktion ohne Teilweg), sagt der Server vorher ab, wenn er nicht in den Heap passt. */
-        if (!teilM) await platzFuerGanzenStand(store, s.bestand);
+        if (!teilM) await platzFuerGanzenStand(store, s.bestand).catch((e) => { throw Object.assign(e, aktionM === "korrektur-verwerfen" ? { beimVerwerfen: true } : {}); });
         /* merken: false — dieser Weg liest nicht ein zweites Mal; eine Kopie im Lesecache läge nur zusätzlich im Speicher. */
         let mitM = teilM || await bestandLesenStreng(store, s.bestand, { merken: false });
         if (!mitM) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
@@ -7654,6 +7654,13 @@ async function behandeln(req, context, ctx) {
     /* Laufende Korrektur bei einem großen Betrieb (lib/bestand.mjs): Die Rechnung der Mitwirkenden passt gerade nicht
        in den Speicher. Geschrieben wurde nichts; 503, damit ein Stempel aus dem Puffer nicht verworfen wird. */
     if (e && /** @type {any} */ (e).code === KORREKTUR_SPEICHER) {
+      /* Verwerfen: Der Bestand ist für den Speicher zu groß; ein neuer Versuch ändert daran nichts. */
+      if (/** @type {any} */ (e).beimVerwerfen) {
+        await protokoll("fehler", kennung(req, null), pfad, "Korrektur verwerfen: Bestand zu groß für den Speicher").catch(() => {});
+        return antwort({ fehler: "Dieser Betrieb ist zu groß, um die Korrektur zu verwerfen.",
+          text: "Es wurde nichts gespeichert. Ein neuer Versuch hilft voraussichtlich nicht; bitte den Betreiber verständigen.",
+          code: KORREKTUR_SPEICHER }, 503);
+      }
       await protokoll("fehler", kennung(req, null), pfad, "Korrektur: zu wenig Speicher für die Mitwirkenden").catch(() => {});
       const abschlussAbsage = pfad === "monatsabschluss" && !String(rumpf && rumpf.aktion).startsWith("korrektur-");
       return antwort({ fehler: abschlussAbsage ? "Dieser Betrieb ist für diese Abschlussaktion gerade zu groß für den Speicher."

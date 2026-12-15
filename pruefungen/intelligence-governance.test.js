@@ -18,6 +18,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { governanceBlaetter, GRUNDSAETZE, STUFEN_TEXT } from "../server/lib/intelligence/governance.mjs";
 import { kiSteuerungLesen } from "../server/lib/ki-steuerung.mjs";
 import { RANGFOLGE } from "../server/lib/engine/planer.mjs";
+import { BERICHT_RANGFOLGE } from "../server/lib/engine/erfuellungsbericht.mjs";
+import { VERBESSERN_RANGFOLGE } from "../server/lib/engine/planer-verbessern.mjs";
 import { FUNKTIONEN_IDS } from "../server/lib/intelligence/schemas.mjs";
 import { hilfeGateway } from "../server/lib/intelligence/hilfe/gateway.mjs";
 import { Governance, GovernanceBlaetter, GOVERNANCE_ROLLEN, GOVERNANCE_TEXTE } from "../src/ansichten/intelligence/Governance.jsx";
@@ -50,6 +52,20 @@ describe("G3/G4 Inhalt der Blätter", () => {
     expect(Object.keys(STUFEN_TEXT)).toEqual([...RANGFOLGE]);
     expect(b.erklaerblatt.gewichtung.stufen).toEqual(RANGFOLGE.map((k) => STUFEN_TEXT[k]));
     expect(b.stand).toMatch(/nicht geprüft/);
+  });
+  it("Gewichtungsaussage gegen alle Rangfolgen des Rechenkerns: die Stufe Qualifikation der anderen Wege ist genannt (I6)", () => {
+    /* Der Planvorschlag zählt Qualifikation zur Besetzung (RANGFOLGE); Erfüllungsbericht und Verbessern führen sie als eigene Stufe. */
+    const ohneQual = (l) => l.filter((k) => k !== "qualifikation");
+    for (const l of [BERICHT_RANGFOLGE, VERBESSERN_RANGFOLGE]) {
+      expect(l.indexOf("qualifikation")).toBe(l.indexOf("gesetz") + 1);
+      expect(l.indexOf("besetzung")).toBe(l.indexOf("qualifikation") + 1);
+      expect(RANGFOLGE.filter((k) => ohneQual(l).includes(k)), "Reihenfolge der übrigen Stufen").toEqual(ohneQual(l));
+    }
+    expect(b.erklaerblatt.gewichtung.hinweise.join(" ")).toMatch(/Qualifikation[^.]*zwischen Gesetz und Besetzung/);
+  });
+  it("Kommentar der Route beschreibt den tatsächlichen Schalter: GOVERNANCE_AN sperrt die ganze Route, nicht nur die Betriebsrat-Einsicht (I6)", () => {
+    const q = readFileSync(path.join(WURZEL, "server/funktionen/governance.mjs"), "utf8");
+    expect(q).not.toMatch(/Einsicht für den Betriebsrat\s+wird erst nach rechtlicher Prüfung aktiviert/);
   });
   it("die Aussage „kein externer KI-Anbieter“ gilt: kein Einhänger, kein Serverweg baut den Live-Anbieter", () => {
     expect(GRUNDSAETZE.join(" ")).toContain("kein externer KI-Anbieter");
