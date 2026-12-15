@@ -200,6 +200,8 @@ export function praefixPruefen(text) {
 /* ------------------------------------------------------------------ Zeilen ---------------------------------------- */
 
 const FELDER_ROH = ["zeit", "befehl", "weg"];
+/** Die Wege, die `werkzeug/ablage-sicherung.mjs` in das Protokoll schreibt (`weg` fehlt bei Zeilen ohne Wirkung auf den Widerrufstand). */
+const BEKANNTE_WEGE = ["ohne", "marke", "bisheriger-stand", "keine-alten-zugaenge", "freigegeben"];
 /** Die Werte von zeit, befehl und weg, soweit sie unversehrt (nur druckbares ASCII) als `"name":"wert"` in den Rohbytes
     stehen (für Zeilen ohne lesbares JSON). Ein Wert mit zerstörten Bytes gilt als nicht gelesen. */
 function felderAusBytes(roh) {
@@ -211,8 +213,8 @@ function felderAusBytes(roh) {
 /** Byte-Bereiche der Zeile, in denen zeit, befehl und weg samt Name und Wert stehen: Sie bestimmen die Wirkung. */
 function wirkungsbereiche(roh) {
   const t = roh.toString("latin1");
-  const aus = [];
-  for (const n of FELDER_ROH) { const m = new RegExp(`"${n}":"[^"\\\\]*"`).exec(t); if (m) aus.push([m.index, m.index + m[0].length]); }
+  /** @type {Array<{von: number, bis: number, name: string}>} */ const aus = [];
+  for (const n of FELDER_ROH) { const m = new RegExp(`"${n}":"[^"\\\\]*"`).exec(t); if (m) aus.push({ von: m.index, bis: m.index + m[0].length, name: n }); }
   return aus;
 }
 /** Welche Bytes der Zeile sind offensichtlich zerstört (Steuerzeichen, 0x7f, nicht zu einer gültigen UTF-8-Folge gehörend)? */
@@ -391,18 +393,25 @@ export function kopiePruefen(a, k) {
  *     (Name oder Wert) zählt nur an einem offensichtlich zerstörten Byte der beschädigten Zeile: Gültige Bytes dort
  *     binden nie. Außerhalb dieser Felder (Aktenzeichen, Marke, Zahlen) ändert die Kopie die Wirkung nicht.
  */
-function nahe(z, k) {
+function nahe(z, k, { unten = -Infinity } = {}) {
   const x = z.roh, y = k.roh;
   if (y.length >= x.length && y.subarray(0, x.length).equals(x) && felderAusBytes(x).zeit !== undefined) return true;
   if (x.length !== y.length) return false;
   if (!k.eintrag || !FELDER_ROH.every((n) => typeof k.eintrag[n] === "string")) return false;
   const kaputt = zerstoerteBytes(x), bereiche = wirkungsbereiche(y);
   let n = 0;
+  const geaendert = new Set();
   for (let i = 0; i < x.length; i++) {
     if (x[i] === y[i]) continue;
     if (++n > MAX_BYTEABWEICHUNG) return false;
-    if (!kaputt[i] && bereiche.some(([von, bis]) => i >= von && i < bis)) return false;
+    const b = bereiche.find((r) => i >= r.von && i < r.bis);
+    if (b) { if (!kaputt[i]) return false; geaendert.add(b.name); }
   }
+  /* D1: Wo die Kopie ein zerstörtes Byte in weg ergänzt, muss sie einen bekannten Weg tragen (sonst bestimmte sie frei, wie
+     mild die Zeile wirkt); die Länge legt dann den Weg fest (kein bekannter Weg hat die Länge eines anderen), „ohne“ ist
+     der strengste. Wo sie ein Byte in zeit ergänzt, darf die Kopiezeit nicht vor der Vorzeile (minus Toleranz) liegen. */
+  if (geaendert.has("weg") && !BEKANNTE_WEGE.includes(k.eintrag.weg)) return false;
+  if (geaendert.has("zeit")) { const t = zeit(k.eintrag.zeit); if (t === null || (unten !== -Infinity && t < unten - TOLERANZ_MS)) return false; }
   return true;
 }
 
@@ -444,7 +453,7 @@ export function reparaturPlanen(a, { kopie = null }) {
     const folge = a.geordnet && oben !== null ? oben + TOLERANZ_MS : null;
     const k = nachKopie(z);
     /* Genau nur, wenn die Bytes zur Kopiezeile gehören; sonst nur mit Folgezeile und nie milder als sie; sonst gar nicht. */
-    const gebunden = !!k && nahe(z, k);
+    const gebunden = !!k && nahe(z, k, { unten });
     if (k && (gebunden || folge !== null)) {
       const ohneAm = gebunden ? k.ohneAm : Math.max(k.ohneAm ?? -Infinity, /** @type {number} */ (folge));
       eintraege.push({ ...fuer, grundlage: "kopie", ohneAm, kopieSha256: k.sha256, ...(gebunden ? {} : { vorsorglich: true }) });
