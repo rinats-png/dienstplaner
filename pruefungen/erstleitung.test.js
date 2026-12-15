@@ -90,17 +90,16 @@ const regimeSchluessel = (raum, mandantId = raum) => `erstleitung-regime:${raum}
 async function bestandsbetriebAnlegen(raum, vorlage = "leer") {
   const ids = await betriebAnlegen(raum, vorlage);
   for (const id of ids) await store().delete(regimeSchluessel(raum, id));
-  /* Kopplung E-M6 (Review C1): auch der Eintrag im Widerrufbuch — ein Betrieb von vor A-3 hat keinen. */
+  /* Kopplung E-M6 (Review C1): auch der Eintrag im Widerrufbuch — ein Betrieb von vor A-3 hat keinen. Das Buch nur bei
+     gestopptem Server kürzen (P0: ein laufender Server wertet ein kürzeres Buch als Rücksprung und sperrt alles). */
+  await serverStoppen();
   await regimeAusBuchEntfernen(raum, ids);
+  await serverStarten_();
   for (const id of ids) expect(await store().get(regimeSchluessel(raum, id), { type: "json" })).toBeNull();
   return ids;
 }
 
-beforeAll(async () => {
-  statik = await mkdtemp(path.join(tmpdir(), "centric-erstl-statik-"));
-  daten = await mkdtemp(path.join(tmpdir(), "centric-erstl-daten-"));
-  await mkdir(path.join(statik, "assets"));
-  await writeFile(path.join(statik, "index.html"), "<!doctype html><title>CENTRIC Erstanmeldung</title>");
+async function serverStarten_() {
   const st = await serverStarten({ cwd: WURZEL, wartenMs: 30_000, env: {
     CENTRIC_STATIK: statik, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien", CENTRIC_ADMIN: ADMIN,
     CENTRIC_PFEFFER: PFEFFER, CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1", NODE_ENV: "development",
@@ -108,6 +107,20 @@ beforeAll(async () => {
     /* Vorgabe der Auslieferung: Schalter AUS — streng nur für Betriebe mit Erstanmeldemarke. */
     CENTRIC_ERSTLEITUNG_STRENG: undefined } });
   ({ kind, basis: BASIS } = st);
+}
+async function serverStoppen() {
+  if (!kind || kind.exitCode !== null) return;
+  const aus = new Promise((ok) => kind.once("exit", ok));
+  kind.kill("SIGTERM");
+  await aus;
+}
+
+beforeAll(async () => {
+  statik = await mkdtemp(path.join(tmpdir(), "centric-erstl-statik-"));
+  daten = await mkdtemp(path.join(tmpdir(), "centric-erstl-daten-"));
+  await mkdir(path.join(statik, "assets"));
+  await writeFile(path.join(statik, "index.html"), "<!doctype html><title>CENTRIC Erstanmeldung</title>");
+  await serverStarten_();
   /* Der Prüfprozess liest und schreibt dieselbe Ablage (Dateien, ohne Zwischenspeicher) mit demselben Pfeffer. */
   process.env.CENTRIC_DATEN = daten;
   process.env.CENTRIC_ABLAGE = "dateien";
