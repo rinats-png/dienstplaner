@@ -33,8 +33,10 @@ const GESUND_OK = { status: "ok", widerrufbuch: "ok", kontowiderrufbuch: "ok", w
    beendet hat (Sitzung, Feed, Einladung), bleibt beendet. */
 const RUECKSPRUNG = { code: 503, konto: 503, person: 503 };
 const GESUND_RUECKSPRUNG = { status: "warnung", widerrufbuch: "warnung", kontowiderrufbuch: "warnung" };
-const freigeben = (zustand, daten, kopie) => werkzeug("widerrufstand-freigeben", "--zustand", zustand, "--daten", daten,
-  "--aktenzeichen", "PRUEF-WN-P0R", "--ohne-serverpruefung", "--kopie", kopie);
+/* Nach Serververlust (neuer Zustand, Sicherung von vor dem ersten Höchststand) fehlt der Höchststand an beiden Orten:
+   die Freigabe nur bewusst mit --ohne-hoechststand (Review B1). */
+const freigeben = (zustand, daten, kopie, ...mehr) => werkzeug("widerrufstand-freigeben", "--zustand", zustand, "--daten", daten,
+  "--aktenzeichen", "PRUEF-WN-P0R", "--ohne-serverpruefung", "--kopie", kopie, ...mehr);
 
 let Z, T;
 const L = {};
@@ -389,7 +391,7 @@ describe("Fall 4: Serververlust", () => {
     });
     expect(freigeben(n.zustand, n.daten, L.buecher1).code).toBe(2);
     /* Restrisiko: Ob die vorgelegte Kopie die jüngste ist, bestätigt der Betreiber. */
-    expect(freigeben(n.zustand, n.daten, L.buecher0).code).toBe(0);
+    expect(freigeben(n.zustand, n.daten, L.buecher0, "--ohne-hoechststand").code).toBe(0);
     await mitServer(n.daten, n.zustand, async (s) => {
       expect(await proben(s), s.log()).toEqual({ ...OFFEN, sitzung: 401, einladung: 410 });
       expect(await gesund(s)).toEqual(GESUND_OK);
@@ -431,7 +433,7 @@ describe("Fall 4: Serververlust", () => {
       await mitServer(n.daten, n.zustand, async (s) => {
         expect(await proben(s), s.log()).toEqual({ ...ZU, ...RUECKSPRUNG, feed: 503 });
       });
-      expect(freigeben(n.zustand, n.daten, L.buecher1).code).toBe(0);
+      expect(freigeben(n.zustand, n.daten, L.buecher1, "--ohne-hoechststand").code).toBe(0);
     }
     await mitServer(n.daten, n.zustand, async (s) => {
       expect(await proben(s), s.log()).toEqual({ ...ZU, person: STABIL ? 403 : 200, feed: 200 });
@@ -450,7 +452,7 @@ describe("Fall 4: Serververlust", () => {
       expect(freigeben(n.zustand, n.daten, L.buecher1).code).toBe(2);
       const v = werkzeug("widerrufbuch-vereinen", "--zustand", n.zustand, "--kopie", L.buecher1, "--daten", n.daten, "--ohne-serverpruefung");
       expect(v.code, v.text).toBe(0);
-      const r = freigeben(n.zustand, n.daten, L.buecher1);
+      const r = freigeben(n.zustand, n.daten, L.buecher1, "--ohne-hoechststand");
       expect(r.code, r.text).toBe(0);
     }
     await mitServer(n.daten, n.zustand, async (s) => {

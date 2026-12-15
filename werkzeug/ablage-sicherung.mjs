@@ -1816,10 +1816,10 @@ export async function wiederherstellen({ sicherung, ziel, ersetzen = false, serv
           meldung(MARKE_GESPERRT);
         }
       }
-      /* P0 (Review B2/B3): Höchststand der zurückgespielten Ablage mit dem Spiegel im Zustand zusammenführen (nie kleiner);
-         „ohne Widerrufstand“ beginnt neue Buchlinien. */
-      await aufOrdnern(stufe, zustandsVerz, (st) => hoechstWerkzeug({ z: zustandsVerz, store: st,
-        neueLinie: ohneWiderrufstand !== null ? ["codes", "konten"] : [] }));
+      /* P0 (Review B3): „ohne Widerrufstand“ beginnt neue Buchlinien — nur das Werkzeug vermerkt sie im Höchststand (Ablage
+         und Spiegel). Sonst bleibt die Ablage wie gesichert; der Server führt beim Start Ablage- und Spiegelwert zusammen. */
+      if (ohneWiderrufstand !== null)
+        await aufOrdnern(stufe, zustandsVerz, (st) => hoechstWerkzeug({ z: zustandsVerz, store: st, neueLinie: ["codes", "konten"] }));
     } catch (e) {
       await rm(stufe, { recursive: true, force: true });
       throw e instanceof SicherungsFehler ? e

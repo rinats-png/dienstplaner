@@ -9,7 +9,7 @@
 // zeit-ok: echte Serverprozesse und Sicherungsstempel laufen auf der echten Uhr; alle fachlichen Daten sind davon unabhängig.
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { spawnSync } from "node:child_process";
-import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -286,12 +286,14 @@ describe("Fall 4: Wiederherstellung über die Marke", () => {
       const p = await proben(s);
       expect([p.leitung, p.widerrufen, p.konto], s.log()).toEqual([503, 503, 503]);
     });
-    let r = freigeben(n.zustand, n.daten);
+    let r = freigeben(n.zustand, n.daten, "--kopie", L.buecher0);
+    expect([r.code, /Höchststand fehlt in Ablage und Zustand/.test(r.text)], r.text).toEqual([2, true]);
+    r = freigeben(n.zustand, n.daten, "--ohne-hoechststand");
     expect([r.code, /keine vollständige Referenz/.test(r.text)], r.text).toEqual([2, true]);
-    r = freigeben(n.zustand, n.daten, "--kopie", L.buecher1);
+    r = freigeben(n.zustand, n.daten, "--kopie", L.buecher1, "--ohne-hoechststand");
     expect([r.code, /fehlen in/.test(r.text)], r.text).toEqual([2, true]);
     expect(vereinen(n.zustand, n.daten, L.buecher1).code).toBe(0);
-    r = freigeben(n.zustand, n.daten, "--kopie", L.buecher1);
+    r = freigeben(n.zustand, n.daten, "--kopie", L.buecher1, "--ohne-hoechststand");
     expect(r.code, r.text).toBe(0);
     await mitServer(n.daten, n.zustand, async (s) => {
       const p = await proben(s);
@@ -305,7 +307,10 @@ describe("Fall 4: Wiederherstellung über die Marke", () => {
     await mitServer(n.daten, n.zustand, async (s) => {
       expect((await proben(s)).leitung, s.log()).toBe(503);
     });
-    const r = freigeben(n.zustand, n.daten, "--kopie", L.buecher1);
+    /* Neuer Zustand, Sicherung ohne Höchststand: an beiden Orten keiner — nur bewusst (Review B1). */
+    let r = freigeben(n.zustand, n.daten, "--kopie", L.buecher1);
+    expect([r.code, /Höchststand fehlt in Ablage und Zustand/.test(r.text)], r.text).toEqual([2, true]);
+    r = freigeben(n.zustand, n.daten, "--kopie", L.buecher1, "--ohne-hoechststand");
     expect(r.code, r.text).toBe(0);
     await mitServer(n.daten, n.zustand, async (s) => {
       const p = await proben(s);
@@ -433,4 +438,37 @@ describe("Review H3: Hörer bekommen keine Referenzbücher", () => {
       expect(Object.keys(erhalten[0]).sort()).toEqual(["buecher", "fehlend", "quelle", "seit"]);
     } finally { T2.widerrufstandTorZuruecksetzen(); }
   });
+});
+
+describe("Rückweg nach In-place-Wiederherstellung (BETRIEB-SICHERUNG §4 Schritt 6): endet in definiertem Zustand", () => {
+  it("älteren Stand am Ort zurückgespielt, dann Rückweg (data/ zurück, schluessel-erneuern): aktueller Stand, keine Sperre; ohne Ablage-Höchststand nur ALARM-Hinweis", async () => {
+    const [d, z] = await lage(L.daten1, L.zustand1);
+    const w = werkzeug("wiederherstellen", "--sicherung", L.sicherung0, "--ziel", d, "--zustand", z, "--ersetzen", "--ohne-serverpruefung");
+    expect(w.code, w.text).toBe(0);
+    /* Der zurückgespielte ältere Stand: die Bücher (aktuell, im Zustand) tragen die Widerrufe — keine Sperre nötig. */
+    await mitServer(d, z, async (s) => {
+      const p = await proben(s);
+      expect([p.leitung, p.widerrufen, p.konto], s.log()).toEqual([200, 403, 403]);
+      expect(s.log()).not.toMatch(/Rücksprung erkannt/);
+    });
+    /* Rückweg: wiederhergestelltes data/ beiseite, alter Inhalt zurück, Schlüsselepoche erneuern. */
+    const beiseite = `${d}.wiederhergestellt`;
+    await rename(d, beiseite);
+    await mkdir(d, { mode: 0o700 });
+    const alt = (await readdir(beiseite)).filter((n) => n.startsWith(".vor-wiederherstellung-"));
+    expect(alt).toHaveLength(1);
+    for (const n of await readdir(path.join(beiseite, alt[0]))) await rename(path.join(beiseite, alt[0], n), path.join(d, n));
+    const se = werkzeug("schluessel-erneuern", "--zustand", z, "--daten", d, "--ohne-serverpruefung");
+    expect(se.code, se.text).toBe(0);
+    const ende = async (hinweis) => mitServer(d, z, async (s) => {
+      expect(await proben(s), s.log()).toEqual(AKTUELL);
+      expect(s.log()).not.toMatch(/Rücksprung erkannt/);
+      if (hinweis) expect(s.log()).toMatch(/ALARM Widerrufstand \(Hinweis, keine Sperre\): Höchststand fehlt in der Ablage/);
+      expect(existsSync(path.join(z, SPERRE)), "keine Sperrdatei").toBe(false);
+    });
+    await ende(false);
+    /* Gleicher Rückweg mit einem data/ ohne Höchststand (z. B. vor P0 gesichert): Hinweis, Prüfung gegen den Spiegel. */
+    await rm(await ablageDatei(d, "widerrufbuch:hoechststand"));
+    await ende(true);
+  }, LIMIT);
 });

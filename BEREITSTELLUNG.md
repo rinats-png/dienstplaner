@@ -910,7 +910,8 @@ Startprotokoll `Passwörter: n abgelöste im Buch, m in der Ablage zurückgesetz
   erkennen, ob die Bücher aktuell sind, und bricht dann ab. Vorher bei gestopptem Dienst
   `… ablage-sicherung.mjs widerrufstand --zustand /zustand` aufrufen (bzw. die getrennt festgehaltene Marke nehmen) und
   beim Wiederherstellen `--widerrufstand <Marke>` angeben. Ohne verlässlichen Stand: `--ohne-widerrufstand
-  <Aktenzeichen>` — dann gilt kein alter Zugang (BETRIEBSHANDBUCH.md §5.2a).
+  <Aktenzeichen>` — dann gilt kein alter Zugang (BETRIEBSHANDBUCH.md §5.2a). Nach `--widerrufstand` startet der
+  Server gesperrt bis `widerrufstand-freigeben` mit der jüngsten Kopie außer Haus (BETRIEBSHANDBUCH.md §5.2a).
 - **Mit `--zustand` wiederherstellen** (Weg 2 über `docker compose run` sieht
   `CENTRIC_ZUSTAND=/zustand` von selbst; bei Weg 1 `-v "$PWD/zustand:/zustand"
   -e CENTRIC_ZUSTAND=/zustand` ergänzen). Das Werkzeug übernimmt dann vor dem Tausch alles,

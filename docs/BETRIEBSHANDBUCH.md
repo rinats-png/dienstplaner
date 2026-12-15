@@ -839,7 +839,7 @@ Sicherheitsbezug (Ausscheiden, verlorener Code, Vorfall). Nie mit `cp` über `zu
 | Lage | Weg | Wirkung |
 |---|---|---|
 | Ziel mit bisherigem Stand, Bücher gehören dazu und sind nicht kürzer als dort je gesehen | nichts weiter | Sperren und Austritte seit der Sicherung gelten |
-| neuer Server oder leeres Ziel, aktuelle Kopie vorhanden | `--widerrufbuch-kopie <Kopie> --widerrufstand <Marke>` | nur wenn die Bücher genau die Marke tragen |
+| neuer Server oder leeres Ziel, aktuelle Kopie vorhanden | `--widerrufbuch-kopie <Kopie> --widerrufstand <Marke>` | nur wenn die Bücher genau die Marke tragen; der Server startet danach **gesperrt bis `widerrufstand-freigeben`** (unten) |
 | kein verlässlicher Stand | `--ohne-widerrufstand <Aktenzeichen>` | Daten zurück, **kein alter Zugang gilt** |
 
 Ohne eine der Angaben bricht das Werkzeug im zweiten und dritten Fall ab. Beim Weg ohne Stand ruhen alle Personen mit
@@ -874,6 +874,30 @@ Anzahl der Räume. Ursache beheben (beschädigte Datei beiseitelegen, Kopie zur�
 Reparieren oder Zurücklegen im laufenden Betrieb genügt nicht. Während einer Sperre keine Zugänge in gesperrten Räumen
 neu erteilen; sie gälten erst nach dem Neustart und unterliegen dann dem Abgleich. Ein Start ohne Buch, das es nie gab
 (neue Installation), sperrt nichts.
+
+**Rücksprung des Widerrufstands: Sperre bis zur Freigabe (P0, Betreiberentscheidung 3).** Trägt ein Buch weniger, als
+der Server schon gesehen hat (im Betrieb, gegen den Höchststand in der Ablage und seinen Spiegel
+`zustand/widerrufstand-hoechststand.json`, gegen die Statuskopie des Sicherungsjobs), ist der Höchststand nicht lesbar,
+fehlt sein Spiegel im Zustand, weicht die Buchlinie ab, oder wurde über eine Marke wiederhergestellt, sperrt der Server
+**alle** Zugänge außer dem Betreiberzugang (auch laufende Sitzungen: 503), schreibt `ALARM Widerrufstand` ins Log,
+`/gesund` steht auf Warnung (bewusst nicht „kritisch“: sonst ginge die Auslieferungskontrolle auf ein älteres Bild zurück,
+das die Sperre nicht kennt). Nichts wird widerrufen oder entfernt. Die Sperre steht in `zustand/widerrufstand-sperre.json`
+und als Vermerk in der Ablage; **ein Neustart hebt sie nicht auf.** Aufheben, bei gestopptem Dienst:
+
+    # 1. jüngste Kopie der Bücher außer Haus holen (BETRIEB-SICHERUNG §7) und, wenn sie mehr trägt, vereinigen
+    node werkzeug/ablage-sicherung.mjs widerrufbuch-vereinen --zustand /zustand --daten /data --kopie <Kopie>
+    # 2. freigeben: prüft Anker, Höchststand und dass jede festgehaltene Referenz und jede Kopie ganz enthalten ist
+    node werkzeug/ablage-sicherung.mjs widerrufstand-freigeben --zustand /zustand --daten /data \
+        --aktenzeichen <AZ> --kopie <Kopie>
+
+`--daten` ist Pflicht (kein Standard). Fehlt der Höchststand an beiden Orten (neuer Host mit einer Sicherung, die noch
+keinen trug), weist die Freigabe ab; nur bewusst mit `--ohne-hoechststand`. Eine abweichende Buchlinie nur mit
+`--linie-uebernehmen` und Kopie. Was fehlt und in keiner Kopie steht, ist nicht nachweisbar — dann bleibt nur
+`wiederherstellen … --ohne-widerrufstand`. Fehlt nur der Höchststand in der Ablage (z. B. `data/` beim Rückweg oder
+ohne `--zustand` zurückgelegt), prüft der Server gegen den Spiegel und meldet nur
+`ALARM Widerrufstand (Hinweis, keine Sperre)`. Grenze: Wer `data/` und `zustand/` gemeinsam zurücksetzen kann, hebelt jede
+lokale Erkennung aus; dort schützt nur die Kopie außer Haus. Neue Buchlinien beginnen nur die Werkzeuge
+(`…-neu`, `--ohne-widerrufstand`).
 
 **Person ruht nach einem Neustart erneut.** Das Buch wird beim Start nur ergänzt, nie gelockert. Ließ sich eine
 Aufhebung (Entsperren, Rückkehr nach Austritt) nicht ins Buch schreiben (Protokoll: „Widerrufstand der Personen nicht

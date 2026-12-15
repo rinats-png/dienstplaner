@@ -358,7 +358,8 @@ export function widerrufstandMarke({ codes, konten, loeschungen }) {
      hoechststand          Buch kürzer als der Höchststand derselben Linie
      linie                 Buch einer anderen Linie als vermerkt, oder Ablage und Spiegel nennen verschiedene Linien
      hoechststand-unlesbar Höchststand (Ablage oder Spiegel) nicht lesbar
-     hoechststand-fehlt    eine Hälfte fehlt, die andere ist da (beide fehlen: Erstinbetriebnahme, nur Hinweis)
+     hoechststand-fehlt    Spiegel fehlt, die Ablage trägt einen (fehlt nur die Ablage-Hälfte oder beide: ALARM-Hinweis,
+                           Prüfung gegen die vorhandene Hälfte — Rücksicherung ohne --zustand bzw. Erstinbetriebnahme)
      sperrvermerk          Sperrvermerk in der Ablage ohne passende Sperrdatei (gelöscht?)
      letzte-kopie          Statuskopie des Sicherungsjobs (widerrufbuchsicherung.mjs)
      wiederherstellung-marke  Werkzeug hat über eine Marke zurückgespielt (Gleichheit, nicht Aktualität)
@@ -589,6 +590,26 @@ async function buecherOhneFehler(verz) {
   return aus;
 }
 
+/**
+ * Nur Bücher, die zur Ablage gehören (Anker in `ids`), werden mit dem Höchststand verglichen. Ein fremdes Buch weist seine
+ * eigene Ankerprüfung ab (503, ohne bleibende Sperre); eine zurückgelegte ältere Linie trägt den Anker weiter und wird
+ * hier als Befund erkannt (Review B3).
+ * @param {any} store @param {Record<string, any>} buecher
+ */
+async function zurAblage(store, buecher) {
+  const [{ ANKER_SCHLUESSEL }, { KONTOBUCH_ANKER }] = await Promise.all([import("./widerrufbuch.mjs"), import("./kontowiderrufbuch.mjs")]);
+  /** @type {Record<string, string>} */ const anker = { codes: ANKER_SCHLUESSEL, konten: KONTOBUCH_ANKER };
+  /** @type {Record<string, any>} */ const aus = { ...buecher };
+  for (const art of HOECHST_ARTEN) {
+    const b = buecher[art];
+    if (!b) continue;
+    let a = null;
+    try { a = await store.get(anker[art], { type: "json" }); } catch { a = null; }
+    if (istMap(a) && typeof a.id === "string" && !(Array.isArray(b.ids) && b.ids.includes(a.id))) aus[art] = null;
+  }
+  return aus;
+}
+
 /* ---------- Server ---------- */
 
 /** @type {{verz: string, buecher: Record<string, any>}|null} */
@@ -674,13 +695,19 @@ export async function widerrufstandRuecksprungBeimStart(store) {
   if (ha.lage === "unlesbar" || hz.lage === "unlesbar")
     return sperren({ quelle: "hoechststand-unlesbar", buecher: [], fehlend: 0 });
   const neuesFormat = (/** @type {any} */ h) => istMap(h) && istMap(h.buch) && Object.keys(h.buch).length > 0;
-  if ((hz.lage === "fehlt" && neuesFormat(ha.wert)) || (ha.lage === "fehlt" && hz.lage === "da"))
+  /* Spiegel weg, Ablage trägt ihn: Der Zustand (mit den Büchern) wurde angefasst — sperren. Ablage-Hälfte weg, Spiegel da:
+     auch nach einer Rücksicherung der Ablage ohne --zustand; die Bücher liegen beim Spiegel und werden gegen ihn
+     geprüft — ALARM-Hinweis, keine Sperre. */
+  if (hz.lage === "fehlt" && neuesFormat(ha.wert))
     return sperren({ quelle: "hoechststand-fehlt", buecher: [], fehlend: 0 });
   const { wert, konflikt } = hoechstVereinen([ha.wert, hz.wert]);
   if (konflikt.length) return sperren({ quelle: "linie", buecher: konflikt.map((a) => BUECHER[a]), fehlend: 0 });
-  const p = hoechstPruefen(wert, buecher, eintragZahl, BUECHER);
+  const p = hoechstPruefen(wert, await zurAblage(store, buecher), eintragZahl, BUECHER);
   if (p.linie.length) return sperren({ quelle: "linie", buecher: p.linie, fehlend: 0 });
   if (p.fehlend > 0) return sperren({ quelle: "hoechststand", buecher: p.buecher, fehlend: p.fehlend });
+  if (ha.lage === "fehlt" && hz.lage === "da")
+    return { gesperrt: false, hinweis: "Höchststand fehlt in der Ablage (Rücksicherung ohne --zustand oder gelöscht) — geprüft gegen "
+      + "den Spiegel im Zustand, ohne Befund; er wird neu angelegt." };
   if (ha.lage === "fehlt" && hz.lage === "fehlt" && HOECHST_ARTEN.some((a) => buecher[a] && eintragZahl(buecher[a], /** @type {any} */ (a)) > 0) && !erstHinweis) {
     erstHinweis = true;
     return { gesperrt: false, hinweis: "Höchststand fehlt in Ablage und Zustand (Erstinbetriebnahme dieser Prüfung oder beide gelöscht) — "
@@ -721,13 +748,14 @@ export async function widerrufstandRuecksprungPruefen(store) {
     return;
   }
   const { wert, konflikt } = hoechstVereinen([ha.wert, hz.wert]);
-  const p = hoechstPruefen(wert, jetzt, W.eintragZahl, W.BUECHER);
+  const passend = await zurAblage(store, jetzt);
+  const p = hoechstPruefen(wert, passend, W.eintragZahl, W.BUECHER);
   if (konflikt.length || p.linie.length) {
     widerrufstandRuecksprungSperren({ quelle: "linie", buecher: p.linie.length ? p.linie : konflikt.map((a) => W.BUECHER[a]), fehlend: 0 });
     return;
   }
   if (p.fehlend > 0) { widerrufstandRuecksprungSperren({ quelle: "hoechststand", buecher: p.buecher, fehlend: p.fehlend }); return; }
-  await hoechstSchreiben(store, verz, hoechstNachziehen(wert, jetzt, W.eintragZahl), { ablage: ha.wert, spiegel: hz.wert });
+  await hoechstSchreiben(store, verz, hoechstNachziehen(wert, passend, W.eintragZahl), { ablage: ha.wert, spiegel: hz.wert });
 }
 
 /**
