@@ -390,6 +390,40 @@ describe("Reparaturplan: nur, was sich nachweisen lässt", () => {
         const r = mk(`${mit1}\n${kaputt}\n`, `${mit1}\n${ersetze(ohneT9, "\"befehl\"", "\"bXefehl\"")}\n`);
         expect(r.p.eintraege).toEqual([]);
       });
+      /* D1 (Gegenreview, Härtung): Die Kopie darf zerstörte Bytes nur zu bekannten Wegen und zu nicht zurückliegenden Zeiten ergänzen. */
+      it("Y1/Y4: zerstörte Bytes im Wert von weg und eine Kopie mit unbekanntem Weg: nicht gebunden", () => {
+        const datei = (w) => `${mit1}\n${ersetze(ohneT9, "\"ohne\"", w)}\n`;
+        const y1 = mk(datei("\"oh\xffe\""), `${mit1}\n${ersetze(ohneT9, "\"ohne\"", "\"ohXe\"")}\n`);
+        expect(y1.p.eintraege).toEqual([]);
+        expect(y1.p.ohneNachweis.map((x) => x.nr)).toEqual([2]);
+        const y4 = mk(datei("\"\xff\xff\xff\xff\""), `${mit1}\n${ersetze(ohneT9, "\"ohne\"", "\"xxxx\"")}\n`);
+        expect(y4.p.eintraege).toEqual([]);
+        /* Ein bekannter Weg gleicher Länge, aber nicht „ohne“, ist erlaubt (die Kopie bestimmt dort nur zerstörte Bytes). */
+        const ok = mk(datei("\"oh\xffe\""), `${mit1}\n${ohneT9}\n`);
+        expect(ok.p.eintraege[0]).toMatchObject({ grundlage: "kopie", ohneAm: ms("2026-12-09T10:00:00.000Z") });
+      });
+      it("Y2/Y3: zerstörte Bytes in der Zeit und eine Kopie mit einer Zeit vor der Vorzeile: nicht gebunden", () => {
+        const y2 = mk(`${mit1}\n${ersetze(ohneT9, "2026-12-09", "2026-1\xff-09")}\n`, `${mit1}\n${ersetze(ohneT9, "2026-12-09", "2026-10-09")}\n`);
+        expect(y2.p.eintraege).toEqual([]);
+        const y3 = mk(`${mit1}\n${ersetze(ohneT9, "2026-12-09", "20\xff6-12-09")}\n`, `${mit1}\n${ersetze(ohneT9, "2026-12-09", "2006-12-09")}\n`);
+        expect(y3.p.eintraege).toEqual([]);
+        expect(y3.p.ohneNachweis.map((x) => x.nr)).toEqual([2]);
+        const ehrlich = mk(`${mit1}\n${ersetze(ohneT9, "2026-12-09", "2026-1\xff-09")}\n`, `${mit1}\n${ohneT9}\n`);
+        expect(ehrlich.p.eintraege[0]).toMatchObject({ grundlage: "kopie", ohneAm: ms("2026-12-09T10:00:00.000Z") });
+      });
+      /* D3: Zeilen der Rücksprung-Freigabe (p0r, `widerrufstand-freigeben`) tragen kein weg. */
+      it("Zeile ohne weg (widerrufstand-freigeben) ist heil ohne Wirkung; abgerissen vorsorglich; eine Kopiezeile ohne weg bindet bei gleicher Länge nie", () => {
+        const freigabe = JSON.stringify({ zeit: "2026-12-10T10:00:00.000Z", befehl: "widerrufstand-freigeben", aktenzeichen: "AZ-F-1", marke: "m1" });
+        const heil = P.protokollAuswerten(Buffer.from(`${zeile(E2)}${freigabe}\n`));
+        expect(heil.offen).toEqual([]);
+        expect(heil.seit).toBe(ms(ZEIT2));
+        const abgerissen = mk(`${mit1}\n${freigabe.slice(0, 70)}`, null);
+        expect(abgerissen.p.eintraege).toEqual([expect.objectContaining({ grundlage: "zeilenanfang", ohneAm: ms("2026-12-10T10:00:00.000Z"), vorsorglich: true })]);
+        const kaputt = freigabe.replace("AZ-F-1", "AZ-\xff-1");
+        const r = mk(`${mit1}\n${kaputt}\n`, `${mit1}\n${freigabe}\n`);
+        expect(r.p.eintraege).toEqual([]);
+        expect(r.p.ohneNachweis.map((x) => x.nr)).toEqual([2]);
+      });
       it("X3: Abriss nach 3 Bytes, Kopiezeile aus fremdem Verlauf: nicht gebunden (Anfangsstück ohne vollständige Zeit)", () => {
         const r = mk(`${mit1}\n${ohneT9.slice(0, 3)}`, `${mit1}\n${JSON.stringify({ ...E3, zeit: "2026-12-09T10:00:00.000Z" })}\n`);
         expect(r.a.offen[0].art).toBe("abgerissen");
