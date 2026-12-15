@@ -18,6 +18,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import * as WIDERRUFSTAND_TOR from "../server/lib/widerrufstand-tor.mjs";
 
 /* Echte Handler mit Dateiablage: unter Last (Gesamtlauf) dauert ein Schritt länger als die Vorgabe von 5 s. */
 vi.setConfig({ testTimeout: 30000, hookTimeout: 60000 });
@@ -1349,5 +1350,104 @@ describe("N-2 / D-N2 (Sicherheitsreview): ein eingerichteter zweiter Faktor wird
     /* … und mit dem eigenen Zugangscode nach mehr als fünf Minuten weiterhin (unverändert). */
     await sitzungAltern(t, 10);
     expect((await einladen(t, { personId: "nf4", bestaetigung: { zugangscode: "EIND-LEIT-0013" } })).status).toBe(200);
+  });
+});
+
+/* Mutationsprüfung mu1: Die Prüfungen beim Einlösen (nach dem Verbrauch des Tokens) sind einzeln gebunden — jede für sich
+   führt zu 409/410 und legt keinen Zugang an. Nur erfundene Testdaten. */
+describe("Mutationsprüfung mu1: Einlösen prüft den Stand beim Einlösen, nicht den bei der Einladung", () => {
+  const ausstellen = async (id, rolle = "mitarbeiter") => {
+    await personSetzen(id, rolle);
+    const r = await einladen(T.leitung, { personId: id });
+    expect(r.status, r.roh).toBe(200);
+    return r;
+  };
+  const personAendernMu1 = async (id, aendern) => {
+    const g = await B.bestandLesen(laden(), RAUM);
+    const neu = structuredClone(g.bestand);
+    aendern(neu.mandanten[0].personen.find((p) => p.id === id));
+    await B.bestandSchreiben(laden(), RAUM, neu, { durch: "Pruefung" });
+  };
+
+  it("eine Person, die inzwischen ausgetreten ist oder deren Zugang ruht, bekommt beim Einlösen keinen Zugang (409)", async () => {
+    for (const [id, aendern] of [["mu1-aus", () => personAendernMu1("mu1-aus", (p) => { p.austritt = "2020-01-01"; })],
+      ["mu1-ruht", () => B.ruheNachtragen(laden(), RAUM, [{ mandantId: "m-a", personId: "mu1-ruht" }])]]) {
+      const r = await ausstellen(id);
+      await aendern();
+      const z = await annehmen(r.einladung);
+      expect(z.status, `${id}: ${z.roh}`).toBe(409);
+      expect(await kontenDerPerson(id), id).toHaveLength(0);
+    }
+  });
+
+  it("hat die Person inzwischen einen Zugang, gibt das Einlösen keinen zweiten (409)", async () => {
+    const r = await ausstellen("mu1-zugang");
+    await kontoSchreiben(laden(), ablageSchluessel("MU1Z-UGAN-G001"), { name: "Test", bestand: RAUM, rolle: "mitarbeiter",
+      person: "mu1-zugang", betrieb: 0, mandantId: "m-a", demo: false, angelegt: "2026-01-01T00:00:00.000Z" });
+    const z = await annehmen(r.einladung);
+    expect(z.status, z.roh).toBe(409);
+    expect(await kontenDerPerson("mu1-zugang")).toHaveLength(1);
+  });
+
+  it("eine Einladung, deren Laufnummer überholt ist, lässt sich auch ohne Widerrufsvermerk nicht einlösen (410)", async () => {
+    const r = await ausstellen("mu1-nr");
+    const [, nrKey] = E.einladungsSchluessel({ id: r.id, raum: RAUM, mandantId: "m-a", person: "mu1-nr" });
+    const stand = await laden().get(nrKey, { type: "json" });
+    expect(stand, "die Laufnummer liegt unter diesem Schlüssel").toMatchObject({ einladung: expect.any(Number) });
+    await laden().setJSON(nrKey, { einladung: stand.einladung + 1 });
+    const z = await annehmen(r.einladung);
+    expect(z.status, z.roh).toBe(410);
+    expect(await kontenDerPerson("mu1-nr")).toHaveLength(0);
+  });
+
+  it("ist der Betrieb der Einladung inzwischen weg und steht an seiner Stelle ein anderer, gibt es keinen Zugang (409)", async () => {
+    const RAUM2 = "einladung-probe-mu1-verschoben";
+    const mit = (id) => betrieb(id, `Testbetrieb ${id}`, [person("mu1-l", "leitung"), person("mu1-m", "mitarbeiter")]);
+    await B.bestandSchreiben(laden(), RAUM2, { version: 9, stand: 1, session: null, mandanten: [mit("m-x"), mit("m-y")] }, { durch: "Pruefung" });
+    const g = await B.bestandLesen(laden(), RAUM2);
+    const sitz = { bestand: RAUM2, rolle: "leitung", person: "mu1-l", betrieb: 0, mandantId: "m-x" };
+    const r = await E.einladungAusstellen(laden(), { sitzung: sitz, bestand: g.bestand, personId: "mu1-m" });
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    const g2 = await B.bestandLesen(laden(), RAUM2);
+    await B.bestandSchreiben(laden(), RAUM2, { ...structuredClone(g2.bestand), mandanten: [mit("m-y")] }, { durch: "Pruefung" });
+    /* Der Verlauf der Betriebsliste kennt die Entfernung nicht (etwa nach einem zurückgespielten Stand): Allein die Kennung
+       an der Stelle der Einladung entscheidet, dort steht jetzt ein anderer Betrieb. */
+    await B.betriebsfolgeNachtragen(laden(), RAUM2, { geaendert: null, entfernt: {} });
+    /* Dieselbe Personenkennung steht auch im anderen Betrieb: nur die Kennung des Betriebs trennt sie. */
+    const z = await annehmen(r.einladung);
+    expect(z.status, z.roh).toBe(409);
+    const konten = Object.values(await alleKonten(laden())).filter((k) => k && k.bestand === RAUM2);
+    expect(konten, "weder für den alten noch für den neuen Betrieb entsteht ein Zugang").toHaveLength(0);
+  });
+
+  it("ein Betrieb, der nach der Einladung entfernt und mit derselben Kennung wieder eingefügt wurde, löst keine alte Einladung ein (409)", async () => {
+    const RAUM3 = "einladung-probe-mu1-wiedereingefuegt";
+    const mit = (id) => betrieb(id, `Testbetrieb ${id}`, [person("mu1-l", "leitung"), person("mu1-m", "mitarbeiter")]);
+    await B.bestandSchreiben(laden(), RAUM3, { version: 9, stand: 1, session: null, mandanten: [mit("m-x"), mit("m-y")] }, { durch: "Pruefung" });
+    const g = await B.bestandLesen(laden(), RAUM3);
+    const sitz = { bestand: RAUM3, rolle: "leitung", person: "mu1-l", betrieb: 0, mandantId: "m-x" };
+    const r = await E.einladungAusstellen(laden(), { sitzung: sitz, bestand: g.bestand, personId: "mu1-m" });
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    await new Promise((fertig) => setTimeout(fertig, 20));
+    const g2 = await B.bestandLesen(laden(), RAUM3);
+    await B.bestandSchreiben(laden(), RAUM3, { ...structuredClone(g2.bestand), mandanten: [mit("m-y")] }, { durch: "Pruefung" });
+    const g3 = await B.bestandLesen(laden(), RAUM3);
+    await B.bestandSchreiben(laden(), RAUM3, { ...structuredClone(g3.bestand), mandanten: [mit("m-x"), mit("m-y")] }, { durch: "Pruefung" });
+    const z = await annehmen(r.einladung);
+    expect(z.status, z.roh).toBe(409);
+    expect(Object.values(await alleKonten(laden())).filter((k) => k && k.bestand === RAUM3)).toHaveLength(0);
+  });
+
+  it("ist der Widerrufstand des Raums nicht angewandt, wird nichts verbraucht: kein Zugang, die Einladung gilt danach noch", async () => {
+    const r = await ausstellen("mu1-tor");
+    /* Dieselbe Modulinstanz wie die der Handler (ein früherer Fall setzt die Module zurück): darum oben statisch geladen. */
+    const spion = vi.spyOn(WIDERRUFSTAND_TOR, "widerrufstandZuFuer").mockReturnValue(true);
+    try {
+      const z = await annehmen(r.einladung);
+      expect(z.status, z.roh).toBe(503);
+    } finally { spion.mockRestore(); }
+    expect(await kontenDerPerson("mu1-tor")).toHaveLength(0);
+    const spaeter = await annehmen(r.einladung);
+    expect(spaeter.status, spaeter.roh).toBe(200);
   });
 });
