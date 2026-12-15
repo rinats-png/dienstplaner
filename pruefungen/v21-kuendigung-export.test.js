@@ -329,3 +329,32 @@ describe("K체ndigung: scheitert das Entfernen des zweiten Faktors, bleibt die L�
     expect(await echt.get(`konto:${codeSchl}`, { type: "json" })).toBeFalsy();
   }, LIMIT);
 });
+
+describe("K체ndigung: ein Lesefehler an einem Faktor h채lt die 체brigen Codes nicht auf", () => {
+  it("der zweite Code verliert seinen Faktor trotzdem, der Fehler wird gemeldet, der Wiederholungslauf r채umt den Rest", async () => {
+    const raum = "r-v21-faktor-lesefehler";
+    const { rollenZweifaktorId } = await import("../server/lib/betreiber-zweifaktor.mjs");
+    const { raumLoeschen } = await import("../server/lib/raumloeschung.mjs");
+    await schreiben(raum, [haus1()]);
+    await zugang(raum, "leitung", "al"); const c1 = ablage(`VEIN-${String(nr).padStart(4, "0")}-CODE`);
+    await zugang(raum, "planer", "ap"); const c2 = ablage(`VEIN-${String(nr).padStart(4, "0")}-CODE`);
+    const [f1, f2] = [c1, c2].map((c) => `zweifaktor:${rollenZweifaktorId(c)}`);
+    for (const k of [f1, f2]) await Z.laden().setJSON(k, { stand: "aktiv", geheimnis: "synthetisch" });
+    const echt = Z.laden();
+    /* Der Faktor des ersten Codes ist nicht lesbar (Lesefehler); die Reihenfolge der Codes ist nicht festgelegt. */
+    const stoert = new Proxy(echt, { get: (ziel, feld) => {
+      if (feld === "get") return async (k, o) => { if (k === f1) throw Object.assign(new Error("Platte"), { code: "EIO" }); return ziel.get(k, o); };
+      const w = ziel[feld];
+      return typeof w === "function" ? w.bind(ziel) : w;
+    } });
+    const erst = await raumLoeschen(stoert, Z.ablageArbeit(), raum);
+    expect(erst.vollstaendig).toBe(false);
+    expect(erst.fehler.map((f) => f.schluessel)).toContain("zweifaktor:*");
+    expect(await echt.get(f2, { type: "json" }), "der 체brige Faktor ist trotz des Fehlers weg").toBeFalsy();
+    expect(await echt.get(f1, { type: "json" }), "der nicht lesbare bleibt bis zum Wiederholungslauf").toBeTruthy();
+    expect(await echt.get(`konto:${c1}`, { type: "json" }), "Wegweiser bleibt").toBeTruthy();
+    const zweit = await raumLoeschen(echt, Z.ablageArbeit(), raum);
+    expect(zweit, JSON.stringify(zweit)).toMatchObject({ vollstaendig: true });
+    expect(await echt.get(f1, { type: "json" })).toBeFalsy();
+  }, LIMIT);
+});

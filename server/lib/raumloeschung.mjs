@@ -33,6 +33,7 @@
 
 import { unterRaumsperre, KONTEN_SPERRE, SELBSTSTARTS_SPERRE } from "./raumsperre.mjs";
 import { journalSchluessel } from "./bestand.mjs";
+import { fehlerBereinigen } from "./fehlertext.mjs";
 
 export { KONTEN_SPERRE };
 
@@ -41,7 +42,7 @@ export { KONTEN_SPERRE };
  *   fehler: Array<{ schluessel: string, grund: string }> }} Loeschergebnis
  */
 
-const grundVon = (e) => String((e && e.message) || e || "unbekannt").slice(0, 160);
+const grundVon = (e) => fehlerBereinigen(String((e && e.message) || e || "unbekannt").slice(0, 160));   // I13: ohne Inhaltsausschnitt
 
 /**
  * Löscht einen Datenraum vollständig.
@@ -151,16 +152,21 @@ export async function raumLoeschen(store, sitzungen, raum, opt = undefined) {
   /** @type {Set<string>} */ const faktorErledigt = new Set();
   let faktorFehler = false;
   const faktorenEntfernen = async (/** @type {Iterable<string>} */ codes) => {
+    let ids;
     try {
       const { betreiberZweifaktorId, rollenZweifaktorId } = await import("./betreiber-zweifaktor.mjs");
-      const { zweifaktorAbschalten } = await import("./zweifaktor.mjs");
-      for (const s of codes) {
-        if (faktorErledigt.has(s)) continue;
-        for (const id of [betreiberZweifaktorId(s), rollenZweifaktorId(s)])
+      ids = (/** @type {string} */ s) => [betreiberZweifaktorId(s), rollenZweifaktorId(s)];
+    } catch (e) { faktorFehler = true; fehler.push({ schluessel: "zweifaktor:*", grund: grundVon(e) }); return; }
+    /* Je Code für sich: Ein Lesefehler an einem Faktor hält die übrigen nicht auf; der Fehler wird gemeldet (Review rg A2). */
+    for (const s of codes) {
+      if (faktorErledigt.has(s)) continue;
+      try {
+        const { zweifaktorAbschalten } = await import("./zweifaktor.mjs");
+        for (const id of ids(s))
           if (await store.get(`zweifaktor:${id}`, { type: "json" })) { await zweifaktorAbschalten(store, id); geloescht++; }
         faktorErledigt.add(s);
-      }
-    } catch (e) { faktorFehler = true; fehler.push({ schluessel: "zweifaktor:*", grund: grundVon(e) }); }
+      } catch (e) { faktorFehler = true; fehler.push({ schluessel: "zweifaktor:*", grund: grundVon(e) }); }
+    }
   };
   await faktorenEntfernen(eigeneKonten.map(([s]) => s));
   /** @type {Set<string>} */ const codesDesRaums = new Set(eigeneKonten.map(([s]) => s));
