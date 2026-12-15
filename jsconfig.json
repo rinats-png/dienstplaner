@@ -36,6 +36,7 @@
     "src/kontakt.js",
     "server/lib/*.mjs",
     "server/werkzeug/*.mjs",
+    "werkzeug/sicherung-alarm.mjs",
     "server.mjs"
   ]
 }
