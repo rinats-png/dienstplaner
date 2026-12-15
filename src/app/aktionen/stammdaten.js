@@ -238,7 +238,10 @@ export function aktionenStammdaten(k) {
       exportDATEV: (ym, wahl) => {
         /* Ist-Zeiten zur Prüfung (WP-17, W1): Die Datei rechnet dort vorläufig
            mit der Planzeit — vor dem Download ausdrücklich sagen. */
-        const roh = lohnWarnung(sitz.mandant, ym, exportWarnung(sitz.mandant, ym));
+        /* Sichtumfang der Ausgabe (K3-30): Alle personenbezogenen Teile der Rückfrage (Prüffälle, Lücken, Zahlen) rechnen über
+           dieselben Personen wie die Datei und die Begleitdatei, nicht über den ganzen Betrieb. */
+        const m = betriebMitKonten(sitz, sitz.mandant);
+        const roh = lohnWarnung(m, ym, exportWarnung(m, ym));
         /* Der Hinweis „Zuschlagsbasis vorläufig“ steht nicht in der CSV-Datei (Spalten und Dateiname bleiben unverändert):
            deshalb immer in der Rückfrage vor dem Download und in der Ersatzanzeige. */
         const mitPlan = !!(wahl && wahl.mitPlan) && monatUnvollendet(sitz.mandant, ym);
@@ -248,12 +251,10 @@ export function aktionenStammdaten(k) {
         const plan = hinweis ? hinweis + "\n\n" : "";
         /* Ungeprüfte Ist-Zeiten (Entscheidung 14.12.2026 Nr. 6): vor der Datei genannt; die CSV trägt keine Kennzeichnung,
            die Tage stehen in der Begleitdatei. */
-        /* Gezählt wie in der Begleitdatei: nur Personen im Sichtumfang der Ausgabe (K3-30). */
-        const ug = ungepruefteIstZeiten(betriebMitKonten(sitz, sitz.mandant), ym);
+        const ug = ungepruefteIstZeiten(m, ym);
         const ungeprueft = ug ? `${ug.text} ${UNGEPRUEFT_RUECKFRAGE}\n\n` : "";
         const warnung = `${ZUSCHLAGSBASIS_HINWEIS} Dieser Hinweis steht nicht in der CSV-Datei.\n\n${ungeprueft}${plan}${roh || "Jetzt ausgeben?"}`;
         if (!window.confirm(warnung)) return;
-        const m = betriebMitKonten(sitz, sitz.mandant);
         const inhalt = datevCSV(m, ym, { mitPlan });
         const saetze = datevSaetze(m, ym, { mitPlan });
         const z = saetze.length;

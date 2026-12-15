@@ -2,7 +2,7 @@
 import { useState, useMemo } from "react";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { imDienst, einheitAm } from "../../server/lib/fachpruefung.mjs";
-import { kontoSichtbar, planAnteilHinweis, zuschlagWert, zuschlagHerkunft, zuschlagHerkunftText, zuschlagGrundlageHinweis, ausgleichBedarf, istStunden, darfEinheit, pauseAnwesenheitFaelle, ungepruefteIstZeiten } from "../lib/fachlogik.js";
+import { kontoSichtbar, planAnteilHinweis, zuschlagWert, zuschlagHerkunft, zuschlagHerkunftText, zuschlagGrundlageHinweis, ausgleichBedarf, istStunden, darfEinheit, pauseAnwesenheitFaelle, ungepruefteIstZeiten, betriebMitKonten } from "../lib/fachlogik.js";
 import { pruefHinweis, ZUR_PRUEFUNG_TEXT } from "../istdaten.js";
 import { H1, Seg, Btn, Card, CardHead, Avatar, Inp, Sel, Leer, Pill } from "../ui/bausteine.jsx";
 import { MON, heute } from "../lib/datum.js";
@@ -34,12 +34,14 @@ export function Abrechnungsdaten({ sitz, ym, setYm, akt }) {
   const faellig = zeilen.filter((z) => z.a.faellig);
   const plan = planAnteilHinweis(m, ym);
   const stundenKopf = plan ? "Gearbeitet und geplant" : "Gearbeitet";
-  const pruefOffen = useMemo(() => pruefHinweis(m, ym), [m, ym]);
-  const pruefVor = useMemo(() => vormonateMitPruefung(m, ym), [m, ym]);
+  /* Hinweise (Prüffälle, ungeprüfte Zeiten) zählen nur Personen im Sichtumfang der Tabelle (K3-30). */
+  const mk = useMemo(() => betriebMitKonten(sitz, m), [sitz, m]);
+  const pruefOffen = useMemo(() => pruefHinweis(mk, ym), [mk, ym]);
+  const pruefVor = useMemo(() => vormonateMitPruefung(mk, ym), [mk, ym]);
   /* WP-14c-Nachbesserung: bestätigte Ist-Zeiten mit Pause ≥ Anwesenheit (zählen 0 h) — sichtbar, nicht still. */
-  const pauseFaelle = useMemo(() => pauseAnwesenheitFaelle(m, ym), [m, ym]);
+  const pauseFaelle = useMemo(() => pauseAnwesenheitFaelle(mk, ym), [mk, ym]);
 
-  const ungeprueft = useMemo(() => ungepruefteIstZeiten(m, ym), [m, ym]);
+  const ungeprueft = useMemo(() => ungepruefteIstZeiten(mk, ym), [mk, ym]);
 
   return (
     <div>

@@ -112,11 +112,12 @@ describe("W1-Rest: Ist-Zeiten zur Prüfung in Lohnausgabe, Konto und Export", ()
     expect(blatt).toMatch(/\.\.\.lohnPruefZeilen\(m, ym\)/);
     expect(app).toMatch(/h\.faelle\.map\(\(f\) => `  \$\{f\.datum\}  \$\{nameVon\(f\.personId\)\}: \$\{pruefFallText\(f\.art, f\.ohnePlan\)\}`\)/);
     const csv = app.slice(app.indexOf("exportDATEV: (ym, wahl) => {"), app.indexOf("exportLohnBlatt: (ym) => {"));
-    expect(csv.indexOf("exportWarnung(sitz.mandant, ym)")).toBeGreaterThan(-1);
+    expect(csv.indexOf("exportWarnung(m, ym)")).toBeGreaterThan(-1);   // K3-30: m = Sichtumfang (betriebMitKonten)
+    expect(csv.indexOf("m = betriebMitKonten(sitz, sitz.mandant)")).toBeGreaterThan(-1);
     expect(csv.indexOf("window.confirm")).toBeGreaterThan(-1);
     expect(csv.indexOf("window.confirm")).toBeLessThan(csv.indexOf("datevCSV(m, ym, { mitPlan })"));
     const abr = app.slice(app.indexOf("function Abrechnungsdaten("), app.indexOf("function Lohnausgabe("));
-    expect(abr).toMatch(/pruefHinweis\(m, ym\)/);
+    expect(abr).toMatch(/pruefHinweis\(mk, ym\)/);
     expect(abr).toMatch(/onClick=\{\(\) => setReiter\("stempel"\)\}>Zur Prüfliste/);
     expect(app).toMatch(/pruefHinweis\(m, ym, p\.id\)/);       // Personalakte, Stundenkonto
     expect(app).toMatch(/pruefHinweis\(m, ym, ich\.id\)/);     // Mein Stundenkonto

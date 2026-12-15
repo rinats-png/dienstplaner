@@ -95,6 +95,30 @@ describe("Dateiausgaben im Sichtumfang der Tabelle", () => {
     expect(Object.keys(mk.istEingefroren)).toContain("*|2026-01");
   });
 
+  /* K3 (Review K3-30): Kommt die Erfassung fremder Personen überhaupt im Browser an? Nein — der Server schneidet sie schon in der Sicht
+     (sicht.mjs: schichtErfassung, einstempeln NUR_EIGENE, istEingefroren je Person und Tag). Die Rückfrage im Browser ist die zweite
+     Schicht; der Test fährt den echten Sichtweg (bestandFuerRolle) und prüft beides. */
+  it("Serverweg: Erfassung, Stempel und Freeze fremder Personen kommen nicht an; die Rückfrage nennt sie auch nicht", () => {
+    const b = bestand();
+    const mm = b.mandanten[0];
+    const PAUSE = { start: "22:00", ende: "06:00", pause: 480, bestaetigt: true };
+    mm.erfassung = { ...mm.erfassung, [`b1|${ym}-03`]: PAUSE, [`sp1|${ym}-03`]: PAUSE, [`a1|${ym}-04`]: PAUSE };
+    mm.abweichungen = { ...mm.abweichungen, [`b1|${ym}-04`]: "N", [`a1|${ym}-04`]: "N" };
+    mm.einstempeln = { [`b1|${ym}-05`]: { start: "22:00" } };
+    const m = bestandFuerRolle(b, { rolle: "subplaner", person: "s1", betrieb: 0 }).mandanten[0];
+    for (const feld of ["erfassung", "einstempeln"]) for (const k of Object.keys(m[feld] || {})) expect(k.split("|")[0]).not.toMatch(/^(b1|sp1|l1)$/);
+    const fragen = [];
+    const sitz = { rolle: "kunde", mandant: m, person: m.personen.find((p) => p.id === "s1"), zugangRolle: "subplaner" };
+    const k = { sitz, ref: { current: { mandanten: [m], session: { mandantId: "m1", personId: "s1" } } }, melde: () => {}, setAusgabe: () => {}, ym };
+    globalThis.window = { confirm: (t) => { fragen.push(String(t)); return true; } };
+    aktionenAusgaben(k).exportZuschlaege(ym);
+    aktionenStammdaten(k).exportDATEV(ym);
+    const text = fragen.join("\n");
+    expect(text).not.toContain(`${ym}-03`);   // Tage der fremden Personen
+    expect(text).not.toContain(`${ym}-05`);
+    expect(text).toContain(`${ym}-04`);       // der sichtbaren Person a1: bleibt
+  });
+
   it("Leitung: unverändert alle", () => {
     const { dateien: d } = ausgeben("leitung", "l1");
     for (const inhalt of d.slice(0, 2)) for (const n of ["Name-a1", "Name-b1", "Name-sp1"]) expect(inhalt).toContain(n);
