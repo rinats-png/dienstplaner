@@ -5,7 +5,7 @@
 ## 1. Ist-Stand im Quelltext
 
 - Spezifikation: `docs/intelligence/CENTRIC-INTELLIGENCE.md` sieht Claude-Modelle über die direkte Anthropic-API oder eine Cloud-Plattform in einer EU-Region vor; die Anbieterentscheidung ist laut `ARCHITEKTUR-ABGLEICH.md` offen.
-- Code: `server/lib/intelligence/gateway/` enthält Gateway, Prüfer, Limits, eine **Attrappe** (simulierter Anbieter für Tests und Demo), einen Notschalter (zwei unabhängige Schalter, Vorgabe aus, fail-closed) und einen **Live-Stumpf** (`anbieter-live.mjs`), der ohne Netzcode immer `nicht_freigegeben` meldet; die Live-Anbindung (WP-I18) fehlt. Die Dateien nennen ausdrücklich, dass `server.mjs` sie nicht verdrahtet. Nach diesem Stand gibt es keinen Pfad, der personenbezogene Daten an einen KI-Anbieter sendet (Quelltext-Lesung, nicht laufzeitgeprüft).
+- Code: `server/lib/intelligence/gateway/` enthält Gateway, Prüfer, Limits, eine **Attrappe** (simulierter Anbieter für Tests und Demo), einen Notschalter (zwei unabhängige Schalter, Vorgabe aus, fail-closed) und einen **Live-Stumpf** (`anbieter-live.mjs`), der ohne Netzcode ist und gesperrt bleibt, solange das Freigabe-Gate aus fünf Bedingungen nicht erfüllt ist; die Live-Anbindung (WP-I18) fehlt. Die Dateien nennen ausdrücklich, dass `server.mjs` sie nicht verdrahtet. Nach diesem Stand gibt es keinen Pfad, der personenbezogene Daten an einen KI-Anbieter sendet (Quelltext-Lesung, nicht laufzeitgeprüft).
 - Die in der Planung genannten Stufen `modell.mock`, `modell.test` und `modell.live` sind als Namen im Quelltext nicht vorhanden. Faktisch bestehen Attrappe, Notschalter und Live-Stumpf mit dem Hinweis, dass ein echter Adapter erst nach Betreiberfreigabe (Anbieterbedingungen, AVV, DSFA, Mitbestimmung) eingehängt werden darf. Das Stufenmodell unten ist ein Vorschlag. [ZU_KLAEREN: Gate-Benennung und -Logik mit Entwicklung abstimmen]
 
 ## 2. Rechtlicher Rahmen (nicht gegengeprüft)
@@ -45,15 +45,15 @@ Verordnung (EU) 2024/1689: Art. 4 (KI-Kompetenz), Art. 5 (verbotene Praktiken), 
 
 Dokument- und Aussagenaußenwirkung: In AGB, Datenschutzerklärung und AVV gilt KI bis zur Freigabe als **nicht aktiv**.
 
-## 6. Technische Dokumentation (Nachtrag 2026-12-15, Quelltext-Lesung, ohne Rechtsbewertung)
+## 6. Technische Beschreibung des Stands (Nachtrag 2026-12-15, Quelltext-Lesung, ohne Rechtsbewertung)
 
-Dieser Abschnitt beschreibt nur, was der Quelltext auf dem Stabilisierungsstand tut. Er enthält keine rechtliche Einordnung, keine Klassifizierung nach der Verordnung und keine Aussage zur Zulässigkeit; diese Fragen bleiben bei Abschnitt 5. Stand der Belege: Quelltext, nicht auf der Produktion geprüft.
+Dieser Abschnitt beschreibt nur, was der Quelltext auf dem Stabilisierungsstand tut. Er ist keine Technische Dokumentation und kein Nachweis menschlicher Aufsicht im Sinne der Verordnung und enthält keine rechtliche Einordnung, keine Klassifizierung nach der Verordnung und keine Aussage zur Zulässigkeit; diese Fragen bleiben bei Abschnitt 5. Stand der Belege: Quelltext, nicht auf der Produktion geprüft.
 
 ### 6.1 Datenflüsse
 
 | Weg | Stand im Quelltext | Beleg |
 |---|---|---|
-| Übermittlung an einen KI-Anbieter | Es gibt keinen Pfad. In `server/lib/intelligence/` steht kein Netzcode (kein `fetch`, kein `https`, kein `undici`); der Live-Stumpf `gateway/anbieter-live.mjs` meldet ohne Netzzugriff immer `nicht_freigegeben`. Weder `server.mjs` noch `server/funktionen/` binden Gateway oder Live-Stumpf ein. | `server/lib/intelligence/gateway/anbieter-live.mjs`; Prüfung `pruefungen/intelligence-governance.test.js` („kein externer KI-Anbieter“) |
+| Übermittlung an einen KI-Anbieter | Es gibt keinen Netzpfad zu einem KI-Anbieter. In `server/lib/intelligence/` steht kein Netzcode (kein `fetch`, kein `https`, kein `undici`). Der Live-Stumpf `gateway/anbieter-live.mjs` enthält keinen Netzcode und ist gesperrt, solange sein Freigabe-Gate aus fünf Bedingungen (Freigabe, Monatsbudget, bestätigte Auftragsverarbeitung, Umgebungsschalter mit Anbieterschlüssel, übergebener Transport) nicht erfüllt ist; er wird von keinem Server verdrahtet. Teile des Gateways sind an anderer Stelle eingebunden (z. B. ein Null-Stumpf in der Hilfe, die Import-Schnittstelle `server/lib/import/ki-schnittstelle.mjs`), ohne dass dadurch ein Anbieter erreichbar wäre. | `server/lib/intelligence/gateway/anbieter-live.mjs`; Prüfung `pruefungen/intelligence-governance.test.js` („kein externer KI-Anbieter“) |
 | Umgebungsschalter des Gateways | `CENTRIC_KI_MODUS`, `CENTRIC_KI_ANBIETER_LIVE`, `CENTRIC_KI_ANBIETER_SCHLUESSEL` sind nur als Namen im Gateway vorhanden; niemand liest sie aus `process.env`. | `gateway/schalter.mjs`, `gateway/anbieter-live.mjs` |
 | Modellkatalog | Nur Konfiguration (Kennungen und Preise der Stufen 1 bis 3), ohne Netz, Schlüssel und Adresse. Die Stufennamen `modell.mock`, `modell.test`, `modell.live` gibt es im Quelltext nicht. | `anbieter/modellkatalog.mjs` |
 | Eingabe der Funktionen | Aus der Rollensicht, geschnitten durch eine Positivliste je Funktion (erlaubte Rollen, Felder, Personenbezug, Fremdtext); alles Übrige wird verweigert. | `server/lib/intelligence/positivliste.mjs`, `felder.mjs`, `faktenpaket.mjs` |
@@ -64,7 +64,7 @@ Dieser Abschnitt beschreibt nur, was der Quelltext auf dem Stabilisierungsstand 
 
 Die Funktionen F1 bis F18 stehen in `positivliste.mjs` mit Name, Klasse, Zweck, auslösenden Rollen und Personenbezug. Auf dem Stabilisierungsstand sind die Funktionsschalter (`ERKLAERER_AN`, `GUTACHTEN_AN`, `PLANERTEXT_AN`, `AUSFALL_AN`, `FRAGENDATEN_AN`, `NACHRICHTENWERKSTATT_AN`, `AENDERUNGEN_AN`, `GOVERNANCE_AN`) feste Konstanten `false`, nicht über die Umgebung schaltbar; die Routen antworten dann 404 vor jeder Prüfung. Alle Texte der Funktionen F1, F2, F13 und F18 werden aus festen Satzbausteinen und den Zahlen des regelbasierten Rechenkerns berechnet, nicht von einem Sprachmodell erzeugt. Ein Vorschlag des Planers ändert nichts, bis eine berechtigte Person ihn prüft und die Übernahme bestätigt.
 
-### 6.3 Menschliche Aufsicht im Code
+### 6.3 Eingriffsmöglichkeiten im Code
 
 - Übernahme eines Planvorschlags: nur Leitung und Planung mit Recht `plan.edit.all`, nie Demo. Auch im Modus „automatisch“ verlangt der Server die ausdrückliche Bestätigung einer Person (`kontext.bestaetigt === true`, sonst „bestaetigung-fehlt“); die Oberfläche zeigt „Übernahme bestätigen“ erst nach der Prüfung der Auswahl. Belege: `server/lib/engine/planer-uebernahme.mjs`, `src/ansichten/planer-vorschlag.jsx`.
 - Der Planer ändert oder entfernt nie einen bestehenden Eintrag und setzt nichts an angehefteten Tagen (`server/lib/engine/planer.mjs`).

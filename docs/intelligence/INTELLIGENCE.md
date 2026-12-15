@@ -120,7 +120,7 @@ F13 (Optimierer) bleibt ein eigenes spätes Projekt mit gesonderter Prüfung nac
 | Phase | Wann | Was |
 |---|---|---|
 | 0 | jetzt | Nichts bauen. In den Kundengesprächen fragen: Wie werden Altpläne heute übertragen, wie lange dauert das? Was kostet eine Krankmeldung am Abend an Zeit? Wäre ein Ersatzvorschlag mit Begründung ein Kaufgrund? |
-| 1 | nach P0 (Produktion, Rechtstexte, Überwachung, Sicherung) und **parallel zu den ersten Piloten** | Decision Engine als Faktenpaket (ohne Modell). „Warum nicht einplanbar?“ und Ersatzliste mit Regelbegründung deterministisch. Muster-Betriebsvereinbarung anwaltlich prüfen lassen. AVV mit Anthropic abschließen. |
+| 1 | nach P0 (Produktion, Rechtstexte, Überwachung, Sicherung) und **parallel zu den ersten Piloten** | Decision Engine als Faktenpaket (ohne Modell). „Warum nicht einplanbar?“ und Ersatzliste mit Regelbegründung deterministisch. Muster-Betriebsvereinbarung anwaltlich prüfen lassen. Anbieter offen; kein Anbieter genehmigt, eine AVV erst nach der Anbieterentscheidung. |
 | 2 | wenn **mindestens 2 Piloten** CENTRIC wöchentlich nutzen **und** Altplan-Übernahme bzw. Ausfall als Schmerzpunkt bestätigt ist | Gateway mit Stufenkette Haiku 5.5 → Sonnet 5.5 → Opus 5.5 für **Funktion A und B**, standardmäßig aktiv (mit den Voraussetzungen aus Abschnitt 2), als technischer Pilot mit 2–3 Betrieben. |
 | 3 | nach dem technischen Piloten | Commercial Beta mit 8–15 Betrieben, weitere Funktionen nach Abschnitt 5. Erst jetzt über Preis und Kontingent für Intelligence entscheiden (Spezifikation D-08, D-11, D-27). |
 
