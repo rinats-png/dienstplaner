@@ -2275,6 +2275,13 @@ describe("Mutationsprüfung mu1: Ausführung und Entsperren im Einzelnen", () =>
       /* Gültige Zeit vor der Anlage des Zugangs: er entstand nach dem Lauf, er gilt als neu. */
       await writeFile(protokoll, `${JSON.stringify({ weg: "ohne", zeit: new Date(Date.now() - 3_600_000).toISOString() })}\n`);
       expect((await entsperrVorschau(l.raum)).ok, "Zugang jünger als der Lauf").toBe(true);
+      /* Anlage und Lauf zur selben Millisekunde: im Zweifel vor dem Lauf. */
+      const gleich = new Date(Date.now() - 1_800_000).toISOString();
+      await mitAngelegt(gleich);
+      await writeFile(protokoll, `${JSON.stringify({ weg: "ohne", zeit: gleich })}\n`);
+      const gleichzeitig = await entsperrVorschau(l.raum);
+      expect(gleichzeitig.ok, gleichzeitig.text).toBe(false);
+      expect(gleichzeitig.text).toMatch(/ohne verlässlichen Widerrufstand/);
       /* Ohne belegte Anlagezeit: vor dem Lauf angenommen. */
       await mitAngelegt(null);
       const ohneAnlage = await entsperrVorschau(l.raum);
