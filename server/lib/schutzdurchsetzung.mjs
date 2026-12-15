@@ -85,8 +85,8 @@ import { einteilungsBefunde, imDienst, mindestOhneFeiertag, einheitAm, einheitDi
 /** Wie weit der Server mittelbare Änderungen voraus nachrechnet (Tage ab heute). */
 export const SCHUTZ_HORIZONT_TAGE = 120;
 /** B-H5 Stufe 2: höchstens so viele wieder dienstpflichtige Tage aus aufgehobenen Abwesenheiten je Übermittlung.
-    Bewusste Mengensperre (Entscheidung Kategorie B): Sie greift auch ohne Befund — etwa Betriebsferien von 150
-    Personen × 14 Tagen auf einmal aufheben (2 100 Tage) → 403 „in kleineren Schritten“. */
+    Bewusste Mengensperre (Entscheidung Kategorie B): Sie greift auch ohne Befund — etwa Betriebsferien eines
+    großen Betriebs auf einmal aufheben → 403 „in kleineren Schritten“. */
 export const ABWESENHEIT_TAGE_MAX = 2000;
 
 /* Was der Server je Einteilung durchsetzt: SERVER_REGELN steht seit ANW-T03-1 in bestaetigungen.mjs (dieselbe Liste;

@@ -1525,8 +1525,8 @@ export function abschlussWiderspruch(altM, gesendetM, o = {}) {
   if (!monate.length) return null;
   const stich = o.loeschlauf ? loeschStichtag(altM, o.heute) : null;
   /* Linear (WP-16, Nachtrag M-neu-1): Jeder Schlüssel wird einmal seinem Monat zugeordnet — vorher lief
-     je abgeschlossenem Monat und Feld eine Schleife über alle Schlüssel aller Monate (400 Personen,
-     12 Monate: 7,1 s je PUT unter der Raumsperre). Ergebnis wie vorher: der früheste Monat, darin das
+     je abgeschlossenem Monat und Feld eine Schleife über alle Schlüssel aller Monate, die Laufzeit wuchs
+     mit der Betriebsgröße. Ergebnis wie vorher: der früheste Monat, darin das
      erste Feld in IST_FELDER-Reihenfolge, darin der erste abweichende Schlüssel. */
   const kurz = ketteAn();                                       // WP-48.6: Abkürzungen (Vorgabe an)
   const pruefen = new Set(monate.filter((monat) => !(o.unveraendert && !o.unveraendert.has(`${altM.id}::${monat}`))));
