@@ -1,0 +1,315 @@
+/* ==========================================================================
+   RÜCKSPRUNG DES WIDERRUFSTANDS — FAIL-CLOSED (P0, Betreiberentscheidung 3 vom 15.12.2026)
+   Wird ein älterer Stand der Widerrufbücher erkannt (laufend, beim Start gegen den Höchststand, gegen die Statuskopie
+   des Jobs) oder ist er nach einer Wiederherstellung über die Marke nicht ausgeschlossen, gilt kein Zugang außer dem
+   Betreiberzugang: Codes, Konten und bestehende Sitzungen 503, auch nach Neustart. Nichts wird widerrufen. Aufgehoben
+   wird die Sperre nur mit `widerrufstand-freigeben`, wenn die Bücher nachweislich jede Referenz enthalten.
+   Echte Serverprozesse, echtes Werkzeug, nur synthetische Daten.
+   ========================================================================== */
+// zeit-ok: echte Serverprozesse und Sicherungsstempel laufen auf der echten Uhr; alle fachlichen Daten sind davon unabhängig.
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { spawnSync } from "node:child_process";
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { aufbauen, adresse, GUT } from "./hilfen/szenario.mjs";
+import { serverStarten } from "./hilfen/port.mjs";
+
+const LIMIT = 300000;
+const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const BUECHER = ["zugang-widerrufe.json", "konto-widerrufe.json"];
+const SPERRE = "widerrufstand-sperre.json";
+const REFERENZ = "widerrufstand-sperre-referenz";
+
+/* Nach den Widerrufen, mit aktuellem Stand: Leitung und ihre Sitzung gelten, Widerrufenes nicht. */
+const AKTUELL = { leitung: 200, sitzung: 200, widerrufen: 403, konto: 403 };
+/* Sperre nach Rücksprung: nichts gilt (503), auch nicht die bestehende Sitzung. */
+const GESPERRT = { leitung: 503, sitzung: 503, widerrufen: 503, konto: 503 };
+
+let Z, T;
+const L = {};
+let naechste = 0;
+const neuerOrdner = async (was) => { const d = path.join(T, `${was}-${++naechste}`); await mkdir(d, { recursive: true }); return d; };
+const kopieVon = async (von, was) => { const d = await neuerOrdner(was); await cp(von, d, { recursive: true }); return d; };
+const kopie = (x) => JSON.parse(JSON.stringify(x));
+
+async function buecherKopie(von, was = "buecher") {
+  const d = await neuerOrdner(was);
+  for (const b of BUECHER) await cp(path.join(von, b), path.join(d, b));
+  return d;
+}
+
+function werkzeug(...args) {
+  const r = spawnSync(process.execPath, ["werkzeug/ablage-sicherung.mjs", ...args], { cwd: WURZEL, encoding: "utf8",
+    env: { ...process.env, CENTRIC_DATEN: "", CENTRIC_ZUSTAND: "" }, timeout: 60000 });
+  return { code: r.status, text: `${r.stdout}${r.stderr}` };
+}
+
+async function mitServer(daten, zustand, arbeit, env = {}) {
+  const s = await serverStarten({ cwd: WURZEL, wartenMs: 60000, env: { CENTRIC_DATEN: daten, CENTRIC_ZUSTAND: zustand,
+    NODE_ENV: "production", CENTRIC_ADMIN: "p0r-pruefung-geheim", CENTRIC_AUFRAEUMEN: "aus", CENTRIC_UEBERWACHUNG: "aus",
+    CENTRIC_ZUSTELL_TAKT: "aus", CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS: undefined, ...env } });
+  try { return await arbeit(s); }
+  finally {
+    const aus = new Promise((ok) => (s.kind.exitCode !== null ? ok(undefined) : s.kind.once("exit", ok)));
+    s.kind.kill("SIGTERM");
+    await aus;
+  }
+}
+
+async function ruf(s, pfad, { rumpf = null, token = null, keks = null } = {}) {
+  const kopf = {};
+  if (rumpf) Object.assign(kopf, { "content-type": "application/json", origin: s.basis });
+  if (token) kopf.authorization = `Bearer ${token}`;
+  if (keks) kopf.cookie = keks;
+  const r = await fetch(`${s.basis}${pfad}`, { method: rumpf ? "POST" : "GET", headers: kopf, ...(rumpf ? { body: JSON.stringify(rumpf) } : {}) });
+  const text = await r.text();
+  let daten = null;
+  try { daten = JSON.parse(text); } catch { /* kein JSON */ }
+  return { status: r.status, daten, keks: String(r.headers.get("set-cookie") || "").split(";")[0] };
+}
+
+async function konto(s) {
+  const a = await ruf(s, "/api/account/anmelden", { rumpf: { email: L.email, passwort: GUT } });
+  if (a.status !== 200) return a.status;
+  return (await ruf(s, "/api/account/betrieb", { rumpf: { raum: L.raum }, keks: a.keks })).status;
+}
+
+/** Die bestehende Sitzung zuerst (eine Anmeldung danach liest das Buch neu). */
+async function proben(s) {
+  const sitzung = (await ruf(s, "/api/bestand", { token: L.sitzung })).status;
+  return {
+    leitung: (await ruf(s, "/api/anmelden", { rumpf: { zugangscode: L.leitung } })).status,
+    sitzung,
+    widerrufen: (await ruf(s, "/api/anmelden", { rumpf: { zugangscode: L.widerrufen } })).status,
+    konto: await konto(s),
+  };
+}
+
+async function gesund(s) {
+  const aussen = await ruf(s, "/gesund");
+  const d = (await ruf(s, "/gesund?detail=1")).daten.pruefungen;
+  return { status: aussen.daten.status, widerrufbuch: d.widerrufbuch.stufe, kontowiderrufbuch: d.kontowiderrufbuch.stufe,
+    text: `${d.widerrufbuch.text || ""} | ${d.kontowiderrufbuch.text || ""}` };
+}
+
+async function statusMount(buecher) {
+  const d = await neuerOrdner("status");
+  await mkdir(path.join(d, "widerrufbuch-letzte"));
+  for (const b of BUECHER) await cp(path.join(buecher, b), path.join(d, "widerrufbuch-letzte", b));
+  const jetzt = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+  await writeFile(path.join(d, "widerrufbuch-status.json"),
+    JSON.stringify({ art: "widerrufbuch", ergebnis: "ok", zeit: jetzt, letzte_erfolgreiche: jetzt }));
+  return { CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS: path.join(d, "widerrufbuch-status.json") };
+}
+
+const marke = (zustand) => /marke=([0-9a-f]{24})/.exec(werkzeug("widerrufstand", "--zustand", zustand).text)?.[1];
+const freigeben = (z, d, ...mehr) => werkzeug("widerrufstand-freigeben", "--zustand", z, "--daten", d, "--aktenzeichen", "PRUEF-P0R-1",
+  "--ohne-serverpruefung", ...mehr);
+const vereinen = (z, d, kopieOrdner) => werkzeug("widerrufbuch-vereinen", "--zustand", z, "--kopie", kopieOrdner, "--daten", d,
+  "--ohne-serverpruefung");
+const hoechststandDa = async (daten) => (await readdir(path.join(daten, "centric")).catch(() => []))
+  .some((x) => decodeURIComponent(x).startsWith("widerrufbuch:hoechststand"));
+const lage = async (daten, buecher) => [await kopieVon(daten, "daten"), await kopieVon(buecher, "zustand")];
+
+async function neuerServer(sicherung, buecher, ...mehr) {
+  const daten = await neuerOrdner("neu-daten"), zustand = await neuerOrdner("neu-zustand");
+  const r = werkzeug("wiederherstellen", "--sicherung", sicherung, "--ziel", daten, "--zustand", zustand,
+    "--ohne-serverpruefung", "--widerrufbuch-kopie", buecher, ...mehr);
+  return { ...r, daten, zustand };
+}
+
+beforeAll(async () => {
+  Z = await aufbauen("p0r");
+  T = await mkdtemp(path.join(tmpdir(), "centric-p0r-pruefung-"));
+  const S = await import("../server/lib/widerrufbuch.mjs");
+  const KB = await import("../server/lib/kontowiderrufbuch.mjs");
+  const { kontoSchreiben } = await import("../server/lib/konten.mjs");
+  const { ablageSchluessel } = await import("../server/lib/codes.mjs");
+  const zustand = `${Z.wurzel}-zustand`;
+
+  const l = await Z.arbeitsbereich("p0r", { rolle: "leitung" });
+  L.raum = l.raum;
+  const g = await Z.bearer(Z.daten, "/api/bestand", l.token);
+  const b = kopie(g.daten.bestand);
+  b.mandanten[0].personen.push({ ...kopie(b.mandanten[0].personen.find((p) => p.id === "p_2")), id: "p_4", vorname: "Ali", nachname: "Probe" });
+  const w = await Z.bearer(Z.daten, "/api/bestand", l.token, { methode: "PUT", rumpf: { bestand: b, etag: g.daten.etag } });
+  expect(w.status, JSON.stringify(w.daten)).toBe(200);
+  const code = async (name, felder) => {
+    const c = `p0r-pruefung-${name}-code-1846`;
+    await kontoSchreiben(Z.laden(), ablageSchluessel(c), { name, bestand: l.raum, betrieb: 0, mandantId: "m1", ...felder });
+    return c;
+  };
+  L.leitung = await code("leitung", { rolle: "leitung", person: "p_1" });
+  L.widerrufen = await code("widerrufen", { rolle: "mitarbeiter", person: "p_2" });
+  L.email = adresse("p0r-ma");
+  const k = await Z.kontoAnlegen(L.email);
+  await Z.mitgliedAnlegen(k.id, l.raum, "mitarbeiter", "p_4");
+  await S.widerrufbuchStart(Z.laden());
+  await KB.kontobuchStart(Z.laden());
+  const a = await Z.bearer(Z.daten, "/api/anmelden", null, { methode: "POST", rumpf: { zugangscode: L.leitung } });
+  expect(a.status, JSON.stringify(a.daten)).toBe(200);
+  L.sitzung = a.daten.token;
+
+  const sichern = async () => {
+    const ziel = await neuerOrdner("sicherungen");
+    const r = werkzeug("sichern", "--quelle", Z.wurzel, "--ziel", ziel, "--ruhe", "0");
+    expect(r.code, r.text).toBe(0);
+    return path.join(ziel, (await readdir(ziel)).filter((n) => !n.startsWith("."))[0]);
+  };
+  /* Stand 0 — VOR den Widerrufen. */
+  L.daten0 = await kopieVon(Z.wurzel, "daten0");
+  L.buecher0 = await buecherKopie(zustand, "buecher0");
+  L.sicherung0 = await sichern();
+  L.marke0 = marke(zustand);
+
+  const sperren = await Z.bearer(Z.daten, "/api/zugang-sperren", l.token, { methode: "POST", rumpf: { code: L.widerrufen } });
+  expect(sperren.status, JSON.stringify(sperren.daten)).toBe(200);
+  expect((await Z.A.mitgliedschaftEntziehen(Z.laden(), k.id, l.raum)).ok).toBe(true);
+
+  /* Stand 1 — NACH den Widerrufen. Ein Serverlauf vermerkt den Höchststand in der Ablage (wie im Betrieb). */
+  L.buecher1 = await buecherKopie(zustand, "buecher1");
+  L.sicherung1 = await sichern();
+  L.marke1 = marke(zustand);
+  const [d1, z1] = [await kopieVon(Z.wurzel, "daten1"), await kopieVon(L.buecher1, "zustand1")];
+  await mitServer(d1, z1, async (s) => {
+    expect(await proben(s), s.log()).toEqual(AKTUELL);
+    /* Höchststand abwarten (ohne Behauptung: der Stand vor der Korrektur schreibt ihn nicht, siehe Fall 1 beim Start). */
+    for (let i = 0; i < 100 && !(await hoechststandDa(d1)); i++) await new Promise((ok) => setTimeout(ok, 100));
+  });
+  L.daten1 = d1;
+  L.zustand1 = z1;
+}, LIMIT);
+afterAll(async () => {
+  await Z.abbauen();
+  await rm(T, { recursive: true, force: true });
+});
+
+describe("Kontrolle", () => {
+  it("aktueller Stand: Widerrufenes zu, Leitung und Sitzung offen, keine Sperre", async () => {
+    const [d, z] = await lage(L.daten1, L.zustand1);
+    await mitServer(d, z, async (s) => {
+      expect(await proben(s), s.log()).toEqual(AKTUELL);
+      expect(s.log()).not.toMatch(/ALARM Widerrufstand/);
+    });
+    expect(existsSync(path.join(z, SPERRE))).toBe(false);
+  }, LIMIT);
+});
+
+describe("Fall 1: älteres Buch im laufenden Betrieb zurückgelegt", () => {
+  it("sperrt alles außer dem Betreiber (auch die Sitzung), hält die Sperre fest, Neustart hebt sie nicht auf; Freigabe nur nach Vereinigung", async () => {
+    const [d, z] = await lage(L.daten1, L.zustand1);
+    await mitServer(d, z, async (s) => {
+      expect(await proben(s), s.log()).toEqual(AKTUELL);
+      for (const b of BUECHER) await cp(path.join(L.buecher0, b), path.join(z, b));
+      await expect.poll(() => proben(s), { timeout: 70000, interval: 1000 }).toEqual(GESPERRT);
+      expect(s.log()).toMatch(/ALARM Widerrufstand: Rücksprung erkannt/);
+      /* /gesund hält sein Ergebnis kurz vor. */
+      await expect.poll(async () => { const g = await gesund(s); return [g.status, g.widerrufbuch, g.kontowiderrufbuch]; },
+        { timeout: 90000, interval: 1000 }).toEqual(["warnung", "warnung", "warnung"]);
+      expect((await gesund(s)).text).toMatch(/Rücksprung des Widerrufstands/);
+      await expect.poll(() => existsSync(path.join(z, SPERRE)), { timeout: 10000 }).toBe(true);
+    });
+    const sperre = JSON.parse(await readFile(path.join(z, SPERRE), "utf8"));
+    expect(sperre.freigabe).toBeUndefined();
+    expect(sperre.erkennungen[0]).toMatchObject({ quelle: "laufend" });
+    expect(existsSync(path.join(z, REFERENZ))).toBe(true);
+    /* Keine Massenwiderrufung: Die Ablage ist unverändert, die Sperre liegt allein im Tor. */
+    await mitServer(d, z, async (s) => {
+      expect(await proben(s), s.log()).toEqual(GESPERRT);
+      expect(s.log()).toMatch(/Sperre nach Rücksprung besteht fort/);
+    });
+    /* Wiederherstellung aus der festgehaltenen Referenz (vereinen; die Freigabe prüft, dass sie ganz enthalten ist). */
+    let r = vereinen(z, d, path.join(z, REFERENZ));
+    expect(r.code, r.text).toBe(0);
+    r = freigeben(z, d);
+    expect([r.code, /ergebnis=freigegeben/.test(r.text)], r.text).toEqual([0, true]);
+    expect(await readFile(path.join(z, "widerrufstand-protokoll.jsonl"), "utf8")).toMatch(/"befehl":"widerrufstand-freigeben".*"aktenzeichen":"PRUEF-P0R-1"/);
+    await mitServer(d, z, async (s) => {
+      expect(await proben(s), s.log()).toEqual(AKTUELL);
+    });
+  }, LIMIT);
+});
+
+describe("Fall 1: älteres Buch bei stehendem Server (Höchststand in der Ablage)", () => {
+  it("Start erkennt den Rücksprung und sperrt; Freigabe nur mit Kopie, die vollständig enthalten ist", async () => {
+    const [d, z] = await lage(L.daten1, L.buecher0);
+    await mitServer(d, z, async (s) => {
+      expect(await proben(s), s.log()).toEqual(GESPERRT);
+      expect(s.log()).toMatch(/ALARM Widerrufstand: .*Quelle hoechststand/);
+    });
+    /* Ohne Kopie: abgewiesen (zum Höchststand gibt es keine Referenz). */
+    let r = freigeben(z, d);
+    expect([r.code, /keine vollständige Referenz/.test(r.text)], r.text).toEqual([2, true]);
+    /* Der Start hat aus der (aktuellen) Ablage nachgesammelt: Die aktuelle Kopie ist vollständig enthalten. */
+    r = freigeben(z, d, "--kopie", L.buecher1);
+    expect([r.code, /ergebnis=freigegeben/.test(r.text)], r.text).toEqual([0, true]);
+    await mitServer(d, z, async (s) => {
+      expect(await proben(s), s.log()).toEqual(AKTUELL);
+    });
+  }, LIMIT);
+
+  it("unlesbare Sperrdatei: gesperrt (fail-closed)", async () => {
+    const [d, z] = await lage(L.daten1, L.zustand1);
+    await writeFile(path.join(z, SPERRE), "{kaputt");
+    await mitServer(d, z, async (s) => {
+      expect(await proben(s), s.log()).toEqual(GESPERRT);
+    });
+  }, LIMIT);
+});
+
+describe("Fall 2: älteres Buch UND ältere Daten", () => {
+  it("mit Statuskopie des Jobs erkannt: Codes und Konten bleiben NICHT offen (W-2)", async () => {
+    const [d, z] = await lage(L.daten0, L.buecher0);
+    await mitServer(d, z, async (s) => {
+      const p = await proben(s);
+      expect([p.leitung, p.widerrufen, p.konto], s.log()).toEqual([503, 503, 503]);
+      expect(s.log()).toMatch(/ALARM Widerrufstand: .*Quelle letzte-kopie/);
+    }, await statusMount(L.buecher1));
+  }, LIMIT);
+
+  it("Grenze: ohne jede äußere Referenz nicht erkennbar (dokumentiert, stabil/p0-ruecksprung.md)", async () => {
+    const [d, z] = await lage(L.daten0, L.buecher0);
+    await mitServer(d, z, async (s) => {
+      expect((await proben(s)).widerrufen, s.log()).toBe(200);
+    });
+  }, LIMIT);
+});
+
+describe("Fall 4: Wiederherstellung über die Marke", () => {
+  it("VOR dem Widerruf festgehaltene Marke: zurückgespielt, aber gesperrt; Freigabe erst nach Vereinigung mit der jüngeren Kopie", async () => {
+    const n = await neuerServer(L.sicherung0, L.buecher0, "--widerrufstand", L.marke0);
+    expect([n.code, /GESPERRT/.test(n.text)], n.text).toEqual([0, true]);
+    await mitServer(n.daten, n.zustand, async (s) => {
+      const p = await proben(s);
+      expect([p.leitung, p.widerrufen, p.konto], s.log()).toEqual([503, 503, 503]);
+    });
+    let r = freigeben(n.zustand, n.daten);
+    expect([r.code, /keine vollständige Referenz/.test(r.text)], r.text).toEqual([2, true]);
+    r = freigeben(n.zustand, n.daten, "--kopie", L.buecher1);
+    expect([r.code, /fehlen in/.test(r.text)], r.text).toEqual([2, true]);
+    expect(vereinen(n.zustand, n.daten, L.buecher1).code).toBe(0);
+    r = freigeben(n.zustand, n.daten, "--kopie", L.buecher1);
+    expect(r.code, r.text).toBe(0);
+    await mitServer(n.daten, n.zustand, async (s) => {
+      const p = await proben(s);
+      expect([p.leitung, p.widerrufen, p.konto], s.log()).toEqual([200, 403, 403]);
+    });
+  }, LIMIT);
+
+  it("aktuelle Marke: ebenfalls gesperrt bis zur Freigabe mit der jüngsten Kopie", async () => {
+    const n = await neuerServer(L.sicherung1, L.buecher1, "--widerrufstand", L.marke1);
+    expect(n.code, n.text).toBe(0);
+    await mitServer(n.daten, n.zustand, async (s) => {
+      expect((await proben(s)).leitung, s.log()).toBe(503);
+    });
+    const r = freigeben(n.zustand, n.daten, "--kopie", L.buecher1);
+    expect(r.code, r.text).toBe(0);
+    await mitServer(n.daten, n.zustand, async (s) => {
+      const p = await proben(s);
+      expect([p.leitung, p.widerrufen, p.konto], s.log()).toEqual([200, 403, 403]);
+    });
+  }, LIMIT);
+});

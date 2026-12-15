@@ -89,7 +89,8 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
-import { widerrufstandZuFuer, TOR_GRUND } from "./widerrufstand-tor.mjs";
+import { widerrufstandZuFuer, TOR_GRUND, widerrufstandRuecksprungSperren, widerrufstandRuecksprung, RUECKSPRUNG_GRUND }
+  from "./widerrufstand-tor.mjs";
 
 export const BUCH_DATEI = "zugang-widerrufe.json";
 export const ANKER_SCHLUESSEL = "widerrufbuch:anker";
@@ -532,6 +533,8 @@ function nacheinander(fn) {
 const lage = { unklar: false, nachtrag: false };
 /** @returns {{stufe: "ok"|"warnung", text?: string}} */
 export function widerrufbuchLage() {
+  /* P0: Rücksprung erkannt (widerrufstand-tor.mjs) — vor allem anderen. */
+  if (widerrufstandRuecksprung()) return { stufe: "warnung", text: `${RUECKSPRUNG_GRUND}: kein Zugangscode gilt` };
   if (lage.unklar) return { stufe: "warnung", text: "Widerrufbuch nicht prüfbar: kein Zugangscode gilt (BEREITSTELLUNG.md §5.4)" };
   if (lage.nachtrag) return { stufe: "warnung", text: "Widerruf wirksam, Widerrufbuch nicht beschrieben (Nachtrag offen)" };
   return { stufe: "ok" };
@@ -558,6 +561,38 @@ async function nachtragAbraeumen(/** @type {any} */ store, /** @type {{nachtrag:
   if (a.nachtragDa) {
     try { await store.delete(NACHTRAG_SCHLUESSEL); } catch { /* bleibt stehen: harmlos, er wird erneut eingesammelt */ }
   }
+}
+
+/* --------------------------------------------------------------------------
+   P0 (Betreiberentscheidung 3, 15.12.2026): Rücksprung im laufenden Betrieb. Das Buch wächst nur — fehlt einem frisch
+   gelesenen, gültig gesiegelten Buch etwas, das dieser Prozess im selben Zustandsverzeichnis schon gesehen (gelesen oder
+   geschrieben) hat, wurde ein älterer Stand zurückgelegt (etwa eine Handkopie). Dann gilt kein Zugang mehr, bis der
+   Betreiber freigibt (widerrufstand-tor.mjs, widerrufstand.mjs); das zuletzt gesehene Buch geht als Referenz mit, damit
+   nichts verloren ist. Kein Eintrag wird entfernt, nichts geschrieben.
+   -------------------------------------------------------------------------- */
+const CODES_ABSCHNITTE = ["eintraege", "verwalter", "betriebe", "regime"];
+/** @type {{verz: string, buch: any}|null} */
+let gesehen = null;
+
+/** Einträge von `vorher`, die in `aktuell` fehlen (alle Abschnitte; andere Herkunft: alles). */
+export function buchFehlend(/** @type {any} */ aktuell, /** @type {any} */ vorher) {
+  if (!vorher) return 0;
+  const alle = CODES_ABSCHNITTE.reduce((n, a) => n + Object.keys(vorher[a] || {}).length, 0);
+  if (!aktuell || !Array.isArray(aktuell.ids) || !aktuell.ids.includes(vorher.id)) return Math.max(1, alle);
+  let fehlt = 0;
+  for (const a of CODES_ABSCHNITTE) for (const k of Object.keys(vorher[a] || {})) if (!Object.hasOwn(aktuell[a] || {}, k)) fehlt++;
+  return fehlt;
+}
+
+function gesehenPruefen(/** @type {string} */ verz, /** @type {any} */ buch) {
+  if (gesehen && gesehen.verz === verz) {
+    const fehlt = buchFehlend(buch, gesehen.buch);
+    if (fehlt) {
+      widerrufstandRuecksprungSperren({ quelle: "laufend", buecher: [BUCH_DATEI], fehlend: fehlt, referenz: { codes: gesehen.buch } });
+      throw new WiderrufbuchFehler(`${RUECKSPRUNG_GRUND}.`);
+    }
+  }
+  gesehen = { verz, buch };
 }
 
 /** Zwischenspeicher: geprüftes Buch zum Dateistand (Größe, Zeit, Inode) und Verzeichnis. Jede Prüfung kostet ein stat. */
@@ -642,6 +677,7 @@ async function standJetzt(store) {
   if (buch) {
     if (anker && !buch.ids.includes(anker.id))
       throw new WiderrufbuchFehler("Widerrufbuch gehört nicht zu dieser Ablage (Kennung des Ankers unbekannt).");
+    gesehenPruefen(verz, buch);
     if (!anker) await store.setJSON(ANKER_SCHLUESSEL, { id: buch.id });
     return buch;
   }
@@ -652,6 +688,7 @@ async function standJetzt(store) {
   einsammeln(neu, a.konten, a);
   const geschrieben = await buchSchreiben(verz, neu);
   await store.setJSON(ANKER_SCHLUESSEL, { id: geschrieben.id });
+  gesehen = { verz, buch: geschrieben };
   return geschrieben;
 }
 
@@ -711,6 +748,7 @@ function fortschreiben(store, aendern) {
     const erg = aendern(b, a);
     if (n || erg.geaendert) {
       const geschrieben = await buchSchreiben(verz, b);
+      gesehen = { verz, buch: geschrieben };
       const marke = await markeVon();
       zwischen = marke ? { marke, buch: geschrieben } : null;
     }
@@ -826,6 +864,7 @@ export async function widerrufbuchStart(store) {
     const a = await ablageStand(store, { betriebe: true });
     const eingesammelt = einsammeln(b, a.konten, a);
     const geschrieben = eingesammelt ? await buchSchreiben(verz, b) : b;
+    gesehen = { verz, buch: geschrieben };
     const marke = await markeVon();
     zwischen = marke ? { marke, buch: geschrieben } : null;
     await nachtragAbraeumen(store, a);
@@ -868,7 +907,7 @@ export function nachtragAufnehmen(store, schluessel, grund) {
 }
 
 /** Nur für Prüfungen: Zwischenspeicher leeren. */
-export function widerrufbuchVergessen() { zwischen = null; lage.unklar = false; lage.nachtrag = false; imSpeicher.clear(); }
+export function widerrufbuchVergessen() { zwischen = null; gesehen = null; lage.unklar = false; lage.nachtrag = false; imSpeicher.clear(); }
 
 /** Ein gescheiterter Bucheintrag eines Aufrufers (z. B. verwalterSperren), der die Ablage schon gesperrt hat. */
 export function nachtragVermerken() { lage.nachtrag = true; }

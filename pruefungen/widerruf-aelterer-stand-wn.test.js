@@ -28,6 +28,13 @@ const ZU = { code: 403, sitzung: 401, konto: 403, person: 403, feed: 404, einlad
 /* Buch nicht prüfbar (fail-closed). Die widerrufene Sitzung ist in diesen Daten schon beendet (401). */
 const UNPRUEFBAR = { code: 503, sitzung: 401, konto: 503, person: 503 };
 const GESUND_OK = { status: "ok", widerrufbuch: "ok", kontowiderrufbuch: "ok", widerrufbuchsicherung: "ok" };
+/* P0 (Betreiberentscheidung 3, 15.12.2026): Rücksprung erkannt oder nicht ausgeschlossen — nichts gilt (503), bis der
+   Betreiber mit `widerrufstand-freigeben` freigibt (pruefungen/widerrufstand-ruecksprung-p0r.test.js). Was die Ablage schon
+   beendet hat (Sitzung, Feed, Einladung), bleibt beendet. */
+const RUECKSPRUNG = { code: 503, konto: 503, person: 503 };
+const GESUND_RUECKSPRUNG = { status: "warnung", widerrufbuch: "warnung", kontowiderrufbuch: "warnung" };
+const freigeben = (zustand, daten, kopie) => werkzeug("widerrufstand-freigeben", "--zustand", zustand, "--daten", daten,
+  "--aktenzeichen", "PRUEF-WN-P0R", "--ohne-serverpruefung", "--kopie", kopie);
 
 let Z, T;
 const L = {};
@@ -238,12 +245,17 @@ describe("Kontrollen (die Proben greifen)", () => {
 });
 
 describe("Fall 1: älteres Buch über das neuere kopiert (Daten aktuell)", () => {
-  it("im laufenden Server: nichts lebt auf (die Ablage sperrt), /gesund bleibt ok; das Werkzeug erkennt es", async () => {
+  it("im laufenden Server: " + (STABIL ? "erkannt, nichts gilt mehr (503), /gesund warnt" : "nichts lebt auf (die Ablage sperrt), /gesund bleibt ok") + "; das Werkzeug erkennt es", async () => {
     const [d, z] = await lage(L.daten1, L.buecher1);
     await mitServer(d, z, async (s) => {
       for (const b of BUECHER) await cp(path.join(L.buecher0, b), path.join(z, b));
-      expect(await proben(s), s.log()).toEqual(ZU);
-      expect(await gesund(s)).toEqual(GESUND_OK);
+      if (STABIL) {
+        expect(await proben(s), s.log()).toEqual({ ...ZU, ...RUECKSPRUNG });
+        await expect.poll(() => gesund(s), { timeout: 90000, interval: 1000 }).toMatchObject(GESUND_RUECKSPRUNG);
+      } else {
+        expect(await proben(s), s.log()).toEqual(ZU);
+        expect(await gesund(s)).toEqual(GESUND_OK);
+      }
       const r = pruefen(z, L.buecher1);
       expect([r.code, fehlend(r) > 0], r.text).toEqual([3, true]);
     });
@@ -272,12 +284,17 @@ describe("Fall 2: älteres Buch UND älterer Datenstand (Schnappschuss, Handkopi
     });
   }, LIMIT);
 
-  it("mit eingehängter Statuskopie (in Produktion NICHT eingehängt): /gesund warnt — die Zugänge bleiben trotzdem offen", async () => {
+  it("mit eingehängter Statuskopie (in Produktion NICHT eingehängt): /gesund warnt — " + (STABIL ? "die Zugänge sind zu (503)" : "die Zugänge bleiben trotzdem offen"), async () => {
     const [d, z] = await lage(L.daten0, L.buecher0);
     await mitServer(d, z, async (s) => {
-      expect(await gesund(s)).toEqual({ ...GESUND_OK, status: "warnung", widerrufbuchsicherung: "warnung" });
       expect(s.log()).toMatch(/FEHLER Rücksprung des Zustands/);
-      expect(await proben(s), s.log()).toEqual(OFFEN);
+      if (STABIL) {
+        expect(await gesund(s)).toMatchObject({ ...GESUND_RUECKSPRUNG, widerrufbuchsicherung: "warnung" });
+        expect(await proben(s), s.log()).toMatchObject({ ...RUECKSPRUNG, sitzung: 503, feed: 503 });
+      } else {
+        expect(await gesund(s)).toEqual({ ...GESUND_OK, status: "warnung", widerrufbuchsicherung: "warnung" });
+        expect(await proben(s), s.log()).toEqual(OFFEN);
+      }
     }, await statusMount(L.buecher1));
   }, LIMIT);
 
@@ -364,9 +381,15 @@ describe("Fall 4: Serververlust", () => {
     });
   }, LIMIT);
 
-  it.runIf(STABIL)("dieselbe Lage mit einer VOR den Widerrufen festgehaltenen Marke: angenommen, alles lebt auf", async () => {
+  it.runIf(STABIL)("dieselbe Lage mit einer VOR den Widerrufen festgehaltenen Marke: gesperrt; die jüngere Kopie verhindert die Freigabe — nur wer die alte Kopie als jüngste vorlegt, öffnet alles", async () => {
     const n = await neuerServer(L.sicherung0, L.buecher0, "--widerrufstand", L.marke0);
     expect(n.code, n.text).toBe(0);
+    await mitServer(n.daten, n.zustand, async (s) => {
+      expect(await proben(s), s.log()).toEqual({ ...OFFEN, ...RUECKSPRUNG, feed: 503, sitzung: 401, einladung: 410 });
+    });
+    expect(freigeben(n.zustand, n.daten, L.buecher1).code).toBe(2);
+    /* Restrisiko: Ob die vorgelegte Kopie die jüngste ist, bestätigt der Betreiber. */
+    expect(freigeben(n.zustand, n.daten, L.buecher0).code).toBe(0);
     await mitServer(n.daten, n.zustand, async (s) => {
       expect(await proben(s), s.log()).toEqual({ ...OFFEN, sitzung: 401, einladung: 410 });
       expect(await gesund(s)).toEqual(GESUND_OK);
@@ -404,6 +427,12 @@ describe("Fall 4: Serververlust", () => {
   it("ältere Ablage, AKTUELLE Buchkopie: Code und Konto bleiben zu; der alte Kalenderfeed lebt auf", async () => {
     const n = await neuerServer(L.sicherung0, L.buecher1, ...(STABIL ? ["--widerrufstand", L.marke1] : []));
     expect(n.code, n.text).toBe(0);
+    if (STABIL) {
+      await mitServer(n.daten, n.zustand, async (s) => {
+        expect(await proben(s), s.log()).toEqual({ ...ZU, ...RUECKSPRUNG, feed: 503 });
+      });
+      expect(freigeben(n.zustand, n.daten, L.buecher1).code).toBe(0);
+    }
     await mitServer(n.daten, n.zustand, async (s) => {
       expect(await proben(s), s.log()).toEqual({ ...ZU, person: STABIL ? 403 : 200, feed: 200 });
       expect(await gesund(s)).toEqual(GESUND_OK);
@@ -413,6 +442,17 @@ describe("Fall 4: Serververlust", () => {
   it("AKTUELLE Ablage, ältere Buchkopie: alles bleibt zu (die Ablage trägt die Sperren)", async () => {
     const n = await neuerServer(L.sicherung1, L.buecher0, ...(STABIL ? ["--widerrufstand", L.marke0] : []));
     expect(n.code, n.text).toBe(0);
+    if (STABIL) {
+      await mitServer(n.daten, n.zustand, async (s) => {
+        expect(await proben(s), s.log()).toEqual({ ...ZU, ...RUECKSPRUNG });
+      });
+      /* Die Zeile zur ausgeschiedenen Person trägt im neuen Buch eine neue Kennung: erst vereinigen, dann freigeben. */
+      expect(freigeben(n.zustand, n.daten, L.buecher1).code).toBe(2);
+      const v = werkzeug("widerrufbuch-vereinen", "--zustand", n.zustand, "--kopie", L.buecher1, "--daten", n.daten, "--ohne-serverpruefung");
+      expect(v.code, v.text).toBe(0);
+      const r = freigeben(n.zustand, n.daten, L.buecher1);
+      expect(r.code, r.text).toBe(0);
+    }
     await mitServer(n.daten, n.zustand, async (s) => {
       expect(await proben(s), s.log()).toEqual(ZU);
       expect(await gesund(s)).toEqual(GESUND_OK);
@@ -420,6 +460,6 @@ describe("Fall 4: Serververlust", () => {
     /* Code und Konto stehen danach auch im Buch des neuen Servers (mit Widerrufstand je Person fehlt nur die alte
        Zufallskennung der Zeile zur ausgeschiedenen Person). */
     const r = pruefen(n.zustand, L.buecher1);
-    expect([r.code, fehlend(r)], r.text).toEqual(STABIL ? [3, 1] : [0, 0]);
+    expect([r.code, fehlend(r)], r.text).toEqual([0, 0]);
   }, LIMIT);
 });
