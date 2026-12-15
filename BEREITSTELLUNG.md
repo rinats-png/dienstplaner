@@ -227,8 +227,8 @@ Compose lädt im App-Verzeichnis `compose.override.yml` ohne `-f` von selbst. F�
 ausdrückliche Aufruf aus [ABLAUF-E8-DEPLOY.md](docs/acc45/ABLAUF-E8-DEPLOY.md) (W77):
 `docker compose -f compose.yml -f compose.override.yml up -d --pull never --force-recreate centric-dp-web`.
 
-**Rücksprungschutz und Sperrliste (ab 15.12.2026):** `deploy.sh` und `ruecksprung.sh` prüfen vor jeder Handlung, dass ein Ziel ohne
-P0-Schutz des Widerrufstands nur bei sauberem, eindeutig lesbarem Zustand gestartet wird, und kennen eine fest eingebaute Sperre für
+**Rücksprungschutz und Sperrliste (ab 15.12.2026):** `deploy.sh` und `ruecksprung.sh` prüfen vor jeder Handlung, dass ein Ziel vor dem
+Rücksprungschutz des Widerrufstands nur bei sauberem, eindeutig lesbarem Zustand gestartet wird, und kennen eine fest eingebaute Sperre für
 Abbilder vor dem Rücksprungschutz (`docs/BETRIEBSHANDBUCH.md` §4). Zusätzlich führt `FREIGEGEBENE-IMAGES.md` solche Abbilder auf `gesperrt`
 (Sperrliste, Betriebsregel). Die Handschritte dieses Abschnitts (`.env` und `docker compose up`) durchlaufen kein Skript: Vor dem Start muss
 `./ruecksprung.sh --pruefen=ausliefern sha256:<Digest>` mit Exit 0 enden.
@@ -934,10 +934,9 @@ Startprotokoll `Passwörter: n abgelöste im Buch, m in der Ablage zurückgesetz
   diese Fassung einmal starten), **erst dann** auf das ältere Bild zurück. Nie mit dem
   Werkzeug eines älteren Bildes wiederherstellen und gleich das ältere Bild starten — dann
   lebt ein widerrufener Code wieder auf (Gegenprobe im Test).
-  **Widerrufstand-Sperre (P0):** Ein Bild vor P0 kennt die Sperre nach einem Rücksprung nicht und **ignoriert sie** —
-  es öffnet alle Zugänge wieder. Bei offener Sperre (`ALARM Widerrufstand`, `zustand/widerrufstand-sperre.json` ohne
-  `freigabe`) daher **kein Zurückrollen auf ein Bild vor P0**; erst freigeben (BETRIEBSHANDBUCH.md §5.2a). Geschützt ist nur
-  mit einem Bild ab P0.
+  **Widerrufstand-Sperre (P0):** Bei offener Sperre (`ALARM Widerrufstand`, `zustand/widerrufstand-sperre.json` ohne
+  `freigabe`) gilt: **kein Zurückrollen auf ein Abbild vor dem Rücksprungschutz**; erst freigeben (BETRIEBSHANDBUCH.md §5.2a).
+  Betrieben wird nur mit einem Abbild, das den Rücksprungschutz trägt.
 - **Widerruf und Buch:** Ein Widerruf wirkt sofort in `data/` (Sperre, Sitzungen enden),
   erst danach wird das Buch geschrieben. Antwortet die App mit „Widerruf wirksam,
   Widerrufbuch nicht beschrieben“ oder meldet `/gesund` die Prüfung `widerrufbuch`:

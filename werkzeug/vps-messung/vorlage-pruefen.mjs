@@ -58,6 +58,8 @@ export const VPS_BASIS = (() => {
   return w;
 })();
 export const ABLAGE_LOKAL = wert("CENTRIC_VM_ABLAGE", /^~\/[A-Za-z0-9._/-]+$/, "~/vertraulich");
+/** Ort der Freigabevorlage auf dem Lenovo (Betreiberwert CENTRIC_VM_VORLAGE; Vorgabe neutral: Datei in der Ablage). */
+export const VORLAGE_LOKAL = wert("CENTRIC_VM_VORLAGE", /^~\/[A-Za-z0-9._/-]+\.md$/, `${ABLAGE_LOKAL}/vps-messung-vorlage.md`);
 const VPS = VPS_BASIS;
 export const KIT_RAHMEN = `K=${VPS}/kit/werkzeug/vps-messung; `;
 /** Befehle von ablauf.sh und ob sie einen Messungsnamen brauchen (true), keinen (false) oder keinen haben dürfen. */
@@ -69,7 +71,7 @@ const MUSTER_DATUM = "[0-9]{4}-[0-9]{2}-[0-9]{2}";
 export const LOKALE_ZEILEN = Object.freeze([
   "cd ~/development/projects/dienstplaner-vm",
   `node werkzeug/vps-messung/paket.mjs --ziel ${KIT_LOKAL}`,
-  `node werkzeug/vps-messung/vorlage-pruefen.mjs ${ABLAGE_LOKAL}/stabil/vps-messung-vorlage.md`,
+  `node werkzeug/vps-messung/vorlage-pruefen.mjs ${VORLAGE_LOKAL}`,
   `sha256sum ${KIT_LOKAL}/SHA256SUMS`,
   `mkdir -p ${ERG_LOKAL}`,
 ]);

@@ -19,7 +19,7 @@
 #       (Exit 3, nichts geändert): kein Abbild-Rückweg, Datenrückweg auf dem neueren Stand, sonst R0.
 #       Gilt für jeden Aufruf von ruecksprung.sh, auch von Hand und im Trockenlauf; es gibt keinen Notausstieg.
 #       Dieselbe Prüfung nutzt deploy.sh vor jeder Auslieferung (interner Aufruf, siehe unten): Die Auslieferung prüft vor
-#       jeder Handlung, dass ein Ziel ohne P0-Schutz nur bei sauberem, eindeutig lesbarem Zustand ausgeliefert wird.
+#       jeder Handlung, dass ein Ziel vor dem Rücksprungschutz nur bei sauberem, eindeutig lesbarem Zustand ausgeliefert wird.
 #    3. Härtung der aufgelösten Konfiguration mit dem Ziel prüfen (haertung-pruefen.sh config,
 #       W88 F14e); Abweichung → verweigert, nichts geändert. Dann .env sichern
 #       (.env.vor-ruecksprung-<UTC>), IMAGE_DIGEST setzen.

@@ -29,7 +29,7 @@ import { constants, copyFileSync, existsSync, readFileSync, realpathSync, rename
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ABLAGE_LOKAL, KIT_LOKAL, KIT_RAHMEN, SSH_ALIAS, VPS_BASIS, abgleichen, blockText, shaMarke } from "./vorlage-pruefen.mjs";
+import { ABLAGE_LOKAL, KIT_LOKAL, KIT_RAHMEN, SSH_ALIAS, VORLAGE_LOKAL, VPS_BASIS, abgleichen, blockText, shaMarke } from "./vorlage-pruefen.mjs";
 
 const hier = path.dirname(fileURLToPath(import.meta.url));
 const WURZEL = path.resolve(hier, "..", "..");
@@ -95,7 +95,7 @@ export function vorlageBauen(muster, { bild, datum }) {
     .replaceAll("@@ETAPPE1@@", () => etappe(ETAPPE1)).replaceAll("@@ETAPPE2@@", () => etappe(ETAPPE2))
     .replaceAll("@@VARIANTE@@", () => variante).replaceAll("@@HAUPT_AUS@@", () => hauptAus).replaceAll("@@TABELLE@@", () => tabelle)
     .replaceAll("@@ANZAHL@@", String(plan.length)).replaceAll("@@ZEITSUMME@@", String(plan.reduce((a, m) => a + m.zeitgrenze, 0)))
-    .replaceAll("@@SSH@@", SSH_ALIAS).replaceAll("@@BASIS@@", VPS_BASIS).replaceAll("@@ABLAGE@@", ABLAGE_LOKAL)
+    .replaceAll("@@SSH@@", SSH_ALIAS).replaceAll("@@BASIS@@", VPS_BASIS).replaceAll("@@ABLAGE@@", ABLAGE_LOKAL).replaceAll("@@VORLAGE@@", VORLAGE_LOKAL)
     .replaceAll("@@KIT@@", KIT_LOKAL).replaceAll("@@DATUM@@", datum).replaceAll("@@BILD@@", bild);
   const rest = [...new Set(t.match(/@@[A-Z][^@\n]*@@/g) ?? [])];
   if (rest.length) throw new Error(`Platzhalter nicht ersetzt: ${rest.join(", ")}`);

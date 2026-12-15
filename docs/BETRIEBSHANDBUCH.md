@@ -587,7 +587,7 @@ Flut falscher Zugangscodes kann eine Neuanmeldung vorübergehend verzögern, ein
        feste Wörter, nie Dateinamen oder Inhalte.
     3. **Ein Abbild mit P0-Schutz wird nie aufgehalten**: jede reguläre Erstinstallation, Wiederherstellung auf einem neuen Host
        (leeres `zustand/`, wiederhergestelltes `data/`, auch vor `widerrufstand-freigeben`) und jeder Folgestand prüft den Widerrufstand
-       selbst. Ein Abbild ohne P0-Schutz wird dagegen auch bei leerem `data/` nicht ausgeliefert.
+       selbst. Ein Abbild vor dem Rücksprungschutz wird dagegen auch bei leerem `data/` nicht ausgeliefert.
     4. **Schutzprobe:** `docker run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges
        --entrypoint test <Repo>@<Digest> -f /app/server/lib/widerrufstand.mjs -a -f /app/server/lib/widerrufstand-tor.mjs` (kein Volume;
        Exit 0 = Schutz, Exit 1 = Datei fehlt). Ist der Probelauf technisch nicht möglich (anderer Exit), folgt ein Rückfall ohne Ausführung
@@ -637,8 +637,8 @@ Flut falscher Zugangscodes kann eine Neuanmeldung vorübergehend verzögern, ein
     (§5.2a). Auf einem **neuen Host** braucht `widerrufstand-freigeben` zusätzlich `--ohne-hoechststand`, wenn der Höchststand in
     Ablage und Zustand fehlt.
   - Lokal mit Attrappen und synthetischen Daten geprüft (`pruefungen/ruecksprungsperre.test.js`, `pruefungen/deploy-automatik.test.js`);
-    auf dem Produktionshost nicht ausgeführt. Die Prüfung erkennt Spuren in `data/` und `zustand/`; wer beide Verzeichnisse selbst
-    verändert, kann die Erkennung aushebeln.
+    auf dem Produktionshost nicht ausgeführt. Die Prüfung erkennt Spuren in `data/` und `zustand/`. Betriebsregel: Beide Verzeichnisse
+    werden nicht von Hand verändert; Änderungen laufen über die dokumentierten Werkzeuge dieses Handbuchs.
 
 ## 5. Schlüssel und Codes (ohne Geheimnisse)
 
@@ -1602,6 +1602,7 @@ versioniert, nur für den Betreiber lesbar); sie gehören nicht in Tests, Beispi
 | `CENTRIC_VM_SSH` | SSH-Alias des Messziels (Eintrag in `~/.ssh/config`) für `werkzeug/vps-messung/vorlage-pruefen.mjs` | `mess-ziel` |
 | `CENTRIC_VM_BASIS` | Messordner auf dem Server (Name beginnt mit `centric-vm`); auf dem Server ohne Angabe der Ordner oberhalb von `kit/` des übertragenen Pakets | `/opt/apps/centric-vm-beispiel` |
 | `CENTRIC_VM_ABLAGE` | Ablage auf dem Lenovo für Freigabevorlage und Ergebnisse (mit `~/` beginnend, nicht im Repository) | `~/vertraulich` |
+| `CENTRIC_VM_VORLAGE` | Ort der Freigabevorlage auf dem Lenovo (mit `~/` beginnend, endet auf `.md`, nicht im Repository) | `~/vertraulich/vps-messung-vorlage.md` |
 | `ALARM_REPO` (`alarm.env` des Sicherungsalarms auf dem Server) | Pfad des Sicherungsarchivs; Pflicht, sobald `ALARM_LAGEBERICHT_VEROEFFENTLICHEN=ja` | `$HOME/sicherungsarchiv` (Platzhalter) |
 
 Die Freigabevorlage der VPS-Messung wird mit den echten Werten aus einer Mustervorlage erzeugt und mit denselben Werten geprüft

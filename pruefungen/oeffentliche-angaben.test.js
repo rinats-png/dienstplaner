@@ -14,10 +14,9 @@
      c) keine konkreten Belastungsgrößen, Absturzangaben, Zeitfenster der Erkennung und keine Kennungen interner Kandidaten;
      d) bekannte Abweichungen der Vergleichsprobe nur als „bekannte, dokumentierte Abweichung“, ohne Wirkungsbeschreibung;
      e) keine Pfade, Aliase oder Verweise auf die vertrauliche Ablage.
-   Ausnahmen mit dem Vermerk „WIRD ERSETZT“ gelten nur für einzelne, bekannte Zeilen (Fingerabdruck der Zeile, nicht die
-   ganze Datei) von Texten anderer Arbeitsstränge, die nach ihrer Integration die Regeln erfüllen; ein neuer Treffer in
-   derselben Datei ist ein Fund. Ändert sich eine solche Zeile, wird der Test rot (Ausnahme trifft nicht mehr) und der
-   Eintrag ist zu streichen.
+   Ausnahmen je Zeile (Fingerabdruck der normalisierten Zeile, nicht die ganze Datei) gelten nur für Zeilen, die wortgleich schon im
+   öffentlichen Stand d754c3c3 stehen und keine Last-, Absturz- oder Lückenaussage sind; ein neuer Treffer in derselben Datei ist
+   ein Fund. Ändert sich eine solche Zeile, wird der Test rot (Ausnahme trifft nicht mehr) und der Eintrag ist zu streichen.
 
    Geprüft wird jede versionierte Textdatei. Erlaubt sind nur die Dateien, die diese Angaben schon im öffentlichen
    Stand `rel4/kandidat-1112` enthielten (je Muster aufgeführt, mit Grund); die Liste darf nur schrumpfen. Die Muster
@@ -42,7 +41,6 @@ const TR = "[ \\t_.,'\\u2019\\u00A0\\u2007\\u2009\\u202F/-]?";
 
 /** Dateien, die ein Muster schon vor dieser Bereinigung öffentlich enthielten (Stand rel4/kandidat-1112). */
 const SCHON_OEFFENTLICH = "schon im öffentlichen Stand rel4/kandidat-1112 enthalten; eine Änderung entfernt nichts aus der Historie";
-const ERSETZT = "WIRD ERSETZT: Text eines anderen Arbeitsstrangs (Rücksprung/Deployment, Messung); nach der Integration streichen";
 const TESTGROESSE = "Abmessung der Testdaten, Leistungsziel oder Attrappenwert eines Tests im öffentlichen Stand d754c3c3 (keine Lastgrenze, kein Absturz, keine Lücke); wortgleich dort vorhanden, je Zeile eingetragen";
 const ALLGEMEINTEXT = "Allgemeine Aussage ohne Bezug zu Abbildern oder Rücksprung im öffentlichen Stand d754c3c3 („Schutz“ vor Überschreiben bei gleichzeitigem Arbeiten); wortgleich dort vorhanden";
 /** Ältere Berichte und Nachweise des öffentlichen Stands werden von den Regeln a bis d nicht erfasst. */
@@ -110,9 +108,7 @@ const MUSTER = [
   { name: "Zeitfenster der Erkennung und Umgehungshinweise im Betriebshandbuch", re: sp(z("Erkennungs", "verzug|verstellter ", "Systemuhr|Root-", "Werkzeugen am Dateisystem|hebelt ", "jede|wirken sie ", "ungeprüft|Dort gilt jeder nie ", "benutzte|das die Sperre ", "nicht kennt|nicht „kritisch“: sonst ", "ginge")),
     pfade: [/^docs\/(BETRIEBSHANDBUCH|RESTORE-ANLEITUNG|INCIDENT-RUNBOOK)\.md$/], erlaubt: {} },
   { name: "Kennung eines internen Kandidaten oder Commits der Bereinigung", re: new RegExp(z("5b91f7", "e|4b25a3", "5|5fb574", "1|ae7d67", "7|ac482f", "d|f514a9", "7|705120", "8")),
-    erlaubt: {},
-    zeilen: {
-      "werkzeug/gesamtlauf-lokal.mjs": { grund: ERSETZT, h: ["880c1a50a897"] } } },
+    erlaubt: {} },
 
   /* a) und b) Abbild-Kennungen und Umgehungsbeschreibungen in Betriebsdokumenten, Rücksprung-Prosa und zugehörigen Tests. */
   { name: "Behauptung, ein früheres Abbild sei ungeschützt",
@@ -120,33 +116,15 @@ const MUSTER = [
     ausser: OHNE_ALTBESTAND,
     erlaubt: {},
     zeilen: {
-      "BEREITSTELLUNG.md": { grund: ERSETZT, h: ["059647ea2d63"] },
-      "deploy/ruecksprung.sh": { grund: ERSETZT, h: ["91bea742b45f"] },
-      "docs/BETRIEBSHANDBUCH.md": { grund: ERSETZT, h: ["1784fda6f207", "571f23723cb2", "31b372809c01", "8f8c229d0184", "4f627433049c", "03b7d672a293", "44fea1d85224", "86f9a239d982", "5f508920f605"] },
-      "docs/DEPLOY-AUTOMATISIERUNG.md": { grund: ERSETZT, h: ["2a50144745c3", "da43f9bc615b", "6dfeb617b4fc", "f1b28ce6398d"] },
-      "docs/INCIDENT-RUNBOOK.md": { grund: ERSETZT, h: ["a0dbc684d6ee", "5bdc856755c3"] },
-      "docs/RESTORE-ANLEITUNG.md": { grund: ERSETZT, h: ["b08d6cd1c050", "219da4991ef5", "3b8cbbb7fc36", "21aa85681a4f"] },
-      "pruefungen/deploy-automatik.test.js": { grund: ERSETZT, h: ["43d3804cda17", "b16538588552"] },
-      "pruefungen/ruecksprungsperre.test.js": { grund: ERSETZT, h: ["5b06a958ea02", "38d89bd5833c", "1cdccdfe645e", "daf46e732748"] },
       "src/handbuch-inhalt.js": { grund: ALLGEMEINTEXT, h: ["49a8fae19b47"] },
       "src/pruefung.jsx": { grund: ALLGEMEINTEXT, h: ["49a8fae19b47"] } } },
   { name: "Abbild-Kennungen in der Rücksprung-Prosa", re: new RegExp(z("006029", "bd|ad8329", "20")),
     pfade: [/^docs\/[A-Z-]+\.md$/, /^BEREITSTELLUNG\.md$/],
-    erlaubt: {},
-    zeilen: {
-      "BEREITSTELLUNG.md": { grund: ERSETZT, h: ["059647ea2d63"] },
-      "docs/BETRIEBSHANDBUCH.md": { grund: ERSETZT, h: ["2fd1ecfb6c70", "571f23723cb2", "74dd55b288c5"] },
-      "docs/RESTORE-ANLEITUNG.md": { grund: ERSETZT, h: ["94a9c3fa4eac", "3b8cbbb7fc36"] } } },
+    erlaubt: {} },
   { name: "Beschreibung, wie die Sperre umgangen würde oder welche Lücke ein Pfad hat",
     re: sp(z("Bild vor P0 kennt|und ignoriert sie|ist die Lücke also so zu ", "schließen|umgeht die Sperre ", "und|kann die Erkennung ", "aushebeln|Sie sind nur ", "dicht|KENNZEICHNUNG DER OFFENEN ", "LÜCKE|kennt die Sperre ", "nicht|Sperre nicht ", "kennt|öffnet sonst die ", "Lücke|Lücke ist ohne ", "Codeänderung|ohne äußere ", "Referenz|Rest", "verhalten")),
     ausser: OHNE_ALTBESTAND,
-    erlaubt: {},
-    zeilen: {
-      "BEREITSTELLUNG.md": { grund: ERSETZT, h: ["d92be96aba15"] },
-      "docs/BETRIEBSHANDBUCH.md": { grund: ERSETZT, h: ["8f8c229d0184", "c47219f09c3a", "f0b14b70da84"] },
-      "docs/INCIDENT-RUNBOOK.md": { grund: ERSETZT, h: ["5bdc856755c3"] },
-      "pruefungen/deploy-automatik.test.js": { grund: ERSETZT, h: ["d9f0794a2e46"] },
-      "pruefungen/ruecksprungsperre.test.js": { grund: ERSETZT, h: ["815bba1545ab", "8d87bf7e39d5"] } } },
+    erlaubt: {} },
 
   /* d) Vergleichsprobe der Wiederherstellung: nur „bekannte, dokumentierte Abweichung“, keine Wirkungsbeschreibung. */
   { name: "Wirkungsbeschreibung bekannter Abweichungen der Wiederherstellungsprobe", re: new RegExp(z("Lü", "cke|[Ll]ue", "cke|Rest", "verhalten|lebt wieder ", "auf|belebt ", "alle|alles lebt ", "auf|Rest", "grenze|nicht ", "erkennbar")),
@@ -157,10 +135,7 @@ const MUSTER = [
   /* e) Verweise auf Berichte der vertraulichen Ablage. */
   { name: "Verweis auf einen Bericht der vertraulichen Ablage", re: new RegExp(z("stabil", "/[a-z0-9-]+\\.md")),
     ausser: OHNE_ALTBESTAND,
-    erlaubt: {},
-    zeilen: {
-      "pruefungen/vps-messung.test.js": { grund: ERSETZT, h: ["4307e535c808"] },
-      "werkzeug/vps-messung/vorlage-pruefen.mjs": { grund: ERSETZT, h: ["9095535feae6"] } } },
+    erlaubt: {} },
 ];
 
 const dateien = () => execFileSync("git", ["ls-files", "-z"], { cwd: wurzel, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })

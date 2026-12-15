@@ -384,10 +384,9 @@ describe.skipIf(!BASH)("deploy.sh gegen Docker-Stub", { timeout: 180000 }, () =>
     expect(containerStatus()).toBe("running");
   });
 
-  /* K2-Nachbesserung B2 (Review 15.12.2026): deploy.sh liefert auch einen Digest mit Status „vorherig“ aus und kennt die
-     Rücksprungsperre von ruecksprung.sh nicht. Geschlossen wird das ohne Codeänderung an deploy.sh durch die Betriebsregel:
-     jedes Abbild ohne P0-Schutz steht in der Freigabeliste auf „gesperrt“ (docs/BETRIEBSHANDBUCH.md §4). */
-  describe("B2: Auslieferung eines älteren Abbilds ohne P0-Schutz (Betriebsregel Sperrliste)", () => {
+  /* K2-Nachbesserung B2 (Review 15.12.2026): deploy.sh liefert auch einen Digest mit Status „vorherig“ aus. Betriebsregel:
+     jedes Abbild vor dem Rücksprungschutz steht in der Freigabeliste auf „gesperrt“ (docs/BETRIEBSHANDBUCH.md §4). */
+  describe("B2: Auslieferung eines älteren Abbilds vor dem Rücksprungschutz (Betriebsregel Sperrliste)", () => {
     /* Lage nach der Auslieferung des Kandidaten: aktiv = A (neu, läuft), das Vorgängerabbild B ist alt; der neue Stand hat Spuren hinterlassen. */
     const nachKandidat = (statusB, grund = "") => {
       writeFileSync(path.join(verz, "FREIGEGEBENE-IMAGES.md"), liste([[A, COMMIT_A, "aktiv"], [B, COMMIT_B, statusB, grund]]));
@@ -548,7 +547,7 @@ describe.skipIf(!BASH)("deploy.sh gegen Docker-Stub", { timeout: 180000 }, () =>
 /* ==========================================================================
    K3-R (Betreiberfreigabe 15.12.2026 abends, deploy/deploy.sh und deploy/ruecksprung.sh): Prüfung vor der Auslieferung.
    deploy.sh fragt vor jeder Handlung ruecksprung.sh --pruefen=vorab|ausliefern|neustart|schutz. Ein Ziel mit P0-Schutz
-   (widerrufstand*.mjs im Abbild) wird nie aufgehalten; ein Ziel ohne P0-Schutz nur bei sauberem, eindeutig lesbarem Zustand
+   (widerrufstand*.mjs im Abbild) wird nie aufgehalten; ein Ziel vor dem Rücksprungschutz nur bei sauberem, eindeutig lesbarem Zustand
    ausgeliefert; die eingebauten Sperren gelten zusätzlich nach Bild-ID, Commit und Label. Alles gegen Attrappen.
    ========================================================================== */
 const ID_SPERRE_1 = "sha256:5ca21efd5cdc6d8de2dff1f9050823196c359590a53d06703818f67efbacdd1b";
@@ -742,7 +741,7 @@ describe.skipIf(!BASH)("K3-R: Prüfung vor der Auslieferung in deploy.sh", { tim
   }
 
   describe("Neustart des bisherigen Stands vor dem Wechsel (kein Rücksprung): nur Spuren und Zustand zählen", () => {
-    it("ohne Spur: das bisherige Abbild läuft nach einem Fehler vor dem Wechsel wieder, auch ohne P0-Schutz", () => {
+    it("ohne Spur: das bisherige Abbild läuft nach einem Fehler vor dem Wechsel wieder, auch vor dem Rücksprungschutz", () => {
       setze("sichern_fehler");
       const r = lauf([A]);
       expect(r.code, r.alles).toBe(1);
@@ -765,7 +764,7 @@ describe.skipIf(!BASH)("K3-R: Prüfung vor der Auslieferung in deploy.sh", { tim
       expect(r.code, r.alles).toBe(1);
       expect(containerStatus()).toBe("running");
     });
-    it("mit Spur und bisherigem Abbild ohne Schutz: R0 statt Neustart", () => {
+    it("mit Spur und bisherigem Abbild vor dem Rücksprungschutz: R0 statt Neustart", () => {
       spurZustand(); schutz(A);   // das Ziel trägt den Schutz und passiert die Prüfung; das bisherige nicht
       setze("sichern_fehler");
       const r = lauf([A]);
@@ -794,8 +793,8 @@ describe.skipIf(!BASH)("K3-R: Prüfung vor der Auslieferung in deploy.sh", { tim
     expect(protokoll()).not.toMatch(/ruecksprung erfolgreich/);
   });
 
-  describe("Hinweiszeile am Ende der Auslieferung: ein Abbild ohne Schutz wird nie als vorherig empfohlen", () => {
-    it("bisheriges Abbild ohne Schutz: Hinweis auf gesperrt, kein „→ vorherig“", () => {
+  describe("Hinweiszeile am Ende der Auslieferung: ein Abbild vor dem Rücksprungschutz wird nie als vorherig empfohlen", () => {
+    it("bisheriges Abbild vor dem Rücksprungschutz: Hinweis auf gesperrt, kein „→ vorherig“", () => {
       const r = lauf([A]);
       expect(r.code, r.alles).toBe(0);
       expect(r.alles).toMatch(/auf gesperrt setzen \(mit Grund\), nie vorherig/);

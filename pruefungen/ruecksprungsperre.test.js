@@ -1,7 +1,7 @@
 /* ==========================================================================
    RÜCKSPRUNGSPERRE (Stabilisierung S3, Betreiberentscheidung 15.12.2026, Punkt 4 Option B)
 
-   deploy/ruecksprung.sh verweigert den Rücksprung auf ein Abbild ohne P0-Schutz des Widerrufstands (altes, ungeschütztes
+   deploy/ruecksprung.sh verweigert den Rücksprung auf ein Abbild vor dem Rücksprungschutz des Widerrufstands (altes
    Abbild), sobald der neuere Stand in data/ oder zustand/ Spuren hinterlassen hat oder der Zustand nicht eindeutig lesbar
    ist. Die Sperre sitzt im Skript selbst und gilt damit für den manuellen Aufruf ebenso wie für deploy.sh.
 
@@ -30,7 +30,7 @@ const DEPLOY = path.join(WURZEL, "deploy");
 const BASH = process.platform === "win32" ? null : "bash";
 const ROOT = typeof process.getuid === "function" && process.getuid() === 0;
 
-const A = "sha256:" + "a".repeat(64); // Ziel (vorherig): altes Abbild, ohne P0-Schutz
+const A = "sha256:" + "a".repeat(64); // Ziel (vorherig): altes Abbild vor dem Rücksprungschutz
 const B = "sha256:" + "b".repeat(64); // läuft (aktiv): der neuere Stand
 const COMMIT_A = "1".repeat(40);
 const COMMIT_B = "2".repeat(40);
@@ -154,7 +154,7 @@ function schreibe(datei, inhalt = "") {
   writeFileSync(datei, inhalt);
 }
 
-/** Ein Zustand, wie ihn das alte Abbild (006029bd) selbst erzeugt: Bücher ohne P0-Abschnitte, Epoche, gewöhnliche Ablage. */
+/** Ein Zustand, wie ihn ein Abbild vor dem Rücksprungschutz selbst erzeugt: Bücher ohne P0-Abschnitte, Epoche, gewöhnliche Ablage. */
 function alterZustand() {
   schreibe(zu("schluessel-epoche.json"), JSON.stringify({ epoche: hex32("e"), bindung: hex32("b"), seit: "2026-11-07T00:00:00.000Z", grund: "start" }));
   schreibe(zu("zugang-widerrufe.json"), JSON.stringify({ fassung: 1, id: hex32("w"), ids: [], eintraege: [], siegel: "s", hinweis: GEHEIM }));
@@ -622,7 +622,7 @@ describe.skipIf(!BASH)("Rücksprungsperre in deploy/ruecksprung.sh", { timeout: 
       expect(r.err).toContain("Ablage nicht auf Inhalt durchsuchbar");
     });
 
-    it("der Probelauf scheitert (Docker meldet Fehler) bei vorhandener Spur: das Ziel gilt als ungeschützt → verweigert", () => {
+    it("der Probelauf scheitert (Docker meldet Fehler) bei vorhandener Spur: das Ziel gilt als Abbild vor dem Rücksprungschutz → verweigert", () => {
       schreibe(zu("widerrufstand-sperre.json"), "{}");
       writeFileSync(path.join(stubDir, "run_fehler"), "");
       verweigert(lauf(), abbild());
@@ -636,7 +636,7 @@ describe.skipIf(!BASH)("Rücksprungsperre in deploy/ruecksprung.sh", { timeout: 
       verweigert(lauf(), abbild());
     });
 
-    it("unklarer Zustand, Ziel ungeschützt: verweigert; unklarer Zustand, Ziel geschützt: das Ziel entscheidet selbst", () => {
+    it("unklarer Zustand, Ziel vor dem Rücksprungschutz: verweigert; unklarer Zustand, Ziel mit Schutz: das Ziel entscheidet selbst", () => {
       rmSync(path.join(verz, "zustand"), { recursive: true });
       verweigert(lauf(), abbild());
       bild(A, ID_A, COMMIT_A, true);
@@ -776,7 +776,7 @@ describe.skipIf(!BASH)("K3-R: eingebaute Sperre als Rücksprungziel (ohne Liste,
       });
     }
   }
-  it("andere Abbilder (auch ohne Schutz) werden von der Namenssperre nicht berührt", () => {
+  it("andere Abbilder (auch vor dem Rücksprungschutz) werden von der Namenssperre nicht berührt", () => {
     const r = lauf();
     expect(r.code, r.alles).toBe(0);
   });
@@ -884,7 +884,7 @@ describe.skipIf(!BASH)("K3-R: interner Aufruf ruecksprung.sh --pruefen=vorab|aus
     expect(pruefe("vorab", A).code).toBe(3);
   });
 
-  it("schutz: Exit 0 nur für ein lokal vorhandenes Abbild mit Schutz; sonst Exit 3 (ohne Schutz, nicht lokal, Docker fehlt)", () => {
+  it("schutz: Exit 0 nur für ein lokal vorhandenes Abbild mit Schutz; sonst Exit 3 (vor dem Rücksprungschutz, nicht lokal, Docker fehlt)", () => {
     expect(pruefe("schutz", B).code).toBe(0);
     expect(pruefe("schutz", A).code).toBe(3);
     expect(pruefe("schutz", "sha256:" + "c".repeat(64)).code).toBe(3);
@@ -1004,14 +1004,14 @@ describe("K3-R: deploy.sh fragt die Prüfung vor jeder Handlung ab (Reihenfolge 
     expect(f).not.toMatch(/--pruefen=(ausliefern|vorab)/);
     expect(ds.slice(ds.lastIndexOf("Ausgeliefert:"))).toMatch(/--pruefen=schutz "\$bisher"/);
   });
-  it("deploy.sh kennt die Sperre und die Spurenprüfung ausdrücklich (statt unverändert zu bleiben): positive Aussagen im Skriptkopf", () => {
+  it("deploy.sh führt die Sperre und die Spurenprüfung ausdrücklich aus (statt unverändert zu bleiben): positive Aussagen im Skriptkopf", () => {
     expect(ds).toMatch(/Rücksprungschutz \(K3, 15\.12\.2026\)/);
     expect(ds).toMatch(/--pruefen=ausliefern/);
     expect(ds).not.toMatch(/→ vorherig \(falls nicht schon so\)\."\n$/);   // die Hinweiszeile steht nur noch bedingt
   });
 });
 
-describe("K3-R: Wächter am Inhalt: die Erklärung der Rückweg-Datenverträglichkeit führt nie auf ein Abbild ohne Schutz", () => {
+describe("K3-R: Wächter am Inhalt: die Erklärung der Rückweg-Datenverträglichkeit führt nie auf ein Abbild vor dem Rücksprungschutz", () => {
   const git = (...a) => spawnSync("git", a, { cwd: WURZEL, encoding: "utf8" });
   const datenstand = readFileSync(path.join(DEPLOY, "rueckweg-datenstand"), "utf8");
   const gegen = (datenstand.match(/^gegenueber=([0-9a-f]{40})$/m) || [])[1];
@@ -1041,8 +1041,10 @@ describe("K3-R: Wächter am Inhalt: die Erklärung der Rückweg-Datenverträglic
     }
   });
 
-  it.skipIf(!da_("5b91f7eda6261f1ffb16340d6c98a2a62af3b50f"))("Gegenprobe: eine Revision mit Schutz (Kandidat) trägt die Datei im Git-Baum", () => {
-    expect(hat("5b91f7eda6261f1ffb16340d6c98a2a62af3b50f")).toBe(true);
+  /* Gegenprobe: die jüngste Revision, die die Datei verändert hat, trägt sie im Git-Baum (aus dem Verlauf ermittelt, keine feste Kennung). */
+  const MIT_SCHUTZ = (git("log", "-1", "--format=%H", "--", "server/lib/widerrufstand.mjs").stdout || "").trim();
+  it.skipIf(!MIT_SCHUTZ || !da_(MIT_SCHUTZ))("Gegenprobe: eine Revision mit Schutz trägt die Datei im Git-Baum", () => {
+    expect(hat(MIT_SCHUTZ)).toBe(true);
   });
 });
 
@@ -1088,7 +1090,7 @@ describe("(g) Dokumentation nennt Rücksprungschutz und Sperrliste und behauptet
     expect(schlecht, schlecht.join("\n")).toEqual([]);
   });
 
-  it("die Hinweiszeile am Ende von deploy.sh empfiehlt ein Abbild ohne Schutz nie als vorherig; das Handbuch beschreibt das", () => {
+  it("die Hinweiszeile am Ende von deploy.sh empfiehlt ein Abbild vor dem Rücksprungschutz nie als vorherig; das Handbuch beschreibt das", () => {
     const ds = doc("deploy/deploy.sh");
     expect(ds).toMatch(/nie vorherig/);
     expect(ds).toMatch(/--pruefen=schutz "\$bisher"/);
@@ -1107,7 +1109,9 @@ describe("(g) Dokumentation nennt Rücksprungschutz und Sperrliste und behauptet
 
   it("Regeln für öffentliche Texte: keine Nennung bestimmter Abbilder in Prosa, keine Beschreibung von Lücken, keine Pfade der vertraulichen Ablage", () => {
     const NAMEN = /006029bd|ad832920/;
-    const verboten = [/ungeschützt/, /\bLücke\b/i, /offene Lücke/, /kennen die Sperre nicht/, /kennt die Sperre nicht/, /centric-vertraulich/, /\/home\/p15/];
+    const t = (...teile) => teile.join("");   // zerlegt, damit diese Datei die Wörter nicht selbst enthält
+    const verboten = [new RegExp(t("ungesch", "ützt")), new RegExp(t("\\bL", "ücke\\b"), "i"), new RegExp(t("offene L", "ücke")), new RegExp(t("kennen die Sperre ", "nicht")),
+      new RegExp(t("kennt die Sperre ", "nicht")), new RegExp(t("centric", "-vertraulich")), new RegExp(t("\\/home\\/", "p15"))];
     const befund = [];
     const pruefe = (name, text) => {
       text.split("\n").forEach((z, i) => {

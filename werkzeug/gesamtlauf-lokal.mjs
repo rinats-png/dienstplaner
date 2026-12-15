@@ -47,7 +47,7 @@ import { fileURLToPath } from "node:url";
 import { ansiEntfernen, dateizeilen, gesamtlaufLesen, schwaerzen, zusammenfassungBereich, zusammenfassungZeile } from "./gesamtlauf-ausweisen.mjs";
 
 /**
- * Mindestzahl erfolgreicher Tests in Schritt 2 (die sieben Tor-Dateien, Lauf 15.12.2026 auf Kandidat 5b91f7ed: 793 von 793).
+ * Mindestzahl erfolgreicher Tests in Schritt 2 (die sieben Tor-Dateien, Lauf 15.12.2026: 793 von 793).
  * Zweck: Eine Datei, die plötzlich keine oder kaum Tests mehr ausführt (leere Suite, überall übersprungen), darf nicht als
  * grün durchgehen. Nachführungsregel: Die Konstante gehört auf die Zahl des letzten vollständig grünen, geprüften Laufs
  * von Schritt 2. Sie wird NUR erhöht, wenn Tests der Tor-Dateien dazukommen (das Blatt meldet „Mindestzahl kann angehoben

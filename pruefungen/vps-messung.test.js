@@ -1,7 +1,7 @@
 /* ==========================================================================
    VPS-MESSUNG (Vorbereitung, Betreiberentscheidung 15.12.2026 Nr. 2): Sicherheitsrahmen und Funktion der Skripte
 
-   Der Nachweis wird auf dem VPS nur mit ausdrücklicher Freigabe ausgeführt (stabil/vps-messung-vorlage.md). Diese Prüfung
+   Der Nachweis wird auf dem VPS nur mit ausdrücklicher Freigabe ausgeführt (Freigabevorlage in der vertraulichen Ablage des Betreibers). Diese Prüfung
    hält fest, dass die Skripte dabei die Produktion nicht berühren können und dass sie ohne VPS funktionieren:
    - Messplan: gültig, deckt Abläufe, große Bestände, Widerrufbücher 10 000 bis 100 000 und Werkzeuge ab.
    - ablauf.sh (Trockenlauf, jeder Befehl im Wortlaut): nur vm-*-Container, Grenzen an jedem `docker run`, nur Netz „none“ bzw.

@@ -223,10 +223,10 @@ if ((bild_da)); then
 fi
 
 # --- 2c. Rücksprungschutz des Ziels (K3) ----------------------------------
-# Vor dem Anlegen von Verzeichnissen, dem Anhalten, der Sicherung und der .env. Ein Ziel ohne P0-Schutz wird nur bei sauberem,
+# Vor dem Anlegen von Verzeichnissen, dem Anhalten, der Sicherung und der .env. Ein Ziel vor dem Rücksprungschutz wird nur bei sauberem,
 # eindeutig lesbarem Zustand ausgeliefert; bei Spuren oder Unklarheit Exit 3. Ein Ziel mit P0-Schutz wird nie aufgehalten.
 "$RUECKSPRUNG" --pruefen=ausliefern "$digest" ||
-  abbruch 3 "Rücksprungschutz: Ziel ohne P0-Schutz bei Spuren oder unklarem Zustand wird nicht ausgeliefert (siehe oben)"
+  abbruch 3 "Rücksprungschutz: Ziel vor dem Rücksprungschutz bei Spuren oder unklarem Zustand wird nicht ausgeliefert (siehe oben)"
 
 # --- 3. Vorprüfung: kennt das Bild die Vertrauensliste? ------------------
 # Die Liste selbst ist nach Schritt 1 Pflicht (B1); hier nur der Vermerk.
@@ -606,7 +606,7 @@ else
   warnung "Marke der geschützten Sicherung nicht geschrieben — die vorige bleibt geschützt."
 fi
 hinweis "Ausgeliefert: $CENTRIC_DIENST läuft healthy auf $digest (Commit $commit)."
-# Ein Abbild ohne P0-Schutz (oder ohne feststellbaren Schutz) wird nie als vorherig empfohlen.
+# Ein Abbild vor dem Rücksprungschutz (oder ohne feststellbaren Schutz) wird nie als vorherig empfohlen.
 if [[ -z "$bisher" ]]; then
   hinweis "FREIGEGEBENE-IMAGES.md: $digest → aktiv (kein bisheriger Stand)."
 elif digest_format_ok "$bisher" && "$RUECKSPRUNG" --pruefen=schutz "$bisher" >/dev/null 2>&1; then
