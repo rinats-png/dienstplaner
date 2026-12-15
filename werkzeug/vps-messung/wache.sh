@@ -66,6 +66,8 @@ ERG="$BASIS/ergebnisse"; mkdir -p "$ERG"
 LOG="$ERG/wache.log"; STATUS="$ERG/wache.status"
 
 zeit() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+# Status atomar schreiben (Temp-Datei, dann mv): ablauf.sh liest nie eine halbe oder leere Datei.
+status_schreiben() { printf '%s\n' "$1" > "$STATUS.tmp" && mv "$STATUS.tmp" "$STATUS"; }
 log() { printf '%s %s\n' "$(zeit)" "$*" >> "$LOG"; }
 
 # --- Doppelstart und ungeklärter Abbruch: verweigern, ohne etwas zu verändern -------------
@@ -86,12 +88,21 @@ cpu_zeile() { awk '/^cpu / { if (NF < 9) exit 1; t = 0; for (i = 2; i <= 9; i++)
 
 # Messcontainer entfernen: nur die vorhandenen mit Etikett centric.vm-messung=1, mit einem docker rm -f (SIGKILL).
 entfernen() {
-  local l n e; local ziele=()
+  local l n e zeilen="" fehler=""; local ziele=()
+  for _ in 1 2; do
+    fehler=$("$DOCKER" inspect --type container --format '{{.Name}} {{index .Config.Labels "centric.vm-messung"}}' "${MESS_NAMEN[@]}" 2>&1 >"$ERG/.inspect.tmp" | grep -v 'No such container' || true)
+    zeilen=$(cat "$ERG/.inspect.tmp" 2>/dev/null || true)
+    [ -z "$fehler" ] && break
+    sleep 1
+  done
+  rm -f "$ERG/.inspect.tmp"
+  [ -z "$fehler" ] || log "docker inspect fehlgeschlagen (Messcontainer können nicht geprüft werden, nichts entfernt): $fehler"
   while read -r n e; do
+    [ -n "$n" ] || continue
     n="${n#/}"
     case " ${MESS_NAMEN[*]} " in *" $n "*) ;; *) continue ;; esac
     if [ "${e:-}" = 1 ]; then ziele+=("$n"); else log "Etikett centric.vm-messung=1 fehlt an Container $n: bleibt"; fi
-  done < <("$DOCKER" inspect --format '{{.Name}} {{index .Config.Labels "centric.vm-messung"}}' "${MESS_NAMEN[@]}" 2>/dev/null)
+  done <<<"$zeilen"
   l="${#ziele[@]}"
   if [ "$l" -gt 0 ]; then "$DOCKER" rm -f "${ziele[@]}" >> "$LOG" 2>&1; fi
 }
@@ -100,13 +111,13 @@ abbruch() {
   local grund="$1"
   log "ABBRUCH: $grund"
   printf '%s %s\n' "$(zeit)" "$grund" > "$ERG/ABBRUCH"
-  echo "abbruch $(date +%s)" > "$STATUS"
+  status_schreiben "abbruch $(date +%s)"
   REGULAER=1
   entfernen   # Nur die Messcontainer; die Produktion wird nie angefasst.
   exit 3
 }
-start_abbruch() { log "$1"; printf '%s %s\n' "$(zeit)" "$1" > "$ERG/ABBRUCH"; echo "abbruch $(date +%s)" > "$STATUS"; REGULAER=1; exit 3; }
-beenden() { log "beendet (Signal)"; echo "beendet $(date +%s)" > "$STATUS"; REGULAER=1; exit 0; }
+start_abbruch() { log "$1"; printf '%s %s\n' "$(zeit)" "$1" > "$ERG/ABBRUCH"; status_schreiben "abbruch $(date +%s)"; REGULAER=1; exit 3; }
+beenden() { log "beendet (Signal)"; status_schreiben "beendet $(date +%s)"; REGULAER=1; exit 0; }
 # Unerwartetes Ende (Fehler, Signal ohne Vorgabe, set -u): Status „tot“ und Messcontainer entfernen. kill -9 lässt sich nicht
 # abfangen; dafür prüft ablauf.sh den Prozess und die Frische des Status.
 ende() {
@@ -114,7 +125,7 @@ ende() {
   trap - EXIT
   if [ "$REGULAER" != 1 ]; then
     log "Wache endete unerwartet (Code $rc): Messcontainer werden entfernt"
-    echo "tot $(date +%s)" > "$STATUS"
+    status_schreiben "tot $(date +%s)"
     entfernen
   fi
   exit "$rc"
@@ -176,10 +187,10 @@ T0=$(date +%s)
 prev_cpu="$CUR_CPU"; prev_prod="$PROD_USEC"; prev_t=$(date +%s.%N)
 verstoss_idle=0; verstoss_cpu=0; verstoss_ppsi=0; verstoss_hpsi=0
 zyklus=0; letzte_pruefung=0; letzte_platte=0
-echo "ok $(date +%s)" > "$STATUS"
+status_schreiben "ok $(date +%s)"
 while :; do
   zyklus=$((zyklus + 1))
-  [ "$ZYKLEN" -eq 0 ] || [ "$zyklus" -le "$ZYKLEN" ] || { log "Zyklen erreicht (Prüfung)"; echo "beendet $(date +%s)" > "$STATUS"; REGULAER=1; exit 0; }
+  [ "$ZYKLEN" -eq 0 ] || [ "$zyklus" -le "$ZYKLEN" ] || { log "Zyklen erreicht (Prüfung)"; status_schreiben "beendet $(date +%s)"; REGULAER=1; exit 0; }
   sleep "$INTERVALL" 9>&- &
   wait $! 2>/dev/null
   jetzt=$(date +%s); jetzt_t=$(date +%s.%N)
@@ -231,6 +242,6 @@ while :; do
     [ "$ordner_mb" -le "$MAX_ORDNER_MB" ] || abbruch "Messordner ${ordner_mb} MiB über ${MAX_ORDNER_MB} MiB"
   fi
 
-  echo "ok $jetzt" > "$STATUS"
+  status_schreiben "ok $jetzt"
   printf '%s idle=%s%% avail=%sMiB swap+=%sMiB psiHost=%s/%s/%s psiProd=%s/%s/%s prod=%sMiB/%s%%\n' "$(zeit)" "$idle" "$AVAIL_MB" "$swap_plus" "${HP[0]}" "${HP[1]}" "${HP[2]}" "${PP[0]}" "${PP[1]}" "${PP[2]}" "$PROD_MB" "$prod_cpu" >> "$LOG"
 done

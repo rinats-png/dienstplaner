@@ -51,6 +51,7 @@ PLAN="$HIER/messplan.json"                                        # gelesen wird
 TROCKEN=0
 AUFRAEUMEN=0
 WATCH=""
+SAAT_NEU=""
 
 fehler() { echo "ablauf.sh: $*" >&2; exit 2; }
 aufruf() { sed -n '3,/--trocken:/p' "$0" >&2; exit 2; }
@@ -137,6 +138,7 @@ wache_laeuft() {
 }
 wache_grund() { # gibt im Fehlerfall den Grund aus (Rückgabe 1); sonst nichts
   local zeile; zeile=$(cat "$ERG/wache.status" 2>/dev/null || true)
+  [[ "$zeile" =~ ^ok\ ([0-9]+)$ ]] || { sleep 0.3; zeile=$(cat "$ERG/wache.status" 2>/dev/null || true); }   # einmal wiederholen (halb gelesene Datei)
   [[ "$zeile" =~ ^ok\ ([0-9]+)$ ]] || { echo "Wache läuft nicht: keine Messung (Status: ${zeile:-leer})"; return 1; }
   [ $(( $(date +%s) - BASH_REMATCH[1] )) -le 15 ] || { echo "Wache ist abgelaufen (Status älter als 15 s): keine Messung"; return 1; }
   wache_laeuft || { echo "Wache lebt nicht (kein Prozess wache.sh hinter wache.pid): keine Messung"; return 1; }
@@ -152,6 +154,11 @@ ueberwachung() {
   local haupt=$$
   (
     while sleep "$PRUEF_TAKT"; do
+      if ! kill -0 "$haupt" 2>/dev/null; then   # Hauptprozess tot (kill -9): selbst aufräumen, niemandem ein Signal senden
+        messcontainer_entfernen >/dev/null 2>&1 || true
+        rm -rf "${BASIS:?}/lauf"; [ -z "$SAAT_NEU" ] || rm -rf "${SAAT_NEU:?}"
+        exit 0
+      fi
       if g=$(wache_grund); then continue; fi
       echo "ablauf.sh: $g: Messung wird abgebrochen, Messcontainer werden entfernt" >&2
       messcontainer_entfernen >/dev/null 2>&1 || true
@@ -177,8 +184,15 @@ messcontainer_entfernen() {
     run "$DOCKER" rm -f "${MESS_NAMEN[@]}"     # im Ernstfall nur die vorhandenen mit Etikett
     return 0
   fi
-  local zeilen n e rc=0 ziele=()
-  zeilen=$("$DOCKER" inspect --type container --format "$ETIKETT_FORMAT" "${MESS_NAMEN[@]}" 2>/dev/null || true)
+  local zeilen n e rc=0 ziele=() fehler="" tmp versuch
+  tmp=$(mktemp)
+  for versuch in 1 2; do
+    fehler=$("$DOCKER" inspect --type container --format "$ETIKETT_FORMAT" "${MESS_NAMEN[@]}" 2>&1 >"$tmp" | grep -v 'No such container' || true)
+    [ -z "$fehler" ] && break
+    [ "$versuch" = 2 ] || sleep 1
+  done
+  zeilen=$(cat "$tmp"); rm -f "$tmp"
+  if [ -n "$fehler" ]; then echo "ablauf.sh: docker inspect fehlgeschlagen (Messcontainer können nicht geprüft werden, nichts entfernt): $fehler" >&2; return 1; fi
   while read -r n e; do
     [ -n "$n" ] || continue
     n="${n#/}"
@@ -197,6 +211,7 @@ bereinigen() { # EXIT: bei Fehler, Abbruch oder Signal während einer Messung Me
     [ -z "$j" ] || kill $j 2>/dev/null || true
     messcontainer_entfernen >/dev/null 2>&1 || true
     rm -rf "${BASIS:?}/lauf"
+    [ -z "$SAAT_NEU" ] || rm -rf "${SAAT_NEU:?}"      # kein Teilstand einer abgebrochenen Saat
   fi
   exit "$rc"
 }
@@ -210,12 +225,12 @@ vorpruefung() {
   run df -h "$(dirname "$BASIS")"
   run bash -c 'command -v flock jq sha256sum nice ionice setsid nohup >/dev/null'
   run "$DOCKER" ps --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}'
-  run "$DOCKER" inspect --format '{{.Name}} {{.State.Health.Status}} {{.RestartCount}} {{.State.OOMKilled}} {{.State.StartedAt}} Memory={{.HostConfig.Memory}} MemorySwap={{.HostConfig.MemorySwap}} NanoCpus={{.HostConfig.NanoCpus}}' "$PROD"
+  run "$DOCKER" inspect --format '{{.Id}} {{.Name}} {{.State.Health.Status}} {{.RestartCount}} {{.State.OOMKilled}} {{.State.StartedAt}} Memory={{.HostConfig.Memory}} MemorySwap={{.HostConfig.MemorySwap}} NanoCpus={{.HostConfig.NanoCpus}}' "$PROD"
   run "$DOCKER" stats --no-stream --format 'table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.PIDs}}'
   run "$DOCKER" image inspect --format '{{.Id}} {{.Created}}' "$BILD"
   [ "$BILD_SAAT" = "$BILD" ] || run "$DOCKER" image inspect --format '{{.Id}} {{.Created}}' "$BILD_SAAT"
   run "$DOCKER" ps -a --filter label=centric.vm-messung=1 --format '{{.Names}} {{.Status}}'
-  run "$DOCKER" inspect --type container --format "$ETIKETT_FORMAT" "${MESS_NAMEN[@]}"
+  run "$DOCKER" inspect --type container --format "$ETIKETT_FORMAT" "${MESS_NAMEN[@]}" || true   # fehlende Container: docker meldet Exit 1, das ist hier der Normalfall
   if lesen_ok; then
     [ -z "$("$DOCKER" ps -a -q --filter label=centric.vm-messung=1)" ] || fehler "Reste einer früheren Messung vorhanden (aufraeumen)"
     local vorhanden; vorhanden=$("$DOCKER" inspect --type container --format "$ETIKETT_FORMAT" "${MESS_NAMEN[@]}" 2>/dev/null || true)
@@ -277,14 +292,18 @@ abbruch_quittieren() {
 }
 saat() {
   name_pruefen "$1"; saat_args "$1"
-  kopf "Saat $1: synthetischer Datenstand (Container vm-saat, ohne Netz, 1,5 GiB)"
+  kopf "Saat $1: synthetischer Datenstand unter Temp-Namen $1.neu, am Ende umbenannt (Container vm-saat, ohne Netz, 1,5 GiB)"
+  SAAT_NEU="$BASIS/saat/$1.neu"
   messlauf_beginnen
   grenzen_fuer saat
-  run rm -rf "${BASIS:?}/saat/$1"
+  run rm -rf "${BASIS:?}/saat/$1.neu"
   wache_pruefen
   run "$DOCKER" run --rm --name vm-saat "${GR[@]}" --network none -e NODE_OPTIONS=--max-old-space-size=1024 \
     -v "$KIT:/mess:ro" -v "$BASIS/saat:/messdaten" "$BILD_SAAT" \
-    timeout -s TERM -k 10 900 node /mess/werkzeug/vps-messung/saat.mjs --out "/messdaten/$1" --code /app "${SAAT[@]}"
+    timeout -s TERM -k 10 900 node /mess/werkzeug/vps-messung/saat.mjs --out "/messdaten/$1.neu" --code /app "${SAAT[@]}"
+  run rm -rf "${BASIS:?}/saat/$1"
+  run mv "$BASIS/saat/$1.neu" "$BASIS/saat/$1"
+  SAAT_NEU=""
 }
 lastlauf() { # $1 Name, $2 Zeitgrenze, danach Argumente von lauf.mjs
   local n="$1" zg="$2"; shift 2
