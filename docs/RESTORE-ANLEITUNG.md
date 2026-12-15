@@ -156,11 +156,11 @@ verweigert ihn technisch (Exit 3, auch von Hand und im Trockenlauf; Einzelheiten
 Die Meldung lautet sinngemäß: kein Abbild-Rückweg; Datenrückweg auf dem Kandidaten nach Anleitung, bei nicht behebbarem Defekt Dienst
 aus (R0).
 
-1. **Datenrückweg auf dem neueren Stand:** Das Abbild bleibt. Daten wie in §3a, Schritt 2 oder 3, wiederherstellen
+1. **Datenrückweg auf dem neueren Stand:** Das Abbild bleibt. Daten wie in Abschnitt 3a dieser Anleitung, Schritt 2 oder 3, wiederherstellen
    (`wiederherstellen … --widerrufstand <Marke>`, mit Kopie der Widerrufbücher außer Haus); der Server startet **gesperrt**, danach bei
    gestopptem Dienst `widerrufstand-freigeben` (BETRIEBSHANDBUCH.md §5.2a). `zustand/` nie zurückspielen oder zurücktauschen: sonst sind
    alle Widerrufe aufgehoben.
-2. **Nicht behebbarer Defekt des neueren Stands (er startet nicht und ist nicht rasch zu reparieren): R0**, `./abschalten.sh`. Der
+2. **Nicht behebbarer Defekt des neueren Stands (er startet nicht und ist nicht rasch zu reparieren): R0**, `deploy/abschalten.sh`. Der
    Dienst bleibt aus, bis ein geprüfter Stand mit Schutz läuft. Ein ungeschütztes Abbild wird nicht „vorübergehend“ gestartet.
 3. **Ausgeschlossen:** die Notfallregel „Zugänge im alten Abbild sperren“. Sie schriebe dauerhafte Widerrufe in die Bücher
    (irreversible Massenwiderrufung) und ersetzt keine vorübergehende Sperre. Einen Notausstieg aus der technischen Sperre gibt es nicht.
@@ -204,22 +204,22 @@ Logs und Statusdateien steht.
 
 | Probe | Datei | Rolle | Soll |
 |---|---|---|---|
-| p0r-Variante | `wh-lauf-p0r.mjs` | **maßgeblich**, bildet den Freigabeschritt mit ab | 55 von 55 Prüfungen, 0 Abweichungen |
-| Originalprobe | `wh-lauf.mjs` | **Vergleichslauf**, geschrieben vor der Rücksprung-Sperre, unverändert bis auf Parametrisierung der Pfade | 52 Prüfungen, genau die acht Abweichungen unten |
+| p0r-Variante | `werkzeug/wiederherstellungsprobe/wh-lauf-p0r.mjs` | **maßgeblich**, bildet den Freigabeschritt mit ab | 55 von 55 Prüfungen, 0 Abweichungen |
+| Originalprobe | `werkzeug/wiederherstellungsprobe/wh-lauf.mjs` | **Vergleichslauf**, geschrieben vor der Rücksprung-Sperre, unverändert bis auf Parametrisierung der Pfade | 52 Prüfungen, genau die acht Abweichungen unten |
 
 Aufruf (rein lokal, rund zwei Minuten je Lauf, empfohlen unter Node 22; die Programmdatei von restic muss vorliegen, es wird nur sie
 kopiert, nie ein Repository):
 
     WH_RESTIC=<restic-Programmdatei> [WH_ARBEIT=<Arbeitsordner>] werkzeug/wiederherstellungsprobe/starten.sh beide
 
-`starten.sh` wertet jedes Ergebnis automatisch mit `abgrenzung.mjs` aus: Die p0r-Probe muss ohne jede Abweichung enden („55/55“),
+`werkzeug/wiederherstellungsprobe/starten.sh` wertet jedes Ergebnis automatisch mit `werkzeug/wiederherstellungsprobe/abgrenzung.mjs` aus: Die p0r-Probe muss ohne jede Abweichung enden („55/55“),
 die Originalprobe muss **genau** die acht dokumentierten Abweichungen mit dem dokumentierten Befund zeigen („wie dokumentiert“).
 Jede zusätzliche, fehlende oder veränderte Abweichung, jede fehlende oder neue Prüfung und jedes in sich widersprüchliche Ergebnis
 ist rot (Meldung „erneut untersuchen“). Die Liste mit Begründung je Punkt ist `erwartete-abweichungen.json`; die Auswertung ist
 ohne restic in `npm run pruefung:wiederherstellungsprobe-abgrenzung` getestet.
 
 **Die acht Abweichungen der Originalprobe.** Alle haben dieselbe Ursache und dieselbe Richtung: Seit der Rücksprung-Sperre (siehe
-§3a Nr. 2) startet der Server nach `wiederherstellen … --widerrufstand <Marke>` **gesperrt**, bis der Betreiber den Schritt
+Abschnitt 3a dieser Anleitung, Nr. 2) startet der Server nach `wiederherstellen … --widerrufstand <Marke>` **gesperrt**, bis der Betreiber den Schritt
 `widerrufstand-freigeben` ausgeführt hat. Die Marke belegt nur, dass die Bücher dieselben sind wie notiert, nicht dass sie die
 jüngsten sind; der Server sperrt deshalb zuerst. Die Originalprobe kennt diesen Schritt nicht und erwartete mehr Offenheit. In keinem
 der acht Fälle blieb ein Zugang fälschlich offen; kein Fehlverhalten des Produkts.
@@ -236,7 +236,7 @@ der acht Fälle blieb ein Zugang fälschlich offen; kein Fehlverhalten des Produ
 | N5 | Vollständig älterer Stand samt Marke: alle Widerrufe leben auf (Sitzung und Einladung ausgenommen, weil nicht in der Sicherung); zugleich Kontrolle, dass die Probe „offen“ erkennt | Alles gesperrt, nichts lebt auf; Freigabe mit der jüngsten Kopie wird abgewiesen | wie N4; die Kontrolle bleibt durch N8, N10 und die Feed-Prüfpunkte erhalten |
 
 **Praktische Folge für den Ernstfall:** Nach einer Wiederherstellung mit Marke ist der Dienst für Kunden zu, bis der Betreiber die
-Freigabe (§3a Nr. 2) ausgeführt hat; die Freigabe gehört als feste Zeile in die Checkliste und in jede Übung.
+Freigabe (Abschnitt 3a dieser Anleitung, Nr. 2) ausgeführt hat; die Freigabe gehört als feste Zeile in die Checkliste und in jede Übung.
 
 **Grenzen der Probe:** Docker-Ersatz statt Container (Isolationsmerkmale des Containers werden nicht nachgebildet), Kleinstdaten
 (rund 70 Dateien), lokale restic-Repositorys statt Speicherziel außer Haus; der Freigabeaufruf nutzt `--ohne-hoechststand`, weil die

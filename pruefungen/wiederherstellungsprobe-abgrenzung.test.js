@@ -21,6 +21,9 @@ import { fileURLToPath } from "node:url";
 import { bewerte, lesenListe } from "../werkzeug/wiederherstellungsprobe/abgrenzung.mjs";
 
 const wurzel = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
+/* Muster zerlegt (wie pruefungen/oeffentliche-angaben.test.js), damit diese Datei den Namen der vertraulichen Ablage nicht wörtlich enthält. */
+const z = (...teile) => teile.join("");
+const ABLAGE = z("centric", "-vertraulich");
 const ordner = path.join(wurzel, "werkzeug", "wiederherstellungsprobe");
 const fixtures = path.join(wurzel, "pruefungen", "hilfen", "wiederherstellungsprobe");
 const laden = (n) => JSON.parse(readFileSync(path.join(fixtures, n), "utf8"));
@@ -45,7 +48,7 @@ describe("Fixtures sind die echten Läufe (Kandidat 5b91f7ed) und enthalten nich
     expect(dateien).toHaveLength(3);
     for (const n of dateien) {
       const t = readFileSync(n, "utf8");
-      expect(t, n).not.toMatch(/\/home\/|\/tmp\/|\/Users\/|centric-vertraulich|\.local\/share|BEGIN [A-Z ]*KEY/);
+      expect(t, n).not.toMatch(new RegExp(`/home/|/tmp/|/Users/|${ABLAGE}|\\.local/share|BEGIN [A-Z ]*KEY`));
       expect(t, n).not.toMatch(/passwort["']?\s*:\s*["'][^"']{8,}/i);
     }
     expect(original().repo).toBe("<WH_REPO>");
@@ -261,7 +264,7 @@ describe("Werkzeugordner: nichts fest verdrahtet", () => {
   it("keine Heimat-, Ablage- oder feste Temp-Pfade in den Dateien", () => {
     for (const f of dateien) {
       const t = readFileSync(path.join(ordner, f), "utf8");
-      expect(t, f).not.toMatch(/\/home\/|\/Users\/|centric-vertraulich|\.local\/share|\/tmp\/stabil|centric-sicherung-extern/);
+      expect(t, f).not.toMatch(new RegExp(`/home/|/Users/|${ABLAGE}|\\.local/share|/tmp/stabil|centric-sicherung-extern`));
       expect(t, f).not.toMatch(/(["'`])\/tmp\//);
     }
   });
