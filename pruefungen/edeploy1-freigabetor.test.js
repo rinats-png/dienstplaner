@@ -56,9 +56,16 @@ case "$1" in
   image)
     ref="@{@: -1}"; d="$z/bilder/@{ref#sha256:}"; [[ -f "$d" ]] || exit 1; cat "$d" ;;
   run) f run_fehler && exit 1; printf '%s\n' "$*" >"$z/run.log" ;;
-  logs) f nie_bereit || echo "CENTRIC läuft auf Port 3000" ;;
-  exec) cat >/dev/null; f smoke_fehler && exit 1; echo SMOKE OK ;;
-  inspect) case "$*" in *'{{.Image}}'*) cat "$z/laeuft" 2>/dev/null ;; *RestartCount*) echo "true 0" ;; *) echo true ;; esac ;;
+  logs) f nie_bereit || echo "CENTRIC läuft auf Port 3000"; if f modulfehler; then echo "Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/app/src/lib/fachlogik.js'"; fi ;;
+  exec) cat >/dev/null; case "@{*}" in
+      *abbild.mjs*) if f abbild_haengt; then sleep 8; echo "ABBILD OK"; exit 0; fi
+        if f abbild_fehler; then echo "FEHLER  Probe"; exit 1; fi
+        if f abbild_ohne_schluss; then echo "ok      Prüfung"; exit 0; fi
+        if f abbild_exit1; then echo "ABBILD OK"; exit 1; fi
+        if f abbild_fehlerzeile; then echo "FEHLER  Probe"; echo "ABBILD OK"; exit 0; fi
+        echo "ABBILD OK" ;;
+      *) f smoke_fehler && exit 1; echo SMOKE OK ;; esac ;;
+  inspect) case "$*" in *'{{.Image}}'*) cat "$z/laeuft" 2>/dev/null ;; *Health*) f ungesund && echo unhealthy || echo healthy ;; *RestartCount*) echo "true 0" ;; *) echo true ;; esac ;;
   rm) ;;
   *) exit 1 ;;
 esac
@@ -244,7 +251,7 @@ describe.skipIf(!LINUX)("kandidat (Stufe A): Bau nur mit dem Dockerfile des Tors
     expect(a).toContain("--build-arg VITE_ANWENDUNG_URL=https://app.example.test");
     expect(a).not.toMatch(/--secret|--ssh|--network host|--allow/);
     expect(lies(path.join(zustand, "kandidaten", bildVon(C1).slice(7)))).toBe(
-      `commit=${C1}\nquelle-sha256=${quelleSumme[C1]}\nbild-id=${bildVon(C1)}\nstatus=gebaut\n`);
+      `commit=${C1}\nquelle-sha256=${quelleSumme[C1]}\nbild-id=${bildVon(C1)}\nstatus=gebaut\npruefstufe=2\n`);
     expect(existsSync(path.join(zustand, "quellen", quelleSumme[C1] + ".tar"))).toBe(true);
     expect(readdirSync(zustand).filter((n) => n.startsWith("arbeit."))).toEqual([]);
   });
@@ -301,7 +308,56 @@ describe.skipIf(!LINUX)("abnahme (Stufe A): isoliert, ohne Netz, Wegwerf-Geheimn
     expect(lies(path.join(zustand, "kandidaten", b.slice(7)))).toContain("status=abgenommen");
     expect(aufrufe()).toMatch(/docker rm -f centric-tor-abnahme\n$/);
   });
-  it.each([["smoke_fehler", "smoke"], ["nie_bereit", "start"], ["run_fehler", "start"]])("%s ⇒ 5, bleibt „gebaut“", (datei, grund) => {
+  it("prüft das Abbild zur Laufzeit: Gesundheit abwarten, Smoke, danach die Laufzeitprüfung abbild.mjs, Protokoll der Module", () => {
+    abgenommen(C1);
+    const run = lies(path.join(stub, "run.log"));
+    expect(run).toMatch(/--health-interval \d+s/);
+    const log = aufrufe().split("\n");
+    const i = (teil) => log.findIndex((z) => z.includes(teil));
+    expect(i("inspect -f {{.State.Health.Status}} centric-tor-abnahme")).toBeGreaterThan(i("run -d"));
+    expect(i("exec -i centric-tor-abnahme node --input-type=module -")).toBeGreaterThan(i("Health.Status"));
+    expect(log.filter((z) => z.startsWith("docker exec "))).toEqual([
+      "docker exec -i centric-tor-abnahme node --input-type=module -",
+      "docker exec -i centric-tor-abnahme sh -c cat >/tmp/abbild.mjs && exec node /tmp/abbild.mjs"]);
+    expect(log.findLastIndex((z) => z.includes("logs centric-tor-abnahme"))).toBeGreaterThan(i("/tmp/abbild.mjs"));
+  });
+  it("der Kandidat trägt die Prüfstufe der Abnahme; ein Kandidat aus anderer Stufe oder von einem älteren Tor gilt als „gebaut“", () => {
+    const b = abgenommen(C1);
+    const f = path.join(zustand, "kandidaten", b.slice(7));
+    expect(lies(f)).toMatch(/\nstatus=abgenommen\npruefstufe=2\n$/);
+    expect(lauf("status").aus).toContain("kandidat-status=abgenommen");
+    for (const [alt, neu] of [["pruefstufe=2", "pruefstufe=1"], ["\npruefstufe=2", ""], ["pruefstufe=2", "pruefstufe=3"]]) {
+      schreibe(f, lies(f).replace(alt, neu), 0o600);
+      expect(lauf("status").aus, `${alt} → ${neu}`).toContain("kandidat-status=gebaut");
+      const a = lauf("abnahme");                      // mit dem jetzigen Tor neu abnehmen
+      expect(a.aus).toContain("TOR abnahme OK abgenommen");
+      expect(lies(f)).toMatch(/\npruefstufe=2\n$/);
+    }
+    schreibe(f, lies(f).replace("pruefstufe=2", "pruefstufe=x2"), 0o600);   // kaputt: nicht lesbar, nie „abgenommen“
+    expect(lauf("status").aus).toContain("FEHLER kandidat");
+  });
+  it("Mutant ohne die Stufenprüfung: ein Kandidat ohne Prüfstufe bliebe „abgenommen“", () => {
+    const b = abgenommen(C1);
+    const f = path.join(zustand, "kandidaten", b.slice(7));
+    schreibe(f, lies(f).replace("\npruefstufe=2", ""), 0o600);
+    expect(lauf("status").aus).toContain("kandidat-status=gebaut");
+    const alt = '[[ "$K_STATUS" != abgenommen || "$K_STUFE" == "$PRUEFSTUFE" ]] || K_STATUS=gebaut';
+    const t0 = path.join(tor, "tor.sh");
+    const text = lies(t0);
+    expect(text.split(alt)).toHaveLength(2);
+    schreibe(t0, text.split(alt).join(":"), 0o755);
+    expect(lauf("status").aus).toContain("kandidat-status=abgenommen");
+  });
+  it("die Laufzeitprüfung läuft im selben Container ohne Netz und mit eigenem Wegwerf-Verwalterschlüssel", () => {
+    const quellText = lies(path.join(QUELLE_TOR, "tor.sh"));
+    expect(quellText).toMatch(/printf 'CENTRIC_ADMIN=%s\\n' "\$\(od -An -N32 -tx1 \/dev\/urandom/);
+    expect(quellText).not.toMatch(/CENTRIC_ADMIN=[0-9a-f]{8}/);
+    const abbild = lies(path.join(QUELLE_TOR, "pruefung/abbild.mjs"));
+    expect(abbild).not.toMatch(/https?:\/\/(?!127\.0\.0\.1|localhost)[a-z0-9.-]+\.[a-z]{2,}/i);
+  });
+  it.each([["smoke_fehler", "smoke"], ["abbild_fehler", "abbild"], ["abbild_ohne_schluss", "abbild"], ["abbild_exit1", "abbild"], ["abbild_fehlerzeile", "abbild"],
+    ["modulfehler", "modulfehler"], ["ungesund", "gesundheit"],
+    ["nie_bereit", "start"], ["run_fehler", "start"]])("%s ⇒ 5, bleibt „gebaut“", (datei, grund) => {
     quelle(C1); kandidatAnfrage(C1); lauf("kandidat");
     schreibe(path.join(stub, datei), "");
     if (datei === "nie_bereit") schreibe(path.join(stub, "docker"), DOCKER.replace("@STUB@", stub).replace('*) echo true ;;', '*) echo false ;;'), 0o755);
@@ -313,6 +369,78 @@ describe.skipIf(!LINUX)("abnahme (Stufe A): isoliert, ohne Netz, Wegwerf-Geheimn
   it("ohne Kandidat ⇒ abgelehnt", () => {
     expect(lauf("abnahme").aus).toBe("TOR abnahme ABGELEHNT kandidat\n");
   });
+});
+
+/* Mutationsbelege der Laufzeitprüfung: Jede Prüfung einzeln entfernt ⇒ das jeweils defekte Abbild wird abgenommen. */
+describe.skipIf(!LINUX)("abnahme: Mutationsbelege der Laufzeitprüfung des Abbildes", () => {
+  const MUTANTEN = [
+    ["Laufzeitprüfung abbild.mjs", "abbild_fehler", "|| antwort 5 GESCHEITERT abbild", "|| :"],
+    ["Exit-Code von abbild.mjs", "abbild_exit1", "((abbild_rc == 0)) &&", ":  &&"],
+    ["Schlusszeile ABBILD OK", "abbild_ohne_schluss", '[[ "$(tail -n 1 -- "$abbild_aus")" == "ABBILD OK" ]]', ":"],
+    ["keine FEHLER-Zeile in der Ausgabe", "abbild_fehlerzeile", `! grep -q '^FEHLER' -- "$abbild_aus"`, ":"],
+    ["Gesundheitsprüfung des Abbildes", "ungesund", "|| antwort 5 GESCHEITERT gesundheit", "|| :"],
+    ["Modulfehler im Serverprotokoll", "modulfehler", "|| antwort 5 GESCHEITERT modulfehler", "|| :"],
+    ["Smoke", "smoke_fehler", "|| antwort 5 GESCHEITERT smoke", "|| :"],
+  ];
+  it.each(MUTANTEN)("%s: Original lehnt das defekte Abbild ab, Mutant nimmt es ab", (_n, datei, alt, neu) => {
+    quelle(C1); kandidatAnfrage(C1); lauf("kandidat");
+    schreibe(path.join(stub, datei), "");
+    expect(lauf("abnahme").code).toBe(5);
+    const f = path.join(tor, "tor.sh");
+    const text = lies(f);
+    expect(text.split(alt)).toHaveLength(2);
+    schreibe(f, text.split(alt).join(neu), 0o755);
+    expect(lauf("abnahme").aus).toContain("TOR abnahme OK abgenommen");
+  });
+});
+
+/* Äußerer Zeitgeber um docker exec … abbild.mjs: Ein hängender Aufruf (Endlosschleife im Abbild) lässt die Abnahme scheitern statt hängen.
+   Die Attrappe hängt 8 s; die Frist wird für den Test von 480 s auf 2 s verkürzt (die Wirkung der Frist selbst, nicht ihr Wert). */
+describe.skipIf(!LINUX)("abnahme: äußerer Zeitgeber um die Laufzeitprüfung", () => {
+  const FRIST = "ABBILD_FRIST=480";
+  const kurz = () => {
+    const f = path.join(tor, "tor.sh");
+    const text = lies(f);
+    expect(text.split(FRIST)).toHaveLength(2);
+    schreibe(f, text.split(FRIST).join("ABBILD_FRIST=2"), 0o755);
+  };
+  it("die Frist liegt über dem eigenen Zeitgeber von abbild.mjs (420 s) und unter einer Stunde", () => {
+    const frist = Number(lies(path.join(QUELLE_TOR, "tor.sh")).match(/ABBILD_FRIST=(\d+)/)?.[1]);
+    const innen = Number(lies(path.join(QUELLE_TOR, "pruefung/abbild.mjs")).match(/GESAMTZEIT = ([\d_]+)/)?.[1].replace(/_/g, ""));
+    expect(innen).toBe(420_000);
+    expect(frist * 1000).toBeGreaterThan(innen);
+    expect(frist).toBeLessThan(3600);
+  });
+  it("hängender Aufruf ⇒ GESCHEITERT abbild (5) nach der Frist, Kandidat bleibt „gebaut“", () => {
+    quelle(C1); kandidatAnfrage(C1); lauf("kandidat");
+    schreibe(path.join(stub, "abbild_haengt"), "");
+    kurz();
+    const t0 = Date.now();
+    const r = lauf("abnahme");
+    expect(r.code).toBe(5);
+    expect(r.aus).toContain("GESCHEITERT abbild");
+    expect(r.aus).toContain("frist=2s");
+    expect(Date.now() - t0).toBeLessThan(7500);
+    expect(lies(path.join(zustand, "kandidaten", bildVon(C1).slice(7)))).toContain("status=gebaut");
+  }, 60_000);
+  it("Mutant ohne den Zeitgeber wartet auf den hängenden Aufruf und nimmt das Abbild ab", () => {
+    quelle(C1); kandidatAnfrage(C1); lauf("kandidat");
+    schreibe(path.join(stub, "abbild_haengt"), "");
+    kurz();
+    const f = path.join(tor, "tor.sh");
+    const alt = '  if kill -0 "$abbild_pid" 2>/dev/null; then\n    kill -KILL';
+    const text = lies(f);
+    expect(text.split(alt)).toHaveLength(2);
+    schreibe(f, text.split(alt).join('  if false; then\n    kill -KILL'), 0o755);
+    const t0 = Date.now();
+    expect(lauf("abnahme").aus).toContain("TOR abnahme OK abgenommen");
+    expect(Date.now() - t0).toBeGreaterThan(7500);
+  }, 60_000);
+  it("ohne Hängen läuft die Abnahme wie zuvor durch", () => {
+    quelle(C1); kandidatAnfrage(C1); lauf("kandidat");
+    kurz();
+    expect(lauf("abnahme").aus).toContain("TOR abnahme OK abgenommen");
+  }, 60_000);
 });
 
 describe.skipIf(!LINUX)("ausliefern (Stufe C): signierte Sammelfreigabe", () => {
