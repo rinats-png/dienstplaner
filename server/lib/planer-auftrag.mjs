@@ -327,9 +327,9 @@ export function planwirkungFuerFaden(m, raum) {
   return Object.freeze({ an: true, raum: r, betrieb, stichtag });
 }
 
-/** Größter Raumbestand (Bytes auf der Platte), für den ein Planer-Auftrag aufgebaut wird. Belegt sind 33 729 681 Byte
-    (200 Personen × 24 Monate) bei 512 MiB Container; bei 79 MB beendete der Aufbau den Serverprozess (Heap). Dazwischen
-    nicht gemessen, deshalb kein Spielraum über dem Belegten. Nur für Prüfungen verstellbar. */
+/** Größter Raumbestand (Bytes auf der Platte), für den ein Planer-Auftrag aufgebaut wird. Die Grenze liegt unmittelbar am
+    gemessenen, belegten Bestand (512-MiB-Container); darüber ist nicht gemessen, deshalb kein Spielraum.
+    Nur für Prüfungen verstellbar. */
 export const AUFTRAG_BESTAND = { maxBytes: 34_000_000 };
 /** VOR dem ersten Lesen des Bestands aufrufen: nur Dateigrößen (lib/lesegrenze.mjs). Unbekannte Größe sperrt nicht.
     @param {any} store @param {any} raum @returns {Promise<boolean>} */

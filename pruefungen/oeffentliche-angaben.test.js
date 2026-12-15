@@ -41,8 +41,7 @@ const MUSTER = [
   { name: "Benutzerpfad auf dem Server", re: new RegExp(z("/home/", "admin")),
     // Vorhandene Fundstellen außerhalb der Alarm-Dateien stehen in geschützten Pfaden oder Betriebsdokumenten des öffentlichen Stands.
     pfade: [/^werkzeug\/sicherung-alarm\//, /^pruefungen\/sicherung-alarm/], erlaubt: {} },
-  { name: "Lastgrenze in Testtitel oder Kommentar", re: new RegExp(z("33,7 ", "MB|79 ", "MB|33 729 ", "681|113 ", "MB")),
-    erlaubt: { "server/lib/planer-auftrag.mjs": "Kommentar im Abbild; Bereinigung getrennt im zweiten Schritt", "server/lib/sendefrist.mjs": "Kommentar im Abbild; Bereinigung getrennt im zweiten Schritt" } },
+  { name: "Lastgrenze in Testtitel oder Kommentar", re: new RegExp(z("33,7 ", "MB|79 ", "MB|33 729 ", "681|113 ", "MB")), erlaubt: {} },
   { name: "Größe im Namen der VPS-Messungen", re: new RegExp(z("(150", "x24|300", "x36|400", "x36)")),
     pfade: [/^werkzeug\/vps-messung\//, /^pruefungen\/vps-messung/], erlaubt: {} },
   { name: "Beschreibung, wie die Sperre der Protokolldatei zu verkürzen wäre", re: new RegExp(z("verkürzt Löschen|", "Restgrenze", "\\.\\*\\*|", "Restgrenze", "“ unten")),
