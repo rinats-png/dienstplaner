@@ -1630,10 +1630,16 @@ versioniert, nur für den Betreiber lesbar); sie gehören nicht in Tests, Beispi
 | `CENTRIC_VM_ABLAGE` | Ablage auf dem Lenovo für Freigabevorlage und Ergebnisse (mit `~/` beginnend, nicht im Repository) | `~/vertraulich` |
 | `ALARM_REPO` (`alarm.env` des Sicherungsalarms auf dem Server) | Pfad des Sicherungsarchivs; Pflicht, sobald `ALARM_LAGEBERICHT_VEROEFFENTLICHEN=ja` | `$HOME/sicherungsarchiv` (Platzhalter) |
 
-Die Freigabevorlage der VPS-Messung wird mit den echten Werten erzeugt (`vorlage-pruefen.mjs --erzeugen`) und mit denselben
-Werten geprüft (`vorlage-pruefen.mjs <Vorlage>`); sie liegt außerhalb des Repositorys. Jede Änderung an `werkzeug/vps-messung/`
-ändert die Prüfsumme des Pakets: Die Vorlage ist dann neu zu erzeugen und zu prüfen. Die Prüfung ist mit jedem gültigen Wert
-gleich streng; ein ungültiger Wert (etwa mit Leerzeichen) bricht sie ab.
+Die Freigabevorlage der VPS-Messung wird mit den echten Werten aus einer Mustervorlage erzeugt und mit denselben Werten geprüft
+(`vorlage-pruefen.mjs <Vorlage>`). Das Erzeugen ist ein einziger Aufruf:
+`node werkzeug/vps-messung/vorlage-erzeugen.mjs --quelle <Muster> --ziel <Vorlage> --bild <Messbild>` (optional `--datum JJJJ-MM-TT`).
+Das Werkzeug setzt Marke, Befehlsblöcke (Ausgabe von `ablauf.sh --trocken`), ssh-Zeilen und Messplan-Tabelle aus dem aktuellen Stand
+ein, gleicht das Ergebnis mit demselben Abgleich wie `vorlage-pruefen.mjs` ab und schreibt erst danach (atomar; die bisherige Datei
+bleibt als `<Vorlage>.vorher`). Bei einer Abweichung entsteht keine Datei. Es schreibt nur in die Ablage `CENTRIC_VM_ABLAGE` oder in das
+Temp-Verzeichnis, nie ins Repository, und gehört nicht zum Kit (es ändert die Prüfsumme des Pakets nicht). Mustervorlage und
+Vorlage liegen außerhalb des Repositorys. Jede Änderung an einer Kitdatei (`KIT_DATEIEN` in `werkzeug/vps-messung/paket.mjs`) ändert
+die Prüfsumme des Pakets: Die Vorlage ist dann neu zu erzeugen und zu prüfen. Die Prüfung ist mit jedem gültigen Wert gleich streng;
+ein ungültiger Wert (etwa mit Leerzeichen) bricht sie ab.
 
 **Abweichungen zum früheren Verhalten (ehrlich, K2-Nachbesserung 15.12.2026):**
 - `werkzeug/vps-messung/ablauf.sh` leitet den Messordner ohne `CENTRIC_VM_BASIS` jetzt aus dem Ort des Skripts ab (Ordner oberhalb von
