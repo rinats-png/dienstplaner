@@ -297,7 +297,8 @@ describe("Oberfläche (src/speicher.js) gegen den Handler", { timeout: 60000 }, 
     await SP.schreib(db, { durch: "Prüfung", sofort: true, onFehler: (l) => fehler.push(l) });
     await SP.schreibenAbschliessen();
     expect(SP.angemeldet()).toBe(true);
-    expect(SP.ausstehend()).toMatchObject({ art: "server" });
+    /* Seit 15.12.2026 (Entscheidung 3): 503 SPEICHERN_BELEGT heißt in der Leiste „zu viele Anfragen“, nicht „Fehler auf der Gegenseite“. */
+    expect(SP.ausstehend()).toMatchObject({ art: "zuViel" });
     expect((await B.bestandLesenStreng(laden(), RAUM)).bestand.mandanten[0].abweichungen["em|2026-11-21"]).toBeUndefined();
     frei();
     expect(await SP.nochmalSchreiben()).toEqual({ ok: true });

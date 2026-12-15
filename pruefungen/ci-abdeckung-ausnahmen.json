@@ -32,5 +32,15 @@
     "skript": "pruefung:rst5-migrationsprobe",
     "grund": "RST-5: lokaler Skriptlauf der synthetischen Migrationsprobe (echter Server, ≈ 2 min). Schritt in .github/workflows/pruefung.yml fehlt noch, weil Workflow-Änderungen der Betreiber gebündelt macht (Patch-Vorschlag docs/acc45/workflow-patches/rst-5/README.md); danach diesen Eintrag entfernen.",
     "vorlaeufig": true
+  },
+  {
+    "skript": "pruefung:sicherung-alarm",
+    "grund": "Stabilisierung 15.12.2026: Schritt in .github/workflows/pruefung.yml fehlt noch, weil Workflow-Änderungen nur mit ausdrücklicher Betreiberfreigabe erfolgen (geschützter Pfad); bis dahin läuft das Skript lokal als Teil von npm run pruefung. Nach dem Einbau diesen Eintrag entfernen.",
+    "vorlaeufig": true
+  },
+  {
+    "skript": "pruefung:fehlerzustaende-ui",
+    "grund": "Stabilisierung 15.12.2026: Schritt in .github/workflows/pruefung.yml fehlt noch, weil Workflow-Änderungen nur mit ausdrücklicher Betreiberfreigabe erfolgen (geschützter Pfad); bis dahin läuft das Skript lokal als Teil von npm run pruefung. Nach dem Einbau diesen Eintrag entfernen.",
+    "vorlaeufig": true
   }
 ]

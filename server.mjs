@@ -56,8 +56,10 @@ import { bindungErneuern, zustandPruefen, zustandsVerzeichnis, zustandsVerzeichn
 import { widerrufbuchStart, buchGeprueft } from "./server/lib/widerrufbuch.mjs";
 import { kontobuchStart, kontobuchGeprueft, KONTOBUCH_ANKER } from "./server/lib/kontowiderrufbuch.mjs";
 import { zustandRuecksprungPruefen, KEINE_KOPIE } from "./server/lib/widerrufbuchsicherung.mjs";
-import { widerrufstandBeimStart, einschraenkungenLesen, einschraenkungenNachtragen } from "./server/lib/widerrufstand.mjs";
-import { widerrufstandTorSchliessen, widerrufstandRaeumeSperren } from "./server/lib/widerrufstand-tor.mjs";
+import { widerrufstandBeimStart, einschraenkungenLesen, einschraenkungenNachtragen, widerrufstandRuecksprungBeimStart, widerrufstandHinweisEinordnen,
+  widerrufstandRuecksprungUeberwachen } from "./server/lib/widerrufstand.mjs";
+import { widerrufstandTorSchliessen, widerrufstandRaeumeSperren, widerrufstandRuecksprungSperren, widerrufstandBeiRuecksprung }
+  from "./server/lib/widerrufstand-tor.mjs";
 import { ENTWICKLUNGSUMGEBUNGEN, pfefferStartFehler } from "./server/lib/umgebung.mjs";
 import { loeschbuchStart } from "./server/lib/loeschbuch.mjs";
 import { verlustbuchPruefen, befundText } from "./server/lib/verlustbuch.mjs";
@@ -514,6 +516,31 @@ try {
   if (r.beendet || r.fehler) console.log(`Betreibersitzungen ohne zweiten Faktor: ${r.beendet} beendet, ${r.fehler} Fehler`);
 } catch (e) { console.error("Betreibersitzungen ohne zweiten Faktor ließen sich nicht prüfen:", e && e.message); }
 
+/* P0 (server/lib/widerrufstand.mjs, Betreiberentscheidung 3 vom 15.12.2026): Rücksprung des Widerrufstands. VOR dem Start
+   der Bücher (die sammeln aus der Ablage nach und verdeckten den Befund). Erkannt oder festgehalten: kein Zugang außer dem
+   Betreiberzugang (503), auch nach Neustart, bis `ablage-sicherung.mjs widerrufstand-freigeben`. Die Zeile „ALARM
+   Widerrufstand“ ist der Anknüpfungspunkt für die Alarmierung (nur Quelle und Anzahlen). */
+widerrufstandBeiRuecksprung((r) => {
+  console.error(`ALARM Widerrufstand: Rücksprung erkannt oder nicht ausgeschlossen (Quelle ${r.quelle}, ${r.fehlend} Einträge fehlen`
+    + `${r.buecher.length ? ` in ${r.buecher.join(", ")}` : ""}). Kein Zugang außer dem Betreiberzugang (503), auch nach Neustart. `
+    + "Server stoppen, widerrufbuch-vereinen mit der jüngsten Kopie bzw. der festgehaltenen Referenz, dann "
+    + "ablage-sicherung.mjs widerrufstand-freigeben (BETRIEBSHANDBUCH.md §5.2a).");
+});
+/* Hinweis ohne Sperre (fehlender Ablage-Höchststand) wird erst nach dem Start der Bücher eingeordnet (Review R3). */
+let ruecksprungStart = /** @type {{hinweisArt?: string}} */ ({});
+let ausAblageEingesammelt = 0;
+try {
+  const r = await widerrufstandRuecksprungBeimStart(getStore({ name: "centric", consistency: "strong" }));
+  ruecksprungStart = r;
+  if (r.gesperrt && r.quelle === "festgehalten")
+    console.error("ALARM Widerrufstand: Sperre nach Rücksprung besteht fort (festgehalten, nicht freigegeben). Kein Zugang außer dem "
+      + "Betreiberzugang (503). Freigabe: ablage-sicherung.mjs widerrufstand-freigeben (BETRIEBSHANDBUCH.md §5.2a).");
+} catch (e) {
+  /* Nicht feststellbar (Zustandsverzeichnis unklar, Sperre nicht lesbar): fail-closed. */
+  widerrufstandRuecksprungSperren({ quelle: "nicht-pruefbar", buecher: [], fehlend: 0 });
+  console.error(`FEHLER Widerrufstand: Rücksprungprüfung beim Start gescheitert (${e && e.message ? e.message : e}).`);
+}
+
 /* E-M6 (server/lib/widerrufbuch.mjs): Widerrufene und ersetzte Zugangsdaten bleiben nach jedem Rücksprung ungültig. Beim
    Start: Stand des Widerrufbuchs feststellen, was die Ablage gesperrt kennt einsammeln, und jeden Zugang und Verwalter-
    schlüssel, der im Buch steht, in der Ablage sperren (auch für ein älteres Bild, das das Buch nicht kennt); fehlende
@@ -525,6 +552,7 @@ try {
        ist aber nicht nachgezogen — ein älteres Bild auf diesen Daten nähme dort ungesperrte Codes an. */
 try {
   const r = await widerrufbuchStart(getStore({ name: "centric", consistency: "strong" }));
+  ausAblageEingesammelt += Number(r.eingesammelt) || 0;
   console.log(`Widerrufbuch: ${r.eintraege} Einträge, ${r.eingesammelt} aus der Ablage eingesammelt, ${r.nachgezogen} in der Ablage nachgezogen, ${r.marken} Marken, ${r.regime} Regime-Marken angelegt`);
 } catch (e) {
   const grund = e && e.message ? e.message : String(e);
@@ -547,9 +575,12 @@ try {
    für Ablösebuch und Löschbuch (503), /gesund warnt, bis widerrufbuch-vereinen die Kopie zurückgeführt hat. */
 try {
   const rs = await zustandRuecksprungPruefen();
-  if (rs.fehlend > 0)
+  if (rs.fehlend > 0) {
     console.error(`FEHLER Rücksprung des Zustands: ${rs.fehlend} Einträge der letzten Buchsicherung fehlen (${rs.buecher.join(", ")}). `
       + "Server stoppen, widerrufbuch-vereinen mit der letzten Kopie (BEREITSTELLUNG.md §5.4). Bis dahin: Ablösebuch und Löschbuch 503.");
+    /* P0: Codes und Konten bleiben dabei nicht offen. */
+    widerrufstandRuecksprungSperren({ quelle: "letzte-kopie", buecher: rs.buecher, fehlend: rs.fehlend });
+  }
   /* B1/B2: Mit CENTRIC_ABLOESEBUCH=true ist jeder Befund ein Fehler (Ablösebuch 503); sonst nur echte Befunde. */
   else if (rs.fehler && process.env.CENTRIC_ABLOESEBUCH === "true")
     console.error(`FEHLER Rücksprungprüfung des Zustands: ${rs.fehler} — Ablösebuch antwortet 503 (BEREITSTELLUNG.md, Pflichten).`);
@@ -568,6 +599,7 @@ if (ENTWICKLUNGSUMGEBUNGEN.includes(String(process.env.NODE_ENV || "").trim().to
 }
 try {
   const r = await kontobuchStart(getStore({ name: "centric", consistency: "strong" }));
+  ausAblageEingesammelt += Number(r.eingesammelt) || 0;
   console.log(`Konto-Widerrufbuch: ${r.konten} gesperrte Konten, ${r.mitglieder} entzogene Beziehungen, ${r.eingesammelt} aus der Ablage eingesammelt, ${r.nachgezogen} in der Ablage nachgezogen, ${r.laeufe} Läufe angehoben`
     /* BE-2 A1: Pflicht-Faktoren und verbrauchte Wiederherstellungscodes (nur Anzahlen). */
     + `; Faktoren: ${r.faktorpflicht} Pflicht, ${r.faktorGesperrt} nach Rücksprung gesperrt, ${r.whverbraucht} verbrauchte Wiederherstellungscodes, ${r.whNachgezogen} Faktoren nachgezogen`
@@ -613,6 +645,13 @@ try {
     + "Bis zur Behebung und einem Neustart gilt nur der Betreiberzugang (Konto, Zugangscode, Sitzungen, Kalenderfeeds: 503; "
     + "BETRIEBSHANDBUCH.md §5.2a).");
 }
+
+/* P0: laufende Rücksprungprüfung der Bücher (Takt, widerrufstand.mjs); setzt den Höchststand in der Ablage. */
+try {
+  const h = await widerrufstandHinweisEinordnen(ruecksprungStart, { eingesammelt: ausAblageEingesammelt });
+  if (h) console.error(`ALARM Widerrufstand (Hinweis, keine Sperre): ${h}`);
+} catch (e) { console.error(`WARNUNG Widerrufstand: Hinweis nicht eingeordnet (${e && e.message ? e.message : e})`); }
+widerrufstandRuecksprungUeberwachen(getStore({ name: "centric", consistency: "strong" }));
 
 /* S-4 (server/lib/loeschbuch.mjs, Schalter CENTRIC_LOESCHBUCH): Start mit einer älteren Ablage — alle dokumentierten
    Löschungen anwenden, BEVOR ein Raum ausgeliefert wird. Nicht anwendbar (Buch fehlt, beschädigt, Rücksprung): der Raum

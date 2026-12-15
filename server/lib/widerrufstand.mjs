@@ -340,3 +340,512 @@ export function widerrufstandMarke({ codes, konten, loeschungen }) {
   const wert = createHash("sha256").update(zeilen.sort().join("\n")).digest("hex").slice(0, 24);
   return { marke: wert, zahlen };
 }
+
+/* ==========================================================================
+   RÜCKSPRUNG DES WIDERRUFSTANDS (P0, Betreiberentscheidung 3 vom 15.12.2026; Review-Auflagen B1–B5, H3)
+   Ein Widerrufbuch wächst nur. Trägt es weniger, als schon gesehen wurde, liegt ein älterer Stand vor, und Widerrufe
+   dazwischen fehlen. Dann gilt kein Zugang mit möglicherweise widerrufenen Daten: das ganze Tor zu
+   (widerrufstand-tor.mjs; Betreiber ausgenommen, nichts wird widerrufen oder entfernt, bestehende Sitzungen 503).
+   Global, weil die Bücher allen Mandanten gemeinsam sind: Ist ihr Stand zweifelhaft, ist er es für jeden.
+
+   HÖCHSTSTAND an zwei Orten: in der Ablage (`widerrufbuch:hoechststand`) und gespiegelt im Zustandsverzeichnis
+   (`widerrufstand-hoechststand.json`), je Buch Anzahl und Buchlinie (eigene Kennung `id`). Geschrieben vom Server nach
+   jedem Schreiben eines Buchs und im Takt — nie verkleinert, nie auf eine andere Linie umgestellt. Eine neue Linie
+   beginnt allein das Werkzeug (`…-neu`, „ohne Widerrufstand“) und vermerkt sie dabei selbst.
+
+   Befunde (Quelle):
+     laufend               im Prozess gesehenes Buch kürzer (Codes bei jedem Lesen, alle Bücher im Takt) — mit Referenz
+     hoechststand          Buch kürzer als der Höchststand derselben Linie
+     linie                 Buch einer anderen Linie als vermerkt, oder Ablage und Spiegel nennen verschiedene Linien
+     hoechststand-unlesbar Höchststand (Ablage oder Spiegel) nicht lesbar
+     hoechststand-fehlt    Spiegel fehlt, die Ablage trägt einen (fehlt nur die Ablage-Hälfte oder beide: ALARM-Hinweis,
+                           Prüfung gegen die vorhandene Hälfte — Rücksicherung ohne --zustand bzw. Erstinbetriebnahme)
+     sperrvermerk          Sperrvermerk in der Ablage ohne passende Sperrdatei (gelöscht?)
+     letzte-kopie          Statuskopie des Sicherungsjobs (widerrufbuchsicherung.mjs)
+     wiederherstellung-marke  Werkzeug hat über eine Marke zurückgespielt (Gleichheit, nicht Aktualität)
+
+   SPERRE an zwei Orten: `<Zustand>/widerrufstand-sperre.json` (0600; Referenzbücher unter
+   `widerrufstand-sperre-referenz/<Zeit>/`) und Sperrvermerk `widerrufstand:sperre` in der Ablage. Fehlt eine Hälfte und
+   ist die andere offen: gesperrt und ALARM. Aufgehoben nur durch `ablage-sicherung.mjs widerrufstand-freigeben`.
+
+   GRENZE (ehrlich): Höchststand und Sperrvermerke sind nicht gesiegelt. Wer data/ UND zustand/ beschreiben kann,
+   kann jede lokale Erkennung aushebeln; ein gemeinsamer Rücksprung beider ohne äußere Referenz bleibt unerkennbar.
+   ========================================================================== */
+export const SPERRE_DATEI = "widerrufstand-sperre.json";
+export const SPERRE_REFERENZ = "widerrufstand-sperre-referenz";
+export const SPERRVERMERK = "widerrufstand:sperre";
+export const HOECHST_SPIEGEL = "widerrufstand-hoechststand.json";
+const SPERRE_FASSUNG = 1;
+/** Takt der laufenden Prüfung (ms). Fest, nicht einstellbar (Review B6: 10 s statt 30 s). */
+export const RUECKSPRUNG_TAKT_MS = 10000;
+/** Bücher, deren Höchststand verglichen wird (die Zugangsbücher; das Löschbuch hat seine eigene Kette). */
+export const HOECHST_ARTEN = Object.freeze(["codes", "konten"]);
+
+const istMap = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const stempel = (d = new Date()) => d.toISOString().replace(/[:.]/g, "-");
+
+async function zustandsOrt() {
+  const { zustandsVerzeichnis } = await import("./schluesselepoche.mjs");
+  return zustandsVerzeichnis();
+}
+
+async function buchLeser() {
+  const [{ buchLesen }, { loeschbuchLesen }] = await Promise.all([import("./widerrufbuch.mjs"), import("./loeschbuch.mjs")]);
+  return { codes: (v) => buchLesen(v), konten: (v) => kontobuchLesen(v), loeschungen: (v) => loeschbuchLesen(v) };
+}
+
+async function atomarSchreiben(datei, inhalt) {
+  const { mkdir, open, rename, rm } = await import("node:fs/promises");
+  const pfad = await import("node:path");
+  const verz = pfad.dirname(datei);
+  await mkdir(verz, { recursive: true, mode: 0o700 });
+  const tmp = `${datei}.${process.pid}.${randomBytes(8).toString("hex")}.tmp`;
+  const fh = await open(tmp, "wx", 0o600);
+  try { await fh.writeFile(inhalt); await fh.sync(); } finally { await fh.close(); }
+  try { await rename(tmp, datei); } catch (e) { await rm(tmp, { force: true }); throw e; }
+  try { const dh = await open(verz, "r"); try { await dh.sync(); } finally { await dh.close(); } } catch { /* Windows */ }
+}
+
+/** Eine JSON-Datei lesen: {lage: "fehlt"|"unlesbar"|"da", wert}. */
+async function jsonDatei(datei) {
+  const { readFile } = await import("node:fs/promises");
+  let roh;
+  try { roh = await readFile(datei, "utf8"); }
+  catch (e) { return /** @type {any} */ (e).code === "ENOENT" ? { lage: "fehlt", wert: null } : { lage: "unlesbar", wert: null }; }
+  try { const o = JSON.parse(roh); return istMap(o) ? { lage: "da", wert: o } : { lage: "unlesbar", wert: null }; }
+  catch { return { lage: "unlesbar", wert: null }; }
+}
+
+/* ---------- Sperre ---------- */
+
+/**
+ * Die festgehaltene Sperre lesen. null: keine Datei. Unlesbar oder beschädigt: `{offen: true, beschaedigt: true}`.
+ * @param {string} verz Zustandsverzeichnis
+ * @returns {Promise<null|{offen: boolean, beschaedigt?: boolean, inhalt?: any}>}
+ */
+export async function sperreLesen(verz) {
+  const pfad = await import("node:path");
+  const d = await jsonDatei(pfad.join(verz, SPERRE_DATEI));
+  if (d.lage === "fehlt") return null;
+  const o = d.wert;
+  if (!o || o.fassung !== SPERRE_FASSUNG || o.art !== "widerrufstand-sperre" || !Array.isArray(o.erkennungen))
+    return { offen: true, beschaedigt: true };
+  return { offen: !istMap(o.freigabe), inhalt: o };
+}
+
+/** Sperrvermerk der Ablage: {da: false} | {da: true, id} (unlesbar zählt als da, ohne id). @param {any} store */
+export async function sperrvermerkLesen(store) {
+  try {
+    const v = await store.get(SPERRVERMERK, { type: "json" });
+    if (v === null || v === undefined) return { da: false };
+    return { da: true, id: istMap(v) && typeof v.id === "string" ? v.id : null };
+  } catch { return { da: true, id: null }; }
+}
+
+/**
+ * Eine Erkennung festhalten (Sperre öffnen oder ergänzen), Referenzbücher ablegen, Sperrvermerk in der Ablage setzen.
+ * Wirft bei Schreibfehler der Datei (der Aufrufer meldet; das Tor im Speicher bleibt zu).
+ * @param {string} verz @param {{quelle: string, buecher?: string[], fehlend?: number}} befund
+ * @param {Record<string, any>|null} [referenz] Art → gesiegeltes Buch  @param {any} [store] Ablage für den Sperrvermerk
+ */
+export async function sperreFesthalten(verz, befund, referenz = null, store = null) {
+  const pfad = await import("node:path");
+  const { BUECHER } = await import("./widerrufbuchsicherung.mjs");
+  const jetzt = new Date();
+  let ordner = null;
+  if (referenz && Object.values(referenz).some(Boolean)) {
+    ordner = `${SPERRE_REFERENZ}/${stempel(jetzt)}`;
+    for (const [art, b] of Object.entries(referenz))
+      if (b && BUECHER[art]) await atomarSchreiben(pfad.join(verz, ordner, BUECHER[art]), JSON.stringify(b));
+  }
+  const alt = await sperreLesen(verz);
+  const basis = alt && alt.offen && !alt.beschaedigt ? alt.inhalt
+    : { fassung: SPERRE_FASSUNG, art: "widerrufstand-sperre", id: randomBytes(16).toString("hex"), seit: jetzt.toISOString(), erkennungen: [] };
+  if (typeof basis.id !== "string") basis.id = randomBytes(16).toString("hex");
+  if (alt && alt.beschaedigt) basis.vorherBeschaedigt = true;
+  basis.erkennungen.push({ zeit: jetzt.toISOString(), quelle: String(befund.quelle).slice(0, 40),
+    buecher: (befund.buecher || []).map(String), fehlend: Number(befund.fehlend) || 0, ...(ordner ? { referenz: ordner } : {}) });
+  delete basis.freigabe;
+  await atomarSchreiben(pfad.join(verz, SPERRE_DATEI), JSON.stringify(basis, null, 1));
+  if (store) await store.setJSON(SPERRVERMERK, { id: basis.id, seit: basis.seit });
+  return basis;
+}
+
+/**
+ * Freigabe vermerken (nur das Werkzeug, nach der Prüfung): zuerst Sperrvermerk der Ablage weg, dann die Datei (bleibt als
+ * Nachweis) freigegeben.
+ * @param {string} verz @param {{aktenzeichen: string, marke: string, kopien: number, zeit?: string}} f @param {any} store
+ */
+export async function sperreFreigeben(verz, f, store) {
+  const pfad = await import("node:path");
+  const s = await sperreLesen(verz);
+  let neu;
+  if (s && !s.beschaedigt) neu = { ...s.inhalt };
+  else neu = { fassung: SPERRE_FASSUNG, art: "widerrufstand-sperre", id: randomBytes(16).toString("hex"), seit: new Date().toISOString(),
+    erkennungen: [], ...(s ? { vorherBeschaedigt: true } : { ohneDatei: true }) };
+  neu.freigabe = { zeit: f.zeit || new Date().toISOString(), aktenzeichen: f.aktenzeichen, marke: f.marke, kopien: f.kopien };
+  /* Reihenfolge (Review R1): erst der Vermerk, dann die Datei. Bricht es dazwischen ab, ist die Datei noch offen: Der Start
+     sperrt und setzt den Vermerk neu; die Freigabe ist wiederholbar. */
+  await store.delete(SPERRVERMERK);
+  await atomarSchreiben(pfad.join(verz, SPERRE_DATEI), JSON.stringify(neu, null, 1));
+  return neu;
+}
+
+/* ---------- Höchststand ---------- */
+
+/** Höchststand der Ablage lesen: {lage, wert}. @param {any} store */
+export async function hoechstAblageLesen(store) {
+  const { HOECHSTSTAND } = await import("./widerrufbuchsicherung.mjs");
+  try {
+    const h = await store.get(HOECHSTSTAND, { type: "json" });
+    if (h === null || h === undefined) return { lage: "fehlt", wert: null };
+    return istMap(h) ? { lage: "da", wert: h } : { lage: "unlesbar", wert: null };
+  } catch { return { lage: "unlesbar", wert: null }; }
+}
+/** Spiegel im Zustandsverzeichnis lesen. @param {string} verz */
+export async function hoechstSpiegelLesen(verz) {
+  const pfad = await import("node:path");
+  return jsonDatei(pfad.join(verz, HOECHST_SPIEGEL));
+}
+
+/**
+ * Beide Hälften zu einem Vergleichswert: je Buch die größte Zahl derselben Linie. Nennen beide verschiedene Linien:
+ * `konflikt`. Ältere Vermerke ohne Linie zählen nur mit ihrer Zahl.
+ * @param {any[]} haelften @returns {{wert: Record<string, any>, konflikt: string[]}}
+ */
+export function hoechstVereinen(haelften) {
+  /** @type {Record<string, any>} */ const wert = { buch: {} };
+  /** @type {string[]} */ const konflikt = [];
+  for (const art of HOECHST_ARTEN) {
+    let linie = null, zahl = null;
+    for (const h of haelften) {
+      if (!istMap(h)) continue;
+      const l = istMap(h.buch) && typeof h.buch[art] === "string" ? h.buch[art] : null;
+      if (l && linie && l !== linie) { if (!konflikt.includes(art)) konflikt.push(art); continue; }
+      if (l) linie = l;
+      if (Number.isInteger(h[art])) zahl = Math.max(zahl ?? 0, h[art]);
+    }
+    if (linie) wert.buch[art] = linie;
+    if (zahl !== null) wert[art] = zahl;
+  }
+  return { wert, konflikt };
+}
+
+/**
+ * Bücher gegen den Vergleichswert: Linie abweichend oder weniger Einträge?
+ * @param {any} wert @param {Record<string, any>} buecher @param {(b: any, art: any) => number} eintragZahl
+ * @param {Record<string, string>} BUECHER
+ * @returns {{linie: string[], fehlend: number, buecher: string[]}}
+ */
+export function hoechstPruefen(wert, buecher, eintragZahl, BUECHER) {
+  /** @type {string[]} */ const linie = [];
+  /** @type {string[]} */ const welche = [];
+  let fehlend = 0;
+  for (const art of HOECHST_ARTEN) {
+    const b = buecher[art];
+    if (!b || !istMap(wert)) continue;
+    const l = istMap(wert.buch) ? wert.buch[art] : undefined;
+    if (typeof l === "string" && l !== b.id) { linie.push(BUECHER[art]); continue; }
+    if (Number.isInteger(wert[art]) && wert[art] > eintragZahl(b, art)) { fehlend += wert[art] - eintragZahl(b, art); welche.push(BUECHER[art]); }
+  }
+  return { linie, fehlend, buecher: welche };
+}
+
+/**
+ * Neuer Vergleichswert nach dem Stand der Bücher: je Buch derselben Linie das Maximum. Andere Linie: unverändert (das
+ * ist ein Befund, kein Neubeginn) — außer für `neueLinie` (nur das Werkzeug).
+ * @param {any} wert @param {Record<string, any>} buecher @param {(b: any, art: any) => number} eintragZahl
+ * @param {string[]} [neueLinie]
+ */
+export function hoechstNachziehen(wert, buecher, eintragZahl, neueLinie = []) {
+  const neu = istMap(wert) ? { ...wert, buch: istMap(wert.buch) ? { ...wert.buch } : {} } : { buch: {} };
+  for (const art of HOECHST_ARTEN) {
+    const b = buecher[art];
+    if (!b || typeof b.id !== "string") continue;
+    const z = eintragZahl(b, art);
+    if (neueLinie.includes(art)) { neu.buch[art] = b.id; neu[art] = z; continue; }
+    const l = neu.buch[art];
+    if (typeof l === "string" && l !== b.id) continue;
+    neu.buch[art] = b.id;
+    neu[art] = Math.max(Number.isInteger(neu[art]) ? neu[art] : 0, z);
+  }
+  return neu;
+}
+const jsonGleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Beide Hälften schreiben (Ablage und Spiegel), nur wenn sich etwas ändert.
+ * @param {any} store @param {string} verz @param {any} neu @param {{ablage: any, spiegel: any}} alt
+ */
+export async function hoechstSchreiben(store, verz, neu, alt) {
+  const pfad = await import("node:path");
+  const { HOECHSTSTAND } = await import("./widerrufbuchsicherung.mjs");
+  if (!jsonGleich(neu, alt.spiegel)) await atomarSchreiben(pfad.join(verz, HOECHST_SPIEGEL), JSON.stringify(neu));
+  const ablage = istMap(alt.ablage) ? { ...alt.ablage, ...neu } : neu;   // andere Felder (z. B. loeschungen) bleiben
+  if (!jsonGleich(ablage, alt.ablage)) await store.setJSON(HOECHSTSTAND, ablage);
+}
+
+/** Höchstens so lange gilt ein unverändertes Buch als gelesen (dann wieder voll mit Siegelprüfung). */
+export const GEMERKT_HOECHSTENS_MS = 60000;
+/** @type {Map<string, {ino: number, size: number, mtimeMs: number, ctimeMs: number, zeit: number, buch: any}>} */
+const gemerkt = new Map();
+/**
+ * Ein Buch lesen — unverändert (gleiche inode, Größe, Änderungs- und Statuszeit) und vor weniger als 60 s voll gelesen:
+ * das gemerkte Ergebnis (Review R4: der Takt soll große Bücher nicht alle 10 s mit Siegelprüfung lesen). Jede Änderung,
+ * ein Ersetzen (andere inode) und jeder Fehler lesen voll; nur erfolgreich gelesene Bücher werden gemerkt.
+ * @param {string} verz @param {string} art @param {(v: string) => Promise<any>} lies @param {number} [jetzt]
+ */
+export async function buchGemerkt(verz, art, lies, jetzt = Date.now()) {
+  const pfad = await import("node:path");
+  const { stat } = await import("node:fs/promises");
+  const { BUECHER } = await import("./widerrufbuchsicherung.mjs");
+  const datei = pfad.join(verz, BUECHER[/** @type {"codes"} */ (art)]);
+  let st = null;
+  try { st = await stat(datei); } catch { st = null; }
+  const m = gemerkt.get(datei);
+  if (st && m && m.ino === st.ino && m.size === st.size && m.mtimeMs === st.mtimeMs && m.ctimeMs === st.ctimeMs
+    && jetzt - m.zeit >= 0 && jetzt - m.zeit < GEMERKT_HOECHSTENS_MS) return m.buch;
+  gemerkt.delete(datei);
+  const buch = await lies(verz);
+  if (st && buch) gemerkt.set(datei, { ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, zeit: jetzt, buch });
+  return buch;
+}
+
+/** Die Bücher eines Zustandsverzeichnisses, ohne zu werfen (nicht lesbar: null — das melden die Bücher selbst). */
+async function buecherOhneFehler(verz, { merken = false } = {}) {
+  const leser = await buchLeser();
+  /** @type {Record<string, any>} */ const aus = {};
+  for (const [art, lies] of Object.entries(leser)) {
+    try { aus[art] = merken ? await buchGemerkt(verz, art, lies) : await lies(verz); } catch { aus[art] = null; }
+  }
+  return aus;
+}
+
+/**
+ * Nur Bücher, die zur Ablage gehören (Anker in `ids`), werden mit dem Höchststand verglichen. Ein fremdes Buch weist seine
+ * eigene Ankerprüfung ab (503, ohne bleibende Sperre); eine zurückgelegte ältere Linie trägt den Anker weiter und wird
+ * hier als Befund erkannt (Review B3).
+ * @param {any} store @param {Record<string, any>} buecher
+ */
+async function zurAblage(store, buecher) {
+  const [{ ANKER_SCHLUESSEL }, { KONTOBUCH_ANKER }] = await Promise.all([import("./widerrufbuch.mjs"), import("./kontowiderrufbuch.mjs")]);
+  /** @type {Record<string, string>} */ const anker = { codes: ANKER_SCHLUESSEL, konten: KONTOBUCH_ANKER };
+  /** @type {Record<string, any>} */ const aus = { ...buecher };
+  for (const art of HOECHST_ARTEN) {
+    const b = buecher[art];
+    if (!b) continue;
+    let a = null;
+    try { a = await store.get(anker[art], { type: "json" }); } catch { a = null; }
+    if (istMap(a) && typeof a.id === "string" && !(Array.isArray(b.ids) && b.ids.includes(a.id))) aus[art] = null;
+  }
+  return aus;
+}
+
+/* ---------- Server ---------- */
+
+/** @type {{verz: string, buecher: Record<string, any>}|null} */
+let zuletzt = null;
+let ueberwachung = /** @type {any} */ (null);
+let festhaltenAngemeldet = false;
+/** @type {any} */ let ablage = null;
+/** Hinweis „Erstinbetriebnahme“ nur einmal je Prozess. */
+let erstHinweis = false;
+
+/** Fehlt in `aktuell` etwas aus `vorher`? */
+async function fehlendJeBuch(aktuell, vorher) {
+  const { fehlendeEintraege, BUECHER } = await import("./widerrufbuchsicherung.mjs");
+  const { buchFehlend } = await import("./widerrufbuch.mjs");
+  let fehlend = 0;
+  /** @type {string[]} */ const welche = [];
+  for (const art of Object.keys(BUECHER)) {
+    const v = vorher[art];
+    if (!v) continue;
+    const a = aktuell[art];
+    /* Fehlt das Buch oder ist es nicht lesbar, sperrt es selbst (503); das ist kein Rücksprung. */
+    if (!a) continue;
+    let f;
+    if (art === "codes") f = buchFehlend(a, v);
+    else if (typeof v.id === "string" && typeof a.id === "string" && v.id !== a.id) f = 1;
+    else f = fehlendeEintraege(a, v, /** @type {any} */ (art));
+    if (f > 0) { fehlend += f; welche.push(BUECHER[art]); }
+  }
+  return { fehlend, buecher: welche };
+}
+
+/** Festhalten anmelden (einmal je Prozess): Sperrdatei + Sperrvermerk, Referenz nur bei laufender Erkennung, Protokoll. */
+async function festhaltenAnmelden() {
+  if (festhaltenAngemeldet) return;
+  festhaltenAngemeldet = true;
+  const { widerrufstandBeiRuecksprungFesthalten } = await import("./widerrufstand-tor.mjs");
+  widerrufstandBeiRuecksprungFesthalten(async (r) => {
+    if (r.quelle === "festgehalten") return;
+    try {
+      const verz = await zustandsOrt();
+      /* Das zuletzt Gesehene ist nur bei einer Erkennung im laufenden Betrieb eine Referenz; beim Start sind es die
+         Bücher, deren Stand gerade zweifelhaft ist. */
+      const laufend = r.quelle === "laufend" && zuletzt && zuletzt.verz === verz;
+      const referenz = { ...(laufend ? zuletzt.buecher : {}), ...(r.referenz || {}) };
+      await sperreFesthalten(verz, r, referenz, ablage);
+    } catch (e) {
+      console.error(`FEHLER Widerrufstand: Sperre nach Rücksprung nicht vollständig festgehalten (${/** @type {Error} */ (e).message || e}) — `
+        + "sie gilt bis zum Neustart; danach nur, wenn der Rücksprung erneut erkannt wird.");
+    }
+    await protokoll("widerrufstand", "system", "fehler",
+      `Rücksprung des Widerrufstands (${r.quelle}): ${r.fehlend} Einträge fehlen in ${r.buecher.join(", ") || "-"}; Zugänge gesperrt`,
+      { weg: "widerrufstand-ruecksprung" }).catch(() => {});
+  });
+}
+
+/**
+ * Serverstart, VOR dem Start der Bücher (die sammeln aus der Ablage nach und verdeckten den Befund): Sperre (Datei und
+ * Vermerk), Höchststand (Ablage und Spiegel) gegen die Bücher, Ausgangsstand für die laufende Prüfung.
+ * @param {any} store
+ * @returns {Promise<{gesperrt: boolean, quelle?: string, fehlend?: number, buecher?: string[], hinweis?: string, hinweisArt?: string}>}
+ */
+export async function widerrufstandRuecksprungBeimStart(store) {
+  const { widerrufstandRuecksprungSperren } = await import("./widerrufstand-tor.mjs");
+  const { eintragZahl, BUECHER } = await import("./widerrufbuchsicherung.mjs");
+  ablage = store;
+  await festhaltenAnmelden();
+  const verz = await zustandsOrt();
+  const buecher = await buecherOhneFehler(verz);
+  zuletzt = { verz, buecher };
+  const sperren = (/** @type {any} */ b) => { widerrufstandRuecksprungSperren(b); return { gesperrt: true, ...b }; };
+
+  const s = await sperreLesen(verz);
+  const v = await sperrvermerkLesen(store);
+  if (s && s.offen) {
+    /* Schon festgehalten: nur das Tor (eine unlesbare Datei wird lesbar neu geschrieben); fehlt der Vermerk, nachtragen. */
+    if (!v.da && !s.beschaedigt) await store.setJSON(SPERRVERMERK, { id: s.inhalt.id, seit: s.inhalt.seit }).catch(() => {});
+    return sperren({ quelle: s.beschaedigt ? "sperre-unlesbar" : "festgehalten", buecher: [], fehlend: 0 });
+  }
+  /* Review R1: Ein vorhandener Vermerk sperrt IMMER — auch wenn die Datei „freigegeben“ sagt (ein Edit der Datei genügt
+     nicht). Die Freigabe löscht zuerst den Vermerk. */
+  if (v.da) return sperren({ quelle: "sperrvermerk", buecher: [], fehlend: 0 });
+
+  const ha = await hoechstAblageLesen(store), hz = await hoechstSpiegelLesen(verz);
+  if (ha.lage === "unlesbar" || hz.lage === "unlesbar")
+    return sperren({ quelle: "hoechststand-unlesbar", buecher: [], fehlend: 0 });
+  const neuesFormat = (/** @type {any} */ h) => istMap(h) && istMap(h.buch) && Object.keys(h.buch).length > 0;
+  /* Spiegel weg, Ablage trägt ihn: Der Zustand (mit den Büchern) wurde angefasst — sperren. Ablage-Hälfte weg, Spiegel da:
+     auch nach einer Rücksicherung der Ablage ohne --zustand; die Bücher liegen beim Spiegel und werden gegen ihn
+     geprüft — ALARM-Hinweis, keine Sperre. */
+  if (hz.lage === "fehlt" && neuesFormat(ha.wert))
+    return sperren({ quelle: "hoechststand-fehlt", buecher: [], fehlend: 0 });
+  const { wert, konflikt } = hoechstVereinen([ha.wert, hz.wert]);
+  if (konflikt.length) return sperren({ quelle: "linie", buecher: konflikt.map((a) => BUECHER[a]), fehlend: 0 });
+  const p = hoechstPruefen(wert, await zurAblage(store, buecher), eintragZahl, BUECHER);
+  if (p.linie.length) return sperren({ quelle: "linie", buecher: p.linie, fehlend: 0 });
+  if (p.fehlend > 0) return sperren({ quelle: "hoechststand", buecher: p.buecher, fehlend: p.fehlend });
+  if (ha.lage === "fehlt" && hz.lage === "da")
+    return { gesperrt: false, hinweisArt: "ablage-haelfte-fehlt", hinweis: "Höchststand fehlt in der Ablage — geprüft gegen den "
+      + "Spiegel im Zustand, ohne Befund; er wird neu angelegt." };
+  if (ha.lage === "fehlt" && hz.lage === "fehlt" && HOECHST_ARTEN.some((a) => buecher[a] && eintragZahl(buecher[a], /** @type {any} */ (a)) > 0) && !erstHinweis) {
+    erstHinweis = true;
+    return { gesperrt: false, hinweisArt: "beide-fehlen", hinweis: "Höchststand fehlt in Ablage und Zustand (Erstinbetriebnahme dieser Prüfung oder beide gelöscht) — "
+      + "er wird jetzt angelegt; ein Rücksprung vor diesem Start ist nicht ausgeschlossen." };
+  }
+  return { gesperrt: false };
+}
+
+/**
+ * Ein Durchgang der laufenden Prüfung: Bücher gegen das zuletzt Gesehene, die Statuskopie des Jobs (wenn eingerichtet)
+ * und den Höchststand; ohne Befund den Höchststand an beiden Orten nachziehen.
+ * @param {any} store
+ */
+export async function widerrufstandRuecksprungPruefen(store) {
+  const { widerrufstandRuecksprungSperren, widerrufstandRuecksprung } = await import("./widerrufstand-tor.mjs");
+  const W = await import("./widerrufbuchsicherung.mjs");
+  const verz = await zustandsOrt();
+  const jetzt = await buecherOhneFehler(verz, { merken: true });
+  if (zuletzt && zuletzt.verz === verz) {
+    const f = await fehlendJeBuch(jetzt, zuletzt.buecher);
+    if (f.fehlend > 0) {
+      widerrufstandRuecksprungSperren({ quelle: "laufend", buecher: f.buecher, fehlend: f.fehlend, referenz: zuletzt.buecher });
+      return;
+    }
+  }
+  /* Nicht lesbare Bücher ersetzen den Ausgangsstand nicht (das melden die Bücher selbst, 503). */
+  const naechst = { ...(zuletzt && zuletzt.verz === verz ? zuletzt.buecher : {}) };
+  for (const [art, b] of Object.entries(jetzt)) if (b) naechst[art] = b;
+  zuletzt = { verz, buecher: naechst };
+  if ((process.env[W.STATUS_VARIABLE] || "").trim()) {
+    const rs = await W.zustandRuecksprungPruefen().catch(() => null);
+    if (rs && rs.fehlend > 0) { widerrufstandRuecksprungSperren({ quelle: "letzte-kopie", buecher: rs.buecher, fehlend: rs.fehlend }); return; }
+  }
+  if (widerrufstandRuecksprung()) return;
+  const ha = await hoechstAblageLesen(store), hz = await hoechstSpiegelLesen(verz);
+  if (ha.lage === "unlesbar" || hz.lage === "unlesbar") {
+    widerrufstandRuecksprungSperren({ quelle: "hoechststand-unlesbar", buecher: [], fehlend: 0 });
+    return;
+  }
+  const { wert, konflikt } = hoechstVereinen([ha.wert, hz.wert]);
+  const passend = await zurAblage(store, jetzt);
+  const p = hoechstPruefen(wert, passend, W.eintragZahl, W.BUECHER);
+  if (konflikt.length || p.linie.length) {
+    widerrufstandRuecksprungSperren({ quelle: "linie", buecher: p.linie.length ? p.linie : konflikt.map((a) => W.BUECHER[a]), fehlend: 0 });
+    return;
+  }
+  if (p.fehlend > 0) { widerrufstandRuecksprungSperren({ quelle: "hoechststand", buecher: p.buecher, fehlend: p.fehlend }); return; }
+  await hoechstSchreiben(store, verz, hoechstNachziehen(wert, passend, W.eintragZahl), { ablage: ha.wert, spiegel: hz.wert });
+}
+
+/**
+ * Laufende Prüfung starten (nach dem Start der Bücher): ein Durchgang sofort, dann im Takt und nach jedem Schreiben eines
+ * Buchs (widerrufstandBuchGeschrieben, Review B5).
+ * @param {any} store @param {{takt?: number}} [o] @returns {() => void} anhalten
+ */
+export function widerrufstandRuecksprungUeberwachen(store, { takt = RUECKSPRUNG_TAKT_MS } = {}) {
+  if (ueberwachung) clearInterval(ueberwachung);
+  ablage = store;
+  let laeuft = false, nochmal = false;
+  const lauf = async () => {
+    if (laeuft) { nochmal = true; return; }
+    laeuft = true;
+    try {
+      do { nochmal = false; await widerrufstandRuecksprungPruefen(store); } while (nochmal);
+    } catch (e) { console.error(`WARNUNG Widerrufstand: Rücksprungprüfung gescheitert (${/** @type {Error} */ (e).message || e})`); }
+    finally { laeuft = false; }
+  };
+  void lauf();
+  ueberwachung = setInterval(lauf, takt);
+  if (ueberwachung.unref) ueberwachung.unref();
+  let abmelden = () => {};
+  void import("./widerrufstand-tor.mjs").then((t) => { abmelden = t.widerrufstandBeiBuchGeschrieben(lauf); });
+  return () => { clearInterval(ueberwachung); ueberwachung = null; abmelden(); };
+}
+
+/**
+ * Review R3: Fehlt nur der Höchststand der Ablage, nach dem Start der Bücher einordnen, welche Lage es ist. Haben die
+ * Bücher aus der Ablage etwas eingesammelt, kannte die Ablage Widerrufe, die die Bücher (und ihr Spiegel) nicht trugen:
+ * Der Zustand ist möglicherweise älter als die Ablage (zurückgelegt; der gelöschte Ablage-Höchststand hätte es gezeigt).
+ * Sonst trugen die Bücher alles aus der Ablage: Rückweg (älteres data/) oder gelöschter Ablage-Höchststand.
+ * Keine Sperre (die Ablage-Widerrufe sind eingesammelt); Warnung auf /gesund für die Laufzeit des Prozesses — außer bei
+ * Erstinbetriebnahme/Upgrade (beide Hälften fehlen, nichts eingesammelt): dort nur die Logzeile.
+ * @param {{hinweisArt?: string}} start @param {{eingesammelt: number}} buecher
+ * @returns {Promise<string|null>} die ALARM-Zeile
+ */
+export async function widerrufstandHinweisEinordnen(start, { eingesammelt }) {
+  if (start.hinweisArt !== "ablage-haelfte-fehlt" && start.hinweisArt !== "beide-fehlen") return null;
+  const { widerrufstandHinweisSetzen } = await import("./widerrufstand-tor.mjs");
+  const beide = start.hinweisArt === "beide-fehlen";
+  const text = eingesammelt > 0
+    ? `Höchststand fehlt in der Ablage${beide ? " und im Zustand" : ""}, und die Ablage kannte ${eingesammelt} Widerrufe, die die `
+      + "Bücher nicht trugen (jetzt eingesammelt): Zustand möglicherweise älter als die Ablage. Bücher mit widerrufbuch-pruefen "
+      + "gegen die jüngste Kopie außer Haus prüfen (BETRIEBSHANDBUCH.md §5.2a)."
+    : beide
+      ? "Höchststand fehlt in Ablage und Zustand (Erstinbetriebnahme dieser Prüfung oder beide gelöscht); er wird jetzt angelegt."
+      : "Höchststand fehlt in der Ablage, die Bücher tragen alles aus der Ablage: Rückweg (älteres data/ zurückgelegt) oder "
+        + "Höchststand der Ablage gelöscht; geprüft gegen den Spiegel im Zustand, er wird neu angelegt.";
+  /* Erstinbetriebnahme bzw. Upgrade (beide fehlen, nichts eingesammelt): nur die Logzeile, kein Fehlalarm auf /gesund. */
+  if (beide && eingesammelt === 0) return text;
+  widerrufstandHinweisSetzen(text);
+  await protokoll("widerrufstand", "system", "warnung", `Widerrufstand: ${text}`, { weg: "widerrufstand-hinweis" }).catch(() => {});
+  return text;
+}
+
+/** Nur Prüfungen: Ausgangsstand vergessen. */
+export function widerrufstandRuecksprungVergessen() {
+  if (ueberwachung) clearInterval(ueberwachung);
+  ueberwachung = null; zuletzt = null; festhaltenAngemeldet = false; ablage = null; erstHinweis = false; gemerkt.clear();
+}
