@@ -7,6 +7,7 @@ import { readFile, writeFile, rm, mkdtemp, cp, readdir } from "node:fs/promises"
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { aufbauen, adresse, GUT } from "./hilfen/szenario.mjs";
 
 /* Für den Abbruch mitten im Ablauf: die Code-Erzeugung kann auf Ansage scheitern. */
@@ -2291,6 +2292,8 @@ describe("Mutationsprüfung mu1: Ausführung und Entsperren im Einzelnen", () =>
   }, LIMIT);
 });
 
+const sha256kurz = (t) => createHash("sha256").update(String(t)).digest("hex").slice(0, 10);
+
 describe("Mutationsprüfung mu1: Entsperren und Konto-Zuordnung, weitere Fälle", () => {
   it("Entsperren: ein Konto, das nie angenommen wurde (eingeladen), ist kein ruhender Zugang", async () => {
     const l = await betrieb("mu1-eingeladen", { zwei: false, kontoP2: true });
@@ -2317,8 +2320,15 @@ describe("Mutationsprüfung mu1: Entsperren und Konto-Zuordnung, weitere Fälle"
       person: "p_2", betrieb: mandantId === "m1" ? 0 : 1, mandantId, ersteinrichtung: { bis, pruefwert: "x".repeat(64) } });
     await ec("MU1E-IGEN-0001", "m1");
     await ec("MU1E-FREM-0002", "m2");
+    /* Abgelaufen und im Widerrufbuch: beide zählen nicht als offen. */
+    await KO.kontoSchreiben(Z.laden(), SCH.ablageSchluessel("MU1E-ABGL-0003"), { name: "p_2", bestand: l.raum, rolle: "leitung", person: "p_2",
+      betrieb: 0, mandantId: "m1", ersteinrichtung: { bis: new Date(Date.now() - 3_600_000).toISOString(), pruefwert: "x".repeat(64) } });
+    await ec("MU1E-WIDR-0004", "m1");
+    const WB = await import("../server/lib/widerrufbuch.mjs");
+    await WB.widerrufen(Z.laden(), [SCH.ablageSchluessel("MU1E-WIDR-0004")], "pruefung");
     const plan = await L.planErmitteln(Z.laden(), { raum: l.raum, mandantId: "m1", personId: "p_2", art: "entsperren", anfrageAm: HEUTE });
     expect(plan.ersteinrichtung, JSON.stringify(plan.ersteinrichtung)).toHaveLength(1);
+    expect(plan.ersteinrichtung[0].kennung).toBe(sha256kurz(SCH.ablageSchluessel("MU1E-IGEN-0001")));
   }, LIMIT);
 
   it("ein neu erteilter Leitungscode bekommt eine Frist für die erste Anmeldung", async () => {
