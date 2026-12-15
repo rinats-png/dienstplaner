@@ -6,7 +6,7 @@
 #  AUSSCHLIESSLICH die Messcontainer (Namen vm-saat, vm-server, vm-last, vm-werkzeug). Sie liest weder
 #  Umgebung noch Logs noch Daten der Produktion; von docker nur `inspect --format` mit festen Feldern.
 #
-#  Aufruf:  wache.sh --basis /opt/apps/centric-vm-messung [--max-sekunden 10800]
+#  Aufruf:  wache.sh --basis <Messordner> [--max-sekunden 10800]
 #  Start verweigert (Exit 4): es läuft schon eine Wache (flock auf ergebnisse/wache.lock) oder ein ABBRUCH ist nicht geklärt
 #  (ablauf.sh abbruch-quittieren). Selbsttest beim Start, fail-closed: unlesbare oder unplausible Quellen (cgroup der
 #  Produktion einschließlich Druckdateien, /proc/stat, /proc/meminfo mit MemAvailable, /proc/pressure/*) sind ein ABBRUCH,

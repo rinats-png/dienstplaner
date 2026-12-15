@@ -25,7 +25,7 @@ ALARM_STATUS_VERZ="$HOME/sicherung"
 ALARM_PROD_ENV="/opt/apps/centric-dienstplanung/.env"
 ALARM_CONTAINER="centric-dp-web"
 ALARM_IMAGE=""
-ALARM_REPO="$HOME/widerrufbuch-restic-repo"
+ALARM_REPO="$HOME/sicherungsarchiv"   # Platzhalter: bei ALARM_LAGEBERICHT_VEROEFFENTLICHEN=ja den echten Pfad in alarm.env setzen
 ALARM_LAGEBERICHT_VEROEFFENTLICHEN="nein"
 ALARM_SCHLUESSEL="ja"
 ALARM_DATEN="/opt/apps/centric-dienstplanung/data"
