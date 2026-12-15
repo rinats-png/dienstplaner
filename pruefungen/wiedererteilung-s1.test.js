@@ -1876,3 +1876,60 @@ describe("Mutationsprüfung mu1: Zustimmungsfrist und Umgebung", () => {
     expect(await L.betreiberNachweis(Z.laden(), { code: gut.code, totp: gut.totp })).toBe(String(gut.schluessel).slice(-8));
   }, LIMIT);
 });
+
+/* mu1, Teil 2: Zugänge des Betriebs, Kanäle und Lesefehler des Widerrufstands in der Planung des Werkzeugs. */
+describe("Mutationsprüfung mu1: Planung des Werkzeugs, Zugänge und Kanäle", () => {
+  it("ein Zugang derselben Personenkennung in einem anderen Betrieb des Raums zählt weder als geltend noch wird er beendet", async () => {
+    const l = await betrieb("mu1-fremderbetrieb");
+    await versehen(l);
+    const fremd = SCH.ablageSchluessel("fremd-mu1-fremderbetrieb-1846");
+    await KO.kontoSchreiben(Z.laden(), fremd, { name: "p_2", bestand: l.raum, rolle: "leitung", person: "p_2", betrieb: 1, mandantId: "m-fremd" });
+    const v = await vorschau({ raum: l.raum });
+    expect(v.ok, v.text).toBe(true);
+    const { r } = await erteilen({ raum: l.raum });
+    expect(r.ok, r.text).toBe(true);
+    expect((await KO.kontoLesenStreng(Z.laden(), fremd)).gesperrt, "der Zugang des anderen Betriebs bleibt, wie er war").toBeFalsy();
+  }, LIMIT);
+
+  it("ein Zugang, der nur im Widerrufbuch steht (ohne Sperrvermerk in der Ablage), gilt als beendet", async () => {
+    const l = await betrieb("mu1-nurbuch");
+    await versehen(l);
+    const schl = SCH.ablageSchluessel(l.code);
+    const konto = await KO.kontoLesenStreng(Z.laden(), schl);
+    expect(konto.gesperrt, "Ausgangslage: die Rückkehr hat den alten Zugang gesperrt").toBe(true);
+    const { gesperrt, ...ohne } = konto;
+    await KO.kontoSchreiben(Z.laden(), schl, ohne);
+    const v = await vorschau({ raum: l.raum });
+    expect(v.ok, v.text).toBe(true);
+  }, LIMIT);
+
+  it("ein hinterlegter Rückrufweg bei der betroffenen Person selbst ist kein Kanal; bei einer anderen Person schon", async () => {
+    const l = await betrieb("mu1-kanal", { zwei: false, kontoP2: true });
+    await versehen(l);
+    const alt = Date.now() - 30 * TAG;
+    const fuer = async (person, bezug) => {
+      const w = await V.rueckrufwegHinterlegen(Z.laden(), { raum: l.raum, mandantId: "m1", betrieb: 0, art: "telefon", bezug, person, von: "betreiber:x", ms: alt });
+      expect(w.ok, JSON.stringify(w)).toBe(true);
+      expect((await V.rueckrufwegBestaetigen(Z.laden(), { id: w.id, von: "p_9", ms: alt })).ok).toBe(true);
+      return w;
+    };
+    const selbst = await fuer("p_2", "V-mu1/1");
+    const andere = await fuer("inhaber", "V-mu1/2");
+    const v = await vorschau({ raum: l.raum });
+    expect(v.ok, v.text).toBe(true);
+    expect(kanaele(v)).toContain(`rueckruf:${andere.id}`);
+    expect(kanaele(v), "die betroffene Person bestätigt sich nicht selbst").not.toContain(`rueckruf:${selbst.id}`);
+  }, LIMIT);
+
+  it("ist der Widerrufstand der Personen nicht lesbar, wird nichts erteilt (die Planung weist ab)", async () => {
+    const l = await betrieb("mu1-standunlesbar");
+    await versehen(l);
+    const wunsch = { raum: l.raum, mandantId: "m1", personId: "p_2", art: "code", anfrageAm: HEUTE };
+    const KB = await import("../server/lib/kontowiderrufbuch.mjs");
+    const spion = vi.spyOn(KB, "kontobuchGeprueft").mockRejectedValue(new Error("unlesbar"));
+    try {
+      await expect(L.planErmitteln(Z.laden(), wunsch)).rejects.toThrow(/Der Widerrufstand der Personen ist nicht lesbar\. Nichts erteilt oder entsperrt\./);
+    } finally { spion.mockRestore(); }
+    expect((await L.planErmitteln(Z.laden(), wunsch)).abdruck, "Gegenprobe: wieder lesbar").toBeTruthy();
+  }, LIMIT);
+});
