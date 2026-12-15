@@ -272,7 +272,7 @@ export const monatText = (monat) => (MONAT.test(String(monat))
 const monatDesSchluessels = (k) => monatVon(String(k).split("|")[1] || "");
 /** Gehört der Schlüssel zum Monat? Vorfilter ohne Regex (der Teil nach dem ersten „|" beginnt mit dem Monat), dann
     dieselbe Regel wie monatDesSchluessels — Abschluss und Wiederöffnen laufen über alle Ist-Schlüssel aller Monate
-    (WP-16 Nachtrag, Messmatrix: 400 Personen × 36 Monate). */
+    (WP-16 Nachtrag). */
 const imMonat = (k, monat) => {
   const s = String(k); const i = s.indexOf("|");
   return i >= 0 && s.startsWith(monat, i + 1) && monatDesSchluessels(s) === monat;
