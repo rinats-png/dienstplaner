@@ -876,7 +876,7 @@ nie übergangen: Sie sperrt `entsperren` für alle Zugänge, bis sie mit dem Wer
 weist ab und nennt „eine unlesbare Zeile“. Häufigste Ursache ist ein Abriss nach Absturz oder bei vollem Datenträger (die
 letzte Zeile endet ohne Zeilenende); ein Speicherfehler oder eine Veränderung ist ebenfalls möglich. Die Datei **nie von
 Hand** bearbeiten, kürzen oder die Zeile löschen: Das wäre eine nicht erkennbare Manipulation des Nachweises und kein
-Reparaturweg (technisch verkürzt Löschen die Sperre; siehe „Restgrenze“ unten). Server stoppen, dann im Bild (Betreibercode und Code aus der App werden abgefragt, wie bei §5.1a):
+Reparaturweg (siehe „Grenze der Nachweiskraft“ unten). Server stoppen, dann im Bild (Betreibercode und Code aus der App werden abgefragt, wie bei §5.1a):
 
     docker compose run --rm --no-deps centric-dp-web node server/werkzeug/widerrufprotokoll-reparieren.mjs befund [--kopie <Datei>]
     docker compose run --rm --no-deps centric-dp-web node server/werkzeug/widerrufprotokoll-reparieren.mjs reparieren \
@@ -925,12 +925,10 @@ Reparaturweg (technisch verkürzt Löschen die Sperre; siehe „Restgrenze“ un
 - **Zeilen ohne Weg.** Die Rücksprung-Freigabe (`widerrufstand-freigeben`) schreibt Zeilen ohne Feld Weg. Sie sind heil und
   ohne Wirkung auf die Sperre; ist eine solche Zeile beschädigt, bindet eine Kopiezeile bei gleicher Länge nie (die Kopiezeile
   muss Zeit, Befehl und Weg tragen), das Anfangsstück mit vollständiger Zeit und die Folgezeile bleiben möglich.
-- **Restgrenze.** Die Zeilen der Datei sind nicht gesiegelt und nicht verkettet; das Siegel schützt nur die Vermerke. Wer
-  Schreibzugriff auf die Datei hat, kann eine Zeile oder die ganze Datei löschen oder eine Zeit ändern und so die Sperre
-  verkürzen, ohne dass es erkennbar ist (das war schon vor dieser Änderung so). Abgemildert wird das nur dadurch, dass der
-  Lauf „ohne Widerrufstand“ jeden Zugang selbst kennzeichnet (in `data/`). Eine HMAC-Kette über die Zeilen wäre die
-  technische Lösung und ist eine spätere Betreiberentscheidung. Die Auswertung ist bei sehr vielen beschädigten Zeilen
-  langsam (quadratisch); das betrifft nur die Werkzeuge, nicht den Server.
+- **Grenze der Nachweiskraft.** Die Zeilen der Datei sind nicht gesiegelt und nicht verkettet; das Siegel schützt nur die
+  Vermerke. Schreibzugriff auf die Ablage ist gleichbedeutend mit Betreiberrechten: Der Zugriff auf `zustand/` ist
+  entsprechend zu beschränken, die Datei gehört mit `zustand/` in die Sicherung. Eine Verkettung der Zeilen wäre eine spätere Betreiberentscheidung.
+  Die Auswertung dauert bei sehr vielen beschädigten Zeilen länger; das betrifft nur die Werkzeuge, nicht den Server.
 - Danach Server starten. Was später in die Datei geschrieben wird, beginnt nach einem Abriss auf einer eigenen Zeile; die
   beschädigte Zeile bleibt als Zeile mit Vermerk stehen und darf nie nachträglich verändert werden (der Vermerk verfiele).
 
@@ -1530,3 +1528,21 @@ Koordinators. Kein Schalter — die Regel gilt immer.
   - Ein Stapel mit der eigenen Zeile wird ganz abgewiesen; die Oberfläche zeigt „Eigene Zeit: bitte Korrektur beantragen“ als
     Grund (Leiste „Regel“). Die übrigen Zeilen werden nicht gespeichert (der Speicherweg ist ganz oder gar nicht).
   - Ein verbrauchter Faktor-Code vor 404/`KEINE_KLAERUNG` bleibt bewusst so (gegen Code-Proben).
+
+## 11. Betreiberwerte außerhalb des Repositorys
+
+Werkzeuge, die einen Zugang oder einen Ablageort des Betriebs brauchen, enthalten im Repository nur neutrale Beispielwerte. Der
+Betreiber setzt die echten Werte in seiner eigenen Umgebung (Profil der Shell oder eine Datei außerhalb des Repositorys, nicht
+versioniert, nur für den Betreiber lesbar); sie gehören nicht in Tests, Beispiele, Skriptköpfe oder Berichte des Repositorys.
+
+| Variable | Wirkung | Vorgabe im Repository |
+|---|---|---|
+| `CENTRIC_VM_SSH` | SSH-Alias des Messziels (Eintrag in `~/.ssh/config`) für `werkzeug/vps-messung/vorlage-pruefen.mjs` | `mess-ziel` |
+| `CENTRIC_VM_BASIS` | Messordner auf dem Server (Name beginnt mit `centric-vm`); auf dem Server ohne Angabe der Ordner oberhalb von `kit/` des übertragenen Pakets | `/opt/apps/centric-vm-beispiel` |
+| `CENTRIC_VM_ABLAGE` | Ablage auf dem Lenovo für Freigabevorlage und Ergebnisse (mit `~/` beginnend, nicht im Repository) | `~/vertraulich` |
+| `ALARM_REPO` (`alarm.env` des Sicherungsalarms auf dem Server) | Pfad des Sicherungsarchivs; Pflicht, sobald `ALARM_LAGEBERICHT_VEROEFFENTLICHEN=ja` | `$HOME/sicherungsarchiv` (Platzhalter) |
+
+Die Freigabevorlage der VPS-Messung wird mit den echten Werten erzeugt (`vorlage-pruefen.mjs --erzeugen`) und mit denselben
+Werten geprüft (`vorlage-pruefen.mjs <Vorlage>`); sie liegt außerhalb des Repositorys. Jede Änderung an `werkzeug/vps-messung/`
+ändert die Prüfsumme des Pakets: Die Vorlage ist dann neu zu erzeugen und zu prüfen. Die Prüfung ist mit jedem gültigen Wert
+gleich streng; ein ungültiger Wert (etwa mit Leerzeichen) bricht sie ab.

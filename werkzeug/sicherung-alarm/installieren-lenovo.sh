@@ -3,11 +3,11 @@
 #  CENTRIC Sicherungsalarm: Einrichtung auf dem Lenovo (WSL). Nur mit Betreiberfreigabe ausführen.
 #  Aufruf:  installieren-lenovo.sh --pruefen                 nur prüfen und zeigen, nichts ändern
 #           installieren-lenovo.sh --installieren            Dateien und Zeitgeber-Vorlagen ablegen (nichts aktivieren)
-#           installieren-lenovo.sh --abholung-anpassen       abholen.sh: lagebericht.json aus dem Abgleich ausnehmen (Sicherung der Datei)
+#           installieren-lenovo.sh --abholung-anpassen       vorhandenes Lenovo-Skript anpassen (mit Sicherung der Datei; Einzelheiten: vertrauliche Betriebsunterlagen)
 #           installieren-lenovo.sh --aktivieren              Zeitgeber einschalten (centric-alarm.timer)
 #  Voraussetzung: das Paket liegt im selben Verzeichnis wie dieses Skript. Es wird nichts zum Server geschrieben.
 #  Rückbau:  systemctl --user disable --now centric-alarm.timer; ~/.config/systemd/user/centric-alarm.*; ~/.local/share/centric-alarm
-#            und, falls angepasst, abholen.sh aus der Sicherung (abholen.sh.vor-*) zurück.
+#            und, falls angepasst, das angepasste Skript aus seiner Sicherung zurück.
 # =====================================================================
 set -uo pipefail
 umask 077

@@ -201,7 +201,7 @@ describe("Keine Geheimnisse und kein Fremdtext in Meldungen", () => {
   it("Schrittname aus Fremdtext wird nicht übernommen; Kennungen, Pfade, Bild und Sicherungskennungen kommen nie vor", () => {
     const geheim = "GEHEIMES-PASSWORT-xyz";
     const s = { ...gesund(),
-      sicherung: sicherung({ ergebnis: "fehler", schritt: "x\n<b>" + geheim, repo: "/home/admin/" + geheim }),
+      sicherung: sicherung({ ergebnis: "fehler", schritt: "x\n<b>" + geheim, repo: "/srv/konto/" + geheim }),
       widerrufbuch: widerrufbuch({ ergebnis: "fehler", schritt: "restic-backup", host: geheim, repo: geheim }),
       probe: probe({ ergebnis: "fehler", schritt: "A".repeat(500) }) };
     const b = A.serverBefunde(s, T);
@@ -209,7 +209,7 @@ describe("Keine Geheimnisse und kein Fremdtext in Meldungen", () => {
     expect(alles).not.toContain(geheim);
     expect(alles).not.toContain(HEX("4"));
     expect(alles).not.toContain(HEX("5"));
-    expect(alles).not.toContain("/home/admin");
+    expect(alles).not.toContain("/srv/konto");
     expect(mit(b, "sicherung:fehlgeschlagen").text).toContain("unbekannt");
     expect(alles).not.toMatch(/[\n\r<>]/);
   });

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # =====================================================================
 #  CENTRIC Sicherungsalarm, Lenovo-Lauf (WSL, systemd-Nutzerzeitgeber alle 15 Minuten)
-#  Holt den Lagebericht des Servers über den bestehenden, lesenden Abholweg (gleicher Schlüssel, nur Lesen),
-#  prüft die eigene Abholung und meldet lokal (Windows-Benachrichtigung, Meldungsdatei, OFFEN.md).
-#  Bleibt der Lagebericht aus oder ist der Mailweg des Servers gestört, meldet dieser Lauf das (Toter Mann).
+#  Holt den Lagebericht des Servers (nur lesend), prüft die eigene Gegenstelle und meldet lokal
+#  (Windows-Benachrichtigung, Meldungsdatei, OFFEN.md).
+#  Bleibt der Lagebericht aus oder ist der Mailweg des Servers gestört, meldet dieser Lauf das.
 #  Schreibt nie Richtung Server. Keine Geheimnisse in Meldungen.
 #  Einrichtung, Grenzen, Rückweg: docs/BETRIEB-SICHERUNGSALARM.md
 # =====================================================================

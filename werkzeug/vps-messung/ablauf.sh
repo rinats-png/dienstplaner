@@ -36,7 +36,14 @@ umask 077
 export LC_ALL=C
 
 DOCKER="${VM_DOCKER:-docker}"
-BASIS="${CENTRIC_VM_BASIS:-/opt/apps/centric-vm-messung}"
+HIER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Messordner: CENTRIC_VM_BASIS; sonst der Ordner oberhalb von kit/ (Aufbau des Pakets: <Messordner>/kit/werkzeug/vps-messung/ablauf.sh,
+# Name beginnt mit centric-vm); sonst ein neutraler Beispielwert (Trockenlauf, Prüfungen). Der echte Ordner steht nicht im Repository.
+BASIS="${CENTRIC_VM_BASIS:-}"
+if [ -z "$BASIS" ] && [ "$(basename "$(cd "$HIER/../.." && pwd)")" = kit ]; then
+  BASIS="$(cd "$HIER/../../.." && pwd)"; [[ "$(basename "$BASIS")" == centric-vm* ]] || BASIS=""
+fi
+: "${BASIS:=/opt/apps/centric-vm-beispiel}"
 BILD="${CENTRIC_VM_BILD:-}"                       # Bild des Messservers, der Last und der Werkzeuge
 BILD_SAAT="${CENTRIC_VM_BILD_SAAT:-$BILD}"        # Bild der Saat (nur nötig, wenn das Messbild die Saat nicht kann)
 BLOCKDEV="${CENTRIC_VM_BLOCKDEV:-/dev/vda}"
@@ -46,7 +53,6 @@ ERG="$BASIS/ergebnisse"
 PRUEF_TAKT="${VM_PRUEF_TAKT:-2}"                  # Sekunden zwischen den Wache-Prüfungen während einer Messung
 KIT="$BASIS/kit"
 SK="$KIT/werkzeug/vps-messung"                                   # Pfad im Wortlaut der Befehle (auf dem VPS)
-HIER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLAN="$HIER/messplan.json"                                        # gelesen wird die Datei neben diesem Skript
 TROCKEN=0
 AUFRAEUMEN=0

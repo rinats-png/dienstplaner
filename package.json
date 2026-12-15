@@ -25,7 +25,7 @@
     "pruefung:e15-bereiche": "vitest run pruefungen/e15-",
     "pruefung:zweifaktor": "vitest run pruefungen/zweifaktor.test.js",
     "pruefung:gesund": "vitest run pruefungen/nr32-lage-weg.test.js pruefungen/nr32-alarmierung.test.js pruefungen/gesund.test.js pruefungen/alarm-webhook-w5.test.js pruefungen/zustand-nicht-schreibbar.test.js pruefungen/w74-alarm-probe.test.js pruefungen/w227-alarmierung.test.js pruefungen/verbindungsfehler-zeitgrenze.test.js",
-    "pruefung:doku": "vitest run pruefungen/doku.test.js pruefungen/drift-sicherheit.test.js pruefungen/drift-regelwerk.test.js pruefungen/drift-wiederherstellung.test.js",
+    "pruefung:doku": "vitest run pruefungen/doku.test.js pruefungen/drift-sicherheit.test.js pruefungen/drift-regelwerk.test.js pruefungen/drift-wiederherstellung.test.js pruefungen/oeffentliche-angaben.test.js",
     "pruefung:herkunft": "vitest run pruefungen/herkunft-xff.test.js",
     "pruefung:betreiber-zweifaktor": "vitest run pruefungen/betreiber-zweifaktor.test.js pruefungen/rollen-zweifaktor.test.js pruefungen/rollen-zweifaktor-merken.test.js pruefungen/zugangscode-ersteinrichtung.test.js pruefungen/au-import-zweitfaktor.test.js",
     "pruefung:ablage": "vitest run pruefungen/ablage.test.js pruefungen/ablage-fremde-tmp.test.js --testTimeout=180000",
