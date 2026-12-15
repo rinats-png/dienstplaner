@@ -1,3 +1,4 @@
+// zeit-ok: Die Uhr dient nur zur Bildung relativer Zeitstempel (vor 5 Minuten, 2 Stunden) für Lageberichte und zum Abstandsvergleich; kein Test hängt von einem festen Zeitpunkt ab.
 /* ==========================================================================
    Sicherungsalarm: die zwei Hüllskripte (werkzeug/sicherung-alarm/server-lauf.sh und lenovo-lauf.sh) mit Attrappen
 
@@ -161,8 +162,8 @@ describe("server-lauf.sh", () => {
     // die Vorprüfung des Bildes: ohne Netz, ohne Mounts, ohne Zugangsdaten
     const p = (await lesen("modulprobe.argv")).split("\n").filter(Boolean);
     expect(p).toEqual(expect.arrayContaining(["--network", "none", "--read-only", "--cap-drop", "ALL", "--entrypoint", "test", "-f", "/app/server/lib/sicherungsschluessel-ablauf.mjs"]));
-    expect(p).not.toContain("-v");
-    expect(p).not.toContain("-e");
+    expect(p).not.toContain("-v"); // kollision-ok: p ist eine Argumentliste (Array), toContain vergleicht ganze Elemente, keine Teilzeichenfolge
+    expect(p).not.toContain("-e"); // kollision-ok: p ist eine Argumentliste (Array), toContain vergleicht ganze Elemente, keine Teilzeichenfolge
   });
 
   it("Übergang: enthält das Bild das Prüfmodul (noch) nicht, bleibt die Pflicht (Meldung statt Schweigen), aber Daten und Zustand werden gar nicht eingehängt", async () => {
