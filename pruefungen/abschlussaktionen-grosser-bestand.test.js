@@ -261,3 +261,63 @@ describe("Rechte im Kernweg der Abschlussaktionen: klein gegen groß gleich", { 
     });
   }
 });
+
+describe("Weitere Wege, die den ganzen Bestand lesen", { timeout: 240000 }, () => {
+  const sendenPfad = (token, pfad, methode, rumpf, ip) => daten(new Request(`http://${WIRT}${pfad}`, { method: methode,
+    headers: { host: WIRT, origin: `http://${WIRT}`, "content-type": "application/json", authorization: `Bearer ${token}`, "x-forwarded-for": ip },
+    ...(rumpf === undefined ? {} : { body: JSON.stringify(rumpf) }) }), {});
+  const kalenderPfad = (token, pfad, methode, rumpf, ip) => kalender(new Request(`http://${WIRT}${pfad}`, { method: methode,
+    headers: { host: WIRT, origin: `http://${WIRT}`, "content-type": "application/json", authorization: `Bearer ${token}`, "x-forwarded-for": ip },
+    ...(rumpf === undefined ? {} : { body: JSON.stringify(rumpf) }) }), {});
+  const mit = async (faktor, raum, arbeit) => {
+    zaehler.scherben = []; zaehler.an = true;
+    try { return await mitGrenze(raum, faktor, arbeit); } finally { zaehler.an = false; }
+  };
+
+  it("GET /api/bestand: mit Platz 200; passt der Bestand nicht in den Heap, 503 vor dem Lesen ohne Wartezeit", async () => {
+    const t = await aufbau("abschliessen");
+    const ok = await mit(3, t.raum, () => sendenPfad(t.token, "/api/bestand", "GET", undefined, "10.16.0.1"));
+    expect(ok.status).toBe(200);
+    const nein = await mit(1.5, t.raum, () => sendenPfad(t.token, "/api/bestand", "GET", undefined, "10.16.0.2"));
+    expect(nein.status).toBe(503);
+    expect((await nein.json()).code).toBe(B.KORREKTUR_SPEICHER);
+    expect(nein.headers.get("retry-after")).toBeNull();
+    expect(zaehler.scherben).toEqual([]);
+  });
+
+  it("Kalender-Wege mit Sitzung (loeschen): mit Platz 200; zu groß: 503 vor dem Lesen ohne Wartezeit", async () => {
+    const t = await aufbau("abschliessen");
+    const ok = await mit(3, t.raum, () => kalenderPfad(t.token, "/kalender/loeschen", "POST", {}, "10.16.1.1"));
+    expect(ok.status).toBe(200);
+    const nein = await mit(1.5, t.raum, () => kalenderPfad(t.token, "/kalender/loeschen", "POST", {}, "10.16.1.2"));
+    expect(nein.status).toBe(503);
+    expect((await nein.json()).code).toBe(B.KORREKTUR_SPEICHER);
+    expect(nein.headers.get("retry-after")).toBeNull();
+    expect(zaehler.scherben).toEqual([]);
+  });
+
+  for (const [aktion, schalter] of [["klaerung-oeffnen", "CENTRIC_LOHN_KLAERUNG"], ["lohnexport-freigeben", "CENTRIC_LOHN_ZWEITE_FREIGABE"]]) {
+    it(`${aktion} (mit Schalter): zu groß wird vor dem Lesen abgesagt, nichts geschrieben`, async () => {
+      process.env[schalter] = "true";
+      try {
+        const t = await aufbau("lohnexport");
+        const vorher = await stand(t.raum);
+        const r = await mit(1.5, t.raum, () => senden(t.token, { aktion, monat: OKT, grund: "Synthetisch, mindestens zwanzig Zeichen lang", ...TROTZ }));
+        expect([r.status, r.code]).toEqual([503, B.KORREKTUR_SPEICHER]);
+        expect(r.wartezeit).toBeNull();
+        expect(zaehler.scherben).toEqual([]);
+        expect((await stand(t.raum)).stand).toBe(vorher.stand);
+      } finally { delete process.env[schalter]; }
+    });
+  }
+
+  it("mit Schalter ABSCHLUSS_SEGMENTWEISE liest der Abschluss nur Kern und Jahr und braucht die Absage nicht", async () => {
+    process.env.CENTRIC_ABSCHLUSS_SEGMENTWEISE = "true";
+    try {
+      const t = await aufbau("abschliessen");
+      const r = await mit(1.5, t.raum, () => senden(t.token, AKTIONEN.abschliessen.rumpf()));
+      expect(r.status, JSON.stringify(r)).toBe(200);
+      expect(zaehler.scherben.length).toBeLessThan((await scherbenDes(t.raum)).length * 2);
+    } finally { delete process.env.CENTRIC_ABSCHLUSS_SEGMENTWEISE; }
+  });
+});

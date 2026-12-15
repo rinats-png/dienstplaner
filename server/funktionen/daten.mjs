@@ -2213,7 +2213,11 @@ async function behandeln(req, context, ctx) {
     /* Die übrigen Abschlussaktionen: Ab einer Größe, bei der der Bestand nicht zweimal in den Heap passt (Sitzungsprüfung und
        Lesen unter der Sperre), liest die Sitzungsprüfung ebenfalls nur den Kern; kleinere Bestände lesen wie bisher. */
     const abschlussAktion = pfad === "monatsabschluss" && req.method === "POST" && !nurKernFuerSitzung;
+    /* Das Lesen des ganzen Bestands für die Antwort (GET /api/bestand, Monat nachladen): Passt er nicht in den Heap, wird vor dem
+       Lesen abgesagt (503, nichts gelesen); sonst stürzte der Server ab. */
+    const ganzLesenPfad = req.method === "GET" && (pfad === "bestand" || /^bestand\/monat\//.test(pfad));
     const sitzungsBestand = async () => {
+      if (ganzLesenPfad && bestandGelesen === undefined) await platzFuerGanzenStand(store, s0.bestand);
       if (bestandGelesen !== undefined || (!nurKernFuerSitzung && !(abschlussAktion && await bestandGrossFuerZweimal(store, s0.bestand)))) return bestandJetzt();
       /* Stempeln: Gleichzeitige Sitzungsprüfungen desselben Raums teilen sich ein Lesen des Kerns und damit einen Platz
          in der Lesegrenze (lib/gemeinsam-lesen.mjs) — sonst füllt ein Schichtwechsel die Reihe des Betriebs. */

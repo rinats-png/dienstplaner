@@ -563,7 +563,7 @@ async function mitLesecache(store, raum, einmal) {
  * eine 503, und nichts wird auf Grund einer Lücke entschieden.
  */
 export function voruebergehend(e) {
-  return !!e && [BESTAND_UNLESBAR, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, LESEN_BELEGT].includes(/** @type {any} */ (e).code);
+  return !!e && [BESTAND_UNLESBAR, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, LESEN_BELEGT, KORREKTUR_SPEICHER].includes(/** @type {any} */ (e).code);
 }
 
 async function zusammenbauen({ kern, alt, scherben, etags }, raum, streng, segmente = false) {

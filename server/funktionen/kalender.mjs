@@ -505,6 +505,8 @@ async function behandeln(req, anteil) {
     const lesen = async (sx) => {
       await anteil.belegen(sx.bestand, { schreibend: req.method === "POST", sitzung: hash(merkmalAus(req) || "").slice(0, 32),
         betrieb: `${sx.bestand}|${String(sx.mandantId ?? sx.betrieb ?? "")}` });
+      /* Die Sitzungsprüfung liest den ganzen Bestand: Passt er nicht in den Heap, wird vorher abgesagt (503, nichts gelesen). */
+      if (gelesenS === undefined) await platzFuerGanzenStand(store(), sx.bestand);
       if (gelesenS === undefined) gelesenS = await bestandLesen(store(), sx.bestand);
       return gelesenS;
     };
@@ -595,6 +597,9 @@ async function behandeln(req, anteil) {
   } catch (e) {
     /* Gerade nicht lesbar oder gerade gesperrt (bestand.mjs, voruebergehend):
        503 statt „Serverfehler" — und nie als „gibt es nicht" gewertet. */
+    /* Zu groß für den Speicher ist dauerhaft: keine Wartezeit. */
+    if (e && e.zuGross) return antwort({ fehler: "Dieser Betrieb ist für diese Aktion zu groß für den Speicher.",
+      text: "Ein neuer Versuch hilft voraussichtlich nicht; bitte den Betreiber verständigen.", code: KORREKTUR_SPEICHER }, 503);
     if (voruebergehend(e)) {
       const r = antwort({ fehler: "Gerade nicht verfügbar.",
         text: "Bitte in einigen Sekunden noch einmal versuchen.", code: e.code }, 503);
