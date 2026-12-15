@@ -45,7 +45,18 @@ const wert = (name, muster, vorgabe) => {
   return w;
 };
 export const SSH_ALIAS = wert("CENTRIC_VM_SSH", /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, "mess-ziel");
-export const VPS_BASIS = wert("CENTRIC_VM_BASIS", /^\/[A-Za-z0-9._/-]+$/, "/opt/apps/centric-vm-beispiel");
+/* Messordner: dieselbe Regel wie basis_pruefen in ablauf.sh (K2-Nachbesserung A3): unter /opt/apps, /tmp oder dem Heimatordner eines Benutzers,
+ * der Name enthält centric-vm (am Ende des Pfads), nie der Ordner der Produktion und kein „..“. Sonst gäben die festen ssh-Zeilen
+ * (install -d, tar -C …/kit -xf -) jeden beliebigen Pfad frei. Der Name der Produktion steht hier zerlegt: Das Kit nennt ihn nicht im Klartext. */
+const PRODUKTION = ["centric", "dienstplanung"].join("-");
+export const basisGueltig = (w) => typeof w === "string"
+  && /^\/(opt\/apps|tmp|home\/[a-z0-9]+)\/[A-Za-z0-9._/-]*centric-vm[A-Za-z0-9._-]*$/.test(w)
+  && !w.includes(PRODUKTION) && !w.includes("..");
+export const VPS_BASIS = (() => {
+  const w = process.env.CENTRIC_VM_BASIS ?? "/opt/apps/centric-vm-beispiel";
+  if (!basisGueltig(w)) throw new Error("CENTRIC_VM_BASIS: ungültiger Wert (unter /opt/apps, /tmp oder /home/<benutzer>, centric-vm im Namen, nie der Produktionsordner, kein ..)");
+  return w;
+})();
 export const ABLAGE_LOKAL = wert("CENTRIC_VM_ABLAGE", /^~\/[A-Za-z0-9._/-]+$/, "~/vertraulich");
 const VPS = VPS_BASIS;
 export const KIT_RAHMEN = `K=${VPS}/kit/werkzeug/vps-messung; `;

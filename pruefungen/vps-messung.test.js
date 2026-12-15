@@ -23,7 +23,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { SERVER_UMGEBUNG, SYNTHETISCH } from "../werkzeug/vps-messung/gemeinsam.mjs";
 import { KIT_DATEIEN, kitBauen } from "../werkzeug/vps-messung/paket.mjs";
-import { ABLAGE_LOKAL, BLOECKE, SSH_ALIAS, VPS_BASIS, abgleichen, blockText, lokaleBeispiele, shaMarke, sshBeispiele, sshZeilePruefen, zeilePruefen } from "../werkzeug/vps-messung/vorlage-pruefen.mjs";
+import { ABLAGE_LOKAL, BLOECKE, SSH_ALIAS, VPS_BASIS, abgleichen, basisGueltig, blockText, lokaleBeispiele, shaMarke, sshBeispiele, sshZeilePruefen, zeilePruefen } from "../werkzeug/vps-messung/vorlage-pruefen.mjs";
 
 const wurzel = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const sk = path.join(wurzel, "werkzeug", "vps-messung");
@@ -251,6 +251,34 @@ describe("ablauf.sh: Sicherheitsrahmen im Wortlaut (Trockenlauf)", () => {
   });
 });
 
+describe("CENTRIC_VM_BASIS in vorlage-pruefen.mjs (Review A3): dieselbe Regel wie basis_pruefen in ablauf.sh", () => {
+  const GUELTIG = ["/opt/apps/centric-vm-beispiel", "/opt/apps/centric-vm", "/tmp/centric-vm-test", "/home/abc/centric-vm-x", "/opt/apps/x/centric-vm-y"];
+  const UNGUELTIG = ["/etc", "/", "/opt/apps", "/opt/apps/centric-dienstplanung", "/opt/apps/centric-vm-x/../centric-dienstplanung", "/opt/apps/../etc/centric-vm",
+    "/opt/apps/centric-vm-x/centric-dienstplanung", "/var/centric-vm-x", "/opt/apps/centric-vm-x/", "/opt/apps/x", "opt/apps/centric-vm-x", "/opt/apps/centric-vm x",
+    "/opt/apps/centric-vm-x;rm", "/opt/apps/centric-vm-x'", "/home/ABC/centric-vm-x", "~/centric-vm", ""];
+  it("gültige Messordner werden angenommen, alles andere (auch /etc, .., centric-dienstplanung) abgelehnt", () => {
+    for (const w of GUELTIG) expect(basisGueltig(w), w).toBe(true);
+    for (const w of UNGUELTIG) expect(basisGueltig(w), JSON.stringify(w)).toBe(false);
+    expect(basisGueltig(undefined)).toBe(false);
+  });
+  it("stimmt mit ablauf.sh überein: jeder Wert wird von beiden gleich beurteilt", () => {
+    for (const w of [...GUELTIG, ...UNGUELTIG]) {
+      if (w === "") continue;   // leer = nicht gesetzt (Vorgabe): kein Vergleichswert
+      const r = spawnSync("bash", [path.join(sk, "ablauf.sh"), "--trocken", "anlegen"], { encoding: "utf8", env: { PATH: process.env.PATH, CENTRIC_VM_BILD: BILD, CENTRIC_VM_BASIS: w } });
+      expect(r.status === 0, `${JSON.stringify(w)}: ablauf.sh ${r.status} ${r.stderr}`).toBe(basisGueltig(w));
+    }
+  });
+  it("das Werkzeug bricht mit ungültigem CENTRIC_VM_BASIS beim Laden ab (kein Weiterarbeiten mit freien ssh-Zeilen)", () => {
+    for (const w of ["/etc", "/opt/apps/centric-dienstplanung", "/opt/apps/centric-vm-x/../x"]) {
+      const r = spawnSync(process.execPath, [path.join(sk, "vorlage-pruefen.mjs"), "--erzeugen"], { encoding: "utf8", env: { PATH: process.env.PATH, CENTRIC_VM_BASIS: w } });
+      expect(r.status, w).not.toBe(0);
+      expect(r.stderr, w).toMatch(/CENTRIC_VM_BASIS: ungültiger Wert/);
+    }
+    const ok = spawnSync(process.execPath, [path.join(sk, "vorlage-pruefen.mjs")], { encoding: "utf8", env: { PATH: process.env.PATH, CENTRIC_VM_BASIS: "/opt/apps/centric-vm-beispiel" } });
+    expect(ok.status).toBe(2);   // ohne Argument: Aufrufhinweis, kein Ladefehler
+  });
+});
+
 describe("Freigabevorlage", () => {
   const VORLAGE_VERTRAULICH = path.join(os.homedir(), ABLAGE_LOKAL.slice(2), "stabil", "vps-messung-vorlage.md");   // Ablage: CENTRIC_VM_ABLAGE (Vorgabe neutral)
   const grundgeruest = () => `${shaMarke()}\n${BLOECKE.map(blockText).join("\n")}\n\`\`\`\n${sshBeispiele().join("\n")}\n${lokaleBeispiele().join("\n")}\n\`\`\`\n`;
@@ -308,10 +336,25 @@ describe("Freigabevorlage", () => {
     expect(abgleichen(text.replace(/sha256sums: [0-9a-f]/, "sha256sums: 0")).join("\n")).toMatch(/weicht vom Kit ab/);
     expect(abgleichen(`${text}\n${shaMarke()}\n`).join("\n")).toMatch(/mehrfach/);
   });
-  it("die Vorlage selbst (liegt vertraulich außerhalb des Repositorys) enthält den Wortlaut des Trockenlaufs", () => {
-    const datei = process.env.VPS_VORLAGE || VORLAGE_VERTRAULICH;
-    if (!existsSync(datei)) return;   // im Repository allein nicht vorhanden; Abgleich dann mit vorlage-pruefen.mjs vor der Freigabe
+  /* K2-Nachbesserung A3: Das Überspringen der Prüfung der echten Vorlage muss SICHTBAR sein (Meldung im Lauf, Zustand „skipped“ mit Begründung),
+     nicht ein stilles „bestanden“. Ist die Vorlage da, wird sie vollständig geprüft. */
+  const vorlageDatei = () => process.env.VPS_VORLAGE || VORLAGE_VERTRAULICH;
+  it("die Vorlage selbst (liegt vertraulich außerhalb des Repositorys) enthält den Wortlaut des Trockenlaufs; fehlt sie, wird das gemeldet und der Test als übersprungen ausgewiesen", (ctx) => {
+    const datei = vorlageDatei();
+    if (!existsSync(datei)) {
+      const grund = `NICHT GEPRÜFT: Freigabevorlage nicht gefunden (${process.env.VPS_VORLAGE ? "VPS_VORLAGE" : "CENTRIC_VM_ABLAGE bzw. Vorgabe"}); vor jeder VPS-Messung CENTRIC_VM_SSH, CENTRIC_VM_BASIS und CENTRIC_VM_ABLAGE setzen, die Vorlage neu erzeugen und diesen Test mit gefundener Vorlage grün sehen`;
+      console.warn(grund);
+      ctx.skip(grund);
+      return;
+    }
     expect(abgleichen(readFileSync(datei, "utf8"))).toEqual([]);
+  });
+  it("der Vorlagenabgleich ist nicht abgeschaltet: eine veraltete Vorlage ist rot", () => {
+    const alt = path.join(tmp, "veraltete-vorlage.md");
+    writeFileSync(alt, `${shaMarke()}\n<!-- trocken: aufraeumen -->\n\`\`\`\nveraltet\n\`\`\`\n`);
+    const meldungen = abgleichen(readFileSync(alt, "utf8"));
+    expect(meldungen.length).toBeGreaterThan(0);
+    expect(meldungen.join("\n")).toMatch(/weicht vom Trockenlauf ab|Block fehlt/);
   });
 });
 
