@@ -51,6 +51,7 @@ import { ueberallAbmelden } from "./accountanmeldung.mjs";
 import { zustandsVerzeichnis } from "./schluesselepoche.mjs";
 import { nurRuheAufheben, widerrufstandRaumAnwenden } from "./widerrufstand.mjs";
 import { protokoll } from "./schutz.mjs";
+import { protokollLesen, PROTOKOLL_DATEI } from "./widerrufprotokoll.mjs";
 
 export const VORGANGSBUCH = "betreiber-wiedererteilungen.jsonl";
 /** So lange vor der Anfrage muss ein Kontaktweg bestanden haben. */
@@ -68,7 +69,7 @@ const VERFRISTET_GESPERRT = "wiedererteilung-verfristet";
 /** Sperrgrund der beim Entsperren widerrufenen, noch offenen Ersteinrichtungscodes. */
 const BEIM_ENTSPERREN = "wiedererteilung-entsperrt";
 /** Von werkzeug/ablage-sicherung.mjs (WIDERRUFSTAND_PROTOKOLL) geschrieben; liegt nicht unter server/. */
-const WIDERRUFSTAND_PROTOKOLL = "widerrufstand-protokoll.jsonl";
+const WIDERRUFSTAND_PROTOKOLL = PROTOKOLL_DATEI;
 
 export class Abgewiesen extends Error {}
 const nein = (text) => { throw new Abgewiesen(text); };
@@ -150,30 +151,18 @@ const fruehestes = (...werte) => {
 
 /**
  * Zeitpunkt des jüngsten Laufs ohne verlässlichen Widerrufstand (`--ohne-widerrufstand`); `null`: keiner vermerkt.
- * Eine unlesbare Zeile oder Zeit zählt als „eben erst“ (Infinity): Dann gilt jeder vorhandene Zugang als älter.
+ * Eine unlesbare Zeile oder Zeit zählt als „eben erst“ (Infinity): Dann gilt jeder vorhandene Zugang als älter. Sie wird
+ * nie übergangen; aufgelöst wird sie nur durch einen gültigen Reparaturvermerk (server/lib/widerrufprotokoll.mjs,
+ * Werkzeug server/werkzeug/widerrufprotokoll-reparieren.mjs, BETRIEBSHANDBUCH.md §5.2a).
  * @returns {Promise<number|null>}
  */
-async function ohneStandSeit(verz = zustandsVerzeichnis()) {
-  let roh;
-  try { roh = await readFile(path.join(verz, WIDERRUFSTAND_PROTOKOLL), "utf8"); }
-  catch (e) { if (/** @type {any} */ (e).code === "ENOENT") return null; throw e; }
-  let aus = null;
-  for (const zeile of roh.split("\n")) {
-    if (!zeile) continue;
-    let am = Infinity;
-    try {
-      const x = JSON.parse(zeile);
-      if (x.weg !== "ohne") continue;
-      am = zeit(x.zeit) ?? Infinity;
-    } catch { /* unlesbar */ }
-    aus = aus === null ? am : Math.max(aus, am);
-  }
-  return aus;
+export async function ohneStandSeit(verz = zustandsVerzeichnis()) {
+  return (await protokollLesen(verz)).seit;
 }
 
 /** Bestand dieser Zugang schon vor einem solchen Lauf? Der Lauf vermerkt es am Zugang selbst (alleZugaengeRuhen, gilt
     auch ohne Protokoll); sonst zählt das Protokoll, und ohne belegte Anlagezeit: ja. */
-const ausDerZeitDavor = (z, seit) => {
+export const ausDerZeitDavor = (z, seit) => {
   if (z.ohneStand) return true;
   const angelegt = z.art === "konto" ? z.aktiviert : z.angelegt;
   return seit !== null && !(angelegt !== null && angelegt > seit);
@@ -455,7 +444,9 @@ async function entsperrPlan(store, { raum, mandantId, personId, anfrageAm, vorMs
   if (wieder.some((z) => ausDerZeitDavor(z, seitOhne)))
     return nein("Zugänge dieser Person stammen aus der Zeit vor einem Lauf ohne verlässlichen Widerrufstand "
       + `(${WIDERRUFSTAND_PROTOKOLL}): Ob sie inzwischen widerrufen waren, ist unbekannt. Es wird nicht entsperrt. `
-      + "Bei einer Leitung neu erteilen (vorschau), sonst lädt die Leitung neu ein. Nichts geschehen.");
+      + "Bei einer Leitung neu erteilen (vorschau), sonst lädt die Leitung neu ein. Nichts geschehen."
+      + (seitOhne === Infinity ? " Ursache hier: Das Protokoll enthält eine unlesbare Zeile ohne gültigen Reparaturvermerk; sie wird nicht "
+        + "übergangen. Reparatur (nur Betreiber): server/werkzeug/widerrufprotokoll-reparieren.mjs befund, BETRIEBSHANDBUCH.md §5.2a." : ""));
   if (wieder.some((z) => person.rolle !== undefined && person.rolle !== null && person.rolle !== z.rolle))
     return nein("Die Rolle des Personendatensatzes weicht von der eines ruhenden Zugangs ab. Nichts wird entsperrt.");
   const rolle = person.rolle ?? wieder[0].rolle;
@@ -497,7 +488,7 @@ export async function vorgangsbuchLesen(verz = zustandsVerzeichnis()) {
   return aus;
 }
 
-async function vorgangsbuchSchreiben(verz, eintrag) {
+export async function vorgangsbuchSchreiben(verz, eintrag) {
   const bisher = await vorgangsbuchLesen(verz);
   const rest = { ...eintrag, zeit: new Date().toISOString(), vor: bisher.length ? bisher[bisher.length - 1].hmac : "" };
   const f = await open(path.join(verz, VORGANGSBUCH), "a", 0o600);
