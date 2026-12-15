@@ -156,10 +156,13 @@ ungewöhnliche Lesezugriffe, fremde Änderungen an Rollen.
 - `deploy.sh` meldet und führt R0 bzw. Rücksprung selbst aus; Exit 8 heißt: R0 nicht sicher erreicht — **sofort** von
   Hand nachsehen (`docker compose ps`, `./abschalten.sh`).
 - Danach: [DEPLOY-AUTOMATISIERUNG.md](DEPLOY-AUTOMATISIERUNG.md) §1, Freigabeliste nachziehen.
-- **Rückweg auf das ältere Image hebt die Rücksprung-Sperre auf:** Der ältere Stand kennt weder die Sperre noch den Höchststand des
-  Widerrufstands; Zugänge, die der neuere Stand nur per Sperre geschlossen hielt (u. a. die Leitungen), sind danach offen. Die Widerrufe aus
-  den Büchern in `zustand/` gelten weiter (`zustand/` nie zurücktauschen). Vor dem Rückweg eine bestehende Sperre und die Marke prüfen
-  (`widerrufstand`), danach die Stichprobe eines Widerrufenen (BETRIEBSHANDBUCH.md §4, RESTORE-ANLEITUNG.md §3b).
+- **Kein Abbild-Rückweg auf das alte ungeschützte Abbild nach dem ersten relevanten Schreibvorgang (Regel 15.12.2026):** Der ältere
+  Stand kennt weder die Sperre noch den Höchststand noch die Ruhe von Zugängen; Zugänge, die der neuere Stand nur per Sperre
+  geschlossen hielt (u. a. die Leitungen), wären danach offen. `ruecksprung.sh` verweigert ihn (Exit 3, auch von Hand und im
+  Trockenlauf, ohne Notausstieg), sobald Spuren des neueren Stands vorliegen oder der Zustand nicht eindeutig lesbar ist
+  (BETRIEBSHANDBUCH.md §4). Dann: **Datenrückweg auf dem neueren Stand** (`wiederherstellen … --widerrufstand <Marke>`, danach
+  `widerrufstand-freigeben`, RESTORE-ANLEITUNG.md §3b), bei nicht behebbarem Defekt **R0** (`./abschalten.sh`, Dienst aus). Die
+  Notfallregel „Zugänge im alten Abbild sperren“ ist ausgeschlossen (irreversible Massenwiderrufung). `zustand/` nie zurücktauschen.
 
 ## 12. Lastgrenze lehnt ehrliche Anfragen ab (`429-last`)
 

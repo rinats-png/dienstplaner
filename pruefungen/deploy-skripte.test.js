@@ -492,6 +492,10 @@ describe.skipIf(!BASH)("ruecksprung.sh", { timeout: 60_000 }, () => {
     bild(A, ID_A, COMMIT_A);
     bild(B, ID_B, COMMIT_B);
     container({ image: ID_B });
+    // S3: Die Rücksprungsperre liest data/ und zustand/ (leer = keine Spur des neueren Stands); fehlen sie, ist der Zustand
+    // nicht eindeutig und der Rücksprung wird verweigert (pruefungen/ruecksprungsperre.test.js).
+    mkdirSync(path.join(verz, "data"), { recursive: true });
+    mkdirSync(path.join(verz, "zustand"), { recursive: true });
   });
 
   it("springt auf vorherig: .env, compose up --pull never, healthy, Digest, Protokoll", () => {

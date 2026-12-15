@@ -35,7 +35,11 @@ hatte keinen Zugriff auf VPS, Repository-Einstellungen oder Secrets.
 Rücksprung (`ruecksprung.sh`) nur mit `--bei-fehler=ruecksprung` **und** nur,
 wenn es einen Eintrag `vorherig` gibt, der nicht gesperrt und nicht das eben
 gescheiterte Bild ist; scheitert der Rücksprung, R0. Exit 8 heißt: auch R0
-nicht sicher erreicht — sofort von Hand nachsehen.
+nicht sicher erreicht — sofort von Hand nachsehen. `ruecksprung.sh` hat eine
+eigene Rücksprungsperre (15.12.2026): Ein Ziel ohne P0-Schutz des Widerrufstands
+wird verweigert, sobald der neuere Stand Spuren in `data/` oder `zustand/`
+hinterlassen hat oder der Zustand nicht eindeutig lesbar ist; dann gilt R0
+(BETRIEBSHANDBUCH.md §4).
 
 **Trockenlauf** (`--trocken` bzw. Eingabe `trocken`): Schritte 1–3 ohne Pull,
 dann der Plan. Kein Stop, keine Sicherung, keine `.env`, kein Protokoll.

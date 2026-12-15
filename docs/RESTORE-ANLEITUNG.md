@@ -146,14 +146,29 @@ der Kopie außerhalb des Hosts sind dort nicht Teil.
 4. Danach die Nachführliste aus Abschnitt 3 abarbeiten, bevor der Host über Adresse und Proxy erreichbar wird.
 5. Anmeldeprobe mit einem bekannten synthetischen Zugang, `/gesund`, Stichproben je Betrieb.
 
-## 3b. Image-Rückweg ist keine Wiederherstellung: Die Rücksprung-Sperre entfällt
+## 3b. Kein Abbild-Rückweg auf das alte ungeschützte Abbild: Datenrückweg auf dem neueren Stand
 
 Wer nur das Image auf einen Stand vor der Rücksprung-Sperre zurückstellt (z. B. `006029bd`), stellt keine Daten wieder her, hebt aber
-den Schutz der Sperre auf: Der ältere Stand kennt weder Sperre noch Höchststand des Widerrufstands. Zugänge, die der neuere Stand nur
-per Sperre geschlossen hielt (u. a. die Leitungen), sind dann offen; die Widerrufe aus den Büchern in `zustand/` gelten weiter, solange
-`zustand/` bleibt. `zustand/` nie zurückspielen oder zurücktauschen, sonst sind alle Widerrufe aufgehoben. Vor dem Rückweg eine
-bestehende Sperre und die Marke (`widerrufstand`) prüfen, danach die Stichprobe eines Widerrufenen. Einzelheiten und Folgen für Feeds
-und Einladungen: BETRIEBSHANDBUCH.md §4 („Rückweg auf ein Image vor der Rücksprung-Sperre“).
+den Schutz des Widerrufstands auf: Der ältere Stand kennt weder Sperre noch Höchststand noch die Ruhe von Zugängen. Zugänge, die der
+neuere Stand nur per Sperre geschlossen hielt (u. a. die Leitungen), sind dann offen. **Regel (15.12.2026): Nach dem ersten relevanten
+Schreibvorgang des neueren Stands gibt es keinen Abbild-Rückweg auf das alte ungeschützte Abbild.** `deploy/ruecksprung.sh`
+verweigert ihn technisch (Exit 3, auch von Hand und im Trockenlauf; Einzelheiten und Liste der Spuren: BETRIEBSHANDBUCH.md §4).
+Die Meldung lautet sinngemäß: kein Abbild-Rückweg; Datenrückweg auf dem Kandidaten nach Anleitung, bei nicht behebbarem Defekt Dienst
+aus (R0).
+
+1. **Datenrückweg auf dem neueren Stand:** Das Abbild bleibt. Daten wie in §3a, Schritt 2 oder 3, wiederherstellen
+   (`wiederherstellen … --widerrufstand <Marke>`, mit Kopie der Widerrufbücher außer Haus); der Server startet **gesperrt**, danach bei
+   gestopptem Dienst `widerrufstand-freigeben` (BETRIEBSHANDBUCH.md §5.2a). `zustand/` nie zurückspielen oder zurücktauschen: sonst sind
+   alle Widerrufe aufgehoben.
+2. **Nicht behebbarer Defekt des neueren Stands (er startet nicht und ist nicht rasch zu reparieren): R0**, `./abschalten.sh`. Der
+   Dienst bleibt aus, bis ein geprüfter Stand mit Schutz läuft. Ein ungeschütztes Abbild wird nicht „vorübergehend“ gestartet.
+3. **Ausgeschlossen:** die Notfallregel „Zugänge im alten Abbild sperren“. Sie schriebe dauerhafte Widerrufe in die Bücher
+   (irreversible Massenwiderrufung) und ersetzt keine vorübergehende Sperre. Einen Notausstieg aus der technischen Sperre gibt es nicht.
+4. Nach dem Datenrückweg die Stichprobe eines Widerrufenen (muss geschlossen sein) und die Nachführung von Kalender-Feeds und
+   Einladungen, die nur in `data/` stehen (BETRIEBSHANDBUCH.md §4).
+
+Zulässig bleibt der Rücksprung, solange der neuere Stand nichts hinterlassen hat (er ist nie gesund geworden) und der Zustand
+eindeutig lesbar ist, sowie ein Rücksprung auf ein Abbild, das den P0-Schutz selbst trägt.
 
 ## 4. Probe-Restore-Routine
 

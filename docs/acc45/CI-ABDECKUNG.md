@@ -28,6 +28,7 @@ Lokal gemessen unter Windows (Node 24), je Skript einzeln. Die CI (Ubuntu, Node 
 | `pruefung:sicherung-alarm` | nein | vorläufig (Stabilisierung 15.12.2026, `"vorlaeufig": true`): Schritt in `pruefung.yml` fehlt noch, weil Workflow-Änderungen nur mit Betreiberfreigabe erfolgen; bis dahin läuft das Skript lokal als Teil von `npm run pruefung`. Nach dem Einbau Ausnahme entfernen. | nicht gemessen in der CI |
 | `pruefung:fehlerzustaende-ui` | nein | vorläufig (Stabilisierung 15.12.2026, `"vorlaeufig": true`): Schritt in `pruefung.yml` fehlt noch, weil Workflow-Änderungen nur mit Betreiberfreigabe erfolgen; bis dahin läuft das Skript lokal als Teil von `npm run pruefung`. Nach dem Einbau Ausnahme entfernen. | nicht gemessen in der CI |
 | `pruefung:mu2-kern` | nein | vorläufig (Stabilisierung 15.12.2026, `"vorlaeufig": true`): Schritt in `pruefung.yml` fehlt noch, weil Workflow-Änderungen nur mit Betreiberfreigabe erfolgen; bis dahin läuft das Skript lokal als Teil von `npm run pruefung`. Nach dem Einbau Ausnahme entfernen. | nicht gemessen in der CI |
+| `pruefung:ruecksprungsperre` | nein | vorläufig (Stabilisierung 15.12.2026, `"vorlaeufig": true`): Schritt in `pruefung.yml` fehlt noch, weil Workflow-Änderungen nur mit Betreiberfreigabe erfolgen; bis dahin läuft das Skript lokal als Teil von `npm run pruefung`. Nach dem Einbau Ausnahme entfernen. | nicht gemessen in der CI |
 
 `pruefung:serverlauf` steht zu Recht in der Sammelzeile (für Entwickler ohne Docker), ist aber in der CI
 bewusst ersetzt. Die Sammelzeile wurde nicht verändert.

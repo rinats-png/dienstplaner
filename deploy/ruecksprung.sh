@@ -8,6 +8,12 @@
 #    1. Ziel = der eine Eintrag "vorherig" in FREIGEGEBENE-IMAGES.md.
 #       Keiner da, gesperrt oder Prüfung fehlgeschlagen → verweigert, R0.
 #    2. digest-pruefen.sh für das Ziel (Liste, Sperre, lokal, Label).
+#    2b. Rücksprungsperre (S3, 15.12.2026): Trägt das Ziel den P0-Schutz des Widerrufstands nicht
+#       (altes Abbild ohne widerrufstand*.mjs) und hat der neuere Stand in data/ oder zustand/ Spuren
+#       hinterlassen (Sperrdatei, Sperrvermerk, Höchststand, Protokoll, personsperre/personfrei im
+#       Kontobuch, Person mit zugangRuht) oder ist der Zustand nicht eindeutig lesbar, wird verweigert
+#       (Exit 3, nichts geändert): kein Abbild-Rückweg, Datenrückweg auf dem neueren Stand, sonst R0.
+#       Gilt für jeden Aufruf, auch von Hand und im Trockenlauf; es gibt keinen Notausstieg.
 #    3. Härtung der aufgelösten Konfiguration mit dem Ziel prüfen (haertung-pruefen.sh config,
 #       W88 F14e); Abweichung → verweigert, nichts geändert. Dann .env sichern
 #       (.env.vor-ruecksprung-<UTC>), IMAGE_DIGEST setzen.
@@ -27,10 +33,13 @@
 #  Skript R0 selbst aus — wie deploy.sh (W96): ein ungehärteter Dienst läuft
 #  nicht weiter.
 #
+#  Pfade der Rücksprungsperre (nur lesend): CENTRIC_DATEN_PFAD ($CENTRIC_VERZ/data) und
+#  CENTRIC_ZUSTAND_PFAD ($CENTRIC_VERZ/zustand), dieselben Namen wie deploy.sh.
+#
 #  Rückgabe: 0 erfolgreich (oder Trockenlauf in Ordnung) · 1 Rücksprung
 #  fehlgeschlagen (nach einer Härtungsabweichung: R0 erreicht) · 2 Aufruf ·
-#  3 verweigert · 4 Konfiguration · 8 Härtung weicht ab UND R0 nicht sicher
-#  erreicht
+#  3 verweigert (auch durch die Rücksprungsperre) · 4 Konfiguration · 8 Härtung
+#  weicht ab UND R0 nicht sicher erreicht
 # =====================================================================
 set -euo pipefail
 
@@ -46,7 +55,7 @@ for arg in "$@"; do
   case "$arg" in
     --trocken) trocken=1 ;;
     --ohne-label) pruef_args+=(--ohne-label) ;;
-    -h | --hilfe) sed -n '2,33p' "$0"; exit 0 ;;
+    -h | --hilfe) sed -n '2,42p' "$0"; exit 0 ;;
     *) fehler "unbekannter Aufruf: $arg"; exit 2 ;;
   esac
 done
@@ -85,6 +94,150 @@ if ! "$FREIGABE_SKRIPT_VERZ/digest-pruefen.sh" "$ziel" "${pruef_args[@]}"; then
 fi
 ref="$CENTRIC_BILD_REPO@$ziel"
 soll_id="$(bild_id "$ref")"
+
+# --- Rücksprungsperre (S3, Betreiberentscheidung 15.12.2026, Punkt 4 Option B) -------------------------
+# Ein Abbild ohne den P0-Schutz des Widerrufstands (kein widerrufstand.mjs im Abbild) kennt weder Sperre noch
+# Höchststand noch die Ruhe von Zugängen (zugangRuht): Auf ihm wären Zugänge offen, die der neuere Stand nur
+# per Sperre geschlossen hielt. Hat der neuere Stand etwas hinterlassen, was nur er kennt, oder ist nicht
+# eindeutig festzustellen, ob er es getan hat, gibt es keinen Abbild-Rückweg (fail-closed): Datenrückweg auf dem
+# neueren Stand (RESTORE-ANLEITUNG.md), bei nicht behebbarem Defekt R0.
+# Gelesen wird nur (find, grep, test); geschrieben wird nichts. In die Meldung und ins Protokoll kommen nur feste
+# Wörter, nie Dateinamen aus data/ und nie Inhalte. Einen Notausstieg gibt es absichtlich nicht: Eine Umgebungs-
+# variable, die die Sperre aufhöbe, wäre derselbe Massenwiderruf-Ersatz, den die Entscheidung ausschließt.
+DATEN_PFAD="${CENTRIC_DATEN_PFAD:-$CENTRIC_VERZ/data}"
+ZUSTAND_PFAD="${CENTRIC_ZUSTAND_PFAD:-$CENTRIC_VERZ/zustand}"
+R0_RUECKWEG="kein Abbild-Rückweg; Datenrückweg auf dem Kandidaten nach Anleitung, bei nicht behebbarem Defekt Dienst aus (R0)"
+sp_spuren=()   # Spuren des neueren Stands (feste Wörter)
+sp_unklar=()   # Gründe, aus denen der Zustand nicht eindeutig ist (feste Wörter)
+
+# Ein Pfad, der mit "-" beginnt, würde von find/grep als Option gelesen.
+sp_pfad() { if [[ "$1" == -* ]]; then printf './%s' "$1"; else printf '%s' "$1"; fi; }
+
+# Dateien im Zustandsverzeichnis, die nur der Stand mit P0-Schutz anlegt (auch Zwischendateien .tmp).
+sp_zustand_dateien() {
+  local z="$1" liste f
+  if ! liste="$(find -H "$z" -maxdepth 1 \( -name 'widerrufstand-*' -o -name 'widerrufprotokoll-*' \) 2>/dev/null)"; then
+    sp_unklar+=("Zustandsverzeichnis nicht durchsuchbar")
+  fi
+  while IFS= read -r f; do
+    [[ -n "$f" ]] || continue
+    case "${f##*/}" in
+      widerrufstand-sperre-referenz*) sp_spuren+=("Sperr-Referenzbücher") ;;
+      widerrufstand-sperre.json*) sp_spuren+=("Sperrdatei") ;;
+      widerrufstand-hoechststand.json*) sp_spuren+=("Höchststand-Spiegel") ;;
+      widerrufstand-protokoll.jsonl*) sp_spuren+=("Widerrufprotokoll") ;;
+      widerrufprotokoll-*) sp_spuren+=("isoliertes Widerrufprotokoll") ;;
+      *) sp_spuren+=("Widerrufstand-Datei") ;;
+    esac
+  done <<<"${liste:-}"
+}
+
+# personsperre/personfrei (S1) im Konto- und im Zugangsbuch.
+sp_buecher() {
+  local z="$1" b st
+  for b in konto-widerrufe.json zugang-widerrufe.json; do
+    [[ -e "$z/$b" || -L "$z/$b" ]] || continue
+    if [[ ! -f "$z/$b" || ! -r "$z/$b" ]]; then sp_unklar+=("Widerrufbuch nicht lesbar"); continue; fi
+    st=0
+    grep -qsF -e '"personsperre"' -e '"personfrei"' "$z/$b" 2>/dev/null || st=$?
+    case "$st" in
+      0) sp_spuren+=("personsperre/personfrei im Widerrufbuch") ;;
+      1) ;;
+      *) sp_unklar+=("Widerrufbuch nicht lesbar") ;;
+    esac
+  done
+}
+
+# Die Schlüsselepoche gibt es in beiden Ständen; ist sie aber vorhanden und nicht als gültig lesbar, ist der Zustand
+# nicht eindeutig.
+sp_epoche() {
+  local f="$1/schluessel-epoche.json"
+  [[ -e "$f" || -L "$f" ]] || return 0
+  if [[ -f "$f" && -r "$f" ]] \
+    && grep -Eqs '"epoche"[[:space:]]*:[[:space:]]*"[0-9a-f]{32}"' "$f" \
+    && grep -Eqs '"bindung"[[:space:]]*:[[:space:]]*"[0-9a-f]{32}"' "$f"; then
+    return 0
+  fi
+  sp_unklar+=("Schlüsselepoche nicht lesbar oder beschädigt")
+}
+
+# Ablage-Schlüssel (Dateiname = kodierter Schlüssel, ablage.mjs) irgendwo unter data/: $1 Namensmuster, $2 Art.
+sp_ablage_schluessel() {
+  local d="$1" muster="$2" art="$3" treffer st=0
+  treffer="$(find -H "$d" \( -type f -o -type l \) -name "$muster" -print -quit 2>/dev/null)" || st=$?
+  if [[ -n "$treffer" ]]; then sp_spuren+=("$art"); fi
+  if ((st != 0)); then sp_unklar+=("Ablage nicht durchsuchbar"); fi
+}
+
+# Personen mit zugangRuht (S1) irgendwo in data/. Nur die Anzahl der Dateien wird gemeldet.
+sp_ruhende_zugaenge() {
+  local d="$1" treffer n st=0
+  treffer="$(grep -rlsF -e 'zugangRuht' -- "$d" 2>/dev/null)" || st=$?
+  if [[ -n "$treffer" ]]; then
+    n="$(printf '%s\n' "$treffer" | wc -l)"
+    sp_spuren+=("zugangRuht (Zugang ruht) in ${n//[[:space:]]/} Datei(en) der Ablage")
+  fi
+  if ((st >= 2)); then sp_unklar+=("Ablage nicht lesbar"); fi
+}
+
+# Trägt das Ziel den P0-Schutz? Probelauf ohne Netz, ohne Volume, schreibgeschützt, ohne Rechte; er prüft nur, ob die
+# beiden Module im Abbild liegen (WORKDIR /app, COPY server ./server). Jeder andere Ausgang gilt als "nein".
+sp_ziel_traegt_p0() {
+  docker run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+    --entrypoint test "$ref" -f /app/server/lib/widerrufstand.mjs -a -f /app/server/lib/widerrufstand-tor.mjs >/dev/null 2>&1
+}
+
+sp_verweigern() { # $1 Meldung, $2 Protokolltext (feste Wörter)
+  fehler "Rücksprung VERWEIGERT (Rücksprungsperre): $1"
+  fehler "Das Ziel $ziel trägt den P0-Schutz des Widerrufstands nicht: Auf diesem Abbild wären gesperrte oder ruhende Zugänge offen."
+  fehler "$R0_RUECKWEG"
+  fehler "$R0_HINWEIS"
+  ((trocken)) || protokoll "verweigert: rücksprungsperre: $2"
+  exit 3
+}
+
+sp_pruefen() {
+  local d z art sp_liste="" un_liste="" n_sp=0 n_un=0
+  d="$(sp_pfad "$DATEN_PFAD")"
+  z="$(sp_pfad "$ZUSTAND_PFAD")"
+  if [[ -d "$d" && -r "$d" && -x "$d" ]]; then
+    sp_ablage_schluessel "$d" 'widerrufbuch%3Ahoechststand.json*' "Höchststand in der Ablage"
+    sp_ablage_schluessel "$d" 'widerrufstand%3Asperre.json*' "Sperrvermerk in der Ablage"
+    sp_ruhende_zugaenge "$d"
+  else
+    sp_unklar+=("Datenverzeichnis nicht lesbar")
+  fi
+  if [[ -d "$z" && -r "$z" && -x "$z" ]]; then
+    sp_zustand_dateien "$z"
+    sp_buecher "$z"
+    sp_epoche "$z"
+  else
+    sp_unklar+=("Zustandsverzeichnis nicht lesbar")
+  fi
+
+  if ((${#sp_spuren[@]} == 0 && ${#sp_unklar[@]} == 0)); then
+    hinweis "Rücksprungsperre: keine Spur des neueren Stands in data/ und zustand/, Zustand eindeutig lesbar."
+    return 0
+  fi
+  if ((${#sp_spuren[@]} > 0)); then
+    while IFS= read -r art; do sp_liste="${sp_liste:+$sp_liste; }$art"; n_sp=$((n_sp + 1)); done < <(printf '%s\n' "${sp_spuren[@]}" | sort -u)
+  fi
+  if ((${#sp_unklar[@]} > 0)); then
+    while IFS= read -r art; do un_liste="${un_liste:+$un_liste; }$art"; n_un=$((n_un + 1)); done < <(printf '%s\n' "${sp_unklar[@]}" | sort -u)
+  fi
+  if sp_ziel_traegt_p0; then
+    hinweis "Rücksprungsperre: Spuren/Unklarheit (${sp_liste:-keine}${un_liste:+; unklar: $un_liste}), aber das Ziel trägt den P0-Schutz — die Sperre greift nicht, das Ziel prüft den Widerrufstand selbst."
+    return 0
+  fi
+  local meldung="" protokolltext=""
+  if ((n_sp > 0)); then meldung="Spuren des neueren Stands: $sp_liste"; protokolltext="spuren: $sp_liste"; fi
+  if ((n_un > 0)); then
+    meldung="${meldung:+$meldung — }Zustand nicht eindeutig lesbar: $un_liste"
+    protokolltext="${protokolltext:+$protokolltext; }unklar: $un_liste"
+  fi
+  sp_verweigern "$meldung" "$protokolltext"
+}
+sp_pruefen
 
 # 3. .env
 envdatei="$CENTRIC_VERZ/.env"
