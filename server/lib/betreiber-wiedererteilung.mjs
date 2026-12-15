@@ -191,17 +191,20 @@ async function zugaengeDesBetriebs(store, raum, mandantId) {
     if (e.person === null || e.person === undefined || ersteinrichtungsZugang(e)) continue;
     if (e.mandantId && e.mandantId !== mandantId) continue;
     const zu = !!e.gesperrt || await istWiderrufen(store, [s]);
+    /* Das Werkzeug trägt erst ins Buch und sperrt dann; bricht es dazwischen ab, steht der Grund nur im Buch. */
+    const eigenerGrund = (g) => (g === "wiedererteilung-ersetzt" || g === VERFRISTET_GESPERRT ? g : null);
+    const gesperrtDurch = e.gesperrtDurch || (zu ? eigenerGrund(buch.eintraege[s]?.grund) : null);
     /* Verfristet (nie benutzt): endete mit Ablauf der Frist — kein bewusster Einzelakt, also ohne --sperre-uebergehen.
        Das gilt auch, nachdem eine Neuerteilung ihn deshalb mitgesperrt hat. */
-    const fristGesperrt = zu && e.gesperrtDurch === VERFRISTET_GESPERRT;
+    const fristGesperrt = zu && gesperrtDurch === VERFRISTET_GESPERRT;
     const verfristetOffen = !zu && erstanmeldefristVersaeumt(e);
     const verfallen = fristGesperrt || verfristetOffen;
     const abgelaufen = (!!e.laeuftAb && String(e.laeuftAb) < betriebstag()) || verfallen;
     aus.push({ art: "code", person: String(e.person), rolle: String(e.rolle), einheit: e.einheit ?? null, gilt: !zu && !abgelaufen,
       unklarerBetrieb: !e.mandantId, verfallen, verfristetOffen, angelegt: zeit(e.angelegt),
       am: verfallen ? zeit(e.erstanmeldungBis) : zu ? fruehestes(e.gesperrtAm, buch.eintraege[s]?.am) : null,
-      durch: fristGesperrt ? null : e.gesperrtDurch || null,
-      rueckkehr: zu && e.gesperrtDurch === RUECKKEHR, ersetzt: e.gesperrtDurch === "wiedererteilung-ersetzt",
+      durch: fristGesperrt ? null : gesperrtDurch || null,
+      rueckkehr: zu && gesperrtDurch === RUECKKEHR, ersetzt: gesperrtDurch === "wiedererteilung-ersetzt",
       schluessel: s, werkzeugOhneFaktor: !!e.wiedererteilt && e.zweiterFaktor !== true,
       ohneStand: !!e.ohneWiderrufstand });
   }
