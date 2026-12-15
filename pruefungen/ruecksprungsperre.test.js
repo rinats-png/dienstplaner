@@ -724,6 +724,14 @@ describe("(g) Dokumentation nennt den Sperrlistenschritt und behauptet keine Erz
     expect(schlecht, schlecht.join("\n")).toEqual([]);
   });
 
+  it("das Handbuch nimmt den Hinweis „bisher → vorherig“ aus deploy.sh bei der Auslieferung des Kandidaten ausdrücklich aus", () => {
+    // deploy.sh gibt am Ende bedingungslos den Hinweis aus, das bisherige Abbild werde „vorherig“ (öffnet sonst die Lücke).
+    expect(doc("deploy/deploy.sh")).toMatch(/bisher \$\{bisher:-<leer>\} → vorherig/);
+    const bh = doc(BH);
+    expect(bh).toMatch(/Ausnahme bei der Auslieferung des Kandidaten mit P0-Schutz/);
+    expect(bh).toMatch(/„bisher → vorherig“[\s\S]{0,200}nicht\*\* befolgen/);
+  });
+
   it("die Abgrenzung nennt, dass die Sperre nur in ruecksprung.sh erzwungen wird und deploy.sh sie nicht kennt", () => {
     const bh = doc(BH);
     expect(bh).toMatch(/Erzwungen ist die Sperre \*\*nur in `ruecksprung\.sh`\*\*/);
