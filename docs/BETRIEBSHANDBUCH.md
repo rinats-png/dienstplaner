@@ -882,10 +882,13 @@ Reparaturweg (technisch verkürzt Löschen die Sperre; siehe „Restgrenze“ un
   byteweise übereinstimmen), **Zeilenanfang** (der abgerissene Anfang nennt Zeit und gegebenenfalls Weg),
   **Folgezeile** (die Zeile entstand vor der nächsten heilen; nur bei geordneten Zeiten; Obergrenze = deren Zeit plus eine
   Minute Toleranz für eine zurückgesprungene Uhr). Nennt der Anfang einen anderen Weg als „ohne“, bleibt der Vermerk ohne
-  Wirkung. Die Kopie gilt genau nur, wenn die beschädigten Bytes der Anfang der Kopiezeile sind oder ihr bei gleicher
-  Länge (höchstens 16 abweichende Bytes) fast gleichen; sonst wirkt sie höchstens so mild, wie die Folgezeile erlaubt.
-  Widerspricht ein lesbares Feld der beschädigten Zeile (Weg, Zeit, Befehl) der Kopie, oder enthält die Datei eine
-  verklebte Zeile (die Zeilennummern verschieben sich), wird die Kopie abgewiesen.
+  Wirkung. Eine zu spät gelesene Zeit (nach den Nachbarzeilen) wird nicht verworfen, sondern ist selbst die Obergrenze. Die
+  Kopie gilt genau nur, wenn die beschädigten Bytes der Anfang der Kopiezeile sind oder ihr bei gleicher Länge fast
+  gleichen (höchstens 4 abweichende Bytes, keines in Zeit, Weg oder Befehl). Sonst gilt sie nur, wenn es eine Folgezeile
+  gibt, und höchstens so mild wie diese; ohne Folgezeile wird eine nicht gebundene Kopie nie verwendet (die Sperre
+  bleibt). Widerspricht ein lesbares Feld der beschädigten Zeile (Weg, Zeit, Befehl) der Kopie, oder enthält die Datei
+  eine noch offene verklebte Zeile (die Zeilennummern verschieben sich), wird die Kopie abgewiesen. Der Abdruck hängt
+  nicht von der Uhrzeit ab.
 - **Ohne Nachweis bleibt die Sperre.** Das gilt für eine letzte Zeile ohne lesbaren Anfang, ohne Kopie: Es wird nichts
   angefügt (nur die Sicherung der Datei und der Vermerk `abgewiesen`). Dann eine Kopie des Protokolls aus der Sicherung
   suchen (`--kopie`). Einen Ausweg ohne Nachweis gibt es bewusst nicht.

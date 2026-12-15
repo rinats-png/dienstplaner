@@ -15,10 +15,13 @@
    - Was ein Vermerk festhält, ist immer eine OBERGRENZE für den Zeitpunkt eines möglichen Laufs „ohne“ (Zugänge, die
      nach ihr angelegt wurden, sind unberührt; ältere bleiben gesperrt). Mehr Sperre als der echte Lauf, nie weniger:
        kopie         die Zeile steht heil in einer Kopie aus der Sicherung (alle heilen Zeilen stimmen byteweise überein,
-                     lesbare Felder der beschädigten Zeile widersprechen nicht). Gilt genau nur, wenn die beschädigten Bytes
-                     der Anfang der Kopiezeile sind oder ihr (bei gleicher Länge) fast gleichen; sonst höchstens so mild,
-                     wie die Folgezeile erlaubt.
-       zeilenanfang  der abgerissene Anfang der Zeile ist gültiges JSON-Anfangsstück und nennt Weg und/oder Zeit
+                     lesbare Felder der beschädigten Zeile widersprechen nicht). Gilt nur, wenn die beschädigten Bytes der
+                     Anfang der Kopiezeile sind oder ihr bei gleicher Länge fast gleichen (höchstens MAX_BYTEABWEICHUNG
+                     Bytes, keines in zeit/weg/befehl). Sonst gilt sie nur mit einer Folgezeile und höchstens so mild wie
+                     diese; ohne Folgezeile wird eine ungebundene Kopie nie verwendet (die Sperre bleibt).
+       zeilenanfang  der abgerissene Anfang der Zeile ist gültiges JSON-Anfangsstück und nennt Weg und/oder Zeit. Eine
+                     gelesene Zeit wird nie verworfen: Liegt sie später als die Nachbarzeilen, ist sie selbst die
+                     Obergrenze (strenger); nur eine Zeit vor der Vorzeile zählt nicht (dann die Folgezeile).
        folgezeile    die Datei wird nur angehängt: Die Zeile entstand vor der nächsten heilen Zeile (nur bei geordneten
                      Zeiten; Obergrenze = Zeit der Folgezeile + Toleranz für zurückgesprungene Uhren)
      Lässt sich nichts davon nachweisen, wird kein Vermerk geschrieben: Die Sperre bleibt.
@@ -51,8 +54,8 @@ export const MAX_BESCHAEDIGT = 10;
 /** Läufe gelten als derselbe, wenn ihre Zeiten so nah beieinanderliegen (Gegenprobe der Kennzeichen an Zugängen). */
 export const GLEICHER_LAUF_MS = 15 * 60_000;
 export const GRUNDLAGEN = ["kopie", "zeilenanfang", "folgezeile"];
-/** So viele Bytes dürfen sich bei gleicher Länge unterscheiden, damit eine Kopiezeile als dieselbe Zeile gilt. */
-export const MAX_BYTEABWEICHUNG = 16;
+/** So viele Bytes dürfen sich bei gleicher Länge unterscheiden (nie in zeit/weg/befehl), damit eine Kopiezeile als dieselbe Zeile gilt. */
+export const MAX_BYTEABWEICHUNG = 4;
 const GRENZE_VERKLEBT = 65_536;
 
 const sha = (b) => createHash("sha256").update(b).digest("hex");
@@ -195,6 +198,22 @@ export function praefixPruefen(text) {
 
 /* ------------------------------------------------------------------ Zeilen ---------------------------------------- */
 
+const FELDER_ROH = ["zeit", "befehl", "weg"];
+/** Die Werte von zeit, befehl und weg, soweit sie als `"name":"wert"` in den Rohbytes stehen (für Zeilen ohne lesbares JSON). */
+function felderAusBytes(roh) {
+  const t = roh.toString("latin1");
+  /** @type {Record<string, string>} */ const f = {};
+  for (const n of FELDER_ROH) { const m = new RegExp(`"${n}":"([^"\\\\]*)"`).exec(t); if (m) f[n] = m[1]; }
+  return f;
+}
+/** Byte-Bereiche in `roh`, in denen zeit/befehl/weg samt Name und Wert stehen. */
+function geschuetzteBereiche(roh) {
+  const t = roh.toString("latin1");
+  const aus = [];
+  for (const n of FELDER_ROH) { const m = new RegExp(`"${n}":"[^"\\\\]*"`).exec(t); if (m) aus.push([m.index, m.index + m[0].length]); }
+  return aus;
+}
+
 /**
  * Eine Zeile (Bytes ohne Zeilenende) einordnen.
  * art: null (heil) | abgerissen | ungueltig | kodierung | form | zeit | siegel | verklebt
@@ -203,14 +222,22 @@ export function praefixPruefen(text) {
 function zeileEinordnen(roh, verkleben = true) {
   const z = { art: /** @type {string|null} */ (null), eintrag: /** @type {any} */ (null), zeit: /** @type {number|null} */ (null),
     ohneAm: /** @type {number|null} */ (null), vermerk: /** @type {any} */ (null), teil: /** @type {any} */ (null),
-    verklebt: /** @type {any} */ (null) };
+    verklebt: /** @type {any} */ (null), rohFelder: /** @type {any} */ (null) };
   let text;
   try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(roh); }
-  catch { z.art = "kodierung"; return z; }
+  catch {
+    /* Abriss mitten in einer Mehrbytefolge: nur dann ein Abriss, wenn der Rest davor ein Anfangsstück ist (nie heil). */
+    try {
+      const rest = praefixPruefen(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(roh, { stream: true }));
+      if (rest.status === "abgerissen") { z.art = "abgerissen"; z.teil = { status: rest.status, felder: rest.felder }; return z; }
+    } catch { /* ungültige Bytes mitten in der Zeile */ }
+    z.art = "kodierung"; z.rohFelder = felderAusBytes(roh);
+    return z;
+  }
   let x, gelesen = true;
   try { x = JSON.parse(text); } catch { gelesen = false; }
   if (gelesen) {
-    if (x === null || typeof x !== "object" || Array.isArray(x)) { z.art = "form"; return z; }
+    if (x === null || typeof x !== "object" || Array.isArray(x)) { z.art = "form"; z.rohFelder = felderAusBytes(roh); return z; }
     z.eintrag = x;
     z.zeit = zeit(x.zeit);
     if (x.befehl === "reparatur") {
@@ -312,8 +339,8 @@ export async function protokollLesen(verz) {
  * @returns {string|null} Fehlertext oder null
  */
 export function kopiePruefen(a, k) {
-  if (a.zeilen.some((z) => z.art === "verklebt"))
-    return "Kopie nicht verwendbar: Die Datei enthält eine verklebte Zeile, ab ihr verschieben sich die Zeilennummern.";
+  if (a.offen.some((z) => z.art === "verklebt"))
+    return "Kopie nicht verwendbar: Die Datei enthält eine noch offene verklebte Zeile, ab ihr verschieben sich die Zeilennummern.";
   for (const z of a.zeilen) {
     const y = k.zeilen.find((x) => x.nr === z.nr);
     if (!y || y.art !== null) continue;
@@ -323,7 +350,8 @@ export function kopiePruefen(a, k) {
       return `Kopie passt nicht: Zeile ${z.nr} der Datei ist nicht der Anfang der Zeile in der Kopie.`;
     /* Lesbare Felder der beschädigten Zeile dürfen der Kopie nie widersprechen (sonst wäre die Kopie milder als die Zeile). */
     if (z.art !== null && z.art !== "siegel") {
-      const felder = z.art === "zeit" ? { befehl: z.eintrag.befehl, weg: z.eintrag.weg } : (z.teil ? z.teil.felder : {});
+      const felder = z.art === "zeit" ? { befehl: z.eintrag.befehl, weg: z.eintrag.weg }
+        : z.rohFelder ? z.rohFelder : (z.teil ? z.teil.felder : {});
       for (const feld of ["zeit", "befehl", "weg"])
         if (felder[feld] !== undefined && y.eintrag[feld] !== felder[feld])
           return `Kopie widerspricht der Datei in Zeile ${z.nr}: Das lesbare Feld „${feld}“ der beschädigten Zeile weicht ab.`;
@@ -338,11 +366,19 @@ export function kopiePruefen(a, k) {
   return null;
 }
 
-/** Gleiche Länge und höchstens MAX_BYTEABWEICHUNG verschiedene Bytes: dieselbe Zeile, nur beschädigt. */
+/**
+ * Gehört die beschädigte Zeile `x` zur Kopiezeile `y`? Anfangsstück, oder gleiche Länge mit höchstens
+ * MAX_BYTEABWEICHUNG verschiedenen Bytes, von denen keines in zeit/befehl/weg der Kopiezeile liegt.
+ */
 function nahe(x, y) {
+  if (y.length >= x.length && y.subarray(0, x.length).equals(x)) return true;
   if (x.length !== y.length) return false;
+  const schutz = geschuetzteBereiche(y);
   let n = 0;
-  for (let i = 0; i < x.length; i++) if (x[i] !== y[i] && ++n > MAX_BYTEABWEICHUNG) return false;
+  for (let i = 0; i < x.length; i++) {
+    if (x[i] === y[i]) continue;
+    if (++n > MAX_BYTEABWEICHUNG || schutz.some(([von, bis]) => i >= von && i < bis)) return false;
+  }
   return true;
 }
 
@@ -355,23 +391,23 @@ const vorzeit = (a, nr) => a.zeilen.filter((y) => y.nr < nr && y.art === null &&
  * Was das lesbare Anfangsstück einer abgerissenen Zeile hergibt.
  * @returns {{ohneAm: number|null, vorsorglich?: boolean}|null}  null: nichts Belastbares
  */
-function anfangAuswerten(felder, { unten, oben, jetzt }) {
+function anfangAuswerten(felder, { unten }) {
   const gelesen = zeit(felder.zeit);
-  const plausibel = gelesen !== null && (unten === -Infinity || gelesen >= unten - TOLERANZ_MS)
-    && gelesen <= (oben === null ? jetzt.getTime() : oben) + TOLERANZ_MS;
   if (felder.befehl === "reparatur") return { ohneAm: null };
   if (felder.weg !== undefined && felder.weg !== "ohne") return { ohneAm: null };
-  if (!plausibel) return null;
+  /* Zu spät gelesen (nach den Nachbarzeilen) wird nicht verworfen: Die Zeit der Zeile selbst ist die Obergrenze. Nur eine Zeit
+     vor der Vorzeile kann nicht stimmen (der Lauf kam danach). Keine Uhr des Aufrufers: der Abdruck bleibt zeitfest. */
+  if (gelesen === null || (unten !== -Infinity && gelesen < unten - TOLERANZ_MS)) return null;
   return felder.weg === "ohne" ? { ohneAm: gelesen } : { ohneAm: gelesen, vorsorglich: true };
 }
 
 /**
  * Was lässt sich zu jeder offenen Zeile nachweisen?
  * @param {ReturnType<typeof protokollAuswerten>} a
- * @param {{kopie?: ReturnType<typeof protokollAuswerten>|null, jetzt: Date}} o
+ * @param {{kopie?: ReturnType<typeof protokollAuswerten>|null, jetzt?: Date}} o  (die Uhr geht nie in den Plan ein)
  * @returns {{eintraege: any[], ohneNachweis: any[], unreparierbar: any[], zuViele: boolean}}
  */
-export function reparaturPlanen(a, { kopie = null, jetzt }) {
+export function reparaturPlanen(a, { kopie = null }) {
   const eintraege = [], ohneNachweis = [], unreparierbar = [];
   const offen = a.offen;
   const nachKopie = (z) => (kopie ? kopie.zeilen.find((y) => y.nr === z.nr && y.art === null) : undefined);
@@ -383,20 +419,20 @@ export function reparaturPlanen(a, { kopie = null, jetzt }) {
     /* Obergrenze aus der Folgezeile: Rücksprünge der Uhr bis TOLERANZ_MS gelten noch als „geordnet“. */
     const folge = a.geordnet && oben !== null ? oben + TOLERANZ_MS : null;
     const k = nachKopie(z);
-    if (k) {
-      /* Genau nur, wenn die Bytes zur Kopiezeile gehören; sonst nie milder, als die Folgezeile erlaubt. */
-      const gebunden = z.art === "abgerissen" ? k.roh.subarray(0, z.roh.length).equals(z.roh) : nahe(z.roh, k.roh);
-      const ohneAm = gebunden || folge === null ? k.ohneAm : Math.max(k.ohneAm ?? -Infinity, folge);
+    /* Genau nur, wenn die Bytes zur Kopiezeile gehören; sonst nur mit Folgezeile und nie milder als sie; sonst gar nicht. */
+    const gebunden = !!k && nahe(z.roh, k.roh);
+    if (k && (gebunden || folge !== null)) {
+      const ohneAm = gebunden ? k.ohneAm : Math.max(k.ohneAm ?? -Infinity, /** @type {number} */ (folge));
       eintraege.push({ ...fuer, grundlage: "kopie", ohneAm, kopieSha256: k.sha256, ...(gebunden ? {} : { vorsorglich: true }) });
       continue;
     }
     let wirkung = null;
     if (z.art === "abgerissen") {
-      const r = anfangAuswerten(z.teil.felder, { unten, oben, jetzt });
+      const r = anfangAuswerten(z.teil.felder, { unten });
       if (r) wirkung = { ...r, grundlage: "zeilenanfang" };
     } else if (z.art === "verklebt") {
       const ende = z.verklebt.ende;
-      const r = anfangAuswerten(z.verklebt.kopf.felder, { unten, oben: ende.zeit ?? oben, jetzt });
+      const r = anfangAuswerten(z.verklebt.kopf.felder, { unten });
       const kopf = r ?? (ende.zeit !== null ? { ohneAm: ende.zeit + TOLERANZ_MS, vorsorglich: true } : folge !== null ? { ohneAm: folge, vorsorglich: true } : null);
       if (kopf) {
         const am = [kopf.ohneAm, ende.ohneAm].filter((w) => w !== null);

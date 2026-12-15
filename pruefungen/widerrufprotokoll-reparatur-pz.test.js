@@ -125,11 +125,15 @@ describe("Protokoll lesen: eine beschädigte Zeile wird nie still übergangen", 
     expect(a.seit).toBe(Infinity);
     const nullen = P.protokollAuswerten(Buffer.concat([Buffer.from(zeile(E1)), Buffer.alloc(40), Buffer.from("\n")]));
     expect(nullen.offen[0].art).toBe("ungueltig");
-    /* Mitten im Zeichen abgerissen: keine gültige UTF-8-Folge, also beschädigt (nie lockerer als zuvor). */
-    const mitten = Buffer.from(`{"zeit":"${ZEIT3}","aktenzeichen":"Ä`);
+    /* B3: Mitten im Zeichen abgerissen ist ein Abriss (Zeilenanfang lesbar), bleibt aber ohne Vermerk Infinity. */
+    const mitten = Buffer.from(`{"zeit":"${ZEIT3}","befehl":"wiederherstellen","weg":"ohne","aktenzeichen":"Ä`);
     const halb = P.protokollAuswerten(Buffer.concat([Buffer.from(zeile(E1)), mitten.subarray(0, mitten.length - 1)]));
-    expect(halb.offen[0].art).toBe("kodierung");
+    expect(halb.offen[0].art).toBe("abgerissen");
+    expect(halb.offen[0].teil.felder).toEqual({ zeit: ZEIT3, befehl: "wiederherstellen", weg: "ohne" });
     expect(halb.seit).toBe(Infinity);
+    /* Ein vollständiges Objekt mit angehängtem Rest einer Mehrbytefolge bleibt beschädigt (A1). */
+    const rest = P.protokollAuswerten(Buffer.concat([Buffer.from(JSON.stringify(E2)), Buffer.from([0xc3])]));
+    expect(rest.offen[0].art).toBe("kodierung");
   });
 
   /* Prüfauflage A1 (Review): nie lockerer als das alte Lesen (UTF-8 mit Ersatzzeichen, BOM bleibt Zeichen → JSON.parse scheitert). */
@@ -181,13 +185,23 @@ describe("Reparaturplan: nur, was sich nachweisen lässt", () => {
     expect(p.eintraege).toEqual([expect.objectContaining({ nr: 2, grundlage: "zeilenanfang", ohneAm: ms(ZEIT3), vorsorglich: true })]);
   });
 
-  it("eine gelesene Zeit außerhalb der Nachbarzeilen wird nicht geglaubt", () => {
+  it("eine zu späte gelesene Zeit wird nie verworfen, sondern ist die Obergrenze (strenger, nie milder); zu frühe gilt nicht", () => {
     const spaet = JSON.stringify({ ...E3, zeit: "2027-03-01T00:00:00.000Z" }).slice(0, 55);
     const { p } = plan(zeile(E1) + spaet + "\n" + zeile(E4));
-    expect(p.eintraege).toEqual([expect.objectContaining({ nr: 2, grundlage: "folgezeile", ohneAm: ms(E4.zeit) + P.TOLERANZ_MS })]);
+    expect(p.eintraege).toEqual([expect.objectContaining({ nr: 2, grundlage: "zeilenanfang", ohneAm: ms("2027-03-01T00:00:00.000Z") })]);
     const zuspaet = plan(zeile(E1) + spaet);
-    expect(zuspaet.p.eintraege).toEqual([]);
-    expect(zuspaet.p.ohneNachweis.map((x) => x.nr)).toEqual([2]);
+    expect(zuspaet.p.eintraege).toEqual([expect.objectContaining({ nr: 2, ohneAm: ms("2027-03-01T00:00:00.000Z") })]);
+    /* Zu früh gelesen (vor der Vorzeile): nur über die Folgezeile. */
+    const frueh = JSON.stringify({ ...E3, zeit: "2026-11-01T00:00:00.000Z" }).slice(0, 55);
+    expect(plan(zeile(E1) + frueh + "\n" + zeile(E4)).p.eintraege).toEqual([expect.objectContaining({ grundlage: "folgezeile", ohneAm: ms(E4.zeit) + P.TOLERANZ_MS })]);
+  });
+
+  /* B2 (Gegenreview): Uhr sprang nach dem Lauf um mehr als die Toleranz zurück; die lesbare Zeit der Zeile selbst gilt. */
+  it("Zeile 10:03 Weg „ohne“, Folgezeile 10:00:30: der Vermerk hält 10:03 fest, nicht 10:01:30", () => {
+    const vor = { ...E1, zeit: "2026-12-05T10:00:00.000Z" }, folge = { ...E3, zeit: "2026-12-05T10:00:30.000Z" };
+    const lauf = JSON.stringify({ ...E2, zeit: "2026-12-05T10:03:00.000Z" }).slice(0, 120);
+    const { p } = plan(zeile(vor) + lauf + "\n" + zeile(folge));
+    expect(p.eintraege[0].ohneAm).toBeGreaterThanOrEqual(ms("2026-12-05T10:03:00.000Z"));
   });
 
   it("mitten in der Datei: die Zeile ist vor der Folgezeile entstanden (Obergrenze); unlesbarer Anfang genügt", () => {
@@ -277,10 +291,74 @@ describe("Reparaturplan: nur, was sich nachweisen lässt", () => {
       expect(r.fehler).toBeNull();
       expect(r.p.eintraege).toEqual([expect.objectContaining({ nr: 2, grundlage: "kopie", ohneAm: ms(ZEIT2) })]);
     });
-    it("verklebte Zeile in der Datei: die Zeilennummern verschieben sich, die Kopie ist nicht verwendbar", () => {
+    it("offene verklebte Zeile in der Datei: die Zeilennummern verschieben sich, die Kopie ist nicht verwendbar", () => {
       const r = mitKopie(zeile(E1) + zeile(E2).slice(0, 55) + zeile(E4), zeile(E1) + zeile(E2) + zeile(E4));
       expect(r.a.offen[0].art).toBe("verklebt");
       expect(r.fehler).toMatch(/verklebt/);
+    });
+
+    /* B1 (Gegenreview): ungebundene Kopie ohne Folgezeile wird nie verwendet; die Sperre bleibt. */
+    it("letzte Zeile, Art „kodierung“ (ein Byte FF in einem Lauf „ohne“), Kopie mit anderem Weg: abgewiesen", () => {
+      const t = JSON.stringify(E2);
+      const kaputt = Buffer.concat([Buffer.from(zeile(E1)), Buffer.from(t.slice(0, 40)), Buffer.from([0xff]), Buffer.from(t.slice(41))]);
+      const a = P.protokollAuswerten(kaputt);
+      expect(a.offen[0].art).toBe("kodierung");
+      const k = P.protokollAuswerten(Buffer.from(zeile(E1) + zeile({ ...E3, weg: "marke" })));
+      expect(P.kopiePruefen(a, k)).toMatch(/widerspricht/);
+    });
+    it("letzte Zeile, Art „zeit“, Kopie mit Weg „ohne“ aber Zeit 1970 und anderer Länge: Kopie bleibt ungenutzt, Sperre bleibt", () => {
+      const r = mitKopie(zeile(E1) + JSON.stringify({ ...E2, zeit: "gestern" }) + "\n", zeile(E1) + zeile({ ...E2, zeit: "1970-01-01T00:00:00.000Z", extra: "länger" }));
+      expect(r.a.offen[0].art).toBe("zeit");
+      expect(r.fehler).toBeNull();
+      expect(r.p.eintraege).toEqual([]);
+      expect(r.p.ohneNachweis.map((x) => x.nr)).toEqual([2]);
+    });
+    it("letzte Zeile, Art „ungültig“ ohne lesbare Felder, Kopie „marke“: Kopie bleibt ungenutzt, Sperre bleibt", () => {
+      const r = mitKopie(zeile(E1) + `x${JSON.stringify(E2).slice(1)}\n`, zeile(E1) + zeile(E3));
+      expect(r.a.offen[0].art).toBe("ungueltig");
+      expect(r.p.eintraege).toEqual([]);
+      expect(r.p.ohneNachweis.map((x) => x.nr)).toEqual([2]);
+    });
+    it("Abriss mitten im Umlaut gegen Kopie mit anderem Weg: Kopie passt nicht (Anfangsstück)", () => {
+      const roh = Buffer.from(`{"zeit":"${ZEIT3}","befehl":"wiederherstellen","weg":"ohne","aktenzeichen":"Ä`);
+      const a = P.protokollAuswerten(Buffer.concat([Buffer.from(zeile(E1)), roh.subarray(0, roh.length - 1)]));
+      const k = P.protokollAuswerten(Buffer.from(zeile(E1) + zeile({ ...E3, weg: "marke" })));
+      expect(P.kopiePruefen(a, k)).toMatch(/Kopie passt nicht/);
+    });
+    it("Byte-Abweichung in Zeit oder Weg (mit Folgezeile): nie milder als die Folgezeile", () => {
+      const t = JSON.stringify(E2);
+      const mitZeit = `${t.slice(0, 12)}\u0001${t.slice(13)}`;
+      const kopieZeit = zeile({ ...E2, zeit: "2026-12-01T08:00:00.000Z" });
+      expect(kopieZeit.length).toBe(zeile(E2).length);
+      const r = mitKopie(zeile(E1) + mitZeit + "\n" + zeile(E3), zeile(E1) + kopieZeit + zeile(E3));
+      expect(r.fehler).toBeNull();
+      expect(r.p.eintraege[0].ohneAm).toBe(ms(ZEIT3) + P.TOLERANZ_MS);
+      const mitWeg = t.replace("\"ohne\"", "\"ohn\u0001\"");
+      const r2 = mitKopie(zeile(E1) + mitWeg + "\n" + zeile(E3), zeile(E1) + zeile({ ...E2, weg: "ohnx" }) + zeile(E3));
+      expect(r2.fehler === null ? r2.p.eintraege[0].ohneAm : Infinity).toBeGreaterThanOrEqual(ms(ZEIT3));
+    });
+    it("mehr als wenige abweichende Bytes (außerhalb der Felder): nicht gebunden, nur so mild wie die Folgezeile", () => {
+      const t = JSON.stringify(E2);
+      const viele = `${t.slice(0, 80)}\u0001\u0001\u0001\u0001\u0001${t.slice(85)}`;
+      const r = mitKopie(zeile(E1) + viele + "\n" + zeile(E3), zeile(E1) + zeile(E2) + zeile(E3));
+      expect(r.p.eintraege[0].ohneAm).toBe(ms(ZEIT3) + P.TOLERANZ_MS);
+      const wenige = `${t.slice(0, 80)}\u0001\u0001\u0001\u0001${t.slice(84)}`;
+      const r2 = mitKopie(zeile(E1) + wenige + "\n" + zeile(E3), zeile(E1) + zeile(E2) + zeile(E3));
+      expect(r2.p.eintraege[0].ohneAm).toBe(ms(ZEIT2));
+    });
+    /* B4: Eine bereits vermerkte verklebte Zeile schließt spätere Kopien nicht dauerhaft aus. */
+    it("verklebte Zeile ist schon vermerkt: ein späterer Abriss ohne lesbaren Anfang lässt sich mit Kopie lösen", async () => {
+      const text = zeile(E1) + zeile(E2).slice(0, 55) + zeile(E4);
+      await protokollSetzen(text);
+      const a0 = P.protokollAuswerten(await protokollLesen());
+      const p0 = P.reparaturPlanen(a0, { jetzt: JETZT });
+      await P.reparaturAnhaengen(ZUSTAND, a0.dateiSha256, p0.eintraege, { betreiber: "bbbbbbbb", aktenzeichen: "AZ-B4", jetzt: JETZT });
+      const neu = await protokollLesen();
+      expect(P.protokollAuswerten(neu).offen).toEqual([]);
+      const r = mitKopie(`${neu.toString()}{"ze`, neu.toString() + zeile(E3));
+      expect(r.a.offen[0].art).toBe("abgerissen");
+      expect(r.fehler).toBeNull();
+      expect(r.p.eintraege).toEqual([expect.objectContaining({ grundlage: "kopie", ohneAm: null })]);
     });
   });
 
