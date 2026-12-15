@@ -2144,7 +2144,7 @@ describe("Mutationsprüfung mu1: Wege der Zustimmung, gleiches Ende, Konto-Zuord
   }, LIMIT);
 
   it("Konto-Zuordnung: die Adresse muss bestätigt sein, der Stand an die Widerrufbücher angeglichen und die Zuordnungen lesbar", async () => {
-    const l = await betrieb("mu1-konto", { kontoP2: true });
+    const l = await betrieb("mu1-konto-stand", { kontoP2: true });
     await versehen(l);
     const mit = (mehr = {}) => vorschau({ raum: l.raum, art: "konto", email: l.k2.email, ...mehr });
     const gut = await mit();
