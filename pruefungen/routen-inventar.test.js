@@ -71,6 +71,7 @@ export const INVENTAR = {
   "/api/anmelden": ["betreiber-zweifaktor.test.js", "bremse-lokal.test.js"],
   "/api/abmelden": ["pentest.mjs", "rollen-failclosed.test.js"],
   "/api/bestand": ["abnahme-409.test.js", "pentest.mjs"],   // rechtematrix.test.js nannte den Weg nur im Kommentar (S4)
+  "/api/bestand/monat": ["wp48-8-lesefenster.test.js"],   // WP-48.8: GET /api/bestand/monat/JJJJ-MM, nur lesend, Sicht der Rolle, eigene Lesebremse; Schalter CENTRIC_BESTAND_FENSTER (Vorgabe aus: 404)
   "/api/bestand/teile": ["wp48-teilweg.test.js"],   // WP-48.3 Teilspeicherung; Schalter CENTRIC_TEILSPEICHERUNG (Vorgabe aus: 404)
   "/api/loeschlauf": ["wp48-loeschlauf.test.js"],   // WP-48.4 Löschlauf der Leitung; Schalter CENTRIC_TEILSPEICHERUNG (Vorgabe aus: 404)
   "/api/br-auswertung": ["br-auswertung.test.js"],
@@ -262,6 +263,9 @@ export function pfadVergleiche(text) {
     while (j < text.length && tiefe > 0) { if (text[j] === "{") tiefe++; else if (text[j] === "}") tiefe--; j++; }
     for (const c of text.slice(m.index, j).matchAll(new RegExp(String.raw`\bcase\s+` + Q + String.raw`\s*:`, "g"))) teile.add(c[2]);
   }
+  /* AU-Nachtrag (V-5): Weg mit festem Anfang und einem Parameter als Regex: `/^bestand\/monat\/(…)$/.exec(pfad)` zählt als der
+     Weg `bestand/monat` (in Matrix und Inventar mit Platzhalter `…/monat/<JJJJ-MM>`). */
+  for (const m of text.matchAll(/\/\^([\w\\/-]+?)\\\/\(.*?\/\.(?:exec|test)\(\s*pfad\s*\)/g)) teile.add(m[1].replace(/\\\//g, "/"));
   const listen = [...text.matchAll(/\[([^[\]]*)\]\s*\.includes\(\s*pfad\s*\)/g), ...text.matchAll(/[A-Z_]*PFADE\s*=\s*\[([\s\S]*?)\]/g)];
   for (const m of listen) for (const n of m[1].matchAll(new RegExp(Q, "g"))) teile.add(n[2]);
   return teile;
@@ -367,6 +371,10 @@ describe("Routen-Inventar: die Erkennung ist nicht umgehbar", () => {
       if (pfad.startsWith('k/')) {}
     `));
     for (const t of "abcdefghijk") expect(w.has(`/probe/${t}`), t).toBe(true);
+  });
+  it("ein Weg mit Parameter als Regex (`/^a\\/b\\/(…)$/.exec(pfad)`) wird als a/b erkannt", () => {
+    const w = wegeAusFunktion(funktion("const m = /^bestand\\/monat\\/(\\d{4}-(?:0[1-9]|1[0-2]))$/.exec(pfad);"));
+    expect(w.has("/probe/bestand/monat")).toBe(true);
   });
   it("Wege nur im Kommentar sind keine Wege, Zeichenketten mit /* oder // bleiben", () => {
     const w = wegeAusFunktion(funktion(`

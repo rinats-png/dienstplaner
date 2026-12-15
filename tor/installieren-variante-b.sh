@@ -118,7 +118,7 @@ tor_dateien() {
   install -d -o root -g root -m 755 "$TOR" "$TOR/lib" "$TOR/pruefung" "$TOR/werkzeug" "$TOR/schalter" \
     "$TOR/schalter/autonom" "$TOR/schalter/sicherung" "$TOR/sicherung" || return 1
   datei_inst 755 "$QUELLE/tor/tor.sh" "$TOR/tor.sh" &&
-    for f in lib/pruefer-ssh.sh lib/einlesen.py lib/lockfile.py Dockerfile Dockerfile.dockerignore compose.yml pruefung/smoke.mjs; do
+    for f in lib/pruefer-ssh.sh lib/einlesen.py lib/lockfile.py Dockerfile Dockerfile.dockerignore compose.yml pruefung/smoke.mjs pruefung/abbild.mjs; do
       datei_inst 644 "$QUELLE/tor/$f" "$TOR/$f" || return 1
     done &&
     datei_inst 755 "$QUELLE/tor/werkzeug/freigabe-signieren.sh" "$TOR/werkzeug/freigabe-signieren.sh" &&

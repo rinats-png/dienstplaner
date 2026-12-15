@@ -226,7 +226,7 @@ im Konto; (6) Pflegequal Q3 ↔ Fachkraftquote/PpUGV; (7) geteilter Dienst ↔ b
 
 ## C. Preisstrategie – NUR ENTWURF, alle Zahlen Hypothesen
 
-Unverändert gelten: Grundtarife 89/159/279 €; Planer-Zugang 25 €; Standortzuschläge 0/29/49/79/119 € (Bänder bis
+Stand dieses Entwurfs (11.10.2026, überholt; seit 03.12.2026 gelten 69/159/299 €, aktuell `server/lib/preise.mjs`): Grundtarife 89/159/279 €; Planer-Zugang 25 €; Standortzuschläge 0/29/49/79/119 € (Bänder bis
 14/40/80/150/darüber, `src/standorte.js`); heutige Paketpreise flach 79 (Sicherheit), 89 (Pflege), 129 (Klinik),
 59 € (Industrie). **Hypothese Größenbänder** (aktiv verwaltete Beschäftigte): bis 25 / 26–100 / 101–300 / über 300
 (individuelles Angebot).

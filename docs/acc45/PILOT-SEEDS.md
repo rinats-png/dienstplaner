@@ -1,6 +1,7 @@
 # Pilot-Seeds SD-P und SD-S (WP-PILOT, Teil Seed-Umsetzung)
 
-Stand: 2026-12-12. Nur Testumgebung. Echtdaten erst nach Erfüllung der Stufe 3 im Datenschutzrahmen
+Stand: 2026-12-12, am 2026-12-15 auf dem Stabilisierungsstand nachgeprüft (Laden beider Sätze mit `--mit-zeiten` in eine leere
+Testablage und `npm run pruefung:pilot-seeds` ohne Befund). Nur Testumgebung. Echtdaten erst nach Erfüllung der Stufe 3 im Datenschutzrahmen
 (`PILOT-DATENSCHUTZ-RAHMEN.md`), E-19 und E-31. Die Datensätze sind in `PILOT-TESTSZENARIEN.md` (Teil A und B)
 definiert; dieses Dokument beschreibt ihre Umsetzung als ladbare Testdaten.
 

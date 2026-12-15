@@ -4,7 +4,7 @@ import { DIENSTART_BEGINN, DIENSTART_ENDE } from "../lib/gestalt.mjs";
 import { bremse, kennung, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { bestandLesen, bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
-import { eigenerMandant, sitzungsRolleBekannt, rolleBekannt } from "../lib/rechte.mjs";
+import { eigenerMandant, wirksameRolle, sitzungsRolleBekannt, rolleBekannt } from "../lib/rechte.mjs";
 import { heuteBerlin } from "../lib/zeiterfassung.mjs";
 import { aktivePerson } from "../lib/personengueltig.mjs";
 import { feedTermine } from "../lib/kalenderfeed.mjs";
@@ -514,7 +514,8 @@ async function behandeln(req, anteil) {
       if (!bl.frei) return zuVielAntwort(bl.wartet);
       const bu = await eigeneBindung(s, lesen);
       if (!bu) return antwort({ fehler: NUR_EIGENE }, 403);
-      return antwort(await umstellungsStand(s, bu));
+      /* AU-1/R-6: Die Zahl im Betrieb sieht, wer nach der Personalliste Leitung ist — nicht, wer einen Leitungscode trägt. */
+      return antwort(await umstellungsStand({ ...s, rolle: wirksameRolle(s, (await lesen(s))?.bestand) }, bu));
     }
 
     const b = (pfad === "einrichten" || pfad === "daten" || pfad === "loeschen") ? await eigeneBindung(s, lesen) : null;
