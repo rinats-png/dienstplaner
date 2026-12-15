@@ -71,7 +71,7 @@ describe("MU2: Lesesicht — Archivverlauf der Dienstarten trägt Personenkennun
     status: "aktiv", zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] });
   const bestand = { version: 9, stand: 1, session: null, mandanten: [{ id: "m1", name: "Haus", einheiten: [{ id: "e1", name: "WB" }],
     dienstarten: [{ id: "F", name: "Frueh", start: "06:00", ende: "14:00", archiviert: true,
-      archivVerlauf: [{ von: "l1", am: "2026-01-01T00:00:00Z", art: "archiviert" }] }],
+      archivVerlauf: [{ von: "kennung-leitung-17", am: "2026-01-01T00:00:00Z", art: "archiviert" }] }],
     personen: [person("a1", "mitarbeiter"), person("s1", "subplaner"), person("r1", "betriebsrat"), person("p1", "planer"), person("l1", "leitung")],
     abweichungen: {}, einstellungen: {}, protokoll: [] }] };
   const sicht = (rolle, id) => bestandFuerRolle(bestand, { rolle, person: id, betrieb: 0, mandantId: "m1" }).mandanten[0].dienstarten[0];
@@ -80,7 +80,7 @@ describe("MU2: Lesesicht — Archivverlauf der Dienstarten trägt Personenkennun
     for (const [rolle, id] of [["subplaner", "s1"], ["mitarbeiter", "a1"], ["betriebsrat", "r1"]]) {
       const d = sicht(rolle, id);
       expect(d.archivVerlauf, rolle).toBeUndefined();
-      expect(JSON.stringify(d), rolle).not.toContain("l1");
+      expect(JSON.stringify(d), rolle).not.toContain("kennung-leitung-17");
       expect(d.archiviert, rolle).toBe(true);
     }
   });
