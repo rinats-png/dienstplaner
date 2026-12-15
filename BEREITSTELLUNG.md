@@ -629,8 +629,12 @@ Vorwarnung: `sicherungsschluesselAblauf()` (`server/lib/sicherungsschluessel-abl
 die Stufe `ok`, `hinweis`, `bald` (Datensicherung 30 Tage, Lohnabrechnung 21 Tage vor Ablauf), `dringend` (7 Tage)
 oder `unterbrochen` (kein wirksamer Schlüssel mehr; nach 30 Tagen `ruhend`) samt Meldungen mit fester `id` für das
 Begrenzen von Wiederholungen. Sie liest nur, versendet nichts und nennt nur die achtstellige Kennung. Der Dienst für die
-Alarmierung (Worker) ruft sie auf; bis er besteht, gibt es **keine automatische Vorwarnung**: Dann den Ablauf in der
-Liste der Leitung (`gueltigBis`) im Kalender führen. Ist die Ablage nicht lesbar, ist der Status `unbekannt`, nicht `ok`.
+Alarmierung (Worker) ruft sie auf. **Die Vorwarnung wirkt erst mit diesem Anschluss an die Alarmierung** (Betreiberentscheidung 8); bis dahin
+ist nur die Datenfunktion bereitgestellt und es gibt **keine automatische Vorwarnung**: Dann den Ablauf in der
+Liste der Leitung (`gueltigBis`) im Kalender führen und die Verkürzung nicht ohne diesen Anschluss in Betrieb nehmen. Ist die Ablage nicht lesbar, ein Schlüssel unlesbar oder sein Ablauf unbrauchbar, ist der Status `unbekannt`, nicht `ok`. Sind schon fünf
+Schlüssel aktiv und einer in der Warnzone, meldet sie zusätzlich `sk-erneuerung-blockiert` (das Anlegen würde 409 liefern; erst einen
+nicht mehr benötigten widerrufen). Widerrufsvermerke werden je Zweck ausgewertet: Ein Systemgrund bei der Datensicherung bleibt
+sichtbar, auch wenn die Lohnabrechnung noch einen wirksamen Schlüssel hat.
 Nach einer Wiederherstellung sind alle Schlüssel ungültig (siehe unten); der Status zeigt das als `unterbrochen`, bis
 eine Leitung neue angelegt hat.
 

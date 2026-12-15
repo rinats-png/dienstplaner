@@ -301,6 +301,137 @@ describe("Wiederanlauf: nach einer Wiederherstellung", () => {
   }, LIMIT);
 });
 
+describe("Review A1: Vermerke je Zweck auswerten", () => {
+  const lohnSchluessel = (b) => spaeter(b, 0, 90, { umfang: "personal", zweck: "lohnabrechnung" });
+
+  it("Systemgrund-Widerruf der Datensicherung bleibt sichtbar, auch wenn die Lohnabrechnung noch wirksam ist", async () => {
+    zeitStellen(0);
+    const b = await Z.arbeitsbereich("ab-a1-system");
+    const sicherung = await anlegen(b);
+    await lohnSchluessel(b);
+    await SK.schluesselWiderrufen(`sk:${hash(sicherung)}`, await satz(sicherung), "sicherheitsreset");
+    const r = await status(1);
+    expect(kette(r, b, "lohnabrechnung")).toMatchObject({ stufe: "ok" });
+    expect(kette(r, b, "datensicherung")).toMatchObject({ stufe: "unterbrochen", grund: "sicherheitsreset" });
+    expect(betriebVon(r, b)).toMatchObject({ stufe: "unterbrochen" });
+    expect(meldungenVon(r, b)).toHaveLength(1);
+    expect(meldungenVon(r, b)[0]).toMatchObject({ art: "sk-kette-unterbrochen", zweck: "datensicherung", grund: "sicherheitsreset" });
+  }, LIMIT);
+
+  it("ein älterer Vermerk ohne Zweck zählt für die Datensicherung", async () => {
+    zeitStellen(0);
+    const b = await Z.arbeitsbereich("ab-a1-alt");
+    const sicherung = await anlegen(b);
+    await lohnSchluessel(b);
+    await SK.schluesselWiderrufen(`sk:${hash(sicherung)}`, await satz(sicherung), "konto-gesperrt");
+    const v = await Z.ablageArbeit().get(`skw:${hash(sicherung)}`, { type: "json" });
+    delete v.zweck;
+    await Z.ablageArbeit().setJSON(`skw:${hash(sicherung)}`, v);
+    expect(kette(await status(1), b, "datensicherung")).toMatchObject({ stufe: "unterbrochen", grund: "konto-gesperrt" });
+  }, LIMIT);
+
+  it("ein bewusster Widerruf bei noch wirksamem anderem Zweck ist ein Hinweis, der Lohnschlüssel eines anderen Zwecks hält die Datensicherung nicht", async () => {
+    zeitStellen(0);
+    const b = await Z.arbeitsbereich("ab-a1-gewollt");
+    const sicherung = await anlegen(b);
+    await lohnSchluessel(b);
+    await SK.schluesselWiderrufen(`sk:${hash(sicherung)}`, await satz(sicherung), "von-der-leitung-widerrufen");
+    const r = await status(1);
+    expect(kette(r, b, "datensicherung")).toMatchObject({ stufe: "hinweis", grund: "von-der-leitung-widerrufen" });
+    expect(betriebVon(r, b).stufe).toBe("hinweis");
+    expect(meldungenVon(r, b)).toEqual([]);
+  }, LIMIT);
+
+  it("ein neuer Schlüssel desselben Zwecks beendet die Unterbrechung, ein anderer Zweck nicht", async () => {
+    zeitStellen(0);
+    const b = await Z.arbeitsbereich("ab-a1-erneuert");
+    const sicherung = await anlegen(b);
+    await SK.schluesselWiderrufen(`sk:${hash(sicherung)}`, await satz(sicherung), "sicherheitsreset");
+    expect(kette(await status(1), b, "datensicherung").stufe).toBe("unterbrochen");
+    await anlegen(b);
+    const r = await status(1);
+    expect(kette(r, b, "datensicherung")).toMatchObject({ stufe: "ok" });
+    expect(betriebVon(r, b).stufe).toBe("ok");
+  }, LIMIT);
+});
+
+describe("Review A2: beschädigte Werte stürzen nichts ab", () => {
+  it("bis 1e20, als Text und -1e20: nur dieser Betrieb ist unbekannt, die anderen bleiben, es gibt keine Ausnahme", async () => {
+    zeitStellen(0);
+    const kaputt = await Z.arbeitsbereich("ab-a2-kaputt");
+    const heil = await Z.arbeitsbereich("ab-a2-heil");
+    const roh = await anlegen(kaputt);
+    await anlegen(heil);
+    for (const bis of [1e20, "1e20", 8.64e15 + 1, Number.MAX_VALUE]) {
+      await aendern(roh, { bis });
+      const r = await status(1);
+      expect(r.ok, String(bis)).toBe(true);
+      expect(betriebVon(r, kaputt), String(bis)).toMatchObject({ stufe: "unbekannt" });
+      expect(meldungenVon(r, kaputt).map((m) => m.art), String(bis)).toEqual(["sk-ablauf-unbekannt"]);
+      expect(betriebVon(r, heil).stufe).toBe("ok");
+      expect(kette(r, heil)).toMatchObject({ stufe: "ok" });
+      expect(meldungenVon(r, heil)).toEqual([]);
+      expect(JSON.stringify(r)).not.toContain(roh);
+    }
+    await aendern(roh, { bis: -1e20 });
+    const alt = await status(1);
+    expect(kette(alt, kaputt).schluessel[0]).toMatchObject({ zustand: "abgelaufen", gueltigBis: null });
+  }, LIMIT);
+
+  it("wirft die Prüfung bei einem Betrieb, zählt der Schlüssel als nicht prüfbar, die anderen Betriebe bleiben", async () => {
+    zeitStellen(0);
+    const a = await Z.arbeitsbereich("ab-a2-pruef-a");
+    const c = await Z.arbeitsbereich("ab-a2-pruef-c");
+    await anlegen(a);
+    await anlegen(c);
+    const wirft = async (sk) => { if (sk.bestand === a.raum) throw new Error("kaputt"); return { ok: true }; };
+    const r = await status(1, { pruefen: wirft });
+    expect(r.ok).toBe(true);
+    expect(kette(r, c)).toMatchObject({ stufe: "ok" });
+    /* Wirft nur `pruefen`, gilt der Schlüssel als nicht prüfbar (zählt als gültig): unbekannt ist es nur bei defekten Werten. */
+    expect(kette(r, a).schluessel[0].zustand).toBe("nicht-pruefbar");
+  }, LIMIT);
+});
+
+describe("Review N2: die Erneuerung kann an der Grenze von fünf Schlüsseln scheitern", () => {
+  it("fünf aktive Schlüssel und einer in der Warnzone: eine eigene Meldung; mit vier nicht", async () => {
+    zeitStellen(0);
+    const b = await Z.arbeitsbereich("ab-n2-voll");
+    await spaeter(b, -160, 180);
+    for (let i = 0; i < 3; i++) {
+      const roh = await anlegen(b, 7);
+      await aendern(roh, { umfang: "personal", zweck: "einzelfall" });
+    }
+    const vier = await status(0);
+    expect(kette(vier, b)).toMatchObject({ stufe: "bald" });
+    expect(meldungenVon(vier, b).map((m) => m.art)).toEqual(["sk-ablauf-bald"]);
+    expect(betriebVon(vier, b)).toMatchObject({ aktiv: 4, grenze: 5 });
+
+    const roh = await anlegen(b, 7);
+    await aendern(roh, { umfang: "personal", zweck: "einzelfall" });
+    const fuenf = await status(0);
+    expect(betriebVon(fuenf, b)).toMatchObject({ aktiv: 5, grenze: 5 });
+    const arten = meldungenVon(fuenf, b).map((m) => m.art).sort();
+    expect(arten).toEqual(["sk-ablauf-bald", "sk-erneuerung-blockiert"]);
+    const blockiert = meldungenVon(fuenf, b).find((m) => m.art === "sk-erneuerung-blockiert");
+    expect(blockiert).toMatchObject({ zweck: "datensicherung", stufe: "bald" });
+    expect(blockiert.text).toMatch(/widerruf/i);
+
+    /* Nach dem Ende der Einmal-Schlüssel (7 Tage) ist wieder Platz: keine Blockade mehr. */
+    const spaet = await status(8);
+    expect(meldungenVon(spaet, b).map((m) => m.art)).toEqual(["sk-ablauf-bald"]);
+  }, LIMIT);
+
+  it("fünf aktive Schlüssel ohne nahen Ablauf melden nichts", async () => {
+    zeitStellen(0);
+    const b = await Z.arbeitsbereich("ab-n2-ruhig");
+    for (let i = 0; i < 5; i++) await anlegen(b, 180);
+    const r = await status(0);
+    expect(betriebVon(r, b)).toMatchObject({ aktiv: 5, stufe: "ok" });
+    expect(meldungenVon(r, b)).toEqual([]);
+  }, LIMIT);
+});
+
 describe("Zusagen der Funktion", () => {
   it("schreibt nichts, versendet nichts und nennt keine Geheimnisse", async () => {
     zeitStellen(0);
@@ -334,7 +465,9 @@ describe("Zusagen der Funktion", () => {
     expect(r.meldungen.map((m) => m.art)).toEqual(["sk-ablauf-unbekannt"]);
   });
 
-  it("ein unlesbarer einzelner Schlüssel macht den Status nicht ok-falsch: er wird gezählt", async () => {
+  it("ein unlesbarer einzelner Schlüssel lässt den Status nicht auf ok: unbekannt, mit Meldung (Review A3)", async () => {
+    /* Ein dauerhaft unlesbarer Schlüssel lässt sich keinem Betrieb zuordnen: Ob dadurch eine Kette fehlt, ist unbekannt,
+       nicht ok. Der frühere Test sicherte `ok` ab; das war gegen die Anforderung "defekt = unbekannt". */
     zeitStellen(0);
     const b = await Z.arbeitsbereich("ab-defekt");
     await anlegen(b);
@@ -348,9 +481,12 @@ describe("Zusagen der Funktion", () => {
       get: (k, o) => (k === `sk:${"f".repeat(64)}` ? Promise.reject(fehler) : echt.get(k, o)),
     };
     const r = await AB.sicherungsschluesselAblauf({ ablage: mitDefekt, jetzt: nach(1) });
-    expect(r.ok).toBe(true);
+    expect(r.ok, "gelesen werden konnte der Rest").toBe(true);
     expect(r.unlesbar).toBe(1);
-    expect(kette(r, b).stufe).toBe("ok");
+    expect(r.stufe).toBe("unbekannt");
+    expect(r.meldungen.filter((m) => m.art === "sk-ablauf-unbekannt" && m.grund === "schluessel-unlesbar")).toHaveLength(1);
+    expect(kette(r, b).stufe, "die lesbaren Betriebe sind unberührt").toBe("ok");
+    expect(betriebVon(r, b).stufe).toBe("ok");
   }, LIMIT);
 
   it("die Prüfung beim Gebrauch (arbeitssitzung) lässt sich als `pruefen` einsetzen", async () => {

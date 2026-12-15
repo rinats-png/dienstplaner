@@ -118,7 +118,7 @@ describe("Wer spricht die Sitzungsspeicher an?", () => {
   it("sicherungsschluessel-ablauf.mjs liest nur: kein Schreiben, kein Löschen, kein Widerruf", () => {
     const q = quellen.get("server/lib/sicherungsschluessel-ablauf.mjs");
     expect(q).toBeTruthy();
-    expect(q).not.toMatch(/\.setJSON\(|\.delete\(|schluesselWiderrufen|bindungErneuern|\bschluesselEpoche\b/);
+    expect(q).not.toMatch(/\.setJSON\(|\.set\(|\.delete\(|schluesselWiderrufen|bindungErneuern|\bschluesselEpoche\b/);
   });
   it("schreibhalt.mjs nennt die Sitzungsspeicher nur zur Einordnung: kein getStore, kein Import der Ablage", () => {
     const q = quellen.get("server/lib/schreibhalt.mjs");

@@ -5,6 +5,9 @@
    Sicherungsautomatisierung, die dann still ausfällt, wäre der Preis. Diese Datei beantwortet für die Alarmierung (ein
    späterer Dienst, der Betreiber benachrichtigt): Welche Sicherungskette ist bald zu erneuern, welche ist unterbrochen?
 
+   WICHTIG: Bis die Alarmierung (Betreiberentscheidung 8) diese Funktion aufruft, wirkt keine Vorwarnung. Hier ist nur die
+   Datenfunktion bereitgestellt; die Warnung gilt erst mit dem Anschluss als geliefert.
+
    Sie liefert nur Werte. Sie benachrichtigt niemanden, schreibt nichts, widerruft nichts, beginnt keine neue
    Schlüsselepoche und nennt keine Schlüssel (nur die achtstellige Kennung der Liste der Leitung). Aufrufer ist
    kein Endpunkt und kein Zeitlauf; der Dienst, der sie nutzt, entscheidet über Kanal, Takt und Begrenzung von
@@ -36,7 +39,7 @@
 
 import { sitzungsSpeicher } from "./sitzungen.mjs";
 import { dauerhaftUnlesbar } from "./konten.mjs";
-import { SK_HOECHST_TAGE, SK_ZWECKE, widerrufText } from "./sicherungsschluessel.mjs";
+import { SK_HOECHST_TAGE, SK_HOECHSTZAHL, SK_ZWECKE, widerrufText } from "./sicherungsschluessel.mjs";
 import { schluesselEpocheLesen } from "./schluesselepoche.mjs";
 
 const TAG = 86400000;
@@ -57,7 +60,8 @@ const schlimmer = (a, b) => (RANG[a] >= RANG[b] ? a : b);
 
 const warnungFuer = (zweck) => (Object.prototype.hasOwnProperty.call(SK_ABLAUF_WARNUNG, zweck) ? SK_ABLAUF_WARNUNG[zweck] : WARNUNG_STANDARD);
 const zweckText = (zweck) => (Object.prototype.hasOwnProperty.call(SK_ZWECKE, zweck) ? SK_ZWECKE[zweck].text : "Datensicherung");
-const iso = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString() : null);
+/** Außerhalb dessen, was ein Date darstellt (±8,64e15 ms), wirft toISOString: dort gibt es keine Zeitangabe. */
+const iso = (ms) => (Number.isFinite(ms) && Math.abs(ms) <= 8.64e15 ? new Date(ms).toISOString() : null);
 const nichtLeer = (x) => typeof x === "string" && x.length > 0;
 
 /** Die Kette, zu der ein Schlüssel gehört: sein Zweck, ohne Zweck die Datensicherung; `null`: einmaliger Zweck. */
@@ -87,12 +91,11 @@ export async function sicherungsschluesselAblauf({ ablage = null, jetzt = Date.n
     betriebe: [], unlesbar: 0, meldungen: [meldung({ stufe: "unbekannt", art: "sk-ablauf-unbekannt", raum: "-", mandantId: "-",
       text: "Der Ablauf der Sicherungsschlüssel lässt sich nicht feststellen (Ablage nicht lesbar)." })] });
 
-  /** @type {Map<string, {raum: string, mandantId: string, keys: {hashHex: string, sk: any}[], vermerke: any[]}>} */
-  const betriebe = new Map();
+  /** @type {Record<string, {raum: string, mandantId: string, keys: {hashHex: string, sk: any}[], vermerke: any[]}>} */
+  const betriebe = Object.create(null);
   const betrieb = (raum, mandantId) => {
     const k = `${raum}\u0000${mandantId}`;
-    if (!betriebe.has(k)) betriebe.set(k, { raum, mandantId, keys: [], vermerke: [] });
-    return /** @type {any} */ (betriebe.get(k));
+    return betriebe[k] || (betriebe[k] = { raum, mandantId, keys: [], vermerke: [] });
   };
   let unlesbar = 0;
   const widerrufen = new Set();
@@ -121,99 +124,159 @@ export async function sicherungsschluesselAblauf({ ablage = null, jetzt = Date.n
 
   /** @type {any[]} */ const ausgabe = [];
   /** @type {any[]} */ const meldungen = [];
-  const reihenfolge = [...betriebe.values()].sort((x, y) => `${x.raum}|${x.mandantId}`.localeCompare(`${y.raum}|${y.mandantId}`));
+  const reihenfolge = Object.values(betriebe).sort((x, y) => `${x.raum}|${x.mandantId}`.localeCompare(`${y.raum}|${y.mandantId}`));
   for (const bt of reihenfolge) {
-    /** @type {Map<string, any[]>} */
-    const ketten = new Map();
-    for (const { hashHex, sk } of bt.keys) {
-      const zweck = ketteVon(sk);
-      if (!zweck) continue;
-      const bis = Number(sk.bis);
-      const angelegt = Date.parse(sk.angelegt);
-      const hoechst = (Object.prototype.hasOwnProperty.call(SK_ZWECKE, sk.zweck) ? SK_ZWECKE[sk.zweck].hoechstTage : SK_HOECHST_TAGE);
-      const ueberlang = Number.isFinite(bis) && Number.isFinite(angelegt) && bis - angelegt > (hoechst + 1) * TAG;
-      /** @type {"gueltig"|"abgelaufen"|"ohne-wirkung"|"nicht-pruefbar"} */
-      let zustand = "gueltig";
-      if (!(bis >= t)) zustand = "abgelaufen";
-      else if (epocheWert === null || !nichtLeer(sk.epoche) || sk.epoche !== epocheWert || sk.ersteller === undefined || sk.ersteller === null) zustand = "ohne-wirkung";
-      else if (typeof pruefen === "function") {
-        try {
-          const p = await pruefen(sk);
-          if (!p.ok) zustand = p.endgueltig ? "ohne-wirkung" : "nicht-pruefbar";
-        } catch { zustand = "nicht-pruefbar"; }
-      }
-      const zeile = { kennung: hashHex.slice(0, 8), zustand, angelegt: iso(angelegt), gueltigBis: iso(bis),
-        tageBis: zustand === "abgelaufen" || !Number.isFinite(bis) ? null : Math.ceil((bis - t) / TAG),
-        ersetzt: false, ueberlang, ...(ueberlang ? { erneuernEmpfohlenBis: iso(angelegt + hoechst * TAG) } : {}), _bis: bis };
-      if (!ketten.has(zweck)) ketten.set(zweck, []);
-      /** @type {any[]} */ (ketten.get(zweck)).push(zeile);
+    try {
+      const r = await betriebBewerten(bt, { t, epocheWert, pruefen });
+      if (r.eintrag) ausgabe.push(r.eintrag);
+      meldungen.push(...r.meldungen);
+    } catch {
+      /* Eine Ausnahme bei diesem Betrieb betrifft nur ihn. */
+      ausgabe.push({ raum: bt.raum, mandantId: bt.mandantId, stufe: "unbekannt", grund: "auswertung-fehlgeschlagen", ketten: [] });
+      meldungen.push(meldung({ stufe: "unbekannt", art: "sk-ablauf-unbekannt", raum: bt.raum, mandantId: bt.mandantId,
+        grund: "auswertung-fehlgeschlagen", text: "Der Ablauf der Sicherungsschlüssel dieses Betriebs lässt sich nicht feststellen." }));
     }
-
-    const kettenAus = [];
-    let stufe = "ok";
-    let hatWirksam = false;
-    for (const [zweck, zeilen] of ketten) {
-      zeilen.sort((x, y) => (y._bis || 0) - (x._bis || 0) || x.kennung.localeCompare(y.kennung));
-      const warn = warnungFuer(zweck);
-      const wirksam = zeilen.filter((z) => z.zustand === "gueltig" || z.zustand === "nicht-pruefbar");
-      /** @type {any} */
-      let k;
-      if (wirksam.length) {
-        hatWirksam = true;
-        const bester = wirksam[0];
-        for (const z of wirksam) z.ersetzt = z !== bester && bester.tageBis > warn.baldTage;
-        const kStufe = bester.tageBis <= warn.dringendTage ? "dringend" : bester.tageBis <= warn.baldTage ? "bald"
-          : (bester.ueberlang ? "hinweis" : "ok");
-        k = { zweck, stufe: kStufe, tageBis: bester.tageBis, naechsterAblauf: bester.gueltigBis,
-          erneuernAb: iso(bester._bis - warn.baldTage * TAG), erneuernSpaetestens: iso(bester._bis - warn.dringendTage * TAG) };
-        if (kStufe === "bald" || kStufe === "dringend") {
-          meldungen.push(meldung({ stufe: kStufe, art: kStufe === "bald" ? "sk-ablauf-bald" : "sk-ablauf-dringend", raum: bt.raum,
-            mandantId: bt.mandantId, zweck, kennung: bester.kennung, tageBis: bester.tageBis,
-            text: `Der Sicherungsschlüssel ${bester.kennung} (${zweckText(zweck)}) läuft in ${bester.tageBis} Tagen ab. `
-              + (kStufe === "bald" ? "Bitte rechtzeitig einen neuen anlegen, einen Lauf von Hand prüfen und die Automatisierung umstellen."
-                : "Ohne neuen Schlüssel fällt die automatische Sicherung bald aus.") }));
-        }
-      } else {
-        const juengstesEnde = Math.max(...zeilen.map((z) => (Number.isFinite(z._bis) ? z._bis : 0)));
-        const aktuell = juengstesEnde + SK_UNTERBRECHUNG_TAGE * TAG >= t;
-        k = { zweck, stufe: aktuell ? "unterbrochen" : "ruhend", tageBis: null, naechsterAblauf: null,
-          seit: juengstesEnde && juengstesEnde <= t ? iso(juengstesEnde) : null };
-        if (aktuell) {
-          const kennung = zeilen[0].kennung;
-          meldungen.push(meldung({ stufe: "unterbrochen", art: "sk-kette-unterbrochen", raum: bt.raum, mandantId: bt.mandantId,
-            zweck, kennung, text: `Für ${zweckText(zweck)} gilt kein wirksamer Sicherungsschlüssel mehr. Eine automatische Sicherung `
-              + "damit fällt aus, bis die Leitung einen neuen Schlüssel anlegt." }));
-        }
-      }
-      k.schluessel = zeilen.map(({ _bis, ...z }) => z);
-      stufe = schlimmer(stufe, k.stufe);
-      kettenAus.push(k);
-    }
-
-    /* Ohne jeden wirksamen Schlüssel: Was haben die jüngsten Widerrufe gesagt? Nach einer Wiederherstellung sind alle
-       Schlüssel gelöscht, die Vermerke sind das, was bleibt. Einmalige Zwecke zählen nicht. */
-    let grund = null;
-    if (!hatWirksam) {
-      const relevant = bt.vermerke
-        .filter((v) => !(v.zweck && Object.prototype.hasOwnProperty.call(SK_ZWECKE, v.zweck) && !SK_ZWECKE[v.zweck].wiederkehrend))
-        .sort((x, y) => y.am - x.am);
-      const system = relevant.find((v) => !GEWOLLT.has(v.grund));
-      const gewollt = relevant[0];
-      if (system && !kettenAus.some((k) => k.stufe === "unterbrochen")) {
-        grund = system.grund;
-        stufe = schlimmer(stufe, "unterbrochen");
-        meldungen.push(meldung({ stufe: "unterbrochen", art: "sk-kette-unterbrochen", raum: bt.raum, mandantId: bt.mandantId,
-          kennung: system.kennung, grund: system.grund, text: `Es gilt kein Sicherungsschlüssel mehr: ${widerrufText(system.grund)} `
-            + "Eine automatische Sicherung fällt aus, bis die Leitung einen neuen Schlüssel anlegt." }));
-      } else if (gewollt && !system && !kettenAus.length) {
-        grund = gewollt.grund;
-        stufe = schlimmer(stufe, "hinweis");
-      }
-    }
-    if (!kettenAus.length && !grund) continue;
-    ausgabe.push({ raum: bt.raum, mandantId: bt.mandantId, stufe, ...(grund ? { grund } : {}), ketten: kettenAus });
+  }
+  /* Ein unlesbarer Schlüssel lässt sich keinem Betrieb zuordnen: ob eine Kette fehlt, ist unbekannt, nicht ok. */
+  if (unlesbar > 0) {
+    meldungen.push(meldung({ stufe: "unbekannt", art: "sk-ablauf-unbekannt", raum: "-", mandantId: "-", kennung: "unlesbar",
+      grund: "schluessel-unlesbar", text: `${unlesbar} Sicherungsschlüssel oder Widerrufsvermerk(e) lassen sich nicht lesen; ob dadurch eine Sicherungskette fehlt, ist unbekannt.` }));
   }
 
-  const gesamt = ausgabe.reduce((s, b) => schlimmer(s, b.stufe), "ok");
+  const gesamt = ausgabe.reduce((s, b) => schlimmer(s, b.stufe), unlesbar > 0 ? "unbekannt" : "ok");
   return { ok: true, stufe: gesamt, erhoben: iso(t), epoche: epocheAus, betriebe: ausgabe, meldungen, unlesbar };
+}
+
+/**
+ * Ein Betrieb: Ketten je Zweck, dann die Widerrufsvermerke je Zweck. Wirft nur bei einem Fehler im Code; der Aufrufer macht
+ * daraus „unbekannt" für genau diesen Betrieb.
+ */
+async function betriebBewerten(bt, { t, epocheWert, pruefen }) {
+  /** @type {any[]} */ const meldungen = [];
+  /** @type {Record<string, any[]>} */
+  const reihen = Object.create(null);
+  /** @type {string[]} */ const defekt = [];
+  let aktiv = 0;
+  for (const { hashHex, sk } of bt.keys) {
+    /* Ein Ablauf, der keine Zeit ist (Text, Unendlich, weit jenseits jeder erlaubten Laufzeit): beschädigt, nicht „ok". */
+    const roh = sk.bis;
+    const bis = Number(roh);
+    if (roh !== undefined && roh !== null && (!Number.isFinite(bis) || bis > t + 400 * TAG || bis > 8.64e15)) {
+      defekt.push(hashHex.slice(0, 8));
+      continue;
+    }
+    const zweck = ketteVon(sk);
+    const angelegt = Date.parse(sk.angelegt);
+    const hoechst = (Object.prototype.hasOwnProperty.call(SK_ZWECKE, sk.zweck) ? SK_ZWECKE[sk.zweck].hoechstTage : SK_HOECHST_TAGE);
+    const ueberlang = Number.isFinite(bis) && Number.isFinite(angelegt) && bis - angelegt > (hoechst + 1) * TAG;
+    /** @type {"gueltig"|"abgelaufen"|"ohne-wirkung"|"nicht-pruefbar"} */
+    let zustand = "gueltig";
+    if (!(bis >= t)) zustand = "abgelaufen";
+    else if (epocheWert === null || !nichtLeer(sk.epoche) || sk.epoche !== epocheWert || sk.ersteller === undefined || sk.ersteller === null) zustand = "ohne-wirkung";
+    else if (typeof pruefen === "function") {
+      try {
+        const p = await pruefen(sk);
+        if (!p.ok) zustand = p.endgueltig ? "ohne-wirkung" : "nicht-pruefbar";
+      } catch { zustand = "nicht-pruefbar"; }
+    }
+    /* Wie beim Anlegen gezählt (daten.mjs): aktiv, wer nicht abgelaufen und nicht endgültig wirkungslos ist; auch Einmal-Zwecke. */
+    if (zustand === "gueltig" || zustand === "nicht-pruefbar") aktiv++;
+    if (!zweck) continue;
+    const zeile = { kennung: hashHex.slice(0, 8), zustand, angelegt: iso(angelegt), gueltigBis: iso(bis),
+      tageBis: zustand === "abgelaufen" || !Number.isFinite(bis) ? null : Math.ceil((bis - t) / TAG),
+      ersetzt: false, ueberlang, ...(ueberlang ? { erneuernEmpfohlenBis: iso(angelegt + hoechst * TAG) } : {}), _bis: bis };
+    (reihen[zweck] || (reihen[zweck] = [])).push(zeile);
+  }
+
+  /** @type {any[]} */ const kettenAus = [];
+  const wirksameZwecke = new Set();
+  for (const zweck of Object.keys(reihen)) {
+    const zeilen = reihen[zweck];
+    zeilen.sort((x, y) => (y._bis || 0) - (x._bis || 0) || x.kennung.localeCompare(y.kennung));
+    const warn = warnungFuer(zweck);
+    const wirksam = zeilen.filter((z) => z.zustand === "gueltig" || z.zustand === "nicht-pruefbar");
+    /** @type {any} */
+    let k;
+    if (wirksam.length) {
+      wirksameZwecke.add(zweck);
+      const bester = wirksam[0];
+      for (const z of wirksam) z.ersetzt = z !== bester && bester.tageBis > warn.baldTage;
+      const kStufe = bester.tageBis <= warn.dringendTage ? "dringend" : bester.tageBis <= warn.baldTage ? "bald"
+        : (bester.ueberlang ? "hinweis" : "ok");
+      k = { zweck, stufe: kStufe, tageBis: bester.tageBis, naechsterAblauf: bester.gueltigBis,
+        erneuernAb: iso(bester._bis - warn.baldTage * TAG), erneuernSpaetestens: iso(bester._bis - warn.dringendTage * TAG) };
+      if (kStufe === "bald" || kStufe === "dringend") {
+        meldungen.push(meldung({ stufe: kStufe, art: kStufe === "bald" ? "sk-ablauf-bald" : "sk-ablauf-dringend", raum: bt.raum,
+          mandantId: bt.mandantId, zweck, kennung: bester.kennung, tageBis: bester.tageBis,
+          text: `Der Sicherungsschlüssel ${bester.kennung} (${zweckText(zweck)}) läuft in ${bester.tageBis} Tagen ab. `
+            + (kStufe === "bald" ? "Bitte rechtzeitig einen neuen anlegen, einen Lauf von Hand prüfen und die Automatisierung umstellen."
+              : "Ohne neuen Schlüssel fällt die automatische Sicherung bald aus.") }));
+        /* Review N2: Mit fünf aktiven Schlüsseln liefert das Anlegen 409; die Erneuerung scheitert, bevor sie beginnt. */
+        if (aktiv >= SK_HOECHSTZAHL) {
+          meldungen.push(meldung({ stufe: kStufe, art: "sk-erneuerung-blockiert", raum: bt.raum, mandantId: bt.mandantId, zweck,
+            kennung: bester.kennung, tageBis: bester.tageBis,
+            text: `Es gibt schon ${aktiv} aktive Sicherungsschlüssel (höchstens ${SK_HOECHSTZAHL}): Ein neuer Schlüssel für ${zweckText(zweck)} `
+              + "lässt sich erst anlegen, wenn die Leitung einen nicht mehr benötigten widerruft." }));
+        }
+      }
+    } else {
+      const juengstesEnde = Math.max(...zeilen.map((z) => (Number.isFinite(z._bis) ? z._bis : 0)));
+      const aktuell = juengstesEnde + SK_UNTERBRECHUNG_TAGE * TAG >= t;
+      k = { zweck, stufe: aktuell ? "unterbrochen" : "ruhend", tageBis: null, naechsterAblauf: null,
+        seit: juengstesEnde && juengstesEnde <= t ? iso(juengstesEnde) : null };
+      if (aktuell) {
+        meldungen.push(meldung({ stufe: "unterbrochen", art: "sk-kette-unterbrochen", raum: bt.raum, mandantId: bt.mandantId,
+          zweck, kennung: zeilen[0].kennung, text: `Für ${zweckText(zweck)} gilt kein wirksamer Sicherungsschlüssel mehr. Eine automatische Sicherung `
+            + "damit fällt aus, bis die Leitung einen neuen Schlüssel anlegt." }));
+      }
+    }
+    k.schluessel = zeilen.map(({ _bis, ...z }) => z);
+    kettenAus.push(k);
+  }
+
+  /* Review A1: Die Widerrufsvermerke je Zweck, unabhängig davon, ob ein anderer Zweck noch wirksam ist. Nach einer
+     Wiederherstellung sind alle Schlüssel gelöscht, die Vermerke sind das, was bleibt. Einmalige Zwecke zählen nicht;
+     Vermerke ohne Zweck (älter) zählen für die Datensicherung. Ein wirksamer Schlüssel desselben Zwecks beendet die Sache. */
+  /** @type {Record<string, any[]>} */
+  const vermerkeJeZweck = Object.create(null);
+  for (const v of bt.vermerke) {
+    const z = v.zweck && Object.prototype.hasOwnProperty.call(SK_ZWECKE, v.zweck) ? v.zweck : "datensicherung";
+    if (!SK_ZWECKE[z].wiederkehrend) continue;
+    (vermerkeJeZweck[z] || (vermerkeJeZweck[z] = [])).push(v);
+  }
+  /** @type {string|null} */
+  let grund = null;
+  for (const zweck of Object.keys(vermerkeJeZweck)) {
+    if (wirksameZwecke.has(zweck)) continue;
+    const vorhanden = kettenAus.find((k) => k.zweck === zweck);
+    if (vorhanden && vorhanden.stufe === "unterbrochen") continue;
+    const liste = vermerkeJeZweck[zweck].sort((x, y) => y.am - x.am);
+    const system = liste.find((v) => !GEWOLLT.has(v.grund));
+    /** @type {any} */
+    let k = null;
+    if (system) {
+      k = { zweck, stufe: "unterbrochen", tageBis: null, naechsterAblauf: null, seit: iso(system.am), grund: system.grund, schluessel: [] };
+      meldungen.push(meldung({ stufe: "unterbrochen", art: "sk-kette-unterbrochen", raum: bt.raum, mandantId: bt.mandantId, zweck,
+        kennung: system.kennung, grund: system.grund, text: `Es gilt kein Sicherungsschlüssel (${zweckText(zweck)}) mehr: ${widerrufText(system.grund)} `
+          + "Eine automatische Sicherung fällt aus, bis die Leitung einen neuen Schlüssel anlegt." }));
+    } else if (!vorhanden) {
+      k = { zweck, stufe: "hinweis", tageBis: null, naechsterAblauf: null, seit: iso(liste[0].am), grund: liste[0].grund, schluessel: [] };
+    }
+    if (!k) continue;
+    if (vorhanden) kettenAus.splice(kettenAus.indexOf(vorhanden), 1);
+    kettenAus.push(k);
+    if (k.stufe === "unterbrochen" || !grund) grund = k.grund;
+  }
+
+  let stufe = kettenAus.reduce((s, k) => schlimmer(s, k.stufe), "ok");
+  if (defekt.length) {
+    stufe = "unbekannt";
+    grund = "schluessel-defekt";
+    meldungen.push(meldung({ stufe: "unbekannt", art: "sk-ablauf-unbekannt", raum: bt.raum, mandantId: bt.mandantId, kennung: defekt[0],
+      grund: "schluessel-defekt", text: `Der Sicherungsschlüssel ${defekt[0]} hat einen unbrauchbaren Ablauf; der Stand dieses Betriebs lässt sich nicht feststellen.` }));
+  }
+  if (!kettenAus.length && !grund) return { eintrag: null, meldungen };
+  kettenAus.sort((x, y) => x.zweck.localeCompare(y.zweck));
+  return { eintrag: { raum: bt.raum, mandantId: bt.mandantId, stufe, ...(grund ? { grund } : {}), aktiv, grenze: SK_HOECHSTZAHL, ketten: kettenAus },
+    meldungen };
 }
