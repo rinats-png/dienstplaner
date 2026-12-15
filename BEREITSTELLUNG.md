@@ -598,14 +598,45 @@ ohne Bindung gelten nur in einem Raum mit genau einem Betrieb.
 
 **Umfang und Zweck des Schlüssels.** Beim Anlegen (`POST /api/sicherungsschluessel`) wählt die Leitung den Umfang:
 
-- `umfang: "betrieb"` (Vorgabe, wenn nichts angegeben ist; Zweck `datensicherung`, höchstens 365 Tage): die Ausgabe im
+- `umfang: "betrieb"` (Vorgabe, wenn nichts angegeben ist; Zweck `datensicherung`, höchstens 180 Tage): die Ausgabe im
   Umfang der Leitung, **ohne** Bank-, Steuer-, Sozialversicherungs- und Lohnangaben.
 - `umfang: "personal"`: zusätzlich die Personaldaten. Nur mit Exportrecht der Leitung, einem Zweck und einem frischen
   Code aus der Authenticator-App (`zweifaktor`; eine Bestätigung gilt fünf Minuten für dieselbe Sitzung und denselben
-  Zweck). Zwecke: `lohnabrechnung` (regelmäßig, höchstens 90 Tage), `anbieterwechsel` und `einzelfall` (einmalig,
-  höchstens 14 Tage; bei `einzelfall` ist der Anlass in `anmerkung` Pflicht). Bei einmaligen Zwecken erhalten die
+  Zweck). Zwecke: `lohnabrechnung` (regelmäßig, höchstens 90 Tage), `anbieterwechsel` (einmalig, höchstens 14 Tage) und
+  `einzelfall` (einmalig, höchstens 7 Tage; der Anlass in `anmerkung` ist Pflicht). Bei einmaligen Zwecken erhalten die
   Beschäftigten des Betriebs eine Mitteilung in der App (ohne Dateninhalte). Zweck und Umfang stehen in der
   Schlüsselliste und im Protokoll jedes Abrufs.
+
+**Laufzeit, Vorwarnung und Erneuerung (Betreiberentscheidung 9, 15.12.2026).** Höchstlaufzeit der Datensicherung
+180 statt 365 Tage, des Einzelfalls 7 statt 14 Tage; Standard (90), Lohnabrechnung (90) und Anbieterwechsel (14) bleiben.
+Die Verkürzung gilt nur für **neue** Schlüssel. Ein früher angelegter behält seinen Ablauf (Übergang, höchstens ein
+Jahr nach Anlage, also spätestens bis Mitte Dezember 2027); die Liste weist ihn nicht aus, die Ablaufüberwachung
+(`server/lib/sicherungsschluessel-ablauf.mjs`, Feld `ueberlang`) schon. Nichts wird beim Auflisten, Anlegen oder
+Starten verkürzt oder widerrufen.
+
+Erneuerung, ohne die Sicherungskette zu unterbrechen (Datensicherung: spätestens 30 Tage vor Ablauf beginnen,
+Lohnabrechnung 21 Tage; ein Schlüssel ist nur so lange gültig, wie sein Ersteller Leitung ist):
+
+1. Die Leitung legt **vor** dem Ablauf einen neuen Schlüssel desselben Zwecks an. Der alte bleibt gültig; je Betrieb sind
+   fünf aktive möglich, zwei Zwecke mit je alt und neu brauchen vier.
+2. In der Automatisierung den neuen Schlüssel eintragen und einen Lauf **von Hand** machen; Ausgabe auf Vollständigkeit
+   prüfen (`personaldaten` bei Lohnabrechnung beachten). Erst wenn das gelungen ist: Schritt 3.
+3. Den alten Eintrag im Skript löschen. Der alte Schlüssel kann auslaufen; ihn vorzeitig zu widerrufen ist nicht nötig
+   (und endgültig; ein Werkzeug dafür gibt es nicht, `altschluesselPlan`/`altschluesselWiderrufen` haben keinen Aufrufer).
+4. Ergebnis mit Kennung (acht Zeichen aus der Liste) und Datum festhalten.
+
+Vorwarnung: `sicherungsschluesselAblauf()` (`server/lib/sicherungsschluessel-ablauf.mjs`) liefert je Betrieb und Zweck
+die Stufe `ok`, `hinweis`, `bald` (Datensicherung 30 Tage, Lohnabrechnung 21 Tage vor Ablauf), `dringend` (7 Tage)
+oder `unterbrochen` (kein wirksamer Schlüssel mehr; nach 30 Tagen `ruhend`) samt Meldungen mit fester `id` für das
+Begrenzen von Wiederholungen. Sie liest nur, versendet nichts und nennt nur die achtstellige Kennung. Der Dienst für die
+Alarmierung (Worker) ruft sie auf. **Die Vorwarnung wirkt erst mit diesem Anschluss an die Alarmierung** (Betreiberentscheidung 8); bis dahin
+ist nur die Datenfunktion bereitgestellt und es gibt **keine automatische Vorwarnung**: Dann den Ablauf in der
+Liste der Leitung (`gueltigBis`) im Kalender führen und die Verkürzung nicht ohne diesen Anschluss in Betrieb nehmen. Ist die Ablage nicht lesbar, ein Schlüssel unlesbar oder sein Ablauf unbrauchbar, ist der Status `unbekannt`, nicht `ok`. Sind schon fünf
+Schlüssel aktiv und einer in der Warnzone, meldet sie zusätzlich `sk-erneuerung-blockiert` (das Anlegen würde 409 liefern; erst einen
+nicht mehr benötigten widerrufen). Widerrufsvermerke werden je Zweck ausgewertet: Ein Systemgrund bei der Datensicherung bleibt
+sichtbar, auch wenn die Lohnabrechnung noch einen wirksamen Schlüssel hat.
+Nach einer Wiederherstellung sind alle Schlüssel ungültig (siehe unten); der Status zeigt das als `unterbrochen`, bis
+eine Leitung neue angelegt hat.
 
 **Skripte prüfen den Umfang.** Die Ausgabe trägt `inhalt` (`"leitung"` oder `"sicherung"`), `personaldaten`
 (`true`/`false`) und beim Schlüssel `zweck`. Wer Personaldaten erwartet (etwa für die Lohnabrechnung), prüft
@@ -656,7 +687,7 @@ darin eine Datei je Schlüssel.
 | Klasse | Store | Inhalt |
 |---|---|---|
 | A, zwingend | `centric` | Betriebe, Bestände, Monatsscherben, Stände, betriebsinterne Sicherungen, Accounts, Mitgliedschaften samt Generation, Zugangscodes, Verwalter, Kalender-Feeds, Push-Anmeldungen |
-| B, sinnvoll | `centric-sitzungen`, nur `sk:` | Sicherungsschlüssel für die Sicherung außer Haus (gelten bis zu einem Jahr; ohne den Eintrag gälte der Schlüssel im Skript der Sicherung außer Haus nicht mehr, und der Klartext lässt sich nicht neu erzeugen) |
+| B, sinnvoll | `centric-sitzungen`, nur `sk:` | Sicherungsschlüssel für die Sicherung außer Haus (gelten bis zu 180 Tage, vor dem 15.12.2026 angelegte bis zu einem Jahr; ohne den Eintrag gälte der Schlüssel im Skript der Sicherung außer Haus nicht mehr, und der Klartext lässt sich nicht neu erzeugen) |
 | B, sinnvoll | `centric-spur` | Protokoll |
 
 **Was bewusst nicht gesichert wird (C, flüchtig):** Account- und Arbeitssitzungen

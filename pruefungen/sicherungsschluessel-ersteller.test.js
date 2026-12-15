@@ -2,7 +2,7 @@
    SI-P1 — Der Sicherungsschlüssel überlebt seinen Ersteller nicht
 
    Befund P1 (interne Sicherheitsprüfung 2026-11, docs/acc45/SICHERHEIT-INTERN-2026-11.md):
-   Ein Schlüssel `sk:` gilt bis zu 365 Tage für GET /api/vollausgabe, also für den
+   Ein Schlüssel `sk:` gilt bis zu 365 Tage (seit 15.12.2026 für neue höchstens 180) für GET /api/vollausgabe, also für den
    ganzen Betrieb samt Personalakten, und war nur an den Betrieb gebunden. Sperre,
    Entzug der Mitgliedschaft und Herabstufung ließen ihn bestehen: Wer als Leitung
    ausschied, konnte ein Jahr lang weiter exportieren.

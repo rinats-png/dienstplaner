@@ -5094,7 +5094,7 @@ async function behandeln(req, context, ctx) {
         let teilM = abschlussSegmentweiseAn() && ABSCHLUSS_SEGMENT_AKTIONEN.includes(aktionM) && monatM !== "ungültig"
           ? await bestandLesenAuswahlStreng(store, s.bestand, abschlussAuswahl(s, monatM)) : null;
         if (teilM && teilM.bestand.mandanten.some(hatLaufendeKorrektur)) teilM = null;
-        if (aktionM === "korrektur-verwerfen") await platzFuerGanzenStand(store, s.bestand);
+        if (aktionM === "korrektur-verwerfen") await platzFuerGanzenStand(store, s.bestand).catch((e) => { throw Object.assign(e, { beimVerwerfen: true }); });
         /* merken: false — dieser Weg liest nicht ein zweites Mal; eine Kopie im Lesecache läge nur zusätzlich im Speicher. */
         let mitM = teilM || await bestandLesenStreng(store, s.bestand, { merken: false });
         if (!mitM) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
@@ -7649,6 +7649,13 @@ async function behandeln(req, context, ctx) {
     /* Laufende Korrektur bei einem großen Betrieb (lib/bestand.mjs): Die Rechnung der Mitwirkenden passt gerade nicht
        in den Speicher. Geschrieben wurde nichts; 503, damit ein Stempel aus dem Puffer nicht verworfen wird. */
     if (e && /** @type {any} */ (e).code === KORREKTUR_SPEICHER) {
+      /* Verwerfen: Der Bestand ist für den Speicher zu groß; ein neuer Versuch ändert daran nichts. */
+      if (/** @type {any} */ (e).beimVerwerfen) {
+        await protokoll("fehler", kennung(req, null), pfad, "Korrektur verwerfen: Bestand zu groß für den Speicher").catch(() => {});
+        return antwort({ fehler: "Dieser Betrieb ist zu groß, um die Korrektur zu verwerfen.",
+          text: "Es wurde nichts gespeichert. Ein neuer Versuch hilft voraussichtlich nicht; bitte den Betreiber verständigen.",
+          code: KORREKTUR_SPEICHER }, 503);
+      }
       await protokoll("fehler", kennung(req, null), pfad, "Korrektur: zu wenig Speicher für die Mitwirkenden").catch(() => {});
       return antwort({ fehler: "Während der laufenden Korrektur ist dieser Betrieb zu groß für diese Änderung.",
         text: "Es wurde nichts gespeichert. Bitte später noch einmal versuchen; bleibt es dabei, den Betreiber verständigen.",

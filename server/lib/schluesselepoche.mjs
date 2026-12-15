@@ -250,6 +250,27 @@ export async function schluesselEpoche({ ablage = null } = {}) {
 }
 
 /**
+ * Die Epoche NUR LESEN, für Zustandsabfragen (sicherungsschluessel-ablauf.mjs). Anders als `schluesselEpoche` beginnt sie
+ * nie eine neue Epoche, schreibt nichts (auch nicht das Zustandsverzeichnis) und widerruft nichts; sie wirft nicht. Damit
+ * ist sie auch neben einem laufenden Dienst unbedenklich: Liest sie zwischen den beiden Schreibvorgängen des Dienstes,
+ * meldet sie höchstens kurz eine Unstimmigkeit, die die nächste Abfrage nicht mehr zeigt.
+ * @param {{ablage?: any}} [o]
+ * @returns {Promise<{ok: true, epoche: string}|{ok: false, grund: "keine-epoche"|"epoche-fehlt"|"bindung-fehlt"|"ablage-zurueckgespielt"|"nicht-lesbar"}>}
+ */
+export async function schluesselEpocheLesen({ ablage = null } = {}) {
+  try {
+    return /** @type {any} */ (await nacheinander(async () => {
+      const a = ablage || sitzungsSpeicher();
+      const e = await epocheDateiLesen(zustandsVerzeichnis());
+      const d = await bindungLesen(a);
+      if (e && d && d === e.bindung) return { ok: true, epoche: e.epoche };
+      if (!e && !d) return { ok: false, grund: "keine-epoche" };
+      return { ok: false, grund: !e ? "epoche-fehlt" : (d ? "ablage-zurueckgespielt" : "bindung-fehlt") };
+    }));
+  } catch { return { ok: false, grund: "nicht-lesbar" }; }
+}
+
+/**
  * Die Bindung erneuern, Epoche bleibt. Vor jedem Widerruf und beim Start: Eine Kopie der Ablage von vorher passt dann
  * nicht mehr zu E und wird als Wiederherstellung erkannt. Gibt es noch keine Epoche, gibt es nichts zu erneuern.
  * @param {{ablage?: any, nurWennVorhanden?: boolean}} [o]
