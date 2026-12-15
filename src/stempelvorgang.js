@@ -28,7 +28,8 @@ export function mitVorlaeufigen(tab, pid, ereignisse) {
   for (const ev of wartend) {
     const am = new Date(ev.erfasstAm);
     /* W136 (c′): Wartet der Stempel wegen Last (429/503 SPEICHERN_BELEGT), trägt der vorläufige Eintrag das mit. */
-    const last = wartetWegenLast(ev) ? { vorlaeufigLast: true } : {};
+    /* Stabilisierung 15.12.: Ebenso, wenn der Server erreichbar ist, den Stempel aber nicht annimmt (503 mit Sperre, nicht lesbarem Bestand …). */
+    const last = wartetWegenLast(ev) ? { vorlaeufigLast: true } : wartetWegenStoerung(ev) ? { vorlaeufigStoerung: true } : {};
     if (!Number.isFinite(am.getTime())) continue;
     const zeit = uhrzeitBerlin(am);
     if (ev.art === "start") {
@@ -217,24 +218,35 @@ export const MARKIERUNG_TEXT = Object.freeze({
 /** W136 (c′): Wartet ein Ereignis, weil der Server ausgelastet war (429, 503 SPEICHERN_BELEGT) — nicht wegen des Netzes? */
 export const wartetWegenLast = (ev) => !!ev && ev.zustand === "wartet" && !!ev.fehler && istLast(ev.fehler.status, ev.fehler.code);
 
+/** Stabilisierung 15.12.: Wartet ein Ereignis, weil der Server erreichbar ist, es aber nicht annimmt (503 ohne Last: Sperre des
+    Widerrufstands, nicht lesbarer Bestand, zu großer Betrieb, Neustart; ebenso 500, 502, 504, 408)? Das ist weder „offline“ noch
+    „ausgelastet“. Nur die Anzeige: Der Puffer behandelt diese Antworten unverändert (wartet, wächst im Abstand, nichts geht verloren). */
+export const serverAntwortete = (status) => typeof status === "number" && (status >= 500 || status === 408);
+export const wartetWegenStoerung = (ev) => !!ev && ev.zustand === "wartet" && !!ev.fehler && serverAntwortete(ev.fehler.status) && !istLast(ev.fehler.status, ev.fehler.code);
+
 export const VORLAEUFIG_OFFLINE = "vorläufig (offline gespeichert)";
 export const VORLAEUFIG_LAST = "vorläufig (Server ausgelastet, wird automatisch erneut gesendet)";
+export const VORLAEUFIG_STOERUNG = "vorläufig (Server nimmt den Stempel gerade nicht an, wird automatisch erneut gesendet)";
 
 /** Text an einem vorläufigen Eintrag der Stempeluhr (mitVorlaeufigen); "" für einen gespeicherten. */
-export const vorlaeufigText = (st) => (!st || !st.vorlaeufig ? "" : st.vorlaeufigLast ? VORLAEUFIG_LAST : VORLAEUFIG_OFFLINE);
+export const vorlaeufigText = (st) => (!st || !st.vorlaeufig ? "" : st.vorlaeufigLast ? VORLAEUFIG_LAST : st.vorlaeufigStoerung ? VORLAEUFIG_STOERUNG : VORLAEUFIG_OFFLINE);
 
 /** Meldung nach dem Tippen, wenn der Stempel noch wartet (Ergebnis aus abarbeiten). */
 export function stempelWarteMeldung(art, r) {
   const was = art === "start" ? "Einstempeln" : "Ausstempeln";
   if (r && istLast(r.status, r.code))
     return `${was} vorläufig — der Server ist gerade ausgelastet. Der Stempel ist auf dem Gerät gespeichert und wird automatisch erneut gesendet.`;
+  /* Stabilisierung 15.12.: Der Server ist erreichbar und nimmt den Stempel nicht an (Sperre, nicht lesbarer Bestand, zu großer Betrieb).
+     Er geht nicht verloren; die Wiederholung kommt in wachsendem Abstand von selbst. */
+  if (r && serverAntwortete(r.status))
+    return `${was} vorläufig — der Server nimmt den Stempel gerade nicht an. Der Stempel ist auf dem Gerät gespeichert und wird automatisch erneut gesendet. Bleibt es dabei, bitte die Betriebsleitung verständigen.`;
   return `${was} vorläufig (offline gespeichert) — wird gesendet, sobald Netz da ist.`;
 }
 
 /** Anzeigetext eines Stempelereignisses im Puffer (WP-07). */
 export function pufferZustandText(ev) {
   if (!ev) return "";
-  if (ev.zustand === "wartet") return wartetWegenLast(ev) ? VORLAEUFIG_LAST : VORLAEUFIG_OFFLINE;
+  if (ev.zustand === "wartet") return wartetWegenLast(ev) ? VORLAEUFIG_LAST : wartetWegenStoerung(ev) ? VORLAEUFIG_STOERUNG : VORLAEUFIG_OFFLINE;
   if (ev.zustand === "bestaetigt") return "übertragen";      // Quittung des Servers, keine Prüfung der Zeit
   if (ev.zustand === "abgelehnt") return `abgelehnt: ${(ev.fehler && ev.fehler.grund) || "ohne Angabe"}`;
   return "";

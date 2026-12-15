@@ -506,7 +506,7 @@ export function EinladungAnnehmen({ api = SP, F = C, vorgabe = "", onLage = (_la
     if (!e || laeuft) return;
     setLaeuft(true); setFehler(null); onLage("laeuft");
     try { setErgebnis(await api.einladungAnnehmen(e)); setEinladung(""); onLage("code"); }
-    catch (x) { setFehler(String((x && x.message) || x) + VERLORENE_ANTWORT); onLage(null); }
+    catch (x) { setFehler(String((x && x.message) || x) + (x && x.erklaert503 === true ? "" : VERLORENE_ANTWORT)); onLage(null); }
     finally { setLaeuft(false); }
   };
 

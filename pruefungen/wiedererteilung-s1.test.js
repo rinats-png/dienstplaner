@@ -421,6 +421,25 @@ describe("S1-Werkzeug: Betrieb nur mit Zugangscodes, vorab bekannter Kundenkonta
     expect(w.ok, w.text).toBe(true);
     expect(kanaele(await vorschau({ raum: l.raum }))).toEqual([]);
   }, LIMIT);
+
+  it("wird der Betrieb nach dem Vermerk entfernt und wieder eingefügt, zählt der Kontakt nicht mehr", async () => {
+    const l = await betrieb("kontaktbindung", { zwei: false });
+    const id = await vermerken(l.raum, 30);
+    await versehen(l);
+    expect(kanaele(await vorschau({ raum: l.raum }))).toEqual([id]);
+    const schreiben = async (aendern) => {
+      const g = await raumStand(l.raum);
+      const b = kopie(g.bestand);
+      aendern(b);
+      const e = await Z.B.bestandSchreiben(Z.laden(), l.raum, b, { erwarteterStand: g.stand, durch: "Pruefung" });
+      expect(e.ok, JSON.stringify(e)).toBe(true);
+    };
+    let m1 = null;
+    await schreiben((b) => { m1 = b.mandanten.find((m) => m && m.id === "m1"); b.mandanten = b.mandanten.filter((m) => m !== m1); });
+    await schreiben((b) => { b.mandanten.push(m1); });
+    const v = await vorschau({ raum: l.raum });
+    expect(kanaele(v)).not.toContain(id);
+  }, LIMIT);
 });
 
 describe("S1-Werkzeug: erneute Zuordnung eines E-Mail-Kontos", () => {

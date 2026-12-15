@@ -2,6 +2,7 @@ import { getStore } from "./ablage.mjs";
 import { ereignis } from "./gesund-zaehler.mjs";
 import { createHash, createHmac, hkdfSync, randomBytes } from "node:crypto";
 import { BlockList, isIP } from "node:net";
+import { fehlerBereinigen } from "./fehlertext.mjs";
 
 /* ==========================================================================
    SCHUTZ UND PROTOKOLL
@@ -1400,7 +1401,8 @@ export async function protokoll(art, kennung, ausgang, zusatz, wer) {
     const jetzt = new Date();
     const tag = jetzt.toISOString().slice(0, 10);
     const zeile = { zeit: jetzt.toISOString(), art, kennung, ausgang,
-      ...(zusatz ? { zusatz } : {}),
+      /* I13: Fehlertexte tragen mitunter einen Ausschnitt des gelesenen Inhalts (fehlertext.mjs). */
+      ...(zusatz ? { zusatz: typeof zusatz === "string" ? fehlerBereinigen(zusatz) : zusatz } : {}),
       ...(wer && wer.rolle ? { rolle: wer.rolle } : {}),
       ...(wer && wer.person !== undefined && wer.person !== null
         ? { person: String(wer.person).slice(0, 40) } : {}),

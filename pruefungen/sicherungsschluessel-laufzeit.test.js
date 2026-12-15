@@ -10,6 +10,7 @@
 
    Aufruf: npx vitest run pruefungen/sicherungsschluessel-laufzeit.test.js
    ========================================================================== */
+// zeit-ok: Es werden nur Abstände zur laufenden Uhr geprüft (180 Tage ± 60 s bzw. ein Wert, der aus Date.now() gebildet und unverändert zurückgelesen wird); ein fester Zeitpunkt würde die Prüfung der Höchstlaufzeit nicht stärker machen.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { aufbauen, hash } from "./hilfen/szenario.mjs";
 

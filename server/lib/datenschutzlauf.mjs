@@ -79,6 +79,7 @@ const TAG_MS = 86400000;
    Sicherung (sicherungen.mjs) richtet sich danach (N-3), und sicherungen.mjs
    wird von hier eingebunden — kein Kreis. */
 import { DATENSCHUTZ_MODI, datenschutzModus } from "./aufbewahrung.mjs";
+import { vermerkBereinigen } from "./fehlertext.mjs";
 export const MODI = DATENSCHUTZ_MODI;
 export const modusAusUmgebung = datenschutzModus;
 
@@ -382,7 +383,7 @@ async function lauf(store, { jetzt, spur, modus, vermerk, regeln }) {
   /* 4. Spur nach 30 Tagen — nur, wenn der Lauf eingeschaltet und ihre Regel bestätigt ist (S-8). */
   if (spur && loeschen && darf("spur")) await spurAufraeumen();
 
-  try { await store.setJSON(VERMERK, vermerk); } catch { /* der Lauf darf daran nicht scheitern */ }
+  try { await store.setJSON(VERMERK, vermerkBereinigen(vermerk)); } catch { /* der Lauf darf daran nicht scheitern */ }   // I13: Fehlertexte ohne Inhaltsausschnitt
   return vermerk;
 }
 

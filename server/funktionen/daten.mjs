@@ -107,7 +107,7 @@ import { ANTWORTPUFFER, antwortPlatzPruefen, jsonGepuffert } from "../lib/antwor
 import { fensterAusAnfrage, sichtImFenster, monatAusSicht, monateDerSicht, FENSTER_ETAG_ENDUNG } from "../lib/lesefenster.mjs";
 import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionenSchritte, sichtBetrieb, beruehrteVersionenSchritte, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen } from "../lib/teilweg.mjs";
 import { bestandLesen, bestandLesenStreng, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
-  bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten, KORREKTUR_SPEICHER, platzFuerGanzenStand, schreibKontext, schreiberBetrieb } from "../lib/bestand.mjs";
+  bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten, KORREKTUR_SPEICHER, platzFuerGanzenStand, bestandGrossFuerZweimal, schreibKontext, schreiberBetrieb } from "../lib/bestand.mjs";
 import { geoUrteil, bestandStandorteFehler, bestandDienstartOrtFehler } from "../lib/geo.mjs";
 import { teilwegAuswahl, c2Rueckfall, teilwegTeile, rueckfallZaehlen } from "../lib/teilweg-auswahl.mjs";
 import { personalnummerKonflikt, personalnummerText, personalnummerFristNeu, personalnummerVerlaufVoll, VERLAUF_VOLL_CODE } from "../lib/personalnummer.mjs";
@@ -153,11 +153,11 @@ import { plausibilitaetFuerStempel, geraeteZeiten, vorherigerStempelAm, brauchtM
 import { neueServermitteilungen } from "../lib/mitteilungen.mjs";
 import { bestaetigtAm, bestaetigungEntfernen } from "../lib/mailbestaetigung.mjs";
 import { standEntfernen } from "../lib/aenderungsstand.mjs";
-import { zustellen, pushSchluessel, geraetAbmelden, geraetAusRumpf, personBereinigen, zustellStatusEigene } from "../lib/versand.mjs";
+import { zustellen, pushSchluessel, pushDerGesperrtenEntfernen, geraetAbmelden, geraetAusRumpf, personBereinigen, zustellStatusEigene } from "../lib/versand.mjs";
 import { standFuerAuskunft } from "../lib/aenderungsstand.mjs";
 import { planhistorieLesen, planhistorieSicht, planhistorieNachfuehren, PLANHISTORIE_FREIGEGEBEN } from "../lib/planhistorie.mjs";
 import { rueckmeldungenLesen, rueckmeldungenFuerPerson, rueckmeldungenNachfuehren } from "../lib/rueckmeldung.mjs";
-import { nachweiseLesen, nachweiseNachfuehren, nachweiseWiederherstellen, nachweiseFaellig } from "../lib/einsatz-nachweis-ablage.mjs";
+import { nachweiseLesenStreng, nachweiseNachfuehren, nachweiseWiederherstellen, nachweiseFaellig } from "../lib/einsatz-nachweis-ablage.mjs";
 import { auskunftBauen, auskunftQuelleLeitung, protokollZurPerson, kontoFuerAuskunft, AUSKUNFT_FUER_ANDERE } from "../lib/auskunft.mjs";
 import { modulProtokollZeilen, bestandOhneModuleinstellungen, BRANCHENMODULE, bestandGrenzenFehler, GRENZE_UNGUELTIG_CODE } from "../lib/branchenmodule.mjs";
 import { bestandTarifbindungFehler, TARIFBINDUNG_UNGUELTIG_CODE } from "../lib/tarifbindung.mjs";
@@ -525,6 +525,16 @@ async function sicherungenAusduennen(store, raum) {
  *
  * @returns {Promise<Response|null>}  die Absage, oder null, wenn der Pfad weitermacht
  */
+/* AU-1 (Audit 15.12.2026): Die frühen Wege vor dem zentralen Prüfpunkt rechnen mit der Rolle der PERSON laut Personalliste
+   (wirksameRolle), nicht mit der Rolle, die der Zugangscode trägt — wie alle übrigen Wege. Nur für Sitzungen mit Person
+   und ohne Betreiber/Sicherung wird (nur der Kern) gelesen; sonst gilt die Rolle der Sitzung. */
+async function rolleDerPerson(store, s) {
+  if (!s || s.nurSicherung || s.rolle === "betreiber" || s.person === null || s.person === undefined) return s ? s.rolle : null;
+  /* Nur der Kern (enthält Betriebe, Personen und Rollen): kein zweiter ganzer Bestand im Speicher (R-1). */
+  const g = await bestandKernLesenStreng(store, s.bestand);
+  return wirksameRolle(s, g && g.bestand);
+}
+
 async function ungueltigesMerkmal(req, lese) {
   if (lese.abgewiesen) {
     await protokoll("zugaenge", kennung(req, null), "abgewiesen",
@@ -964,7 +974,8 @@ async function behandeln(req, context, ctx) {
       if (aB) return aB;
       const sB = lB.sitzung;
       if (!sB) return antwort({ fehler: "Nicht angemeldet." }, 401);
-      if (sB.rolle !== "leitung" || sB.demo === true || sB.platzhalter === true || sB.person === null || sB.person === undefined || sB.person === "") {
+      if (sB.rolle !== "leitung" || sB.demo === true || sB.platzhalter === true || sB.person === null || sB.person === undefined || sB.person === ""
+        || (await rolleDerPerson(store, sB)) !== "leitung") {
         await protokoll("zugaenge", kennung(req, sB), "abgewiesen", "Gemeinsame Codes ohne Recht");
         return antwort({ fehler: "Nur für die Leitung mit persönlichem Zugang." }, 403);
       }
@@ -998,7 +1009,7 @@ async function behandeln(req, context, ctx) {
       const sZ = lZ.sitzung;
       if (!sZ) return antwort({ fehler: "Nicht angemeldet." }, 401);
       if (sZ.rolle !== "leitung" || !darf(sZ.rolle, "org.edit") || sZ.demo === true || sZ.platzhalter === true || sZ.nurSicherung
-        || sZ.person === null || sZ.person === undefined || sZ.person === "") {
+        || sZ.person === null || sZ.person === undefined || sZ.person === "" || (await rolleDerPerson(store, sZ)) !== "leitung") {
         await protokoll("zugaenge", kennung(req, sZ), "abgewiesen", `Zuständigkeit Betriebsrat-Zugang ohne Recht (${sZ.rolle})`);
         return antwort({ fehler: "Die Zuständigkeit eines Betriebsratszugangs legt nur die Leitung persönlich fest." }, 403);
       }
@@ -1044,7 +1055,7 @@ async function behandeln(req, context, ctx) {
       const sE = lE.sitzung;
       if (!sE) return antwort({ fehler: "Nicht angemeldet." }, 401);
       if (sE.rolle !== "leitung" || !darf(sE.rolle, "org.edit") || sE.demo === true || sE.platzhalter === true || sE.nurSicherung
-        || sE.person === null || sE.person === undefined || sE.person === "") {
+        || sE.person === null || sE.person === undefined || sE.person === "" || (await rolleDerPerson(store, sE)) !== "leitung") {
         await protokoll("zugaenge", kennung(req, sE), "abgewiesen", `Geltungsbereich Betriebsrat-Zugang ohne Recht (${sE.rolle})`);
         return antwort({ fehler: "Den Geltungsbereich eines Betriebsratszugangs legt nur die Leitung persönlich fest." }, 403);
       }
@@ -1101,7 +1112,7 @@ async function behandeln(req, context, ctx) {
       if (aB) return aB;
       const sB = lB.sitzung;
       /* Eine Sitzung aus /api/demo (öffentlich, ohne Code) sperrt nichts: Sonst könnte jeder Besucher die übrigen Demozugänge zurückziehen. */
-      const darfSperren = sB && !sB.demo && (sB.rolle === "betreiber" || sB.rolle === "leitung");
+      const darfSperren = sB && !sB.demo && (sB.rolle === "betreiber" || (sB.rolle === "leitung" && (await rolleDerPerson(store, sB)) === "leitung"));
       if (!darfSperren) {
         await protokoll("zugaenge", kennung(req, null), "abgewiesen", "Sperrung ohne Recht");
         return antwort({ fehler: "Nur die Organisationsleitung darf Zugänge zurückziehen." }, 403);
@@ -1363,6 +1374,12 @@ async function behandeln(req, context, ctx) {
           return !!sit.konto && gesperrteHashes.has(sit.konto);
         })).beendet;
       } catch { /* Sitzungen laufen ohnehin nach spätestens zwölf Stunden ab */ }
+
+      /* AU-3: Auch die Push-Anmeldung der Person des gesperrten Zugangs endet (lib/versand.mjs), sonst gingen Mitteilungen weiter an das Gerät. */
+      try {
+        await pushDerGesperrtenEntfernen(store, [...gesperrteHashes].map((h) => konten[h]).filter((k) => k && k.gesperrt),
+          async (raum) => (raum === sB.bestand && eigenerBestand ? eigenerBestand : (await bestandKernLesenStreng(store, raum))?.bestand ?? null));
+      } catch { /* die Sperre gilt; bei einem Ablagefehler bleibt die Anmeldung, bis dieselbe Sperre erneut ausgeführt wird */ }
 
       /* SI-P1: Auch die Sicherungsschlüssel, die ein gesperrter Zugang angelegt hat, enden jetzt und endgültig. Sonst
          lebten sie wieder auf, wenn der Zugang entsperrt wird, bevor ein Schlüssel benutzt wurde. */
@@ -2210,8 +2227,15 @@ async function behandeln(req, context, ctx) {
       || (pfad === "monatsabschluss" && req.method === "POST" && !!rumpf && rumpf.aktion === "korrektur-verwerfen")
       || ((pfad === "bestand/teile" || pfad === "loeschlauf") && req.method === "POST" && teilwegAn());
     let kernGelesen;
+    /* Die übrigen Abschlussaktionen: Ab einer Größe, bei der der Bestand nicht zweimal in den Heap passt (Sitzungsprüfung und
+       Lesen unter der Sperre), liest die Sitzungsprüfung ebenfalls nur den Kern; kleinere Bestände lesen wie bisher. */
+    const abschlussAktion = pfad === "monatsabschluss" && req.method === "POST" && !nurKernFuerSitzung;
+    /* Das Lesen des ganzen Bestands für die Antwort (GET /api/bestand, Monat nachladen): Passt er nicht in den Heap, wird vor dem
+       Lesen abgesagt (503, nichts gelesen); sonst stürzte der Server ab. */
+    const ganzLesenPfad = req.method === "GET" && (pfad === "bestand" || /^bestand\/monat\//.test(pfad));
     const sitzungsBestand = async () => {
-      if (!nurKernFuerSitzung || bestandGelesen !== undefined) return bestandJetzt();
+      if (ganzLesenPfad && bestandGelesen === undefined) await platzFuerGanzenStand(store, s0.bestand);
+      if (bestandGelesen !== undefined || (!nurKernFuerSitzung && !(abschlussAktion && await bestandGrossFuerZweimal(store, s0.bestand)))) return bestandJetzt();
       /* Stempeln: Gleichzeitige Sitzungsprüfungen desselben Raums teilen sich ein Lesen des Kerns und damit einen Platz
          in der Lesegrenze (lib/gemeinsam-lesen.mjs) — sonst füllt ein Schichtwechsel die Reihe des Betriebs. */
       if (kernGelesen === undefined && pfad === "stempeln") {
@@ -5094,7 +5118,8 @@ async function behandeln(req, context, ctx) {
         let teilM = abschlussSegmentweiseAn() && ABSCHLUSS_SEGMENT_AKTIONEN.includes(aktionM) && monatM !== "ungültig"
           ? await bestandLesenAuswahlStreng(store, s.bestand, abschlussAuswahl(s, monatM)) : null;
         if (teilM && teilM.bestand.mandanten.some(hatLaufendeKorrektur)) teilM = null;
-        if (aktionM === "korrektur-verwerfen") await platzFuerGanzenStand(store, s.bestand).catch((e) => { throw Object.assign(e, { beimVerwerfen: true }); });
+        /* Wird der ganze Bestand gelesen (jede Aktion ohne Teilweg), sagt der Server vorher ab, wenn er nicht in den Heap passt. */
+        if (!teilM) await platzFuerGanzenStand(store, s.bestand).catch((e) => { throw Object.assign(e, aktionM === "korrektur-verwerfen" ? { beimVerwerfen: true } : {}); });
         /* merken: false — dieser Weg liest nicht ein zweites Mal; eine Kopie im Lesecache läge nur zusätzlich im Speicher. */
         let mitM = teilM || await bestandLesenStreng(store, s.bestand, { merken: false });
         if (!mitM) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
@@ -5106,6 +5131,7 @@ async function behandeln(req, context, ctx) {
           /* Die Rechnung hat außerhalb des Monats etwas verändert (darf nicht sein): Segmentweise ginge das verloren —
              fail-closed zurück auf den vollen Weg, neu gelesen und neu gerechnet. */
           teilM = null;
+          await platzFuerGanzenStand(store, s.bestand);
           mitM = await bestandLesenStreng(store, s.bestand, { merken: false });
           if (!mitM) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);
           mM = eigenerMandant(mitM.bestand, s);
@@ -6858,7 +6884,7 @@ async function behandeln(req, context, ctx) {
       const mitBerichtigung = modulBerichtigungAn();
       const mRohA = mitBerichtigung ? eigenerMandant(mitA.bestand, s) : null;
       const inhalt = auskunftBauen(mitBerichtigung && selbst ? berichtigungenWirken(mA) : mA, personA, { raum: s.bestand, erstellt,
-        umfang: selbst ? "selbst" : "leitung", einsatzNachweise: await nachweiseLesen(store, s.bestand, mA.id),
+        umfang: selbst ? "selbst" : "leitung", einsatzNachweise: await nachweiseLesenStreng(store, s.bestand, mA.id),
         planhistorie: await planhistorieLesen(store, s.bestand, mA.id),
         /* Beschlüsse 106/107: eigene Meldungen sieht nur die Person selbst, deshalb nur in ihrer eigenen Auskunft. */
         rueckmeldungen: selbst ? rueckmeldungenFuerPerson(await rueckmeldungenLesen(store, s.bestand, mA.id), personA.id) : [],
@@ -6899,7 +6925,7 @@ async function behandeln(req, context, ctx) {
         ? `Schlüssel · ${skUmfangAnzeige(s)} · ${typeof s.zweck === "string" ? s.zweck : "ohne Zweck"} · ${va.betrieb.id}`
         : `Sitzung · ${va.betrieb.id}`);
       const marke = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
-      const nachweiseV = await nachweiseLesen(store, s.bestand, va.betrieb.id);
+      const nachweiseV = await nachweiseLesenStreng(store, s.bestand, va.betrieb.id);
       const historieV = planhistorieSicht(await planhistorieLesen(store, s.bestand, va.betrieb.id), va.betrieb.personen);
       return antwort({
         centric: "vollausgabe",
@@ -7222,7 +7248,7 @@ async function behandeln(req, context, ctx) {
         try {
           marke = await sicherungAnlegen(store, s.bestand,
             betriebsSicherung(mit.bestand, o, { stand: mit.stand, durch: s.name || null,
-              einsatzNachweise: await nachweiseLesen(store, s.bestand, o.betrieb.id) }),
+              einsatzNachweise: await nachweiseLesenStreng(store, s.bestand, o.betrieb.id) }),
             { metadata: { zeit: new Date().toISOString(), durch: s.name || null,
               mandantId: o.betrieb.id, rolle: s.rolle } });
         } catch (e) { fehlerS = e; }
@@ -7656,8 +7682,18 @@ async function behandeln(req, context, ctx) {
           text: "Es wurde nichts gespeichert. Ein neuer Versuch hilft voraussichtlich nicht; bitte den Betreiber verständigen.",
           code: KORREKTUR_SPEICHER }, 503);
       }
+      /* Jede andere Absage wegen der Größe (platzFuerGanzenStand, zuGross) ist ebenso dauerhaft: keine Wartezeit. */
+      if (/** @type {any} */ (e).zuGross) {
+        await protokoll("fehler", kennung(req, null), pfad, "Bestand zu groß für den Speicher").catch(() => {});
+        return antwort({ fehler: "Dieser Betrieb ist für diese Aktion zu groß für den Speicher.",
+          text: "Es wurde nichts gespeichert. Ein neuer Versuch hilft voraussichtlich nicht; bitte den Betreiber verständigen.",
+          code: KORREKTUR_SPEICHER }, 503);
+      }
+      /* Vorübergehend: Die Rechnung der Mitwirkenden passt gerade nicht (belegter Heap). */
       await protokoll("fehler", kennung(req, null), pfad, "Korrektur: zu wenig Speicher für die Mitwirkenden").catch(() => {});
-      return antwort({ fehler: "Während der laufenden Korrektur ist dieser Betrieb zu groß für diese Änderung.",
+      return antwort({ fehler: pfad === "monatsabschluss" && rumpf && rumpf.aktion === "korrektur-beginnen"
+        ? "Die Korrektur lässt sich gerade nicht beginnen: Der Betrieb ist für diese Änderung zu groß für den Speicher."
+        : "Während der laufenden Korrektur ist dieser Betrieb zu groß für diese Änderung.",
         text: "Es wurde nichts gespeichert. Bitte später noch einmal versuchen; bleibt es dabei, den Betreiber verständigen.",
         code: KORREKTUR_SPEICHER }, 503, { "retry-after": "60" });
     }

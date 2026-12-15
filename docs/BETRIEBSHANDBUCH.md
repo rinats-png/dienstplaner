@@ -138,7 +138,7 @@ steht in [.env.example](../.env.example). Werte mit Geheimnischarakter stehen ni
 | `CENTRIC_KONTOWIEDERHERSTELLUNG` | Nur `1` schaltet ein (WR-3, `lib/kontowiederherstellung-zugang.mjs`): Verlustfall für Zugangscodes der Rollen Leitung, Planung, Kunde, die Gerät **und** Wiederherstellungscodes verloren haben. Über `/api/anmelden` mit `zweifaktorAktion` `verlust-melden` (Träger, erster Faktor; alle Sitzungen des Zugangs enden), `verlust-freigeben`/`verlust-ablehnen` (zwei verschiedene Leitungen desselben Betriebs, je eigener Zugangscode + frischer Code aus der eigenen App, Verfahren der Identitätsprüfung Pflicht; nicht der Betroffene, nicht dieselbe Person, nicht dieselbe Einheit), `verlust-einloesen` (Träger mit dem Abschlusstoken, 15 min gültig, einmal) und `verlust-zurueckziehen`. Antrag höchstens 24 h offen. Ergebnis ist nie eine Sitzung, sondern eine neue ausstehende Einrichtung des Faktors; danach gewöhnliche Anmeldung mit Code aus der App. Jede Freigabe und Ablehnung verlangt die Personalnummer der geprüften Person (aus den eigenen Unterlagen, nie vom Antragsteller übernehmen); sie muss zur Person des Falls passen. Einen neuen Fall sperrt erst die zweite Ablehnung durch eine andere Person (24 h). Fälle sind an die Schlüsselepoche gebunden. Ausschalten bei laufenden Fällen: alle Verlust-Aktionen 403, Fälle laufen nach 24 h ab; eine abgelaufene Einrichtung aus einem Fall braucht dann einen neuen Zugangscode (docs/acc45/WR-3-NACHWEIS.md, Abschnitt 7). Kein Weg für Betreibercodes, Verwalterschlüssel, Konten (E-Mail/Passwort). Aktivierung ist eine eigene Betreiberfreigabe. Benachrichtigung (I.11, gebaut seit W6c, `lib/verlustbenachrichtigung.mjs`): Der **Träger** erfährt Eröffnung („Verlust des zweiten Faktors gemeldet“, mit Fallkennung) und Einlösung („Zweiter Faktor … ersetzt“) per Mail an die bestätigte Adresse jedes aktiven Kontos mit aktiver Mitgliedschaft für dieselbe Person im selben Betrieb (nie `person.email` aus dem Bestand, nicht bei gesperrtem Konto) und per Push, wenn die Person ein Gerät angemeldet hat — ohne Link, Token oder Code. Ohne zustellbaren Kanal wird der Fall trotzdem eröffnet, im Fall und Protokoll vermerkt, und jede Freigebende erfährt es in der Antwort (`traegerBenachrichtigt: false`, Identität dann über die hinterlegte Nummer prüfen). Die **freigebenden Leitungen** bekommen keine Benachrichtigung; sie handeln, wenn die Person sie anspricht. Nachweis: docs/acc45/WR-3-NACHWEIS.md Abschnitt 10, Mailweg Ende zu Ende über SMTP `pruefungen/mail-ablaeufe-smtp-w5.test.js` | aus | ja (auskommentiert) |
 | `CENTRIC_KONTOWIEDERHERSTELLUNG_VERTRETUNG` | Nur genau `true` schaltet ein, und nur zusammen mit `CENTRIC_KONTOWIEDERHERSTELLUNG=1` (E7-W, `lib/schalter.mjs`, `lib/kontowiederherstellung-vertretung.mjs`, `funktionen/vertretung.mjs`): Für Betriebe mit weniger als zwei Leitungen außer dem Träger benennt die Leitung über `POST /api/vertretung/benennen` (frische Bestätigung) eine Vertretung. Sie bekommt einen Zugangscode der Rolle `freigabe`, der nie eine Sitzung öffnet, nur den eigenen zweiten Faktor (`beginnen`/`bestaetigen`) und `verlust-freigeben`/`verlust-ablehnen`. Benennen geht nur, wenn für den Betrieb ein Rückrufweg (Telefon, Bezug in die Vertragsunterlagen) hinterlegt und von einer zweiten Person bestätigt ist, der nicht der Leitung gehört und den sie weder hinterlegt, bestätigt noch geändert hat (sonst 409). Wirksam wird die Benennung erst nach einem protokollierten, verifizierten Rückruf über diesen Weg (vier Augen, innerhalb von 72 h) und frühestens 72 h nach der Benennung (Betreiberentscheidung 03.12.2026 abends; `POST /api/vertretung/bestaetigen` antwortet immer 409). Wer Rückrufwege hinterlegt und Rückrufe vermerkt, ist noch nicht entschieden; bis dahin gibt es dafür keinen Weg und damit keine wirksame Benennung. Jede Leitung kann über `POST /api/vertretung/widersprechen` widersprechen; danach zählt die Vertretung nie. Kennungen und Stand der Benennungen des eigenen Betriebs liest sie über `POST /api/vertretung/liste`. Es gibt höchstens zwei Benennungen je Betrieb; sie sind an die Schlüsselepoche gebunden (nach einer Wiederherstellung neu benennen). Ein Fall in einem solchen Betrieb ist ein Vertretungsfall: 48 h offen, freigegeben frühestens 24 h nach Eröffnung, nur „persönlich“ oder „Rückruf“ (dieser nur mit Angabe eines vor der Eröffnung bestätigten Rückrufwegs, der weder dem Träger noch der Freigebenden gehört), mit zusätzlicher Nachricht an die Vertragsadresse — nur, wenn sie die bestätigte Adresse eines aktiven Kontos mit aktiver Mitgliedschaft im selben Betrieb ist (W53, Mail-Wächter; `kontakt` allein ist nicht bestätigt, der Selbststart übernimmt ihn ungeprüft), über `verlustbenachrichtigung.mjs` (`vertragsKanal`) mit festem Text ohne Link und Code; sonst keine Nachricht, vermerkt im Protokoll. Es zählen genau zwei Freigaben: bei einer weiteren Leitung diese und eine Vertretung, ohne weitere Leitung zwei Vertretungen, bei zwei oder mehr weiteren Leitungen keine Vertretung. Benennung und Faktor der Vertretung müssen vor der Eröffnung wirksam sein. Der Betreiber erreicht keinen dieser Wege. Aus (auch `1`, `TRUE`): Wege 404, Codes der Rolle `freigabe` sind unbekannt (403), Fälle wie bisher. Laufende Vertretungsfälle laufen nach dem Ausschalten nach 48 h ab. Aktivierung ist eine eigene Betreiberfreigabe (docs/acc45/E7-W-EINE-LEITUNG-ENTWURF.md). Nachweis `pruefungen/e7w-vertretung-*.test.js` | aus | ja (auskommentiert) |
 | `CENTRIC_ABLOESEBUCH` | Nur `true` schaltet die Prüfung des Ablösebuchs ein (E7-1, `lib/zweifaktor.mjs`, Abschnitt `abgeloest` im Konto-Widerrufbuch unter `CENTRIC_ZUSTAND`): Ein abgelöster oder widerrufener zweiter Faktor (Gerätewechsel, Abschalten, Ersatz nach Verlustfall, Übergabe) und ein abgelöster Satz Wiederherstellungscodes gelten auch dann nicht, wenn eine ältere Sicherung sie in die Ablage zurückbringt (Zugangscodes und Konten). Ist das Buch nicht prüfbar (fehlt, beschädigt, gehört nicht zur Ablage): kein Faktor gilt, 503. Eingetragen wird unabhängig vom Schalter, damit das Buch ab Auslieferung vollständig ist. Sicherer Weg nach einem Rücksprung: Verlustfall (WR-3) bzw. Übergabe (Option A). Nachweis `pruefungen/e7-abschluss.test.js`, `pruefungen/e7-1-kontofaktor-ruecksprung.test.js` | aus | ja (auskommentiert) |
-| `CENTRIC_LOESCHBUCH` | Nur `true` schaltet das Anwenden des Löschbuchs ein (S-4, `lib/loeschbuch.mjs`, `loeschungen.json` unter `CENTRIC_ZUSTAND`, eigene Sicherung mit den Widerrufbüchern): Nach jeder Wiederherstellung (in der App, Server-Restore, Start mit älterer Ablage) werden alle dokumentierten Löschungen (Anonymisierung, Löschlauf, gelöschte Konten) angewandt, bevor ein Raum ausgeliefert wird. Buch fehlt, beschädigt, gekürzt, fremd, Widerrufbücher nicht prüfbar oder Rücksprung des Zustands: der Raum antwortet 503 (nie ein stilles Durchlassen). Ausnahme nur durch den Betreiber mit Betreibercode und frischem zweitem Faktor (`werkzeug/loeschbuch-ausnahme.mjs`, höchstens 24 h, protokolliert). Eingetragen wird unabhängig vom Schalter. Nachweis `pruefungen/s4-loeschbuch.test.js`, `pruefungen/s5-loeschungen-nach-restore.test.js` | aus | ja (auskommentiert) |
+| `CENTRIC_LOESCHBUCH` | Nur `true` schaltet das Anwenden des Löschbuchs ein (S-4, `lib/loeschbuch.mjs`, `loeschungen.json` unter `CENTRIC_ZUSTAND`, eigene Sicherung mit den Widerrufbüchern): Nach jeder Wiederherstellung (in der App, Server-Restore, Start mit älterer Ablage) werden alle dokumentierten Löschungen (Anonymisierung, Löschlauf, gelöschte Konten) angewandt, bevor ein Raum ausgeliefert wird. Buch fehlt, beschädigt, gekürzt, fremd, Widerrufbücher nicht prüfbar oder Rücksprung des Zustands: der Raum antwortet 503 (nie ein stilles Durchlassen). Ausnahme nur durch den Betreiber mit Betreibercode und frischem zweitem Faktor (`werkzeug/loeschbuch-ausnahme.mjs`, höchstens 24 h, protokolliert). Eingetragen wird unabhängig vom Schalter. Die Freigabe gilt auch für Kalender (Feed und Sitzung), Zustellung und Einladung (Einlösen und Wege der Leitung): ein nicht freigegebener Raum antwortet dort 503 (`pruefungen/au3-loeschbuch-wege.test.js`; Schalter aus: keine Wirkung). Die Ablage nur bei gestopptem Dienst zurückspielen und danach neu starten (RESTORE-ANLEITUNG §3); gelöschte Konten wendet nur der Start an. Nachweis `pruefungen/s4-loeschbuch.test.js`, `pruefungen/s5-loeschungen-nach-restore.test.js` | aus | ja (auskommentiert) |
 | `CENTRIC_LOESCHWEG_KONTROLLIERT` | Kontrollierter Löschweg (F23, W179, `lib/schalter.mjs`, `docs/acc45/F23-LOESCHWEG.md`): Nur genau `true` schaltet ein. Löschlauf je Kategorie statt alles oder nichts (Gesperrtes mit Grund gemeldet, das Übrige gelöscht); Sperrmenge im Löschbuch für das Nachspielen nach einer Wiederherstellung. `CENTRIC_DATENSCHUTZLAUF` bleibt unberührt. Aktivierung erst nach rechtlicher Prüfung und Betreiberfreigabe | aus | ja (auskommentiert) |
 | `CENTRIC_KORREKTUR_KLAERUNGSFRIST` | Klärungsfrist für Korrekturanträge in eigener Sache (F12 Variante C, W193, `lib/schalter.mjs`, `lib/korrektur-klaerungsfrist.mjs`, `docs/acc45/F12-KLAERUNGSFRIST.md`): Nur genau `true` schaltet ein. Ein Antrag „offen – Klärung“ trägt eine Frist bis zum dritten Monatsabschluss ab dem betroffenen Monat; danach nur der nachträgliche Klärungsweg mit Begründung (409 `KLAERUNGSFRIST_ABGELAUFEN` ohne). Kein Zeitablauf genehmigt; es zählt der Originalwert. `/api/korrektur-betreiberfreigabe` nur als Notweg `datenrettung` (sonst 409 `BETREIBERWEG_GESPERRT`). Hinweise bei Antrag, Monatsabschluss, Lohnexport und Lohnfreigabe. Aktivierung erst nach fachlicher und rechtlicher Prüfung und Betreiberfreigabe | aus | ja (auskommentiert) |
 | `CENTRIC_JARBSCHG13_HINWEIS` | JArbSchG § 13 (W205, A-7, `lib/jarbschg13.mjs`, `lib/engine/befunde.mjs`): Nur genau `true` schaltet ein. Die Planprüfung meldet weniger als 12 Stunden ununterbrochene Freizeit zwischen zwei Diensten einer jugendlichen Person als **Hinweis** (Stufe info, Gruppe „Schutzvorschriften“); unter der Ruhezeitgrenze meldet schon der Ruhezeitbefund. Keine Sperre der Einteilung. Der Server meldet den Schalter im `GET /api/bestand` (`jugendFreizeitHinweis`), die Oberfläche übernimmt ihn. Ob die Regel hart gilt oder als Hinweis, ist **nicht entschieden** (Betreiberfrage); einschalten erst nach Freigabe | aus | ja (auskommentiert) |
@@ -461,7 +461,7 @@ Ergebnisse dort gehen verloren; Arbeitsverzeichnis daher im Repository.
 | stündlich (automatisch, nach Freigabe des Speicherziels) | Sicherung der Widerrufbücher (BE-3): eigener Job, Siegel- und Rücksprungprüfung, Nachweis; `/gesund` warnt (`widerrufbuchsicherung`), sperrt aber nie eine Anmeldung | [BETRIEB-SICHERUNG.md](BETRIEB-SICHERUNG.md) §7 |
 | täglich (automatisch) | Löschlauf abgelaufener Testbetriebe (Start + 24 h) | `CENTRIC_AUFRAEUMEN` |
 | täglich (automatisch) | Datenschutzlauf: Aufbewahrungsfristen; in der Vorgabe `vorschau` nur Bericht, kein Löschen | `CENTRIC_DATENSCHUTZLAUF` |
-| bei Bedarf | **Unvollständige Raumlöschung** (Konsole meldet „Löschung unvollständig – erneut ausführen“, `/api/raum-loeschen` antwortet 500 mit `offen`): Der Mandant bleibt in der Konsole stehen; Ursache in `offen` prüfen (auch unlesbare Einträge anderer Räume zählen, weil sie zu diesem Raum gehören könnten) und die Löschung erneut ausführen. Der Aufruf ist wiederholbar, auch wenn der Kern schon weg ist; jede Wiederholung braucht eine neue Vorschau (`GET /api/raum-loeschen-vorschau?bestand=<raum>`, dann `POST` mit `bestaetigung` und `vorschau` = `stand`). Ein halb gelöschter Raum erscheint dabei in der Regel als Kundenraum (`KUNDENRAUM <raum>`). Bis dahin ist der Raumname für neue Zugänge gesperrt (409 `kundenraum_gesperrt`, Marke `loeschung:<raum>`); der Löschlauf greift nur bei `t-…`-Räumen mit Kern. | Betreiberkonsole, `docs/acc45/SI-P6-NACHWEIS.md` §6 |
+| bei Bedarf | **Unvollständige Raumlöschung** (Konsole meldet „Löschung unvollständig – erneut ausführen“, `/api/raum-loeschen` antwortet 500 mit `offen`): Der Mandant bleibt in der Konsole stehen; Ursache in `offen` prüfen (auch unlesbare Einträge anderer Räume zählen, weil sie zu diesem Raum gehören könnten) und die Löschung erneut ausführen. Der Aufruf ist wiederholbar, auch wenn der Kern schon weg ist; jede Wiederholung braucht eine neue Vorschau (`GET /api/raum-loeschen-vorschau?bestand=<raum>`, dann `POST` mit `bestaetigung` und `vorschau` = `stand`). Ein halb gelöschter Raum erscheint dabei in der Regel als Kundenraum (`KUNDENRAUM <raum>`). Der zweite Faktor eines Code-Zugangs (`zweifaktor:<Prüfsumme aus dem Code>`) und eine offene Datenrettungsfreigabe (`datenrettung:<raum>`) gehen mit dem Raum. Scheitert das Entfernen eines Faktors (Meldung `zweifaktor:*` in `offen`), bleiben die Code-Einträge des Raums bis zum Wiederholungslauf stehen, weil nur sie zum Faktor führen; sie sind über das Widerrufbuch trotzdem ungültig (Anmeldung 403). Ein Lesefehler an einem Faktor hält die übrigen nicht auf. Die Zusage „eine Löschung hinterlässt keine Codes“ gilt erst mit dem erfolgreichen Wiederholungslauf. Bis dahin ist der Raumname für neue Zugänge gesperrt (409 `kundenraum_gesperrt`, Marke `loeschung:<raum>`); der Löschlauf greift nur bei `t-…`-Räumen mit Kern. | Betreiberkonsole, `docs/acc45/SI-P6-NACHWEIS.md` §6 |
 | laufend (automatisch) | Zustandsprüfung jede Minute, Alarm bei Störung | [BETRIEB-UEBERWACHUNG.md](BETRIEB-UEBERWACHUNG.md) |
 | täglich (Blick) | Alarme und externer Check; bei Bedarf Einzelheiten per `docker exec` (nur lesend) | [INCIDENT-RUNBOOK.md](INCIDENT-RUNBOOK.md) |
 | wöchentlich | Dependabot-Vorschläge und der Wochenlauf „Lieferkette“ (Trivy); `.trivyignore` auf abgelaufene Ausnahmen prüfen | `.github/dependabot.yml`, `.github/workflows/lieferkette.yml` |
@@ -788,6 +788,10 @@ Neuerteilung für eine ruhende Leitung wird abgewiesen, wenn
 - ihre ruhenden Zugänge einander widersprechen (etwa Code und Konto mit verschiedener Einheit),
 - ihr einziger Zugang ein Konto ist, dessen Zuordnung nicht aktiv ist.
 
+Auch eine unlesbare Zeile im Protokoll `zustand/widerrufstand-protokoll.jsonl` sperrt `entsperren`, bis sie behandelt ist; die
+Vorschau nennt sie dann als Ursache. Reparatur nur mit dem Werkzeug (§5.2a, „Unlesbare Zeile im Protokoll reparieren“), nie durch
+Bearbeiten der Datei.
+
 Die Anwendung lässt keine Einladung für die Rolle Leitung zu; eine andere Leitung hilft hier also nicht. Ist es die
 einzige Leitung, hat der Betrieb dann keinen Zugang mehr, und das Werkzeug bietet keinen Weg. Außerdem sind auf einem
 neuen Server mit leerem `zustand/` die vorab vermerkten Kontakte weg: Ohne Rückrufweg in den Daten den Kontakt neu
@@ -839,7 +843,7 @@ Sicherheitsbezug (Ausscheiden, verlorener Code, Vorfall). Nie mit `cp` über `zu
 | Lage | Weg | Wirkung |
 |---|---|---|
 | Ziel mit bisherigem Stand, Bücher gehören dazu und sind nicht kürzer als dort je gesehen | nichts weiter | Sperren und Austritte seit der Sicherung gelten |
-| neuer Server oder leeres Ziel, aktuelle Kopie vorhanden | `--widerrufbuch-kopie <Kopie> --widerrufstand <Marke>` | nur wenn die Bücher genau die Marke tragen |
+| neuer Server oder leeres Ziel, aktuelle Kopie vorhanden | `--widerrufbuch-kopie <Kopie> --widerrufstand <Marke>` | nur wenn die Bücher genau die Marke tragen; der Server startet danach **gesperrt bis `widerrufstand-freigeben`** (unten) |
 | kein verlässlicher Stand | `--ohne-widerrufstand <Aktenzeichen>` | Daten zurück, **kein alter Zugang gilt** |
 
 Ohne eine der Angaben bricht das Werkzeug im zweiten und dritten Fall ab. Beim Weg ohne Stand ruhen alle Personen mit
@@ -850,8 +854,70 @@ Zugänge enden dabei). `entsperren` weist ab, solange ein Zugang der Person aus 
 inzwischen widerrufen war, ist unbekannt. Für seither neu Erteiltes gilt `entsperren` wie gewohnt. Jede Entscheidung
 steht in `zustand/widerrufstand-protokoll.jsonl`; das Werkzeug liest daraus den Zeitpunkt. Die Sperre gegen
 `entsperren` steht zusätzlich an jedem Zugang selbst (in `data/`) und gilt auch, wenn die Datei fehlt. Die Datei
-trotzdem mit `zustand/` umziehen (auch auf einen neuen Server) und nie kürzen oder bearbeiten; eine unlesbare Zeile
-sperrt `entsperren` für alle vorhandenen Zugänge.
+trotzdem mit `zustand/` umziehen (auch auf einen neuen Server) und nie kürzen oder bearbeiten. Eine unlesbare Zeile wird
+nie übergangen: Sie sperrt `entsperren` für alle Zugänge, bis sie mit dem Werkzeug der nächsten Anleitung behandelt ist.
+
+**Unlesbare Zeile im Protokoll reparieren** (`server/werkzeug/widerrufprotokoll-reparieren.mjs`). Anlass: `entsperren-vorschau`
+weist ab und nennt „eine unlesbare Zeile“. Häufigste Ursache ist ein Abriss nach Absturz oder bei vollem Datenträger (die
+letzte Zeile endet ohne Zeilenende); ein Speicherfehler oder eine Veränderung ist ebenfalls möglich. Die Datei **nie von
+Hand** bearbeiten, kürzen oder die Zeile löschen: Das wäre eine nicht erkennbare Manipulation des Nachweises und kein
+Reparaturweg (technisch verkürzt Löschen die Sperre; siehe „Restgrenze“ unten). Server stoppen, dann im Bild (Betreibercode und Code aus der App werden abgefragt, wie bei §5.1a):
+
+    docker compose run --rm --no-deps centric-dp-web node server/werkzeug/widerrufprotokoll-reparieren.mjs befund [--kopie <Datei>]
+    docker compose run --rm --no-deps centric-dp-web node server/werkzeug/widerrufprotokoll-reparieren.mjs reparieren \
+        [--kopie <Datei>] --aktenzeichen … --bestaetigung <Abdruck aus befund>
+
+- `befund` ändert nichts. Er nennt je beschädigter Zeile Nummer, Art (abgerissen, verklebt, ungültig, ungültige Zeichen, Siegel
+  falsch), Länge, Prüfsumme und die lesbaren Felder (Zeit, Weg, Befehl; nie den Inhalt), was sich daraus nachweisen lässt,
+  und Gegenproben (Widerrufbücher, Vorgangsbuch, Reihenfolge der Zeiten, Kennzeichen „ohne Widerrufstand“ an den Zugängen).
+- `reparieren` sichert zuerst die Datei **unverändert** nach `zustand/widerrufprotokoll-isoliert/` (nur lesbar, geprüft;
+  gehört mit `zustand/` in die Sicherung). Dann fügt es je beschädigter Zeile einen **gesiegelten Vermerk ans Ende** an:
+  Nichts wird gelöscht oder ersetzt. Der Vermerk bindet sich an Zeilennummer und Prüfsumme der Zeile und hält eine
+  Obergrenze für den Zeitpunkt eines möglichen Laufs „ohne Widerrufstand“ fest; ältere Zugänge bleiben gesperrt, später
+  angelegte sind wieder entsperrbar. Er gilt nur für genau diese Zeile an genau dieser Stelle der Datei (Zeilennummer,
+  Prüfsumme der Zeile und des Dateianfangs bis dorthin). Vorgangsbuch (`beginn`, `fertig` oder `abgewiesen`) und Betriebsprotokoll halten es fest.
+  Ohne Betreibernachweis (Betreibercode, frischer zweiter Faktor), ohne Terminal, ohne Aktenzeichen oder bei einem anderen
+  Abdruck geschieht nichts.
+- Grundlagen, in dieser Reihenfolge: **Kopie** (das Protokoll aus der Sicherung; es muss mit allen heilen Zeilen
+  byteweise übereinstimmen), **Zeilenanfang** (der abgerissene Anfang nennt Zeit und gegebenenfalls Weg),
+  **Folgezeile** (die Zeile entstand vor der nächsten heilen; nur bei geordneten Zeiten; Obergrenze = deren Zeit plus eine
+  Minute Toleranz für eine zurückgesprungene Uhr). Nennt der Anfang einen anderen Weg als „ohne“, bleibt der Vermerk ohne
+  Wirkung. Eine zu spät gelesene Zeit (nach den Nachbarzeilen) wird nicht verworfen, sondern ist selbst die Obergrenze. Die
+  Kopie gilt genau nur, wenn die beschädigten Bytes der Anfang der Kopiezeile sind (und das vollständige Feld Zeit
+  enthalten) oder ihr bei gleicher Länge gleichen bis auf höchstens 4 Bytes; Unterschiede in Zeit, Weg oder Befehl nur an
+  offensichtlich zerstörten Stellen der beschädigten Zeile (die Kopie bestimmt dort nur diese Bytes), und die Kopiezeile
+  muss Zeit, Weg und Befehl tragen. Ergänzt die Kopie ein zerstörtes Byte im Weg, muss sie einen bekannten Weg tragen
+  (ohne, marke, bisheriger-stand, keine-alten-zugaenge, freigegeben); ergänzt sie eines in der Zeit, darf ihre Zeit nicht vor der
+  vorangehenden Zeile (minus Toleranz) liegen. Sonst gilt sie nur, wenn es eine Folgezeile gibt, und höchstens so mild wie diese; ohne Folgezeile wird eine nicht gebundene Kopie nie verwendet (die Sperre
+  bleibt). Widerspricht ein lesbares Feld der beschädigten Zeile (Weg, Zeit, Befehl) der Kopie, oder enthält die Datei
+  eine noch offene verklebte Zeile (die Zeilennummern verschieben sich), wird die Kopie abgewiesen. Der Abdruck hängt
+  nicht von der Uhrzeit ab.
+- **Ohne Nachweis bleibt die Sperre.** Das gilt für eine letzte Zeile ohne lesbaren Anfang, ohne Kopie: Es wird nichts
+  angefügt (nur die Sicherung der Datei und der Vermerk `abgewiesen`). Dann eine Kopie des Protokolls aus der Sicherung
+  suchen (`--kopie`). Einen Ausweg ohne Nachweis gibt es bewusst nicht.
+- Kein selbsttätiger Weg: **falsches Siegel** (ein Vermerk ist verändert: Ursache klären, Veränderung nicht ausgeschlossen),
+  **mehr als zehn** beschädigte Zeilen ohne Kopie (Datenträger und Verlauf prüfen), **Widerrufbücher oder Vorgangsbuch nicht
+  prüfbar**. Das Werkzeug ändert dann nichts außer der Sicherung der Datei.
+- **Grenzen der Reparatur.** (a) Ist eine Zeile schon vor dem vollständigen Feld Zeit abgerissen oder ändert ein Bitfehler
+  gültige Zeichen in Zeit, Weg oder Befehl, gibt es ohne Folgezeile keine Bindung, auch nicht mit Kopie: Die Sperre bleibt, bis
+  eine spätere Zeile folgt. (b) Eine Zeit weit in der Zukunft (etwa eine gekippte Jahreszahl) sperrt `entsperren` für alle
+  älteren Zugänge bis dahin, ob die Zeile heil oder beschädigt ist; der Befund meldet sie als „Zeit in der Zukunft“. Das
+  Werkzeug bietet dafür keinen Weg; er wäre eine gesonderte Betreiberentscheidung (Kopie-Abgleich, der genau die Zeit
+  abweichen lässt).
+- **Herkunft der Kopie.** Hinter einem Anfangsstück mit vollständigem Feld Zeit bestimmt die Kopie die Fortsetzung der Zeile
+  (Weg, Befehl, Rest); das ist nicht prüfbar. Für die Herkunft der Kopie (nur ein Protokoll aus der eigenen Sicherung
+  verwenden) ist der Betreiber verantwortlich.
+- **Zeilen ohne Weg.** Die Rücksprung-Freigabe (`widerrufstand-freigeben`) schreibt Zeilen ohne Feld Weg. Sie sind heil und
+  ohne Wirkung auf die Sperre; ist eine solche Zeile beschädigt, bindet eine Kopiezeile bei gleicher Länge nie (die Kopiezeile
+  muss Zeit, Befehl und Weg tragen), das Anfangsstück mit vollständiger Zeit und die Folgezeile bleiben möglich.
+- **Restgrenze.** Die Zeilen der Datei sind nicht gesiegelt und nicht verkettet; das Siegel schützt nur die Vermerke. Wer
+  Schreibzugriff auf die Datei hat, kann eine Zeile oder die ganze Datei löschen oder eine Zeit ändern und so die Sperre
+  verkürzen, ohne dass es erkennbar ist (das war schon vor dieser Änderung so). Abgemildert wird das nur dadurch, dass der
+  Lauf „ohne Widerrufstand“ jeden Zugang selbst kennzeichnet (in `data/`). Eine HMAC-Kette über die Zeilen wäre die
+  technische Lösung und ist eine spätere Betreiberentscheidung. Die Auswertung ist bei sehr vielen beschädigten Zeilen
+  langsam (quadratisch); das betrifft nur die Werkzeuge, nicht den Server.
+- Danach Server starten. Was später in die Datei geschrieben wird, beginnt nach einem Abriss auf einer eigenen Zeile; die
+  beschädigte Zeile bleibt als Zeile mit Vermerk stehen und darf nie nachträglich verändert werden (der Vermerk verfiele).
 
 **Buch verloren auf demselben Server.** `widerrufbuch-neu` und `kontowiderrufbuch-neu` verlangen genau eines von
 `--ohne-widerrufstand <Aktenzeichen>` (wie oben) oder `--alte-zugaenge-freigeben <Aktenzeichen>` (alte Zugänge gelten
@@ -874,6 +940,53 @@ Anzahl der Räume. Ursache beheben (beschädigte Datei beiseitelegen, Kopie zur�
 Reparieren oder Zurücklegen im laufenden Betrieb genügt nicht. Während einer Sperre keine Zugänge in gesperrten Räumen
 neu erteilen; sie gälten erst nach dem Neustart und unterliegen dann dem Abgleich. Ein Start ohne Buch, das es nie gab
 (neue Installation), sperrt nichts.
+
+**Rücksprung des Widerrufstands: Sperre bis zur Freigabe (P0, Betreiberentscheidung 3).** Trägt ein Buch weniger, als
+der Server schon gesehen hat (im Betrieb, gegen den Höchststand in der Ablage und seinen Spiegel
+`zustand/widerrufstand-hoechststand.json`, gegen die Statuskopie des Sicherungsjobs), ist der Höchststand nicht lesbar,
+fehlt sein Spiegel im Zustand, weicht die Buchlinie ab, oder wurde über eine Marke wiederhergestellt, sperrt der Server
+**alle** Zugänge außer dem Betreiberzugang (auch laufende Sitzungen: 503), schreibt `ALARM Widerrufstand` ins Log,
+`/gesund` steht auf Warnung (bewusst nicht „kritisch“: sonst ginge die Auslieferungskontrolle auf ein älteres Bild zurück,
+das die Sperre nicht kennt). Nichts wird widerrufen oder entfernt. Die Sperre steht in `zustand/widerrufstand-sperre.json`
+und als Vermerk in der Ablage; **ein Neustart hebt sie nicht auf.** Aufheben, bei gestopptem Dienst:
+
+    # 1. jüngste Kopie der Bücher außer Haus holen (BETRIEB-SICHERUNG §7) und, wenn sie mehr trägt, vereinigen
+    node werkzeug/ablage-sicherung.mjs widerrufbuch-vereinen --zustand /zustand --daten /data --kopie <Kopie>
+    # 2. freigeben: prüft Anker, Höchststand und dass jede festgehaltene Referenz und jede Kopie ganz enthalten ist
+    node werkzeug/ablage-sicherung.mjs widerrufstand-freigeben --zustand /zustand --daten /data \
+        --aktenzeichen <AZ> --kopie <Kopie>
+
+Die Ablage muss genannt sein: am Host mit `--daten`, im Container genügt `CENTRIC_DATEN=/data` (`docker compose run`);
+einen stillen Standard gibt es nicht. Fehlt der Höchststand an beiden Orten (neuer Host mit einer Sicherung, die noch
+keinen trug), weist die Freigabe ab; nur bewusst mit `--ohne-hoechststand`. Eine abweichende Buchlinie nur mit
+`--linie-uebernehmen` und einer Kopie **der vermerkten (jüngsten) Linie**, die ganz enthalten ist; eine Kopie der
+zurückgelegten älteren Linie genügt nicht. Einfacher ist meist, die jüngste Kopie zurückzulegen. Was fehlt und in keiner
+Kopie steht, ist nicht nachweisbar — dann bleibt nur `wiederherstellen … --ohne-widerrufstand`. Die Freigabe löscht
+zuerst den Sperrvermerk in der Ablage, dann gibt sie die Datei frei; bricht sie dazwischen ab, startet der Server gesperrt,
+und dieselbe Freigabe ist zu wiederholen. Ein Vermerk in der Ablage sperrt immer, gleich was die Datei sagt.
+
+Fehlt nur der Höchststand in der Ablage, prüft der Server gegen den Spiegel, sperrt nicht und meldet
+`ALARM Widerrufstand (Hinweis, keine Sperre)`; `/gesund` steht bis zum nächsten Start auf Warnung. Zwei Lagen:
+„die Bücher tragen alles aus der Ablage“ — Rückweg (älteres `data/`) oder gelöschter Ablage-Höchststand, unbedenklich;
+„Zustand möglicherweise älter als die Ablage“ — die Ablage kannte Widerrufe, die die Bücher nicht trugen (sie sind jetzt
+eingesammelt). Dann die Bücher mit `widerrufbuch-pruefen --vorher <jüngste Kopie>` prüfen und, falls etwas fehlt,
+`widerrufbuch-vereinen`. Die Unterscheidung beruht darauf, was die Ablage kennt; Widerrufe, die nur in einem Buch stehen
+(z. B. abgelöste Passwörter), zeigt sie nicht. Wiederherstellung einer Sicherung **ohne alte Zugänge** (Weg
+„keine-alten-zugaenge“): Nur wenn das Zustandsverzeichnis vorher **wirklich neu** war (keine Bücher, kein Spiegel
+`widerrufstand-hoechststand.json`, keine Sperrdatei), begründet das Werkzeug den Höchststand mit den Büchern neu, und der
+Server startet ohne Sperre. Trug der Zustand schon etwas, bleibt der Höchststand unverändert, und der Server prüft beim
+Start dagegen (ein älteres Buch sperrt). „Keine alten Zugänge“ zählt Kunden-Codes und ungesperrte Kundenkonten;
+Betreiberkonten und benannte Verwalterschlüssel zählen nicht mit — deren Widerruf aus einem verlorenen Buch ist auf diesem
+Weg nicht belegt (Betreiberzugänge vor dem Start prüfen, Verwalterschlüssel bei Zweifel neu ausgeben).
+
+**Erkennungsverzug.** Im Betrieb erkennt der Server ein zurückgelegtes Buch spätestens im nächsten Takt (10 s); das
+Code-Buch zusätzlich beim nächsten Lesen (Anmeldung mit Code, Code-Sitzung). Unveränderte Bücher liest der Takt bis zu
+60 s nicht neu (gleiche inode, Größe, Änderungs- und Statuszeit). Jede Änderung der Datei, auch mit zurückgesetzter
+Änderungszeit, ändert die Statuszeit; mehr als 10 s Verzug (bis 60 s) gibt es daher nur bei verstellter Systemuhr oder
+mit Root-Werkzeugen am Dateisystem. Beim Start wird immer voll geprüft. `--linie-uebernehmen` verlangt außerdem, dass die
+Kopie der vermerkten Linie mindestens so viele Einträge trägt wie deren vermerkter Höchststand. Grenze: Wer `data/` und `zustand/` gemeinsam zurücksetzen kann, hebelt jede
+lokale Erkennung aus; dort schützt nur die Kopie außer Haus. Neue Buchlinien beginnen nur die Werkzeuge
+(`…-neu`, `--ohne-widerrufstand`).
 
 **Person ruht nach einem Neustart erneut.** Das Buch wird beim Start nur ergänzt, nie gelockert. Ließ sich eine
 Aufhebung (Entsperren, Rückkehr nach Austritt) nicht ins Buch schreiben (Protokoll: „Widerrufstand der Personen nicht

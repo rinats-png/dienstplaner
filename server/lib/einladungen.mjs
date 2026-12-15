@@ -98,6 +98,7 @@ import { bremse, notbremse, entlasten, notentlasten, protokoll, GRENZEN } from "
 import { mitgliedschaftenDesRaums, mitgliedlaufLesen, generationStimmt, accountSchluessel } from "./accounts.mjs";
 import { kontoZugangImBuch } from "./kontowiderrufbuch.mjs";
 import { widerrufstandZuFuer } from "./widerrufstand-tor.mjs";
+import { raumBedienbar, RaumNichtFreiFehler } from "./loeschbuch.mjs";
 import { kontoZugangPruefen } from "./accountanmeldung.mjs";
 import { mailNormieren, mailBrauchbar } from "./adressen.mjs";
 import { kontofaktorBenachrichtigen } from "./kontofaktor-benachrichtigung.mjs";
@@ -1183,6 +1184,10 @@ export async function einladungEinloesen(store, { einladung, bestandLesen, jetzt
   if (e0.art !== ART) return nein(410, EINLADUNG_UNGUELTIG, "andere art");
   /* Widerrufstand für diesen Raum nicht angewandt: vor dem Verbrauch abbrechen (→ 503), die Einladung gilt weiter. */
   if (widerrufstandZuFuer(e0.bestand)) throw new Error("Einladung: Widerrufstand nicht angewandt");
+  /* AU-3 (V-6): Löschbuch (CENTRIC_LOESCHBUCH) wie in daten.mjs — ein gelöschter oder nicht freigegebener Raum löst keine
+     Einladung ein, auch keine, die ein zurückgespieltes Bild mitbrachte. Vor dem Verbrauch (→ 503, die Einladung gilt
+     weiter); die Freigabe wendet ausstehende Löschungen an, BEVOR der Bestand unten gelesen wird. Aus: keine Wirkung. */
+  if (!(await raumBedienbar(store, e0.bestand))) throw new RaumNichtFreiFehler();
   const id = typeof e0.einladungId === "string" && ID_FORM.test(e0.einladungId)
     ? e0.einladungId : `t${h(token).slice(0, 31)}`;          // Einladungen aus der Zeit vor der Liste
 

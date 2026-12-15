@@ -85,8 +85,10 @@ describe("ehrliche Anzeige", () => {
     expect(pufferZustandText({ zustand: "wartet", fehler: { status: 503, code: "SPEICHERN_BELEGT" } })).toBe(LAST);
     expect(pufferZustandText({ zustand: "wartet", fehler: { status: 0 } })).toBe(OFFLINE);
     expect(pufferZustandText({ zustand: "wartet", fehler: null })).toBe(OFFLINE);
-    /* Ein anderer 503 (etwa BESTAND_UNLESBAR) ist keine Last — dort bleibt der bisherige Text. */
-    expect(pufferZustandText({ zustand: "wartet", fehler: { status: 503, code: "BESTAND_UNLESBAR" } })).toBe(OFFLINE);
+    /* Ein anderer 503 (etwa BESTAND_UNLESBAR) ist keine Last, aber auch nicht „offline“: Der Server ist erreichbar und nimmt den
+       Stempel nicht an (Stabilisierung 15.12.2026, Entscheidung 3; pruefungen/fehlerzustaende-ui-1215.test.js). */
+    expect(pufferZustandText({ zustand: "wartet", fehler: { status: 503, code: "BESTAND_UNLESBAR" } }))
+      .toBe("vorläufig (Server nimmt den Stempel gerade nicht an, wird automatisch erneut gesendet)");
   });
 
   it("Stempeluhr: vorläufiger Eintrag trägt den Grund, der Text folgt ihm", () => {

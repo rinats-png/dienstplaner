@@ -35,6 +35,7 @@ export const GEWICHTUNG_HINWEISE = Object.freeze([
   "Die Stufen gelten streng nacheinander: Eine spätere Stufe gleicht eine frühere nie aus. Zahlengewichte gibt es zwischen den Stufen nicht.",
   "Eine Stufe ohne bewertbare Vorgabe wird nicht bewertet und gilt nicht als erfüllt.",
   "Die Reihenfolge ist fest im Programm und je Betrieb nicht einstellbar.",
+  "Im Erfüllungsbericht und beim Verbessern eines bestehenden Plans wird die Qualifikation als eigene Stufe zwischen Gesetz und Besetzung geführt; beim Aufbau des Planvorschlags zählt sie zur Besetzung.",
 ]);
 
 const AENDERUNG_TEXT = Object.freeze({
