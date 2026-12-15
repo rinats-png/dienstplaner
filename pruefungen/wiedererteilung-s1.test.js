@@ -10,13 +10,19 @@ import path from "node:path";
 import { aufbauen, adresse, GUT } from "./hilfen/szenario.mjs";
 
 /* Für den Abbruch mitten im Ablauf: die Code-Erzeugung kann auf Ansage scheitern. */
-const stoerung = vi.hoisted(() => ({ code: false, abgleich: false }));
+const stoerung = vi.hoisted(() => ({ code: false, abgleich: false, sperren: false }));
 vi.mock("../server/lib/wiedereintritt-zugaenge.mjs", async (echt) => {
   const m = /** @type {any} */ (await echt());
   return { ...m, zugaengeDerPersonenZurueckziehen: (...a) => {
     if (stoerung.abgleich) throw new Error("Störung");
     return m.zugaengeDerPersonenZurueckziehen(...a);
   } };
+});
+/* Für den Abbruch zwischen Widerrufbuch und Sperre des Codes: nur das Sperren eines Kontos scheitert auf Ansage. */
+vi.mock("../server/lib/konten.mjs", async (echt) => {
+  const m = /** @type {any} */ (await echt());
+  return { ...m, kontoAendern: (store, s, f) => (stoerung.sperren && f({ probe: true })?.gesperrt
+    ? Promise.reject(new Error("Störung")) : m.kontoAendern(store, s, f)) };
 });
 vi.mock("../server/lib/zugangscode-ersteinrichtung.mjs", async (echt) => {
   const m = /** @type {any} */ (await echt());
@@ -629,6 +635,23 @@ describe("S1-Werkzeug: Berechtigung, Gleichzeitigkeit, Abbruch", () => {
     await codeFuehrtNurMitNeuemFaktorHinein(neuerCode(zwei.r));
   }, LIMIT);
 
+  it("Abbruch beim Sperren des ersetzten Codes: er steht schon im Widerrufbuch, Wiederholung gelingt", async () => {
+    const WB = await import("../server/lib/widerrufbuch.mjs");
+    const l = await betrieb("abbruch-ersetzt");
+    await versehen(l);
+    const eins = await erteilen({ raum: l.raum });
+    const alt = SCH.ablageSchluessel(neuerCode(eins.r));
+    stoerung.sperren = true;
+    let zwei;
+    try { zwei = await erteilen({ raum: l.raum }); } finally { stoerung.sperren = false; }
+    expect(zwei.r.ok).toBe(false);
+    expect(await WB.istWiderrufen(Z.laden(), [alt], { betreiber: true }), "erst Buch, dann Sperre").toBe(true);
+    expect((await anmeldenMitCode(neuerCode(eins.r), { zweifaktorAktion: "beginnen" })).status).not.toBe(200);
+    const drei = await erteilen({ raum: l.raum });
+    expect(drei.r.ok, drei.r.text).toBe(true);
+    await codeFuehrtNurMitNeuemFaktorHinein(neuerCode(drei.r));
+  }, LIMIT);
+
   it("verändertes Vorgangsbuch: nichts wird erteilt", async () => {
     const datei = path.join(process.env.CENTRIC_ZUSTAND, L.VORGANGSBUCH);
     const l = await betrieb("buch");
@@ -882,6 +905,40 @@ describe("S1-Werkzeug: ruhenden Zugang entsperren", () => {
     expect((await l.einrichten()).ok, "alter Ersteinrichtungscode").toBe(false);
     expect(await l.offeneEinladungen()).toEqual([]);
     expect((await Z.A.mitgliedschaftLesen(Z.laden(), l.k2.id, l.raum)).status, "Konto-Zugang bleibt").toBe("aktiv");
+  }, LIMIT);
+
+  it("Abbruch beim Sperren des Ersteinrichtungscodes: er steht schon im Widerrufbuch, die Person ruht weiter, Wiederholung gelingt", async () => {
+    const WB = await import("../server/lib/widerrufbuch.mjs");
+    const l = await mitOffenem("abbruch-sperre");
+    const s = SCH.ablageSchluessel(l.ec.code);
+    stoerung.sperren = true;
+    let e;
+    try { e = await entsperren(l.raum); } finally { stoerung.sperren = false; }
+    expect(e.r.ok).toBe(false);
+    expect(await WB.istWiderrufen(Z.laden(), [s], { betreiber: true }), "erst Buch, dann Sperre").toBe(true);
+    expect((await personVon(l.raum)).zugangRuht, "nichts entsperrt").toBe(true);
+    expect((await l.einrichten()).ok, "der Code ist schon unbrauchbar").toBe(false);
+    const { r } = await entsperren(l.raum);
+    expect(r.ok, r.text).toBe(true);
+    expect((await personVon(l.raum)).zugangRuht).toBeUndefined();
+  }, LIMIT);
+
+  it("Einladung mit unlesbarer Frist: Vorschau und Entsperren brechen nicht ab, die Einladung wird widerrufen", async () => {
+    const l = await mitOffenem("frist-kaputt");
+    const { keys } = await Z.laden().list({ prefix: "einladung:" }).then((x) => ({ keys: x.blobs.map((b) => b.key) }));
+    let n = 0;
+    for (const key of keys) {
+      const d = await Z.laden().get(key, { type: "json" });
+      if (d && d.raum === l.raum && d.id === l.einladung.id) { await Z.laden().setJSON(key, { ...d, bis: "kaputt" }); n++; }
+    }
+    expect(n, "Eintrag gefunden").toBe(1);
+    const v = await entsperrVorschau(l.raum);
+    expect(v.ok, v.text).toBe(true);
+    expect(v.text).toMatch(/offene Einladung .*gültig bis unlesbar/);
+    const { r } = await entsperren(l.raum);
+    expect(r.ok, r.text).toBe(true);
+    expect(await l.offeneEinladungen()).toEqual([]);
+    expect((await l.einloesen()).ok, "alte Einladung").toBe(false);
   }, LIMIT);
 
   it("Änderung an Einladungen oder Ersteinrichtungscodes zwischen Vorschau und Ausführung: abgewiesen", async () => {

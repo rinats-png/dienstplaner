@@ -152,6 +152,30 @@ describe("Vorschau", () => {
   }, LIMIT);
 });
 
+describe("Zweiter Betrieb im selben Raum", () => {
+  it("bleibt in Vorschau und Ausführung unberührt und kann kein Ersatz sein", async () => {
+    const b = await Z.arbeitsbereich("zweiter-betrieb");
+    const alt = await anlegen(b);
+    const neu = await anlegen(b);
+    /* Ein gleich angelegter Schlüssel, aber für einen anderen Betrieb desselben Raums (m2). */
+    const andereAlt = await anlegen(b);
+    const andereNeu = await anlegen(b);
+    for (const roh of [andereAlt, andereNeu]) await Z.ablageArbeit().setJSON(`sk:${hash(roh)}`, { ...(await satz(roh)), mandantId: "m2" });
+
+    const plan = await SK.altschluesselPlan(await auftrag(b, [neu], nenne(alt)));
+    expect(plan.ok, JSON.stringify(plan)).toBe(true);
+    expect(kennungen(plan.widerrufen)).toEqual([kennung(alt)]);
+    expect(JSON.stringify(plan), "kein Schlüssel des anderen Betriebs").not.toMatch(new RegExp(`${kennung(andereAlt)}|${kennung(andereNeu)}`));
+    expect((await SK.altschluesselPlan({ ...(await auftrag(b, [andereNeu], nenne(alt))) })).grund, "Ersatz aus dem anderen Betrieb").toBe("ersatz-unbekannt");
+
+    const r = await SK.altschluesselWiderrufen({ ...(await auftrag(b, [neu], nenne(alt))), bestaetigung: plan.bestaetigung });
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    expect(r.widerrufen).toEqual([kennung(alt)]);
+    expect((await vollausgabe(alt)).status, "der eigene ältere ist beendet").toBe(401);
+    for (const roh of [andereAlt, andereNeu]) expect(await satz(roh), "der andere Betrieb bleibt").toMatchObject({ mandantId: "m2" });
+  }, LIMIT);
+});
+
 describe("Ausführung", () => {
   it("ohne passende Bestätigung geschieht nichts", async () => {
     const b = await Z.arbeitsbereich("ohne-ja");
