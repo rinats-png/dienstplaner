@@ -11,6 +11,7 @@ import { feedTermine } from "../lib/kalenderfeed.mjs";
 import { wirkungsRaumMerken } from "../lib/wirkungsraum.mjs";
 import { feedHerkunftAus, feedHerkunftGilt } from "../lib/feedherkunft.mjs";
 import { widerrufstandZuFuer } from "../lib/widerrufstand-tor.mjs";
+import { raumBedienbar, raumTor } from "../lib/loeschbuch.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { kalenderUmstellungAn, kalenderUmstellungStichtag, KALENDER_UMSTELLUNG_FRUEHESTENS } from "../lib/schalter.mjs";
 import { istAltfeed, altlinkImSperrbuch, altlinkEntfernen } from "../lib/kalender-altlinks.mjs";
@@ -427,6 +428,10 @@ async function behandeln(req, anteil) {
       /* Widerrufstand für diesen Raum nicht angewandt (widerrufstand-tor.mjs): vor jedem Zweig, der den Feed widerruft. */
       if (widerrufstandZuFuer(eintrag.bestand))
         return new Response("Vorübergehend nicht verfügbar", { status: 503, headers: { "retry-after": "60", "cache-control": "no-store" } });
+      /* AU-3 (V-6): Löschbuch wie in daten.mjs (Aus: keine Wirkung) — vor dem Lesen des Bestands und vor jedem Widerruf;
+         die Freigabe wendet ausstehende Löschungen an, danach prüft der Feed die Person am frischen Bestand. */
+      if (!(await raumBedienbar(store(), eintrag.bestand)))
+        return new Response("Vorübergehend nicht verfügbar", { status: 503, headers: { "retry-after": "300", "cache-control": "no-store" } });
 
       /* Commit D1f: Gilt die Berechtigung noch? Sonst dieselbe Antwort wie
          bei einem unbekannten Geheimnis. Ein Altfeed ohne Betriebskennung
@@ -505,6 +510,12 @@ async function behandeln(req, anteil) {
     if (!s) return antwort({ fehler: "Nicht angemeldet." }, 401);
     /* Unbekannte Rolle: kein Zugriff, auch nicht auf den eigenen Kalender (Commit D1e). */
     if (!sitzungsRolleBekannt(s.rolle)) return antwort({ fehler: "Keine Berechtigung." }, 403);
+    /* AU-3 (V-6): Löschbuch wie in daten.mjs (Aus: keine Wirkung). */
+    const tor = s.rolle !== "betreiber" ? await raumTor(store(), s.bestand) : null;
+    if (tor) {
+      await protokoll("loeschbuch", kennung(req, s), "abgewiesen", "Raum nicht freigegeben (Kalender)");
+      return tor;
+    }
 
     /* Alle Wege ab hier: nur für die eigene Person. */
     /* W80 F6: Stand der Umstellung — nur mit Schalter; aus: wie ein unbekannter Pfad. */
