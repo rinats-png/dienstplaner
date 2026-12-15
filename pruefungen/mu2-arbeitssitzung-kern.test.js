@@ -3,7 +3,7 @@
 
    Hier: das Tor des Widerrufstands je Raum an der Sitzungsprüfung (Mutanten A02, A03: die Ausnahme für den Betreiberzugang
    gilt nur für dessen eigenen Zugang — nicht für eine Kontositzung und nicht für einen Sicherungsschlüssel mit der Rolle
-   „betreiber“). Bericht stabil/mu2.md. Synthetische Daten; das Tor ist Prozesszustand, jede Prüfung bekommt frische Module.
+   „betreiber“). Synthetische Daten; das Tor ist Prozesszustand, jede Prüfung bekommt frische Module.
    ========================================================================== */
 import { describe, it, expect, beforeEach, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";

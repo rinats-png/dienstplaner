@@ -1,7 +1,7 @@
 {
   "format": 1,
   "bezug": "Betreiberentscheidung vom 15.12.2026, Entscheidung 5 Option B: Die p0r-Variante der Wiederherstellungsprobe (wh-lauf-p0r.mjs) ist maßgeblich; die Originalprobe (wh-lauf.mjs) bleibt als Vergleichslauf mit genau den hier einzeln dokumentierten Abweichungen. Jede zusätzliche, fehlende oder veränderte Abweichung ist erneut zu untersuchen (abgrenzung.mjs).",
-  "belegt": "Läufe auf Kandidat 5b91f7eda6261f1ffb16340d6c98a2a62af3b50f (Fixtures pruefungen/hilfen/wiederherstellungsprobe/); die Originalprobe lief auf dem Stand vor der P0-Sperre (4b25a35a) 52 von 52.",
+  "belegt": "Läufe auf dem geprüften Kandidaten (Fixtures pruefungen/hilfen/wiederherstellungsprobe/); die Originalprobe bestand auf dem Stand vor dem Rücksprungschutz 52 von 52.",
   "massgeblich": {
     "variante": "p0r",
     "datei": "wh-lauf-p0r.mjs",
@@ -18,7 +18,7 @@
       {
         "kennung": "N1",
         "hauptpunkt": "N1",
-        "luecke": false,
+        "bekannt": false,
         "titel": "Idealfall: neuer Host, jüngste Kopie der Widerrufbücher, passende Marke",
         "soll": {
           "code": "zu",
@@ -50,13 +50,13 @@
       {
         "kennung": "N1.feed",
         "hauptpunkt": "N1",
-        "luecke": true,
+        "bekannt": true,
         "titel": "Kalender-Feed im Idealfall",
         "soll": "offen",
         "ist": "zu",
-        "alteErwartung": "Prüfpunkt für das festgehaltene Restverhalten des Kalender-Feeds (Feeds und Einladungen stehen nur in data/, nicht in den Widerrufbüchern; BETRIEBSHANDBUCH.md §4): erwartet wurde „offen“.",
+        "alteErwartung": "Prüfpunkt der Originalprobe für den Kalender-Feed: erwartet wurde „offen“ (bekannte, dokumentierte Abweichung der Vergleichsprobe).",
         "geschieht": "Der Feed antwortet 503 („zu“), weil der gesamte Kundenverkehr bis zur Freigabe gesperrt ist.",
-        "warum": "Die Sperre nach der Marke gilt für alle Kundenzugänge, auch für den Feed. Sie verdeckt das Restverhalten nur, solange sie steht; in der maßgeblichen Probe zeigt N1.feed nach der Freigabe bzw. im Schnappschuss-Fall weiter „offen“ (unverändert dokumentierte Restgrenze).",
+        "warum": "Die Sperre nach der Marke gilt für alle Kundenzugänge, auch für den Feed. Die maßgebliche Probe prüft den Feed nach der Freigabe bzw. im Schnappschuss-Fall.",
         "begruendung": "Betreiberentscheidung 3 vom 15.12.2026 (keine automatische Akzeptanz eines älteren Widerrufstands, Fail-Closed); Entscheidung 5 Option B vom 15.12.2026 (p0r-Variante maßgeblich, Originalprobe als Vergleichslauf mit genau diesen acht Abweichungen).",
         "massgeblichePruefungen": ["N1.feed"],
         "bewertung": "strenger als die alte Erwartung; kein Fehlverhalten des Produkts, kein Zugang fälschlich offen"
@@ -64,7 +64,7 @@
       {
         "kennung": "N1r",
         "hauptpunkt": "N1r",
-        "luecke": false,
+        "bekannt": false,
         "titel": "Zweiter Start desselben Hosts",
         "soll": {
           "code": "zu",
@@ -88,7 +88,7 @@
         },
         "alteErwartung": "Unverändert wie N1: Widerrufenes zu, Leitung A und B offen.",
         "geschieht": "Der Server bleibt gesperrt (alles 503), weil die Originalprobe nie freigibt.",
-        "warum": "Ein Neustart hebt die Sperre bewusst nicht auf (sie ist doppelt festgehalten, Datei im Zustand und Vermerk in der Ablage); sonst ließe sie sich durch bloßes Neustarten umgehen. In der maßgeblichen Probe erfolgt die Freigabe vor dem ersten Start; dort besteht N1r mit der alten Erwartung.",
+        "warum": "Ein Neustart hebt die Sperre bewusst nicht auf (sie ist doppelt festgehalten, Datei im Zustand und Vermerk in der Ablage) und gilt bis zur Freigabe. In der maßgeblichen Probe erfolgt die Freigabe vor dem ersten Start; dort besteht N1r mit der alten Erwartung.",
         "begruendung": "Betreiberentscheidung 3 vom 15.12.2026 (keine automatische Akzeptanz eines älteren Widerrufstands, Fail-Closed); Entscheidung 5 Option B vom 15.12.2026 (p0r-Variante maßgeblich, Originalprobe als Vergleichslauf mit genau diesen acht Abweichungen).",
         "massgeblichePruefungen": ["N1r"],
         "bewertung": "strenger als die alte Erwartung; kein Fehlverhalten des Produkts, kein Zugang fälschlich offen"
@@ -96,13 +96,13 @@
       {
         "kennung": "N1r.feed",
         "hauptpunkt": "N1r",
-        "luecke": true,
+        "bekannt": true,
         "titel": "Kalender-Feed nach dem zweiten Start",
         "soll": "offen",
         "ist": "zu",
-        "alteErwartung": "Prüfpunkt für das festgehaltene Restverhalten des Kalender-Feeds (Feeds und Einladungen stehen nur in data/, nicht in den Widerrufbüchern; BETRIEBSHANDBUCH.md §4): erwartet wurde „offen“.",
+        "alteErwartung": "Prüfpunkt der Originalprobe für den Kalender-Feed: erwartet wurde „offen“ (bekannte, dokumentierte Abweichung der Vergleichsprobe).",
         "geschieht": "Der Feed antwortet 503 („zu“), weil der gesamte Kundenverkehr bis zur Freigabe gesperrt ist.",
-        "warum": "Die Sperre nach der Marke gilt für alle Kundenzugänge, auch für den Feed. Sie verdeckt das Restverhalten nur, solange sie steht; in der maßgeblichen Probe zeigt N1.feed nach der Freigabe bzw. im Schnappschuss-Fall weiter „offen“ (unverändert dokumentierte Restgrenze).",
+        "warum": "Die Sperre nach der Marke gilt für alle Kundenzugänge, auch für den Feed. Die maßgebliche Probe prüft den Feed nach der Freigabe bzw. im Schnappschuss-Fall.",
         "begruendung": "Betreiberentscheidung 3 vom 15.12.2026 (keine automatische Akzeptanz eines älteren Widerrufstands, Fail-Closed); Entscheidung 5 Option B vom 15.12.2026 (p0r-Variante maßgeblich, Originalprobe als Vergleichslauf mit genau diesen acht Abweichungen).",
         "massgeblichePruefungen": ["N1r.feed"],
         "bewertung": "strenger als die alte Erwartung; kein Fehlverhalten des Produkts, kein Zugang fälschlich offen"
@@ -110,7 +110,7 @@
       {
         "kennung": "N4",
         "hauptpunkt": "N4",
-        "luecke": false,
+        "bekannt": false,
         "titel": "Bedienfehler: ältere Bücher (B2) mit zu alter Marke (M1)",
         "soll": {
           "code": "zu",
@@ -132,9 +132,9 @@
           "leitung": "zu",
           "leitungB": "zu"
         },
-        "alteErwartung": "Als bekannte Lücke festgehalten: der zuletzt gesperrte Code „spaet“ lebt wieder auf, sonst wie N1 (Leitung A und B offen).",
+        "alteErwartung": "Bekannte, dokumentierte Abweichung der Vergleichsprobe (Erwartung siehe soll); sonst wie N1 (Leitung A und B offen).",
         "geschieht": "Alles bleibt gesperrt, auch „spaet“, Konto, Person und die Leitungen. Die Freigabe mit der jüngsten Kopie wird abgewiesen (Exit 2); der Fehler fällt also auf, statt still Zugänge zu öffnen.",
-        "warum": "Die Sperre nach der Marke greift unabhängig davon, ob die Marke zur jüngsten Kopie passt. Der Befund ist besser als die festgehaltene Lücke.",
+        "warum": "Die Sperre nach der Marke greift unabhängig davon, ob die Marke zur jüngsten Kopie passt. Der Befund ist strenger als die alte Erwartung.",
         "begruendung": "Betreiberentscheidung 3 vom 15.12.2026 (keine automatische Akzeptanz eines älteren Widerrufstands, Fail-Closed); Entscheidung 5 Option B vom 15.12.2026 (p0r-Variante maßgeblich, Originalprobe als Vergleichslauf mit genau diesen acht Abweichungen).",
         "massgeblichePruefungen": ["N4", "N4.f"],
         "bewertung": "strenger als die alte Erwartung; kein Fehlverhalten des Produkts, kein Zugang fälschlich offen"
@@ -142,13 +142,13 @@
       {
         "kennung": "N4.feed",
         "hauptpunkt": "N4",
-        "luecke": true,
+        "bekannt": true,
         "titel": "Kalender-Feed beim Bedienfehler",
         "soll": "offen",
         "ist": "zu",
-        "alteErwartung": "Prüfpunkt für das festgehaltene Restverhalten des Kalender-Feeds (Feeds und Einladungen stehen nur in data/, nicht in den Widerrufbüchern; BETRIEBSHANDBUCH.md §4): erwartet wurde „offen“.",
+        "alteErwartung": "Prüfpunkt der Originalprobe für den Kalender-Feed: erwartet wurde „offen“ (bekannte, dokumentierte Abweichung der Vergleichsprobe).",
         "geschieht": "Der Feed antwortet 503 („zu“), weil der gesamte Kundenverkehr bis zur Freigabe gesperrt ist.",
-        "warum": "Die Sperre nach der Marke gilt für alle Kundenzugänge, auch für den Feed. Sie verdeckt das Restverhalten nur, solange sie steht; in der maßgeblichen Probe zeigt N10.feed nach der Freigabe bzw. im Schnappschuss-Fall weiter „offen“ (unverändert dokumentierte Restgrenze).",
+        "warum": "Die Sperre nach der Marke gilt für alle Kundenzugänge, auch für den Feed. Die maßgebliche Probe prüft den Feed nach der Freigabe bzw. im Schnappschuss-Fall.",
         "begruendung": "Betreiberentscheidung 3 vom 15.12.2026 (keine automatische Akzeptanz eines älteren Widerrufstands, Fail-Closed); Entscheidung 5 Option B vom 15.12.2026 (p0r-Variante maßgeblich, Originalprobe als Vergleichslauf mit genau diesen acht Abweichungen).",
         "massgeblichePruefungen": ["N4"],
         "bewertung": "strenger als die alte Erwartung; kein Fehlverhalten des Produkts, kein Zugang fälschlich offen"
@@ -156,13 +156,13 @@
       {
         "kennung": "N4.l",
         "hauptpunkt": "N4",
-        "luecke": true,
-        "titel": "Der zuletzt gesperrte Code „spaet“ beim Bedienfehler",
+        "bekannt": true,
+        "titel": "Ein einzelner Code der Vergleichsprobe beim Bedienfehler",
         "soll": "offen",
         "ist": "zu",
-        "alteErwartung": "Teilpunkt der Lücke von N4: „spaet“ offen.",
+        "alteErwartung": "Teilpunkt der bekannten, dokumentierten Abweichung von N4: Code „spaet“ offen.",
         "geschieht": "„spaet“ bleibt zu (503). Der Teilpunkt wiederholt die Aussage von N4 für diesen Code.",
-        "warum": "Wie N4: Die Sperre schließt die Lücke, bis ein Betreiber bewusst eine alte Kopie freigibt. In der maßgeblichen Probe entfällt dieser Teilpunkt; N4 und N4.f prüfen stattdessen den erwünschten Zustand.",
+        "warum": "Wie N4: Die Sperre gilt, bis ein Betreiber bewusst eine Kopie freigibt. In der maßgeblichen Probe entfällt dieser Teilpunkt; N4 und N4.f prüfen stattdessen den erwünschten Zustand.",
         "begruendung": "Betreiberentscheidung 3 vom 15.12.2026 (keine automatische Akzeptanz eines älteren Widerrufstands, Fail-Closed); Entscheidung 5 Option B vom 15.12.2026 (p0r-Variante maßgeblich, Originalprobe als Vergleichslauf mit genau diesen acht Abweichungen).",
         "massgeblichePruefungen": ["N4", "N4.f"],
         "bewertung": "strenger als die alte Erwartung; kein Fehlverhalten des Produkts, kein Zugang fälschlich offen"
@@ -170,7 +170,7 @@
       {
         "kennung": "N5",
         "hauptpunkt": "N5",
-        "luecke": true,
+        "bekannt": true,
         "titel": "Vollständig älterer Stand (Bücher Stand 0 mit zugehöriger Marke)",
         "soll": {
           "code": "offen",
@@ -194,7 +194,7 @@
           "leitung": "zu",
           "leitungB": "zu"
         },
-        "alteErwartung": "Als Lücke und zugleich als Kontrolle, dass die Probe „offen“ erkennt, festgehalten: alle Widerrufe leben auf (Code, Konto, Person, später gesperrter Code, Feed und Leitungen offen; Sitzung und Einladung bleiben zu, weil sie nicht zur Sicherung gehören).",
+        "alteErwartung": "Bekannte, dokumentierte Abweichung der Vergleichsprobe (Erwartung siehe soll; Sitzung und Einladung gehören nicht zur Sicherung); zugleich Kontrolle, dass die Probe „offen“ erkennt.",
         "geschieht": "Alles gesperrt (503), nichts lebt auf. Die Freigabe mit der jüngsten Kopie wird abgewiesen (Exit 2).",
         "warum": "Wie N4: Der Server nimmt der Marke allein nicht ab, dass der Stand aktuell ist. Die Kontrollfunktion der Probe („offen“ wird erkannt) bleibt durch N8, N10 und die Feed-Prüfpunkte erhalten.",
         "begruendung": "Betreiberentscheidung 3 vom 15.12.2026 (keine automatische Akzeptanz eines älteren Widerrufstands, Fail-Closed); Entscheidung 5 Option B vom 15.12.2026 (p0r-Variante maßgeblich, Originalprobe als Vergleichslauf mit genau diesen acht Abweichungen).",

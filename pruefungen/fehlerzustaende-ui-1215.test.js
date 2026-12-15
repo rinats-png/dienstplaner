@@ -290,7 +290,7 @@ describe("Mailbestätigung (Z19): der Hinweis nennt, woran das Speichern scheite
 });
 
 /* ---------------------------------------------------------------------------
-   Review-Auflagen (stabil/review-ui.md, 15.12.): A1, H1, H3 und der Einladungstext
+   Review-Auflagen (15.12.): A1, H1, H3 und der Einladungstext
    --------------------------------------------------------------------------- */
 describe("A1: die Leiste „sperre“ geht weg, sobald wieder gespeichert ist", () => {
   it("503-Sperre, danach gelingt ein Speichern: Leiste weg (wie bei server, zuViel, regel)", async () => {

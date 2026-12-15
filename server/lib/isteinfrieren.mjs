@@ -777,7 +777,7 @@ function* kontoBisSchritte(m, p, monat, dieser, merk, ctx, ue, kb) {
     const x = mon === monat ? dieser : monatFuerKonto(m, p, mon, merk, ctx, mon === abMon && ab !== `${mon}-01` ? ab : null);
     if (!x || x.ig === null || x.ig === undefined) return null;
     d += x.ig - x.s;
-    yield;   // W139: ein offener Vormonat rechnet die Tage der Person neu (bei 400 × 36 ≈ 0,27 ms je Monat)
+    yield;   // W139: ein offener Vormonat rechnet die Tage der Person neu
   }
   /* Buchungen von Hand (Nr. 97) wie in plan.mjs kontoRechnen; der Zuwachs (kz) bleibt reine Arbeitszeit. */
   d += buchungenSumme(p, ab, monatsende(monat));

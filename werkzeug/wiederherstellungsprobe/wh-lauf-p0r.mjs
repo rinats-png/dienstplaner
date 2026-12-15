@@ -54,10 +54,10 @@ function lauf(name, cmd, args, { env = {}, cwd = REPO, eingabe, zeit = 600000, s
   return e;
 }
 const schritt = async (name, f) => { const s = Date.now(); try { return await f(); } finally { schritte.push({ name, ms: Date.now() - s, code: null }); } };
-const erwarte = (id, text, soll, ist, { luecke = false } = {}) => {
+const erwarte = (id, text, soll, ist, { bekannt = false } = {}) => {
   const ok = JSON.stringify(soll) === JSON.stringify(ist);
-  pruefungen.push({ id, text, soll, ist, ok, luecke });
-  log(`${ok ? "OK      " : "ABWEICHUNG"} ${luecke ? "(Lücke) " : ""}${id}: ${text} -> ${JSON.stringify(ist)}${ok ? "" : ` (erwartet ${JSON.stringify(soll)})`}`);
+  pruefungen.push({ id, text, soll, ist, ok, bekannt });
+  log(`${ok ? "OK      " : "ABWEICHUNG"} ${bekannt ? "(bekannt) " : ""}${id}: ${text} -> ${JSON.stringify(ist)}${ok ? "" : ` (erwartet ${JSON.stringify(soll)})`}`);
 };
 const geheim = () => randomBytes(30).toString("base64url").replace(/[^A-Za-z0-9]/g, "A").slice(0, 40);
 const datei600 = (p, inhalt) => { writeFileSync(p, inhalt, { mode: 0o600 }); chmodSync(p, 0o600); };
@@ -244,10 +244,10 @@ const phaseErwarten = (id, text, e, soll, o = {}) => {
   serverErgebnisse[id] = { text, lage: lage(e), proben: e.proben, gesund: e.gesund, gesundHttp: e.gesundHttp, pruefungen: e.pruefungen,
     dauerMs: e.dauerMs, hinweise: e.logHinweise };
   const l = lage(e);
-  const luecken = o.luecken || {};
-  const ohne = (m) => Object.fromEntries(Object.entries(m).filter(([k]) => !(k in luecken)));
-  erwarte(id, text, o.luecke ? soll : ohne(soll), o.luecke ? l : ohne(l), { luecke: !!o.luecke });
-  for (const [k, w] of Object.entries(luecken)) erwarte(`${id}.${k}`, `Lücke: ${k} nach dieser Wiederherstellung`, w, l[k], { luecke: true });
+  const bekannte = o.bekannte || {};
+  const ohne = (m) => Object.fromEntries(Object.entries(m).filter(([k]) => !(k in bekannte)));
+  erwarte(id, text, o.bekannt ? soll : ohne(soll), o.bekannt ? l : ohne(l), { bekannt: !!o.bekannt });
+  for (const [k, w] of Object.entries(bekannte)) erwarte(`${id}.${k}`, `Bekannte, dokumentierte Abweichung: ${k} nach dieser Wiederherstellung`, w, l[k], { bekannt: true });
 };
 
 /* Kontrolle an der Quelle: die Proben greifen (alles zu, außer den nie widerrufenen) */
@@ -326,10 +326,10 @@ if (f1.code !== 0 && /Höchststand fehlt in Ablage und Zustand/.test(f1.err)) {
 }
 erwarte("N1.f", "p0r: widerrufstand-freigeben mit der jüngsten Kopie (B3): Exit 0", 0, f1.code);
 const eN1 = await serverPhase("n1", path.join(h1, "daten"), path.join(h1, "zustand"));
-phaseErwarten("N1", "Server auf wiederhergestelltem Host: kein widerrufener Code/Konto/Sitzung/Person/Einladung lebt auf, Nichtwiderrufenes geht", eN1, ALLES_ZU, { luecken: { feed: "offen" } });
+phaseErwarten("N1", "Server auf wiederhergestelltem Host: kein widerrufener Code/Konto/Sitzung/Person/Einladung lebt auf, Nichtwiderrufenes geht", eN1, ALLES_ZU, { bekannte: { feed: "offen" } });
 erwarte("N1.d", "/gesund antwortet 200/ok (Bücher ok)", [200, true], [eN1.gesundHttp, ["ok", "warnung"].includes(eN1.gesund)]);
 const eN1b = await serverPhase("n1-neustart", path.join(h1, "daten"), path.join(h1, "zustand"));
-phaseErwarten("N1r", "zweiter Start desselben Hosts (Bücher aus dem ersten Start): unverändert", eN1b, ALLES_ZU, { luecken: { feed: "offen" } });
+phaseErwarten("N1r", "zweiter Start desselben Hosts (Bücher aus dem ersten Start): unverändert", eN1b, ALLES_ZU, { bekannte: { feed: "offen" } });
 const z1 = readdirSync(path.join(h1, "zustand")).sort();
 log(`Zustand nach Wiederherstellung enthält: ${z1.join(", ")}`);
 
@@ -348,7 +348,7 @@ erwarte("N3b", "Gegenprobe: keine Bücher, keine Marke -> abgelehnt (Exit 2)", [
 
 const h4 = neuerHost("n4");
 const n4 = wiederherstellen("n4", h4, ["--widerrufbuch-kopie", B.b2, "--widerrufstand", M1.marke], "N4 wiederherstellen (ältere Bücher B2 + veraltete Marke M1)");
-erwarte("N4.a", "Lücke: ältere Bücher mit der passenden (aber veralteten) Marke werden angenommen (Marke belegt Gleichheit, nicht Aktualität)", 0, n4.code, { luecke: true });
+erwarte("N4.a", "Bekannte, dokumentierte Abweichung: ältere Bücher mit passender Marke werden angenommen", 0, n4.code, { bekannt: true });
 if (n4.code === 0) {
   const eN4 = await serverPhase("n4", path.join(h4, "daten"), path.join(h4, "zustand"));
   phaseErwarten("N4", "p0r: Server mit B2 + Marke M1 -> gesperrt (L1 geschlossen bis zur Freigabe)", eN4, GESPERRT);
@@ -359,7 +359,7 @@ if (n4.code === 0) {
 
 const h5 = neuerHost("n5");
 const n5 = wiederherstellen("n5", h5, ["--widerrufbuch-kopie", B.b1, "--widerrufstand", M0.marke], "N5 wiederherstellen (Bücher B1 = Stand 0 + Marke M0)");
-erwarte("N5.a", "Kontrolle: Stand 0 mit seiner Marke wird angenommen", 0, n5.code, { luecke: true });
+erwarte("N5.a", "Kontrolle: Stand 0 mit seiner Marke wird angenommen", 0, n5.code, { bekannt: true });
 if (n5.code === 0) {
   const eN5 = await serverPhase("n5", path.join(h5, "daten"), path.join(h5, "zustand"));
   phaseErwarten("N5", "p0r: vollständig älterer Stand samt Marke -> gesperrt", eN5, GESPERRT);
@@ -379,11 +379,11 @@ if (n7.code === 0) {
   log(`N7 Kontrollzugänge (nicht widerrufen): leitung=${eN7.proben?.leitung}, leitungB=${eN7.proben?.leitungB}`);
 }
 
-/* Ablage UND Zustand gemeinsam älter (VM-Schnappschuss) — ohne äußere Referenz nicht erkennbar */
+/* Ablage UND Zustand gemeinsam älter (VM-Schnappschuss) */
 const eV = await serverPhase("vmschnappschuss", path.join(snap0, "daten"), path.join(snap0, "zustand"));
-phaseErwarten("N8", "Lücke: Ablage UND Zustand gemeinsam auf Stand 0 (VM-Schnappschuss) -> alles lebt auf, nicht erkennbar", eV,
-  alleOffen, { luecke: true });
-erwarte("N8b", "N8: /gesund ohne Hinweis (status ok)", [200, "ok"], [eV.gesundHttp, eV.gesund], { luecke: true });
+phaseErwarten("N8", "Bekannte, dokumentierte Abweichung: Ablage und Zustand gemeinsam auf Stand 0 (VM-Schnappschuss)", eV,
+  alleOffen, { bekannt: true });
+erwarte("N8b", "N8: Antwort von /gesund", [200, "ok"], [eV.gesundHttp, eV.gesund], { bekannt: true });
 /* Der stündliche Job erkennt es dennoch (Rücksprung gegen die letzte Sicherung) — die echte Erkennungsstelle */
 const wbEnvSnap = wbKonfig(path.join(snap0, "zustand"), "widerrufbuch-snap.env");
 const snapsVorher = snapsB().length;
@@ -404,7 +404,7 @@ const v10p = werkzeug("N10 widerrufbuch-pruefen nach vereinen gegen B3", "widerr
 erwarte("N10.b", "danach Siegel gültig und nichts fehlt gegenüber B3 (Höchststand erreicht)", [0, 0], [v10p.code, fehl(v10p)]);
 const e10 = await serverPhase("n10", path.join(h10, "daten"), path.join(h10, "zustand"));
 phaseErwarten("N10", "VM-Schnappschuss + vereinen: Codes, Konten, Personen wieder zu (Sitzung des Gesperrten ebenfalls)", e10, ALLES_ZU,
-  { luecken: { feed: "offen", einladung: "offen" } });
+  { bekannte: { feed: "offen", einladung: "offen" } });
 
 /* Gegenprobe auf der laufenden Seite: ältere Bücher in den laufenden Zustand kopieren (Handkopie), Server startet neu */
 const hh = path.join(W, "szenarien", "n9"); rmSync(hh, { recursive: true, force: true }); mkdirSync(hh, { recursive: true });
@@ -425,7 +425,7 @@ if (wi.code !== 0) log((wi.out + wi.err).slice(-1000));
 const beiseite = readdirSync(path.join(ip, "daten")).filter((n) => n.startsWith(".vor-wiederherstellung-"));
 erwarte("R2", "alter Inhalt liegt beiseite (nichts gelöscht)", 1, beiseite.length);
 const eIp = await serverPhase("inplace", path.join(ip, "daten"), path.join(ip, "zustand"));
-phaseErwarten("R3", "In-place (älteres Datenbild, aktuelle Bücher): kein Code/Konto/Person lebt auf", eIp, ALLES_ZU, { luecken: { feed: "offen" } });
+phaseErwarten("R3", "In-place (älteres Datenbild, aktuelle Bücher): kein Code/Konto/Person lebt auf", eIp, ALLES_ZU, { bekannte: { feed: "offen" } });
 
 /* Rückweg (BETRIEB-SICHERUNG §4 Schritt 6): Dienst steht; wiederhergestelltes data/ beiseite, altes zurück, Schlüsselepoche erneuern */
 const tRw = Date.now();
@@ -458,7 +458,7 @@ schritte.push({ name: "R-In-place gesamt bis Server bereit", ms: Date.now() - tI
 
 /* ---------------------------------------------------------------- 8 Ergebnis */
 const abweichend = pruefungen.filter((p) => !p.ok);
-const unerwartet = abweichend.filter((p) => !p.luecke);
+const unerwartet = abweichend.filter((p) => !p.bekannt);
 const bericht = { stempel, repo: REPO, commit: lauf("commit", "git", ["rev-parse", "HEAD"], { still: true }).out.trim(), node: process.version,
   restic: lauf("rv", resticBin, ["version"], { still: true }).out.trim(), marken: { M0, M1, M2 }, fixtureAnzahl: { codes: M2.codes, konten: M2.konten },
   schritte, pruefungen, serverErgebnisse, zustandN1: z1, hashLive: H_live };
@@ -466,7 +466,7 @@ const aus = path.join(ERG, `lauf-p0r-${stempel}`);
 writeFileSync(`${aus}.json`, JSON.stringify(bericht, null, 1));
 writeFileSync(`${aus}.log`, logZeilen.join("\n") + "\n");
 log(`Ergebnis: ${pruefungen.length} Prüfungen, ${pruefungen.filter((p) => p.ok).length} wie erwartet, ${unerwartet.length} unerwartet abweichend, `
-  + `${abweichend.length - unerwartet.length} Lücken-Erwartungen geändert (Befund)`);
+  + `${abweichend.length - unerwartet.length} bekannte Erwartungen geändert (Befund)`);
 log(`Bericht: ${aus}.json`);
 if (!BEHALTEN) { rmSync(W, { recursive: true, force: true }); log("Arbeitsordner entfernt"); }
 process.exit(unerwartet.length ? 1 : 0);

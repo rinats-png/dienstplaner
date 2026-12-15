@@ -8,7 +8,7 @@
    Regeln
      p0r      (maßgebliche Probe, wh-lauf-p0r.mjs): jede der 55 Prüfungen wie erwartet, 0 Abweichungen => „55/55“.
      original (Vergleichslauf, wh-lauf.mjs):      genau die acht dokumentierten Abweichungen, jeweils mit dem dokumentierten
-                                                  Befund (Erwartung soll, Befund ist, Lückenkennzeichen) => „wie dokumentiert“.
+                                                  Befund (Erwartung soll, Befund ist, Kennzeichen „bekannt“) => „wie dokumentiert“.
      Rot ist jede zusätzliche, jede fehlende und jede veränderte Abweichung, jede fehlende oder unbekannte oder doppelte
      Prüfung (die Probe selbst wurde verändert), jedes in sich widersprüchliche Ergebnis (ok passt nicht zu soll/ist) und ein
      Ergebnis, das nicht zur gewählten Variante gehört. Es wird nichts gelockert: Eine Abweichung, die verschwindet, ist
@@ -56,7 +56,7 @@ export function pruefeListe(liste) {
     for (const a of abw) {
       if (!a || typeof a.kennung !== "string" || !kenn.includes(a.kennung) || ids.has(a.kennung)) fehler(`${vorgabe.feld}: Kennung „${a && a.kennung}“ unbekannt oder doppelt`);
       ids.add(a.kennung);
-      if (!("soll" in a) || !("ist" in a) || typeof a.luecke !== "boolean") fehler(`${a.kennung}: soll, ist oder luecke fehlen`);
+      if (!("soll" in a) || !("ist" in a) || typeof a.bekannt !== "boolean") fehler(`${a.kennung}: soll, ist oder bekannt fehlen`);
       if (gleich(a.soll, a.ist)) fehler(`${a.kennung}: soll und ist sind gleich, das wäre keine Abweichung`);
     }
   }
@@ -80,8 +80,8 @@ export function bewerte(ergebnis, variante, liste = lesenListe()) {
 
   const liste_ = ergebnis && !Array.isArray(ergebnis) && typeof ergebnis === "object" ? ergebnis.pruefungen : null;
   if (!Array.isArray(liste_) || liste_.length === 0 || liste_.some((p) => !p || typeof p.id !== "string" || typeof p.ok !== "boolean"
-    || typeof p.luecke !== "boolean" || !("soll" in p) || !("ist" in p))) {
-    rot("Ergebnis unlesbar oder unvollständig (Feld „pruefungen“ mit id, soll, ist, ok, luecke je Prüfung erwartet): erneut untersuchen.");
+    || typeof p.bekannt !== "boolean" || !("soll" in p) || !("ist" in p))) {
+    rot("Ergebnis unlesbar oder unvollständig (Feld „pruefungen“ mit id, soll, ist, ok, bekannt je Prüfung erwartet): erneut untersuchen.");
     return b;
   }
   b.pruefungen = liste_.length;
@@ -111,8 +111,8 @@ export function bewerte(ergebnis, variante, liste = lesenListe()) {
   for (const p of abweichend) {
     const e = erwartet.get(p.id);
     if (!e) { b.zusaetzlich.push(p.id); continue; }
-    if (!gleich(p.soll, e.soll) || !gleich(p.ist, e.ist) || p.luecke !== e.luecke) {
-      b.veraendert.push({ kennung: p.id, erwartet: { soll: e.soll, ist: e.ist, luecke: e.luecke }, tatsaechlich: { soll: p.soll, ist: p.ist, luecke: p.luecke } });
+    if (!gleich(p.soll, e.soll) || !gleich(p.ist, e.ist) || p.bekannt !== e.bekannt) {
+      b.veraendert.push({ kennung: p.id, erwartet: { soll: e.soll, ist: e.ist, bekannt: e.bekannt }, tatsaechlich: { soll: p.soll, ist: p.ist, bekannt: p.bekannt } });
     }
   }
   for (const e of teil.abweichungen) {

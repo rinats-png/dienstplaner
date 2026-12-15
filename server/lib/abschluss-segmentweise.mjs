@@ -5,7 +5,7 @@
    /api/monatsabschluss unter der Raumsperre den ganzen Bestand (alle Monate
    aller Jahre), rechnete darüber und schrieb ihn über bestandSchreiben
    zurück (zerlegen und Abdruck aller Scherben). Die Sperre hielt deshalb
-   O(Historie): gemessen 0,75 s (60 × 12) bis 42 s (400 × 36).
+   O(Historie).
 
    Stufe a (hier, hinter CENTRIC_ABSCHLUSS_SEGMENTWEISE):
    - Gelesen werden nur der Kern und die Scherben des eigenen Betriebs von
@@ -48,7 +48,7 @@ import { ERSTES_UEBERTRAG_JAHR } from "./stundenkonto-uebertrag.mjs";
 export const ABSCHLUSS_SEGMENT_AKTIONEN = Object.freeze(["abschliessen", "wiederoeffnen", "lohnexport"]);
 
 /** Stufe b: so viele Schnappschüsse höchstens, bevor der gesperrte Weg übernimmt (Entwurf Abschnitt 5, Punkt 3).
-    Worst Case je Versuch eine volle Rechnung ohne Sperre (400 × 36: ~18 s Ereignisschleife); vor dem Einschalten auf
+    Worst Case je Versuch eine volle Rechnung ohne Sperre; vor dem Einschalten auf
     Staging festlegen (WP48-TEILSPEICHERUNG.md 7.8) — 1 heißt: nach dem ersten Konflikt direkt der gesperrte Weg. */
 export const ABSCHLUSS_VERSUCHE = 3;
 

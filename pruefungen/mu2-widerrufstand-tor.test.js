@@ -2,7 +2,7 @@
    MU2 — Mutationsprüfung des Autorisierungskerns: Tor des Widerrufstands (server/lib/widerrufstand-tor.mjs)
 
    Das Tor ist Prozesszustand (Schliessen und Sperren gelten bis zum Neustart). Jede Prüfung bekommt deshalb ein frisches Modul.
-   Mutanten T04, T05, T06, T08 (Bericht stabil/mu2.md) überlebten die bisherigen Prüfungen: Schliessen wirkungslos,
+   Mutanten T04, T05, T06, T08 überlebten die bisherigen Prüfungen: Schliessen wirkungslos,
    gemeinsames Tor ignoriert, nur der erste gesperrte Raum, Tor schliesst nicht bei zusätzlicher Raumsperre.
    ========================================================================== */
 import { describe, it, expect, beforeEach, vi } from "vitest";

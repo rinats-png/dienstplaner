@@ -2,7 +2,7 @@
    MU2 — Mutationsprüfung des Autorisierungskerns: Sitzungsablage (server/lib/sitzungen.mjs)
 
    Jede Prüfung hier tötet mindestens einen Mutanten, den die bisherigen Prüfungen überleben ließen
-   (Bericht stabil/mu2.md). Alles synthetisch, Ablage im Wegwerfverzeichnis.
+   Alles synthetisch, Ablage im Wegwerfverzeichnis.
 
      - Ein Sicherungsschlüssel mit Widerrufsvermerk (`skw:`) gilt nie — auch dann nicht, wenn der Vermerk nicht lesbar ist
        (fail-closed).

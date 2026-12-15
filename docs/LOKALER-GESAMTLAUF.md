@@ -107,7 +107,7 @@ Das ist der Preis der Trennung und ausdrücklich so festgehalten:
 | Prozesse | eigener Prozess-Raum, alles stirbt mit dem Lauf | **nicht abgeschottet**: eigene Prozesse im normalen Prozessraum |
 | Umgebung | Positivliste, Wegwerf-HOME | geleerte Umgebung (`env -i`), Wegwerf-HOME, `CI=true`, Node 22 verlangt, nicht als root |
 
-Messlauf (15.12.2026, Kandidat 5b91f7ed): `tor-pruefungen.sh` einmal vollständig unter Systemaufruf-Protokoll (`strace -f`): 793 von 793 grün, nichts übersprungen.
+Messlauf (15.12.2026, interner Kandidat): `tor-pruefungen.sh` einmal vollständig unter Systemaufruf-Protokoll (`strace -f`): 793 von 793 grün, nichts übersprungen.
 Alle schreibenden Zugriffe lagen in den Wegwerfordnern der Tests und des Skripts (zusätzlich `/dev/null`, kurzlebige Dateien von `mktemp` der geprüften Skripte
 in `/tmp`, nach dem Lauf ohne Reste, und der Vitest-Zwischenspeicher im Repository). Kein schreibender Zugriff auf `~/.ssh`, `~/.config`, `~/.docker`, `~/.gitconfig`, `/mnt`,
 `/run` oder das Heimatverzeichnis außerhalb des Prüfordners. Alle 23694 `socket()`-Aufrufe waren `AF_UNIX`; kein einziger Versuch mit `AF_INET`, `AF_INET6`

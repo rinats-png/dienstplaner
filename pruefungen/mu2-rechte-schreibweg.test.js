@@ -1,7 +1,7 @@
 /* ==========================================================================
    MU2 — Mutationsprüfung des Autorisierungskerns: Rechte und Schreibweg (server/lib/rechte.mjs)
 
-   Jede Prüfung hier tötet mindestens einen Mutanten, den die bisherigen Prüfungen überleben ließen (Bericht stabil/mu2.md,
+   Jede Prüfung hier tötet mindestens einen Mutanten, den die bisherigen Prüfungen überleben ließen (interner Prüfbericht,
    Mutantenkennungen im Kommentar je Block). Synthetische Daten, nur die reinen Funktionen von rechte.mjs.
 
    Maßstab: nicht die Wortlaut der Absage, sondern die Wirkung — der Wert kommt nie in den gespeicherten Stand, oder der

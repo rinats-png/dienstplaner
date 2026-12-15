@@ -8,9 +8,8 @@
 
    OFFEN heißt: Der Handler liest den Raum, ohne die Freigabe zu fragen. Geschützt ist er nur dadurch, dass der Start
    das Löschbuch vor der Auslieferung anwendet (`loeschbuchStart`) und dass daten.mjs die Freigabe beim ersten Aufruf
-   einer Sitzung prüft. Nach einer Wiederherstellung bei laufendem Dienst ist die Lücke offen, bis daten.mjs einmal
-   aufgerufen wurde; die Wiederherstellungsunterlage verlangt deshalb den Neustart. Eine Entscheidung vor dem
-   Einschalten von CENTRIC_LOESCHBUCH steht im Bericht (stabil/au3.md, M-2), nicht hier.
+   einer Sitzung prüft. Nach einer Wiederherstellung wird der Dienst neu gestartet (Wiederherstellungsunterlage). Eine Entscheidung
+   vor dem Einschalten von CENTRIC_LOESCHBUCH liegt beim Betreiber.
    ========================================================================== */
 import { describe, it, expect, beforeAll } from "vitest";
 import { readdir, readFile } from "node:fs/promises";
