@@ -112,3 +112,58 @@ describe("Übergang: bestehende Schlüssel", () => {
     expect(v.bis, "mindestens ein Jahr (die frühere Höchstdauer) plus Zuschlag").toBeGreaterThanOrEqual(jetzt + 365 * TAG);
   });
 });
+
+/* ==========================================================================
+   Mutationsprüfung mu1 (Stabilisierung 15.12.2026): die Frist des Widerrufsvermerks auf die Millisekunde. Der Vermerk ist
+   der Grund, warum ein widerrufener Schlüssel nie wieder aufleben kann; seine Frist darf weder kürzer sein als die des
+   Schlüssels noch früher enden.
+   ========================================================================== */
+describe("Mutationsprüfung mu1: Frist des Widerrufsvermerks", () => {
+  const speicher = () => {
+    const m = new Map();
+    return { m,
+      get: async (k) => (m.has(k) ? structuredClone(m.get(k)) : null),
+      setJSON: async (k, v) => { m.set(k, structuredClone(v)); },
+      delete: async (k) => { m.delete(k); },
+      list: async ({ prefix }) => ({ blobs: [...m.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })) }) };
+  };
+  const roh = "mu1-vermerkfrist-roh";
+
+  it("der Vermerk gilt bis einen Tag nach dem Ablauf des Schlüssels, auf die Millisekunde genau", async () => {
+    const a = speicher();
+    const bis = Date.parse("2027-06-01T00:00:00Z");
+    const r = await SK.schluesselWiderrufen(`sk:${hash(roh)}`, { bestand: "r", mandantId: "m1", bis }, "sicherheitsreset",
+      { ablage: a, jetzt: () => bis - 10 * TAG });
+    expect(r).not.toBe(false);
+    expect(a.m.get(`skw:${hash(roh)}`).bis).toBe(bis + TAG);
+    expect(await SK.widerrufsVermerk(roh, { ablage: a, jetzt: () => bis - 1 })).toMatchObject({ grund: "sicherheitsreset" });
+    expect(await SK.widerrufsVermerk(roh, { ablage: a, jetzt: () => bis + TAG }), "genau am Ende: noch gültig").toMatchObject({ grund: "sicherheitsreset" });
+    expect(await SK.widerrufsVermerk(roh, { ablage: a, jetzt: () => bis + TAG + 1 }), "danach: abgelaufen").toBeNull();
+  });
+
+  it("ohne lesbaren Ablauf des Schlüssels: ein Jahr und einen Tag über die frühere Höchstdauer, nicht kürzer", async () => {
+    const a = speicher();
+    const jetzt = Date.parse("2027-01-01T00:00:00Z");
+    await SK.schluesselWiderrufen(`sk:${hash(roh)}`, { bestand: "r", mandantId: "m1" }, "von-der-leitung-widerrufen",
+      { ablage: a, jetzt: () => jetzt });
+    expect(a.m.get(`skw:${hash(roh)}`).bis).toBe(jetzt + 366 * TAG);
+    expect(await SK.widerrufsVermerk(roh, { ablage: a, jetzt: () => jetzt + 300 * TAG })).not.toBeNull();
+  });
+  it("schluesselDerZugaenge trifft nur Schlüssel, die ein Zugangscode (Art code) der genannten Zugänge angelegt hat", () => {
+    const trifft = SK.schluesselDerZugaenge(new Set(["z1"]));
+    expect(trifft({ ersteller: { art: "code", konto: "z1" } })).toBe(true);
+    expect(trifft({ ersteller: { art: "code", konto: "z2" } })).toBe(false);
+    expect(trifft({ ersteller: { art: "konto", konto: "z1", accountId: "z1" } }), "ein Konto ist kein Zugangscode").toBe(false);
+    expect(trifft({})).toBe(false);
+    expect(trifft(null)).toBe(false);
+  });
+
+  it("schluesselWiderrufenWenn: ein Fehler nach erfolgreichem Lesen zählt immer als Fehler, auch bei beschaedigteUebergehen", async () => {
+    const a = speicher();
+    a.m.set(`sk:${"b".repeat(64)}`, { bestand: "r", mandantId: "m1", bis: Date.now() + TAG });
+    const r = await SK.schluesselWiderrufenWenn(() => { throw new Error("Prädikat scheitert"); }, "sicherheitsreset",
+      { ablage: a, beschaedigteUebergehen: true });
+    expect(r).toEqual({ widerrufen: 0, fehler: 1 });
+    expect(a.m.has(`sk:${"b".repeat(64)}`), "nichts beendet").toBe(true);
+  });
+});
