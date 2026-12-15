@@ -843,7 +843,7 @@ Sicherheitsbezug (Ausscheiden, verlorener Code, Vorfall). Nie mit `cp` über `zu
 | Lage | Weg | Wirkung |
 |---|---|---|
 | Ziel mit bisherigem Stand, Bücher gehören dazu und sind nicht kürzer als dort je gesehen | nichts weiter | Sperren und Austritte seit der Sicherung gelten |
-| neuer Server oder leeres Ziel, aktuelle Kopie vorhanden | `--widerrufbuch-kopie <Kopie> --widerrufstand <Marke>` | nur wenn die Bücher genau die Marke tragen |
+| neuer Server oder leeres Ziel, aktuelle Kopie vorhanden | `--widerrufbuch-kopie <Kopie> --widerrufstand <Marke>` | nur wenn die Bücher genau die Marke tragen; der Server startet danach **gesperrt bis `widerrufstand-freigeben`** (unten) |
 | kein verlässlicher Stand | `--ohne-widerrufstand <Aktenzeichen>` | Daten zurück, **kein alter Zugang gilt** |
 
 Ohne eine der Angaben bricht das Werkzeug im zweiten und dritten Fall ab. Beim Weg ohne Stand ruhen alle Personen mit
@@ -940,6 +940,53 @@ Anzahl der Räume. Ursache beheben (beschädigte Datei beiseitelegen, Kopie zur�
 Reparieren oder Zurücklegen im laufenden Betrieb genügt nicht. Während einer Sperre keine Zugänge in gesperrten Räumen
 neu erteilen; sie gälten erst nach dem Neustart und unterliegen dann dem Abgleich. Ein Start ohne Buch, das es nie gab
 (neue Installation), sperrt nichts.
+
+**Rücksprung des Widerrufstands: Sperre bis zur Freigabe (P0, Betreiberentscheidung 3).** Trägt ein Buch weniger, als
+der Server schon gesehen hat (im Betrieb, gegen den Höchststand in der Ablage und seinen Spiegel
+`zustand/widerrufstand-hoechststand.json`, gegen die Statuskopie des Sicherungsjobs), ist der Höchststand nicht lesbar,
+fehlt sein Spiegel im Zustand, weicht die Buchlinie ab, oder wurde über eine Marke wiederhergestellt, sperrt der Server
+**alle** Zugänge außer dem Betreiberzugang (auch laufende Sitzungen: 503), schreibt `ALARM Widerrufstand` ins Log,
+`/gesund` steht auf Warnung (bewusst nicht „kritisch“: sonst ginge die Auslieferungskontrolle auf ein älteres Bild zurück,
+das die Sperre nicht kennt). Nichts wird widerrufen oder entfernt. Die Sperre steht in `zustand/widerrufstand-sperre.json`
+und als Vermerk in der Ablage; **ein Neustart hebt sie nicht auf.** Aufheben, bei gestopptem Dienst:
+
+    # 1. jüngste Kopie der Bücher außer Haus holen (BETRIEB-SICHERUNG §7) und, wenn sie mehr trägt, vereinigen
+    node werkzeug/ablage-sicherung.mjs widerrufbuch-vereinen --zustand /zustand --daten /data --kopie <Kopie>
+    # 2. freigeben: prüft Anker, Höchststand und dass jede festgehaltene Referenz und jede Kopie ganz enthalten ist
+    node werkzeug/ablage-sicherung.mjs widerrufstand-freigeben --zustand /zustand --daten /data \
+        --aktenzeichen <AZ> --kopie <Kopie>
+
+Die Ablage muss genannt sein: am Host mit `--daten`, im Container genügt `CENTRIC_DATEN=/data` (`docker compose run`);
+einen stillen Standard gibt es nicht. Fehlt der Höchststand an beiden Orten (neuer Host mit einer Sicherung, die noch
+keinen trug), weist die Freigabe ab; nur bewusst mit `--ohne-hoechststand`. Eine abweichende Buchlinie nur mit
+`--linie-uebernehmen` und einer Kopie **der vermerkten (jüngsten) Linie**, die ganz enthalten ist; eine Kopie der
+zurückgelegten älteren Linie genügt nicht. Einfacher ist meist, die jüngste Kopie zurückzulegen. Was fehlt und in keiner
+Kopie steht, ist nicht nachweisbar — dann bleibt nur `wiederherstellen … --ohne-widerrufstand`. Die Freigabe löscht
+zuerst den Sperrvermerk in der Ablage, dann gibt sie die Datei frei; bricht sie dazwischen ab, startet der Server gesperrt,
+und dieselbe Freigabe ist zu wiederholen. Ein Vermerk in der Ablage sperrt immer, gleich was die Datei sagt.
+
+Fehlt nur der Höchststand in der Ablage, prüft der Server gegen den Spiegel, sperrt nicht und meldet
+`ALARM Widerrufstand (Hinweis, keine Sperre)`; `/gesund` steht bis zum nächsten Start auf Warnung. Zwei Lagen:
+„die Bücher tragen alles aus der Ablage“ — Rückweg (älteres `data/`) oder gelöschter Ablage-Höchststand, unbedenklich;
+„Zustand möglicherweise älter als die Ablage“ — die Ablage kannte Widerrufe, die die Bücher nicht trugen (sie sind jetzt
+eingesammelt). Dann die Bücher mit `widerrufbuch-pruefen --vorher <jüngste Kopie>` prüfen und, falls etwas fehlt,
+`widerrufbuch-vereinen`. Die Unterscheidung beruht darauf, was die Ablage kennt; Widerrufe, die nur in einem Buch stehen
+(z. B. abgelöste Passwörter), zeigt sie nicht. Wiederherstellung einer Sicherung **ohne alte Zugänge** (Weg
+„keine-alten-zugaenge“): Nur wenn das Zustandsverzeichnis vorher **wirklich neu** war (keine Bücher, kein Spiegel
+`widerrufstand-hoechststand.json`, keine Sperrdatei), begründet das Werkzeug den Höchststand mit den Büchern neu, und der
+Server startet ohne Sperre. Trug der Zustand schon etwas, bleibt der Höchststand unverändert, und der Server prüft beim
+Start dagegen (ein älteres Buch sperrt). „Keine alten Zugänge“ zählt Kunden-Codes und ungesperrte Kundenkonten;
+Betreiberkonten und benannte Verwalterschlüssel zählen nicht mit — deren Widerruf aus einem verlorenen Buch ist auf diesem
+Weg nicht belegt (Betreiberzugänge vor dem Start prüfen, Verwalterschlüssel bei Zweifel neu ausgeben).
+
+**Erkennungsverzug.** Im Betrieb erkennt der Server ein zurückgelegtes Buch spätestens im nächsten Takt (10 s); das
+Code-Buch zusätzlich beim nächsten Lesen (Anmeldung mit Code, Code-Sitzung). Unveränderte Bücher liest der Takt bis zu
+60 s nicht neu (gleiche inode, Größe, Änderungs- und Statuszeit). Jede Änderung der Datei, auch mit zurückgesetzter
+Änderungszeit, ändert die Statuszeit; mehr als 10 s Verzug (bis 60 s) gibt es daher nur bei verstellter Systemuhr oder
+mit Root-Werkzeugen am Dateisystem. Beim Start wird immer voll geprüft. `--linie-uebernehmen` verlangt außerdem, dass die
+Kopie der vermerkten Linie mindestens so viele Einträge trägt wie deren vermerkter Höchststand. Grenze: Wer `data/` und `zustand/` gemeinsam zurücksetzen kann, hebelt jede
+lokale Erkennung aus; dort schützt nur die Kopie außer Haus. Neue Buchlinien beginnen nur die Werkzeuge
+(`…-neu`, `--ohne-widerrufstand`).
 
 **Person ruht nach einem Neustart erneut.** Das Buch wird beim Start nur ergänzt, nie gelockert. Ließ sich eine
 Aufhebung (Entsperren, Rückkehr nach Austritt) nicht ins Buch schreiben (Protokoll: „Widerrufstand der Personen nicht
