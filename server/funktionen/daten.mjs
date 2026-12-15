@@ -527,10 +527,11 @@ async function sicherungenAusduennen(store, raum) {
  */
 /* AU-1 (Audit 15.12.2026): Die frühen Wege vor dem zentralen Prüfpunkt rechnen mit der Rolle der PERSON laut Personalliste
    (wirksameRolle), nicht mit der Rolle, die der Zugangscode trägt — wie alle übrigen Wege. Nur für Sitzungen mit Person
-   und ohne Betreiber/Sicherung wird gelesen; sonst gilt die Rolle der Sitzung. */
+   und ohne Betreiber/Sicherung wird (nur der Kern) gelesen; sonst gilt die Rolle der Sitzung. */
 async function rolleDerPerson(store, s) {
   if (!s || s.nurSicherung || s.rolle === "betreiber" || s.person === null || s.person === undefined) return s ? s.rolle : null;
-  const g = await bestandLesen(store, s.bestand);
+  /* Nur der Kern (enthält Betriebe, Personen und Rollen): kein zweiter ganzer Bestand im Speicher (R-1). */
+  const g = await bestandKernLesenStreng(store, s.bestand);
   return wirksameRolle(s, g && g.bestand);
 }
 
@@ -1377,7 +1378,7 @@ async function behandeln(req, context, ctx) {
       /* AU-3: Auch die Push-Anmeldung der Person des gesperrten Zugangs endet (lib/versand.mjs), sonst gingen Mitteilungen weiter an das Gerät. */
       try {
         await pushDerGesperrtenEntfernen(store, [...gesperrteHashes].map((h) => konten[h]).filter((k) => k && k.gesperrt),
-          async (raum) => (await bestandLesen(store, raum))?.bestand ?? null);
+          async (raum) => (raum === sB.bestand && eigenerBestand ? eigenerBestand : (await bestandKernLesenStreng(store, raum))?.bestand ?? null));
       } catch { /* die Sperre gilt; bei einem Ablagefehler bleibt die Anmeldung, bis dieselbe Sperre erneut ausgeführt wird */ }
 
       /* SI-P1: Auch die Sicherungsschlüssel, die ein gesperrter Zugang angelegt hat, enden jetzt und endgültig. Sonst

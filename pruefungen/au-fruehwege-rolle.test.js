@@ -26,10 +26,19 @@ vi.mock("../server/lib/webpush.mjs", async (original) => ({
   },
 }));
 
+/* R-1: Zähler der Lesungen des GANZEN Bestands (bestandLesen) und des Kerns, wie daten.mjs sie ruft. */
+const lesungen = vi.hoisted(() => ({ ganz: 0, kern: 0 }));
+vi.mock("../server/lib/bestand.mjs", async (original) => {
+  const o = await original();
+  return { ...o,
+    bestandLesen: (...a) => { lesungen.ganz += 1; return o.bestandLesen(...a); },
+    bestandKernLesenStreng: (...a) => { lesungen.kern += 1; return o.bestandKernLesenStreng(...a); } };
+});
+
 vi.setConfig({ testTimeout: 30000, hookTimeout: 60000 });
 
 const WIRT = "127.0.0.1:3000";
-let wurzel, laden, daten, zustellung, K, ablageSchluessel, B, V;
+let wurzel, laden, daten, zustellung, kalender, K, ablageSchluessel, B, V;
 let nr = 0, lauf = 0;
 
 const anfrage = async (handler, pfad, { methode = "POST", rumpf, token } = {}) => {
@@ -72,7 +81,7 @@ const konto = (code) => K.kontoLesenStreng(laden(), ablageSchluessel(code));
 const gesperrt = async (code) => !!(await konto(code)).gesperrt;
 const sperren = (token, rumpf) => anfrage(daten, "/api/zugang-sperren", { token, rumpf });
 
-const SCHALTER = ["CENTRIC_BR_GELTUNG_SERVER", "CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG"];
+const SCHALTER = ["CENTRIC_BR_GELTUNG_SERVER", "CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG", "CENTRIC_KALENDER_UMSTELLUNG"];
 
 beforeAll(async () => {
   wurzel = await mkdtemp(path.join(tmpdir(), "centric-au-frueh-"));
@@ -87,6 +96,7 @@ beforeAll(async () => {
   for (const art of Object.keys(schutz.GRENZEN)) schutz.GRENZEN[art] = { ...schutz.GRENZEN[art], versuche: 100000 };
   daten = (await import("../server/funktionen/daten.mjs")).default;
   zustellung = (await import("../server/funktionen/zustellung.mjs")).default;
+  kalender = (await import("../server/funktionen/kalender.mjs")).default;
   K = await import("../server/lib/konten.mjs");
   ({ ablageSchluessel } = await import("../server/lib/codes.mjs"));
   B = await import("../server/lib/bestand.mjs");
@@ -213,5 +223,85 @@ describe("AU-3: Sperre des Codes beendet die Push-Anmeldung der Person", () => {
     const tl = await anmelden(C.al);
     expect((await sperren(tl, { code: C.al2 })).status).toBe(200);
     expect(await regPush()).toBeTruthy();
+  });
+});
+
+describe("R-1: zugang-sperren hält den Bestand nur einmal im Speicher", () => {
+  it("die Leitung sperrt einen Zugang samt Push-Anmeldung: höchstens drei Ganzlesungen, die Rollenprüfung liest nur den Kern", async () => {
+    const tm = await anmelden(C.am);
+    await anfrage(zustellung, "/zustellung/anmelden", { token: tm, rumpf: { anmeldung: { endpoint: "https://push.example/r1", keys: { p256dh: "BAbc_-12=", auth: "xy_-9" } } } });
+    const tl = await anmelden(C.al);
+    lesungen.ganz = 0; lesungen.kern = 0;
+    const r = await sperren(tl, { code: C.am });
+    expect(r.status, r.roh).toBe(200);
+    /* Zwei Ganzlesungen gehören der Sitzungsprüfung (vor und in der Reihe, arbeitssitzung.mjs), eine dem eigenen Betrieb
+       (eigenerBestand, wird an die Push-Entfernung weitergereicht). Vor R-1 waren es fünf. */
+    expect(lesungen.ganz, "Ganzlesungen in zugang-sperren").toBeLessThanOrEqual(3);
+    expect(lesungen.kern, "Kernlesungen (Rollenprüfung)").toBeGreaterThanOrEqual(1);
+  });
+
+  it("zugaenge-gemeinsam liest für die Rollenprüfung nur den Kern", async () => {
+    const tl = await anmelden(C.al);
+    lesungen.ganz = 0; lesungen.kern = 0;
+    const g = await anfrage(daten, "/api/zugaenge-gemeinsam", { methode: "GET", token: tl });
+    expect(g.status, g.roh).toBe(200);
+    expect(lesungen.kern).toBeGreaterThanOrEqual(1);
+    /* Sitzungsprüfung und Antwort je eine Ganzlesung; die Rollenprüfung keine (vor R-1: drei). */
+    expect(lesungen.ganz, "keine zweite Ganzlesung für die Rolle").toBeLessThanOrEqual(2);
+  });
+});
+
+describe("R-2: die Push-Entfernung bleibt im Betrieb des gesperrten Zugangs", () => {
+  const ANM = (e) => ({ anmeldung: { endpoint: `https://push.example/${e}`, keys: { p256dh: "BAbc_-12=", auth: "xy_-9" } } });
+  const reg = async (mandant, id) => (await laden().get(V.pushSchluessel(RAUM, mandant, id), { type: "json" }).catch(() => null)) || null;
+
+  it("zwei Betriebe mit derselben Personenkennung: gesperrt wird B, A behält seine Anmeldung", async () => {
+    const zwei = bestand();
+    zwei.mandanten[0].personen.push(person("gleich", "mitarbeiter"));
+    zwei.mandanten.push(betrieb("m-b", [person("bl", "leitung"), person("gleich", "mitarbeiter")]));
+    await B.bestandSchreiben(laden(), RAUM, zwei, { durch: "Pruefung" });
+    const codeA = `AUF6-GLEI-${String(lauf).padStart(4, "0")}`, codeB = `AUF7-GLEI-${String(lauf).padStart(4, "0")}`, codeBL = `AUF8-BLEI-${String(lauf).padStart(4, "0")}`;
+    await anlegen(codeA, "mitarbeiter", "gleich");
+    await anlegen(codeB, "mitarbeiter", "gleich", { betrieb: 1, mandantId: "m-b" });
+    await anlegen(codeBL, "leitung", "bl", { betrieb: 1, mandantId: "m-b" });
+    for (const [c, e] of [[codeA, "a"], [codeB, "b"]])
+      expect((await anfrage(zustellung, "/zustellung/anmelden", { token: await anmelden(c), rumpf: ANM(e) })).status).toBe(200);
+    expect(await reg("m-a", "gleich")).toBeTruthy();
+    expect(await reg("m-b", "gleich")).toBeTruthy();
+    const r = await sperren(await anmelden(codeBL), { code: codeB });
+    expect(r.status, r.roh).toBe(200);
+    expect(await reg("m-b", "gleich")).toBeNull();
+    expect(await reg("m-a", "gleich")).toBeTruthy();
+  });
+
+  it("ein Zugang ohne Kennung zählt nur bei genau einem Betrieb an Stelle 0; sonst wird nichts geraten", async () => {
+    const zwei = bestand();
+    zwei.mandanten.push(betrieb("m-b", [person("bl", "leitung"), person("am", "mitarbeiter")]));
+    await B.bestandSchreiben(laden(), RAUM, zwei, { durch: "Pruefung" });
+    const ANGEMELDET = ANM("ohne");
+    await V.pushAnmelden(laden(), RAUM, zwei, "m-a", "am", ANGEMELDET.anmeldung);
+    await V.pushAnmelden(laden(), RAUM, zwei, "m-b", "am", ANGEMELDET.anmeldung);
+    const ohneKennung = (betriebNr) => ({ bestand: RAUM, person: "am", betrieb: betriebNr, gesperrt: true });
+    /* zwei Betriebe: mehrdeutig, nichts wird entfernt */
+    expect(await V.pushDerGesperrtenEntfernen(laden(), [ohneKennung(0), ohneKennung(1)], async () => zwei)).toBe(0);
+    expect(await reg("m-a", "am")).toBeTruthy();
+    expect(await reg("m-b", "am")).toBeTruthy();
+    /* genau ein Betrieb an Stelle 0: eindeutig */
+    const eins = bestand();
+    expect(await V.pushDerGesperrtenEntfernen(laden(), [ohneKennung(0)], async () => eins)).toBe(1);
+    expect(await reg("m-a", "am")).toBeNull();
+    expect(await reg("m-b", "am")).toBeTruthy();
+  });
+});
+
+describe("R-6: /kalender/umstellung rechnet mit der Rolle der Person", () => {
+  const stand = (t) => anfrage(kalender, "/kalender/umstellung", { methode: "GET", token: t });
+  it("Leitungscode mit beschäftigter Person sieht nur die eigene Zahl, die echte Leitung zusätzlich die des Betriebs", async () => {
+    const h = await stand(await anmelden(C.ah));
+    expect(h.status, h.roh).toBe(200);
+    expect(h).not.toHaveProperty("betriebAltLinks");
+    const l = await stand(await anmelden(C.al));
+    expect(l.status, l.roh).toBe(200);
+    expect(l).toHaveProperty("betriebAltLinks");
   });
 });

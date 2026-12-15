@@ -102,7 +102,8 @@ describe("AU-2: Import nach Hochstufung ohne zweiten Faktor", () => {
     const r = await analyse(t);
     expect(r.status, r.roh).toBe(401);
     expect(r.zweifaktor).toBe("neu-anmelden");
-    /* Die Sitzung ist beendet, auch an den anderen Wegen. */
+    /* Die Sitzung ist beendet. Das bindet NICHT an die Korrektur (der zentrale Weg beendet die Sitzung ebenso und
+       liefert 401); gebunden wird die Korrektur allein durch die 401 am Import oben. Nur als Folgeprüfung. */
     expect((await anfrage(daten, "/api/bestand", { methode: "GET", token: t })).status).toBe(401);
   });
 

@@ -96,6 +96,7 @@ import { resturlaubHinweisNieHinaus } from "./resturlaub-hinweise.mjs";
 import { istTestOderDemoraum, testraumMailFrei, testraumMailTagMax, testraumMailGesamtMax } from "./testraum.mjs";
 import { mailbestaetigungModus, adresseBestaetigt, bestaetigungEntfernen } from "./mailbestaetigung.mjs";
 import { aktivePerson } from "./personengueltig.mjs";
+import { ohneKennungEindeutig } from "./erstbefuellung.mjs";
 import { bindungEntwertet } from "./betriebsfolge.mjs";
 import { widerrufstandZuFuer } from "./widerrufstand-tor.mjs";
 
@@ -222,7 +223,7 @@ export async function pushAbmelden(store, raum, bestand, mandantId, personId, ge
  * ginge jede Mitteilung weiter an das Gerät des gesperrten Zugangs. Es gilt die Anmeldung der Person (je Person ein Gerät,
  * keine Zuordnung zum Code); sie wird wie beim Abmelden entfernt (neuer und, wenn die Kennung im Raum eindeutig ist,
  * alter Schlüssel). Wer weiter einen anderen gültigen Zugang hat, meldet das Gerät neu an (strenger, nie weiter).
- * Konten ohne Person bleiben unberührt; der Betrieb kommt aus `mandantId`, sonst aus der Stelle `betrieb` im Raum.
+ * Konten ohne Person bleiben unberührt; der Betrieb kommt aus `mandantId`, ohne Kennung nur bei eindeutiger Stelle (ohneKennungEindeutig).
  * @param {any} store
  * @param {any[]} konten  die gesperrten Konten (Raum `bestand`, Betrieb, Person)
  * @param {(raum: string) => Promise<any>} bestandVon  liefert den Bestand des Raums (oder null)
@@ -236,8 +237,9 @@ export async function pushDerGesperrtenEntfernen(store, konten, bestandVon) {
     if (!raeume.has(k.bestand)) raeume.set(k.bestand, await Promise.resolve(bestandVon(k.bestand)).catch(() => null));
     const bestand = raeume.get(k.bestand);
     const ms = bestand && Array.isArray(bestand.mandanten) ? bestand.mandanten : [];
+    /* Ohne Kennung nur nach der Bindungsregel (W243/W225): genau ein Betrieb an Stelle 0, sonst wird nichts geraten. */
     const mandantId = typeof k.mandantId === "string" && k.mandantId ? k.mandantId
-      : (istObjekt(ms[Number(k.betrieb ?? 0)]) ? ms[Number(k.betrieb ?? 0)].id : null);
+      : (ohneKennungEindeutig(bestand, k.betrieb) ? ms[0].id : null);
     if (typeof mandantId !== "string" || !mandantId) continue;
     await pushAbmelden(store, k.bestand, bestand, mandantId, String(k.person));
     n += 1;
