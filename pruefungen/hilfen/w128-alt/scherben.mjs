@@ -195,7 +195,7 @@ export function zusammensetzen(kern, scherbenListe) {
  * („bewusst kein Hash") — damit war jeder Standvermerk so groß wie der
  * Bestand, bis zu zehn davon lagen auf der Platte, und das Journal jedes
  * Schreibvorgangs trug ihn noch einmal (docs/acc45/WP48-TEILSPEICHERUNG.md
- * 1.2: 14 MB je Vermerk bei 150 Personen × 12 Monaten). Alte Vermerke mit
+ * 1.2). Alte Vermerke mit
  * Text übersetzt abdruckNormal in denselben Hash.
  */
 export function abdruck(scherbe) {

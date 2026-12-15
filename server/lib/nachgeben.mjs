@@ -4,8 +4,8 @@
    Die Schreibkette in daten.mjs arbeitet unter der Raumsperre über den ganzen
    Bestand (Lesen, Stempelprüfung, Zusammenführen, Stempelsicherung, Gestalt,
    Zerlegen). Ohne Freigabe lief das bis zum ersten echten I/O als ein Block,
-   und jeder andere Betrieb im Prozess wartete (docs/acc45/TEILPUT-STUFE2.md:
-   bis 6 s bei 400 × 36). `await nachgeben()` zwischen den Phasen lässt
+   und jeder andere Betrieb im Prozess wartete (docs/acc45/TEILPUT-STUFE2.md).
+   `await nachgeben()` zwischen den Phasen lässt
    andere Anfragen dazwischen laufen.
 
    Am Ergebnis ändert das nichts: Dieselben Funktionen laufen in derselben
@@ -40,8 +40,8 @@ export function nachgeben() {
 
 /** Höchstens so lange am Stück, dann eine Runde der Ereignisschleife frei.
     Gemessen (wp48-messung --abnahme, docs/acc45/TEILPUT-STUFE2.md Abschnitt 6): Ein anderer Betrieb braucht für eine
-    Anfrage viele Runden (jede Datei, die er liest, ist eine); jede Runde wartet auf höchstens ein Häppchen. Mit 20 ms
-    lag seine längste Antwort bei 400 × 36 bei 4,5 s, mit 1 ms unter 1 s. Die Freigabe selbst kostet Mikrosekunden. */
+    Anfrage viele Runden (jede Datei, die er liest, ist eine); jede Runde wartet auf höchstens ein Häppchen; je kürzer das
+    Häppchen, desto kürzer die längste Antwort. Die Freigabe selbst kostet Mikrosekunden. */
 export const HAEPPCHEN_MS = 1;
 
 /** Wie oft eine Schleife `yield` anbietet: alle TAKT Schritte (Zweierpotenz, billig zu prüfen). */

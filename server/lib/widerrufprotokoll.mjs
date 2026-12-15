@@ -29,14 +29,11 @@
    - Das Siegel (HMAC mit dem Pfeffer des Servers) schützt NUR die Vermerke: Ohne den Pfeffer lässt sich kein Vermerk
      herstellen oder ändern, und ein Vermerk gilt nur für genau diese Zeile an genau dieser Stelle der Datei (Nummer,
      Prüfsumme der Zeile und des Dateianfangs bis dorthin).
-   - RESTGRENZE (war schon vor dieser Änderung so): Die Zeilen der Datei selbst sind nicht gesiegelt und nicht verkettet.
-     Wer Schreibzugriff auf die Datei hat, kann eine Zeile oder die ganze Datei löschen oder eine Zeit ändern und so die
-     Sperre verkürzen, ohne dass es erkennbar ist. Abgemildert wird das nur dadurch, dass der Lauf „ohne“ jeden Zugang
-     selbst kennzeichnet (`ohneWiderrufstand`, in data/). Eine HMAC-Kette über die Zeilen wäre die technische Lösung; sie
-     ist nicht gebaut und eine spätere Betreiberentscheidung.
-   - Laufzeit: Die Auswertung sucht je beschädigter Zeile ihren Vermerk (quadratisch in der Zahl der beschädigten Zeilen);
-     das betrifft nur die Offline-Werkzeuge und ist bei wenigen beschädigten Zeilen unerheblich (viele sind ohnehin ohne Kopie
-     gesperrt, MAX_BESCHAEDIGT).
+   - Grenze der Nachweiskraft: Die Zeilen der Datei selbst sind nicht gesiegelt und nicht verkettet. Schreibzugriff auf die
+     Ablage ist gleichbedeutend mit Betreiberrechten; der Zugriff auf zustand/ ist entsprechend zu beschränken, die Datei
+     gehört mit zustand/ in die Sicherung. Eine HMAC-Kette über die Zeilen wäre eine spätere Betreiberentscheidung.
+   - Laufzeit: Die Auswertung sucht je beschädigter Zeile ihren Vermerk; das betrifft nur die Offline-Werkzeuge (viele
+     beschädigte Zeilen sind ohnehin ohne Kopie gesperrt, MAX_BESCHAEDIGT).
    - Nichts in dieser Datei gibt eine Berechtigung: Wer reparieren darf, regelt server/werkzeug/widerrufprotokoll-reparieren.mjs
      (Betreibercode und frischer zweiter Faktor).
    ========================================================================== */

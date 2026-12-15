@@ -29,10 +29,10 @@ beforeAll(async () => {
 afterAll(async () => { if (wurzel) await rm(wurzel, { recursive: true, force: true }); });
 
 describe("Bestandsgrenze der Planer-Aufträge", () => {
-  it("Grenze: der belegte Bestand liegt darunter, der nicht tragbare Bestand darüber", () => {
-    const BELEGT = 33_729_681, NICHT_TRAGBAR = 79_474_833;   // gemessene Größen eines Raumbestands (Bytes auf der Platte)
-    expect(A.AUFTRAG_BESTAND.maxBytes).toBeGreaterThan(BELEGT);
-    expect(A.AUFTRAG_BESTAND.maxBytes).toBeLessThan(NICHT_TRAGBAR);
+  it("Grenze: der geprüfte Bestand liegt darunter, die Grenze lässt darüber höchstens fünf Prozent Spielraum", () => {
+    const GEPRUEFT = 33_729_681;   // Bytes auf der Platte
+    expect(A.AUFTRAG_BESTAND.maxBytes).toBeGreaterThan(GEPRUEFT);
+    expect(A.AUFTRAG_BESTAND.maxBytes).toBeLessThan(GEPRUEFT * 1.05);
   });
 
   it("darüber: Verbessern, Planvorschlag und Zählauftrag sagen ab, ohne den Bestand zu lesen", async () => {

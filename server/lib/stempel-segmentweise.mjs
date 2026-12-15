@@ -2,7 +2,7 @@
    STEMPELN SEGMENTWEISE (W136, Variante a2 aus docs/acc45/STEMPELPFAD.md)
 
    Bisher las POST /api/stempeln unter der Raumsperre den ganzen Bestand und schrieb ihn über bestandSchreiben zurück.
-   Die Sperre hielt deshalb O(Historie): gemessen 2,1 s (150 × 36) bzw. 6,0 s (400 × 36) je Stempel; bei 50 Stempeln
+   Die Sperre hielt deshalb O(Historie); bei vielen Stempeln
    zum Schichtwechsel erreichten die meisten die Sperrzeitgrenze (503 SPEICHERN_BELEGT, Nachweis W133).
 
    Mit CENTRIC_STEMPEL_SEGMENTWEISE (Vorgabe aus) liest der Stempel nur den Kern und die Monatsscherben des eigenen

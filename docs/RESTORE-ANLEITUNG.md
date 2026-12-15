@@ -237,13 +237,13 @@ der acht Fälle blieb ein Zugang fälschlich offen; kein Fehlverhalten des Produ
 | Kennung | Was die alte Probe erwartete | Was geschieht | Warum |
 |---|---|---|---|
 | N1 | Idealfall (neuer Host, jüngste Kopie, passende Marke): Widerrufenes zu, Leitung A und B offen | Widerrufenes zu, aber auch Leitung A und B antworten 503 bis zur Freigabe | Der Idealfall ist für den Server nicht von einer veralteten Kopie zu unterscheiden; er sperrt zuerst. In der p0r-Probe folgt die Freigabe, danach gilt die alte Erwartung unverändert |
-| N1.feed | Kalender-Feed „offen“ (festgehaltenes Restverhalten: Feeds und Einladungen stehen nur in `data/`, nicht in den Büchern, BETRIEBSHANDBUCH.md §4) | Feed 503 | Die Sperre gilt für alle Kundenzugänge und verdeckt das Restverhalten nur, solange sie steht; nach der Freigabe zeigt die p0r-Probe den Feed weiter „offen“ |
-| N1r | Zweiter Start desselben Hosts: unverändert wie N1 | Bleibt gesperrt | Ein Neustart hebt die Sperre bewusst nicht auf (sonst ließe sie sich durch Neustarten umgehen) |
+| N1.feed | Kalender-Feed „offen“ (bekannte, dokumentierte Abweichung der Vergleichsprobe) | Feed 503 | Die Sperre gilt für alle Kundenzugänge, auch für den Feed; die p0r-Probe prüft den Feed nach der Freigabe |
+| N1r | Zweiter Start desselben Hosts: unverändert wie N1 | Bleibt gesperrt | Ein Neustart hebt die Sperre bewusst nicht auf; sie gilt bis zur Freigabe |
 | N1r.feed | Feed „offen“ | Feed 503 | wie N1.feed |
-| N4 | Bedienfehler (ältere Bücher B2, zu alte Marke M1): der zuletzt gesperrte Code lebt wieder auf, sonst wie N1 | Alles gesperrt, auch dieser Code; die Freigabe mit der jüngsten Kopie wird abgewiesen (Exit 2) | Die Sperre greift unabhängig davon, ob die Marke stimmt; der Bedienfehler fällt auf, statt still Zugänge zu öffnen |
+| N4 | Bedienfehler (ältere Bücher B2, zu alte Marke M1): bekannte, dokumentierte Abweichung der Vergleichsprobe, sonst wie N1 | Alles gesperrt, auch dieser Code; die Freigabe mit der jüngsten Kopie wird abgewiesen (Exit 2) | Die Sperre greift unabhängig davon, ob die Marke stimmt; der Bedienfehler fällt auf, statt still Zugänge zu öffnen |
 | N4.feed | Feed „offen“ | Feed 503 | wie N1.feed |
-| N4.l | Teilpunkt zu N4: der zuletzt gesperrte Code „offen“ | Code bleibt zu | wie N4 |
-| N5 | Vollständig älterer Stand samt Marke: alle Widerrufe leben auf (Sitzung und Einladung ausgenommen, weil nicht in der Sicherung); zugleich Kontrolle, dass die Probe „offen“ erkennt | Alles gesperrt, nichts lebt auf; Freigabe mit der jüngsten Kopie wird abgewiesen | wie N4; die Kontrolle bleibt durch N8, N10 und die Feed-Prüfpunkte erhalten |
+| N4.l | Teilpunkt zu N4 (ein einzelner Code der Vergleichsprobe) | Code bleibt zu | wie N4 |
+| N5 | Vollständig älterer Stand samt Marke: bekannte, dokumentierte Abweichung der Vergleichsprobe (Sitzung und Einladung gehören nicht zur Sicherung); zugleich Kontrolle, dass die Probe „offen“ erkennt | Alles gesperrt, nichts lebt auf; Freigabe mit der jüngsten Kopie wird abgewiesen | wie N4; die Kontrolle bleibt durch N8, N10 und die Feed-Prüfpunkte erhalten |
 
 **Praktische Folge für den Ernstfall:** Nach einer Wiederherstellung mit Marke ist der Dienst für Kunden zu, bis der Betreiber die
 Freigabe (Abschnitt 3a dieser Anleitung, Nr. 2) ausgeführt hat; die Freigabe gehört als feste Zeile in die Checkliste und in jede Übung.

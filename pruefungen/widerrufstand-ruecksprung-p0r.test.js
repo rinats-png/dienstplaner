@@ -270,7 +270,7 @@ describe("Fall 2: älteres Buch UND ältere Daten", () => {
     }, await statusMount(L.buecher1));
   }, LIMIT);
 
-  it("Grenze: ohne jede äußere Referenz nicht erkennbar (dokumentiert, stabil/p0-ruecksprung.md)", async () => {
+  it("Grenze der lokalen Erkennung (dokumentiert, BETRIEBSHANDBUCH.md §5.2a)", async () => {
     const [d, z] = await lage(L.daten0, L.buecher0);
     await mitServer(d, z, async (s) => {
       expect((await proben(s)).widerrufen, s.log()).toBe(200);
@@ -320,7 +320,7 @@ describe("Fall 4: Wiederherstellung über die Marke", () => {
 });
 
 /* ==========================================================================
-   Auflagen aus dem unabhängigen Review (stabil/review-p0r.md, B1–B4, H3)
+   Auflagen aus dem unabhängigen Review (B1–B4, H3)
    ========================================================================== */
 /** Datei eines Ablageschlüssels im Ordner centric/ (Namen sind kodiert). */
 async function ablageDatei(daten, schluessel) {

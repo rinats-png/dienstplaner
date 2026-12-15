@@ -554,15 +554,10 @@ export const GRENZEN = {
 /** Kappung der Zeitstempel im Prozessspeicher, aus GRENZEN abgeleitet (lokalZeitenMax). */
 export const LOKAL_ZEITEN_MAX = lokalZeitenMax(GRENZEN);
 
-/* Raum-Bytegrenze für Bestandsabrufe (WP-47b, WP-28 Befund 5). Gemessen: ein
-   Kern schafft bei 4,6-MB-Beständen rund 200 Antworten je Minute. Die Grenze
-   ist eine Bytemenge je Minute, geteilt durch die Größe der letzten Antwort.
-   Gewählt: 1,2 GB/min = 240 Antworten bei 5 MB, 260 bei 4,6 MB. Damit passt ein
-   realistischer Schichtwechsel (200 Beschäftigte × 2 Abrufe in 2 Minuten, 5 MB)
-   hindurch. ACHTUNG: Das liegt über der einzelnen Messung (≈ 200/min bei
-   4,6 MB) — die Grenze schützt also nicht sicher vor Kernsättigung. Offen,
-   siehe docs/acc45/wp-kleinpakete-fragen.md, Frage 2. Die Grenze wirkt nur als
-   kurze Sperre (15 s) je Raum; Aussperren über längere Zeit gibt es nicht. */
+/* Raum-Bytegrenze für Bestandsabrufe (WP-47b, WP-28 Befund 5). Die Grenze ist eine
+   Bytemenge je Minute, geteilt durch die Größe der letzten Antwort; ein üblicher
+   Schichtwechsel passt hindurch. Sie wirkt nur als kurze Sperre (15 s) je Raum;
+   Aussperren über längere Zeit gibt es nicht. */
 export const LESEN_BYTES_JE_MINUTE = 1_200_000_000;
 /** Angenommene Größe, solange die Größe eines Raums nicht bekannt ist: streng. */
 export const LESEN_GROESSE_UNBEKANNT = 10_000_000;

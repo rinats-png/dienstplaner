@@ -6,7 +6,7 @@
      (oder `werkzeug/vps-messung/lokal.sh --messung NAME …`, das isoliert.sh vorschaltet)
 
    Ablauf wie auf dem VPS ohne Container: Saat -> frische Kopie -> Server (Umgebung wie vm-server) -> Last -> Aufräumen.
-   --klein verkleinert die Datenmenge (30 Personen x 4 Monate, Widerrufbücher höchstens 2000), damit der Lauf Sekunden
+   --klein verkleinert die Datenmenge auf eine Probegröße (Begrenzung im Code unten), damit der Lauf Sekunden
    dauert; die Profile bleiben dieselben. Ohne --wurzel liegt alles unter ./.messdaten/vm-<pid> und wird am Ende entfernt.
    Keine Speichergrenze, keine CPU-Grenze: Zeiten sind hier nur Funktionsnachweis, kein Messwert für den VPS.
    Exitcode: 0 alles gelaufen, sonst der erste Fehlercode von Saat oder Last.

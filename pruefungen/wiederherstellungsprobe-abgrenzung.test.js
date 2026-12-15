@@ -7,7 +7,7 @@
    werkzeug/wiederherstellungsprobe/abgrenzung.mjs vergleicht ein Ergebnis-JSON mit werkzeug/wiederherstellungsprobe/erwartete-abweichungen.json:
    jede zusätzliche, fehlende oder veränderte Abweichung ist rot („erneut untersuchen“).
 
-   Ohne restic, ohne Server, ohne Netz: Eingaben sind zwei echte Ergebnisdateien (Lauf auf Kandidat 5b91f7ed, nur der Pfad des
+   Ohne restic, ohne Server, ohne Netz: Eingaben sind zwei echte Ergebnisdateien (Lauf auf dem geprüften Kandidaten, nur der Pfad des
    Arbeitsrepositorys durch einen Platzhalter ersetzt) und daraus künstlich veränderte Fassungen. Der echte Lauf braucht restic
    (werkzeug/wiederherstellungsprobe/starten.sh) und ist hier nicht Teil.
 
@@ -27,20 +27,20 @@ const ABLAGE = z("centric", "-vertraulich");
 const ordner = path.join(wurzel, "werkzeug", "wiederherstellungsprobe");
 const fixtures = path.join(wurzel, "pruefungen", "hilfen", "wiederherstellungsprobe");
 const laden = (n) => JSON.parse(readFileSync(path.join(fixtures, n), "utf8"));
-const original = () => laden("lauf-original-5b91f7ed.json");
-const p0r = () => laden("lauf-p0r-5b91f7ed.json");
+const original = () => laden("lauf-original.json");
+const p0r = () => laden("lauf-p0r.json");
 const ACHT = ["N1", "N1.feed", "N1r", "N1r.feed", "N4", "N4.feed", "N4.l", "N5"];
 const finde = (l, id) => l.pruefungen.find((p) => p.id === id);
 const abweichend = (l) => l.pruefungen.filter((p) => !p.ok).map((p) => p.id);
 
-describe("Fixtures sind die echten Läufe (Kandidat 5b91f7ed) und enthalten nichts Vertrauliches", () => {
+describe("Fixtures sind die echten Läufe (geprüfter Kandidat) und enthalten nichts Vertrauliches", () => {
   it("Original 52 Prüfungen mit genau den acht Abweichungen, p0r 55 Prüfungen ohne Abweichung", () => {
     expect(original().pruefungen).toHaveLength(52);
     expect(abweichend(original()).sort()).toEqual([...ACHT].sort());
-    expect(original().pruefungen.filter((p) => !p.ok && !p.luecke).map((p) => p.id)).toEqual(["N1", "N1r", "N4"]);
+    expect(original().pruefungen.filter((p) => !p.ok && !p.bekannt).map((p) => p.id)).toEqual(["N1", "N1r", "N4"]);
     expect(p0r().pruefungen).toHaveLength(55);
     expect(abweichend(p0r())).toEqual([]);
-    expect(original().commit).toBe("5b91f7eda6261f1ffb16340d6c98a2a62af3b50f");
+    expect(original().commit).toBe("<KANDIDAT>");
     expect(p0r().commit).toBe(original().commit);
   });
   it("keine Heimat-, Temp- oder Ablagepfade, keine Zugangsdaten in den Fixtures und der Liste", () => {
@@ -73,7 +73,7 @@ describe("Liste erwartete-abweichungen.json", () => {
       const echt = finde(original(), a.kennung);
       expect(a.soll, a.kennung).toEqual(echt.soll);
       expect(a.ist, a.kennung).toEqual(echt.ist);
-      expect(a.luecke, a.kennung).toBe(echt.luecke);
+      expect(a.bekannt, a.kennung).toBe(echt.bekannt);
       // die maßgebliche Probe prüft die Gegenstücke und besteht sie
       for (const id of a.massgeblichePruefungen) expect(liste.massgeblich.kennungen.concat(liste.vergleich.kennungen), `${a.kennung} -> ${id}`).toContain(id);
     }
@@ -136,7 +136,7 @@ describe("jede zusätzliche, fehlende oder veränderte Abweichung ist rot", () =
     rot(b, "p0r N4");
     expect(b.zusaetzlich).toEqual(["N4"]);
   });
-  it("zusätzliche Abweichung bei einer Lücken-Prüfung des p0r-Laufs (N8 nicht mehr offen)", () => {
+  it("zusätzliche Abweichung bei einer als bekannt gekennzeichneten Prüfung des p0r-Laufs (N8 nicht mehr offen)", () => {
     const l = p0r();
     const p = finde(l, "N8"); p.ist = { ...p.ist, code: "zu" }; p.ok = false;
     rot(bewerte(l, "p0r"), "p0r N8");
@@ -181,10 +181,10 @@ describe("jede zusätzliche, fehlende oder veränderte Abweichung ist rot", () =
     finde(l, "N1.feed").soll = "zu";
     rot(bewerte(l, "original"), "soll");
   });
-  it("verändertes Lücken-Kennzeichen bei einer bekannten Abweichung", () => {
+  it("verändertes Kennzeichen „bekannt“ bei einer bekannten Abweichung", () => {
     const l = original();
-    finde(l, "N1r").luecke = true;
-    rot(bewerte(l, "original"), "luecke");
+    finde(l, "N1r").bekannt = true;
+    rot(bewerte(l, "original"), "bekannt");
   });
   it("Ergebnis widerspricht sich (ok = true, aber soll ungleich ist) ist rot", () => {
     const l = original();
@@ -206,7 +206,7 @@ describe("jede zusätzliche, fehlende oder veränderte Abweichung ist rot", () =
   });
   it("unbekannte zusätzliche Prüfung ist rot", () => {
     const l = p0r();
-    l.pruefungen.push({ id: "N99", text: "neu", soll: 1, ist: 1, ok: true, luecke: false });
+    l.pruefungen.push({ id: "N99", text: "neu", soll: 1, ist: 1, ok: true, bekannt: false });
     const b = bewerte(l, "p0r");
     rot(b, "N99");
     expect(b.meldungen.join("\n")).toMatch(/N99/);
@@ -237,20 +237,20 @@ describe("jede zusätzliche, fehlende oder veränderte Abweichung ist rot", () =
 describe("Aufruf auf der Kommandozeile (node abgrenzung.mjs <original|p0r> <Ergebnis.json>)", () => {
   const lauf = (...a) => spawnSync(process.execPath, [path.join(ordner, "abgrenzung.mjs"), ...a], { encoding: "utf8", timeout: 30000 });
   it("Exit 0 für die echten Läufe", () => {
-    const o = lauf("original", path.join(fixtures, "lauf-original-5b91f7ed.json"));
+    const o = lauf("original", path.join(fixtures, "lauf-original.json"));
     expect(o.status).toBe(0);
     expect(o.stdout).toMatch(/wie dokumentiert/);
-    const p = lauf("p0r", path.join(fixtures, "lauf-p0r-5b91f7ed.json"));
+    const p = lauf("p0r", path.join(fixtures, "lauf-p0r.json"));
     expect(p.status).toBe(0);
     expect(p.stdout).toMatch(/55\/55/);
   });
   it("Exit 1 bei Verwechslung, Exit 2 bei Aufruffehler", () => {
-    const v = lauf("p0r", path.join(fixtures, "lauf-original-5b91f7ed.json"));
+    const v = lauf("p0r", path.join(fixtures, "lauf-original.json"));
     expect(v.status).toBe(1);
     expect(v.stdout + v.stderr).toMatch(/erneut untersuchen/);
     expect(lauf().status).toBe(2);
     expect(lauf("original", path.join(fixtures, "gibt-es-nicht.json")).status).toBe(2);
-    expect(lauf("unbekannt", path.join(fixtures, "lauf-p0r-5b91f7ed.json")).status).toBe(2);
+    expect(lauf("unbekannt", path.join(fixtures, "lauf-p0r.json")).status).toBe(2);
   });
 });
 

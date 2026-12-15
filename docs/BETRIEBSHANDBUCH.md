@@ -789,8 +789,8 @@ docker compose start centric-dp-web
   gilt nie wieder; nach einem Abbruch dasselbe Aktenzeichen erneut verwenden.
 - Der Betreiberfaktor darf auch ein Wiederherstellungscode sein (er ist danach verbraucht).
 - Jeder neue **Leitungscode** (auch außerhalb dieses Werkzeugs) muss binnen **72 Stunden** erstmals benutzt werden;
-  danach wird neu erteilt. Die Laufzeit eines benutzten Zugangs bleibt unberührt. Ein Rückweg auf ein älteres Image
-  kennt die Frist nicht (siehe „Vor einem Rückweg“ unten). Verfristet der erste Code eines noch leeren neuen Betriebs, wird der Betrieb unter neuer
+  danach wird neu erteilt. Die Laufzeit eines benutzten Zugangs bleibt unberührt. Für Abbilder vor der Erstanmeldefrist siehe
+  „Vor einem Abbild-Rückweg“ unten. Verfristet der erste Code eines noch leeren neuen Betriebs, wird der Betrieb unter neuer
   Raumkennung angelegt (der Kundenraum bleibt für neue Codes gesperrt).
 - Neue Codes und Geheimnisse erscheinen **einmal** auf dem Terminal. Nicht speichern, nicht mailen; persönlich oder
   über den geprüften Weg übergeben. Ging die Ausgabe verloren: ein neuer Code wird mit neuem Vorgang erteilt. Dabei
@@ -806,10 +806,10 @@ docker compose start centric-dp-web
   ältere Kopie**. Wurde `zustand/` doch aus einem älteren Stand zurückgeholt: alle seither mit `kontakt-widerrufen`
   zurückgenommenen Kontakte erneut widerrufen und seither benutzte Aktenzeichen nicht wieder verwenden.
 
-**Vor einem Rückweg auf ein Image ohne Erstanmeldefrist** (ein Abbild vor dem Rücksprungschutz; ein Abbild-Rückweg dorthin ist durch die
-eingebaute Sperre und die Rücksprungsperre ausgeschlossen, §4, und bleibt nur als Wissen über solche Stände): Dort gilt jeder nie benutzte Leitungscode
-wieder, auch ein verfristeter. Solange das neue Image läuft, unmittelbar vor dem Rückweg auflisten (liest nur; gezeigt
-werden Kennung, Raum, Betrieb, Person und Frist, nie ein Code):
+**Vor einem Abbild-Rückweg auf ein Abbild vor der Erstanmeldefrist** (nach dem ersten Schreiben des neueren Stands ist ein
+Abbild-Rückweg durch die Rücksprungsperre ausgeschlossen, §4, und kommt nur noch davor in Frage): Dort besteht die Frist nicht;
+die nie benutzten Leitungscodes werden deshalb vorher aufgelistet und verfristete gesperrt. Solange das neue Abbild läuft,
+unmittelbar vor dem Rückweg auflisten (liest nur; gezeigt werden Kennung, Raum, Betrieb, Person und Frist, nie ein Code):
 
 ```bash
 docker compose run --rm --no-deps centric-dp-web node --input-type=module -e '
@@ -1027,8 +1027,7 @@ der Server schon gesehen hat (im Betrieb, gegen den Höchststand in der Ablage u
 `zustand/widerrufstand-hoechststand.json`, gegen die Statuskopie des Sicherungsjobs), ist der Höchststand nicht lesbar,
 fehlt sein Spiegel im Zustand, weicht die Buchlinie ab, oder wurde über eine Marke wiederhergestellt, sperrt der Server
 **alle** Zugänge außer dem Betreiberzugang (auch laufende Sitzungen: 503), schreibt `ALARM Widerrufstand` ins Log,
-`/gesund` steht auf Warnung (bewusst nicht „kritisch“: sonst ginge die Auslieferungskontrolle auf ein älteres Bild zurück,
-das die Sperre nicht kennt). Nichts wird widerrufen oder entfernt. Die Sperre steht in `zustand/widerrufstand-sperre.json`
+`/gesund` steht auf Warnung (bewusst nicht „kritisch“, damit die Auslieferungskontrolle keinen Abbild-Rückweg auslöst). Nichts wird widerrufen oder entfernt. Die Sperre steht in `zustand/widerrufstand-sperre.json`
 und als Vermerk in der Ablage; **ein Neustart hebt sie nicht auf.** Aufheben, bei gestopptem Dienst:
 
     # 1. jüngste Kopie der Bücher außer Haus holen (BETRIEB-SICHERUNG §7) und, wenn sie mehr trägt, vereinigen
@@ -1084,19 +1083,14 @@ Start dagegen (ein älteres Buch sperrt). „Keine alten Zugänge“ zählt Kund
 Betreiberkonten und benannte Verwalterschlüssel zählen nicht mit — deren Widerruf aus einem verlorenen Buch ist auf diesem
 Weg nicht belegt (Betreiberzugänge vor dem Start prüfen, Verwalterschlüssel bei Zweifel neu ausgeben).
 
-**Erkennungsverzug.** Im Betrieb erkennt der Server ein zurückgelegtes Buch spätestens im nächsten Takt (10 s); das
-Code-Buch zusätzlich beim nächsten Lesen (Anmeldung mit Code, Code-Sitzung). Unveränderte Bücher liest der Takt bis zu
-60 s nicht neu (gleiche inode, Größe, Änderungs- und Statuszeit). Jede Änderung der Datei, auch mit zurückgesetzter
-Änderungszeit, ändert die Statuszeit; mehr als 10 s Verzug (bis 60 s) gibt es daher nur bei verstellter Systemuhr oder
-mit Root-Werkzeugen am Dateisystem. Beim Start wird immer voll geprüft. Scheitert die laufende Prüfung (z. B. Ablage oder Zustand
-nicht beschreibbar), sperrt das nicht; ab drei Fehlschlägen in Folge (30 s) steht `/gesund` auf Warnung („laufende
-Rücksprungprüfung nicht möglich“), es gibt eine `ALARM Widerrufstand`-Zeile, WARNUNG-Zeilen höchstens alle 5 min; beim
-ersten Erfolg wieder ok. Der Vergleich „Buch kürzer als zuletzt gesehen“ läuft vor dem fehleranfälligen Teil. Ob ein länger
-anhaltender Fehlschlag sperren soll, entscheidet der Betreiber. `zugang-neu-erteilen` (Wiedererteilung, Entsperren) bricht
-bei offener Rücksprungsperre oder einem Befund der Startprüfung mit Exit 2 ab; erst freigeben. `--linie-uebernehmen` verlangt außerdem, dass die
-Kopie der vermerkten Linie mindestens so viele Einträge trägt wie deren vermerkter Höchststand. Grenze: Wer `data/` und `zustand/` gemeinsam zurücksetzen kann, hebelt jede
-lokale Erkennung aus; dort schützt nur die Kopie außer Haus. Neue Buchlinien beginnen nur die Werkzeuge
-(`…-neu`, `--ohne-widerrufstand`).
+**Laufende Prüfung.** Im Betrieb vergleicht der Server die Bücher fortlaufend in kurzem Takt, das Code-Buch zusätzlich beim
+nächsten Lesen (Anmeldung mit Code, Code-Sitzung); beim Start wird immer voll geprüft. Scheitert die laufende Prüfung (z. B.
+Ablage oder Zustand nicht beschreibbar), steht `/gesund` nach wiederholten Fehlschlägen auf Warnung („laufende
+Rücksprungprüfung nicht möglich“) und es gibt eine `ALARM Widerrufstand`-Zeile; beim ersten Erfolg wieder ok. `zugang-neu-erteilen`
+(Wiedererteilung, Entsperren) bricht bei offener Rücksprungsperre oder einem Befund der Startprüfung mit Exit 2 ab; erst freigeben.
+`--linie-uebernehmen` verlangt außerdem, dass die Kopie der vermerkten Linie mindestens so viele Einträge trägt wie deren
+vermerkter Höchststand. Die lokale Erkennung ergänzt die Kopie außer Haus und ersetzt sie nicht; der Zugriff auf `data/` und
+`zustand/` ist auf den Betreiber zu beschränken. Neue Buchlinien beginnen nur die Werkzeuge (`…-neu`, `--ohne-widerrufstand`).
 
 **Person ruht nach einem Neustart erneut.** Das Buch wird beim Start nur ergänzt, nie gelockert. Ließ sich eine
 Aufhebung (Entsperren, Rückkehr nach Austritt) nicht ins Buch schreiben (Protokoll: „Widerrufstand der Personen nicht
@@ -1108,10 +1102,10 @@ Neuerteilung (§5.1a); das Buch bleibt unverändert. Hier gibt es keine Einladun
 Leitung (Wiedereintritt im Programm oder berichtigter Datensatz, mit Protokoll); erst danach ist eine Einladung möglich
 (Betreiberentscheidung 15.12.2026 Nr. 10).
 
-**Grenzen.** Widerrufe nach der letzten getrennten Kopie sind nach einem Totalverlust nicht erkennbar; eine alte Kopie
-mit passender alter Marke wird angenommen, wenn der Betreiber diese Marke angibt. Wiederherstellen **ohne** `--zustand`
-prüft nichts: Auf einem neuen Server bleibt dann alles gesperrt, solange die Bücher fehlen; werden alte Bücher von Hand
-dazugelegt, wirken sie ungeprüft.
+**Betriebsregeln.** Die getrennte Kopie der Bücher und ihre Marke werden zeitnah und nach jedem Entzug mit Sicherheitsbezug
+erneuert; nach einem Totalverlust gilt, was die jüngste Kopie trägt. Für die Wiederherstellung wird die Marke der jüngsten
+Kopie angegeben. Wiederherstellen immer **mit** `--zustand` und die Bücher nie von Hand dazulegen: Ohne `--zustand` bleibt auf
+einem neuen Server alles gesperrt, solange die Bücher fehlen.
 
 ### 5.3 Unlesbarer Zugangseintrag
 

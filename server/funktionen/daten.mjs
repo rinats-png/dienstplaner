@@ -2231,7 +2231,7 @@ async function behandeln(req, context, ctx) {
        Lesen unter der Sperre), liest die Sitzungsprüfung ebenfalls nur den Kern; kleinere Bestände lesen wie bisher. */
     const abschlussAktion = pfad === "monatsabschluss" && req.method === "POST" && !nurKernFuerSitzung;
     /* Das Lesen des ganzen Bestands für die Antwort (GET /api/bestand, Monat nachladen): Passt er nicht in den Heap, wird vor dem
-       Lesen abgesagt (503, nichts gelesen); sonst stürzte der Server ab. */
+       Lesen abgesagt (503, nichts gelesen). */
     const ganzLesenPfad = req.method === "GET" && (pfad === "bestand" || /^bestand\/monat\//.test(pfad));
     const sitzungsBestand = async () => {
       if (ganzLesenPfad && bestandGelesen === undefined) await platzFuerGanzenStand(store, s0.bestand);

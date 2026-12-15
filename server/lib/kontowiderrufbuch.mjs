@@ -570,7 +570,7 @@ const lage = { unklar: false, nachtrag: false };
 /** Für /gesund (Prüfung „kontowiderrufbuch“). Nur Zustände, keine Kennungen. @returns {{stufe: "ok"|"warnung", text?: string}} */
 export function kontoWiderrufbuchLage() {
   /* P0: Nach einem Rücksprung hebt ein Neustart nichts auf (Review B7). Stufe bewusst „warnung“, nicht „kritisch“: /gesund 503
-     ließe Auslieferungskontrollen auf ein älteres Abbild zurückgehen, das die Sperre nicht kennt. */
+     löste in der Auslieferungskontrolle einen Abbild-Rückweg aus. */
   if (widerrufstandRuecksprung()) return { stufe: "warnung", text: `${TOR_GRUND}: nur der Betreiberzugang gilt. Ein Neustart hebt `
     + "die Sperre NICHT auf — Server stoppen, widerrufbuch-vereinen, widerrufstand-freigeben (BETRIEBSHANDBUCH.md §5.2a)" };
   if (widerrufstandTorZu()) return { stufe: "warnung", text: `${TOR_GRUND}: nur der Betreiberzugang gilt, beheben und neu starten (BETRIEBSHANDBUCH.md §5.2a)` };

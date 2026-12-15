@@ -88,8 +88,7 @@ const objekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const ziffer = (c) => c >= 48 && c <= 57;
 /* W131 (Häppchen, lib/nachgeben.mjs): Die drei Prüfungen über alle Stempel und Ist-Zeiten sind als Schritte-Generator
    geschrieben; `yield` (ohne Wert) bietet alle TAKT Einträge eine Pause an. Die bisherigen Funktionen laufen dieselben
-   Schritte ohne Pause (synchron). Statt Object.entries über die großen Sammlungen (ein Block von einigen hundert
-   Millisekunden bei 400 × 36) Object.keys und der Wert je Schlüssel — dieselben eigenen Schlüssel in derselben
+   Schritte ohne Pause (synchron). Statt Object.entries über die großen Sammlungen (ein langer Block bei großen Beständen) Object.keys und der Wert je Schlüssel — dieselben eigenen Schlüssel in derselben
    Reihenfolge; während der Prüfung ändert niemand die Daten. */
 const MASKE = TAKT - 1;
 /** Kopie wie { ...quelle }, in Schritten: dieselben eigenen Schlüssel in derselben Reihenfolge, „__proto__“ als Datenfeld. */

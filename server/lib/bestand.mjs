@@ -363,7 +363,7 @@ async function schritteAusfuehren(store, schritte) {
    W150: Scherben eines Lesens gleichzeitig lesen (docs/acc45/TEILPUT-STUFE2.md Abschnitt 8, Abhilfe 1)
 
    Nacheinander kostete jede Scherbe eine eigene Runde der Ereignisschleife. Unter Last wartete ein anderer Betrieb
-   bei jedem Lesen Dutzende Runden, beim Teil-PUT eines kleinen Betriebs 60 bis 74. Jetzt laufen höchstens
+   bei jedem Lesen Dutzende Runden, beim Teil-PUT eines kleinen Betriebs viele weitere. Jetzt laufen höchstens
    SCHERBEN_LESEN.gleichzeitig Lesungen zugleich. Die Grenze hält Dateideskriptoren und den Speicher der gerade
    geparsten Scherben klein.
    - Das Ergebnis steht in der Reihenfolge der Liste, wie vorher.
@@ -534,8 +534,8 @@ async function mitLesecache(store, raum, einmal) {
      den gewöhnlichen Weg und meldet einen Fehler dort, wie bisher. */
   const markeJetzt = () => lesemarke(store, raum).catch(() => null);
   const marke = await markeJetzt();
-  /* W139: Die Kopien laufen in Häppchen (tiefKopieSchritte, dasselbe Ergebnis wie structuredClone) — bei 107 MB
-     blockierte structuredClone die Ereignisschleife 1,5–2,2 s am Stück. Zwischen zwei Häppchen kann im selben
+  /* W139: Die Kopien laufen in Häppchen (tiefKopieSchritte, dasselbe Ergebnis wie structuredClone) — bei großen
+     Beständen blockierte structuredClone die Ereignisschleife lange am Stück. Zwischen zwei Häppchen kann im selben
      Sperrkontext ein anderer Leser oder ein Schreiber laufen. Deshalb gilt eine Kopie erst, wenn danach noch alles
      stimmt: derselbe Eintrag im Gedächtnis (kein Schreiben hat es geleert) und dieselbe Marke der Platte. Sonst wird
      frisch gelesen bzw. nichts gemerkt. Gemerkt wird erst die fertige Kopie; einen Halbzustand sieht niemand. */

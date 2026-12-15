@@ -13,11 +13,11 @@ import { Transform } from "node:stream";
 
 /** Stellschrauben; nur für Prüfungen verstellbar. */
 export const SENDEFRIST = {
-  /* Zwei Minuten ohne Fortschritt. Puffer im Betriebssystem leeren sich schubweise (bis rund 1 bis 2 MB je Schub) —
-     bei 20 KB/s liegen dazwischen höchstens etwa 100 Sekunden. */
+  /* Zwei Minuten ohne Fortschritt. Puffer im Betriebssystem leeren sich schubweise; auch bei geringer Übertragungsrate
+     liegt zwischen zwei Schüben deutlich weniger Zeit. */
   stillstandMs: 120_000,
-  /* 15 Minuten für die ganze Antwort: die größte gemessene (113 MB, 400 Personen × 36 Monate) braucht dafür 126 KB/s
-     zwischen Server und Proxy; vom Proxy zum Gerät geht sie verdichtet, also mit einem Bruchteil davon. */
+  /* 15 Minuten für die ganze Antwort: auch die größte gemessene Antwort kommt damit bei geringer Übertragungsrate zwischen
+     Server und Proxy an; vom Proxy zum Gerät geht sie verdichtet, also mit einem Bruchteil davon. */
   hoechstMs: 15 * 60_000,
   /** In Stücken dieser Größe wird weitergereicht, damit Fortschritt sichtbar ist. */
   stueck: 64 * 1024,

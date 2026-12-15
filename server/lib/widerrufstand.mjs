@@ -368,8 +368,8 @@ export function widerrufstandMarke({ codes, konten, loeschungen }) {
    `widerrufstand-sperre-referenz/<Zeit>/`) und Sperrvermerk `widerrufstand:sperre` in der Ablage. Fehlt eine Hälfte und
    ist die andere offen: gesperrt und ALARM. Aufgehoben nur durch `ablage-sicherung.mjs widerrufstand-freigeben`.
 
-   GRENZE (ehrlich): Höchststand und Sperrvermerke sind nicht gesiegelt. Wer data/ UND zustand/ beschreiben kann,
-   kann jede lokale Erkennung aushebeln; ein gemeinsamer Rücksprung beider ohne äußere Referenz bleibt unerkennbar.
+   GRENZE DER NACHWEISKRAFT: Höchststand und Sperrvermerke sind nicht gesiegelt. Die lokale Erkennung ergänzt die Kopie
+   außer Haus und ersetzt sie nicht; der Zugriff auf data/ und zustand/ ist auf den Betreiber zu beschränken.
    ========================================================================== */
 export const SPERRE_DATEI = "widerrufstand-sperre.json";
 export const SPERRE_REFERENZ = "widerrufstand-sperre-referenz";

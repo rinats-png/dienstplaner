@@ -272,8 +272,7 @@ export const skUmfangAnzeige = (sk) => (sk && SK_UMFAENGE.includes(sk.umfang) ? 
        Bindung der Schlüsselepoche (schluesselepoche.mjs), und deren Reihenfolge gilt nur innerhalb eines Prozesses. Liest
        ein laufender Server zwischen den beiden Schreibvorgängen, beginnt er eine neue Epoche und beendet ALLE Schlüssel.
        Ohne Art oder ohne Nachweis geschieht nichts, auch keine Prüfung. Ob die Art stimmt, kann die Bibliothek nicht
-       wissen: Wer „serverprozess" übergibt, ohne im Serverprozess zu laufen, umgeht die Auflage; das gehört in den Review
-       jedes Aufrufers.
+       wissen: Sie muss der tatsächlichen Ausführung entsprechen; das gehört in den Review jedes Aufrufers.
 
    `pruefen` ist die Prüfung beim Gebrauch (arbeitssitzung.mjs, sicherungsschluesselPruefen); sie wird übergeben, weil
    jenes Modul dieses einbindet. Sie liest die Epoche über den Standardspeicher: `ablage` darf daher nicht von

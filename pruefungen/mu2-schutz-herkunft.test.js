@@ -2,7 +2,7 @@
    MU2 — Mutationsprüfung des Autorisierungskerns: Herkunftsprüfung für Cookie-gestützte Wege (server/lib/schutz.mjs)
 
    herkunftStreng ist die CSRF-Grenze der Wege mit dem Konto-Cookie (anmeldung.mjs). Mutant H02 (andere Methoden als POST
-   erlaubt) überlebte die bisherigen Prüfungen, weil keine Prüfung die Funktion unmittelbar ansprach (Bericht stabil/mu2.md).
+   erlaubt) überlebte die bisherigen Prüfungen, weil keine Prüfung die Funktion unmittelbar ansprach.
    ========================================================================== */
 import { describe, it, expect, afterEach } from "vitest";
 import { herkunftStreng } from "../server/lib/schutz.mjs";

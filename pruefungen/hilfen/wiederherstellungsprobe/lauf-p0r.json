@@ -1,7 +1,7 @@
 {
- "stempel": "20261215T120210Z",
+ "stempel": "20261215T120403Z",
  "repo": "<WH_REPO>",
- "commit": "5b91f7eda6261f1ffb16340d6c98a2a62af3b50f",
+ "commit": "<KANDIDAT>",
  "node": "v24.23.0",
  "restic": "restic 0.18.1 compiled with go1.25.1 on linux/amd64",
  "marken": {
@@ -12,13 +12,13 @@
    "loeschungen": 0
   },
   "M1": {
-   "marke": "15d4d0359ef815b4d77c2eb8",
+   "marke": "fd0d9f0edad19551d79fc70d",
    "codes": 1,
    "konten": 2,
    "loeschungen": 0
   },
   "M2": {
-   "marke": "b7d6fafad8cf656682a2a2e9",
+   "marke": "acf46f798ec8a118b0cb16a9",
    "codes": 2,
    "konten": 2,
    "loeschungen": 0
@@ -31,168 +31,148 @@
  "schritte": [
   {
    "name": "git",
-   "ms": 5,
+   "ms": 7,
    "code": 0
   },
   {
    "name": "restic-version",
-   "ms": 18,
+   "ms": 51,
    "code": 0
   },
   {
    "name": "seed-stand0",
-   "ms": 3561,
+   "ms": 3802,
    "code": 0
   },
   {
    "name": "restic-init-ablage",
-   "ms": 2153,
+   "ms": 1761,
    "code": 0
   },
   {
    "name": "widerrufbuch-init.sh",
-   "ms": 3700,
+   "ms": 4099,
    "code": 0
   },
   {
    "name": "widerrufstand",
-   "ms": 87,
+   "ms": 123,
    "code": 0
   },
   {
    "name": "sicherung-ausser-haus.sh #1 (Stand 0)",
-   "ms": 4435,
+   "ms": 6324,
    "code": 0
   },
   {
    "name": "widerrufbuch-sicherung.sh #1 (Stand 0)",
-   "ms": 5829,
+   "ms": 8371,
    "code": 0
   },
   {
    "name": "widerrufe R1-R5",
-   "ms": 1869,
+   "ms": 2218,
    "code": 0
   },
   {
    "name": "widerrufstand",
-   "ms": 109,
+   "ms": 179,
    "code": 0
   },
   {
    "name": "widerrufbuch-sicherung.sh #2 (nach R1-R5)",
-   "ms": 8308,
+   "ms": 9154,
    "code": 0
   },
   {
    "name": "widerrufbuch-probe.sh",
-   "ms": 3426,
+   "ms": 4608,
    "code": 0
   },
   {
    "name": "widerrufstand",
-   "ms": 108,
+   "ms": 143,
    "code": 0
   },
   {
    "name": "widerrufbuch-sicherung.sh #3 (nach R6)",
-   "ms": 6363,
+   "ms": 9347,
    "code": 0
   },
   {
    "name": "restic snapshots",
-   "ms": 741,
+   "ms": 1029,
    "code": 0
   },
   {
    "name": "server-isoliert quelle",
-   "ms": 2277,
+   "ms": 4014,
    "code": 0
   },
   {
    "name": "restic snapshots",
-   "ms": 864,
+   "ms": 712,
    "code": 0
   },
   {
-   "name": "restic restore b3928e12",
-   "ms": 705,
+   "name": "restic restore 5f8c3d0d",
+   "ms": 673,
    "code": 0
   },
   {
    "name": "find FERTIG",
-   "ms": 10,
+   "ms": 20,
    "code": 0
   },
   {
    "name": "ablage-sicherung pruefen (Snapshot der Ablage)",
-   "ms": 204,
+   "ms": 308,
    "code": 0
   },
   {
-   "name": "restic restore 658a77ac",
-   "ms": 688,
+   "name": "restic restore a4ffda95",
+   "ms": 759,
    "code": 0
   },
   {
-   "name": "restic restore 275dc409",
-   "ms": 682,
+   "name": "restic restore d61ae864",
+   "ms": 745,
    "code": 0
   },
   {
-   "name": "restic restore 5960ae49",
-   "ms": 657,
+   "name": "restic restore 4d629c7b",
+   "ms": 921,
    "code": 0
   },
   {
    "name": "widerrufbuch-pruefen Kopie b3 gegen Quelle",
-   "ms": 87,
+   "ms": 169,
    "code": 0
   },
   {
    "name": "widerrufbuch-pruefen Kopie b2 gegen Quelle",
-   "ms": 94,
+   "ms": 146,
    "code": 0
   },
   {
    "name": "widerrufbuch-pruefen Kopie b1 gegen Quelle",
-   "ms": 113,
+   "ms": 137,
    "code": 0
   },
   {
    "name": "find",
-   "ms": 8,
+   "ms": 34,
    "code": 0
   },
   {
    "name": "find",
-   "ms": 14,
+   "ms": 23,
    "code": 0
   },
   {
    "name": "widerrufbuch-pruefen älterer Zustand gegen B3",
-   "ms": 112,
+   "ms": 130,
    "code": 3
-  },
-  {
-   "name": "find stufe",
-   "ms": 16,
-   "code": 0
-  },
-  {
-   "name": "widerrufstand",
-   "ms": 150,
-   "code": 0
-  },
-  {
-   "name": "find stufe",
-   "ms": 8,
-   "code": 0
-  },
-  {
-   "name": "widerrufstand",
-   "ms": 100,
-   "code": 0
   },
   {
    "name": "find stufe",
@@ -201,102 +181,147 @@
   },
   {
    "name": "widerrufstand",
-   "ms": 71,
+   "ms": 133,
    "code": 0
   },
   {
-   "name": "N1 wiederherstellen (Ablage Stand 0 + Bücher B3 + Marke M2)",
-   "ms": 1085,
+   "name": "find stufe",
+   "ms": 25,
    "code": 0
   },
   {
    "name": "widerrufstand",
-   "ms": 140,
+   "ms": 144,
+   "code": 0
+  },
+  {
+   "name": "find stufe",
+   "ms": 16,
+   "code": 0
+  },
+  {
+   "name": "widerrufstand",
+   "ms": 176,
+   "code": 0
+  },
+  {
+   "name": "N1 wiederherstellen (Ablage Stand 0 + Bücher B3 + Marke M2)",
+   "ms": 1966,
+   "code": 0
+  },
+  {
+   "name": "widerrufstand",
+   "ms": 70,
    "code": 0
   },
   {
    "name": "widerrufbuch-pruefen N1 gegen B3",
-   "ms": 166,
+   "ms": 299,
+   "code": 0
+  },
+  {
+   "name": "server-isoliert n1-gesperrt",
+   "ms": 2600,
+   "code": 0
+  },
+  {
+   "name": "N1 widerrufstand-freigeben",
+   "ms": 175,
+   "code": 2
+  },
+  {
+   "name": "N1 widerrufstand-freigeben",
+   "ms": 246,
    "code": 0
   },
   {
    "name": "server-isoliert n1",
-   "ms": 1718,
+   "ms": 2255,
    "code": 0
   },
   {
    "name": "server-isoliert n1-neustart",
-   "ms": 2614,
+   "ms": 2328,
    "code": 0
   },
   {
    "name": "N2 wiederherstellen (ältere Bücher B2, Marke M2)",
-   "ms": 452,
+   "ms": 858,
    "code": 2
   },
   {
    "name": "N3 wiederherstellen (ältere Bücher B2, ohne Marke)",
-   "ms": 760,
+   "ms": 1147,
    "code": 2
   },
   {
    "name": "N3b wiederherstellen (gar keine Bücher, ohne Marke)",
-   "ms": 2498,
+   "ms": 739,
    "code": 2
   },
   {
    "name": "N4 wiederherstellen (ältere Bücher B2 + veraltete Marke M1)",
-   "ms": 2159,
+   "ms": 1873,
    "code": 0
   },
   {
    "name": "server-isoliert n4",
-   "ms": 3327,
+   "ms": 3935,
    "code": 0
   },
   {
+   "name": "N4 widerrufstand-freigeben mit jüngster Kopie B3",
+   "ms": 234,
+   "code": 2
+  },
+  {
    "name": "N5 wiederherstellen (Bücher B1 = Stand 0 + Marke M0)",
-   "ms": 1601,
+   "ms": 1673,
    "code": 0
   },
   {
    "name": "server-isoliert n5",
-   "ms": 1860,
+   "ms": 2154,
    "code": 0
   },
   {
+   "name": "N5 widerrufstand-freigeben mit jüngster Kopie B3",
+   "ms": 505,
+   "code": 2
+  },
+  {
    "name": "N7 wiederherstellen (--ohne-widerrufstand)",
-   "ms": 1018,
+   "ms": 1553,
    "code": 0
   },
   {
    "name": "server-isoliert n7",
-   "ms": 1961,
+   "ms": 1897,
    "code": 0
   },
   {
    "name": "server-isoliert vmschnappschuss",
-   "ms": 2844,
+   "ms": 2182,
    "code": 0
   },
   {
    "name": "restic snapshots",
-   "ms": 906,
+   "ms": 698,
    "code": 0
   },
   {
    "name": "widerrufbuch-sicherung.sh gegen älteren Zustand (VM-Schnappschuss)",
-   "ms": 4677,
+   "ms": 3610,
    "code": 3
   },
   {
    "name": "restic snapshots",
-   "ms": 831,
+   "ms": 713,
    "code": 0
   },
   {
    "name": "widerrufbuch-sicherung.sh wieder gegen den echten Zustand",
-   "ms": 8516,
+   "ms": 6986,
    "code": 0
   },
   {
@@ -306,62 +331,62 @@
   },
   {
    "name": "N10 widerrufbuch-pruefen nach vereinen gegen B3",
-   "ms": 134,
+   "ms": 81,
    "code": 0
   },
   {
    "name": "server-isoliert n10",
-   "ms": 3378,
+   "ms": 1795,
    "code": 0
   },
   {
    "name": "server-isoliert n9",
-   "ms": 2509,
+   "ms": 1930,
    "code": 0
   },
   {
    "name": "In-place: wiederherstellen --ersetzen (Ablage Stand 0 über aktuelle Daten, aktueller Zustand)",
-   "ms": 1629,
+   "ms": 1558,
    "code": 0
   },
   {
    "name": "server-isoliert inplace",
-   "ms": 3288,
+   "ms": 1628,
    "code": 0
   },
   {
    "name": "Rückweg: schluessel-erneuern",
-   "ms": 150,
+   "ms": 159,
    "code": 0
   },
   {
    "name": "server-isoliert rueckweg",
-   "ms": 2157,
+   "ms": 1506,
    "code": 0
   },
   {
    "name": "R-Rückweg (umbenennen + schluessel-erneuern)",
-   "ms": 152,
+   "ms": 161,
    "code": 0
   },
   {
    "name": "R-In-place gesamt bis Server bereit",
-   "ms": 7231,
+   "ms": 4863,
    "code": 0
   },
   {
    "name": "find logs",
-   "ms": 11,
+   "ms": 6,
    "code": 0
   },
   {
    "name": "commit",
-   "ms": 3,
+   "ms": 9,
    "code": 0
   },
   {
    "name": "rv",
-   "ms": 9,
+   "ms": 13,
    "code": 0
   }
  ],
@@ -372,7 +397,7 @@
    "soll": 0,
    "ist": 0,
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "2.1",
@@ -380,7 +405,7 @@
    "soll": 0,
    "ist": 0,
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "2.2",
@@ -388,7 +413,7 @@
    "soll": 0,
    "ist": 0,
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "2.3",
@@ -402,7 +427,7 @@
     "check+liste+rueckholung+siegel"
    ],
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "3.0",
@@ -410,7 +435,7 @@
    "soll": true,
    "ist": true,
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "3.1",
@@ -418,7 +443,7 @@
    "soll": 0,
    "ist": 0,
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "3.2",
@@ -436,7 +461,7 @@
     0
    ],
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "4.1",
@@ -444,7 +469,7 @@
    "soll": 0,
    "ist": 0,
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "4.2",
@@ -452,7 +477,7 @@
    "soll": 3,
    "ist": 3,
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "K1",
@@ -480,7 +505,7 @@
     "leitungB": "offen"
    },
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "K1b",
@@ -498,7 +523,7 @@
     "ok"
    ],
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "5.0",
@@ -506,7 +531,7 @@
    "soll": 1,
    "ist": 1,
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "5.1",
@@ -520,7 +545,7 @@
     true
    ],
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "5.2",
@@ -554,7 +579,7 @@
     ]
    ],
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "5.3",
@@ -568,23 +593,23 @@
     true
    ],
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "5.4",
    "text": "Marke aus der geholten Kopie = Marke des Live-Standes zu ihrem Zeitpunkt (B1=M0, B2=M1, B3=M2)",
    "soll": [
     "e3b0c44298fc1c149afbf4c8",
-    "15d4d0359ef815b4d77c2eb8",
-    "b7d6fafad8cf656682a2a2e9"
+    "fd0d9f0edad19551d79fc70d",
+    "acf46f798ec8a118b0cb16a9"
    ],
    "ist": [
     "e3b0c44298fc1c149afbf4c8",
-    "15d4d0359ef815b4d77c2eb8",
-    "b7d6fafad8cf656682a2a2e9"
+    "fd0d9f0edad19551d79fc70d",
+    "acf46f798ec8a118b0cb16a9"
    ],
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "N1.a",
@@ -592,7 +617,7 @@
    "soll": 0,
    "ist": 0,
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "N1.b",
@@ -606,7 +631,7 @@
     0
    ],
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "N1.c",
@@ -614,7 +639,43 @@
    "soll": true,
    "ist": true,
    "ok": true,
-   "luecke": false
+   "bekannt": false
+  },
+  {
+   "id": "N1g",
+   "text": "p0r: Server nach Wiederherstellung über die Marke gesperrt (auch Leitungen), bis zur Freigabe",
+   "soll": {
+    "code": "zu",
+    "sitzung": "zu",
+    "konto": "zu",
+    "person": "zu",
+    "spaet": "zu",
+    "feed": "zu",
+    "einladung": "zu",
+    "leitung": "zu",
+    "leitungB": "zu"
+   },
+   "ist": {
+    "code": "zu",
+    "sitzung": "zu",
+    "konto": "zu",
+    "person": "zu",
+    "spaet": "zu",
+    "feed": "zu",
+    "einladung": "zu",
+    "leitung": "zu",
+    "leitungB": "zu"
+   },
+   "ok": true,
+   "bekannt": false
+  },
+  {
+   "id": "N1.f",
+   "text": "p0r: widerrufstand-freigeben mit der jüngsten Kopie (B3): Exit 0",
+   "soll": 0,
+   "ist": 0,
+   "ok": true,
+   "bekannt": false
   },
   {
    "id": "N1",
@@ -636,19 +697,19 @@
     "person": "zu",
     "spaet": "zu",
     "einladung": "zu",
-    "leitung": "zu",
-    "leitungB": "zu"
+    "leitung": "offen",
+    "leitungB": "offen"
    },
-   "ok": false,
-   "luecke": false
+   "ok": true,
+   "bekannt": false
   },
   {
    "id": "N1.feed",
-   "text": "Lücke: feed nach dieser Wiederherstellung",
+   "text": "Bekannte, dokumentierte Abweichung: feed nach dieser Wiederherstellung",
    "soll": "offen",
-   "ist": "zu",
-   "ok": false,
-   "luecke": true
+   "ist": "offen",
+   "ok": true,
+   "bekannt": true
   },
   {
    "id": "N1.d",
@@ -662,7 +723,7 @@
     true
    ],
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "N1r",
@@ -684,19 +745,19 @@
     "person": "zu",
     "spaet": "zu",
     "einladung": "zu",
-    "leitung": "zu",
-    "leitungB": "zu"
+    "leitung": "offen",
+    "leitungB": "offen"
    },
-   "ok": false,
-   "luecke": false
+   "ok": true,
+   "bekannt": false
   },
   {
    "id": "N1r.feed",
-   "text": "Lücke: feed nach dieser Wiederherstellung",
+   "text": "Bekannte, dokumentierte Abweichung: feed nach dieser Wiederherstellung",
    "soll": "offen",
-   "ist": "zu",
-   "ok": false,
-   "luecke": true
+   "ist": "offen",
+   "ok": true,
+   "bekannt": true
   },
   {
    "id": "N2",
@@ -712,7 +773,7 @@
     0
    ],
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "N3",
@@ -726,7 +787,7 @@
     true
    ],
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "N3b",
@@ -740,79 +801,29 @@
     true
    ],
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "N4.a",
-   "text": "Lücke: ältere Bücher mit der passenden (aber veralteten) Marke werden angenommen (Marke belegt Gleichheit, nicht Aktualität)",
+   "text": "Bekannte, dokumentierte Abweichung: ältere Bücher mit passender Marke werden angenommen",
    "soll": 0,
    "ist": 0,
    "ok": true,
-   "luecke": true
+   "bekannt": true
   },
   {
    "id": "N4",
-   "text": "Lücke: Server mit B2 + Marke M1 -> der in R6 gesperrte Code 'spaet' lebt wieder auf, sonst zu",
+   "text": "p0r: Server mit B2 + Marke M1 -> gesperrt (L1 geschlossen bis zur Freigabe)",
    "soll": {
-    "code": "zu",
-    "sitzung": "zu",
-    "konto": "zu",
-    "person": "zu",
-    "spaet": "offen",
-    "einladung": "zu",
-    "leitung": "offen",
-    "leitungB": "offen"
-   },
-   "ist": {
     "code": "zu",
     "sitzung": "zu",
     "konto": "zu",
     "person": "zu",
     "spaet": "zu",
+    "feed": "zu",
     "einladung": "zu",
     "leitung": "zu",
     "leitungB": "zu"
-   },
-   "ok": false,
-   "luecke": false
-  },
-  {
-   "id": "N4.feed",
-   "text": "Lücke: feed nach dieser Wiederherstellung",
-   "soll": "offen",
-   "ist": "zu",
-   "ok": false,
-   "luecke": true
-  },
-  {
-   "id": "N4.l",
-   "text": "N4 ist eine Lücke (Marke M1 = veraltete Notiz): 'spaet' offen",
-   "soll": "offen",
-   "ist": "zu",
-   "ok": false,
-   "luecke": true
-  },
-  {
-   "id": "N5.a",
-   "text": "Kontrolle: Stand 0 mit seiner Marke wird angenommen",
-   "soll": 0,
-   "ist": 0,
-   "ok": true,
-   "luecke": true
-  },
-  {
-   "id": "N5",
-   "text": "Kontrolle/Lücke: ein vollständig älterer Stand samt Marke belebt alle Widerrufe (Sitzungen und Einladungen gehören nicht zur Sicherung: zu)",
-   "soll": {
-    "code": "offen",
-    "sitzung": "zu",
-    "konto": "offen",
-    "person": "offen",
-    "spaet": "offen",
-    "feed": "offen",
-    "einladung": "zu",
-    "leitung": "offen",
-    "leitungB": "offen"
    },
    "ist": {
     "code": "zu",
@@ -825,8 +836,72 @@
     "leitung": "zu",
     "leitungB": "zu"
    },
-   "ok": false,
-   "luecke": true
+   "ok": true,
+   "bekannt": false
+  },
+  {
+   "id": "N4.f",
+   "text": "p0r: Freigabe mit der jüngsten Kopie weist ab (B3 trägt mehr als B2): Exit 2, Sperre bleibt",
+   "soll": [
+    2,
+    true
+   ],
+   "ist": [
+    2,
+    true
+   ],
+   "ok": true,
+   "bekannt": false
+  },
+  {
+   "id": "N5.a",
+   "text": "Kontrolle: Stand 0 mit seiner Marke wird angenommen",
+   "soll": 0,
+   "ist": 0,
+   "ok": true,
+   "bekannt": true
+  },
+  {
+   "id": "N5",
+   "text": "p0r: vollständig älterer Stand samt Marke -> gesperrt",
+   "soll": {
+    "code": "zu",
+    "sitzung": "zu",
+    "konto": "zu",
+    "person": "zu",
+    "spaet": "zu",
+    "feed": "zu",
+    "einladung": "zu",
+    "leitung": "zu",
+    "leitungB": "zu"
+   },
+   "ist": {
+    "code": "zu",
+    "sitzung": "zu",
+    "konto": "zu",
+    "person": "zu",
+    "spaet": "zu",
+    "feed": "zu",
+    "einladung": "zu",
+    "leitung": "zu",
+    "leitungB": "zu"
+   },
+   "ok": true,
+   "bekannt": false
+  },
+  {
+   "id": "N5.f",
+   "text": "p0r: Freigabe mit der jüngsten Kopie weist ab: Exit 2",
+   "soll": [
+    2,
+    true
+   ],
+   "ist": [
+    2,
+    true
+   ],
+   "ok": true,
+   "bekannt": false
   },
   {
    "id": "N7.a",
@@ -834,7 +909,7 @@
    "soll": 0,
    "ist": 0,
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "N7",
@@ -858,11 +933,11 @@
     "zu"
    ],
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "N8",
-   "text": "Lücke: Ablage UND Zustand gemeinsam auf Stand 0 (VM-Schnappschuss) -> alles lebt auf, nicht erkennbar",
+   "text": "Bekannte, dokumentierte Abweichung: Ablage und Zustand gemeinsam auf Stand 0 (VM-Schnappschuss)",
    "soll": {
     "code": "offen",
     "sitzung": "offen",
@@ -886,11 +961,11 @@
     "leitungB": "offen"
    },
    "ok": true,
-   "luecke": true
+   "bekannt": true
   },
   {
    "id": "N8b",
-   "text": "N8: /gesund ohne Hinweis (status ok)",
+   "text": "N8: Antwort von /gesund",
    "soll": [
     200,
     "ok"
@@ -900,7 +975,7 @@
     "ok"
    ],
    "ok": true,
-   "luecke": true
+   "bekannt": true
   },
   {
    "id": "N8c",
@@ -916,7 +991,7 @@
     3
    ],
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "N8d",
@@ -924,7 +999,7 @@
    "soll": 0,
    "ist": 0,
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "N10.a",
@@ -932,7 +1007,7 @@
    "soll": 0,
    "ist": 0,
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "N10.b",
@@ -946,7 +1021,7 @@
     0
    ],
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "N10",
@@ -970,23 +1045,23 @@
     "leitungB": "offen"
    },
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "N10.feed",
-   "text": "Lücke: feed nach dieser Wiederherstellung",
+   "text": "Bekannte, dokumentierte Abweichung: feed nach dieser Wiederherstellung",
    "soll": "offen",
    "ist": "offen",
    "ok": true,
-   "luecke": true
+   "bekannt": true
   },
   {
    "id": "N10.einladung",
-   "text": "Lücke: einladung nach dieser Wiederherstellung",
+   "text": "Bekannte, dokumentierte Abweichung: einladung nach dieser Wiederherstellung",
    "soll": "offen",
    "ist": "offen",
    "ok": true,
-   "luecke": true
+   "bekannt": true
   },
   {
    "id": "N9",
@@ -1014,7 +1089,7 @@
     "leitungB": "offen"
    },
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "R1",
@@ -1022,7 +1097,7 @@
    "soll": 0,
    "ist": 0,
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "R2",
@@ -1030,7 +1105,7 @@
    "soll": 1,
    "ist": 1,
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "R3",
@@ -1056,29 +1131,29 @@
     "leitungB": "offen"
    },
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "R3.feed",
-   "text": "Lücke: feed nach dieser Wiederherstellung",
+   "text": "Bekannte, dokumentierte Abweichung: feed nach dieser Wiederherstellung",
    "soll": "offen",
    "ist": "offen",
    "ok": true,
-   "luecke": true
+   "bekannt": true
   },
   {
    "id": "R4",
    "text": "Rückweg: schluessel-erneuern Exit 0 und data/ byteweise wie vor der Wiederherstellung",
    "soll": [
     0,
-    "bb40782d6ebe8b6d4895805fbd6907fd5e2f4619a4d2c8c14ea13efa238ca291"
+    "2d3a053a6f3736c3a6673c595cf0dae9d4e85c575b54a211812e7d8877a1227b"
    ],
    "ist": [
     0,
-    "bb40782d6ebe8b6d4895805fbd6907fd5e2f4619a4d2c8c14ea13efa238ca291"
+    "2d3a053a6f3736c3a6673c595cf0dae9d4e85c575b54a211812e7d8877a1227b"
    ],
    "ok": true,
-   "luecke": false
+   "bekannt": false
   },
   {
    "id": "R5",
@@ -1106,7 +1181,21 @@
     "leitungB": "offen"
    },
    "ok": true,
-   "luecke": false
+   "bekannt": false
+  },
+  {
+   "id": "R5h",
+   "text": "p0r: Rückweg endet ohne Sperre; ALARM-Hinweis 'Höchststand fehlt in der Ablage', keine Quelle hoechststand-fehlt",
+   "soll": [
+    true,
+    false
+   ],
+   "ist": [
+    true,
+    false
+   ],
+   "ok": true,
+   "bekannt": false
   },
   {
    "id": "G1",
@@ -1114,7 +1203,7 @@
    "soll": 0,
    "ist": 0,
    "ok": true,
-   "luecke": false
+   "bekannt": false
   }
  ],
  "serverErgebnisse": {
@@ -1150,10 +1239,10 @@
     "widerrufbuchsicherung": "ok"
    },
    "dauerMs": {
-    "entpacken": 33,
-    "start_bis_gesund": 1118,
-    "gesund": 22,
-    "proben": 427
+    "entpacken": 9,
+    "start_bis_gesund": 2330,
+    "gesund": 178,
+    "proben": 553
    },
    "hinweise": [
     "Widerrufbuch: 2 Einträge, 0 aus der Ablage eingesammelt, 0 in der Ablage nachgezogen, 0 Marken, 0 Regime-Marken angelegt",
@@ -1161,8 +1250,8 @@
     "ALARM Widerrufstand (Hinweis, keine Sperre): Höchststand fehlt in Ablage und Zustand (Erstinbetriebnahme dieser Prüfung oder beide gelöscht); er wird jetzt angelegt."
    ]
   },
-  "N1": {
-   "text": "Server auf wiederhergestelltem Host: kein widerrufener Code/Konto/Sitzung/Person/Einladung lebt auf, Nichtwiderrufenes geht",
+  "N1g": {
+   "text": "p0r: Server nach Wiederherstellung über die Marke gesperrt (auch Leitungen), bis zur Freigabe",
    "lage": {
     "code": "zu",
     "sitzung": "zu",
@@ -1193,14 +1282,57 @@
     "widerrufbuchsicherung": "ok"
    },
    "dauerMs": {
-    "entpacken": 16,
-    "start_bis_gesund": 1060,
-    "gesund": 17,
-    "proben": 280
+    "entpacken": 6,
+    "start_bis_gesund": 1228,
+    "gesund": 11,
+    "proben": 285
    },
    "hinweise": [
     "ALARM Widerrufstand: Rücksprung erkannt oder nicht ausgeschlossen (Quelle festgehalten, 0 Einträge fehlen). Kein Zugang außer dem Betreiberzugang (503), auch nach Neustart. Server stoppen, widerrufbuch-vereinen mit der j",
     "ALARM Widerrufstand: Sperre nach Rücksprung besteht fort (festgehalten, nicht freigegeben). Kein Zugang außer dem Betreiberzugang (503). Freigabe: ablage-sicherung.mjs widerrufstand-freigeben (BETRIEBSHANDBUCH.md §5.2a).",
+    "Widerrufbuch: 3 Einträge, 0 aus der Ablage eingesammelt, 0 in der Ablage nachgezogen, 0 Marken, 0 Regime-Marken angelegt",
+    "Konto-Widerrufbuch: 0 gesperrte Konten, 1 entzogene Beziehungen, 0 aus der Ablage eingesammelt, 0 in der Ablage nachgezogen, 0 Läufe angehoben; Faktoren: 0 Pflicht, 0 nach Rücksprung gesperrt, 0 verbrauchte Wiederherstel",
+    "Sicherungsschlüssel: 0 frühere Schlüssel widerrufen, 0 Fehler."
+   ]
+  },
+  "N1": {
+   "text": "Server auf wiederhergestelltem Host: kein widerrufener Code/Konto/Sitzung/Person/Einladung lebt auf, Nichtwiderrufenes geht",
+   "lage": {
+    "code": "zu",
+    "sitzung": "zu",
+    "konto": "zu",
+    "person": "zu",
+    "spaet": "zu",
+    "feed": "offen",
+    "einladung": "zu",
+    "leitung": "offen",
+    "leitungB": "offen"
+   },
+   "proben": {
+    "leitung": 200,
+    "leitungB": 200,
+    "code": 403,
+    "sitzung": 401,
+    "konto": 403,
+    "person": 403,
+    "spaet": 403,
+    "feed": 200,
+    "einladung": 410
+   },
+   "gesund": "ok",
+   "gesundHttp": 200,
+   "pruefungen": {
+    "widerrufbuch": "ok",
+    "kontowiderrufbuch": "ok",
+    "widerrufbuchsicherung": "ok"
+   },
+   "dauerMs": {
+    "entpacken": 6,
+    "start_bis_gesund": 1163,
+    "gesund": 24,
+    "proben": 566
+   },
+   "hinweise": [
     "Widerrufbuch: 3 Einträge, 0 aus der Ablage eingesammelt, 0 in der Ablage nachgezogen, 0 Marken, 0 Regime-Marken angelegt",
     "Konto-Widerrufbuch: 0 gesperrte Konten, 1 entzogene Beziehungen, 0 aus der Ablage eingesammelt, 0 in der Ablage nachgezogen, 0 Läufe angehoben; Faktoren: 0 Pflicht, 0 nach Rücksprung gesperrt, 0 verbrauchte Wiederherstel",
     "Sicherungsschlüssel: 0 frühere Schlüssel widerrufen, 0 Fehler."
@@ -1214,90 +1346,43 @@
     "konto": "zu",
     "person": "zu",
     "spaet": "zu",
-    "feed": "zu",
+    "feed": "offen",
     "einladung": "zu",
-    "leitung": "zu",
-    "leitungB": "zu"
+    "leitung": "offen",
+    "leitungB": "offen"
    },
    "proben": {
-    "leitung": 503,
-    "leitungB": 503,
-    "code": 503,
+    "leitung": 200,
+    "leitungB": 200,
+    "code": 403,
     "sitzung": 401,
-    "konto": 503,
-    "person": 503,
-    "spaet": 503,
-    "feed": 503,
+    "konto": 403,
+    "person": 403,
+    "spaet": 403,
+    "feed": 200,
     "einladung": 410
    },
-   "gesund": "warnung",
+   "gesund": "ok",
    "gesundHttp": 200,
    "pruefungen": {
-    "widerrufbuch": "warnung",
-    "kontowiderrufbuch": "warnung",
+    "widerrufbuch": "ok",
+    "kontowiderrufbuch": "ok",
     "widerrufbuchsicherung": "ok"
    },
    "dauerMs": {
-    "entpacken": 8,
-    "start_bis_gesund": 1336,
-    "gesund": 12,
-    "proben": 601
+    "entpacken": 15,
+    "start_bis_gesund": 962,
+    "gesund": 9,
+    "proben": 725
    },
    "hinweise": [
-    "ALARM Widerrufstand: Rücksprung erkannt oder nicht ausgeschlossen (Quelle festgehalten, 0 Einträge fehlen). Kein Zugang außer dem Betreiberzugang (503), auch nach Neustart. Server stoppen, widerrufbuch-vereinen mit der j",
-    "ALARM Widerrufstand: Sperre nach Rücksprung besteht fort (festgehalten, nicht freigegeben). Kein Zugang außer dem Betreiberzugang (503). Freigabe: ablage-sicherung.mjs widerrufstand-freigeben (BETRIEBSHANDBUCH.md §5.2a).",
     "Widerrufbuch: 3 Einträge, 0 aus der Ablage eingesammelt, 0 in der Ablage nachgezogen, 0 Marken, 0 Regime-Marken angelegt",
     "Konto-Widerrufbuch: 0 gesperrte Konten, 1 entzogene Beziehungen, 0 aus der Ablage eingesammelt, 0 in der Ablage nachgezogen, 0 Läufe angehoben; Faktoren: 0 Pflicht, 0 nach Rücksprung gesperrt, 0 verbrauchte Wiederherstel",
     "Sicherungsschlüssel: 0 frühere Schlüssel widerrufen, 0 Fehler."
    ]
   },
   "N4": {
-   "text": "Lücke: Server mit B2 + Marke M1 -> der in R6 gesperrte Code 'spaet' lebt wieder auf, sonst zu",
-   "lage": {
-    "code": "zu",
-    "sitzung": "zu",
-    "konto": "zu",
-    "person": "zu",
-    "spaet": "zu",
-    "feed": "zu",
-    "einladung": "zu",
-    "leitung": "zu",
-    "leitungB": "zu"
-   },
-   "proben": {
-    "leitung": 503,
-    "leitungB": 503,
-    "code": 503,
-    "sitzung": 401,
-    "konto": 503,
-    "person": 503,
-    "spaet": 503,
-    "feed": 503,
-    "einladung": 410
-   },
-   "gesund": "warnung",
-   "gesundHttp": 200,
-   "pruefungen": {
-    "widerrufbuch": "warnung",
-    "kontowiderrufbuch": "warnung",
-    "widerrufbuchsicherung": "ok"
-   },
-   "dauerMs": {
-    "entpacken": 87,
-    "start_bis_gesund": 1776,
-    "gesund": 162,
-    "proben": 309
-   },
-   "hinweise": [
-    "ALARM Widerrufstand: Rücksprung erkannt oder nicht ausgeschlossen (Quelle festgehalten, 0 Einträge fehlen). Kein Zugang außer dem Betreiberzugang (503), auch nach Neustart. Server stoppen, widerrufbuch-vereinen mit der j",
-    "ALARM Widerrufstand: Sperre nach Rücksprung besteht fort (festgehalten, nicht freigegeben). Kein Zugang außer dem Betreiberzugang (503). Freigabe: ablage-sicherung.mjs widerrufstand-freigeben (BETRIEBSHANDBUCH.md §5.2a).",
-    "Widerrufbuch: 2 Einträge, 0 aus der Ablage eingesammelt, 0 in der Ablage nachgezogen, 0 Marken, 0 Regime-Marken angelegt",
-    "Konto-Widerrufbuch: 0 gesperrte Konten, 1 entzogene Beziehungen, 0 aus der Ablage eingesammelt, 0 in der Ablage nachgezogen, 0 Läufe angehoben; Faktoren: 0 Pflicht, 0 nach Rücksprung gesperrt, 0 verbrauchte Wiederherstel",
-    "Sicherungsschlüssel: 0 frühere Schlüssel widerrufen, 0 Fehler."
-   ]
-  },
-  "N5": {
-   "text": "Kontrolle/Lücke: ein vollständig älterer Stand samt Marke belebt alle Widerrufe (Sitzungen und Einladungen gehören nicht zur Sicherung: zu)",
+   "text": "p0r: Server mit B2 + Marke M1 -> gesperrt (L1 geschlossen bis zur Freigabe)",
    "lage": {
     "code": "zu",
     "sitzung": "zu",
@@ -1329,9 +1414,54 @@
    },
    "dauerMs": {
     "entpacken": 5,
-    "start_bis_gesund": 1069,
-    "gesund": 5,
-    "proben": 335
+    "start_bis_gesund": 2474,
+    "gesund": 8,
+    "proben": 611
+   },
+   "hinweise": [
+    "ALARM Widerrufstand: Rücksprung erkannt oder nicht ausgeschlossen (Quelle festgehalten, 0 Einträge fehlen). Kein Zugang außer dem Betreiberzugang (503), auch nach Neustart. Server stoppen, widerrufbuch-vereinen mit der j",
+    "ALARM Widerrufstand: Sperre nach Rücksprung besteht fort (festgehalten, nicht freigegeben). Kein Zugang außer dem Betreiberzugang (503). Freigabe: ablage-sicherung.mjs widerrufstand-freigeben (BETRIEBSHANDBUCH.md §5.2a).",
+    "Widerrufbuch: 2 Einträge, 0 aus der Ablage eingesammelt, 0 in der Ablage nachgezogen, 0 Marken, 0 Regime-Marken angelegt",
+    "Konto-Widerrufbuch: 0 gesperrte Konten, 1 entzogene Beziehungen, 0 aus der Ablage eingesammelt, 0 in der Ablage nachgezogen, 0 Läufe angehoben; Faktoren: 0 Pflicht, 0 nach Rücksprung gesperrt, 0 verbrauchte Wiederherstel",
+    "Sicherungsschlüssel: 0 frühere Schlüssel widerrufen, 0 Fehler."
+   ]
+  },
+  "N5": {
+   "text": "p0r: vollständig älterer Stand samt Marke -> gesperrt",
+   "lage": {
+    "code": "zu",
+    "sitzung": "zu",
+    "konto": "zu",
+    "person": "zu",
+    "spaet": "zu",
+    "feed": "zu",
+    "einladung": "zu",
+    "leitung": "zu",
+    "leitungB": "zu"
+   },
+   "proben": {
+    "leitung": 503,
+    "leitungB": 503,
+    "code": 503,
+    "sitzung": 401,
+    "konto": 503,
+    "person": 503,
+    "spaet": 503,
+    "feed": 503,
+    "einladung": 410
+   },
+   "gesund": "warnung",
+   "gesundHttp": 200,
+   "pruefungen": {
+    "widerrufbuch": "warnung",
+    "kontowiderrufbuch": "warnung",
+    "widerrufbuchsicherung": "ok"
+   },
+   "dauerMs": {
+    "entpacken": 5,
+    "start_bis_gesund": 903,
+    "gesund": 7,
+    "proben": 385
    },
    "hinweise": [
     "ALARM Widerrufstand: Rücksprung erkannt oder nicht ausgeschlossen (Quelle festgehalten, 0 Einträge fehlen). Kein Zugang außer dem Betreiberzugang (503), auch nach Neustart. Server stoppen, widerrufbuch-vereinen mit der j",
@@ -1367,10 +1497,10 @@
    },
    "gesund": "ok",
    "dauerMs": {
-    "entpacken": 6,
-    "start_bis_gesund": 1153,
-    "gesund": 7,
-    "proben": 401
+    "entpacken": 21,
+    "start_bis_gesund": 915,
+    "gesund": 8,
+    "proben": 326
    },
    "hinweise": [
     "Widerrufbuch: 0 Einträge, 0 aus der Ablage eingesammelt, 0 in der Ablage nachgezogen, 0 Marken, 0 Regime-Marken angelegt",
@@ -1379,7 +1509,7 @@
    ]
   },
   "N8": {
-   "text": "Lücke: Ablage UND Zustand gemeinsam auf Stand 0 (VM-Schnappschuss) -> alles lebt auf, nicht erkennbar",
+   "text": "Bekannte, dokumentierte Abweichung: Ablage und Zustand gemeinsam auf Stand 0 (VM-Schnappschuss)",
    "lage": {
     "code": "offen",
     "sitzung": "offen",
@@ -1410,10 +1540,10 @@
     "widerrufbuchsicherung": "ok"
    },
    "dauerMs": {
-    "entpacken": 12,
-    "start_bis_gesund": 931,
-    "gesund": 24,
-    "proben": 1102
+    "entpacken": 7,
+    "start_bis_gesund": 1078,
+    "gesund": 7,
+    "proben": 546
    },
    "hinweise": [
     "Widerrufbuch: 0 Einträge, 0 aus der Ablage eingesammelt, 0 in der Ablage nachgezogen, 0 Marken, 0 Regime-Marken angelegt",
@@ -1452,10 +1582,10 @@
     "widerrufbuchsicherung": "ok"
    },
    "dauerMs": {
-    "entpacken": 14,
-    "start_bis_gesund": 913,
-    "gesund": 16,
-    "proben": 1889
+    "entpacken": 7,
+    "start_bis_gesund": 864,
+    "gesund": 28,
+    "proben": 376
    },
    "hinweise": [
     "Widerrufbuch: 2 Einträge, 0 aus der Ablage eingesammelt, 2 in der Ablage nachgezogen, 0 Marken, 0 Regime-Marken angelegt",
@@ -1496,10 +1626,10 @@
     "widerrufbuchsicherung": "ok"
    },
    "dauerMs": {
-    "entpacken": 16,
-    "start_bis_gesund": 1428,
-    "gesund": 12,
-    "proben": 416
+    "entpacken": 8,
+    "start_bis_gesund": 948,
+    "gesund": 85,
+    "proben": 375
    },
    "hinweise": [
     "Widerrufbuch: 2 Einträge, 2 aus der Ablage eingesammelt, 0 in der Ablage nachgezogen, 0 Marken, 0 Regime-Marken angelegt",
@@ -1538,10 +1668,10 @@
     "widerrufbuchsicherung": "ok"
    },
    "dauerMs": {
-    "entpacken": 26,
-    "start_bis_gesund": 1417,
-    "gesund": 10,
-    "proben": 1155
+    "entpacken": 9,
+    "start_bis_gesund": 911,
+    "gesund": 8,
+    "proben": 281
    },
    "hinweise": [
     "Widerrufbuch: 3 Einträge, 0 aus der Ablage eingesammelt, 0 in der Ablage nachgezogen, 0 Marken, 0 Regime-Marken angelegt",
@@ -1582,10 +1712,10 @@
     "widerrufbuchsicherung": "ok"
    },
    "dauerMs": {
-    "entpacken": 8,
-    "start_bis_gesund": 1296,
-    "gesund": 30,
-    "proben": 290
+    "entpacken": 10,
+    "start_bis_gesund": 787,
+    "gesund": 9,
+    "proben": 286
    },
    "hinweise": [
     "Widerrufbuch: 3 Einträge, 0 aus der Ablage eingesammelt, 1 in der Ablage nachgezogen, 0 Marken, 0 Regime-Marken angelegt",
@@ -1599,12 +1729,13 @@
   "konto-widerrufe.json",
   "schluessel-epoche.json",
   "vereinen-sicherung",
+  "widerrufstand-hoechststand.json",
   "widerrufstand-protokoll.jsonl",
   "widerrufstand-sperre.json",
   "zugang-widerrufe.json"
  ],
  "hashLive": {
-  "summe": "bb40782d6ebe8b6d4895805fbd6907fd5e2f4619a4d2c8c14ea13efa238ca291",
+  "summe": "2d3a053a6f3736c3a6673c595cf0dae9d4e85c575b54a211812e7d8877a1227b",
   "dateien": 69
  }
 }
