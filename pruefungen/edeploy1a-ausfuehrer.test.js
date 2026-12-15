@@ -67,11 +67,17 @@ case "$1" in
     read -r id rev q <"$d"
     case "$*" in *tor.quelle*) echo "$id $rev $q" ;; *revision*) echo "$id $rev" ;; *) echo "$id" ;; esac ;;
   run) f run_fehler && exit 1; printf '%s\n' "$*" >"$z/run.log" ;;
-  logs) echo "CENTRIC läuft auf Port 3000" ;;
-  exec) cat >/dev/null; f smoke_fehler && exit 1; echo SMOKE OK ;;
+  logs) echo "CENTRIC läuft auf Port 3000"; if f modulfehler; then echo "Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/app/src/lib/fachlogik.js'"; fi ;;
+  exec) cat >/dev/null; case "@{*}" in
+      *abbild.mjs*) if f abbild_fehler; then echo "FEHLER  Probe"; exit 1; fi
+        if f abbild_ohne_schluss; then echo "ok      Prüfung"; exit 0; fi
+        if f abbild_exit1; then echo "ABBILD OK"; exit 1; fi
+        if f abbild_fehlerzeile; then echo "FEHLER  Probe"; echo "ABBILD OK"; exit 0; fi
+        echo "ABBILD OK" ;;
+      *) f smoke_fehler && exit 1; echo SMOKE OK ;; esac ;;
   inspect) case "$*" in
       *'{{.Image}}'*) cat "$z/laeuft" 2>/dev/null ;;
-      *Health*) cat "$z/health" 2>/dev/null || echo healthy ;;
+      *Health*) cat "$z/health" 2>/dev/null || { f ungesund && echo unhealthy || echo healthy; } ;;
       *RestartCount*) echo "true 0" ;;
       *) echo true ;;
     esac ;;
@@ -638,6 +644,8 @@ describe.skipIf(!LINUX)("ausliefern: genau ein selbst gebautes, abgenommenes Paa
   const ANGRIFFE = {
     "kein Kandidat zu diesem Bild": [(c) => [c, "sha256:" + "f".repeat(64)], "ABGELEHNT kandidat"],
     "anderer Commit zum Bild": [(c, b) => ["e".repeat(40), b], "ABGELEHNT kandidat"],
+    "Abnahme einer älteren Prüfstufe": [(c, b) => { const f = path.join(zustand, "kandidaten", b.slice(7)); schreibe(f, lies(f).replace("pruefstufe=2", "pruefstufe=1"), 0o600); return [c, b]; }, "ABGELEHNT abnahme"],
+    "Abnahme eines älteren Tors (ohne Prüfstufe)": [(c, b) => { const f = path.join(zustand, "kandidaten", b.slice(7)); schreibe(f, lies(f).replace("\npruefstufe=2", ""), 0o600); return [c, b]; }, "ABGELEHNT abnahme"],
     "nicht abgenommen": [(c, b) => { const f = path.join(zustand, "kandidaten", b.slice(7)); schreibe(f, lies(f).replace("abgenommen", "gebaut"), 0o600); return [c, b]; }, "ABGELEHNT abnahme"],
     "Bild lokal mit fremden Labels": [(c, b) => { schreibe(path.join(stub, "bilder", b.slice(7)), `${b} ${NULL40} ${NULL64}\n`); return [c, b]; }, "ABGELEHNT bild"],
     "Commit gesperrt": [(c, b) => { schreibe(path.join(tor, "sperrliste"), `commit ${c}\n`); return [c, b]; }, "ABGELEHNT gesperrt"],
@@ -674,6 +682,23 @@ describe.skipIf(!LINUX)("ausliefern: genau ein selbst gebautes, abgenommenes Paa
       mutiere("lib/ausfuehrer.sh", 'nachfahre "$C" || ablehnen kein-nachfahre', ': || ablehnen kein-nachfahre');
     }
     expect(liefere(ac, ab).aus).toContain("OK ausgeliefert");
+  });
+  it("Mutant ohne die Stufenprüfung liefert einen Kandidaten ohne Prüfstufe aus; mit der Prüfung geht es erst nach erneuter Abnahme", () => {
+    const c = commit();
+    const b = abgenommen(c);
+    const f = path.join(zustand, "kandidaten", b.slice(7));
+    schreibe(f, lies(f).replace("\npruefstufe=2", ""), 0o600);
+    expect(liefere(c, b).aus).toContain("ABGELEHNT abnahme");
+    nichtGeschaltet();
+    expect(lauf("abnahme").aus).toContain("TOR abnahme OK abgenommen");    // mit dem jetzigen Tor neu abgenommen
+    expect(liefere(c, b).aus).toContain("OK ausgeliefert");
+    // Mutant
+    const c2 = commit();
+    const b2 = abgenommen(c2);
+    const f2 = path.join(zustand, "kandidaten", b2.slice(7));
+    schreibe(f2, lies(f2).replace("\npruefstufe=2", ""), 0o600);
+    mutiere("tor.sh", '[[ "$K_STATUS" != abgenommen || "$K_STUFE" == "$PRUEFSTUFE" ]] || K_STATUS=gebaut', ":");
+    expect(liefere(c2, b2).aus).toContain("OK ausgeliefert");
   });
   it("erneuter Lauf derselben Freigabe ⇒ abgelehnt, auch mit anderem Vermerk", () => {
     const { c, b } = ausgeliefert();
