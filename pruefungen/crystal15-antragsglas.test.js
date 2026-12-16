@@ -388,6 +388,12 @@ describe("Stil der Aussparung", () => {
     expect(s).toMatch(/prefers-contrast:\s*no-preference/);
     expect(s).toMatch(/@media print|print/);
   });
+  it("ein sauberer Rand: Fläche und Aussparungsrand tragen Rahmen und Lichtring, keine zweite Innenkante (Abnahme 16.12.)", () => {
+    expect(s).toMatch(/\.c15-antragsglas__flaeche\.c15-glas \{[^}]*box-shadow: none;/);
+    expect(s).not.toMatch(/\.c15-antragsglas__flaeche[^{]*\{[^}]*var\(--c15-kante\)/);
+    expect(s).toMatch(/\.c15-antragsglas__rand \{[^}]*border: var\(--c15-kantenbreite\) solid var\(--c15-licht\); box-shadow: none;/);
+    expect(s).toMatch(/\.c15-antragsglas__schatten \{[^}]*box-shadow: var\(--c15-tiefe\)/);   // der äußere Schatten bleibt (Abstand zum Hintergrund)
+  });
   it("die Aussparung ist eine Maske der Fläche, die Ränder und Texte der Liste bleiben unmaskiert", () => {
     expect(s).toMatch(/\[data-kerbe\] > \.c15-antragsglas__flaeche[^{]*\{[^}]*mask-image:/);
     expect(s).not.toMatch(/\.karte[^{]*\{[^}]*mask-image/);

@@ -23,15 +23,42 @@ import { lesbar } from "../ui/thema.js";
 import { abwArt } from "../lib/fachlogik.js";
 import { zeitText } from "../lib/format.js";
 
-/** Die Absatzform (Stufe + auslaufende Kontur) für eine Hülle mit Container-Namen und Mindestbreite. Genau eine Form. */
+/** Maske der Fläche unter der Kurve (Alpha genügt; die Kurve ist dieselbe wie die Kontur im SVG der Stufe). */
+const KURVE = `url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none"%3E%3Cpath d="M0 0C53 0 32 100 100 100H0Z"/%3E%3C/svg%3E')`;
+const MASKE = `linear-gradient(currentColor 0 0) left top / calc(100% - 89px) 100% no-repeat, ${KURVE} right top / 90px 100% no-repeat`;
+
+/** Die Absatzform für eine Hülle mit Container-Namen und Mindestbreite. Genau eine Form: EIN Element (die Stufe) trägt die Glasfläche
+ *  und wird per Maske zur Kurve beschnitten (keine Naht zwischen Fläche und Auslauf); das SVG zeichnet nur die Kontur der Kurve,
+ *  mittig auf der Kantenlinie von Stufe und Karte. Die Stufe überdeckt die obere Kante der Karte unter sich um eine Linienbreite:
+ *  eine Fläche, keine Trennlinie; nur die Kontur der Kurve läuft in die Oberkante der Karte aus. */
 const absatzBreit = (name, min) => `@container ${name} (min-width: ${min}px){
-  .c15-stufe{position:relative; width:88%; margin:0;}
-  .c15-stufe-inhalt{display:flex; flex-direction:column; justify-content:center; min-height:76px; margin-right:90px; box-sizing:border-box;
-    border-radius:var(--c15-radius, var(--v4-r-gross)) 0 0 0; border-right:0; border-bottom:0;
+  .c15-stufe{position:relative; z-index:1; width:88%; margin:0 0 calc(-1 * var(--c15-kantenbreite, 1px)); box-sizing:border-box;
+    border:var(--c15-kantenbreite, 1px) solid var(--c15-licht, var(--v4-line)); border-right:0; border-bottom:0;
+    border-radius:var(--c15-radius, var(--v4-r-gross)) 0 0 0; background-color:var(--c15-kopf, var(--v4-flaeche));
+    -webkit-mask:${MASKE}; mask:${MASKE};}
+  .c15-stufe > .c15-stufe-inhalt{display:flex; flex-direction:column; justify-content:center; min-height:76px; margin-right:90px; box-sizing:border-box;
+    background:none; border:0; border-radius:0;
     padding:calc(var(--pad-y, 12px) + 4px) 0 calc(var(--pad-y, 12px) + 4px) calc(var(--pad-x, 16px) + 2px);}
-  .c15-stufe > svg{display:block; position:absolute; top:0; right:0; width:90px; height:100%;}
-  .c15-stufe + .karte, .c15-stufe + .karte-still, .c15-stufe + .c15-wochen > .karte:first-child, .c15-stufe + .st-k{border-top-left-radius:0;}
+  .c15-stufe > svg{display:block; position:absolute; top:calc(var(--c15-kantenbreite, 1px) / -2); right:0; width:90px;
+    height:100%; overflow:visible; pointer-events:none;}
+  .c15-stufe + .karte, .c15-stufe + .karte-still, .c15-stufe + .c15-wochen > .karte:first-of-type, .c15-stufe + .st-k{border-top-left-radius:0;}
   html[data-v4-app] .sw-root .c15-stufe + .st-k::before{border-top-left-radius:0;}
+  @media screen and (forced-colors:none){
+    @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+      html[data-v4-app] .sw-root:not(.feldmodus) .c15-stufe{background-color:var(--v4-flaeche);
+        background-image:radial-gradient(ellipse 120px 64px at 14% 0%, var(--c15-glanz-hell), transparent), var(--c15-glas-stark);
+        -webkit-backdrop-filter:var(--c15-filter); backdrop-filter:var(--c15-filter);}
+    }
+  }
+  @media (forced-colors:active){
+    .c15-stufe{-webkit-mask:none; mask:none; width:auto; margin:0 0 12px; background:Canvas; border:1px solid CanvasText; border-radius:var(--v4-r-gross);}
+    .c15-stufe > .c15-stufe-inhalt{margin-right:0; padding:calc(var(--pad-y, 12px) + 4px) var(--pad-x, 16px); background:none; border:0; color:CanvasText;}
+    .c15-stufe > svg{display:none;}
+  }
+  @media print{
+    .c15-kompakt .c15-stufe{-webkit-mask:none; mask:none; width:auto; background:none; border:1px solid CanvasText; border-right:1px solid CanvasText; border-bottom:1px solid CanvasText; border-radius:var(--v4-r-gross);}
+    .c15-kompakt .c15-stufe > .c15-stufe-inhalt{margin-right:0; padding:var(--pad-y, 12px) var(--pad-x, 16px);}
+  }
 }`;
 
 /** Das Stylesheet als reine Zeichenkette (Test: keine Farbliterale, Rückfälle vorhanden). */
@@ -49,8 +76,7 @@ export const planGlasStil = () => `
 .c15-stufe-inhalt .filterleiste > div{min-width:0; max-width:100%;}
 .c15-stufe > svg{display:none;}
 .c15-stufe-inhalt .c15-wnav{display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px;}
-.c15-stufe-flaeche{fill:var(--c15-kopf, var(--v4-flaeche));}
-.c15-stufe-kante{fill:none; stroke:var(--c15-licht, var(--v4-line)); stroke-width:1.6;}
+.c15-stufe-kante{fill:none; stroke:var(--c15-licht, var(--v4-line)); stroke-width:var(--c15-kantenbreite, 1px);}
 
 /* Breite Hülle: die Stufe (der Absatz) sitzt abgesenkt über der Karte, ihr Rand läuft in die Karte aus. EINE Form für alle drei
    Orte (Monatsplan, Wochenplan, Besetzungsanzeige der Startseite); nur die Schwelle der Hülle unterscheidet sich:
@@ -68,12 +94,8 @@ ${absatzBreit("c15kompakt", 420)}
     html[data-v4-app] .sw-root:not(.feldmodus) .c15-wochen > .karte:nth-child(even){
       background-image:radial-gradient(ellipse 93px 56px at 0% 98%, var(--c15-glanz), transparent), var(--c15-glas-stark);}
     html[data-v4-app] .sw-root:not(.feldmodus) .c15-plan > .karte:not(.c15-ohne-glas) .scrollbereich{background:transparent;}
-    /* Die Stufe trägt dieselbe Lichtführung wie die Karte (Glanz oben links, Innenkante); der Grund bleibt deckend (--c15-kopf),
-       damit Stufe und auslaufende Kontur dieselbe Fläche zeigen. */
-    html[data-v4-app] .sw-root:not(.feldmodus) .c15-stufe-inhalt{
-      background-image:radial-gradient(ellipse 120px 64px at 14% 0%, var(--c15-glanz-hell), transparent); box-shadow:var(--c15-kante);}
     @supports (corner-shape:squircle){
-      html[data-v4-app] .sw-root:not(.feldmodus) :is(.c15-plan > .karte, .c15-wochen > .karte, .c15-stufe-inhalt){corner-shape:squircle;} }
+      html[data-v4-app] .sw-root:not(.feldmodus) :is(.c15-plan > .karte, .c15-wochen > .karte, .c15-stufe, .c15-stufe-inhalt){corner-shape:squircle;} }
   }
 }
 /* Klebende erste Spalte und Kopfzeilen: deckend, damit die rollenden Zellen nicht durchscheinen. */
@@ -85,7 +107,7 @@ html[data-v4-app] .feldmodus .c15-stufe, html[data-v4-app] .feldmodus .c15-plan,
 html[data-v4-app] .feldmodus .c15-plan > .karte, html[data-v4-app] .feldmodus .c15-wochen > .karte{border-color:var(--v4-line-stark); box-shadow:none;}
 @media screen and (prefers-reduced-transparency:reduce), screen and (prefers-contrast:more){
   html[data-v4-app] .sw-root .c15-stufe, html[data-v4-app] .sw-root .c15-plan{--c15-kopf:var(--v4-flaeche); --c15-licht:var(--v4-line-stark);}
-  html[data-v4-app] .sw-root .c15-stufe-inhalt{background-image:none; box-shadow:none;}
+  html[data-v4-app] .sw-root:not(.feldmodus) .c15-stufe{background-image:none; background-color:var(--v4-flaeche); -webkit-backdrop-filter:none; backdrop-filter:none;}
   html[data-v4-app] .sw-root :is(.c15-plan > .karte, .c15-wochen > .karte){background-image:none; background-color:var(--v4-flaeche);
     border-color:var(--v4-line-stark); box-shadow:none; -webkit-backdrop-filter:none; backdrop-filter:none;}
 }
@@ -128,8 +150,7 @@ export function PlanGlas({ filter, children, label = "Plan filtern", kompakt = f
         <div className="c15-stufe">
           <div className="c15-stufe-inhalt" role="group" aria-label={label}>{filter}</div>
           <svg aria-hidden="true" focusable="false" width="100" height="100" viewBox="0 0 100 100" preserveAspectRatio="none">
-            <path className="c15-stufe-flaeche" d="M0 .8 C53 .8 32 99.2 100 99.2 H0 Z" />
-            <path className="c15-stufe-kante" d="M0 .8 C53 .8 32 99.2 100 99.2" vectorEffect="non-scaling-stroke" />
+            <path className="c15-stufe-kante" d="M0 0 C53 0 32 100 100 100" vectorEffect="non-scaling-stroke" />
           </svg>
         </div>)}
       {children}
