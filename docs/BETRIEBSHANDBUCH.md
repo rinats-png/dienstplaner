@@ -1151,8 +1151,8 @@ einem neuen Server alles gesperrt, solange die Bücher fehlen.
 
 ### 5.2b Rückweg nach einer Reparatur mit `--dateizeit` (BE-E5 Variante A, nur lokal geprüft, noch nicht ausgeliefert)
 
-Ein mit `--dateizeit` angefügter Reparaturvermerk trägt die Grundlage `dateizeit`. Ein Stand **ohne** diese Grundlage (etwa der Rückweg auf `centric-dp:ad832920` oder
-`centric-dp:006029bd`) kennt sie nicht und liest den Vermerk als **falsches Siegel**: Er wertet die abgerissene Zeile als nicht repariert und sperrt `entsperren`
+Ein mit `--dateizeit` angefügter Reparaturvermerk trägt die Grundlage `dateizeit`. Ein Stand **ohne** diese Grundlage (etwa der Rückweg auf das Abbild der vorherigen
+Auslieferung) kennt sie nicht und liest den Vermerk als **falsches Siegel**: Er wertet die abgerissene Zeile als nicht repariert und sperrt `entsperren`
 für alle alten Zugänge (fail-closed, nichts geht verloren). Ein falsches Siegel hat keinen selbsttätigen Reparaturweg (§5.2a). Deshalb:
 
 - `--dateizeit` erst anwenden, wenn feststeht, dass die Auslieferung mit dieser Grundlage bleibt (kein Rückweg auf einen älteren Stand geplant); lieber die Kopie (`--kopie`) suchen.
