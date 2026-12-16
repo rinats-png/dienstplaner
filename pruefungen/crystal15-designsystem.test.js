@@ -231,3 +231,198 @@ describe("Reflexlage: deterministisch", () => {
     for (let i = 1; i <= T.V4_GLASFORM.reflexVarianten; i++) expect(css).toContain(`[data-c15-reflex="${i}"]`);
   });
 });
+
+/* ==========================================================================
+   Wertwechsel (Version 4): Signal, Akzent, Schicht getrennt; Kontrast in beiden Themes
+   ========================================================================== */
+const kanal = (v) => { const s = v / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+const rgbVon = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const leucht = (hex) => { const [r, g, b] = rgbVon(hex).map(kanal); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const verh = (a, b) => { const [x, y] = [leucht(a), leucht(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+/** OKLCH-Farbton (Grad) und Buntheit eines Hex-Werts. */
+const oklch = (hex) => {
+  const [r, g, b] = rgbVon(hex).map(kanal);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+  const bb = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  return { h: ((Math.atan2(bb, a) * 180) / Math.PI + 360) % 360, c: Math.hypot(a, bb) };
+};
+export const farbtonAbstand = (a, b) => { const d = Math.abs(oklch(a).h - oklch(b).h); return Math.min(d, 360 - d); };
+const MIN_ABSTAND = { akzentSignal: 25, signalSignal: 40, schichtSchicht: 30, schichtAndere: 25 };
+
+describe("Farbton-Abstand: Marke/Akzent, Signal und Schicht sind unterscheidbar (Entscheidung 7)", () => {
+  it("der Wächter erkennt zu nahe Töne (Gegenprobe: Paketwerte Midnight Amber, accent/warn/focus)", () => {
+    expect(farbtonAbstand("#ffd88c", "#ffda8b")).toBeLessThan(5);       // Akzent gegen Fokus im Paket
+    expect(farbtonAbstand("#ffd88c", "#ffea8b")).toBeLessThan(MIN_ABSTAND.akzentSignal);   // Akzent gegen Warn im Paket
+    expect(farbtonAbstand("#933c16", "#a51f28")).toBeLessThan(MIN_ABSTAND.akzentSignal);   // Light: Akzent gegen Danger im Paket
+  });
+  for (const t of THEMEN) {
+    const f = T.V4_FARBEN[t];
+    it(`${t}: Akzent, Marke und Fokus liegen im Farbton mindestens ${MIN_ABSTAND.akzentSignal} Grad von ok, warn, danger, info`, () => {
+      for (const a of ["accent", "marke", "focus"]) for (const s of ["ok", "warn", "danger", "info"]) {
+        expect(farbtonAbstand(f[a], f[s]), `${a} ${f[a]} / ${s} ${f[s]}`).toBeGreaterThanOrEqual(MIN_ABSTAND.akzentSignal);
+      }
+      expect(farbtonAbstand(f.accent, f.focus), "accent/focus").toBeGreaterThanOrEqual(MIN_ABSTAND.akzentSignal);
+    });
+    it(`${t}: ok, warn, danger, info untereinander mindestens ${MIN_ABSTAND.signalSignal} Grad`, () => {
+      const s = ["ok", "warn", "danger", "info"];
+      for (let i = 0; i < s.length; i++) for (let j = i + 1; j < s.length; j++)
+        expect(farbtonAbstand(f[s[i]], f[s[j]]), `${s[i]}/${s[j]}`).toBeGreaterThanOrEqual(MIN_ABSTAND.signalSignal);
+    });
+    it(`${t}: Früh, Spät, Nacht untereinander mindestens ${MIN_ABSTAND.schichtSchicht} Grad, gegen Akzent und Signal mindestens ${MIN_ABSTAND.schichtAndere} Grad (Info ausgenommen: nur Hinweisfläche mit Symbol)`, () => {
+      const sc = ["frueh", "spaet", "nacht"];
+      for (let i = 0; i < sc.length; i++) for (let j = i + 1; j < sc.length; j++)
+        expect(farbtonAbstand(f[sc[i]], f[sc[j]]), `${sc[i]}/${sc[j]}`).toBeGreaterThanOrEqual(MIN_ABSTAND.schichtSchicht);
+      for (const s of sc) for (const o of ["accent", "marke", "ok", "warn", "danger"])
+        expect(farbtonAbstand(f[s], f[o]), `${s}/${o}`).toBeGreaterThanOrEqual(MIN_ABSTAND.schichtAndere);
+    });
+    it(`${t}: die Signaltöne sind bunt (nicht grau) und tragen als Text >= 4,5:1 auf allen Flächen und der eigenen Tönung`, () => {
+      for (const s of ["ok", "warn", "danger", "info"]) {
+        expect(oklch(f[s]).c, `${s} Buntheit`).toBeGreaterThanOrEqual(0.07);
+        for (const g of ["bg", "flaeche", "flaecheStill", `${s}Light`]) expect(verh(f[s], f[g]), `${s}/${g}`).toBeGreaterThanOrEqual(4.5);
+      }
+    });
+    it(`${t}: Schichtschrift trägt 4,5:1 auf eigener Fläche, bg, Karte und Stillfläche; Fokus >= 3:1 auf jeder Fläche und auf der Glasfläche`, () => {
+      for (const s of ["frueh", "spaet", "nacht"]) for (const g of [`${s}Flaeche`, "bg", "flaeche", "flaecheStill"])
+        expect(verh(f[s], f[g]), `${s}/${g}`).toBeGreaterThanOrEqual(4.5);
+      for (const g of ["bg", "flaeche", "flaecheStill", "accentLight"]) expect(verh(f.focus, f[g]), `focus/${g}`).toBeGreaterThanOrEqual(3);
+    });
+  }
+  it("Mapping nach der Vorgabe: Rot = kritisch (danger), Gelb = Prüfbedarf (warn), Grün = erfüllt (ok) im richtigen Farbbereich", () => {
+    for (const t of THEMEN) {
+      const f = T.V4_FARBEN[t];
+      expect(oklch(f.danger).h, `${t} danger`).toBeLessThan(40);                       // Rot bis Rosa (um 0 Grad herum)
+      expect(oklch(f.warn).h, `${t} warn`).toBeGreaterThan(85); expect(oklch(f.warn).h).toBeLessThan(125);   // Gelb
+      expect(oklch(f.ok).h, `${t} ok`).toBeGreaterThan(135); expect(oklch(f.ok).h).toBeLessThan(175);       // Grün
+    }
+  });
+});
+
+describe("Crystal-Glas: Text trägt über jedem Stützpunkt des Hintergrunds (schlechtester Fall)", () => {
+  /** rgba(r,g,b,a) oder #rrggbbaa über Hex. */
+  const decke = (farbe, grund) => {
+    let r, g, b, a;
+    if (/^#[0-9a-f]{8}$/i.test(farbe)) { [r, g, b] = rgbVon(farbe.slice(0, 7)); a = parseInt(farbe.slice(7, 9), 16) / 255; }
+    else { const m = farbe.match(/rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/); [r, g, b, a] = [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])]; }
+    const gg = rgbVon(grund);
+    return `#${[r, g, b].map((c, i) => Math.round(c * a + gg[i] * (1 - a)).toString(16).padStart(2, "0")).join("")}`;
+  };
+  /** Stützfarben des letzten linear-gradient einer Glasfüllung (Schichten mit Deckkraft). */
+  const lineareFarben = (css) => {
+    const m = css.match(/linear-gradient\([^)]*\)/g).pop();
+    return [...m.matchAll(/#[0-9a-f]{6,8}/gi)].map((x) => x[0]);
+  };
+  /** Wirksame Farben des Seitenhintergrunds im schlechtesten Fall: deckende Stützpunkte und jede halbtransparente
+   *  Reflexfarbe (#rrggbbaa) über jedem deckenden Stützpunkt. */
+  const wirksam = (grundCss) => {
+    const deckend = [...grundCss.matchAll(/#[0-9a-f]{6}(?![0-9a-f])/gi)].map((x) => x[0]);
+    const halb = [...grundCss.matchAll(/#[0-9a-f]{8}/gi)].map((x) => x[0]);
+    return [...new Set([...deckend, ...halb.flatMap((h) => deckend.map((o) => decke(h, o)))])];
+  };
+  for (const t of THEMEN) {
+    const f = T.V4_FARBEN[t], k = T.V4_CRYSTAL[t];
+    const stuetzen = wirksam(k.grund);
+    it(`${t}: die dokumentierten Stützpunkte stehen im Hintergrundverlauf und die wirksame Liste ist nicht leer`, () => {
+      expect(stuetzen.length).toBeGreaterThan(k.grundStuetzen.length);   // zusätzlich die gemischten Reflexfarben
+      for (const s of k.grundStuetzen) expect(stuetzen).toContain(s);
+    });
+    for (const stufe of ["glas", "glasLeicht", "glasStark"]) {
+      it(`${t} ${stufe}: text und dim >= 4,5:1 auf der Füllung über jeder wirksamen Hintergrundfarbe und über bg`, () => {
+        for (const grund of [...stuetzen, f.bg]) for (const fuell of lineareFarben(k[stufe])) {
+          const flaeche = decke(fuell, grund);
+          const lim = stufe === "glasLeicht" ? 4.5 : 4.5;
+          expect(verh(f.text, flaeche), `text ${stufe} über ${grund} (${fuell})`).toBeGreaterThanOrEqual(lim);
+          expect(verh(f.dim, flaeche), `dim ${stufe} über ${grund} (${fuell})`).toBeGreaterThanOrEqual(lim);
+        }
+      });
+    }
+    it(`${t}: Text auf den Hintergrund-Stützpunkten (Seitenkopf, Überschriften außerhalb von Karten) >= 4,5:1; aus >= 3:1`, () => {
+      for (const s of stuetzen) {
+        expect(verh(f.text, s), `text/${s}`).toBeGreaterThanOrEqual(4.5);
+        expect(verh(f.dim, s), `dim/${s}`).toBeGreaterThanOrEqual(4.5);
+        expect(verh(f.aus, s), `aus/${s}`).toBeGreaterThanOrEqual(3);
+      }
+    });
+    it(`${t}: Schrift auf dem Akzentknopf (--c15-knopf) >= 4,5:1 auf jedem Stützpunkt des Knopfverlaufs`, () => {
+      const stuetzen = [...k.akzentFlaeche.matchAll(/#[0-9a-f]{6}(?![0-9a-f])/gi)].map((x) => x[0]);
+      expect(stuetzen.length).toBeGreaterThanOrEqual(3);
+      for (const s of stuetzen) expect(verh(k.knopf, s), `knopf/${s}`).toBeGreaterThanOrEqual(4.5);
+    });
+    it(`${t}: Fokus (DS-F1 A): eigener Ton, >= 3:1 auf Grund, Karte und Glas, zweiter Ring auf Akzentflächen >= 3:1`, () => {
+      // Ring 1 (outline, --v4-focus) liegt auf der Umgebung: Grund, Karten, Stillflächen und jeder Glasfläche über dem Hintergrund
+      for (const grund of [...stuetzen, f.bg]) for (const stufe of ["glas", "glasLeicht", "glasStark"]) for (const fuell of lineareFarben(k[stufe])) {
+        expect(verh(f.focus, decke(fuell, grund)), `focus über ${stufe}/${grund}`).toBeGreaterThanOrEqual(3);
+      }
+      for (const s of stuetzen) expect(verh(f.focus, s), `focus/${s}`).toBeGreaterThanOrEqual(3);
+      for (const g of ["bg", "flaeche", "flaecheStill"]) expect(verh(f.focus, f[g]), `focus/${g}`).toBeGreaterThanOrEqual(3);
+      // Ring 2 (Lücke, --v4-focus-innen) trennt Ring 1 vom Element: Akzentfläche und Akzentknopf-Stützpunkte
+      expect(verh(f.focus, f.focusInnen), "focus/focusInnen").toBeGreaterThanOrEqual(3);
+      const knopf = [...k.akzentFlaeche.matchAll(/#[0-9a-f]{6}(?![0-9a-f])/gi)].map((x) => x[0]);
+      for (const s of [f.accent, f.accentHi, f.accentDeep, f.marke, ...knopf]) {
+        // mindestens einer der beiden Ringe hebt sich von der Akzentfläche ab (hell: weißer Innenring; dunkel: das helle Blau)
+        expect(Math.max(verh(f.focusInnen, s), verh(f.focus, s)), `Fokus auf ${s}`).toBeGreaterThanOrEqual(3);
+      }
+      // Ein eigener Ton: weder Akzent/Marke (Kupfer, Amber) noch Warngelb
+      for (const a of ["accent", "marke", "accentHi", "warn"]) expect(farbtonAbstand(f.focus, f[a]), `focus/${a}`).toBeGreaterThanOrEqual(MIN_ABSTAND.akzentSignal);
+    });
+    it(`${t}: Akzent als Schrift auf der Glasfüllung >= 4,5:1 (Links und aktive Einträge auf Karten)`, () => {
+      for (const grund of [...stuetzen, f.bg]) for (const fuell of lineareFarben(k.glasStark)) {
+        expect(verh(f.accent, decke(fuell, grund)), `accent über ${grund}`).toBeGreaterThanOrEqual(4.5);
+      }
+    });
+  }
+});
+
+/* ==========================================================================
+   Dienstfarben der Mandanten (Entscheidung 7): #017070 und alle Farben der Vorlagen, Seeds und Fixtures
+   bleiben als Schrift auf der Tönung lesbar (schichtTon/lesbar), in beiden Themes und auf allen Zellenflächen.
+   ========================================================================== */
+import { createElement as hEl } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { C, C_HELL, C_DUNKEL } from "../src/farben.js";
+import { Planzelle } from "../src/ui/bausteine.jsx";
+import { dunkelSetzen } from "../src/ui/thema.js";
+import { schichtTon, schichtFlaeche } from "../src/lib/abdunkeln.js";
+
+describe("Dienstfarben der Mandanten bleiben lesbar (beide Themes, alle Zellenflächen)", () => {
+  const QUELLEN = ["src/lib/fachlogik.js", "src/lib/mandant-anlage.js", "src/lib/rollen.js", "server/lib/leerbetrieb.mjs", "server/lib/branchen.mjs",
+    "server/lib/engine/plan.mjs", "pruefungen/fixtures/zeit-b-altdaten.json", "werkzeug/pilot-seeds.mjs"];
+  const FARBEN = [...new Set(QUELLEN.flatMap((q) => (lies(q).match(/farbe"?: *"(#[0-9a-fA-F]{6})"/g) || []).map((s) => s.match(/#[0-9a-fA-F]{6}/)[0].toUpperCase())))].sort();
+  const DECKKRAFT = 0x1c / 255;
+  const mische = (farbe, grund, a) => "#" + rgbVon(farbe).map((c, i) => Math.round(c * a + rgbVon(grund)[i] * (1 - a)).toString(16).padStart(2, "0")).join("");
+  const mitThema = (dunkel, fn) => {
+    const alt = { ...C };
+    try { Object.assign(C, dunkel ? C_DUNKEL : C_HELL); dunkelSetzen(dunkel); return fn(); }
+    finally { dunkelSetzen(false); Object.assign(C, alt); }
+  };
+  const schrift = (farbe) => /color:(#[0-9a-f]{6})/i.exec(renderToStaticMarkup(hEl(Planzelle, { da: { kurz: "N", name: "Nachtdienst", farbe }, unten: "1 ab" })))[1];
+
+  it("die Quellen liefern die Standardfarbe #017070 und mindestens 15 verschiedene Dienstfarben", () => {
+    expect(FARBEN).toContain("#017070");
+    expect(FARBEN.length).toBeGreaterThanOrEqual(15);
+  });
+  for (const dunkel of [false, true]) {
+    it(`${dunkel ? "dunkel" : "hell"}: Schrift der Planzelle >= 4,5:1 auf der Tönung über Karte, Grund, Stillfläche und Heute (alle ${FARBEN.length} Farben)`, () => {
+      mitThema(dunkel, () => {
+        const p = T.v4AlsAltePalette(dunkel ? "dunkel" : "hell");
+        const flaechen = { Karte: p.flaeche, Grund: p.bg, Still: p.flaecheStill, Heute: p.accentLight };
+        for (const farbe of FARBEN) {
+          const s = schrift(farbe);
+          for (const [n, g] of Object.entries(flaechen)) {
+            expect(verh(s, mische(farbe, g, DECKKRAFT)), `${farbe} -> ${s} auf ${n}`).toBeGreaterThanOrEqual(4.5);
+          }
+        }
+      });
+    });
+    it(`${dunkel ? "dunkel" : "hell"}: die Standardfarben Früh, Spät, Nacht erscheinen in den Schichttönen der Palette`, () => {
+      mitThema(dunkel, () => {
+        const f = T.V4_FARBEN[dunkel ? "dunkel" : "hell"];
+        expect(schichtTon("#1D4ED8")).toBe(f.frueh); expect(schichtTon("#B03A0A")).toBe(f.spaet); expect(schichtTon("#7C3AED")).toBe(f.nacht);
+        expect(schichtFlaeche("#1D4ED8")).toBe(f.fruehFlaeche); expect(schichtFlaeche("#B03A0A")).toBe(f.spaetFlaeche); expect(schichtFlaeche("#7C3AED")).toBe(f.nachtFlaeche);
+        expect(schichtTon("#017070")).not.toBe(undefined);
+      });
+    });
+  }
+});

@@ -49,58 +49,67 @@
    auf dunklem Petrol.
    ========================================================================== */
 
-export const V4_TOKENS_VERSION = 3;
+export const V4_TOKENS_VERSION = 4;
 
 /* Farbtöne je Erscheinungsbild. Schlüssel = semantischer Name. */
 export const V4_FARBEN = {
+  /* Crystal 1.5 Light (Version 4). Werte aus dem Paket (Patch/vorschau), Abweichungen und Vorschläge: Abschnitt
+     „Crystal-Wertwechsel“ im Kopf dieser Datei und ~/.local/share/centric-vertraulich/stabil/crystal/token-mapping.md. */
   hell: {
-    bg: "#d9e4e8", flaeche: "#ffffff", flaecheStill: "#f1f5f6",
-    text: "#0e1a1f", dim: "#334249", aus: "#58676f",
-    akzentAufDunkel: "#3fbfbf",                /* Akzent auf der dunklen Seitenleiste (hero), 5,9:1 dort */
-    line: "#dce4e7", lineSoft: "#e6edef", lineStark: "#80919a",
-    steuer: "#71848e",                       /* Rand von Bedienelementen, >= 3:1 */
-    accent: "#017070", accentHi: "#015757", accentDeep: "#015757",
-    accentLight: "#dff0f0", aufAkzent: "#ffffff",
-    marke: "#017070",
-    ok: "#0e6b45", warn: "#955410", danger: "#b1291d", info: "#1f4e99",
-    okLight: "#dfefe7", warnLight: "#ffebd6", dangerLight: "#fbe4e0", infoLight: "#dfeafb",
-    focus: "#ac670e",
-    sidebar: "#06363d", sidebarTief: "#042a30",
-    frueh: "#1f4e99", fruehFlaeche: "#dfeafb", spaet: "#8a420c", spaetFlaeche: "#fce7d4",
-    nacht: "#463696", nachtFlaeche: "#e8e2fa",
-    akzent1: "#dff0f0", akzent2: "#e4edf1", akzent3: "#ffe0c0", akzent4: "#eceaf3", akzent5: "#dfefe7",
+    bg: "#f3e4d9", flaeche: "#fffaf6", flaecheStill: "#f5e6dc",
+    text: "#281610", dim: "#64483c", aus: "#796258",
+    akzentAufDunkel: "#ffcdab",                /* Akzent auf der dunklen Seitenleiste (sidebar), >= 3:1 dort */
+    line: "#ddc7ba", lineSoft: "#e9d8cd", lineStark: "#ae9384",
+    steuer: "#957a6c",                       /* Rand von Bedienelementen, >= 3:1 */
+    accent: "#933c16", accentHi: "#a83e0d", accentDeep: "#62230d",
+    accentLight: "#ffe0c9", aufAkzent: "#fffdfb",
+    marke: "#a44317",
+    /* Signal (Rot = kritisch/Unterbesetzung, Gelb = Prüfbedarf, Grün = erfüllt, Info neutral): eigene Töne, im Farbton vom
+       Kupfer-Akzent getrennt (Vorschlag zur Sichtabnahme; Paketwerte: warn #764800, danger #a51f28 lagen 17 bis 28 Grad am Akzent). */
+    ok: "#0e653f", warn: "#69580d", danger: "#a6204b", info: "#016172",
+    okLight: "#d8f3df", warnLight: "#fff0b3", dangerLight: "#ffdde3", infoLight: "#d7eef2",
+    focus: "#2f56a1", focusInnen: "#fffaf6",   /* Fokusring bewusst blau (eigener Ton, Betreiberentscheidung DS-F1 A), innen ein zweiter Ring in focusInnen: auf Akzent-, Glas- und dunklen Flächen trägt mindestens einer der beiden >= 3:1 (Vorschlag zur Sichtabnahme) */
+    sidebar: "#3d211b", sidebarTief: "#241317",
+    /* Schicht: Früh Blau wie bisher; Nacht Violett (Farbton 292 statt 285, 33 Grad von Früh); Spät Pflaume statt Orangebraun
+       (Orangebraun = Akzent). Vorschlag zur Sichtabnahme. */
+    frueh: "#1f4e99", fruehFlaeche: "#dfeafb", spaet: "#854078", spaetFlaeche: "#f7e3f0",
+    nacht: "#6049a3", nachtFlaeche: "#e8e2fa",
+    akzent1: "#ffe0c9", akzent2: "#efe0d4", akzent3: "#e9e4f5", akzent4: "#dcebf2", akzent5: "#dcefe3",
   },
+  /* Crystal 1.5 Midnight Amber (Version 4). */
   dunkel: {
-    bg: "#0b1418", flaeche: "#121e23", flaecheStill: "#18262c",
-    text: "#e8f1f3", dim: "#c2d0d4", aus: "#7a8e95",
-    akzentAufDunkel: "#3fbfbf",
-    line: "#22343b", lineSoft: "#1b2a30", lineStark: "#6d8189",
-    steuer: "#74888f",                       /* eine Stufe heller als --leise: Bedienrand vor der Trennlinie */
-    accent: "#3fbfbf", accentHi: "#8fe3e3", accentDeep: "#8fe3e3",
-    accentLight: "#13292c", aufAkzent: "#04201f",
-    marke: "#3fbfbf",
-    ok: "#4ade9b", warn: "#f0b060", danger: "#f5958a", info: "#a2c3f6",
-    okLight: "#0f2620", warnLight: "#2a2013", dangerLight: "#341613", infoLight: "#16243a",
-    focus: "#ffd77b",
-    sidebar: "#0f3238", sidebarTief: "#070f12",
-    frueh: "#a2c3f6", fruehFlaeche: "#16243a", spaet: "#f2b784", spaetFlaeche: "#33230f",
+    bg: "#060b13", flaeche: "#101b2c", flaecheStill: "#18263c",
+    text: "#f7f9ff", dim: "#c2cede", aus: "#a0b0c9",
+    akzentAufDunkel: "#ffda8b",
+    line: "#34455d", lineSoft: "#24344a", lineStark: "#5b7598",
+    steuer: "#8199bb",                       /* Bedienrand vor der Trennlinie */
+    accent: "#ffd88c", accentHi: "#ffe4b4", accentDeep: "#ffb56a",
+    accentLight: "#33241a", aufAkzent: "#101520",
+    marke: "#ffb066",
+    /* Signal: kräftige Töne statt der Pastelle des Pakets (ok #baffd1, warn #ffea8b, danger #ffd1c9 waren Tönungen;
+       warn lag 14 Grad, focus 2 Grad am Akzent #ffd88c). Vorschlag zur Sichtabnahme. */
+    ok: "#62d99c", warn: "#ecee55", danger: "#ff7d76", info: "#70cce0",
+    okLight: "#082419", warnLight: "#3b3611", dangerLight: "#521f29", infoLight: "#12343f",
+    focus: "#8dc2ff", focusInnen: "#060b13",
+    sidebar: "#111e2f", sidebarTief: "#080c13",
+    frueh: "#a2c3f6", fruehFlaeche: "#16243a", spaet: "#f08cc4", spaetFlaeche: "#3a1b31",
     nacht: "#beb2f6", nachtFlaeche: "#231e3c",
-    akzent1: "#13292c", akzent2: "#152a33", akzent3: "#2a2013", akzent4: "#1e1b2c", akzent5: "#0f2620",
+    akzent1: "#3a2a1d", akzent2: "#1d2b44", akzent3: "#2b2542", akzent4: "#17353b", akzent5: "#1c3a2e",
   },
 };
 
 /* Glas: nur für Navigation, Dialoge und Karten (Referenz --glas). `grund` ist
    die opake Rückfalloberfläche (kein backdrop-filter, reduzierte Transparenz). */
 export const V4_GLAS = {
-  hell: { flaeche: "rgba(255,255,255,.82)", rand: "rgba(14,26,31,.10)", grund: "#ffffff" },
-  dunkel: { flaeche: "rgba(18,30,35,.82)", rand: "rgba(232,241,243,.10)", grund: "#121e23" },
-  weichzeichner: "14px",
+  hell: { flaeche: "rgba(255,250,246,.83)", rand: "rgba(87,42,18,.18)", grund: "#fffaf6" },
+  dunkel: { flaeche: "rgba(16,27,44,.84)", rand: "rgba(213,230,255,.28)", grund: "#101b2c" },
+  weichzeichner: "19px",
 };
 
 /* Verlauf hinter der Titelzone (Referenz --verlauf-a/b/c); nur `text` und `dim` liegen darauf. */
 export const V4_VERLAUF = {
-  hell: { a: "rgba(2,160,160,.34)", b: "rgba(80,232,244,.16)", c: "rgba(2,52,65,.14)" },
-  dunkel: { a: "rgba(63,191,191,.22)", b: "rgba(80,232,244,.08)", c: "rgba(127,224,224,.10)" },
+  hell: { a: "rgba(255,181,125,.18)", b: "rgba(215,155,130,.08)", c: "rgba(120,169,231,.12)" },
+  dunkel: { a: "rgba(116,172,255,.12)", b: "rgba(255,161,66,.08)", c: "rgba(48,86,138,.20)" },
 };
 
 /* Ebenen: karte (E2), hoch (E3, Karte im Hover), blatt (E5, Blatt und Menü),
@@ -109,10 +118,10 @@ export const V4_VERLAUF = {
    Version 2: karte nach der Referenz (--schatten). hoch bleibt: --schatten2 der Referenz ist in der kräftigsten
    Schicht schwächer als die bisherige Hover-Kante (V4-3b Einstieg, „nicht schwächer“). */
 export const V4_SCHATTEN = {
-  hell: { karte: "0 1px 2px rgba(7,19,23,.04), 0 8px 22px rgba(7,19,23,.05)",
-    hoch: "0 4px 12px -2px rgba(7,30,34,.10), 0 16px 32px -12px rgba(7,30,34,.14)",
-    blatt: "0 20px 48px rgba(7,30,34,.20)",
-    toast: "0 12px 32px rgba(7,30,34,.28)",
+  hell: { karte: "0 1px 2px rgba(60,28,12,.05), 0 8px 22px rgba(60,28,12,.07)",
+    hoch: "0 4px 12px -2px rgba(60,28,12,.10), 0 16px 32px -12px rgba(60,28,12,.15)",
+    blatt: "0 20px 48px rgba(49,26,22,.22)",
+    toast: "0 12px 32px rgba(49,26,22,.30)",
     regler: "0 1px 2px rgba(0,0,0,.2)", schublade: "0 0 40px rgba(0,0,0,.3)" },
   dunkel: { karte: "0 0 0 1px rgba(255,255,255,.05)", hoch: "0 1px 2px rgba(0,0,0,.30)",
     blatt: "0 20px 48px rgba(0,0,0,.55)", toast: "0 12px 32px rgba(0,0,0,.5)",
@@ -149,7 +158,7 @@ const V4_AVATAR_SCHLUESSEL = [
 export const v4AvatarPaare = (thema) =>
   V4_AVATAR_SCHLUESSEL.map(([flaeche, schrift]) => [V4_FARBEN[thema][flaeche], V4_FARBEN[thema][schrift]]);
 
-export const V4_UEBERLAGERUNG = { hell: "rgba(7,30,34,.40)", dunkel: "rgba(0,0,0,.60)" };
+export const V4_UEBERLAGERUNG = { hell: "rgba(49,26,22,.40)", dunkel: "rgba(0,0,0,.60)" };
 
 export const V4_RADIEN = { klein: "8px", mittel: "12px", gross: "18px", pille: "999px" };
 
@@ -163,8 +172,9 @@ export const V4_RADIUS_KACHEL = "24px";
 export const V4_ABSTAND = { 0: "0px", 1: "4px", 2: "8px", 3: "12px", 4: "16px", 5: "24px", 6: "32px", 7: "48px", 8: "64px" };
 
 export const V4_SCHRIFT = {
-  /* Instrument Sans (OFL 1.1), selbst gehostet: src/schrift.css, Dateien in src/schrift/ (Version 2; vorher Inter). */
-  familie: "'Instrument Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, system-ui, sans-serif",
+  /* Betreiberentscheidung O6 A (16.12.2026): Geist (OFL 1.1, lokal, src/crystal15/Geist.woff2 mit Lizenztext Geist-OFL.txt,
+     @font-face aus v4SchriftStil()) ist die erste Familie; Instrument Sans (src/schrift.css) bleibt die lokale Rückfallschrift. */
+  familie: "Geist, 'Instrument Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, system-ui, sans-serif",
   /* Größe / Zeilenhöhe */
   klein: ["12.5px", "1.5"], text: ["14.5px", "1.55"], gross: ["17px", "1.5"],
   titel: ["22px", "1.25"], anzeige: ["30px", "1.15"],
@@ -187,7 +197,7 @@ export const V4_FARBGRUPPEN = {
   flaeche: ["bg", "flaeche", "flaecheStill", "sidebar", "sidebarTief"],
   text: ["text", "dim", "aus"],
   linie: ["line", "lineSoft", "lineStark", "steuer"],
-  akzent: ["accent", "accentHi", "accentDeep", "accentLight", "aufAkzent", "marke", "akzentAufDunkel", "focus"],
+  akzent: ["accent", "accentHi", "accentDeep", "accentLight", "aufAkzent", "marke", "akzentAufDunkel", "focus", "focusInnen"],
   signal: ["ok", "warn", "danger", "info", "okLight", "warnLight", "dangerLight", "infoLight"],
   schicht: ["frueh", "fruehFlaeche", "spaet", "spaetFlaeche", "nacht", "nachtFlaeche"],
   kachel: ["akzent1", "akzent2", "akzent3", "akzent4", "akzent5"],
@@ -195,7 +205,9 @@ export const V4_FARBGRUPPEN = {
 
 /* Crystal: Hintergrund, Glas, Kante und Reflex als eigene Gruppe, damit crystal.css keinen Farbwert braucht (Variablen
    --c15-…, erzeugt in stil.js). Alle Werte sind CSS-Werte; Reihenfolge der Ebenen von oben nach unten.
-     grund       Seitenhintergrund (feststehend hinter dem Glas: räumliche Trennung Hintergrund/Glas)
+     grund       Seitenhintergrund (feststehend hinter dem Glas: räumliche Trennung Hintergrund/Glas);
+                 grundStuetzen = die deckenden Stützfarben (halbtransparente Reflexfarben des Hintergrunds prüft der Test im
+                 schlechtesten Fall über jeder deckenden Stützfarbe)
      glas        Glasfläche normal, glasLeicht (dekorativ, wenig Text), glasStark (viel Text, fast deckend)
      licht       Rand der Glasfläche (hell)
      kopf        Fläche der Kopf- und Tableiste
@@ -208,7 +220,7 @@ export const V4_FARBGRUPPEN = {
 export const V4_CRYSTAL = {
   hell: {
     grund: "radial-gradient(ellipse at 86% 16%, #ffb68495, transparent 37%), radial-gradient(ellipse at 6% 79%, #cbd9ee, transparent 48%), linear-gradient(152deg, #e1e6f4, #f8eae1 49%, #f0b793)",
-    grundStuetzen: ["#ffb684", "#cbd9ee", "#e1e6f4", "#f8eae1", "#f0b793"],
+    grundStuetzen: ["#cbd9ee", "#e1e6f4", "#f8eae1", "#f0b793"],
     glas: "radial-gradient(ellipse 52% 64% at 92% 6%, #fffef888, transparent), linear-gradient(138deg, #fffdfaeb, #fffcf8aa 58%, #fff5eece)",
     glasLeicht: "linear-gradient(138deg, #fffdfa99, #fffcf866 58%, #fff5ee80)",
     glasStark: "linear-gradient(138deg, #fffdfaf5, #fffcf8e6 58%, #fff5eef0)",
@@ -220,8 +232,8 @@ export const V4_CRYSTAL = {
     glanz: "#ffb26c3d", glanzHell: "#ffffff99",
   },
   dunkel: {
-    grund: "radial-gradient(ellipse 28% 42% at 98% 17%, #f7894963, transparent), radial-gradient(ellipse 44% 49% at 14% 94%, #37548c9c, transparent), radial-gradient(ellipse 53% 24% at 56% -4%, #293954, transparent), linear-gradient(150deg, #111d31, #060b13 54%, #121d32)",
-    grundStuetzen: ["#f78949", "#37548c", "#293954", "#111d31", "#060b13", "#121d32"],
+    grund: "radial-gradient(ellipse 28% 42% at 98% 17%, #f7894949, transparent), radial-gradient(ellipse 44% 49% at 14% 94%, #37548c9c, transparent), radial-gradient(ellipse 53% 24% at 56% -4%, #293954, transparent), linear-gradient(150deg, #111d31, #060b13 54%, #121d32)",
+    grundStuetzen: ["#293954", "#111d31", "#060b13", "#121d32"],
     glas: "radial-gradient(ellipse 54% 46% at 1% 0%, #9ccdff22, transparent), linear-gradient(142deg, #1d3047bb, #0b1423cb 51%, #182b42c7)",
     glasLeicht: "linear-gradient(142deg, #1d304788, #0b142388 51%, #182b4288)",
     glasStark: "linear-gradient(142deg, #1d3047ee, #0b1423f2 51%, #182b42ec)",

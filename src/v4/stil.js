@@ -84,7 +84,10 @@ export const v4Komponenten = () => `
 /* Fokus: überall sichtbar, nie nur Farbe — Ring mit Abstand */
 html[data-v4-aktiv] :focus-visible,
 .v4-karte :focus-visible, .v4-dialog :focus-visible{
-  outline:var(--v4-fokus-breite) solid var(--v4-focus); outline-offset:var(--v4-fokus-abstand);}
+  outline:var(--v4-fokus-breite) solid var(--v4-focus); outline-offset:var(--v4-fokus-abstand);
+  box-shadow:0 0 0 var(--v4-fokus-abstand) var(--v4-focus-innen);}
+/* Zweiter Ring (DS-F1 A): Der Fokus ist ein eigener Ton (blau, nie Amber/Kupfer) und trägt innen einen zweiten Ring in
+   --v4-focus-innen; auf Akzent-, Glas- und dunklen Flächen erreicht mindestens einer der beiden 3:1. */
 
 /* Karte. Glas nur als ausdrückliche Variante, sonst opake Fläche. */
 .v4-karte{background:var(--v4-flaeche); color:var(--v4-text); border:1px solid var(--v4-line);

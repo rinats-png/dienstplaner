@@ -23,7 +23,8 @@ export const V4_APP_KLASSEN = [
 export const v4AppStil = () => `
 /* ---- V4 Oberflächenschicht (Phase 2) ---- */
 html[data-v4-app] :focus-visible{
-  outline:var(--v4-fokus-breite) solid var(--v4-focus); outline-offset:var(--v4-fokus-abstand);}
+  outline:var(--v4-fokus-breite) solid var(--v4-focus); outline-offset:var(--v4-fokus-abstand);
+  box-shadow:0 0 0 var(--v4-fokus-abstand) var(--v4-focus-innen);}
 
 /* Inhalt: auf schmalen Breiten ohne Überlauf (Innenabstand zählt zur Breite) */
 html[data-v4-app] main.bereich{box-sizing:border-box; max-width:100%; min-width:0;}
