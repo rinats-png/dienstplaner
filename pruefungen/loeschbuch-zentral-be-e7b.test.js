@@ -118,7 +118,10 @@ describe("Zentrale Prüfung sitzungsRaumTor (Einheit)", () => {
   it("Schalter an: Betreiber ohne Raum geht vorbei; Sitzung ohne Raumkennung oder fehlende Sitzung: 503 (fail-closed)", async () => {
     an();
     try {
+      /* Auch wenn die Kennung des Betreibers als gelöschter Raum im Buch stünde, geht er vorbei; dieselbe Kennung bei einer Leitung: 503. */
+      expect((await L.loeschungenVermerken(laden(), [{ art: "raum", raum: "betreiber-raum" }])).geschrieben).toBe(true);
       expect(await L.sitzungsRaumTor(laden(), { rolle: "betreiber", bestand: "betreiber-raum" })).toBeNull();
+      expect((await L.sitzungsRaumTor(laden(), { rolle: "leitung", bestand: "betreiber-raum" }))?.status).toBe(503);
       for (const s of [null, undefined, { rolle: "leitung" }, { rolle: "leitung", bestand: "" }, { rolle: "leitung", bestand: 7 }]) {
         const t = await L.sitzungsRaumTor(laden(), s);
         expect(t, JSON.stringify(s)).toBeInstanceOf(Response);

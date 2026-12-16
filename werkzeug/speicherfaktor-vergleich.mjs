@@ -73,9 +73,9 @@ export function alsText(e) {
   for (const g of e.groessen) z.push(`  ${z1(g.bestandMB).padEnd(12)}${f.map((x) => g.entscheidung[x].padEnd(12)).join("")}`);
   if (e.messungen.length) {
     z.push("", `Messwerte (Reserve am Rand der Annahme, Ziel ${proz(e.reserveZiel)}):`,
-      `  ${"Aktion".padEnd(22)}${"Bestand".padEnd(9)}${"Spitze".padEnd(9)}${"v".padEnd(7)}${f.map((x) => `Faktor ${x}`.padEnd(16)).join("")}kleinster Faktor`);
+      `  ${"Aktion".padEnd(30)}${"Bestand".padEnd(9)}${"Spitze".padEnd(9)}${"v".padEnd(7)}${f.map((x) => `Faktor ${x}`.padEnd(16)).join("")}kleinster Faktor`);
     for (const m of e.messungen)
-      z.push(`  ${String(m.aktion).padEnd(22)}${z1(m.bestandMB).padEnd(9)}${z1(m.spitzeMB).padEnd(9)}${m.verhaeltnis.toFixed(2).padEnd(7)}`
+      z.push(`  ${String(m.aktion).padEnd(30)}${z1(m.bestandMB).padEnd(9)}${z1(m.spitzeMB).padEnd(9)}${m.verhaeltnis.toFixed(2).padEnd(7)}`
         + f.map((x) => `${proz(m.jeFaktor[x].reserveAmRand)}${m.jeFaktor[x].sicher ? "" : " (!)"}`.padEnd(16)).join("") + m.mindestFaktor.toFixed(2));
     z.push(`  größtes Verhältnis v: ${e.verhaeltnisMax.toFixed(2)}; kleinster Faktor mit Reserve ${proz(e.reserveZiel)}: ${e.mindestFaktorGesamt.toFixed(2)}`,
       "  (!) = Reserve unter dem Ziel (negativ: Absturz statt Absage möglich)");
