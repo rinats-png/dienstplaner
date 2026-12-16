@@ -39,7 +39,7 @@ import { importAn, planmusterAn } from "../lib/schalter.mjs";
 import { bremse, kennung, herkunft, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
-import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
+import { sitzungsRaumTor, loeschbuchAn } from "../lib/loeschbuch.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { eigenerMandant, wirksameRolle, darf } from "../lib/rechte.mjs";
 /* W5: eine Regel mit der Oberfläche (Knopf „Importieren“) — deckungsgleich mit Matrix und Schreibumfang (import-recht-w5.test.js). */
@@ -157,6 +157,9 @@ async function behandeln(req, anteil) {
     const tor = await sitzungsRaumTor(store, lese.sitzung);
     if (tor) return tor;
     const s0 = lese.sitzung;
+    /* Opus-Review A3: Hat das Tor geprüft (Schalter an, Raum der Sitzung), gilt nicht der Bestand, den der Lader VOR dem Tor gelesen hat:
+       Wendete ein anderer Aufruf dazwischen Löschungen an, wäre er veraltet. Neu lesen (die Lesegrenze ist schon belegt). */
+    if (gelesen !== undefined && s0.rolle !== "betreiber" && loeschbuchAn()) gelesen = await bestandLesenStreng(store, s0.bestand);
     if (gelesen === undefined) await lesen(s0);
     const bestand = gelesen && gelesen.bestand;
     const s = s0.rolle === "betreiber" || s0.person === null || s0.person === undefined ? s0 : { ...s0, rolle: wirksameRolle(s0, bestand) };

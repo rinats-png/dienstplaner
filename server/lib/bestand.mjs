@@ -635,8 +635,9 @@ export const GANZER_STAND_FAKTOR = 2.1;
 export async function platzFuerGanzenStand(store, raum, { faktor = GANZER_STAND_FAKTOR } = {}) {
   const h = LESEGRENZE.heap ? LESEGRENZE.heap() : v8.getHeapStatistics();
   const bytes = await raumGroesse(store, raum);
-  /* P1-A1: Ein ungültiger Faktor (0, negativ, NaN, null, Text) darf die Absage nie abschalten (fail-open): dann gilt die Vorgabe. */
-  const f = typeof faktor === "number" && Number.isFinite(faktor) && faktor > 0 ? faktor : GANZER_STAND_FAKTOR;
+  /* P1-A1: Ein ungültiger Faktor (0, negativ, NaN, null, Text) darf die Absage nie abschalten (fail-open): dann gilt die Vorgabe.
+     Opus-Review A4: Auch ein gültiger Faktor darf die Bremse nur verschärfen, nie lockern (kleiner als die Vorgabe zählt als Vorgabe). */
+  const f = typeof faktor === "number" && Number.isFinite(faktor) && faktor > 0 ? Math.max(faktor, GANZER_STAND_FAKTOR) : GANZER_STAND_FAKTOR;
   if (!bytes || bytes * f <= h.heap_size_limit) return;
   /* zuGross: dauerhafte Bedingung (Größe gegen Grenze), kein vorübergehender Engpass — ein neuer Versuch hilft nicht. */
   throw Object.assign(new Error(`${raum}: Bestand zu groß für den Speicher`), { code: KORREKTUR_SPEICHER, zuGross: true });

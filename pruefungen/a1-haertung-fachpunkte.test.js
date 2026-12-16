@@ -36,13 +36,22 @@ describe("BE-E6: ein ungültiger Faktor schaltet die Absage nie ab", () => {
       expect(await urteil(zuGross, grenze, { faktor }), `faktor=${String(faktor)}`).toBe("503");
     }
   });
-  it("ein gültiger Faktor wirkt weiter (2,3 sagt im Fenster ab, 1,5 nimmt an); fehlende Angabe oder undefined: Vorgabe", async () => {
+  it("ein strengerer Faktor wirkt weiter (2,3 sagt im Fenster ab); fehlende Angabe oder undefined: Vorgabe", async () => {
     const grenze = 1000 * MB;
     const imFenster = Math.floor(((grenze / 2.1) + (grenze / 2.3)) / 2);
     expect(await urteil(imFenster, grenze)).toBe("angenommen");
     expect(await urteil(imFenster, grenze, { faktor: undefined })).toBe("angenommen");
     expect(await urteil(imFenster, grenze, { faktor: 2.3 })).toBe("503");
-    expect(await urteil(imFenster, grenze, { faktor: 1.5 })).toBe("angenommen");
+  });
+  it("A4 (Opus-Review): ein Faktor unter der Vorgabe (1,5; 0,5; 1e-9) ist nie milder als 2,1; über der Vorgabe nur strenger", async () => {
+    const grenze = 1000 * MB, zuGross = Math.ceil((grenze / GANZER_STAND_FAKTOR) * 1.05);
+    /* Die frühere Erwartung „1,5 nimmt im Fenster an“ war falsch: Der Parameter darf die Speicherbremse nie lockern. */
+    for (const faktor of [1.5, 1, 0.5, 1e-9, 2.09]) {
+      expect(await urteil(zuGross, grenze, { faktor }), `faktor=${faktor}: über der Schwelle der Vorgabe`).toBe("503");
+    }
+    const imFenster = Math.floor(((grenze / 2.1) + (grenze / 2.3)) / 2);
+    for (const faktor of [1.5, 1e-9]) expect(await urteil(imFenster, grenze, { faktor }), `faktor=${faktor}: im Fenster wie die Vorgabe`).toBe("angenommen");
+    expect(await urteil(imFenster, grenze, { faktor: 2.3 })).toBe("503");
   });
 });
 
@@ -185,6 +194,133 @@ describe("BE-E7b Wettlauf: Eine vor dem Anwenden gelesene Sitzung ist veraltet, 
   });
 });
 
+/* ------------------------------------------------------------------ Opus-Review A1/A2 ----------------------------- */
+describe("Opus-Review A2: eine neue Löschung setzt nie die Stand-Marke eines Raums, der keine hat (vorbestehend seit S-4)", () => {
+  const standLesen = (raum) => laden().get(L.LOESCHBUCH_STAND(raum), { type: "json" });
+  const anonym = async (raum, id) => (await B.bestandLesenStreng(laden(), raum)).bestand.mandanten[0].personen.find((p) => p.id === id).anonym === true;
+  it("Wiederherstellung ohne Marke, dann eine zweite Löschung vor der ersten Freigabe: die Marke fehlt weiter, die erste Löschung wird angewandt", async () => {
+    an();
+    const raum = neuerRaum();
+    await wiederhergestellt(raum);                                    // Buch kennt m1, Ablage trägt den alten Stand, Marke fehlt
+    expect(await standLesen(raum)).toBeNull();
+    expect((await L.loeschungenVermerken(laden(), [{ art: "loeschlauf", raum, mandantId: "m-a", tag: "2026-12-01" }])).geschrieben).toBe(true);
+    expect(await standLesen(raum), "keine Marke „vollständig angewandt“ ohne vorherige Prüfung").toBeNull();
+    const t = await L.sitzungsRaumTor(laden(), { rolle: "leitung", bestand: raum });
+    expect(t?.status, "die erste Freigabe wendet an").toBe(503);
+    expect(await anonym(raum, "m1"), "m1 ist anonymisiert, nicht wieder ausgeliefert").toBe(true);
+    expect(await L.sitzungsRaumTor(laden(), { rolle: "leitung", bestand: raum })).toBeNull();
+  });
+  it("Marke vorhanden und passend: sie wird hochgezählt (Verhalten unverändert); vorhanden und unpassend: sie bleibt", async () => {
+    an();
+    const raum = neuerRaum();
+    await B.bestandSchreiben(laden(), raum, bestand(false), { durch: "Pruefung" });
+    expect(await L.sitzungsRaumTor(laden(), { rolle: "leitung", bestand: raum })).toBeNull();      // legt die Marke an (Buch ohne Einträge des Raums)
+    const m0 = await standLesen(raum);
+    expect(m0).toMatchObject({ n: 0 });
+    expect((await L.loeschungenVermerken(laden(), [{ art: "loeschlauf", raum, mandantId: "m-a", tag: "2026-12-02" }])).geschrieben).toBe(true);
+    expect(await standLesen(raum)).toMatchObject({ n: 1 });
+    /* unpassend: die Marke steht hinter dem Buch (Ablage zurückgelegt): bleibt, die nächste Freigabe wendet an */
+    await laden().setJSON(L.LOESCHBUCH_STAND(raum), { id: (await standLesen(raum)).id, n: 0 });
+    expect((await L.loeschungenVermerken(laden(), [{ art: "loeschlauf", raum, mandantId: "m-a", tag: "2026-12-03" }])).geschrieben).toBe(true);
+    expect(await standLesen(raum)).toMatchObject({ n: 0 });
+  });
+});
+
+describe("Opus-Review A1: Nachzügler mit neuerem Buchstand dürfen nach dem Warten nicht „frei“ bekommen", () => {
+  const person2 = (id, an) => person(id, "mitarbeiter", an);
+  const best2 = (anonymIds) => ({ version: 9, stand: 1, session: null, mandanten: [{
+    id: "m-a", name: "Testbetrieb Geheimname", status: "aktiv", tarif: "pro", einheiten: [{ id: "e1", name: "WB1" }], standorte: [],
+    dienstarten: [{ id: "F", name: "F", start: "06:00", ende: "14:00" }], abweichungen: {}, anfragen: [], notrufe: [], nachrichten: [], dienstbuch: [],
+    abwesenheiten: [], personen: [person("l", "leitung"), person2("m1", anonymIds.includes("m1")), person2("m2", anonymIds.includes("m2"))] }] });
+  const anonymIds = async (raum) => (await B.bestandLesenStreng(laden(), raum)).bestand.mandanten[0].personen.filter((p) => p.anonym === true).map((p) => p.id).sort();
+  const gesetzt = (p) => Promise.race([p.then(() => true), new Promise((ok) => setTimeout(() => ok(false), 250))]);
+
+  /** Ein Store, dessen Lesen der Stand-Marke (nach dem Lesen) warten kann: der Abgleich des ersten Aufrufs bleibt dort stehen. */
+  const toreStore = () => {
+    const tor = { an: true, erreicht: false, frei: null };
+    const bereit = new Promise((ok) => { tor.frei = ok; });
+    const store = new Proxy(laden(), { get: (t, k) => {
+      if (k === "get") return async (key, ...rest) => {
+        const v = await t.get(key, ...rest);
+        if (tor.an && String(key).startsWith("loeschbuch:stand:")) { tor.erreicht = true; await bereit; }
+        return v;
+      };
+      const v = Reflect.get(t, k);
+      return typeof v === "function" ? v.bind(t) : v;
+    } });
+    return { store, tor };
+  };
+  const warteBis = async (f) => { for (let i = 0; i < 200 && !f(); i++) await new Promise((ok) => setTimeout(ok, 10)); expect(f()).toBe(true); };
+
+  it("Buchwechsel während des laufenden Abgleichs: alle Nachzügler warten auf den Lauf, jeder bekommt 503, keiner „frei“; beide Löschungen sind danach angewandt", async () => {
+    an();
+    const raum = neuerRaum();
+    await B.bestandSchreiben(laden(), raum, best2(["m1", "m2"]), { durch: "Pruefung" });
+    expect((await L.loeschungenVermerken(laden(), [{ art: "person", raum, mandantId: "m-a", personId: "m1" }])).geschrieben).toBe(true);
+    await B.bestandSchreiben(laden(), raum, best2([]), { durch: "Pruefung" });        // Wiederherstellung: alter Stand
+    await laden().delete(L.LOESCHBUCH_STAND(raum));
+    const { store, tor } = toreStore();
+    const s = { rolle: "leitung", bestand: raum };
+    const erster = L.sitzungsRaumTor(store, s);                                       // Buchstand 1, steht an der Marke
+    await warteBis(() => tor.erreicht);
+    expect((await L.loeschungenVermerken(laden(), [{ art: "person", raum, mandantId: "m-a", personId: "m2" }])).geschrieben).toBe(true);   // Buchstand 2
+    const nachzuegler = Array.from({ length: 5 }, () => L.sitzungsRaumTor(laden(), s));
+    expect(await gesetzt(Promise.race(nachzuegler)), "die Nachzügler warten auf den laufenden Abgleich (kein paralleles Anwenden)").toBe(false);
+    tor.an = false; tor.frei();
+    const r = await Promise.all([erster, ...nachzuegler]);
+    for (const [i, a] of r.entries()) expect(a?.status ?? "frei", `Aufruf ${i}`).toBe(503);
+    expect(await anonymIds(raum), "m1 (Buchstand 1) und m2 (Buchstand 2) angewandt").toEqual(["m1", "m2"]);
+    expect(await L.sitzungsRaumTor(laden(), s), "danach frei").toBeNull();
+  });
+
+  it("nach dem Warten tritt jeder Nachzügler dem NEUEN Lauf bei oder wartet erneut (kein Aufruf startet ungeprüft einen eigenen)", async () => {
+    an();
+    const raum = neuerRaum();
+    await B.bestandSchreiben(laden(), raum, best2(["m1", "m2"]), { durch: "Pruefung" });
+    expect((await L.loeschungenVermerken(laden(), [{ art: "person", raum, mandantId: "m-a", personId: "m1" }])).geschrieben).toBe(true);
+    await B.bestandSchreiben(laden(), raum, best2([]), { durch: "Pruefung" });
+    await laden().delete(L.LOESCHBUCH_STAND(raum));
+    const { store, tor } = toreStore();
+    const s = { rolle: "leitung", bestand: raum };
+    const erster = L.sitzungsRaumTor(store, s);
+    await warteBis(() => tor.erreicht);
+    expect((await L.loeschungenVermerken(laden(), [{ art: "person", raum, mandantId: "m-a", personId: "m2" }])).geschrieben).toBe(true);
+    const viele = Array.from({ length: 40 }, () => L.sitzungsRaumTor(laden(), s));
+    tor.an = false; tor.frei();
+    const r = await Promise.all([erster, ...viele]);
+    expect(r.filter((a) => !a).length, "keiner frei").toBe(0);
+    expect(r.every((a) => a.status === 503)).toBe(true);
+  });
+});
+
+describe("Opus-Review A3: import liest den Bestand nach dem geprüften Tor neu (nicht den vor dem Tor gelesenen)", () => {
+  it("Schalter an: zwei Lesevorgänge (Lader vor dem Tor, danach neu); Schalter aus: wie bisher genau einer", async () => {
+    const raum = neuerRaum();
+    await B.bestandSchreiben(laden(), raum, bestand(false), { durch: "Pruefung" });
+    const token = await sitz(raum, "leitung", "l");
+    an(); await wege().import(token); aus();   // Marke anlegen (die erste Freigabe liest selbst beim Anwenden)
+    const zaehle = async (an_) => {
+      (an_ ? an : aus)();
+      const spion = vi.spyOn(B, "bestandLesenStreng");
+      try {
+        const r = await wege().import(token);
+        expect(r.status, r.roh).not.toBe(503);
+        expect(r.status, r.roh).not.toBe(401);
+        return spion.mock.calls.filter((c) => c[1] === raum).length;
+      } finally { spion.mockRestore(); aus(); }
+    };
+    expect(await zaehle(false), "Schalter aus: unverändert ein Lesen").toBe(1);
+    expect(await zaehle(true), "Schalter an: nach dem Tor neu gelesen").toBe(2);
+  });
+  it("die Reihenfolge im Quelltext: Sitzung, Tor, dann das erneute Lesen, dann erst Rolle und Mandant", async () => {
+    const q = (await readFile(path.join(process.cwd(), "server/funktionen/import.mjs"), "utf8")).replace(/\/\*[\s\S]*?\*\//g, "");
+    const iTor = q.search(/sitzungsRaumTor\(/), iNeu = q.search(/bestandLesenStreng\(store, s0\.bestand\)/), iEig = q.search(/eigenerMandant\(bestand, s\)/);
+    expect(iTor).toBeGreaterThan(-1);
+    expect(iNeu).toBeGreaterThan(iTor);
+    expect(iEig).toBeGreaterThan(iNeu);
+  });
+});
+
 describe("BE-E7b: das Löschbuch bleibt unverändert, wenn das Tor fragt", () => {
   it("frei, gesperrt (Raum gelöscht), anwendend und Betreiber: die Datei ist danach bitgleich", async () => {
     an();
@@ -272,7 +408,9 @@ describe("BE-E7b fail-closed: Löschbuch beschädigt oder fehlend, Ablage nicht 
     expect(aktuell.equals(aelter)).toBe(false);
     an();
     try {
-      expect(await L.sitzungsRaumTor(laden(), { rolle: "leitung", bestand: r3 })).toBeNull();   // Stand wird auf das aktuelle Buch gesetzt
+      /* Ohne Marke wendet die erste Freigabe an (503 „neu“) und legt die Marke auf das aktuelle Buch; danach ist der Raum frei (A2). */
+      expect((await L.sitzungsRaumTor(laden(), { rolle: "leitung", bestand: r3 }))?.status).toBe(503);
+      expect(await L.sitzungsRaumTor(laden(), { rolle: "leitung", bestand: r3 })).toBeNull();
       await writeFile(buchPfad(), aelter);
       L.loeschbuchVergessen();
       const t = await L.sitzungsRaumTor(laden(), { rolle: "leitung", bestand: r3 });
