@@ -25,7 +25,7 @@ const AUSSERHALB_SICHTFENSTER_TEXT = "Bei eingeschalteter Planwirkung ändert di
 const PLATZHALTER_TEXT = "Dieser Zugang ist ein gemeinsamer Code und nicht an eine Person gebunden. Entscheiden können nur "
   + "personengebundene Zugänge — bitte mit einem persönlichen Zugang anmelden (Einladung durch die Leitung).";
 import { neueRaumKennung, expliziteKennungFehler, demoKennungFehler } from "../lib/raumkennung.mjs";
-import { loeschbuchAn, raumFreigabe, bestandVorFreigabe } from "../lib/loeschbuch.mjs";
+import { loeschbuchAn, raumFreigabe, bestandVorFreigabe, raumGesperrtAntwort } from "../lib/loeschbuch.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import { bremse, lastbremse, entlasten, vermerkeZuruecknehmen, kennung, kennungPerson, kennungBetrieb, kennungRaum, kennungCode, stempelDeckel, herkunft, herkunftErlaubt, zuVielAntwort,
   protokoll, protokoll as protokollDirekt, notbremse, notentlasten, lesenGrenze, lesenAnteilGrenze, gueltigeDurchlassen, sperrversuchZaehlen,
@@ -2349,6 +2349,12 @@ async function behandeln(req, context, ctx) {
         return antwort({ fehler: "Der Betrieb ist vorübergehend nicht verfügbar.",
           text: "Nach einer Wiederherstellung ließ sich nicht nachweisen, dass alle Löschungen angewandt sind. Der Betreiber ist informiert.",
           code: "LOESCHBUCH" }, 503, { "retry-after": "300" });
+      }
+      /* Wurden mit dieser Freigabe Löschungen angewandt, ist der oben für die Sitzungsprüfung gelesene Bestand veraltet: Diese
+         Anfrage wird nicht mit ihm bedient (kurze Wartezeit, der nächste Aufruf liest den bereinigten Stand). */
+      if (fr.angewandt > 0) {
+        await protokoll("loeschbuch", kennung(req, s), "abgewiesen", "Löschungen angewandt, Sitzung veraltet", wer);
+        return raumGesperrtAntwort(2);
       }
     }
 

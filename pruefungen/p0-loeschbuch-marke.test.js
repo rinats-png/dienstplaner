@@ -103,6 +103,8 @@ async function szenario(k) {
 
 /** Die Wege mit Löschbuch-Tor (elf Aufrufe der sechs Handler). Rückgabe: Antwort; `bereinigt`: nach dem Aufruf sind m1 und m2 angewandt. */
 const WEGE = {
+  "daten: Bestand lesen (Leitung)": (z) => anfrage(daten, "/api/bestand", { token: z.t.l }),
+  "daten: Bestand lesen (m1)": (z) => anfrage(daten, "/api/bestand", { token: z.t.m1 }),
   "kalender: Feed": (z) => anfrage(kal, z.feed),
   "kalender: Sitzung": (z) => anfrage(kal, "/kalender/einrichten", { methode: "POST", token: z.t.m1, rumpf: {} }),
   "zustellung: Status": (z) => anfrage(zust, "/zustellung/status", { token: z.t.m1 }),
@@ -239,9 +241,11 @@ describe("Start nach einem Server-Restore und In-App-Wiederherstellung: die ält
     await aeltereLoeschungen(z.raum);
     await neueLoeschung(z.raum);
     an();
-    await anfrage(daten, "/api/bestand", { token: z.t.l });                      // die erste Anfrage nach der Wiederherstellung wendet an
+    const erst = await anfrage(daten, "/api/bestand", { token: z.t.l });
+    expect(erst.roh, "Auslieferung der Anfrage, die anwendet").not.toContain('"vorname":"Testm1"');
     const g = await anfrage(daten, "/api/bestand", { token: z.t.l });
     expect(g.status, g.roh.slice(0, 200)).toBe(200);
+    expect(g.roh, "Auslieferung nach dem Anwenden").not.toContain('"vorname":"Testm1"');
     const w = await anfrage(daten, "/api/wiederherstellen", { methode: "POST", token: z.t.l, rumpf: { marke, etag: g.etag } });
     expect(w.status, w.roh.slice(0, 300)).toBe(200);
     for (const i of ["m1", "m2", "m3"]) expect(await istAnonym(z.raum, i), i).toBe(true);
