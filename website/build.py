@@ -2865,39 +2865,39 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px soli
 # ════════════════════════════════════════════════════════════════════════════
 V4_FARBEN = {
     "hell": {
-        "bg": "#d9e4e8", "flaeche": "#ffffff", "flaecheStill": "#f1f5f6",
-        "text": "#0e1a1f", "dim": "#334249", "aus": "#58676f",
-        "akzentAufDunkel": "#3fbfbf",
-        "line": "#dce4e7", "lineSoft": "#e6edef", "lineStark": "#80919a",
-        "steuer": "#71848e",
-        "accent": "#017070", "accentHi": "#015757", "accentDeep": "#015757",
-        "accentLight": "#dff0f0", "aufAkzent": "#ffffff",
-        "warn": "#955410", "warnLight": "#ffebd6",
-        "focus": "#ac670e",
-        "sidebar": "#06363d", "sidebarTief": "#042a30",
-        "frueh": "#1f4e99", "spaet": "#8a420c", "nacht": "#463696",
+        "bg": "#f3e4d9", "flaeche": "#fffaf6", "flaecheStill": "#f5e6dc",
+        "text": "#281610", "dim": "#64483c", "aus": "#796258",
+        "akzentAufDunkel": "#ffcdab",
+        "line": "#ddc7ba", "lineSoft": "#e9d8cd", "lineStark": "#ae9384",
+        "steuer": "#957a6c",
+        "accent": "#933c16", "accentHi": "#a83e0d", "accentDeep": "#62230d",
+        "accentLight": "#ffe0c9", "aufAkzent": "#fffdfb",
+        "warn": "#69580d", "warnLight": "#fff0b3",
+        "focus": "#2f56a1",
+        "sidebar": "#3d211b", "sidebarTief": "#241317",
+        "frueh": "#1f4e99", "spaet": "#854078", "nacht": "#6049a3",
     },
     "dunkel": {
-        "bg": "#0b1418", "flaeche": "#121e23", "flaecheStill": "#18262c",
-        "text": "#e8f1f3", "dim": "#c2d0d4", "aus": "#7a8e95",
-        "akzentAufDunkel": "#3fbfbf",
-        "line": "#22343b", "lineSoft": "#1b2a30", "lineStark": "#6d8189",
-        "steuer": "#74888f",
-        "accent": "#3fbfbf", "accentHi": "#8fe3e3", "accentDeep": "#8fe3e3",
-        "accentLight": "#13292c", "aufAkzent": "#04201f",
-        "warn": "#f0b060", "warnLight": "#2a2013",
-        "focus": "#ffd77b",
-        "sidebar": "#0f3238", "sidebarTief": "#070f12",
-        "frueh": "#a2c3f6", "spaet": "#f2b784", "nacht": "#beb2f6",
+        "bg": "#060b13", "flaeche": "#101b2c", "flaecheStill": "#18263c",
+        "text": "#f7f9ff", "dim": "#c2cede", "aus": "#a0b0c9",
+        "akzentAufDunkel": "#ffda8b",
+        "line": "#34455d", "lineSoft": "#24344a", "lineStark": "#5b7598",
+        "steuer": "#8199bb",
+        "accent": "#ffd88c", "accentHi": "#ffe4b4", "accentDeep": "#ffb56a",
+        "accentLight": "#33241a", "aufAkzent": "#101520",
+        "warn": "#ecee55", "warnLight": "#3b3611",
+        "focus": "#8dc2ff",
+        "sidebar": "#111e2f", "sidebarTief": "#080c13",
+        "frueh": "#a2c3f6", "spaet": "#f08cc4", "nacht": "#beb2f6",
     },
 }
-V4_GLAS = {"hell": "rgba(255,255,255,.82)", "dunkel": "rgba(18,30,35,.82)"}
+V4_GLAS = {"hell": "rgba(255,250,246,.83)", "dunkel": "rgba(16,27,44,.84)"}
 V4_VERLAUF = {
-    "hell": {"a": "rgba(2,160,160,.34)", "b": "rgba(80,232,244,.16)", "c": "rgba(2,52,65,.14)"},
-    "dunkel": {"a": "rgba(63,191,191,.22)", "b": "rgba(80,232,244,.08)", "c": "rgba(127,224,224,.10)"},
+    "hell": {"a": "rgba(255,181,125,.18)", "b": "rgba(215,155,130,.08)", "c": "rgba(120,169,231,.12)"},
+    "dunkel": {"a": "rgba(116,172,255,.12)", "b": "rgba(255,161,66,.08)", "c": "rgba(48,86,138,.20)"},
 }
 V4_SCHATTEN_KARTE = {
-    "hell": "0 1px 2px rgba(7,19,23,.04), 0 8px 22px rgba(7,19,23,.05)",
+    "hell": "0 1px 2px rgba(60,28,12,.05), 0 8px 22px rgba(60,28,12,.07)",
     "dunkel": "0 0 0 1px rgba(255,255,255,.05)",
 }
 

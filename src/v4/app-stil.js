@@ -17,13 +17,14 @@
 
 /** Klassen, die diese Schicht überschreibt. Der Test prüft, dass jede davon im App-Stil vorkommt. */
 export const V4_APP_KLASSEN = [
-  "seitenleiste", "slink", "karte", "karte-still", "untertitel", "btn-ok", "karte-hover", "noprint", "btn", "btn-primary", "btn-sm", "inp", "sel", "blatt", "sheet-back", "toast", "seg", "suchknopf", "inhalt",
+  "sw-root", "seitenleiste", "slink", "karte", "karte-still", "untertitel", "btn-ok", "karte-hover", "noprint", "btn", "btn-primary", "btn-sm", "inp", "sel", "blatt", "sheet-back", "toast", "seg", "suchknopf", "inhalt",
 ];
 
 export const v4AppStil = () => `
 /* ---- V4 Oberflächenschicht (Phase 2) ---- */
 html[data-v4-app] :focus-visible{
-  outline:var(--v4-fokus-breite) solid var(--v4-focus); outline-offset:var(--v4-fokus-abstand);}
+  outline:var(--v4-fokus-breite) solid var(--v4-focus); outline-offset:var(--v4-fokus-abstand);
+  box-shadow:0 0 0 var(--v4-fokus-abstand) var(--v4-focus-innen);}
 
 /* Inhalt: auf schmalen Breiten ohne Überlauf (Innenabstand zählt zur Breite) */
 html[data-v4-app] main.bereich{box-sizing:border-box; max-width:100%; min-width:0;}
@@ -382,6 +383,14 @@ html[data-v4-app] .untertitel{max-width:820px;}
 :root[data-v4-app] .zweite-leitung p{flex-basis:100%; margin:0; font-size:var(--v4-schrift-klein); color:var(--v4-dim);}
 :root[data-v4-app] .zweite-leitung label{display:flex; flex-direction:column; flex:1 1 220px; min-width:0;
   gap:var(--v4-abstand-2); font-size:var(--v4-schrift-klein); color:var(--v4-dim);}
+
+/* Modi (Crystal, Stufe c): Die Werte kommen als Variablen aus V4_MODI (stil.js v4ModiStil); hier nur Struktur. */
+/* Erhöhter Kontrast (.sw-root.feldmodus): kräftigere Ränder und Trennlinien, stärkerer Fokusring, Glas ohne Kante aus Verlauf. */
+html[data-v4-app] .sw-root.feldmodus .karte, html[data-v4-app] .sw-root.feldmodus .karte-still{
+  border-color:var(--v4-line-stark);}
+html[data-v4-app] .sw-root.feldmodus table.raster td{border-bottom-color:var(--v4-line-stark);}
+html[data-v4-app] .sw-root.feldmodus .c15-glas::before{display:none;}
+/* Dichte (.sw-root.dicht): Abstände und --v4-ziel (Knöpfe: min-height:var(--v4-ziel), mindestens 24 px) kommen aus V4_MODI.dicht. */
 
 /* Bewegung und Transparenz: reduziert, ohne Glas */
 @media (prefers-reduced-motion: reduce){

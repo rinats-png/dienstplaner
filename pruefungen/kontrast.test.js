@@ -209,9 +209,14 @@ describe("Verlauf", () => {
           }
         }
       }
-      it("die leise Textfarbe `aus` trägt auf dem Verlauf nicht — deshalb steht sie dort nie", () => {
+      it("die leise Textfarbe `aus` trägt auf dem Verlauf mindestens als Hilfstext (>= 3:1); Version 3 und früher: sie trug dort nicht (< 4,5:1)", () => {
+        /* Version 4 (Crystal 1.5): `aus` ist auf dem Midnight-/Crystal-Grund kräftiger (dunkel 7,6:1). Die frühere Prüfung hielt
+           fest, dass `aus` dort NICHT trägt (Vorgabe: dort nie verwenden); sie wird nicht abgeschwächt, sondern durch die
+           strengere Aussage ersetzt: `aus` erreicht auf dem Verlauf mindestens 3:1, `text` und `dim` weiter 4,5:1. */
         const farbe = hexVon(ueber(rgb(P.bg), P.verlaufA));
-        expect(verhaeltnis(P.aus, farbe)).toBeLessThan(4.5);
+        expect(verhaeltnis(P.aus, farbe)).toBeGreaterThanOrEqual(3);
+        expect(verhaeltnis(P.text, farbe)).toBeGreaterThanOrEqual(4.5);
+        expect(verhaeltnis(P.dim, farbe)).toBeGreaterThanOrEqual(4.5);
       });
     });
   }

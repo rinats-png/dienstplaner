@@ -519,7 +519,8 @@ describe("V4-3b Betreiberkonsole: Farbe", () => {
     /* Kachel gegen die Kartenfläche (kein 1.4.11-Fall: die Kachel trägt den Rahmen der Klasse .karte, unverändert):
        hell praktisch gleich, dunkel war die Tönung vorher kaum sichtbar. V4-Tokens Version 2 (Designreferenz): neu
        festgeschrieben (vorher hell 1,111/1,11, dunkel 1,003/1,224); die Kachel hebt sich in beiden Themes ab. */
-    expect(werte).toEqual({ hell: { vorher: 1.111, jetzt: 1.295 }, dunkel: { vorher: 1.014, jetzt: 1.096 } });
+    /* Version 4 (Crystal 1.5): neu festgeschrieben; Version 3 hell 1,111/1,295, dunkel 1,014/1,096. */
+    expect(werte).toEqual({ hell: { vorher: 1.113, jetzt: 1.198 }, dunkel: { vorher: 1.02, jetzt: 1.141 } });
   });
 });
 

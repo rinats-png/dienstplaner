@@ -13,6 +13,7 @@ import { darf } from "../lib/berechtigung.js";
 import { OhneGutschriftHinweis } from "./arbeitszeitverteilung.jsx";
 import { Icon } from "../gestalt/icons.jsx";
 import { wochenKapazitaet, wochenQuote, abwesendText } from "../lib/planhilfen.js";
+import { Antragsglas } from "../crystal15/Antragsglas.jsx";
 
 
 export function AntraegeGeteilt({ sitz, akt }) {
@@ -92,6 +93,9 @@ export function AntraegeGeteilt({ sitz, akt }) {
           alignItems: "start" }}>
 
           {/* ------------------------- Liste ------------------------- */}
+          {/* Crystal 1.5: Fläche mit der mitwandernden Aussparung samt Pfeil (reine Optik, src/crystal15/Antragsglas.jsx).
+              Sie folgt nur der Auswahl (zeiger); Zeiger, Hover und Fokus wählen und entscheiden nichts. */}
+          <Antragsglas liste={liste} aktiv={aktueller ? aktueller.id : null}>
           <Card style={{ minWidth: 0 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 16px",
               borderBottom: `1px solid ${C.line}`, flexWrap: "wrap" }}>
@@ -118,7 +122,7 @@ export function AntraegeGeteilt({ sitz, akt }) {
                 </div>)}
             </div>
 
-            <div ref={liste} style={{ maxHeight: "calc(100vh - 260px)", overflowY: "auto" }}>
+            <div ref={liste} data-c15-liste="" style={{ maxHeight: "calc(100vh - 260px)", overflowY: "auto" }}>
               {alle.length === 0
                 ? <Leer titel="Keine Anträge" text="In dieser Kategorie liegt derzeit nichts vor." />
                 : alle.map((a, i) => {
@@ -128,7 +132,7 @@ export function AntraegeGeteilt({ sitz, akt }) {
                   const amZeiger = i === zeiger;
                   const tage = between(a.von, a.bis) + 1;
                   return (
-                    <div key={a.id} onClick={() => setZeiger(i)}
+                    <div key={a.id} className="c15-antrag" data-c15-aktuell={amZeiger ? "ja" : "nein"} onClick={() => setZeiger(i)}
                       style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", flexWrap: "wrap",
                         borderBottom: `1px solid ${C.lineSoft}`, cursor: "pointer",
                         background: amZeiger ? C.accentLight : anGewaehlt ? C.bg : "transparent",
@@ -176,6 +180,7 @@ export function AntraegeGeteilt({ sitz, akt }) {
                 })}
             </div>
           </Card>
+          </Antragsglas>
 
           {/* --------------------- Kapazitätsraster -------------------- */}
           <div style={{ position: "sticky", top: 76 }}>

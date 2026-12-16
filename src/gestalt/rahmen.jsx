@@ -4,18 +4,18 @@ import { Icon } from "./icons.jsx";
 import { Menue } from "./bausteine.jsx";
 import { Marke, Wortmarke } from "../marke.jsx";
 import { SEITENLEISTE_ID } from "../ui/geraete.js";
+import { leistenKnopfText } from "../app/leistenzustand.js";
 
 /* ==========================================================================
    RAHMEN — Kopfzeile, Bereichsnavigation, Unterleiste, Menüs
 
-   Ab 1025 Pixeln Breite ersetzt dieser Kopf die dunkle Seitenleiste:
+   Crystal 1.5 (Paket „Schale“): Die Bereiche stehen genau einmal, in der Seitenleiste.
 
-     Kopfzeile (64)   Marke · Betrieb · sechs Bereiche · Suche · Postfach ·
-                      Konto-Menü (darin Rückgängig und Ansicht)
-     Unterleiste (48) die Ansichten des gewählten Bereichs, nur Text
-
-   Darunter (≤ 1024) bleibt die bestehende Seitenleiste als Schublade; ihr
-   Aufbau steht weiter in App.jsx. Dieser Kopf bekommt dann den Menüknopf.
+     Ab 1025 px   Seitenleiste fest am linken Rand (Bereichsleiste unten), ein- und ausklappbar;
+                  Kopfzeile (64)   Klappknopf · Suche · Postfach · Konto-Menü (Rückgängig, Ansicht)
+                  Unterleiste (48) die Ansichten des gewählten Bereichs, nur Text
+     Bis 1024 px  die Seitenleiste ist die Schublade (eine Ebene: Bereiche mit allen Ansichten, Aufbau in
+                  App.jsx); der Knopf der Kopfzeile öffnet sie. Dann gibt es weder Bereichsleiste noch Unterleiste.
 
    Nichts hier kennt Rechte oder Daten. App.jsx reicht die schon nach
    Rechten gefilterte Liste der Bereiche herein, samt Zählern.
@@ -54,6 +54,45 @@ const Schalt = ({ an, onWahl, label }) => (
     aria-label={label} onClick={() => onWahl(!an)}><i /></button>);
 
 /**
+ * Die Bereiche als Navigation der Seitenleiste (ab 1025 px). Jeder Bereich genau einmal; zugeklappt zeigt die Leiste nur
+ * das Symbol (der Name bleibt als unsichtbarer Text und als Tooltip erhalten). Ein Klick springt zur zuletzt besuchten
+ * Ansicht des Bereichs. Nichts hier kennt Rechte: `bereiche` ist schon nach Rechten gefiltert.
+ * @param {object} p
+ * @param {{id:string,label:string,views:string[][]}[]} p.bereiche
+ * @param {string} p.aktiveView
+ * @param {Record<string,number>} p.zaehler
+ * @param {Record<string,boolean>} p.zaehlerWarn
+ * @param {(id:string)=>void} p.onAnsicht
+ * @param {boolean} [p.zu] Leiste eingeklappt
+ */
+export function Bereichsleiste({ bereiche, aktiveView, zaehler, zaehlerWarn, onAnsicht, zu }) {
+  const letzte = useRef({});                           // zuletzt besuchte Ansicht je Bereich
+  const akt = bereiche.find((b) => b.views.some(([id]) => id === aktiveView)) || bereiche[0];
+  const aktId = akt && akt.id;
+  useEffect(() => { if (akt) letzte.current[akt.id] = aktiveView; }, [akt, aktiveView]);
+  if (!akt) return null;
+  const summe = (b) => b.views.reduce((a, [id]) => a + (zaehler[id] || 0), 0);
+  const warnt = (b) => b.views.some(([id]) => zaehlerWarn[id] && zaehler[id] > 0);
+  const zuBereich = (b) => {
+    const ziel = b.views.find(([id]) => id === letzte.current[b.id]) || b.views[0];
+    onAnsicht(ziel[0]);
+  };
+  return (
+    <nav className="bereiche" aria-label="Bereiche">
+      {bereiche.map((b) => {
+        const aktiv = b.id === aktId;
+        return (
+          <button key={b.id} type="button" className={`bpille${aktiv ? " on" : ""}`}
+            aria-current={aktiv ? "page" : undefined} title={zu ? b.label : undefined} onClick={() => zuBereich(b)}>
+            <Icon n={BEREICH_ICON[b.id] || "raster"} size={18} />
+            <span className="bname">{b.label}</span>
+            <Zaehler n={summe(b)} warn={warnt(b)} klasse="bzahl" />
+          </button>);
+      })}
+    </nav>);
+}
+
+/**
  * @param {object} p
  * @param {boolean} p.istBetreiber
  * @param {string} p.betrieb Name des Betriebs (Betreiber: „Betreiberkonsole")
@@ -62,20 +101,21 @@ const Schalt = ({ an, onWahl, label }) => (
  * @param {Record<string,number>} p.zaehler Zähler je Ansicht
  * @param {Record<string,boolean>} p.zaehlerWarn
  * @param {{name:string, kurz:string, rolle:string}} p.konto
+ * @param {boolean} [p.breit] ab 1025 px: feste Seitenleiste (Klappknopf, Unterleiste hier); sonst Schublade (Menüknopf)
+ * @param {boolean} [p.leisteZu] Seitenleiste eingeklappt (nur breit)
  */
 export function Kopfblock({
   istBetreiber, betrieb, bereiche, aktiveView, zaehler, zaehlerWarn, konto, ungelesen,
   dicht, onDicht, fokus, onFokus, feldmodus, onFeldmodus, thema, onThema,
   onAnsicht, onSuche, onZurueck, onPostfach, onDrawer, drawerOffen, onAbmelden, telefonansicht,
+  breit = true, leisteZu = false,
 }) {
   const [offen, setOffen] = useState(null);           // null | "ansicht" | "konto"
   const kontoKnopf = useRef(null);
   const leiste = useRef(null);
-  const letzte = useRef({});                           // zuletzt besuchte Ansicht je Bereich
 
   const aktBereich = bereiche.find((b) => b.views.some(([id]) => id === aktiveView)) || bereiche[0];
   const aktBereichId = aktBereich && aktBereich.id;
-  useEffect(() => { if (aktBereich) letzte.current[aktBereich.id] = aktiveView; }, [aktBereich, aktiveView]);
 
   /* Das aktive Element der Unterleiste ins Sichtfeld rücken — nur die
      Leiste scrollt, nie die Seite. */
@@ -88,39 +128,27 @@ export function Kopfblock({
   }, [aktiveView, aktBereichId]);
 
   if (!aktBereich) return null;
-  const summe = (b) => b.views.reduce((a, [id]) => a + (zaehler[id] || 0), 0);
-  const warnt = (b) => b.views.some(([id]) => zaehlerWarn[id] && zaehler[id] > 0);
-  const zuBereich = (b) => {
-    const ziel = b.views.find(([id]) => id === letzte.current[b.id]) || b.views[0];
-    onAnsicht(ziel[0]);
-  };
   const zu = (id) => { setOffen(null); onAnsicht(id); };
 
   return (
-    <div className="kopfblock">
+    <div className="kopfblock c15-kopf">
       <header className="kopfleiste">
-        <button type="button" className="btn btn-sm btn-quiet nur-schmal kopf-menue" onClick={onDrawer}
-          aria-label="Navigation öffnen" aria-expanded={!!drawerOffen} aria-controls={SEITENLEISTE_ID} title="Navigation">
+        {/* Ein Knopf, zwei Aufgaben: bis 1024 px öffnet er die Schublade (Menüknopf), ab 1025 px klappt er die feste
+            Seitenleiste ein und aus (aria-expanded: Leiste ist ausgeklappt). */}
+        <button type="button" className={`btn btn-sm btn-quiet ${breit ? "leiste-knopf" : "nur-schmal kopf-menue"}`} onClick={onDrawer}
+          aria-label={leistenKnopfText(breit, leisteZu)} aria-expanded={!!drawerOffen} aria-controls={SEITENLEISTE_ID}
+          title={breit ? leistenKnopfText(breit, leisteZu) : "Navigation"}>
           <Icon n="menue" size={18} /></button>
 
-        <div className="kopf-marke" title={betrieb}>
-          <Bildmarke size={26} />
-          <span className="wort"><Wortmarke hell={dunkelAktiv()} hoehe={13} /></span>
-          {betrieb && <><span className="trenner" aria-hidden="true" /><span className="betrieb">{betrieb}</span></>}
-        </div>
-
-        <nav className="bereiche nur-breit" aria-label="Bereiche">
-          {bereiche.map((b) => {
-            const aktiv = b.id === aktBereich.id;
-            return (
-              <button key={b.id} type="button" className={`bpille${aktiv ? " on" : ""}`}
-                aria-current={aktiv ? "page" : undefined} onClick={() => zuBereich(b)}>
-                <Icon n={BEREICH_ICON[b.id] || "raster"} size={16} />
-                <span>{b.label}</span>
-                <Zaehler n={summe(b)} warn={warnt(b)} klasse="bzahl" />
-              </button>);
-          })}
-        </nav>
+        {breit ? (leisteZu && betrieb && (
+          /* Die Marke steht in der Seitenleiste; eingeklappt trägt die Kopfzeile den Namen des Betriebs. */
+          <div className="kopf-marke kopf-betrieb" title={betrieb}><span className="betrieb">{betrieb}</span></div>)
+        ) : (
+          <div className="kopf-marke" title={betrieb}>
+            <Bildmarke size={26} />
+            <span className="wort"><Wortmarke hell={dunkelAktiv()} hoehe={13} /></span>
+            {betrieb && <><span className="trenner" aria-hidden="true" /><span className="betrieb">{betrieb}</span></>}
+          </div>)}
 
         <div className="kopf-rechts">
 
@@ -207,7 +235,7 @@ export function Kopfblock({
         </div>
       </header>
 
-      <div className="unterleiste nur-breit">
+      {breit && <div className="unterleiste nur-breit">
         <nav ref={leiste} aria-label={`Ansichten in ${aktBereich.label}`}>
           {aktBereich.views.map(([id, label]) => {
             const aktiv = id === aktiveView;
@@ -219,6 +247,6 @@ export function Kopfblock({
               </button>);
           })}
         </nav>
-      </div>
+      </div>}
     </div>);
 }
