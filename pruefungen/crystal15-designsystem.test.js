@@ -526,3 +526,45 @@ describe("Modi: V4_MODI und erzeugtes CSS", () => {
     });
   });
 });
+
+/* ==========================================================================
+   Glas-Bausteine (Stufe d): dünne React-Bausteine über crystal.css
+   ========================================================================== */
+import { Glas, Hintergrund, Kopf, Knopf, Titel, Zahl } from "../src/crystal15/Glas.jsx";
+import * as Einstieg from "../src/crystal15/index.js";
+
+describe("Glas-Bausteine", () => {
+  const html = (el) => renderToStaticMarkup(el);
+  it("Glas: Klasse je Stufe, Reflexlage aus dem Schlüssel (deterministisch), kein style-Attribut, Kindelemente und Zusatzattribute bleiben", () => {
+    expect(html(hEl(Glas, { schluessel: "start" }, "x"))).toBe(`<div class="c15-glas" data-c15-reflex="${reflexNr("start")}">x</div>`);
+    expect(html(hEl(Glas, { stufe: "leicht", schluessel: "a" }))).toContain('class="c15-glas c15-glas--leicht"');
+    expect(html(hEl(Glas, { stufe: "stark", schluessel: "a" }))).toContain('class="c15-glas c15-glas--stark"');
+    expect(html(hEl(Glas, { stufe: "unbekannt" }))).toContain('class="c15-glas"');          // unbekannte Stufe: normale Fläche, kein Fehler
+    expect(html(hEl(Glas, {}))).toContain('data-c15-reflex="1"');                           // ohne Schlüssel: Lage 1
+    const m = html(hEl(Glas, { als: "section", className: "mein", "aria-label": "Woche", id: "g1" }, "y"));
+    expect(m).toBe(`<section aria-label="Woche" id="g1" class="c15-glas mein" data-c15-reflex="1">y</section>`);
+    expect(html(hEl(Glas, { schluessel: "start" }))).toBe(html(hEl(Glas, { schluessel: "start" })));   // gleiche Fläche, gleiche Lage
+    expect(html(hEl(Glas, { schluessel: "x", style: undefined }))).not.toContain("style=");
+  });
+  it("Hintergrund, Kopf, Titel, Zahl: die vorgesehenen Klassen und Elemente", () => {
+    expect(html(hEl(Hintergrund, {}, "a"))).toBe('<div class="c15-hintergrund">a</div>');
+    expect(html(hEl(Kopf, {}, "a"))).toBe('<header class="c15-kopf">a</header>');
+    expect(html(hEl(Titel, { als: "h1" }, "a"))).toBe('<h1 class="c15-titel">a</h1>');
+    expect(html(hEl(Zahl, {}, "7"))).toBe('<span class="c15-zahl">7</span>');
+  });
+  it("Knopf: type=button als Standard (kein versehentliches Absenden), überschreibbar; Klasse c15-knopf", () => {
+    expect(html(hEl(Knopf, {}, "Ok"))).toBe('<button type="button" class="c15-knopf">Ok</button>');
+    expect(html(hEl(Knopf, { type: "submit", disabled: true }, "Ok"))).toBe('<button disabled="" type="submit" class="c15-knopf">Ok</button>');
+  });
+  it("Einstieg index.js exportiert alle Bausteine und reflexNr; die Bausteine enthalten keine Farbe, keine Netzadresse", () => {
+    for (const n of ["Glas", "Hintergrund", "Kopf", "Knopf", "Titel", "Zahl", "reflexNr"]) expect(typeof Einstieg[n], n).toBe("function");
+    const quelle = ohneKommentare(lies("src/crystal15/Glas.jsx"));
+    expect(quelle).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|https?:|style\s*[=:]/);
+  });
+  it("alle Klassen der Bausteine gibt es in crystal.css", () => {
+    const css = lies("src/crystal15/crystal.css");
+    for (const k of ["c15-glas", "c15-glas--leicht", "c15-glas--stark", "c15-hintergrund", "c15-kopf", "c15-knopf", "c15-titel", "c15-zahl"]) {
+      expect(css, k).toMatch(new RegExp(`\\.${k}\\b`));
+    }
+  });
+});
