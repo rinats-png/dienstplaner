@@ -282,6 +282,33 @@ describe("Strecke: Registrierung bis Betrieb, mit zweitem Faktor und Wiederherst
     expect(Object.keys(k.tb).sort()).toEqual(["ersteinrichtung", "laeuftAb", "name", "ok", "raum"]);
   });
 
+  it("Testbetrieb-Anspruch hängt am Postfach: Plus-Adressen derselben Adresse bekommen nur einen Testbetrieb", async () => {
+    const stamm = `plus-${++adressNr}`;
+    const a = await fertigesKonto(`${stamm}@example.org`);
+    const b = await fertigesKonto(`${stamm}+zwei@example.org`);
+    const sa = await anmelden(a.email, a.passwort);
+    const sb = await anmelden(b.email, b.passwort);
+    expect((await konto("testbetrieb", { keks: sa.keks })).status).toBe(201);
+    const zweit = await konto("testbetrieb", { keks: sb.keks });
+    expect(zweit.status, zweit.text).toBe(409);
+    expect(zweit.daten.fehler).toBe("kein-anspruch");
+    expect((await konto("mitgliedschaften", { methode: "GET", keks: sb.keks })).daten.mitgliedschaften).toEqual([]);
+  });
+
+  it("Tagesgrenze der Konto-Testbetriebe: 429, der Anspruch bleibt offen und gilt am nächsten Tag", async () => {
+    const k = await fertigesKonto();
+    const s = await anmelden(k.email, k.passwort);
+    process.env.CENTRIC_KONTO_TESTBETRIEBE_JE_TAG = "0";
+    try {
+      const r = await konto("testbetrieb", { keks: s.keks });
+      expect(r.status, r.text).toBe(429);
+      expect(r.daten.fehler).toBe("tagesgrenze");
+    } finally { delete process.env.CENTRIC_KONTO_TESTBETRIEBE_JE_TAG; }
+    expect((await konto("mitgliedschaften", { methode: "GET", keks: s.keks })).daten.mitgliedschaften).toEqual([]);
+    const ok = await konto("testbetrieb", { keks: s.keks });
+    expect(ok.status, ok.text).toBe(201);
+  });
+
   it("Neue Wiederherstellungscodes: nur mit Passwort UND frischem Code aus der App; die alten gelten danach nicht mehr", async () => {
     const k = await mitTestbetrieb();
     const fk = await faktorEinrichten(k);
@@ -527,6 +554,15 @@ describe("Fehlerpfade: Bremsen und falsche Codes", () => {
     for (let i = 0; i < 7; i++) st.push((await reg("", { rumpf: { email: e, ...PROFIL, einwilligung: EINWILLIGUNG } })).status);
     expect(st.slice(0, 5)).toEqual([200, 200, 200, 200, 200]);
     expect(st.slice(5).every((s) => s === 429)).toBe(true);
+    await hintergrundAbwarten();
+  });
+
+  it("Registrierung: dieselbe Herkunft wird auch mit wechselnden Adressen gebremst (5 je Stunde)", async () => {
+    const xff = "10.78.1.1";
+    const st = [];
+    for (let i = 0; i < 7; i++) st.push((await reg("", { rumpf: { email: adresse("herkunft"), ...PROFIL, einwilligung: EINWILLIGUNG }, xff })).status);
+    expect(st.slice(0, 5)).toEqual([200, 200, 200, 200, 200]);
+    expect(st.slice(5)).toEqual([429, 429]);
     await hintergrundAbwarten();
   });
 
