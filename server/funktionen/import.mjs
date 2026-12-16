@@ -39,6 +39,7 @@ import { importAn, planmusterAn } from "../lib/schalter.mjs";
 import { bremse, kennung, herkunft, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { bestandLesenStreng, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
+import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
 import { eigenerMandant, wirksameRolle, darf } from "../lib/rechte.mjs";
 /* W5: eine Regel mit der Oberfläche (Knopf „Importieren“) — deckungsgleich mit Matrix und Schreibumfang (import-recht-w5.test.js). */
@@ -152,6 +153,9 @@ async function behandeln(req, anteil) {
     };
     const lese = await arbeitssitzungLesen(req, { store, bestandLader: lesen });
     if (!lese.sitzung) return fehlerAntwort(401, "NICHT_ANGEMELDET", "Nicht angemeldet.");
+    /* BE-E7b: Löschbuch-Freigabe des Raums vor dem Lesen und vor jedem Schreiben der Übernahme (Schalter aus: null). */
+    const tor = await sitzungsRaumTor(store, lese.sitzung);
+    if (tor) return tor;
     const s0 = lese.sitzung;
     if (gelesen === undefined) await lesen(s0);
     const bestand = gelesen && gelesen.bestand;

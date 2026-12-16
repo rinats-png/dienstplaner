@@ -3,10 +3,11 @@
 
    AU-3, Review M-2. Kein Verhalten, nur ein Inventar nach dem Muster von sitzungsinventar.test.js: Jede Datei unter
    server/funktionen/, die `arbeitssitzungLesen` benutzt (also im Raum einer Sitzung arbeitet), steht entweder in TOR
-   (sie fragt die Löschbuch-Freigabe) oder in OFFEN (kein Tor, bewusst festgehalten). Wird ein Tor eingebaut oder
+   (sie fragt die Löschbuch-Freigabe), in ZENTRAL (zentrale Prüfung, BE-E7b) oder in OFFEN (kein Tor, bewusst festgehalten). Wird ein Tor eingebaut oder
    ausgebaut, oder kommt ein Handler hinzu, scheitert der Test, bis das Inventar bewusst nachgezogen ist.
 
-   OFFEN heißt: Der Handler liest den Raum, ohne die Freigabe zu fragen. Geschützt ist er nur dadurch, dass der Start
+   OFFEN heißt: Der Handler fragt die Freigabe nicht (heute nur die Betreiberlage, die keinen Raum liest). Vor BE-E7b waren es 13 Wege; sie
+   waren nur dadurch geschützt, dass der Start
    das Löschbuch vor der Auslieferung anwendet (`loeschbuchStart`) und dass daten.mjs die Freigabe beim ersten Aufruf
    einer Sitzung prüft. Nach einer Wiederherstellung wird der Dienst neu gestartet (Wiederherstellungsunterlage). Eine Entscheidung
    vor dem Einschalten von CENTRIC_LOESCHBUCH liegt beim Betreiber.
@@ -18,15 +19,17 @@ import path from "node:path";
 const WURZEL = path.resolve(new URL("..", import.meta.url).pathname);
 const ohneKommentare = (t) => t.replace(/\/\*[\s\S]*?\*\//g, "").split("\n").filter((z) => !/^\s*\/\//.test(z)).join("\n");
 const TOR_MUSTER = /\b(raumTor|raumBedienbar|raumFreigabe|bestandVorFreigabe)\b/;
+/** BE-E7b: die zentrale Prüfung (lib/loeschbuch.mjs, sitzungsRaumTor) für die Wege ohne eigenes Tor. */
+const ZENTRAL_MUSTER = /\bsitzungsRaumTor\b/;
 
-/** Mit Freigabe-Prüfung (Löschbuch). */
+/** Mit eigener Freigabe-Prüfung (Löschbuch). */
 const TOR = ["daten", "einladung", "kalender", "planhistorie", "rueckmeldung", "zustellung"];
+/** BE-E7b: mit der zentralen Prüfung `sitzungsRaumTor` (seit der Betreiberentscheidung 16.12.2026, Variante B). */
+const ZENTRAL = ["altplan", "ausfallvorschlag", "einsatzauswertung", "erklaerer", "fragendaten", "governance", "gutachten", "hilfe",
+  "import", "nachrichtenwerkstatt", "planaenderungen", "vertretung"];
 /** Ohne Prüfung; je Eintrag der Grund. */
 const OFFEN = {
-  altplan: "liest den Raum", ausfallvorschlag: "liest den Raum", einsatzauswertung: "liest den Raum", erklaerer: "liest den Raum",
-  fragendaten: "liest den Raum", governance: "liest den Raum", gutachten: "liest den Raum", hilfe: "liest den Raum",
-  import: "liest den Raum (Leitung/Planung, Vorschau und Übernahme)", lage: "Betreiberlage, liest keinen Raum der Sitzung",
-  nachrichtenwerkstatt: "liest den Raum", planaenderungen: "liest den Raum", vertretung: "liest den Raum",
+  lage: "Betreiberlage, liest keinen Raum der Sitzung (nur Betreiber, sonst 403)",
 };
 
 const quellen = new Map();
@@ -40,13 +43,23 @@ const nutzer = () => [...quellen].filter(([, t]) => /\barbeitssitzungLesen\b/.te
 
 describe("Löschbuch-Tor: Inventar der Handler mit Raumsitzung", () => {
   it("jeder Handler mit arbeitssitzungLesen ist als TOR oder als OFFEN eingetragen, und nur diese", () => {
-    expect(nutzer()).toEqual([...TOR, ...Object.keys(OFFEN)].sort());
+    expect(nutzer()).toEqual([...TOR, ...ZENTRAL, ...Object.keys(OFFEN)].sort());
   });
   it("TOR: jede dieser Dateien fragt die Freigabe", () => {
     for (const n of TOR) expect(TOR_MUSTER.test(quellen.get(n)), n).toBe(true);
   });
-  it("OFFEN: keine dieser Dateien fragt die Freigabe (sonst ins TOR-Inventar verschieben)", () => {
-    for (const n of Object.keys(OFFEN)) expect(TOR_MUSTER.test(quellen.get(n)), n).toBe(false);
+  it("ZENTRAL: jede dieser Dateien ruft die zentrale Prüfung sitzungsRaumTor", () => {
+    for (const n of ZENTRAL) expect(ZENTRAL_MUSTER.test(quellen.get(n)), n).toBe(true);
+  });
+  it("OFFEN: keine dieser Dateien fragt die Freigabe (sonst ins Inventar TOR oder ZENTRAL verschieben)", () => {
+    for (const n of Object.keys(OFFEN)) {
+      expect(TOR_MUSTER.test(quellen.get(n)), n).toBe(false);
+      expect(ZENTRAL_MUSTER.test(quellen.get(n)), n).toBe(false);
+    }
+  });
+  it("die drei Inventare überschneiden sich nicht", () => {
+    const alle = [...TOR, ...ZENTRAL, ...Object.keys(OFFEN)];
+    expect(new Set(alle).size).toBe(alle.length);
   });
   it("die Gründe sind ausgefüllt", () => {
     for (const [n, g] of Object.entries(OFFEN)) expect(String(g).length, n).toBeGreaterThan(5);

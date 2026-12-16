@@ -766,6 +766,23 @@ export async function raumTor(store, raum) {
   return u === "ja" ? null : raumGesperrtAntwort(u === "neu" ? 2 : 300);
 }
 
+/**
+ * BE-E7b (Variante B, Betreiberentscheidung 16.12.2026): die EINE Prüfung für jeden Weg mit Raumsitzung außerhalb von daten.mjs
+ * und der drei Wege mit eigenem Tor (Kalender, Zustellung, Einladung). Aufruf: gleich nach der Sitzung, vor dem ersten Lesen des
+ * Raums. `null` (weiter) oder die 503-Antwort. Schalter CENTRIC_LOESCHBUCH aus: sofort `null`, ohne ein Lesen (Verhalten wie
+ * bisher). Betreibersitzungen haben keinen Raum und gehen vorbei (wie bei den sechs Wegen mit Tor); die 13 Wege weisen sie
+ * ohnehin mit 403 ab. Ein Raum, der nicht freigegeben ist, wird nicht bedient (fail-closed): auch nicht, wenn die Sitzung
+ * keine Raumkennung trägt (dann „nein“, siehe raumUrteil).
+ * Pinn-Inventar: pruefungen/au3-loeschbuch-tor-inventar.test.js (jeder Handler mit arbeitssitzungLesen steht dort).
+ * @param {any} store @param {any} sitzung die von arbeitssitzungLesen gelieferte Sitzung (nicht null)
+ * @returns {Promise<Response|null>}
+ */
+export async function sitzungsRaumTor(store, sitzung) {
+  if (!loeschbuchAn()) return null;
+  if (sitzung && sitzung.rolle === "betreiber") return null;
+  return raumTor(store, sitzung ? sitzung.bestand : null);
+}
+
 /** Fehler „Raum nicht freigegeben“ für Wege, die vor dem Verbrauch abbrechen (Einlösen); der Handler macht daraus 503. */
 export class RaumNichtFreiFehler extends Error {
   constructor() { super("Raum nicht freigegeben (Löschbuch)"); this.code = "LOESCHBUCH"; }

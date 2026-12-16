@@ -1,6 +1,7 @@
 import { getStore } from "../lib/ablage.mjs";
 import { bremse, kennung, kennungPerson, herkunftErlaubt, zuVielAntwort, protokoll } from "../lib/schutz.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
+import { sitzungsRaumTor } from "../lib/loeschbuch.mjs";
 import { bestandLesenStreng } from "../lib/bestand.mjs";
 import { wirksameRolle } from "../lib/rechte.mjs";
 import { createHash } from "node:crypto";
@@ -84,6 +85,9 @@ async function rumpfLesen(req) {
 async function leitung(req, ablage, art, bremsArt = "schreiben") {
   const s = (await arbeitssitzungLesen(req, { store: ablage })).sitzung;
   if (!s) return { antwort: antwort({ fehler: "Nicht angemeldet." }, 401) };
+  /* BE-E7b: Löschbuch-Freigabe des Raums vor dem Lesen (Schalter aus: null). `betreiber()` unten hat keinen Raum. */
+  const tor = await sitzungsRaumTor(ablage, s);
+  if (tor) return { antwort: tor };
   const k = kennung(req, s);
   const b = await bremse(bremsArt, kennungPerson(s));
   if (!b.frei) { await protokoll("vertretung", k, "gebremst", b.grund); return { antwort: zuVielAntwort(b.wartet) }; }
