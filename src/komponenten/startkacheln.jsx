@@ -475,7 +475,7 @@ export function IntelligenceKachel({ sitz, d0, oeffneTag, gehZu, einheit = vorsc
             <button key={x.person.id} type="button" className="st-eintrag" onClick={() => oeffneTag(v.d)}>
               <span className="st-ava" aria-hidden="true">{kuerzel(x.person)}</span>
               <span style={{ minWidth: 0 }}><b>{x.person.vorname} {x.person.nachname}</b><small>{(x.gruende || []).slice(0, 2).join(" · ")}</small></span>
-              <span className={`st-pill${i === 0 ? " gruen" : ""}`}>Vorschlag {i + 1}</span>
+              <span className="st-pill">Vorschlag {i + 1}</span>
             </button>))}
         </div></>)}
       {v && v.personen.length === 0 && <p className="st-leise" style={{ margin: 0 }}>{einheit ? "Niemand aus deiner Einheit verfügbar" : "Niemand verfügbar"}, der Ruhezeit und Einschränkungen einhält.</p>}

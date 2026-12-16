@@ -171,9 +171,17 @@ describe("Aussehen: Crystal-Glas ohne Ring, nur Variablen", () => {
     expect(css).not.toMatch(/\.st-bes[^{]*\{[^}]*(--v4-accent|--v4-frueh|--v4-spaet|--v4-nacht)/);
   });
   it("Signalpillen tragen je Stufe ein eigenes Zeichen (Betreiberentscheidung 16.12.: Gelb nie nur Farbe)", () => {
-    expect(css).toMatch(/\.st-pill\.rot::before\{content:"\\25B2";\}/);
-    expect(css).toMatch(/\.st-pill\.gelb::before\{content:"\\25C6";\}/);
-    expect(css).toMatch(/\.st-pill\.gruen::before\{content:"\\2713";\}/);
+    expect(css).toMatch(/\.st-pill\.gruen::before\{content:"\\2713"; content:"\\2713" \/ "";\}/);
+    expect(css).toMatch(/\.st-pill\.rot::before\{content:"\\25B2"; content:"\\25B2" \/ "";\}/);   /* Vorleser: leerer Alternativtext (QS-Opus B7) */
+    expect(css).toMatch(/\.st-pill\.gelb::before\{content:"\\25C6"; content:"\\25C6" \/ "";\}/);
+    /* „Vorschlag 1“ ist eine Rangfolge, kein Erfüllt-Zustand: keine grüne Pille mit Haken */
+    expect(lies("src/komponenten/startkacheln.jsx")).toContain('<span className="st-pill">Vorschlag {i + 1}</span>');
+    expect(lies("src/komponenten/startkacheln.jsx")).not.toMatch(/st-pill\$\{i === 0/);
+  });
+  it("Glaskacheln behalten die Flächenfarbe unter dem Verlauf (e2e/v4-variablen: .karte opak, QS-Opus B1)", () => {
+    expect(css).not.toMatch(/\.sw-root:not\(\.feldmodus\) :is\(\.st-k, \.st-aktion, \.mk-k\)\{[^}]*background-color:\s*transparent/);
+    expect(css).toMatch(/\.st-k\{background:var\(--st-kachel\)/);   /* Grundfläche = Variable; Glas nur als background-image darüber */
+    expect(lies("src/crystal15/PlanGlas.jsx")).not.toMatch(/background-color:\s*transparent/);
   });
   it("Glas mit Rückfällen: Erhöhter Kontrast, reduzierte Transparenz, forced-colors, Druck; Dichte", () => {
     expect(css).toMatch(/\.sw-root:not\(\.feldmodus\) :is\(\.st-k, \.st-aktion, \.mk-k\)\{[^}]*var\(--c15-glas-stark\)/);

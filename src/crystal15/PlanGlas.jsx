@@ -52,7 +52,7 @@ export const planGlasStil = () => `
 @media screen and (forced-colors:none){
   @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
     html[data-v4-app] .sw-root:not(.feldmodus) .c15-plan > .karte, html[data-v4-app] .sw-root:not(.feldmodus) .c15-wochen > .karte{
-      background-color:transparent; border-color:var(--c15-licht);
+      border-color:var(--c15-licht);
       background-image:radial-gradient(ellipse 128px 70px at 88% 0%, var(--c15-glanz), transparent), var(--c15-glas-stark);
       box-shadow:var(--c15-kante), var(--c15-tiefe); -webkit-backdrop-filter:var(--c15-filter); backdrop-filter:var(--c15-filter);}
     html[data-v4-app] .sw-root:not(.feldmodus) .c15-wochen > .karte:nth-child(even){
