@@ -21,6 +21,7 @@ import { kontoFaktorAktiv } from "./kontofaktor.mjs";
 import { istWiderrufen } from "./widerrufbuch.mjs";
 import { widerrufstandZuFuer, TOR_GRUND } from "./widerrufstand-tor.mjs";
 import { wirkungsRaumMerken } from "./wirkungsraum.mjs";
+import { anwendungsFolgeJetzt, leseFolgeMerken } from "./anwendungsfolge.mjs";
 import { kontoFaktorPflichtImBuch, kontoZugangImBuch } from "./kontowiderrufbuch.mjs";
 
 /* ==========================================================================
@@ -202,6 +203,7 @@ export async function arbeitssitzungLesen(req,
   const merkmal = merkmalAus(req);
   const keine = () => ({ sitzung: null, abgewiesen: false, grund: null, mitMerkmal: !!merkmal });
   if (!merkmal) return keine();
+  const leseFolge = anwendungsFolgeJetzt();   // Löschbuch: vor jedem Lesen von Sitzung und Bestand merken (siehe anwendungsfolge.mjs)
 
   let s0 = await sitzungLesen(req);
   if (!s0) {
@@ -260,6 +262,7 @@ export async function arbeitssitzungLesen(req,
      Sitzung hängen (Wiederholschutz der Teilspeicherung). Doppelt gehasht, also nicht der Ablageschlüssel `t:`. */
   const sitzungsKennung = createHash("sha256").update(`sitzung|${createHash("sha256").update(String(merkmal)).digest("hex")}`).digest("hex").slice(0, 40);
   if (!s0.nurSicherung) wirkungsRaumMerken(s0.bestand);   // W71: Raum der Anfrage für die Planwirkung (wirkungsraum.mjs)
+  leseFolgeMerken(s0, leseFolge);
   return { sitzung: s0, abgewiesen: false, grund: null, mitMerkmal: true, sitzungsKennung };
 }
 

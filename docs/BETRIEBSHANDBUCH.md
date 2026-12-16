@@ -1200,8 +1200,8 @@ Daten wieder ausliefert. Eingetragen wird immer, **angewandt und geprüft nur mi
 `planaenderungen` und `vertretung` (nur der Weg der Leitung) für einen nicht freigegebenen Raum mit 503 `LOESCHBUCH`, ohne den Raum vorher zu lesen. Betreibersitzungen haben keinen Raum und gehen vorbei; `lage`
 braucht keinen Raum. Wird die Ablage im laufenden Betrieb getauscht, wendet der erste Aufruf je Raum die Löschungen an und antwortet einmal mit 503 (Wartezeit 2 Sekunden); gleichzeitige Aufrufe desselben Raums teilen dieses Ergebnis (ein Aufruf mit neuerem Buchstand wartet auf den laufenden Abgleich und tritt
 dann einem einzigen neuen bei), ein Wiederholungsversuch gelingt. Fehlt die Stand-Marke eines Raums (nach einer Wiederherstellung), wendet die erste Freigabe an und legt sie an; eine neue
-Löschung setzt nie von sich aus eine fehlende Marke. Grenzen: (a) `import` liest den Bestand einmal vor dem Tor (der Lader der Sitzung) und nach einem geprüften Tor erneut; geschrieben wird nie vor dem Tor; (b) eine Sitzung, die kurz vor dem Anwenden gelesen und erst nach dem Ende
-des Anwendens geprüft wird, kann einmal noch durchlaufen; bei den übrigen elf Wegen prüfen die Handler Rolle und Person danach gegen den frischen Bestand; (c) Konten nur beim Start (Regel 1).
+Löschung setzt nie von sich aus eine fehlende Marke. Grenzen: (a) `import` liest den Bestand einmal vor dem Tor (der Lader der Sitzung) und nach einem geprüften Tor erneut; geschrieben wird nie vor dem Tor; (b) eine Sitzung, die vor dem Anwenden eines anderen Aufrufs gelesen und erst nach dessen Ende
+geprüft wird, wird nicht bedient: Ein Zähler je Raum (im Prozessspeicher, vor dem Lesen der Sitzung gemerkt) lässt das Tor mit 503 (Wartezeit 2 Sekunden) antworten, der nächste Aufruf liest neu; (c) Konten nur beim Start (Regel 1).
 
 ## 6. Import von Personal- und Schichtdaten aus Dateien (Funktion bleibt aus)
 

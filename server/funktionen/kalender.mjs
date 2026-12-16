@@ -12,6 +12,7 @@ import { wirkungsRaumMerken } from "../lib/wirkungsraum.mjs";
 import { feedHerkunftAus, feedHerkunftGilt } from "../lib/feedherkunft.mjs";
 import { widerrufstandZuFuer } from "../lib/widerrufstand-tor.mjs";
 import { raumBedienbar, raumTor } from "../lib/loeschbuch.mjs";
+import { leseFolgeVon } from "../lib/anwendungsfolge.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 import { kalenderUmstellungAn, kalenderUmstellungStichtag, KALENDER_UMSTELLUNG_FRUEHESTENS } from "../lib/schalter.mjs";
 import { istAltfeed, altlinkImSperrbuch, altlinkEntfernen } from "../lib/kalender-altlinks.mjs";
@@ -520,7 +521,7 @@ async function behandeln(req, anteil) {
     /* Unbekannte Rolle: kein Zugriff, auch nicht auf den eigenen Kalender (Commit D1e). */
     if (!sitzungsRolleBekannt(s.rolle)) return antwort({ fehler: "Keine Berechtigung." }, 403);
     /* AU-3 (V-6): Löschbuch wie in daten.mjs (Aus: keine Wirkung). */
-    const tor = s.rolle !== "betreiber" ? await raumTor(store(), s.bestand) : null;
+    const tor = s.rolle !== "betreiber" ? await raumTor(store(), s.bestand, leseFolgeVon(s)) : null;
     if (tor) {
       await protokoll("loeschbuch", kennung(req, s), "abgewiesen", "Raum nicht freigegeben (Kalender)");
       return tor;

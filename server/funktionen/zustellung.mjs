@@ -4,6 +4,7 @@ import { bremse, kennung, herkunftErlaubt, zuVielAntwort, protokoll } from "../l
 import { bestandLesen, voruebergehend } from "../lib/bestand.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { raumTor } from "../lib/loeschbuch.mjs";
+import { leseFolgeVon } from "../lib/anwendungsfolge.mjs";
 import { eigenerMandant, wirksameRolle, imEigenenBereich, sitzungsRolleBekannt } from "../lib/rechte.mjs";
 import { zustellen, pushAnmelden, pushAbmelden, geraetAusRumpf, zustellStatusEigene } from "../lib/versand.mjs";
 import { pushEndpunktErlaubt } from "../lib/pushziel.mjs";
@@ -82,7 +83,7 @@ export default async (req) => {
     if (!sitzungsRolleBekannt(s.rolle) && !(pfad === "abmelden" && req.method === "POST"))
       return antwort({ fehler: "Keine Berechtigung." }, 403);
     /* AU-3 (V-6): Löschbuch wie in daten.mjs (Aus: keine Wirkung); Abmelden des eigenen Geräts bleibt immer möglich. */
-    const tor = s.rolle !== "betreiber" && !(pfad === "abmelden" && req.method === "POST") ? await raumTor(store(), s.bestand) : null;
+    const tor = s.rolle !== "betreiber" && !(pfad === "abmelden" && req.method === "POST") ? await raumTor(store(), s.bestand, leseFolgeVon(s)) : null;
     if (tor) {
       await protokoll("loeschbuch", kennung(req, s), "abgewiesen", "Raum nicht freigegeben (Zustellung)");
       return tor;

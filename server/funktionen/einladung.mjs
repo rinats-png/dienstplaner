@@ -3,6 +3,7 @@ import { bremse, vermerkeZuruecknehmen, eigeneVermerkeZuruecknehmen, kennung, ke
 import { einladungNachweisOhneGesamt, zugangZweiteLeitungAn } from "../lib/schalter.mjs";
 import { arbeitssitzungLesen } from "../lib/arbeitssitzung.mjs";
 import { raumTor, raumGesperrtAntwort, RaumNichtFreiFehler } from "../lib/loeschbuch.mjs";
+import { leseFolgeVon } from "../lib/anwendungsfolge.mjs";
 import { bestandLesenStreng } from "../lib/bestand.mjs";
 import { wirksameRolle } from "../lib/rechte.mjs";
 import { rollenSitzungOhneFaktor } from "../lib/betreiber-zweifaktor.mjs";
@@ -96,7 +97,7 @@ async function leitungSitzung(req, ablage, art, bremsArt, jePerson = false) {
   if (!s) return { antwort: antwort({ fehler: "Nicht angemeldet." }, 401) };
   const k = kennung(req, s);
   /* AU-3 (V-6): Löschbuch wie in daten.mjs (Aus: keine Wirkung). */
-  const tor = s.rolle !== "betreiber" ? await raumTor(ablage, s.bestand) : null;
+  const tor = s.rolle !== "betreiber" ? await raumTor(ablage, s.bestand, leseFolgeVon(s)) : null;
   if (tor) {
     await protokoll("loeschbuch", k, "abgewiesen", "Raum nicht freigegeben (Einladung)");
     return { antwort: tor };

@@ -71,6 +71,7 @@ import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { ENTWICKLUNGSUMGEBUNGEN } from "./umgebung.mjs";
 import { loeschwegKontrolliertAn } from "./schalter.mjs";
+import { anwendungVermerken, angewandtSeit, leseFolgeVon } from "./anwendungsfolge.mjs";
 
 export const LOESCHBUCH_DATEI = "loeschungen.json";
 export const AUSNAHME_DATEI = "loeschbuch-ausnahmen.json";
@@ -722,6 +723,7 @@ async function standAbgleichen(/** @type {any} */ store, /** @type {any} */ b, /
     if (s && !b.ids.includes(s.id)) return { frei: /** @type {const} */ (false), grund: "buch-fremd" };
     const angewandt = await anwenden(store, b, raum);
     await store.setJSON(LOESCHBUCH_STAND(raum), { id: b.id, n: soll });
+    if (angewandt > 0) anwendungVermerken(raum);
     return { frei: /** @type {const} */ (true), angewandt };
   } catch {
     return { frei: /** @type {const} */ (false), grund: "anwenden" };
@@ -734,15 +736,17 @@ async function standAbgleichen(/** @type {any} */ store, /** @type {any} */ b, /
  * `sitzungGeprueft`: die schon geprüfte Sitzung ist veraltet, ein sofortiger zweiter Versuch gelingt (bewusst strenger als
  * daten.mjs, das die gelesene Sitzung nach dem Anwenden fortsetzt). Aus: immer `ja`, ohne ein Lesen. Ohne Raumkennung
  * (kein nichtleerer Text) und Schalter an: `nein` (fail-closed).
- * @param {any} store @param {unknown} raum @param {boolean} [sitzungGeprueft]
+ * Mit `leseFolge` (der Zähler, den die Anfrage VOR dem Lesen von Sitzung und Bestand merkte) gilt die Sitzung auch dann als veraltet,
+ * wenn ein anderer Aufruf in der Zwischenzeit angewandt hat und die Freigabe hier nur „angewandt 0“ meldet.
+ * @param {any} store @param {unknown} raum @param {boolean} [sitzungGeprueft] @param {number} [leseFolge]
  * @returns {Promise<"ja"|"nein"|"neu">}
  */
-export async function raumUrteil(store, raum, sitzungGeprueft = false) {
+export async function raumUrteil(store, raum, sitzungGeprueft = false, leseFolge = undefined) {
   if (!loeschbuchAn()) return "ja";
   if (typeof raum !== "string" || raum === "") return "nein";
   const fr = await raumFreigabe(store, raum);
   if (!fr.frei) return "nein";
-  return sitzungGeprueft && fr.angewandt > 0 ? "neu" : "ja";
+  return sitzungGeprueft && (fr.angewandt > 0 || angewandtSeit(raum, leseFolge)) ? "neu" : "ja";
 }
 
 /** Darf dieser Raum bedient werden (Feed, Einlösen: kein Sitzungsurteil nötig)? */
@@ -758,11 +762,11 @@ export const raumGesperrtAntwort = (/** @type {number} */ wartet = 300) => new R
 /**
  * Das Tor für Wege mit Sitzung außerhalb von daten.mjs: `null` (weiter) oder die 503-Antwort. Nach dem Anwenden
  * ausstehender Löschungen kurze Wartezeit (2 s), sonst 300 s.
- * @param {any} store @param {unknown} raum
+ * @param {any} store @param {unknown} raum @param {number} [leseFolge] Zähler vor dem Lesen der Sitzung (leseFolgeVon)
  * @returns {Promise<Response|null>}
  */
-export async function raumTor(store, raum) {
-  const u = await raumUrteil(store, raum, true);
+export async function raumTor(store, raum, leseFolge = undefined) {
+  const u = await raumUrteil(store, raum, true, leseFolge);
   return u === "ja" ? null : raumGesperrtAntwort(u === "neu" ? 2 : 300);
 }
 
@@ -780,7 +784,7 @@ export async function raumTor(store, raum) {
 export async function sitzungsRaumTor(store, sitzung) {
   if (!loeschbuchAn()) return null;
   if (sitzung && sitzung.rolle === "betreiber") return null;
-  return raumTor(store, sitzung ? sitzung.bestand : null);
+  return raumTor(store, sitzung ? sitzung.bestand : null, leseFolgeVon(sitzung));
 }
 
 /** Fehler „Raum nicht freigegeben“ für Wege, die vor dem Verbrauch abbrechen (Einlösen); der Handler macht daraus 503. */
