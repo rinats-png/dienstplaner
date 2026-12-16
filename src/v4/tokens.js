@@ -38,6 +38,12 @@
    Vorlagen (lib/fachlogik.js) sind diese Töne; ältere Standardwerte zeigt
    `schichtTon` (lib/abdunkeln.js) in ihnen an.
 
+   Crystal-Gerüst (Pilot 2026-12-16, Paket „Designsystem“): Diese Datei bleibt die EINE Quelle für beide Varianten.
+   „Crystal 1.5 Light“ ist die Palette `hell`, „Midnight Amber“ die Palette `dunkel` (Themenschlüssel, gemerkte Wahl
+   `centric.thema`, Serverwert `thema` und `data-thema` bleiben unverändert). Neu: V4_FARBGRUPPEN (Akzent, Signal, Schicht,
+   Kachel getrennt), V4_CRYSTAL (Hintergrund, Glas, Kante, Reflex), V4_ABSTAND um Stufe 0 und 8 erweitert. Es wird nur
+   erweitert, nie zurückgestuft (V4_TOKENS_VERSION steigt nur). Die Werte der Familie V4_FARBEN ändern erst der Wertwechsel.
+
    Regel: Auf hellem Türkis nie weiße Schrift. Auf dem Akzent steht
    `aufAkzent` — im Dunkeln dunkle Schrift auf Türkis, im Hellen weiße Schrift
    auf dunklem Petrol.
@@ -153,8 +159,8 @@ export const V4_RADIEN = { klein: "8px", mittel: "12px", gross: "18px", pille: "
    Inhalt; die Kachel betrifft nur die Karte selbst (.karte, .karte-still, .v4-karte). */
 export const V4_RADIUS_KACHEL = "24px";
 
-/* 4-px-Raster */
-export const V4_ABSTAND = { 1: "4px", 2: "8px", 3: "12px", 4: "16px", 5: "24px", 6: "32px", 7: "48px" };
+/* 4-px-Raster (Stufe 0 und 8 sind Crystal-Erweiterungen; 1 bis 7 unverändert) */
+export const V4_ABSTAND = { 0: "0px", 1: "4px", 2: "8px", 3: "12px", 4: "16px", 5: "24px", 6: "32px", 7: "48px", 8: "64px" };
 
 export const V4_SCHRIFT = {
   /* Instrument Sans (OFL 1.1), selbst gehostet: src/schrift.css, Dateien in src/schrift/ (Version 2; vorher Inter). */
@@ -171,6 +177,67 @@ export const V4_BREAKPOINTS = { s: 360, m: 430, tablet: 768, desktop: 1024, brei
 export const V4_FOKUS = { breite: "3px", abstand: "2px", ziel: "44px" };
 
 export const V4_BEWEGUNG = { kurz: ".14s", mittel: ".2s", kurve: "cubic-bezier(.4,0,.2,1)" };
+
+/* Farbgruppen (Crystal-Gerüst): Die Schlüssel von V4_FARBEN sind getrennt nach ihrer Aufgabe. Marke und Akzent tragen
+   Bedienung und Wiedererkennung; Signal trägt Bedeutung (Rot = kritisch/Unterbesetzung, Gelb = Prüfbedarf,
+   Grün = erfüllt, Info neutral); Schicht trägt Früh/Spät/Nacht und die Dienstfarben; Kachel sind die Flächen der
+   Namenszeichen und Symbolfelder. pruefungen/crystal15-designsystem.test.js prüft, dass die Gruppen zusammen
+   genau V4_FARBEN abdecken, sich nicht überschneiden und im Farbton auseinanderliegen (Marke gegen Signal gegen Schicht). */
+export const V4_FARBGRUPPEN = {
+  flaeche: ["bg", "flaeche", "flaecheStill", "sidebar", "sidebarTief"],
+  text: ["text", "dim", "aus"],
+  linie: ["line", "lineSoft", "lineStark", "steuer"],
+  akzent: ["accent", "accentHi", "accentDeep", "accentLight", "aufAkzent", "marke", "akzentAufDunkel", "focus"],
+  signal: ["ok", "warn", "danger", "info", "okLight", "warnLight", "dangerLight", "infoLight"],
+  schicht: ["frueh", "fruehFlaeche", "spaet", "spaetFlaeche", "nacht", "nachtFlaeche"],
+  kachel: ["akzent1", "akzent2", "akzent3", "akzent4", "akzent5"],
+};
+
+/* Crystal: Hintergrund, Glas, Kante und Reflex als eigene Gruppe, damit crystal.css keinen Farbwert braucht (Variablen
+   --c15-…, erzeugt in stil.js). Alle Werte sind CSS-Werte; Reihenfolge der Ebenen von oben nach unten.
+     grund       Seitenhintergrund (feststehend hinter dem Glas: räumliche Trennung Hintergrund/Glas)
+     glas        Glasfläche normal, glasLeicht (dekorativ, wenig Text), glasStark (viel Text, fast deckend)
+     licht       Rand der Glasfläche (hell)
+     kopf        Fläche der Kopf- und Tableiste
+     kante       Innenlicht an den Kanten (inset), tiefe: Schlagschatten (Abstand zum Hintergrund)
+     kantenverlauf  feine Lichtbrechung an der Außenkante (Ring von 1 px, schräger Farbverlauf)
+     akzentFlaeche  Akzentknopf (Verlauf), knopf: Schrift darauf
+     glanz, glanzHell  zwei dezente Reflexe (Lage je Fläche deterministisch, crystal.css)
+   Kontrast: pruefungen/crystal15-designsystem.test.js rechnet Text auf allen Glasfeldern über jedem Stützpunkt von
+   `grund` nach (schlechtester Fall), nicht nur über der Grundfarbe. */
+export const V4_CRYSTAL = {
+  hell: {
+    grund: "radial-gradient(ellipse at 86% 16%, #ffb68495, transparent 37%), radial-gradient(ellipse at 6% 79%, #cbd9ee, transparent 48%), linear-gradient(152deg, #e1e6f4, #f8eae1 49%, #f0b793)",
+    grundStuetzen: ["#ffb684", "#cbd9ee", "#e1e6f4", "#f8eae1", "#f0b793"],
+    glas: "radial-gradient(ellipse 52% 64% at 92% 6%, #fffef888, transparent), linear-gradient(138deg, #fffdfaeb, #fffcf8aa 58%, #fff5eece)",
+    glasLeicht: "linear-gradient(138deg, #fffdfa99, #fffcf866 58%, #fff5ee80)",
+    glasStark: "linear-gradient(138deg, #fffdfaf5, #fffcf8e6 58%, #fff5eef0)",
+    licht: "#fffffff0", kopf: "#fffaf6d9",
+    kante: "inset 1px 1.5px 2px #fffffff2, inset -1px -1px 2px #ffecda",
+    tiefe: "0 2px 4px #69320e10, 0 13px 32px #95462018",
+    kantenverlauf: "linear-gradient(135deg, #ffffffd9, #ffffff00 38%, #ffd9b866 72%, #ffffffa6)",
+    akzentFlaeche: "linear-gradient(154deg, #ab471f, #822f0f 61%, #60230f)", knopf: "#fffaf6",
+    glanz: "#ffb26c3d", glanzHell: "#ffffff99",
+  },
+  dunkel: {
+    grund: "radial-gradient(ellipse 28% 42% at 98% 17%, #f7894963, transparent), radial-gradient(ellipse 44% 49% at 14% 94%, #37548c9c, transparent), radial-gradient(ellipse 53% 24% at 56% -4%, #293954, transparent), linear-gradient(150deg, #111d31, #060b13 54%, #121d32)",
+    grundStuetzen: ["#f78949", "#37548c", "#293954", "#111d31", "#060b13", "#121d32"],
+    glas: "radial-gradient(ellipse 54% 46% at 1% 0%, #9ccdff22, transparent), linear-gradient(142deg, #1d3047bb, #0b1423cb 51%, #182b42c7)",
+    glasLeicht: "linear-gradient(142deg, #1d304788, #0b142388 51%, #182b4288)",
+    glasStark: "linear-gradient(142deg, #1d3047ee, #0b1423f2 51%, #182b42ec)",
+    licht: "#d5e6ff5e", kopf: "#142237de",
+    kante: "inset 1px 1.5px 2px #cde7ff59, inset -1px -1px 1px #b6d2fb38, inset 0 0 12px #94bcff12",
+    tiefe: "0 3px 4px #01061342, 0 14px 28px #00081745",
+    kantenverlauf: "linear-gradient(135deg, #cde7ff78, #cde7ff00 38%, #ffb86740 72%, #b6d2fb55)",
+    akzentFlaeche: "radial-gradient(ellipse 44% 55% at 9% 123%, #ffb86784, transparent), linear-gradient(158deg, #544039, #253044 38%, #0b111d 72%, #35445c)",
+    knopf: "#fffaf1",
+    glanz: "#ff974b3d", glanzHell: "#cde7ff2e",
+  },
+};
+
+/* Glasform (nicht Farbe): Weichzeichner kommt aus V4_GLAS.weichzeichner. Rundung der Glasfläche = Kachelradius
+   (V4_RADIUS_KACHEL), Rückfall border-radius; `squircle` nur, wo der Browser corner-shape kennt. */
+export const V4_GLASFORM = { saettigung: "115%", kantenbreite: "1px", reflexVarianten: 8 };
 
 /**
  * Die Palette in der Form, die die bestehende Oberfläche (src/farben.js, Objekt C)

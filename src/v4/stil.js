@@ -1,6 +1,6 @@
 import {
   V4_FARBEN, V4_GLAS, V4_VERLAUF, V4_SCHATTEN, V4_UEBERLAGERUNG, V4_RADIEN, V4_RADIUS_KACHEL, V4_ABSTAND,
-  V4_SCHRIFT, V4_FOKUS, V4_BEWEGUNG, V4_BREAKPOINTS,
+  V4_SCHRIFT, V4_FOKUS, V4_BEWEGUNG, V4_BREAKPOINTS, V4_CRYSTAL, V4_GLASFORM,
 } from "./tokens.js";
 
 /* ==========================================================================
@@ -16,6 +16,18 @@ import {
 
 const kebab = (s) => s.replace(/[A-Z]/g, (x) => `-${x.toLowerCase()}`);
 
+/* Crystal-Gerüst: Schrift Geist (SIL OFL 1.1, selbst gehostet, src/crystal15/Geist.woff2, Lizenztext daneben). Die Datei
+   kommt über new URL(…, import.meta.url): Vite legt sie mit Hashnamen in assets/ ab (font-src 'self', keine Netzanfrage);
+   unter node/vitest ist es die Dateiadresse (nur Text). Die Familie steht erst mit dem Wertwechsel in V4_SCHRIFT. */
+const GEIST_ADRESSE = new URL("../crystal15/Geist.woff2", import.meta.url).href;
+export const v4SchriftStil = () =>
+  `@font-face{font-family:"Geist";font-style:normal;font-weight:100 900;font-display:swap;src:url("${GEIST_ADRESSE}") format("woff2");}`;
+
+/** Crystal-Variablen --c15-… eines Erscheinungsbildes (Schlüssel von V4_CRYSTAL in kebab-case; Stützpunktliste ausgenommen). */
+const crystalVariablen = (thema) => Object.entries(V4_CRYSTAL[thema])
+  .filter(([k]) => k !== "grundStuetzen")
+  .map(([k, w]) => `--c15-${kebab(k)}:${w};`).join("");
+
 const farbVariablen = (thema) => {
   const f = V4_FARBEN[thema];
   const v = V4_VERLAUF[thema];
@@ -26,6 +38,7 @@ const farbVariablen = (thema) => {
   zeilen.push(`--v4-verlauf-a:${v.a};--v4-verlauf-b:${v.b};--v4-verlauf-c:${v.c};`);
   zeilen.push(`--v4-schatten:${s.karte};--v4-schatten-blatt:${s.blatt};`);
   zeilen.push(`--v4-ueberlagerung:${V4_UEBERLAGERUNG[thema]};`);
+  zeilen.push(crystalVariablen(thema));
   return zeilen.join("");
 };
 
@@ -41,12 +54,14 @@ const festeVariablen = () => {
   for (const k of ["klein", "text", "gross", "titel", "anzeige"])
     z.push(`--v4-schrift-${k}:${V4_SCHRIFT[k][0]};--v4-zeile-${k}:${V4_SCHRIFT[k][1]};`);
   z.push(`--v4-fokus-breite:${V4_FOKUS.breite};--v4-fokus-abstand:${V4_FOKUS.abstand};--v4-ziel:${V4_FOKUS.ziel};`);
+  z.push(`--c15-filter:blur(${V4_GLAS.weichzeichner}) saturate(${V4_GLASFORM.saettigung});--c15-radius:${V4_RADIUS_KACHEL};`
+    + `--c15-radius-klein:${V4_RADIEN.mittel};--c15-kantenbreite:${V4_GLASFORM.kantenbreite};`);
   z.push(`--v4-kurz:${V4_BEWEGUNG.kurz};--v4-mittel:${V4_BEWEGUNG.mittel};--v4-kurve:${V4_BEWEGUNG.kurve};`);
   for (const [k, w] of Object.entries(V4_BREAKPOINTS)) z.push(`--v4-bp-${k}:${w}px;`);
   return z.join("");
 };
 
-export const v4Variablen = () => `
+export const v4Variablen = () => `${v4SchriftStil()}
 :root{${festeVariablen()}${farbVariablen("hell")}color-scheme:light;}
 @media (prefers-color-scheme: dark){
   :root:not([data-v4-thema="hell"]){${farbVariablen("dunkel")}color-scheme:dark;}
@@ -59,7 +74,7 @@ export const v4Variablen = () => `
    Der Einstiegsstil (<style id="v4-stil">) fehlt nach Neuladen mit Sitzung und folgt dem System bzw.
    data-v4-thema. Darum bringt der App-Stil die Variablen selbst mit, gebunden an data-thema der Anwendung.
    Spezifität (0,3,0) liegt über allen Regeln des Einstiegsstils, auch wenn dieser noch eingehängt ist. */
-export const v4AppVariablen = () => `
+export const v4AppVariablen = () => `${v4SchriftStil()}
 :root[data-v4-app]{${festeVariablen()}}
 :root[data-v4-app][data-thema="hell"]{${farbVariablen("hell")}}
 :root[data-v4-app][data-thema="dunkel"]{${farbVariablen("dunkel")}}
