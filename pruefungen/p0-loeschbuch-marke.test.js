@@ -263,6 +263,13 @@ describe("Auslieferung gelöschter Daten: jeder Weg mit Löschbuch-Tor (Schalter
       expect(r.roh, name).not.toContain('"vorname":"Testm2"');
       expect(r.zugangscode, name).toBeUndefined();
       if (/^(kalender|zustellung|einladung: Liste)/.test(name)) expect(r.status, `${name}: ${r.roh}`).not.toBe(200);
+      if (/^daten/.test(name)) {
+        expect(r.status, `${name}: die Anfrage, die anwendet, wird nicht bedient`).toBe(503);
+        expect(r.wartet, `${name}: kurze Wartezeit`).toBe("2");
+        expect(r.code, name).toBe("LOESCHBUCH");
+        expect((await anfrage(daten, "/api/bestand", { token: name.includes("m1") ? z.t.m1 : z.t.l })).status, `${name}: danach bedient (die gelöschte Person selbst nicht mehr: 401)`)
+          .toBe(name.includes("m1") ? 401 : 200);
+      }
       if (name === "einladung: einlösen") {
         expect(r.status, r.roh).not.toBe(200);
         expect(await konten(z.raum, "m2"), "kein Zugang für die gelöschte Person").toHaveLength(0);
