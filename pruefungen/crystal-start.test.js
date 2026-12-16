@@ -80,7 +80,7 @@ describe("Zustand der Besetzung: Wort und Zeichen, nicht nur Farbe", () => {
     expect(SK.besetzungStatus({ ist: 2, soll: 3, offen: 1, ohneBedarf: 1 }).ton).toBe("danger");
     const z = [{ offen: 1 }, { ohneBedarf: 1 }, {}].map((x) => SK.besetzungStatus({ ist: 2, soll: 3, ...x }));
     expect(new Set(z.map((x) => x.wort)).size).toBe(3);
-    expect(new Set(z.map((x) => x.zeichen)).size).toBe(3);
+    expect(new Set(z.map((x) => x.zeichen ?? x.icon)).size).toBe(3);
   });
   it("Baustein: Zahl, Balken (role=meter, beschriftet), Wort im Text; Zeichen verborgen", () => {
     const html = renderToStaticMarkup(h(SK.BesetzungStand, { ist: 2, soll: 3, offen: 1 }));
@@ -171,7 +171,10 @@ describe("Aussehen: Crystal-Glas ohne Ring, nur Variablen", () => {
     expect(css).not.toMatch(/\.st-bes[^{]*\{[^}]*(--v4-accent|--v4-frueh|--v4-spaet|--v4-nacht)/);
   });
   it("Signalpillen tragen je Stufe ein eigenes Zeichen (Betreiberentscheidung 16.12.: Gelb nie nur Farbe)", () => {
-    expect(css).toMatch(/\.st-pill\.gruen::before\{content:"\\2713"; content:"\\2713" \/ "";\}/);
+    expect(css).toMatch(/\.st-pill\.gruen::before\{display:none;\}/);   /* Grün: Haken-Icon im Baustein, kein Textzeichen (P7) */
+    const gruen = renderToStaticMarkup(h(SK.BesetzungStand, { ist: 3, soll: 3 }));
+    expect(gruen).toMatch(/<svg[^>]*aria-hidden="true"[^>]*class="zeichen"/);
+    expect(gruen).not.toMatch(/[✓✕]/);
     expect(css).toMatch(/\.st-pill\.rot::before\{content:"\\25B2"; content:"\\25B2" \/ "";\}/);   /* Vorleser: leerer Alternativtext (QS-Opus B7) */
     expect(css).toMatch(/\.st-pill\.gelb::before\{content:"\\25C6"; content:"\\25C6" \/ "";\}/);
     /* „Vorschlag 1“ ist eine Rangfolge, kein Erfüllt-Zustand: keine grüne Pille mit Haken */

@@ -128,10 +128,11 @@ export const startStil = () => `
 .st-pill.gelb{background:var(--v4-warn-light, var(--c-warn-light)); color:var(--v4-warn, var(--c-warn));}
 .st-pill.gruen{background:var(--v4-ok-light, var(--c-ok-light)); color:var(--v4-ok, var(--c-ok));}
 .st-eintrag .st-pill{margin-left:auto;}
-/* Signalstufen nie nur über die Farbe: jede Pille trägt neben dem Wort ein eigenes Zeichen (Rot ▲, Gelb ◆, Grün ✓). */
-.st-pill.rot::before, .st-pill.gelb::before, .st-pill.gruen::before{width:auto; height:auto; background:none; font-size:10px; line-height:1;}
+/* Signalstufen nie nur über die Farbe: jede Pille trägt neben dem Wort ein eigenes Zeichen (Rot ▲, Gelb ◆, Grün als Haken-Icon aus dem Symbolsatz, nicht als Textzeichen). */
+.st-pill.rot::before, .st-pill.gelb::before{width:auto; height:auto; background:none; font-size:10px; line-height:1;}
 /* Das Zeichen ist Zierde, der Text trägt die Aussage: erst ohne, dann mit leerem Alternativtext (Vorleser lesen es nicht mit). */
-.st-pill.rot::before{content:"\\25B2"; content:"\\25B2" / "";} .st-pill.gelb::before{content:"\\25C6"; content:"\\25C6" / "";} .st-pill.gruen::before{content:"\\2713"; content:"\\2713" / "";}
+.st-pill.rot::before{content:"\\25B2"; content:"\\25B2" / "";} .st-pill.gelb::before{content:"\\25C6"; content:"\\25C6" / "";}
+.st-pill.gruen::before{display:none;}
 /* Intelligence (Referenz 00) — nur bei wirksamem Planer (startkacheln.jsx); daneben wird „Prüfung“ schmaler. */
 .st-intelligence{grid-column:span 4;} .st-bento.mit-intelligence .st-pruefung{grid-column:span 3;}
 .st-intelligence .st-ava{margin-left:0; flex:none; background:var(--st-still); color:var(--st-text); box-shadow:none;}

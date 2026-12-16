@@ -202,7 +202,7 @@ export function besetzungStatus({ ist, soll, offen = 0, ohneBedarf = 0 }) {
     detail: `${offen} ${offen === 1 ? "Platz" : "Plätze"} offen` };
   if (ohneBedarf > 0) return { ton: "warn", klasse: "gelb", zeichen: "◆", wort: "Prüfbedarf",
     detail: `${ohneBedarf === 1 ? "ein Dienst" : `${ohneBedarf} Dienste`} ohne festgelegten Bedarf` };
-  return { ton: "ok", klasse: "gruen", zeichen: "✓", wort: "Erfüllt", detail: `${ist} von ${soll} besetzt` };
+  return { ton: "ok", klasse: "gruen", icon: "haken", wort: "Erfüllt", detail: `${ist} von ${soll} besetzt` };
 }
 
 /** Besetzung als Zahl „ist/soll“, Balken (role=meter mit Beschriftung) und Statusbaustein. Ersetzt den früheren Ring;
@@ -217,7 +217,7 @@ export function BesetzungStand({ ist, soll, offen = 0, ohneBedarf = 0 }) {
       <div className="st-bes-balken" role="meter" aria-label={text} aria-valuemin={0} aria-valuemax={soll}
         aria-valuenow={Math.min(ist, soll)} aria-valuetext={`${text} (${anteil} Prozent)`}>
         <i style={{ width: `${anteil}%` }} /></div>
-      <span className={`st-pill ${st.klasse} st-bes-pille`}><span aria-hidden="true" className="zeichen">{st.zeichen}</span>
+      <span className={`st-pill ${st.klasse} st-bes-pille`}>{st.icon ? <Icon n={st.icon} size={12} strokeWidth={2.6} className="zeichen" /> : <span aria-hidden="true" className="zeichen">{st.zeichen}</span>}
         <span>{st.wort}<span className="st-bes-detail">: {st.detail}</span></span></span>
     </div>);
 }
@@ -423,7 +423,7 @@ export function PruefungKachel({ sitz, d0, gehZu, einheit = null }) {
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {verstoesse > 0 && <span className="st-pill rot">{verstoesse} {verstoesse === 1 ? "Verstoß" : "Verstöße"}</span>}
         {hinweise > 0 && <span className="st-pill gelb">{hinweise} {hinweise === 1 ? "Hinweis" : "Hinweise"}</span>}
-        {befunde.length === 0 && <span className="st-pill gruen">keine Befunde</span>}
+        {befunde.length === 0 && <span className="st-pill gruen"><Icon n="haken" size={12} strokeWidth={2.6} />keine Befunde</span>}
       </div>
       <p className="st-leise st-unten" style={{ margin: 0, fontSize: 13 }}>
         {ausgl ? "Befunde: dieser Monat bis heute. " : ""}Ruhezeit: {ruheJetzt} in den letzten 28 Tagen{ruheJetzt + ruheVorher > 0 ? `, davor ${ruheVorher}` : ""}.</p>
