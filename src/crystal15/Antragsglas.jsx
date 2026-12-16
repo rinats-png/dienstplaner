@@ -214,12 +214,12 @@ export const ANTRAGSGLAS_STIL = `
   ${AKTIV} > .c15-antragsglas__schatten { display: block; position: absolute; inset: 0; z-index: -2; border-radius: var(--c15-radius);
     box-shadow: var(--c15-tiefe); pointer-events: none; }
   ${AKTIV} > .c15-antragsglas__flaeche.c15-glas { display: block; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-    --c15-glasfuellung: var(--c15-glas-stark); box-shadow: var(--c15-kante); }
+    --c15-glasfuellung: var(--c15-glas-stark); box-shadow: none; }   /* Rand = Rahmen + Lichtring; keine zweite Innenkante */
   @supports ((mask-image: radial-gradient(circle, transparent, currentColor)) or (-webkit-mask-image: radial-gradient(circle, transparent, currentColor))) {
     ${AKTIV}[data-kerbe] > .c15-antragsglas__flaeche { -webkit-mask-image: ${MASKE}; mask-image: ${MASKE}; }
     ${AKTIV}[data-kerbe] > .c15-antragsglas__rand { display: block; position: absolute; z-index: 1; top: var(--c15-y);
       right: ${KERBE.mitte - RING / 2}px; width: ${RING}px; height: ${RING}px; margin-top: ${-RING / 2}px; box-sizing: border-box; border-radius: 50%;
-      border: var(--c15-kantenbreite) solid var(--c15-licht); box-shadow: var(--c15-kante);
+      border: var(--c15-kantenbreite) solid var(--c15-licht); box-shadow: none;
       clip-path: inset(-2px ${RING / 2 - KERBE.mitte}px -2px -2px); pointer-events: none; }
     ${AKTIV}[data-kerbe] > .c15-antragsglas__pfeil { display: grid; place-items: center; position: absolute; z-index: 2; top: var(--c15-y);
       right: ${KERBE.mitte - KERBE.knopf / 2}px; width: ${KERBE.knopf}px; height: ${KERBE.knopf}px; margin-top: ${-KERBE.knopf / 2}px;

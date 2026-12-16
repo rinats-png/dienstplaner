@@ -94,7 +94,7 @@ describe("PlanGlas im Monatsplan: Tastaturgitter und Struktur bleiben", () => {
     expect(breit).toContain('<path class="c15-stufe-kante"');
     expect(wl(false)).not.toContain('class="c15-stufe"');
     expect(lies("src/ansichten/monatsplan.jsx")).toMatch(/<Wochenliste [^>]*stufe=\{!schmal\}/);
-    expect(planGlasStil()).toMatch(/\.c15-stufe \+ \.c15-wochen > \.karte:first-child, \.c15-stufe \+ \.st-k\{border-top-left-radius:0;\}/);
+    expect(planGlasStil()).toMatch(/\.c15-stufe \+ \.c15-wochen > \.karte:first-of-type, \.c15-stufe \+ \.st-k\{border-top-left-radius:0;\}/);
   });
   it("Kapazitätsliste (Anträge): Beschriftung über der Spur statt auf der Marke; Stufe-Marke (Gelb) mit Zeichen und Text", () => {
     const q = lies("src/ansichten/antraegegeteilt.jsx");
@@ -118,9 +118,9 @@ describe("Absatz: eine Form an genau drei Orten (Betreiberentscheidung 16.12.)",
     const nutzer = quellen.filter((d) => /<PlanGlas|c15-stufe(?![-\w])|c15-kompakt/.test(lies(d))).sort();
     expect(nutzer).toEqual(["src/ansichten/monatsplan.jsx", "src/ansichten/wochenliste.jsx", "src/crystal15/PlanGlas.jsx", "src/komponenten/startkacheln.jsx"]);
     // keine zweite Kontur: die auslaufende Kurve (SVG-Pfad) gibt es nur einmal
-    const kurven = quellen.filter((d) => /C53 \.8 32 99\.2/.test(lies(d)));
+    const kurven = quellen.filter((d) => /C53 0 32 100/.test(lies(d)));
     expect(kurven).toEqual(["src/crystal15/PlanGlas.jsx"]);
-    expect((lies("src/crystal15/PlanGlas.jsx").match(/C53 \.8 32 99\.2/g) || []).length).toBe(2);   // Fläche und Kante derselben Kurve
+    expect((lies("src/crystal15/PlanGlas.jsx").match(/C53 0 32 100/g) || []).length).toBe(2);   // Fläche und Kante derselben Kurve
   });
   it("die Eckenform (oben links groß, übrige 0) steht nur in der Absatzfunktion; beide Hüllen nutzen sie", () => {
     const q = lies("src/crystal15/PlanGlas.jsx");
@@ -135,9 +135,17 @@ describe("Absatz: eine Form an genau drei Orten (Betreiberentscheidung 16.12.)",
     expect(stil).toMatch(/@media print\{[^\n]*\.c15-kompakt \.c15-stufe\{display:block;\}[^\n]*\.c15-kompakt \.c15-stufe > svg\{display:none;\}/);
     expect(stil).toMatch(/prefers-reduced-transparency:reduce[\s\S]*\.c15-stufe[^{]*\{--c15-kopf:var\(--v4-flaeche\)/);
     expect(stil).toMatch(/\.c15-stufe\{display:block; margin:0 0 12px;\}/);   // schmal: einfacher Block ohne Absatz
-    // Glasqualität der Stufe: Glanz + Innenkante nur im Glasmodus; Rückfälle ohne Verlauf (Kontrast/Transparenz), deckender Grund bleibt
-    expect(stil).toMatch(/\.sw-root:not\(\.feldmodus\) \.c15-stufe-inhalt\{\s*background-image:radial-gradient\([^;]*var\(--c15-glanz-hell\)[^}]*box-shadow:var\(--c15-kante\);\}/);
-    expect(stil).toMatch(/prefers-reduced-transparency:reduce[\s\S]*\.c15-stufe-inhalt\{background-image:none; box-shadow:none;\}/);
+    // Glasqualität der Stufe: Glanz + Glas nur im Glasmodus am EINEN Element; Rückfälle ohne Verlauf (Kontrast/Transparenz), deckender Grund bleibt
+    expect(stil).toMatch(/\.sw-root:not\(\.feldmodus\) \.c15-stufe\{[^}]*background-image:radial-gradient\([^}]*var\(--c15-glanz-hell\)[^}]*var\(--c15-glas-stark\)[^}]*backdrop-filter:var\(--c15-filter\)/);
+    expect(stil).toMatch(/prefers-reduced-transparency:reduce[\s\S]*\.sw-root:not\(\.feldmodus\) \.c15-stufe\{background-image:none; background-color:var\(--v4-flaeche\)[^}]*backdrop-filter:none;\}/);
+    // EINE zusammenhängende Fläche: ein Element trägt Glas und Maske (keine Naht), das SVG zeichnet nur die Kontur ohne Füllung
+    expect(stil).toMatch(/\.c15-stufe\{position:relative; z-index:1; width:88%;[^}]*-webkit-mask:[^}]*mask:[^}]*\}/);
+    expect(stil).not.toMatch(/c15-stufe-flaeche|fill:var\(--c15-kopf/);
+    expect(stil).toMatch(/\.c15-stufe\{position:relative; z-index:1; width:88%; margin:0 0 calc\(-1 \* var\(--c15-kantenbreite, 1px\)\);/);   // überdeckt die Oberkante der Karte: keine Trennlinie
+    expect(stil).toMatch(/\.c15-stufe > svg\{display:block; position:absolute; top:calc\(var\(--c15-kantenbreite, 1px\) \/ -2\); right:0; width:90px;\s*height:100%;/);   // Kontur mittig auf den Kantenlinien
+    expect(stil).toMatch(/\.c15-stufe-kante\{fill:none; stroke:var\(--c15-licht[^}]*stroke-width:var\(--c15-kantenbreite/);
+    expect(stil).toMatch(/@media \(forced-colors:active\)\{\s*\.c15-stufe\{-webkit-mask:none; mask:none;/);   // breit: Rückfall ohne Maske
+    expect(stil).toMatch(/@media print\{\s*\.c15-kompakt \.c15-stufe\{-webkit-mask:none; mask:none;/);
     expect(stil).toMatch(/\.c15-stufe-inhalt\{[^}]*background:var\(--c15-kopf, var\(--v4-flaeche\)\)/);
   });
 });
@@ -145,7 +153,7 @@ describe("Absatz: eine Form an genau drei Orten (Betreiberentscheidung 16.12.)",
 describe("Stil: Container-Query, Touch, Modi, 320 px, nur Variablen", () => {
   it("Container-Query statt Fensterbreite für die Stufe; Stufe nur breit", () => {
     expect(stil).toMatch(/container-type:inline-size/);
-    expect(stil).toMatch(/@container c15plan \(min-width: ?970px\)\{[^@]*\.c15-stufe\{position:relative; width:88%/);   // nur in der Hülle; schmal bleibt es ein Block
+    expect(stil).toMatch(/@container c15plan \(min-width: ?970px\)\{[^@]*\.c15-stufe\{position:relative; z-index:1; width:88%/);   // nur in der Hülle; schmal bleibt es ein Block
     expect(stil).toMatch(/\.c15-stufe > svg\{display:none;\}/);
     expect(stil).not.toMatch(/@media \(min-width/);
   });
