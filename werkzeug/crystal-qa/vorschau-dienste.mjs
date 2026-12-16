@@ -35,18 +35,22 @@ small,.mu{color:#6b645c}code{background:#eee7dc;padding:1px 5px;border-radius:4p
 <p><small>Weitere Ansichten: Hash anpassen, z. B. <code>#plan</code>, <code>#woche</code>, <code>#antraege</code>.</small></p>` : "<p>Paket nicht gefunden.</p>"}</section>
 <section class="karte"><h2>Anwendung (dieser Worktree)</h2><p class="mu">Die echte Anwendung mit Demo-Daten. Anmelden mit einem Testcode.</p>
 <a class="knopf" href="${anw}" target="anwendung">Anwendung öffnen</a>
-<p><small>Konto „leitung-hell“ startet hell (Crystal 1.5 Light), „leitung-dunkel“ dunkel (Midnight Amber). Die Codes stehen in <code>${join(Z, "zugaenge.txt")}</code> und in der Ausgabe von <code>vorschau-starten.sh</code>. Farbstimmung später: Verwaltung, Einstellungen, Darstellung.</small></p></section>
+<p><small>Konto „leitung“ startet hell (Crystal 1.5 Light), Konto „planer“ dunkel (Midnight Amber). Die Codes stehen in <code>${join(Z, "zugaenge.txt")}</code> und in der Ausgabe von <code>vorschau-starten.sh</code>. Farbstimmung später: Verwaltung, Einstellungen, Darstellung.</small></p></section>
 </div>
 <section class="karte"><h2>Nebeneinander</h2>
 <a class="knopf" href="/nebeneinander.html?theme=light">Light: Referenz | Anwendung</a><a class="knopf dunkel" href="/nebeneinander.html?theme=midnight">Midnight: Referenz | Anwendung</a>
-<p><small>Zwei Rahmen im selben Fenster. Falls die Anwendung nicht im Rahmen erscheinen darf, bitte beide Seiten in zwei Fenstern öffnen.</small></p></section>
+<p><small>Öffnet Referenz und Anwendung in zwei Fenstern nebeneinander (Pop-ups erlauben).</small></p></section>
 </main></html>
 `);
+/* Die Anwendung erlaubt kein Einbetten in einen Rahmen (CSP frame-ancestors); darum zwei Fenster, links Referenz, rechts Anwendung. */
 writeFileSync(join(seite, "nebeneinander.html"), `<!doctype html><html lang="de"><meta charset="utf-8"><title>Referenz | Anwendung</title>
-<style>html,body{height:100%;margin:0;font:14px system-ui,sans-serif}body{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto 1fr;gap:0}h2{margin:0;padding:6px 10px;background:#eee7dc;font-size:14px}iframe{width:100%;height:100%;border:0;border-right:2px solid #8a3b12}a{margin-left:12px}</style>
-<h2>Referenz (Paketvorschau)<a href="/">Startseite</a></h2><h2>Anwendung (127.0.0.1:${PORT})</h2>
-<iframe id="r" title="Referenz"></iframe><iframe id="a" title="Anwendung" src="${anw}"></iframe>
-<script>const t=new URLSearchParams(location.search).get("theme")==="midnight"?"midnight":"light";document.getElementById("r").src="/referenz/?theme="+t+"#start"</script></html>
+<style>body{font:16px/1.5 system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 20px}button{font:inherit;padding:10px 18px;border-radius:8px;border:0;background:#8a3b12;color:#fff;cursor:pointer}</style>
+<h1>Nebeneinander</h1><p>Öffnet zwei Fenster: links die Referenz, rechts die Anwendung (Anmeldung mit einem Testcode). Pop-ups für diese Seite müssen erlaubt sein.</p>
+<p><button id="b">Fenster öffnen</button> <a href="/">Startseite</a></p>
+<script>const t=new URLSearchParams(location.search).get("theme")==="midnight"?"midnight":"light";
+document.getElementById("b").onclick=()=>{const w=Math.floor(screen.availWidth/2),h=screen.availHeight;
+window.open("/referenz/?theme="+t+"#start","crystalRef","left=0,top=0,width="+w+",height="+h);
+window.open("${anw}","crystalApp","left="+w+",top=0,width="+w+",height="+h)}</script></html>
 `);
 const start = await statischerServer(seite, STARTPORT);
 writeFileSync(join(Z, "vorschau.pids"), `anwendung ${app.pid} ${PORT}\nstartseite ${process.pid} ${STARTPORT}\n`);

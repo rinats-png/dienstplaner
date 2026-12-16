@@ -75,7 +75,7 @@ main{padding:14px 16px;display:grid;gap:14px}
 .leer{border:1px dashed var(--li);padding:20px;text-align:center;color:var(--mu);font-size:12px}
 #zusammen{display:flex;flex-wrap:wrap;gap:6px 18px}
 #licht{position:fixed;inset:0;background:#000d;z-index:20;display:none;overflow:auto;padding:12px}
-#licht.an{display:block}#licht .bar{position:sticky;top:0;display:flex;gap:8px;flex-wrap:wrap;align-items:center;color:#fff;margin-bottom:8px}
+#licht.an{display:block}#licht .bar{position:sticky;top:0;z-index:2;display:flex;gap:8px;flex-wrap:wrap;align-items:center;color:#fff;background:#000;padding:6px 4px;margin-bottom:8px}#licht .bar button{color:#1d1a17}#licht .bar button[aria-pressed=true]{color:#fff}
 #licht .stapel{position:relative;display:inline-block;max-width:none}#licht img{display:block;max-width:none}
 #licht .stapel img+img{position:absolute;left:0;top:0}
 @media(max-width:900px){.bilder{grid-template-columns:1fr}}
@@ -100,7 +100,7 @@ function opt(sel,obj,alle){sel.innerHTML="<option value=''>"+alle+"</option>"+Ob
 opt($("vp"),D.namen.viewports,"alle");opt($("mo"),D.namen.modi,"alle");opt($("an"),D.namen.ansichten,"alle");
 for(const [k,v] of Object.entries(D.namen.themen)){const b=document.createElement("button");b.textContent=v;b.type="button";b.setAttribute("aria-pressed","true");b.onclick=()=>{st.themen.has(k)?st.themen.delete(k):st.themen.add(k);b.setAttribute("aria-pressed",st.themen.has(k));zeige()};$("thema").append(b," ")}
 for(const [i,k] of [["vp","vp"],["mo","mo"],["an","an"],["so","so"],["ab","ab"]])$(i).oninput=()=>{st[k]=$(i).value;if(k==="ab")st.ab=Number($(i).value)||0;zeige()};
-const q=(s)=>s&&s.erzeugt?(s.quelle&&(s.quelle.commit||s.quelle.paket)||"")+" · Chromium "+s.chromium+" · "+s.erzeugt.slice(0,16).replace("T"," "):"unbekannt";
+const q=(s)=>s&&s.erzeugt?(s.quelle&&(s.quelle.anwendungsstand||s.quelle.commit||s.quelle.paket)||"")+" · Chromium "+s.chromium+" · "+s.erzeugt.slice(0,16).replace("T"," "):"unbekannt";
 $("meta").textContent="Differenzschwelle "+D.schwelle+" (YIQ, 0 = jede Abweichung, 1 = nichts) · Referenz: "+q(D.quelle.ref)+" · Implementierung: "+q(D.quelle.ist);
 const klasse=(p)=>p===null?"":p<1?"ok":p<5?"wa":"sc";
 function karte(z){
