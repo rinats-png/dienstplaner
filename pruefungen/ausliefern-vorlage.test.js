@@ -178,6 +178,7 @@ describe("Zugangssperre in der Erfolgskontrolle (BL-K1-15)", () => {
       srv.on("connection", (so) => { sockets.add(so); so.on("close", () => sockets.delete(so)); });
       await new Promise((ok) => srv.listen(0, "127.0.0.1", ok));
       const port = srv.address().port;
+      // zeit-ok: misst die echte Wartezeit eines Kindprozesses gegen die Zeitgrenze AbortSignal.timeout(20000); eine feste Uhr würde die Messung verfälschen
       const t0 = Date.now();
       const aus = await new Promise((ok) => execFile(process.execPath, ["-e", code], { env: { ...process.env, PORT: String(port) }, timeout: grenzeMs, killSignal: "SIGKILL" },
         (_f, o) => ok(String(o).trim().split("\n").pop())));
