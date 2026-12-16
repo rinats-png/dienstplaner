@@ -279,15 +279,13 @@ describe("Mandantentrennung (U3)", () => {
     expect((await t.dienst.lesen(LT, a.id)).zustand).toBe("neu");
     expect(t.scanner.aufrufe).toHaveLength(0);
   });
-  it("eine in den falschen Mandanten geschriebene Hülle (Schlüssel passt, Inhalt nicht) wird nicht herausgegeben", async () => {
+  it("eine Hülle, die unter dem Schlüssel des Betriebs liegt, aber einem anderen Mandanten gehört, wird nicht herausgegeben", async () => {
     const t = bauen();
     const a = await t.dienst.hochladen(LT, PDF());
     const k = t.speicher.schluessel("f7b:")[0];
-    const fremderPraefix = "f7b:" + "0".repeat(24) + ":";
-    t.speicher.schreiben(fremderPraefix + a.id, { ...t.speicher.roh(k) });
-    const fremd = bauen({ speicher: t.speicher });
-    expect(fremd.dienst).toBeTruthy();
-    for (const m of ["lesen"]) expect(await code(t.dienst[m]({ ...LT, bestand: "x" }, a.id))).toBe("UPLOAD_NICHT_GEFUNDEN");
+    t.speicher.roh(k).mandant = "f".repeat(24);
+    for (const m of ["lesen", "pruefen", "freigeben", "verwerfen", "freigegebenenInhalt"]) expect(await code(t.dienst[m](LT, a.id)), m).toBe("UPLOAD_NICHT_GEFUNDEN");
+    expect(t.scanner.aufrufe).toHaveLength(0);
   });
   it("Objektkennungen mit Trennzeichen, Pfaden oder Prototyp-Namen finden nichts", async () => {
     const t = bauen();
