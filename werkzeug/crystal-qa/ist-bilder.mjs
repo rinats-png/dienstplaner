@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* Crystal-QA (b): Screenshots der ECHTEN Anwendung eines Worktrees, isoliert (werkzeug/isoliert.sh des Worktrees: eigener Netz-/PID-/Mount-Namensraum,
    nur Loopback, kein externes Netz), mit synthetischen Demo-Daten (erfundene Personen, Wegwerf-Datenordner), ohne Docker, ohne Push.
-   Aufruf: node werkzeug/crystal-qa/ist-bilder.mjs <Worktree> [--aus <Ordner>] [--ansichten a,b] [--themen light,midnight] [--viewports …] [--modi …] [--port 3331]
+   Aufruf: node werkzeug/crystal-qa/ist-bilder.mjs <Worktree> [--aus <Ordner>] [--ansichten a,b] [--themen light,midnight] [--viewports …] [--modi …] [--port 3331] [--zusatz]
    Vorgabe --aus: <CENTRIC_QA_ABLAGE>/ist-<Kurz-Commit>/
    Der Worktree braucht ein echtes node_modules (kein Verweis auf einen anderen Ordner) und werkzeug/isoliert.sh. Der Arbeitsbaum des Worktrees bleibt
    unverändert (Zwischenablage unter e2e/ergebnisse/, dort ignoriert und danach entfernt). */
@@ -11,7 +11,7 @@ import { spawnSync, execFileSync } from "node:child_process";
 import { argumente, filterPruefen } from "./matrix.mjs";
 import { unterSperre, ordner, qaAblage, WERKZEUG } from "./gemeinsam.mjs";
 
-const arg = argumente(process.argv.slice(2), { aus: "wert", ansichten: "liste", themen: "liste", viewports: "liste", modi: "liste", port: "wert", tag: "wert", hilfe: "schalter" });
+const arg = argumente(process.argv.slice(2), { aus: "wert", ansichten: "liste", themen: "liste", viewports: "liste", modi: "liste", port: "wert", tag: "wert", zusatz: "schalter", hilfe: "schalter" });
 if (arg.hilfe || !arg._[0]) { console.log(readFileSync(new URL(import.meta.url), "utf8").split("\n").slice(1, 9).join("\n")); process.exit(arg.hilfe ? 0 : 2); }
 const fehlerArg = [...arg.fehler, ...filterPruefen(arg)];
 if (fehlerArg.length) { console.error(fehlerArg.join("\n")); process.exit(2); }
@@ -36,6 +36,7 @@ const innen = ["node", join(stufe, "ist-lauf.mjs"), "--worktree", wt, "--aus", j
 for (const n of ["ansichten", "themen", "viewports", "modi"]) if (arg[n]) innen.push(`--${n}`, arg[n].join(","));
 if (arg.port) innen.push("--port", arg.port);
 if (arg.tag) innen.push("--tag", arg.tag);
+if (arg.zusatz) innen.push("--zusatz");
 const start = Date.now();
 const r = spawnSync(join(wt, "werkzeug/isoliert.sh"), ["--zeit", "5400", "--", ...innen], { stdio: "inherit", env: { ...process.env, TZ: "UTC", CI: "true" } });
 for (const d of readdirSync(join(stufe, "aus"))) cpSync(join(stufe, "aus", d), join(ziel, d));

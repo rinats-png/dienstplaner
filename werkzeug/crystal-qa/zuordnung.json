@@ -53,13 +53,13 @@
       "titel": "Seitenleiste ausgeklappt",
       "referenz": { "katalogId": "start", "hash": "start", "aktion": "nav-ausklappen" },
       "ist": { "kennung": "start", "aktion": "nav-ausklappen" },
-      "bemerkung": "IST: ab 1025 px gibt es keine Seitenleiste (Bereichsleiste oben und Unterreiter, das Bild zeigt die Startansicht; Lücke der Migration); bis 1024 px Schublade per Menütaste geöffnet."
+      "bemerkung": "IST (Pilot, Crystal 1.5): ab 1025 px feste Seitenleiste, ausgeklappt (Standard); bis 1024 px Schublade per Menütaste geöffnet. Der Stand 09b7ec13 hatte ab 1025 px keine Seitenleiste (Bereichsleiste oben)."
     },
     "nav-eingeklappt": {
       "titel": "Seitenleiste eingeklappt",
       "referenz": { "katalogId": "start", "hash": "start", "aktion": "nav-einklappen" },
       "ist": { "kennung": "start", "aktion": "nav-einklappen" },
-      "bemerkung": "IST: ab 1025 px gibt es keine Seitenleiste und kein Einklappen (Bild zeigt die Startansicht); bis 1024 px Schublade geschlossen."
+      "bemerkung": "IST (Pilot, Crystal 1.5): ab 1025 px Seitenleiste per Klappknopf eingeklappt (nur Symbole); bis 1024 px Schublade geschlossen. Der Stand 09b7ec13 hatte ab 1025 px weder Seitenleiste noch Einklappen (Bild entspricht dort der Startansicht)."
     },
     "kopf": {
       "titel": "Logo / Kopf",

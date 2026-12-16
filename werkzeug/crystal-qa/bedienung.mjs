@@ -55,3 +55,12 @@ export const darstellungSetzen = async (p, { thema, dichte, kontrast, bewegung }
   const ist = await p.evaluate(() => ({ thema: document.documentElement.getAttribute("data-thema"), feld: !!document.querySelector(".feldmodus"), dicht: !!document.querySelector(".sw-root.dicht") }));
   return ist;
 };
+
+/** Feste Seitenleiste (ab 1025 px, Crystal 1.5) ein- oder ausklappen; ohne Klappknopf (Schublade, schmale Fenster) geschieht nichts. */
+export const leisteSetzen = async (p, zu) => {
+  const k = p.locator(".leiste-knopf:visible").first();
+  if (!(await k.count())) return false;
+  const ausgeklappt = (await k.getAttribute("aria-expanded")) === "true";
+  if (ausgeklappt === zu) { await k.click(); await p.waitForTimeout(500); }
+  return true;
+};

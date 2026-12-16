@@ -39,6 +39,11 @@ export function vergleichen({ refOrdner, istOrdner, aus, schwelle = 0.1 }) {
     } catch (e) { zelle.fehler = String(e.message || e).slice(0, 200); }
     zellen.push(zelle);
   });
+  /* Die zehn größten Abweichungen je Thema markieren. */
+  for (const t of THEMEN) {
+    const m = zellen.filter((z) => z.thema === t && z.prozent !== null).sort((a, b) => b.prozent - a.prozent).slice(0, 10);
+    m.forEach((z, i) => { z.top10 = i + 1; });
+  }
   return zellen;
 }
 
@@ -88,6 +93,7 @@ main{padding:14px 16px;display:grid;gap:14px}
 <label>Ansicht <select id="an"></select></label>
 <label>Sortierung <select id="so"><option value="abw">nach Abweichung (größte zuerst)</option><option value="mat">Matrixreihenfolge</option><option value="name">nach Name</option></select></label>
 <label>ab <input id="ab" type="number" min="0" max="100" step="0.5" value="0" style="width:64px"> %</label>
+<label><input id="t10" type="checkbox"> nur die 10 größten je Thema</label>
 </div><div id="zusammen" class="mu" style="margin-top:6px"></div></header>
 <main id="liste"></main>
 <div id="licht" role="dialog" aria-label="Bildvergleich groß"><div class="bar"><span id="lt"></span>
@@ -95,11 +101,12 @@ main{padding:14px 16px;display:grid;gap:14px}
 <script>
 const D=${json};
 const $=(i)=>document.getElementById(i);
-const st={themen:new Set(Object.keys(D.namen.themen)),vp:"",mo:"",an:"",so:"abw",ab:0};
+const st={themen:new Set(Object.keys(D.namen.themen)),vp:"",mo:"",an:"",so:"abw",ab:0,t10:false};
 function opt(sel,obj,alle){sel.innerHTML="<option value=''>"+alle+"</option>"+Object.entries(obj).map(([k,v])=>"<option value='"+k+"'>"+v.replace(/</g,"&lt;")+"</option>").join("")}
 opt($("vp"),D.namen.viewports,"alle");opt($("mo"),D.namen.modi,"alle");opt($("an"),D.namen.ansichten,"alle");
 for(const [k,v] of Object.entries(D.namen.themen)){const b=document.createElement("button");b.textContent=v;b.type="button";b.setAttribute("aria-pressed","true");b.onclick=()=>{st.themen.has(k)?st.themen.delete(k):st.themen.add(k);b.setAttribute("aria-pressed",st.themen.has(k));zeige()};$("thema").append(b," ")}
 for(const [i,k] of [["vp","vp"],["mo","mo"],["an","an"],["so","so"],["ab","ab"]])$(i).oninput=()=>{st[k]=$(i).value;if(k==="ab")st.ab=Number($(i).value)||0;zeige()};
+$("t10").onchange=()=>{st.t10=$("t10").checked;zeige()};
 const q=(s)=>s&&s.erzeugt?(s.quelle&&(s.quelle.anwendungsstand||s.quelle.commit||s.quelle.paket)||"")+" · Chromium "+s.chromium+" · "+s.erzeugt.slice(0,16).replace("T"," "):"unbekannt";
 $("meta").textContent="Differenzschwelle "+D.schwelle+" (YIQ, 0 = jede Abweichung, 1 = nichts) · Referenz: "+q(D.quelle.ref)+" · Implementierung: "+q(D.quelle.ist);
 const klasse=(p)=>p===null?"":p<1?"ok":p<5?"wa":"sc";
@@ -107,13 +114,13 @@ function karte(z){
  const k=document.createElement("section");k.className="karte";
  const kz=z.prozent===null?"–":z.prozent.toFixed(2).replace(".",",")+" %";
  const mass=(m)=>m?m[0]+"×"+m[1]:"–";
- k.innerHTML="<div class='kopf'><b>"+D.namen.ansichten[z.ansicht]+"</b><span>"+D.namen.themen[z.thema]+" · "+D.namen.viewports[z.viewport]+" · "+D.namen.modi[z.modus]+"</span><small>"+z.datei+"</small><span class='kz "+klasse(z.prozent)+"' title='abweichende Pixel: "+(z.abweichend===null?"–":z.abweichend)+(z.einseitig?" (davon nur in einem Bild: "+z.einseitig+")":"")+"'>"+kz+"</span></div>"+
+ k.innerHTML="<div class='kopf'><b>"+D.namen.ansichten[z.ansicht]+"</b>"+(z.top10?"<span class='kz sc' title='eine der zehn größten Abweichungen dieses Themas'>Top 10 · Rang "+z.top10+"</span>":"")+"<span>"+D.namen.themen[z.thema]+" · "+D.namen.viewports[z.viewport]+" · "+D.namen.modi[z.modus]+"</span><small>"+z.datei+"</small><span class='kz "+klasse(z.prozent)+"' title='abweichende Pixel: "+(z.abweichend===null?"–":z.abweichend)+(z.einseitig?" (davon nur in einem Bild: "+z.einseitig+")":"")+"'>"+kz+"</span></div>"+
  (z.fehler?"<p class='leer'>Fehler: "+z.fehler.replace(/</g,"&lt;")+"</p>":"")+
  "<div class='bilder'>"+[["Referenz",z.ref,z.masse&&z.masse.ref,"keine Referenz"+(z.modus==="dicht"?" (die Vorschau hat keinen Dichte-Modus)":"")],["Implementierung",z.ist,z.masse&&z.masse.ist,"kein Bild der Implementierung"],["Differenz",z.diff,z.masse&&(z.masse.ref&&z.masse.ist)&&[Math.max(z.masse.ref[0],z.masse.ist[0]),Math.max(z.masse.ref[1],z.masse.ist[1])],"nicht vergleichbar"]].map(([t,s,m,l])=>"<figure><figcaption>"+t+" · "+mass(m)+"</figcaption>"+(s?"<img loading='lazy' src='"+s+"' alt='"+t+" "+z.datei+"' data-id='"+z.id+"'>":"<div class='leer'>"+l+"</div>")+"</figure>").join("")+"</div>"+
  (D.bemerkung[z.ansicht]?"<small class='mu'>"+D.bemerkung[z.ansicht].replace(/</g,"&lt;")+"</small>":"");
  return k}
 function zeige(){
- let l=D.zellen.filter(z=>st.themen.has(z.thema)&&(!st.vp||z.viewport===st.vp)&&(!st.mo||z.modus===st.mo)&&(!st.an||z.ansicht===st.an)&&(st.ab<=0||(z.prozent!==null&&z.prozent>=st.ab)));
+ let l=D.zellen.filter(z=>st.themen.has(z.thema)&&(!st.vp||z.viewport===st.vp)&&(!st.mo||z.modus===st.mo)&&(!st.an||z.ansicht===st.an)&&(st.ab<=0||(z.prozent!==null&&z.prozent>=st.ab))&&(!st.t10||z.top10));
  if(st.so==="abw")l.sort((a,b)=>(b.prozent===null)-(a.prozent===null)?(a.prozent===null)-(b.prozent===null):(b.prozent||0)-(a.prozent||0));
  if(st.so==="name")l.sort((a,b)=>a.datei<b.datei?-1:1);
  if(st.so==="mat")l.sort((a,b)=>a.id-b.id);
@@ -140,7 +147,8 @@ export function vergleichBauen({ refOrdner, istOrdner, aus, schwelle = 0.1, tite
   const refManifest = manifestLesen(refOrdner), istManifest = manifestLesen(istOrdner);
   writeFileSync(join(aus, "index.html"), seiteErzeugen({ titel, schwelle, refManifest, istManifest, zellen }));
   const m = zellen.filter((z) => z.prozent !== null);
-  const zusammenfassung = { erzeugt: new Date().toISOString(), schwelle, refOrdner, istOrdner, zellen: zellen.length, verglichen: m.length,
+  const top10 = Object.fromEntries(THEMEN.map((t) => [t, zellen.filter((z) => z.thema === t && z.top10).sort((a, b) => a.top10 - b.top10).map((z) => ({ datei: z.datei, prozent: z.prozent }))]));
+  const zusammenfassung = { top10, erzeugt: new Date().toISOString(), schwelle, refOrdner, istOrdner, zellen: zellen.length, verglichen: m.length,
     mittelProzent: m.length ? m.reduce((s, z) => s + z.prozent, 0) / m.length : null, maximumProzent: m.length ? Math.max(...m.map((z) => z.prozent)) : null,
     unter1: m.filter((z) => z.prozent < 1).length, von1bis5: m.filter((z) => z.prozent >= 1 && z.prozent < 5).length, ab5: m.filter((z) => z.prozent >= 5).length,
     ohneReferenz: zellen.filter((z) => !z.ref && z.ist).length, ohneBild: zellen.filter((z) => z.ref && !z.ist).length, fehler: zellen.filter((z) => z.fehler).length };
