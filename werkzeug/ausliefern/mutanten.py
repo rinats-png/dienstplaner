@@ -44,6 +44,14 @@ M = [
  ("Zugangssperre: Abfrage von /gesund?detail=1 ignoriert", "ausliefern.sh.vorlage", '[[ "$x" == "ZUGANG OFFEN" ]] || {', 'true || {'),
  ("Zugangssperre: unklare Antwort gilt als offen", "ausliefern.sh.vorlage", '[[ "$x" == "ZUGANG OFFEN" ]] || {', '[[ "$x" != "ZUGANG GESCHLOSSEN"* ]] || {'),
  ("Zugangssperre: der Erstinbetriebnahme-Hinweis zählt als geschlossene Sperre", "ausliefern.sh.vorlage", "'ALARM Widerrufstand:|FEHLER Widerrufstand", "'ALARM Widerrufstand|FEHLER Widerrufstand"),
+ ("Zugangssperre: docker logs scheitert -> kein Treffer (fail-open, M-A)", "ausliefern.sh.vorlage", 'if ((rc != 0)); then echo 1; return 0; fi', 'if ((rc != 0)); then echo 0; return 0; fi'),
+ ("Zugangssperre: docker logs ohne stderr (2>/dev/null statt 2>&1, M-D)", "ausliefern.sh.vorlage", 'docker logs --since "$2" "$DIENST" 2>&1)', 'docker logs --since "$2" "$DIENST" 2>/dev/null)'),
+ ("Zugangssperre: Endkontrolle vor ERFOLG entfällt", "ausliefern.sh.vorlage", '  sperr_endkontrolle || {', '  true || {'),
+ ("Zugangssperre: Wartezeit der Endkontrolle entfällt", "ausliefern.sh.vorlage", 'if ((rest > 0)); then meld', 'if ((0)); then meld'),
+ ("Zugangssperre: Endkontrolle schlägt an, aber ohne R0 (Phase bleibt nachher)", "ausliefern.sh.vorlage", 'phase wechsel; stopp "Endkontrolle', 'stopp "Endkontrolle'),
+ ("Zugangssperre: keine Wiederholung der Detailabfrage bei technischem Fehler", "ausliefern.sh.vorlage", '  x=""\n  for ((i = 0; i < 3; i++)); do', '  x=""\n  for ((i = 0; i < 1; i++)); do'),
+ ("Zugangssperre: keine Wiederholung von docker logs bei technischem Fehler", "ausliefern.sh.vorlage", '  for ((i = 0; i < 3; i++)); do\n    if t=$(', '  for ((i = 0; i < 1; i++)); do\n    if t=$('),
+ ("Zugangssperre: gemeldete Sperre wird wiederholt (statt sofort gewertet)", "ausliefern.sh.vorlage", '"ZUGANG OFFEN" | "ZUGANG GESCHLOSSEN"*) break ;; esac', '"ZUGANG OFFEN") break ;; esac'),
 ]
 
 def main():

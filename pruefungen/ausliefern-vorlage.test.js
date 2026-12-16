@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const VERZ = path.join(WURZEL, "werkzeug", "ausliefern");
-const MINDESTFAELLE = 57;
+const MINDESTFAELLE = 72;
 
 describe("Auslieferungsvorlage", () => {
   it("Vorlage, Generator und Attrappentest liegen vor", () => {
@@ -141,9 +141,27 @@ describe("Zugangssperre in der Erfolgskontrolle (BL-K1-15)", () => {
 
   it("die Vorlage wertet beide Kontrollen aus und bricht bei jeder Abweichung ab (kein Erfolg bei geschlossener oder unklarer Sperre)", () => {
     const t = VORLAGE();
-    expect(t).toMatch(/grep -cE "\$SPERRMUSTER"/);
+    expect(t).toMatch(/n=\$\(logzaehlen "\$SPERRMUSTER" "\$1"\)/);
     expect(t).toMatch(/\[\[ "\$x" == "ZUGANG OFFEN" \]\] \|\| \{ ok=1;/);
     expect(t).toMatch(/\[\[ "\$n" == 0 \]\] \|\| \{ ok=1; SPERRBEFUND="Log"; \}/);
     expect(t).toMatch(/docker exec -i "\$DIENST" node -e "\$SPERR_JS"/);
+    expect(t).toMatch(/sperrkontrolle "\$3" Kontrolle \|\| ok=1/);
+  });
+
+  it("docker logs liest stderr mit (der Server schreibt ALARM/FEHLER/WARNUNG mit console.error), scheitert fail-closed und wird begrenzt wiederholt (B4)", () => {
+    const t = VORLAGE();
+    expect(t).toMatch(/docker logs --since "\$2" "\$DIENST" 2>&1\)/);
+    expect(t).toMatch(/if \(\(rc != 0\)\); then echo 1; return 0; fi/); // nie 0 bei einem Fehler
+    expect(t).toMatch(/for \(\(i = 0; i < 3; i\+\+\)\); do\n    if t=\$\(timeout 60 docker logs/);
+    const server = readFileSync(path.join(WURZEL, "server.mjs"), "utf8");
+    expect(server, "die Sperrzeilen gehen mit console.error auf stderr (deshalb 2>&1)").toMatch(/console\.error\(`ALARM Widerrufstand: Rücksprung/);
+  });
+
+  it("Endkontrolle vor ERFOLG mit Mindestabstand und R0 bei Treffer (B3), Zeitgrenze im Abruf (B6)", () => {
+    const t = VORLAGE();
+    expect(t).toMatch(/SPERR_ABSTAND=15\b/);
+    expect(t).toMatch(/sperr_endkontrolle \|\| \{ phase wechsel; stopp "Endkontrolle vor ERFOLG nicht bestanden/);
+    expect(t.indexOf("sperr_endkontrolle ||")).toBeLessThan(t.indexOf('ERGEBNIS="ERFOLG"\n  GRUND="NEU $D_NEU läuft, Sicherung und Probe nachher ok'));
+    expect(konstante(t, "SPERR_JS")).toMatch(/\{signal:AbortSignal\.timeout\(20000\)\}/);
   });
 });

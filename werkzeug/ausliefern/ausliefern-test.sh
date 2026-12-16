@@ -103,12 +103,21 @@ case "$1" in
      esac ;;
   exec) cat >/dev/null
         if [[ "$*" == *"gesund?detail=1"* ]]; then # BL-K1-15: Abfrage der Zugangssperre (die Auswertung selbst prüft pruefungen/ausliefern-vorlage.test.js)
-          echo "$*" >>"$M/sperr-aufrufe"
+          vorher=$(cat "$M/sperr-aufrufe" 2>/dev/null | wc -l); echo "$*" >>"$M/sperr-aufrufe"
+          # vorübergehender Fehler: die ersten n Aufrufe scheitern wie ein überlasteter Docker-Daemon (keine Ausgabe, Ausgang 1)
+          if [[ -n "${FEHL_SPERRE_ANZAHL:-}" ]] && ((vorher < FEHL_SPERRE_ANZAHL)); then exit 1; fi
+          if [[ -n "${FEHL_SPERRE_SPAET:-}" && "$vorher" -ge 1 ]]; then echo "ZUGANG GESCHLOSSEN ruecksprung"; exit 0; fi # schließt erst nach der ersten Messung
           case "${FEHL_SPERRE:-}" in geschlossen) echo "ZUGANG GESCHLOSSEN tor" ;; unklar) echo "ZUGANG UNKLAR" ;; leer) ;; *) echo "ZUGANG OFFEN" ;; esac
         elif [[ "$lauf" == "$DN" && -n "${FEHL_SMOKE:-}" ]]; then echo "SMOKE FEHLGESCHLAGEN (1)"; else echo "SMOKE OK"; fi ;;
-  logs) echo "Server lauscht"; [[ "$lauf" == "$DN" && -n "${FEHL_LOG:-}" ]] && echo "KRITISCH: test"
-        [[ "$lauf" == "$DN" && -n "${FEHL_LOG_SPERRE:-}" ]] && echo "ALARM Widerrufstand: Rücksprung erkannt oder nicht ausgeschlossen (Quelle test, 0 Einträge fehlen). Kein Zugang außer dem Betreiberzugang (503)"
-        [[ "$lauf" == "$DN" && -n "${LOG_HINWEIS:-}" ]] && echo "ALARM Widerrufstand (Hinweis, keine Sperre): Höchststand fehlt in Ablage und Zustand (Erstinbetriebnahme)"
+  logs) # wie der echte Server: Startzeile auf stdout (console.log), ALARM/FEHLER/WARNUNG/KRITISCH auf stderr (console.error)
+        echo "$*" >>"$M/logs-aufrufe"; nr=$(wc -l <"$M/logs-aufrufe")
+        if [[ -n "${FEHL_LOGS_DOCKER:-}" ]]; then echo "Error response from daemon: logs nicht lesbar" >&2; exit 1; fi
+        if [[ -n "${FEHL_LOGS_ANZAHL:-}" ]] && ((nr <= FEHL_LOGS_ANZAHL)); then echo "Error response from daemon: Zeitgrenze" >&2; exit 1; fi
+        echo "Server lauscht"
+        [[ "$lauf" == "$DN" && -n "${FEHL_LOG:-}" ]] && echo "KRITISCH: test" >&2
+        [[ "$lauf" == "$DN" && -n "${FEHL_LOG_SPERRE:-}" ]] && echo "ALARM Widerrufstand: Rücksprung erkannt oder nicht ausgeschlossen (Quelle test, 0 Einträge fehlen). Kein Zugang außer dem Betreiberzugang (503)" >&2
+        [[ "$lauf" == "$DN" && -n "${FEHL_LOG_SPAET:-}" ]] && ((nr >= 3)) && echo "FEHLER Widerrufstand: Rücksprungprüfung beim Start gescheitert (test)." >&2
+        [[ "$lauf" == "$DN" && -n "${LOG_HINWEIS:-}" ]] && echo "ALARM Widerrufstand (Hinweis, keine Sperre): Höchststand fehlt in Ablage und Zustand (Erstinbetriebnahme)" >&2
         true ;;
   run)
        if [[ "$*" == *"--entrypoint test"* ]]; then # Probelauf des Rücksprungschutzes: nur die Referenz und das Ergebnis aufzeichnen
@@ -355,6 +364,49 @@ fi
 if fall "Phase wechsel: Log mit dem Erstinbetriebnahme-Hinweis (ALARM Widerrufstand (Hinweis, keine Sperre)) ist KEINE geschlossene Sperre: ERFOLG" echt; then
   aufruf env LOG_HINWEIS=1 >/dev/null; warten
   pruefe "ENDE ERFOLG trotz Hinweiszeile" '[[ "$(ende)" == ERFOLG ]] && grep -q "Kontrolle Zugangssperre im Log: 0" "$T"/rel/lauf-*.log'
+  abschluss
+fi
+for var in "FEHL_LOGS_DOCKER=1" "FEHL_SPERRE_SPAET=1" "FEHL_LOG_SPAET=1"; do
+  if fall "Phase wechsel/nachher: $var -> R0 (docker logs scheitert dauerhaft: fail-closed; Sperre erst nach der ersten Messung: Endkontrolle vor ERFOLG), kein Start von VOR" echt; then
+    echo "$VORID" >"$T/mock/ungeschuetzt"; aufruf env "$var" NEU_SCHREIBT=1 >/dev/null; warten; r0_erreicht
+    pruefe "Daten des neuen Stands nicht zurückgespielt" '[[ -f "$T/app/data/neu-datei" ]]'
+    pruefe "ENDE nennt die geschlossene oder nicht prüfbare Zugangssperre" 'grep -q "ZUGANGSSPERRE NICHT OFFEN" "$T/rel/status.txt"'
+    abschluss
+  fi
+done
+if fall "Endkontrolle: Sperre schließt erst nach der ersten Messung -> kein ERFOLG, Meldung nennt die Endkontrolle" echt; then
+  aufruf env FEHL_SPERRE_SPAET=1 >/dev/null; warten
+  pruefe "Meldung nennt die Endkontrolle" 'grep -q "Endkontrolle vor ERFOLG nicht bestanden" "$T/rel/status.txt"'
+  pruefe "kein ERFOLG" '[[ "$(ende)" != ERFOLG ]]'
+  abschluss
+fi
+if fall "Wiederholung: docker exec scheitert zweimal vorübergehend (Ausgang 1), dann offen -> ERFOLG; ein Fehler allein ist keine Sperre" echt; then
+  aufruf env FEHL_SPERRE_ANZAHL=2 >/dev/null; warten
+  pruefe "ENDE ERFOLG nach Wiederholung" '[[ "$(ende)" == ERFOLG ]]'
+  pruefe "die Abfrage wurde wiederholt (mindestens 3 Aufrufe in der ersten Messung plus Endkontrolle)" '[[ $(wc -l <"$T/mock/sperr-aufrufe") -ge 4 ]]'
+  abschluss
+fi
+if fall "Wiederholung: docker exec scheitert dauerhaft -> nach drei Versuchen R0 (fail-closed), nie ERFOLG" echt; then
+  aufruf env FEHL_SPERRE_ANZAHL=99 >/dev/null; warten
+  pruefe "ENDE nicht ERFOLG, Dienst aus" '[[ "$(ende)" == HANDLUNG_NOETIG ]] && [[ "$(cat "$T/mock/running")" == false ]]'
+  pruefe "genau drei Versuche in der ersten Messung" '[[ $(wc -l <"$T/mock/sperr-aufrufe") -eq 3 ]]'
+  abschluss
+fi
+if fall "Wiederholung: docker logs scheitert einmal vorübergehend -> wiederholt, ERFOLG; dauerhaft siehe oben" echt; then
+  aufruf env FEHL_LOGS_ANZAHL=1 >/dev/null; warten
+  pruefe "ENDE ERFOLG nach Wiederholung von docker logs" '[[ "$(ende)" == ERFOLG ]]'
+  abschluss
+fi
+if fall "Wiederholung: Gemeldete Sperre wird NICHT wiederholt (genau ein Aufruf der Detailabfrage je Messung)" echt; then
+  aufruf env FEHL_SPERRE=geschlossen >/dev/null; warten; r0_erreicht
+  pruefe "ein einziger Aufruf der Detailabfrage" '[[ $(wc -l <"$T/mock/sperr-aufrufe") -eq 1 ]]'
+  abschluss
+fi
+if fall "Endkontrolle: mindestens SPERR_ABSTAND Sekunden nach der ersten Messung (Wartezeit im Protokoll), danach ERFOLG" echt; then
+  aufruf env AUSL_TEST_SPERR_ABSTAND=2 >/dev/null; warten
+  pruefe "ENDE ERFOLG" '[[ "$(ende)" == ERFOLG ]]'
+  pruefe "Wartezeit der Endkontrolle protokolliert" 'grep -q "Endkontrolle Zugangssperre: Wartezeit" "$T"/rel/lauf-*.log'
+  pruefe "Endkontrolle misst Log und Detail erneut (zwei Messungen)" '[[ $(wc -l <"$T/mock/sperr-aufrufe") -eq 2 ]] && grep -q "Endkontrolle Zugangssperre /gesund?detail=1: ZUGANG OFFEN" "$T"/rel/lauf-*.log'
   abschluss
 fi
 if fall "Phase wechsel: NEU ungesund ohne Spur und VOR ohne Namenssperre -> trotzdem R0 (kein R1, auch wenn die Prüfung bestünde)" echt; then
