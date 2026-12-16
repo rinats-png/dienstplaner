@@ -30,13 +30,17 @@ const PUNKT = { x: 69, y: 50, r: 5.1 };
  * dort landet sie am Ende ihrer Reise. `id` bleibt für bestehende Aufrufer
  * erhalten; die Zeichnung braucht keine Verlaufs- oder Beschneidungsnamen mehr.
  */
-export function Marke({ size = 38, id = "m", style, ...rest }) {
+export function Marke({ size = 38, id = "m", kante = false, style, ...rest }) {
   return (
     <svg viewBox="0 0 100 100" width={size} height={size} aria-hidden="true"
-      {...rest} style={{ display: "block", flexShrink: 0, ...style }}>
+      {...rest} style={{ display: "block", flexShrink: 0, ...(kante ? { overflow: "visible" } : null), ...style }}>
       <rect x={GRUND.x} y={GRUND.y} width={GRUND.b} height={GRUND.b} rx={GRUND.r} fill={MARKENFARBE.grund} />
       <path d={BOGEN} stroke={MARKENFARBE.c} fill="none" strokeWidth={BOGEN_BREITE} strokeLinecap="round" />
       <circle cx={PUNKT.x} cy={PUNKT.y} r={PUNKT.r} fill={MARKENFARBE.punkt} />
+      {/* Crystal 1.5 (Schale): optionaler feiner Rand um das dunkle Quadrat, damit es sich auf dunklem Grund (Seitenleiste,
+          Midnight Amber) abhebt. Farbe und Breite kommen aus der Rahmenschicht (rahmen-stil.js, .marke-ring); ohne
+          Variable bleibt der Rand unsichtbar. Die Markenfarben und die Geometrie bleiben fest. */}
+      {kante && <rect className="marke-ring" x={GRUND.x} y={GRUND.y} width={GRUND.b} height={GRUND.b} rx={GRUND.r} />}
     </svg>);
 }
 

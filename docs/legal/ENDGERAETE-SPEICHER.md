@@ -15,6 +15,7 @@ Diese Datei wird durch `pruefungen/endgeraete-speicher.test.js` geprüft: Jeder 
 | `centric.lesefenster` | `localStorage` | `src/speicher.js` | Kennzeichen, dass der Server das Laden in Zeitfenstern angeboten hat (nur bei eingeschaltetem Schalter; Vorgabe aus, dann kein Zugriff) | `"1"`, kein Inhalt | nein | bis der Server das Fenster nicht mehr anbietet |
 | `centric:pushgeraet` | `localStorage` | `src/speicher.js` | Push-Endpunkt dieses Geräts, damit das Abmelden nur die Push-Anmeldung dieses Geräts entfernt (E-9, gerätebezogene Abmeldung; synchron beim Abmelden lesbar) | `{"endpoint": "<URL des Push-Dienstes>"}` oder `"keins"` | nein, nur Gerätebezug (Endpunkt des Browsers, keine Personenkennung) | gesetzt beim Ein- und Ausschalten der Gerätemitteilungen und beim Start (dort nur, wenn noch kein Endpunkt gemerkt ist oder der Browser denselben meldet: ein gemerkter Endpunkt bleibt auch bei widerrufener Erlaubnis oder gewechseltem Abonnement stehen und wird beim Abmelden gesendet, damit der Server genau diese Anmeldung entfernt); bleibt über das Abmelden (gehört zum Gerät, nicht zur Person); Ausschalten setzt `"keins"`; Löschen der Websitedaten entfernt ihn |
 | `centric.thema` | `localStorage` | `src/v4/thema.js` | gewählte Darstellung (hell/dunkel/System) | Wert der Auswahl | nein | unbefristet, nur lokal; nicht beim Abmelden geleert |
+| `centric.seitenleiste` | `localStorage` | `src/app/leistenzustand.js` | Seitenleiste dieses Geräts eingeklappt (Darstellung ab 1025 px Breite) | `"zu"`; bei ausgeklappter Leiste kein Eintrag | nein (Einstellung der Darstellung, keine Personenkennung, kein Recht; keine Einstellung beim Server) | unbefristet, nur lokal; nicht beim Abmelden geleert |
 | `centric-stempel` | IndexedDB (Datenbank, Objektspeicher `ereignisse`) | `src/stempelpuffer.js` | Gerätepuffer für Stempelereignisse (offline/Wiederholung) | je Ereignis: `id`, `art` (start/ende), `datum`, `inhaber` (Personenkennung), `reihe`, `erfasstAm`, `offline`, `pause`, **`koord` {lat, lon, accuracy} als Rohkoordinate nur wenn die Geo-Prüfung des Betriebs an ist**, `positionGrund` (Code), `zustand`, `versuche`, `fehler`, `quittung` | ja (Arbeitszeit, ggf. Standort) | siehe Abschnitt Stempelpuffer |
 | `centric:stempelpuffer:` | `localStorage`, Präfix, je Ereignis ein Feld `centric:stempelpuffer:<id>` | `src/stempelpuffer.js` | Rückfall, wenn IndexedDB nicht geht; gleicher Inhalt wie oben | wie `centric-stempel` | ja | wie `centric-stempel` |
 | `centric:stempelpuffer-probe` | `localStorage` | `src/stempelpuffer.js` | Schreibprobe, ob `localStorage` nutzbar ist | `"1"`, sofort wieder entfernt | nein | Sekundenbruchteile |
@@ -30,6 +31,7 @@ Diese Datei wird durch `pruefungen/endgeraete-speicher.test.js` geprüft: Jeder 
 - `src/app/sitzungsende.js`
 - `src/stempelpuffer.js`
 - `src/v4/thema.js`
+- `src/app/leistenzustand.js` (nur `centric.seitenleiste`, Darstellung der Seitenleiste)
 - `src/lib/konto-api.js` (nur `centric:token` in `sessionStorage`, nach der Konto-Anmeldung)
 - `public/sw.js`
 - `server/funktionen/anmeldung.mjs` (nur Cookie)
@@ -47,6 +49,6 @@ Diese Datei wird durch `pruefungen/endgeraete-speicher.test.js` geprüft: Jeder 
 ## Weitere Anmerkungen und Lücken
 
 1. Die Inventur umfasst nur, was der Code in `src/` und `public/` selbst ablegt, plus das Cookie des Servers. Das Verhalten der Hostumgebung (Reverse-Proxy, Auslieferung) ist nicht Gegenstand.
-2. `centric.thema` wird beim Abmelden nicht entfernt (Gerätepräferenz, kein Personenbezug).
+2. `centric.thema` und `centric.seitenleiste` werden beim Abmelden nicht entfernt (Gerätepräferenz, kein Personenbezug).
 3. Push-Abonnements liegen im Browser bzw. beim Push-Dienst, nicht in einem Schlüssel dieser Inventur; die Serverseite ist Gegenstand von `rechtliches/datenschutz.md`. Nur der Endpunkt dieses Geräts wird zusätzlich als `centric:pushgeraet` gemerkt (E-9); Einordnung wie das Push-Abonnement selbst (Rechtsprüfung offen, Punkt 4).
 4. Die Einordnung, welche Einträge „unbedingt erforderlich“ sind, ist nicht entschieden (offen, Rechtsprüfung).
