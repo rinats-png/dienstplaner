@@ -392,6 +392,17 @@ html[data-v4-app] .sw-root.feldmodus table.raster td{border-bottom-color:var(--v
 html[data-v4-app] .sw-root.feldmodus .c15-glas::before{display:none;}
 /* Dichte (.sw-root.dicht): Abstände und --v4-ziel (Knöpfe: min-height:var(--v4-ziel), mindestens 24 px) kommen aus V4_MODI.dicht. */
 
+/* Crystal, Kleinflächen in Glaskarten: Pillen und Zeilen innerhalb der Startkacheln und Glasflächen scheinen wie die Karte
+   durch (Variable --c15-klein-flaeche aus V4_CRYSTAL, color-mix). Nur mit Weichzeichner und color-mix und nur auf dem
+   Bildschirm; bei Erhöhtem Kontrast, reduzierter Transparenz und forced-colors setzt V4_MODI dieselbe Variable auf die deckende
+   Stillfläche (keine Medienabfrage nötig, die nicht jeder Browser kennt). */
+@media screen{
+  @supports (((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) and (color:color-mix(in srgb, red 50%, transparent))){
+    html[data-v4-app] .sw-root:not(.feldmodus) :is(.st-k, .st-aktion, .mk-k, .c15-glas){
+      --v4-flaeche-still:var(--c15-klein-flaeche); --st-still:var(--c15-klein-flaeche);}
+  }
+}
+
 /* Bewegung und Transparenz: reduziert, ohne Glas */
 @media (prefers-reduced-motion: reduce){
   html[data-v4-app] .btn, html[data-v4-app] .slink{transition:none;}

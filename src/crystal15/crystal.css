@@ -26,7 +26,8 @@
   background-size: cover;
 }
 
-/* Glasfläche. Aufbau von oben nach unten: zwei dezente Reflexe, dann die Glasfüllung. Die Lage der Reflexe kommt aus
+/* Glasfläche. Aufbau von oben nach unten: zwei dünne Lichtstreifen (Winkel und Lage je Variante), zwei Reflexe, dann die Glasfüllung
+   (Transparenzverlauf, siehe V4_CRYSTAL). Die Lage der Reflexe kommt aus
    data-c15-reflex (deterministisch je Fläche, nicht zufällig); die Kante trägt ein 1-px-Ring als Lichtbrechung. */
 .c15-glas {
   --c15-glasfuellung: var(--c15-glas);
@@ -38,6 +39,8 @@
   border: var(--c15-kantenbreite) solid var(--c15-licht);
   border-radius: var(--c15-radius);
   background-image:
+    linear-gradient(var(--c15-ra, 112deg), transparent calc(var(--c15-rp, 34%) - 0.7%), var(--c15-streifen) var(--c15-rp, 34%), transparent calc(var(--c15-rp, 34%) + 3%)),
+    linear-gradient(var(--c15-ra, 112deg), transparent calc(var(--c15-rq, 71%) - 0.4%), var(--c15-streifen) var(--c15-rq, 71%), transparent calc(var(--c15-rq, 71%) + 1.2%)),
     radial-gradient(ellipse var(--c15-rb1, 128px) var(--c15-rh1, 70px) at var(--c15-rx1, 88%) var(--c15-ry1, 0%), var(--c15-glanz), transparent),
     radial-gradient(ellipse var(--c15-rb2, 93px) var(--c15-rh2, 56px) at var(--c15-rx2, 0%) var(--c15-ry2, 98%), var(--c15-glanz-hell), transparent),
     var(--c15-glasfuellung);
@@ -66,14 +69,14 @@
 
 /* Reflexe: acht feste, ungleichmäßige Lagen (Mitte x/y in Prozent der Fläche, Größe in px). Dieselbe Fläche zeigt immer
    dieselbe Lage (Auswahl über reflexNr in src/crystal15/reflex.js, Hash des Schlüssels). */
-.c15-glas[data-c15-reflex="1"] { --c15-rx1: 88%; --c15-ry1: 0%; --c15-rb1: 128px; --c15-rh1: 70px; --c15-rx2: 0%; --c15-ry2: 98%; --c15-rb2: 93px; --c15-rh2: 56px; }
-.c15-glas[data-c15-reflex="2"] { --c15-rx1: 14%; --c15-ry1: -2%; --c15-rb1: 110px; --c15-rh1: 60px; --c15-rx2: 96%; --c15-ry2: 90%; --c15-rb2: 140px; --c15-rh2: 80px; }
-.c15-glas[data-c15-reflex="3"] { --c15-rx1: 70%; --c15-ry1: 100%; --c15-rb1: 150px; --c15-rh1: 64px; --c15-rx2: 4%; --c15-ry2: 20%; --c15-rb2: 80px; --c15-rh2: 90px; }
-.c15-glas[data-c15-reflex="4"] { --c15-rx1: 100%; --c15-ry1: 38%; --c15-rb1: 90px; --c15-rh1: 110px; --c15-rx2: 30%; --c15-ry2: 104%; --c15-rb2: 120px; --c15-rh2: 54px; }
-.c15-glas[data-c15-reflex="5"] { --c15-rx1: 52%; --c15-ry1: -4%; --c15-rb1: 170px; --c15-rh1: 58px; --c15-rx2: 100%; --c15-ry2: 82%; --c15-rb2: 70px; --c15-rh2: 70px; }
-.c15-glas[data-c15-reflex="6"] { --c15-rx1: 8%; --c15-ry1: 6%; --c15-rb1: 100px; --c15-rh1: 100px; --c15-rx2: 78%; --c15-ry2: 96%; --c15-rb2: 130px; --c15-rh2: 60px; }
-.c15-glas[data-c15-reflex="7"] { --c15-rx1: 94%; --c15-ry1: 60%; --c15-rb1: 60px; --c15-rh1: 120px; --c15-rx2: 24%; --c15-ry2: 0%; --c15-rb2: 160px; --c15-rh2: 66px; }
-.c15-glas[data-c15-reflex="8"] { --c15-rx1: 36%; --c15-ry1: 100%; --c15-rb1: 140px; --c15-rh1: 74px; --c15-rx2: 100%; --c15-ry2: 8%; --c15-rb2: 96px; --c15-rh2: 84px; }
+.c15-glas[data-c15-reflex="1"] { --c15-rx1: 88%; --c15-ry1: 0%; --c15-rb1: 128px; --c15-rh1: 70px; --c15-rx2: 0%; --c15-ry2: 98%; --c15-rb2: 93px; --c15-rh2: 56px; --c15-ra: 112deg; --c15-rp: 34%; --c15-rq: 71%; }
+.c15-glas[data-c15-reflex="2"] { --c15-rx1: 14%; --c15-ry1: -2%; --c15-rb1: 110px; --c15-rh1: 60px; --c15-rx2: 96%; --c15-ry2: 90%; --c15-rb2: 140px; --c15-rh2: 80px; --c15-ra: 98deg; --c15-rp: 22%; --c15-rq: 63%; }
+.c15-glas[data-c15-reflex="3"] { --c15-rx1: 70%; --c15-ry1: 100%; --c15-rb1: 150px; --c15-rh1: 64px; --c15-rx2: 4%; --c15-ry2: 20%; --c15-rb2: 80px; --c15-rh2: 90px; --c15-ra: 124deg; --c15-rp: 46%; --c15-rq: 82%; }
+.c15-glas[data-c15-reflex="4"] { --c15-rx1: 100%; --c15-ry1: 38%; --c15-rb1: 90px; --c15-rh1: 110px; --c15-rx2: 30%; --c15-ry2: 104%; --c15-rb2: 120px; --c15-rh2: 54px; --c15-ra: 105deg; --c15-rp: 58%; --c15-rq: 27%; }
+.c15-glas[data-c15-reflex="5"] { --c15-rx1: 52%; --c15-ry1: -4%; --c15-rb1: 170px; --c15-rh1: 58px; --c15-rx2: 100%; --c15-ry2: 82%; --c15-rb2: 70px; --c15-rh2: 70px; --c15-ra: 131deg; --c15-rp: 29%; --c15-rq: 76%; }
+.c15-glas[data-c15-reflex="6"] { --c15-rx1: 8%; --c15-ry1: 6%; --c15-rb1: 100px; --c15-rh1: 100px; --c15-rx2: 78%; --c15-ry2: 96%; --c15-rb2: 130px; --c15-rh2: 60px; --c15-ra: 94deg; --c15-rp: 41%; --c15-rq: 88%; }
+.c15-glas[data-c15-reflex="7"] { --c15-rx1: 94%; --c15-ry1: 60%; --c15-rb1: 60px; --c15-rh1: 120px; --c15-rx2: 24%; --c15-ry2: 0%; --c15-rb2: 160px; --c15-rh2: 66px; --c15-ra: 118deg; --c15-rp: 67%; --c15-rq: 19%; }
+.c15-glas[data-c15-reflex="8"] { --c15-rx1: 36%; --c15-ry1: 100%; --c15-rb1: 140px; --c15-rh1: 74px; --c15-rx2: 100%; --c15-ry2: 8%; --c15-rb2: 96px; --c15-rh2: 84px; --c15-ra: 108deg; --c15-rp: 52%; --c15-rq: 91%; }
 
 /* Kopf- und Tableiste: eigene Fläche, Kante nur oben/unten durch den Aufrufer. */
 .c15-kopf {
