@@ -1622,18 +1622,7 @@
     },
     "scherben": {}
    },
-   "uebrige": [
-    {
-     "ablage": "centric",
-     "k": "loeschbuch:stand:RAUM",
-     "art": "neu",
-     "wert": {
-      "id": "Buch",
-      "n": 1
-     },
-     "meta": {}
-    }
-   ],
+   "uebrige": [],
    "loeschbuch": {
     "vorherUnveraendert": true,
     "neu": [

@@ -540,10 +540,12 @@ export async function loeschungenVermerken(store, liste) {
       for (const e of alle) if (eintragAnhaengen(b, e, heute)) zahl++;
       if (zahl) await loeschbuchSchreiben(verz, b);
       /* Der Stand je Raum wächst mit — die Ablage, die diese Löschung schon trägt, kennt den Eintrag. Nur, wenn sie
-         vorher auf dem Stand des Buchs war; sonst bleibt der Abstand und die nächste Freigabe wendet an. */
+         vorher auf dem Stand des Buchs war; sonst bleibt der Abstand und die nächste Freigabe wendet an.
+         Ohne Marke wird NICHT hochgezählt: ein fehlender Stand heißt „noch nie angewandt“ (siehe standAbgleichen). Die nächste
+         Freigabe wendet idempotent an und legt die Marke an. */
       for (const [raum, n] of vorher) {
         const s = await standLesen(store, raum).catch(() => null);
-        if (!s || (s.id === b.id && s.n === n)) await store.setJSON(LOESCHBUCH_STAND(raum), { id: b.id, n: eintraegeDesRaums(b, raum).length });
+        if (s && s.id === b.id && s.n === n) await store.setJSON(LOESCHBUCH_STAND(raum), { id: b.id, n: eintraegeDesRaums(b, raum).length });
       }
       if (n0) await store.delete(LOESCHBUCH_NACHTRAG).catch(() => {});
       imSpeicher.length = 0;
@@ -676,19 +678,40 @@ export async function raumFreigabe(store, raum, { ms = Date.now() } = {}) {
   const ausnahme = eintraegeDesRaums(b, raum).some((e) => e.art === "raum");
   if (ausnahme && !(await ausnahmeGilt(raum, ms))) return { frei: false, grund: "raum-geloescht" };
   const mit = ausnahme ? { ausnahme: true } : {};
+  const soll = eintraegeDesRaums(b, raum).length;
+  /* Gleichzeitige Aufrufe für denselben Raum und denselben Buchstand teilen EIN Ergebnis: Ein zweiter Aufruf, der den Stand schon
+     nachgezogen fände („angewandt 0“), bediente sonst eine Sitzung, die vor dem Anwenden gelesen wurde (siehe raumUrteil).
+     Nach dem Abwarten eines fremden Laufs wird die Map erneut geprüft (Schleife): Jeder Aufruf tritt einem passenden Lauf bei
+     oder startet den einzigen neuen. */
+  let laeuft;
+  while ((laeuft = standLaeuft.get(raum)) && !(laeuft.id === b.id && laeuft.soll === soll)) await laeuft.lauf.catch(() => {});
+  let r;
+  if (laeuft) r = await laeuft.lauf;
+  else {
+    const eintrag = { id: b.id, soll, lauf: /** @type {Promise<any>} */ (/** @type {unknown} */ (null)) };
+    eintrag.lauf = standAbgleichen(store, b, raum, soll).finally(() => { if (standLaeuft.get(raum) === eintrag) standLaeuft.delete(raum); });
+    standLaeuft.set(raum, eintrag);
+    r = await eintrag.lauf;
+  }
+  return r.frei ? { ...r, ...mit } : r;
+}
+
+/** Läuft für diesen Raum gerade ein Abgleich von Stand und Buch? Raum → { Buch, Zahl der Einträge, Ergebnis }. */
+const standLaeuft = /** @type {Map<string, {id: string, soll: number, lauf: Promise<any>}>} */ (new Map());
+/** Stand und Buch eines Raums abgleichen (nach einer Wiederherstellung anwenden); fail-closed. */
+async function standAbgleichen(/** @type {any} */ store, /** @type {any} */ b, /** @type {string} */ raum, /** @type {number} */ soll) {
   try {
-    const soll = eintraegeDesRaums(b, raum).length;
     const s = await standLesen(store, raum);
-    if (s && s.id === b.id && s.n === soll) return { frei: true, angewandt: 0, ...mit };
+    if (s && s.id === b.id && s.n === soll) return { frei: /** @type {const} */ (true), angewandt: 0 };
     /* Die Ablage kennt MEHR Einträge dieses Raums als das Buch (oder ein anderes Buch): das Buch wurde gekürzt oder
        ersetzt — nicht freigeben. Ein fehlender Stand heißt: noch nie angewandt (Einführung, ältestes Bild). */
-    if (s && s.id === b.id && s.n > soll) return { frei: false, grund: "buch-kuerzer" };
-    if (s && !b.ids.includes(s.id)) return { frei: false, grund: "buch-fremd" };
+    if (s && s.id === b.id && s.n > soll) return { frei: /** @type {const} */ (false), grund: "buch-kuerzer" };
+    if (s && !b.ids.includes(s.id)) return { frei: /** @type {const} */ (false), grund: "buch-fremd" };
     const angewandt = await anwenden(store, b, raum);
     await store.setJSON(LOESCHBUCH_STAND(raum), { id: b.id, n: soll });
-    return { frei: true, angewandt, ...mit };
+    return { frei: /** @type {const} */ (true), angewandt };
   } catch {
-    return { frei: false, grund: "anwenden" };
+    return { frei: /** @type {const} */ (false), grund: "anwenden" };
   }
 }
 
