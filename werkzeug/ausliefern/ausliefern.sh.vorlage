@@ -44,6 +44,13 @@ readonly REF_NEU="centric-dp@$D_NEU"     # Referenzform für CENTRIC_PROD_IMAGE 
 readonly REF_VOR="centric-dp@$D_VOR"
 readonly DIENST="centric-dp-web"
 readonly URL_GESUND="https://app.centric-dienstplanung.de/gesund"
+# BL-K1-15 (Erfolgskontrolle der Zugangssperre). Logzeilen des Servers, die eine geschlossene oder nicht prüfbare Sperre melden;
+# der Erstinbetriebnahme-Hinweis "ALARM Widerrufstand (Hinweis, keine Sperre)" gehört bewusst NICHT dazu (Doppelpunkt direkt nach dem Wort).
+readonly SPERRMUSTER='ALARM Widerrufstand:|FEHLER Widerrufstand|WARNUNG Widerrufstand|FEHLER Rücksprung|WARNUNG Rücksprungprüfung|WARNUNG Widerrufbuch|WARNUNG Konto-Widerrufbuch|FEHLER Löschbuch'
+# Abfrage von /gesund?detail=1 im Container (nur dort erlaubt: Gegenstelle 127.0.0.1, kein X-Forwarded-For). Ausgabe genau eine Zeile:
+# ZUGANG OFFEN | ZUGANG GESCHLOSSEN <Arten> | ZUGANG UNKLAR. Neuere Abbilder liefern das Feld zugangssperre; ältere (ohne Feld) werden
+# an den Prüftexten von widerrufbuch/kontowiderrufbuch erkannt (Zeichenketten der geschlossenen Zustände, nicht der Hinweise).
+readonly SPERR_JS='const p=process.env.PORT||3000;fetch("http://127.0.0.1:"+p+"/gesund?detail=1").then(r=>r.json()).then(j=>{const z=j&&j.zugangssperre;if(z&&typeof z.geschlossen==="boolean"){console.log(z.geschlossen?"ZUGANG GESCHLOSSEN "+(Array.isArray(z.arten)?z.arten.join(","):""):"ZUGANG OFFEN");return}const q=j&&j.pruefungen;if(!q||!q.widerrufbuch||!q.kontowiderrufbuch){console.log("ZUGANG UNKLAR");return}const t=[q.widerrufbuch.text,q.kontowiderrufbuch.text].map(x=>String(x||"")).join(" | ");console.log(/Rücksprung des Widerrufstands|nur der Betreiberzugang gilt|Raum\/Räume gesperrt|nicht prüfbar: kein/.test(t)?"ZUGANG GESCHLOSSEN (Prüftext)":"ZUGANG OFFEN")}).catch(()=>console.log("ZUGANG UNKLAR"))'
 readonly ZEILE_NEU="    image: $TAG_NEU"
 readonly ZEILE_VOR="    image: $TAG_VOR"
 # Schalter, die vor der Auslieferung aus (nicht gesetzt) sein müssen
@@ -323,6 +330,11 @@ kontrollen() { # $1 Digest, $2 Build-Verzeichnis, $3 Seit-Zeit (Epoche), $4 Soll
   x=$(timeout 120 docker exec -i "$DIENST" node - <"$2/deploy/deploy-smoke.mjs" 2>/dev/null | tail -1 || true); meld "Kontrolle Smoke: $x"; [[ "$x" == "SMOKE OK" ]] || ok=1
   n=$({ timeout 60 docker logs --since "$3" "$DIENST" 2>&1 || echo "KRITISCH: docker logs gescheitert"; } | grep -cE 'KRITISCH|WARNUNG: Anfrage mit X-Forwarded-For' || true)
   meld "Kontrolle Log KRITISCH/XFF: $n"; [[ "$n" == 0 ]] || ok=1
+  # BL-K1-15: eine geschlossene oder nicht prüfbare Zugangssperre ist KEIN Erfolg (der Server bleibt dabei healthy und /gesund antwortet 200)
+  n=$({ timeout 60 docker logs --since "$3" "$DIENST" 2>&1 || echo "FEHLER Widerrufstand: docker logs gescheitert"; } | grep -cE "$SPERRMUSTER" || true)
+  meld "Kontrolle Zugangssperre im Log: $n"; [[ "$n" == 0 ]] || { ok=1; SPERRBEFUND="Log"; }
+  x=$(timeout 60 docker exec -i "$DIENST" node -e "$SPERR_JS" </dev/null 2>/dev/null | tail -1 || true)
+  meld "Kontrolle Zugangssperre /gesund?detail=1: ${x:-ZUGANG UNKLAR}"; [[ "$x" == "ZUGANG OFFEN" ]] || { ok=1; SPERRBEFUND="${SPERRBEFUND:+$SPERRBEFUND, }${x:-ZUGANG UNKLAR}"; }
   x=$(zaehlen 2>/dev/null || true)
   meld "Kontrolle Bestände: bestaende=$(json_text_feld "$x" bestaende) lesbar=$(json_text_feld "$x" lesbar) fehler=$(json_text_feld "$x" fehler) zugaenge=$(json_text_feld "$x" zugaenge) (Soll bestaende=$(json_text_feld "$4" bestaende) zugaenge=$(json_text_feld "$4" zugaenge))"
   [[ -n "$(json_text_feld "$x" bestaende)" && "$(json_text_feld "$x" bestaende)" == "$(json_text_feld "$4" bestaende)" &&
@@ -365,7 +377,7 @@ vor_neustart() { # Wiederanlauf von VOR, solange NEU nie gestartet wurde; Bildze
 }
 
 # ---------- Ablauf und Ende ----------
-PHASE="vor"; ERGEBNIS=""; GRUND=""; SIGNAL=""; R=""; T_WECHSEL=0; Z_VORHER=""
+PHASE="vor"; ERGEBNIS=""; GRUND=""; SIGNAL=""; R=""; T_WECHSEL=0; Z_VORHER=""; SPERRBEFUND=""
 stopp() { GRUND="$*"; exit 1; }
 beenden() {
   local rc=$?
@@ -449,7 +461,7 @@ lauf_ausliefern() {
   T_WECHSEL=$(date -u +%s)
   dc 300 up -d --pull never "$DIENST" || stopp "docker compose up NEU gescheitert"
   gesund_warten || stopp "NEU nicht healthy nach 150 s"
-  kontrollen "$D_NEU" "$BUILD_NEU" "$T_WECHSEL" "$Z_VORHER" || stopp "Kontrollen NEU nicht bestanden"
+  kontrollen "$D_NEU" "$BUILD_NEU" "$T_WECHSEL" "$Z_VORHER" || stopp "Kontrollen NEU nicht bestanden${SPERRBEFUND:+ — ZUGANGSSPERRE NICHT OFFEN ($SPERRBEFUND): Ursache beheben, kein Abbild-Rückweg}"
   protokoll "wechsel kontrolliert ok, laufend $D_NEU"
 
   phase nachher

@@ -40,6 +40,10 @@ M = [
  ("Generator prüft die Commit-Zeile der Sperrtabelle nicht", "erzeugen.sh", '[[ "$nd" == "${BASH_REMATCH[1]}" || "$nr" == "${BASH_REMATCH[2]}" ]] && gesperrt=1', '[[ "$nd" == "${BASH_REMATCH[1]}" ]] && gesperrt=1'),
  ("Generator erlaubt NEU gleich VOR", "erzeugen.sh", '[[ "$nd" != "$vd" && "$nr" != "$vr" ]] ||', 'true ||'),
  ("Generator überschreibt vorhandene Skripte", "erzeugen.sh", '[[ ! -e "$ziel" ]] ||', 'true ||'),
+ ("Zugangssperre: Logprüfung ignoriert", "ausliefern.sh.vorlage", '[[ "$n" == 0 ]] || { ok=1; SPERRBEFUND="Log"; }', 'true'),
+ ("Zugangssperre: Abfrage von /gesund?detail=1 ignoriert", "ausliefern.sh.vorlage", '[[ "$x" == "ZUGANG OFFEN" ]] || {', 'true || {'),
+ ("Zugangssperre: unklare Antwort gilt als offen", "ausliefern.sh.vorlage", '[[ "$x" == "ZUGANG OFFEN" ]] || {', '[[ "$x" != "ZUGANG GESCHLOSSEN"* ]] || {'),
+ ("Zugangssperre: der Erstinbetriebnahme-Hinweis zählt als geschlossene Sperre", "ausliefern.sh.vorlage", "'ALARM Widerrufstand:|FEHLER Widerrufstand", "'ALARM Widerrufstand|FEHLER Widerrufstand"),
 ]
 
 def main():

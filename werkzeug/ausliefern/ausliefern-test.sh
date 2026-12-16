@@ -101,8 +101,15 @@ case "$1" in
            echo "$i" >>"$M/up-images"; echo "$i" >"$M/laufend"; echo true >"$M/running"
            if [[ $i == "$DN" && -n "${FEHL_NEU_START:-}" ]]; then exit 1; fi ;;
      esac ;;
-  exec) cat >/dev/null; if [[ "$lauf" == "$DN" && -n "${FEHL_SMOKE:-}" ]]; then echo "SMOKE FEHLGESCHLAGEN (1)"; else echo "SMOKE OK"; fi ;;
-  logs) echo "Server lauscht"; [[ "$lauf" == "$DN" && -n "${FEHL_LOG:-}" ]] && echo "KRITISCH: test" ; true ;;
+  exec) cat >/dev/null
+        if [[ "$*" == *"gesund?detail=1"* ]]; then # BL-K1-15: Abfrage der Zugangssperre (die Auswertung selbst prüft pruefungen/ausliefern-vorlage.test.js)
+          echo "$*" >>"$M/sperr-aufrufe"
+          case "${FEHL_SPERRE:-}" in geschlossen) echo "ZUGANG GESCHLOSSEN tor" ;; unklar) echo "ZUGANG UNKLAR" ;; leer) ;; *) echo "ZUGANG OFFEN" ;; esac
+        elif [[ "$lauf" == "$DN" && -n "${FEHL_SMOKE:-}" ]]; then echo "SMOKE FEHLGESCHLAGEN (1)"; else echo "SMOKE OK"; fi ;;
+  logs) echo "Server lauscht"; [[ "$lauf" == "$DN" && -n "${FEHL_LOG:-}" ]] && echo "KRITISCH: test"
+        [[ "$lauf" == "$DN" && -n "${FEHL_LOG_SPERRE:-}" ]] && echo "ALARM Widerrufstand: Rücksprung erkannt oder nicht ausgeschlossen (Quelle test, 0 Einträge fehlen). Kein Zugang außer dem Betreiberzugang (503)"
+        [[ "$lauf" == "$DN" && -n "${LOG_HINWEIS:-}" ]] && echo "ALARM Widerrufstand (Hinweis, keine Sperre): Höchststand fehlt in Ablage und Zustand (Erstinbetriebnahme)"
+        true ;;
   run)
        if [[ "$*" == *"--entrypoint test"* ]]; then # Probelauf des Rücksprungschutzes: nur die Referenz und das Ergebnis aufzeichnen
          ref=""; prev=""; for a in "$@"; do [[ "$prev" == test ]] && ref="$a"; prev="$a"; done
@@ -210,6 +217,7 @@ if fall "Erfolg (echte Prüfung, VOR ohne Schutz, saubere Ablage)" echt; then
   pruefe "Marke neu-gestartet gesetzt (vor dem ersten up)" '[[ -s "$T/app/.neu-gestartet" ]]'
   pruefe "Rückwegsatz mit Nachweis vorhanden, aber als verbraucht umbenannt (F1)" 'd=$(ls -d "$T"/app/.vor-*.verbraucht); [[ -f $d/NACHWEIS.txt && -f $d/data/raum1/a && -f $d/zustand/epoche && -s $d/VERBRAUCHT.txt ]] && ! ls -d "$T"/app/.vor-[0-9]*[0-9]Z >/dev/null 2>&1'
   pruefe "Probe an der lokalen Bild-ID in der Form centric-dp@<ID> (kein Registry-Name)" '[[ -s "$T/mock/probe-aufrufe" ]] && ! grep -qv "^centric-dp@sha256:" "$T/mock/probe-aufrufe" && grep -qx "centric-dp@$DN" "$T/mock/probe-aufrufe"'
+  pruefe "Zugangssperre im Fenster geprüft: Log 0 Treffer und /gesund?detail=1 im Container (Gegenstelle lokal) ZUGANG OFFEN" 'grep -q "Kontrolle Zugangssperre im Log: 0" "$T"/rel/lauf-*.log && grep -q "Kontrolle Zugangssperre /gesund?detail=1: ZUGANG OFFEN" "$T"/rel/lauf-*.log && [[ -s "$T/mock/sperr-aufrufe" ]] && grep -q -- "-i centric-dp-web node -e" "$T/mock/sperr-aufrufe"'
   pruefe "kein Pull, nur up --pull never" '! grep -q " pull " "$T/mock/aufrufe" && grep -q "up -d --pull never" "$T/mock/aufrufe"'
   pruefe "alle docker run abgeschottet" '[[ ! -e "$T/mock/run-param-fehler" ]]'
   pruefe "kein Geheimnis im Protokoll" '! grep -rq geheim "$T/rel"'
@@ -332,13 +340,23 @@ if fall "Härtung config NEU scheitert und die Prüfung verweigert den Neustart:
 fi
 
 # ---- Phase wechsel: jeder Fehler endet in R0, nie in einem Start von VOR
-for var in "FEHL_NEU_HEALTH=unhealthy" "FEHL_SMOKE=1" "FEHL_LOG=1" "FEHL_NEU_START=1"; do
+for var in "FEHL_NEU_HEALTH=unhealthy" "FEHL_SMOKE=1" "FEHL_LOG=1" "FEHL_NEU_START=1" "FEHL_SPERRE=geschlossen" "FEHL_SPERRE=unklar" "FEHL_SPERRE=leer" "FEHL_LOG_SPERRE=1"; do
   if fall "Phase wechsel: $var -> R0, kein Start von VOR (VOR ungeschützt, NEU schreibt Sperrspuren)" echt; then
     echo "$VORID" >"$T/mock/ungeschuetzt"; aufruf env "$var" NEU_SCHREIBT=1 >/dev/null; warten; r0_erreicht
     pruefe "Daten des neuen Stands nicht zurückgespielt (Datei von NEU noch da)" '[[ -f "$T/app/data/neu-datei" && "$(cat "$T/app/data/raum1/a")" == inhalt-neu ]]'
     abschluss
   fi
 done
+if fall "Phase wechsel: Zugangssperre geschlossen wird als solche gemeldet (Meldung nennt ZUGANGSSPERRE NICHT OFFEN, kein Abbild-Rückweg)" echt; then
+  aufruf env FEHL_SPERRE=geschlossen >/dev/null; warten; r0_erreicht
+  pruefe "Meldung nennt die geschlossene Zugangssperre und den Verzicht auf den Abbild-Rückweg" 'grep -q "ZUGANGSSPERRE NICHT OFFEN (ZUGANG GESCHLOSSEN tor)" "$T/rel/status.txt" && grep -q "kein Abbild-Rückweg" "$T/rel/status.txt"'
+  abschluss
+fi
+if fall "Phase wechsel: Log mit dem Erstinbetriebnahme-Hinweis (ALARM Widerrufstand (Hinweis, keine Sperre)) ist KEINE geschlossene Sperre: ERFOLG" echt; then
+  aufruf env LOG_HINWEIS=1 >/dev/null; warten
+  pruefe "ENDE ERFOLG trotz Hinweiszeile" '[[ "$(ende)" == ERFOLG ]] && grep -q "Kontrolle Zugangssperre im Log: 0" "$T"/rel/lauf-*.log'
+  abschluss
+fi
 if fall "Phase wechsel: NEU ungesund ohne Spur und VOR ohne Namenssperre -> trotzdem R0 (kein R1, auch wenn die Prüfung bestünde)" echt; then
   aufruf env FEHL_NEU_HEALTH=unhealthy >/dev/null; warten; r0_erreicht; abschluss
 fi
