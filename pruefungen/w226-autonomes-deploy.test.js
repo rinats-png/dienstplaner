@@ -281,6 +281,32 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Erfolg", () => {
     expect(p + r.aus).not.toContain("GEHEIMWERT");
     ohneReste();
   });
+
+  /* BR-Ha: nach erfolgreicher Lieferung gilt der Rückwegsatz als verbraucht (technisch: umbenannt), nicht erst im R0-Fall. */
+  it("kennzeichnet den Rückwegsatz nach der Lieferung als verbraucht", () => {
+    const r = lauf();
+    expect(r.code, r.aus).toBe(0);
+    const saetze = readdirSync(verz).filter((n) => n.startsWith(".vor-"));
+    expect(saetze).toHaveLength(1);
+    expect(saetze[0]).toMatch(/\.verbraucht$/);
+    expect(statSync(path.join(verz, saetze[0])).isDirectory()).toBe(true);
+    expect(lies(path.join(verz, saetze[0], "compose.override.yml"))).toContain(ALT);   // nichts gelöscht, Inhalt unverändert
+    expect(r.aus).toMatch(/Rückwegsatz als verbraucht gekennzeichnet — nicht zurückspielen/);
+    expect(lies(path.join(verz, "betrieb-protokoll.log"))).toContain("rueckwegsatz verbraucht");
+  });
+
+  it("scheitert das Umbenennen des Rückwegsatzes, gilt die Lieferung trotzdem als erfolgreich (Hinweis, Satz bleibt)", () => {
+    schreibe(path.join(t, "bin/mv"), `#!/usr/bin/env bash\nfor a in "$@"; do [[ "$a" == *.verbraucht ]] && { echo "mv: Umbenennen verboten (Attrappe)" >&2; exit 1; }; done\nexec /bin/mv "$@"\n`, 0o755);
+    const r = lauf();
+    expect(r.code, r.aus).toBe(0);
+    expect(r.aus).toContain("Ausgeliefert");
+    expect(r.aus).toMatch(/Hinweis: Rückwegsatz nicht umbenennbar — nicht zurückspielen: \S*\.vor-/);
+    const saetze = readdirSync(verz).filter((n) => n.startsWith(".vor-"));
+    expect(saetze).toHaveLength(1);
+    expect(saetze[0]).not.toMatch(/verbraucht/);
+    expect(laeuft().bild).toBe(ID_NEU);
+    expect(lies(path.join(verz, "betrieb-protokoll.log"))).toMatch(/erfolgreich commit=[\s\S]*rueckwegsatz nicht als verbraucht umbenennbar/);
+  });
 });
 
 describe.skipIf(!LINUX)("vps-deploy.sh: Abbruch vor dem Wechsel", () => {

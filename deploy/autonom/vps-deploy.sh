@@ -589,6 +589,17 @@ faellig="$(bash "$RUECKWEG_VORSCHAU" --verzeichnis "$CENTRIC_VERZ" --hoechstalte
 sag "Rückwegsätze über der Frist: ${faellig:-nicht ermittelbar} (Löschvorschau, nichts gelöscht)"
 protokoll "rueckwegsatz=.vor-$ST verschluesselt=$verschluesselt faellig=${faellig:-unbekannt}"
 
+# Nach erfolgreicher Lieferung gilt der Rückwegsatz als verbraucht (nicht als Altstand zurückspielen). Scheitert das Umbenennen, wird nur
+# gemeldet: die Lieferung bleibt erfolgreich, der Satz bleibt unberührt.
+if [[ -d "$V" ]] && mv "$V" "$V.verbraucht" 2>>"$LAUFLOG"; then
+  V="$V.verbraucht"
+  sag "Rückwegsatz als verbraucht gekennzeichnet — nicht zurückspielen: $V"
+  protokoll "rueckwegsatz verbraucht"
+else
+  sag "Hinweis: Rückwegsatz nicht umbenennbar — nicht zurückspielen: ${V}"
+  protokoll "hinweis: rueckwegsatz nicht als verbraucht umbenennbar"
+fi
+
 if ((offen)); then
   sag "8 AUSGELIEFERT, aber Sicherung/Probe danach NICHT bestanden — Ursache klären, .vor-$ST bleibt"
   protokoll "nacharbeit offen: sicherung nach dem wechsel"
