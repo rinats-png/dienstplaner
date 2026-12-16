@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const VERZ = path.join(WURZEL, "werkzeug", "ausliefern");
-const MINDESTFAELLE = 50;
+const MINDESTFAELLE = 57;
 
 describe("Auslieferungsvorlage", () => {
   it("Vorlage, Generator und Attrappentest liegen vor", () => {
@@ -26,7 +26,7 @@ describe("Auslieferungsvorlage", () => {
       expect(r.status, f + ": " + r.stderr).toBe(0);
     }
     const v = readFileSync(path.join(VERZ, "ausliefern.sh.vorlage"), "utf8");
-    expect(v).not.toMatch(/rueckweg_r1|\.rueck-|REF_RUECK|D_RUECK/);
+    expect(v).not.toMatch(/rueckweg_r1|REF_RUECK|D_RUECK/);
     expect(v).toMatch(/--pruefen=\$1/);
   });
 

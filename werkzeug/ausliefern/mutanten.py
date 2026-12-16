@@ -12,7 +12,7 @@ M = [
  ("vor_neustart mit Namenssperre (ausliefern statt neustart)", "ausliefern.sh.vorlage", '  schutz_gate neustart "$D_VOR" || { meld "Wiederanlauf von VOR verweigert', '  schutz_gate ausliefern "$D_VOR" || { meld "Wiederanlauf von VOR verweigert'),
  ("Gate in lauf_zurueck entfernt", "ausliefern.sh.vorlage", '  schutz_gate neustart "$D_VOR" || stopp "Rücksprungschutz: der Wiederanlauf von $TAG_VOR', '  true || stopp "Rücksprungschutz: der Wiederanlauf von $TAG_VOR'),
  ("Marke wird in lauf_zurueck nicht beachtet", "ausliefern.sh.vorlage", '  marke_erlaubt_neustart || stopp "Kein Rückweg:', '  true || stopp "Kein Rückweg:'),
- ("Marke fehlt vor dem ersten up", "ausliefern.sh.vorlage", '''  printf '%s %s vorlage\n' "$(zeit)" "$D_NEU" >>"$NEU_MARKE" || stopp "Marke neu-gestartet nicht schreibbar: das neue Abbild wird nicht gestartet"''', '  true'),
+ ("Marke fehlt vor dem ersten up", "ausliefern.sh.vorlage", '''  printf '%s %s vorlage\\n' "$(zeit)" "$D_NEU" >>"$NEU_MARKE" || stopp "Marke neu-gestartet nicht schreibbar: das neue Abbild wird nicht gestartet"''', '  true'),
  ("Marke nicht schreibbar wird ignoriert", "ausliefern.sh.vorlage", '>>"$NEU_MARKE" || stopp "Marke neu-gestartet nicht schreibbar', '>>"$NEU_MARKE" || true # stopp "Marke neu-gestartet nicht schreibbar'),
  ("Umbenennen des Rückwegsatzes scheitert, NEU startet trotzdem", "ausliefern.sh.vorlage", '  mv "$R" "$R.verbraucht" || stopp "Rückwegsatz nicht als verbraucht umbenennbar', '  mv "$R" "$R.verbraucht" || true # stopp "Rückwegsatz nicht als verbraucht umbenennbar'),
  ("Sperre je Instanz statt gemeinsam im Anwendungsverzeichnis", "ausliefern.sh.vorlage", 'readonly SPERRE="$APP/.deploy.lock"', 'readonly SPERRE="$REL/.sperre"'),
