@@ -8,7 +8,7 @@ import { Icon } from "../gestalt/icons.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { feiertag } from "../../server/lib/feiertage.mjs";
-import { Zelle } from "../ui/leisten.jsx";
+import { WochenGlas, SchichtChip } from "../crystal15/PlanGlas.jsx";
 import { sollAnzeige, BEDARF_OFFEN_TEXT } from "../lib/fachlogik.js";
 import { dienstartAnzeige } from "../lib/dienstart-archiv.js";
 
@@ -49,7 +49,7 @@ export function Wochenliste({ sitz, ym, oeffneTag, bes, lage }) {
           disabled={ab + 7 > n}>danach <Icon n="chevron-rechts" size={14} /></Btn>
       </div>
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <WochenGlas>
         {tage.map((d) => {
           const fei = feiertag(d, m.bundesland);
           const we = dow(d) >= 5;
@@ -90,7 +90,7 @@ export function Wochenliste({ sitz, ym, oeffneTag, bes, lage }) {
                   return (
                     <div key={da.id} style={{ display: "flex", alignItems: "center", gap: 11,
                       padding: "9px 14px", borderTop: `1px solid ${C.lineSoft}`, minHeight: 44 }}>
-                      <Zelle da={da} size={26} />
+                      <SchichtChip da={da} size={26} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: 13.5 }}>{dienstartAnzeige(da)}</div>
                         <div style={{ fontSize: 11.5, color: C.dimmer, ...NUM }}>{da.start}–{da.ende}{zweiterZeiten(da)}</div>
@@ -112,6 +112,6 @@ export function Wochenliste({ sitz, ym, oeffneTag, bes, lage }) {
               </div>
             </Card>);
         })}
-      </div>
+      </WochenGlas>
     </div>);
 }

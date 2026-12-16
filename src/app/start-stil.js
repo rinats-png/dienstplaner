@@ -175,10 +175,10 @@ export const startStil = () => `
    Zufallszahl); darunter Rückfälle ohne Weichzeichner, im Modus „Erhöhter Kontrast“ (.feldmodus), bei erhöhtem Kontrast
    und reduzierter Transparenz des Systems, bei forced-colors und im Druck. Dichte (.dicht) und Zoom (--schrift) wirken über
    die Abstandsvariablen. */
-html[data-v4-app] .st-k, html[data-v4-app] .st-aktion{border:var(--c15-kantenbreite, 1px) solid var(--v4-line-soft);}
+html[data-v4-app] .st-k, html[data-v4-app] .st-aktion, html[data-v4-app] .mk-k{border:var(--c15-kantenbreite, 1px) solid var(--v4-line-soft);}
 @media screen and (forced-colors:none){
   @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
-    html[data-v4-app] .sw-root:not(.feldmodus) :is(.st-k, .st-aktion){position:relative; isolation:isolate;
+    html[data-v4-app] .sw-root:not(.feldmodus) :is(.st-k, .st-aktion, .mk-k){position:relative; isolation:isolate;
       background-color:transparent;
       background-image:radial-gradient(ellipse 128px 70px at 88% 0%, var(--c15-glanz), transparent), var(--c15-glas-stark);
       border-color:var(--c15-licht); box-shadow:var(--c15-kante), var(--c15-tiefe);
@@ -187,25 +187,25 @@ html[data-v4-app] .st-k, html[data-v4-app] .st-aktion{border:var(--c15-kantenbre
       background-image:radial-gradient(ellipse 93px 56px at 0% 98%, var(--c15-glanz), transparent), var(--c15-glas-stark);}
     html[data-v4-app] .sw-root:not(.feldmodus) .st-k:nth-child(4n+3){
       background-image:radial-gradient(ellipse 110px 60px at 14% -2%, var(--c15-glanz-hell), transparent), var(--c15-glas-stark);}
-    html[data-v4-app] .sw-root:not(.feldmodus) :is(.st-k, .st-aktion)::before{content:""; position:absolute; inset:calc(-1 * var(--c15-kantenbreite, 1px));
+    html[data-v4-app] .sw-root:not(.feldmodus) :is(.st-k, .st-aktion, .mk-k)::before{content:""; position:absolute; inset:calc(-1 * var(--c15-kantenbreite, 1px));
       padding:var(--c15-kantenbreite, 1px); border-radius:var(--st-r); background:var(--c15-kantenverlauf); pointer-events:none; z-index:1;
       -webkit-mask:linear-gradient(currentColor 0 0) content-box, linear-gradient(currentColor 0 0); -webkit-mask-composite:xor;
       mask:linear-gradient(currentColor 0 0) content-box, linear-gradient(currentColor 0 0); mask-composite:exclude;}
-    @supports (corner-shape:squircle){ html[data-v4-app] .sw-root:not(.feldmodus) :is(.st-k, .st-aktion), html[data-v4-app] .sw-root:not(.feldmodus) :is(.st-k, .st-aktion)::before{corner-shape:squircle;} }
+    @supports (corner-shape:squircle){ html[data-v4-app] .sw-root:not(.feldmodus) :is(.st-k, .st-aktion, .mk-k), html[data-v4-app] .sw-root:not(.feldmodus) :is(.st-k, .st-aktion, .mk-k)::before{corner-shape:squircle;} }
   }
 }
-html[data-v4-app] .feldmodus :is(.st-k, .st-aktion){background:var(--v4-flaeche); border-color:var(--v4-line-stark); box-shadow:none;}
+html[data-v4-app] .feldmodus :is(.st-k, .st-aktion, .mk-k){background:var(--v4-flaeche); border-color:var(--v4-line-stark); box-shadow:none;}
 @media screen and (prefers-reduced-transparency:reduce), screen and (prefers-contrast:more){
-  html[data-v4-app] .sw-root :is(.st-k, .st-aktion){background-image:none; background-color:var(--v4-flaeche); border-color:var(--v4-line-stark);
+  html[data-v4-app] .sw-root :is(.st-k, .st-aktion, .mk-k){background-image:none; background-color:var(--v4-flaeche); border-color:var(--v4-line-stark);
     box-shadow:none; -webkit-backdrop-filter:none; backdrop-filter:none;}
-  html[data-v4-app] .sw-root :is(.st-k, .st-aktion)::before{display:none;}
+  html[data-v4-app] .sw-root :is(.st-k, .st-aktion, .mk-k)::before{display:none;}
 }
 @media (forced-colors:active), print{
-  html[data-v4-app] :is(.st-k, .st-aktion){background:Canvas; color:CanvasText; border-color:CanvasText; box-shadow:none; backdrop-filter:none;}
-  html[data-v4-app] :is(.st-k, .st-aktion)::before{display:none;}
+  html[data-v4-app] :is(.st-k, .st-aktion, .mk-k){background:Canvas; color:CanvasText; border-color:CanvasText; box-shadow:none; backdrop-filter:none;}
+  html[data-v4-app] :is(.st-k, .st-aktion, .mk-k)::before{display:none;}
 }
 /* Dichte (.dicht, persönliche Einstellung): engere Kacheln. */
-html[data-v4-app] .dicht .st-k{padding:var(--pad-x, 14px); gap:var(--pad-y, 8px);}
+html[data-v4-app] .dicht :is(.st-k, .mk-k){padding:var(--pad-x, 14px); gap:var(--pad-y, 8px);}
 html[data-v4-app] .dicht .st-bento, html[data-v4-app] .dicht .st-aktionen{gap:var(--pad-x, 14px);}
 /* Besetzung und Woche: das Zeichen trägt den Zustand, nicht nur die Farbe (offene Felder zeigen „!“). */
 .st-wz{position:relative;}

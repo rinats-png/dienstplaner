@@ -1,0 +1,152 @@
+/* ==========================================================================
+   CRYSTAL 1.5 — PlanGlas (Paket „Start und Planung“)
+
+   Bausteine der Plan-Ansichten (Monat, Personen, Woche) im Crystal-Look. Quelle der Form ist PlanGlas aus dem Paket
+   (integration/Crystal-1.5.patch: abgesenkte Filterstufe über dem Raster); hier an CENTRIC angepasst, nicht übernommen:
+
+   - Das Raster bleibt, wie es ist: table role="grid" mit Roving-Tabindex und Pfeiltasten (src/ui/raster.js). PlanGlas legt
+     nur eine Hülle und die Filterstufe darum, kein Tastaturverhalten, kein tabindex, keine Rolle auf den Zellen.
+   - Die Filterleiste (Suche, Dienstart, „nur knappe Tage“, „Personen zeigen“, Zurücksetzen) steht in der Stufe und bekommt
+     den Namen „Plan filtern“. Alle Bedienelemente behalten Beschriftung und Reihenfolge.
+   - Die Stufe (zweite Asymmetrie des Pakets, neben der Antragskerbe) erscheint erst, wenn die Hülle breit genug ist
+     (Container-Query, nicht Fensterbreite); schmaler steht die Filterleiste als ruhige Glasleiste über der Karte.
+   - Touch: bei grobem Zeiger sind Eingaben, Knöpfe und die Schalter-Beschriftungen mindestens --v4-ziel (44 px) hoch.
+   - 320 px: nichts ragt über die Hülle; die Leiste umbricht, nur die Tabelle scrollt in ihrem Bereich.
+   - Schichtfarben kommen über schichtTon (in lesbar) und schichtFlaeche (SchichtChip), Signalfarben (Rot/Gelb/Grün) bleiben davon getrennt
+     in den Ansichten (C.danger/warn/ok, nie als Schichtfarbe).
+
+   Farben nur über Variablen (--c15-…, --v4-…); Rückfälle: kein backdrop-filter, Erhöhter Kontrast (.feldmodus),
+   prefers-contrast/reduced-transparency, forced-colors, Druck. Dichte (.dicht) und Zoom wirken über --pad-x/--pad-y/--schrift.
+   ========================================================================== */
+import { schichtFlaeche } from "../lib/abdunkeln.js";
+import { lesbar } from "../ui/thema.js";
+import { abwArt } from "../lib/fachlogik.js";
+import { zeitText } from "../lib/format.js";
+
+/** Das Stylesheet als reine Zeichenkette (Test: keine Farbliterale, Rückfälle vorhanden). */
+export const planGlasStil = () => `
+.c15-plan{min-width:0; max-width:100%; container-type:inline-size; container-name:c15plan; margin:0 0 16px;}
+.c15-plan > .karte, .c15-plan > .karte-still{margin:0;}
+.c15-stufe{display:block; margin:0 0 12px;}
+.c15-stufe-inhalt{min-width:0; padding:calc(var(--pad-y, 12px) + 4px) var(--pad-x, 16px); border-radius:var(--v4-r-gross);
+  background:var(--c15-kopf, var(--v4-flaeche)); border:var(--c15-kantenbreite, 1px) solid var(--c15-licht, var(--v4-line)); color:var(--v4-text);}
+.c15-stufe-inhalt .filterleiste{margin:0; padding:0; flex-wrap:wrap; gap:10px 12px; align-items:center;}
+.c15-stufe-inhalt .filterleiste .suchfeld{flex:1 1 220px; max-width:320px; min-width:0;}
+.c15-stufe-inhalt .filterleiste .suchfeld .inp, .c15-stufe-inhalt .filterleiste .sel{height:36px; min-height:36px; font-size:13px;}
+.c15-stufe-inhalt .filterleiste .sel{width:auto; max-width:100%; flex:none; border-radius:var(--v4-r-pille); padding-top:0; padding-bottom:0;}
+.c15-stufe-inhalt .filterleiste > div{min-width:0; max-width:100%;}
+.c15-stufe > svg{display:none;}
+.c15-stufe-flaeche{fill:var(--c15-kopf, var(--v4-flaeche));}
+.c15-stufe-kante{fill:none; stroke:var(--c15-licht, var(--v4-line)); stroke-width:1.6;}
+
+/* Breite Hülle: die Filterleiste sitzt in einer abgesenkten Stufe, deren Rand in die Plankarte ausläuft. */
+@container c15plan (min-width: 970px){
+  .c15-stufe{display:flex; align-items:stretch; width:88%; margin:0;}
+  .c15-stufe-inhalt{flex:1; min-width:0; border-radius:var(--c15-radius, var(--v4-r-gross)) 0 0 0; border-right:0; border-bottom:0;
+    padding:calc(var(--pad-y, 12px) + 4px) 0 calc(var(--pad-y, 12px) + 4px) calc(var(--pad-x, 16px) + 2px);}
+  .c15-stufe > svg{display:block; flex:none; width:90px; height:auto; align-self:stretch;}
+  .c15-stufe + .karte, .c15-stufe + .karte-still{border-top-left-radius:0;}
+}
+
+/* Plankarte als Glas (viel Text und Zahlen: starke Stufe). Basis ist die opake Karte; Glas nur mit backdrop-filter. */
+@media screen and (forced-colors:none){
+  @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+    html[data-v4-app] .sw-root:not(.feldmodus) .c15-plan > .karte, html[data-v4-app] .sw-root:not(.feldmodus) .c15-wochen > .karte{
+      background-color:transparent; border-color:var(--c15-licht);
+      background-image:radial-gradient(ellipse 128px 70px at 88% 0%, var(--c15-glanz), transparent), var(--c15-glas-stark);
+      box-shadow:var(--c15-kante), var(--c15-tiefe); -webkit-backdrop-filter:var(--c15-filter); backdrop-filter:var(--c15-filter);}
+    html[data-v4-app] .sw-root:not(.feldmodus) .c15-wochen > .karte:nth-child(even){
+      background-image:radial-gradient(ellipse 93px 56px at 0% 98%, var(--c15-glanz), transparent), var(--c15-glas-stark);}
+    html[data-v4-app] .sw-root:not(.feldmodus) .c15-plan > .karte:not(.c15-ohne-glas) .scrollbereich{background:transparent;}
+    @supports (corner-shape:squircle){
+      html[data-v4-app] .sw-root:not(.feldmodus) :is(.c15-plan > .karte, .c15-wochen > .karte, .c15-stufe-inhalt){corner-shape:squircle;} }
+  }
+}
+/* Klebende erste Spalte und Kopfzeilen: deckend, damit die rollenden Zellen nicht durchscheinen. */
+.c15-plan table, .c15-wochen{--c15-plan-fix:var(--v4-flaeche);}
+
+/* Erhöhter Kontrast (persönliche Einstellung) und Systemmodi: deckend, kräftige Linie, kein Glas. */
+html[data-v4-app] .feldmodus .c15-stufe, html[data-v4-app] .feldmodus .c15-plan, html[data-v4-app] .feldmodus .c15-wochen{
+  --c15-kopf:var(--v4-flaeche); --c15-licht:var(--v4-line-stark);}
+html[data-v4-app] .feldmodus .c15-plan > .karte, html[data-v4-app] .feldmodus .c15-wochen > .karte{border-color:var(--v4-line-stark); box-shadow:none;}
+@media screen and (prefers-reduced-transparency:reduce), screen and (prefers-contrast:more){
+  html[data-v4-app] .sw-root .c15-stufe, html[data-v4-app] .sw-root .c15-plan{--c15-kopf:var(--v4-flaeche); --c15-licht:var(--v4-line-stark);}
+  html[data-v4-app] .sw-root :is(.c15-plan > .karte, .c15-wochen > .karte){background-image:none; background-color:var(--v4-flaeche);
+    border-color:var(--v4-line-stark); box-shadow:none; -webkit-backdrop-filter:none; backdrop-filter:none;}
+}
+@media (forced-colors:active){
+  .c15-stufe > svg{display:none;}
+  .c15-stufe-inhalt{border:1px solid CanvasText; border-radius:var(--v4-r-gross); background:Canvas; color:CanvasText;}
+  .c15-plan > .karte, .c15-wochen > .karte{background:Canvas; color:CanvasText; border:1px solid CanvasText; box-shadow:none; backdrop-filter:none;}
+}
+@media print{ .c15-stufe{display:none;} .c15-plan > .karte, .c15-wochen > .karte{background:none; box-shadow:none; backdrop-filter:none;} }
+
+/* Touch: Ziele mindestens --v4-ziel (44 px); die Schalter sind mit ihrer Beschriftung ein Ziel. */
+@media (pointer:coarse){
+  .c15-stufe-inhalt .filterleiste .suchfeld .inp, .c15-stufe-inhalt .filterleiste .sel{height:var(--v4-ziel); min-height:var(--v4-ziel);}
+  .c15-stufe-inhalt .filterleiste label{min-height:var(--v4-ziel); display:flex; align-items:center;}
+  .c15-stufe-inhalt .filterleiste .btn{min-height:var(--v4-ziel);}
+}
+/* Dichte: engere Stufe. */
+html[data-v4-app] .dicht .c15-stufe-inhalt{padding-top:var(--pad-y, 8px); padding-bottom:var(--pad-y, 8px);}
+html[data-v4-app] .dicht .c15-wochen{gap:var(--pad-y, 8px);}
+
+/* Wochenliste (Telefon und „Woche“): Tagesreihen als Glaskarten; der Rand links trägt die Signalstufe (Rot/Gelb), der Text sagt sie. */
+.c15-wochen{min-width:0; max-width:100%;}
+.c15-wtag-kopf{overflow-wrap:anywhere;}
+.c15-wzeile{min-width:0;}
+.c15-wzeile > div{min-width:0;}
+@media (max-width: 360px){ .c15-wzeile{gap:8px !important; padding-left:10px !important; padding-right:10px !important;} }
+`;
+
+/**
+ * Hülle der Plan-Ansicht. `filter`: die Filterleiste (bleibt Filterleiste aus ui/bausteine.jsx, mit allen Eingaben); `children`:
+ * die Plankarte (Card mit dem Raster). Ohne `filter` entfällt die Stufe.
+ * @param {{ filter?: any, children?: any, label?: string }} p
+ */
+export function PlanGlas({ filter, children, label = "Plan filtern" }) {
+  return (
+    <div className="c15-plan">
+      <style>{planGlasStil()}</style>
+      {filter && (
+        <div className="c15-stufe">
+          <div className="c15-stufe-inhalt" role="group" aria-label={label}>{filter}</div>
+          <svg aria-hidden="true" focusable="false" width="100" height="100" viewBox="0 0 100 100" preserveAspectRatio="none">
+            <path className="c15-stufe-flaeche" d="M0 .8 C53 .8 32 99.2 100 99.2 H0 Z" />
+            <path className="c15-stufe-kante" d="M0 .8 C53 .8 32 99.2 100 99.2" vectorEffect="non-scaling-stroke" />
+          </svg>
+        </div>)}
+      {children}
+    </div>);
+}
+
+/** Hülle der Wochenliste (Woche/Telefon): nur Stil und Name; die Reihen bleiben Karten aus ui/bausteine.jsx. */
+export function WochenGlas({ children }) {
+  return (
+    <div className="c15-wochen" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <style>{planGlasStil()}</style>
+      {children}
+    </div>);
+}
+
+/**
+ * Schichtmarke (Kürzel der Dienstart) im Schichtton des Erscheinungsbildes: Standardfarben der Vorlagen erscheinen als
+ * Schichtton/-fläche der Palette (schichtTon/schichtFlaeche), vom Betrieb gewählte Farben bleiben, nur auf Lesbarkeit
+ * geprüft. Abwesenheit: gestrichelter Rand und Kürzel. Dieselbe Größe und Beschriftung wie Zelle (ui/leisten.jsx).
+ * Signalfarben (Rot/Gelb/Grün) kommen hier nie vor.
+ */
+export function SchichtChip({ da, abw, size = 28, blass }) {
+  const rund = Math.round(size * 0.3);
+  const kl = size < 24 ? 10 : 12;
+  if (abw) {
+    const a = abwArt(abw.art);
+    return <div title={a.label} style={{ width: size, height: size, borderRadius: rund, display: "flex", alignItems: "center",
+      justifyContent: "center", border: `1.5px dashed ${a.farbe}88`, color: lesbar(a.farbe), fontSize: kl, fontWeight: 700,
+      fontVariantNumeric: "tabular-nums" }}>{a.kurz}</div>;
+  }
+  if (!da) return <div style={{ width: size, height: size, borderRadius: rund, background: "var(--v4-flaeche-still)",
+    display: "flex", alignItems: "center", justifyContent: "center", color: "var(--v4-dim)", fontSize: 13 }}>·</div>;
+  return <div title={`${da.name} ${zeitText(da)}`} style={{ width: size, height: size, borderRadius: rund, display: "flex", alignItems: "center",
+    justifyContent: "center", background: blass ? `${schichtFlaeche(da.farbe, "18")}` : schichtFlaeche(da.farbe, "22"),
+    color: lesbar(da.farbe, 5.4), fontSize: kl, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{da.kurz}</div>;
+}

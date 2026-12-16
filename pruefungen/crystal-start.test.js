@@ -171,12 +171,12 @@ describe("Aussehen: Crystal-Glas ohne Ring, nur Variablen", () => {
     expect(css).not.toMatch(/\.st-bes[^{]*\{[^}]*(--v4-accent|--v4-frueh|--v4-spaet|--v4-nacht)/);
   });
   it("Glas mit Rückfällen: Erhöhter Kontrast, reduzierte Transparenz, forced-colors, Druck; Dichte", () => {
-    expect(css).toMatch(/\.sw-root:not\(\.feldmodus\) :is\(\.st-k, \.st-aktion\)\{[^}]*var\(--c15-glas-stark\)/);
-    expect(css).toMatch(/\.feldmodus :is\(\.st-k, \.st-aktion\)\{background:var\(--v4-flaeche\); border-color:var\(--v4-line-stark\)/);
+    expect(css).toMatch(/\.sw-root:not\(\.feldmodus\) :is\(\.st-k, \.st-aktion, \.mk-k\)\{[^}]*var\(--c15-glas-stark\)/);
+    expect(css).toMatch(/\.feldmodus :is\(\.st-k, \.st-aktion, \.mk-k\)\{background:var\(--v4-flaeche\); border-color:var\(--v4-line-stark\)/);
     expect(css).toContain("prefers-reduced-transparency:reduce");
     expect(css).toContain("prefers-contrast:more");
     expect(css).toMatch(/@media \(forced-colors:active\), print\{[^}]*Canvas/);
-    expect(css).toMatch(/\.dicht \.st-k\{padding:var\(--pad-x/);
+    expect(css).toMatch(/\.dicht :is\(\.st-k, \.mk-k\)\{padding:var\(--pad-x/);
     expect(css).toContain("@supports ((backdrop-filter:blur(1px))");
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
   });
