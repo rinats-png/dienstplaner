@@ -66,7 +66,15 @@ case "$1" in
     if [[ "$*" == *revision* ]]; then cat "$d/label"; else cat "$d/id"; fi ;;
   build) echo 'der Schalter darf nie bauen' >&2; exit 1 ;;
   tag) f tag_fehler && exit 1; q="$z/bilder/\${2#*:}"; [[ -d "$q" ]] || exit 1; rm -rf "$z/bilder/\${3#*:}"; cp -r "$q" "$z/bilder/\${3#*:}" ;;
-  run) n=""; while (($#)); do [[ "$1" == --name ]] && n="$2"; shift; done
+  run)
+    if [[ "$*" == *"--entrypoint test"* ]]; then
+      # Schutzprobe des Rücksprungschutzes (ruecksprung.sh): unge_<hex> = das Bild trägt die Module des Widerrufstands nicht
+      pref=""; for a in "$@"; do case "$a" in *@sha256:*) pref="$a" ;; esac; done
+      f "unge_\${pref##*@sha256:}" && exit 1
+      f probe_technisch && exit 126
+      exit 0
+    fi
+    n=""; while (($#)); do [[ "$1" == --name ]] && n="$2"; shift; done
     f "run_fehler_\${n##*-}" && exit 1; : ;;
   logs)
     if [[ "$2" == centric-dp-web ]]; then
@@ -108,12 +116,13 @@ case "$1" in
         ro=true; [[ "$tag" == ${NEU_TAG} ]] && f haertung_config_neu && ro=false
         [[ "$tag" == ${ALT_TAG} ]] && f haertung_config_alt && ro=false
         printf '{"services":{"centric-dp-web":{"user":"1000:1000","read_only":%s,"tmpfs":["/tmp"],"cap_drop":["ALL"],"security_opt":["no-new-privileges:true"],"environment":{"NODE_ENV":"production"},"volumes":[{"type":"bind","source":"%s/data","target":"/data"},{"type":"bind","source":"%s/zustand","target":"/zustand"}]}}}' "$ro" "$CENTRIC_VERZ" "$CENTRIC_VERZ" ;;
-      stop) f stop_fehler && exit 1; f stop_wirkungslos && exit 0; echo exited >"$c/status"; f signal_stop && kill -TERM "$PPID" ;;
+      stop) f stop_fehler && exit 1; f marke_bei_stop && echo "2026-12-09T12:00:00Z sha256:$(printf 'f%.0s' {1..64}) test" >>"$CENTRIC_VERZ/.neu-gestartet"; f stop_wirkungslos && exit 0; neu && f stop_wirkungslos_nach_neu && exit 0; echo exited >"$c/status"; f signal_stop && kill -TERM "$PPID" ;;
       start) f start_fehler && exit 1; echo running >"$c/status"; echo healthy >"$c/health"; f start_falsches_bild && echo sha256:fremd >"$c/image" ;;
       up)
         cat "$z/bilder/$tag/id" >"$c/image"; echo running >"$c/status"; echo healthy >"$c/health"
         if neu; then
           echo neu >"$CENTRIC_VERZ/zustand/vom-neuen-bild"; echo neu >"$CENTRIC_VERZ/data/vom-neuen-bild"
+          f spur_neu && echo '{}' >"$CENTRIC_VERZ/zustand/widerrufstand-sperre.json"
           f up_fehler_neu && exit 1
           f unhealthy_neu && echo unhealthy >"$c/health"
           f signal_neu && kill -TERM "$PPID"
@@ -329,7 +338,7 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Abbruch vor dem Wechsel", () => {
   });
 });
 
-describe.skipIf(!LINUX)("vps-deploy.sh: automatischer Rückweg", () => {
+describe.skipIf(!LINUX)("vps-deploy.sh: nach dem Start des neuen Bildes nur R0, nie ein Rückweg", () => {
   const faelle = [
     ["compose up scheitert", "up_fehler_neu"],
     ["nicht healthy", "unhealthy_neu"],
@@ -344,31 +353,42 @@ describe.skipIf(!LINUX)("vps-deploy.sh: automatischer Rückweg", () => {
     ["Neustarts", "restarts_neu"],
     ["Abbruchsignal während des Wechsels", "signal_neu"],
   ];
-  it.each(faelle)("%s: zurück auf das alte Bild, zustand/ und data/ bleiben", (name, fall, inhalt) => {
+  it.each(faelle)("%s: R0 (Dienst aus), kein Rückweg, Bildzeile und Konfiguration auf dem neuen Stand, zustand/ und data/ bleiben", (name, fall, inhalt) => {
     if (fall === "smoke_neu_web") {
       /* Smoke nur im laufenden Dienst scheitern lassen, nicht schon in der Probe. */
       schreibe(path.join(t, "bin/docker"), DOCKER.replace("neu && f smoke_neu && exit 1", "neu && f smoke_neu_web && exit 1"), 0o755);
     }
     fehlerfall(fall, inhalt);
     const r = lauf();
-    expect(r.code, r.aus).toBe(1);
-    expect(r.aus).toContain("Rückweg erreicht");
-    expect(override()).toContain(`image: ${ALT}`);
-    expect(laeuft()).toEqual({ bild: ID_ALT, status: "running" });
+    expect(r.code, r.aus).toBe(7);
+    expect(r.aus).toContain("R0 erreicht");
+    expect(r.aus).not.toContain("Rückweg erreicht");
+    expect(override()).toContain(`image: ${NEU}`);
+    expect(laeuft()).toEqual({ bild: ID_NEU, status: "exited" });
     expect(lies(path.join(verz, "zustand/vom-neuen-bild"))).toBe("neu\n");
     expect(lies(path.join(verz, "data/vom-neuen-bild"))).toBe("neu\n");
-    expect(lies(konfig)).toContain(`CENTRIC_PROD_IMAGE=${ID_ALT}`);
+    expect(lies(konfig)).toContain(`CENTRIC_PROD_IMAGE=${ID_NEU}`);
     expect(lies(path.join(verz, protokolldatei()))).toContain("FEHLGESCHLAGEN");
     expect(lies(path.join(verz, protokolldatei())) + r.aus).not.toContain("GEHEIMWERT");
+    /* genau ein Start (der des neuen Bildes), nie ein Start des alten danach */
+    const a = aufrufe();
+    expect(a.match(/compose .* up -d --pull never --force-recreate/g)).toHaveLength(1);
+    expect(a.slice(a.indexOf("up -d --pull never --force-recreate"))).not.toMatch(/compose .* (start|up) /);
+    /* Rückwegsatz als verbraucht gekennzeichnet, keiner mehr unter dem Namen .vor-<Stempel> */
+    expect(readdirSync(verz).filter((n) => n.startsWith(".vor-")).every((n) => n.endsWith(".verbraucht"))).toBe(true);
+    expect(readdirSync(verz).some((n) => n.endsWith(".verbraucht"))).toBe(true);
+    expect(r.aus).toContain("NICHT zurückspielen");
     ohneReste();
   });
 
-  it("Rückweg selbst nicht healthy: R0 und Exit 8", () => {
-    fehlerfall("unhealthy_neu"); fehlerfall("rueckweg_unhealthy");
+  it("R0 nicht sicher erreicht (Anhalten wirkungslos): Exit 8 mit Hinweis, kein Start des alten Bildes", () => {
+    fehlerfall("unhealthy_neu"); fehlerfall("stop_wirkungslos_nach_neu");
     const r = lauf();
     expect(r.code, r.aus).toBe(8);
-    expect(r.aus).toContain("R0");
-    expect(laeuft().status).toBe("exited");
+    expect(r.aus).toContain("R0 NICHT sicher erreicht");
+    expect(laeuft().bild).toBe(ID_NEU);
+    expect(override()).toContain(`image: ${NEU}`);
+    expect(aufrufe().match(/compose .* up /g)).toHaveLength(1);
   });
 
   it("Sicherung nach dem Wechsel scheitert: Bild bleibt, Exit 3", () => {
@@ -426,9 +446,9 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Vorprüfung und Bau, je Sperre einzeln",
     expect(aufrufe()).not.toMatch(/docker (build|tag|run) /);
   });
 
-  it("zweiter Lauf desselben Commits wird auch nach einem Rückweg abgelehnt", () => {
+  it("zweiter Lauf desselben Commits wird auch nach einem R0 abgelehnt", () => {
     fehlerfall("unhealthy_neu");
-    expect(lauf().code).toBe(1);
+    expect(lauf().code).toBe(7);
     rmSync(path.join(stub, "unhealthy_neu"));
     const r = lauf();
     expect(r.code, r.aus).toBe(4);
@@ -472,11 +492,12 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Anhalten, Rückwegsatz, Signale", () => 
     unveraendert();
   });
 
-  it("Signal während des Rückwegs unterbricht ihn nicht", () => {
+  it("nach dem Fehlschlag wird das alte Bild nie gestartet (ein Signalhaken für den Rückweg wird nie erreicht)", () => {
     fehlerfall("unhealthy_neu"); fehlerfall("signal_rueckweg");
     const r = lauf();
-    expect(r.code, r.aus).toBe(1);
-    expect(r.aus).toContain("Rückweg erreicht");
+    expect(r.code, r.aus).toBe(7);
+    expect(r.aus).toContain("R0 erreicht");
+    expect(aufrufe().match(/compose .* up /g)).toHaveLength(1);
   });
 
   it("SIGHUP (abgerissene Verbindung) wird ignoriert", () => {
@@ -797,6 +818,225 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Tor-Modus (CENTRIC_BILD_ID)", () => {
   });
 });
 
+
+/* K3-T: Rücksprungschutz im Schalter. Jedes Bild, das gestartet werden soll, besteht vorher ruecksprung.sh --pruefen=…; sonst geschieht nichts. */
+describe.skipIf(!LINUX)("vps-deploy.sh: Rücksprungschutz (K3-T)", () => {
+  const hexAlt = ID_ALT.slice(7);
+  const hexNeu = ID_NEU.slice(7);
+  const GESPERRT_ID = "sha256:5ca21efd5cdc6d8de2dff1f9050823196c359590a53d06703818f67efbacdd1b";
+  const spur = () => schreibe(path.join(verz, "zustand/widerrufstand-sperre.json"), "{}");
+  const altOhneSchutz = () => fehlerfall("unge_" + hexAlt);
+  const neuOhneSchutz = () => fehlerfall("unge_" + hexNeu);
+  const geprueft = () => aufrufe().split("\n").filter((z) => /--entrypoint test/.test(z));
+
+  it("Kontrolle: Ziel mit Schutz, Rückwegbild mit Schutz: Auslieferung läuft", () => {
+    spur();
+    const r = lauf();
+    expect(r.code, r.aus).toBe(0);
+    expect(geprueft().length).toBeGreaterThan(0);
+    // Referenzform für lokal gebaute Bilder: <Name>@<Bild-ID>, nie eine Registry
+    for (const z of geprueft()) expect(z).toMatch(/ centric-dp@sha256:[0-9a-f]{64} -f \/app\/server\/lib\/widerrufstand\.mjs -a -f \/app\/server\/lib\/widerrufstand-tor\.mjs/);
+  });
+
+  describe("Ziel (neues Bild, auch beim Rückweg des Tors)", () => {
+    it("ohne Schutz bei Spuren des neueren Stands: Abbruch vor jedem Eingriff, Trockenlauf ebenso", () => {
+      neuOhneSchutz(); spur();
+      for (const modus of ["--trocken", "--ausfuehren"]) {
+        const r = lauf(modus);
+        expect(r.code, r.aus).toBe(4);
+        expect(r.aus).toContain("Rücksprungschutz: das Zielbild");
+      }
+      unveraendert();
+      expect(aufrufe()).not.toMatch(/docker (tag|stop)|^sicherung/m);
+    });
+    it("ohne Schutz bei sauberem, lesbarem Zustand: nicht aufgehalten (Wiederherstellung, Erstinstallation)", () => {
+      neuOhneSchutz();
+      expect(lauf("--trocken").code).toBe(0);
+    });
+    it("Rückweg des Tors auf ein Bild ohne Schutz bei Spuren: Abbruch; mit Schutz läuft er", () => {
+      neuOhneSchutz(); spur();
+      const x = { CENTRIC_TOR_RUECKWEG: "1" };
+      const r = lauf("--ausfuehren", x);
+      expect(r.code, r.aus).toBe(4);
+      unveraendert();
+      rmSync(path.join(stub, "unge_" + hexNeu));
+      expect(lauf("--ausfuehren", x).code).toBe(0);
+    });
+    it.each([["Bild-ID", GESPERRT_ID], ["Bild-ID des zweiten Eintrags", "sha256:1b51901acbd7b4194cdd889269d6c2f5668feb00482594d368ba352297b69e9a"]])(
+      "eingebaut gesperrtes Ziel (%s): Abbruch auch ohne Spur und ohne Listeneintrag", (_n, id) => {
+        const r = lauf("--trocken", { CENTRIC_BILD_ID: id, CENTRIC_TOR_RUECKWEG: "1" });
+        expect(r.code, r.aus).toBe(4);
+        expect(r.aus).toContain("Rücksprungschutz");
+        expect(aufrufe()).not.toMatch(/docker (tag|stop)/);
+      });
+    it("ruecksprung.sh fehlt neben dem Skript: Abbruch (fail-closed)", () => {
+      const kopie = path.join(t, "kopie");
+      cpSync(path.join(WURZEL, "deploy"), kopie, { recursive: true });
+      rmSync(path.join(kopie, "ruecksprung.sh"));
+      const r = spawnSync("bash", [path.join(kopie, "autonom/vps-deploy.sh"), COMMIT, summe, "--ausfuehren"], { env, encoding: "utf8", timeout: 60_000 });
+      expect(r.status, r.stdout + r.stderr).toBe(4);
+      expect(r.stdout + r.stderr).toContain("ruecksprung.sh fehlt");
+      unveraendert();
+    });
+    it.each([1, 2, 4, 7, 126, 127])("ruecksprung.sh endet mit Ausgang %i (nicht nur 3): Abbruch vor jedem Eingriff", (rc) => {
+      const kopie = path.join(t, "kopie");
+      cpSync(path.join(WURZEL, "deploy"), kopie, { recursive: true });
+      schreibe(path.join(kopie, "ruecksprung.sh"), `#!/bin/bash\necho "Attrappe"\nexit ${rc}\n`);
+      const r = spawnSync("bash", [path.join(kopie, "autonom/vps-deploy.sh"), COMMIT, summe, "--ausfuehren"], { env, encoding: "utf8", timeout: 60_000 });
+      expect(r.status, r.stdout + r.stderr).toBe(4);
+      expect(r.stdout + r.stderr).toContain("Rücksprungschutz");
+      unveraendert();
+      expect(aufrufe()).not.toMatch(/docker (tag|stop)|^sicherung/m);
+    });
+    it.each(["", "x", "sha256:abc", "sha256:" + "A".repeat(64), "sha256:" + "a".repeat(64) + "0", "sha256:" + "a".repeat(64) + "\n-f"])(
+      "ruecksprung_gate: ungültige Bild-ID %j wird abgewiesen, auch wenn ruecksprung.sh Ausgang 0 liefert", (id) => {
+        const kopie = path.join(t, "kopie");
+        schreibe(path.join(kopie, "stub.sh"), "#!/bin/bash\nexit 0\n");
+        const fn = /^ruecksprung_gate\(\) \{[\s\S]*?^\}$/m.exec(readFileSync(path.join(WURZEL, "deploy/autonom/vps-deploy.sh"), "utf8"))[0];
+        const r = spawnSync("bash", ["-c", `RUECKSPRUNG="$1"; LAUFLOG=/dev/null; protokoll() { :; }\n${fn}\nruecksprung_gate ausliefern "$2" test; echo "rc=$?"`, "x", path.join(kopie, "stub.sh"), id], { encoding: "utf8", timeout: 30_000 });
+        expect(r.stdout, r.stderr).toContain("rc=2");
+      });
+    it("Gegenprobe: ruecksprung.sh mit Ausgang 0 lässt die Auslieferung zu", () => {
+      const kopie = path.join(t, "kopie");
+      cpSync(path.join(WURZEL, "deploy"), kopie, { recursive: true });
+      schreibe(path.join(kopie, "ruecksprung.sh"), "#!/bin/bash\nexit 0\n");
+      const r = spawnSync("bash", [path.join(kopie, "autonom/vps-deploy.sh"), COMMIT, summe, "--trocken"], { env, encoding: "utf8", timeout: 60_000 });
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+    });
+    it("Probe technisch nicht möglich bei Spuren: Abbruch ('nicht feststellbar' gilt als ohne Schutz)", () => {
+      fehlerfall("probe_technisch"); fehlerfall("create_nein"); spur();
+      // create/cp sind in dieser Attrappe nicht nachgebildet (Ausgang 0 ohne Behälter-Kennung): kein Nachweis des Schutzes
+      const r = lauf("--trocken");
+      expect(r.code, r.aus).toBe(4);
+    });
+  });
+
+  describe("automatischer Rückweg (Rückwegbild)", () => {
+    it("Rückwegbild ohne Schutz und Spuren schon vor dem Wechsel: Automatik 'nein (ruecksprungschutz)'", () => {
+      altOhneSchutz(); spur();
+      expect(lauf("--trocken").aus).toContain("RUECKWEG-AUTOMATIK nein (ruecksprungschutz)");
+    });
+    it("Rückwegbild ohne Schutz, erst das neue Bild hinterlässt Spuren: Fehlschlag ⇒ R0 (Rückgabe 7), nichts gestartet", () => {
+      altOhneSchutz();
+      expect(lauf("--trocken").aus).toContain("RUECKWEG-AUTOMATIK ja");
+      fehlerfall("spur_neu"); fehlerfall("unhealthy_neu");
+      const r = lauf();
+      expect(r.code, r.aus).toBe(7);
+      expect(r.aus).toContain("R0 erreicht");
+      expect(override()).toContain(`image: ${NEU}`);
+      expect(laeuft()).toEqual({ bild: ID_NEU, status: "exited" });
+      expect(aufrufe().match(/compose .* up -d --pull never --force-recreate/g)).toHaveLength(1);
+    });
+    it("Rückwegbild ohne Schutz, ohne Spuren des neuen Bilds: ebenfalls R0, kein Rückweg", () => {
+      altOhneSchutz();
+      fehlerfall("unhealthy_neu");
+      const r = lauf();
+      expect(r.code, r.aus).toBe(7);
+      expect(r.aus).toContain("R0 erreicht");
+      expect(r.aus).not.toContain("Rückweg erreicht");
+      expect(laeuft()).toEqual({ bild: ID_NEU, status: "exited" });
+      expect(aufrufe().match(/compose .* up /g)).toHaveLength(1);
+    });
+    it("Rückwegbild mit Schutz und Spuren: ebenfalls R0, kein Rückweg", () => {
+      fehlerfall("spur_neu"); fehlerfall("unhealthy_neu");
+      const r = lauf();
+      expect(r.code, r.aus).toBe(7);
+      expect(r.aus).toContain("R0 erreicht");
+      expect(laeuft()).toEqual({ bild: ID_NEU, status: "exited" });
+      expect(aufrufe().match(/compose .* up /g)).toHaveLength(1);
+    });
+  });
+
+  describe("Wiederanlauf des bisherigen Stands vor dem Wechsel", () => {
+    it("bisheriges Bild ohne Schutz, Spuren vorhanden: bleibt aus (R0, Rückgabe 8), kein Start", () => {
+      altOhneSchutz(); spur(); fehlerfall("stop_wirkungslos");
+      const r = lauf();
+      expect(r.code, r.aus).toBe(8);
+      expect(r.aus).toContain("Dienst wird angehalten (R0)");
+      expect(r.aus).toContain("R0 NICHT sicher erreicht");   // das Anhalten ist hier wirkungslos: der Dienst läuft noch, und das wird gemeldet
+      expect(aufrufe()).not.toMatch(/compose .* start /);
+    });
+    it("Prüfung verweigert nach der Umstellung der Bildzeile (Härtung NEU scheitert): Bildzeile bleibt NEU, Dienst steht (R0), kein Start", () => {
+      altOhneSchutz(); spur(); fehlerfall("haertung_config_neu");
+      const r = lauf();
+      expect(r.code, r.aus).toBe(8);
+      expect(r.aus).toContain("R0 erreicht");
+      expect(override()).toContain(`image: ${NEU}`);   // nicht auf das bisherige Bild zurückgesetzt
+      expect(laeuft().status).toBe("exited");
+      expect(aufrufe()).not.toMatch(/compose .* (start|up) /);
+      expect(lies(konfig)).toContain(`CENTRIC_PROD_IMAGE=${ID_ALT}`);   // NEU hat nie gestartet: Konfiguration unverändert
+    });
+    it("Marke nennt ein anderes Bild als das bisherige: kein Wiederanlauf, Bildzeile bleibt, Dienst steht", () => {
+      fehlerfall("haertung_config_neu");
+      schreibe(path.join(verz, ".neu-gestartet"), `2026-12-09T12:00:00Z sha256:${"2".repeat(64)} test\n`);
+      const r = lauf("--ausfuehren");
+      expect(r.code, r.aus).toBe(4);   // schon die Vorprüfung verweigert (Zustand unklar)
+      expect(r.aus).toContain("Marke");
+      unveraendert();
+    });
+    it("Marke nicht schreibbar (vor dem Start des neuen Bildes): das neue Bild startet nicht, das bisherige läuft nach der Prüfung wieder", () => {
+      schreibe(path.join(verz, ".neu-gestartet"), `2026-12-09T12:00:00Z ${ID_ALT} test\n`, 0o444);
+      const r = lauf("--ausfuehren");
+      expect(r.code, r.aus).toBe(4);
+      expect(r.aus).toContain("nicht schreibbar");
+      expect(aufrufe().match(/compose .* up /g) ?? []).toHaveLength(0);
+      expect(laeuft()).toEqual({ bild: ID_ALT, status: "running" });
+      expect(override()).toContain(`image: ${ALT}`);
+    });
+    it("Eine andere Auslieferung schreibt die Marke nach der Vorprüfung (neueres Bild): der Wiederanlauf unterbleibt, Bildzeile bleibt, Dienst steht", () => {
+      fehlerfall("haertung_config_neu"); fehlerfall("marke_bei_stop");
+      const r = lauf("--ausfuehren");
+      expect(r.code, r.aus).toBe(8);
+      expect(r.aus).toContain("Marke nennt ein anderes Bild");
+      expect(r.aus).toContain("R0 erreicht");
+      expect(override()).toContain(`image: ${NEU}`);
+      expect(laeuft().status).toBe("exited");
+      expect(aufrufe()).not.toMatch(/compose .* (start|up) /);
+    });
+    it("Marke unlesbar (kein reguläres Zeilenformat): Vorprüfung verweigert, nichts geändert", () => {
+      schreibe(path.join(verz, ".neu-gestartet"), "kaputt\n");
+      const r = lauf("--ausfuehren");
+      expect(r.code, r.aus).toBe(4);
+      expect(r.aus).toContain("Marke");
+      unveraendert();
+    });
+    it("Marke wird vor dem Start geschrieben und nennt das neue Bild; nach Erfolg bleibt sie, mit Zeit, Bild-ID und Aufrufer", () => {
+      const r = lauf("--ausfuehren");
+      expect(r.code, r.aus).toBe(0);
+      expect(lies(path.join(verz, ".neu-gestartet"))).toMatch(new RegExp(`^\\d{4}-\\d\\d-\\d\\dT[\\d:]+Z ${ID_NEU} vps-deploy\\n$`));
+    });
+    it("Rückwegbild trägt eine eingebaute Namenssperre, sonst alles in Ordnung: der Vermerk rueckweg ist nein (Name wird geprüft)", () => {
+      schreibe(path.join(stub, "web/image"), GESPERRT_ID);
+      schreibe(path.join(stub, "bilder", ALT_TAG, "id"), GESPERRT_ID);
+      schreibe(konfig, `CENTRIC_PROD_IMAGE=${GESPERRT_ID}\n`, 0o600);
+      expect(lauf("--trocken").aus).toContain("RUECKWEG-AUTOMATIK nein (ruecksprungschutz)");
+    });
+    it("bisheriges Bild ohne Schutz, saubere Lage: wird wieder gestartet (kein Rücksprung)", () => {
+      altOhneSchutz(); fehlerfall("stop_wirkungslos");
+      const r = lauf();
+      expect(r.code, r.aus).toBe(4);
+      expect(aufrufe()).toMatch(/compose .* start /);
+      expect(laeuft().status).toBe("running");
+    });
+    it("bisheriges Bild trägt eine eingebaute Namenssperre, saubere Lage: der Neustart gilt nicht als Rücksprung und läuft", () => {
+      const gesperrt = GESPERRT_ID;
+      schreibe(path.join(stub, "web/image"), gesperrt);
+      schreibe(path.join(stub, "bilder", ALT_TAG, "id"), gesperrt);
+      schreibe(konfig, `CENTRIC_PROD_IMAGE=${gesperrt}\n`, 0o600);
+      fehlerfall("stop_wirkungslos");
+      const r = lauf();
+      expect(r.code, r.aus).toBe(4);
+      expect(aufrufe()).toMatch(/compose .* start /);
+    });
+    it("bisheriges Bild mit Schutz, Spuren: wird wieder gestartet", () => {
+      spur(); fehlerfall("stop_wirkungslos");
+      const r = lauf();
+      expect(r.code, r.aus).toBe(4);
+      expect(aufrufe()).toMatch(/compose .* start /);
+    });
+  });
+});
+
 /* E-DEPLOY-1 Scheibe 3: Sicherung, Probe und Sicherungskonfiguration laufen als Betriebskonto (runuser). */
 describe.skipIf(!LINUX)("vps-deploy.sh: Sicherung als Betriebskonto (CENTRIC_SICHERUNG_BENUTZER)", () => {
   const RUNUSER = `#!/usr/bin/env bash
@@ -910,34 +1150,34 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Rückweg nur mit ausgewiesener Datenvert
     ["fremder Kopf", () => rohErklaerung(aendere(0, "CENTRIC-RUECKWEG-DATEN 2")), "ungueltig"],
   ];
 
-  it.each(faelle)("%s: Trockenlauf meldet nein, Fehlschlag ⇒ Rückgabe 7, Dienst bleibt, nichts zurückgesetzt", (_n, stelle, grund) => {
+  it.each(faelle)("%s: Trockenlauf meldet nein, Fehlschlag ⇒ Rückgabe 7 (R0), nichts zurückgesetzt", (_n, stelle, grund) => {
     stelle();
     expect(lauf("--trocken").aus).toContain(`RUECKWEG-AUTOMATIK nein (${grund})`);
     fehlerfall("unhealthy_neu");
     const datenVorher = lies(path.join(verz, "data/centric/a.json"));
     const r = lauf();
     expect(r.code, r.aus).toBe(7);
-    expect(r.aus).toContain("DIENST GESTÖRT");
-    expect(r.aus).toContain("KEIN automatischer Rückweg");
+    expect(r.aus).toContain("R0 erreicht");
     expect(r.aus).not.toContain("Rückweg erreicht");
-    /* Nichts zurückgesetzt: Verweis und Bild bleiben beim neuen Stand, es gab genau einen Start des neuen Bilds. */
+    /* Nichts zurückgesetzt: Verweis und Bild bleiben beim neuen Stand, genau ein Start des neuen Bilds, danach nur das Anhalten. */
     expect(override()).toContain(`image: ${NEU}`);
-    expect(laeuft().bild).toBe(ID_NEU);
+    expect(laeuft()).toEqual({ bild: ID_NEU, status: "exited" });
     const a = aufrufe();
     expect(a.match(/compose .* up -d --pull never --force-recreate/g)).toHaveLength(1);
-    expect(a.slice(a.indexOf("up -d --pull never --force-recreate"))).not.toMatch(/docker (stop|rm|kill)[^\n]*centric-dp-web|compose .* (stop|down|start|rm|up) /);
-    /* Daten: weder zurückgespielt noch gelöscht; der Rückwegsatz bleibt vollständig für die Entscheidung des Betreibers. */
+    expect(a.slice(a.indexOf("up -d --pull never --force-recreate"))).not.toMatch(/compose .* (start|up) /);
+    /* Daten: weder zurückgespielt noch gelöscht; der Rückwegsatz bleibt vollständig, als verbraucht gekennzeichnet. */
     expect(lies(path.join(verz, "data/centric/a.json"))).toBe(datenVorher);
     expect(lies(path.join(verz, "data/vom-neuen-bild"))).toBe("neu\n");
     expect(lies(path.join(verz, "zustand/vom-neuen-bild"))).toBe("neu\n");
-    const satz = readdirSync(verz).find((n) => n.startsWith(".vor-"));
+    const satz = readdirSync(verz).find((n) => n.startsWith(".vor-") && n.endsWith(".verbraucht"));
+    expect(satz).toBeTruthy();
     expect(lies(path.join(verz, satz, "compose.override.yml"))).toContain(ALT);
     expect(lies(path.join(verz, satz, "data/centric/a.json"))).toBe(datenVorher);
-    /* Sicherungskonfiguration unverändert (sie wird nur nach Erfolg umgestellt); Protokoll ohne Werte. */
-    expect(lies(konfig)).toContain(`CENTRIC_PROD_IMAGE=${ID_ALT}`);
+    /* Sicherungskonfiguration auf dem neuen Stand; Protokoll ohne Werte. */
+    expect(lies(konfig)).toContain(`CENTRIC_PROD_IMAGE=${ID_NEU}`);
     const p = lies(path.join(verz, protokolldatei()));
-    expect(p).toContain("KEIN automatischer Rückweg");
-    expect(lies(path.join(verz, "betrieb-protokoll.log"))).toContain("KEIN automatischer rueckweg");
+    expect(p).toContain("R0");
+    expect(lies(path.join(verz, "betrieb-protokoll.log"))).toContain("R0 erreicht");
     expect(p + r.aus).not.toContain("GEHEIMWERT");
   });
 
@@ -951,7 +1191,7 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Rückweg nur mit ausgewiesener Datenvert
     const r = lauf();
     expect(r.code, r.aus).toBe(7);
     expect(override()).toContain(`image: ${NEU}`);
-    expect(lies(path.join(verz, protokolldatei()))).toContain("KEIN automatischer Rückweg");
+    expect(lies(path.join(verz, protokolldatei()))).toContain("R0");
   });
 
   it("ohne Erklärung gelingt die Auslieferung selbst weiter (nur der automatische Rückweg fehlt)", () => {
@@ -962,22 +1202,23 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Rückweg nur mit ausgewiesener Datenvert
     expect(laeuft().bild).toBe(ID_NEU);
   });
 
-  it("gültige Erklärung mit Datenumstellung, die der Rückweg verträgt: Automatik gilt", () => {
+  it("gültige Erklärung mit Datenumstellung, die der Rückweg verträgt: der Vermerk gilt, ein Fehlschlag endet trotzdem in R0", () => {
     rohErklaerung(gueltig({ umstellung: "ja", vertraeglich: "ja" }));
     expect(lauf("--trocken").aus).toContain("RUECKWEG-AUTOMATIK ja (datenumstellung=ja)");
     fehlerfall("unhealthy_neu");
     const r = lauf();
-    expect(r.code, r.aus).toBe(1);
-    expect(r.aus).toContain("Rückweg erreicht");
-    expect(override()).toContain(`image: ${ALT}`);
+    expect(r.code, r.aus).toBe(7);
+    expect(r.aus).toContain("R0 erreicht");
+    expect(r.aus).not.toContain("Rückweg erreicht");
+    expect(override()).toContain(`image: ${NEU}`);
     expect(lies(path.join(verz, "data/vom-neuen-bild"))).toBe("neu\n");
   });
 
-  it("gültige Erklärung ohne Datenumstellung: Automatik gilt, das Protokoll nennt den Grund", () => {
+  it("gültige Erklärung ohne Datenumstellung: der Vermerk gilt, das Protokoll nennt den Grund", () => {
     expect(lauf("--trocken").aus).toContain("RUECKWEG-AUTOMATIK ja (datenumstellung=keine)");
     fehlerfall("unhealthy_neu");
     const r = lauf();
-    expect(r.code, r.aus).toBe(1);
+    expect(r.code, r.aus).toBe(7);
     expect(lies(path.join(verz, "betrieb-protokoll.log"))).toContain("rueckweg-automatik=ja (datenumstellung=keine)");
   });
 
@@ -1097,14 +1338,12 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Rückweg nur mit ausgewiesener Datenvert
     unveraendert();
   });
 
-  it("der Quelltext: Sperre vor jedem Zurücksetzen, die Erklärung nur aus dem geprüften Archiv", () => {
+  it("der Quelltext: rueckweg() setzt nie zurück und startet nie ein Bild; RW_AUTO=ja nur in einem Zweig, die Erklärung nur aus dem geprüften Archiv", () => {
     const quelle = lies(VPS);
     const rumpf = quelle.split("\nrueckweg() {")[1].split("\n}")[0];
-    const sperre = rumpf.indexOf('[[ "$RW_AUTO" != ja ]]');
-    expect(sperre).toBeGreaterThan(-1);
-    expect(sperre).toBeLessThan(rumpf.indexOf("override_zuruecksetzen"));
-    expect(sperre).toBeLessThan(rumpf.indexOf("compose up"));
-    expect(rumpf.slice(sperre, rumpf.indexOf("\n  fi", sperre))).toContain("ende 7");
+    expect(rumpf).not.toMatch(/override_zuruecksetzen|compose (up|start)|ruecksprung_gate/);
+    expect(rumpf).toContain("r0_anhalten");
+    expect(rumpf).toContain("ende 7");
     /* RW_AUTO wird nur in rueckweg_daten_bestimmen auf ja gesetzt, und dort in genau einem Zweig. */
     expect(quelle.match(/RW_AUTO=ja/g)).toHaveLength(1);
     expect(quelle).toMatch(/tar -xOf "\$ARCHIV" -- "\$DATENSTAND_PFAD"/);
