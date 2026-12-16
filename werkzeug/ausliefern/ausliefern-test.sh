@@ -97,20 +97,30 @@ case "$1" in
            if [[ $i == "$DN" && -n "${FEHL_SIGNAL:-}" && ! -e "$M/signal-gesendet" ]]; then touch "$M/signal-gesendet"; kill -"$FEHL_SIGNAL" "$(cat "$AUSL_TEST_WURZEL/rel/.pid")"; sleep 0.3; fi
            if [[ $i == "$DV" && -n "${FEHL_VOR_START:-}" ]]; then exit 1; fi
            if [[ $i == "$DN" && -n "${NEU_SCHREIBT:-}" ]]; then A="$AUSL_TEST_WURZEL/app"; echo "neu-datei" >"$A/data/neu-datei"; echo "inhalt-neu" >"$A/data/raum1/a"; echo "epoche-neu" >"$A/zustand/epoche"; echo "{}" >"$A/zustand/widerrufstand-sperre.json"; fi
-           if [[ $i == "$DN" && -n "${FEHL_HAENGEN:-}" ]]; then echo "$i" >>"$M/up-images"; echo "$i" >"$M/laufend"; echo true >"$M/running"; touch "$M/haengt"; sleep 30; fi
+           if [[ $i == "$DN" && -n "${FEHL_HAENGEN:-}" ]]; then date -u +%s >"$M/up-zeit"; echo "$i" >>"$M/up-images"; echo "$i" >"$M/laufend"; echo true >"$M/running"; touch "$M/haengt"; sleep 30; fi
            echo "$i" >>"$M/up-images"; echo "$i" >"$M/laufend"; echo true >"$M/running"
+           # Ereigniszeit der Logzeilen des neuen Abbilds: `docker logs --since` zeigt sie nur, wenn --since nicht später liegt (SINCE_PRUEFEN=1: danach 1,1 s Pause,
+           # damit jede spätere Messung "ab jetzt" sicher nach dieser Zeit liegt; sonst fiele sie in dieselbe Sekunde)
+           if [[ $i == "$DN" ]]; then date -u +%s >"$M/up-zeit"; [[ -n "${SINCE_PRUEFEN:-}" ]] && /bin/sleep 1.1; fi
            if [[ $i == "$DN" && -n "${FEHL_NEU_START:-}" ]]; then exit 1; fi ;;
      esac ;;
   exec) cat >/dev/null
         if [[ "$*" == *"gesund?detail=1"* ]]; then # BL-K1-15: Abfrage der Zugangssperre (die Auswertung selbst prüft pruefungen/ausliefern-vorlage.test.js)
           vorher=$(cat "$M/sperr-aufrufe" 2>/dev/null | wc -l); echo "$*" >>"$M/sperr-aufrufe"
           # vorübergehender Fehler: die ersten n Aufrufe scheitern wie ein überlasteter Docker-Daemon (keine Ausgabe, Ausgang 1)
+          [[ -n "${VERZOEGERUNG:-}" ]] && /bin/sleep "$VERZOEGERUNG"   # langsame Antwort: eine zu kurze Zeitgrenze (timeout) im Skript würde sie abbrechen
           if [[ -n "${FEHL_SPERRE_ANZAHL:-}" ]] && ((vorher < FEHL_SPERRE_ANZAHL)); then exit 1; fi
+          if [[ -n "${FEHL_SPERRE_UNKLAR_ANZAHL:-}" ]] && ((vorher < FEHL_SPERRE_UNKLAR_ANZAHL)); then echo "ZUGANG UNKLAR"; exit 0; fi # Antwort ZUGANG UNKLAR (z. B. Server startet noch)
+          if [[ -e "$M/sperre-in-probe" ]]; then echo "ZUGANG GESCHLOSSEN ruecksprung"; exit 0; fi # schließt erst während der Wiederherstellungsprobe (FEHL_SPERRE_PROBE)
           if [[ -n "${FEHL_SPERRE_SPAET:-}" && "$vorher" -ge 1 ]]; then echo "ZUGANG GESCHLOSSEN ruecksprung"; exit 0; fi # schließt erst nach der ersten Messung
           case "${FEHL_SPERRE:-}" in geschlossen) echo "ZUGANG GESCHLOSSEN tor" ;; unklar) echo "ZUGANG UNKLAR" ;; leer) ;; *) echo "ZUGANG OFFEN" ;; esac
         elif [[ "$lauf" == "$DN" && -n "${FEHL_SMOKE:-}" ]]; then echo "SMOKE FEHLGESCHLAGEN (1)"; else echo "SMOKE OK"; fi ;;
   logs) # wie der echte Server: Startzeile auf stdout (console.log), ALARM/FEHLER/WARNUNG/KRITISCH auf stderr (console.error)
         echo "$*" >>"$M/logs-aufrufe"; nr=$(wc -l <"$M/logs-aufrufe")
+        [[ -n "${VERZOEGERUNG:-}" ]] && /bin/sleep "$VERZOEGERUNG"
+        since=""; vorg=""; for a in "$@"; do [[ "$vorg" == --since ]] && since="$a"; vorg="$a"; done
+        uz=$(cat "$M/up-zeit" 2>/dev/null || echo 0)
+        if [[ -n "$since" ]] && ! ((since <= uz)); then echo "Server lauscht"; exit 0; fi # --since später als die Ereigniszeit: die Zeilen des neuen Abbilds sind nicht dabei
         if [[ -n "${FEHL_LOGS_DOCKER:-}" ]]; then echo "Error response from daemon: logs nicht lesbar" >&2; exit 1; fi
         if [[ -n "${FEHL_LOGS_ANZAHL:-}" ]] && ((nr <= FEHL_LOGS_ANZAHL)); then echo "Error response from daemon: Zeitgrenze" >&2; exit 1; fi
         echo "Server lauscht"
@@ -153,6 +163,10 @@ EOF
 #!/bin/bash
 printf '200'
 EOF
+  cat >"$T/bin/sleep" <<'EOF'
+#!/bin/bash
+echo "$*" >>"$AUSL_TEST_WURZEL/mock/sleep-aufrufe"; exec /bin/sleep "$@"
+EOF
   cat >"$T/sich/sicherung-ausser-haus.sh" <<'EOF'
 #!/bin/bash
 W="$AUSL_TEST_WURZEL"; bild=$(sed -n 's/^CENTRIC_PROD_IMAGE=centric-dp@//p' "$W/sich-env")
@@ -168,6 +182,7 @@ EOF
 #!/bin/bash
 W="$AUSL_TEST_WURZEL"; bild=$(sed -n 's/^CENTRIC_PROD_IMAGE=centric-dp@//p' "$W/sich-env")
 zeit=$(date -u +%Y-%m-%dT%H:%M:%SZ); snap=$(cat "$W/mock/snap")
+[[ -n "${FEHL_SPERRE_PROBE:-}" && "$bild" == "$AUSL_TEST_DN" ]] && touch "$W/mock/sperre-in-probe" # die Zugangssperre schließt während der Probe nachher
 printf '{"art":"wiederherstellungsprobe","zeit":"%s","ergebnis":"ok","snapshot_id":"%s","manifest":10,"gleich":10,"abweichend":0,"fehlend":0,"ueberzaehlig":0,"bestaende_erwartet":6,"bestaende_lesbar":6,"konten":0,"zugaenge":37,"healthy":"ja","bild":"%s"}\n' "$zeit" "$snap" "$bild" >"$W/status/probe-status.json"
 echo "probe-attrappe ok"
 EOF
@@ -351,7 +366,7 @@ fi
 # ---- Phase wechsel: jeder Fehler endet in R0, nie in einem Start von VOR
 for var in "FEHL_NEU_HEALTH=unhealthy" "FEHL_SMOKE=1" "FEHL_LOG=1" "FEHL_NEU_START=1" "FEHL_SPERRE=geschlossen" "FEHL_SPERRE=unklar" "FEHL_SPERRE=leer" "FEHL_LOG_SPERRE=1"; do
   if fall "Phase wechsel: $var -> R0, kein Start von VOR (VOR ungeschützt, NEU schreibt Sperrspuren)" echt; then
-    echo "$VORID" >"$T/mock/ungeschuetzt"; aufruf env "$var" NEU_SCHREIBT=1 >/dev/null; warten; r0_erreicht
+    echo "$VORID" >"$T/mock/ungeschuetzt"; aufruf env "$var" NEU_SCHREIBT=1 SINCE_PRUEFEN=1 >/dev/null; warten; r0_erreicht
     pruefe "Daten des neuen Stands nicht zurückgespielt (Datei von NEU noch da)" '[[ -f "$T/app/data/neu-datei" && "$(cat "$T/app/data/raum1/a")" == inhalt-neu ]]'
     abschluss
   fi
@@ -368,7 +383,7 @@ if fall "Phase wechsel: Log mit dem Erstinbetriebnahme-Hinweis (ALARM Widerrufst
 fi
 for var in "FEHL_LOGS_DOCKER=1" "FEHL_SPERRE_SPAET=1" "FEHL_LOG_SPAET=1"; do
   if fall "Phase wechsel/nachher: $var -> R0 (docker logs scheitert dauerhaft: fail-closed; Sperre erst nach der ersten Messung: Endkontrolle vor ERFOLG), kein Start von VOR" echt; then
-    echo "$VORID" >"$T/mock/ungeschuetzt"; aufruf env "$var" NEU_SCHREIBT=1 >/dev/null; warten; r0_erreicht
+    echo "$VORID" >"$T/mock/ungeschuetzt"; aufruf env "$var" NEU_SCHREIBT=1 SINCE_PRUEFEN=1 >/dev/null; warten; r0_erreicht
     pruefe "Daten des neuen Stands nicht zurückgespielt" '[[ -f "$T/app/data/neu-datei" ]]'
     pruefe "ENDE nennt die geschlossene oder nicht prüfbare Zugangssperre" 'grep -q "ZUGANGSSPERRE NICHT OFFEN" "$T/rel/status.txt"'
     abschluss
@@ -407,6 +422,56 @@ if fall "Endkontrolle: mindestens SPERR_ABSTAND Sekunden nach der ersten Messung
   pruefe "ENDE ERFOLG" '[[ "$(ende)" == ERFOLG ]]'
   pruefe "Wartezeit der Endkontrolle protokolliert" 'grep -q "Endkontrolle Zugangssperre: Wartezeit" "$T"/rel/lauf-*.log'
   pruefe "Endkontrolle misst Log und Detail erneut (zwei Messungen)" '[[ $(wc -l <"$T/mock/sperr-aufrufe") -eq 2 ]] && grep -q "Endkontrolle Zugangssperre /gesund?detail=1: ZUGANG OFFEN" "$T"/rel/lauf-*.log'
+  abschluss
+fi
+if fall "Endkontrolle: die Sperre schließt erst WÄHREND der Wiederherstellungsprobe nachher -> R0 (die Endkontrolle liegt nach Sicherung und Probe, unmittelbar vor ERFOLG)" echt; then
+  echo "$VORID" >"$T/mock/ungeschuetzt"; aufruf env FEHL_SPERRE_PROBE=1 NEU_SCHREIBT=1 >/dev/null; warten; r0_erreicht
+  pruefe "ENDE nennt die Endkontrolle vor ERFOLG und die Zugangssperre" 'grep -q "Endkontrolle vor ERFOLG nicht bestanden — ZUGANGSSPERRE NICHT OFFEN" "$T/rel/status.txt"'
+  pruefe "die Probe nachher lief vor der Endkontrolle (Marke der Probe gesetzt, danach ZUGANG GESCHLOSSEN in der Endkontrolle)" '[[ -e "$T/mock/sperre-in-probe" ]] && grep -q "Endkontrolle Zugangssperre /gesund?detail=1: ZUGANG GESCHLOSSEN" "$T"/rel/lauf-*.log'
+  abschluss
+fi
+if fall "Wiederholung: Antwort ZUGANG UNKLAR (Server startet noch) wird wiederholt, dann ZUGANG OFFEN -> ERFOLG" echt; then
+  aufruf env FEHL_SPERRE_UNKLAR_ANZAHL=2 >/dev/null; warten
+  pruefe "ENDE ERFOLG nach Wiederholung bei ZUGANG UNKLAR" '[[ "$(ende)" == ERFOLG ]]'
+  pruefe "drei Aufrufe in der ersten Messung plus einer in der Endkontrolle" '[[ $(wc -l <"$T/mock/sperr-aufrufe") -eq 4 ]]'
+  abschluss
+fi
+if fall "Wiederholung: docker logs scheitert zweimal vorübergehend (drei Versuche) -> ERFOLG; dauerhaft: genau drei Versuche je Zählung, dann R0" echt; then
+  aufruf env FEHL_LOGS_ANZAHL=2 >/dev/null; warten
+  pruefe "ENDE ERFOLG beim dritten Versuch von docker logs" '[[ "$(ende)" == ERFOLG ]]'
+  abschluss
+fi
+if fall "Wiederholung: docker logs scheitert dauerhaft -> je Zählung genau drei Versuche (KRITISCH-Kontrolle und Sperrkontrolle: sechs Aufrufe), R0" echt; then
+  aufruf env FEHL_LOGS_DOCKER=1 >/dev/null; warten; r0_erreicht
+  pruefe "sechs Aufrufe von docker logs" '[[ $(wc -l <"$T/mock/logs-aufrufe") -eq 6 ]]'
+  abschluss
+fi
+if fall "Pause zwischen den Versuchen der Detailabfrage: zwei Wiederholungen -> genau zwei Pausen" echt; then
+  aufruf env FEHL_SPERRE_ANZAHL=2 >/dev/null; warten
+  pruefe "ENDE ERFOLG" '[[ "$(ende)" == ERFOLG ]]'
+  pruefe "genau zwei Pausen (sleep 0 in der Attrappe) und sonst keine im Normalablauf" '[[ $(grep -cx 0 "$T/mock/sleep-aufrufe") -eq 2 && $(wc -l <"$T/mock/sleep-aufrufe") -eq 2 ]]'
+  abschluss
+fi
+if fall "Pause zwischen den Versuchen von docker logs: ein vorübergehender Fehler -> genau eine Pause" echt; then
+  aufruf env FEHL_LOGS_ANZAHL=1 >/dev/null; warten
+  pruefe "ENDE ERFOLG" '[[ "$(ende)" == ERFOLG ]]'
+  pruefe "genau eine Pause" '[[ $(wc -l <"$T/mock/sleep-aufrufe") -eq 1 ]]'
+  abschluss
+fi
+if fall "Zeitgrenzen: langsame Antworten (2 s) von docker exec und docker logs werden nicht durch eine zu kurze Zeitgrenze abgebrochen -> ERFOLG" echt; then
+  aufruf env VERZOEGERUNG=2 >/dev/null; warten
+  pruefe "ENDE ERFOLG trotz 2 s Antwortzeit" '[[ "$(ende)" == ERFOLG ]]'
+  pruefe "keine Wiederholung nötig (je Messung ein Aufruf der Detailabfrage)" '[[ $(wc -l <"$T/mock/sperr-aufrufe") -eq 2 ]]'
+  abschluss
+fi
+if fall "Endkontrolle misst ab dem Wechsel (--since Wechselzeit), nicht ab jetzt: eine Zeile, die erst nach der ersten Messung erscheint, wird gefunden -> R0" echt; then
+  echo "$VORID" >"$T/mock/ungeschuetzt"; aufruf env FEHL_LOG_SPAET=1 SINCE_PRUEFEN=1 >/dev/null; warten; r0_erreicht
+  pruefe "alle drei Zählungen lesen ab derselben Seit-Zeit (Wechsel)" '[[ $(grep -oE -e "--since [0-9]+" "$T/mock/logs-aufrufe" | sort -u | wc -l) -eq 1 && $(wc -l <"$T/mock/logs-aufrufe") -eq 3 ]]'
+  abschluss
+fi
+if fall "Standardwerte im erzeugten Skript: Mindestabstand der Endkontrolle 15 s, Zeitgrenze 60 s je docker exec/logs" echt; then
+  pruefe "SPERR_ABSTAND=15 im Skript (Attrappentest überschreibt nur über AUSL_TEST_SPERR_ABSTAND)" 'grep -q "^SPERR_ABSTAND=15 " "$SKRIPT"'
+  pruefe "timeout 60 bei docker logs und docker exec" 'grep -q "timeout 60 docker logs" "$SKRIPT" && grep -q "timeout 60 docker exec -i \"\$DIENST\" node -e" "$SKRIPT"'
   abschluss
 fi
 if fall "Phase wechsel: NEU ungesund ohne Spur und VOR ohne Namenssperre -> trotzdem R0 (kein R1, auch wenn die Prüfung bestünde)" echt; then

@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const VERZ = path.join(WURZEL, "werkzeug", "ausliefern");
-const MINDESTFAELLE = 72;
+const MINDESTFAELLE = 81;
 
 describe("Auslieferungsvorlage", () => {
   it("Vorlage, Generator und Attrappentest liegen vor", () => {
@@ -93,7 +93,7 @@ describe("Zugangssperre in der Erfolgskontrolle (BL-K1-15)", () => {
 
   it("die Logmuster erkennen jede geschlossene Sperre aus server.mjs und nicht den Erstinbetriebnahme-Hinweis", () => {
     const muster = new RegExp(konstante(VORLAGE(), "SPERRMUSTER"));
-    const server = readFileSync(path.join(WURZEL, "server.mjs"), "utf8");
+    const server = ["server.mjs", "server/lib/widerrufstand.mjs"].map((f) => readFileSync(path.join(WURZEL, f), "utf8")).join("\n");
     const zeilen = {
       geschlossen: ["ALARM Widerrufstand: Rücksprung erkannt oder nicht ausgeschlossen (Quelle x, 1 Einträge fehlen).", "ALARM Widerrufstand: Sperre nach Rücksprung besteht fort (festgehalten, nicht freigegeben).",
         "FEHLER Widerrufstand: Rücksprungprüfung beim Start gescheitert (x).", "FEHLER Widerrufstand: 2 Raum/Räume nicht abgeglichen (1 nicht lesbar) und gesperrt", "FEHLER Widerrufstand: x Ruhe und Austritte aus dem Buch sind nicht angewandt.",
@@ -106,10 +106,19 @@ describe("Zugangssperre in der Erfolgskontrolle (BL-K1-15)", () => {
     for (const z of zeilen.geschlossen) expect(muster.test(z), z).toBe(true);
     for (const z of zeilen.unbedenklich) expect(muster.test(z), z).toBe(false);
     /* Abgleich mit server.mjs: jede Logzeile "ALARM Widerrufstand", die kein Hinweis ist, und jede FEHLER-/WARNUNG-Zeile der Bücher steht im Muster */
+    let gefunden = 0;
     for (const m of server.matchAll(/(?:ALARM|FEHLER|WARNUNG) (?:Widerrufstand|Widerrufbuch|Konto-Widerrufbuch|Rücksprung[a-zü]*(?: des Zustands)?|Löschbuch)[^`"]{0,40}/g)) {
       const text = m[0];
       if (/\(Hinweis, keine Sperre\)/.test(text)) { expect(muster.test(text), text).toBe(false); continue; }
       expect(muster.test(text), `server.mjs-Zeile nicht im Muster: ${text}`).toBe(true);
+      gefunden++;
+    }
+    expect(gefunden, "Abgleich mit server.mjs und widerrufstand.mjs findet die Zeilen (nicht still leer)").toBeGreaterThanOrEqual(20);
+    expect(server, "widerrufstand.mjs: die laufende Prüfung meldet mit ALARM/WARNUNG Widerrufstand").toMatch(/WARNUNG Widerrufstand: Rücksprungprüfung gescheitert/);
+    /* Mutation jeder Alternative des Musters: Fällt eine weg, muss mindestens eine Zeile der Liste „geschlossen“ unerkannt bleiben (Opus O17) */
+    for (const alt of konstante(VORLAGE(), "SPERRMUSTER").split("|")) {
+      const ohne = new RegExp(konstante(VORLAGE(), "SPERRMUSTER").split("|").filter((x) => x !== alt).join("|"));
+      expect(zeilen.geschlossen.some((z) => !ohne.test(z)), `Alternative „${alt}“ wird von keiner Zeile der Liste gebraucht`).toBe(true);
     }
   });
 
@@ -146,6 +155,10 @@ describe("Zugangssperre in der Erfolgskontrolle (BL-K1-15)", () => {
     expect(t).toMatch(/\[\[ "\$n" == 0 \]\] \|\| \{ ok=1; SPERRBEFUND="Log"; \}/);
     expect(t).toMatch(/docker exec -i "\$DIENST" node -e "\$SPERR_JS"/);
     expect(t).toMatch(/sperrkontrolle "\$3" Kontrolle \|\| ok=1/);
+    /* N1: alle drei Zählungen lesen ab dem Wechsel (Seit-Zeit), nie ab „jetzt“ (Opus O4) */
+    expect(t).toMatch(/logzaehlen 'KRITISCH\|WARNUNG: Anfrage mit X-Forwarded-For' "\$3"/);
+    expect(t).toMatch(/sperrkontrolle "\$T_WECHSEL" Endkontrolle/);
+    expect(t.match(/sperrkontrolle "/g).length, "genau zwei Aufrufe von sperrkontrolle (Kontrolle, Endkontrolle)").toBe(2);
   });
 
   it("docker logs liest stderr mit (der Server schreibt ALARM/FEHLER/WARNUNG mit console.error), scheitert fail-closed und wird begrenzt wiederholt (B4)", () => {
@@ -157,11 +170,44 @@ describe("Zugangssperre in der Erfolgskontrolle (BL-K1-15)", () => {
     expect(server, "die Sperrzeilen gehen mit console.error auf stderr (deshalb 2>&1)").toMatch(/console\.error\(`ALARM Widerrufstand: Rücksprung/);
   });
 
+  it("ein hängender Server beendet die Abfrage nach der Zeitgrenze von 20 s mit ZUGANG UNKLAR (B6, Opus O16); ohne AbortSignal bliebe sie hängen", async () => {
+    const js = konstante(VORLAGE(), "SPERR_JS");
+    const haengend = async (code, grenzeMs) => {
+      const sockets = new Set();
+      const srv = createServer(() => { /* antwortet nie */ });
+      srv.on("connection", (so) => { sockets.add(so); so.on("close", () => sockets.delete(so)); });
+      await new Promise((ok) => srv.listen(0, "127.0.0.1", ok));
+      const port = srv.address().port;
+      const t0 = Date.now();
+      const aus = await new Promise((ok) => execFile(process.execPath, ["-e", code], { env: { ...process.env, PORT: String(port) }, timeout: grenzeMs, killSignal: "SIGKILL" },
+        (_f, o) => ok(String(o).trim().split("\n").pop())));
+      for (const so of sockets) so.destroy();
+      await new Promise((ok) => srv.close(ok));
+      return { aus, dauerMs: Date.now() - t0 };
+    };
+    /* Mutant ohne Zeitgrenze: hängt, bis der Prüfling ihn nach 4 s abbricht (leere Ausgabe, nicht UNKLAR) */
+    const mutant = await haengend(js.replace(",{signal:AbortSignal.timeout(20000)}", ""), 4000);
+    expect(mutant.aus, "Mutant ohne Zeitgrenze liefert kein ZUGANG UNKLAR").not.toBe("ZUGANG UNKLAR");
+    const echt = await haengend(js, 40_000);
+    expect(echt.aus).toBe("ZUGANG UNKLAR");
+    expect(echt.dauerMs).toBeGreaterThanOrEqual(19_000);
+    expect(echt.dauerMs).toBeLessThan(35_000);
+  }, 90_000);
+
   it("Endkontrolle vor ERFOLG mit Mindestabstand und R0 bei Treffer (B3), Zeitgrenze im Abruf (B6)", () => {
     const t = VORLAGE();
     expect(t).toMatch(/SPERR_ABSTAND=15\b/);
     expect(t).toMatch(/sperr_endkontrolle \|\| \{ phase wechsel; stopp "Endkontrolle vor ERFOLG nicht bestanden/);
-    expect(t.indexOf("sperr_endkontrolle ||")).toBeLessThan(t.indexOf('ERGEBNIS="ERFOLG"\n  GRUND="NEU $D_NEU läuft, Sicherung und Probe nachher ok'));
+    const nachher = t.slice(t.indexOf("  phase nachher\n"));
+    const iProbe = nachher.indexOf('probe_pruefen "$D_NEU" "$SNAP"');
+    const iEnd = nachher.indexOf("  sperr_endkontrolle ||");
+    const iErfolg = nachher.indexOf('  ERGEBNIS="ERFOLG"');
+    expect(iProbe, "Probe nachher steht in der Phase nachher").toBeGreaterThan(0);
+    expect(iEnd, "Endkontrolle steht nach Sicherung und Probe (N2, Opus O14)").toBeGreaterThan(iProbe);
+    expect(nachher.indexOf('sicherung_pruefen "$D_NEU"')).toBeLessThan(iProbe);
+    expect(iErfolg, "unmittelbar vor ERFOLG").toBeGreaterThan(iEnd);
+    expect(nachher.slice(iEnd, iErfolg), "zwischen Endkontrolle und ERFOLG keine weitere Prüfung").not.toMatch(/_pruefen |sicherung|probe|kontrollen /);
+    expect(t.match(/sperr_endkontrolle \|\|/g).length, "genau eine Endkontrolle").toBe(1);
     expect(konstante(t, "SPERR_JS")).toMatch(/\{signal:AbortSignal\.timeout\(20000\)\}/);
   });
 });
