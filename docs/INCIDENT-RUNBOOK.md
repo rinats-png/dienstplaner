@@ -289,3 +289,87 @@ keinen Weg über das Netz, keinen zweiten Betreiberzugang „für den Notfall“
   dem Vermerk „Nachweise nicht lesbar“ erlaubt sein? Bis zur Entscheidung gilt: nicht ausgeben, Ablage wie oben beiseitelegen.
   `werkzeug/ablage-pruefen.mjs` kennt dieses Präfix noch nicht.
 - **Nachbereitung:** Ursache klären (Abbruch, Platte, von Hand geänderte Datei); Vorgang mit Datum und Dateiname festhalten.
+
+## 17. Ein Raum antwortet mit 503 „Der Betrieb ist vorübergehend nicht verfügbar“ (Code `LOESCHBUCH`)
+
+Gilt nur mit `CENTRIC_LOESCHBUCH=true` (Vorgabe aus; dann gibt es diese Antwort nie). Betriebsregeln zum Löschbuch: BETRIEBSHANDBUCH §5.4.
+
+- **Erkennen:** Ein Betrieb (oder mehrere) bekommt auf Wegen mit Anmeldung 503 mit `code: "LOESCHBUCH"` und dem Text „Nach einer
+  Wiederherstellung ließ sich nicht nachweisen, dass alle Löschungen angewandt sind.“ Header `retry-after`: 300 Sekunden, direkt nach dem
+  Anwenden von Löschungen 2 Sekunden (dann genügt ein zweiter Versuch). Der Dienst läuft, `/gesund` ist nicht gestört, andere Betriebe
+  arbeiten, sofern ihre Räume freigegeben sind. Im Serverprotokoll steht beim Weg `/api/daten` „Raum nicht freigegeben (<Grund>)“, beim
+  Start „FEHLER Löschbuch: N Raum/Räume nicht freigegeben“. Die übrigen Wege nennen den Grund nicht; er ergibt sich aus der Diagnose.
+- **Sofort:** Nichts löschen, nichts von Hand ändern, den Raum nicht „durchwinken“. Die Sperre ist gewollt (fail-closed): Lieber ein
+  Betrieb ohne Zugriff als eine Auslieferung gelöschter Personendaten. Keine Ausnahme setzen, bevor der Grund klar ist. Den Betrieb kurz
+  informieren (Störung, keine Datenverluste).
+- **Diagnose (nur lesend):**
+  1. Neustartprotokoll und aktuelle Protokollzeilen ansehen: `docker compose logs --since 2h centric-dp-web | grep -i "Löschbuch"`.
+  2. Liegt die Datei? `ls -l zustand/loeschungen.json` (auf dem Host das Verzeichnis `zustand/` der Anwendung). Fehlt sie oder ist sie 0 Byte groß: Grund „Buch“.
+  3. Wurde der Zustand zurückgelegt oder die Ablage ersetzt (Wiederherstellung, Rückweg, Kopie)? `tail -n 50 betrieb-protokoll.log`. Hinweise
+     auf „Rücksprung des Zustands“: Abschnitt 14.
+  4. Die Datei nur ansehen (`less`), nie speichern. Das Buch wird nur angehängt; eine Kürzung (älterer Stand) oder ein fremdes Buch erkennt der
+     Dienst und sperrt.
+- **Behebung nach Grund:**
+  - *Buch fehlt, beschädigt oder Widerrufbücher nicht prüfbar* (Grund „buch“): Dienst stoppen, die letzte Kopie der Widerrufbücher
+    zurückführen (`widerrufbuch-vereinen`, BEREITSTELLUNG.md §5.4; Sicherung der Bücher: BETRIEB-SICHERUNG §7), Dienst starten, Startprotokoll
+    „Löschbuch: N Räume geprüft …“ lesen. Vor jedem Ersetzen die vorhandene Datei **neben** die alte legen (z. B. `cp -p zustand/loeschungen.json
+    zustand/loeschungen.json.vor-<JJJJMMTT>`), nie darüber.
+  - *Buch gekürzt oder fremd* (Grund „buch-kuerzer“, „buch-fremd“): Ein älteres oder anderes Buch liegt im Zustand. Nicht freigeben. Das aktuelle
+    Buch aus der letzten Kopie der Widerrufbücher holen (wie oben); gibt es keine, entscheidet der Betreiber (Ausnahme unten, nur nach Klärung).
+  - *Raum gelöscht* (Grund „raum-geloescht“): Der Raum wurde (Kündigung, Löschlauf) gelöscht, danach liegt ein älteres Bild in der Ablage. Das
+    Bild darf nicht ausgeliefert werden. Nichts zurückspielen. War die Löschung ein Irrtum, entscheidet allein der Betreiber über die Ausnahme (unten).
+  - *Anwenden gescheitert* (Grund „anwenden“): Platte voll oder Bestand nicht schreibbar. Ursache beheben (Abschnitt 1 und 2), danach genügt ein
+    erneuter Aufruf in der App; hilft das nicht, den Dienst einmal neu starten (der Start wendet an).
+- **Ausnahme (letzter Weg, nur Betreiber):** `werkzeug/loeschbuch-ausnahme.mjs` (Aufruf im Kopf der Datei: Dienst stoppen, Betreibercode über die
+  Standardeingabe, frischer Code der App, Begründung, höchstens 24 Stunden, mit `--ja`). Es wird dabei **nichts angewandt**; der Raum wird nur
+  befristet ausgeliefert. Rückweg: Die Ausnahme endet von selbst; vorher das Buch zurückführen (oben) und den Dienst neu starten. Die Ausnahme steht
+  gesiegelt im Zustand und im Protokoll; Grund und Aktenzeichen festhalten.
+- **Nach dem Zurückspielen einer Ablage immer neu starten.** Löschungen von Konten wendet nur der Start an. Mit der zentralen Prüfung der
+  zwölf weiteren Wege (BE-E7b, siehe BETRIEBSHANDBUCH §5.4) gilt die Freigabe zusätzlich bei jedem Aufruf; die Neustartpflicht bleibt.
+- **Rückweg bei Fehleinschätzung:** Wurde ein Raum fälschlich gesperrt, heben nur die Rückführung des Buchs oder die Ausnahme die Sperre auf. Wurde ein
+  Raum fälschlich freigegeben (Ausnahme zu früh), Ausnahme nicht verlängern, Dienst stoppen, Buch zurückführen, Dienst starten (der Start wendet
+  die Löschungen an), Vorgang festhalten und prüfen, ob in der Zwischenzeit Daten gelöscht gedachter Personen gelesen wurden (Meldepflichten, Abschnitt 10).
+- **Nachbereitung:** Ursache (Ablage oder Zustand zurückgelegt? Kopie der Bücher zu alt?), Dauer der Sperre, Zahl der betroffenen Betriebe, Ausnahme
+  (ja/nein, Aktenzeichen) festhalten.
+
+## 18. Auskunft (Art. 15 DSGVO) unter Fristdruck, Einsatznachweise nicht lesbar
+
+Ergänzt Abschnitt 16 um das Verfahren. Ist-Stand der Technik (durch `pruefungen/auskunft-nachweise-unlesbar-be-e8.test.js` festgehalten): Sind die
+Einsatznachweise eines Betriebs nicht lesbar, antwortet die Auskunft mit 503 `BESTAND_UNLESBAR` (falsche Form) oder 500 „Serverfehler“ (Datei
+syntaktisch zerstört). Es wird **nie eine Teilausgabe erzeugt**; ein „Vermerk Nachweise nicht lesbar“ gibt es nicht (Option C ist nur ein Entwurf, nicht
+umgesetzt, rechtlich nicht freigegeben). Die rechtliche Bewertung einer Teilauskunft steht aus (Kanzleifragen im Bericht der Fachpunkte); die Schritte
+unten treffen darüber keine Aussage.
+
+- **Verantwortung:** Die Auskunft erteilt der Betrieb als Verantwortlicher; CENTRIC unterstützt technisch. Der Betreiber von CENTRIC entscheidet nicht
+  über Inhalt und Frist der Auskunft, sondern stellt sicher, dass der Betrieb eine vollständige Auskunft erzeugen kann, und informiert ihn rechtzeitig.
+- **Sofort (am Tag der Meldung):**
+  1. Vom Betrieb den **Eingang des Auskunftsverlangens** (Datum) erfragen und die Frist notieren: ein Monat ab Eingang (Art. 12 Abs. 3 DSGVO).
+     Aktenzeichen für den Vorgang anlegen (keine Namen der betroffenen Person im Aktenzeichen).
+  2. Die Auskunft in der App einmal auslösen und den Status festhalten (200 / 503 / 500). Nicht mehrfach in Folge wiederholen (Bremse).
+  3. Bei 503 `BESTAND_UNLESBAR` oder 500: Abschnitt 16 ab „Diagnose“. **Nichts löschen und nichts erneut erfassen.**
+- **Entscheidung nach Diagnose (innerhalb eines Arbeitstags):**
+  - *Datei lässt sich aus der Betriebssicherung ersetzen* (Sicherung trägt die Nachweise): Datei beiseitelegen (Abschnitt 16, „Behebung“), Nachweise aus der
+    Betriebssicherung ergänzen, Auskunft **erneut** erzeugen. Erst diese vollständige Ausgabe geht an den Betrieb.
+  - *Keine lesbare Sicherung*: Die Datei beiseitelegen ist der letzte Weg; die danach erzeugte Auskunft enthält **keine** Einsatznachweise und ist
+    **unvollständig**. Sie darf nicht still weitergegeben werden: Der Betrieb muss ausdrücklich informiert sein, dass sie unvollständig ist, und selbst (mit
+    Kanzlei) entscheiden, ob und wie er teilweise auskunftet oder die Frist verlängert (Art. 12 Abs. 3 Satz 2: bis zu zwei weitere Monate bei Komplexität,
+    mit Mitteilung an die betroffene Person **innerhalb des ersten Monats**). Diese Entscheidung ist rechtlich zu klären, nicht technisch.
+- **Zeitplan bei knapper Frist:** Bleiben bis zum Fristende weniger als fünf Arbeitstage und ist die vollständige Auskunft noch nicht möglich, den Betrieb **am selben
+  Tag schriftlich** informieren (Stand, Ursache in einem Satz, voraussichtliche Behebung), damit er eine Fristverlängerung rechtzeitig prüfen kann.
+- **Rückweg:** Die beiseitegelegte Datei bleibt als Beleg (nicht löschen, Aufbewahrung wie Abschnitt 16). Wurde eine unvollständige Auskunft erzeugt, ist
+  sie mit Datum zu kennzeichnen und von der später vollständigen zu trennen; die vollständige Auskunft wird nach der Behebung neu erzeugt.
+- **Nachbereitung:** Vorgang mit Datum, Aktenzeichen, Ursache, Entscheidung des Betriebs und Zeitpunkt der vollständigen Auskunft festhalten.
+
+## 19. Notweg: die einzige Leitung eines Betriebs ist ausgetreten
+
+Entscheidung E10 (15. und 16.12.2026): Es gibt **keinen** freigegebenen Wiedereinstellungsbefehl (er wird nach dem Funktionsfreeze als eigene,
+autorisierte und protokollierte Handlung entschieden); das Werkzeug aus BETRIEBSHANDBUCH §5.1a hebt einen Austritt nie auf. Dieser Abschnitt legt das Vorgehen
+im Einzelfall fest: BETRIEBSHANDBUCH §5.1b. Hier nur die Kurzfassung für den Störungsfall.
+
+- **Erkennen:** Ein Betrieb meldet, niemand komme mehr hinein; die Vorschau des Werkzeugs (§5.1a) nennt „eingetragener Austritt“ und es gibt keine weitere Leitung.
+- **Sofort:** Nichts ändern. Insbesondere **nicht** den Austritt im Widerrufbuch, den Personenstatus oder Zugangsdateien von Hand bearbeiten und **nicht**
+  `--sperre-uebergehen` oder andere Schalter einsetzen, um den Austritt zu umgehen.
+- **Diagnose (nur lesend):** BETRIEBSHANDBUCH §5.1b, Schritt 1 (Lage prüfen, nur Vorschau).
+- **Behebung:** Nur nach der Entscheidung des Betreibers im Einzelfall (§5.1b, Schritte 2 bis 4). Ohne diese Entscheidung bleibt der Betrieb ohne Zugang, die Daten
+  bleiben unverändert und gesichert.
+- **Nachbereitung:** Vorgang, Entscheidung und Nachweise unter einem Aktenzeichen festhalten (§5.1b, Schritt 5).

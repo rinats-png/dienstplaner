@@ -880,6 +880,40 @@ einzige Leitung, hat der Betrieb dann keinen Zugang mehr, und das Werkzeug biete
 neuen Server mit leerem `zustand/` die vorab vermerkten Kontakte weg: Ohne Rückrufweg in den Daten den Kontakt neu
 vermerken (`kontakt-hinterlegen`); er zählt erst für Anfragen, die mindestens sieben Tage später liegen.
 
+### 5.1b Notweg: Die einzige Leitung eines Betriebs ist ausgetreten (Entscheidung E10, K3-06)
+
+**Stand.** Ist die einzige Leitung eines Betriebs ausgetreten (oder versehentlich entfernt), kann niemand im Betrieb sie wieder eintragen. Das Werkzeug aus §5.1a
+hebt einen eingetragenen Austritt nie auf; ein **Wiedereinstellungsbefehl** ist **nicht freigegeben** (Betreiberentscheidung 15./16.12.2026: er wird nach dem
+Funktionsfreeze als eigene, autorisierte und protokollierte Handlung entschieden, bis dahin dokumentiert der Betreiber den Notweg für den Einzelfall). Dieser
+Abschnitt legt Prüfung, Nachweise, Sicherung und Rückweg fest. Er beschreibt **bewusst keinen Eingriff** in Personenstatus, Widerrufbuch oder Zugangsdateien von
+Hand: Dafür gibt es kein geprüftes Werkzeug, und Handarbeit an Zugangsdaten ist fehleranfällig. Ein Echtfall ist bisher nicht belegt (nur Demo-, Prüf- und Testräume).
+
+**Verboten (auch im Notfall):** den Austritt im Widerrufbuch, `CENTRIC_PFEFFER`, `zustand/` oder `data/` von Hand ändern oder aus einer Sicherung darüberlegen;
+`--sperre-uebergehen` oder `entsperren` einsetzen, um den Austritt zu umgehen; eine Anfrage allein über eine neu genannte Adresse oder Nummer annehmen.
+
+1. **Lage prüfen (nur lesend; Dienst gestoppt, Werkzeug wie §5.1a).**
+   - Gilt die Person wirklich als ausgetreten? Vorschau mit den Angaben aus §5.1a ausführen (`vorschau … --art code`); sie nennt den Grund („eingetragener Austritt“,
+     Status, Anonymisierung) und ändert nichts. Nur ein Status „deaktiviert“ ohne Austritt ist **kein** Notfall: dafür `entsperren-vorschau` und `entsperren` (§5.1a).
+   - Gibt es im Betrieb eine weitere Person mit Leitungsrecht oder ein Konto, das einladen darf? Dann trägt diese Person die ausgetretene Leitung im Programm wieder
+     ein (Wiedereintritt, mit Protokoll; die alten Zugänge enden dabei, die Rolle beginnt neu). Das ist der vorgesehene Weg, kein Notweg.
+   - Nur wenn es keine solche Person gibt, weiter mit Schritt 2.
+2. **Berechtigung des Antrags klären (wie §5.1a „Zustimmung zuerst klären“).** Der Auftrag kommt schriftlich von einer berechtigten Vertretung des Kunden. Die Prüfung läuft
+   **ausschließlich** über einen vorab hinterlegten Rückrufweg (`kontakt:…`, mindestens sieben Tage alt, Nummer aus den Vertragsunterlagen, nie aus der Anfrage). Ohne
+   solchen Weg, bei unklarer Identität oder ausbleibender Antwort: **nichts unternehmen**; den Betrieb schriftlich über den Stand informieren.
+3. **Entscheidung des Betreibers (nicht des Werkzeugs, nicht eines Mitarbeiters).** Der Betreiber hält schriftlich fest: Anlass (wie kam der Austritt zustande, zurückgenommen oder
+   irrtümlich?), geprüfte Berechtigung, gewählte Maßnahme, Datum, Aktenzeichen. Mögliche Maßnahmen, jeweils nur mit dieser Freigabe:
+   - **Warten** auf die Entscheidung über den Wiedereinstellungsbefehl (nach dem Freeze); der Betrieb bleibt gesperrt, seine Daten unverändert. Seine Daten bleiben
+     gespeichert und in der Sicherung außer Haus.
+   - **Eingriff am Server im Einzelfall:** nur nach ausdrücklicher Freigabe des Betreibers **und** eines Reviews des Eingriffs (Wortlaut der Änderung, Probe an einer Kopie). Dieser
+     Abschnitt enthält dafür **keine Befehlsfolge**, weil keine freigegeben ist.
+4. **Vor jedem Eingriff (Pflicht, auch bei „nur Probe“):** Sicherung außer Haus frisch anstoßen und das Ergebnis lesen ([BETRIEB-SICHERUNG.md](BETRIEB-SICHERUNG.md), „Sicherung von Hand anstoßen“),
+   `status.json` und Widerrufbuch-Sicherung (§7 dort) prüfen, Kopie des betroffenen Raums an sicherer Stelle außerhalb von `data/` und `zustand/` ablegen. **Rückweg:** Eine fehlgeschlagene
+   oder falsche Änderung wird nie von Hand zurückgedreht, sondern über die Wiederherstellung nach [RESTORE-ANLEITUNG.md](RESTORE-ANLEITUNG.md) (Dienst stoppen, Stand zurück, Start;
+   `zustand/` nur über `widerrufbuch-vereinen`, nie die Bücher zurückdrehen). Die Wiederherstellungsprobe (monatlich, §3) muss vorher ein grünes Ergebnis haben.
+5. **Nachweise (ohne Namen, Adressen und Codes):** Aktenzeichen, Datum der Anfrage, Weg und Datum der Rückrufprüfung, Entscheidung des Betreibers, Zeitpunkt der Sicherung, Ergebnis der Vorschau,
+   Zeitpunkt der Wiederzulassung (falls erfolgt), Zeitpunkt der Information des Betriebs. Ablage außerhalb des Repositorys (vertraulich).
+6. **Dem Betrieb mitteilen:** was geprüft wurde, dass sein Datenstand unverändert und gesichert ist, was als Nächstes geschieht und wann er wieder davon hört.
+
 ### 5.2 Ablösebuch und Zustandsverzeichnis: Pflichten (E7-1, Review W13)
 
 - **Einzelner Ausfallpunkt:** Mit `CENTRIC_ABLOESEBUCH=true` ist das Konto-Widerrufbuch (`konto-widerrufe.json` unter
@@ -1115,6 +1149,18 @@ erneuert; nach einem Totalverlust gilt, was die jüngste Kopie trägt. Für die 
 Kopie angegeben. Wiederherstellen immer **mit** `--zustand` und die Bücher nie von Hand dazulegen: Ohne `--zustand` bleibt auf
 einem neuen Server alles gesperrt, solange die Bücher fehlen.
 
+### 5.2b Rückweg nach einer Reparatur mit `--dateizeit` (BE-E5 Variante A, nur lokal geprüft, noch nicht ausgeliefert)
+
+Ein mit `--dateizeit` angefügter Reparaturvermerk trägt die Grundlage `dateizeit`. Ein Stand **ohne** diese Grundlage (etwa der Rückweg auf `centric-dp:ad832920` oder
+`centric-dp:006029bd`) kennt sie nicht und liest den Vermerk als **falsches Siegel**: Er wertet die abgerissene Zeile als nicht repariert und sperrt `entsperren`
+für alle alten Zugänge (fail-closed, nichts geht verloren). Ein falsches Siegel hat keinen selbsttätigen Reparaturweg (§5.2a). Deshalb:
+
+- `--dateizeit` erst anwenden, wenn feststeht, dass die Auslieferung mit dieser Grundlage bleibt (kein Rückweg auf einen älteren Stand geplant); lieber die Kopie (`--kopie`) suchen.
+- Vor einem Rückweg nach einer solchen Reparatur das Protokoll prüfen: `grep -c '"grundlage":"dateizeit"' zustand/widerrufstand-protokoll.jsonl`. Ist die Zahl größer als 0, ist der Rückweg
+  nur mit gesperrtem `entsperren` und gesperrter Neuerteilung für die alten Zugänge möglich (§5.2a). Das Beenden bestehender Anmeldungen ist nicht vorgesehen, aber nicht eigens geprüft: nach dem
+  Rückweg eine Anmeldeprobe mit einem bekannten synthetischen Zugang. Entscheidung des Betreibers, Vorgang festhalten.
+- Nach dem Rückweg die Datei **nicht** ändern. Beim nächsten Vorwärtsstand mit der Grundlage gilt der Vermerk wieder.
+
 ### 5.3 Unlesbarer Zugangseintrag
 
 Zeichen: Das Startprotokoll meldet `WARNUNG Zugangseinträge dauerhaft nicht lesbar` mit den ersten Schlüsseln
@@ -1130,6 +1176,31 @@ Neue Personen und Rückkehrende anderer Räume werden dadurch nicht aufgehalten.
    laufenden Betrieb wird erst beim nächsten Start geprüft.
 
 Ohne Sicherung bleibt der Zugang verloren: die Datei beiseitelegen und den Zugang neu vergeben (Leitung bzw. 5.1a).
+
+### 5.4 Löschbuch: Betriebsregeln (K3-04; Schalter `CENTRIC_LOESCHBUCH`, Vorgabe aus)
+
+Das Löschbuch (`zustand/loeschungen.json`) hält Löschungen (Personen, Löschläufe, Räume, Konten, Rückmeldungen, Pläne) fest, damit eine zurückgespielte ältere Ablage keine gelöschten
+Daten wieder ausliefert. Eingetragen wird immer, **angewandt und geprüft nur mit `CENTRIC_LOESCHBUCH=true`**. Störungsfall: [INCIDENT-RUNBOOK.md](INCIDENT-RUNBOOK.md) §17.
+
+**Regeln**
+
+1. **Zurückspielen nur bei gestopptem Dienst, danach immer neu starten** ([RESTORE-ANLEITUNG.md](RESTORE-ANLEITUNG.md) §3). Der Start wendet das Löschbuch an, bevor ein Raum ausgeliefert wird (Startprotokoll
+   „Löschbuch: N Räume geprüft …“). Steht dort „Raum/Räume nicht freigegeben“, den Raum nicht öffnen. Die Neustartpflicht gilt auch mit der zentralen Prüfung (unten), weil **Löschungen von
+   Konten nur der Start anwendet**.
+2. **Das Buch nie von Hand ändern.** Es wird nur angehängt; ein gekürztes oder fremdes Buch sperrt den Raum. Ersetzt wird es nur durch die Rückführung der letzten Kopie der Widerrufbücher
+   (`widerrufbuch-vereinen`, BEREITSTELLUNG.md §5.4); vorher die vorhandene Datei neben die alte legen, nie darüber.
+3. **Das Buch gehört in die Sicherung der Widerrufbücher** (stündlich, BETRIEB-SICHERUNG §7) und **nie in die Sicherung der Ablage** (es darf nicht mit `data/` zurückrollen). Die Wiederherstellung des
+   Zustands nur über diesen Weg.
+4. **Einschalten (Betreiberfreigabe nötig):** `CENTRIC_LOESCHBUCH=true` in der `.env`, Dienst neu starten, Startprotokoll lesen, einen Raum öffnen. **Rückweg:** Zeile entfernen oder auf aus setzen,
+   Dienst neu starten; das Buch wird weiter fortgeschrieben, nur nicht mehr angewandt. Vorher die Hinweise zu neuen Eintragsarten beim Rückweg lesen (§4, „Rückweg und neue Löschbuch-Arten“, „Rückweg und Löschbuch (W203)“).
+5. **Ausnahme (letzter Weg):** `werkzeug/loeschbuch-ausnahme.mjs`, nur Betreiber, höchstens 24 Stunden, protokolliert; vorher immer die Rückführung des Buchs versuchen.
+
+**Zentrale Prüfung für zwölf weitere Wege (BE-E7b; im Zweig `lokal/k3-fachpunkte-1216`, **noch nicht ausgeliefert**, Vorgabe aus mit dem Schalter).** Mit dem Schalter antworten außer `daten`, `kalender`, `zustellung`,
+`einladung`, `planhistorie`, `rueckmeldung` künftig auch `altplan`, `ausfallvorschlag`, `einsatzauswertung`, `erklaerer`, `fragendaten`, `governance`, `gutachten`, `hilfe`, `import`, `nachrichtenwerkstatt`,
+`planaenderungen` und `vertretung` (nur der Weg der Leitung) für einen nicht freigegebenen Raum mit 503 `LOESCHBUCH`, ohne den Raum vorher zu lesen. Betreibersitzungen haben keinen Raum und gehen vorbei; `lage`
+braucht keinen Raum. Wird die Ablage im laufenden Betrieb getauscht, wendet der erste Aufruf je Raum die Löschungen an und antwortet einmal mit 503 (Wartezeit 2 Sekunden); gleichzeitige Aufrufe teilen dieses Ergebnis, ein
+Wiederholungsversuch gelingt. Grenzen: (a) `import` liest den Bestand einmal vor dem Tor (der Lader der Sitzung), schreibt aber nie vor dem Tor; (b) eine Sitzung, die kurz vor dem Anwenden gelesen und erst nach dem Ende
+des Anwendens geprüft wird, kann einmal noch durchlaufen (die Handler prüfen Rolle und Person danach gegen den frischen Bestand); (c) Konten nur beim Start (Regel 1).
 
 ## 6. Import von Personal- und Schichtdaten aus Dateien (Funktion bleibt aus)
 
