@@ -1,0 +1,71 @@
+{
+  "_hinweis": "Zuordnung Referenz (Designpaket Crystal 1.5, vorschau/, Katalog ansichten.tsv) <-> CENTRIC (Route/Navigation, src/app/navigation.js). Gemeinsame Matrix für referenz-bilder.mjs, ist-bilder.mjs und vergleich-bauen.mjs. Ableitung: design-crystal-1-5-matrix.md (vertraulich, lokal) und navigation.js.",
+  "themen": {
+    "light": { "titel": "Crystal 1.5 Light", "referenz": "light", "ist": "hell" },
+    "midnight": { "titel": "Crystal 1.5 DARK Midnight Amber", "referenz": "midnight", "ist": "dunkel" }
+  },
+  "viewports": {
+    "desktop-1440x900": { "titel": "Desktop 1440x900", "breite": 1440, "hoehe": 900, "skala": 1, "beruehrung": false },
+    "tablet-quer-1024x768": { "titel": "Tablet quer 1024x768", "breite": 1024, "hoehe": 768, "skala": 1, "beruehrung": true },
+    "tablet-hoch-768x1024": { "titel": "Tablet hoch 768x1024", "breite": 768, "hoehe": 1024, "skala": 1, "beruehrung": true },
+    "phone-hoch-390x844": { "titel": "Smartphone hoch 390x844", "breite": 390, "hoehe": 844, "skala": 1, "beruehrung": true },
+    "phone-quer-844x390": { "titel": "Smartphone quer 844x390", "breite": 844, "hoehe": 390, "skala": 1, "beruehrung": true },
+    "zoom200-1280x800": { "titel": "200 % Zoom (Fenster 1280x800 = 640x400 CSS-px bei Skala 2)", "breite": 640, "hoehe": 400, "skala": 2, "beruehrung": false }
+  },
+  "modi": {
+    "normal": { "titel": "Normal" },
+    "kontrast": { "titel": "Erhöhter Kontrast", "referenz": "Klasse .reading (Mehr Kontrast)", "ist": "Einstellung kontrastmodus (Klasse feldmodus)" },
+    "bewegung": { "titel": "Reduzierte Bewegung", "referenz": "prefers-reduced-motion: reduce", "ist": "Einstellung wenigerBewegung plus prefers-reduced-motion: reduce" },
+    "dicht": { "titel": "Dichte kompakt", "referenz": null, "ist": "Einstellung dichte = kompakt", "referenzVorhanden": false }
+  },
+  "ansichten": {
+    "start": {
+      "titel": "Start",
+      "referenz": { "katalogId": "start", "hash": "start", "aktion": null },
+      "ist": { "kennung": "start", "aktion": null },
+      "bemerkung": "Referenz: Heute (v15.js today15). IST: Start (Prioritäten)."
+    },
+    "monat": {
+      "titel": "Monatsplan",
+      "referenz": { "katalogId": "plan", "hash": "plan", "aktion": null },
+      "ist": { "kennung": "plan", "aktion": "monat" },
+      "bemerkung": "IST: Planen > Monatsplan, Umschalter Monat (bei schmalen Fenstern gibt es keinen Umschalter)."
+    },
+    "woche": {
+      "titel": "Wochenplan",
+      "referenz": { "katalogId": "woche", "hash": "woche", "aktion": null },
+      "ist": { "kennung": "plan", "aktion": "woche" },
+      "bemerkung": "Referenz-Katalog: Zusatzansicht (nur Entwurf). IST: Monatsplan mit Umschalter Woche; bei schmalen Fenstern ohne Umschalter (dann Monat sichtbar)."
+    },
+    "antraege": {
+      "titel": "Anträge",
+      "referenz": { "katalogId": "antraege", "hash": "antraege", "aktion": null },
+      "ist": { "kennung": "antraege", "aktion": null },
+      "bemerkung": "Referenz: Entscheiden > Anträge (v14.js inbox14). IST: antraegegeteilt.jsx."
+    },
+    "darstellung": {
+      "titel": "Einstellungen / Darstellung",
+      "referenz": { "katalogId": "einstellungen", "hash": "start", "aktion": "darstellung-oeffnen" },
+      "ist": { "kennung": "einstellungen", "aktion": "darstellung-zeigen" },
+      "bemerkung": "Referenz: Panel Darstellung (Thema, Glasintensität, Mehr Kontrast). IST: Einstellungen, Karte Darstellung (Dichte, Farbstimmung, Kontrast, Bewegung) an den Anfang gerollt."
+    },
+    "nav-ausgeklappt": {
+      "titel": "Seitenleiste ausgeklappt",
+      "referenz": { "katalogId": "start", "hash": "start", "aktion": "nav-ausklappen" },
+      "ist": { "kennung": "start", "aktion": "nav-ausklappen" },
+      "bemerkung": "IST: ab 1025 px gibt es keine Seitenleiste (Bereichsleiste oben und Unterreiter, das Bild zeigt die Startansicht; Lücke der Migration); bis 1024 px Schublade per Menütaste geöffnet."
+    },
+    "nav-eingeklappt": {
+      "titel": "Seitenleiste eingeklappt",
+      "referenz": { "katalogId": "start", "hash": "start", "aktion": "nav-einklappen" },
+      "ist": { "kennung": "start", "aktion": "nav-einklappen" },
+      "bemerkung": "IST: ab 1025 px gibt es keine Seitenleiste und kein Einklappen (Bild zeigt die Startansicht); bis 1024 px Schublade geschlossen."
+    },
+    "kopf": {
+      "titel": "Logo / Kopf",
+      "referenz": { "katalogId": "start", "hash": "start", "aktion": null, "ausschnitt": { "x": 0, "y": 0, "breite": 720, "hoehe": 160 } },
+      "ist": { "kennung": "start", "aktion": null, "ausschnitt": { "x": 0, "y": 0, "breite": 720, "hoehe": 160 } },
+      "bemerkung": "Ausschnitt oben links (Marke, Kopfzeile) auf der Startansicht, höchstens 720x160 CSS-px."
+    }
+  }
+}
