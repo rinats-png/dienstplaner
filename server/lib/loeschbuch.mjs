@@ -683,8 +683,19 @@ export async function raumFreigabe(store, raum, { ms = Date.now() } = {}) {
      nachgezogen fände („angewandt 0“), bediente sonst eine Sitzung, die vor dem Anwenden gelesen wurde (siehe raumUrteil).
      Nach dem Abwarten eines fremden Laufs wird die Map erneut geprüft (Schleife): Jeder Aufruf tritt einem passenden Lauf bei
      oder startet den einzigen neuen. */
-  let laeuft;
-  while ((laeuft = standLaeuft.get(raum)) && !(laeuft.id === b.id && laeuft.soll === soll)) await laeuft.lauf.catch(() => {});
+  /* Invariante: Ein Eintrag in `standLaeuft` wird im `finally` DESSELBEN Promise geräumt, auf das hier gewartet wird; die Schleife endet
+     daher nach wenigen Runden. Bliebe ein beendeter Lauf (etwa durch einen Umbau) in der Map, drehte sich die Schleife sonst endlos in
+     der Mikrotask-Schlange und hielte den ganzen Prozess an. Darum eine harte Obergrenze: danach nicht freigeben und eine Fehlerzeile
+     (ohne Raum, ohne Personenbezug) schreiben. */
+  let laeuft, runden = 0;
+  while ((laeuft = standLaeuft.get(raum)) && !(laeuft.id === b.id && laeuft.soll === soll)) {
+    runden += 1;
+    if (runden > WARTE_RUNDEN_MAX) {
+      try { const { protokoll } = await import("./schutz.mjs"); await protokoll("loeschbuch", "system", "fehler", "Freigabe: Warteschleife überschritten"); } catch { /* Meldung ist nachrangig */ }
+      return { frei: false, grund: "anwenden" };
+    }
+    await laeuft.lauf.catch(() => {});
+  }
   let r;
   if (laeuft) r = await laeuft.lauf;
   else {
@@ -696,8 +707,10 @@ export async function raumFreigabe(store, raum, { ms = Date.now() } = {}) {
   return r.frei ? { ...r, ...mit } : r;
 }
 
-/** Läuft für diesen Raum gerade ein Abgleich von Stand und Buch? Raum → { Buch, Zahl der Einträge, Ergebnis }. */
-const standLaeuft = /** @type {Map<string, {id: string, soll: number, lauf: Promise<any>}>} */ (new Map());
+/** Höchstzahl der Wartedurchläufe in raumFreigabe (die Invariante erlaubt höchstens wenige). */
+const WARTE_RUNDEN_MAX = 50;
+/** Läuft für diesen Raum gerade ein Abgleich von Stand und Buch? Raum → { Buch, Zahl der Einträge, Ergebnis }. (Ausgeführt nur für Prüfungen.) */
+export const standLaeuft = /** @type {Map<string, {id: string, soll: number, lauf: Promise<any>}>} */ (new Map());
 /** Stand und Buch eines Raums abgleichen (nach einer Wiederherstellung anwenden); fail-closed. */
 async function standAbgleichen(/** @type {any} */ store, /** @type {any} */ b, /** @type {string} */ raum, /** @type {number} */ soll) {
   try {

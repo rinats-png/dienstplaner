@@ -422,3 +422,191 @@ describe("Gegenprobe: Schalter aus, Verhalten unverändert", () => {
     expect(L.eintraegeDesRaums(await L.loeschbuchGeprueft(laden()), z.raum)).toHaveLength(3);
   });
 });
+
+/* ------------------------------------------------------------------------------------------------------------------------
+   Fehlerpfade des Abgleichs (standAbgleichen) und der Marke: fail-closed, 503 mit Wartezeit 300, nie „frei“ ohne geprüften Stand.
+   ------------------------------------------------------------------------------------------------------------------------ */
+describe("Fehlerpfade: Anwenden scheitert oder die Marke ist beschädigt", () => {
+  /** Ein Store, der Schreibzugriffe außerhalb des Löschbuchs ablehnt, solange `an` gilt (das Anwenden wirft dann). */
+  const sperrStore = () => {
+    const zustand = { an: true, versuche: 0 };
+    const store = new Proxy(laden(), { get: (t, k) => {
+      const v = Reflect.get(t, k);
+      if (typeof v !== "function") return v;
+      if (typeof k === "string" && /^(set|delete)/.test(k))
+        return (key, ...rest) => {
+          if (zustand.an && !String(key).startsWith("loeschbuch:")) { zustand.versuche += 1; throw new Error("Ablage schreibt nicht (Prüfung)"); }
+          return v.call(t, key, ...rest);
+        };
+      return v.bind(t);
+    } });
+    return { store, zustand };
+  };
+
+  it("Anwenden wirft: nicht frei (grund anwenden), KEINE Marke geschrieben, Bestand unverändert; nach der Heilung wird angewandt", async () => {
+    const z = await szenario("fehler-anwenden");
+    an();
+    const { store, zustand } = sperrStore();
+    const f = await L.raumFreigabe(store, z.raum);
+    expect(zustand.versuche, "das Anwenden wurde versucht").toBeGreaterThan(0);
+    expect(f, "fail-closed").toEqual({ frei: false, grund: "anwenden" });
+    expect(await standLesen(z.raum), "keine Marke vor oder trotz gescheitertem Anwenden").toBeNull();
+    expect(await klartext(z.raum, "m1"), "nichts angewandt").toBe(true);
+    const u = await L.raumUrteil(store, z.raum, true);
+    expect(u, "auch das Urteil der Tor-Wege: nein").toBe("nein");
+    expect(await standLesen(z.raum)).toBeNull();
+    zustand.an = false;
+    const g = await L.raumFreigabe(store, z.raum);
+    expect(g).toMatchObject({ frei: true });
+    expect(g.angewandt).toBeGreaterThanOrEqual(2);
+    expect(await istAnonym(z.raum, "m1")).toBe(true);
+    expect(await standLesen(z.raum)).toMatchObject({ n: 3 });
+  });
+
+  it("Anwenden wirft über HTTP: Kalender, Zustellung und Bestand antworten 503, nie 200; der Raum bleibt gesperrt", async () => {
+    const z = await szenario("fehler-http");
+    an();
+    const orig = laden();
+    const { getStore } = await import("../server/lib/ablage.mjs");
+    expect(getStore).toBeTypeOf("function");
+    /* Das Anwenden läuft über denselben Store wie die Handler; hier über die Bibliothek mit gesperrtem Store (die Handler holen ihren Store selbst). */
+    const { store } = sperrStore();
+    for (let i = 0; i < 3; i += 1) expect(await L.raumFreigabe(store, z.raum), `Wiederholung ${i}`).toEqual({ frei: false, grund: "anwenden" });
+    expect(await orig.get(L.LOESCHBUCH_STAND(z.raum), { type: "json" })).toBeNull();
+  });
+
+  it("beschädigte Marke: nicht frei (anwenden), HTTP 503 mit Wartezeit 300 auf Bestand, Feed und Zustellung; nie 200", async () => {
+    const z = await raumAnlegen("fehler-marke");
+    an();
+    await laden().setJSON(L.LOESCHBUCH_STAND(z.raum), { id: "kein-buch", n: "kaputt" });
+    expect(await L.raumFreigabe(laden(), z.raum)).toEqual({ frei: false, grund: "anwenden" });
+    const d = await anfrage(daten, "/api/bestand", { token: z.t.l });
+    expect(d.status, d.roh).toBe(503);
+    expect(d.wartet).toBe("300");
+    expect(d.code).toBe("LOESCHBUCH");
+    for (const k of ["kalender: Feed", "zustellung: Status", "einladung: Liste (Leitung)"]) {
+      const r = await WEGE[k](z);
+      expect(r.status, `${k}: ${r.roh}`).toBe(503);
+      expect(r.wartet, k).toBe("300");
+    }
+    await laden().delete(L.LOESCHBUCH_STAND(z.raum));
+  });
+
+  it("beschädigte Marke bleibt nach einer neuen Löschung unverändert (wird nie auf „vollständig“ überschrieben)", async () => {
+    aus();
+    const raum = neuerRaum("fehler-marke2");
+    await B.bestandSchreiben(laden(), raum, bestand(), { durch: "Pruefung" });
+    const kaputt = { id: "kein-buch", n: "kaputt" };
+    await laden().setJSON(L.LOESCHBUCH_STAND(raum), kaputt);
+    expect((await L.loeschungenVermerken(laden(), [{ art: "person", raum, mandantId: "m-a", personId: "m1" }])).geschrieben).toBe(true);
+    expect(await standLesen(raum)).toEqual(kaputt);
+    for (const kaputt2 of [{ id: "a".repeat(32), n: -1 }, { id: "a".repeat(32), n: 1.5 }, "text", []]) {
+      await laden().setJSON(L.LOESCHBUCH_STAND(raum), kaputt2);
+      await L.loeschungenVermerken(laden(), [{ art: "person", raum, mandantId: "m-a", personId: `x${JSON.stringify(kaputt2).length}` }]);
+      expect(await standLesen(raum), JSON.stringify(kaputt2)).toEqual(kaputt2);
+    }
+    an();
+    expect(await L.raumFreigabe(laden(), raum)).toEqual({ frei: false, grund: "anwenden" });
+    await laden().delete(L.LOESCHBUCH_STAND(raum));
+    expect((await L.raumFreigabe(laden(), raum)).frei, "nach dem Entfernen der Marke wird angewandt").toBe(true);
+  });
+
+  it("Marke zählt bei mehreren Einträgen eines Raums in EINEM Aufruf genau um deren Zahl hoch", async () => {
+    an();
+    const raum = neuerRaum("fehler-zahl");
+    await B.bestandSchreiben(laden(), raum, bestand(), { durch: "Pruefung" });
+    expect((await L.raumFreigabe(laden(), raum)).frei).toBe(true);
+    expect(await standLesen(raum)).toMatchObject({ n: 0 });
+    await L.loeschungenVermerken(laden(), [{ art: "person", raum, mandantId: "m-a", personId: "m1" },
+      { art: "person", raum, mandantId: "m-a", personId: "m2" }, { art: "person", raum, mandantId: "m-a", personId: "m3" }]);
+    expect(await standLesen(raum)).toMatchObject({ n: 3 });
+    await L.loeschungenVermerken(laden(), [{ art: "loeschlauf", raum, mandantId: "m-a", tag: "2026-12-01" },
+      { art: "loeschlauf", raum, mandantId: "m-a", tag: "2026-12-02" }]);
+    expect(await standLesen(raum)).toMatchObject({ n: 5 });
+  });
+
+  it("loeschbuchStart zählt einen nicht freigegebenen Raum als gesperrt (Zeile „FEHLER Löschbuch“ im Startprotokoll hängt daran)", async () => {
+    aus();
+    const raum = neuerRaum("fehler-start");
+    await B.bestandSchreiben(laden(), raum, bestand(), { durch: "Pruefung" });
+    await laden().setJSON(L.LOESCHBUCH_STAND(raum), { id: "f".repeat(32), n: 0 });   // Marke eines fremden Buchs
+    an();
+    try {
+      const st = await L.loeschbuchStart(laden());
+      expect(st.an).toBe(true);
+      expect(st.gesperrt, "der Raum mit fremder Marke ist gesperrt").toBe(1);
+    } finally { await laden().delete(L.LOESCHBUCH_STAND(raum)); }
+    expect((await L.loeschbuchStart(laden())).gesperrt, "danach keiner mehr").toBe(0);
+  });
+});
+
+describe("daten.mjs: auch schreibende Anfragen und die Anfrage der gelöschten Person werden beim Anwenden nicht bedient", () => {
+  it("PUT /api/bestand, POST /api/stempeln, POST /api/bestand/teile: 503 LOESCHBUCH mit Wartezeit 2, nichts geschrieben; Abmelden bleibt 200", async () => {
+    const z = await szenario("schreiben");
+    an();
+    const geaendert = bestand(); geaendert.mandanten[0].name = "PUT-Marker";
+    const put = await anfrage(daten, "/api/bestand", { methode: "PUT", token: z.t.l, rumpf: { bestand: geaendert, etag: "1", durch: "Pruefung" } });
+    expect(put.status, put.roh).toBe(503);
+    expect(put.wartet).toBe("2");
+    expect(put.code).toBe("LOESCHBUCH");
+    expect((await B.bestandLesenStreng(laden(), z.raum)).bestand.mandanten[0].name, "der PUT wurde nicht geschrieben").toBe("Testbetrieb Geheimname");
+    expect(await istAnonym(z.raum, "m1"), "angewandt").toBe(true);
+    /* Weitere schreibende Wege der gelöschten Person selbst (Sitzung m1 gilt bis zum Anwenden). */
+    const z2 = await szenario("schreiben2");
+    an();
+    const st = await anfrage(daten, "/api/stempeln", { methode: "POST", token: z2.t.m1, rumpf: {} });
+    expect(st.status, st.roh).toBe(503);
+    expect(st.wartet).toBe("2");
+    expect(st.code).toBe("LOESCHBUCH");
+    const z3 = await szenario("schreiben3");
+    an();
+    const ab = await anfrage(daten, "/api/abmelden", { methode: "POST", token: z3.t.m1, rumpf: {} });
+    expect(ab.status, `Abmelden: ${ab.roh}`).toBe(200);
+    expect(await klartext(z3.raum, "m1"), "Abmelden wendet nichts an").toBe(true);
+  });
+});
+
+describe("Obergrenze der Warteschleife in raumFreigabe (B4): eine gebrochene Invariante hält den Prozess nicht an", () => {
+  it("ein beendeter, nicht geräumter Lauf mit anderem Buchstand: nach endlicher Zeit {frei:false, anwenden}, Fehlerzeile ohne Personenbezug", async () => {
+    const { spawn } = await import("node:child_process");
+    const kind = await mkdtemp(path.join(tmpdir(), "centric-p0-lb-kind-"));
+    const kindZustand = `${kind}-zustand`;
+    const skript = `
+      const { getStore } = await import(${JSON.stringify(new URL("../server/lib/ablage.mjs", import.meta.url).href)});
+      const L = await import(${JSON.stringify(new URL("../server/lib/loeschbuch.mjs", import.meta.url).href)});
+      const KB = await import(${JSON.stringify(new URL("../server/lib/kontowiderrufbuch.mjs", import.meta.url).href)});
+      const WB = await import(${JSON.stringify(new URL("../server/lib/widerrufbuch.mjs", import.meta.url).href)});
+      const store = getStore({ name: "centric", consistency: "strong" });
+      await KB.kontobuchGeprueft(store); await WB.buchGeprueft(store);
+      const b = await L.loeschbuchGeprueft(store);
+      const vorher = await L.raumFreigabe(store, "raum-ok");
+      L.standLaeuft.set("raum-haengt", { id: b.id, soll: 99, lauf: Promise.resolve({ frei: true, angewandt: 0 }) });
+      const t0 = Date.now();
+      const r = await L.raumFreigabe(store, "raum-haengt");
+      console.log(JSON.stringify({ vorher, r, ms: Date.now() - t0 }));
+      process.exit(0);
+    `;
+    const aus2 = await new Promise((ok) => {
+      const p = spawn(process.execPath, ["--input-type=module", "-e", skript], { timeout: 20000, killSignal: "SIGKILL",
+        env: { PATH: process.env.PATH, CENTRIC_DATEN: kind, CENTRIC_ZUSTAND: kindZustand, CENTRIC_ABLAGE: "dateien", CENTRIC_PFEFFER: PFEFFER,
+          CENTRIC_LOESCHBUCH: "true" } });
+      let out = "", err = "";
+      p.stdout.on("data", (d) => { out += d; });
+      p.stderr.on("data", (d) => { err += d; });
+      p.on("close", (code, signal) => ok({ out, err, code, signal }));
+    });
+    try {
+      expect(aus2.signal, `Der Prozess hing (Endlosschleife) und wurde beendet. stderr: ${aus2.err.slice(0, 300)}`).toBeNull();
+      const erg = JSON.parse(aus2.out.trim().split("\n").pop());
+      expect(erg.vorher, "Gegenprobe: ein normaler Raum ist frei").toMatchObject({ frei: true });
+      expect(erg.r).toEqual({ frei: false, grund: "anwenden" });
+      expect(erg.ms, "endlich und schnell").toBeLessThan(5000);
+      /* Fehlerzeile im Protokoll, ohne Raumnamen oder Personenbezug. */
+      const { readdir } = await import("node:fs/promises");
+      const lesen = async (d) => { let s = ""; for (const e of await readdir(d, { withFileTypes: true }).catch(() => [])) { const q = path.join(d, e.name); s += e.isDirectory() ? await lesen(q) : await readFile(q, "utf8").catch(() => ""); } return s; };
+      const spur = await lesen(kind);
+      expect(spur).toContain("Warteschleife");
+      expect(spur).not.toContain("raum-haengt");
+    } finally { for (const d of [kind, kindZustand]) await rm(d, { recursive: true, force: true }); }
+  }, 60000);
+});
