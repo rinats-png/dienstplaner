@@ -2,14 +2,14 @@
 /* Crystal-QA (b): Screenshots der ECHTEN Anwendung eines Worktrees, isoliert (werkzeug/isoliert.sh des Worktrees: eigener Netz-/PID-/Mount-Namensraum,
    nur Loopback, kein externes Netz), mit synthetischen Demo-Daten (erfundene Personen, Wegwerf-Datenordner), ohne Docker, ohne Push.
    Aufruf: node werkzeug/crystal-qa/ist-bilder.mjs <Worktree> [--aus <Ordner>] [--ansichten a,b] [--themen light,midnight] [--viewports …] [--modi …] [--port 3331]
-   Vorgabe --aus: ~/.local/share/centric-vertraulich/stabil/crystal/qa/ist-<Kurz-Commit>/
+   Vorgabe --aus: <CENTRIC_QA_ABLAGE>/ist-<Kurz-Commit>/
    Der Worktree braucht ein echtes node_modules (kein Verweis auf einen anderen Ordner) und werkzeug/isoliert.sh. Der Arbeitsbaum des Worktrees bleibt
    unverändert (Zwischenablage unter e2e/ergebnisse/, dort ignoriert und danach entfernt). */
 import { existsSync, lstatSync, mkdirSync, cpSync, rmSync, readFileSync, copyFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { spawnSync, execFileSync } from "node:child_process";
 import { argumente, filterPruefen } from "./matrix.mjs";
-import { unterSperre, ordner, QA_ABLAGE, WERKZEUG } from "./gemeinsam.mjs";
+import { unterSperre, ordner, qaAblage, WERKZEUG } from "./gemeinsam.mjs";
 
 const arg = argumente(process.argv.slice(2), { aus: "wert", ansichten: "liste", themen: "liste", viewports: "liste", modi: "liste", port: "wert", tag: "wert", hilfe: "schalter" });
 if (arg.hilfe || !arg._[0]) { console.log(readFileSync(new URL(import.meta.url), "utf8").split("\n").slice(1, 9).join("\n")); process.exit(arg.hilfe ? 0 : 2); }
@@ -25,7 +25,7 @@ if (vorab.length) { console.error("Worktree nicht verwendbar: " + vorab.join("; 
 unterSperre(new URL(import.meta.url).pathname, process.argv.slice(2));
 
 const commit = execFileSync("git", ["rev-parse", "--short=8", "HEAD"], { cwd: wt }).toString().trim();
-const ziel = resolve(arg.aus || join(QA_ABLAGE, `ist-${commit}`));
+const ziel = resolve(arg.aus || join(qaAblage(), `ist-${commit}`));
 ordner(ziel);
 /* Zwischenablage im Worktree (in der Isolation sichtbar und beschreibbar, von git ignoriert: e2e/.gitignore „ergebnisse/“). */
 const stufe = join(wt, "e2e", "ergebnisse", "crystal-qa-lauf");

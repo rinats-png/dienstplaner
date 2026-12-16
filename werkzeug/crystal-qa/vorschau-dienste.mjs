@@ -7,12 +7,12 @@ import { spawn } from "node:child_process";
 import { readFileSync, writeFileSync, mkdirSync, openSync, existsSync, symlinkSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { argumente } from "./matrix.mjs";
-import { statischerServer, PAKET_VORGABE } from "./gemeinsam.mjs";
+import { statischerServer, paketPfad } from "./gemeinsam.mjs";
 
 const arg = argumente(process.argv.slice(2), { worktree: "wert", port: "wert", zustand: "wert", paket: "wert" });
 if (arg.fehler.length || !arg.worktree || !arg.port || !arg.zustand) { console.error(arg.fehler.join("\n") || "--worktree, --port, --zustand nötig"); process.exit(2); }
 const WT = resolve(arg.worktree), PORT = Number(arg.port), Z = resolve(arg.zustand), STARTPORT = PORT + 1;
-const paket = resolve(arg.paket || PAKET_VORGABE);
+const paket = resolve(arg.paket || paketPfad());
 const env = JSON.parse(readFileSync(join(Z, "server-env.json"), "utf8"));
 const logfd = openSync(join(Z, "anwendung.log"), "a");
 const app = spawn(process.execPath, ["server.mjs"], { cwd: WT, detached: true, stdio: ["ignore", logfd, logfd], env: { ...process.env, ...env, PORT: String(PORT), CENTRIC_LAUSCHADRESSE: "127.0.0.1" } });

@@ -5,13 +5,22 @@ import { spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import { readFileSync, statSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, normalize, extname, sep, resolve } from "node:path";
-import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 
 export const WERKZEUG = fileURLToPath(new URL(".", import.meta.url));
 export const REPO_WURZEL = resolve(WERKZEUG, "..", "..");
-export const QA_ABLAGE = join(homedir(), ".local/share/centric-vertraulich/stabil/crystal/qa");
-export const PAKET_VORGABE = join(homedir(), ".local/share/centric-vertraulich/stabil/crystal/paket/CENTRIC-Crystal-1.5");
+/** Ablageordner der Bilder und Ergebnisse: nur aus der Umgebung (kein Standardwert, die Bilder gehören nicht ins öffentliche Repository). */
+export function qaAblage() {
+  const v = process.env.CENTRIC_QA_ABLAGE;
+  if (!v) { console.error("Umgebungsvariable CENTRIC_QA_ABLAGE fehlt (Ordner für Bilder und Ergebnisse außerhalb des Repositorys)."); process.exit(2); }
+  return resolve(v);
+}
+/** Ordner des Designpakets (enthält vorschau/ und ansichten.tsv): nur aus der Umgebung. */
+export function paketPfad() {
+  const v = process.env.CENTRIC_QA_PAKET;
+  if (!v) { console.error("Umgebungsvariable CENTRIC_QA_PAKET fehlt (Ordner des Designpakets mit vorschau/)."); process.exit(2); }
+  return resolve(v);
+}
 export const SPERRDATEI = "/tmp/stabil-messung.lock";
 /** Chromium: jede Namensauflösung außer Loopback schlägt fehl (kein externes Netz). */
 export const CHROMIUM_ARGS = ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"];

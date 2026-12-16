@@ -2,14 +2,14 @@
 /* global document, setReading, toggleSettings, side15, toggle15 */
 /* Crystal-QA (a): Referenz-Screenshots der Paketvorschau (Crystal 1.5) für die Pilotansichten, beide Themes, Viewport- und Modusmatrix.
    NUR lokal: eigener statischer Server auf 127.0.0.1, Chromium mit Host-Auflösung nur für 127.0.0.1, Anfragen nach außen werden abgebrochen.
-   Aufruf: node werkzeug/crystal-qa/referenz-bilder.mjs [--paket <Ordner>] [--aus <Ordner>] [--ansichten a,b] [--themen light,midnight]
+   Aufruf: node werkzeug/crystal-qa/referenz-bilder.mjs [--paket <Ordner>, sonst CENTRIC_QA_PAKET] [--aus <Ordner>, sonst <CENTRIC_QA_ABLAGE>/referenz] [--ansichten a,b] [--themen light,midnight]
            [--viewports …] [--modi …] [--worktree <Worktree mit node_modules>]
    Ergebnis: <aus>/<ansicht>__<thema>__<viewport>__<modus>.png und manifest.json (SHA-256). Der Modus „dicht“ hat in der Vorschau kein Gegenstück und entfällt. */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ZUORDNUNG, zellen, filterPruefen, argumente, manifestEintrag, bildName } from "./matrix.mjs";
 import { pngLesen } from "./png.mjs";
-import { unterSperre, playwrightLaden, statischerServer, abfangen, ruhe, ordner, jsonSchreiben, jetztIso, beiAbbruch, CHROMIUM_ARGS, PAKET_VORGABE, QA_ABLAGE, REPO_WURZEL } from "./gemeinsam.mjs";
+import { unterSperre, playwrightLaden, statischerServer, abfangen, ruhe, ordner, jsonSchreiben, jetztIso, beiAbbruch, CHROMIUM_ARGS, qaAblage, paketPfad, REPO_WURZEL } from "./gemeinsam.mjs";
 
 const arg = argumente(process.argv.slice(2), { paket: "wert", aus: "wert", ansichten: "liste", themen: "liste", viewports: "liste", modi: "liste", worktree: "wert", hilfe: "schalter" });
 if (arg.hilfe) { console.log(readFileSync(new URL(import.meta.url), "utf8").split("\n").slice(1, 8).join("\n")); process.exit(0); }
@@ -17,9 +17,9 @@ const fehlerArg = [...arg.fehler, ...filterPruefen(arg)];
 if (fehlerArg.length) { console.error(fehlerArg.join("\n")); process.exit(2); }
 unterSperre(new URL(import.meta.url).pathname, process.argv.slice(2));
 
-const paket = resolve(arg.paket || PAKET_VORGABE);
+const paket = resolve(arg.paket || paketPfad());
 const vorschau = join(paket, "vorschau");
-const aus = ordner(resolve(arg.aus || join(QA_ABLAGE, "referenz")));
+const aus = ordner(resolve(arg.aus || join(qaAblage(), "referenz")));
 if (!existsSync(join(vorschau, "index.html"))) { console.error(`Vorschau nicht gefunden: ${vorschau}`); process.exit(2); }
 const { chromium } = playwrightLaden(resolve(arg.worktree || REPO_WURZEL));
 

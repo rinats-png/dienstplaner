@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Crystal-QA (d): beendet die mit vorschau-starten.sh gestarteten Prozesse (nur PIDs aus vorschau.pids, nur wenn die Befehlszeile passt).
 set -u
-Z="${CRYSTAL_QA_ZUSTAND:-$HOME/.local/share/centric-vertraulich/stabil/crystal/qa/vorschau}"
+[[ -n ${CENTRIC_QA_ABLAGE:-} ]] || { echo "Umgebungsvariable CENTRIC_QA_ABLAGE fehlt." >&2; exit 2; }
+Z="$CENTRIC_QA_ABLAGE/vorschau"
 [[ -f $Z/vorschau.pids ]] || { echo "Keine Vorschau verzeichnet ($Z/vorschau.pids)."; exit 0; }
 while read -r name pid port; do
   [[ $pid =~ ^[0-9]+$ ]] || continue

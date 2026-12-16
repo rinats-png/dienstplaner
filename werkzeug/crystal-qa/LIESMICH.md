@@ -1,8 +1,8 @@
 # Crystal-QA: Qualitätswerkzeug für die Designmigration Crystal 1.5
 
-Alles läuft nur lokal und nur über Loopback (127.0.0.1): Chromium mit `--host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"`, Anfragen nach außen werden zusätzlich abgebrochen und gezählt (Manifest: `externeAnfragenAbgebrochen`). Kein Push, kein Deployment, kein Docker, keine geschützten Pfade. Bilder und Ergebnisse liegen nicht im Repository, sondern unter `~/.local/share/centric-vertraulich/stabil/crystal/qa/`.
+Alles läuft nur lokal und nur über Loopback (127.0.0.1): Chromium mit `--host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"`, Anfragen nach außen werden zusätzlich abgebrochen und gezählt (Manifest: `externeAnfragenAbgebrochen`). Kein Push, kein Deployment, kein Docker, keine geschützten Pfade. Bilder und Ergebnisse liegen nicht im Repository, sondern in einem Ordner außerhalb (`<Ablage>`, Umgebungsvariable `CENTRIC_QA_ABLAGE`, ohne Standardwert; fehlt sie, bricht das Werkzeug mit Exit-Code 2 ab). Das Designpaket (Ordner mit `vorschau/` und `ansichten.tsv`) kommt aus `CENTRIC_QA_PAKET` (`<Paket>`), ebenfalls ohne Standardwert.
 
-Voraussetzung: Node 22 (`export PATH="/home/p15/.nvm/versions/node/v22.23.5/bin:$PATH"`, immer in Anführungszeichen), ein echtes `node_modules` im Worktree (kein Verweis auf einen anderen Ordner). Alle Bildläufe starten sich selbst unter `flock -s /tmp/stabil-messung.lock nice -n 19` (ein schwerer Prozess zur Zeit, ein Chromium).
+Voraussetzung: Node 22 im `PATH` (ein `PATH`-Eintrag mit Leerzeichen immer in Anführungszeichen setzen), ein echtes `node_modules` im Worktree (kein Verweis auf einen anderen Ordner). Alle Bildläufe starten sich selbst unter `flock -s /tmp/stabil-messung.lock nice -n 19` (ein schwerer Prozess zur Zeit, ein Chromium).
 
 ## Matrix
 
@@ -18,14 +18,14 @@ IST: 8 x 2 x 6 x 4 = 384 Bilder; Referenz: 8 x 2 x 6 x 3 = 288 Bilder. Dateiname
 ## Befehle
 
 ```
-export PATH="/home/p15/.nvm/versions/node/v22.23.5/bin:$PATH"
-cd /home/p15/development/projects/dienstplaner-cr-qa     # Worktree mit node_modules
+cd <Worktree>                                  # Worktree mit node_modules, Node 22 im PATH
+export CENTRIC_QA_ABLAGE=<Ablage> CENTRIC_QA_PAKET=<Paket>
 
 # (a) Referenz-Screenshots aus dem Designpaket (eigener lokaler Server, kein Python nötig)
-node werkzeug/crystal-qa/referenz-bilder.mjs                       # -> .../crystal/qa/referenz/
+node werkzeug/crystal-qa/referenz-bilder.mjs                       # -> <Ablage>/referenz/
 
 # (b) Screenshots der echten Anwendung eines Worktrees (isoliert über werkzeug/isoliert.sh, synthetische Demo-Daten)
-node werkzeug/crystal-qa/ist-bilder.mjs <Worktree> [--aus <Ordner>]   # Vorgabe: .../crystal/qa/ist-<Kurz-Commit>/
+node werkzeug/crystal-qa/ist-bilder.mjs <Worktree> [--aus <Ordner>]   # Vorgabe: <Ablage>/ist-<Kurz-Commit>/
 
 # (c) Vergleichsseite aus zwei Bildordnern
 node werkzeug/crystal-qa/vergleich-bauen.mjs <Referenzordner> <Bilderordner> [--aus <Ordner>] [--schwelle 0.1]
@@ -45,12 +45,12 @@ Vorbereitung und Laufzeit des IST-Laufs: Bau der Oberfläche in ein Wegwerfverze
 
 ## Basislinie gegen Implementierung vergleichen
 
-1. Basislinie (vorher) liegt unter `.../crystal/qa/basis-09b7ec13/` (Kandidat 09b7ec13, unveränderte Anwendung).
-2. Nach Änderungen am Worktree der Pilotimplementierung: `node werkzeug/crystal-qa/ist-bilder.mjs <Worktree-Pilot> --aus .../crystal/qa/ist-<Name>`.
+1. Basislinie (vorher) liegt unter `<Ablage>/basis-09b7ec13/` (Kandidat 09b7ec13, unveränderte Anwendung).
+2. Nach Änderungen am Worktree der Pilotimplementierung: `node werkzeug/crystal-qa/ist-bilder.mjs <Worktree-Pilot> --aus <Ablage>/ist-<Name>`.
 3. Zwei Vergleiche bauen: Referenz gegen Basislinie und Referenz gegen Implementierung:
    ```
-   node werkzeug/crystal-qa/vergleich-bauen.mjs .../qa/referenz .../qa/basis-09b7ec13 --aus .../qa/vergleich-basis
-   node werkzeug/crystal-qa/vergleich-bauen.mjs .../qa/referenz .../qa/ist-<Name>      --aus .../qa/vergleich-<Name>
+   node werkzeug/crystal-qa/vergleich-bauen.mjs <Ablage>/referenz <Ablage>/basis-09b7ec13 --aus <Ablage>/vergleich-basis
+   node werkzeug/crystal-qa/vergleich-bauen.mjs <Ablage>/referenz <Ablage>/ist-<Name>      --aus <Ablage>/vergleich-<Name>
    ```
    Die Implementierung ist besser, wenn die Kennzahlen gegenüber `vergleich-basis` sinken. Wer nur Veränderungen der Anwendung sehen will (Regression), vergleicht Basislinie gegen Implementierung (erster Ordner = „Referenz“ der Seite).
 4. Die Seite hat Umschalter für Thema, Viewport, Modus und Ansicht, sortiert nach Abweichung (größte zuerst) oder Matrixreihenfolge und filtert „ab x %“. Ein Klick auf ein Bild öffnet es groß (Referenz, Implementierung, Differenz, Überblendung mit Regler; Esc schließt).
@@ -65,7 +65,7 @@ Vorbereitung und Laufzeit des IST-Laufs: Bau der Oberfläche in ein Wegwerfverze
 
 ## Vorschau starten und beenden
 
-`vorschau-starten.sh <Worktree> [Port]` baut die Anwendung, richtet Demo-Bestand und synthetische Testkonten ein (je Lauf neue Zufallscodes, nur für diesen Wegwerfserver; Datei `.../crystal/qa/vorschau/zugaenge.txt`, Rechte 600), startet Anwendung (Port) und Startseite „Vorschau“ (Port + 1) und druckt die Anmeldehinweise. Die Startseite verlinkt die Referenz (Light/Midnight) und die Anwendung und öffnet auf Wunsch beide in zwei Fenstern nebeneinander (die Anwendung darf nicht in einen Rahmen eingebettet werden). Konto `leitung` startet in der hellen, Konto `planer` in der dunklen Farbstimmung (der Demo-Bestand hat nur eine Leitungsperson; jedes Konto kann unter Verwaltung, Einstellungen, Darstellung umschalten). `vorschau-beenden.sh` beendet nur die in `vorschau.pids` verzeichneten eigenen Prozesse (die Befehlszeile wird geprüft) und löscht die Wegwerfdaten. Die Vorschau läuft nicht in der Isolation (sie muss vom Browser des Rechners erreichbar sein), bindet aber nur an 127.0.0.1.
+`vorschau-starten.sh <Worktree> [Port]` baut die Anwendung, richtet Demo-Bestand und synthetische Testkonten ein (je Lauf neue Zufallscodes, nur für diesen Wegwerfserver; Datei `<Ablage>/vorschau/zugaenge.txt`, Rechte 600), startet Anwendung (Port) und Startseite „Vorschau“ (Port + 1) und druckt die Anmeldehinweise. Die Startseite verlinkt die Referenz (Light/Midnight) und die Anwendung und öffnet auf Wunsch beide in zwei Fenstern nebeneinander (die Anwendung darf nicht in einen Rahmen eingebettet werden). Konto `leitung` startet in der hellen, Konto `planer` in der dunklen Farbstimmung (der Demo-Bestand hat nur eine Leitungsperson; jedes Konto kann unter Verwaltung, Einstellungen, Darstellung umschalten). `vorschau-beenden.sh` beendet nur die in `vorschau.pids` verzeichneten eigenen Prozesse (die Befehlszeile wird geprüft) und löscht die Wegwerfdaten. Die Vorschau läuft nicht in der Isolation (sie muss vom Browser des Rechners erreichbar sein), bindet aber nur an 127.0.0.1.
 
 ## Grenzen (bewusst)
 

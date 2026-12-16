@@ -1,5 +1,5 @@
 {
-  "_hinweis": "Zuordnung Referenz (Designpaket Crystal 1.5, vorschau/, Katalog ansichten.tsv) <-> CENTRIC (Route/Navigation, src/app/navigation.js). Gemeinsame Matrix für referenz-bilder.mjs, ist-bilder.mjs und vergleich-bauen.mjs. Ableitung: design-crystal-1-5-matrix.md (vertraulich, lokal) und navigation.js.",
+  "_hinweis": "Zuordnung Referenz (Designpaket Crystal 1.5, vorschau/, Katalog ansichten.tsv) <-> CENTRIC (Route/Navigation, src/app/navigation.js). Gemeinsame Matrix für referenz-bilder.mjs, ist-bilder.mjs und vergleich-bauen.mjs. Ableitung: Migrationsmatrix (lokale Planungsunterlage) und navigation.js.",
   "themen": {
     "light": { "titel": "Crystal 1.5 Light", "referenz": "light", "ist": "hell" },
     "midnight": { "titel": "Crystal 1.5 DARK Midnight Amber", "referenz": "midnight", "ist": "dunkel" }

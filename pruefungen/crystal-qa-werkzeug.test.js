@@ -7,7 +7,7 @@
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { readFileSync, existsSync, mkdtempSync, writeFileSync, mkdirSync, rmSync, readdirSync } from "node:fs";
-import { tmpdir, homedir } from "node:os";
+import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateSync, crc32 } from "node:zlib";
@@ -45,8 +45,8 @@ describe("Zuordnung", () => {
     for (const a of ANSICHTEN) expect(ids.has(ZUORDNUNG.ansichten[a].ist.kennung), a).toBe(true);
   });
   it("Katalog-IDs der Referenz stehen im Paketkatalog (falls das Paket lokal liegt)", () => {
-    const tsv = join(homedir(), ".local/share/centric-vertraulich/stabil/crystal/paket/CENTRIC-Crystal-1.5/ansichten.tsv");
-    if (!existsSync(tsv)) return;   // Paket nur lokal vorhanden
+    const tsv = process.env.CENTRIC_QA_PAKET ? join(process.env.CENTRIC_QA_PAKET, "ansichten.tsv") : "";
+    if (!tsv || !existsSync(tsv)) return;   // Paket nur lokal vorhanden (CENTRIC_QA_PAKET)
     const katalog = new Set(readFileSync(tsv, "utf8").trim().split("\n").slice(1).map((l) => l.split("\t")[0]));
     for (const a of ANSICHTEN) expect(katalog.has(ZUORDNUNG.ansichten[a].referenz.katalogId), a).toBe(true);
   });
