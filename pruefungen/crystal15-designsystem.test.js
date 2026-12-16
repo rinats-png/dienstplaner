@@ -570,3 +570,100 @@ describe("Glas-Bausteine", () => {
     }
   });
 });
+
+/* ==========================================================================
+   Liquid Glass (Betreiberanforderung 16.12.2026): feine Lichtbrechung am Rand, unregelmäßige Reflexe, unterschiedliche
+   Transparenz innerhalb der Fläche, räumliche Trennung Glas/Hintergrund; Text bleibt überall >= 4,5:1
+   ========================================================================== */
+describe("Liquid Glass: Brechung, Reflexe, Transparenzverlauf, Tiefe", () => {
+  const alphaVon = (c) => (/^#[0-9a-f]{8}$/i.test(c) ? parseInt(c.slice(7, 9), 16) / 255 : 1);
+  const hexe = (css) => [...css.matchAll(/#[0-9a-f]{8}(?![0-9a-f])|#[0-9a-f]{6}(?![0-9a-f])/gi)].map((x) => x[0]);
+  const lineare = (css) => hexe(css.match(/linear-gradient\([^)]*\)/g).pop());
+  const mische = (obenHex, untenHex) => {                         // obenHex darf #rrggbbaa sein, untenHex deckend
+    const a = alphaVon(obenHex), o = rgbVon(obenHex.slice(0, 7)), u = rgbVon(untenHex);
+    return "#" + o.map((c, i) => Math.round(c * a + u[i] * (1 - a)).toString(16).padStart(2, "0")).join("");
+  };
+  const wirksamerGrund = (k) => {
+    const deckend = [...k.grund.matchAll(/#[0-9a-f]{6}(?![0-9a-f])/gi)].map((x) => x[0]);
+    const halb = [...k.grund.matchAll(/#[0-9a-f]{8}/gi)].map((x) => x[0]);
+    return [...new Set([...deckend, ...halb.flatMap((h) => deckend.map((o) => mische(h, o)))])];
+  };
+  for (const t of THEMEN) {
+    const f = T.V4_FARBEN[t], k = T.V4_CRYSTAL[t];
+    it(`${t}: Transparenzverlauf innerhalb der Fläche, je Rolle verschieden (Leicht < Normal < Stark)`, () => {
+      const mittel = {};
+      for (const r of ["glasLeicht", "glas", "glasStark"]) {
+        const a = lineare(k[r]).map(alphaVon);
+        expect(Math.max(...a) - Math.min(...a), `${r}: Spreizung der Deckkraft`).toBeGreaterThanOrEqual(r === "glasStark" ? 0.2 : 0.25);
+        mittel[r] = a.reduce((s, x) => s + x, 0) / a.length;
+      }
+      expect(mittel.glasLeicht).toBeLessThan(mittel.glas);
+      expect(mittel.glas).toBeLessThan(mittel.glasStark);
+      expect(Math.min(...lineare(k.glasStark).map(alphaVon)), "Stark bleibt überwiegend dicht").toBeGreaterThanOrEqual(0.55);
+    });
+    it(`${t}: Kante: mehrlagig (>= 5 Schichten), heller Saum plus zwei farbige Säume mit verschiedenem Farbton, Randschein`, () => {
+      const lagen = k.kante.split(/,(?![^(]*\))/).map((s) => s.trim());
+      expect(lagen.length).toBeGreaterThanOrEqual(5);
+      expect(lagen.every((l) => l.startsWith("inset "))).toBe(true);
+      const farben = lagen.map((l) => l.match(/#[0-9a-f]{6,8}/i)[0].slice(0, 7));
+      const bunt = farben.filter((c) => oklch(c).c > 0.04);
+      expect(bunt.length, "farbige Säume").toBeGreaterThanOrEqual(2);
+      let maxAbstand = 0; for (const a of bunt) for (const b of bunt) maxAbstand = Math.max(maxAbstand, farbtonAbstand(a, b));
+      expect(maxAbstand, "kühler und warmer Saum liegen im Farbton auseinander").toBeGreaterThanOrEqual(60);
+      expect(lagen.some((l) => /\b(1[2-9]|[2-9]\d)px\b/.test(l.split("#")[0])), "weicher Randschein (Unschärfe >= 12 px)").toBe(true);
+    });
+    it(`${t}: Kantenverlauf der Außenkante mit farbigen Säumen; Schatten dreilagig (Nähe, Mitte, Weite)`, () => {
+      const farben = hexe(k.kantenverlauf).filter((c) => alphaVon(c) > 0.3).map((c) => c.slice(0, 7));
+      expect(farben.filter((c) => oklch(c).c > 0.04).length).toBeGreaterThanOrEqual(2);
+      expect(k.tiefe.split(/,(?![^(]*\))/).length).toBeGreaterThanOrEqual(3);
+    });
+    it(`${t}: Reflexe sichtbar (Deckkraft >= 0,3), verschiedener Farbton (warm und kühl), dazu ein Lichtstreif`, () => {
+      // hell: auf fast weißem Glas braucht ein Reflex mehr Deckkraft; dunkel: heller Reflex auf dunklem Grund trägt weniger, damit dim >= 4,5:1 bleibt
+      const min = t === "hell" ? { glanz: 0.3, glanzHell: 0.28, streifen: 0.5 } : { glanz: 0.22, glanzHell: 0.14, streifen: 0.14 };
+      for (const n of ["glanz", "glanzHell", "streifen"]) expect(alphaVon(k[n]), n).toBeGreaterThanOrEqual(min[n]);
+      expect(farbtonAbstand(k.glanz.slice(0, 7), k.glanzHell.slice(0, 7))).toBeGreaterThanOrEqual(60);
+    });
+    it(`${t}: Hintergrund mit Lichtflecken und mindestens zwei Hügelkonturen (harter Stopp), damit das Glas etwas bricht`, () => {
+      expect((k.grund.match(/radial-gradient\(/g) || []).length).toBeGreaterThanOrEqual(6);
+      expect((k.grund.match(/ 0 \d+%, #[0-9a-f]{6,8} [\d.]+%, #[0-9a-f]{6,8}00 /gi) || []).length, "Konturen").toBeGreaterThanOrEqual(2);
+    });
+    it(`${t}: Text und dim >= 4,5:1 auch unter Reflexen und Lichtstreifen über jeder Füllung und jedem Hintergrundpunkt (schlechtester Fall)`, () => {
+      for (const grund of [...wirksamerGrund(k), f.bg]) for (const r of ["glas", "glasLeicht", "glasStark"]) for (const fuell of lineare(k[r])) {
+        const unten = mische(fuell, grund);
+        for (const lichtfarbe of [k.glanz, k.glanzHell, k.streifen]) {
+          const flaeche = mische(lichtfarbe, unten);
+          expect(verh(f.text, flaeche), `text ${r} ${lichtfarbe} über ${grund}`).toBeGreaterThanOrEqual(4.5);
+          expect(verh(f.dim, flaeche), `dim ${r} ${lichtfarbe} über ${grund}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    });
+    it(`${t}: Kleinflächen in Glaskarten (kleinFlaeche) tragen Text und dim >= 4,5:1 über Füllung und Hintergrund`, () => {
+      const m = k.kleinFlaeche.match(/color-mix\(in srgb, (#[0-9a-f]{6}) (\d+)%, transparent\)/);
+      expect(m, "color-mix mit der Stillfläche").toBeTruthy();
+      expect(m[1]).toBe(f.flaecheStill);
+      const klein = m[1] + Math.round((Number(m[2]) / 100) * 255).toString(16).padStart(2, "0");
+      for (const grund of [...wirksamerGrund(k), f.bg]) for (const fuell of lineare(k.glasStark)) {
+        const unten = mische(fuell, grund), flaeche = mische(klein, unten);
+        expect(verh(f.text, flaeche), `text klein über ${grund}`).toBeGreaterThanOrEqual(4.5);
+        expect(verh(f.dim, flaeche), `dim klein über ${grund}`).toBeGreaterThanOrEqual(4.5);
+      }
+    });
+  }
+  it("Räumliche Trennung: Weichzeichner und Sättigung des Glases (Filter) und kein Dauerfilter auf der ganzen Seite", () => {
+    expect(Number(T.V4_GLASFORM.saettigung.replace("%", ""))).toBeGreaterThanOrEqual(130);
+    expect(Number(T.V4_GLAS.weichzeichner.replace("px", ""))).toBeGreaterThanOrEqual(16);
+    const css = lies("src/crystal15/crystal.css");
+    expect(css).not.toMatch(/\.c15-hintergrund\s*\{[^}]*(backdrop-)?filter/);
+  });
+  it("Lichtstreifen: acht Varianten mit verschiedenem Winkel und verschiedener Lage; Streifen entfällt in den Rückfällen", () => {
+    const css = lies("src/crystal15/crystal.css");
+    const v = [...css.matchAll(/\[data-c15-reflex="(\d)"\][^}]*--c15-ra: (\d+)deg; --c15-rp: (\d+)%; --c15-rq: (\d+)%;/g)].map((m) => m.slice(1).join("/"));
+    expect(v.length).toBe(8);
+    expect(new Set(v.map((s) => s.split("/").slice(1).join("/"))).size).toBe(8);
+    expect(css).toContain("var(--c15-streifen)");
+    expect(T.V4_MODI.kontrast.crystal.streifen).toBe("transparent");
+    expect(T.V4_MODI.transparenz.crystal.streifen).toBe("transparent");
+    expect(T.V4_MODI.kontrast.crystal.kleinFlaeche).toBe("var(--v4-flaeche-still)");
+    expect(T.V4_MODI.transparenz.crystal.kleinFlaeche).toBe("var(--v4-flaeche-still)");
+  });
+});
