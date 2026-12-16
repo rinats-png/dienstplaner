@@ -374,7 +374,7 @@ sp_pruefen() {
     # Die Auslieferung verlangt den P0-Schutz für jedes Ziel, auch ohne Spur und bei eindeutigem Zustand (ZM-E2 B);
     # nur neustart (ZM-E5) und der Rücksprung selbst bleiben ausgenommen.
     if [[ "$art" == ausliefern ]]; then
-      sp_ziel_traegt_p0 || sp_verweigern "Auslieferung verlangt den P0-Schutz für jedes Ziel, auch ohne Spur des neueren Stands" "ohne spur: ziel ohne p0-schutz"
+      sp_ziel_traegt_p0 || sp_verweigern "Auslieferung verlangt den P0-Schutz für jedes Ziel, auch ohne Spur des neueren Stands" "ohne spur: p0-schutz fehlt am ziel"
       hinweis "$name: keine Spur des neueren Stands, Zustand eindeutig lesbar, das Ziel trägt den P0-Schutz."
       return 0
     fi
