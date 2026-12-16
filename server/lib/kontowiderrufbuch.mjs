@@ -567,6 +567,8 @@ function nacheinander(fn) {
 }
 
 const lage = { unklar: false, nachtrag: false };
+/** BL-K1-15: Konto-Widerrufbuch ließ sich zuletzt nicht prüfen, kein Konto-Zugang gilt (nur Zustand, für /gesund?detail=1 „zugangssperre“). */
+export const kontoWiderrufbuchUnklar = () => lage.unklar;
 /** Für /gesund (Prüfung „kontowiderrufbuch“). Nur Zustände, keine Kennungen. @returns {{stufe: "ok"|"warnung", text?: string}} */
 export function kontoWiderrufbuchLage() {
   /* P0: Nach einem Rücksprung hebt ein Neustart nichts auf (Review B7). Stufe bewusst „warnung“, nicht „kritisch“: /gesund 503

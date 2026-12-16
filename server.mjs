@@ -47,7 +47,7 @@ import { schreibstopp, alleFrei } from "./server/lib/raumsperre.mjs";
 import { testbetriebeAufraeumen } from "./server/lib/aufraeumen.mjs";
 import { datenschutzLauf, modusAusUmgebung } from "./server/lib/datenschutzlauf.mjs";
 import { spurFristLauf } from "./server/lib/spurfrist.mjs";
-import { zustand, oeffentlich, detailErlaubt, ueberwachungStarten } from "./server/lib/gesund.mjs";
+import { zustand, oeffentlich, detailErlaubt, detailInhalt, ueberwachungStarten } from "./server/lib/gesund.mjs";
 import { nachfassen, zustellungAufraeumen } from "./server/lib/versand.mjs";
 import { pushBetriebBeobachten } from "./server/lib/push-betrieb.mjs";
 import { ereignis } from "./server/lib/gesund-zaehler.mjs";
@@ -696,7 +696,7 @@ const server = createServer(async (req, res) => {
     if (pfad === "/gesund") {
       const e = await zustand();
       if (url.searchParams.get("detail") === "1" && detailErlaubt(req.socket.remoteAddress, req.headers)) {
-        json(res, oeffentlich(e).status, e);
+        json(res, oeffentlich(e).status, detailInhalt(e));
         return;
       }
       const o = oeffentlich(e);

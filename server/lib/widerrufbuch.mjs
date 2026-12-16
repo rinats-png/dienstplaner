@@ -531,6 +531,8 @@ function nacheinander(fn) {
    gilt); „nachtrag“ — ein Widerruf wirkt in der Ablage, steht aber noch nicht im Buch (bis zum nächsten gelungenen
    Schreiben: nächster Widerruf, Serverstart oder Wiederherstellung mit dem Werkzeug). Nur Zustände, keine Kennungen. */
 const lage = { unklar: false, nachtrag: false };
+/** BL-K1-15: Buch ließ sich zuletzt nicht prüfen, kein Zugangscode gilt (nur Zustand, für /gesund?detail=1 „zugangssperre“). */
+export const widerrufbuchUnklar = () => lage.unklar;
 /** @returns {{stufe: "ok"|"warnung", text?: string}} */
 export function widerrufbuchLage() {
   /* P0: Rücksprung erkannt (widerrufstand-tor.mjs) — vor allem anderen. */

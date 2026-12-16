@@ -494,6 +494,9 @@ describe("server.mjs: /gesund und Healthcheck", () => {
     const d = await (await fetch(`http://127.0.0.1:${port}/gesund?detail=1`)).json();
     expect(d.stufe).toBe("ok");
     expect(Object.keys(d.pruefungen)).toContain("platz");
+    /* BL-K1-15: die Erfolgskontrolle der Auslieferung liest die Zugangssperre aus dem Detail (nur lokal, nie nach außen) */
+    expect(d.zugangssperre).toEqual({ geschlossen: false, arten: [], raeume: 0 });
+    expect(Object.keys(d.pruefungen)).not.toContain("zugangssperre");
     const ueberProxy = await (await fetch(`http://127.0.0.1:${port}/gesund?detail=1`,
       { headers: { "x-forwarded-for": "203.0.113.9" } })).json();
     expect(ueberProxy).toEqual({ status: "ok" });

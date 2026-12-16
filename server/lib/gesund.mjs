@@ -58,9 +58,10 @@
 
 import { statfs, readFile, writeFile, mkdir, unlink, open, readdir, stat } from "node:fs/promises";
 import { zustandPruefen, zustandsVerzeichnisPruefen } from "./schluesselepoche.mjs";
-import { widerrufbuchLage } from "./widerrufbuch.mjs";
+import { widerrufbuchLage, widerrufbuchUnklar } from "./widerrufbuch.mjs";
+import { widerrufstandTorZu, widerrufstandRaeumeZahl, widerrufstandRuecksprung } from "./widerrufstand-tor.mjs";
 import { zugangseintraegeLage } from "./fruehere-kennungen.mjs";
-import { kontoWiderrufbuchLage } from "./kontowiderrufbuch.mjs";
+import { kontoWiderrufbuchLage, kontoWiderrufbuchUnklar } from "./kontowiderrufbuch.mjs";
 import { widerrufbuchSicherungPruefen } from "./widerrufbuchsicherung.mjs";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
@@ -314,6 +315,33 @@ function mitZeitgrenze(g, jetzt) {
     uhr = setTimeout(() => fertig(zeitgrenzeErgebnis(jetzt)), g.zeitgrenzeMs);
   });
   return Promise.race([innen, grenze]).finally(() => clearTimeout(uhr));
+}
+
+/**
+ * BL-K1-15 (Erfolgskontrolle der Auslieferung): Ist die Zugangssperre geschlossen? Eine feste, maschinenlesbare Antwort
+ * statt einer Textsuche in den Prüftexten. Nur im Detail (?detail=1, nur von der eigenen Maschine, immer der aktuelle
+ * Stand, nicht der zwischengespeicherte); nach außen und für die Alarmstufen ändert sich nichts (das Feld liegt neben
+ * „pruefungen“, nicht darin, und nicht im zwischengespeicherten Ergebnis). „Hinweis ohne Sperre“ (Höchststand der
+ * Ablage fehlte beim Start) und „Nachtrag offen“ sind KEINE geschlossene Sperre.
+ *   arten: ruecksprung (Rücksprung des Widerrufstands erkannt/festgehalten), tor (Widerrufstand beim Start nicht angewandt),
+ *          raeume (einzelne Räume nicht abgeglichen), codebuch / kontobuch (Buch nicht prüfbar: kein Zugangscode bzw. kein Konto-Zugang)
+ * @returns {{geschlossen: boolean, arten: string[], raeume: number}}
+ */
+export function zugangssperreLage() {
+  /** @type {string[]} */
+  const arten = [];
+  if (widerrufstandRuecksprung()) arten.push("ruecksprung");
+  else if (widerrufstandTorZu()) arten.push("tor");
+  const raeume = widerrufstandRaeumeZahl();
+  if (raeume > 0) arten.push("raeume");
+  if (widerrufbuchUnklar()) arten.push("codebuch");
+  if (kontoWiderrufbuchUnklar()) arten.push("kontobuch");
+  return { geschlossen: arten.length > 0, arten, raeume };
+}
+
+/** Inhalt von /gesund?detail=1: das Prüfergebnis plus der aktuelle Stand der Zugangssperre (BL-K1-15). */
+export function detailInhalt(/** @type {object} */ ergebnis) {
+  return { ...ergebnis, zugangssperre: zugangssperreLage() };
 }
 
 async function pruefenAlle(g, jetzt) {
