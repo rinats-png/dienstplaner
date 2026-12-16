@@ -1,3 +1,4 @@
+// zeit-ok: echter Kindprozess; gewartet wird mit Wanduhr auf die Prozesssperre und das Ende (Frist), keine Zeitlogik im Test
 /* ==========================================================================
    Beenden vor dem Ende des Starts (CI-Befund 16.12.2026, werkzeuge-im-bild.sh)
 

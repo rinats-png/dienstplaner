@@ -83,8 +83,7 @@ konsoleBereinigen();
    Ohne Handler wirkt SIGTERM im Container (Prozess 1) nicht, solange der Start läuft: `docker stop` wartete die ganze
    Frist ab, beendete hart, und die Sperre blieb bestehen. Das geordnete Beenden unten ersetzt diesen Handler. */
 const fruehBeenden = (signal) => { console.log(`${signal}: Server wird beendet (Start noch nicht abgeschlossen)`); process.exit(0); };
-process.on("SIGTERM", fruehBeenden);
-process.on("SIGINT", fruehBeenden);
+for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, fruehBeenden);
 
 /* Wem glaubt der Server X-Forwarded-For? (B-XFF-1, docs/CADDY-UND-XFF.md)
    Eine ungültige Liste hält den Start an — lieber kein Dienst als einer,
@@ -1027,7 +1026,6 @@ function beenden(signal) {
   if (typeof server.closeIdleConnections === "function") server.closeIdleConnections();
   setTimeout(() => { console.warn("Beenden erzwungen"); process.exit(0); }, 8_000).unref();
 }
-process.off("SIGTERM", fruehBeenden);
-process.off("SIGINT", fruehBeenden);
+for (const signal of ["SIGTERM", "SIGINT"]) process.off(signal, fruehBeenden);
 process.on("SIGTERM", () => beenden("SIGTERM"));
 process.on("SIGINT", () => beenden("SIGINT"));
