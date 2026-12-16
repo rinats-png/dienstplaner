@@ -23,9 +23,21 @@ import { lesbar } from "../ui/thema.js";
 import { abwArt } from "../lib/fachlogik.js";
 import { zeitText } from "../lib/format.js";
 
+/** Die Absatzform (Stufe + auslaufende Kontur) für eine Hülle mit Container-Namen und Mindestbreite. Genau eine Form. */
+const absatzBreit = (name, min) => `@container ${name} (min-width: ${min}px){
+  .c15-stufe{position:relative; width:88%; margin:0;}
+  .c15-stufe-inhalt{display:flex; flex-direction:column; justify-content:center; min-height:76px; margin-right:90px; box-sizing:border-box;
+    border-radius:var(--c15-radius, var(--v4-r-gross)) 0 0 0; border-right:0; border-bottom:0;
+    padding:calc(var(--pad-y, 12px) + 4px) 0 calc(var(--pad-y, 12px) + 4px) calc(var(--pad-x, 16px) + 2px);}
+  .c15-stufe > svg{display:block; position:absolute; top:0; right:0; width:90px; height:100%;}
+  .c15-stufe + .karte, .c15-stufe + .karte-still, .c15-stufe + .c15-wochen > .karte:first-child, .c15-stufe + .st-k{border-top-left-radius:0;}
+  html[data-v4-app] .sw-root .c15-stufe + .st-k::before{border-top-left-radius:0;}
+}`;
+
 /** Das Stylesheet als reine Zeichenkette (Test: keine Farbliterale, Rückfälle vorhanden). */
 export const planGlasStil = () => `
 .c15-plan{min-width:0; max-width:100%; container-type:inline-size; container-name:c15plan; margin:0 0 16px;}
+.c15-plan.c15-kompakt{container-name:c15kompakt; margin:0;}
 .c15-plan > .karte, .c15-plan > .karte-still{margin:0;}
 .c15-stufe{display:block; margin:0 0 12px;}
 .c15-stufe-inhalt{min-width:0; padding:calc(var(--pad-y, 12px) + 4px) var(--pad-x, 16px); border-radius:var(--v4-r-gross);
@@ -36,17 +48,15 @@ export const planGlasStil = () => `
 .c15-stufe-inhalt .filterleiste .sel{width:auto; max-width:100%; flex:none; border-radius:var(--v4-r-pille); padding-top:0; padding-bottom:0;}
 .c15-stufe-inhalt .filterleiste > div{min-width:0; max-width:100%;}
 .c15-stufe > svg{display:none;}
+.c15-stufe-inhalt .c15-wnav{display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px;}
 .c15-stufe-flaeche{fill:var(--c15-kopf, var(--v4-flaeche));}
 .c15-stufe-kante{fill:none; stroke:var(--c15-licht, var(--v4-line)); stroke-width:1.6;}
 
-/* Breite Hülle: die Filterleiste sitzt in einer abgesenkten Stufe, deren Rand in die Plankarte ausläuft. */
-@container c15plan (min-width: 970px){
-  .c15-stufe{display:flex; align-items:stretch; width:88%; margin:0;}
-  .c15-stufe-inhalt{flex:1; min-width:0; border-radius:var(--c15-radius, var(--v4-r-gross)) 0 0 0; border-right:0; border-bottom:0;
-    padding:calc(var(--pad-y, 12px) + 4px) 0 calc(var(--pad-y, 12px) + 4px) calc(var(--pad-x, 16px) + 2px);}
-  .c15-stufe > svg{display:block; flex:none; width:90px; height:auto; align-self:stretch;}
-  .c15-stufe + .karte, .c15-stufe + .karte-still{border-top-left-radius:0;}
-}
+/* Breite Hülle: die Stufe (der Absatz) sitzt abgesenkt über der Karte, ihr Rand läuft in die Karte aus. EINE Form für alle drei
+   Orte (Monatsplan, Wochenplan, Besetzungsanzeige der Startseite); nur die Schwelle der Hülle unterscheidet sich:
+   .c15-plan ab 970 px, .c15-kompakt (Startkarte) ab 420 px. Die Karte darunter nimmt oben links eine eckige Ecke an. */
+${absatzBreit("c15plan", 970)}
+${absatzBreit("c15kompakt", 420)}
 
 /* Plankarte als Glas (viel Text und Zahlen: starke Stufe). Basis ist die opake Karte; Glas nur mit backdrop-filter. */
 @media screen and (forced-colors:none){
@@ -58,6 +68,10 @@ export const planGlasStil = () => `
     html[data-v4-app] .sw-root:not(.feldmodus) .c15-wochen > .karte:nth-child(even){
       background-image:radial-gradient(ellipse 93px 56px at 0% 98%, var(--c15-glanz), transparent), var(--c15-glas-stark);}
     html[data-v4-app] .sw-root:not(.feldmodus) .c15-plan > .karte:not(.c15-ohne-glas) .scrollbereich{background:transparent;}
+    /* Die Stufe trägt dieselbe Lichtführung wie die Karte (Glanz oben links, Innenkante); der Grund bleibt deckend (--c15-kopf),
+       damit Stufe und auslaufende Kontur dieselbe Fläche zeigen. */
+    html[data-v4-app] .sw-root:not(.feldmodus) .c15-stufe-inhalt{
+      background-image:radial-gradient(ellipse 120px 64px at 14% 0%, var(--c15-glanz-hell), transparent); box-shadow:var(--c15-kante);}
     @supports (corner-shape:squircle){
       html[data-v4-app] .sw-root:not(.feldmodus) :is(.c15-plan > .karte, .c15-wochen > .karte, .c15-stufe-inhalt){corner-shape:squircle;} }
   }
@@ -71,6 +85,7 @@ html[data-v4-app] .feldmodus .c15-stufe, html[data-v4-app] .feldmodus .c15-plan,
 html[data-v4-app] .feldmodus .c15-plan > .karte, html[data-v4-app] .feldmodus .c15-wochen > .karte{border-color:var(--v4-line-stark); box-shadow:none;}
 @media screen and (prefers-reduced-transparency:reduce), screen and (prefers-contrast:more){
   html[data-v4-app] .sw-root .c15-stufe, html[data-v4-app] .sw-root .c15-plan{--c15-kopf:var(--v4-flaeche); --c15-licht:var(--v4-line-stark);}
+  html[data-v4-app] .sw-root .c15-stufe-inhalt{background-image:none; box-shadow:none;}
   html[data-v4-app] .sw-root :is(.c15-plan > .karte, .c15-wochen > .karte){background-image:none; background-color:var(--v4-flaeche);
     border-color:var(--v4-line-stark); box-shadow:none; -webkit-backdrop-filter:none; backdrop-filter:none;}
 }
@@ -79,7 +94,7 @@ html[data-v4-app] .feldmodus .c15-plan > .karte, html[data-v4-app] .feldmodus .c
   .c15-stufe-inhalt{border:1px solid CanvasText; border-radius:var(--v4-r-gross); background:Canvas; color:CanvasText;}
   .c15-plan > .karte, .c15-wochen > .karte{background:Canvas; color:CanvasText; border:1px solid CanvasText; box-shadow:none; backdrop-filter:none;}
 }
-@media print{ .c15-stufe{display:none;} .c15-plan > .karte, .c15-wochen > .karte{background:none; box-shadow:none; backdrop-filter:none;} }
+@media print{ .c15-stufe{display:none;} .c15-kompakt .c15-stufe{display:block;} .c15-kompakt .c15-stufe > svg{display:none;} .c15-plan > .karte, .c15-wochen > .karte{background:none; box-shadow:none; backdrop-filter:none;} }
 
 /* Touch: Ziele mindestens --v4-ziel (44 px); die Schalter sind mit ihrer Beschriftung ein Ziel. */
 @media (pointer:coarse){
@@ -105,9 +120,9 @@ html[data-v4-app] .dicht .c15-wochen{gap:var(--pad-y, 8px);}
  * die Plankarte (Card mit dem Raster). Ohne `filter` entfällt die Stufe.
  * @param {{ filter?: any, children?: any, label?: string }} p
  */
-export function PlanGlas({ filter, children, label = "Plan filtern" }) {
+export function PlanGlas({ filter, children, label = "Plan filtern", kompakt = false, className }) {
   return (
-    <div className="c15-plan">
+    <div className={`c15-plan${kompakt ? " c15-kompakt" : ""}${className ? ` ${className}` : ""}`}>
       <style>{planGlasStil()}</style>
       {filter && (
         <div className="c15-stufe">

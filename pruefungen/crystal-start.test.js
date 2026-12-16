@@ -68,6 +68,28 @@ const held = (lage) => renderToStaticMarkup(h(SK.HeuteImDienst,
   { sitz: sitzFuer(betrieb(), "leitung"), d0: HEUTE, oeffneTag: () => {},
     lage: { luecken: [], zeilen: [], eingeteilt: 0, eingestempelt: 0, stempelSicht: false, abwesend: 0, kommend: 0, kommendOhneBedarf: 0, ...lage } }));
 
+describe("Besetzung im Absatz der Heute-Karte (Referenz: Einschnitt oben rechts an „19 / 21 besetzt“)", () => {
+  it("mit Bedarf: Zahl, Balken und Statusbaustein stehen in der Stufe (derselben wie im Plan), die Karte folgt darunter", () => {
+    const html = held({ soll: 3, ist: 2, offen: 1, luecken: [{ da: { name: "Früh" }, anzahl: 2, soll: 3 }] });
+    expect(html).toMatch(/^<div class="c15-plan c15-kompakt st-held-wrap">[\s\S]*<div class="c15-stufe"><div class="c15-stufe-inhalt" role="group" aria-label="Besetzung heute">[\s\S]*role="meter"[\s\S]*<\/svg><\/div><section class="st-k st-held"/);
+    const karte = html.slice(html.indexOf('<section class="st-k st-held"'));
+    expect(karte).not.toContain('role="meter"');          // die Zahl steht nicht doppelt
+    expect(text(karte)).toContain("Ein Platz im Früh ist noch offen");   // Status-Text bleibt in der Karte
+    expect(text(html.slice(0, html.indexOf('<section class="st-k st-held"')))).toContain("1 Platz offen");
+    expect(text(html)).toContain("2/3 besetzt");
+  });
+  it("ohne Bedarf: keine Besetzungsanzeige, kein Absatz (nichts erfinden)", () => {
+    const html = held({ soll: 0, ist: 0, offen: 0 });
+    expect(html).not.toContain("c15-stufe\"");
+    expect(html).toMatch(/^<section class="st-k st-held"/);
+  });
+  it("Rasterplatz liegt an der Hülle, schmal unter 1180 px volle Breite", () => {
+    const css = startStil();
+    expect(css).toMatch(/\.st-held-wrap\{grid-column:span 5; grid-row:span 2;/);
+    expect(css).toMatch(/\.st-bento > \.st-k, \.st-bento > \.st-held-wrap\{grid-column:1 \/ -1;/);
+  });
+});
+
 describe("Zustand der Besetzung: Wort und Zeichen, nicht nur Farbe", () => {
   it("Unterbesetzt (rot), Prüfbedarf (gelb), Erfüllt (grün)", () => {
     expect(SK.besetzungStatus({ ist: 2, soll: 3, offen: 1 })).toMatchObject({ ton: "danger", klasse: "rot", wort: "Unterbesetzt", detail: "1 Platz offen" });
@@ -180,6 +202,12 @@ describe("Aussehen: Crystal-Glas ohne Ring, nur Variablen", () => {
     /* „Vorschlag 1“ ist eine Rangfolge, kein Erfüllt-Zustand: keine grüne Pille mit Haken */
     expect(lies("src/komponenten/startkacheln.jsx")).toContain('<span className="st-pill">Vorschlag {i + 1}</span>');
     expect(lies("src/komponenten/startkacheln.jsx")).not.toMatch(/st-pill\$\{i === 0/);
+  });
+  it("Wochenband: der heutige Tag trägt Zeichen (Icon) und Text, nicht nur Farbe und Zahl", () => {
+    const html = renderToStaticMarkup(h(SK.DieseWoche, { sitz: sitzFuer(betrieb(), "leitung"), d0: HEUTE, gehZu() {} }));
+    expect(html).toMatch(/class="tag heute"><svg[^>]*class="st-heute-zeichen"[\s\S]*<span class="nurLeser">heute <\/span>4<\/span>/);
+    expect((html.match(/class="tag heute"/g) || []).length).toBe(1);
+    expect(css).toMatch(/\.st-wgrid \.tag\.heute\{[^}]*text-decoration:underline/);
   });
   it("Glaskacheln behalten die Flächenfarbe unter dem Verlauf (e2e/v4-variablen: .karte opak, QS-Opus B1)", () => {
     expect(css).not.toMatch(/\.sw-root:not\(\.feldmodus\) :is\(\.st-k, \.st-aktion, \.mk-k\)\{[^}]*background-color:\s*transparent/);

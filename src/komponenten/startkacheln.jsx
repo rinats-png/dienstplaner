@@ -16,6 +16,7 @@
    die eigene Einheit). Der Server begrenzt die Daten ohnehin (sicht.mjs).
    ========================================================================== */
 import { Icon } from "../gestalt/icons.jsx";
+import { PlanGlas } from "../crystal15/PlanGlas.jsx";
 import { Btn } from "../ui/bausteine.jsx";
 import { addDays, dow } from "../regelwerk.js";
 import { DOW, fLang, fKurz } from "../lib/datum.js";
@@ -246,19 +247,16 @@ export function HeuteImDienst({ sitz, lage, d0, oeffneTag }) {
         : `${offen} Plätze sind noch offen.`;
   const unter = luecken.length ? luecken.map((b) => `${b.da.name} ${b.anzahl}/${b.soll}`).join(" · ")
     : lage.stempelSicht ? `${lage.eingestempelt} von ${lage.eingeteilt} eingestempelt.` : `${lage.eingeteilt} eingeteilt.`;
-  return (
+  const karte = (
     <section className="st-k st-held" aria-label="Heute im Dienst">
       <Kopf icon="haus" titel="Heute im Dienst" sub={`${fLang(d0)} · ${(lage.einheit && lage.einheit.name) || m.name || ""}`.replace(/ · $/, "")}
         weg={() => oeffneTag(d0)} wegName="Tagesplan öffnen" />
-      {soll > 0 && (
-        <div className="st-besetzung">
-          <BesetzungStand ist={ist} soll={soll} offen={offen} ohneBedarf={ohneB} />
-          <div className="st-status">
-            <small>Status</small><b>{status}</b>
-            <p className="leise" style={{ margin: "8px 0 0" }}>{unter}</p>
-          </div>
-        </div>)}
-      {!(soll > 0) && <div className="st-status"><small>Status</small><b>{status}</b></div>}
+      {soll > 0 ? (
+        <div className="st-status">
+          <small>Status</small><b>{status}</b>
+          <p className="leise" style={{ margin: "8px 0 0" }}>{unter}</p>
+        </div>)
+        : <div className="st-status"><small>Status</small><b>{status}</b></div>}
       {zeilen.length > 0 && (
         <div className="st-zeilen">
           {zeilen.slice(0, 4).map((b) => (
@@ -286,6 +284,11 @@ export function HeuteImDienst({ sitz, lage, d0, oeffneTag }) {
         <Btn className="st-glas" onClick={() => oeffneTag(d0)}>Tagesplan öffnen</Btn>
       </div>
     </section>);
+  /* Der geschwungene Absatz (Crystal 1.5) trägt die Besetzung: Zahl, Balken, Statusbaustein. Derselbe Baustein wie in Monats- und
+     Wochenplan (PlanGlas, eine Form); ohne Bedarf gibt es keine Besetzungsanzeige und damit keinen Absatz. */
+  return soll > 0
+    ? <PlanGlas kompakt className="st-held-wrap" label="Besetzung heute" filter={<BesetzungStand ist={ist} soll={soll} offen={offen} ohneBedarf={ohneB} />}>{karte}</PlanGlas>
+    : karte;
 }
 
 const TON_PILL = { danger: ["rot", "dringend"], warn: ["gelb", "offen"], accent: ["", "Schritt"] };
@@ -343,7 +346,7 @@ export function DieseWoche({ sitz, d0, gehZu, einheit = null }) {
             {tage.map((d, i) => <span key={d} role="columnheader" className="kopf">{DOW[i]}</span>)}
           </div>
           <div role="row" style={{ display: "contents" }}>
-            {tage.map((d) => <span key={d} role="cell" className={`tag${d === d0 ? " heute" : ""}`}>{Number(d.slice(8))}</span>)}
+            {tage.map((d) => <span key={d} role="cell" className={`tag${d === d0 ? " heute" : ""}`}>{d === d0 && <><Icon n="heute" size={11} strokeWidth={2.2} className="st-heute-zeichen" /><span className="nurLeser">heute </span></>}{Number(d.slice(8))}</span>)}
           </div>
           {dienste.map((da) => (
             <div key={da.id} role="row" style={{ display: "contents" }}>

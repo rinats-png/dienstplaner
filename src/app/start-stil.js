@@ -67,7 +67,10 @@ export const startStil = () => `
 .st-held .st-chip, .st-held .st-pfeil{background:var(--st-hero-fl); color:var(--st-hero-ink);}
 .st-erledigen{grid-column:span 4;} .st-woche{grid-column:span 3;} .st-pruefung{grid-column:span 7;} .st-lage{grid-column:span 4;}
 .st-bento.ohne-held .st-erledigen{grid-column:span 6;} .st-bento.ohne-held .st-woche{grid-column:span 6;}
-@media (max-width: 1180px){ .st-bento > .st-k{grid-column:1 / -1; grid-row:auto;} }
+@media (max-width: 1180px){ .st-bento > .st-k, .st-bento > .st-held-wrap{grid-column:1 / -1; grid-row:auto;} }
+.st-held-wrap{grid-column:span 5; grid-row:span 2; display:flex; flex-direction:column; min-width:0;
+  --st-hero-ink:var(--v4-text, var(--c-text)); --st-hero-leise:var(--v4-dim, var(--c-dim)); --st-hero-an:var(--v4-line, var(--c-line)); color:var(--v4-text, var(--c-text));}
+.st-held-wrap > .st-held{flex:1 1 auto; grid-column:auto; grid-row:auto;}
 .st-gross{font-size:56px; font-weight:600; letter-spacing:-.045em; line-height:1; font-variant-numeric:tabular-nums;}
 .st-mittel{font-size:30px; font-weight:600; letter-spacing:-.03em; line-height:1; font-variant-numeric:tabular-nums;}
 .st-leise{color:var(--st-dim);}
@@ -75,8 +78,8 @@ export const startStil = () => `
 
 /* Crystal 1.5: Besetzung statt Ring — Zahl, Balken, Statusbaustein. Rot/Gelb/Grün sind Signalfarben (Unterbesetzung,
    Prüfbedarf, erfüllt); der Zustand steht zusätzlich als Wort und Zeichen im Baustein, der Balken trägt den Anteil als Länge. */
-.st-besetzung{display:flex; align-items:center; gap:26px; flex-wrap:wrap;}
-.st-besetzung .st-status{flex:1 1 180px; min-width:0; overflow-wrap:anywhere;}
+.st-held-wrap .c15-stufe-inhalt .st-bes{flex:none; min-width:0; width:100%; grid-template-columns:minmax(0, 1fr); grid-template-areas:"zahl" "balken" "pille"; align-items:center; gap:10px 16px;}
+.st-held-wrap .st-bes-zahl{grid-area:zahl;} .st-held-wrap .st-bes-balken{grid-area:balken;} .st-held-wrap .st-bes-pille{grid-area:pille; justify-self:start; max-width:100%;}
 .st-bes{display:grid; gap:10px; min-width:min(100%, 190px); flex:0 1 240px;}
 .st-bes-zahl{display:flex; align-items:baseline; gap:10px;}
 .st-bes-zahl b{font-size:48px; font-weight:600; letter-spacing:-.04em; line-height:1; font-variant-numeric:tabular-nums;}
@@ -170,7 +173,8 @@ export const startStil = () => `
 
 .st-wgrid{display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:6px; text-align:center; font-size:12.5px;}
 .st-wgrid .kopf{color:var(--st-dim);} .st-wgrid .tag{font-weight:600; font-variant-numeric:tabular-nums;}
-.st-wgrid .tag.heute{color:var(--st-akzent);}
+.st-wgrid .tag.heute{color:var(--st-akzent); display:inline-flex; align-items:center; justify-content:center; gap:3px; text-decoration:underline; text-underline-offset:3px;}
+.st-wgrid .tag.heute .st-heute-zeichen{flex:none;}
 .st-wz{height:22px; border-radius:var(--v4-r-klein); background:var(--st-still);}
 .st-wz.offen{background:var(--v4-danger, var(--c-danger));}
 .st-legende{display:flex; flex-wrap:wrap; gap:6px 14px; font-size:12.5px; color:var(--st-dim);}
