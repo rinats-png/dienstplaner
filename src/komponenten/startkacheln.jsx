@@ -218,7 +218,7 @@ export function BesetzungStand({ ist, soll, offen = 0, ohneBedarf = 0 }) {
         aria-valuenow={Math.min(ist, soll)} aria-valuetext={`${text} (${anteil} Prozent)`}>
         <i style={{ width: `${anteil}%` }} /></div>
       <span className={`st-pill ${st.klasse} st-bes-pille`}><span aria-hidden="true" className="zeichen">{st.zeichen}</span>
-        {st.wort}<span className="st-bes-detail">: {st.detail}</span></span>
+        <span>{st.wort}<span className="st-bes-detail">: {st.detail}</span></span></span>
     </div>);
 }
 
@@ -253,7 +253,7 @@ export function HeuteImDienst({ sitz, lage, d0, oeffneTag }) {
       {soll > 0 && (
         <div className="st-besetzung">
           <BesetzungStand ist={ist} soll={soll} offen={offen} ohneBedarf={ohneB} />
-          <div className="st-status" style={{ minWidth: 0, flex: 1 }}>
+          <div className="st-status">
             <small>Status</small><b>{status}</b>
             <p className="leise" style={{ margin: "8px 0 0" }}>{unter}</p>
           </div>

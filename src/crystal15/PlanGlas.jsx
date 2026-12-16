@@ -94,6 +94,7 @@ html[data-v4-app] .dicht .c15-wochen{gap:var(--pad-y, 8px);}
 /* Wochenliste (Telefon und „Woche“): Tagesreihen als Glaskarten; der Rand links trägt die Signalstufe (Rot/Gelb), der Text sagt sie. */
 .c15-wochen{min-width:0; max-width:100%;}
 .c15-wtag-kopf{overflow-wrap:anywhere;}
+@media (pointer:coarse){ .c15-wtag-kopf{min-height:var(--v4-ziel); box-sizing:border-box;} }
 .c15-wzeile{min-width:0;}
 .c15-wzeile > div{min-width:0;}
 @media (max-width: 360px){ .c15-wzeile{gap:8px !important; padding-left:10px !important; padding-right:10px !important;} }

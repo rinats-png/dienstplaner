@@ -76,6 +76,7 @@ export const startStil = () => `
 /* Crystal 1.5: Besetzung statt Ring — Zahl, Balken, Statusbaustein. Rot/Gelb/Grün sind Signalfarben (Unterbesetzung,
    Prüfbedarf, erfüllt); der Zustand steht zusätzlich als Wort und Zeichen im Baustein, der Balken trägt den Anteil als Länge. */
 .st-besetzung{display:flex; align-items:center; gap:26px; flex-wrap:wrap;}
+.st-besetzung .st-status{flex:1 1 180px; min-width:0; overflow-wrap:anywhere;}
 .st-bes{display:grid; gap:10px; min-width:min(100%, 190px); flex:0 1 240px;}
 .st-bes-zahl{display:flex; align-items:baseline; gap:10px;}
 .st-bes-zahl b{font-size:48px; font-weight:600; letter-spacing:-.04em; line-height:1; font-variant-numeric:tabular-nums;}
@@ -127,6 +128,9 @@ export const startStil = () => `
 .st-pill.gelb{background:var(--v4-warn-light, var(--c-warn-light)); color:var(--v4-warn, var(--c-warn));}
 .st-pill.gruen{background:var(--v4-ok-light, var(--c-ok-light)); color:var(--v4-ok, var(--c-ok));}
 .st-eintrag .st-pill{margin-left:auto;}
+/* Signalstufen nie nur über die Farbe: jede Pille trägt neben dem Wort ein eigenes Zeichen (Rot ▲, Gelb ◆, Grün ✓). */
+.st-pill.rot::before, .st-pill.gelb::before, .st-pill.gruen::before{width:auto; height:auto; background:none; font-size:10px; line-height:1;}
+.st-pill.rot::before{content:"\\25B2";} .st-pill.gelb::before{content:"\\25C6";} .st-pill.gruen::before{content:"\\2713";}
 /* Intelligence (Referenz 00) — nur bei wirksamem Planer (startkacheln.jsx); daneben wird „Prüfung“ schmaler. */
 .st-intelligence{grid-column:span 4;} .st-bento.mit-intelligence .st-pruefung{grid-column:span 3;}
 .st-intelligence .st-ava{margin-left:0; flex:none; background:var(--st-still); color:var(--st-text); box-shadow:none;}
@@ -207,6 +211,8 @@ html[data-v4-app] .feldmodus :is(.st-k, .st-aktion, .mk-k){background:var(--v4-f
 /* Dichte (.dicht, persönliche Einstellung): engere Kacheln. */
 html[data-v4-app] .dicht :is(.st-k, .mk-k){padding:var(--pad-x, 14px); gap:var(--pad-y, 8px);}
 html[data-v4-app] .dicht .st-bento, html[data-v4-app] .dicht .st-aktionen{gap:var(--pad-x, 14px);}
+/* Touch: die runden Pfeilknöpfe der Kacheln mindestens --v4-ziel (44 px). */
+@media (pointer: coarse){ .st-k .st-pfeil{width:var(--v4-ziel); height:var(--v4-ziel);} }
 /* Besetzung und Woche: das Zeichen trägt den Zustand, nicht nur die Farbe (offene Felder zeigen „!“). */
 .st-wz{position:relative;}
 .st-wz.offen::before{content:"!"; position:absolute; inset:0; display:grid; place-items:center; font-size:12px; font-weight:700; line-height:1;

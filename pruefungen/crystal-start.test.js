@@ -170,6 +170,11 @@ describe("Aussehen: Crystal-Glas ohne Ring, nur Variablen", () => {
     expect(css).toMatch(/\.st-bes-balken i\{[^}]*background:var\(--v4-ok/);
     expect(css).not.toMatch(/\.st-bes[^{]*\{[^}]*(--v4-accent|--v4-frueh|--v4-spaet|--v4-nacht)/);
   });
+  it("Signalpillen tragen je Stufe ein eigenes Zeichen (Betreiberentscheidung 16.12.: Gelb nie nur Farbe)", () => {
+    expect(css).toMatch(/\.st-pill\.rot::before\{content:"\\25B2";\}/);
+    expect(css).toMatch(/\.st-pill\.gelb::before\{content:"\\25C6";\}/);
+    expect(css).toMatch(/\.st-pill\.gruen::before\{content:"\\2713";\}/);
+  });
   it("Glas mit Rückfällen: Erhöhter Kontrast, reduzierte Transparenz, forced-colors, Druck; Dichte", () => {
     expect(css).toMatch(/\.sw-root:not\(\.feldmodus\) :is\(\.st-k, \.st-aktion, \.mk-k\)\{[^}]*var\(--c15-glas-stark\)/);
     expect(css).toMatch(/\.feldmodus :is\(\.st-k, \.st-aktion, \.mk-k\)\{background:var\(--v4-flaeche\); border-color:var\(--v4-line-stark\)/);
