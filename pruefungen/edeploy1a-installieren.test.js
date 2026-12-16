@@ -234,6 +234,19 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
       "KONTAKT_MAIL", "MODUS", "QUELLE_URL", "SCHALTER", "SICHERUNG_KONFIG", "SICHERUNG_VERZ", "SSH_KEYGEN", "VERZ", "WEB_DIR", "WEB_HOST", "ZUGANG_DATEIEN", "ZUSTAND"]);
     expect(lies(path.join(P.tor, "betreiber-schluessel"))).toContain(`${fp("betreiber")}\n`);
     for (const f of ["tor.conf", "sperrliste", "betreiber-schluessel"]) expect(statSync(path.join(P.tor, f)).mode & 0o777).toBe(0o644);
+    // K3-T: Die Sperrliste trägt von Anfang an die eingebaute Sperrtabelle von ruecksprung.sh und die gesperrten Zeilen der Freigabeliste (Format des Tors)
+    const sperrzeilen = lies(path.join(P.tor, "sperrliste")).split("\n").filter((z) => z && !z.startsWith("#"));
+    expect(sperrzeilen.every((z) => /^(commit [0-9a-f]{40}|quelle [0-9a-f]{64}|bild sha256:[0-9a-f]{64})$/.test(z))).toBe(true);
+    const tabelle = [...readFileSync(path.join(REPO, "deploy/ruecksprung.sh"), "utf8").matchAll(/^\s*\$'(sha256:[0-9a-f]{64})\\t([0-9a-f]{40})\\t/gm)];
+    expect(tabelle.length).toBeGreaterThanOrEqual(2);
+    for (const [, id, commit] of tabelle) { expect(sperrzeilen).toContain(`bild ${id}`); expect(sperrzeilen).toContain(`commit ${commit}`); }
+    const liste = readFileSync(path.join(REPO, "deploy/FREIGEGEBENE-IMAGES.md"), "utf8").split("\n").filter((z) => /^\|.*\|\s*gesperrt\s*\|/.test(z));
+    for (const z of liste) {
+      const id = /`(sha256:[0-9a-f]{64})`/.exec(z); if (id) expect(sperrzeilen).toContain(`bild ${id[1]}`);
+      const c = /`([0-9a-f]{40})`/.exec(z); if (c) expect(sperrzeilen).toContain(`commit ${c[1]}`);
+    }
+    expect(liste.length).toBeGreaterThan(0);
+    expect(sperrzeilen.length).toBe(new Set(sperrzeilen).size);
     const baum = execFileSync("bash", [path.join(REPO, "tor/lib/baum-hash.sh"), P.tor], { encoding: "utf8" }).trim();
     expect(r.aus).toContain(`tor-baum=${baum}`);
     expect(r.aus).toMatch(/^konfig=[0-9a-f]{64}$/m);
@@ -275,7 +288,10 @@ describe.skipIf(!LINUX)("installieren.sh ausfuehren und rueckbau", () => {
     const f = path.join(P.tor, "tor.sh");
     writeFileSync(f, lies(f).replace(/^CODE_UID=0$/m, `CODE_UID=${UID}`).replace(/^PLUGIN_VERZ=.*$/m, `PLUGIN_VERZ="${t}/plugins"`));
     const status = () => spawnSync(f, ["status"], { encoding: "utf8", timeout: 60_000, env: {} }).stdout;
-    const muster = (z) => new RegExp(`^TOR status OK status kandidat=keiner kandidat-status=- aktiv=${REV} rueckweg=gesperrt sperren=0 unterbrochen=nein zugang=${z} tor-baum=[0-9a-f]{64} konfig=[0-9a-f]{64}\n$`);
+    // die Zahl der Sperren ist die der Zeilen der eingebauten Sperrliste (K3-T), nicht null
+    const sperren = lies(path.join(P.tor, "sperrliste")).split("\n").filter((l) => l && !l.startsWith("#")).length;
+    expect(sperren).toBeGreaterThan(0);
+    const muster = (z) => new RegExp(`^TOR status OK status kandidat=keiner kandidat-status=- aktiv=${REV} rueckweg=gesperrt sperren=${sperren} unterbrochen=nein zugang=${z} tor-baum=[0-9a-f]{64} konfig=[0-9a-f]{64}\n$`);
     expect(status()).toMatch(muster("abweichung"));
     schreibe(path.join(P.zustand, "protokoll.log"), lies(path.join(P.zustand, "protokoll.log")) +
       `2026-12-08T10:00:00Z abnahme OK abgenommen commit=${"1".repeat(40)} bild=${STARTBILD}\n`, 0o600);

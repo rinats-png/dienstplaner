@@ -370,6 +370,26 @@ schritt() { # beschreibung befehl…: trocken nur Plan; sonst ausführen, bei Fe
 }
 merke() { local p; for p in "$@"; do stat -c '%u:%g:%a:%n' -- "$p" >>"$JOURNAL/rechte" || return 1; done; }
 
+# Gibt die Sperrliste des Tors aus (Format von tor.sh: nur commit <40hex>, quelle <64hex>, bild sha256:<64hex>). $1 ruecksprung.sh, $2 Freigabeliste.
+sperrliste_schreiben() {
+  local tabelle="$1" liste="$2" z id commit st
+  [[ -f "$tabelle" && ! -L "$tabelle" && -f "$liste" && ! -L "$liste" ]] || return 1
+  printf '# Sperrliste des Tors\n'
+  {
+    while IFS= read -r z; do
+      if [[ "$z" =~ ^[[:space:]]*\$\'(sha256:[0-9a-f]{64})\\t([0-9a-f]{40})\\t ]]; then printf 'bild %s\ncommit %s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"; fi
+    done <"$tabelle"
+    while IFS='|' read -r _ id commit _ _ st _; do
+      id="${id//[[:space:]\`]/}"; commit="${commit//[[:space:]\`]/}"; st="${st//[[:space:]]/}"
+      [[ "$st" == gesperrt ]] || continue
+      [[ "$id" =~ ^sha256:[0-9a-f]{64}$ ]] && printf 'bild %s\n' "$id"
+      [[ "$commit" =~ ^[0-9a-f]{40}$ ]] && printf 'commit %s\n' "$commit"
+    done <"$liste"
+  } | LC_ALL=C sort -u
+  # Mindestens die eingebaute Tabelle muss gelesen worden sein: sonst ist die Liste unbrauchbar
+  grep -qE '^[[:space:]]*\$.sha256:[0-9a-f]{64}' "$tabelle" || return 1
+}
+
 tor_anlegen() {
   /usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C /bin/bash "$QUELLE/tor/lib/baum-bauen.sh" "$QUELLE" "$TOR" || return 1
   chown -R -h "$ROOT_UID:$ROOT_GID" "$TOR" || return 1
@@ -381,7 +401,10 @@ tor_anlegen() {
     printf 'ANWENDUNG_URL=%s\nKONTAKT_MAIL=%s\nQUELLE_URL=%s\nHEIM=%s\n' "$ANWENDUNG_URL" "$KONTAKT_MAIL" "$QUELLE_URL" "$HEIM"
     printf 'WEB_DIR=%s\nWEB_HOST=%s\nZUGANG_DATEIEN=%s\n' "$WEB_DIR" "$WEB_HOST" "$AK:$ROOT_SCHLUESSEL"
   } >"$TOR/tor.conf" || return 1
-  printf '# Sperrliste des Tors\n' >"$TOR/sperrliste" || return 1
+  # Die Sperrliste trägt von Anfang an alle Abbilder, die nie wieder Ziel einer Handlung des Tors sein dürfen: die eingebaute Sperrtabelle von
+  # ruecksprung.sh und die Zeilen mit Status gesperrt der Freigabeliste (je Abbild Bild-ID und Commit, nur volle Kennungen). Sie prüft das Ziel
+  # einer Handlung, nie das laufende Abbild. Fehlt eine der Quellen oder ist sie nicht lesbar, bricht die Installation ab.
+  sperrliste_schreiben "$QUELLE/deploy/ruecksprung.sh" "$QUELLE/deploy/FREIGEGEBENE-IMAGES.md" >"$TOR/sperrliste" || return 1
   { printf '# Fingerabdrücke der Betreiberschlüssel (Anmeldung ohne Zwangsbefehl)\n'; printf '%s\n' "${BETREIBER_FP[@]}"; } >"$TOR/betreiber-schluessel" || return 1
   chown "$ROOT_UID:$ROOT_GID" "$TOR/tor.conf" "$TOR/sperrliste" "$TOR/betreiber-schluessel" &&
     chmod 644 "$TOR/tor.conf" "$TOR/sperrliste" "$TOR/betreiber-schluessel"
