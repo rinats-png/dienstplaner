@@ -629,11 +629,13 @@ export const GANZER_STAND_FAKTOR = 2.1;
  * Vor dem Lesen des ganzen Bestands: Passt er grundsätzlich nicht in den Heap, wird abgesagt (nichts gelesen, nichts
  * geschrieben). Verglichen wird mit der Grenze, nicht mit dem belegten Heap — noch nicht geräumter Müll führt so zu
  * keiner Absage.
+ * `faktor` (BE-E6, nur für den lokalen Vergleich 2,1 gegen 2,3 in Prüfungen und werkzeug/speicherfaktor-vergleich.mjs): Die
+ * Vorgabe ist GANZER_STAND_FAKTOR; die Handler übergeben nichts, am Verhalten ändert sich nichts.
  */
-export async function platzFuerGanzenStand(store, raum) {
+export async function platzFuerGanzenStand(store, raum, { faktor = GANZER_STAND_FAKTOR } = {}) {
   const h = LESEGRENZE.heap ? LESEGRENZE.heap() : v8.getHeapStatistics();
   const bytes = await raumGroesse(store, raum);
-  if (!bytes || bytes * GANZER_STAND_FAKTOR <= h.heap_size_limit) return;
+  if (!bytes || bytes * faktor <= h.heap_size_limit) return;
   /* zuGross: dauerhafte Bedingung (Größe gegen Grenze), kein vorübergehender Engpass — ein neuer Versuch hilft nicht. */
   throw Object.assign(new Error(`${raum}: Bestand zu groß für den Speicher`), { code: KORREKTUR_SPEICHER, zuGross: true });
 }
