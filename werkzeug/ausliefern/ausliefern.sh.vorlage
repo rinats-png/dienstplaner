@@ -18,7 +18,7 @@
 #                                          startet abgekoppelt (setsid), übersteht ssh-Abbruch
 #    ausliefern.sh status                  Statuszeile, Laufzustand, letzte Protokollzeilen
 #    ausliefern.sh zurueck <Digest-VOR>    Wiederanlauf des bisherigen Stands, nur solange das neue Abbild nie gestartet wurde
-#                                          (Marke neu-gestartet fehlt) und nur nach bestandener Prüfung; sonst Verweigerung
+#                                          (die Marke nennt kein neueres Abbild) und nur nach bestandener Prüfung; sonst Verweigerung
 #
 #  Endzeilen: ERFOLG | ABGEBROCHEN_OHNE_AENDERUNG | ZURUECKGEROLLT (nur: bisheriger Stand wieder gestartet, neues Abbild nie gestartet)
 #             | HANDLUNG_NOETIG (auch: R0, Dienst aus)
@@ -73,7 +73,9 @@ if [[ -n "${AUSL_TEST_WURZEL:-}" ]]; then
   export PATH="$T/bin:$PATH"
 fi
 readonly APP SICH SICH_ENV STATUSV BUILD_NEU BUILD_VOR REL SCHLAF
-readonly SPERRE="$REL/.sperre" STATUS_DATEI="$REL/status.txt" NEU_MARKE="$REL/neu-gestartet"
+# Sperre und Marke liegen im Anwendungsverzeichnis und gelten damit für alle Aufrufer gemeinsam (dieses Skript, vps-deploy.sh, deploy.sh):
+# .deploy.lock gegen Doppelstart, .neu-gestartet = Zeit, Bild-ID und Aufrufer jedes Starts eines neuen Abbilds (letzte Zeile gilt).
+readonly SPERRE="$APP/.deploy.lock" STATUS_DATEI="$REL/status.txt" NEU_MARKE="$APP/.neu-gestartet"
 SELBST="$(readlink -f "${BASH_SOURCE[0]}")"
 readonly SELBST
 readonly RUECKSPRUNG="$BUILD_NEU/deploy/ruecksprung.sh" FREIGABEN="$BUILD_NEU/deploy/FREIGEGEBENE-IMAGES.md" ABSCHALTEN="$BUILD_NEU/deploy/abschalten.sh"
@@ -177,6 +179,21 @@ schalter_pruefen() {
   [[ $gesetzt -eq 0 && $unklar -eq 0 ]]
 }
 
+# ---------- Marke des zuletzt gestarteten Abbilds ----------
+# MARKE_ID = Bild-ID der letzten Zeile ("" = noch nie eine Marke). Rückgabe 1: Marke vorhanden, aber nicht eindeutig lesbar (gilt als Verweigerung).
+MARKE_ID=""
+marke_lesen() {
+  local z
+  MARKE_ID=""
+  [[ -e "$NEU_MARKE" || -L "$NEU_MARKE" ]] || return 0
+  [[ -f "$NEU_MARKE" && ! -L "$NEU_MARKE" ]] || return 1
+  z="$(tail -n 1 "$NEU_MARKE" 2>/dev/null)" || return 1
+  [[ "$z" =~ ^[0-9TZ:-]+\ (sha256:[0-9a-f]{64})\ [a-z-]+$ ]] || return 1
+  MARKE_ID="${BASH_REMATCH[1]}"
+}
+# Ein Wiederanlauf des bisherigen Stands ist nur zulässig, solange keine Marke ein anderes (neueres) Abbild nennt.
+marke_erlaubt_neustart() { marke_lesen && [[ -z "$MARKE_ID" || "$MARKE_ID" == "$D_VOR" ]]; }
+
 # ---------- Vorprüfung (rein lesend) ----------
 VP_FEHLER=0
 vp() { if eval "$2" >/dev/null 2>&1; then meld "  ok      $1"; else meld "  FEHLER  $1"; VP_FEHLER=$((VP_FEHLER + 1)); fi; }
@@ -208,7 +225,7 @@ vorpruefen() { # $1 = erwarteter Zustand: vor | neu
   vp "Rücksprungschutz: Probelauf am Bild NEU weist die Module des Widerrufstands nach (Referenz centric-dp@<Bild-ID>)" 'schutz_gate schutz "$D_NEU"'
   vp "Rücksprungschutz: Bild NEU besteht die Prüfung vor der Auslieferung" 'schutz_gate ausliefern "$D_NEU"'
   vp "Rücksprungschutz: Neustart des bisherigen Stands bestünde die Prüfung (sonst bliebe der Dienst bei einem Abbruch vor dem Wechsel aus)" 'schutz_gate neustart "$D_VOR"'
-  vp "Marke neu-gestartet fehlt (das neue Abbild wurde noch nie gestartet)" '[[ "$soll" == neu || ! -e "$NEU_MARKE" ]]'
+  vp "Marke neu-gestartet: eindeutig lesbar und nennt nicht ein anderes Abbild als das laufende" 'if [[ "$soll" == neu ]]; then marke_lesen && [[ "$MARKE_ID" == "$D_NEU" ]]; else marke_erlaubt_neustart; fi'
   if [[ "$soll" == vor ]]; then
     vp "Härtung config (trocken, NEU-Prüfer)" 'haertung_trocken "$BUILD_NEU"'
     vp "Härtung config (trocken, VOR-Prüfer, wie beim Wiederanlauf)" 'haertung_trocken "$BUILD_VOR"'
@@ -330,6 +347,7 @@ r0_anhalten() {
 r0_nach_wechsel() { # Phase wechsel: das neue Abbild hat gestartet und kann geschrieben haben
   meld "R0: kein Rücksprung auf $TAG_VOR, das neue Abbild hat gestartet. Dienst wird angehalten; Bildzeile und CENTRIC_PROD_IMAGE bleiben auf NEU."
   protokoll "R0 nach Start des neuen Abbilds (kein Abbild-Rückweg)"
+  meld "Rückwegsätze und Sicherungen von vor dem Wechsel NICHT zurückspielen (das neue Abbild hat gestartet): $(ls -d "$APP"/.vor-* "$APP"/.rueck-* 2>/dev/null | tr '\n' ' ')"
   # Die Sicherungskonfiguration zeigt auf NEU: Der Stand in data/ und zustand/ stammt nicht mehr vom bisherigen Abbild.
   sich_env_setzen "$REF_NEU" || meld "Hinweis: CENTRIC_PROD_IMAGE nicht auf NEU umstellbar (von Hand abgleichen)"
   if r0_anhalten; then
@@ -340,7 +358,7 @@ r0_nach_wechsel() { # Phase wechsel: das neue Abbild hat gestartet und kann gesc
   return 1
 }
 vor_neustart() { # Wiederanlauf von VOR, solange NEU nie gestartet wurde; Bildzeile NEU -> VOR nur, wenn sie umgestellt war
-  [[ ! -e "$NEU_MARKE" ]] || { meld "Marke neu-gestartet vorhanden: kein Wiederanlauf des bisherigen Stands"; return 1; }
+  marke_erlaubt_neustart || { meld "Marke neu-gestartet nennt ein neueres Abbild oder ist nicht lesbar: kein Wiederanlauf des bisherigen Stands"; return 1; }
   schutz_gate neustart "$D_VOR" || { meld "Wiederanlauf von VOR verweigert (Rücksprungschutz: $GATE_AUS): Dienst bleibt aus (R0)"; return 1; }
   { [[ "$(override_zeile)" == "$ZEILE_VOR" ]] || override_setzen "$ZEILE_NEU" "$ZEILE_VOR"; } && [[ "$(override_zeile)" == "$ZEILE_VOR" ]] &&
     dc 300 up -d --pull never "$DIENST" && gesund_warten && [[ "$(insp '{{.Image}}')" == "$D_VOR" ]]
@@ -381,7 +399,8 @@ signal() { SIGNAL="$1"; GRUND="Signal $1"; exit 1; }
 
 lauf_ausliefern() {
   phase vor
-  [[ ! -e "$NEU_MARKE" ]] || stopp "Das neue Abbild wurde schon einmal gestartet ($NEU_MARKE): erneutes Ausliefern nur mit neuer Freigabe (Marke dann bewusst entfernen)"
+  marke_lesen || stopp "Marke neu-gestartet nicht eindeutig lesbar ($NEU_MARKE): nichts verändert"
+  [[ "$MARKE_ID" != "$D_NEU" ]] || stopp "Das neue Abbild wurde schon einmal gestartet ($NEU_MARKE): erneutes Ausliefern nur mit neuer Freigabe (Marke dann bewusst entfernen)"
   vorpruefen vor || stopp "Vorprüfung nicht bestanden"
   meld "Sicherung VORHER (Bild VOR)"
   sicherung_pruefen "$D_VOR" || stopp "Sicherung vorher nicht ok"
@@ -419,11 +438,14 @@ lauf_ausliefern() {
   phase umgestellt
   override_setzen "$ZEILE_VOR" "$ZEILE_NEU" || stopp "compose.override.yml nicht umstellbar"
   CENTRIC_VERZ="$APP" timeout 120 "$BUILD_NEU/deploy/haertung-pruefen.sh" config || stopp "Härtung config NEU nicht OK"
-  # Ab hier gilt das neue Abbild als gestartet: Marke zuerst, dann der Rückwegsatz als verbraucht. Der Satz enthält data/ UND zustand/ von vor
-  # dem Wechsel: nach dem Start des neuen Abbilds zurückgespielt ergäbe er einen stimmigen Altstand ohne die Sperren des neuen Stands.
-  printf '%s neu-gestartet (Beginn des Wechsels)\n' "$(zeit)" >>"$NEU_MARKE" || stopp "Marke neu-gestartet nicht schreibbar"
+  # Ab hier gilt das neue Abbild als gestartet. Der Satz (data/ und zustand/ von vor dem Wechsel) gilt dann als verbraucht und wird nicht
+  # zurückgespielt; seine Umbenennung ist die technische Kennzeichnung. Reihenfolge: (1) Satz als verbraucht umbenennen, (2) Marke schreiben,
+  # (3) Phase wechsel, (4) up. Scheitert (1) oder (2), startet das neue Abbild nicht (Phase umgestellt: Wiederanlauf von VOR nach der Prüfung).
+  mv "$R" "$R.verbraucht" || stopp "Rückwegsatz nicht als verbraucht umbenennbar: das neue Abbild wird nicht gestartet"
+  R="$R.verbraucht"
+  printf 'VERBRAUCHT: das neue Abbild wird gestartet. Nicht zurückspielen.\n' >"$R/VERBRAUCHT.txt" || stopp "VERBRAUCHT.txt nicht schreibbar: das neue Abbild wird nicht gestartet"
+  printf '%s %s vorlage\n' "$(zeit)" "$D_NEU" >>"$NEU_MARKE" || stopp "Marke neu-gestartet nicht schreibbar: das neue Abbild wird nicht gestartet"
   phase wechsel
-  mv "$R" "$R.verbraucht" && R="$R.verbraucht" && printf 'VERBRAUCHT: das neue Abbild wurde gestartet. Nicht zurückspielen.\n' >"$R/VERBRAUCHT.txt" || meld "Hinweis: Rückwegsatz nicht als verbraucht markierbar"
   T_WECHSEL=$(date -u +%s)
   dc 300 up -d --pull never "$DIENST" || stopp "docker compose up NEU gescheitert"
   gesund_warten || stopp "NEU nicht healthy nach 150 s"
@@ -443,7 +465,7 @@ lauf_zurueck() { # Wiederanlauf des bisherigen Stands: nur, solange das neue Abb
   phase vor
   local ist zl lauf=0; ist=$(insp '{{.Image}}'); zl=$(override_zeile)
   dienst_laeuft && lauf=1   # „läuft“ nur melden, wenn der Container wirklich läuft und healthy ist
-  [[ ! -e "$NEU_MARKE" ]] || stopp "Kein Rückweg: Das neue Abbild wurde gestartet ($NEU_MARKE) und kann geschrieben haben. Nur R0 und der Datenrückweg auf dem neuen Stand nach Anleitung; nichts verändert"
+  marke_erlaubt_neustart || stopp "Kein Rückweg: Die Marke ($NEU_MARKE) nennt ein neueres Abbild als $TAG_VOR (oder ist nicht lesbar); es kann geschrieben haben. Nur R0 und der Datenrückweg auf dem neuen Stand nach Anleitung; nichts verändert"
   if [[ "$zl" == "$ZEILE_VOR" && "$ist" == "$D_VOR" && $lauf -eq 1 ]]; then ERGEBNIS="ABGEBROCHEN_OHNE_AENDERUNG"; GRUND="VOR ($TAG_VOR) läuft bereits gesund; kein Wiederanlauf nötig"; return 0; fi
   [[ "$zl" == "$ZEILE_NEU" || "$zl" == "$ZEILE_VOR" ]] || stopp "compose.override.yml hat einen unbekannten Stand (nicht NEU/VOR): manuell prüfen"
   [[ "$(bild_id "$REF_VOR")" == "$D_VOR" && "$(bild_id "$TAG_VOR")" == "$D_VOR" ]] || stopp "Bild $TAG_VOR nicht lokal vorhanden oder falsche ID (Digest-Referenz oder Tag)"
@@ -489,7 +511,7 @@ case "$befehl" in
     if [[ $gesperrt == 1 && $lebt == 1 ]]; then echo "LAEUFT: $s"
     elif [[ "$s" == LAEUFT* || "$s" == GESTARTET* ]]; then
       echo "ABGEBROCHEN_HART (Prozess fehlt$([[ $gesperrt == 1 ]] && echo ", ein Kindprozess hält die Sperre noch")); letzter Stand: $s)"
-      if [[ -e "$NEU_MARKE" ]]; then
+      if ! marke_erlaubt_neustart; then
         echo "Dienst prüfen: docker inspect -f '{{.Image}} {{.State.Health.Status}}' $DIENST. Das neue Abbild wurde gestartet (Marke $NEU_MARKE): KEIN zurueck, kein Start des bisherigen Abbilds. Läuft NEU nicht gesund: R0 (abschalten.sh) und Datenrückweg auf dem neuen Stand nach Anleitung; läuft NEU gesund: CENTRIC_PROD_IMAGE auf NEU abgleichen, Sicherung/Probe wiederholen"
       elif schutz_gate neustart "$D_VOR"; then
         echo "Dienst prüfen: docker inspect -f '{{.Image}} {{.State.Health.Status}}' $DIENST; compose.override.yml und CENTRIC_PROD_IMAGE abgleichen. Das neue Abbild wurde nie gestartet, die Prüfung für den bisherigen Stand besteht: $SELBST zurueck $D_VOR startet ihn"

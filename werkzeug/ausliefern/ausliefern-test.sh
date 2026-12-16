@@ -128,6 +128,11 @@ case "$1" in
   *) exit 1 ;;
 esac
 EOF
+  cat >"$T/bin/mv" <<'EOF'
+#!/bin/bash
+[[ -n "${FEHL_UMBENENNEN:-}" && "$*" == *.verbraucht* ]] && exit 1
+exec /bin/mv "$@"
+EOF
   cat >"$T/bin/curl" <<'EOF'
 #!/bin/bash
 printf '200'
@@ -159,6 +164,7 @@ EOF
   VORID="$vor_id"; VORREV="$vor_rev"; VORKURZ="${vor_rev:0:8}"
 }
 
+marke_schreiben() { printf '2026-12-09T12:00:00Z %s test\n' "$1" >>"$T/app/.neu-gestartet"; } # eine Zeile der gemeinsamen Marke
 aufruf() { env AUSL_TEST_WURZEL="$T" AUSL_TEST_JETZT="${JETZT:-$JETZT_OK}" "$@" bash "$SKRIPT" "${ARGS[@]}"; }
 warten() { local i; for ((i = 0; i < 300; i++)); do grep -q '^ENDE ' "$T/rel/status.txt" 2>/dev/null && return 0; sleep 0.2; done; return 1; }
 ende() { sed -n 's/^ENDE \([A-Z_]*\).*/\1/p' "$T/rel/status.txt" 2>/dev/null; }
@@ -182,7 +188,7 @@ vor_unveraendert() {
 }
 nie_gestoppt() { pruefe "Dienst nie angehalten" '! grep -q "compose.* stop" "$T/mock/aufrufe"'; }
 nie_gestartet() { pruefe "nie ein Start (kein up)" '! grep -q "compose.* up" "$T/mock/aufrufe"'; }
-abbruch_vorher() { pruefe "ENDE ABGEBROCHEN_OHNE_AENDERUNG" '[[ "$(ende)" == ABGEBROCHEN_OHNE_AENDERUNG ]]'; nie_gestoppt; vor_unveraendert; pruefe "keine Marke" '[[ ! -e "$T/rel/neu-gestartet" ]]'; }
+abbruch_vorher() { pruefe "ENDE ABGEBROCHEN_OHNE_AENDERUNG" '[[ "$(ende)" == ABGEBROCHEN_OHNE_AENDERUNG ]]'; nie_gestoppt; vor_unveraendert; pruefe "keine Marke" '[[ ! -e "$T/app/.neu-gestartet" ]]'; }
 r0_erreicht() { # R0 nach dem Start des neuen Abbilds
   pruefe "ENDE HANDLUNG_NOETIG (R0)" '[[ "$(ende)" == HANDLUNG_NOETIG ]] && grep -q "R0" "$T/rel/status.txt"'
   pruefe "Dienst aus: Container angehalten (exited)" '[[ "$(cat "$T/mock/running")" == false ]] && [[ "$("$T/bin/docker" ps -a)" == Exited* ]]'
@@ -190,7 +196,7 @@ r0_erreicht() { # R0 nach dem Start des neuen Abbilds
   pruefe "VOR nie gestartet" '! grep -qx "$VORID" "$T/mock/up-images"'
   pruefe "Bildzeile bleibt NEU, nicht VOR" 'grep -qx "    image: centric-dp:$KN" "$T/app/compose.override.yml"'
   pruefe "CENTRIC_PROD_IMAGE zeigt nicht auf VOR" '! grep -q "^CENTRIC_PROD_IMAGE=centric-dp@$VORID" "$T/sich-env"'
-  pruefe "Marke neu-gestartet gesetzt" '[[ -s "$T/rel/neu-gestartet" ]]'
+  pruefe "Marke neu-gestartet gesetzt" '[[ -s "$T/app/.neu-gestartet" ]]'
   pruefe "Rückwegsatz als verbraucht umbenannt, nicht mehr als .vor-* vorhanden" 'ls -d "$T"/app/.vor-*.verbraucht >/dev/null 2>&1 && [[ -s $(ls -d "$T"/app/.vor-*.verbraucht)/VERBRAUCHT.txt ]] && ! ls -d "$T"/app/.vor-[0-9]*[0-9]Z >/dev/null 2>&1'
   pruefe "kein Rückkopieren in data/ oder zustand/ durch das Skript" '! grep -q -- "-v $T/app:/ziel" "$T/mock/aufrufe"'
   pruefe "kein Start von VOR: weder per up noch per Bildzeile VOR" '! grep -qx "$VORID" "$T/mock/up-images" && ! grep -q "image: centric-dp:$VORKURZ" "$T/app/compose.override.yml"'
@@ -201,7 +207,7 @@ if fall "Erfolg (echte Prüfung, VOR ohne Schutz, saubere Ablage)" echt; then
   aufruf env >/dev/null; warten
   pruefe "ENDE ERFOLG" '[[ "$(ende)" == ERFOLG ]]'
   pruefe "Bildzeile NEU, Sicherungs-env NEU, NEU läuft" 'grep -qx "    image: centric-dp:$KN" "$T/app/compose.override.yml" && grep -qx "CENTRIC_PROD_IMAGE=centric-dp@$DN" "$T/sich-env" && [[ "$(cat "$T/mock/laufend")" == "$DN" ]]'
-  pruefe "Marke neu-gestartet gesetzt (vor dem ersten up)" '[[ -s "$T/rel/neu-gestartet" ]]'
+  pruefe "Marke neu-gestartet gesetzt (vor dem ersten up)" '[[ -s "$T/app/.neu-gestartet" ]]'
   pruefe "Rückwegsatz mit Nachweis vorhanden, aber als verbraucht umbenannt (F1)" 'd=$(ls -d "$T"/app/.vor-*.verbraucht); [[ -f $d/NACHWEIS.txt && -f $d/data/raum1/a && -f $d/zustand/epoche && -s $d/VERBRAUCHT.txt ]] && ! ls -d "$T"/app/.vor-[0-9]*[0-9]Z >/dev/null 2>&1'
   pruefe "Probe an der lokalen Bild-ID in der Form centric-dp@<ID> (kein Registry-Name)" '[[ -s "$T/mock/probe-aufrufe" ]] && ! grep -qv "^centric-dp@sha256:" "$T/mock/probe-aufrufe" && grep -qx "centric-dp@$DN" "$T/mock/probe-aufrufe"'
   pruefe "kein Pull, nur up --pull never" '! grep -q " pull " "$T/mock/aufrufe" && grep -q "up -d --pull never" "$T/mock/aufrufe"'
@@ -286,7 +292,7 @@ fi
 if fall "Kopie unvollständig, saubere Ablage: VOR wird wieder gestartet (Gegenprobe, Neustart ohne Namenssperre)" echt; then
   aufruf env FEHL_KOPIE=1 >/dev/null; warten
   pruefe "ENDE ABGEBROCHEN_OHNE_AENDERUNG, Meldung" '[[ "$(ende)" == ABGEBROCHEN_OHNE_AENDERUNG ]] && grep -q "Kopie unvollständig" "$T"/rel/lauf-*.log'
-  pruefe "VOR gestartet, NEU nie, keine Marke, Rückwegsatz nicht verbraucht" '[[ "$(cat "$T/mock/up-images")" == "$VORID" ]] && [[ ! -e "$T/rel/neu-gestartet" ]] && ! ls -d "$T"/app/.vor-*.verbraucht >/dev/null 2>&1'
+  pruefe "VOR gestartet, NEU nie, keine Marke, Rückwegsatz nicht verbraucht" '[[ "$(cat "$T/mock/up-images")" == "$VORID" ]] && [[ ! -e "$T/app/.neu-gestartet" ]] && ! ls -d "$T"/app/.vor-*.verbraucht >/dev/null 2>&1'
   pruefe "Neustart-Prüfung am Bild VOR vor dem Anhalten und vor dem Start gelaufen" 'grep -q "Wiederanlauf von VOR" "$T/rel/status.txt" || grep -q "Dienst war kurz angehalten" "$T/rel/status.txt"'
   vor_unveraendert; abschluss
 fi
@@ -313,7 +319,7 @@ fi
 if fall "Härtung config NEU scheitert (Phase umgestellt): Wiederanlauf auf VOR nach der Prüfung, Bildzeile zurück" echt; then
   aufruf env FEHL_HAERTUNG=config >/dev/null; warten
   pruefe "ENDE ABGEBROCHEN_OHNE_AENDERUNG, Phase umgestellt" '[[ "$(ende)" == ABGEBROCHEN_OHNE_AENDERUNG ]] && grep -q "Abbruch in Phase .umgestellt." "$T"/rel/lauf-*.log'
-  pruefe "nur VOR einmal gestartet, NEU nie, keine Marke" '[[ "$(cat "$T/mock/up-images")" == "$VORID" && ! -e "$T/rel/neu-gestartet" ]]'
+  pruefe "nur VOR einmal gestartet, NEU nie, keine Marke" '[[ "$(cat "$T/mock/up-images")" == "$VORID" && ! -e "$T/app/.neu-gestartet" ]]'
   vor_unveraendert; abschluss
 fi
 if fall "Härtung config NEU scheitert und die Prüfung verweigert den Neustart: Bildzeile bleibt NEU (F2), Dienst aus" attrappe; then
@@ -400,7 +406,7 @@ fi
 
 # ---- Marke und Prüfungen, die die Vorprüfung nicht ersetzt
 if fall "Marke neu-gestartet vorhanden, Zustand sonst unauffällig: ausliefern verweigert, nichts angefasst" echt; then
-  echo "marke" >"$T/rel/neu-gestartet"; aufruf env >/dev/null; warten
+  marke_schreiben "$DN"; aufruf env >/dev/null; warten
   pruefe "Verweigerung benennt die Marke" 'grep -q "schon einmal gestartet" "$T/rel/status.txt"'
   pruefe "kein Anhalten, kein Start, kein Rückwegsatz" '! grep -qE "compose.* (stop|up)" "$T/mock/aufrufe" && ! ls -d "$T"/app/.vor-* >/dev/null 2>&1'
   pruefe "ENDE ABGEBROCHEN_OHNE_AENDERUNG, VOR unverändert" '[[ "$(ende)" == ABGEBROCHEN_OHNE_AENDERUNG ]]'; vor_unveraendert; abschluss
@@ -414,6 +420,44 @@ if fall "Prüfung des neuen Abbilds scheitert erst beim zweiten Aufruf (vor dem 
   printf '#!/bin/bash\nM="$AUSL_TEST_WURZEL/mock"; echo "ruecksprung $*" >>"$M/gate-aufrufe"\nart="${1#--pruefen=}"; n=$(grep -c "pruefen=$art " "$M/gate-aufrufe")\n[[ "$art" == ausliefern && $n -ge 2 ]] && exit 4\nexit 0\n' >"$T/build-neu/deploy/ruecksprung.sh"
   aufruf env >/dev/null; warten
   pruefe "Meldung Rücksprungschutz vor dem Wechsel" 'grep -q "das neue Abbild besteht die Prüfung vor der Auslieferung nicht" "$T"/rel/lauf-*.log'; abbruch_vorher; abschluss
+fi
+
+# ---- gemeinsame Marke und Sperre (alle Aufrufer), Reihenfolge Umbenennen, Marke, Phase wechsel, up
+if fall "Marke aus früherer Auslieferung nennt das laufende Abbild: Lieferung läuft, Marke bekommt eine zweite Zeile" echt; then
+  marke_schreiben "$VORID"; aufruf env >/dev/null; warten
+  pruefe "ENDE ERFOLG" '[[ "$(ende)" == ERFOLG ]]'
+  pruefe "zwei Zeilen, letzte nennt das neue Abbild" '[[ "$(wc -l <"$T/app/.neu-gestartet")" == 2 && "$(tail -n 1 "$T/app/.neu-gestartet")" == *" $DN vorlage" ]]'; abschluss
+fi
+if fall "Marke nennt ein neueres Abbild als das laufende: ausliefern verweigert, nichts angefasst" echt; then
+  marke_schreiben "sha256:$(printf '2%.0s' {1..64})"; aufruf env >/dev/null; warten
+  pruefe "ABGEBROCHEN_OHNE_AENDERUNG, nichts angehalten" '[[ "$(ende)" == ABGEBROCHEN_OHNE_AENDERUNG ]]'; nie_gestoppt; nie_gestartet; vor_unveraendert; abschluss
+fi
+if fall "Marke nicht eindeutig lesbar (Müll): ausliefern und zurueck verweigert" echt; then
+  echo "kaputt" >"$T/app/.neu-gestartet"; aufruf env >/dev/null; warten
+  pruefe "ausliefern abgebrochen, nichts angefasst" '[[ "$(ende)" == ABGEBROCHEN_OHNE_AENDERUNG ]]'; nie_gestoppt
+  ARGS=(zurueck "$VORID"); sed -i "s|image: centric-dp:$VORKURZ|image: centric-dp:$KN|" "$T/app/compose.override.yml"; echo false >"$T/mock/running"; : >"$T/mock/aufrufe"; aufruf env >/dev/null; warten
+  pruefe "zurueck verweigert, kein up" '[[ "$(ende)" == ABGEBROCHEN_OHNE_AENDERUNG ]] && ! grep -qE "compose.* (stop|up)" "$T/mock/aufrufe"'; abschluss
+fi
+if fall "Marke nicht schreibbar: das neue Abbild startet nicht, VOR läuft nach der Prüfung wieder" echt; then
+  marke_schreiben "$VORID"; chmod 444 "$T/app/.neu-gestartet"; aufruf env >/dev/null; warten
+  pruefe "ABGEBROCHEN_OHNE_AENDERUNG, Meldung" '[[ "$(ende)" == ABGEBROCHEN_OHNE_AENDERUNG ]] && grep -q "Marke neu-gestartet nicht schreibbar" "$T"/rel/lauf-*.log'
+  pruefe "NEU nie gestartet, nur VOR einmal" '[[ "$(cat "$T/mock/up-images")" == "$VORID" ]]'
+  pruefe "Marke unverändert (eine Zeile)" '[[ "$(wc -l <"$T/app/.neu-gestartet")" == 1 ]]'; vor_unveraendert; abschluss
+fi
+if fall "Umbenennen des Rückwegsatzes scheitert: das neue Abbild startet nicht, keine Marke" echt; then
+  aufruf env FEHL_UMBENENNEN=1 >/dev/null; warten
+  pruefe "ABGEBROCHEN_OHNE_AENDERUNG, Meldung" '[[ "$(ende)" == ABGEBROCHEN_OHNE_AENDERUNG ]] && grep -q "nicht als verbraucht umbenennbar" "$T"/rel/lauf-*.log'
+  pruefe "NEU nie gestartet, keine Marke, Satz nicht umbenannt" '[[ "$(cat "$T/mock/up-images")" == "$VORID" && ! -e "$T/app/.neu-gestartet" ]] && ! ls -d "$T"/app/.vor-*.verbraucht >/dev/null 2>&1'; vor_unveraendert; abschluss
+fi
+if fall "Doppelstart: ein anderer Aufrufer hält die gemeinsame Sperre im Anwendungsverzeichnis" echt; then
+  flock "$T/app/.deploy.lock" sleep 4 & sleep 0.4
+  out=$(aufruf env)
+  pruefe "zweiter Start abgewiesen, nichts angefasst" 'grep -q "läuft bereits" <<<"$out" && [[ "$(tail -1 <<<"$out")" == ABGEBROCHEN_OHNE_AENDERUNG ]] && [[ ! -s "$T/mock/aufrufe" ]]'
+  wait; abschluss
+fi
+if fall "R0 nennt die Rückwegsätze, die nicht zurückgespielt werden" echt; then
+  aufruf env FEHL_NEU_HEALTH=unhealthy >/dev/null; warten
+  pruefe "Meldung listet den verbrauchten Satz" 'grep -q "NICHT zurückspielen" "$T"/rel/lauf-*.log && grep "NICHT zurückspielen" "$T"/rel/lauf-*.log | grep -q "\.vor-.*\.verbraucht"'; abschluss
 fi
 
 # ---- Aufrufschutz
