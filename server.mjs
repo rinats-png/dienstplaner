@@ -79,6 +79,13 @@ const PORT = Number(process.env.PORT) || 3000;
 /* I13: Texte und Fehler in console.error/warn tragen keinen Ausschnitt gelesener Inhalte (lib/fehlertext.mjs). */
 konsoleBereinigen();
 
+/* Früh im Start: Ein Stoppsignal beendet sofort (Exit 0; die Prozesssperre der Ablage wird beim Beenden freigegeben).
+   Ohne Handler wirkt SIGTERM im Container (Prozess 1) nicht, solange der Start läuft: `docker stop` wartete die ganze
+   Frist ab, beendete hart, und die Sperre blieb bestehen. Das geordnete Beenden unten ersetzt diesen Handler. */
+const fruehBeenden = (signal) => { console.log(`${signal}: Server wird beendet (Start noch nicht abgeschlossen)`); process.exit(0); };
+process.on("SIGTERM", fruehBeenden);
+process.on("SIGINT", fruehBeenden);
+
 /* Wem glaubt der Server X-Forwarded-For? (B-XFF-1, docs/CADDY-UND-XFF.md)
    Eine ungültige Liste hält den Start an — lieber kein Dienst als einer,
    der still jedem oder niemandem vertraut. */
@@ -1020,5 +1027,7 @@ function beenden(signal) {
   if (typeof server.closeIdleConnections === "function") server.closeIdleConnections();
   setTimeout(() => { console.warn("Beenden erzwungen"); process.exit(0); }, 8_000).unref();
 }
+process.off("SIGTERM", fruehBeenden);
+process.off("SIGINT", fruehBeenden);
 process.on("SIGTERM", () => beenden("SIGTERM"));
 process.on("SIGINT", () => beenden("SIGINT"));
