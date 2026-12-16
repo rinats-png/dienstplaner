@@ -260,6 +260,33 @@ describe("BE-E7b fail-closed: Löschbuch beschädigt oder fehlend, Ablage nicht 
       L.loeschbuchVergessen();
     }
   });
+  it("älteres, gekürztes Buch im Zustand (Rücksprung): der Raum bleibt gesperrt, alle elf Wege 503; mit dem aktuellen Buch wieder frei", async () => {
+    const r3 = neuerRaum();
+    await B.bestandSchreiben(laden(), r3, bestand(false), { durch: "Pruefung" });
+    const t3 = await sitz(r3, "leitung", "l");
+    aus();
+    expect((await L.loeschungenVermerken(laden(), [{ art: "person", raum: r3, mandantId: "m-a", personId: "m1" }])).geschrieben).toBe(true);
+    const aelter = await readFile(buchPfad());
+    expect((await L.loeschungenVermerken(laden(), [{ art: "loeschlauf", raum: r3, mandantId: "m-a", tag: "2026-12-01" }])).geschrieben).toBe(true);
+    const aktuell = await readFile(buchPfad());
+    expect(aktuell.equals(aelter)).toBe(false);
+    an();
+    try {
+      expect(await L.sitzungsRaumTor(laden(), { rolle: "leitung", bestand: r3 })).toBeNull();   // Stand wird auf das aktuelle Buch gesetzt
+      await writeFile(buchPfad(), aelter);
+      L.loeschbuchVergessen();
+      const t = await L.sitzungsRaumTor(laden(), { rolle: "leitung", bestand: r3 });
+      expect(t?.status, "gekürztes Buch").toBe(503);
+      for (const [n, w] of Object.entries(wege())) {
+        const r = await w(t3);
+        expect(r.status, `${n}: ${r.roh}`).toBe(503);
+        expect(r.code, n).toBe("LOESCHBUCH");
+      }
+      await writeFile(buchPfad(), aktuell);
+      L.loeschbuchVergessen();
+      expect(await L.sitzungsRaumTor(laden(), { rolle: "leitung", bestand: r3 })).toBeNull();
+    } finally { await writeFile(buchPfad(), aktuell); L.loeschbuchVergessen(); aus(); }
+  });
   it("Anwenden scheitert (Stand lässt sich nicht schreiben): 503, nie „frei“; nach der Behebung ist der Raum frei und bereinigt", async () => {
     an();
     const r2 = neuerRaum();
