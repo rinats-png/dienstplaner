@@ -255,7 +255,7 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Trockenlauf", () => {
     expect(r.aus).toContain("TROCKENLAUF");
     expect(r.code).toBe(0);
     expect(abbild(t, ["aufrufe.log"])).toEqual(vorher);
-    expect(aufrufe()).not.toMatch(/docker (build|tag|run|stop|rm|exec)|compose .* (up|stop|start) |^sicherung/m);
+    expect(aufrufe()).not.toMatch(/docker (build|tag|stop|rm|exec)|docker run (?![^\n]*--entrypoint test )|compose .* (up|stop|start) |^sicherung/m);   // nur die lesende Schutzprobe (ZM-E2 B) läuft
   });
 });
 
@@ -436,7 +436,7 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Vorprüfung und Bau, je Sperre einzeln",
     const r = lauf("--ausfuehren", extra);
     expect(r.code, r.aus).toBe(4);
     expect(r.aus).toContain(meldung);
-    expect(aufrufe()).not.toMatch(/docker run |compose .* (up|stop) /);
+    expect(aufrufe()).not.toMatch(/docker run (?![^\n]*--entrypoint test )|compose .* (up|stop) /);   // höchstens die lesende Schutzprobe
   });
 
   it("fest eingebaute Sperre gilt auch ohne Listeneintrag", () => {
@@ -849,9 +849,11 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Rücksprungschutz (K3-T)", () => {
       unveraendert();
       expect(aufrufe()).not.toMatch(/docker (tag|stop)|^sicherung/m);
     });
-    it("ohne Schutz bei sauberem, lesbarem Zustand: nicht aufgehalten (Wiederherstellung, Erstinstallation)", () => {
+    it("ohne Schutz auch bei sauberem, lesbarem Zustand: Abbruch (ZM-E2 B, kein Ziel ohne Schutz)", () => {
       neuOhneSchutz();
-      expect(lauf("--trocken").code).toBe(0);
+      const r = lauf("--trocken");
+      expect(r.code, r.aus).toBe(4);
+      expect(r.aus).toContain("Rücksprungschutz: das Zielbild");
     });
     it("Rückweg des Tors auf ein Bild ohne Schutz bei Spuren: Abbruch; mit Schutz läuft er", () => {
       neuOhneSchutz(); spur();
@@ -918,7 +920,7 @@ describe.skipIf(!LINUX)("vps-deploy.sh: Rücksprungschutz (K3-T)", () => {
     });
     it("Rückwegbild ohne Schutz, erst das neue Bild hinterlässt Spuren: Fehlschlag ⇒ R0 (Rückgabe 7), nichts gestartet", () => {
       altOhneSchutz();
-      expect(lauf("--trocken").aus).toContain("RUECKWEG-AUTOMATIK ja");
+      expect(lauf("--trocken").aus).toContain("RUECKWEG-AUTOMATIK nein (ruecksprungschutz)");   // ZM-E2 B: auch ohne Spur kein Rückweg auf ein Bild ohne Schutz
       fehlerfall("spur_neu"); fehlerfall("unhealthy_neu");
       const r = lauf();
       expect(r.code, r.aus).toBe(7);

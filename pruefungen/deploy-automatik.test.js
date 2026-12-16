@@ -237,6 +237,8 @@ beforeEach(() => {
   writeFileSync(path.join(c, "restarts"), "0\n");
   setze("kennt_xff");
   setze("neues_digest", A);
+  /* ZM-E2 B: die Auslieferung verlangt den P0-Schutz für jedes Ziel (auch ohne Spur); das Ziel A trägt ihn wie der Kandidat. */
+  setze("geschuetzt_" + A.slice(7));
 });
 afterEach(() => { rmSync(tmp, { recursive: true, force: true }); });
 
@@ -457,13 +459,12 @@ describe.skipIf(!BASH)("deploy.sh gegen Docker-Stub", { timeout: 180000 }, () =>
   });
 
   it("Trockenlauf: keine Wirkung — kein Pull, kein Stop, keine .env, kein Protokoll", () => {
-    rmSync(path.join(stubDir, "bilder", A.slice(7)), { recursive: true });
-    bild("ziehbar", A, ID_A, COMMIT_A);
     const r = lauf([A, "--trocken"]);
     expect(r.code, r.alles).toBe(0);
     expect(r.alles).toContain("TROCKENLAUF");
     /* W96: der Trockenlauf führt die Config-Prüfung der Härtung aus — nur `compose … config --format json` (lesend). */
-    expect(aufrufe()).not.toMatch(/^(pull|run|exec)/m);
+    expect(aufrufe()).not.toMatch(/^(pull|exec)/m);
+    expect(aufrufe().split("\n").filter((z) => /^run/.test(z) && !/--entrypoint (test|grep) /.test(z))).toEqual([]);   // nur lesende Proben auf dem Ziel (Schutzprobe ZM-E2 B, Vertrauensliste)
     expect(aufrufe().split("\n").filter((z) => /^compose/.test(z) && !/ config --format json$/.test(z))).toEqual([]);
     expect(aufrufe()).toMatch(/ config --format json$/m);
     expect(r.alles).toMatch(/HAERTUNG OK/);
@@ -557,6 +558,8 @@ const COMMIT_SPERRE_2 = "ad83292074b69056bc1ae2661433106a249c5b4a";
 
 describe.skipIf(!BASH)("K3-R: Prüfung vor der Auslieferung in deploy.sh", { timeout: 180000 }, () => {
   const schutz = (d) => setze("geschuetzt_" + d.slice(7));
+  /* Die Fälle dieses Blocks gehen von einem Ziel ohne Schutz aus, solange sie nicht schutz(A) setzen. */
+  beforeEach(() => { rmSync(datei("geschuetzt_" + A.slice(7)), { force: true }); });
   const zu = (...t) => path.join(verz, "zustand", ...t);
   const da = (...t) => path.join(verz, "data", ...t);
   const schreibe = (f, inhalt = "{}") => { mkdirSync(path.dirname(f), { recursive: true }); writeFileSync(f, inhalt); };
@@ -654,11 +657,17 @@ describe.skipIf(!BASH)("K3-R: Prüfung vor der Auslieferung in deploy.sh", { tim
     expect(existsSync(zu())).toBe(true);                             // der reguläre Lauf legt es an
   });
 
-  it("sauberer, eindeutiger Zustand: ein Ziel ohne Schutz wird wie bisher ausgeliefert, ohne Probelauf", () => {
-    const r = lauf([A]);
+  it("sauberer, eindeutiger Zustand: ein Ziel ohne Schutz wird verweigert (ZM-E2 B), eines mit Schutz ausgeliefert", () => {
+    const vorher = baum();
+    let r = lauf([A]);
+    expect(r.code, r.alles).toBe(3);
+    expect(r.alles).toMatch(/Auslieferung VERWEIGERT \(Rücksprungsperre\): Auslieferung verlangt den P0-Schutz für jedes Ziel/);
+    expect(aufrufe()).toMatch(new RegExp("--entrypoint test [^\\n]*" + "a".repeat(64)));   // das Ziel wurde geprüft
+    nichtsGeaendert(vorher);
+    schutz(A);
+    r = lauf([A]);
     expect(r.code, r.alles).toBe(0);
-    expect(aufrufe()).not.toMatch(new RegExp("--entrypoint test [^\\n]*" + "a".repeat(64)));   // das Ziel wurde nicht geprüft (nur das bisherige für den Hinweis am Ende)
-    expect(r.alles).toMatch(/keine Spur des neueren Stands/);
+    expect(r.alles).toMatch(/keine Spur des neueren Stands.*trägt den P0-Schutz/);
   });
 
   it("Erstinstallation (leeres data/, kein zustand/, kein bisheriger Stand, kein Dienst) mit einem Ziel MIT Schutz: nicht blockiert", () => {
@@ -701,12 +710,12 @@ describe.skipIf(!BASH)("K3-R: Prüfung vor der Auslieferung in deploy.sh", { tim
     expect(r.code, r.alles).toBe(0);
   });
 
-  it("Trockenlauf bei lokal fehlendem Abbild: ohne Spur wie bisher, mit Spur Exit 3 und die Aufforderung, das Abbild bewusst zu holen", () => {
+  it("Trockenlauf bei lokal fehlendem Abbild: ohne und mit Spur Exit 3 und die Aufforderung, das Abbild bewusst zu holen", () => {
     rmSync(path.join(stubDir, "bilder", A.slice(7)), { recursive: true });
     bild("ziehbar", A, ID_A, COMMIT_A);
     let r = lauf([A, "--trocken"]);
-    expect(r.code, r.alles).toBe(0);
-    expect(r.alles).toMatch(/würde geholt/);
+    expect(r.code, r.alles).toBe(3);   // ZM-E2 B: ohne lokales Abbild ist der Schutz nicht prüfbar, auch ohne Spur
+    expect(r.alles).toMatch(/liegt lokal nicht vor/);
     spurZustand();
     r = lauf([A, "--trocken"]);
     expect(r.code, r.alles).toBe(3);
@@ -742,6 +751,7 @@ describe.skipIf(!BASH)("K3-R: Prüfung vor der Auslieferung in deploy.sh", { tim
 
   describe("Neustart des bisherigen Stands vor dem Wechsel (kein Rücksprung): nur Spuren und Zustand zählen", () => {
     it("ohne Spur: das bisherige Abbild läuft nach einem Fehler vor dem Wechsel wieder, auch vor dem Rücksprungschutz", () => {
+      schutz(A);   // ZM-E2 B: das Ziel trägt den Schutz wie der Kandidat
       setze("sichern_fehler");
       const r = lauf([A]);
       expect(r.code, r.alles).toBe(1);
@@ -750,6 +760,7 @@ describe.skipIf(!BASH)("K3-R: Prüfung vor der Auslieferung in deploy.sh", { tim
       expect(r.alles).toMatch(/läuft wieder/);
     });
     it("ohne Spur: auch ein eingebaut gesperrtes bisheriges Abbild läuft weiter (die Namenssperre betrifft Ziele, nicht den laufenden Betrieb)", () => {
+      schutz(A);   // ZM-E2 B: das Ziel trägt den Schutz wie der Kandidat
       bild("bilder", B, ID_SPERRE_1, COMMIT_B);
       setze("sichern_fehler");
       const r = lauf([A]);
@@ -757,6 +768,7 @@ describe.skipIf(!BASH)("K3-R: Prüfung vor der Auslieferung in deploy.sh", { tim
       expect(containerStatus()).toBe("running");
     });
     it("ohne Spur: auch ein bisheriges Abbild, dessen Listenzeile einen eingebauten Commit trägt, läuft weiter", () => {
+      schutz(A);   // ZM-E2 B: das Ziel trägt den Schutz wie der Kandidat
       writeFileSync(path.join(verz, "FREIGEGEBENE-IMAGES.md"), liste([[A, COMMIT_A, "aktiv"], [B, COMMIT_SPERRE_1, "vorherig"]]));
       bild("bilder", B, ID_B, COMMIT_SPERRE_1);
       setze("sichern_fehler");
@@ -784,6 +796,7 @@ describe.skipIf(!BASH)("K3-R: Prüfung vor der Auslieferung in deploy.sh", { tim
   });
 
   it("--bei-fehler=ruecksprung auf ein eingebaut gesperrtes Ziel: ruecksprung.sh verweigert auch ohne jede Spur, es gilt R0", () => {
+    schutz(A);   // ZM-E2 B: das Ziel trägt den Schutz wie der Kandidat
     bild("bilder", B, ID_SPERRE_2, COMMIT_B);
     setze("smoke_fehler");
     const r = lauf([A, "--bei-fehler=ruecksprung"]);
@@ -795,24 +808,28 @@ describe.skipIf(!BASH)("K3-R: Prüfung vor der Auslieferung in deploy.sh", { tim
 
   describe("Hinweiszeile am Ende der Auslieferung: ein Abbild vor dem Rücksprungschutz wird nie als vorherig empfohlen", () => {
     it("bisheriges Abbild vor dem Rücksprungschutz: Hinweis auf gesperrt, kein „→ vorherig“", () => {
+      schutz(A);   // ZM-E2 B: das Ziel trägt den Schutz wie der Kandidat
       const r = lauf([A]);
       expect(r.code, r.alles).toBe(0);
       expect(r.alles).toMatch(/auf gesperrt setzen \(mit Grund\), nie vorherig/);
       expect(r.alles).not.toMatch(/→ vorherig/);
     });
     it("bisheriges Abbild mit Schutz: „→ vorherig“", () => {
+      schutz(A);   // ZM-E2 B: das Ziel trägt den Schutz wie der Kandidat
       schutz(B);
       const r = lauf([A]);
       expect(r.code, r.alles).toBe(0);
       expect(r.alles).toMatch(new RegExp(`bisher ${B} → vorherig`));
     });
     it("bisheriges Abbild mit Schutz, aber eingebaut gesperrt: kein „→ vorherig“", () => {
+      schutz(A);   // ZM-E2 B: das Ziel trägt den Schutz wie der Kandidat
       bild("bilder", B, ID_SPERRE_1, COMMIT_B); schutz(B);
       const r = lauf([A]);
       expect(r.code, r.alles).toBe(0);
       expect(r.alles).not.toMatch(/→ vorherig/);
     });
     it("kein bisheriger Stand: der Hinweis nennt keinen", () => {
+      schutz(A);   // ZM-E2 B: das Ziel trägt den Schutz wie der Kandidat
       writeFileSync(path.join(verz, ".env"), ENV_START.replace(`IMAGE_DIGEST=${B}\n`, ""));
       const r = lauf([A]);
       expect(r.code, r.alles).toBe(0);
@@ -955,16 +972,16 @@ describe.skipIf(!BASH)("Review-Auflagen WP-31", { timeout: 180000 }, () => {
     expect(r.code, r.alles).toBe(1);
     expect(r.alles).toMatch(/bereits Daten geschrieben/);
     expect(r.alles).not.toMatch(/Rücksprungsperre/);
-    expect(aufrufe()).not.toMatch(/--entrypoint test/);
+    expect(aufrufe()).not.toMatch(new RegExp("--entrypoint test [^\\n]*" + "b".repeat(64)));   // das Rücksprungziel wird nicht geprüft (nur das neue Ziel vor der Auslieferung)
     expect(containerStatus()).toBe("exited");
   });
 
-  it("S3 (e): ohne Spur springt --bei-fehler=ruecksprung unverändert, ohne Probelauf", () => {
+  it("S3 (e): ohne Spur springt --bei-fehler=ruecksprung unverändert, ohne Probelauf des Rücksprungziels", () => {
     setze("smoke_fehler");
     const r = lauf([A, "--bei-fehler=ruecksprung"]);
     expect(r.code, r.alles).toBe(1);
     expect(containerBild()).toBe(ID_B);
-    expect(aufrufe()).not.toMatch(/--entrypoint test/);
+    expect(aufrufe()).not.toMatch(new RegExp("--entrypoint test [^\\n]*" + "b".repeat(64)));   // das Rücksprungziel wird ohne Spur nicht geprüft
     expect(r.alles).toMatch(/Rücksprungsperre: keine Spur/);
   });
 
@@ -1134,6 +1151,7 @@ exec /usr/bin/df "$@"
   }, 600000);
 
   it("W13 D-2: CENTRIC_DEPLOY_HOECHSTALTER_TAGE — hartes Alter auch unter den BEHALTEN neuesten; Vorgabe aus", () => {
+    setze("geschuetzt_" + B.slice(7));   // B ist in diesem Fall später das Ziel (ZM-E2 B)
     const sich = path.join(verz, "deploy-sicherungen");
     const alt = (n, tage) => {
       const d = path.join(sich, n);
@@ -1167,6 +1185,7 @@ exec /usr/bin/df "$@"
   }, 600000);
 
   it("W13 M-1: die geschützte Sicherung fällt nie in einem noch nicht erfolgreichen Lauf — auch nicht nach Uhrsprung", () => {
+    setze("geschuetzt_" + B.slice(7));   // B ist in diesem Fall später das Ziel (ZM-E2 B)
     const sich = path.join(verz, "deploy-sicherungen");
     const ok = lauf([A]);
     expect(ok.code, ok.alles).toBe(0);

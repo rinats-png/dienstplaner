@@ -802,12 +802,26 @@ describe.skipIf(!BASH)("K3-R: interner Aufruf ruecksprung.sh --pruefen=vorab|aus
     expect(pruefe("vorab", A).code).toBe(3);   // fehlerhafte Liste: verweigert
   });
 
-  it("ausliefern, sauberer Zustand: Exit 0 für Ziele mit und ohne Schutz, ohne Probelauf", () => {
+  it("ausliefern, sauberer Zustand: Exit 0 nur für das Ziel mit Schutz; ohne Schutz Exit 3 auch ohne jede Spur (ZM-E2 B)", () => {
+    const r = pruefe("ausliefern", B);
+    expect(r.code, r.alles).toBe(0);
+    expect(r.alles).toMatch(/keine Spur des neueren Stands.*trägt den P0-Schutz/);
+    const o = pruefe("ausliefern", A);
+    expect(o.code, o.alles).toBe(3);
+    expect(o.err).toMatch(/Auslieferung verlangt den P0-Schutz für jedes Ziel/);
+    expect(o.err).toMatch(/trägt den P0-Schutz des Widerrufstands nicht/);
+    expect(sonden()).toMatch(/a{64}/);   // das Ziel ohne Schutz wurde geprüft, nicht übergangen
+    expect(sonden()).toMatch(/b{64}/);
+  });
+
+  it("neustart und schutz bei sauberem Zustand: neustart bleibt ohne Schutzprobe zulässig, schutz verlangt den Schutz", () => {
     for (const d of [A, B]) {
-      const r = pruefe("ausliefern", d);
+      const r = pruefe("neustart", d);
       expect(r.code, r.alles).toBe(0);
     }
     expect(sonden()).toBe("");
+    expect(pruefe("schutz", A).code).toBe(3);
+    expect(pruefe("schutz", B).code).toBe(0);
   });
 
   for (const [name, spur] of SPUR_ARTEN) {
@@ -860,9 +874,12 @@ describe.skipIf(!BASH)("K3-R: interner Aufruf ruecksprung.sh --pruefen=vorab|aus
     expect(pruefe("ausliefern", B).code).toBe(0);
   });
 
-  it("ausliefern: Abbild lokal nicht vorhanden: ohne Spur Exit 0; mit Spur Exit 3 mit Aufforderung zum bewussten Holen (nie ein Pull)", () => {
+  it("ausliefern: Abbild lokal nicht vorhanden: mit und ohne Spur Exit 3 mit Aufforderung zum bewussten Holen (nie ein Pull); neustart ohne Spur Exit 0", () => {
     const X = "sha256:" + "c".repeat(64);
-    expect(pruefe("ausliefern", X).code).toBe(0);
+    const o = pruefe("ausliefern", X);
+    expect(o.code, o.alles).toBe(3);
+    expect(o.err).toMatch(/liegt lokal nicht vor/);
+    expect(pruefe("neustart", X).code).toBe(0);
     schreibe(zu("widerrufstand-sperre.json"), "{}");
     const r = pruefe("ausliefern", X);
     expect(r.code, r.alles).toBe(3);
