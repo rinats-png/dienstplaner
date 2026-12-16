@@ -45,7 +45,7 @@
 #  Interner Aufruf (von deploy.sh, ändert nichts, kein Protokoll):
 #    ruecksprung.sh --pruefen=vorab|ausliefern|schutz sha256:<64 hex>
 #      vorab      eingebaute Sperre nach Digest und Commit der Freigabeliste (ohne Docker)
-#      ausliefern eingebaute Sperre (auch Bild-ID, Label) und Rücksprungsperre; 0 = darf ausgeliefert werden, 3 = verweigert
+#      ausliefern eingebaute Sperre (auch Bild-ID, Label), Rücksprungsperre und P0-Schutz des Ziels (für jedes Ziel, auch ohne Spur); 0 = darf ausgeliefert werden, 3 = verweigert
 #      neustart   nur die Rücksprungsperre (Spuren, Zustand), ohne Namenssperre: Neustart des bisherigen Stands vor dem Wechsel
 #      schutz     0 nur, wenn das lokal vorhandene Abbild den P0-Schutz trägt und nicht eingebaut gesperrt ist
 #
@@ -371,6 +371,13 @@ sp_pruefen() {
   if [[ -d "$d" && -r "$d" && -x "$d" && -d "$z" && -r "$z" && -x "$z" ]]; then sp_bindung "$d" "$z"; fi
 
   if ((${#sp_spuren[@]} == 0 && ${#sp_unklar[@]} == 0)); then
+    # Die Auslieferung verlangt den P0-Schutz für jedes Ziel, auch ohne Spur und bei eindeutigem Zustand (ZM-E2 B);
+    # nur neustart (ZM-E5) und der Rücksprung selbst bleiben ausgenommen.
+    if [[ "$art" == ausliefern ]]; then
+      sp_ziel_traegt_p0 || sp_verweigern "Auslieferung verlangt den P0-Schutz für jedes Ziel, auch ohne Spur des neueren Stands" "ohne spur: ziel ohne p0-schutz"
+      hinweis "$name: keine Spur des neueren Stands, Zustand eindeutig lesbar, das Ziel trägt den P0-Schutz."
+      return 0
+    fi
     hinweis "$name: keine Spur des neueren Stands in data/ und zustand/, Zustand eindeutig lesbar."
     return 0
   fi

@@ -13,13 +13,19 @@
 #    4 Sicherung und Wiederherstellungsprobe  5 Dienst anhalten, Rückwegsatz .vor-<ST>  6 Wechsel
 #    7 Nachprüfung  8 Sicherungskonfig umstellen, Sicherung und Probe danach
 #  Scheitert etwas zwischen 5 und 6 vor dem Start: alter Stand wird wieder gestartet.
-#  Scheitert der Start oder irgendeine Nachprüfung: automatischer Rückweg auf das alte Bild — aber NUR, wenn die
-#  Auslieferung ihre Datenverträglichkeit selbst ausweist (ED-7 A, deploy/rueckweg-daten.py: Datei
-#  deploy/rueckweg-datenstand im geprüften Quellarchiv, gegen die laufende Revision, fail-closed). Sonst kein
-#  automatischer Rückweg: Der Dienst bleibt, wie er ist, das Protokoll sagt „DIENST GESTÖRT“, Rückgabe 7, und der
-#  Betreiber entscheidet. Das neue Bild könnte Daten angefasst haben, die das alte nicht liest.
-#  Zurückgesetzt wird NUR compose.override.yml — nie data/, nie zustand/, nie .env.
-#  Gelingt der Rückweg nicht: R0 (abschalten.sh).
+#  Scheitert der Start oder irgendeine Nachprüfung, nachdem das neue Bild gestartet wurde: R0, nie ein Rückweg. Der Dienst wird
+#  angehalten (abschalten.sh), compose.override.yml und CENTRIC_PROD_IMAGE bleiben auf dem neuen Stand, der Rückwegsatz gilt als
+#  verbraucht (nicht zurückspielen), Rückgabe 7 (8, wenn nicht sicher angehalten). Das neue Bild könnte Daten angefasst haben, die das
+#  alte nicht liest; die Entscheidung trifft der Betreiber nach Anleitung. Die Datenverträglichkeit (ED-7 A, deploy/rueckweg-daten.py)
+#  steuert nur noch den Vermerk rueckweg=erlaubt|gesperrt, den das Tor führt, nicht einen Start des alten Bildes in diesem Lauf.
+#  Bevor das neue Bild startet, schreibt das Skript die Marke $CENTRIC_VERZ/.neu-gestartet (Zeit, Bild-ID, Aufrufer; gemeinsam mit
+#  ausliefern.sh): Scheitert das Schreiben, startet das neue Bild nicht. Ein Wiederanlauf des bisherigen Bildes geschieht nur, solange
+#  die Marke kein anderes Bild nennt.
+#
+#  Rücksprungschutz (fail-closed): Vor jeder Handlung am Bestand fragt das Skript ruecksprung.sh (--pruefen=ausliefern, für den
+#  Neustart des bisherigen Stands --pruefen=neustart) nach dem Bild, das gestartet werden soll: das neue Bild (auch beim Rückweg
+#  des Tors), das Rückwegbild für den Vermerk rueckweg=erlaubt und das bisherige Bild vor seinem Wiederanlauf. Jeder Ausgang außer 0,
+#  auch ein fehlendes Skript, heißt: dieses Bild wird nicht gestartet. Der Dienst bleibt dann aus (R0, Rückgabe 8).
 #
 #  Sperren (fail-closed): $CENTRIC_VERZ/FREIGEGEBENE-IMAGES.md muss lesbar und gültig sein; weder der
 #  Commit noch das neue Bild noch das Rückwegbild dürfen gesperrt sein. Ein Commit, auf den schon einmal
@@ -40,9 +46,8 @@
 #
 #  Rückgabe: 0 ausgeliefert / Trockenlauf gut · 1 gescheitert, Rückweg erreicht · 2 Aufruf
 #  · 3 ausgeliefert, aber Sicherung danach offen · 4 abgebrochen, alter Stand unverändert
-#  · 7 gescheitert, KEIN automatischer Rückweg (Datenverträglichkeit nicht ausgewiesen): Dienst gestört, nichts
-#    zurückgesetzt, Entscheidung des Betreibers
-#  · 8 SOFORT von Hand nachsehen (Rückweg nicht sicher)
+#  · 7 gescheitert nach dem Start des neuen Bildes: R0, Dienst angehalten, kein Rückweg, Entscheidung des Betreibers
+#  · 8 SOFORT von Hand nachsehen (R0 oder Wiederanlauf nicht sicher; Dienst bleibt aus, wenn die Prüfung den Wiederanlauf verweigert)
 #
 #  Umgebung: CENTRIC_BILD_ID (Pflicht), CENTRIC_VERZ, CENTRIC_QUELLARCHIV, CENTRIC_SICHERUNG_VERZ, CENTRIC_SICHERUNG_KONFIG,
 #    CENTRIC_OEFFENTLICH, CENTRIC_WARTEZEIT (150, >= 90),
@@ -68,6 +73,7 @@ SMOKE="$HIER/../deploy-smoke.mjs"
 LESEN="$HIER/bestand-lesen.mjs"
 RUECKWEG_SICHERN="$HIER/../rueckweg-sichern.sh"
 RUECKWEG_DATEN="$HIER/../rueckweg-daten.py"
+RUECKSPRUNG="$HIER/../ruecksprung.sh"
 # Pfade, die bei „datenumstellung=keine“ zwischen laufender Revision und Commit mechanisch gleich sein müssen.
 INHALT_PFADE=(server.mjs server src package.json package-lock.json)
 DATENSTAND_PFAD="deploy/rueckweg-datenstand"
@@ -194,6 +200,42 @@ spiegel_git() {
     --git-dir="$RW_SPIEGEL" "$@" </dev/null
 }
 
+# Rücksprungschutz: fragt ruecksprung.sh nach einem lokalen Bild (Bild-ID). Rückgabe 0 nur bei Exit 0; ein fehlendes Skript, ein Fehler
+# beim Aufruf und jeder andere Ausgang sind Verweigerung (fail-closed). Es ändert nichts; die Meldungen von ruecksprung.sh bestehen aus
+# festen Wörtern und kommen ins Protokoll.
+# $1 Art: ausliefern (Name, Inhalt, Spuren) | neustart (nur Spuren und Zustand); $2 Bild-ID; $3 Stelle (nur für das Protokoll).
+# Zustandsstellen für das Zustandsmodell des Rückwegs: vorab (vor jedem Schreiben) | wechsel (nach dem Start des neuen Bilds) | angehalten
+# (neues Bild nie gestartet) | rueckweg (Ziel des Tors). Das Gate fragt an jeder Stelle dieselbe Schnittstelle; ein unklarer Zustand ist Verweigerung.
+GATE_AUS=""
+ruecksprung_gate() {
+  local rc=0 z
+  GATE_AUS=""
+  [[ "$2" =~ ^sha256:[0-9a-f]{64}$ ]] || { GATE_AUS="Bild-ID ungültig"; return 2; }
+  if [[ ! -f "$RUECKSPRUNG" ]]; then GATE_AUS="ruecksprung.sh fehlt"; return 4; fi
+  GATE_AUS="$(CENTRIC_BILD_REPO=centric-dp /bin/bash "$RUECKSPRUNG" "--pruefen=$1" "$2" 2>&1 </dev/null)" || rc=$?
+  if ((rc != 0)); then
+    printf 'Rücksprungschutz (%s, %s): Ausgang %s\n' "$1" "${3:-?}" "$rc" >>"$LAUFLOG" 2>/dev/null || true
+    while IFS= read -r z; do printf '  %s\n' "$z" >>"$LAUFLOG" 2>/dev/null || true; done <<<"$GATE_AUS"
+  fi
+  return "$rc"
+}
+
+# Marke des zuletzt gestarteten Bildes (gemeinsam mit ausliefern.sh): letzte Zeile "<Zeit> <Bild-ID> <Aufrufer>". MARKE_ID leer = keine Marke.
+# marke_lesen: Rückgabe 1, wenn die Marke vorhanden, aber nicht eindeutig lesbar ist (Verweigerung). marke_erlaubt: Bild $1 ist das zuletzt
+# gestartete oder es gibt noch keine Marke; jedes andere Bild wäre ein Rücksprung.
+MARKE="$CENTRIC_VERZ/.neu-gestartet"
+MARKE_ID=""
+marke_lesen() {
+  local z
+  MARKE_ID=""
+  [[ -e "$MARKE" || -L "$MARKE" ]] || return 0
+  [[ -f "$MARKE" && ! -L "$MARKE" ]] || return 1
+  z="$(tail -n 1 "$MARKE" 2>/dev/null)" || return 1
+  [[ "$z" =~ ^[0-9TZ:-]+\ (sha256:[0-9a-f]{64})\ [a-z-]+$ ]] || return 1
+  MARKE_ID="${BASH_REMATCH[1]}"
+}
+marke_erlaubt() { marke_lesen && [[ -z "$MARKE_ID" || "$MARKE_ID" == "$1" ]]; }
+
 rueckweg_daten_bestimmen() {
   local aus nachweis umstellung
   RW_AUTO=nein RW_GRUND=unbestimmt
@@ -211,6 +253,8 @@ rueckweg_daten_bestimmen() {
       :   # RW_GRUND von inhalt_gleich
     else
       RW_AUTO=ja RW_GRUND="datenumstellung=$umstellung"
+      # Auch mit ausgewiesener Datenverträglichkeit geht der Rückweg nur auf ein Bild, das den Rücksprungschutz besteht (Name, Inhalt, Spuren).
+      if ! ruecksprung_gate ausliefern "$ALTID" vorab; then RW_AUTO=nein RW_GRUND=ruecksprungschutz; fi
     fi
   elif [[ "$aus" =~ ^RUECKWEG-AUTO\ nein\ (fehlt|ungueltig|widerspruch|nicht-vertraeglich|andere-basis|basis-unbekannt)$ ]]; then
     RW_GRUND="${BASH_REMATCH[1]}"
@@ -223,11 +267,34 @@ override_zuruecksetzen() { cat "$V/compose.override.yml" >"$CENTRIC_VERZ/compose
 # Ende aus alt_starten/rueckweg: räumt selbst auf, weil der EXIT-Trap dort schon abgearbeitet sein kann.
 ende() { [[ -z "$ARBEIT" ]] || rm -rf -- "$ARBEIT"; exit "$1"; }
 
-# Nach dem Anhalten, aber vor dem Start des neuen Bilds: alten Container wieder starten.
+# R0: Dienst anhalten und prüfen, dass er steht; Bildzeile, Sicherungskonfiguration und Daten bleiben unverändert. Rückgabe 0 nur, wenn er aus ist.
+r0_anhalten() {
+  "$ABSCHALTEN" >>"$LAUFLOG" 2>&1 || true
+  [[ "$(dienst_wert '{{.State.Running}}')" == false ]]
+}
+# Rückwegsätze, die nach dem Start eines neuen Bildes nicht mehr zurückgespielt werden (Endmeldung).
+saetze_nennen() { local d; for d in "$CENTRIC_VERZ"/.vor-* "$CENTRIC_VERZ"/.rueck-*; do [[ -e "$d" ]] && printf '%s ' "$d"; done; return 0; }
+
+# Nach dem Anhalten, aber vor dem Start des neuen Bilds: alten Container wieder starten, aber nur nach der Prüfung. Die Prüfung steht vor
+# jeder Änderung der Bildzeile und vor jedem Start: Verweigert sie, bleiben Bildzeile und Sicherungskonfiguration, wie sie sind, und der
+# Dienst wird angehalten (R0).
 alt_starten() {
   trap '' INT TERM   # zuerst: der Rückweg selbst wird nicht unterbrochen, auch nicht vor dem Phasenwechsel
   PHASE="fertig"
-  sag "Vor dem Start gescheitert: $* — alter Stand wird wieder gestartet"
+  sag "Vor dem Start gescheitert: $* — Prüfung für den Wiederanlauf des alten Standes"
+  if ! marke_erlaubt "$ALTID" || ! ruecksprung_gate neustart "$ALTID" angehalten; then
+    if [[ -n "$MARKE_ID" && "$MARKE_ID" != "$ALTID" ]]; then GATE_AUS="Marke nennt ein anderes Bild als das bisherige"
+    elif ! marke_lesen; then GATE_AUS="Marke nicht eindeutig lesbar"; fi
+    sag "Der bisherige Stand wird nicht gestartet (Rücksprungschutz: ${GATE_AUS##*$'\n'}) — Bildzeile und Konfiguration bleiben unverändert, Dienst wird angehalten (R0)"
+    if r0_anhalten; then
+      sag "R0 erreicht: Dienst aus. Sofort von Hand nachsehen."
+      protokoll "abgebrochen vor wechsel commit=$COMMIT: $*; alter stand nicht gestartet (ruecksprungschutz), R0 erreicht"
+    else
+      sag "R0 NICHT sicher erreicht — Dienst sofort von Hand anhalten"
+      protokoll "abgebrochen vor wechsel commit=$COMMIT: $*; alter stand nicht gestartet (ruecksprungschutz), R0 NICHT sicher erreicht"
+    fi
+    ende 8
+  fi
   if [[ -f "$V/compose.override.yml" ]]; then override_zuruecksetzen; fi
   if compose start "$CENTRIC_DIENST" >>"$LAUFLOG" 2>&1 && warten_healthy && [[ "$(dienst_wert '{{.Image}}')" == "$ALTID" ]]; then
     sag "ABBRUCH: alter Stand läuft wieder"
@@ -239,36 +306,25 @@ alt_starten() {
   ende 8
 }
 
+# Nach dem Start des neuen Bildes: nie ein Rückweg, immer R0. Das neue Bild hat gestartet und kann geschrieben haben (auch ohne sichtbare Spur);
+# Bildzeile und Sicherungskonfiguration bleiben auf dem neuen Stand, der Rückwegsatz gilt als verbraucht, der Datenrückweg folgt nach Anleitung.
 rueckweg() {
   local anlass="$*"
   trap '' INT TERM
   PHASE="fertig"
-  # ED-7 A: Ohne ausgewiesene Datenverträglichkeit setzt nichts automatisch zurück. Der Dienst bleibt, wie er ist;
-  # weder data/ noch zustand/ noch die Konfiguration werden angefasst, und es wird nichts gestoppt oder gelöscht.
-  if [[ "$RW_AUTO" != ja ]]; then
-    sag "FEHLGESCHLAGEN: $anlass — DIENST GESTÖRT, KEIN automatischer Rückweg (Datenverträglichkeit nicht ausgewiesen: $RW_GRUND)"
-    sag "Nichts zurückgesetzt, nichts gelöscht; data/ und zustand/ unverändert. Entscheidung des Betreibers abwarten (R0, Rückweg von Hand)."
-    protokoll "fehlgeschlagen commit=$COMMIT: $anlass; KEIN automatischer rueckweg ($RW_GRUND); dienst gestoert, betreiberentscheidung noetig"
+  sag "FEHLGESCHLAGEN: $anlass — R0: kein Rückweg nach dem Start des neuen Bildes, der Dienst wird angehalten"
+  protokoll "fehlgeschlagen commit=$COMMIT: $anlass; R0 (kein rueckweg nach dem start des neuen bildes)"
+  # Konfiguration der Sicherung auf den neuen Stand (data/ und zustand/ stammen jetzt vom neuen Bild); Fehler nur melden
+  konfig_umstellen || sag "Hinweis: CENTRIC_PROD_IMAGE der Sicherung von Hand auf $NEUID abgleichen"
+  if [[ -d "$V" ]] && mv "$V" "$V.verbraucht" 2>>"$LAUFLOG"; then V="$V.verbraucht"; else sag "Hinweis: Rückwegsatz nicht umbenennbar — nicht zurückspielen: ${V}"; fi
+  if r0_anhalten; then
+    sag "R0 erreicht: Dienst aus, Bildzeile und Konfiguration auf dem neuen Stand, data/ und zustand/ unverändert."
+    sag "Rückwegsätze NICHT zurückspielen (das neue Bild hat gestartet): $(saetze_nennen)"
+    protokoll "R0 erreicht nach fehlgeschlagenem wechsel; rueckwegsaetze nicht zurueckspielen"
     ende 7
   fi
-  sag "FEHLGESCHLAGEN: $anlass — automatischer Rückweg auf $ALT (data/ und zustand/ bleiben)"
-  protokoll "fehlgeschlagen commit=$COMMIT: $anlass; rueckweg nach=$ALT"
-  if override_zuruecksetzen && compose up -d --pull never --force-recreate "$CENTRIC_DIENST" >>"$LAUFLOG" 2>&1; then
-    if dienst_pruefen "$ALTID"; then
-      sag "Rückweg erreicht: $ALT läuft und besteht alle Nachprüfungen"
-      protokoll "rueckweg erfolgreich nach=$ALT bild-id=$ALTID"
-      ende 1
-    fi
-    sag "Rückweg: Nachprüfung auffällig: $GRUND"
-    # Läuft das alte Bild gesund und gehärtet, bleibt es an (etwa Störung außerhalb des Dienstes).
-    if warten_healthy && [[ "$(dienst_wert '{{.Image}}')" == "$ALTID" ]] && "$HAERTUNG" container >>"$LAUFLOG" 2>&1; then
-      sag "$ALT läuft healthy — SOFORT von Hand nachsehen"
-      protokoll "rueckweg unvollstaendig: $GRUND"
-      ende 8
-    fi
-  fi
-  sag "RÜCKWEG NICHT SICHER — R0 (abschalten.sh)"
-  if "$ABSCHALTEN" >>"$LAUFLOG" 2>&1; then protokoll "rueckweg gescheitert, R0 erreicht"; else protokoll "rueckweg gescheitert, R0 NICHT sicher erreicht"; fi
+  sag "R0 NICHT sicher erreicht — Dienst sofort von Hand anhalten (abschalten.sh); Rückwegsätze NICHT zurückspielen: $(saetze_nennen)"
+  protokoll "R0 NICHT sicher erreicht nach fehlgeschlagenem wechsel"
   ende 8
 }
 
@@ -326,6 +382,9 @@ vorpruefung() {
   if f="$(gesperrt_grund "$ALTID")" || f="$(commit_gesperrt_grund "$ALTREV")"; then
     abbruch "Rückwegbild $ALT ist gesperrt — kein zulässiger Rückweg: $f"
   fi
+  # Das Bild, das gestartet werden soll (neues Bild; beim Rückweg des Tors das Rückwegziel), besteht den Rücksprungschutz oder es geschieht nichts.
+  marke_erlaubt "$ALTID" || abbruch "Marke $MARKE nennt ein anderes Bild als das laufende ($ALT) oder ist nicht eindeutig lesbar: Zustand unklar (Rücksprungschutz), nichts verändert"
+  ruecksprung_gate ausliefern "$BILD_ID" vorab || abbruch "Rücksprungschutz: das Zielbild $BILD_ID wird nicht ausgeliefert (${GATE_AUS##*$'\n'})"
   [[ "$(dienst_wert '{{.State.Health.Status}}')" == healthy ]] || abbruch "laufender Dienst ist nicht healthy"
   [[ "$(dienst_wert '{{.Image}}')" == "$ALTID" ]] || abbruch "laufendes Bild passt nicht zu compose.override.yml"
   oeffentlich_ok || abbruch "schon vor dem Wechsel nicht erreichbar (/gesund oder Startseite)"
@@ -492,6 +551,8 @@ sed -E "s|^([[:space:]]*image:[[:space:]]*)${ALT//./\\.}[[:space:]]*\$|\\1$NEU|"
 "$HAERTUNG" config >>"$LAUFLOG" 2>&1 || alt_starten "Härtung der neuen Konfiguration weicht ab"
 # Einmalige Verwendung: vor dem Start festgehalten, gilt auch nach einem Rückweg.
 printf '%s %s\n' "$COMMIT" "$ST" >>"$VERWENDET" || alt_starten "deploy-verwendet.txt nicht schreibbar"
+# Marke vor dem Start: scheitert das Schreiben, startet das neue Bild nicht (Phase angehalten: Wiederanlauf nach Prüfung)
+printf '%s %s vps-deploy\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$NEUID" >>"$MARKE" || alt_starten "Marke $MARKE nicht schreibbar"
 PHASE="gewechselt"
 sag "6 Wechsel auf $NEU"
 compose up -d --pull never --force-recreate "$CENTRIC_DIENST" >>"$LAUFLOG" 2>&1 || rueckweg "compose up scheitert"
@@ -527,6 +588,17 @@ faellig="$(bash "$RUECKWEG_VORSCHAU" --verzeichnis "$CENTRIC_VERZ" --hoechstalte
   sed -n 's/.*"faellig":\([0-9]*\),.*/\1/p')"
 sag "Rückwegsätze über der Frist: ${faellig:-nicht ermittelbar} (Löschvorschau, nichts gelöscht)"
 protokoll "rueckwegsatz=.vor-$ST verschluesselt=$verschluesselt faellig=${faellig:-unbekannt}"
+
+# Nach erfolgreicher Lieferung gilt der Rückwegsatz als verbraucht (nicht als Altstand zurückspielen). Scheitert das Umbenennen, wird nur
+# gemeldet: die Lieferung bleibt erfolgreich, der Satz bleibt unberührt.
+if [[ -d "$V" ]] && mv "$V" "$V.verbraucht" 2>>"$LAUFLOG"; then
+  V="$V.verbraucht"
+  sag "Rückwegsatz als verbraucht gekennzeichnet — nicht zurückspielen: $V"
+  protokoll "rueckwegsatz verbraucht"
+else
+  sag "Hinweis: Rückwegsatz nicht umbenennbar — nicht zurückspielen: ${V}"
+  protokoll "hinweis: rueckwegsatz nicht als verbraucht umbenennbar"
+fi
 
 if ((offen)); then
   sag "8 AUSGELIEFERT, aber Sicherung/Probe danach NICHT bestanden — Ursache klären, .vor-$ST bleibt"

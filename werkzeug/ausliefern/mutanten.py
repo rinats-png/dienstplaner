@@ -43,7 +43,7 @@ M = [
  ("Zugangssperre: Logprüfung ignoriert", "ausliefern.sh.vorlage", '[[ "$n" == 0 ]] || { ok=1; SPERRBEFUND="Log"; }', 'true'),
  ("Zugangssperre: Abfrage von /gesund?detail=1 ignoriert", "ausliefern.sh.vorlage", '[[ "$x" == "ZUGANG OFFEN" ]] || {', 'true || {'),
  ("Zugangssperre: unklare Antwort gilt als offen", "ausliefern.sh.vorlage", '[[ "$x" == "ZUGANG OFFEN" ]] || {', '[[ "$x" != "ZUGANG GESCHLOSSEN"* ]] || {'),
- ("Zugangssperre: der Erstinbetriebnahme-Hinweis zählt als geschlossene Sperre", "ausliefern.sh.vorlage", "'ALARM Widerrufstand:|FEHLER Widerrufstand", "'ALARM Widerrufstand|FEHLER Widerrufstand"),
+ ("Zugangssperre: der Erstinbetriebnahme-Hinweis zählt als geschlossene Sperre", "ausliefern.sh.vorlage", "'ALARM Widerrufstand: Rücksprung erkannt|ALARM Widerrufstand: Sperre nach Rücksprung|FEHLER Widerrufstand", "'ALARM Widerrufstand|FEHLER Widerrufstand"),
  ("Zugangssperre: docker logs scheitert -> kein Treffer (fail-open, M-A)", "ausliefern.sh.vorlage", 'if ((rc != 0)); then echo 1; return 0; fi', 'if ((rc != 0)); then echo 0; return 0; fi'),
  ("Zugangssperre: docker logs ohne stderr (2>/dev/null statt 2>&1, M-D)", "ausliefern.sh.vorlage", 'docker logs --since "$2" "$DIENST" 2>&1)', 'docker logs --since "$2" "$DIENST" 2>/dev/null)'),
  ("Zugangssperre: Endkontrolle vor ERFOLG entfällt", "ausliefern.sh.vorlage", '  sperr_endkontrolle || {', '  true || {'),
@@ -73,6 +73,11 @@ M = [
  ('Opus O13: Fehlerklasse vertauscht (UNKLAR beendet die Schleife, GESCHLOSSEN wird wiederholt)', 'ausliefern.sh.vorlage', '"ZUGANG OFFEN" | "ZUGANG GESCHLOSSEN"*) break ;; esac', '"ZUGANG OFFEN" | "ZUGANG UNKLAR"*) break ;; esac'),
  ('Opus O15: grep -cF statt grep -cE für das Logmuster', 'ausliefern.sh.vorlage', 'grep -cE "$1" <<<"$t"', 'grep -cF "$1" <<<"$t"'),
  ('Opus O18: stopp nach den Kontrollen ohne die Meldung ZUGANGSSPERRE NICHT OFFEN', 'ausliefern.sh.vorlage', '${SPERRBEFUND:+ — ZUGANGSSPERRE NICHT OFFEN ($SPERRBEFUND): Ursache beheben, kein Abbild-Rückweg}"', '"'),
+ ("BE-E9b: eine Warnzeile ohne geschlossene Sperre löst R0 aus (Warnungen zählen als Sperre)", "ausliefern.sh.vorlage", 'n="${zs[0]:-1}"; w="${zs[1]:-0}"', 'n=$((${zs[0]:-1} + ${zs[1]:-0})); w="${zs[1]:-0}"'),
+ ("BE-E9b: Warnzeilen werden nicht vermerkt", "ausliefern.sh.vorlage", '[[ "$w" == 0 ]] || { meld "$2 Warnzeilen im Log', 'true || { meld "$2 Warnzeilen im Log'),
+ ("BE-E9b: Zeilen des Sperrmusters werden zusätzlich als Warnung gezählt", "ausliefern.sh.vorlage", '{ grep -E "$3" <<<"$t" || true; } | grep -cvE "$1" || true', '{ grep -E "$3" <<<"$t" || true; } | grep -cE ".*" || true'),
+ ("BE-E9b: Zeile Bis zur Klärung gilt kein Zugangscode (Buch) fehlt im Sperrmuster", "ausliefern.sh.vorlage", '|WARNUNG Widerrufbuch: .*Bis zur Klärung gilt kein', ''),
+ ("BE-E9b: Zeile Bis zur Klärung gilt kein Konto-Zugang fehlt im Sperrmuster", "ausliefern.sh.vorlage", '|WARNUNG Konto-Widerrufbuch: .*Bis zur Klärung gilt kein', ''),
 ]
 
 def main():

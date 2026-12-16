@@ -44,9 +44,13 @@ readonly REF_NEU="centric-dp@$D_NEU"     # Referenzform für CENTRIC_PROD_IMAGE 
 readonly REF_VOR="centric-dp@$D_VOR"
 readonly DIENST="centric-dp-web"
 readonly URL_GESUND="https://app.centric-dienstplanung.de/gesund"
-# BL-K1-15 (Erfolgskontrolle der Zugangssperre). Logzeilen des Servers, die eine geschlossene oder nicht prüfbare Sperre melden;
-# der Erstinbetriebnahme-Hinweis "ALARM Widerrufstand (Hinweis, keine Sperre)" gehört bewusst NICHT dazu (Doppelpunkt direkt nach dem Wort).
-readonly SPERRMUSTER='ALARM Widerrufstand:|FEHLER Widerrufstand|WARNUNG Widerrufstand|FEHLER Rücksprung|WARNUNG Rücksprungprüfung|WARNUNG Widerrufbuch|WARNUNG Konto-Widerrufbuch|FEHLER Löschbuch'
+# BL-K1-15 (Erfolgskontrolle der Zugangssperre). Betreiberentscheidung 10b (Muster teilen): Nur eine GESCHLOSSENE Zugangssperre löst R0 aus.
+# SPERRMUSTER: Logzeilen des Servers, die eine geschlossene oder nicht prüfbare Sperre melden (Rücksprung, Sperre nach Rücksprung, FEHLER-Zeilen,
+# Buch ohne Zugangscode bzw. Konto-Zugang "Bis zur Klärung gilt kein ..."). Der Erstinbetriebnahme-Hinweis "ALARM Widerrufstand (Hinweis, keine Sperre)"
+# gehört bewusst NICHT dazu. WARNMUSTER: Warnzeilen ohne geschlossene Sperre (laufende Rücksprungprüfung gescheitert, Nachzug fehlt, einzelne Konten,
+# Hinweis nicht eingeordnet): werden gezählt und vermerkt, halten den Dienst aber nicht an. Zeilen des SPERRMUSTER zählen nie als Warnung.
+readonly SPERRMUSTER='ALARM Widerrufstand: Rücksprung erkannt|ALARM Widerrufstand: Sperre nach Rücksprung|FEHLER Widerrufstand|FEHLER Rücksprung|WARNUNG Widerrufbuch: .*Bis zur Klärung gilt kein|WARNUNG Konto-Widerrufbuch: .*Bis zur Klärung gilt kein|FEHLER Löschbuch'
+readonly WARNMUSTER='WARNUNG Widerrufstand|WARNUNG Rücksprungprüfung|ALARM Widerrufstand: laufende Rücksprungprüfung|WARNUNG Widerrufbuch|WARNUNG Konto-Widerrufbuch'
 # Abfrage von /gesund?detail=1 im Container (nur dort erlaubt: Gegenstelle 127.0.0.1, kein X-Forwarded-For). Ausgabe genau eine Zeile:
 # ZUGANG OFFEN | ZUGANG GESCHLOSSEN <Arten> | ZUGANG UNKLAR. Neuere Abbilder liefern das Feld zugangssperre; ältere (ohne Feld) werden
 # an den Prüftexten von widerrufbuch/kontowiderrufbuch erkannt (Zeichenketten der geschlossenen Zustände, nicht der Hinweise).
@@ -327,6 +331,7 @@ nachweis() { # Dateiliste + Prüfsummen von .env, compose.override.yml, data, zu
 }
 # docker logs mit stderr (der Server schreibt ALARM/FEHLER/WARNUNG mit console.error) und Zeitgrenze; bis zu drei Versuche bei vorübergehenden Fehlern.
 # Ausgabe: Zahl der Treffer von $1 seit $2. Scheitert docker logs auch nach der Wiederholung, ist das Ergebnis 1 (fail-closed, nie 0).
+# Mit einem dritten Argument folgt in einer zweiten Zeile die Zahl der Zeilen des Musters $3, die nicht zu $1 gehören (Warnungen ohne Sperre).
 logzaehlen() {
   local i t rc=1
   for ((i = 0; i < 3; i++)); do
@@ -335,14 +340,18 @@ logzaehlen() {
   done
   if ((rc != 0)); then echo 1; return 0; fi
   grep -cE "$1" <<<"$t" || true
+  if [[ -n "${3:-}" ]]; then { grep -E "$3" <<<"$t" || true; } | grep -cvE "$1" || true; fi
 }
 # Zugangssperre: Log (Muster geschlossener Zustände) und /gesund?detail=1 im Container. Rückgabe 0 nur, wenn beides offen ist; sonst setzt sie
 # SPERRBEFUND. Wiederholt wird nur bei technischen Fehlern (leere/unklare Antwort), nie bei einer gemeldeten Sperre. $2 = Bezeichnung im Protokoll.
 T_SPERR=0
 sperrkontrolle() {
-  local ok=0 x n i
-  n=$(logzaehlen "$SPERRMUSTER" "$1")
+  local ok=0 x n w i zs
+  mapfile -t zs < <(logzaehlen "$SPERRMUSTER" "$1" "$WARNMUSTER")
+  n="${zs[0]:-1}"; w="${zs[1]:-0}"
   meld "$2 Zugangssperre im Log: $n"; [[ "$n" == 0 ]] || { ok=1; SPERRBEFUND="Log"; }
+  # Warnzeilen ohne geschlossene Sperre: nur vermerken (Status, Protokoll), nie anhalten
+  [[ "$w" == 0 ]] || { meld "$2 Warnzeilen im Log ohne geschlossene Sperre: $w — vermerkt, kein Abbruch (Log prüfen)"; protokoll "WARNUNG: $w Warnzeile(n) im Log nach dem Wechsel, keine geschlossene Sperre, Dienst läuft weiter"; }
   x=""
   for ((i = 0; i < 3; i++)); do
     x=$(timeout 60 docker exec -i "$DIENST" node -e "$SPERR_JS" </dev/null 2>/dev/null | tail -1 || true)

@@ -34,21 +34,6 @@
     "vorlaeufig": true
   },
   {
-    "skript": "pruefung:sicherung-alarm",
-    "grund": "Stabilisierung 15.12.2026: Schritt in .github/workflows/pruefung.yml fehlt noch, weil Workflow-Änderungen nur mit ausdrücklicher Betreiberfreigabe erfolgen (geschützter Pfad); bis dahin läuft das Skript lokal als Teil von npm run pruefung. Nach dem Einbau diesen Eintrag entfernen.",
-    "vorlaeufig": true
-  },
-  {
-    "skript": "pruefung:fehlerzustaende-ui",
-    "grund": "Stabilisierung 15.12.2026: Schritt in .github/workflows/pruefung.yml fehlt noch, weil Workflow-Änderungen nur mit ausdrücklicher Betreiberfreigabe erfolgen (geschützter Pfad); bis dahin läuft das Skript lokal als Teil von npm run pruefung. Nach dem Einbau diesen Eintrag entfernen.",
-    "vorlaeufig": true
-  },
-  {
-    "skript": "pruefung:mu2-kern",
-    "grund": "MU2: Schritt in .github/workflows/pruefung.yml fehlt noch, weil Workflow-Änderungen der Betreiber gebündelt macht (Patch-Vorschlag: Schritt `npm run pruefung:mu2-kern` neben den übrigen Prüfschritten); danach diesen Eintrag entfernen.",
-    "vorlaeufig": true
-  },
-  {
     "skript": "pruefung:gesamtlauf-lokal",
     "grund": "Stabilisierung 15.12.2026 (S1): Schritt in .github/workflows/pruefung.yml fehlt noch, weil Workflow-Änderungen nur mit ausdrücklicher Betreiberfreigabe erfolgen (geschützter Pfad); bis dahin läuft das Skript lokal als Teil von npm run pruefung. Nach dem Einbau diesen Eintrag entfernen.",
     "vorlaeufig": true

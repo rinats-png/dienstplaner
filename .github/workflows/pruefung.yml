@@ -320,6 +320,16 @@ jobs:
       - name: Pilot-Seeds
         run: npm run pruefung:pilot-seeds
 
+      # Fehlerzustände der Oberfläche (Speicherlage, Stempel-Client), Alarm der Sicherung (Skripte, Schlüssel) und Kern der Arbeitssitzung (MU2).
+      - name: Fehlerzustände der Oberfläche
+        run: npm run pruefung:fehlerzustaende-ui
+
+      - name: Sicherung, Alarm
+        run: npm run pruefung:sicherung-alarm
+
+      - name: MU2, Kern
+        run: npm run pruefung:mu2-kern
+
       # Typprüfung ohne TypeScript. Deckt die reinen Kernmodule und die
       # Serverbausteine ab — dort, wo ein vertippter Feldname rechtliche
       # Folgen hat. App.jsx bleibt außen vor.

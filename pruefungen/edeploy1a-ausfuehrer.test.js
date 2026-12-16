@@ -1116,6 +1116,22 @@ describe.skipIf(!LINUX)("neustart (Stufe A): derselbe Container, nur im bekannte
     expect(lauf("neustart").aus).toContain(grund);
     expect(aufrufe()).not.toContain("docker restart");
   });
+  it("eingebaute Sperrliste der Installation: jedes Abbild vor dem Rücksprungschutz ist als Startbild gesperrt (kein Neustart)", () => {
+    // die Zeilen erzeugt die Installation aus der eingebauten Sperrtabelle und der Freigabeliste: hier dieselbe Funktion aus dem Skript
+    const fn = /^sperrliste_schreiben\(\) \{[\s\S]*?^\}$/m.exec(readFileSync(path.join(REPO, "tor/installieren.sh"), "utf8"))[0];
+    const aus = execFileSync("bash", ["-c", fn + '\nsperrliste_schreiben "$1" "$2"', "x", path.join(REPO, "deploy/ruecksprung.sh"), path.join(REPO, "deploy/FREIGEGEBENE-IMAGES.md")], { encoding: "utf8" });
+    const zeilen = aus.split("\n").filter((z) => z && !z.startsWith("#"));
+    const ids = zeilen.filter((z) => z.startsWith("bild ")).map((z) => z.slice(5));
+    expect(ids.length).toBeGreaterThanOrEqual(3);
+    expect(zeilen.filter((z) => z.startsWith("commit ")).length).toBeGreaterThanOrEqual(3);
+    schreibe(path.join(tor, "sperrliste"), zeilen.join("\n") + "\n");
+    for (const id of ids) {
+      expect(id).toMatch(/^sha256:[0-9a-f]{64}$/);
+      startvermerk(START_REV, id);
+      expect(lauf("neustart").aus).toContain("ABGELEHNT gesperrt");
+    }
+    expect(aufrufe()).not.toContain("docker restart");
+  });
   it("N-2: höchstens 3 in 24 Stunden, auch gescheiterte zählen; jeder steht vorab im Protokoll", () => {
     schreibe(path.join(stub, "restart_fehler"), "");
     expect(lauf("neustart").code).toBe(8);

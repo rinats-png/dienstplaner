@@ -127,6 +127,9 @@ case "$1" in
         [[ "$lauf" == "$DN" && -n "${FEHL_LOG:-}" ]] && echo "KRITISCH: test" >&2
         [[ "$lauf" == "$DN" && -n "${FEHL_LOG_SPERRE:-}" ]] && echo "ALARM Widerrufstand: Rücksprung erkannt oder nicht ausgeschlossen (Quelle test, 0 Einträge fehlen). Kein Zugang außer dem Betreiberzugang (503)" >&2
         [[ "$lauf" == "$DN" && -n "${FEHL_LOG_SPAET:-}" ]] && ((nr >= 3)) && echo "FEHLER Widerrufstand: Rücksprungprüfung beim Start gescheitert (test)." >&2
+        [[ "$lauf" == "$DN" && -n "${LOG_WARNUNG:-}" ]] && { echo "WARNUNG Widerrufstand: Rücksprungprüfung gescheitert (test); 1 in Folge." >&2; echo "ALARM Widerrufstand: laufende Rücksprungprüfung seit 3 Durchgängen nicht möglich (test). keine Sperre" >&2; }
+        [[ "$lauf" == "$DN" && -n "${FEHL_LOG_BUCH:-}" ]] && echo "WARNUNG Widerrufbuch: test Bis zur Klärung gilt kein Zugangscode und kein benannter Verwalterschlüssel" >&2
+        [[ "$lauf" == "$DN" && -n "${FEHL_LOG_KONTOBUCH:-}" ]] && echo "WARNUNG Konto-Widerrufbuch: test Bis zur Klärung gilt kein Konto-Zugang (Anmeldung mit Passwort," >&2
         [[ "$lauf" == "$DN" && -n "${LOG_HINWEIS:-}" ]] && echo "ALARM Widerrufstand (Hinweis, keine Sperre): Höchststand fehlt in Ablage und Zustand (Erstinbetriebnahme)" >&2
         true ;;
   run)
@@ -381,6 +384,20 @@ if fall "Phase wechsel: Log mit dem Erstinbetriebnahme-Hinweis (ALARM Widerrufst
   pruefe "ENDE ERFOLG trotz Hinweiszeile" '[[ "$(ende)" == ERFOLG ]] && grep -q "Kontrolle Zugangssperre im Log: 0" "$T"/rel/lauf-*.log'
   abschluss
 fi
+if fall "Phase wechsel: Warnzeilen ohne geschlossene Sperre (Rücksprungprüfung gescheitert, laufende Prüfung nicht möglich) werden vermerkt, halten den Dienst nicht an: ERFOLG (BE-E9b)" echt; then
+  aufruf env LOG_WARNUNG=1 >/dev/null; warten
+  pruefe "ENDE ERFOLG trotz Warnzeilen ohne Sperre" '[[ "$(ende)" == ERFOLG ]] && grep -q "Kontrolle Zugangssperre im Log: 0" "$T"/rel/lauf-*.log'
+  pruefe "Warnzeilen im Lauflog vermerkt (2 je Messung), kein Abbruch" 'grep -q "Kontrolle Warnzeilen im Log ohne geschlossene Sperre: 2 — vermerkt, kein Abbruch" "$T"/rel/lauf-*.log && grep -q "Endkontrolle Warnzeilen im Log ohne geschlossene Sperre: 2" "$T"/rel/lauf-*.log'
+  pruefe "Warnung im Betriebsprotokoll, Dienst läuft weiter auf NEU" 'grep -q "ausliefern.sh WARNUNG: 2 Warnzeile(n)" "$T/app/betrieb-protokoll.log" && ! grep -q "R0" "$T/rel/status.txt"'
+  abschluss
+fi
+for var in "FEHL_LOG_BUCH=1" "FEHL_LOG_KONTOBUCH=1"; do
+  if fall "Phase wechsel: $var — Buch ohne Zugangscode bzw. Konto-Zugang (Bis zur Klärung gilt kein ...) ist eine geschlossene Sperre: R0, nicht als Warnung gezählt" echt; then
+    echo "$VORID" >"$T/mock/ungeschuetzt"; aufruf env "$var" NEU_SCHREIBT=1 SINCE_PRUEFEN=1 >/dev/null; warten; r0_erreicht
+    pruefe "keine Warnzeile gezählt (Zeile des Sperrmusters ist keine Warnung)" '! grep -q "Warnzeilen im Log" "$T"/rel/lauf-*.log'
+    abschluss
+  fi
+done
 for var in "FEHL_LOGS_DOCKER=1" "FEHL_SPERRE_SPAET=1" "FEHL_LOG_SPAET=1"; do
   if fall "Phase wechsel/nachher: $var -> R0 (docker logs scheitert dauerhaft: fail-closed; Sperre erst nach der ersten Messung: Endkontrolle vor ERFOLG), kein Start von VOR" echt; then
     echo "$VORID" >"$T/mock/ungeschuetzt"; aufruf env "$var" NEU_SCHREIBT=1 SINCE_PRUEFEN=1 >/dev/null; warten; r0_erreicht
