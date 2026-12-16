@@ -353,7 +353,7 @@ unten treffen darüber keine Aussage.
   - *Keine lesbare Sicherung*: Die Datei beiseitelegen ist der letzte Weg; die danach erzeugte Auskunft enthält **keine** Einsatznachweise und ist
     **unvollständig**. Sie darf nicht still weitergegeben werden: Der Betrieb muss ausdrücklich informiert sein, dass sie unvollständig ist, und selbst (mit
     Kanzlei) entscheiden, ob und wie er teilweise auskunftet oder die Frist verlängert (Art. 12 Abs. 3 Satz 2: bis zu zwei weitere Monate bei Komplexität,
-    mit Mitteilung an die betroffene Person **innerhalb des ersten Monats**). Diese Entscheidung ist rechtlich zu klären, nicht technisch.
+    mit Mitteilung an die betroffene Person **innerhalb des ersten Monats** und unter Angabe der Gründe, Art. 12 Abs. 3 Satz 3). Diese Entscheidung ist rechtlich zu klären, nicht technisch.
 - **Zeitplan bei knapper Frist:** Bleiben bis zum Fristende weniger als fünf Arbeitstage und ist die vollständige Auskunft noch nicht möglich, den Betrieb **am selben
   Tag schriftlich** informieren (Stand, Ursache in einem Satz, voraussichtliche Behebung), damit er eine Fristverlängerung rechtzeitig prüfen kann.
 - **Rückweg:** Die beiseitegelegte Datei bleibt als Beleg (nicht löschen, Aufbewahrung wie Abschnitt 16). Wurde eine unvollständige Auskunft erzeugt, ist
