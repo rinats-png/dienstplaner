@@ -57,7 +57,12 @@ export const startStil = () => `
 .st-kk{display:flex; align-items:center; gap:12px;}
 .st-kk h2{margin:0; font-size:16px; font-weight:600; letter-spacing:-.01em;}
 .st-kk small{display:block; color:var(--st-dim); font-size:13px; margin-top:1px;}
-.st-held{grid-column:span 5; grid-row:span 2; background:var(--st-hero); color:var(--st-hero-ink);}
+.st-held{grid-column:span 5; grid-row:span 2;
+  /* Crystal 1.5: die Heldenkachel „Heute im Dienst“ ist Glas wie die übrigen Kacheln: Tinte und Einsätze aus den Flächenvariablen
+     statt aus der dunklen Seitenleiste (die Telefon-Heldenkachel .th-held behält ihre Werte). */
+  --st-hero:var(--st-kachel); --st-hero-ink:var(--v4-text, var(--c-text)); --st-hero-leise:var(--v4-dim, var(--c-dim));
+  --st-hero-fl:var(--v4-flaeche-still, var(--c-flaeche-still)); --st-hero-an:var(--v4-line, var(--c-line));
+  background:var(--st-hero); color:var(--st-hero-ink);}
 .st-held .st-kk small, .st-held .leise{color:var(--st-hero-leise);}
 .st-held .st-chip, .st-held .st-pfeil{background:var(--st-hero-fl); color:var(--st-hero-ink);}
 .st-erledigen{grid-column:span 4;} .st-woche{grid-column:span 3;} .st-pruefung{grid-column:span 7;} .st-lage{grid-column:span 4;}
@@ -68,12 +73,22 @@ export const startStil = () => `
 .st-leise{color:var(--st-dim);}
 .st-unten{margin-top:auto;}
 
-.st-ringzeile{display:flex; align-items:center; gap:26px; flex-wrap:wrap;}
-.st-ring{position:relative; width:150px; height:150px; flex:none;}
-.st-ring svg{display:block; transform:rotate(-90deg);}
-.st-ring .spur{stroke:var(--st-hero-an);} .st-ring .wert{stroke:var(--v4-akzent-auf-dunkel, var(--c-accent-orig));}
-.st-ring div{position:absolute; inset:0; display:grid; place-content:center; text-align:center;}
-.st-ring b{font-size:36px; font-weight:600; letter-spacing:-.03em; font-variant-numeric:tabular-nums;}
+/* Crystal 1.5: Besetzung statt Ring — Zahl, Balken, Statusbaustein. Rot/Gelb/Grün sind Signalfarben (Unterbesetzung,
+   Prüfbedarf, erfüllt); der Zustand steht zusätzlich als Wort und Zeichen im Baustein, der Balken trägt den Anteil als Länge. */
+.st-besetzung{display:flex; align-items:center; gap:26px; flex-wrap:wrap;}
+.st-besetzung .st-status{flex:1 1 180px; min-width:0; overflow-wrap:anywhere;}
+.st-bes{display:grid; gap:10px; min-width:min(100%, 190px); flex:0 1 240px;}
+.st-bes-zahl{display:flex; align-items:baseline; gap:10px;}
+.st-bes-zahl b{font-size:48px; font-weight:600; letter-spacing:-.04em; line-height:1; font-variant-numeric:tabular-nums;}
+.st-bes-zahl span{color:var(--st-hero-leise); font-size:14px;}
+.st-bes-balken{height:10px; border-radius:var(--v4-r-pille); background:var(--st-hero-an); overflow:hidden;}
+.st-bes-balken i{display:block; height:100%; border-radius:var(--v4-r-pille); background:var(--v4-ok, var(--c-ok));}
+.st-bes[data-ton="warn"] .st-bes-balken i{background:var(--v4-warn, var(--c-warn));}
+.st-bes[data-ton="danger"] .st-bes-balken i{background:var(--v4-danger, var(--c-danger));}
+.st-bes-pille{justify-self:start; white-space:normal;}
+.st-bes-pille::before{display:none;}
+.st-bes-pille .zeichen{font-size:11px; line-height:1;}
+.st-bes-detail{font-weight:500;}
 .st-status small{display:block; font-size:12px; font-weight:600; letter-spacing:.1em; text-transform:uppercase;
   color:var(--st-hero-leise);}
 .st-status b{display:block; font-size:22px; font-weight:600; letter-spacing:-.02em; line-height:1.2; margin-top:6px;}
@@ -113,6 +128,9 @@ export const startStil = () => `
 .st-pill.gelb{background:var(--v4-warn-light, var(--c-warn-light)); color:var(--v4-warn, var(--c-warn));}
 .st-pill.gruen{background:var(--v4-ok-light, var(--c-ok-light)); color:var(--v4-ok, var(--c-ok));}
 .st-eintrag .st-pill{margin-left:auto;}
+/* Signalstufen nie nur über die Farbe: jede Pille trägt neben dem Wort ein eigenes Zeichen (Rot ▲, Gelb ◆, Grün ✓). */
+.st-pill.rot::before, .st-pill.gelb::before, .st-pill.gruen::before{width:auto; height:auto; background:none; font-size:10px; line-height:1;}
+.st-pill.rot::before{content:"\\25B2";} .st-pill.gelb::before{content:"\\25C6";} .st-pill.gruen::before{content:"\\2713";}
 /* Intelligence (Referenz 00) — nur bei wirksamem Planer (startkacheln.jsx); daneben wird „Prüfung“ schmaler. */
 .st-intelligence{grid-column:span 4;} .st-bento.mit-intelligence .st-pruefung{grid-column:span 3;}
 .st-intelligence .st-ava{margin-left:0; flex:none; background:var(--st-still); color:var(--st-text); box-shadow:none;}
@@ -155,6 +173,51 @@ export const startStil = () => `
 .st-wz.offen{background:var(--v4-danger, var(--c-danger));}
 .st-legende{display:flex; flex-wrap:wrap; gap:6px 14px; font-size:12.5px; color:var(--st-dim);}
 .st-legende span{display:inline-flex; align-items:center; gap:6px;}
+
+/* ------------------- Crystal 1.5: Kacheln der Startseite als Glas -------------------
+   Nur Variablen (--c15-…, --v4-…). Glas mit Kantenring und je Kachel unregelmäßig gesetzten Reflexen (nth-child, keine
+   Zufallszahl); darunter Rückfälle ohne Weichzeichner, im Modus „Erhöhter Kontrast“ (.feldmodus), bei erhöhtem Kontrast
+   und reduzierter Transparenz des Systems, bei forced-colors und im Druck. Dichte (.dicht) und Zoom (--schrift) wirken über
+   die Abstandsvariablen. */
+html[data-v4-app] .st-k, html[data-v4-app] .st-aktion, html[data-v4-app] .mk-k{border:var(--c15-kantenbreite, 1px) solid var(--v4-line-soft);}
+@media screen and (forced-colors:none){
+  @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+    html[data-v4-app] .sw-root:not(.feldmodus) :is(.st-k, .st-aktion, .mk-k){position:relative; isolation:isolate;
+      background-color:transparent;
+      background-image:radial-gradient(ellipse 128px 70px at 88% 0%, var(--c15-glanz), transparent), var(--c15-glas-stark);
+      border-color:var(--c15-licht); box-shadow:var(--c15-kante), var(--c15-tiefe);
+      -webkit-backdrop-filter:var(--c15-filter); backdrop-filter:var(--c15-filter);}
+    html[data-v4-app] .sw-root:not(.feldmodus) .st-k:nth-child(3n+2){
+      background-image:radial-gradient(ellipse 93px 56px at 0% 98%, var(--c15-glanz), transparent), var(--c15-glas-stark);}
+    html[data-v4-app] .sw-root:not(.feldmodus) .st-k:nth-child(4n+3){
+      background-image:radial-gradient(ellipse 110px 60px at 14% -2%, var(--c15-glanz-hell), transparent), var(--c15-glas-stark);}
+    html[data-v4-app] .sw-root:not(.feldmodus) :is(.st-k, .st-aktion, .mk-k)::before{content:""; position:absolute; inset:calc(-1 * var(--c15-kantenbreite, 1px));
+      padding:var(--c15-kantenbreite, 1px); border-radius:var(--st-r); background:var(--c15-kantenverlauf); pointer-events:none; z-index:1;
+      -webkit-mask:linear-gradient(currentColor 0 0) content-box, linear-gradient(currentColor 0 0); -webkit-mask-composite:xor;
+      mask:linear-gradient(currentColor 0 0) content-box, linear-gradient(currentColor 0 0); mask-composite:exclude;}
+    @supports (corner-shape:squircle){ html[data-v4-app] .sw-root:not(.feldmodus) :is(.st-k, .st-aktion, .mk-k), html[data-v4-app] .sw-root:not(.feldmodus) :is(.st-k, .st-aktion, .mk-k)::before{corner-shape:squircle;} }
+  }
+}
+html[data-v4-app] .feldmodus :is(.st-k, .st-aktion, .mk-k){background:var(--v4-flaeche); border-color:var(--v4-line-stark); box-shadow:none;}
+@media screen and (prefers-reduced-transparency:reduce), screen and (prefers-contrast:more){
+  html[data-v4-app] .sw-root :is(.st-k, .st-aktion, .mk-k){background-image:none; background-color:var(--v4-flaeche); border-color:var(--v4-line-stark);
+    box-shadow:none; -webkit-backdrop-filter:none; backdrop-filter:none;}
+  html[data-v4-app] .sw-root :is(.st-k, .st-aktion, .mk-k)::before{display:none;}
+}
+@media (forced-colors:active), print{
+  html[data-v4-app] :is(.st-k, .st-aktion, .mk-k){background:Canvas; color:CanvasText; border-color:CanvasText; box-shadow:none; backdrop-filter:none;}
+  html[data-v4-app] :is(.st-k, .st-aktion, .mk-k)::before{display:none;}
+}
+/* Dichte (.dicht, persönliche Einstellung): engere Kacheln. */
+html[data-v4-app] .dicht :is(.st-k, .mk-k){padding:var(--pad-x, 14px); gap:var(--pad-y, 8px);}
+html[data-v4-app] .dicht .st-bento, html[data-v4-app] .dicht .st-aktionen{gap:var(--pad-x, 14px);}
+/* Touch: die runden Pfeilknöpfe der Kacheln mindestens --v4-ziel (44 px). */
+@media (pointer: coarse){ .st-k .st-pfeil{width:var(--v4-ziel); height:var(--v4-ziel);} }
+/* Besetzung und Woche: das Zeichen trägt den Zustand, nicht nur die Farbe (offene Felder zeigen „!“). */
+.st-wz{position:relative;}
+.st-wz.offen::before{content:"!"; position:absolute; inset:0; display:grid; place-items:center; font-size:12px; font-weight:700; line-height:1;
+  color:var(--v4-flaeche, var(--c-flaeche));}
+@media (max-width: 420px){ .st-bes-zahl b{font-size:40px;} }
 
 /* ------------------------------- Telefon -------------------------------- */
 .th-kopf{display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin:4px 0 18px;}
@@ -216,8 +279,9 @@ html[data-v4-app] .m-blatt{overscroll-behavior:contain;}
 .th-heldknopf > span{display:block;}
 /* Fokus auf der dunklen Karte: wie in der Seitenleiste; --v4-focus erreicht dort im hellen Thema nur 2,93:1 (WCAG 1.4.11). */
 html[data-v4-app] .th-heldknopf:focus-visible{outline-color:var(--v4-akzent-auf-dunkel);}
-/* Ebenso auf der dunklen Heute-Karte (.st-held) und ihren Bedienelementen; .btn:focus-visible hat dieselbe Spezifität, daher eigene Zeile. */
-html[data-v4-app] .st-held:focus-visible, html[data-v4-app] .st-held :focus-visible, html[data-v4-app] .st-held .btn:focus-visible{outline-color:var(--v4-akzent-auf-dunkel);}
+/* Die Heute-Karte (.st-held) ist seit Crystal 1.5 Glas wie die übrigen Kacheln: Fokus im Fokuston des Themas (kein Akzent auf Dunkel mehr);
+   .btn:focus-visible hat dieselbe Spezifität, daher eigene Zeile. */
+html[data-v4-app] .st-held:focus-visible, html[data-v4-app] .st-held :focus-visible, html[data-v4-app] .st-held .btn:focus-visible{outline-color:var(--v4-focus);}
 .th-heldknopf .th-weiter{display:flex; align-items:center; gap:4px; margin-top:10px; font-size:13px; font-weight:600;}
 .th-aktion{width:100%; min-height:50px; border-radius:var(--v4-r-gross); font-size:15.5px;}
 .th-frage{font-size:14px; line-height:1.5;}

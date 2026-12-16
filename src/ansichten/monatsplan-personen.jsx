@@ -21,7 +21,7 @@ import { aktiveImZeitraum, personTag, istStunden, abwArt } from "../lib/fachlogi
 import { darf } from "../lib/berechtigung.js";
 import { rolle } from "../lib/rollen.js";
 import { zelleBedienbar } from "../ui/raster.js";
-import { Zelle } from "../ui/leisten.jsx";
+import { SchichtChip } from "../crystal15/PlanGlas.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { dow } from "../regelwerk.js";
@@ -63,7 +63,7 @@ export function Personenzeilen({ m, e, personen, tage, map, d0, oeffneTag, stund
     const ist = stunden ? istStunden(m, p, ym) : null;
     return (
       <tr key={`${e.id}|${p.id}`} className="row mk-person">
-        <th scope="row" style={{ position: "sticky", left: 0, zIndex: 1, background: C.flaeche, textAlign: "left",
+        <th scope="row" style={{ position: "sticky", left: 0, zIndex: 1, background: "var(--c15-plan-fix, var(--v4-flaeche))", textAlign: "left",
           padding: "5px 20px 5px 34px", borderBottom: `1px solid ${C.lineSoft}`, fontWeight: 400 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
             <span aria-hidden="true" style={{ width: 26, height: 26, flex: "none", borderRadius: "var(--v4-r-pille)", display: "inline-flex",
@@ -87,7 +87,7 @@ export function Personenzeilen({ m, e, personen, tage, map, d0, oeffneTag, stund
               style={{ padding: "3px 1px", textAlign: "center", cursor: "pointer", borderBottom: `1px solid ${C.lineSoft}`,
                 background: d === d0 ? C.accentLight : (dow(d) >= 5 || feiertag(d, m.bundesland)) ? C.flaecheStill : "transparent" }}>
               <div style={{ display: "flex", justifyContent: "center" }}>
-                {hier ? <Zelle da={da} abw={abw} size={23} /> : <span style={{ width: 23, height: 23 }} />}</div>
+                {hier ? <SchichtChip da={da} abw={abw} size={23} /> : <span style={{ width: 23, height: 23 }} />}</div>
             </td>);
         })}
         {stunden && (
