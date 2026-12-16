@@ -446,15 +446,16 @@ describe("V4-3b Querschnitt Teil 1: Messung", () => {
     const P = Object.fromEntries(THEMEN.map((t) => [t, v4AlsAltePalette(t)]));
     /* Post-Zähler (hell): #fff auf danger; die hellen Tokens flaeche/aufAkzent (#fffefa) liegen darunter. */
     const weiss = kontrastVon("#ffffff", P.hell.danger);
-    /* V4-Tokens Version 2 (Designreferenz 2026-12-03): flaeche und aufAkzent sind hell jetzt reines Weiß (#ffffff) und
-       damit gleich stark wie das Literal; ein Ersatz wäre ab Version 2 zulässig (Folgepunkt, die festgeschriebene
-       Ausnahme bleibt hier unverändert). bg liegt weiter darunter. */
-    for (const k of ["flaeche", "aufAkzent"]) expect(kontrastVon(P.hell[k], P.hell.danger), k).toBe(weiss);
+    /* V4-Tokens Version 2 (Designreferenz 2026-12-03): flaeche und aufAkzent waren hell reines Weiß (gleich stark wie das
+       Literal). Version 4 (Crystal 1.5): beide sind warmes Off-White (#fffaf6/#fffdfb) und liegen wie in Version 1 wieder
+       unter dem Literal; die festgeschriebene Ausnahme bleibt damit begründet (strenger als Version 2: kein Ersatz möglich).
+       bg liegt weiter darunter. */
+    for (const k of ["flaeche", "aufAkzent"]) expect(kontrastVon(P.hell[k], P.hell.danger), k).toBeLessThan(weiss);
     expect(kontrastVon(P.hell.bg, P.hell.danger), "bg").toBeLessThan(weiss);
     /* Auswahlfuge der Farbkachel: #fff gegen jede Kachel; C.flaeche ist dunkel deutlich schwächer. V4-Tokens Version 2:
        hell ist C.flaeche reines Weiß, also gleich stark (Version 1: knapp schwächer). */
     expect(PALETTE.some((c) => kontrastVon(P.dunkel.flaeche, c) < kontrastVon("#ffffff", c)), "dunkel").toBe(true);
-    expect(P.hell.flaeche, "hell").toBe("#ffffff");
+    expect(PALETTE.some((c) => kontrastVon(P.hell.flaeche, c) < kontrastVon("#ffffff", c)), "hell (Version 4: Off-White)").toBe(true);
     /* Rand der ungewählten Kachel (rgba(0,0,0,.12) über der Kachel) gegen die Fläche: jeder Linien-/Steuerton ist für
        mindestens eine Kachel in mindestens einem Thema schwächer. */
     for (const k of ["line", "lineSoft", "lineStark", "steuer"]) {

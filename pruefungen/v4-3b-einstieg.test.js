@@ -447,8 +447,8 @@ describe("V4-3b Einstieg: Messung", () => {
 });
 
 /* Festgeschriebene Messwerte [vorher, nachher] mit den V4-Tokens Version 2 (Designreferenz 2026-12-03). */
-const UEBERLAGERUNG_PIN = { hell: [2.926, 3.108], dunkel: [1.097, 1.183] };
-const SCHATTEN_PIN = { blatt: { hell: [1.899, 1.949], dunkel: [1.097, 1.176] }, hoch: { hell: [1.652, 1.711], dunkel: [1.095, 1.143] } };
+const UEBERLAGERUNG_PIN = { hell: [2.726, 2.835], dunkel: [1.124, 1.187] };   // Version 4 (Crystal 1.5); Version 3: hell 2,926/3,108, dunkel 1,097/1,183
+const SCHATTEN_PIN = { blatt: { hell: [1.758, 1.854], dunkel: [1.135, 1.18] }, hoch: { hell: [1.53, 1.594], dunkel: [1.134, 1.162] } };   // Version 4 (Crystal 1.5); Version 3: blatt hell 1,899/1,949, dunkel 1,097/1,176; hoch hell 1,652/1,711, dunkel 1,095/1,143
 describe("V4-3b Einstieg: Farbe (Kontrast hell und dunkel nicht schlechter)", () => {
   /* V4-Tokens Version 2 (Designreferenz 2026-12-03): Flächen und Schatten der Referenz ändern die Messwerte; die
      Anforderung bleibt (Token mindestens so kräftig wie das alte Literal, gemessen auf der heutigen Palette) und die

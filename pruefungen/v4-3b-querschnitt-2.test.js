@@ -532,7 +532,9 @@ describe("V4-3b Querschnitt Teil 2: Messung", () => {
        zulässig (Folgepunkt; die festgeschriebene Ausnahme bleibt unverändert). */
     for (const k of ["aufAkzent", "flaeche"]) {
       expect(PALETTE.some((c) => kontrastVon(P.dunkel[k], c) < kontrastVon("#ffffff", c)), `dunkel: ${k}`).toBe(true);
-      expect(P.hell[k], `hell: ${k}`).toBe("#ffffff");
+      /* Version 4 (Crystal 1.5): hell ist auch hier warmes Off-White, gegen mindestens eine Farbe schwächer als #fff:
+         die Ausnahme bleibt in beiden Themes begründet (Version 2: hell reines Weiß, Ersatz wäre zulässig gewesen). */
+      expect(PALETTE.some((c) => kontrastVon(P.hell[k], c) < kontrastVon("#ffffff", c)), `hell: ${k}`).toBe(true);
     }
   });
 

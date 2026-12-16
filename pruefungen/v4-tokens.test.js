@@ -64,11 +64,14 @@ describe("Vollständigkeit der Tokens", () => {
     expect(V4_RADIUS_KACHEL).toBe("24px");
     expect(v4Stil()).toContain("--v4-r-kachel:24px;");
     expect(Object.keys(V4_ABSTAND).length).toBeGreaterThanOrEqual(6);
-    /* V4-Tokens Version 2 (Designreferenz 2026-12-03): Instrument Sans statt Inter, selbst gehostet (src/schrift.css). */
-    expect(V4_SCHRIFT.familie).toMatch(/^'Instrument Sans',/);
+    /* V4-Tokens Version 2 (Designreferenz 2026-12-03): Instrument Sans statt Inter, selbst gehostet (src/schrift.css).
+       Version 4 (Crystal 1.5, VORLÄUFIG bis zur Betreiberentscheidung O6): Geist (src/crystal15/Geist.woff2) als erste Familie,
+       Instrument Sans bleibt der eingebundene Rückfall; Inter wird nicht mehr genannt. */
+    expect(V4_SCHRIFT.familie).toMatch(/^Geist, 'Instrument Sans', /);
+    expect(V4_SCHRIFT.familie).not.toMatch(/Inter\b/);
     expect(Object.values(V4_BREAKPOINTS)).toEqual([...Object.values(V4_BREAKPOINTS)].sort((a, b) => a - b));
     expect(parseInt(V4_FOKUS.ziel, 10)).toBeGreaterThanOrEqual(44);
-    expect(V4_TOKENS_VERSION).toBe(3);   // Version 2: Werte der Designreferenz (2026-12-03); Version 3: Schichtfarben und Kachelakzente der Referenz
+    expect(V4_TOKENS_VERSION).toBe(4);   // Version 2: Werte der Designreferenz (2026-12-03); Version 3: Schichtfarben und Kachelakzente der Referenz; Version 4: Crystal 1.5 (Light = hell, Midnight Amber = dunkel)
   });
 
   it("die alte Palette ist in beiden Themes vollständig abgebildet (keine Reste beim Umschalten)", () => {
