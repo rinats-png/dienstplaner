@@ -17,7 +17,7 @@
 
 /** Klassen, die diese Schicht überschreibt. Der Test prüft, dass jede davon im App-Stil vorkommt. */
 export const V4_APP_KLASSEN = [
-  "seitenleiste", "slink", "karte", "karte-still", "untertitel", "btn-ok", "karte-hover", "noprint", "btn", "btn-primary", "btn-sm", "inp", "sel", "blatt", "sheet-back", "toast", "seg", "suchknopf", "inhalt",
+  "sw-root", "seitenleiste", "slink", "karte", "karte-still", "untertitel", "btn-ok", "karte-hover", "noprint", "btn", "btn-primary", "btn-sm", "inp", "sel", "blatt", "sheet-back", "toast", "seg", "suchknopf", "inhalt",
 ];
 
 export const v4AppStil = () => `
@@ -383,6 +383,14 @@ html[data-v4-app] .untertitel{max-width:820px;}
 :root[data-v4-app] .zweite-leitung p{flex-basis:100%; margin:0; font-size:var(--v4-schrift-klein); color:var(--v4-dim);}
 :root[data-v4-app] .zweite-leitung label{display:flex; flex-direction:column; flex:1 1 220px; min-width:0;
   gap:var(--v4-abstand-2); font-size:var(--v4-schrift-klein); color:var(--v4-dim);}
+
+/* Modi (Crystal, Stufe c): Die Werte kommen als Variablen aus V4_MODI (stil.js v4ModiStil); hier nur Struktur. */
+/* Erhöhter Kontrast (.sw-root.feldmodus): kräftigere Ränder und Trennlinien, stärkerer Fokusring, Glas ohne Kante aus Verlauf. */
+html[data-v4-app] .sw-root.feldmodus .karte, html[data-v4-app] .sw-root.feldmodus .karte-still{
+  border-color:var(--v4-line-stark);}
+html[data-v4-app] .sw-root.feldmodus table.raster td{border-bottom-color:var(--v4-line-stark);}
+html[data-v4-app] .sw-root.feldmodus .c15-glas::before{display:none;}
+/* Dichte (.sw-root.dicht): Abstände und --v4-ziel (Knöpfe: min-height:var(--v4-ziel), mindestens 24 px) kommen aus V4_MODI.dicht. */
 
 /* Bewegung und Transparenz: reduziert, ohne Glas */
 @media (prefers-reduced-motion: reduce){

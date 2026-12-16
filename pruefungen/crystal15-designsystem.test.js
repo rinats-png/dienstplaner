@@ -426,3 +426,145 @@ describe("Dienstfarben der Mandanten bleiben lesbar (beide Themes, alle Zellenfl
     });
   }
 });
+
+/* ==========================================================================
+   Modi (Stufe c): Erhöhter Kontrast, reduzierte Transparenz, Dichte, weniger Bewegung, Systemmodi je Palette
+   ========================================================================== */
+import { v4AppVariablen as appVar, v4ModiStil } from "../src/v4/stil.js";
+
+describe("Modi: V4_MODI und erzeugtes CSS", () => {
+  const FLAECHEN = ["bg", "flaeche", "flaecheStill"];
+  const modus = (thema) => ({ ...T.V4_FARBEN[thema], ...T.V4_MODI.kontrast.farben[thema] });   // Palette im Modus Erhöhter Kontrast
+  const px = (s) => Number(String(s).replace("px", ""));
+
+  for (const thema of THEMEN) {
+    const normal = T.V4_FARBEN[thema], m = modus(thema);
+    it(`${thema}: Erhöhter Kontrast nutzt nur bekannte Schlüssel und echte Hexwerte`, () => {
+      for (const [k, w] of Object.entries(T.V4_MODI.kontrast.farben[thema])) {
+        expect(Object.keys(normal), k).toContain(k);
+        expect(w, k).toMatch(/^#[0-9a-f]{6}$/);
+      }
+    });
+    it(`${thema}: Erhöhter Kontrast: Text, Zweittext und Hinweistext >= 7:1 auf Grund, Karte und Stillfläche`, () => {
+      for (const k of ["text", "dim", "aus"]) for (const g of FLAECHEN) expect(verh(m[k], m[g]), `${k}/${g}`).toBeGreaterThanOrEqual(7);
+    });
+    it(`${thema}: Erhöhter Kontrast: Linien >= 3:1, Rand der Steuerelemente und starke Linie >= 4,5:1`, () => {
+      for (const k of ["line", "lineSoft"]) for (const g of ["bg", "flaeche"]) expect(verh(m[k], m[g]), `${k}/${g}`).toBeGreaterThanOrEqual(3);
+      for (const k of ["lineStark", "steuer"]) for (const g of FLAECHEN) expect(verh(m[k], m[g]), `${k}/${g}`).toBeGreaterThanOrEqual(4.5);
+    });
+    it(`${thema}: Erhöhter Kontrast: Akzent, Marke, Fokus, Signale und Schichten >= 7:1 (Marke >= 4,5:1), Schrift auf Akzent >= 7:1`, () => {
+      for (const k of ["accent", "focus"]) for (const g of FLAECHEN) expect(verh(m[k], m[g]), `${k}/${g}`).toBeGreaterThanOrEqual(7);
+      for (const g of FLAECHEN) expect(verh(m.marke, m[g]), `marke/${g}`).toBeGreaterThanOrEqual(4.5);
+      expect(verh(m.accent, m.accentLight), "accent/accentLight").toBeGreaterThanOrEqual(4.5);
+      for (const a of ["accent", "accentHi"]) expect(verh(m.aufAkzent, m[a]), `aufAkzent/${a}`).toBeGreaterThanOrEqual(7);
+      for (const s of ["ok", "warn", "danger", "info"]) for (const g of [...FLAECHEN, `${s}Light`]) expect(verh(m[s], m[g]), `${s}/${g}`).toBeGreaterThanOrEqual(7);
+      for (const s of ["frueh", "spaet", "nacht"]) for (const g of ["bg", "flaeche", `${s}Flaeche`]) expect(verh(m[s], m[g]), `${s}/${g}`).toBeGreaterThanOrEqual(7);
+      expect(verh(m.focus, m.focusInnen), "focus/focusInnen").toBeGreaterThanOrEqual(3);
+    });
+    it(`${thema}: der Modus ist nie schwächer als die Palette (Text, Linien, Akzent, Fokus, Signale: Kontrast >= Normalwert)`, () => {
+      for (const k of Object.keys(T.V4_MODI.kontrast.farben[thema])) {
+        if (["aufAkzent", "focusInnen", "accentHi", "accentDeep"].includes(k)) continue;
+        expect(verh(m[k], m.flaeche), `${k}`).toBeGreaterThanOrEqual(verh(normal[k], normal.flaeche) - 1e-9);
+      }
+    });
+  }
+
+  it("Erhöhter Kontrast und reduzierte Transparenz: nur opake Flächen, keine Farbwerte mit Deckkraft, kein Weichzeichner", () => {
+    for (const teil of [T.V4_MODI.kontrast.crystal, T.V4_MODI.transparenz.crystal]) {
+      for (const [k, w] of Object.entries(teil)) {
+        expect(w, k).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);   // nur Verweise auf Variablen der Palette, transparent oder none
+      }
+      expect(teil.filter).toBe("none");
+      expect(teil.grund).toBe("none");
+      for (const k of ["glas", "glasLeicht", "glasStark", "kopf"]) expect(teil[k], k).toMatch(/^linear-gradient\(var\(--v4-[a-z-]+\), var\(--v4-[a-z-]+\)\)$/);
+      expect(teil.glanz).toBe("transparent"); expect(teil.glanzHell).toBe("transparent");
+    }
+    expect(T.V4_MODI.kontrast.crystal.kantenbreite).toBe("2px");
+    expect(T.V4_MODI.kontrast.glas.weichzeichner).toBe("0px");
+    expect(px(T.V4_MODI.kontrast.fokusBreite)).toBeGreaterThanOrEqual(px(T.V4_FOKUS.breite));
+  });
+  it("Dichte: Abstände enger als normal, Trefferfläche >= 24 px, nie kleiner als 4 px; weniger Bewegung: 0 s", () => {
+    for (const [k, w] of Object.entries(T.V4_MODI.dicht.abstand)) {
+      expect(px(w), `abstand-${k}`).toBeLessThan(px(T.V4_ABSTAND[k]));
+      expect(px(w), `abstand-${k}`).toBeGreaterThanOrEqual(4);
+    }
+    expect(px(T.V4_MODI.dicht.ziel)).toBeGreaterThanOrEqual(24);
+    expect(px(T.V4_MODI.dicht.ziel)).toBeLessThan(px(T.V4_FOKUS.ziel));
+    expect(T.V4_MODI.bewegung).toEqual({ kurz: "0s", mittel: "0s" });
+  });
+
+  describe("erzeugtes CSS", () => {
+    const app = appVar(), einstieg = v4Stil();
+    it("Anwendung: Feldmodus und Dichte an .sw-root, weniger Bewegung an der Wurzel, Systemmodi je Palette", () => {
+      for (const th of THEMEN) {
+        expect(app).toContain(`:root[data-v4-app][data-thema="${th}"] .sw-root.feldmodus{`);
+        expect(app).toMatch(new RegExp(`@media \\(prefers-contrast: more\\)\\{[^@]*:root\\[data-v4-app\\]\\[data-thema="${th}"\\]\\{--v4-text:${T.V4_MODI.kontrast.farben[th].text};`));
+      }
+      expect(app).toContain(":root[data-v4-app] .sw-root.dicht{");
+      expect(app).toContain(":root[data-v4-app].weniger-bewegung{--v4-kurz:0s;--v4-mittel:0s;}");
+      expect(app).toContain("@media (prefers-reduced-motion: reduce){:root[data-v4-app]{--v4-kurz:0s;--v4-mittel:0s;}}");
+      expect(app).toContain("@media (prefers-reduced-transparency: reduce), (forced-colors: active){:root[data-v4-app][data-thema]{");
+      expect(app).toContain("--c15-filter:none;");
+    });
+    it("Einstieg: Systemmodi für beide Paletten, keine Klassen der Anwendung", () => {
+      expect(einstieg).toContain("@media (prefers-contrast: more)");
+      expect(einstieg).toContain("@media (prefers-contrast: more){@media (prefers-color-scheme: dark){:root:not([data-v4-thema=\"hell\"]){");   // verschachtelt, nicht als \"and\"-Abfrage (Kaskadenprüfung v4-2b)
+      expect(einstieg).toContain("@media (prefers-reduced-transparency: reduce), (forced-colors: active)");
+      expect(einstieg).toContain(":root.weniger-bewegung{--v4-kurz:0s;--v4-mittel:0s;}");
+      expect(v4ModiStil(false)).not.toContain(".sw-root");
+    });
+    it("Reihenfolge: Modusregeln stehen nach den Palettenregeln (sonst überschreibt die Palette den Modus)", () => {
+      expect(einstieg.indexOf("@media (prefers-contrast: more)")).toBeGreaterThan(einstieg.lastIndexOf(':root[data-v4-thema="hell"]{--v4-bg'));
+      expect(app.indexOf(".sw-root.feldmodus{")).toBeGreaterThan(app.lastIndexOf(':root[data-v4-app][data-thema="dunkel"]{--v4-bg'));
+      expect(app.indexOf("prefers-reduced-transparency")).toBeLessThan(app.indexOf("prefers-contrast: more"));   // Kontrast gewinnt, wenn beides gilt
+    });
+    it("Midnight Amber hat denselben CSS-Pfad: die Modusregeln unterscheiden sich nur in den Werten der Palette", () => {
+      const norm = (s) => s.replace(/data-thema="(hell|dunkel)"/g, 'data-thema="X"').replace(/--[a-z0-9-]+:[^;]+;/g, "--v:w;");
+      const bloeckeApp = app.match(/:root\[data-v4-app\]\[data-thema="(hell|dunkel)"\] \.sw-root\.feldmodus\{[^}]*\}/g);
+      expect(bloeckeApp.length).toBe(2);
+      expect(norm(bloeckeApp[0]).replace(/(--v:w;)+/, "S")).toBe(norm(bloeckeApp[1]).replace(/(--v:w;)+/, "S"));
+    });
+  });
+});
+
+/* ==========================================================================
+   Glas-Bausteine (Stufe d): dünne React-Bausteine über crystal.css
+   ========================================================================== */
+import { Glas, Hintergrund, Kopf, Knopf, Titel, Zahl } from "../src/crystal15/Glas.jsx";
+import * as Einstieg from "../src/crystal15/index.js";
+
+describe("Glas-Bausteine", () => {
+  const html = (el) => renderToStaticMarkup(el);
+  it("Glas: Klasse je Stufe, Reflexlage aus dem Schlüssel (deterministisch), kein style-Attribut, Kindelemente und Zusatzattribute bleiben", () => {
+    expect(html(hEl(Glas, { schluessel: "start" }, "x"))).toBe(`<div class="c15-glas" data-c15-reflex="${reflexNr("start")}">x</div>`);
+    expect(html(hEl(Glas, { stufe: "leicht", schluessel: "a" }))).toContain('class="c15-glas c15-glas--leicht"');
+    expect(html(hEl(Glas, { stufe: "stark", schluessel: "a" }))).toContain('class="c15-glas c15-glas--stark"');
+    expect(html(hEl(Glas, { stufe: "unbekannt" }))).toContain('class="c15-glas"');          // unbekannte Stufe: normale Fläche, kein Fehler
+    expect(html(hEl(Glas, {}))).toContain('data-c15-reflex="1"');                           // ohne Schlüssel: Lage 1
+    const m = html(hEl(Glas, { als: "section", className: "mein", "aria-label": "Woche", id: "g1" }, "y"));
+    expect(m).toBe(`<section aria-label="Woche" id="g1" class="c15-glas mein" data-c15-reflex="1">y</section>`);
+    expect(html(hEl(Glas, { schluessel: "start" }))).toBe(html(hEl(Glas, { schluessel: "start" })));   // gleiche Fläche, gleiche Lage
+    expect(html(hEl(Glas, { schluessel: "x", style: undefined }))).not.toContain("style=");
+  });
+  it("Hintergrund, Kopf, Titel, Zahl: die vorgesehenen Klassen und Elemente", () => {
+    expect(html(hEl(Hintergrund, {}, "a"))).toBe('<div class="c15-hintergrund">a</div>');
+    expect(html(hEl(Kopf, {}, "a"))).toBe('<header class="c15-kopf">a</header>');
+    expect(html(hEl(Titel, { als: "h1" }, "a"))).toBe('<h1 class="c15-titel">a</h1>');
+    expect(html(hEl(Zahl, {}, "7"))).toBe('<span class="c15-zahl">7</span>');
+  });
+  it("Knopf: type=button als Standard (kein versehentliches Absenden), überschreibbar; Klasse c15-knopf", () => {
+    expect(html(hEl(Knopf, {}, "Ok"))).toBe('<button type="button" class="c15-knopf">Ok</button>');
+    expect(html(hEl(Knopf, { type: "submit", disabled: true }, "Ok"))).toBe('<button disabled="" type="submit" class="c15-knopf">Ok</button>');
+  });
+  it("Einstieg index.js exportiert alle Bausteine und reflexNr; die Bausteine enthalten keine Farbe, keine Netzadresse", () => {
+    for (const n of ["Glas", "Hintergrund", "Kopf", "Knopf", "Titel", "Zahl", "reflexNr"]) expect(typeof Einstieg[n], n).toBe("function");
+    const quelle = ohneKommentare(lies("src/crystal15/Glas.jsx"));
+    expect(quelle).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|https?:|style\s*[=:]/);
+  });
+  it("alle Klassen der Bausteine gibt es in crystal.css", () => {
+    const css = lies("src/crystal15/crystal.css");
+    for (const k of ["c15-glas", "c15-glas--leicht", "c15-glas--stark", "c15-hintergrund", "c15-kopf", "c15-knopf", "c15-titel", "c15-zahl"]) {
+      expect(css, k).toMatch(new RegExp(`\\.${k}\\b`));
+    }
+  });
+});

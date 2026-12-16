@@ -54,7 +54,7 @@ export const V4_TOKENS_VERSION = 4;
 /* Farbtöne je Erscheinungsbild. Schlüssel = semantischer Name. */
 export const V4_FARBEN = {
   /* Crystal 1.5 Light (Version 4). Werte aus dem Paket (Patch/vorschau), Abweichungen und Vorschläge: Abschnitt
-     „Crystal-Wertwechsel“ im Kopf dieser Datei und ~/.local/share/centric-vertraulich/stabil/crystal/token-mapping.md. */
+     „Crystal-Wertwechsel“ im Kopf dieser Datei und die lokale Zuordnungstabelle alt -> neu (token-mapping.md, nicht im Repository). */
   hell: {
     bg: "#f3e4d9", flaeche: "#fffaf6", flaecheStill: "#f5e6dc",
     text: "#281610", dim: "#64483c", aus: "#796258",
@@ -250,6 +250,62 @@ export const V4_CRYSTAL = {
 /* Glasform (nicht Farbe): Weichzeichner kommt aus V4_GLAS.weichzeichner. Rundung der Glasfläche = Kachelradius
    (V4_RADIUS_KACHEL), Rückfall border-radius; `squircle` nur, wo der Browser corner-shape kennt. */
 export const V4_GLASFORM = { saettigung: "115%", kantenbreite: "1px", reflexVarianten: 8 };
+
+/* Modi (Crystal, Stufe c): Überlagerungen als Variablen, ein Pfad für beide Varianten (kein zweites CSS für Midnight).
+   Erzeugt in stil.js (v4ModiStil), gebunden an
+     kontrast     .sw-root.feldmodus (Erhöhter Kontrast, persönliche Einstellung) und @media (prefers-contrast: more)
+     transparenz  @media (prefers-reduced-transparency: reduce) und (forced-colors: active)
+     dicht        .sw-root.dicht
+     bewegung     html.weniger-bewegung und @media (prefers-reduced-motion: reduce)
+   Erhöhter Kontrast: Text, Linien und Signalfarben je Palette (Vorschlag zur Sichtabnahme); Text >= 7:1, Linien und
+   Steuerelemente >= 3:1 bzw. 4,5:1 (pruefungen/crystal15-designsystem.test.js rechnet beide Paletten nach). Glas, Reflexe,
+   Kantenlicht und Schatten entfallen, die Flächen sind opak, die Kante ist eine durchgehende Linie von 2 px.
+   Werte, die mit "var(" beginnen, verweisen auf Variablen der gewählten Palette (damit beide Paletten dieselbe Regel nutzen). */
+const OPAK = (farbe) => `linear-gradient(${farbe}, ${farbe})`;
+export const V4_MODI = {
+  kontrast: {
+    farben: {
+      hell: {
+        text: "#1a0d08", dim: "#4a3228", aus: "#54423a",
+        line: "#908179", lineSoft: "#8c827b", lineStark: "#76645a", steuer: "#6c564a",
+        accent: "#7e3413", accentHi: "#6e2a0c", accentDeep: "#4d1a07", aufAkzent: "#ffffff", marke: "#8e3a14",
+        ok: "#0c5636", warn: "#584a0b", danger: "#8d1b40", info: "#015362",
+        focus: "#1f3a74", focusInnen: "#ffffff",
+        frueh: "#1d4990", spaet: "#703665", nacht: "#513d89",
+      },
+      dunkel: {
+        text: "#ffffff", dim: "#d9e2f0", aus: "#b4c2d8",
+        line: "#66748a", lineSoft: "#66748a", lineStark: "#8fa3c0", steuer: "#9bb0cf",
+        accent: "#ffe0a0", accentHi: "#fff0cf", accentDeep: "#ffc680", aufAkzent: "#060b13", marke: "#ffbe80",
+        ok: "#7ae8b0", warn: "#f4f56a", danger: "#ffa5a0", info: "#8fdcee",
+        focus: "#b3d7ff", focusInnen: "#060b13",
+        frueh: "#b4d0fa", spaet: "#f5a4d2", nacht: "#cdc4f9",
+      },
+    },
+    /* Glas wird zur opaken Fläche mit durchgehender Kante (Verweise auf die Variablen der Palette) */
+    crystal: {
+      grund: "none", glas: OPAK("var(--v4-flaeche)"), glasLeicht: OPAK("var(--v4-flaeche)"), glasStark: OPAK("var(--v4-flaeche)"),
+      licht: "var(--v4-line-stark)", kopf: OPAK("var(--v4-flaeche)"),
+      kante: "0 0 0 0 transparent", tiefe: "0 0 0 0 transparent", kantenverlauf: OPAK("var(--v4-line-stark)"),
+      akzentFlaeche: OPAK("var(--v4-accent)"), knopf: "var(--v4-auf-akzent)", glanz: "transparent", glanzHell: "transparent",
+      filter: "none", kantenbreite: "2px",
+    },
+    glas: { flaeche: "var(--v4-flaeche)", rand: "var(--v4-line-stark)", grund: "var(--v4-flaeche)", weichzeichner: "0px" },
+    fokusBreite: "4px",
+  },
+  /* Reduzierte Transparenz und Windows-Kontrastfarben: gleiche Farben, aber opake Flächen ohne Weichzeichner und Reflexe */
+  transparenz: {
+    crystal: {
+      grund: "none", glas: OPAK("var(--v4-glas-grund)"), glasLeicht: OPAK("var(--v4-flaeche-still)"), glasStark: OPAK("var(--v4-glas-grund)"),
+      kopf: OPAK("var(--v4-glas-grund)"), glanz: "transparent", glanzHell: "transparent", filter: "none",
+    },
+    glas: { flaeche: "var(--v4-glas-grund)", weichzeichner: "0px" },
+  },
+  /* Dichte: engerer Abstand; die Trefferfläche bleibt >= 24 px (WCAG 2.5.8) */
+  dicht: { abstand: { 3: "10px", 4: "12px", 5: "16px", 6: "24px", 7: "32px" }, ziel: "36px" },
+  /* Weniger Bewegung: keine Übergänge über die Variablen */
+  bewegung: { kurz: "0s", mittel: "0s" },
+};
 
 /**
  * Die Palette in der Form, die die bestehende Oberfläche (src/farben.js, Objekt C)

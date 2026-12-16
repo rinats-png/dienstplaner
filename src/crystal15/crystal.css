@@ -8,7 +8,7 @@
    CSS-Pfad. Die Modi (Erhöhter Kontrast, Dichte, weniger Bewegung, Systemmodi) wirken über Variablen (V4_MODI) und die
    Abschnitte „Rückfälle“ unten. pruefungen/crystal15-designsystem.test.js sichert das.
 
-   Klassen (Namen stehen in ~/.local/share/centric-vertraulich/stabil/crystal/api-designsystem.md):
+   Klassen (Liste der Namen in der lokalen Datei api-designsystem.md, nicht im Repository):
      .c15-hintergrund  feststehender Seitenhintergrund (Grund hinter dem Glas)
      .c15-glas         Glasfläche; Stufen --leicht, --stark; data-c15-reflex="1…8" legt die Lage der Reflexe fest
      .c15-kopf         Fläche der Kopf- und Tableiste
@@ -98,7 +98,8 @@
 }
 .c15-knopf:hover:not(:disabled) { filter: brightness(1.06); }
 .c15-knopf:disabled { cursor: not-allowed; filter: saturate(.4); }
-.c15-knopf:focus-visible { outline: var(--v4-fokus-breite) solid var(--v4-focus); outline-offset: var(--v4-fokus-abstand); }
+.c15-knopf:focus-visible { outline: var(--v4-fokus-breite) solid var(--v4-focus); outline-offset: var(--v4-fokus-abstand);
+  box-shadow: 0 0 0 var(--v4-fokus-abstand) var(--v4-focus-innen); }
 
 /* Kontinuierliche Rundung: border-radius bleibt der Rückfall (und die Maske des Kantenrings erbt ihn). */
 @supports (corner-shape: squircle) {
