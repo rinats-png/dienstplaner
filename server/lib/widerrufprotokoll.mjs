@@ -25,6 +25,12 @@
                      Obergrenze (strenger); nur eine Zeit vor der Vorzeile zählt nicht (dann die Folgezeile).
        folgezeile    die Datei wird nur angehängt: Die Zeile entstand vor der nächsten heilen Zeile (nur bei geordneten
                      Zeiten; Obergrenze = Zeit der Folgezeile + Toleranz für zurückgesprungene Uhren)
+       dateizeit     NUR auf ausdrückliche Angabe `--dateizeit` des Betreibers im Werkzeug (Vorgabe AUS; BE-E5 Variante A, lokal zu
+                     prüfen; kein Umgebungsschalter, nie im laufenden Server): Die abgerissene
+                     Zeile ist die letzte der Datei (kein Zeilenende dahinter), ihr Anfang nennt noch keine Zeit, und die Dateizeit
+                     (mtime) ist glaubhaft. Obergrenze = max(mtime, Vorzeile) + TOLERANZ_MS. Glaubhaft heißt: nicht vor der
+                     Vorzeile (minus Toleranz), nicht vor DATEIZEIT_FRUEHESTE, nicht nach Aufrufzeit plus Toleranz. Jede Uhrstörung,
+                     die sich so zeigt, lässt die Sperre bestehen (nie milder). Bitfehler und Zukunftszeiten bleiben gesperrt.
      Lässt sich nichts davon nachweisen, wird kein Vermerk geschrieben: Die Sperre bleibt.
    - Das Siegel (HMAC mit dem Pfeffer des Servers) schützt NUR die Vermerke: Ohne den Pfeffer lässt sich kein Vermerk
      herstellen oder ändern, und ein Vermerk gilt nur für genau diese Zeile an genau dieser Stelle der Datei (Nummer,
@@ -51,7 +57,9 @@ export const TOLERANZ_MS = 60_000;
 export const MAX_BESCHAEDIGT = 10;
 /** Läufe gelten als derselbe, wenn ihre Zeiten so nah beieinanderliegen (Gegenprobe der Kennzeichen an Zugängen). */
 export const GLEICHER_LAUF_MS = 15 * 60_000;
-export const GRUNDLAGEN = ["kopie", "zeilenanfang", "folgezeile"];
+export const GRUNDLAGEN = ["kopie", "zeilenanfang", "folgezeile", "dateizeit"];
+/** Frühestens glaubhafte Dateizeit (Uhr ohne Batterie: 1970; Entpacken ohne Zeitstempel: 1980). Eine frühere mtime nennt keine Grenze. */
+export const DATEIZEIT_FRUEHESTE = Date.parse("2026-01-01T00:00:00.000Z");
 /** So viele Bytes dürfen sich bei gleicher Länge unterscheiden (nie in zeit/weg/befehl), damit eine Kopiezeile als dieselbe Zeile gilt. */
 export const MAX_BYTEABWEICHUNG = 4;
 const GRENZE_VERKLEBT = 65_536;
@@ -68,7 +76,7 @@ const siegel = (rest) => createHmac("sha256", schluessel()).update(JSON.stringif
 
 /**
  * Eine gesiegelte Vermerkzeile (ohne Zeilenende). Reihenfolge der Felder ist Teil des Siegels.
- * @param {{zeit: string, bezug: {nr: number, sha256: string, praefixSha256: string, bytes: number, art: string}, wirkung: {ohneAm: string|null, grundlage: string, vorsorglich?: boolean},
+ * @param {{zeit: string, bezug: {nr: number, sha256: string, praefixSha256: string, bytes: number, art: string}, wirkung: {ohneAm: string|null, grundlage: string, vorsorglich?: boolean, dateizeit?: string},
  *   aktenzeichen: string, betreiber: string, kopieSha256?: string}} v
  */
 export function reparaturZeile(v) {
@@ -88,6 +96,11 @@ function vermerkPruefen(x) {
     if (!w || !GRUNDLAGEN.includes(w.grundlage)) return null;
     const am = w.ohneAm === null ? null : zeit(w.ohneAm);
     if (w.ohneAm !== null && am === null) return null;
+    /* Grundlage „dateizeit“: Die verwendete Dateizeit steht im Siegel, die Grenze liegt mindestens eine Toleranz danach. */
+    if (w.grundlage === "dateizeit") {
+      const dz = typeof w.dateizeit === "string" ? zeit(w.dateizeit) : null;
+      if (dz === null || am === null || am < dz + TOLERANZ_MS || !w.vorsorglich) return null;
+    } else if (w.dateizeit !== undefined) return null;
     return { nr: b.nr, sha256: b.sha256, praefixSha256: b.praefixSha256, grundlage: w.grundlage, ohneAm: am, vorsorglich: !!w.vorsorglich,
       aktenzeichen: String(rest.aktenzeichen || ""), betreiber: String(rest.betreiber || "") };
   } catch { return null; }
@@ -337,13 +350,17 @@ export function protokollAuswerten(buf) {
  * @param {string} verz
  */
 export async function protokollLesen(verz) {
-  let buf;
-  try { buf = await readFile(path.join(verz, PROTOKOLL_DATEI)); }
-  catch (e) {
-    if (/** @type {any} */ (e).code === "ENOENT") return { ...protokollAuswerten(Buffer.alloc(0)), buf: Buffer.alloc(0), fehlt: true };
+  let buf, mtimeMs = null;
+  try {
+    /* Die Dateizeit wird vor dem Lesen am selben Dateihandle genommen (BE-E5: noch vor dem Isolieren und jedem Anfügen); auf ganze
+    Millisekunden gerundet (die Toleranz von 60 Sekunden deckt die Rundung). */
+    const f = await open(path.join(verz, PROTOKOLL_DATEI), "r");
+    try { mtimeMs = Math.round((await f.stat()).mtimeMs); buf = await f.readFile(); } finally { await f.close(); }
+  } catch (e) {
+    if (/** @type {any} */ (e).code === "ENOENT") return { ...protokollAuswerten(Buffer.alloc(0)), buf: Buffer.alloc(0), fehlt: true, mtimeMs: null };
     throw e;
   }
-  return { ...protokollAuswerten(buf), buf, fehlt: false };
+  return { ...protokollAuswerten(buf), buf, fehlt: false, mtimeMs };
 }
 
 /* ------------------------------------------------------------------ Plan ------------------------------------------ */
@@ -432,12 +449,37 @@ function anfangAuswerten(felder, { unten }) {
 }
 
 /**
+ * BE-E5 Variante A: Obergrenze aus der Dateizeit für die abgerissene LETZTE Zeile, deren Anfang noch keine Zeit nennt.
+ * Jede Bedingung ist eine Prüfung gegen eine fehlerhafte Systemzeit; ist eine nicht erfüllt, gibt es keine Grenze (die Sperre
+ * bleibt, nie milder als ohne diese Grundlage):
+ *   - letzte Zeile der Datei ohne Zeilenende (der abgerissene Schreibvorgang war der letzte; kein späterer Schreiber);
+ *   - keine halb gelesene Zeit (ein Bitfehler auf gültigen Zeichen ist von einer Veränderung nicht zu unterscheiden);
+ *   - mtime nicht vor DATEIZEIT_FRUEHESTE (Uhr ohne Batterie, Entpacken ohne Zeitstempel);
+ *   - mtime nicht nach Aufrufzeit plus Toleranz (Uhr lief vor oder wurde zurückgestellt; Zukunft nie verwenden);
+ *   - mtime nicht vor der Vorzeile (minus Toleranz): die Uhr lief zurück, die Grenze läge zu früh.
+ * Die Grenze ist max(mtime, Vorzeile) + TOLERANZ_MS. Alles in Epochenmillisekunden; die Zeitzone geht nie ein.
+ * @returns {{ohneAm: number, grundlage: "dateizeit", vorsorglich: true, dateizeit: number}|null}
+ */
+function dateizeitGrenze(a, z, unten, mtimeMs, jetzt) {
+  const letzte = a.zeilen[a.zeilen.length - 1];
+  if (!letzte || z.nr !== letzte.nr || z.ende || !z.teil || z.teil.felder.zeit !== undefined) return null;
+  if (typeof mtimeMs !== "number" || !Number.isFinite(mtimeMs) || mtimeMs < DATEIZEIT_FRUEHESTE) return null;
+  const jetztMs = jetzt instanceof Date ? jetzt.getTime() : NaN;
+  if (!Number.isFinite(jetztMs) || mtimeMs > jetztMs + TOLERANZ_MS) return null;
+  if (unten !== -Infinity && mtimeMs < unten - TOLERANZ_MS) return null;
+  return { ohneAm: Math.max(mtimeMs, unten) + TOLERANZ_MS, grundlage: "dateizeit", vorsorglich: true, dateizeit: mtimeMs };
+}
+
+/**
  * Was lässt sich zu jeder offenen Zeile nachweisen?
  * @param {ReturnType<typeof protokollAuswerten>} a
- * @param {{kopie?: ReturnType<typeof protokollAuswerten>|null, jetzt?: Date}} o  (die Uhr geht nie in den Plan ein)
+ * @param {{kopie?: ReturnType<typeof protokollAuswerten>|null, jetzt?: Date, dateizeit?: number|null}} o
+ *   jetzt: nur zur Glaubhaftigkeitsprüfung der Dateizeit (sonst geht die Uhr nie in den Plan ein);
+ *   dateizeit: die Dateizeit (mtime, ms) der Protokolldatei, NUR auf ausdrückliche Angabe `--dateizeit` des Betreibers übergeben
+ *   (BE-E5 Variante A); null (Vorgabe): die Grundlage „dateizeit“ gibt es nicht.
  * @returns {{eintraege: any[], ohneNachweis: any[], unreparierbar: any[], zuViele: boolean}}
  */
-export function reparaturPlanen(a, { kopie = null }) {
+export function reparaturPlanen(a, { kopie = null, jetzt = undefined, dateizeit = null } = {}) {
   const eintraege = [], ohneNachweis = [], unreparierbar = [];
   const offen = a.offen;
   const nachKopie = (z) => (kopie ? kopie.zeilen.find((y) => y.nr === z.nr && y.art === null) : undefined);
@@ -460,6 +502,7 @@ export function reparaturPlanen(a, { kopie = null }) {
     if (z.art === "abgerissen") {
       const r = anfangAuswerten(z.teil.felder, { unten });
       if (r) wirkung = { ...r, grundlage: "zeilenanfang" };
+      else if (dateizeit !== null) wirkung = dateizeitGrenze(a, z, unten, dateizeit, jetzt);
     } else if (z.art === "verklebt") {
       const ende = z.verklebt.ende;
       const r = anfangAuswerten(z.verklebt.kopf.felder, { unten });
@@ -503,7 +546,7 @@ export async function isolieren(verz, buf, jetzt = new Date()) {
  * Weicht die Datei vom erwarteten Stand ab, wird nichts geschrieben. Aufrufer: nur unter der Prozesssperre.
  * @param {string} verz
  * @param {string} erwartetSha  Prüfsumme der Datei, auf die sich der Plan bezieht
- * @param {Array<{nr: number, sha256: string, praefixSha256: string, bytes: number, art: string, grundlage: string, ohneAm: number|null, vorsorglich?: boolean, kopieSha256?: string}>} eintraege
+ * @param {Array<{nr: number, sha256: string, praefixSha256: string, bytes: number, art: string, grundlage: string, ohneAm: number|null, vorsorglich?: boolean, dateizeit?: number, kopieSha256?: string}>} eintraege
  * @param {{betreiber: string, aktenzeichen: string, jetzt?: Date}} o
  * @returns {Promise<{neueSha: string, angefuegt: number}>}
  */
@@ -515,7 +558,8 @@ export async function reparaturAnhaengen(verz, erwartetSha, eintraege, { betreib
     if (sha(vorher) !== erwartetSha) throw new Error("Das Protokoll hat sich seit der Vorschau verändert. Nichts angefügt.");
     const zeilen = eintraege.map((e) => reparaturZeile({ zeit: jetzt.toISOString(),
       bezug: { nr: e.nr, sha256: e.sha256, praefixSha256: e.praefixSha256, bytes: e.bytes, art: e.art },
-      wirkung: { ohneAm: e.ohneAm === null ? null : iso(e.ohneAm), grundlage: e.grundlage, ...(e.vorsorglich ? { vorsorglich: true } : {}) },
+      wirkung: { ohneAm: e.ohneAm === null ? null : iso(e.ohneAm), grundlage: e.grundlage, ...(e.vorsorglich ? { vorsorglich: true } : {}),
+        ...(e.grundlage === "dateizeit" ? { dateizeit: iso(e.dateizeit) } : {}) },
       aktenzeichen, betreiber, ...(e.kopieSha256 ? { kopieSha256: e.kopieSha256 } : {}) }));
     const vor = vorher.length && vorher[vorher.length - 1] !== 0x0a ? "\n" : "";
     await f.appendFile(`${vor}${zeilen.join("\n")}\n`);
@@ -527,6 +571,6 @@ export async function reparaturAnhaengen(verz, erwartetSha, eintraege, { betreib
 
 /** Der Abdruck einer Vorschau: Datei, Kopie und Plan (nie die Uhrzeit des Aufrufs). */
 export function reparaturAbdruck({ dateiSha256, kopieSha256 = null, plan }) {
-  return sha(JSON.stringify({ dateiSha256, kopieSha256, eintraege: plan.eintraege.map((e) => [e.nr, e.sha256, e.grundlage, e.ohneAm]),
+  return sha(JSON.stringify({ dateiSha256, kopieSha256, eintraege: plan.eintraege.map((e) => [e.nr, e.sha256, e.grundlage, e.ohneAm, ...(e.grundlage === "dateizeit" ? [e.dateizeit] : [])]),
     ohneNachweis: plan.ohneNachweis.map((e) => e.nr) })).slice(0, 16);
 }

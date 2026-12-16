@@ -22,6 +22,10 @@
                  Dateiende an (nichts wird gelöscht oder ersetzt), 4. protokolliert im Vorgangsbuch.
                  Lässt sich zu einer Zeile nichts nachweisen, geschieht nichts weiter: Die Sperre bleibt.
    --kopie       eine Kopie des Protokolls aus der Sicherung; sie muss mit allen heilen Zeilen übereinstimmen.
+   --dateizeit   BE-E5 Variante A (nur lokal geprüft, nicht freigegeben; Vorgabe aus): Bei einer abgerissenen LETZTEN Zeile ohne lesbare
+                 Zeit gilt die Dateizeit (mtime, vor dem Isolieren gelesen) plus 60 Sekunden als Obergrenze, nie früher als die
+                 Vorzeile plus 60 Sekunden; eine unglaubhafte Dateizeit (Uhr vor, zurückgestellt, 1970) ergibt keine Grenze. Bei
+                 `befund` und `reparieren` gleich anzugeben (der Abdruck enthält die Dateizeit).
 
    Betreibercode und Code aus der App werden abgefragt (nicht angezeigt), nie als Argument angenommen. Reparieren nur an
    einem Terminal. Ausgang: 0 = erledigt, 1 = abgelehnt oder Fehler.
@@ -44,6 +48,8 @@ import { PROTOKOLL_DATEI, ISOLIERT_VERZ, MAX_BESCHAEDIGT, GLEICHER_LAUF_MS, prot
   reparaturPlanen, reparaturAbdruck, reparaturAnhaengen, isolieren } from "../lib/widerrufprotokoll.mjs";
 
 const WERTE = { "--kopie": "kopie", "--aktenzeichen": "aktenzeichen", "--bestaetigung": "bestaetigung" };
+/** Angaben ohne Wert (BE-E5 Variante A): nur genau diese Schreibweise, höchstens einmal. Vorgabe: nicht angegeben. */
+const MARKEN = { "--dateizeit": "dateizeit" };
 const KOPIE_MAX = 16 * 1024 * 1024;
 const SCHRITT = "protokoll-reparatur";
 
@@ -53,7 +59,13 @@ function argumente(argv) {
   if (wort !== "befund" && wort !== "reparieren") throw new Abgewiesen("Erstes Wort: befund oder reparieren.");
   /** @type {Record<string, any>} */ const a = { befehl: wort };
   for (let i = 0; i < rest.length; i++) {
-    const name = WERTE[rest[i]];
+    const marke = Object.hasOwn(MARKEN, rest[i]) ? MARKEN[rest[i]] : null;
+    if (marke) {
+      if (a[marke] !== undefined) throw new Abgewiesen("Unbekanntes, doppeltes oder unvollständiges Argument (Stelle " + (i + 2) + ").");
+      a[marke] = true;
+      continue;
+    }
+    const name = Object.hasOwn(WERTE, rest[i]) ? WERTE[rest[i]] : null;
     if (!name || i + 1 >= rest.length || rest[i + 1].startsWith("--") || a[name] !== undefined)
       throw new Abgewiesen("Unbekanntes, doppeltes oder unvollständiges Argument (Stelle " + (i + 2) + ").");
     a[name] = rest[++i];
@@ -99,7 +111,9 @@ const ART = {
   siegel: () => "Reparaturvermerk mit falschem Siegel (Veränderung nicht ausgeschlossen)",
 };
 const GRUND = { kopie: "Kopie aus der Sicherung (alle heilen Zeilen stimmen überein)",
-  zeilenanfang: "Zeilenanfang (lesbares Anfangsstück der Zeile)", folgezeile: "Folgezeile (die Datei wird nur angehängt; Obergrenze)" };
+  zeilenanfang: "Zeilenanfang (lesbares Anfangsstück der Zeile)",
+  dateizeit: "Dateizeit der Protokolldatei (BE-E5 Variante A: letzte Zeile abgerissen, kein späterer Schreiber; Obergrenze aus mtime, vor dem Isolieren gelesen)",
+  folgezeile: "Folgezeile (die Datei wird nur angehängt; Obergrenze)" };
 
 /** Nur Zeit, Weg und Befehl der beschädigten Zeile: nie ihr Inhalt. */
 function lesbar(z) {
@@ -114,7 +128,7 @@ function lesbar(z) {
 function wirkungText(e) {
   if (e.ohneAm === null) return `keine Wirkung (die Zeile nennt keinen Lauf ohne Widerrufstand). Grundlage: ${GRUND[e.grundlage]}`;
   return `als Lauf ohne Widerrufstand um ${iso(e.ohneAm)} behandeln${e.vorsorglich ? " (vorsorglich, Obergrenze)" : ""}. Grundlage: ${GRUND[e.grundlage]}`
-;
+    + (e.grundlage === "dateizeit" ? `; Dateizeit ${iso(e.dateizeit)} (gegen Betriebsprotokolle prüfen: eine zurückgelaufene Uhr würde die Grenze zu früh setzen)` : "");
 }
 
 /** Zeiten der Kennzeichen „ohne Widerrufstand“ an den Zugängen (Gegenprobe; nur lesend). */
@@ -184,7 +198,9 @@ export async function ausfuehren(argv, env, { eingabe, terminal, jetzt = new Dat
       const fehler = kopiePruefen(ist, kopie);
       if (fehler) return nein(`${fehler} Nichts geschehen.`);
     }
-    const plan = reparaturPlanen(ist, { kopie, jetzt });
+    /* BE-E5 Variante A: nur auf ausdrückliche Angabe `--dateizeit` (Vorgabe: aus). Die Dateizeit wurde in protokollLesen vor dem
+       Isolieren genommen; sie steht im Abdruck, `reparieren` verlangt also dieselbe Angabe wie `befund`. */
+    const plan = reparaturPlanen(ist, { kopie, jetzt, dateizeit: a.dateizeit ? ist.mtimeMs : null });
     const abdruck = reparaturAbdruck({ dateiSha256: ist.dateiSha256, kopieSha256: kopie ? kopie.dateiSha256 : null, plan });
     const machbar = !plan.unreparierbar.length && !plan.zuViele;
 

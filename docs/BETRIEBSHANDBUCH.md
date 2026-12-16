@@ -978,6 +978,14 @@ Reparaturweg (siehe „Grenze der Nachweiskraft“ unten). Server stoppen, dann 
 - **Ohne Nachweis bleibt die Sperre.** Das gilt für eine letzte Zeile ohne lesbaren Anfang, ohne Kopie: Es wird nichts
   angefügt (nur die Sicherung der Datei und der Vermerk `abgewiesen`). Dann eine Kopie des Protokolls aus der Sicherung
   suchen (`--kopie`). Einen Ausweg ohne Nachweis gibt es bewusst nicht.
+- **Dateizeit als Obergrenze (BE-E5, Variante A; nur lokal geprüft, noch nicht freigegeben, Vorgabe aus).** Nur mit der ausdrücklichen
+  Angabe `--dateizeit` (bei `befund` und `reparieren` gleich; kein Umgebungsschalter, nie im laufenden Server). Betrifft nur eine
+  abgerissene **letzte** Zeile ohne lesbare Zeit, hinter der nichts angefügt wurde (kein Zeilenende). Obergrenze = die spätere von Dateizeit
+  (mtime, vor dem Isolieren gelesen) und Vorzeile, plus 60 Sekunden; Grundlage `dateizeit`, als vorsorglich vermerkt, die Dateizeit steht
+  im Abdruck und im gesiegelten Vermerk. Keine Grenze (die Sperre bleibt), wenn die Dateizeit vor dem 1.1.2026, nach Aufrufzeit plus 60
+  Sekunden oder mehr als 60 Sekunden vor der Vorzeile liegt (Uhr vor, zurückgestellt oder ohne Batterie), bei halb gelesener Zeit
+  (Bitfehler) und bei Zukunftszeiten. Restgrenze: Lief die Uhr beim Absturz zurück, ohne vor die Vorzeile zu fallen, liegt die Grenze zu
+  früh; der Befund nennt die Dateizeit, sie ist gegen die Betriebsprotokolle zu prüfen. Nachweis `pruefungen/widerrufprotokoll-dateizeit-be-e5.test.js`.
 - Kein selbsttätiger Weg: **falsches Siegel** (ein Vermerk ist verändert: Ursache klären, Veränderung nicht ausgeschlossen),
   **mehr als zehn** beschädigte Zeilen ohne Kopie (Datenträger und Verlauf prüfen), **Widerrufbücher oder Vorgangsbuch nicht
   prüfbar**. Das Werkzeug ändert dann nichts außer der Sicherung der Datei.
