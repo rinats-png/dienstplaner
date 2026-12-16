@@ -1,6 +1,6 @@
 import {
   V4_FARBEN, V4_GLAS, V4_VERLAUF, V4_SCHATTEN, V4_UEBERLAGERUNG, V4_RADIEN, V4_RADIUS_KACHEL, V4_ABSTAND,
-  V4_SCHRIFT, V4_FOKUS, V4_BEWEGUNG, V4_BREAKPOINTS, V4_CRYSTAL, V4_GLASFORM,
+  V4_SCHRIFT, V4_FOKUS, V4_BEWEGUNG, V4_BREAKPOINTS, V4_CRYSTAL, V4_GLASFORM, V4_MODI,
 } from "./tokens.js";
 
 /* ==========================================================================
@@ -61,6 +61,49 @@ const festeVariablen = () => {
   return z.join("");
 };
 
+/* Modi (V4_MODI, Stufe c): Überlagerungen der Variablen. Kein Wert steht hier, alle kommen aus tokens.js.
+   Spezifität: Die Modusregeln stehen nach den Palettenregeln und haben dieselbe oder eine höhere Spezifität, damit sie
+   die Palette überschreiben (Einstieg: :root:not([data-v4-thema="…"]) (0,2,0); App: :root[data-v4-app][data-thema] (0,3,0)). */
+const eigenschaften = (vorsatz, objekt) => Object.entries(objekt).map(([k, w]) => `--${vorsatz}-${kebab(k)}:${w};`).join("");
+const kontrastVariablen = (thema) => {
+  const m = V4_MODI.kontrast;
+  return eigenschaften("v4", m.farben[thema]) + eigenschaften("c15", m.crystal)
+    + `--v4-glas:${m.glas.flaeche};--v4-glas-rand:${m.glas.rand};--v4-glas-grund:${m.glas.grund};--v4-glas-blur:${m.glas.weichzeichner};`
+    + `--v4-fokus-breite:${m.fokusBreite};`;
+};
+const transparenzVariablen = () => {
+  const m = V4_MODI.transparenz;
+  return eigenschaften("c15", m.crystal) + `--v4-glas:${m.glas.flaeche};--v4-glas-blur:${m.glas.weichzeichner};`;
+};
+const dichteVariablen = () => Object.entries(V4_MODI.dicht.abstand).map(([k, w]) => `--v4-abstand-${k}:${w};`).join("")
+  + `--v4-ziel:${V4_MODI.dicht.ziel};`;
+const bewegungVariablen = () => eigenschaften("v4", V4_MODI.bewegung);
+
+/** CSS der Modi. app = true: Anwendung (data-v4-app, Klassen .sw-root.feldmodus/.dicht, html.weniger-bewegung);
+ *  sonst Einstiegsseiten (nur Systemmodi und html.weniger-bewegung). */
+export const v4ModiStil = (app = false) => {
+  const wurzel = app ? ":root[data-v4-app][data-thema]" : ':root:not([data-v4-thema="hell"]), :root:not([data-v4-thema="dunkel"])';
+  const themen = (th) => `:root[data-v4-app][data-thema="${th}"]`;   // nur in der Anwendung
+  const z = [];
+  // Reduzierte Transparenz (System) und Windows-Kontrastfarben: opake Flächen
+  z.push(`@media (prefers-reduced-transparency: reduce), (forced-colors: active){${wurzel}{${transparenzVariablen()}}}`);
+  // Systemkontrast je Palette; im Einstieg folgt die Palette der Systemwahl, wenn kein Attribut gesetzt ist
+  if (app) {
+    z.push(`@media (prefers-contrast: more){${themen("hell")}{${kontrastVariablen("hell")}}${themen("dunkel")}{${kontrastVariablen("dunkel")}}}`);
+    for (const th of ["hell", "dunkel"]) z.push(`${themen(th)} .sw-root.feldmodus{${kontrastVariablen(th)}}`);
+    z.push(`:root[data-v4-app] .sw-root.dicht{${dichteVariablen()}}`);
+    z.push(`:root[data-v4-app].weniger-bewegung{${bewegungVariablen()}}`);
+    z.push(`@media (prefers-reduced-motion: reduce){:root[data-v4-app]{${bewegungVariablen()}}}`);
+  } else {
+    z.push(`@media (prefers-contrast: more){:root{${kontrastVariablen("hell")}}`
+      + `:root[data-v4-thema="hell"]{${kontrastVariablen("hell")}}:root[data-v4-thema="dunkel"]{${kontrastVariablen("dunkel")}}}`);
+    z.push(`@media (prefers-contrast: more){@media (prefers-color-scheme: dark){:root:not([data-v4-thema="hell"]){${kontrastVariablen("dunkel")}}}}`);
+    z.push(`:root.weniger-bewegung{${bewegungVariablen()}}`);
+    z.push(`@media (prefers-reduced-motion: reduce){:root{${bewegungVariablen()}}}`);
+  }
+  return z.join("\n");
+};
+
 export const v4Variablen = () => `${v4SchriftStil()}
 :root{${festeVariablen()}${farbVariablen("hell")}color-scheme:light;}
 @media (prefers-color-scheme: dark){
@@ -68,6 +111,7 @@ export const v4Variablen = () => `${v4SchriftStil()}
 }
 :root[data-v4-thema="dunkel"]{${farbVariablen("dunkel")}color-scheme:dark;}
 :root[data-v4-thema="hell"]{${farbVariablen("hell")}color-scheme:light;}
+${v4ModiStil(false)}
 `;
 
 /* V4-2b: Variablen der Anwendung. Die App-Schicht (app-stil.js, html[data-v4-app]) liest nur var(--v4-…).
@@ -78,6 +122,7 @@ export const v4AppVariablen = () => `${v4SchriftStil()}
 :root[data-v4-app]{${festeVariablen()}}
 :root[data-v4-app][data-thema="hell"]{${farbVariablen("hell")}}
 :root[data-v4-app][data-thema="dunkel"]{${farbVariablen("dunkel")}}
+${v4ModiStil(true)}
 `;
 
 export const v4Komponenten = () => `
