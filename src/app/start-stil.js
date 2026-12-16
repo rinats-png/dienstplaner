@@ -130,7 +130,8 @@ export const startStil = () => `
 .st-eintrag .st-pill{margin-left:auto;}
 /* Signalstufen nie nur über die Farbe: jede Pille trägt neben dem Wort ein eigenes Zeichen (Rot ▲, Gelb ◆, Grün ✓). */
 .st-pill.rot::before, .st-pill.gelb::before, .st-pill.gruen::before{width:auto; height:auto; background:none; font-size:10px; line-height:1;}
-.st-pill.rot::before{content:"\\25B2";} .st-pill.gelb::before{content:"\\25C6";} .st-pill.gruen::before{content:"\\2713";}
+/* Das Zeichen ist Zierde, der Text trägt die Aussage: erst ohne, dann mit leerem Alternativtext (Vorleser lesen es nicht mit). */
+.st-pill.rot::before{content:"\\25B2"; content:"\\25B2" / "";} .st-pill.gelb::before{content:"\\25C6"; content:"\\25C6" / "";} .st-pill.gruen::before{content:"\\2713"; content:"\\2713" / "";}
 /* Intelligence (Referenz 00) — nur bei wirksamem Planer (startkacheln.jsx); daneben wird „Prüfung“ schmaler. */
 .st-intelligence{grid-column:span 4;} .st-bento.mit-intelligence .st-pruefung{grid-column:span 3;}
 .st-intelligence .st-ava{margin-left:0; flex:none; background:var(--st-still); color:var(--st-text); box-shadow:none;}
@@ -183,7 +184,6 @@ html[data-v4-app] .st-k, html[data-v4-app] .st-aktion, html[data-v4-app] .mk-k{b
 @media screen and (forced-colors:none){
   @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
     html[data-v4-app] .sw-root:not(.feldmodus) :is(.st-k, .st-aktion, .mk-k){position:relative; isolation:isolate;
-      background-color:transparent;
       background-image:radial-gradient(ellipse 128px 70px at 88% 0%, var(--c15-glanz), transparent), var(--c15-glas-stark);
       border-color:var(--c15-licht); box-shadow:var(--c15-kante), var(--c15-tiefe);
       -webkit-backdrop-filter:var(--c15-filter); backdrop-filter:var(--c15-filter);}
@@ -281,7 +281,7 @@ html[data-v4-app] .m-blatt{overscroll-behavior:contain;}
 html[data-v4-app] .th-heldknopf:focus-visible{outline-color:var(--v4-akzent-auf-dunkel);}
 /* Die Heute-Karte (.st-held) ist seit Crystal 1.5 Glas wie die übrigen Kacheln: Fokus im Fokuston des Themas (kein Akzent auf Dunkel mehr);
    .btn:focus-visible hat dieselbe Spezifität, daher eigene Zeile. */
-html[data-v4-app] .st-held:focus-visible, html[data-v4-app] .st-held :focus-visible, html[data-v4-app] .st-held .btn:focus-visible{outline-color:var(--v4-focus);}
+html[data-v4-app] .st-held:focus-visible, html[data-v4-app] .st-held :focus-visible, html[data-v4-app] .st-held .btn:focus-visible{outline-color:var(--v4-focus); box-shadow:0 0 0 var(--v4-fokus-abstand) var(--v4-focus-innen);}
 .th-heldknopf .th-weiter{display:flex; align-items:center; gap:4px; margin-top:10px; font-size:13px; font-weight:600;}
 .th-aktion{width:100%; min-height:50px; border-radius:var(--v4-r-gross); font-size:15.5px;}
 .th-frage{font-size:14px; line-height:1.5;}

@@ -121,6 +121,16 @@ describe("Stil: Container-Query, Touch, Modi, 320 px, nur Variablen", () => {
     expect(stil).toMatch(/\.c15-stufe-inhalt \.filterleiste\{[^}]*flex-wrap:wrap/);
     expect(stil).not.toMatch(/(^|[;{ ])(min-)?width:\d{3,}px/);
   });
+  it("Klebende Planspalte und Kopfzeilen deckend (QS-Opus B5): Variable = Flächenfarbe, alle klebenden Zellen nutzen sie", () => {
+    expect(stil).toMatch(/\.c15-plan table, \.c15-wochen\{--c15-plan-fix:var\(--v4-flaeche\);\}/);
+    expect(stil).not.toMatch(/--c15-plan-fix:\s*(transparent|none|inherit)/);
+    for (const d of ["src/ansichten/monatsplan.jsx", "src/ansichten/monatsplan-personen.jsx"]) {
+      const q = lies(d);
+      const klebend = q.match(/position: "sticky"[^}]*?background: ("[^"]*"|[^,]+),/g) || [];
+      expect(klebend.length, d).toBeGreaterThan(0);
+      for (const k of klebend) expect(k, d).toContain('var(--c15-plan-fix, var(--v4-flaeche))');
+    }
+  });
   it("nur Variablen: kein Hex, kein rgb/hsl, Rundungen als Stufe", () => {
     expect(stil).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
     for (const r of stil.matchAll(/border-radius:([^;}]+)[;}]/g))
