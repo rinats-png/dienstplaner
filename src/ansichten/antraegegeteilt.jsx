@@ -167,7 +167,7 @@ export function AntraegeGeteilt({ sitz, akt }) {
                           <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
                             {st.noetig > 1 && (
                               <Pill size="sm" tone={st.erteilt ? "accent" : "warn"}>
-                                Stufe {st.erteilt + 1} von {st.noetig}</Pill>)}
+                                {!st.erteilt && <span aria-hidden="true" style={{ marginRight: 4 }}>◆</span>}Stufe {st.erteilt + 1} von {st.noetig}</Pill>)}
                             {darfIch ? (<>
                               <Btn size="sm" kind="ok" onClick={(ev) => einmal(ev, a.id, true)}>
                                 {st.noetig > 1 && st.offen > 1 ? "Mitzeichnen" : "Genehmigen"}</Btn>
@@ -198,17 +198,20 @@ export function AntraegeGeteilt({ sitz, akt }) {
                       outline: hervor ? `1.5px solid ${farbe}` : "none" }}>
                       <span style={{ fontSize: 12, color: C.dim, minWidth: 62, ...NUM }}>
                         ab {fKurz(w.von)}</span>
-                      {/* Auslastungsbalken */}
-                      <div style={{ flex: 1, minHeight: 22, borderRadius: "var(--v4-r-klein)", background: C.bg,
-                        position: "relative", overflow: "hidden" }}>
-                        <div style={{ position: "absolute", top: 0, bottom: 0, left: 0, width: `${Math.min(100, w.quote)}%`,
-                          background: `${farbe}2E`, borderRight: `2px solid ${farbe}`,
-                          transition: "width .25s" }} />
+                      {/* Auslastungsbalken: die Beschriftung steht über der Spur, nie auf der Marke (Crystal 1.5: kein Überlagern von
+                          Text und Strich); der Umbruch ist erlaubt, damit sie auch bei 320 px nicht überläuft. */}
+                      <div style={{ flex: 1, minWidth: 0 }}>
                         {/* Hervorgehobene Woche: zusätzlich der Wert MIT dem markierten Antrag — die Zahl davor
                             rechnet nur mit angehakten Anträgen und zeigte sonst „0 %“ in genau der Woche des Antrags. */}
-                        <span style={{ position: "relative", display: "block", padding: "3px 8px", fontSize: 11.5,
-                          color: C.dim, ...NUM }}>{abwesendText(w)} abwesend
+                        <span style={{ display: "block", padding: "0 2px 4px", fontSize: 11.5, lineHeight: 1.3,
+                          color: C.dim, overflowWrap: "anywhere", ...NUM }}>{abwesendText(w)} abwesend
                           {hervor && mitMarkiert && ` · mit Antrag ${abwesendText(wochenQuote(m, w.von, mitMarkiert))}`}</span>
+                        <div style={{ height: 12, borderRadius: "var(--v4-r-klein)", background: C.bg,
+                          position: "relative", overflow: "hidden" }}>
+                          <div style={{ position: "absolute", top: 0, bottom: 0, left: 0, width: `${Math.min(100, w.quote)}%`,
+                            background: `${farbe}2E`, borderRight: `2px solid ${farbe}`,
+                            transition: "width .25s" }} />
+                        </div>
                       </div>
                       <span style={{ minWidth: 66, textAlign: "right", fontSize: 12, fontWeight: 600,
                         color: w.stand === "kippt" ? C.danger : w.stand === "eng" ? C.warn : C.dim, ...NUM }}>

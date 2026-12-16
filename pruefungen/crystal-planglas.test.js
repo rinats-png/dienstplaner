@@ -12,7 +12,7 @@
    Keine Uhr, kein Netz.
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { C, C_DUNKEL, C_HELL } from "../src/farben.js";
@@ -85,16 +85,67 @@ describe("PlanGlas im Monatsplan: Tastaturgitter und Struktur bleiben", () => {
       bes: Object.fromEntries(["2026-11-01", "2026-11-02"].map((d) => [d, {}])), lage: { tage: [] } }));
     expect(w).toContain("c15-wochen");
   });
+  it("Absatz am Wochenplan: am Rechner sitzt die Wochenwahl in derselben Stufe (eine Form), auf dem Telefon nicht", () => {
+    const wl = (stufe) => renderToStaticMarkup(h(WL.Wochenliste, { sitz: sitzVon(lindenhof(), "leitung"), ym, oeffneTag() {},
+      bes: Object.fromEntries(["2026-11-01", "2026-11-02"].map((d) => [d, {}])), lage: { tage: [] }, stufe }));
+    const breit = wl(true);
+    expect(breit).toMatch(/class="c15-plan"[\s\S]*class="c15-stufe"[\s\S]*class="c15-wnav"[\s\S]*davor[\s\S]*danach[\s\S]*class="c15-wochen"/);
+    expect(breit).toContain('aria-label="Woche wählen"');
+    expect(breit).toContain('<path class="c15-stufe-kante"');
+    expect(wl(false)).not.toContain('class="c15-stufe"');
+    expect(lies("src/ansichten/monatsplan.jsx")).toMatch(/<Wochenliste [^>]*stufe=\{!schmal\}/);
+    expect(planGlasStil()).toMatch(/\.c15-stufe \+ \.c15-wochen > \.karte:first-child, \.c15-stufe \+ \.st-k\{border-top-left-radius:0;\}/);
+  });
+  it("Kapazitätsliste (Anträge): Beschriftung über der Spur statt auf der Marke; Stufe-Marke (Gelb) mit Zeichen und Text", () => {
+    const q = lies("src/ansichten/antraegegeteilt.jsx");
+    const beschr = q.indexOf("abwesend\n"); const spur = q.indexOf("borderRight: `2px solid ${farbe}`");
+    expect(beschr).toBeGreaterThan(0); expect(spur).toBeGreaterThan(beschr);   // erst Text, dann Spur mit Marke
+    expect(q).not.toMatch(/position: "relative", display: "block", padding: "3px 8px"/);   // alte Überlagerung
+    expect(q).toMatch(/overflowWrap: "anywhere"/);
+    expect(q).toMatch(/<span aria-hidden="true"[^>]*>◆<\/span>\}Stufe \{st\.erteilt \+ 1\} von/);
+  });
   it("WochenGlas trägt nur Stil und Spalte", () => {
     const html = renderToStaticMarkup(h(WochenGlas, null, h("p", null, "x")));
     expect(html).toContain('class="c15-wochen"'); expect(html).toContain("<style>");
   });
 });
 
+describe("Absatz: eine Form an genau drei Orten (Betreiberentscheidung 16.12.)", () => {
+  const alle = (dir) => readdirSync(new URL(`../${dir}`, import.meta.url)).flatMap((n) => {
+    const rel = `${dir}/${n}`; return statSync(new URL(`../${rel}`, import.meta.url)).isDirectory() ? alle(rel) : [rel]; });
+  const quellen = alle("src").filter((d) => /\.(jsx?|css)$/.test(d));
+  it("Stufe und Absatzkontur kommen nur im Baustein und an den drei Orten vor (Monatsplan, Wochenplan, Startkarte)", () => {
+    const nutzer = quellen.filter((d) => /<PlanGlas|c15-stufe(?![-\w])|c15-kompakt/.test(lies(d))).sort();
+    expect(nutzer).toEqual(["src/ansichten/monatsplan.jsx", "src/ansichten/wochenliste.jsx", "src/crystal15/PlanGlas.jsx", "src/komponenten/startkacheln.jsx"]);
+    // keine zweite Kontur: die auslaufende Kurve (SVG-Pfad) gibt es nur einmal
+    const kurven = quellen.filter((d) => /C53 \.8 32 99\.2/.test(lies(d)));
+    expect(kurven).toEqual(["src/crystal15/PlanGlas.jsx"]);
+    expect((lies("src/crystal15/PlanGlas.jsx").match(/C53 \.8 32 99\.2/g) || []).length).toBe(2);   // Fläche und Kante derselben Kurve
+  });
+  it("die Eckenform (oben links groß, übrige 0) steht nur in der Absatzfunktion; beide Hüllen nutzen sie", () => {
+    const q = lies("src/crystal15/PlanGlas.jsx");
+    expect((q.match(/var\(--c15-radius, var\(--v4-r-gross\)\) 0 0 0/g) || []).length).toBe(1);
+    expect(planGlasStil()).toMatch(/@container c15plan \(min-width: 970px\)\{/);
+    expect(planGlasStil()).toMatch(/@container c15kompakt \(min-width: 420px\)\{/);
+    for (const d of quellen.filter((x) => x !== "src/crystal15/PlanGlas.jsx")) expect(lies(d), d).not.toMatch(/var\(--c15-radius, var\(--v4-r-gross\)\) 0 0 0/);
+  });
+  it("Rückfälle der Form: forced-colors ohne Kontur, Druck (Startkarte bleibt sichtbar, ohne Kontur), reduzierte Transparenz flach", () => {
+    const stil = planGlasStil();
+    expect(stil).toMatch(/@media \(forced-colors:active\)\{\s*\.c15-stufe > svg\{display:none;\}/);
+    expect(stil).toMatch(/@media print\{[^\n]*\.c15-kompakt \.c15-stufe\{display:block;\}[^\n]*\.c15-kompakt \.c15-stufe > svg\{display:none;\}/);
+    expect(stil).toMatch(/prefers-reduced-transparency:reduce[\s\S]*\.c15-stufe[^{]*\{--c15-kopf:var\(--v4-flaeche\)/);
+    expect(stil).toMatch(/\.c15-stufe\{display:block; margin:0 0 12px;\}/);   // schmal: einfacher Block ohne Absatz
+    // Glasqualität der Stufe: Glanz + Innenkante nur im Glasmodus; Rückfälle ohne Verlauf (Kontrast/Transparenz), deckender Grund bleibt
+    expect(stil).toMatch(/\.sw-root:not\(\.feldmodus\) \.c15-stufe-inhalt\{\s*background-image:radial-gradient\([^;]*var\(--c15-glanz-hell\)[^}]*box-shadow:var\(--c15-kante\);\}/);
+    expect(stil).toMatch(/prefers-reduced-transparency:reduce[\s\S]*\.c15-stufe-inhalt\{background-image:none; box-shadow:none;\}/);
+    expect(stil).toMatch(/\.c15-stufe-inhalt\{[^}]*background:var\(--c15-kopf, var\(--v4-flaeche\)\)/);
+  });
+});
+
 describe("Stil: Container-Query, Touch, Modi, 320 px, nur Variablen", () => {
   it("Container-Query statt Fensterbreite für die Stufe; Stufe nur breit", () => {
     expect(stil).toMatch(/container-type:inline-size/);
-    expect(stil).toMatch(/@container c15plan \(min-width: ?970px\)\{[^@]*\.c15-stufe\{display:flex[^}]*width:88%/);
+    expect(stil).toMatch(/@container c15plan \(min-width: ?970px\)\{[^@]*\.c15-stufe\{position:relative; width:88%/);   // nur in der Hülle; schmal bleibt es ein Block
     expect(stil).toMatch(/\.c15-stufe > svg\{display:none;\}/);
     expect(stil).not.toMatch(/@media \(min-width/);
   });
