@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const VERZ = path.join(WURZEL, "werkzeug", "ausliefern");
-const MINDESTFAELLE = 81;
+const MINDESTFAELLE = 84;
 
 describe("Auslieferungsvorlage", () => {
   it("Vorlage, Generator und Attrappentest liegen vor", () => {
@@ -91,34 +91,50 @@ describe("Zugangssperre in der Erfolgskontrolle (BL-K1-15)", () => {
     expect(await sperrAbfrage(js, "", { ohneServer: true }), "Server nicht erreichbar").toBe("ZUGANG UNKLAR");
   }, 120000);
 
-  it("die Logmuster erkennen jede geschlossene Sperre aus server.mjs und nicht den Erstinbetriebnahme-Hinweis", () => {
+  it("die Logmuster trennen geschlossene Sperren (R0) von Warnungen ohne Sperre (nur Vermerk) und erkennen nicht den Erstinbetriebnahme-Hinweis (BE-E9b, Entscheidung 10b)", () => {
     const muster = new RegExp(konstante(VORLAGE(), "SPERRMUSTER"));
+    const warnmuster = new RegExp(konstante(VORLAGE(), "WARNMUSTER"));
     const server = ["server.mjs", "server/lib/widerrufstand.mjs"].map((f) => readFileSync(path.join(WURZEL, f), "utf8")).join("\n");
     const zeilen = {
       geschlossen: ["ALARM Widerrufstand: Rücksprung erkannt oder nicht ausgeschlossen (Quelle x, 1 Einträge fehlen).", "ALARM Widerrufstand: Sperre nach Rücksprung besteht fort (festgehalten, nicht freigegeben).",
         "FEHLER Widerrufstand: Rücksprungprüfung beim Start gescheitert (x).", "FEHLER Widerrufstand: 2 Raum/Räume nicht abgeglichen (1 nicht lesbar) und gesperrt", "FEHLER Widerrufstand: x Ruhe und Austritte aus dem Buch sind nicht angewandt.",
-        "WARNUNG Widerrufstand: x Einschränkungen der Ablage sind nicht ins Buch nachgetragen.", "FEHLER Rücksprung des Zustands: 3 Einträge der letzten Buchsicherung fehlen (codes).",
-        "FEHLER Rücksprungprüfung des Zustands: x — Ablösebuch antwortet 503", "WARNUNG Rücksprungprüfung des Zustands: x", "WARNUNG Widerrufbuch: x Bis zur Klärung gilt kein Zugangscode",
+        "FEHLER Rücksprung des Zustands: 3 Einträge der letzten Buchsicherung fehlen (codes).",
+        "FEHLER Rücksprungprüfung des Zustands: x — Ablösebuch antwortet 503", "WARNUNG Widerrufbuch: x Bis zur Klärung gilt kein Zugangscode",
         "WARNUNG Konto-Widerrufbuch: x Bis zur Klärung gilt kein Konto-Zugang", "FEHLER Löschbuch: 1 Raum/Räume nicht freigegeben (Buch nicht prüfbar)"],
+      /* Warnungen ohne geschlossene Sperre: nur vermerken, den Dienst nicht anhalten */
+      warnung: ["WARNUNG Widerrufstand: x Einschränkungen der Ablage sind nicht ins Buch nachgetragen.", "WARNUNG Widerrufstand: Hinweis nicht eingeordnet (x)",
+        "WARNUNG Widerrufstand: Rücksprungprüfung gescheitert (x); 1 in Folge.", "ALARM Widerrufstand: laufende Rücksprungprüfung seit 3 Durchgängen nicht möglich (x). Höchststand und Buchlinie werden nicht verglichen; keine Sperre",
+        "WARNUNG Rücksprungprüfung des Zustands: x", "WARNUNG Widerrufbuch: x Das Buch ist prüfbar: Was darin steht, bleibt abgewiesen. Die Ablage ist aber NICHT nachgezogen",
+        "WARNUNG Konto-Widerrufbuch: 2 Konto/Konten trugen ein abgelöstes Passwort (Rücksprung) — Passwort zurückgesetzt", "WARNUNG Konto-Widerrufbuch: 1 Konto/Konten mit Pflicht-Faktor ohne Faktor in der Ablage — Anmeldung gesperrt (403)",
+        "WARNUNG Konto-Widerrufbuch: x Das Buch ist prüfbar: Was darin steht, bleibt abgewiesen. Die Ablage ist aber NICHT nachgezogen"],
       unbedenklich: ["ALARM Widerrufstand (Hinweis, keine Sperre): Höchststand fehlt in Ablage und Zustand (Erstinbetriebnahme)", "Widerrufstand: 3 Zugänge ruhend gesetzt, 1 Personen mit Austritt beendet",
         "Widerrufbuch: 12 Einträge, 0 aus der Ablage eingesammelt, 0 in der Ablage nachgezogen, 0 Marken, 0 Regime-Marken angelegt", "Löschbuch: 3 Räume geprüft, 0 Löschungen nach Wiederherstellung angewandt", "Server lauscht auf Port 3000"],
     };
     for (const z of zeilen.geschlossen) expect(muster.test(z), z).toBe(true);
-    for (const z of zeilen.unbedenklich) expect(muster.test(z), z).toBe(false);
-    /* Abgleich mit server.mjs: jede Logzeile "ALARM Widerrufstand", die kein Hinweis ist, und jede FEHLER-/WARNUNG-Zeile der Bücher steht im Muster */
+    for (const z of zeilen.warnung) { expect(muster.test(z), `Warnung ohne Sperre löst R0 aus: ${z}`).toBe(false); expect(warnmuster.test(z), `Warnung nicht erkannt: ${z}`).toBe(true); }
+    for (const z of zeilen.unbedenklich) { expect(muster.test(z), z).toBe(false); expect(warnmuster.test(z), z).toBe(false); }
+    /* Abgleich mit server.mjs: jede Logzeile "ALARM Widerrufstand", die kein Hinweis ist, und jede FEHLER-/WARNUNG-Zeile der Bücher steht in einem der beiden Muster */
     let gefunden = 0;
     for (const m of server.matchAll(/(?:ALARM|FEHLER|WARNUNG) (?:Widerrufstand|Widerrufbuch|Konto-Widerrufbuch|Rücksprung[a-zü]*(?: des Zustands)?|Löschbuch)[^`"]{0,40}/g)) {
       const text = m[0];
-      if (/\(Hinweis, keine Sperre\)/.test(text)) { expect(muster.test(text), text).toBe(false); continue; }
-      expect(muster.test(text), `server.mjs-Zeile nicht im Muster: ${text}`).toBe(true);
+      if (/\(Hinweis, keine Sperre\)/.test(text)) { expect(muster.test(text) || warnmuster.test(text), text).toBe(false); continue; }
+      expect(muster.test(text) || warnmuster.test(text), `server.mjs-Zeile in keinem Muster: ${text}`).toBe(true);
       gefunden++;
     }
     expect(gefunden, "Abgleich mit server.mjs und widerrufstand.mjs findet die Zeilen (nicht still leer)").toBeGreaterThanOrEqual(20);
     expect(server, "widerrufstand.mjs: die laufende Prüfung meldet mit ALARM/WARNUNG Widerrufstand").toMatch(/WARNUNG Widerrufstand: Rücksprungprüfung gescheitert/);
-    /* Mutation jeder Alternative des Musters: Fällt eine weg, muss mindestens eine Zeile der Liste „geschlossen“ unerkannt bleiben (Opus O17) */
+    /* Die Zeilen, die den Zugang schließen (Bis zur Klärung ...), stehen so im Server: Wird der Text geändert, würden sie unbemerkt zu Warnungen */
+    expect(server).toMatch(/WARNUNG Widerrufbuch: \$\{grund\} Bis zur Klärung gilt kein Zugangscode/);
+    expect(server).toMatch(/WARNUNG Konto-Widerrufbuch: \$\{grund\} Bis zur Klärung gilt kein Konto-Zugang/);
+    expect(server).toMatch(/Das Buch ist prüfbar: Was darin steht, bleibt abgewiesen/);
+    /* Mutation jeder Alternative des Musters: Fällt eine weg, muss mindestens eine Zeile der Liste „geschlossen“ unerkannt bleiben (Opus O17); ebenso für die Warnungen */
     for (const alt of konstante(VORLAGE(), "SPERRMUSTER").split("|")) {
       const ohne = new RegExp(konstante(VORLAGE(), "SPERRMUSTER").split("|").filter((x) => x !== alt).join("|"));
       expect(zeilen.geschlossen.some((z) => !ohne.test(z)), `Alternative „${alt}“ wird von keiner Zeile der Liste gebraucht`).toBe(true);
+    }
+    for (const alt of konstante(VORLAGE(), "WARNMUSTER").split("|")) {
+      const ohne = new RegExp(konstante(VORLAGE(), "WARNMUSTER").split("|").filter((x) => x !== alt).join("|"));
+      expect(zeilen.warnung.some((z) => !ohne.test(z)), `Warn-Alternative „${alt}“ wird von keiner Zeile der Liste gebraucht`).toBe(true);
     }
   });
 
@@ -144,13 +160,16 @@ describe("Zugangssperre in der Erfolgskontrolle (BL-K1-15)", () => {
       expect(rot, `Mutant "${name}" überlebt`).toBe(true);
     }
     const hinweis = "ALARM Widerrufstand (Hinweis, keine Sperre): Höchststand fehlt";
-    expect(new RegExp(muster.replace("ALARM Widerrufstand:", "ALARM Widerrufstand")).test(hinweis), "Mutant: Hinweis zählt als Sperre").toBe(true); // würde der Test oben melden
+    expect(new RegExp(muster.replace("ALARM Widerrufstand: Rücksprung erkannt|ALARM Widerrufstand: Sperre nach Rücksprung|", "ALARM Widerrufstand|")).test(hinweis), "Mutant: Hinweis zählt als Sperre").toBe(true); // würde der Test oben melden
+    expect(new RegExp(muster + "|" + konstante(text, "WARNMUSTER")).test("WARNUNG Widerrufstand: Rücksprungprüfung gescheitert (x); 1 in Folge."), "Mutant: Warnung zählt als Sperre").toBe(true); // würde der Test oben melden
     expect(new RegExp(muster.replace("FEHLER Widerrufstand|", "")).test("FEHLER Widerrufstand: x"), "Mutant: FEHLER Widerrufstand fehlt").toBe(false);
   }, 180000);
 
   it("die Vorlage wertet beide Kontrollen aus und bricht bei jeder Abweichung ab (kein Erfolg bei geschlossener oder unklarer Sperre)", () => {
     const t = VORLAGE();
-    expect(t).toMatch(/n=\$\(logzaehlen "\$SPERRMUSTER" "\$1"\)/);
+    expect(t).toMatch(/mapfile -t zs < <\(logzaehlen "\$SPERRMUSTER" "\$1" "\$WARNMUSTER"\)\n  n="\$\{zs\[0\]:-1\}"; w="\$\{zs\[1\]:-0\}"/);
+    expect(t, "Warnzeilen ohne Sperre werden nur vermerkt, sie setzen ok nicht").toMatch(/\[\[ "\$w" == 0 \]\] \|\| \{ meld "\$2 Warnzeilen im Log ohne geschlossene Sperre: \$w[^\n]*protokoll "WARNUNG: [^\n]*; \}/);
+    expect(t.match(/Warnzeilen im Log[^\n]*/)[0]).not.toMatch(/ok=1/);
     expect(t).toMatch(/\[\[ "\$x" == "ZUGANG OFFEN" \]\] \|\| \{ ok=1;/);
     expect(t).toMatch(/\[\[ "\$n" == 0 \]\] \|\| \{ ok=1; SPERRBEFUND="Log"; \}/);
     expect(t).toMatch(/docker exec -i "\$DIENST" node -e "\$SPERR_JS"/);
