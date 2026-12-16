@@ -2004,7 +2004,7 @@ function AppInnen() {
 
           <main className="bereich" id="inhalt" tabIndex={-1}
             aria-label={`Ansicht ${aktiveView}`}>
-          {!istBetreiber && <Testablauf mandant={sitz.mandant} darfEinrichten={darf(sitz, "org.edit")} />}
+          {!istBetreiber && SP.zugangsdaten()?.demo !== true && <Testablauf mandant={sitz.mandant} darfEinrichten={darf(sitz, "org.edit")} />}
           <Offlineleiste lage={offline} m={sitz.mandant} ym={ym} />
           {nichtGespeichertLeiste}
           {!istBetreiber && <StempelHinweis />}
