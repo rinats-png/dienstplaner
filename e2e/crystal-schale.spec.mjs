@@ -36,7 +36,7 @@ const zustand = (page) => page.evaluate(() => {
     bereicheInLeiste: leiste.querySelectorAll('nav[aria-label="Bereiche"]').length,
     unterleiste: document.querySelectorAll(".unterleiste").length,
     schubladeLinks: document.querySelectorAll(".seitenleiste .slink").length,
-    pillen: [...document.querySelectorAll(".seitenleiste .bpille")].map((b) => (b.textContent || "").trim()),
+    pillen: [...document.querySelectorAll(".seitenleiste .bpille")].map((b) => (b.querySelector(".bname").textContent || "").trim()),
     gemerkt: localStorage.getItem("centric.seitenleiste"),
     inhaltLinks: Math.round(document.querySelector(".inhalt").getBoundingClientRect().left),
   };
@@ -207,6 +207,49 @@ test.describe("Crystal 1.5 Schale: Seitenleiste ein- und ausklappbar, Navigation
         expect(f.breite, `${ziel}: Ringbreite`).toBeGreaterThanOrEqual(2);
         expect(f.schatten, `${ziel}: innerer Ring`).not.toBe("none");
         expect(f.schatten, `${ziel}: innerer Ring in anderer Farbe als der Fokusring`).not.toContain(f.farbe);
+      }
+    });
+  }
+
+  for (const [thema, system] of THEMEN) {
+    test(`${thema}: eingeklappt überdeckt das Zählerabzeichen das Symbol nicht und bleibt lesbar (>= 4,5:1)`, async ({ page }, testInfo) => {
+      test.skip(testInfo.project.name !== PROJEKT, "einmal je Lauf; die Breiten stellt die Spec selbst ein");
+      await page.setViewportSize(BREIT);
+      await page.emulateMedia({ colorScheme: system });
+      await page.addInitScript((w) => { try { localStorage.setItem("centric.thema", w); localStorage.setItem("centric.seitenleiste", "zu"); } catch { /* ohne Speicher */ } }, thema);
+      await anmelden(page, "leitung");
+      await expect(page.locator(".sw-root.leiste-zu")).toHaveCount(1);
+      /* Je Bereich ein Abzeichen in beiden Tönen mit der längsten Anzeige („99+“); echte Zähler hängen von den Daten ab. */
+      const m = await page.evaluate(() => {
+        const aus = [];
+        document.querySelectorAll(".seitenleiste .bpille").forEach((p, i) => {
+          p.querySelectorAll(".bzahl").forEach((z) => z.remove());
+          const z = document.createElement("span");
+          z.className = i % 2 ? "bzahl warn" : "bzahl";
+          z.innerHTML = '<span aria-hidden="true">99+</span>';
+          p.appendChild(z);
+          const zr = z.getBoundingClientRect(), sr = p.querySelector("svg").getBoundingClientRect(), pr = p.getBoundingClientRect();
+          const c = getComputedStyle(z);
+          aus.push({
+            ueber: !(zr.right <= sr.left || zr.left >= sr.right || zr.bottom <= sr.top || zr.top >= sr.bottom),
+            ausserhalb: zr.right > document.querySelector(".seitenleiste").getBoundingClientRect().right || zr.top < document.querySelector(".seitenleiste").getBoundingClientRect().top,
+            breite: Math.round(zr.width), hoehe: Math.round(zr.height), fg: c.color, bg: c.backgroundColor,
+            leiste: getComputedStyle(document.querySelector(".seitenleiste")).backgroundColor, ecke: zr.top <= pr.top + 4,
+          });
+        });
+        return aus;
+      });
+      expect(m.length).toBeGreaterThan(3);
+      for (const a of m) {
+        expect(a.ueber, "Abzeichen überdeckt das Symbol").toBe(false);
+        expect(a.ausserhalb, "Abzeichen ragt aus der Leiste").toBe(false);
+        expect(a.ecke, "Abzeichen sitzt oben an der Pille").toBe(true);
+        expect(a.hoehe).toBeLessThanOrEqual(18);
+        expect(a.breite).toBeLessThanOrEqual(30);
+        /* Der Grund des Abzeichens kann durchscheinen: erst über die Leiste, dann (bei Glas) über den dunklen Seitenleistenton mischen. */
+        const leiste = lies(a.leiste).rgb;
+        const grund = mische(lies(a.bg), leiste);
+        expect(verh(lies(a.fg).rgb, grund), `Kontrast ${a.fg} auf ${a.bg} über ${a.leiste}`).toBeGreaterThanOrEqual(4.5);
       }
     });
   }

@@ -135,7 +135,7 @@ describe("Bereichsleiste: jeder Bereich genau einmal, eingeklappt mit Namen", ()
   it("eingeklappt: derselbe Umfang, jede Pille trägt den Namen als Tooltip (title)", () => {
     const aus = leiste({});
     const zu = leiste({ zu: true });
-    for (const b of BEREICHE) expect(zu, b.label).toContain(`title="${b.label}"`);
+    for (const b of BEREICHE) expect(zu, b.label).toMatch(new RegExp(`title="${b.label}( \\(\\d+\\))?"`));
     expect(zaehle(zu, "<button")).toBe(zaehle(aus, "<button"));
     expect(zu.replace(/ title="[^"]*"/g, "")).toBe(aus);
   });
@@ -146,6 +146,28 @@ describe("Bereichsleiste: jeder Bereich genau einmal, eingeklappt mit Namen", ()
     const k = kopf({ breit: true, istBetreiber: true, bereiche: b, aktiveView: "meldungen" });
     for (const [, name] of NAV_BETREIBER) expect(k, name).toContain(name);
     for (const fehlend of ["Meldungen", "Rückmeldungen"]) expect(k).toContain(fehlend);
+  });
+});
+
+describe("Zählerabzeichen der eingeklappten Leiste: kompakt, überdeckt das Symbol nicht, voller Zähler bleibt", () => {
+  const gross = { zaehler: { antraege: 615 }, zaehlerWarn: { antraege: true } };
+  const css = rahmenStil().replace(/\/\*[\s\S]*?\*\//g, " ");
+  it("eingeklappt ab 100: sichtbar „99+“, der volle Zähler bleibt im Namen (Lesetext) und im Tooltip", () => {
+    const zu = leiste({ ...gross, zu: true });
+    expect(zu).toContain('<span class="bzahl warn"><span aria-hidden="true">99+</span><span class="bname">615</span></span>');
+    expect(zu).toMatch(/title="[^"]*\(615\)"/);
+  });
+  it("bis 99 und ausgeklappt steht die Zahl unverändert (keine gekürzte Anzeige, kein verdoppelter Text)", () => {
+    expect(leiste({ ...gross })).toContain('<span class="bzahl warn">615</span>');
+    expect(leiste({ zaehler: { antraege: 99 }, zaehlerWarn: {}, zu: true })).toContain('<span class="bzahl">99</span>');
+    expect(leiste({ zaehler: { antraege: 100 }, zaehlerWarn: {}, zu: true })).toContain("99+");
+  });
+  it("das Abzeichen sitzt oberhalb des Symbols in der Ecke (negativer Versatz), nicht über der Mitte", () => {
+    const m = /\.leiste-zu \.seitenleiste \.bereiche \.bpille \.bzahl\{([^}]*)\}/.exec(css);
+    expect(m, "Regel vorhanden").toBeTruthy();
+    expect(m[1]).toMatch(/top:-\d+px;/);
+    expect(m[1]).toMatch(/right:-\d+px;/);
+    expect(m[1]).toMatch(/pointer-events:none;/);
   });
 });
 

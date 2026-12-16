@@ -81,12 +81,18 @@ export function Bereichsleiste({ bereiche, aktiveView, zaehler, zaehlerWarn, onA
     <nav className="bereiche" aria-label="Bereiche">
       {bereiche.map((b) => {
         const aktiv = b.id === aktId;
+        const n = summe(b);
+        /* Eingeklappt ist das Abzeichen klein: ab 100 steht „99+“ (nur zum Sehen), der volle Zähler bleibt im Namen und im Tooltip. */
+        const kompakt = zu && n > 99;
         return (
           <button key={b.id} type="button" className={`bpille${aktiv ? " on" : ""}`}
-            aria-current={aktiv ? "page" : undefined} title={zu ? b.label : undefined} onClick={() => zuBereich(b)}>
+            aria-current={aktiv ? "page" : undefined} title={zu ? (n > 0 ? `${b.label} (${n})` : b.label) : undefined}
+            onClick={() => zuBereich(b)}>
             <Icon n={BEREICH_ICON[b.id] || "raster"} size={18} />
             <span className="bname">{b.label}</span>
-            <Zaehler n={summe(b)} warn={warnt(b)} klasse="bzahl" />
+            {kompakt
+              ? <span className={`bzahl${warnt(b) ? " warn" : ""}`}><span aria-hidden="true">99+</span><span className="bname">{n}</span></span>
+              : <Zaehler n={n} warn={warnt(b)} klasse="bzahl" />}
           </button>);
       })}
     </nav>);
