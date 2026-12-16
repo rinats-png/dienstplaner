@@ -56,41 +56,41 @@ export const V4_FARBEN = {
   /* Crystal 1.5 Light (Version 4). Werte aus dem Paket (Patch/vorschau), Abweichungen und Vorschläge: Abschnitt
      „Crystal-Wertwechsel“ im Kopf dieser Datei und die lokale Zuordnungstabelle alt -> neu (token-mapping.md, nicht im Repository). */
   hell: {
-    bg: "#f3e4d9", flaeche: "#fffaf6", flaecheStill: "#f5e6dc",
-    text: "#281610", dim: "#64483c", aus: "#796258",
+    bg: "#f0ece5", flaeche: "#fffbf5", flaecheStill: "#f5f1e9",
+    text: "#302721", dim: "#625950", aus: "#716459",
     akzentAufDunkel: "#ffcdab",                /* Akzent auf der dunklen Seitenleiste (sidebar), >= 3:1 dort */
-    line: "#ddc7ba", lineSoft: "#e9d8cd", lineStark: "#ae9384",
-    steuer: "#957a6c",                       /* Rand von Bedienelementen, >= 3:1 */
-    accent: "#933c16", accentHi: "#a83e0d", accentDeep: "#62230d",
-    accentLight: "#ffe0c9", aufAkzent: "#fffdfb",
-    marke: "#a44317",
+    line: "#d7cdc0", lineSoft: "#e3dbd0", lineStark: "#a38976",
+    steuer: "#927763",                       /* Rand von Bedienelementen, >= 3:1 */
+    accent: "#97462f", accentHi: "#823b2a", accentDeep: "#5c2a1d",
+    accentLight: "#f7dece", aufAkzent: "#fffcf8",
+    marke: "#a74d31",
     /* Signal (Rot = kritisch/Unterbesetzung, Gelb = Prüfbedarf, Grün = erfüllt, Info neutral): eigene Töne, im Farbton vom
        Kupfer-Akzent getrennt (Vorschlag zur Sichtabnahme; Paketwerte: warn #764800, danger #a51f28 lagen 17 bis 28 Grad am Akzent). */
-    ok: "#0e653f", warn: "#69580d", danger: "#a6204b", info: "#016172",
-    okLight: "#d8f3df", warnLight: "#fff0b3", dangerLight: "#ffdde3", infoLight: "#d7eef2",
-    focus: "#2f56a1", focusInnen: "#fffaf6",   /* Fokusring bewusst blau (eigener Ton, Betreiberentscheidung DS-F1 A), innen ein zweiter Ring in focusInnen: auf Akzent-, Glas- und dunklen Flächen trägt mindestens einer der beiden >= 3:1 (Vorschlag zur Sichtabnahme) */
-    sidebar: "#3d211b", sidebarTief: "#241317",
+    ok: "#397659", warn: "#69580d", danger: "#a6204b", info: "#147077",
+    okLight: "#e6f2e8", warnLight: "#fff1cd", dangerLight: "#ffeaec", infoLight: "#e1eeec",
+    focus: "#006d91", focusInnen: "#fffbf5",   /* Fokusring: eigener Blauton (DS-F1 A), mindestens 25 Grad von Kupfer-Akzent, Gelb und den Schichtfarben (Früh 30 Grad), innen ein zweiter Ring in focusInnen (auf Akzent-, Glas- und dunklen Flächen trägt mindestens einer der beiden >= 3:1); Vorschlag zur Sichtabnahme */
+    sidebar: "#321c16", sidebarTief: "#281711",
     /* Schicht: Früh Blau wie bisher; Nacht Violett (Farbton 292 statt 285, 33 Grad von Früh); Spät Pflaume statt Orangebraun
        (Orangebraun = Akzent). Vorschlag zur Sichtabnahme. */
     frueh: "#1f4e99", fruehFlaeche: "#dfeafb", spaet: "#854078", spaetFlaeche: "#f7e3f0",
     nacht: "#6049a3", nachtFlaeche: "#e8e2fa",
-    akzent1: "#ffe0c9", akzent2: "#efe0d4", akzent3: "#e9e4f5", akzent4: "#dcebf2", akzent5: "#dcefe3",
+    akzent1: "#f7dece", akzent2: "#efe0d4", akzent3: "#e9e4f5", akzent4: "#dcebf2", akzent5: "#dcefe3",
   },
   /* Crystal 1.5 Midnight Amber (Version 4). */
   dunkel: {
     bg: "#060b13", flaeche: "#101b2c", flaecheStill: "#18263c",
-    text: "#f7f9ff", dim: "#c2cede", aus: "#a0b0c9",
+    text: "#f7f9ff", dim: "#c2cede", aus: "#adbed4",
     akzentAufDunkel: "#ffda8b",
     line: "#34455d", lineSoft: "#24344a", lineStark: "#5b7598",
     steuer: "#8199bb",                       /* Bedienrand vor der Trennlinie */
     accent: "#ffd88c", accentHi: "#ffe4b4", accentDeep: "#ffb56a",
     accentLight: "#33241a", aufAkzent: "#101520",
     marke: "#ffb066",
-    /* Signal: kräftige Töne statt der Pastelle des Pakets (ok #baffd1, warn #ffea8b, danger #ffd1c9 waren Tönungen;
-       warn lag 14 Grad, focus 2 Grad am Akzent #ffd88c). Vorschlag zur Sichtabnahme. */
-    ok: "#62d99c", warn: "#ecee55", danger: "#ff7d76", info: "#70cce0",
+    /* Signal: ok #9df6c3 und danger #ffacaa wie das Paket der App (midnight.css); warn #ecee55 statt #ffea8b (lag 14 Grad am Akzent
+       #ffd88c, jetzt 27 Grad); focus #73d3f1 statt #ffda8b (2 Grad am Akzent, DS-F1 A). Vorschlag zur Sichtabnahme. */
+    ok: "#9df6c3", warn: "#ecee55", danger: "#ffacaa", info: "#76c7ce",
     okLight: "#082419", warnLight: "#3b3611", dangerLight: "#521f29", infoLight: "#12343f",
-    focus: "#8dc2ff", focusInnen: "#060b13",
+    focus: "#75caf2", focusInnen: "#060b13",
     sidebar: "#111e2f", sidebarTief: "#080c13",
     frueh: "#a2c3f6", fruehFlaeche: "#16243a", spaet: "#f08cc4", spaetFlaeche: "#3a1b31",
     nacht: "#beb2f6", nachtFlaeche: "#231e3c",
@@ -101,7 +101,7 @@ export const V4_FARBEN = {
 /* Glas: nur für Navigation, Dialoge und Karten (Referenz --glas). `grund` ist
    die opake Rückfalloberfläche (kein backdrop-filter, reduzierte Transparenz). */
 export const V4_GLAS = {
-  hell: { flaeche: "rgba(255,250,246,.83)", rand: "rgba(87,42,18,.18)", grund: "#fffaf6" },
+  hell: { flaeche: "rgba(255,251,245,.83)", rand: "rgba(87,42,18,.18)", grund: "#fffbf5" },
   dunkel: { flaeche: "rgba(16,27,44,.84)", rand: "rgba(213,230,255,.28)", grund: "#101b2c" },
   weichzeichner: "19px",
 };
@@ -219,12 +219,12 @@ export const V4_FARBGRUPPEN = {
    `grund` nach (schlechtester Fall), nicht nur über der Grundfarbe. */
 export const V4_CRYSTAL = {
   hell: {
-    grund: "radial-gradient(ellipse at 86% 16%, #ffb68495, transparent 37%), radial-gradient(ellipse at 6% 79%, #cbd9ee, transparent 48%), linear-gradient(152deg, #e1e6f4, #f8eae1 49%, #f0b793)",
-    grundStuetzen: ["#cbd9ee", "#e1e6f4", "#f8eae1", "#f0b793"],
+    grund: "radial-gradient(ellipse at 86% 16%, #ffc8a666, transparent 37%), radial-gradient(ellipse at 6% 79%, #cbd9ee, transparent 48%), linear-gradient(152deg, #e1e6f4, #f8eae1 49%, #f4c9ae)",
+    grundStuetzen: ["#cbd9ee", "#e1e6f4", "#f8eae1", "#f4c9ae"],
     glas: "radial-gradient(ellipse 52% 64% at 92% 6%, #fffef888, transparent), linear-gradient(138deg, #fffdfaeb, #fffcf8aa 58%, #fff5eece)",
     glasLeicht: "linear-gradient(138deg, #fffdfa99, #fffcf866 58%, #fff5ee80)",
     glasStark: "linear-gradient(138deg, #fffdfaf5, #fffcf8e6 58%, #fff5eef0)",
-    licht: "#fffffff0", kopf: "#fffaf6d9",
+    licht: "#fffffff0", kopf: "#fffbf5d9",
     kante: "inset 1px 1.5px 2px #fffffff2, inset -1px -1px 2px #ffecda",
     tiefe: "0 2px 4px #69320e10, 0 13px 32px #95462018",
     kantenverlauf: "linear-gradient(135deg, #ffffffd9, #ffffff00 38%, #ffd9b866 72%, #ffffffa6)",
@@ -277,8 +277,8 @@ export const V4_MODI = {
         text: "#ffffff", dim: "#d9e2f0", aus: "#b4c2d8",
         line: "#66748a", lineSoft: "#66748a", lineStark: "#8fa3c0", steuer: "#9bb0cf",
         accent: "#ffe0a0", accentHi: "#fff0cf", accentDeep: "#ffc680", aufAkzent: "#060b13", marke: "#ffbe80",
-        ok: "#7ae8b0", warn: "#f4f56a", danger: "#ffa5a0", info: "#8fdcee",
-        focus: "#b3d7ff", focusInnen: "#060b13",
+        ok: "#b5fad4", warn: "#f4f56a", danger: "#ffc2c0", info: "#9ad9df",
+        focus: "#a8dcff", focusInnen: "#060b13",
         frueh: "#b4d0fa", spaet: "#f5a4d2", nacht: "#cdc4f9",
       },
     },

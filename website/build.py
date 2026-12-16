@@ -2865,33 +2865,25 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px soli
 # ════════════════════════════════════════════════════════════════════════════
 V4_FARBEN = {
     "hell": {
-        "bg": "#f3e4d9", "flaeche": "#fffaf6", "flaecheStill": "#f5e6dc",
-        "text": "#281610", "dim": "#64483c", "aus": "#796258",
-        "akzentAufDunkel": "#ffcdab",
-        "line": "#ddc7ba", "lineSoft": "#e9d8cd", "lineStark": "#ae9384",
-        "steuer": "#957a6c",
-        "accent": "#933c16", "accentHi": "#a83e0d", "accentDeep": "#62230d",
-        "accentLight": "#ffe0c9", "aufAkzent": "#fffdfb",
-        "warn": "#69580d", "warnLight": "#fff0b3",
-        "focus": "#2f56a1",
-        "sidebar": "#3d211b", "sidebarTief": "#241317",
-        "frueh": "#1f4e99", "spaet": "#854078", "nacht": "#6049a3",
+        "bg": "#f0ece5", "flaeche": "#fffbf5", "flaecheStill": "#f5f1e9", "text": "#302721",
+        "dim": "#625950", "aus": "#716459", "akzentAufDunkel": "#ffcdab", "line": "#d7cdc0",
+        "lineSoft": "#e3dbd0", "lineStark": "#a38976", "steuer": "#927763", "accent": "#97462f",
+        "accentHi": "#823b2a", "accentDeep": "#5c2a1d", "accentLight": "#f7dece",
+        "aufAkzent": "#fffcf8", "warn": "#69580d", "warnLight": "#fff1cd", "focus": "#006d91",
+        "sidebar": "#321c16", "sidebarTief": "#281711", "frueh": "#1f4e99", "spaet": "#854078",
+        "nacht": "#6049a3",
     },
     "dunkel": {
-        "bg": "#060b13", "flaeche": "#101b2c", "flaecheStill": "#18263c",
-        "text": "#f7f9ff", "dim": "#c2cede", "aus": "#a0b0c9",
-        "akzentAufDunkel": "#ffda8b",
-        "line": "#34455d", "lineSoft": "#24344a", "lineStark": "#5b7598",
-        "steuer": "#8199bb",
-        "accent": "#ffd88c", "accentHi": "#ffe4b4", "accentDeep": "#ffb56a",
-        "accentLight": "#33241a", "aufAkzent": "#101520",
-        "warn": "#ecee55", "warnLight": "#3b3611",
-        "focus": "#8dc2ff",
-        "sidebar": "#111e2f", "sidebarTief": "#080c13",
-        "frueh": "#a2c3f6", "spaet": "#f08cc4", "nacht": "#beb2f6",
+        "bg": "#060b13", "flaeche": "#101b2c", "flaecheStill": "#18263c", "text": "#f7f9ff",
+        "dim": "#c2cede", "aus": "#adbed4", "akzentAufDunkel": "#ffda8b", "line": "#34455d",
+        "lineSoft": "#24344a", "lineStark": "#5b7598", "steuer": "#8199bb", "accent": "#ffd88c",
+        "accentHi": "#ffe4b4", "accentDeep": "#ffb56a", "accentLight": "#33241a",
+        "aufAkzent": "#101520", "warn": "#ecee55", "warnLight": "#3b3611", "focus": "#75caf2",
+        "sidebar": "#111e2f", "sidebarTief": "#080c13", "frueh": "#a2c3f6", "spaet": "#f08cc4",
+        "nacht": "#beb2f6",
     },
 }
-V4_GLAS = {"hell": "rgba(255,250,246,.83)", "dunkel": "rgba(16,27,44,.84)"}
+V4_GLAS = {"hell": "rgba(255,251,245,.83)", "dunkel": "rgba(16,27,44,.84)"}
 V4_VERLAUF = {
     "hell": {"a": "rgba(255,181,125,.18)", "b": "rgba(215,155,130,.08)", "c": "rgba(120,169,231,.12)"},
     "dunkel": {"a": "rgba(116,172,255,.12)", "b": "rgba(255,161,66,.08)", "c": "rgba(48,86,138,.20)"},
