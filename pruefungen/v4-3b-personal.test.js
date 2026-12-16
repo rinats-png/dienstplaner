@@ -238,7 +238,7 @@ describe("A11Y-1: Arbeitstage und Nachtbalken der Personalakte", () => {
        V4-Tokens Version 2 (Designreferenz 2026-12-03): neu festgeschrieben, Schwellen unverändert erfüllt;
        Stand A11Y-1 war hell 10,61/4,14, dunkel 10,79/4,41. */
     /* Version 4 (Crystal 1.5): neu festgeschrieben (Version 3: hell 14,94/3,89, dunkel 12,89/4,58). */
-    expect(werte).toEqual({ hell: { haken: 12.51, balken: 3.84 }, dunkel: { haken: 11.98, balken: 5.93 } });
+    expect(werte).toEqual({ hell: { haken: 10.65, balken: 4.04 }, dunkel: { haken: 11.98, balken: 5.93 } });
   });
 });
 
@@ -354,7 +354,7 @@ describe("A11Y-2: Nachtbalken der Personalakte", () => {
        hell 4,14/7,36/14,74/7,55/1,78, dunkel 4,41/11,03/12,98/8,71/2,5. */
     expect(werte).toEqual({
       /* Version 4 (Crystal 1.5) neu festgeschrieben; Version 3: hell 3,89/5,91/17,7/10,42/1,52, dunkel 4,58/7,62/14,82/10,74/1,66. */
-      hell: { balken: 3.84, aktuell: 6.99, marker: 16.71, buchstabe: 7.99, aktuellGegenBalken: 1.82 },
+      hell: { balken: 4.04, aktuell: 6.3, marker: 14.17, buchstabe: 6.65, aktuellGegenBalken: 1.56 },
       dunkel: { balken: 5.93, aktuell: 12.72, marker: 16.42, buchstabe: 10.84, aktuellGegenBalken: 2.14 },
     });
   });

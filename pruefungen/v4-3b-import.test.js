@@ -263,8 +263,8 @@ describe("V4-3b Import: Farbe", () => {
     /* Version 4 (Crystal 1.5): neu festgeschrieben, der Vergleich „nicht schlechter als vorher“ oben gilt unverändert
        (dunkel: okLight dunkler gesetzt, damit der Haken 9,34 statt 8,82:1 erreicht). Version 3: hell 5,345/5,499/1,225/1,191,
        dunkel 8,829/9,263/1,119/1,067. */
-    expect(werte).toEqual({ hell: { vorher: 5.63, jetzt: 6.032, punktVorher: 1.219, punktJetzt: 1.138 },
-      dunkel: { vorher: 8.824, jetzt: 9.34, punktVorher: 1.112, punktJetzt: 1.051 } });
+    expect(werte).toEqual({ hell: { vorher: 4.276, jetzt: 4.663, punktVorher: 1.218, punktJetzt: 1.117 },
+      dunkel: { vorher: 12.139, jetzt: 12.849, punktVorher: 1.112, punktJetzt: 1.051 } });   // Crystal 1.5, Stufe b (Betreiberwerte hell): jetzt >= vorher, beide Themes
   });
 
   it("Ausnahmen: kein Token mit Fehlertönung hält den Kontrast; zulässig wären nur neutrale Flächen", () => {
@@ -281,7 +281,7 @@ describe("V4-3b Import: Farbe", () => {
          Kontrast jetzt auch dunkel, dangerLight (kräftiges Rot-Rosa statt Referenz-Tönung) dafür nicht mehr in beiden Themes.
          Strenger als zuvor: zulässig sind ausschließlich neutrale Flächen (kein Token mit Fehlertönung). */
       expect(zulaessig.filter((k) => !["bg", "flaeche", "aufAkzent"].includes(k)), `${x.wo}: nur neutrale Flächen`).toEqual([]);
-      expect(zulaessig, x.wo).toEqual(x.wo.startsWith("Prüfpunkt „nein“") ? ["bg", "flaeche", "aufAkzent"] : ["flaeche", "aufAkzent"]);
+      expect(zulaessig, x.wo).toEqual(["bg", "flaeche", "aufAkzent"]);
     }
   });
 });

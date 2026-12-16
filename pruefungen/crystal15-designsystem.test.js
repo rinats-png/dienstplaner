@@ -366,6 +366,8 @@ describe("Crystal-Glas: Text trägt über jedem Stützpunkt des Hintergrunds (sc
       }
       // Ein eigener Ton: weder Akzent/Marke (Kupfer, Amber) noch Warngelb
       for (const a of ["accent", "marke", "accentHi", "warn"]) expect(farbtonAbstand(f.focus, f[a]), `focus/${a}`).toBeGreaterThanOrEqual(MIN_ABSTAND.akzentSignal);
+      // und von den Schichtfarben (Früh-Blau lag beim ersten Vorschlag im selben Farbton)
+      for (const s of ["frueh", "spaet", "nacht"]) expect(farbtonAbstand(f.focus, f[s]), `focus/${s}`).toBeGreaterThanOrEqual(MIN_ABSTAND.schichtAndere);
     });
     it(`${t}: Akzent als Schrift auf der Glasfüllung >= 4,5:1 (Links und aktive Einträge auf Karten)`, () => {
       for (const grund of [...stuetzen, f.bg]) for (const fuell of lineareFarben(k.glasStark)) {
