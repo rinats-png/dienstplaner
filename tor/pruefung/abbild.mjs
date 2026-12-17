@@ -194,7 +194,7 @@ for (const [name, pfad, o, soll] of [
   ["Anmelden mit falschem Zugangscode", "/api/anmelden", { methode: "POST", rumpf: { zugangscode: "FALSCH-ABBILD-0000" } }, 401],
   ["Anmelden ohne Zugangscode", "/api/anmelden", { methode: "POST", rumpf: {} }, 400],
   ["Ausfallvorschlag ohne Sitzung (seit 17.12. eingehängt, Zugriff nur mit Sitzung)", "/api/ausfallvorschlag", { methode: "POST", rumpf: {} }, 401],
-  ["Erklärer ohne Sitzung (seit 17.12. eingehängt, Zugriff nur mit Sitzung)", "/api/erklaerer", {}, 401],
+  ["Erklärer ohne Sitzung (seit 17.12. eingehängt, Zugriff nur mit Sitzung)", "/api/erklaerer/status", {}, 401],
   ["Fragen an Daten ohne Sitzung (seit 17.12. eingehängt, Zugriff nur mit Sitzung)", "/api/fragendaten/status", {}, 401],
 ]) {
   const r = await roh(pfad, o);
