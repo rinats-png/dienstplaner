@@ -1,7 +1,7 @@
 /* ==========================================================================
    AUSFALL-VORSCHLAG — STAPEL (Punkt 11 im Kopf von server/lib/intelligence/funktionen/ausfallvorschlag.mjs)
 
-   Eine Grippewelle (z. B. 15 Personen × 5 Tage) wird in EINEM Aufruf ohne Fehler verarbeitet. Alle Ausfälle der Anfrage laufen auf einem
+   Eine Grippewelle (z. B. 15 Ausfälle über je 5 Tage) wird in EINEM Aufruf ohne Fehler verarbeitet. Alle Ausfälle der Anfrage laufen auf einem
    gemeinsamen gedachten Stand: Geprüft mit erfundenen Daten über den echten serverseitigen Kern (ausfallVorschlag):
    1. Dieselbe Person wird für zwei Ausfälle am selben Tag nie zweimal vorgemerkt (kein doppelter Ersatz).
    2. Wer in der Anfrage selbst ausfällt, ist an seinen Tagen nie Kandidat für einen anderen Ausfall (auch ohne Dienst am Tag).
@@ -117,7 +117,7 @@ describe("Stapel: Ruhezeit und Folgetage sehen die Vormerkung", () => {
   });
 });
 
-describe("Stapel: Grippewelle 15 Personen × 5 Tage", () => {
+describe("Stapel: Grippewelle 15 Ausfälle über je 5 Tage", () => {
   const PERSONEN = Array.from({ length: 15 }, (_, i) => `a${String(i).padStart(2, "0")}`);
   const welle = () => {
     const abw = {};
@@ -165,7 +165,7 @@ describe("Stapel: die Übernahme der Zwischenergebnisse je Person ändert kein E
     return kern.ausfallVorschlag({ ausgeschlossenAm: () => [], sitzung: { rolle: "planer", person: "PLA001", bestand: "raum", betrieb: 0 }, heute, schalter: AN,
       funktionenFreigegeben: ["F3"], ladeBestand: async () => bestandsdaten, anfrage: { ausfaelle: ids.map((personId) => ({ personId, von, bis: addDays(von, 2) })) } });
   };
-  it("synthetischer Pflegebetrieb mit 200 Personen: 8 Personen × 3 Tage, mit Tauschwegen, gleich mit und ohne Übernahme", async () => {
+  it("synthetischer Pflegebetrieb mit 200 Personen: 8 Ausfälle über je 3 Tage, mit Tauschwegen, gleich mit und ohne Übernahme", async () => {
     const { pflegebetriebBauen } = await import("../werkzeug/pflegebetrieb-synthetisch.mjs");
     const b = pflegebetriebBauen({ n: 200, heute });
     const mit = await jeden(await import("../server/lib/intelligence/funktionen/ausfallvorschlag.mjs"), b.bestand, b.mandant);

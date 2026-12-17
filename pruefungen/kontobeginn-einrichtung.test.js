@@ -11,11 +11,15 @@
       sie belegt nichts vor und setzt nichts selbst (E-KONTO-1 C: CENTRIC setzt den Tag nicht von sich aus).
    4. Der Text der Serverantwort (409 VORMONAT_OFFEN) bleibt unverändert (Vergleichsorakel W218).
    ========================================================================== */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import { readFileSync } from "node:fs";
 import { abschliessen } from "../server/lib/monatsabschluss.mjs";
 import { einrichtungsstand, lohnexportRueckfrage, KONTOBEGINN_LOHN_HINWEIS } from "../src/lib/fachlogik.js";
 import { betrieb, plan, werktage } from "./hilfen/e-konto-bestand.mjs";
+
+/* Feste Uhr (W129): der Vorschlag „Beginn des laufenden Monats“ hängt am Kalendertag; nur die Datumsuhr, keine Zeitgeber. */
+beforeAll(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-17T10:00:00Z")); });
+afterAll(() => { vi.useRealTimers(); });
 
 const WER = { rolle: "leitung", person: "l1", name: "L" };
 const zu = (m, monat, heute) => {

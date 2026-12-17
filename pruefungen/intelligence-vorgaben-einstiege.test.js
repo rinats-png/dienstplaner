@@ -60,8 +60,10 @@ describe("Render-Schleifen: ein Budget je Renderdurchlauf, nicht je Eintrag", ()
     expect(os.split("neuesVorgabenBudget()").length - 1).toBe(1);
     expect(os).toContain("hindernisse(m, b.person, a.datum, dx, { vorgabenBudget })");
     const tb = quelle("src/ansichten/tauschboerse.jsx");
-    /* Zwei Renderwurzeln, je EIN Budget je Durchlauf: Tauschbörse (offene Gesuche) und Tauschanfragen an dich (17.12.2026, feste Gegenseite). */
-    expect(tb.split("neuesVorgabenBudget()").length - 1).toBe(2);
+    /* Zwei Renderwurzeln, je EIN Budget je Durchlauf: Tauschbörse (offene Gesuche) und Tauschanfragen an dich (17.12.2026, feste Gegenseite).
+       Dazu der Baustein TauschVorwarnung (17.12.2026, Telefon): je Karte EINE Prüfung eines einzelnen Tauschs mit eigenem, begrenztem Budget
+       (Aufwandsgrenze je Karte, keine Schleife über Einträge im Baustein selbst). */
+    expect(tb.split("neuesVorgabenBudget()").length - 1).toBe(3);
     expect(tb).toContain("hindernisse(m, ip, a.von, da, { vorgabenBudget })");
     expect(tb).toContain("hindernisse(m, ich, a.von, da, { vorgabenBudget })");
   });

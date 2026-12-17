@@ -17,7 +17,7 @@
       Betreiber, Kunde, Beschäftigte).
    4  Freigabe der Funktion (funktionenFreigegeben enthält "F3").
    5  Anfrage: nur { ausfaelle: [{ personId, von, bis? }] } — höchstens AUSFALL_GRENZEN.ausfaelle Ausfälle (30), je höchstens
-      14 Tage, zusammen höchstens 100 Personentage (eine Grippewelle: 15 Personen × 5 Tage = 75); kein weiterer Schlüssel
+      14 Tage, zusammen höchstens 100 Personentage (eine Grippewelle: 15 Ausfälle über je 5 Tage = 75); kein weiterer Schlüssel
       (kein Grund, keine Art, keine Rolle, kein Raum).
    6  Bestand nur über bestandFuerRolle (Rollensicht). Höchstens 400 Personen.
    7  Rechnung auf einer GEDACHTEN Kopie: die genannte Person fehlt an den genannten Tagen (neutral, ohne Grund,

@@ -121,7 +121,7 @@ describe("Anfrage und Grenzen", () => {
     }
     expect(await fehlerCode(lauf({ heute: "morgen" }).ruf())).toBe("KI_EINGABE");
   });
-  it("Obergrenzen: 30 Ausfälle, 14 Tage je Ausfall, 100 Personentage zusammen, 400 Personen (Grippewelle: 15 Personen × 5 Tage)", async () => {
+  it("Obergrenzen: 30 Ausfälle, 14 Tage je Ausfall, 100 Personentage zusammen, 400 Personen (Grippewelle: 15 Ausfälle über je 5 Tage)", async () => {
     expect(AUSFALL_GRENZEN).toEqual({ ausfaelle: 30, tageJeAusfall: 14, tageGesamt: 100, personen: 400 });
     const mehr = (n) => Array.from({ length: n }, () => ZIEL);
     expect((await lauf({ anfrage: { ausfaelle: mehr(30) } }).ruf()).ergebnisse).toHaveLength(30);
