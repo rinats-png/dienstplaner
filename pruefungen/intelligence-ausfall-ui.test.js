@@ -147,3 +147,41 @@ describe("AusfallVorschlag: Lösungswege und nicht lösbar", () => {
     expect(mit({})).not.toContain(AUSFALL_TEXTE.wege);
   });
 });
+
+describe("Mehrere Ausfälle in einer Anfrage (Grippewelle)", () => {
+  it("ausfallAnfrage: weitere Personen für denselben Zeitraum, ohne Wiederholung; schlechte Kennungen sind keine Anfrage", () => {
+    expect(ausfallAnfrage("x1", "2026-11-04", "2026-11-08", ["x2", "x3", "x1", "x2"])).toEqual({ ausfaelle: [
+      { personId: "x1", von: "2026-11-04", bis: "2026-11-08" }, { personId: "x2", von: "2026-11-04", bis: "2026-11-08" }, { personId: "x3", von: "2026-11-04", bis: "2026-11-08" }] });
+    expect(ausfallAnfrage("x1", "2026-11-04", "", ["x2"])).toEqual({ ausfaelle: [{ personId: "x1", von: "2026-11-04" }, { personId: "x2", von: "2026-11-04" }] });
+    expect(ausfallAnfrage("x1", "2026-11-04", "", undefined)).toEqual({ ausfaelle: [{ personId: "x1", von: "2026-11-04" }] });
+    for (const w of [[""], [5], [null], ["x2", {}]]) expect(ausfallAnfrage("x1", "2026-11-04", "", w), JSON.stringify(w)).toBeNull();
+    expect(ausfallAnfrage("", "2026-11-04", "", ["x2"])).toBeNull();
+  });
+  it("Formular: die Auswahl weiterer Personen erscheint nur mit onWeitere, zeigt die Gewählten mit „Entfernen“ und bietet Gewählte nicht noch einmal an", () => {
+    const personen = [{ id: "a", vorname: "Anna", nachname: "Adler" }, { id: "b", vorname: "Bea", nachname: "Zander" }, { id: "c", vorname: "Cem", nachname: "Yilmaz" }];
+    const p = { rolle: "leitung", personen, personId: "a", von: "2026-11-04", bis: "", busy: false, meldung: "", ergebnis: null, onPerson() {}, onVon() {}, onBis() {}, onLos() {} };
+    expect(renderToStaticMarkup(h(AusfallFormular, p))).not.toContain(AUSFALL_TEXTE.weitere);
+    const m = renderToStaticMarkup(h(AusfallFormular, { ...p, weitere: ["b"], onWeitere() {} }));
+    expect(m).toContain(AUSFALL_TEXTE.weitere);
+    expect(m).toContain(AUSFALL_TEXTE.entfernen);
+    const auswahl = m.slice(m.indexOf(AUSFALL_TEXTE.weitereWahl));
+    expect(auswahl).toContain("Cem Yilmaz");
+    expect(auswahl.slice(0, auswahl.indexOf("</select>"))).not.toMatch(/Bea Zander|Anna Adler/);
+  });
+  it("Anzeige: Vormerkung und Hinweis erscheinen nur bei mehreren Ausfällen; ein einzelner Ausfall bleibt wie zuvor", () => {
+    const einzel = renderToStaticMarkup(h(AusfallVorschlag, { rolle: "leitung", ergebnis: ANTWORT }));
+    expect(einzel).not.toContain(AUSFALL_TEXTE.vorgemerkt);
+    expect(einzel).not.toContain(AUSFALL_TEXTE.stapelHinweis);
+    const e = structuredClone(ANTWORT); e.ergebnisse[0].direkt[0].vorgemerkt = true;
+    const mehr = renderToStaticMarkup(h(AusfallVorschlag, { rolle: "leitung", ergebnis: e }));
+    expect(mehr).toContain(AUSFALL_TEXTE.vorgemerkt);
+    expect(mehr).toContain(AUSFALL_TEXTE.stapelHinweis);
+    const w = structuredClone(ANTWORT); Object.assign(w.ergebnisse[0], { direkt: [], wege: [{ weg: "tauschkette", vorgemerkt: true, schritte: [{ personId: "a1", name: "Anna Tausch", uebernimmt: { id: "F", kurz: "F", beginn: "06:00", ende: "14:00" } }] }] });
+    expect(renderToStaticMarkup(h(AusfallVorschlag, { rolle: "leitung", ergebnis: w }))).toContain(`Tausch (${AUSFALL_TEXTE.vorgemerkt})`);
+  });
+  it("die Grenzen im Text stimmen mit dem Kern überein", async () => {
+    const { AUSFALL_GRENZEN } = await import("../server/lib/intelligence/funktionen/ausfallvorschlag.mjs");
+    expect(AUSFALL_TEXTE.eingabe).toContain(`höchstens ${AUSFALL_GRENZEN.tageJeAusfall} Tage`);
+    expect(AUSFALL_TEXTE.eingabe).toContain(`höchstens ${AUSFALL_GRENZEN.tageGesamt} Personentage`);
+  });
+});

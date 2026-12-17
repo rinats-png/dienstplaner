@@ -13,7 +13,7 @@ Echte Modellaufrufe mit Personendaten bleiben hinter E-25/E-26; es gibt in diese
 ## Regeln (per Test belegt)
 
 - Schalter aus (Vorgabe), danach Sitzung, Rolle (nur `leitung`, `planer`), Freigabe `F3`, Anfrage, Sicht über `bestandFuerRolle`.
-- Anfrage ausschließlich `{ ausfaelle: [{ personId, von, bis? }] }`: höchstens 5 Ausfälle, je 7 Tage, zusammen 14 Tage, 400 Personen. Kein Grund, keine Art, keine Rolle, kein Raum, kein Betrieb.
+- Anfrage ausschließlich `{ ausfaelle: [{ personId, von, bis? }] }`: höchstens 30 Ausfälle, je 14 Tage, zusammen 100 Personentage, 400 Personen (bis 17.12.2026: 5 / 7 / 14; angehoben für die Grippewelle, 15 Personen × 5 Tage = 75 Personentage in einem Aufruf). Mehrere Ausfälle rechnen auf einem gemeinsamen gedachten Stand (Kern, Punkt 11): kein Ersatz doppelt am selben Tag, Ausgefallene nie als Ersatz, Vormerkung (`vorgemerkt`) wirkt auf Ruhezeit und Folgetage der späteren Ausfälle; gierig, nicht optimal; weiter nur Vorschlag. Kein Grund, keine Art, keine Rolle, kein Raum, kein Betrieb.
 - Ausgabe: Kennung, Name aus der Sicht, Dienstkürzel und -zeit, Punkte, Hinderung (Regelkennung), Spielraum und `ruhezeit.ist` in Minuten. Keine Abwesenheitsart, kein Grund, keine Notiz, kein Fall, keine Klärungsmarkierung. Text „nicht verfügbar“.
 - Kandidaten nur, was die Engine zulässt (Ruhezeit, Qualifikation, Verfügbarkeit, Schutzregeln). Nicht Kandidat: die genannte Person, Personen mit offenem Krankmeldungsfall an dem Tag (kommt als Pflichtparameter `ausgeschlossenAm` vom Aufrufer — die Intelligence-Schicht liest keine Fälle, RB-5).
 - Nichts eingeteilt, geschrieben oder versendet; kein Gateway-/Anbieteraufruf.

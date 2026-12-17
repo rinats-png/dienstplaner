@@ -58,6 +58,7 @@ import { kontoGrenzen } from "../../server/lib/kontogrenzen.mjs";
 import { abwArt, memo, absIdx, aktive, aktiveImZeitraum, personTag, besetzung, sollStunden, istStunden, stundenkonto, kontoPrognose, istTag, nachweisStand, qualGueltig } from "../../server/lib/engine/plan.mjs";
 export { EINSCHRAENKUNG_BEWERTUNG, fachkraftLage, pruefen } from "../../server/lib/engine/befunde.mjs";
 import { pruefen } from "../../server/lib/engine/befunde.mjs";
+import { kontobasis, kontobeginn as kontobeginnDes, monateMitAbschlussGeschichte } from "../../server/lib/stundenkonto-beginn.mjs";
 export { verteilung, planKennzahlen } from "../../server/lib/engine/kennzahlen.mjs";
 /* WP-I12a: Einsatzprüfung und Ersatzsuche stehen ebenfalls im Rechenkern. Der Client hängt die Regelkennung des Regelregisters ein (Frage 6). */
 export { SCHUTZ_QUELLE_NEUTRAL, SCHUTZ_QUELLE_EINSCHRAENKUNG, einschr, nachtJahr, FENSTER, fensterVon, verfuegbarFuer, wochenStundenGeplant, hindernisBefunde, ersatzVorschlaege } from "../../server/lib/engine/einsatz.mjs";
@@ -3515,6 +3516,12 @@ export function einrichtungsstand(m) {
     { id: "mindest", ziel: "dienste", erledigt: m.dienstarten.some((d) => mindestSumme(d) > 0),
       titel: "Mindestbesetzung festlegen",
       text: "Wie viele Personen je Dienst gebraucht werden" },
+    /* Beginn der Stundenkonten (E-KONTO-1 C: CENTRIC setzt den Tag nicht selbst): ohne ihn rechnen die Konten ab dem 1. Januar, und der
+       Lohnexport fragt nach jedem Vormonat. Für Betriebe, die schon abgeschlossen haben, gilt der Schritt als erledigt (sie haben die
+       Aufgabe „Beginn der Stundenkonten festlegen“; nichts ändert sich an ihnen). */
+    { id: "kontobeginn", ziel: "betrieb", erledigt: kontobeginnDes(m) !== null || monateMitAbschlussGeschichte(m).length > 0,
+      titel: "Beginn der Stundenkonten festlegen",
+      text: "Ab wann die Konten Soll und Ist vergleichen — Vorschlag: Beginn des laufenden Monats. Ohne Tag fehlt dem Lohnexport später die Grundlage" },
     { id: "freigabe", ziel: "plan", erledigt: Object.keys(m.freigaben || {}).length > 0,
       titel: "Ersten Plan freigeben",
       text: "Danach ist der Plan für alle verbindlich" },
@@ -3858,11 +3865,19 @@ export const VORMONAT_KATEGORIEN = Object.entries(VORMONAT_KATEGORIEN_SERVER).ma
 export function lohnexportRueckfrage(m, ym) {
   const h = datevHinweise(m, ym);
   const offen = h ? h.vormonateOffen : [], geaendert = h ? h.vormonatGeaendert : [];
+  /* Ohne Beginn der Stundenkonten gelten ALLE früheren Monate des Jahres als offen (stundenkonto-beginn.mjs kontobasis): Die Ursache und der
+     nächste Schritt stehen dabei, statt nur „Vormonat offen“. Der Text der Serverantwort (409 VORMONAT_OFFEN) bleibt, wie er ist. */
+  const ohneBeginn = offen.length > 0 && kontobasis(m, ym) === null;
   const teile = [
     geaendert.length ? `Seit dem Abschluss wiederöffnet und neu abgeschlossen (geändert): ${geaendert.map(monatText).join(", ")} — das Konto (Mehrarbeit) dieses Monats ist veraltet.` : "",
-    offen.length ? `Vormonat offen oder beim Abschluss offen: ${offen.map(monatText).join(", ")} — das Konto (Mehrarbeit) ist vorläufig.` : ""].filter(Boolean);
-  return { vormonate: teile.length > 0, offen, geaendert, text: teile.join("\n") };
+    offen.length ? `Vormonat offen oder beim Abschluss offen: ${offen.map(monatText).join(", ")} — das Konto (Mehrarbeit) ist vorläufig.` : "",
+    ohneBeginn ? KONTOBEGINN_LOHN_HINWEIS : ""].filter(Boolean);
+  return { vormonate: teile.length > 0, offen, geaendert, ohneBeginn, text: teile.join("\n") };
 }
+/** Ursache und nächster Schritt, wenn der Lohnexport wegen fehlendem Beginn der Stundenkonten nach allen Vormonaten fragt. */
+export const KONTOBEGINN_LOHN_HINWEIS = "Ursache: Für diesen Betrieb ist kein Beginn der Stundenkonten festgelegt, deshalb zählen alle früheren Monate des Jahres als offen. "
+  + "Nächster Schritt: Hatte der Betrieb in diesen Monaten noch keine Zeitdaten in CENTRIC, bestätigst du jetzt ausdrücklich mit der Kategorie „Vormonate vor der Inbetriebnahme“ und einer kurzen Begründung. "
+  + "Damit das bei den nächsten Abschlüssen nicht wieder nachfragt, legst du unter Betrieb → Standorte und Schalter → „Beginn der Stundenkonten“ den Tag fest (Vorschlag: Beginn des laufenden Monats); für diesen schon abgeschlossenen Monat ändert das nichts.";
 /** Zuwachs im offenen Monat: Ist − Soll des Monats; null, wenn nicht rechenbar. */
 function kontoZuwachsOffen(m, p, ym) {
   /* W10 L-34: wie der Abschluss (kontoZuwachs in isteinfrieren.mjs) — Ist − Soll des Monats, ohne Übertrag und Vormonate. */

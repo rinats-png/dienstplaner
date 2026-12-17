@@ -39,6 +39,30 @@ export const abwArt = (id) => ABW.find((a) => a.id === id) || (id === "abwesend"
 export const _c = new WeakMap();
 export function cache(m) { let c = _c.get(m); if (!c) { c = { map: new Map(), abs: null, posten: new Map() }; _c.set(m, c); } return c; }
 export function memo(m, k, fn) { const c = cache(m); if (c.map.has(k)) return c.map.get(k); const v = fn(); c.map.set(k, v); return v; }
+/**
+ * Zwischenergebnisse JE PERSON (Soll, Ist, Nächte, Konto) von einem Stand `von` auf einen Stand `nach` übernehmen, der sich von `von` nur in
+ * den Daten der Personen in `ausser` unterscheidet (deren Abweichungen und Abwesenheiten; alles andere ist dasselbe Objekt oder gleich).
+ * Der Ausfall-Vorschlag rechnet viele gedachte Stände, die sich nur um eine Einteilung oder Abwesenheit unterscheiden: ohne das rechnete jeder
+ * Stand das Konto aller Personen (200 Personen: rund 60 ms je Stand) von vorn. Das Ergebnis bleibt dasselbe, weil diese Größen nur von der Person
+ * selbst abhängen — AUSSER bei Posten (personTag → postenBesatzung hängt von den Einteilungen anderer Personen am selben Tag ab): hat der Betrieb
+ * eine Dienstart `posten` (oder eine Kennung mit „|“), wird nichts übernommen (0). Schon vorhandene Einträge in `nach` bleiben. Rein im Speicher, ändert kein Eingabeobjekt.
+ * @param {any} von @param {any} nach @param {Set<string>} ausser Kennungen (als Zeichenkette) @returns {number} Zahl übernommener Einträge
+ */
+export function personenSpeicherUebernehmen(von, nach, ausser) {
+  if ((Array.isArray(von.dienstarten) ? von.dienstarten : []).some((x) => x && x.posten)) return 0;
+  if ((Array.isArray(von.personen) ? von.personen : []).some((x) => !x || String(x.id).includes("|"))) return 0;   // der Schlüssel ließe die Person nicht erkennen
+  const cv = _c.get(von); if (!cv) return 0;
+  const cn = cache(nach).map;
+  let n = 0;
+  for (const [k, v] of cv.map) {
+    const i = k.indexOf("|"); if (i < 0 || !PERSONEN_SPEICHER.has(k.slice(0, i))) continue;
+    const j = k.indexOf("|", i + 1);
+    if (ausser.has(k.slice(i + 1, j < 0 ? k.length : j)) || cn.has(k)) continue;
+    cn.set(k, v); n++;
+  }
+  return n;
+}
+const PERSONEN_SPEICHER = new Set(["soll", "ist", "istz", "nt", "kja", "kto", "nacht"]);
 export function absIdx(m) {
   const c = cache(m); if (c.abs) return c.abs;
   const x = new Map();

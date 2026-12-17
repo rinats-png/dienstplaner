@@ -10,7 +10,7 @@ import { kiBetriebsEntscheidung } from "../lib/ki-steuerung.mjs";
 import { kiNotschalterGreift } from "../lib/schalter.mjs";
 import { laufenderTag } from "../lib/planfreigabe.mjs";
 import { offenePersonenAm } from "../lib/klaerung.mjs";
-import { ausfallVorschlag } from "../lib/intelligence/funktionen/ausfallvorschlag.mjs";
+import { ausfallVorschlag, AUSFALL_GRENZEN } from "../lib/intelligence/funktionen/ausfallvorschlag.mjs";
 import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 
 /* ==========================================================================
@@ -18,7 +18,9 @@ import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
 
      GET  /api/ausfallvorschlag/status  was die Oberfläche zeigen darf: { verfuegbar }
      POST /api/ausfallvorschlag         { ausfaelle: [{ personId, von, bis? }] } → Kandidaten je Ausfalltag (nur gerechnet,
-                                        nichts eingeteilt, nichts geschrieben, nichts versendet)
+                                        nichts eingeteilt, nichts geschrieben, nichts versendet). Mehrere Personen und Tage in EINEM Aufruf
+                                        (Grippewelle: bis 30 Ausfälle, 100 Personentage) rechnen auf einem gemeinsamen gedachten Stand:
+                                        kein Mensch wird für zwei Ausfälle am selben Tag vorgeschlagen (Kern, Punkt 11).
 
    Zwei Ebenen: die Konstante AUSFALL_AN (unten, seit 17.12.2026 an; aus = 404 vor jeder Prüfung, `config.aktiv`) und der Betrieb (Vorgabe AUS)
    (Hauptschalter, Pause, Mitbestimmungsfrage und Schalter F3 der Intelligence-Steuerung, ki-steuerung.mjs; nicht freigegeben = 404).
@@ -49,7 +51,7 @@ function kernFehler(e) {
   const c = e && typeof e.code === "string" ? e.code : "";
   if (c === "KI_AUS" || c === "KI_FUNKTION" || c === "KI_NICHT_GEFUNDEN") return antwort({ fehler: "Gibt es nicht." }, 404);
   if (c === "KI_ROLLE") return antwort({ fehler: "Keine Berechtigung." }, 403);
-  if (c === "KI_EINGABE") return antwort({ fehler: "Ungültig.", text: "Bitte höchstens 5 Ausfälle senden, je höchstens 7 Tage, zusammen höchstens 14 Tage." }, 400);
+  if (c === "KI_EINGABE") return antwort({ fehler: "Ungültig.", text: `Bitte höchstens ${AUSFALL_GRENZEN.ausfaelle} Ausfälle senden, je höchstens ${AUSFALL_GRENZEN.tageJeAusfall} Tage, zusammen höchstens ${AUSFALL_GRENZEN.tageGesamt} Personentage. Bei mehr bitte die Anfrage teilen.` }, 400);
   /* Bewusst 403, nie 401: ein 401 beendet in der Oberfläche die Sitzung. Die Sitzung ist hier schon geprüft. */
   if (c === "KI_NICHT_ANGEMELDET") return antwort({ fehler: "Keine Berechtigung." }, 403);
   return null;
@@ -123,7 +125,7 @@ export async function ausfallvorschlagBehandeln(req, an = AUSFALL_AN) {
 
 export const config = {
   path: ["/api/ausfallvorschlag", "/api/ausfallvorschlag/status"],
-  rumpfMax: 2048,
+  rumpfMax: 4096,   // 30 Ausfälle mit Kennung bis 64 Zeichen und zwei Tagen
   aktiv: () => AUSFALL_AN === true,
   lesegrenze: true,
 };
