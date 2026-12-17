@@ -354,6 +354,15 @@ export function mitteilungenErzeugen(altM, neuM, ich) {
       titel: "Tauschanfrage zurückgezogen",
       text: `${name(ichP)} hat die Tauschanfrage${tag ? ` für den ${tag}` : ""} an dich zurückgezogen. Du musst nichts tun.`,
       ziel: "tausch", quelle: { art: "tausch", id: vorher.id, von: ichP.id }, tag: vorher.von }));
+    /* Hat die Gegenseite schon zugestimmt, wartet der Antrag aus Sicht der Planung auf ihre Entscheidung (Mitteilung
+       „Gegenseite hat zugestimmt“): auch die Rücknahme erfährt sie, sonst bliebe diese Mitteilung ohne Gegenstück. */
+    if (vorher.partnerAntwort !== "zugestimmt") continue;
+    const antragPerson = person(vorher.personId);
+    for (const e of tauschPlanungEmpfaenger(aus, vorher, ich))
+      dazu(mitteilung({ id: `n-tauschplanungzurueck-${vorher.id}-${e.id}`, personId: e.id, art: "tauschAngebot",
+        titel: "Tauschantrag zurückgezogen",
+        text: `${name(antragPerson)} hat den Tauschantrag${tag ? ` für den ${tag}` : ""} mit ${name(person(vorher.partnerId))} nach der Zustimmung der Gegenseite zurückgezogen. In den Anträgen ist nichts mehr zu entscheiden.`,
+        ziel: "antraege", quelle: { art: "tausch", id: vorher.id, von: ichP.id }, tag: vorher.von }));
   }
 
   if (!neue.length) return aus;

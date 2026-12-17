@@ -61,6 +61,31 @@ describe("Rücknahme eines Tauschantrags mit benannter Gegenseite", () => {
     const n = zurueckziehen(mitAntrag({ partnerAntwort: "zugestimmt" }));
     expect(zurueck(n, 1)).toHaveLength(1);
   });
+  it("nach der Zustimmung der Gegenseite erfahren auch Planung und Leitung die Rücknahme, vorher nicht", () => {
+    const b0 = () => { const x = mitAntrag(); m1(x).personen.push(person(4, "Lea", "leitung")); return x; };
+    const b = mitAntrag({ partnerAntwort: "zugestimmt" });
+    m1(b).personen.push(person(4, "Lea", "leitung"), person(5, "Sami", "subplaner"));
+    const n = zurueckziehen(b);
+    const plan = (an) => (m1(n).nachrichten || []).filter((x) => String(x.personId) === String(an) && /^n-tauschplanungzurueck-/.test(x.id));
+    for (const id of [3, 4]) {
+      expect(plan(id)).toHaveLength(1);
+      expect(plan(id)[0]).toMatchObject({ art: "tauschAngebot", ziel: "antraege", titel: "Tauschantrag zurückgezogen", tag: "2027-03-10", gelesen: false });
+      expect(plan(id)[0].text).toMatch(/Andrea Andreamann.*10\.03\..*Miriam Miriammann.*zurückgezogen/);
+    }
+    for (const id of [0, 1, 2, 5]) expect(plan(id)).toHaveLength(0);
+    const offen = zurueckziehen(b0());
+    expect((m1(offen).nachrichten || []).filter((x) => /^n-tauschplanungzurueck-/.test(x.id))).toHaveLength(0);
+  });
+  it("die Rücknahme über den Status „zurückgezogen“ nach der Zustimmung benachrichtigt die Planung einmal", () => {
+    const n = schreibe(mitAntrag({ partnerAntwort: "zugestimmt" }), SITZ.a, (m) => { m.anfragen.find((a) => a.id === "t-ab").status = "zurueckgezogen"; });
+    expect((m1(n).nachrichten || []).filter((x) => /^n-tauschplanungzurueck-/.test(x.id) && String(x.personId) === "3")).toHaveLength(1);
+  });
+  it("ein Client kann die Mitteilung an die Planung nicht selbst anlegen", () => {
+    const n = schreibe(mitAntrag(), SITZ.a, (m) => {
+      m.nachrichten = [{ id: "n-tauschplanungzurueck-t-ab-3", personId: 3, art: "tauschAngebot", titel: "Gefälscht", text: "y", ziel: "antraege", zeit: "x", gelesen: false }];
+    });
+    expect((m1(n).nachrichten || []).filter((x) => x.titel === "Gefälscht")).toHaveLength(0);
+  });
   it("die Gegenseite liest die Mitteilung, eine dritte Person nicht", () => {
     const n = zurueckziehen(mitAntrag());
     const id = zurueck(n, 1)[0].id;

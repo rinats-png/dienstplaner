@@ -55,6 +55,7 @@ import { planWoche, wocheAb } from "../komponenten/uebersichten-daten.js";
 import { standHinweis } from "../lib/entwurfsansicht.js";
 import { offeneGesuche, gesuchVorbei, abwesendHinweis, anfragenAnMich, gegenseiteStand } from "../lib/tauschgesuche.js";
 import { TauschAnfragenAnDich, TauschFrageTelefon, TauschStandTelefon } from "./tauschboerse.jsx";
+import { TauschVorwarnung } from "./tauschboerse.jsx";
 
 /* „Fest eingeplant“ (WP-I7 Teil 7): sichtbarer Text, keine Aktion; nur an eigenen Einteilungen (Kennzeichen des Servers, anheftungen.jsx). */
 const MFest = () => (
@@ -581,6 +582,8 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
                 <span>{abwesend ? abwesendHinweis(abwArt(abwesend.art).label)
                   : <>Du hast an diesem Tag bereits {meinDienst.name} ({zeitText(meinDienst)}) — {gleich ? "denselben Dienst, es gibt nichts zu tauschen." : "bei einer Meldung würden die Dienste getauscht."}</>}</span>
               </div>}
+              {!gemeldet && !gleich && a.personId !== ich.id && <TauschVorwarnung m={m} ich={ich} oben={9}
+                a={{ typ: "tausch", personId: a.personId, partnerId: ich.id, von: a.von }} />}
               {(gemeldet || !gleich) && <Btn kind={gemeldet ? "quiet" : "primary"} style={{ width: "100%", height: 46, marginTop: 13, borderRadius: "var(--v4-r-gross)" }}
                 onClick={() => gemeldet ? akt.tauschAbmelden(a.id) : akt.tauschMelden(a.id)}>
                 {gemeldet ? "Meldung zurücknehmen" : "Ich übernehme"}</Btn>}

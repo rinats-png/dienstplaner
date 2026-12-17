@@ -15,6 +15,7 @@ import { useEntwurf } from "../ui/dialogfokus.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { NUM } from "../ui/thema.js";
 import { offeneGesuche, abwesendHinweis, anfragenAnMich, gegenseiteStand } from "../lib/tauschgesuche.js";
+import { tauschVorwarnung } from "../lib/tausch-konflikte.js";
 
 /* ==========================================================================
    TAUSCHANFRAGEN AN DICH — die gewählte Gegenseite eines Tauschs sagt zu oder ab
@@ -87,6 +88,24 @@ export function tauschSenden(akt, m, ich, datum, partnerId) {
 }
 const personName = (m, id) => { const p = (m.personen || []).find((x) => String(x.id) === String(id)); return p ? `${p.vorname} ${p.nachname}` : "der anderen Person"; };
 
+/**
+ * Vorwarnung vor der Zusage am Telefon: was nach dem Tausch gegen den Dienst spricht (Ruhezeit, Arbeitszeitgrenzen, Qualifikation,
+ * Besetzung), je Seite des Tauschs — dieselbe Prüfung wie bei der Entscheidung der Planung (lib/tausch-konflikte.js). Reiner
+ * Hinweis: nichts wird gesperrt; ein harter Befund verhindert nur die Genehmigung und wird serverseitig durchgesetzt.
+ * @param {{ m: any, a: any, ich: any, oben?: number }} p `a`: Tauschantrag oder Gesuch (Person, Gegenseite, Tag); `oben`: Abstand nach oben
+ */
+export function TauschVorwarnung({ m, a, ich, oben = 0 }) {
+  const r = tauschVorwarnung(m, a, ich.id, { vorgabenBudget: neuesVorgabenBudget() });
+  if (!r || (!r.hinweise.length && !r.sperre)) return null;
+  return (<div style={{ display: "grid", gap: 8, marginTop: oben }} role="status" aria-label="Vorwarnung zum Tausch">
+    {r.sperre && <div className="hinweisfeld warn"><Icon n="warnung" size={16} />
+      <span>Der Tausch kann so nicht genehmigt werden: {r.sperre}. Du kannst trotzdem anfragen; die Planung entscheidet.</span></div>}
+    {r.hinweise.map((h) => (
+      <div key={h.wer + h.dienst} className="hinweisfeld warn"><Icon n="warnung" size={16} />
+        <span>{h.eigen ? "Du übernähmst" : `${h.wer} übernähme`} {h.dienst}: {h.texte.join(" · ")}</span></div>))}
+  </div>);
+}
+
 /** Rückfrage vor dem Senden: Auswahl der Gegenseite, Text je nach Auswahl, „Senden“ und „Abbrechen“. */
 export function TauschFrageTelefon({ sitz, akt, gewaehlt, setGewaehlt, abbrechenRef }) {
   const m = sitz.mandant, ich = sitz.person;
@@ -108,6 +127,7 @@ export function TauschFrageTelefon({ sitz, akt, gewaehlt, setGewaehlt, abbrechen
           <option value="">— offenes Gesuch für alle —</option>
           {kandidaten.map((p) => <option key={p.id} value={String(p.id)}>{p.nachname}, {p.vorname}</option>)}
         </Sel></Field>)}
+    {hatId(partnerId) && <TauschVorwarnung m={m} ich={ich} a={{ typ: "tausch", personId: ich.id, partnerId, von: gewaehlt.datum }} />}
     <Btn kind="primary" className="th-aktion" onClick={() => { tauschSenden(akt, m, ich, gewaehlt.datum, partnerId); setGewaehlt(null); }}>
       {hatId(partnerId) ? "Anfrage senden" : "Jetzt veröffentlichen"}</Btn>
     <button type="button" ref={abbrechenRef} className="btn btn-quiet th-aktion"

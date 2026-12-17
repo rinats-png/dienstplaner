@@ -39,7 +39,7 @@ export function LohnartenEditor({ m, akt, darf }) {
         eine Angabe für die Lohnausgabe — sie rechnet nichts um. Ein abgeschlossener Monat behält seine Lohnarten.
       </div>
       <Scrollbereich label="Lohnarten des Betriebs, Tabelle">
-      <table className="raster">
+      <table className="raster raster-stapel" aria-label="Lohnarten des Betriebs">
         <thead><tr>{["Lohnart", ...FELDER.map(([, t]) => t), "Verlauf"].map((t) => <th key={t} style={{ textAlign: "left" }}>{t}</th>)}</tr></thead>
         <tbody>
           {LOHNART_SCHLUESSEL.map((k) => {
@@ -49,9 +49,9 @@ export function LohnartenEditor({ m, akt, darf }) {
               <tr key={k}>
                 <td style={NUM}>{k}{e.startwert && <div style={{ fontSize: 11.5, color: C.warn }}>{STARTWERT_TEXT.split(" — ")[0]}</div>}</td>
                 {FELDER.map(([f, t, breite]) => (
-                  <td key={f}><Inp value={entwurf[k][f]} type={f.startsWith("gueltig") ? "date" : "text"} style={{ width: breite }}
+                  <td key={f} data-label={t}><Inp value={entwurf[k][f]} type={f.startsWith("gueltig") ? "date" : "text"} style={{ width: breite, maxWidth: "64%" }}
                     aria-label={`${k}: ${t}`} onChange={(ev) => setze(k, f, ev.target.value)} /></td>))}
-                <td>
+                <td data-label="Verlauf">
                   {verlauf.length === 0 ? <span style={{ color: C.dim }}>—</span>
                     : <Btn size="sm" kind="quiet" aria-expanded={offen === k} onClick={() => setOffen(offen === k ? null : k)}>
                       {verlauf.length} {verlauf.length === 1 ? "Änderung" : "Änderungen"}</Btn>}
