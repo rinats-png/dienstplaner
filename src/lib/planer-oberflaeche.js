@@ -526,6 +526,8 @@ const NAME_PERSON = (m, pid) => {
   const p = (m && Array.isArray(m.personen) ? m.personen : []).find((x) => x && String(x.id) === String(pid));
   return p ? (`${p.vorname || ""} ${p.nachname || ""}`.trim() || "Person") : "Person (nicht im Bestand)";
 };
+/** Text der Vorschlagsliste vor dem Namen der Einheit, in der ein Springerdienst die Lücke füllt („… (springt ein in Wohnbereich 2)“). */
+export const VORSCHLAG_SPRINGER_IN = "springt ein in";
 /** Name der Einheit einer Tageszuordnung (Springerdienst, `einheitId` des Servers) aus dem eigenen Bestand; unbekannt oder ohne Angabe: null. */
 const NAME_EINHEIT = (m, eid) => {
   if (typeof eid !== "string" || !eid) return null;
