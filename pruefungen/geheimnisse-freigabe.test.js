@@ -62,6 +62,9 @@ describe("Geheimnis-Werkzeug: Freigabe für Commit b8e67edd ist eng", () => {
       "d140a56c2692c31b5b149f8e5637be1d24a0f282|pruefungen/registrierung-bereit.test.js|Zuweisung Geheimnis-Variable",
       "e038fa9b64ef99557413721c97894a7200c39804|pruefungen/w226-autonomes-deploy.test.js|Zuweisung Geheimnis-Variable",
       "a969f45af4e0164eeed46d9ce924aee997dbc39d|werkzeug/sicherheit/geheimnisse.mjs|Zuweisung Geheimnis-Variable",
+      // Betreiberanweisung 17.12.2026: zwei Altfunde der GitHub-Prüfung, je ein Commit (Pins Länge 53 bzw. 36, Gründe im Eintrag).
+      "ce2834902cfc1badc367ce5a6122a2f5707c6eb9|pruefungen/sicherung-alarm-skripte.test.js|Zuweisung Geheimnis-Variable",
+      "a6eba9c874394052dc93aba70766f583b577fb58|pruefungen/tor-abbild-laufzeit.test.js|Zuweisung Geheimnis-Variable",
     ]);
     const e = FREIGABEN.filter((g) => g.commit === SHA);
     expect(e).toHaveLength(1);
@@ -214,7 +217,13 @@ describe("Geheimnis-Werkzeug: CI-SCAN-2 – Ausnahme für a969f45a ist auf genau
     expect(e[0]).toMatchObject({ commit: SHA_CS2, datei: DATEI_CS2, regel: ZUW, treffer: 1, laenge: 34 });
     expect(e[0].commit).toMatch(/^[0-9a-f]{40}$/);
     /* Die Pins stehen nur an diesem Eintrag: andere Einträge sind nicht verändert worden */
-    expect(FREIGABEN.filter((g) => g.treffer !== undefined || g.laenge !== undefined)).toEqual([e[0]]);
+    /* Dazu nur die zwei Altfunde vom 17.12.2026, je Commit-gebunden mit Treffer = 1 und fester Länge. */
+    const gepinnt = FREIGABEN.filter((g) => g.treffer !== undefined || g.laenge !== undefined);
+    expect(gepinnt[0]).toEqual(e[0]);
+    expect(gepinnt.slice(1).map((g) => `${g.commit.slice(0, 8)}|${g.datei}|${g.treffer}|${g.laenge}`)).toEqual([
+      "ce283490|pruefungen/sicherung-alarm-skripte.test.js|1|53",
+      "a6eba9c8|pruefungen/tor-abbild-laufzeit.test.js|1|36",
+    ]);
   });
   it("der gemeldete Fall (ein Treffer, Länge 34) ist frei, nicht offen", async () => {
     const r = await scan([[SHA_CS2, DATEI_CS2, [`// ${ZUWEISUNG_34}`]]]);

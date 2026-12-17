@@ -90,6 +90,17 @@ export const FREIGABEN = [
      korrigiert; der Verlauf bleibt unverändert. Eng, doppelt gepinnt: nur dieser Commit × diese Datei × diese Regel,
      genau EIN Treffer (`treffer`) der Länge 34 (`laenge`). Jeder zweite Treffer, jede andere Länge bleibt ein Fund. */
   { commit: "a969f45af4e0164eeed46d9ce924aee997dbc39d", datei: "werkzeug/sicherheit/geheimnisse.mjs", regel: "Zuweisung Geheimnis-Variable", treffer: 1, laenge: 34, grund: "erfundener Platzhalter eines Kommentars (CI-SCAN-1), gleicher Wortwert wie in e038fa9b, ≠ produktiver Pfeffer; genau ein Treffer der Länge 34; Verlauf nicht umschreibbar" },
+  /* Betreiberanweisung 17.12.2026 (Nachtrag zum Force Release): zwei Altfunde der GitHub-Prüfung, je Commit einzeln begründet,
+     keine pauschale Ausnahme. Geprüft 17.12.2026 ohne Wertausgabe.
+     (1) pruefungen/sicherung-alarm-skripte.test.js: Ein Negativtest schreibt eine .env; deren Pfeffer-Zeile trägt einen erfundenen
+     Wortplatzhalter (Wörter mit Bindestrichen, kein Zufallswert). Der Wert ist per SHA-256-Vergleich auf dem VPS verschieden
+     vom produktiven Pfeffer. Genau EIN Treffer der Länge 53.
+     (2) pruefungen/tor-abbild-laufzeit.test.js: Die Zeile reicht Umgebungsvariablen eines Kindprozesses durch
+     (`CENTRIC_ADMIN: env.CENTRIC_ADMIN, …`), also Code-Verweise ohne Literal. Genau EIN Treffer der Länge 36.
+     Der Verlauf ist ohne Force-Push nicht umschreibbar. Eng, doppelt gepinnt: nur dieser Commit × diese Datei × diese Regel,
+     genau ein Treffer (`treffer`) dieser Länge (`laenge`). Jeder weitere Treffer, jede andere Länge bleibt ein Fund. */
+  { commit: "ce2834902cfc1badc367ce5a6122a2f5707c6eb9", datei: "pruefungen/sicherung-alarm-skripte.test.js", regel: "Zuweisung Geheimnis-Variable", treffer: 1, laenge: 53, grund: "erfundener Wortplatzhalter eines Negativtests, per SHA-256 ≠ produktiver Pfeffer; genau ein Treffer der Länge 53; Verlauf nicht umschreibbar" },
+  { commit: "a6eba9c874394052dc93aba70766f583b577fb58", datei: "pruefungen/tor-abbild-laufzeit.test.js", regel: "Zuweisung Geheimnis-Variable", treffer: 1, laenge: 36, grund: "Code-Verweis auf Umgebungsvariablen eines Kindprozesses (env.CENTRIC_ADMIN), kein Literal; genau ein Treffer der Länge 36; Verlauf nicht umschreibbar" },
 ];
 
 /** Freigabe für einen einzelnen Treffer { commit, datei, regel } oder undefined.
