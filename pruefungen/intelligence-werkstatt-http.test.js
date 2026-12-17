@@ -6,7 +6,7 @@
    Geprüft werden /api/nachrichtenwerkstatt und /api/fragendaten (je status und Hauptweg) so, wie der Server sie bedient: Sitzung, wirksame Rolle,
    beide Schalterebenen, Mandantentrennung, Sicht der Rolle, Gesundheits- und Abwesenheitsschutz, Rumpf- und Häufigkeitsgrenzen.
 
-   W1  Konstanten (nicht über die Umgebung schaltbar; nur der Parameter `an` der Prüfungen): Nachrichten-Werkstatt aus (Vorgabe), Fragen an Daten an seit
+   W1  Konstanten (nicht über die Umgebung schaltbar; nur der Parameter `an` der Prüfungen): Nachrichten-Werkstatt und Fragen an Daten an seit
        17.12.2026; ist eine Konstante aus oder `an` nicht genau true, 404 an beiden Wegen der Funktion, vor Sitzung und Rumpf.
    W2  Betrieb ohne Freigabe der Funktion (Hauptschalter, Pause, Frage, Schalter): status verfuegbar false, sonst 404.
    W3  Rollen: nur Leitung und Planung; alle anderen 403; ohne Sitzung 401; der Zugangscode zählt nicht, die Person im Betrieb.
@@ -136,16 +136,16 @@ afterEach(() => { an = true; delete process.env.CENTRIC_KI_MODUS; });
 
 const WEGE = [["Werkstatt", werk, werkStatus, "/api/nachrichtenwerkstatt"], ["Fragen", frag, fragStatus, "/api/fragendaten"]];
 
-describe("W1 Konstanten (Werkstatt aus, Fragen an Daten an seit 17.12.2026)", () => {
-  it("Werkstatt: Konstante false, config.aktiv aus, Standard-Handler 404 — auch mit Umgebung und Sitzung", async () => {
-    expect(wmod.NACHRICHTENWERKSTATT_AN).toBe(false);
-    expect(wmod.config.aktiv()).toBe(false);
+describe("W1 Konstanten (Werkstatt und Fragen an Daten an seit 17.12.2026)", () => {
+  it("Werkstatt: Konstante true, config.aktiv an; der Standard-Handler bedient den Weg (ohne Sitzung 401, Leitung 200), die Umgebung ändert daran nichts", async () => {
+    expect(wmod.NACHRICHTENWERKSTATT_AN).toBe(true);
+    expect(wmod.config.aktiv()).toBe(true);
     process.env.CENTRIC_KI_MODUS = "an";
-    for (const [p, methode] of [[`${WERK}/status`, "GET"], [WERK, "POST"]]) {
-      const a = await wmod.default(new Request(`http://${WIRT}${p}`, { method: methode, headers: { host: WIRT, origin: `http://${WIRT}`, authorization: `Bearer ${T.lt}`, "content-type": "application/json" },
-        ...(methode === "GET" ? {} : { body: JSON.stringify({}) }) }));
-      expect(a.status, p).toBe(404);
-    }
+    const kopf = (token) => ({ host: WIRT, ...(token ? { authorization: `Bearer ${token}` } : {}) });
+    expect((await wmod.default(new Request(`http://${WIRT}${WERK}/status`, { method: "GET", headers: kopf(null) }))).status).toBe(401);
+    const mit = await wmod.default(new Request(`http://${WIRT}${WERK}/status`, { method: "GET", headers: kopf(T.lt) }));
+    expect(mit.status).toBe(200);
+    expect(await mit.json()).toMatchObject({ verfuegbar: true });
   });
   it("Fragen an Daten: Konstante true, config.aktiv an; der Standard-Handler bedient den Weg (ohne Sitzung 401, Leitung 200), die Umgebung ändert daran nichts", async () => {
     expect(fmod.FRAGENDATEN_AN).toBe(true);
@@ -157,7 +157,7 @@ describe("W1 Konstanten (Werkstatt aus, Fragen an Daten an seit 17.12.2026)", ()
     expect(mit.status).toBe(200);
     expect(await mit.json()).toMatchObject({ verfuegbar: true });
   });
-  it("jeder Wert außer genau true schaltet nicht ein; 404 gilt auch ohne Sitzung (ohne Parameter, undefined, gilt die Konstante: Werkstatt 404, Fragen 200)", async () => {
+  it("jeder Wert außer genau true schaltet nicht ein; 404 gilt auch ohne Sitzung (ohne Parameter, undefined, gilt die Konstante: beide Wege 200)", async () => {
     for (const wert of [false, null, "an", "true", 1, 0, {}]) {
       an = wert;
       for (const [, haupt, st] of WEGE) for (const t of [T.lt, T.ma, T.betr, null]) {
@@ -166,7 +166,7 @@ describe("W1 Konstanten (Werkstatt aus, Fragen an Daten an seit 17.12.2026)", ()
       }
     }
     an = undefined;
-    expect((await werkStatus(T.lt)).http).toBe(404);
+    expect((await werkStatus(T.lt)).http).toBe(200);
     expect((await fragStatus(T.lt)).http).toBe(200);
   });
 });

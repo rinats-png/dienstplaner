@@ -20,8 +20,8 @@ import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
      POST /api/nachrichtenwerkstatt         { vorlage, … } → Textentwurf und die Liste der Personen, die angesprochen werden dürfen
                                             (nur gerechnet; es wird NICHTS gesendet, gespeichert oder geplant)
 
-   Zwei Ebenen, beide Vorgabe AUS: die Konstante NACHRICHTENWERKSTATT_AN (unten; aus = 404 vor jeder Prüfung, `config.aktiv`) und der Betrieb
-   (Hauptschalter, Pause, Mitbestimmungsfrage und Schalter F5 der Intelligence-Steuerung, ki-steuerung.mjs; nicht freigegeben = 404).
+   Zwei Ebenen: die Konstante NACHRICHTENWERKSTATT_AN (unten, seit 17.12.2026 an; aus = 404 vor jeder Prüfung, `config.aktiv`) und der Betrieb
+   (Vorgabe AUS: Hauptschalter, Pause, Mitbestimmungsfrage und Schalter F5 der Intelligence-Steuerung, ki-steuerung.mjs; nicht freigegeben = 404).
    Danach entscheidet die WIRKSAME Rolle (Person im Betrieb, nicht der Zugangscode): nur Leitung und Planung; alle anderen
    (Beschäftigte, Schichtverantwortung, Betriebsrat, Betreiber, Kunde, Demo-, Sicherungs- und Intelligence-Zugänge, unbekannte Rollen,
    Zugänge ohne Person) 403. Rolle, Person, Raum und Betrieb stammen nur aus der Sitzung; der Rumpf trägt nur die Vorlage und ihre Angaben.
@@ -30,8 +30,10 @@ import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
    ========================================================================== */
 
 /** Schalter der Nachrichten-Werkstatt (WP-I30). Harte Konstante im Code nach dem Muster von AUSFALL_AN, ausdrücklich NICHT über die Umgebung
-    schaltbar; Vorgabe false. Nur die Prüfungen schalten sie um, über den Parameter `an` von `nachrichtenwerkstattBehandeln`. */
-export const NACHRICHTENWERKSTATT_AN = false;
+    schaltbar. AN seit 17.12.2026 (Betreiberfreigabe zur Aktivierung vom 17.12.2026; Entwurf aus geschlossenem Katalog, nichts gesendet oder
+    gespeichert). Je Betrieb bleiben Hauptschalter, Pause, Mitbestimmungsfrage und Schalter F5 maßgeblich. Nur die Prüfungen schalten sie
+    um, über den Parameter `an` von `nachrichtenwerkstattBehandeln`. */
+export const NACHRICHTENWERKSTATT_AN = true;
 
 const store = () => getStore({ name: "centric", consistency: "strong" });
 const antwort = (d, status = 200) => new Response(JSON.stringify(d), {

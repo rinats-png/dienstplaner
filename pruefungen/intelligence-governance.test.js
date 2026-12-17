@@ -1,7 +1,7 @@
 /* ==========================================================================
    WP-I36 — Erklär- und Änderungsblatt, Einsicht für den Betriebsrat
 
-   G1  Vorgabe aus: GOVERNANCE_AN false, Route inaktiv und 404.
+   G1  Konstante GOVERNANCE_AN an (seit 17.12.2026): Route aktiv; nur der Parameter `an` der Prüfungen schaltet sie aus (dann 404 vor jeder Prüfung).
    G2  Nur Leitung, Planung, Betriebsrat (wirksame Rolle); sonst 403, ohne Sitzung 401; nur der eigene Betrieb.
    G3  Nur Angaben über Systeme und Einstellungen: keine Namen, keine Personenkennung, kein Freitext, keine Plandaten.
    G4  Die Sätze über den Rechenkern und den Anbieter stimmen mit dem Programm überein.
@@ -125,11 +125,17 @@ describe("G1/G2 über den Handler", () => {
     return { status: a.status, text, daten: JSON.parse(text) };
   };
 
-  it("Vorgabe aus: 404 auch für den Betriebsrat, Route inaktiv", async () => {
-    expect(modul.GOVERNANCE_AN).toBe(false);
-    expect(modul.config.aktiv()).toBe(false);
-    expect((await holen(T.betriebsrat)).status).toBe(404);
-    expect((await holen(null)).status).toBe(404);
+  it("Sollwert an (seit 17.12.2026): Route aktiv; mit dem Prüfparameter `an` = false 404 auch für den Betriebsrat, jeder Wert außer true 404", async () => {
+    expect(modul.GOVERNANCE_AN).toBe(true);
+    expect(modul.config.aktiv()).toBe(true);
+    for (const wert of [false, "true", 1, null]) {
+      expect((await holen(T.betriebsrat, wert)).status, String(wert)).toBe(404);
+      expect((await holen(null, wert)).status, String(wert)).toBe(404);
+    }
+  });
+  it("Standard-Handler (Konstante an): ohne Sitzung 401, Betriebsrat 200", async () => {
+    expect((await holen(null)).status).toBe(401);
+    expect((await holen(T.betriebsrat)).status).toBe(200);
   });
   it("an: Leitung, Planung, Betriebsrat sehen dieselben Blätter des eigenen Betriebs, ohne Namen und Kennungen", async () => {
     const antworten = [];

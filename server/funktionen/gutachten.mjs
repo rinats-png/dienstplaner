@@ -19,15 +19,17 @@ import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
      GET  /api/gutachten/status  { verfuegbar }
      POST /api/gutachten         { ym }  Gutachten zum eigenen Plan des Monats
 
-   Zwei Ebenen, beide Vorgabe AUS: die Konstante GUTACHTEN_AN (unten; aus = 404 vor jeder Prüfung, `config.aktiv`; produktiv
-   erst nach der externen Einordnung nach der KI-Verordnung, E-17) und der Betrieb (Hauptschalter, Pause, Mitbestimmungsfrage,
-   Schalter F18; nicht freigegeben = 404). Nur Leitung und Planung nach der WIRKSAMEN Rolle.
+   Zwei Ebenen: die Konstante GUTACHTEN_AN (unten, seit 17.12.2026 an; aus = 404 vor jeder Prüfung, `config.aktiv`; Betreiberfreigabe
+   zur Aktivierung vom 17.12.2026, die externe Einordnung nach der KI-Verordnung, E-17, steht aus) und der Betrieb (Vorgabe AUS:
+   Hauptschalter, Pause, Mitbestimmungsfrage, Schalter F18; nicht freigegeben = 404). Nur Leitung und Planung nach der WIRKSAMEN Rolle.
    Der Verbessern-Teil läuft als Planer-Auftrag im Faden (eigene Sperren wie /api/planer-verbessern). Rolle, Person, Raum und Betrieb
    stammen nur aus der Sitzung. Kein Modell, kein Gateway, kein Netz, kein Schreiben.
    ========================================================================== */
 
-/** Harte Konstante, nicht über die Umgebung schaltbar. Nur Prüfungen übergeben `an`. */
-export const GUTACHTEN_AN = false;
+/** Harte Konstante, nicht über die Umgebung schaltbar. AN seit 17.12.2026 (Betreiberfreigabe zur Aktivierung vom 17.12.2026; kein
+    Modell, kein Netz, kein Schreiben). Je Betrieb bleiben Hauptschalter, Pause, Mitbestimmungsfrage und Schalter F18 maßgeblich.
+    Nur Prüfungen übergeben `an`. */
+export const GUTACHTEN_AN = true;
 
 const store = () => getStore({ name: "centric", consistency: "strong" });
 const antwort = (d, status = 200) => new Response(JSON.stringify(d), {

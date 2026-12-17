@@ -3,7 +3,7 @@
 
    zeit-ok: keine Uhr in der Prüfung; die Plantage liegen fest im Jahr 2099.
 
-   G1  Konstanten GUTACHTEN_AN und PLANERTEXT_AN aus (Vorgabe): 404 vor Sitzung und Rumpf.
+   G1  Konstante GUTACHTEN_AN an (seit 17.12.2026), PLANERTEXT_AN aus (Vorgabe); nur der Parameter `an` der Prüfungen schaltet das Gutachten aus: 404 vor Sitzung und Rumpf.
    G2  Betrieb ohne F18: nicht vorhanden. Nur Leitung und Planung (wirksame Rolle).
    G3  Nur Zählwerte und Tage: kein Name, keine Kennung, keine Abwesenheit, keine Begründung; nichts wird geschrieben.
    G4  Mandantentrennung, strenger Rumpf, kein Modell, kein Netz.
@@ -145,13 +145,15 @@ afterAll(async () => { await auftraege.planerAuftraegeSchliessen(); await rm(wur
 beforeEach(() => { an = true; });
 afterEach(() => { an = true; delete process.env.CENTRIC_KI_MODUS; });
 
-describe("G1 Konstante aus", () => {
-  it("steht auf false; Standard-Handler 404 trotz Sitzung; jeder Wert außer true: 404", async () => {
-    expect([modul.GUTACHTEN_AN, modul.config.aktiv(), PLANERTEXT_AN]).toEqual([false, false, false]);
+describe("G1 Konstante (Sollwert an seit 17.12.2026)", () => {
+  it("steht auf true, PLANERTEXT_AN bleibt false; Standard-Handler bedient den Weg (ohne Sitzung 401, Leitung 200); jeder Prüfwert außer true: 404", async () => {
+    expect([modul.GUTACHTEN_AN, modul.config.aktiv(), PLANERTEXT_AN]).toEqual([true, true, false]);
+    const ohne = await modul.default(new Request(`http://${WIRT}/api/gutachten/status`, { headers: { host: WIRT } }));
+    expect(ohne.status).toBe(401);
     const a = await modul.default(new Request(`http://${WIRT}/api/gutachten/status`, { headers: { host: WIRT, authorization: `Bearer ${T.lt}` } }));
-    expect(a.status).toBe(404);
-    for (const wert of [undefined, false, "true", 1]) {
-      const r = await modul.gutachtenBehandeln(new Request(`http://${WIRT}/api/gutachten/status`, { headers: { host: WIRT } }), wert ?? false);
+    expect(a.status).toBe(200);
+    for (const wert of [false, "true", 1, null]) {
+      const r = await modul.gutachtenBehandeln(new Request(`http://${WIRT}/api/gutachten/status`, { headers: { host: WIRT, authorization: `Bearer ${T.lt}` } }), wert);
       expect(r.status).toBe(404);
     }
   });

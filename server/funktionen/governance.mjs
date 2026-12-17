@@ -15,15 +15,16 @@ import { RANGFOLGE } from "../lib/engine/planer.mjs";
 
      GET /api/governance   { stand, erklaerblatt, aenderungsblatt }
 
-   Vorgabe AUS: die Konstante GOVERNANCE_AN (aus = 404 vor jeder Prüfung, `config.aktiv`). Sie sperrt die ganze Route für alle
-   drei Rollen (Leitung, Planung, Betriebsrat), nicht nur die Einsicht des Betriebsrats; die Aktivierung folgt erst nach der
-   rechtlichen Prüfung und der Betreiberentscheidung. Nur Leitung, Planung und Betriebsrat nach der WIRKSAMEN Rolle (wie die
+   Die Konstante GOVERNANCE_AN (seit 17.12.2026 an; aus = 404 vor jeder Prüfung, `config.aktiv`) sperrt die ganze Route für alle
+   drei Rollen (Leitung, Planung, Betriebsrat), nicht nur die Einsicht des Betriebsrats (Betreiberfreigabe zur Aktivierung vom
+   17.12.2026). Nur Leitung, Planung und Betriebsrat nach der WIRKSAMEN Rolle (wie die
    Transparenzansicht); Raum und Betrieb stammen nur aus der Sitzung. Nur Angaben über die Systeme und ihre Einstellungen,
    keine Personen-, Plan- oder Leistungsdaten. Kein Modell, kein Netz, kein Schreiben.
    ========================================================================== */
 
-/** Harte Konstante, nicht über die Umgebung schaltbar. Nur Prüfungen übergeben `an`. */
-export const GOVERNANCE_AN = false;
+/** Harte Konstante, nicht über die Umgebung schaltbar. AN seit 17.12.2026 (Betreiberfreigabe zur Aktivierung vom 17.12.2026;
+    nur Angaben über die Systeme und ihre Einstellungen, kein Modell, kein Netz, kein Schreiben). Nur Prüfungen übergeben `an`. */
+export const GOVERNANCE_AN = true;
 
 const store = () => getStore({ name: "centric", consistency: "strong" });
 const antwort = (d, status = 200) => new Response(JSON.stringify(d), {
