@@ -19,6 +19,12 @@ der Stand, wann und von wem geschaltet wurde, die Bestätigung der Mitbestimmung
 Person und Grundlage, dazu das Modulprotokoll, die neuesten Einträge zuerst. Nur lesen. Grund und Aktenzeichen eines
 Datenschutz-Ausnahmewegs stehen dort nicht, nur Art und Anzahl der Datensätze.
 
+## Funktionen seit 17.12.2026
+
+- **Standardsicht:** Die Antwort für die Vertretung trägt das Kennzeichen `sichtStandard` (Vorbereitung der aggregierten Standardsicht). Es ändert weder Rechte noch Daten und ist nicht sichtbar.
+- **Art der Vertretung:** Hat die Leitung unter Verwaltung > Betrieb die Art festgelegt (Betriebsrat, Personalrat, Mitarbeitervertretung), folgen die Texte der Anwendung. Kennung, Rechte und Preis bleiben.
+- **Freigabemodell mit Entwurf:** Schaltet die Leitung es für den Betrieb ein, erfasst sie zuvor den Mitbestimmungsnachweis (Art der Vertretung, Vereinbarungen oder Begründung). Ob die Mitbestimmung nach § 87 Abs. 1 Nr. 6 BetrVG greift, ist nicht Sache dieser Beschreibung; eine rechtliche Freigabe wird nicht behauptet.
+
 ## Was Sie sehen — und was nicht
 
 - **Nicht:** Kontaktdaten, Gesundheits- und Schutzmerkmale, Konten, personenbezogene Ist-Zeiten und Stempel anderer

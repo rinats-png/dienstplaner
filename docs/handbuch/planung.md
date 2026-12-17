@@ -27,6 +27,23 @@ Mitteilung an die Leitung. Sperrende Befunde lassen sich nicht bestätigen; der 
 selbst nach und weist ab, was hart sperrt. Einige Regeln (Ruhezeit unter 11 h, Einschränkungen, Qualifikationen je
 Gerät) prüft bisher nur die Oberfläche.
 
+## Funktionen seit 17.12.2026
+
+Stand 17.12.2026 (Produktion; Nachweis `docs/acc45/PRODUKTIV-SCHALTER-1217.md`). Rolle: Planung, soweit nicht anders genannt; die Leitung hat dieselben Wege.
+
+| Funktion | Menüpfad | Was sie tut |
+|---|---|---|
+| Wer kann einspringen? | Heute > Start, Karte „Wer kann einspringen?“ | Person und Tag nennen: die Karte zeigt gerechnet, wer den Dienst übernehmen könnte, mit Hindernis und Lösungswegen. Ein Vorschlag, keine Änderung; nichts wird eingeteilt. Erscheint nur, wenn der Betrieb die Funktion in der Intelligence-Steuerung freigegeben hat |
+| Änderungen im Plan | Heute > Start, Karte „Änderungen im Plan“ | Übersicht, was sich im gewählten Zeitraum am Plan geändert hat; „Gesehen“ merkt den gezeigten Stand. Ebenfalls je Betrieb freigegeben |
+| Plan-Nachtrag | Planen > Monatsplan | Wer eine Einteilung vor gestern ändert, nennt im Dialog „Plan-Nachtrag“ je Zelle einen Grund; die Änderung steht im Nachtragsprotokoll des Betriebs. In abgeschlossenen Monaten geht es nur über die Korrekturrevision |
+| Erfüllungsbericht mit Wünschen | Planen > Monatsplan > Planvorschlag | Der Bericht zeigt zusätzlich Wunschtage, Tausche und Vorgaben ohne Wirkung (nur Zählwerte; unter der Mindestgruppe keine Zahlen) |
+| Hinweise auf Abruf | Heute > Lagebild, Karte „Hinweise auf Abruf“ | Frühwarnungen und Abschluss-Prüfliste auf Knopfdruck; das Wochenbriefing nur die Leitung. Ohne KI, nur lesend |
+| Hinweis Jugendschutz | Planen > Monatsplan und Prüfung > Prüfung | Bei jugendlichen Personen weniger als 12 Stunden Freizeit zwischen zwei Diensten: Hinweis (Stufe Hinweis), keine Sperre. Eine Planungshilfe, keine rechtliche Bewertung |
+| Historische Pläne analysieren | Team > Personal > „Personal importieren“, Art „Historischer Dienstplan“ | Erkennt wiederkehrende Muster; es wird nichts gespeichert oder übernommen |
+| Zuschlagsbasis sehen | Prüfung > Abrechnungsdaten > „Lohnausgabe“ | Planung sieht die Zuschlagsbasis je Zuschlagsart; ändern kann sie nur die Leitung |
+
+**Freigabemodell mit Entwurf:** Die Funktion ist im System freigegeben, wirkt aber je Betrieb erst, wenn die Leitung sie einschaltet (siehe [Handbuch Leitung](leitung.md)). Solange das nicht geschehen ist, ändert sich am Planen nichts.
+
 ## Was Sie sehen — und was nicht
 
 - Den ganzen eigenen Betrieb: Personendaten für den Plan, Kontakt (Telefon, Anschrift, E-Mail), Gesundheits- und
