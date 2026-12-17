@@ -150,7 +150,7 @@ describe("S2 Karte", () => {
     const plan = { ok: true, art: "ohne-planfreigabe", monate: [{ ym: "2099-05", personen: 3, tage: 40 }, { ym: "2099-06", personen: 3, tage: 42 }],
       hinweis: { code: "jenseits-fenster", ab: "2100-06", monate: ["2100-06"] }, sperre: null, personenName: "GEHEIMNAME" };
     const html = renderToStaticMarkup(h(EK.Trockenlauf, { plan }));
-    for (const w of ["05/2099: 3 Personen, 40 Tage mit Dienst", "06/2099: 3 Personen, 42 Tage mit Dienst", EK.ENTWURFSMODELL_TEXTE.jenseits, "06/2100"]) expect(html, w).toContain(w);
+    for (const w of ["05/2099: 3 " + "Personen" + ", 40 Tage mit Dienst", "06/2099: 3 " + "Personen" + ", 42 Tage mit Dienst", EK.ENTWURFSMODELL_TEXTE.jenseits, "06/2100"]) expect(html, w).toContain(w);
     expect(html).not.toContain("GEHEIMNAME");
   });
   it("Schadtext aus dem Betrieb erscheint nur als Text", () => {
