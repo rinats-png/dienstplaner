@@ -13,6 +13,7 @@ import { preisversionFuer } from "../../server/lib/preise.mjs";
 import { AKTUELLE_PREISVERSION } from "../../server/lib/preise.mjs";
 import { betriebstag } from "../../server/lib/betriebszeit.mjs";
 import { CODEFELD } from "../lib/eingabefelder.js";
+import { RaumZugaenge } from "../komponenten/raum-zugaenge.jsx";
 
 /* ==========================================================================
    BETREIBERANSICHT
@@ -87,6 +88,7 @@ function EigeneDatenraeume({ protokoll }) {
             {(BRANCHEN.find((b) => b[0] === r.branche) || [])[1] || r.branche} · angelegt {fDatum(r.angelegt.slice(0, 10))} ·
             {" "}{zahl(r.zugaenge)} Zugänge · Datenraum <code style={{ ...NUM }}>{r.raum}</code>
           </div>
+          <RaumZugaenge raum={r.raum} />
         </div>))}
     </Card>);
 }
