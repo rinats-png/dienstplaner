@@ -760,3 +760,76 @@ describe("Abgleich mit den Prädikaten aus PR #281", () => {
     expect(FAELLE.filter(([, e]) => E.erstleitungsZugang(e)).length).toBeGreaterThan(3);
   });
 });
+
+/* ---------------------------------------------------------------------------
+   Schalterwirkung: Was ändert CENTRIC_ERSTLEITUNG_STRENG=true in einem Bestand? (nur Zahlen)
+   Betriebe mit Regime- oder Erstanmeldemarke sind schon streng; der Schalter ändert dort nichts mehr.
+   --------------------------------------------------------------------------- */
+describe("Schalterwirkung CENTRIC_ERSTLEITUNG_STRENG", () => {
+  const leitungsCode = (raum, mandantId, extra = {}) => ({ bestand: raum, rolle: "leitung", person: null, betrieb: 0,
+    mandantId, demo: false, ...extra });
+
+  it("die Schlüssel der Marken entsprechen denen des Servers", async () => {
+    const echt = await import("../server/lib/erstleitung.mjs");
+    expect(E.MARKEN.regime("r1", "m1")).toBe(echt.erstleitungRegimeSchluessel("r1", "m1"));
+    expect(E.MARKEN.erstanmeldung("r1", "m1")).toBe(echt.erstleitungMarkeSchluessel("r1", "m1"));
+  });
+
+  it("zählt Betriebe und Codes, die der Schalter träfe, und lässt bereits strenge Betriebe aus", async () => {
+    const P1 = person("p_s100001", "leitung"); const P2 = person("p_s200002", "leitung");
+    const P3 = person("p_s300003", "leitung"); const P4 = person("p_s400004", "leitung");
+    const { dir } = await ablageBauen({
+      raeume: {
+        "haus-s-ohne": { mandanten: [betrieb("m-s-ohne", [P1])] },
+        "haus-s-mit": { mandanten: [betrieb("m-s-mit", [P2])] },
+        "haus-s-regime": { mandanten: [betrieb("m-s-regime", [P3])] },
+        "haus-s-sauber": { mandanten: [betrieb("m-s-sauber", [P4])] },
+      },
+      zugaenge: [
+        leitungsCode("haus-s-ohne", "m-s-ohne"),
+        leitungsCode("haus-s-mit", "m-s-mit"), leitungsCode("haus-s-mit", "m-s-mit"),
+        leitungsCode("haus-s-mit", "m-s-mit", { person: P2.id }),
+        leitungsCode("haus-s-regime", "m-s-regime"),
+        leitungsCode("haus-s-sauber", "m-s-sauber", { person: P4.id }),
+      ],
+      sonstiges: { "erstleitung-regime:haus-s-regime:m-s-regime": { seit: JETZT, durch: "Prüfung" } },
+    });
+    const r = await lauf(["--daten", dir, "--kopie", "--json"]);
+    const erg = json(r);
+    expect(erg.schalter).toEqual({ betriebeAusgesperrt: 1, betriebeMitCodesOhnePerson: 2, leitungscodesOhnePerson: 3,
+      betriebeBereitsStreng: 1, unklar: 0, einschaltbar: false });
+    const streng = erg.betriebe.filter((b) => b.bereitsStreng);
+    expect(streng).toHaveLength(1);
+    expect(streng[0].codes.ohnePerson).toBe(1);
+    ohneGeheimnisse(r.aus);
+    const md = await lauf(["--daten", dir, "--kopie"]);
+    expect(md.aus).toMatch(/Schalter CENTRIC_ERSTLEITUNG_STRENG: NICHT ohne Aussperrung einschaltbar/);
+    ohneGeheimnisse(md.aus);
+  });
+
+  it("einschaltbar nur, wenn kein nicht-strenger Betrieb einen Leitungscode ohne Person trägt", async () => {
+    const P1 = person("p_t100001", "leitung"); const P2 = person("p_t200002", "leitung");
+    const { dir } = await ablageBauen({
+      raeume: {
+        "haus-t-a": { mandanten: [betrieb("m-t-a", [P1])] },
+        "haus-t-b": { mandanten: [betrieb("m-t-b", [P2])] },
+      },
+      zugaenge: [leitungsCode("haus-t-a", "m-t-a", { person: P1.id }), leitungsCode("haus-t-b", "m-t-b", { person: P2.id }),
+        leitungsCode("haus-t-b", "m-t-b", { person: P2.id, gesperrt: true })],
+    });
+    const r = await lauf(["--daten", dir, "--kopie", "--json"]);
+    expect(json(r).schalter).toEqual({ betriebeAusgesperrt: 0, betriebeMitCodesOhnePerson: 0, leitungscodesOhnePerson: 0,
+      betriebeBereitsStreng: 0, unklar: 0, einschaltbar: true });
+    expect(r.code).toBe(0);
+    const md = await lauf(["--daten", dir, "--kopie"]);
+    expect(md.aus).toMatch(/Schalter CENTRIC_ERSTLEITUNG_STRENG: ohne Aussperrung einschaltbar/);
+  });
+
+  it("ein unklarer Betrieb macht den Schalter nicht einschaltbar (fail-closed)", async () => {
+    const { dir } = await ablageBauen({ raeume: { "haus-u-leer": { mandanten: [betrieb("m-u-leer")] } }, zugaenge: [] });
+    const r = await lauf(["--daten", dir, "--kopie", "--json"]);
+    const erg = json(r);
+    expect(erg.schalter.unklar).toBe(1);
+    expect(erg.schalter.einschaltbar).toBe(false);
+  });
+});
