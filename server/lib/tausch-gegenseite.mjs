@@ -14,6 +14,9 @@
    Diese Datei ist rein: keine Ablage, kein Versand, keine Rollenlogik.
    ========================================================================== */
 
+import { aktivePerson } from "./personengueltig.mjs";
+import { laufenderTag } from "./planfreigabe.mjs";
+
 export const PARTNER_ANTWORTEN = Object.freeze(["offen", "zugestimmt", "abgelehnt"]);
 export const TAUSCH_ZUSTIMMUNG_CODE = "tausch-zustimmung";
 
@@ -31,6 +34,21 @@ export const partnerStand = (a) => (hatPartner(a) && PARTNER_ANTWORTEN.includes(
 
 /** Ein Antrag ohne das Feld (neu oder Altbestand) kann nicht mit fremdem Wert bestehen: das Feld der eigenen Person. */
 const ohneFeld = (a) => { const { partnerAntwort, partnerAntwortZeit, ...rest } = a; return rest; };   // eslint-disable-line no-unused-vars
+
+/** Rollen, die Tauschanträge entscheiden und von der Antwort der Gegenseite erfahren: Planung und Leitung. */
+const PLANUNG_ROLLEN = ["planer", "leitung"];
+
+/**
+ * Wer von der Antwort der Gegenseite erfährt: die aktiven Personen der Planung und Leitung des Betriebs — nicht die
+ * Gegenseite selbst (sie hat geantwortet) und nicht die Person des Antrags (sie bekommt ihre eigene Mitteilung).
+ * Die Auswahl hängt nur an Rolle und Beschäftigung, nie an Angaben des Clients.
+ * @returns {any[]} Personen des Betriebs
+ */
+export function tauschPlanungEmpfaenger(m, antrag, ich, heute = laufenderTag()) {
+  const personen = objekt(m) && Array.isArray(m.personen) ? m.personen.filter(objekt) : [];
+  return personen.filter((p) => PLANUNG_ROLLEN.includes(p.rolle) && !gleichId(p.id, ich) && !gleichId(p.id, objekt(antrag) ? antrag.personId : null)
+    && aktivePerson(m, p.id, heute));
+}
 
 /**
  * Setzt das Feld eines eigenen Antrags nach dem Zusammenführen: ein neuer Antrag beginnt „offen“, ein bestehender behält den
