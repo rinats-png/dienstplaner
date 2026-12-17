@@ -11,7 +11,7 @@ import { azvTag, anspruchVorschlag, verteilungStattFolge } from "../../server/li
 import { anspruchImJahr } from "../../server/lib/urlaubsanspruch.mjs";
 import { einstellungVon as urlaubsfristenEinstellung, urlaubsfristenRechnen, KONTEN_FELD as URLAUBSKONTEN_FELD } from "../../server/lib/urlaubsfristen.mjs";
 import { stempelAbgleich } from "../../server/lib/selbstauskunft.mjs";
-import { addDays, montag, toMin, dim_, pad, AUSGLEICH_WOCHEN, ausgleichszeitraum, DURCHSCHNITT_TAG, EBENEN, fenster, arbeitsEnde, dauer, stundengrenzeHinweis, REGELSTAND, between, kompetenzStand, dauerAm, ruhezeitWirksam, dow } from "../regelwerk.js";
+import { addDays, montag, toMin, dim_, pad, AUSGLEICH_WOCHEN, ausgleichszeitraum, DURCHSCHNITT_TAG, EBENEN, fenster, arbeitsEnde, dauer, stundengrenzeHinweis, REGELSTAND, between, kompetenzStand, dauerAm, ruhezeitWirksam, dow, pauseGenuegt } from "../regelwerk.js";
 import { heute, fKurz, fDatum, MON, fLang, zeitpunktText } from "./datum.js";
 import { MATRIX_STD, ROLLEN, rollenName, anzahlWort } from "./rollen.js";
 import { planFreigabeAktiv } from "../../server/lib/planfreigabe.mjs";
@@ -218,6 +218,14 @@ export function rnd(seed) { let s = seed; return () => { s |= 0; s = (s + 0x6d2b
   let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
+/** Kürzeste übliche Ruhepause (0, 30 oder 45 min), die § 4 ArbZG für einen Dienst von start bis ende genügt
+    (mehr als 6 h Arbeitszeit 30 min, mehr als 9 h 45 min; gerechnet wie die Prüfung: gegen die Anwesenheit abzüglich
+    der Pause). Die Vorführbestände tragen sie als Pause der Dienstart, damit ihre Prüfung keine Pausenverstöße zeigt. */
+export function dienstartPause(start, ende) {
+  for (const pause of [0, 30, 45]) if (pauseGenuegt({ start, ende, pause })) return pause;
+  return 45;
+}
+
 export function baueMandant(cfg, seed) {
   const r = rnd(seed);
   const v = VORLAGEN.find((x) => x.id === cfg.vorlage) || VORLAGEN[0];
@@ -250,15 +258,15 @@ export function baueMandant(cfg, seed) {
     grundlage: q[8] || (q[5] ? "§ 34a Abs. 1a GewO" : "Betriebliche Festlegung") }));
 
   const dienstarten = [
-    { id: "F", name: "Frühdienst", kurz: "F", start: v.zeiten.F[0], ende: v.zeiten.F[1], pause: 0, farbe: "#1D4ED8",
+    { id: "F", name: "Frühdienst", kurz: "F", start: v.zeiten.F[0], ende: v.zeiten.F[1], pause: dienstartPause(v.zeiten.F[0], v.zeiten.F[1]), farbe: "#1D4ED8",
       ort: cfg.ort, posten: false, quelle: null, faktor: 1, form: "regel", fachkraftQuote: null, zweiterAbschnitt: null, mindest: cfg.mindest.F, mindestQual: cfg.mindestQual.F || {} },
-    { id: "S", name: "Spätdienst", kurz: "S", start: v.zeiten.S[0], ende: v.zeiten.S[1], pause: 0, farbe: "#B03A0A",
+    { id: "S", name: "Spätdienst", kurz: "S", start: v.zeiten.S[0], ende: v.zeiten.S[1], pause: dienstartPause(v.zeiten.S[0], v.zeiten.S[1]), farbe: "#B03A0A",
       ort: cfg.ort, posten: false, quelle: null, faktor: 1, form: "regel", fachkraftQuote: null, zweiterAbschnitt: null, mindest: cfg.mindest.S, mindestQual: cfg.mindestQual.S || {} },
-    { id: "N", name: "Nachtdienst", kurz: "N", start: v.zeiten.N[0], ende: v.zeiten.N[1], pause: 0, farbe: "#7C3AED",
+    { id: "N", name: "Nachtdienst", kurz: "N", start: v.zeiten.N[0], ende: v.zeiten.N[1], pause: dienstartPause(v.zeiten.N[0], v.zeiten.N[1]), farbe: "#7C3AED",
       ort: cfg.ort, posten: false, quelle: null, faktor: 1, form: "regel", fachkraftQuote: null, zweiterAbschnitt: null, mindest: cfg.mindest.N, mindestQual: cfg.mindestQual.N || {} },
   ];
   if (cfg.posten) dienstarten.push(
-    { id: "PF", name: cfg.posten.name, kurz: "PF", start: cfg.posten.start, ende: cfg.posten.ende, pause: 0,
+    { id: "PF", name: cfg.posten.name, kurz: "PF", start: cfg.posten.start, ende: cfg.posten.ende, pause: dienstartPause(cfg.posten.start, cfg.posten.ende),
       farbe: "#2C6B63", ort: cfg.posten.ort, posten: true, quelle: "F", faktor: 1, form: "regel", fachkraftQuote: null, zweiterAbschnitt: null,
       mindest: { mo_do: cfg.posten.n, fr: cfg.posten.n, sa: cfg.posten.n, so: cfg.posten.n }, mindestQual: {} });
 
@@ -492,7 +500,7 @@ function demoBewachung(m) {
   });
   const art = (d) => (d.form === "ruf" ? "keine" : "bewachung");
   const muster = e.dienstarten[0];
-  const zusatz = (id, name, start, ende, farbe, s34a) => ({ ...muster, id, name, kurz: id, start, ende, farbe, s34a,
+  const zusatz = (id, name, start, ende, farbe, s34a) => ({ ...muster, id, name, kurz: id, start, ende, pause: dienstartPause(start, ende), farbe, s34a,
     mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 }, mindestQual: {} });
   return { ...e, personen, dienstarten: [...e.dienstarten.map((d) => ({ ...d, s34a: art(d) })),
     zusatz("CS", "Citystreife (öffentlicher Raum)", "10:00", "18:00", "#8A1C5B", "sachkunde"),
@@ -507,7 +515,7 @@ export function startbestand() {
       anschrift: "Hafenstraße 14\n60327 Frankfurt am Main", domain: "nordwacht.de", vorlage: "v5",
       standorte: [{ name: "Leitstelle Frankfurt", land: "HE", lat: 50.1109, lon: 8.6821, radius: 150 },
         { name: "Niederlassung Hannover", land: "NI", lat: 52.3759, lon: 9.7320, radius: 200 }],
-      wochenstunden: 41, groesse: 16, ort: "Leitstelle", pool: 4, rufbereitschaft: true,
+      wochenstunden: 38, groesse: 16, ort: "Leitstelle", pool: 4, rufbereitschaft: true,
       pakete: ["sicherheit"],
       qualifikationen: [["Sachkunde §34a", "SK", null, true, true, true], ["Schichtleitung", "SL", null, false],
         ["Erste Hilfe", "EH", 24, true], ["Führungszeugnis", "FZ", 36, true]],
