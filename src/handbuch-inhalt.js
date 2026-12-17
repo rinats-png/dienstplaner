@@ -359,6 +359,11 @@ export const HANDBUCH = [
             + "enthalten die Stunden auch geplante Dienste; die Spalte heißt dann „Gearbeitet und geplant“.",
           "Abrechnungsdaten → Zeitkonten zeigt Soll, Ist und Stundenkonto aller Konten, die die Rolle sehen darf, mit Ausgabe als CSV. "
             + "In der Personalakte und unter „Mein Stundenkonto“ gibt es die Monatswerte der letzten zwölf Monate als Tabelle, ebenfalls als CSV.",
+          "Der Zeitnachweis zeigt die Zeiten einer Person im Monat Tag für Tag (Zeit, Pause, Dauer, was im Stundenkonto zählt, bestätigt oder noch geplant), "
+            + "mit Hinweis auf mehr als zehn Stunden an einem Tag und auf unterschrittene Ruhezeit, und lässt sich als CSV ausgeben. Beschäftigte finden ihn unter "
+            + "„Meine Schichten“ bzw. in der Telefonansicht unter „Mein Stundenkonto“, die Leitung in der Personalakte.",
+          "Planen → Jahresansicht → Tabelle: Urlaub (Anspruch, genommen, Rest) und Zeitkonto (Soll, Ist, Konto zum Jahresende) je Person des Jahres, mit Ausgabe als CSV. "
+            + "Es erscheinen nur Personen, deren Konten die eigene Rolle sehen darf.",
           "Lohnausgabe erzeugt eine CSV-Datei mit Stunden je Person und Lohnart — kein amtliches "
             + "DATEV-Importformat, sondern eine Spaltenliste zum Einlesen oder Übernehmen. "
             + "Die Lohnartennummern vorher mit der Lohnbuchhaltung abstimmen. Die Zuschlagsbasis ist vorläufig: "

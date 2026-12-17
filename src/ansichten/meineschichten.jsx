@@ -29,6 +29,7 @@ import { dienstartAnzeige } from "../lib/dienstart-archiv.js";
 import { EigenerBereich } from "../module/eigener-bereich.js";
 import { EigenerUrlaub } from "./urlaubsfristen.jsx";
 import { UngeprueftHinweis } from "../komponenten/ungeprueft-hinweis.jsx";
+import { ZeitnachweisKarte } from "../komponenten/zeitnachweis.jsx";
 import { Antragsvorschau } from "../komponenten/antragsvorschau.jsx";
 
 /* ==========================================================================
@@ -143,6 +144,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
           <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 12, lineHeight: 1.5 }}>
             Steigt die Linie über Monate, steht Freizeitausgleich an. Sprich das mit der Planung ab.
           </div>
+          <ZeitnachweisKarte sitz={sitz} m={m} p={ich} ym={ym} akt={akt} />
         </div>
       </Card>
       {offen.length > 0 && (
