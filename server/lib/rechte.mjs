@@ -40,6 +40,7 @@ import { ABWEICHUNG_GRUENDE, bestaetigungMitteilungen, BEFUND_KATALOG, sperrtBef
   BESTAETIGUNGEN_JE_SPEICHERN, BESTAETIGUNGEN_GESAMT, BESTAETIGUNGEN_JE_TAG, schutzKonfliktMitteilungen, schutzEntferntMitteilungen } from "./bestaetigungen.mjs";
 import { nichtUebernommenNormal } from "./selbstplanung.mjs";
 import { selbstEintragSperre } from "./selbstplanung-sperre.mjs";
+import { istPartner, partnerFeldFuerEigenen, partnerAntwortAnwenden, tauschZustimmungFehler, TAUSCH_ZUSTIMMUNG_CODE } from "./tausch-gegenseite.mjs";
 import { angebotsmarken, angeboteVerfallen } from "./einsatzangebot.mjs";
 import { freigegebeneMonate, planFreigabePflicht } from "./planfreigabe.mjs";
 import { ruhezeitAusnahmeZusammen, ABS2_FELD } from "./ruhezeit-ausnahme.mjs";
@@ -402,7 +403,7 @@ function eigeneEintraege(alt, neu, ich) {
     Tauschgesuch ohne festen Partner. */
 const tauschgesuchSichtbar = (a) => !!a && a.typ === "tausch" && a.status === "offen" && !a.partnerId;
 
-function anfragenZusammen(alt, neu, ich) {
+function anfragenZusammen(alt, neu, ich, personen = []) {
   const alteNachId = new Map((Array.isArray(alt) ? alt : []).filter(Boolean).map((a) => [a.id, a]));
   const neueNachId = new Map((Array.isArray(neu) ? neu : []).filter(Boolean).map((a) => [a.id, a]));
   const aus = [];
@@ -433,10 +434,15 @@ function anfragenZusammen(alt, neu, ich) {
       /* Eigener Antrag: anlegen, ändern, zurückziehen — aber nicht entscheiden. */
       const status = ANTRAGSTATUS_SELBST.includes(a.status) ? a.status
         : (vorher ? vorher.status : "offen");
+      /* Tausch mit festem Partner: die Antwort der Gegenseite setzt nur sie selbst (tausch-gegenseite.mjs). */
       aus.push(vorher
-        ? { ...a, status, freigaben: vorher.freigaben, entschieden: vorher.entschieden,
+        ? { ...partnerFeldFuerEigenen(vorher, a), status, freigaben: vorher.freigaben, entschieden: vorher.entschieden,
             durch: vorher.durch, antwort: vorher.antwort }
-        : { ...a, status, freigaben: undefined, entschieden: undefined, durch: undefined, antwort: undefined });
+        : { ...partnerFeldFuerEigenen(null, a), status, freigaben: undefined, entschieden: undefined, durch: undefined, antwort: undefined });
+    } else if (vorher && istPartner(vorher, ich)) {
+      /* Die gewählte Gegenseite eines Tauschs: nur ihre Zu- oder Absage kommt durch (sicht.mjs zeigt ihr den Antrag). */
+      const p = (Array.isArray(personen) ? personen : []).find((x) => x && String(x.id) === String(ich));
+      aus.push(partnerAntwortAnwenden(vorher, a, p ? `${p.vorname || ""} ${p.nachname || ""}`.trim() : ""));
     } else if (vorher && !tauschgesuchSichtbar(vorher)) {
       /* Review #356 M1: Ein fremder Antrag, den die Sicht nicht zeigt (sicht.mjs anfragen: von Fremden nur offene
          Tauschgesuche ohne Partner), bleibt, wie er war — auch keine eigene Interessenmeldung daran. Vorher wurde sie
@@ -646,7 +652,7 @@ export function eigenesZusammen(alt, geschickt, ich) {
   if (hat("erfassung")) aus.erfassung = erfassungZusammen(alt, geschickt.erfassung, ich).erfassung;
   if (hat("wuensche")) aus.wuensche = eigeneEintraege(alt.wuensche, geschickt.wuensche, ich);
   if (hat("einspruenge")) aus.einspruenge = eigeneEintraege(alt.einspruenge, ohneEinsatzEinspruenge(alt, geschickt.einspruenge, ich), ich);
-  if (hat("anfragen")) aus.anfragen = anfragenZusammen(alt.anfragen, geschickt.anfragen, ich);
+  if (hat("anfragen")) aus.anfragen = anfragenZusammen(alt.anfragen, geschickt.anfragen, ich, alt.personen);
   if (hat("nachrichten")) aus.nachrichten = nachrichtenZusammen(alt.nachrichten, geschickt.nachrichten, ich);
   if (hat("ausschreibungen")) aus.ausschreibungen = ausschreibungenZusammen(alt.ausschreibungen, geschickt.ausschreibungen, ich);
   if (hat("urlaubsrunde")) aus.urlaubsrunde = urlaubsrundeZusammen(alt.urlaubsrunde, geschickt.urlaubsrunde, ich);
@@ -2399,9 +2405,19 @@ export function zusammenfuehren(gespeichert, uebermitteltRoh, sitzung, optionen 
      jeden Speicherweg (selbstplanung-sperre.mjs). */
   const selbst = ergebnis && !ergebnis.verweigert ? selbstSperre(gespeichert, ergebnis, sitzung) : null;
   if (selbst) ergebnis = { verweigert: selbst.text, code: REGEL_SPERRE_CODE };
+  /* Tausch mit festem Partner: Zustimmung der Gegenseite, für jede Rolle und jeden Speicherweg (tausch-gegenseite.mjs). */
+  const gegenseite = ergebnis && !ergebnis.verweigert ? tauschGegenseiteSperre(gespeichert, ergebnis, sitzung) : null;
+  if (gegenseite) ergebnis = { verweigert: gegenseite, code: TAUSCH_ZUSTIMMUNG_CODE, status: 422 };
   if (offenePruefung && ergebnis && typeof ergebnis === "object" && !ergebnis.verweigert) OFFENE_PRUEFUNG.set(ergebnis, offenePruefung);
   offenePruefung = null;
   return ergebnis;
+}
+
+function tauschGegenseiteSperre(gespeichert, ergebnis, sitzung) {
+  if (!sitzung || !Array.isArray(ergebnis.mandanten) || !gespeichert || typeof gespeichert !== "object") return null;
+  const altM = eigenerMandant(gespeichert, sitzung);
+  const neuM = altM ? ergebnis.mandanten.find((x) => x && x.id === altM.id) : null;
+  return neuM ? tauschZustimmungFehler(altM, neuM, sitzung.person) : null;
 }
 
 function selbstSperre(gespeichert, ergebnis, sitzung) {
@@ -3846,10 +3862,16 @@ export function einheitZusammen(altM, neuM, sitzung, { einsatzVerborgen = null }
             /* Review W10 H-3: Einsatzanfragen nur mit plan.edit (die Marke setzt zusammenfuehren). */
             if (x.typ === "einsatz" && !(darf(sitzung.rolle, "plan.edit.unit") || darf(sitzung.rolle, "plan.edit.all")))
               return nein("Einsatzanfragen stellt die Planung.");
-            ergebnis.push({ ...x, status: "offen", freigaben: undefined, entschieden: undefined, durch: undefined });
+            ergebnis.push({ ...partnerFeldFuerEigenen(null, x), status: "offen", freigaben: undefined, entschieden: undefined, durch: undefined });
             continue;
           }
           if (gleich(vorher, x)) { ergebnis.push(vorher); continue; }
+          /* Die gewählte Gegenseite eines Tauschs antwortet selbst (tausch-gegenseite.mjs), auch als Schichtverantwortung. */
+          if (istPartner(vorher, ichId) && vorher.status === "offen" && x.partnerAntwort !== vorher.partnerAntwort
+            && (x.status || "offen") === "offen") {
+            ergebnis.push(partnerAntwortAnwenden(vorher, x, meinName));
+            continue;
+          }
           /* Befund B2 (Review #356): Ein fremder Antrag außerhalb des Bereichs (nicht eigen, Person am ersten Tag nicht
              im Bereich, kein offenes Tauschgesuch ohne Partner) antwortet wie eine Kennung, die es nicht gibt — sonst
              verrieten 403-Texte seine Existenz. Geprüft wird wie für einen neuen Antrag; was das besteht, wird still
@@ -3873,7 +3895,7 @@ export function einheitZusammen(altM, neuM, sitzung, { einsatzVerborgen = null }
             /* Den eigenen Antrag entscheidet jemand anderes. */
             if (!ANTRAGSTATUS_SELBST.includes(x.status) && x.status !== vorher.status)
               return nein("Den eigenen Antrag entscheidet die Leitung oder eine andere zuständige Person.");
-            ergebnis.push({ ...x, status: ANTRAGSTATUS_SELBST.includes(x.status) ? x.status : vorher.status,
+            ergebnis.push({ ...partnerFeldFuerEigenen(vorher, x), status: ANTRAGSTATUS_SELBST.includes(x.status) ? x.status : vorher.status,
               freigaben: vorher.freigaben, entschieden: vorher.entschieden, durch: vorher.durch, antwort: vorher.antwort });
             continue;
           }

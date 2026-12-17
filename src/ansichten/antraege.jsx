@@ -11,6 +11,12 @@ import { between } from "../regelwerk.js";
 import { personTag } from "../lib/fachlogik.js";
 import { Urlaubsrunde } from "./urlaubsrunde.jsx";
 import { Kapazitaetsvorschau } from "./kapazitaetsvorschau.jsx";
+import { gegenseiteStand } from "../lib/tauschgesuche.js";
+import { zeitText } from "../lib/format.js";
+
+/** Stand einer Einsatzanfrage der Planung („Wer kann einspringen?“) in Worten für die Planung. */
+export const einsatzanfrageStand = (a, wer) => (a.status === "offen" ? `wartet auf Zusage von ${wer}`
+  : a.status === "genehmigt" ? `${wer} hat zugesagt` : `${wer} hat nicht zugesagt${a.antwort ? ` (${a.antwort})` : ""}`);
 
 /* ================================ ANTRÄGE ================================ */
 export function Antraege({ sitz, akt }) {
@@ -47,6 +53,8 @@ export function Antraege({ sitz, akt }) {
             const partner = a.partnerId ? m.personen.find((x) => x.id === a.partnerId) : null;
             const eh = m.einheiten.find((x) => x.id === einheitAm(p, heute()));
             const t = a.typ === "tausch" ? personTag(m, p, a.von) : null;
+            const einsatz = a.typ === "einsatz";
+            const edienst = einsatz ? map[a.dienstId] : null;
             return (
               <div key={a.id} className="row" style={{ display: "flex", gap: 16, padding: "17px 22px",
                 borderBottom: i < gezeigt.length - 1 ? `1px solid ${C.lineSoft}` : "none", alignItems: "flex-start", flexWrap: "wrap" }}>
@@ -56,24 +64,33 @@ export function Antraege({ sitz, akt }) {
                   <div style={{ display: "flex", alignItems: "center", gap: 9, flexWrap: "wrap" }}>
                     <span style={{ fontSize: 14.5, fontWeight: 600 }}>{p.vorname} {p.nachname}</span>
                     <Pill size="sm">{eh ? eh.name : "—"}</Pill>
-                    <Pill size="sm" tone={a.typ === "tausch" ? "violet" : "accent"}>
-                      {a.typ === "tausch" ? "Tausch" : abwArt(a.art).label}</Pill>
+                    <Pill size="sm" tone={a.typ === "tausch" || einsatz ? "violet" : "accent"}>
+                      {a.typ === "tausch" ? "Tausch" : einsatz ? "Einspringen" : abwArt(a.art).label}</Pill>
                   </div>
                   <div style={{ fontSize: 13, color: C.dim, marginTop: 5, ...NUM }}>
-                    {a.typ === "tausch"
+                    {einsatz
+                      ? `${fLang(a.von)} · ${edienst ? `${edienst.name} (${zeitText(edienst)})` : "Dienst"} · ${einsatzanfrageStand(a, p.nachname)}`
+                      : a.typ === "tausch"
                       ? `${fLang(a.von)} · ${t && t.dienstId ? (map[t.dienstId] || {}).name : "kein Dienst"} · mit ${partner ? `${partner.vorname} ${partner.nachname}` : "unbekannt"}`
                       : `${fKurz(a.von)} bis ${fKurz(a.bis)} · ${between(a.von, a.bis) + 1} Kalendertage`}
                   </div>
+                  {gegenseiteStand(a, partner ? partner.nachname : "die Gegenseite") &&
+                    <div style={{ marginTop: 5 }}><Pill size="sm" tone={a.partnerAntwort === "zugestimmt" ? "ok" : a.partnerAntwort === "abgelehnt" ? "danger" : "warn"}>
+                      {gegenseiteStand(a, partner ? partner.nachname : "die Gegenseite")}</Pill></div>}
                   {a.text && <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 4 }}>„{a.text}"</div>}
                   <div style={{ fontSize: 11.5, color: C.dimmer, marginTop: 4 }}>gestellt {a.erstellt}</div>
                   {a.antwort && <div style={{ fontSize: 12.5, color: C.dim, marginTop: 4 }}>Antwort: {a.antwort}</div>}
                 </div>
-                {a.status === "offen" ? (
+                {a.status === "offen" && einsatz ? (
+                  <Btn size="sm" kind="quiet" onClick={() => akt.einsatzanfrageZurueckziehen(a.id)}>Anfrage zurückziehen</Btn>
+                ) : a.status === "offen" ? (
                   <div style={{ display: "flex", gap: 9 }}>
-                    <Btn size="sm" kind="ok" onClick={() => akt.entscheideAntrag(a.id, true)}>Genehmigen</Btn>
+                    <Btn size="sm" kind="ok" disabled={a.typ === "tausch" && !!a.partnerId && (a.partnerAntwort === "offen" || a.partnerAntwort === "abgelehnt")}
+                      title={a.typ === "tausch" && a.partnerAntwort === "offen" ? "Erst nach der Zustimmung der Gegenseite" : undefined}
+                      onClick={() => akt.entscheideAntrag(a.id, true)}>Genehmigen</Btn>
                     <Btn size="sm" kind="danger" onClick={() => akt.entscheideAntrag(a.id, false)}>Ablehnen</Btn>
                   </div>
-                ) : <Pill tone={a.status === "genehmigt" ? "ok" : "danger"}>{a.status === "genehmigt" ? "genehmigt" : "abgelehnt"}</Pill>}
+                ) : <Pill tone={a.status === "genehmigt" ? "ok" : "danger"}>{a.status === "genehmigt" ? (einsatz ? "zugesagt" : "genehmigt") : (einsatz ? "nicht zugesagt" : "abgelehnt")}</Pill>}
               </div>);
           })}
       </Card>

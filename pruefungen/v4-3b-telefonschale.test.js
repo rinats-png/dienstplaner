@@ -50,6 +50,7 @@ import { ohneAbschnitt2 } from "./abschnitt2-nachtrag.mjs";   // 12.12.: mobil.j
 import { ohneEinzahlZeit } from "./stempel-1212-nachtrag.mjs";   // 12.12.: mobil.jsx „1 Zeit bestätigen“, 1 Stelle, Kommentar dort
 import { ohneAbweichend } from "./abweichend-nachtrag.mjs";   // 12.12.: mobil.jsx „Zeiten bestätigen“ mit „Abweichend“, Kommentar dort
 import { ohneW168Leertext } from "./w168-nachtrag.mjs";   // W168 (Koordinator 05.12., Opus zu W164): mobil.jsx Leertext ganz/teilweise Entwurf, 1 Stelle, Kommentar dort
+import { ohneTauschGegenseite } from "./tausch-gegenseite-nachtrag.mjs";   // 17.12.: mobil.jsx Tauschanfragen an die Gegenseite, 3 Stellen, 1 Inline-Stil, Kommentar dort
 import { ohneTelefonMessung } from "./telefon-messung-nachtrag.mjs";   // 17.12.: mobil.jsx Namen der Tageskacheln beginnen mit dem sichtbaren Text, 5 Stellen, Kommentar dort
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -398,7 +399,7 @@ const NACHTRAG_BESCHAEFTIGTE = JSON.parse(lies("pruefungen/fixtures/telefon-besc
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
-  let heutig = ohneAbschnitt2(MOBIL, ohneStoerungAntrag(MOBIL, ohneZeittext(MOBIL, ohneVerwerfen1212(MOBIL, ohneAbweichend(MOBIL, ohneTausch1212(MOBIL, ohneHoechst1212(MOBIL, ohneEinzahlZeit(MOBIL, ohneAblauf1213(MOBIL, ohneKleinkram1213(MOBIL, ohneBeschaeftigung1213(ohneUrlaubsfristen(ohneStempelhinweis(MOBIL, ohneTelefonMessung(MOBIL, lies(MOBIL)))))))))))))));   // jüngste Änderung: vor allen älteren Nachträgen
+  let heutig = ohneAbschnitt2(MOBIL, ohneStoerungAntrag(MOBIL, ohneZeittext(MOBIL, ohneVerwerfen1212(MOBIL, ohneAbweichend(MOBIL, ohneTausch1212(MOBIL, ohneHoechst1212(MOBIL, ohneEinzahlZeit(MOBIL, ohneAblauf1213(MOBIL, ohneKleinkram1213(MOBIL, ohneBeschaeftigung1213(ohneUrlaubsfristen(ohneStempelhinweis(MOBIL, ohneTelefonMessung(MOBIL, ohneTauschGegenseite(MOBIL, lies(MOBIL))))))))))))))));   // jüngste Änderung: vor allen älteren Nachträgen
   heutig = ohneEinsatzNachweis(heutig);
   for (const [neu, alt] of NACHTRAG_BESCHAEFTIGTE) {
     if (heutig.split(neu).length !== 2) throw new Error("Nachtrag Beschäftigte nicht genau einmal: " + neu.slice(0, 60));
@@ -498,7 +499,7 @@ describe("V4-3b Telefonschale: Messung", () => {
     expect(e.farbrein).toBe(1);
     /* „voll V4“ = Form und Farbe ohne Literale; Inline-Stile zählen nicht (separat: 241, V4-3d). */
     expect(e.voll).toBe(1);
-    expect(e.inlineStil).toBe(227);  /* Tausch-1212 (pruefungen/tausch-1212-nachtrag.mjs): +1 (Außenabstand der Hinweisfläche in der Tauschbörse); vorher 226. */ /* W38 (NACHTRAG_W38_HEUTE): −3 Inline-Stile („Heute frei“ jetzt dunkle Heldenkachel th-held th-frei); vorher 229. W3 (NACHTRAG_W3_ABNAHME): −1 Inline-Stil (Filterpillen in „Mein Plan“, jetzt Klasse m-filter); vorher 230. W8 (NACHTRAG_W8_MEHR): −2 Inline-Stile unter „Mehr“ (Kartenrahmen, Haken der Checkliste), jetzt MehrListe; vorher 232. W3 vierter Auftrag (NACHTRAG_HEUTE): −9 Inline-Stile in MHeute (Gruß 3, Dienstkarte 6), jetzt Klassen th-… in start-stil.js; vorher 241 */
+    expect(e.inlineStil).toBe(228);  /* Tausch-Gegenseite (pruefungen/tausch-gegenseite-nachtrag.mjs): +1 (Überschrift „Tauschanfragen an dich“ unter Anliegen); vorher 227. */ /* Tausch-1212 (pruefungen/tausch-1212-nachtrag.mjs): +1 (Außenabstand der Hinweisfläche in der Tauschbörse); vorher 226. */ /* W38 (NACHTRAG_W38_HEUTE): −3 Inline-Stile („Heute frei“ jetzt dunkle Heldenkachel th-held th-frei); vorher 229. W3 (NACHTRAG_W3_ABNAHME): −1 Inline-Stil (Filterpillen in „Mein Plan“, jetzt Klasse m-filter); vorher 230. W8 (NACHTRAG_W8_MEHR): −2 Inline-Stile unter „Mehr“ (Kartenrahmen, Haken der Checkliste), jetzt MehrListe; vorher 232. W3 vierter Auftrag (NACHTRAG_HEUTE): −9 Inline-Stile in MHeute (Gruß 3, Dienstkarte 6), jetzt Klassen th-… in start-stil.js; vorher 241 */
     expect(e.dialog).toBe(15);   /* W9-B2 (2026-12-03): +1 Blatt „Kalender abonnieren“ (NACHTRAG_W9_KALENDER); vorher 14. W3 (2026-12-03): +1 Blatt „Wachbuch“ (NACHTRAG_WACHBUCH); vorher 13 */
     expect(inv.eintraege.filter((x) => hauptansicht(x) === SCHNITT).map((x) => x.datei)).toEqual([MOBIL]);
   }, 60000);

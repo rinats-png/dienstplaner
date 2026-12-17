@@ -23,6 +23,7 @@
 import { einheitenOhneBedarf, einheitenBedarfNurEigene } from "./einheitsbedarf.mjs";
 import { einsatzbereicheSchichtSicht } from "./einsatzbereiche.mjs";
 import { HERKUNFT_TAUSCH } from "./aenderungsherkunft.mjs";
+import { istPartner } from "./tausch-gegenseite.mjs";
 import { planungsregelnAbleiten } from "./planungsregeln.mjs";
 import { SBV_FELD, VORURLAUB_FELD } from "./urlaubsanspruch.mjs";
 import { meldendePerson } from "./krankmeldung.mjs";
@@ -446,6 +447,13 @@ function anfragen(w, ctx) {
   for (const a of liste(w)) {
     if (!a) continue;
     if (eigen(a, ctx.ich)) { aus.push(a); continue; }
+    /* Die gewählte Gegenseite eines Tauschs sieht den Antrag, um zu- oder abzusagen (tausch-gegenseite.mjs) — im Gerüst:
+       ohne Antwort der Leitung, ohne Freigaben, ohne Meldungen. */
+    if (istPartner(a, ctx.ich)) {
+      aus.push({ ...nimm(a, ["id", "typ", "status", "personId", "partnerId", "von", "bis", "text", "erstellt", "partnerAntwort"]),
+        interessenten: [] });
+      continue;
+    }
     if (a.typ !== "tausch" || a.status !== "offen" || a.partnerId) continue;
     const rein = nimm(a, ["id", "typ", "status", "personId", "von", "bis", "text", "erstellt"]);
     rein.partnerId = null;

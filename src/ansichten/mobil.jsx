@@ -48,7 +48,8 @@ import { KalenderAbo, kalenderAboErlaubt } from "../komponenten/kalender-abo.jsx
 import { PlanWoche } from "../komponenten/uebersichten-3.jsx";
 import { planWoche, wocheAb } from "../komponenten/uebersichten-daten.js";
 import { standHinweis } from "../lib/entwurfsansicht.js";
-import { offeneGesuche, gesuchVorbei, abwesendHinweis } from "../lib/tauschgesuche.js";
+import { offeneGesuche, gesuchVorbei, abwesendHinweis, anfragenAnMich, gegenseiteStand } from "../lib/tauschgesuche.js";
+import { TauschAnfragenAnDich } from "./tauschboerse.jsx";
 
 /* „Fest eingeplant“ (WP-I7 Teil 7): sichtbarer Text, keine Aktion; nur an eigenen Einteilungen (Kennzeichen des Servers, anheftungen.jsx). */
 const MFest = () => (
@@ -548,6 +549,11 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
         })}
       </>)}
 
+      {anfragenAnMich(m.anfragen, ich.id, heute()).length > 0 && (<>
+        <Rubrik style={{ margin: "24px 0 11px" }}>Tauschanfragen an dich</Rubrik>
+        <TauschAnfragenAnDich sitz={sitz} akt={akt} mobil />
+      </>)}
+
       {boerse.length > 0 && (<>
         <Rubrik style={{ margin: "24px 0 11px" }}>Tauschbörse · {boerse.length} offen</Rubrik>
         {boerse.slice(0, 6).map((a) => {
@@ -599,7 +605,8 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
             <MZeile key={a.id}
               links={`${a.typ === "tausch" ? "Tausch" : abwArt(a.art).label} ${fKurz(a.von)}`}
               unten={a.typ === "tausch" && a.status === "offen" && gesuchVorbei(a, heute()) ? "Tag vorbei — wird nicht mehr angeboten"
-                : a.bis !== a.von ? `bis ${fKurz(a.bis)}` : a.antwort || null}
+                : a.bis !== a.von ? `bis ${fKurz(a.bis)}` : a.antwort
+                  || gegenseiteStand(a, (m.personen.find((x) => x.id === a.partnerId) || {}).nachname || "der Partner")}
               rechts={<span className="th-zeilenende"><Pill size="sm" tone={a.status === "offen" ? "warn" : a.status === "genehmigt" ? "ok" : "danger"}>
                 {a.status}</Pill>
                 {a.typ === "tausch" && a.status === "offen" && (
