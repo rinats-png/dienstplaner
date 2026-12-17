@@ -136,7 +136,9 @@ const SCHLUESSEL = new Set(["ok", "ym", "startwert", "massgeblich", "kategorie",
   "verletzt", "offen", "nichtBewertbar", "stellen", "gesamt", "voll", "bedarfOffen", "qualifikation", "eigeneEinteilungen", "konflikte", "gelistet", "abgeschnitten", "mitWegen",
   "wegeUnvollstaendig", "ursacheUnvollstaendig", "rang", "umfang", "bestandGeprueft", "geprueft", "vorgaben", "aussage", "grund", "bedarf", "fehlt", "nachgelagert",
   "summeUeberschreitung", "vorgabeId", "staerke", "groesse", "maxAbweichung", "spannweite", "ueberschreitung", "kleineGruppe", "personen", "ausserhalb", "datum", "dienstId",
-  "art", "qualFehlt", "fehlendeQualifikationen", "qid", "noetig", "ist", "ursache", "regeln", "vorgabenUnvollstaendig", "wegeStatus", "wege", "deckt"]);
+  "art", "qualFehlt", "fehlendeQualifikationen", "qid", "noetig", "ist", "ursache", "regeln", "vorgabenUnvollstaendig", "wegeStatus", "wege", "deckt",
+  /* Personalkapazität (Planer, Option sollOrientiert): drei Summen über den Betrieb, keine Werte je Person (pruefungen/intelligence-planer-umbesetzen.test.js). */
+  "kapazitaet", "fehltVorher", "bisSoll", "hoechstens"]);
 /** Alle Schlüssel und alle Zeichenketten eines Berichts, flach. */
 function flach(x, aus = { schluessel: [], werte: [] }) {
   if (Array.isArray(x)) x.forEach((y) => flach(y, aus));
