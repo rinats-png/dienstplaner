@@ -360,7 +360,8 @@ export async function abloesebuchVorpruefung({ jetzt = Date.now(), env = process
   const datei = String(env[STATUS_VARIABLE] || "").trim();
   const variable = p("status-variable", datei !== "", datei ? `${STATUS_VARIABLE} ist gesetzt.`
     : `${STATUS_VARIABLE} fehlt (Pfad der Statusdatei des Sicherungsjobs, Mount in compose.override.yml).`);
-  let statusOk = false, kopieOk = false, nachweis = { ok: false, grund: "status-fehlt" };
+  let statusOk = false, kopieOk = false;
+  /** @type {{ok: true}|{ok: false, grund: string}} */ let nachweis = { ok: false, grund: "status-fehlt" };
   if (variable) {
     /** @type {any} */ let st = null;
     try { st = JSON.parse(await readFile(datei, "utf8")); } catch { /* unten: nicht lesbar */ }
