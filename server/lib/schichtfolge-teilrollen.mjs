@@ -42,7 +42,7 @@
    (Planung, Leitung, Kundenrolle) rechnen selbst und bleiben unberührt.
    docs/acc45/IMP-6-MEHRFACHMODELLE.md, „Teilrollen: vom Server gerechneter Dienst“.
    ========================================================================== */
-import { schichtmodellWirkungAktiv, schichtmodellWirkungAm, schichtmodellLageAm, planDienst, einheitAm, einheitDienst, teilzeitDienst, imSchichtdienstAm } from "./fachpruefung.mjs";
+import { schichtmodellWirkungAktiv, schichtmodellGesperrt, schichtmodellWirkungAm, schichtmodellLageAm, planDienst, einheitAm, einheitDienst, teilzeitDienst, imSchichtdienstAm } from "./fachpruefung.mjs";
 import { schreibumfang, darf, SCHREIBEN_VOLL, eigeneEinheit, einheitAm as einheitAmRechte } from "./rechte.mjs";
 import { SICHTFENSTER } from "./sicht.mjs";
 import { addDays } from "./regelwerk.mjs";
@@ -78,6 +78,10 @@ export function schichtfolgeFuerSicht(roh, sicht, heute, fenster = SICHTFENSTER,
   /* W186 (F32 b): Betriebsrat ohne Person — nur Tage im Geltungsbereich (sicht.mjs brGeltungTagFuer); sonst kein Prädikat. */
   const tagSichtbar = o && typeof o === "object" && typeof o.tagSichtbar === "function" ? o.tagSichtbar : null;
   if (!schichtmodellWirkungAktiv() || !roh || !sicht || typeof heute !== "string" || !TAG.test(heute)) return null;
+  /* Planwirkung für genau einen Betrieb: Ein Betrieb, für den sie gesperrt ist (nicht freigegeben, noch nicht festgeschrieben,
+     ungültiger Beginn), bekommt wie bei AUS keinen Dienst des Servers — sonst sähen seine Teilrollen außerhalb des Sichtfensters
+     keinen Plan (E-9, schichtmodell-sperre.mjs; pruefungen/wirkung-einzelbetrieb-teilrollen.test.js). */
+  if (schichtmodellGesperrt(roh)) return null;
   const entwurfVerbergen = entwurfVerbergenFuer(roh, rolle, o && typeof o === "object" ? o.brVerbergen : undefined);
   const von = addDays(heute, -fenster.vorTage), bis = addDays(heute, fenster.nachTage);
   const sichtbar = new Set(liste(sicht.personen).filter((p) => p.id !== undefined && p.id !== null).map((p) => String(p.id)));
@@ -132,6 +136,7 @@ export function schichtfolgeFuerSicht(roh, sicht, heute, fenster = SICHTFENSTER,
  */
 export function aenderungAusserhalbFenster(bestand, { roh, sicht, rolle, heute }, fenster = SICHTFENSTER) {
   if (!schichtmodellWirkungAktiv() || vollsichtSchichtmodelle(rolle) || rolle !== "subplaner") return null;
+  if (schichtmodellGesperrt(roh)) return null;                                 // Planwirkung für diesen Betrieb gesperrt: wie AUS
   if (typeof heute !== "string" || !TAG.test(heute) || !bestand || !Array.isArray(bestand.mandanten) || !roh || typeof roh.id !== "string") return null;
   const neuM = bestand.mandanten.find((x) => x && typeof x === "object" && x.id === roh.id);
   const neuAb = neuM && neuM.abweichungen;
@@ -157,6 +162,7 @@ export function aenderungAusserhalbFenster(bestand, { roh, sicht, rolle, heute }
  */
 export function abweichungenTeilrollen(bestand, { roh, sicht, rolle, person, heute, basisServer }, fenster = SICHTFENSTER) {
   if (!schichtmodellWirkungAktiv() || vollsichtSchichtmodelle(rolle)) return bestand;
+  if (schichtmodellGesperrt(roh)) return bestand;                              // Planwirkung für diesen Betrieb gesperrt: wie AUS
   /* Nur die Schichtverantwortung schreibt Abweichungen (rechte.mjs einheitZusammen); alle anderen: unverändert. */
   if (rolle !== "subplaner" || person === null || person === undefined || typeof heute !== "string" || !TAG.test(heute)) return bestand;
   if (!bestand || !Array.isArray(bestand.mandanten) || !roh || typeof roh.id !== "string") return bestand;
