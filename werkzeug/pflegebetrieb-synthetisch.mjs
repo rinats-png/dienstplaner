@@ -145,7 +145,7 @@ export function pflegebetriebBauen(opt = {}) {
   m.wuensche = [];
   schicht.forEach((p, i) => { if (i % 4 === 0) for (let w = 0; w < 1 + (Math.floor(i / 4) % 2); w++) m.wuensche.push({ id: `w-${p.id}-${w}`, personId: p.id, datum: monatTage(planMonat)[(i * 5 + w * 9) % 28], art: w ? "lieber_nicht" : "moechte" }); });
   /* Verlaufsmonate abgeschlossen, der laufende Monat und der Planmonat offen. */
-  m.freigaben = Object.fromEntries([...monate].map((ym) => [ym, { zeit: `${ym}-01T08:00:00.000Z`, durch: "Testplanung" }]));
+  m.freigaben = Object.fromEntries([...monate].map((ym) => [ym, { stand: 1, zeit: `${ym}-01T08:00:00.000Z`, durch: "Testplanung" }]));
   m.anfragen = []; m.nachrichten = []; m.protokoll = []; m.dienstbuch = [];
   m.seedMarke = { satz: "pflegebetrieb-200", synthetisch: true, n, heute, planMonat };
   return { bestand: basis, mandant: m, monate, planMonat, heute, schicht: schicht.map((p) => p.id), stationen: [...STATIONEN, "SP"] };
