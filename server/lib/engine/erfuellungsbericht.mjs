@@ -86,6 +86,8 @@ const schlechter = (a, b) => (SCHWERE[b] > SCHWERE[a] ? b : a);
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const zahlOk = (x) => typeof x === "number" && Number.isInteger(x) && x >= 0;
+/** Woher die verwendete Mehrarbeit stammt (Werteliste). */
+export const MEHRARBEIT_QUELLEN = Object.freeze(["standard", "einstellung", "aufruf"]);
 const pad2 = (n) => String(n).padStart(2, "0");
 const schaltjahr = (j) => (j % 4 === 0 && j % 100 !== 0) || j % 400 === 0;
 const tageImMonat = (j, mo) => (mo === 2 ? (schaltjahr(j) ? 29 : 28) : [4, 6, 9, 11].includes(mo) ? 30 : 31);
@@ -407,6 +409,12 @@ function berichtRechnen(m, e, mitWunsch) {
          (ganze Zahlen ≥ 0, alle drei vorhanden); sonst fehlt die Angabe. Keine Werte je Person. */
       ...(istObjekt(e.kapazitaet) && ["fehltVorher", "bisSoll", "hoechstens"].every((k) => zahlOk(e.kapazitaet[k]))
         ? { kapazitaet: { fehltVorher: e.kapazitaet.fehltVorher, bisSoll: e.kapazitaet.bisSoll, hoechstens: e.kapazitaet.hoechstens } } : {}),
+      /* Verwendete Mehrarbeit (Planer, Einstellung des Betriebs; planer-mehrarbeit.mjs): Zahl der Dienste über dem Monatssoll, ihre Quelle,
+         die Ausgleichsgrenze des Stundenkontos (null: wirkt nicht) und die Zahl der Personen, deren Mehrarbeit sie kürzt. Nur der Form nach geprüft, nur
+         Summen; sonst fehlt die Angabe. */
+      ...(istObjekt(e.mehrarbeit) && zahlOk(e.mehrarbeit.dienste) && e.mehrarbeit.dienste <= 31 && MEHRARBEIT_QUELLEN.includes(e.mehrarbeit.quelle)
+        && (e.mehrarbeit.kontoGrenze === null || (typeof e.mehrarbeit.kontoGrenze === "number" && Number.isFinite(e.mehrarbeit.kontoGrenze) && e.mehrarbeit.kontoGrenze >= 0)) && zahlOk(e.mehrarbeit.kontoGekuerzt)
+        ? { mehrarbeit: { dienste: e.mehrarbeit.dienste, quelle: e.mehrarbeit.quelle, kontoGrenze: e.mehrarbeit.kontoGrenze, kontoGekuerzt: e.mehrarbeit.kontoGekuerzt } } : {}),
       ...(mitWunsch ? { getauscht: zahlOk(e.getauscht) ? e.getauscht : 0, vorgabenNichtImPlan: nichtImPlanListe(e.vorgabenNichtImPlan) } : {}),
       konflikte: { gesamt: offenFrisch.size, gelistet: konflikte.length, abgeschnitten: offenFrisch.size > konflikte.length,
         mitWegen, wegeUnvollstaendig, ursacheUnvollstaendig },

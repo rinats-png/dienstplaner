@@ -52,6 +52,7 @@
 import { servermitteilung } from "./mitteilungen.mjs";
 import { aktivePerson } from "./personengueltig.mjs";
 import { laufenderTag } from "./planfreigabe.mjs";
+import { MEHRARBEIT, MEHRARBEIT_FELD, mehrarbeitWertOk, mehrarbeitGrenzen } from "./planer-mehrarbeit.mjs";
 
 /** F1…F18 (Spiegel von FUNKTIONEN_IDS in schemas.mjs, per Test abgeglichen). */
 export const KI_FUNKTIONEN = Object.freeze(["F1", "F2", "F3", "F4", "F5", "F6", "F7A", "F8", "F9", "F10",
@@ -62,7 +63,7 @@ export const KI_ROLLEN_AUSLOESEN = Object.freeze(["leitung", "planer", "mitarbei
 export const KI_GESPERRT = Object.freeze({ F7A: "serverseitige Maskierung der Tabelle vor der Leck-Prüfung fehlt" });
 
 export const KI_FELD = "kiSteuerung";
-const KI_TEILE = Object.freeze(["betrieb", "funktion", "frage", "pauseAufheben", "pauseSetzen", "leitungPause", "planerModus", "planerSchalter", "systemSperre",
+const KI_TEILE = Object.freeze(["betrieb", "funktion", "frage", "pauseAufheben", "pauseSetzen", "leitungPause", "planerModus", "planerSchalter", "planerMehrarbeit", "systemSperre",
   "pauseVerlangen", "verlangenEntscheiden"]);
 /** A-6: Status des Verlangens `kiSteuerung.pauseVerlangen` ({ status, nr, am, vonRolle, vonPerson }). */
 export const KI_VERLANGEN_STATUS = Object.freeze(["offen", "pausiert", "abgelehnt"]);
@@ -86,11 +87,16 @@ export const KI_PLANER_MODI = Object.freeze(["aus", "knopfdruck", "automatisch"]
     Ändern darf nur die Leitung (nicht Demo). Fehlend oder unlesbar = AUS. Vorrangig bleiben Pause, Hauptschalter und die Frage nach der
     Mitbestimmungsvertretung (kiPlanerEntscheidung); global PLANER_AN (engine/planer.mjs). */
 export const KI_PLANER_SCHALTER = "planerSchalter";
+/** Mehrarbeit im Planvorschlag je Betrieb (Betreiberentscheidung, Planer Nr. 1; planer-mehrarbeit.mjs): `kiSteuerung.planerMehrarbeit`
+    ({ dienste, am, vonRolle, vonPerson }) — höchstens so viele Dienste über dem Monatssoll je Vollzeitkraft. Ändern darf nur die Leitung
+    (nicht Demo); der Server nimmt nur ganze Zahlen von 0 bis zur Grenze des Betriebs an (mehrarbeitGrenzen). Fehlend oder unlesbar = Standard
+    (bisheriges Verhalten, nie mehr). Der Wert lockert keine Regel: jede Einteilung besteht dieselbe Einsatzprüfung. */
+export const KI_PLANER_MEHRARBEIT = MEHRARBEIT_FELD;
 export const KI_PROTOKOLL_GRENZE = 200;
 export const KI_FRAGE_ANTWORTEN = Object.freeze(["ja", "nein"]);
 
 export const KI_RECHTE = Object.freeze({
-  leitung: Object.freeze(["betrieb", "funktion", "frage", "pauseAufheben", "leitungPause", "planerModus", "planerSchalter", "systemSperre", "verlangenEntscheiden"]),
+  leitung: Object.freeze(["betrieb", "funktion", "frage", "pauseAufheben", "leitungPause", "planerModus", "planerSchalter", "planerMehrarbeit", "systemSperre", "verlangenEntscheiden"]),
   /* pauseSetzen nur hinter CENTRIC_KI_BR_PAUSE (kiPauseDurchBetriebsrat); pauseVerlangen ohne Schalter (A-6). */
   betriebsrat: Object.freeze(["pauseSetzen", "pauseVerlangen"]),
 });
@@ -110,6 +116,7 @@ const pauseOk = (p) => istObjekt(p) && typeof p.aktiv === "boolean" && stempelOk
 const nrVon = (p) => (p && Number.isInteger(p.nr) ? p.nr : 0);
 const planerModusOk = (x) => istObjekt(x) && typeof x.modus === "string" && KI_PLANER_MODI.includes(x.modus) && stempelOk(x);
 const schalterOk = (x) => istObjekt(x) && typeof x.an === "boolean" && stempelOk(x);
+const mehrarbeitOk = (x) => istObjekt(x) && mehrarbeitWertOk(x.dienste) && stempelOk(x);
 const verlangenOk = (x) => istObjekt(x) && KI_VERLANGEN_STATUS.includes(x.status) && stempelOk(x) && nrOk(x.nr);
 
 /**
@@ -141,6 +148,8 @@ export function kiSteuerungLesen(e) {
     planerModusUngueltig: hat(s, "planerModus") && !planerModusOk(s.planerModus),
     planerSchalter: schalterOk(s.planerSchalter) ? { ...s.planerSchalter } : null,
     planerSchalterUngueltig: hat(s, "planerSchalter") && !schalterOk(s.planerSchalter),
+    /* Mehrarbeit im Planvorschlag: ein unlesbarer Wert gilt als nicht vorhanden (Standard), er sperrt nichts. */
+    planerMehrarbeit: mehrarbeitOk(s[KI_PLANER_MEHRARBEIT]) ? { ...s[KI_PLANER_MEHRARBEIT] } : null,
     systemSperre: pauseOk(s[KI_SYSTEM_SPERRE]) ? { ...s[KI_SYSTEM_SPERRE] } : null,
     systemSperreUngueltig: hat(s, KI_SYSTEM_SPERRE) && !pauseOk(s[KI_SYSTEM_SPERRE]),
     /* A-6: ein ungültiges Verlangen gilt als nicht vorhanden; es pausiert ohnehin nichts. */
@@ -270,11 +279,12 @@ export function kiSteuerungAnwenden(alt, absicht, sitzung, jetzt, o = {}) {
       planerModus: alt.planerModusUngueltig ? { modus: "aus", am: jetzt, vonRolle: "system", vonPerson: null } : alt.planerModus,
       /* Unlesbarer Schalter des Planers: beim nächsten Schreiben AUS (fail closed). */
       planerSchalter: alt.planerSchalterUngueltig ? { an: false, am: jetzt, vonRolle: "system", vonPerson: null } : alt.planerSchalter,
+      planerMehrarbeit: alt.planerMehrarbeit || null,
       /* Sperre durch das System: neu (unlesbarer Stand wird ersetzt) oder selbst unlesbar ⇒ aktiv, Rolle system (fail closed). */
       systemSperre: alt.systemSperreNeu || alt.systemSperreUngueltig ? { aktiv: true, nr: 1, am: jetzt, vonRolle: "system", vonPerson: null } : (alt.systemSperre || null),
       pauseVerlangen: alt.pauseVerlangen || null,
       protokoll: [...alt.protokoll] }
-    : { betrieb: null, funktionen: {}, betriebsratFrage: null, pause: null, leitungPause: null, planerModus: null, planerSchalter: null, systemSperre: null,
+    : { betrieb: null, funktionen: {}, betriebsratFrage: null, pause: null, leitungPause: null, planerModus: null, planerSchalter: null, planerMehrarbeit: null, systemSperre: null,
       pauseVerlangen: null, protokoll: [] };
   const ereignisse = [];
   if (absicht === undefined || absicht === null) return { stand, ereignisse };
@@ -381,6 +391,21 @@ export function kiSteuerungAnwenden(alt, absicht, sitzung, jetzt, o = {}) {
       ereignisse.push({ art: w.an ? "planer-an" : "planer-aus", ziel: "planer", wert: w.an, ...stempel });
     }
   }
+  /* Mehrarbeit im Planvorschlag (planer-mehrarbeit.mjs): nur die Leitung; ganze Zahl von 0 bis zur Grenze des Betriebs (`o.mehrarbeitHoechst`,
+     vom Schreibweg aus den Dienstarten und Wochenstunden des Betriebs gerechnet; ohne Angabe die feste Obergrenze). Ein unveränderter Wert
+     ist keine Änderung. Protokoll wie bei den anderen Einstellungen des Planers: Art, Ziel, neuer Wert, Wann, Rolle, Wer. */
+  if (hat(absicht, KI_PLANER_MEHRARBEIT) && darfRecht("planerMehrarbeit")) {
+    const w = absicht[KI_PLANER_MEHRARBEIT];
+    const hoechst = Number.isInteger(o.mehrarbeitHoechst) && o.mehrarbeitHoechst >= 0 && o.mehrarbeitHoechst <= MEHRARBEIT.hoechst ? o.mehrarbeitHoechst : MEHRARBEIT.hoechst;
+    if (!istObjekt(w) || (hat(w, "dienste") && !mehrarbeitWertOk(w.dienste)))
+      return { grund: `Intelligence-Steuerung: Die Mehrarbeit im Planvorschlag ist eine ganze Zahl von 0 bis ${MEHRARBEIT.hoechst} Diensten.` };
+    if (hat(w, "dienste") && w.dienste !== (stand.planerMehrarbeit ? stand.planerMehrarbeit.dienste : null)) {
+      if (w.dienste > hoechst)
+        return { grund: `Die Mehrarbeit im Planvorschlag ist in diesem Betrieb auf höchstens ${hoechst} ${hoechst === 1 ? "Dienst" : "Dienste"} je Monat begrenzt (gesetzliche Wochenarbeitszeit von durchschnittlich ${MEHRARBEIT.gesetzWoche} Stunden, § 3 ArbZG).` };
+      stand.planerMehrarbeit = { dienste: w.dienste, ...stempel };
+      ereignisse.push({ art: "planer-mehrarbeit", ziel: "planer", wert: w.dienste, ...stempel });
+    }
+  }
   if (hat(absicht, "funktionen") && darfRecht("funktion")) {
     const w = absicht.funktionen;
     if (!istObjekt(w)) return { grund: "Intelligence-Steuerung: Die Funktionen brauchen je Kennung den Wert „an“." };
@@ -439,6 +464,7 @@ function standFuerAblage(s) {
   if (s.leitungPause) aus.leitungPause = s.leitungPause;
   if (s.planerModus) aus.planerModus = s.planerModus;
   if (s.planerSchalter) aus.planerSchalter = s.planerSchalter;
+  if (s.planerMehrarbeit) aus[KI_PLANER_MEHRARBEIT] = s.planerMehrarbeit;
   if (s.systemSperre) aus[KI_SYSTEM_SPERRE] = s.systemSperre;
   if (s.pauseVerlangen) aus.pauseVerlangen = s.pauseVerlangen;
   if (s.protokoll.length) aus.protokoll = s.protokoll;
@@ -466,7 +492,10 @@ export function kiSteuerungZusammen(altM, neuM, sitzung, o = {}) {
   const neuE = istObjekt(neuM.einstellungen) ? neuM.einstellungen : null;
   const absicht = echoOhne(neuE && hat(neuE, KI_FELD) ? neuE[KI_FELD] : undefined, gespeichert, unlesbar);
   const jetzt = o.jetzt || new Date().toISOString();
-  const aus = kiSteuerungAnwenden(alt, absicht, sitzung, jetzt, { systemSperreArt: sperreArt(altE) });
+  /* Grenze der Mehrarbeit aus dem Betrieb, wie er gespeichert werden soll (Dienstarten, Wochenstunden); nicht rechenbar: feste Obergrenze. */
+  let mehrarbeitHoechst = MEHRARBEIT.hoechst;
+  try { mehrarbeitHoechst = mehrarbeitGrenzen(neuM).hoechst; } catch { mehrarbeitHoechst = MEHRARBEIT.hoechst; }
+  const aus = kiSteuerungAnwenden(alt, absicht, sitzung, jetzt, { systemSperreArt: sperreArt(altE), mehrarbeitHoechst });
   if ("grund" in aus) return { grund: aus.grund };
   const e = { ...(neuE || {}) };
   /* Unlesbar und nichts geändert: der gespeicherte Wert bleibt genau so liegen (Sperre gilt weiter). Ersetzt wird er (mit Vermerk), wenn es
@@ -491,7 +520,7 @@ function mitSystemSperreVermerk(stand, einstellungen, jetzt) {
     das System (fail closed); Protokoll leer. */
 function unlesbarerStand() {
   return { betrieb: null, funktionen: {}, betriebsratFrage: null, pause: null, pauseUngueltig: false, leitungPause: null, leitungPauseUngueltig: false,
-    planerModus: null, planerModusUngueltig: false, planerSchalter: null, planerSchalterUngueltig: false,
+    planerModus: null, planerModusUngueltig: false, planerSchalter: null, planerSchalterUngueltig: false, planerMehrarbeit: null,
     systemSperre: null, systemSperreUngueltig: false, systemSperreNeu: true, pauseVerlangen: null, protokoll: [] };
 }
 
@@ -629,7 +658,7 @@ export function kiSteuerungSicht(e, rolle, o = {}) {
     betrieb: ohnePerson(s2.betrieb),
     funktionen: Object.fromEntries(Object.entries(s2.funktionen).map(([k, v]) => [k, ohnePerson(v)])),
     betriebsratFrage: ohnePerson(s2.betriebsratFrage), pause: ohnePerson(s2.pause), leitungPause: ohnePerson(s2.leitungPause),
-    planerModus: ohnePerson(s2.planerModus), planerSchalter: ohnePerson(s2.planerSchalter), systemSperre: ohnePerson(s2.systemSperre),
+    planerModus: ohnePerson(s2.planerModus), planerSchalter: ohnePerson(s2.planerSchalter), planerMehrarbeit: ohnePerson(s2.planerMehrarbeit), systemSperre: ohnePerson(s2.systemSperre),
     pauseVerlangen: ohnePerson(s2.pauseVerlangen), protokoll: s2.protokoll.map(ohnePerson) }) } };
 }
 

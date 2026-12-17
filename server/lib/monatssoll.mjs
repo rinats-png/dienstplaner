@@ -184,6 +184,20 @@ export function sollMonat(m, p, ym) {
   return summe(m, p, tage);
 }
 
+/**
+ * Vergleichsmaß „Vertragsstunden im Monat“: Wochenstunden / 5 je Montag bis Freitag ohne Feiertag, über den ganzen Monat und ohne Blick
+ * auf Modell, Eintritt oder Austritt. KEIN Soll (das rechnet sollMonat): nur der Maßstab, an dem der Planer die Mehrarbeit anteilig
+ * bemisst — der Umfang des Vertrags, nicht die Lage der Arbeitstage im Monat.
+ * @param {any} m @param {any} p @param {string} ym @returns {number}
+ */
+export function vertragsstundenMonat(m, p, ym) {
+  const [y, mo] = ym.split("-").map(Number); const n = dim_(y, mo - 1);
+  let werktage = 0;
+  for (let i = 1; i <= n; i++) { const d = `${ym}-${pad(i)}`; if (dow(d) < 5 && !feiertag(d, landFuerEinheit(m, einheitAm(p, d)))) werktage++; }
+  const w = Number(p && p.wochenstunden);
+  return Number.isFinite(w) && w > 0 ? Math.round(w / 5 * werktage * 100) / 100 : 0;
+}
+
 /** Soll der Tage von–bis (beide einschließlich, JJJJ-MM-TT) — dieselbe Regel wie sollMonat (Teilmonat des Kontos). */
 export function sollZeitraum(m, p, von, bis) {
   const tage = []; for (let d = von; d <= bis; d = addDays(d, 1)) tage.push(d);

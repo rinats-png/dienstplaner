@@ -98,6 +98,17 @@
    ändert nur, WIE VIELE Dienste eine Person bekommen darf, nie, WELCHE zulässig sind. Scheitert eine Stelle nur an der Höchstzahl,
    heißt der Grund „hoechstzahl“. Ohne die Option rechnet der Planer wie bisher.
 
+   Mehrarbeit je Betrieb (Betreiberentscheidung, Planer Nr. 1; ../planer-mehrarbeit.mjs): Im Soll-Modus ist die Zahl der Dienste über dem
+   Monatssoll die Einstellung des Betriebs (`kiSteuerung.planerMehrarbeit`, nur die Leitung; ohne Einstellung 3 wie bisher). Vorrang haben
+   die Optionen des Aufrufs (`mehrarbeit`, sonst ein ausdrückliches `maxProPerson`; nur Prüfungen und Messung). Dazu die Ausgleichsgrenze des
+   Stundenkontos (`einstellungen.ausgleichGrenze`): Mehrarbeit bekommt eine Person nur, soweit ihr Konto am Monatsende (Prognose mit dem
+   Plan, bis zum Soll aufgefüllt) darunter bleibt; ist das Konto nicht verfügbar, begrenzt es nichts. Dienste bis zum Monatssoll begrenzt
+   das Konto nie. Die Kontogrenze wirkt, sobald der Betrieb die Mehrarbeit eingestellt hat (oder der Aufruf `mehrarbeit` nennt); ohne
+   Einstellung bleibt es beim bisherigen Verhalten (3 Dienste, ohne Blick auf das Konto) — die Voreinstellung ändert keinen Vorschlag.
+   `mehrarbeit` im Ergebnis nennt die verwendete Zahl, ihre Quelle, die Kontogrenze (null, wenn sie nicht wirkt) und die Zahl der Personen
+   im Schichtdienst, deren Mehrarbeit das Konto kürzt (nur Summen). Das Monatssoll selbst rechnet ../monatssoll.mjs (nach Arbeitszeit- und
+   Schichtmodell).
+
    Gezieltes Umbesetzen (nur mit `sollOrientiert`, nach dem Aufbau, vor dem Umbesetzen mit Zufall): Der Aufbau wählt je Stelle nach der Reihung
    der Ersatzsuche; Personen, die fast überall einsetzbar sind (Springerpool, Teilzeit), erreichen so ihre Höchstzahl an Stellen, die auch
    andere hätten übernehmen können, und fehlen dann dort, wo nur sie zulässig sind. Der Schritt sucht für jede offene Stelle, an der eine
@@ -136,6 +147,8 @@ import { verteilungAufwand, verteilungVorbereiten, verteilungBewerten, nachtZaeh
 import { wunschAufwand, wunschVorbereiten, wunschBewerten, wunschPerson } from "./wunsch.mjs";
 import { aktiveVorgaben } from "../vorgaben.mjs";
 import { vorgabePlanwirkung, VORGABEN_PLANARTEN, ueberlangGueltig } from "../vorgabenwirkung.mjs";
+import { mehrarbeitWirksam, MEHRARBEIT } from "../planer-mehrarbeit.mjs";
+import { vertragsstundenMonat } from "../monatssoll.mjs";
 
 /** Schalter des eigenen Planers: AN seit dem Betreiberauftrag 29./30.11.2026 (erster IONOS-Testrelease, synthetische Testbetriebe), eine
     bewusste Codeänderung dieser Konstante. Er öffnet nur die globale Sperre; je Betrieb gelten weiter Rolle (plan.edit.all), Pause,
@@ -209,6 +222,7 @@ function eingabeFehler(m, ym, opt) {
   if (opt.planbefundAufwand !== undefined && !ganz(opt.planbefundAufwand, 0, PLANER_GRENZE.planbefundAufwand)) return "Aufwand der Planbefunde ungültig";
   if (opt.tauschRechnungen !== undefined && !ganz(opt.tauschRechnungen, 0, TAUSCH_GRENZE.rechnungen)) return "Rechengrenze des Tauschens ungültig";
   if (opt.sollOrientiert !== undefined && typeof opt.sollOrientiert !== "boolean") return "Angabe zur Höchstzahl ungültig";
+  if (opt.mehrarbeit !== undefined && !ganz(opt.mehrarbeit, 0, MEHRARBEIT.hoechst)) return "Mehrarbeit ungültig";
   return null;
 }
 
@@ -385,6 +399,18 @@ export function planeVorschlag(m, ym, opt = {}) {
      mindestens 1); `verfVor` = Tage ohne Abwesenheit bis zum Tag (für den Takt im Aufbau). Aufwand vorab (Soll und Ist lesen jeden Tag der
      Person); reicht er nicht oder ist Soll bzw. Ist nicht verfügbar: die feste Zahl, ohne Takt. */
   const sollModus = o.sollOrientiert === true;
+  /* Mehrarbeit (Kopf): Option des Aufrufs, sonst ausdrückliches maxProPerson, sonst die Einstellung des Betriebs (Standard 3). */
+  let mehr = maxProPerson, mehrQuelle = "aufruf";
+  if (sollModus && o.mehrarbeit !== undefined) mehr = o.mehrarbeit;
+  else if (sollModus && o.maxProPerson === undefined) {
+    let gespeichert = null;
+    try { const st = kiSteuerungLesen(m.einstellungen); gespeichert = st && st.planerMehrarbeit ? st.planerMehrarbeit.dienste : null; } catch { gespeichert = null; }
+    const w = mehrarbeitWirksam(m, gespeichert);
+    mehr = w.dienste; mehrQuelle = w.quelle;
+  }
+  const kontoWirkt = sollModus && (o.mehrarbeit !== undefined || mehrQuelle === "einstellung");
+  const kontoGrenze = !kontoWirkt ? null : Number(m.einstellungen && m.einstellungen.ausgleichGrenze) > 0 ? Number(m.einstellungen.ausgleichGrenze) : 40;
+  let kontoGekuerzt = 0;
   const hoechstJe = new Map(), sollZahl = new Map(), verfVor = new Map(), kontoFaktor = new Map();
   const dauerVon = new Map(m.dienstarten.map((x) => { let h = 0; try { h = Number(dauer(x)) || 0; } catch { h = 0; } return [x.id, h]; }));
   if (sollModus && leisten(2 * nTage * P, 0)) {
@@ -394,8 +420,17 @@ export function planeVorschlag(m, ym, opt = {}) {
     for (const p of m.personen) {
       let soll = null, ist = null;
       try { soll = sollStunden(m, p, ym); ist = /** @type {any} */ (istStunden(m, p, ym)).gesamt; } catch { soll = null; }
-      if (mittel > 0 && typeof soll === "number" && Number.isFinite(soll) && soll >= 0 && typeof ist === "number" && Number.isFinite(ist)) werteP.push({ p, soll, ist });
+      /* `konto`: Prognose zum Monatsende mit dem Plan (für die Ausgleichsgrenze), gelesen, bevor die Reihung die Konten umrechnet. */
+      if (mittel > 0 && typeof soll === "number" && Number.isFinite(soll) && soll >= 0 && typeof ist === "number" && Number.isFinite(ist)) {
+        /* `anteil`: Maß für die anteilige Mehrarbeit — das Soll, höchstens die Vertragsstunden des Monats. Ein Soll nach Schichtfolge liegt
+           je nach Lage der Folge über den Vertragsstunden; der Anteil an der Mehrarbeit folgt dem Vertrag, nicht der Lage (ohne Modell
+           ist beides gleich, also wie bisher). */
+        let anteil = soll;
+        try { const v = vertragsstundenMonat(m, p, ym); if (v > 0) anteil = Math.min(soll, v); } catch { anteil = soll; }
+        werteP.push({ p, soll, ist, anteil, konto: ctx.konten.get(p.id) });
+      }
     }
+    const anteilMax = werteP.reduce((a, x) => Math.max(a, x.anteil), 0);
     const sollMax = werteP.reduce((a, x) => Math.max(a, x.soll), 0);
     /* Reihung im Soll-Modus: der Stand im Monat im VERHÄLTNIS zum eigenen Soll (auf das größte Soll umgerechnet), nicht das Stundenkonto
        in Stunden — sonst käme Teilzeit erst zum Zug, wenn Vollzeit ihr Soll fast erreicht hat (halbes Soll = halber Rückstand in Stunden),
@@ -411,19 +446,26 @@ export function planeVorschlag(m, ym, opt = {}) {
       ctx.konten.set(p.id, (ist - soll) * fk + vor);
     }
     { const w = [...ctx.konten.values()].filter((x) => x !== null).sort((a, b) => a - b); ctx.median = w.length ? w[Math.floor(w.length / 2)] : 0; }
-    for (const { p, soll, ist } of werteP) {
+    for (const { p, soll, ist, anteil, konto } of werteP) {
       const vor = new Array(nTage);
       let da = 0;
       tage.forEach((d, i) => { if (!abwesenheitAm(m, p.id, d)) da++; vor[i] = da; });
       const rest = Math.max(0, Math.min(soll - ist, soll * da / nTage));
       const bisSoll = Math.min(PLANER_GRENZE.maxProPerson, Math.floor(rest / mittel + 1e-9));
-      const ueber = sollMax > 0 ? Math.max(1, Math.round(maxProPerson * soll / sollMax)) : maxProPerson;
+      let ueber = mehr <= 0 ? 0 : anteilMax > 0 ? Math.max(1, Math.round(mehr * anteil / anteilMax)) : mehr;
+      /* Ausgleichsgrenze des Stundenkontos (Kopf): nur so viel Mehrarbeit, wie das Konto am Monatsende unter der Grenze lässt. */
+      if (kontoGrenze !== null && ueber > 0 && typeof konto === "number" && Number.isFinite(konto)) {
+        const frei = Math.max(0, Math.floor((kontoGrenze - konto - bisSoll * mittel) / mittel + 1e-9));
+        if (frei < ueber) { ueber = frei; if (p.imSchichtdienst !== false) kontoGekuerzt++; }
+      }
       sollZahl.set(p.id, bisSoll);
       hoechstJe.set(p.id, Math.min(PLANER_GRENZE.maxProPerson, bisSoll + ueber));
       verfVor.set(p.id, vor);
     }
   }
   const hoechst = (pid) => (hoechstJe.has(pid) ? hoechstJe.get(pid) : maxProPerson);
+  /** Verwendete Mehrarbeit für das Ergebnis (nur Soll-Modus mit gerechnetem Soll; nur Summen, keine Werte je Person). */
+  const mehrarbeitAus = sollModus && hoechstJe.size ? { dienste: mehr, quelle: mehrQuelle, kontoGrenze, kontoGekuerzt } : null;
   /* Personalkapazität des Monats (Soll-Modus; Kopf „Kapazität“): fehlende Besetzungen im Bestand gegen die Zahl der Dienste, die Monatssoll
      und Mehrarbeit aller Personen im Schichtdienst zusammen zulassen. Nur Summen, keine Werte je Person. Aufwand vorab (Besetzung jedes
      Tags im Bestand); reicht er nicht, fehlt die Angabe. */
@@ -1266,7 +1308,7 @@ export function planeVorschlag(m, ym, opt = {}) {
   const ursachenUnvollstaendig = offenMitUrsache.filter((x) => x.ursache === "unvollstaendig" || x.vorgabenUnvollstaendig).length;
   return { status: "ok", grund: null, ym, startwert, gesetzt, offen: offenMitUrsache, ursachenUnvollstaendig, angeheftet: [...anh.aktiv].filter((k) => k.slice(-10, -3) === ym).length, abweichungen: ergebnis.stand.abweichungen,
     rang: bewertung.rang, nichtBewertet: nichtBewertetAus(bewertung.rang, bewertung.wunsch), verteilung: bewertung.verteilung ? { ...bewertung.verteilung, ausgeglichen } : null,
-    ...(bewertung.wunsch ? { wunsch: bewertung.wunsch } : {}), ...(getauscht ? { getauscht } : {}), ...(tauschAbbruch ? { tauschAbbruch: "rechenaufwand" } : {}),...(nichtImPlan.length ? { vorgabenNichtImPlan: nichtImPlan } : {}), ...(kapazitaet ? { kapazitaet } : {}), aufwand: { grenze, verbraucht: grenze - A.rest, ausgeschoepft: A.ausgeschoepft || PB.ausgeschoepft, planbefund: { grenze: pbGrenze, verbraucht: pbGrenze - PB.rest, ausgeschoepft: PB.ausgeschoepft } }, verbessert };
+    ...(bewertung.wunsch ? { wunsch: bewertung.wunsch } : {}), ...(getauscht ? { getauscht } : {}), ...(tauschAbbruch ? { tauschAbbruch: "rechenaufwand" } : {}),...(nichtImPlan.length ? { vorgabenNichtImPlan: nichtImPlan } : {}), ...(kapazitaet ? { kapazitaet } : {}), ...(mehrarbeitAus ? { mehrarbeit: mehrarbeitAus } : {}), aufwand: { grenze, verbraucht: grenze - A.rest, ausgeschoepft: A.ausgeschoepft || PB.ausgeschoepft, planbefund: { grenze: pbGrenze, verbraucht: pbGrenze - PB.rest, ausgeschoepft: PB.ausgeschoepft } }, verbessert };
 }
 
 /* ---------- Betriebsmodus (WP-I7 Teil 5, Betreiberentscheidung 26.11.) ----------

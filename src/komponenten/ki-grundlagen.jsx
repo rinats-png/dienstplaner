@@ -96,6 +96,7 @@ export function protokollText(x) {
     case "planer-an": return "Planer für diesen Betrieb eingeschaltet";
     case "planer-aus": return "Planer für diesen Betrieb ausgeschaltet";
     case "planermodus": return `Betriebsmodus des Planers geändert: ${w === "aus" ? "AUS" : w === "knopfdruck" ? "Auf Knopfdruck" : w === "automatisch" ? "Automatisch" : "unbekannt"}`;
+    case "planer-mehrarbeit": return `Mehrarbeit im Planvorschlag geändert: höchstens ${Number.isInteger(w) && w >= 0 && w <= 31 ? w : "?"} ${w === 1 ? "Dienst" : "Dienste"} über dem Monatssoll`;
     case "funktion-an": return `Funktion ${String(x.ziel || "").replace(/[^A-Z0-9]/g, "").slice(0, 4)} eingeschaltet`;
     case "funktion-aus": return `Funktion ${String(x.ziel || "").replace(/[^A-Z0-9]/g, "").slice(0, 4)} ausgeschaltet`;
     default: return "Änderung der Steuerung";

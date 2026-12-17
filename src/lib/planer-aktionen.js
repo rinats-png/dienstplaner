@@ -135,14 +135,16 @@ export function planerAktionen(k) {
   return {
     /**
      * Schalter und Betriebsmodus des Planers (nur Leitung; der Server prüft Rolle und Inhalt).
-     * @param {{ planerSchalter?: { an: boolean }, planerModus?: { modus: string } }} absicht
+     * @param {{ planerSchalter?: { an: boolean }, planerModus?: { modus: string }, planerMehrarbeit?: { dienste: number } }} absicht
      */
     setzePlanerSteuerung: (absicht) => {
       const s = jetzt();
       if (!s || !s.session || !Array.isArray(s.mandanten) || !absicht || typeof absicht !== "object") return abgewiesen("Die Änderung konnte nicht gesendet werden.");
       if (steuerungUnlesbar(s)) return abgewiesen(UNLESBAR);
-      return steuerungSchreiben(k, s, absicht, ["planerSchalter", "planerModus"], ["planerSchalter", "planerModus"],
-        "Planer-Einstellung geändert. Sie wirkt erst, wenn der Planer freigegeben ist und alle Voraussetzungen erfüllt sind.");
+      const nurMehrarbeit = Object.keys(absicht).length === 1 && !!absicht.planerMehrarbeit;
+      return steuerungSchreiben(k, s, absicht, ["planerSchalter", "planerModus", "planerMehrarbeit"], ["planerSchalter", "planerModus", "planerMehrarbeit"],
+        nurMehrarbeit ? "Mehrarbeit im Planvorschlag geändert. Sie gilt ab dem nächsten Vorschlag."
+          : "Planer-Einstellung geändert. Sie wirkt erst, wenn der Planer freigegeben ist und alle Voraussetzungen erfüllt sind.");
     },
 
     /**

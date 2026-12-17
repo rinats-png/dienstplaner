@@ -240,6 +240,28 @@ export function kapazitaetText(k) {
 }
 
 /**
+ * Verwendete Mehrarbeit (Planer, `mehrarbeit`): die Grenze, mit der dieser Vorschlag gerechnet wurde — Dienste über dem Monatssoll je
+ * Vollzeitkraft, woher der Wert stammt, und ob die Ausgleichsgrenze des Stundenkontos die Mehrarbeit einzelner Personen kürzt. Summen über
+ * den Betrieb, keine Werte je Person. Ungültige Form: null.
+ * @param {any} x @returns {string | null}
+ */
+export function mehrarbeitText(x) {
+  if (!istObjekt(x)) return null;
+  const d = zahl(x.dienste), n = zahl(x.kontoGekuerzt);
+  const ohneKonto = x.kontoGrenze === null;
+  const g = typeof x.kontoGrenze === "number" && Number.isFinite(x.kontoGrenze) && x.kontoGrenze >= 0 ? x.kontoGrenze : null;
+  if (d === null || n === null || (g === null && !ohneKonto) || !["standard", "einstellung", "aufruf"].includes(x.quelle)) return null;
+  const quelle = x.quelle === "einstellung" ? "Einstellung des Betriebs" : x.quelle === "standard" ? "Standard, im Betrieb nichts eingestellt" : "Vorgabe dieses Laufs";
+  const grenze = String(g).replace(".", ",");
+  const ohne = " Die Ausgleichsgrenze des Stundenkontos begrenzt die Mehrarbeit erst, wenn der Betrieb sie einstellt.";
+  const zahlText = d === 0 ? "Mehrarbeit: Der Vorschlag teilt niemanden über das Monatssoll hinaus ein"
+    : `Mehrarbeit: Der Vorschlag teilt eine Vollzeitkraft höchstens ${d} ${d === 1 ? "Dienst" : "Dienste"} über ihr Monatssoll hinaus ein, Teilzeit anteilig`;
+  const konto = d === 0 ? "" : ohneKonto ? ohne : n > 0 ? ` Bei ${n} ${n === 1 ? "Person begrenzt" : "Personen begrenzt"} die Ausgleichsgrenze des Stundenkontos (${grenze} h) die Mehrarbeit zusätzlich.`
+    : ` Die Ausgleichsgrenze des Stundenkontos (${grenze} h) kürzt dabei bei niemandem.`;
+  return `${zahlText} (${quelle}).${konto} Jede Einteilung besteht unabhängig davon die Regelprüfung (Ruhezeit, Tages- und Wochengrenzen, Dienste in Folge).`;
+}
+
+/**
  * Die Anzeigeform des Erfüllungsberichts. `bericht` und `grund` stammen aus der Antwort des Servers (`bericht`, `berichtGrund`), `m` ist der eigene
  * Bestand (Namen von Dienst, Qualifikation, Vorgabe), `ym` der angezeigte Monat. Wirft nie.
  * @param {any} bericht @param {any} grund @param {any} m @param {string} [ym]
@@ -268,6 +290,8 @@ export function berichtAnzeige(bericht, grund, m, ym) {
     const zf = istObjekt(bericht.zusammenfassung) ? bericht.zusammenfassung : {};
     const kap = kapazitaetText(zf.kapazitaet);
     if (kap) notizen.push(kap);
+    const mehr = mehrarbeitText(zf.mehrarbeit);
+    if (mehr) notizen.push(mehr);
     const tausch = zahl(zf.getauscht);
     if (tausch) notizen.push(`${tausch} ${tausch === 1 ? "Einteilung wurde" : "Einteilungen wurden"} übergeben oder getauscht, um Verteilung oder Wünsche besser zu erfüllen.`);
     const ohne = (Array.isArray(zf.vorgabenNichtImPlan) ? zf.vorgabenNichtImPlan : []).filter(istObjekt).map((x) => NAME(m && m.vorgaben, x.vorgabeId, "Vorgabe"));

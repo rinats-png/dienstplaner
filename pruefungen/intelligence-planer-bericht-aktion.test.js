@@ -138,7 +138,9 @@ const SCHLUESSEL = new Set(["ok", "ym", "startwert", "massgeblich", "kategorie",
   "summeUeberschreitung", "vorgabeId", "staerke", "groesse", "maxAbweichung", "spannweite", "ueberschreitung", "kleineGruppe", "personen", "ausserhalb", "datum", "dienstId",
   "art", "qualFehlt", "fehlendeQualifikationen", "qid", "noetig", "ist", "ursache", "regeln", "vorgabenUnvollstaendig", "wegeStatus", "wege", "deckt",
   /* Personalkapazität (Planer, Option sollOrientiert): drei Summen über den Betrieb, keine Werte je Person (pruefungen/intelligence-planer-umbesetzen.test.js). */
-  "kapazitaet", "fehltVorher", "bisSoll", "hoechstens"]);
+  "kapazitaet", "fehltVorher", "bisSoll", "hoechstens",
+  /* Verwendete Mehrarbeit (Einstellung des Betriebs): Zahl, Quelle (Werteliste), Kontogrenze, Zahl gekürzter Personen — nur Summen. */
+  "mehrarbeit", "dienste", "quelle", "kontoGrenze", "kontoGekuerzt"]);
 /** Alle Schlüssel und alle Zeichenketten eines Berichts, flach. */
 function flach(x, aus = { schluessel: [], werte: [] }) {
   if (Array.isArray(x)) x.forEach((y) => flach(y, aus));
