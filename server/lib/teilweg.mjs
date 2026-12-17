@@ -26,6 +26,7 @@ import { BETRIEB } from "./sicht.mjs";
 import { MONATSFELDER, monatVon } from "./scherben.mjs";
 import { synchron, TAKT } from "./nachgeben.mjs";
 import { planNachtragAn } from "./schalter.mjs";
+import { istFest } from "./fest.mjs";
 
 export const TEILWEG_FORMAT = 1;
 
@@ -187,13 +188,64 @@ export function teileVersionen(sicht, mandantId) {
    Einträge bzw. nach jedem Segment eine Pause an; dieselben Werte in derselben Reihenfolge. */
 const MASKE = TAKT - 1;
 
+/* Feste Werte (lib/fest.mjs: Teile eines geteilten Stands, sie ändern sich nie): Version bzw. stabiler Text je Monat
+   werden einmal gerechnet und gemerkt. Dieselben Werte wie ohne Merken — version() und stabil() rechnen sie. */
+const VERSION_FEST = new WeakMap();
+const TEXTE_FEST = new WeakMap();
+function versionAuchFest(x) {
+  if (!istFest(x)) return version(x);
+  let v = VERSION_FEST.get(x);
+  if (v === undefined) { v = version(x); VERSION_FEST.set(x, v); }
+  return v;
+}
+
+/** Ein Zellfeld → Map(Monat → stabiler Text der Einträge dieses Monats), Monate in der Folge ihres ersten Auftretens. In Schritten (W131). */
+function* monatsTexte(w) {
+  const fest = istFest(w);
+  if (fest) { const g = TEXTE_FEST.get(w); if (g) return g; }
+  const je = new Map();
+  const ks = Object.keys(w);
+  for (let i = 0; i < ks.length; i++) {
+    if (((i + 1) & MASKE) === 0) yield;
+    const k = ks[i];
+    const monat = monatVon(k) || "ohne";
+    let o = je.get(monat);
+    if (!o) { o = {}; je.set(monat, o); }
+    o[k] = w[k];
+  }
+  const texte = new Map();
+  for (const [monat, o] of je) { texte.set(monat, stabil(o)); yield; }
+  if (fest) TEXTE_FEST.set(w, texte);
+  return texte;
+}
+
+/* Der stabile Text eines Monatsinhalts { abweichungen: {…}, erfassung: {…} } ist die Folge der Zellfelder in sortierter
+   Reihenfolge mit dem stabilen Text je Feld — so lässt er sich je Feld getrennt rechnen (und für feste Felder merken). */
+const ZELLFELDER_SORTIERT = [...ZELLFELDER].sort();
+const LEER = stabil({});
+
 /** teileVersionen in Schritten (W131). */
 export function* teileVersionenSchritte(sicht, mandantId) {
   const m = sichtBetrieb(sicht, mandantId);
   if (!m) return {};
   const aus = {};
-  for (const feld of Object.keys(m)) if (KERNFELDER.includes(feld)) { aus[`kern:${feld}`] = version(m[feld]); yield; }
-  for (const [monat, inhalt] of yield* monatsInhalte(m)) { aus[`${mandantId}::${monat}`] = version(inhalt); yield; }
+  for (const feld of Object.keys(m)) if (KERNFELDER.includes(feld)) { aus[`kern:${feld}`] = versionAuchFest(m[feld]); yield; }
+  /* Dieselben Monate in derselben Folge wie monatsInhalte: erst die des ersten Zellfelds, dann neue des nächsten. */
+  const texte = new Map();
+  const monate = [];
+  const gesehen = new Set();
+  for (const feld of ZELLFELDER) {
+    const w = m[feld];
+    if (!w || typeof w !== "object" || Array.isArray(w)) continue;
+    const t = yield* monatsTexte(w);
+    texte.set(feld, t);
+    for (const monat of t.keys()) if (!gesehen.has(monat)) { gesehen.add(monat); monate.push(monat); }
+  }
+  for (const monat of monate) {
+    const text = `{${ZELLFELDER_SORTIERT.map((f) => `${JSON.stringify(f)}:${texte.get(f)?.get(monat) ?? LEER}`).join(",")}}`;
+    aus[`${mandantId}::${monat}`] = createHash("sha256").update(text).digest("hex").slice(0, 32);
+    yield;
+  }
   return aus;
 }
 

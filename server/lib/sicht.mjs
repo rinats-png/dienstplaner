@@ -47,6 +47,7 @@ import { EINSATZ_UEBER, abschnitteUeberlagern, betriebMitEinsatz } from "./einsa
 import { KLEINGRUPPE_K, kleingruppeK } from "./kleingruppe.mjs";
 import { ENTWURFSMODELL_AN, betriebMarkiert } from "./entwurfsmodell.mjs";
 import { entwurfMarke } from "./entwurfsmarke.mjs";
+import { istFest, festMerken } from "./fest.mjs";
 
 /* Die vier Entscheidungen. Reduziert heißt: Die Regel ist eine Funktion. */
 export const VOLL = "voll";
@@ -59,6 +60,35 @@ const gleich = (a, b) => a !== null && a !== undefined && b !== null && b !== un
 const eigen = (e, ich) => !!e && gleich(e.personId, ich);
 const eigenerSchluessel = (k, ich) => gleich(String(k).split("|")[0], ich);
 const liste = (w) => (Array.isArray(w) ? w : []);
+/* Die eigenen Einträge einer Sammlung „Person|…“ (Regel NUR_EIGENE): dasselbe Ergebnis wie
+   Object.fromEntries(Object.entries(w).filter(([k]) => eigenerSchluessel(k, ich))) — gleiche Einträge, gleiche Folge —,
+   ohne für jeden fremden Schlüssel ein Paar anzulegen und ihn zu zerlegen. Der erste Abschnitt eines Schlüssels ist genau
+   dann die Person, wenn der Schlüssel die Person ist oder mit „Person|“ beginnt und die Person kein „|“ enthält.
+   Für einen festen Wert (lib/fest.mjs: geteilter Stand, ändert sich nie) wird einmal vermerkt, welche Schlüssel zu
+   welchem ersten Abschnitt gehören; danach kostet die Auswahl nur die eigenen Einträge. */
+const SCHLUESSEL_JE_PERSON = new WeakMap();
+function schluesselJePerson(w) {
+  let je = SCHLUESSEL_JE_PERSON.get(w);
+  if (!je) {
+    je = new Map();
+    for (const k of Object.keys(w)) {
+      const i = k.indexOf("|");
+      const p = i < 0 ? k : k.slice(0, i);
+      const l = je.get(p);
+      if (l) l.push(k); else je.set(p, [k]);
+    }
+    SCHLUESSEL_JE_PERSON.set(w, je);
+  }
+  return je;
+}
+function eigeneEintraege(w, ich) {
+  if (ich === null || ich === undefined) return {};
+  const ichS = String(ich);
+  if (ichS.includes("|")) return {};
+  const vorn = `${ichS}|`;
+  const eigene = istFest(w) ? (schluesselJePerson(w).get(ichS) || []) : Object.keys(w).filter((k) => k === ichS || k.startsWith(vorn));
+  return Object.fromEntries(eigene.map((k) => [k, w[k]]));
+}
 /* Das Verzeichnis des Betriebs („*|JJJJ-MM") für Beschäftigte und Schichtverantwortung — Positivkatalog (WP-16,
    Nachtrag dritter Review M-2): Schema, Dienstarten, Zuschlagsregeln (wie `zuschlaege`, für diese Rollen ohnehin
    sichtbar) und Rechenstand. Die Lohnarten (`la`) nicht — `lohnarten` ist für Beschäftigte und Betriebsrat WEG —,
@@ -731,12 +761,22 @@ const R = (fn) => ({ art: REDUZIERT, fn });
      eingeschaltet ist (planfreigabe.mjs). Sonst bliebe nach dem Ausrollen kein
      Einsatz mehr sichtbar. */
 export { laufenderTag, freigegebeneMonate } from "./planfreigabe.mjs";
+/* Für einen festen Betrieb (lib/fest.mjs) hängt das Ergebnis nur am Betrieb und am laufenden Tag — nicht an der Person:
+   einmal gerechnet, für alle Beschäftigten desselben Stands und Tags dasselbe (eingefrorene, feste) Ergebnis. */
+const PLAN_OHNE_ENTWURF = new WeakMap();
 function planOhneEntwurf(w, ctx) {
   if (!istObj(w)) return {};
   if (!ctx.entwurfVerbergen) return w;
+  const fest = istFest(w) && istFest(ctx.betrieb);
+  if (fest) {
+    const g = PLAN_OHNE_ENTWURF.get(w);
+    if (g && g.betrieb === ctx.betrieb && g.tag === ctx.laufenderTag) return g.erg;
+  }
   /* Eine Entscheidung für Server und Oberfläche: planfreigabe.mjs (istEntwurfstag).
      Ein Eintrag ohne gültigen Tag gilt dort als Entwurf und fällt weg. */
-  return Object.fromEntries(Object.entries(w).filter(([k]) => !istEntwurfstag(ctx.betrieb, schluesselTag(k), ctx.laufenderTag)));
+  const erg = Object.fromEntries(Object.entries(w).filter(([k]) => !istEntwurfstag(ctx.betrieb, schluesselTag(k), ctx.laufenderTag)));
+  if (fest) PLAN_OHNE_ENTWURF.set(w, { betrieb: ctx.betrieb, tag: ctx.laufenderTag, erg: festMerken(Object.freeze(erg)) });
+  return erg;
 }
 
 /* Objekte (WP-19, modul-posten.mjs), Sicht der Beschäftigten (Nutzerentscheidung W3 offen, bis dahin
@@ -758,7 +798,7 @@ const brPlanOhneEntwurf = (w, ctx) => (ctx.entwurfVerbergen ? planOhneEntwurf(w,
 /* Posten- und Bereichsplan („Person|Tag“) für Beschäftigte: nur die eigenen Einteilungen, und Entwurfsmonate
    gehen wie bei den Abweichungen nicht hinaus (WP-23, Review M1). */
 function eigenOhneEntwurf(w, ctx) {
-  const eigen = istObj(w) ? Object.fromEntries(Object.entries(w).filter(([k]) => eigenerSchluessel(k, ctx.ich))) : {};
+  const eigen = istObj(w) ? eigeneEintraege(w, ctx.ich) : {};
   return planOhneEntwurf(eigen, ctx);
 }
 function objekteEigene(w, ctx) {
@@ -974,8 +1014,7 @@ export function betriebSicht(m, sitzung, optionen) {
     else if (regel === WEG) neu = leerFuer(feld, wert);
     else if (regel === NUR_EIGENE) {
       if (Array.isArray(wert)) neu = wert.filter((e) => eigen(e, ctx.ich));
-      else if (wert && typeof wert === "object")
-        neu = Object.fromEntries(Object.entries(wert).filter(([k]) => eigenerSchluessel(k, ctx.ich)));
+      else if (wert && typeof wert === "object") neu = eigeneEintraege(wert, ctx.ich);
       else neu = leerFuer(feld, wert);
     } else neu = regel.fn(wert, ctx);
     if (neu !== undefined) aus[feld] = neu;
@@ -1482,7 +1521,7 @@ export function betriebSichtSchicht(m, ctx) {
     else if (regel === NUR_EIGENE) {
       if (Array.isArray(wert)) neu = wert.filter((e) => eigen(e, c.ich));
       else if (wert && typeof wert === "object")
-        neu = Object.fromEntries(Object.entries(wert).filter(([k]) => eigenerSchluessel(k, c.ich)));
+        neu = eigeneEintraege(wert, c.ich);
       else neu = leerFuer(feld, wert);
     } else neu = /** @type {any} */ (regel).fn(wert, c);
     if (neu !== undefined) aus[feld] = neu;
