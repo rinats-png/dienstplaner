@@ -119,6 +119,8 @@ ist nicht angefasst. Neue Datei `src/paketlogik.js` (reine Entscheidungslogik), 
 | (5) Berechnung nur bei Zustand 5 UND Abrechnungsgrund | `abrechnungsGrund` (a: `m.paketZustimmungen[]` mit Paket, Preis, Intervall `monatlich`, Datum, Bestätiger; b: `m.paketGrundlage[]` je Paket mit Preis, Intervall, Datum, Betreiberkennung, Notiz — seit Nachtrag 2, siehe 7.5); einziger Rechenweg `mandantPaketkosten` (`paketlogik.js`) übergibt den Grund an `paketkosten`; ohne Grund: nicht berechnet, `ohneGrund` für den Hinweis; Betreiberkonsole: „Zustimmung festhalten“ (Bestätigungsdialog mit Paket, Preis, wiederkehrenden Kosten) und „Vertragsgrundlage festhalten“ |
 | (6) Eine verbindliche Freigabequelle | `PAKET_FREIGABEN` steht nur in `server/lib/paketstand.mjs`; `rechte.mjs`, `leerbetrieb.mjs`, `stufen.js`, `paketlogik.js` (und darüber `App.jsx`, `main.jsx`, `pruefung.jsx`) lesen sie von dort; Test prüft jeden Pfad auf Eigenkopien und das Verhalten mit injizierter Freigabe; Laufzeitschalter bleibt Folgepaket mit eigenem Rechte-/Auditkonzept |
 
+Seit 17.12.2026 kommt ein sechster `kann`-Aufrufer dazu: `src/ansichten/dienstarten.jsx` (Feld „Mindestanteil Fachkräfte“ je Dienstart nur bei wirkendem Merkmal `fachkraftquote`); er verändert keine Nutzungsrechte.
+
 ### 7.2 Auflagen
 
 - **F1** (Neukunde, Zubuchen): im Pilot darf der Betreiber Pakete unter Zustand 5 zubuchen („freigeschaltet, nicht berechnet“:

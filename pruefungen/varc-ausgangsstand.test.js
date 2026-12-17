@@ -83,7 +83,7 @@ const KETTE = Object.freeze({
   teilwegAuswahl: "A", bestandLesenAuswahlStreng: "A", teilwegTeile: "A", teileSchreiben: "A",
   /* K */
   archivAngleichen: "K", archivFehler: "K", archivGeaendert: "K", aufgabenOhnePlatzhalter: "K", austrittFehler: "K",
-  austrittProtokollZeilen: "K", letzteLeitungFehler: "K", bestandDienstartOrtFehler: "K", bestandGrenzenFehler: "K", bestandKleingruppeFehler: "K",
+  austrittProtokollZeilen: "K", letzteLeitungFehler: "K", bestandDienstartOrtFehler: "K", bestandFachkraftquoteFehler: "K", bestandGrenzenFehler: "K", bestandKleingruppeFehler: "K",
   bestandRufmerkerFehler: "K", bestandRuhezeitFehler: "K", bestandStandorteFehler: "K", bestandTarifbindungFehler: "K",
   betriebslisteAendernPruefen: "K", betriebsratKontenZeilen: "K", dienstartenAngleichen: "K", dienstartenFehler: "K",
   eigenerMandant: "K", einheitenBedarfAngleichen: "K", einheitenBedarfFehler: "K", einsatzbereicheAngleichen: "K",

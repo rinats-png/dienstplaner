@@ -424,6 +424,7 @@ describe("N5/N6: Texte und Nachweis", () => {
     expect(d).not.toMatch(/die einzigen zwei `kann`-Aufrufer/);
     expect(d).toMatch(/fünf `kann`-Aufrufer/);
     const app = appQuelle();
-    expect((app.match(/\bkann\(/g) || []).length).toBe(5);
+    /* Seit 17.12.2026 ein sechster Aufrufer (dienstarten.jsx: Fachkraftanteil je Dienstart nur mit wirkendem Modul); Nachweis §7.1 nennt ihn unten. */
+    expect((app.match(/\bkann\(/g) || []).length).toBe(6);
   });
 });
