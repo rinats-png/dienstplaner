@@ -121,6 +121,8 @@ ist nicht angefasst. Neue Datei `src/paketlogik.js` (reine Entscheidungslogik), 
 
 Seit 17.12.2026 kommt ein sechster `kann`-Aufrufer dazu: `src/ansichten/dienstarten.jsx` (Feld „Mindestanteil Fachkräfte“ je Dienstart nur bei wirkendem Merkmal `fachkraftquote`); er verändert keine Nutzungsrechte.
 
+Ebenfalls seit 17.12.2026 der siebte: `server/lib/engine/befunde.mjs` (`fachKraftQuoteDienste`, Fachkraftquote je Dienstart für den Planer, nur bei wirkendem Merkmal); er liest nur und verändert keine Nutzungsrechte.
+
 ### 7.2 Auflagen
 
 - **F1** (Neukunde, Zubuchen): im Pilot darf der Betreiber Pakete unter Zustand 5 zubuchen („freigeschaltet, nicht berechnet“:

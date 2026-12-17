@@ -425,6 +425,7 @@ describe("N5/N6: Texte und Nachweis", () => {
     expect(d).toMatch(/fünf `kann`-Aufrufer/);
     const app = appQuelle();
     /* Seit 17.12.2026 ein sechster Aufrufer (dienstarten.jsx: Fachkraftanteil je Dienstart nur mit wirkendem Modul); Nachweis §7.1 nennt ihn unten. */
-    expect((app.match(/\bkann\(/g) || []).length).toBe(6);
+    /* Seit 17.12.2026 ein siebter Aufrufer (befunde.mjs: Fachkraftquote je Dienstart für den Planer, nur mit wirkendem Modul). */
+    expect((app.match(/\bkann\(/g) || []).length).toBe(7);
   });
 });
