@@ -125,7 +125,7 @@ describe("Zugangssperre in der Erfolgskontrolle (BL-K1-15)", () => {
       /* Warnungen ohne geschlossene Sperre: nur vermerken, den Dienst nicht anhalten */
       warnung: ["WARNUNG Widerrufstand: x Einschränkungen der Ablage sind nicht ins Buch nachgetragen.", "WARNUNG Widerrufstand: Hinweis nicht eingeordnet (x)",
         "WARNUNG Widerrufstand: Rücksprungprüfung gescheitert (x); 1 in Folge.", "ALARM Widerrufstand: laufende Rücksprungprüfung seit 3 Durchgängen nicht möglich (x). Höchststand und Buchlinie werden nicht verglichen; keine Sperre",
-        "WARNUNG Rücksprungprüfung des Zustands: x", "WARNUNG Widerrufbuch: x Das Buch ist prüfbar: Was darin steht, bleibt abgewiesen. Die Ablage ist aber NICHT nachgezogen",
+        "WARNUNG Rücksprungprüfung des Zustands: x", "WARNUNG Löschbuch: Stand-Marken nicht neu aufgebaut (x) — werkzeug/loeschbuch-marken.mjs --pruefen", "WARNUNG Widerrufbuch: x Das Buch ist prüfbar: Was darin steht, bleibt abgewiesen. Die Ablage ist aber NICHT nachgezogen",
         "WARNUNG Konto-Widerrufbuch: 2 Konto/Konten trugen ein abgelöstes Passwort (Rücksprung) — Passwort zurückgesetzt", "WARNUNG Konto-Widerrufbuch: 1 Konto/Konten mit Pflicht-Faktor ohne Faktor in der Ablage — Anmeldung gesperrt (403)",
         "WARNUNG Konto-Widerrufbuch: x Das Buch ist prüfbar: Was darin steht, bleibt abgewiesen. Die Ablage ist aber NICHT nachgezogen"],
       unbedenklich: ["ALARM Widerrufstand (Hinweis, keine Sperre): Höchststand fehlt in Ablage und Zustand (Erstinbetriebnahme)", "Widerrufstand: 3 Zugänge ruhend gesetzt, 1 Personen mit Austritt beendet",

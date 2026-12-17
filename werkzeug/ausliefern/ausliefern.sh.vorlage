@@ -50,7 +50,7 @@ readonly URL_GESUND="https://app.centric-dienstplanung.de/gesund"
 # gehört bewusst NICHT dazu. WARNMUSTER: Warnzeilen ohne geschlossene Sperre (laufende Rücksprungprüfung gescheitert, Nachzug fehlt, einzelne Konten,
 # Hinweis nicht eingeordnet): werden gezählt und vermerkt, halten den Dienst aber nicht an. Zeilen des SPERRMUSTER zählen nie als Warnung.
 readonly SPERRMUSTER='ALARM Widerrufstand: Rücksprung erkannt|ALARM Widerrufstand: Sperre nach Rücksprung|FEHLER Widerrufstand|FEHLER Rücksprung|WARNUNG Widerrufbuch: .*Bis zur Klärung gilt kein|WARNUNG Konto-Widerrufbuch: .*Bis zur Klärung gilt kein|FEHLER Löschbuch'
-readonly WARNMUSTER='WARNUNG Widerrufstand|WARNUNG Rücksprungprüfung|ALARM Widerrufstand: laufende Rücksprungprüfung|WARNUNG Widerrufbuch|WARNUNG Konto-Widerrufbuch'
+readonly WARNMUSTER='WARNUNG Widerrufstand|WARNUNG Rücksprungprüfung|ALARM Widerrufstand: laufende Rücksprungprüfung|WARNUNG Widerrufbuch|WARNUNG Konto-Widerrufbuch|WARNUNG Löschbuch: Stand-Marken'
 # Abfrage von /gesund?detail=1 im Container (nur dort erlaubt: Gegenstelle 127.0.0.1, kein X-Forwarded-For). Ausgabe genau eine Zeile:
 # ZUGANG OFFEN | ZUGANG GESCHLOSSEN <Arten> | ZUGANG UNKLAR. Neuere Abbilder liefern das Feld zugangssperre; ältere (ohne Feld) werden
 # an den Prüftexten von widerrufbuch/kontowiderrufbuch erkannt (Zeichenketten der geschlossenen Zustände, nicht der Hinweise).
