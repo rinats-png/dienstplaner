@@ -61,7 +61,7 @@ Der lokale Gesamtlauf (`werkzeug/gesamtlauf-lokal.mjs`, Beschreibung `docs/LOKAL
 Skripte außerhalb der Sammelzeile `pruefung` prüft der Wächter nicht: Sie sind bewusst nur von Hand aufrufbar. Damit das
 nicht unbemerkt geschieht, stehen hier **alle** `pruefung:*`-Skripte aus `package.json`, die weder in der Sammelzeile
 stehen noch vom Prüf-Gate `.github/workflows/pruefung.yml` per `npm run` (direkt oder mittelbar) aufgerufen werden.
-Stand 2026-12-12 (Basis `rel4/kandidat-1112`): vierzehn Skripte (zwölf seit 2026-11-21, dazu `pruefung:faktor-assistent` und `pruefung:k4-bericht`). Nachgerechnet mit `luecke()` aus
+Stand 2026-12-12 (Basis `rel4/kandidat-1112`): fünfzehn Skripte (zwölf seit 2026-11-21, dazu `pruefung:faktor-assistent`, `pruefung:k4-bericht` und seit 2026-12-17 `pruefung:telefon-messung`). Nachgerechnet mit `luecke()` aus
 `werkzeug/ci-abdeckung.mjs`: Skripte `pruefung:*` minus Sammelkette minus abgedeckte Menge des Workflows. Kommt ein
 Skript dazu, gehört es hier in die Tabelle (die Liste ist vollständig gemeint, kein Beispiel).
 
@@ -76,6 +76,7 @@ Skript dazu, gehört es hier in die Tabelle (die Liste ist vollständig gemeint,
 | `pruefung:geraete-browser` | `node pruefungen/browser/geraete-wp21.mjs` | Gerätematrix WP-21 (lokal, manuell, Browser); „Kein CI-Bestandteil“ (Kopf der Datei). Die Logik prüft `pruefung:geraete` in der CI. |
 | `pruefung:geraete-ablaeufe-browser` | `node pruefungen/browser/geraete-wp21-ablaeufe.mjs` | Bedienabläufe WP-21 Teil 2 (lokal, manuell, Browser); im Workflow als Hinweis genannt, die Logik prüft `pruefung:geraete-ablaeufe` ohne Browser. |
 | `pruefung:verlustweg-browser` | `node pruefungen/browser/verlustweg-wr6.mjs` | WR-6 am Telefon (lokal, manuell, Browser); im Workflow als Hinweis genannt, die Logik prüft `pruefung:verlustweg-oberflaeche`. |
+| `pruefung:telefon-messung` | `vitest run pruefungen/telefon-messung.test.js` und Browsermessung `e2e/telefon-messung.spec.mjs` | Messung der Telefonbedienung (390 px: Zielgrößen, Überlauf, axe); die Logik prüft der Vitest-Teil, die Browsermessung läuft nur isoliert über `werkzeug/isoliert.sh`; ein Workflow-Eintrag wäre ein geschützter Pfad. |
 | `pruefung:schnell` | `node werkzeug/pruefung-schnell.mjs` | Entwicklungs-Abkürzung: Lint, Typen, CI-Abdeckung und nur die berührten Tests gegenüber der Basis; die CI führt alles vollständig aus. |
 | `pruefung:wcag-wp40-browser` | `node pruefungen/browser/wcag-wp40.mjs` | WCAG-2.2-Browserabnahme WP-40 (lokal, manuell, Wegwerfdaten); die Bewertung prüft `pruefung:wcag-wp40` ohne Browser in der CI. |
 | `pruefung:v4-radiusbasis` | `node werkzeug/v4-radiusstufen-basis.mjs --pruefen` | vergleicht die Fixture `pruefungen/fixtures/v4-radiusstufen-basis.json` mit den Basis-Commits der V4-3b-Schnitte (`git show`); der flache CI-Checkout hat diesen Verlauf nicht. In der CI läuft stattdessen der Fixture-Abgleich der Tests `v4-3b-*`. Restrisiko (Tabelle, Fixture und Prüfsumme gemeinsam geändert) in `V4-IST-STAND-2026-11-20.md`, Nachtrag V4-3b Einstellungen (Review #444). Aufruf vor jedem Review, der Tabelle oder Fixture ändert. |
