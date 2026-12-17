@@ -29,6 +29,7 @@ import { dienstartAnzeige } from "../lib/dienstart-archiv.js";
 import { EigenerBereich } from "../module/eigener-bereich.js";
 import { EigenerUrlaub } from "./urlaubsfristen.jsx";
 import { UngeprueftHinweis } from "../komponenten/ungeprueft-hinweis.jsx";
+import { Antragsvorschau } from "../komponenten/antragsvorschau.jsx";
 
 /* ==========================================================================
    MEINE SCHICHTEN — die Sicht der Mitarbeiterrolle
@@ -259,6 +260,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
             {fehler && <Fehlerband>{fehler}</Fehlerband>}
             {beschaeftigungHinweis(ich, form.von, form.bis) &&
               <div role="status" style={{ fontSize: 13, color: C.warn, lineHeight: 1.5 }}>Hinweis: {beschaeftigungHinweis(ich, form.von, form.bis)}</div>}
+            <Antragsvorschau m={m} person={ich} antrag={form} />
             <div style={{ fontSize: 12.5, color: C.dimmer, lineHeight: 1.5 }}>
               Beim Urlaub werden nur Tage angerechnet, an denen laut Schichtfolge Dienst gewesen wäre.
               Der Antrag geht an die Planung der eigenen Einheit.

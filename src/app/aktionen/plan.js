@@ -768,7 +768,7 @@ export function aktionenPlan(k) {
           meldeNachSpeichern(`Antrag genehmigt${(a.freigaben || []).length ? " — alle Stufen erteilt" : ""}.`, m.id, entschieden("genehmigt"));
           return { ...erg, anfragen: erg.anfragen.map((x) => x.id === id
             ? { ...x, status: "genehmigt", freigaben, entschieden: jetzt, durch: wer, antwort: text || "" } : x),
-            nachrichten: [baueMitteilung(m, a.personId, "antragEntschieden", "Antrag genehmigt", `${abwArt(a.art).label} ${fKurz(a.von)} wurde genehmigt.`, "meine"),
+            nachrichten: [baueMitteilung(m, a.personId, "antragEntschieden", "Antrag genehmigt", `${abwArt(a.art).label} ${fKurz(a.von)} wurde genehmigt.${text ? " " + text : ""}`, "meine"),
               ...(erg.nachrichten || [])].filter(behalten) };
         }
         meldeNachSpeichern("Antrag abgelehnt.", m.id, entschieden("abgelehnt"));

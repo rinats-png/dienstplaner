@@ -4,6 +4,9 @@ import * as SP from "../../speicher.js";
 import { stempelFehlen, stempelWarteMeldung } from "../../stempelvorgang.js";
 import { s34aArten, s34aEinrichten } from "../../../server/lib/s34a.mjs";
 import { heute } from "../../lib/datum.js";
+import { nachweisErinnerung } from "../../lib/nachweiserinnerung.js";
+import { betriebJetzt } from "../../lib/veraltet.js";
+import { behalten } from "../../lib/mitteilungsliste.js";
 
 export function aktionenZeiterfassung(k) {
   const { mUpd, melde, ref, serverstandNachladen, setNwDlg, setVerfDlg, sitz, stempelUebernehmen } = k;
@@ -83,6 +86,14 @@ export function aktionenZeiterfassung(k) {
         p.id === pid ? { ...p, verfuegbarkeit: v } : p) }), "Verfügbarkeit gespeichert"),
       oeffneVerfuegbarkeit: (pid) => setVerfDlg(pid || sitz.person.id),
       oeffneNachweis: (pid, qid) => setNwDlg({ pid, qid }),
+      /* Erinnerung der Planung an die Person: Mitteilung `nachweisLaeuftAb` (src/lib/nachweiserinnerung.js). */
+      erinnereNachweis: (pid, qid) => {
+        const m0 = betriebJetzt(k);
+        const r0 = m0 ? nachweisErinnerung(m0, pid, qid) : { ok: false, grund: "Kein Betrieb geladen." };
+        if (!r0.ok) { melde(r0.grund); return; }
+        mUpd((m) => { const r = nachweisErinnerung(m, pid, qid);
+          return r.ok ? { ...m, nachrichten: [r.nachricht, ...(m.nachrichten || [])].filter(behalten) } : m; }, "Erinnerung an die Person gesendet");
+      },
       /* § 34a GewO (server/lib/s34a.mjs): aktivieren, einordnen, Nachweise — der Server prüft das Leitungsrecht. */
       legeS34aArtenAn: () => mUpd((m) => s34aArten(m), "Nachweisarten angelegt"),
       /* `bestaetigt` verlangt der Server; Wann und Wer setzt er selbst. */

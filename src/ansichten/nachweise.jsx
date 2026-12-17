@@ -80,6 +80,11 @@ export function Nachweise({ sitz, akt }) {
                       {x.nurStatus && <Pill size="sm">nur Status</Pill>}
                     </span></td>
                   <td style={{ textAlign: "right" }}>
+                    {/* Warnweg zur Person: Mitteilung im Postfach (src/lib/nachweiserinnerung.js), höchstens einmal je Woche. */}
+                    {darf(sitz, "staff.edit") && x.stand !== "gueltig" && x.person.id !== sitz.person.id && (
+                      <Btn size="sm" kind="quiet" style={{ marginRight: 6 }}
+                        aria-label={`${x.person.vorname} ${x.person.nachname} an ${x.qual.name} erinnern`}
+                        onClick={() => akt.erinnereNachweis(x.person.id, x.qual.id)}>Erinnern</Btn>)}
                     {darf(sitz, "staff.edit") && (!x.qual.s34a || !s34aAktiv(m) || darf(sitz, "org.edit")) && (
                       <Btn size="sm" onClick={() => akt.oeffneNachweis(x.person.id, x.qual.id)}>
                         {x.nurStatus ? (x.stand === "gueltig" ? "Ändern" : "Bestätigen")
