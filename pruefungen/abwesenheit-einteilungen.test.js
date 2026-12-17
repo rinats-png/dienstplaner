@@ -8,6 +8,9 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { berlinZeitpunkt } from "../server/lib/zeiterfassung.mjs";
 
+/* Gegenstand ist der bisherige Weg ohne Entwurfsmodell; der Weg mit Entwurfsmodell hat unten und in entwurfsweg.test.js eigene Prüfungen (Schalter dort als Parameter). */
+vi.mock("../src/lib/entwurfsweg.js", async (orig) => ({ ...(await orig()), ENTWURFSMODELL_AN: false }));
+
 let A, aktionenPlan, E, Frage, Pruefung;
 beforeAll(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });

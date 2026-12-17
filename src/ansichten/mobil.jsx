@@ -16,6 +16,7 @@ import { DOW, MON, heute, fLang, fKurz, fDatum } from "../lib/datum.js";
 import { n1, zweiterZeiten, ohneUhrzeit, zeitText } from "../lib/format.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { feiertag } from "../../server/lib/feiertage.mjs";
+import { Antragsvorschau } from "../komponenten/antragsvorschau.jsx";
 import { EinsatzNachweisKarte } from "../komponenten/einsatz-auswertung.jsx";
 import { SelbstauskunftStatus, blattAbsenden, abweichendVorgabe, zweiterWert, ZweitesPaar } from "./selbstauskunft.jsx";
 import { AufgabeSymbol, GEO_HINWEIS, pauseVorgabe, PauseFeld, pauseZumStempel } from "./stempeluhr.jsx";
@@ -1232,6 +1233,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
               onChange={(e) => { setAntragFehler(""); setAntrag({ ...antrag, bis: e.target.value }); }} /></Field>
             <Field label="Anmerkung"><Inp value={antrag.text}
               onChange={(e) => setAntrag({ ...antrag, text: e.target.value })} /></Field>
+            <Antragsvorschau m={m} person={p} antrag={antrag} />
             {/* Ende vor Beginn und Überschneidungen wie in der Rechneransicht: Fehlertext im Blatt, das Blatt bleibt offen. */}
             {antragFehler && <Fehlerband id="antrag-fehler">{antragFehler}</Fehlerband>}
             {antrag.fehler && <Fehlerband>{antrag.fehler}</Fehlerband>}

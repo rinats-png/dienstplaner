@@ -3,7 +3,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { between } from "../regelwerk.js";
 import { C } from "../farben.js";
-import { Leer, klickbar, Card, CardHead, Lab, Rubrik, Avatar, Btn, Seg, H1, Pill } from "../ui/bausteine.jsx";
+import { Leer, klickbar, Card, CardHead, Lab, Rubrik, Avatar, Btn, Seg, H1, Pill, Field, Inp } from "../ui/bausteine.jsx";
 import { NUM } from "../ui/thema.js";
 import { fKurz } from "../lib/datum.js";
 import { sgnIst } from "../lib/format.js";
@@ -21,6 +21,9 @@ export function AntraegeGeteilt({ sitz, akt }) {
   const [gewaehlt, setGewaehlt] = useState([]);          // Kennungen für Sammelaktionen
   const [zeiger, setZeiger] = useState(0);               // Tastaturzeiger
   const [reiter, setReiter] = useState("einzeln");
+  const [notizen, setNotizen] = useState({});            // Anmerkung an die antragstellende Person, je Antrag (freiwillig)
+  const notizRef = useRef(notizen);
+  notizRef.current = notizen;
   const liste = useRef(null);
 
   const alle = useMemo(() => m.anfragen
@@ -38,7 +41,15 @@ export function AntraegeGeteilt({ sitz, akt }) {
   const aktueller = alle[zeiger];
 
   /* Der zweite Klick eines Doppelklicks trifft die nächste Stufe oder die nachgerückte Zeile: nicht entscheiden. */
-  const einmal = (ev, id, ja) => { if (ev) ev.stopPropagation(); if (!ev || !(ev.detail > 1)) akt.entscheideAntrag(id, ja); };
+  /* Die Anmerkung geht mit der Entscheidung an die Person (Mitteilung und „Antwort“ am Antrag); ohne Anmerkung bleibt der
+     Aufruf wie bisher. */
+  const entscheide = (id, ja) => {
+    const t = String(notizRef.current[id] || "").trim();
+    if (t) akt.entscheideAntrag(id, ja, t); else akt.entscheideAntrag(id, ja);
+  };
+  const entscheideRef = useRef(entscheide);
+  entscheideRef.current = entscheide;
+  const einmal = (ev, id, ja) => { if (ev) ev.stopPropagation(); if (!ev || !(ev.detail > 1)) entscheide(id, ja); };
 
   /* --- Tastatur: J/K blättern, G genehmigen, A ablehnen, Leertaste wählt --- */
   useEffect(() => {
@@ -50,8 +61,9 @@ export function AntraegeGeteilt({ sitz, akt }) {
       const k = e.key.toLowerCase();
       if (k === "j" || e.key === "ArrowDown") { e.preventDefault(); setZeiger((z) => Math.min(alle.length - 1, z + 1)); }
       else if (k === "k" || e.key === "ArrowUp") { e.preventDefault(); setZeiger((z) => Math.max(0, z - 1)); }
-      else if (k === "g" && aktueller && aktueller.status === "offen") { e.preventDefault(); akt.entscheideAntrag(aktueller.id, true); }
-      else if (k === "a" && aktueller && aktueller.status === "offen") { e.preventDefault(); akt.entscheideAntrag(aktueller.id, false); }
+      else if (k === "g" && aktueller && aktueller.status === "offen") { e.preventDefault();
+        if (notizRef.current[aktueller.id]) entscheideRef.current(aktueller.id, true); else akt.entscheideAntrag(aktueller.id, true); }
+      else if (k === "a" && aktueller && aktueller.status === "offen") { e.preventDefault(); entscheideRef.current(aktueller.id, false); }
       else if (e.key === " " && aktueller && !(e.target && e.target.closest && e.target.closest("button, a[href]"))) { e.preventDefault();
         setGewaehlt((g) => g.includes(aktueller.id) ? g.filter((x) => x !== aktueller.id) : [...g, aktueller.id]); }
     };
@@ -103,9 +115,9 @@ export function AntraegeGeteilt({ sitz, akt }) {
               {gewaehlt.length > 0 ? (
                 <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                   <span style={{ fontSize: 12.5, color: C.dim, ...NUM }}>{gewaehlt.length} gewählt</span>
-                  <Btn size="sm" kind="ok" onClick={() => { gewaehlt.forEach((id) => akt.entscheideAntrag(id, true)); setGewaehlt([]); }}>
+                  <Btn size="sm" kind="ok" onClick={() => { gewaehlt.forEach((id) => entscheide(id, true)); setGewaehlt([]); }}>
                     Alle genehmigen</Btn>
-                  <Btn size="sm" kind="danger" onClick={() => { gewaehlt.forEach((id) => akt.entscheideAntrag(id, false)); setGewaehlt([]); }}>
+                  <Btn size="sm" kind="danger" onClick={() => { gewaehlt.forEach((id) => entscheide(id, false)); setGewaehlt([]); }}>
                     Alle ablehnen</Btn>
                   <Btn size="sm" kind="quiet" onClick={() => setGewaehlt([])}>Auswahl leeren</Btn>
                 </div>
@@ -159,7 +171,7 @@ export function AntraegeGeteilt({ sitz, akt }) {
                       {a.status === "offen" ? (() => {
                         const st = genehmigungsStand(m, a);
                         const darfIch = darfStufe(sitz, a, st);
-                        return (
+                        return (<>
                           <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
                             {st.noetig > 1 && (
                               <Pill size="sm" tone={st.erteilt ? "accent" : "warn"}>
@@ -170,8 +182,22 @@ export function AntraegeGeteilt({ sitz, akt }) {
                               <Btn size="sm" onClick={(ev) => einmal(ev, a.id, false)}>Ablehnen</Btn>
                             </>) : (
                               <span style={{ fontSize: 12, color: C.dim }}>wartet auf {st.naechste}</span>)}
-                          </div>);
+                          </div>
+                          {/* Anmerkung an die Person: erscheint beim markierten Antrag, über die volle Zeilenbreite (auch bei 390 px). */}
+                          {darfIch && amZeiger && (
+                            <div style={{ flex: "1 1 100%", minWidth: 0 }} onClick={(ev) => ev.stopPropagation()}>
+                              <Field label="Anmerkung an die Person (freiwillig)"
+                                hint="Geht mit der Entscheidung als Mitteilung an die Person und steht an ihrem Antrag; bei der Ablehnung ist sie die Begründung.">
+                                <Inp value={notizen[a.id] || ""} maxLength={300} placeholder="z. B. Vertretung nicht gesichert, bitte anderen Zeitraum wählen"
+                                  onChange={(ev) => setNotizen((x) => ({ ...x, [a.id]: ev.target.value }))} />
+                              </Field>
+                            </div>)}
+                        </>);
                       })() : <Pill size="sm" tone={a.status === "genehmigt" ? "ok" : "danger"}>{a.status}</Pill>}
+                      {a.status !== "offen" && (a.antwort || a.durch) && (
+                        <div style={{ flex: "1 1 100%", fontSize: 12, color: C.dim, lineHeight: 1.5 }}>
+                          {a.durch ? `Entschieden von ${a.durch}${a.entschieden ? ` am ${a.entschieden}` : ""}.` : ""}
+                          {a.antwort ? ` Anmerkung: ${a.antwort}` : ""}</div>)}
                     </div>);
                 })}
             </div>
