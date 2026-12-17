@@ -99,7 +99,10 @@ function rangGrund(vorher, neu, vergeber, nurVonOben) {
   /* Die Kennungsangaben einer Leitung (Name, Personalnummer) ändert ebenfalls niemand mit niedrigerem Rang: Die Personalnummer
      bindet die Identität einer Leitung (zweite Zustimmung, Lohnfreigabe), und die Stammdaten-Maske der Personalakte (staff.edit) ist
      für die Planung offen. Gilt immer, auch ohne die Lohnschalter. */
-  if (leitungVonUnten && STAMM_KENNUNG.some((k) => tag(neu[k]) !== tag(vorher[k])))
+  /* Die Personalnummer sehen nur Planung und höher (sicht.mjs); fehlt sie in den Daten einer Rolle darunter, hat diese sie nicht
+     geändert, sondern nie gesehen (der Server stellt verdeckte Felder wieder her). Ein vorhandener, abweichender Wert zählt immer. */
+  const sieht = (RANG[vergeber] || 0) >= RANG.planer;
+  if (leitungVonUnten && STAMM_KENNUNG.some((k) => (sieht || k !== "personalnummer" || Object.prototype.hasOwnProperty.call(neu, k)) && tag(neu[k]) !== tag(vorher[k])))
     return `Name und Personalnummer von ${rolleText(AUSTRITT_NAME[vorher.rolle] || vorher.rolle)} ändert nur eine Leitung oder eine höhere Rolle.`;
   if (!leitungVonUnten && !nurVonOben) return null;
   const austrittOderAnonym = tag(neu.austritt) !== tag(vorher.austritt) || !!neu.anonym !== !!vorher.anonym;

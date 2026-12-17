@@ -180,7 +180,8 @@ describe("2. Lesezugriffe der Rechenkette ⊆ Positivliste (Drift)", { timeout: 
     for (const v of Object.values(treffer)) v.sort();
     /* personalnummer: nur der Lohnexport (istEinfrieren beim Monatsabschluss, DATEV-Zeilen) — vom Planer nie aufgerufen (Aufzeichnung oben);
        notiz: Paketgrundlage (paketstand.mjs) und Krankmeldung (krankmeldung.mjs), keine Personenfelder. */
-    expect(treffer).toEqual({ personalnummer: ["server/lib/isteinfrieren.mjs", "server/lib/monatsabschluss.mjs"],
+    /* 17.12.2026: rollenvergabe.mjs vergleicht beim Schreiben die Kennungsfelder einer Leitung (Rangprüfung, keine Rechnung, kein Planerbezug). */
+    expect(treffer).toEqual({ personalnummer: ["server/lib/isteinfrieren.mjs", "server/lib/monatsabschluss.mjs", "server/lib/rollenvergabe.mjs"],
       notiz: ["server/lib/krankmeldung.mjs", "server/lib/paketstand.mjs"] });
   });
 });

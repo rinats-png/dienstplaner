@@ -79,7 +79,8 @@ function Karte({ sitz, akt, m, leitung }) {
   const [form, setForm] = useState(() => nachweisFormularAus(lage.nachweis));
   const [rechts, setRechts] = useState("");
   const [plan, setPlan] = useState(null);
-  const k = akt.entwurfKontext();
+  /* Der Kontext wird nur in den Knopf-Handlern gebraucht; Aktionssätze ohne ihn (Einstellungen allein gerendert) bleiben darstellbar. */
+  const k = typeof akt.entwurfKontext === "function" ? akt.entwurfKontext() : null;
 
   const lauf = async (f, nachher) => {
     setLaeuft(true); setMeldung("");

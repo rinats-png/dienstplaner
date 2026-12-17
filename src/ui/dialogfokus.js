@@ -22,7 +22,7 @@ export function merkeStelle(e) {
 }
 export function ersatzFokus(spur, knoten) {
   const gleichstelle = spur && spur.eltern.isConnected ? spur.eltern.children[spur.platz] : null;
-  const blaetter = [...document.querySelectorAll('[aria-modal="true"][tabindex="-1"], [aria-modal="true"] [tabindex="-1"]')]
+  const blaetter = (typeof document.querySelectorAll === "function" ? [...document.querySelectorAll('[aria-modal="true"][tabindex="-1"], [aria-modal="true"] [tabindex="-1"]')] : [])
     .filter((x) => x.isConnected && !(knoten && (knoten === x || knoten.contains(x))));
   const kandidaten = [gleichstelle && gleichstelle.tagName === spur.tag ? gleichstelle : null, blaetter.pop()];
   for (const k of kandidaten) {

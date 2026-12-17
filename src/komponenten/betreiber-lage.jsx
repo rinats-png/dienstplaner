@@ -1,5 +1,5 @@
 /* ==========================================================================
-   BETREIBERKONSOLE — Sicherungsstatus und Protokoll-Einsicht (Betreiber › Meldungen)
+   BETREIBERKONSOLE — Sicherungsstatus und Protokoll-Einsicht (Betreiber, Meldungen)
 
    Der Server (GET /lage, server/funktionen/lage.mjs) lieferte beides schon, die Konsole zeigte es nicht:
    - `meldungen.betrieb`: Zustand der Überwachung, darunter das Alter der letzten Sicherung
