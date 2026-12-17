@@ -104,6 +104,16 @@ async function ausfall(c) {
   const personen5 = c.M.personen.filter((p) => p.rolle === "mitarbeiter" && m.abweichungen[`${p.id}|${morgen}`] === "N").slice(0, 5).map((p) => ({ personId: p.id, von: morgen, bis: new Date(Date.parse(morgen + "T00:00:00Z") + 2 * 86400000).toISOString().slice(0, 10) }));
   const a5 = await c.anfrage("/api/ausfallvorschlag", { methode: "POST", token: c.tok("planer"), rumpf: { ausfaelle: personen5 } });
   c.notieren("ausfallvorschlag (5 Nachtdienste, 3 Tage)", a5); c.erwartet("ausfallvorschlag 5", a5, 200);
+  /* Grippewelle in einem Aufruf: 15 Personen × 5 Tage = 75 Personentage mit gemeinsamem Bestand (kein Ersatz doppelt am selben Tag). */
+  const welle = c.M.personen.filter((p) => p.rolle === "mitarbeiter" && m.abweichungen[`${p.id}|${morgen}`]).slice(0, 15)
+    .map((p) => ({ personId: p.id, von: morgen, bis: new Date(Date.parse(morgen + "T00:00:00Z") + 4 * 86400000).toISOString().slice(0, 10) }));
+  const a15 = await c.anfrage("/api/ausfallvorschlag", { methode: "POST", token: c.tok("planer"), rumpf: { ausfaelle: welle } });
+  c.notieren("ausfallvorschlag (Grippewelle 15 Personen, 5 Tage)", a15); c.erwartet("ausfallvorschlag 15x5", a15, 200);
+  const er = (a15.daten && a15.daten.ergebnisse) || [];
+  const vm = er.flatMap((x) => [...(x.direkt || []).filter((k) => k.vorgemerkt).map((k) => `${k.personId}|${x.datum}`),
+    ...(x.wege || []).filter((w) => w.vorgemerkt).flatMap((w) => w.schritte.map((k) => `${k.personId}|${x.datum}`))]);
+  console.log(`  Grippewelle: ${er.length} Einträge, ${er.filter((x) => x.status === "ok").length} gerechnet, ${vm.length} vorgemerkt, ${vm.length - new Set(vm).size} doppelt`);
+  if (er.length !== 75 || vm.length !== new Set(vm).size) c.erwartet("ausfallvorschlag 15x5 Inhalt (75 Einträge, keine Doppelvergabe)", { status: 0 }, 200);
 }
 
 /** Schreibt wie die Oberfläche über den Teilweg: lesen, ändern, POST /api/bestand/teile; bei 409 neu lesen und noch einmal (bis `max`). */

@@ -94,6 +94,8 @@ function KontobeginnKarte({ sitz, akt }) {
   const [wert, setWert] = useState(kb);
   const [fehler, setFehler] = useState(null);
   const darfSetzen = darf(sitz, "org.edit");
+  /* Vorschlag, keine Vorbelegung: Der Wert beginnt leer; der Beginn des laufenden Monats wird nur auf Knopfdruck eingesetzt. */
+  const vorschlag = `${betriebstag().slice(0, 7)}-01`;
   const durch = e.kontobeginnGeaendertVon
     ? (sitz.mandant.personen.find((x) => String(x.id) === String(e.kontobeginnGeaendertVon)) || {}) : null;
   const uebernehmen = () => {
@@ -118,6 +120,17 @@ function KontobeginnKarte({ sitz, akt }) {
             Wochen vor der Einführung erscheinen als Minusstunden; ab Januar 2027 gehen diese Stunden mit dem Saldo ins neue Jahr.
             CENTRIC setzt den Tag nicht von sich aus, damit sich kein Konto unbemerkt ändert. Bitte wähle den Tag, ab dem dein
             Betrieb mit CENTRIC arbeitet (meist der Tag der Einführung), und bestätige ihn.
+            <div style={{ marginTop: 8 }}>
+              <b>Was der Tag bedeutet:</b> Davor gibt es kein Konto und keine Minusstunden; die Monate davor gelten beim Lohnexport nicht als
+              „offene Vormonate“. Ohne Tag fragt der Lohnexport nach jedem Monat seit Januar. Der Tag gilt nicht rückwirkend für Monate, die schon
+              abgeschlossen sind.
+              {darfSetzen && vorschlag && (
+                <div data-vermerk="kontobeginn-vorschlag" style={{ marginTop: 8 }}>
+                  Vorschlag für einen Betrieb, der jetzt beginnt: der Beginn des laufenden Monats ({fDatum(vorschlag)}).{" "}
+                  <Btn size="sm" disabled={wert === vorschlag} onClick={() => { setWert(vorschlag); setFehler(null); }}>Vorschlag einsetzen</Btn>
+                  {" "}Gespeichert wird erst mit „Übernehmen“.
+                </div>)}
+            </div>
           </div>)}
         {e.kontobeginnGeaendertAm && (
           <div style={{ marginTop: 10, ...NUM }}>Zuletzt geändert am {fDatum(berlinTag(e.kontobeginnGeaendertAm))}

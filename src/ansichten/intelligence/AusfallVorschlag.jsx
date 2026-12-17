@@ -30,7 +30,10 @@ export const AUSFALL_TEXTE = Object.freeze({
   fehlen: "es fehlen", minuten: "Min.",
   wege: "Lösungswege", tausch: "Tausch", uebernimmt: "übernimmt", dann: "danach",
   nichtLoesbar: "Ohne Regelabweichung ist keine Besetzung möglich.", betroffen: "Betroffen",
-  eingabe: "Bitte Person und einen gültigen Tag wählen (höchstens 7 Tage).",
+  eingabe: "Bitte Person und einen gültigen Tag wählen (je Person höchstens 14 Tage, zusammen höchstens 100 Personentage).",
+  weitere: "Weitere ausgefallene Personen (gleicher Zeitraum, optional)", weitereWahl: "Person hinzufügen", entfernen: "Entfernen",
+  vorgemerkt: "für diesen Ausfall vorgemerkt",
+  stapelHinweis: "Bei mehreren Ausfällen gilt der erste Vorschlag für die folgenden Ausfälle als eingeteilt. So wird niemand doppelt vorgeschlagen.",
   zuViele: "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.",
   fehler: "Die Kandidaten konnten nicht berechnet werden. Bitte noch einmal versuchen.",
 });
@@ -40,12 +43,15 @@ const datumDe = (d) => (typeof d === "string" && TAG.test(d) ? `${d.slice(8, 10)
 const text = (w) => (typeof w === "string" ? w : "");
 const zahl = (w) => (Number.isFinite(w) ? w : null);
 
-/** Wohlgeformte Anfrage aus den Eingaben, sonst null (der Server prüft ohnehin alles noch einmal). */
-export function ausfallAnfrage(personId, von, bis) {
+/** Wohlgeformte Anfrage aus den Eingaben, sonst null (der Server prüft ohnehin alles noch einmal). `weitere`: weitere ausgefallene Personen
+    für denselben Zeitraum (eine Grippewelle in EINER Anfrage, damit niemand doppelt vorgeschlagen wird); doppelte Kennungen fallen weg. */
+export function ausfallAnfrage(personId, von, bis, weitere = []) {
   if (typeof personId !== "string" || !personId || !TAG.test(von || "") || (bis && !TAG.test(bis))) return null;
-  const a = { personId, von };
+  const ids = [personId, ...(Array.isArray(weitere) ? weitere : [])];
+  if (ids.some((id) => typeof id !== "string" || !id)) return null;
+  const a = { von };
   if (bis && bis !== von) { if (bis < von) return null; a.bis = bis; }
-  return { ausfaelle: [a] };
+  return { ausfaelle: [...new Set(ids)].map((id) => ({ personId: id, ...a })) };
 }
 
 function Kandidaten({ titel, liste, nahe }) {
@@ -57,6 +63,7 @@ function Kandidaten({ titel, liste, nahe }) {
           {liste.map((k, i) => (
             <li key={`${text(k.personId)}|${i}`} style={{ marginBottom: 4, overflowWrap: "anywhere" }}>
               <strong>{text(k.name)}</strong>
+              {k.vorgemerkt === true ? ` – ${AUSFALL_TEXTE.vorgemerkt}` : ""}
               {nahe ? ` – ${k.hinderung === "ruhezeitGesetz" ? AUSFALL_TEXTE.ruhezeit : AUSFALL_TEXTE.regel}${zahl(k.spielraumMin) !== null ? ` (${AUSFALL_TEXTE.fehlen} ${k.spielraumMin} ${AUSFALL_TEXTE.minuten})` : ""}` : ""}
             </li>))}
         </ul>)}
@@ -75,7 +82,7 @@ function Wege({ liste }) {
       <h5>{AUSFALL_TEXTE.wege}</h5>
       <ol>
         {wege.map((w, i) => (
-          <li key={i}>{AUSFALL_TEXTE.tausch}: {w.schritte.map((st) => `${text(st && st.name)} ${AUSFALL_TEXTE.uebernimmt} ${text(st && st.uebernimmt && st.uebernimmt.kurz)}${zeit(st && st.uebernimmt)}`).join(`, ${AUSFALL_TEXTE.dann} `)}</li>))}
+          <li key={i}>{AUSFALL_TEXTE.tausch}{w.vorgemerkt === true ? ` (${AUSFALL_TEXTE.vorgemerkt})` : ""}: {w.schritte.map((st) => `${text(st && st.name)} ${AUSFALL_TEXTE.uebernimmt} ${text(st && st.uebernimmt && st.uebernimmt.kurz)}${zeit(st && st.uebernimmt)}`).join(`, ${AUSFALL_TEXTE.dann} `)}</li>))}
       </ol>
     </div>);
 }
@@ -92,6 +99,9 @@ export function AusfallVorschlag({ rolle, ergebnis }) {
   if (!AUSFALL_ROLLEN.includes(rolle)) return null;
   const e = ergebnis;
   if (!e || typeof e !== "object" || !Array.isArray(e.ergebnisse)) return null;
+  /* Mehrere Ausfälle in einer Anfrage: der Server hat vorgemerkt (Kern, Punkt 11). */
+  const stapel = e.ergebnisse.some((x) => x && typeof x === "object" && ((Array.isArray(x.direkt) && x.direkt.some((k) => k && k.vorgemerkt === true))
+    || (Array.isArray(x.wege) && x.wege.some((w) => w && w.vorgemerkt === true))));
   return (
     <div>
       {e.ergebnisse.map((x, i) => {
@@ -111,6 +121,7 @@ export function AusfallVorschlag({ rolle, ergebnis }) {
           </section>);
       })}
       <p>{AUSFALL_TEXTE.hinweis}</p>
+      {stapel ? <p>{AUSFALL_TEXTE.stapelHinweis}</p> : null}
       {e.zusammenfassung && e.zusammenfassung.verfuegbar === false && typeof e.zusammenfassung.text === "string" ? <p>{e.zusammenfassung.text}</p> : null}
     </div>);
 }
@@ -129,7 +140,7 @@ export async function ausfallAusfuehren(anfrage, laden) {
 }
 
 /** Die Eingaben und das Ergebnis; ohne eigenen Zustand (der Behälter AusfallKarte hält ihn). */
-export function AusfallFormular({ rolle, personen, personId, von, bis, busy, meldung, ergebnis, onPerson, onVon, onBis, onLos }) {
+export function AusfallFormular({ rolle, personen, personId, von, bis, busy, meldung, ergebnis, onPerson, onVon, onBis, onLos, weitere = [], onWeitere = null }) {
   if (!AUSFALL_ROLLEN.includes(rolle)) return null;
   const wahl = (Array.isArray(personen) ? personen : []).filter((p) => p && (typeof p.id === "string" || typeof p.id === "number"))
     .map((p) => ({ id: String(p.id), name: `${text(p.vorname)} ${text(p.nachname)}`.trim() || String(p.id) }))
@@ -148,6 +159,21 @@ export function AusfallFormular({ rolle, personen, personId, von, bis, busy, mel
         <Field label={AUSFALL_TEXTE.von}><Inp type="date" value={von} onChange={(ev) => onVon(ev.target.value)} /></Field>
         <Field label={AUSFALL_TEXTE.bis}><Inp type="date" value={bis} onChange={(ev) => onBis(ev.target.value)} /></Field>
       </div>
+      {typeof onWeitere === "function" ? (
+        <div style={{ marginBottom: 10 }}>
+          <Field label={AUSFALL_TEXTE.weitere}>
+            <Sel value="" onChange={(ev) => { const id = ev.target.value; if (id && id !== personId && !weitere.includes(id)) onWeitere([...weitere, id]); }}>
+              <option value="">{AUSFALL_TEXTE.weitereWahl}</option>
+              {wahl.filter((p) => p.id !== personId && !weitere.includes(p.id)).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </Sel>
+          </Field>
+          {weitere.length ? (
+            <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+              {weitere.map((id) => (
+                <li key={id} style={{ marginBottom: 4, overflowWrap: "anywhere" }}>{(wahl.find((p) => p.id === id) || { name: id }).name}{" "}
+                  <Btn onClick={() => onWeitere(weitere.filter((x) => x !== id))}>{AUSFALL_TEXTE.entfernen}</Btn></li>))}
+            </ul>) : null}
+        </div>) : null}
       <Btn onClick={onLos} disabled={busy}>{AUSFALL_TEXTE.knopf}</Btn>
       <p role="status" aria-live="polite">{busy ? AUSFALL_TEXTE.wartet : meldung}</p>
       <AusfallVorschlag rolle={rolle} ergebnis={ergebnis} />
@@ -163,6 +189,7 @@ export function AusfallKarte({ rolle, personen, status = ausfallStatus, laden = 
   const [personId, setPersonId] = useState("");
   const [von, setVon] = useState(() => heute());
   const [bis, setBis] = useState("");
+  const [weitere, setWeitere] = useState([]);
   const [busy, setBusy] = useState(false);
   const [antwort, setAntwort] = useState(null);
   const [meldung, setMeldung] = useState("");
@@ -174,15 +201,15 @@ export function AusfallKarte({ rolle, personen, status = ausfallStatus, laden = 
     return () => { aktiv.current = false; };
   }, [status, rolle]);
   const los = useCallback(async () => {
-    const a = ausfallAnfrage(personId, von, bis);
+    const a = ausfallAnfrage(personId, von, bis, weitere);
     setBusy(true); setMeldung(""); setAntwort(null);
     const r = await ausfallAusfuehren(a, laden);
     if (aktiv.current) { setAntwort(r.ergebnis); setMeldung(r.meldung); setBusy(false); }
-  }, [personId, von, bis, laden]);
+  }, [personId, von, bis, weitere, laden]);
   if (!frei || !AUSFALL_ROLLEN.includes(rolle)) return null;
   return (
     <div className="abschnitt">
       <AusfallFormular rolle={rolle} personen={personen} personId={personId} von={von} bis={bis} busy={busy} meldung={meldung} ergebnis={antwort}
-        onPerson={setPersonId} onVon={setVon} onBis={setBis} onLos={los} />
+        onPerson={setPersonId} onVon={setVon} onBis={setBis} onLos={los} weitere={weitere} onWeitere={setWeitere} />
     </div>);
 }

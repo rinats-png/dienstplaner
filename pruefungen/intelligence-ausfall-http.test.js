@@ -327,14 +327,15 @@ describe("A6 Grenzen", () => {
   it("Rumpfgrenzen: Form, Anzahl, Tage, Datum, Kennung; kaputte Rümpfe", async () => {
     const e = (a) => ({ ausfaelle: a });
     const z = (n) => Array.from({ length: n }, (_, i) => ({ personId: "x1", von: `2099-03-${String(i + 1).padStart(2, "0")}` }));
-    const schlecht = [e([]), e(z(6)), e("x"), e([null]), e([{ von: TAG }]), e([{ personId: "", von: TAG }]), e([{ personId: "x".repeat(65), von: TAG }]), e([{ personId: 5, von: TAG }]),
-      e([{ personId: "x1", von: "2099-02-30" }]), e([{ personId: "x1", von: TAG, bis: "2099-03-03" }]), e([{ personId: "x1", von: "2099-03-01", bis: "2099-03-08" }]),
-      e([{ personId: "x1", von: "2099-03-01", bis: "2099-03-07" }, { personId: "x1", von: "2099-03-10", bis: "2099-03-16" }, { personId: "k1", von: "2099-03-20" }]),
+    const schlecht = [e([]), e(z(31)), e("x"), e([null]), e([{ von: TAG }]), e([{ personId: "", von: TAG }]), e([{ personId: "x".repeat(65), von: TAG }]), e([{ personId: 5, von: TAG }]),
+      e([{ personId: "x1", von: "2099-02-30" }]), e([{ personId: "x1", von: TAG, bis: "2099-03-03" }]), e([{ personId: "x1", von: "2099-03-01", bis: "2099-03-15" }]),
+      e([...Array.from({ length: 7 }, () => ({ personId: "x1", von: "2099-03-01", bis: "2099-03-14" })), { personId: "k1", von: "2099-03-20", bis: "2099-03-22" }]),
       e([{ personId: "x1", von: "04.03.2099" }]), {}, { ausfaelle: undefined }];
     for (const r of schlecht) expect((await ausfall(T.lt, r)).http, JSON.stringify(r).slice(0, 80)).toBe(400);
     for (const r of ["{kaputt", "[]", "null", "5", JSON.stringify("x")]) expect((await ausfall(T.lt, r)).http, r).toBe(400);
     expect((await ausfall(T.lt, e(z(5)))).http).toBe(200);
-    expect((await ausfall(T.lt, e([{ personId: "x1", von: "2099-03-01", bis: "2099-03-07" }, { personId: "x1", von: "2099-03-10", bis: "2099-03-16" }]))).http).toBe(200);
+    expect((await ausfall(T.lt, e(z(30)))).http).toBe(200);
+    expect((await ausfall(T.lt, e([{ personId: "x1", von: "2099-03-01", bis: "2099-03-14" }, { personId: "x1", von: "2099-03-10", bis: "2099-03-23" }]))).http).toBe(200);
     const gross = await ausfall(T.lt, { ausfaelle: [{ personId: "x1", von: TAG, notiz: "x".repeat(5000) }] });
     expect([400, 413]).toContain(gross.http);
   });

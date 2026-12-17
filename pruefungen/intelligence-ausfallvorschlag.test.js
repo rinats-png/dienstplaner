@@ -121,16 +121,16 @@ describe("Anfrage und Grenzen", () => {
     }
     expect(await fehlerCode(lauf({ heute: "morgen" }).ruf())).toBe("KI_EINGABE");
   });
-  it("Obergrenzen: 5 Ausfälle, 7 Tage je Ausfall, 14 Tage zusammen, 400 Personen", async () => {
-    expect(AUSFALL_GRENZEN).toEqual({ ausfaelle: 5, tageJeAusfall: 7, tageGesamt: 14, personen: 400 });
+  it("Obergrenzen: 30 Ausfälle, 14 Tage je Ausfall, 100 Personentage zusammen, 400 Personen (Grippewelle: 15 Personen × 5 Tage)", async () => {
+    expect(AUSFALL_GRENZEN).toEqual({ ausfaelle: 30, tageJeAusfall: 14, tageGesamt: 100, personen: 400 });
     const mehr = (n) => Array.from({ length: n }, () => ZIEL);
-    expect((await lauf({ anfrage: { ausfaelle: mehr(5) } }).ruf()).ergebnisse).toHaveLength(5);
-    expect(await fehlerCode(lauf({ anfrage: { ausfaelle: mehr(6) } }).ruf())).toBe("KI_EINGABE");
-    expect((await lauf({ anfrage: { ausfaelle: [{ personId: "x1", von: "2026-11-02", bis: "2026-11-08" }] } }).ruf()).ergebnisse).toHaveLength(7);
-    expect(await fehlerCode(lauf({ anfrage: { ausfaelle: [{ personId: "x1", von: "2026-11-02", bis: "2026-11-09" }] } }).ruf())).toBe("KI_EINGABE");
-    const sieben = { personId: "x1", von: "2026-11-02", bis: "2026-11-08" };
-    expect((await lauf({ anfrage: { ausfaelle: [sieben, sieben] } }).ruf()).ergebnisse).toHaveLength(14);
-    expect(await fehlerCode(lauf({ anfrage: { ausfaelle: [sieben, sieben, ZIEL] } }).ruf())).toBe("KI_EINGABE");
+    expect((await lauf({ anfrage: { ausfaelle: mehr(30) } }).ruf()).ergebnisse).toHaveLength(30);
+    expect(await fehlerCode(lauf({ anfrage: { ausfaelle: mehr(31) } }).ruf())).toBe("KI_EINGABE");
+    expect((await lauf({ anfrage: { ausfaelle: [{ personId: "x1", von: "2026-11-02", bis: "2026-11-15" }] } }).ruf()).ergebnisse).toHaveLength(14);
+    expect(await fehlerCode(lauf({ anfrage: { ausfaelle: [{ personId: "x1", von: "2026-11-02", bis: "2026-11-16" }] } }).ruf())).toBe("KI_EINGABE");
+    const vierzehn = { personId: "x1", von: "2026-11-02", bis: "2026-11-15" };
+    expect((await lauf({ anfrage: { ausfaelle: Array.from({ length: 7 }, () => vierzehn) } }).ruf()).ergebnisse).toHaveLength(98);
+    expect(await fehlerCode(lauf({ anfrage: { ausfaelle: [...Array.from({ length: 7 }, () => vierzehn), { personId: "x1", von: "2026-11-02", bis: "2026-11-04" }] } }).ruf())).toBe("KI_EINGABE");
     const gross = (n) => { const b = betrieb(); b.personen = [...b.personen, ...Array.from({ length: n - b.personen.length }, (_, i) => P(`z${i}`, "Z", `P${i}`))]; return bestand(b); };
     expect((await lauf({ ladeBestand: async () => gross(AUSFALL_GRENZEN.personen) }).ruf()).ergebnisse[0].status).toBe("ok");
     expect(await fehlerCode(lauf({ ladeBestand: async () => gross(AUSFALL_GRENZEN.personen + 1) }).ruf())).toBe("KI_EINGABE");
