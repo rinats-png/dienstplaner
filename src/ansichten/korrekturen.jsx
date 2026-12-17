@@ -12,6 +12,7 @@ import { NUM } from "../ui/thema.js";
 import { erfassungenZurPruefung, istUngeplant, UNGEPLANT_ABWESEND_TEXT, nurKorrekturGrund, gemesseneDauerMin, dauerMinText } from "../istdaten.js";
 import { darf } from "../lib/berechtigung.js";
 import { Icon } from "../gestalt/icons.jsx";
+import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { GEO_SPOOFING_TEXT } from "../../server/lib/geo.mjs";
 import { abwesenheitAm } from "../lib/fachlogik.js";
 import { istAutomatisch, AUTOMATISCH_TEXT } from "../../server/lib/pruefstand.mjs";
@@ -268,20 +269,22 @@ export function StempelBefunde({ sitz, ym, akt }) {
       <KorrekturOffene sitz={sitz} ym={ym} akt={akt} />
       <ZweiterAbschnittOffen sitz={sitz} akt={akt} />
       {zeilen.length === 0 ? <div style={{ padding: 22, color: C.dim }}>In diesem Monat wurde nicht gestempelt.</div> : (
-        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+        <Scrollbereich label="Stempelbefunde des Monats">
+        {/* 390 px: gestapelt (raster-stapel, Zellen mit data-label) statt eine achtspaltige Tabelle quer zu schieben. */}
+        <table className="raster raster-stapel" style={{ fontSize: 13 }}>
           <thead><tr style={{ textAlign: "left" }}>{["Person", "Tag", "Start", "Befund Start", "Ende", "Befund Ende", "Standort", "Kennzeichen"]
-            .map((h) => <th key={h} style={{ padding: "9px 14px", borderBottom: `1px solid ${C.lineSoft}` }}><Lab>{h}</Lab></th>)}</tr></thead>
+            .map((h) => <th key={h} scope="col"><Lab>{h}</Lab></th>)}</tr></thead>
           <tbody>{zeilen.map(({ pid, datum, e }) => {
             const ref = (e.geoStart && e.geoStart.referenz) || (e.geoEnde && e.geoEnde.referenz);
             return (<tr key={`${pid}|${datum}`} className="row">
-              <td style={{ padding: "8px 14px" }}>{name(pid)}</td>
-              <td style={{ padding: "8px 14px", ...NUM }}>{fKurz(datum)}</td>
-              <td style={{ padding: "8px 14px", ...NUM }}>{e.start || "–"}</td>
-              <td style={{ padding: "8px 14px" }}><Befund e={e} phase="Start" /></td>
-              <td style={{ padding: "8px 14px", ...NUM }}>{e.ende || "–"}</td>
-              <td style={{ padding: "8px 14px" }}><Befund e={e} phase="Ende" /></td>
-              <td style={{ padding: "8px 14px" }}>{ref && ref.name ? ref.name : "–"}</td>
-              <td style={{ padding: "8px 14px" }}>{[...(e.markierungen || []), ...(ohneEnde(datum, e, (m.erfassung || {})[`${pid}|${datum}`]) ? ["ENDE_FEHLT"] : [])].map((x) => (
+              <td>{name(pid)}</td>
+              <td data-label="Tag" style={NUM}>{fKurz(datum)}</td>
+              <td data-label="Start" style={NUM}>{e.start || "–"}</td>
+              <td data-label="Befund Start"><Befund e={e} phase="Start" /></td>
+              <td data-label="Ende" style={NUM}>{e.ende || "–"}</td>
+              <td data-label="Befund Ende"><Befund e={e} phase="Ende" /></td>
+              <td data-label="Standort">{ref && ref.name ? ref.name : "–"}</td>
+              <td data-label="Kennzeichen">{[...(e.markierungen || []), ...(ohneEnde(datum, e, (m.erfassung || {})[`${pid}|${datum}`]) ? ["ENDE_FEHLT"] : [])].map((x) => (
                 <Pill key={x} size="sm" tone="warn">{MARKIERUNG_TEXT[x] || x}</Pill>))}
                 {istAutomatisch((m.erfassung || {})[`${pid}|${datum}`]) && <Pill size="sm" tone="neutral">{AUTOMATISCH_TEXT}</Pill>}
                 {mitPlaus && <PlausHinweise stempel={e} />}
@@ -294,7 +297,8 @@ export function StempelBefunde({ sitz, ym, akt }) {
                 })()}</td>
             </tr>);
           })}</tbody>
-        </table>)}
+        </table>
+        </Scrollbereich>)}
     </Card>);
 }
 

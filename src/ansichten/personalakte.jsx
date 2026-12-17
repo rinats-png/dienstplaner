@@ -15,6 +15,7 @@ import { rollenName } from "../lib/rollen.js";
 import { n1, sgn, sgnIst, n1Ist } from "../lib/format.js";
 import { UngeprueftHinweis } from "../komponenten/ungeprueft-hinweis.jsx";
 import { KontoVerlaufTabelle } from "../komponenten/zeitkonten.jsx";
+import { ZeitnachweisKarte } from "../komponenten/zeitnachweis.jsx";
 import { ISTDATEN_TEXT, stundenText, pruefHinweis, pruefFallText, vormonateMitPruefung } from "../istdaten.js";
 import { C } from "../farben.js";
 import { Icon } from "../gestalt/icons.jsx";
@@ -372,6 +373,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
               nicht der aktuelle Stand, sondern ob die Linie zurückläuft.
             </div>
             <KontoVerlaufTabelle sitz={sitz} m={m} p={p} ym={ym} akt={akt} />
+            <ZeitnachweisKarte sitz={sitz} m={m} p={p} ym={ym} akt={akt} />
           </>);
         })()}
       </Card>

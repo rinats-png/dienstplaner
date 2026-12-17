@@ -155,7 +155,7 @@ describe("Rechte: nur Konten im Sichtumfang", () => {
     const { m, sitz } = sicht("mitarbeiter", "a1");
     const z = zeitkontenZeilen(sitz, m, "2026-11");
     expect(z.map((x) => x.id)).toEqual(["a1"]);
-    expect(JSON.stringify(z)).not.toContain("b1");
+    expect(JSON.stringify(z)).not.toContain("b1"); // kollision-ok: feste Personenkennung der Prüfdaten
     expect(JSON.stringify(z)).not.toContain("PN-b1");
   }));
 
@@ -274,7 +274,7 @@ describe("Ausgabe: Rechtecheck und Rückmeldung", () => {
     x.a.exportZeitkonten("2026-11");
     const zeilen = dateien[0].inhalt.slice(1).split("\r\n");
     expect(zeilen).toHaveLength(2);
-    expect(dateien[0].inhalt).not.toContain("b1");
+    expect(dateien[0].inhalt).not.toContain("b1"); // kollision-ok: feste Personenkennung der Prüfdaten
     expect(x.meldungen[0]).toContain("1 Person ");
   }));
 
@@ -310,7 +310,7 @@ describe("Oberfläche", () => {
     const { m, sitz } = sicht("mitarbeiter", "a1");
     expect(renderToStaticMarkup(h(KontoVerlaufTabelle, { sitz, m, p: { ...m.personen[0], id: "fremd", sichtbereich: "fremd" }, ym: "2026-12" }))).toBe("");
     const p = m.personen.find((x) => x.id === "a1");
-    expect(renderToStaticMarkup(h(KontoVerlaufTabelle, { sitz, m, p, ym: "2026-12" }))).not.toContain("CSV");
+    expect(renderToStaticMarkup(h(KontoVerlaufTabelle, { sitz, m, p, ym: "2026-12" }))).not.toContain("CSV"); // kollision-ok: feste Beschriftung des Ausgabeknopfs
   }));
 
   it("Übersicht: Kacheln, gestapelte Tabelle, Ausgabeknopf; leere Sicht zeigt den Leerzustand", () => am(() => {

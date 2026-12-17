@@ -16,6 +16,7 @@ import * as SP from "../../speicher.js";
 import { loeschlaufSperre } from "../../../server/lib/loeschlauf-sperre.mjs";
 import { dim_, pad } from "../../regelwerk.js";
 import { kontoVerlaufZeilen, zeitkontenZeilen, grenzeVon, kontoVerlaufCSV, zeitkontenCSV, verlaufDateiname, uebersichtDateiname } from "../../lib/zeitkonten.js";
+import { zeitnachweisZeilen, zeitnachweisSichtbar, zeitnachweisCSV, nachweisDateiname } from "../../lib/zeitnachweis.js";
 
 /** Die Zuschlags-CSV ist eine Auswertung; die Zuschlagsbasis ist vorläufig (Betreiberanweisung 2026-11-29, WP16C-Q10 extern offen). */
 const ZUSCHLAG_HINWEIS = "Auswertung der Zuschläge – Zuschlagsbasis vorläufig: Prüfung durch das Lohnbüro steht aus";
@@ -211,6 +212,20 @@ export function aktionenAusgaben(k) {
         const hinweis = ohneKonto ? ` Ohne Konto: ${ohneKonto} (Zelle leer, Grund in der Spalte Hinweis).` : "";
         if (lade(uebersichtDateiname(ym2), inhalt, "text/csv;charset=utf-8")) melde(`Zeitkonten ${ym2}: ${zeilen.length} ${zeilen.length === 1 ? "Person" : "Personen"} als Datei ausgegeben.${hinweis}`);
         else setAusgabe({ titel: `Zeitkonten ${ym2}`, inhalt });
+      },
+
+      /* Zeitnachweis einer Person (Tag für Tag): Sichtumfang wie oben erneut geprüft. */
+      exportZeitnachweis: (pid, ym2) => {
+        const s2 = ref.current; const m = s2.mandanten.find((x) => x.id === s2.session.mandantId);
+        const p = m && m.personen.find((x) => String(x.id) === String(pid));
+        if (!p || !zeitnachweisSichtbar(k.sitz, p)) { melde("Der Zeitnachweis dieser Person ist für dich nicht einsehbar. Es wurde keine Datei erstellt."); return; }
+        const { zeilen } = zeitnachweisZeilen(m, p, ym2);
+        if (!zeilen.length) { melde("Für diesen Monat gibt es keine Dienste und keine Abwesenheiten. Es wurde keine Datei erstellt."); return; }
+        const inhalt = zeitnachweisCSV(p, zeilen);
+        const offen = zeilen.filter((z) => z.art === "dienst" && z.status !== "bestätigt").length;
+        const hinweis = offen ? ` ${offen} ${offen === 1 ? "Dienst ist" : "Dienste sind"} noch nicht bestätigt (Spalte Status, dort zählt die Planzeit).` : "";
+        if (lade(nachweisDateiname(p, ym2), inhalt, "text/csv;charset=utf-8")) melde(`Zeitnachweis ${ym2} von ${p.vorname} ${p.nachname}: ${zeilen.length} ${zeilen.length === 1 ? "Tag" : "Tage"} als Datei ausgegeben.${hinweis}`);
+        else setAusgabe({ titel: `Zeitnachweis ${p.vorname} ${p.nachname} ${ym2}`, inhalt });
       },
 
       /* --- Ausgaben --- */

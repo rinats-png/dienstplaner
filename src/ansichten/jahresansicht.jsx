@@ -14,6 +14,7 @@ import { JahresKarten } from "../komponenten/uebersichten-2.jsx";
 import { urlaubskonto } from "../lib/fachlogik.js";
 import { dim_ } from "../regelwerk.js";
 import { GELTUNG_UNKLAR_TEXT } from "./einsatzplan.jsx";
+import { JahresUebersicht } from "../komponenten/jahresuebersicht.jsx";
 
 /* W197 (Befund B3, Regel F26/W171): derselbe Hinweis wie im Personaleinsatz, mit dem Namen dieser Ansicht. */
 export const GELTUNG_UNKLAR_JAHR_TEXT = GELTUNG_UNKLAR_TEXT.replace("der Personaleinsatz", "die Jahresansicht");
@@ -45,12 +46,14 @@ export function Jahresansicht({ sitz, ym, oeffnePerson }) {
           <Seg value={eid} onChange={setEid}
             options={m.einheiten.filter((e) => !geltung || geltung.einheit === "ALLE" || e.id === geltung.einheit).map((e) => ({ id: e.id, label: e.name.replace(m.einheitLabel, "").trim() || e.name }))} />
           <Seg value={form} onChange={setForm}
-            options={[{ id: "saeulen", label: "Säulen" }, { id: "abweichung", label: "Abweichung" }]} />
+            options={[{ id: "saeulen", label: "Säulen" }, { id: "abweichung", label: "Abweichung" }, { id: "tabelle", label: "Tabelle" }]} />
           <Zeitwahl mitte={String(jahr)} onZurueck={() => setJahr(jahr - 1)} onWeiter={() => setJahr(jahr + 1)} />
         </div>}>Jahresansicht</H1>
 
       {geltung && !geltung.einheit ? (
         <p role="status" style={{ margin: 0, fontSize: 13.5, lineHeight: 1.55, color: C.dim, maxWidth: "80ch" }}>{GELTUNG_UNKLAR_JAHR_TEXT}</p>
+      ) : form === "tabelle" ? (
+      <JahresUebersicht sitz={sitz} m={m} jahr={jahr} einheitId={eid} />
       ) : form === "saeulen" ? (<>
       <JahresKarten m={m} leute={leute} jahr={jahr} ymHeute={heute().slice(0, 7)} oeffnePerson={oeffnePerson} />
       <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 8 }}>
