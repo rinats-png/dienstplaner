@@ -162,20 +162,20 @@ export function ZuschlagsregelnEditor({ m, akt, darf }) {
         brauchen sie. „gültig ab“ ist eine Angabe — sie rechnet nichts um. Jede Änderung hält der Server mit Zeitpunkt und Person fest.
       </div>
       <Scrollbereich label="Zuschlagsregeln mit Quelle, Tabelle">
-      <table className="raster">
+      <table className="raster raster-stapel">
         <thead><tr>{["aktiv", "Bezeichnung", "Anlass", "Prozent", "Quelle", "gültig ab", ""].map((t, i) => <th key={i} style={{ textAlign: "left" }}>{t}</th>)}</tr></thead>
         <tbody>
           {entwurf.map((z, i) => (
             <tr key={z.id}>
-              <td><input type="checkbox" checked={z.aktiv} aria-label={`Zuschlag ${z.name} berücksichtigen`} onChange={(ev) => setze(i, "aktiv", ev.target.checked)} /></td>
-              <td><Inp value={z.name} style={{ width: 160 }} aria-label={`Bezeichnung des Zuschlags (${z.name})`} onChange={(ev) => setze(i, "name", ev.target.value)} /></td>
-              <td><Sel value={z.art} aria-label={`Anlass des Zuschlags ${z.name}`} onChange={(ev) => setze(i, "art", ev.target.value)}>
+              <td data-label="aktiv"><input type="checkbox" checked={z.aktiv} aria-label={`Zuschlag ${z.name} berücksichtigen`} onChange={(ev) => setze(i, "aktiv", ev.target.checked)} /></td>
+              <td data-label="Bezeichnung"><Inp value={z.name} style={{ width: 160 }} aria-label={`Bezeichnung des Zuschlags (${z.name})`} onChange={(ev) => setze(i, "name", ev.target.value)} /></td>
+              <td data-label="Anlass"><Sel value={z.art} aria-label={`Anlass des Zuschlags ${z.name}`} onChange={(ev) => setze(i, "art", ev.target.value)}>
                 {Object.entries(ZR_ANLASS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Sel></td>
-              <td><Inp type="number" value={z.prozent} style={{ width: 80 }} aria-label={`Zuschlag ${z.name} in Prozent`}
+              <td data-label="Prozent"><Inp type="number" value={z.prozent} style={{ width: 80 }} aria-label={`Zuschlag ${z.name} in Prozent`}
                 onChange={(ev) => setze(i, "prozent", Number(ev.target.value))} /></td>
-              <td><Inp value={z.quelle} style={{ width: 220 }} aria-label={`Zuschlag ${z.name}: Quelle`} onChange={(ev) => setze(i, "quelle", ev.target.value)} /></td>
-              <td><Inp type="date" value={z.gueltigAb} style={{ width: 140 }} aria-label={`Zuschlag ${z.name}: gültig ab`} onChange={(ev) => setze(i, "gueltigAb", ev.target.value)} /></td>
-              <td><Btn size="sm" kind="danger" aria-label={`Regel ${z.name} entfernen`} title="Entfernen"
+              <td data-label="Quelle"><Inp value={z.quelle} style={{ width: 220 }} aria-label={`Zuschlag ${z.name}: Quelle`} onChange={(ev) => setze(i, "quelle", ev.target.value)} /></td>
+              <td data-label="gültig ab"><Inp type="date" value={z.gueltigAb} style={{ width: 140 }} aria-label={`Zuschlag ${z.name}: gültig ab`} onChange={(ev) => setze(i, "gueltigAb", ev.target.value)} /></td>
+              <td data-label="Entfernen"><Btn size="sm" kind="danger" aria-label={`Regel ${z.name} entfernen`} title="Entfernen"
                 onClick={() => setEntwurf((e) => e.filter((_, j) => j !== i))}>Entfernen</Btn></td>
             </tr>))}
         </tbody>

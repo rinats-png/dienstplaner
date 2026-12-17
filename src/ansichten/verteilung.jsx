@@ -80,7 +80,7 @@ export function Verteilung({ sitz, ym }) {
         </div>
       </Card>) : <>
       <Card role="region" aria-label="Verteilung je Person, blätterbar" tabIndex={0} style={{ overflowX: "auto" }}>
-        <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 880 }}>
+        <table className="raster-stapel" style={{ borderCollapse: "collapse", width: "100%", minWidth: 880 }}>
           <thead><tr>
             <th style={{ textAlign: "left", padding: "14px 20px", borderBottom: `1px solid ${C.lineSoft}`, minWidth: 200 }}>
               <Lab>Person</Lab></th>
@@ -98,12 +98,12 @@ export function Verteilung({ sitz, ym }) {
               {spalten.map(([f]) => {
                 const a = z.abw[f];
                 const auf = !sv && Math.abs(a) >= 2;                       // Schichtverantwortung: keine Ausreißer-Hervorhebung
-                return (<td key={f} style={{ padding: "12px 16px", borderBottom: `1px solid ${C.lineSoft}`, textAlign: "right" }}>
+                return (<td key={f} data-label={spalten.find(([g]) => g === f)[1]} style={{ padding: "12px 16px", borderBottom: `1px solid ${C.lineSoft}`, textAlign: "right" }}>
                   <div style={{ fontSize: 14, fontWeight: auf ? 650 : 400,
                     color: !auf ? C.text : a > 0 ? C.warn : C.ok, ...NUM }}>{z[f]}</div>
                   {!sv && <div style={{ fontSize: 11, color: C.dimmer, ...NUM }}>{a >= 0 ? "+" : "−"}{n1(Math.abs(a))}</div>}
                 </td>); })}
-              <td style={{ padding: "12px 20px", borderBottom: `1px solid ${C.lineSoft}`, textAlign: "right", fontSize: 13.5, color: C.dim, ...NUM }}>
+              <td data-label="Dienste" style={{ padding: "12px 20px", borderBottom: `1px solid ${C.lineSoft}`, textAlign: "right", fontSize: 13.5, color: C.dim, ...NUM }}>
                 {z.dienste}</td>
             </tr>); })}</tbody>
         </table>

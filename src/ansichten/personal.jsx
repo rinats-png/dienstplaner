@@ -39,7 +39,8 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
   /* Fehlermeldung des Dialogs „Person hinzufügen“: nie stumm abweisen. */
   const [neuFehler, setNeuFehler] = useState(null);
   /* Referenz 22: Liste (Tabelle mit Zugangsart) oder Karten (je Person eine Karte, nur Anzeige und Öffnen). */
-  const [ansicht, setAnsicht] = useState("liste");
+  /* WP-21 Teil 6: auf dem Telefon (bis 820 px) beginnt die Ansicht mit den Karten; die Tabelle mit Zugangsart und Konten braucht Breite (Umschalter bleibt). */
+  const [ansicht, setAnsicht] = useState(() => (typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(max-width: 820px)").matches ? "karten" : "liste"));
   useEffect(() => { const t = setTimeout(() => setSuch(q), 200); return () => clearTimeout(t); }, [q]);
   const jahr = Number(ym.slice(0, 4)), d0 = heute();
   const zeigt = darf(sitz, "account.view.all");

@@ -120,7 +120,7 @@ export function Einsatzplan({ sitz, ym, setYm, akt, oeffnePerson }) {
         <p role="status" style={{ margin: 0, fontSize: 13.5, lineHeight: 1.55, color: C.dim, maxWidth: "80ch" }}>{GELTUNG_UNKLAR_TEXT}</p>
       ) : <Card>
         <Scrollbereich label="Personaleinsatz, Tabelle mit allen Tagen des Monats">
-        <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 1060 }}>
+        <table className="einsatz-stapel" style={{ borderCollapse: "collapse", width: "100%", minWidth: 1060, "--einsatz-versatz": dow(planVon) }}>
           <thead><tr>
             <th style={{ position: "sticky", left: 0, background: C.flaeche, zIndex: 2, textAlign: "left",
               padding: "15px 20px", borderBottom: `1px solid ${C.lineSoft}`, minWidth: 200 }}><Lab>Person</Lab></th>
@@ -137,7 +137,7 @@ export function Einsatzplan({ sitz, ym, setYm, akt, oeffnePerson }) {
             return (<tr key={p.id} className="row">
               {/* WP-40 (WCAG 2.5.3): Personenzelle ohne eigenen Namen (heißt, was sichtbar steht); Tageszellen beginnen mit
                  dem sichtbaren Kürzel. */}
-              <td {...klickbar(() => oeffnePerson(p.id))}
+              <td className="einsatz-name" {...klickbar(() => oeffnePerson(p.id))}
                 style={{ position: "sticky", left: 0, background: C.flaeche,
                 zIndex: 1, padding: "8px 20px", borderBottom: `1px solid ${C.lineSoft}`, cursor: "pointer" }}>
                 <div style={{ fontSize: 13.5, whiteSpace: "nowrap" }}>{p.nachname}, {p.vorname}</div>
@@ -147,7 +147,7 @@ export function Einsatzplan({ sitz, ym, setYm, akt, oeffnePerson }) {
                 const aussen = t.quelle === "extern";
                 /* W9-B7: der von einer sperrenden Regel abgewiesene Eintrag — markiert, Name und Beschreibung nennen es. */
                 const gesperrt = sperrSchluessel === `${p.id}|${d}`;
-                return (<td key={d}
+                return (<td key={d} className="einsatz-tag" data-tag={`${DOW[dow(d)]}\n${pISO(d).getDate()}`}
                   {...(aussen ? { "aria-label": `${p.nachname}, ${p.vorname} am ${fKurz(d)}: nicht beschäftigt` }
                     : klickbar(editierbar ? () => klick(p, d) : null,
                       `${zelleKurz(map[t.dienstId], t.abwesenheit)}${p.nachname}, ${p.vorname} am ${fKurz(d)}: ${map[t.dienstId] ? dienstartAnzeige(map[t.dienstId]) : "frei"}${gesperrt ? " — nicht gespeichert, Regel verletzt" : ""}`))}
@@ -171,7 +171,7 @@ export function Einsatzplan({ sitz, ym, setYm, akt, oeffnePerson }) {
                         style={{ position: "absolute", top: -2, right: 1, width: 7, height: 7, borderRadius: "var(--v4-r-pille)",
                           background: b.stufe === "recht" ? C.danger : C.warn, border: `1px solid ${C.flaeche}` }} />; })()}
                   </div></td>); })}
-              <td style={{ padding: "8px 16px", borderBottom: `1px solid ${C.lineSoft}`, borderLeft: `1px solid ${C.lineSoft}`, whiteSpace: "nowrap" }}>
+              <td className="einsatz-summe" style={{ padding: "8px 16px", borderBottom: `1px solid ${C.lineSoft}`, borderLeft: `1px solid ${C.lineSoft}`, whiteSpace: "nowrap" }}>
                 {ist.nichtVerfuegbar ? (
                   <div title={ISTDATEN_TEXT} style={{ fontSize: 12.5, color: C.dimmer, ...NUM }}>–/{n1(soll)}</div>
                 ) : (<>

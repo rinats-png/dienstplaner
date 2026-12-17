@@ -12,6 +12,7 @@
    ========================================================================== */
 import { Icon } from "../gestalt/icons.jsx";
 import { Seg } from "../ui/bausteine.jsx";
+import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { fKurz, DOW } from "../lib/datum.js";
 import { zweiterZeiten, zeitText } from "../lib/format.js";
 import { abwArt } from "../lib/fachlogik.js";
@@ -100,6 +101,7 @@ export function ZeitachseWoche({ zeilen, heuteD, jetztMin, oeffneTag, aus }) {
   return (
     <div className="uv">
       <UebersichtStil />
+      <Scrollbereich label="Zeitachse der Woche, Dienstbänder über 24 Stunden">
       <div className="uv-k uv-za">
         <div className="uv-za-achse" aria-hidden="true">
           <span />
@@ -137,6 +139,7 @@ export function ZeitachseWoche({ zeilen, heuteD, jetztMin, oeffneTag, aus }) {
           <span>Dienste über Mitternacht laufen am Folgetag ab 0 Uhr weiter (blass).</span>
         </div>
       </div>
+      </Scrollbereich>
     </div>);
 }
 

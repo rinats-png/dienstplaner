@@ -11,6 +11,7 @@ import { Kennzahlen, Leitraster } from "../gestalt/ansichten.jsx";
 import { n1 } from "../lib/format.js";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
+import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { LenkzeitDiagramm } from "../komponenten/uebersichten.jsx";
 import { RegelKarte, LENKZEIT_REGELN } from "../komponenten/uebersichten-3.jsx";
 
@@ -128,8 +129,8 @@ export function Lenkzeiten({ sitz, akt }) {
 
             <Card>
               <CardHead right={<Lab>Minuten, wie vom Kontrollgerät gelesen</Lab>}>Die Woche</CardHead>
-              <div style={{ overflowX: "auto" }}>
-                <table className="raster" style={{ minWidth: 820 }}>
+              <Scrollbereich label="Lenk- und Ruhezeiten der Woche, Tabelle je Tag">
+                <table className="raster raster-stapel" style={{ minWidth: 820 }}>
                   <thead><tr>
                     {["Tag", "Kennzeichen", "Lenkzeit", "Unterbrechungen", "Ruhe davor", "Urteil"].map((h) => (
                       <th key={h} style={{ whiteSpace: "nowrap" }}>{h}</th>))}
@@ -140,31 +141,31 @@ export function Lenkzeiten({ sitz, akt }) {
                       const r = lage.tage[i];
                       return (
                         <tr key={d} style={r.urteil === "rot" ? { background: C.dangerLight } : undefined}>
-                          <td style={{ whiteSpace: "nowrap", ...NUM }}>
+                          <td data-label="Tag" style={{ whiteSpace: "nowrap", ...NUM }}>
                             {DOW[dow(d)]} {fKurz(d)}</td>
-                          <td>
+                          <td data-label="Kennzeichen">
                             <Inp style={{ width: 110, padding: "6px 8px", minHeight: 34 }} disabled={!darfPflegen}
                               value={e.kennzeichen || ""} placeholder="—"
                               onChange={(ev) => setz(d, "kennzeichen", ev.target.value)}
                               aria-label={`Kennzeichen am ${d}`} /></td>
-                          <td>
+                          <td data-label="Lenkzeit">
                             <Inp type="number" min="0" step="5" style={{ width: 84, padding: "6px 8px", minHeight: 34 }}
                               disabled={!darfPflegen}
                               value={e.lenkzeit ?? ""} placeholder="—"
                               onChange={(ev) => setz(d, "lenkzeit", ev.target.value)}
                               aria-label={`Lenkzeit in Minuten am ${d}`} /></td>
-                          <td>
+                          <td data-label="Unterbrechungen">
                             <Inp style={{ width: 120, padding: "6px 8px", minHeight: 34 }} disabled={!darfPflegen}
                               value={(e.unterbrechungen || []).join(", ")} placeholder="45 oder 15, 30"
                               onChange={(ev) => setz(d, "unterbrechungen", ev.target.value)}
                               aria-label={`Unterbrechungen in Minuten am ${d}`} /></td>
-                          <td>
+                          <td data-label="Ruhe davor">
                             <Inp type="number" min="0" step="15" style={{ width: 84, padding: "6px 8px", minHeight: 34 }}
                               disabled={!darfPflegen}
                               value={e.ruhezeitDavor ?? ""} placeholder="—"
                               onChange={(ev) => setz(d, "ruhezeitDavor", ev.target.value)}
                               aria-label={`Ruhezeit vor dem Dienst am ${d}`} /></td>
-                          <td style={{ minWidth: 240, height: "auto", padding: "10px var(--pad-x)" }}>
+                          <td data-label="Urteil" style={{ minWidth: 240, height: "auto", padding: "10px var(--pad-x)" }}>
                             <Pill size="sm" tone={r.urteil === "rot" ? "danger" : r.urteil === "grau" ? "neutral" : "ok"}>
                               {r.urteil === "rot" ? "unzulässig"
                                 : r.urteil === "grau" ? "nicht erfasst" : "zulässig"}</Pill>
@@ -176,7 +177,7 @@ export function Lenkzeiten({ sitz, akt }) {
                     })}
                   </tbody>
                 </table>
-              </div>
+              </Scrollbereich>
             </Card>
           </>}
           seite={
