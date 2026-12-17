@@ -33,9 +33,9 @@ export function GovernanceBlaetter({ blaetter, mandant = null }) {
       <CardHead>{T.titel}</CardHead>
       <div style={{ padding: 22, fontSize: 13.5, color: C.dim, lineHeight: 1.55, maxWidth: 760, overflowWrap: "anywhere" }}>
         <p style={{ margin: 0 }}>{blaetter.stand}</p>
-        <h3 style={kopf}>{T.grundsaetze}</h3>
+        <h2 style={kopf}>{T.grundsaetze}</h2>
         <ul style={{ margin: 0, paddingLeft: 18 }}>{liste(e.grundsaetze).map((s) => <li key={s}>{s}</li>)}</ul>
-        <h3 style={kopf}>{T.gewichtung}</h3>
+        <h2 style={kopf}>{T.gewichtung}</h2>
         <ol style={{ margin: 0, paddingLeft: 22 }}>{liste(e.gewichtung && e.gewichtung.stufen).map((s) => <li key={s}>{s}</li>)}</ol>
         {liste(e.gewichtung && e.gewichtung.hinweise).map((s) => <p key={s} style={{ margin: "6px 0 0" }}>{s}</p>)}
         <details style={{ marginTop: 14 }}>
@@ -50,7 +50,7 @@ export function GovernanceBlaetter({ blaetter, mandant = null }) {
               </li>))}
           </ul>
         </details>
-        <h3 style={kopf}>{T.aenderungen}</h3>
+        <h2 style={kopf}>{T.aenderungen}</h2>
         {liste(blaetter.aenderungsblatt).length === 0 ? <p style={{ margin: 0 }}>{T.keine}</p> : (
           <ul style={{ margin: 0, paddingLeft: 18 }}>
             {blaetter.aenderungsblatt.map((a, i) => (
