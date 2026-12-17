@@ -27,6 +27,11 @@ describe("IMP-8: Matrix und Browser-Specs", () => {
     }
   });
 
+  it("T2 (Telefonbreite der Zustände) ist ein Testtitel in e2e/import-datei-breite.spec.mjs und in der Matrix genannt", () => {
+    expect(titel(DATEI_SPECS)).toContain("T2");
+    expect(MATRIX).toMatch(/T2 in `e2e\/import-datei-breite\.spec\.mjs`/);
+  });
+
   it("jede E2E-Kennung der Matrix ist ein Testtitel in e2e/import-datei*.spec.mjs", () => {
     const vorhanden = titel(DATEI_SPECS);
     expect(vorhanden.size, "Titel gefunden").toBeGreaterThan(15);
@@ -51,10 +56,11 @@ describe("IMP-8: Matrix und Browser-Specs", () => {
     }
   });
 
-  it("S02 und S06 nennen die neuen Fälle E9–E12 und sind dort als „Lauf ausstehend“ bzw. teilweise gekennzeichnet (ehrlicher Stand)", () => {
+  it("S02 und S06 nennen die Fälle E9–E12; sie sind im Browser gelaufen (Nachtrag 2026-12-17), der Stand nennt keinen offenen Lauf mehr", () => {
     const vorhanden = titel(SCHICHT_SPEC);
-    for (const k of ["E9", "E10", "E11", "E12"]) expect(vorhanden, k).toContain(k);
-    expect(MATRIX).toMatch(/\| S02 \|[^\n]*Lauf ausstehend/);
-    expect(MATRIX).toMatch(/\| S06 \|[^\n]*noch nicht gelaufen/);
+    for (const k of ["E9", "E10", "E11", "E12", "E13"]) expect(vorhanden, k).toContain(k);
+    expect(MATRIX).toMatch(/\| S02 \|[^\n]*E9\/E10 am 2026-12-17 im Browser gelaufen/);
+    expect(MATRIX).toMatch(/\| S06 \|[^\n]*E11\/E12 am 2026-12-17 im Browser gelaufen[^\n]*E13/);
+    expect(MATRIX, "kein offener Lauf in der Matrix").not.toMatch(/Lauf ausstehend|noch nicht gelaufen|nicht im Browser gelaufen/);
   });
 });

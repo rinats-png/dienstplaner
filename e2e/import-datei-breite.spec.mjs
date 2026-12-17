@@ -28,6 +28,8 @@
          BE zeigt dieselben Zeilen.
    Telefonbreite im selben Projekt und Betrieb (Fenster per setViewportSize 390x844; kein zweiter Betrieb, kein zweiter /api/zugaenge-Aufruf):
      T1  Durchstich Upload → Prüfen → Vorschau → Übernahme; kein waagrechtes Scrollen der Seite; axe WCAG 2.2 AA in Prüfen und Vorschau.
+     T2  Zustände mit Hinweisliste, Konflikten, Dublette, Aktualisieren, neuer Einheit, Ablehnung und Ergebnis: kein Element ragt aus dem
+         Sichtfeld (außer im waagrecht scrollbaren Tabellenbereich, dort ist jedes Bedienelement per Scrollen erreichbar), axe hell und dunkel.
 
    zeit-ok: Datumswerte relativ zu „heute“ (Uhr des Testprozesses; der Import prüft den Eintritt nicht gegen den Tag), keine festen
    Kalendertage; Laufkennung nur als eindeutiger Raumname. */
@@ -141,6 +143,45 @@ async function betriebAnlegen(kuerzel) {
 }
 /** Schalter des Servers aus (Staging-Gate mit fremdem Container): nicht als grün zählen. 401 = Weg da, 404 = aus. */
 const wegDa = async () => (await api("/api/import/verwerfen", { methode: "POST", rumpf: {} })).status !== 404;
+
+/** Telefonbreite: Seite ohne waagrechtes Scrollen; Blatt innerhalb des Fensters; jedes sichtbare Bedienelement des Blatts ist erreichbar
+    (nach scrollIntoView innerhalb des Fensters), und außerhalb der Tabelle (die im eigenen Bereich scrollt) ragt kein Element über den rechten Rand. */
+async function imSichtfeld(page, blatt, wo) {
+  const breite = page.viewportSize().width;
+  const ueberlauf = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(ueberlauf, `${wo}: kein waagrechtes Scrollen der Seite`).toBeLessThanOrEqual(1);
+  const box = await blatt.boundingBox();
+  expect(box.x, `${wo}: Blatt links im Fenster`).toBeGreaterThanOrEqual(-1);
+  expect(box.x + box.width, `${wo}: Blatt rechts im Fenster`).toBeLessThanOrEqual(breite + 1);
+  const ragt = await blatt.evaluate((wurzel, b) => {
+    /* Außerhalb der Tabelle: weder der Kasten noch sein Inhalt (Text, der aus dem Kasten läuft) reicht über den rechten Rand; der Tabellenbereich selbst scrollt. */
+    const tabellenbereich = (e) => e.closest("table") || (e.querySelector("table") && ["auto", "scroll"].includes(getComputedStyle(e).overflowX));
+    const ueber = [...wurzel.querySelectorAll("*")].filter((e) => { const r = e.getBoundingClientRect();
+      return !tabellenbereich(e) && r.width > 0 && (r.right > b + 1 || e.scrollWidth > e.clientWidth + 1); });
+    if (wurzel.scrollWidth > wurzel.clientWidth + 1) ueber.unshift(wurzel);
+    return ueber.slice(0, 5).map((e) => `${e.tagName.toLowerCase()}${e.className ? "." + String(e.className).split(" ")[0] : ""} „${(e.textContent || "").slice(0, 40)}“`);
+  }, breite);
+  expect(ragt, `${wo}: Elemente außerhalb der Tabelle über dem rechten Rand`).toEqual([]);
+  const bedienelemente = blatt.locator("button:visible, input:visible, select:visible, a:visible, [tabindex]:visible");
+  const n = await bedienelemente.count();
+  for (let i = 0; i < n; i += 1) {
+    const e = bedienelemente.nth(i);
+    await e.scrollIntoViewIfNeeded();
+    const r = await e.boundingBox();
+    if (!r) continue;
+    const name = await e.evaluate((x) => x.getAttribute("aria-label") || (x.textContent || "").trim().slice(0, 30) || x.tagName);
+    expect(r.x, `${wo}: „${name}“ links im Fenster erreichbar`).toBeGreaterThanOrEqual(-1);
+    expect(r.x + r.width, `${wo}: „${name}“ rechts im Fenster erreichbar`).toBeLessThanOrEqual(breite + 1);
+  }
+}
+/** axe im aktuellen Zustand, hell und dunkel (die Anwendung folgt der Farbvorgabe des Browsers); danach wieder hell. */
+async function axeHellDunkel(page, testInfo, flaeche) {
+  for (const thema of ["hell", "dunkel"]) {
+    await page.emulateMedia({ colorScheme: thema === "dunkel" ? "dark" : "light" });
+    await axePruefen(page, testInfo, `${flaeche}-${thema}`);
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+}
 
 const C = {};
 test.describe.serial("Dateiimport im Browser: Breite der IMP-8-Fälle (1024x768)", () => {
@@ -533,5 +574,58 @@ test.describe.serial("Dateiimport im Browser: Breite der IMP-8-Fälle (1024x768)
     const p = (await mandant(lT)).personen;
     expect(p.filter((x) => x.nachname === `Tel-Eins-${MK}`).map((x) => [x.vorname, x.eintritt, x.wochenstunden])).toEqual([["Tea", t1.iso, 19.5]]);
     expect(p.filter((x) => x.nachname === `Tel-Zwei-${MK}`).map((x) => [x.vorname, x.eintritt, x.wochenstunden])).toEqual([["Tim", null, 30]]);
+  });
+
+  test("T2 Telefon 390x844: Hinweisliste, Konflikte, Dublette, Aktualisieren, neue Einheit, Ablehnung, Ergebnis im Sichtfeld; axe hell und dunkel", async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const v = await schreibvorgaengeVerfolgen(page);
+    await ausPersonal(page);
+    const E = C.einheit.name;
+    const vorher = (await personen()).length;
+    const blatt = await dateiDialog(page);
+    await imSichtfeld(page, blatt, "Dateiwahl");
+    /* Ablehnung: Meldung im Sichtfeld, ohne Dateinamen. */
+    await hochladen(blatt, `${DATEINAME_GEHEIM}.xlsm`, xlsm());
+    await expect(blatt.getByRole("alert")).toContainText(/Makros/);
+    await imSichtfeld(page, blatt, "Ablehnung");
+    await axeHellDunkel(page, testInfo, "import-datei-ablehnung-390");
+    /* Prüfen: Windows-1252 (Hinweisliste), vorhandene Person (Nr. BR-0700 aus T1), doppelte Nummer in der Datei, neue Einheit. */
+    await hochladen(blatt, "telefon-zustaende.csv", csv(["Personalnummer;Nachname;Vorname;Einheit;Eintritt;Wochenstunden",
+      `BR-0700;Vorhanden-${MK};Vea;${E};;21`, `BR-0811;Müller-Tel-${MK};Jörg;${E};;`,
+      `BR-0812;Doppel-Tel-A-${MK};Dana;${E};;`, `br-0812;Doppel-Tel-B-${MK};Dirk;${E};;`,
+      `BR-0813;Fremd-Tel-${MK};Fina;Neue Einheit ${MK};;`], "latin1"));
+    await expect(zeile(blatt, `Müller-Tel-${MK}, Jörg`)).toBeVisible();
+    await expect(hinweisListe(blatt).getByRole("listitem")).toHaveText([ZEICHENSATZ_SATZ]);
+    await expect(blatt.getByRole("checkbox", { name: /Fehlende Einheiten, Standorte und Qualifikationen mit anlegen/ })).toBeVisible();
+    await expect(zeile(blatt, `Doppel-Tel-A-${MK}, Dana`)).toContainText("steht in der Datei mehrfach");
+    await imSichtfeld(page, blatt, "Prüfen mit Konflikten");
+    await axeHellDunkel(page, testInfo, "import-datei-pruefen-konflikte-390");
+    /* Vorhandene Person aktualisieren: die ausdrückliche Bestätigung steht im Sichtfeld, erst danach geht die Vorschau. */
+    const vea = blatt.getByLabel("Wahl für Datensatz 1");
+    await vea.selectOption("aktualisieren");
+    const bestaetigung = blatt.getByRole("checkbox", { name: /die vorhandene Person darf mit den Werten aus der Datei aktualisiert werden/ });
+    await expect(blatt.getByRole("button", { name: "Vorschau erstellen" })).toBeDisabled();
+    await bestaetigung.scrollIntoViewIfNeeded();
+    await bestaetigung.check();
+    await imSichtfeld(page, blatt, "Prüfen mit Aktualisierung");
+    await expect(blatt.getByRole("button", { name: "Vorschau erstellen" })).toBeEnabled();
+    await blatt.getByRole("button", { name: "Vorschau erstellen" }).click();
+    await expect(blatt.getByText("Wird aktualisiert (alt → neu)")).toBeVisible();
+    await expect(blatt.getByText(/Wochenstunden: 39 → 21/)).toBeVisible();
+    await imSichtfeld(page, blatt, "Vorschau mit Aktualisierung");
+    await axeHellDunkel(page, testInfo, "import-datei-vorschau-aktualisieren-390");
+    await blatt.getByRole("checkbox", { name: /Ich habe die Vorschau geprüft/ }).check();
+    await blatt.getByRole("button", { name: "Jetzt übernehmen" }).click();
+    await expect(blatt.getByRole("status")).toContainText(/Der Import ist abgeschlossen: 1 neu angelegt, 1 aktualisiert/);
+    await imSichtfeld(page, blatt, "Ergebnis");
+    await fertig(blatt);
+    await expect(blatt).toBeHidden();
+    await expect.poll(async () => (await personen()).length, { timeout: 20000 }).toBe(vorher + 1);
+    await seiteZu(page, v);
+    const p = await personen();
+    expect(nach(p, `Vorhanden-${MK}`).map((x) => [x.vorname, x.wochenstunden])).toEqual([["Vea", 21]]);
+    expect(nach(p, `Müller-Tel-${MK}`).map((x) => x.vorname)).toEqual(["Jörg"]);
+    expect(nach(p, `Fremd-Tel-${MK}`), "neue Einheit ohne Haken: nicht übernommen").toEqual([]);
+    expect(nach(p, `Doppel-Tel-A-${MK}`).concat(nach(p, `Doppel-Tel-B-${MK}`)), "Dubletten nicht übernommen").toEqual([]);
   });
 });
