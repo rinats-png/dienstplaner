@@ -198,6 +198,15 @@ export const SPEICHERLAGE = {
       + "neu laden; vorher bei Bedarf als Datei sichern.",
     verwerfen: true,
   },
+  /* Plan-Nachtrag (409 ABWEICHUNG_VERGANGEN): nach „Abbrechen“ im Fenster bleibt die Änderung ungespeichert stehen. Eigener Text statt
+     „Woran es lag, ist von hier aus nicht zu erkennen“; „Noch einmal senden“ fragt wieder nach dem Grund. */
+  nachtrag: {
+    titel: "Die Änderung an einem vergangenen Tag ist nicht gespeichert",
+    text: "Für Änderungen vor gestern verlangt der Plan einen Grund (Plan-Nachtrag). Die Änderung steht nur in diesem Reiter. "
+      + "Mit „Noch einmal senden“ wirst du nach dem Grund gefragt. In einem abgeschlossenen Monat geht es nur über die "
+      + "Korrekturrevision der Leitung; sichere die Arbeit dann als Datei.",
+    nochmal: true,
+  },
   unbekannt: {
     titel: "Die letzten Änderungen sind nicht gespeichert",
     text: "Woran es lag, ist von hier aus nicht zu erkennen. Ein zweiter Versuch ist "

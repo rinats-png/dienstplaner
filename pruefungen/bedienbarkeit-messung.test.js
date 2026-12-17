@@ -6,7 +6,9 @@
         steht sie nur über lesbar() (≥ 4,5:1 auf der Tönung, hell und dunkel). Anlass: axe color-contrast bei 768 und 1024 px
         (#3C7C8C auf der Tönung 4,07:1 hell, 3,19:1 dunkel; #017070 auf dem Kartengrund 2,87:1 dunkel).
      2. Tab-Lauf: Auswertung fokusBewerten (Fokus außerhalb des Fensters, verdeckt, ohne Fläche; WCAG 2.4.11).
-     3. Aufbau der Messspec: gemeinsame Messfunktionen der Telefonmessung, Breiten und Themen, keine Lade-Haken, Selbsttest der Messung.
+     3. Datenfarben als Schrift an fünf weiteren Stellen (Diagramm der Schichtmodelle, Assistent, Personalakte, Zeitachse, Ziehbegleiter),
+        Monatsklärung (sichtbare Begründung) und Plan-Nachtrag nach „Abbrechen“ (Lage in Worten): Abschnitt „Lesbarkeit und Rückmeldungen“.
+     4. Aufbau der Messspec: gemeinsame Messfunktionen der Telefonmessung, Breiten und Themen, keine Lade-Haken, Selbsttest der Messung.
    Rein deterministisch: kein Browser, kein Netz, keine Uhr.
    Aufruf: npx vitest run pruefungen/bedienbarkeit-messung.test.js
    ========================================================================== */
@@ -15,6 +17,12 @@ import { readFileSync } from "node:fs";
 import { C_HELL, C_DUNKEL, C } from "../src/farben.js";
 import { dunkelSetzen, lesbar } from "../src/ui/thema.js";
 import { kontrastVon } from "../src/gestalt/lesbar.js";
+import { schriftAuf } from "../src/lib/schrift-auf.js";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MonatsKlaerung, klaerungVerlauf } from "../src/ansichten/monatsklaerung.jsx";
+import { NichtGespeichert, SPEICHERLAGE } from "../src/ansichten/speicherlage.jsx";
+import { lohnSchalterSetzen } from "../src/lib/lohn-schalter.js";
 import { merkeStelle, ersatzFokus } from "../src/ui/dialogfokus.js";
 import { fokusBewerten, BREITEN, KLEIN, THEMEN } from "../e2e/bedienbarkeit-bewertung.mjs";
 
@@ -162,5 +170,113 @@ describe("Aufbau der Messspec", () => {
     expect(SPEC).toContain("erkennen eingebaute Fehler");
     const selbsttest = SPEC.slice(SPEC.indexOf("erkennen eingebaute Fehler"), SPEC.indexOf('test.describe("Bedienbarkeit Tablet und Desktop: Messung"'));
     for (const k of ["verdeckt", "außerhalb", "ohne zugänglichen Namen", "verlässt den Dialog", "rollt nicht"]) expect(selbsttest, k).toContain(k);
+  });
+});
+
+/* ------------------------------ Lesbarkeit und Rückmeldungen (17.12.2026) ------------------------------ */
+describe("Lesbarkeit: Datenfarben als Schrift nur über lesbar() (weitere Stellen)", () => {
+  const FARBEN = ["#3C7C8C", "#017070", "#F2C94C", "#1D4ED8"];
+  const STELLEN = [
+    ["src/ui/diagramme.jsx", /color: v \? lesbar\(v\.farbe, [\d.]+\) : C\.dimmer/, /color: v \? v\.farbe/],
+    ["src/ansichten/assistent2.jsx", /color: d \? lesbar\(d\.farbe, [\d.]+\) : C\.dimmer/, /color: d \? d\.farbe/],
+    ["src/ansichten/personalakte.jsx", /color: an \? lesbar\(q\.farbe, [\d.]+\) : C\.dimmer/, /color: an \? q\.farbe/],
+    ["src/ansichten/zeitachse.jsx", /color: lesbar\(abwArt\(z\.abw\.art\)\.farbe, [\d.]+\) \}/, /color: abwArt\(z\.abw\.art\)\.farbe/],
+  ];
+  for (const [datei, mit, roh] of STELLEN) {
+    it(`${datei}: die Farbe steht als Schrift nur über lesbar(), nicht roh`, () => {
+      const q = lies(datei);
+      expect(q).toMatch(mit);
+      expect(q, "keine rohe Datenfarbe als Schrift").not.toMatch(roh);
+      expect(q).toMatch(/import \{[^}]*\blesbar\b[^}]*\} from "(\.\.\/ui\/|\.\/)thema\.js"/);
+    });
+  }
+  for (const dunkel of [false, true]) {
+    it(`${dunkel ? "dunkel" : "hell"}: lesbar(farbe, 5.5) erreicht ≥ 4,5:1 auf der Tönung (Zelle, Reiter, Abwesenheit) in allen vier Farben`, () => {
+      mitThema(dunkel, () => {
+        for (const farbe of FARBEN) {
+          const schrift = lesbar(farbe, 5.5);
+          const grund = dunkel ? C.flaeche : C.bg;
+          for (const a of [0x12, 0x1C, 0x22]) {
+            const toenung = mische(farbe, grund, a / 255);
+            expect(kontrastVon(schrift, toenung), `${farbe}: ${schrift} auf ${toenung}`).toBeGreaterThanOrEqual(4.5);
+          }
+        }
+      });
+    });
+  }
+  it("Ziehbegleiter: schriftAuf() behält die bevorzugte Schrift, solange sie 4,5:1 erreicht, sonst Weiß oder Fast-Schwarz mit dem größeren Kontrast", () => {
+    for (const farbe of [...FARBEN, "#FFFFFF", "#000000", "#E8D44D", "#7C3AED", "#B03A0A"]) {
+      const s = schriftAuf(farbe, "#ffffff");
+      const beste = Math.max(kontrastVon("#ffffff", farbe), kontrastVon("#111111", farbe));
+      expect(kontrastVon(s, farbe), `${farbe}: ${s}`).toBeGreaterThanOrEqual(Math.min(4.5, beste) - 0.001);
+    }
+    expect(schriftAuf("#F2C94C", "#ffffff"), "helle Fläche: dunkle Schrift (Weiß nur 1,7:1)").toBe("#111111");
+    expect(schriftAuf("#1D4ED8", "#ffffff"), "dunkle Fläche: Weiß bleibt").toBe("#ffffff");
+    expect(schriftAuf("keine-farbe", "#ffffff"), "kein Hexwert: bevorzugte Farbe wie bisher").toBe("#ffffff");
+    const q = lies("src/ui/ziehen.jsx");
+    expect(q).toContain('color: last.farbe ? schriftAuf(last.farbe, "#ffffff") : C.aufAkzent');
+    expect(q).not.toMatch(/color: last\.farbe \? "#fff"/);
+  });
+});
+
+describe("Monatsklärung: die Begründung ist sichtbar", () => {
+  const sitz = (abschnitt) => ({ rolle: "leitung", person: { id: "p1", rolle: "leitung" }, mandant: { id: "m1", monatsabschluss: { "2026-10": abschnitt } } });
+  const akt = { monatKorrektur: async () => ({ ok: true }) };
+  const ZEIT = "2026-11-03T09:15:00.000Z";
+  const VERLAUF = [
+    { art: "eroeffnet", am: ZEIT, wer: { name: "Test Leitung", rolle: "leitung" }, text: "Eine Person fehlt im Export, Lohnbüro fragt nach." },
+    { art: "vermerk", am: "2026-11-04T10:00:00.000Z", wer: { name: null }, text: "Rückmeldung des Lohnbüros liegt vor." },
+  ];
+  const html = (abschnitt) => { lohnSchalterSetzen({ klaerung: true }); return renderToStaticMarkup(h(MonatsKlaerung, { sitz: sitz(abschnitt), ym: "2026-10", akt })); };
+  const nurText = (x) => x.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  afterEach(() => lohnSchalterSetzen(undefined));
+
+  it("der Verlauf des Servers (Art, Datum, Name, eingegebener Text) steht in Worten da; Fremdes und leere Texte fallen weg", () => {
+    expect(klaerungVerlauf(VERLAUF)).toEqual([
+      { art: "Eröffnet", am: "03.11.2026", wer: "Test Leitung", text: VERLAUF[0].text },
+      { art: "Vermerk", am: "04.11.2026", wer: "", text: VERLAUF[1].text }]);
+    expect(klaerungVerlauf(null)).toEqual([]);
+    expect(klaerungVerlauf([null, 3, { art: "vermerk", text: "" }, { art: "vermerk", text: 7 }])).toEqual([]);
+    const t = nurText(html({ abgeschlossen: true, klaerung: { status: "offen", anlaesse: [{ code: "ZEILEN_FEHLEN" }], verlauf: VERLAUF } }));
+    expect(t).toContain("Eröffnet am 03.11.2026, Test Leitung: Eine Person fehlt im Export, Lohnbüro fragt nach.");
+    expect(t).toContain("Vermerk am 04.11.2026: Rückmeldung des Lohnbüros liegt vor.");
+    expect(t).toContain("offen (Zeilen fehlen)");
+  });
+  it("ohne Vorgang kein Verlauf; der Hinweis sagt, wer den Anlass nennt", () => {
+    const x = html({ abgeschlossen: true });
+    expect(x).not.toContain("Verlauf des Klärungsvorgangs");
+    expect(nurText(x)).toContain("er nennt ihn nach dem Eröffnen hier");
+  });
+  it("das Eingabefeld hat eine sichtbare Beschriftung samt Pflichtangabe und Zeichenzahl (nicht nur Platzhalter oder aria-label)", () => {
+    const q = lies("src/ansichten/monatsklaerung.jsx");
+    expect(q).toContain('label="Beschreibung des Klärungsvorgangs (Begründung)"');
+    expect(q).toMatch(/Pflicht, \$\{KLAERUNG_TEXT\.min\}–\$\{KLAERUNG_TEXT\.max\} Zeichen \(jetzt \$\{laenge\}\)/);
+    expect(q).not.toMatch(/placeholder=/);
+    expect(q).not.toContain('aria-label="Beschreibung des Klärungsvorgangs"');
+  });
+});
+
+describe("Plan-Nachtrag: nach „Abbrechen“ steht die Lage in Worten", () => {
+  const zeige = (lage) => renderToStaticMarkup(h(NichtGespeichert, { lage, melde: () => {}, aufGeloest: () => {} })).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  const LAGE = { art: "nachtrag", text: "Der Dienstplan vom 2026-12-10 liegt in der Vergangenheit. Eine Änderung braucht einen Plan-Nachtrag mit Grund.",
+    grund: "", status: 409, zeit: "2026-12-17T08:00:00.000Z", tag: "2026-12-10", monat: null, zellen: ["p1|2026-12-10"] };
+  it("die Lage „nachtrag“ hat einen eigenen Eintrag (nicht die unbekannte Lage mit „nicht zu erkennen“) mit „Noch einmal senden“", () => {
+    expect(SPEICHERLAGE.nachtrag).toBeDefined();
+    expect(SPEICHERLAGE.nachtrag.nochmal).toBe(true);
+    const t = zeige(LAGE);
+    expect(t).toContain("Die Änderung an einem vergangenen Tag ist nicht gespeichert");
+    expect(t).toContain("Plan-Nachtrag");
+    expect(t).toContain("Noch einmal senden");
+    expect(t).toContain("Als Datei sichern");
+    expect(t).not.toContain("von hier aus nicht zu erkennen");
+    expect(t, "keine technische Lagebezeichnung").not.toMatch(/Lage: nachtrag|ABWEICHUNG_VERGANGEN/);
+  });
+  it("Gegenprobe: eine wirklich unbekannte Lage behält ihren Text", () => {
+    expect(zeige({ art: "gibt-es-nicht", text: "x" })).toContain("von hier aus nicht zu erkennen");
+  });
+  it("Abbrechen im Fenster lässt die Änderung als „nicht gespeichert“ stehen (Schutz vor stillem Verlust), Schließen und Abbrechen setzen dieselbe Lage", () => {
+    const app = lies("src/App.jsx");
+    const block = app.slice(app.indexOf("{nachtragFrage && ("), app.indexOf("{/* W196 Ende */}"));
+    expect(block.match(/setNichtGespeichert\(SP\.ausstehend\(\)\)/g)).toHaveLength(2);
   });
 });

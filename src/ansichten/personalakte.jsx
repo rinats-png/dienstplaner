@@ -200,7 +200,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
         {m.qualifikationen.map((q) => { const an = p.qualifikationen.includes(q.id);
           /* aria-pressed: Umschalter sagen ihren Zustand, nicht nur über Farbe und Haken (WCAG 4.1.2). */
           return (<button key={q.id} type="button" aria-pressed={an} disabled={!editierbar} onClick={() => akt.toggleQual(p.id, q.id)} className="btn btn-sm"
-            style={{ background: an ? `${q.farbe}1C` : C.bg, color: an ? q.farbe : C.dimmer, fontWeight: 600 }}>
+            style={{ background: an ? `${q.farbe}1C` : C.bg, color: an ? lesbar(q.farbe, 5.5) : C.dimmer, fontWeight: 600 }}>
             {an && <Icon n="haken" size={13} strokeWidth={2.4} />}{q.name}</button>); })}
       </div>
 

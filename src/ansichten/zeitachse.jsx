@@ -169,7 +169,7 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
                         <div style={{ position: "absolute", left: 0, right: 0, top: 12, bottom: 12,
                           borderRadius: "var(--v4-r-klein)", background: `${abwArt(z.abw.art).farbe}12`,
                           display: "flex", alignItems: "center", padding: "0 10px" }}>
-                          <span style={{ fontSize: 11.5, color: abwArt(z.abw.art).farbe }}>
+                          <span style={{ fontSize: 11.5, color: lesbar(abwArt(z.abw.art).farbe, 5.5) }}>
                             {abwArt(z.abw.art).label}</span>
                         </div>)}
                       {ueber && (
