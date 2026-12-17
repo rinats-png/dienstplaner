@@ -957,7 +957,8 @@ if ((process.env.CENTRIC_AUFRAEUMEN || "an").trim().toLowerCase() !== "aus") {
        Ändert und sperrt nichts. Ohne CENTRIC_TEILPUT_INKREMENTELL liest und schreibt der Lauf nichts. */
     try {
       const a = await altfehlerLauf(getStore({ name: "centric", consistency: "strong" }));
-      if (a.gemeldet || a.fehler) console.log(`Hinweislauf Altfehler: ${a.gemeldet} Betriebe gemeldet, ${a.fehler} Fehler`);
+      /* Mit Schalter an immer eine Zeile (Kontrolle nach dem Einschalten); aus: `raeume` ist 0, keine Zeile. */
+      if (a.raeume || a.gemeldet || a.fehler) console.log(`Hinweislauf Altfehler: ${a.raeume} Räume geprüft, ${a.gemeldet} Betriebe gemeldet, ${a.fehler} Fehler`);
     } catch (e) {
       console.error("Hinweislauf Altfehler fehlgeschlagen:", e && e.message ? e.message : e);
     }
