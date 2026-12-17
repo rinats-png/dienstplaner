@@ -15,7 +15,7 @@ Rolle `planer`. Rechte: alle außer Betriebsdaten verwalten (`org.edit`), Zugän
 | Prüfungen und Auswertungen: Prüfung, Untergrenzen, Lenkzeiten, Belastung, Planstand, Leistungsnachweis, Abrechnungsdaten | „Nachsehen“ |
 | Betriebsprotokoll (im gelieferten Bestand enthalten) | — (Datenmitnahme und Vollausgabe sind der Leitung vorbehalten) |
 
-**Branchenmodule** („Verwaltung“ → „Betrieb“): Die Planung sieht den Stand aller Module und arbeitet in den
+**Branchenmodule** („Planen“ → „Branchenmodule“, sobald ein Modul im Betrieb wirkt; der Stand aller Module steht unter „Verwaltung“ → „Betrieb“): Die Planung sieht den Stand aller Module und arbeitet in den
 eingeschalteten Modulen: Objekte, Posten und Einteilung auf Posten, Zuordnung zu Bereichen und deren Pflege, Einteilung in
 Bereitschaft und Funktionsdienste, Anlagen, Maschinenkompetenzen, zweiter Abschnitt geteilter Dienste, Objektbericht.
 Nur die Leitung pflegt Bereitschaftsstufen, Funktionsbereiche, Pflegeniveaus und Rotationen, schaltet Module ein und aus,
@@ -41,6 +41,9 @@ Stand 17.12.2026 (Produktion; Nachweis `docs/acc45/PRODUKTIV-SCHALTER-1217.md`).
 | Hinweis Jugendschutz | Planen > Monatsplan und Prüfung > Prüfung | Bei jugendlichen Personen weniger als 12 Stunden Freizeit zwischen zwei Diensten: Hinweis (Stufe Hinweis), keine Sperre. Eine Planungshilfe, keine rechtliche Bewertung |
 | Historische Pläne analysieren | Team > Personal > „Personal importieren“, Art „Historischer Dienstplan“ | Erkennt wiederkehrende Muster; es wird nichts gespeichert oder übernommen |
 | Zuschlagsbasis sehen | Prüfung > Abrechnungsdaten > „Lohnausgabe“ | Planung sieht die Zuschlagsbasis je Zuschlagsart; ändern kann sie nur die Leitung |
+| Branchenmodule im Menü Planen | Planen > Branchenmodule | Die Moduloberflächen der im Betrieb wirkenden Module (Posten, Bereitschaft, Bereiche, Anlagen und weitere) an einer Stelle, ohne Weg über „Verwaltung“. Erscheint nur, wenn ein Modul wirkt; schalten kann nur die Leitung |
+| Bereitschaft für einen Zeitraum | Planen > Branchenmodule > Bereitschaft, Feld „Bis“ | Derselbe Dienst für jeden Tag von „am Tag“ bis „Bis“ (höchstens 31 Tage). Die Maske nennt vorher die Zahl der Tage, die ersetzten Einträge und Tage, an denen die Person abwesend ist (Hinweis, keine Sperre) |
+| Objektbericht für den Zeitraum ansehen | Planen > Branchenmodule > Objektbericht, „Vorschau für diesen Zeitraum“ | Zahlen je Posten (Soll, Ist, Fehlbestand, ungeklärte Dienstzeit) und Ereignisse nach Art für das gewählte Objekt, vor dem Herunterladen der CSV-Datei; keine Namen, kein Freitext |
 
 **Freigabemodell mit Entwurf:** Die Funktion ist im System freigegeben, wirkt aber je Betrieb erst, wenn die Leitung sie einschaltet (siehe [Handbuch Leitung](leitung.md)). Solange das nicht geschehen ist, ändert sich am Planen nichts.
 

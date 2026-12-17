@@ -1,7 +1,7 @@
 /* WP-39: aus src/App.jsx herausgeloest (Text unveraendert). */
 import { kann } from "../lib/fachlogik.js";
 import { darf, nurPruefzugang } from "../lib/berechtigung.js";
-import { arbeitsplatzModule, sitzungsRolle } from "../module/zugriff.js";
+import { arbeitsplatzModule, planungsModule, sitzungsRolle } from "../module/zugriff.js";
 import { betriebsratModuleSichtbar } from "../module/betriebsrat-sicht.js";
 
 /* Navigation der Anwendung (aus dem Abschnitt ANWENDUNG in src/App.jsx). */
@@ -43,6 +43,9 @@ export const BEREICHE = [
     ["selbstplan", "Selbstplanung", "plan.edit.unit"],
     ["sonder", "Sondereinsätze", "OHNE_BR:plan.view.unit"],   // WP-27: Daten bekommt der Betriebsrat nicht — leer statt irreführend,
     ["folge", "Schichtfolge", "pattern.edit"],
+    /* Die Moduloberflächen der Leitung und der Planung (Posten, Bereitschaft, Funktionsbereiche …) lagen nur unten in „Betrieb“.
+       Hier stehen sie, sobald ein Modul im Betrieb wirkt (src/module/planung-ansicht.js). Kein neues Recht: der Server entscheidet. */
+    ["modulplan", "Branchenmodule", "MODULPLAN"],
   ]},
   { id: "anliegen", label: "Entscheiden", views: [
     ["notrufe", "Notrufe", "plan.view.unit"],
@@ -145,6 +148,7 @@ export function ansichtErlaubt(sitz, recht) {
   if (recht === "SCHICHT_WUNSCH") return sitz.person.imSchichtdienst !== false && !nurPruefzugang(sitz);
   if (recht === "BETRIEB") return betriebAnsichtErlaubt(sitz);
   if (recht === "MODULARBEIT") return arbeitsplatzModule(sitz).length > 0;
+  if (recht === "MODULPLAN") return planungsModule(sitz).length > 0;
   if (recht === "BR_MODULE") return betriebsratModuleSichtbar(sitz);
   if (recht && recht.startsWith("PAKET:")) {
     const [paket, zusatz] = recht.slice(6).split("|");

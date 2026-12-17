@@ -14,10 +14,12 @@
    6. Reihenfolge Industrie: Maschinenqualifikation vor Anlagen → „wirkt nicht“; Anlagen an → beide an — axe
    7. Planung: ein mitgeschickter Schalter wird vom Server nicht gespeichert (org.edit nur Leitung)
    8. Planung: erreicht ihre Betriebsansicht über die Navigation (M-UI-3), sieht Stand und Oberflächen, keine Schalter — axe
+   8a. Planung: Eintrag „Branchenmodule“ unter „Planen“ (17.12.2026): nur wirkende Module, keine Schalter, keine Stammdaten — axe
    M-UI-4 (Eingabemasken, src/module/*-pflege.js):
    9. Industrie: Anlage mit Mindestbesetzung und Laufzeit anlegen, Bedienungsqualifikation anlegen, Matrix füllt sich,
       Waisenschutz beim Entfernen (Oberfläche und Server) — axe
-   10. Klinik/Pflege: zweiter Abschnitt einer Dienstart, Funktionsbereich und Einteilung, Bereitschaftsstufe und Dienst,
+   10. Klinik/Pflege: zweiter Abschnitt einer Dienstart, Funktionsbereich und Einteilung, Bereitschaftsstufe und Dienst (auch für einen
+      Zeitraum mit „Bis“, 17.12.2026),
       Pflegeniveau, Rotation — je Serverstand geprüft — axe
    11. Planung: Masken der Planung (Anlagen, Einteilung, Bereitschaft, zweiter Abschnitt) ja, Masken der Leitung
       (Funktionsbereiche, Stufen, Niveaus, Rotation) nein — axe
@@ -34,7 +36,7 @@ test.describe.configure({ mode: "serial", timeout: 150_000 });
 /** Die axe-Flächen dieser Datei (pruefungen/e2e-module-testumgebung.test.js hält sie eindeutig). */
 export const MODULE_FLAECHEN = Object.freeze(["module-verwaltung-aus", "module-sicherheit-reihenfolge", "module-posten-an",
   "module-posten-ausnahmeweg", "module-posten-ausnahmeweg-bestaetigen", "module-wachbuch-mitbestimmung", "module-industrie-an",
-  "module-planung-betrieb", "module-industrie-masken", "module-klinik-masken", "module-planung-masken"]);
+  "module-planung-betrieb", "module-planung-planen", "module-industrie-masken", "module-klinik-masken", "module-planung-masken"]);
 
 const TAG_ANZEIGE = `${MODULE_TAG.slice(8, 10)}.${MODULE_TAG.slice(5, 7)}.${MODULE_TAG.slice(0, 4)}`;
 const ERSTE = MODULE_PERSONEN[0];
@@ -163,6 +165,11 @@ test.describe("E1: Bedienwege der Branchenmodule (Testserver mit Modulen „vorl
     const bericht = oberflaeche(page, "Objektbericht (Vorschau)");
     await expect(bericht.getByRole("heading", { name: `Testobjekt Nord · ${MODULE_TAG} bis ${MODULE_TAG}` })).toBeVisible();
     await expect(bericht).toContainText("Pforte");
+    /* Vorschau für den gewählten Zeitraum (Maske unter der Tagesvorschau): Zahlen je Posten, keine Namen von Personen. */
+    await bericht.getByRole("button", { name: "Vorschau für diesen Zeitraum", exact: true }).click();
+    const zeitraum = bericht.getByRole("region", { name: `Vorschau Testobjekt Nord ${TAG_ANZEIGE} bis ${TAG_ANZEIGE}` });
+    await expect(zeitraum).toContainText("Pforte: Soll");
+    await expect(zeitraum).not.toContainText(ERSTE.name);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "kein waagrechtes Scrollen").toBe(true);
     await axePruefen(page, testInfo, "module-posten-an");
   });
@@ -251,6 +258,18 @@ test.describe("E1: Bedienwege der Branchenmodule (Testserver mit Modulen „vorl
     await expect(page.getByRole("heading", { name: "Stammdaten", exact: true }), "keine Stammdaten der Leitung").toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "kein waagrechtes Scrollen").toBe(true);
     await axePruefen(page, testInfo, "module-planung-betrieb");
+  });
+  test("Planung: Eintrag „Branchenmodule“ unter Planen zeigt nur die wirkenden Module und keine Schalter", async ({ page }, testInfo) => {
+    await anmeldenMitCode(page, zugang(testInfo, "planer"));
+    await geheZu(page, "Branchenmodule");
+    await expect(bereich(page), "Bereich Branchenmodule").toBeVisible({ timeout: 20000 });
+    await expect(oberflaeche(page, "Anlagen")).toBeVisible();
+    await expect(zeile(page, "Anlagenbindung")).toBeVisible();
+    await expect(zeile(page, "Objektbezogene Posten"), "ein Modul, das nicht wirkt, steht hier nicht").toHaveCount(0);
+    await expect(bereich(page).getByRole("button", { name: /^(Einschalten|Ausschalten)$/ })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Stammdaten", exact: true })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "kein waagrechtes Scrollen").toBe(true);
+    await axePruefen(page, testInfo, "module-planung-planen");
   });
   test("M-UI-4 Industrie: Anlage pflegen, Qualifikation anlegen, Matrix, Waisenschutz", async ({ page }, testInfo) => {
     await zumBetrieb(page, testInfo);
@@ -344,6 +363,19 @@ test.describe("E1: Bedienwege der Branchenmodule (Testserver mit Modulen „vorl
     expect(m.bereitschaftStufen.map((s) => [s.name, s.art, s.faktor === undefined ? "ungeklärt" : s.faktor]), "Server: Stufe").toEqual([["Stufe A (synthetisch)", "bereitschaft", "ungeklärt"]]);
     expect(m.bereitschaft, "Server: Dienst").toEqual({ [`${ERSTE.id}|${MODULE_TAG}`]: { stufe: m.bereitschaftStufen[0].id, beginn: "20:00", ende: "06:00" } });
     await expect(ein.getByRole("list", { name: `Eingetragene Bereitschaften am ${MODULE_TAG}` })).toContainText(`${ERSTE.name}: Stufe A (synthetisch), 20:00–06:00`);
+    /* Zeitraum: „Bis“ schreibt denselben Dienst für jeden Tag (drei Tage; der vorhandene Eintrag des ersten Tages wird ersetzt, die Vorschau sagt es). */
+    const tagPlus = (n) => new Date(Date.parse(`${MODULE_TAG}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+    await ein.getByLabel("Person", { exact: true }).selectOption({ label: ERSTE.name });
+    await ein.getByLabel("Beginn", { exact: true }).fill("21:00");
+    await ein.getByLabel("Ende", { exact: true }).fill("05:00");
+    await ein.getByLabel("Bis (letzter Tag, leer = nur dieser Tag)", { exact: true }).fill(tagPlus(2));
+    await expect(ein.getByRole("note")).toContainText("Der Dienst gilt für 3 Tage");
+    await expect(ein.getByRole("note")).toContainText("1 vorhandener Eintrag wird ersetzt");
+    await speichern(page, () => ein.getByRole("button", { name: "Bereitschaft eintragen", exact: true }).click());
+    m = await serverBetrieb(page);
+    expect(Object.keys(m.bereitschaft).sort(), "Server: Zeitraum, ein Eintrag je Tag").toEqual([0, 1, 2].map((n) => `${ERSTE.id}|${tagPlus(n)}`));
+    expect(Object.values(m.bereitschaft).every((e) => e.beginn === "21:00" && e.ende === "05:00"), "Server: derselbe Dienst an jedem Tag").toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "kein waagrechtes Scrollen").toBe(true);
 
     /* Pflegequalifikation: ein Niveau ohne Qualifikationen (Gruppe Sonstige). */
     const niv = oberflaeche(page, "Pflegeniveaus im Dienst").getByRole("region", { name: "Pflegeniveaus pflegen" });

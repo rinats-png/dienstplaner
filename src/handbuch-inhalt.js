@@ -515,6 +515,7 @@ export const HANDBUCH = [
         text: "Wer was darf, entscheidet der Server; die Oberfläche zeigt nur, was die Rolle bedienen kann.",
         schritte: [
           "Planung: Objekte und Posten samt Einteilung, Zuordnung zu Bereichen und deren Pflege, Einteilung in Bereitschaft und Funktionsdienste, Anlagen, Maschinenkompetenzen, zweiter Abschnitt geteilter Dienste, Objektbericht.",
+          "Leitung und Planung finden die Oberflächen der wirkenden Module unter „Planen“ → „Branchenmodule“. Eine Bereitschaft lässt sich mit „Bis“ für mehrere Tage eintragen; der Objektbericht zeigt vor dem Herunterladen eine Vorschau für den gewählten Zeitraum.",
           "Nur die Leitung pflegt Bereitschaftsstufen, Funktionsbereiche, Pflegeniveaus und Rotationen.",
           "Schichtverantwortung: unter „Heute“ → „Branchenmodule“ Personen der eigenen Einheit den Bereichen der Einheit zuordnen. Die Bereiche selbst pflegen Leitung und Planung. Das Wachbuch der eigenen Einheit liest sie nur.",
         ],

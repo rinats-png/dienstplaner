@@ -15,12 +15,18 @@
        (dienstzeit.js: bestätigte Ist-Zeit, nur eigener Betrieb).
    Erzeugt wird im Browser aus den Daten, die die Rolle ohnehin hat; es gibt
    keinen Serverweg und nichts wird gespeichert.
+
+   Vorschau (17.12.2026): Die Vorschau darüber zeigt nur den heutigen Tag. Vor dem Herunterladen lässt sich hier der gewählte
+   Zeitraum für das gewählte Objekt ansehen: je Posten Soll, Ist, Fehlbestand und ungeklärte Zeilen (objektberichtVerdichtung),
+   die Ereignisse nach Art (nur Zahlen) und der Hinweis zu kleinen Zahlen. Gleiche Rechnung und gleiche Zugriffsprüfung wie die
+   Datei; keine Namen, keine Personenkennungen, kein Freitext.
    ========================================================================== */
 import { createElement as h, useState } from "react";
-import { objektberichtDaten, objektberichtCsv, OBJEKTBERICHT_GRENZEN } from "../../server/lib/modul-objektbericht.mjs";
+import { objektberichtDaten, objektberichtCsv, objektberichtVerdichtung, OBJEKTBERICHT_GRENZEN } from "../../server/lib/modul-objektbericht.mjs";
+import { WACHBUCH_ARTEN } from "../../server/lib/modul-wachbuch.mjs";
 import { modulAktiv } from "../../server/lib/branchenmodule.mjs";
 import { lade } from "../lib/download.js";
-import { FELD, EINGABE, ZEILE, knopf, liste, meldungZeile, statusZeile } from "./modul-pflege.js";
+import { RAHMEN, FELD, EINGABE, ZEILE, UEBERSCHRIFT, knopf, liste, meldungZeile, statusZeile } from "./modul-pflege.js";
 
 export const AUSGABE_TEXTE = Object.freeze({
   knopf: "Als CSV herunterladen",
@@ -28,8 +34,13 @@ export const AUSGABE_TEXTE = Object.freeze({
   modulAus: "Der Objektbericht wirkt in diesem Betrieb nicht.",
   gespeichert: "Objektbericht als CSV gespeichert.",
   fehlgeschlagen: "Die Datei konnte nicht erstellt werden.",
+  vorschauKnopf: "Vorschau für diesen Zeitraum",
+  vorschauLeer: "Keine Soll-Werte in diesem Zeitraum: Für dieses Objekt ist kein Soll eingetragen.",
 });
 const T = AUSGABE_TEXTE;
+
+const ART_TEXT = Object.freeze({ vorkommnis: "Vorkommnis", kontrollgang: "Kontrollgang", uebergabe: "Übergabe", hinweis: "Hinweis" });
+const datumKurz = (d) => (typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : String(d));
 
 const dateiteil = (s) => String(s).replace(/[^A-Za-z0-9-]+/g, "_").replace(/^_+|_+$/g, "") || "objekt";
 
@@ -49,6 +60,38 @@ export function objektberichtDatei(k, { objektId, von, bis }) {
 }
 
 /**
+ * Die Vorschau für Objekt und Zeitraum — oder ein Grund. Dieselbe Prüfung und Rechnung wie die Datei (objektberichtDaten); gezeigt
+ * werden nur Zahlen: je Posten Soll, bewertetes Soll, Ist, Fehlbestand, ungeklärte Zeilen, dazu die Ereignisse nach Art.
+ * @param {any} k @param {{ objektId: string, von: string, bis: string }} wahl
+ * @returns {{ objekt: string, von: string, bis: string, zeilen: number, ungeklaert: number, posten: any[], ereignisse: { art: string, anzahl: number }[], hinweise: string[] } | { grund: string }}
+ */
+export function objektberichtVorschauFuer(k, { objektId, von, bis }) {
+  if (!k || k.berichtZugriff !== "voll") return { grund: T.keinZugriff };
+  if (!modulAktiv(k.m, "objektbericht")) return { grund: T.modulAus };
+  const dienstzeit = typeof k.dienstzeit === "function" ? k.dienstzeit : () => null;
+  const b = objektberichtDaten(k.m, { objektId, von, bis, zugriff: k.berichtZugriff, dienstzeit });
+  if ("grund" in b) return { grund: b.grund };
+  const v = objektberichtVerdichtung(b);
+  const ereignisse = WACHBUCH_ARTEN.map((art) => ({ art, anzahl: b.ereignisse.filter((e) => e.art === art).length })).filter((e) => e.anzahl > 0);
+  return { objekt: b.objekt, von: b.von, bis: b.bis, zeilen: v.zeilen, ungeklaert: v.ungeklaert, posten: v.posten, ereignisse, hinweise: v.hinweise };
+}
+
+/** Die Vorschau als Abschnitt (nur Zahlen, ohne Namen von Personen). @param {{ v: any }} p */
+export function ObjektberichtZeitraumVorschau({ v }) {
+  if (!v) return null;
+  if ("grund" in v) return meldungZeile(v.grund);
+  return h("section", { "aria-label": `Vorschau ${v.objekt} ${datumKurz(v.von)} bis ${datumKurz(v.bis)}`, style: { ...RAHMEN, display: "grid", gap: 6, maxWidth: "100%" } },
+    h("h4", { style: UEBERSCHRIFT }, `${v.objekt}: ${datumKurz(v.von)} bis ${datumKurz(v.bis)}`),
+    !v.posten.length ? h("p", { style: { margin: 0 } }, T.vorschauLeer)
+      : h("ul", { style: { margin: 0, paddingLeft: 18 } }, v.posten.map((p) => h("li", { key: p.posten },
+        `${p.name}: Soll ${p.sollBewertet}, Ist ${p.ist}, ${p.fehlt > 0 ? `es fehlen ${p.fehlt}` : "kein Fehlbestand"}`
+        + `${p.ungeklaert ? `; ${p.ungeklaert} ${p.ungeklaert === 1 ? "Zeile" : "Zeilen"} mit ungeklärter Dienstzeit (nicht gezählt)` : ""}`))),
+    h("p", { style: { margin: 0, fontSize: 13 } },
+      v.ereignisse.length ? `Ereignisse im Zeitraum: ${v.ereignisse.map((e) => `${e.anzahl} ${ART_TEXT[e.art] || e.art}`).join(", ")}.` : "Keine Ereignisse im Zeitraum."),
+    v.hinweise.map((t, i) => h("p", { key: i, role: "note", style: { margin: 0, fontSize: 13 } }, t)));
+}
+
+/**
  * Datei erzeugen und herunterladen.
  * @param {any} k @param {{ objektId: string, von: string, bis: string }} wahl
  * @param {(name: string, inhalt: string, typ: string) => boolean} [laden]
@@ -60,7 +103,7 @@ export function ausgabeAusloesen(k, wahl, laden = lade) {
   return laden(d.name, d.inhalt, d.typ) ? { status: T.gespeichert } : { fehler: T.fehlgeschlagen };
 }
 
-/** Objekt und Zeitraum wählen, CSV herunterladen. Ohne Zugriff, ohne wirkendes Modul oder ohne Objekte: nichts. @param {{ k: any }} p */
+/** Objekt und Zeitraum wählen, Vorschau ansehen, CSV herunterladen. Ohne Zugriff, ohne wirkendes Modul oder ohne Objekte: nichts. @param {{ k: any }} p */
 export function ObjektberichtAusgabe({ k }) {
   const objekte = liste(k && k.m && k.m.objekte).filter((o) => o.id);
   const heute = (k && k.heute) || "";
@@ -68,18 +111,24 @@ export function ObjektberichtAusgabe({ k }) {
   const [von, setVon] = useState(heute);
   const [bis, setBis] = useState(heute);
   const [ergebnis, setErgebnis] = useState(/** @type {any} */ (null));
+  const [vorschau, setVorschau] = useState(/** @type {any} */ (null));
   if (!k || k.berichtZugriff !== "voll" || !modulAktiv(k.m, "objektbericht") || !objekte.length) return null;
   const gewaehlt = objekte.some((o) => o.id === objektId) ? objektId : objekte[0].id;
+  /* Eine andere Auswahl macht die gezeigte Vorschau und die Meldung zur Datei ungültig. */
+  const aendere = (setze) => (e) => { setze(e.target.value); setVorschau(null); setErgebnis(null); };
   return h("div", { style: { display: "grid", gap: 8, marginTop: 8 } },
     h("div", { style: ZEILE },
       h("label", { style: FELD }, "Objekt",
-        h("select", { value: gewaehlt, onChange: (e) => setObjektId(e.target.value), style: EINGABE },
+        h("select", { value: gewaehlt, onChange: aendere(setObjektId), style: EINGABE },
           objekte.map((o) => h("option", { key: o.id, value: o.id }, o.name || o.id)))),
-      h("label", { style: FELD }, "Von", h("input", { type: "date", value: von, onChange: (e) => setVon(e.target.value), style: EINGABE })),
-      h("label", { style: FELD }, "Bis", h("input", { type: "date", value: bis, onChange: (e) => setBis(e.target.value), style: EINGABE }))),
+      h("label", { style: FELD }, "Von", h("input", { type: "date", value: von, onChange: aendere(setVon), style: EINGABE })),
+      h("label", { style: FELD }, "Bis", h("input", { type: "date", value: bis, onChange: aendere(setBis), style: EINGABE }))),
     h("p", { style: { margin: 0, fontSize: 13 } },
       `Höchstens ${OBJEKTBERICHT_GRENZEN.spanneTage} Tage. Die Datei enthält nur Soll, Ist und Fehlbestand je Posten sowie die Ereignisse ohne Text, keine Namen.`),
-    h("div", { style: ZEILE }, knopf(T.knopf, () => setErgebnis(ausgabeAusloesen(k, { objektId: gewaehlt, von, bis })))),
+    h("div", { style: ZEILE },
+      knopf(T.vorschauKnopf, () => { setErgebnis(null); setVorschau(objektberichtVorschauFuer(k, { objektId: gewaehlt, von, bis })); }),
+      knopf(T.knopf, () => setErgebnis(ausgabeAusloesen(k, { objektId: gewaehlt, von, bis })))),
+    h(ObjektberichtZeitraumVorschau, { v: vorschau }),
     ergebnis && ergebnis.fehler ? meldungZeile(ergebnis.fehler) : null,
     ergebnis && ergebnis.status ? statusZeile(ergebnis.status) : null);
 }

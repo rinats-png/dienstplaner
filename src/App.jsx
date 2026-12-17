@@ -147,6 +147,7 @@ import BetreiberZweifaktor from "./betreiber-2fa.jsx";
 /* WP-19.0: Branchenmodule — Aktivierung, Regelwerte und alle Moduloberflächen über einen Einhängepunkt (src/module/index.js). */
 import { BranchenModule } from "./module/kern.jsx";
 import { ModulArbeitsplatz } from "./module/arbeitsplatz.js";
+import { ModulPlanung } from "./module/planung-ansicht.js";
 import { BetriebsratModule } from "./module/betriebsrat-sicht.js";
 import { Notizen } from "./ansichten/notizen.jsx";
 import { lade } from "./lib/download.js";
@@ -2121,6 +2122,7 @@ function AppInnen() {
             {aktiveView === "brmodule" && <BetriebsratModule sitz={sitz} />}
             {aktiveView === "betrieb" && <Betrieb sitz={sitz} akt={akt} />}
             {aktiveView === "module" && <ModulArbeitsplatz sitz={sitz} akt={akt} />}
+            {aktiveView === "modulplan" && <ModulPlanung sitz={sitz} akt={akt} />}
           </>)}
           </main>
             {/* Offen ist die Tour, wenn sie ausdrücklich offen steht — oder

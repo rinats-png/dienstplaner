@@ -16,7 +16,7 @@ dazu:
 | Vollausgabe (ganzer Betrieb als Datei), Sicherungsschlüssel für die Vollausgabe außer Haus anlegen und widerrufen | „Datenmitnahme“ |
 | Datenschutz-Anfragen betroffener Personen beantworten | „Datenschutz“ (eine Auskunft aus der Anwendung ist in Vorbereitung, WP-26) |
 
-**Branchenmodule** („Verwaltung“ → „Betrieb“, Abschnitt „Branchenmodule“; Stand 2026-12-03):
+**Branchenmodule** („Verwaltung“ → „Betrieb“, Abschnitt „Branchenmodule“; Stand 2026-12-03; die Oberflächen der wirkenden Module stehen zusätzlich unter „Planen“ → „Branchenmodule“):
 
 - Ein Modul ist verfügbar, wenn das Paket gebucht ist, und steht zunächst auf „aus“. Ein- und ausschalten kann nur die
   Leitung (Recht „Betrieb verwalten“); die Planung sieht den Stand, schaltet aber nicht.
