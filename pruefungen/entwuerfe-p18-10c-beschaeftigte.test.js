@@ -2,7 +2,7 @@
    P18-10 c — Beschäftigte: „Stand vom … (Version N)“ (docs/acc45/P18-SCHNITT.md; Vorlage 2.8: Beschäftigte, Mobil,
    PWA/Offline „Anzeige der Version im Offline-Hinweis“). Dunkel hinter ENTWURFSMODELL_AN.
 
-   - Aus (Schalter im Code false): Meine Schichten, Mein Plan (Telefon) und die Offlineleiste rendern genau wie bisher —
+   - Aus (Notaus: der Schalter im Code, seit 17.12.2026 true, hier per vi.doMock auf false): Meine Schichten, Mein Plan (Telefon) und die Offlineleiste rendern genau wie bisher —
      auch im markierten Betrieb mit veröffentlichter Version. Gegenprobe: dieselbe Ausgabe wie ohne Marke und wie die
      Offlineleiste ohne Betrieb.
    - An (nur in diesem Testprozess, vi.doMock) und Marke: der Text steht in der Freigabe-Pille (Meine Schichten), in der
@@ -53,7 +53,7 @@ describe("P18-10c standHinweis (rein)", () => {
     const m = veroeffentlicht(markiert(lindenhof()));
     expect(standHinweis(m, YM, true)).toBe(TEXT);
     expect(standHinweis(m, YM, false)).toBeNull();
-    expect(standHinweis(m, YM)).toBeNull();                                     // Schalter im Code aus
+    expect(standHinweis(m, YM)).toBe(TEXT);                                     // Vorgabe ist die Konstante im Code (seit 17.12.2026 true)
     expect(standHinweis(veroeffentlicht(lindenhof()), YM, true)).toBeNull();    // ohne Marke
     expect(standHinweis(ohneFreigabe(markiert(lindenhof())), YM, true)).toBeNull();
     expect(standHinweis(veroeffentlicht(markiert(lindenhof()), { stand: 0, zeit: "2026-11-01T08:00:00.000Z" }), YM, true)).toBeNull();
@@ -63,18 +63,25 @@ describe("P18-10c standHinweis (rein)", () => {
   });
 });
 
-describe("P18-10c ohne Schalter: Oberfläche unverändert", () => {
+describe("P18-10c ohne Schalter (Notaus): Oberfläche unverändert", () => {
   it("markierter Betrieb mit Version rendert wie ohne Marke; bisherige Texte, kein „Stand vom“/„Version“", async () => {
-    const M = await laden();
-    expect((await import("../server/lib/entwurfsmodell.mjs")).ENTWURFSMODELL_AN).toBe(false);
-    const mit = zeige(M, veroeffentlicht(markiert(lindenhof())));
-    const ohne = zeige(M, veroeffentlicht(lindenhof()));
-    expect(mit).toEqual(ohne);
-    expect(mit.meine).toContain(">freigegeben<");
-    expect(mit.plan).toContain("Freigegeben · Stand 2");
-    for (const t of Object.values(mit)) { expect(t).not.toContain("Stand vom"); expect(t).not.toContain("Version"); }
-    /* Offlineleiste: mit Betrieb und Monat genau wie bisher nur mit der Lage. */
-    expect(mit.offline).toBe(renderToStaticMarkup(h(M.SL.Offlineleiste, { lage: { geholt: null } })));
+    vi.resetModules();
+    vi.doMock("../server/lib/entwurfsmodell.mjs", async (original) => ({ ...(await original()), ENTWURFSMODELL_AN: false }));
+    try {
+      const M = await laden();
+      expect((await import("../server/lib/entwurfsmodell.mjs")).ENTWURFSMODELL_AN).toBe(false);
+      const mit = zeige(M, veroeffentlicht(markiert(lindenhof())));
+      const ohne = zeige(M, veroeffentlicht(lindenhof()));
+      expect(mit).toEqual(ohne);
+      expect(mit.meine).toContain(">freigegeben<");
+      expect(mit.plan).toContain("Freigegeben · Stand 2");
+      for (const t of Object.values(mit)) { expect(t).not.toContain("Stand vom"); expect(t).not.toContain("Version"); }
+      /* Offlineleiste: mit Betrieb und Monat genau wie bisher nur mit der Lage. */
+      expect(mit.offline).toBe(renderToStaticMarkup(h(M.SL.Offlineleiste, { lage: { geholt: null } })));
+    } finally {
+      vi.doUnmock("../server/lib/entwurfsmodell.mjs");
+      vi.resetModules();
+    }
   });
 });
 

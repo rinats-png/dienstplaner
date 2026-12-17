@@ -1,6 +1,7 @@
 /* ==========================================================================
-   P18-10 b — Review W10 I-x: die Komponente EntwurfAnsicht OHNE Schalter-Mock. Mit dem Schalter im Code (ENTWURFSMODELL_AN false)
-   rendert sie nichts — auch für einen markierten Betrieb mit Entwurf und für die Planung. Alles synthetisch.
+   P18-10 b — Review W10 I-x: die Komponente EntwurfAnsicht OHNE Schalter-Mock, also mit dem Schalter im Code (ENTWURFSMODELL_AN true seit
+   17.12.2026). Sie rendert nur im Betrieb mit Marke und nur für plan.publish: ein Betrieb ohne Marke (auch mit Entwurfsfeldern) und jede Rolle
+   ohne plan.publish bekommen nichts. Alles synthetisch.
    ========================================================================== */
 import { describe, it, expect } from "vitest";
 import { createElement as h } from "react";
@@ -18,10 +19,18 @@ const m = { id: "m1", name: "Haus", einheiten: [{ id: "e1", name: "WB" }], diens
   entwurfAbweichungen: { "a1|2099-05-20": { wert: "S", basis: "-", herkunft: "mensch", am: "2099-05-01T08:00:00Z", von: "p1" } },
   entwuerfe: { [YM]: { status: "offen", basisVersion: 3, entwurf: "a".repeat(64), marke: "mk-1" } } };
 
-describe("Review W10 I-x: ohne Schalter rendert die Entwurfsansicht null", () => {
-  it("Schalter im Code aus; Planung und Leitung sehen nichts", () => {
-    expect(ENTWURFSMODELL_AN).toBe(false);
+describe("Review W10 I-x: ohne Marke oder ohne plan.publish rendert die Entwurfsansicht null", () => {
+  const sitze = (betrieb, rolle) => ({ sitz: { mandant: betrieb, person: person(rolle === "mitarbeiter" ? "a1" : "p1", rolle), rolle }, ym: YM, kontext: {} });
+  it("Schalter im Code an; Planung und Leitung sehen im markierten Betrieb die Ansicht, die Beschäftigten nichts", () => {
+    expect(ENTWURFSMODELL_AN).toBe(true);
     for (const rolle of ["planer", "leitung"])
-      expect(renderToStaticMarkup(h(EntwurfAnsicht, { sitz: { mandant: m, person: person("p1", rolle), rolle }, ym: YM, kontext: {} }))).toBe("");
+      expect(renderToStaticMarkup(h(EntwurfAnsicht, sitze({ ...m, personen: [...m.personen, person("p1", rolle)] }, rolle)))).toContain("Entwurf ·");
+    expect(renderToStaticMarkup(h(EntwurfAnsicht, sitze(m, "mitarbeiter")))).toBe("");
+  });
+  it("ohne Marke des Betriebs nichts, auch für Planung und Leitung und trotz Entwurfsfeldern", () => {
+    const ohne = { ...m, einstellungen: {} };
+    for (const rolle of ["planer", "leitung"]) expect(renderToStaticMarkup(h(EntwurfAnsicht, sitze(ohne, rolle)))).toBe("");
+    const aus = { ...m, einstellungen: { entwurfsmodell: { aktiv: false } } };
+    for (const rolle of ["planer", "leitung"]) expect(renderToStaticMarkup(h(EntwurfAnsicht, sitze(aus, rolle)))).toBe("");
   });
 });

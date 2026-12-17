@@ -5,7 +5,7 @@
    POST /api/plan-sofort (P18-8a/8b, W7 55a6d015) hängen in server/funktionen/daten.mjs an der Konstante ENTWURFSMODELL_AN
    (server/lib/entwurfsmodell.mjs, Muster PLANER_AN). Diese Sonde belegt:
 
-   1. Aus (Auslieferungsstand, Konstante false): Alle drei Wege antworten über den
+   1. Aus (Notaus; die Konstante steht seit 17.12.2026 auf true, der Notaus wird hier per vi.doMock auf false geprüft): Alle drei Wege antworten über den
       echten Handler genau wie ein unbekannter Weg (Status und Rumpf), für jede
       Rolle und jede Methode; der gespeicherte Stand bleibt unverändert.
    2. An (Schalterparameter der Aktion, wie in den P18-Prüfungen): welche Rollen
@@ -104,9 +104,30 @@ afterAll(async () => {
   if (wurzel) await rm(wurzel, { recursive: true, force: true });
 });
 
-describe("Aus (ENTWURFSMODELL_AN = false): die Wege gibt es nicht", () => {
-  it("Auslieferungsstand: die Konstante ist false", () => {
-    expect(EM.ENTWURFSMODELL_AN).toBe(false);
+describe("Aus (Notaus, ENTWURFSMODELL_AN = false): die Wege gibt es nicht", () => {
+  it("Auslieferungsstand: die Konstante ist true (seit 17.12.2026); der Notaus unten ersetzt sie nur in diesem Block", () => {
+    expect(EM.ENTWURFSMODELL_AN).toBe(true);
+  });
+
+  /* Handler, Ablage und Sitzungen dieses Blocks werden mit der Konstante false neu geladen und danach zurückgestellt. */
+  let gemerkt;
+  beforeAll(async () => {
+    gemerkt = { daten, B, sitzungAnlegen, laden };
+    vi.resetModules();
+    vi.doMock("../server/lib/entwurfsmodell.mjs", async (original) => ({ ...(await original()), ENTWURFSMODELL_AN: false }));
+    const schutz = await import("../server/lib/schutz.mjs");
+    for (const art of Object.keys(schutz.GRENZEN)) schutz.GRENZEN[art] = { ...schutz.GRENZEN[art], versuche: 100000 };
+    const { getStore } = await import("../server/lib/ablage.mjs");
+    laden = () => getStore({ name: "centric", consistency: "strong" });
+    daten = (await import("../server/funktionen/daten.mjs")).default;
+    B = await import("../server/lib/bestand.mjs");
+    ({ sitzungAnlegen } = await import("../server/lib/sitzungen.mjs"));
+    expect((await import("../server/lib/entwurfsmodell.mjs")).ENTWURFSMODELL_AN).toBe(false);
+  }, 60000);
+  afterAll(() => {
+    vi.doUnmock("../server/lib/entwurfsmodell.mjs");
+    vi.resetModules();
+    ({ daten, B, sitzungAnlegen, laden } = gemerkt);
   });
 
   it("jede Rolle, jede Methode: Antwort wie ein unbekannter Weg, nichts geschrieben", async () => {
@@ -207,9 +228,9 @@ describe("An (Schalterparameter): welche Rechte die Wege verlangen", () => {
     expect(q).toContain("if (umfang === SCHREIBEN_EINHEIT && z.person !== ich.id && !(eigene && einheitAm(p, z.tag) === eigene))");
   });
 
-  it("ohne Schalterparameter (Konstante false): alle drei Aktionen sagen entwurfsmodell-aus, ohne zu lesen", async () => {
+  it("mit Schalterparameter false (Notaus): alle drei Aktionen sagen entwurfsmodell-aus, ohne zu lesen", async () => {
     for (const aktion of [entwurfSchreibenAktion, veroeffentlichenAktion, sofortAktion]) {
-      const e = await aktion({ store: falle, sitzung: FAELLE.leitung, rumpf: {}, jetzt: JETZT });
+      const e = await aktion({ store: falle, sitzung: FAELLE.leitung, rumpf: {}, jetzt: JETZT }, false);
       expect(e.daten.code).toBe("entwurfsmodell-aus");
     }
   });
@@ -266,9 +287,9 @@ describe("A-4 (W7 c566308f): Mitbestimmungsnachweis und Aktivierung, nur Leitung
     expect(ist).toEqual(ERWARTET);
   });
 
-  it("ohne Schalterparameter (Konstante false): beide sagen entwurfsmodell-aus, ohne zu lesen", async () => {
-    const n = await nachweisAktion({ store: falle, sitzung: FAELLE.leitung, rumpf: RUMPF.nachweis, jetzt: JETZT });
-    const a = await aktivierungAktion({ store: falle, sitzung: FAELLE.leitung, rumpf: RUMPF.aktivierung, jetzt: JETZT });
+  it("mit Schalterparameter false (Notaus): beide sagen entwurfsmodell-aus, ohne zu lesen", async () => {
+    const n = await nachweisAktion({ store: falle, sitzung: FAELLE.leitung, rumpf: RUMPF.nachweis, jetzt: JETZT }, false);
+    const a = await aktivierungAktion({ store: falle, sitzung: FAELLE.leitung, rumpf: RUMPF.aktivierung, jetzt: JETZT }, false);
     expect([n.daten.code, a.daten.code]).toEqual(["entwurfsmodell-aus", "entwurfsmodell-aus"]);
   });
 
@@ -330,9 +351,9 @@ describe("P18-11 (W33): Migration und Rückweg, dieselben Rechte wie A-4", () =>
     }
   });
 
-  it("ohne Schalterparameter (Konstante false): entwurfsmodell-aus, ohne zu lesen", async () => {
-    const a = await migrationAktion({ store: falle, sitzung: FAELLE.leitung, rumpf: {}, jetzt: JETZT });
-    const z = await migrationRueckwegAktion({ store: falle, sitzung: FAELLE.leitung, rumpf: { bestaetigt: true }, jetzt: JETZT });
+  it("mit Schalterparameter false (Notaus): entwurfsmodell-aus, ohne zu lesen", async () => {
+    const a = await migrationAktion({ store: falle, sitzung: FAELLE.leitung, rumpf: {}, jetzt: JETZT }, false);
+    const z = await migrationRueckwegAktion({ store: falle, sitzung: FAELLE.leitung, rumpf: { bestaetigt: true }, jetzt: JETZT }, false);
     expect([a.daten.code, z.daten.code]).toEqual(["entwurfsmodell-aus", "entwurfsmodell-aus"]);
   });
 

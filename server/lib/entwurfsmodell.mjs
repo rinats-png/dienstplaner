@@ -8,10 +8,11 @@
    ändert sich nichts (pruefungen/entwuerfe-p18-1-kern.test.js belegt, dass kein Modul
    diese Datei liest).
 
-   Schalter     ENTWURFSMODELL_AN — ausschließlich die Konstante im Code (Muster PLANER_AN).
+   Schalter     ENTWURFSMODELL_AN — ausschließlich die Konstante im Code (Muster PLANER_AN), seit 17.12.2026 true.
                 Keine Umgebungsvariable, kein Kopf, keine Betriebseinstellung allein.
                 Je Betrieb zusätzlich einstellungen.entwurfsmodell.aktiv === true, gesetzt
-                künftig nur über den Migrationsweg (P18-11). Eintrag in RELEASE-UNFERTIG.json.
+                nur über den Aktivierungsweg mit Mitbestimmungsnachweis (A-4); die Migration (P18-11) folgt danach.
+                Eintrag in RELEASE-UNFERTIG.json (Sollwert true).
    Strukturen   (Vorlage 2.2) Kern: veroeffentlichung[JJJJ-MM], entwuerfe[JJJJ-MM];
                 Monatsscherbe: entwurfAbweichungen["Person|JJJJ-MM-TT"]. Personen nur als
                 Kennung (`von`), nie Klarnamen; keine Gründe.
@@ -25,8 +26,11 @@ import { imDienst } from "./fachpruefung.mjs";
 import { sha256Hex } from "./monatsabschluss.mjs";
 import { betriebstag, zeitpunktAusWanduhr } from "./betriebszeit.mjs";
 
-/** Schalter des Entwurfsmodells. Nur hier; Gate G3 (werkzeug/release-pruefung.mjs) prüft den Sollwert false. */
-export const ENTWURFSMODELL_AN = false;
+/** Globaler Produktschalter des Entwurfsmodells. Nur hier; Gate G3 (werkzeug/release-pruefung.mjs) prüft den Sollwert true
+    (AN seit 17.12.2026, Betreiberfreigabe zur Aktivierung). Er wirkt nur als globaler Notaus: je Betrieb bleibt das Modell AUS, bis die Leitung
+    mit zweitem Faktor den Mitbestimmungsnachweis erfasst und das Modell mit dokumentierter Rechtsgrundlage aktiviert hat
+    (einstellungen.entwurfsmodell.aktiv, entwurfsmodell-aktivierung.mjs). */
+export const ENTWURFSMODELL_AN = true;
 
 /** Arten einer Version (Vorlage 2.2). */
 export const VEROEFFENTLICHUNG_ARTEN = Object.freeze(["migration", "veroeffentlichung", "sofortaenderung", "wiederherstellung"]);

@@ -236,9 +236,9 @@ describe("P18-8a Absagen ohne Schreiben", () => {
     expect((await lesen(r)).bestand.mandanten[0].veroeffentlichung[YM]).toMatchObject({ version: 4, von: "s1", rolle: "subplaner" });
   });
 
-  it("Schalter aus: entwurfsmodell-aus ohne zu lesen", async () => {
+  it("Schalter aus (Parameter false): entwurfsmodell-aus ohne zu lesen", async () => {
     const store = { get: () => { throw new Error("gelesen"); }, getWithMetadata: () => { throw new Error("gelesen"); }, setJSON: () => { throw new Error("geschrieben"); } };
-    const e = await sofortAktion({ store, sitzung: PL("x"), rumpf: { ym: YM }, jetzt: JETZT });
+    const e = await sofortAktion({ store, sitzung: PL("x"), rumpf: { ym: YM }, jetzt: JETZT }, false);
     expect(e.daten.code).toBe("entwurfsmodell-aus");
   });
 });

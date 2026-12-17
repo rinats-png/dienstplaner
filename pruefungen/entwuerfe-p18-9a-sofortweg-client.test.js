@@ -3,7 +3,8 @@
    --------------------------------------------------------------------------
    Im aktivierten Betrieb (Marke) gehen Tausch (Tauschbörse) und Vergabe (offene Schicht) für heute und künftige Tage eines
    Monats mit Version über POST /api/plan-sofort; der Rest (Status, Protokoll, Antwort an die anderen) danach wie bisher.
-   Bei ENTWURFSMODELL_AN = false läuft der bisherige Weg unverändert (klassisch, synchron).
+   Bei ENTWURFSMODELL_AN = false (Notaus; die Konstante steht seit 17.12.2026 auf true, der Notaus wird hier per vi.doMock geprüft) läuft der
+   bisherige Weg unverändert (klassisch, synchron).
    Dazu die Inventur der Schreiber von `abweichungen` in der Oberfläche (P18-9: neue Schreiber fallen auf).
    Feste Uhr (Date gefälscht). Alles synthetisch.
    ========================================================================== */
@@ -68,7 +69,7 @@ describe("P18-9a sofortwegFuer (rein)", () => {
     expect(W.sofortwegFuer(m, [z("2099-05-09")], J, true)).toEqual({ ym: YM, basisVersion: 3 });   // gestern: erst der Server (9a-1)
     expect(W.sofortwegFuer(m, [z("2099-05-08")], J, true)).toBeNull();                               // vorgestern: PUT
     expect(W.sofortwegFuer(m, [z("2099-05-13")], J, false)).toBeNull();
-    expect(W.sofortwegFuer(m, [z("2099-05-13")], J)).toBeNull();                                     // Konstante aus
+    expect(W.sofortwegFuer(m, [z("2099-05-13")], J)).toEqual({ ym: YM, basisVersion: 3 });          // ohne Parameter gilt die Konstante (seit 17.12.2026 true)
     expect(W.sofortwegFuer(betrieb({ markiert: false }), [z("2099-05-13")], J, true)).toBeNull();
     expect(W.sofortwegFuer(betrieb({ stand: 0 }), [z("2099-05-13")], J, true)).toBeNull();
     expect(W.sofortwegFuer(m, [z("2099-05-13"), z("2099-06-01")], J, true)).toBeNull();
@@ -318,7 +319,22 @@ describe("P18-9b-1 Einsprung über den Sofortweg", () => {
   });
 });
 
-describe("P18-9a dunkel: bei ENTWURFSMODELL_AN = false unverändert", () => {
+describe("P18-9a dunkel: bei ENTWURFSMODELL_AN = false (Notaus) unverändert", () => {
+  /* Die Konstante steht im Code auf true; für den Notaus werden die Module dieses Blocks mit false neu geladen und danach zurückgestellt. */
+  let gemerkt;
+  beforeAll(async () => {
+    gemerkt = { W, A, S };
+    vi.resetModules();
+    vi.doMock("../server/lib/entwurfsmodell.mjs", async (original) => ({ ...(await original()), ENTWURFSMODELL_AN: false }));
+    W = await import("../src/lib/sofortweg.js");
+    ({ aktionenAssistenz: A } = await import("../src/app/aktionen/assistenz.js"));
+    ({ aktionenAusschreibung: S } = await import("../src/app/aktionen/ausschreibung.js"));
+  });
+  afterAll(() => {
+    vi.doUnmock("../server/lib/entwurfsmodell.mjs");
+    vi.resetModules();
+    ({ W, A, S } = gemerkt);
+  });
   it("9b-1: der Einsprung läuft über mUpd wie bisher (mit planGeaendert), nichts an plan-sofort", async () => {
     const { aktionenPlan } = await import("../src/app/aktionen/plan.js");
     const k = kontext(betrieb());

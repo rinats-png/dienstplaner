@@ -100,8 +100,10 @@ describe("P18-10a Lesesicht (rein): entwurfLesesicht", () => {
       expect(an(rolle, pid), rolle).toEqual({});
     expect(S.entwurfLesesicht(betrieb(), null, true)).toEqual({});
   });
-  it("dunkel: ohne Schalter (Konstante) oder ohne Marke nichts, auch nicht für die Planung", () => {
-    expect(S.entwurfLesesicht(betrieb(), SITZ("planer", "p1"))).toEqual({});
+  it("dunkel: ohne Schalter (Parameter false; die Konstante gilt als Vorgabe und ist seit 17.12.2026 true) oder ohne Marke nichts, auch nicht für die Planung", () => {
+    expect(S.entwurfLesesicht(betrieb(), SITZ("planer", "p1"))).toEqual(S.entwurfLesesicht(betrieb(), SITZ("planer", "p1"), true));
+    expect(Object.keys(S.entwurfLesesicht(betrieb(), SITZ("planer", "p1"))).length).toBeGreaterThan(0);
+    expect(S.entwurfLesesicht(betrieb({ einstellungen: {} }), SITZ("planer", "p1"))).toEqual({});
     expect(S.entwurfLesesicht(betrieb(), SITZ("planer", "p1"), false)).toEqual({});
     expect(S.entwurfLesesicht(betrieb(), SITZ("planer", "p1"), "true")).toEqual({});
     expect(S.entwurfLesesicht(betrieb({ einstellungen: {} }), SITZ("planer", "p1"), true)).toEqual({});
@@ -133,9 +135,11 @@ describe("P18-10a Antwort: bestandFuerAntwort", () => {
       for (const f of ["veroeffentlichung", "entwuerfe", "entwurfAbweichungen"]) expect(m[f], `${rolle} ${f}`).toBeUndefined();
     }
   });
-  it("ohne Schalter (Konstante): wie bisher keine Rolle", () => {
+  it("ohne Schalter (Parameter false): wie bisher keine Rolle; ohne Parameter gilt die Konstante (true) wie mit Schalter", () => {
+    const vorgabe = rechte.bestandFuerAntwort(b(), SITZ("planer", "p1")).mandanten[0];
+    expect(vorgabe.entwurfAbweichungen).toEqual(ZELLEN);
     for (const [rolle, pid] of [["planer", "p1"], ["leitung", "l1"], ["subplaner", "s1"]]) {
-      const m = rechte.bestandFuerAntwort(b(), SITZ(rolle, pid)).mandanten[0];
+      const m = rechte.bestandFuerAntwort(b(), SITZ(rolle, pid), false).mandanten[0];
       for (const f of ["veroeffentlichung", "entwuerfe", "entwurfAbweichungen"]) expect(m[f], `${rolle} ${f}`).toBeUndefined();
     }
   });
@@ -173,11 +177,11 @@ describe("P18-10a Schreibsperre im Vollpfad", () => {
       /* Was die Sicht mit Schalter zeigte (gekürzt) — und eine gewöhnliche Änderung im eigenen Bereich. */
       Object.assign(b.mandanten[0], S.entwurfLesesicht(betrieb(), SITZ(rolle, pid), true, S.schichtKontext(betrieb(), SITZ(rolle, pid), "e1", "2099-05-10")));
       b.mandanten[0].entwurfAbweichungen = { "a1|2099-05-10": zelle("F", pid) };
-      b.mandanten[0].abweichungen = { ...b.mandanten[0].abweichungen, "a1|2099-05-11": "F" };
+      b.mandanten[0].abweichungen = { ...b.mandanten[0].abweichungen, "a1|2099-06-11": "F" };   // Monat ohne Version: gewöhnliche Änderung (im veröffentlichten Monat verlangt das Entwurfsmodell den Entwurfsweg)
       const p = await anfrage("/api/bestand", { methode: "PUT", token: t, rumpf: { bestand: b, etag: g.etag } });
       expect(p.status, JSON.stringify(p).slice(0, 300)).toBe(200);
       const m = await gespeichert();
-      expect(m.abweichungen["a1|2099-05-11"]).toBe("F");
+      expect(m.abweichungen["a1|2099-06-11"]).toBe("F");
       expect(m.entwurfAbweichungen).toEqual(ZELLEN);
       expect(m.entwuerfe).toEqual(ENTWUERFE);
       expect(m.veroeffentlichung).toEqual(VEROEFF);

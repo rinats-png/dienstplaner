@@ -62,10 +62,11 @@ describe("Nr. 4: Planmitteilungen ohne Tages- oder Veröffentlichungsbezug im Fr
   const [a1, , pl1, l1] = m.personen;
   const plan = (x = {}) => ({ id: "n1", personId: "a1", art: "planGeaendert", titel: "Dienstplan geändert", text: "…", ...x });
 
-  it("Schalter aus (Vorgabe): nichts ändert sich — ohne Tag wird zugestellt", () => {
-    expect(ENTWURFSMODELL_AN).toBe(false);
-    expect(betrifftEntwurf(m, plan(), a1, HEUTE)).toBe(false);
-    expect(betrifftEntwurf(m, plan({ art: "planVorlaeufig" }), a1, HEUTE)).toBe(false);
+  it("Schalter aus (Parameter false): nichts ändert sich — ohne Tag wird zugestellt; die Vorgabe ist die Konstante (seit 17.12.2026 true)", () => {
+    expect(ENTWURFSMODELL_AN).toBe(true);
+    expect(betrifftEntwurf(m, plan(), a1, HEUTE, false)).toBe(false);
+    expect(betrifftEntwurf(m, plan({ art: "planVorlaeufig" }), a1, HEUTE, false)).toBe(false);
+    expect(betrifftEntwurf(m, plan(), a1, HEUTE)).toBe(true);
   });
 
   it("Entwurfsmodell wirksam: Planmitteilung ohne Tag und ohne Veröffentlichungsbezug an Beschäftigte → zurückgehalten", () => {

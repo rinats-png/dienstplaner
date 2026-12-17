@@ -23,6 +23,7 @@ import { InterneVorgaben } from "./vorgaben.jsx";
 import { RuhezeitAbs2Karte } from "../app/ruhezeit-abs2.jsx";
 import { MailBestaetigung } from "./mailbestaetigung.jsx";
 import { KiSteuerung } from "./ki-steuerung.jsx";
+import { EntwurfsmodellSteuerung } from "./entwurfsmodell-steuerung.jsx";
 import { Governance } from "./intelligence/Governance.jsx";
 import { PlanerSteuerung } from "./planer-steuerung.jsx";
 import { UebersichtStil } from "../komponenten/uebersichten.jsx";
@@ -391,6 +392,8 @@ export function Einstellungen({ sitz, akt, gehZu }) {
       </div>
       <div>
       {sitz.mandant && sitz.rolle !== "betreiber" && <KiSteuerung sitz={sitz} akt={akt} />}
+      {/* WP-23 Option C (P18, A-4): Freigabemodell mit Entwurf je Betrieb — Nachweis, Einschalten, Migration; nur Leitung (schaltet) und Planung (sieht). */}
+      {sitz.mandant && sitz.rolle !== "betreiber" && <EntwurfsmodellSteuerung sitz={sitz} akt={akt} />}
       {sitz.mandant && sitz.rolle !== "betreiber" && SP.angemeldet() && <Governance sitz={sitz} />}
       {sitz.mandant && sitz.rolle !== "betreiber" && <PlanerSteuerung sitz={sitz} akt={akt} />}
 

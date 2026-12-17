@@ -430,7 +430,8 @@ describe("Nr. 5: Hinweis jenseits des Fensters, Grenzen der Migration", () => {
 describe("dunkel: ohne Schalter antwortet keine Aktion, ohne zu lesen", () => {
   it("entwurfsmodell-aus für Trockenlauf, Bestätigung und Rückweg", async () => {
     const falle = new Proxy({}, { get: () => () => { throw new Error("gelesen"); } });
-    for (const an of [false, undefined]) {
+    /* Ohne Parameter gilt die Konstante (seit 17.12.2026 true); aus ist jeder Wert außer genau true. */
+    for (const an of [false, null, "true", 1, 0]) {
       expect((await migrationAktion({ store: falle, sitzung: S("x"), rumpf: {}, jetzt: JETZT }, an)).daten.code).toBe("entwurfsmodell-aus");
       expect((await migrationAktion({ store: falle, sitzung: S("x"), rumpf: { bestaetigt: true, monate: [] }, jetzt: JETZT }, an)).daten.code).toBe("entwurfsmodell-aus");
       expect((await migrationRueckwegAktion({ store: falle, sitzung: S("x"), rumpf: { bestaetigt: true }, jetzt: JETZT }, an)).daten.code).toBe("entwurfsmodell-aus");

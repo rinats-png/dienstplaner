@@ -133,8 +133,8 @@ describe("M-12 (a): Zusage ohne Version — die Zelle direkt, Status und Einspri
     expect(m.veroeffentlichung).toEqual(vor.veroeffentlichung);
     expect(e.spur).toBe("Einsatz zugesagt · Monat 2099-06 · ohne Version · Rolle mitarbeiter");
   });
-  it("ohne Schalter: auch im Monat mit Version direkt, keine neue Version (der versionsbezogene Teil bleibt dunkel)", async () => {
-    for (const an of [false, undefined]) {
+  it("ohne Schalter (Parameter false, Notaus; ohne Parameter gilt die Konstante, seit 17.12.2026 true): auch im Monat mit Version direkt, keine neue Version (der versionsbezogene Teil bleibt dunkel)", async () => {
+    for (const an of [false]) {
       const r = await raum([betrieb()]);
       const { e, m, vor } = await direkt(r, "r1", an);
       expect(e.daten).toMatchObject({ ok: true, version: 0, aenderungen: 1, mitteilungen: 1 });

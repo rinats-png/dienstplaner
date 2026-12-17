@@ -47,36 +47,40 @@ describe("P18-1 Schalter: nur die Code-Konstante", () => {
   const gemerkt = { ...process.env };
   afterEach(() => { for (const k of Object.keys(process.env)) if (!(k in gemerkt)) delete process.env[k]; Object.assign(process.env, gemerkt); });
 
-  it("die Konstante ist false und steht wörtlich so im Quelltext (Gate G3 liest diese Zeile)", () => {
-    expect(ENTWURFSMODELL_AN).toBe(false);
-    expect(/\bENTWURFSMODELL_AN\s*=\s*([^;\n]+)/.exec(QUELLE)?.[1].trim()).toBe("false");
+  it("die Konstante ist true (seit 17.12.2026, Betreiberfreigabe) und steht wörtlich so im Quelltext (Gate G3 liest diese Zeile)", () => {
+    expect(ENTWURFSMODELL_AN).toBe(true);
+    expect(/\bENTWURFSMODELL_AN\s*=\s*([^;\n]+)/.exec(QUELLE)?.[1].trim()).toBe("true");
   });
 
-  it("Konstante aus: der Betrieb mit aktiv = true wirkt nicht", () => {
+  it("Konstante an wirkt nur mit der Marke des Betriebs: ohne aktiv = true nichts; mit dem Schalterparameter false (Notaus) wirkt auch die Marke nicht", () => {
     const m = betrieb({ einstellungen: { entwurfsmodell: { aktiv: true, am: "2027-01-01T00:00:00Z", von: "p-l1" } } });
-    expect(entwurfsmodellAktiv(m)).toBe(false);
+    expect(entwurfsmodellAktiv(m)).toBe(true);
+    expect(entwurfsmodellAktiv(m, false)).toBe(false);
+    expect(entwurfsmodellAktiv(betrieb({ einstellungen: {} }))).toBe(false);
+    expect(entwurfsmodellAktiv(betrieb({ einstellungen: { entwurfsmodell: { aktiv: false } } }))).toBe(false);
   });
 
-  it("Pflicht-Mutation: Umgebung schaltet nicht ein (keine Variable, kein Wert)", () => {
+  it("Pflicht-Mutation: Umgebung ändert nichts (keine Variable, kein Wert) — weder ein noch aus", () => {
     const m = betrieb({ einstellungen: { entwurfsmodell: { aktiv: true } } });
     for (const k of ["CENTRIC_ENTWURFSMODELL", "CENTRIC_ENTWURFSMODELL_AN", "ENTWURFSMODELL_AN", "CENTRIC_ENTWURF", "CENTRIC_WP23"])
-      for (const w of ["true", "1", "an"]) { process.env[k] = w; expect(entwurfsmodellAktiv(m)).toBe(false); }
+      for (const w of ["true", "1", "an", "false", "0", "aus"]) { process.env[k] = w; expect(entwurfsmodellAktiv(m)).toBe(true); expect(entwurfsmodellAktiv(m, false)).toBe(false); }
     expect(QUELLE).not.toMatch(/process\.env|import\.meta\.env|globalThis|process\.argv/);
   });
 
   it("nur ein echtes true als Schalterwert, und nur zusammen mit aktiv === true am Betrieb", () => {
     const an = betrieb({ einstellungen: { entwurfsmodell: { aktiv: true } } });
     expect(entwurfsmodellAktiv(an, true)).toBe(true);
-    for (const s of ["true", 1, "1", {}, [], null, undefined]) expect(entwurfsmodellAktiv(an, s)).toBe(false);
+    expect(entwurfsmodellAktiv(an, undefined)).toBe(true);   // ohne Parameter gilt die Konstante (true)
+    for (const s of ["true", 1, "1", {}, [], null, false]) expect(entwurfsmodellAktiv(an, s)).toBe(false);
     for (const a of ["true", 1, null, undefined, false]) expect(entwurfsmodellAktiv(betrieb({ einstellungen: { entwurfsmodell: { aktiv: a } } }), true)).toBe(false);
     expect(entwurfsmodellAktiv(betrieb({ einstellungen: undefined }), true)).toBe(false);
     expect(entwurfsmodellAktiv(null, true)).toBe(false);
   });
 
-  it("RELEASE-UNFERTIG.json führt die Konstante mit Sollwert false", () => {
+  it("RELEASE-UNFERTIG.json führt die Konstante mit Sollwert true", () => {
     const u = JSON.parse(readFileSync(path.join(WURZEL, "docs/acc45/RELEASE-UNFERTIG.json"), "utf8"));
     const k = u.funktionen.flatMap((f) => f.quelltextKonstanten || []).find((x) => x.name === "ENTWURFSMODELL_AN");
-    expect(k).toEqual({ datei: "server/lib/entwurfsmodell.mjs", name: "ENTWURFSMODELL_AN", sollWert: "false" });
+    expect(k).toEqual({ datei: "server/lib/entwurfsmodell.mjs", name: "ENTWURFSMODELL_AN", sollWert: "true" });
   });
 });
 

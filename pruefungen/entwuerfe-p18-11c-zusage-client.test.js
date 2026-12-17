@@ -49,7 +49,7 @@ function kontext(m) {
 const OK = { status: 200, daten: { ok: true, geschrieben: true, ym: "2099-05", version: 0, aenderungen: 1, mitteilungen: 0 } };
 
 describe("beantworteEinsatz über den Server (M-12 (a))", () => {
-  it("der Schalter ist aus — und trotzdem geht es über den Server", () => { expect(SCHALTER).toBe(false); });
+  it("der Schalter ist an (seit 17.12.2026) — der Weg über den Server gilt unabhängig vom Schalter (M-12 (a))", () => { expect(SCHALTER).toBe(true); });
   it("Pflicht-Mutation: Zusage → POST einsatz-zusagen, kein PUT, nachladen, Erfolg erst nach der Antwort", async () => {
     const k = kontext(betrieb());
     let antworten;

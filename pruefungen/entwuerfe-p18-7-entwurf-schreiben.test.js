@@ -278,9 +278,9 @@ describe("P18-7 Absagen ohne Schreiben", () => {
     expect(e.daten.code).toBe("keine-berechtigung");
   });
 
-  it("Schalter aus: entwurfsmodell-aus ohne zu lesen", async () => {
+  it("Schalter aus (Parameter false): entwurfsmodell-aus ohne zu lesen", async () => {
     const store = { get: () => { throw new Error("gelesen"); }, getWithMetadata: () => { throw new Error("gelesen"); }, setJSON: () => { throw new Error("geschrieben"); } };
-    const e = await entwurfSchreibenAktion({ store, sitzung: PL("x"), rumpf: { ym: YM }, jetzt: JETZT });
+    const e = await entwurfSchreibenAktion({ store, sitzung: PL("x"), rumpf: { ym: YM }, jetzt: JETZT }, false);
     expect(e.daten.code).toBe("entwurfsmodell-aus");
   });
 });

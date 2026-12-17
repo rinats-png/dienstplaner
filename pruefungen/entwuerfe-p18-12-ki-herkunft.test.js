@@ -2,7 +2,7 @@
    P18-12 — Intelligence im Entwurfsmodell (docs/acc45/P18-SCHNITT.md, Review W10 I-o)
    Über den echten Handler (daten.mjs): Planvorschlag (planer-vorschlag/-uebernahme/-rueckgaengig) und Verbessern
    (planer-verbessern/-uebernahme/-rueckgaengig) in einem Monat mit Version, Entwurfsmodell an (nur in diesem Testprozess über den
-   Prüfhaken von planer-entwurfsziel.mjs; die Konstante im Code bleibt aus).
+   Prüfhaken von planer-entwurfsziel.mjs; die Konstante im Code ist seit 17.12.2026 an).
    - Pflicht-Mutation: Intelligence schreibt nie `abweichungen` in einem Monat mit Version — nur Entwurfszellen; die Herkunft
      (centric-vorschlag bzw. centric-verbessern) setzt der Server; ein Herkunftsfeld im Rumpf wird abgewiesen (400), nichts geschrieben.
    - Pflicht-Mutation: Rückgängig greift nach einer Veröffentlichung nicht (monat-veroeffentlicht, nichts geschrieben).
@@ -150,8 +150,8 @@ const veroeffentlicht = (m) => {
 const MONAT_VEROEFFENTLICHT = { status: 409, code: "monat-veroeffentlicht", hinweis: "entwurfsweg" };
 
 describe("P18-12 Planvorschlag im Monat mit Version", { timeout: 300000 }, () => {
-  it("Grundlage: die Konstante bleibt aus; nur der Prüfhaken schaltet hier", () => {
-    expect(ENTWURFSMODELL_AN).toBe(false);
+  it("Grundlage: die Konstante ist an (17.12.2026); der Prüfhaken überstimmt sie nur hier, in beide Richtungen", () => {
+    expect(ENTWURFSMODELL_AN).toBe(true);
     Z._pruefhaken.an = true;
     expect(Z.entwurfsziel(vorschlagBetrieb().mandanten[0], YM)).toEqual({ version: 1 });
     expect(Z.entwurfsziel(vorschlagBetrieb().mandanten[0], "2027-01")).toBeNull();

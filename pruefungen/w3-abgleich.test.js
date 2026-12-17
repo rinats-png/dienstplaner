@@ -501,15 +501,31 @@ describe("P18-10: EntwurfAnsicht im Monatsplan eingehängt", () => {
     return renderToStaticMarkup(h(MP.Monatsplan, { sitz, ym: YM, setYm() {}, oeffneTag() {}, akt, schmal: false,
       ...(mitEntwurf ? { entwurf: h(EA.EntwurfAnsicht, { sitz, ym: YM, kontext: {} }) } : {}) }));
   };
-  it("ohne Schalter: byte-gleich mit und ohne Einhängung, auch im markierten Betrieb; „Plan freigeben“ bleibt", async () => {
+  it("ohne Schalter (Notaus, Konstante per vi.doMock false; im Code seit 17.12.2026 true): byte-gleich mit und ohne Einhängung, auch im markierten Betrieb; „Plan freigeben“ bleibt", async () => {
+    vi.resetModules();
+    vi.doMock("../server/lib/entwurfsmodell.mjs", async (original) => ({ ...(await original()), ENTWURFSMODELL_AN: false }));
+    try {
+      const MP = await import("../src/ansichten/monatsplan.jsx");
+      const EA = await import("../src/komponenten/entwurfsansicht.jsx");
+      for (const m of [lindenhof(), markiert(lindenhof())]) {
+        const ohne = zeige(MP, EA, m, false);
+        expect(zeige(MP, EA, m, true)).toBe(ohne);
+        expect(ohne).toMatch(/(Plan|Erneut) freigeben/);
+        expect(ohne).not.toContain("Entwurf ·");
+      }
+    } finally {
+      vi.doUnmock("../server/lib/entwurfsmodell.mjs");
+      vi.resetModules();
+    }
+  });
+  it("ohne Marke des Betriebs (Konstante im Code an): byte-gleich mit und ohne Einhängung; „Plan freigeben“ bleibt", async () => {
     const MP = await import("../src/ansichten/monatsplan.jsx");
     const EA = await import("../src/komponenten/entwurfsansicht.jsx");
-    for (const m of [lindenhof(), markiert(lindenhof())]) {
-      const ohne = zeige(MP, EA, m, false);
-      expect(zeige(MP, EA, m, true)).toBe(ohne);
-      expect(ohne).toMatch(/(Plan|Erneut) freigeben/);
-      expect(ohne).not.toContain("Entwurf ·");
-    }
+    const m = lindenhof();   // ein Betrieb für beide Aufrufe (der Beispielbestand ist je Aufruf anders gewürfelt)
+    const ohne = zeige(MP, EA, m, false);
+    expect(zeige(MP, EA, m, true)).toBe(ohne);
+    expect(ohne).toMatch(/(Plan|Erneut) freigeben/);
+    expect(ohne).not.toContain("Entwurf ·");
   });
   it("mit Schalter und Marke: EntwurfAnsicht unter der Freigabeleiste, FreigabeKnopf ausgeblendet; ohne Marke wie bisher", async () => {
     vi.resetModules();

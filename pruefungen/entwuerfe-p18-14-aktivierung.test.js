@@ -94,7 +94,7 @@ describe("Mitbestimmungsnachweis je Betrieb", () => {
     expect((await nachweis(r, BR, S(r, "leitung", "l1", { zweifaktor: undefined }))).daten.code).toBe("zweiter-faktor-noetig");
     for (const s of [S(r, "planer", "p1"), S(r, "mitarbeiter", "a1"), S(r, "leitung", "l1", { demo: true }), S(r, "leitung", "l1", { nurSicherung: true }), S(r, "leitung", null)])
       expect((await nachweis(r, BR, s)).daten.code).toBe("keine-berechtigung");
-    for (const an of [false, undefined, "true"])
+    for (const an of [false, null, "true", 1])   // ohne Parameter gilt die Konstante (seit 17.12.2026 true)
       expect((await nachweisAktion({ store: laden(), sitzung: S(r), rumpf: BR, jetzt: JETZT }, an)).daten.code).toBe("entwurfsmodell-aus");
     expect((await nachweis(r, { ...BR, hinweisGelesen: false })).daten.code).toBe("nachweis-ungueltig");
     expect((await lesen(r)).einstellungen.mitbestimmungsnachweis).toBeUndefined();
@@ -188,7 +188,7 @@ describe("Aktivierung je Betrieb", () => {
       expect((await aktivieren(r, AN(), s)).daten.code).toBe("keine-berechtigung");
     expect((await aktivieren(r, AN(), S(r, "leitung", "l1", { zweifaktor: false }))).daten.code).toBe("zweiter-faktor-noetig");
     expect((await aktivieren(r, { aktion: "zuruecknehmen" }, S(r, "leitung", "l1", { zweifaktor: false }))).daten.code).toBe("zweiter-faktor-noetig");
-    for (const an of [false, undefined]) expect((await aktivierungAktion({ store: laden(), sitzung: S(r), rumpf: AN(), jetzt: JETZT }, an)).daten.code).toBe("entwurfsmodell-aus");
+    for (const an of [false, null, "true", 1]) expect((await aktivierungAktion({ store: laden(), sitzung: S(r), rumpf: AN(), jetzt: JETZT }, an)).daten.code).toBe("entwurfsmodell-aus");
     expect(betriebMarkiert(await lesen(r))).toBe(false);
   });
   it("daten.mjs: beide Wege nur mit der Konstante, frische Sitzung vor der Bremse", () => {

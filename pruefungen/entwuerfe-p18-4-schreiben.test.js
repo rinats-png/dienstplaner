@@ -168,9 +168,9 @@ describe("P18-4 Schreiben", () => {
     expect((await los(r, m0)).status).toBe(200);
   });
 
-  it("Schalter aus: entwurfsmodell-aus, auch mit bestaetigt, ohne zu lesen", async () => {
+  it("Schalter aus (Parameter false): entwurfsmodell-aus, auch mit bestaetigt, ohne zu lesen", async () => {
     const store = { get: () => { throw new Error("gelesen"); }, getWithMetadata: () => { throw new Error("gelesen"); }, setJSON: () => { throw new Error("geschrieben"); } };
-    const e = await veroeffentlichenAktion({ store, sitzung: PL("x"), rumpf: { bestaetigt: true }, jetzt: JETZT });
+    const e = await veroeffentlichenAktion({ store, sitzung: PL("x"), rumpf: { bestaetigt: true }, jetzt: JETZT }, false);
     expect(e.daten.code).toBe("entwurfsmodell-aus");
   });
 });

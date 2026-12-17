@@ -1,7 +1,7 @@
 /* ==========================================================================
    P18-13 (WP-23 Option C, T9): Testumgebung des Entwurfsmodells für die Browser-E2E (e2e/entwurf-*.mjs). Ohne Browser. Geprüft:
-     A  Im Code bleibt ENTWURFSMODELL_AN false (Gate G3); die Testumgebung ändert die Quelle auf der Platte nicht.
-     B  schalterQuelleAnheben ersetzt genau die eine Zeile, fail closed bei veränderter Quelle; nur entwurfsmodell.mjs wird erkannt.
+     A  Im Code steht ENTWURFSMODELL_AN auf true (Sollwert seit 17.12.2026, Gate G3); die Testumgebung ändert die Quelle auf der Platte nicht.
+     B  schalterQuelleAnheben lässt die eingeschaltete Zeile unverändert, ersetzt die ältere Zeile false genau einmal, fail closed bei veränderter Quelle; nur entwurfsmodell.mjs wird erkannt.
      C  Voraussetzungen des Test-Einstiegs: jede einzeln fail closed (production, Marker, Ablage, Ordner, Markerdatei); Serverumgebung
         ohne Schalter des Aufrufers; eigener Port und eigenes Seed-Präfix.
      D  Kein Produktionsweg kennt die Testumgebung (server/, src/, server.mjs, vite.config.js, Dockerfile, Workflows, Skripte); e2e/
@@ -28,24 +28,28 @@ const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const lies = (p) => readFileSync(path.join(WURZEL, p), "utf8");
 const QUELLE = lies("server/lib/entwurfsmodell.mjs");
 
-describe("A: Schalter im Code aus", () => {
-  it("ENTWURFSMODELL_AN ist false, die Zeile steht genau einmal da", () => {
-    expect(E.ENTWURFSMODELL_AN).toBe(false);
-    expect(QUELLE.split(SCHALTER_AUS).length - 1).toBe(1);
-    expect(QUELLE).not.toContain(SCHALTER_AN);
+describe("A: Schalter im Code an (Sollwert seit 17.12.2026)", () => {
+  it("ENTWURFSMODELL_AN ist true, die Zeile steht genau einmal da", () => {
+    expect(E.ENTWURFSMODELL_AN).toBe(true);
+    expect(QUELLE.split(SCHALTER_AN).length - 1).toBe(1);
+    expect(QUELLE).not.toContain(SCHALTER_AUS);
   });
 });
 
 describe("B: Austausch der Schalterzeile", () => {
-  it("ersetzt genau die eine Zeile, sonst nichts", () => {
-    const neu = schalterQuelleAnheben(QUELLE);
-    expect(neu).toBe(QUELLE.replace(SCHALTER_AUS, SCHALTER_AN));
-    expect(neu.length).toBe(QUELLE.length - 1);   // "true" statt "false"
+  it("die eingeschaltete Quelle bleibt unverändert; die ältere Zeile false wird genau einmal ersetzt, sonst nichts", () => {
+    expect(schalterQuelleAnheben(QUELLE)).toBe(QUELLE);
+    const alt = QUELLE.replace(SCHALTER_AN, SCHALTER_AUS);
+    expect(alt).not.toBe(QUELLE);
+    const neu = schalterQuelleAnheben(alt);
+    expect(neu).toBe(QUELLE);
+    expect(neu.length).toBe(alt.length - 1);   // "true" statt "false"
   });
   it("fail closed bei veränderter Quelle", () => {
-    expect(() => schalterQuelleAnheben(QUELLE.replace(SCHALTER_AUS, ""))).toThrow(/0-mal/);
-    expect(() => schalterQuelleAnheben(QUELLE + `\n${SCHALTER_AUS}`)).toThrow(/2-mal/);
-    expect(() => schalterQuelleAnheben(`${SCHALTER_AUS}\n${SCHALTER_AN}`)).toThrow(/eingeschaltet/);
+    expect(() => schalterQuelleAnheben(QUELLE.replace(SCHALTER_AN, ""))).toThrow(/0-mal/);
+    expect(() => schalterQuelleAnheben(QUELLE + `\n${SCHALTER_AN}`)).toThrow(/2-mal|eingeschaltet/);
+    expect(() => schalterQuelleAnheben(QUELLE.replace(SCHALTER_AN, `${SCHALTER_AUS}\n${SCHALTER_AN}`))).toThrow(/eingeschaltet/);
+    expect(() => schalterQuelleAnheben(`${SCHALTER_AUS}\n${SCHALTER_AUS}`)).toThrow(/2-mal/);
   });
   it("erkennt nur server/lib/entwurfsmodell.mjs", () => {
     const ziel = path.join(WURZEL, "server", "lib", "entwurfsmodell.mjs");
@@ -240,7 +244,7 @@ describe("G: Nr. 3 — kein Haken im Produktionsbild, keine Aktivierung durch ö
       Einstieg/Haken etwas anderes als den Lade-Haken beim Prozessstart anbieten. */
   const aktivierbar = ({ schalter, einstieg, haken, produktion }) => {
     const f = [];
-    if (schalter.split("export const ENTWURFSMODELL_AN = false;").length !== 2) f.push("Schalterzeile");
+    if (schalter.split("export const ENTWURFSMODELL_AN = true;").length !== 2) f.push("Schalterzeile");
     if (/process\.env|globalThis|import\.meta\.env/.test(schalter)) f.push("Schalter liest Umgebung");
     if (/^export\b/m.test(einstieg)) f.push("Einstieg exportiert");
     if ((haken.match(/^export\b/gm) || []).length !== 1 || !/^export async function load\(url, context, nextLoad\)/m.test(haken)) f.push("Haken bietet mehr als load");
@@ -264,7 +268,7 @@ describe("G: Nr. 3 — kein Haken im Produktionsbild, keine Aktivierung durch ö
   it("Mutationsproben: Umgebungsschalter, Import aus e2e/, Export im Einstieg, zweite Funktion im Haken werden erkannt", () => {
     const q = echt();
     const mit = (ueber) => aktivierbar({ ...q, ...ueber });
-    expect(mit({ schalter: q.schalter.replace("export const ENTWURFSMODELL_AN = false;",
+    expect(mit({ schalter: q.schalter.replace("export const ENTWURFSMODELL_AN = true;",
       'export const ENTWURFSMODELL_AN = process.env.CENTRIC_ENTWURF === "true";') })).toContain("Schalter liest Umgebung");
     expect(mit({ schalter: `${q.schalter}\nconst x = process.env.X;` })).toContain("Schalter liest Umgebung");
     expect(mit({ produktion: [...q.produktion, ["server/funktionen/x.mjs", 'import "../../e2e/entwurf-testfreigabe.mjs";']] }))

@@ -140,8 +140,8 @@ describe("P18-3 Prüfung: Absagen", () => {
     (() => { const x = betrieb(); x.entwurfAbweichungen["a1|2099-05-21"] = zelle("krank", "F"); x.entwuerfe[YM].entwurf = entwurfZellenHash(x, YM); return x; })(),
     (() => { const x = betrieb(); x.entwurfAbweichungen["a1|2099-05-21"] = zelle("krank", "F"); return rumpf(m, { entwurf: entwurfZellenHash(x, YM) }); })());
 
-  it("Schalter aus (Standard): entwurfsmodell-aus, auch für berechtigte Sitzungen und aktivierte Betriebe", () => {
-    expect(veroeffentlichungPruefen(m, rumpf(m), { sitzung: PL, heute: HEUTE })).toEqual({ status: 409, daten: { ok: false, code: "entwurfsmodell-aus" } });
+  it("Schalter aus (Parameter false; die Vorgabe ist die Konstante, seit 17.12.2026 true): entwurfsmodell-aus, auch für berechtigte Sitzungen und aktivierte Betriebe", () => {
+    expect(veroeffentlichungPruefen(m, rumpf(m), { sitzung: PL, heute: HEUTE }, false)).toEqual({ status: 409, daten: { ok: false, code: "entwurfsmodell-aus" } });
   });
 });
 
@@ -174,13 +174,13 @@ describe("P18-3 Aktion mit Ablage", () => {
     expect(JSON.stringify(nachher.bestand)).toBe(JSON.stringify(vorher.bestand));
   });
 
-  it("Schalter aus: entwurfsmodell-aus, ohne die Ablage zu lesen", async () => {
+  it("Schalter aus (Parameter false): entwurfsmodell-aus, ohne die Ablage zu lesen", async () => {
     const store = { get: () => { throw new Error("gelesen"); }, getWithMetadata: () => { throw new Error("gelesen"); } };
-    const e = await veroeffentlichenAktion({ store, sitzung: PL, rumpf: {}, jetzt: new Date("2099-05-10T10:00:00Z") });
+    const e = await veroeffentlichenAktion({ store, sitzung: PL, rumpf: {}, jetzt: new Date("2099-05-10T10:00:00Z") }, false);
     expect(e).toMatchObject({ status: 409, daten: { ok: false, code: "entwurfsmodell-aus" }, ausgang: "abgewiesen" });
   });
 
-  it("Route dunkel: bei Schalter aus antwortet der Pfad wie ein unbekannter Pfad", async () => {
+  it("Route eingehängt (Konstante an seit 17.12.2026): der Pfad antwortet nicht wie ein unbekannter Pfad; der Auslieferungsstand der Route steht im Quelltext-Test unten", async () => {
     const t = (await sitzungAnlegen({ bestand: R, name: "p1", rolle: "planer", person: "p1", betrieb: 0, mandantId: "m1", einheit: null }, 3600000)).token;
     const frage = async (pfad) => {
       const a = await daten(new Request(`http://${WIRT}/api/${pfad}`, { method: "POST",
@@ -190,8 +190,9 @@ describe("P18-3 Aktion mit Ablage", () => {
     };
     const echt = await frage("plan-veroeffentlichen");
     const unbekannt = await frage("gibt-es-nicht-p18");
-    expect(echt).toEqual(unbekannt);
-    expect(echt.status).toBe(404);
+    expect(unbekannt.status).toBe(404);
+    expect(echt).not.toEqual(unbekannt);
+    expect(echt.status).not.toBe(404);
   });
 
   it("Quelltext: daten.mjs schaltet die Route nur mit der Konstante frei und übergibt keinen Schalterwert", () => {
