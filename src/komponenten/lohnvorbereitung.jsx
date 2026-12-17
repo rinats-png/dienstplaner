@@ -12,6 +12,7 @@ import { Card, CardHead, Inp, Btn, Sel } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
+import { werName } from "../lib/wer-name.js";
 
 const FELDER = [["nr", "Nummer", 90], ["text", "Bezeichnung", 190], ["quelle", "Quelle", 220], ["gueltigAb", "gültig ab", 140],
   ["gueltigBis", "gültig bis", 140]];
@@ -57,7 +58,7 @@ export function LohnartenEditor({ m, akt, darf }) {
                   {offen === k && verlauf.slice().reverse().map((v, i) => (
                     <div key={i} style={{ fontSize: 12, color: C.dim, marginTop: 4 }}>
                       bis {zeit(v.bis)}: {v.nr} {v.text}{v.quelle ? ` · ${v.quelle}` : " · Startwert"}
-                      {v.geaendertVon && v.geaendertVon.name ? ` · geändert von ${v.geaendertVon.name}` : ""}</div>))}
+                      {werName(m, v.geaendertVon) ? ` · geändert von ${werName(m, v.geaendertVon)}` : ""}</div>))}
                 </td>
               </tr>);
           })}

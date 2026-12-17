@@ -19,6 +19,7 @@ import { Monatsabschluss } from "../src/ansichten/monatsabschluss.jsx";
 import { W185_DATEI, W185_BASIS, W185_BASIS_BLOB, ohneW185Loeschung } from "./w185-nachtrag.mjs";
 import { ohneUngeprueftKennzeichnung } from "./ist-ungeprueft-nachtrag.mjs";   // 14.12.: Kennzeichnung ungeprüfter Ist-Zeiten, zuerst zurückgerechnet
 import { ohneW205 } from "./w205-nachtrag.mjs";
+import { ohneNutzerablaeufe2 } from "./nutzerablaeufe-2-nachtrag.mjs";   // 17.12.: Verlauf des Monats nennt Ereignis und Person (Kommentar dort), zuerst zurückgerechnet
 import { ohneGdB3 } from "./wp19-gdb3-nachtrag.mjs";
 
 const JETZT = new Date("2026-11-05T09:00:00.000Z");
@@ -72,7 +73,7 @@ describe("W185: Anzeige des Verlaufsereignisses `loeschung`", () => {
 
   it("Nachtrag: die Rückrechnung ergibt die gepinnte Datei vor W185 byte-gleich", () => {
     const jetzt = readFileSync(new URL(`../${W185_DATEI}`, import.meta.url), "utf8");
-    const rueck = ohneW185Loeschung(W185_DATEI, ohneW205(W185_DATEI, ohneGdB3(W185_DATEI, ohneUngeprueftKennzeichnung(W185_DATEI, jetzt))));   // GD-B3 und W205 davor zurückgerechnet
+    const rueck = ohneW185Loeschung(W185_DATEI, ohneW205(W185_DATEI, ohneGdB3(W185_DATEI, ohneUngeprueftKennzeichnung(W185_DATEI, ohneNutzerablaeufe2(W185_DATEI, jetzt)))));   // GD-B3 und W205 davor zurückgerechnet
     expect(blobKennung(rueck)).toBe(W185_BASIS_BLOB);                            // byte-gleich, ohne Verlauf prüfbar
     const basis = basisAusVerlauf(W185_BASIS, W185_DATEI);                        // mit Verlauf zusätzlich: Pin = Basis
     if (basis !== null) { expect(blobKennung(basis)).toBe(W185_BASIS_BLOB); expect(rueck).toBe(basis); }
