@@ -16,6 +16,7 @@ import { n1, sgn, sgnIst, n1Ist } from "../lib/format.js";
 import { UngeprueftHinweis } from "../komponenten/ungeprueft-hinweis.jsx";
 import { KontoVerlaufTabelle } from "../komponenten/zeitkonten.jsx";
 import { PersonStammdaten } from "../komponenten/stammdaten-person.jsx";
+import { PersonZugang } from "../komponenten/person-zugang.jsx";
 import { ISTDATEN_TEXT, stundenText, pruefHinweis, pruefFallText, vormonateMitPruefung } from "../istdaten.js";
 import { C } from "../farben.js";
 import { Icon } from "../gestalt/icons.jsx";
@@ -188,6 +189,8 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
       </>)}
 
       <PersonStammdaten key={`stamm-${p.id}`} sitz={sitz} m={m} p={p} akt={akt} onOffen={setStammOffen} />
+
+      <PersonZugang key={`zugang-${p.id}`} sitz={sitz} p={p} />
 
       <UrlaubsfristenKarte key={p.id} sitz={sitz} m={m} p={p} akt={akt} onOffen={setFristenOffen} />
 

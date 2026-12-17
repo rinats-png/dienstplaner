@@ -179,6 +179,19 @@ export const HANDBUCH = [
         pruefen: "Die Übersicht zeigt je Einheit und Qualifikation, wie viele Personen sie haben. Rot bedeutet: weniger, als je Dienst gefordert sind.",
         merke: "Die Engpassanzeige der Übersicht ist eine der nützlichsten Ansichten überhaupt — sie zeigt, wo ein einziger Ausfall den Betrieb lahmlegt.",
       },
+      {
+        titel: "Stammdaten und Zugang einer Person",
+        text: "Namen, Funktion und Personalnummer lassen sich nach dem Anlegen ändern; den Zugang richtet die Organisationsleitung von der Person aus ein.",
+        schritte: [
+          "Team → Personal → Person öffnen → Stammdaten: Vorname, Nachname, Funktion und Personalnummer ändern, dann „Stammdaten speichern“. "
+            + "Das dürfen Leitung und Planung; die Daten einer Leitung ändert nur eine Leitung. Die E-Mail-Adresse ändert die Person selbst unter Einstellungen.",
+          "Die Personalnummer ist je Betrieb einmalig und kommt in die Lohnausgabe. Eine vergebene Nummer lässt sich ändern, aber nicht leeren; frühere Nummern vermerkt der Server.",
+          "Zugang (nur Organisationsleitung): in der Personalakte unter „Zugang dieser Person“ den Stand sehen, eine Einladung ausstellen, eine offene Einladung widerrufen "
+            + "oder den daraus entstandenen Zugang sperren. Der Code erscheint nur einmal, direkt nach dem Ausstellen.",
+        ],
+        pruefen: "Die Personalliste zeigt den neuen Namen; Prüfung → Abrechnungsdaten und die Lohnausgabe führen die Person mit ihrer Personalnummer.",
+        merke: "Eine Einladung ist ein Inhaberschlüssel: nur der Person selbst geben. Kam der Code nicht an, den Zugang sperren und neu einladen.",
+      },
     ],
   },
 

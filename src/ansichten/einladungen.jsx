@@ -207,9 +207,31 @@ export function ZweiteLeitung({ werte, onAendern, eigenerCodeNoetig = false, fue
     </fieldset>);
 }
 
-export function Einladungen({ sitz, api = SP }) {
-  const personen = einladbarePersonen(sitz);
-  const [wahl, setWahl] = useState("");
+/** Zugangsstand einer Person aus der Zugangsliste (Personalakte). null: noch nicht geladen oder nicht lesbar. */
+export function ZugangDerPerson({ zugaenge }) {
+  if (!Array.isArray(zugaenge)) return null;
+  if (!zugaenge.length)
+    return <p className="leise" data-zugang-person="keiner" style={{ margin: "0 0 12px" }}>Diese Person hat noch keinen Zugang. Eine Einladung stellt ihn aus.</p>;
+  return (
+    <ul data-zugang-person="" style={{ margin: "0 0 12px", paddingLeft: 18, fontSize: 13.5, lineHeight: 1.6 }}>
+      {zugaenge.map((z, i) => (
+        <li key={i} data-stand={z.stand} data-art={z.art}>
+          {ZUGANG_ART[z.art] || z.art} · {ZUGANG_STAND[z.stand] || z.stand}
+          {z.entzogen ? " · entzogen" : ""}{z.selbstGesperrt ? " · selbst gesperrt" : ""}
+          {z.gesperrtAm ? ` (${bisText(Date.parse(z.gesperrtAm))})` : ""}
+          {z.art === "einladung" && z.bis ? ` · gültig bis ${bisText(z.bis)}` : ""}
+          {z.seit ? ` · seit ${bisText(Date.parse(z.seit))}` : ""}
+          {z.ohneWirkung ? " · ohne Wirkung: Person nicht aktiv oder Zugang ruht nach einer Sperre" : ""}</li>))}
+    </ul>);
+}
+
+/* `personId`: dieselbe Maske für genau eine Person (Personalakte > Zugang): Die Person ist gewählt, die Liste zeigt nur ihre
+   Einladungen, dazu steht ihr Zugangsstand aus der Zugangsliste. Wer einladen darf, entscheidet weiter der Server. */
+export function Einladungen({ sitz, api = SP, personId = null }) {
+  const einzeln = personId !== null && personId !== undefined && personId !== "";
+  const personen = einladbarePersonen(sitz).filter((p) => !einzeln || String(p.id) === String(personId));
+  const [wahl, setWahl] = useState(einzeln ? String(personId) : "");
+  const [zugaenge, setZugaenge] = useState(null);       // nur einzeln: Zugangsstand dieser Person
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState(null);
   const [ergebnis, setErgebnis] = useState(null);
@@ -221,6 +243,10 @@ export function Einladungen({ sitz, api = SP }) {
   const [zweit, setZweit] = useState(null);             // null: der Server verlangt keine zweite Leitung
 
   const laden = async () => {
+    if (api.zugangsliste && einzeln) {
+      try { const d = await api.zugangsliste(); setZugaenge((d.zugaenge || []).filter((z) => z.person && String(z.person.id) === String(personId))); }
+      catch { setZugaenge(null); }
+    }
     if (!api.einladungenListe) return;
     try { setListe(await api.einladungenListe()); } catch { /* die Liste ist Komfort */ }
   };
@@ -274,6 +300,7 @@ export function Einladungen({ sitz, api = SP }) {
       const r = await api.zugangSperren({ einladung: e.id });
       setHinweis(r && r.gesperrt ? "Zugang gesperrt. Du kannst die Person jetzt neu einladen."
         : "Kein Zugang gesperrt — vielleicht war er schon gesperrt.");
+      if (einzeln) laden();
     } catch (x) { setFehler(String((x && x.message) || x)); }
     finally { setLaeuft(false); }
   };
@@ -281,19 +308,20 @@ export function Einladungen({ sitz, api = SP }) {
   const link = ergebnis && typeof window !== "undefined" ? einladungsLink(window.location.origin, ergebnis.einladung) : null;
 
   return (
-    <Card style={{ marginTop: 16 }}>
-      <CardHead>Zugang einladen</CardHead>
+    <Card style={{ marginTop: 16 }} data-einladung-person={einzeln ? String(personId) : undefined}>
+      <CardHead>{einzeln ? "Zugang dieser Person" : "Zugang einladen"}</CardHead>
       <div style={{ padding: "16px 24px 20px" }}>
+      {einzeln && <ZugangDerPerson zugaenge={zugaenge} />}
       <p style={{ fontSize: 13.5, color: C.dim, lineHeight: 1.6, margin: "0 0 12px", maxWidth: "70ch" }}>
         Eine Person aus der Personalliste einladen. Sie löst die Einladung auf der Anmeldeseite ein (oder öffnet den
         Link) und bekommt dabei ihren persönlichen Zugangscode — mit der Rolle, die in der Personalliste steht.
         Die Einladung gilt sieben Tage und genau einmal. Wer sie hat, kann sie einlösen: nur der Person selbst geben.</p>
       <div style={{ display: "flex", gap: 9, flexWrap: "wrap", alignItems: "center" }}>
-        <Sel value={wahl} onChange={(e) => { setWahl(e.target.value); setFaktorcode(null); setZweit(null); }} aria-label="Person für die Einladung">
+        {!einzeln && <Sel value={wahl} onChange={(e) => { setWahl(e.target.value); setFaktorcode(null); setZweit(null); }} aria-label="Person für die Einladung">
           <option value="">Person wählen …</option>
           {personen.map((p) => (
             <option key={p.id} value={p.id}>{personName(p)} · {ROLLENBEZEICHNUNG[p.rolle] || p.rolle}</option>))}
-        </Sel>
+        </Sel>}
         {frage && (
           <Inp type={BESTAETIGUNG[frage].typ} value={antwort} onChange={(e) => setAntwort(e.target.value)}
             aria-label={BESTAETIGUNG[frage].label} placeholder={BESTAETIGUNG[frage].label} autoComplete="off" />)}
@@ -332,7 +360,8 @@ export function Einladungen({ sitz, api = SP }) {
         </div>)}
       {faktorcode && <FaktorcodeErgebnis ergebnis={faktorcode} onVerbergen={() => setFaktorcode(null)} />}
       {hinweis && <p role="status" className="leise">{hinweis}</p>}
-      {liste && <EinladungsListe liste={liste.einladungen} neu={liste.neuEingeloest} onWiderrufen={widerrufen}
+      {liste && <EinladungsListe liste={einzeln ? (liste.einladungen || []).filter((e) => e.person && String(e.person.id) === String(personId)) : liste.einladungen}
+        neu={einzeln ? 0 : liste.neuEingeloest} onWiderrufen={widerrufen}
         onSperren={api.zugangSperren ? sperren : null} laeuft={laeuft} />}
       </div>
     </Card>);
