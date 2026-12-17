@@ -347,6 +347,7 @@ export function uebernahmePruefen(m, ym, vorschlag, auswahl, kontext) {
       const budget = neuesVorgabenBudget();
       const opt = { vorgabenBudget: budget, vorgabenAutomatisch: true };
       const quoteInfo = fachkraftQuoteDienste(m);
+      const ohneAb = { ...neuAb };
       a.eintraege.forEach((e, index) => {
         const p = m.personen.find((x) => x && x.id === e.personId);
         const da = m.dienstarten.find((x) => x && x.id === e.dienstId);
@@ -362,14 +363,17 @@ export function uebernahmePruefen(m, ym, vorschlag, auswahl, kontext) {
         if (jetztTag.dienstId || (hat(ab, e.schluessel) && ab[e.schluessel] !== "-")) return weg("schluessel-belegt");
         vorwerte[e.schluessel] = hat(ab, e.schluessel) ? ab[e.schluessel] : null;
         /* Stand ohne diesen Eintrag (übrige Auswahl bleibt): Lücke muss noch bestehen, keine harte Regel. */
-        const ohneAb = { ...neuAb };
+        /* Eine gemeinsame Tabelle statt einer Kopie je Eintrag (bei rund 12 000 Schlüsseln 3 bis 9 ms je Kopie); nur dieser Schlüssel wird
+           zurückgesetzt und am Ende der Runde wieder auf die Auswahl gestellt. Das Standobjekt ist je Eintrag neu (eigener Zwischenspeicher). */
         if (hat(ab, e.schluessel)) ohneAb[e.schluessel] = ab[e.schluessel]; else delete ohneAb[e.schluessel];
-        const ohne = { ...m, abweichungen: ohneAb };
-        const b = besetzung(ohne, e.datum)[da.id];
-        /* Fachkraftquote (nur mit wirkendem Modul): fehlt ohne diesen Eintrag eine Fachkraft zur Quote, besteht die Lücke auch bei voller Kopfzahl. */
-        if (!b || !(b.diff < 0 || b.qualFehlt || (quoteInfo.size > 0 && fachkraftQuoteLuecke(ohne, b, quoteInfo.get(da.id)) > 0))) return weg("keine-luecke");
-        const harte = hindernisBefunde(ohne, p, e.datum, da, opt).filter((x) => x.sperrt || stufeRang(x.stufe) >= 2);
-        if (harte.length) return weg("regel", [...new Set(harte.map((x) => String(x.regel)))].sort());
+        try {
+          const ohne = { ...m, abweichungen: ohneAb };
+          const b = besetzung(ohne, e.datum)[da.id];
+          /* Fachkraftquote (nur mit wirkendem Modul): fehlt ohne diesen Eintrag eine Fachkraft zur Quote, besteht die Lücke auch bei voller Kopfzahl. */
+          if (!b || !(b.diff < 0 || b.qualFehlt || (quoteInfo.size > 0 && fachkraftQuoteLuecke(ohne, b, quoteInfo.get(da.id)) > 0))) return weg("keine-luecke");
+          const harte = hindernisBefunde(ohne, p, e.datum, da, opt).filter((x) => x.sperrt || stufeRang(x.stufe) >= 2);
+          if (harte.length) return weg("regel", [...new Set(harte.map((x) => String(x.regel)))].sort());
+        } finally { ohneAb[e.schluessel] = e.dienstId; }
       });
       if (abgelehnt.length) return nein("eintrag-abgelehnt", { abgelehnt });
       /* Nachprüfung des Planers über die ganze Auswahl (Bestandspersonen/Posten, Vorwärts, Planbefunde, Anheften). */

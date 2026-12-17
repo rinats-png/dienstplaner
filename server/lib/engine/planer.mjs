@@ -290,6 +290,7 @@ export function nachpruefen(m, stand, eigene, vorgabenBudget, o = {}) {
     const amTag = sonntagsArbeit(ohne, p)(d), arbeit = x.arbeit;
     return { arbeitVorher: (t) => (t === d ? amTag : arbeit(t)), neu: x.neu };
   };
+  const ohneAb = stand && stand.abweichungen ? { ...stand.abweichungen } : {};
   for (const e of eigene) {
     const p = m.personen.find((x) => x.id === e.personId);
     const da = m.dienstarten.find((x) => x.id === e.dienstId);
@@ -297,19 +298,25 @@ export function nachpruefen(m, stand, eigene, vorgabenBudget, o = {}) {
     /* Befund 8: wer nicht im Schichtdienst ist, wird nicht automatisch eingeteilt (wie ersatzVorschlaege). */
     if (!p || !da || !stand || !stand.abweichungen || stand.abweichungen[k] !== e.dienstId || anheftungSperrt(anh, e.personId, e.datum)
       || p.imSchichtdienst === false) { durch = false; continue; }
-    const ohne = { ...stand, abweichungen: { ...stand.abweichungen } };
-    if (hat.call(basis, k)) ohne.abweichungen[k] = basis[k]; else delete ohne.abweichungen[k];
-    if (personTag(ohne, p, e.datum).dienstId) { durch = false; continue; }
-    for (const b of hindernisBefunde(ohne, p, e.datum, da, opt)) {
-      if (stufeRang(b.stufe) >= 2) durch = false;
-      if (b.stufe === "recht") gesetz++;
-      if (b.regel === "vorgabeMuss") muss++;
-      if (b.regel === "vorgabeSoll") soll++;
-      if (b.regel === "vorgabeOffen") offenV++;
-    }
-    /* Vorwärts und Planbefunde: kein neuer Befund ab Achtung an späteren Tagen der Person, kein neuer Planbefund (Nachtdienste in Folge,
-       § 11 ArbZG) durch diese Einteilung (Aufwand reserviert der Aufrufer). */
-    if (vorwaerts(ohne, p, e.datum, da, () => true, stand, undefined, merkFuer(p, e.datum, ohne)) !== null) durch = false;
+    /* Der Stand ohne diese eine Einteilung: ein neues Standobjekt (eigener Zwischenspeicher) über EINER gemeinsamen Abweichungstabelle, in der
+       nur der Schlüssel dieser Einteilung zurückgesetzt wird und danach wieder auf den Stand zurückgeht. Eine Kopie der ganzen Tabelle je
+       Einteilung kostete bei 200 Personen und einem Jahr Verlauf (rund 12 000 Schlüssel) 3 bis 9 ms, bei 1 400 Einteilungen mehrere Sekunden
+       am Stück (Befund der Messung messung-uebernahme-profil.mjs). Alle Prüfungen lesen die Tabelle noch in dieser Runde, behalten sie nicht. */
+    if (hat.call(basis, k)) ohneAb[k] = basis[k]; else delete ohneAb[k];
+    try {
+      const ohne = { ...stand, abweichungen: ohneAb };
+      if (personTag(ohne, p, e.datum).dienstId) { durch = false; continue; }
+      for (const b of hindernisBefunde(ohne, p, e.datum, da, opt)) {
+        if (stufeRang(b.stufe) >= 2) durch = false;
+        if (b.stufe === "recht") gesetz++;
+        if (b.regel === "vorgabeMuss") muss++;
+        if (b.regel === "vorgabeSoll") soll++;
+        if (b.regel === "vorgabeOffen") offenV++;
+      }
+      /* Vorwärts und Planbefunde: kein neuer Befund ab Achtung an späteren Tagen der Person, kein neuer Planbefund (Nachtdienste in Folge,
+         § 11 ArbZG) durch diese Einteilung (Aufwand reserviert der Aufrufer). */
+      if (vorwaerts(ohne, p, e.datum, da, () => true, stand, undefined, merkFuer(p, e.datum, ohne)) !== null) durch = false;
+    } finally { ohneAb[k] = e.dienstId; }
   }
   return { durch, gesetz, muss, soll, offenV, verdraengte };
 }
