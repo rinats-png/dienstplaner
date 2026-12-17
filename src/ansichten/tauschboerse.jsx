@@ -26,7 +26,7 @@ export function TauschAnfragenAnDich({ sitz, akt, mobil = false }) {
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
   const liste = anfragenAnMich(m.anfragen, ich.id, heute());
   if (!liste.length) return null;
-  const knopf = mobil ? { height: 46 } : undefined;
+  const knopf = mobil ? { height: 46 } : undefined;   // Telefon: Touchhöhe; Radius der Schaltfläche bleibt der Standard (Radiusstufen-Pin v4-3b-zeit)
   return (
     <div className="kartenraster" role="list" aria-label={`Tauschanfragen an dich, ${liste.length} offen`}>
       {liste.map((a) => {

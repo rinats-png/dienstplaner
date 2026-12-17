@@ -28,7 +28,7 @@
    Diese Datei ist rein: keine Ablage, kein Versand.
    ========================================================================== */
 
-import { hatPartner } from "./tausch-gegenseite.mjs";
+import { hatPartner, tauschPlanungEmpfaenger } from "./tausch-gegenseite.mjs";
 
 /* Die Arten und ihre Vorgaben — dieselben wie ZUSTELLARTEN in src/App.jsx.
    Eine gemeinsame Quelle gibt es nicht (der Server lädt nichts aus src/);
@@ -329,6 +329,15 @@ export function mitteilungenErzeugen(altM, neuM, ich) {
       text: ja ? `${name(ichP)} stimmt dem Tausch${tag ? ` am ${tag}` : ""} zu. Die Planung entscheidet.`
         : `${name(ichP)} lehnt den Tausch${tag ? ` am ${tag}` : ""} ab.`,
       ziel: "tausch", quelle: { art: "tausch", id: a.id, von: ichP.id }, tag: a.von }));
+    /* Auch die Planung erfährt es: nach der Zustimmung wartet der Antrag auf ihre Entscheidung (Anträge), eine Absage
+       beendet ihn. Ohne diese Mitteilung läge ein zugestimmter Antrag unbemerkt in der Liste. */
+    const antragPerson = person(vorher.personId);
+    for (const e of tauschPlanungEmpfaenger(aus, vorher, ich))
+      dazu(mitteilung({ id: `n-tauschplanung-${a.id}-${e.id}`, personId: e.id, art: "tauschAngebot",
+        titel: ja ? "Tauschantrag: Gegenseite hat zugestimmt" : "Tauschantrag: Gegenseite hat abgelehnt",
+        text: ja ? `${name(ichP)} hat dem Tausch mit ${name(antragPerson)}${tag ? ` am ${tag}` : ""} zugestimmt. Der Antrag wartet in den Anträgen auf die Entscheidung der Planung.`
+          : `${name(ichP)} hat den Tausch mit ${name(antragPerson)}${tag ? ` am ${tag}` : ""} abgelehnt. Der Antrag ist beendet.`,
+        ziel: "antraege", quelle: { art: "tausch", id: a.id, von: ichP.id }, tag: a.von }));
   }
 
   if (!neue.length) return aus;

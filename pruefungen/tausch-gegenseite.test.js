@@ -131,6 +131,60 @@ describe("Antwort der Gegenseite", () => {
   });
 });
 
+describe("Mitteilung an die Planung bei der Antwort der Gegenseite", () => {
+  const antworten = (wert, gespeichert = mitAntrag()) =>
+    schreibe(gespeichert, SITZ.b, (m) => { m.anfragen.find((a) => a.id === "t-ab").partnerAntwort = wert; });
+  it("Zustimmung: Planung und Leitung bekommen eine Mitteilung zu den Anträgen, Schichtleitung und Dritte nicht", () => {
+    const n = antworten("zugestimmt");
+    for (const id of [3, 4]) {
+      expect(nachrichten(n, id)).toHaveLength(1);
+      expect(nachrichten(n, id)[0]).toMatchObject({ art: "tauschAngebot", ziel: "antraege", titel: "Tauschantrag: Gegenseite hat zugestimmt" });
+      expect(nachrichten(n, id)[0].text).toMatch(/Miriam Miriammann.*Andrea Andreamann.*10\.03\./);
+      expect(nachrichten(n, id)[0].text).toMatch(/Entscheidung der Planung/);
+    }
+    for (const id of [1, 2, 5]) expect(nachrichten(n, id)).toHaveLength(0);
+    expect(nachrichten(n, 0).map((x) => x.titel)).toEqual(["Tausch: Zustimmung erhalten"]);
+  });
+  it("Absage: die Planung erfährt, dass der Antrag beendet ist", () => {
+    const n = antworten("abgelehnt");
+    expect(nachrichten(n, 3).map((x) => x.titel)).toEqual(["Tauschantrag: Gegenseite hat abgelehnt"]);
+    expect(nachrichten(n, 3)[0].text).toMatch(/beendet/);
+  });
+  it("nur einmal: dieselbe Antwort erzeugt keine zweite Mitteilung", () => {
+    const n = antworten("zugestimmt");
+    const nochmal = schreibe(n, SITZ.b, (m) => { m.anfragen.find((a) => a.id === "t-ab").partnerAntwort = "zugestimmt"; });
+    expect(nachrichten(nochmal, 3)).toHaveLength(1);
+  });
+  it("ohne gültige Antwort (Dritte, Antragsteller) entsteht keine Mitteilung an die Planung", () => {
+    const a = schreibe(mitAntrag(), SITZ.a, (m) => { m.anfragen.find((x) => x.id === "t-ab").partnerAntwort = "zugestimmt"; });
+    const c = schreibe(mitAntrag(), SITZ.c, (m) => m.anfragen.push({ ...TAUSCH, partnerAntwort: "zugestimmt" }));
+    for (const n of [a, c]) expect(nachrichten(n, 3)).toHaveLength(0);
+  });
+  it("die Planung als Person des Antrags oder als Gegenseite bekommt keine zweite Mitteilung", () => {
+    const planerAntrag = bestand([{ ...TAUSCH, personId: 3, partnerAntwort: "offen", erstellt: "x" }]);
+    const n = antworten("zugestimmt", planerAntrag);
+    expect(nachrichten(n, 3).map((x) => x.titel)).toEqual(["Tausch: Zustimmung erhalten"]);
+    expect(nachrichten(n, 4)).toHaveLength(1);
+    const planerPartner = bestand([{ ...TAUSCH, partnerId: 3, partnerAntwort: "offen", erstellt: "x" }]);
+    const p = schreibe(planerPartner, SITZ.planer, (m) => { m.anfragen.find((a) => a.id === "t-ab").partnerAntwort = "zugestimmt"; });
+    expect(nachrichten(p, 3).filter((x) => x.titel.startsWith("Tauschantrag"))).toHaveLength(0);
+    expect(nachrichten(p, 4)).toHaveLength(1);
+  });
+  it("ausgetretene oder anonymisierte Personen der Planung bekommen nichts", () => {
+    const b = mitAntrag();
+    m1(b).personen[3].austritt = "2025-01-01";
+    m1(b).personen[4].anonym = true;
+    const n = antworten("zugestimmt", b);
+    expect(nachrichten(n, 3)).toHaveLength(0);
+    expect(nachrichten(n, 4)).toHaveLength(0);
+  });
+  it("ein Client kann eine solche Mitteilung nicht selbst anlegen", () => {
+    const n = schreibe(bestand(), SITZ.a, (m) => m.nachrichten.push({ id: "n-tauschplanung-t-ab-3", personId: 3, art: "tauschAngebot",
+      titel: "Gefälscht", text: "x", ziel: "antraege", zeit: "x", gelesen: false }));
+    expect(nachrichten(n, 3)).toHaveLength(0);
+  });
+});
+
 describe("Entscheidung der Planung", () => {
   const genehmige = (b, sitz) => schreibe(b, sitz, (m) => { m.anfragen.find((a) => a.id === "t-ab").status = "genehmigt"; });
   it("ohne Zustimmung der Gegenseite: abgelehnt — Planung, Leitung und Schichtleitung", () => {

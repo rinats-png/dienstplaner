@@ -20,3 +20,31 @@ export const gegenseiteStand = (a, wer, selbst = false) => {
   if (a.partnerAntwort === "abgelehnt") return selbst ? "du hast abgelehnt" : `${wer} hat abgelehnt`;
   return null;
 };
+
+/**
+ * Die Mitteilungen zur Entscheidung der Planung über einen Tauschantrag: die Person des Antrags UND — bei festem Partner — die
+ * Gegenseite erfahren Ergebnis und Folge. Vorher bekam nur die Person des Antrags eine Mitteilung, und die sprach vom Antrag wie
+ * von einer Abwesenheit („Sonstiges 10.03. wurde genehmigt“); die Gegenseite, deren Dienst sich ebenfalls änderte, erfuhr nichts.
+ * @param {any} m Betrieb (Personen)
+ * @param {any} a der Tauschantrag
+ * @param {boolean} ja genehmigt?
+ * @param {string} text Anmerkung der Planung (geht nur an die Person des Antrags)
+ * @param {(m: any, personId: any, art: string, titel: string, text: string, ziel: string, tag: string) => any} baue baueMitteilung
+ * @param {(tag: string) => string} kurz Tag als „TT.MM.“
+ * @returns {any[]} Mitteilungen (ohne null)
+ */
+export function tauschEntscheidungMitteilungen(m, a, ja, text, baue, kurz) {
+  const name = (id) => { const p = (m.personen || []).find((x) => String(x.id) === String(id)); return p ? `${p.vorname} ${p.nachname}`.trim() : "der anderen Person"; };
+  const hatPartner = a.partnerId !== null && a.partnerId !== undefined && a.partnerId !== "";
+  const tag = kurz(a.von);
+  const mit = hatPartner ? ` mit ${name(a.partnerId)}` : "";
+  const titel = ja ? "Tausch genehmigt" : "Tausch abgelehnt";
+  const anmerkung = text ? ` ${text}` : "";
+  const folge = ja ? (hatPartner ? " Dein Dienst an diesem Tag hat sich geändert." : "") : " Es bleibt bei deinem Dienst.";
+  const liste = [baue(m, a.personId, "antragEntschieden", titel,
+    `Dein Tausch am ${tag}${mit} wurde ${ja ? "genehmigt" : "abgelehnt"}.${folge}${anmerkung}`, "meine", a.von)];
+  if (hatPartner && String(a.partnerId) !== String(a.personId))
+    liste.push(baue(m, a.partnerId, "antragEntschieden", titel,
+      `Der Tausch am ${tag} mit ${name(a.personId)} wurde ${ja ? "genehmigt" : "abgelehnt"}.${folge}`, "meine", a.von));
+  return liste.filter(Boolean);
+}
