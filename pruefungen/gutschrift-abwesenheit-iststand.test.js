@@ -3,8 +3,9 @@
 
    Hält mit von Hand gerechneten Werten fest, wie Soll, Ist und Urlaubskonto
    heute rechnen: (a) ohne Schichtfolge, (b) mit Schichtfolge am Werktags-
-   Feiertag. Ob das so sein soll, ist fachlich nicht entschieden. Wer die Regel
-   ändert, ändert diese Erwartungswerte bewusst mit.
+   Feiertag. Wer die Regel ändert, ändert diese Erwartungswerte bewusst mit.
+   Abschnitt (b) ist seit dem 15.12.2026 entschieden (Betreiberentscheidung,
+   Begründung dort); Abschnitt (a) ist unverändert.
 
    Mai 2026, Hessen: 21 Werktage (Mo–Fr), davon Feiertage 1. (Fr), 14. (Do)
    und 25. (Mo) → 18 Solltage · 8 h = 144 h (ohne Schichtfolge). Fronleichnam
@@ -72,19 +73,27 @@ describe("Urlaubskonto ohne Schichtfolge: es zählt die Folge der Einheit, ohne 
 
 /* Soll seit der Betreiberentscheidung „Monatssoll nach Arbeitszeit- und Schichtmodell“ (server/lib/monatssoll.mjs) bewusst geändert:
    Die Folge sieht jeden Tag einen Dienst vor (7 Arbeitstage je Woche) ⇒ Tagessoll 40 h / 7; 31 Tage ohne die drei Feiertage
-   (1., 14., 25.5.) = 28 Tage · 40/7 = 160 h (bisher 18 Werktage Mo–Fr · 8 h = 144 h). Die Gutschrift (8 h je Diensttag der Folge)
-   ist unverändert. */
-describe("(b) mit Schichtfolge am Werktags-Feiertag (14.5.): Sollabzug und Gutschrift zugleich", () => {
-  it.each([["urlaub", 0], ["krank", 0]])("%s: Soll ohne den Tag (160 h), trotzdem 8 h gutgeschrieben, Urlaubstage %i", (art, tage) => {
+   (1., 14., 25.5.) = 28 Tage · 40/7 = 160 h (bisher 18 Werktage Mo–Fr · 8 h = 144 h).
+
+   Gutschrift seit der Betreiberentscheidung vom 15.12.2026 bewusst geändert („Abwesenheitsgutschrift mit dem gemeinsamen
+   Arbeitszeitmodell vereinheitlichen; keine Doppelgutschriften; Feiertag: Soll entfällt bzw. Gutschrift in Höhe des Tagessolls,
+   nicht doppelt“): Die Gutschrift ist das Tagessoll des Tags (gutschriftTag, monatssoll.mjs), nicht mehr pauschal 8 h
+   (Wochenstunden / 5) je Diensttag der Folge.
+   - Feiertag 14.5.: Das Soll des Tags ist schon entfallen ⇒ Gutschrift 0 h (bisher 8 h zusätzlich zum Sollabzug = doppelt).
+     Erwartung geändert: gutgeschrieben 8 → 0, Ist 248 → 240.
+   - Gewöhnlicher Diensttag 13.5.: Gutschrift = Tagessoll 40 h / 7 = 5,71 h (bisher 8 h). Erwartung geändert: gutgeschrieben
+     8 → 5,71, Ist 248 → 245,71. Das Konto bleibt durch den Urlaubstag unverändert (Soll des Tags = Gutschrift). */
+describe("(b) mit Schichtfolge am Werktags-Feiertag (14.5.): das Soll entfällt, keine Gutschrift dazu", () => {
+  it.each([["urlaub", 0], ["krank", 0]])("%s: Soll ohne den Tag (160 h), keine Gutschrift (nicht doppelt), Urlaubstage %i", (art, tage) => {
     const x = betrieb({ abwesenheiten: [[art, "2026-05-14", "2026-05-14"]] });
-    /* 31 Kalendertage · 8 h: 30 Dienste geleistet (240 h) + 8 h Gutschrift. */
-    expect(werte(x)).toEqual({ soll: 160, gutgeschrieben: 8, ist: 248, urlaubstage: tage });
+    /* 30 Dienste geleistet (240 h), am Feiertag weder Soll noch Gutschrift. */
+    expect(werte(x)).toEqual({ soll: 160, gutgeschrieben: 0, ist: 240, urlaubstage: tage });
   });
-  it("Vergleich: gearbeiteter Feiertag — gleiches Soll, gleiches Ist", () => {
+  it("Vergleich: gearbeiteter Feiertag — gleiches Soll, die geleisteten 8 h zählen", () => {
     expect(werte(betrieb())).toEqual({ soll: 160, gutgeschrieben: 0, ist: 248, urlaubstage: 0 });
   });
-  it("Vergleich: Urlaub an einem gewöhnlichen Werktag (13.5.) — Gutschrift und 1 Urlaubstag", () => {
+  it("Vergleich: Urlaub an einem gewöhnlichen Werktag (13.5.) — Gutschrift in Höhe des Tagessolls und 1 Urlaubstag", () => {
     const x = betrieb({ abwesenheiten: [["urlaub", "2026-05-13", "2026-05-13"]] });
-    expect(werte(x)).toEqual({ soll: 160, gutgeschrieben: 8, ist: 248, urlaubstage: 1 });
+    expect(werte(x)).toEqual({ soll: 160, gutgeschrieben: 5.71, ist: 245.71, urlaubstage: 1 });
   });
 });

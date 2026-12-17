@@ -46,6 +46,35 @@
    teilrollen.mjs), rechnen eigene Modelle anderer nicht nach; für sie gilt die
    Betriebsfolge bzw. Regel 3.
 
+   FEIERTAG NACH REGEL DES BETRIEBS (Betreiberentscheidung 15.12.2026: schicht- und
+   tarifabhängig). `einstellungen.feiertagsregel` (fehlt: Standard) gilt nur für
+   die Grundlagen „folge“ und „verteilung“; ohne Modell bleibt es bei Regel 3.
+     diensttag  "soll-entfaellt" (Standard): Feiertag an einem Arbeitstag des
+                Modells — das Soll des Tags entfällt (gleichwertig zu einer
+                Gutschrift in Höhe des Tagessolls; nie beides).
+                "soll-bleibt": der Feiertag ist ein gewöhnlicher Arbeitstag der
+                Folge/Verteilung (Ausgleich über Zuschlag oder Tarifregel
+                außerhalb des Kontos); das Soll bleibt.
+     freierTag  "keine" (Standard): Feiertag an einem freien Tag des Modells
+                mindert nichts.
+                "minderung": nur Schichtfolge — ein Feiertag an einem Werktag
+                (Mo–Sa), der nach der Folge frei ist, mindert das Soll um ein
+                Tagessoll der Folge (dienstplanmäßig frei am Feiertag).
+   Standard ohne hinterlegte Regel (konservativ, wie bisher): Soll entfällt nur
+   am Arbeitstag des Modells, am freien Tag keine Wirkung.
+
+   GUTSCHRIFT BEI ABWESENHEIT (dieselbe Entscheidung): gutschriftTag liefert die
+   Stunden, die ein Abwesenheitstag gutschriebe — genau das Tagessoll des Tags
+   (Folge: Wochenstunden / Arbeitstage der Folge je Woche; Verteilung: Anteil
+   des Tags an den Wochenstunden). Damit lässt bezahlte Abwesenheit das Konto
+   unverändert, am Feiertag ohne Soll gibt es nichts (keine Doppelgutschrift),
+   am freien Tag nichts. WELCHE Art gutschreibt, bestimmt gutschriftRegel
+   (engine/abwesenheitsarten.mjs). Bisher: Folge pauschal Wochenstunden / 5 je
+   geplantem Tag (auch am Feiertag ohne Soll); Verteilung die hinterlegten
+   Stunden ohne Bezug auf die Wochenstunden. Ohne Modell: unverändert
+   (`stunden: null` = Altregel des Aufrufers, `offen` = ungeklärt, gezählt).
+   Abgeschlossene Monate behalten ihre eingefrorene Gutschrift.
+
    Rein: keine Uhr, keine Ablage.
    ========================================================================== */
 import { einheitAm, imDienst, planDienst, landFuerEinheit, versatzTageVon, schichtmodellWirkungAm, schichtmodellLageAm } from "./fachpruefung.mjs";
@@ -56,6 +85,33 @@ import { between, dow, addDays, dim_, pad } from "./regelwerk.mjs";
 
 /** Grundlage des Solls an einem Tag. */
 export const SOLL_GRUNDLAGEN = Object.freeze(["folge", "verteilung", "werktage"]);
+
+/** Feld der Feiertagsregel des Betriebs und ihre zulässigen Werte (der erste ist jeweils der Standard). */
+export const FEIERTAGSREGEL_FELD = "feiertagsregel";
+export const FEIERTAGSREGEL_WERTE = Object.freeze({ diensttag: Object.freeze(["soll-entfaellt", "soll-bleibt"]), freierTag: Object.freeze(["keine", "minderung"]) });
+export const FEIERTAGSREGEL_STANDARD = Object.freeze({ diensttag: "soll-entfaellt", freierTag: "keine", hinterlegt: false });
+
+/** Fehlertext zu einer Feiertagsregel, sonst null (fehlt oder null: nicht hinterlegt). @param {unknown} r @returns {string | null} */
+export function feiertagsregelFehler(r) {
+  if (r === undefined || r === null) return null;
+  if (typeof r !== "object" || Array.isArray(r)) return "Feiertagsregel: Angabe ist kein Objekt.";
+  const o = /** @type {Record<string, unknown>} */ (r);
+  const fremd = Object.keys(o).find((k) => !Object.prototype.hasOwnProperty.call(FEIERTAGSREGEL_WERTE, k));
+  if (fremd) return `Feiertagsregel: Feld „${String(fremd).slice(0, 40)}“ ist unbekannt.`;
+  for (const k of /** @type {("diensttag" | "freierTag")[]} */ (["diensttag", "freierTag"]))
+    if (o[k] !== undefined && !FEIERTAGSREGEL_WERTE[k].includes(/** @type {any} */ (o[k]))) return `Feiertagsregel: „${k}“ ist ${FEIERTAGSREGEL_WERTE[k].join(" oder ")}.`;
+  return null;
+}
+
+/**
+ * Die im Betrieb wirksame Feiertagsregel: hinterlegt und gültig, sonst der Standard (eine ungültige Angabe wirkt nie).
+ * @param {any} m @returns {{ diensttag: "soll-entfaellt" | "soll-bleibt", freierTag: "keine" | "minderung", hinterlegt: boolean }}
+ */
+export function feiertagsregelVon(m) {
+  const r = m && m.einstellungen && typeof m.einstellungen === "object" ? m.einstellungen[FEIERTAGSREGEL_FELD] : null;
+  if (!r || typeof r !== "object" || feiertagsregelFehler(r)) return FEIERTAGSREGEL_STANDARD;
+  return { diensttag: r.diensttag || "soll-entfaellt", freierTag: r.freierTag || "keine", hinterlegt: true };
+}
 
 const dienstTag = (t) => !!t && t !== "-";
 const ggT = (a, b) => { while (b) { [a, b] = [b, a % b]; } return a; };
@@ -139,9 +195,11 @@ function verteilungSoll(e, wochenstunden, wt) {
  *   grundlage  "folge" | "verteilung" | "werktage"
  *   arbeitstag ob der Tag nach der Grundlage ein Arbeitstag ist (vor dem Feiertag)
  *   feiertag   ob der Tag am Standort der Person ein gesetzlicher Feiertag ist
- *   stunden    Soll des Tags (0 an freien Tagen, an Feiertagen und außerhalb des Beschäftigungsverhältnisses)
+ *   stunden    Soll des Tags (0 an freien Tagen, an Feiertagen nach der Regel und außerhalb des Beschäftigungsverhältnisses;
+ *              negativ nur bei `minderung`)
+ *   minderung  nur gesetzt (true), wenn der Feiertag an einem freien Tag der Folge das Soll nach hinterlegter Regel mindert
  * @param {any} m @param {any} p @param {string} d JJJJ-MM-TT
- * @returns {{ grundlage: "folge" | "verteilung" | "werktage", arbeitstag: boolean, feiertag: boolean, stunden: number }}
+ * @returns {{ grundlage: "folge" | "verteilung" | "werktage", arbeitstag: boolean, feiertag: boolean, stunden: number, minderung?: true }}
  */
 export function sollTag(m, p, d) {
   if (!imDienst(p, d)) return { grundlage: "werktage", arbeitstag: false, feiertag: false, stunden: 0 };
@@ -150,21 +208,40 @@ export function sollTag(m, p, d) {
   const w = Number(p.wochenstunden);
   const wt = dow(d);
   if (Number.isFinite(w) && w > 0) {
+    /* Feiertagsregel des Betriebs (Kopf): nur gelesen, wenn der Tag ein Feiertag ist. */
+    const regel = frei ? feiertagsregelVon(m) : FEIERTAGSREGEL_STANDARD;
+    const entfaellt = frei && regel.diensttag !== "soll-bleibt";
     const mu = folgeMuster(m, p, d, eid);
     if (mu) {
       const at = arbeitstageJeWoche(mu, wt);
       if (at > 0) {
         const arbeitstag = !!planDienst(m, p, d, eid);
-        return { grundlage: "folge", arbeitstag, feiertag: frei, stunden: arbeitstag && !frei ? w / at : 0 };
+        if (frei && !arbeitstag && regel.freierTag === "minderung" && wt < 6)
+          return { grundlage: "folge", arbeitstag, feiertag: frei, stunden: -(w / at), minderung: true };
+        return { grundlage: "folge", arbeitstag, feiertag: frei, stunden: arbeitstag && !entfaellt ? w / at : 0 };
       }
     } else if (verteilungStattFolge(m, p, d, eid)) {
       const e = azvAm(p, d);
       const h = e ? verteilungSoll(e, w, wt) : null;
-      if (h !== null) return { grundlage: "verteilung", arbeitstag: h > 0, feiertag: frei, stunden: frei ? 0 : h };
+      if (h !== null) return { grundlage: "verteilung", arbeitstag: h > 0, feiertag: frei, stunden: entfaellt ? 0 : h };
     }
   }
   const arbeitstag = wt < 5;
   return { grundlage: "werktage", arbeitstag, feiertag: frei, stunden: arbeitstag && !frei ? p.wochenstunden / 5 : 0 };
+}
+
+/**
+ * Gutschrift eines Abwesenheitstags (Kopf): das Tagessoll des Tags nach dem Modell der Person, auf 0,0001 h (die Summe eines Monats
+ * trifft so das Soll auf den Cent). Sagt nichts darüber, OB die Abwesenheitsart gutschreibt (gutschriftRegel).
+ *   stunden  Zahl ≥ 0 bei Grundlage „folge“/„verteilung“; null ohne Modell (Altregel des Aufrufers: Plan der Folge, Wochenstunden / 5)
+ *   offen    ohne Schichtfolge und ohne brauchbare Arbeitszeitverteilung: ungeklärt, keine Gutschrift, wird gezählt
+ * @param {any} m @param {any} p @param {string} d
+ * @returns {{ grundlage: "folge" | "verteilung" | "werktage", stunden: number | null, offen: boolean }}
+ */
+export function gutschriftTag(m, p, d) {
+  const t = sollTag(m, p, d);
+  if (t.grundlage === "werktage") return { grundlage: "werktage", stunden: null, offen: !!verteilungStattFolge(m, p, d) };
+  return { grundlage: t.grundlage, stunden: Math.max(0, Math.round(t.stunden * 10000) / 10000), offen: false };
 }
 
 /** Summe über Tage: Werktage als Zahl (wie bisher gerechnet, auf den Cent gleich), der Rest in Stunden. */

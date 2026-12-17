@@ -1776,6 +1776,16 @@ Einteilungen vor und schreibt nichts, bevor eine Person der Leitung oder Planung
   für die Schritte nach dem Aufbau (Umbesetzen, Ausgleichen, Übergeben und Tauschen).
 - Jede Einteilung besteht dieselbe Einsatzprüfung wie eine Einteilung von Hand (Ruhezeit, Dienste in Folge, Nachtfolge, freie Sonntage,
   Ersatzruhe, Vorgaben des Betriebs) und am Ende eine vollständige Nachprüfung. Fällt sie durch, schlägt der Planer nichts vor.
+- Stundenkonto (Betreiberentscheidung 15.12.2026, `server/lib/kontogrenzen.mjs`): Die Ausgleichsgrenze (`einstellungen.ausgleichGrenze`,
+  sonst 40 h) ist eine Warnschwelle, also ein Hinweis ohne Sperre. Eine harte Grenze (`einstellungen.kontoGrenzeHart`, Eingabe im Regelwerk,
+  leer = keine) sperrt Mehrarbeit im Vorschlag immer: Kein Konto liegt durch den Vorschlag am Monatsende darüber. Ohne harte Grenze bleibt es
+  beim bisherigen Verhalten (die Ausgleichsgrenze hält Mehrarbeit zurück, sobald der Betrieb die Mehrarbeit eingestellt hat). Eine harte Grenze
+  sperrt weder die Einteilung von Hand noch Ist-Zeiten; die Überschreitung wird in Konto und Anzeige als solche benannt.
+- Soll, Feiertag und Abwesenheit (`server/lib/monatssoll.mjs`): Die Vertragsstunden sind maßgeblich, Schichtfolge oder Arbeitszeitverteilung
+  verteilen sie nur. Bezahlte Abwesenheit (Urlaub, Krank, Schulung, Sonstiges) schreibt das Tagessoll des Tags gut; Freizeitausgleich und
+  Freistellung schreiben nichts gut; rechtlich nicht geprüfte Arten bleiben ungeklärt und werden gezählt. Standard am Feiertag: An einem
+  Arbeitstag des Modells entfällt das Soll (eine Abwesenheit schreibt dort nichts zusätzlich gut), an einem freien Tag wirkt er nicht. Eine
+  abweichende Regel des Betriebs steht in `einstellungen.feiertagsregel` (Eingabe im Regelwerk). Abgeschlossene Monate bleiben unverändert.
 - Eine Stelle, die er nicht besetzen kann, bleibt offen und trägt einen Grund (Erfüllungsbericht: Wo, Warum, Wegen).
 
 ### 12.4 Rechengrenzen

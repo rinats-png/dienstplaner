@@ -19,6 +19,8 @@ import { monatText } from "../../server/lib/monatsabschluss.mjs";
 import { heute } from "./datum.js";
 import { dateiTeil } from "./dateiname.js";
 import { dim_ } from "../regelwerk.js";
+import { n1 } from "../../server/lib/engine/textformat.mjs";
+import { kontoGrenzen, kontoUrteil } from "../../server/lib/kontogrenzen.mjs";
 
 /** Endliche Zahl oder null (null und NaN bedeuten: nicht verfügbar, nie 0). */
 const fin = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -26,8 +28,13 @@ const fin = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 export const rund2 = (v) => (Math.round(v * 100) / 100) || 0;
 export const rund1 = (v) => (Math.round(v * 10) / 10) || 0;
 
-/** Standardgrenze des Ausgleichs (wie Kontoblatt und ausgleichBedarf). */
+/** Warnschwelle des Ausgleichs (wie Kontoblatt und ausgleichBedarf); die Grenzen selbst kennt server/lib/kontogrenzen.mjs. */
 export const grenzeVon = (m) => (m && m.einstellungen && m.einstellungen.ausgleichGrenze) || 40;
+/** Warnschwelle und harte Grenze des Betriebs (harte Grenze null: nicht hinterlegt). */
+export const grenzenVon = (m) => ({ warn: grenzeVon(m), hart: kontoGrenzen(m).hart });
+/** Beschriftung der Grenzen für Kacheln: „Grenze ± 40 h“, mit hinterlegter harter Grenze „… · harte Grenze 60 h“. */
+export const grenzenText = (m) => { const g = grenzenVon(m);
+  return `Grenze ± ${n1(g.warn)} h${g.hart !== null ? ` · harte Grenze ${n1(g.hart)} h` : ""}`; };
 
 /** Zahl als Text der Datei: deutsches Komma, feste Nachkommastellen, leer wenn nicht verfügbar. */
 export const dateiZahl = (v, stellen) => (fin(v) === null ? "" : v.toFixed(stellen).replace(".", ","));
@@ -68,12 +75,12 @@ export function kontoVerlaufZeilen(m, p, bisYm, monate = 12) {
   });
 }
 
-/** Urteil zur Grenze des Ausgleichs (± Grenze, in beide Richtungen wie im Kontoblatt). */
+/** Urteil zur Grenze des Ausgleichs (± Warnschwelle, in beide Richtungen wie im Kontoblatt). `grenze`: die Warnschwelle als Zahl
+    (wie bisher) oder { warn, hart } — mit hinterlegter harter Grenze heißt ein Konto darüber „über der harten Grenze“
+    (Überschreitung, kein bloßer Hinweis; server/lib/kontogrenzen.mjs). */
 export function grenzeUrteil(konto, grenze) {
-  if (fin(konto) === null) return "nicht verfügbar";
-  if (konto > grenze) return "über der Grenze";
-  if (konto < -grenze) return "unter der Grenze";
-  return "im Rahmen";
+  const g = grenze && typeof grenze === "object" ? grenze : { warn: grenze, hart: null };
+  return kontoUrteil(fin(konto), g).text;
 }
 
 /**
@@ -85,7 +92,7 @@ export function zeitkontenZeilen(sitz, m, ym) {
   if (!MONAT.test(String(ym)) || !sitz || !m) return [];
   const mk = betriebMitKonten(sitz, m);
   const von = `${ym}-01`, bis = `${ym}-${String(dim_(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1)).padStart(2, "0")}`;
-  const grenze = grenzeVon(m);
+  const grenze = grenzenVon(m);
   /* Prüffälle und ungeprüfte Zeiten einmal für den Monat, dann je Person nachgeschlagen. */
   const zaehle = (liste) => { const z = new Map(); for (const f of liste || []) z.set(String(f.personId), (z.get(String(f.personId)) || 0) + 1); return z; };
   const ph = pruefHinweis(mk, ym), ug = ungepruefteIstZeiten(mk, ym);
@@ -107,7 +114,9 @@ export function zeitkontenZeilen(sitz, m, ym) {
 export function zeitkontenSumme(zeilen) {
   const mitKonto = zeilen.filter((z) => z.konto !== null);
   return { personen: zeilen.length, ohneKonto: zeilen.length - mitKonto.length,
-    ueber: zeilen.filter((z) => z.status === "über der Grenze").length, unter: zeilen.filter((z) => z.status === "unter der Grenze").length };
+    /* „ueber“ zählt jedes Konto über der Warnschwelle, auch die über der harten Grenze; „hart“ nennt diese eigens. */
+    ueber: zeilen.filter((z) => z.status === "über der Grenze" || z.status === "über der harten Grenze").length,
+    hart: zeilen.filter((z) => z.status === "über der harten Grenze").length, unter: zeilen.filter((z) => z.status === "unter der Grenze").length };
 }
 
 /* ------------------------------- Dateien (CSV) ------------------------------- */

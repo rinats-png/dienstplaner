@@ -18,7 +18,7 @@ import { kontoAbAus, kontobasis, kontobeginn, monatsende } from "../stundenkonto
 import { jahresAnfang, geraeumtVor } from "../stundenkonto-uebertrag.mjs";
 import { buchungen, buchungenSumme } from "../stundenkonto-buchungen.mjs";
 import { neustartIm } from "../beschaeftigung.mjs";
-import { gutschriftGrundlage } from "../arbeitszeitverteilung.mjs";
+import { gutschriftTag } from "../monatssoll.mjs";
 
 export const ABW = [
   { id: "urlaub", label: "Urlaub", kurz: "U", farbe: "#2E6B4F", urlaub: true, bezahlt: true, rang: 3 },
@@ -222,7 +222,7 @@ export function nachtTageImJahr(m, p, jahr, genug = Infinity) {
 }
 /**
  * Ist (gesamt) der Tage von–bis eines Monats (Teilmonat des Kontos: ab dem Kontobeginn, bis heute) — dieselben Regeln
- * wie istStunden (bezahlte Abwesenheit mit Plan: Wochenstunden / 5; Dienst: gewertete Ist-Dauer). null: nicht verfügbar.
+ * wie istStunden (bezahlte Abwesenheit: Tagessoll des Tags, gutschriftStunden; Dienst: gewertete Ist-Dauer). null: nicht verfügbar.
  */
 export function istZeitraum(m, p, von, bis) {
   const ym = von.slice(0, 7);
@@ -391,10 +391,12 @@ export function istTag(m, p, d) {
     if (fz.luecke) return { abwesenheit: null, plan: null, da: null, idn: null, wochenstunden: p.wochenstunden, eingefroren: true, luecke: true };
     if (Array.isArray(fz.a) && fz.a.length) {
       const art = fz.a.reduce((best, x) => (best === null || abwArt(x).rang > abwArt(best).rang ? x : best), null);
+      /* Gutschrift, wie der Abschluss sie festhielt: gs (Arbeitszeitverteilung, 2026-12-12) bzw. gt (Tagessoll der Schichtfolge,
+         2026-12-15); Altabschlüsse ohne beide wie bisher (Plan der Folge, Wochenstunden / 5) — sie ändern sich nicht rückwirkend. */
+      const fest = typeof fz.gs === "number" && Number.isFinite(fz.gs) ? fz.gs : typeof fz.gt === "number" && Number.isFinite(fz.gt) ? fz.gt : null;
       return { abwesenheit: { art }, plan: fz.pl ? true : null, da: null, idn: null,
         wochenstunden: Number.isFinite(Number(fz.w)) ? Number(fz.w) : p.wochenstunden, eingefroren: true,
-        /* Arbeitszeitverteilung (2026-12-12): Gutschrift und Kennzeichen, wie der Abschluss sie festhielt; Altabschlüsse ohne sie wie bisher. */
-        ...(typeof fz.gs === "number" && Number.isFinite(fz.gs) ? { gs: fz.gs } : {}), ...(fz.vo === 1 ? { verteilungOffen: true } : {}) };
+        ...(fest !== null ? { gs: fest } : {}), ...(fz.vo === 1 ? { verteilungOffen: true } : {}) };
     }
     const da = eingefrorenerDienst(fz);
     return { abwesenheit: null, plan: null, da, eingefroren: true, wochenstunden: p.wochenstunden,
@@ -402,14 +404,16 @@ export function istTag(m, p, d) {
   }
   const t = personTag(m, p, d);
   const da = t.dienstId ? m.dienstarten.find((x) => x.id === t.dienstId) : ungeplantAm(m, p, d);
-  /* Ohne Schichtfolge (Entscheidung 2026-12-12 Nr. 1): Gutschrift aus der Arbeitszeitverteilung oder Kennzeichen „ungeklärt“. */
-  const gr = t.abwesenheit ? gutschriftGrundlage(m, p, d) : null;
+  /* Gutschrift (Entscheidung 15.12.2026): das Tagessoll des Tags nach dem Modell der Person (gutschriftTag, ../monatssoll.mjs) —
+     Schichtfolge und Arbeitszeitverteilung; ohne Modell Kennzeichen „ungeklärt“ (2026-12-12 Nr. 1) bzw. die Altregel. */
+  const gr = t.abwesenheit ? gutschriftTag(m, p, d) : null;
   return { abwesenheit: t.abwesenheit, plan: t.plan, da: da || null, idn: da ? istDauer(m, p, d, da) : null, wochenstunden: p.wochenstunden,
     ...(gr && typeof gr.stunden === "number" ? { gs: gr.stunden } : {}), ...(gr && gr.offen ? { verteilungOffen: true } : {}) };
 }
 /**
- * Stunden, die ein Abwesenheitstag gutschreiben würde (bei bezahltem Entgeltstatus): nach der Arbeitszeitverteilung (gs),
- * sonst wie bisher Wochenstunden / 5 an Tagen mit Dienst nach der Schichtfolge, sonst 0.
+ * Stunden, die ein Abwesenheitstag gutschreiben würde (bei Gutschriftregel „tagessoll“, abwesenheitsarten.mjs): das Tagessoll des
+ * Tags (gs — offener Monat: gutschriftTag; abgeschlossener: wie festgehalten). Nur ohne diesen Wert (kein Modell, Altabschluss) die
+ * Altregel: Wochenstunden / 5 an Tagen mit Dienst nach der Schichtfolge, sonst 0.
  * @param {{ plan: any, wochenstunden: any, gs?: number }} t
  */
 export function gutschriftStunden(t) {

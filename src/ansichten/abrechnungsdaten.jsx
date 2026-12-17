@@ -194,9 +194,9 @@ export function Abrechnungsdaten({ sitz, ym, setYm, akt }) {
                 <div style={{ flex: 1, minWidth: 170 }}>
                   <div style={{ fontSize: 13.5 }}>{p.nachname}, {p.vorname}</div>
                   <div style={{ fontSize: 11.5, color: C.dimmer, ...NUM }}>
-                    {sgn(a.kto)} h · {a.ueber > 0 ? `${n1(a.ueber)} h über der Grenze` : "im Rahmen"}</div>
+                    {sgn(a.kto)} h · {a.ueberHart > 0 ? `${n1(a.ueberHart)} h über der harten Grenze (${n1(a.hart)} h)` : a.ueber > 0 ? `${n1(a.ueber)} h über der Grenze` : "im Rahmen"}</div>
                 </div>
-                <Pill tone={a.kto > (a.grenze * 1.5) ? "danger" : "warn"}>{Math.ceil(a.ueber / (a.mittel || 8))} Freischichten</Pill>
+                <Pill tone={a.ueberHart > 0 || a.kto > (a.grenze * 1.5) ? "danger" : "warn"}>{Math.ceil(a.ueber / (a.mittel || 8))} Freischichten</Pill>
                 {darfEinheit(sitz, einheitAm(p, heute())) &&
                   <Btn size="sm" kind="primary" onClick={() => akt.oeffneAusgleich(p.id)}>Freischicht planen</Btn>}
               </div>))}

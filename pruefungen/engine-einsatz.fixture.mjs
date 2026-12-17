@@ -6,6 +6,12 @@
    des Solls hat sich bewusst geändert (Soll an den Diensttagen der Schichtfolge statt pauschal Montag bis Freitag). Das Stundenkonto
    geht in Punkte und Gründe der Ersatzvorschläge ein; neu aufgenommen ist deshalb in den drei Demobetrieben genau die Prüfsumme
    `ersatzVorschlaege.sha` — Zahl der Aufrufe und der Kandidaten, hindernisBefunde, nachtJahr und verfuegbarFuer sind bit-gleich
+   geblieben, der leere Betrieb ganz.
+   17.12.2026, Abwesenheitsgutschrift nach dem gemeinsamen Arbeitszeitmodell (Betreiberentscheidung 15.12.2026; gutschriftTag in
+   server/lib/monatssoll.mjs): Bezahlte Abwesenheit schreibt in der Schichtfolge das Tagessoll des Tags gut statt pauschal
+   Wochenstunden / 5, am Feiertag ohne Soll nichts. Damit ändern sich Ist und Stundenkonto der Personen mit Abwesenheit, und das Konto
+   geht in Punkte und Gründe der Ersatzvorschläge ein: neu aufgenommen ist in den drei Demobetrieben wieder genau die Prüfsumme
+   `ersatzVorschlaege.sha` — Zahl der Aufrufe und der Kandidaten, hindernisBefunde, nachtJahr und verfuegbarFuer sind bit-gleich
    geblieben, der leere Betrieb ganz. */
 import { createHash } from "node:crypto";
 import { ersatzOhneW2Nachtrag } from "./w2-nachtrag.mjs";

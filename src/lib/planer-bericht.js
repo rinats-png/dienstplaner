@@ -258,6 +258,15 @@ export function mehrarbeitText(x) {
   const ohne = " Die Ausgleichsgrenze des Stundenkontos begrenzt die Mehrarbeit erst, wenn der Betrieb sie einstellt.";
   const zahlText = d === 0 ? "Mehrarbeit: Der Vorschlag teilt niemanden über das Monatssoll hinaus ein"
     : `Mehrarbeit: Der Vorschlag teilt eine Vollzeitkraft höchstens ${d} ${d === 1 ? "Dienst" : "Dienste"} über ihr Monatssoll hinaus ein, Teilzeit anteilig`;
+  /* Harte Grenze des Stundenkontos (kontogrenzen.mjs): Sperre des Vorschlags; die Ausgleichsgrenze ist daneben nur Hinweis. */
+  const ws = typeof x.kontoWarnschwelle === "number" && Number.isFinite(x.kontoWarnschwelle) && x.kontoWarnschwelle >= 0 ? x.kontoWarnschwelle : null;
+  const uw = zahl(x.kontoUeberWarnung);
+  if (x.kontoArt === "hart" && g !== null && ws !== null && uw !== null) {
+    const hart = d === 0 ? "" : n > 0 ? ` Bei ${n} ${n === 1 ? "Person sperrt" : "Personen sperrt"} die harte Grenze des Stundenkontos (${grenze} h) weitere Mehrarbeit: Der Vorschlag hebt kein Konto darüber.`
+      : ` Die harte Grenze des Stundenkontos (${grenze} h) sperrt dabei bei niemandem.`;
+    const hinweis = d === 0 || uw === 0 ? "" : ` Hinweis: Bei ${uw} ${uw === 1 ? "Person kann" : "Personen kann"} das Konto mit der zugelassenen Mehrarbeit über die Ausgleichsgrenze (${String(ws).replace(".", ",")} h) steigen; das ist keine Sperre.`;
+    return `${zahlText} (${quelle}).${hart}${hinweis} Jede Einteilung besteht unabhängig davon die Regelprüfung (Ruhezeit, Tages- und Wochengrenzen, Dienste in Folge).`;
+  }
   const konto = d === 0 ? "" : ohneKonto ? ohne : n > 0 ? ` Bei ${n} ${n === 1 ? "Person begrenzt" : "Personen begrenzt"} die Ausgleichsgrenze des Stundenkontos (${grenze} h) die Mehrarbeit zusätzlich.`
     : ` Die Ausgleichsgrenze des Stundenkontos (${grenze} h) kürzt dabei bei niemandem.`;
   return `${zahlText} (${quelle}).${konto} Jede Einteilung besteht unabhängig davon die Regelprüfung (Ruhezeit, Tages- und Wochengrenzen, Dienste in Folge).`;

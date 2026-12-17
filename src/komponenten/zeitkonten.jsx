@@ -11,7 +11,7 @@ import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { Btn, Card, CardHead, Leer, Pill } from "../ui/bausteine.jsx";
 import { Kennzahlen } from "../gestalt/ansichten.jsx";
 import { kontoSichtbar } from "../lib/fachlogik.js";
-import { kontoVerlaufZeilen, zeitkontenZeilen, zeitkontenSumme, grenzeVon } from "../lib/zeitkonten.js";
+import { kontoVerlaufZeilen, zeitkontenZeilen, zeitkontenSumme, grenzeVon, grenzenText } from "../lib/zeitkonten.js";
 import { monatText } from "../../server/lib/monatsabschluss.mjs";
 import { n1, n2, sgn } from "../lib/format.js";
 import { C } from "../farben.js";
@@ -78,7 +78,7 @@ export function ZeitkontenUebersicht({ sitz, ym, akt }) {
     <div data-zeitkonten>
       <Kennzahlen min={170} kacheln={[
         { label: "Konten im Monat", wert: s.personen, sub: monatText(ym) },
-        { label: "Über der Grenze", wert: s.ueber, ton: s.ueber ? "warn" : "ok", sub: `Grenze ± ${n1(grenzeVon(m))} h` },
+        { label: "Über der Grenze", wert: s.ueber, ton: s.hart ? "danger" : s.ueber ? "warn" : "ok", sub: `${grenzenText(m)}${s.hart ? ` · ${s.hart} über der harten Grenze` : ""}` },
         { label: "Unter der Grenze", wert: s.unter, ton: s.unter ? "warn" : "ok", sub: "Minusstunden" },
         { label: "Ohne Konto", wert: s.ohneKonto, sub: "nicht verfügbar oder vor Kontobeginn" }]} />
       <Card style={{ marginTop: 18 }}>

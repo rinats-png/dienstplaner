@@ -41,7 +41,7 @@
    ========================================================================== */
 /* Nachgezogen 2026-12-12 (Arbeitszeitverteilung, gs/vo am Abwesenheitstag): dieselbe fachliche Änderung wie in
    server/lib/isteinfrieren.mjs — der Vergleich prüft die Häppchen-Fassung, nicht die Fachregel. */
-import { gutschriftGrundlage, azvEintraege } from "../../../server/lib/arbeitszeitverteilung.mjs";
+import { azvEintraege } from "../../../server/lib/arbeitszeitverteilung.mjs";
 /* 5B (Rechenstand 5): Zuschläge nach bestätigten Ist-Zeiten — wie die neue Fassung (fachliche Änderung, nicht W139). */
 import { zuschlagTagNachGrundlage, zuschlagHerkunftLeer, herkunftKompakt } from "../../../server/lib/isteinfrieren.mjs";
 import { einheitAm, imDienst, einheitDienst, teilzeitDienst, landFuerEinheit, nachtAnteil, nachtschwelle, eintrittFehlt,
@@ -51,7 +51,9 @@ import { zweiterAbschnittLage } from "../../../server/lib/schutzpruefung.mjs";
 import { gewertet, abwHoechste, abwBezahlt, LOHNARTEN_STD, RECHEN_STAND } from "../../../server/lib/lohnrechnung.mjs";
 import { zeitpunktAusWanduhr } from "../../../server/lib/betriebszeit.mjs";
 import { feiertag } from "../../../server/lib/feiertage.mjs";
-import { sollMonat } from "../../../server/lib/monatssoll.mjs";
+/* Nachgezogen 2026-12-17 (Betreiberentscheidung 15.12.2026, Gutschrift = Tagessoll; gt am Abwesenheitstag der Schichtfolge): dieselbe
+   fachliche Änderung wie in server/lib/isteinfrieren.mjs — der Vergleich prüft die Häppchen-Fassung, nicht die Fachregel. */
+import { sollMonat, gutschriftTag } from "../../../server/lib/monatssoll.mjs";
 import { zuschlagsbasisRechnung, mitArbeitszeit, arbeitszeitAnteil } from "../../../server/lib/zuschlagsbasis.mjs";
 import { istZeitFuer, ungeplanterDienst, istVerfuegbar, UNGEPLANT_NAME, zeitraumMonat } from "../../../server/lib/istdaten.mjs";
 
@@ -526,9 +528,10 @@ function personMonat(m, p, monat, tage, merk, ctx, ref) {
     const uT = eid !== u ? { u: eid } : {};
     const k = `${p.id}|${d}`;
     if (t.arten.length) {
-      const gr = gutschriftGrundlage(m, p, d);
+      const gr = gutschriftTag(m, p, d);
+      const fest = typeof gr.stunden === "number" ? { [gr.grundlage === "folge" ? "gt" : "gs"]: gr.stunden } : {};
       tageAus[k] = { a: t.arten, ...(t.plan ? { pl: 1 } : {}), w: Number.isFinite(Number(p.wochenstunden)) ? Number(p.wochenstunden) : 0,
-        ...(typeof gr.stunden === "number" ? { gs: gr.stunden } : {}), ...(gr.offen ? { vo: 1 } : {}), ...uT };
+        ...fest, ...(gr.offen ? { vo: 1 } : {}), ...uT };
       continue;
     }
     const x = t.dienstId ? ctx.da.get(t.dienstId) : ungeplanterDienst(ctx.voll, p, d);
@@ -567,6 +570,7 @@ function summeAusTagen(w, monat, pid) {
     if (!objekt(e)) continue;
     if (Array.isArray(e.a) && e.a.length) {
       if (abwBezahlt(abwHoechste(e.a)) && typeof e.gs === "number" && Number.isFinite(e.gs)) gg += e.gs;
+      else if (abwBezahlt(abwHoechste(e.a)) && typeof e.gt === "number" && Number.isFinite(e.gt)) gg += e.gt;
       else if (abwBezahlt(abwHoechste(e.a)) && e.pl) gg += (Number.isFinite(Number(e.w)) ? Number(e.w) : 0) / 5;
       continue;
     }

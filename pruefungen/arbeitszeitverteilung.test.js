@@ -13,6 +13,7 @@ import { describe, it, expect } from "vitest";
 import { leererMandant } from "../src/lib/mandant-anlage.js";
 import { sollStunden, istStunden, pruefen, urlaubskonto } from "../src/lib/fachlogik.js";
 import { istEinfrieren } from "../server/lib/isteinfrieren.mjs";
+import { istTag, gutschriftStunden } from "../server/lib/engine/plan.mjs";
 import { azvWertFehler, arbeitszeitverteilungWertFehler, azvTag, gutschriftGrundlage, AZV_UNGUELTIG_CODE, azvWochensumme }
   from "../server/lib/arbeitszeitverteilung.mjs";
 import { zusammenfuehren, bestandFuerRolle } from "../server/lib/rechte.mjs";
@@ -26,6 +27,7 @@ import { OhneGutschriftHinweis, gutschriftHinweis, HINWEIS_OHNE_VERTEILUNG, HINW
 
 const MAI = "2026-05";
 const WOCHE = ["2026-05-04", "2026-05-08"];   // Mo–Fr ohne Feiertag
+const WOCHE_TAGE = ["2026-05-04", "2026-05-05", "2026-05-06", "2026-05-07", "2026-05-08"];
 
 function betrieb({ person = {}, abwesenheiten = [], abweichungen = {} } = {}) {
   const m = leererMandant("Erfunden", "sonstige");
@@ -173,7 +175,11 @@ describe("mit Schichtfolge unverändert", () => {
     const mit = betrieb({ person: { imSchichtdienst: true, wochenstunden: 40, arbeitszeitverteilung: [{ ab: "2026-01-01", tage: [0] }] },
       abwesenheiten: [["urlaub", "2026-05-11", "2026-05-17"]] });
     expect(ist(mit)).toEqual(ist(ohne));
-    expect(ist(ohne).gutgeschrieben).toBe(56);   // 7 Plantage · 40/5, wie bisher (auch am Feiertag)
+    /* Erwartung bewusst geändert (Betreiberentscheidung 15.12.2026, Gutschrift = Tagessoll, keine Doppelgutschrift am Feiertag):
+       bisher 56 h = 7 Plantage · 40/5 (auch am Feiertag 14.5., dessen Soll schon entfallen war). Jetzt 6 Diensttage ohne den
+       Feiertag · Tagessoll der Folge (40 h / 7 Arbeitstage je Woche) = 34,29 h. Die Aussage des Tests bleibt: Eine hinterlegte
+       Verteilung ändert bei einer Person mit Schichtfolge nichts (mit = ohne). */
+    expect(ist(ohne).gutgeschrieben).toBe(34.29);
     expect(gutschriftGrundlage(mit.m, mit.p, "2026-05-11")).toEqual({ folge: true });
   });
 });
@@ -196,9 +202,17 @@ describe("abgeschlossener Monat bleibt unverändert", () => {
     const p2 = { ...x.p, arbeitszeitverteilung: [{ ab: "2026-01-01", tage: [0] }], wochenstunden: 10 };
     expect(istStunden({ ...x.m, personen: [p2] }, p2, MAI).gutgeschrieben).toBe(40);
   });
-  it("Freeze ohne Verteilung und mit Schichtfolge: Tageseintrag ohne neue Felder (byte-gleich)", () => {
+  /* Erwartung bewusst geändert (Betreiberentscheidung 15.12.2026): Ein NEUER Abschluss hält bei Schichtfolge die Gutschrift in Höhe
+     des Tagessolls fest (gt), damit eine spätere Änderung von Folge, Wochenstunden oder Regel den abgeschlossenen Monat nicht mehr
+     erreicht. Die Felder der Verteilung (gs, vo) fehlen weiter. Ein ALTER Abschluss ohne gt rechnet unverändert (pl und w). */
+  it("Freeze ohne Verteilung und mit Schichtfolge: Tageseintrag mit der festgehaltenen Gutschrift (gt), ohne Felder der Verteilung", () => {
     const x = abschluss(betrieb({ person: { imSchichtdienst: true }, abwesenheiten: [["urlaub", ...WOCHE]] }));
-    expect(Object.keys(x.m.istEingefroren["p1|2026-05-04"]).sort()).toEqual(["a", "pl", "w"]);
+    expect(Object.keys(x.m.istEingefroren["p1|2026-05-04"]).sort()).toEqual(["a", "gt", "pl", "w"]);
+  });
+  it("Altabschluss mit Schichtfolge ohne gt: Gutschrift weiter Wochenstunden / 5 je Plantag (keine rückwirkende Änderung)", () => {
+    const x = abschluss(betrieb({ person: { imSchichtdienst: true }, abwesenheiten: [["urlaub", ...WOCHE]] }));
+    for (const k of Object.keys(x.m.istEingefroren)) if (x.m.istEingefroren[k] && typeof x.m.istEingefroren[k] === "object") delete x.m.istEingefroren[k].gt;
+    for (const d of WOCHE_TAGE) expect(gutschriftStunden(istTag(x.m, x.p, d))).toBe(8);
   });
 });
 

@@ -262,7 +262,8 @@ describe("6. eine Rechenstelle", () => {
     lauf(path.join(wurzel, "server/lib")); lauf(path.join(wurzel, "src/lib")); lauf(path.join(wurzel, "src/ansichten")); lauf(path.join(wurzel, "src/komponenten"));
     const treffer = dateien.filter((f) => /wochenstunden\)?\s*\/\s*5/.test(readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")))
       .map((f) => path.relative(wurzel, f).replace(/\\/g, "/")).sort();
-    /* monatssoll.mjs: die Regel „ohne Modell“; plan.mjs: Gutschrift bezahlter Abwesenheit an einem Diensttag der Folge (unverändert). */
+    /* monatssoll.mjs: die Regel „ohne Modell“; plan.mjs: seit dem 15.12.2026 nur noch die Altregel der Gutschrift (Abschlüsse ohne
+       festgehaltenes Tagessoll, Tage ohne Modell) — offene Monate rechnen gutschriftTag (intelligence-soll-gutschrift.test.js). */
     expect(treffer).toEqual(["server/lib/engine/plan.mjs", "server/lib/monatssoll.mjs"]);
   });
 });

@@ -78,8 +78,8 @@ export function ArbeitszeitverteilungKarte({ m, p, akt, jahr = Number(heute().sl
         </Hinweisband>)}
       <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.5, marginBottom: 10 }}>
         {ohneFolge
-          ? "Gilt für Urlaub und Krankheit: An hinterlegten Arbeitstagen werden die Stunden des Tages gutgeschrieben, an anderen Tagen und an Feiertagen nichts. Ein Fünftel der Wochenstunden je Tag nur bei hinterlegten fünf Tagen."
-          : "Diese Person folgt derzeit einer Schichtfolge; die Gutschrift richtet sich nach ihr. Hinterlegte Arbeitstage begrenzen die Urlaubstage auf Tage mit Arbeitspflicht (zum Beispiel Teilzeit Montag bis Mittwoch) und gelten an Tagen ohne Schichtfolge auch für die Gutschrift."}
+          ? "Gilt für Urlaub und Krankheit: An hinterlegten Arbeitstagen werden die Stunden des Tages gutgeschrieben (weicht die Summe der hinterlegten Stunden von den Wochenstunden ab: im Verhältnis der Wochenstunden), an anderen Tagen und an Feiertagen nichts. Ein Fünftel der Wochenstunden je Tag nur bei hinterlegten fünf Tagen."
+          : "Diese Person folgt derzeit einer Schichtfolge; die Gutschrift richtet sich nach ihr (Wochenstunden geteilt durch die Arbeitstage der Folge je Woche). Hinterlegte Arbeitstage begrenzen die Urlaubstage auf Tage mit Arbeitspflicht (zum Beispiel Teilzeit Montag bis Mittwoch) und gelten an Tagen ohne Schichtfolge auch für die Gutschrift."}
       </div>
       {liste.length > 0 && (
         <ul style={{ listStyle: "none", padding: 0, margin: "0 0 12px", display: "grid", gap: 6 }}>

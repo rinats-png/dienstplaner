@@ -54,6 +54,7 @@ import { csvText, csvFeld, csvDatei } from "../csvfeld.js";
 
 /* WP-I12: Die Planrechnung steht im Rechenkern (server/lib/engine/); hier nur Weiterleitung und der Merkmalshaken. */
 export { ABW, ABW_NEUTRAL, abwArt, _c, cache, memo, absIdx, aktive, aktiveImZeitraum, abwesenheitAm, postenBesatzung, personTag, besetzung, sollStunden, istStunden, nachtTageImJahr, stundenkonto, kontoPrognose, kontoZeitraum, istZeitraum, istDauer, ungeplantAm, istTag, nachweisStand, qualGueltig } from "../../server/lib/engine/plan.mjs";
+import { kontoGrenzen } from "../../server/lib/kontogrenzen.mjs";
 import { abwArt, memo, absIdx, aktive, aktiveImZeitraum, personTag, besetzung, sollStunden, istStunden, stundenkonto, kontoPrognose, istTag, nachweisStand, qualGueltig } from "../../server/lib/engine/plan.mjs";
 export { EINSCHRAENKUNG_BEWERTUNG, fachkraftLage, pruefen } from "../../server/lib/engine/befunde.mjs";
 import { pruefen } from "../../server/lib/engine/befunde.mjs";
@@ -1767,11 +1768,14 @@ export function zuschlagWert(m, p, ym, stichtag = null) {
 export function ausgleichBedarf(m, p, ym) {
   const kto = stundenkonto(m, p, ym);
   const grenze = m.einstellungen.ausgleichGrenze || 40;
-  if (kto <= 0) return { kto, grenze, ueber: 0, schichten: 0, faellig: false };
+  /* Harte Grenze (server/lib/kontogrenzen.mjs): nur mit hinterlegtem Wert kommen `hart` und `ueberHart` dazu — sonst wie bisher. */
+  const hart = kontoGrenzen(m).hart;
+  const mitHart = hart === null ? {} : { hart, ueberHart: typeof kto === "number" && kto > hart ? Math.round((kto - hart) * 10) / 10 : 0 };
+  if (kto <= 0) return { kto, grenze, ueber: 0, schichten: 0, faellig: false, ...mitHart };
   const mittel = m.dienstarten.filter((d) => !d.posten).reduce((a, d) => a + dauer(d), 0)
     / Math.max(1, m.dienstarten.filter((d) => !d.posten).length);
   return { kto, grenze, ueber: Math.round(Math.max(0, kto - grenze) * 10) / 10,
-    schichten: Math.ceil(kto / Math.max(1, mittel)), faellig: kto > grenze, mittel };
+    schichten: Math.ceil(kto / Math.max(1, mittel)), faellig: kto > grenze, mittel, ...mitHart };
 }
 /** Nächste geplante Diensttage, die sich als Freischicht eignen. */
 export function ausgleichTage(m, p, ab, anzahl = 10) {
@@ -2928,9 +2932,16 @@ export function tagesaufgaben(sitz) {
   if (darf(sitz, "account.view.all")) {
     const grenze = m.einstellungen.ausgleichGrenze || 40;
     const ueber = m.personen.filter((x) => imDienst(x, d0) && kontoSichtbar(sitz, x) && stundenkonto(m, x, ym) > grenze);
-    if (ueber.length) push({ art: "konto", dringend: false, ziel: "abrechnung",
-      titel: `${ueber.length}× Stundenkonto über der Grenze`,
-      text: `Freizeitausgleich einplanen · Grenze ${n1(grenze)} h`, anzahl: ueber.length });
+    /* Harte Grenze (server/lib/kontogrenzen.mjs): eine Überschreitung ist dringend und wird eigens genannt; die Warnschwelle bleibt Hinweis. */
+    const hart = kontoGrenzen(m).hart;
+    const ueberHart = hart === null ? [] : m.personen.filter((x) => imDienst(x, d0) && kontoSichtbar(sitz, x) && stundenkonto(m, x, ym) > hart);
+    const nurWarn = ueber.filter((x) => !ueberHart.includes(x));
+    if (ueberHart.length) push({ art: "konto", dringend: true, ziel: "abrechnung",
+      titel: `${ueberHart.length}× Stundenkonto über der harten Grenze`,
+      text: `Ausgleich einplanen · harte Grenze ${n1(hart)} h`, anzahl: ueberHart.length });
+    if (nurWarn.length) push({ art: "konto", dringend: false, ziel: "abrechnung",
+      titel: `${nurWarn.length}× Stundenkonto über der Grenze`,
+      text: `Freizeitausgleich einplanen · Grenze ${n1(grenze)} h`, anzahl: nurWarn.length });
   }
 
   out.sort((a, b) => (a.dringend === b.dringend ? 0 : a.dringend ? -1 : 1));

@@ -44,8 +44,8 @@ import { neustartIm } from "./beschaeftigung.mjs";
 import { jahresAnfang, kontoImJahr, regelFuer, regelKurz, geraeumtVor, ERSTES_UEBERTRAG_JAHR } from "./stundenkonto-uebertrag.mjs";
 import { buchungenSumme } from "./stundenkonto-buchungen.mjs";
 import { zuschlagsbasisRechnung, mitArbeitszeit, arbeitszeitAnteil } from "./zuschlagsbasis.mjs";
-import { gutschriftGrundlage, azvEintraege } from "./arbeitszeitverteilung.mjs";
-import { sollMonat, sollZeitraum } from "./monatssoll.mjs";
+import { azvEintraege } from "./arbeitszeitverteilung.mjs";
+import { sollMonat, sollZeitraum, gutschriftTag } from "./monatssoll.mjs";
 import { istZeitFuer, pruefZeitFuer, ungeplanterDienst, istVerfuegbar, UNGEPLANT_NAME, zeitraumMonat } from "./istdaten.mjs";
 
 export const IST_EINGEFROREN = "istEingefroren";
@@ -673,11 +673,12 @@ function personMonat(m, p, monat, tage, merk, ctx, ref) {
     const uT = eid !== u ? { u: eid } : {};
     const k = `${p.id}|${d}`;
     if (t.arten.length) {
-      /* Ohne Schichtfolge (Entscheidung 2026-12-12 Nr. 1): gs = Gutschrift nach der Arbeitszeitverteilung, vo = ungeklärt.
-         Mit Schichtfolge fehlen beide — der Eintrag bleibt byte-gleich wie bisher. */
-      const gr = gutschriftGrundlage(m, p, d);
+      /* Gutschrift in Höhe des Tagessolls (gutschriftTag, monatssoll.mjs): gs = nach der Arbeitszeitverteilung (2026-12-12 Nr. 1),
+         gt = nach der Schichtfolge (Entscheidung 15.12.2026), vo = ungeklärt. Ohne Modell fehlen alle drei (Altregel über pl und w). */
+      const gr = gutschriftTag(m, p, d);
+      const fest = typeof gr.stunden === "number" ? { [gr.grundlage === "folge" ? "gt" : "gs"]: gr.stunden } : {};
       tageAus[k] = { a: t.arten, ...(t.plan ? { pl: 1 } : {}), w: Number.isFinite(Number(p.wochenstunden)) ? Number(p.wochenstunden) : 0,
-        ...(typeof gr.stunden === "number" ? { gs: gr.stunden } : {}), ...(gr.offen ? { vo: 1 } : {}), ...uT };
+        ...fest, ...(gr.offen ? { vo: 1 } : {}), ...uT };
       continue;
     }
     const x = t.dienstId ? ctx.da.get(t.dienstId) : ungeplanterDienst(ctx.voll, p, d);
@@ -706,8 +707,8 @@ function vormonate(monat) {
 
 /**
  * Ist-Summen eines Monats aus den eingefrorenen Tagen — dieselbe Rechnung wie istStunden der Oberfläche im
- * abgeschlossenen Monat: Dienst gewertet (Anrechnungsfaktor), bezahlte Abwesenheit an geplanten Tagen mit
- * Wochenstunden / 5; dazu Bereitschafts- und Rufstunden für die Lohnausgabe — aus der eingefrorenen Ist-Zeit des
+ * abgeschlossenen Monat: Dienst gewertet (Anrechnungsfaktor), bezahlte Abwesenheit mit der festgehaltenen Gutschrift (gs/gt:
+ * Tagessoll), in Altabschlüssen ohne sie an geplanten Tagen mit Wochenstunden / 5; dazu Bereitschafts- und Rufstunden für die Lohnausgabe — aus der eingefrorenen Ist-Zeit des
  * Tages (Sommerzeit, erfasste Zeit; WP-16, Nachtrag vierter Review N-1), nur ohne sie aus der Dauer an dem Tag.
  */
 function summeAusTagen(w, monat, pid, ab = null) {
@@ -718,6 +719,7 @@ function summeAusTagen(w, monat, pid, ab = null) {
     if (!objekt(e)) continue;
     if (Array.isArray(e.a) && e.a.length) {
       if (abwBezahlt(abwHoechste(e.a)) && typeof e.gs === "number" && Number.isFinite(e.gs)) gg += e.gs;   // Arbeitszeitverteilung
+      else if (abwBezahlt(abwHoechste(e.a)) && typeof e.gt === "number" && Number.isFinite(e.gt)) gg += e.gt;   // Tagessoll der Schichtfolge
       else if (abwBezahlt(abwHoechste(e.a)) && e.pl) gg += (Number.isFinite(Number(e.w)) ? Number(e.w) : 0) / 5;
       continue;
     }

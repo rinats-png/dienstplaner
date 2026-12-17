@@ -94,7 +94,10 @@ describe("Zeitnachweis: Rechnung", () => {
     m.zyklus = { tage: ["F"] };   // jeden Tag Frühdienst nach Schichtfolge: der Urlaubstag hat einen Plan
     const u = zeitnachweisZeilen(m, m.personen[0], "2026-11").zeilen.find((z) => z.datum === "2026-11-05");
     expect(u).toMatchObject({ art: "abwesenheit", bezeichnung: "Urlaub", status: "Gutschrift" });
-    expect(u.zaehlt).toBe(8);
+    /* Erwartung bewusst geändert (Betreiberentscheidung 15.12.2026, Gutschrift = Tagessoll des Modells): bisher 8 h (Wochenstunden / 5).
+       Die Folge sieht jeden Tag einen Dienst vor (7 Arbeitstage je Woche) ⇒ Tagessoll 40 h / 7 = 5,71 h; das Konto bleibt durch den
+       Urlaubstag unverändert. */
+    expect(u.zaehlt).toBe(5.71);
     const ohne = NOV(nachweisBetrieb()).zeilen.find((z) => z.datum === "2026-11-05");
     expect(ohne).toMatchObject({ zaehlt: null, status: "bezahlt, ohne Gutschrift" });
     const summe = Math.round(zeitnachweisZeilen(m, m.personen[0], "2026-11").zeilen.reduce((a, z) => a + (z.zaehlt || 0), 0) * 100) / 100;

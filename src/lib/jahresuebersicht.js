@@ -14,7 +14,7 @@
 import { aktiveImZeitraum, istStunden, sollStunden, stundenkonto, urlaubskonto, kontoSichtbar } from "./fachlogik.js";
 import { einheitenImZeitraum } from "../../server/lib/fachpruefung.mjs";
 import { csvText, csvFeld, csvDatei } from "../csvfeld.js";
-import { dateiZahl, rund1, rund2, grenzeUrteil, grenzeVon } from "./zeitkonten.js";
+import { dateiZahl, rund1, rund2, grenzeUrteil, grenzeVon, grenzenVon } from "./zeitkonten.js";
 import { heute } from "./datum.js";
 import { dateiTeil } from "./dateiname.js";
 import { pad } from "../regelwerk.js";
@@ -49,7 +49,7 @@ export function einheitErlaubt(sitz, m, einheitId) {
  */
 export function jahresuebersichtZeilen(sitz, m, jahr, einheitId) {
   if (!sitz || !sitz.person || !m || !JAHR.test(String(jahr)) || !einheitErlaubt(sitz, m, einheitId)) return [];
-  const j = Number(jahr), grenze = grenzeVon(m), monate = Array.from({ length: 12 }, (_, i) => `${j}-${pad(i + 1)}`);
+  const j = Number(jahr), grenze = grenzenVon(m), monate = Array.from({ length: 12 }, (_, i) => `${j}-${pad(i + 1)}`);
   const hy = heute().slice(0, 7);
   return jahresPersonen(m, j, einheitId).filter((p) => kontoSichtbar(sitz, p)).map((p) => {
     const u = urlaubskonto(m, p, j);
@@ -80,7 +80,8 @@ export function jahresuebersichtZeilen(sitz, m, jahr, einheitId) {
 export function jahresuebersichtSumme(zeilen) {
   const rest = zeilen.filter((z) => z.rest !== null);
   return { personen: zeilen.length, restTage: rest.length ? rund2(rest.reduce((a, z) => a + z.rest, 0)) : null,
-    ueber: zeilen.filter((z) => z.status === "über der Grenze").length, unter: zeilen.filter((z) => z.status === "unter der Grenze").length };
+    ueber: zeilen.filter((z) => z.status === "über der Grenze" || z.status === "über der harten Grenze").length,
+    hart: zeilen.filter((z) => z.status === "über der harten Grenze").length, unter: zeilen.filter((z) => z.status === "unter der Grenze").length };
 }
 
 /* ------------------------------- Datei (CSV) ------------------------------- */

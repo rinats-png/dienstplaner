@@ -7,8 +7,10 @@
    0 h bewertet. Jetzt gilt:
    - Hinterlegt die Leitung eine Verteilung (Arbeitstage, optional Stunden je
      Tag), ist ein Arbeitstag der Verteilung ein Tag mit Arbeitspflicht; die
-     Gutschrift ist die Stundenzahl des Tages — ausdrücklich hinterlegt oder
-     Wochenstunden / Zahl der Arbeitstage (40 h / 5 = 8 h; 24 h / 3 = 8 h).
+     Gutschrift ist das Tagessoll des Tages (gutschriftTag, monatssoll.mjs;
+     Betreiberentscheidung 15.12.2026): Wochenstunden / Zahl der Arbeitstage
+     (40 h / 5 = 8 h; 24 h / 3 = 8 h), bei hinterlegten Stunden je Tag im
+     Verhältnis dieser Stunden — die Woche ergibt immer die Wochenstunden.
      Ein Fünftel gibt es nur bei hinterlegten fünf Tagen, nie pauschal.
    - Fehlt sie, bleibt der Tag ungeklärt: keine Gutschrift, aber gezählt und
      als Befund gemeldet (kein unterstelltes Arbeitsmodell).
@@ -131,12 +133,15 @@ export function verteilungStattFolge(m, p, d, eid = einheitAm(p, d)) {
 }
 
 /**
- * Grundlage der Zeitgutschrift bezahlter Abwesenheit an einem Tag:
- *   { folge: true }              die Person folgt einer Schichtfolge — Gutschrift wie bisher nach dem Plan
- *   { stunden: h }               ohne Folge, nach der Verteilung (0 an Nicht-Arbeitstagen und Feiertagen)
+ * WORAUF die Zeitgutschrift bezahlter Abwesenheit an einem Tag beruht — nur die Grundlage für Hinweise der Oberfläche:
+ *   { folge: true }              die Person folgt einer Schichtfolge
+ *   { verteilung: true }         ohne Folge, Arbeitstag der Verteilung
+ *   { stunden: 0 }               ohne Folge, kein Arbeitstag der Verteilung oder Feiertag
  *   { offen: true }              ohne Folge und ohne (brauchbare) Verteilung — ungeklärt, keine Gutschrift
- * Feiertag: kein Gutschrifttag — das Soll (Wochenstunden / 5 je Werktag ohne Feiertag) zählt ihn schon nicht.
+ * Die HÖHE rechnet allein gutschriftTag (monatssoll.mjs, Betreiberentscheidung 15.12.2026): das Tagessoll des Tags. Diese
+ * Funktion nennt deshalb an einem Arbeitstag keine Stunden mehr (bisher die hinterlegten, ohne Bezug auf die Wochenstunden).
  * @param {any} m @param {any} p @param {string} d
+ * @returns {{ folge: true } | { verteilung: true } | { stunden: 0 } | { offen: true }}
  */
 export function gutschriftGrundlage(m, p, d) {
   const eid = einheitAm(p, d);
@@ -144,7 +149,7 @@ export function gutschriftGrundlage(m, p, d) {
   const t = azvTag(p, d);
   if (!t || t.stunden === null) return { offen: true };
   if (!t.arbeitstag || feiertag(d, landFuerEinheit(m, eid))) return { stunden: 0 };
-  return { stunden: t.stunden };
+  return { verteilung: true };
 }
 
 /** Summe der Tagesstunden eines Eintrags (zum Abgleich mit den Wochenstunden in der Oberfläche). */

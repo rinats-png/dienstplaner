@@ -2,13 +2,15 @@
 import { useMemo, useRef, useState, useId, useEffect } from "react";
 import { pad, dim_, ruhezeitWirksam, RUHEZEIT_GESETZ, RUHEZEIT_EINSTELLUNG_MAX } from "../regelwerk.js";
 import { C } from "../farben.js";
-import { Card, CardHead, Lab, Inp, Field, Feldfehler } from "../ui/bausteine.jsx";
+import { Card, CardHead, Lab, Inp, Sel, Field, Feldfehler } from "../ui/bausteine.jsx";
 import { ruhezeitBestandHinweis, ruhezeitEingabeFehler, ruhezeitEingabeWert } from "../lib/ruhezeit-hinweis.js";
 import { MON, heute } from "../lib/datum.js";
 import { zahl } from "../lib/format.js";
 import { Sprung } from "../ui/leisten.jsx";
 import { pruefen } from "../lib/fachlogik.js";
 import { kleingruppeK, kleingruppeEingabe, KLEINGRUPPE_K, KLEINGRUPPE_K_MAX } from "../../server/lib/kleingruppe.mjs";
+import { kontoGrenzen, kontoGrenzeHartFehler, KONTOGRENZE } from "../../server/lib/kontogrenzen.mjs";
+import { feiertagsregelVon, FEIERTAGSREGEL_FELD } from "../../server/lib/monatssoll.mjs";
 
 
 export const REGELFELDER = [
@@ -110,6 +112,60 @@ export function MindestgruppeFeld({ wert, setze }) {
     </div>);
 }
 
+/* Harte Grenze des Stundenkontos und Feiertagsregel des Solls (Betreiberentscheidung 15.12.2026). Dieselben Regeln wie der
+   Schreibweg des Servers (server/lib/kontogrenzen.mjs, server/lib/monatssoll.mjs); eine ungültige Eingabe wird nicht übernommen,
+   sondern am Feld erklärt. Leer bzw. „Standard“: nichts hinterlegt — es gilt das bisherige Verhalten. */
+/** Eingabe der harten Grenze: leer = keine (null), sonst die Zahl; `fehler` bei ungültiger Eingabe. @param {string} roh */
+export function kontoGrenzeHartEingabe(roh) {
+  const t = String(roh ?? "").trim().replace(",", ".");
+  if (t === "") return { wert: null, fehler: null };
+  const z = Number(t);
+  const fehler = Number.isFinite(z) ? kontoGrenzeHartFehler(z) : `Bitte eine Zahl über 0 und höchstens ${KONTOGRENZE.hartMax} eingeben, oder das Feld leeren.`;
+  return fehler ? { wert: undefined, fehler } : { wert: z, fehler: null };
+}
+
+export const FEIERTAG_DIENSTTAG_TEXT = Object.freeze({ "soll-entfaellt": "Soll entfällt (Standard)", "soll-bleibt": "Soll bleibt: gewöhnlicher Arbeitstag der Schichtfolge" });
+export const FEIERTAG_FREI_TEXT = Object.freeze({ keine: "keine Wirkung (Standard)", minderung: "mindert das Soll um ein Tagessoll (nur Schichtfolge, Montag bis Samstag)" });
+
+export function KontoregelnFelder({ m, setze }) {
+  const g = kontoGrenzen(m);
+  const [roh, setRoh] = useState(g.hart === null ? "" : String(g.hart));
+  const fehlerId = useId();
+  const fehler = kontoGrenzeHartEingabe(roh).fehler;
+  const regel = feiertagsregelVon(m);
+  const regelSetzen = (k, v) => {
+    const neu = { diensttag: regel.diensttag, freierTag: regel.freierTag, [k]: v };
+    setze(FEIERTAGSREGEL_FELD, neu.diensttag === "soll-entfaellt" && neu.freierTag === "keine" ? null : neu);
+  };
+  return (<>
+    <div>
+      <Field label="Harte Grenze des Stundenkontos in Stunden"
+        hint={`Leer: keine harte Grenze. Der Planvorschlag plant keine Mehrarbeit, die ein Konto am Monatsende darüber höbe; ein Konto darüber wird als Überschreitung gezeigt. Die Ausgleichsgrenze (${String(g.warn).replace(".", ",")} h) bleibt ein Hinweis ohne Sperre. Geleistete Arbeit wird immer gezählt.`}>
+        <Inp type="number" step="0.5" min="0.5" max={KONTOGRENZE.hartMax} value={roh} placeholder="keine"
+          aria-invalid={fehler ? "true" : undefined} aria-describedby={fehler ? fehlerId : undefined}
+          onChange={(e) => {
+            const r = e.target.value;
+            setRoh(r);
+            const ein = kontoGrenzeHartEingabe(r);
+            if (!ein.fehler) setze("kontoGrenzeHart", ein.wert);
+          }} />
+      </Field>
+      {fehler && <div id={fehlerId}><Feldfehler text={`${fehler} Nicht übernommen.`} /></div>}
+    </div>
+    <Field label="Feiertag an einem Arbeitstag der Schichtfolge oder Arbeitszeitverteilung"
+      hint="Gilt für offene Monate; abgeschlossene Monate bleiben unverändert. Abwesenheit am Feiertag schreibt nie zusätzlich zum entfallenen Soll gut.">
+      <Sel value={regel.diensttag} onChange={(e) => regelSetzen("diensttag", e.target.value)}>
+        {Object.entries(FEIERTAG_DIENSTTAG_TEXT).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+      </Sel>
+    </Field>
+    <Field label="Feiertag an einem freien Tag der Schichtfolge">
+      <Sel value={regel.freierTag} onChange={(e) => regelSetzen("freierTag", e.target.value)}>
+        {Object.entries(FEIERTAG_FREI_TEXT).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+      </Sel>
+    </Field>
+  </>);
+}
+
 export function Regelwerk({ m, akt }) {
   const ym = heute().slice(0, 7);
   const [y, mo] = ym.split("-").map(Number);
@@ -151,6 +207,7 @@ export function Regelwerk({ m, akt }) {
           : <RegelZahlFeld key={k} k={k} label={l || `Gleichzeitige Urlaube je ${m.einheitLabel}`} wert={m.einstellungen[k]}
             setze={(v) => akt.setzeEinstellung(k, v)} />))}
         <MindestgruppeFeld wert={m.einstellungen.kleingruppeK} setze={(v) => akt.setzeEinstellung("kleingruppeK", v)} />
+        <KontoregelnFelder m={m} setze={(k, v) => akt.setzeEinstellung(k, v)} />
 
         <div style={{ borderTop: `1px solid ${C.lineSoft}`, paddingTop: 16, marginTop: 2 }}>
           <Lab style={{ marginBottom: 9 }}>Was das für {MON[mo - 1]} bedeutet</Lab>

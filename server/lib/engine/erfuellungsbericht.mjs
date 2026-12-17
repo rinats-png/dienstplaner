@@ -418,7 +418,11 @@ function berichtRechnen(m, e, mitWunsch) {
          Summen; sonst fehlt die Angabe. */
       ...(istObjekt(e.mehrarbeit) && zahlOk(e.mehrarbeit.dienste) && e.mehrarbeit.dienste <= 31 && MEHRARBEIT_QUELLEN.includes(e.mehrarbeit.quelle)
         && (e.mehrarbeit.kontoGrenze === null || (typeof e.mehrarbeit.kontoGrenze === "number" && Number.isFinite(e.mehrarbeit.kontoGrenze) && e.mehrarbeit.kontoGrenze >= 0)) && zahlOk(e.mehrarbeit.kontoGekuerzt)
-        ? { mehrarbeit: { dienste: e.mehrarbeit.dienste, quelle: e.mehrarbeit.quelle, kontoGrenze: e.mehrarbeit.kontoGrenze, kontoGekuerzt: e.mehrarbeit.kontoGekuerzt } } : {}),
+        ? { mehrarbeit: { dienste: e.mehrarbeit.dienste, quelle: e.mehrarbeit.quelle, kontoGrenze: e.mehrarbeit.kontoGrenze, kontoGekuerzt: e.mehrarbeit.kontoGekuerzt,
+          /* Harte Grenze des Stundenkontos (kontogrenzen.mjs): nur vollständig und der Form nach gültig, sonst fehlen die drei Angaben. */
+          ...(e.mehrarbeit.kontoArt === "hart" && typeof e.mehrarbeit.kontoGrenze === "number" && typeof e.mehrarbeit.kontoWarnschwelle === "number"
+            && Number.isFinite(e.mehrarbeit.kontoWarnschwelle) && e.mehrarbeit.kontoWarnschwelle >= 0 && zahlOk(e.mehrarbeit.kontoUeberWarnung)
+            ? { kontoArt: "hart", kontoWarnschwelle: e.mehrarbeit.kontoWarnschwelle, kontoUeberWarnung: e.mehrarbeit.kontoUeberWarnung } : {}) } } : {}),
       ...(mitWunsch ? { getauscht: zahlOk(e.getauscht) ? e.getauscht : 0, vorgabenNichtImPlan: nichtImPlanListe(e.vorgabenNichtImPlan) } : {}),
       konflikte: { gesamt: offenFrisch.size, gelistet: konflikte.length, abgeschnitten: offenFrisch.size > konflikte.length,
         mitWegen, wegeUnvollstaendig, ursacheUnvollstaendig },

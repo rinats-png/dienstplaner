@@ -163,6 +163,8 @@ import { nachweiseLesenStreng, nachweiseNachfuehren, nachweiseWiederherstellen, 
 import { auskunftBauen, auskunftQuelleLeitung, protokollZurPerson, kontoFuerAuskunft, AUSKUNFT_FUER_ANDERE } from "../lib/auskunft.mjs";
 import { modulProtokollZeilen, bestandOhneModuleinstellungen, BRANCHENMODULE, bestandGrenzenFehler, GRENZE_UNGUELTIG_CODE } from "../lib/branchenmodule.mjs";
 import { bestandTarifbindungFehler, TARIFBINDUNG_UNGUELTIG_CODE } from "../lib/tarifbindung.mjs";
+import { bestandKontoregelnFehler, kontoGrenzeHartFehler, KONTOGRENZE_HART_FELD, KONTOGRENZE_UNGUELTIG_CODE } from "../lib/kontogrenzen.mjs";
+import { feiertagsregelFehler, FEIERTAGSREGEL_FELD } from "../lib/monatssoll.mjs";
 import { wachbuchAnhaengen, wachbuchEintragRolle, WACHBUCH_RUMPF_MAX, WB } from "../lib/modul-wachbuchweg.mjs";
 import { objektberichtAbfrage, objektberichtErzeugen, objektberichtRolle, OB } from "../lib/modul-objektberichtweg.mjs";
 import { zweitesPaar, zweitesPaarFehltPruefer, zweitesPaarGrenze, erfassungZweiterAbschnitt, paarUeberLuecke, GETEILT_PRUEFEN, IST_VORHANDEN } from "../lib/modul-stempelabschnitt.mjs";
@@ -3389,6 +3391,15 @@ async function behandeln(req, context, ctx) {
           await protokoll("schreiben", ks, "abgewiesen", "Tarifbindung ohne Beleg oder ungültig", wer);
           return antwort({ fehler: "Die Angabe zur Tarifbindung ist ungültig.", code: TARIFBINDUNG_UNGUELTIG_CODE,
             text: `${tarifFehler.grund} Es wurde nichts geändert.`, feld: tarifFehler.feld }, 422);
+        }
+        /* Betreiberentscheidung 15.12.2026: harte Grenze des Stundenkontos (lib/kontogrenzen.mjs) und Feiertagsregel des Solls
+           (lib/monatssoll.mjs) — eine NEUE oder GEÄNDERTE ungültige Angabe wird abgewiesen; unverändert blockiert nie. */
+        const kontoregelFehler = bestandKontoregelnFehler(jetzt ? jetzt.bestand : null, zuSchreiben,
+          { [KONTOGRENZE_HART_FELD]: kontoGrenzeHartFehler, [FEIERTAGSREGEL_FELD]: feiertagsregelFehler });
+        if (kontoregelFehler) {
+          await protokoll("schreiben", ks, "abgewiesen", "Kontogrenze oder Feiertagsregel ungültig", wer);
+          return antwort({ fehler: "Die Angabe zum Stundenkonto ist ungültig.", code: KONTOGRENZE_UNGUELTIG_CODE,
+            text: `${kontoregelFehler.grund} Es wurde nichts geändert.`, feld: kontoregelFehler.feld }, 422);
         }
 
         /* Auflage C (Datenreview PR #130): Personalnummer je Betrieb eindeutig — nur NEUE Doppelungen

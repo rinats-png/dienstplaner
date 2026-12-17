@@ -7,7 +7,14 @@
    mittleren Arbeitstage der Folge je Woche) statt pauschal Montag bis Freitag. Neu aufgenommen sind deshalb in den drei Demobetrieben
    genau `soll`, `sollWerte`, `konto` und `kontoWerte` (z. B. Sicherheit November 2026: 159,6 h → 171,9 h, Konto entsprechend niedriger);
    Befunde, Besetzung, personTag, ist, Nachttage, Fachkraft, Verteilung und Kennzahlen sind bit-gleich geblieben, der leere Betrieb
-   ganz. Personen ohne Modell rechnen auf den Cent wie zuvor (pruefungen/intelligence-planer-monatssoll.test.js, Gruppe 1). */
+   ganz. Personen ohne Modell rechnen auf den Cent wie zuvor (pruefungen/intelligence-planer-monatssoll.test.js, Gruppe 1).
+   17.12.2026, Abwesenheitsgutschrift nach dem gemeinsamen Arbeitszeitmodell (Betreiberentscheidung 15.12.2026; gutschriftTag in
+   server/lib/monatssoll.mjs): Bezahlte Abwesenheit schreibt in der Schichtfolge das Tagessoll des Tags gut (Wochenstunden durch die
+   Arbeitstage der Folge je Woche) statt pauschal Wochenstunden / 5 je Plantag, am Feiertag ohne Soll nichts (keine Doppelgutschrift).
+   Neu aufgenommen sind deshalb in den drei Demobetrieben genau `ist`, `konto` und `kontoWerte` (z. B. Sicherheit, sechste Person,
+   Teilzeit mit Quote: Konto −39 → −23,3; Produktion: 91,2 → 100,7); `soll`, `sollWerte`, Befunde, Besetzung, personTag, Nachttage,
+   Fachkraft, Verteilung und Kennzahlen sind bit-gleich geblieben, der leere Betrieb ganz
+   (Regeln und Zahlen: pruefungen/intelligence-soll-gutschrift.test.js). */
 import { createHash } from "node:crypto";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
 

@@ -83,6 +83,7 @@ export const IST_EINGEFROREN_LEGENDE = Object.freeze({
     pl: "1 = an dem Tag war nach Schichtfolge ein Dienst geplant",
     w: "Wochenstunden für die Gutschrift der Abwesenheit",
     gs: "Gutschrift der Abwesenheit in Stunden nach der hinterlegten Arbeitszeitverteilung (ohne Schichtfolge)",
+    gt: "Gutschrift der Abwesenheit in Stunden in Höhe des Tagessolls nach der Schichtfolge",
     vo: "1 = ohne Schichtfolge und ohne hinterlegte Arbeitszeitverteilung: Gutschrift ungeklärt",
     u: "Einheit (Wohnbereich/Abteilung) an dem Tag",
   }),

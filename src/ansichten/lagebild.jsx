@@ -22,6 +22,7 @@ import { AltplanVorschau } from "../komponenten/altplan-vorschau.jsx";
 import { SchichtRing } from "../komponenten/uebersichten-2.jsx";
 import { StartBereich, bereichsAuswahl, bereichAusWahl, KeinBereich } from "../komponenten/startkacheln.jsx";
 import { besetzungsVerlaufEinheit, pruefenEinheit, einheitVon } from "../../server/lib/engine/bereich.mjs";
+import { kontoGrenzen } from "../../server/lib/kontogrenzen.mjs";
 
 /** Befunde eines Zeitraums für die Sitzung — mit Einheit (E-15) die Bereichsprüfung, sonst wie bisher; ohne gültigen
  *  eigenen Bereich (W14 L-3) keine. */
@@ -79,6 +80,9 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
   const kontenHoch = kontenMit.length && kontenOhneIst === kontenMit.length ? null
     /* stundenkonto ist für nicht verfügbare Konten null und zählt damit nicht mit. */
     : aktiv.filter((p) => kontoSichtbar(sitz, p) && stundenkonto(m, p, d0.slice(0, 7)) > (m.einstellungen.ausgleichGrenze || 40)).length;
+  /* Harte Grenze (server/lib/kontogrenzen.mjs): Konten darüber eigens gezählt — eine Überschreitung, kein bloßer Hinweis. */
+  const hartGrenze = kontoGrenzen(m).hart;
+  const kontenHart = kontenHoch === null || hartGrenze === null ? 0 : aktiv.filter((p) => kontoSichtbar(sitz, p) && stundenkonto(m, p, d0.slice(0, 7)) > hartGrenze).length;
   const woche = Array.from({ length: 14 }, (_, i) => addDays(d0, i));
   const darfBesetzen = darfEinheit(sitz, sitz.person.bereich);
 
@@ -227,8 +231,8 @@ export function Lagebild({ sitz, oeffneTag, akt }) {
            liefert der Server nur Rollen, die sie bearbeiten (sicht.mjs). */
         darf(sitz, "req.approve.unit") && { label: "Offene Anträge", wert: offen, ton: offen ? "warn" : "ok" },
         darf(sitz, "account.view.all") && { label: "Konten über Grenze", wert: kontenHoch === null ? "–" : kontenHoch,
-          ton: kontenHoch === null ? undefined : kontenHoch ? "warn" : "ok",
-          sub: kontenHoch === null ? ISTDATEN_TEXT : `ab ${n1(m.einstellungen.ausgleichGrenze || 40)} h · Freizeitausgleich`
+          ton: kontenHoch === null ? undefined : kontenHart ? "danger" : kontenHoch ? "warn" : "ok",
+          sub: kontenHoch === null ? ISTDATEN_TEXT : `ab ${n1(m.einstellungen.ausgleichGrenze || 40)} h · Freizeitausgleich${kontenHart ? ` · ${kontenHart} über der harten Grenze (${n1(hartGrenze)} h)` : ""}`
             + (kontenOhneIst ? ` · ohne ${kontenOhneIst} ${kontenOhneIst === 1 ? "Konto" : "Konten"} (Ist-Daten nicht verfügbar)` : "") }]} />
     </div>);
 }

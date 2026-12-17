@@ -26,6 +26,7 @@ import { planKennzahlen, planeMonat } from "./lib/fachlogik.js";
 /* W80 F7: das Urteil über die Besetzung und die Erkennung „Bedarf nicht festgelegt“ gibt es nur einmal. */
 import { besetzungUrteil } from "../server/lib/engine/plan.mjs";
 import { mindestTagOffen } from "../server/lib/isteinfrieren.mjs";
+import { sollMonat, gutschriftTag } from "../server/lib/monatssoll.mjs";
 /* Den Planungsassistenten (planeMonat) und die Klartexte seiner Gründe gibt es nur einmal (fachlogik.js, assistentGruende.js). */
 import { offenText } from "./lib/assistentGruende.js";
 let _dunkel = false;
@@ -839,21 +840,18 @@ function besetzung(m, d) {
     return out;
   });
 }
+/* Soll und Abwesenheitsgutschrift (Betreiberentscheidung 15.12.2026): keine eigene Kopie mehr — die eine Rechenstelle ist
+   server/lib/monatssoll.mjs (sollMonat, gutschriftTag: Tagessoll nach Schichtfolge bzw. Arbeitszeitverteilung). */
 function sollStunden(m, p, ym) {
-  return memo(m, `soll|${p.id}|${ym}`, () => {
-    const [y, mo] = ym.split("-").map(Number); const n = dim_(y, mo - 1); let t = 0;
-    for (let i = 1; i <= n; i++) { const d = `${ym}-${pad(i)}`;
-      if (imDienst(p, d) && dow(d) < 5 && !feiertagFuer(m, d, p)) t++; }
-    return Math.round(p.wochenstunden / 5 * t * 100) / 100;
-  });
+  return memo(m, `soll|${p.id}|${ym}`, () => sollMonat(m, p, ym));
 }
 function istStunden(m, p, ym) {
   return memo(m, `ist|${p.id}|${ym}`, () => {
-    const [y, mo] = ym.split("-").map(Number); const n = dim_(y, mo - 1); const proTag = p.wochenstunden / 5;
+    const [y, mo] = ym.split("-").map(Number); const n = dim_(y, mo - 1);
     let g = 0, gg = 0, nacht = 0, dienste = 0, naechte = 0, erfasst = 0;
     for (let i = 1; i <= n; i++) {
       const d = `${ym}-${pad(i)}`; const t = personTag(m, p, d);
-      if (t.abwesenheit) { if (abwArt(t.abwesenheit.art).bezahlt && t.plan) gg += proTag; continue; }
+      if (t.abwesenheit) { if (abwArt(t.abwesenheit.art).bezahlt === true) gg += gutschriftTag(m, p, d).stunden || 0; continue; }
       if (!t.dienstId) continue;
       const da = m.dienstarten.find((x) => x.id === t.dienstId); if (!da) continue;
       const idn = istDauer(m, p, d, da);

@@ -20,6 +20,7 @@ import { darfAnheften } from "../../server/lib/anheften.mjs";
 import { ANGEHEFTET_FELD, anheftungenLesen, anheftungSchluesselOk } from "../../server/lib/engine/anheften.mjs";
 import { personTag } from "../../server/lib/engine/plan.mjs";
 import { mehrarbeitWirksam, MEHRARBEIT } from "../../server/lib/planer-mehrarbeit.mjs";
+import { kontoGrenzen } from "../../server/lib/kontogrenzen.mjs";
 import { pad, dim_ } from "../regelwerk.js";
 
 export const PLANER_TEXTE = Object.freeze({
@@ -83,12 +84,16 @@ export function planerMehrarbeitZustand(m) {
   try { w = mehrarbeitWirksam(m || {}, gespeichert); }
   catch { w = { dienste: MEHRARBEIT.standard, quelle: /** @type {"standard"} */ ("standard"), gekuerzt: false, grenzen: { wochenstunden: 40, gesetzWoche: MEHRARBEIT.gesetzWoche, mittlereDauer: 0, stundenJeMonat: 0, hoechst: MEHRARBEIT.hoechst, ausgleichGrenze: 40, standard: MEHRARBEIT.standard } }; }
   const g = w.grenzen;
+  let hart = null;
+  try { hart = kontoGrenzen(m || {}).hart; } catch { hart = null; }
   const werte = []; for (let i = 0; i <= g.hoechst; i++) werte.push(i);
   const grenzen = [
     g.mittlereDauer > 0
       ? `Höchstens ${diensteText(g.hoechst)} je Monat einstellbar: Das Gesetz lässt im Durchschnitt ${g.gesetzWoche} Stunden je Woche zu (§ 3 ArbZG). Bei ${zahlKomma(g.wochenstunden)} Wochenstunden in Vollzeit bleiben rund ${zahlKomma(g.stundenJeMonat)} Stunden im Monat; ein Dienst dauert im Mittel ${zahlKomma(g.mittlereDauer)} Stunden.`
       : `Höchstens ${diensteText(g.hoechst)} je Monat einstellbar. Ohne Dienstarten lässt sich die Grenze aus der gesetzlichen Wochenarbeitszeit noch nicht berechnen.`,
-    w.quelle === "einstellung"
+    hart !== null
+      ? `Stundenkonto: Für diesen Betrieb ist eine harte Grenze von ${zahlKomma(hart)} Stunden hinterlegt. Der Planvorschlag plant keine Mehrarbeit, die ein Konto am Monatsende darüber höbe, auch ohne Einstellung. Die Ausgleichsgrenze von ${zahlKomma(g.ausgleichGrenze)} Stunden ist daneben ein Hinweis, keine Sperre. Dienste bis zum Monatssoll sind nicht betroffen.`
+      : w.quelle === "einstellung"
       ? `Stundenkonto: Mehrarbeit bekommt eine Person nur, solange ihr Konto am Monatsende unter der Ausgleichsgrenze von ${zahlKomma(g.ausgleichGrenze)} Stunden bleibt. Dienste bis zum Monatssoll sind davon nicht betroffen.`
       : `Stundenkonto: Solange nichts eingestellt ist, rechnet der Planvorschlag wie bisher, ohne Blick auf das Stundenkonto. Sobald Sie einen Wert wählen (auch ${g.standard}), bekommt eine Person Mehrarbeit nur, solange ihr Konto am Monatsende unter der Ausgleichsgrenze von ${zahlKomma(g.ausgleichGrenze)} Stunden bleibt.`,
     "Teilzeit: anteilig nach dem Monatssoll, bei einem Wert über 0 mindestens 1 Dienst.",

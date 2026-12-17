@@ -52,8 +52,8 @@
    "besetzung": "7672df5e736a3da6",
    "personTag": "d329563e0214c206",
    "soll": "3440ce267dcb81c0",
-   "ist": "4045590f5f267be2",
-   "konto": "90b62b82d7b3e966",
+   "ist": "de4f7d70d077154e",
+   "konto": "8c4bb9c56509c6f7",
    "nachtTage": "895c70accedca4c7",
    "kontoWerte": [
     -1797.4,
@@ -61,7 +61,7 @@
     -23.8,
     -3.1,
     -7.5,
-    -39
+    -23.3
    ],
    "sollWerte": [
     159.6,
@@ -101,8 +101,8 @@
    "besetzung": "35d8d41af8eae4cd",
    "personTag": "3d10dfd98d7b7b29",
    "soll": "b2da6df6f3d0d861",
-   "ist": "7f098722fe310f07",
-   "konto": "1d8a9d5effc7a0f9",
+   "ist": "151d180e578de03f",
+   "konto": "3b7f21b22962e827",
    "nachtTage": "ba4779540a4a4aba",
    "kontoWerte": [
     -1795.5,
@@ -152,8 +152,8 @@
    "besetzung": "2c301a7fbf920b3c",
    "personTag": "a9f1d5eedf8497ec",
    "soll": "ff091e51d9b607f6",
-   "ist": "d9b65725fd523844",
-   "konto": "f8e84f5adfd5ad6f",
+   "ist": "75bcbd28cfdfadae",
+   "konto": "19b21e9e65076b9c",
    "nachtTage": "8938aed5a79df576",
    "kontoWerte": [
     -1673.6,
@@ -161,7 +161,7 @@
     228.3,
     212.7,
     228.2,
-    91.2
+    100.7
    ],
    "sollWerte": [
     147,
@@ -187,5 +187,6 @@
   }
  },
  "nachtrag2": "Arbeitszeitverteilung (Betreiberentscheidung 12.12.2026 Nr. 1): bezahlte Abwesenheit ohne Schichtfolge und ohne hinterlegte Verteilung wird gekennzeichnet (istStunden.verteilungOffen) und als Befund arbeitszeitverteilung gemeldet. Demobetriebe: 3, 3 und 2 neue Befunde; ist-Hash nur wegen des Kennzeichens, Stunden und Konten unveraendert.",
- "nachtrag3": "Demo-Pausen (17.12.2026): Die Dienstarten der Vorführbetriebe tragen jetzt die gesetzliche Ruhepause nach § 4 ArbZG (Nordwacht 45 min, Posten und Frühdienste je nach Dauer; Lindenhof und Steinbach 30 min bei 8 h) statt 0 min. Folge in den drei Demobetrieben: keine Pausenbefunde mehr (pruefen.anzahl/arten/sha, kennzahlen.befunde und schwer), kuerzere bezahlte Ist-Zeit (ist, konto, kontoWerte, kennzahlen.stunden, besetzung). Nordwacht: Wochenstunden 41 -> 38 (Nettoarbeitszeit der Vorlage v5 mit 45 min Pause: 37,8 h), damit die Stundenkonten nicht um rund 150 h ins Minus laufen; dadurch auch soll, sollWerte, personTag, nachtTage, verteilung der Nordwacht neu. Der leere Betrieb ist unveraendert. Die Engine selbst ist nicht geaendert."
+ "nachtrag3": "Demo-Pausen (17.12.2026): Die Dienstarten der Vorführbetriebe tragen jetzt die gesetzliche Ruhepause nach § 4 ArbZG (Nordwacht 45 min, Posten und Frühdienste je nach Dauer; Lindenhof und Steinbach 30 min bei 8 h) statt 0 min. Folge in den drei Demobetrieben: keine Pausenbefunde mehr (pruefen.anzahl/arten/sha, kennzahlen.befunde und schwer), kuerzere bezahlte Ist-Zeit (ist, konto, kontoWerte, kennzahlen.stunden, besetzung). Nordwacht: Wochenstunden 41 -> 38 (Nettoarbeitszeit der Vorlage v5 mit 45 min Pause: 37,8 h), damit die Stundenkonten nicht um rund 150 h ins Minus laufen; dadurch auch soll, sollWerte, personTag, nachtTage, verteilung der Nordwacht neu. Der leere Betrieb ist unveraendert. Die Engine selbst ist nicht geaendert.",
+ "nachtrag4": "17.12.2026, Betreiberentscheidung 15.12.2026 (Abwesenheitsgutschrift nach dem gemeinsamen Arbeitszeitmodell, server/lib/monatssoll.mjs gutschriftTag): Bezahlte Abwesenheit schreibt in der Schichtfolge das Tagessoll des Tags gut (Wochenstunden durch die Arbeitstage der Folge je Woche) statt pauschal Wochenstunden / 5 je Plantag, am Feiertag ohne Soll nichts. In den drei Demobetrieben aendern sich deshalb genau ist, konto und kontoWerte (z. B. Sicherheit, sechste Person, Teilzeit mit Quote: Konto -39 -> -23,3, weil ein Abwesenheitstag jetzt das volle Tagessoll statt eines Fuenftels der Teilzeit-Wochenstunden gutschreibt); soll, sollWerte, Befunde, Besetzung, personTag, Nachttage, Fachkraft, Verteilung und Kennzahlen sowie der leere Betrieb sind unveraendert."
 }

@@ -11,7 +11,7 @@ import { Btn, Card, CardHead, Leer, Pill } from "../ui/bausteine.jsx";
 import { Kennzahlen } from "../gestalt/ansichten.jsx";
 import { jahresuebersichtZeilen, jahresuebersichtSumme, jahresuebersichtAusgabe } from "../lib/jahresuebersicht.js";
 import { lade } from "../lib/download.js";
-import { grenzeVon } from "../lib/zeitkonten.js";
+import { grenzenText } from "../lib/zeitkonten.js";
 import { n1, n2, sgn } from "../lib/format.js";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
@@ -40,7 +40,7 @@ export function JahresUebersicht({ sitz, m, jahr, einheitId }) {
       <Kennzahlen min={170} kacheln={[
         { label: "Personen", wert: s.personen, sub: String(jahr) },
         { label: "Resturlaub gesamt", wert: s.restTage === null ? "–" : tage(s.restTage), einheit: s.restTage === null ? undefined : "Tage", sub: "Summe der Reste" },
-        { label: "Konto über der Grenze", wert: s.ueber, ton: s.ueber ? "warn" : "ok", sub: `Grenze ± ${n1(grenzeVon(m))} h` },
+        { label: "Konto über der Grenze", wert: s.ueber, ton: s.hart ? "danger" : s.ueber ? "warn" : "ok", sub: `${grenzenText(m)}${s.hart ? ` · ${s.hart} über der harten Grenze` : ""}` },
         { label: "Konto unter der Grenze", wert: s.unter, ton: s.unter ? "warn" : "ok", sub: "Minusstunden" }]} />
       <Card style={{ marginTop: 18 }}>
         <CardHead right={<Btn size="sm" kind="primary" disabled={!zeilen.length} onClick={ausgeben}>Jahresübersicht als CSV ausgeben</Btn>}>

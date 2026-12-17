@@ -27,6 +27,9 @@
      begrenzt die Mehrarbeit je Person im Planer selbst (engine/planer.mjs):
      kein zusätzlicher Dienst, der das Konto am Monatsende über die Grenze
      hebt. Das gilt für jeden Wert der Einstellung, auch für den Standard.
+     Sie ist eine Warnschwelle; eine hinterlegte harte Grenze
+     (`kontoGrenzeHart`, kontogrenzen.mjs) sperrt Mehrarbeit stattdessen und
+     immer, auch ohne Einstellung (Betreiberentscheidung 15.12.2026).
 
    Rein: keine Uhr, keine Ablage. Liest keine Personen.
    ========================================================================== */

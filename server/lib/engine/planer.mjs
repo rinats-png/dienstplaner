@@ -105,6 +105,9 @@
    Plan, bis zum Soll aufgefüllt) darunter bleibt; ist das Konto nicht verfügbar, begrenzt es nichts. Dienste bis zum Monatssoll begrenzt
    das Konto nie. Die Kontogrenze wirkt, sobald der Betrieb die Mehrarbeit eingestellt hat (oder der Aufruf `mehrarbeit` nennt); ohne
    Einstellung bleibt es beim bisherigen Verhalten (3 Dienste, ohne Blick auf das Konto) — die Voreinstellung ändert keinen Vorschlag.
+   Harte Grenze (`einstellungen.kontoGrenzeHart`, ../kontogrenzen.mjs; Betreiberentscheidung 15.12.2026): ist sie hinterlegt, sperrt SIE die
+   Mehrarbeit — immer, auch ohne Einstellung der Mehrarbeit, gerechnet mit der längsten angebotenen Dienstdauer; die Ausgleichsgrenze ist dann
+   Warnschwelle und kürzt nichts (`kontoArt: "hart"`, `kontoWarnschwelle`, `kontoUeberWarnung` im Ergebnis). Ohne sie bleibt alles wie zuvor.
    `mehrarbeit` im Ergebnis nennt die verwendete Zahl, ihre Quelle, die Kontogrenze (null, wenn sie nicht wirkt) und die Zahl der Personen
    im Schichtdienst, deren Mehrarbeit das Konto kürzt (nur Summen). Das Monatssoll selbst rechnet ../monatssoll.mjs (nach Arbeitszeit- und
    Schichtmodell).
@@ -158,6 +161,7 @@ import { aktiveVorgaben } from "../vorgaben.mjs";
 import { vorgabePlanwirkung, VORGABEN_PLANARTEN, ueberlangGueltig } from "../vorgabenwirkung.mjs";
 import { mehrarbeitWirksam, MEHRARBEIT } from "../planer-mehrarbeit.mjs";
 import { vertragsstundenMonat } from "../monatssoll.mjs";
+import { kontoGrenzen, diensteBisHart } from "../kontogrenzen.mjs";
 
 /** Schalter des eigenen Planers: AN seit dem Betreiberauftrag 29./30.11.2026 (erster IONOS-Testrelease, synthetische Testbetriebe), eine
     bewusste Codeänderung dieser Konstante. Er öffnet nur die globale Sperre; je Betrieb gelten weiter Rolle (plan.edit.all), Pause,
@@ -448,13 +452,20 @@ export function planeVorschlag(m, ym, opt = {}) {
     mehr = w.dienste; mehrQuelle = w.quelle;
   }
   const kontoWirkt = sollModus && (o.mehrarbeit !== undefined || mehrQuelle === "einstellung");
-  const kontoGrenze = !kontoWirkt ? null : Number(m.einstellungen && m.einstellungen.ausgleichGrenze) > 0 ? Number(m.einstellungen.ausgleichGrenze) : 40;
-  let kontoGekuerzt = 0;
+  /* Grenzen des Stundenkontos (../kontogrenzen.mjs, Betreiberentscheidung 15.12.2026): Eine hinterlegte HARTE Grenze sperrt Mehrarbeit immer
+     (auch ohne Einstellung der Mehrarbeit), gerechnet mit der längsten angebotenen Dienstdauer — das Konto am Monatsende übersteigt sie durch
+     den Vorschlag nie; die Warnschwelle ist dann nur Hinweis (`kontoUeberWarnung`). Ohne harte Grenze wie bisher: die Warnschwelle
+     (Ausgleichsgrenze) hält die Mehrarbeit zurück, sobald der Betrieb die Mehrarbeit eingestellt hat. */
+  const grenzenKonto = kontoGrenzen(m);
+  const kontoHart = sollModus && grenzenKonto.hart !== null;
+  const kontoGrenze = kontoHart ? grenzenKonto.hart : !kontoWirkt ? null : grenzenKonto.warn;
+  let kontoGekuerzt = 0, kontoUeberWarnung = 0;
   const hoechstJe = new Map(), sollZahl = new Map(), verfVor = new Map(), kontoFaktor = new Map();
   const dauerVon = new Map(m.dienstarten.map((x) => { let h = 0; try { h = Number(dauer(x)) || 0; } catch { h = 0; } return [x.id, h]; }));
   if (sollModus && leisten(2 * nTage * P, 0)) {
     const dl = angeboten.filter((x) => !x.rufbereitschaft).map((x) => dauerVon.get(x.id)).filter((h) => h > 0);
     const mittel = dl.length ? dl.reduce((a, b) => a + b, 0) / dl.length : 0;
+    const laengste = dl.reduce((a, b) => Math.max(a, b), 0);
     const werteP = [];
     for (const p of m.personen) {
       let soll = null, ist = null;
@@ -494,8 +505,11 @@ export function planeVorschlag(m, ym, opt = {}) {
       let ueber = mehr <= 0 ? 0 : anteilMax > 0 ? Math.max(1, Math.round(mehr * anteil / anteilMax)) : mehr;
       /* Ausgleichsgrenze des Stundenkontos (Kopf): nur so viel Mehrarbeit, wie das Konto am Monatsende unter der Grenze lässt. */
       if (kontoGrenze !== null && ueber > 0 && typeof konto === "number" && Number.isFinite(konto)) {
-        const frei = Math.max(0, Math.floor((kontoGrenze - konto - bisSoll * mittel) / mittel + 1e-9));
+        const frei = kontoHart ? Math.max(0, diensteBisHart(grenzenKonto, konto, laengste) - bisSoll)
+          : Math.max(0, Math.floor((kontoGrenze - konto - bisSoll * mittel) / mittel + 1e-9));
         if (frei < ueber) { ueber = frei; if (p.imSchichtdienst !== false) kontoGekuerzt++; }
+        /* Warnschwelle neben der harten Grenze: nur gezählt (Hinweis), nie gekürzt. */
+        if (kontoHart && ueber > 0 && p.imSchichtdienst !== false && konto + (bisSoll + ueber) * mittel > grenzenKonto.warn) kontoUeberWarnung++;
       }
       sollZahl.set(p.id, bisSoll);
       hoechstJe.set(p.id, Math.min(PLANER_GRENZE.maxProPerson, bisSoll + ueber));
@@ -504,7 +518,9 @@ export function planeVorschlag(m, ym, opt = {}) {
   }
   const hoechst = (pid) => (hoechstJe.has(pid) ? hoechstJe.get(pid) : maxProPerson);
   /** Verwendete Mehrarbeit für das Ergebnis (nur Soll-Modus mit gerechnetem Soll; nur Summen, keine Werte je Person). */
-  const mehrarbeitAus = sollModus && hoechstJe.size ? { dienste: mehr, quelle: mehrQuelle, kontoGrenze, kontoGekuerzt } : null;
+  const mehrarbeitAus = sollModus && hoechstJe.size ? { dienste: mehr, quelle: mehrQuelle, kontoGrenze, kontoGekuerzt,
+    /* Nur mit hinterlegter harter Grenze (sonst bleibt die Angabe wie bisher): Art der Grenze, Warnschwelle und Zahl der Hinweise. */
+    ...(kontoHart ? { kontoArt: "hart", kontoWarnschwelle: grenzenKonto.warn, kontoUeberWarnung } : {}) } : null;
   /* Personalkapazität des Monats (Soll-Modus; Kopf „Kapazität“): fehlende Besetzungen im Bestand gegen die Zahl der Dienste, die Monatssoll
      und Mehrarbeit aller Personen im Schichtdienst zusammen zulassen. Nur Summen, keine Werte je Person. Aufwand vorab (Besetzung jedes
      Tags im Bestand); reicht er nicht, fehlt die Angabe. */

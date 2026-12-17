@@ -98,9 +98,13 @@ const ABLAUF = "src/ansichten/testablauf.jsx";
  *  Betreiber für die Zustimmung einer weiteren Leitung (Zeilenzahl unverändert); Prüfsumme 881d2939… → 30eb30e3….
  *  Zwölfte bewusste Abweichung (WP-19.R, 13.12.2026): paketeFuerBranche schlägt dem Rettungsdienst wie der Server das Paket
  *  „pflege“ vor (eine Zeichenkette; Zeilenzahl unverändert); Prüfsumme 30eb30e3… → 4d7a269b….
+ *  Dreizehnte bewusste Abweichung (Betreiberentscheidung 15.12.2026, „alte Soll-Kopie in src/pruefung.jsx beseitigen“): die eigene
+ *  Soll-Rechnung der Selbsttest-Kopie (Wochenstunden / 5 je Werktag Mo–Fr) und ihre Gutschrift (Wochenstunden / 5 je Plantag) entfallen;
+ *  sollStunden und istStunden der Kopie lesen sollMonat und gutschriftTag aus server/lib/monatssoll.mjs (ein Import, ein Kommentar,
+ *  sechs Zeilen Rechnung weniger). -2 Zeilen (7769 → 7767), zeilenMehr -4 → -6; Prüfsumme 4d7a269b… → b5c66863….
  *  Die Datei bleibt byte-genau festgelegt: Prüfsumme der Datei mit diesen Änderungen. Jede weitere
  *  Änderung an der Datei macht die Prüfung rot, wie zuvor gegen die Basis. */
-const NACHTRAG_QS2 = { [PRUEF]: { sha256: "4d7a269bfaaa69e3130b60c35305f4361b34401a7f04e4fdbdbd3d811a4fb5d6", zeilenMehr: -4 } };
+const NACHTRAG_QS2 = { [PRUEF]: { sha256: "b5c66863fde20f3d61c2e2d61246e04a3b37179b1694acd561f40937c92250ab", zeilenMehr: -6 } };
 const erwartetSha = (fx, d) => (NACHTRAG_QS2[d] ? NACHTRAG_QS2[d].sha256 : fx.dateien[d].sha256);
 
 /** Feste Zuordnung je Stelle (Quelltextreihenfolge). alt = Radius vorher (px); keine feste Kante (Höhe aus Inhalt). */
