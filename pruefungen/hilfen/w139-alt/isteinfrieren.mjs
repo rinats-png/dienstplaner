@@ -1,6 +1,11 @@
 /* REFERENZKOPIE (W139), eingefroren, nicht ändern. Quelle: server/lib/isteinfrieren.mjs aus w137/abschluss-blockade, Commit 8784eee5
    (Stand vor W139, synchron). Nur für pruefungen/w139-abschluss-haeppchen.test.js (Vergleich alt gegen neu).
-   Importe auf server/lib umgebogen; monatsabschluss.mjs nutzt die eingefrorene isteinfrieren.mjs daneben. */
+   Importe auf server/lib umgebogen; monatsabschluss.mjs nutzt die eingefrorene isteinfrieren.mjs daneben.
+   17.12.2026, Betreiberentscheidung Planer Nr. 3 (Monatssoll nach Arbeitszeit- und Schichtmodell): sollMonat ist auf die eine
+   Rechenstelle server/lib/monatssoll.mjs umgebogen (wie zuvor die Zuschlagsrechnung auf die heutige Fassung). Die Regel des Solls hat
+   sich bewusst geändert; der Vergleich dieser Kopie gilt dem ABLAUF des Abschlusses (synchron gegen Häppchen), nicht der Sollregel.
+   Die bisherige Rechnung steht unverändert darunter (sollMonatVorModell) und wird gegen die neue geprüft
+   (pruefungen/intelligence-planer-monatssoll.test.js, Gruppe 1: ohne Modell auf den Cent gleich). */
 /* ==========================================================================
    EINGEFRORENES IST ABGESCHLOSSENER MONATE (WP-16, Review H1)
 
@@ -46,6 +51,7 @@ import { zweiterAbschnittLage } from "../../../server/lib/schutzpruefung.mjs";
 import { gewertet, abwHoechste, abwBezahlt, LOHNARTEN_STD, RECHEN_STAND } from "../../../server/lib/lohnrechnung.mjs";
 import { zeitpunktAusWanduhr } from "../../../server/lib/betriebszeit.mjs";
 import { feiertag } from "../../../server/lib/feiertage.mjs";
+import { sollMonat } from "../../../server/lib/monatssoll.mjs";
 import { zuschlagsbasisRechnung, mitArbeitszeit, arbeitszeitAnteil } from "../../../server/lib/zuschlagsbasis.mjs";
 import { istZeitFuer, ungeplanterDienst, istVerfuegbar, UNGEPLANT_NAME, zeitraumMonat } from "../../../server/lib/istdaten.mjs";
 
@@ -221,7 +227,8 @@ export function feiertagFuer(m, datum, p) {
 }
 
 /** Soll eines Monats: Wochenstunden / 5 je Werktag im Beschäftigungsverhältnis, ohne Feiertage. */
-export function sollMonat(m, p, ym) {
+export { sollMonat };
+export function sollMonatVorModell(m, p, ym) {
   const [y, mo] = ym.split("-").map(Number); const n = dim_(y, mo - 1); let t = 0;
   for (let i = 1; i <= n; i++) { const d = `${ym}-${pad(i)}`;
     if (imDienst(p, d) && dow(d) < 5 && !feiertagFuer(m, d, p)) t++; }

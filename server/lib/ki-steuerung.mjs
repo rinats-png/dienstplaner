@@ -123,7 +123,7 @@ const verlangenOk = (x) => istObjekt(x) && KI_VERLANGEN_STATUS.includes(x.status
  * Der gespeicherte Stand, streng gelesen. Alles Ungültige heißt „nicht vorhanden“
  * (also aus); ein einzelner kaputter Eintrag macht nur sich selbst zu „aus“.
  * @param {any} e einstellungen des Betriebs
- * @returns {null | { betrieb: any, funktionen: Record<string, any>, betriebsratFrage: any, pause: any, pauseUngueltig: boolean, leitungPause: any, leitungPauseUngueltig: boolean, planerModus: any, planerModusUngueltig: boolean, planerSchalter: any, planerSchalterUngueltig: boolean, systemSperre: any, systemSperreUngueltig: boolean, systemSperreNeu?: boolean, pauseVerlangen: any, protokoll: any[] }}
+ * @returns {null | { betrieb: any, funktionen: Record<string, any>, betriebsratFrage: any, pause: any, pauseUngueltig: boolean, leitungPause: any, leitungPauseUngueltig: boolean, planerMehrarbeit: any, planerModus: any, planerModusUngueltig: boolean, planerSchalter: any, planerSchalterUngueltig: boolean, systemSperre: any, systemSperreUngueltig: boolean, systemSperreNeu?: boolean, pauseVerlangen: any, protokoll: any[] }}
  */
 export function kiSteuerungLesen(e) {
   if (!istObjekt(e) || !hat(e, KI_FELD) || !istObjekt(e[KI_FELD])) return null;
@@ -267,7 +267,7 @@ const wer = (sitzung) => (sitzung && (typeof sitzung.person === "string" || type
  * @param {any} absicht
  * @param {{ rolle: string, person?: any, demo?: boolean }} sitzung
  * @param {string} jetzt ISO-Zeit
- * @param {{ systemSperreArt?: string }} [o] Art des selbst unlesbaren gespeicherten Werts der Sperre durch das System (für den Vermerk, nie der Inhalt)
+ * @param {{ systemSperreArt?: string, mehrarbeitHoechst?: number }} [o] Art des selbst unlesbaren gespeicherten Werts der Sperre durch das System (für den Vermerk, nie der Inhalt); `mehrarbeitHoechst`: höchste einstellbare Mehrarbeit dieses Betriebs (planer-mehrarbeit.mjs)
  * @returns {{ grund: string } | { stand: any, ereignisse: any[] }}
  */
 export function kiSteuerungAnwenden(alt, absicht, sitzung, jetzt, o = {}) {
@@ -493,7 +493,7 @@ export function kiSteuerungZusammen(altM, neuM, sitzung, o = {}) {
   const absicht = echoOhne(neuE && hat(neuE, KI_FELD) ? neuE[KI_FELD] : undefined, gespeichert, unlesbar);
   const jetzt = o.jetzt || new Date().toISOString();
   /* Grenze der Mehrarbeit aus dem Betrieb, wie er gespeichert werden soll (Dienstarten, Wochenstunden); nicht rechenbar: feste Obergrenze. */
-  let mehrarbeitHoechst = MEHRARBEIT.hoechst;
+  let mehrarbeitHoechst = /** @type {number} */ (MEHRARBEIT.hoechst);
   try { mehrarbeitHoechst = mehrarbeitGrenzen(neuM).hoechst; } catch { mehrarbeitHoechst = MEHRARBEIT.hoechst; }
   const aus = kiSteuerungAnwenden(alt, absicht, sitzung, jetzt, { systemSperreArt: sperreArt(altE), mehrarbeitHoechst });
   if ("grund" in aus) return { grund: aus.grund };
