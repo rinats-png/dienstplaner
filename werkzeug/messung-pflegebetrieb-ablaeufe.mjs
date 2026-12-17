@@ -369,8 +369,13 @@ export function qualitaet(m, ym, tage, fachkraftLage) {
 
 async function planer(c) {
   console.log("\n== Automatische Planung (Planmonat " + c.sb.planMonat + ") ==");
-  const { fachkraftLage } = await import(new URL("../server/lib/engine/befunde.mjs", import.meta.url).href);
+  const { fachkraftLage, fachkraftQuoteDienste } = await import(new URL("../server/lib/engine/befunde.mjs", import.meta.url).href);
+  const { einheitenRechner } = await import(new URL("../server/lib/engine/planer-einheit.mjs", import.meta.url).href);
   const ym = c.sb.planMonat, tage = c.monatsTage(ym), tp = c.tok("planer");
+  /* Bedarf je Einheit (Wohnbereich): fehlende und überzählige Besetzungen der Einheiten, Dienste mit verfehlter Quote in einer Einheit, Dienste
+     von Springern ohne Tageszuordnung und die Lücke, die danach bleibt — dieselbe Rechnung wie Planer und Erfüllungsbericht. */
+  const jeEinheit = (m) => { const R = einheitenRechner(m, fachkraftQuoteDienste(m)); if (!R.an) return null; const k = R.konto(m, tage, m.dienstarten.filter((d) => !d.archiviert));
+    return { fehlt: k.fehlt, ueber: k.ueber, quoteFehlt: k.quoteFehlt, springerOhneZuordnung: k.springerOhneZuordnung, netto: k.netto, einheiten: Object.fromEntries(k.einheiten.map((e) => [e.einheitId, `${e.fehlt}/${e.ueber}/${e.quoteFehlt}`])) }; };
   /* Reaktionsfähigkeit während der Berechnung und der Übernahme: /gesund und der Abruf einer Beschäftigten alle 400 ms. */
   let laeuft = true; const gesund = [], lesen = [];
   const puls = (async () => { while (laeuft) { gesund.push((await c.anfrage("/gesund")).ms); lesen.push((await c.anfrage("/api/bestand", { token: c.maTokens[3].token })).ms); await warte(400); } })();
@@ -393,7 +398,7 @@ async function planer(c) {
     if (ue.status !== 200) { c.befund(`Planer Übernahme Runde ${r}: ${ue.status} ${JSON.stringify(ue.daten).slice(0, 300)}`); runden.push(zeile); break; }
     const { m } = await c.holeMandant(tp);
     const q = qualitaet(m, ym, tage, fachkraftLage);
-    Object.assign(zeile, { fehlt: q.fehlt, leer: q.leer, unterQuote: q.unterQuote, quoteGeprueft: q.quoteGeprueft });
+    Object.assign(zeile, { fehlt: q.fehlt, leer: q.leer, unterQuote: q.unterQuote, quoteGeprueft: q.quoteGeprueft, jeEinheit: jeEinheit(m) });
     runden.push(zeile);
     console.log("  Runde", JSON.stringify(zeile));
     letzte = q;
@@ -404,6 +409,7 @@ async function planer(c) {
   await veroeffentlichen(c, ym, tage);
   c.ergebnis.push({ name: "planer Runden", runden });
   console.log("  Qualität nach den Runden:", JSON.stringify(letzte));
+  if (runden.length && runden[runden.length - 1].jeEinheit) console.log("  Je Einheit (fehlt/über/Quote verfehlt) nach den Runden:", JSON.stringify(runden[runden.length - 1].jeEinheit));
   c.notieren("während Planung/Übernahme: /gesund", gesund.map((ms) => ({ ms, status: 200 })));
   c.notieren("während Planung/Übernahme: Abruf Beschäftigte", lesen.map((ms) => ({ ms, status: 200 })));
 }

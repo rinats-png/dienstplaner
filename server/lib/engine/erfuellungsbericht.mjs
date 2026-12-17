@@ -56,6 +56,7 @@ import { aktiveVorgaben } from "../vorgaben.mjs";
 import { KLEINGRUPPE_K, kleingruppeK } from "../kleingruppe.mjs";
 import { wunschAufwand, wunschVorbereiten, wunschBewerten, tageswunschAufwand, tageswunschVorbereiten, tageswunschZaehlwerte } from "./wunsch.mjs";
 import { VORGABEN_WIRKUNG_GRENZE } from "../vorgaben.mjs";
+import { einheitenRechner } from "./planer-einheit.mjs";
 
 /** Kategorien in der Rangfolge (kleinerer Index geht vor). */
 export const BERICHT_RANGFOLGE = Object.freeze(["gesetz", "qualifikation", "besetzung", "muss", "soll", "verteilung", "wunsch"]);
@@ -76,7 +77,7 @@ export const BERICHT_GRENZE = Object.freeze({ personenTage: 200000, stellen: 200
 export const VERTEILUNG_MINDESTGRUPPE = KLEINGRUPPE_K;
 /** Werteliste der Ursachen (luckenursache.mjs) und der Gründe offener Stellen (planer.mjs, Planbefunde einsatz.mjs). */
 export const BERICHT_URSACHEN = Object.freeze(["besetzt", "direktMoeglich", "hindernisse", "keinPersonal", "unvollstaendig", "qualifikationFehlt"]);
-export const BERICHT_GRUENDE = Object.freeze(["aufwand", "vorgabe", "verdraengung", "folgeVorwaerts", "nachtfolge", "ersatzruhe", "sonntagsfrei", "hoechstzahl", "fachkraftquote", "unbekannt"]);
+export const BERICHT_GRUENDE = Object.freeze(["aufwand", "vorgabe", "verdraengung", "folgeVorwaerts", "nachtfolge", "ersatzruhe", "sonntagsfrei", "hoechstzahl", "fachkraftquote", "einheit", "unbekannt"]);
 /** Kennungsmuster für Regeln und Vorgaben (kein Freitext, kein Name). */
 const KENNUNG = /^[A-Za-z0-9_.-]{1,64}$/;
 const istKennung = (x) => typeof x === "string" && KENNUNG.test(x);
@@ -328,6 +329,12 @@ function berichtRechnen(m, e, mitWunsch) {
     }
   }
 
+  /* Bedarf je Einheit (planer-einheit.mjs, nur wenn Einheiten einen Bedarf tragen): Konto der Einheiten auf dem fertigen Stand, hier frisch
+     gerechnet (nicht aus dem Ergebnis übernommen). Nur Summen über die Einheiten, keine Person. */
+  /** @type {any} */
+  const einheitenR = einheitenRechner(m, quoteInfo);
+  const einheitenKonto = einheitenR.an ? einheitenR.konto(stand, tage, m.dienstarten.filter((x) => !(x && x.archiviert === true))) : null;
+
   /* Abgleich mit den offenen Stellen des Vorschlags (gleiche Menge, gleiche Zahlen); sonst kein Bericht. */
   if (e.offen.length !== offenFrisch.size) return passtNicht("offen");
   const vomPlaner = new Map();
@@ -426,6 +433,10 @@ function berichtRechnen(m, e, mitWunsch) {
       stellen: { gesamt: stellen, voll, offen: offenB, bedarfOffen },
       qualifikation: { stellen: qualStellen, offen: qualOffen },
       eigeneEinteilungen: n,
+      /* Bedarf je Einheit: fehlende und überzählige Besetzungen der Einheiten, Dienste mit verfehlter Quote in einer Einheit, Dienste von
+         Springern ohne Tageszuordnung und die Lücke, die danach bleibt (`netto`). */
+      ...(einheitenKonto ? { einheiten: { fehlt: einheitenKonto.fehlt, ueber: einheitenKonto.ueber, quoteFehlt: einheitenKonto.quoteFehlt,
+        springerOhneZuordnung: einheitenKonto.springerOhneZuordnung, netto: einheitenKonto.netto } } : {}),
       /* Personalkapazität (Planer, Option sollOrientiert): Summen über den Betrieb, vom Planer übernommen und nur der Form nach geprüft
          (ganze Zahlen ≥ 0, alle drei vorhanden); sonst fehlt die Angabe. Keine Werte je Person. */
       ...(istObjekt(e.kapazitaet) && ["fehltVorher", "bisSoll", "hoechstens"].every((k) => zahlOk(e.kapazitaet[k]))

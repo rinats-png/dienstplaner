@@ -489,6 +489,11 @@ describe("6. Generischer Nie-Wächter: maximal befüllter Betrieb, ganzer Faden 
     x.wuensche = [{ id: "w1", personId: P[2], datum: `${YM}-10`, art: "lieber_nicht", notiz: "NOTIZX-WUNSCH", grund: "GRUNDX-WUNSCH", durch: "HANDELNDX-WUNSCH" },
       { id: "w2", personId: P[6], datum: `${YM}-21`, art: "moechte", notiz: "NOTIZX-WUNSCH-2" }, { id: "w3", personId: P[2], datum: `${NOV}-12`, art: "moechte" },
       { id: "w4", personId: P[7], datum: `${YM}-11`, art: "NOTIZX-ART" }, "NOTIZX-WUNSCH-TEXT"];
+    /* Tageszuordnung zum Einsatzbereich und Rotation (Bedarf je Einheit im Planer): an den Faden nur „Person|Tag“ → Kennung bzw. die gerechneten
+       Schlüssel der Rotation — ein Eintrag in anderer Form, der Vermerk der Bestätigung und Ziele nie (FADEN_FORMEN.einsatzbereiche/rotationen). */
+    x.einsatzbereiche = { [`${P[2]}|${YM}-08`]: x.einheiten[0].id, [`${P[3]}|${YM}-09`]: { einheit: x.einheiten[0].id, notiz: "NOTIZX-EINSATZ" }, "NOTIZX-EINSATZ-SCHLUESSEL": "x" };
+    x.rotationen = { [`ro1|${YM}-01`]: { id: "ro1", personId: P[4], art: "zugehoerigkeit", einheitId: x.einheiten[0].id, von: `${YM}-01`, bestaetigt: "2026-11-20", vermerk: "GRUNDX-ROTATION Vermerk der Leitung" },
+      [`ro2|${YM}-01`]: { id: "ro2", personId: P[5], art: "ziel", einheitId: x.einheiten[0].id, von: `${YM}-01`, pflicht: true, notiz: "NOTIZX-ZIEL" } };
     x.paketGrundlage = [{ paket: "pflege", datum: "2026-01-01", preis: 1, intervall: "monatlich", von: "HANDELNDX-PG", notiz: "NOTIZX-PAKET" }];
     x.paketZustimmungen = [{ paket: "pflege", datum: "2026-01-01", preis: 1, intervall: "monatlich", von: "HANDELNDX-PZ" }];
     x.einstellungen = { ...x.einstellungen, modulprotokoll: [{ am: JETZT, text: "GRUNDX-MODUL", durch: "HANDELNDX-MODUL" }] };
@@ -660,7 +665,11 @@ describe("6. Generischer Nie-Wächter: maximal befüllter Betrieb, ganzer Faden 
       ABSCHLUSS_FELD, IST_EINGEFROREN, "aufgaben", "bereichsPlan", "betriebsmittel", "dienstarten", "einheiten", "einspruenge", "einstellungen",
       "erfassung", "freigaben", "funktionsbereiche", "kompetenzen", "objekte", "pakete", "postenPlan", "qualifikationen", "sichtEntwuerfe",
       "sichtIstDaten", "standorte", "unterschreitungen", "vorgaben", "zuschlaege", "belegung",
-      "wuensche"];   // Tageswünsche der Beschäftigten (weiches Ziel des Planers): Positivliste je Eintrag (FADEN_FORMEN.wuensche: personId, datum, art)
+      "wuensche",   // Tageswünsche der Beschäftigten (weiches Ziel des Planers): Positivliste je Eintrag (FADEN_FORMEN.wuensche: personId, datum, art)
+      /* Bedarf je Einheit im Planer (engine/planer-einheit.mjs): Die Einheit einer Person am Tag rechnet bereich.mjs aus Tageszuordnung, Rotation
+         und Zugehörigkeit. Beide geformt: `einsatzbereiche` nur Einträge „Person|Tag“ → Kennung (FADEN_FORMEN.einsatzbereiche), `rotationen` nur
+         die gerechneten Schlüssel je Eintrag, ohne Vermerk und ohne Ziele (FADEN_FORMEN.rotationen, ROTATION_PLANER_FELDER). */
+      "einsatzbereiche", "rotationen"];
     /** Skalare Faden-Felder (Kennung, Branche, Land, Ankertag): keine Struktur, in der ein künftiges Feld stecken kann. */
     const SKALAR = ["id", "branche", "bundesland", "anker"];
     /** Ein künftiges Feld mit Namens-/Freitextanteil. */

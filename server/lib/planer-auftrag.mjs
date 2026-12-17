@@ -21,7 +21,7 @@
    Grenzen vorläufig, FREIGABE OFFEN (Messung auf Zielhardware, docs/acc45/WP-I7-nachweis.md „B-4 Schritt 2“).
    ========================================================================== */
 import { rechenpoolErzeugen, rechenpoolGrenzen, speicherHoechstMb, ergebnisGroesse, RECHENPOOL_VORGABEN, RECHENPOOL_BEREICH, RECHENPOOL_CODES } from "./planer-rechenpool.mjs";
-import { personenFuerPlaner, abwesenheitenFuerPlaner, einstellungenFuerPlaner, schichtmodellFeldFuerPlaner } from "./engine/planer-uebernahme.mjs";
+import { personenFuerPlaner, abwesenheitenFuerPlaner, einstellungenFuerPlaner, schichtmodellFeldFuerPlaner, rotationenFuerPlaner, einsatzbereicheFuerPlaner } from "./engine/planer-uebernahme.mjs";
 import { ANGEHEFTET_FELD } from "./engine/anheften.mjs";
 import { TAGESWUNSCH_ARTEN } from "./engine/wunsch.mjs";
 import { ABSCHLUSS_FELD } from "./monatsabschluss.mjs";
@@ -122,7 +122,13 @@ export function planerPoolKonfiguration(env = process.env) {
 export const FADEN_FELDER = Object.freeze(["id", "branche", "bundesland", "anker", "zyklus", "personen", "abwesenheiten", "abweichungen", ANGEHEFTET_FELD,
   ABSCHLUSS_FELD, IST_EINGEFROREN, "aufgaben", "bereichsPlan", "betriebsmittel", "dienstarten", "einheiten", "einspruenge", "einstellungen",
   "erfassung", "freigaben", "funktionsbereiche", "kompetenzen", "objekte", "pakete",
-  "postenPlan", "qualifikationen", "sichtEntwuerfe", "sichtIstDaten", "standorte", "unterschreitungen", "vorgaben", "zuschlaege", "belegung", "wuensche"]);
+  "postenPlan", "qualifikationen", "sichtEntwuerfe", "sichtIstDaten", "standorte", "unterschreitungen", "vorgaben", "zuschlaege", "belegung", "wuensche",
+  /* Bedarf je Einheit (engine/planer-einheit.mjs): Der Planer rechnet, in welcher Einheit eine Person an einem Tag zählt (bereich.mjs
+     einsatzZurechnungAm) — aus der Tageszuordnung `einsatzbereiche` ({ "Person|Tag": Einheit }, dieselbe Art Angabe wie `abweichungen`), der
+     Rotation (nur die gerechneten Schlüssel, ohne Vermerk: rotationenFuerPlaner) und der Zugehörigkeit; Tageszuordnungen nur in ihrer Form
+     (einsatzbereicheFuerPlaner). Ohne sie rechnete der Faden eine
+     andere Einheit als die Bereichsansicht. */
+  "einsatzbereiche", "rotationen"]);
 const FELD = new Set(FADEN_FELDER);
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 /**
@@ -210,6 +216,8 @@ const wunschLesbar = (e) => istObjekt(e) && (typeof e.personId === "string" || t
 export const FADEN_FORMEN = Object.freeze({
   personen: (v) => personenFuerPlaner(v),
   abwesenheiten: abwesenheitenFuerPlaner,
+  rotationen: rotationenFuerPlaner,
+  einsatzbereiche: einsatzbereicheFuerPlaner,
   einstellungen: einstellungenFuerPlaner,
   betriebsmittel: jeEintrag((e) => Object.fromEntries(Object.entries(e).filter(([f]) => !BETRIEBSMITTEL_OHNE.includes(f))
     .map(([f, w]) => [f, f === "grundlage" && typeof w === "string" && w.trim() ? ANLAGE_GRUNDLAGE_KENNUNG : w]))),

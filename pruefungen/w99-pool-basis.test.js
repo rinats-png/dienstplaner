@@ -120,9 +120,16 @@ describe("P4 — mit Schalter zählt der berichtigte Wert", () => {
 describe("P5 — Drift der Modulfelder, FADEN_FELDER unverändert", () => {
   it("MODUL_PLANFELDER = Datenfelder der Branchenmodule ∩ FADEN_FELDER", () => {
     const daten = new Set(BRANCHENMODULE.flatMap((x) => x.datenfelder || []));
-    expect([...MODUL_PLANFELDER].sort()).toEqual(FADEN_FELDER.filter((f) => daten.has(f)).sort());
-    /* 34 seit den Tageswünschen der Beschäftigten im Planer: `wuensche` (kein Modulfeld; Positivliste je Eintrag, pruefungen/intelligence-planer-tageswunsch.test.js Abschnitt 6). */
-    expect(FADEN_FELDER).toHaveLength(34);
+    /* `rotationen` (Datenfeld des Moduls Rotation) geht seit dem Bedarf je Einheit im Planer an den Faden, aber NICHT über MODUL_PLANFELDER in die
+       Basis: Der Faden bekommt die Einträge ohne Vermerk (rotationenFuerPlaner); als rohes Modulfeld gehasht wiche die Basis der Projektion von der
+       des vollen Betriebs ab. Die Basis nimmt sie deshalb in derselben Form selbst auf (vorschlagBasis, Teil `zuordnung`;
+       pruefungen/intelligence-planer-einheit.test.js Abschnitt 8). */
+    const EIGENE_FORM = ["rotationen"];
+    expect([...MODUL_PLANFELDER].sort()).toEqual(FADEN_FELDER.filter((f) => daten.has(f) && !EIGENE_FORM.includes(f)).sort());
+    expect(EIGENE_FORM.filter((f) => !FADEN_FELDER.includes(f) || !daten.has(f))).toEqual([]);
+    /* 34 seit den Tageswünschen der Beschäftigten im Planer: `wuensche` (kein Modulfeld; Positivliste je Eintrag, pruefungen/intelligence-planer-tageswunsch.test.js Abschnitt 6).
+       36 seit dem Bedarf je Einheit im Planer: `einsatzbereiche` (kein Modulfeld) und `rotationen` (oben). */
+    expect(FADEN_FELDER).toHaveLength(36);
     expect(FADEN_FELDER.filter((f) => f === "wuensche")).toHaveLength(1);
   });  /* W106: Der Rechenkern nennt die Modulfelder nicht (Pin modul-posten-wechsel Teil B); er holt nur den Hash-Anteil aus dem Randmodul. */
   it("W106 kein Modulfeldname im Rechenkern; die Basis holt den Anteil aus planer-modulfelder.mjs", () => {

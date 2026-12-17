@@ -15,11 +15,12 @@
      Hauptschalter, Mitbestimmungsfrage, Planer-Schalter und Modus über dieselben Funktionen wie planerEinstieg (planerModusWirksam,
      kiPauseAktiv, kiPlanerEntscheidung) — ohne den Planer erneut zu rechnen (kein zweiter Planlauf, Budget unverändert).
    - Basis-Fingerprint (`vorschlagBasis`): Hash über den für die Übernahme relevanten Stand (Monat ± 31 Tage: Einteilungen, Anheftungen,
-     Abwesenheiten; Personen nur mit der Positivliste PLANER_PERSONENFELDER, Dienste, Einheiten, Folge, Vorgaben,
+     Abwesenheiten, Tageszuordnungen zum Einsatzbereich; Rotationen; Personen nur mit der Positivliste PLANER_PERSONENFELDER, Dienste, Einheiten, Folge, Vorgaben,
      Einstellungen ohne Modulprotokoll inkl. Schalterstand). Weicht er
      ab, wird nichts übernommen (`seit-vorschlag-geaendert`). Nach außen nur der Hash.
    - Je Eintrag auf dem ECHTEN aktuellen Stand: Dienst und Person vorhanden, Person im Betrieb, nicht abwesend, Zielschlüssel ohne Dienst,
-     nicht angeheftet (anheftungSperrt; unlesbare Karte = nichts), Lücke im Dienst besteht noch, keine Befunde ab Achtung und kein
+     nicht angeheftet (anheftungSperrt; unlesbare Karte = nichts), Lücke im Dienst besteht noch (betriebsweit oder, mit Bedarf je
+     Einheit, in der Einheit der Person: planer-einheit.mjs), keine Befunde ab Achtung und kein
      sperrender Befund (hindernisBefunde wie schutzSperre/befundeFuerEinteilung, Automatik: Muss ungeprüft = Achtung, „nicht bewertbar“
      nie erfüllt), danach die Nachprüfung des Planers (nachpruefen: Bestandspersonen, Vorwärts, Planbefunde) über die ganze Auswahl.
    - Atomar: ein fehlgeschlagener Eintrag lehnt die ganze Übernahme ab; die Liste nennt nur Indizes der Auswahl und Kennungen.
@@ -49,6 +50,7 @@ import { fachkraftQuoteDienste, fachkraftQuoteLuecke } from "./befunde.mjs";
 import { hindernisBefunde, stufeRang } from "./einsatz.mjs";
 import { mitTagesdatum } from "./zeit.mjs";
 import { modulPlananteil } from "../planer-modulfelder.mjs";   // W106: Randmodul ohne Importe
+import { einheitenRechner, EINHEIT_PASST } from "./planer-einheit.mjs";
 
 /* Opus-Nacharbeit W71 (1): Schichtmodellfelder, die der Planer nicht braucht — der Nachweis des Wirkungsbeginns
    (schichtmodell-sperre.mjs, NACHWEIS_FELD: wer mit Rolle, wann). Gilt an BEIDEN Stellen gemeinsam: in der Basis des Vorschlags
@@ -239,12 +241,49 @@ export function vorschlagBasis(m, ym) {
     /* W99: Modulfelder der Branchenmodule nur als Hash und nur, wenn sie etwas tragen — ohne sie bleibt die Basis exakt die
        bisherige. W106: Welche Felder das sind, weiß nur das Randmodul (planer-modulfelder.mjs); der Rechenkern nennt sie nicht. */
     const modul = modulPlananteil(m, imFenster);
+    /* Bedarf je Einheit (planer-einheit.mjs): Der Planer rechnet die Einheit einer Person am Tag aus Tageszuordnung, Rotation und
+       Zugehörigkeit (bereich.mjs). Tageszuordnungen im Fenster und Rotationen gehen deshalb in die Basis — nur, wenn sie etwas tragen
+       (sonst bleibt die Basis exakt die bisherige). */
+    const zuordnung = {};
+    if (hat(m, "einsatzbereiche")) {
+      const w = istObjekt(m.einsatzbereiche) ? Object.fromEntries(Object.entries(einsatzbereicheFuerPlaner(m.einsatzbereiche)).filter(([k]) => imFenster(k))) : { _form: typeof m.einsatzbereiche };
+      if (Object.keys(w).length) zuordnung.einsatzbereiche = w;
+    }
+    if (hat(m, "rotationen")) {
+      const w = istObjekt(m.rotationen) ? rotationenFuerPlaner(m.rotationen) : { _form: typeof m.rotationen };
+      if (Object.keys(w).length) zuordnung.rotationen = w;
+    }
     const text = stabil({ v: 3, ym, abweichungen: ab, angeheftet: anh, abwesenheiten: abw, einstellungen: einst, regeln,
-      ...(Object.keys(modul).length ? { modul } : {}) });
+      ...(Object.keys(modul).length ? { modul } : {}), ...(Object.keys(zuordnung).length ? { zuordnung } : {}) });
     return `sha256:${sha256Hex(text)}`;
   } catch {
     return null;
   }
+}
+
+/**
+ * Rotationseinträge (Modul Rotation, modul-rotation.mjs) für den Planer: nur die Schlüssel, aus denen die Zurechnung zur Einheit gerechnet wird
+ * (bereich.mjs einsatzZurechnungAm → einsatzEinheitRotation) — nie der Vermerk der Bestätigung (Freitext). Ziele (Checkliste) wirken nicht auf den
+ * Plan und entfallen. Gilt an BEIDEN Stellen gemeinsam: Basis des Vorschlags und Projektion für den Faden. Unlesbares bleibt, wie es ist.
+ */
+export const ROTATION_PLANER_FELDER = Object.freeze(["id", "personId", "art", "von", "bis", "einheitId", "bestaetigt"]);
+/** @param {any} w */
+export function rotationenFuerPlaner(w) {
+  if (!istObjekt(w)) return w;
+  /* Nur Einträge, die die Rechnung liest (modul-rotation.mjs rotationListe: Objekte); alles andere wirkt nicht und geht nicht mit. */
+  return Object.fromEntries(Object.entries(w).filter(([, e]) => istObjekt(e) && e.art !== "ziel")
+    .map(([k, e]) => [k, Object.fromEntries(ROTATION_PLANER_FELDER.filter((f) => hat(e, f)).map((f) => [f, e[f]]))]));
+}
+/**
+ * Tageszuordnungen zum Einsatzbereich (`einsatzbereiche`, { "Person|JJJJ-MM-TT": Einheit }) für den Planer: nur Einträge in dieser Form
+ * (Schlüssel mit Tag, Wert eine Kennung) — ein Eintrag in anderer Form wirkt in der Zurechnung nicht (bereich.mjs einsatzZurechnungAm: keine
+ * Einheit heißt so) und geht nicht mit. Gilt an BEIDEN Stellen gemeinsam: Basis des Vorschlags und Projektion für den Faden.
+ * @param {any} w
+ */
+export function einsatzbereicheFuerPlaner(w) {
+  if (!istObjekt(w)) return w;
+  return Object.fromEntries(Object.entries(w).filter(([k, v]) => TAG.test(k.slice(-10)) && k.charAt(k.length - 11) === "|"
+    && ((typeof v === "string" && v.length <= 120) || (typeof v === "number" && Number.isFinite(v)))));
 }
 
 /** Darf die Rolle übernehmen bzw. rückgängig machen? Leitung/Planung mit plan.edit.all, nie Demo. `demo` muss ein echtes Boolean
@@ -347,6 +386,11 @@ export function uebernahmePruefen(m, ym, vorschlag, auswahl, kontext) {
       const budget = neuesVorgabenBudget();
       const opt = { vorgabenBudget: budget, vorgabenAutomatisch: true };
       const quoteInfo = fachkraftQuoteDienste(m);
+      /* Bedarf je Einheit (planer-einheit.mjs): dieselbe Rechnung wie im Planer; ohne Einheitenbedarf aus. */
+      /** @type {any} */
+      const einheiten = einheitenRechner(m, quoteInfo);
+      /** Besteht ohne diesen Eintrag eine Lücke in der Einheit der Person (Springer: Netto-Lücke der Einheiten)? */
+      const einheitLuecke = (ohne, p, d, da) => { if (!einheiten.an) return false; const k = einheiten.passt(ohne, p, d, da.id, 1, true, false); return k === EINHEIT_PASST.einheit || k === EINHEIT_PASST.pool; };
       const ohneAb = { ...neuAb };
       a.eintraege.forEach((e, index) => {
         const p = m.personen.find((x) => x && x.id === e.personId);
@@ -370,7 +414,9 @@ export function uebernahmePruefen(m, ym, vorschlag, auswahl, kontext) {
           const ohne = { ...m, abweichungen: ohneAb };
           const b = besetzung(ohne, e.datum)[da.id];
           /* Fachkraftquote (nur mit wirkendem Modul): fehlt ohne diesen Eintrag eine Fachkraft zur Quote, besteht die Lücke auch bei voller Kopfzahl. */
-          if (!b || !(b.diff < 0 || b.qualFehlt || (quoteInfo.size > 0 && fachkraftQuoteLuecke(ohne, b, quoteInfo.get(da.id)) > 0))) return weg("keine-luecke");
+          /* Bedarf je Einheit: die Lücke kann auch nur in der Einheit der Person bestehen (betriebsweit ist die Kopfzahl dann erreicht, weil ein
+             anderer Bereich überbesetzt ist) — der Planer füllt sie (planer.mjs, Kopf „Bedarf je Einheit“), die Übernahme erkennt sie ebenso. */
+          if (!b || !(b.diff < 0 || b.qualFehlt || (quoteInfo.size > 0 && fachkraftQuoteLuecke(ohne, b, quoteInfo.get(da.id)) > 0) || einheitLuecke(ohne, p, e.datum, da))) return weg("keine-luecke");
           const harte = hindernisBefunde(ohne, p, e.datum, da, opt).filter((x) => x.sperrt || stufeRang(x.stufe) >= 2);
           if (harte.length) return weg("regel", [...new Set(harte.map((x) => String(x.regel)))].sort());
         } finally { ohneAb[e.schluessel] = e.dienstId; }

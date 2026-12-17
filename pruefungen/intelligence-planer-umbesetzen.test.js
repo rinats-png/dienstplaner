@@ -142,7 +142,9 @@ describe("1. Gezieltes Umbesetzen: Personen mit freier Höchstzahl übernehmen, 
     expect(a.kapazitaet).toBeUndefined();
     expect(d).toBe(null);
     const quelle = readFileSync(path.join(WURZEL, "server", "lib", "engine", "planer.mjs"), "utf8");
-    expect(quelle).toMatch(/if \(sollModus && zuege > 0 && aufgebaut\.eigene\.size && bk\.offen\.length\) \{\s+melden\("verbessern"\);\s+const g = umbesetzenGezielt\(aufgebaut\);/);
+    /* Seit dem Bedarf je Einheit (planer-einheit.mjs) heißt „noch etwas offen“: betriebsweit (wie bisher `offen.length`) ODER in einer Einheit. */
+    expect(quelle).toMatch(/if \(sollModus && zuege > 0 && aufgebaut\.eigene\.size && nochOffen\(bk\)\) \{\s+melden\("verbessern"\);\s+const g = umbesetzenGezielt\(aufgebaut\);/);
+    expect(quelle).toMatch(/const nochOffen = \(bw\) => bw\.offen\.length > 0 \|\| \(!!bw\.einheiten && /);
     /* Übernommen nur nach bestandener Nachprüfung und mit besserem Rang. */
     expect(quelle).toMatch(/const bg = bewerten\(g\);\s+if \(bg\.durch && rangVergleich\(bg\.rang, bk\.rang\) < 0\)/);
   });

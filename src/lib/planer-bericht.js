@@ -90,6 +90,7 @@ export const BERICHT_STELLE_GRUND_TEXT = Object.freeze({
   ersatzruhe: "Die Einteilung würde den Anspruch auf Ersatzruhe verletzen.",
   sonntagsfrei: "Die Einteilung würde die Regel zu freien Sonntagen verletzen.",
   hoechstzahl: "Alle zulässigen Personen haben ihr Monatssoll und die Höchstzahl zusätzlicher Dienste erreicht.",
+  einheit: "In der Einheit, der die Besetzung fehlt, steht keine zulässige Person mehr zur Verfügung, auch nicht aus dem Springerpool. Personen anderer Einheiten teilt der Vorschlag dort nicht ein.",
   fachkraftquote: "Die Fachkraftquote ist nicht erreichbar: Es steht keine weitere Fachkraft zur Verfügung, die ohne Regelverstoß eingeteilt werden darf.",
   unbekannt: "Der Grund ließ sich nicht bestimmen.",
 });
@@ -248,6 +249,29 @@ export function kapazitaetText(k) {
 }
 
 /**
+ * Bedarf je Einheit (Planer, `einheiten`): Stand der Einheiten mit dem Vorschlag — fehlende Besetzungen, was davon Springer ohne Tageszuordnung
+ * decken, was danach offen bleibt, überzählige Besetzungen und verfehlte Fachkraftquoten. Summen über die Einheiten, keine Person. Text nur,
+ * wenn es etwas zu sagen gibt; ungültige Form: null.
+ * @param {any} x @returns {string | null}
+ */
+export function einheitenText(x) {
+  if (!istObjekt(x)) return null;
+  const f = zahl(x.fehlt), u = zahl(x.ueber), q = zahl(x.quoteFehlt), s = zahl(x.springerOhneZuordnung), n = zahl(x.netto);
+  if (f === null || u === null || q === null || s === null || n === null) return null;
+  if (!f && !u && !q) return null;
+  const teile = [];
+  if (f) {
+    const gedeckt = Math.min(f, s);
+    teile.push(`In den Einheiten ${f === 1 ? "fehlt 1 Besetzung" : `fehlen zusammen ${f} Besetzungen`}`
+      + (gedeckt ? `; ${gedeckt === 1 ? "1 davon deckt ein Dienst" : `${gedeckt} davon decken Dienste`} aus dem Springerpool, sobald die Planung die Springer am Tag einer Einheit zuordnet` : "")
+      + (n ? `; ${n === 1 ? "1 bleibt" : `${n} bleiben`} offen` : ""));
+  }
+  if (u) teile.push(`${u === 1 ? "1 Besetzung liegt" : `${u} Besetzungen liegen`} über dem Bedarf einer Einheit`);
+  if (q) teile.push(`In ${q === 1 ? "1 Dienst" : `${q} Diensten`} erreicht eine Einheit die Fachkraftquote nicht`);
+  return `Bedarf je Einheit: ${teile.join(". ")}.`;
+}
+
+/**
  * Verwendete Mehrarbeit (Planer, `mehrarbeit`): die Grenze, mit der dieser Vorschlag gerechnet wurde — Dienste über dem Monatssoll je
  * Vollzeitkraft, woher der Wert stammt, und ob die Ausgleichsgrenze des Stundenkontos die Mehrarbeit einzelner Personen kürzt. Summen über
  * den Betrieb, keine Werte je Person. Ungültige Form: null.
@@ -307,6 +331,8 @@ export function berichtAnzeige(bericht, grund, m, ym) {
     const zf = istObjekt(bericht.zusammenfassung) ? bericht.zusammenfassung : {};
     const kap = kapazitaetText(zf.kapazitaet);
     if (kap) notizen.push(kap);
+    const ein = einheitenText(zf.einheiten);
+    if (ein) notizen.push(ein);
     const mehr = mehrarbeitText(zf.mehrarbeit);
     if (mehr) notizen.push(mehr);
     const tausch = zahl(zf.getauscht);
