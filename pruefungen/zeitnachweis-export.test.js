@@ -26,6 +26,7 @@ import { jahresuebersichtZeilen, jahresuebersichtSumme, jahresuebersichtCSV, jah
 import { ZeitnachweisKarte } from "../src/komponenten/zeitnachweis.jsx";
 import { JahresUebersicht } from "../src/komponenten/jahresuebersicht.jsx";
 import { Jahresansicht } from "../src/ansichten/jahresansicht.jsx";
+import { StempelBefunde } from "../src/ansichten/korrekturen.jsx";
 
 const HEUTE = "2026-12-08";   // Dienstag
 const am = (f) => mitTagesdatum(HEUTE, f);
@@ -389,5 +390,21 @@ describe("Oberfläche", () => {
     expect(html).toContain("Säulen");
     expect(html).toContain("Abweichung");
     expect(html).toContain(">Tabelle<");
+  }));
+
+  it("Stempelbefunde: die Tabelle der Stempel ist für 390 px gestapelt (raster-stapel, benannte Zellen)", () => am(() => {
+    const m = nachweisBetrieb({ einstempeln: { "a1|2026-11-03": { start: "05:58", ende: "14:02", markierungen: [] }, "a1|2026-11-10": { start: "06:01" } } });
+    const html = renderToStaticMarkup(h(StempelBefunde, { ym: "2026-11", sitz: { mandant: m, person: { id: "l1", rolle: "leitung" } } }));
+    expect(html).toContain("raster raster-stapel");
+    expect(html).not.toContain("border-collapse");
+    const zeilen = html.split("<tbody>")[1].split("</tr>").filter((x) => x.includes("<td"));
+    expect(zeilen).toHaveLength(2);
+    for (const z of zeilen) {
+      const zellen = z.match(/<td[^>]*>/g) || [];
+      expect(zellen).toHaveLength(8);
+      expect(zellen.filter((t) => t.includes("data-label=")).length).toBe(7);   // die Personenzelle trägt den Namen selbst
+    }
+    expect(html).toContain('data-label="Befund Start"');
+    expect(html).toContain('data-label="Kennzeichen"');
   }));
 });
