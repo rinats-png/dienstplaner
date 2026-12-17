@@ -403,7 +403,7 @@ const NACHTRAG_BESCHAEFTIGTE = JSON.parse(lies("pruefungen/fixtures/telefon-besc
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
-  let heutig = ohneAbschnitt2(MOBIL, ohneStoerungAntrag(MOBIL, ohneZeittext(MOBIL, ohneVerwerfen1212(MOBIL, ohneAbweichend(MOBIL, ohneTausch1212(MOBIL, ohneHoechst1212(MOBIL, ohneEinzahlZeit(MOBIL, ohneAblauf1213(MOBIL, ohneKleinkram1213(MOBIL, ohneBeschaeftigung1213(ohneUrlaubsfristen(ohneStempelhinweis(MOBIL, ohneTelefonMessung(MOBIL, ohneZeitkonten(MOBIL, ohneAntragsvorschau(MOBIL, ohneTauschGegenseite(MOBIL, ohneZeitnachweis(MOBIL, ohneMeineDaten(MOBIL, lies(MOBIL)))))))))))))))))))));   // jüngste Änderung: vor allen älteren Nachträgen
+  let heutig = ohneAbschnitt2(MOBIL, ohneStoerungAntrag(MOBIL, ohneZeittext(MOBIL, ohneVerwerfen1212(MOBIL, ohneAbweichend(MOBIL, ohneTausch1212(MOBIL, ohneHoechst1212(MOBIL, ohneEinzahlZeit(MOBIL, ohneAblauf1213(MOBIL, ohneKleinkram1213(MOBIL, ohneBeschaeftigung1213(ohneUrlaubsfristen(ohneStempelhinweis(MOBIL, ohneTelefonMessung(MOBIL, ohneZeitkonten(MOBIL, ohneAntragsvorschau(MOBIL, ohneTauschGegenseite(MOBIL, ohneZeitnachweis(MOBIL, ohneMeineDaten(MOBIL, lies(MOBIL))))))))))))))))))));   // jüngste Änderung: vor allen älteren Nachträgen
   heutig = ohneEinsatzNachweis(heutig);
   for (const [neu, alt] of NACHTRAG_BESCHAEFTIGTE) {
     if (heutig.split(neu).length !== 2) throw new Error("Nachtrag Beschäftigte nicht genau einmal: " + neu.slice(0, 60));
