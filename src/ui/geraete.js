@@ -37,9 +37,11 @@ export const TELEFON_ANSICHTEN = Object.freeze(["meine", "plan", "antraege", "la
   "uebergabe", "zeitachse", "einsatz", "jahr", "bereitschaft", "notrufe", "offene", "aushang", "wuensche", "selbstplan", "sonder", "planstand",
   "untergrenzen", "belastung", "mittel", "buch", "einstellungen", "quals", "nachweise",
   "personal", "kompetenzen", "einarbeitung", "verteilung", "abrechnung", "dienste", "datenschutz", "mitnahme", "nachweis", "belastbarkeit",
-  "start", "ablauf", "handbuch", "folge", "lenkzeiten", "brauswertung"]);
+  "start", "ablauf", "handbuch", "folge", "lenkzeiten", "brauswertung",
+  /* WP-21 Teil 7 (Abschnitt 12.7 der Matrix): Betrieb und die drei Ansichten der Branchenmodule */
+  "betrieb", "module", "modulplan", "brmodule"]);
 /** Dasselbe für die Betreiberkonsole (eigene Kennungen). */
-export const TELEFON_ANSICHTEN_BETREIBER = Object.freeze([]);
+export const TELEFON_ANSICHTEN_BETREIBER = Object.freeze(["mandanten", "neu", "rechnungen", "zweifaktor"]);
 /** Zeigt die Ansicht ohne den Hinweis „Für Tablet und Rechner ausgelegt“? */
 export function telefonTauglich(ansicht, istBetreiber) {
   return (istBetreiber ? TELEFON_ANSICHTEN_BETREIBER : TELEFON_ANSICHTEN).includes(ansicht);
@@ -156,6 +158,36 @@ export function geraeteStil() {
   table.einsatz-stapel td.einsatz-tag{flex:0 0 14.2857%; box-sizing:border-box; min-height:52px; padding:2px 0 !important; text-align:center;}
   table.einsatz-stapel td.einsatz-tag::before{content:attr(data-tag); display:block; white-space:pre-line; font-size:11px; line-height:1.15; color:${C.dim}; margin-bottom:3px;}
   table.einsatz-stapel td.einsatz-summe{flex:0 0 100%; padding:8px 10px 0 !important; white-space:normal !important;}
+}
+
+/* WP-21 Teil 7 (Betrieb am Telefon): Die Matrix "Rollen und Rechte" (780 px breit) wird bis 820 px zur Karte je Recht: Bezeichnung oben, darunter die fuenf Rollen als
+   Schalter mit Kurzname (44 px); die Kopfzeile bleibt als Legende mit der Zahl der Rechte je Rolle. Die Kurznamen (OL, PL, SP, MA, BR) stehen in ROLLEN (src/lib/rollen.js)
+   in der Reihenfolge der Spalten. Startsalden und Vorschau des Jahreswechsel stehen bis 480 px als gestapelte Zeilen (raster-stapel) ohne eigenen Scrollbereich. */
+@media (max-width: ${UMBRUCH.schmal}px){
+${(() => { const M = '.scrollbereich > table[style*="min-width: 780px"]:has(button[aria-pressed])'; return [
+  `${M}{min-width:0 !important; display:block; margin-top:8px !important;}`,
+  `${M} thead, ${M} tbody{display:block;}`,
+  `${M} tbody tr{display:block;}`,
+  `${M} thead tr, ${M} tbody tr.row{display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:2px 4px; padding:8px;}`,
+  `${M} tbody tr.row{padding:10px 8px 12px; border-bottom:1px solid ${C.line};}`,
+  `${M} th, ${M} td{display:block; min-width:0 !important; padding:0 !important; border-bottom:0 !important;}`,
+  `${M} th:first-child{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0);}`,
+  `${M} tbody td:first-child{grid-column:1 / -1; padding:2px 6px 8px !important;}`,
+  `${M} tbody td[colspan]{padding:13px 6px 6px !important;}`,
+  `${M} tbody td:not(:first-child){display:flex; flex-direction:column; align-items:center; gap:4px;}`,
+  `${M} tbody td:not(:first-child)::before{font-size:11.5px; font-weight:600; letter-spacing:.04em; color:${C.dim};}`,
+  ...["OL", "PL", "SP", "MA", "BR"].map((k, i) => `${M} tbody td:nth-child(${i + 2})::before{content:"${k}";}`),
+  `${M} button{width:44px !important; height:44px !important;}`,
+].join("\n"); })()}
+}
+@media (max-width: ${UMBRUCH.schmal}px){
+  /* Schrittleiste des Mandantenassistenten (724 px): umbrechen statt innen zu scrollen; die Verbindungslinien entfallen, wenn die Schritte untereinander stehen. */
+  .reiterreihe:has(> div > span[style*="height: 1.5px"]){flex-wrap:wrap; overflow-x:visible;}
+  .reiterreihe > div > span[style*="height: 1.5px"]{display:none;}
+}
+@media (max-width: 480px){
+  table.raster-stapel td[colspan]::before{content:none;}
+  .tabellenbereich{max-height:none !important; overflow-y:visible !important;}
 }
 
 /* WP-19.13 (Befund B2): Schaltflaechen, Auswahl- und Eingabefelder und Auswahlkaestchen der Branchenmodule (src/module/kern.jsx) waren

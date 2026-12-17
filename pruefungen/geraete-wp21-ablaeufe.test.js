@@ -144,10 +144,11 @@ describe("WP-21 Teil 2: Ansichten ohne Tablet-Hinweis", () => {
     for (const v of TELEFON_ANSICHTEN) expect(telefonTauglich(v, false), v).toBe(true);
     for (const v of TELEFON_ANSICHTEN_BETREIBER) expect(telefonTauglich(v, true), v).toBe(true);
     expect(telefonTauglich("plan", true)).toBe(false);                    /* Betreiber hat keinen Monatsplan */
-    expect(telefonTauglich("mandanten", false)).toBe(false);              /* und die Betriebe keine Mandantenliste */
+    expect(telefonTauglich("mandanten", false)).toBe(false);              /* und die Betriebe keine Mandantenliste (die Betreiberliste gilt nur für die Konsole) */
     expect(telefonTauglich("abrechnung", false)).toBe(true);              /* Teil 6 (Abschnitt 12): Abrechnungsdaten gemessen, ohne Querscroll am Telefon */
-    expect(telefonTauglich("betrieb", false)).toBe(false);                /* Betrieb bleibt: Konfigurationsmaske mit Matrizen (Abschnitt 12.4) */
-    expect(telefonTauglich("module", false)).toBe(false);                 /* Branchenmodule: Kernaufgaben je Modul nicht einzeln gemessen */
+    for (const v of ["betrieb", "module", "modulplan", "brmodule"]) expect(telefonTauglich(v, false), v).toBe(true);   /* Teil 7 (Abschnitt 12.7): Kernaufgaben an acht Viewports gemessen */
+    for (const v of ["mandanten", "neu", "rechnungen", "zweifaktor"]) expect(telefonTauglich(v, true), v).toBe(true);
+    for (const v of ["selbststarts", "demos", "adressen", "tarife", "rechner", "pakete", "meldungen", "rueckmeldungen"]) expect(telefonTauglich(v, true), v).toBe(false);   /* Eingabeabläufe nicht gemessen (12.4) */
     expect(telefonTauglich(undefined, false)).toBe(false);
   });
   it("die Anwendung entscheidet ueber den Hinweis mit telefonTauglich, nicht mehr mit einer eigenen Liste", () => {

@@ -22,6 +22,8 @@ import { GERAETE_VIEWPORTS, GERAETE_VIEWPORTS_QUER, ZIEL_MINDEST } from "../../s
 import { messeSeite } from "./geraete-messung.mjs";
 import { personTag, demobestand } from "../../src/lib/fachlogik.js";
 import { heute } from "../../src/lib/datum.js";
+import { totp, base32Dekodieren } from "../../server/lib/zweifaktor.mjs";
+import { BRANCHENMODULE } from "../../server/lib/branchenmodule.mjs";
 
 /* Unter werkzeug/isoliert.sh sind nur CENTRIC_*, E2E_* und PLAYWRIGHT_* zulässig: WP21_X gilt auch als E2E_WP21_X. */
 const ENV = (n) => process.env["E2E_" + n] ?? process.env[n];
@@ -36,13 +38,17 @@ const ROLLEN_ALLE = ["mitarbeiter", "subplaner", "planer", "leitung", "betriebsr
 const ROLLEN = (ENV("WP21_ROLLEN") || ROLLEN_ALLE.join(",")).split(",").filter((r) => ROLLEN_ALLE.includes(r));
 const addTage = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const HEUTE = heute();
+/** zweiter Betreibercode (nur für die Zwei-Faktor-Einrichtung: danach verlangt er einen Code, die übrigen Aufgaben melden sich mit dem ersten an) */
+const ZUSATZ = { betreiber2: null, wachName: null };
 
 /* ---------------- Server ---------------- */
 const daten = await mkdtemp(path.join(tmpdir(), "centric-wp21-abl-"));
 const srv = spawn(process.execPath, ["server.mjs"], { cwd: WT, stdio: "ignore",
   env: { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(PORT), CENTRIC_STATIK: ENV("WP21_DIST") || WT + "/dist", CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien",
     CENTRIC_ADMIN: ADMIN, CENTRIC_PFEFFER: "lokal-pfeffer", CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1", NODE_ENV: "development",
-    CENTRIC_DEMO: "true", CENTRIC_SELBSTSTART: "true" } });
+    CENTRIC_DEMO: "true", CENTRIC_SELBSTSTART: "true",
+    /* WP-21 Teil 7: „Schichtfolge übernehmen“ des Kontischicht-Assistenten braucht die Pflege der Schichtmodelle (Vorgabe AUS); nur dieser Wegwerf-Server */
+    CENTRIC_SCHICHTMODELL_PFLEGE: "true" } });
 let xz = 0;
 const j = async (p, bd, t) => { const a = await fetch(BASE + p, { method: bd ? "POST" : "GET", headers: { "content-type": "application/json", "x-forwarded-for": `10.9.1.${++xz}`, ...(t ? { authorization: "Bearer " + t } : {}) }, body: bd ? JSON.stringify(bd) : undefined }); return { s: a.status, d: await a.json().catch(() => ({})) }; };
 for (let i = 0; i < 50; i++) { try { if ((await fetch(BASE + "/gesund")).ok) break; } catch { /* Server startet noch */ } await new Promise((r) => setTimeout(r, 200)); }
@@ -89,7 +95,14 @@ class Lauf {
     try { await el.click({ timeout: 20000 }); } catch (x) { if (!/not attached|detached|not stable/i.test(String(x.message))) throw x; await el.waitFor({ state: "visible", timeout: 5000 }); await el.click({ timeout: 20000 }); }
     return g;
   }
-  async messe(was) { const m = await this.pg.evaluate(messeSeite, ZIEL_MINDEST); this.mess.push({ was, ...m }); return m; }
+  async messe(was) {
+    const m = await this.pg.evaluate(messeSeite, ZIEL_MINDEST); this.mess.push({ was, ...m });
+    /* WP21_BILDER_ALLE=<Ordner>: von jeder Messstelle ein Bild der ganzen Seite (nur zur Sichtprüfung, nicht versioniert) */
+    if (ENV("WP21_BILDER_ALLE")) await this.pg.screenshot({ path: `${ENV("WP21_BILDER_ALLE")}/${this.rolle}-${this.vp.w}x${this.vp.h}-${this.id || "x"}-${was}.png` }).catch(() => {});
+    return m;
+  }
+  /** Bild eines Bereichs (nur mit WP21_BILDER_ALLE, zur Sichtprüfung). */
+  async bild(loc, was) { const d = ENV("WP21_BILDER_ALLE"); if (d) await loc.first().screenshot({ path: `${d}/${this.rolle}-${this.vp.w}x${this.vp.h}-${this.id || "x"}-${was}.png` }).catch(() => {}); }
   async sicht(text, opt = {}) { await this.pg.getByText(text, { exact: false }).locator("visible=true").first().waitFor({ state: "visible", timeout: opt.warte || 7000 }); }
   /** Text sichtbar und im Bild (Fehlertexte muessen ohne Scrollen lesbar sein). */
   async textImBild(text, opt = {}) {
@@ -102,7 +115,7 @@ class Lauf {
 
 async function aufgabe(c, id, titel, fn, { hart = true } = {}) {
   if (NUR_AUFGABEN && !NUR_AUFGABEN.includes(id)) return;
-  c.neu();
+  c.neu(); c.id = id;
   const z = { rolle: c.rolle, vp: `${c.vp.w}x${c.vp.h}`, id, titel };
   try { await fn(c); z.ok = true; } catch (x) { z.ok = false; if (x instanceof NichtPruefbar) z.np = true; z.fehler = kurzText(x); if (ENV("WP21_BILDER")) await c.pg.screenshot({ path: `${ENV("WP21_BILDER")}/FEHL-${c.rolle}-${c.vp.w}x${c.vp.h}-${id}.png` }).catch(() => {}); }
   z.taps = c.taps; z.hind = c.hind.slice(0, 5); z.notiz = c.notiz.slice(0, 5);
@@ -402,11 +415,345 @@ for (const [rolle, namen] of Object.entries(TEL_LESEN)) for (const n of namen) A
 /* Betreiberkonsole (Teil 6): jede Ansicht der Konsole öffnen und messen. */
 const TEL_BETREIBER = ["Mandanten", "Selbststarts", "Demozugänge", "Neuer Mandant", "Adressänderungen", "Rechnungen", "Tarife", "Rechner", "Pakete", "Meldungen", "Rückmeldungen", "Zwei-Faktor"];
 for (const n of TEL_BETREIBER) AUFG.betreiber.push([telId("b " + n), `Betreiber ${n} lesen (Telefonfreigabe)`, lesen(n)]);
+/* WP-21 Teil 7: Kernaufgaben der Betreiberkonsole am Telefon (Mandant anlegen: Assistent und Direktanlage, Rechnungslauf, Zwei-Faktor einrichten). */
+const dlgKnopf = (pg, name) => pg.getByRole("dialog").getByRole("button", { name });
+async function mandantAssistent(c, name) {
+  const { pg } = c;
+  await geheZu(c, "Mandanten"); await pg.waitForTimeout(400);
+  await c.tippe(knopf(pg, /^Mandant anlegen$/), "Mandant anlegen (Kopf)");
+  const dlg = pg.getByRole("dialog"); await dlg.waitFor({ state: "visible", timeout: 5000 });
+  const st = await dlg.evaluate((e) => { const r = e.getBoundingClientRect(); return { imFenster: r.left >= -1 && r.right <= window.innerWidth + 1 }; });
+  if (!st.imFenster) c.hind.push("Blatt „Neuen Mandanten einrichten“ ragt seitlich aus dem Fenster");
+  await c.messe("assistent-1");
+  const feld = dlg.getByPlaceholder("z. B. Wachdienst Süd GmbH"); await c.tippe(feld, "Name des Betriebs"); await feld.fill(name);
+  for (let i = 2; i <= 5; i++) { await c.tippe(dlgKnopf(pg, "Weiter"), `Weiter (Schritt ${i - 1})`); await pg.waitForTimeout(250); await c.messe(`assistent-${i}`); }
+  await c.tippe(dlgKnopf(pg, "Mandant anlegen"), "Mandant anlegen (Abschluss)");
+  await c.sicht("angelegt", { warte: 5000 });
+  if (await pg.getByRole("dialog").count()) throw new Error("das Blatt bleibt nach „Mandant anlegen“ offen");
+}
+AUFG.betreiber.push(
+  ["tel-b-mandant-assistent", "Betreiber: Mandant per Assistent anlegen (Telefonfreigabe)", async (c) => {
+    await mandantAssistent(c, "Wegwerf Betrieb Assistent");
+    await c.messe("angelegt");
+    if (!(await c.pg.getByText("Wegwerf Betrieb Assistent").count())) throw new Error("der neue Mandant steht nicht in der Liste");
+  }],
+  ["tel-b-mandant-direkt", "Betreiber: Mandant mit Zugangscodes anlegen (Telefonfreigabe)", async (c) => {
+    const { pg } = c; await geheZu(c, "Neuer Mandant"); await pg.waitForTimeout(400); await c.messe("neu");
+    const name = pg.getByPlaceholder("z. B. Nordwacht Sicherheitsdienste"); await c.tippe(name, "Name des Betriebs"); await name.fill("Wegwerf Betrieb Direkt");
+    const sel = pg.locator("main select").first(); await c.tippe(sel, "Branche"); await sel.selectOption("pflege");
+    const an = pg.getByPlaceholder("Straße, PLZ Ort"); await c.tippe(an, "Anschrift"); await an.fill("Beispielweg 1, 00000 Beispielstadt");
+    const ko = pg.getByPlaceholder("Name, Telefon"); await c.tippe(ko, "Ansprechpartner"); await ko.fill("Erika Beispiel, 000");
+    await c.tippe(pg.locator("main label").filter({ hasText: "Betriebsrat (kostenfrei)" }), "Zugang Betriebsrat");
+    await c.messe("neu-ausgefuellt");
+    await c.tippe(knopf(pg, /^Anlegen und Zugänge erzeugen$/), "Anlegen und Zugänge erzeugen");
+    await c.sicht("ist angelegt", { warte: 15000 }); await pg.waitForTimeout(300);
+    const codes = await pg.locator("main code").count(); c.notiz.push(`${codes} Zugangscodes angezeigt`);
+    if (codes < 3) throw new Error("zu wenige Zugangscodes angezeigt");
+    await c.messe("codes");
+    /* die Bezeichnung der Rolle vor jedem Code muss lesbar sein (nicht auf wenige Zeichen zusammengedrückt oder abgeschnitten) */
+    const zu = await pg.evaluate(() => [...document.querySelectorAll("main code")].map((k) => { const l = k.parentElement.firstElementChild.firstElementChild;
+      return { text: l.textContent, breit: Math.round(l.getBoundingClientRect().width), roll: l.scrollWidth > l.clientWidth + 1 }; }));
+    for (const x of zu) if (x.roll) c.hind.push(`Bezeichnung „${x.text}“ abgeschnitten (${x.breit} px breit)`);
+    await c.tippe(knopf(pg, /^Kopieren$/), "Kopieren");
+    await c.tippe(knopf(pg, /^Fertig$/), "Fertig"); await pg.waitForTimeout(500);
+    await c.sicht("Mandanten", { warte: 4000 });
+  }],
+  ["tel-b-rechnung", "Betreiber: Rechnungslauf starten, Rechnung ausgeben (Telefonfreigabe)", async (c) => {
+    const { pg } = c; await mandantAssistent(c, "Wegwerf Betrieb Rechnung");
+    await geheZu(c, "Rechnungen"); await pg.waitForTimeout(400); await c.messe("rechnungen-leer");
+    await c.tippe(knopf(pg, /^Rechnungslauf starten$/), "Rechnungslauf starten"); await pg.waitForTimeout(700);
+    const pdf = knopf(pg, /^PDF$/);
+    if (!(await pdf.count())) throw new Error("der Rechnungslauf hat keine Rechnung erzeugt (Schaltfläche „PDF“ fehlt)");
+    await stillAus(c, "rechnung");
+    const dl = pg.waitForEvent("download", { timeout: 4000 }).catch(() => null);
+    await c.tippe(pdf, "Rechnung als PDF"); const d = await dl; c.notiz.push(d ? "PDF-Download ausgelöst" : "kein Download (Ausgabe im Blatt)");
+    await pg.waitForTimeout(500); await c.messe("rechnung-pdf");
+  }],
+  ["tel-b-zweifaktor", "Betreiber: Zwei-Faktor einrichten (Telefonfreigabe)", async (c) => {
+    const { pg } = c; if (!ZUSATZ.betreiber2) throw new Error("kein zweiter Betreibercode");
+    await geheZu(c, "Zwei-Faktor"); await pg.waitForTimeout(400); await c.messe("zf");
+    const karte = pg.locator(".karte").filter({ has: pg.getByText("Betreibercode (Anmeldung an der Konsole)", { exact: true }) }).first();
+    const ausweis = karte.locator("input").first(); await c.tippe(ausweis, "Betreibercode"); await ausweis.fill(ZUSATZ.betreiber2);
+    await c.tippe(karte.getByRole("button", { name: "Stand abfragen" }), "Stand abfragen"); await c.sicht("nicht eingerichtet", { warte: 6000 }); await c.messe("zf-stand");
+    await c.tippe(karte.getByRole("button", { name: "Einrichten" }), "Einrichten");
+    const geheim = karte.locator("[data-faktor-geheimnis]"); await geheim.waitFor({ state: "visible", timeout: 8000 }); await c.messe("zf-schluessel");
+    const text = (await geheim.innerText()).replace(/\s+/g, "");
+    const code = karte.locator("input").nth(1); await c.tippe(code, "Code aus der App"); await code.fill(totp(base32Dekodieren(text), Date.now()));
+    await c.tippe(karte.getByRole("button", { name: "Mit Code bestätigen" }), "Mit Code bestätigen");
+    await c.sicht("Wiederherstellungscodes", { warte: 8000 }); await pg.waitForTimeout(300); await c.messe("zf-codes");
+    const abgelegt = karte.locator('input[type="checkbox"]').first(); await c.tippe(abgelegt, "Codes abgelegt");
+    await c.tippe(karte.getByRole("button", { name: "Weiter" }), "Weiter"); await pg.waitForTimeout(500); await c.messe("zf-fertig");
+  }],
+);
+/* WP-21 Teil 7: Kernaufgaben der zwölf Branchenmodule am Telefon (Leitung in „Planen → Branchenmodule“; Einschalten in „Betrieb“; Beschäftigte im Telefon-Wachbuch;
+   Schichtverantwortung ordnet zu; Betriebsrat liest). Je Modul: Eingabe, Speichern, Rückprüfung am Serverstand. Die Module sind eingeschaltet (moduleEinschalten). */
+const sektion = (pg, titel) => pg.locator(`section[aria-label="${titel}"]`).first();
+async function zuModulen(c) { await geheZu(c, "Branchenmodule"); await c.pg.waitForTimeout(700); await c.messe("module"); await tippzieleModule(c); }
+/** Telefon (bis 560 px): Schaltflächen, Felder und Auswahlen der Moduloberflächen mindestens 40 px hoch (Auswahlkästchen 24 px); darüber mindestens 24 px (WCAG 2.5.8). */
+async function tippzieleModule(c) {
+  const soll = c.vp.w <= 560 ? 40 : 24;
+  const klein = await c.pg.evaluate((mindest) => [...document.querySelectorAll('section[aria-label="Branchenmodule"] button, section[aria-label="Branchenmodule"] select, section[aria-label="Branchenmodule"] textarea, section[aria-label="Branchenmodule"] input')]
+    .filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden"; })
+    .map((e) => { const kasten = /checkbox|radio/.test(e.type) ? 24 : mindest; const r = e.getBoundingClientRect(); return { e, r, kasten }; })
+    .filter((x) => x.r.height < x.kasten - 0.5 || x.r.width < 24 - 0.5)
+    .map((x) => `${x.e.tagName.toLowerCase()}|${(x.e.getAttribute("aria-label") || x.e.textContent || x.e.type || "").trim().slice(0, 30)}=${Math.round(x.r.width)}x${Math.round(x.r.height)}`), soll);
+  if (klein.length) c.hind.push(`Tippziele unter ${soll} px Höhe: ${klein.slice(0, 5).join(", ")}${klein.length > 5 ? ` (+${klein.length - 5})` : ""}`);
+}
+/** Steht der Text im Betrieb, wie ihn der Server liefert (nach dem Speichern)? Bis zu 12 s Geduld. */
+async function imBestand(c, text) {
+  for (let i = 0; i < 24; i++) {
+    const ok = await c.pg.evaluate(async (t) => { const tok = window.sessionStorage.getItem("centric:token") || window.localStorage.getItem("centric:token");
+      const r = await fetch("/api/bestand", { headers: { authorization: "Bearer " + tok } }); return JSON.stringify(await r.json()).includes(t); }, text);
+    if (ok) return true;
+    await c.pg.waitForTimeout(500);
+  }
+  return false;
+}
+/** Liste pflegen: Eintrag hinzufügen, Namen eintragen, übernehmen, Rückprüfung. */
+async function listePflegen(c, { titel, pflege, hinzu, feld, name, speichern }) {
+  const { pg } = c; await zuModulen(c);
+  const sec = pflege ? sektion(pg, pflege) : sektion(pg, titel);
+  await sec.scrollIntoViewIfNeeded(); await stillAus(c, `${titel}-vorher`);
+  await c.tippe(sec.getByRole("button", { name: hinzu, exact: true }), hinzu);
+  const f = sec.getByLabel(feld, { exact: true }).last(); await c.tippe(f, feld); await f.fill(name);
+  await c.messe(`${titel}-ausgefuellt`);
+  await c.tippe(sec.getByRole("button", { name: speichern, exact: true }), speichern);
+  if (!(await imBestand(c, name))) throw new Error(`„${name}“ steht nach „${speichern}“ nicht im gespeicherten Betrieb`);
+  await c.messe(`${titel}-gespeichert`);
+  return sec;
+}
+const MOD = {
+  posten: async (c) => {
+    const { pg } = c;
+    const sec = await listePflegen(c, { titel: "Posten je Objekt", pflege: "Objekte und Posten pflegen", hinzu: "Objekt hinzufügen", feld: "Name des Objekts", name: "Objekt Wegwerf", speichern: "Änderungen übernehmen" });
+    await c.tippe(sec.getByRole("button", { name: "Posten hinzufügen", exact: true }), "Posten hinzufügen");
+    const pf = sec.getByLabel("Name des Postens", { exact: true }).last(); await c.tippe(pf, "Name des Postens"); await pf.fill("Pforte Wegwerf");
+    const soll = sec.locator('input[type="number"]').first(); if (await soll.count()) { await c.tippe(soll, "Soll im Dienst"); await soll.fill("1"); }
+    await c.tippe(sec.getByRole("button", { name: "Änderungen übernehmen", exact: true }), "Änderungen übernehmen");
+    if (!(await imBestand(c, "Pforte Wegwerf"))) throw new Error("der Posten steht nicht im gespeicherten Betrieb");
+    /* Einteilung der Person am Tag (Auswahl je Person im Dienst) */
+    const wahl = sektion(pg, "Posten je Objekt").locator('select[aria-label^="Posten für "]');
+    const n = await wahl.count(); c.notiz.push(`${n} Personen zur Einteilung`);
+    if (n) {
+      const eigene = ZUSATZ.wachName ? sektion(pg, "Posten je Objekt").locator(`select[aria-label^="Posten für ${ZUSATZ.wachName} "]`) : null;
+      const ziel = eigene && (await eigene.count()) ? eigene.first() : wahl.first();
+      await c.tippe(ziel, "Posten wählen"); await ziel.selectOption({ index: 1 }); await pg.waitForTimeout(500);
+      if (!(await ziel.inputValue())) throw new Error("die Einteilung auf den Posten blieb leer");
+      if (!(await imBestand(c, '"postenPlan":{"'))) throw new Error("die Einteilung steht nicht im gespeicherten Betrieb");
+    }
+    await c.messe("posten-eingeteilt");
+  },
+  objektbericht: async (c) => {
+    const { pg } = c; await geheZu(c, "Betrieb"); await pg.waitForTimeout(600);
+    const art = pg.getByRole("article", { name: "Objektbericht", exact: true }); await art.scrollIntoViewIfNeeded();
+    if (await art.getByRole("button", { name: "Einschalten" }).count()) {
+      const gr = art.locator("textarea"); await c.tippe(gr, "Grundlage"); await gr.fill("Wegwerf: Betriebsvereinbarung (erfunden)");
+      await c.tippe(art.locator('input[type="checkbox"]'), "Mitbestimmung bestätigt");
+      await c.messe("objektbericht-einschalten");
+      await c.tippe(art.getByRole("button", { name: "Einschalten" }), "Einschalten");
+      await art.getByRole("button", { name: "Ausschalten" }).waitFor({ state: "visible", timeout: 15000 });
+    }
+    await zuModulen(c);
+    const sec = sektion(pg, "Objektbericht (Vorschau)"); await sec.scrollIntoViewIfNeeded();
+    if (!(await sec.getByRole("button", { name: "Vorschau für diesen Zeitraum" }).count())) throw new NichtPruefbar("kein Objekt vorhanden (Posten-Aufgabe nicht gelaufen)");
+    await stillAus(c, "objektbericht");
+    await c.tippe(sec.getByRole("button", { name: "Vorschau für diesen Zeitraum" }), "Vorschau für diesen Zeitraum"); await pg.waitForTimeout(500);
+    await c.messe("objektbericht-vorschau");
+    const dl = pg.waitForEvent("download", { timeout: 4000 }).catch(() => null);
+    await c.tippe(sec.getByRole("button", { name: "Als CSV herunterladen" }), "Als CSV herunterladen"); const d = await dl;
+    c.notiz.push(d ? "CSV-Download ausgelöst" : "kein Download");
+  },
+  bereichsplan: async (c) => {
+    const { pg } = c;
+    const sec = await listePflegen(c, { titel: "Bereiche", pflege: "Bereiche pflegen", hinzu: "Bereich hinzufügen", feld: "Name des Bereichs", name: "Bereich Wegwerf", speichern: "Änderungen übernehmen" });
+    const wahl = sektion(pg, "Bereiche").locator('select[aria-label^="Bereich für "]'); const n = await wahl.count(); c.notiz.push(`${n} Zuordnungen möglich`);
+    if (n) { await c.tippe(wahl, "Bereich zuordnen"); await wahl.first().selectOption({ index: 1 }); await pg.waitForTimeout(500); if (!(await wahl.first().inputValue())) throw new Error("die Zuordnung blieb leer");
+      if (!(await imBestand(c, '"bereichsPlan":{"'))) throw new Error("die Zuordnung steht nicht im gespeicherten Betrieb"); }
+  },
+  pflegequal: async (c) => { await listePflegen(c, { titel: "Pflegeniveaus im Dienst", pflege: "Pflegeniveaus pflegen", hinzu: "Niveau hinzufügen", feld: "Name des Niveaus", name: "Niveau Wegwerf", speichern: "Niveaus übernehmen" }); },
+  funktionsdienst: async (c) => {
+    const { pg } = c;
+    await listePflegen(c, { titel: "Funktionsbereiche", pflege: "Funktionsbereiche pflegen", hinzu: "Funktionsbereich hinzufügen", feld: "Name des Funktionsbereichs", name: "Funktion Wegwerf", speichern: "Funktionsbereiche übernehmen" });
+    const wahl = sektion(pg, "Funktionsbereiche").locator('select[aria-label^="Funktionsbereich für "]'); const n = await wahl.count(); c.notiz.push(`${n} Einteilungen möglich`);
+    if (n) { await c.tippe(wahl, "Funktionsbereich einteilen"); await wahl.first().selectOption({ index: 1 }); await pg.waitForTimeout(500); }
+  },
+  anlagen: async (c) => { await listePflegen(c, { titel: "Anlagen", pflege: "Anlagen pflegen", hinzu: "Anlage hinzufügen", feld: "Name der Anlage", name: "Anlage Wegwerf", speichern: "Anlagen übernehmen" }); },
+  maschinenqual: async (c) => {
+    const { pg } = c; await zuModulen(c);
+    const sec = sektion(pg, "Qualifikationen je Anlage"); await sec.scrollIntoViewIfNeeded();
+    const b = sec.getByRole("button", { name: /^Bedienung für .* anlegen$/ });
+    if (!(await b.count())) throw new NichtPruefbar("keine Anlage ohne Bedienungsqualifikation (Anlagen-Aufgabe nicht gelaufen)");
+    await stillAus(c, "maschinenqual");
+    await c.tippe(b, "Bedienung anlegen"); await pg.waitForTimeout(600);
+    if (!(await imBestand(c, "befaehigtePerson"))) throw new Error("die Qualifikation steht nicht im gespeicherten Betrieb");
+    const b2 = sec.getByRole("button", { name: /^Befähigte Person für .* anlegen$/ });
+    if (await b2.count()) await c.tippe(b2, "Befähigte Person anlegen");
+    await c.messe("maschinenqual-angelegt");
+  },
+  bereitschaftsdienst: async (c) => {
+    const { pg } = c;
+    await listePflegen(c, { titel: "Bereitschaft", pflege: "Bereitschaftsstufen pflegen", hinzu: "Stufe hinzufügen", feld: "Name der Stufe", name: "Stufe Wegwerf", speichern: "Stufen übernehmen" });
+    const sec = sektion(pg, `Bereitschaft eintragen am ${HEUTE}`).or(pg.locator('section[aria-label^="Bereitschaft eintragen am"]')).first();
+    await sec.scrollIntoViewIfNeeded();
+    const person = sec.locator('select[aria-label="Person"]'); await c.tippe(person, "Person"); await person.selectOption({ index: 1 });
+    const st = sec.locator('select[aria-label="Stufe"]'); await c.tippe(st, "Stufe"); await st.selectOption({ index: 0 });
+    const von = sec.locator('input[aria-label="Beginn"]'); await c.tippe(von, "Beginn"); await von.fill("18:00");
+    const bis = sec.locator('input[aria-label="Ende"]'); await c.tippe(bis, "Ende"); await bis.fill("22:00");
+    await c.messe("bereitschaft-ausgefuellt");
+    await c.tippe(sec.getByRole("button", { name: "Bereitschaft eintragen", exact: true }), "Bereitschaft eintragen");
+    if (!(await imBestand(c, "22:00"))) throw new Error("die Bereitschaft steht nicht im gespeicherten Betrieb");
+    await c.messe("bereitschaft-eingetragen");
+  },
+  geteilterdienst: async (c) => {
+    const { pg } = c; await zuModulen(c);
+    const sec = sektion(pg, "Abschnitte des geteilten Dienstes"); await sec.scrollIntoViewIfNeeded(); await stillAus(c, "geteilterdienst");
+    const b = sec.getByRole("button", { name: /^Zweiten Abschnitt für .* anlegen$/ }).first();
+    if (!(await b.count())) throw new NichtPruefbar("jede Dienstart hat schon einen zweiten Abschnitt");
+    await c.tippe(b, "Zweiten Abschnitt anlegen");
+    const zeiten = sec.locator('fieldset input[type="time"]');
+    await c.tippe(zeiten.nth(0), "Beginn"); await zeiten.nth(0).fill("17:00"); await c.tippe(zeiten.nth(1), "Ende"); await zeiten.nth(1).fill("21:00");
+    await c.messe("geteilterdienst-ausgefuellt");
+    await c.tippe(sec.getByRole("button", { name: /^Zweiten Abschnitt von .* übernehmen$/ }), "Zweiten Abschnitt übernehmen");
+    if (!(await imBestand(c, '"zweiterAbschnitt":{"start":"17:00","ende":"21:00"}'))) throw new Error("der zweite Abschnitt steht nicht im gespeicherten Betrieb");
+    await c.messe("geteilterdienst-gespeichert");
+  },
+  rotation: async (c) => {
+    const { pg } = c; await zuModulen(c);
+    const sec = sektion(pg, "Rotation eintragen"); await sec.scrollIntoViewIfNeeded(); await stillAus(c, "rotation");
+    const person = sec.locator('select[aria-label="Person"]'); await c.tippe(person, "Person"); await person.selectOption({ index: 1 });
+    const d = sec.locator('input[type="date"]'); await c.tippe(d.nth(0), "Von"); await d.nth(0).fill(HEUTE); await c.tippe(d.nth(1), "Bis"); await d.nth(1).fill(addTage(HEUTE, 20));
+    await c.messe("rotation-ausgefuellt");
+    await c.tippe(sec.getByRole("button", { name: "Rotation eintragen", exact: true }), "Rotation eintragen");
+    await pg.waitForTimeout(800);
+    const liste = pg.locator('ul[aria-label="Eingetragene Rotationen"]'); if (!(await liste.count())) throw new Error("die Rotation erscheint nicht unter „Eingetragene Rotationen“");
+    await c.messe("rotation-eingetragen");
+  },
+  kontimodelle: async (c) => {
+    const { pg } = c; await zuModulen(c);
+    const sec = sektion(pg, "Kontischicht-Assistent"); await sec.scrollIntoViewIfNeeded(); await stillAus(c, "kontimodelle");
+    const folge = sec.getByLabel(/^Dienstfolge einer Gruppe/); await c.tippe(folge, "Dienstfolge"); await pg.waitForTimeout(300);
+    const gr = sec.getByLabel("Gruppen", { exact: true }); await c.tippe(gr, "Gruppen"); await gr.fill("4");
+    await c.messe("kontimodelle-gerechnet");
+    const ue = sec.getByRole("button", { name: "Als Schichtfolge übernehmen" });
+    if (!(await ue.count())) throw new NichtPruefbar("„Als Schichtfolge übernehmen“ wird nicht angeboten (Schalter oder Recht)");
+    await c.tippe(ue, "Als Schichtfolge übernehmen");
+    const nm = sec.locator('[data-testid="konti-uebernehmen"] input'); await c.tippe(nm, "Name des Schichtmodells"); await nm.fill("Konti Wegwerf");
+    await c.tippe(sec.getByRole("button", { name: "Schichtmodell anlegen", exact: true }), "Schichtmodell anlegen");
+    if (!(await imBestand(c, "Konti Wegwerf"))) throw new Error("das Schichtmodell steht nicht im gespeicherten Betrieb");
+    await c.messe("kontimodelle-angelegt");
+  },
+};
+AUFG.leitung.push(...[
+  ["posten", "Posten"], ["bereichsplan", "Bereichsplan"], ["pflegequal", "Pflegequalifikation"], ["funktionsdienst", "Funktionsdienst"], ["anlagen", "Anlagen"],
+  ["maschinenqual", "Maschinenqualifikation"], ["bereitschaftsdienst", "Bereitschaftsdienst"], ["geteilterdienst", "Geteilter Dienst"], ["rotation", "Rotation"],
+  ["kontimodelle", "Kontischichtmodelle"], ["objektbericht", "Objektbericht (Einschalten, Vorschau, CSV)"],
+].map(([id, titel]) => [`tel-m-${id}`, `Modul ${titel} (Telefonfreigabe)`, MOD[id]]));
+AUFG.subplaner.push(
+  ["tel-m-sv", "Module: Wachbuch lesen, Person einem Bereich zuordnen (Telefonfreigabe)", async (c) => {
+    const { pg } = c; await geheZu(c, "Branchenmodule"); await pg.waitForTimeout(700); await c.messe("module-sv"); await tippzieleModule(c);
+    if (!(await sektion(pg, "Wachbuch").count())) c.notiz.push("Wachbuch nicht zu sehen");
+    const wahl = pg.locator('select[aria-label^="Bereich für "]'); let n = await wahl.count();
+    if (!n) { /* andere Dienste des Tages durchsehen: nicht jede Dienstart hat Personen der eigenen Einheit */
+      const dienst = pg.locator('section[aria-label="Branchenmodule"] select').first(); const opt = await dienst.locator("option").count();
+      for (let i = 0; i < opt && !n; i++) { await dienst.selectOption({ index: i }); await pg.waitForTimeout(400); n = await wahl.count(); }
+    }
+    c.notiz.push(`${n} Zuordnungen möglich`);
+    if (!n) { const bs = sektion(pg, "Bereiche"); c.notiz.push(`Bereiche: ${(await bs.count()) ? (await bs.innerText()).replace(/\s+/g, " ").slice(0, 400) : "keine Sektion"}`); }
+    if (!n) throw new NichtPruefbar("keine Zuordnung möglich (kein Bereich angelegt oder niemand der eigenen Einheit im Dienst)");
+    await c.tippe(wahl, "Bereich zuordnen"); await wahl.first().selectOption({ index: 1 }); await pg.waitForTimeout(600);
+    if (!(await wahl.first().inputValue())) throw new Error("die Zuordnung blieb leer");
+    await c.messe("module-sv-zugeordnet");
+  }],
+);
+AUFG.betriebsrat.push(
+  ["tel-m-br", "Module: Stand und Protokoll lesen (Telefonfreigabe)", async (c) => {
+    const { pg } = c; await geheZu(c, "Branchenmodule"); await pg.waitForTimeout(700); await c.messe("module-br"); await tippzieleModule(c);
+    const n = await pg.locator('section[aria-label="Branchenmodule"] article').count(); c.notiz.push(`${n} Modulzeilen`);
+    if (!n) throw new Error("keine Modulzeile für den Betriebsrat");
+  }],
+);
 AUFG.leitung.push(
   ["tel-personal-akte", "Personal: Person öffnen (Telefonfreigabe)", async (c) => { await geheZu(c, "Personal"); await c.pg.waitForTimeout(400); await c.messe("personal");
     await c.tippe(c.pg.locator(".personenraster .karte, table tbody tr td[role=button]").locator("visible=true"), "Person öffnen"); await c.pg.waitForTimeout(800);
     await c.pg.locator('[role="dialog"]').first().waitFor({ state: "visible", timeout: 6000 }); await c.messe("personalakte"); }],
   ["tel-abrechnung", "Abrechnungsdaten lesen (Telefonfreigabe)", lesen("Abrechnungsdaten")],
+);
+/* WP-21 Teil 7: Betrieb (Leitung) am Telefon: Eingabeabläufe statt Lesen. Karte einer Überschrift: die .karte, die den Titel enthält. */
+const karteMit = (pg, titel) => pg.locator(".karte").filter({ has: pg.getByText(titel, { exact: true }) }).first();
+/* Bis 560 px darf nichts innen scrollen; darüber ist ein benannter Scrollbereich mit Fokus (scrollbereich.jsx) zulässig (Abschnitt 12.1, wie T3/T5), ein unbenannter nicht. */
+const stillAus = async (c, was) => {
+  const m = await c.messe(was); const schmal = c.vp.w <= 560;
+  const bleibt = m.innen.filter((x) => schmal || !x.includes("scrollbereich|"));
+  if (bleibt.length) c.hind.push(`Innenscroll bleibt (${was}): ${bleibt.slice(0, 2).join(", ")}`);
+};
+AUFG.leitung.push(
+  ["tel-betrieb-recht", "Betrieb: Recht einer Rolle umschalten (Telefonfreigabe)", async (c) => {
+    const { pg } = c; await geheZu(c, "Betrieb"); await pg.waitForTimeout(500);
+    const matrix = karteMit(pg, "Rollen und Rechte"); await matrix.scrollIntoViewIfNeeded();
+    await stillAus(c, "matrix");
+    /* nur änderbare Schalter (nicht die feste Leitungsspalte, nicht das feste Veröffentlichungsrecht): Titel „<Rolle>: erlaubt|nicht erlaubt“ */
+    const sw = matrix.locator('button[aria-pressed][title$=": nicht erlaubt"]').locator("visible=true");
+    if (!(await sw.count())) throw new Error("kein änderbares Recht in der Matrix gefunden");
+    const name = await sw.first().getAttribute("aria-label");
+    await c.tippe(sw, "Recht einschalten");
+    await pg.waitForTimeout(600);
+    const an = matrix.locator(`button[aria-label="${name.replace(/"/g, '\\"').replace("nicht erlaubt", "erlaubt")}"]`);
+    if ((await an.count()) !== 1 || (await an.first().getAttribute("aria-pressed")) !== "true") throw new Error(`Recht „${name}“ wurde nicht gesetzt`);
+    await c.tippe(an, "Recht wieder ausschalten"); await pg.waitForTimeout(600);
+    if ((await matrix.locator(`button[aria-label="${name.replace(/"/g, '\\"')}"]`).count()) !== 1) throw new Error("Recht ließ sich nicht zurücknehmen");
+    await c.messe("matrix-zurueck");
+  }],
+  ["tel-betrieb-rolle", "Betrieb: Rolle umbenennen (Telefonfreigabe)", async (c) => {
+    const { pg } = c; await geheZu(c, "Betrieb"); await pg.waitForTimeout(500);
+    const k = karteMit(pg, "Eigene Rollenbezeichnungen"); await k.scrollIntoViewIfNeeded();
+    const feld = k.locator("input").nth(3);                                   // leitung, planer, subplaner, mitarbeiter, betriebsrat: „Mitarbeiter“
+    await c.tippe(feld, "Rollenname"); await feld.fill("Teamkraft Wegwerf"); await pg.waitForTimeout(500);
+    await c.messe("rolle-umbenannt");
+    const m = karteMit(pg, "Rollen und Rechte");
+    if (!(await m.locator('button[aria-label*="Teamkraft Wegwerf"]').count())) throw new Error("der neue Rollenname erscheint nicht in der Matrix");
+    await c.tippe(k.getByRole("button", { name: "Auf Vorgabe zurücksetzen" }), "Auf Vorgabe zurücksetzen"); await pg.waitForTimeout(500);
+    if (await m.locator('button[aria-label*="Teamkraft Wegwerf"]').count()) throw new Error("Rollenname blieb nach dem Zurücksetzen");
+  }],
+  ["tel-betrieb-saldo", "Betrieb: Kontobeginn setzen, Startsaldo erfassen (Telefonfreigabe)", async (c) => {
+    const { pg } = c; await geheZu(c, "Betrieb"); await pg.waitForTimeout(500);
+    const kb = karteMit(pg, "Beginn der Stundenkonten"); await kb.scrollIntoViewIfNeeded();
+    if (await kb.getByRole("button", { name: "Vorschlag einsetzen" }).count()) await c.tippe(kb.getByRole("button", { name: "Vorschlag einsetzen" }), "Vorschlag einsetzen");
+    else await kb.locator('input[type="date"]').fill("2026-12-01");
+    await c.tippe(kb.getByRole("button", { name: "Übernehmen" }), "Kontobeginn übernehmen"); await pg.waitForTimeout(800);
+    const sa = karteMit(pg, "Startsalden der Stundenkonten"); await sa.scrollIntoViewIfNeeded();
+    const feld = sa.locator('input[aria-label^="Startsaldo "]').locator("visible=true");
+    if (!(await feld.count())) throw new Error("kein Eingabefeld für Startsalden (Kontobeginn nicht gesetzt?)");
+    await stillAus(c, "startsalden");
+    await c.tippe(feld, "Startsaldo"); await feld.first().fill("12,5");
+    await c.tippe(feld.first().locator("xpath=ancestor::tr[1]").getByRole("button", { name: "Übernehmen" }), "Startsaldo übernehmen"); await pg.waitForTimeout(800);
+    if (!(await sa.getByText("1 erfasst").count())) throw new Error("der Startsaldo wurde nicht erfasst („1 erfasst“ fehlt)");
+    await c.messe("startsaldo-erfasst");
+    await c.tippe(sa.getByRole("button", { name: "Entfernen" }), "Startsaldo entfernen"); await pg.waitForTimeout(600);
+  }],
+  ["tel-betrieb-jahreswechsel", "Betrieb: Jahreswechsel-Regel wählen (Telefonfreigabe)", async (c) => {
+    const { pg } = c; await geheZu(c, "Betrieb"); await pg.waitForTimeout(500);
+    const jw = karteMit(pg, "Jahreswechsel der Stundenkonten"); await jw.scrollIntoViewIfNeeded();
+    await stillAus(c, "jahreswechsel");
+    const art = jw.locator("select").last();
+    await c.tippe(art, "Anfang des Jahres wählen"); await art.selectOption({ label: "Übertrag begrenzen" });
+    const plus = jw.locator('input[inputmode="decimal"]').first(); await c.tippe(plus, "höchstens Plusstunden"); await plus.fill("40");
+    await c.tippe(jw.getByRole("button", { name: "Übernehmen" }), "Regel übernehmen"); await pg.waitForTimeout(800);
+    if (!(await jw.getByText(/begrenzt|höchstens/i).count())) throw new Error("die gewählte Regel erscheint nicht in der Karte");
+    await c.messe("jahreswechsel-gesetzt");
+  }],
+  ["tel-betrieb-stamm", "Betrieb: Stammdaten ändern, Schalter umlegen (Telefonfreigabe)", async (c) => {
+    const { pg } = c; await geheZu(c, "Betrieb"); await pg.waitForTimeout(500);
+    const k = karteMit(pg, "Stammdaten"); await k.scrollIntoViewIfNeeded();
+    const name = k.locator("input").first(); await c.tippe(name, "Name des Betriebs"); await name.fill("Wegwerf Betrieb WP-21"); await pg.waitForTimeout(500);
+    if ((await name.inputValue()) !== "Wegwerf Betrieb WP-21") throw new Error("der Name des Betriebs wurde nicht übernommen");
+    /* Schalter mit Bestätigung: Standortprüfung einschalten (Kästchen „geprüft“, dann „Einschalten“) und wieder ausschalten */
+    const geo = karteMit(pg, "Standortprüfung beim Stempeln"); await geo.scrollIntoViewIfNeeded();
+    await c.tippe(geo.locator('input[type="checkbox"]'), "Kästchen „betrieblich geprüft“");
+    await c.tippe(geo.getByRole("button", { name: "Einschalten" }), "Einschalten"); await pg.waitForTimeout(700);
+    if (!(await geo.getByText("eingeschaltet", { exact: true }).count())) throw new Error("die Standortprüfung wurde nicht eingeschaltet");
+    await c.messe("stamm");
+    await c.tippe(geo.getByRole("button", { name: "Ausschalten" }), "Ausschalten"); await pg.waitForTimeout(600);
+  }],
 );
 AUFG.subplaner.push(
   ["tel-wunschtag", "Wunschdienste: Tag antippen (Telefonfreigabe)", async (c) => { await geheZu(c, "Wunschdienste"); await c.pg.waitForTimeout(300); await c.messe("wuensche");
@@ -416,9 +763,22 @@ AUFG.subplaner.push(
   ["tel-jahr-tabelle", "Jahresansicht: Darstellung wechseln (Telefonfreigabe)", async (c) => { await geheZu(c, "Jahresansicht"); await c.pg.waitForTimeout(400);
     await c.tippe(c.pg.getByRole("tab", { name: /^Tabelle$/ }).locator("visible=true"), "Tabelle"); await c.pg.waitForTimeout(400); await c.messe("jahr-tabelle"); }],
 );
+MITARBEITER.wachbuch = async (c) => {
+  const { pg } = c;
+  await c.tippe(pg.locator(".m-tabs button", { hasText: "Mehr" }), "Reiter Mehr"); await pg.waitForTimeout(400);
+  await c.tippe(pg.getByRole("button", { name: /Wachbuch/ }).locator("visible=true"), "Wachbuch öffnen"); await pg.waitForTimeout(700);
+  const f = pg.locator('form[aria-label="Wachbucheintrag"]'); await f.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new NichtPruefbar("kein Wachbucheintrag-Formular (nicht auf einem Posten eingeteilt: tel-m-posten nicht gelaufen)"); });
+  await c.messe("wachbuch-blatt"); await tippzieleModule(c);
+  const zeit = f.locator('input[type="time"]'); await c.tippe(zeit, "Uhrzeit"); await zeit.fill("10:15");
+  const art = f.locator("select").nth(2); await c.tippe(art, "Art"); await art.selectOption({ index: 1 });
+  const text = f.locator("textarea"); await c.tippe(text, "Text"); await text.fill("Wegwerfdaten WP-21: Rundgang ohne Besonderheiten.");
+  await c.messe("wachbuch-ausgefuellt");
+  await c.tippe(f.getByRole("button", { name: "Eintragen", exact: true }), "Eintragen");
+  await c.sicht("Eingetragen", { warte: 8000 }); await c.messe("wachbuch-eingetragen");
+};
 const AUFG_MITARBEITER = [["stempeln", "Stempeln (Einstempeln, Ausstempeln)", MITARBEITER.stempeln], ["stempelFehler", "Stempeln: Fehlertext bei Absage", MITARBEITER.stempelFehler],
   ["plan", "Eigenen Plan sehen, Tausch suchen", MITARBEITER.plan], ["antrag", "Abwesenheit beantragen", MITARBEITER.antrag], ["antragFehler", "Antrag mit Ende vor Beginn", MITARBEITER.antragFehler],
-  ["krank", "Krankmeldung", MITARBEITER.krank], ["mehr", "Mehr: Konto", MITARBEITER.mehr]];
+  ["krank", "Krankmeldung", MITARBEITER.krank], ["mehr", "Mehr: Konto", MITARBEITER.mehr], ["tel-m-wachbuch", "Modul Wachbuch eintragen (Telefonfreigabe)", MITARBEITER.wachbuch]];
 
 /* ---------------- Tastatur- und Vorlesesoftware-Probe ---------------- */
 const sonden = [];
@@ -491,11 +851,33 @@ async function tastaturProbeMobil(b, code, vp) {
   await c.cx.close();
 }
 
+/** Die Leitung schaltet die Branchenmodule ein (Betrieb, Schalter je Modul; Wachbuch mit Mitbestimmungsgrundlage). Ausgenommen bleibt der Objektbericht: sein Einschalten
+    wird am Telefon gemessen. Läuft einmal je Messlauf am Tablet quer (1024 px), nicht am Telefon. */
+async function moduleEinschalten(b, code) {
+  const c = await anmelden(b, { w: 1024, h: 900 }, code, "leitung"); const { pg } = c;
+  try {
+    await geheZu(c, "Betrieb"); await pg.waitForTimeout(800);
+    for (const mod of BRANCHENMODULE.filter((x) => x.id !== "objektbericht")) {
+      const art = pg.getByRole("article", { name: mod.name, exact: true });
+      await art.scrollIntoViewIfNeeded();
+      if (mod.mitbestimmung) {
+        await art.locator("textarea").fill("Wegwerf: Betriebsvereinbarung (erfunden)");
+        await art.locator('input[type="checkbox"]').check();
+      }
+      await art.getByRole("button", { name: "Einschalten" }).click();
+      await art.getByRole("button", { name: "Ausschalten" }).waitFor({ state: "visible", timeout: 20000 });
+    }
+    await pg.waitForTimeout(1500);   // Speichern abwarten
+  } finally { await c.cx.close().catch(() => {}); }
+}
+
 /* ---------------- Ablauf ---------------- */
 let b = null;
 try {
   const e = await j("/einrichten", { verwaltung: ADMIN, name: "Betreiber", bestand: RAUM, rolle: "betreiber", person: null, betrieb: 0 });
   const codes = { betreiber: e.d.zugangscode };
+  const e2 = await j("/einrichten", { verwaltung: ADMIN, name: "Betreiber Zusatz", bestand: RAUM + "-zf", rolle: "betreiber", person: null, betrieb: 0 });
+  ZUSATZ.betreiber2 = e2.d && e2.d.zugangscode ? e2.d.zugangscode : null;
   const bt = (await j("/api/anmelden", { zugangscode: e.d.zugangscode })).d.token;
   b = await chromium.launch(ENV("WP21_KANAL") ? { channel: ENV("WP21_KANAL") } : {});
   /* Demo-Bestand (erfundene Namen) lokal erzeugen und dem Wegwerf-Server geben; so ist bekannt, wer heute Dienst hat
@@ -504,6 +886,9 @@ try {
   const demo = demobestand();
   /* Nordwacht (Sicherheit) bucht kein Paket mit Schichtübergabe; nur damit sie messbar ist, bekommt der Wegwerf-Betrieb zusätzlich "pflege". */
   demo.mandanten[0].pakete = [...(demo.mandanten[0].pakete || []), "pflege"];
+  /* WP-21 Teil 7: Branchenmodule: alle vier Pakete gebucht (Demo-Vorlage); eingeschaltet werden die Module von der Leitung über die Oberfläche (moduleEinschalten),
+     denn der Server nimmt Moduleinstellungen nur über ihren eigenen Schreibweg an. Nur erfundene Daten. */
+  if (ENV("WP21_MODULE") !== "0") demo.mandanten[0].pakete = ["sicherheit", "pflege", "klinik", "industrie"];
   const an = await j("/api/bestand-anlegen", { bestand: null, inhalt: demo, vorlage: "demo" }, bt);
   if (an.s >= 300) throw new Error("Demo-Bestand nicht angelegt: " + an.s + " " + JSON.stringify(an.d).slice(0, 160));
   const mm = demo.mandanten[0];
@@ -518,12 +903,17 @@ try {
        und die uebrigen Aufgaben legen Anfragen mit je Viewport eigenen Tagen an: dafuer genuegt je eine Person. */
     VIEWPORTS.forEach((_, i) => { if (mitDienst[i]) wunsch.push({ tag: "ok" + i, rolle: "mitarbeiter", personId: mitDienst[i].id, name: "WP21 ok" + i }); });
     const rest = mitDienst.slice(VIEWPORTS.length);
+    /* Wachbuch am Telefon: eine Beschäftigte, die heute im ersten Dienst steht (dort teilt die Leitung die Posten ein, tel-m-posten); eigener Zugang */
+    const ersterDienst = (mm.dienstarten || [])[0] && mm.dienstarten[0].id;
+    const wp = rest.slice(2).find((x) => { try { return personTag(mm, x, HEUTE).dienstId === ersterDienst; } catch { return false; } });
+    if (wp) { ZUSATZ.wachName = `${wp.vorname || ""} ${wp.nachname || ""}`.trim(); wunsch.push({ tag: "wach", rolle: "mitarbeiter", personId: wp.id, name: "WP21 wach" }); }
     if (rest[0]) wunsch.push({ tag: "fehl", rolle: "mitarbeiter", personId: rest[0].id, name: "WP21 fehl" });
     if (rest[1]) wunsch.push({ tag: "sonst", rolle: "mitarbeiter", personId: rest[1].id, name: "WP21 sonst" });
   }
-  const z1 = await j("/api/zugaenge", { bestand: RAUM, eintraege: wunsch.map(({ rolle, personId, name }) => ({ rolle, personId, name })) }, bt);
+  const z1 = wunsch.length ? await j("/api/zugaenge", { bestand: RAUM, eintraege: wunsch.map(({ rolle, personId, name }) => ({ rolle, personId, name })) }, bt) : { d: { zugaenge: [] } };   // nur Betreiber: keine Betriebszugänge nötig
   if (!z1.d.zugaenge) throw new Error("Zugänge nicht angelegt: " + z1.s + " " + JSON.stringify(z1.d).slice(0, 200));
   wunsch.forEach((x, i) => { ZUG[x.tag] = z1.d.zugaenge[i].code; });
+  if (ZUG.leitung && ENV("WP21_MODULE") !== "0") await moduleEinschalten(b, ZUG.leitung);
   console.log(`Demo-Betrieb: ${personen.length} erfundene Personen, ${mitDienst.length} Beschäftigte mit Dienst heute (${HEUTE}); Zugänge: ${Object.keys(ZUG).length}`);
 
   for (const [vi, vp] of VIEWPORTS.entries()) {
@@ -532,7 +922,7 @@ try {
       if (!liste) continue;
       if (r === "mitarbeiter") {
         for (const [id, titel, fn] of liste) {
-          const tag = id === "stempeln" ? `ok${vi}` : id === "stempelFehler" ? "fehl" : "sonst";
+          const tag = id === "stempeln" ? `ok${vi}` : id === "stempelFehler" ? "fehl" : id === "tel-m-wachbuch" ? "wach" : "sonst";
           if (!ZUG[tag]) { zeilen.push({ rolle: r, vp: `${vp.w}x${vp.h}`, id, titel, ok: false, fehler: "KEIN ZUGANG (zu wenige Beschäftigte mit Dienst heute im Demo-Bestand)", taps: 0, hind: [], notiz: [], klein: "-" }); continue; }
           if (NUR_AUFGABEN && !NUR_AUFGABEN.includes(id)) continue;
           await frisch(b, vp, ZUG[tag], r, vi, id, titel, fn);
@@ -560,7 +950,7 @@ let schlecht = 0;
 for (const z of zeilen) {
   const kopf = z.ok ? "OK  " : z.np ? "N.P. " : "FEHL";
   if (!z.ok && !z.np) schlecht++;
-  console.log(`${kopf} ${z.rolle} ${z.vp} ${z.titel}: ${z.fehler ? z.fehler + "; " : ""}Taps ${z.taps}; kleinstes getipptes Ziel ${z.klein}; Seite quer ${z.quer ? "JA" : "nein"}; Ziele<24 ${z.zuKlein ?? 0}; Innenscroll ${z.innen ?? 0}${z.hinweisH ? "; HINWEIS Tablet/Rechner" : ""}`
+  console.log(`${kopf} ${z.rolle} ${z.vp} ${z.titel}: ${z.fehler ? z.fehler + "; " : ""}Taps ${z.taps}; kleinstes getipptes Ziel ${z.klein}; Seite quer ${z.quer ? "JA" : "nein"}; Ziele<24 ${z.zuKlein ?? 0}; Innenscroll ${z.innen ?? 0}${z.innenListe && z.innenListe.length ? " (" + z.innenListe.join(", ") + ")" : ""}${z.hinweisH ? "; HINWEIS Tablet/Rechner" : ""}`
     + ((z.hind && z.hind.length) ? `; Hindernisse: ${z.hind.join(" | ")}` : "") + ((z.zuKleinListe && z.zuKleinListe.length) ? `; klein: ${z.zuKleinListe.join(",")}` : "")
     + ((z.notiz && z.notiz.length) ? `; ${z.notiz.join("; ")}` : ""));
 }

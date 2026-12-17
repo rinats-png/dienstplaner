@@ -94,10 +94,10 @@ export function MandantNeuAnlegen({ db, akt, onFertig }) {
           sich nicht wiederherstellen. Geht einer verloren, muss ein neuer erzeugt werden.
         </div>
         {ergebnis.codes.map((c, i) => (
-          <div key={i} style={{ display: "flex", alignItems: "center", gap: 16,
+          <div key={i} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 16,
             padding: "15px var(--pad-x)",
             borderBottom: i < ergebnis.codes.length - 1 ? `1px solid ${C.lineSoft}` : "none" }}>
-            <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ flex: "1 1 180px", minWidth: 0 }}>
               <div style={{ fontSize: 14.5, fontWeight: 600 }}>{c.label}</div>
               <div style={{ fontSize: 12.5, color: C.dim, marginTop: 2 }}>
                 {ROLLEN.find((r) => r.id === c.rolle)?.beschreibung || ""}</div>
@@ -106,7 +106,7 @@ export function MandantNeuAnlegen({ db, akt, onFertig }) {
               padding: "9px 14px", borderRadius: "var(--v4-r-klein)", background: C.bg,
               border: `1px solid ${C.line}`, ...NUM }}>{c.code}</code>
             <Btn size="sm" onClick={() => {
-              try { navigator.clipboard.writeText(c.code); } catch { /* egal */ }
+              try { navigator.clipboard.writeText(c.code).catch(() => { /* Zwischenablage nicht erlaubt: egal */ }); } catch { /* egal */ }
             }}>Kopieren</Btn>
           </div>))}
         <div style={{ padding: "16px var(--pad-x)", display: "flex", gap: 10 }}>
