@@ -198,3 +198,146 @@ export function wunschBewerten(vw, stand) {
   const bewertet = bewertbar > 0;
   return { bewertet, summe: bewertet ? summe : null, vollstaendig: bewertet && vollstaendig, regeln };
 }
+
+/* ==========================================================================
+   TAGESWÜNSCHE DER BESCHÄFTIGTEN IM PLANER (m.wuensche: „möchte arbeiten“ / „lieber nicht“ je Person und Tag)
+
+   Bis hierher las der Planer nur Vorgaben der Regelart `wunschregel`; die Tageswünsche, die Beschäftigte selbst eintragen
+   (Ansicht Wunschdienste, Feld `wuensche`: { personId, datum, art }), wertete nur die Anzeige aus. Hier werden sie für den Planer
+   aufbereitet — als WEICHES Ziel der Rangstufe „Wunsch“ (unter Gesetz, Besetzung, Muss, Soll, Verteilung):
+   - Der Planer wählt mit ihnen nur UNTER ZULÄSSIGEN Personen (Reihenfolge der Kandidaten, planer.mjs); keine Prüfung wird gelockert,
+     keine Stelle bleibt wegen eines Wunsches offen. Abwesenheit geht vor: An einem Abwesenheitstag ist ein Wunsch nicht bewertbar
+     (wie bei der Wunschregel: Abwesenheit ist nie ein erfüllter Freiwunsch).
+   - Erfüllt: „möchte“ ⇔ die Person hat an dem Tag einen Dienst; „lieber nicht“ ⇔ sie hat keinen (wie die Anzeige wunschErfuellung).
+   - Wer zählt: Personen im Schichtdienst, nicht gesperrt, am Tag beschäftigt (wie die Wunschregel). Mehrere Einträge derselben Person
+     am selben Tag: der erste gilt (wie wunschAm der Anzeige).
+   - Fairness: Jeder Wunsch wiegt 1. Sind Wünsche der Person in den TAGESWUNSCH_GRENZE.rueckMonate Monaten davor im Plan nicht erfüllt
+     worden (soweit Wünsche und Plan dieser Monate vorliegen), wiegt ihr Wunsch je nicht erfülltem Wunsch 1 mehr, höchstens
+     1 + TAGESWUNSCH_GRENZE.vorrang. Ohne Daten der Vormonate: gleiches Gewicht für alle; bei Gleichstand entscheidet die Reihenfolge
+     der Ersatzsuche (Stundenkonto), nie die Person als solche. Das Gewicht hängt nur an den EIGENEN, nicht erfüllten Wünschen der
+     Person — keine Bewertung von Leistung oder Verhalten; es verlässt den Rechenkern nicht.
+   - Ergebnis: nur Summen über den Betrieb (erfüllt / nicht erfüllt / nicht bewertbar, je Wunschart), keine Kennung einer Person,
+     kein Tag, kein Gewicht.
+   Ohne Tageswunsch im Monat: null — der Planer rechnet dann genau wie vorher (kein Aufwand, kein Feld im Ergebnis).
+   Rein: keine Uhr, keine Ablage.
+   ========================================================================== */
+/** Wunscharten der Beschäftigten (Feld `art`, wie WUNSCH_ARTEN der Oberfläche). */
+export const TAGESWUNSCH_ARTEN = Object.freeze(["moechte", "lieber_nicht"]);
+/** Grenzen: Einträge je Aufruf (Monat bzw. Vormonate), Rückblick der Fairness in Monaten, höchster Zuschlag auf das Gewicht. */
+export const TAGESWUNSCH_GRENZE = Object.freeze({ eintraege: 20000, rueckMonate: 3, vorrang: 3 });
+
+const TAG_FORM = /^\d{4}-\d{2}-\d{2}$/;
+/** Lesbare Einträge planbarer Personen (im Schichtdienst, nicht gesperrt, am Tag beschäftigt) im Monat und in den Monaten des Rückblicks;
+    null ohne solchen Eintrag im Monat. */
+function tageswunschEintraege(m, tage) {
+  const l = m && Array.isArray(m.wuensche) ? m.wuensche : null;
+  if (!l || !l.length || !tage.length || !Array.isArray(m.personen)) return null;
+  const pVon = new Map();
+  for (const q of m.personen) if (istObjekt(q) && q.status !== "gesperrt" && q.imSchichtdienst !== false) pVon.set(String(q.id), q);
+  const t0 = tage[0], tL = tage[tage.length - 1];
+  const n = Number(t0.slice(0, 4)) * 12 + Number(t0.slice(5, 7)) - 1 - TAGESWUNSCH_GRENZE.rueckMonate;
+  const ab = `${String(Math.floor(n / 12)).padStart(4, "0")}-${String((n % 12) + 1).padStart(2, "0")}-01`;
+  const monat = [], vorher = [];
+  for (const w of l) {
+    if (!istObjekt(w) || typeof w.datum !== "string" || !TAG_FORM.test(w.datum) || !TAGESWUNSCH_ARTEN.includes(w.art) || w.personId === null || w.personId === undefined) continue;
+    if (w.datum < ab || w.datum > tL) continue;
+    const q = pVon.get(String(w.personId));
+    if (!q || !imDienst(q, w.datum)) continue;
+    if (w.datum >= t0) monat.push(w); else vorher.push(w);
+  }
+  return monat.length ? { monat, vorher, pVon } : null;
+}
+
+/** Aufwand der Vorbereitung (Einträge des Monats und des Rückblicks, vorab angemeldet). 0 = kein Tageswunsch im Monat. @param {any} m @param {string[]} tage */
+export function tageswunschAufwand(m, tage) {
+  const e = tageswunschEintraege(m, tage);
+  return e ? e.monat.length + e.vorher.length : 0;
+}
+
+/** Nicht erfüllt: „möchte“ und frei, „lieber nicht“ und Dienst. Ohne Klasse (Abwesenheit): nicht bewertbar, nie erfüllt oder verletzt. */
+const tageswunschOffen = (art, klasse) => klasse !== undefined && (art === "moechte") === (klasse === "frei");
+
+/**
+ * Vorbereitung je Aufruf (hängt nicht an den Einteilungen des Planers). null: kein Tageswunsch einer planbaren Person im Monat.
+ * `erlaubt === false` (Aufwand reicht nicht) oder mehr als TAGESWUNSCH_GRENZE.eintraege Einträge im Monat: „nicht bewertet“ — die Wünsche
+ * wirken dann nicht und stehen so im Ergebnis, nie still weggelassen.
+ * @param {any} m Bestand (vor dem Planer; daraus auch der Plan der Vormonate) @param {string[]} tage Tage des Kalendermonats @param {boolean} [erlaubt]
+ * @returns {null | { status: string | null, grund: string | null, je: Map<string, { person: any, tage: Map<string, string>, gewicht: number }>, tageMit: Set<string> }}
+ */
+export function tageswunschVorbereiten(m, tage, erlaubt = true) {
+  const e = tageswunschEintraege(m, tage);
+  if (!e) return null;
+  const pVon = e.pVon;
+  /** @type {Map<string, { person: any, tage: Map<string, string>, gewicht: number }>} */
+  const je = new Map();
+  const tageMit = new Set();
+  const zuViele = e.monat.length > TAGESWUNSCH_GRENZE.eintraege;
+  for (const w of zuViele ? [] : e.monat) {
+    const pid = String(w.personId), q = pVon.get(pid);
+    let x = je.get(pid);
+    if (!x) { x = { person: q, tage: new Map(), gewicht: 1 }; je.set(pid, x); }
+    if (!x.tage.has(w.datum)) { x.tage.set(w.datum, w.art); tageMit.add(w.datum); }
+  }
+  if (erlaubt === false || zuViele) return { status: "nicht_bewertet", grund: zuViele ? "zu_viele_wuensche" : "aufwand", je: new Map(), tageMit: new Set() };
+  /* Fairness: nicht erfüllte Wünsche der Vormonate auf dem Plan des Bestands (m). Zu viele Einträge: gleiches Gewicht für alle. */
+  if (e.vorher.length <= TAGESWUNSCH_GRENZE.eintraege) {
+    const offen = new Map(), gesehen = new Set();
+    for (const w of e.vorher) {
+      const pid = String(w.personId), x = je.get(pid), k = `${pid}|${w.datum}`;
+      if (!x || gesehen.has(k)) continue;
+      gesehen.add(k);
+      if (tageswunschOffen(w.art, klasseAn(m, x.person, w.datum))) offen.set(pid, (offen.get(pid) || 0) + 1);
+    }
+    for (const [pid, n] of offen) /** @type {any} */ (je.get(pid)).gewicht = 1 + Math.min(n, TAGESWUNSCH_GRENZE.vorrang);
+  }
+  return { status: null, grund: null, je, tageMit };
+}
+
+/** Wunsch einer Person an einem Tag: { art, gewicht } oder null. @param {any} tw @param {any} pid @param {string} d */
+export function tageswunschAn(tw, pid, d) {
+  if (!tw || !tw.tageMit.has(d)) return null;
+  const x = tw.je.get(String(pid)), art = x && x.tage.get(d);
+  return art ? { art, gewicht: x.gewicht } : null;
+}
+
+const TW_LEER = Object.freeze({ summe: 0, tage: Object.freeze(new Set()) });
+/**
+ * Wert einer Person (Summe der Gewichte ihrer nicht erfüllten, bewertbaren Tageswünsche) und die Tage dazu. `ueber`: abweichende Klassen
+ * einzelner Tage (Tag → Dienstkennung oder null = frei), um einen Zug zu bewerten, ohne den Stand zu ändern.
+ * @param {any} tw @param {any} stand @param {string} pid @param {Map<string, any>} [ueber] @returns {{ summe: number, tage: Set<string> }}
+ */
+export function tageswunschPerson(tw, stand, pid, ueber) {
+  const x = tw.je.get(pid);
+  if (!x) return /** @type {any} */ (TW_LEER);
+  let summe = 0;
+  const tage = new Set();
+  for (const [d, art] of x.tage) {
+    const c = ueber && ueber.has(d) ? tagesklasse(ueber.get(d), false) : klasseAn(stand, x.person, d);
+    if (tageswunschOffen(art, c)) { summe += x.gewicht; tage.add(d); }
+  }
+  return { summe, tage };
+}
+
+/**
+ * Bewertung aller Tageswünsche auf einem Stand: nur Summen über den Betrieb (keine Person, kein Tag, kein Gewicht je Person).
+ * `summe` ist der gewichtete Wert der nicht erfüllten Wünsche (kleiner ist besser), `personen` die Zahl der Personen mit Wunsch.
+ * @param {NonNullable<ReturnType<typeof tageswunschVorbereiten>>} tw @param {any} stand
+ */
+export function tageswunschBewerten(tw, stand) {
+  if (tw.status) return { bewertet: false, summe: null, vollstaendig: false, status: tw.status, grund: tw.grund };
+  const art = () => ({ erfuellt: 0, nichtErfuellt: 0, unbekannt: 0 });
+  const je = { moechte: art(), lieber_nicht: art() };
+  let summe = 0;
+  for (const x of tw.je.values()) {
+    for (const [d, a] of x.tage) {
+      const c = klasseAn(stand, x.person, d);
+      if (c === undefined) je[a].unbekannt++;
+      else if (tageswunschOffen(a, c)) { je[a].nichtErfuellt++; summe += x.gewicht; }
+      else je[a].erfuellt++;
+    }
+  }
+  const sum = (f) => je.moechte[f] + je.lieber_nicht[f];
+  const bewertet = sum("erfuellt") + sum("nichtErfuellt") > 0;
+  return { bewertet, summe: bewertet ? summe : null, vollstaendig: bewertet && sum("unbekannt") === 0, personen: tw.je.size,
+    erfuellt: sum("erfuellt"), nichtErfuellt: sum("nichtErfuellt"), unbekannt: sum("unbekannt"), moechte: je.moechte, lieberNicht: je.lieber_nicht };
+}

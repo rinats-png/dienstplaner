@@ -23,6 +23,7 @@
 import { rechenpoolErzeugen, rechenpoolGrenzen, speicherHoechstMb, ergebnisGroesse, RECHENPOOL_VORGABEN, RECHENPOOL_BEREICH, RECHENPOOL_CODES } from "./planer-rechenpool.mjs";
 import { personenFuerPlaner, abwesenheitenFuerPlaner, einstellungenFuerPlaner, schichtmodellFeldFuerPlaner } from "./engine/planer-uebernahme.mjs";
 import { ANGEHEFTET_FELD } from "./engine/anheften.mjs";
+import { TAGESWUNSCH_ARTEN } from "./engine/wunsch.mjs";
 import { ABSCHLUSS_FELD } from "./monatsabschluss.mjs";
 import { IST_EINGEFROREN } from "./isteinfrieren.mjs";
 import { bestandLesenStreng } from "./bestand.mjs";
@@ -121,7 +122,7 @@ export function planerPoolKonfiguration(env = process.env) {
 export const FADEN_FELDER = Object.freeze(["id", "branche", "bundesland", "anker", "zyklus", "personen", "abwesenheiten", "abweichungen", ANGEHEFTET_FELD,
   ABSCHLUSS_FELD, IST_EINGEFROREN, "aufgaben", "bereichsPlan", "betriebsmittel", "dienstarten", "einheiten", "einspruenge", "einstellungen",
   "erfassung", "freigaben", "funktionsbereiche", "kompetenzen", "objekte", "pakete",
-  "postenPlan", "qualifikationen", "sichtEntwuerfe", "sichtIstDaten", "standorte", "unterschreitungen", "vorgaben", "zuschlaege", "belegung"]);
+  "postenPlan", "qualifikationen", "sichtEntwuerfe", "sichtIstDaten", "standorte", "unterschreitungen", "vorgaben", "zuschlaege", "belegung", "wuensche"]);
 const FELD = new Set(FADEN_FELDER);
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 /**
@@ -197,7 +198,15 @@ export const ANLAGE_GRUNDLAGE_KENNUNG = "(hinterlegt)";
  *                     bleibt darum; ohne Namen `durch` und Zeitpunkt
  *   einspruenge       nur `personId` (gezählt je Person, engine/planer.mjs, einsatz.mjs)
  *   freigaben         je Monat nur das Vorhandensein (`{}`; engine/planungsreife.mjs fragt nur danach) — ohne Namen `durch`
+ *   wuensche          Tageswünsche der Beschäftigten (engine/wunsch.mjs, weiches Ziel des Planers): je Eintrag nur WUENSCHE_FADEN_FELDER
+ *                     (`personId`, `datum`, `art`) — Positivliste, kein Freitext, keine Kennung des Eintrags; Unlesbares geht nicht mit.
+ *                     Nicht im Fingerabdruck vorschlagBasis: ein Wunsch ändert nie, was zulässig ist (die Übernahme prüft jede Einteilung
+ *                     neu); ein nach dem Vorschlag eingetragener Wunsch verbraucht den Vorschlag darum nicht.
  */
+export const WUENSCHE_FADEN_FELDER = Object.freeze(["personId", "datum", "art"]);
+/** Nur Einträge in der Form, die der Planer liest: Personenkennung, Tag JJJJ-MM-TT, bekannte Wunschart — nie ein Text an Stelle eines Werts. */
+const wunschLesbar = (e) => istObjekt(e) && (typeof e.personId === "string" || typeof e.personId === "number")
+  && typeof e.datum === "string" && /^\d{4}-\d{2}-\d{2}$/.test(e.datum) && TAGESWUNSCH_ARTEN.includes(e.art);
 export const FADEN_FORMEN = Object.freeze({
   personen: (v) => personenFuerPlaner(v),
   abwesenheiten: abwesenheitenFuerPlaner,
@@ -210,6 +219,7 @@ export const FADEN_FORMEN = Object.freeze({
   unterschreitungen: jeEintrag((e) => nurFelder(e, ["datum", "dienstId", "grund"])),
   einspruenge: jeEintrag((e) => nurFelder(e, ["personId"])),
   freigaben: (v) => (istObjekt(v) ? Object.fromEntries(Object.entries(v).map(([k, e]) => [k, e ? {} : e])) : v),
+  wuensche: (v) => (Array.isArray(v) ? v.filter(wunschLesbar).map((e) => nurFelder(e, WUENSCHE_FADEN_FELDER)) : []),
 });
 
 /**

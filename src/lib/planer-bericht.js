@@ -134,6 +134,18 @@ export function pflichtText(kategorie, n) {
   return `Keine ${NUR_VORSCHLAG_WORT[kategorie]} in ${einteilungen} – Bestand nicht geprüft`;
 }
 
+/** Tageswünsche der Beschäftigten im Bericht: nur Zählwerte über den Betrieb (nie eine Person); null ohne Angabe. */
+export function tageswunschZeile(t) {
+  if (!istObjekt(t)) return null;
+  const kopf = "Wunschdienste der Beschäftigten";
+  if (t.kleineGruppe === true) return `${kopf}: Kleine Gruppe: Zahlen werden nicht genannt.`;
+  const e = zahl(t.erfuellt), ne = zahl(t.nichtErfuellt), u = zahl(t.unbekannt);
+  if (e === null || ne === null) return `${kopf}: nicht bewertet.`;
+  const je = (a, name) => { const x = istObjekt(a) ? zahl(a.erfuellt) : null, y = istObjekt(a) ? zahl(a.nichtErfuellt) : null; return x === null || y === null || x + y === 0 ? null : `${name} ${x} von ${x + y}`; };
+  const teile = [je(t.moechte, "„möchte arbeiten“"), je(t.lieberNicht, "„lieber nicht“")].filter(Boolean);
+  return `${kopf}: ${e} von ${e + ne} erfüllt${teile.length ? ` (${teile.join(", ")})` : ""}${u ? `, ${u} nicht bewertbar (Abwesenheit)` : ""}.`;
+}
+
 /** Eine Kategorie: Anzeigestatus (nie „erfüllt“ ohne lesbare Zahlen; Gesetz, Muss, Soll nie „erfüllt“ allein), Zählzeilen, Hinweis. */
 function kategorieAnzeige(k, m) {
   const name = k.kategorie;
@@ -187,6 +199,8 @@ function kategorieAnzeige(k, m) {
       else if (e !== null && ne !== null) z += ` ${e} Wunschtage erfüllt, ${ne} nicht erfüllt${u ? `, ${u} nicht bewertbar` : ""}.`;
       zeilen.push(z);
     }
+    const tz = tageswunschZeile(k.tageswuensche);
+    if (tz) zeilen.push(tz);
   }
   if (!lesbar) { zeilen.push(BERICHT_TEXTE.zahlenNichtLesbar); if (status === "erfuellt" || status === "erfuellt_im_vorschlag") { status = "nicht-bewertbar"; hinweis = null; } }
   if (status === "nicht-bewertbar" && !hinweis) hinweis = hat(BERICHT_GRUND_TEXT, k.grund) ? BERICHT_GRUND_TEXT[k.grund] : BERICHT_TEXTE.grundUnbekannt;

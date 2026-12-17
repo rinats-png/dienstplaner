@@ -300,7 +300,11 @@ const SCH_PROBLEM = O({ kategorie: TYP.kennung, status: TYP.kennung });
 const SCH_VORGABE = O({ vorgabeId: TYP.kennungNull, staerke: TYP.kennungNull, groesse: TYP.kennungNull, status: TYP.kennung, grund: TYP.kennung, maxAbweichung: TYP.massNull,
   spannweite: TYP.massNull, ueberschreitung: TYP.massNull, kleineGruppe: TYP.wahr, personen: TYP.zahl, nichtBewertbar: TYP.zahl, ausserhalb: TYP.zahl,
   erfuellt: TYP.zahlNull, nichtErfuellt: TYP.zahlNull, unbekannt: TYP.zahlNull });   // Wunschvorgaben (CENTRIC_BERICHT_WUNSCH)
-const SCH_KATEGORIE = O({ kategorie: TYP.kennung, rang: TYP.zahl, umfang: TYP.kennung, bestandGeprueft: TYP.wahr, geprueft: TYP.zahl, verletzt: TYP.zahl,
+/* Tageswünsche der Beschäftigten (erfuellungsbericht.mjs tageswunschAngabe): nur Zählwerte über den Betrieb, null unter der Mindestgruppe. */
+const SCH_WUNSCHART = O({ erfuellt: TYP.zahlNull, nichtErfuellt: TYP.zahlNull, unbekannt: TYP.zahlNull });
+const SCH_TAGESWUENSCHE = O({ status: TYP.kennung, grund: TYP.kennung, personen: TYP.zahl, kleineGruppe: TYP.wahr, erfuellt: TYP.zahlNull, nichtErfuellt: TYP.zahlNull,
+  unbekannt: TYP.zahlNull, moechte: SCH_WUNSCHART, lieberNicht: SCH_WUNSCHART });
+const SCH_KATEGORIE = O({ tageswuensche: SCH_TAGESWUENSCHE, kategorie: TYP.kennung, rang: TYP.zahl, umfang: TYP.kennung, bestandGeprueft: TYP.wahr, geprueft: TYP.zahl, verletzt: TYP.zahl,
   vorgaben: J((x) => (Array.isArray(x) ? L(SCH_VORGABE, VORGABEN_WIRKUNG_GRENZE.aktive) : TYP.zahl)), status: TYP.kennung, grund: TYP.kennung, aussage: TYP.kennung,
   stellen: TYP.zahl, offen: TYP.zahl, voll: TYP.zahl, bedarf: TYP.zahl, fehlt: TYP.zahl, bedarfOffen: TYP.zahl, nachgelagert: TYP.wahr, summeUeberschreitung: TYP.massNull,
   erfuellt: TYP.zahl, nichtBewertbar: TYP.zahl });
@@ -320,9 +324,9 @@ const SCH_BERICHT = O({ ok: TYP.wahr, ym: TYP.kennung, startwert: TYP.zahlNull, 
     konflikte: O({ gesamt: TYP.zahl, gelistet: TYP.zahl, abgeschnitten: TYP.wahr, mitWegen: TYP.zahl, wegeUnvollstaendig: TYP.zahl, ursacheUnvollstaendig: TYP.zahl }) }),
   kategorien: L(SCH_KATEGORIE, BERICHT_RANGFOLGE.length), konflikte: L(SCH_KONFLIKT, BERICHT_GRENZE.konflikte) });
 /** Obergrenze der Knoten (Werte, Listen, Objekte) eines Berichts, aus den Obergrenzen des Kerns abgeleitet: je Konflikt 10 Werte, 20 Regeln, 50 fehlende Qualifikationen
-    mit je 4 Knoten, höchstens WEGE_MAX Wege mit je 24 Knoten; dazu Kategorien (7 × 25 Knoten, höchstens 50 Verteilungsvorgaben mit je 14) und die Zusammenfassung. */
+    mit je 4 Knoten, höchstens WEGE_MAX Wege mit je 24 Knoten; dazu Kategorien (7 × 25 Knoten, höchstens 50 Verteilungsvorgaben mit je 14), die Zählwerte der Tageswünsche (16) und die Zusammenfassung. */
 const KNOTEN_JE_KONFLIKT = 10 + (1 + 20) + (1 + FEHLENDE_QUAL_MAX * 4) + (1 + WEGE_MAX * 24) + 1;
-export const BERICHT_KNOTEN_MAX = BERICHT_GRENZE.konflikte * KNOTEN_JE_KONFLIKT + BERICHT_RANGFOLGE.length * 25 + VORGABEN_WIRKUNG_GRENZE.aktive * 14 * 2 + VORGABEN_WIRKUNG_GRENZE.aktive * 5 + 100;
+export const BERICHT_KNOTEN_MAX = BERICHT_GRENZE.konflikte * KNOTEN_JE_KONFLIKT + BERICHT_RANGFOLGE.length * 25 + VORGABEN_WIRKUNG_GRENZE.aktive * 14 * 2 + VORGABEN_WIRKUNG_GRENZE.aktive * 5 + 100 + 16;
 
 /** Kopie von `x` nach Schema `s`, oder undefined (ungültig). Zählt die Knoten; über der Grenze ctx.zuGross. @param {any} s @param {any} x @param {any} ctx */
 function berichtKopie(s, x, ctx) {

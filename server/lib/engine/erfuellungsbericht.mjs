@@ -54,7 +54,7 @@ import { verteilungAufwand, verteilungVorbereiten, verteilungBewerten, nachtZaeh
 import { neuesVorgabenBudget } from "../vorgabenwirkung.mjs";
 import { aktiveVorgaben } from "../vorgaben.mjs";
 import { KLEINGRUPPE_K, kleingruppeK } from "../kleingruppe.mjs";
-import { wunschAufwand, wunschVorbereiten, wunschBewerten } from "./wunsch.mjs";
+import { wunschAufwand, wunschVorbereiten, wunschBewerten, tageswunschAufwand, tageswunschVorbereiten, tageswunschBewerten } from "./wunsch.mjs";
 import { VORGABEN_WIRKUNG_GRENZE } from "../vorgaben.mjs";
 
 /** Kategorien in der Rangfolge (kleinerer Index geht vor). */
@@ -192,7 +192,9 @@ function wunschKategorie(m, stand, tage) {
   const k = { kategorie: "wunsch", rang: BERICHT_RANGFOLGE.indexOf("wunsch") };
   const aufwand = wunschAufwand(m, tage);
   const vw = aufwand ? wunschVorbereiten(m, tage, aufwand <= BERICHT_GRENZE.verteilung) : null;
-  if (!vw) return { ...k, status: "nicht-bewertbar", grund: "keine_vorgabe", vorgaben: [] };
+  const tageswuensche = tageswunschAngabe(m, stand, tage);
+  if (!vw && !tageswuensche) return { ...k, status: "nicht-bewertbar", grund: "keine_vorgabe", vorgaben: [] };
+  if (!vw) return { ...k, status: tageswuensche.status, ...(tageswuensche.status === "nicht-bewertbar" ? { grund: "wunsch_nicht_vollstaendig" } : {}), vorgaben: [], tageswuensche };
   const mindest = kleingruppeK(m);
   const vorgaben = wunschBewerten(vw, stand).regeln.map((r) => {
     const n = zahlOk(r.personen) ? r.personen : 0, klein = n > 0 && n < mindest, bewertet = r.status === "bewertet";
@@ -204,7 +206,28 @@ function wunschKategorie(m, stand, tage) {
   }).slice(0, VORGABEN_WIRKUNG_GRENZE.aktive);
   let status = vorgaben.length ? "erfuellt" : "nicht-bewertbar";
   for (const x of vorgaben) status = schlechter(status, x.status);
-  return { ...k, status, ...(status === "nicht-bewertbar" ? { grund: "wunsch_nicht_vollstaendig" } : {}), vorgaben };
+  if (tageswuensche) status = schlechter(status, tageswuensche.status);
+  return { ...k, status, ...(status === "nicht-bewertbar" ? { grund: "wunsch_nicht_vollstaendig" } : {}), vorgaben, ...(tageswuensche ? { tageswuensche } : {}) };
+}
+
+/**
+ * Tageswünsche der Beschäftigten (m.wuensche) auf dem fertigen Stand — dieselbe Rechnung wie der Planer (wunsch.mjs), selbst nachgerechnet:
+ * nur Zählwerte über den Betrieb (erfüllt, nicht erfüllt, nicht bewertbar; je Wunschart), keine Person, kein Tag, kein Gewicht. Haben weniger
+ * Personen als die Mindestgruppe des Betriebs einen Wunsch im Monat, werden keine Zahlen genannt (sie deuteten auf einzelne Personen).
+ * null: kein Tageswunsch im Monat. Ein nicht erfüllter Wunsch heißt „verletzt“ wie bei den Wunschvorgaben; nicht Bewertetes nie „erfüllt“.
+ */
+function tageswunschAngabe(m, stand, tage) {
+  const aufwand = tageswunschAufwand(m, tage);
+  const tw = aufwand ? tageswunschVorbereiten(m, tage, aufwand <= BERICHT_GRENZE.verteilung) : null;
+  if (!tw) return null;
+  const b = tageswunschBewerten(tw, stand);
+  if (tw.status) return { status: "nicht-bewertbar", ...(istKennung(b.grund) ? { grund: b.grund } : {}), personen: 0 };
+  const klein = b.personen < kleingruppeK(m);
+  const zahl = (x) => (klein ? null : zahlOk(x) ? x : 0);
+  const art = (a) => ({ erfuellt: zahl(a.erfuellt), nichtErfuellt: zahl(a.nichtErfuellt), unbekannt: zahl(a.unbekannt) });
+  return { status: b.bewertet && b.nichtErfuellt > 0 ? "verletzt" : b.bewertet && !b.unbekannt ? "erfuellt" : "nicht-bewertbar",
+    personen: b.personen, ...(klein ? { kleineGruppe: true } : {}), erfuellt: zahl(b.erfuellt), nichtErfuellt: zahl(b.nichtErfuellt), unbekannt: zahl(b.unbekannt),
+    moechte: art(b.moechte), lieberNicht: art(b.lieberNicht) };
 }
 
 /** Aktive Vorgaben ohne Wirkung im Plan (vorgabenNichtImPlan des Planers): nur Kennungen. */

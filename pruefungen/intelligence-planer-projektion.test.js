@@ -484,6 +484,11 @@ describe("6. Generischer Nie-Wächter: maximal befüllter Betrieb, ganzer Faden 
       regelIds: ["ruhezeit"], grundArt: "sonstiges", grund: "GRUNDX-BEST", ohneGrund: false, gelesen: false, durch: "HANDELNDX-BEST", durchId: P[0], rolle: "leitung",
       zeit: JETZT, regelstand: null, behoben: null }];
     x.freigaben = { [NOV]: { stand: 1, zeit: "01.11. 10:00", durch: "HANDELNDX-FREIGABE" } };
+    /* Tageswünsche der Beschäftigten (weiches Ziel des Planers): an den Faden nur personId, datum, art — Freitext, Kennung des Eintrags und
+       Unlesbares nie (FADEN_FORMEN.wuensche). Ein Wunsch im Planmonat und einer im Vormonat (Rückblick der Fairness). */
+    x.wuensche = [{ id: "w1", personId: P[2], datum: `${YM}-10`, art: "lieber_nicht", notiz: "NOTIZX-WUNSCH", grund: "GRUNDX-WUNSCH", durch: "HANDELNDX-WUNSCH" },
+      { id: "w2", personId: P[6], datum: `${YM}-21`, art: "moechte", notiz: "NOTIZX-WUNSCH-2" }, { id: "w3", personId: P[2], datum: `${NOV}-12`, art: "moechte" },
+      { id: "w4", personId: P[7], datum: `${YM}-11`, art: "NOTIZX-ART" }, "NOTIZX-WUNSCH-TEXT"];
     x.paketGrundlage = [{ paket: "pflege", datum: "2026-01-01", preis: 1, intervall: "monatlich", von: "HANDELNDX-PG", notiz: "NOTIZX-PAKET" }];
     x.paketZustimmungen = [{ paket: "pflege", datum: "2026-01-01", preis: 1, intervall: "monatlich", von: "HANDELNDX-PZ" }];
     x.einstellungen = { ...x.einstellungen, modulprotokoll: [{ am: JETZT, text: "GRUNDX-MODUL", durch: "HANDELNDX-MODUL" }] };
@@ -654,7 +659,8 @@ describe("6. Generischer Nie-Wächter: maximal befüllter Betrieb, ganzer Faden 
     const FADEN_FELDER_FEST = ["id", "branche", "bundesland", "anker", "zyklus", "personen", "abwesenheiten", "abweichungen", ANGEHEFTET_FELD,
       ABSCHLUSS_FELD, IST_EINGEFROREN, "aufgaben", "bereichsPlan", "betriebsmittel", "dienstarten", "einheiten", "einspruenge", "einstellungen",
       "erfassung", "freigaben", "funktionsbereiche", "kompetenzen", "objekte", "pakete", "postenPlan", "qualifikationen", "sichtEntwuerfe",
-      "sichtIstDaten", "standorte", "unterschreitungen", "vorgaben", "zuschlaege", "belegung"];
+      "sichtIstDaten", "standorte", "unterschreitungen", "vorgaben", "zuschlaege", "belegung",
+      "wuensche"];   // Tageswünsche der Beschäftigten (weiches Ziel des Planers): Positivliste je Eintrag (FADEN_FORMEN.wuensche: personId, datum, art)
     /** Skalare Faden-Felder (Kennung, Branche, Land, Ankertag): keine Struktur, in der ein künftiges Feld stecken kann. */
     const SKALAR = ["id", "branche", "bundesland", "anker"];
     /** Ein künftiges Feld mit Namens-/Freitextanteil. */
