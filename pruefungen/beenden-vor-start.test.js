@@ -21,7 +21,9 @@ const warte = (ms) => new Promise((r) => setTimeout(r, ms));
 const gibtEs = (p) => stat(p).then(() => true, () => false);
 
 describe.skipIf(process.platform === "win32")("Beenden vor dem Ende des Starts", () => {
-  it("SIGTERM gleich nach dem Setzen der Prozesssperre: Exit 0 innerhalb weniger Sekunden, Sperre weg", async () => {
+  /* Mehrere Durchläufe: Das Fenster zwischen Anlegen der Sperrdatei und Freigabe beim Beenden ist kurz; auf einem trägen
+     CI-Rechner blieb die Sperre einmal liegen. */
+  for (let runde = 1; runde <= 4; runde++) it(`SIGTERM gleich nach dem Setzen der Prozesssperre (Runde ${runde}): Exit 0 innerhalb weniger Sekunden, Sperre weg`, async () => {
     const wurzel = await mkdtemp(path.join(tmpdir(), "centric-beenden-"));
     try {
       const daten = path.join(wurzel, "daten"), zustand = path.join(wurzel, "zustand");

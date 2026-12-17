@@ -82,7 +82,14 @@ konsoleBereinigen();
 /* Früh im Start: Ein Stoppsignal beendet sofort (Exit 0; die Prozesssperre der Ablage wird beim Beenden freigegeben).
    Ohne Handler wirkt SIGTERM im Container (Prozess 1) nicht, solange der Start läuft: `docker stop` wartete die ganze
    Frist ab, beendete hart, und die Sperre blieb bestehen. Das geordnete Beenden unten ersetzt diesen Handler. */
-const fruehBeenden = (signal) => { console.log(`${signal}: Server wird beendet (Start noch nicht abgeschlossen)`); process.exit(0); };
+/* Während die Prozesssperre gesetzt wird (zwischen Anlegen der Sperrdatei und Eintrag der Freigabe beim Beenden) wird das
+   Signal nur vorgemerkt: sofortiges Beenden ließe die Sperre liegen. Sonst: sofort. */
+let sperreWirdGesetzt = false, beendenVorgemerkt = false;
+const fruehBeenden = (signal) => {
+  console.log(`${signal}: Server wird beendet (Start noch nicht abgeschlossen)`);
+  if (sperreWirdGesetzt) { beendenVorgemerkt = true; return; }
+  process.exit(0);
+};
 for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, fruehBeenden);
 
 /* Wem glaubt der Server X-Forwarded-For? (B-XFF-1, docs/CADDY-UND-XFF.md)
@@ -492,6 +499,7 @@ async function statisch(req, res, pfad) {
    schreibstopp), die laufenden höchstens VERLUST_WARTEN_MS lang zu Ende
    kommen lassen, dann beenden. Die Prozesssperre selbst wartet ohnehin
    drei Fehlschläge ab, bevor sie „verloren" meldet (prozesssperre.mjs). */
+sperreWirdGesetzt = true;
 const ablagesperre = await ablageBelegen(ablageWurzel(), {
   verloren: async (grund) => {
     console.error(`Ablagesperre verloren (${grund}) — keine neuen Schreibvorgänge, `
@@ -508,6 +516,8 @@ if (!ablagesperre.ok) {
 }
 if (ablagesperre.uebernommen) console.log("Ablagesperre: veraltete Sperre eines beendeten Prozesses übernommen");
 process.on("exit", () => ablagesperre.freigebenSofort());
+sperreWirdGesetzt = false;
+if (beendenVorgemerkt) process.exit(0);
 
 /* Schreib-Halt für die Sicherung unter Last (server/lib/schreibhalt.mjs, WP-28c): ein kleiner Dateikanal im
    Zustandsverzeichnis (außerhalb der Ablage, kein Netz). Erst nach der Ablagesperre: nur der Prozess, der die Ablage
