@@ -281,6 +281,7 @@
     "pruefung:zeit-f-zonen": "node pruefungen/zeit-f-zonen.mjs",
     "pruefung:zeit-f-serveruhr": "vitest run pruefungen/zeit-f-serveruhr.test.js --maxWorkers=1",
     "pruefung:wcag-wp40": "vitest run pruefungen/wcag-wp40.test.js",
+    "pruefung:pflegebetrieb": "werkzeug/isoliert.sh --zeit 1500 -- node werkzeug/messung-pflegebetrieb.mjs",
     "pruefung:telefon-messung": "vitest run pruefungen/telefon-messung.test.js",
     "pruefung:bedienbarkeit-messung": "vitest run pruefungen/bedienbarkeit-messung.test.js",
     "pruefung:objektbericht-dienstzeit": "vitest run pruefungen/objektbericht-dienstzeit.test.js pruefungen/objektbericht-ausgabe.test.js pruefungen/objektbericht-endpunkt.test.js",
