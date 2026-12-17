@@ -13,6 +13,10 @@
 //   ueber        Besetzungen über dem Bedarf (darf durch den Vorschlag nicht ohne Nutzen wachsen)
 //   ueberSollH   Stunden, die der Vorschlag Personen über ihr Monatssoll hinaus gibt (Summe), tzUeberH: davon bei Teilzeit
 //   gruende      offene Stellen nach Grund bzw. Ursache
+// Lage „gross“ (nur Lauf „soll“): der Klinikbetrieb ohne Schichtfolge mit doppelter und dreifacher Größe (Personen und Bedarf). Zeigt, wie
+// weit ein Lauf mit den beiden Budgets kommt (Aufwand in Personenprüfungen, Planbefunde in Personentagen): gesetzte Einteilungen, Stellen
+// mit Grund „aufwand“, Verbrauch beider Budgets. Vergleichswerte vor den Zwischenergebnissen (inkrementelle Rechnung, planer.mjs Kopf):
+// einfache Größe 834 gesetzt (Planbefunde zu neun Zehnteln verbraucht), doppelte 928 (93 Stellen „aufwand“), dreifache 975 (93 Stellen „aufwand“).
 // Dazu der Ausfall-Vorschlag auf dem Plan nach dem Lauf „soll“ (Lage „folge“): für jede dritte Einteilung einer Woche fällt die Person
 // gedacht aus; gezählt werden die am Ausfalltag zulässigen Kandidaten und davon jene, die an Folgetagen eine Regel verletzten
 // (Dienste in Folge, Nachtfolge, freie Sonntage, Ersatzruhe) — diese führt der Ausfall-Vorschlag seit der Folgeprüfung nicht mehr als „direkt“.
@@ -53,10 +57,14 @@ export const MESS_BETRIEBE = Object.freeze({
  * Synthetischer Betrieb: Personen und Schichtfolge aus der Demo-Vorlage, dazu feste Kennungen, Abwesenheiten im Messmonat (Urlaub bei
  * etwa jeder fünften, Krankheit bei etwa jeder siebten Person im Schichtdienst; eigener Zufallsgenerator mit festem Startwert) und der
  * freigegebene Planer. `frei`: ohne Schichtfolge (alle Tage der Folge frei).
- * @param {keyof typeof MESS_BETRIEBE} art @param {{ frei?: boolean, startwert?: number, ym?: string }} [o]
+ * `faktor`: Vielfaches der Größe (Personen je Einheit, Springer, Bedarf und verlangte Qualifikationen).
+ * @param {keyof typeof MESS_BETRIEBE} art @param {{ frei?: boolean, startwert?: number, ym?: string, faktor?: number }} [o]
  */
-export function synthetischerBetrieb(art, { frei = false, startwert = 7, ym = MESS_YM } = {}) {
-  const m = mitTagesdatum(MESS_HEUTE, () => baueMandant(MESS_BETRIEBE[art], startwert));
+export function synthetischerBetrieb(art, { frei = false, startwert = 7, ym = MESS_YM, faktor = 1 } = {}) {
+  const b = MESS_BETRIEBE[art];
+  const mal = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Object.fromEntries(Object.entries(v).map(([a, n]) => [a, Math.round(n * faktor)]))]));
+  const def = faktor === 1 ? b : { ...b, groesse: Math.round(b.groesse * faktor), pool: Math.round(b.pool * faktor), mindest: mal(b.mindest), mindestQual: mal(b.mindestQual) };
+  const m = mitTagesdatum(MESS_HEUTE, () => baueMandant(def, startwert));
   const r = zufallAus(startwert * 101);
   m.personen.forEach((p, i) => { p.id = `sp-${String(i).padStart(3, "0")}`; });
   m.abwesenheiten = []; m.abweichungen = {}; m.einspruenge = [];
@@ -112,7 +120,8 @@ export function planqualitaet(m, ym, optionen = {}) {
     const nachher = r.status === "ok" ? besetzungKennzahlen(m, ym, r.abweichungen) : null;
     const us = r.status === "ok" ? ueberSollStunden(m, ym, r) : null;
     return { status: r.status, vorher, nachher, gesetzt: r.gesetzt.length, gruende, ueberSollH: us && us.alle, tzUeberH: us && us.teilzeit, ms,
-      aufwand: r.aufwand ? { verbraucht: r.aufwand.verbraucht, grenze: r.aufwand.grenze, ausgeschoepft: r.aufwand.ausgeschoepft } : null, ergebnis: r };
+      aufwand: r.aufwand ? { verbraucht: r.aufwand.verbraucht, grenze: r.aufwand.grenze, ausgeschoepft: r.aufwand.ausgeschoepft,
+        ...(r.aufwand.planbefund ? { planbefund: { verbraucht: r.aufwand.planbefund.verbraucht, grenze: r.aufwand.planbefund.grenze, ausgeschoepft: r.aufwand.planbefund.ausgeschoepft } } : {}) } : null, ergebnis: r };
   });
 }
 
@@ -155,10 +164,16 @@ if (istHauptmodul) {
     }
     if (!frei && planSoll && planSoll.status === "ok") zeilen.push({ betrieb: art, lage: "folge", lauf: "ausfall", ...ausfallKennzahlen(betrieb, MESS_YM, planSoll.abweichungen) });
   }
+  for (const faktor of [1, 2, 3]) {
+    const m = synthetischerBetrieb("klinik", { frei: true, faktor });
+    const { ergebnis: _e, ...rest } = planqualitaet(m, MESS_YM, { sollOrientiert: true }); // eslint-disable-line no-unused-vars
+    zeilen.push({ betrieb: "klinik", lage: "gross", lauf: `x${faktor}`, personen: m.personen.length, ...rest });
+  }
   if (json) console.log(JSON.stringify(zeilen, null, 1));
   else for (const z of zeilen) {
     if (z.lauf === "ausfall") { console.log(`${z.betrieb.padEnd(10)} folge ausfall | Ausfälle ${z.ausfaelle}, mit direktem Kandidaten ${z.mitDirektemKandidaten}, am Tag zulässig ${z.zulaessigAmTag}, davon Folgeverstoß ${z.davonFolgeverstoss}, nur Kandidaten mit Folgeverstoß ${z.ohneKandidatNachFolgepruefung}`); continue; }
     const n = z.nachher;
+    if (z.lage === "gross") { const a = z.aufwand || {}, pb = a.planbefund || {}; console.log(`${z.betrieb.padEnd(10)} gross ${z.lauf}   | Personen im Betrieb ${z.personen} | Bedarf ${z.vorher.bedarf}, fehlt ${z.vorher.fehlt} -> ${n ? n.fehlt : "-"} | gesetzt ${z.gesetzt} | Stellen mit Grund aufwand ${z.gruende.aufwand || 0} | Aufwand ${a.verbraucht}/${a.grenze} | Planbefunde ${pb.verbraucht}/${pb.grenze} | ${z.ms} ms`); continue; }
     console.log(`${z.betrieb.padEnd(10)} ${z.lage.padEnd(5)} ${z.lauf} | Bedarf ${z.vorher.bedarf}, fehlt ${z.vorher.fehlt} -> ${n ? n.fehlt : "-"} | qual ${z.vorher.qual} -> ${n ? n.qual : "-"} | leer ${z.vorher.leer} -> ${n ? n.leer : "-"} | max ${n ? n.max : "-"} | ueber ${z.vorher.ueber} -> ${n ? n.ueber : "-"} | gesetzt ${z.gesetzt} | ueberSollH ${z.ueberSollH} (Teilzeit ${z.tzUeberH}) | ${z.ms} ms | ${JSON.stringify(z.gruende)}`);
   }
 }

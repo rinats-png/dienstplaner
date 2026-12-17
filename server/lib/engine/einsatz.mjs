@@ -297,6 +297,33 @@ export function planbefundAufwandHoechst(m, jahr) {
 }
 
 /**
+ * Obergrenze des Aufwands von planbefundeNeu für Aufrufer, die viele Einteilungen EINES Kalendermonats auf DEMSELBEN Stand prüfen und die
+ * Zwischenergebnisse des Stands mit den Einteilungen je Person behalten (`merk.neu`; Nachprüfung des Planers). Genau gerechnet für die
+ * Monatsansichten, die ein Tag des Monats `ym` berühren kann (monateUm), mit den Feiertagen dieser Ansichten — nicht die Obergrenze eines
+ * beliebigen Tags des Jahres (planbefundAufwandHoechst):
+ * - `jePerson` fällt je Person einmal an: Jahresbilanz der Sonntage (2 · Tage des Jahres) und die Ersatzruhe aller berührbaren
+ *   Monatsansichten auf dem Stand mit den Einteilungen;
+ * - `jeEinteilung` je Einteilung: Nachtlauf 2 · (maxNachtFolge + 1), Auslöseprüfung 110 und die Ersatzruhe der Ansichten des Tags auf dem
+ *   Stand ohne sie (der Tag des Monats mit der größten Summe).
+ * Ohne Zwischenergebnisse ist je Einteilung jePerson + jeEinteilung nötig.
+ * @param {any} m @param {string} ym Monat JJJJ-MM @returns {{ jeEinteilung: number, jePerson: number }}
+ */
+export function planbefundAufwandMonat(m, ym) {
+  const max = m && m.einstellungen ? m.einstellungen.maxNachtFolge : 0;
+  const nacht = 2 * ((Number.isInteger(max) && max >= 1 ? max : 0) + 1);
+  const jahr = ym.slice(0, 4);
+  const kosten = new Map();
+  let groesste = 0;
+  for (let d = `${ym}-01`; d.slice(0, 7) === ym; d = addDays(d, 1)) {
+    let summe = 0;
+    for (const [f, l] of monateUm(d)) { if (!kosten.has(f)) kosten.set(f, ersatzAufwandAnsicht(m, f, l)); summe += kosten.get(f); }
+    groesste = Math.max(groesste, summe);
+  }
+  return { jeEinteilung: nacht + 2 * ERSATZ_WEITE_FEIERTAG + groesste,
+    jePerson: 2 * tageZwischen(`${jahr}-01-01`, `${jahr}-12-31`) + [...kosten.values()].reduce((x, y) => x + y, 0) };
+}
+
+/**
  * Planbefunde, die eine Einteilung NEU auslöst (Betreiberentscheidung 26.11. Variante A, WP-I5/I7; Reviews #579/#584 B-1, #588): die drei
  * Regeln aus der Planprüfung, die hindernisBefunde nicht kennt, Stand davor gegen Stand mit der Einteilung, in beide Richtungen um d:
  * - `nachtfolge` (betrieblich, Einstellung `maxNachtFolge`): nur wenn d neu ein Nachtdienst ist. Ist der Lauf von Nachtdiensten durch d
@@ -317,15 +344,30 @@ export function planbefundAufwandHoechst(m, jahr) {
  * Jahresbilanz zweimal die Tage des Jahres (Suche des letzten Sonntags und Zählung, Review #588), Auslöseprüfung der Ersatzruhe 110, Ersatzruhe je Ansicht und Stand ersatzAufwandAnsicht. Ohne neuen
  * Nacht- oder Arbeitstag an d keine Arbeit und kein Aufwand. `stand` (wahlweise): der Stand mit der Einteilung; sonst der Stand davor mit
  * der Abweichung p|d = da. Der Stand danach unterscheidet sich für p nur am Tag d (eine Einteilung; Posten wirken nur am selben Tag).
+ * `merk` (wahlweise, Zwischenergebnisse des Aufrufers; ändert nie das Ergebnis, nur die Rechenarbeit):
+ * - `arbeitVorher(t)`: „arbeitet p am Tag t auf dem Stand davor“ — MUSS für jeden Tag denselben Wert liefern wie
+ *   sonntagsArbeit(vorher, p)(t). Der Planer hält diese Werte je Tag über viele Stände (ein Stand unterscheidet sich vom vorigen nur an
+ *   einem Tag), statt sie für jeden Kandidaten über das ganze Jahr neu zu lesen.
+ * - `alt`: Map Monatsansicht → Tage mit Ersatzruhe-Befund auf dem Stand DAVOR. Nur zulässig, solange sich die Arbeitstage der Person
+ *   gegenüber dem Stand, auf dem der Speicher gefüllt wurde, nicht geändert haben (der Aufrufer verwirft ihn sonst). Was dort liegt,
+ *   wird nicht neu gerechnet und nicht angemeldet.
+ * - `neuAus`: Map, in die die Rechnung die Tage mit Ersatzruhe-Befund auf dem Stand MIT der Einteilung je Monatsansicht ablegt (nur
+ *   Ausgabe). Wird die Einteilung danach gesetzt, sind das die `alt`-Werte der Person auf dem neuen Stand.
+ * - `neu`: { ersatz: Map, sonntag: Map } — Ergebnisse auf dem Stand MIT der Einteilung (Ersatzruhe je Monatsansicht, Jahresbilanz der
+ *   Sonntage je Jahr). Nur zulässig, wenn alle Aufrufe mit demselben Speicher dieselbe Person auf demselben Stand `stand` prüfen
+ *   (Nachprüfung: jede Einteilung der Person gegen den fertigen Plan). Was dort schon liegt, wird nicht neu gerechnet und nicht
+ *   angemeldet.
  * @param {any} vorher @param {any} p @param {string} d @param {any} da @param {(k: number) => boolean} leisten @param {any} [stand]
+ * @param {{ arbeitVorher?: (t: string) => boolean, alt?: Map<string, Set<string>>, neuAus?: Map<string, Set<string>>, neu?: { ersatz: Map<string, { datum: string, text: string }[]>, sonntag: Map<string, any> } }} [merk]
  * @returns {null | "aufwand" | { tag: string, regel: string, text: string }}
  */
-export function planbefundeNeu(vorher, p, d, da, leisten, stand) {
+export function planbefundeNeu(vorher, p, d, da, leisten, stand, merk) {
   const neu = stand || { ...vorher, abweichungen: { ...vorher.abweichungen, [`${p.id}|${d}`]: da.id } };
   const nachtAm = (st, t) => { const id = personTag(st, p, t).dienstId; return istNachtdienst(st, id ? st.dienstarten.find((y) => y.id === id) : null); };
+  const mNeu = merk && merk.neu ? merk.neu : null;
   /* Alle Tage außer d aus dem Stand davor (dessen Zwischenspeicher, z. B. die Postenbesetzung, gilt; sonst rechnete jeder Kandidat sie
      für jeden Tag neu). */
-  const aV = sonntagsArbeit(vorher, p), aNd = sonntagsArbeit(neu, p)(d);
+  const aV = merk && merk.arbeitVorher ? merk.arbeitVorher : sonntagsArbeit(vorher, p), aNd = sonntagsArbeit(neu, p)(d);
   const aN = (t) => (t === d ? aNd : aV(t));
   const nachtNeu = nachtAm(neu, d) && !nachtAm(vorher, d);
   const arbeitNeu = aNd && !aV(d);
@@ -337,7 +379,8 @@ export function planbefundeNeu(vorher, p, d, da, leisten, stand) {
   if (arbeitNeu && !LAENDER_KENNUNG.has(landFuerEinheit(vorher, einheitAm(p, d))))
     return { tag: d, regel: "ersatzruhe", text: "Bundesland unbekannt: Feiertage und Ersatzruhetage nicht bewertbar" };
   const jahr = d.slice(0, 4);
-  const k = (nachtNeu ? 2 * (max + 1) : 0) + (sonntag ? 2 * tageZwischen(`${jahr}-01-01`, `${jahr}-12-31`) : 0) + (arbeitNeu ? 2 * ERSATZ_WEITE_FEIERTAG : 0);
+  const sonntagFertig = sonntag && !!mNeu && mNeu.sonntag.has(jahr);
+  const k = (nachtNeu ? 2 * (max + 1) : 0) + (sonntag && !sonntagFertig ? 2 * tageZwischen(`${jahr}-01-01`, `${jahr}-12-31`) : 0) + (arbeitNeu ? 2 * ERSATZ_WEITE_FEIERTAG : 0);
   if (!k) return null;
   if (!leisten(k)) return "aufwand";
   if (nachtNeu) {
@@ -352,7 +395,8 @@ export function planbefundeNeu(vorher, p, d, da, leisten, stand) {
       return { tag: d, regel: "nachtfolge", text: `${voll ? "mehr als " : ""}${voll ? max + 1 : lauf} Nachtdienste in Folge, Grenzwert ${max}` };
   }
   if (sonntag) {
-    const b = sonntagsfreiBefund(neu, p, `${jahr}-01-01`, `${jahr}-12-31`, aN).befund;
+    const b = sonntagFertig ? mNeu.sonntag.get(jahr) : sonntagsfreiBefund(neu, p, `${jahr}-01-01`, `${jahr}-12-31`, aN).befund;
+    if (mNeu && !sonntagFertig) mNeu.sonntag.set(jahr, b);
     if (b) return { tag: d, regel: "sonntagsfrei", text: b.text };
   }
   if (!arbeitNeu) return null;
@@ -364,10 +408,15 @@ export function planbefundeNeu(vorher, p, d, da, leisten, stand) {
   }
   if (!ersatz) return null;
   const ansichten = monateUm(d);
-  if (!leisten(ansichten.reduce((s, [f, l]) => s + 2 * ersatzAufwandAnsicht(vorher, f, l), 0))) return "aufwand";
+  const mAlt = merk && merk.alt ? merk.alt : null;
+  if (!leisten(ansichten.reduce((s, [f, l]) => s + ((mNeu && mNeu.ersatz.has(f) ? 0 : 1) + (mAlt && mAlt.has(f) ? 0 : 1)) * ersatzAufwandAnsicht(vorher, f, l), 0))) return "aufwand";
   for (const [f, l] of ansichten) {
-    const alt = new Set(ersatzruheBefunde(vorher, p, f, l, aV).map((b) => b.datum));
-    const n = ersatzruheBefunde(neu, p, f, l, aN).find((b) => !alt.has(b.datum));
+    let alt = mAlt ? mAlt.get(f) : undefined;
+    if (!alt) { alt = new Set(ersatzruheBefunde(vorher, p, f, l, aV).map((b) => b.datum)); if (mAlt) mAlt.set(f, alt); }
+    let liste = mNeu ? mNeu.ersatz.get(f) : undefined;
+    if (!liste) { liste = ersatzruheBefunde(neu, p, f, l, aN); if (mNeu) mNeu.ersatz.set(f, liste); }
+    if (merk && merk.neuAus) merk.neuAus.set(f, new Set(liste.map((b) => b.datum)));
+    const n = liste.find((b) => !alt.has(b.datum));
     if (n) return { tag: n.datum, regel: "ersatzruhe", text: n.text };
   }
   return null;

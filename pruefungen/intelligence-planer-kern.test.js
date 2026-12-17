@@ -1105,7 +1105,7 @@ describe("9. Planbefunde im Assistenten und im Planer (Nachtdienste in Folge, §
     expect(f).toContain("planbefundeNeu(arbeit, x.person, d, da, planLeisten)");
     expect(f).toContain("planbefundeNeu(vorher, v.person, d, daN, planLeisten, stand)");
     const pl = readFileSync("server/lib/engine/planer.mjs", "utf8");
-    expect(pl).toContain("planbefundeNeu(vorher, p, d, da, leistenPlan, stand)");
+    expect(pl).toContain("planbefundeNeu(vorher, p, d, da, leistenPlan, stand, merk)");   // merk: Zwischenergebnisse des Aufrufers, dieselbe Funktion
     const e = readFileSync("server/lib/engine/einsatz.mjs", "utf8");
     for (const x of ["ersatzruhetage(", "freieSonntage(", "nl === "]) { expect(e).not.toContain(x); expect(pl).not.toContain(x); expect(f).not.toContain(x); }
     /* Nachtlauf durch d (Review #588 B-2): eigene kleine Regel, Nachtdienst-Kriterium aus befunde.mjs (istNachtdienst), keine Kopie. */

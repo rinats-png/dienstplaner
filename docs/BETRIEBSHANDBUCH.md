@@ -1740,3 +1740,82 @@ ein ungültiger Wert (etwa mit Leerzeichen) bricht sie ab.
 - Die Prüfung der echten Freigabevorlage in `pruefungen/vps-messung.test.js` läuft nur, wenn die Vorlage gefunden wird (`VPS_VORLAGE`
   oder `CENTRIC_VM_ABLAGE`); sonst meldet der Lauf „NICHT GEPRÜFT“ und weist den Test als übersprungen aus. Eine nicht geprüfte Vorlage
   ist keine geprüfte: Vor jeder VPS-Messung die Werte setzen, die Vorlage neu erzeugen und den Test mit gefundener Vorlage grün sehen.
+
+## 12. Planvorschlag (automatische Dienstplanung)
+
+Stand 17.12.2026. Der Planvorschlag rechnet vollständig lokal im Server (kein externer Anbieter, kein Netzabruf); er schlägt
+Einteilungen vor und schreibt nichts, bevor eine Person der Leitung oder Planung sie ausdrücklich übernimmt.
+
+### 12.1 Wo und für wen
+
+- **Menü:** Planen > Monatsplan, Fläche „Planvorschlag übernehmen“ (`src/ansichten/planer-vorschlag.jsx`). Schalter und Betriebsmodus:
+  Einstellungen, Abschnitt des Planers (`src/ansichten/planer-steuerung.jsx`).
+- **Rollen:** Leitung und Planung des Betriebs sehen und bedienen die Fläche; nur die Leitung schaltet. Schichtverantwortung,
+  Mitbestimmungsvertretung und Beschäftigte sehen sie nicht, die Demo nie. Entschieden wird am Server (`planerAktionErlaubt`,
+  `server/lib/planer-aktion.mjs`): Recht `plan.edit.all`, Betrieb und Raum aus der Sitzung, nie aus der Anfrage.
+- **Ablauf:** „Vorschlag erstellen“ (Berechnung im Hintergrund, abbrechbar) → Liste mit Erfüllungsbericht → Einteilungen auswählen →
+  „Auswahl prüfen“ (nichts geschrieben) → „Übernahme bestätigen“ (ein Schreibvorgang). Zurücknehmen in derselben Fläche bis sieben Tage
+  nach Monatsende. Beschäftigte werden dabei nicht benachrichtigt; die Planfreigabe bleibt ein eigener Schritt.
+
+### 12.2 Voraussetzungen und Schalter
+
+| Ebene | Schalter | Wirkung |
+|---|---|---|
+| Programm | `PLANER_AN` (`server/lib/engine/planer.mjs`, an) | Notschalter: `false` sperrt Vorschlag und Übernahme für alle Betriebe (`planer-nicht-freigegeben`); Rücknahmen bleiben möglich. Änderung nur per Auslieferung. |
+| Betreiber | `CENTRIC_KI_NOTSCHALTER` (Abschnitt 2) | hält alle Intelligence-Funktionen an, auch den Planer. |
+| Betrieb | Intelligence-Steuerung: Hauptschalter, Frage nach der Mitbestimmungsvertretung, Schalter „Planer für diesen Betrieb“, Betriebsmodus | ohne alle vier gibt es keinen Vorschlag; die Fläche nennt den fehlenden Punkt. Auch im Modus „Automatisch“ wird nie von selbst übernommen. |
+| Betrieb | Pause der Intelligence | hält den Planer an (auch ein unlesbarer Pausenstand). |
+| Monat | Planungsreife | ein nicht planungsreifer Monat bekommt keinen Vorschlag, sondern die Liste der fehlenden Voraussetzungen. |
+| Monat | Sichtbarkeit | ein Monat, den Beschäftigte schon sehen, wird nicht geändert (`monat-veroeffentlicht`, `plan-sichtbar`); dafür gibt es den Entwurfsweg. |
+
+### 12.3 Was der Vorschlag tut und was nie
+
+- Er setzt nur zusätzliche Einteilungen für Personen ohne Dienst an dem Tag. Bestand, Abwesenheiten und Angeheftetes bleiben unverändert.
+- Je Person bis zum vertraglichen Monatssoll (anteilig nach den Tagen ohne Abwesenheit), darüber höchstens drei Dienste Mehrarbeit
+  (Teilzeit im Verhältnis des Solls). Die Dienste einer Person werden über den Monat verteilt (Takt); das gilt seit dem 17.12.2026 auch
+  für die Schritte nach dem Aufbau (Umbesetzen, Ausgleichen, Übergeben und Tauschen).
+- Jede Einteilung besteht dieselbe Einsatzprüfung wie eine Einteilung von Hand (Ruhezeit, Dienste in Folge, Nachtfolge, freie Sonntage,
+  Ersatzruhe, Vorgaben des Betriebs) und am Ende eine vollständige Nachprüfung. Fällt sie durch, schlägt der Planer nichts vor.
+- Eine Stelle, die er nicht besetzen kann, bleibt offen und trägt einen Grund (Erfüllungsbericht: Wo, Warum, Wegen).
+
+### 12.4 Rechengrenzen
+
+Ein Lauf hat zwei feste Budgets (`PLANER_STANDARD`, `server/lib/engine/planer.mjs`): Aufwand in Personenprüfungen und Planbefunde in
+Personentagen (`PLANBEFUND_GRENZE`). Dazu gilt die Höchstzahl von 2000 Einteilungen je Vorschlag — mehr nimmt eine Übernahme nicht an
+(`UEBERNAHME_GRENZE`, `PLANER_EINTEILUNGEN_HOECHST`). Reicht ein Budget nicht oder ist die Höchstzahl erreicht, endet der Lauf mit
+dem bis dahin geprüften Ergebnis; die übrigen Stellen bleiben offen mit dem Grund „Rechenaufwand“ (Kennung `aufwand`). Das ist kein
+Fehler: Nach der Übernahme setzt ein weiterer Vorschlag auf dem übernommenen Stand auf.
+
+Seit dem 17.12.2026 behält der Planer Zwischenergebnisse über die Rechenschritte (Besetzung unveränderter Tage, Arbeitstage und
+Ersatzruhe je Person, fertiger Plan in der Nachprüfung). Messung mit erfundenen Betrieben ohne Schichtfolge, also mit leerem Monat
+(`node werkzeug/messung-planqualitaet.mjs`, Lage „gross“; Entwicklungsrechner, ein Lauf):
+
+| Größe des Klinikbetriebs | gesetzt vorher | gesetzt jetzt | Stellen mit Grund `aufwand` vorher → jetzt |
+|---|---|---|---|
+| einfach | 834 (Planbefunde zu 91 % verbraucht) | 834 (zu 66 %) | 0 → 0 |
+| doppelt | 928 | 1756 | 93 → 0 |
+| dreifach | 975 | 1968 | 93 → 93 (Höchstzahl je Vorschlag fast erreicht; zweiter Lauf nach der Übernahme) |
+
+Die Laufzeit blieb im Sekundenbereich (dreifache Größe rund sieben Sekunden); die Grenze je Auftrag ist `CENTRIC_PLANER_LAUFZEIT_MS`
+(Abschnitt 2, Vorgabe 60 Sekunden). Ein Betrieb mit Schichtfolge hat nur die Lücken aus Abwesenheiten zu füllen und liegt weit darunter.
+
+### 12.5 Meldungen und Abhilfe
+
+| Kennung | Bedeutung | Abhilfe |
+|---|---|---|
+| `planer-nicht-freigegeben` | Notschalter `PLANER_AN` aus | Auslieferung mit eingeschaltetem Planer; bis dahin kein Vorschlag. |
+| `planer-ausgelastet` | Warteschlange des Rechenpools voll | später erneut; Grenzen `CENTRIC_PLANER_*` (Abschnitt 2). |
+| `planer-zeitueberschreitung` | Auftrag über der Höchstlaufzeit beendet, nichts geändert | erneut versuchen; bei Wiederholung `CENTRIC_PLANER_LAUFZEIT_MS` prüfen (Speicherbudget der Planer-Variablen beachten). |
+| `planer-bestand-zu-gross` | Bestand über der Bytegrenze der Warteschlange | `CENTRIC_PLANER_WARTESCHLANGE_MB` prüfen. |
+| `auswahl-zu-gross` | mehr als 2000 Einteilungen in einer Übernahme | kleinere Auswahl; neue Vorschläge überschreiten die Zahl nicht mehr. |
+| `monat-veroeffentlicht`, `plan-sichtbar` | Beschäftigte sehen den Monat schon | Entwurfsweg bzw. Planfreigabe. |
+| Bericht „Rechenaufwand für diesen Monat ist zu groß“ | nur der Erfüllungsbericht fehlt; der Vorschlag gilt | Vorschlag übernehmen oder kleinere Auswahl prüfen. |
+
+Vorschläge liegen nur im Arbeitsspeicher des Servers (höchstens 24 Stunden, gebunden an Raum, Betrieb, Person und Monat); ein
+Neustart verwirft sie, übernommen ist dann nichts. Rücknahme-Datensätze liegen am Betrieb und überstehen den Neustart.
+
+### 12.6 Prüfungen
+
+- Rechenkern: `npx vitest run pruefungen/intelligence-planer-kern.test.js pruefungen/intelligence-planer-soll.test.js`.
+- Oberfläche (isoliert, nur loopback): `werkzeug/isoliert.sh --zeit 1800 -- npx playwright test e2e/intelligence-planer.spec.mjs --project=390x844 --trace off`
+  (ebenso `intelligence-planer-monatswechsel`, `intelligence-planer-verbessern`, `intelligence-planer-verbessern-uebernahme`; Seed `e2e/planer-seed.mjs`).
