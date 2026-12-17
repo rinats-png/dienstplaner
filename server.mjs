@@ -679,6 +679,8 @@ widerrufstandRuecksprungUeberwachen(getStore({ name: "centric", consistency: "st
 try {
   const lb = await loeschbuchStart(getStore({ name: "centric", consistency: "strong" }));
   if (lb.an) {
+    if (lb.marken && lb.marken.entfernt !== undefined) console.log(`Löschbuch: ${lb.marken.entfernt} Stand-Marken einmalig neu aufgebaut`);
+    if (lb.marken && lb.marken.grund) console.error(`WARNUNG Löschbuch: Stand-Marken nicht neu aufgebaut (${lb.marken.grund}) — werkzeug/loeschbuch-marken.mjs --pruefen`);
     console.log(`Löschbuch: ${lb.raeume} Räume geprüft, ${lb.angewandt} Löschungen nach Wiederherstellung angewandt`);
     if (lb.gesperrt) console.error(`FEHLER Löschbuch: ${lb.gesperrt} Raum/Räume nicht freigegeben (Buch nicht prüfbar) — `
       + "BETRIEBSHANDBUCH.md, CENTRIC_LOESCHBUCH; Ausnahme nur werkzeug/loeschbuch-ausnahme.mjs.");

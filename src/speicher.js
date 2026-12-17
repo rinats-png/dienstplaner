@@ -203,15 +203,29 @@ async function ruf(pfad, opt = {}) {
 
 /* Lesezugriffe begrenzt (Server: 503 LESEN_BELEGT mit Retry-After): Das Lesen des Bestands wird höchstens
    LESEN_WIEDERHOLUNGEN-mal nach der verlangten Wartezeit (höchstens 15 s, 0–20 % Streuung) wiederholt; danach gilt der
-   bisherige Fehlerweg (Ladefehler mit „Neu laden“). Keine Abmeldung, nichts wird verworfen. */
+   bisherige Fehlerweg (Ladefehler mit „Neu laden“). Keine Abmeldung, nichts wird verworfen.
+   Löschbuch (B5, Schalter CENTRIC_LOESCHBUCH am Server): Hat der Server eben erst Löschungen auf den Raum angewandt, antwortet
+   die Anfrage einmal mit 503 `LOESCHBUCH` und Retry-After 2; der zweite Versuch gelingt. Genau diese kurze Wartezeit
+   (höchstens LOESCHBUCH_KURZ_S) wird höchstens LOESCHBUCH_WIEDERHOLUNGEN-mal wiederholt. Ist der Raum gesperrt (Retry-After
+   300, Buch nicht prüfbar, Raum gelöscht), wird NICHT wiederholt: sofort der bisherige Fehlerweg mit dem Satz des Servers —
+   Wiederholen hebt eine Sperre nie auf und belastete den Server nur. */
 export const LESEN_WIEDERHOLUNGEN = 3;
+export const LOESCHBUCH_WIEDERHOLUNGEN = 2;
+export const LOESCHBUCH_KURZ_S = 15;
 export async function lesenMitWiederholung(holen, { warten = (ms) => new Promise((r) => setTimeout(r, ms)), zufall = Math.random } = {}) {
-  for (let n = 0; ; n++) {
+  let belegt = 0, loeschbuch = 0;
+  for (;;) {
     const r = await holen();
-    if (n >= LESEN_WIEDERHOLUNGEN || !r || r.status !== 503 || !r.daten || r.daten.code !== "LESEN_BELEGT") return r;
+    if (!r || r.status !== 503 || !r.daten) return r;
     const s = Number(r.retryAfter);
     const z = Math.min(1, Math.max(0, Number(zufall()) || 0));
-    await warten(Math.round(Math.min(15, Math.max(1, Number.isFinite(s) && s > 0 ? s : 3)) * 1000 * (1 + 0.2 * z)));
+    if (r.daten.code === "LESEN_BELEGT") {
+      if (belegt++ >= LESEN_WIEDERHOLUNGEN) return r;
+      await warten(Math.round(Math.min(15, Math.max(1, Number.isFinite(s) && s > 0 ? s : 3)) * 1000 * (1 + 0.2 * z)));
+    } else if (r.daten.code === "LOESCHBUCH") {
+      if (!(Number.isFinite(s) && s > 0 && s <= LOESCHBUCH_KURZ_S) || loeschbuch++ >= LOESCHBUCH_WIEDERHOLUNGEN) return r;
+      await warten(Math.round(Math.max(1, s) * 1000 * (1 + 0.2 * z)));
+    } else return r;
   }
 }
 
