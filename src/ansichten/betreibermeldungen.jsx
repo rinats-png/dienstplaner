@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import * as SP from "../speicher.js";
 import { H1, Btn, Card, CardHead, Leer, Pill, Inp } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
+import { BetriebszustandKarte, BetreiberProtokoll } from "../komponenten/betreiber-lage.jsx";
 
 const PRUEFUNG = { sperre: "Raumsperre", ablage: "Ablage", platz: "Plattenplatz", sicherung: "Sicherung", loeschlauf: "Löschlauf",
   fehler: "Fehlerhäufung", anmeldebremse: "Anmeldeflut", planer: "Planungsrechnung", zustellung: "Zustellung",
@@ -46,6 +47,7 @@ export function MeldungenInhalt({ m, handeln, pushAn, laeuft }) {
       <CardHead>Offene Meldungen</CardHead>
       {offen.length ? liste(offen) : <div style={{ ...zeile(), color: C.dim }}>Keine offenen Meldungen.</div>}
     </Card>
+    <BetriebszustandKarte b={m.betrieb} />
     {k && <Card style={{ marginBottom: 20 }}>
       <CardHead>Kapazität</CardHead>
       <div style={zeile()}>
@@ -114,5 +116,6 @@ export function BetreiberMeldungen() {
     {m ? <MeldungenInhalt m={m} laeuft={laeuft} handeln={(r) => tun(() => SP.lageHandlung(r))}
       pushAn={() => tun(() => SP.betreiberPushEinschalten(m.kanaele.vapid))} />
       : !fehler && <Leer titel="Wird geladen." />}
+    {m && <BetreiberProtokoll />}
   </div>);
 }

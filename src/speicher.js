@@ -2895,6 +2895,17 @@ export async function lage(tage) {
   return d;
 }
 
+/** Protokoll-Einsicht der Betreiberkonsole: Zeitraum in Tagen, optional nach Art und Ausgang gefiltert (der Server filtert vor der Kürzung). */
+export async function lageProtokoll({ tage = 7, art = "", ausgang = "", zeilen = 100 } = {}) {
+  const q = new URLSearchParams({ tage: String(tage), zeilen: String(zeilen) });
+  if (art) q.set("art", art);
+  if (ausgang) q.set("ausgang", ausgang);
+  const a = await fetch(`/lage?${q}`, { headers: kopf() });
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) throw new Error(d.fehler || "Das Protokoll konnte nicht geladen werden.");
+  return d;
+}
+
 /* Nr. 32/33: Handlungen an den Meldungen der Überwachung (quittieren, Datenschutzvorfall, Push) — nur Betreiber. */
 export async function lageHandlung(rumpf) {
   return betreiberSenden("/lage", { method: "POST", body: JSON.stringify(rumpf) },
