@@ -4,8 +4,8 @@
    Die Anwendung ruft an sieben Stellen `getStore()` auf und benutzt davon
    genau sieben Methoden: get, getWithMetadata, getMetadata, set, setJSON,
    delete, list — dazu setJSONWennNeu für den Versand (Commit 4): anlegen
-   nur, wenn der Schlüssel noch fehlt, atomar; getGeteilt für das wiederholte
-   Lesen großer Werte (unten). Diese Datei stellt diese Schnittstelle bereit und legt die
+   nur, wenn der Schlüssel noch fehlt, atomar; getWithMetadata liest auf Wunsch
+   geteilt (wiederholtes Lesen großer Werte, unten). Diese Datei stellt diese Schnittstelle bereit und legt die
    Werte als Dateien auf dem eigenen Server ab — keine Datenbank, kein
    Fremddienst, kein offener Port.
 
@@ -276,19 +276,19 @@ function umschlagAusText(text, datei) {
 }
 
 /* ---------------------------------------------------------------------------
-   Geteiltes Lesen (getGeteilt)
+   Geteiltes Lesen (getWithMetadata mit { type: "json", geteilt: true })
 
    Wer denselben großen Wert immer wieder liest (die Monate eines Betriebs bei
-   jedem Laden), deutete bisher jedes Mal denselben JSON-Text neu. getGeteilt
-   liest die Datei bei JEDEM Aufruf und vergleicht ihren Inhalt (SHA-256 der
-   gelesenen Bytes) mit dem zuletzt gedeuteten: Ist er gleich, kommt dasselbe
-   Objekt zurück; sonst wird gedeutet wie bisher. Es gibt damit keinen
+   jedem Laden), deutete bisher jedes Mal denselben JSON-Text neu. Geteilt
+   wird die Datei bei JEDEM Aufruf gelesen und ihr Inhalt (SHA-256 der
+   gelesenen Bytes) mit dem zuletzt gedeuteten verglichen: Ist er gleich, kommt
+   dasselbe Objekt zurück; sonst wird gedeutet wie bisher. Es gibt damit keinen
    veralteten Treffer — nicht nach einem Schreiben an der Ablage vorbei, nicht
    nach einem Wiederherstellen, nicht bei gleicher Größe oder Zeit.
 
    Das Objekt ist tief eingefroren: Es gehört allen, die es lesen. Wer es
    verändern wollte, scheitert laut. Wer einen eigenen, veränderbaren Wert
-   braucht, liest mit get / getWithMetadata wie bisher.
+   braucht, liest ohne die Angabe wie bisher.
 
    Begrenzt auf einen Anteil der Heapgrenze (Größe der Dateien); der am längsten
    unbenutzte Eintrag fällt heraus, ein Wert über der halben Grenze wird nicht
@@ -307,6 +307,8 @@ const geteilt = new Map();
 let geteiltBytes = 0;
 let geteiltTreffer = 0;
 const geteiltGrenze = () => GETEILT.grenzeBytes ?? Math.round(v8.getHeapStatistics().heap_size_limit * GETEILT.anteil);
+/** Die Grenze in Bytes (Größe auf der Platte) — auch für den geteilten Stand in bestand.mjs. */
+export const geteiltGrenzeBytes = geteiltGrenze;
 const geteiltVergessen = (datei) => {
   const e = geteilt.get(datei);
   if (e) { geteilt.delete(datei); geteiltBytes -= e.bytes; }
@@ -325,7 +327,7 @@ function tiefEinfrieren(x) {
 
 /**
  * @param {string} datei
- * @returns {Promise<{umschlag: any, inhalt: string}|null>}
+ * @returns {Promise<{umschlag: any, inhalt: string, bytes: number}|null>}
  */
 async function umschlagLesenGeteilt(datei) {
   let roh;
@@ -345,7 +347,7 @@ async function umschlagLesenGeteilt(datei) {
   }
   geteiltVergessen(datei);
   const umschlag = umschlagAusText(roh.toString("utf8"), datei);
-  if (umschlag.typ !== "json") return { umschlag, inhalt };
+  if (umschlag.typ !== "json") return { umschlag, inhalt, bytes: roh.length };
   tiefEinfrieren(umschlag);
   const eintrag = { inhalt, bytes: roh.length, umschlag };
   const grenze = geteiltGrenze();
@@ -434,26 +436,22 @@ function dateiStore(name) {
     },
 
     /**
+     * Mit { type: "json", geteilt: true } geteilt gelesen (siehe oben): bei unverändertem Inhalt der Datei dasselbe, tief
+     * eingefrorene Objekt, dazu `inhalt` (SHA-256 der gelesenen Bytes; gleich = gleicher Wert samt Metadaten) und `bytes`
+     * (Größe der Datei). Ohne die Angabe wie bisher ein eigener, veränderbarer Wert.
      * @param {string} schluessel
-     * @param {{type?: string}} [opts]
-     * @returns {Promise<{data:any, metadata:object, etag:string}|null>}
+     * @param {{type?: string, geteilt?: boolean}} [opts]
+     * @returns {Promise<{data:any, metadata:object, etag:string, inhalt?:string, bytes?:number}|null>}
      */
     async getWithMetadata(schluessel, opts) {
+      if (opts && opts.geteilt === true && opts.type === "json") {
+        const g = await umschlagLesenGeteilt(pfad(schluessel));
+        if (!g) return null;
+        const ug = g.umschlag;
+        return { data: inForm(ug, opts), metadata: ug.metadata || {}, etag: ug.etag, inhalt: g.inhalt, bytes: g.bytes };
+      }
       const u = await umschlagLesen(pfad(schluessel));
       return u ? { data: inForm(u, opts), metadata: u.metadata || {}, etag: u.etag } : null;
-    },
-
-    /**
-     * Wie getWithMetadata(…, { type: "json" }), aber geteilt (siehe oben): Bei unverändertem Inhalt der Datei dasselbe,
-     * tief eingefrorene Objekt. `inhalt`: SHA-256 der gelesenen Bytes (gleich = gleicher Wert samt Metadaten).
-     * @param {string} schluessel
-     * @returns {Promise<{data:any, metadata:object, etag:string, inhalt:string}|null>}
-     */
-    async getGeteilt(schluessel) {
-      const g = await umschlagLesenGeteilt(pfad(schluessel));
-      if (!g) return null;
-      const u = g.umschlag;
-      return { data: inForm(u, { type: "json" }), metadata: u.metadata || {}, etag: u.etag, inhalt: g.inhalt };
     },
 
     /**

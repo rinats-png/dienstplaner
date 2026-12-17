@@ -45,6 +45,8 @@ import { verknuepfungenMerken } from "./personenverknuepfung.mjs";
 import { unterRaumsperre, sperreGehalten, sperrKontext, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT } from "./raumsperre.mjs";
 import { LESEN_BELEGT, LESEGRENZE, raumGroesse } from "./lesegrenze.mjs";
 import { createHash, randomBytes } from "node:crypto";
+import { geteiltGrenzeBytes } from "./ablage.mjs";
+import { festMerken } from "./fest.mjs";
 import v8 from "node:v8";
 import { schreibKontext } from "./schreibkontext.mjs";
 import { wirkungsbeginnFestschreiben } from "./schichtmodell-sperre.mjs";
@@ -416,7 +418,9 @@ async function rohLesen(store, raum, versuch, kritisch, mitEtag = false, nurKern
     /* W150: gleichzeitig, begrenzt; eingetragen in der Reihenfolge des Verzeichnisses wie vorher. */
     const gelesen = await begrenztGleichzeitig(blobs, async (b) => {
       if (mitEtag) {
-        const r = await versuch(`Scherbe ${b.key}`, () => store.getWithMetadata(b.key, { type: "json" }), null);
+        /* Geteilt (ablage.mjs): derselbe Wert und ETag; bei unverändertem Inhalt der Datei ohne erneutes Deuten.
+           In diesem Modus werden die gelesenen Scherben ohnehin tief eingefroren (zusammenbauen). */
+        const r = await versuch(`Scherbe ${b.key}`, () => store.getWithMetadata(b.key, GETEILT_LESEN), null);
         const s = r ? r.data : null;
         return { s, etag: s && r && typeof r.etag === "string" && r.etag ? r.etag : null };
       }
@@ -553,6 +557,101 @@ async function mitLesecache(store, raum, einmal) {
     if (gilt(undefined) && marke === await markeJetzt()) jeAblage.set(store, { marke, wert });
   }
   return erg;
+}
+
+/* ---------------------------------------------------------------------------
+   Geteilter Stand zum Lesen (bestandLesenGeteilt)
+
+   Das Laden der Oberfläche las bei jedem Aufruf Kern und alle Monate neu und
+   deutete sie neu — je Anfrage die Arbeit für den ganzen Bestand, auch wenn
+   sich seit dem letzten Aufruf nichts geändert hat. Hier wird bei JEDEM
+   Aufruf die Platte gelesen (ablage.mjs, geteilt: Inhalt je Datei als
+   SHA-256 geprüft); sind Kern und alle Monate inhaltsgleich mit dem zuletzt
+   zusammengesetzten Stand dieses Raums, kommt dasselbe Ergebnis zurück.
+
+   - Dieselbe Klammer wie das strenge Lesen ohne Sperre (lesen): Kern,
+     Journal, Inhalt, Journal, Kern. Statt der Standnummer wird der ganze
+     Inhalt des Kerns verglichen (Stand und Zeit stehen darin) — strenger,
+     nie schwächer.
+   - Alles Ungewöhnliche geht den bisherigen Weg (lesen, streng) mit seinen
+     Ergebnissen und Fehlern: liegendes Journal, Altform, kein Raum, eine
+     verschwundene oder unlesbare Datei, ein Kern, der sich bewegt, eine
+     Ablage ohne geteiltes Lesen.
+   - Das Ergebnis ist tief eingefroren und gehört allen Lesern. Nur für Wege,
+     die nichts daran verändern (die Antwort von GET /api/bestand).
+   - Begrenzt wie das geteilte Lesen der Ablage (Größe auf der Platte); der am
+     längsten unbenutzte Stand fällt heraus.
+   --------------------------------------------------------------------------- */
+
+/** So liest die Ablage geteilt (ablage.mjs). Eine Ablage, die das nicht kennt, liefert kein `inhalt` — dann gilt der bisherige Weg. */
+const GETEILT_LESEN = Object.freeze({ type: "json", geteilt: true });
+const geteiltGelesen = (g) => !!g && typeof g.inhalt === "string" && Number.isFinite(g.bytes) && !!g.data;
+/** raum → { marke, erg, bytes }, in der Reihenfolge der letzten Benutzung. */
+const GETEILTER_STAND = new Map();
+let geteilterStandBytes = 0;
+const geteilterStandVergessen = (raum) => {
+  const e = GETEILTER_STAND.get(raum);
+  if (e) { GETEILTER_STAND.delete(raum); geteilterStandBytes -= e.bytes; }
+};
+/** Nur für Prüfungen. */
+export function geteilterStandLeeren() { GETEILTER_STAND.clear(); geteilterStandBytes = 0; }
+/** Nur für Prüfungen und Messung: Zahl der gemerkten Stände. */
+export const geteilterStandZahl = () => GETEILTER_STAND.size;
+
+/** Ein Durchgang; null = nicht auf diesem Weg (der Aufrufer liest wie bisher), "nochmal" = der Kern hat sich bewegt. */
+async function geteiltEinmal(store, raum) {
+  const kernLesen = () => store.getWithMetadata(kernSchluessel(raum), GETEILT_LESEN);
+  const k1 = await kernLesen();
+  if (!geteiltGelesen(k1) || await journalLesen(store, raum)) return null;
+  const kern = await kernLesen();
+  if (!geteiltGelesen(kern)) return null;
+  const { blobs } = await store.list({ prefix: `scherbe:${raum}:` });
+  const gelesen = await begrenztGleichzeitig(blobs, (b) => store.getWithMetadata(b.key, GETEILT_LESEN));
+  if (gelesen.some((g) => !geteiltGelesen(g))) return null;
+  if (await journalLesen(store, raum)) return null;
+  const k2 = await kernLesen();
+  if (!geteiltGelesen(k2)) return null;
+  if (k1.inhalt !== kern.inhalt || kern.inhalt !== k2.inhalt) return "nochmal";
+  const marke = createHash("sha256").update(JSON.stringify([kern.inhalt, blobs.map((b, i) => [b.key, gelesen[i].inhalt])])).digest("hex");
+  const alt = GETEILTER_STAND.get(raum);
+  if (alt && alt.marke === marke) {
+    GETEILTER_STAND.delete(raum);
+    GETEILTER_STAND.set(raum, alt);
+    return alt.erg;
+  }
+  geteilterStandVergessen(raum);
+  const erg = await zusammenbauen({ kern, alt: null, scherben: new Map(blobs.map((b, i) => [b.key, gelesen[i].data])), etags: null }, raum, true);
+  tiefEinfrieren(erg);
+  /* Fest (lib/fest.mjs): jeder Betrieb und seine Feldwerte — Sicht und Versionen dürfen sich dazu Ergebnisse merken. */
+  for (const m of Array.isArray(erg.bestand?.mandanten) ? erg.bestand.mandanten : []) {
+    if (!m || typeof m !== "object") continue;
+    festMerken(m);
+    for (const w of Object.values(m)) festMerken(w);
+  }
+  const bytes = kern.bytes + gelesen.reduce((a, g) => a + g.bytes, 0);
+  const grenze = geteiltGrenzeBytes();
+  if (bytes > grenze) return erg;
+  while (geteilterStandBytes + bytes > grenze && GETEILTER_STAND.size) geteilterStandVergessen(GETEILTER_STAND.keys().next().value);
+  GETEILTER_STAND.set(raum, { marke, erg, bytes });
+  geteilterStandBytes += bytes;
+  return erg;
+}
+
+/**
+ * Der vollständige Bestand, streng gelesen, als geteiltes, tief eingefrorenes Ergebnis (siehe oben). Inhalt, Stand,
+ * Zeit, Urheber und Epoche wie bestandLesenStreng; wo der geteilte Weg nicht gilt, dessen (veränderbares) Ergebnis.
+ * @returns {Promise<object|null>}
+ */
+export async function bestandLesenGeteilt(store, raum) {
+  if (store && typeof store.getWithMetadata === "function" && !sperreGehalten(raum)) {
+    try {
+      for (let n = 0; n < 3; n++) {
+        const erg = await geteiltEinmal(store, raum);
+        if (erg !== "nochmal") { if (erg) return erg; break; }
+      }
+    } catch { /* der bisherige Weg meldet den Fehler in seiner Form */ }
+  }
+  return lesen(store, raum, true);
 }
 
 /**
