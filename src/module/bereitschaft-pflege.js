@@ -16,6 +16,11 @@
                      Tariffassung eine neue Stufe anlegen. Eine Stufe mit
                      Diensten lässt sich nicht entfernen (Server: „Stufe
                      unbekannt“).
+   Zeitraum (17.12.2026): Mit „Bis“ gilt derselbe Dienst für jeden Tag von „am Tag“ bis „Bis“ (höchstens
+                     BEREITSCHAFT_ZEITRAUM_TAGE; eine Woche Bereitschaft ist ein Eintrag statt sieben). Die Maske nennt vorher, wie viele
+                     Tage entstehen und wie viele vorhandene Einträge ersetzt werden, und weist darauf hin, an welchen Tagen die Person
+                     abwesend ist (nur Hinweis, nie eine Sperre; ohne Grund der Abwesenheit). Geschrieben wird wie bisher das eine
+                     Feld bereitschaft; jeder Tag geht einzeln durch die Prüfung des Servers.
    Der Server prüft Rechte (modul-wege.mjs), Form, Monatsabschluss, das
    Zwei-Jahres-Fenster und das wirkende Modul (bereitschaftZusammen).
    Offen (fachlich, nicht Teil dieser Maske): Opt-out (R3), Ruhezeit (R4).
@@ -49,6 +54,55 @@ export function bereitschaftEintragen(m, f, datum) {
   return { bereitschaft: { ...(istObjekt(m && m.bereitschaft) ? m.bereitschaft : {}), [`${f.person}|${datum}`]: e } };
 }
 
+/** Höchstzahl der Tage, die ein Eintrag mit „Bis“ umfasst (eine Eingabe, die versehentlich ein Jahr überspannt, schreibt nichts). */
+export const BEREITSCHAFT_ZEITRAUM_TAGE = 31;
+
+const TAG_FORM = /^\d{4}-\d{2}-\d{2}$/;
+const echterTag = (t) => typeof t === "string" && TAG_FORM.test(t) && new Date(`${t}T12:00:00Z`).toISOString().slice(0, 10) === t;
+const datumKurz = (d) => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`;
+/** Die Tage von … bis … einschließlich (nur gültige Tage, von ≤ bis, höchstens BEREITSCHAFT_ZEITRAUM_TAGE) — oder ein Grund. @param {string} von @param {string} bis */
+export function bereitschaftTage(von, bis) {
+  if (!echterTag(von)) return { grund: "Tag ungültig (JJJJ-MM-TT)." };
+  if (bis === "" || bis === undefined || bis === null || bis === von) return { tage: [von] };
+  if (!echterTag(bis)) return { grund: "„Bis“ ist kein gültiger Tag." };
+  if (bis < von) return { grund: "„Bis“ liegt vor dem Tag der Bereitschaft." };
+  const tage = [];
+  for (let t = new Date(`${von}T12:00:00Z`); t.toISOString().slice(0, 10) <= bis && tage.length <= BEREITSCHAFT_ZEITRAUM_TAGE; t = new Date(t.getTime() + 86400000))
+    tage.push(t.toISOString().slice(0, 10));
+  if (tage.length > BEREITSCHAFT_ZEITRAUM_TAGE) return { grund: `Höchstens ${BEREITSCHAFT_ZEITRAUM_TAGE} Tage in einem Schritt.` };
+  return { tage };
+}
+
+/** Die Tage, an denen die Person laut Betrieb abwesend ist (nur Tage, kein Grund — die Art der Abwesenheit gehört nicht in diese Maske). @param {any} m @param {string} personId @param {string[]} tage */
+export function bereitschaftAbwesendTage(m, personId, tage) {
+  const abw = liste(m && m.abwesenheiten).filter((a) => String(a.personId) === String(personId));
+  return tage.filter((t) => abw.some((a) => typeof a.von === "string" && typeof a.bis === "string" && a.von <= t && a.bis >= t));
+}
+
+/**
+ * Der Dienst für jeden Tag von `datum` bis `bis` — oder ein Grund. Jeder Tag wird wie ein einzelner Eintrag geprüft (gleiche Prüfung
+ * wie der Server); vorhandene Einträge derselben Person an diesen Tagen werden ersetzt (`ersetzt`), nichts anderes ändert sich.
+ * @param {any} m @param {{ person: string, stufe: string, beginn: string, ende: string, inanspruchnahmen: { von: string, bis: string }[] }} f
+ * @param {string} datum @param {string} [bis]
+ * @returns {{ bereitschaft: any, tage: string[], ersetzt: number, abwesend: string[] } | { grund: string }}
+ */
+export function bereitschaftZeitraumEintragen(m, f, datum, bis = "") {
+  const t = bereitschaftTage(datum, bis);
+  if ("grund" in t) return { grund: t.grund };
+  const erste = bereitschaftEintragen(m, f, t.tage[0]);
+  if ("grund" in erste) return erste;
+  const alt = istObjekt(m && m.bereitschaft) ? m.bereitschaft : {};
+  const e = erste.bereitschaft[`${f.person}|${t.tage[0]}`];
+  const neu = { ...alt };
+  let ersetzt = 0;
+  for (const tag of t.tage) {
+    const k = `${f.person}|${tag}`;
+    if (k in alt) ersetzt += 1;
+    neu[k] = JSON.parse(JSON.stringify(e));
+  }
+  return { bereitschaft: neu, tage: t.tage, ersetzt, abwesend: bereitschaftAbwesendTage(m, f.person, t.tage) };
+}
+
 /** Die Dienste nach dem Entfernen eines Eintrags. @param {any} m @param {string} schluessel */
 export function bereitschaftEntfernen(m, schluessel) {
   const neu = { ...(istObjekt(m && m.bereitschaft) ? m.bereitschaft : {}) };
@@ -61,6 +115,7 @@ export function BereitschaftEintragen({ m, datum, schreibe }) {
   const stufen = liste(m && m.bereitschaftStufen);
   const leerF = { person: "", stufe: stufen[0] ? stufen[0].id : "", beginn: "", ende: "", inanspruchnahmen: [] };
   const [f, setF] = useState(leerF);
+  const [bis, setBis] = useState("");
   const [meldung, setMeldung] = useState("");
   const [status, setStatus, warte] = useSpeicherStatus();
   if (!schreibe) return h("p", { style: { margin: 0 } }, `Bereitschaft eintragen: ${NUR_PLANUNG}`);
@@ -72,12 +127,14 @@ export function BereitschaftEintragen({ m, datum, schreibe }) {
   const stufeVon = (id) => stufen.find((s) => s.id === id);
   const stufeGewaehlt = f.stufe && stufeVon(f.stufe) ? f.stufe : (stufen[0] ? stufen[0].id : "");
   const setI = (i, patch) => setF({ ...f, inanspruchnahmen: f.inanspruchnahmen.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
+  /* Vorschau der Wirkung (nur Anzeige): Tage, ersetzte Einträge, Abwesenheit — erst wenn Person, Beginn und Ende gewählt sind. */
+  const wirkung = f.person && f.beginn && f.ende && bis ? bereitschaftZeitraumEintragen(m, { ...f, stufe: stufeGewaehlt }, datum, bis) : null;
   const eintragen = () => {
-    const r = bereitschaftEintragen(m, { ...f, stufe: stufeGewaehlt }, datum);
+    const r = bereitschaftZeitraumEintragen(m, { ...f, stufe: stufeGewaehlt }, datum, bis);
     if ("grund" in r) { setMeldung(r.grund); setStatus(""); return; }
-    setMeldung(""); warte("Bereitschaft eingetragen — wird gespeichert.", m, "bereitschaft", r.bereitschaft);
+    setMeldung(""); warte(r.tage.length > 1 ? `Bereitschaft für ${r.tage.length} Tage eingetragen — wird gespeichert.` : "Bereitschaft eingetragen — wird gespeichert.", m, "bereitschaft", r.bereitschaft);
     schreibe("bereitschaft", r.bereitschaft);
-    setF({ ...leerF, stufe: stufeGewaehlt });
+    setF({ ...leerF, stufe: stufeGewaehlt }); setBis("");
   };
   return h("section", { "aria-label": `Bereitschaft eintragen am ${datum}`, style: { ...RAHMEN, display: "grid", gap: 8, maxWidth: "100%" } },
     h("h4", { style: UEBERSCHRIFT }, `Bereitschaft eintragen am ${datum}`),
@@ -99,6 +156,14 @@ export function BereitschaftEintragen({ m, datum, schreibe }) {
     h("div", { style: ZEILE },
       h("label", { style: FELD }, "Beginn", h("input", { "aria-label": "Beginn", type: "time", value: f.beginn, onChange: (e) => setF({ ...f, beginn: e.target.value }) })),
       h("label", { style: FELD }, "Ende", h("input", { "aria-label": "Ende", type: "time", value: f.ende, onChange: (e) => setF({ ...f, ende: e.target.value }) }))),
+    h("label", { style: FELD }, "Bis (letzter Tag, leer = nur dieser Tag)",
+      h("input", { type: "date", min: datum, value: bis, style: EINGABE, onChange: (e) => setBis(e.target.value) })),
+    wirkung && ("grund" in wirkung
+      ? h("p", { role: "note", style: { margin: 0 } }, wirkung.grund)
+      : h("p", { role: "note", style: { margin: 0 } },
+        `Der Dienst gilt für ${wirkung.tage.length} Tage, ${datumKurz(wirkung.tage[0])} bis ${datumKurz(wirkung.tage[wirkung.tage.length - 1])}.`
+        + (wirkung.ersetzt ? ` ${wirkung.ersetzt} vorhandene${wirkung.ersetzt === 1 ? "r Eintrag wird" : " Einträge werden"} ersetzt.` : "")
+        + (wirkung.abwesend.length ? ` Hinweis: Die Person ist an ${wirkung.abwesend.length === 1 ? "diesem Tag" : "diesen Tagen"} abwesend: ${wirkung.abwesend.map(datumKurz).join(", ")}. Der Eintrag wird trotzdem gespeichert.` : ""))),
     f.inanspruchnahmen.map((x, i) => h("div", { key: i, style: ZEILE },
       h("label", { style: FELD }, `Inanspruchnahme ${i + 1} von`, h("input", { type: "time", value: x.von, onChange: (e) => setI(i, { von: e.target.value }) })),
       h("label", { style: FELD }, `Inanspruchnahme ${i + 1} bis`, h("input", { type: "time", value: x.bis, onChange: (e) => setI(i, { bis: e.target.value }) })),
