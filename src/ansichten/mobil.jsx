@@ -54,7 +54,7 @@ import { PlanWoche } from "../komponenten/uebersichten-3.jsx";
 import { planWoche, wocheAb } from "../komponenten/uebersichten-daten.js";
 import { standHinweis } from "../lib/entwurfsansicht.js";
 import { offeneGesuche, gesuchVorbei, abwesendHinweis, anfragenAnMich, gegenseiteStand } from "../lib/tauschgesuche.js";
-import { TauschAnfragenAnDich } from "./tauschboerse.jsx";
+import { TauschAnfragenAnDich, TauschFrageTelefon, TauschStandTelefon } from "./tauschboerse.jsx";
 
 /* „Fest eingeplant“ (WP-I7 Teil 7): sichtbarer Text, keine Aktion; nur an eigenen Einteilungen (Kennzeichen des Servers, anheftungen.jsx). */
 const MFest = () => (
@@ -461,19 +461,11 @@ export function MPlan({ sitz, akt, oeffnen, startTag, startGenutzt }) {
               : gewaehlt.t.quelle === "extern" ? "Nicht beschäftigt." : gewaehlt.t.quelle === "entwurf" ? "Noch nicht veröffentlicht." : "Kein Dienst."}</div>}
             {da && (
               <div style={{ display: "grid", gap: 10 }}>
-                {gesuch ? (<>
-                  <div className="th-frage">Für diesen Tag steht dein Tauschgesuch in der Tauschbörse.</div>
-                  <Btn kind="quiet" className="th-aktion" onClick={() => { akt.zieheAntragZurueck(gesuch.id); setGewaehlt(null); }}>
-                    Tauschgesuch zurücknehmen</Btn>
-                </>) : gewaehlt.datum < heute() ? null : gewaehlt.frage ? (<>
-                  <div className="th-frage" role="alert">Tauschgesuch veröffentlichen? Es ist sofort sichtbar: Alle im Betrieb, auch
-                    aus anderen Bereichen, sowie Planung und Leitung sehen deinen Namen und diesen Tag. Du kannst es zurücknehmen,
-                    solange es offen ist.</div>
-                  <Btn kind="primary" className="th-aktion" onClick={() => { akt.tauschAusPlan(gewaehlt.datum); setGewaehlt(null); }}>
-                    Jetzt veröffentlichen</Btn>
-                  <button type="button" ref={abbrechen} className="btn btn-quiet th-aktion"
-                    onClick={() => setGewaehlt({ datum: gewaehlt.datum, t: gewaehlt.t })}>Abbrechen</button>
-                </>) : (
+                {gesuch ? (
+                  <TauschStandTelefon m={m} gesuch={gesuch} akt={akt} fertig={() => setGewaehlt(null)} />
+                ) : gewaehlt.datum < heute() ? null : gewaehlt.frage ? (
+                  <TauschFrageTelefon sitz={sitz} akt={akt} gewaehlt={gewaehlt} setGewaehlt={setGewaehlt} abbrechenRef={abbrechen} />
+                ) : (
                 <Btn kind="primary" style={{ height: 50, borderRadius: "var(--v4-r-gross)", fontSize: 15.5 }}
                   onClick={() => setGewaehlt({ ...gewaehlt, frage: true })}>
                   Tausch für diesen Tag suchen</Btn>)}

@@ -68,6 +68,67 @@ export function TauschAnfragenAnDich({ sitz, akt, mobil = false }) {
 }
 
 /* ==========================================================================
+   TAUSCH AM TELEFON (mobil.jsx, Mein Plan → Tag → „Tausch für diesen Tag suchen“)
+   Wie am Rechner (Tauschbörse, Fenster „Tauschgesuch“) wählt die Person optional eine Gegenseite. Ohne Auswahl entsteht das offene
+   Gesuch für alle (akt.tauschAusPlan); mit Auswahl derselbe Tauschantrag wie am Rechner (akt.stelleAntrag): Der Server prüft
+   Rolle, Betrieb und Regelwerk, setzt die Antwort der Gegenseite auf „offen“ und benachrichtigt sie. Die Auswahl ist nur eine
+   Anzeige — entschieden wird serverseitig.
+   ========================================================================== */
+const hatId = (x) => x !== undefined && x !== null && x !== "";
+/** Personen, die als Gegenseite am Telefon zur Wahl stehen: dieselbe Auswahl wie am Rechner. */
+export const tauschPartnerKandidaten = (m, ich, tag) => (m.personen || [])
+  .filter((p) => String(p.id) !== String(ich.id) && imDienst(p, tag) && p.imSchichtdienst !== false)
+  .sort((a, b) => `${a.nachname} ${a.vorname}`.localeCompare(`${b.nachname} ${b.vorname}`, "de"));
+/** Sendet den Tausch für `datum`: ohne Gegenseite als offenes Gesuch, mit Gegenseite als Tauschantrag an sie. */
+export function tauschSenden(akt, m, ich, datum, partnerId) {
+  if (!hatId(partnerId)) return akt.tauschAusPlan(datum);
+  return akt.stelleAntrag({ typ: "tausch", von: datum, bis: datum, dienstId: personTag(m, ich, datum).dienstId,
+    partnerId, text: "", interessenten: [] });
+}
+const personName = (m, id) => { const p = (m.personen || []).find((x) => String(x.id) === String(id)); return p ? `${p.vorname} ${p.nachname}` : "der anderen Person"; };
+
+/** Rückfrage vor dem Senden: Auswahl der Gegenseite, Text je nach Auswahl, „Senden“ und „Abbrechen“. */
+export function TauschFrageTelefon({ sitz, akt, gewaehlt, setGewaehlt, abbrechenRef }) {
+  const m = sitz.mandant, ich = sitz.person;
+  const darfWaehlen = darf(sitz, "req.create") && ich.imSchichtdienst !== false;
+  const kandidaten = darfWaehlen ? tauschPartnerKandidaten(m, ich, gewaehlt.datum) : [];
+  const partnerId = kandidaten.some((p) => String(p.id) === String(gewaehlt.partnerId)) ? gewaehlt.partnerId : null;
+  return (<>
+    {hatId(partnerId)
+      ? <div className="th-frage" role="alert">Tauschanfrage an {personName(m, partnerId)} senden? Nur diese Person (und die Planung) sieht deinen
+        Namen und diesen Tag. Sie sagt zu oder ab; sagt sie zu, entscheidet danach die Planung. Du kannst die Anfrage zurücknehmen,
+        solange sie offen ist.</div>
+      : <div className="th-frage" role="alert">Tauschgesuch veröffentlichen? Es ist sofort sichtbar: Alle im Betrieb, auch
+        aus anderen Bereichen, sowie Planung und Leitung sehen deinen Namen und diesen Tag. Du kannst es zurücknehmen,
+        solange es offen ist.</div>}
+    {kandidaten.length > 0 && (
+      <Field label="Tauschpartner (optional)" hint="Ohne Auswahl sieht das Gesuch der ganze Betrieb.">
+        <Sel value={hatId(partnerId) ? String(partnerId) : ""} style={{ minHeight: 46 }}
+          onChange={(e) => setGewaehlt({ ...gewaehlt, partnerId: (kandidaten.find((p) => String(p.id) === e.target.value) || {}).id ?? null })}>
+          <option value="">— offenes Gesuch für alle —</option>
+          {kandidaten.map((p) => <option key={p.id} value={String(p.id)}>{p.nachname}, {p.vorname}</option>)}
+        </Sel></Field>)}
+    <Btn kind="primary" className="th-aktion" onClick={() => { tauschSenden(akt, m, ich, gewaehlt.datum, partnerId); setGewaehlt(null); }}>
+      {hatId(partnerId) ? "Anfrage senden" : "Jetzt veröffentlichen"}</Btn>
+    <button type="button" ref={abbrechenRef} className="btn btn-quiet th-aktion"
+      onClick={() => setGewaehlt({ datum: gewaehlt.datum, t: gewaehlt.t })}>Abbrechen</button>
+  </>);
+}
+
+/** Stand des eigenen Tauschs für den Tag: offenes Gesuch in der Börse oder Anfrage an eine benannte Gegenseite. */
+export function TauschStandTelefon({ m, gesuch, akt, fertig }) {
+  const mitPartner = hatId(gesuch.partnerId);
+  const stand = gesuch.partnerAntwort === "zugestimmt" ? "Sie oder er hat zugestimmt, die Planung entscheidet."
+    : gesuch.partnerAntwort === "abgelehnt" ? "Sie oder er hat abgelehnt." : "Die Antwort steht noch aus.";
+  return (<>
+    <div className="th-frage">{mitPartner ? `Für diesen Tag hast du ${personName(m, gesuch.partnerId)} um einen Tausch gebeten. ${stand}`
+      : "Für diesen Tag steht dein Tauschgesuch in der Tauschbörse."}</div>
+    <Btn kind="quiet" className="th-aktion" onClick={() => { akt.zieheAntragZurueck(gesuch.id); fertig(); }}>
+      {mitPartner ? "Tauschanfrage zurücknehmen" : "Tauschgesuch zurücknehmen"}</Btn>
+  </>);
+}
+
+/* ==========================================================================
    TAUSCHBÖRSE — offene Gesuche ohne festen Partner
    ========================================================================== */
 export function Tauschboerse({ sitz, akt }) {

@@ -78,8 +78,13 @@ describe("Befund 3: Tauschgesuch", () => {
   it("der Knopf im Tagesblatt veröffentlicht nicht selbst, sondern fragt mit Angabe der Sichtbarkeit nach", () => {
     const q = lies("src/ansichten/mobil.jsx");
     expect(q).toMatch(/onClick=\{\(\) => setGewaehlt\(\{ \.\.\.gewaehlt, frage: true \}\)\}>\s*Tausch für diesen Tag suchen/);
-    expect(q.split("akt.tauschAusPlan(")).toHaveLength(2);
-    expect(q).toMatch(/Alle im Betrieb, auch\s+aus anderen Bereichen, sowie Planung und Leitung sehen deinen Namen und diesen Tag/);
+    /* Seit der Wahl einer Gegenseite am Telefon steht die Rückfrage samt Aufruf im Baustein TauschFrageTelefon (tauschboerse.jsx):
+       mobil.jsx ruft die Veröffentlichung nicht selbst auf, der Baustein genau einmal. */
+    const baustein = lies("src/ansichten/tauschboerse.jsx");
+    expect(q.split("akt.tauschAusPlan(")).toHaveLength(1);
+    expect(baustein.split("akt.tauschAusPlan(")).toHaveLength(2);
+    expect(q).toContain("<TauschFrageTelefon ");
+    expect(baustein).toMatch(/Alle im Betrieb, auch\s+aus anderen Bereichen, sowie Planung und Leitung sehen deinen Namen und diesen Tag/);
   });
   it("„Anliegen“: Zurücknehmen nur am eigenen offenen Gesuch, auch wenn es hinter acht anderen Anträgen läge", () => {
     const alte = Array.from({ length: 9 }, (_, i) => ({ ...antrag(`g${i}`, "mitarbeiter", "abwesenheit", "genehmigt"), erstellt: "2026-11-03" }));
