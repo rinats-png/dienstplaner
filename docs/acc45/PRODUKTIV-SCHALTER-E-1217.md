@@ -58,11 +58,11 @@ Keine ist über die Umgebung schaltbar; jede Aktivierung wäre eine Codeänderun
 | `LOESCHWIRKUNG_FREIGEGEBEN` (`regelregister.mjs`), `LOESCHUNG_DURCH_VERTRAGSENDE` (`vertragsstatus.mjs`), `ARCHIV_ENTFERNEN_FREIGEGEBEN` (`branchenmodule.mjs`) | Löschweg: rechtliche Prüfung (F23, R1.5, E7c, 7d) und Betreiberentscheidung offen; für Regelregister und Vertragsende zusätzlich die harte Bedingung der Hashkettenverankerung (Review W210 M1) nicht erfüllt |
 | `CENTRIC_LOESCHBUCH` (Umgebungsschalter, kein Löschweg) | Berichtigung 17.12.2026 (Phase E): Die Bedingung W210 M1 betrifft das Regelregister und die Vertragsdatensätze, nicht das Löschbuch; dieses ist außerhalb der Ablage verankert (`LOESCHBUCH-AKTIVIERUNG-1217.md` Abschnitt 5.1). Offen bleiben Auslieferung des Stands mit der Prüfung `loeschbuch`, Prüfung der echten Ablage und die Betreiberentscheidung zu R1.5, E7c und 7d (Abschnitt 5.5 dort) |
 | `PLANHISTORIE_FREIGEGEBEN` (`planhistorie.mjs`) | Ablage historischer Pläne mit Personenbezug; Aufbewahrungsfrist (24 Monate) nur vorläufig, Freigabe der Aufbewahrung offen (IMP-7, Entscheidung 13.12.2026, 1B); Löschbuch-Art `planhistorie` ist gebaut und wirkt erst mit `CENTRIC_LOESCHBUCH=true` nach einer Wiederherstellung (vor dem Speichern empfohlen). Offen: Rechtsgrundlage, Frist und Auskunftsweg nach `IMP-7-PLANHISTORIE.md` §3 Punkt 3, danach Codeänderung und Auslieferung (kein Umgebungsschalter); Voraussetzung `CENTRIC_IMPORT_AKTIV` und `CENTRIC_IMPORT_PLANMUSTER` |
-| `VERFALL_FESTSTELLUNG_AN` (`urlaubskonto.mjs`) | Festgestellter Urlaubsverfall mit Rechtsfolge für Beschäftigte; Betreiberauftrag 13.12.2026: bis zur gesonderten Freigabe aus |
+| `VERFALL_FESTSTELLUNG_AN` (`urlaubskonto.mjs`) | seit dem Nachtrag unten an (Betreiberfreigabe 17.12.2026); Rechtsprüfung der Voraussetzungen steht aus |
 | `VORGABEN_BETRIEBSRAT_LESEN` (`vorgaben.mjs`), `BR_ENTWURF_VERBERGEN` (`planfreigabe.mjs`) | Betriebsratsrechte und Mitbestimmung (§ 87 BetrVG, H-32); rechtliche Rückmeldung steht aus. Beide ändern Rechte der Vertretung |
 | `MITWIRKUNG_HINWEIS_AUSGEBEN` (`plan-mitteilungen.mjs`) | Wortlaut der Kennzeichnung (KI-VO, Mitbestimmung) ist Gegenstand der offenen Rechtsfragen 1 bis 5 in `P18-KI-KENNZEICHNUNG-RECHTSPRUEFUNG.md`; die Mitwirkungszahl wird im Verlauf bereits festgehalten |
-| `GENEHMIGT_DURCH_ZEITABLAUF` (`klaerungsbericht.mjs`) | hängt an `CENTRIC_KORREKTUR_KLAERUNGSFRIST` (gesperrt, N-05 b, R4.1 bis R4.5) |
-| `GOVERNANCE_AN`, `NACHRICHTENWERKSTATT_AN`, `GUTACHTEN_AN` | vom Auftrag als nicht zu aktivieren benannt (Governance-Blatt, F5, F18) |
+| `GENEHMIGT_DURCH_ZEITABLAUF` (`klaerungsbericht.mjs`) | bleibt `false`: kein Sperrschalter, sondern die Zusicherung „kein Zeitablauf genehmigt“ (Betreiberentscheidung N-05 a); nichts im Code liest sie als Freigabe. Die Klärungsfrist selbst ist über `CENTRIC_KORREKTUR_KLAERUNGSFRIST` einschaltbar (Nachtrag unten) |
+| `GOVERNANCE_AN`, `NACHRICHTENWERKSTATT_AN`, `GUTACHTEN_AN` | seit dem Nachtrag unten an (Betreiberfreigabe 17.12.2026); je Betrieb bleiben Hauptschalter, Pause, Mitbestimmungsfrage und Funktionsschalter F5 bzw. F18 maßgeblich |
 | `RECHENPOOL_FREIGABE = "vorläufig, FREIGABE OFFEN"` (`planer-rechenpool.mjs`) | Kennzeichen, kein Schalter; die Grenzwerte des Planer-Rechenpools gelten bis zur Messung auf der Zielhardware als vorläufig |
 
 ## Tabelle 4: Test-, Notfall- und Einmalschalter (nicht zu aktivieren)
@@ -89,3 +89,27 @@ CENTRIC_ALARM_ANMELDEBREMSE=true
 ```
 
 Alle übrigen Schalter dieses Berichts erst nach der jeweils genannten Vorbedingung.
+
+## Nachtrag 17.12.2026 (Phase E, Auslieferungsauftrag): blockierte Funktionen
+
+Auftrag des Betreibers: Funktionen, die nur ein Schalter oder eine Konstante sperrt, produktiv nutzbar machen; offene rechtliche Entscheidungen
+und fehlende Zusatznachweise sind kein Ausschlussgrund, Berechtigungen, Mandantentrennung, Datenschutz und Integrität bleiben Teil der Funktionen.
+
+| Funktion | Stand | Änderung | `.env` (Container danach neu erzeugen) | Rückweg |
+|---|---|---|---|---|
+| Zeitmodell 2 für neue Stempel | einschaltbar | keine; Rücksprungnachweis `zeitmodell-ruecksprung` grün gegen die Bilder `006029bd`, `ad832920`, `517993ca` | `CENTRIC_ZEITMODELL=2`, `CENTRIC_ZEITMODELL_SEIT=<Tag der Umstellung, JJJJ-MM-TT>` | Zeilen entfernen; Stempel mit Modell 2 bleiben gespeichert und lesbar; nie auf ein Bild vor `517993ca` zurück |
+| Plausibilität der Gerätezeit | einschaltbar, wirkt nur mit Zeitmodell 2 | keine | `CENTRIC_ZEIT_PLAUSIBILITAET=true` | Zeile entfernen |
+| Geltungsbereich Betriebsrat serverseitig | einschaltbar, Wirkung sofort für alle Betriebe | keine | `CENTRIC_BR_GELTUNG_SERVER=true` (Vorbereitungs- und Aggregationsschalter laufen bereits) | Zeile entfernen; festgelegte Einräumungen bleiben gespeichert |
+| Governance-Blatt, Nachrichten-Werkstatt, Plan-Gutachten | an | Konstanten auf `true` | keine | Code-Rückweg (Konstante, Auslieferung) oder je Betrieb Funktionsschalter F5, F18 und Pause |
+| Klärungsfrist und Klärungsbericht | einschaltbar, Wirkung sofort für alle Betriebe | keine | `CENTRIC_KORREKTUR_KLAERUNGSFRIST=true`, `CENTRIC_KLAERUNGSBERICHT=true` | Zeilen entfernen; Klärungsfälle bleiben Prüffälle |
+| Einsatzauswertung und Nachweise verlängerter Einsätze | einschaltbar | keine | `CENTRIC_EINSATZ_AUSWERTUNG=true` | Zeile entfernen; Nachweise bleiben in ihrer Ablage |
+| Berichtigung nach Art. 16 DSGVO (Branchenmodule) | einschaltbar | keine | `CENTRIC_BERICHTIGUNG_NACHTRAG=true` | Ausschalten macht gespeicherte Nachträge unwirksam (Original sichtbar), erneutes Einschalten stellt sie wieder her; deshalb nicht wieder ausschalten |
+| Urlaubsverfall | an | `VERFALL_FESTSTELLUNG_AN = true`; Voraussetzungen (`verfallPruefen`) werden jetzt im Schreibweg geprüft; Knopf „Verfall feststellen“ je Posten | keine | Storno mit Grund je Eintrag; Code-Rückweg über die Konstante |
+| Kontaktformular | serverseitig einschaltbar | keine | `CENTRIC_KONTAKTFORMULAR=true`, `CENTRIC_KONTAKT_POSTFACH=<Postfach>`, SMTP wie übrige Mails | Zeile entfernen (404); Website- und Caddy-Schritte siehe `E10-KONTAKTFORMULAR.md` |
+
+Wirkungen im Einzelnen: Zeitmodell 2 ergänzt nur neue Stempel um Felder (Zone, Kalendertage, Zeitpunkte); bestehende Stempel, abgeschlossene Monate und Konten werden nicht neu gerechnet, ein Stempel folgt dem Modell seines Beginns;
+die Plausibilität markiert auffällige Gerätezeiten zur Prüfung, nie eine Absage, und die Oberfläche zeigt Beschäftigten den Informationstext „Uhrprüfung beim Stempeln“.
+Der Geltungsbereich Betriebsrat nimmt Zugängen der Vertretung ohne Person ohne eindeutige Einräumung (Einheit oder „ALLE“) die Einzelpersonendaten; die Leitung legt die
+Einräumung danach je Zugang unter Team > Personal fest. Die Klärungsfrist sperrt den gewöhnlichen Betreiberweg für Anträge in eigener Sache (409 `BETREIBERWEG_GESPERRT`,
+nur Notweg Datenrettung ohne Genehmigung); abgeschlossene Monate werden nicht neu gerechnet. Die Kontaktformular-Einschaltung wirkt erst mit Caddy-Route und Website-Bau
+mit `CENTRIC_WEBSITE_KONTAKT=server`.
