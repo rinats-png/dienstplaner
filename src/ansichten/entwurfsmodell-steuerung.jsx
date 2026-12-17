@@ -52,7 +52,8 @@ export const ENTWURFSMODELL_TEXTE = Object.freeze({
 });
 
 const T = ENTWURFSMODELL_TEXTE;
-const RAHMEN = { padding: 22, fontSize: 13.5, color: C.dim, lineHeight: 1.55, maxWidth: 760, overflowWrap: "anywhere", display: "grid", gap: 18 };
+/* Funktion statt Konstante: C wird beim Umschalten auf Dunkel ausgetauscht (farben.js), ein Wert beim Laden bliebe hell. */
+const rahmen = () => ({ padding: 22, fontSize: 13.5, color: C.dim, lineHeight: 1.55, maxWidth: 760, overflowWrap: "anywhere", display: "grid", gap: 18 });
 const FELD = { width: "100%", maxWidth: 520 };
 const text = (w) => (typeof w === "string" ? w : "");
 const tag = (iso) => { try { return typeof iso === "string" && iso ? fDatum(iso.slice(0, 10)) : ""; } catch { return ""; } };
@@ -97,7 +98,7 @@ function Karte({ sitz, akt, m, leitung }) {
   return (
     <Card style={{ marginBottom: 20 }}>
       <CardHead right={<Pill tone={lage.aktiv ? "ok" : undefined}>{lage.aktiv ? T.an : T.aus}</Pill>}>{T.titel}</CardHead>
-      <div style={RAHMEN}>
+      <div style={rahmen()}>
         <div>{T.einfuehrung}</div>
         {!leitung && <div role="status">{T.keinePlanung}</div>}
         {meldung && <div role="status" style={{ color: C.text, fontWeight: 600 }}>{meldung}</div>}

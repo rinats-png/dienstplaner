@@ -494,7 +494,7 @@ test.describe("Bedienbarkeit Tablet und Desktop: Messung", () => {
 });
 
 /* Branchenmodule (Betrieb): die Testumgebung der Module (e2e/module-testumgebung.mjs, eigener Server, Räume je Breite; die zwölf Module stehen
-   nur dort auf „vorläufig“). Der Raum der Bedienprüfung (1280x800) wird hier nur gemessen und mit den zehn Modulen ohne Zusatzangaben
+   nur dort auf „vorläufig“). Der Messraum (1280x800, getrennt vom Raum der Bedienprüfung) wird hier gemessen und mit den zehn Modulen ohne Zusatzangaben
    eingeschaltet; Wachbuch und Objektbericht bleiben ausgeschaltet (sie verlangen eine dokumentierte Grundlage). Kein eigener Lade-Haken. */
 const U = moduleUmgebung();
 test.describe("Bedienbarkeit Branchenmodule", () => {
@@ -504,9 +504,9 @@ test.describe("Bedienbarkeit Branchenmodule", () => {
     "Bereitschaftsdienst und Rufbereitschaft mit Anrechnung", "Rotationen", "Pflegequalifikationen", "Bereichs- und Wachabteilungsplanung", "Kontischichtmodelle mit Stufenversatz"];
   for (const t of THEMEN) {
     test(`M1 Branchenmodule ${t.thema}: Betrieb bei Tablet hoch, Tablet quer und Desktop`, async ({ page }) => {
-      test.skip(!U || !U.bedienung, "Testumgebung der Module nicht gestartet (fremder Container)");
+      test.skip(!U || !U.messung, "Testumgebung der Module nicht gestartet (fremder Container)");
       await themaWaehlen(page, t);
-      await anmeldenMitCode(page, U.bedienung["1280x800"].codes.leitung);
+      await anmeldenMitCode(page, U.messung["1280x800"].codes.leitung);
       const funde = [];
       const bereich = page.getByRole("region", { name: "Branchenmodule", exact: true });
       await breiteSetzen(page, BREITEN[1]);

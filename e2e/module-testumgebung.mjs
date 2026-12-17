@@ -99,12 +99,14 @@ export async function moduleTestumgebungStarten({ versatz, weg, projekte = MODUL
   const bereichRaeume = Object.fromEntries(EIGENER_BEREICH_PROJEKTE.map((p) => [p, moduleRaum(p, "abnahme-pflege-bereich")]));
   const bedienRaeume = Object.fromEntries(BEDIEN_BREITEN.map((p) => [p, moduleRaum(p, "abnahme-pflege-bereich-bedienung")]));
   const nutzerRaeume = Object.fromEntries(NUTZER_LAEUFE.map((p) => [p, moduleRaum(p, "abnahme-pflege-bereich-nutzer")]));
+  /* Eigener Raum der Bedienbarkeitsmessung (e2e/bedienbarkeit-messung.spec.mjs): sie schaltet Module ein; im Raum der Bedienprüfung käme ihr Lauf der Prüfung zuvor. */
+  const messRaeume = Object.fromEntries(BEDIEN_BREITEN.map((p) => [p, moduleRaum(p, "abnahme-pflege-bereich-messung")]));
   const umg = moduleServerUmgebung({ daten, dist, admin, pfeffer, versatz });
   const seedEnv = { ...umg };
   delete seedEnv[MARKER_VAR];
   const geheim = await mkdtemp(path.join(tmpdir(), "centric-e2e-modulcodes-")); weg.push(geheim);
   const codedatei = path.join(geheim, "codes.json");
-  execFileSync(process.execPath, [path.join(WURZEL, "e2e", "module-seed.mjs"), codedatei, ...Object.values(raeume), ...Object.values(restRaeume), ...Object.values(abnahmeRaeume), ...Object.values(pflegeRaeume), ...Object.values(geteiltRaeume), ...Object.values(funktionRaeume), ...Object.values(postenRaeume), ...Object.values(rotationRaeume), ...Object.values(bedienRaeume), ...Object.values(nutzerRaeume), ...Object.values(bereichRaeume)], { cwd: WURZEL, env: seedEnv, stdio: "ignore" });
+  execFileSync(process.execPath, [path.join(WURZEL, "e2e", "module-seed.mjs"), codedatei, ...Object.values(raeume), ...Object.values(restRaeume), ...Object.values(abnahmeRaeume), ...Object.values(pflegeRaeume), ...Object.values(geteiltRaeume), ...Object.values(funktionRaeume), ...Object.values(postenRaeume), ...Object.values(rotationRaeume), ...Object.values(bedienRaeume), ...Object.values(nutzerRaeume), ...Object.values(messRaeume), ...Object.values(bereichRaeume)], { cwd: WURZEL, env: seedEnv, stdio: "ignore" });
   const codes = JSON.parse(readFileSync(codedatei, "utf8"));
   const srv = spawn(process.execPath, moduleServerArgumente(), { cwd: WURZEL, stdio: ["ignore", "ignore", "pipe"], env: umg });
   let fehlerLog = "";
@@ -118,7 +120,7 @@ export async function moduleTestumgebungStarten({ versatz, weg, projekte = MODUL
     if (!da) throw new Error("Testserver der Module startet nicht" + (fehlerLog ? `: ${fehlerLog.split("\n").find((z) => /Error|Fehler/.test(z)) || ""}`.slice(0, 200) : ""));
     const je = (rs) => Object.fromEntries(Object.entries(rs).map(([p, r]) => [p, { raum: r, codes: codes[r] }]));
     const umgebung = { basis: MODULE_BASIS, raeume: je(raeume), rest: je(restRaeume), abnahme: je(abnahmeRaeume), abnahmePflege: je(pflegeRaeume), abnahmeGeteilt: je(geteiltRaeume), eigenerBereich: je(bereichRaeume),
-      abnahmeFunktion: je(funktionRaeume), abnahmePosten: je(postenRaeume), abnahmeRotation: je(rotationRaeume), bedienung: je(bedienRaeume), nutzer: je(nutzerRaeume) };
+      abnahmeFunktion: je(funktionRaeume), abnahmePosten: je(postenRaeume), abnahmeRotation: je(rotationRaeume), bedienung: je(bedienRaeume), nutzer: je(nutzerRaeume), messung: je(messRaeume) };
     process.env[MODULE_UMGEBUNG_VAR] = JSON.stringify(umgebung);
     return { umgebung, aufraeumen };
   } catch (x) {
