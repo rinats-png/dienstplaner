@@ -374,7 +374,7 @@ selbst aufrufen, wird nicht verfolgt; dafür steht die Klasse der aufrufenden Fu
   (auf die Auswahl beschränkt), `istNachfolger`, `schreibvorgangMerken` (Vermerk im Arbeitsspeicher, `put-vermerk.mjs`);
   seit C2 `teilwegAuswahl`, `bestandLesenAuswahlStreng`, `teilwegTeile` und `teileSchreiben` (mit Parität).
 - **K, nur Kern** (bleibt ganz): `archivAngleichen`, `archivFehler`, `archivGeaendert`, `aufgabenOhnePlatzhalter`,
-  `austrittFehler`, `letzteLeitungFehler`, `austrittProtokollZeilen`, `bestandDienstartOrtFehler`, `bestandFachkraftquoteFehler` (seit 17.12.2026: Mindestanteil Fachkräfte je Dienstart, 0 bis 100 %, `fachkraftquote.mjs`), `bestandGrenzenFehler`,
+  `austrittFehler`, `letzteLeitungFehler`, `austrittProtokollZeilen`, `bestandDienstartOrtFehler`, `bestandFachkraftquoteFehler` (seit 17.12.2026: Mindestanteil Fachkräfte je Dienstart, 0 bis 100 %, `fachkraftquote.mjs`), `bestandKontoregelnFehler` (seit 17.12.2026: Kontogrenzen warn/hart, `kontogrenzen.mjs`), `bestandGrenzenFehler`,
   `bestandKleingruppeFehler`, `bestandRufmerkerFehler`, `bestandRuhezeitFehler`, `bestandStandorteFehler`,
   `bestandTarifbindungFehler`, `betriebslisteAendernPruefen`, `betriebsratKontenZeilen`, `dienstartenAngleichen`,
   `dienstartenFehler`, `eigenerMandant`, `einheitenBedarfAngleichen`, `einheitenBedarfFehler`,
