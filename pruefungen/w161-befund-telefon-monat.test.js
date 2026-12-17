@@ -41,8 +41,9 @@ function lage() {
     ...(rolle === "betriebsrat" && person === null ? { einheit: "ALLE" } : {}) }).mandanten[0];
   return { m0, ma, sicht };
 }
+/* Seit 17.12.2026 beginnt der Name mit dem sichtbaren Text („1 F · 01.11.: …“, pruefungen/telefon-messung-nachtrag.mjs); der Teil ab dem Datum ist unverändert. */
 const label = (html, tag) => {
-  const re = new RegExp(`aria-label="${tag.slice(8, 10)}\\.${tag.slice(5, 7)}\\.: ([^"]*)"`);
+  const re = new RegExp(`aria-label="(?:[^"·]* · )?${tag.slice(8, 10)}\\.${tag.slice(5, 7)}\\.: ([^"]*)"`);
   const t = re.exec(html);
   return t && t[1];
 };

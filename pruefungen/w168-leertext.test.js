@@ -54,8 +54,9 @@ function lage({ austritt, eintritt, freigaben } = {}) {
 }
 const zeige = (m, ma) => render(h(MOB.MPlan, { sitz: { rolle: "kunde", mandant: m, person: m.personen.find((p) => p.id === ma.id) },
   akt: new Proxy({}, { get: () => () => {} }), oeffnen() {} }));
+/* Seit 17.12.2026 beginnt der Name mit dem sichtbaren Text („1 F · 01.11.: …“, pruefungen/telefon-messung-nachtrag.mjs); der Teil ab dem Datum ist unverändert. */
 const monatsLabel = (html, tag) => {
-  const t = new RegExp(`aria-label="${tag.slice(8, 10)}\\.${tag.slice(5, 7)}\\.: ([^"]*)"`).exec(html);
+  const t = new RegExp(`aria-label="(?:[^"·]* · )?${tag.slice(8, 10)}\\.${tag.slice(5, 7)}\\.: ([^"]*)"`).exec(html);
   return t && t[1];
 };
 
