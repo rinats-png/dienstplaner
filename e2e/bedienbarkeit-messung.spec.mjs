@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { test, expect, geheZu, anmeldenMitCode } from "./hilfen.mjs";
 import { BETREIBER_VAR } from "./umgebung.mjs";
 import { abnahmeHeute, versatzMs } from "./zeitbasis.mjs";
+import { moduleUmgebung } from "./module-testumgebung.mjs";
 import { produktivAn } from "./produktiv-schalter.mjs";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
 import { personenAngleichen } from "../server/lib/gestalt.mjs";
@@ -490,4 +491,54 @@ test.describe("Bedienbarkeit Tablet und Desktop: Messung", () => {
       });
     }
   });
+});
+
+/* Branchenmodule (Betrieb): die Testumgebung der Module (e2e/module-testumgebung.mjs, eigener Server, Räume je Breite; die zwölf Module stehen
+   nur dort auf „vorläufig“). Der Raum der Bedienprüfung (1280x800) wird hier nur gemessen und mit den zehn Modulen ohne Zusatzangaben
+   eingeschaltet; Wachbuch und Objektbericht bleiben ausgeschaltet (sie verlangen eine dokumentierte Grundlage). Kein eigener Lade-Haken. */
+const U = moduleUmgebung();
+test.describe("Bedienbarkeit Branchenmodule", () => {
+  test.use({ baseURL: U ? U.basis : undefined });
+  test.describe.configure({ timeout: 300_000 });
+  const OHNE_ANGABEN = ["Objektbezogene Posten", "Anlagenbindung", "Maschinenqualifikationen", "Geteilte Dienste", "Funktionsdienste",
+    "Bereitschaftsdienst und Rufbereitschaft mit Anrechnung", "Rotationen", "Pflegequalifikationen", "Bereichs- und Wachabteilungsplanung", "Kontischichtmodelle mit Stufenversatz"];
+  for (const t of THEMEN) {
+    test(`M1 Branchenmodule ${t.thema}: Betrieb bei Tablet hoch, Tablet quer und Desktop`, async ({ page }) => {
+      test.skip(!U || !U.bedienung, "Testumgebung der Module nicht gestartet (fremder Container)");
+      await themaWaehlen(page, t);
+      await anmeldenMitCode(page, U.bedienung["1280x800"].codes.leitung);
+      const funde = [];
+      const bereich = page.getByRole("region", { name: "Branchenmodule", exact: true });
+      await breiteSetzen(page, BREITEN[1]);
+      await schritt(funde, "module einschalten", async () => {
+        await geheZu(page, "Betrieb");
+        await expect(bereich).toBeVisible({ timeout: 20000 });
+        for (const name of OHNE_ANGABEN) {
+          const knopf = bereich.getByRole("article", { name, exact: true }).getByRole("button", { name: "Einschalten", exact: true });
+          if (await knopf.count()) { await knopf.click(); await expect(knopf).toHaveCount(0, { timeout: 15000 }).catch(() => {}); }
+        }
+      }, page);
+      for (const b of BREITEN) {
+        await breiteSetzen(page, b);
+        await neuLaden(page);
+        await schritt(funde, `module @ ${b.id}`, async () => {
+          await geheZu(page, "Betrieb");
+          await expect(bereich).toBeVisible({ timeout: 20000 });
+          await bereich.scrollIntoViewIfNeeded();
+          await messen(page, b, "betrieb-branchenmodule", funde);
+          const oberflaechen = bereich.getByRole("region");
+          const n = await oberflaechen.count();
+          const zeilen = await bereich.getByRole("article").count();
+          if (zeilen < 12 || n < 5) funde.push(`[module @ ${b.id}] zu wenig gemessen: ${zeilen} Modulzeilen, ${n} Oberflächen`);
+          for (let i = 0; i < n; i++) {
+            const o = oberflaechen.nth(i);
+            const name = (await o.getAttribute("aria-label")) || `oberflaeche-${i}`;
+            await o.scrollIntoViewIfNeeded();
+            await messen(page, b, `modul-${name.toLowerCase().replace(/[^a-zäöüß0-9]+/g, "-").slice(0, 40)}`, funde);
+          }
+        }, page);
+      }
+      expect(funde, `Branchenmodule ${t.thema}`).toEqual([]);
+    });
+  }
 });

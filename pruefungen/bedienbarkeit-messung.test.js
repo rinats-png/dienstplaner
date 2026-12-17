@@ -149,6 +149,11 @@ describe("Aufbau der Messspec", () => {
     for (const k of ["leitung-monatsklaerung", "leitung-freigabemodell-ausgefuellt", "ausfall-ergebnis", "aenderungen", "plan-nachtrag", "hinweise-", "altplan-vorschau", "leitung-betrieb"])
       expect(SPEC, k).toContain(k);
   });
+  it("sie misst die Branchenmodule in der Testumgebung der Module (zwölf Zeilen, Oberflächen), ohne eigenen Lade-Haken", () => {
+    expect(SPEC).toContain("moduleUmgebung()");
+    expect(SPEC).toContain("betrieb-branchenmodule");
+    expect(SPEC).toMatch(/zeilen < 12 \|\| n < 5/);
+  });
   it("sie prüft Dialoge (Fokusfalle, Escape, Fokus zurück, kleine Höhe), Eingaben, Navigation und PWA (Manifest, Offline-Hinweis)", () => {
     for (const k of ["dialogProbe", "KLEIN", "Anmeldung @", "person-hinzufuegen-fehler", "seitenleiste-offen", "W1 Manifest", "W2 Offline-Hinweis"])
       expect(SPEC, k).toContain(k);
