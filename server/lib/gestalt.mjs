@@ -440,7 +440,8 @@ export function* erfassungPauseFehlerSchritte(bestand, vorher = null) {
       const k = ks[z], e = mE[k];
       if (!e || typeof e !== "object" || Array.isArray(e)) continue;
       if (e.pause === undefined || e.pause === null) continue;                             // keine Angabe: Pause der Dienstart
-      if (a && Object.hasOwn(a, k) && stabil(a[k]) === stabil(e)) continue;                  // Alteintrag, unverändert
+      /* Dasselbe Objekt wie gespeichert ist unverändert, ohne den Text zu bauen (der Vergleich darunter ergäbe gleich). */
+      if (a && Object.hasOwn(a, k) && (a[k] === e || stabil(a[k]) === stabil(e))) continue;  // Alteintrag, unverändert
       const tag = String(k).split("|")[1] || "";
       const pause = pauseAngabe(e.pause);
       /* N-14c-3: Eine Uhrzeit, die keine HH:MM ist (\"8:00\"), ließ pauseZuLang unten stillschweigend aus; mit Pausenangabe nicht mehr.

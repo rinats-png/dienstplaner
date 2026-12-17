@@ -215,3 +215,95 @@ describe("Schreibweg liest die Monate geteilt (segmente)", () => {
     expect(await vermerk(raum)).toBe(await vermerk(raum2));
   });
 });
+
+describe("geteilter Stand über einen neuen Kern hinweg", () => {
+  it("unberührte Monatsfelder bleiben dieselben Objekte, berührte nicht; der Inhalt ist immer der des strengen Lesens", async () => {
+    const raum = raumNeu();
+    await B.bestandSchreiben(store, raum, bestand(), { durch: "Prüfung" });
+    const eins = await B.bestandLesenGeteilt(store, raum);
+    /* Nur der Kern ändert sich (ein Antrag). */
+    const neu = JSON.parse(JSON.stringify(eins.bestand));
+    neu.mandanten[0].anfragen = [{ id: "r1", personId: "p1", typ: "abwesenheit", status: "offen" }];
+    expect((await B.bestandSchreiben(store, raum, neu, { durch: "Prüfung", erwarteterStand: eins.stand })).ok).toBe(true);
+    const zwei = await B.bestandLesenGeteilt(store, raum);
+    expect(zwei).not.toBe(eins);
+    expect(zwei.bestand.mandanten[0]).not.toBe(eins.bestand.mandanten[0]);
+    expect(zwei.bestand.mandanten[0].anfragen.length).toBe(1);
+    expect(zwei.bestand.mandanten[0].abweichungen).toBe(eins.bestand.mandanten[0].abweichungen);
+    expect(zwei.bestand.mandanten[0].erfassung).toBe(eins.bestand.mandanten[0].erfassung);
+    expect(JSON.stringify(zwei.bestand)).toBe(JSON.stringify((await B.bestandLesenStreng(store, raum)).bestand));
+    /* Ein Monat ändert sich: Das berührte Feld ist ein neues Objekt mit dem neuen Inhalt. */
+    const neu2 = JSON.parse(JSON.stringify(zwei.bestand));
+    neu2.mandanten[0].abweichungen["p2|2026-11-11"] = "F";
+    expect((await B.bestandSchreiben(store, raum, neu2, { durch: "Prüfung", erwarteterStand: zwei.stand })).ok).toBe(true);
+    const drei = await B.bestandLesenGeteilt(store, raum);
+    expect(drei.bestand.mandanten[0].abweichungen).not.toBe(zwei.bestand.mandanten[0].abweichungen);
+    expect(drei.bestand.mandanten[0].abweichungen["p2|2026-11-11"]).toBe("F");
+    expect(zwei.bestand.mandanten[0].abweichungen["p2|2026-11-11"]).toBe(undefined);
+    expect(JSON.stringify(drei.bestand)).toBe(JSON.stringify((await B.bestandLesenStreng(store, raum)).bestand));
+    /* Ein Monat entfällt ganz (Scherbe gelöscht): nichts Altes bleibt stehen. */
+    const neu3 = JSON.parse(JSON.stringify(drei.bestand));
+    delete neu3.mandanten[0].abweichungen["p2|2026-12-01"];
+    expect((await B.bestandSchreiben(store, raum, neu3, { durch: "Prüfung", erwarteterStand: drei.stand })).ok).toBe(true);
+    const vier = await B.bestandLesenGeteilt(store, raum);
+    expect("p2|2026-12-01" in vier.bestand.mandanten[0].abweichungen).toBe(false);
+    expect(JSON.stringify(vier.bestand)).toBe(JSON.stringify((await B.bestandLesenStreng(store, raum)).bestand));
+  });
+
+  it("zwei Betriebe im Raum: Monatsfelder werden nie über Betriebe hinweg übernommen", async () => {
+    const raum = raumNeu();
+    const b = bestand();
+    b.mandanten.push({ id: "m2", name: "Zwei", personen: [person("q1")], abweichungen: { "q1|2026-10-05": "N" }, erfassung: {}, anfragen: [] });
+    await B.bestandSchreiben(store, raum, b, { durch: "Prüfung" });
+    const eins = await B.bestandLesenGeteilt(store, raum);
+    const neu = JSON.parse(JSON.stringify(eins.bestand));
+    neu.mandanten[1].abweichungen["q1|2026-10-05"] = "F";
+    neu.mandanten.reverse();                              // andere Reihenfolge der Betriebe im Kern
+    expect((await B.bestandSchreiben(store, raum, neu, { durch: "Prüfung", erwarteterStand: eins.stand })).ok).toBe(true);
+    const zwei = await B.bestandLesenGeteilt(store, raum);
+    const streng = await B.bestandLesenStreng(store, raum);
+    expect(JSON.stringify(zwei.bestand)).toBe(JSON.stringify(streng.bestand));
+    const m1 = zwei.bestand.mandanten.find((m) => m.id === "m1"), m2 = zwei.bestand.mandanten.find((m) => m.id === "m2");
+    expect(m1.abweichungen).toBe(eins.bestand.mandanten[0].abweichungen);
+    expect(m2.abweichungen["q1|2026-10-05"]).toBe("F");
+    expect(Object.keys(m2.abweichungen)).toEqual(["q1|2026-10-05"]);
+  });
+
+  it("Monatseinträge im Kern selbst (Altform eines Felds): nichts wird übernommen, der Inhalt stimmt", async () => {
+    const raum = raumNeu();
+    await B.bestandSchreiben(store, raum, bestand(), { durch: "Prüfung" });
+    const eins = await B.bestandLesenGeteilt(store, raum);
+    /* An der Anwendung vorbei: ein Eintrag ohne Monat steht im Kern (er gehört zu keiner Scherbe). */
+    const neu = JSON.parse(JSON.stringify(eins.bestand));
+    neu.mandanten[0].abweichungen["ohne-tag"] = "F";
+    expect((await B.bestandSchreiben(store, raum, neu, { durch: "Prüfung", erwarteterStand: eins.stand })).ok).toBe(true);
+    const zwei = await B.bestandLesenGeteilt(store, raum);
+    const streng = await B.bestandLesenStreng(store, raum);
+    expect(JSON.stringify(zwei.bestand)).toBe(JSON.stringify(streng.bestand));
+    expect(zwei.bestand.mandanten[0].abweichungen["ohne-tag"]).toBe("F");
+  });
+});
+
+describe("Größe des Bestands als JSON (jsonBytes)", () => {
+  it("dieselbe Zahl wie Buffer.byteLength(JSON.stringify(…)) — für den geteilten Stand aus gemerkten Teilen, sonst gerechnet", async () => {
+    const raum = raumNeu();
+    const b = bestand({ notiz: "Größe ä ö ü ß € 😀 \u2028 \" \\ /", leer: {}, liste: [], zahl: 1.5e-7, nichts: null, wahr: true, "schlüssel ä": { "tief€": [1, "ä", null, { x: [] }] } });
+    b.mandanten.push({ id: "m2", name: "Zwei", personen: [], abweichungen: {}, anfragen: [] });
+    b.oben = { "ä": "ü" };
+    await B.bestandSchreiben(store, raum, b, { durch: "Prüfung" });
+    const soll = async () => Buffer.byteLength(JSON.stringify((await B.bestandLesenStreng(store, raum)).bestand), "utf8");
+    const eins = await B.bestandLesenGeteilt(store, raum);
+    expect(B.jsonBytes(eins.bestand)).toBe(await soll());
+    expect(B.jsonBytes(eins.bestand)).toBe(await soll());                       // aus dem Gemerkten
+    const neu = JSON.parse(JSON.stringify(eins.bestand));
+    neu.mandanten[0].anfragen = [{ id: "r1", text: "ä".repeat(50) }];
+    neu.mandanten[0].abweichungen["p1|2026-10-07"] = "N";
+    expect((await B.bestandSchreiben(store, raum, neu, { durch: "Prüfung", erwarteterStand: eins.stand })).ok).toBe(true);
+    const zwei = await B.bestandLesenGeteilt(store, raum);
+    expect(B.jsonBytes(zwei.bestand)).toBe(await soll());
+    /* Nicht fest (veränderbar, mit undefined und Datum): gerechnet wie bisher. */
+    for (const x of [{ a: undefined, b: [undefined, () => 1], c: new Date(0), mandanten: [{ id: "x", f: undefined }] }, { mandanten: "kein Feld" }, [], "text", 5, null])
+      expect(B.jsonBytes(x)).toBe(Buffer.byteLength(JSON.stringify(x), "utf8"));
+    expect(() => B.jsonBytes(undefined)).toThrow();
+  });
+});

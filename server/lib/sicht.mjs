@@ -29,7 +29,7 @@ import { SBV_FELD, VORURLAUB_FELD } from "./urlaubsanspruch.mjs";
 import { meldendePerson } from "./krankmeldung.mjs";
 import { RUNDENKOPF, nichtUebernommenNormal } from "./selbstplanung.mjs";
 import { BEFUND_KATALOG } from "./bestaetigungen.mjs";
-import { istEntwurfstag, laufenderTag, entwurfVerbergenFuer } from "./planfreigabe.mjs";
+import { istEntwurfstag, laufenderTag, entwurfVerbergenFuer, entwurfstagPruefer } from "./planfreigabe.mjs";
 import { betrifftEntwurf } from "./entwurfsmitteilung.mjs";
 import { moduleinstellungenSicht } from "./branchenmodule.mjs";
 import { vorgabenBetriebsratSicht, VORGABEN_BETRIEBSRAT_LESEN } from "./vorgaben.mjs";
@@ -761,21 +761,23 @@ const R = (fn) => ({ art: REDUZIERT, fn });
      eingeschaltet ist (planfreigabe.mjs). Sonst bliebe nach dem Ausrollen kein
      Einsatz mehr sichtbar. */
 export { laufenderTag, freigegebeneMonate } from "./planfreigabe.mjs";
-/* Für einen festen Betrieb (lib/fest.mjs) hängt das Ergebnis nur am Betrieb und am laufenden Tag — nicht an der Person:
-   einmal gerechnet, für alle Beschäftigten desselben Stands und Tags dasselbe (eingefrorene, feste) Ergebnis. */
+/* Die Regel je Tag wird einmal je Aufruf aufbereitet (planfreigabe.mjs entwurfstagPruefer), nicht je Eintrag. Für einen
+   festen Plan (lib/fest.mjs) hängt das Ergebnis nur an ihm und an der Kennung der Regel (Freigabe, freigegebene Monate,
+   heute) — nicht an der Person: einmal gerechnet, für alle Beschäftigten dasselbe (eingefrorene, feste) Ergebnis. */
 const PLAN_OHNE_ENTWURF = new WeakMap();
 function planOhneEntwurf(w, ctx) {
   if (!istObj(w)) return {};
   if (!ctx.entwurfVerbergen) return w;
-  const fest = istFest(w) && istFest(ctx.betrieb);
-  if (fest) {
-    const g = PLAN_OHNE_ENTWURF.get(w);
-    if (g && g.betrieb === ctx.betrieb && g.tag === ctx.laufenderTag) return g.erg;
-  }
   /* Eine Entscheidung für Server und Oberfläche: planfreigabe.mjs (istEntwurfstag).
      Ein Eintrag ohne gültigen Tag gilt dort als Entwurf und fällt weg. */
-  const erg = Object.fromEntries(Object.entries(w).filter(([k]) => !istEntwurfstag(ctx.betrieb, schluesselTag(k), ctx.laufenderTag)));
-  if (fest) PLAN_OHNE_ENTWURF.set(w, { betrieb: ctx.betrieb, tag: ctx.laufenderTag, erg: festMerken(Object.freeze(erg)) });
+  const regel = entwurfstagPruefer(ctx.betrieb, ctx.laufenderTag);
+  const kennung = istFest(w) ? regel.kennung() : null;
+  if (kennung !== null) {
+    const g = PLAN_OHNE_ENTWURF.get(w);
+    if (g && g.kennung === kennung) return g.erg;
+  }
+  const erg = Object.fromEntries(Object.entries(w).filter(([k]) => !regel.istEntwurf(schluesselTag(k))));
+  if (kennung !== null) PLAN_OHNE_ENTWURF.set(w, { kennung, erg: festMerken(Object.freeze(erg)) });
   return erg;
 }
 

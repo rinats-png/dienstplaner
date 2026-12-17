@@ -97,8 +97,30 @@ export function entwurfVerbergenFuer(m, rolle, brVerbergen = BR_ENTWURF_VERBERGE
  * @param {string} [heute]  JJJJ-MM-TT, Vorgabe: heute in Berlin
  */
 export function istEntwurfstag(m, tag, heute = laufenderTag()) {
-  if (!planFreigabeAktiv(m)) return false;
-  if (typeof tag !== "string" || !TAG_FORM.test(tag)) return true;
-  if (tag <= heute) return false;
-  return !freigegebeneMonate(m).has(tag.slice(0, 7));
+  return entwurfstagPruefer(m, heute).istEntwurf(tag);
+}
+
+/**
+ * Die Entscheidung von istEntwurfstag für EINEN Betrieb und EIN „heute“, vorab aufbereitet — für viele Tage desselben
+ * Betriebs (die Sicht des Plans) wird die Freigabe nur einmal gelesen. `istEntwurf(tag)` ist die eine Regel (istEntwurfstag
+ * ruft sie). `kennung()` nennt alles, wovon sie abhängt: ob die Freigabe wirkt, die freigegebenen Monate, heute. Gleiche
+ * Kennung heißt gleiche Entscheidung für jeden Tag; kommt eine Eingabe hinzu, gehört sie in die Kennung.
+ * @param {any} m  der Betrieb
+ * @param {string} [heute]  JJJJ-MM-TT, Vorgabe: heute in Berlin
+ * @returns {{ istEntwurf: (tag: any) => boolean, kennung: () => string }}
+ */
+export function entwurfstagPruefer(m, heute = laufenderTag()) {
+  const aktiv = planFreigabeAktiv(m);
+  /** @type {Set<string> | null} */
+  let monate = null;
+  const freigegeben = () => { if (!monate) monate = freigegebeneMonate(m); return monate; };
+  return {
+    istEntwurf(tag) {
+      if (!aktiv) return false;
+      if (typeof tag !== "string" || !TAG_FORM.test(tag)) return true;
+      if (tag <= heute) return false;
+      return !freigegeben().has(tag.slice(0, 7));
+    },
+    kennung: () => JSON.stringify([aktiv, aktiv ? [...freigegeben()].sort() : [], heute]),
+  };
 }

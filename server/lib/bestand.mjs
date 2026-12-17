@@ -46,7 +46,7 @@ import { unterRaumsperre, sperreGehalten, sperrKontext, SPERRE_ZEITGRENZE, SPERR
 import { LESEN_BELEGT, LESEGRENZE, raumGroesse } from "./lesegrenze.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import { geteiltGrenzeBytes } from "./ablage.mjs";
-import { festMerken } from "./fest.mjs";
+import { festMerken, istFest } from "./fest.mjs";
 import v8 from "node:v8";
 import { schreibKontext } from "./schreibkontext.mjs";
 import { wirkungsbeginnFestschreiben } from "./schichtmodell-sperre.mjs";
@@ -621,6 +621,7 @@ async function geteiltEinmal(store, raum) {
   }
   geteilterStandVergessen(raum);
   const erg = await zusammenbauen({ kern, alt: null, scherben: new Map(blobs.map((b, i) => [b.key, gelesen[i].data])), etags: null }, raum, true);
+  const teile = monatsfelderUebernehmen(erg, kern.data, gelesen.map((g) => g.data), alt ? alt.teile : null);
   tiefEinfrieren(erg);
   /* Fest (lib/fest.mjs): jeder Betrieb und seine Feldwerte — Sicht und Versionen dürfen sich dazu Ergebnisse merken. */
   for (const m of Array.isArray(erg.bestand?.mandanten) ? erg.bestand.mandanten : []) {
@@ -632,10 +633,74 @@ async function geteiltEinmal(store, raum) {
   const grenze = geteiltGrenzeBytes();
   if (bytes > grenze) return erg;
   while (geteilterStandBytes + bytes > grenze && GETEILTER_STAND.size) geteilterStandVergessen(GETEILTER_STAND.keys().next().value);
-  GETEILTER_STAND.set(raum, { marke, erg, bytes });
+  GETEILTER_STAND.set(raum, { marke, erg, bytes, teile });
   geteilterStandBytes += bytes;
   return erg;
 }
+
+/* Ein neuer Stand, in dem sich nur der Kern oder einzelne Monate geändert haben: Die zusammengesetzten Monatsfelder eines
+   Betriebs (zusammensetzen: Kernanteil des Felds, darüber die Scherben des Betriebs in ihrer Folge) hängen nur an diesen
+   Eingaben. Sind die Scherben des Betriebs DIESELBEN Objekte wie beim vorigen Stand (geteilt gelesen: gleicher Inhalt der
+   Datei) und trägt der Kern in dem Feld beide Male nichts bei, ist das Ergebnis inhaltsgleich — dann wird das vorige
+   (feste) Objekt übernommen, und was sich Sicht und Versionen dazu gemerkt haben, gilt weiter. Sonst bleibt das neu
+   zusammengesetzte. Vor dem Einfrieren aufrufen. Ergebnis: die Angaben dieses Stands für den nächsten Vergleich. */
+function monatsfelderUebernehmen(erg, kernDaten, scherbenListe, vorher) {
+  const teile = new Map();
+  const neu = erg && erg.bestand && Array.isArray(erg.bestand.mandanten) ? erg.bestand.mandanten : [];
+  const imKern = kernDaten && Array.isArray(kernDaten.mandanten) ? kernDaten.mandanten : [];
+  const ohneBeitrag = (w) => w === undefined || w === null
+    || (typeof w === "object" && !Array.isArray(w) && Object.keys(w).length === 0);
+  for (let i = 0; i < neu.length; i++) {
+    const m = neu[i], k = imKern[i];
+    /* Nur ein Betrieb mit eigener, im Raum eindeutiger Kennung, den zusammensetzen neu gebaut hat (m !== k). */
+    if (!m || typeof m !== "object" || !k || typeof k !== "object" || m === k || typeof m.id !== "string" || !m.id || teile.has(m.id)
+      || neu.some((x, j) => j !== i && x && typeof x === "object" && x.id === m.id)) continue;
+    const scherben = scherbenListe.filter((sch) => sch && sch.mandantId === m.id);
+    const leer = new Set(MONATSFELDER.filter((feld) => ohneBeitrag(k[feld])));
+    const alt = vorher ? vorher.get(m.id) : null;
+    const gleicheScherben = !!alt && alt.scherben.length === scherben.length && scherben.every((sch, j) => sch === alt.scherben[j]);
+    const felder = {};
+    for (const feld of MONATSFELDER) {
+      const w = m[feld];
+      if (!Object.hasOwn(m, feld) || !w || typeof w !== "object" || Array.isArray(w)) continue;
+      if (gleicheScherben && leer.has(feld) && alt.leer.has(feld) && alt.felder[feld]) m[feld] = alt.felder[feld];
+      felder[feld] = m[feld];
+    }
+    teile.set(m.id, { scherben, leer, felder });
+  }
+  return teile;
+}
+
+/**
+ * Buffer.byteLength(JSON.stringify(bestand), "utf8") — dieselbe Zahl. Für einen geteilten Stand (feste Betriebe und
+ * Feldwerte, lib/fest.mjs) aus den je Feldwert gemerkten Größen zusammengezählt, statt bei jedem neuen Stand den ganzen
+ * Text zu bauen; alles andere wird gerechnet wie bisher.
+ * @param {any} bestand @returns {number}
+ */
+export function jsonBytes(bestand) {
+  const ganz = () => Buffer.byteLength(JSON.stringify(bestand), "utf8");
+  if (!bestand || typeof bestand !== "object" || Array.isArray(bestand) || !Array.isArray(bestand.mandanten)
+    || !bestand.mandanten.length || !bestand.mandanten.every(istFest)) return ganz();
+  const text = (x) => Buffer.byteLength(JSON.stringify(x), "utf8");
+  /* Ein fester Wert stammt aus gelesenem JSON: keine fehlenden Werte, keine Funktionen, kein toJSON. */
+  const wert = (x) => {
+    if (!istFest(x)) return text(x);
+    let n = JSON_BYTES.get(x);
+    if (n === undefined) { n = text(x); JSON_BYTES.set(x, n); }
+    return n;
+  };
+  /* Objekt als JSON: Klammern, je Eintrag Schlüssel, Doppelpunkt und Wert, dazwischen Kommas. */
+  const objekt = (o, jeWert) => {
+    const ks = Object.keys(o);
+    let n = 2 + Math.max(0, ks.length - 1);
+    for (const k of ks) n += text(k) + 1 + jeWert(o[k], k);
+    return n;
+  };
+  for (const [k, v] of Object.entries(bestand)) if (k !== "mandanten" && (v === undefined || typeof v === "function" || typeof v === "symbol")) return ganz();
+  return objekt(bestand, (v, k) => (k === "mandanten"
+    ? 2 + Math.max(0, v.length - 1) + v.reduce((a, m) => a + objekt(m, wert), 0) : text(v)));
+}
+const JSON_BYTES = new WeakMap();
 
 /**
  * Der vollständige Bestand, streng gelesen, als geteiltes, tief eingefrorenes Ergebnis (siehe oben). Inhalt, Stand,

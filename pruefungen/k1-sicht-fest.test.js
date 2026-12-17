@@ -14,7 +14,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { createHash } from "node:crypto";
 
-let R, T, F, S, SCH;
+let R, T, F, S, SCH, PF;
 const tief = (x) => { if (x && typeof x === "object" && !Object.isFrozen(x)) { Object.freeze(x); for (const k of Object.keys(x)) tief(x[k]); } return x; };
 
 beforeAll(async () => {
@@ -26,6 +26,7 @@ beforeAll(async () => {
   F = await import("../server/lib/fest.mjs");
   S = await import("../server/lib/sicht.mjs");
   SCH = await import("../server/lib/scherben.mjs");
+  PF = await import("../server/lib/planfreigabe.mjs");
 });
 afterAll(() => { vi.useRealTimers(); });
 
@@ -154,5 +155,78 @@ describe("Sicht auf festem Stand = Sicht auf veränderbarer Kopie", () => {
     expect(JSON.stringify(b)).toBe(vorher);
     expect(S.BETRIEB.erfassung[0]).toBe(S.NUR_EIGENE);
     expect(S.BETRIEB.einstempeln[0]).toBe(S.NUR_EIGENE);
+  });
+});
+
+describe("Entwurfstag: vorab aufbereitete Entscheidung (planfreigabe.mjs entwurfstagPruefer)", () => {
+  /* Vergleichsrechnung: istEntwurfstag vor der Änderung, wörtlich. */
+  const wieBisher = (m, tag, heute) => {
+    if (!PF.planFreigabeAktiv(m)) return false;
+    if (typeof tag !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(tag)) return true;
+    if (tag <= heute) return false;
+    return !PF.freigegebeneMonate(m).has(tag.slice(0, 7));
+  };
+  const BETRIEBE = () => [null, undefined, {}, { freigaben: {} }, { freigaben: [] }, { freigaben: { "2026-12": { am: "x" } } },
+    { freigaben: { "2026-12": null, "2027-01": 0, "2027-02": "ja" } }, { freigaben: { "2027-1": true, unsinn: true } },
+    { einstellungen: { planFreigabePflicht: true } }, { einstellungen: { planFreigabePflicht: "true" } },
+    { einstellungen: { planFreigabePflicht: true }, freigaben: { "2027-01": { am: "x" }, "2026-11": { am: "y" } } }];
+  const TAGE = ["2026-12-16", "2026-12-17", "2026-12-18", "2026-12-31", "2027-01-01", "2027-02-10", "2027-03-01", "", "2026-12", "2026-12-1", "unsinn", undefined, null, 20261218];
+
+  it("entscheidet für jeden Betrieb und Tag wie istEntwurfstag bisher", () => {
+    for (const m of BETRIEBE()) for (const heute of ["2026-12-17", "2027-01-15"]) {
+      const pr = PF.entwurfstagPruefer(m, heute);
+      for (const tag of TAGE) {
+        expect(pr.istEntwurf(tag), JSON.stringify([m, tag, heute])).toBe(wieBisher(m, tag, heute));
+        expect(PF.istEntwurfstag(m, tag, heute)).toBe(wieBisher(m, tag, heute));
+      }
+    }
+    expect(PF.istEntwurfstag({ freigaben: { "2026-12": true } }, "2027-01-02")).toBe(true);   // heute aus der (festen) Uhr
+  });
+
+  it("gleiche Kennung nur bei gleicher Entscheidung für alle Tage", () => {
+    const nach = new Map();
+    for (const m of BETRIEBE()) for (const heute of ["2026-12-17", "2027-01-15"]) {
+      const pr = PF.entwurfstagPruefer(m, heute);
+      const bild = JSON.stringify(TAGE.map((t) => pr.istEntwurf(t)));
+      const k = pr.kennung();
+      if (nach.has(k)) expect(nach.get(k), k).toBe(bild);
+      nach.set(k, bild);
+    }
+    expect(PF.entwurfstagPruefer({ freigaben: { "2026-12": 1, "2027-01": 1 } }, "2026-12-17").kennung())
+      .toBe(PF.entwurfstagPruefer({ freigaben: { "2027-01": { am: "z" }, "2026-12": true }, name: "anders" }, "2026-12-17").kennung());
+    expect(PF.entwurfstagPruefer({ freigaben: { "2026-12": 1 } }, "2026-12-17").kennung())
+      .not.toBe(PF.entwurfstagPruefer({ freigaben: { "2026-12": 1 } }, "2026-12-18").kennung());
+  });
+
+  it("die gemerkte Planansicht gilt über einen neuen Kern hinweg, solange Plan und Freigabe gleich sind — sonst neu", () => {
+    const b1 = fest(bestandVon(betrieb()));
+    const m1 = b1.mandanten[0];
+    /* Neuer Kern (andere Anträge), derselbe feste Plan — wie nach einem Schreiben, das keinen Monat berührt. */
+    const m2 = { ...m1, anfragen: tief([{ id: "r9", personId: "c", typ: "abwesenheit", status: "offen" }]) };
+    const b2 = fest({ ...b1, mandanten: [m2] });
+    const m3 = { ...m1, freigaben: tief({ "2026-10": { am: "x" }, "2026-11": { am: "x" }, "2026-12": { am: "x" }, "2027-01": { am: "neu" } }) };
+    const b3 = fest({ ...b1, mandanten: [m3] });
+    const s = sitzung("mitarbeiter", "a");
+    const p1 = R.bestandFuerAntwort(b1, s).mandanten[0].abweichungen;
+    const p2 = R.bestandFuerAntwort(b2, s).mandanten[0].abweichungen;
+    const p3 = R.bestandFuerAntwort(b3, s).mandanten[0].abweichungen;
+    expect(p2).toBe(p1);
+    expect(p3).not.toBe(p1);
+    expect(Object.keys(p3).some((k) => k.endsWith("2027-01-02"))).toBe(true);
+    expect(Object.keys(p1).some((k) => k.endsWith("2027-01-02"))).toBe(false);
+    for (const b of [b1, b2, b3]) expect(JSON.stringify(R.bestandFuerAntwort(b, s))).toBe(JSON.stringify(R.bestandFuerAntwort(JSON.parse(JSON.stringify(b)), s)));
+  });
+});
+
+describe("Pausenprüfung: derselbe gespeicherte Eintrag (gestalt.mjs erfassungPauseFehler)", () => {
+  it("dasselbe Objekt gilt als unverändert wie ein inhaltsgleiches; ein geänderter Eintrag wird weiter geprüft", async () => {
+    const GE = await import("../server/lib/gestalt.mjs");
+    const alt = { start: "06:00", ende: "14:00", pause: 900 };                 // als Altbestand geduldet
+    const vorher = { mandanten: [{ id: "m1", erfassung: { "a|2026-12-01": alt } }] };
+    const mit = (e) => ({ mandanten: [{ id: "m1", erfassung: { "a|2026-12-01": e } }] });
+    expect(GE.erfassungPauseFehler(mit(alt), vorher)).toEqual(GE.erfassungPauseFehler(mit({ ...alt }), vorher));
+    expect(GE.erfassungPauseFehler(mit(alt), vorher)).toBeFalsy();
+    expect(GE.erfassungPauseFehler(mit({ ...alt, pause: 901 }), vorher)).toBeTruthy();
+    expect(GE.erfassungPauseFehler(mit(alt), null)).toBeTruthy();              // ohne gespeicherten Stand: neu, geprüft
   });
 });

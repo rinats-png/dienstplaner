@@ -107,7 +107,7 @@ import { nachgeben, inHaeppchen, jsonStrom, jsonBytesSchritte } from "../lib/nac
 import { ANTWORTPUFFER, antwortPlatzPruefen, jsonGepuffert } from "../lib/antwortpuffer.mjs";
 import { fensterAusAnfrage, sichtImFenster, monatAusSicht, monateDerSicht, FENSTER_ETAG_ENDUNG } from "../lib/lesefenster.mjs";
 import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionenSchritte, sichtBetrieb, beruehrteVersionenSchritte, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen } from "../lib/teilweg.mjs";
-import { bestandLesen, bestandLesenStreng, bestandLesenGeteilt, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
+import { bestandLesen, bestandLesenStreng, bestandLesenGeteilt, jsonBytes, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
   bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten, KORREKTUR_SPEICHER, platzFuerGanzenStand, bestandGrossFuerZweimal, schreibKontext, schreiberBetrieb } from "../lib/bestand.mjs";
 import { geoUrteil, bestandStandorteFehler, bestandDienstartOrtFehler } from "../lib/geo.mjs";
 import { bestandFachkraftquoteFehler } from "../lib/fachkraftquote.mjs";
@@ -357,7 +357,8 @@ function bytesMerken(raum, mit) {
     const alt = raumBytes.get(String(raum));
     /* Stand allein reicht nicht: der Stand „alt“ wechselt nie (Altformat) — deshalb auch die Zeit. */
     if (alt && alt.stand === mit.stand && alt.zeit === mit.zeit) return alt.bytes;
-    return bytesVermerken(raum, mit, Buffer.byteLength(JSON.stringify(mit.bestand), "utf8"));
+    /* jsonBytes (lib/bestand.mjs): dieselbe Zahl; für den geteilten Stand aus gemerkten Teilen. */
+    return bytesVermerken(raum, mit, jsonBytes(mit.bestand));
   } catch { return null; }
 }
 function bytesVermerken(raum, mit, bytes) {
