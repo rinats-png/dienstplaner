@@ -136,7 +136,7 @@
     "pruefung:tarife": "vitest run pruefungen/tarifwerke.test.js",
     "pruefung:demo": "node --import ./werkzeug/betreiber-faktor-vorlauf.mjs pruefungen/demozugang.mjs",
     "pruefung:betreiber": "vitest run pruefungen/rechte-betreiber.test.js",
-    "pruefung:rollen": "vitest run pruefungen/rollenvergabe.test.js pruefungen/rang-austritt-leitung.test.js pruefungen/rollen-ui-sitz.test.js",
+    "pruefung:rollen": "vitest run pruefungen/rollenvergabe.test.js pruefungen/rang-austritt-leitung.test.js pruefungen/rollen-ui-sitz.test.js pruefungen/stammdaten-person.test.js",
     "pruefung:standorte": "vitest run pruefungen/standorte.test.js",
     "pruefung:adressen": "vitest run pruefungen/adressen.test.js",
     "pruefung:accounts": "vitest run pruefungen/accounts.test.js",

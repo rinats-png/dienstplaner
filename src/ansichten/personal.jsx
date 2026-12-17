@@ -28,7 +28,7 @@ import { UrlaubsfristenUebersicht } from "./urlaubsfristen.jsx";
    als stille Vorbelegung (leer; das Datum wird beim Speichern zu null). Wochenstunden und Urlaub sind
    Betriebsvorgaben (Einstellung Sollwochenstunden, 30 Tage) — sichtbar im Formular und mit Hinweis. */
 export const neuePersonFormular = (m) => ({ vorname: "", nachname: "", funktion: "", einheitId: m.einheiten[0].id,
-  wochenstunden: m.einstellungen.sollWochenstunden, urlaubsanspruch: urlaubsReferenz(m), eintritt: "", rolle: "mitarbeiter",
+  wochenstunden: m.einstellungen.sollWochenstunden, urlaubsanspruch: urlaubsReferenz(m), eintritt: "", rolle: "mitarbeiter", personalnummer: "",
   /* Entscheidung 2026-12-12 Nr. 2: Arbeitstage (optional) bestimmen die Vorbelegung des Urlaubsanspruchs, nicht die Wochenstunden. */
   arbeitstage: [], anspruchGeaendert: false });
 
@@ -291,6 +291,8 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
               : `Referenz ${n1(urlaubsReferenz(m))} Tage bei fünf Arbeitstagen — bitte prüfen.`}><Inp type="number" value={f.urlaubsanspruch} onChange={(e) => setF({ ...f, urlaubsanspruch: Number(e.target.value), anspruchGeaendert: true })} /></Field>
             <Field label="Eintritt" hint="Leer lassen, wenn noch offen: Geplant und abgerechnet wird erst ab dem Eintrittsdatum."><Inp type="date" value={f.eintritt} onChange={(e) => setF({ ...f, eintritt: e.target.value })} /></Field>
           </div>
+          <Field label="Personalnummer" hint="Optional. Je Betrieb einmalig; die Lohnausgabe führt die Person damit. Später unter Stammdaten der Person zu ergänzen.">
+            <Inp value={f.personalnummer} maxLength={40} autoComplete="off" onChange={(e) => { setF({ ...f, personalnummer: e.target.value }); setNeuFehler(null); }} /></Field>
           <div>
             <Lab style={{ marginBottom: 8 }}>Arbeitstage (optional — für Urlaubstage und Gutschrift ohne Schichtfolge)</Lab>
             <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }} role="group" aria-label="Arbeitstage">
@@ -321,7 +323,10 @@ export function Personal({ sitz, ym, akt, oeffnePerson, standortId = ALLE_STANDO
                 if (feld) feld.focus();
                 return;
               }
-              akt.neuePerson(f); setNeu(false); setNeuFehler(null); setF({ ...f, vorname: "", nachname: "", funktion: "", eintritt: "", arbeitstage: [], anspruchGeaendert: false, urlaubsanspruch: urlaubsReferenz(m) });
+              /* Bei einer Absage (Eintritt, Personalnummer) bleibt das Blatt mit den Eingaben offen, statt sie zu verwerfen. */
+              const r = akt.neuePerson(f);
+              if (r && r.fehler) { setNeuFehler(r.fehler); return; }
+              setNeu(false); setNeuFehler(null); setF({ ...f, vorname: "", nachname: "", funktion: "", eintritt: "", personalnummer: "", arbeitstage: [], anspruchGeaendert: false, urlaubsanspruch: urlaubsReferenz(m) });
             }}>Hinzufügen</Btn>
           </div>
         </div>

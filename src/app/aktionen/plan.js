@@ -29,6 +29,7 @@ import { schichtmodellPflegeAn } from "../../lib/schichtmodell-schalter.js";
 import { nurVergangenVerwendet } from "../../lib/dienstart-archiv.js";
 import { darfHoechstzahlUeberschreiten } from "../../../server/lib/bestaetigungen.mjs";
 import { behalten } from "../../lib/mitteilungsliste.js";
+import { personalnummerFehler } from "../../lib/stammdaten-person.js";
 
 /** Datenreview PR #130 (5): Zugehörigkeit null-sicher sortieren — ab null/leer („von Anfang an“) vor jedem
  *  Datum, gleiche Werte in der bisherigen Reihenfolge (stabile Sortierung, deterministisch). Nicht exportiert:
@@ -575,9 +576,14 @@ export function aktionenPlan(k) {
         /* Datenreview PR #130 (4): ein geleertes Datumsfeld speichert null (nicht ""), ein ungültiges wird
            abgewiesen — vor dem Speichern, damit kein Protokolleintrag „angelegt“ ohne Person entsteht. */
         const e = eintrittPruefen(f.eintritt);
-        if (!e.ok) { melde(e.fehler); return; }
+        if (!e.ok) { melde(e.fehler); return { fehler: e.fehler }; }
+        /* Personalnummer (optional): dieselbe Prüfung wie bei den Stammdaten; der Server weist ein Doppel ohnehin ab. */
+        const nummer = String(f.personalnummer ?? "").trim();
+        const nrFehler = nummer ? personalnummerFehler(sitz && sitz.mandant, {}, nummer) : null;
+        if (nrFehler) { melde(nrFehler); return { fehler: nrFehler }; }
         mUpd((m) => ({ ...m, personen: [...m.personen, {
         id: uid("p"), vorname: f.vorname, nachname: f.nachname, funktion: f.funktion || "",
+        ...(nummer ? { personalnummer: nummer } : {}),
         /* IMP-1 Review: keine erfundene Adresse — ohne Angabe bleibt die E-Mail leer. */
         email: f.email || "",
         zugehoerigkeit: [{ ab: e.wert, einheitId: f.einheitId }], eintritt: e.wert, austritt: null,
@@ -590,6 +596,7 @@ export function aktionenPlan(k) {
         /* ANW-T03-2: sichtbare Bestätigung, mit der Folge für die Planung. */
         melde(`${f.vorname} ${f.nachname} wurde angelegt.${e.wert === null ? " Eintritt fehlt: noch nicht planbar."
           : e.wert > heute() ? ` Planbar ab ${e.wert.split("-").reverse().join(".")}.` : ""}`);
+        return true;
       },
       /* Datenreview PR #130 (2): Eintritt bearbeiten — leer behält das bestehende Datum, gültig wird übernommen,
          ungültig ist ein Fehler (eintrittUebernehmen). */
