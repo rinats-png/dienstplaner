@@ -6,12 +6,12 @@ import { useState } from "react";
 import { darf } from "../lib/berechtigung.js";
 import { C } from "../farben.js";
 import { monatText, KLAERUNG_TEXT, KLAERUNG_ERGEBNISSE } from "../../server/lib/monatsabschluss.mjs";
-import { KLAERUNG_ANLASS_TEXT } from "../lib/fachlogik.js";
+import { KLAERUNG_ANLASS_TEXT, klaerungAnlassCode } from "../lib/fachlogik.js";
 import { lohnSchalter } from "../lib/lohn-schalter.js";
 import { Btn, Sel, Inp } from "../ui/bausteine.jsx";
 
-/** Der Anlass-Text zu einem Code (unbekannte Codes erscheinen unverändert). @param {unknown} code */
-export const klaerungAnlassText = (code) => KLAERUNG_ANLASS_TEXT[/** @type {string} */ (code)] || String(code);
+/** Der Anlass-Text zu einem Code (unbekannte Codes erscheinen unverändert); die Leitung bekommt die Anlässe als Objekte mit `code`. @param {unknown} code */
+export const klaerungAnlassText = (code) => { const c = klaerungAnlassCode(code); return KLAERUNG_ANLASS_TEXT[/** @type {string} */ (c)] || c; };
 
 /**
  * @param {{sitz: any, ym: string, akt: {monatKorrektur?: (aktion: string, monat: string, extra?: object) => Promise<any>} | null}} p

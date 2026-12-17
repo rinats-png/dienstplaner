@@ -11,6 +11,7 @@ import { zuschlagsbasisWirksam, ZUSCHLAGSARTEN, PAUSE_ANNAHME } from "../../serv
 import { Card, CardHead, Inp, Btn, Sel } from "../ui/bausteine.jsx";
 import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
+import { Scrollbereich } from "../ui/scrollbereich.jsx";
 
 const FELDER = [["nr", "Nummer", 90], ["text", "Bezeichnung", 190], ["quelle", "Quelle", 220], ["gueltigAb", "gültig ab", 140],
   ["gueltigBis", "gültig bis", 140]];
@@ -36,6 +37,7 @@ export function LohnartenEditor({ m, akt, darf }) {
         Je Lohnart die Nummer aus dem Lohnartenschlüssel des Lohnbüros und die Quelle dieser Angabe. Die Gültigkeit ist
         eine Angabe für die Lohnausgabe — sie rechnet nichts um. Ein abgeschlossener Monat behält seine Lohnarten.
       </div>
+      <Scrollbereich label="Lohnarten des Betriebs, Tabelle">
       <table className="raster">
         <thead><tr>{["Lohnart", ...FELDER.map(([, t]) => t), "Verlauf"].map((t) => <th key={t} style={{ textAlign: "left" }}>{t}</th>)}</tr></thead>
         <tbody>
@@ -61,6 +63,7 @@ export function LohnartenEditor({ m, akt, darf }) {
           })}
         </tbody>
       </table>
+      </Scrollbereich>
       {zuwachsWaehlbar() && (
         <div style={{ padding: "10px 20px 0", fontSize: 12.5, color: C.dim }}>
           Lohnart {wirksam.mehrarbeit.nr} (Mehrarbeit) ausgeben als{" "}
@@ -95,6 +98,7 @@ export function ZuschlagsbasisEditor({ m, akt, darf }) {
         Anwesenheit zählt Beginn bis Ende. Arbeitszeit zieht die Pause des Dienstes anteilig über die Dienstzeit ab.{" "}
         <b>{PAUSE_ANNAHME}.</b> Tarif nur mit Quelle und Fundstelle des Belegs. Gilt ab dem nächsten Abschluss.
       </div>
+      <Scrollbereich label="Zuschlagsbasis je Zuschlagsart, Tabelle">
       <table className="raster">
         <thead><tr>{["Zuschlag", "Basis", "Tarif schreibt vor", "Quelle", "Fundstelle"].map((t) => <th key={t} style={{ textAlign: "left" }}>{t}</th>)}</tr></thead>
         <tbody>
@@ -121,6 +125,7 @@ export function ZuschlagsbasisEditor({ m, akt, darf }) {
           })}
         </tbody>
       </table>
+      </Scrollbereich>
     </Card>);
 }
 
@@ -155,6 +160,7 @@ export function ZuschlagsregelnEditor({ m, akt, darf }) {
         Je Regel die Quelle (woher Anlass und Prozentsatz stammen, etwa Tarifvertrag mit Paragraf). Neue und geänderte Regeln
         brauchen sie. „gültig ab“ ist eine Angabe — sie rechnet nichts um. Jede Änderung hält der Server mit Zeitpunkt und Person fest.
       </div>
+      <Scrollbereich label="Zuschlagsregeln mit Quelle, Tabelle">
       <table className="raster">
         <thead><tr>{["aktiv", "Bezeichnung", "Anlass", "Prozent", "Quelle", "gültig ab", ""].map((t, i) => <th key={i} style={{ textAlign: "left" }}>{t}</th>)}</tr></thead>
         <tbody>
@@ -173,6 +179,7 @@ export function ZuschlagsregelnEditor({ m, akt, darf }) {
             </tr>))}
         </tbody>
       </table>
+      </Scrollbereich>
       <div style={{ padding: "10px 20px 14px", fontSize: 12.5, color: C.dim }}>
         {verlauf.length === 0 ? "Noch keine Änderung über diesen Weg."
           : <Btn size="sm" kind="quiet" aria-expanded={verlaufOffen} onClick={() => setVerlaufOffen(!verlaufOffen)}>

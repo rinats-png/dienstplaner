@@ -4225,11 +4225,13 @@ export function kontoVeraltetZeilen(m, ym) {
 /** W9-Lohn 8: Klärungsvorgang (vom Server; Status, Anlass-Codes, Ergebnis). Keine Werte ergänzt. */
 export const KLAERUNG_ANLASS_TEXT = { FREEZE_NICHT_REPRODUZIERBAR: "eingefrorenes Ist nicht reproduzierbar",
   EXPORT_ABWEICHEND: "Zeilen weichen vom bestätigten Export ab", ZEILEN_FEHLEN: "Zeilen fehlen" };
+/** Der Anlass-Code: die Sicht der Leitung trägt die Anlässe als Objekte ({ code, … }), die reduzierte Sicht (abschlussStatus) als Text. @param {unknown} a */
+export const klaerungAnlassCode = (a) => (a && typeof a === "object" ? String(/** @type {any} */ (a).code) : String(a));
 export function klaerungZeilen(m, ym) {
   const e = m && m.monatsabschluss && m.monatsabschluss[ym];
   const k = e && e.klaerung && typeof e.klaerung === "object" ? e.klaerung : null;
   if (!k) return [];
-  const an = (Array.isArray(k.anlaesse) ? k.anlaesse : []).map((c) => KLAERUNG_ANLASS_TEXT[c] || c).join(", ");
+  const an = (Array.isArray(k.anlaesse) ? k.anlaesse : []).map(klaerungAnlassCode).map((c) => KLAERUNG_ANLASS_TEXT[c] || c).join(", ");
   const ergebnis = k.ergebnis === "geklaert" ? "geklärt" : k.ergebnis === "nicht-klaerbar" ? "nicht klärbar" : k.ergebnis;
   return [k.status === "offen"
     ? `HINWEIS: Klärungsvorgang offen (${an}) — keine Werte ergänzt; maßgeblich bleibt der bestätigte Export.`

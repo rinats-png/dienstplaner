@@ -9,6 +9,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MonatsKlaerung, klaerungAnlassText } from "../src/ansichten/monatsklaerung.jsx";
+import { klaerungZeilen } from "../src/lib/fachlogik.js";
 import { lohnSchalterSetzen } from "../src/lib/lohn-schalter.js";
 import { lohnSchalterFuer } from "../server/lib/schalter.mjs";
 
@@ -49,6 +50,20 @@ describe("W9-Lohn 8: Klärungsvorgang, Oberfläche", () => {
   it("klaerungAnlassText: bekannte Codes in Worten, unbekannte unverändert", () => {
     expect(klaerungAnlassText("FREEZE_NICHT_REPRODUZIERBAR")).toBe("eingefrorenes Ist nicht reproduzierbar");
     expect(klaerungAnlassText("ANDERER_CODE")).toBe("ANDERER_CODE");
+  });
+  it("die Leitung bekommt die Anlässe vom Server als Objekte mit Code: Worte statt „[object Object]“ (Befund der Browserprobe)", () => {
+    lohnSchalterSetzen({ klaerung: true });
+    const anlaesse = [{ code: "ZEILEN_FEHLEN", luecken: 1, kontoFehlt: 0, zuwachsFehlt: 0 }, { code: "EXPORT_ABWEICHEND", status: "abweichend" }];
+    const offen = { abgeschlossen: true, klaerung: { status: "offen", anlaesse } };
+    const t = text(h(MonatsKlaerung, { sitz: sitz("leitung", offen), ym: "2026-10", akt }));
+    expect(t).toContain("offen (Zeilen fehlen, Zeilen weichen vom bestätigten Export ab)");
+    expect(t).not.toContain("object Object");
+    expect(klaerungAnlassText({ code: "ZEILEN_FEHLEN" })).toBe("Zeilen fehlen");
+    expect(klaerungAnlassText({ code: "ANDERER_CODE" })).toBe("ANDERER_CODE");
+    const m = { monatsabschluss: { "2026-10": offen } };
+    expect(klaerungZeilen(m, "2026-10")).toEqual(["HINWEIS: Klärungsvorgang offen (Zeilen fehlen, Zeilen weichen vom bestätigten Export ab) — keine Werte ergänzt; maßgeblich bleibt der bestätigte Export."]);
+    const zu = { monatsabschluss: { "2026-10": { abgeschlossen: true, klaerung: { status: "geschlossen", ergebnis: "geklaert", anlaesse: ["EXPORT_ABWEICHEND"] } } } };
+    expect(klaerungZeilen(zu, "2026-10")[0]).toContain("Anlass: Zeilen weichen vom bestätigten Export ab;");
   });
   it("der Server meldet den Merker nur bei genau true und nur Rollen mit Lohnsicht", () => {
     expect(lohnSchalterFuer("leitung")).toBeNull();
