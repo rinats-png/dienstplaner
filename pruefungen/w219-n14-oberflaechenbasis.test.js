@@ -14,6 +14,9 @@ import { demobestand } from "../src/lib/fachlogik.js";
 const lesen = (p) => readFileSync(new URL(p, import.meta.url));
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 const N14 = "./basis/vergleich-n14-2026-12-07.json";
+/* Menüeinträge, die erst nach der Aufnahme der Basis (07.12.2026) entstanden sind; die Basis bleibt byte-genau, wie aufgenommen.
+   17.12.2026: „modulplan“ (Planen > Branchenmodule, Leitung und Planung; src/module/planung-ansicht.js). */
+const NEU_SEIT_BASIS = ["modulplan"];
 const N14_SHA = "65655bc92062d19d1702c355718aba83e0cf5ea477328c9f2c4b6b02d59f1c6d";
 const NAMEN = ["planung", "schichtverantwortung", "betriebsrat-person", "mav-einheit"];
 const basis = JSON.parse(lesen(N14).toString("utf8"));
@@ -57,7 +60,7 @@ describe("W219 N-14: Basis", () => {
     expect(Object.keys(basis.rollen)).toEqual(NAMEN);
     const ans = ansichtenLesen(wurzel);
     for (const n of NAMEN) {
-      expect(Object.keys(basis.rollen[n].ansichten).sort(), n).toEqual(ans.kunde.map(([id]) => id).sort());
+      expect(Object.keys(basis.rollen[n].ansichten).sort(), n).toEqual(ans.kunde.map(([id]) => id).filter((id) => !NEU_SEIT_BASIS.includes(id)).sort());
       expect(Object.values(basis.rollen[n].ansichten).some((e) => !e.nicht_erreichbar), n).toBe(true);
     }
     expect(fehltGegenBasis(ans, basis)).toEqual([]);

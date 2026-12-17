@@ -1,7 +1,7 @@
 /* WP-I12a — Messung für den Verhaltensvergleich von hindernisBefunde, ersatzVorschlaege, nachtJahr und
    verfuegbarFuer. Die Golden-Datei (fixtures/engine-einsatz-golden.json) wurde mit der Fassung VOR der Extraktion
    (src/lib/fachlogik.js im Stand 38fc7d0, Funktionen noch dort) erzeugt; der Test rechnet mit der heutigen Fassung
-   nach. Bewusste Abweichung (Befund 8, „nicht im Schichtdienst“) nimmt w2-nachtrag.mjs vor dem Vergleich zurück. Feste Uhr und festes Zufallsmuster: siehe engine-golden.fixture.mjs. */
+   nach. Bewusste Abweichung (Befund 8, „nicht im Schichtdienst“) nimmt w2-nachtrag.mjs vor dem Vergleich zurück. 17.12.2026: Das Golden der drei Demobetriebe ist nach der Demo-Vorlage mit gesetzlichen Pausen (Dienstpausen je Dienstart, Nordwacht 41→38 Wochenstunden; src/lib/fachlogik.js) neu aufgenommen — geändert hat sich die EINGABE (Demodaten), nicht die Rechnung: Sicherheit Befunde, Kandidaten (1090→1085) und Nachtjahr; Pflege und Produktion nur die Ersatzvorschläge (Netto-Stunden); der leere Betrieb blieb bit-gleich. Feste Uhr und festes Zufallsmuster: siehe engine-golden.fixture.mjs. */
 import { createHash } from "node:crypto";
 import { ersatzOhneW2Nachtrag } from "./w2-nachtrag.mjs";
 

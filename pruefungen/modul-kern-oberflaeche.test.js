@@ -119,7 +119,10 @@ describe("G10 — bestehende Funktionen hängen an keinem Modul", () => {
     /* W3 (2026-12-03, offener Punkt 1): zweiter Einhängeort für Beschäftigte und Schichtverantwortung (arbeitsplatz.js) —
        liest dieselbe eine Liste (index.js MODUL_OBERFLAECHEN) und bindet selbst kein Modul direkt ein. */
     /* W7-Einhängung (Koordinator 2026-12-03): dritter Ort, die Betriebsrat-Sicht (nur lesen) — bindet ebenfalls kein Modul ein. */
-    expect(importe).toEqual(["kern.jsx", "arbeitsplatz.js", "betriebsrat-sicht.js"]);
+    /* 17.12.2026: vierter Ort, Planen > Branchenmodule (planung-ansicht.js) — zeigt den Kern (BranchenModule) und die Stände aus zugriff.js, bindet kein Modul direkt ein. */
+    expect(importe).toEqual(["kern.jsx", "arbeitsplatz.js", "planung-ansicht.js", "betriebsrat-sicht.js"]);
+    const pa = readFileSync(new URL("../src/module/planung-ansicht.js", import.meta.url), "utf8");
+    expect([...pa.matchAll(/from "\.\/([^"]+)"/g)].map((x) => x[1]).sort()).toEqual(["kern.jsx", "zugriff.js"]);
     const br = readFileSync(new URL("../src/module/betriebsrat-sicht.js", import.meta.url), "utf8");
     expect([...br.matchAll(/from "\.\/([^"]+)"/g)].map((x) => x[1])).toEqual(["zugriff.js"]);
     const ap = readFileSync(new URL("../src/module/arbeitsplatz.js", import.meta.url), "utf8");
