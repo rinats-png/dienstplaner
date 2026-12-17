@@ -205,7 +205,7 @@
     "pruefung:geraete": "vitest run pruefungen/geraete-wp21.test.js",
     "pruefung:geraete-browser": "node pruefungen/browser/geraete-wp21.mjs",
     "pruefung:geraete-ablaeufe": "vitest run pruefungen/geraete-wp21-ablaeufe.test.js",
-    "pruefung:geraete-ablaeufe-render": "vitest run pruefungen/geraete-wp21-ablaeufe-render.test.js --testTimeout=120000",
+    "pruefung:geraete-ablaeufe-render": "vitest run pruefungen/geraete-wp21-ablaeufe-render.test.js pruefungen/telefon-freigabe.test.js --testTimeout=120000",
     "pruefung:geraete-sv-uebergabe": "vitest run pruefungen/geraete-wp21-sv-uebergabe.test.js --testTimeout=120000",
     "pruefung:nachtdienst-ohne-einstempeln": "vitest run pruefungen/nachtdienst-ohne-einstempeln.test.js --testTimeout=120000",
     "pruefung:geraete-ablaeufe-browser": "node pruefungen/browser/geraete-wp21-ablaeufe.mjs",

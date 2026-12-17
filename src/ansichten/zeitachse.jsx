@@ -12,6 +12,7 @@ import { einheitAm } from "../../server/lib/fachpruefung.mjs";
 import { Zeitwahl } from "../gestalt/ansichten.jsx";
 import { feiertag } from "../../server/lib/feiertage.mjs";
 import { ZeitachseWoche } from "../komponenten/uebersichten-3.jsx";
+import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { wochenBand, tagMitVortag, bandPasst, jetztMinBerlin } from "../komponenten/uebersichten-daten.js";
 
 
@@ -106,7 +107,8 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
         Zeitachse</H1>{/* W3-Abgleich (Referenz 07): Titel fest, der Zeitraum steht vorn in der Unterzeile. */}
 
       {modus === "personen" ? (
-        <Card style={{ overflowX: "auto" }}>
+        <Card>
+          <Scrollbereich label="Zeitachse, Personen mit Dienstzeiten über den Tag">
           <div style={{ minWidth: 940 }}>
             {/* Stundenleiste */}
             <div style={{ display: "flex", position: "sticky", top: 0, zIndex: 2,
@@ -180,6 +182,7 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
                   </div>);
               })}
           </div>
+          </Scrollbereich>
         </Card>
       ) : null}
 
@@ -202,8 +205,9 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
       })()}
 
       {modus === "tag" && (
-      <Card style={{ padding: "20px 20px 14px", overflowX: "auto" }}>
-        <div style={{ minWidth: 340 }}>
+      <Card style={{ padding: "20px 20px 14px" }}>
+        <Scrollbereich label="Zeitachse, Dienste des Tages">
+        <div style={{ minWidth: 300 }}>
           {/* Kopfzeile mit den Tagen */}
           <div style={{ display: "flex", marginBottom: 10 }}>
             <div style={{ width: 58, flexShrink: 0 }} />
@@ -275,6 +279,7 @@ export function Zeitachse({ sitz, oeffneTag, akt }) {
             </div>
           </div>
         </div>
+        </Scrollbereich>
       </Card>)}
 
       {/* W9-B8: Die Woche trägt ihre Legende in der Karte (Referenz 07); diese hier gilt für Tag und Personen. */}

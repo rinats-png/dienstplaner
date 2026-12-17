@@ -10,6 +10,7 @@ import { DOW } from "../lib/datum.js";
 import { NUM, lesbar } from "../ui/thema.js";
 import { pad } from "../regelwerk.js";
 import { Zelle } from "../ui/leisten.jsx";
+import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { versatzTageVon } from "../../server/lib/fachpruefung.mjs";
 import { useState } from "react";
 import { darf } from "../lib/berechtigung.js";
@@ -80,7 +81,8 @@ export function Schichtfolge({ sitz, akt }) {
               style={{ background: pinsel === "-" ? C.flaecheStill : C.flaeche, color: C.dim,
                 borderColor: pinsel === "-" ? C.steuer : undefined, fontWeight: 600 }}>frei</button>
           </div>}
-          <div style={{ padding: 22, overflowX: "auto" }}>
+          <div style={{ padding: 22 }}>
+            <Scrollbereich label="Schichtfolge, Tabelle der Zyklustage">
             <table style={{ borderCollapse: "collapse" }}>
               <thead><tr><th style={{ paddingRight: 14 }}><Lab>Wo.</Lab></th>
                 {DOW.map((d) => <th key={d} style={{ padding: "0 5px 12px", minWidth: 46 }}><Lab>{d}</Lab></th>)}
@@ -98,6 +100,7 @@ export function Schichtfolge({ sitz, akt }) {
                   <td style={{ paddingLeft: 18, fontSize: 13, color: std > 0 ? C.text : C.dimmer, ...NUM }}>{n1(std)} h</td>
                 </tr>); })}</tbody>
             </table>
+            </Scrollbereich>
           </div>
         </Card>
 

@@ -302,10 +302,12 @@ Die Zielregel des Repositorys ist `ZIEL_MINDEST` = 24 px (WCAG 2.5.8); 44 px gil
 
 Keine neue Ansicht wird zurückgenommen: Der Hinweis fällt nur nach einer bestandenen Browsermessung an allen acht Viewports (Abschnitt 9.6), und die erneute Messung liegt nicht vor. Die gerenderte Prüfung allein genügt dafür nicht. Ein Test hält die Liste in `TELEFON_ANSICHTEN` und diesen Beleg gleich:
 
-<!-- TELEFON_ANSICHTEN: meine, plan, antraege, lage, hilfe, rechtliches, boerse, pruef -->
+<!-- TELEFON_ANSICHTEN: meine, plan, antraege, lage, hilfe, rechtliches, boerse, pruef, uebergabe, zeitachse, einsatz, jahr, bereitschaft, notrufe, offene, aushang, wuensche, selbstplan, sonder, planstand, untergrenzen, belastung, mittel, buch, einstellungen, quals, nachweise, personal, kompetenzen, einarbeitung, verteilung, abrechnung, dienste, datenschutz, mitnahme, nachweis, belastbarkeit, start, ablauf, handbuch, folge, lenkzeiten, brauswertung -->
 <!-- TELEFON_ANSICHTEN_BETREIBER:  -->
 
 Ansichten ohne Hinweis: `meine`, `plan`, `antraege`, `lage`, `hilfe`, `rechtliches`, `boerse`, `pruef` (Belege Abschnitt 9.6). Betreiberkonsole: keine.
+
+Stand 17.12.2026 (Teil 6, Abschnitt 12): zusätzlich 35 Ansichten ohne Hinweis, Belege in Abschnitt 12; die Marke oben nennt die vollständige Liste.
 
 ### 10.4 Schnellfilter „Mein Plan“
 
@@ -326,3 +328,92 @@ Messung mit `pruefungen/browser/geraete-wp21-ablaeufe.mjs` über `werkzeug/isoli
   - 2 Läufe Mitarbeiter „Stempeln“ (768x1024, 1024x768): Neuzeichnen während der Messung („not attached“); Messung wiederholt jetzt einmal wie schon der Klick. Danach 8 von 8.
 - Ergebnis: alle Abläufe (Stempeln, Plan freigeben, Tag öffnen, Übergabe, Krankmeldung, Antrag, Tauschgesuch, Konto) an allen acht Viewports bestanden: keine Seite quer, keine Ziele unter 24 px, kein verdecktes Ziel. Regressionslauf `geraete-wp21.mjs`: 114 von 114 Zeilen ohne Befund.
 - Nicht gemessen: axe-Prüfung dieser Abläufe (nicht Teil des Messskripts), Startsaldo und Kontobeginn über das Konto hinaus (Ablauf „Mehr: Konto“ liest nur), echte Geräte, Vorlesesoftware und Kartenansicht bleiben offen (10.5).
+
+## 12 Teil 6: Telefonfreigabe weiterer Ansichten (17.12.2026, Branch `lokal/phase-e-aktiv`)
+
+Ziel: so viele der bisher mit dem Hinweis „Für Tablet und Rechner ausgelegt“ versehenen Ansichten telefontauglich machen und freigeben. Freigegeben wird nur, was in der Messung an **acht Viewports** (360x740, 390x844, 430x932, 768x1024, 1024x768, 740x360, 844x390, 932x430) besteht. Die Liste steht in `src/ui/geraete.js` (`TELEFON_ANSICHTEN`); der Marker in Abschnitt 10.3 und die Belege hier halten sie gleich (Test `pruefungen/telefon-freigabe.test.js`).
+
+### 12.1 Messverfahren
+
+1. **Rundlauf über alle Navigationsansichten** (`e2e/ansichten-rundlauf-200.spec.mjs`, synthetischer Pflegebetrieb mit 200 Personen, fünf Rollen, feste Uhr, `werkzeug/isoliert.sh`, Loopback): mit `E2E_RUNDLAUF_FENSTER=390x844` und `360x740` sowie `E2E_RUNDLAUF_STRENG=1`. Streng heißt zusätzlich zur bisherigen Prüfung (Seite quer, über dem Fensterrand, beschnittener Text, Absturz, leere Fläche): Ziele unter 24 px (WCAG 2.5.8), Tippziele unter 32 px Kürzerseite oder unter 36 px Längsseite, Eingabefelder unter 36 px Höhe, gekürzter Text ohne Volltext, verdecktes unterstes Element, Kontrast (axe-core, Regel `color-contrast`, ohne Beschränkung der Rolle) und jeder Bereich mit eigenem Querscroll (benannte Region oder unbenannt). Aufruf (der npm-Befehl reicht die Variablen nicht durch, deshalb direkt): `werkzeug/isoliert.sh --env E2E_RUNDLAUF_FENSTER --env E2E_RUNDLAUF_STRENG … -- node e2e/ansichten-rundlauf-lauf.mjs --workers=1 --trace off`.
+2. **Bedienmessung an acht Viewports** (`pruefungen/browser/geraete-wp21-ablaeufe.mjs`, Demo-Betrieb aus erfundenen Personen, frischer Server je Lauf, `werkzeug/isoliert.sh`): neue Aufgaben `tel-…` öffnen die Ansicht über die Seitenleiste und messen sie (Seite quer, Ziele unter 24 px, Hindernisse beim Antippen, Bereiche mit Innenscroll); dazu die Bedienaufgaben „Wunschtag antippen“, „Feld im Personaleinsatz antippen“, „Jahresansicht auf Tabelle umschalten“, „Person im Personal öffnen (Personalakte als Blatt)“. Je Zugang höchstens 20 Sitzungen, deshalb mehrere Läufe je Viewport (Gruppen A bis E); die Läufe je Viewport laufen parallel, jeder im eigenen Netz-Namensraum. Die Variablen heißen unter der Isolation `E2E_WP21_…` (`WP21_…` gilt weiter).
+
+### 12.2 Befunde und Behandlung
+
+| Nr | Befund (gemessen bei 390 und 360 px) | Behandlung |
+|---|---|---|
+| T1 | Umschaltgruppen (`.seg`: Einheit, Dienst, Darstellung) scrollten innen und versteckten Optionen (Übergabe, Personaleinsatz, Jahresansicht, Personal, Schichtfolge …), unbenannt | behoben: Umbruch bis 820 px (`geraeteStil`) |
+| T2 | Personaleinsatz: 31 Tagesspalten neben einer 240 px breiten Namensspalte, bei 390 px blieben 130 px für die Tage; Zellen 29 px breit | behoben: bis 560 px je Person eine Karte mit dem Monat als Kalender in sieben Spalten (Wochentag und Tag je Zelle, Versatz zum Monatsersten, Zellen mindestens 52 px hoch); darüber bleibt die Tabelle im benannten Scrollbereich. Reine Darstellung (CSS, Klassen und `data-tag`), Klick, Namen und Rechte unverändert |
+| T3 | Zeitachse (Woche): Stundenachse 640 px breit, unbenannter Innenscroll; Tag und Personen: Karte mit eigenem Scroll ohne Namen | behoben: benannte Scrollbereiche mit Fokus und Hinweis (`Scrollbereich`), Datumsspalte klebt links; Tagesansicht 300 statt 340 px Mindestbreite |
+| T4 | Personal: breite Tabelle als Standard | behoben: bis 820 px beginnt die Ansicht mit den Karten (Umschalter Liste/Karten bleibt) |
+| T5 | Schichtfolge und Lenkzeiten: unbenannte Innenscroll-Bereiche (468 und 904 px) | behoben: benannte Scrollbereiche mit Hinweis; Zellen der Schichtfolge 38 px |
+| T6 | Untergrenzen-Raster (Prüfung, Lagebild): bei langen Dienstnamen wurde die Namensspalte so breit, dass die Tageszellen 12 px (390 px) bzw. 8 px (360 px) breit waren, Ziele unter 24 px (Prüfung ist seit Teil 2 freigegeben; in 200-Personen-Betrieb mit langen Namen erst jetzt aufgefallen) | behoben: Namensspalte höchstens 15 %, Abstand 4 px; Zellen 31 bis 35 px |
+| T7 | Tippziele: Filterchips (32 px), Übergabe-Marken (32 px), „übernehmen“ in Sondereinsätze (34 px), Bereichsknöpfe im Start (30 px), Pfeile im Start (38 px), Eingabefelder (30 bis 34 px), Prozentwahl in Belastbarkeit (27 px), „Als erledigt markieren“ im Handbuch (26 px), Auswahlkästchen in Abrechnungsdaten und im Personalblatt (13 bzw. 19 px), Zusammenfassungen im Personalblatt (16 px) | behoben: auf dem Telefon 40 bis 44 px; Auswahlkästchen und -punkte 24 px bis 1024 px (auch im Blatt); Zusammenfassungen 32 px |
+| T8 | Abrechnungsdaten, Zuschlagsregeln (Editor): Tabelle 1056 px im Scrollbereich | behoben: `raster-stapel` mit `data-label` (Karten bis 480 px) |
+
+Nicht geändert, bewusst: Schalter (Ein/Aus) bleiben 40 x 24 px (seit Zwischenabnahme B-3 24 px hoch, WCAG 2.5.8 erfüllt); Kästchen der Sammelentscheidung in Anträgen 24 x 24 px (Teil 2).
+
+### 12.3 Freigegeben (Messung vom 17.12.2026, Stand dieses Branches)
+
+Ergebnis der Ablaufmessung: **312 von 312 Läufen bestanden** (39 Aufgaben x 8 Viewports): keine Seite quer, keine Ziele unter 24 px, keine Hindernisse beim Antippen, kleinstes getipptes Ziel 48 x 44 px, **der Hinweis „Für Tablet und Rechner ausgelegt“ erscheint in keinem Lauf mehr**. Rundlauf (streng, 390x844 und 360x740, fünf Rollen, 200 Personen): kein Seitenüberlauf, kein Text über dem Rand oder beschnitten, keine Kontrastbefunde (axe `color-contrast`), kein gekürzter Text ohne Volltext, keine Ziele unter 24 px, Querscroll nur in den benannten Bereichen der Tabelle. Rollen: S = Schichtverantwortung (Zugang „subplaner“), L = Leitung, B = Betriebsrat.
+
+| Kennung | Ansicht | gemessen als | am Telefon (bis 560 px), Besonderheiten |
+|---|---|---|---|
+| `uebergabe` | Übergabe | S | Umschaltgruppen umbrechen; Marken „Übergabe fehlt“ 40 px |
+| `zeitachse` | Zeitachse | S | Tag und Personen als benannter Scrollbereich; Woche: Stundenachse 604 px als benannter Scrollbereich (360, 390, 430 und 768 px), Datumsspalte klebt links; die Zeitachse ist ein Zeitstrahl und bleibt bewusst breit |
+| `einsatz` | Personaleinsatz | S (lesen, Feld antippen) | Kartenkalender je Person (sieben Spalten, Wochentag und Tag je Zelle); ab 740 px die Tabelle im benannten Scrollbereich |
+| `jahr` | Jahresansicht | S (lesen, auf Tabelle umschalten) | Säulen und Abweichungen als Karten je Person; Tabelle als benannter Scrollbereich ab 740 px |
+| `bereitschaft` | Bereitschaft | S | ohne Querscroll (Karten je Tag) |
+| `notrufe` | Notrufe | S | ohne Querscroll |
+| `offene` | Offene Schichten | S | ohne Querscroll |
+| `aushang` | Schwarzes Brett | S | ohne Querscroll |
+| `wuensche` | Wunschdienste | S (lesen, Wunschtag antippen) | Monatskalender, Tag 39 x 64 px |
+| `selbstplan` | Selbstplanung | S | ohne Querscroll |
+| `sonder` | Sondereinsätze | S | ohne Querscroll; „übernehmen“ 40 px |
+| `planstand` | Planstand | S | ohne Querscroll |
+| `untergrenzen` | Untergrenzen | S | ohne Querscroll; Auswahlfelder 44 px |
+| `belastung` | Belastung | S | ohne Querscroll |
+| `mittel` | Betriebsmittel | S | ohne Querscroll |
+| `buch` | Dienstbuch | S | ohne Querscroll |
+| `einstellungen` | Einstellungen | S | ohne Querscroll; Schalter 40 x 24 px (siehe unten) |
+| `quals` | Qualifikationen | S | ohne Querscroll |
+| `nachweise` | Nachweise | S | gestapelte Zeilen (bis 480 px) |
+| `personal` | Personal | L (lesen, Person öffnen) | Karten als Anfang; Tabelle als benannter Scrollbereich ab 844 px (1024, 844 und 932 px); Personalakte als Blatt (Auswahlkästchen 24 px); Zugangsliste gestapelt |
+| `kompetenzen` | Kompetenzen | S | ohne Querscroll |
+| `einarbeitung` | Einarbeitung | S | ohne Querscroll |
+| `verteilung` | Verteilung | S | gestapelte Zeilen bis 480 px; Tabelle als benannter Scrollbereich ab 740 px |
+| `abrechnung` | Abrechnungsdaten | L | gestapelte Zeilen bis 480 px (Zuschläge je Person, Lohnarten, Zuschlagsregeln); Tabelle als benannter Scrollbereich bei 740 und 768 px |
+| `dienste` | Dienstarten | L | ohne Querscroll |
+| `datenschutz` | Datenschutz | L | ohne Querscroll |
+| `mitnahme` | Datenmitnahme | L | ohne Querscroll |
+| `nachweis` | Leistungsnachweis | S | ohne Querscroll |
+| `belastbarkeit` | Belastbarkeit | L | ohne Querscroll; Prozentwahl 40 px |
+| `start` | Start | S | ohne Querscroll; Bereichsknöpfe 40 px |
+| `ablauf` | Ablauf | S | ohne Querscroll |
+| `handbuch` | Handbuch | S | ohne Querscroll; Haken 40 px |
+| `folge` | Schichtfolge | L | Tabelle der Zyklustage 424 px als benannter Scrollbereich bei 360, 390 und 430 px (sieben Tage mit 38-px-Zellen plus Wochen- und Stundenspalte passen nicht in 324 px) |
+| `lenkzeiten` | Lenkzeiten | L | gestapelte Zeilen bis 480 px; Tabelle als benannter Scrollbereich bei 740 bis 844 px |
+| `brauswertung` | Auswertung (Betriebsrat) | B | ohne Querscroll (Teil 2 gemessen, 8 von 8) |
+
+Abschnitt 9.6 und 10.3 bleiben für `meine`, `plan`, `antraege`, `lage`, `hilfe`, `rechtliches`, `boerse` und `pruef` maßgeblich; `pruef` (Untergrenzen-Raster) wurde in Teil 6 nachgebessert (T6).
+
+### 12.4 Nicht freigegeben, mit Grund und Aufwand
+
+| Kennung | Ansicht | Grund | Aufwand bis zur Freigabe |
+|---|---|---|---|
+| `betrieb` | Betrieb (Leitung, Planung) | Konfigurationsmaske: Matrix „Rollen und Rechte“ (780 px), Startsalden und Vorschau Jahreswechsel je Person (450 px) als benannte Scrollbereiche auch am Telefon hochformat; Tarifwerk, Standorte und Schalter wurden nur gelesen, nicht je Eingabe bedient | mittel: Matrix als Kartenform je Rolle mit Umschaltern, zwei Tabellen als gestapelte Zeilen, danach Messung der Eingabeabläufe (etwa 1 bis 2 Tage); bis dahin „Bearbeiten am Rechner“ |
+| `module`, `modulplan`, `brmodule` | Branchenmodule (Heute, Planen, Prüfung für den Betriebsrat) | zwölf Module mit eigenen Formularen und Blättern; der Rundlauf zeigt keinen Befund beim Öffnen, aber die Kernaufgaben je Modul sind nicht einzeln gemessen; Eingabefelder 242 x 30 px (Label-Fläche) | groß: je Modul Aufgaben messen (zwölf Module, etwa 3 Tage) |
+| Betreiberkonsole (`TELEFON_ANSICHTEN_BETREIBER`) | Mandanten, Selbststarts, Demozugänge, Neuer Mandant, Adressänderungen, Rechnungen, Tarife, Rechner, Pakete, Meldungen, Rückmeldungen, Zwei-Faktor | Öffnen und Lesen besteht an allen acht Viewports (96 von 96 Läufen: keine Seite quer, keine Ziele unter 24 px; nur „Rechner“ mit einem Innenscroll), aber der Wegwerf-Betreiber hat leere Listen (keine Rechnungen, Tarife, Meldungen), die Schrittleiste der Mandantenansicht (724 px, Teil 2) scrollt unbenannt, und die Kernaufgaben (Mandant anlegen, Rechnung, Zwei-Faktor einrichten) sind am Telefon nicht ausgeführt. Der Hinweis bleibt daher (er nennt „alles bedienbar“) | klein bis mittel: Schrittleiste umbrechen, Läufe mit gefüllten Listen und die drei Kernaufgaben messen (etwa 1 Tag); Freigabe erst danach |
+
+### 12.5 Grenzen der Messung
+
+- Nicht gemessen: echte Geräte (iOS Safari, Android Chrome), Sicherheitsbereiche (Notch), Textvergrößerung, Dunkel- und Kontrastmodus, Vorlesesoftware im Einsatz.
+- Die Bedienmessung läuft im Demo-Betrieb (86 erfundene Personen), der Rundlauf im synthetischen Pflegebetrieb (200 Personen). Die Aufgaben der meisten Ansichten sind Öffnen und Lesen (Zeitachse, Notrufe, Planstand, Untergrenzen …); Bedienaufgaben mit Schreibweg sind: Wunschtag setzen, Feld im Personaleinsatz setzen, Person öffnen. Antworten auf Anträge, Übergabe abschließen, Tausch und Krankmeldung stehen in den Abschnitten 9 und 11.
+- Tippziele: gefordert ist 24 px (WCAG 2.5.8, Mindestmaß der Matrix). Schalter (40 x 24 px), Auswahlkästchen (24 x 24 px) und die Tageszellen der Wunschdienste (39 x 64 px) liegen unter 44 px in einer Richtung; alles Übrige ist auf dem Telefon mindestens 40 px hoch, Felder 44 px.
+- Ab 561 px (Telefone im Querformat, Tablets) gelten die Tabellen im benannten Scrollbereich; die Kartenformen von Personaleinsatz, Verteilung, Lenkzeiten und Abrechnungsdaten gelten bis 560 bzw. 480 px.
+
+### 12.6 Nachweise Teil 6
+
+- Test ohne Browser: `npm run pruefung:geraete-ablaeufe-render` (enthält `pruefungen/telefon-freigabe.test.js`; Teil der Kette `pruefung` und der CI).
+- Rückrechnung der gepinnten Datei `src/ui/geraete.js`: `pruefungen/telefon-freigabe-nachtrag.mjs` (Stilblock und Liste, jeweils genau einmal), eingehängt in `pruefungen/v4-3b-querschnitt-1.test.js` und `-2.test.js`; die Zeilenzahl der Messung stieg dort von 6693 auf 6732 (nur `geraete.js`, kein Radius).
+- Messläufe: `werkzeug/isoliert.sh` mit `--env E2E_RUNDLAUF_FENSTER --env E2E_RUNDLAUF_STRENG` (Rundlauf) bzw. `--env E2E_WP21_ROLLEN --env E2E_WP21_AUFGABEN --env E2E_WP21_VIEWPORTS …` (`pruefungen/browser/geraete-wp21-ablaeufe.mjs`, Aufgaben `tel-…`).

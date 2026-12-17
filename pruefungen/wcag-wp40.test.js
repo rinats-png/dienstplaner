@@ -168,7 +168,7 @@ describe("WP-40 P2-11: sichtbarer Text im zugänglichen Namen (WCAG 2.5.3), kein
 
   it("Personal und Personaleinsatz: Personenzelle heißt, was sichtbar steht; Tageszelle beginnt mit dem Kürzel", () => {
     for (const q of [personal, einsatz]) {
-      expect(q).toContain("<td {...klickbar(() => oeffnePerson(p.id))}");
+      expect(q).toMatch(/<td (className="einsatz-name" )?\{\.\.\.klickbar\(\(\) => oeffnePerson\(p\.id\)\)\}/);   // WP-21 Teil 6: im Personaleinsatz trägt die Zelle eine Klasse für die Kartenform auf dem Telefon
       expect(q).not.toContain("${p.vorname} öffnen`");
     }
     expect(einsatz).toContain("`${zelleKurz(map[t.dienstId], t.abwesenheit)}${p.nachname}, ${p.vorname} am ${fKurz(d)}:");

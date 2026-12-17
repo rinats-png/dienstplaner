@@ -23,22 +23,24 @@ import { messeSeite } from "./geraete-messung.mjs";
 import { personTag, demobestand } from "../../src/lib/fachlogik.js";
 import { heute } from "../../src/lib/datum.js";
 
+/* Unter werkzeug/isoliert.sh sind nur CENTRIC_*, E2E_* und PLAYWRIGHT_* zulässig: WP21_X gilt auch als E2E_WP21_X. */
+const ENV = (n) => process.env["E2E_" + n] ?? process.env[n];
 const WT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..").split(path.sep).join("/");
-const PORT = Number(process.env.PORT || 3222), BASE = `http://127.0.0.1:${PORT}`;
+const PORT = Number(ENV("PORT") || 3222), BASE = `http://127.0.0.1:${PORT}`;
 const ADMIN = "lokal-admin-" + Math.random().toString(36).slice(2), RAUM = "lokal-wp21-abl";
 const ALLE_VP = [...GERAETE_VIEWPORTS, ...GERAETE_VIEWPORTS_QUER].map(({ w, h }) => ({ w, h }));
-const VIEWPORTS = process.env.WP21_VIEWPORTS
-  ? process.env.WP21_VIEWPORTS.split(",").map((s) => s.split("x").map(Number)).map(([w, h]) => ({ w, h })) : ALLE_VP;
-const NUR_AUFGABEN = process.env.WP21_AUFGABEN ? process.env.WP21_AUFGABEN.split(",") : null;
+const VIEWPORTS = ENV("WP21_VIEWPORTS")
+  ? ENV("WP21_VIEWPORTS").split(",").map((s) => s.split("x").map(Number)).map(([w, h]) => ({ w, h })) : ALLE_VP;
+const NUR_AUFGABEN = ENV("WP21_AUFGABEN") ? ENV("WP21_AUFGABEN").split(",") : null;
 const ROLLEN_ALLE = ["mitarbeiter", "subplaner", "planer", "leitung", "betriebsrat", "betreiber"];
-const ROLLEN = (process.env.WP21_ROLLEN || ROLLEN_ALLE.join(",")).split(",").filter((r) => ROLLEN_ALLE.includes(r));
+const ROLLEN = (ENV("WP21_ROLLEN") || ROLLEN_ALLE.join(",")).split(",").filter((r) => ROLLEN_ALLE.includes(r));
 const addTage = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const HEUTE = heute();
 
 /* ---------------- Server ---------------- */
 const daten = await mkdtemp(path.join(tmpdir(), "centric-wp21-abl-"));
 const srv = spawn(process.execPath, ["server.mjs"], { cwd: WT, stdio: "ignore",
-  env: { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(PORT), CENTRIC_STATIK: process.env.WP21_DIST || WT + "/dist", CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien",
+  env: { ...process.env, CENTRIC_LAUSCHADRESSE: "127.0.0.1", PORT: String(PORT), CENTRIC_STATIK: ENV("WP21_DIST") || WT + "/dist", CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien",
     CENTRIC_ADMIN: ADMIN, CENTRIC_PFEFFER: "lokal-pfeffer", CENTRIC_VERTRAUTE_PROXYS: "127.0.0.1,::1", NODE_ENV: "development",
     CENTRIC_DEMO: "true", CENTRIC_SELBSTSTART: "true" } });
 let xz = 0;
@@ -102,7 +104,7 @@ async function aufgabe(c, id, titel, fn, { hart = true } = {}) {
   if (NUR_AUFGABEN && !NUR_AUFGABEN.includes(id)) return;
   c.neu();
   const z = { rolle: c.rolle, vp: `${c.vp.w}x${c.vp.h}`, id, titel };
-  try { await fn(c); z.ok = true; } catch (x) { z.ok = false; if (x instanceof NichtPruefbar) z.np = true; z.fehler = kurzText(x); if (process.env.WP21_BILDER) await c.pg.screenshot({ path: `${process.env.WP21_BILDER}/FEHL-${c.rolle}-${c.vp.w}x${c.vp.h}-${id}.png` }).catch(() => {}); }
+  try { await fn(c); z.ok = true; } catch (x) { z.ok = false; if (x instanceof NichtPruefbar) z.np = true; z.fehler = kurzText(x); if (ENV("WP21_BILDER")) await c.pg.screenshot({ path: `${ENV("WP21_BILDER")}/FEHL-${c.rolle}-${c.vp.w}x${c.vp.h}-${id}.png` }).catch(() => {}); }
   z.taps = c.taps; z.hind = c.hind.slice(0, 5); z.notiz = c.notiz.slice(0, 5);
   z.klein = Number.isFinite(c.klein[0]) ? `${c.klein[0]}x${c.klein[1]}` : "-";
   z.quer = c.mess.some((m) => m.doc > m.fenster || m.body > m.fenster);
@@ -197,7 +199,7 @@ const MITARBEITER = {
     await pg.locator('main [role="button"]').filter({ hasText: /\d{2}:\d{2}\s*–\s*\d{2}:\d{2}/ }).first().waitFor({ state: "visible", timeout: 8000 }).catch(() => {});
     const tage = await pg.locator('main [role="button"]').filter({ hasText: /\d{2}:\d{2}\s*–\s*\d{2}:\d{2}/ }).count();
     c.notiz.push(`${tage} Dienste in der Liste`);
-    if (tage < 1) { if (process.env.WP21_BILDER) await pg.screenshot({ path: `${process.env.WP21_BILDER}/PLAN-${c.vp.w}.png` }); throw new Error("keine Dienste in der Plan-Liste"); }
+    if (tage < 1) { if (ENV("WP21_BILDER")) await pg.screenshot({ path: `${ENV("WP21_BILDER")}/PLAN-${c.vp.w}.png` }); throw new Error("keine Dienste in der Plan-Liste"); }
     await c.messe("plan");
     await c.tippe(pg.locator('main [role="button"]').filter({ hasText: /\d{2}:\d{2}\s*–\s*\d{2}:\d{2}/ }), "Tag öffnen");
     const blatt = pg.locator(".m-blatt").first(); await blatt.waitFor({ state: "visible", timeout: 4000 });
@@ -387,6 +389,33 @@ const AUFG = {
       const z = c.pg.locator("main").getByRole("button").filter({ hasText: /Demo|WP|Betrieb|Mandant|Öffnen|Details/i }).locator("visible=true"); if (await z.count()) { await c.tippe(z, "Mandant öffnen"); await c.pg.waitForTimeout(700); await c.messe("detail"); } else c.notiz.push("kein Mandant zum Öffnen"); }],
     ["rechnungen", "Rechnungen ansehen", lesen("Rechnungen")], ["tarife", "Tarife ansehen", lesen("Tarife")]],
 };
+/* WP-21 Teil 6 (Telefonfreigabe weiterer Ansichten): je Ansicht das Öffnen und Lesen an allen Viewports (Seite nicht quer, keine Ziele unter 24 px,
+   Bereiche mit eigenem Querscroll nur benannt), dazu drei Bedienaufgaben: Wunschtag antippen, Einsatz-Feld antippen, Jahresansicht umschalten. */
+const TEL_LESEN = {
+  subplaner: ["Übergabe", "Zeitachse", "Personaleinsatz", "Jahresansicht", "Bereitschaft", "Notrufe", "Offene Schichten", "Schwarzes Brett", "Wunschdienste",
+    "Selbstplanung", "Sondereinsätze", "Planstand", "Untergrenzen", "Belastung", "Betriebsmittel", "Dienstbuch", "Einstellungen", "Qualifikationen", "Nachweise",
+    "Kompetenzen", "Einarbeitung", "Verteilung", "Leistungsnachweis", "Start", "Ablauf", "Handbuch"],
+  leitung: ["Personal", "Dienstarten", "Datenschutz", "Datenmitnahme", "Schichtfolge", "Lenkzeiten", "Belastbarkeit"],
+};
+const telId = (name) => "tel-" + name.toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").replace(/[^a-z0-9]+/g, "-");
+for (const [rolle, namen] of Object.entries(TEL_LESEN)) for (const n of namen) AUFG[rolle].push([telId(n), `${n} lesen (Telefonfreigabe)`, lesen(n)]);
+/* Betreiberkonsole (Teil 6): jede Ansicht der Konsole öffnen und messen. */
+const TEL_BETREIBER = ["Mandanten", "Selbststarts", "Demozugänge", "Neuer Mandant", "Adressänderungen", "Rechnungen", "Tarife", "Rechner", "Pakete", "Meldungen", "Rückmeldungen", "Zwei-Faktor"];
+for (const n of TEL_BETREIBER) AUFG.betreiber.push([telId("b " + n), `Betreiber ${n} lesen (Telefonfreigabe)`, lesen(n)]);
+AUFG.leitung.push(
+  ["tel-personal-akte", "Personal: Person öffnen (Telefonfreigabe)", async (c) => { await geheZu(c, "Personal"); await c.pg.waitForTimeout(400); await c.messe("personal");
+    await c.tippe(c.pg.locator(".personenraster .karte, table tbody tr td[role=button]").locator("visible=true"), "Person öffnen"); await c.pg.waitForTimeout(800);
+    await c.pg.locator('[role="dialog"]').first().waitFor({ state: "visible", timeout: 6000 }); await c.messe("personalakte"); }],
+  ["tel-abrechnung", "Abrechnungsdaten lesen (Telefonfreigabe)", lesen("Abrechnungsdaten")],
+);
+AUFG.subplaner.push(
+  ["tel-wunschtag", "Wunschdienste: Tag antippen (Telefonfreigabe)", async (c) => { await geheZu(c, "Wunschdienste"); await c.pg.waitForTimeout(300); await c.messe("wuensche");
+    await c.tippe(c.pg.locator("button.wunschtag:not([disabled])").locator("visible=true"), "Wunschtag"); await c.pg.waitForTimeout(400); await c.messe("wunsch-gesetzt"); }],
+  ["tel-einsatzfeld", "Personaleinsatz: Feld antippen (Telefonfreigabe)", async (c) => { await geheZu(c, "Personaleinsatz"); await c.pg.waitForTimeout(400); await c.messe("einsatz");
+    await c.tippe(c.pg.locator("td.einsatz-tag[role=button]").locator("visible=true"), "Einsatz-Feld"); await c.pg.waitForTimeout(500); await c.messe("einsatz-gesetzt"); }],
+  ["tel-jahr-tabelle", "Jahresansicht: Darstellung wechseln (Telefonfreigabe)", async (c) => { await geheZu(c, "Jahresansicht"); await c.pg.waitForTimeout(400);
+    await c.tippe(c.pg.getByRole("tab", { name: /^Tabelle$/ }).locator("visible=true"), "Tabelle"); await c.pg.waitForTimeout(400); await c.messe("jahr-tabelle"); }],
+);
 const AUFG_MITARBEITER = [["stempeln", "Stempeln (Einstempeln, Ausstempeln)", MITARBEITER.stempeln], ["stempelFehler", "Stempeln: Fehlertext bei Absage", MITARBEITER.stempelFehler],
   ["plan", "Eigenen Plan sehen, Tausch suchen", MITARBEITER.plan], ["antrag", "Abwesenheit beantragen", MITARBEITER.antrag], ["antragFehler", "Antrag mit Ende vor Beginn", MITARBEITER.antragFehler],
   ["krank", "Krankmeldung", MITARBEITER.krank], ["mehr", "Mehr: Konto", MITARBEITER.mehr]];
@@ -468,7 +497,7 @@ try {
   const e = await j("/einrichten", { verwaltung: ADMIN, name: "Betreiber", bestand: RAUM, rolle: "betreiber", person: null, betrieb: 0 });
   const codes = { betreiber: e.d.zugangscode };
   const bt = (await j("/api/anmelden", { zugangscode: e.d.zugangscode })).d.token;
-  b = await chromium.launch(process.env.WP21_KANAL ? { channel: process.env.WP21_KANAL } : {});
+  b = await chromium.launch(ENV("WP21_KANAL") ? { channel: ENV("WP21_KANAL") } : {});
   /* Demo-Bestand (erfundene Namen) lokal erzeugen und dem Wegwerf-Server geben; so ist bekannt, wer heute Dienst hat
      (die Betreibersicht enthaelt keinen Dienstplan), und ein bestehender Betrieb nimmt vom Betreiber nur einmal
      (hoechstens 20) Zugaenge an. */
@@ -519,7 +548,7 @@ try {
       }
     }
   }
-  if (process.env.WP21_SONDEN !== "0" && ZUG.planer) {
+  if (ENV("WP21_SONDEN") !== "0" && ZUG.planer) {
     for (const vp of [{ w: 390, h: 844 }, { w: 1024, h: 768 }]) await tastaturProbe(b, ZUG.planer, vp);
     if (ZUG.sonst) await tastaturProbeMobil(b, ZUG.sonst, { w: 390, h: 844 });
   }
@@ -545,5 +574,5 @@ if (sonden.length) {
   for (const s of sonden) console.log(`${s.ok ? "OK  " : "FEHL"} ${s.vp} ${s.name}: ${s.info}`);
   console.log(`Sonden: ${sonden.filter((s) => s.ok).length} von ${sonden.length} bestanden`);
 }
-if (process.env.WP21_JSON) await writeFile(process.env.WP21_JSON, JSON.stringify({ zeilen, sonden }, null, 1));
+if (ENV("WP21_JSON")) await writeFile(ENV("WP21_JSON"), JSON.stringify({ zeilen, sonden }, null, 1));
 process.exit(schlecht || sonden.some((s) => !s.ok) ? 1 : 0);

@@ -145,8 +145,9 @@ describe("WP-21 Teil 2: Ansichten ohne Tablet-Hinweis", () => {
     for (const v of TELEFON_ANSICHTEN_BETREIBER) expect(telefonTauglich(v, true), v).toBe(true);
     expect(telefonTauglich("plan", true)).toBe(false);                    /* Betreiber hat keinen Monatsplan */
     expect(telefonTauglich("mandanten", false)).toBe(false);              /* und die Betriebe keine Mandantenliste */
-    expect(telefonTauglich("abrechnung", false)).toBe(false);             /* nicht gemessen: Hinweis bleibt */
-    expect(telefonTauglich("betrieb", false)).toBe(false);
+    expect(telefonTauglich("abrechnung", false)).toBe(true);              /* Teil 6 (Abschnitt 12): Abrechnungsdaten gemessen, ohne Querscroll am Telefon */
+    expect(telefonTauglich("betrieb", false)).toBe(false);                /* Betrieb bleibt: Konfigurationsmaske mit Matrizen (Abschnitt 12.4) */
+    expect(telefonTauglich("module", false)).toBe(false);                 /* Branchenmodule: Kernaufgaben je Modul nicht einzeln gemessen */
     expect(telefonTauglich(undefined, false)).toBe(false);
   });
   it("die Anwendung entscheidet ueber den Hinweis mit telefonTauglich, nicht mehr mit einer eigenen Liste", () => {
@@ -160,7 +161,8 @@ describe("WP-21 Teil 2: Ansichten ohne Tablet-Hinweis", () => {
     const teil2 = doc.slice(doc.indexOf("## 9 "));
     expect(teil2.length).toBeGreaterThan(500);
     const neue = [...TELEFON_ANSICHTEN, ...TELEFON_ANSICHTEN_BETREIBER].filter((v) => !TEIL1.includes(v));
-    expect(neue).toEqual(["boerse", "pruef"]);                            /* Tauschboerse und Pruefung: Aufgaben bestanden, siehe 9.6 */
+    /* Teil 2 (9.6): Tauschboerse und Pruefung; Teil 6 (Abschnitt 12) ergaenzt die dort belegten Ansichten, getrennt geprueft in telefon-freigabe.test.js */
+    expect(neue.slice(0, 2)).toEqual(["boerse", "pruef"]);
     for (const v of neue) expect(teil2, v).toContain("`" + v + "`");
     /* der Beleg nennt die Zahlen der Messung: Abschnitt 9.6 fuehrt Tauschboerse und Pruefung mit "8 von 8" */
     expect(teil2.slice(teil2.indexOf("### 9.6"))).toMatch(/\x60boerse\x60[^\n]*8 von 8/);

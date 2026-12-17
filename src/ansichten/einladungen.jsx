@@ -406,16 +406,16 @@ export function ZugangslisteTabelle({ zugaenge }) {
   if (!Array.isArray(zugaenge) || !zugaenge.length)
     return <p className="leise" data-zugangsliste-leer="">In diesem Betrieb gibt es noch keine Zugänge.</p>;
   return (
-    <table data-zugangsliste="" style={{ width: "100%", marginTop: 8, fontSize: 13, borderCollapse: "collapse" }}>
+    <table data-zugangsliste="" className="raster-stapel" style={{ width: "100%", marginTop: 8, fontSize: 13, borderCollapse: "collapse" }}>
       <thead><tr style={{ textAlign: "left", color: C.dim }}>
         <th>Person</th><th>Rolle</th><th>Art</th><th>Stand</th><th>Seit</th></tr></thead>
       <tbody>
         {zugaenge.map((z, i) => (
           <tr key={i} data-stand={z.stand} data-art={z.art} style={{ borderTop: `1px solid ${C.line}` }}>
-            <td>{z.person ? z.person.name : "ohne Person"}</td>
-            <td>{ROLLENBEZEICHNUNG[z.rolle] || z.rolle}</td>
-            <td>{ZUGANG_ART[z.art] || z.art}</td>
-            <td>{ZUGANG_STAND[z.stand] || z.stand}
+            <td data-label="Person">{z.person ? z.person.name : "ohne Person"}</td>
+            <td data-label="Rolle">{ROLLENBEZEICHNUNG[z.rolle] || z.rolle}</td>
+            <td data-label="Art">{ZUGANG_ART[z.art] || z.art}</td>
+            <td data-label="Stand">{ZUGANG_STAND[z.stand] || z.stand}
               {z.entzogen ? " · entzogen" : ""}{z.selbstGesperrt ? " · selbst gesperrt" : ""}
               {z.gesperrtAm ? ` (${bisText(Date.parse(z.gesperrtAm))})` : ""}
               {z.ohneWirkung ? " · ohne Wirkung: Person nicht aktiv oder Zugang ruht nach einer Sperre" : ""}
@@ -426,7 +426,7 @@ export function ZugangslisteTabelle({ zugaenge }) {
               {z.identitaet && (
                 <div data-identitaet={z.identitaet.stand} style={{ fontSize: 12, color: C.dim, maxWidth: "28ch", overflowWrap: "anywhere" }}>
                   {identitaetText(z.identitaet)}</div>)}</td>
-            <td>{z.seit ? bisText(Date.parse(z.seit)) : ""}</td>
+            <td data-label="Seit">{z.seit ? bisText(Date.parse(z.seit)) : ""}</td>
           </tr>))}
       </tbody>
     </table>);

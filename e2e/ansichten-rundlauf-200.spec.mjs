@@ -25,7 +25,8 @@ import { performance } from "node:perf_hooks";
 import { pflegebetriebBauen } from "../werkzeug/pflegebetrieb-synthetisch.mjs";
 import { BEREICHE } from "../src/app/navigation.js";
 import { UHR_VERSATZ_VAR, uhrVersetzen } from "./zeitbasis.mjs";
-import { telefonMessen } from "./telefon-messung.mjs";
+import { telefonMessen, zielGroesseBewerten } from "./telefon-messung.mjs";
+import { createRequire } from "node:module";
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const AN = process.env.E2E_RUNDLAUF_200 === "1";
@@ -33,6 +34,7 @@ const PORT = Number(process.env.E2E_RUNDLAUF_PORT || 3927);
 const BASIS = `http://127.0.0.1:${PORT}`;
 const RAUM = "pflege-200";
 const FESTE_ZEIT = "2026-12-17T09:00:00.000Z";   // zeit-ok: feste Uhr des Laufs, passt zum Standardtag des synthetischen Betriebs
+const STRENG = process.env.E2E_RUNDLAUF_STRENG === "1";   // Telefonprüfung: zusätzlich Ziele unter 24 px, Tippziele unter 44 px, Kontrast (axe), gekürzter Text
 const LANGSAM_MS = 4000;
 const GRENZE_MS = 10000;
 
@@ -201,7 +203,11 @@ async function pruefen(page, s, { rolle, flaeche, bereich, id, label, ms, warten
   await page.waitForTimeout(200);
   const z = await page.evaluate(zustandLesen, wurzel || "main");
   /* Zur Sichtprüfung von Hand: E2E_RUNDLAUF_BILDER=<Ordner> legt je Ansicht ein Bild ab (aus; die Zugangscodes der Suite spielen hier keine Rolle, es gibt keine). */
-  if (process.env.E2E_RUNDLAUF_BILDER) await page.screenshot({ path: path.join(process.env.E2E_RUNDLAUF_BILDER, `${rolle}-${flaeche}-${id}.png`.replace(/[^\wäöüÄÖÜß.-]+/g, "_")) }).catch(() => {});
+  if (process.env.E2E_RUNDLAUF_BILDER) {
+    const hoehe = STRENG ? await page.evaluate(() => Math.min(document.documentElement.scrollHeight, 2400)) : 0;
+    await page.screenshot({ path: path.join(process.env.E2E_RUNDLAUF_BILDER, `${rolle}-${flaeche}-${id}.png`.replace(/[^\wäöüÄÖÜß.-]+/g, "_")),
+      ...(STRENG && hoehe ? { fullPage: true, clip: { x: 0, y: 0, width: page.viewportSize().width, height: hoehe } } : {}) }).catch(() => {});
+  }
   const hinweise = [];
   const fehler = leeren(s);
   fehler.forEach((f) => hinweise.push(f));
@@ -213,6 +219,29 @@ async function pruefen(page, s, { rolle, flaeche, bereich, id, label, ms, warten
   const mess = await page.evaluate(telefonMessen);
   if (mess.ausserhalb.length) hinweise.push(`über dem Fensterrand (${mess.ausserhalb.length}): ${mess.ausserhalb.slice(0, 3).join(" | ")}`);
   if (mess.abgeschnitten.length) hinweise.push(`Text beschnitten (${mess.abgeschnitten.length}): ${mess.abgeschnitten.slice(0, 3).join(" | ")}`);
+  /* Telefonprüfung (nur mit E2E_RUNDLAUF_STRENG=1): Ziele unter 24 px (WCAG 2.5.8), Schaltflächen und Eingaben unter 44 px Höhe (Daumen), gekürzter Text ohne Volltext, Kontrast. */
+  let klein44 = [];
+  if (STRENG) {
+    const zk = zielGroesseBewerten(mess.ziele);
+    if (zk.length) hinweise.push(`Ziele unter 24 px (${zk.length}): ${zk.slice(0, 3).join(" | ")}`);
+    if (mess.gekuerzt.length) hinweise.push(`Text gekürzt ohne Volltext (${mess.gekuerzt.length}): ${mess.gekuerzt.slice(0, 3).join(" | ")}`);
+    if (mess.verdeckt) hinweise.push(`verdeckt: ${mess.verdeckt}`);
+    klein44 = mess.ziele.filter((z) => !z.fliesstext && Math.min(z.b, z.h) < 32 || Math.max(z.b, z.h) < 36).map((z) => `${z.name} (${Math.round(z.b)}×${Math.round(z.h)})`);
+    const kleineFelder = await page.evaluate(() => [...document.querySelectorAll("main input, main select, main textarea")].filter((e) => { const r = e.getBoundingClientRect(); return r.height > 0 && r.height < 36 && !/checkbox|radio|hidden/.test(e.type) && getComputedStyle(e).visibility !== "hidden"; })
+      .map((e) => `${e.tagName.toLowerCase()}[${e.type}] ${Math.round(e.getBoundingClientRect().width)}×${Math.round(e.getBoundingClientRect().height)} ${(e.closest("label") || e.parentElement || {}).textContent ? (e.closest("label") || e.parentElement).textContent.slice(0, 30) : ""}`));
+    if (kleineFelder.length) hinweise.push(`Felder unter 36 px (${kleineFelder.length}): ${kleineFelder.slice(0, 3).join(" | ")}`);
+    if (klein44.length) hinweise.push(`Tippziel klein (unter 32 px oder unter 36 px lang) (${klein44.length}): ${klein44.slice(0, 4).join(" | ")}`);
+    /* Bereiche mit eigenem Querscroll (bewusst und benannt: Region mit Namen und Hinweis, oder unbenannt = Befund). */
+    const scroll = await page.evaluate(() => [...document.querySelectorAll("main *, [role=dialog] *")].filter((e) => {
+      const o = getComputedStyle(e).overflowX; return (o === "auto" || o === "scroll") && e.scrollWidth > e.clientWidth + 1 && e.getBoundingClientRect().height > 0;
+    }).map((e) => `${e.className && typeof e.className === "string" ? e.className.split(/\s+/)[0] : e.tagName.toLowerCase()} ${e.scrollWidth}>${e.clientWidth}${e.getAttribute("role") === "region" && e.getAttribute("aria-label") ? ` benannt „${e.getAttribute("aria-label").slice(0, 40)}“` : " UNBENANNT"}`));
+    if (scroll.length) hinweise.push(`Querscroll-Bereich (${scroll.length}): ${scroll.slice(0, 4).join(" | ")}`);
+    try {
+      await page.addScriptTag({ path: createRequire(import.meta.url).resolve("axe-core/axe.min.js") });
+      const kontrast = await page.evaluate(async () => { const r = await window.axe.run(document.querySelector("main") || document, { runOnly: ["color-contrast"] }); return r.violations.flatMap((v) => v.nodes.map((n) => (n.any[0] && n.any[0].message || "").slice(0, 110))); });
+      if (kontrast.length) hinweise.push(`Kontrast (${kontrast.length}): ${kontrast.slice(0, 2).join(" | ")}`);
+    } catch (e) { hinweise.push(`axe nicht lauffähig: ${String(e.message).slice(0, 80)}`); }
+  }
   if (z.muell.length) hinweise.push(`Platzhalter im Text: „${z.muell.join("“, „")}“`);
   for (const a of z.alarm) if (/fehler|schiefgegangen|nicht (geladen|möglich|erreichbar)|konnte nicht/i.test(a)) hinweise.push(`Fehlerkarte: ${a}`);
   if (ms === null || ms === undefined) hinweise.push("Ansicht nicht erreicht");
@@ -244,7 +273,7 @@ const bereichOhneZaehler = (text) => BEREICHE.find((b) => text.trim().startsWith
 
 async function kontextOeffnen(browser, token, viewport) {
   const cx = await browser.newContext({ baseURL: BASIS, viewport, hasTouch: viewport.width < 1000, serviceWorkers: "block", reducedMotion: "reduce",
-    locale: "de-DE", timezoneId: "Europe/Berlin" });
+    locale: "de-DE", timezoneId: "Europe/Berlin", bypassCSP: STRENG });
   await cx.addInitScript(uhrVersetzen, Date.parse(FESTE_ZEIT) - Date.now());
   await cx.addInitScript((t) => { try { sessionStorage.setItem("centric:token", t); } catch { /* ohne Speicher */ } }, token);
   const page = await cx.newPage();
