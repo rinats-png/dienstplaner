@@ -15,6 +15,7 @@ import { rotationVerweise } from "../../../server/lib/modul-rotation.mjs";
 import { MATRIX_STD, FESTE_RECHTE } from "../../lib/rollen.js";
 import { nameGueltig } from "../../../server/lib/rollenvergabe.mjs";
 import { lohnSchalter } from "../../lib/lohn-schalter.js";
+import { qualLoeschFolgen, qualLoeschText, einheitLoeschHindernis } from "../../lib/struktur-loeschen.js";
 
 export function aktionenBetrieb(k) {
   const { mUpd, melde, ref, sitz, serverstandNachladen } = k;
@@ -131,6 +132,9 @@ export function aktionenBetrieb(k) {
         name: `${m.einheitLabel} ${m.einheiten.length + 1}`, versatz: m.einheiten.length % m.zyklus.wochen,
         farbe: PALETTE[m.einheiten.length % PALETTE.length] }] }), "Einheit angelegt"),
       loescheEinheit: (id) => mUpd((m) => {
+        /* Mindestens eine Einheit; kein Objekt und kein Posten darf auf sie zeigen (wie der Server: Löschschutz der Einheiten). */
+        const hindernis = einheitLoeschHindernis(m, id);
+        if (hindernis) { melde(hindernis); return m; }
         /* Auch wer erst später eintritt oder später hierher wechselt: Sonst zeigte die Zuordnung ab dann ins Leere. */
         const d0 = heute();
         const n = m.personen.filter((p) => !(p.austritt && p.austritt < d0)
@@ -146,9 +150,17 @@ export function aktionenBetrieb(k) {
       neueQual: () => mUpd((m) => ({ ...m, qualifikationen: [...m.qualifikationen,
         { id: uid("q"), name: "Neue Qualifikation", kurz: "NEU", farbe: PALETTE[m.qualifikationen.length % PALETTE.length] }] }), "Qualifikation angelegt"),
       setzeQual: (id, k, v) => mUpd((m) => ({ ...m, qualifikationen: m.qualifikationen.map((q) => q.id === id ? { ...q, [k]: v } : q) }), null),
-      loescheQual: (id) => mUpd((m) => ({ ...m, qualifikationen: m.qualifikationen.filter((q) => q.id !== id),
+      /* Mit Rückfrage und den Folgen (Personen, Dienstarten, § 34a) — nie still. Ohne Browserfenster (Prüfung) entfällt die Frage. */
+      loescheQual: (id) => {
+        const folgen = qualLoeschFolgen(sitz && sitz.mandant, id);
+        if (folgen && typeof window !== "undefined" && typeof window.confirm === "function" && !window.confirm(qualLoeschText(folgen))) {
+          melde(`Die Qualifikation „${folgen.name}" wurde nicht entfernt.`); return;
+        }
+        mUpd((m) => ({ ...m, qualifikationen: m.qualifikationen.filter((q) => q.id !== id),
         personen: m.personen.map((p) => ({ ...p, qualifikationen: p.qualifikationen.filter((x) => x !== id) })),
-        dienstarten: m.dienstarten.map((d) => { const mq = { ...d.mindestQual }; delete mq[id]; return { ...d, mindestQual: mq }; }) }), "Qualifikation gelöscht"),
+        dienstarten: m.dienstarten.map((d) => { const mq = { ...d.mindestQual }; delete mq[id]; return { ...d, mindestQual: mq }; }) }), "Qualifikation gelöscht");
+        melde(folgen ? `Die Qualifikation „${folgen.name}" wurde entfernt${folgen.personen ? ` (bei ${folgen.personen} ${folgen.personen === 1 ? "Person" : "Personen"})` : ""}.` : "Die Qualifikation wurde entfernt.");
+      },
       /* RB-1: feste Rechte (plan.publish) schaltet die betriebseigene Tabelle nicht um. */
       toggleRecht: (r, recht) => FESTE_RECHTE.includes(recht) ? undefined : mUpd((m) => {
         /* Ohne eigene Matrix gilt die Vorgabe — der erste Klick macht sie

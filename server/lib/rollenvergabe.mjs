@@ -91,9 +91,16 @@ const statusWert = (w) => tag(w) ?? "aktiv";
 /* Lesbare Rollennamen für die Austritts-Absage (wie ROLLENBEZEICHNUNG der Oberfläche). */
 const AUSTRITT_NAME = { leitung: "Organisationsleitung", planer: "Planung", subplaner: "Schichtverantwortung", mitarbeiter: "Beschäftigte", betriebsrat: "Betriebsrat" };
 
+const STAMM_KENNUNG = ["vorname", "nachname", "personalnummer"];
+
 /* Grund der Absage für Austritt, Status und Anonymisierung einer bestehenden Person, sonst null. */
 function rangGrund(vorher, neu, vergeber, nurVonOben) {
   const leitungVonUnten = vorher.rolle === "leitung" && !((RANG[vergeber] || 0) >= RANG.leitung);
+  /* Die Kennungsangaben einer Leitung (Name, Personalnummer) ändert ebenfalls niemand mit niedrigerem Rang: Die Personalnummer
+     bindet die Identität einer Leitung (zweite Zustimmung, Lohnfreigabe), und die Stammdaten-Maske der Personalakte (staff.edit) ist
+     für die Planung offen. Gilt immer, auch ohne die Lohnschalter. */
+  if (leitungVonUnten && STAMM_KENNUNG.some((k) => tag(neu[k]) !== tag(vorher[k])))
+    return `Name und Personalnummer von ${rolleText(AUSTRITT_NAME[vorher.rolle] || vorher.rolle)} ändert nur eine Leitung oder eine höhere Rolle.`;
   if (!leitungVonUnten && !nurVonOben) return null;
   const austrittOderAnonym = tag(neu.austritt) !== tag(vorher.austritt) || !!neu.anonym !== !!vorher.anonym;
   if (nurVonOben && austrittOderAnonym)

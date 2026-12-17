@@ -16,6 +16,8 @@ import { n1, sgn, sgnIst, n1Ist } from "../lib/format.js";
 import { UngeprueftHinweis } from "../komponenten/ungeprueft-hinweis.jsx";
 import { KontoVerlaufTabelle } from "../komponenten/zeitkonten.jsx";
 import { ZeitnachweisKarte } from "../komponenten/zeitnachweis.jsx";
+import { PersonStammdaten } from "../komponenten/stammdaten-person.jsx";
+import { PersonZugang } from "../komponenten/person-zugang.jsx";
 import { ISTDATEN_TEXT, stundenText, pruefHinweis, pruefFallText, vormonateMitPruefung } from "../istdaten.js";
 import { C } from "../farben.js";
 import { Icon } from "../gestalt/icons.jsx";
@@ -123,6 +125,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
   const [einw, setEinw] = useState(null);
   const [urlaubOffen, setUrlaubOffen] = useState(false);
   const [fristenOffen, setFristenOffen] = useState(false);
+  const [stammOffen, setStammOffen] = useState(false);
   if (!p) return null;
   const jahr = Number(ym.slice(0, 4)), d0 = heute();
   const st = stichtag(p, d0), ab = vers.ab || st;
@@ -148,7 +151,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
 
   return (
     <Sheet open onClose={onClose} titel={`${p.vorname} ${p.nachname}`} width={800} sofort
-      erledigt={!akteEntwurfOffen(m, p, { form, vers, eintrittRoh, einw }, d0) && !urlaubOffen && !fristenOffen}>
+      erledigt={!akteEntwurfOffen(m, p, { form, vers, eintrittRoh, einw }, d0) && !urlaubOffen && !fristenOffen && !stammOffen}>
       <div style={{ display: "flex", gap: 9, alignItems: "center", marginBottom: 22, flexWrap: "wrap" }}>
         <Pill tone="accent">{e ? e.name : "ohne Zuordnung"}</Pill>{p.funktion && <Pill>{p.funktion}</Pill>}
         {(p.eintritt === null || p.eintritt === "") && <Pill tone="warn">Eintritt fehlt</Pill>}
@@ -185,6 +188,10 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
           </div>
         </div>
       </>)}
+
+      <PersonStammdaten key={`stamm-${p.id}`} sitz={sitz} m={m} p={p} akt={akt} onOffen={setStammOffen} />
+
+      <PersonZugang key={`zugang-${p.id}`} sitz={sitz} p={p} />
 
       <UrlaubsfristenKarte key={p.id} sitz={sitz} m={m} p={p} akt={akt} onOffen={setFristenOffen} />
 

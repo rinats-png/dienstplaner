@@ -7,6 +7,7 @@ import { einheitAm } from "../../../server/lib/fachpruefung.mjs";
 import { lade } from "../../lib/download.js";
 import { dateiTeil } from "../../lib/dateiname.js";
 import { darf } from "../../lib/berechtigung.js";
+import { stammdatenAenderbar, stammdatenPruefen } from "../../lib/stammdaten-person.js";
 import { exportWarnung } from "../../istdaten.js";
 import { ZUSCHLAGSBASIS_HINWEIS } from "../../../server/lib/monatsabschluss.mjs";
 import { folgeDienst } from "../../komponenten/uebersichten-daten.js";
@@ -24,6 +25,25 @@ export function aktionenStammdaten(k) {
         return { ...p, springer: false, teilzeit: { aktiv: true, modus,
           wochentage: (p.teilzeit && p.teilzeit.wochentage) || [0, 1, 2, 3, 4] } };
       }) }), "Beschäftigungsform geändert"),
+      /* Stammdaten (Vorname, Nachname, Funktion, Personalnummer) in einem Speichervorgang. Geprüft wird hier noch einmal gegen den
+         Bestand im Speicher (Rolle, Rang, Form, Eindeutigkeit der Nummer); verbindlich bleibt der Server (staff.edit, Rang einer
+         Leitung, Eindeutigkeit der Personalnummer mit Verlauf). Rückgabe: true oder { fehler }. */
+      setzeStammdaten: (pid, roh) => {
+        const p = ((sitz && sitz.mandant && sitz.mandant.personen) || []).find((x) => String(x.id) === String(pid));
+        if (!p) { melde("Die Person wurde nicht gefunden."); return { fehler: "Die Person wurde nicht gefunden." }; }
+        if (!stammdatenAenderbar(sitz, p)) {
+          const fehler = "Die Stammdaten dieser Person ändert nur, wer dafür berechtigt ist.";
+          melde(fehler); return { fehler };
+        }
+        const r = stammdatenPruefen(sitz.mandant, p, roh);
+        if (!r.ok) { melde(r.fehler); return { fehler: r.fehler }; }
+        if (!r.geaendert) { melde("Es gab nichts zu ändern."); return true; }
+        const name = `${r.felder.vorname || p.vorname} ${r.felder.nachname || p.nachname}`.trim();
+        mUpd((m) => ({ ...m, personen: m.personen.map((x) => (String(x.id) === String(pid) ? { ...x, ...r.felder } : x)) }),
+          "Stammdaten geändert");
+        melde(`Stammdaten von ${name} gespeichert.`);
+        return true;
+      },
       toggleWochentag: (pid, i) => mUpd((m) => ({ ...m, personen: m.personen.map((p) => {
         if (p.id !== pid || !p.teilzeit) return p;
         const w = p.teilzeit.wochentage || [];
