@@ -67,7 +67,7 @@ async function maske(page) {
 const anmeldeKnopf = (page) => page.locator("[data-konto-einstieg]").getByRole("button", { name: "Anmelden", exact: true });
 
 test.describe("Onboarding-Strecke (dunkel, Mail-Attrappe)", () => {
-  test.skip(!AN, "nur über e2e/registrierung-lauf.mjs (Schalter an, lokaler Mailweg, Rechtstextstand im Wegwerfserver)");
+  test.skip(!AN, "nur über e2e/registrierung-lauf.mjs (Schalter an, lokaler Mailweg, freigegebener Rechtstextstand)");
   test.setTimeout(240000);
 
   test("Registrierung bis Wiederherstellung @1440", async ({ page, browser }, testInfo) => {
