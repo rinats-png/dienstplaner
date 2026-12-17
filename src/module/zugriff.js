@@ -132,6 +132,21 @@ export function arbeitsplatzModule(sitz, liste = BRANCHENMODULE) {
 }
 
 /**
+ * Die Module, die in der Planungsansicht „Branchenmodule“ (Planen, src/module/planung-ansicht.js) für Leitung und Planung
+ * erscheinen: die im Betrieb wirkenden (modulAktiv) und die ausgeschalteten mit Daten, deren Einsicht nur Rollen mit
+ * Export-Recht bekommen (oberflaechenFuer prüft das). Betriebsrat, Schichtverantwortung, Beschäftigte, Betreiber und
+ * Unbekanntes: leer (fail-closed). Nur Anzeige und Navigation; der Server prüft jeden Schreibweg.
+ * @param {any} sitz @param {readonly any[]} [liste]
+ * @returns {any[]}
+ */
+export function planungsModule(sitz, liste = BRANCHENMODULE) {
+  if (!istObjekt(sitz) || sitz.rolle === "betreiber" || !istObjekt(sitz.mandant) || !istObjekt(sitz.person)) return [];
+  const rolle = sitzungsRolle(sitz);
+  if (rolle !== "leitung" && rolle !== "planer") return [];
+  return liste.filter((x) => modulAktiv(sitz.mandant, x.id, liste));
+}
+
+/**
  * Der Basiskontext für die Moduloberflächen.
  * @param {{ sitz?: any, kontext?: any }} o
  */

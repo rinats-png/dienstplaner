@@ -26,6 +26,9 @@ export const RAHMEN_APP_ZEILEN = Object.freeze([
   /* W7 (Koordinator 2026-12-03): Betriebsrat-Modulsicht einhängen — Import und eine Ansichtszeile, ohne Stil (+2 Zeilen). */
   'import { BetriebsratModule } from "./module/betriebsrat-sicht.js";',
   '            {aktiveView === "brmodule" && <BetriebsratModule sitz={sitz} />}',
+  /* 17.12.2026: Branchenmodule in „Planen“ für Leitung und Planung (src/module/planung-ansicht.js) — Import und eine Ansichtszeile, ohne Stil (+2 Zeilen). */
+  'import { ModulPlanung } from "./module/planung-ansicht.js";',
+  '            {aktiveView === "modulplan" && <ModulPlanung sitz={sitz} akt={akt} />}',
 ]);
 
 /** [neu, alt] je Datei. */

@@ -51,9 +51,10 @@ describe("Obere Navigation: sechs Bereiche nach der Designreferenz", () => {
     }
   });
   /* W7 (Koordinator 2026-12-03): dazu die Betriebsrat-Modulsicht „brmodule“ (nur lesen, src/module/betriebsrat-sicht.js). */
-  it("über die Referenz hinaus nur die drei rollengebundenen Ansichten (Branchenmodule, Auswertung Betriebsrat, Branchenmodule Betriebsrat)", () => {
+  /* 17.12.2026: dazu „modulplan“ (Branchenmodule in „Planen“ für Leitung und Planung, src/module/planung-ansicht.js; nur mit wirkendem Modul). */
+  it("über die Referenz hinaus nur die vier rollengebundenen Ansichten (Branchenmodule, Branchenmodule der Planung, Auswertung Betriebsrat, Branchenmodule Betriebsrat)", () => {
     const referenz = new Set(REFERENZ.filter((r) => r.nr <= 42).map((r) => r.name));
-    expect(NAV_KUNDE.filter((v) => !referenz.has(v[1])).map((v) => v[0])).toEqual(["module", "brauswertung", "brmodule"]);
+    expect(NAV_KUNDE.filter((v) => !referenz.has(v[1])).map((v) => v[0])).toEqual(["module", "modulplan", "brauswertung", "brmodule"]);
   });
   it("Symbole der Pillen wie in der Referenz: Haus, Kalender, Haken, Personen, Schild, Regler", () => {
     for (const n of ["haus", "regler"]) expect(ICON_NAMEN).toContain(n);
@@ -65,14 +66,15 @@ describe("Obere Navigation: sechs Bereiche nach der Designreferenz", () => {
 
 /* Stand vor dem Umbau (35e335f1), an der echten Serversicht (bestandFuerRolle) erhoben: welche Ansichten jede Rolle
    öffnen darf — mit gebuchten und eingeschalteten Branchenmodulen („mit“) und ohne Pakete („ohne“). Der Umbau ändert
-   nur Beschriftungen und Gestalt; diese Listen dürfen sich nicht bewegen. Einzige Ergänzung: „brmodule“ für den
-   Betriebsrat mit wirksamen Branchenmodulen (W7-Sicht, nur lesen; ohne Pakete unsichtbar). */
+   nur Beschriftungen und Gestalt; diese Listen dürfen sich nicht bewegen. Einzige Ergänzungen: „brmodule“ für den
+   Betriebsrat mit wirksamen Branchenmodulen (W7-Sicht, nur lesen; ohne Pakete unsichtbar) und „modulplan“ für Leitung und Planung
+   mit wirksamen Branchenmodulen (17.12.2026; ohne wirkendes Modul unsichtbar). */
 /* Rollendurchgang 13.12.: Der Betriebsrat hat „wuensche“ nicht mehr (der Server speichert seine Wünsche nicht). */
 const VORHER = {
   mit: {
-    LT: "start ablauf handbuch hilfe uebergabe meine lage zeitachse plan einsatz jahr bereitschaft selbstplan sonder folge notrufe offene antraege boerse wuensche aushang buch personal quals nachweise kompetenzen einarbeitung verteilung mittel pruef untergrenzen lenkzeiten belastung belastbarkeit planstand nachweis abrechnung betrieb dienste einstellungen mitnahme datenschutz rechtliches",
+    LT: "start ablauf handbuch hilfe uebergabe meine lage zeitachse plan einsatz jahr bereitschaft selbstplan sonder folge modulplan notrufe offene antraege boerse wuensche aushang buch personal quals nachweise kompetenzen einarbeitung verteilung mittel pruef untergrenzen lenkzeiten belastung belastbarkeit planstand nachweis abrechnung betrieb dienste einstellungen mitnahme datenschutz rechtliches",
     KD: "start ablauf handbuch hilfe meine offene wuensche aushang einstellungen rechtliches",
-    PL: "start ablauf handbuch hilfe uebergabe meine lage zeitachse plan einsatz jahr bereitschaft selbstplan sonder folge notrufe offene antraege boerse wuensche aushang buch personal quals nachweise kompetenzen einarbeitung verteilung mittel pruef untergrenzen lenkzeiten belastung belastbarkeit planstand nachweis abrechnung betrieb einstellungen rechtliches",
+    PL: "start ablauf handbuch hilfe uebergabe meine lage zeitachse plan einsatz jahr bereitschaft selbstplan sonder folge modulplan notrufe offene antraege boerse wuensche aushang buch personal quals nachweise kompetenzen einarbeitung verteilung mittel pruef untergrenzen lenkzeiten belastung belastbarkeit planstand nachweis abrechnung betrieb einstellungen rechtliches",
     SV: "start ablauf handbuch hilfe uebergabe meine lage zeitachse module einsatz jahr bereitschaft selbstplan sonder notrufe offene antraege boerse wuensche aushang buch personal quals nachweise kompetenzen einarbeitung verteilung mittel untergrenzen lenkzeiten belastung belastbarkeit planstand nachweis abrechnung einstellungen rechtliches",
     MA: "start ablauf handbuch hilfe meine lage zeitachse module einsatz jahr bereitschaft sonder notrufe offene boerse wuensche aushang mittel untergrenzen lenkzeiten belastung planstand nachweis einstellungen rechtliches",
     BR: "start ablauf handbuch hilfe meine lage zeitachse plan einsatz jahr bereitschaft notrufe offene aushang personal quals nachweise kompetenzen einarbeitung pruef brauswertung brmodule untergrenzen belastung planstand einstellungen rechtliches",
@@ -106,7 +108,7 @@ describe("Rechte je Rolle unverändert", () => {
     expect(NAV_KUNDE.map((v) => `${v[0]}=${v[2]}`).join(" ")).toBe(
       "start=null ablauf=null handbuch=null hilfe=null uebergabe=PAKET:uebergabe|plan.edit.unit meine=SCHICHT lage=plan.view.unit"
       + " zeitachse=plan.view.unit module=MODULARBEIT plan=plan.view.all einsatz=plan.view.unit jahr=plan.view.unit"
-      + " bereitschaft=plan.view.unit selbstplan=plan.edit.unit sonder=OHNE_BR:plan.view.unit folge=pattern.edit"
+      + " bereitschaft=plan.view.unit selbstplan=plan.edit.unit sonder=OHNE_BR:plan.view.unit folge=pattern.edit modulplan=MODULPLAN"
       + " notrufe=plan.view.unit offene=null antraege=req.approve.unit boerse=req.create wuensche=SCHICHT_WUNSCH aushang=null"
       + " buch=plan.edit.unit personal=staff.view quals=staff.view nachweise=staff.view kompetenzen=staff.view"
       + " einarbeitung=staff.view verteilung=OHNE_BR_KUNDE:staff.view mittel=OHNE_BR:plan.view.unit pruef=plan.view.all"
