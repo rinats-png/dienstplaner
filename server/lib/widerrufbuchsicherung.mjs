@@ -47,6 +47,7 @@ import path from "node:path";
 import { BUCH_DATEI, buchLesen } from "./widerrufbuch.mjs";
 import { KONTOBUCH_DATEI, kontobuchVereinen, kontobuchLesen, zustandRuecksprungSetzen } from "./kontowiderrufbuch.mjs";
 import { LOESCHBUCH_DATEI, loeschbuchVereinen, loeschbuchFehlend, loeschbuchLesen } from "./loeschbuch.mjs";
+import { ENTWICKLUNGSUMGEBUNGEN } from "./umgebung.mjs";
 
 /** Der Job läuft stündlich. Drei Stunden ohne Erfolg = mindestens zwei ausgefallene Läufe. */
 export const SICHERUNG_WARNUNG_STUNDEN = 3;
@@ -342,10 +343,51 @@ export async function zustandRuecksprungPruefen() {
   zustandRuecksprungSetzen(r.fehlend, { fehler: r.fehler || null, ...(r.fehler ? { ms: 0 } : {}) });
   return r;
 }
+/**
+ * Vorprüfung VOR dem Einschalten von CENTRIC_ABLOESEBUCH=true (und des Verlustwegs): Wäre das Ablösebuch prüfbar? Mit
+ * dem Schalter antwortet jede Anmeldung mit zweitem Faktor 503, wenn es das nicht ist — die Vorprüfung zeigt das vorher.
+ * Nur lesend (auch der Höchststand der Bücher wird nicht nachgezogen); nach außen nur Kürzel und Texte ohne Pfade.
+ * `verlustwegBereit` zusätzlich mit dem Sicherungsnachweis (z10Sicherungsnachweis: Job, Probe, getrenntes Repository).
+ * @param {{jetzt?: number, env?: Record<string, string|undefined>}} [o]
+ * @returns {Promise<{abloesebuchBereit: boolean, verlustwegBereit: boolean, punkte: {id: string, ok: boolean, text: string}[]}>}
+ */
+export async function abloesebuchVorpruefung({ jetzt = Date.now(), env = process.env } = {}) {
+  /** @type {{id: string, ok: boolean, text: string}[]} */ const punkte = [];
+  const p = (/** @type {string} */ id, /** @type {boolean} */ ok, /** @type {string} */ text) => { punkte.push({ id, ok, text }); return ok; };
+  const gebunden = !ENTWICKLUNGSUMGEBUNGEN.includes(String(env.NODE_ENV || "").trim().toLowerCase());
+  p("gebunden", gebunden, gebunden ? "NODE_ENV ist nicht development/test: das Ablösebuch ist gebunden."
+    : "NODE_ENV ist development oder test: das Ablösebuch wäre nicht gebunden (im Betrieb NODE_ENV=production).");
+  const datei = String(env[STATUS_VARIABLE] || "").trim();
+  const variable = p("status-variable", datei !== "", datei ? `${STATUS_VARIABLE} ist gesetzt.`
+    : `${STATUS_VARIABLE} fehlt (Pfad der Statusdatei des Sicherungsjobs, Mount in compose.override.yml).`);
+  let statusOk = false, kopieOk = false, nachweis = { ok: false, grund: "status-fehlt" };
+  if (variable) {
+    /** @type {any} */ let st = null;
+    try { st = JSON.parse(await readFile(datei, "utf8")); } catch { /* unten: nicht lesbar */ }
+    const lage = sicherungLage(st, { jetzt });
+    statusOk = p("status", lage.stufe === "ok", lage.stufe === "ok"
+      ? `Statusdatei des Jobs: letzte erfolgreiche Sicherung vor ${lage.alterStunden} Stunden.` : `Statusdatei des Jobs: ${lage.text}`);
+    const r = await zustandRuecksprungErheben({ nurLesen: true });
+    kopieOk = p("kopie", !r.fehler && r.fehlend === 0, r.fehlend > 0
+      ? `Rücksprung des Zustands: ${r.fehlend} Einträge der letzten Buchsicherung fehlen in ${r.buecher.join(", ")} (widerrufbuch-vereinen).`
+      : r.fehler ? `Kopie der letzten Buchsicherung nicht nutzbar: ${r.fehler} (der Job muss einmal erfolgreich gelaufen sein).`
+        : "Kopie der letzten Buchsicherung vorhanden, nichts fehlt.");
+    nachweis = await z10Sicherungsnachweis({ jetzt });
+  } else {
+    p("status", false, "Statusdatei nicht prüfbar (Variable fehlt).");
+    p("kopie", false, "Kopie der letzten Buchsicherung nicht prüfbar (Variable fehlt).");
+  }
+  p("sicherungsnachweis", nachweis.ok, nachweis.ok ? "Sicherungsnachweis für den Verlustweg erfüllt (Job, Probe, getrenntes Repository)."
+    : `Sicherungsnachweis für den Verlustweg nicht erfüllt: ${"grund" in nachweis ? nachweis.grund : "?"}.`);
+  const abloesebuchBereit = gebunden && variable && statusOk && kopieOk;
+  return { abloesebuchBereit, verlustwegBereit: abloesebuchBereit && nachweis.ok, punkte };
+}
+
 /** W13 L-1: Wartezeit vor dem zweiten Lesen der Kopie. */
 export const KOPIE_NACHLESEN_MS = 1000;
 
-async function zustandRuecksprungErheben() {
+/** @param {{nurLesen?: boolean}} [o]  nurLesen: den Höchststand nicht nachziehen (Vorprüfung schreibt nie). */
+async function zustandRuecksprungErheben({ nurLesen = false } = {}) {
   const datei = (process.env[STATUS_VARIABLE] || "").trim();
   if (!datei) return { fehlend: 0, buecher: [], fehler: `${STATUS_VARIABLE} fehlt` };
   const kopie = path.join(path.dirname(datei), LETZTE_KOPIE);
@@ -385,7 +427,7 @@ async function zustandRuecksprungErheben() {
     }
   } catch (e) { return { fehlend: 0, buecher: [], fehler: String(/** @type {Error} */ (e).message || e).slice(0, 80) }; }
   /* Höchststand nachziehen (nur wenn nichts fehlt; nie verkleinern). */
-  if (store && hoechst && !fehlend) {
+  if (store && hoechst && !fehlend && !nurLesen) {
     const neu = { ...hoechst };
     let anders = false;
     for (const [art, z] of Object.entries(zahlen)) if (!(Number.isInteger(neu[art]) && neu[art] >= z)) { neu[art] = z; anders = true; }
