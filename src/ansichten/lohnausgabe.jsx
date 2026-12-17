@@ -15,6 +15,7 @@ import { mehrarbeitNr, zuschlagsbasisFuer, zuschlagGrundlageHinweis } from "../l
 import { ZUSCHLAGSBASIS_HINWEIS } from "../../server/lib/monatsabschluss.mjs";
 import { zuschlagsbasisZeilen } from "../../server/lib/zuschlagsbasis.mjs";
 import { LohnartenEditor, ZuschlagsbasisEditor } from "../komponenten/lohnvorbereitung.jsx";
+import { LohnDateiformat } from "../komponenten/lohn-dateiformat.jsx";
 import { darf } from "../lib/berechtigung.js";
 import { lohnSchalter } from "../lib/lohn-schalter.js";
 
@@ -95,6 +96,7 @@ export function Klaerungsbericht({ m, ym, daVorgabe, berichtVorgabe, fehlerVorga
  */
 export function Lohnausgabe({ sitz, ym, akt }) {
   const m = sitz.mandant;
+  const [layout, setLayout] = useState("standard");   // Dateiformat der CSV (src/lib/lohn-layouts.js)
   /* Zeilen, Summen und Namen nur im Umfang der Tabelle und der CSV-Datei. */
   const mk = useMemo(() => betriebMitKonten(sitz, m), [sitz, m]);
   const saetze = useMemo(() => datevSaetze(mk, ym), [mk, ym]);
@@ -147,11 +149,12 @@ export function Lohnausgabe({ sitz, ym, akt }) {
           </div>
         </Card>)}
 
+      <LohnDateiformat mk={mk} ym={ym} layout={layout} setLayout={setLayout} />
       <Card style={{ marginTop: 18 }}>
         <CardHead right={<div style={{ display: "flex", flexWrap: "wrap", gap: 9 }}>
           <Btn size="sm" onClick={() => akt.exportLohnBlatt(ym)}>Blatt zum Gegenlesen</Btn>
-          {unvollendet && <Btn size="sm" onClick={() => akt.exportDATEV(ym, { mitPlan: true })}>Vorläufig mit Planzeiten ausgeben</Btn>}
-          <Btn size="sm" kind="primary" onClick={() => akt.exportDATEV(ym)}>{unvollendet ? "Zwischenstand als CSV" : "Als CSV ausgeben"}</Btn>
+          {unvollendet && <Btn size="sm" onClick={() => akt.exportDATEV(ym, { mitPlan: true, layout })}>Vorläufig mit Planzeiten ausgeben</Btn>}
+          <Btn size="sm" kind="primary" onClick={() => akt.exportDATEV(ym, { layout })}>{unvollendet ? "Zwischenstand als CSV" : "Als CSV ausgeben"}</Btn>
         </div>}>Summen je Lohnart</CardHead>
         <div style={{ padding: "10px 20px 0", fontSize: 13, color: C.warn, fontWeight: 600 }}>{ZUSCHLAGSBASIS_HINWEIS}</div>
         {zuschlagGrundlageHinweis(m, ym) && <div data-zuschlag-grundlage style={{ padding: "4px 20px 0", fontSize: 12.5, color: C.dim }}>{zuschlagGrundlageHinweis(m, ym)}</div>}
