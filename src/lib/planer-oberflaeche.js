@@ -556,9 +556,10 @@ export function ablehnungen(abgelehnt, gesendet) {
 
 /**
  * Unterbesetzung nach einer Rücknahme (`unterbesetzt` des Servers). `null` oder Unlesbares heißt „nicht bewertbar“ — nie „keine Lücke“;
- * nur eine gültige leere Liste heißt „keine“.
+ * nur eine gültige leere Liste heißt „keine“. `quoteFehlt` (wahlweise, nur mit wirkender Fachkraftquote): fehlende Fachkräfte zur Quote; ein
+ * unlesbarer Wert macht die ganze Angabe „nicht bewertbar“.
  * @param {any} u @param {any} m Betrieb (Dienstnamen)
- * @returns {{ zustand: "nicht_bewertbar" | "keine" | "luecken", zeilen: { datum: string, dienstName: string, fehlt: number, qualFehlt: boolean }[] }}
+ * @returns {{ zustand: "nicht_bewertbar" | "keine" | "luecken", zeilen: { datum: string, dienstName: string, fehlt: number, qualFehlt: boolean, quoteFehlt?: number }[] }}
  */
 export function unterbesetztAnzeige(u, m) {
   const TAG = /^\d{4}-\d{2}-\d{2}$/;
@@ -567,7 +568,8 @@ export function unterbesetztAnzeige(u, m) {
   for (const x of u) {
     if (!istObjekt(x) || typeof x.datum !== "string" || !TAG.test(x.datum) || !Number.isInteger(x.fehlt) || x.fehlt < 0 || typeof x.qualFehlt !== "boolean")
       return { zustand: "nicht_bewertbar", zeilen: [] };
-    zeilen.push({ datum: x.datum, dienstName: NAME_DIENST(m, x.dienstId), fehlt: x.fehlt, qualFehlt: x.qualFehlt });
+    if (x.quoteFehlt !== undefined && !(Number.isInteger(x.quoteFehlt) && x.quoteFehlt > 0)) return { zustand: "nicht_bewertbar", zeilen: [] };
+    zeilen.push({ datum: x.datum, dienstName: NAME_DIENST(m, x.dienstId), fehlt: x.fehlt, qualFehlt: x.qualFehlt, ...(x.quoteFehlt ? { quoteFehlt: x.quoteFehlt } : {}) });
   }
   return zeilen.length ? { zustand: "luecken", zeilen } : { zustand: "keine", zeilen: [] };
 }

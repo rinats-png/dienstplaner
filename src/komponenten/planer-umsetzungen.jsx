@@ -9,6 +9,7 @@
      — Entwurf im Freigabemodell, Regelprüfung des Servers, Änderungsprotokoll und Mitteilung wie bei einer Änderung von Hand. Ob die
      Änderung gespeichert ist, meldet dieser Weg selbst; die Fläche sagt nur, dass sie übergeben wurde.
    - Verwerfen merkt nur diese Fläche (bis zum Monatswechsel oder zur nächsten Suche); am Plan ändert es nichts.
+   - Je Einheit: Mit Bedarf je Einheit nennt jede Zeile die Einheit; die Liste „Wirkung je Einheit“ zeigt das Konto je Einheit (nur Zahlen).
    Der Abschnitt hängt in der Fläche „Plan verbessern“ (src/komponenten/planer-verbessern.jsx): dieselben Rollen (Leitung, Planung,
    nie Demo), derselbe Sperrgrund wie das Begutachten. Keine Inline-Stile, keine Farbwerte.
    ========================================================================== */
@@ -32,6 +33,7 @@ export function PlanerUmsetzungenAnsicht({ modell = null, gesperrtGrund = null, 
         {modell.summe && <p role="status"><strong>{modell.summe}</strong></p>}
         {modell.text && <p role={modell.summe ? undefined : "status"}>{modell.text}</p>}
         {modell.hinweise.map((h) => <p key={h}>{h}</p>)}
+        {Array.isArray(modell.konten) && modell.konten.length > 0 && <ul aria-label={U.konten}>{modell.konten.map((k) => <li key={k.schluessel}>{k.text}</li>)}</ul>}
         {modell.zeilen.length > 0 && <>
           <p>{U.uebernahmeHinweis}</p>
           <ul aria-label={U.liste}>

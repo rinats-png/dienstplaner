@@ -17,6 +17,7 @@ import { vorgabeRegelId } from "../../server/lib/vorgaben.mjs";
 import { fKurz, DOW } from "./datum.js";
 import { dow } from "../regelwerk.js";
 import { grundVorgabeText } from "./planer-oberflaeche.js";
+import { tageswunschZeile } from "./tageswunsch-text.js";
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const zahl = (x) => (typeof x === "number" && Number.isInteger(x) && x >= 0 ? x : null);
@@ -134,17 +135,8 @@ export function pflichtText(kategorie, n) {
   return `Keine ${NUR_VORSCHLAG_WORT[kategorie]} in ${einteilungen} – Bestand nicht geprüft`;
 }
 
-/** Tageswünsche der Beschäftigten im Bericht: nur Zählwerte über den Betrieb (nie eine Person); null ohne Angabe. */
-export function tageswunschZeile(t) {
-  if (!istObjekt(t)) return null;
-  const kopf = "Wunschdienste der Beschäftigten";
-  if (t.kleineGruppe === true) return `${kopf}: Kleine Gruppe: Zahlen werden nicht genannt.`;
-  const e = zahl(t.erfuellt), ne = zahl(t.nichtErfuellt), u = zahl(t.unbekannt);
-  if (e === null || ne === null) return `${kopf}: nicht bewertet.`;
-  const je = (a, name) => { const x = istObjekt(a) ? zahl(a.erfuellt) : null, y = istObjekt(a) ? zahl(a.nichtErfuellt) : null; return x === null || y === null || x + y === 0 ? null : `${name} ${x} von ${x + y}`; };
-  const teile = [je(t.moechte, "„möchte arbeiten“"), je(t.lieberNicht, "„lieber nicht“")].filter(Boolean);
-  return `${kopf}: ${e} von ${e + ne} erfüllt${teile.length ? ` (${teile.join(", ")})` : ""}${u ? `, ${u} nicht bewertbar (Abwesenheit)` : ""}.`;
-}
+/* Tageswünsche der Beschäftigten im Bericht: Text in src/lib/tageswunsch-text.js (auch für „Plan verbessern“ und den Planungsassistenten). */
+export { tageswunschZeile };
 
 /** Eine Kategorie: Anzeigestatus (nie „erfüllt“ ohne lesbare Zahlen; Gesetz, Muss, Soll nie „erfüllt“ allein), Zählzeilen, Hinweis. */
 function kategorieAnzeige(k, m) {

@@ -29,6 +29,9 @@
      Kennung, Variante, Vorgang — nie Person|Tag, Namen oder Gründe. Nicht gewählte Änderungen einer Übernahme zählen als abgelehnt.
    - Mitteilungen an Beschäftigte: keine (`versandt: false`).
    - Antworten nur mit Kennungen und Zahlen, Fehler als feste Kennungen (`code`).
+   - Tageswünsche der Beschäftigten (engine/planer-verbessern.mjs Kopf „TAGESWÜNSCHE“): Die Antwort des Begutachtens trägt wahlweise `tageswunsch` —
+     nur Zählwerte über den Betrieb (Positivliste verbessernTageswunschFuerAntwort), unter der Mindestgruppe des Betriebs keine Zahlen; nie eine
+     Person, ein Tag oder ein Gewicht. Die gehaltene Liste und die Übernahme kennen keine Wünsche.
    - Nachrechnung und Rücknahmewarnung rechnen synchron im Hauptprozess: je Raum steht höchstens eine reine Prüfung an
      (`pruefung-kurz-warten`; die bestätigte Übernahme und Rücknahme nicht). Eine unveränderte reine Prüfung auf demselben gespeicherten
      Stand wird nicht neu gerechnet. Nach
@@ -51,6 +54,7 @@ import { monatAbgeschlossen } from "./monatsabschluss.mjs";
 import { RUECKGAENGIG_FELD, RUECKGAENGIG_GRENZE, RUECKGAENGIG_ID, aufbewahrenBis, rueckgaengigFaellig, rueckgaengigListe } from "./planer-rueckgaengig.mjs";
 import { entwurfsziel, entwurfVorbereiten, patchInEntwurf, rueckgaengigZiel, entwurfHashVon, KI_HERKUNFT, ZIEL_ENTWURF } from "./planer-entwurfsziel.mjs";
 import { personDerSitzung } from "./platzhalter.mjs";
+import { kleingruppeK } from "./kleingruppe.mjs";
 
 /** Die Wege dieser Aktion (Pfad nach „/api/“). */
 export const VERBESSERN_WEGE = Object.freeze(["planer-verbessern", "planer-verbessern-uebernahme", "planer-verbessern-rueckgaengig", "planer-verbessern-ablehnen",
@@ -348,8 +352,31 @@ async function verbessernVorpruefen(store, sitzung, ym, heute, jetzt, kontext, b
   return { m, besitz, basis, entwurf, nachtraege, ersetzt, weg, bleibt, imRaum, G, jetztMs, ziel: zielName(ziel) };
 }
 
+const TW_STATUS = Object.freeze(["erfuellt", "verletzt", "nicht-bewertbar"]);
+const TW_GRUND = /^[A-Za-z0-9_.-]{1,64}$/;
+/**
+ * Zählwerte der Tageswünsche für die Antwort (Positivliste; Form wie engine/wunsch.mjs tageswunschZaehlwerte): nur Status, Zahl der Personen mit
+ * Wunsch und die Zählwerte je Wunschart — jedes andere Feld bleibt zurück. Die Mindestgruppe gilt hier ERNEUT mit dem frisch gelesenen Betrieb
+ * (der Rechenfaden rechnet auf einer Projektion): unter ihr stehen statt der Zahlen null und `kleineGruppe`. Unlesbares: null (kein Feld).
+ * @param {any} t @param {any} m Betrieb (frisch gelesen)
+ */
+export function verbessernTageswunschFuerAntwort(t, m) {
+  const zahl = (x) => Number.isInteger(x) && x >= 0;
+  const zn = (x) => x === null || zahl(x);
+  if (!istObjekt(t) || !TW_STATUS.includes(t.status) || !zahl(t.personen)) return null;
+  const grund = typeof t.grund === "string" && TW_GRUND.test(t.grund) ? { grund: t.grund } : {};
+  if (!hat(t, "erfuellt")) return t.status === "nicht-bewertbar" ? { status: t.status, ...grund, personen: t.personen } : null;
+  const art = (a) => (istObjekt(a) && [a.erfuellt, a.nichtErfuellt, a.unbekannt].every(zn) ? a : null);
+  const mo = art(t.moechte), ln = art(t.lieberNicht);
+  if (![t.erfuellt, t.nichtErfuellt, t.unbekannt].every(zn) || !mo || !ln) return null;
+  const klein = t.kleineGruppe === true || t.personen < kleingruppeK(m);
+  const z = (x) => (klein ? null : x);
+  const aus = (a) => ({ erfuellt: z(a.erfuellt), nichtErfuellt: z(a.nichtErfuellt), unbekannt: z(a.unbekannt) });
+  return { status: t.status, ...grund, personen: t.personen, ...(klein ? { kleineGruppe: true } : {}), ...aus(t), moechte: aus(mo), lieberNicht: aus(ln) };
+}
+
 /** Der bisherige Datensatz zu einer gerechneten Änderungsliste (synchron: kein Wettlauf zwischen Grenzen und Eintragen). */
-function verbessernEintragen({ ym, besitz, basis, entwurf = null, nachtraege = null, ersetzt, weg, bleibt, imRaum, G, jetztMs, r, ziel = ZIEL_PLAN }) {
+function verbessernEintragen({ m = null, ym, besitz, basis, entwurf = null, nachtraege = null, ersetzt, weg, bleibt, imRaum, G, jetztMs, r, ziel = ZIEL_PLAN }) {
   if (!r || r.ok !== true) return engineNein(r);
   const liste = r.aenderungen.map((x) => Object.freeze({ typ: x.typ, datum: x.datum, dienstId: x.dienstId, vonPersonId: x.vonPersonId, nachPersonId: x.nachPersonId, grund: x.grund, ...zusatzVon(x) }));
   if (liste.length > VERBESSERN_GRENZE.aenderungen) return nein("vorschlag-ungueltig");
@@ -361,7 +388,9 @@ function verbessernEintragen({ ym, besitz, basis, entwurf = null, nachtraege = n
   const nichtBewertet = [...r.nichtBewertet];
   if (ersetzt) LISTEN.delete(ersetzt.id);
   if (liste.length) for (const v of weg) LISTEN.delete(v.id);
-  const gemeinsam = { ym, variante: VERBESSERN_VARIANTE, ziel, ergebnisArt: ergebnisArtVon(r), ...zaehler, nichtBewertet, aufwand, mitteilungen: { versandt: false } };
+  const tageswunsch = verbessernTageswunschFuerAntwort(r.tageswunsch, m);
+  const gemeinsam = { ym, variante: VERBESSERN_VARIANTE, ziel, ergebnisArt: ergebnisArtVon(r), ...zaehler, nichtBewertet, aufwand, mitteilungen: { versandt: false },
+    ...(tageswunsch ? { tageswunsch } : {}) };
   if (!liste.length) return { status: 200, ausgang: "erfolg", spur: "Verbessern: 0 Änderungen", daten: { ok: true, vorschlag: null, aenderungen: [], ...gemeinsam } };
   const id = `vv-${randomBytes(16).toString("hex")}`;
   const gueltigBisMs = jetztMs + VERBESSERN_FRIST.hoechstMs;

@@ -33,6 +33,24 @@
    stärksten überbesetzte Dienst zuerst; Personen, die im Ziel eine fehlende Qualifikation schließen, zuerst, dann nach Kennung.
    Stundenkonto und Wünsche reihen NICHT (keine Bewertung von Personen). Gleiche Eingabe, gleiche Liste.
 
+   JE EINHEIT (Wohnbereich, Station), sobald ein Bedarf je Einheit hinterlegt ist (`einheiten[].bedarf`, bereich.mjs): „über“ und „unter“ Bedarf
+   kommen dann nur aus der Einheit, in der die Person an dem Tag eingesetzt ist (einsatzEinheitAm) — nie aus der Summe des Betriebs. Sonst
+   verfälschten die Werte eines Bereichs die Vorschläge eines anderen: Ein Überhang in Wohnbereich 1 und eine Lücke in Wohnbereich 2 heben sich
+   betriebsweit auf (keine Umsetzung, obwohl in Wohnbereich 1 ein anderer Dienst unterbesetzt ist), oder der Überhang eines Bereichs führte zu
+   einer Umsetzung in einem Bereich, der selbst nur auf Bedarf besetzt ist. Im Einheitenmodus gilt je Umsetzung (alles, fail closed):
+   - Quelle und Ziel liegen in DERSELBEN Einheit (die Person wechselt den Dienst, nicht den Bereich); dort bleibt der abgebende Dienst
+     mindestens auf Bedarf der Einheit, im aufnehmenden fehlt danach weniger;
+   - in keiner Einheit mit Bedarf fehlt an dem Tag in irgendeinem Dienst mehr als vorher;
+   - Fachkraftquote (nur mit wirkender Quote, befunde.mjs fachkraftQuoteDienste): im abgebenden und im aufnehmenden Dienst fehlen danach
+     weder unter den Personen der Einheit noch im betriebsweiten Dienst (dort steht der Befund der Planprüfung) mehr Fachkräfte als vorher;
+   - geforderte Qualifikationen hängen am betriebsweiten Dienst (`mindestQual`): dort fehlt danach keine mehr als vorher.
+   Die betriebsweite Kopfzahl entscheidet im Einheitenmodus nicht. Personen ohne Einsatzbereich (Springerpool, ohne Zuordnung) und Einheiten
+   ohne hinterlegten Bedarf haben keine Grundlage für „über“ oder „unter“ und werden nicht umgesetzt. Das Ergebnis trägt dann je Zeile
+   `einheitId` (Besetzung `von`/`nach` sind die Werte der Einheit) und das Konto je Einheit (`einheiten`: fehlende und überzählige Besetzungen
+   und fehlende Fachkräfte zur Quote, vorher und mit allen Vorschlägen); die Summen sind die Summen dieser Konten. Reihenfolge je Tag: Einheiten
+   in ihrer Reihenfolge, darin wie unten; wer in der Einheit eine fehlende Fachkraft zur Quote stellt, nach der fehlenden Qualifikation zuerst.
+   Ohne Bedarf je Einheit rechnet das Modul betriebsweit wie bisher (gleiches Ergebnis, keine neuen Felder).
+
    Aufwand: höchstens UMSETZEN_GRENZE.pruefungen Nachprüfungen und UMSETZEN_GRENZE.vorschlaege Vorschläge je Lauf; ist eine Grenze
    erreicht, steht `unvollstaendig: true` — die Liste ist dann gültig, aber nicht abschließend.
 
@@ -45,6 +63,8 @@ import { monatAbgeschlossen } from "../monatsabschluss.mjs";
 import { freigegebeneMonate } from "../planfreigabe.mjs";
 import { neuesVorgabenBudget } from "../vorgabenwirkung.mjs";
 import { besetzung, qualGueltig } from "./plan.mjs";
+import { besetzungEinheit, bereichsEinheiten, einheitHatBedarf, einsatzEinheitAm } from "./bereich.mjs";
+import { fachkraftQuoteDienste, fachkraftQuoteLuecke, istFachkraftQuote } from "./befunde.mjs";
 import { nachpruefen } from "./planer.mjs";
 import { entfernenVorgaben, ersatzruheEntfernenOk } from "./planer-verbessern.mjs";
 import { anheftungenLesen, anheftungSperrt } from "./anheften.mjs";
@@ -84,14 +104,62 @@ function besetzungBesser(vorher, nachher, von, nach) {
   return true;
 }
 
-/** Alle Prüfungen einer Umsetzung auf einem Stand (Kopf „Behalten wird“); `zaehler.n` zählt die Nachprüfungen. */
-function zulaessig(stand, p, d, von, nach, anh, zaehler) {
+/** Fehlende Personen gegen den Bedarf einer Einheit; ohne hinterlegten Bedarf (soll null) keine Lücke. */
+const einheitLuecke = (b) => (!b || b.soll === null || !Number.isFinite(b.diff) ? 0 : Math.max(0, -b.diff));
+
+/**
+ * Einheitenmodus (Kopf „JE EINHEIT“): Besetzung der Einheit `eid` nach der Umsetzung gegen vorher, dazu keine Einheit schlechter, Fachkraftquote
+ * (Einheit und betriebsweiter Dienst) und geforderte Qualifikationen (betriebsweiter Dienst) nicht schlechter.
+ * @param {any} stand @param {any} mit Stand mit der Umsetzung @param {string} d @param {any} von @param {any} nach
+ * @param {{ eid: any, einheiten: any[], quote: Map<any, any> }} E
+ */
+function einheitBesser(stand, mit, d, von, nach, E) {
+  const v = besetzungEinheit(stand, E.eid, d), n = besetzungEinheit(mit, E.eid, d);
+  if (!dienstOk(v[von]) || !dienstOk(v[nach]) || !n[von] || !n[nach]) return false;
+  if (!(v[von].diff > 0) || !(v[nach].diff < 0)) return false;
+  if (n[von].diff < 0 || !(fehlt(n[nach]) < fehlt(v[nach]))) return false;
+  for (const u of E.einheiten) {
+    const a = besetzungEinheit(stand, u, d), b = besetzungEinheit(mit, u, d);
+    for (const k of Object.keys(a)) if (!b[k] || einheitLuecke(b[k]) > einheitLuecke(a[k])) return false;
+  }
+  for (const k of [von, nach]) if (fachkraftQuoteLuecke(mit, n[k], E.quote.get(k)) > fachkraftQuoteLuecke(stand, v[k], E.quote.get(k))) return false;
+  const bv = besetzung(stand, d), bn = besetzung(mit, d);
+  for (const k of Object.keys(bv)) {
+    if (!bn[k] || qualOffen(bn[k]) > qualOffen(bv[k])) return false;
+    if (fachkraftQuoteLuecke(mit, bn[k], E.quote.get(k)) > fachkraftQuoteLuecke(stand, bv[k], E.quote.get(k))) return false;
+  }
+  return true;
+}
+
+/** Stand mit den Einträgen nur eines Tags (für die Vorprüfung im Einheitenmodus); je Stand und Tag einmal gebildet. */
+const TAG_STAENDE = new WeakMap();
+function tagStand(stand, d) {
+  let jeTag = TAG_STAENDE.get(stand);
+  if (!jeTag) { jeTag = new Map(); TAG_STAENDE.set(stand, jeTag); }
+  let s = jeTag.get(d);
+  if (!s) {
+    const ende = `|${d}`, ab = stand.abweichungen || {}, a = {};
+    for (const k of Object.keys(ab)) if (k.endsWith(ende)) a[k] = ab[k];
+    s = { ...stand, abweichungen: a };
+    jeTag.set(d, s);
+  }
+  return s;
+}
+
+/** Alle Prüfungen einer Umsetzung auf einem Stand (Kopf „Behalten wird“); `zaehler.n` zählt die Nachprüfungen. `E`: Einheitenmodus (sonst null). */
+function zulaessig(stand, p, d, von, nach, anh, zaehler, E = null) {
   const k = `${p.id}|${d}`;
   if (anheftungSperrt(anh, p.id, d) || p.imSchichtdienst === false) return false;
-  const vorher = besetzung(stand, d);
+  const vorher = E ? besetzungEinheit(stand, E.eid, d) : besetzung(stand, d);
   if (!vorher[von] || !vorher[von].personen.some((x) => x.id === p.id)) return false;
+  if (E) {
+    /* Vorprüfung auf dem Tagesausschnitt (nur Einträge dieses Tags; eine Kopie des ganzen Plans je Kandidat wäre bei großen Betrieben der
+       Hauptaufwand): sie kann nur ABLEHNEN. Was sie besteht, wird unten unverändert auf dem ganzen Stand geprüft. */
+    const ts = tagStand(stand, d), tm = mitZelle(ts, k, nach);
+    if (einsatzEinheitAm(tm, p, d) !== E.eid || !einheitBesser(ts, tm, d, von, nach, E)) return false;
+  }
   const mit = mitZelle(stand, k, nach);
-  if (!besetzungBesser(vorher, besetzung(mit, d), von, nach)) return false;
+  if (E ? einsatzEinheitAm(mit, p, d) !== E.eid || !einheitBesser(stand, mit, d, von, nach, E) : !besetzungBesser(vorher, besetzung(mit, d), von, nach)) return false;
   if (entfernenVorgaben(stand, p, d).muss) return false;
   zaehler.n++;
   const ohne = mitZelle(stand, k, "-");
@@ -105,6 +173,12 @@ const summen = (stand, tage) => {
   for (const d of tage) for (const b of Object.values(besetzung(stand, d))) { f += fehlt(b); u += ueber(b); }
   return { fehlt: f, ueber: u };
 };
+/** Konto einer Einheit über die Tage: fehlende und überzählige Besetzungen gegen den Bedarf der Einheit, fehlende Fachkräfte zur Quote. */
+const kontoEinheit = (stand, eid, tage, quote) => {
+  let f = 0, u = 0, q = 0;
+  for (const d of tage) for (const [k, b] of Object.entries(besetzungEinheit(stand, eid, d))) { f += fehlt(b); u += ueber(b); q += fachkraftQuoteLuecke(stand, b, quote.get(k)); }
+  return { fehlt: f, ueber: u, fachkraftFehlt: q };
+};
 
 const leer = (ym, status, grund) => ({ status, grund, ym, vorschlaege: [], fehltVorher: 0, fehltNachher: 0, ueberVorher: 0, ueberNachher: 0, veroeffentlicht: false, unvollstaendig: false });
 
@@ -116,8 +190,12 @@ const leer = (ym, status, grund) => ({ status, grund, ym, vorschlaege: [], fehlt
  * @returns {{ status: "ok" | "ungueltig" | "gesperrt" | "kein-tag", grund: string | null, ym: string,
  *   vorschlaege: { personId: string, datum: string, vonDienstId: string, nachDienstId: string, grund: "ueberbesetzt",
  *     von: { bedarf: number, besetzt: number }, nach: { bedarf: number, besetzt: number, fehltVorher: number, fehltNachher: number },
- *     qualifikation: boolean, sollVorgabe: boolean }[],
- *   fehltVorher: number, fehltNachher: number, ueberVorher: number, ueberNachher: number, veroeffentlicht: boolean, unvollstaendig: boolean }}
+ *     qualifikation: boolean, sollVorgabe: boolean, einheitId?: string }[],
+ *   fehltVorher: number, fehltNachher: number, ueberVorher: number, ueberNachher: number, veroeffentlicht: boolean, unvollstaendig: boolean,
+ *   einheiten?: { einheitId: string, fehltVorher: number, fehltNachher: number, ueberVorher: number, ueberNachher: number,
+ *     fachkraftFehltVorher: number, fachkraftFehltNachher: number }[] }}
+ *   Einheitenmodus (Kopf „JE EINHEIT“, nur mit Bedarf je Einheit): `einheitId` je Zeile, `von`/`nach` sind die Werte der Einheit, `einheiten`
+ *   das Konto je Einheit; die Summen sind die Summen der Konten.
  *   `von`/`nach`: Besetzung des Tags VOR dieser Umsetzung auf dem Bestand; `qualifikation`: die Person schließt im Ziel eine fehlende
  *   Qualifikation; `sollVorgabe`: eine Soll-Vorgabe kann vom Herausnehmen berührt sein (nicht bewertet). Summen: fehlende und überzählige
  *   Besetzungen der Tage nach heute im Bestand und mit allen Vorschlägen. `veroeffentlicht`: der Monat ist freigegeben.
@@ -137,34 +215,47 @@ export function umsetzungenVorschlagen(m, ym, opt) {
       if (!tage.length) return leer(ym, "kein-tag", null);
       const bestand = { ...m, abweichungen: { ...(m.abweichungen || {}) } };
       let stand = bestand;
-      const vorher = summen(bestand, tage);
+      /* Einheitenmodus: Einheiten mit hinterlegtem Bedarf (ohne Springerpool); leer = betriebsweit wie bisher. */
+      const einheiten = bereichsEinheiten(m).filter((e) => einheitHatBedarf(m, e.id)).map((e) => e.id);
+      const quote = einheiten.length ? fachkraftQuoteDienste(m) : new Map();
+      const bereiche = einheiten.length ? einheiten.map((eid) => ({ eid, einheiten, quote })) : [null];
+      const sicht = (s, E, d) => (E ? besetzungEinheit(s, E.eid, d) : besetzung(s, d));
+      const kontenVorher = einheiten.map((eid) => kontoEinheit(bestand, eid, tage, quote));
+      const sum = (l, f) => l.reduce((a, x) => a + x[f], 0);
+      const vorher = einheiten.length ? { fehlt: sum(kontenVorher, "fehlt"), ueber: sum(kontenVorher, "ueber") } : summen(bestand, tage);
       const liste = [], zaehler = { n: 0 };
       let unvollstaendig = false;
       const reihe = m.dienstarten.map((x) => x.id);
       const voll = () => liste.length >= grenzeV || zaehler.n >= grenzeP;
       for (const d of tage) {
         const abgelehnt = new Set();   // Person × Quelle × Ziel dieses Tags: schon geprüft, nicht zulässig
+        for (const E of bereiche) {
         for (;;) {
-          const bes = besetzung(stand, d);
+          const bes = sicht(stand, E, d);
           const ziele = reihe.filter((id) => fehlt(bes[id]) > 0).sort((a, b) => fehlt(bes[b]) - fehlt(bes[a]) || reihe.indexOf(a) - reihe.indexOf(b));
           const quellen = reihe.filter((id) => ueber(bes[id]) > 0).sort((a, b) => ueber(bes[b]) - ueber(bes[a]) || reihe.indexOf(a) - reihe.indexOf(b));
           if (!ziele.length || !quellen.length) break;
           let gefunden = null;
           suche: for (const nach of ziele) for (const von of quellen) {
-            const offeneQual = (bes[nach].qual || []).filter((q) => !q.ok).map((q) => q.qid);
+            /* Geforderte Qualifikationen hängen am betriebsweiten Dienst (auch im Einheitenmodus). */
+            const offeneQual = ((E ? besetzung(stand, d)[nach] : bes[nach]).qual || []).filter((q) => !q.ok).map((q) => q.qid);
             const schliesst = (p) => offeneQual.some((qid) => qualGueltig(stand, p, qid));
-            const personen = [...bes[von].personen].sort((a, b) => Number(schliesst(b)) - Number(schliesst(a)) || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
+            /* Einheitenmodus: fehlt im Ziel der Einheit eine Fachkraft zur Quote, kommen Fachkräfte zuerst (nach der fehlenden Qualifikation). */
+            const qNach = E ? E.quote.get(nach) : undefined;
+            const quoteOffen = !!qNach && fachkraftQuoteLuecke(stand, bes[nach], qNach) > 0;
+            const stellt = (p) => (quoteOffen && istFachkraftQuote(stand, p, qNach) ? 1 : 0);
+            const personen = [...bes[von].personen].sort((a, b) => Number(schliesst(b)) - Number(schliesst(a)) || stellt(b) - stellt(a) || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
             for (const p of personen) {
               const merk = `${p.id}|${von}|${nach}`;
               if (abgelehnt.has(merk)) continue;
               if (voll()) { unvollstaendig = true; break suche; }
-              const gut = zulaessig(stand, p, d, von, nach, anh, zaehler) && (stand === bestand || zulaessig(bestand, p, d, von, nach, anh, zaehler));
+              const gut = zulaessig(stand, p, d, von, nach, anh, zaehler, E) && (stand === bestand || zulaessig(bestand, p, d, von, nach, anh, zaehler, E));
               if (!gut) { abgelehnt.add(merk); continue; }
-              const b0 = besetzung(bestand, d);
+              const b0 = sicht(bestand, E, d);
               gefunden = { personId: String(p.id), datum: d, vonDienstId: von, nachDienstId: nach, grund: /** @type {"ueberbesetzt"} */ ("ueberbesetzt"),
                 von: { bedarf: b0[von].soll, besetzt: b0[von].anzahl },
                 nach: { bedarf: b0[nach].soll, besetzt: b0[nach].anzahl, fehltVorher: fehlt(b0[nach]), fehltNachher: fehlt(b0[nach]) - 1 },
-                qualifikation: schliesst(p), sollVorgabe: entfernenVorgaben(stand, p, d).soll === true };
+                qualifikation: schliesst(p), sollVorgabe: entfernenVorgaben(stand, p, d).soll === true, ...(E ? { einheitId: String(E.eid) } : {}) };
               break suche;
             }
           }
@@ -173,10 +264,15 @@ export function umsetzungenVorschlagen(m, ym, opt) {
           stand = mitZelle(stand, `${gefunden.personId}|${d}`, gefunden.nachDienstId);
         }
         if (unvollstaendig) break;
+        }
+        if (unvollstaendig) break;
       }
-      const nachher = summen(stand, tage);
+      const kontenNachher = einheiten.map((eid) => kontoEinheit(stand, eid, tage, quote));
+      const nachher = einheiten.length ? { fehlt: sum(kontenNachher, "fehlt"), ueber: sum(kontenNachher, "ueber") } : summen(stand, tage);
       return { status: "ok", grund: null, ym, vorschlaege: liste, fehltVorher: vorher.fehlt, fehltNachher: nachher.fehlt, ueberVorher: vorher.ueber, ueberNachher: nachher.ueber,
-        veroeffentlicht: freigegebeneMonate(m).has(ym), unvollstaendig };
+        veroeffentlicht: freigegebeneMonate(m).has(ym), unvollstaendig,
+        ...(einheiten.length ? { einheiten: einheiten.map((eid, i) => ({ einheitId: String(eid), fehltVorher: kontenVorher[i].fehlt, fehltNachher: kontenNachher[i].fehlt,
+          ueberVorher: kontenVorher[i].ueber, ueberNachher: kontenNachher[i].ueber, fachkraftFehltVorher: kontenVorher[i].fachkraftFehlt, fachkraftFehltNachher: kontenNachher[i].fachkraftFehlt })) } : {}) };
     });
   } catch { return leer(ym, "ungueltig", "rechnung"); }
 }

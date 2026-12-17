@@ -29,6 +29,7 @@ import { planerRechte, planerZustand, vorschlagErstellenGrund, verbessernZeilen,
   andererMonatHinweis, planerLaufText, VORSCHLAG_FEHLER } from "../lib/planer-oberflaeche.js";
 import * as SP from "../speicher.js";
 import { PlanerUmsetzungen } from "./planer-umsetzungen.jsx";
+import { tageswunschZeile } from "../lib/tageswunsch-text.js";
 
 /** Ereignis, mit dem eine andere Fläche diese Ansicht öffnet. */
 export const VERBESSERN_OEFFNEN = "centric:verbessern-oeffnen";
@@ -103,6 +104,9 @@ export const VERBESSERN_TEXTE = Object.freeze({
   nichtBewertbar: "Nicht bewertbar: Ob nach der Rücknahme Besetzungslücken entstehen, ließ sich nicht prüfen. Das ist nicht dasselbe wie „keine Lücke“.",
   fehlt: "fehlt",
   qualFehlt: "Qualifikation fehlt",
+  quoteFehltEine: "1 Fachkraft fehlt zur Quote",
+  wunschHinweis: "Stand mit allen vorgeschlagenen Änderungen. Wünsche sind nie der Grund einer Änderung; sie entscheiden nur zwischen gleich geeigneten Möglichkeiten.",
+  quoteFehltMehrere: "Fachkräfte fehlen zur Quote",
   zaehler: "Gefundene Konflikte",
   grenze: "Die Prüfung war für diesen Betrieb sehr umfangreich und wurde an der Grenze beendet. Es kann weitere Verbesserungen geben, die hier nicht stehen.",
   fehlerAllgemein: "Die Anfrage konnte nicht ausgeführt werden. Es wurde nichts bestätigt. Bitte den Plan neu laden und prüfen.",
@@ -176,7 +180,7 @@ function Warnung({ w }) {
       {w.befunde.gesamt > 0 && <ul aria-label={T.warnungBefunde}>{w.befunde.zeilen.filter((z) => z.anzahl > 0).map((z) => <li key={z.name}>{z.name}: {z.anzahl}</li>)}</ul>}</>}
     {a.zustand === "luecken"
       ? <><p><strong>{T.luecken}:</strong></p>
-        <ul aria-label={T.luecken}>{a.zeilen.map((z) => <li key={`${z.datum}|${z.dienstName}`}>{tagText(z.datum)} · {z.dienstName}: {z.fehlt > 0 ? `${z.fehlt} ${T.fehlt}` : ""}{z.fehlt > 0 && z.qualFehlt ? ", " : ""}{z.qualFehlt ? T.qualFehlt : ""}</li>)}</ul></>
+        <ul aria-label={T.luecken}>{a.zeilen.map((z) => <li key={`${z.datum}|${z.dienstName}`}>{tagText(z.datum)} · {z.dienstName}: {[z.fehlt > 0 ? `${z.fehlt} ${T.fehlt}` : "", z.qualFehlt ? T.qualFehlt : "", z.quoteFehlt > 0 ? (z.quoteFehlt === 1 ? T.quoteFehltEine : `${z.quoteFehlt} ${T.quoteFehltMehrere}`) : ""].filter(Boolean).join(", ")}</li>)}</ul></>
       : <p>{besetzungSatz(a)}</p>}
     <p>{T.nichtBewertetTitel}: {w.nichtBewertet.join("; ")}.</p>
   </section>;
@@ -229,6 +233,7 @@ export function PlanerVerbessernAnsicht({ ym, offen = false, onOffen = () => {},
 
         {liste && <section aria-label={T.liste}>
           <p><strong>{listeSatz}</strong>{" "}{liste.zaehler}</p>
+          {liste.wunsch && <p data-testid="planer-verbessern-wunsch">{liste.wunsch} {T.wunschHinweis}</p>}
           {liste.grenze && <p>{T.grenze}</p>}
           <p>{T.verfall}</p>
           {liste.ziel && <p data-testid="planer-verbessern-ziel">{liste.ziel === "entwurf" ? T.zielEntwurf : T.zielPlan}</p>}
@@ -414,7 +419,7 @@ export function PlanerVerbessern({ m, ym, sitz, akt, startOffen = false, freigeg
     const d = r.daten, n = Array.isArray(d.aenderungen) ? d.aenderungen.length : 0;
     if (!d.vorschlag || n === 0) { verwerfen(); setAnsageArt("status"); setStatus({ ok: true, text: verbessernLeerText(d), zusatz: verbessernLeerZusatz(d), code: null }); return; }
     const zahl = (x) => (Number.isInteger(x) ? x : 0);
-    setListe({ id: d.vorschlag, aenderungen: d.aenderungen, ziel: zielVon(d.ziel), grenze: !!(d.aufwand && d.aufwand.ausgeschoepft === true) || zahl(d.konflikteAbgeschnitten) > 0,
+    setListe({ id: d.vorschlag, aenderungen: d.aenderungen, ziel: zielVon(d.ziel), wunsch: tageswunschZeile(d.tageswunsch), grenze: !!(d.aufwand && d.aufwand.ausgeschoepft === true) || zahl(d.konflikteAbgeschnitten) > 0,
       zaehler: `${VERBESSERN_TEXTE.zaehler}: ${zahl(d.konflikte)}; unverändert: ${zahl(d.unveraendert)}; durch andere Änderungen schon behoben: ${zahl(d.mitgeloest)}; nicht vollständig geprüft: ${zahl(d.ungeprueft) + zahl(d.konflikteAbgeschnitten)}.` });
     setAuswahl([]); setAnsageArt("liste");
   });
@@ -479,7 +484,7 @@ export function PlanerVerbessern({ m, ym, sitz, akt, startOffen = false, freigeg
   /* Gesperrte Einträge (T0): Text der Kennung samt Folge; unbekannte Sperre: allgemein (nie die Rohkennung). */
   const eintraege = rueckListe.eintraege.map((e) => ({ ...e, ziel: zielVon(e.ziel), gesperrtText: e.gesperrt ? SPERRTEXT(e.gesperrt) : null, folgeText: e.gesperrt && Object.hasOwn(VERBESSERN_TEXTE.folge, e.gesperrt) ? VERBESSERN_TEXTE.folge[e.gesperrt] : null }));
   return <PlanerVerbessernAnsicht ym={ym} offen={offen} onOffen={() => setOffen((o) => !o)} erstellenGrund={vorschlagErstellenGrund(z)} beschaeftigt={beschaeftigt}
-    liste={liste ? { zeilen, zaehler: liste.zaehler, grenze: liste.grenze, ziel: liste.ziel } : null} auswahl={auswahl} geprueft={geprueft && geprueft.schluessel === schluessel ? geprueft : null}
+    liste={liste ? { zeilen, zaehler: liste.zaehler, grenze: liste.grenze, ziel: liste.ziel, wunsch: liste.wunsch } : null} auswahl={auswahl} geprueft={geprueft && geprueft.schluessel === schluessel ? geprueft : null}
     nbBestaetigt={nbBestaetigt} ergebnis={ergebnis} rueckErgebnis={rueckErgebnis} rueckListe={{ ...rueckListe, eintraege }} rueck={rueck} status={status}
     ansageArt={ansageArt} ergebnisRef={ergebnisKopf} rueckRef={rueckKopf} lauf={lauf} onBerechnungAbbrechen={abbrechenHier}
     onErstellen={erstellen} onToggle={umschalten} onAlle={() => waehle(zeilen.map((x) => x.index))} onKeine={() => waehle([])} onPruefen={pruefen}

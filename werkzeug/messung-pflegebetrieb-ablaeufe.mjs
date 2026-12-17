@@ -399,12 +399,87 @@ async function planer(c) {
     letzte = q;
     if (q.fehlt === 0 || (r > 1 && runden[r - 2].fehlt !== undefined && runden[r - 2].fehlt - q.fehlt < 5)) break;
   }
+  if (!c.hat("--ohne-verbessern")) await verbessern(c, ym, tage, tp, fachkraftLage);
   laeuft = false; await puls;
   await veroeffentlichen(c, ym, tage);
   c.ergebnis.push({ name: "planer Runden", runden });
   console.log("  Qualität nach den Runden:", JSON.stringify(letzte));
   c.notieren("während Planung/Übernahme: /gesund", gesund.map((ms) => ({ ms, status: 200 })));
   c.notieren("während Planung/Übernahme: Abruf Beschäftigte", lesen.map((ms) => ({ ms, status: 200 })));
+}
+
+/**
+ * „Plan verbessern“ und Umsetzungen auf dem fertig geplanten, noch nicht veröffentlichten Monat: Rechenzeit und Erfüllung.
+ * Davor (wahlweise, --quotenstoerung TAGE, Vorgabe 4) eine Störung von Hand wie im Alltag: an TAGE Tagen tauschen im Frühdienst so viele
+ * Fachkräfte ihren Dienst mit Hilfskräften des Spätdiensts, dass die Fachkraftquote des Frühdiensts bei gleicher Kopfzahl um eine Fachkraft
+ * verfehlt ist (Ruhezeit beider Personen bleibt eingehalten). Danach bis zu --verbessern-runden (Vorgabe 4) Läufe mit Übernahme aller Änderungen.
+ */
+async function verbessern(c, ym, tage, tp, fachkraftLage) {
+  console.log("\n== Plan verbessern (" + ym + ") ==");
+  const { umsetzungenVorschlagen } = await import(new URL("../server/lib/engine/planer-umsetzen.mjs", import.meta.url).href);
+  const kurzQ = (q) => ({ fehlt: q.fehlt, ueber: q.ueber, unterQuote: q.unterQuote, fkFehlt: q.fkFehlt, ruheVerstoss: q.ruheVerstoss, wunschDienst: q.wunschDienstErfuellt, wunschFrei: q.wunschFreiErfuellt });
+  const stoerTage = Number(c.wert("--quotenstoerung", 4));
+  let { m } = await c.holeMandant(tp);
+  if (stoerTage > 0) {
+    const fkQ = new Set(m.qualifikationen.filter((q) => q.fachkraft).map((q) => q.id));
+    const istFk = (p) => p.qualifikationen.some((q) => fkQ.has(q));
+    const ab = m.abweichungen, zellen = [];
+    const hat = (pid, t) => { const w = ab[`${pid}|${t}`]; return w && w !== "-" ? w : null; };
+    for (let i = 0; i < stoerTage; i++) {
+      const t = tage[7 + i * 5];
+      if (!t) break;
+      const fl = fachkraftLage(m, t, "F");
+      if (!fl) continue;
+      const geber = m.personen.filter((p) => hat(p.id, t) === "F" && istFk(p) && hat(p.id, tagPlus(t, -1)) !== "N" && hat(p.id, tagPlus(t, 1)) !== "F");
+      const nehmer = m.personen.filter((p) => hat(p.id, t) === "S" && !istFk(p) && !["S", "N"].includes(hat(p.id, tagPlus(t, -1))));
+      const n = Math.min(fl.fk - fl.noetig + 1, geber.length, nehmer.length);
+      for (let k = 0; k < n; k++) zellen.push({ feld: "abweichungen", k: `${geber[k].id}|${t}`, alt: "F", neu: "S" }, { feld: "abweichungen", k: `${nehmer[k].id}|${t}`, alt: "S", neu: "F" });
+    }
+    const st = zellen.length ? await teilSchreiben(c, tp, () => ({ zellen })) : { status: 200 };
+    if (st.status !== 200) c.befund(`Quotenstörung: ${st.status} ${kurz(st.daten)}`);
+    console.log(`  Störung von Hand: ${zellen.length / 2} Tausche Fachkraft/Hilfskraft an ${stoerTage} Tagen`);
+    ({ m } = await c.holeMandant(tp));
+  }
+  const vorher = qualitaet(m, ym, tage, fachkraftLage);
+  console.log("  Qualität vor dem Verbessern:", JSON.stringify(kurzQ(vorher)));
+  /* Umsetzungen (reine Rechnung wie in der Oberfläche; hier nur gemessen, nichts übernommen). */
+  const heute = heuteTag();
+  const tu = performance.now();
+  const um = umsetzungenVorschlagen(m, ym, { heute });
+  const umsetzen = { ms: Math.round(performance.now() - tu), status: um.status, vorschlaege: um.vorschlaege.length, fehltVorher: um.fehltVorher, fehltNachher: um.fehltNachher,
+    ueberVorher: um.ueberVorher, ueberNachher: um.ueberNachher, unvollstaendig: um.unvollstaendig, einheiten: Array.isArray(um.einheiten) ? um.einheiten.length : null };
+  console.log("  Umsetzungen:", JSON.stringify(umsetzen));
+  const runden = [];
+  for (let r = 1; r <= Number(c.wert("--verbessern-runden", 4)); r++) {
+    const t0 = performance.now();
+    const s = await c.anfrage("/api/planer-verbessern", { methode: "POST", token: tp, rumpf: { ym } });
+    if (s.status !== 202) { c.erwartet(`planer-verbessern Runde ${r}`, s, 202); console.log(kurz(s.daten, 400)); break; }
+    const a = await auftragAbwarten(c, s.daten.auftragId, tp);
+    const d = a.r.daten || {}, e = d.ergebnis || {};
+    if (d.zustand !== "fertig" || !e.ok) { c.befund(`Verbessern Runde ${r}: ${d.zustand} ${kurz(d, 400)}`); break; }
+    const typen = {};
+    for (const x of e.aenderungen) typen[`${x.typ}/${x.grund}`] = (typen[`${x.typ}/${x.grund}`] || 0) + 1;
+    const zeile = { runde: r, rechenSek: Math.round((performance.now() - t0) / 100) / 10, art: e.ergebnisArt, konflikte: e.konflikte, aenderungen: e.aenderungen.length, typen,
+      ungeprueft: e.ungeprueft, unveraendert: e.unveraendert, aufwand: e.aufwand && e.aufwand.verbraucht, ausgeschoepft: e.aufwand && e.aufwand.ausgeschoepft,
+      ...(e.tageswunsch ? { tageswunsch: e.tageswunsch } : {}) };
+    if (e.vorschlag && e.aenderungen.length) {
+      const auswahl = e.aenderungen.map((x) => x.index);
+      let ue = null;
+      for (let v = 0; v < 40; v++) {
+        ue = await c.anfrage("/api/planer-verbessern-uebernahme", { methode: "POST", token: tp, rumpf: { vorschlag: e.vorschlag, auswahl, bestaetigt: true, nichtBewertetBestaetigt: true } });
+        if (ue.status !== 429) break;
+        await warte(1500);
+      }
+      zeile.uebernahmeMs = Math.round(ue.ms); zeile.uebernahmeStatus = ue.status;
+      if (ue.status !== 200) c.befund(`Verbessern Übernahme Runde ${r}: ${ue.status} ${kurz(ue.daten)}`);
+    }
+    ({ m } = await c.holeMandant(tp));
+    Object.assign(zeile, kurzQ(qualitaet(m, ym, tage, fachkraftLage)));
+    runden.push(zeile);
+    console.log("  Verbessern", JSON.stringify(zeile));
+    if (!e.aenderungen.length || zeile.uebernahmeStatus !== 200) break;
+  }
+  c.ergebnis.push({ name: "verbessern Runden", vorher: kurzQ(vorher), umsetzen, runden });
 }
 
 /** Plan freigeben wie die Oberfläche (src/app/aktionen/plan.js): freigaben, planstaende und eine Mitteilung je Person über den Teilweg. */

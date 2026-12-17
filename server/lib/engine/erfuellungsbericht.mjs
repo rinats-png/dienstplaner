@@ -54,7 +54,7 @@ import { verteilungAufwand, verteilungVorbereiten, verteilungBewerten, nachtZaeh
 import { neuesVorgabenBudget } from "../vorgabenwirkung.mjs";
 import { aktiveVorgaben } from "../vorgaben.mjs";
 import { KLEINGRUPPE_K, kleingruppeK } from "../kleingruppe.mjs";
-import { wunschAufwand, wunschVorbereiten, wunschBewerten, tageswunschAufwand, tageswunschVorbereiten, tageswunschBewerten } from "./wunsch.mjs";
+import { wunschAufwand, wunschVorbereiten, wunschBewerten, tageswunschAufwand, tageswunschVorbereiten, tageswunschZaehlwerte } from "./wunsch.mjs";
 import { VORGABEN_WIRKUNG_GRENZE } from "../vorgaben.mjs";
 
 /** Kategorien in der Rangfolge (kleinerer Index geht vor). */
@@ -220,14 +220,8 @@ function tageswunschAngabe(m, stand, tage) {
   const aufwand = tageswunschAufwand(m, tage);
   const tw = aufwand ? tageswunschVorbereiten(m, tage, aufwand <= BERICHT_GRENZE.verteilung) : null;
   if (!tw) return null;
-  const b = tageswunschBewerten(tw, stand);
-  if (tw.status) return { status: "nicht-bewertbar", ...(istKennung(b.grund) ? { grund: b.grund } : {}), personen: 0 };
-  const klein = b.personen < kleingruppeK(m);
-  const zahl = (x) => (klein ? null : zahlOk(x) ? x : 0);
-  const art = (a) => ({ erfuellt: zahl(a.erfuellt), nichtErfuellt: zahl(a.nichtErfuellt), unbekannt: zahl(a.unbekannt) });
-  return { status: b.bewertet && b.nichtErfuellt > 0 ? "verletzt" : b.bewertet && !b.unbekannt ? "erfuellt" : "nicht-bewertbar",
-    personen: b.personen, ...(klein ? { kleineGruppe: true } : {}), erfuellt: zahl(b.erfuellt), nichtErfuellt: zahl(b.nichtErfuellt), unbekannt: zahl(b.unbekannt),
-    moechte: art(b.moechte), lieberNicht: art(b.lieberNicht) };
+  /* Eine Form für Bericht, „Plan verbessern“ und Planungsassistent: wunsch.mjs tageswunschZaehlwerte. */
+  return tageswunschZaehlwerte(tw, stand, kleingruppeK(m));
 }
 
 /** Aktive Vorgaben ohne Wirkung im Plan (vorgabenNichtImPlan des Planers): nur Kennungen. */
