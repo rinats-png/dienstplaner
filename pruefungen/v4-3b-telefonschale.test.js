@@ -57,6 +57,7 @@ import { ohneEigenerEinsatz } from "./eigener-einsatz-nachtrag.mjs";   // 17.12.
 import { ohnePostfachStatus } from "./postfach-status-nachtrag.mjs";   // 17.12.: mobil.jsx Zustellstatus im Postfach, 2 Stellen, Kommentar dort
 import { ohneZeitnachweis } from "./zeitnachweis-nachtrag.mjs";   // 17.12.: mobil.jsx Zeitnachweis des Monats unter dem Stundenkonto, 2 Stellen, Kommentar dort
 import { ohneMeineDaten } from "./meine-daten-nachtrag.mjs";   // 17.12.: mobil.jsx „Meine Daten“ (Auskunft) im Telefon-Mehr, 3 Stellen, Kommentar dort
+import { ohneAntragAntwort } from "./antrag-antwort-nachtrag.mjs";   // 17.12.: mobil.jsx Antwort der Planung bei mehrtägigen Anträgen, 1 Stelle, Kommentar dort
 import { ohneTelefonMessung } from "./telefon-messung-nachtrag.mjs";   // 17.12.: mobil.jsx Namen der Tageskacheln beginnen mit dem sichtbaren Text, 5 Stellen, Kommentar dort
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -405,7 +406,7 @@ const NACHTRAG_BESCHAEFTIGTE = JSON.parse(lies("pruefungen/fixtures/telefon-besc
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
-  let heutig = ohneAbschnitt2(MOBIL, ohneStoerungAntrag(MOBIL, ohneZeittext(MOBIL, ohneVerwerfen1212(MOBIL, ohneAbweichend(MOBIL, ohneTausch1212(MOBIL, ohneHoechst1212(MOBIL, ohneEinzahlZeit(MOBIL, ohneAblauf1213(MOBIL, ohneKleinkram1213(MOBIL, ohneBeschaeftigung1213(ohneUrlaubsfristen(ohneStempelhinweis(MOBIL, ohneTelefonMessung(MOBIL, ohneZeitkonten(MOBIL, ohneAntragsvorschau(MOBIL, ohneTauschGegenseite(MOBIL, ohneZeitnachweis(MOBIL, ohneMeineDaten(MOBIL, ohneEigenerEinsatz(MOBIL, ohnePostfachStatus(MOBIL, lies(MOBIL))))))))))))))))))))));   // jüngste Änderung: vor allen älteren Nachträgen
+  let heutig = ohneAbschnitt2(MOBIL, ohneStoerungAntrag(MOBIL, ohneZeittext(MOBIL, ohneVerwerfen1212(MOBIL, ohneAbweichend(MOBIL, ohneTausch1212(MOBIL, ohneHoechst1212(MOBIL, ohneEinzahlZeit(MOBIL, ohneAblauf1213(MOBIL, ohneKleinkram1213(MOBIL, ohneBeschaeftigung1213(ohneUrlaubsfristen(ohneStempelhinweis(MOBIL, ohneTelefonMessung(MOBIL, ohneZeitkonten(MOBIL, ohneAntragsvorschau(MOBIL, ohneTauschGegenseite(MOBIL, ohneZeitnachweis(MOBIL, ohneMeineDaten(MOBIL, ohneEigenerEinsatz(MOBIL, ohnePostfachStatus(MOBIL, ohneAntragAntwort(MOBIL, lies(MOBIL)))))))))))))))))))))));   // jüngste Änderung: vor allen älteren Nachträgen
   heutig = ohneEinsatzNachweis(heutig);
   for (const [neu, alt] of NACHTRAG_BESCHAEFTIGTE) {
     if (heutig.split(neu).length !== 2) throw new Error("Nachtrag Beschäftigte nicht genau einmal: " + neu.slice(0, 60));

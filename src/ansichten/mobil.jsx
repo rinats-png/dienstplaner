@@ -613,8 +613,8 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
             <MZeile key={a.id}
               links={`${a.typ === "tausch" ? "Tausch" : abwArt(a.art).label} ${fKurz(a.von)}`}
               unten={a.typ === "tausch" && a.status === "offen" && gesuchVorbei(a, heute()) ? "Tag vorbei — wird nicht mehr angeboten"
-                : a.bis !== a.von ? `bis ${fKurz(a.bis)}` : a.antwort
-                  || gegenseiteStand(a, (m.personen.find((x) => x.id === a.partnerId) || {}).nachname || "der Partner")}
+                : [a.bis !== a.von ? `bis ${fKurz(a.bis)}` : "", a.antwort
+                  || gegenseiteStand(a, (m.personen.find((x) => x.id === a.partnerId) || {}).nachname || "der Partner")].filter(Boolean).join(" · ") || null}
               rechts={<span className="th-zeilenende"><Pill size="sm" tone={a.status === "offen" ? "warn" : a.status === "genehmigt" ? "ok" : "danger"}>
                 {a.status}</Pill>
                 {a.typ === "tausch" && a.status === "offen" && (

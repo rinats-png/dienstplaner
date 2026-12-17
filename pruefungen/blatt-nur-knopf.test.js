@@ -25,7 +25,7 @@ const element = () => ({ offsetParent: {}, focus() { dokument.activeElement = th
 const taste = (key, extra = {}) => ({ key, stopPropagation: vi.fn(), preventDefault: vi.fn(), ...extra });
 
 beforeEach(() => {
-  dokument = { ...ziel(), activeElement: null, contains: () => true };
+  dokument = { ...ziel(), activeElement: null, contains: () => true, querySelectorAll: () => [] };
   fenster = ziel();
   vi.stubGlobal("document", dokument);
   vi.stubGlobal("window", fenster);
