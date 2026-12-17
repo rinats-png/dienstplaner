@@ -12,7 +12,8 @@
    Profile (--profil, Vorgabe live):
      aus        alle Schalter aus
      live       der Schalterstand der Produktion laut docs/CENTRIC-STAND.md (DEMO, SELBSTSTART, TEILSPEICHERUNG,
-                ABSCHLUSS_SEGMENTWEISE, ABSCHLUSS_OHNE_SPERRE, IMPORT_AKTIV, SCHICHTMODELL_PFLEGE, HILFE_ASSISTENT=suche)
+                ABSCHLUSS_SEGMENTWEISE, ABSCHLUSS_OHNE_SPERRE, IMPORT_AKTIV, SCHICHTMODELL_PFLEGE, HILFE_ASSISTENT=suche
+                und die am 17.12.2026 freigegebenen Produktschalter)
      vierAugen  live + CENTRIC_LOHN_ZWEITE_FREIGABE=true (Lohnexport: Freigabe und Bestätigung durch zwei Leitungen)
      vollNeu    vierAugen + CENTRIC_LOHN_FREIGABE_PERSON=true (neue Felder wer.zugang, neues zustand/-Buch)
    --modus production (Vorgabe) | development. In production: Verwalter- und Betreiberfaktor (TOTP) über die API.
@@ -120,10 +121,29 @@ export function verluste(a, b, erlaubt = []) {
   return unterschiede(a, b).filter((u) => u.art !== "neu" && !erlaubt.some((e) => (typeof e === "string" ? u.pfad === e || u.pfad.startsWith(e + "/") : e.test(u.pfad))));
 }
 
-/** Schalterstand der Produktion laut docs/CENTRIC-STAND.md („Schalter live“, Stand 04.12.2026). */
+/** Schalterstand der Produktion laut docs/CENTRIC-STAND.md („Schalter live“, Stand 17.12.2026). */
 export const LIVE_SCHALTER = Object.freeze({ CENTRIC_DEMO: "true", CENTRIC_SELBSTSTART: "true", CENTRIC_TEILSPEICHERUNG: "true",
   CENTRIC_ABSCHLUSS_SEGMENTWEISE: "true", CENTRIC_ABSCHLUSS_OHNE_SPERRE: "true", CENTRIC_IMPORT_AKTIV: "true",
-  CENTRIC_SCHICHTMODELL_PFLEGE: "true", CENTRIC_HILFE_ASSISTENT: "suche" });
+  CENTRIC_SCHICHTMODELL_PFLEGE: "true", CENTRIC_HILFE_ASSISTENT: "suche",
+  /* seit 17.12.2026 zusätzlich (docs/acc45/PRODUKTIV-SCHALTER-1217.md, PRODUKTIV-SCHALTER-LOHN-1217.md) */
+  CENTRIC_LOHNARTEN_EDITOR: "true",
+  CENTRIC_LOHN_MEHRARBEIT_WAHL: "true",
+  CENTRIC_LOHN_ZUSCHLAGSBASIS: "true",
+  CENTRIC_LOHN_KLAERUNG: "true",
+  CENTRIC_TARIFWECHSEL_ZUSTIMMUNG: "true",
+  CENTRIC_SELBSTSTART_PERSONENGEBUNDEN: "true",
+  CENTRIC_IMPORT_PLANMUSTER: "true",
+  CENTRIC_ALTPLAN_VORSCHAU: "true",
+  CENTRIC_VORGABEN_PROBELAUF: "true",
+  CENTRIC_BERICHT_WUNSCH: "true",
+  CENTRIC_LEITSTAND_HINWEISE: "true",
+  CENTRIC_REGELREGISTER_SCHREIBEN: "true",
+  CENTRIC_VERTRAGSDATEN: "true",
+  CENTRIC_JARBSCHG13_HINWEIS: "true",
+  CENTRIC_VERTRETUNG_AGGREGIERT: "true",
+  CENTRIC_BR_ZUSTAENDIGKEIT_VORBEREITUNG: "true",
+  CENTRIC_VERTRETUNG_ART: "true",
+  CENTRIC_PLAN_NACHTRAG: "true" });
 export const PROFILE = Object.freeze({ aus: {}, live: LIVE_SCHALTER, vierAugen: { ...LIVE_SCHALTER, CENTRIC_LOHN_ZWEITE_FREIGABE: "true" },
   /* vierAugen + Einzelrecht-Schalter: NEU hält den Zugang an jeder Abschlussaktion fest (wer.zugang) und legt das
      Widerrufbuch lohnfreigabe-widerruf.json in zustand/ an — ALT findet es beim Rückweg vor (ALT kennt den Namen nicht). */

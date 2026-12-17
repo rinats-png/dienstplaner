@@ -5,6 +5,8 @@ abgeleitet aus dem Code (`src/App.jsx`: Rechte `MATRIX_STD`, Navigation `BEREICH
 `server/lib/sicht.mjs`) und der [RECHTEMATRIX.md](../../RECHTEMATRIX.md). Die Anwendung enthält zusätzlich ein
 eigenes Handbuch und eine Einführungstour (Ansicht „Handbuch“).
 
+Die Abschnitte „Funktionen seit 17.12.2026“ in den Rollenhandbüchern (Planung, Leitung, Mitarbeitende, Betriebsrat, Betreiber) nennen die am 17.12.2026 in der Produktion zusätzlich aktivierten Funktionen mit Menüpfad und Rolle; Grundlage `docs/acc45/PRODUKTIV-SCHALTER-1217.md` und `docs/acc45/PRODUKTIV-SCHALTER-LOHN-1217.md`. Der übrige Text trägt den Stand vom 03.11.2026.
+
 | Rolle | Kennung | Handbuch |
 |---|---|---|
 | Mitarbeitende | `mitarbeiter` | [mitarbeitende.md](mitarbeitende.md) |

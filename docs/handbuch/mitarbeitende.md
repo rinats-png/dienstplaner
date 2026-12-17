@@ -28,6 +28,10 @@ dann nur ein Urteil (innerhalb / außerhalb / nicht bewertbar) und eine gerundet
 Bei einem Dienst ohne festen Ort (Außendienst) wird nichts gemessen. Ist die Prüfung „verpflichtend“ gestellt, wird ein
 nicht bestätigter Ort für die Leitung markiert — Ihre Arbeitszeit wird trotzdem erfasst.
 
+## Funktionen seit 17.12.2026
+
+Heute > Start zeigt die Karte „Was sich an meinen Diensten geändert hat“ (nur Ihre eigenen Änderungen, ohne Namen anderer), wenn Ihr Betrieb die Funktion freigegeben hat. Sie ist eine Übersicht; „Gesehen“ merkt den gezeigten Stand.
+
 ## Was Sie sehen — und was nicht
 
 - **Sie sehen** von anderen: Name, Zugehörigkeit, Rolle und Qualifikationen für den Plan; Abwesenheiten nur als

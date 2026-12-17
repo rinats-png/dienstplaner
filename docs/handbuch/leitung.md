@@ -39,6 +39,25 @@ dazu:
 
 Mitteilungen über bestätigte Rechtsverstöße erzeugt der Server an die Leitung.
 
+## Funktionen seit 17.12.2026
+
+Stand 17.12.2026 (Produktion; Nachweise `docs/acc45/PRODUKTIV-SCHALTER-1217.md`, `docs/acc45/PRODUKTIV-SCHALTER-LOHN-1217.md`). Rolle: Leitung. Zusätzlich zu den Funktionen im [Handbuch Planung](planung.md) (Wer kann einspringen?, Änderungen im Plan, Plan-Nachtrag, Erfüllungsbericht mit Wünschen, Hinweise auf Abruf, Hinweis Jugendschutz):
+
+| Funktion | Menüpfad | Was sie tut |
+|---|---|---|
+| Freigabemodell mit Entwurf | Verwaltung > Einstellungen, Abschnitt „Freigabemodell mit Entwurf“ | Drei Schritte, jeweils mit zweitem Faktor: (1) Mitbestimmungsnachweis erfassen, (2) Modell für den Betrieb einschalten (mit eigens genannter Rechtsgrundlage), (3) bestehende Monate migrieren (erst Trockenlauf, dann Bestätigung). Danach laufen Änderungen zuerst in den Entwurf und werden mit einer Prüfung veröffentlicht; Beschäftigte sehen nur den veröffentlichten Plan. Rückweg binnen 14 Tagen. Die Karte ersetzt weder eine rechtliche Prüfung noch die Beteiligung der Vertretung |
+| Monatsklärung der Lohnzeilen | Prüfung > Abrechnungsdaten > Reiter „Stempelbefunde“, Zeile „Klärung der Lohnzeilen“ | Nur für abgeschlossene Monate und nur, wenn der Server einen Anlass feststellt: Klärungsvorgang eröffnen, Vermerke anfügen (je 20 bis 500 Zeichen), mit „geklärt“ oder „nicht klärbar“ schließen. Der Vorgang dokumentiert nur; Stunden, Zeilen und Export bleiben unverändert |
+| Lohnarten und Zuschläge pflegen | Prüfung > Abrechnungsdaten > Reiter „Lohnausgabe“ (Karte „Lohnarten des Betriebs“) und „Zuschläge“ | Lohnarten und Zuschlagsregeln mit Quelle (Pflicht), Gültigkeit und Änderungsverlauf bearbeiten; für Lohnart 1200 (Mehrarbeit) „Kontostand“ (Vorgabe) oder „Zuwachs“ wählen. Der Abschluss friert die Wahl ein. Die Lohnausgabe bleibt vorläufig und ersetzt keine Prüfung durch die Lohnstelle |
+| Zuschlagsbasis | Prüfung > Abrechnungsdaten > „Lohnausgabe“, Karte „Zuschlagsbasis“ | Je Zuschlagsart Anwesenheit (Vorgabe), Arbeitszeit (Pause anteilig, Annahme wird genannt) oder Tarif (nur mit Quelle und Fundstelle) |
+| Probelauf einer internen Vorgabe | Verwaltung > Einstellungen > Interne Vorgaben | Zeigt für einen Monat, was die Vorgabe im Plan melden würde (Zählwerte und Tage, keine Personen); ändert nichts |
+| Altplan prüfen | Heute > Lagebild, Karte „Altplan prüfen“ | Tabelle einfügen, Vorschau von Zuordnung, Unterschieden und Konflikten; nichts wird übernommen, der Text bleibt im Arbeitsspeicher |
+| Art der Vertretung | Verwaltung > Betrieb, Karte „Art der Vertretung“ | Betriebsrat, Personalrat oder Mitarbeitervertretung festlegen; die Texte der Anwendung folgen. Nur Anzeige, Rechte und Preis bleiben |
+| Zuständigkeit der Vertretung vorbereiten | Team > Personal (persönlich als Leitung) | Inventur der Zugänge der Vertretung ohne Person und Festlegung der Zuständigkeit vorab; ändert keine wirksamen Rechte |
+
+Hinweis zum Plan-Nachtrag: Informieren Sie Ihre Planung vorab, dass Änderungen an vergangenen Tagen eine Begründung brauchen. Fragen zu Aufbewahrung des Nachtragsprotokolls und zur Mitbestimmung klärt der Betrieb selbst.
+
+Die öffentliche Registrierung und der öffentliche Selbststart sind weiterhin geschlossen; dass die Schalter für personengebundene Codes gesetzt sind, ändert daran nichts. Weitere Personen laden Sie unter Team > Personal > Einladungen ein.
+
 ## Was Sie sehen — und was nicht
 
 - Wie Planung den ganzen eigenen Betrieb, dazu die Preisgrundlage (Tarif, Preisgestaltung) zur Kostenanzeige.
