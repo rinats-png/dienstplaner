@@ -62,6 +62,8 @@ export { verteilung, planKennzahlen } from "../../server/lib/engine/kennzahlen.m
 /* WP-I12a: Einsatzprüfung und Ersatzsuche stehen ebenfalls im Rechenkern. Der Client hängt die Regelkennung des Regelregisters ein (Frage 6). */
 export { SCHUTZ_QUELLE_NEUTRAL, SCHUTZ_QUELLE_EINSCHRAENKUNG, einschr, nachtJahr, FENSTER, fensterVon, verfuegbarFuer, wochenStundenGeplant, hindernisBefunde, ersatzVorschlaege } from "../../server/lib/engine/einsatz.mjs";
 import { SCHUTZ_QUELLE_NEUTRAL, nachtJahr, wochenStundenGeplant, hindernisBefunde, ersatzVorschlaege, regelIdHakenSetzen, verdraengt, folgeVorwaerts, planbefundeNeu, PLANBEFUND_GRENZE, hindertVorschlag } from "../../server/lib/engine/einsatz.mjs";
+import { tageswunschVorbereiten, tageswunschReihung, tageswunschZaehlwerte } from "../../server/lib/engine/wunsch.mjs";
+import { kleingruppeK } from "../../server/lib/kleingruppe.mjs";
 import { neuesVorgabenBudget, vorgabenPlanFortschreiben } from "../../server/lib/vorgabenwirkung.mjs";
 import { krankSchrittErlaubt } from "../../server/lib/krankmeldung.mjs";
 import { dateiTeil } from "./dateiname.js";
@@ -1869,10 +1871,19 @@ const leeresVorgabenBudget = () => neuesVorgabenBudget(0);
  * Füllt offene Stellen eines Monats automatisch.
  * Nutzt dieselbe Bewertung wie die Ersatzsuche und meldet, was offen bleibt.
  * Rechnet mit vorab ermittelten Konten, sonst wäre der Durchlauf zu langsam.
+ *
+ * Tageswünsche der Beschäftigten (`m.wuensche`; Aufbereitung und Fairnessgewicht: server/lib/engine/wunsch.mjs, dieselbe Quelle wie der Planer):
+ * ein weiches Ziel, nur als AUSWAHL unter den zulässigen Kandidaten einer Stelle — wer an dem Tag arbeiten möchte zuerst, wer lieber nicht
+ * arbeitet zuletzt (je nach Gewicht; bei Gleichstand die Reihenfolge der Ersatzsuche). Keine Prüfung wird gelockert, keine Stelle bleibt wegen
+ * eines Wunsches offen, und fehlt der Stelle eine geforderte Qualifikation, kommen zuerst die Personen, die sie mitbringen. Abwesenheit geht vor.
+ * Ergebnis `tageswunsch` (nur mit Tageswünschen im Monat): Zählwerte über den Betrieb auf dem Stand mit allen Vorschlägen, unter der
+ * Mindestgruppe (k = 5) keine Zahlen — nie eine Person, ein Tag oder ein Gewicht. Ohne Tageswunsch im Monat: Ergebnis wie bisher (kein Feld).
  */
 export function planeMonat(m, ym, grenzen = {}) {
   const [y, mo] = ym.split("-").map(Number);
   const n = dim_(y, mo - 1);
+  const tw0 = tageswunschVorbereiten(m, Array.from({ length: n }, (_, i) => `${ym}-${pad(i + 1)}`));
+  const tw = tw0 && !tw0.status ? tw0 : null;
   const maxProPerson = grenzen.maxProPerson || 3;
   /* WP-I5: ein Budget für den ganzen Monat (nicht je Suchschritt); ohne Mensch: ungeprüfte Muss-Vorgaben lassen die Lücke offen.
      WP-I7: `grenzen.aggregate` (nur ausdrücklich; Vorgabe AUS) rechnet Zählregeln über 62 Tage mit den Aggregaten des Planer-Kerns. */
@@ -1984,8 +1995,15 @@ export function planeMonat(m, ym, grenzen = {}) {
       while (schutz++ < 12) {
         const b = besetzung(arbeit, d)[da.id];
         if (b.diff >= 0 && !b.qualFehlt) break;
-        const kand = ersatzVorschlaege(arbeit, d, da.id, ctx)
+        let kand = ersatzVorschlaege(arbeit, d, da.id, ctx)
           .filter((x) => x.moeglich && (jePerson[x.person.id] || 0) < maxProPerson);
+        /* Tageswünsche: Reihenfolge unter den zulässigen Kandidaten (nie die Zulässigkeit); eine fehlende Qualifikation der Stelle geht vor. */
+        const gereiht = tageswunschReihung(tw, d, kand);
+        if (gereiht !== kand) {
+          const fehlQ = b.qualFehlt ? b.qual.filter((q) => !q.ok).map((q) => q.qid) : [];
+          const bringt = (x) => fehlQ.some((q) => qualGueltig(arbeit, x.person, q));
+          kand = fehlQ.length ? [...gereiht.filter(bringt), ...gereiht.filter((x) => !bringt(x))] : gereiht;
+        }
         if (!kand.length) {
           /* Grund „vorgabe“, wenn das Monatsbudget der Vorgaben aufgebraucht ist: Der Rest bleibt wegen der Rechengrenze offen (nicht wegen fehlender Personen). */
           offen.push({ datum: d, dienstId: da.id, fehlt: Math.max(0, -b.diff), qualFehlt: b.qualFehlt, ...(ctx.vorgabenBudget.ausgeschoepft ? { grund: "vorgabe" } : {}) });
@@ -2027,7 +2045,8 @@ export function planeMonat(m, ym, grenzen = {}) {
     }
   }
   return { gesetzt, offen, abweichungen: arbeit.abweichungen,
-    betroffene: Object.keys(jePerson).length, ym };
+    betroffene: Object.keys(jePerson).length, ym,
+    ...(tw0 ? { tageswunsch: tageswunschZaehlwerte(tw0, arbeit, kleingruppeK(m)) } : {}) };
 }
 
 /* ------------------- Eskalation bei nicht deckbarer Lücke ---------------- */

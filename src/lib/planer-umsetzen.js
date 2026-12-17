@@ -8,6 +8,9 @@
      der veröffentlichte Plan ändert sich erst mit der Veröffentlichung.
    - Übernehmen ist keine eigene Schreibstrecke: Die Oberfläche ruft die gewöhnliche Planänderung der Zelle (setzeAbweichung:
      Entwurf im Freigabemodell, Regelprüfung des Servers, Änderungsprotokoll, Mitteilung). Verwerfen ist nur eine Merkliste der Fläche.
+   - Je Einheit: Ist ein Bedarf je Einheit hinterlegt, rechnet der Kern je Einheit (Wohnbereich, Station). Die Zeile nennt dann die Einheit,
+     Begründung und Wirkung sind die Werte dieser Einheit; dazu das Konto je Einheit (fehlende und überzählige Besetzungen, fehlende Fachkräfte
+     zur Quote, vorher und mit allen Vorschlägen) — nur Einheiten, in denen etwas fehlt oder über Bedarf besetzt ist.
    Rein; wirft nie.
    ========================================================================== */
 import { umsetzungenVorschlagen } from "../../server/lib/engine/planer-umsetzen.mjs";
@@ -36,6 +39,8 @@ export const UMSETZEN_TEXTE = Object.freeze({
   qualifikation: "Die Person bringt eine Qualifikation mit, die in diesem Dienst fehlt.",
   uebernommen: "Umsetzung an die Planänderung übergeben",
   nichtMoeglich: "Die Planänderung ist hier nicht verfügbar.",
+  jeEinheit: "Gerechnet wird je Einheit: Besetzung und Fachkraftquote gelten für den Bereich, in dem die Person an diesem Tag eingesetzt ist. Werte anderer Einheiten gehen nicht ein; die Person bleibt in ihrer Einheit.",
+  konten: "Wirkung je Einheit",
 });
 
 const istObjekt = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -49,6 +54,22 @@ const nameDienst = (m, did) => {
   return d && typeof d.name === "string" && d.name ? d.name : "Dienst";
 };
 const personen = (n) => (n === 1 ? "1 Person" : `${n} Personen`);
+const nameEinheit = (m, eid) => {
+  const e = (m && Array.isArray(m.einheiten) ? m.einheiten : []).find((x) => x && String(x.id) === String(eid));
+  return e && typeof e.name === "string" && e.name ? e.name : "Einheit";
+};
+const zahlOk = (x) => Number.isInteger(x) && x >= 0;
+/** Konto je Einheit als Text (Kopf „Je Einheit“): nur lesbare Einträge und nur Einheiten, in denen etwas fehlt oder über Bedarf besetzt ist. */
+function kontenZeilen(m, r) {
+  const aus = [];
+  for (const k of Array.isArray(r.einheiten) ? r.einheiten : []) {
+    if (!istObjekt(k) || ![k.fehltVorher, k.fehltNachher, k.ueberVorher, k.ueberNachher].every(zahlOk)) continue;
+    const quote = zahlOk(k.fachkraftFehltVorher) && zahlOk(k.fachkraftFehltNachher) && k.fachkraftFehltVorher + k.fachkraftFehltNachher > 0;
+    if (k.fehltVorher + k.ueberVorher === 0 && !quote) continue;
+    aus.push({ schluessel: String(k.einheitId), text: `${nameEinheit(m, k.einheitId)}: fehlende Besetzungen ${k.fehltVorher} → ${k.fehltNachher}, über Bedarf ${k.ueberVorher} → ${k.ueberNachher}${quote ? `, fehlende Fachkräfte zur Quote ${k.fachkraftFehltVorher} → ${k.fachkraftFehltNachher}` : ""}.` });
+  }
+  return aus;
+}
 
 /** Der Stand, auf dem die Planung arbeitet (Kopf): im Entwurfsmodell veröffentlicht ⊕ Entwurf des Monats, sonst der Plan. */
 export function umsetzenStand(m, ym, an = undefined) {
@@ -70,12 +91,12 @@ export const umsetzungSchluessel = (v) => `${v.personId}|${v.datum}|${v.vonDiens
 /**
  * Anzeigeform der Liste: je Zeile Wer, Wann, Von → Nach, Begründung und Wirkung auf die fehlende Besetzung; dazu die Summe.
  * @param {any} m Betrieb (Namen) @param {any} r Ergebnis von umsetzungenSuchen @param {string[]} [verworfen] Schlüssel verworfener Zeilen
- * @returns {{ zustand: "liste" | "keine" | "gesperrt" | "kein-tag" | "ungueltig", text: string, summe: string, hinweise: string[],
+ * @returns {{ zustand: "liste" | "keine" | "gesperrt" | "kein-tag" | "ungueltig", text: string, summe: string, hinweise: string[], konten: { schluessel: string, text: string }[],
  *   zeilen: { schluessel: string, personId: string, datum: string, nachDienstId: string, titel: string, grund: string, wirkung: string, hinweise: string[] }[] }}
  */
 export function umsetzungAnzeige(m, r, verworfen = []) {
   const T = UMSETZEN_TEXTE;
-  const leer = (zustand, text) => ({ zustand, text, summe: "", hinweise: [], zeilen: [] });
+  const leer = (zustand, text) => ({ zustand, text, summe: "", hinweise: [], konten: [], zeilen: [] });
   if (!istObjekt(r) || r.status === "ungueltig" || !Array.isArray(r.vorschlaege)) return leer("ungueltig", T.ungueltig);
   if (r.status === "gesperrt") return leer("gesperrt", T.gesperrt);
   if (r.status === "kein-tag") return leer("kein-tag", T.keinTag);
@@ -87,15 +108,19 @@ export function umsetzungAnzeige(m, r, verworfen = []) {
     if (weg.has(schluessel)) continue;
     const von = nameDienst(m, v.vonDienstId), nach = nameDienst(m, v.nachDienstId);
     const rest = Number(v.nach.fehltNachher) || 0;
+    /* Einheitenmodus: die Zeile nennt die Einheit; die Zahlen sind ihre Werte. */
+    const einheit = v.einheitId === undefined || v.einheitId === null ? null : nameEinheit(m, v.einheitId);
     zeilen.push({ schluessel, personId: String(v.personId), datum: v.datum, nachDienstId: String(v.nachDienstId),
-      titel: `${tagText(v.datum)} · ${namePerson(m, v.personId)}: ${von} → ${nach}`,
-      grund: `Begründung: ${von} ist mit ${v.von.besetzt} von ${v.von.bedarf} über Bedarf besetzt; in ${nach} ${v.nach.fehltVorher === 1 ? "fehlt 1 Person" : `fehlen ${personen(v.nach.fehltVorher)}`} (${v.nach.besetzt} von ${v.nach.bedarf}).`,
+      titel: `${tagText(v.datum)} · ${namePerson(m, v.personId)}: ${von} → ${nach}${einheit ? ` (${einheit})` : ""}`,
+      grund: `Begründung: ${einheit ? `In ${einheit} ist ${von}` : `${von} ist`} mit ${v.von.besetzt} von ${v.von.bedarf} über Bedarf besetzt; in ${nach} ${v.nach.fehltVorher === 1 ? "fehlt 1 Person" : `fehlen ${personen(v.nach.fehltVorher)}`} (${v.nach.besetzt} von ${v.nach.bedarf}).`,
       wirkung: `Wirkung: In ${nach} ${rest === 0 ? "fehlt danach niemand mehr" : rest === 1 ? "fehlt danach noch 1 Person" : `fehlen danach noch ${personen(rest)}`}; ${von} bleibt mit ${v.von.besetzt - 1} von ${v.von.bedarf} besetzt.`,
       hinweise: [...(v.qualifikation === true ? [T.qualifikation] : []), ...(v.sollVorgabe === true ? [T.sollVorgabe] : [])] });
   }
   const n = r.vorschlaege.length;
   const summe = n === 0 ? "" : `${n === 1 ? "1 Umsetzung" : `${n} Umsetzungen`} gefunden. Alle zusammen senken die fehlenden Besetzungen der Tage nach heute von ${r.fehltVorher} auf ${r.fehltNachher} und die Besetzungen über Bedarf von ${r.ueberVorher} auf ${r.ueberNachher}.`;
-  const hinweise = [...(r.veroeffentlicht === true ? [T.veroeffentlicht] : []), ...(r.unvollstaendig === true ? [T.unvollstaendig] : [])];
-  if (n === 0) return { zustand: "keine", text: T.keine, summe, hinweise, zeilen };
-  return { zustand: "liste", text: zeilen.length ? "" : T.alleVerworfen, summe, hinweise, zeilen };
+  const jeEinheit = Array.isArray(r.einheiten);
+  const hinweise = [...(jeEinheit ? [T.jeEinheit] : []), ...(r.veroeffentlicht === true ? [T.veroeffentlicht] : []), ...(r.unvollstaendig === true ? [T.unvollstaendig] : [])];
+  const konten = jeEinheit ? kontenZeilen(m, r) : [];
+  if (n === 0) return { zustand: "keine", text: T.keine, summe, hinweise, konten, zeilen };
+  return { zustand: "liste", text: zeilen.length ? "" : T.alleVerworfen, summe, hinweise, konten, zeilen };
 }

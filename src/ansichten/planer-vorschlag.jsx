@@ -107,7 +107,7 @@ function Besetzung({ u, m }) {
   if (a.zustand === "keine") return <p>{T.keineLuecke}</p>;
   return <><p><strong>{T.luecken}:</strong></p>
     <ul aria-label={T.luecken}>
-      {a.zeilen.map((z) => <li key={`${z.datum}|${z.dienstName}`}>{tagText(z.datum)} · {z.dienstName}: {z.fehlt > 0 ? `${z.fehlt} ${T.fehlt}` : ""}{z.fehlt > 0 && z.qualFehlt ? ", " : ""}{z.qualFehlt ? T.qualFehlt : ""}</li>)}
+      {a.zeilen.map((z) => <li key={`${z.datum}|${z.dienstName}`}>{tagText(z.datum)} · {z.dienstName}: {[z.fehlt > 0 ? `${z.fehlt} ${T.fehlt}` : "", z.qualFehlt ? T.qualFehlt : "", z.quoteFehlt > 0 ? (z.quoteFehlt === 1 ? "1 Fachkraft fehlt zur Quote" : `${z.quoteFehlt} Fachkräfte fehlen zur Quote`) : ""].filter(Boolean).join(", ")}</li>)}
     </ul></>;
 }
 

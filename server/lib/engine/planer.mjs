@@ -168,7 +168,7 @@ import { sonntagsArbeit, fachkraftQuoteDienste, fachkraftQuoteLuecke, istFachkra
 import { dauer } from "../schutzpruefung.mjs";
 import { ersatzVorschlaege, hindernisBefunde, nachtJahr, stufeRang, verdraengt, folgeVorwaerts, planbefundeNeu, planbefundAufwandHoechst, planbefundAufwandMonat, PLANBEFUND_GRENZE, hindertVorschlag } from "./einsatz.mjs";
 import { verteilungAufwand, verteilungVorbereiten, verteilungBewerten, nachtZaehlen, nachtAm } from "./verteilung.mjs";
-import { wunschAufwand, wunschVorbereiten, wunschBewerten, wunschPerson, tageswunschAufwand, tageswunschVorbereiten, tageswunschBewerten, tageswunschPerson, tageswunschAn } from "./wunsch.mjs";
+import { wunschAufwand, wunschVorbereiten, wunschBewerten, wunschPerson, tageswunschAufwand, tageswunschVorbereiten, tageswunschBewerten, tageswunschPerson, tageswunschAn, tageswunschReihung } from "./wunsch.mjs";
 import { aktiveVorgaben } from "../vorgaben.mjs";
 import { vorgabePlanwirkung, VORGABEN_PLANARTEN, ueberlangGueltig } from "../vorgabenwirkung.mjs";
 import { mehrarbeitWirksam, MEHRARBEIT } from "../planer-mehrarbeit.mjs";
@@ -453,12 +453,7 @@ export function planeVorschlag(m, ym, opt = {}) {
   const lieberNicht = (pid, d) => { const w = tageswunschAn(tw, pid, d); return !!w && w.art === "lieber_nicht"; };
   /** Reihenfolge der Kandidaten einer Stelle nach den Tageswünschen des Tags: „möchte“ zuerst, „lieber nicht“ zuletzt, je nach Gewicht
       (Fairness); bei Gleichstand bleibt die Reihenfolge der Ersatzsuche. Nur die Reihenfolge unter zulässigen Personen, nie die Zulässigkeit. */
-  const wunschReihung = (d, liste) => {
-    if (!tw || liste.length < 2 || !tw.tageMit.has(d)) return liste;
-    const mit = liste.map((x, i) => { const w = tageswunschAn(tw, x.person.id, d); return { x, i, k: !w ? 0 : w.art === "moechte" ? -w.gewicht : w.gewicht }; });
-    if (!mit.some((e) => e.k !== 0)) return liste;
-    return mit.sort((a, b) => (a.k - b.k) || (a.i - b.i)).map((e) => e.x);
-  };
+  const wunschReihung = (d, liste) => tageswunschReihung(tw, d, liste);
 
   /* Ein Budget der Vorgaben für den ganzen Aufruf (wie planeMonat), Automatik. */
   const ctx = { konten: new Map(), einspruenge: {}, nachtAnzahl: new Map(), vorgabenBudget: neuesVorgabenBudget(vorgabenAufwand, { aggregate: o.aggregate === true }), vorgabenAutomatisch: true };

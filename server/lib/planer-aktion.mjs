@@ -48,6 +48,7 @@ import { vorschlagBasis, uebernahmePruefen, uebernahmeAnwenden, rueckgaengigPrue
   UEBERNAHME_GRENZE } from "./engine/planer-uebernahme.mjs";
 import { mitTagesdatum } from "./engine/zeit.mjs";
 import { besetzung } from "./engine/plan.mjs";
+import { fachkraftQuoteDienste, fachkraftQuoteLuecke } from "./engine/befunde.mjs";
 import { betriebstag } from "./betriebszeit.mjs";
 import { bestandLesenStreng, bestandSchreiben, unterRaumsperre } from "./bestand.mjs";
 import { eigenerMandant } from "./rechte.mjs";
@@ -193,19 +194,23 @@ function mitProtokoll(m, eintrag, heute, immer) {
 }
 /** Änderungseinträge anhängen. */
 const mitAenderungen = (m, neu) => ({ ...m, aenderungen: [...(Array.isArray(m.aenderungen) ? m.aenderungen : []), ...neu] });
-/** Unterbesetzung nach einer Rücknahme (vorhandene Besetzungslogik, ohne Personen): je betroffenem Tag und Dienst die Lücke. */
+/** Unterbesetzung nach einer Rücknahme (vorhandene Besetzungslogik, ohne Personen): je betroffenem Tag und Dienst die Lücke.
+    Mit wirkender Fachkraftquote (befunde.mjs fachkraftQuoteDienste) zählt auch eine verfehlte Quote bei voller Kopfzahl als Lücke:
+    `quoteFehlt` nennt die fehlenden Fachkräfte (nur dann im Eintrag; ohne wirkende Quote ist das Ergebnis wie bisher). */
 function unterbesetztNach(m, eintraege, heute) {
   try {
     return mitTagesdatum(heute, () => {
       const aus = [];
       const gesehen = new Set();
+      const quote = fachkraftQuoteDienste(m);
       for (const e of eintraege) {
         const datum = e.schluessel.slice(-10);
         const k = `${datum}|${e.nachher}`;
         if (gesehen.has(k)) continue;
         gesehen.add(k);
         const b = besetzung(m, datum)[e.nachher];
-        if (b && (b.diff < 0 || b.qualFehlt)) aus.push({ datum, dienstId: e.nachher, fehlt: Math.max(0, -b.diff), qualFehlt: !!b.qualFehlt });
+        const quoteFehlt = b && quote.size ? fachkraftQuoteLuecke(m, b, quote.get(e.nachher)) : 0;
+        if (b && (b.diff < 0 || b.qualFehlt || quoteFehlt > 0)) aus.push({ datum, dienstId: e.nachher, fehlt: Math.max(0, -b.diff), qualFehlt: !!b.qualFehlt, ...(quoteFehlt > 0 ? { quoteFehlt } : {}) });
       }
       return aus.sort((a, b) => a.datum.localeCompare(b.datum) || String(a.dienstId).localeCompare(String(b.dienstId)));
     });

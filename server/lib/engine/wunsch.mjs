@@ -300,6 +300,21 @@ export function tageswunschAn(tw, pid, d) {
   return art ? { art, gewicht: x.gewicht } : null;
 }
 
+/**
+ * Reihenfolge einer Kandidatenliste nach den Tageswünschen des Tags: „möchte“ zuerst, „lieber nicht“ zuletzt, je nach Gewicht (Fairness); bei
+ * Gleichstand bleibt die Reihenfolge der Liste (stabil). Nur die Reihenfolge unter schon zulässigen Personen, nie die Zulässigkeit. Dieselbe
+ * Reihung für den Planer (planer.mjs), „Plan verbessern“ (planer-verbessern.mjs) und den Planungsassistenten (planeMonat). Ohne Tageswunsch
+ * am Tag: dieselbe Liste (kein neues Objekt).
+ * @template T @param {any} tw wirkende Tageswünsche oder null @param {string} d @param {T[]} liste @param {(x: T) => any} [pidVon] Personenkennung eines Eintrags
+ * @returns {T[]}
+ */
+export function tageswunschReihung(tw, d, liste, pidVon = (/** @type {any} */ x) => x.person.id) {
+  if (!tw || liste.length < 2 || !tw.tageMit.has(d)) return liste;
+  const mit = liste.map((x, i) => { const w = tageswunschAn(tw, pidVon(x), d); return { x, i, k: !w ? 0 : w.art === "moechte" ? -w.gewicht : w.gewicht }; });
+  if (!mit.some((e) => e.k !== 0)) return liste;
+  return mit.sort((a, b) => (a.k - b.k) || (a.i - b.i)).map((e) => e.x);
+}
+
 const TW_LEER = Object.freeze({ summe: 0, tage: Object.freeze(new Set()) });
 /**
  * Wert einer Person (Summe der Gewichte ihrer nicht erfüllten, bewertbaren Tageswünsche) und die Tage dazu. `ueber`: abweichende Klassen
@@ -340,4 +355,24 @@ export function tageswunschBewerten(tw, stand) {
   const bewertet = sum("erfuellt") + sum("nichtErfuellt") > 0;
   return { bewertet, summe: bewertet ? summe : null, vollstaendig: bewertet && sum("unbekannt") === 0, personen: tw.je.size,
     erfuellt: sum("erfuellt"), nichtErfuellt: sum("nichtErfuellt"), unbekannt: sum("unbekannt"), moechte: je.moechte, lieberNicht: je.lieber_nicht };
+}
+
+const TW_KENNUNG = /^[A-Za-z0-9_.-]{1,64}$/;
+const twZahl = (x) => typeof x === "number" && Number.isInteger(x) && x >= 0;
+/**
+ * Zählwerte der Tageswünsche für Bericht und Rückmeldung (Erfüllungsbericht, „Plan verbessern“, Planungsassistent): nur Summen über den Betrieb
+ * (erfüllt, nicht erfüllt, nicht bewertbar; je Wunschart) — keine Person, kein Tag, kein Gewicht, kein gewichteter Wert. Haben weniger Personen
+ * als die Mindestgruppe `mindest` (kleingruppe.mjs kleingruppeK) einen Wunsch im Monat, stehen statt der Zahlen null und `kleineGruppe: true`
+ * (sie deuteten auf einzelne Personen). Ein nicht erfüllter Wunsch heißt „verletzt“ wie bei den Wunschvorgaben; nicht Bewertetes nie „erfüllt“.
+ * @param {NonNullable<ReturnType<typeof tageswunschVorbereiten>>} tw @param {any} stand @param {number} mindest
+ */
+export function tageswunschZaehlwerte(tw, stand, mindest) {
+  const b = /** @type {any} */ (tageswunschBewerten(tw, stand));
+  if (tw.status) return { status: "nicht-bewertbar", ...(typeof b.grund === "string" && TW_KENNUNG.test(b.grund) ? { grund: b.grund } : {}), personen: 0 };
+  const klein = b.personen < mindest;
+  const zahl = (x) => (klein ? null : twZahl(x) ? x : 0);
+  const art = (a) => ({ erfuellt: zahl(a.erfuellt), nichtErfuellt: zahl(a.nichtErfuellt), unbekannt: zahl(a.unbekannt) });
+  return { status: b.bewertet && b.nichtErfuellt > 0 ? "verletzt" : b.bewertet && !b.unbekannt ? "erfuellt" : "nicht-bewertbar",
+    personen: b.personen, ...(klein ? { kleineGruppe: true } : {}), erfuellt: zahl(b.erfuellt), nichtErfuellt: zahl(b.nichtErfuellt), unbekannt: zahl(b.unbekannt),
+    moechte: art(b.moechte), lieberNicht: art(b.lieberNicht) };
 }

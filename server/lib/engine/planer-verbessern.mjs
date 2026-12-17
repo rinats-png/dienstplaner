@@ -49,6 +49,33 @@
    Nicht bewertet und immer ausgewiesen: `ausgleichszeitraum` (§ 3 ArbZG, Durchschnitt über 6 Monate/24 Wochen)
    und `wunsch`; dazu `soll`/`verteilung`, wenn unvollständig. Nicht bewertet zählt nie als Vorteil.
 
+   FACHKRAFTQUOTE (Grund „fachkraft“, nur an Dienstarten mit wirkender Quote: befunde.mjs fachkraftQuoteDienste). Die Quote hängt am Dienst,
+   nicht an einer Person; reparieren kann sie nur, wer eine Hilfskraft des Diensts durch eine Fachkraft ersetzt. Darum, ohne eine Prüfung zu ändern:
+   - Konflikt sind nur die Personen des Diensts OHNE Fachkraft-Qualifikation (eine Fachkraft zu ersetzen, hilft der Quote nie);
+   - Ersetzen: nur Fachkräfte als Ersatz;
+   - QUALIFIKATIONSTAUSCH (zweiter Durchgang, Typ „tauschen“, Grund „fachkraft“): die Hilfskraft tauscht am selben Tag den Dienst mit einer
+     Fachkraft eines ANDEREN Diensts — gleiche Kopfzahl in beiden Diensten, keine Mehrbesetzung. Als Partner kommen nur Fachkräfte in Frage,
+     deren Dienst danach seine eigene Quote und seine geforderten Qualifikationen hält (vorab aus der Besetzung des Tags gerechnet, damit kein
+     Versuch und kein Budget an aussichtslose Partner geht); Dienste mit dem größten Überhang an Fachkräften zuerst. Der Tausch selbst
+     durchläuft alle Prüfungen jedes Tauschs (Nachprüfung beider Einteilungen, Besetzung je Dienst und Einheit, kein neuer Befund, Rang);
+   - ist die Quote des Diensts auf dem laufenden Stand schon wieder erreicht (durch eine frühere Änderung), gilt der Konflikt ohne weitere
+     Rechnung als mitgelöst; fand ein Konflikt des Diensts auf demselben Stand keine Fachkraft als Ersatz, geht der nächste desselben Diensts
+     und Tags ohne erneute Ersatzsuche in den zweiten Durchgang (die Ersatzsuche hängt am Dienst und Tag, nicht an der abgebenden Person).
+   Die Quote bleibt Stufe „qualifikation“ der Rangfolge — vor Besetzung, Muss, Soll, Verteilung und vor jedem Wunsch.
+
+   TAGESWÜNSCHE der Beschäftigten (`m.wuensche`, Aufbereitung und Fairnessgewicht: wunsch.mjs — dieselbe Quelle wie der Planer): ein weiches Ziel,
+   nie ein Grund für eine Änderung und nie ein Vorteil im Rang. Wirkung nur als AUSWAHL unter zulässigen Möglichkeiten gleicher Eignung:
+   - Ersetzen: unter den Ersatzpersonen mit gleich vielen Qualifikationen des Diensts (bei der Quote: unter den Fachkräften) kommt zuerst, wer an
+     dem Tag arbeiten möchte, zuletzt, wer lieber nicht arbeitet (je nach Gewicht; bei Gleichstand die neutrale Reihenfolge);
+   - Verschieben: unter den Zieltagen zuerst der, an dem die Person arbeiten möchte, zuletzt ein „lieber nicht“-Tag;
+   - Tauschen ändert nicht, wer an dem Tag arbeitet — kein Einfluss.
+   Gesetz, Qualifikation (mit Quote), Besetzung, Muss, Soll und Verteilung entscheiden wie vorher: jede Möglichkeit besteht dieselben Prüfungen,
+   und ein besserer Rang schlägt jeden Wunsch. Keine Änderung trägt einen Hinweis auf einen Wunsch (kein Grund, kein Wert je Änderung). Im
+   Ergebnis steht `tageswunsch`: nur Zählwerte über den Betrieb auf dem Stand mit allen Änderungen (erfüllt, nicht erfüllt, nicht bewertbar;
+   je Wunschart), unter der Mindestgruppe (kleingruppe.mjs, k = 5) keine Zahlen — dieselbe Form wie im Erfüllungsbericht. Die Wunschvorgaben
+   (Regelart `wunschregel`) bleiben hier unbewertet; `wunsch` steht darum weiter in `nichtBewertet`. Ohne Tageswunsch im Monat und ohne
+   wirkende Quote rechnet der Modus genau wie vorher (gleiches Ergebnis, kein Feld, kein Aufwand).
+
    Wechselwirkungen: feste Reihenfolge (Tag, Dienst, Person), jede Änderung auf dem Stand mit allen früheren;
    zum Schluss verbesserungAbgleich über die ganze Liste (fail closed, ergebnis_passt_nicht).
 
@@ -76,14 +103,16 @@ import { freigegebeneMonate } from "../planfreigabe.mjs";
 import { neuesVorgabenBudget } from "../vorgabenwirkung.mjs";
 import { VORGABEN_WIRKUNG_GRENZE, aktiveVorgaben } from "../vorgaben.mjs";
 import { imDienst, einheitAm, RUHEZEIT_GESETZ, ruhezeitWirksam } from "../fachpruefung.mjs";
-import { besetzung, personTag } from "./plan.mjs";
+import { besetzung, personTag, qualGueltig } from "./plan.mjs";
 import { besetzungEinheit, bereichsEinheiten, einheitHatBedarf, einsatzEinheitAm } from "./bereich.mjs";
-import { pruefen, ersatzruheBefunde, sonntagsArbeit } from "./befunde.mjs";
+import { pruefen, ersatzruheBefunde, sonntagsArbeit, fachkraftQuoteDienste, fachkraftQuoteLuecke, istFachkraftQuote } from "./befunde.mjs";
 import { ersatzVorschlaege, hindernisBefunde, verdraengt, planbefundAufwandHoechst, PLANBEFUND_GRENZE } from "./einsatz.mjs";
 import { nachpruefen, PLANER_GRENZE, PLANER_STANDARD } from "./planer.mjs";
 import { anheftungenLesen, anheftungSperrt } from "./anheften.mjs";
 import { verteilungAufwand, verteilungVorbereiten, verteilungBewerten, nachtZaehlen, nachtAm } from "./verteilung.mjs";
 import { mitTagesdatum } from "./zeit.mjs";
+import { tageswunschAufwand, tageswunschVorbereiten, tageswunschAn, tageswunschReihung, tageswunschZaehlwerte } from "./wunsch.mjs";
+import { kleingruppeK } from "../kleingruppe.mjs";
 
 /** Änderungstypen (erster Wurf: nur Ersetzen). */
 export const VERBESSERN_TYPEN = Object.freeze(["ersetzen", "tauschen", "verschieben"]);
@@ -126,7 +155,13 @@ export const VERBESSERN_SCHLUESSEL = Object.freeze({
   wirkung: Object.freeze(["vorher", "nachher"]),
   aufwand: Object.freeze(["grenze", "verbraucht", "ausgeschoepft", "planbefund"]),
   planbefund: Object.freeze(["grenze", "verbraucht", "ausgeschoepft"]),
+  /* Wahlweise im Ergebnis (nur mit Tageswünschen im Monat): Zählwerte über den Betrieb, Form wie wunsch.mjs tageswunschZaehlwerte. */
+  wahlweise: Object.freeze(["tageswunsch"]),
+  tageswunsch: Object.freeze(["status", "grund", "personen", "kleineGruppe", "erfuellt", "nichtErfuellt", "unbekannt", "moechte", "lieberNicht"]),
+  wunschart: Object.freeze(["erfuellt", "nichtErfuellt", "unbekannt"]),
 });
+/** Status der Zählwerte der Tageswünsche. */
+const TAGESWUNSCH_STATUS = Object.freeze(["erfuellt", "verletzt", "nicht-bewertbar"]);
 const ZAEHLER = Object.freeze(["konflikte", "konflikteAbgeschnitten", "unveraendert", "mitgeloest", "ungeprueft", "angeheftet", "blockiert", "ohneZulaessige",
   "nichtBewertbar"]);
 
@@ -427,7 +462,7 @@ export function ergebnisArtVon(r) {
  * @returns {{ ok: false, grund: string, pruefung?: string } | { ok: true, ym: string, startwert: number, monatFreigegeben: boolean,
  *   aenderungen: any[], konflikte: number, konflikteAbgeschnitten: number, unveraendert: number, mitgeloest: number, ungeprueft: number,
  *   angeheftet: number, blockiert: number, ohneZulaessige: number, nichtBewertbar: number, datenOffen: boolean, tageOffen: boolean,
- *   nichtBewertet: string[], aufwand: any }}
+ *   nichtBewertet: string[], aufwand: any, tageswunsch?: any }}
  */
 export function planVerbessern(m, ym, opt) {
   try {
@@ -444,8 +479,9 @@ export function planVerbessern(m, ym, opt) {
 }
 
 /** Neutrale Reihenfolge der Ersatzpersonen (B7): mehr Qualifikationen des Dienstes zuerst, dann Kennung; innerhalb gleicher Zahl um den
-    Startwert rotiert (deterministisch, ohne Stundenkonto, Einsprünge, Nächte, Teilzeit, Springer). */
-function neutralOrdnen(liste, da, startwert) {
+    Startwert rotiert (deterministisch, ohne Stundenkonto, Einsprünge, Nächte, Teilzeit, Springer). `wunsch` (wahlweise, Kopf „TAGESWÜNSCHE“):
+    ordnet NUR innerhalb gleicher Zahl (stabil) nach dem Tageswunsch des Tags — die Eignung für den Dienst geht immer vor. */
+function neutralOrdnen(liste, da, startwert, wunsch = null) {
   const quals = Object.keys(istObjekt(da.mindestQual) ? da.mindestQual : {});
   const zahl = (p) => quals.filter((q) => (p.qualifikationen || []).includes(q)).length;
   const gruppen = new Map();
@@ -454,7 +490,8 @@ function neutralOrdnen(liste, da, startwert) {
   for (const z of [...gruppen.keys()].sort((a, b) => b - a)) {
     const g = gruppen.get(z).sort((a, b) => (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
     const s = startwert % g.length;
-    out.push(...g.slice(s), ...g.slice(0, s));
+    const r = [...g.slice(s), ...g.slice(0, s)];
+    out.push(...(wunsch ? wunsch(r) : r));
   }
   return out;
 }
@@ -519,6 +556,7 @@ function verbessernRechnen(m, ym, o, anh) {
   const personVon = new Map(m.personen.map((p) => [p.id, p]));
   const basis = m.abweichungen;
   const S0 = { ...pruefstand(m), abweichungen: { ...basis } };
+  const quoteInfo = fachkraftQuoteDienste(S0);
   const kandidaten = new Map();         // Schlüssel → { p, d, da, grund, rangGrund }
   const grundRang = (s, art) => (s === "gesetz" || s === "qualifikation" ? 0 : 1) * VERBESSERN_GRUENDE.length + VERBESSERN_GRUENDE.indexOf(art);
   const vormerken = (p, d, b, s) => {
@@ -540,7 +578,9 @@ function verbessernRechnen(m, ym, o, anh) {
       const daId = String(b.ref).split("|")[0];
       const da = m.dienstarten.find((x) => String(x.id) === daId);
       if (!da) continue;
-      for (const p of besetzung(S0, b.datum)[da.id].personen) vormerken(p, b.datum, b, s);
+      /* Quote: Konflikt sind nur die Personen ohne Fachkraft-Qualifikation (Kopf „FACHKRAFTQUOTE“). */
+      const qi = b.art === "fachkraft" ? quoteInfo.get(da.id) : undefined;
+      for (const p of besetzung(S0, b.datum)[da.id].personen) if (!qi || !istFachkraftQuote(S0, p, qi)) vormerken(p, b.datum, b, s);
     } else {
       const p = personVon.get(b.personId);
       if (p && imDienst(p, b.datum)) vormerken(p, b.datum, b, s);
@@ -575,6 +615,43 @@ function verbessernRechnen(m, ym, o, anh) {
     return e.bewertet ? e.summe : null;
   };
 
+  /* Tageswünsche (Kopf „TAGESWÜNSCHE“): Aufwand vorab wie die Verteilung; reicht er nicht, wirken sie nicht und stehen als „nicht bewertbar“
+     im Ergebnis. Ohne Tageswunsch im Monat: nichts (kein Aufwand, kein Feld). Das Gewicht je Person verlässt diese Rechnung nicht. */
+  const twAufwand = tageswunschAufwand(m, tage);
+  let tw0 = null;
+  if (twAufwand) {
+    const passt = G.gilt ? G.rest - twAufwand >= schlussKosten(P, Lmax, W, 1, st) : A.rest - twAufwand >= schlussKosten(P, Lmax, W, 0);
+    if (passt) { if (!G.gilt) A.rest -= twAufwand; G.rest -= twAufwand; }
+    tw0 = tageswunschVorbereiten(m, tage, passt);
+  }
+  const tw = tw0 && !tw0.status ? tw0 : null;
+  /** Reihung von Personen nach dem Tageswunsch des Tags d (nur mit wirkenden Wünschen; sonst null = keine Reihung). */
+  const wunschPersonen = (d) => (tw ? (l) => tageswunschReihung(tw, d, l, (q) => q.id) : null);
+  /** Reihung der Zieltage einer Verschiebung nach den Tageswünschen der Person (stabil: bei Gleichstand der nächste Tag zuerst). */
+  const wunschZieltage = (p, l) => {
+    if (!tw || l.length < 2) return l;
+    const k = (t) => { const w = tageswunschAn(tw, p.id, t); return !w ? 0 : w.art === "moechte" ? -w.gewicht : w.gewicht; };
+    return l.map((t, i) => ({ t, i, k: k(t) })).sort((x, y) => (x.k - y.k) || (x.i - y.i)).map((e) => e.t);
+  };
+  /* Fachkraftquote (Kopf „FACHKRAFTQUOTE“): Dienstarten mit wirkender Quote; leer = alles wie vorher. */
+  const quoteK = (K) => K.grund === "fachkraft" && quoteInfo.has(K.da.id);
+  const quoteFehlt = (stand, d, daId) => fachkraftQuoteLuecke(stand, besetzung(stand, d)[daId], quoteInfo.get(daId));
+  /** Hält der Dienst w am Tag d seine Quote und seine geforderten Qualifikationen, wenn die Fachkraft q ihn verlässt und p dafür kommt? */
+  const tauschHaelt = (stand, d, q, w, p) => {
+    const e = besetzung(stand, d)[w];
+    if (!e) return false;
+    const qi = quoteInfo.get(w);
+    if (qi && e.personen.filter((x) => x.id !== q.id && istFachkraftQuote(S0, x, qi)).length + (istFachkraftQuote(S0, p, qi) ? 1 : 0) < Math.ceil(e.anzahl * qi.quote)) return false;
+    return (e.qual || []).every((x) => !(qualGueltig(stand, q, x.qid) && !qualGueltig(stand, p, x.qid) && x.ist - 1 < x.noetig));
+  };
+  /** Überhang an Fachkräften des Diensts w am Tag d über seine Quote (ohne Quote: unbegrenzt). */
+  const fkUeberhang = (stand, d, w) => {
+    const qi = quoteInfo.get(w), e = besetzung(stand, d)[w];
+    return qi && e ? e.personen.filter((x) => istFachkraftQuote(S0, x, qi)).length - Math.ceil(e.anzahl * qi.quote) : Infinity;
+  };
+  /** Tag|Dienst → Stand, auf dem die Ersatzsuche für die Quote keine Fachkraft fand. */
+  const ohneFkErsatz = new Map();
+
   let S = S0;
   if (vt) zaehlStand.set(S, nachtZaehlen(S, vt));
   const benutzt = new Set();
@@ -595,6 +672,11 @@ function verbessernRechnen(m, ym, o, anh) {
     /* A1: wirkende Muss-Vorgabe, die das Entfernen verletzen kann ⇒ keine Änderung; Soll ⇒ Soll nicht bewertet. */
     const ev = entfernenVorgaben(m, p, d);
     if (ev.muss) { blockiert++; unveraendert++; continue; }
+    const qK = quoteK(K), qSchl = `${d}|${da.id}`;
+    /* Quote schon wieder erreicht (frühere Änderung desselben Diensts): wie ein Konflikt ohne Auslöser, ohne weitere Rechnung. */
+    if (qK && quoteFehlt(S, d, da.id) === 0) { if (aenderungen.length) mitgeloest++; else unveraendert++; continue; }
+    /* Quote: auf diesem Stand fand der Dienst an dem Tag schon keine Fachkraft als Ersatz ⇒ zweiter Durchgang (Qualifikationstausch). */
+    if (qK && ohneFkErsatz.get(qSchl) === S) { unveraendert++; ohneErsatz.push(K); continue; }
     const { a, b } = umgebung(m, d);
     const L = tageZwischen(a, b);
     /* Vorher: Auslöser im Prüfzeitraum, Umgebung, Einsatzprüfung der bestehenden Einteilung, Ersatzsuche, Ersatzruhe von p (B6). */
@@ -614,9 +696,10 @@ function verbessernRechnen(m, ym, o, anh) {
     const nurEinheit = eP !== null && einheitLuecke(besetzungEinheit(ohne, eP, d)[da.id]) > einheitLuecke(besetzungEinheit(S, eP, d)[da.id]);
     const kand = neutralOrdnen(ersatzVorschlaege(ohne, d, da.id, ctx).filter((x) => x.moeglich && x.person.id !== p.id && istKennung(x.person.id)
       && (!nurEinheit || einsatzEinheitAm(S, x.person, d) === eP)
+      && (!qK || istFachkraftQuote(S0, x.person, quoteInfo.get(da.id)))
       && !benutzt.has(`${x.person.id}|${d}`) && !anheftungSperrt(anh, x.person.id, d)
-      && (!hat(S.abweichungen, `${x.person.id}|${d}`) || S.abweichungen[`${x.person.id}|${d}`] === "-")).map((x) => x.person), da, startwert);
-    if (!kand.length) keinKandidat.add(K);
+      && (!hat(S.abweichungen, `${x.person.id}|${d}`) || S.abweichungen[`${x.person.id}|${d}`] === "-")).map((x) => x.person), da, startwert, wunschPersonen(d));
+    if (!kand.length) { keinKandidat.add(K); if (qK) ohneFkErsatz.set(qSchl, S); }
     let beste = null, versuche = 0, abbruch = false;
     for (const q of kand) {
       if (versuche >= VERBESSERN_GRENZE.versuche) break;
@@ -661,6 +744,9 @@ function verbessernRechnen(m, ym, o, anh) {
   for (let i = 0; !abgebrochen && i < ohneErsatz.length; i++) {
     const K = ohneErsatz[i], p = K.p, d = K.d, da = K.da, kp = `${p.id}|${d}`;
     if (benutzt.has(kp) || S.abweichungen[kp] !== da.id) continue;
+    const qK = quoteK(K);
+    /* Quote schon wieder erreicht: mitgelöst, ohne weitere Rechnung (wie ein Konflikt ohne Auslöser). */
+    if (qK && quoteFehlt(S, d, da.id) === 0) { unveraendert--; mitgeloest++; untersucht.add(K); continue; }
     const { a, b } = umgebung(m, d);
     const L = tageZwischen(a, b);
     const such = P * L + P;
@@ -670,14 +756,19 @@ function verbessernRechnen(m, ym, o, anh) {
     const vorBs = vorherBefunde(S, a, b, von, bis);
     merken(S, a, b);
     let vorKarte = null;
-    const partner = neutralOrdnen(m.personen.filter((q) => {
+    const partnerNeutral = neutralOrdnen(m.personen.filter((q) => {
       const w = S.abweichungen[`${q.id}|${d}`];
       return q.id !== p.id && istKennung(q.id) && !benutzt.has(`${q.id}|${d}`) && !anheftungSperrt(anh, q.id, d)
-        && w !== da.id && dienstVon.has(w) && istKennung(w) && personTag(S, q, d).dienstId === w;
+        && w !== da.id && dienstVon.has(w) && istKennung(w) && personTag(S, q, d).dienstId === w
+        /* Qualifikationstausch: nur Fachkräfte, deren Dienst danach Quote und geforderte Qualifikationen hält. */
+        && (!qK || (istFachkraftQuote(S0, q, quoteInfo.get(da.id)) && tauschHaelt(S, d, q, w, p)));
     }), da, startwert);
+    /* Qualifikationstausch: Dienste mit dem größten Überhang an Fachkräften zuerst (stabil: sonst die neutrale Reihenfolge). */
+    const partner = !qK ? partnerNeutral : partnerNeutral.map((q, i2) => ({ q, i2, u: fkUeberhang(S, d, S.abweichungen[`${q.id}|${d}`]) }))
+      .sort((x, y) => (x.u === y.u ? x.i2 - y.i2 : y.u - x.u)).map((e) => e.q);
     const moegliche = [
       ...partner.map((q) => ({ typ: "tauschen", datum: d, dienstId: da.id, vonPersonId: p.id, nachPersonId: q.id, grund: K.grund, gegenDienstId: S.abweichungen[`${q.id}|${d}`] })),
-      ...zieltage(d, o.heute).filter((t) => {
+      ...wunschZieltage(p, zieltage(d, o.heute)).filter((t) => {
         if (personTag(S, p, d).dienstId !== da.id || !verschiebbar(S, da.id, d, t)) return false;   // abwesend: nichts zu verschieben
         const k = `${p.id}|${t}`;
         return !benutzt.has(k) && !anheftungSperrt(anh, p.id, t) && (!hat(S.abweichungen, k) || S.abweichungen[k] === "-") && imDienst(p, t) && !personTag(S, p, t).dienstId;
@@ -758,7 +849,9 @@ function verbessernRechnen(m, ym, o, anh) {
   if (A.rest < 0) G.gilt = true;
   if (G.gilt && G.rest < 0) return nein("aufwand");
   const ergebnis = { ok: true, ym, startwert, monatFreigegeben: freigegeben, aenderungen, konflikte: alleK.length, konflikteAbgeschnitten, unveraendert, mitgeloest,
-    ungeprueft, angeheftet, blockiert, ohneZulaessige, nichtBewertbar, datenOffen: erste.istOffen, tageOffen: true, nichtBewertet, aufwand: aufwandAus() };
+    ungeprueft, angeheftet, blockiert, ohneZulaessige, nichtBewertbar, datenOffen: erste.istOffen, tageOffen: true, nichtBewertet, aufwand: aufwandAus(),
+    /* Tageswünsche: nur Zählwerte über den Betrieb auf dem Stand mit allen Änderungen (Kopf „TAGESWÜNSCHE“); ohne Tageswunsch kein Feld. */
+    ...(tw0 ? { tageswunsch: tageswunschZaehlwerte(tw0, S, kleingruppeK(m)) } : {}) };
   /* Gemeinsame Schlussprüfung (reserviert): passt die Liste nicht zum Bestand, gibt es keine (fail closed). */
   const g = abgleichRechnen(m, ym, ergebnis, o.heute, anh, vorgabenAufwand);
   if (!g.ok) return g;
@@ -895,8 +988,26 @@ const aufwandForm = (a) => genauSchluessel(a, VERBESSERN_SCHLUESSEL.aufwand) && 
   && ganz(a.planbefund.grenze, 0, VERBESSERN_GRENZE.planbefund) && ganz(a.planbefund.verbraucht, 0, a.planbefund.grenze) && typeof a.planbefund.ausgeschoepft === "boolean";
 
 /** @param {any} m @param {string} ym @param {any} e @param {string} heute @param {any} anh @param {number} vorgabenAufwand @returns {any} */
+/** Form der Zählwerte der Tageswünsche (wunsch.mjs tageswunschZaehlwerte): nur bekannte Schlüssel, Zahlen ≥ 0 oder null, feste Statuswerte. */
+function tageswunschForm(t) {
+  const S_ = VERBESSERN_SCHLUESSEL;
+  const zn = (x) => x === null || ganz(x, 0, 1e9);
+  const art = (a) => genauSchluessel(a, S_.wunschart) && S_.wunschart.every((k) => zn(a[k]));
+  if (!istObjekt(t) || !Object.keys(t).every((k) => S_.tageswunsch.includes(k)) || !TAGESWUNSCH_STATUS.includes(t.status) || !ganz(t.personen, 0, 1e9)) return false;
+  if (hat(t, "grund") && !istKennung(t.grund)) return false;
+  if (hat(t, "kleineGruppe") && t.kleineGruppe !== true) return false;
+  if (t.status === "nicht-bewertbar" && !hat(t, "erfuellt")) return Object.keys(t).every((k) => ["status", "grund", "personen"].includes(k));
+  return ["erfuellt", "nichtErfuellt", "unbekannt"].every((k) => hat(t, k) && zn(t[k])) && art(t.moechte) && art(t.lieberNicht);
+}
+
 function abgleichRechnen(m, ym, e, heute, anh, vorgabenAufwand) {
   const S_ = VERBESSERN_SCHLUESSEL;
+  /* `tageswunsch` ist wahlweise (nur mit Tageswünschen im Monat); alle anderen Schlüssel genau. */
+  if (istObjekt(e) && hat(e, "tageswunsch")) {
+    if (!tageswunschForm(e.tageswunsch)) return passtNicht("form");
+    const { tageswunsch: _t, ...ohne } = e; // eslint-disable-line no-unused-vars
+    e = ohne;
+  }
   if (!genauSchluessel(e, S_.ergebnis) || e.ok !== true || e.ym !== ym || !Array.isArray(e.aenderungen)) return passtNicht("form");
   if (!ganz(e.startwert, 0, 4294967295) || typeof e.monatFreigegeben !== "boolean" || !aufwandForm(e.aufwand)) return passtNicht("form");
   if (!ZAEHLER.every((k) => ganz(e[k], 0, 1e9)) || typeof e.datenOffen !== "boolean" || typeof e.tageOffen !== "boolean") return passtNicht("form");
