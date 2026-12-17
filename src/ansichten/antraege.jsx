@@ -12,6 +12,9 @@ import { personTag } from "../lib/fachlogik.js";
 import { Urlaubsrunde } from "./urlaubsrunde.jsx";
 import { Kapazitaetsvorschau } from "./kapazitaetsvorschau.jsx";
 import { gegenseiteStand } from "../lib/tauschgesuche.js";
+import { tauschKonflikte } from "../lib/tausch-konflikte.js";
+import { neuesVorgabenBudget } from "../../server/lib/vorgabenwirkung.mjs";
+import { Icon } from "../gestalt/icons.jsx";
 import { zeitText } from "../lib/format.js";
 
 /** Stand einer Einsatzanfrage der Planung („Wer kann einspringen?“) in Worten für die Planung. */
@@ -21,6 +24,7 @@ export const einsatzanfrageStand = (a, wer) => (a.status === "offen" ? `wartet a
 /* ================================ ANTRÄGE ================================ */
 export function Antraege({ sitz, akt }) {
   const m = sitz.mandant;
+  const vorgabenBudget = neuesVorgabenBudget();   // ein Vorgaben-Budget je Renderdurchlauf, nicht je Antrag
   const [reiter, setReiter] = useState("einzeln");
   const [f, setF] = useState("offen");
   const map = Object.fromEntries(m.dienstarten.map((d) => [d.id, d]));
@@ -54,6 +58,9 @@ export function Antraege({ sitz, akt }) {
             const eh = m.einheiten.find((x) => x.id === einheitAm(p, heute()));
             const t = a.typ === "tausch" ? personTag(m, p, a.von) : null;
             const einsatz = a.typ === "einsatz";
+            /* Vor der Entscheidung: was der Tausch für beide bedeutet (nur ein offener Antrag, dem die Gegenseite zugestimmt hat). */
+            const konflikte = a.status === "offen" && a.typ === "tausch" && a.partnerAntwort !== "offen" && a.partnerAntwort !== "abgelehnt"
+              ? tauschKonflikte(m, a, { vorgabenBudget }) : null;
             const edienst = einsatz ? map[a.dienstId] : null;
             return (
               <div key={a.id} className="row" style={{ display: "flex", gap: 16, padding: "17px 22px",
@@ -77,6 +84,12 @@ export function Antraege({ sitz, akt }) {
                   {gegenseiteStand(a, partner ? partner.nachname : "die Gegenseite") &&
                     <div style={{ marginTop: 5 }}><Pill size="sm" tone={a.partnerAntwort === "zugestimmt" ? "ok" : a.partnerAntwort === "abgelehnt" ? "danger" : "warn"}>
                       {gegenseiteStand(a, partner ? partner.nachname : "die Gegenseite")}</Pill></div>}
+                  {konflikte && konflikte.sperre && (
+                    <div className="hinweisfeld warn" role="alert"><Icon n="warnung" size={16} />
+                      <span>Der Tausch ist nicht möglich: {konflikte.sperre}.</span></div>)}
+                  {konflikte && konflikte.hinweise.map((h) => (
+                    <div key={h.wer} className="hinweisfeld warn"><Icon n="warnung" size={16} />
+                      <span>{h.wer} übernähme {h.dienst}: {h.texte.join(" · ")}</span></div>))}
                   {a.text && <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 4 }}>„{a.text}"</div>}
                   <div style={{ fontSize: 11.5, color: C.dimmer, marginTop: 4 }}>gestellt {a.erstellt}</div>
                   {a.antwort && <div style={{ fontSize: 12.5, color: C.dim, marginTop: 4 }}>Antwort: {a.antwort}</div>}
@@ -85,8 +98,8 @@ export function Antraege({ sitz, akt }) {
                   <Btn size="sm" kind="quiet" onClick={() => akt.einsatzanfrageZurueckziehen(a.id)}>Anfrage zurückziehen</Btn>
                 ) : a.status === "offen" ? (
                   <div style={{ display: "flex", gap: 9 }}>
-                    <Btn size="sm" kind="ok" disabled={a.typ === "tausch" && !!a.partnerId && (a.partnerAntwort === "offen" || a.partnerAntwort === "abgelehnt")}
-                      title={a.typ === "tausch" && a.partnerAntwort === "offen" ? "Erst nach der Zustimmung der Gegenseite" : undefined}
+                    <Btn size="sm" kind="ok" disabled={a.typ === "tausch" && !!a.partnerId && (a.partnerAntwort === "offen" || a.partnerAntwort === "abgelehnt" || !!(konflikte && konflikte.sperre))}
+                      title={a.typ === "tausch" && a.partnerAntwort === "offen" ? "Erst nach der Zustimmung der Gegenseite" : konflikte && konflikte.sperre ? "Ein harter Schutzbefund sperrt den Tausch" : undefined}
                       onClick={() => akt.entscheideAntrag(a.id, true)}>Genehmigen</Btn>
                     <Btn size="sm" kind="danger" onClick={() => akt.entscheideAntrag(a.id, false)}>Ablehnen</Btn>
                   </div>

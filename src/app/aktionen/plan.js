@@ -30,6 +30,7 @@ import { nurVergangenVerwendet } from "../../lib/dienstart-archiv.js";
 import { darfHoechstzahlUeberschreiten } from "../../../server/lib/bestaetigungen.mjs";
 import { behalten } from "../../lib/mitteilungsliste.js";
 import { tauschEntscheidungMitteilungen } from "../../lib/tauschgesuche.js";
+import { tauschKonflikte } from "../../lib/tausch-konflikte.js";
 
 /** Datenreview PR #130 (5): Zugehörigkeit null-sicher sortieren — ab null/leer („von Anfang an“) vor jedem
  *  Datum, gleiche Werte in der bisherigen Reihenfolge (stabile Sortierung, deterministisch). Nicht exportiert:
@@ -773,6 +774,9 @@ export function aktionenPlan(k) {
         if (!a0 || a0.status !== "offen") { melde("Der Antrag ist inzwischen entschieden. Nichts geändert."); return; }
         const veraltet = ja ? genehmigungVeraltet(m0, a0) : null;
         if (veraltet) { melde(veraltet); return; }
+        /* Harte Schutzbefunde sperren auch hier (wie beim Zuteilen in der Tauschbörse, Kette B), für beide Seiten des Tauschs. */
+        const konflikte = ja && a0.typ === "tausch" ? tauschKonflikte(m0, a0) : null;
+        if (konflikte && konflikte.sperre) { melde(`Nicht möglich: ${konflikte.sperre}. Nichts geändert.`); return; }
         if (ja && !wahl && a0.typ === "abwesenheit"
           && genehmigungsStand(m0, { ...a0, freigaben: [...(a0.freigaben || []), {}] }).fertig) {
           const hinweis = abwesenheitHinweis(m0, a0);
