@@ -86,6 +86,12 @@ describe("Datenschutz: keine Namen, keine Personenkennungen, kein Freitext (O1 a
     const { ereignisse } = bericht();
     expect(ereignisse).toEqual([{ datum: TAG, uhrzeit: "08:15", art: "kontrollgang" }]);
   });
+  it("ein Nachtrag ist kein weiteres Ereignis: er ergänzt den Ursprungseintrag und zählt im Bericht nicht doppelt (Nutzerablauf Wachbuch)", () => {
+    const mitNachtrag = { ...M, wachbuch: K([WB({ id: "w1" }), WB({ id: "w3", uhrzeit: "10:05", art: "hinweis", nachtragZu: "w1", text: "Ergänzung" })]) };
+        const c = objektberichtDaten(mitNachtrag, { objektId: "o1", von: TAG, bis: TAG, zugriff: "voll", dienstzeit });
+    expect(c.ereignisse, "nur der Ursprungseintrag").toEqual([{ datum: TAG, uhrzeit: "08:15", art: "kontrollgang" }]);
+    expect(objektberichtCsv(c)).not.toContain("10:05");
+  });
 });
 
 describe("Reproduzierbarkeit (Grundsatz des Berichts)", () => {
