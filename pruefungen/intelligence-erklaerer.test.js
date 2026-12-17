@@ -3,7 +3,7 @@
 
    zeit-ok: keine Uhr in der Prüfung; die Plantage liegen fest im Jahr 2099.
 
-   E1  Konstante ERKLAERER_AN aus (Vorgabe, nicht über die Umgebung): 404 vor Sitzung und Rumpf.
+   E1  Konstante ERKLAERER_AN an (seit 17.12.2026, nicht über die Umgebung; nur der Parameter `an` der Prüfungen schaltet sie aus): dann 404 vor Sitzung und Rumpf.
    E2  Betrieb ohne F1/F2: status leer, sonst 404; F1 und F2 schalten einzeln.
    E3  Nur Leitung und Planung (wirksame Rolle); ohne Sitzung 401.
    E4  F1 nennt Herkunft der Planzelle, F2 erklärt einen Befund mit Stand und Vorgabe; nie Abwesenheitsart oder Grund; nichts wird geschrieben.
@@ -135,19 +135,30 @@ const RUHE = befund("k2", "ruhezeit", TAG);
 const mitRuhe = (f) => aendern("aus", "m-a", (b) => { b.abweichungen = { ...b.abweichungen, [`k2|${TAG}`]: "F" }; }).then(f)
   .finally(() => aendern("aus", "m-a", (b) => { delete b.abweichungen[`k2|${TAG}`]; }));
 
-describe("E1 Konstante aus", () => {
-  it("steht auf false; Weg nicht eingehängt; Standard-Handler 404, auch mit Umgebung und Sitzung", async () => {
-    expect(modul.ERKLAERER_AN).toBe(false);
-    expect(modul.config.aktiv()).toBe(false);
+describe("E1 Konstante (Sollwert an seit 17.12.2026)", () => {
+  it("steht auf true; Weg eingehängt; mit dem Parameter `an` = false (Prüfung) 404, auch mit Umgebung und Sitzung", async () => {
+    expect(modul.ERKLAERER_AN).toBe(true);
+    expect(modul.config.aktiv()).toBe(true);
     process.env.CENTRIC_KI_MODUS = "an";
-    const a = await modul.default(new Request(`http://${WIRT}/api/erklaerer/status`, { headers: { host: WIRT, authorization: `Bearer ${T.lt}` } }));
-    expect(a.status).toBe(404);
+    an = false;
+    const a = await status(T.lt);
+    expect(a.http).toBe(404);
   });
-  it("jeder Wert außer genau true: 404", async () => {
-    for (const wert of [undefined, false, "true", 1, {}]) {
+  it("der Standard-Handler (Konstante an) bedient den Weg: ohne Sitzung 401, mit Leitung und freigegebenem Betrieb 200 verfügbar; die Umgebung ändert daran nichts", async () => {
+    delete process.env.CENTRIC_KI_MODUS;
+    const ohne = await modul.default(new Request(`http://${WIRT}/api/erklaerer/status`, { headers: { host: WIRT } }));
+    expect(ohne.status).toBe(401);
+    const mit = await modul.default(new Request(`http://${WIRT}/api/erklaerer/status`, { headers: { host: WIRT, authorization: `Bearer ${T.lt}` } }));
+    expect(mit.status).toBe(200);
+    expect(await mit.json()).toMatchObject({ verfuegbar: true });
+  });
+  it("jeder Wert außer genau true: 404 (ohne Parameter, undefined, gilt die Konstante)", async () => {
+    for (const wert of [false, "true", 1, {}]) {
       an = wert;
       for (const t of [T.lt, null]) { expect((await status(t)).http).toBe(404); expect((await erklaere(t)).http).toBe(404); }
     }
+    an = undefined;
+    expect((await status(T.lt)).http).toBe(200);
   });
 });
 

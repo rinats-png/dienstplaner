@@ -20,8 +20,8 @@ import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
      GET  /api/fragendaten/status  was die Oberfläche zeigen darf: { verfuegbar, katalog }
      POST /api/fragendaten         { frage } → berechnete Antwort (Rechnung über die Rollensicht und die Engine; nichts geschrieben)
 
-   Zwei Ebenen, beide Vorgabe AUS: die Konstante FRAGENDATEN_AN (unten; aus = 404 vor jeder Prüfung, `config.aktiv`) und der Betrieb
-   (Hauptschalter, Pause, Mitbestimmungsfrage und Schalter F6 der Intelligence-Steuerung, ki-steuerung.mjs; nicht freigegeben = 404).
+   Zwei Ebenen: die Konstante FRAGENDATEN_AN (unten, seit 17.12.2026 an; aus = 404 vor jeder Prüfung, `config.aktiv`) und der Betrieb
+   (Vorgabe AUS: Hauptschalter, Pause, Mitbestimmungsfrage und Schalter F6 der Intelligence-Steuerung, ki-steuerung.mjs; nicht freigegeben = 404).
    Danach entscheidet die WIRKSAME Rolle (Person im Betrieb, nicht der Zugangscode): nur Leitung und Planung (Positivliste F6); alle anderen
    (Beschäftigte, Schichtverantwortung, Betriebsrat, Betreiber, Kunde, Demo-, Sicherungs- und Intelligence-Zugänge, unbekannte Rollen,
    Zugänge ohne Person) 403. Rolle, Person, Raum und Betrieb stammen nur aus der Sitzung; der Rumpf trägt nur die Frage.
@@ -31,9 +31,11 @@ import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
    ========================================================================== */
 
 /** Schalter der Fragen an Daten (WP-I31). Harte Konstante im Code nach dem Muster von AENDERUNGEN_AN, ENTWURFSMODELL_AN und PLANER_AN,
-    ausdrücklich NICHT über die Umgebung schaltbar; Vorgabe false. Nur die Prüfungen schalten sie um, über den Parameter `an` von
-    `fragendatenBehandeln`. Aus: der Weg ist nicht eingehängt (`config.aktiv`) und antwortet auch beim direkten Aufruf 404. */
-export const FRAGENDATEN_AN = false;
+    ausdrücklich NICHT über die Umgebung schaltbar. AN seit 17.12.2026 (Betreiberfreigabe zur Aktivierung vom 17.12.2026; lokal gerechnet
+    aus einem geschlossenen Katalog, kein Modell, kein Netz, kein Schreiben). Je Betrieb bleiben Hauptschalter, Pause, Mitbestimmungsfrage
+    und der Schalter F6 der Intelligence-Steuerung maßgeblich. Die Prüfungen schalten sie über den Parameter `an` von `fragendatenBehandeln`
+    um. Aus: der Weg ist nicht eingehängt (`config.aktiv`) und antwortet auch beim direkten Aufruf 404. */
+export const FRAGENDATEN_AN = true;
 
 const store = () => getStore({ name: "centric", consistency: "strong" });
 const antwort = (d, status = 200) => new Response(JSON.stringify(d), {

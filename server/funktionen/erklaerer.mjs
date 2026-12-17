@@ -18,14 +18,16 @@ import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
      GET  /api/erklaerer/status  was die Oberfläche zeigen darf: { verfuegbar, funktionen: ["F1","F2"] (nur freigegebene) }
      POST /api/erklaerer         { art: "zelle", personId, datum } (F1) oder { art: "befund", befundId, datum, einheit? } (F2)
 
-   Zwei Ebenen, beide Vorgabe AUS: die Konstante ERKLAERER_AN (unten; aus = 404 vor jeder Prüfung, `config.aktiv`) und der Betrieb
-   (Hauptschalter, Pause, Mitbestimmungsfrage und Schalter F1 bzw. F2 der Intelligence-Steuerung; nicht freigegeben = 404).
+   Zwei Ebenen: die Konstante ERKLAERER_AN (unten, seit 17.12.2026 an; aus = 404 vor jeder Prüfung, `config.aktiv`) und der Betrieb
+   (Vorgabe AUS: Hauptschalter, Pause, Mitbestimmungsfrage und Schalter F1 bzw. F2 der Intelligence-Steuerung; nicht freigegeben = 404).
    Nur Leitung und Planung nach der WIRKSAMEN Rolle; alle anderen 403. Rolle, Person, Raum und Betrieb stammen nur aus der Sitzung.
    Kein Modell, kein Gateway, kein Netz, kein Schreiben.
    ========================================================================== */
 
-/** Harte Konstante nach dem Muster von AUSFALL_AN, nicht über die Umgebung schaltbar. Nur Prüfungen übergeben `an`. */
-export const ERKLAERER_AN = false;
+/** Harte Konstante nach dem Muster von AUSFALL_AN, nicht über die Umgebung schaltbar. AN seit 17.12.2026 (Betreiberfreigabe zur
+    Aktivierung vom 17.12.2026; lokal gerechnet, kein Modell, kein Netz, kein Schreiben). Je Betrieb bleiben Hauptschalter, Pause,
+    Mitbestimmungsfrage und die Schalter F1 und F2 der Intelligence-Steuerung maßgeblich. Nur Prüfungen übergeben `an`. */
+export const ERKLAERER_AN = true;
 
 const store = () => getStore({ name: "centric", consistency: "strong" });
 const antwort = (d, status = 200) => new Response(JSON.stringify(d), {

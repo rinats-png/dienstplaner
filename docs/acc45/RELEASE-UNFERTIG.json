@@ -62,7 +62,7 @@
           "sollWert": "true"
         }
       ],
-      "stand": "Oberflächenkonstante IMPORT_DATEI_AKTIV seit 2026-11-29 absichtlich true (Betreiberauftrag Vollaktivierung; Sollwert true, damit ein Rückfall auf false als Abweichung auffällt). Der Server bleibt hinter CENTRIC_IMPORT_AKTIV: in keiner Release-Vorlage aktiv (variablen, G3), der Betreiber setzt ihn in der Produktions-.env. Anmeldekopf der Oberfläche behoben und Browser-E2E des Dateiwegs vorhanden (e2e/import-datei.spec.mjs, 2026-11-30); Prüfung IMP-9 §13 am 2026-11-30 durchgeführt (nicht verdrahtet). Offen: Schichtzyklus-Oberfläche, Schichtprüfung am Endpunkt",
+      "stand": "Oberflächenkonstante IMPORT_DATEI_AKTIV seit 2026-11-29 absichtlich true (Betreiberauftrag Vollaktivierung; Sollwert true, damit ein Rückfall auf false als Abweichung auffällt). Der Server bleibt hinter CENTRIC_IMPORT_AKTIV: in keiner Release-Vorlage aktiv (variablen, G3), der Betreiber setzt ihn in der Produktions-.env. Anmeldekopf der Oberfläche behoben und Browser-E2E des Dateiwegs vorhanden (e2e/import-datei.spec.mjs, 2026-11-30); Prüfung IMP-9 §13 am 2026-11-30 durchgeführt (nicht verdrahtet). Schichtzyklus-Oberfläche und Schichtprüfung am Endpunkt sind gebaut und im Browser geprüft (docs/acc45/IMPORT-RESTLISTE-2026-12.md, e2e/import-schichtzyklus.spec.mjs)",
       "quelle": "server/lib/schalter.mjs; docs/acc45/IMPORT-VERTRAG.md; src/lib/import-schnittstelle.js"
     },
     {
@@ -135,7 +135,7 @@
       "variablen": [
         "CENTRIC_HILFE_ASSISTENT"
       ],
-      "stand": "aus bis Betreiberfreigabe",
+      "stand": "Freigegeben (Betreiber 17.12.2026) mit Wert suche (lokale Suche in den festen Hilfetexten, kein Modell, kein externer Anbieter); an erst mit eingehängtem Antwortdienst (docs/acc45/PRODUKTIV-SCHALTER-1217.md)",
       "quelle": "server/lib/schalter.mjs"
     },
     {
@@ -186,7 +186,7 @@
           "sollWert": "true"
         }
       ],
-      "stand": "AKTIV seit dem Betreiberauftrag 2026-11-29/30 (erster IONOS-Testrelease, synthetische Testbetriebe): harte Konstanten im Code (nicht über die Umgebung schaltbar), Sollwert true; der Eintrag bleibt als Schutz gegen versehentliches Zurückschalten. Die Planvorschlag-Fläche im Monatsplan ist sichtbar; Vorschlag, Übernahme, Rücknahme und Verbessern laufen für Leitung und Planung (plan.edit.all), aber je Betrieb erst mit Hauptschalter, beantworteter Frage nach der Mitbestimmungsvertretung, Planerschalter, ohne Pause und bei Planungsreife; sonst 409 planer-im-betrieb-aus bzw. planer-pausiert. Die Übernahme schreibt nur in nicht veröffentlichte Entwurfsmonate (Sichtbarkeitssperre T0) und versendet keine Mitteilung. Offen: Die Karte „Intelligence: Steuerung“ ist weiter „nicht verfügbar“ (KI_STEUERUNG_PROZESS); Hauptschalter und Frage richtet die Leitung bis dahin über PUT /api/bestand ein (WP-33 Abschn. 7). Die frühere E2E-Testfreigabe (Lade-Haken) ist entfallen.",
+      "stand": "AKTIV seit dem Betreiberauftrag 2026-11-29/30 (erster IONOS-Testrelease, synthetische Testbetriebe): harte Konstanten im Code (nicht über die Umgebung schaltbar), Sollwert true; der Eintrag bleibt als Schutz gegen versehentliches Zurückschalten. Die Planvorschlag-Fläche im Monatsplan ist sichtbar; Vorschlag, Übernahme, Rücknahme und Verbessern laufen für Leitung und Planung (plan.edit.all), aber je Betrieb erst mit Hauptschalter, beantworteter Frage nach der Mitbestimmungsvertretung, Planerschalter, ohne Pause und bei Planungsreife; sonst 409 planer-im-betrieb-aus bzw. planer-pausiert. Die Übernahme schreibt nur in nicht veröffentlichte Entwurfsmonate (Sichtbarkeitssperre T0) und versendet keine Mitteilung. Die Karte „Intelligence: Steuerung“ ist seit 2026-12-02 sichtbar (KI_STEUERUNG_PROZESS = \"an\"); Hauptschalter und Frage richtet die Leitung dort ein (Verwaltung > Einstellungen). Die frühere E2E-Testfreigabe (Lade-Haken) ist entfallen.",
       "gruende": [
         "Betreiberauftrag 2026-11-29/30: technisch fertige Funktionen für den ersten Testrelease tatsächlich aktivieren und über den Nutzerweg prüfen, auch den Planer; Rollen, Mandantentrennung, Bremse, Spur, Sichtbarkeitssperre und Betriebssteuerung bleiben wirksam."
       ],
