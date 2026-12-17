@@ -822,4 +822,27 @@ test.describe.serial("Schicht-Dialog: Fehlerzustände im Browser (1024x768, dazu
     expect(JSON.stringify((await mandant(demoT)).schichtmodelle || []), "Demo-Betrieb unverändert").toBe(demoVorher);
     expect([await schichtmodelle(C), await zuordnungen(C)], "eigener Betrieb unverändert").toEqual(eigenVorher);
   });
+
+  test("E13 (S06) Oberfläche ohne Recht: Subplaner, Beschäftigte und Betriebsrat des Demo-Betriebs sehen keinen Einstieg in den Import (kein Knopf, kein Dialog)", async ({ browser }) => {
+    const gesehen = [];
+    for (const rolle of ["subplaner", "mitarbeiter", "betriebsrat"]) {
+      const kontext = await browser.newContext({ baseURL: BASIS, viewport: { width: 1024, height: 768 }, serviceWorkers: "block", locale: "de-DE" });
+      try {
+        const seite = await kontext.newPage();
+        await anmeldenBrowser(seite, zugangscode(rolle));
+        /* Personal steht nicht jeder Rolle offen; wo die Ansicht fehlt, gibt es auch keinen Einstieg. Wo sie da ist, fehlt der Knopf. */
+        const da = await geheZu(seite, "Personal").then(() => true, () => false);
+        if (da) {
+          gesehen.push(rolle);
+          await expect(seite.locator("main").getByRole("heading").first(), `${rolle}: Personal geöffnet`).toBeVisible();
+        }
+        for (const name of [/^Importieren$/, /Liste einlesen/, /Schichtmodelle aus Datei/, /Personal importieren/]) {
+          await expect(seite.getByRole("button", { name }), `${rolle}: ${name}`).toHaveCount(0);
+        }
+        await expect(seite.getByRole("dialog", { name: /importieren/i }), `${rolle}: kein Importdialog`).toHaveCount(0);
+      } finally { await kontext.close(); }
+    }
+    test.info().annotations.push({ type: "rollen-mit-personal-ansicht", description: gesehen.join(", ") || "keine" });
+    expect(gesehen.length, "mindestens eine der drei Rollen sieht Personal (sonst prüft der Fall nichts)").toBeGreaterThan(0);
+  });
 });
