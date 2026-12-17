@@ -1,9 +1,12 @@
-# CENTRIC – Projektbeschreibung (Stand 11.12.2026, sachlich)
+# CENTRIC – Projektbeschreibung (Stand 17.12.2026, sachlich)
+
+## Maßgeblicher Arbeitsauftrag (seit 16.12.2026)
+Bei jedem Wiederanlauf zuerst lesen: den laufenden Wiederanlaufstand (Stand und Entscheidungen) und die Aufträge im lokalen Verzeichnis `~/.local/share/centric-vertraulich/stabil/` (nicht im Repository; Unterordner `auftrag-livegang/`) (Auslieferung und Aktivierung aller freigabefähigen Funktionen; Aktivierungsfreigabe 17.12.2026). Sicherheits-, Berechtigungs-, Datenschutz-, Sicherungs- und Datenintegritätsschutz bleiben unverändert: keine Umgehung technischer Zugriffskontrollen, keine Offenlegung von Geheimnissen, keine ungesicherte Vernichtung von Daten, keine kostenpflichtigen Zusatzdienste, keine vorgetäuschte rechtliche Freigabe. Ältere Aufträge (Funktionsfreeze 14.12.2026, Stabilisierungsauftrag, Arbeitspaketregister) sind Nachweise, kein Arbeitsauftrag.
 
 **Zweck:** Dienstplanungs-SaaS (Schichtplanung, Personaleinsatz, Abwesenheiten, Arbeitszeitprüfung nach ArbZG, Branchenmodule).
 **Projektverzeichnis:** `/home/p15/development/projects/dienstplaner` (WSL2 auf dem Lenovo; weitere Worktrees `../dienstplaner-*` und `.claude/worktrees/`).
 **Repository:** GitHub `rinats-png/dienstplaner` (öffentlich). `main` und `integration/release-v4` sind per Ruleset geschützt (PR-Pflicht, Pflicht-Checks, kein Force-Push).
-**Zweige:** Entwicklung `acc45/steuerung-archiv`; Release `release/rel-app-3`; ausgelieferter Kandidat `rel3/kandidat-1112`.
+**Zweige:** Entwicklung `stabil/paket-1216` (PR #747 nach `main`; `main` wird nach Review des PR auf diesen Stand gebracht); Releasestände `release/rel-app-3`, `rel4/kandidat-1112` (PR #745, Auslieferungsnachweis); Arbeitsbranches kurzlebig, Worker-Worktrees `../dienstplaner-e-*`.
 
 ## Architektur
 - **Frontend:** React 18 + Vite (`src/`, Einstieg `src/main.jsx`, App `src/App.jsx`, Navigation `src/app/navigation.js`, Design-Tokens `src/v4/`).
@@ -21,8 +24,8 @@
 ## Deployment und Produktion
 - Ziel: IONOS-VPS (`centric-dienstplanung.de`, `app.centric-dienstplanung.de`), Benutzer `admin`, `/opt/apps/centric-dienstplanung` (`compose.yml`, `compose.override.yml`, `.env`, `data/`, `zustand/`), Caddy unter `/opt/proxy`. Zugang per SSH-Schlüssel über den lokalen Agenten.
 - Auslieferung: Auslieferungsskript mit Digestbindung, Vorprüfung, Sicherung außer Haus (restic) samt Wiederherstellungsprobe, Rückwegsatz, Kontrollen, Rückweg; Unterlagen `docs/BETRIEBSHANDBUCH.md`, `BEREITSTELLUNG.md`, `docs/DEPLOY-AUTOMATISIERUNG.md`, `docs/INCIDENT-RUNBOOK.md`, `docs/BETRIEB-SICHERUNG.md`, `docs/RESTORE-ANLEITUNG.md`.
-- **Produktion läuft:** `centric-dp:73c41fed` (REL-APP-3), Commit `73c41fed449283bd375f2173657053a5ed059700`, Image-ID `sha256:62b65879ca96cd6bf33c94ddbdf555b100f8c0bc6a29a2e65e38c6b9421f0941`, ausgeliefert 11.12.2026 15:23–15:24 UTC. Rückweg `centric-dp:b698166b` (`sha256:69fff032d6e2a9652a782dce93b1e8ad1ddb65d322b31dd931e73623bb2c114d`).
-- **Entwicklungsstand:** siehe `docs/UEBERGABE-REL-2026-12-11.md` (Pakete, Zweige, Offenes). Releaseartefakte lokal unter `~/development/scripts/centric-infrastruktur/rel-app-3-kandidat/`.
+- **Produktion läuft:** `centric-dp:0905eb3f`, Commit `0905eb3f29766d84cd13ce0dca4e60747f11c02f`, Image-ID `sha256:e1cc4c52f35dd9ad56abff42aedbe84bbd46260f9851112c0c159bf5fb817f08`, ausgeliefert 17.12.2026 15:32 UTC. Rückweg `centric-dp:47a57c01` (`sha256:0fd75da56682d7ebd8a684166d5dafdd2b03361253b903f2f20a878cb21549a7`).
+- **Nachweise der Auslieferungen:** `docs/acc45/REL-APP-4-AUSLIEFERUNG-2026-12-11.md` (Zweig `rel4/kandidat-1112`). Releaseartefakte lokal unter `~/development/scripts/centric-infrastruktur/rel-app-4-kandidat/`.
 
 ## Sicherheitsgrenzen
 - Mandantentrennung, Rollen- und Rechtemodell (`RECHTEMATRIX.md`, `server/lib/rechte.mjs`, `sicht.mjs`); Autorisierung immer serverseitig. Betreiber-Zugang nur mit zweitem Faktor (TOTP); Verwalterschlüssel für `/einrichten`; `CENTRIC_PFEFFER` nie ändern.
