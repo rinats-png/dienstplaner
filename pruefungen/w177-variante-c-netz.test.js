@@ -66,6 +66,13 @@ vi.mock("../server/lib/teilweg-auswahl.mjs", async (orig) => {
   return { ...o, teilwegTeile: async (...a) => { const t = await o.teilwegTeile(...a); if (t) { cWeg.geschrieben += 1; cWeg.wahl.push([...a[1]]); } return t; } };
 });
 
+/* Zähler am Stempelweg (CENTRIC_STEMPEL_SEGMENTWEISE): Der Rückwegtest unten soll nicht leer gegen den vollen Weg laufen. */
+const stempelWeg = vi.hoisted(() => ({ segmentweise: 0 }));
+vi.mock("../server/lib/stempel-segmentweise.mjs", async (orig) => {
+  const o = await orig();
+  return { ...o, stempelTeile: (...a) => { const t = o.stempelTeile(...a); if (t) stempelWeg.segmentweise += 1; return t; } };
+});
+
 vi.setConfig({ testTimeout: 600_000, hookTimeout: 120_000 });
 
 /** Läufer. NEU ist Variante C (C6): Teilweg mit CENTRIC_TEILPUT_INKREMENTELL; Referenz bleibt der Vollweg. */
@@ -757,6 +764,115 @@ describe("W177 Image-Wechsel: der Vorstand liest den unter C geschriebenen Stand
   });
 });
 
+
+/* =====================================================================================================
+   Rückweg auf ältere Bilder bei allen drei Lastschaltern (Aktivierung CENTRIC_TEILPUT_INKREMENTELL,
+   CENTRIC_STEMPEL_SEGMENTWEISE, CENTRIC_BESTAND_FENSTER; Teilspeicherung ist in der Produktion bereits an).
+
+   Geschrieben wird mit allen dreien: Teil-PUT nach Fensterabruf (Versionen aller Segmente aus der Fensterantwort),
+   Teil-PUT auf einer neuen und einer entfallenden Scherbe, Kernänderung (Rückfall auf Stufe 1), Stempel segmentweise.
+   Gelesen und beschrieben wird danach vom Servercode älterer Bilder ohne einen der Schalter (nur Teilspeicherung wie in
+   der Produktion). Dateien: dieselben wie ohne die drei Schalter (kein eigenes Format).
+   Bezüge: f8adcaca (Rückweg der Auslieferung 4bf) und 658fb808 (Bild der Auslieferung vom 17.12.2026); beide stehen nur
+   mit voller Historie zur Verfügung (die CI checkt flach aus; dann läuft die Prüfung mit dem Stand dieses Baums).
+   ===================================================================================================== */
+const ALLE_DREI = Object.freeze({ name: "alle drei Lastschalter", umgebung: { CENTRIC_TEILSPEICHERUNG: "true", CENTRIC_TEILPUT_INKREMENTELL: "true",
+  CENTRIC_STEMPEL_SEGMENTWEISE: "true", CENTRIC_BESTAND_FENSTER: "true" } });
+const KEINER = Object.freeze({ name: "keiner der drei", umgebung: { CENTRIC_TEILSPEICHERUNG: "true", CENTRIC_TEILPUT_INKREMENTELL: undefined,
+  CENTRIC_STEMPEL_SEGMENTWEISE: undefined, CENTRIC_BESTAND_FENSTER: undefined } });
+const BILDER = Object.freeze(["f8adcaca", "658fb808"]);
+
+describe("W177 Rückweg: ältere Bilder lesen, was mit allen drei Lastschaltern geschrieben wurde", () => {
+  /** @param {boolean} fenster Zellen nach einem Fensterabruf (nur mit BESTAND_FENSTER) statt nach dem vollen Abruf
+      @param {boolean} hinweis vorher der Hinweislauf für Altfehler (nur unter C), der Mitteilung und Marke in den Betrieb schreibt */
+  const folge = (fenster, hinweis = false) => async (api) => {
+    if (hinweis) {
+      const { getStore } = await import("../server/lib/ablage.mjs");
+      const { altfehlerLauf } = await import("../server/lib/altfehler-hinweis.mjs");
+      const erg = await altfehlerLauf(getStore({ name: "centric", consistency: "strong" }), { jetzt: new Date(FEST.uhr) });
+      expect(erg).toMatchObject({ gemeldet: 1, fehler: 0 });
+    }
+    const lesenFuer = async (r) => (fenster ? api.lesenFenster(r, "2026-11", "2027-08") : api.lesen(r));
+    const aendern = async (r, zellen, kern = {}) => api.teile(r, api.delta(await lesenFuer(r), zellen, kern), "");
+    await aendern("LT", [z("abweichungen", "a1|2026-12-15", "F"), z("abweichungen", "b1|2026-12-17", null)]);
+    await aendern("PL", [z("erfassung", "b1|2026-12-01", { start: "06:00", ende: "14:00", bestaetigt: false, grund: "" })]);
+    await aendern("LT", [z("abweichungen", "m0|2027-06-10", "F")]);                                  // neue Scherbe
+    await aendern("LT", [z("abweichungen", "m0|2027-07-10", "F")]);
+    await aendern("LT", [z("abweichungen", "m0|2027-07-10", null)]);                                  // Scherbe entfällt wieder
+    await aendern("LT", [], { dienstarten: (w) => w.map((d) => (d.id === "F" ? { ...d, ende: "14:15" } : d)) });   // Kern: Rückfall
+    api.zufallAb(100_000);
+    const st = await api.stempeln("A1", "start");
+    expect(st.status).toBe(200);
+  };
+  let alle, keiner, mitHinweis, fensterLauf, vorherC, vorherS;
+  beforeAll(async () => {
+    vorherC = cWeg.geschrieben; vorherS = stempelWeg.segmentweise;
+    alle = await lauf(vi, ALLE_DREI, ausgangsbestand(), folge(true));
+    fensterLauf = { c: cWeg.geschrieben - vorherC, stempel: stempelWeg.segmentweise - vorherS };
+    keiner = await lauf(vi, KEINER, ausgangsbestand(), folge(false));
+    mitHinweis = await lauf(vi, ALLE_DREI, ausgangsbestand({ altfehler: ["dienstartUnbekannt", "pauseUnplausibel"] }), folge(true, true));
+  });
+  it("die Schalter wirken wirklich: Teil-PUT über C (fünf Zellenänderungen), Stempel segmentweise", () => {
+    expect(fensterLauf.c).toBe(5);
+    expect(fensterLauf.stempel).toBe(1);
+    expect(schreibend(alle).map((x) => x.status)).toEqual([200, 200, 200, 200, 200, 200, 200]);
+    expect(schreibend(keiner).map((x) => x.status)).toEqual([200, 200, 200, 200, 200, 200, 200]);
+  });
+  it("kein eigenes Format: dieselben Dateien mit demselben Inhalt wie ohne die drei Schalter", () => {
+    expect(Object.keys(alle.dateien)).toEqual(Object.keys(keiner.dateien));
+    expect(Object.keys(alle.dateien).filter((k) => !inhaltGleich(alle.dateien[k], keiner.dateien[k]))).toEqual([]);
+    expect(bestandUnterschiede(keiner.gespeichert, alle.gespeichert)).toEqual([]);
+  });
+  /** Der Stempel steht im gespeicherten Bestand (sonst wäre der Rückweg-Test leer). */
+  it("der Stempel der Beschäftigten steht in der Ablage", () => {
+    const e = alle.gespeichert.mandanten[0].einstempeln;
+    expect(Object.keys(e).filter((k) => k.startsWith("a1|2026-12-03"))).toHaveLength(1);
+  });
+
+  async function altLiest(code, e0 = alle) {
+    const daten = await mkdtemp(path.join(tmpdir(), "centric-w177-rueck-"));
+    try {
+      for (const [n, text] of Object.entries(e0.dateien)) {
+        await mkdir(path.dirname(path.join(daten, n)), { recursive: true });
+        await writeFile(path.join(daten, n), text);
+      }
+      const aus = execFileSync(process.execPath, [path.join(WURZEL, "pruefungen/hilfen/w177-vorstand-lesen.mjs"), code],
+        { cwd: code, env: { PATH: process.env.PATH, CENTRIC_DATEN: daten, CENTRIC_ABLAGE: "dateien",
+          CENTRIC_PFEFFER: process.env.CENTRIC_PFEFFER, CENTRIC_TEILSPEICHERUNG: "true" }, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+      return JSON.parse(aus.trim().split("\n").at(-1));
+    } finally { await rm(daten, { recursive: true, force: true }); }
+  }
+  const pruefenAlt = (e, e0 = alle) => {
+    expect(e.get).toBe(200);
+    expect(e.put).toBe(200);
+    expect(bestandUnterschiede(e0.gespeichert, e.gelesen)).toEqual([]);
+    expect(bestandUnterschiede(e0.gespeichert, e.nachPut)).toEqual(["m1.abweichungen.a1|2026-12-24"]);
+  };
+  it("dieser Stand ohne die Schalter liest streng, fensterlos und schreibt darauf (Schalter aus)", async () => {
+    pruefenAlt(await altLiest(WURZEL));
+  });
+  it("Hinweislauf für Altfehler (nur unter C): Mitteilung und Marke stehen im Betrieb; dieser Stand ohne Schalter liest und schreibt darauf", async () => {
+    const m1 = mitHinweis.gespeichert.mandanten[0];
+    expect(m1.einstellungen.altfehlerHinweis).toBeTruthy();
+    expect((m1.nachrichten || []).filter((n) => n.quelle && n.quelle.art === "altfehler").length).toBeGreaterThan(0);
+    expect((mitHinweis.gespeichert.mandanten[1].nachrichten || []).filter((n) => n.quelle && n.quelle.art === "altfehler")).toEqual([]);
+    pruefenAlt(await altLiest(WURZEL, mitHinweis), mitHinweis);
+  });
+  for (const bild of BILDER) {
+    const da = (() => { try { execFileSync("git", ["cat-file", "-e", `${bild}^{commit}`], { cwd: WURZEL, stdio: "ignore" }); return true; } catch { return false; } })();
+    it.skipIf(!da)(`Servercode ${bild} (nur mit voller Historie) liest streng und schreibt darauf (auch mit Hinweis)`, async () => {
+      const code = await mkdtemp(path.join(tmpdir(), "centric-w177-code-"));
+      try {
+        const archiv = path.join(code, "stand.tar");
+        execFileSync("git", ["archive", "--format=tar", "-o", archiv, bild, "server", "src", "package.json"], { cwd: WURZEL });
+        execFileSync("tar", ["-xf", archiv, "-C", code]);
+        await symlink(path.join(WURZEL, "node_modules"), path.join(code, "node_modules"), "dir");
+        pruefenAlt(await altLiest(code));
+        pruefenAlt(await altLiest(code, mitHinweis), mitHinweis);
+      } finally { await rm(code, { recursive: true, force: true }); }
+    });
+  }
+});
 
 describe("W177 Netz prüft sich selbst", () => {
   it("NEU schreibt wirklich über Variante C", async () => {

@@ -174,6 +174,8 @@ export async function lauf(vi, laeufer, bestand, schritte) {
     const lesen = async (r) => (await anfrage("GET /api/bestand", r, "/api/bestand", "GET")).j;
     const api = {
       lesen,
+      /** GET mit Lesefenster (CENTRIC_BESTAND_FENSTER): der Ausschnitt von…bis, dazu die Versionen aller Segmente. */
+      lesenFenster: async (r, von, bis) => (await anfrage(`GET /api/bestand?von=${von}&bis=${bis}`, r, `/api/bestand?von=${von}&bis=${bis}`, "GET")).j,
       /** Zufallsfolge auf einen festen Punkt setzen: Vollweg und Teilweg verbrauchen bis dahin verschieden viel Zufall
           (Kennungen); danach erzeugen beide dieselben Kennungen, und die Ablage ist ohne Maske vergleichbar. */
       zufallAb: (n) => { globalThis.__w147.zufall = n; },
