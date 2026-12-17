@@ -3,7 +3,7 @@
 import { ruhezeitVermerk } from "../../../server/lib/ruhezeit-freigabe.mjs";
 import { einheitAm, einheitDienst, imDienst, schichtfolgeAm, schichtfolgeOffen, planDienst } from "../../../server/lib/fachpruefung.mjs";
 import { neuVergebenText, NEU_VERGEBEN_LEITUNG } from "../../lib/zugangstexte.js";
-import { darfEinheit, vorlauf, istFreigegeben, personTag, schutzSperre, abwesenheitAm, bestaetigungVermerken, abwArt, abwesenheitTagAufheben, freigabeStand, planAbbild, EXPORT_STAND, lohnexportRueckfrage, ungepruefteIstZeiten, VORLAGEN, genehmigungsStand, antragUmsetzen, eintrittPruefen, eintrittUebernehmen, eintrittVerlegung } from "../../lib/fachlogik.js";
+import { darfEinheit, vorlauf, istFreigegeben, personTag, schutzSperre, abwesenheitAm, bestaetigungVermerken, abwArt, abwesenheitTagAufheben, freigabeStand, planAbbild, planstaendeBegrenzen, EXPORT_STAND, lohnexportRueckfrage, ungepruefteIstZeiten, VORLAGEN, genehmigungsStand, antragUmsetzen, eintrittPruefen, eintrittUebernehmen, eintrittVerlegung } from "../../lib/fachlogik.js";
 import { uid, zweiterZeiten } from "../../lib/format.js";
 import { REGELSTAND, addDays } from "../../regelwerk.js";
 import { baueMitteilung } from "../../lib/zustellung.js";
@@ -269,7 +269,7 @@ export function aktionenPlan(k) {
         const ruhe = ruhezeitVermerk(m, ym2);
         return { ...m, freigaben: { ...(m.freigaben || {}), [ym2]: { stand, zeit, durch: wer,
           ...(ruhe.unterschreitungen || ruhe.ausnahmenAbs2 ? { ruhezeit: ruhe } : {}) } },
-          planstaende: { ...(m.planstaende || {}), [ym2]: planAbbild(m, ym2) },
+          planstaende: { ...planstaendeBegrenzen(m.planstaende, ym2, heute()), [ym2]: planAbbild(m, ym2) },
           nachrichten: [...nachr, ...(m.nachrichten || [])].filter(behalten) };
       }, "Plan freigegeben"),
       /* Die eigene Zeit bestätigt der Server über einen eigenen Weg und sagt,
