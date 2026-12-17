@@ -62,7 +62,10 @@ export function kiSteuerungAktionen(k) {
           stand = m && m.einstellungen ? m.einstellungen.kiSteuerung || null : null;
           gelesen = true;
         } catch { gelesen = false; }
-        if (gelesen && kiSteuerungBestaetigt(absicht, stand)) { melde("Intelligence-Steuerung geändert."); return; }
+        /* Bestätigt: Die Oberfläche zeigt von da an den Stand des Servers. Der vorläufige Stand trägt weder Zeit noch Person, und
+           ohne diese Angaben liest ihn die Steuerung nicht (kiSteuerungLesen: stempelOk) — die Karte zeigte sonst „aus“ und
+           „noch nicht beantwortet“, obwohl der Server die Änderung übernommen hat (Befund der Browserprobe 17.12.2026). */
+        if (gelesen && kiSteuerungBestaetigt(absicht, stand)) { if (stand) upd((d) => mitServerstand(d, id, stand)); melde("Intelligence-Steuerung geändert."); return; }
         if (!gelesen) { melde("Ob der Server die Änderung übernommen hat, ließ sich nicht bestätigen. Bitte neu laden und prüfen."); return; }
         if (stand) upd((d) => mitServerstand(d, id, stand));
         melde("Der Server hat die Änderung nicht übernommen. Es gilt der gespeicherte Stand; bitte neu laden und prüfen.", null);
