@@ -102,7 +102,8 @@ describe("T2 — Projektion datensparsam, FADEN_FELDER unverändert", () => {
     expect(p.postenPlan[K1]).toBe("po3");
     const t = JSON.stringify(p);
     for (const x of ["modulBerichtigungen", "DS-2027-7", "art16", "originalPruef", "\"p1:"]) expect(t).not.toContain(x);
-    expect([...AUF.FADEN_FELDER]).toEqual(FADEN_FELDER_W97);
+    /* Seit W97 unverändert bis auf `wuensche` (Tageswünsche der Beschäftigten im Planer; kein Nachtrags- oder Modulfeld, Positivliste je Eintrag). */
+    expect([...AUF.FADEN_FELDER]).toEqual([...FADEN_FELDER_W97, "wuensche"]);
     expect(typeof r.nachtraege).toBe("string");
     /* nur die Kennung (Hash) — kein Wert, keine Posten-ID im Klartext */
     expect(r.nachtraege).toMatch(/^sha256:[0-9a-f]{64}$/);

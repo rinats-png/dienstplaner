@@ -121,7 +121,9 @@ describe("P5 — Drift der Modulfelder, FADEN_FELDER unverändert", () => {
   it("MODUL_PLANFELDER = Datenfelder der Branchenmodule ∩ FADEN_FELDER", () => {
     const daten = new Set(BRANCHENMODULE.flatMap((x) => x.datenfelder || []));
     expect([...MODUL_PLANFELDER].sort()).toEqual(FADEN_FELDER.filter((f) => daten.has(f)).sort());
-    expect(FADEN_FELDER).toHaveLength(33);
+    /* 34 seit den Tageswünschen der Beschäftigten im Planer: `wuensche` (kein Modulfeld; Positivliste je Eintrag, pruefungen/intelligence-planer-tageswunsch.test.js Abschnitt 6). */
+    expect(FADEN_FELDER).toHaveLength(34);
+    expect(FADEN_FELDER.filter((f) => f === "wuensche")).toHaveLength(1);
   });  /* W106: Der Rechenkern nennt die Modulfelder nicht (Pin modul-posten-wechsel Teil B); er holt nur den Hash-Anteil aus dem Randmodul. */
   it("W106 kein Modulfeldname im Rechenkern; die Basis holt den Anteil aus planer-modulfelder.mjs", () => {
     const dir = new URL("../server/lib/engine/", import.meta.url);
