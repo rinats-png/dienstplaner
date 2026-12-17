@@ -53,6 +53,7 @@ import { ohneW168Leertext } from "./w168-nachtrag.mjs";   // W168 (Koordinator 0
 import { ohneTauschGegenseite } from "./tausch-gegenseite-nachtrag.mjs";   // 17.12.: mobil.jsx Tauschanfragen an die Gegenseite, 3 Stellen, 1 Inline-Stil, Kommentar dort
 import { ohneAntragsvorschau } from "./antragsvorschau-nachtrag.mjs";   // 17.12.: mobil.jsx Vorschau zum Antrag „Frei beantragen“, 2 Stellen, Kommentar dort
 import { ohneZeitkonten } from "./zeitkonten-nachtrag.mjs";   // 17.12.: mobil.jsx Stundenkonto-Verlauf als Tabelle, 2 Stellen, Kommentar dort
+import { ohneAntragAntwort } from "./antrag-antwort-nachtrag.mjs";   // 17.12.: mobil.jsx Antwort der Planung bei mehrtägigen Anträgen, 1 Stelle, Kommentar dort
 import { ohneTelefonMessung } from "./telefon-messung-nachtrag.mjs";   // 17.12.: mobil.jsx Namen der Tageskacheln beginnen mit dem sichtbaren Text, 5 Stellen, Kommentar dort
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -401,7 +402,7 @@ const NACHTRAG_BESCHAEFTIGTE = JSON.parse(lies("pruefungen/fixtures/telefon-besc
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
-  let heutig = ohneAbschnitt2(MOBIL, ohneStoerungAntrag(MOBIL, ohneZeittext(MOBIL, ohneVerwerfen1212(MOBIL, ohneAbweichend(MOBIL, ohneTausch1212(MOBIL, ohneHoechst1212(MOBIL, ohneEinzahlZeit(MOBIL, ohneAblauf1213(MOBIL, ohneKleinkram1213(MOBIL, ohneBeschaeftigung1213(ohneUrlaubsfristen(ohneStempelhinweis(MOBIL, ohneTelefonMessung(MOBIL, ohneZeitkonten(MOBIL, ohneAntragsvorschau(MOBIL, ohneTauschGegenseite(MOBIL, lies(MOBIL))))))))))))))))));   // jüngste Änderung: vor allen älteren Nachträgen
+  let heutig = ohneAbschnitt2(MOBIL, ohneStoerungAntrag(MOBIL, ohneZeittext(MOBIL, ohneVerwerfen1212(MOBIL, ohneAbweichend(MOBIL, ohneTausch1212(MOBIL, ohneHoechst1212(MOBIL, ohneEinzahlZeit(MOBIL, ohneAblauf1213(MOBIL, ohneKleinkram1213(MOBIL, ohneBeschaeftigung1213(ohneUrlaubsfristen(ohneStempelhinweis(MOBIL, ohneTelefonMessung(MOBIL, ohneZeitkonten(MOBIL, ohneAntragsvorschau(MOBIL, ohneTauschGegenseite(MOBIL, ohneAntragAntwort(MOBIL, lies(MOBIL)))))))))))))))))));   // jüngste Änderung: vor allen älteren Nachträgen
   heutig = ohneEinsatzNachweis(heutig);
   for (const [neu, alt] of NACHTRAG_BESCHAEFTIGTE) {
     if (heutig.split(neu).length !== 2) throw new Error("Nachtrag Beschäftigte nicht genau einmal: " + neu.slice(0, 60));

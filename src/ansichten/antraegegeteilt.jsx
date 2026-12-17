@@ -13,6 +13,9 @@ import { darf } from "../lib/berechtigung.js";
 import { OhneGutschriftHinweis } from "./arbeitszeitverteilung.jsx";
 import { Icon } from "../gestalt/icons.jsx";
 import { wochenKapazitaet, wochenQuote, abwesendText } from "../lib/planhilfen.js";
+import { gegenseiteStand } from "../lib/tauschgesuche.js";
+import { zeitText } from "../lib/format.js";
+import { einsatzanfrageStand } from "./antraege.jsx";
 
 
 export function AntraegeGeteilt({ sitz, akt }) {
@@ -26,8 +29,8 @@ export function AntraegeGeteilt({ sitz, akt }) {
   notizRef.current = notizen;
   const liste = useRef(null);
 
+  /* Einsatzanfragen („Wer kann einspringen?“) stehen hier mit eigenem Stand und Rücknahme; entscheiden kann sie nur die angefragte Person. */
   const alle = useMemo(() => m.anfragen
-    .filter((a) => a.typ !== "einsatz")
     .filter((a) => {
       const p = m.personen.find((x) => x.id === a.personId);
       return p && (darf(sitz, "req.approve.all") || darfEntscheiden(sitz, einheitAm(p, a.von)));
@@ -61,9 +64,9 @@ export function AntraegeGeteilt({ sitz, akt }) {
       const k = e.key.toLowerCase();
       if (k === "j" || e.key === "ArrowDown") { e.preventDefault(); setZeiger((z) => Math.min(alle.length - 1, z + 1)); }
       else if (k === "k" || e.key === "ArrowUp") { e.preventDefault(); setZeiger((z) => Math.max(0, z - 1)); }
-      else if (k === "g" && aktueller && aktueller.status === "offen") { e.preventDefault();
+      else if (k === "g" && aktueller && aktueller.status === "offen" && aktueller.typ !== "einsatz") { e.preventDefault();
         if (notizRef.current[aktueller.id]) entscheideRef.current(aktueller.id, true); else akt.entscheideAntrag(aktueller.id, true); }
-      else if (k === "a" && aktueller && aktueller.status === "offen") { e.preventDefault(); entscheideRef.current(aktueller.id, false); }
+      else if (k === "a" && aktueller && aktueller.status === "offen" && aktueller.typ !== "einsatz") { e.preventDefault(); entscheideRef.current(aktueller.id, false); }
       else if (e.key === " " && aktueller && !(e.target && e.target.closest && e.target.closest("button, a[href]"))) { e.preventDefault();
         setGewaehlt((g) => g.includes(aktueller.id) ? g.filter((x) => x !== aktueller.id) : [...g, aktueller.id]); }
     };
@@ -73,7 +76,7 @@ export function AntraegeGeteilt({ sitz, akt }) {
 
   useEffect(() => { setZeiger(0); setGewaehlt([]); }, [filter]);
 
-  const offeneZahl = m.anfragen.filter((a) => a.status === "offen" && a.typ !== "einsatz").length;
+  const offeneZahl = m.anfragen.filter((a) => a.status === "offen").length;
   const betroffen = (a) => {
     if (a.typ !== "abwesenheit") return [];
     return wochen.filter((w) => a.von <= w.bis && a.bis >= w.von).map((w) => w.kw);
@@ -139,16 +142,21 @@ export function AntraegeGeteilt({ sitz, akt }) {
                   const anGewaehlt = gewaehlt.includes(a.id);
                   const amZeiger = i === zeiger;
                   const tage = between(a.von, a.bis) + 1;
+                  const partner = a.typ === "tausch" && a.partnerId ? m.personen.find((x) => String(x.id) === String(a.partnerId)) : null;
+                  const gegenseite = gegenseiteStand(a, partner ? partner.nachname : "der Gegenseite");
+                  const dienst = a.typ === "einsatz" ? m.dienstarten.find((x) => x.id === a.dienstId) : null;
+                  /* Ein Tausch mit benannter Gegenseite wird erst nach deren Zustimmung entschieden (Server und akt.entscheideAntrag sperren sonst). */
+                  const wartetAufGegenseite = a.typ === "tausch" && !!a.partnerId && (a.partnerAntwort === "offen" || a.partnerAntwort === "abgelehnt");
                   return (
                     <div key={a.id} onClick={() => setZeiger(i)}
                       style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", flexWrap: "wrap",
                         borderBottom: `1px solid ${C.lineSoft}`, cursor: "pointer",
                         background: amZeiger ? C.accentLight : anGewaehlt ? C.bg : "transparent",
                         borderLeft: amZeiger ? `3px solid ${C.accent}` : "3px solid transparent" }}>
-                      <input type="checkbox" checked={anGewaehlt} aria-label={`Antrag von ${p ? `${p.nachname}, ${p.vorname}` : "unbekannt"} für Sammelentscheidung auswählen`} onClick={(ev) => ev.stopPropagation()}
+                      {a.typ === "einsatz" ? <span style={{ width: 15, flexShrink: 0 }} aria-hidden="true" /> : <input type="checkbox" checked={anGewaehlt} aria-label={`Antrag von ${p ? `${p.nachname}, ${p.vorname}` : "unbekannt"} für Sammelentscheidung auswählen`} onClick={(ev) => ev.stopPropagation()}
                         onChange={(ev) => setGewaehlt(ev.target.checked
                           ? [...gewaehlt, a.id] : gewaehlt.filter((x) => x !== a.id))}
-                        className="ziel-haken" style={{ width: 15, height: 15, flexShrink: 0, accentColor: C.accent }} />
+                        className="ziel-haken" style={{ width: 15, height: 15, flexShrink: 0, accentColor: C.accent }} />}
                       {/* P2-11a: Die Zeile ist kein Bedienelement mehr (nested-interactive, WCAG 4.1.2).
                           Der Mausklick auf die freie Fläche der Zeile bleibt; für Tastatur und
                           Vorlesen ist der Inhaltsbereich die eigene Schaltfläche, Kästchen und
@@ -162,13 +170,19 @@ export function AntraegeGeteilt({ sitz, akt }) {
                           {e && <span style={{ fontSize: 11.5, color: C.dim }}>{e.name}</span>}
                         </div>
                         <div style={{ fontSize: 12.5, color: C.dim, marginTop: 3, ...NUM }}>
-                          {a.typ === "tausch" ? "Tausch" : abwArt(a.art).label} ·
+                          {a.typ === "tausch" ? "Tausch" : a.typ === "einsatz" ? "Einspringen" : abwArt(a.art).label} ·
                           {" "}{fKurz(a.von)}{tage > 1 ? ` bis ${fKurz(a.bis)} · ${tage} Tage` : ""}
+                          {a.typ === "tausch" && partner ? ` · mit ${partner.vorname} ${partner.nachname}` : ""}
+                          {a.typ === "einsatz" ? ` · ${dienst ? `${dienst.name} (${zeitText(dienst)})` : "Dienst"} · ${einsatzanfrageStand(a, p ? p.nachname : "der Person")}` : ""}
                         </div>
+                        {gegenseite && <div style={{ marginTop: 4 }}><Pill size="sm" tone={a.partnerAntwort === "zugestimmt" ? "ok" : a.partnerAntwort === "abgelehnt" ? "danger" : "warn"}>
+                          {gegenseite}</Pill></div>}
                         {a.text && <div style={{ fontSize: 12, color: C.dim, marginTop: 3,
                           overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>„{a.text}"</div>}
                       </div>
                       {a.status === "offen" ? (() => {
+                        if (a.typ === "einsatz") return (
+                          <Btn size="sm" kind="quiet" onClick={(ev) => { ev.stopPropagation(); akt.einsatzanfrageZurueckziehen(a.id); }}>Anfrage zurückziehen</Btn>);
                         const st = genehmigungsStand(m, a);
                         const darfIch = darfStufe(sitz, a, st);
                         return (<>
@@ -177,14 +191,15 @@ export function AntraegeGeteilt({ sitz, akt }) {
                               <Pill size="sm" tone={st.erteilt ? "accent" : "warn"}>
                                 Stufe {st.erteilt + 1} von {st.noetig}</Pill>)}
                             {darfIch ? (<>
-                              <Btn size="sm" kind="ok" onClick={(ev) => einmal(ev, a.id, true)}>
+                              <Btn size="sm" kind="ok" disabled={wartetAufGegenseite}
+                                title={wartetAufGegenseite ? "Erst nach der Zustimmung der Gegenseite" : undefined} onClick={(ev) => einmal(ev, a.id, true)}>
                                 {st.noetig > 1 && st.offen > 1 ? "Mitzeichnen" : "Genehmigen"}</Btn>
                               <Btn size="sm" onClick={(ev) => einmal(ev, a.id, false)}>Ablehnen</Btn>
                             </>) : (
                               <span style={{ fontSize: 12, color: C.dim }}>wartet auf {st.naechste}</span>)}
                           </div>
                           {/* Anmerkung an die Person: erscheint beim markierten Antrag, über die volle Zeilenbreite (auch bei 390 px). */}
-                          {darfIch && amZeiger && (
+                          {darfIch && amZeiger && a.typ !== "einsatz" && (
                             <div style={{ flex: "1 1 100%", minWidth: 0 }} onClick={(ev) => ev.stopPropagation()}>
                               <Field label="Anmerkung an die Person (freiwillig)"
                                 hint="Geht mit der Entscheidung als Mitteilung an die Person und steht an ihrem Antrag; bei der Ablehnung ist sie die Begründung.">
@@ -193,7 +208,8 @@ export function AntraegeGeteilt({ sitz, akt }) {
                               </Field>
                             </div>)}
                         </>);
-                      })() : <Pill size="sm" tone={a.status === "genehmigt" ? "ok" : "danger"}>{a.status}</Pill>}
+                      })() : <Pill size="sm" tone={a.status === "genehmigt" ? "ok" : "danger"}>
+                        {a.typ === "einsatz" ? (a.status === "genehmigt" ? "zugesagt" : "nicht zugesagt") : a.status}</Pill>}
                       {a.status !== "offen" && (a.antwort || a.durch) && (
                         <div style={{ flex: "1 1 100%", fontSize: 12, color: C.dim, lineHeight: 1.5 }}>
                           {a.durch ? `Entschieden von ${a.durch}${a.entschieden ? ` am ${a.entschieden}` : ""}.` : ""}

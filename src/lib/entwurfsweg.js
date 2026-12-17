@@ -217,6 +217,10 @@ const ZUSAGE_TEXTE = {
  */
 export async function einsatzBeantworten(k, id, ja) {
   let r;
+  /* Eine eigene, noch nicht gesendete Änderung (etwa die gemerkte Tour) geht VOR der Antwort hinaus: Sonst schreibt der Server die Zusage
+     und der verzögerte Speichervorgang trägt danach den Stand davor zurück — für die Schichtverantwortung mit 403 („Bestehende Einträge
+     lassen sich nicht löschen“), sichtbar als Meldung „nicht gespeichert“ nach der eigenen Zusage (Browserablauf A3). */
+  try { await SP.schreibenAbschliessen(); } catch { /* der Speicher meldet gescheiterte Schreibvorgänge selbst */ }
   try { r = await (ja ? SP.einsatzZusagen : SP.einsatzAbsagen)({ anfrage: id }); }
   catch { await k.serverstandNachladen((s) => s); k.melde(UNKLAR); return; }
   const d = r && istObjekt(r.daten) ? r.daten : {};
