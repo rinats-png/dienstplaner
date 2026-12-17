@@ -86,7 +86,8 @@ export function objektberichtDaten(m, { objektId, von, bis, zugriff, dienstzeit 
   });
 
   const ereignisse = wachbuchListe(m.wachbuch)
-    .filter((e) => e.objektId === objektId && e.datum >= von && e.datum <= bis && WACHBUCH_ARTEN.includes(e.art))
+    .filter((e) => e.objektId === objektId && e.datum >= von && e.datum <= bis && WACHBUCH_ARTEN.includes(e.art)
+      && (e.nachtragZu === undefined || e.nachtragZu === null))   // ein Nachtrag ergänzt einen Eintrag und ist kein weiteres Ereignis
     .map((e) => ({ datum: e.datum, uhrzeit: e.uhrzeit, art: e.art }))
     .sort((a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : a.uhrzeit < b.uhrzeit ? -1 : a.uhrzeit > b.uhrzeit ? 1 : 0));
   if (ereignisse.length > OBJEKTBERICHT_GRENZEN.ereignisse) return { grund: `Ereignisse: höchstens ${OBJEKTBERICHT_GRENZEN.ereignisse}.`, code: "ereignisse" };
