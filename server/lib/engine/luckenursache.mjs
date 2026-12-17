@@ -98,9 +98,13 @@ const reihe = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
  * @param {any} m Betrieb (Sicht des Aufrufers; hier wird nichts gelesen, was die Sicht nicht enthält)
  * @param {string} d Tag JJJJ-MM-TT
  * @param {string} dienstId Dienstart
- * @param {{ budget?: { rest: number }, vorgabenBudget?: any }} [opt] budget: das eine Budget des äußeren Einstiegs
+ * @param {{ budget?: { rest: number }, vorgabenBudget?: any, nurSchichtdienst?: boolean }} [opt] budget: das eine Budget des äußeren Einstiegs;
+ *   nurSchichtdienst (Planer und sein Erfüllungsbericht): nur Personen, die eine Automatik einteilt — wer nicht im Schichtdienst ist
+ *   (Leitung, Planung, Betriebsrat; ersatzVorschlaege, Befund 8), zählt weder als „direkt“ noch mit seinen Regeln. Sonst hieße die Ursache
+ *   einer Stelle „ohne Regelhindernis besetzbar“, obwohl der Planer dort niemanden einteilen darf, und die kleinste Regelmenge käme von
+ *   Personen, die gar nicht in Frage kommen.
  */
-export function lueckenUrsache(m, d, dienstId, { budget = budgetNeu(), vorgabenBudget: vorgabenBudgetRoh } = {}) {
+export function lueckenUrsache(m, d, dienstId, { budget = budgetNeu(), vorgabenBudget: vorgabenBudgetRoh, nurSchichtdienst = false } = {}) {
   const vorgabenBudget = vorgabenBudgetPruefen(vorgabenBudgetRoh);
   if (!betriebOk(m)) return { ok: false, grund: "betriebUngueltig" };
   if (!gueltigerTag(d)) return { ok: false, grund: "datumUngueltig" };
@@ -117,6 +121,7 @@ export function lueckenUrsache(m, d, dienstId, { budget = budgetNeu(), vorgabenB
   const mengen = new Map();   // "a|b" -> { regeln, personen }
   for (const p of aktive(m, d)) {
     if (personTag(m, p, d).dienstId) continue;                  // hat schon einen Dienst
+    if (nurSchichtdienst === true && p.imSchichtdienst === false) continue;
     if (!verbrauchen(budget)) { aus.unvollstaendig = true; break; }
     aus.geprueft++;
     /* Qualifikationslücke: nur Personen mit einer der fehlenden Qualifikationen können sie schließen. */

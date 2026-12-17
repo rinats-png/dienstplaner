@@ -227,6 +227,19 @@ function konfliktAnzeige(x, m, i) {
 }
 
 /**
+ * Personalkapazität (Planer, `kapazitaet`): Text nur, wenn Monatssoll und zugelassene Mehrarbeit zusammen nicht für die fehlenden Besetzungen
+ * reichen — dann bleibt mindestens die Differenz offen, gleich wie geplant wird. Summen über den Betrieb, keine Werte je Person. Sonst null.
+ * @param {any} k @returns {string | null}
+ */
+export function kapazitaetText(k) {
+  if (!istObjekt(k)) return null;
+  const f = zahl(k.fehltVorher), s = zahl(k.bisSoll), h = zahl(k.hoechstens);
+  if (f === null || s === null || h === null || h < s || f <= h) return null;
+  const n = f - h;
+  return `Personalkapazität: Vor dem Vorschlag fehlten ${f} Besetzungen. Bis zum Monatssoll können die Personen im Schichtdienst zusammen noch ${s} ${s === 1 ? "Dienst" : "Dienste"} übernehmen, mit der zugelassenen Mehrarbeit höchstens ${h}. Mindestens ${n === 1 ? "1 Besetzung bleibt" : `${n} Besetzungen bleiben`} deshalb in diesem Monat offen – das liegt an der Personalstärke, nicht an einer einzelnen Regel.`;
+}
+
+/**
  * Die Anzeigeform des Erfüllungsberichts. `bericht` und `grund` stammen aus der Antwort des Servers (`bericht`, `berichtGrund`), `m` ist der eigene
  * Bestand (Namen von Dienst, Qualifikation, Vorgabe), `ym` der angezeigte Monat. Wirft nie.
  * @param {any} bericht @param {any} grund @param {any} m @param {string} [ym]
@@ -253,6 +266,8 @@ export function berichtAnzeige(bericht, grund, m, ym) {
     if (uU) notizen.push(`Bei ${uU} ${uU === 1 ? "Stelle" : "Stellen"} ließ sich die Ursache nicht vollständig bestimmen.`);
     if (wU) notizen.push(`Bei ${wU} ${wU === 1 ? "Stelle" : "Stellen"} sind die Wege nicht vollständig.`);
     const zf = istObjekt(bericht.zusammenfassung) ? bericht.zusammenfassung : {};
+    const kap = kapazitaetText(zf.kapazitaet);
+    if (kap) notizen.push(kap);
     const tausch = zahl(zf.getauscht);
     if (tausch) notizen.push(`${tausch} ${tausch === 1 ? "Einteilung wurde" : "Einteilungen wurden"} übergeben oder getauscht, um Verteilung oder Wünsche besser zu erfüllen.`);
     const ohne = (Array.isArray(zf.vorgabenNichtImPlan) ? zf.vorgabenNichtImPlan : []).filter(istObjekt).map((x) => NAME(m && m.vorgaben, x.vorgabeId, "Vorgabe"));

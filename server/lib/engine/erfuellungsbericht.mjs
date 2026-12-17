@@ -354,7 +354,7 @@ function berichtRechnen(m, e, mitWunsch) {
       if (nachgerechnet < LUECKEN_MAX) {
         nachgerechnet++;
         /** @type {any} */
-        const r = lueckenUrsache(stand, f.datum, f.dienstId, { budget, vorgabenBudget });
+        const r = lueckenUrsache(stand, f.datum, f.dienstId, { budget, vorgabenBudget, nurSchichtdienst: true });
         const gleich = r && r.ok !== false && r.ursache === "hindernisse" && !r.unvollstaendig && r.kleinste
           && r.kleinste.regeln.length === regeln.length && r.kleinste.regeln.every((x, i) => String(x) === regeln[i]);
         if (gleich) { wege = r.wege.map((w) => ({ regeln: w.regeln.map(String), personen: w.personen, deckt: w.deckt })); wegeStatus = "berechnet"; }
@@ -403,6 +403,10 @@ function berichtRechnen(m, e, mitWunsch) {
       stellen: { gesamt: stellen, voll, offen: offenB, bedarfOffen },
       qualifikation: { stellen: qualStellen, offen: qualOffen },
       eigeneEinteilungen: n,
+      /* Personalkapazität (Planer, Option sollOrientiert): Summen über den Betrieb, vom Planer übernommen und nur der Form nach geprüft
+         (ganze Zahlen ≥ 0, alle drei vorhanden); sonst fehlt die Angabe. Keine Werte je Person. */
+      ...(istObjekt(e.kapazitaet) && ["fehltVorher", "bisSoll", "hoechstens"].every((k) => zahlOk(e.kapazitaet[k]))
+        ? { kapazitaet: { fehltVorher: e.kapazitaet.fehltVorher, bisSoll: e.kapazitaet.bisSoll, hoechstens: e.kapazitaet.hoechstens } } : {}),
       ...(mitWunsch ? { getauscht: zahlOk(e.getauscht) ? e.getauscht : 0, vorgabenNichtImPlan: nichtImPlanListe(e.vorgabenNichtImPlan) } : {}),
       konflikte: { gesamt: offenFrisch.size, gelistet: konflikte.length, abgeschnitten: offenFrisch.size > konflikte.length,
         mitWegen, wegeUnvollstaendig, ursacheUnvollstaendig },

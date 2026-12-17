@@ -13,6 +13,12 @@
 //   ueber        Besetzungen über dem Bedarf (darf durch den Vorschlag nicht ohne Nutzen wachsen)
 //   ueberSollH   Stunden, die der Vorschlag Personen über ihr Monatssoll hinaus gibt (Summe), tzUeberH: davon bei Teilzeit
 //   gruende      offene Stellen nach Grund bzw. Ursache
+//   kapazitaet   (Lauf „soll“) fehlende Besetzungen im Bestand gegen die Dienste, die Monatssoll (bisSoll) und Mehrarbeit (hoechstens) aller
+//                Personen im Schichtdienst zulassen; fehlt nachher kann nie unter fehltVorher − hoechstens liegen
+// Stand nach dem gezielten Umbesetzen (planer.mjs, Kopf), Lauf „soll“, fehlende Besetzungen vorher → nachher: Sicherheit ohne Schichtfolge
+// 6 → 4, Pflege mit Schichtfolge 100 → 98, Klinik mit Schichtfolge 140 → 137 (Stellen ohne Qualifikation 8 → 7), Klinik ohne Schichtfolge
+// Stellen ohne Qualifikation 2 → 0. Ohne Schichtfolge ist damit überall die Grenze der Kapazität erreicht (Pflege 766 − 668 = 98,
+// Klinik 963 − 834 = 129, Sicherheit 445 − 441 = 4): mehr geht nur mit mehr Personal oder mehr zugelassener Mehrarbeit.
 // Lage „gross“ (nur Lauf „soll“): der Klinikbetrieb ohne Schichtfolge mit doppelter und dreifacher Größe (Personen und Bedarf). Zeigt, wie
 // weit ein Lauf mit den beiden Budgets kommt (Aufwand in Personenprüfungen, Planbefunde in Personentagen): gesetzte Einteilungen, Stellen
 // mit Grund „aufwand“, Verbrauch beider Budgets. Vergleichswerte vor den Zwischenergebnissen (inkrementelle Rechnung, planer.mjs Kopf):
@@ -119,7 +125,7 @@ export function planqualitaet(m, ym, optionen = {}) {
     for (const o of r.offen) { const k = o.grund || o.ursache || "-"; gruende[k] = (gruende[k] || 0) + 1; }
     const nachher = r.status === "ok" ? besetzungKennzahlen(m, ym, r.abweichungen) : null;
     const us = r.status === "ok" ? ueberSollStunden(m, ym, r) : null;
-    return { status: r.status, vorher, nachher, gesetzt: r.gesetzt.length, gruende, ueberSollH: us && us.alle, tzUeberH: us && us.teilzeit, ms,
+    return { status: r.status, vorher, nachher, gesetzt: r.gesetzt.length, gruende, kapazitaet: r.kapazitaet || null, ueberSollH: us && us.alle, tzUeberH: us && us.teilzeit, ms,
       aufwand: r.aufwand ? { verbraucht: r.aufwand.verbraucht, grenze: r.aufwand.grenze, ausgeschoepft: r.aufwand.ausgeschoepft,
         ...(r.aufwand.planbefund ? { planbefund: { verbraucht: r.aufwand.planbefund.verbraucht, grenze: r.aufwand.planbefund.grenze, ausgeschoepft: r.aufwand.planbefund.ausgeschoepft } } : {}) } : null, ergebnis: r };
   });
@@ -174,6 +180,6 @@ if (istHauptmodul) {
     if (z.lauf === "ausfall") { console.log(`${z.betrieb.padEnd(10)} folge ausfall | Ausfälle ${z.ausfaelle}, mit direktem Kandidaten ${z.mitDirektemKandidaten}, am Tag zulässig ${z.zulaessigAmTag}, davon Folgeverstoß ${z.davonFolgeverstoss}, nur Kandidaten mit Folgeverstoß ${z.ohneKandidatNachFolgepruefung}`); continue; }
     const n = z.nachher;
     if (z.lage === "gross") { const a = z.aufwand || {}, pb = a.planbefund || {}; console.log(`${z.betrieb.padEnd(10)} gross ${z.lauf}   | Personen im Betrieb ${z.personen} | Bedarf ${z.vorher.bedarf}, fehlt ${z.vorher.fehlt} -> ${n ? n.fehlt : "-"} | gesetzt ${z.gesetzt} | Stellen mit Grund aufwand ${z.gruende.aufwand || 0} | Aufwand ${a.verbraucht}/${a.grenze} | Planbefunde ${pb.verbraucht}/${pb.grenze} | ${z.ms} ms`); continue; }
-    console.log(`${z.betrieb.padEnd(10)} ${z.lage.padEnd(5)} ${z.lauf} | Bedarf ${z.vorher.bedarf}, fehlt ${z.vorher.fehlt} -> ${n ? n.fehlt : "-"} | qual ${z.vorher.qual} -> ${n ? n.qual : "-"} | leer ${z.vorher.leer} -> ${n ? n.leer : "-"} | max ${n ? n.max : "-"} | ueber ${z.vorher.ueber} -> ${n ? n.ueber : "-"} | gesetzt ${z.gesetzt} | ueberSollH ${z.ueberSollH} (Teilzeit ${z.tzUeberH}) | ${z.ms} ms | ${JSON.stringify(z.gruende)}`);
+    console.log(`${z.betrieb.padEnd(10)} ${z.lage.padEnd(5)} ${z.lauf} | Bedarf ${z.vorher.bedarf}, fehlt ${z.vorher.fehlt} -> ${n ? n.fehlt : "-"} | qual ${z.vorher.qual} -> ${n ? n.qual : "-"} | leer ${z.vorher.leer} -> ${n ? n.leer : "-"} | max ${n ? n.max : "-"} | ueber ${z.vorher.ueber} -> ${n ? n.ueber : "-"} | gesetzt ${z.gesetzt} | ueberSollH ${z.ueberSollH} (Teilzeit ${z.tzUeberH}) | ${z.ms} ms | ${JSON.stringify(z.gruende)}${z.kapazitaet ? ` | Kapazität: fehlt vorher ${z.kapazitaet.fehltVorher}, bis Soll ${z.kapazitaet.bisSoll}, höchstens ${z.kapazitaet.hoechstens}` : ""}`);
   }
 }

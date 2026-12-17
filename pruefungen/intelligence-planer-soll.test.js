@@ -331,7 +331,8 @@ describe("8b. Höchstzahl je Vorschlag und Betrieb mit Postendienst", () => {
   it("ein Vorschlag hat nie mehr Einteilungen, als eine Übernahme annimmt; der Text zum Grund „aufwand“ nennt den Weg weiter", () => {
     expect(PLANER_EINTEILUNGEN_HOECHST).toBe(UEBERNAHME_GRENZE.eintraege);
     const quelle = readFileSync(path.join(WURZEL, "server", "lib", "engine", "planer.mjs"), "utf8");
-    expect(quelle.match(/eigene\.size >= PLANER_EINTEILUNGEN_HOECHST/g).length).toBe(2);
+    /* Aufbau (Stelle, Blockfortsetzung) und gezieltes Umbesetzen (pruefungen/intelligence-planer-umbesetzen.test.js). */
+    expect(quelle.match(/eigene\.size >= PLANER_EINTEILUNGEN_HOECHST/g).length).toBe(3);
     expect(quelle).toContain("eigene.size < PLANER_EINTEILUNGEN_HOECHST");
     expect(BERICHT_STELLE_GRUND_TEXT.aufwand).toMatch(/weiterer Vorschlag/);
     const m = synthetischerBetrieb("klinik", { frei: true, faktor: 3 });
