@@ -167,4 +167,41 @@ test.describe("E1: Bedienwege der übrigen Branchenmodule (Testserver mit Module
     await ohneQuerscrollen(page);
     await axePruefen(page, testInfo, "module-kontimodelle-an");
   });
+
+  /* 17.12.2026: Fachkraftquote je Dienstart (Pflege, Klinik) — Kennzeichnung der Fachkräfte und Mindestanteil im Dialog der
+     Dienstart; der Server entscheidet (Wertebereich, 422). Ohne axe-Fläche (derselbe Dialog wie die Dienstarten-Prüfungen). */
+  test("Fachkraftquote: Fachkraft kennzeichnen, Mindestanteil festlegen, ungültigen Wert abweisen", async ({ page }, testInfo) => {
+    await anmeldenMitCode(page, zugang(testInfo, "leitung"));
+    await geheZu(page, "Dienstarten");
+    const bearbeiten = page.getByRole("button", { name: /bearbeiten$/ }).first();
+    await expect(bearbeiten).toBeVisible({ timeout: 20000 });
+    const dienst = ((await serverBetrieb(page)).dienstarten || [])[0];
+    await bearbeiten.click();
+    const dialog = page.getByRole("dialog");
+    const anteil = dialog.getByRole("spinbutton", { name: /^Mindestanteil Fachkräfte in Prozent/ });
+    await expect(anteil, "Feld Mindestanteil").toBeVisible();
+    const gruppe = dialog.getByRole("group", { name: "Fachkraft sind" });
+    await expect(gruppe, "Kennzeichnung der Fachkräfte (Leitung)").toBeVisible();
+    await gruppe.getByRole("checkbox").first().check();
+    /* Ungültig: der Dialog bleibt offen und nennt den Grund, nichts wird geschrieben. */
+    await anteil.fill("150");
+    await dialog.getByRole("button", { name: "Speichern", exact: true }).click();
+    await expect(dialog.getByRole("alert")).toContainText("ganze Zahl von 1 bis 100");
+    await expect(dialog).toBeVisible();
+    await anteil.fill("50");
+    await dialog.getByRole("button", { name: "Speichern", exact: true }).click();
+    await expect(dialog).toBeHidden({ timeout: 15000 });
+    await expect.poll(async () => {
+      const m = await serverBetrieb(page);
+      return { quote: (m.dienstarten.find((d) => d.id === dienst.id) || {}).fachkraftQuote, fachkraefte: m.qualifikationen.filter((q) => q.fachkraft === true).length };
+    }, { timeout: 20000, message: "Serverstand: Quote 0,5 und eine Fachkraft-Qualifikation" }).toEqual({ quote: 0.5, fachkraefte: 1 });
+    await expect(page.getByText("Fachkraftanteil mindestens 50 %")).toBeVisible();
+    /* Nach dem Neuladen steht der Wert im Dialog. */
+    await page.reload({ waitUntil: "load" });
+    await geheZu(page, "Dienstarten");
+    await page.getByRole("button", { name: /bearbeiten$/ }).first().click();
+    await expect(page.getByRole("dialog").getByRole("spinbutton", { name: /^Mindestanteil Fachkräfte in Prozent/ })).toHaveValue("50");
+    await expect(page.getByRole("dialog").getByRole("group", { name: "Fachkraft sind" }).getByRole("checkbox").first()).toBeChecked();
+    await ohneQuerscrollen(page);
+  });
 });

@@ -133,4 +133,49 @@ test.describe("BP-B1: eigener Bereich in Mein Plan und Meine Schichten (Testserv
     await ohneQuerscrollen(page);
     await axePruefen(page, testInfo, "module-eigener-bereich-modul-aus");
   });
+
+  /* 17.12.2026: Karte „Mein Einsatz“ (src/module/eigener-einsatz.js) — dieselbe Sicht für Posten, Bereitschaft und Rotation; im Browser
+     der Posten (die Leitung pflegt, die Beschäftigte liest). Keine eigene axe-Fläche (die Karte teilt Bausteine mit „Mein Bereich“). */
+  test("Leitung: Posten einschalten, Objekt mit Posten anlegen, Lerche einteilen", async ({ page }, testInfo) => {
+    await zumBetrieb(page, testInfo);
+    await speichern(page, () => zeile(page, "Objektbezogene Posten").getByRole("button", { name: "Einschalten", exact: true }).click());
+    const posten = oberflaeche(page, "Posten je Objekt");
+    const pflege = posten.getByRole("region", { name: "Objekte und Posten pflegen" });
+    await pflege.getByRole("button", { name: "Objekt hinzufügen", exact: true }).click();
+    await pflege.getByLabel("Name des Objekts").fill("Testobjekt Nord");
+    await pflege.getByRole("button", { name: "Posten hinzufügen", exact: true }).click();
+    await pflege.getByLabel("Name des Postens").fill("Pforte");
+    await pflege.getByLabel("Soll im Dienst Frühdienst").fill("1");
+    await speichern(page, () => pflege.getByRole("button", { name: "Änderungen übernehmen", exact: true }).click());
+    for (const p of [LERCHE, AHORN]) {
+      const auswahl = posten.getByRole("combobox", { name: `Posten für ${p.name} am ${MODULE_TAG}` });
+      await expect(auswahl).toBeVisible();
+      await speichern(page, () => auswahl.selectOption({ label: "Testobjekt Nord: Pforte" }));
+    }
+    await serverStand(page, (m) => Object.keys(m.postenPlan || {}).length === 2, "Server: zwei Einteilungen");
+  });
+
+  test("Beschäftigte: „Mein Einsatz“ zeigt nur den eigenen Posten, nichts zu Bereitschaft oder Rotation, keine Bedienelemente", async ({ page }, testInfo) => {
+    await anmeldenMitCode(page, zugang(testInfo, "mitarbeiter"));
+    await geheZu(page, "Mein Plan");
+    const k = page.getByRole("region", { name: "Mein Einsatz", exact: true });
+    await expect(k, "Karte Mein Einsatz").toBeVisible({ timeout: 20000 });
+    await expect(k.getByRole("group", { name: "Mein Posten" })).toContainText("Testobjekt Nord, Pforte");
+    await expect(k.getByRole("listitem")).toHaveCount(1);
+    await expect(k).not.toContainText(AHORN.name);
+    await expect(k.getByRole("group", { name: "Meine Bereitschaft" })).toHaveCount(0);
+    await expect(k.getByRole("group", { name: "Meine Rotation" })).toHaveCount(0);
+    await expect(k.locator("input, select, button, a, textarea"), "nur lesen").toHaveCount(0);
+    await k.scrollIntoViewIfNeeded();
+    await ohneQuerscrollen(page);
+    /* Der Server liefert Beschäftigten nur die eigene Einteilung. */
+    const t = await token(page);
+    const g = await (await page.request.get("/api/bestand", { headers: { authorization: `Bearer ${t}` } })).json();
+    expect(Object.keys(g.bestand.mandanten[0].postenPlan || {}), "Beschäftigte: nur die eigene Einteilung").toEqual([`${LERCHE.id}|${MODULE_TAG}`]);
+    await geheZu(page, "Mehr");
+    await page.getByRole("button", { name: /^Rechneransicht/ }).click();
+    await geheZu(page, "Meine Schichten");
+    await expect(page.getByRole("region", { name: "Mein Einsatz", exact: true })).toContainText("Testobjekt Nord, Pforte", { timeout: 20000 });
+    await ohneQuerscrollen(page);
+  });
 });

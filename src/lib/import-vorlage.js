@@ -6,7 +6,8 @@
    sicher erkennt (server/lib/import/personen.mjs: Überschrift = Name des Feldes, Stufe „sicher“). Keine Beispielzeilen: Sie
    würden sonst als Personen übernommen.
    ========================================================================== */
-import { FELDER } from "../../server/lib/import/personen.mjs";
+/* Kein Import aus server/lib/import/personen.mjs: Die Datei zieht node:crypto nach und bricht den Browserbau. Dass Vorlage und
+   Felder des Imports zusammenpassen, prüft pruefungen/import-vorlage.test.js (VORLAGE_REIHENFOLGE gegen FELDER). */
 
 /** Überschrift je Feld des Imports, in der Reihenfolge der Importmaske. */
 export const VORLAGE_UEBERSCHRIFTEN = Object.freeze({
@@ -21,7 +22,5 @@ export const VORLAGE_MIME = "text/csv;charset=utf-8";
 
 /** Inhalt der Vorlage: eine Kopfzeile, nichts sonst. */
 export function importVorlage() {
-  if (VORLAGE_REIHENFOLGE.length !== FELDER.length || !FELDER.every((f) => VORLAGE_REIHENFOLGE.includes(f)))
-    throw new Error("Vorlage und Felder des Imports gehen auseinander.");
   return "﻿" + VORLAGE_REIHENFOLGE.map((f) => VORLAGE_UEBERSCHRIFTEN[f]).join(";") + "\r\n";
 }
