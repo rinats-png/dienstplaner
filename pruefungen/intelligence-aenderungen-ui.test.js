@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { MeineAenderungen, MEINE_AENDERUNG_TEXTE, Aenderungsuebersicht, AenderungenKarte, gesehenAusfuehren, GESEHEN_TEXTE, AENDERUNG_TEXTE } from "../src/ansichten/intelligence/Aenderungsuebersicht.jsx";
+import { MeineAenderungen, MEINE_AENDERUNG_TEXTE, Aenderungsuebersicht, AenderungenKarte, aenderungenAbfragen, gesehenAusfuehren, GESEHEN_TEXTE, AENDERUNG_TEXTE } from "../src/ansichten/intelligence/Aenderungsuebersicht.jsx";
 
 import { F15_ZUSAMMENFASSUNG_TEXT, meineAenderungen, aenderungsstandErzeugen } from "../server/lib/intelligence/funktionen/aenderungsuebersicht.mjs";
 import { betrieb, bestand, S } from "./intelligence-gateway-fixture.mjs";
@@ -109,5 +109,30 @@ describe("„Gesehen“ (WP-I24 M3) und ehrliche Texte (N1)", () => {
     expect(renderToStaticMarkup(h(MeineAenderungen, { rolle: "mitarbeiter", uebersicht: { status: "ok", ereignisse: [] } }))).not.toMatch(/letzten Besuch|letzter Besuch/);
     for (const p of ["src/ansichten/intelligence/Aenderungsuebersicht.jsx", "src/speicher.js"])
       expect(lies(p).replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/letzten Besuch|letzter Besuch/);
+  });
+});
+
+describe("Rundlauf mit dem synthetischen Pflegebetrieb: keine Statusabfrage für Rollen ohne Karte", () => {
+  /* Befund: Schichtverantwortung und Betriebsrat öffneten „Start“, die Karte fragte trotzdem GET /api/planaenderungen/status und bekam
+     vom Server 403 (der Rolle ist keine Art zugeordnet); sichtbar wurde nur eine Antwort >= 400 im Netzwerkprotokoll des Browsers. */
+  it("gefragt wird nur für Leitung, Planung und Beschäftigte; jede andere Rolle bekommt weder Karte noch Abfrage", () => {
+    for (const rolle of ["leitung", "planer", "mitarbeiter"]) expect(aenderungenAbfragen(rolle), rolle).toBe(true);
+    for (const rolle of ["subplaner", "betriebsrat", "betreiber", "kunde", "", null, undefined]) expect(aenderungenAbfragen(rolle), String(rolle)).toBe(false);
+  });
+  it("die Karte stellt die Abfrage erst nach dieser Prüfung (vor dem Aufruf von status)", () => {
+    const q = lies("src/ansichten/intelligence/Aenderungsuebersicht.jsx").replace(/\/\*[\s\S]*?\*\//g, "");
+    const wirkung = q.slice(q.indexOf("useEffect(() => {\n    aktiv.current = true;"));
+    expect(wirkung.indexOf("if (!aenderungenAbfragen(rolle))")).toBeGreaterThan(0);
+    expect(wirkung.indexOf("if (!aenderungenAbfragen(rolle))")).toBeLessThan(wirkung.indexOf("status().then"));
+    expect(wirkung).toContain("[status, lesen, rolle]");
+  });
+  it("jede Rolle, die die Karte zeigen kann, wird auch gefragt (Karte und Abfrage laufen nicht auseinander)", () => {
+    const u = { status: "ok", ereignisse: [], zaehler: {} };
+    for (const rolle of ["leitung", "planer"]) expect(renderToStaticMarkup(h(Aenderungsuebersicht, { rolle, uebersicht: u })), rolle).not.toBe("");
+    expect(renderToStaticMarkup(h(MeineAenderungen, { rolle: "mitarbeiter", uebersicht: u }))).not.toBe("");
+    for (const rolle of ["subplaner", "betriebsrat"]) {
+      expect(renderToStaticMarkup(h(Aenderungsuebersicht, { rolle, uebersicht: u })), rolle).toBe("");
+      expect(renderToStaticMarkup(h(MeineAenderungen, { rolle, uebersicht: u })), rolle).toBe("");
+    }
   });
 });

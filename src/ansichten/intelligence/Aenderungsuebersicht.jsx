@@ -32,6 +32,9 @@ export const AENDERUNG_TEXTE = Object.freeze({
   fehler: "Die Änderungen konnten nicht angezeigt werden.",
 });
 export const AENDERUNG_ROLLEN = Object.freeze(["leitung", "planer"]);
+/** Nur diese Rollen bekommen eine Karte (Planung: Leitung und Planung, eigene Änderungen: Beschäftigte). Für jede andere Rolle antwortet der Server auf
+ *  die Statusabfrage mit 403; sie wird dann gar nicht erst gestellt (Rundlauf mit 200 Personen: 403 beim Öffnen von „Start“ bei Schichtverantwortung und Betriebsrat). */
+export const aenderungenAbfragen = (rolle) => AENDERUNG_ROLLEN.includes(rolle) || rolle === "mitarbeiter";
 const RAHMEN = { border: "1px solid currentColor", borderRadius: "var(--v4-r-klein)", padding: 12, maxWidth: "100%", overflowWrap: "anywhere" };
 const ARTEN = ["neu", "geaendert", "entfernt"];
 const datumDe = (d) => (typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : "");
@@ -170,11 +173,12 @@ export function AenderungenKarte({ rolle, status = aenderungenStatus, laden = ae
   }, [laden, zeitraum]);
   useEffect(() => {
     aktiv.current = true;
+    if (!aenderungenAbfragen(rolle)) return () => { aktiv.current = false; };
     status().then((s) => {
       if (aktiv.current && s && s.verfuegbar === true && (s.art === "planung" || s.art === "eigene")) { setArt(s.art); lesen(); }
     }).catch(() => {});
     return () => { aktiv.current = false; };
-  }, [status, lesen]);
+  }, [status, lesen, rolle]);
   if (!art) return null;
   if (art === "planung" && !AENDERUNG_ROLLEN.includes(rolle)) return null;
   if (art === "eigene" && rolle !== "mitarbeiter") return null;
