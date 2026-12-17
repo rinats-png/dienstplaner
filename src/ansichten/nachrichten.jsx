@@ -5,6 +5,7 @@ import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { meineMitteilungen } from "../lib/mitteilungsliste.js";
 import { mitteilungsSprung } from "../verknuepfung.js";
+import { ZustellStatus } from "../komponenten/zustellstatus.jsx";
 
 /** E-13: Hinweis am Knopf „Verwerfen“ — wörtlich wie VERWERFEN_HINWEIS in server/lib/plan-vorlaeufig.mjs. */
 export const VERWERFEN_HINWEIS = "Mitteilung verwerfen – die Planänderung selbst bleibt, bitte ggf. im Plan korrigieren.";
@@ -46,6 +47,7 @@ export function Nachrichten({ sitz, akt, onClose }) {
                 <span style={{ fontSize: 11.5, color: C.dimmer, whiteSpace: "nowrap", ...NUM }}>{n.zeit}</span>
               </div>
               <div style={{ fontSize: 13, color: C.dim, marginTop: 5, lineHeight: 1.45 }}>{n.text}</div>
+              <ZustellStatus id={n.id} />
               {(() => {
                 const s = akt.mitteilungAnsehen && mitteilungsSprung(sitz, n);
                 /* „start“: nur ein Telefonreiter, keine Ansicht am Rechner. */

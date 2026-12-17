@@ -12,6 +12,7 @@ import { zustand, webhookSender } from "../lib/gesund.mjs";
 import { historieLesen, historieAendern, quittieren, vorfallAnlegen, vorfallStand, PUSH_GERAETE_MAX } from "../lib/alarm-historie.mjs";
 import { kanaeleSender, alarmMailAdresse } from "../lib/alarm-kanaele.mjs";
 import { pushEndpunktErlaubt } from "../lib/webpush.mjs";
+import { betriebZustand, protokollAuswahl, filterWert, protokollMenge } from "../lib/betrieb-lage.mjs";
 
 /* ==========================================================================
    BETRIEBSLAGE
@@ -26,9 +27,12 @@ const antwort = (d, status = 200) => new Response(JSON.stringify(d),
 /* Nr. 32/33/50: Meldungen der Überwachung für die Konsole. Nur Prüfungsnamen, Stufen, Zeiten und Zahlen. */
 async function meldungen(store) {
   const h = await historieLesen(store);
-  const k = await zustand().then((z) => z.pruefungen.kapazitaet || null, () => null);
+  const z = await zustand().catch(() => null);
+  const k = (z && z.pruefungen && z.pruefungen.kapazitaet) || null;
   return {
     ereignisse: h.ereignisse, vorfaelle: h.vorfaelle, kapazitaet: k,
+    /* Sicherungsstatus und übrige Prüfungen der Überwachung: nur Stufe und freigegebene Zahlen (lib/betrieb-lage.mjs). */
+    betrieb: betriebZustand(z),
     kanaele: { mail: alarmMailAdresse(h.mail) || null, webhook: /^https:\/\//i.test((process.env.CENTRIC_ALARM_WEBHOOK || "").trim()),
       pushGeraete: h.push.length, vapid: process.env.VAPID_PUBLIC || null },
   };
@@ -89,7 +93,8 @@ export default async (req) => {
     return handeln(getStore({ name: "centric", consistency: "strong" }), rumpf, Date.now());
   }
 
-  const tage = Math.min(30, Number(new URL(req.url).searchParams.get("tage") || 7));
+  const suche = new URL(req.url).searchParams;
+  const tage = Math.min(30, Number(suche.get("tage") || 7));
   const spur = await spurLesen(tage);
 
   /* Gelegentlich aufräumen (10 % je Aufruf), wie bisher. RECHT-1 R-06 (Betreiber 08.12.): Dieser Weg bleibt
@@ -136,6 +141,9 @@ export default async (req) => {
       .map(([kennung, n]) => ({ kennung, versuche: n })),
     /* Ohne Personenbezug (WP-14b, M1): keine Personenkennung, keine Ist-Zeiten, keine Schutzkennungen. */
     letzte: spur.slice(0, 100).map(spurFuerBetreiber),
+    /* Protokoll-Einsicht der Konsole: nach Art und Ausgang gefiltert, bevor gekürzt wird (lib/betrieb-lage.mjs). */
+    protokoll: protokollAuswahl(spur.map(spurFuerBetreiber),
+      { art: filterWert(suche.get("art")), ausgang: filterWert(suche.get("ausgang")), max: protokollMenge(suche.get("zeilen")) }),
     /* W52-Review (d): Betreiberhinweis — Vergabe und Entzug des Einzelrechts zur Lohnfreigabe (Spur der Art „lohnfreigabe“). */
     lohnfreigabe: spur.filter((z) => z && z.art === "lohnfreigabe").slice(0, 50).map(spurFuerBetreiber),
     selbststarts: selbst.slice(0, 60),

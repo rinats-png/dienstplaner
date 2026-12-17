@@ -2256,6 +2256,19 @@ export async function zustellwerte() {
   } catch { return { vapid: null, mail: false, mailbestaetigung: false }; }
 }
 
+/** Zustellstatus der eigenen Mitteilungen (GET /zustellung/status): je Mitteilung und Kanal Stand, Versuche, Zeit, Grund — ohne Inhalt
+    und ohne Adresse. Ohne Sitzung, ohne Person oder bei einer Störung: leere Liste (der Status ist Zusatz, nie Voraussetzung). */
+/** @returns {Promise<Array<{nachricht: string, kanal: string, stand: string, versuche: number, zeit: string|null, grund?: string}>>} */
+export async function zustellStatusLaden() {
+  if (!token) return [];
+  try {
+    const a = await fetch("/zustellung/status", { headers: kopf() });
+    if (!a.ok) { await rumpfVerwerfen(a); return []; }
+    const d = await a.json();
+    return Array.isArray(d && d.stand) ? d.stand : [];
+  } catch { return []; }
+}
+
 /* E-9: Bestätigung der eigenen E-Mail-Adresse (Server: lib/mailbestaetigung.mjs).
    Ohne Schalter antwortet der Server 404 — dann zeigt die Oberfläche nichts.
    Befund W1-L2 (2026-12-03): Gefragt wird nur, wenn /zustellung/schluessel „mailbestaetigung: true“ meldet; ein 404
@@ -2892,6 +2905,17 @@ export async function lage(tage) {
   const a = await fetch(`/lage?tage=${tage || 30}`, { headers: kopf() });
   const d = await a.json();
   if (!a.ok) throw new Error(d.fehler || "Die Lage konnte nicht geladen werden.");
+  return d;
+}
+
+/** Protokoll-Einsicht der Betreiberkonsole: Zeitraum in Tagen, optional nach Art und Ausgang gefiltert (der Server filtert vor der Kürzung). */
+export async function lageProtokoll({ tage = 7, art = "", ausgang = "", zeilen = 100 } = {}) {
+  const q = new URLSearchParams({ tage: String(tage), zeilen: String(zeilen) });
+  if (art) q.set("art", art);
+  if (ausgang) q.set("ausgang", ausgang);
+  const a = await fetch(`/lage?${q}`, { headers: kopf() });
+  const d = await a.json().catch(() => ({}));
+  if (!a.ok) throw new Error(d.fehler || "Das Protokoll konnte nicht geladen werden.");
   return d;
 }
 
