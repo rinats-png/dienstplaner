@@ -33,6 +33,8 @@ afterAll(async () => {
   vi.useRealTimers();
   if (wurzel) await rm(wurzel, { recursive: true, force: true });
 });
+/* Jeder Test beginnt ohne diese Schalter (auch wenn die Umgebung sie setzt): „Schalter aus“ prüft den Zustand aus, nicht die Umgebung. */
+beforeEach(() => { for (const k of SCHALTER) delete process.env[k]; });
 afterEach(() => { for (const k of SCHALTER) delete process.env[k]; });
 
 const ROLLEN = { l1: "leitung", l2: "leitung", p1: "planer", a1: "mitarbeiter", a2: "mitarbeiter" };

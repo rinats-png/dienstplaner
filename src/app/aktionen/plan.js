@@ -405,7 +405,10 @@ export function aktionenPlan(k) {
           await serverstandNachladen((s2) => ({ ...s2, mandanten: s2.mandanten.map((m) => m.id !== (s2.session || {}).mandantId ? m
             : { ...m, monatsabschluss: { ...(m.monatsabschluss || {}), [monat]: erg.eintrag } }) }));
           melde(aktion === "korrektur-beginnen" ? "Korrektur begonnen — der exportierte Stand ist als Revision abgelegt."
-            : aktion === "korrektur-verwerfen" ? "Korrektur verworfen." : "Freigabe gespeichert.");
+            : aktion === "korrektur-verwerfen" ? "Korrektur verworfen."
+            : aktion === "klaerung-oeffnen" ? "Klärungsvorgang eröffnet — es werden keine Werte ergänzt."
+            : aktion === "klaerung-vermerken" ? "Vermerk gespeichert."
+            : aktion === "klaerung-schliessen" ? "Klärungsvorgang geschlossen." : "Freigabe gespeichert.");
           return { ok: true, ...erg };
         } catch (e) {
           if (e && e.code === "KORREKTUR_DIFFERENZ_FEHLT" && e.differenz) return { ok: false, differenz: e.differenz };

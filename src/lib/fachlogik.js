@@ -4223,7 +4223,7 @@ export function kontoVeraltetZeilen(m, ym) {
 }
 
 /** W9-Lohn 8: Klärungsvorgang (vom Server; Status, Anlass-Codes, Ergebnis). Keine Werte ergänzt. */
-const KLAERUNG_ANLASS_TEXT = { FREEZE_NICHT_REPRODUZIERBAR: "eingefrorenes Ist nicht reproduzierbar",
+export const KLAERUNG_ANLASS_TEXT = { FREEZE_NICHT_REPRODUZIERBAR: "eingefrorenes Ist nicht reproduzierbar",
   EXPORT_ABWEICHEND: "Zeilen weichen vom bestätigten Export ab", ZEILEN_FEHLEN: "Zeilen fehlen" };
 export function klaerungZeilen(m, ym) {
   const e = m && m.monatsabschluss && m.monatsabschluss[ym];

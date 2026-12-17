@@ -29,6 +29,7 @@
 
    Aufruf: npx vitest run pruefungen/erstleitung-bestand-differenz.test.js --testTimeout=600000 --hookTimeout=900000
    ========================================================================== */
+import "./hilfen/ohne-produktschalter.mjs";   // Zustand „Schalter aus“ unabhängig von der Umgebung (Lohn, Tarifwechsel, Selbststart)
 import { describe, it, expect, beforeAll, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";

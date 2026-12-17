@@ -13,6 +13,7 @@
    Schreiben nimmt der Server vom Betreiber ohnehin nur das Kaufmännische.
    ========================================================================== */
 
+import "./hilfen/ohne-produktschalter.mjs";   // Zustand „Schalter aus“ unabhängig von der Umgebung (Lohn, Tarifwechsel, Selbststart)
 import { describe, it, expect } from "vitest";
 import { appQuelle } from "./app-quelle.js";
 import { readFileSync } from "node:fs";

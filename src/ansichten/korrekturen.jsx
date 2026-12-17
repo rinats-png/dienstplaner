@@ -18,6 +18,7 @@ import { istAutomatisch, AUTOMATISCH_TEXT } from "../../server/lib/pruefstand.mj
 import { Monatsabschluss } from "./monatsabschluss.jsx";
 import { KorrekturAntraege } from "./korrekturantraege.jsx";
 import { MonatsKorrektur } from "./monatskorrektur.jsx";
+import { MonatsKlaerung } from "./monatsklaerung.jsx";
 import { SelbstauskunftFreigabe } from "./selbstauskunft.jsx";
 import { KorrekturOffene, ZweiterAbschnittOffen, RuheHinweise } from "./korrekturoffene.jsx";
 import { PLAUS_TEXT_LEITUNG } from "../../server/lib/zeitplausibilitaet.mjs";
@@ -259,6 +260,7 @@ export function StempelBefunde({ sitz, ym, akt }) {
       {/* Je Betrieb und Monat ein eigener Zustand: Begründung, offene Rückfrage und Differenz wandern nie in einen anderen Monat. */}
       <Monatsabschluss key={`abschluss-${m.id}|${ym}`} sitz={sitz} ym={ym} akt={akt} />
       <MonatsKorrektur key={`korrektur-${m.id}|${ym}`} sitz={sitz} ym={ym} akt={akt} />
+      <MonatsKlaerung key={`klaerung-${m.id}|${ym}`} sitz={sitz} ym={ym} akt={akt} />
       {akt && darf(sitz, "staff.edit") && <SelbstauskunftFreigabe m={m} ichId={sitz.person && sitz.person.id}
         onErgebnis={akt.uebernehmeSelbstauskunft} melde={akt.melde} />}
       <KorrekturAntraege sitz={sitz} akt={akt} />

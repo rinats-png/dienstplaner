@@ -15,6 +15,7 @@
    Betriebliche hängen bleibt, auch wenn die Oberfläche es mitschickt.
    ========================================================================== */
 
+import "./hilfen/ohne-produktschalter.mjs";   // Zustand „Schalter aus“ unabhängig von der Umgebung (Lohn, Tarifwechsel, Selbststart)
 import { describe, it, expect } from "vitest";
 import { AKTUELLE_PREISVERSION } from "../server/lib/preise.mjs";
 import { schreibumfang, zusammenfuehren, SCHREIBEN_BETREIBER, SCHREIBEN_NEIN }
