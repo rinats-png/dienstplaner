@@ -15,6 +15,7 @@ import { n1Ist } from "../../lib/format.js";
 import * as SP from "../../speicher.js";
 import { loeschlaufSperre } from "../../../server/lib/loeschlauf-sperre.mjs";
 import { dim_, pad } from "../../regelwerk.js";
+import { kontoVerlaufZeilen, zeitkontenZeilen, grenzeVon, kontoVerlaufCSV, zeitkontenCSV, verlaufDateiname, uebersichtDateiname } from "../../lib/zeitkonten.js";
 
 /** Die Zuschlags-CSV ist eine Auswertung; die Zuschlagsbasis ist vorläufig (Betreiberanweisung 2026-11-29, WP16C-Q10 extern offen). */
 const ZUSCHLAG_HINWEIS = "Auswertung der Zuschläge – Zuschlagsbasis vorläufig: Prüfung durch das Lohnbüro steht aus";
@@ -183,6 +184,33 @@ export function aktionenAusgaben(k) {
           melde(`${ZUSCHLAG_HINWEIS}. Datei erstellt.${fehlt}${plan ? ` ${plan}` : ""}${b && !bFehlt ? ` Begleitdatei: ${b.name}.` : ""}`);
           if (bFehlt) setAusgabe({ titel: "Begleitdatei: nicht geprüfte Ist-Zeiten", inhalt: b.inhalt });
         } else setAusgabe({ titel: `Zuschläge – ${ZUSCHLAG_HINWEIS}${fehlt}`, inhalt, begleit: b ? b.inhalt : undefined });
+      },
+
+      /* --- Arbeitszeitkonten (Verlauf einer Person, Übersicht eines Monats) --- */
+      /* Nur Konten im Sichtumfang der Rolle (kontoSichtbar, dazu der Rollenschutz der Engine: ohne Zugang kein Wert); jede
+         Ausgabe sagt in der Meldung, was sie enthält — oder warum nichts ausgegeben wurde. */
+      exportKontoVerlauf: (pid, ym2) => {
+        const s2 = ref.current; const m = s2.mandanten.find((x) => x.id === s2.session.mandantId);
+        const p = m && m.personen.find((x) => String(x.id) === String(pid));
+        if (!p || !kontoSichtbar(k.sitz, p)) { melde("Das Stundenkonto dieser Person ist für dich nicht einsehbar. Es wurde keine Datei erstellt."); return; }
+        const zeilen = kontoVerlaufZeilen(m, p, ym2, 12);
+        if (!zeilen.some((z) => z.konto !== null)) { melde("Für diese Monate liegt kein Stundenkonto vor. Es wurde keine Datei erstellt."); return; }
+        const inhalt = kontoVerlaufCSV(p, zeilen);
+        const mitHinweis = zeilen.filter((z) => z.hinweis && /Prüfung|nicht geprüft|Planzeit/.test(z.hinweis)).length;
+        const name = verlaufDateiname(p, ym2);
+        const hinweis = mitHinweis ? ` In ${mitHinweis} ${mitHinweis === 1 ? "Monat" : "Monaten"} stehen Einschränkungen in der Spalte Hinweis.` : "";
+        if (lade(name, inhalt, "text/csv;charset=utf-8")) melde(`Stundenkonto von ${p.vorname} ${p.nachname}: ${zeilen.length} Monate als Datei ausgegeben.${hinweis}`);
+        else setAusgabe({ titel: `Stundenkonto ${p.vorname} ${p.nachname}`, inhalt });
+      },
+      exportZeitkonten: (ym2) => {
+        const s2 = ref.current; const m = s2.mandanten.find((x) => x.id === s2.session.mandantId);
+        const zeilen = zeitkontenZeilen(k.sitz, m, ym2);
+        if (!zeilen.length) { melde("Für diesen Monat gibt es keine Konten, die du sehen darfst. Es wurde keine Datei erstellt."); return; }
+        const inhalt = zeitkontenCSV(zeilen, ym2, grenzeVon(m));
+        const ohneKonto = zeilen.filter((z) => z.konto === null).length;
+        const hinweis = ohneKonto ? ` Ohne Konto: ${ohneKonto} (Zelle leer, Grund in der Spalte Hinweis).` : "";
+        if (lade(uebersichtDateiname(ym2), inhalt, "text/csv;charset=utf-8")) melde(`Zeitkonten ${ym2}: ${zeilen.length} ${zeilen.length === 1 ? "Person" : "Personen"} als Datei ausgegeben.${hinweis}`);
+        else setAusgabe({ titel: `Zeitkonten ${ym2}`, inhalt });
       },
 
       /* --- Ausgaben --- */

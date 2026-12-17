@@ -14,6 +14,7 @@ import { Pill, KpiRow, Kpi, Lab, Field, Inp, Sel, Schalter, Card, Btn } from "..
 import { rollenName } from "../lib/rollen.js";
 import { n1, sgn, sgnIst, n1Ist } from "../lib/format.js";
 import { UngeprueftHinweis } from "../komponenten/ungeprueft-hinweis.jsx";
+import { KontoVerlaufTabelle } from "../komponenten/zeitkonten.jsx";
 import { ISTDATEN_TEXT, stundenText, pruefHinweis, pruefFallText, vormonateMitPruefung } from "../istdaten.js";
 import { C } from "../farben.js";
 import { Icon } from "../gestalt/icons.jsx";
@@ -370,6 +371,7 @@ export function Personalakte({ sitz, personId, ym, onClose, akt }) {
               Das grüne Band ist der Bereich innerhalb der Ausgleichsgrenze von {n1(g)} h. Die Frage ist
               nicht der aktuelle Stand, sondern ob die Linie zurückläuft.
             </div>
+            <KontoVerlaufTabelle sitz={sitz} m={m} p={p} ym={ym} akt={akt} />
           </>);
         })()}
       </Card>

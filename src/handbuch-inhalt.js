@@ -357,6 +357,8 @@ export const HANDBUCH = [
           "Beschäftigte bestätigen ihre Zeiten in der Telefonansicht — „wie geplant\" oder mit Abweichung.",
           "Prüfung → Abrechnungsdaten zeigt Zuschläge tagesgenau zerlegt. Solange ein Monat noch nicht vorbei ist, "
             + "enthalten die Stunden auch geplante Dienste; die Spalte heißt dann „Gearbeitet und geplant“.",
+          "Abrechnungsdaten → Zeitkonten zeigt Soll, Ist und Stundenkonto aller Konten, die die Rolle sehen darf, mit Ausgabe als CSV. "
+            + "In der Personalakte und unter „Mein Stundenkonto“ gibt es die Monatswerte der letzten zwölf Monate als Tabelle, ebenfalls als CSV.",
           "Lohnausgabe erzeugt eine CSV-Datei mit Stunden je Person und Lohnart — kein amtliches "
             + "DATEV-Importformat, sondern eine Spaltenliste zum Einlesen oder Übernehmen. "
             + "Die Lohnartennummern vorher mit der Lohnbuchhaltung abstimmen. Die Zuschlagsbasis ist vorläufig: "

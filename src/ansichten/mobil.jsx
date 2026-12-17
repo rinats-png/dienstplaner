@@ -21,6 +21,7 @@ import { SelbstauskunftStatus, blattAbsenden, abweichendVorgabe, zweiterWert, Zw
 import { AufgabeSymbol, GEO_HINWEIS, pauseVorgabe, PauseFeld, pauseZumStempel } from "./stempeluhr.jsx";
 import { KorrekturKarte } from "./korrekturen.jsx";
 import { Kontoblatt } from "./kontoblatt.jsx";
+import { KontoVerlaufTabelle } from "../komponenten/zeitkonten.jsx";
 import { EigenerUrlaub } from "./urlaubsfristen.jsx";
 import { KontobeginnHinweis } from "../komponenten/kontobeginn-hinweis.jsx";
 import { StempelPuffer, StempelHinweis } from "./stempelpuffer.jsx";
@@ -588,6 +589,7 @@ export function MAnliegen({ sitz, akt, oeffnen, zumKonto, kontoGezeigt }) {
         <Rubrik style={{ margin: "28px 0 12px" }}>Mein Stundenkonto</Rubrik>
         {Number.isFinite(ktoJetzt) && <KontobeginnHinweis sitz={sitz} akt={akt} person={ich} ym={heute().slice(0, 7)} />}
         <Kontoblatt m={m} verlauf={ktoV} jetzt={ktoJetzt} trend={ktoTrend} />
+        <KontoVerlaufTabelle sitz={sitz} m={m} p={ich} ym={heute().slice(0, 7)} akt={akt} />
       </section>
 
       {antraege.length > 0 && (<>

@@ -19,6 +19,7 @@ import { StempelBefunde } from "./korrekturen.jsx";
 import { ZuschlagsregelnEditor } from "../komponenten/lohnvorbereitung.jsx";
 import { lohnSchalter } from "../lib/lohn-schalter.js";
 import { MonatsKnopf } from "../komponenten/monatsknopf.jsx";
+import { ZeitkontenUebersicht } from "../komponenten/zeitkonten.jsx";
 
 const ZUSCHLAG_ANLASS = { nacht: "Nachtarbeit", sonntag: "Sonntag", feiertag: "Feiertag", samstag: "Samstag" };
 
@@ -52,7 +53,7 @@ export function Abrechnungsdaten({ sitz, ym, setYm, akt }) {
           {/* Abschluss, Lohnexport und Korrektur gelten für vergangene Monate: der Monat muss hier wählbar sein. */}
           {setYm && <MonatsKnopf ym={ym} setYm={setYm} />}
           <Seg value={reiter} onChange={setReiter} options={[{ id: "zuschlaege", label: "Zuschläge" },
-            { id: "ausgleich", label: "Freizeitausgleich" }, { id: "lohn", label: "Lohnausgabe" },
+            { id: "ausgleich", label: "Freizeitausgleich" }, { id: "zeitkonten", label: "Zeitkonten" }, { id: "lohn", label: "Lohnausgabe" },
             { id: "stempel", label: "Stempelbefunde" }]} />
           <Btn kind="primary" onClick={() => akt.exportZuschlaege(ym)}><Icon n="export" size={16} />Export</Btn></div>}>
         Abrechnungsdaten</H1>
@@ -176,6 +177,7 @@ export function Abrechnungsdaten({ sitz, ym, setYm, akt }) {
 
       {reiter === "lohn" && <Lohnausgabe sitz={sitz} ym={ym} akt={akt} />}
       {reiter === "stempel" && <StempelBefunde sitz={sitz} ym={ym} akt={akt} />}
+      {reiter === "zeitkonten" && <ZeitkontenUebersicht sitz={sitz} ym={ym} akt={akt} />}
       {reiter === "ausgleich" && (<>
         <Kennzahlen min={190} kacheln={[
           { label: "Über der Ausgleichsgrenze", wert: faellig.length, ton: faellig.length ? "warn" : "ok",
