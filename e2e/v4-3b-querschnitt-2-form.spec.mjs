@@ -58,8 +58,10 @@ test.describe("V4-3b: Querschnitt Teil 2 mit Radiusstufen", () => {
       /* Handbuch: Haken-Knöpfe klein, Kapitelmarken und Schrittnummern pille. */
       const haken = page.getByRole("button", { name: /^Als (erledigt|ungelesen) markieren$/ });
       await expect.poll(() => haken.count(), { message: `${wo}: Haken-Knöpfe`, timeout: 20000 }).toBeGreaterThan(0);
+      /* Telefon (390 px): Tippziel 40 px (WP-21 Teil 6, geraete.js), darüber 26 px. */
+      const haken26 = breite.width <= 600 ? 40 : 26;
       const k = await haken.first().evaluate(mass);
-      expect(k, `${wo}: Haken 26×26 klein`).toEqual({ inline: "var(--v4-r-klein)", wert: V4_RADIEN.klein, b: 26, h: 26 });
+      expect(k, `${wo}: Haken 26×26 klein`).toEqual({ inline: "var(--v4-r-klein)", wert: V4_RADIEN.klein, b: haken26, h: haken26 });
       const marken = await page.evaluate(() => [...document.querySelectorAll('span[style*="--v4-r-pille"]')]
         .filter((x) => x.getBoundingClientRect().width === 22).map((x) => getComputedStyle(x).borderTopLeftRadius));
       expect(marken.length, `${wo}: Marken 22×22`).toBeGreaterThan(0);

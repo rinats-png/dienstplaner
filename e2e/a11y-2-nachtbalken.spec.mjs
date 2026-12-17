@@ -26,7 +26,7 @@ test.describe("A11Y-2: Nachtbalken mit Text und Marker ohne Farbe", () => {
       await page.reload({ waitUntil: "load" });
       await page.waitForSelector(".m-tabs, .kopfleiste", { timeout: 30000 });
       await geheZu(page, "Personal");
-      const person = page.locator("main tr.row td[role=button]").first();
+      const person = page.locator("main tr.row td[role=button], main .kachel-karte[role=button]").first();
       await expect(person).toBeVisible();
       await person.click();
       const akte = page.getByRole("dialog").first();
