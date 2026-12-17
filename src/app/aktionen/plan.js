@@ -747,6 +747,22 @@ export function aktionenPlan(k) {
           () => melde(ja ? "Zustimmung gespeichert. Die Planung entscheidet." : "Absage gespeichert. Der Tausch findet nicht statt."), () => {});
         mUpd((m) => ({ ...m, anfragen: m.anfragen.map((x) => (x.id === id ? { ...x, partnerAntwort: wunsch } : x)) }), ja ? "Tausch zugestimmt" : "Tausch abgelehnt");
       },
+      /* Die Planung nimmt eine offene Einsatzanfrage („Wer kann einspringen?“) zurück. Zusage und Absage gibt nur die angefragte
+         Person (beantworteEinsatz); „Genehmigen“ und „Ablehnen“ der Anträge passen hier nicht (falscher Text an die Person). */
+      einsatzanfrageZurueckziehen: (id) => {
+        const a0 = (stand().anfragen || []).find((x) => x.id === id);
+        if (!a0 || a0.typ !== "einsatz" || a0.status !== "offen") { melde("Die Anfrage ist inzwischen beantwortet. Nichts geändert."); return; }
+        const wer = `${sitz.person.vorname} ${sitz.person.nachname}`;
+        const jetzt = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin" });
+        mUpd((m) => {
+          const a = m.anfragen.find((x) => x.id === id); if (!a || a.status !== "offen") return m;
+          melde("Einsatzanfrage zurückgezogen.");
+          return { ...m, anfragen: m.anfragen.map((x) => (x.id === id
+            ? { ...x, status: "abgelehnt", antwort: "Von der Planung zurückgezogen", entschieden: jetzt, durch: wer } : x)),
+            nachrichten: [baueMitteilung(m, a.personId, "antragEntschieden", `Einsatzanfrage für ${fKurz(a.von)} zurückgezogen`,
+              "Die Planung hat die Anfrage zurückgezogen. Du musst nichts tun.", "meine"), ...(m.nachrichten || [])].filter(behalten) };
+        }, "Einsatzanfrage zurückgezogen");
+      },
       entscheideAntrag: (id, ja, text, wahl) => {
         /* Erst die letzte Stufe trägt die Abwesenheit ein — nur dann wird nach Einteilungen gefragt. */
         const m0 = stand();
