@@ -159,7 +159,9 @@
    Personen fehlen (oder eine Fachkraft zur Quote der Einheit); nie in einer anderen Einheit, nie über den Bedarf der eigenen. (b) Springerpool nur,
    wo die Einheit sonst unterbesetzt bleibt: im Soll-Modus im letzten Durchgang jeder Stufe, nach den Personen der Einheiten (also vor deren
    Mehrarbeit, nie vor deren Monatssoll), und nur bis zur Netto-Lücke — fehlende Besetzungen der Einheiten abzüglich der Springer ohne
-   Tageszuordnung im selben Dienst. Der Vorschlag schreibt keine Tageszuordnung; welcher Einheit ein Springer am Tag hilft, legt die Planung fest.
+   Tageszuordnung im selben Dienst. Der Vorschlag nennt für jeden Springerdienst die Einheit, deren Lücke er füllt (Ergebnis `tageszuordnungen`:
+   Person, Tag, Einheit; planer-einheit.mjs Regel 3a); die Übernahme schreibt sie als Tageszuordnung mit. `abweichungen` und das Konto `einheiten` des Ergebnisses
+   zeigen den Stand der Einteilungen allein (ohne diese Zuordnungen).
    (c) Fachkraftquote je Einheit: Plätze, die die Quote der Einheit braucht, bleiben Fachkräften vorbehalten; erst im letzten Durchgang darf sie
    auch eine andere Person besetzen (lieber besetzt als leer). (d) Alles Übrige wie bisher und unverändert streng: Einsatzprüfung (ArbZG, Ruhezeit,
    Folgen), Qualifikation, Monatssoll, Takt, Höchstzahl, Kontogrenzen, Tageswünsche (Reihenfolge innerhalb der Gruppen), Reihung der Ersatzsuche.
@@ -193,7 +195,7 @@ import { vorgabePlanwirkung, VORGABEN_PLANARTEN, ueberlangGueltig } from "../vor
 import { mehrarbeitWirksam, MEHRARBEIT } from "../planer-mehrarbeit.mjs";
 import { vertragsstundenMonat } from "../monatssoll.mjs";
 import { kontoGrenzen, diensteBisHart } from "../kontogrenzen.mjs";
-import { einheitenRechner, EINHEIT_PASST } from "./planer-einheit.mjs";
+import { einheitenRechner, EINHEIT_PASST, springerZuordnen } from "./planer-einheit.mjs";
 
 /** Schalter des eigenen Planers: AN seit dem Betreiberauftrag 29./30.11.2026 (erster IONOS-Testrelease, synthetische Testbetriebe), eine
     bewusste Codeänderung dieser Konstante. Er öffnet nur die globale Sperre; je Betrieb gelten weiter Rolle (plan.edit.all), Pause,
@@ -1486,6 +1488,12 @@ export function planeVorschlag(m, ym, opt = {}) {
   const gesetzt = [...ergebnis.eigene.values()].sort((a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : 0)
     || m.dienstarten.findIndex((x) => x.id === a.dienstId) - m.dienstarten.findIndex((x) => x.id === b.dienstId)
     || (String(a.personId) < String(b.personId) ? -1 : String(a.personId) > String(b.personId) ? 1 : 0));
+  /* Einheitenmodus: Tageszuordnung der Springerdienste (planer-einheit.mjs Regel 3a) — die Einheit, deren Lücke der Springer füllt, als
+     eigene Liste `tageszuordnungen` (Reihenfolge wie `gesetzt`; die Form der Einträge in `gesetzt` bleibt). Ohne Springerdienst mit
+     Zuordnung und ohne Einheitenbedarf fehlt das Feld: das Ergebnis ist dann byteweise wie bisher. */
+  const springerZu = eAn ? springerZuordnen(m, qInfo, ER, ergebnis.stand, gesetzt) : null;
+  const tageszuordnungen = springerZu && springerZu.size
+    ? gesetzt.filter((g) => springerZu.has(`${g.personId}|${g.datum}`)).map((g) => ({ personId: g.personId, datum: g.datum, einheitId: springerZu.get(`${g.personId}|${g.datum}`) })) : null;
   /* Ursache offener Stellen ohne Grund (WP-I7 Teil 5, Betreiberentscheidung 26.11.: unerfüllbares Muss ⇒ Stelle offen + Ursache, nie eine
      Einteilung mit Muss-Verletzung): lueckenUrsache (WP-I8, Kennungen und Zahlen, keine Person) auf dem fertigen Stand, nach dem Planen
      (ohne Wirkung auf den Plan). Ein Budget für alle Stellen (luckenursache: höchstens 400 Personenprüfungen) und ein eigenes Budget der
@@ -1541,7 +1549,7 @@ export function planeVorschlag(m, ym, opt = {}) {
     rang: bewertung.rang, nichtBewertet: nichtBewertetAus(bewertung.rang, bewertung.wunsch, bewertung.tageswunsch), verteilung: bewertung.verteilung ? { ...bewertung.verteilung, ausgeglichen } : null,
     ...(bewertung.wunsch ? { wunsch: bewertung.wunsch } : {}), ...(bewertung.tageswunsch ? { tageswunsch: bewertung.tageswunsch } : {}), ...(getauscht ? { getauscht } : {}), ...(tauschAbbruch ? { tauschAbbruch: "rechenaufwand" } : {}),...(nichtImPlan.length ? { vorgabenNichtImPlan: nichtImPlan } : {}), ...(kapazitaet ? { kapazitaet } : {}), ...(mehrarbeitAus ? { mehrarbeit: mehrarbeitAus } : {}),
     /* Bedarf je Einheit (nur im Einheitenmodus): Konto der Einheiten vor dem Vorschlag (soweit der Bestand gerechnet ist) und mit ihm — nur Zahlen. */
-    ...(bewertung.einheiten ? { einheiten: { ...(einheitenVorher ? { vorher: einheitenVorher } : {}), nachher: bewertung.einheiten } } : {}), aufwand: { grenze, verbraucht: grenze - A.rest, ausgeschoepft: A.ausgeschoepft || PB.ausgeschoepft, planbefund: { grenze: pbGrenze, verbraucht: pbGrenze - PB.rest, ausgeschoepft: PB.ausgeschoepft } }, verbessert };
+    ...(bewertung.einheiten ? { einheiten: { ...(einheitenVorher ? { vorher: einheitenVorher } : {}), nachher: bewertung.einheiten } } : {}), ...(tageszuordnungen ? { tageszuordnungen } : {}), aufwand: { grenze, verbraucht: grenze - A.rest, ausgeschoepft: A.ausgeschoepft || PB.ausgeschoepft, planbefund: { grenze: pbGrenze, verbraucht: pbGrenze - PB.rest, ausgeschoepft: PB.ausgeschoepft } }, verbessert };
 }
 
 /* ---------- Betriebsmodus (WP-I7 Teil 5, Betreiberentscheidung 26.11.) ----------

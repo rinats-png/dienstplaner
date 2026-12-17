@@ -32,6 +32,16 @@
    - Rohstand: ein vorhandener Wert in `abweichungen` außer „-“ (auch "" oder null) gilt als belegt; gefilterte Sichten
      (sichtEntwuerfe, sichtIstDaten) sind kein Betriebsstand.
    - Rückgängig stellt nur die gespeicherten Vorwerte genau dieser Schlüssel her und nur, solange sie seitdem unverändert sind.
+   - Tageszuordnung der Springerdienste (Betreiberanordnung „vollständige fachliche Springer-Zuordnung“, planer-einheit.mjs Regel 3a): Nennt
+     der Vorschlag zu einem Eintrag die Einheit, deren Lücke der Springer füllt (`vorschlag.tageszuordnungen[{ personId, datum, einheitId }]`
+     — nie aus der Auswahl gelesen), geht
+     sie im selben Patch als `einsatzbereiche["Person|Tag"]` mit. Geprüft je Eintrag auf dem echten Stand: Form, Einheit mit Bedarf für den
+     Dienst, Person an dem Tag im Springerpool ohne Tageszuordnung, und Regel 1 auf dem Betrieb MIT den Zuordnungen (der Einheit fehlt ohne
+     den Eintrag eine Person oder die Fachkraft zur Quote; nie über den Bedarf) — sonst `einheit-zuordnung` (atomar wie jeder Grund). Der
+     Rückgängig-Datensatz merkt die Einheit (`eintraege[].einheit`); die Rücknahme entfernt die Zuordnung mit dem Dienst und nur, solange
+     sie unverändert steht. Das Protokoll nennt nur die Zahl (`tageszuordnungen`). `kontext.tageszuordnung === false` (Entwurfsweg,
+     planer-aktion.mjs: Tageszuordnungen liegen außerhalb des Entwurfsmodells und gälten sofort) übernimmt die Dienste ohne Zuordnung.
+     Ein Vorschlag ohne `tageszuordnungen` wird wie bisher übernommen (Patch allein `abweichungen`).
 
    Rein und deterministisch: keine Uhr (Zeit aus `kontext.jetzt`, Tagesdatum der Regeln über mitTagesdatum), kein Zufall, keine Ablage;
    die Eingaben werden nie verändert; wirft nie (`{ ok: false, grund }`).
@@ -50,7 +60,8 @@ import { fachkraftQuoteDienste, fachkraftQuoteLuecke } from "./befunde.mjs";
 import { hindernisBefunde, stufeRang } from "./einsatz.mjs";
 import { mitTagesdatum } from "./zeit.mjs";
 import { modulPlananteil } from "../planer-modulfelder.mjs";   // W106: Randmodul ohne Importe
-import { einheitenRechner, EINHEIT_PASST } from "./planer-einheit.mjs";
+import { einheitenRechner, EINHEIT_PASST, mitZuordnungen, zuordnungPasst } from "./planer-einheit.mjs";
+import { einsatzZurechnungAm } from "./bereich.mjs";
 
 /* Opus-Nacharbeit W71 (1): Schichtmodellfelder, die der Planer nicht braucht — der Nachweis des Wirkungsbeginns
    (schichtmodell-sperre.mjs, NACHWEIS_FELD: wer mit Rolle, wann). Gilt an BEIDEN Stellen gemeinsam: in der Basis des Vorschlags
@@ -88,6 +99,9 @@ const tagImMonat = (d, ym) => {
 const zeitraumVon = (ym) => ({ von: `${ym}-01`, bis: `${ym}-${pad(dim_(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1))}` });
 /** Kennung einer Person oder eines Dienstes: Text oder ganze Zahl, ohne Trenner „|“. */
 const kennungOk = (x) => (typeof x === "string" && x.length > 0 && x.length <= 80 && !x.includes("|")) || (typeof x === "number" && Number.isInteger(x));
+
+/** Kennung einer Einheit in einer Tageszuordnung: Text, nie der Marker der Schichtsicht („~…“, einsatzbereiche.mjs). */
+const einheitKennungOk = (x) => typeof x === "string" && x.length > 0 && x.length <= 120 && !x.startsWith("~");
 
 /** Stabile JSON-Form (Schlüssel sortiert), Grundlage des Fingerprints. */
 function stabil(x) {
@@ -338,8 +352,20 @@ function auswahlLesen(ym, vorschlag, auswahl) {
   if (!Array.isArray(auswahl)) return { grund: "auswahl-ungueltig" };
   if (!auswahl.length) return { grund: "auswahl-leer" };
   if (auswahl.length > UEBERNAHME_GRENZE.eintraege || vorschlag.gesetzt.length > UEBERNAHME_GRENZE.eintraege) return { grund: "auswahl-zu-gross" };
-  const imVorschlag = new Set();
-  for (const g of vorschlag.gesetzt) if (istObjekt(g) && kennungOk(g.personId) && kennungOk(g.dienstId) && tagImMonat(g.datum, ym)) imVorschlag.add(`${g.personId}|${g.datum}|${g.dienstId}`);
+  const imVorschlag = new Map();
+  for (const g of vorschlag.gesetzt) if (istObjekt(g) && kennungOk(g.personId) && kennungOk(g.dienstId) && tagImMonat(g.datum, ym)) imVorschlag.set(`${g.personId}|${g.datum}|${g.dienstId}`, g);
+  /* Tageszuordnungen des Vorschlags (Kopf): je Schlüssel die genannte Einheit, roh — die Prüfung urteilt je Eintrag. Eine Zuordnung zu
+     einem Schlüssel, den der Vorschlag nicht setzt, oder eine doppelte macht den Vorschlag ungültig. */
+  const zuV = new Map();
+  if (hat(vorschlag, "tageszuordnungen")) {
+    if (!Array.isArray(vorschlag.tageszuordnungen) || vorschlag.tageszuordnungen.length > vorschlag.gesetzt.length) return { grund: "vorschlag-ungueltig" };
+    const gesetztSchl = new Set([...imVorschlag.values()].map((g) => `${g.personId}|${g.datum}`));
+    for (const z of vorschlag.tageszuordnungen) {
+      const k = istObjekt(z) ? `${z.personId}|${z.datum}` : "";
+      if (!gesetztSchl.has(k) || zuV.has(k)) return { grund: "vorschlag-ungueltig" };
+      zuV.set(k, z.einheitId);
+    }
+  }
   const schl = new Set(), eintraege = [];
   for (const a of auswahl) {
     if (!istObjekt(a) || !kennungOk(a.personId) || !kennungOk(a.dienstId) || !tagImMonat(a.datum, ym)) return { grund: "auswahl-ungueltig" };
@@ -347,7 +373,8 @@ function auswahlLesen(ym, vorschlag, auswahl) {
     if (schl.has(k)) return { grund: "auswahl-doppelt" };
     if (!imVorschlag.has(`${k}|${a.dienstId}`)) return { grund: "auswahl-nicht-im-vorschlag" };
     schl.add(k);
-    eintraege.push({ personId: a.personId, datum: a.datum, dienstId: a.dienstId, schluessel: k });
+    /* Die Einheit der Tageszuordnung kommt allein aus dem Vorschlag (am Server gehalten), nie aus der Auswahl. */
+    eintraege.push({ personId: a.personId, datum: a.datum, dienstId: a.dienstId, schluessel: k, ...(zuV.has(k) ? { einheitId: zuV.get(k) } : {}) });
   }
   return { eintraege };
 }
@@ -357,7 +384,7 @@ function auswahlLesen(ym, vorschlag, auswahl) {
  * Anheftungen lesbar, bereits übernommen, Basis-Fingerprint, je Eintrag auf dem echten aktuellen Stand, Nachprüfung der ganzen Auswahl.
  * @param {any} m aktueller Betrieb @param {string} ym @param {any} vorschlag Ergebnis des Planers mit `basis`
  * @param {{ personId: any, datum: string, dienstId: any }[]} auswahl Teilmenge von vorschlag.gesetzt
- * @param {{ rolle: string, demo?: boolean, jetzt: string, freigabe?: boolean, bestaetigt?: boolean }} kontext
+ * @param {{ rolle: string, demo?: boolean, jetzt: string, freigabe?: boolean, bestaetigt?: boolean, tageszuordnung?: boolean }} kontext
  * @returns {{ ok: true, eintraege: any[], vorwerte: Record<string, string | null> } | { ok: false, grund: string, abgelehnt?: { index: number, grund: string, regeln?: string[] }[] }}
  */
 export function uebernahmePruefen(m, ym, vorschlag, auswahl, kontext) {
@@ -382,13 +409,29 @@ export function uebernahmePruefen(m, ym, vorschlag, auswahl, kontext) {
       /* Stand mit der ganzen Auswahl (nur die gewählten Schlüssel ändern sich). */
       const neuAb = { ...ab };
       for (const e of a.eintraege) neuAb[e.schluessel] = e.dienstId;
-      const stand = { ...m, abweichungen: neuAb };
       const budget = neuesVorgabenBudget();
       const opt = { vorgabenBudget: budget, vorgabenAutomatisch: true };
       const quoteInfo = fachkraftQuoteDienste(m);
       /* Bedarf je Einheit (planer-einheit.mjs): dieselbe Rechnung wie im Planer; ohne Einheitenbedarf aus. */
       /** @type {any} */
-      const einheiten = einheitenRechner(m, quoteInfo);
+      const einheitenBasis = einheitenRechner(m, quoteInfo);
+      /* Tageszuordnung der Springerdienste (Kopf): zuerst je Eintrag Form, Einheit und Person — nur was das besteht, geht in den Betrieb
+         MIT den Zuordnungen (`mZ`); darauf laufen alle weiteren Prüfungen (der Stand, der geschrieben wird). Ohne Zuordnung ist `mZ` = `m`. */
+      const mitZuordnung = kontext.tageszuordnung !== false;
+      const zuFalsch = new Set(), zu = new Map();
+      const bestandZu = istObjekt(m.einsatzbereiche) ? m.einsatzbereiche : {};
+      if (mitZuordnung) a.eintraege.forEach((e, index) => {
+        if (!hat(e, "einheitId")) return;
+        const p = m.personen.find((x) => x && x.id === e.personId);
+        const z = p ? einsatzZurechnungAm(m, p, e.datum) : null;
+        const gut = einheitKennungOk(e.einheitId) && einheitenBasis.an === true && einheitenBasis.einheiten.includes(e.einheitId) && einheitenBasis.traegt(e.dienstId, e.datum)
+          && !!z && z.einheit === null && z.art === "pool" && !hat(bestandZu, e.schluessel);
+        if (gut) zu.set(e.schluessel, e.einheitId); else zuFalsch.add(index);
+      });
+      const mZ = zu.size ? mitZuordnungen(m, zu) : m;
+      /** @type {any} */
+      const einheiten = zu.size ? einheitenRechner(mZ, quoteInfo) : einheitenBasis;
+      const stand = { ...mZ, abweichungen: neuAb };
       /** Besteht ohne diesen Eintrag eine Lücke in der Einheit der Person (Springer: Netto-Lücke der Einheiten)? */
       const einheitLuecke = (ohne, p, d, da) => { if (!einheiten.an) return false; const k = einheiten.passt(ohne, p, d, da.id, 1, true, false); return k === EINHEIT_PASST.einheit || k === EINHEIT_PASST.pool; };
       const ohneAb = { ...neuAb };
@@ -411,7 +454,9 @@ export function uebernahmePruefen(m, ym, vorschlag, auswahl, kontext) {
            zurückgesetzt und am Ende der Runde wieder auf die Auswahl gestellt. Das Standobjekt ist je Eintrag neu (eigener Zwischenspeicher). */
         if (hat(ab, e.schluessel)) ohneAb[e.schluessel] = ab[e.schluessel]; else delete ohneAb[e.schluessel];
         try {
-          const ohne = { ...m, abweichungen: ohneAb };
+          const ohne = { ...mZ, abweichungen: ohneAb };
+          /* Tageszuordnung: Regel 1 für die Einheit des Vorschlags (der Einheit fehlt ohne diesen Eintrag jemand; nie über den Bedarf). */
+          if (zuFalsch.has(index) || (zu.has(e.schluessel) && !zuordnungPasst(einheiten, ohne, p, e.datum, da.id))) return weg("einheit-zuordnung");
           const b = besetzung(ohne, e.datum)[da.id];
           /* Fachkraftquote (nur mit wirkendem Modul): fehlt ohne diesen Eintrag eine Fachkraft zur Quote, besteht die Lücke auch bei voller Kopfzahl. */
           /* Bedarf je Einheit: die Lücke kann auch nur in der Einheit der Person bestehen (betriebsweit ist die Kopfzahl dann erreicht, weil ein
@@ -423,9 +468,9 @@ export function uebernahmePruefen(m, ym, vorschlag, auswahl, kontext) {
       });
       if (abgelehnt.length) return nein("eintrag-abgelehnt", { abgelehnt });
       /* Nachprüfung des Planers über die ganze Auswahl (Bestandspersonen/Posten, Vorwärts, Planbefunde, Anheften). */
-      const n = nachpruefen(m, stand, a.eintraege.map(({ personId, datum, dienstId }) => ({ personId, datum, dienstId })), neuesVorgabenBudget());
+      const n = nachpruefen(mZ, stand, a.eintraege.map(({ personId, datum, dienstId }) => ({ personId, datum, dienstId })), neuesVorgabenBudget());
       if (!n.durch) return nein("nachpruefung-nicht-bestanden", { abgelehnt: [] });
-      return { ok: true, eintraege: a.eintraege.map(({ personId, datum, dienstId }) => ({ personId, datum, dienstId })), vorwerte };
+      return { ok: true, eintraege: a.eintraege.map(({ personId, datum, dienstId, schluessel }) => ({ personId, datum, dienstId, ...(zu.has(schluessel) ? { einheitId: zu.get(schluessel) } : {}) })), vorwerte };
     });
   } catch {
     return nein("pruefung-fehlgeschlagen");
@@ -440,7 +485,7 @@ const zeitText = (t) => t.toLocaleString("de-DE", { timeZone: "Europe/Berlin" })
 /**
  * Wendet eine geprüfte Übernahme an — als Daten. Verlangt die ausdrückliche Bestätigung eines Menschen (`kontext.bestaetigt === true`),
  * auch im Modus „automatisch“. Rein; wirft nie; die Eingaben bleiben unverändert.
- * @returns {{ ok: true, patch: { abweichungen: Record<string, any> }, rueckgaengig: any, protokoll: any, aenderungen: any[], mitteilungen: any }
+ * @returns {{ ok: true, patch: { abweichungen: Record<string, any>, einsatzbereiche?: Record<string, any> }, rueckgaengig: any, protokoll: any, aenderungen: any[], mitteilungen: any }
  *   | { ok: false, grund: string, abgelehnt?: any[] }}
  */
 export function uebernahmeAnwenden(m, ym, vorschlag, auswahl, kontext) {
@@ -452,23 +497,31 @@ export function uebernahmeAnwenden(m, ym, vorschlag, auswahl, kontext) {
     if (!p.ok) return p;
     const t = zeitAus(kontext);
     const heute = betriebstag(t);
+    /** @type {{ abweichungen: Record<string, any>, einsatzbereiche?: Record<string, any> }} */
     const patch = { abweichungen: {} };
     const eintraege = [];
     const aenderungen = [];
+    /* Tageszuordnungen der Springerdienste (Kopf): nur, was die Prüfung bestätigt hat; ohne sie bleibt der Patch bei `abweichungen`. */
+    /** @type {Record<string, any>} */
+    const zuordnung = {};
     for (const e of p.eintraege) {
       const k = `${e.personId}|${e.datum}`;
       patch.abweichungen[k] = e.dienstId;
-      eintraege.push({ schluessel: k, vorher: p.vorwerte[k], nachher: e.dienstId });
+      if (hat(e, "einheitId")) zuordnung[k] = e.einheitId;
+      eintraege.push({ schluessel: k, vorher: p.vorwerte[k], nachher: e.dienstId, ...(hat(e, "einheitId") ? { einheit: e.einheitId } : {}) });
       aenderungen.push({ id: kennung("c-pu-", vorschlag.basis, kontext.jetzt, k, String(e.dienstId)), personId: e.personId, datum: e.datum, von: "-", nach: e.dienstId,
         zeit: zeitText(t), vorlauf: between(heute, e.datum), quelle: "planer" });
     }
+    const zuordnungen = Object.keys(zuordnung).length;
+    if (zuordnungen) patch.einsatzbereiche = zuordnung;
     const tage = p.eintraege.map((e) => e.datum).sort();
     const personen = new Set(p.eintraege.map((e) => String(e.personId)));
     return {
       ok: true,
       patch,
       rueckgaengig: { art: "planer-uebernahme", ym, basis: vorschlag.basis, am: kontext.jetzt, eintraege },
-      protokoll: { modul: "planer", art: UEBERNAHME_PROTOKOLL.uebernommen, am: kontext.jetzt, von: kontext.rolle, anzahl: eintraege.length, zeitraum: { von: tage[0], bis: tage[tage.length - 1] } },
+      protokoll: { modul: "planer", art: UEBERNAHME_PROTOKOLL.uebernommen, am: kontext.jetzt, von: kontext.rolle, anzahl: eintraege.length, zeitraum: { von: tage[0], bis: tage[tage.length - 1] },
+        ...(zuordnungen ? { tageszuordnungen: zuordnungen } : {}) },
       aenderungen,
       /* Nur ein Hinweis als Daten: ob Beschäftigte benachrichtigt werden, entscheidet der Betreiber (offen); hier wird nichts verschickt. */
       mitteilungen: { versandt: false, planFreigegeben: freigegebeneMonate(m).has(ym), betroffenePersonen: personen.size },
@@ -498,6 +551,7 @@ function rueckLesen(ym, r) {
     if (!istObjekt(e) || !schluesselOk(e.schluessel, ym) || schl.has(e.schluessel)) return null;
     if (!(e.vorher === null || e.vorher === "-")) return null;
     if (!kennungOk(e.nachher) || e.nachher === "-") return null;
+    if (hat(e, "einheit") && !einheitKennungOk(e.einheit)) return null;
     schl.add(e.schluessel);
   }
   return r.eintraege;
@@ -519,14 +573,17 @@ export function rueckgaengigPruefen(m, ym, rueckgaengig, kontext) {
     const ab = m.abweichungen;
     const jetzt = (k) => (hat(ab, k) ? ab[k] : null);
     if (eintraege.every((e) => jetzt(e.schluessel) === e.vorher)) return nein("bereits-rueckgaengig");
+    /* Tageszuordnung der Übernahme (`einheit`): zurückgenommen wird sie nur, solange genau sie noch steht. */
+    const zu = istObjekt(m.einsatzbereiche) ? m.einsatzbereiche : {};
     const abgelehnt = [];
     eintraege.forEach((e, index) => {
       if (vergangen(e.schluessel.slice(-10), kontext)) abgelehnt.push({ index, grund: "vergangen" });
       else if (jetzt(e.schluessel) !== e.nachher) abgelehnt.push({ index, grund: "seit-uebernahme-geaendert" });
+      else if (hat(e, "einheit") && !(hat(zu, e.schluessel) && zu[e.schluessel] === e.einheit)) abgelehnt.push({ index, grund: "seit-uebernahme-geaendert" });
       else if (anh.aktiv.has(e.schluessel)) abgelehnt.push({ index, grund: "angeheftet" });
     });
     if (abgelehnt.length) return nein("eintrag-abgelehnt", { abgelehnt });
-    return { ok: true, eintraege: eintraege.map((e) => ({ schluessel: e.schluessel, vorher: e.vorher, nachher: e.nachher })) };
+    return { ok: true, eintraege: eintraege.map((e) => ({ schluessel: e.schluessel, vorher: e.vorher, nachher: e.nachher, ...(hat(e, "einheit") ? { einheit: e.einheit } : {}) })) };
   } catch {
     return nein("pruefung-fehlgeschlagen");
   }
@@ -534,7 +591,7 @@ export function rueckgaengigPruefen(m, ym, rueckgaengig, kontext) {
 
 /**
  * Macht eine Übernahme rückgängig — als Daten (Patch: Vorwert oder null = Schlüssel entfernen). Verlangt die Bestätigung.
- * @returns {{ ok: true, patch: { abweichungen: Record<string, any> }, protokoll: any, aenderungen: any[] } | { ok: false, grund: string, abgelehnt?: any[] }}
+ * @returns {{ ok: true, patch: { abweichungen: Record<string, any>, einsatzbereiche?: Record<string, any> }, protokoll: any, aenderungen: any[] } | { ok: false, grund: string, abgelehnt?: any[] }}
  */
 export function rueckgaengigAnwenden(m, ym, rueckgaengig, kontext) {
   try {
@@ -544,10 +601,14 @@ export function rueckgaengigAnwenden(m, ym, rueckgaengig, kontext) {
     if (!p.ok) return p;
     const t = zeitAus(kontext);
     const heute = betriebstag(t);
+    /** @type {{ abweichungen: Record<string, any>, einsatzbereiche?: Record<string, any> }} */
     const patch = { abweichungen: {} };
     const aenderungen = [];
+    /** @type {Record<string, any>} */
+    const zuordnung = {};
     for (const e of p.eintraege) {
       patch.abweichungen[e.schluessel] = e.vorher;
+      if (hat(e, "einheit")) zuordnung[e.schluessel] = null;
       const i = e.schluessel.lastIndexOf("|");
       const datum = e.schluessel.slice(i + 1);
       const roh = e.schluessel.slice(0, i);
@@ -555,9 +616,12 @@ export function rueckgaengigAnwenden(m, ym, rueckgaengig, kontext) {
       aenderungen.push({ id: kennung("c-pr-", rueckgaengig.basis || "", kontext.jetzt, e.schluessel), personId: person, datum, von: e.nachher, nach: e.vorher === null ? "-" : e.vorher,
         zeit: zeitText(t), vorlauf: between(heute, datum), quelle: "planer-rueckgaengig" });
     }
+    const zuordnungen = Object.keys(zuordnung).length;
+    if (zuordnungen) patch.einsatzbereiche = zuordnung;
     const tage = p.eintraege.map((e) => e.schluessel.slice(-10)).sort();
     return { ok: true, patch,
-      protokoll: { modul: "planer", art: UEBERNAHME_PROTOKOLL.rueckgaengig, am: kontext.jetzt, von: kontext.rolle, anzahl: p.eintraege.length, zeitraum: { von: tage[0], bis: tage[tage.length - 1] } },
+      protokoll: { modul: "planer", art: UEBERNAHME_PROTOKOLL.rueckgaengig, am: kontext.jetzt, von: kontext.rolle, anzahl: p.eintraege.length, zeitraum: { von: tage[0], bis: tage[tage.length - 1] },
+        ...(zuordnungen ? { tageszuordnungen: zuordnungen } : {}) },
       aenderungen };
   } catch {
     return nein("anwendung-fehlgeschlagen");
@@ -757,22 +821,38 @@ export function ersetzenRueckgaengigAnwenden(m, ym, satz, kontext, o) {
  * Wendet einen Patch auf eine KOPIE an: nur die genannten Schlüssel von `abweichungen` (null = entfernen), alles andere unverändert
  * (nie Komplettüberschreiben). Für Prüfungen und den späteren Schreibweg (eigene Server-Aktion). Rein; wirft nie. Schlüssel nur in der
  * Form „Person|JJJJ-MM-TT“ (keine Prototyp-Namen), Werte nur Kennung, „-“ oder null; sonst wird nichts angewendet.
- * @param {any} m @param {{ abweichungen: Record<string, any> }} patch
+ * Wahlweise `einsatzbereiche` (Tageszuordnung der Springerdienste, Kopf): nur zu Schlüsseln, die derselbe Patch in `abweichungen` nennt;
+ * Wert null (entfernen) oder die Kennung einer Einheit des Betriebs, die nicht der Springerpool ist. Kein weiteres Feld.
+ * @param {any} m @param {{ abweichungen: Record<string, any>, einsatzbereiche?: Record<string, any> }} patch
  * @returns {{ ok: true, mandant: any } | { ok: false, grund: string }}
  */
 export function patchAnwenden(m, patch) {
   try {
     if (!istObjekt(m) || !istObjekt(m.abweichungen)) return nein("betrieb-ungueltig");
-    if (!istObjekt(patch) || !istObjekt(patch.abweichungen) || Object.keys(patch).some((k) => k !== "abweichungen")) return nein("patch-ungueltig");
+    if (!istObjekt(patch) || !istObjekt(patch.abweichungen) || Object.keys(patch).some((k) => k !== "abweichungen" && k !== "einsatzbereiche")) return nein("patch-ungueltig");
     const e = Object.entries(patch.abweichungen);
     if (!e.length || e.length > UEBERNAHME_GRENZE.eintraege) return nein("patch-ungueltig");
     for (const [k, w] of e) if (!schluesselOk(k) || !(w === null || kennungOk(w))) return nein("patch-ungueltig");
+    /** @type {[string, any][]} */
+    let z = [];
+    if (hat(patch, "einsatzbereiche")) {
+      if (!istObjekt(patch.einsatzbereiche) || (hat(m, "einsatzbereiche") && !istObjekt(m.einsatzbereiche))) return nein("patch-ungueltig");
+      z = Object.entries(patch.einsatzbereiche);
+      const einheiten = new Set((Array.isArray(m.einheiten) ? m.einheiten : []).filter((x) => istObjekt(x) && x.pool !== true).map((x) => x.id));
+      for (const [k, w] of z) if (!schluesselOk(k) || !hat(patch.abweichungen, k) || !(w === null || (einheitKennungOk(w) && einheiten.has(w)))) return nein("patch-ungueltig");
+    }
     const ab = { ...m.abweichungen };
     for (const [k, w] of e) {
       if (w === null) delete ab[k];
       else Object.defineProperty(ab, k, { value: w, enumerable: true, writable: true, configurable: true });
     }
-    return { ok: true, mandant: { ...m, abweichungen: ab } };
+    if (!z.length) return { ok: true, mandant: { ...m, abweichungen: ab } };
+    const zu = { ...(istObjekt(m.einsatzbereiche) ? m.einsatzbereiche : {}) };
+    for (const [k, w] of z) {
+      if (w === null) delete zu[k];
+      else Object.defineProperty(zu, k, { value: w, enumerable: true, writable: true, configurable: true });
+    }
+    return { ok: true, mandant: { ...m, abweichungen: ab, einsatzbereiche: zu } };
   } catch {
     return nein("patch-ungueltig");
   }

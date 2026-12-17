@@ -17,10 +17,14 @@
    2. Springerpool nur, wo die Einheit sonst unterbesetzt bleibt: Personen ohne Einsatzbereich (Springerpool, ohne Zugehörigkeit) kommen erst
       in Frage, wenn der Aufrufer es freigibt (`pool`; der Planer: am Ende jeder Stufe, nach den Personen der Einheiten) und nur, solange die
       Einheiten zusammen mehr Lücken haben, als schon Springer ohne Tageszuordnung in diesem Dienst stehen.
-   3. Springer ohne Tageszuordnung zählen in keiner Einheit (bereich.mjs). Der Planer schreibt keine Tageszuordnung (`einsatzbereiche` liegt
-      außerhalb des Vorschlags; die Übernahme schreibt allein `abweichungen`). Gerechnet wird deshalb mit der NETTO-Lücke: fehlende
-      Besetzungen aller Einheiten des Diensts abzüglich der Springer ohne Tageszuordnung im selben Dienst. Welcher Einheit ein Springer am
-      Tag hilft, legt die Planung oder Schichtverantwortung mit der Tageszuordnung fest; bis dahin weist die Bereichsansicht die Lücke aus.
+   3. Springer ohne Tageszuordnung zählen in keiner Einheit (bereich.mjs). Gerechnet wird deshalb mit der NETTO-Lücke: fehlende Besetzungen
+      aller Einheiten des Diensts abzüglich der Springer ohne Tageszuordnung im selben Dienst.
+   3a. Tageszuordnung der Springerdienste (Betreiberanordnung „vollständige fachliche Springer-Zuordnung“, `springerZuordnen`): Der Vorschlag
+      nennt für jeden Springerdienst, den er setzt, die Einheit, deren Lücke der Springer füllt (Ergebnis `tageszuordnungen`) — die Einheit mit der
+      größten Lücke zuerst, eine Fachkraft dorthin, wo die Quote sie braucht, nie über den Bedarf. Die Übernahme schreibt diese Zuordnung
+      im selben Patch als Tageszuordnung (`einsatzbereiche`, planer-uebernahme.mjs) und prüft sie mit Regel 1 („Person der Einheit, solange
+      dort jemand fehlt“). Springer des Bestands ohne Tageszuordnung bleiben, wie sie sind (sie ordnet weiter die Planung oder
+      Schichtverantwortung zu); findet ein Springerdienst des Vorschlags keine Einheit mit Lücke, bleibt er ohne Zuordnung.
    4. Fachkraftquote je Einheit (nur mit wirkender Quote, befunde.mjs fachkraftQuoteDienste; Rechnung wie fachkraftQuoteLuecke): gebraucht
       werden je Einheit aufrunden(Bedarf × Quote) Fachkräfte. Solange die offenen Plätze einer Einheit nicht mehr sind als die dafür noch
       fehlenden Fachkräfte, sind sie Fachkräften vorbehalten (`fkReserve`; der Planer hebt das in der letzten Stufe auf — lieber besetzt als
@@ -180,5 +184,94 @@ export function einheitenRechner(m, qInfo = new Map()) {
     for (const [k, v] of a) if (!k.startsWith(vorn)) n.set(k, v);
     LAGE.set(neu, n);
   };
-  return { an: true, einheiten: eids, traegt, lage, offen, passt, fkVor, tagWert, konto, erben };
+  return { an: true, einheiten: eids, traegt, lage, offen, passt, fkVor, tagWert, konto, erben, zurechnung: zu, istFk: fk };
+}
+
+/**
+ * Tageszuordnung der Springerdienste eines Vorschlags (Regel 3a). `stand` enthält die Einteilungen `eintraege` schon. Je getragenem Dienst und
+ * Tag gehen die Springer ohne Tageszuordnung unter den Einträgen der Reihe nach in die Einheit mit der größten Lücke (bei Gleichstand in der
+ * Reihenfolge der Einheiten); mit wirkender Quote zuerst die Fachkräfte, dorthin, wo bis zur Quote des Bedarfs noch eine fehlt, und die
+ * anderen zuerst auf Plätze, die die Quote nicht braucht. Bei voller Kopfzahl geht eine Fachkraft in die Einheit, deren Quote verfehlt ist.
+ * Danach gilt jede Zuordnung nur, wenn sie Regel 1 besteht — dieselbe Prüfung wie in der Übernahme (`zuordnungPasst` auf dem Betrieb MIT
+ * den Zuordnungen und dem Stand OHNE den Eintrag); was sie nicht besteht, bleibt ohne Zuordnung.
+ * Rein und deterministisch; Eingaben bleiben unverändert. Ergebnis nur Schlüssel „Person|Tag“ → Einheit.
+ * @param {any} m Betrieb des Rechners @param {Map<any, { quote: number, quals: string[] }>} qInfo wirkende Quoten
+ * @param {any} R einheitenRechner(m, qInfo) @param {any} stand Stand mit den Einteilungen
+ * @param {{ personId: any, datum: string, dienstId: any }[]} eintraege gesetzte Einteilungen
+ * @returns {Map<string, string>}
+ */
+export function springerZuordnen(m, qInfo, R, stand, eintraege) {
+  /** @type {Map<string, string>} */
+  const aus = new Map();
+  if (!R || R.an !== true || !Array.isArray(eintraege) || !eintraege.length) return aus;
+  const person = new Map(m.personen.map((p) => [p.id, p]));
+  /** @type {Map<string, { d: string, daId: any, liste: { g: any, p: any, istFk: boolean }[] }>} */
+  const gruppen = new Map();
+  for (const g of eintraege) {
+    const p = person.get(g.personId);
+    if (!p || !R.traegt(g.dienstId, g.datum)) continue;
+    const z = R.zurechnung(p, g.datum);
+    if (z.einheit !== null || z.art !== "pool") continue;
+    const k = `${g.datum}|${g.dienstId}`;
+    let G = gruppen.get(k);
+    if (!G) { G = { d: g.datum, daId: g.dienstId, liste: [] }; gruppen.set(k, G); }
+    G.liste.push({ g, p, istFk: R.istFk(p, g.dienstId) });
+  }
+  if (!gruppen.size) return aus;
+  for (const G of gruppen.values()) {
+    const L = R.lage(stand, G.d, G.daId);
+    if (!L) continue;
+    const rest = [...L.e].map(([eid, u]) => ({ eid, kopf: Math.max(0, u.soll - u.anzahl), fk: u.fkSoll, quote: u.fkIst }));
+    /** Die erste Einheit mit dem größten Wert über 0 (Reihenfolge der Einheiten bei Gleichstand). */
+    const groesste = (wert) => { let b = null, bw = 0; for (const x of rest) { const w = wert(x); if (w > bw) { b = x; bw = w; } } return b; };
+    const reihe = L.quote ? [...G.liste.filter((x) => x.istFk), ...G.liste.filter((x) => !x.istFk)] : G.liste;
+    for (const x of reihe) {
+      const ziel = x.istFk
+        ? groesste((r) => (r.kopf > 0 && r.fk > 0 ? r.kopf : 0)) || groesste((r) => r.kopf) || groesste((r) => r.quote)
+        : groesste((r) => r.kopf - r.fk) || groesste((r) => r.kopf);
+      if (!ziel) continue;
+      if (ziel.kopf > 0) ziel.kopf--;
+      if (x.istFk) { if (ziel.fk > 0) ziel.fk--; if (ziel.quote > 0) ziel.quote--; }
+      aus.set(`${x.g.personId}|${x.g.datum}`, ziel.eid);
+    }
+  }
+  if (!aus.size) return aus;
+  /* Gegenprobe mit Regel 1, bis nichts mehr fällt (eine gefallene Zuordnung macht den Springer wieder „ohne Tageszuordnung“ — er deckt dann
+     eine Lücke netto, das kann eine andere Zuordnung desselben Diensts kippen). In aller Regel ein Durchgang ohne Abgang. */
+  const eintrag = new Map(eintraege.map((g) => [`${g.personId}|${g.datum}`, g]));
+  for (let runde = 0; runde < 8 && aus.size; runde++) {
+    const mZ = mitZuordnungen(m, aus);
+    const RZ = einheitenRechner(mZ, qInfo);
+    const ab = { ...stand.abweichungen };
+    const weg = [];
+    for (const k of aus.keys()) {
+      const g = eintrag.get(k), vor = ab[k];
+      ab[k] = "-";
+      if (!zuordnungPasst(RZ, { ...mZ, abweichungen: ab }, person.get(g.personId), g.datum, g.dienstId)) weg.push(k);
+      ab[k] = vor;
+    }
+    if (!weg.length) break;
+    for (const k of weg) aus.delete(k);
+  }
+  return aus;
+}
+
+/**
+ * Der Betrieb mit zusätzlichen Tageszuordnungen (Kopie; `einsatzbereiche` des Betriebs bleibt unverändert).
+ * @param {any} m @param {Map<string, string> | Record<string, string>} zu „Person|Tag“ → Einheit
+ */
+export function mitZuordnungen(m, zu) {
+  const e = { ...(m.einsatzbereiche && typeof m.einsatzbereiche === "object" && !Array.isArray(m.einsatzbereiche) ? m.einsatzbereiche : {}) };
+  for (const [k, v] of zu instanceof Map ? zu : Object.entries(zu)) Object.defineProperty(e, k, { value: v, enumerable: true, writable: true, configurable: true });
+  return { ...m, einsatzbereiche: e };
+}
+
+/**
+ * Besteht die Tageszuordnung eines Springerdiensts Regel 1? `RZ` ist der Rechner des Betriebs MIT den Zuordnungen (die Person zählt an dem
+ * Tag in ihrer Einheit), `ohne` der Stand ohne diesen Dienst: Der Einheit fehlt dann eine Person (oder, bei voller Kopfzahl, die Fachkraft
+ * zur Quote). Gemeinsame Prüfung von Planer (springerZuordnen) und Übernahme (planer-uebernahme.mjs).
+ * @param {any} RZ @param {any} ohne @param {any} p @param {string} d @param {any} daId
+ */
+export function zuordnungPasst(RZ, ohne, p, d, daId) {
+  return !!RZ && RZ.an === true && !!p && RZ.passt(ohne, p, d, daId, 1, true, false) === EINHEIT_PASST.einheit;
 }
