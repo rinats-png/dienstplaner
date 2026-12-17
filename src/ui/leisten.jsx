@@ -9,7 +9,7 @@ import { NUM, lesbar } from "./thema.js";
 import { zahl, zeitText } from "../lib/format.js";
 import { anzahlWort } from "../lib/rollen.js";
 import { Icon } from "../gestalt/icons.jsx";
-import { useVerwerfSchutz } from "./dialogfokus.js";
+import { useVerwerfSchutz, merkeStelle, ersatzFokus } from "./dialogfokus.js";
 import { VerwerfFrage } from "../ansichten/fenster.jsx";
 
 /** Die Auswahl selbst. Gibt `null` zurück, wenn es nichts zu wählen gibt. */
@@ -135,7 +135,8 @@ export function Sheet({ open, onClose, titel, children, width = 700, erledigt = 
   /* ANW-T03-1 (B1): Der Auslöser wird beim Darstellen festgehalten, vor den Effekten der Kinder — die Leiste im Blatt
      darf ihn nicht ersetzen (sonst ginge der Fokus beim Schließen an sie statt zurück zum Auslöser). */
   const warOffen = useRef(false);
-  if (open && !warOffen.current && typeof document !== "undefined") vorher.current = document.activeElement;
+  const spurVorher = useRef(null);
+  if (open && !warOffen.current && typeof document !== "undefined") { vorher.current = document.activeElement; spurVorher.current = merkeStelle(vorher.current); }
   warOffen.current = !!open;
 
   /* Fokus führen.
@@ -201,6 +202,7 @@ export function Sheet({ open, onClose, titel, children, width = 700, erledigt = 
          am Seitenanfang und man sucht sich zurück. */
       const z = vorher.current;
       if (z && typeof z.focus === "function" && document.contains(z)) z.focus();
+      if (!z || z === document.body || document.activeElement !== z) ersatzFokus(spurVorher.current, knoten);   // der Auslöser wurde beim Neuzeichnen ersetzt: gleiche Stelle, sonst das oberste offene Blatt
       window.dispatchEvent(new Event(BLATT_ZU));   // ANW-T03-1: die Leiste „Nicht gespeichert“ meldet sich danach
     };
   }, [open, nurKnopf]);

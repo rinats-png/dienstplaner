@@ -282,6 +282,7 @@
     "pruefung:zeit-f-serveruhr": "vitest run pruefungen/zeit-f-serveruhr.test.js --maxWorkers=1",
     "pruefung:wcag-wp40": "vitest run pruefungen/wcag-wp40.test.js",
     "pruefung:telefon-messung": "vitest run pruefungen/telefon-messung.test.js",
+    "pruefung:bedienbarkeit-messung": "vitest run pruefungen/bedienbarkeit-messung.test.js",
     "pruefung:objektbericht-dienstzeit": "vitest run pruefungen/objektbericht-dienstzeit.test.js pruefungen/objektbericht-ausgabe.test.js pruefungen/objektbericht-endpunkt.test.js",
     "pruefung:zeit-e": "vitest run pruefungen/rechnen-randfaelle.test.js pruefungen/zeit-e-zuschlaege-dst.test.js pruefungen/zuschlaege-ist-5b.test.js pruefungen/zeit-matrix-schliessen.test.js pruefungen/zeit-d-client-hinweise.test.js",
     "pruefung:qs-zeitbasis": "vitest run pruefungen/qs-b8-zeitbasis.test.js pruefungen/qs-b8-dienstsuche.test.js",
