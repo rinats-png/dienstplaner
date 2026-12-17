@@ -1,16 +1,18 @@
 # Urlaubsverfall: Stand und Voraussetzungen (Stabilisierung, 15.12.2026)
 
-Sachliche Beschreibung des Ist-Stands im Code (Stand `stabil/p0-2026-12-14`). Keine Rechtsberatung, keine Aktivierung, keine
-Änderung des Verhaltens. Die Feststellung eines Verfalls bleibt abgeschaltet, bis der Betreiber sie gesondert freigibt
-(Rechtsprüfung durch eine Kanzlei vorausgesetzt).
+Sachliche Beschreibung des Ist-Stands im Code (Stand `stabil/p0-2026-12-14`, Nachtrag 17.12.2026). Keine Rechtsberatung. Die
+Feststellung eines Verfalls ist seit der Betreiberfreigabe vom 17.12.2026 eingeschaltet (Konstante `VERFALL_FESTSTELLUNG_AN = true`), aber nur
+für die Leitung, je Posten ausdrücklich und nur nach der serverseitigen Prüfung der Voraussetzungen (Abschnitt 3); die Rechtsprüfung
+durch eine Kanzlei steht aus und wird hier nicht behauptet.
 
 ## 1. Was heute geschieht
 
 - CENTRIC lässt keinen Urlaub automatisch verfallen. Es gibt keinen Lauf, der Urlaubstage entfernt, kürzt oder löscht.
-- Die Feststellung eines Verfalls (Ereignis `verfall`) ist im Code fest abgeschaltet: `VERFALL_FESTSTELLUNG_AN = false` in
-  `server/lib/urlaubskonto.mjs`. Der Endpunkt `POST /api/urlaubskonto` antwortet darauf mit 409; der Anspruch bleibt
-  erhalten (Tests: `pruefungen/urlaubskonto-server.test.js`). Es ist kein Umgebungsschalter, sondern eine Konstante; die
-  Freigabe erfordert eine Codeänderung mit Release.
+- Die Feststellung eines Verfalls (Ereignis `verfall`) ist seit 17.12.2026 eingeschaltet: `VERFALL_FESTSTELLUNG_AN = true` in
+  `server/lib/urlaubskonto.mjs` (Konstante, kein Umgebungsschalter). Der Endpunkt `POST /api/urlaubskonto` nimmt sie nur von der
+  Leitung an und nur, wenn `verfallPruefen` der Rechnung sie zulässt (Abschnitt 3); sonst 409 und der Anspruch bleibt erhalten.
+  Ein festgestellter Verfall ist über ein Storno mit Grund aufhebbar (Tests: `pruefungen/urlaubskonto-server.test.js`). Nichts verfällt
+  automatisch: es gibt weiter keinen Lauf, der Feststellungen setzt.
 - Die Urlaubsfristen-Rechnung (`server/lib/urlaubsfristen.mjs`) ist rein: Sie zeigt je Anspruchsjahr und Anspruchsart den Rest,
   den Übertrag und nur, ab wann ein Verfall möglich wäre und was dafür fehlt (`verfallReif`, `naechsteFrist`, `pruefen`).
   Sie bucht, löscht und versendet nichts.
@@ -47,18 +49,19 @@ laut Quelltextkommentar: § 7 Abs. 3 BUrlG, § 208 SGB IX, EuGH C-684/16, BAG 19
    noch nehmbar gewesen sein; die Arbeitstage je Woche müssen bekannt sein. Der Hinweis deckt nur die genannten Tage ab.
 6. Keine offenen Prüfpunkte am Posten oder an der Person (zum Beispiel Austritt, Wiedereintritt, geänderte Arbeitstage,
    Mehr Urlaub eingetragen als Anspruch, ärztlich nachgewiesene Krankheit im Urlaub nach § 9 BUrlG).
-7. Erst dann würde `verfallPruefen` eine Feststellung zulassen (nur Leitung, mit Begründung, höchstens die abgedeckten
-   Tage). Heute lehnt der Endpunkt sie in jedem Fall ab (Abschnitt 1).
+7. Erst dann lässt `verfallPruefen` eine Feststellung zu (nur Leitung, mit Begründung, höchstens die abgedeckten Tage); der Server
+   ruft diese Prüfung bei jeder Feststellung auf.
 
 Austritt: Der Rest wird abgegolten (§ 7 Abs. 4 BUrlG), kein Verfall; die Rechnung kennzeichnet ihn zur Prüfung. Die
 Verjährung ist eine Einrede und wird nie automatisch angewandt.
 
 ## 4. Offen und nicht Sache dieser Stabilisierung
 
-- Betreiberentscheidung, ob und wann die Verfallsfeststellung freigegeben wird (Codeänderung der Konstante, Release,
-  Wiederholung der Prüfungen). Bis dahin keine Aktivierung.
+- Die Freigabe der Verfallsfeststellung ist am 17.12.2026 erteilt (Betreiber); je Betrieb stellt die Leitung einen Verfall nur
+  nach eigener Prüfung fest.
 - Rechtsprüfung der Voraussetzungen 3 bis 6 und der Formulierung der Hinweise durch eine Kanzlei.
 - Mitbestimmung (§ 87 Abs. 1 Nr. 5 BetrVG), abweichende tarifliche oder vertragliche Regeln und halbe Urlaubstage sind
   Sache des Betriebs und brauchen dessen dokumentierte Grundlage.
-- Die Oberfläche kann einen Verfall nicht feststellen (sie zeigt nur vorhandene Einträge in der Historie); Texte der Website und der Anwendung dürfen keinen automatischen Verfall
+- Die Oberfläche stellt einen Verfall nie automatisch fest: Die Leitung wählt je Posten „Verfall feststellen“ (Karte „Resturlaub und Fristen“
+  in der Personalakte, nur bei dokumentierten Voraussetzungen); Texte der Website und der Anwendung dürfen keinen automatischen Verfall
   zusagen.

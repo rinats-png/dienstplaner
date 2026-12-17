@@ -62,11 +62,40 @@ describe("Rechte je Ereignistyp", () => {
     expect(aus.zustellen).toBeUndefined();
     expect(aus.mandant.nachrichten).toEqual([]);
   });
-  it("Verfall ist fest abgeschaltet — auch für die Leitung", () => {
-    expect(VERFALL_FESTSTELLUNG_AN).toBe(false);
-    const r = ereignis(betrieb(), "leitung", "l1", "x", { typ: "verfall", jahr: 2027, art: "mindest", fristEnde: "2027-12-31", tage: 1, begruendung: "x" });
-    expect(r).toMatchObject({ status: 409 });
-    expect(r.grund).toMatch(/nicht freigegeben/);
+  it("Verfall: seit 17.12.2026 freigegeben, aber nur die Leitung und nur nach der Prüfung der Voraussetzungen (Frist, Hinweis, Kenntnisnahme, Prüfpunkte, Umfang)", () => {
+    expect(VERFALL_FESTSTELLUNG_AN).toBe(true);
+    const verfall = { typ: "verfall", jahr: 2027, art: "mindest", fristEnde: "2027-12-31", tage: 20, begruendung: "Hinweis vom 01.09.2027, bestätigt" };
+    const evt = (id, typ, am, f) => ({ id, typ, am: `${am}T09:00:00.000Z`, von: { personId: "l1", rolle: "leitung" }, ...f });
+    const aufteilung = evt("a1", "aufteilung", "2027-01-02", { jahr: 2027, tage: { mindest: 20, vertrag: 10 } });
+    const hin = evt("h1", "hinweis", "2027-09-01", { posten: [{ jahr: 2027, art: null, tage: 20, fristEnde: "2027-12-31" }], aufforderung: true, belehrung: true, kanal: "mitteilung" });
+    const kenntnis = evt("k1", "kenntnisnahme", "2027-09-02", { hinweisId: "h1", weg: "app", datum: "2027-09-02" });
+    const mit = (ereignisse) => { const m = betrieb(); m.einstellungen.urlaubsfristen = { ab: 2027, tilgung: "fruehesteFrist", hinweisVorlaufTage: 92, regeln: {} }; m.urlaubskonten = { x: { ereignisse } };
+      m.personen = m.personen.map((q) => (q.id === "x" ? { ...q, arbeitszeitverteilung: [{ ab: "2020-01-01", tage: [1, 2, 3, 4, 5] }] } : q)); return m; };
+    /* ohne dokumentierten Hinweis und ohne Kenntnisnahme: nie ein Verfall, auch nicht für die Leitung */
+    const ohne = ereignis(mit([aufteilung]), "leitung", "l1", "x", verfall);
+    expect(ohne).toMatchObject({ status: 409 });
+    expect(ohne.grund).toMatch(/Anspruch bleibt erhalten/);
+    expect(ereignis(betrieb(), "leitung", "l1", "x", verfall)).toMatchObject({ status: 409 });
+    /* Hinweis ohne Kenntnisnahme genügt nicht */
+    expect(ereignis(mit([aufteilung, hin]), "leitung", "l1", "x", verfall)).toMatchObject({ status: 409 });
+    /* Rechte: Planung und Beschäftigte nie (auch bei erfüllten Voraussetzungen) */
+    const voll = mit([aufteilung, hin, kenntnis]);
+    expect(ereignis(voll, "planer", "pl", "x", verfall)).toMatchObject({ status: 403 });
+    expect(ereignis(voll, "mitarbeiter", "x", "x", verfall)).toMatchObject({ status: 403 });
+    expect(ereignis(voll, "betriebsrat", "r1", "x", verfall)).toMatchObject({ status: 403 });
+    /* mehr als die abgedeckten Tage: abgewiesen */
+    expect(ereignis(voll, "leitung", "l1", "x", { ...verfall, tage: 21 })).toMatchObject({ status: 409 });
+    /* Frist noch nicht abgelaufen: abgewiesen */
+    expect(ereignis(voll, "leitung", "l1", "x", { ...verfall, fristEnde: "2028-12-31" })).toMatchObject({ status: 409 });
+    /* alle Voraussetzungen erfüllt: die Leitung stellt fest; der Server setzt Zeit und Person; ein Storno hebt auf */
+    const ok = ereignis(voll, "leitung", "l1", "x", verfall);
+    expect(ok.grund).toBeUndefined();
+    expect(ok.ereignisse[0]).toMatchObject({ typ: "verfall", tage: 20, am: JETZT.toISOString(), von: { personId: "l1", rolle: "leitung" } });
+    /* nicht zweimal für dieselbe Frist */
+    expect(ereignis(ok.mandant, "leitung", "l1", "x", verfall)).toMatchObject({ status: 409 });
+    const zurueck = ereignis(ok.mandant, "leitung", "l1", "x", { typ: "storno", bezug: ok.ereignisse[0].id, grund: "irrtümlich" });
+    expect(zurueck.status).toBeUndefined();
+    expect(ereignis(zurueck.mandant, "leitung", "l1", "x", verfall).status).toBeUndefined();
   });
   it("doppelte Übernahme abgewiesen; Storno nur für stornierbare und nur einmal", () => {
     const u = { typ: "uebernahme", jahr: 2026, art: "mindest", tage: 3, grund: "Altsystem" };

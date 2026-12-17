@@ -4912,7 +4912,7 @@ async function behandeln(req, context, ctx) {
 
     /* ------------------------ Urlaubskonto: Übertrag, Fristen, Hinweise (Betreiberauftrag 13.12.2026) ------------------------
        Rechte je Ereignistyp in lib/urlaubskonto.mjs (org.edit, staff.edit, die Person selbst für die Kenntnisnahme in der App);
-       der Verfall ist in dieser Version fest abgeschaltet. Unter der Raumsperre am frischen Stand, ein Schreibvorgang. Spur:
+       der Verfall (seit 17.12.2026 freigegeben) nur für die Leitung und nur nach verfallPruefen der Rechnung. Unter der Raumsperre am frischen Stand, ein Schreibvorgang. Spur:
        nur Aktion, Typ und Status — keine Tage, Gründe oder Gesundheitsangaben. */
     if (pfad === "urlaubskonto" && req.method === "POST") {
       const kU = kennung(req, s);
@@ -4923,7 +4923,7 @@ async function behandeln(req, context, ctx) {
       const typU = rumpfU.ereignis && typeof rumpfU.ereignis === "object" && typeof rumpfU.ereignis.typ === "string" ? rumpfU.ereignis.typ.slice(0, 30) : "-";
       const spurU = `Urlaubskonto ${typeof rumpfU.aktion === "string" ? rumpfU.aktion.slice(0, 20) : "-"} ${typU}`;
       const werU = { personId: s.person ?? null, name: s.name || null, rolle: s.rolle };
-      const logikU = rumpfU.aktion === "jahreswechsel" || typU === "halbtag" ? await import("../../src/lib/fachlogik.js") : null;
+      const logikU = rumpfU.aktion === "jahreswechsel" || typU === "halbtag" || typU === "verfall" ? await import("../../src/lib/fachlogik.js") : null;
       return await unterRaumsperre(s.bestand, async () => {
         const mitU = await bestandLesenStreng(store, s.bestand);
         if (!mitU) return antwort({ fehler: "Kein Bestand vorhanden." }, 404);

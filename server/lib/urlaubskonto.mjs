@@ -10,7 +10,9 @@
      org.edit (Leitung, Kundenrolle);
    - hinweis, kenntnisnahme mit Papier/Zugangsnachweis, jahreswechsel: staff.edit (zusätzlich Planung);
    - kenntnisnahme über die App: nur die beschäftigte Person selbst, nur für einen Hinweis in ihrem eigenen Konto;
-   - verfall: in dieser Version fest abgeschaltet (VERFALL_FESTSTELLUNG_AN = false) — erst nach gesonderter Freigabe.
+   - verfall: nur die Leitung (org.edit), seit 17.12.2026 freigegeben (VERFALL_FESTSTELLUNG_AN = true; Betreiberfreigabe zur Aktivierung vom
+     17.12.2026) und nur, wenn `verfallPruefen` ihn zulässt: Frist abgelaufen, Hinweis mit Kenntnisnahme dokumentiert, keine offenen Prüfpunkte,
+     höchstens die abgedeckten Tage; sonst 409 und der Anspruch bleibt. Ein festgestellter Verfall ist stornierbar (Storno mit Grund).
    Ereignisse werden nur angehängt; id, am (Serverzeit) und von (Sitzung) setzt der Server. Nichts wird gelöscht, eine
    Aufhebung ist ein Storno mit Grund. Korrekturen und Gutschriften wirken ab ihrem Zeitpunkt (nie in abgeschlossene
    Abrechnungsmonate hinein).
@@ -21,12 +23,13 @@
    Rein: keine Ablage, kein Netz.
    ========================================================================== */
 import { randomBytes } from "node:crypto";
-import { KONTEN_FELD, EINSTELLUNG_FELD, EREIGNIS_FORMEN, STORNIERBAR, einstellungFehler, einstellungVon, wirksameEreignisse, TILGUNG_STANDARD } from "./urlaubsfristen.mjs";
+import { KONTEN_FELD, EINSTELLUNG_FELD, EREIGNIS_FORMEN, STORNIERBAR, einstellungFehler, einstellungVon, wirksameEreignisse, TILGUNG_STANDARD, verfallPruefen } from "./urlaubsfristen.mjs";
 import { servermitteilung } from "./mitteilungen.mjs";
 import { resturlaubModus } from "./resturlaub-hinweise.mjs";
 
-/** Festgestellter Verfall ist in dieser Version nicht freigegeben (Betreiberauftrag 13.12.: bis zur gesonderten Freigabe aus). */
-export const VERFALL_FESTSTELLUNG_AN = false;
+/** Festgestellter Verfall: seit 17.12.2026 freigegeben (Betreiberfreigabe zur Aktivierung vom 17.12.2026; vorher Betreiberauftrag 13.12.: aus).
+    Nur die Leitung und nur nach `verfallPruefen` (siehe urlaubskontoAktion); ein festgestellter Verfall bleibt über ein Storno aufhebbar. */
+export const VERFALL_FESTSTELLUNG_AN = true;
 export const URLAUBSKONTO_AKTIONEN = Object.freeze(["einstellung", "ereignis", "jahreswechsel"]);
 export const URLAUBSKONTO_RUMPF = Object.freeze(["aktion", "personId", "ereignis", "einstellung", "jahr"]);
 const NUR_LEITUNG = Object.freeze(["aufteilung", "uebernahme", "korrektur", "uebertragungsgrund", "arbeitsunfaehigkeit", "pruefvermerk", "storno", "verfall", "halbtag"]);
@@ -197,6 +200,16 @@ export function urlaubskontoAktion(m, rumpf, wer, darf, { jetzt, heute, fristen,
   const fehler = EREIGNIS_FORMEN[typ](ev);
   if (fehler) return absage(422, fehler);
   for (const f of ["grund", "text", "nachweis", "begruendung", "kanal"]) if (typeof ev[f] === "string") ev[f] = ev[f].trim();
+
+  /* Verfall: nie ohne die Voraussetzungen der Rechnung (Frist abgelaufen, Hinweis mit Kenntnisnahme, keine Prüfpunkte, höchstens die
+     abgedeckten Tage). Die Rechnung kommt vom Aufrufer; fehlt sie, wird nichts festgestellt. */
+  if (typ === "verfall") {
+    if (typeof fristen !== "function") return absage(500, "Rechnung fehlt.");
+    const rechnung = fristen(m, person, heute);
+    if (!rechnung) return absage(409, "Der Betrieb führt für diese Person keine Urlaubsfristen. Der Anspruch bleibt erhalten.");
+    const nein = verfallPruefen(rechnung, ev, heute);
+    if (nein) return absage(409, `${nein} Der Anspruch bleibt erhalten.`);
+  }
 
   const k = istObjekt(konten[person.id]) ? konten[person.id] : { ereignisse: [] };
   const liste = Array.isArray(k.ereignisse) ? k.ereignisse : [];

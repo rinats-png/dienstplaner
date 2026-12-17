@@ -33,7 +33,7 @@ describe("Resturlaub und Fristen: Oberfläche", () => {
     expect(html).toContain("zur Prüfung");
     expect(html).toContain("Hinweis erstellen");
   });
-  it("Leitung erfasst, Planung nicht; Planung sieht keine Arbeitsunfähigkeit; nirgends ein Verfall-Knopf", () => {
+  it("Leitung erfasst, Planung nicht; Planung sieht keine Arbeitsunfähigkeit; ohne belegte Voraussetzungen nirgends ein Verfall-Knopf", () => {
     const m = betrieb([au, hinweis]);
     const l = karte("leitung", m), p = karte("planer", m);
     expect(l).toContain("Eintrag erfassen");
@@ -44,6 +44,26 @@ describe("Resturlaub und Fristen: Oberfläche", () => {
     expect(p).not.toContain("Stornieren");
     expect(p).toContain("Zustellung dokumentieren");
     for (const html of [l, p]) expect(html).not.toMatch(/<option[^>]*value="verfall"|Verfall feststellen/);
+  });
+  it("Verfall feststellen: Knopf nur für die Leitung und nur bei „Frist abgelaufen, Hinweis und Kenntnisnahme dokumentiert“; nie im Erfassungsformular, nie bei Planung und Beschäftigten", () => {
+    vi.setSystemTime(new Date("2027-01-10T10:00:00Z"));
+    try {
+      const aufteilung = ereignis("a2", "aufteilung", { jahr: 2026, tage: { mindest: 20, vertrag: 10 } });
+      const h = ereignis("h2", "hinweis", { kanal: "mitteilung", aufforderung: true, belehrung: true, text: "Hinweistext",
+        posten: [{ jahr: 2026, art: null, tage: 20, fristEnde: "2026-12-31" }], am: "2026-09-01T08:00:00.000Z" });
+      const k = ereignis("k2", "kenntnisnahme", { hinweisId: "h2", weg: "app", datum: "2026-09-02", am: "2026-09-02T08:00:00.000Z" });
+      const mit = (liste) => { const m = betrieb(liste, { ab: 2026, tilgung: "fruehesteFrist", hinweisVorlaufTage: 92, regeln: {} });
+        m.personen[0].arbeitszeitverteilung = [{ ab: "2020-01-01", tage: [1, 2, 3, 4, 5] }]; return m; };
+      const voll = mit([aufteilung, h, k]);
+      const l = karte("leitung", voll);
+      expect(l).toContain("Verfall feststellen");
+      expect(l).not.toMatch(/<option[^>]*value="verfall"/);
+      expect(karte("planer", voll)).not.toContain("Verfall feststellen");
+      expect(eigen("mitarbeiter", voll)).not.toContain("Verfall feststellen");
+      /* ohne Kenntnisnahme (Hinweis allein genügt nicht) und ohne Hinweis: kein Knopf */
+      expect(karte("leitung", mit([aufteilung, h]))).not.toContain("Verfall feststellen");
+      expect(karte("leitung", mit([aufteilung]))).not.toContain("Verfall feststellen");
+    } finally { vi.setSystemTime(new Date("2026-11-15T10:00:00Z")); }
   });
   it("Planung: Konto liegt bei der Leitung — neutraler Vermerk, keine Zahlen, keine Fristen, kein Grund", () => {
     const m = { ...betrieb(), urlaubskonten: { x: { beiLeitung: true } } };

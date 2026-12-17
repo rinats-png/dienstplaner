@@ -3,7 +3,8 @@
 
    Oberfläche zur Rechnung in server/lib/urlaubsfristen.mjs. Geschrieben wird nur
    über POST /api/urlaubskonto (akt.urlaubskonto); Rechte und Sichtbarkeit prüft
-   der Server. Hier wird nichts gebucht, versendet oder als verfallen festgestellt.
+   der Server. Hier wird nichts gebucht, versendet oder automatisch als verfallen festgestellt; einen Verfall stellt nur die Leitung
+   ausdrücklich je Posten fest (VerfallFeststellen), und nur, wenn der Server die Voraussetzungen bestätigt.
    ========================================================================== */
 import { useState } from "react";
 import { heute, fDatum } from "../lib/datum.js";
@@ -20,7 +21,7 @@ const ARTEN = ["mindest", "zusatz", "tarif", "vertrag"];
 const KANAELE = { app: "in CENTRIC bereitgestellt", aushaendigung: "persönlich ausgehändigt", post: "Post", email: "E-Mail" };
 const WEGE = { app: "in CENTRIC zur Kenntnis genommen", unterschrift: "Unterschrift", empfangsbestaetigung: "Empfangsbestätigung", zugangsnachweis: "Zugangsnachweis" };
 const TILGUNG_TEXT = { fruehesteFrist: "früheste Frist zuerst", gesetzlichZuerst: "gesetzlicher Urlaub zuerst", mehrurlaubZuerst: "Mehrurlaub zuerst" };
-/* Wer was erfassen darf (der Server prüft dasselbe). Verfall hat hier keinen Weg. */
+/* Wer was erfassen darf (der Server prüft dasselbe). Verfall hat im Erfassungsformular keinen Weg: Er wird je Posten über VerfallFeststellen gestellt. */
 const NUR_LEITUNG = { aufteilung: "Anspruch nach Arten aufteilen", uebernahme: "Anfangsbestand übernehmen", korrektur: "Korrektur",
   uebertragungsgrund: "Übertragungsgrund", arbeitsunfaehigkeit: "Arbeitsunfähigkeit", pruefvermerk: "Prüfvermerk", halbtag: "Halber Urlaubstag (nur Mehrurlaub)" };
 const TYP_TEXT = { ...NUR_LEITUNG, hinweis: "Hinweis", kenntnisnahme: "Kenntnisnahme / Zugang", storno: "Storno",
@@ -80,7 +81,32 @@ function drucken(inhalt, fehler) {
 }
 
 /* ------------------------------ Posten ------------------------------ */
-function PostenListe({ r, leitung, fuerLeitung }) {
+/** Verfall eines Postens feststellen (nur Leitung, nur bei „verfallReif“: Frist abgelaufen, Hinweis und Kenntnisnahme dokumentiert, keine offenen
+    Prüfpunkte). Der Server prüft dasselbe noch einmal; ein festgestellter Verfall ist über ein Storno mit Grund aufhebbar. */
+function VerfallFeststellen({ posten, reif, person, akt }) {
+  const [offen, setOffen] = useState(false);
+  const [grund, setGrund] = useState("");
+  const { senden, anzeige, laeuft } = useSenden(akt);
+  const zu = () => { setOffen(false); setGrund(""); };
+  if (!offen) return <Btn size="sm" kind="quiet" onClick={() => setOffen(true)}>Verfall feststellen</Btn>;
+  return (
+    <div data-entwurf="" data-verfall="" style={felder}>
+      <Hinweisband ton="warn" titel="Verfall feststellen">
+        Der Anspruch auf {tage(reif.tage)} ({posten.jahr} · {artText(posten.art)}) erlischt zum {datumVon(reif.frist)}. Das ist eine Rechtsfolge für die Person:
+        bitte nur feststellen, wenn Hinweis und Kenntnisnahme wie dokumentiert vorliegen. Aufheben lässt sich der Eintrag nur durch ein Storno mit Grund.
+      </Hinweisband>
+      <Field label="Begründung"><Inp value={grund} onChange={(e) => setGrund(e.target.value)} /></Field>
+      <div style={reihe}>
+        <Btn size="sm" kind="primary" disabled={laeuft || !grund.trim()}
+          onClick={() => senden("ereignis", { personId: person.id, ereignis: { typ: "verfall", jahr: posten.jahr, art: posten.art, fristEnde: reif.frist, tage: reif.tage, begruendung: grund.trim() } }, zu)}>
+          Verfall speichern</Btn>
+        <Btn size="sm" kind="quiet" onClick={zu}>Abbrechen</Btn>
+      </div>
+      {anzeige}
+    </div>);
+}
+
+function PostenListe({ r, leitung, fuerLeitung, verfall = null }) {
   const offen = r.posten.filter((p) => p.rest !== 0);
   if (!offen.length) return <div style={text()}>Kein offener Resturlaub.</div>;
   return (
@@ -102,6 +128,8 @@ function PostenListe({ r, leitung, fuerLeitung }) {
           {fuerLeitung && p.pruefen.length > 0 && (
             <ul style={{ ...text(), color: C.warn, margin: "4px 0 0", paddingLeft: 18 }} aria-label="Zur Prüfung">
               {pruefTexte(p.pruefen, leitung).map((t) => <li key={t}>{t}</li>)}</ul>)}
+          {verfall && p.pruefen.length === 0 && p.verfallReif.map((x) => (
+            <VerfallFeststellen key={x.frist} posten={p} reif={x} person={verfall.person} akt={verfall.akt} />))}
         </li>))}
     </ul>);
 }
@@ -341,7 +369,7 @@ export function UrlaubsfristenKarte({ sitz, m, p, akt, onOffen = null }) {
         <Hinweisband ton="accent" titel="Nachweis und Verfall">{NACHWEIS_SATZ} Geführt ab {r.ab}; Fristen sind mögliche Fristen.</Hinweisband>
         {r.pruefen.length > 0 && <ul style={{ ...text(), color: C.warn, margin: 0, paddingLeft: 18 }} aria-label="Zur Prüfung zur Person">
           {pruefTexte(r.pruefen, leitung).map((t) => <li key={t}>{t}</li>)}</ul>}
-        <PostenListe r={r} leitung={leitung} fuerLeitung />
+        <PostenListe r={r} leitung={leitung} fuerLeitung verfall={leitung && r.pruefen.length === 0 ? { person: p, akt } : null} />
         <HinweisErstellen r={r} p={p} akt={akt} onOffen={melden("hinweis")} />
         <Hinweisliste p={p} akt={akt} liste={liste} onOffen={melden("zustellung")} />
         {leitung && <Erfassen p={p} akt={akt} onOffen={melden("erfassen")} halbeTage={!!einstellungVon(m)?.halbeTage} />}
