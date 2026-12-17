@@ -11,6 +11,7 @@ import { stammdatenAenderbar, stammdatenPruefen } from "../../lib/stammdaten-per
 import { exportWarnung } from "../../istdaten.js";
 import { ZUSCHLAGSBASIS_HINWEIS } from "../../../server/lib/monatsabschluss.mjs";
 import { folgeDienst } from "../../komponenten/uebersichten-daten.js";
+import { lohnDateiPruefung, lohnLayoutDatei, fehlerZeilen, layoutVon } from "../../lib/lohn-layouts.js";
 import * as SP from "../../speicher.js";
 
 export function aktionenStammdaten(k) {
@@ -256,6 +257,11 @@ export function aktionenStammdaten(k) {
       /* --- DATEV --- */
       /* `wahl.mitPlan`: die ausdrücklich vorläufige Ausgabe mit Planzeit; ohne sie nie künftige Planzeiten. */
       exportDATEV: (ym, wahl) => {
+        /* Dateiformat (src/lib/lohn-layouts.js): ohne Wahl oder mit „standard“ unverändert; die anderen Anordnungen setzen das Recht
+           auf die Abrechnungsdaten voraus (account.view.all, wie der Menüpunkt) — verbindlich bleibt der Server, der den Bestand
+           der Sicht ohnehin nur im Umfang der Rolle liefert. */
+        const layout = layoutVon(wahl && wahl.layout).id;
+        if (layout !== "standard" && !darf(sitz, "account.view.all")) { melde("Dieses Dateiformat steht dir nicht zur Verfügung. Es wurde keine Datei erstellt."); return; }
         /* Ist-Zeiten zur Prüfung (WP-17, W1): Die Datei rechnet dort vorläufig
            mit der Planzeit — vor dem Download ausdrücklich sagen. */
         /* Sichtumfang der Ausgabe (K3-30): Alle personenbezogenen Teile der Rückfrage (Prüffälle, Lücken, Zahlen) rechnen über
@@ -273,19 +279,24 @@ export function aktionenStammdaten(k) {
            die Tage stehen in der Begleitdatei. */
         const ug = ungepruefteIstZeiten(m, ym);
         const ungeprueft = ug ? `${ug.text} ${UNGEPRUEFT_RUECKFRAGE}\n\n` : "";
-        const warnung = `${ZUSCHLAGSBASIS_HINWEIS} Dieser Hinweis steht nicht in der CSV-Datei.\n\n${ungeprueft}${plan}${roh || "Jetzt ausgeben?"}`;
+        /* Formatprüfung der gewählten Anordnung: Die Fehler stehen vor der Frage (gesperrt wird nichts). */
+        const formatFehler = layout === "standard" ? [] : fehlerZeilen(lohnDateiPruefung(m, ym, layout, { mitPlan }).befunde);
+        const format = formatFehler.length ? `Formatprüfung (${layoutVon(layout).name}):\n${formatFehler.join("\n")}\n\n` : "";
+        const warnung = `${ZUSCHLAGSBASIS_HINWEIS} Dieser Hinweis steht nicht in der CSV-Datei.\n\n${ungeprueft}${plan}${format}${roh || "Jetzt ausgeben?"}`;
         if (!window.confirm(warnung)) return;
-        const inhalt = datevCSV(m, ym, { mitPlan });
+        let inhalt = datevCSV(m, ym, { mitPlan });
+        const andere = layout === "standard" ? null : lohnLayoutDatei(m, ym, layout, { mitPlan });
+        if (andere) inhalt = andere.text;
         const saetze = datevSaetze(m, ym, { mitPlan });
         const z = saetze.length;
         /* Den Stand der ausgegebenen Datei merken (WP-16, Nachtrag dritter Review H-2): Bestätigt wird genau er. */
         const stand = lohnexportStand(sitz.mandant, ym);
         if (stand) EXPORT_STAND.set(`${sitz.mandant.id}|${ym}`, stand); else EXPORT_STAND.delete(`${sitz.mandant.id}|${ym}`);
-        const name = lohnausgabeDateiname(sitz.mandant, ym, "csv", { mitPlan });
+        const name = andere ? andere.dateiname : lohnausgabeDateiname(sitz.mandant, ym, "csv", { mitPlan });
         /* Begleitdatei zuerst: Lässt der Browser nur eine Datei durch, fehlt die Lohndatei, nicht der Hinweis. */
         const b = lohnBegleitdatei(m, ym, name, saetze);
         const bFehlt = !!b && !lade(b.name, b.inhalt, "text/plain;charset=utf-8");
-        if (lade(name, inhalt, "text/csv;charset=utf-8")) {
+        if (lade(name, andere && andere.bytes ? andere.bytes : inhalt, andere ? andere.typ : "text/csv;charset=utf-8")) {
           melde(`${z} Lohnartensätze ausgegeben. ${ZUSCHLAGSBASIS_HINWEIS}${b && !bFehlt ? ` Begleitdatei: ${b.name}.` : ""}`);
           if (bFehlt) setAusgabe({ titel: "Begleitdatei: nicht geprüfte Ist-Zeiten", inhalt: b.inhalt });
         } else setAusgabe({ titel: `Lohnausgabe — ${ZUSCHLAGSBASIS_HINWEIS}`, inhalt, begleit: b ? b.inhalt : undefined });
