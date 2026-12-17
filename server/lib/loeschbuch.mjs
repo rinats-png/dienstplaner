@@ -443,11 +443,52 @@ function nacheinander(fn) {
 }
 
 const lage = { unklar: false, nachtrag: false };
-/** Für /gesund: nur Zustände. */
+/* E-Phase (Betrieb des Schalters): Räume, die die Freigabe zuletzt NICHT durchließ (Raum → Grund), und Räume, die nur eine Ausnahme des
+   Betreibers frei hält (Grund „ausnahme“). Nur im Prozessspeicher; nach außen gehen nur Zahlen und Gründe, nie eine Raumkennung. Ein Raum
+   verlässt die Liste, sobald seine Freigabe wieder gelingt. Ohne eingeschalteten Schalter bleibt die Liste leer. */
+const raumLage = /** @type {Map<string, string>} */ (new Map());
+/** Für /gesund: nur Zustände und Zahlen. */
 export function loeschbuchLage() {
-  if (lage.unklar) return { stufe: "warnung", text: "Löschbuch nicht prüfbar: Räume werden nicht freigegeben (CENTRIC_LOESCHBUCH)" };
-  if (lage.nachtrag) return { stufe: "warnung", text: "Löschung wirksam, Löschbuch nicht beschrieben (Nachtrag offen)" };
+  const an = loeschbuchAn();
+  if (lage.unklar) return { stufe: "warnung", ursachen: ["buch"], text: an
+    ? "Löschbuch nicht prüfbar: Räume werden nicht freigegeben (CENTRIC_LOESCHBUCH)"
+    : "Löschbuch nicht prüfbar: neue Löschungen werden nur als Nachtrag festgehalten (INCIDENT-RUNBOOK.md §17)" };
+  if (lage.nachtrag) return { stufe: "warnung", ursachen: ["nachtrag"], text: "Löschung wirksam, Löschbuch nicht beschrieben (Nachtrag offen)" };
+  if (an && raumLage.size) {
+    const gesperrt = [...raumLage.values()].filter((g) => g !== "ausnahme");
+    const ausnahmen = raumLage.size - gesperrt.length;
+    if (gesperrt.length) return { stufe: "warnung", ursachen: [...new Set(gesperrt)].sort(), gesperrt: gesperrt.length, ...(ausnahmen ? { ausnahmen } : {}),
+      text: `Löschbuch: ${gesperrt.length} Raum/Räume nicht freigegeben (503 LOESCHBUCH), Ursache nach INCIDENT-RUNBOOK.md §17 klären` };
+    return { stufe: "warnung", ursachen: ["ausnahme"], ausnahmen, text: `Löschbuch: ${ausnahmen} Raum/Räume nur durch eine befristete Ausnahme des Betreibers frei` };
+  }
   return { stufe: "ok" };
+}
+
+/** Zwischenspeicher der Bereitschaftsprüfung (ausgeschalteter Schalter), damit /gesund das Buch nicht bei jedem Takt liest. */
+const BEREIT_MS = 10 * 60 * 1000;
+/** @type {{bis: number, wert: any}|null} */
+let bereitZwischen = null;
+
+/**
+ * Prüfung „loeschbuch“ für /gesund (nur lesend). Eingeschaltet: die Lage (Buch nicht prüfbar, Nachtrag offen, nicht freigegebene Räume,
+ * Ausnahmen) als Warnung — die Warnung löst den Alarm aus (Webhook und Host, dort als „gesund-sonstige“). Ausgeschaltet: dieselbe Lage der
+ * Eintragung, sonst „ok“ mit der Vorhersage, was ein Einschalten täte (`bereit`, `gesperrtVorhersage`, zehn Minuten zwischengespeichert;
+ * rein lesend wie `markenBefund`, legt kein Buch an). Eine Vorhersage „nicht bereit“ ist nie eine Warnung: aus ist ein gültiger Zustand.
+ * @param {any} store @param {{ms?: number}} [o]
+ */
+export async function loeschbuchGesund(store, { ms = Date.now() } = {}) {
+  const an = loeschbuchAn();
+  const l = loeschbuchLage();
+  if (an || l.stufe !== "ok") return { ...l, an };
+  if (bereitZwischen && bereitZwischen.bis > ms) return { stufe: "ok", an: false, ...bereitZwischen.wert };
+  /** @type {any} */ let wert;
+  try {
+    const b = await markenBefund(store);
+    wert = { bereit: b.buch.ok && b.gesperrtVorhersage === 0, eintraege: b.buch.eintraege, gesperrtVorhersage: b.gesperrtVorhersage,
+      ...(b.buch.ok ? {} : { buchGrund: b.buch.grund }) };
+  } catch { wert = { bereit: null }; }
+  bereitZwischen = { bis: ms + BEREIT_MS, wert };
+  return { stufe: "ok", an: false, ...wert };
 }
 
 async function ankerLesen(store) {
@@ -665,6 +706,16 @@ async function kontenAnwenden(store, b) {
  * @returns {Promise<{frei: true, angewandt: number, ausnahme?: boolean}|{frei: false, grund: string}>}
  */
 export async function raumFreigabe(store, raum, { ms = Date.now() } = {}) {
+  const r = await raumFreigabeOhneLage(store, raum, { ms });
+  if (!loeschbuchAn()) raumLage.clear();
+  else if (r.frei === false) raumLage.set(raum, r.grund);
+  else if (r.ausnahme) raumLage.set(raum, "ausnahme");
+  else raumLage.delete(raum);
+  return r;
+}
+
+/** @param {any} store @param {string} raum @param {{ms?: number}} o @returns {Promise<{frei: true, angewandt: number, ausnahme?: boolean}|{frei: false, grund: string}>} */
+async function raumFreigabeOhneLage(store, raum, { ms = Date.now() } = {}) {
   if (!loeschbuchAn()) return { frei: true, angewandt: 0 };
   let b;
   try {
@@ -891,7 +942,7 @@ export async function loeschbuchStart(store) {
 }
 
 /** Für Prüfungen: Speicher zurücksetzen. */
-export function loeschbuchVergessen() { zwischen = null; lage.unklar = false; lage.nachtrag = false; imSpeicher.length = 0; }
+export function loeschbuchVergessen() { zwischen = null; lage.unklar = false; lage.nachtrag = false; imSpeicher.length = 0; raumLage.clear(); bereitZwischen = null; }
 
 /** Gibt es die Datei? (Werkzeug) */
 export async function loeschbuchDa(verz) { try { await stat(path.join(verz, LOESCHBUCH_DATEI)); return true; } catch { return false; } }
@@ -954,6 +1005,44 @@ export async function markenBefund(store, { pfeffer } = {}) {
   return { buch: { ok: !grund, ...(grund ? { grund } : {}), eintraege: b ? b.eintraege.length : 0 }, raeume: raeume.length, marken,
     ohneMarke: alle.filter((r) => !marken.some((m) => m.raum === r)).length, auffaellig: auffaellig.length, raumGeloescht,
     gesperrtVorhersage: gesperrt };
+}
+
+/**
+ * Nur lesend (wie `markenBefund`; das Werkzeug ruft es bei gestopptem Dienst): Was änderte das Anwenden des Buchs an den Beständen?
+ * Je Raum die Zahl der Änderungen, die `bestandBereinigen` auf den gelesenen Bestand ergäbe — Löschläufe, die der Stand des Betriebs noch
+ * nicht hinter sich hat, und im Buch stehende, noch nicht anonymisierte Personen —, dazu die Konten des Buchs, die noch in der Ablage
+ * liegen. Schreibt nichts, legt kein Buch an. Erwartet 0, solange keine ältere Ablage zurückgespielt wurde: jede Zahl darüber ist vor
+ * dem Einschalten zu erklären (eine echte Wiederherstellung oder ein Befund). Nicht erfasst: historische Pläne und Rückmeldungen.
+ * @param {any} store @param {{pfeffer?: string}} [o]
+ * @returns {Promise<{buch: boolean, raeume: number, raeumeMitAenderung: number, aenderungen: number, konten: number, nichtLesbar: number}>}
+ */
+export async function anwendungsVorschau(store, { pfeffer } = {}) {
+  const leer = { buch: false, raeume: 0, raeumeMitAenderung: 0, aenderungen: 0, konten: 0, nichtLesbar: 0 };
+  const b = await loeschbuchLesen(await verzeichnis(), { pfeffer }).catch(() => null);
+  if (!b) return leer;
+  const { bestandLesenStreng } = await import("./bestand.mjs");
+  const { anonymisiere } = await import("./aufbewahrung.mjs");
+  const { raeumen } = await import("./standortloeschung.mjs");
+  const raeume = [...new Set((await store.list({ prefix: "kern:" })).blobs.map((x) => String(x.key).slice(5)))];
+  let raeumeMitAenderung = 0, aenderungen = 0, nichtLesbar = 0;
+  for (const raum of raeume) {
+    if (!eintraegeDesRaums(b, raum, pfeffer).length) continue;
+    try {
+      const g = await bestandLesenStreng(store, raum);
+      if (!g) continue;
+      const r = bestandBereinigen(b, g.bestand, raum, { raeumen, anonymisiere, pfeffer, standortKontrolliert: loeschwegKontrolliertAn() });
+      if (r.geaendert) { raeumeMitAenderung++; aenderungen += r.geaendert; }
+    } catch { nichtLesbar++; }
+  }
+  let konten = 0;
+  const ziele = new Set(eintraegeDesRaums(b, OHNE_RAUM, pfeffer).filter((e) => e.art === "konto").map((e) => e.ziel));
+  if (ziele.size) {
+    for (const x of (await store.list({ prefix: "account:" })).blobs) {
+      const a = await store.get(x.key, { type: "json" }).catch(() => null);
+      if (a && typeof a.id === "string" && ziele.has(kennungen(b, { art: "konto", accountId: a.id }, pfeffer).ziel)) konten++;
+    }
+  }
+  return { buch: true, raeume: raeume.length, raeumeMitAenderung, aenderungen, konten, nichtLesbar };
 }
 
 /**

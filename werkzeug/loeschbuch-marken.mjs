@@ -24,7 +24,8 @@
    `--entfernen` schreibt vorher die Liste der Marken (nur Kennungen und Zahlen, Rechte 0600, nie überschrieben) nach
    `<CENTRIC_ZUSTAND>/loeschbuch-marken-vor-<Zeitstempel>.json`, wenn keine `--sicherung` genannt ist.
    Ausgabe: Zahlen und Kurzkennungen, keine Raumnamen.
-   Ausgang: 0 = in Ordnung bzw. ausgeführt, 1 = abgelehnt oder Fehler (nichts geändert), 2 = `--pruefen` sieht gesperrte Räume voraus.
+   Ausgang: 0 = in Ordnung bzw. ausgeführt, 1 = abgelehnt oder Fehler (nichts geändert), 2 = `--pruefen` sieht gesperrte oder nicht lesbare Räume voraus.
+   `--pruefen` nennt zusätzlich, was das Anwenden des Buchs an den Beständen änderte (Zeile „Anwenden des Buchs ändert“): erwartet 0.
    ========================================================================== */
 
 import path from "node:path";
@@ -71,6 +72,15 @@ async function main() {
       if (b.raumGeloescht.length) zeile(`Räume mit Löscheintrag „Raum“ (gesperrt ohne Ausnahme): ${b.raumGeloescht.map(kurz).join(", ")}`);
       for (const m of b.marken.filter((x) => ["kuerzer", "fremd", "beschaedigt"].includes(x.status))) zeile(`Auffällige Marke ${kurz(m.raum)}: ${m.status}`);
       zeile(`Vorhersage beim Start mit CENTRIC_LOESCHBUCH=true: ${b.gesperrtVorhersage} gesperrte(r) Raum/Räume.`);
+      /* Was das Anwenden des Buchs an den Beständen änderte (nur gerechnet, nichts geschrieben). Erwartet 0 ohne Wiederherstellung. */
+      const v = await L.anwendungsVorschau(store);
+      if (v.buch) {
+        zeile(`Anwenden des Buchs ändert: ${v.aenderungen} Löschung(en) in ${v.raeumeMitAenderung} Raum/Räumen, ${v.konten} Konto/Konten noch in der Ablage`
+          + `${v.nichtLesbar ? `, ${v.nichtLesbar} Raum/Räume nicht lesbar` : ""}.`);
+        if (v.aenderungen || v.konten || v.nichtLesbar)
+          zeile("HINWEIS: Erwartet ist 0 (keine Wiederherstellung seit den Löschungen). Jede Zahl darüber vor dem Einschalten erklären (INCIDENT-RUNBOOK §17).");
+        if (v.nichtLesbar) ausgang = 2;
+      }
       zeile(b.auffaellig || !b.buch.ok ? "Entfernen der Marken: NICHT zulässig (zuerst klären)." : "Entfernen der Marken: zulässig.");
       if (b.gesperrtVorhersage) ausgang = 2;
     } else if (modus === "--entfernen") {
