@@ -45,6 +45,7 @@ import { jahresAnfang, kontoImJahr, regelFuer, regelKurz, geraeumtVor, ERSTES_UE
 import { buchungenSumme } from "./stundenkonto-buchungen.mjs";
 import { zuschlagsbasisRechnung, mitArbeitszeit, arbeitszeitAnteil } from "./zuschlagsbasis.mjs";
 import { gutschriftGrundlage, azvEintraege } from "./arbeitszeitverteilung.mjs";
+import { sollMonat, sollZeitraum } from "./monatssoll.mjs";
 import { istZeitFuer, pruefZeitFuer, ungeplanterDienst, istVerfuegbar, UNGEPLANT_NAME, zeitraumMonat } from "./istdaten.mjs";
 
 export const IST_EINGEFROREN = "istEingefroren";
@@ -218,21 +219,9 @@ export function feiertagFuer(m, datum, p) {
   return feiertag(datum, p ? landFuerEinheit(m, einheitAm(p, datum)) : m.bundesland);
 }
 
-/** Soll eines Monats: Wochenstunden / 5 je Werktag im Beschäftigungsverhältnis, ohne Feiertage. */
-export function sollMonat(m, p, ym) {
-  const [y, mo] = ym.split("-").map(Number); const n = dim_(y, mo - 1); let t = 0;
-  for (let i = 1; i <= n; i++) { const d = `${ym}-${pad(i)}`;
-    if (imDienst(p, d) && dow(d) < 5 && !feiertagFuer(m, d, p)) t++; }
-  return Math.round(p.wochenstunden / 5 * t * 100) / 100;
-}
-
-/** Soll der Tage von–bis (beide einschließlich, JJJJ-MM-TT) — dieselbe Regel wie sollMonat (Teilmonat des Kontos). */
-export function sollZeitraum(m, p, von, bis) {
-  let t = 0;
-  for (let d = von; d <= bis; d = addDays(d, 1))
-    if (imDienst(p, d) && dow(d) < 5 && !feiertagFuer(m, d, p)) t++;
-  return Math.round(p.wochenstunden / 5 * t * 100) / 100;
-}
+/* Soll eines Monats und eines Zeitraums: die eine Rechenstelle ist monatssoll.mjs (nach Arbeitszeit- und Schichtmodell der Person;
+   ohne Modell Wochenstunden / 5 je Werktag ohne Feiertag). Hier nur weitergereicht, damit Abschluss und Oberfläche dieselbe Fassung lesen. */
+export { sollMonat, sollZeitraum };
 
 /**
  * Nachtstunden an einem bestimmten Tag — mit der Sommerzeit. Der Sprungpunkt
