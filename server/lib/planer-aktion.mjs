@@ -7,7 +7,8 @@
                                                                        Antwort 202 { auftragId }; gerechnet im Faden (planer-auftrag.mjs),
                                                                        der Datensatz unten steht im Auftrag (GET /api/planer-auftrag/<id>)
      /api/planer-uebernahme   { vorschlag, auswahl: [Index], bestaetigt } → ohne `bestaetigt: true` nur Prüfung (nichts geschrieben);
-                                                                       mit: Patch nur auf `abweichungen`, ein Schreibvorgang
+                                                                       mit: Patch auf `abweichungen` (und, für Springerdienste mit Einheit, die
+                                                                       Tageszuordnung `einsatzbereiche` derselben Schlüssel), ein Schreibvorgang
      /api/planer-rueckgaengig { uebernahme, bestaetigt }            → ohne `bestaetigt: true` nur Prüfung; mit: Vorwerte zurück,
                                                                        Rückgängig-Datensatz entwertet (einmalig)
 
@@ -27,7 +28,7 @@
      `planfreigabe`); unlesbare Freigabedaten `betrieb-ungueltig`. Dieselbe Prüfung wie der Verbessern-Weg (sichtbarGrund), nach Rolle, Besitz
      und Mandant, nichts gerechnet oder geschrieben.
    - Übernahme nie über zusammenfuehren / PUT /api/bestand / anheftenZusammen: Rohstand unter der Raumsperre lesen, uebernahmeAnwenden auf
-     genau diesem Stand, patchAnwenden allein auf `abweichungen`, dann EIN bestandSchreiben mit erwartetem Stand (Journal: alles oder
+     genau diesem Stand, patchAnwenden allein auf `abweichungen` (samt Tageszuordnung derselben Schlüssel), dann EIN bestandSchreiben mit erwartetem Stand (Journal: alles oder
      nichts) — Patch, Änderungseinträge, Modulprotokoll und Rückgängig-Datensatz zusammen. 409 bei Konflikt; der nächste Versuch rechnet
      aus dem frisch gelesenen Stand neu (nie ein alter Patch auf neuem Stand).
    - Erfüllungsbericht (WP-I8): Die Antwort von /api/planer-vorschlag trägt zusätzlich `bericht` (erfuellungsbericht zum selben Ergebnis, nur Kennungen und Zahlen,
@@ -506,6 +507,17 @@ function vorschlagEintragen({ m, ym, jetztMs, heute, besitz, basis, entwurf = nu
     return nein("vorschlag-ungueltig");
   }
   const gesetzt = (Array.isArray(r.gesetzt) ? r.gesetzt : []).map((g) => Object.freeze({ personId: g.personId, datum: g.datum, dienstId: g.dienstId, art: g.art }));
+  /* Tageszuordnungen der Springerdienste (`tageszuordnungen` des Planers, planer-einheit.mjs Regel 3a): die Einheit, deren Lücke der Springer
+     füllt — eine Kennung des Betriebs wie `dienstId`, kein Personenfeld. Gehalten am Vorschlag (die Übernahme liest sie nur von dort) und in
+     der Antwort als `einheitId` am Eintrag. Nur Zuordnungen zu gesetzten Schlüsseln, je Schlüssel eine. */
+  const gesetztSchl = new Set(gesetzt.map((g) => `${g.personId}|${g.datum}`));
+  const zuMerk = new Map();
+  for (const z of Array.isArray(r.tageszuordnungen) ? r.tageszuordnungen : []) {
+    const k = istObjekt(z) ? `${z.personId}|${z.datum}` : "";
+    if (gesetztSchl.has(k) && !zuMerk.has(k) && typeof z.einheitId === "string" && z.einheitId.length > 0 && z.einheitId.length <= 120) zuMerk.set(k, z.einheitId);
+  }
+  const tageszuordnungen = gesetzt.filter((g) => zuMerk.has(`${g.personId}|${g.datum}`)).map((g) => Object.freeze({ personId: g.personId, datum: g.datum, einheitId: zuMerk.get(`${g.personId}|${g.datum}`) }));
+  const mitEinheit = (g) => (zuMerk.has(`${g.personId}|${g.datum}`) ? { einheitId: zuMerk.get(`${g.personId}|${g.datum}`) } : {});
   if (gesetzt.length > UEBERNAHME_GRENZE.eintraege) return nein("vorschlag-zu-gross");
   if (imRaum.reduce((s, v) => s + groesse(v), 0) + gesetzt.length > G.jeRaumEintraege) return nein("zu-viele-vorschlaege");   // Größe je Raum
   if (bleibt.reduce((s, v) => s + groesse(v), 0) + gesetzt.length > G.gesamtEintraege) return nein("zu-viele-vorschlaege");
@@ -523,10 +535,10 @@ function vorschlagEintragen({ m, ym, jetztMs, heute, besitz, basis, entwurf = nu
   const id = `pv-${randomBytes(16).toString("hex")}`;
   const gueltigBisMs = jetztMs + VORSCHLAG_FRIST.hoechstMs;
   VORSCHLAEGE.set(id, { id, besitz, ym, angelegt: jetztMs, gueltigBisMs, zustand: "offen", laeuft: false, entwurf, nachtraege,
-    vorschlag: Object.freeze({ status: "ok", ym, gesetzt: Object.freeze(gesetzt), basis }) });
+    vorschlag: Object.freeze({ status: "ok", ym, gesetzt: Object.freeze(gesetzt), basis, ...(tageszuordnungen.length ? { tageszuordnungen: Object.freeze(tageszuordnungen) } : {}) }) });
   return { status: 201, ausgang: "erfolg", spur: `Planvorschlag erzeugt: ${gesetzt.length} Einteilungen`,
     daten: { ok: true, vorschlag: id, ym, modus: r.modus, gueltigBis: new Date(gueltigBisMs).toISOString(),
-      eintraege: gesetzt.map((g, index) => ({ index, personId: g.personId, datum: g.datum, dienstId: g.dienstId, art: g.art })), offen: offenAnzahl, bericht, berichtGrund, ...erklaert } };
+      eintraege: gesetzt.map((g, index) => ({ index, personId: g.personId, datum: g.datum, dienstId: g.dienstId, art: g.art, ...mitEinheit(g) })), offen: offenAnzahl, bericht, berichtGrund, ...erklaert } };
 }
 
 /** Auswahl aus dem Rumpf: Indizes in den gehaltenen Vorschlag (ganze Zahlen, eindeutig). { auswahl } oder { code }. */
@@ -592,8 +604,11 @@ export async function uebernahmeAusfuehren({ store, sitzung, rumpf, jetzt }) {
       const rechen = planerRechenstand(ev ? ev.sicht : m);
       if ((v.nachtraege || null) !== rechen.nachtraege) { VORSCHLAEGE.delete(v.id); return nein("seit-vorschlag-geaendert"); }
       const mr = rechen.m;
+      /* Tageszuordnung der Springerdienste (planer-uebernahme.mjs, Kopf): im Entwurfsweg nie — `einsatzbereiche` liegt außerhalb des
+         Entwurfsmodells und gälte sofort im veröffentlichten Stand; dort übernimmt die Aktion nur die Dienste (in den Entwurf). */
+      const kontextU = ev ? { ...kontext, tageszuordnung: false } : kontext;
       if (!bestaetigt) {
-        const p = /** @type {any} */ (uebernahmePruefen(mr, v.ym, v.vorschlag, a.auswahl, kontext));
+        const p = /** @type {any} */ (uebernahmePruefen(mr, v.ym, v.vorschlag, a.auswahl, kontextU));
         if (!p.ok) {
           if (p.grund === "seit-vorschlag-geaendert") VORSCHLAEGE.delete(v.id);
           return nein(p.grund, abgelehntAus(p));
@@ -601,7 +616,7 @@ export async function uebernahmeAusfuehren({ store, sitzung, rumpf, jetzt }) {
         return { status: 200, ausgang: "erfolg", spur: `Planvorschlag geprüft: ${p.eintraege.length} Einteilungen`,
           daten: { ok: true, geprueft: true, geschrieben: false, anzahl: p.eintraege.length } };
       }
-      const r = /** @type {any} */ (uebernahmeAnwenden(mr, v.ym, v.vorschlag, a.auswahl, kontext));
+      const r = /** @type {any} */ (uebernahmeAnwenden(mr, v.ym, v.vorschlag, a.auswahl, kontextU));
       if (!r.ok) {
         /* Der Stand hat sich seit dem Vorschlag geändert: der Vorschlag ist verbraucht, ein neuer muss gerechnet werden. */
         if (r.grund === "seit-vorschlag-geaendert") VORSCHLAEGE.delete(v.id);

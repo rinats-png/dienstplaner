@@ -517,6 +517,7 @@ export const VORSCHLAG_ABLEHNUNG = Object.freeze({
   angeheftet: "die Einteilung ist angeheftet, der Planer ändert sie nicht",
   "schluessel-belegt": "die Person ist an diesem Tag inzwischen anders eingeteilt",
   "keine-luecke": "die Lücke besteht nicht mehr",
+  "einheit-zuordnung": "die vorgeschlagene Einheit für den Springerdienst passt nicht mehr",
   regel: "verstößt gegen mindestens eine harte Regel",
 });
 const ABLEHNUNG_UNBEKANNT = "nicht möglich (Grund nicht bewertbar)";
@@ -524,6 +525,14 @@ const ABLEHNUNG_UNBEKANNT = "nicht möglich (Grund nicht bewertbar)";
 const NAME_PERSON = (m, pid) => {
   const p = (m && Array.isArray(m.personen) ? m.personen : []).find((x) => x && String(x.id) === String(pid));
   return p ? (`${p.vorname || ""} ${p.nachname || ""}`.trim() || "Person") : "Person (nicht im Bestand)";
+};
+/** Text der Vorschlagsliste vor dem Namen der Einheit, in der ein Springerdienst die Lücke füllt („… (springt ein in Wohnbereich 2)“). */
+export const VORSCHLAG_SPRINGER_IN = "springt ein in";
+/** Name der Einheit einer Tageszuordnung (Springerdienst, `einheitId` des Servers) aus dem eigenen Bestand; unbekannt oder ohne Angabe: null. */
+const NAME_EINHEIT = (m, eid) => {
+  if (typeof eid !== "string" || !eid) return null;
+  const e = (m && Array.isArray(m.einheiten) ? m.einheiten : []).find((x) => x && String(x.id) === eid);
+  return e ? (typeof e.name === "string" && e.name ? e.name : "Einheit") : null;
 };
 const NAME_DIENST = (m, did) => {
   const d = (m && Array.isArray(m.dienstarten) ? m.dienstarten : []).find((x) => x && String(x.id) === String(did));
@@ -534,13 +543,15 @@ const NAME_DIENST = (m, did) => {
  * Die Einträge eines Vorschlags für die Anzeige: Namen NUR hier, aus dem eigenen Bestand (die Antwort des Servers trägt nur Kennungen).
  * Sortiert nach Tag, dann Name. Rein; wirft nie; unbrauchbare Einträge fehlen.
  * @param {any} m Betrieb @param {any} eintraege `eintraege` der Antwort
- * @returns {{ index: number, personName: string, datum: string, dienstName: string }[]}
+ * Springerdienst mit Tageszuordnung (`einheitId`): zusätzlich `einheitName` — die Einheit, deren Lücke der Dienst füllt.
+ * @returns {{ index: number, personName: string, datum: string, dienstName: string, einheitName?: string }[]}
  */
 export function vorschlagZeilen(m, eintraege) {
   const TAG = /^\d{4}-\d{2}-\d{2}$/;
   return (Array.isArray(eintraege) ? eintraege : [])
     .filter((e) => istObjekt(e) && Number.isInteger(e.index) && e.index >= 0 && typeof e.datum === "string" && TAG.test(e.datum))
-    .map((e) => ({ index: e.index, personName: NAME_PERSON(m, e.personId), datum: e.datum, dienstName: NAME_DIENST(m, e.dienstId) }))
+    .map((e) => { const einheitName = NAME_EINHEIT(m, e.einheitId);
+      return { index: e.index, personName: NAME_PERSON(m, e.personId), datum: e.datum, dienstName: NAME_DIENST(m, e.dienstId), ...(einheitName ? { einheitName } : {}) }; })
     .sort((a, b) => a.datum.localeCompare(b.datum) || a.personName.localeCompare(b.personName, "de") || a.index - b.index);
 }
 
