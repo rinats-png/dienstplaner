@@ -7,7 +7,8 @@
    ändert, ändert diese Erwartungswerte bewusst mit.
 
    Mai 2026, Hessen: 21 Werktage (Mo–Fr), davon Feiertage 1. (Fr), 14. (Do)
-   und 25. (Mo) → 18 Solltage · 8 h = 144 h. Fronleichnam liegt im Juni.
+   und 25. (Mo) → 18 Solltage · 8 h = 144 h (ohne Schichtfolge). Fronleichnam
+   liegt im Juni. Mit Schichtfolge rechnet das Soll nach der Folge (Abschnitt b).
    Dienst F: 06:00–14:30, 30 min Pause = 8 h.
    ========================================================================== */
 import { describe, it, expect } from "vitest";
@@ -69,17 +70,21 @@ describe("Urlaubskonto ohne Schichtfolge: es zählt die Folge der Einheit, ohne 
   });
 });
 
+/* Soll seit der Betreiberentscheidung „Monatssoll nach Arbeitszeit- und Schichtmodell“ (server/lib/monatssoll.mjs) bewusst geändert:
+   Die Folge sieht jeden Tag einen Dienst vor (7 Arbeitstage je Woche) ⇒ Tagessoll 40 h / 7; 31 Tage ohne die drei Feiertage
+   (1., 14., 25.5.) = 28 Tage · 40/7 = 160 h (bisher 18 Werktage Mo–Fr · 8 h = 144 h). Die Gutschrift (8 h je Diensttag der Folge)
+   ist unverändert. */
 describe("(b) mit Schichtfolge am Werktags-Feiertag (14.5.): Sollabzug und Gutschrift zugleich", () => {
-  it.each([["urlaub", 0], ["krank", 0]])("%s: Soll ohne den Tag (144 h), trotzdem 8 h gutgeschrieben, Urlaubstage %i", (art, tage) => {
+  it.each([["urlaub", 0], ["krank", 0]])("%s: Soll ohne den Tag (160 h), trotzdem 8 h gutgeschrieben, Urlaubstage %i", (art, tage) => {
     const x = betrieb({ abwesenheiten: [[art, "2026-05-14", "2026-05-14"]] });
     /* 31 Kalendertage · 8 h: 30 Dienste geleistet (240 h) + 8 h Gutschrift. */
-    expect(werte(x)).toEqual({ soll: 144, gutgeschrieben: 8, ist: 248, urlaubstage: tage });
+    expect(werte(x)).toEqual({ soll: 160, gutgeschrieben: 8, ist: 248, urlaubstage: tage });
   });
   it("Vergleich: gearbeiteter Feiertag — gleiches Soll, gleiches Ist", () => {
-    expect(werte(betrieb())).toEqual({ soll: 144, gutgeschrieben: 0, ist: 248, urlaubstage: 0 });
+    expect(werte(betrieb())).toEqual({ soll: 160, gutgeschrieben: 0, ist: 248, urlaubstage: 0 });
   });
   it("Vergleich: Urlaub an einem gewöhnlichen Werktag (13.5.) — Gutschrift und 1 Urlaubstag", () => {
     const x = betrieb({ abwesenheiten: [["urlaub", "2026-05-13", "2026-05-13"]] });
-    expect(werte(x)).toEqual({ soll: 144, gutgeschrieben: 8, ist: 248, urlaubstage: 1 });
+    expect(werte(x)).toEqual({ soll: 160, gutgeschrieben: 8, ist: 248, urlaubstage: 1 });
   });
 });

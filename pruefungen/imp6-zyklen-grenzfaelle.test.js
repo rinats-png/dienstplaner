@@ -292,7 +292,12 @@ describe("D2. Wächter: nur bekannte Module lesen Zuordnungen und Modelldefiniti
     "server/lib/import/schichtvorschau.mjs", "src/lib/schichtmodelle-pflege.js", "server/lib/schichtmodell-kern.mjs", "server/lib/fachpruefung.mjs",
     "server/lib/engine/planer-uebernahme.mjs", "server/lib/import/schichtuebernahme.mjs", "server/lib/auskunft.mjs",
     /* W71 P6 (2): die Vorprüfung je Betrieb (wirkungsVorpruefungBetrieb) liest Zuordnungen nur über schichtzuordnung.mjs. */
-    "server/lib/schichtmodell-sperre.mjs"];
+    "server/lib/schichtmodell-sperre.mjs",
+    /* 17.12.2026, Betreiberentscheidung Planer Nr. 3 (Monatssoll nach Arbeitszeit- und Schichtmodell; bewusste Erweiterung):
+       server/lib/monatssoll.mjs liest über schichtmodell-kern.mjs (modellTageAm, modellVerzeichnisGemerkt) die Tagesfolge des
+       wirksamen Modells, um die Arbeitstage je Woche zu zählen — nur lesend, nur für das Soll, es rechnet keinen Plan und liest die
+       Zuordnungen selbst nicht (die Lage kommt aus fachpruefung.mjs). Damit 13 Einträge hier. */
+    "server/lib/monatssoll.mjs"];
   const wurzel = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const dateien = (rel) => readdirSync(path.join(wurzel, rel)).flatMap((n) => {
     const r = `${rel}/${n}`;
@@ -311,7 +316,9 @@ describe("D2. Wächter: nur bekannte Module lesen Zuordnungen und Modelldefiniti
     /* fachpruefung.mjs liest die Modelldefinitionen nur über den Kern (modellVerzeichnis), nennt das Feld also nicht. */
     /* planer-uebernahme.mjs nennt nur den Feldnamen der Zuordnung (Positivliste), nie das Feld der Modelldefinitionen. */
     const MODELL_ERLAUBT = [...ERLAUBT.filter((r) => r !== "server/funktionen/daten.mjs" && r !== "server/lib/fachpruefung.mjs"
-      && r !== "server/lib/engine/planer-uebernahme.mjs" && r !== "server/lib/schichtmodell-sperre.mjs"), "src/app/feldbezeichnungen.js"];
+      && r !== "server/lib/engine/planer-uebernahme.mjs" && r !== "server/lib/schichtmodell-sperre.mjs"
+      /* monatssoll.mjs liest die Tagesfolge nur über den Kern (wie fachpruefung.mjs), nennt das Feld also nicht. */
+      && r !== "server/lib/monatssoll.mjs"), "src/app/feldbezeichnungen.js"];
     const treffer = [...dateien("server"), ...dateien("src")]
       .filter((r) => /\.schichtmodelle\b|["'`]schichtmodelle["'`]|\bschichtmodelle\s*:|\bMODELLE_FELD\b/.test(readFileSync(path.join(wurzel, r), "utf8")));
     expect(treffer.sort()).toEqual([...MODELL_ERLAUBT].sort());

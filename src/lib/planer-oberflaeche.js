@@ -19,6 +19,7 @@ import { kiSteuerungLesen, kiSteuerungUnlesbar, kiPauseAktiv, kiPlanerEntscheidu
 import { darfAnheften } from "../../server/lib/anheften.mjs";
 import { ANGEHEFTET_FELD, anheftungenLesen, anheftungSchluesselOk } from "../../server/lib/engine/anheften.mjs";
 import { personTag } from "../../server/lib/engine/plan.mjs";
+import { mehrarbeitWirksam, MEHRARBEIT } from "../../server/lib/planer-mehrarbeit.mjs";
 import { pad, dim_ } from "../regelwerk.js";
 
 export const PLANER_TEXTE = Object.freeze({
@@ -45,6 +46,56 @@ export const PLANER_TEXTE = Object.freeze({
   fehlt: "fehlt",
   speichern: "Wird gespeichert …",
 });
+
+/** Texte des Abschnitts „Mehrarbeit im Planvorschlag“ (Einstellungen, Planer). */
+export const MEHRARBEIT_TEXTE = Object.freeze({
+  titel: "Mehrarbeit im Planvorschlag",
+  hinweis: "So viele Dienste darf der Planvorschlag eine Vollzeitkraft im Monat über ihr Monatssoll hinaus einteilen. Teilzeit erhält den Wert im Verhältnis ihres Solls.",
+  wert: "Eingestellt",
+  standard: "nichts eingestellt, es gilt der Standard",
+  waehlen: "Zahl der Dienste wählen",
+  grenzen: "Grenzen",
+  wirkung: "Wirkung",
+  wirkungRegeln: "Der Wert lockert keine Regel: Jede vorgeschlagene Einteilung besteht weiter die Prüfung von Ruhezeit, Tages- und Wochengrenzen, Diensten in Folge und Schutzregeln. Er bestimmt nur, wie viele Dienste eine Person höchstens bekommt.",
+  wirkungNull: "Bei 0 teilt der Planvorschlag niemanden über das Monatssoll hinaus ein; Lücken bleiben dann eher offen.",
+  wirkungBericht: "Der Bericht zum Planvorschlag nennt die verwendete Zahl und, bei wie vielen Personen das Stundenkonto die Mehrarbeit kürzt.",
+  gekuerzt: "Der gespeicherte Wert liegt über der heutigen Grenze dieses Betriebs. Es gilt die Grenze.",
+  unlesbar: "Der gespeicherte Wert ist nicht lesbar. Es gilt der Standard.",
+});
+const zahlKomma = (x) => String(Math.round(x * 100) / 100).replace(".", ",");
+const diensteText = (n) => `${n} ${n === 1 ? "Dienst" : "Dienste"}`;
+/**
+ * Mehrarbeit im Planvorschlag für die Anzeige: wirksamer Wert, Quelle, wählbare Werte und die Grenzen als Sätze. Dieselbe Rechnung wie
+ * Server und Planer (planer-mehrarbeit.mjs). Rein; wirft nie.
+ * @param {any} m Betrieb
+ * @returns {{ dienste: number, quelle: "standard" | "einstellung", gekuerzt: boolean, unlesbar: boolean, hoechst: number, werte: number[], wertText: string, grenzen: string[] }}
+ */
+export function planerMehrarbeitZustand(m) {
+  let gespeichert = null, unlesbar = false;
+  try {
+    const e = m && m.einstellungen;
+    const roh = e && typeof e === "object" && e.kiSteuerung && typeof e.kiSteuerung === "object" ? e.kiSteuerung.planerMehrarbeit : undefined;
+    const s = kiSteuerungUnlesbar(e) ? null : kiSteuerungLesen(e);
+    gespeichert = s && s.planerMehrarbeit ? s.planerMehrarbeit.dienste : null;
+    unlesbar = roh !== undefined && gespeichert === null;
+  } catch { gespeichert = null; unlesbar = true; }
+  let w;
+  try { w = mehrarbeitWirksam(m || {}, gespeichert); }
+  catch { w = { dienste: MEHRARBEIT.standard, quelle: /** @type {"standard"} */ ("standard"), gekuerzt: false, grenzen: { wochenstunden: 40, gesetzWoche: MEHRARBEIT.gesetzWoche, mittlereDauer: 0, stundenJeMonat: 0, hoechst: MEHRARBEIT.hoechst, ausgleichGrenze: 40, standard: MEHRARBEIT.standard } }; }
+  const g = w.grenzen;
+  const werte = []; for (let i = 0; i <= g.hoechst; i++) werte.push(i);
+  const grenzen = [
+    g.mittlereDauer > 0
+      ? `Höchstens ${diensteText(g.hoechst)} je Monat einstellbar: Das Gesetz lässt im Durchschnitt ${g.gesetzWoche} Stunden je Woche zu (§ 3 ArbZG). Bei ${zahlKomma(g.wochenstunden)} Wochenstunden in Vollzeit bleiben rund ${zahlKomma(g.stundenJeMonat)} Stunden im Monat; ein Dienst dauert im Mittel ${zahlKomma(g.mittlereDauer)} Stunden.`
+      : `Höchstens ${diensteText(g.hoechst)} je Monat einstellbar. Ohne Dienstarten lässt sich die Grenze aus der gesetzlichen Wochenarbeitszeit noch nicht berechnen.`,
+    w.quelle === "einstellung"
+      ? `Stundenkonto: Mehrarbeit bekommt eine Person nur, solange ihr Konto am Monatsende unter der Ausgleichsgrenze von ${zahlKomma(g.ausgleichGrenze)} Stunden bleibt. Dienste bis zum Monatssoll sind davon nicht betroffen.`
+      : `Stundenkonto: Solange nichts eingestellt ist, rechnet der Planvorschlag wie bisher, ohne Blick auf das Stundenkonto. Sobald Sie einen Wert wählen (auch ${g.standard}), bekommt eine Person Mehrarbeit nur, solange ihr Konto am Monatsende unter der Ausgleichsgrenze von ${zahlKomma(g.ausgleichGrenze)} Stunden bleibt.`,
+    "Teilzeit: anteilig nach dem Monatssoll, bei einem Wert über 0 mindestens 1 Dienst.",
+  ];
+  return { dienste: w.dienste, quelle: w.quelle, gekuerzt: w.gekuerzt, unlesbar, hoechst: g.hoechst, werte,
+    wertText: w.quelle === "standard" ? `${diensteText(w.dienste)} (${MEHRARBEIT_TEXTE.standard})` : diensteText(w.dienste), grenzen };
+}
 
 /** Anzeigename je Modus (Wert des Servers → Text). */
 export const MODUS_TEXT = Object.freeze({

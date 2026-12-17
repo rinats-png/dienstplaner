@@ -2,6 +2,7 @@
  "erzeugtMit": "bda8b68 src/lib/fachlogik.js",
  "uhr": "2026-11-06T10:00:00.000Z",
  "nachtrag": "W79 F7 (Betreiberentscheidung 04.12.2026 15:00): planKennzahlen nennt zusaetzlich ohneBedarf (Dienste ohne festgelegten Bedarf, nie als erfuellt gezaehlt). In allen vier Betrieben 0; alle Hashes und uebrigen Werte unveraendert.",
+ "nachtragMonatssoll": "17.12.2026, Betreiberentscheidung Planer Nr. 3 (Monatssoll nach Arbeitszeit- und Schichtmodell, server/lib/monatssoll.mjs): In den drei Demobetrieben (Personen mit Schichtfolge) aendern sich soll, sollWerte, konto und kontoWerte; leerer Betrieb und alle uebrigen Messwerte (Befunde, Besetzung, personTag, ist, Nachttage, Fachkraft, Verteilung, Kennzahlen) unveraendert.",
  "betriebe": {
   "leer": {
    "personen": 0,
@@ -50,25 +51,25 @@
    },
    "besetzung": "7672df5e736a3da6",
    "personTag": "d329563e0214c206",
-   "soll": "81679a1cefe88911",
+   "soll": "3440ce267dcb81c0",
    "ist": "4045590f5f267be2",
-   "konto": "0dfb86d1d8242a15",
+   "konto": "90b62b82d7b3e966",
    "nachtTage": "895c70accedca4c7",
    "kontoWerte": [
     -1797.4,
-    -13.9,
-    -6,
-    14.6,
-    10.3,
-    -30.1
+    -31.6,
+    -23.8,
+    -3.1,
+    -7.5,
+    -39
    ],
    "sollWerte": [
     159.6,
-    159.6,
-    159.6,
-    159.6,
-    159.6,
-    79.8
+    171.9,
+    171.9,
+    171.9,
+    171.9,
+    81.43
    ],
    "fachkraft": "3f71510b152e5ceb",
    "verteilung": "b9c2c50238725a58",
@@ -99,25 +100,25 @@
    },
    "besetzung": "35d8d41af8eae4cd",
    "personTag": "3d10dfd98d7b7b29",
-   "soll": "1e8e145f7f712dcf",
+   "soll": "b2da6df6f3d0d861",
    "ist": "7f098722fe310f07",
-   "konto": "e8f5d43d6e1560fc",
+   "konto": "1d8a9d5effc7a0f9",
    "nachtTage": "ba4779540a4a4aba",
    "kontoWerte": [
     -1795.5,
-    84.5,
-    55.4,
-    61.2,
-    88.4,
-    -1.6
+    66.5,
+    37.4,
+    43.2,
+    70.4,
+    4.6
    ],
    "sollWerte": [
     161.7,
-    161.7,
-    161.7,
-    161.7,
-    161.7,
-    81.9
+    161.33,
+    161.33,
+    161.33,
+    161.33,
+    80.67
    ],
    "fachkraft": "09568c0b19c6f1b9",
    "verteilung": "e90911c26c97f30d",
@@ -150,25 +151,25 @@
    },
    "besetzung": "2c301a7fbf920b3c",
    "personTag": "a9f1d5eedf8497ec",
-   "soll": "c099602caeed3838",
+   "soll": "ff091e51d9b607f6",
    "ist": "d9b65725fd523844",
-   "konto": "84b840a27c11ae03",
+   "konto": "f8e84f5adfd5ad6f",
    "nachtTage": "8938aed5a79df576",
    "kontoWerte": [
     -1673.6,
-    216,
-    245,
-    229.4,
-    244.9,
-    99.5
+    199.3,
+    228.3,
+    212.7,
+    228.2,
+    91.2
    ],
    "sollWerte": [
     147,
-    147,
-    147,
-    147,
-    147,
-    73.5
+    146.67,
+    146.67,
+    146.67,
+    146.67,
+    73.33
    ],
    "fachkraft": "d66b20beb97c8c2d",
    "verteilung": "ae4552177781c99e",

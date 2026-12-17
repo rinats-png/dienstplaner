@@ -1,7 +1,13 @@
 /* WP-I12 — Fixture und Messung für den Verhaltensvergleich der Planrechnung.
    Die Golden-Datei (fixtures/engine-golden.json) wurde mit der Fassung VOR der Extraktion
    (bda8b68, src/lib/fachlogik.js) erzeugt; der Test rechnet mit der heutigen Fassung nach.
-   Feste Uhr und festes Zufallsmuster machen Betrieb und Ergebnis wiederholbar. */
+   Feste Uhr und festes Zufallsmuster machen Betrieb und Ergebnis wiederholbar.
+   17.12.2026, Monatssoll nach Arbeitszeit- und Schichtmodell (Betreiberentscheidung Planer Nr. 3; server/lib/monatssoll.mjs): Die Rechnung
+   des Solls hat sich bewusst geändert — Personen mit Schichtfolge haben ihr Soll an den Diensttagen der Folge (Wochenstunden durch die
+   mittleren Arbeitstage der Folge je Woche) statt pauschal Montag bis Freitag. Neu aufgenommen sind deshalb in den drei Demobetrieben
+   genau `soll`, `sollWerte`, `konto` und `kontoWerte` (z. B. Sicherheit November 2026: 159,6 h → 171,9 h, Konto entsprechend niedriger);
+   Befunde, Besetzung, personTag, ist, Nachttage, Fachkraft, Verteilung und Kennzahlen sind bit-gleich geblieben, der leere Betrieb
+   ganz. Personen ohne Modell rechnen auf den Cent wie zuvor (pruefungen/intelligence-planer-monatssoll.test.js, Gruppe 1). */
 import { createHash } from "node:crypto";
 import { baueLeerenBetrieb } from "../server/lib/leerbetrieb.mjs";
 

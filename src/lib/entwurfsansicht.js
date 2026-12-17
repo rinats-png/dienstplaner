@@ -9,7 +9,7 @@
      Basis); Veröffentlichen über POST /api/plan-veroeffentlichen, erst im Prüfmodus, dann mit `bestaetigt`.
    - Dunkel: ohne ENTWURFSMODELL_AN genau true oder ohne Marke des Betriebs nichts.
    ========================================================================== */
-import { ENTWURFSMODELL_AN, betriebMarkiert, aufgeloesterMonat } from "../../server/lib/entwurfsmodell.mjs";
+import { ENTWURFSMODELL_AN, betriebMarkiert, aufgeloesterMonat, entwurfUeberlagert } from "../../server/lib/entwurfsmodell.mjs";
 import { betriebstag } from "../../server/lib/betriebszeit.mjs";
 import { planDienst } from "../../server/lib/fachpruefung.mjs";
 import { uid } from "./format.js";
@@ -32,6 +32,16 @@ export const HERKUNFT_TEXT = Object.freeze({
 /** Ist das Entwurfsmodell für diesen Betrieb an? @param {any} m @param {any} [an] Schalter — nur für Prüfungen */
 export function entwurfAktiv(m, an = ENTWURFSMODELL_AN) {
   return an === true && istObjekt(m) && betriebMarkiert(m);
+}
+
+/**
+ * Der Stand, den die Planung im Monat bearbeitet: im Entwurfsmodell der veröffentlichte Plan mit den Entwurfszellen des Monats
+ * (entwurfUeberlagert), sonst der Betrieb selbst (dasselbe Objekt). Rein; wirft nie. Für Rechnungen der Planung auf dem Arbeitsstand
+ * (Umsetzungen, src/lib/planer-umsetzen.js) — keine Anzeige für Beschäftigte.
+ * @param {any} m @param {string} ym @param {any} [an] Schalter — nur für Prüfungen
+ */
+export function planungsStand(m, ym, an = ENTWURFSMODELL_AN) {
+  try { return entwurfAktiv(m, an) && istObjekt(m.entwurfAbweichungen) ? entwurfUeberlagert(m, ym) : m; } catch { return m; }
 }
 
 const versionIm = (m, ym) => {

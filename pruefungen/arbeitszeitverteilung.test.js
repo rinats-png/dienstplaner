@@ -127,7 +127,11 @@ describe("Gutschrift ohne Schichtfolge nach der Arbeitszeitverteilung", () => {
     const x = betrieb({ person: { wochenstunden: 24, arbeitszeitverteilung: [{ ab: "2026-01-01", tage: [0, 2, 3] }] },
       abwesenheiten: [["urlaub", "2026-05-11", "2026-05-17"]] });   // Mo 11., Mi 13., Do 14. = Christi Himmelfahrt
     expect(ist(x).gutgeschrieben).toBe(16);
-    expect(sollStunden(x.m, x.p, MAI)).toBe(86.4);   // Soll unverändert: 18 Werktage · 24/5
+    /* 17.12.2026, Betreiberentscheidung Planer Nr. 3 (Monatssoll nach dem Arbeitszeitmodell, server/lib/monatssoll.mjs): Das Soll folgt
+       jetzt derselben Verteilung wie die Gutschrift — Mo, Mi, Do je 8 h; Mai 2026 hat 12 solche Tage, davon zwei Feiertage (Christi
+       Himmelfahrt Do 14., Pfingstmontag 25.) ⇒ 10 · 8 = 80 h. Bisher pauschal 18 Werktage · 24/5 = 86,4 h (hier stand bis dahin
+       „Soll unverändert“); der Erwartungswert ist bewusst mit der Regel geändert, die Prüfung der Gutschrift bleibt. */
+    expect(sollStunden(x.m, x.p, MAI)).toBe(80);
   });
 
   it("unterjähriger Wechsel: ab dem Stichtag gilt der neue Eintrag", () => {

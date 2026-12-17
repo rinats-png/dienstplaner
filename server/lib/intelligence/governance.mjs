@@ -46,6 +46,7 @@ const AENDERUNG_TEXT = Object.freeze({
   "planer-an": "Planer eingeschaltet",
   "planer-aus": "Planer ausgeschaltet",
   "planermodus": "Modus des automatischen Vorschlags geändert",
+  "planer-mehrarbeit": "Mehrarbeit im Planvorschlag geändert",
   "frage": "Frage nach der Mitbestimmungsvertretung beantwortet",
   "pause-gesetzt": "Pause der Vertretung gesetzt",
   "pause-aufgehoben": "Pause der Vertretung aufgehoben",
