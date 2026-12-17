@@ -207,7 +207,7 @@ export function urlaubskontoAktion(m, rumpf, wer, darf, { jetzt, heute, fristen,
     if (typeof fristen !== "function") return absage(500, "Rechnung fehlt.");
     const rechnung = fristen(m, person, heute);
     if (!rechnung) return absage(409, "Der Betrieb führt für diese Person keine Urlaubsfristen. Der Anspruch bleibt erhalten.");
-    const nein = verfallPruefen(rechnung, ev, heute);
+    const nein = verfallPruefen(rechnung, /** @type {any} */ (ev), heute);
     if (nein) return absage(409, `${nein} Der Anspruch bleibt erhalten.`);
   }
 
