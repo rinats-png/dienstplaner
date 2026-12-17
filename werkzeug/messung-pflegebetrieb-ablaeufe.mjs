@@ -1,3 +1,4 @@
+/* global window, document, sessionStorage, localStorage */
 import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 // Abläufe der Kundenfähigkeitsmessung (siehe werkzeug/messung-pflegebetrieb.mjs). Je Funktion ein Ablauf, der Zeiten notiert und
