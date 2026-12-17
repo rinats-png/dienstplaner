@@ -135,7 +135,7 @@ describe("Z: Zeitkonten — Übersicht und CSV nach Rolle und Betrieb", () => {
       expect(mandantSicht(g).id).toBe("m-a");
       const z = konten(g, rolle, id);
       expect(ids(z), rolle).toEqual(expect.arrayContaining(["a1", "a2", "a3", "lt", "pl", "sv", "x1"]));
-      expect(ids(z), rolle).not.toContain("zb");
+      expect(ids(z), rolle).not.toContain("zb");   // kollision-ok: feste Kennung der Testdaten
       expect(JSON.stringify(z), rolle).not.toMatch(FREMD_B);
       const csv = mitTagesdatum(HEUTE_Z, () => zeitkontenCSV(z, YM_Z, 40));
       expect(csv, rolle).not.toMatch(FREMD_B);
@@ -163,7 +163,7 @@ describe("Z: Zeitkonten — Übersicht und CSV nach Rolle und Betrieb", () => {
   it("Schichtverantwortung: nur der eigene Bereich", async () => {
     const g = await sicht(T.sv);
     const z = konten(g, "subplaner", "sv");
-    expect(ids(z)).not.toContain("x1");   // anderer Bereich
+    expect(ids(z)).not.toContain("x1");   // anderer Bereich   // kollision-ok: feste Kennung der Testdaten
     expect(ids(z)).toContain("sv");
     expect(JSON.stringify(z)).not.toMatch(FREMD_B);
   });
