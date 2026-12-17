@@ -28,6 +28,8 @@
    Diese Datei ist rein: keine Ablage, kein Versand.
    ========================================================================== */
 
+import { hatPartner } from "./tausch-gegenseite.mjs";
+
 /* Die Arten und ihre Vorgaben — dieselben wie ZUSTELLARTEN in src/App.jsx.
    Eine gemeinsame Quelle gibt es nicht (der Server lädt nichts aus src/);
    pruefungen/zustellung-rechte.test.js vergleicht beide Listen. */
@@ -303,6 +305,30 @@ export function mitteilungenErzeugen(altM, neuM, ich) {
       titel: "Meldung auf dein Tauschgesuch",
       text: `${name(ichP)} bietet an, den Dienst${tag ? ` am ${tag}` : ""} zu übernehmen.`,
       ziel: "tausch", quelle: { art: "tausch", id: vorher.id, von: ichP.id }, tag: vorher.von }));
+  }
+
+  /* Tausch mit festem Partner (tausch-gegenseite.mjs): die Anfrage an die Gegenseite und deren Antwort an die Person des Antrags. */
+  for (const a of Array.isArray(aus.anfragen) ? aus.anfragen : []) {
+    if (!istObjekt(a) || a.typ !== "tausch" || !hatPartner(a)) continue;
+    const vorher = istObjekt(a) ? alteAnfragen.get(String(a.id)) : null;
+    const tag = typeof a.von === "string" && /^\d{4}-\d{2}-\d{2}$/.test(a.von) ? `${a.von.slice(8, 10)}.${a.von.slice(5, 7)}.` : "";
+    if (!vorher) {
+      if (a.status !== "offen" || !gleichId(a.personId, ich) || gleichId(a.partnerId, ich) || !person(a.partnerId)) continue;
+      dazu(mitteilung({ id: `n-tauschanfrage-${a.id}`, personId: a.partnerId, art: "tauschAngebot",
+        titel: "Tauschanfrage an dich",
+        text: `${name(ichP)} möchte${tag ? ` am ${tag}` : ""} mit dir Dienste tauschen. Bitte in der Tauschbörse zu- oder absagen.`,
+        ziel: "tausch", quelle: { art: "tausch", id: a.id, von: ichP.id }, tag: a.von }));
+      continue;
+    }
+    if (!hatPartner(vorher) || !gleichId(vorher.partnerId, ich) || !person(vorher.personId)) continue;
+    const frueher = vorher.partnerAntwort;
+    if ((frueher !== undefined && frueher !== "offen") || (a.partnerAntwort !== "zugestimmt" && a.partnerAntwort !== "abgelehnt")) continue;
+    const ja = a.partnerAntwort === "zugestimmt";
+    dazu(mitteilung({ id: `n-tauschantwort-${a.id}`, personId: vorher.personId, art: "tauschAngebot",
+      titel: ja ? "Tausch: Zustimmung erhalten" : "Tausch: Absage erhalten",
+      text: ja ? `${name(ichP)} stimmt dem Tausch${tag ? ` am ${tag}` : ""} zu. Die Planung entscheidet.`
+        : `${name(ichP)} lehnt den Tausch${tag ? ` am ${tag}` : ""} ab.`,
+      ziel: "tausch", quelle: { art: "tausch", id: a.id, von: ichP.id }, tag: a.von }));
   }
 
   if (!neue.length) return aus;

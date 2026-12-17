@@ -11,6 +11,7 @@ import { between } from "../regelwerk.js";
 import { personTag } from "../lib/fachlogik.js";
 import { Urlaubsrunde } from "./urlaubsrunde.jsx";
 import { Kapazitaetsvorschau } from "./kapazitaetsvorschau.jsx";
+import { gegenseiteStand } from "../lib/tauschgesuche.js";
 
 /* ================================ ANTRÄGE ================================ */
 export function Antraege({ sitz, akt }) {
@@ -64,13 +65,18 @@ export function Antraege({ sitz, akt }) {
                       ? `${fLang(a.von)} · ${t && t.dienstId ? (map[t.dienstId] || {}).name : "kein Dienst"} · mit ${partner ? `${partner.vorname} ${partner.nachname}` : "unbekannt"}`
                       : `${fKurz(a.von)} bis ${fKurz(a.bis)} · ${between(a.von, a.bis) + 1} Kalendertage`}
                   </div>
+                  {gegenseiteStand(a, partner ? partner.nachname : "die Gegenseite") &&
+                    <div style={{ marginTop: 5 }}><Pill size="sm" tone={a.partnerAntwort === "zugestimmt" ? "ok" : a.partnerAntwort === "abgelehnt" ? "danger" : "warn"}>
+                      {gegenseiteStand(a, partner ? partner.nachname : "die Gegenseite")}</Pill></div>}
                   {a.text && <div style={{ fontSize: 12.5, color: C.dimmer, marginTop: 4 }}>„{a.text}"</div>}
                   <div style={{ fontSize: 11.5, color: C.dimmer, marginTop: 4 }}>gestellt {a.erstellt}</div>
                   {a.antwort && <div style={{ fontSize: 12.5, color: C.dim, marginTop: 4 }}>Antwort: {a.antwort}</div>}
                 </div>
                 {a.status === "offen" ? (
                   <div style={{ display: "flex", gap: 9 }}>
-                    <Btn size="sm" kind="ok" onClick={() => akt.entscheideAntrag(a.id, true)}>Genehmigen</Btn>
+                    <Btn size="sm" kind="ok" disabled={a.typ === "tausch" && !!a.partnerId && (a.partnerAntwort === "offen" || a.partnerAntwort === "abgelehnt")}
+                      title={a.typ === "tausch" && a.partnerAntwort === "offen" ? "Erst nach der Zustimmung der Gegenseite" : undefined}
+                      onClick={() => akt.entscheideAntrag(a.id, true)}>Genehmigen</Btn>
                     <Btn size="sm" kind="danger" onClick={() => akt.entscheideAntrag(a.id, false)}>Ablehnen</Btn>
                   </div>
                 ) : <Pill tone={a.status === "genehmigt" ? "ok" : "danger"}>{a.status === "genehmigt" ? "genehmigt" : "abgelehnt"}</Pill>}

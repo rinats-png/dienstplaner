@@ -656,6 +656,17 @@ schon an einem Gesuch, das danach einen Partner bekommt oder entschieden wird, i
 Zurückziehen der Meldung wird dann ebenfalls still übergangen; die Meldung bleibt gespeichert, bis Planung oder Leitung
 das Gesuch ändern.
 
+**Tausch mit benannter Gegenseite (17.12.2026):** Ein Tauschantrag mit festem Partner trägt `partnerAntwort`
+(„offen“, „zugestimmt“, „abgelehnt“; `server/lib/tausch-gegenseite.mjs`). Den Anfangswert „offen“ setzt der Server
+(Beschäftigte und Schichtverantwortung; ein mitgeschickter Wert wird verworfen). Die Gegenseite sieht den Antrag im Gerüst
+(`sicht.mjs`: Kennung, Art, Person, Partner, Tag, Text, Status, `partnerAntwort`; ohne Antwort der Leitung, Freigaben und
+Meldungen), bekommt eine Mitteilung (`n-tauschanfrage-…`) und setzt „zugestimmt“ oder „abgelehnt“ selbst, nur einmal
+und nur von „offen“ aus; eine Absage beendet den Antrag („abgelehnt“), die Person des Antrags bekommt eine Mitteilung
+(`n-tauschantwort-…`). Genehmigt wird ein Antrag mit Feld nur nach der Zustimmung — für jede Rolle und jeden Speicherweg
+(`tauschZustimmungFehler` in `zusammenfuehren`, 422, Code `tausch-zustimmung`); ebenso kann niemand außer der Gegenseite
+das Feld setzen oder entfernen. Anträge ohne das Feld (Altbestand) verhalten sich wie bisher. Geprüft in
+`pruefungen/tausch-gegenseite.test.js` und `pruefungen/tausch-gegenseite-oberflaeche.test.js`.
+
 **Betreiberhinweis P2-12 (Kalendertage, die es nicht gibt):** Ein gespeicherter Alteintrag mit einem Tag wie
 „2026-02-30" in `anfragen`, `ausschreibungen`, Krankmeldungsfällen, `abwesenheiten`, `erfassung` oder `abweichungen`
 bleibt unverändert speicherbar und blockiert unabhängige Vorgänge nicht. Jeder Vorgang, der GENAU diesen Eintrag ändert,

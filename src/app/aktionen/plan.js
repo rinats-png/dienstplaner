@@ -726,13 +726,27 @@ export function aktionenPlan(k) {
         SP.bestaetigungErwarten((b) => (b.mandanten || []).some((m) => m.id === mid && (m.anfragen || []).some((x) => x.id === lauf.id)),
           () => { if (antragLaeufe.get(schluessel) === lauf) antragLaeufe.delete(schluessel); melde("Antrag abgesendet."); antragMelden(lauf, true); },
           () => antragMelden(lauf, { fehler: ANTRAG_OFFEN }));
+        /* Tausch mit festem Partner: beginnt „offen“ — die Zusage gibt die Gegenseite (der Server setzt den Wert ohnehin). */
         mUpd((m) => ({ ...m, anfragen: [{ id: lauf.id, personId: sitz.person.id, status: "offen",
-          erstellt: jetzt(), antwort: "", ...a }, ...m.anfragen] }), "Antrag gestellt");
+          erstellt: jetzt(), antwort: "", ...a, ...(a.typ === "tausch" && a.partnerId ? { partnerAntwort: "offen" } : {}) }, ...m.anfragen] }), "Antrag gestellt");
         return antwort; },
       zieheAntragZurueck: (id) => mUpd((m) => ({ ...m, anfragen: m.anfragen.filter((a) => a.id !== id) }), "Antrag zurückgezogen"),
       /* Review W10 M-12 (a): Zusage und Absage über den Server (POST /api/einsatz-zusagen bzw. -absagen), nie über den
          PUT — der verwarf sie für Beschäftigte still. Status, Abweichung und Einspringer-Eintrag setzt der Server. */
       beantworteEinsatz: (id, ja) => einsatzBeantworten(k, id, ja === true),
+      /* Die gewählte Gegenseite eines Tauschs sagt zu oder ab (server/lib/tausch-gegenseite.mjs). Zusage und Absage setzt nur sie
+         selbst; eine Absage beendet den Antrag, die Zusage geht zur Entscheidung an die Planung. Die Mitteilung erzeugt der Server. */
+      tauschAntworten: (id, ja) => {
+        const a0 = (stand().anfragen || []).find((x) => x.id === id);
+        if (!a0 || a0.typ !== "tausch" || a0.status !== "offen" || String(a0.partnerId) !== String(sitz.person.id)
+          || (a0.partnerAntwort && a0.partnerAntwort !== "offen")) {
+          melde("Diese Tauschanfrage ist nicht mehr offen. Nichts geändert."); return;
+        }
+        const mid = sitz.mandant.id, wunsch = ja ? "zugestimmt" : "abgelehnt";
+        SP.bestaetigungErwarten((b) => (b.mandanten || []).some((x) => x.id === mid && (x.anfragen || []).some((y) => y.id === id && y.partnerAntwort === wunsch)),
+          () => melde(ja ? "Zustimmung gespeichert. Die Planung entscheidet." : "Absage gespeichert. Der Tausch findet nicht statt."), () => {});
+        mUpd((m) => ({ ...m, anfragen: m.anfragen.map((x) => (x.id === id ? { ...x, partnerAntwort: wunsch } : x)) }), ja ? "Tausch zugestimmt" : "Tausch abgelehnt");
+      },
       entscheideAntrag: (id, ja, text, wahl) => {
         /* Erst die letzte Stufe trägt die Abwesenheit ein — nur dann wird nach Einteilungen gefragt. */
         const m0 = stand();
