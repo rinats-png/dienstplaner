@@ -210,3 +210,15 @@ describe("Zugangsliste (Entscheidung 12.12.2026 19:00 Nr. 6)", () => {
     expect(app).toMatch(/darf\(sitz, "roles\.assign"\) && !\(SP\.zugangsdaten\(\) \|\| \{\}\)\.demo\s*&& <Zugangsliste \/>/);
   });
 });
+
+describe("Zugang: der Rat zum Sperren nur, wo die Einladung verbraucht sein kann", () => {
+  it("keine Antwort, 410 und Serverfehler: ja — unvollständige Eingabe und Bremse: nein", () => {
+    for (const status of [0, 410, 500, 503, undefined]) expect(V.vielleichtVerbraucht({ status }), String(status)).toBe(true);
+    for (const status of [400, 403, 413, 429]) expect(V.vielleichtVerbraucht({ status }), String(status)).toBe(false);
+  });
+  it("Einladungslink bei bestehender Anmeldung: Hinweis statt Schweigen", () => {
+    const html = renderToStaticMarkup(h(V.EinladungWaehrendAnmeldung, {}));
+    expect(html).toContain("Zum Einlösen zuerst abmelden");
+    expect(html).toContain('role="status"');
+  });
+});

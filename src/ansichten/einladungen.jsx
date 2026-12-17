@@ -475,8 +475,31 @@ export function darfSchliessen(lage, win) {
   return win.confirm("Hast du den Zugangscode notiert? Er wird nicht noch einmal angezeigt.");
 }
 
-/* Eine Einladung gilt genau einmal: Ging die Antwort mit dem Code verloren, hilft nur eine neue von der Leitung. */
+/* Eine Einladung gilt genau einmal: Ging die Antwort mit dem Code verloren, hilft nur eine neue von der Leitung.
+   Der Rat zum Sperren steht nur dort, wo die Einladung verbraucht sein kann (keine Antwort, Serverfehler, 410) —
+   nicht bei einer unvollständigen Eingabe oder einer Bremse, bei der nichts eingelöst wurde. */
 export const VERLORENE_ANTWORT = " Brach beim Einlösen die Verbindung ab, bitte die Leitung, den Zugang zu sperren und dich neu einzuladen.";
+
+/** Kann die Einladung trotz Fehlermeldung schon verbraucht sein? Ohne bekannten Status: ja (vorsichtig). */
+export function vielleichtVerbraucht(fehler) {
+  const s = fehler && fehler.status;
+  return typeof s !== "number" || s === 0 || s === 410 || s >= 500;
+}
+
+/** Einladungslink auf einem schon angemeldeten Gerät: eingelöst wird nur auf der Anmeldeseite — sagen statt schweigen. */
+export function EinladungWaehrendAnmeldung({ F = C }) {
+  const [offen, setOffen] = useState(true);
+  if (!offen) return null;
+  return (
+    <Card style={{ position: "fixed", top: 12, left: 12, right: 12, zIndex: 2000, maxWidth: 520, margin: "0 auto",
+      padding: "14px 16px", border: `1px solid ${F.warn}` }}>
+      <div role="status" data-einladung-angemeldet="" style={{ color: F.text, fontSize: 13.5, lineHeight: 1.55 }}>
+        <div style={{ marginBottom: 8 }}>Du hast einen Einladungslink geöffnet, auf diesem Gerät ist aber schon jemand
+          angemeldet. Zum Einlösen zuerst abmelden und den Link danach noch einmal öffnen.</div>
+        <Btn size="sm" onClick={() => setOffen(false)}>Verstanden</Btn>
+      </div>
+    </Card>);
+}
 
 /** Nach dem Einlösen: den Code kopieren oder gleich in das Feld der Anmeldung übernehmen. Meldet nie den Inhalt. */
 export function CodeAktionen({ code, F = C, onAnmelden = null }) {
@@ -506,7 +529,7 @@ export function EinladungAnnehmen({ api = SP, F = C, vorgabe = "", onLage = (_la
     if (!e || laeuft) return;
     setLaeuft(true); setFehler(null); onLage("laeuft");
     try { setErgebnis(await api.einladungAnnehmen(e)); setEinladung(""); onLage("code"); }
-    catch (x) { setFehler(String((x && x.message) || x) + (x && x.erklaert503 === true ? "" : VERLORENE_ANTWORT)); onLage(null); }
+    catch (x) { setFehler(String((x && x.message) || x) + (x && x.erklaert503 !== true && vielleichtVerbraucht(x) ? VERLORENE_ANTWORT : "")); onLage(null); }
     finally { setLaeuft(false); }
   };
 
