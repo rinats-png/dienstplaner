@@ -175,7 +175,6 @@ const AUS = [
   ["POST", "/api/kontakt", {}, "Kontaktformular"],
   ["GET", "/api/einsatzauswertung", undefined, "Einsatzauswertung"],
   ["GET", "/api/altplan-vorschau", undefined, "Altplan-Vorschau"],
-  ["GET", "/api/gutachten", undefined, "Gutachten"],
 ];
 for (const [methode, pfad, rumpf, name] of AUS) {
   const r = await roh(pfad, { methode, rumpf });
@@ -196,6 +195,7 @@ for (const [name, pfad, o, soll] of [
   ["Ausfallvorschlag ohne Sitzung (seit 17.12. eingehängt, Zugriff nur mit Sitzung)", "/api/ausfallvorschlag", { methode: "POST", rumpf: {} }, 401],
   ["Erklärer ohne Sitzung (seit 17.12. eingehängt, Zugriff nur mit Sitzung)", "/api/erklaerer/status", {}, 401],
   ["Fragen an Daten ohne Sitzung (seit 17.12. eingehängt, Zugriff nur mit Sitzung)", "/api/fragendaten/status", {}, 401],
+  ["Gutachten ohne Sitzung (seit 17.12. eingehängt, Zugriff nur mit Sitzung)", "/api/gutachten/status", {}, 401],
 ]) {
   const r = await roh(pfad, o);
   pruef(`${name}: ${r.status}`, r.status === soll && !r.d.token, r.text);
