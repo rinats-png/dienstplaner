@@ -260,10 +260,20 @@ describe("Quelltext", () => {
   it("server.mjs kennt die Steuerung nicht — der Prozessschalter ist nicht verdrahtet", () => {
     expect(lies("server.mjs")).not.toMatch(/ki-steuerung|kiSteuerung|intelligenceErlaubt|CENTRIC_KI_MODUS|intelligence\/gateway/);
   });
+  /* WP-I29 (nächtlicher Lauf F4/F11/F12) ist neu und fragt die Steuerung selbst ab; die älteren Funktionen bleiben unverdrahtet. */
+  const NEU_MIT_STEUERUNG = ["batch-nachtlauf.mjs"];
   it("die bestehenden Funktionen (F3, F6, F7A, F9, F15) rufen die Steuerung noch nicht — Verdrahtung ist Folgearbeit", () => {
     for (const p of ["server/lib/intelligence/funktionen", "server/funktionen"]) {
       const dir = path.join(WURZEL, p);
-      for (const f of readdirSyncSafe(dir)) expect(readFileSync(path.join(dir, f), "utf8"), f).not.toMatch(/intelligenceErlaubt|intelligenceEntscheidung/);
+      for (const f of readdirSyncSafe(dir)) {
+        if (NEU_MIT_STEUERUNG.includes(f)) continue;   // neue Funktionen, die die Steuerung von Anfang an anwenden (siehe nächster Test)
+        expect(readFileSync(path.join(dir, f), "utf8"), f).not.toMatch(/intelligenceErlaubt|intelligenceEntscheidung/);
+      }
+    }
+  });
+  it("neue Funktionen (WP-I29 Batch) wenden die Steuerung von Anfang an an", () => {
+    for (const f of NEU_MIT_STEUERUNG) {
+      expect(readFileSync(path.join(WURZEL, "server/lib/intelligence/funktionen", f), "utf8"), f).toMatch(/intelligenceErlaubt|intelligenceEntscheidung/);
     }
   });
   it("Einstellungen hängt den Abschnitt für alle außer dem Betreiber ein; die Oberfläche entscheidet je Rolle selbst", () => {
