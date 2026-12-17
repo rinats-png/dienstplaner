@@ -390,7 +390,7 @@ export function Assistent2({ sitz, akt, onClose }) {
                         `Tag ${i + 1}: ${d ? d.name : "frei"} — mit dem gewählten Dienst belegen`)}
                         style={{ width: 34, height: 34, borderRadius: "var(--v4-r-mittel)", cursor: "pointer", fontSize: 12, fontWeight: 700, ...NUM,
                           display: "flex", alignItems: "center", justifyContent: "center",
-                          background: d ? `${d.farbe}22` : C.bg, color: d ? d.farbe : C.dimmer }}>
+                          background: d ? `${d.farbe}22` : C.bg, color: d ? lesbar(d.farbe, 5.5) : C.dimmer }}>
                         {d ? d.kurz : "·"}</div>
                     </Ablage>
                     <div style={{ fontSize: 8.5, color: C.dimmer, marginTop: 2, ...NUM }}>{i + 1}</div>
