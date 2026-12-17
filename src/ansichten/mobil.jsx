@@ -291,6 +291,10 @@ export function MStempel({ sitz, akt, vorgang }) {
     </div>);
 }
 
+/* WCAG 2.5.3 (axe label-content-name-mismatch): Der Name einer Tageskachel beginnt mit ihrem sichtbaren Text, Tageszahl und
+   Kürzel, durch ein Leerzeichen getrennt (ohne Trennung liest axe „1F“ als ein Wort). */
+const kachelSicht = (d, kurz) => `${Number(String(d).slice(8))}${kurz ? ` ${kurz}` : ""} · `;
+
 /* =============================== MEIN PLAN ============================== */
 export function MPlan({ sitz, akt, oeffnen, startTag, startGenutzt }) {
   const m = sitz.mandant, ich = sitz.person;
@@ -413,12 +417,12 @@ export function MPlan({ sitz, akt, oeffnen, startTag, startGenutzt }) {
               const da = t.dienstId && map[t.dienstId];
               return (
                 <div key={d} {...klickbar(() => setGewaehlt({ datum: d, t }),
-                  `${fKurz(d)}: ${da ? da.name : t.abwesenheit ? abwArt(t.abwesenheit.art).label : t.quelle === "extern" ? "nicht beschäftigt" : t.quelle === "entwurf" ? "noch nicht veröffentlicht" : "frei"}${da && festEingeplant(m, ich.id, d) ? `, ${FEST_EINGEPLANT_TEXT}` : ""}`)}
+                  `${kachelSicht(d, da ? da.kurz : t.abwesenheit ? abwArt(t.abwesenheit.art).kurz : "")}${fKurz(d)}: ${da ? da.name : t.abwesenheit ? abwArt(t.abwesenheit.art).label : t.quelle === "extern" ? "nicht beschäftigt" : t.quelle === "entwurf" ? "noch nicht veröffentlicht" : "frei"}${da && festEingeplant(m, ich.id, d) ? `, ${FEST_EINGEPLANT_TEXT}` : ""}`)}
                   style={{ aspectRatio: "1", borderRadius: "var(--v4-r-mittel)", display: "flex", flexDirection: "column",
                     alignItems: "center", justifyContent: "center", cursor: "pointer", gap: 2,
                     background: da ? `${da.farbe}1C` : t.abwesenheit ? `${abwArt(t.abwesenheit.art).farbe}1C` : C.bg,
                     outline: d === heute() ? `2px solid ${C.accent}` : "none" }}>
-                  <span style={{ fontSize: 12, color: C.dim, ...NUM }}>{Number(String(d).slice(8))}</span>
+                  <span style={{ fontSize: 12, color: C.dim, ...NUM }}>{Number(String(d).slice(8))}</span>{" "}
                   {(da || t.abwesenheit) && <span style={{ fontSize: 11, fontWeight: 700, ...NUM,
                     color: da ? lesbar(da.farbe) : lesbar(abwArt(t.abwesenheit.art).farbe) }}>
                     {da ? da.kurz : abwArt(t.abwesenheit.art).kurz}</span>}
@@ -1271,12 +1275,12 @@ export function MWuensche({ sitz, akt }) {
         return (
           <div key={d}
             {...(vergangen ? {} : klickbar(() => akt.setzeWunsch(ich.id, d),
-              `${fLang(d)}${w ? `, ${w.art === "moechte" ? "möchte arbeiten" : "lieber nicht"}` : ""}`))}
+              `${w || !da ? "" : kachelSicht(d, da.kurz)}${fLang(d)}${w ? `, ${w.art === "moechte" ? "möchte arbeiten" : "lieber nicht"}` : ""}`))}
             style={{ aspectRatio: "1", borderRadius: "var(--v4-r-mittel)", display: "flex", flexDirection: "column",
               alignItems: "center", justifyContent: "center", gap: 1, opacity: vergangen ? .4 : 1,
               background: w ? (w.art === "moechte" ? C.okLight : C.warnLight)
                 : C.bg }}>
-            <span style={{ fontSize: 12, color: C.dim, ...NUM }}>{Number(d.slice(8))}</span>
+            <span style={{ fontSize: 12, color: C.dim, ...NUM }}>{Number(d.slice(8))}</span>{" "}
             {w ? <span style={{ fontSize: 13, fontWeight: 700, display: "flex", alignItems: "center", color: w.art === "moechte" ? C.ok : C.warn }}>
               {w.art === "moechte" ? <><Icon n="haken" size={13} strokeWidth={2.4} /><span className="nurLeser">möchte arbeiten</span></> : <><Icon n="x" size={13} strokeWidth={2.4} /><span className="nurLeser">lieber nicht</span></>}</span>
               : da && <span style={{ fontSize: 9.5, color: lesbar(da.farbe), fontWeight: 700 }}>{da.kurz}</span>}
