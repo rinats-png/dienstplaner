@@ -200,7 +200,7 @@ export function sofortOderKlassisch(k, art, args, klassisch, an = ENTWURFSMODELL
 
 const betriebDer = (k) => {
   const s = k.ref.current;
-  return s && Array.isArray(s.mandanten) ? s.mandanten.find((x) => x.id === s.session.mandantId) || null : null;
+  return s && s.session && Array.isArray(s.mandanten) ? s.mandanten.find((x) => x.id === s.session.mandantId) || null : null;
 };
 const planFuer = (art, m, args) => (art === "tausch" ? tauschPlan(m, args) : art === "vergabe" ? vergabePlan(m, args)
   : art === "einsprung" ? einsprungPlan(m, args) : art === "einzel" ? einzelPlan(m, args) : null);
