@@ -51,6 +51,7 @@ export const VORSCHLAG_TEXTE = Object.freeze({
   waehlen: "Auswählen",
   gewaehlt: "Ausgewählt",
   waehlenName: "Einteilung übernehmen",
+  springerIn: "springt ein in",
   pruefen: "Auswahl prüfen",
   pruefenKeine: "Zum Prüfen mindestens eine Einteilung auswählen.",
   bestaetigen: "Übernahme bestätigen",
@@ -196,7 +197,7 @@ export function PlanerVorschlagAnsicht({ m, ym, offen = false, onOffen = () => {
             {auswahl.length} von {vorschlag.zeilen.length} ausgewählt</p>
           <ul aria-label={T.liste}>
             {vorschlag.zeilen.map((z) => <li key={z.index}>
-              {tagText(z.datum)} · {z.personName}: {z.dienstName}{" "}
+              {tagText(z.datum)} · {z.personName}: {z.dienstName}{z.einheitName ? ` (${T.springerIn} ${z.einheitName})` : ""}{" "}
               <Btn size="sm" kind={gewaehlt.has(z.index) ? "primary" : "quiet"} aria-pressed={gewaehlt.has(z.index)} disabled={beschaeftigt}
                 aria-label={`${gewaehlt.has(z.index) ? T.gewaehlt : T.waehlen} (${T.waehlenName}): ${z.personName}, ${tagText(z.datum)}, ${z.dienstName}`} onClick={() => onToggle(z.index)}>
                 {gewaehlt.has(z.index) ? T.gewaehlt : T.waehlen}</Btn>
