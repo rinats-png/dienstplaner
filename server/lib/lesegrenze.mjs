@@ -41,6 +41,12 @@ export const LESEGRENZE = {
   faktor: 6,
   /** Mindestschätzung je Anfrage (Bytes). */
   mindest: 4 * 1024 * 1024,
+  /** Geschätzter Heapbedarf je Byte Antwort für eine Anfrage, die den Bestand nicht selbst liest (Sicht und Antworttext). */
+  faktorAntwort: 4,
+  /** Leichte Anfragen (nur Sicht und Antwort, kleiner Anteil): eigene, längere Reihe — gesamt und je Betrieb. Warten
+      kostet keinen Speicher; ein Schichtbeginn eines großen Betriebs soll hineinpassen. */
+  leichtReiheMax: 1024,
+  leichtJeBetrieb: 512,
   /** Angenommene Bestandsgröße, wenn sie sich nicht ermitteln lässt (Bytes). */
   unbekanntBytes: 4 * 1024 * 1024,
   /** Anteil der Heapgrenze, der für solche Anfragen verplant werden darf (nach Abzug der Grundlast). */
@@ -74,7 +80,7 @@ export const LESEGRENZE = {
 let belegt = 0;
 let laufend = 0;
 let laufendNachrangig = 0;
-/** @typedef {{kosten: number, sitzung: string, betrieb: string, nachrangig: boolean, ueberholt: number, fertig: (frei: (() => void) | null) => void, uhr: any}} Eintrag */
+/** @typedef {{kosten: number, sitzung: string, betrieb: string, nachrangig: boolean, leicht: boolean, ueberholt: number, fertig: (frei: (() => void) | null) => void, uhr: any}} Eintrag */
 /** @type {Eintrag[]} */
 const reihe = [];
 /** Laufende bzw. wartende Anfragen je Sitzung, wartende je Betrieb. */
@@ -104,6 +110,15 @@ export function lesekosten(bytes) {
   const b = Number.isFinite(bytes) && bytes > 0 ? bytes : LESEGRENZE.unbekanntBytes;
   return Math.max(LESEGRENZE.mindest, b * LESEGRENZE.faktor);
 }
+
+/** Geschätzte Kosten einer Anfrage, die nur Sicht und Antwort baut (der Bestand kommt aus einem geteilten Lesen):
+    nach der Größe der Antwort (Bytes). Unbekannt oder ungültig: wie lesekosten(unbekannt). */
+export function lesekostenAntwort(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return lesekosten(undefined);
+  return Math.max(LESEGRENZE.mindest, bytes * LESEGRENZE.faktorAntwort);
+}
+/** Bis zu diesen Kosten gilt eine solche Anfrage als leicht (eigene Reihe). */
+export const leichtBis = () => LESEGRENZE.mindest * 4;
 
 /* Größe eines Raums auf der Platte (Kern, Scherben, Altform) — ohne ihn zu lesen, über die Ablage (bytes), je Raum
    kurz gemerkt. null, wenn die Ablage sie nicht kennt. */
@@ -194,13 +209,17 @@ function weiter() {
  * Einen Anteil belegen. Gibt die Freigabe zurück (mehrfach aufrufbar, wirkt einmal) oder wirft LESEN_BELEGT
  * mit `wartet` (Sekunden für Retry-After).
  * @param {number} kosten  aus lesekosten()
- * @param {{schreibend?: boolean, sitzung?: string, betrieb?: string, nachrangig?: boolean}} [opt]
+ * @param {{schreibend?: boolean, sitzung?: string, betrieb?: string, nachrangig?: boolean, leicht?: boolean}} [opt]
  * @returns {Promise<() => void>}
  */
-export async function lesenBelegen(kosten, { schreibend = false, sitzung = "", betrieb = "", nachrangig = false } = {}) {
+export async function lesenBelegen(kosten, { schreibend = false, sitzung = "", betrieb: betriebRoh = "", nachrangig = false, leicht: leichtRoh = false } = {}) {
+  /* Leicht (nur für Anfragen der Oberfläche): eigene Reihe, eigener Zähler je Betrieb — wartende leichte Anfragen nehmen
+     den übrigen desselben Betriebs keinen Platz in ihrer Reihe und umgekehrt. Budget, Vortritt und Sitzungsgrenzen gelten gleich. */
+  const leicht = leichtRoh === true && !nachrangig;
+  const betrieb = leicht ? `${betriebRoh}|leicht` : betriebRoh;
   if ((wartendJeSitzung.get(sitzung) || 0) >= LESEGRENZE.jeSitzungWartend) throw belegtFehler();
-  if (reihe.filter((x) => x.nachrangig === nachrangig).length >= (nachrangig ? LESEGRENZE.nachrangigReiheMax : LESEGRENZE.reiheMax)
-    || (wartendJeBetrieb.get(betrieb) || 0) >= (nachrangig ? LESEGRENZE.nachrangigReiheMax : LESEGRENZE.jeBetrieb)) {
+  if (reihe.filter((x) => x.nachrangig === nachrangig && x.leicht === leicht).length >= (nachrangig ? LESEGRENZE.nachrangigReiheMax : leicht ? LESEGRENZE.leichtReiheMax : LESEGRENZE.reiheMax)
+    || (wartendJeBetrieb.get(betrieb) || 0) >= (nachrangig ? LESEGRENZE.nachrangigReiheMax : leicht ? LESEGRENZE.leichtJeBetrieb : LESEGRENZE.jeBetrieb)) {
     /* Reihe (oder der Anteil des Betriebs) voll: nur noch, wer sofort passt und niemanden verdrängt, der vorgeht. */
     if (reihe.some((x) => x.ueberholt >= LESEGRENZE.ueberholenMax) || !passt(kosten)
       || (nachrangig && (laufendNachrangig >= LESEGRENZE.nachrangigMax || reihe.some((x) => !x.nachrangig)))) throw belegtFehler();
@@ -209,7 +228,7 @@ export async function lesenBelegen(kosten, { schreibend = false, sitzung = "", b
   zaehlen(wartendJeBetrieb, betrieb, 1);
   const frei = await new Promise((fertig) => {
     /** @type {Eintrag} */
-    const e = { kosten, sitzung, betrieb, nachrangig, ueberholt: 0, fertig, uhr: null };
+    const e = { kosten, sitzung, betrieb, nachrangig, leicht, ueberholt: 0, fertig, uhr: null };
     reihe.push(e);
     weiter();
     if (!reihe.includes(e)) return;

@@ -102,11 +102,13 @@ function packen(puffer) {
  * JSON.stringify(wert) als Strom (UTF-8), fertig gebaut vor der Rückgabe. Er hält `wert` nicht fest. Wirft LESEN_BELEGT,
  * wenn für diese Antwort kein Platz ist (dann ist nichts mehr belegt).
  * @param {any} wert @param {string} raum
- * @param {{ konto?: string, groesse?: number, stueckZeichen?: number }} [o]  `groesse`: Größe des Raums auf der Platte;
- *   ohne Angabe wird immer verdichtet gebaut.
+ * @param {{ konto?: string, groesse?: number, stueckZeichen?: number, gebaut?: (bytes: number) => void }} [o]  `groesse`:
+ *   Größe des Raums auf der Platte bzw. die erwartete Größe der Antwort; ohne Angabe wird immer verdichtet gebaut.
+ *   `gebaut`: bekommt nach dem Bauen die Größe der Antwort in Bytes (nur die Zahl).
  * @returns {Promise<ReadableStream<Uint8Array>>}
  */
-export async function jsonGepuffert(wert, raum, { konto = raum, groesse, stueckZeichen = 65536 } = {}) {
+export async function jsonGepuffert(wert, raum, { konto = raum, groesse, stueckZeichen = 65536, gebaut } = {}) {
+  let bytes = 0;
   let eigen = 0;
   let eigenRoh = 0;
   /** @type {Array<{ b: Buffer, dicht: boolean } | null>} */
@@ -154,6 +156,7 @@ export async function jsonGepuffert(wert, raum, { konto = raum, groesse, stueckZ
       const alles = Buffer.from(JSON.stringify(wert), "utf8");
       for (let a = 0; a < alles.length; a += stueckZeichen) stuecke.push({ b: alles.subarray(a, a + stueckZeichen), dicht: false });
       rohBuchen(alles.length);
+      bytes = alles.length;
     } else {
       /** @type {string[]} */
       let teile = [];
@@ -161,6 +164,7 @@ export async function jsonGepuffert(wert, raum, { konto = raum, groesse, stueckZ
       const abschliessen = () => {
         if (!laenge) return;
         const puffer = Buffer.from(teile.join(""), "utf8");
+        bytes += puffer.length;
         teile = [];
         laenge = 0;
         verdichtetes(puffer);
@@ -169,6 +173,7 @@ export async function jsonGepuffert(wert, raum, { konto = raum, groesse, stueckZ
       abschliessen();
     }
   } catch (e) { ende(); throw e; }
+  if (gebaut) gebaut(bytes);
 
   /* Wer bis zur Schonfrist nicht alles abgeholt hat: den Rest verdichten, in Häppchen, und anrechnen. */
   const nachpacken = () => inHaeppchen((function* () {

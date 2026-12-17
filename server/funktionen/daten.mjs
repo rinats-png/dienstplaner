@@ -4,7 +4,7 @@ import { urlaubsfelderWertFehler, URLAUB_UNGUELTIG_CODE } from "../lib/urlaubsan
 import { urlaubskontoAktion, urlaubskontenAusGespeichert, URLAUBSKONTO_RUMPF } from "../lib/urlaubskonto.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { getStore } from "../lib/ablage.mjs";
-import { lesenBelegen, lesekosten, raumGroesse as raumGroesseAblage, LESEN_BELEGT } from "../lib/lesegrenze.mjs";
+import { lesenBelegen, lesekosten, lesekostenAntwort, leichtBis, raumGroesse as raumGroesseAblage, LESEN_BELEGT } from "../lib/lesegrenze.mjs";
 import { jugendfreizeitAn } from "../lib/jarbschg13.mjs";
 import { platzhalterZugang, platzhalterPersonen } from "../lib/zugangsinventur.mjs";
 import { abschlussPersonFehlt, ABSCHLUSS_PERSON_FEHLT, ABSCHLUSS_PERSON_TEXT } from "../lib/platzhalter.mjs";
@@ -107,7 +107,7 @@ import { nachgeben, inHaeppchen, jsonStrom, jsonBytesSchritte } from "../lib/nac
 import { ANTWORTPUFFER, antwortPlatzPruefen, jsonGepuffert } from "../lib/antwortpuffer.mjs";
 import { fensterAusAnfrage, sichtImFenster, monatAusSicht, monateDerSicht, FENSTER_ETAG_ENDUNG } from "../lib/lesefenster.mjs";
 import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionenSchritte, sichtBetrieb, beruehrteVersionenSchritte, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen } from "../lib/teilweg.mjs";
-import { bestandLesen, bestandLesenStreng, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
+import { bestandLesen, bestandLesenStreng, bestandLesenGeteilt, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
   bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten, KORREKTUR_SPEICHER, platzFuerGanzenStand, bestandGrossFuerZweimal, schreibKontext, schreiberBetrieb } from "../lib/bestand.mjs";
 import { geoUrteil, bestandStandorteFehler, bestandDienstartOrtFehler } from "../lib/geo.mjs";
 import { bestandFachkraftquoteFehler } from "../lib/fachkraftquote.mjs";
@@ -255,8 +255,8 @@ const antwortStrom = (daten, status = 200, kopf = {}) =>
    Budget angerechnet, bis die Gegenstelle sie abgeholt hat; große werden dabei nicht als ein Text von der Größe des
    Bestands gebaut — neben dem gelesenen Bestand reicht der Speicher dafür nicht. Gleiche Bytes, gleiche Kopfzeilen
    (lib/antwortpuffer.mjs). */
-const antwortGepuffert = (raum, konto, groesse) => async (daten, status = 200, kopf = {}) =>
-  new Response(await jsonGepuffert(daten, raum, { konto, groesse }), { status, headers: jsonKopf(kopf) });
+const antwortGepuffert = (raum, konto, groesse, gebaut) => async (daten, status = 200, kopf = {}) =>
+  new Response(await jsonGepuffert(daten, raum, { konto, groesse, gebaut }), { status, headers: jsonKopf(kopf) });
 
 /* --------------------------------------------------------------------------
    DER RUMPF EINER ANFRAGE
@@ -376,6 +376,48 @@ async function bytesMerkenH(raum, mit) {
     if (mit.bestand === undefined) return null;   // wie Buffer.byteLength(undefined) oben: wirft → null
     return bytesVermerken(raum, mit, await inHaeppchen(jsonBytesSchritte(mit.bestand)));
   } catch { return null; }
+}
+
+/* Größe der letzten Antwort von GET /api/bestand je Raum und Rolle (nur die Zahl). Solange sie bekannt ist, richten sich
+   danach: der Anteil dieser Anfrage in der Lesegrenze (statt der Größe des ganzen Raums — den Bestand selbst liest ein
+   geteilter Durchgang, siehe standGeteilt), die Raumgrenze der Lesebremse für Rollen mit Teilsicht und der Platz für direkt
+   gebaute Antworten. Unbekannt (nach einem Neustart, neue Rolle): die strenge Vorgabe wie bisher, der ganze Raum. */
+const antwortBytes = new Map();
+const antwortBytesVon = (raum, rolle) => antwortBytes.get(`${raum}|${rolle}`);
+function antwortBytesMerken(raum, rolle, bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return;
+  if (antwortBytes.size > 5000) antwortBytes.clear();
+  antwortBytes.set(`${raum}|${rolle}`, bytes);
+}
+/* Rollen, deren Antwort nur einen Teil des Betriebs trägt (lib/sicht.mjs, lib/rechte.mjs bestandFuerRolleKern): Ihre
+   Raumgrenze der Lesebremse zählt je Rolle für sich und richtet sich nach der Größe IHRER Antwort. */
+const TEILSICHT_ROLLEN = Object.freeze(["mitarbeiter", "betriebsrat", "subplaner"]);
+
+/* GET /api/bestand: Der Bestand wird je Raum von einem geteilten Durchgang gelesen (lib/gemeinsam-lesen.mjs: jede Anfrage
+   bekommt nur, was NACH ihrem Eintreffen gelesen wurde; lib/bestand.mjs bestandLesenGeteilt: unveränderter Inhalt der
+   Platte ergibt dasselbe, tief eingefrorene Ergebnis). Der Durchgang belegt seinen Anteil der Lesegrenze unter einer
+   eigenen Kennung, je Raum läuft höchstens einer. Die einzelne Anfrage belegt ihren Anteil danach (antwortAnteilBelegen). */
+function standGeteilt(req, store, sx) {
+  const raum = String(sx.bestand);
+  return gemeinsamLesen(`ganz:${raum}`, async () => {
+    const anteil = { lesen: /** @type {any} */ (null) };
+    await lesenAnmelden(anteil, req, store, sx, false, false, { sitzung: `ganz:${raum}`, betrieb: `${raum}|ganz` });
+    try { return await bestandLesenGeteilt(store, raum); } finally { anteil.lesen.frei(); }
+    /* Je Konto begrenzt (auch über mehrere Sitzungen): Eines allein füllt die Reihe des Raums nicht. */
+  }, { anteil: `${raum}|ganz|${sx.konto || sx.herkunft?.accountId || `${sx.mandantId ?? sx.betrieb}|${sx.person ?? sx.rolle}`}` });
+}
+/* Der Anteil der einzelnen Anfrage an der Lesegrenze, bis zur fertigen Antwort: nach der Größe der letzten Antwort dieser
+   Rolle in diesem Raum; unbekannt: nach der Größe des ganzen Raums (wie bisher). Kleine Anteile warten in der eigenen,
+   längeren Reihe (lib/lesegrenze.mjs, leicht) — ein Schichtbeginn füllt sie nicht. */
+async function antwortAnteilBelegen(ctx, req, store, sx, rolle) {
+  if (ctx.lesen) return;
+  const raum = String(sx.bestand);
+  const bekannt = antwortBytesVon(raum, rolle);
+  if (bekannt === undefined) return lesenAnmelden(ctx, req, store, sx, false);
+  const ganz = lesekosten(raumBytes.get(raum)?.bytes ?? (await raumGroesseAblage(store, raum)) ?? undefined);
+  const kosten = Math.min(ganz, lesekostenAntwort(bekannt));
+  ctx.lesen = { frei: await lesenBelegen(kosten, { sitzung: hash(merkmalAus(req) || "").slice(0, 32),
+    betrieb: `${raum}|${String(sx.mandantId ?? sx.betrieb ?? "")}`, leicht: kosten <= leichtBis() }) };
 }
 
 /* Stempeln liest den Bestand einmal und schreibt ihn: ohne Lesecache. Der hielte unter der Raumsperre eine zweite, tiefe
@@ -2218,7 +2260,12 @@ async function behandeln(req, context, ctx) {
        Arbeitssitzung, Provisionierung und Einrichten — dort führt ein
        Lesefehler über `voruebergehend` zu 503, eine Lücke in den Monaten
        spielt keine Rolle. */
+    /* Das Laden der Oberfläche liest den Stand geteilt (standGeteilt): Auf diesem Weg wird der Bestand nur gelesen, nie
+       verändert (das Ergebnis ist tief eingefroren). Seinen eigenen Anteil der Lesegrenze belegt der Weg unten, sobald die
+       wirksame Rolle feststeht. */
+    const geteiltLesenPfad = pfad === "bestand" && req.method === "GET";
     const bestandJetzt = async () => {
+      if (bestandGelesen === undefined && geteiltLesenPfad) bestandGelesen = await standGeteilt(req, store, s0);
       if (bestandGelesen === undefined) await lesenAnmelden(ctx, req, store, s0, !lesend);   // Lesezugriffe begrenzen (lib/lesegrenze.mjs)
       if (bestandGelesen === undefined) bestandGelesen = await bestandLesenStreng(store, s0.bestand);
       return bestandGelesen;
@@ -2382,8 +2429,15 @@ async function behandeln(req, context, ctx) {
       const ba = lastbremse("lesen-raum-anteil", kennungPerson(s), lesenAnteilGrenze(raumGroesseG));
       if (!ba.frei) return zuVielAntwort(ba.wartet);
       /* Zusätzlich die Bytegrenze je Raum: unbekannte Größe zählt streng. Kurze Sperre. */
-      const bg = await bremse("lesen-raum", kennungRaum(s.bestand), undefined,
-        { versuche: lesenGrenze(raumGroesseG) });
+      /* Rollen mit Teilsicht (Beschäftigte, Betriebsrat, Schichtverantwortung), deren Antwortgröße bekannt ist: Die
+         Bytegrenze rechnet mit der Größe IHRER Antwort und zählt je Rolle für sich — ein Schichtbeginn der Beschäftigten
+         verbraucht nicht die wenigen Abrufe, die dem ganzen Bestand zustehen, und umgekehrt. Obergrenze der Zahl nach
+         Betriebsgröße (lesenGrenze). Der Anteil einer einzelnen Person (oben) bleibt an der Größe des ganzen Raums. */
+      const teilG = !lesenMonat && TEILSICHT_ROLLEN.includes(s.rolle) ? antwortBytesVon(String(s.bestand), s.rolle) : undefined;
+      const bg = teilG !== undefined && raumGroesseG !== undefined && teilG < raumGroesseG
+        ? await bremse("lesen-raum", `${kennungRaum(s.bestand)}:${s.rolle}`, undefined,
+          { versuche: lesenGrenze(teilG, raumGroesse.get(String(s.bestand))) })
+        : await bremse("lesen-raum", kennungRaum(s.bestand), undefined, { versuche: lesenGrenze(raumGroesseG) });
       if (!bg.frei) return zuVielAntwort(bg.wartet);
       /* WP-48.8: das Fenster der Anfrage (nur mit Schalter; aus: von und bis werden nicht einmal gelesen). Eine
          unvollständige oder ungültige Angabe ist ein Fehler, nie ein stiller Vollabruf. */
@@ -2398,6 +2452,8 @@ async function behandeln(req, context, ctx) {
       const kontoG = typeof s0.konto === "string" && s0.konto ? `k:${s0.konto}` : kennungPerson(s);
       if (gross) antwortPlatzPruefen(String(s.bestand), kontoG);
       const mit = await bestandJetzt();
+      /* Der eigene Anteil dieser Anfrage an der Lesegrenze (Sicht und Antwort bauen), bis zur fertigen Antwort. */
+      if (geteiltLesenPfad) await antwortAnteilBelegen(ctx, req, store, s0, s.rolle);
       if (mit) groesseMerken(s.bestand, mit.bestand);
       /* W144: Mit CENTRIC_BESTAND_STROM zählt die Bytes und schreibt die Antwort in Häppchen (unten antwortStrom). */
       const strom = bestandStromAn();
@@ -2439,7 +2495,10 @@ async function behandeln(req, context, ctx) {
          ohne `fenster`. Der ETag einer Fensterantwort ist für den Voll-PUT ungültig (409 statt Monate zu verlieren). */
       const fensterAktiv = fensterG && teileG ? fensterG : null;
       /* `await`: Eine Absage beim Puffern (LESEN_BELEGT) gehört in die Fehlerbehandlung des Handlers. */
-      return await (strom ? antwortStrom : gross ? antwortGepuffert(String(s.bestand), kontoG, groesseG) : antwort)({ bestand: fensterAktiv ? sichtImFenster(sichtG, fensterAktiv) : sichtG,
+      /* Direkt gebaut wird nach der Größe der letzten Antwort dieser Rolle (höchstens die des Raums); gemerkt wird die Größe dieser. */
+      const rolleBytesG = lesenMonat ? undefined : antwortBytesVon(String(s.bestand), s.rolle);
+      const merkenG = lesenMonat || fensterAktiv ? undefined : (/** @type {number} */ n) => antwortBytesMerken(String(s.bestand), s.rolle, n);
+      return await (strom ? antwortStrom : gross ? antwortGepuffert(String(s.bestand), kontoG, rolleBytesG === undefined ? groesseG : Math.min(groesseG, rolleBytesG), merkenG) : antwort)({ bestand: fensterAktiv ? sichtImFenster(sichtG, fensterAktiv) : sichtG,
         etag: fensterAktiv ? `${mit.stand}${FENSTER_ETAG_ENDUNG}` : mit.stand, ...(teileG ? { teile: teileG } : {}),
         /* Oberfläche (src/app/lesefenster.js): `monate` = alle Monate der vollen Sicht, damit sie genau den Rest nachlädt
            und Vollständigkeit prüft; `fensterAngebot` = das Fenster steht dieser Sitzung zur Verfügung (nur mit Schalter). */

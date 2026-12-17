@@ -559,6 +559,10 @@ export const LOKAL_ZEITEN_MAX = lokalZeitenMax(GRENZEN);
    Schichtwechsel passt hindurch. Sie wirkt nur als kurze Sperre (15 s) je Raum;
    Aussperren über längere Zeit gibt es nicht. */
 export const LESEN_BYTES_JE_MINUTE = 1_200_000_000;
+/** Abrufe je Person und Minute für die Obergrenze nach Betriebsgröße (lesenGrenze mit `personen`) und deren Deckel — unter
+    LOKAL_ZEITEN_MAX, damit die Zählung im Prozessspeicher die Grenze erreichen kann. */
+export const LESEN_JE_PERSON = 3;
+export const LESEN_HOECHSTENS = 900;
 /** Angenommene Größe, solange die Größe eines Raums nicht bekannt ist: streng. */
 export const LESEN_GROESSE_UNBEKANNT = 10_000_000;
 
@@ -567,11 +571,17 @@ export const LESEN_GROESSE_UNBEKANNT = 10_000_000;
  * bekommt. Fail closed: unbekannte, leere oder ungültige Größe zählt wie
  * LESEN_GROESSE_UNBEKANNT. Nie unter 1.
  * @param {number} [bytes]
+ * @param {number} [personen]  Betriebsgröße, wenn bekannt: hebt nur die Obergrenze der Zahl, nie die Bytegrenze
  * @returns {number}
  */
-export function lesenGrenze(bytes) {
+export function lesenGrenze(bytes, personen) {
   const b = Number.isFinite(bytes) && bytes > 0 ? bytes : LESEN_GROESSE_UNBEKANNT;
-  return Math.max(1, Math.min(GRENZEN.lesen.versuche, Math.floor(LESEN_BYTES_JE_MINUTE / b)));
+  /* Obergrenze der Zahl: die feste, oder — nur mit bekannter Betriebsgröße — LESEN_JE_PERSON Abrufe je Person und Minute
+     (Start der App, Quittung eines Stempels, eine Wiederholung), nie über LESEN_HOECHSTENS. Die Bytegrenze gilt immer. */
+  const n = Number(personen);
+  const deckel = Number.isFinite(n) && n > 0
+    ? Math.max(GRENZEN.lesen.versuche, Math.min(LESEN_HOECHSTENS, Math.floor(n) * LESEN_JE_PERSON)) : GRENZEN.lesen.versuche;
+  return Math.max(1, Math.min(deckel, Math.floor(LESEN_BYTES_JE_MINUTE / b)));
 }
 
 /**
