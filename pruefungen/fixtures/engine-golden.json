@@ -39,79 +39,77 @@
    "personen": 86,
    "dienstarten": 5,
    "pruefen": {
-    "anzahl": 1476,
+    "anzahl": 161,
     "arten": {
-     "pause": 1315,
      "arbeitszeitverteilung": 3,
      "schutz": 81,
      "regelsatz": 1,
      "vorsorge": 76
     },
-    "sha": "defe37488a6685d8"
+    "sha": "324dcefd3fba41b5"
    },
-   "besetzung": "3b27e98572263e5b",
-   "personTag": "68fc13e0d925ebe4",
-   "soll": "f64a703c52a56666",
-   "ist": "88e4c524b68a1150",
-   "konto": "0cb7415989c96655",
-   "nachtTage": "ff06619d35fc3755",
+   "besetzung": "7672df5e736a3da6",
+   "personTag": "d329563e0214c206",
+   "soll": "81679a1cefe88911",
+   "ist": "4045590f5f267be2",
+   "konto": "0dfb86d1d8242a15",
+   "nachtTage": "895c70accedca4c7",
    "kontoWerte": [
-    -1936,
-    -1.7,
-    6.6,
-    26.8,
-    22.4,
-    -25.8
+    -1797.4,
+    -13.9,
+    -6,
+    14.6,
+    10.3,
+    -30.1
    ],
    "sollWerte": [
-    172.2,
-    172.2,
-    172.2,
-    172.2,
-    172.2,
-    86.1
+    159.6,
+    159.6,
+    159.6,
+    159.6,
+    159.6,
+    79.8
    ],
    "fachkraft": "3f71510b152e5ceb",
-   "verteilung": "2a6e26d54f070040",
+   "verteilung": "b9c2c50238725a58",
    "kennzahlen": {
-    "befunde": 1476,
-    "schwer": 1315,
+    "befunde": 161,
+    "schwer": 0,
     "unterbesetzt": 0,
-    "ueberbesetzt": 89,
+    "ueberbesetzt": 88,
     "ohneBedarf": 0,
-    "dienste": 1315,
-    "stunden": 12851,
+    "dienste": 1313,
+    "stunden": 11847,
     "spanne": 2,
-    "wochenenden": 385
+    "wochenenden": 383
    }
   },
   "demo2-pflege": {
    "personen": 57,
    "dienstarten": 3,
    "pruefen": {
-    "anzahl": 1183,
+    "anzahl": 147,
     "arten": {
-     "pause": 1036,
      "arbeitszeitverteilung": 3,
      "schutz": 53,
      "sonntagsfrei": 42,
      "vorsorge": 49
     },
-    "sha": "ba5d87760d7608ab"
+    "sha": "bdc5a90ff93a50df"
    },
-   "besetzung": "1da4c9a899ed1689",
+   "besetzung": "35d8d41af8eae4cd",
    "personTag": "3d10dfd98d7b7b29",
    "soll": "1e8e145f7f712dcf",
-   "ist": "1a4ec189ccaac2de",
-   "konto": "1ad2f50c83522009",
+   "ist": "7f098722fe310f07",
+   "konto": "e8f5d43d6e1560fc",
    "nachtTage": "ba4779540a4a4aba",
    "kontoWerte": [
     -1795.5,
-    210.5,
-    181.4,
-    187.2,
-    214.4,
-    62.4
+    84.5,
+    55.4,
+    61.2,
+    88.4,
+    -1.6
    ],
    "sollWerte": [
     161.7,
@@ -124,13 +122,13 @@
    "fachkraft": "09568c0b19c6f1b9",
    "verteilung": "e90911c26c97f30d",
    "kennzahlen": {
-    "befunde": 1183,
-    "schwer": 1036,
+    "befunde": 147,
+    "schwer": 0,
     "unterbesetzt": 0,
     "ueberbesetzt": 90,
     "ohneBedarf": 0,
     "dienste": 1036,
-    "stunden": 8288,
+    "stunden": 7770,
     "spanne": 3,
     "wochenenden": 302
    }
@@ -139,9 +137,8 @@
    "personen": 48,
    "dienstarten": 3,
    "pruefen": {
-    "anzahl": 990,
+    "anzahl": 144,
     "arten": {
-     "pause": 846,
      "sperre": 23,
      "arbeitszeitverteilung": 2,
      "schutz": 44,
@@ -149,21 +146,21 @@
      "sonntagsfrei": 34,
      "vorsorge": 40
     },
-    "sha": "fe7a9b6f0e5633af"
+    "sha": "11235412eed23d49"
    },
-   "besetzung": "26efd3d37aed229e",
+   "besetzung": "2c301a7fbf920b3c",
    "personTag": "a9f1d5eedf8497ec",
    "soll": "c099602caeed3838",
-   "ist": "62c68c67f6830c81",
-   "konto": "f188435360ba9d2d",
+   "ist": "d9b65725fd523844",
+   "konto": "84b840a27c11ae03",
    "nachtTage": "8938aed5a79df576",
    "kontoWerte": [
     -1673.6,
-    342,
-    371,
-    355.4,
-    370.9,
-    161
+    216,
+    245,
+    229.4,
+    244.9,
+    99.5
    ],
    "sollWerte": [
     147,
@@ -176,17 +173,18 @@
    "fachkraft": "d66b20beb97c8c2d",
    "verteilung": "ae4552177781c99e",
    "kennzahlen": {
-    "befunde": 990,
-    "schwer": 869,
+    "befunde": 144,
+    "schwer": 23,
     "unterbesetzt": 0,
     "ueberbesetzt": 90,
     "ohneBedarf": 0,
     "dienste": 846,
-    "stunden": 6768,
+    "stunden": 6345,
     "spanne": 3,
     "wochenenden": 252
    }
   }
  },
- "nachtrag2": "Arbeitszeitverteilung (Betreiberentscheidung 12.12.2026 Nr. 1): bezahlte Abwesenheit ohne Schichtfolge und ohne hinterlegte Verteilung wird gekennzeichnet (istStunden.verteilungOffen) und als Befund arbeitszeitverteilung gemeldet. Demobetriebe: 3, 3 und 2 neue Befunde; ist-Hash nur wegen des Kennzeichens, Stunden und Konten unveraendert."
+ "nachtrag2": "Arbeitszeitverteilung (Betreiberentscheidung 12.12.2026 Nr. 1): bezahlte Abwesenheit ohne Schichtfolge und ohne hinterlegte Verteilung wird gekennzeichnet (istStunden.verteilungOffen) und als Befund arbeitszeitverteilung gemeldet. Demobetriebe: 3, 3 und 2 neue Befunde; ist-Hash nur wegen des Kennzeichens, Stunden und Konten unveraendert.",
+ "nachtrag3": "Demo-Pausen (17.12.2026): Die Dienstarten der Vorführbetriebe tragen jetzt die gesetzliche Ruhepause nach § 4 ArbZG (Nordwacht 45 min, Posten und Frühdienste je nach Dauer; Lindenhof und Steinbach 30 min bei 8 h) statt 0 min. Folge in den drei Demobetrieben: keine Pausenbefunde mehr (pruefen.anzahl/arten/sha, kennzahlen.befunde und schwer), kuerzere bezahlte Ist-Zeit (ist, konto, kontoWerte, kennzahlen.stunden, besetzung). Nordwacht: Wochenstunden 41 -> 38 (Nettoarbeitszeit der Vorlage v5 mit 45 min Pause: 37,8 h), damit die Stundenkonten nicht um rund 150 h ins Minus laufen; dadurch auch soll, sollWerte, personTag, nachtTage, verteilung der Nordwacht neu. Der leere Betrieb ist unveraendert. Die Engine selbst ist nicht geaendert."
 }

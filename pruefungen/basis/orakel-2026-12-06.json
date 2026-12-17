@@ -4,7 +4,7 @@
  "faelle": {
   "leitung/get": {
    "status": 200,
-   "antwort": "493d89e746d88a89",
+   "antwort": "4e6a34c0f8a52b6d",
    "versionen": [
     "kern:abwesenheiten",
     "kern:aenderungen",
@@ -67,41 +67,41 @@
     "m-nordwacht::2026-11",
     "m-nordwacht::2026-12"
    ],
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "leitung/rueck": {
    "status": 200,
    "antwort": "532609de8d8ffb7f",
    "fehlertext": "\"\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "leitung/person": {
    "status": 200,
    "antwort": "532609de8d8ffb7f",
    "fehlertext": "\"\"",
-   "gespeichert": "a318e486a788d0b9"
+   "gespeichert": "96772692b27981ce"
   },
   "leitung/einstellung": {
    "status": 200,
    "antwort": "532609de8d8ffb7f",
    "fehlertext": "\"\"",
-   "gespeichert": "40bdc83dc83ef2c8"
+   "gespeichert": "33100f9c8b0df0a5"
   },
   "leitung/plan": {
    "status": 200,
    "antwort": "532609de8d8ffb7f",
    "fehlertext": "\"\"",
-   "gespeichert": "3044ed3fad5438c5"
+   "gespeichert": "eba283ce16d75760"
   },
   "leitung/teil": {
    "status": 200,
    "antwort": "9c60967cff103550",
    "fehlertext": "\"\"",
-   "gespeichert": "40bdc83dc83ef2c8"
+   "gespeichert": "33100f9c8b0df0a5"
   },
   "planung/get": {
    "status": 200,
-   "antwort": "dd4ee8dc76d81a78",
+   "antwort": "ababcc96822ec813",
    "versionen": [
     "kern:abwesenheiten",
     "kern:aenderungen",
@@ -164,41 +164,41 @@
     "m-nordwacht::2026-11",
     "m-nordwacht::2026-12"
    ],
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "planung/rueck": {
    "status": 200,
    "antwort": "532609de8d8ffb7f",
    "fehlertext": "\"\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "planung/person": {
    "status": 200,
    "antwort": "532609de8d8ffb7f",
    "fehlertext": "\"\"",
-   "gespeichert": "a318e486a788d0b9"
+   "gespeichert": "96772692b27981ce"
   },
   "planung/einstellung": {
    "status": 200,
    "antwort": "532609de8d8ffb7f",
    "fehlertext": "\"\"",
-   "gespeichert": "40bdc83dc83ef2c8"
+   "gespeichert": "33100f9c8b0df0a5"
   },
   "planung/plan": {
    "status": 200,
    "antwort": "532609de8d8ffb7f",
    "fehlertext": "\"\"",
-   "gespeichert": "3044ed3fad5438c5"
+   "gespeichert": "eba283ce16d75760"
   },
   "planung/teil": {
    "status": 200,
    "antwort": "9c60967cff103550",
    "fehlertext": "\"\"",
-   "gespeichert": "40bdc83dc83ef2c8"
+   "gespeichert": "33100f9c8b0df0a5"
   },
   "schichtverantwortung/get": {
    "status": 200,
-   "antwort": "e17ad802392c84a7",
+   "antwort": "a27c4cc446a6b449",
    "versionen": [
     "kern:abwesenheiten",
     "kern:aenderungen",
@@ -260,41 +260,41 @@
     "m-nordwacht::2026-11",
     "m-nordwacht::2026-12"
    ],
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "schichtverantwortung/rueck": {
    "status": 200,
    "antwort": "532609de8d8ffb7f",
    "fehlertext": "\"\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "schichtverantwortung/person": {
    "status": 403,
    "antwort": "3265ed1380d292e0",
    "fehlertext": "\"Keine Schreibberechtigung.\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "schichtverantwortung/einstellung": {
    "status": 403,
    "antwort": "3265ed1380d292e0",
    "fehlertext": "\"Keine Schreibberechtigung.\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "schichtverantwortung/plan": {
    "status": 403,
    "antwort": "3265ed1380d292e0",
    "fehlertext": "\"Keine Schreibberechtigung.\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "schichtverantwortung/teil": {
    "status": 403,
    "antwort": "3265ed1380d292e0",
    "fehlertext": "\"Keine Schreibberechtigung.\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "mitarbeiter/get": {
    "status": 200,
-   "antwort": "cb51c3a56924ddb6",
+   "antwort": "f7d6436a5d757131",
    "versionen": [
     "kern:abwesenheiten",
     "kern:aenderungen",
@@ -353,25 +353,25 @@
     "m-nordwacht::2026-08",
     "m-nordwacht::2026-09"
    ],
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "mitarbeiter/rueck": {
    "status": 200,
    "antwort": "532609de8d8ffb7f",
    "fehlertext": "\"\"",
-   "gespeichert": "5ec1e96e19df1afa"
+   "gespeichert": "02db0aef793da316"
   },
   "mitarbeiter/person": {
    "status": 200,
    "antwort": "532609de8d8ffb7f",
    "fehlertext": "\"\"",
-   "gespeichert": "5ec1e96e19df1afa"
+   "gespeichert": "02db0aef793da316"
   },
   "mitarbeiter/einstellung": {
    "status": 200,
    "antwort": "532609de8d8ffb7f",
    "fehlertext": "\"\"",
-   "gespeichert": "5ec1e96e19df1afa"
+   "gespeichert": "02db0aef793da316"
   },
   "mitarbeiter/plan": {
    "ohne": "kein künftiger Planeintrag in der Sicht"
@@ -380,163 +380,163 @@
    "status": 200,
    "antwort": "9c60967cff103550",
    "fehlertext": "\"\"",
-   "gespeichert": "5ec1e96e19df1afa"
+   "gespeichert": "02db0aef793da316"
   },
   "br-code/get": {
    "status": 200,
-   "antwort": "68fc5e3c6c012432",
+   "antwort": "b8328d2b32f6f0b9",
    "versionen": null,
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-code/rueck": {
    "status": 403,
    "antwort": "3265ed1380d292e0",
    "fehlertext": "\"Keine Schreibberechtigung.\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-code/person": {
    "status": 403,
    "antwort": "3265ed1380d292e0",
    "fehlertext": "\"Keine Schreibberechtigung.\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-code/einstellung": {
    "status": 403,
    "antwort": "3265ed1380d292e0",
    "fehlertext": "\"Keine Schreibberechtigung.\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-code/plan": {
    "status": 403,
    "antwort": "3265ed1380d292e0",
    "fehlertext": "\"Keine Schreibberechtigung.\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-code/teil": {
    "teile": "kein Teilweg"
   },
   "br-person/get": {
    "status": 200,
-   "antwort": "3fa9b46c813c2bf2",
+   "antwort": "fb7f15743716722c",
    "versionen": null,
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-person/rueck": {
    "status": 403,
    "antwort": "3265ed1380d292e0",
    "fehlertext": "\"Keine Schreibberechtigung.\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-person/person": {
    "status": 403,
    "antwort": "3265ed1380d292e0",
    "fehlertext": "\"Keine Schreibberechtigung.\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-person/einstellung": {
    "status": 403,
    "antwort": "3265ed1380d292e0",
    "fehlertext": "\"Keine Schreibberechtigung.\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-person/plan": {
    "status": 403,
    "antwort": "3265ed1380d292e0",
    "fehlertext": "\"Keine Schreibberechtigung.\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-person/teil": {
    "teile": "kein Teilweg"
   },
   "br-einheit/get": {
    "status": 200,
-   "antwort": "b33dfaf65fe511b8",
+   "antwort": "01f474e65f7c1f8e",
    "versionen": null,
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-einheit/rueck": {
    "status": 403,
    "antwort": "3265ed1380d292e0",
    "fehlertext": "\"Keine Schreibberechtigung.\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-einheit/person": {
    "status": 403,
    "antwort": "3265ed1380d292e0",
    "fehlertext": "\"Keine Schreibberechtigung.\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-einheit/einstellung": {
    "status": 403,
    "antwort": "3265ed1380d292e0",
    "fehlertext": "\"Keine Schreibberechtigung.\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-einheit/plan": {
    "status": 403,
    "antwort": "3265ed1380d292e0",
    "fehlertext": "\"Keine Schreibberechtigung.\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-einheit/teil": {
    "teile": "kein Teilweg"
   },
   "br-alle/get": {
    "status": 200,
-   "antwort": "077cdf34b49ce7da",
+   "antwort": "07d24f1cc9f03239",
    "versionen": null,
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-alle/rueck": {
    "status": 403,
    "antwort": "3265ed1380d292e0",
    "fehlertext": "\"Keine Schreibberechtigung.\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-alle/person": {
    "status": 403,
    "antwort": "3265ed1380d292e0",
    "fehlertext": "\"Keine Schreibberechtigung.\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-alle/einstellung": {
    "status": 403,
    "antwort": "3265ed1380d292e0",
    "fehlertext": "\"Keine Schreibberechtigung.\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-alle/plan": {
    "status": 403,
    "antwort": "3265ed1380d292e0",
    "fehlertext": "\"Keine Schreibberechtigung.\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-alle/teil": {
    "teile": "kein Teilweg"
   },
   "br-code+f32/get": {
    "status": 200,
-   "antwort": "df8317a162eaa9b5",
+   "antwort": "913f819a19790f40",
    "versionen": null,
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-code+f32/rueck": {
    "status": 403,
    "antwort": "3265ed1380d292e0",
    "fehlertext": "\"Keine Schreibberechtigung.\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-code+f32/person": {
    "status": 403,
    "antwort": "3265ed1380d292e0",
    "fehlertext": "\"Keine Schreibberechtigung.\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-code+f32/einstellung": {
    "status": 403,
    "antwort": "3265ed1380d292e0",
    "fehlertext": "\"Keine Schreibberechtigung.\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-code+f32/plan": {
    "ohne": "kein künftiger Planeintrag in der Sicht"
@@ -546,27 +546,27 @@
   },
   "br-einheit+f32/get": {
    "status": 200,
-   "antwort": "69f2950c280cf259",
+   "antwort": "c093a03f01fd7d70",
    "versionen": null,
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-einheit+f32/rueck": {
    "status": 403,
    "antwort": "3265ed1380d292e0",
    "fehlertext": "\"Keine Schreibberechtigung.\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-einheit+f32/person": {
    "status": 403,
    "antwort": "3265ed1380d292e0",
    "fehlertext": "\"Keine Schreibberechtigung.\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-einheit+f32/einstellung": {
    "status": 403,
    "antwort": "3265ed1380d292e0",
    "fehlertext": "\"Keine Schreibberechtigung.\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-einheit+f32/plan": {
    "ohne": "kein künftiger Planeintrag in der Sicht"
@@ -576,33 +576,33 @@
   },
   "br-alle+f32/get": {
    "status": 200,
-   "antwort": "077cdf34b49ce7da",
+   "antwort": "07d24f1cc9f03239",
    "versionen": null,
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-alle+f32/rueck": {
    "status": 403,
    "antwort": "3265ed1380d292e0",
    "fehlertext": "\"Keine Schreibberechtigung.\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-alle+f32/person": {
    "status": 403,
    "antwort": "3265ed1380d292e0",
    "fehlertext": "\"Keine Schreibberechtigung.\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-alle+f32/einstellung": {
    "status": 403,
    "antwort": "3265ed1380d292e0",
    "fehlertext": "\"Keine Schreibberechtigung.\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-alle+f32/plan": {
    "status": 403,
    "antwort": "3265ed1380d292e0",
    "fehlertext": "\"Keine Schreibberechtigung.\"",
-   "gespeichert": "9a9b6f47d66763e4"
+   "gespeichert": "b6ec69fc71b732b1"
   },
   "br-alle+f32/teil": {
    "teile": "kein Teilweg"
