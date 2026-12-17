@@ -75,7 +75,7 @@ export const BERICHT_GRENZE = Object.freeze({ personenTage: 200000, stellen: 200
 export const VERTEILUNG_MINDESTGRUPPE = KLEINGRUPPE_K;
 /** Werteliste der Ursachen (luckenursache.mjs) und der Gründe offener Stellen (planer.mjs, Planbefunde einsatz.mjs). */
 export const BERICHT_URSACHEN = Object.freeze(["besetzt", "direktMoeglich", "hindernisse", "keinPersonal", "unvollstaendig", "qualifikationFehlt"]);
-export const BERICHT_GRUENDE = Object.freeze(["aufwand", "vorgabe", "verdraengung", "folgeVorwaerts", "nachtfolge", "ersatzruhe", "sonntagsfrei", "unbekannt"]);
+export const BERICHT_GRUENDE = Object.freeze(["aufwand", "vorgabe", "verdraengung", "folgeVorwaerts", "nachtfolge", "ersatzruhe", "sonntagsfrei", "hoechstzahl", "unbekannt"]);
 /** Kennungsmuster für Regeln und Vorgaben (kein Freitext, kein Name). */
 const KENNUNG = /^[A-Za-z0-9_.-]{1,64}$/;
 const istKennung = (x) => typeof x === "string" && KENNUNG.test(x);

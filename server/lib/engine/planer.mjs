@@ -77,6 +77,14 @@
    bestehende Planungsassistent (planeMonat) und die Oberfläche sind
    unverändert.
 
+   Soll-orientierte Höchstzahl (`sollOrientiert: true`, der Weg „Planvorschlag“ des Servers): Die feste Höchstzahl zusätzlicher Dienste
+   je Person (Vorgabe 3) ließ einen Monat ohne Schichtfolge fast leer und füllte Teilzeit wie Vollzeit. Mit der Option gilt je Person:
+   bis zum vertraglichen Monatssoll (sollStunden − schon geplante und gutgeschriebene Stunden, höchstens anteilig nach den Tagen ohne
+   Abwesenheit), darüber hinaus höchstens `maxProPerson` Dienste. Die Reihung der Ersatzsuche folgt dabei dem Stundenkonto MIT den
+   schon gesetzten Diensten (sonst träfe es immer dieselben). Jede Einteilung besteht unverändert dieselbe Einsatzprüfung; die Option
+   ändert nur, WIE VIELE Dienste eine Person bekommen darf, nie, WELCHE zulässig sind. Scheitert eine Stelle nur an der Höchstzahl,
+   heißt der Grund „hoechstzahl“. Ohne die Option rechnet der Planer wie bisher.
+
    Rein: keine Uhr, keine Ablage, kein Protokoll. Ergebnis ohne Namen und ohne
    Begründungstexte zu Personen; nur die Kennungen, die der Plan braucht.
    ========================================================================== */
@@ -88,7 +96,8 @@ import { anheftungenLesen, anheftungSperrt } from "./anheften.mjs";
 import { lueckenUrsache, budgetNeu } from "./luckenursache.mjs";
 import { neuesVorgabenBudget, vorgabenPlanFortschreiben } from "../vorgabenwirkung.mjs";
 import { VORGABEN_WIRKUNG_GRENZE } from "../vorgaben.mjs";
-import { besetzung, personTag, kontoPrognose } from "./plan.mjs";
+import { besetzung, personTag, kontoPrognose, sollStunden, istStunden, abwesenheitAm, qualGueltig } from "./plan.mjs";
+import { dauer } from "../schutzpruefung.mjs";
 import { ersatzVorschlaege, hindernisBefunde, nachtJahr, stufeRang, verdraengt, folgeVorwaerts, planbefundeNeu, planbefundAufwandHoechst, PLANBEFUND_GRENZE, hindertVorschlag } from "./einsatz.mjs";
 import { verteilungAufwand, verteilungVorbereiten, verteilungBewerten, nachtZaehlen, nachtAm } from "./verteilung.mjs";
 import { wunschAufwand, wunschVorbereiten, wunschBewerten, wunschPerson } from "./wunsch.mjs";
@@ -108,6 +117,10 @@ export const PLANER_GRENZE = Object.freeze({ aufwand: 1000000, zuege: 2000, bloc
 export const TAUSCH_GRENZE = Object.freeze({ bewertungen: 20000, rechnungen: 200000 });
 /** Kosten einer Vorabbewertung: Sockel plus 2 je Wunschvorgabe (zwei Personen; höchstens so viele Baukasten-Aufrufe). */
 const TAUSCH_KOSTEN = 10;
+/** Soll-Modus, Takt im Aufbau: so viele Dienste darf eine Person ihrem Anteil am Monat voraus sein (Blöcke bleiben möglich). */
+const TAKT_SPIELRAUM = 2;
+/** Soll-Modus: Durchgänge je Stufe mit wachsendem Anteil des Bedarfs (1/n, 2/n, … ganz). */
+const SOLL_RUNDEN = 6;
 /** Vorgaben je Aufruf. */
 export const PLANER_STANDARD = Object.freeze({ aufwand: 1000000, zuege: 100, startwert: 1, maxProPerson: 3, planbefundAufwand: PLANBEFUND_GRENZE });
 
@@ -156,6 +169,7 @@ function eingabeFehler(m, ym, opt) {
   if (opt.vorgabenAufwand !== undefined && !ganz(opt.vorgabenAufwand, 0, VORGABEN_WIRKUNG_GRENZE.aufwand)) return "Budget der Vorgaben ungültig";
   if (opt.planbefundAufwand !== undefined && !ganz(opt.planbefundAufwand, 0, PLANER_GRENZE.planbefundAufwand)) return "Aufwand der Planbefunde ungültig";
   if (opt.tauschRechnungen !== undefined && !ganz(opt.tauschRechnungen, 0, TAUSCH_GRENZE.rechnungen)) return "Rechengrenze des Tauschens ungültig";
+  if (opt.sollOrientiert !== undefined && typeof opt.sollOrientiert !== "boolean") return "Angabe zur Höchstzahl ungültig";
   return null;
 }
 
@@ -232,7 +246,7 @@ const tagesLuecke = (bes) => Object.values(bes).reduce((s, b) => s + Math.max(0,
  * Eigener Planer für einen Monat (erste Scheibe). Rein; wirft nur bei Programmfehlern der Prüfwege.
  * @param {any} m Betriebsstand
  * @param {string} ym Monat JJJJ-MM
- * @param {{ freigabe?: boolean, aggregate?: boolean, bloecke?: boolean, tauschen?: boolean, tauschRechnungen?: number, zuege?: number, startwert?: number, aufwand?: number, maxProPerson?: number, vorgabenAufwand?: number, planbefundAufwand?: number, fortschritt?: (s: { phase: string, erledigt: number, gesamt: number }) => void }} [opt]
+ * @param {{ freigabe?: boolean, sollOrientiert?: boolean, aggregate?: boolean, bloecke?: boolean, tauschen?: boolean, tauschRechnungen?: number, zuege?: number, startwert?: number, aufwand?: number, maxProPerson?: number, vorgabenAufwand?: number, planbefundAufwand?: number, fortschritt?: (s: { phase: string, erledigt: number, gesamt: number }) => void }} [opt]
  *   `fortschritt` (B-4, nur Anzeige): erhält Phase und Aufwandsverbrauch (höchstens etwa hundert Meldungen je Lauf); wirkt nie auf das Ergebnis.
  */
 export function planeVorschlag(m, ym, opt = {}) {
@@ -310,6 +324,60 @@ export function planeVorschlag(m, ym, opt = {}) {
   ctx.nachtMittel = nw.length ? nw.reduce((a, b) => a + b, 0) / nw.length : 0;
   const pruefOpt = { vorgabenBudget: ctx.vorgabenBudget, vorgabenAutomatisch: true };
 
+  /* Soll-orientierte Höchstzahl (Kopf). Je Person: `sollZahl` = so viele Dienste mittlerer Dauer, wie bis zum Monatssoll fehlen (höchstens
+     anteilig nach den Tagen ohne Abwesenheit); `hoechstJe` = sollZahl + Mehrarbeit (maxProPerson, bei Teilzeit im Verhältnis des Solls,
+     mindestens 1); `verfVor` = Tage ohne Abwesenheit bis zum Tag (für den Takt im Aufbau). Aufwand vorab (Soll und Ist lesen jeden Tag der
+     Person); reicht er nicht oder ist Soll bzw. Ist nicht verfügbar: die feste Zahl, ohne Takt. */
+  const sollModus = o.sollOrientiert === true;
+  const hoechstJe = new Map(), sollZahl = new Map(), verfVor = new Map(), kontoFaktor = new Map();
+  const dauerVon = new Map(m.dienstarten.map((x) => { let h = 0; try { h = Number(dauer(x)) || 0; } catch { h = 0; } return [x.id, h]; }));
+  if (sollModus && leisten(2 * nTage * P, 0)) {
+    const dl = angeboten.filter((x) => !x.rufbereitschaft).map((x) => dauerVon.get(x.id)).filter((h) => h > 0);
+    const mittel = dl.length ? dl.reduce((a, b) => a + b, 0) / dl.length : 0;
+    const werteP = [];
+    for (const p of m.personen) {
+      let soll = null, ist = null;
+      try { soll = sollStunden(m, p, ym); ist = /** @type {any} */ (istStunden(m, p, ym)).gesamt; } catch { soll = null; }
+      if (mittel > 0 && typeof soll === "number" && Number.isFinite(soll) && soll >= 0 && typeof ist === "number" && Number.isFinite(ist)) werteP.push({ p, soll, ist });
+    }
+    const sollMax = werteP.reduce((a, x) => Math.max(a, x.soll), 0);
+    /* Reihung im Soll-Modus: der Stand im Monat im VERHÄLTNIS zum eigenen Soll (auf das größte Soll umgerechnet), nicht das Stundenkonto
+       in Stunden — sonst käme Teilzeit erst zum Zug, wenn Vollzeit ihr Soll fast erreicht hat (halbes Soll = halber Rückstand in Stunden),
+       und ein Betrieb ohne Vorgeschichte reihte nur nach der Vertragsgröße. Das Konto aus den Monaten davor zählt weiter, begrenzt auf zwei
+       Dienste Abstand zum Median. */
+    const vorMonat = new Map();
+    for (const { p, soll, ist } of werteP) { const k = ctx.konten.get(p.id); if (k !== null && k !== undefined) vorMonat.set(p.id, k - (ist - soll)); }
+    const vw = [...vorMonat.values()].sort((a, b) => a - b), medVor = vw.length ? vw[Math.floor(vw.length / 2)] : 0;
+    for (const { p, soll, ist } of werteP) {
+      const fk = soll > 0 && sollMax > 0 ? sollMax / soll : 1;
+      const vor = vorMonat.has(p.id) ? Math.max(-2 * mittel, Math.min(2 * mittel, vorMonat.get(p.id) - medVor)) : 0;
+      kontoFaktor.set(p.id, fk);
+      ctx.konten.set(p.id, (ist - soll) * fk + vor);
+    }
+    { const w = [...ctx.konten.values()].filter((x) => x !== null).sort((a, b) => a - b); ctx.median = w.length ? w[Math.floor(w.length / 2)] : 0; }
+    for (const { p, soll, ist } of werteP) {
+      const vor = new Array(nTage);
+      let da = 0;
+      tage.forEach((d, i) => { if (!abwesenheitAm(m, p.id, d)) da++; vor[i] = da; });
+      const rest = Math.max(0, Math.min(soll - ist, soll * da / nTage));
+      const bisSoll = Math.min(PLANER_GRENZE.maxProPerson, Math.floor(rest / mittel + 1e-9));
+      const ueber = sollMax > 0 ? Math.max(1, Math.round(maxProPerson * soll / sollMax)) : maxProPerson;
+      sollZahl.set(p.id, bisSoll);
+      hoechstJe.set(p.id, Math.min(PLANER_GRENZE.maxProPerson, bisSoll + ueber));
+      verfVor.set(p.id, vor);
+    }
+  }
+  const hoechst = (pid) => (hoechstJe.has(pid) ? hoechstJe.get(pid) : maxProPerson);
+  /** Reihung MIT den gesetzten Diensten (nur Soll-Modus; nur die Reihenfolge der Kandidaten, nie die Zulässigkeit). */
+  const kontoMit = (pid, daId, vz) => {
+    if (!sollModus) return;
+    const k = ctx.konten.get(pid);
+    if (k === null || k === undefined) return;
+    ctx.konten.set(pid, k + vz * (dauerVon.get(daId) || 0) * (kontoFaktor.get(pid) || 1));
+    const w = [...ctx.konten.values()].filter((x) => x !== null).sort((a, b) => a - b);
+    ctx.median = w.length ? w[Math.floor(w.length / 2)] : 0;
+  };
+
   const basis = m.abweichungen || {};
   const hat = Object.prototype.hasOwnProperty;
   /** Stand mit geänderten Abweichungen; die Aggregate der Vorgaben wandern mit (nur dieser Tag wird nachgelesen). */
@@ -325,7 +393,7 @@ export function planeVorschlag(m, ym, opt = {}) {
   /** Höchstzahl der Kandidaten, die je Stelle wegen Verdrängung nacheinander versucht werden (verdrängt einer, meist alle: Postenbesetzung). */
   const VERSUCHE = 3;
   /* `lst`: Anmeldung der Vorwärtsprüfung im Aufrufbudget (reicht es nicht: nicht einsetzbar). */
-  const einsetzbar = (stand, p, d, da, jeP, lst, lstP) => (jeP[p.id] || 0) < maxProPerson && !anheftungSperrt(anh, p.id, d) && !personTag(stand, p, d).dienstId
+  const einsetzbar = (stand, p, d, da, jeP, lst, lstP) => (jeP[p.id] || 0) < hoechst(p.id) && !anheftungSperrt(anh, p.id, d) && !personTag(stand, p, d).dienstId
     && !hindernisBefunde(stand, p, d, da, pruefOpt).some(hindertVorschlag)
     && vorwaerts(stand, p, d, da, lst, undefined, lstP) === null;
 
@@ -334,16 +402,43 @@ export function planeVorschlag(m, ym, opt = {}) {
     let stand = { ...m, abweichungen: { ...basis } };
     const eigene = new Map();     // `${pid}|${d}` → { personId, datum, dienstId, art }
     const jeP = {};
+    /* Soll-Modus, drei Stufen (Kopf): 1 = nur bis zum Monatssoll, 2 = mit Mehrarbeit, beide im Takt; 3 = ohne Takt (was dann noch geht).
+       Takt: bis zu jedem Tag höchstens der Anteil der Grenze, der dem Anteil der Tage ohne Abwesenheit bis dahin entspricht, plus
+       TAKT_SPIELRAUM — sonst wäre die Kapazität am Monatsanfang verbraucht und das Monatsende bliebe leer. Nur eine Auswahl unter
+       zulässigen Personen, nie eine Lockerung. */
+    let stufe = 0;
+    const tagIdx = new Map(tage.map((d, i) => [d, i]));
+    const eigTag = new Map();     // pid → je Tag des Monats 1, wenn dort eine eigene Einteilung steht
+    const darf = (pid, d) => {
+      const n = jeP[pid] || 0;
+      if (!sollModus || !hoechstJe.has(pid) || stufe === 3) return n < hoechst(pid);
+      const g = stufe === 1 ? sollZahl.get(pid) : hoechstJe.get(pid);
+      if (n >= g) return false;
+      const v = verfVor.get(pid), ges = v[nTage - 1], e = eigTag.get(pid), i = tagIdx.get(d);
+      if (!ges) return false;
+      let c = 0;
+      for (let j = 0; j < nTage; j++) {
+        if (e && e[j]) c++;
+        if (j >= i && c + 1 > Math.ceil(g * v[j] / ges - 1e-9) + TAKT_SPIELRAUM) return false;
+      }
+      return true;
+    };
+    const merken = (pid, d, wert) => { if (!sollModus) return; let e = eigTag.get(pid); if (!e) { e = new Array(nTage).fill(0); eigTag.set(pid, e); } e[tagIdx.get(d)] = wert; };
     const gekappt = new Map();    // `${d}|${daId}` → Grund (aufwand / vorgabe), wenn die Stelle deshalb offen blieb
     const neuEintrag = (p, d, da, art) => {
       stand = setze(stand, p.id, d, da.id);
       eigene.set(`${p.id}|${d}`, { personId: p.id, datum: d, dienstId: da.id, art });
       jeP[p.id] = (jeP[p.id] || 0) + 1;
+      kontoMit(p.id, da.id, 1);
+      merken(p.id, d, 1);
     };
     const zuruecknehmen = (p, d) => {
+      const e = eigene.get(`${p.id}|${d}`);
       stand = setze(stand, p.id, d, undefined);
       eigene.delete(`${p.id}|${d}`);
       jeP[p.id] -= 1;
+      if (e) kontoMit(p.id, e.dienstId, -1);
+      merken(p.id, d, 0);
     };
     /** Einteilung setzen und gegen den Bestand prüfen (Kosten 2 P vorab angemeldet); verdrängt sie jemanden, zurücknehmen. */
     const setzenOhneVerdraengung = (p, d, da, art) => {
@@ -353,15 +448,29 @@ export function planeVorschlag(m, ym, opt = {}) {
       return false;
     };
     /** Füllt (d, da) wie planeMonat; mit `block` wird die gewählte Person über die folgenden Blocktage fortgesetzt. */
-    const fuellen = (d, da, block, art) => {
+    /* `anteil` (nur Soll-Modus, Kopf): die Stelle gilt in diesem Durchgang als gefüllt, sobald dieser Anteil des Bedarfs besetzt ist. */
+    const zuFuellen = (b, anteil) => (anteil >= 1 ? b.diff < 0 || b.qualFehlt : b.anzahl < Math.ceil(b.soll * anteil - 1e-9));
+    const fuellen = (d, da, block, art, anteil = 1) => {
+      /* Höchstens so viele Personen je Stelle und Durchgang (Terminierung; Soll-Modus: auch Bedarf über 12 wird in einem Durchgang gefüllt). */
       let schutz = 0;
-      while (schutz++ < 12) {
+      const runden = sollModus ? Math.max(12, P) : 12;
+      if (sollModus && gekappt.get(`${d}|${da.id}`) === "hoechstzahl") gekappt.delete(`${d}|${da.id}`);
+      while (schutz++ < runden) {
         if (!leisten(P, eigene.size)) { gekappt.set(`${d}|${da.id}`, "aufwand"); return; }
         const b = besetzung(stand, d)[da.id];
-        if (b.diff >= 0 && !b.qualFehlt) return;
+        if (!zuFuellen(b, anteil)) return;
         if (!leisten(P, eigene.size + 1)) { gekappt.set(`${d}|${da.id}`, "aufwand"); return; }
-        const kand = ersatzVorschlaege(stand, d, da.id, ctx).filter((x) => x.moeglich && (jeP[x.person.id] || 0) < maxProPerson);
-        if (!kand.length) { if (ctx.vorgabenBudget.ausgeschoepft) gekappt.set(`${d}|${da.id}`, "vorgabe"); return; }
+        /* Soll-Modus: fehlt nur noch eine Qualifikation (Kopfzahl erreicht), hilft nur, wer eine der fehlenden mitbringt — sonst wüchse die
+           Besetzung über den Bedarf, ohne die Lücke zu schließen, und verbrauchte das Soll anderer Tage. */
+        const fehlQ = sollModus && b.diff >= 0 && b.qualFehlt ? b.qual.filter((q) => !q.ok).map((q) => q.qid) : null;
+        const moeglich = ersatzVorschlaege(stand, d, da.id, ctx).filter((x) => x.moeglich && (!fehlQ || fehlQ.some((q) => qualGueltig(stand, x.person, q))));
+        const kand = moeglich.filter((x) => darf(x.person.id, d));
+        if (!kand.length) {
+          if (ctx.vorgabenBudget.ausgeschoepft) gekappt.set(`${d}|${da.id}`, "vorgabe");
+          /* Soll-Modus: es gäbe zulässige Personen, alle haben aber ihre Höchstzahl erreicht — das ist der Grund, keine Regel. */
+          else if (sollModus && stufe === 3 && moeglich.length && !moeglich.some((x) => (jeP[x.person.id] || 0) < hoechst(x.person.id))) gekappt.set(`${d}|${da.id}`, "hoechstzahl");
+          return;
+        }
         let p = null, versuche = 0, grundV = "folgeVorwaerts";
         for (const x of kand) {
           /* Vorwärts und Planbefunde (wie planeMonat): scheitert der Kandidat, der nächste — zählt nicht als Versuch. */
@@ -378,18 +487,18 @@ export function planeVorschlag(m, ym, opt = {}) {
         for (const t of block || []) {
           if (!leisten(3 * P + 1, eigene.size + 1)) break;
           const bt = besetzung(stand, t)[da.id];
-          if (bt.diff >= 0 && !bt.qualFehlt) break;
-          if (!einsetzbar(stand, p, t, da, jeP, (k) => leisten(k, eigene.size + 1), pbLeisten(eigene.size + 1))) break;
+          if (!zuFuellen(bt, anteil)) break;
+          if (!darf(p.id, t) || !einsetzbar(stand, p, t, da, jeP, (k) => leisten(k, eigene.size + 1), pbLeisten(eigene.size + 1))) break;
           if (!setzenOhneVerdraengung(p, t, da, art)) break;
         }
       }
     };
-    if (bloecke) {
-      const lueckeAm = (d, da) => { if (!leisten(P, eigene.size)) return false; const b = besetzung(stand, d)[da.id]; return b.diff < 0 || b.qualFehlt; };
+    const bloeckeFuellen = (anteil = 1) => {
+      const lueckeAm = (d, da) => { if (!leisten(P, eigene.size)) return false; return zuFuellen(besetzung(stand, d)[da.id], anteil); };
       /* Nachtblöcke: zusammenhängende Tage mit Lücke im selben Nachtdienst, höchstens blockTage lang. */
       for (const da of angeboten.filter((x) => nachtAnteil(x, m.einstellungen) >= nachtschwelle(m.einstellungen))) {
         let lauf = [];
-        const schliessen = () => { while (lauf.length > 1) { const teil = lauf.splice(0, PLANER_GRENZE.blockTage); if (teil.length > 1) fuellen(teil[0], da, teil.slice(1), "nachtblock"); } lauf = []; };
+        const schliessen = () => { while (lauf.length > 1) { const teil = lauf.splice(0, PLANER_GRENZE.blockTage); if (teil.length > 1) fuellen(teil[0], da, teil.slice(1), "nachtblock", anteil); } lauf = []; };
         for (const d of tage) { if (lueckeAm(d, da)) lauf.push(d); else schliessen(); }
         schliessen();
       }
@@ -398,11 +507,17 @@ export function planeVorschlag(m, ym, opt = {}) {
         if (dow(d) !== 5) continue;
         const so = addDays(d, 1);
         if (so.slice(0, 7) !== ym) continue;
-        for (const da of angeboten) if (lueckeAm(d, da) && lueckeAm(so, da)) fuellen(d, da, [so], "wochenendblock");
+        for (const da of angeboten) if (lueckeAm(d, da) && lueckeAm(so, da)) fuellen(d, da, [so], "wochenendblock", anteil);
       }
-    }
+    };
     /* Einzeltage: Tag für Tag, Dienst für Dienst (ohne Blöcke genau planeMonat). */
-    for (const d of tage) for (const da of angeboten) fuellen(d, da, null, "einzel");
+    const einzelFuellen = (anteil = 1) => { for (const d of tage) for (const da of angeboten) fuellen(d, da, null, "einzel", anteil); };
+    if (sollModus) {
+      /* Je Stufe in SOLL_RUNDEN Durchgängen mit wachsendem Anteil des Bedarfs: reicht das Personal nicht, verteilt sich die Unterbesetzung
+         über den Monat und die Dienste, statt die letzten Tage oder den zuletzt gefüllten Dienst leer zu lassen. */
+      for (stufe = 1; stufe <= 2; stufe++) for (let r = 1; r <= SOLL_RUNDEN; r++) { if (bloecke) bloeckeFuellen(r / SOLL_RUNDEN); einzelFuellen(r / SOLL_RUNDEN); }
+      stufe = 3; einzelFuellen();
+    } else { if (bloecke) bloeckeFuellen(); einzelFuellen(); }
     return { stand, eigene, jeP, gekappt };
   };
 
@@ -476,7 +591,7 @@ export function planeVorschlag(m, ym, opt = {}) {
       let q = null;
       const bE = besetzung(s1, E.datum)[daE.id];
       if (bE.diff < 0 || bE.qualFehlt) {
-        const kand = ersatzVorschlaege(s1, E.datum, daE.id, ctx).filter((x) => x.moeglich && x.person.id !== p.id && (jeP2[x.person.id] || 0) < maxProPerson);
+        const kand = ersatzVorschlaege(s1, E.datum, daE.id, ctx).filter((x) => x.moeglich && x.person.id !== p.id && (jeP2[x.person.id] || 0) < hoechst(x.person.id));
         const qx = kand.find((x) => vorwaerts(s1, x.person, E.datum, daE, lst, undefined, lstP) === null);
         if (qx) { q = qx.person; s1 = setze(s1, q.id, E.datum, daE.id); schritte.push({ pid: q.id, d: E.datum }); jeP2[q.id] = (jeP2[q.id] || 0) + 1; }
       }

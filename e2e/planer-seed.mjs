@@ -44,7 +44,7 @@ export const PERSONEN_NAMEN = Object.freeze({ A: NAMEN_A.map((n) => `Testperson 
 
 /**
  * Ein Betrieb nach der Vorlage leerer Betriebe: sechs planbare Personen (gemischte Qualifikation: drei Pflegefachkräfte q1, zwei
- * Pflegeassistenz q3, eine ohne), Stab je Rolle, Frühdienst mit Bedarf 2 und mindestens einer Fachkraft je Tag (lösbare Lücken),
+ * Pflegeassistenz q3, eine ohne), Stab je Rolle, Frühdienst mit Bedarf 2 und mindestens einer Fachkraft je Tag (lösbare Lücken; an zwei Tagen sind alle Fachkräfte in einer Schulung: offen),
  * Spätdienst Bedarf 1, zwei aktive Verteilungsvorgaben (`regelart`, Status aktiv — Planungsreife #619/#620): Nachtdienste im Betrieb und
  * dieselbe Größe für eine kleine Teilgruppe (zwei Personen, kleineGruppe im Erfüllungsbericht), eine angeheftete Einteilung.
  * @param {(o: any) => any} baueLeerenBetrieb @param {"A" | "B"} welcher @param {string} id
@@ -72,6 +72,10 @@ export function planerBetrieb(baueLeerenBetrieb, welcher, id, { steuerung = true
   m.vorgaben = [vorgabe("vt-betrieb", "Nächte gleichmäßig", { art: "betrieb" }), vorgabe("vt-klein", "Nächte in der kleinen Gruppe", { art: "personen", personen: ["p5", "p6"] })];
   m.abweichungen = { ...(m.abweichungen || {}), "p6|2026-12-20": "-" };
   m.angeheftet = { "p6|2026-12-20": { am: AM, vonRolle: "leitung" } };
+  /* Offene Lücke, die kein Vorschlag schließen kann: alle drei Fachkräfte sind an zwei Tagen in einer Schulung, dem Frühdienst fehlt dort
+     die Fachkraft. Bis zur Soll-orientierten Höchstzahl des Planvorschlags (server/lib/engine/planer.mjs, `sollOrientiert`) blieben Stellen
+     schon deshalb offen, weil jede Person höchstens drei Dienste bekam. */
+  m.abwesenheiten = [...(m.abwesenheiten || []), ...["p1", "p2", "p3"].map((pid) => ({ id: `ab-schulung-${pid}`, personId: pid, art: "schulung", von: "2026-12-29", bis: "2026-12-30", notiz: "" }))];
   return m;
 }
 

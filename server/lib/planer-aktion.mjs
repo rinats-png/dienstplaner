@@ -406,7 +406,9 @@ export async function vorschlagErzeugen({ store, sitzung, rumpf, jetzt }) {
      Abschluss unten auf frisch gelesenem Stand (bisheriger Datensatz, gehalten wie bisher). */
   const s = sitzungKopie(sitzung);
   const st = auftragStarten({ art: "vorschlag", besitz: v.besitz, m: v.m, ym, heute, basis: v.basis,
-    optionen: { freigabe: kontext.freigabe, ...(berichtWunschAn() ? { berichtWunsch: true } : {}) },   // CENTRIC_BERICHT_WUNSCH: der Faden liest keine Schalter
+    /* sollOrientiert (planer.mjs, Kopf): Höchstzahl je Person nach dem Monatssoll statt pauschal — der Vorschlag füllt auch einen Monat ohne
+       Schichtfolge und schont Teilzeit; jede Einteilung besteht dieselbe Einsatzprüfung wie bisher. */
+    optionen: { freigabe: kontext.freigabe, sollOrientiert: true, ...(berichtWunschAn() ? { berichtWunsch: true } : {}) },   // CENTRIC_BERICHT_WUNSCH: der Faden liest keine Schalter
     abschluss: (erg) => vorschlagAbschliessen({ store, sitzung: s, ym, heute, jetzt, basis: v.basis, entwurf: v.entwurf, nachtraege: v.nachtraege,
       startBesitz: v.besitz, ergebnis: erg }) });
   if (!st.ok) return nein(st.code, st.grund ? { grund: st.grund } : {});
