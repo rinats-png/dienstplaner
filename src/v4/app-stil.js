@@ -126,6 +126,10 @@ html[data-v4-app] .suchknopf{background:var(--v4-flaeche); border-color:var(--v4
 @media (pointer: coarse){
   html[data-v4-app] .btn, html[data-v4-app] .slink, html[data-v4-app] .seg button{min-height:var(--v4-ziel);}
 }
+/* Telefonbreite: Eingabefelder und Auswahllisten mit derselben Untergrenze wie Schaltflächen (e2e/nutzerablaeufe-2-telefon.spec.mjs) */
+@media (max-width: 560px){
+  html[data-v4-app] .inp, html[data-v4-app] .sel, html[data-v4-app] input[type="file"]{min-height:var(--v4-ziel);}
+}
 
 /* WP-40 (WCAG 1.4.10 Reflow, gemessen bei 320 px): Die Seitenüberschrift (h1.titel, 38 px) ragte bei langen Wörtern
    ("Belastungsverteilung": 336 px Text in 310 px Platz) über den Rand und schob die ganze Seite 26 px nach rechts. Ein zu

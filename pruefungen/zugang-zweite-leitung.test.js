@@ -47,7 +47,7 @@ const anfrage = async (handler, pfad, rumpf, token) => {
   return { status: a.status, roh, ...d };
 };
 
-const ROLLE = { p: "planer", y: "planer", m: "mitarbeiter", w: "planer", q: "planer", r: "planer" };
+const ROLLE = { p: "planer", y: "planer", m: "mitarbeiter", w: "planer", q: "planer", r: "planer", o: "planer", z: "planer", k: "planer", l: "planer" };
 const person = (id) => ({ id, vorname: "V", nachname: `N${id}`, rolle: ROLLE[id] || "leitung",
   bereich: "e1", status: "aktiv", personalnummer: `PN-${id}`, zugehoerigkeit: [{ ab: "2020-01-01", einheitId: "e1" }] });
 const betrieb = (id, personen) => ({ id, name: `Haus ${id}`, status: "aktiv", einheiten: [{ id: "e1" }],
@@ -85,6 +85,10 @@ const Z = {
   f: { person: "f", betrieb: 4, mandantId: "m5" }, g: { person: "g", betrieb: 4, mandantId: "m5" },
   h: { person: "h", betrieb: 4, mandantId: "m5" }, r: { person: "r", betrieb: 4, mandantId: "m5" },
   i: { person: "i", betrieb: 4, mandantId: "m5" },
+  /* m6: zwei Leitungen (s, t) und zwei Planungen (o, z): eine Zustimmung darf nicht für zwei Einladungen gelten. */
+  s: { person: "s", betrieb: 5, mandantId: "m6" }, t: { person: "t", betrieb: 5, mandantId: "m6" },
+  o: { person: "o", betrieb: 5, mandantId: "m6" }, z: { person: "z", betrieb: 5, mandantId: "m6" },
+  k: { person: "k", betrieb: 5, mandantId: "m6" }, l: { person: "l", betrieb: 5, mandantId: "m6" },
 };
 const F = {};
 
@@ -147,7 +151,7 @@ beforeAll(async () => {
   const B = await import("../server/lib/bestand.mjs");
   await B.bestandSchreiben(laden(), RAUM, { version: 9, stand: 1, session: null,
     mandanten: [betrieb("m1", ["a", "b", "c", "p", "m"]), betrieb("m2", ["x", "y"]), betrieb("m3", ["u", "v", "w"]),
-      betrieb("m4", ["d", "e", "q"]), betrieb("m5", ["f", "g", "h", "i", "r"])] }, { durch: "Pruefung" });
+      betrieb("m4", ["d", "e", "q"]), betrieb("m5", ["f", "g", "h", "i", "r"]), betrieb("m6", ["s", "t", "o", "z", "k", "l"])] }, { durch: "Pruefung" });
   let i = 0;
   for (const [name, z] of Object.entries(Z)) {
     i += 1;
@@ -156,7 +160,7 @@ beforeAll(async () => {
       rolle: ROLLE[name] || "leitung", person: z.person, betrieb: z.betrieb, mandantId: z.mandantId, demo: false,
       angelegt: "2026-01-01T00:00:00.000Z" });
   }
-  for (const name of ["a", "b", "c", "p", "x", "y", "u", "v", "w", "d", "e", "q", "n", "f", "g", "h", "r"]) await einrichten(name);
+  for (const name of ["a", "b", "c", "p", "x", "y", "u", "v", "w", "d", "e", "q", "n", "f", "g", "h", "r", "s", "t", "o", "z", "k", "l"]) await einrichten(name);
 });
 afterEach(() => { delete process.env.CENTRIC_ZUGANG_ZWEITE_LEITUNG; });
 afterAll(async () => { vi.useRealTimers(); await rm(wurzel, { recursive: true, force: true }); });
@@ -554,3 +558,41 @@ describe("Zusammenspiel mit der Sperrung des eigenen Zugangs (Betrieb m5)", () =
     expect(zu.zweiteLeitung, zu.roh).toBe("erforderlich");
   });
 });
+
+describe("Zweite Zustimmung gilt für genau eine Einladung (Vier-Augen)", () => {
+  it("dieselbe Zustimmung (Code und Code aus der App) trägt keine zweite Einladung, auch nicht für eine andere Person im selben Zeitfenster", async () => {
+    const t = await angemeldet("s");
+    await sperren(t, "o");
+    await sperren(t, "z");
+    const zustimmung = zweiteVon("t");
+    const rufen = (person) => anfrage(einladung, "/api/einladung", { personId: person, zweiteLeitung: zustimmung }, t);
+    const erste = await rufen("o");
+    expect(erste.status, erste.roh).toBe(200);
+    const zweite = await rufen("z");
+    expect(zweite.status, zweite.roh).toBe(403);
+    expect(zweite.zweiteLeitung).toBe("erforderlich");
+    expect(zweite.einladung).toBeUndefined();
+    /* Eine frische Zustimmung für die zweite Person genügt dagegen. */
+    const frisch = await rufen2(t, "z", zweiteVon("t"));
+    expect(frisch.status, frisch.roh).toBe(200);
+  });
+
+  it("die Einladung ohne Zustimmung entsteht nicht, auch nicht mit einer abweichenden Rolle im Aufruf", async () => {
+    const t = await angemeldet("s");
+    await sperren(t, "k");
+    const ohne = await anfrage(einladung, "/api/einladung", { personId: "k" }, t);
+    expect(ohne.status, ohne.roh).toBe(403);
+    expect(ohne.einladung).toBeUndefined();
+    const rolle = await anfrage(einladung, "/api/einladung", { personId: "k", rolle: "leitung", zweiteLeitung: zweiteVon("t") }, t);
+    expect(rolle.status, rolle.roh).toBe(409);
+    expect(rolle.einladung).toBeUndefined();
+  });
+
+  it("eine Planung stellt keine Einladung aus, auch nicht mit der Zustimmung einer Leitung", async () => {
+    const t = await angemeldet("l");
+    const r = await anfrage(einladung, "/api/einladung", { personId: "k", zweiteLeitung: zweiteVon("s") }, t);
+    expect([401, 403], r.roh).toContain(r.status);
+    expect(r.einladung).toBeUndefined();
+  });
+});
+const rufen2 = (t, person, zweite) => anfrage(einladung, "/api/einladung", { personId: person, zweiteLeitung: zweite }, t);

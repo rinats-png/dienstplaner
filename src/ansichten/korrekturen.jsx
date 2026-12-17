@@ -13,6 +13,7 @@ import { erfassungenZurPruefung, istUngeplant, UNGEPLANT_ABWESEND_TEXT, nurKorre
 import { darf } from "../lib/berechtigung.js";
 import { Icon } from "../gestalt/icons.jsx";
 import { Scrollbereich } from "../ui/scrollbereich.jsx";
+import { werName } from "../lib/wer-name.js";
 import { GEO_SPOOFING_TEXT } from "../../server/lib/geo.mjs";
 import { abwesenheitAm } from "../lib/fachlogik.js";
 import { istAutomatisch, AUTOMATISCH_TEXT } from "../../server/lib/pruefstand.mjs";
@@ -292,7 +293,7 @@ export function StempelBefunde({ sitz, ym, akt }) {
                     gültige Ist-Zeit nach der letzten Korrektur hier. */}
                 {Array.isArray(e.korrekturen) && e.korrekturen.length > 0 && (() => {
                   const z = e.korrekturen[e.korrekturen.length - 1];
-                  return (<span title={e.korrekturen.map((x) => `${x.wann ? new Date(x.wann).toLocaleString("de-DE", { timeZone: "Europe/Berlin" }) : ""} · ${(x.wer && x.wer.name) || "–"}: ${x.vorher ? `${x.vorher.start || "–"}–${x.vorher.ende || "–"}${zweiterZeiten(x.vorher)}` : "ohne Ist-Zeit"} → ${x.nachher.start}–${x.nachher.ende}${zweiterZeiten(x.nachher)} (${x.grund})${Array.isArray(x.hinweise) && x.hinweise.length ? ` · Hinweise: ${x.hinweise.map((h) => h.text).join(" ")}` : ""}`).join("\n")}><Pill size="sm" tone="accent">
+                  return (<span title={e.korrekturen.map((x) => `${x.wann ? new Date(x.wann).toLocaleString("de-DE", { timeZone: "Europe/Berlin" }) : ""} · ${werName(m, x.wer) || "–"}: ${x.vorher ? `${x.vorher.start || "–"}–${x.vorher.ende || "–"}${zweiterZeiten(x.vorher)}` : "ohne Ist-Zeit"} → ${x.nachher.start}–${x.nachher.ende}${zweiterZeiten(x.nachher)} (${x.grund})${Array.isArray(x.hinweise) && x.hinweise.length ? ` · Hinweise: ${x.hinweise.map((h) => h.text).join(" ")}` : ""}`).join("\n")}><Pill size="sm" tone="accent">
                     {`korrigiert${e.korrekturen.length > 1 ? ` (${e.korrekturen.length}×)` : ""}: ${z.nachher.start}–${z.nachher.ende}${zweiterZeiten(z.nachher)}`}</Pill></span>);
                 })()}</td>
             </tr>);
