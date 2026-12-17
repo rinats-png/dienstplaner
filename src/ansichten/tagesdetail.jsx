@@ -69,8 +69,10 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
   const sperre = useSyncExternalStore(regelSperreBeobachten, regelSperre, regelSperre);
   const sperrPid = sperre && sperre.ziel && sperre.ziel.datum === datum ? sperre.ziel.personId : null;
 
+  /* sofort: das Tagesblatt speichert jede Einteilung gleich; es hat keinen Entwurf. Ohne das galt schon die Personenwahl der Erklärung
+     als Eingabe, und Escape fragte „Eingaben verwerfen?“. */
   return (
-    <Sheet open onClose={onClose} titel={fLang(datum)} width={840}>
+    <Sheet open onClose={onClose} titel={fLang(datum)} width={840} sofort>
       {fei && <div style={{ padding: "11px 15px", marginBottom: 20, borderRadius: "var(--v4-r-mittel)", background: C.dangerLight,
         color: C.danger, fontSize: 13.5, fontWeight: 500 }}>Gesetzlicher Feiertag: {fei}</div>}
       <div className="reiterreihe">

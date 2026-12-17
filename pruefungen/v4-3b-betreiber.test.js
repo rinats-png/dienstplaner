@@ -42,6 +42,7 @@ import { C } from "../src/farben.js";
 import { regelStufe, stufenIn, ladeBasisFixture, abgleichMitFixture, gitGegenprobe, sha256 } from "./v4-radiusstufen.mjs";
 import { neuW107, ohneNeuW107, befundeNeuW107 } from "./w107-nachtrag.mjs";   // W107: Zuordnung nach dem ersten Navigationsweg
 import { ohneRaumZugaenge } from "./raum-zugaenge-nachtrag.mjs";   // 17.12.: Karte „Zugänge anzeigen“ in Selbststarts und Mandanten (Kommentar dort)
+import { ohneNutzerablaeufe2 } from "./nutzerablaeufe-2-nachtrag.mjs";   // 17.12.: Abbrechen im Tarifwechsel verwirft die Eingaben (Kommentar dort)
 import { ohneW215 } from "./w215-nachtrag.mjs";   // W215: Karten Vertragsdaten und Aufbewahrungsregister (Betreiber › Selbststarts)
 
 const WURZEL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -404,7 +405,7 @@ const NACHTRAG_RECHNUNGSKNOPF = { datei: "src/ansichten/betreiberrechnungen.jsx"
 function rueckgerechnet(datei) {
   const stellen = BETREIBER_ZUORDNUNG[datei];
   let i = 0;
-  let t = ohneRaumZugaenge(datei, lies(datei)).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
+  let t = ohneRaumZugaenge(datei, ohneNutzerablaeufe2(datei, lies(datei))).replace(/borderRadius: "var\(--v4-r-([a-z]+)\)"/g, (m, stufe) => {
     const s = stellen[i++];
     if (!s || s.stufe !== stufe) return m;          // fällt unten über die Prüfsumme auf
     return `borderRadius: ${s.alt}`;

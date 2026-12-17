@@ -223,6 +223,8 @@ export function ImportPlanhistorieAnsicht({ z, a, personen, onModelle }) {
     {z.fehler && <p role="alert">{z.fehler}</p>}
     {z.schritt === "wahl" && <HistorieWahl z={z} a={a} />}
     {z.schritt === "ergebnis" && (<>
+      {/* Eine falsche Datei (keine Tabelle, falsche Spalten) ließ nur „Zurück“ und damit den Weg über zwei Blätter zurück. */}
+      <p><Btn kind="quiet" disabled={z.laeuft} onClick={() => a.verwerfen()}>Andere Datei wählen</Btn></p>
       <Spalten z={z} a={a} />
       {z.ergebnis && (<>
         <Card role="region" aria-label="Zeitraum wählen">

@@ -2,7 +2,8 @@
    Anlage eines Testbetriebs aus werkzeug/testbetriebe-bestand.mjs mit je einem Zugang je Person, Sammler für Konsole und Netz.
    Nur gegen den Wegwerfserver aus e2e/global-setup.mjs (Loopback, über werkzeug/isoliert.sh); nichts davon berührt eine fremde Adresse.
    Erfundene Personen, Zugangscodes werden nie ausgegeben. */
-import { expect } from "./hilfen.mjs";
+import { expect, anmeldenMitCode } from "./hilfen.mjs";
+import { uhrVersetzen, versatzMs } from "./zeitbasis.mjs";
 import { BASIS, BETREIBER_VAR } from "./umgebung.mjs";
 import { testbetriebBestand, TESTBETRIEBE_PERSONEN } from "../werkzeug/testbetriebe-bestand.mjs";
 
@@ -23,28 +24,31 @@ export const mandant = async (token) => (await api("/api/bestand", { token })).b
  * Legt einen eigenen Raum mit dem Testbetrieb `schluessel` an und je Person einen Zugang. Gibt { raum, codes } zurück; `codes` ist
  * nach Personenkennung geordnet (le-p01 …).
  */
-export async function testbetriebAnlegen(schluessel, raumPraefix) {
+export async function testbetriebAnlegen(schluessel, raumPraefix, { zusatzPersonen = [] } = {}) {
   const bcode = process.env[BETREIBER_VAR];
   if (!bcode) throw new Error("Kein Betreibercode (global-setup.mjs gelaufen?)");
   const bt = await anmeldenApi(bcode);
   const raum = `${raumPraefix}-${Date.now().toString(36)}`;      // zeit-ok: nur eindeutiger Raumname je Lauf
-  const a = await api("/api/bestand-anlegen", { methode: "POST", token: bt, rumpf: { bestand: raum, inhalt: testbetriebBestand({ betriebe: [schluessel] }) } });
+  const inhalt = testbetriebBestand({ betriebe: [schluessel] });
+  /* `zusatzPersonen`: weitere Personen des Betriebs (etwa eine zweite Leitung); die Rolle lässt sich nach der Anlage nicht mehr über den Bestand setzen. */
+  inhalt.mandanten[0].personen = [...inhalt.mandanten[0].personen, ...zusatzPersonen];
+  const a = await api("/api/bestand-anlegen", { methode: "POST", token: bt, rumpf: { bestand: raum, inhalt } });
   if (a.status !== 200) throw new Error(`Betrieb ${schluessel}: ${a.status} ${a.fehler || ""} ${a.text || ""}`);
-  const personen = TESTBETRIEBE_PERSONEN.filter((p) => p.betrieb === schluessel);
-  const z = await api("/api/zugaenge", { methode: "POST", token: bt, rumpf: { bestand: raum, eintraege: personen.map((p) => ({ rolle: p.rolle, personId: p.personId })) } });
+  const personen = [...TESTBETRIEBE_PERSONEN.filter((p) => p.betrieb === schluessel), ...zusatzPersonen.map((p) => ({ personId: p.id, rolle: p.rolle }))];
+  const z = await api("/api/zugaenge", { methode: "POST", token: bt, rumpf: { bestand: raum, eintraege: personen.map((p) => ({ rolle: p.rolle, personId: p.personId, name: inhalt.mandanten[0].name })) } });
   if (z.status !== 200) throw new Error(`Zugänge: ${z.status} ${z.fehler || ""}`);
   const codes = {};
   personen.forEach((p, i) => { codes[p.personId] = z.zugaenge[i].code; });
   return { raum, codes, personen };
 }
 
-/** Schreibt den Mandanten über den Vollweg (GET, ändern, PUT mit etag), wie ein Zugang der Leitung. */
-export async function schreiben(token, aendern) {
+/** Schreibt den Mandanten über den Vollweg (GET, ändern, PUT mit etag), wie ein Zugang der Leitung. `nachtrag`: Gründe je Zelle für Änderungen vor gestern (Plan-Nachtrag). */
+export async function schreiben(token, aendern, nachtrag) {
   const g = await api("/api/bestand", { token });
   const b = JSON.parse(JSON.stringify(g.bestand));
   aendern(b.mandanten[0]);
-  const a = await api("/api/bestand", { methode: "PUT", token, rumpf: { bestand: b, etag: g.etag } });
-  if (a.status !== 200) throw new Error(`Speichern ${a.status}: ${a.text || a.fehler}`);
+  const a = await api("/api/bestand", { methode: "PUT", token, rumpf: { bestand: b, etag: g.etag, ...(nachtrag ? { nachtrag } : {}) } });
+  if (a.status !== 200) throw new Error(`Speichern ${a.status}: ${a.text || a.fehler}${a.fachbefunde ? ` ${JSON.stringify(a.fachbefunde).slice(0, 400)}` : ""}`);
 }
 
 /** Antworten, die die Oberfläche beim Öffnen stellt und der Server bewusst mit 404 oder 403 beantwortet (Funktion aus) — Zustandsabfragen. */
@@ -74,3 +78,23 @@ export const ohneQuerscrollen = async (page, wo) => expect(await page.evaluate((
 /** Wartet, bis der Server den Mandanten mit der Bedingung liefert (die Oberfläche speichert nach kurzer Verzögerung). */
 export const warteAufServer = (token, bedingung, wert, optionen = { timeout: 20000 }) =>
   expect.poll(async () => bedingung(await mandant(token)), optionen).toEqual(wert);
+
+/**
+ * Eigene Sitzung (eigener Browserkontext, eigene Herkunft) mit der Uhr der Suite, wie ein eigenes Gerät. `nr` macht die Herkunft eindeutig
+ * (die Bremsen zählen je Herkunft). Der Aufrufer schließt `cx`.
+ */
+export async function sitzungOeffnen(browser, projekt, code, nr, herkunft = "10.77") {
+  const viewport = { width: Number(projekt.split("x")[0]), height: Number(projekt.split("x")[1]) };
+  const cx = await browser.newContext({ baseURL: BASIS, viewport, hasTouch: viewport.width < 1000, serviceWorkers: "block",
+    reducedMotion: "reduce", locale: "de-DE", timezoneId: "Europe/Berlin", extraHTTPHeaders: { "x-forwarded-for": `${herkunft}.${nr >> 8}.${nr & 255}` } });
+  await cx.addInitScript(uhrVersetzen, versatzMs());
+  const s = await cx.newPage();
+  s.setDefaultTimeout(20000);
+  s.on("dialog", (d) => d.accept().catch(() => {}));
+  await anmeldenMitCode(s, code);
+  /* Die erste Anmeldung einer Person schließt ihre Einführung und schreibt den Bestand nach kurzer Verzögerung; erst danach beginnt die Arbeit,
+     sonst trifft dieses Speichern auf die erste eigene Handlung (Konfliktdialog „Gleichzeitig bearbeitet“, nicht Gegenstand dieser Abläufe). */
+  await s.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
+  await s.waitForTimeout(2500);
+  return { s, cx };
+}

@@ -10,15 +10,16 @@ import { KLAERUNG_ANLASS_TEXT, klaerungAnlassCode } from "../lib/fachlogik.js";
 import { lohnSchalter } from "../lib/lohn-schalter.js";
 import { Btn, Sel, Inp, Field } from "../ui/bausteine.jsx";
 import { fDatum } from "../lib/datum.js";
+import { werName } from "../lib/wer-name.js";
 
 /** Der Anlass-Text zu einem Code (unbekannte Codes erscheinen unverändert); die Leitung bekommt die Anlässe als Objekte mit `code`. @param {unknown} code */
 export const klaerungAnlassText = (code) => { const c = klaerungAnlassCode(code); return KLAERUNG_ANLASS_TEXT[/** @type {string} */ (c)] || c; };
 
 const VERLAUF_ART = { eroeffnet: "Eröffnet", vermerk: "Vermerk", geschlossen: "Geschlossen" };
-/** Der Verlauf des Vorgangs, wie der Server ihn der Leitung liefert (Art, Zeitpunkt, Name, eingegebene Begründung); nie Markup. @param {unknown} v */
-export const klaerungVerlauf = (v) => (Array.isArray(v) ? v : []).filter((x) => x && typeof x === "object" && typeof x.text === "string" && x.text)
+/** Der Verlauf des Vorgangs, wie der Server ihn der Leitung liefert (Art, Zeitpunkt, Name, eingegebene Begründung); nie Markup. Den Namen nimmt `werName` aus der Personalliste `m`, sonst den des Zugangs. @param {unknown} v @param {any} [m] */
+export const klaerungVerlauf = (v, m = null) => (Array.isArray(v) ? v : []).filter((x) => x && typeof x === "object" && typeof x.text === "string" && x.text)
   .map((x) => ({ art: VERLAUF_ART[x.art] || String(x.art || "Vermerk"), am: typeof x.am === "string" ? fDatum(x.am.slice(0, 10)) : "",
-    wer: x.wer && typeof x.wer.name === "string" ? x.wer.name : "", text: x.text }));
+    wer: werName(m, x.wer), text: x.text }));
 
 /**
  * @param {{sitz: any, ym: string, akt: {monatKorrektur?: (aktion: string, monat: string, extra?: object) => Promise<any>} | null}} p
@@ -33,7 +34,7 @@ export function MonatsKlaerung({ sitz, ym, akt }) {
   const k = e.klaerung && typeof e.klaerung === "object" ? e.klaerung : null;
   const vorgangOffen = !!k && k.status === "offen";
   const anlaesse = k && Array.isArray(k.anlaesse) ? k.anlaesse.map(klaerungAnlassText).join(", ") : "";
-  const verlauf = klaerungVerlauf(k && k.verlauf);
+  const verlauf = klaerungVerlauf(k && k.verlauf, sitz.mandant);
   const laenge = text.trim().length;
   const textOk = laenge >= KLAERUNG_TEXT.min && laenge <= KLAERUNG_TEXT.max;
   const senden = async (aktion) => {
@@ -67,7 +68,7 @@ export function MonatsKlaerung({ sitz, ym, akt }) {
             {Object.entries(KLAERUNG_ERGEBNISSE).map(([key, t]) => <option key={key} value={key}>{t}</option>)}
           </Sel>}
           {vorgangOffen && <Btn size="sm" kind="primary" disabled={!textOk || !ergebnis} onClick={() => senden("klaerung-schliessen")}>Schließen</Btn>}
-          <Btn size="sm" onClick={() => setOffen(false)}>Abbrechen</Btn>
+          <Btn size="sm" onClick={() => { setOffen(false); setText(""); setErgebnis(""); }}>Abbrechen</Btn>
         </div>)}
     </div>);
 }

@@ -101,7 +101,10 @@ export function FragenAntwort({ rolle, ergebnis }) {
 /** Eingabe und Antwort; ohne eigenen Zustand (der Behälter FragenKarte hält ihn). */
 export function FragenFormular({ rolle, katalog, frage, busy, meldung, ergebnis, onFrage, onLos }) {
   if (!FRAGEN_ROLLEN.includes(rolle)) return null;
-  const beispiele = (Array.isArray(katalog) ? katalog : []).map((a) => text(a && a.beispiel)).filter(Boolean);
+  /* Eine Absage nennt die möglichen Fragen schon selbst (FragenAntwort); die Liste darunter käme sonst ein zweites Mal. */
+  const antwortNenntFragen = !!ergebnis && typeof ergebnis === "object" && ergebnis.status !== "ok"
+    && Array.isArray(ergebnis.verfuegbareAbfragen) && ergebnis.verfuegbareAbfragen.length > 0;
+  const beispiele = antwortNenntFragen ? [] : (Array.isArray(katalog) ? katalog : []).map((a) => text(a && a.beispiel)).filter(Boolean);
   return (
     <section aria-label={FRAGEN_TEXTE.titel} style={RAHMEN}>
       <h3 style={{ marginTop: 0 }}>{FRAGEN_TEXTE.titel}</h3>

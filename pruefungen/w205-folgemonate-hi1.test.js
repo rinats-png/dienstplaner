@@ -14,6 +14,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { VeralteteFolgemonate } from "../src/komponenten/veraltete-folgemonate.jsx";
 import { W205_BASIS, W205_BASIS_BLOBS, W205_DATEIEN, ohneW205 } from "./w205-nachtrag.mjs";
 import { ohneUngeprueftKennzeichnung } from "./ist-ungeprueft-nachtrag.mjs";   // 14.12.: Kennzeichnung ungeprüfter Ist-Zeiten, zuerst zurückgerechnet
+import { ohneNutzerablaeufe2 } from "./nutzerablaeufe-2-nachtrag.mjs";   // 17.12.: Verlauf des Monats nennt Ereignis und Person (Kommentar dort), zuerst zurückgerechnet
 import { ohneGdB3 } from "./wp19-gdb3-nachtrag.mjs";   // WP-19.7 GD-B3: nach W205 geändert, zuerst zurückgerechnet
 
 const mit = (ma) => ({ id: "m1", monatsabschluss: ma });
@@ -53,7 +54,7 @@ describe("W205 Nachtrag: Rückrechnung ergibt die Basis byte-gleich", () => {
   it("N1 je Datei", () => {
     for (const d of W205_DATEIEN) {
       const jetzt = readFileSync(new URL(`../${d}`, import.meta.url), "utf8");
-      const rueck = ohneW205(d, ohneGdB3(d, ohneUngeprueftKennzeichnung(d, jetzt)));
+      const rueck = ohneW205(d, ohneGdB3(d, ohneUngeprueftKennzeichnung(d, ohneNutzerablaeufe2(d, jetzt))));
       expect(blobKennung(rueck), d).toBe(W205_BASIS_BLOBS[d]);                 // byte-gleich, ohne Verlauf prüfbar
       const basis = basisAusVerlauf(W205_BASIS, d);                              // mit Verlauf zusätzlich: Pin = Basis
       if (basis !== null) { expect(blobKennung(basis), d).toBe(W205_BASIS_BLOBS[d]); expect(rueck, d).toBe(basis); }

@@ -65,7 +65,7 @@ export function TarifwechselFormular({ s, akt, offenVorgabe = false }) {
         <Inp {...CODEFELD} value={code} maxLength={16} onChange={(e) => setCode(e.target.value)} placeholder="6-stelliger Code" /></Field>
       {fehler && <div role="alert" style={{ fontSize: 13.5, color: C.danger, lineHeight: 1.5 }}>{fehler}</div>}
       <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
-        <Btn kind="quiet" disabled={laeuft} onClick={() => { setOffen(false); setFehler(null); setCode(""); }}>Abbrechen</Btn>
+        <Btn kind="quiet" disabled={laeuft} onClick={() => { setOffen(false); setFehler(null); setCode(""); setZustimmung(""); setZu(tarife[0] ? tarife[0].id : ""); setAb(monate[0]); }}>Abbrechen</Btn>
         <Btn kind="primary" disabled={laeuft || !zu || !zustimmung.trim() || !code.trim()} onClick={senden}>Tarif wechseln</Btn>
       </div>
     </section>);

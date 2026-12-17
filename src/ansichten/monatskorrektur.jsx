@@ -8,6 +8,7 @@ import { monatText, KORREKTUR_ANLAESSE, EXPORTFORMEN, UEBERTRAG_FOLGEJAHR_TEXT }
 import { KONTO_VERALTET_TEXT } from "../lib/fachlogik.js";
 import { lohnSchalter } from "../lib/lohn-schalter.js";
 import { zeitpunktText } from "../lib/datum.js";
+import { werName } from "../lib/wer-name.js";
 import { NUM } from "../ui/thema.js";
 import { Btn, Sel, Inp } from "../ui/bausteine.jsx";
 
@@ -84,7 +85,7 @@ export function MonatsKorrektur({ sitz, ym, akt }) {
           ? " — das Konto überträgt die Änderung selbst ins Folgejahr, soweit die Regel des Betriebs (Grenze, Neustart) es zulässt; nichts nachtragen."
           : " — Übertrag im Januar pflegen."}</div>}
       {laeuft && kor.freigabe && <div style={{ fontSize: 12.5, color: C.dim, marginTop: 4 }}>
-        Freigegeben von {kor.freigabe.wer && kor.freigabe.wer.name ? kor.freigabe.wer.name : "einer zweiten Person"} ({kor.freigabe.n} Lohnzeilen) — gilt nur für den jetzigen Stand.</div>}
+        Freigegeben von {werName(m, kor.freigabe.wer) || "einer zweiten Person"} ({kor.freigabe.n} Lohnzeilen) — gilt nur für den jetzigen Stand.</div>}
       {differenz && (
         <div style={{ marginTop: 4 }}>
           <div style={{ fontSize: 12.5, color: C.warn }}>
