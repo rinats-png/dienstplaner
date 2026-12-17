@@ -10,7 +10,7 @@ import { Sheet } from "../ui/leisten.jsx";
 import { fLang, fDatum, fKurz } from "../lib/datum.js";
 import { C } from "../farben.js";
 import { Ablage, Ziehbar } from "../ui/ziehen.jsx";
-import { NUM } from "../ui/thema.js";
+import { NUM, lesbar } from "../ui/thema.js";
 import { n1, dienstZeiten, zweiterZeiten } from "../lib/format.js";
 import { dauer } from "../regelwerk.js";
 import { Pill, Btn, Lab } from "../ui/bausteine.jsx";
@@ -81,7 +81,7 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
               ablegen={(l) => einteilen(l.personId, d.id)}
               style={{ borderRadius: "var(--v4-r-pille)" }}>
               <button onClick={() => setTab(d.id)} className="btn"
-                style={{ background: on ? `${d.farbe}1E` : C.bg, color: on ? d.farbe : C.dim,
+                style={{ background: on ? `${d.farbe}1E` : C.bg, color: on ? lesbar(d.farbe, 5.5) : C.dim,
                   fontWeight: on ? 650 : 500, display: "flex", alignItems: "center", gap: 8 }}>
                 <span style={{ fontWeight: 700 }}>{d.kurz}</span><span style={NUM}>{b.anzahl}/{sollAnzeige(b)}</span>
                 {b.diff < 0 && <span style={{ color: C.danger, fontWeight: 700 }}>−{Math.abs(b.diff)}</span>}
@@ -155,7 +155,7 @@ export function Tagesdetail({ sitz, datum, onClose, akt }) {
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: 13.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.vorname} {p.nachname}</div>
                     <div style={{ fontSize: 11.5, color: C.dimmer }}>
-                      <span style={{ color: eh ? eh.farbe : C.dimmer }}>{eh ? eh.name : "—"}</span>
+                      <span style={{ color: eh ? lesbar(eh.farbe) : C.dimmer }}>{eh ? eh.name : "—"}</span>
                       {drin && t.quelle === "abweichung" && " · abweichend"}
                       {/* RB-5: intern markiert, nur für Planung, Leitung und zuständige Schichtverantwortung (Server). */}
                       {drin && klaerungAm(sitz, p.id, datum, aktiv) && <span style={{ color: C.warn, fontWeight: 600 }}> · {KLAERUNG_HINWEIS}</span>}

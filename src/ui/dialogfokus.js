@@ -14,6 +14,24 @@ import { useEffect, useRef, useState } from "react";
 const FOKUSIERBAR = 'button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), '
   + 'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+/* Wird der Auslöser beim Neuzeichnen ersetzt (die Zelle eines Plans nach einer Änderung, die Karte nach „Raus“), fiele der Fokus beim
+   Schließen auf die Seite. Gemerkt wird deshalb die Stelle (Eltern und Platz); ersatzweise bekommt das oberste noch offene Blatt den Fokus. */
+export function merkeStelle(e) {
+  const eltern = e && e !== document.body && e.parentElement;
+  return eltern ? { eltern, platz: [...eltern.children].indexOf(e), tag: e.tagName } : null;
+}
+export function ersatzFokus(spur, knoten) {
+  const gleichstelle = spur && spur.eltern.isConnected ? spur.eltern.children[spur.platz] : null;
+  const blaetter = [...document.querySelectorAll('[aria-modal="true"][tabindex="-1"], [aria-modal="true"] [tabindex="-1"]')]
+    .filter((x) => x.isConnected && !(knoten && (knoten === x || knoten.contains(x))));
+  const kandidaten = [gleichstelle && gleichstelle.tagName === spur.tag ? gleichstelle : null, blaetter.pop()];
+  for (const k of kandidaten) {
+    if (!k || typeof k.focus !== "function") continue;
+    k.focus({ preventScroll: true });
+    if (document.activeElement === k) return;
+  }
+}
+
 /* zuoberst: für Fenster, die über einem offenen Blatt liegen — Escape schließt dann nur das Fenster, nicht auch das Blatt. */
 export function useDialogFokus(ref, offen, onClose, zuoberst = false) {
   const schliessen = useRef(onClose);
@@ -23,6 +41,7 @@ export function useDialogFokus(ref, offen, onClose, zuoberst = false) {
     if (!offen || typeof document === "undefined") return undefined;
     const vorher = document.activeElement;
     const knoten = ref.current;
+    const spur = merkeStelle(vorher);
     if (knoten && typeof knoten.focus === "function") knoten.focus();
 
     const taste = (e) => {
@@ -45,6 +64,8 @@ export function useDialogFokus(ref, offen, onClose, zuoberst = false) {
     return () => {
       document.removeEventListener("keydown", taste, zuoberst);
       if (vorher && typeof vorher.focus === "function" && document.contains(vorher)) vorher.focus();
+      /* Der Auslöser war schon beim Öffnen weg (Fokus am body, etwa nach einer Rückfrage des Servers), ersetzt oder gesperrt: ein Ersatz. */
+      if (!vorher || vorher === document.body || document.activeElement !== vorher) ersatzFokus(spur, knoten);
     };
   }, [offen]); // eslint-disable-line react-hooks/exhaustive-deps -- ref und onClose werden über Refs gelesen
 }
