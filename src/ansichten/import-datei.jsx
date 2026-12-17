@@ -9,6 +9,7 @@ import { Sheet } from "../ui/leisten.jsx";
 import { IMPORT_ENDUNGEN_ANGEBOT } from "../../server/lib/import/formate.mjs";
 import { erzeugeAblauf, aktionenFuer, AKTION_TEXT, dublettenText, istNamensVorschlag, unbestaetigteAktualisierungen, qualifikationenText } from "../lib/import-ablauf.js";
 import { dateiHinweiseText } from "../lib/import-ablauf.js";
+import { ImportVorlage } from "../komponenten/import-vorlage.jsx";
 
 /** Dateidialog: genau die Formate, die der Parser liest (server/lib/import/formate.mjs). */
 export const IMPORT_ACCEPT = IMPORT_ENDUNGEN_ANGEBOT.map((e) => "." + e).join(",");
@@ -42,6 +43,7 @@ function Wahl({ z, a }) {
           onChange={(e) => { const d = e.target.files && e.target.files[0]; if (d) a.hochladen(d); }} />
       </label>
       {z.laeuft && <div style={{ fontSize: 13, color: C.dim }}>Datei wird gelesen …</div>}
+      <ImportVorlage />
     </div>);
 }
 
