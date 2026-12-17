@@ -110,6 +110,7 @@ import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionenSchritte,
 import { bestandLesen, bestandLesenStreng, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
   bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten, KORREKTUR_SPEICHER, platzFuerGanzenStand, bestandGrossFuerZweimal, schreibKontext, schreiberBetrieb } from "../lib/bestand.mjs";
 import { geoUrteil, bestandStandorteFehler, bestandDienstartOrtFehler } from "../lib/geo.mjs";
+import { bestandFachkraftquoteFehler } from "../lib/fachkraftquote.mjs";
 import { teilwegAuswahl, c2Rueckfall, teilwegTeile, rueckfallZaehlen } from "../lib/teilweg-auswahl.mjs";
 import { personalnummerKonflikt, personalnummerText, personalnummerFristNeu, personalnummerVerlaufVoll, VERLAUF_VOLL_CODE } from "../lib/personalnummer.mjs";
 import { bestandRuhezeitFehler, RUHEZEIT_UNGUELTIG_CODE, bestandRufmerkerFehler, RUFMERKER_UNGUELTIG_CODE, REGEL_SPERRE_CODE, REGEL_SPERRE_FEHLER, eintragFestFehler, MODUL_WIRKT_NICHT_CODE, MODUL_WIRKT_NICHT_FEHLER } from "../lib/regelwerk.mjs";
@@ -1580,6 +1581,9 @@ async function behandeln(req, context, ctx) {
       /* Standort- und Einsatzortangaben (Wertebereiche, Quelle, Art): dieselbe Prüfung wie am Schreibweg. */
       const ortA = bestandStandorteFehler(null, neuerBestand) || bestandDienstartOrtFehler(null, neuerBestand);
       if (ortA) return antwort({ fehler: "Der Bestand ist ungültig.", text: ortA }, 422);
+      /* Fachkraftquote je Dienstart: dieselbe Prüfung wie am Schreibweg (lib/fachkraftquote.mjs). */
+      const quoteA = bestandFachkraftquoteFehler(null, neuerBestand);
+      if (quoteA) return antwort({ fehler: "Der Bestand ist ungültig.", text: `${quoteA.grund} Es wurde nichts angelegt.`, feld: quoteA.feld }, 422);
       /* Einstellung Ruhezeit (Review B zu #631): ein angelegter Betrieb hat keinen Vorgänger — jeder Wert zählt als neu. */
       const ruheA = bestandRuhezeitFehler(null, neuerBestand);
       if (ruheA) return antwort({ fehler: "Der Bestand ist ungültig.", code: RUHEZEIT_UNGUELTIG_CODE, text: `${ruheA.grund} Es wurde nichts angelegt.`, feld: ruheA.feld }, 422);
@@ -3332,6 +3336,13 @@ async function behandeln(req, context, ctx) {
         if (standortGrund) {
           await protokoll("schreiben", ks, "abgewiesen", `Standort: ${standortGrund}`, wer);
           return antwort({ fehler: "Ungültige Standortangabe.", text: `${standortGrund} Es wurde nichts geändert.` }, 422);
+        }
+        /* Fachkraftquote je Dienstart (Pflege, Klinik): neu oder geändert nur kein Wert oder ein Anteil über 0 bis 100 Prozent
+           (lib/fachkraftquote.mjs); Voll- und Teilweg, jede Rolle; unverändert blockiert nie. */
+        const quoteFehler = bestandFachkraftquoteFehler(jetzt ? jetzt.bestand : null, zuSchreiben);
+        if (quoteFehler) {
+          await protokoll("schreiben", ks, "abgewiesen", "Dienstart: Fachkraftquote ungültig", wer);
+          return antwort({ fehler: "Die Fachkraftquote ist ungültig.", text: `${quoteFehler.grund} Es wurde nichts geändert.`, feld: quoteFehler.feld }, 422);
         }
 
         /* Einstellung Ruhezeit (Review B zu #631, Betreiberentscheidung 2026-11-29): ein NEUER oder GEÄNDERTER Wert nur

@@ -23,6 +23,11 @@ und nur für die Objekte dieser Posten. Ein gespeicherter Eintrag lässt sich ni
 zum Eintrag ein (Feld „Bezug“), bis 7 Tage nach dem Eintrag; später nur die Leitung, mit Begründung. Bitte keine
 Gesundheitsdaten eintragen und andere Personen nur nennen, soweit es für den Vorfall nötig ist.
 
+**Mein Einsatz** („Meine Schichten“, am Telefon „Plan“; nur wenn der Betrieb Posten, Bereitschaftsdienst oder Rotation eingeschaltet hat):
+Die Karte zeigt Ihre eigenen Posten (bei einem Postenwechsel mit Uhrzeit), Ihre Bereitschaftsfenster und Ihre Rotationseinsätze
+der nächsten 28 Tage. Stufe und Anrechnung der Bereitschaft sehen Sie nicht; Ziele und noch nicht bestätigte Wechsel der
+Zugehörigkeit stehen nicht dabei. Die Karte ändert nichts.
+
 **Standortprüfung beim Stempeln** gibt es nur, wenn die Leitung sie eingeschaltet hat (Vorgabe aus). Gespeichert wird
 dann nur ein Urteil (innerhalb / außerhalb / nicht bewertbar) und eine gerundete Entfernung oder grobe Abstandsklasse — nie Ihre Koordinaten.
 Bei einem Dienst ohne festen Ort (Außendienst) wird nichts gemessen. Ist die Prüfung „verpflichtend“ gestellt, wird ein

@@ -9,11 +9,12 @@ import { n1, ohneUhrzeit, zeitText } from "../lib/format.js";
 import { Erklaerkasten } from "../gestalt/bausteine.jsx";
 import { DIENSTFORMEN, dienstform } from "../../server/lib/lohnrechnung.mjs";
 import { Zelle, Sheet } from "../ui/leisten.jsx";
-import { PALETTE, AUFENTHALT, aufenthaltVon, bereitschaftHinweise, mindestWerte, mindestVorhanden, mindestLuecken, mindestUngueltig } from "../lib/fachlogik.js";
+import { kann, PALETTE, AUFENTHALT, aufenthaltVon, bereitschaftHinweise, mindestWerte, mindestVorhanden, mindestLuecken, mindestUngueltig } from "../lib/fachlogik.js";
 import { darf } from "../lib/berechtigung.js";
 import { Farbwahl } from "../ui/farbwahl.jsx";
 import { Icon } from "../gestalt/icons.jsx";
 import { istArchiviert } from "../lib/dienstart-archiv.js";
+import { quoteAusProzent, quoteProzent } from "../../server/lib/fachkraftquote.mjs";
 
 
 /* ========================= DIENSTARTEN — frei gestaltbar ================== */
@@ -191,8 +192,19 @@ export function Dienstarten({ sitz, akt }) {
      stilles 0. Ein Altwert als Text ("2") öffnet als Zahl und wird erst mit diesem Speichern als Zahl geschrieben. */
   const [ohneMindest, setOhneMindest] = useState(false);
   const [versucht, setVersucht] = useState(false);
+  /* Fachkraftquote (Pflege, Klinik): Eingabe in Prozent, gespeichert als Anteil (server/lib/fachkraftquote.mjs). */
+  const mitQuote = kann(m, "fachkraftquote");
+  const [quoteText, setQuoteText] = useState("");
+  const [quoteFehler, setQuoteFehler] = useState("");
+  /* Welche Qualifikationen als Fachkraft zählen, kennzeichnet der Betrieb (Leitung, org.edit); die Wahl gilt für den ganzen
+     Betrieb und wird mit „Speichern“ übernommen. Planung sieht die Kennzeichnung nur. */
+  const kennzeichnen = darf(sitz, "org.edit");
+  const [fachWahl, setFachWahl] = useState([]);
+  const fachkraefte = m.qualifikationen.filter((q) => q.fachkraft === true);
   const oeffnen = (d) => {
     setBearbeitet(d ? d.id : "neu"); setVersucht(false);
+    setQuoteText(d ? quoteProzent(d.fachkraftQuote) : ""); setQuoteFehler("");
+    setFachWahl(m.qualifikationen.filter((q) => q.fachkraft === true).map((q) => q.id));
     setOhneMindest(!!d && !mindestVorhanden(d));
     setF(d ? { ...JSON.parse(JSON.stringify(d)), mindest: mindestFuerDialog(d) } : { ...leer, kurz: "" });
   };
@@ -202,6 +214,12 @@ export function Dienstarten({ sitz, akt }) {
     const md = mindestZumSpeichern(f.mindest, { neu, ohneMindest });
     if (md.fehler) { setVersucht(true); return; }
     const g = { ...f };
+    if (mitQuote) {
+      const q = quoteAusProzent(quoteText);
+      if ("fehler" in q) { setQuoteFehler(q.fehler); return; }
+      g.fachkraftQuote = q.wert;
+      if (kennzeichnen) for (const qu of m.qualifikationen) if ((qu.fachkraft === true) !== fachWahl.includes(qu.id)) akt.setzeQual(qu.id, "fachkraft", fachWahl.includes(qu.id));
+    }
     if (md.weglassen) delete g.mindest; else g.mindest = md.mindest;
     if (neu) akt.neueDienstart(g); else akt.aendereDienstart(bearbeitet, g);
     setBearbeitet(null);
@@ -247,6 +265,9 @@ export function Dienstarten({ sitz, akt }) {
                 })()
                   : <span data-befund="mindest-fehlt"><Pill size="sm" tone="warn">Mindestbesetzung fehlt — bitte festlegen</Pill></span>}
               </div>
+              {mitQuote && quoteProzent(d.fachkraftQuote) && (
+                <div style={{ display: "flex", gap: 7, flexWrap: "wrap", marginTop: 9 }}>
+                  <Pill size="sm" tone="accent">Fachkraftanteil mindestens {quoteProzent(d.fachkraftQuote)} %</Pill></div>)}
               {Object.entries(d.mindestQual || {}).filter(([, n]) => n > 0).length > 0 && (
                 <div style={{ display: "flex", gap: 7, flexWrap: "wrap", marginTop: 9 }}>
                   {Object.entries(d.mindestQual).filter(([, n]) => n > 0).map(([qid, n]) => {
@@ -413,6 +434,28 @@ export function Dienstarten({ sitz, akt }) {
                 <Field key={q.id} label={q.name}><Inp type="number" min={0} value={(f.mindestQual || {})[q.id] || 0}
                   onChange={(e) => setF({ ...f, mindestQual: { ...(f.mindestQual || {}), [q.id]: Number(e.target.value) } })} /></Field>))}
             </div>
+          </div>)}
+          {mitQuote && (<div>
+            {kennzeichnen && m.qualifikationen.length > 0 && (
+              <fieldset style={{ margin: "0 0 12px", padding: 0, border: 0 }}>
+                <legend style={{ padding: 0, marginBottom: 8 }}><Lab>Fachkraft sind</Lab></legend>
+                <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
+                  {m.qualifikationen.map((q) => (
+                    <label key={q.id} style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 14 }}>
+                      <input type="checkbox" checked={fachWahl.includes(q.id)}
+                        onChange={(e) => setFachWahl(e.target.checked ? [...fachWahl, q.id] : fachWahl.filter((x) => x !== q.id))} />
+                      <span>{q.name}</span>
+                    </label>))}
+                </div>
+                <div style={{ fontSize: 12, color: C.dimmer, marginTop: 6 }}>Gilt für den ganzen Betrieb (Fachkraftquote und Pflegeniveaus), nicht nur für diese Dienstart.</div>
+              </fieldset>)}
+            <Field label="Mindestanteil Fachkräfte in Prozent"
+              hint={(kennzeichnen ? fachWahl.length > 0 : fachkraefte.length > 0)
+                ? `${kennzeichnen ? "Leer lassen heißt: keine Quote für diese Dienstart." : `Als Fachkraft zählen: ${fachkraefte.map((q) => q.name).join(", ")}. Leer lassen heißt: keine Quote für diese Dienstart.`}`
+                : `Noch keine Qualifikation ist als Fachkraft gekennzeichnet${kennzeichnen ? "" : " (das kann nur die Leitung)"}. Ohne sie wird die Quote nicht geprüft.`}>
+              <Inp type="number" min={1} max={100} step={1} value={quoteText} aria-label={`Mindestanteil Fachkräfte in Prozent, ${f.name || "neue Dienstart"}`}
+                onChange={(e) => { setQuoteText(e.target.value); setQuoteFehler(""); }} /></Field>
+            {quoteFehler && <div role="alert" style={{ fontSize: 12.5, color: C.danger, marginTop: 6 }}>{quoteFehler}</div>}
           </div>)}
           <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", paddingTop: 8 }}>
             <Btn kind="quiet" onClick={() => setBearbeitet(null)}>Abbrechen</Btn>

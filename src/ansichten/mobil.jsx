@@ -39,6 +39,7 @@ import { NOTRUF_ARTEN } from "../lib/notrufe.js";
 import { NAV_BETREIBER, NAV_KUNDE, ansichtErlaubt, modulArbeitBeschriftung } from "../app/navigation.js";
 import { ModulArbeitsplatz } from "../module/arbeitsplatz.js";
 import { EigenerBereich } from "../module/eigener-bereich.js";
+import { EigenerEinsatz } from "../module/eigener-einsatz.js";
 import { urlaubAntragFehler } from "../lib/antragpruefung.js";
 import { beschaeftigungHinweis } from "../lib/veraltet.js";
 import { Fehlerband } from "../gestalt/ansichten.jsx";
@@ -358,6 +359,8 @@ export function MPlan({ sitz, akt, oeffnen, startTag, startGenutzt }) {
 
       {/* BP-B1: eigener Bereich, nur bei wirkendem Modul */}
       <EigenerBereich m={m} ich={ich} />
+      {/* Posten, Bereitschaft und Rotation: nur bei wirkendem Modul */}
+      <EigenerEinsatz m={m} ich={ich} />
 
       {/* WP-40 (WCAG 4.1.2, nested-interactive): Nur die Karte ist bedienbar; die Zeile darin ist reiner Inhalt, kein
           zweiter Knopf im Knopf. Klick und Tastatur öffnen wie bisher die Zeiten. */}

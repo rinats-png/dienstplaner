@@ -451,8 +451,8 @@ export const HANDBUCH = [
         titel: "Fachkraftquote",
         text: "Der Mindestanteil examinierter Kräfte je Dienst — als Anteil geführt, nicht als feste Zahl.",
         schritte: [
-          "Welche Qualifikation als Fachkraft zählt, bringt die Branchenvorlage mit; einen Schalter dafür gibt es zurzeit nicht.",
-          "Auch der Mindestanteil je Dienstart lässt sich in der Oberfläche zurzeit nicht ändern; er stammt aus der Vorlage, neu angelegte Dienstarten haben keinen.",
+          "Dienstarten, Dienstart bearbeiten: Unter „Fachkraft sind“ kennzeichnet die Leitung, welche Qualifikationen als Fachkraft zählen (gilt für den ganzen Betrieb).",
+          "Im Feld „Mindestanteil Fachkräfte in Prozent“ legen Leitung und Planung je Dienstart den Anteil fest (ganze Zahl von 1 bis 100); leer heißt: keine Quote. Die Vorlage bringt Vorschläge mit, die du ändern kannst; neu angelegte Dienstarten haben zunächst keine Quote.",
           "Die Prüfung meldet Unterschreitungen als kritischen Befund.",
         ],
         merke: "Eine feste Zahl wäre bei wechselnder Besetzungsstärke ohne Aussage. Zwei Fachkräfte bei vier Personen sind etwas anderes als zwei bei zehn.",
@@ -547,6 +547,16 @@ export const HANDBUCH = [
           "Eintragen geht für heute oder gestern, wenn du an dem Tag auf einem Posten eingeteilt bist, und nur für die Objekte dieser Posten. Einen Nachtrag zu einem Eintrag schreibst du bis 7 Tage danach; später nur die Leitung, mit Begründung.",
           "Ein gespeicherter Eintrag lässt sich nicht ändern. Eine Korrektur oder Ergänzung trägst du als Nachtrag zu diesem Eintrag ein (Feld „Bezug“); das Original bleibt, wie es ist.",
           "Andere Personen nur nennen, soweit es für den Vorfall nötig ist.",
+        ],
+      },
+      {
+        titel: "Mein Einsatz (Posten, Bereitschaft, Rotation)",
+        text: "Unter „Meine Schichten“, am Telefon unter „Plan“, steht die Karte „Mein Einsatz“, sobald der Betrieb eines dieser Module eingeschaltet hat.",
+        schritte: [
+          "Posten: an welchem Tag du auf welchem Posten eines Objekts eingeteilt bist, bei einem Postenwechsel mit der Uhrzeit des Wechsels, und ob der Posten Alleinarbeit ist.",
+          "Bereitschaft: das Fenster von Beginn bis Ende. Stufe und Anrechnung siehst du nicht; die pflegen Planung und Leitung.",
+          "Rotation: ein Einsatz in einer anderen Einheit mit Zeitraum und ein bestätigter Wechsel der Zugehörigkeit. Ziele und noch nicht bestätigte Wechsel stehen hier nicht.",
+          "Die Karte zeigt nur deine eigenen Einträge der kommenden 28 Tage und ändert nichts.",
         ],
       },
       {

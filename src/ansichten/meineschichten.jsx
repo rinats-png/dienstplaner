@@ -27,6 +27,7 @@ import { KrankmeldungenOffen } from "./krankmeldungen-offen.jsx";
 import { festEingeplant, FEST_EINGEPLANT_TEXT } from "./anheftungen.jsx"; import { standHinweis } from "../lib/entwurfsansicht.js";
 import { dienstartAnzeige } from "../lib/dienstart-archiv.js";
 import { EigenerBereich } from "../module/eigener-bereich.js";
+import { EigenerEinsatz } from "../module/eigener-einsatz.js";
 import { EigenerUrlaub } from "./urlaubsfristen.jsx";
 import { UngeprueftHinweis } from "../komponenten/ungeprueft-hinweis.jsx";
 import { ZeitnachweisKarte } from "../komponenten/zeitnachweis.jsx";
@@ -194,6 +195,7 @@ export function MeineSchichten({ sitz, akt, ym }) {
       {akt && <EigenerUrlaub sitz={sitz} akt={akt} />}
 
       <EigenerBereich m={m} ich={ich} />
+      <EigenerEinsatz m={m} ich={ich} />
 
       <Card>
         <CardHead right={<Pill size="sm" tone={frei ? "ok" : "warn"}>{standHinweis(m, ym) || (frei ? "freigegeben" : "Entwurf")}</Pill>}>
