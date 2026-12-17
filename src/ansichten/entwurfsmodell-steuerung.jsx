@@ -103,7 +103,7 @@ function Karte({ sitz, akt, m, leitung }) {
         {meldung && <div role="status" style={{ color: C.text, fontWeight: 600 }}>{meldung}</div>}
 
         <section aria-label={T.schritt1}>
-          <h4 style={{ margin: "0 0 6px", color: C.text }}>{T.schritt1}</h4>
+          <h2 style={{ margin: "0 0 6px", color: C.text, fontSize: "inherit" }}>{T.schritt1}</h2>
           <div style={{ marginBottom: 8 }}>
             {lage.nachweis
               ? `${T.nachweisStand}: Stand ${lage.nachweis.stand}, ${vertretungName(lage.nachweis.vertretung)}, ${tag(lage.nachweis.am)}${wer(m, lage.nachweis.von) ? `, ${wer(m, lage.nachweis.von)}` : ""}`
@@ -149,7 +149,7 @@ function Karte({ sitz, akt, m, leitung }) {
         </section>
 
         <section aria-label={T.schritt2}>
-          <h4 style={{ margin: "0 0 6px", color: C.text }}>{T.schritt2}</h4>
+          <h2 style={{ margin: "0 0 6px", color: C.text, fontSize: "inherit" }}>{T.schritt2}</h2>
           {lage.aktiv ? (
             <div style={{ display: "grid", gap: 8 }}>
               <div>{T.seit} {tag(lage.aktiviertAm)}{wer(m, m.einstellungen.entwurfsmodell.von) ? `, ${T.von} ${wer(m, m.einstellungen.entwurfsmodell.von)}` : ""}</div>
@@ -170,7 +170,7 @@ function Karte({ sitz, akt, m, leitung }) {
 
         {lage.aktiv && (
           <section aria-label={T.schritt3}>
-            <h4 style={{ margin: "0 0 6px", color: C.text }}>{T.schritt3}</h4>
+            <h2 style={{ margin: "0 0 6px", color: C.text, fontSize: "inherit" }}>{T.schritt3}</h2>
             <div style={{ marginBottom: 8 }}>{T.migrationHinweis}</div>
             {lage.migration && <div style={{ marginBottom: 8 }}>{T.migriertAm} {tag(lage.migration.am)}: {Array.isArray(lage.migration.monate) ? lage.migration.monate.map(monatText).join(", ") : ""}</div>}
             {lage.migrationZurueck && <div style={{ marginBottom: 8 }}>{T.zurueckAm} {tag(m.einstellungen.entwurfsmodell.migration.zurueckgenommen.am)}.</div>}
