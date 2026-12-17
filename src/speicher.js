@@ -2256,6 +2256,19 @@ export async function zustellwerte() {
   } catch { return { vapid: null, mail: false, mailbestaetigung: false }; }
 }
 
+/** Zustellstatus der eigenen Mitteilungen (GET /zustellung/status): je Mitteilung und Kanal Stand, Versuche, Zeit, Grund — ohne Inhalt
+    und ohne Adresse. Ohne Sitzung, ohne Person oder bei einer Störung: leere Liste (der Status ist Zusatz, nie Voraussetzung). */
+/** @returns {Promise<Array<{nachricht: string, kanal: string, stand: string, versuche: number, zeit: string|null, grund?: string}>>} */
+export async function zustellStatusLaden() {
+  if (!token) return [];
+  try {
+    const a = await fetch("/zustellung/status", { headers: kopf() });
+    if (!a.ok) { await rumpfVerwerfen(a); return []; }
+    const d = await a.json();
+    return Array.isArray(d && d.stand) ? d.stand : [];
+  } catch { return []; }
+}
+
 /* E-9: Bestätigung der eigenen E-Mail-Adresse (Server: lib/mailbestaetigung.mjs).
    Ohne Schalter antwortet der Server 404 — dann zeigt die Oberfläche nichts.
    Befund W1-L2 (2026-12-03): Gefragt wird nur, wenn /zustellung/schluessel „mailbestaetigung: true“ meldet; ein 404

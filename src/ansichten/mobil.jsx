@@ -47,6 +47,7 @@ import { festEingeplant, FEST_EINGEPLANT_TEXT } from "./anheftungen.jsx";
 import { TelefonKopf, TelefonWoche, TelefonKacheln, naechsterDienst, heldOrt, pauseText, dauerText } from "../komponenten/telefon-heute.jsx";
 import { MehrListe } from "../komponenten/uebersichten-2.jsx";
 import { KalenderAbo, kalenderAboErlaubt } from "../komponenten/kalender-abo.jsx";
+import { ZustellStatus } from "../komponenten/zustellstatus.jsx";
 import { MeineDaten, meineDatenErlaubt } from "../komponenten/meine-daten.jsx";
 import { PlanWoche } from "../komponenten/uebersichten-3.jsx";
 import { planWoche, wocheAb } from "../komponenten/uebersichten-daten.js";
@@ -772,6 +773,7 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
               <div style={{ fontSize: 15.5, fontWeight: n.gelesen ? 500 : 650 }}>{n.titel}</div>
               <div style={{ fontSize: 13.5, color: C.dim, marginTop: 5, lineHeight: 1.45 }}>{n.text}</div>
               <div style={{ fontSize: 11.5, color: C.dimmer, marginTop: 8, ...NUM }}>{n.zeit}</div>
+              <ZustellStatus id={n.id} />
               {(mitteilungsSprung(sitz, n) || {}).mobilTab && (
                 <Btn size="sm" kind="quiet" aria-label={`Ansehen: ${n.titel}`} onClick={() => {
                   const tab = mitteilungsSprung(sitz, n).mobilTab;
