@@ -88,6 +88,7 @@ export const BERICHT_STELLE_GRUND_TEXT = Object.freeze({
   nachtfolge: "Die Einteilung würde die Grenze für Nachtdienste in Folge verletzen.",
   ersatzruhe: "Die Einteilung würde den Anspruch auf Ersatzruhe verletzen.",
   sonntagsfrei: "Die Einteilung würde die Regel zu freien Sonntagen verletzen.",
+  hoechstzahl: "Alle zulässigen Personen haben ihr Monatssoll und die Höchstzahl zusätzlicher Dienste erreicht.",
   unbekannt: "Der Grund ließ sich nicht bestimmen.",
 });
 /** Kein Bericht: Grund (feste Kennungen des Servers, server/lib/planer-aktion.mjs BERICHT_FEHLER; „anderer_monat“ entscheidet die Oberfläche). */
