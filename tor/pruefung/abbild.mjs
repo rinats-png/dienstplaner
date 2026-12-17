@@ -177,7 +177,6 @@ const AUS = [
   ["GET", "/api/altplan-vorschau", undefined, "Altplan-Vorschau"],
   ["GET", "/api/erklaerer", undefined, "Erklärer"],
   ["GET", "/api/gutachten", undefined, "Gutachten"],
-  ["POST", "/api/ausfallvorschlag", {}, "Ausfallvorschlag"],
 ];
 for (const [methode, pfad, rumpf, name] of AUS) {
   const r = await roh(pfad, { methode, rumpf });
@@ -195,6 +194,7 @@ for (const [name, pfad, o, soll] of [
   ["Schreiben ohne Sitzung", "/api/bestand", { methode: "PUT", rumpf: {} }, 401],
   ["Anmelden mit falschem Zugangscode", "/api/anmelden", { methode: "POST", rumpf: { zugangscode: "FALSCH-ABBILD-0000" } }, 401],
   ["Anmelden ohne Zugangscode", "/api/anmelden", { methode: "POST", rumpf: {} }, 400],
+  ["Ausfallvorschlag ohne Sitzung (seit 17.12. eingehängt, Zugriff nur mit Sitzung)", "/api/ausfallvorschlag", { methode: "POST", rumpf: {} }, 401],
 ]) {
   const r = await roh(pfad, o);
   pruef(`${name}: ${r.status}`, r.status === soll && !r.d.token, r.text);

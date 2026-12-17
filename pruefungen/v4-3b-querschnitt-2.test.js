@@ -381,7 +381,7 @@ describe("V4-3b Querschnitt Teil 2: Messung", () => {
     /* WP-I7 Teil 6: + src/ansichten/anheftungen.jsx (Anzeige Anheften, ohne Form-/Farbliterale und ohne Inline-Stile). */
     expect(NEU_SEIT_BASIS).toEqual(["src/ansichten/rueckmeldungen.jsx", "src/ansichten/monatsklaerung.jsx"]);   // W107: die früheren zehn Dateien stehen in ihren Zeilen
     expect(DATEIEN_W107.filter((d) => alle.includes(d) || d in fx.schnitte[SCHNITT].dateien)).toEqual([]);   // W107: keine der elf in Zeile oder Fixture
-    expect(DATEIEN_W107).toHaveLength(17);   // 13.12.: +urlaubsfristen.jsx; 12.12.: +urlaubsanspruch.jsx
+    expect(DATEIEN_W107).toHaveLength(18);   // 17.12.: +entwurfsmodell-steuerung.jsx; 13.12.: +urlaubsfristen.jsx; 12.12.: +urlaubsanspruch.jsx
     for (const d of NEU_SEIT_BASIS) {
       expect(d in fx.schnitte[SCHNITT].dateien, `${d} steht nicht in der Fixture`).toBe(false);
       const x = inv.eintraege.find((y) => y.datei === d);
