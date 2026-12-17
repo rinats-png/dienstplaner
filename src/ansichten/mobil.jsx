@@ -46,6 +46,7 @@ import { festEingeplant, FEST_EINGEPLANT_TEXT } from "./anheftungen.jsx";
 import { TelefonKopf, TelefonWoche, TelefonKacheln, naechsterDienst, heldOrt, pauseText, dauerText } from "../komponenten/telefon-heute.jsx";
 import { MehrListe } from "../komponenten/uebersichten-2.jsx";
 import { KalenderAbo, kalenderAboErlaubt } from "../komponenten/kalender-abo.jsx";
+import { MeineDaten, meineDatenErlaubt } from "../komponenten/meine-daten.jsx";
 import { PlanWoche } from "../komponenten/uebersichten-3.jsx";
 import { planWoche, wocheAb } from "../komponenten/uebersichten-daten.js";
 import { standHinweis } from "../lib/entwurfsansicht.js";
@@ -664,6 +665,7 @@ export function MMehr({ sitz, akt, oeffnen, aufRechner }) {
             rechts: ungelesen > 0 ? <Pill size="sm" tone="danger">{ungelesen}</Pill> : undefined, onClick: () => oeffnen("post") },
           { key: "melden", icon: "glocke", ton: "blau", titel: "Benachrichtigungen", unten: "E-Mail und Gerät einstellen", onClick: () => oeffnen("melden") },
           kalenderAboErlaubt(sitz) && { key: "ics", icon: "export", titel: "Kalender abonnieren", unten: "Dienste im Telefonkalender, aktualisiert sich von selbst", onClick: () => oeffnen("kalender") },   // W9-B2: Abo statt Monatsdatei
+          meineDatenErlaubt(sitz) && { key: "daten", icon: "person", titel: "Meine Daten", unten: "Auskunft nach Artikel 15 als Datei", onClick: () => oeffnen("daten") },
         ];
       })()} />
 
@@ -1137,6 +1139,10 @@ export function MobilSchale({ sitz, akt: aktRoh, aufRechner, dialoge, startTab, 
 
       <MBlatt offen={blatt === "kalender" && kalenderAboErlaubt(sitz)} onClose={() => setBlatt(null)} titel="Kalender abonnieren">
         <KalenderAbo p={p} akt={akt} melde={akt.melde} />
+      </MBlatt>
+
+      <MBlatt offen={blatt === "daten" && meineDatenErlaubt(sitz)} onClose={() => setBlatt(null)} titel="Meine Daten">
+        <MeineDaten p={p} melde={akt.melde} lokal={akt.auskunftErzeugen} />
       </MBlatt>
 
       <MBlatt offen={blatt === "nachweise"} onClose={() => setBlatt(null)} titel="Meine Nachweise">
