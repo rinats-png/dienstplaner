@@ -386,8 +386,11 @@ export const schichtmodellPflegeAn = () => process.env.CENTRIC_SCHICHTMODELL_PFL
                  Offline-Merker (Vorbedingung 5) und Wiederherstellen-Bericht (P2-26 A) gebaut.
                  Auskunft P2-25 C gebaut. Stichtag P2-27 B gebaut: CENTRIC_SCHICHTMODELL_WIRKUNG_AB
                  (unten; E-9: Monatserster ab 2027-01-01). P2-28 B gebaut (keine Quote auf das eigene
-                 Modell, Teilzeitprofil nach Modell). OFFEN vor AN: Entscheidungen P2-24 b, P2-29 bis P2-31;
-                 Liste: docs/acc45/RELEASE-UNFERTIG.json, Eintrag schichtmodell-wirkung.
+                 Modell, Teilzeitprofil nach Modell). Gebaut sind auch P2-24 b (Fassungen mit Gültigkeitsbeginn), P2-29 B,
+                 P2-30 B und P2-31 B (docs/acc45/ABSCHLUSS-ABGLEICH.md, A-3); offen bleibt nur die Klärung des Restkanals von
+                 P2-29 mit dem Datenschutzbeauftragten. Je Betrieb gilt die Freigabeliste (CENTRIC_SCHICHTMODELL_WIRKUNG_BETRIEBE):
+                 Ein Betrieb ohne Freigabe oder ohne festgeschriebenen Beginn rechnet in allen Wegen wie bei AUS, auch für
+                 Teilrollen (schichtfolge-teilrollen.mjs). Liste: docs/acc45/RELEASE-UNFERTIG.json, Eintrag schichtmodell-wirkung.
                  Einschalten nur mit Betreiberfreigabe; Deploy-Hinweis „Clients neu laden“.
    Nur genau `true` schaltet ein.
    -------------------------------------------------------------------------- */
