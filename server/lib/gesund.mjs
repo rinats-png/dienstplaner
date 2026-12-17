@@ -46,6 +46,9 @@
                  (fruehere-kennungen.mjs, seit dem letzten Erfassen)  → immer ok
      kontowiderrufbuch  BE-1: Konto-Widerrufbuch nicht prüfbar oder Sperre/
                  Entzug nicht im Buch (kontowiderrufbuch.mjs)          → warnung
+     loeschbuch  S-4 (loeschbuch.mjs): Löschbuch nicht prüfbar, Löschung nicht im Buch (Nachtrag), mit CENTRIC_LOESCHBUCH=true
+                 Raum nicht freigegeben oder nur durch eine Ausnahme frei → warnung (Alarm); aus: ok, in den
+                 Einzelheiten die Vorhersage „bereit“ für das Einschalten
      verwalter   W55: Verwalterzugang läuft in höchstens 21 Tagen ab
                  (verwalter.mjs, verwalterAblaufLage)                   → warnung
      widerrufbuchsicherung  BE-3: Sicherung der Widerrufbücher gescheitert,
@@ -63,6 +66,7 @@ import { widerrufstandTorZu, widerrufstandRaeumeZahl, widerrufstandRuecksprung }
 import { zugangseintraegeLage } from "./fruehere-kennungen.mjs";
 import { kontoWiderrufbuchLage, kontoWiderrufbuchUnklar } from "./kontowiderrufbuch.mjs";
 import { widerrufbuchSicherungPruefen } from "./widerrufbuchsicherung.mjs";
+import { loeschbuchGesund } from "./loeschbuch.mjs";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { getStore, ablageWurzel } from "./ablage.mjs";
@@ -379,6 +383,10 @@ async function pruefenAlle(g, jetzt) {
        außen weiter 200 (nicht in STOERT_DIENST: ein Neustart/R0 behebt eine fehlende Variable nicht). */
     widerrufbuchsicherung: await widerrufbuchSicherungPruefen({ jetzt }).catch(() => ({
       stufe: process.env.CENTRIC_ABLOESEBUCH === "true" ? "kritisch" : "warnung", text: "nicht prüfbar" })),
+    /* S-4: Löschbuch — Eintragen (immer) und, mit CENTRIC_LOESCHBUCH=true, Freigabe der Räume. Nur Warnung, nie eine Sperre: die
+       Sperre ist die Sache der Freigabe selbst (503 je Raum, INCIDENT-RUNBOOK.md §17); die Warnung macht sie dem Betreiber sichtbar. */
+    loeschbuch: await loeschbuchGesund(getStore({ name: "centric", consistency: "strong" }))
+      .catch(() => ({ stufe: "warnung", text: "nicht prüfbar" })),
     /* W13 Info: NODE_ENV=development/test auf einer produktiven Ablage (Anker des Konto-Widerrufbuchs vorhanden) —
        Ablösebuch und Schlüsselepoche wären nicht gebunden. Warnung, nie eine Sperre. */
     umgebung: await umgebungPruefen().catch(() => ({ stufe: "ok", text: "nicht prüfbar" })),

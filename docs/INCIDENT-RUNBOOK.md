@@ -296,7 +296,7 @@ Gilt nur mit `CENTRIC_LOESCHBUCH=true` (Vorgabe aus; dann gibt es diese Antwort 
 
 - **Erkennen:** Ein Betrieb (oder mehrere) bekommt auf Wegen mit Anmeldung 503 mit `code: "LOESCHBUCH"` und dem Text „Nach einer
   Wiederherstellung ließ sich nicht nachweisen, dass alle Löschungen angewandt sind.“ Header `retry-after`: 300 Sekunden, direkt nach dem
-  Anwenden von Löschungen 2 Sekunden (dann genügt ein zweiter Versuch). Der Dienst läuft, `/gesund` ist nicht gestört, andere Betriebe
+  Anwenden von Löschungen 2 Sekunden (dann genügt ein zweiter Versuch). Der Dienst läuft, `/gesund` bleibt 200 (nicht kritisch), meldet aber die Prüfung `loeschbuch` als `warnung` (Alarm; mit `?detail=1` im Container: Zahl der Räume und Gründe), andere Betriebe
   arbeiten, sofern ihre Räume freigegeben sind. Im Serverprotokoll steht beim Weg `/api/daten` „Raum nicht freigegeben (<Grund>)“, beim
   Start „FEHLER Löschbuch: N Raum/Räume nicht freigegeben“. Die übrigen Wege nennen den Grund nicht; er ergibt sich aus der Diagnose.
 - **Sofort:** Nichts löschen, nichts von Hand ändern, den Raum nicht „durchwinken“. Die Sperre ist gewollt (fail-closed): Lieber ein
