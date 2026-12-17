@@ -101,7 +101,7 @@ describe("Vorprüfung Ablösebuch und Verlustweg", () => {
   it("gescheiterter Lauf des Jobs oder veralteter Status: nicht bereit", async () => {
     hilfe = await H.abloesebuchWirksam({ laden, wurzel });
     await writeFile(process.env.CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS, JSON.stringify({ art: "widerrufbuch", ergebnis: "fehler",
-      schritt: "restic", code: 4, zeit: new Date().toISOString(), letzte_erfolgreiche: "2026-01-01T00:00:00Z" }));
+      schritt: "restic", code: 4, zeit: new Date().toISOString(), /* zeit-ok: Alter des Status relativ zur Systemuhr, kein Tagesdatum */ letzte_erfolgreiche: "2026-01-01T00:00:00Z" }));
     const e = await WS.abloesebuchVorpruefung({ env: PROD() });
     expect(punkt(e, "status").ok).toBe(false);
     expect(e.abloesebuchBereit).toBe(false);
