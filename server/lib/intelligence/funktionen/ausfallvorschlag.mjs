@@ -34,6 +34,11 @@
       Regelabweichung“ mit der betroffenen Ruheregel und dem Spielraum in Minuten. Teilung, Verschiebung, Bereitschaft,
       Mehrarbeit und der Weg über einen anderen Standort sind NICHT gebaut (Produktentscheidung offen, siehe
       docs/acc45/wp-i20-nachweis.md). Nichts wird eingeteilt; ein Weg ist ein Vorschlag.
+   10 Folgeprüfung (wie der Planer, engine/einsatz.mjs folgeVorwaerts und planbefundeNeu): „direkt zulässig“ prüft nur den Ausfalltag.
+      Wer dort einspringt, kann an den Tagen DANACH eine Regel verletzen, die am Ausfalltag noch niemand sieht — Dienste in Folge mit
+      den schon geplanten Diensten, Nachtdienste in Folge, freie Sonntage im Jahr und Ersatzruhe (§ 11 ArbZG, auch über den
+      Monatswechsel). Solche Personen stehen nicht unter „direkt“, sondern unter „nahe“ mit der Regelkennung (ohne Spielraum in
+      Minuten); dasselbe gilt für beide Schritte einer Tauschkette. Nicht prüfbar heißt: nicht direkt (fail closed).
    ========================================================================== */
 import { bestandFuerRolle } from "../../rechte.mjs";
 import { addDays } from "../../regelwerk.mjs";
@@ -41,6 +46,7 @@ import { personTag } from "../../engine/plan.mjs";
 import { mitTagesdatum } from "../../engine/zeit.mjs";
 import { mitMerkmalen } from "../../engine/befunde.mjs";
 import { ersatzKandidaten, ruheIst, KANDIDATEN_MAX } from "../../engine/ersatzfakten.mjs";
+import { folgeVorwaerts, planbefundeNeu } from "../../engine/einsatz.mjs";
 import { neuesVorgabenBudget } from "../../vorgabenwirkung.mjs";
 import { funktionEintrag, rolleDarf } from "../positivliste.mjs";
 import { betriebIndexAusSitzung } from "../alias.mjs";
@@ -114,6 +120,21 @@ const dienstInfo = (da) => ({ id: String(da.id), kurz: typeof da.kurz === "strin
   ...(da.zweiterAbschnitt && da.zweiterAbschnitt.start && da.zweiterAbschnitt.ende ? { zweiter: { beginn: da.zweiterAbschnitt.start, ende: da.zweiterAbschnitt.ende } } : {}) });
 
 /**
+ * Folgeprüfung (Kopf, Punkt 10): Regelkennung, wenn die Übernahme von `da` am Tag `d` an späteren Tagen der Person oder in der Bilanz
+ * (Nachtfolge, freie Sonntage, Ersatzruhe) einen neuen Befund auslöst; sonst null. `stand`: der gedachte Stand OHNE die Übernahme.
+ * Kein eigenes Regelwerk: dieselben zwei Prüfungen wie Planer und Planungsassistent. Ein Fehler der Prüfung gilt als Hindernis.
+ */
+export function folgeHinderung(stand, p, d, da) {
+  try {
+    const f = folgeVorwaerts(stand, p, d, da, () => true);
+    if (f) return "folge";
+    /** @type {any} */
+    const z = planbefundeNeu(stand, p, d, da, () => true);
+    return z ? String(z.regel || "nichtPruefbar") : null;
+  } catch { return "nichtPruefbar"; }
+}
+
+/**
  * Tauschketten der Tiefe 2 für den ausgefallenen Dienst `da` am Tag `d` (nur im Speicher auf Kopien gerechnet):
  * A (hat an dem Tag einen anderen Dienst X) übernimmt `da` — nur wenn die Engine A für `da` direkt zulässt, nachdem A
  * X abgegeben hat — und B übernimmt X — nur wenn die Engine B für X direkt zulässt, nachdem A `da` übernommen hat.
@@ -133,10 +154,10 @@ function tauschketten(gedacht, d, da, opt) {
     const mitA = (wert) => ({ ...gedacht, abweichungen: { ...gedacht.abweichungen, [`${a.id}|${d}`]: wert } });
     const ohneX = mitA("-");
     if (!ersatzKandidaten(ohneX, d, String(da.id), opt).direkt.some((c) => gleich(c.personId, a.id))) continue;
+    if (folgeHinderung(ohneX, a, d, da)) continue;
     const mitDa = mitA(String(da.id));
-    const b = ersatzKandidaten(mitDa, d, String(xda.id), opt).direkt.find((c) => !gleich(c.personId, a.id));
-    if (!b) continue;
-    const pb = gedacht.personen.find((x) => gleich(x.id, b.personId));
+    const pb = ersatzKandidaten(mitDa, d, String(xda.id), opt).direkt.filter((c) => !gleich(c.personId, a.id))
+      .map((c) => gedacht.personen.find((x) => gleich(x.id, c.personId))).find((x) => x && !folgeHinderung(mitDa, x, d, xda));
     if (!pb) continue;
     wege.push({ weg: "tauschkette", schritte: [
       { personId: String(a.id), name: name(a), uebernimmt: dienstInfo(da), ruheIstMin: ruheIst(ohneX, a, d, da) },
@@ -198,12 +219,17 @@ export async function ausfallVorschlag(o) {
         try {
           const k = ersatzKandidaten(gedacht, d, String(da.id), { vorgabenBudget, nachtraege: nachtraegeAmRand() });
           const person = (id) => r.personen.find((x) => gleich(x.id, id));
-          const direkt = k.direkt.slice(0, KANDIDATEN_MAX)
-            .map((c) => ({ personId: String(c.personId), name: name(person(c.personId)), punkte: c.punkte,
-              ruheIstMin: ruheIst(gedacht, person(c.personId), d, da) }));
-          const nahe = k.nahe.slice(0, KANDIDATEN_MAX)
-            .map((c) => ({ personId: String(c.personId), name: name(person(c.personId)), punkte: c.punkte, hinderung: c.hinderung,
-              spielraumMin: c.spielraumMin, ruheIstMin: c.ruheVorMin }));
+          /* Folgeprüfung (Punkt 10): wer am Ausfalltag zulässig ist, aber danach eine Regel verletzte, ist kein direkter Kandidat. */
+          const direkt = [], mitFolge = [];
+          for (const c of k.direkt.slice(0, KANDIDATEN_MAX)) {
+            const q = person(c.personId);
+            const eintrag = { personId: String(c.personId), name: name(q), punkte: c.punkte };
+            const regel = folgeHinderung(gedacht, q, d, da);
+            if (regel) mitFolge.push({ ...eintrag, hinderung: regel, spielraumMin: null, ruheIstMin: ruheIst(gedacht, q, d, da) });
+            else direkt.push({ ...eintrag, ruheIstMin: ruheIst(gedacht, q, d, da) });
+          }
+          const nahe = [...k.nahe.map((c) => ({ personId: String(c.personId), name: name(person(c.personId)), punkte: c.punkte, hinderung: c.hinderung,
+            spielraumMin: c.spielraumMin, ruheIstMin: c.ruheVorMin })), ...mitFolge].slice(0, KANDIDATEN_MAX);
           /* Nur ohne direkten Kandidaten: Tauschketten; bleibt auch dann nichts, die Aussage „nicht lösbar ohne Regelabweichung“. */
           let wege = [], wegeFehler = false;
           if (!direkt.length) {
