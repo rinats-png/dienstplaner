@@ -56,6 +56,8 @@ const ERLAUBTE_VORLAEUFE = Object.freeze({
   "loeschlauf-testumgebung.mjs": ["uhr-vorlauf.mjs"],
   "module-testumgebung.mjs": ["uhr-vorlauf.mjs", "module-testfreigabe.mjs"],
   "entwurf-testumgebung.mjs": ["uhr-vorlauf.mjs", "entwurf-testfreigabe.mjs"],
+  /* 17.12.2026: Rundlauf aller Ansichten (nur Einzelaufruf, eigener Wegwerfserver) — nur der Uhr-Vorlauf wie die übrigen Testumgebungen, kein Haken. */
+  "ansichten-rundlauf-200.spec.mjs": ["uhr-vorlauf.mjs"],
 });
 /** Was aus node:module benannt geladen werden darf: überall createRequire; register nur in den Dateien aus ERLAUBTE_HAKEN. */
 const MODUL_NAMEN = Object.freeze(["createRequire"]);
