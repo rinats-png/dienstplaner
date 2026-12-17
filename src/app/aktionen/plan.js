@@ -29,6 +29,7 @@ import { schichtmodellPflegeAn } from "../../lib/schichtmodell-schalter.js";
 import { nurVergangenVerwendet } from "../../lib/dienstart-archiv.js";
 import { darfHoechstzahlUeberschreiten } from "../../../server/lib/bestaetigungen.mjs";
 import { behalten } from "../../lib/mitteilungsliste.js";
+import { tauschEntscheidungMitteilungen } from "../../lib/tauschgesuche.js";
 
 /** Datenreview PR #130 (5): Zugehörigkeit null-sicher sortieren — ab null/leer („von Anfang an“) vor jedem
  *  Datum, gleiche Werte in der bisherigen Reihenfolge (stabile Sortierung, deterministisch). Nicht exportiert:
@@ -798,14 +799,16 @@ export function aktionenPlan(k) {
           meldeNachSpeichern(`Antrag genehmigt${(a.freigaben || []).length ? " — alle Stufen erteilt" : ""}.`, m.id, entschieden("genehmigt"));
           return { ...erg, anfragen: erg.anfragen.map((x) => x.id === id
             ? { ...x, status: "genehmigt", freigaben, entschieden: jetzt, durch: wer, antwort: text || "" } : x),
-            nachrichten: [baueMitteilung(m, a.personId, "antragEntschieden", "Antrag genehmigt", `${abwArt(a.art).label} ${fKurz(a.von)} wurde genehmigt.${text ? " " + text : ""}`, "meine"),
+            nachrichten: [...(a.typ === "tausch" ? tauschEntscheidungMitteilungen(m, a, true, text, baueMitteilung, fKurz)
+              : [baueMitteilung(m, a.personId, "antragEntschieden", "Antrag genehmigt", `${abwArt(a.art).label} ${fKurz(a.von)} wurde genehmigt.${text ? " " + text : ""}`, "meine")]),
               ...(erg.nachrichten || [])].filter(behalten) };
         }
         meldeNachSpeichern("Antrag abgelehnt.", m.id, entschieden("abgelehnt"));
         return { ...m, anfragen: m.anfragen.map((x) => x.id === id
           ? { ...x, status: "abgelehnt", entschieden: jetzt, durch: wer, antwort: text || "" } : x),
           /* W8 (2026-12-03): wie die Genehmigung antragEntschieden — nicht planGeaendert (dringend, Betreff „Dienstplan geändert“, E-13). */
-          nachrichten: [baueMitteilung(m, a.personId, "antragEntschieden", "Antrag abgelehnt", `${abwArt(a.art).label} ${fKurz(a.von)} wurde abgelehnt.${text ? " " + text : ""}`, "meine"),
+          nachrichten: [...(a.typ === "tausch" ? tauschEntscheidungMitteilungen(m, a, false, text, baueMitteilung, fKurz)
+            : [baueMitteilung(m, a.personId, "antragEntschieden", "Antrag abgelehnt", `${abwArt(a.art).label} ${fKurz(a.von)} wurde abgelehnt.${text ? " " + text : ""}`, "meine")]),
             ...(m.nachrichten || [])].filter(behalten) };
         }, gewaehlt(wahl), "Antrag entschieden");
       },
