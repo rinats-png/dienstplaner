@@ -37,6 +37,8 @@ vi.mock("../server/lib/engine/planer-verbessern.mjs", async (original) => {
       const r = o.planVerbessern(...a);
       return typeof globalThis.__verbErsatz === "function" ? globalThis.__verbErsatz(r, ...a) : r; },
     verbesserungNachrechnen: (...a) => { globalThis.__nachLaeufe = (globalThis.__nachLaeufe || 0) + 1; globalThis.__nachArgs = a[2];
+      /* Nur Test 9: Die erste Nachprüfung dauert spürbar (Wartezeit der Hauptschleife), damit die zweite Anfrage sicher in ihr Fenster fällt; auf schnellen Maschinen war sie sonst vorbei, bevor die zweite begann. */
+      if (globalThis.__verbDauer) { const bis = performance.now() + globalThis.__verbDauer; while (performance.now() < bis) { /* wartet */ } }
       return o.verbesserungNachrechnen(...a); } };
 });
 
@@ -897,7 +899,8 @@ describe("9. Rechnungen im Hauptprozess: nie mehrfach zugleich, nie unbegrenzt w
     frei(true);
     const v = await liste(r);
     const n0 = nachLaeufe();
-    const [a, b] = await Promise.all([pruefe(v.vorschlag, [0], r.t.LT), pruefe(v.vorschlag, [1], r.t.LT)]);
+    globalThis.__verbDauer = 40;
+    const [a, b] = await Promise.all([pruefe(v.vorschlag, [0], r.t.LT), pruefe(v.vorschlag, [1], r.t.LT)]).finally(() => { globalThis.__verbDauer = 0; });
     expect([a.status, b.status].sort()).toEqual([200, 429]);
     expect((a.status === 429 ? a : b).code).toBe("pruefung-kurz-warten");
     expect(nachLaeufe()).toBe(n0 + 1);
