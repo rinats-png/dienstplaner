@@ -8,7 +8,8 @@
 import { describe, it, expect } from "vitest";
 import { spawnSync, execFile } from "node:child_process";
 import { createServer } from "node:http";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -39,6 +40,26 @@ describe("Auslieferungsvorlage", () => {
     expect(n).toBeGreaterThanOrEqual(MINDESTFAELLE);
     expect(r.status).toBe(0);
   }, 600000);
+});
+
+/* ---------- Rückwegbedingung Plan-Nachtrag (17.12.): die Schalterliste hängt vom Rückwegabbild ab ---------- */
+describe("Generator: Schalterliste der Rückwegbedingung", () => {
+  const H = (c) => spawnSync("git", ["-C", WURZEL, "cat-file", "-e", `${c}^{commit}`]).status === 0;
+  const ALT = "6926f5bce5a581e83b48405d4077abc82ce3535b";   // Stand vor der Einführung des Plan-Nachtrag-Schalters
+  const NEU = "b0b833a07f1a0f9fbccb6bbeec43a5eea72f070f";   // kennt ihn
+  const liste = (vor) => {
+    const dir = mkdtempSync(path.join(tmpdir(), "erz-"));
+    try {
+      const r = spawnSync("bash", [path.join(VERZ, "erzeugen.sh"), "--neu-digest", `sha256:${"a".repeat(64)}`, "--neu-rev", "1".repeat(40), "--vor-digest", `sha256:${"b".repeat(64)}`, "--vor-rev", vor, "--ausgabe", dir], { encoding: "utf8" });
+      if (r.status !== 0) return `FEHLER ${r.stdout}${r.stderr}`;
+      return /readonly SCHALTER=\(([^)]*)\)/.exec(readFileSync(path.join(dir, `ausliefern-${"1".repeat(8)}.sh`), "utf8"))?.[1] ?? "KEINE";
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  };
+  it.skipIf(!H(ALT) || !H(NEU))("kennt das Rückwegabbild den Schalter, ist er keine Bedingung; sonst und bei unlesbarer Revision bleibt er Bedingung", () => {
+    expect(liste(NEU)).toBe("CENTRIC_LOESCHWEG_KONTROLLIERT CENTRIC_LOESCHBUCH");
+    expect(liste(ALT)).toBe("CENTRIC_LOESCHWEG_KONTROLLIERT CENTRIC_PLAN_NACHTRAG CENTRIC_LOESCHBUCH");
+    expect(liste("2".repeat(40))).toBe("CENTRIC_LOESCHWEG_KONTROLLIERT CENTRIC_PLAN_NACHTRAG CENTRIC_LOESCHBUCH");
+  }, 60000);
 });
 
 /* ---------- BL-K1-15: Auswertung der Zugangssperre (Konstanten der Vorlage, hier gegen einen echten Loopback-Server und gegen server.mjs) ---------- */

@@ -57,8 +57,9 @@ readonly WARNMUSTER='WARNUNG Widerrufstand|WARNUNG Rücksprungprüfung|ALARM Wid
 readonly SPERR_JS='const p=process.env.PORT||3000;fetch("http://127.0.0.1:"+p+"/gesund?detail=1",{signal:AbortSignal.timeout(20000)}).then(r=>r.json()).then(j=>{const z=j&&j.zugangssperre;if(z&&typeof z.geschlossen==="boolean"){console.log(z.geschlossen?"ZUGANG GESCHLOSSEN "+(Array.isArray(z.arten)?z.arten.join(","):""):"ZUGANG OFFEN");return}const q=j&&j.pruefungen;if(!q||!q.widerrufbuch||!q.kontowiderrufbuch){console.log("ZUGANG UNKLAR");return}const t=[q.widerrufbuch.text,q.kontowiderrufbuch.text].map(x=>String(x||"")).join(" | ");console.log(/Rücksprung des Widerrufstands|nur der Betreiberzugang gilt|Raum\/Räume gesperrt|nicht prüfbar: kein/.test(t)?"ZUGANG GESCHLOSSEN (Prüftext)":"ZUGANG OFFEN")}).catch(()=>console.log("ZUGANG UNKLAR"))'
 readonly ZEILE_NEU="    image: $TAG_NEU"
 readonly ZEILE_VOR="    image: $TAG_VOR"
-# Schalter, die vor der Auslieferung aus (nicht gesetzt) sein müssen
-readonly SCHALTER=(CENTRIC_LOESCHWEG_KONTROLLIERT CENTRIC_PLAN_NACHTRAG CENTRIC_LOESCHBUCH)
+# Schalter, die vor der Auslieferung aus (nicht gesetzt) sein müssen. Die Liste setzt der Generator: CENTRIC_PLAN_NACHTRAG steht nur
+# darin, wenn das Rückwegabbild den Schalter nicht kennt (git-Prüfung auf server/lib/schalter.mjs der VOR-Revision; unlesbar = bleibt in der Liste).
+readonly SCHALTER=(@SCHALTER_LISTE@)
 # Cron der Sicherung (UTC): täglich 02:30 Sicherung, am 3. um 04:15 Probe.
 readonly CRON_ABSTAND_START=60   # Minuten frei vor dem nächsten Cronlauf beim Start
 readonly CRON_ABSTAND_WECHSEL=20 # Minuten frei vor dem nächsten Cronlauf vor dem Anhalten

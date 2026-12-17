@@ -44,12 +44,16 @@ done <"$tabelle"
 ((n > 0)) || { fehler "Sperrtabelle in deploy/ruecksprung.sh nicht lesbar: abgelehnt"; exit 3; }
 ((gesperrt == 0)) || { fehler "das neue Abbild steht in der eingebauten Sperrtabelle: abgelehnt"; exit 3; }
 
+# Schalter, die vor der Auslieferung aus sein müssen. Kennt das Rückwegabbild (VOR-Revision) den Plan-Nachtrag-Schalter, ist ein gesetzter
+# Schalter für den Rückweg unschädlich; ist die Revision nicht lesbar, bleibt er in der Liste (fail-closed).
+schalter_liste="CENTRIC_LOESCHWEG_KONTROLLIERT CENTRIC_LOESCHBUCH"
+if vor_schalter="$(git -C "$REPO" show "$vr:server/lib/schalter.mjs" 2>/dev/null)" && grep -q 'planNachtragAn' <<<"$vor_schalter"; then :; else schalter_liste="CENTRIC_LOESCHWEG_KONTROLLIERT CENTRIC_PLAN_NACHTRAG CENTRIC_LOESCHBUCH"; fi
 ziel="$aus/ausliefern-${nr:0:8}.sh"
 [[ ! -e "$ziel" ]] || { fehler "$ziel existiert schon"; exit 3; }
 tmp="$(mktemp "$aus/.ausliefern.XXXXXX")"
 trap 'rm -f -- "$tmp"' EXIT
 sed -e "s|@NEU_DIGEST@|$nd|g" -e "s|@NEU_REV@|$nr|g" -e "s|@NEU_KURZ@|${nr:0:8}|g" \
-  -e "s|@VOR_DIGEST@|$vd|g" -e "s|@VOR_REV@|$vr|g" -e "s|@VOR_KURZ@|${vr:0:8}|g" "$VORLAGE" >"$tmp"
+  -e "s|@SCHALTER_LISTE@|$schalter_liste|g" -e "s|@VOR_DIGEST@|$vd|g" -e "s|@VOR_REV@|$vr|g" -e "s|@VOR_KURZ@|${vr:0:8}|g" "$VORLAGE" >"$tmp"
 if grep -q '@[A-Z_]*@' "$tmp"; then fehler "Platzhalter nicht ersetzt"; exit 3; fi
 bash -n "$tmp" || { fehler "erzeugtes Skript ist syntaktisch fehlerhaft"; exit 3; }
 chmod 700 "$tmp"
