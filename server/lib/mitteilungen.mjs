@@ -340,6 +340,22 @@ export function mitteilungenErzeugen(altM, neuM, ich) {
         ziel: "antraege", quelle: { art: "tausch", id: a.id, von: ichP.id }, tag: a.von }));
   }
 
+  /* Zurückgezogener Tausch mit festem Partner: Die Person des Antrags nimmt ihn zurück (der Antrag entfällt oder steht auf
+     „zurückgezogen“) — die Gegenseite erfährt es, damit sie nicht auf eine Anfrage wartet, die es nicht mehr gibt. Nur für den
+     eigenen, noch offenen Antrag; ein entschiedener Antrag wird nicht zurückgezogen. */
+  const neueNachId = new Map((Array.isArray(aus.anfragen) ? aus.anfragen : []).filter(istObjekt).map((a) => [String(a.id), a]));
+  for (const vorher of alteAnfragen.values()) {
+    if (vorher.typ !== "tausch" || vorher.status !== "offen" || !hatPartner(vorher)) continue;
+    if (!gleichId(vorher.personId, ich) || gleichId(vorher.partnerId, ich) || !person(vorher.partnerId)) continue;
+    const jetztA = neueNachId.get(String(vorher.id));
+    if (jetztA && jetztA.status !== "zurueckgezogen") continue;
+    const tag = typeof vorher.von === "string" && /^\d{4}-\d{2}-\d{2}$/.test(vorher.von) ? `${vorher.von.slice(8, 10)}.${vorher.von.slice(5, 7)}.` : "";
+    dazu(mitteilung({ id: `n-tauschzurueck-${vorher.id}`, personId: vorher.partnerId, art: "tauschAngebot",
+      titel: "Tauschanfrage zurückgezogen",
+      text: `${name(ichP)} hat die Tauschanfrage${tag ? ` für den ${tag}` : ""} an dich zurückgezogen. Du musst nichts tun.`,
+      ziel: "tausch", quelle: { art: "tausch", id: vorher.id, von: ichP.id }, tag: vorher.von }));
+  }
+
   if (!neue.length) return aus;
   return { ...aus, nachrichten: [...neue, ...(Array.isArray(aus.nachrichten) ? aus.nachrichten
     : Array.isArray(altM.nachrichten) ? altM.nachrichten : [])] };
