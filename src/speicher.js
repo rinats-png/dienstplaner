@@ -2637,7 +2637,7 @@ async function entscheidungSenden(weg, ersatz, rumpf) {
  * trotzVormonat: { kategorie, grund } — die ausdrückliche Überstimmung offener oder geänderter Vormonate.
  */
 export async function monatsabschluss(aktion, monat, { grund = "", trotzPrueffaellen = false, exportStand = null, trotzVormonat = null,
-  anlass = "", differenz = null, ohneZweiteFreigabe = null, exportform = "" } = {}) {
+  anlass = "", differenz = null, ohneZweiteFreigabe = null, exportform = "", ergebnis = "" } = {}) {
   /* Lohnexport bestätigen (WP-16, Nachtrag dritter Review H-2): der Stand der ausgegebenen Datei. */
   const stand = exportStand && typeof exportStand === "object"
     ? { abdruck: exportStand.abdruck, stand: exportStand.stand, revision: exportStand.revision, zeilen: exportStand.zeilen } : {};
@@ -2649,6 +2649,8 @@ export async function monatsabschluss(aktion, monat, { grund = "", trotzPrueffae
       ...(anlass ? { anlass } : {}), ...(differenz ? { differenz } : {}),
       /* W9-Lohn 6: Exportform der Korrektur (nur mit Schalter; der Server prüft). */
       ...(exportform ? { exportform } : {}),
+      /* W9-Lohn 8: Ergebnis beim Schließen eines Klärungsvorgangs (nur mit Schalter; der Server prüft). */
+      ...(ergebnis ? { ergebnis } : {}),
       /* W9-Lohn 5 Nachtrag: Ausnahmeweg der einzigen freigabeberechtigten Person (der Server zählt selbst). */
       ...(ohneZweiteFreigabe && typeof ohneZweiteFreigabe.grund === "string"
         ? { ohneZweiteFreigabe: true, ohneZweiteFreigabeGrund: ohneZweiteFreigabe.grund } : {}) });

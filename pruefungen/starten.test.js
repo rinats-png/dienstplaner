@@ -16,6 +16,7 @@
    unter /starten einhängt. Kein Nachbau, keine Attrappe.
    ========================================================================== */
 
+import "./hilfen/ohne-produktschalter.mjs";   // Zustand „Schalter aus“ unabhängig von der Umgebung (Lohn, Tarifwechsel, Selbststart)
 import { mitEinw } from "./hilfen/einwilligung.mjs";
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";

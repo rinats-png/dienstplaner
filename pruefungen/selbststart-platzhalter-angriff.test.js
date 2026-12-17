@@ -11,6 +11,7 @@
    und dass Rolle und Bereich der Platzhalter der Rechtematrix folgen (Schichtverantwortung und Beschäftigte: die
    Einheit; Leitung, Planung, Betriebsrat: ALLE; niemand im Schichtdienst).
    ========================================================================== */
+import "./hilfen/ohne-produktschalter.mjs";   // Zustand „Schalter aus“ unabhängig von der Umgebung (Lohn, Tarifwechsel, Selbststart)
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

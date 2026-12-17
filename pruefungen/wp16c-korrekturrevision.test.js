@@ -6,6 +6,7 @@
    zweite Person für die lohnrelevante Differenz; keine Frist; Migration alter Abschlüsse; Vertrags-/Tarifparameter;
    späte Offline-Stempel; parallele Änderungen.
    ========================================================================== */
+import "./hilfen/ohne-produktschalter.mjs";   // Zustand „Schalter aus“ unabhängig von der Umgebung (Lohn, Tarifwechsel, Selbststart)
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

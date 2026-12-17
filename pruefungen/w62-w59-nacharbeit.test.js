@@ -9,6 +9,7 @@
    4. NIEDRIG: B3-2 zeigt bei Altcodes (ungesalzenes SHA-256) keine Hash-Ziffern, nur „älterer Code“.
    Echte Handler, Wegwerfablage, synthetische Daten (erfundene Namen und Adressen unter example.org).
    ========================================================================== */
+import "./hilfen/ohne-produktschalter.mjs";   // Zustand „Schalter aus“ unabhängig von der Umgebung (Lohn, Tarifwechsel, Selbststart)
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";

@@ -6,6 +6,7 @@
          (untergrenzen.jsx, therapieminuten.jsx: nur org.edit; bestimmen, welche Untergrenzen gelten).
    Für die Planung (ohne org.edit) bleibt der gespeicherte Stand; Leitung und Kundenrolle ändern weiter.
    ========================================================================== */
+import "./hilfen/ohne-produktschalter.mjs";   // Zustand „Schalter aus“ unabhängig von der Umgebung (Lohn, Tarifwechsel, Selbststart)
 import { describe, it, expect } from "vitest";
 import { branchenbestand, schreibeAls } from "./hilfen/branchenbetrieb.mjs";
 

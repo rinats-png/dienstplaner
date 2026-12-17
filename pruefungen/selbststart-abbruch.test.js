@@ -8,6 +8,7 @@
        liegen. Erwartet: Der EBEN angelegte Raum wird wieder entfernt (raumLoeschen unter der Raumsperre, samt schon
        geschriebener Codes), ein anderer Raum bleibt unberührt, und die Antwort ist 500 ohne Codes.
    ========================================================================== */
+import "./hilfen/ohne-produktschalter.mjs";   // Zustand „Schalter aus“ unabhängig von der Umgebung (Lohn, Tarifwechsel, Selbststart)
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

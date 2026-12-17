@@ -7,6 +7,7 @@
    Maßstab: nicht die Wortlaut der Absage, sondern die Wirkung — der Wert kommt nie in den gespeicherten Stand, oder der
    Server verweigert. Die berechtigte Rolle bekommt je Block die Gegenprobe (sie darf es).
    ========================================================================== */
+import "./hilfen/ohne-produktschalter.mjs";   // Zustand „Schalter aus“ unabhängig von der Umgebung (Lohn, Tarifwechsel, Selbststart)
 import { describe, it, expect } from "vitest";
 import { MATRIX, darf, darfPlanFreigeben, schreibumfang, abschlussRecht, zusammenfuehren, rollenwechselErlaubt, wirksameRolle,
   eigenerMandant, gespeicherterBetrieb, sitzungsRolleBekannt, ROLLEN_VERGEBBAR, rolleVergebbar, BEKANNTE_ROLLEN }
