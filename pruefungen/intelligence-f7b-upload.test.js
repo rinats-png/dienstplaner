@@ -452,7 +452,7 @@ describe("Grenzen des Moduls (statisch): dunkel, ohne Netz, ohne Datei, ohne Anb
   it("F7B ist weder in der Positivliste noch im Router noch im Gateway-Schema: das Modell erreicht ein Dokument auf diesem Weg nie", async () => {
     const { FUNKTIONEN } = await import("../server/lib/intelligence/positivliste.mjs");
     const { startstufe } = await import("../server/lib/intelligence/gateway/router.mjs");
-    expect(Object.keys(FUNKTIONEN)).not.toContain("F7B");
+    expect(Object.keys(FUNKTIONEN)).not.toContain("F7B");   // kollision-ok: Array-Element-Vergleich auf dem Schlüssel „F7B“, kein Teilstring-Vergleich
     expect(startstufe("F7B")).toBeNull();
     expect(existsSync(path.join(WURZEL, "server/funktionen/upload.mjs"))).toBe(false);
   });
