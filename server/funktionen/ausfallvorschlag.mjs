@@ -20,7 +20,7 @@ import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
      POST /api/ausfallvorschlag         { ausfaelle: [{ personId, von, bis? }] } → Kandidaten je Ausfalltag (nur gerechnet,
                                         nichts eingeteilt, nichts geschrieben, nichts versendet)
 
-   Zwei Ebenen, beide Vorgabe AUS: die Konstante AUSFALL_AN (unten; aus = 404 vor jeder Prüfung, `config.aktiv`) und der Betrieb
+   Zwei Ebenen: die Konstante AUSFALL_AN (unten, seit 17.12.2026 an; aus = 404 vor jeder Prüfung, `config.aktiv`) und der Betrieb (Vorgabe AUS)
    (Hauptschalter, Pause, Mitbestimmungsfrage und Schalter F3 der Intelligence-Steuerung, ki-steuerung.mjs; nicht freigegeben = 404).
    Danach entscheidet die WIRKSAME Rolle (Person im Betrieb, nicht der Zugangscode): nur Leitung und Planung; alle anderen
    (Beschäftigte, Schichtverantwortung, Betriebsrat, Betreiber, Kunde, Demo-, Sicherungs- und Intelligence-Zugänge, unbekannte Rollen,
@@ -31,9 +31,11 @@ import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
    ========================================================================== */
 
 /** Schalter des Ausfall-Vorschlags (WP-I20). Harte Konstante im Code nach dem Muster von AENDERUNGEN_AN, ENTWURFSMODELL_AN und PLANER_AN,
-    ausdrücklich NICHT über die Umgebung schaltbar; Vorgabe false. Nur die Prüfungen schalten sie um, über den Parameter `an` von
-    `ausfallvorschlagBehandeln`. Aus: der Weg ist nicht eingehängt (`config.aktiv`) und antwortet auch beim direkten Aufruf 404. */
-export const AUSFALL_AN = false;
+    ausdrücklich NICHT über die Umgebung schaltbar. AN seit 17.12.2026 (Betreiberfreigabe zur Aktivierung vom 17.12.2026; lokal gerechnet, kein
+    Modell, kein Netz). Je Betrieb bleibt die Funktion F3 der Intelligence-Steuerung (Hauptschalter, Pause, Mitbestimmungsfrage) maßgeblich.
+    Die Prüfungen schalten sie über den Parameter `an` von `ausfallvorschlagBehandeln` um. Aus: der Weg ist nicht eingehängt (`config.aktiv`)
+    und antwortet auch beim direkten Aufruf 404. */
+export const AUSFALL_AN = true;
 
 const store = () => getStore({ name: "centric", consistency: "strong" });
 const antwort = (d, status = 200) => new Response(JSON.stringify(d), {

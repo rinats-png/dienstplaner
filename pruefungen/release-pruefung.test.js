@@ -35,11 +35,12 @@ const UNFERTIG = JSON.parse(readFileSync(join(WURZEL, "docs/acc45/RELEASE-UNFERT
    AN (true; Rückfall auf false ist eine Abweichung);
    IMPORT_DATEI_AKTIV seit 2026-11-29 absichtlich true (Betreiberauftrag Vollaktivierung; der Server bleibt hinter CENTRIC_IMPORT_AKTIV);
    LOHNEXPORT_AN = true seit der Betreiberanweisung 2026-11-29 (Lohnexport aktiviert; der Eintrag schützt vor dem Zurückschalten);
-   ENTWURFSMODELL_AN = false seit P18-1 (2026-12-03, WP-23 Option C im Bau, dunkel; docs/acc45/P18-SCHNITT.md). */
+   ENTWURFSMODELL_AN = true seit 17.12.2026 (Betreiberfreigabe zur Aktivierung; war false seit P18-1, 2026-12-03, WP-23 Option C, docs/acc45/P18-SCHNITT.md;
+   je Betrieb bleibt das Modell bis zu Mitbestimmungsnachweis und Aktivierung durch die Leitung aus). */
 const QT_AUS = Object.freeze({ "src/lib/import-schnittstelle.js": "export const IMPORT_DATEI_AKTIV = true;",
   "server/lib/monatsabschluss.mjs": "export const LOHNEXPORT_AN = true;", "server/lib/engine/planer.mjs": "export const PLANER_AN = true;",
   "server/lib/engine/planeraggregate.mjs": "export const PLANER_AGGREGATE_AN = true;",
-  "server/lib/entwurfsmodell.mjs": "export const ENTWURFSMODELL_AN = false;" });
+  "server/lib/entwurfsmodell.mjs": "export const ENTWURFSMODELL_AN = true;" });
 
 const liste = (zeilen) => [
   "# Freigegebene Images", "",
@@ -463,6 +464,8 @@ describe("G3 Schalter und unfertige Funktionen", () => {
     // Planer und Aggregate: Sollwert true (seit 30.11.2026) — ein versehentliches Zurückschalten auf false ist NO-GO
     expect(g3("", "env", { quelltexte: { ...QT_AUS, "server/lib/engine/planer.mjs": "export const PLANER_AN = false;" } }).ergebnis).toBe("NO-GO");
     expect(g3("", "env", { quelltexte: { ...QT_AUS, "server/lib/engine/planeraggregate.mjs": "export const PLANER_AGGREGATE_AN = false;" } }).ergebnis).toBe("NO-GO");
+    // Entwurfsmodell: Sollwert true (seit 17.12.2026) — ein versehentliches Zurückschalten auf false ist NO-GO
+    expect(g3("", "env", { quelltexte: { ...QT_AUS, "server/lib/entwurfsmodell.mjs": "export const ENTWURFSMODELL_AN = false;" } }).ergebnis).toBe("NO-GO");
     expect(g3("CENTRIC_DEMO=false\n", "env", { quelltexte: QT_AUS }).ergebnis).toBe("GO");
     expect(g3(null).ergebnis).toBe("NO-GO");
     expect(g3("", "env", { unfertig: null }).ergebnis).toBe("NO-GO");

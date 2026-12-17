@@ -203,12 +203,12 @@
         {
           "datei": "server/lib/entwurfsmodell.mjs",
           "name": "ENTWURFSMODELL_AN",
-          "sollWert": "false"
+          "sollWert": "true"
         }
       ],
-      "stand": "Im Bau (docs/acc45/P18-SCHNITT.md, ab P18-1): harte Konstante im Code, nicht über die Umgebung schaltbar, Sollwert false. Mit false wirkt das heutige Freigabemodell unverändert.",
+      "stand": "AKTIV seit 17.12.2026 (Betreiberfreigabe zur Aktivierung): harte Konstante im Code, nicht über die Umgebung schaltbar, Sollwert true; der Eintrag bleibt als Schutz gegen versehentliches Zurückschalten. Je Betrieb bleibt das Modell AUS, bis die Leitung (org.edit und plan.publish, zweiter Faktor, frische Anmeldung) den Mitbestimmungsnachweis erfasst und das Modell mit dokumentierter Rechtsgrundlage eingeschaltet hat (Einstellungen, Karte Freigabemodell mit Entwurf); danach die Migration mit Trockenlauf. Ohne diese Betriebsmarke wirkt das heutige Freigabemodell unverändert.",
       "gruende": [
-        "Betreiberentscheidung 2026-11-29 (Option C) ist keine Produktionsfreigabe; die Pakete P18-1 bis P18-13 werden dunkel ausgeliefert."
+        "Betreiberentscheidung 2026-11-29 (Option C); Betreiberfreigabe zur Aktivierung vom 17.12.2026 für den globalen Schalter. Mitbestimmungsnachweis, Rechtsgrundlage und Bestätigung der Leitung je Betrieb bleiben Pflicht; eine rechtliche Freigabe wird dadurch nicht ersetzt."
       ],
       "vorbedingungen": [
         "Alle Pakete P18-1 bis P18-13 fertig, reviewt und integriert; B-3 (persönliche Zugänge) vor der Migration.",

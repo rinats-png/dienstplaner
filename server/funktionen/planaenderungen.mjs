@@ -23,7 +23,7 @@ import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
      POST /api/planaenderungen/gesehen  { zeitraum: { von, bis } } → legt den heutigen Stand als „gesehen“ ab (eine Ablage je
                                         Person und Raum, 60 Tage, server/lib/aenderungsstand.mjs)
 
-   Zwei Ebenen, beide Vorgabe AUS: die Konstante AENDERUNGEN_AN (unten; aus = 404 vor jedem Rumpf, `config.aktiv`)
+   Zwei Ebenen: die Konstante AENDERUNGEN_AN (unten, seit 17.12.2026 an; aus = 404 vor jedem Rumpf, `config.aktiv`)
    und der Betrieb (Hauptschalter, Pause, Mitbestimmungsfrage und Schalter F15 der Intelligence-Steuerung, ki-steuerung.mjs;
    nicht freigegeben = 404). Danach entscheidet die WIRKSAME Rolle (Person im Betrieb, nicht der Zugangscode): Leitung und Planung
    bekommen die Planungsübersicht, Beschäftigte die eigene; alle anderen (Schichtverantwortung, Betriebsrat, Betreiber, Kunde,
@@ -32,9 +32,10 @@ import { zuTief, zuTiefRumpf } from "../lib/rumpftiefe.mjs";
    ========================================================================== */
 
 /** Schalter der Änderungsübersicht (WP-I24). Harte Konstante im Code nach dem Muster von ENTWURFSMODELL_AN und PLANER_AN, ausdrücklich
-    NICHT über die Umgebung schaltbar; Vorgabe false. Nur die Prüfungen schalten sie um, über den Parameter `an` von
-    `planaenderungenBehandeln`. Aus: der Weg ist nicht eingehängt (`config.aktiv`) und antwortet auch beim direkten Aufruf 404. */
-export const AENDERUNGEN_AN = false;
+    NICHT über die Umgebung schaltbar. AN seit 17.12.2026 (Betreiberfreigabe zur Aktivierung vom 17.12.2026; lokal gerechnet, kein Modell,
+    kein Netz). Je Betrieb bleibt die Funktion F15 der Intelligence-Steuerung (Hauptschalter, Pause, Mitbestimmungsfrage) maßgeblich.
+    Die Prüfungen schalten sie über den Parameter `an` von `planaenderungenBehandeln` um. Aus: der Weg ist nicht eingehängt (`config.aktiv`) und antwortet auch beim direkten Aufruf 404. */
+export const AENDERUNGEN_AN = true;
 
 const store = () => getStore({ name: "centric", consistency: "strong" });
 const antwort = (d, status = 200) => new Response(JSON.stringify(d), {

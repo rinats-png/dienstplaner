@@ -852,6 +852,19 @@ export async function planMitteilungEntscheiden(id, entscheidung) {
   const { status, daten } = await ruf("plan-mitteilung-bestaetigen", { method: "POST", body: JSON.stringify({ id, entscheidung }) });
   return { status, daten: daten || {} };
 }
+/**
+ * Entwurfsmodell je Betrieb (A-4, P18-11): Mitbestimmungsnachweis, Aktivierung, Migration und Rückweg — nur die Leitung mit zweitem Faktor und
+ * frischer Anmeldung, der Server entscheidet alles. Positivliste der Wege (src/lib/entwurfsmodell-steuerung.js); Deutung der Antwort dort.
+ * Ohne Anmeldung (401) wirft es wie jeder Weg hier.
+ * @param {"mitbestimmungsnachweis"|"entwurfsmodell-aktivierung"|"entwurfsmodell-migration"|"entwurfsmodell-migration-rueckweg"} weg
+ * @param {Record<string, any>} rumpf @returns {Promise<{ status: number, daten: any }>}
+ */
+const ENTWURFSMODELL_WEGE_CLIENT = ["mitbestimmungsnachweis", "entwurfsmodell-aktivierung", "entwurfsmodell-migration", "entwurfsmodell-migration-rueckweg"];
+export async function entwurfsmodellWegSenden(weg, rumpf) {
+  if (!ENTWURFSMODELL_WEGE_CLIENT.includes(weg)) throw new Error("Unbekannter Weg.");
+  const { status, daten } = await ruf(weg, { method: "POST", body: JSON.stringify(rumpf || {}) });
+  return { status, daten: daten || {} };
+}
 /** POST /api/einsatz-zusagen (Review W10 M-12 (a)): Zusage auf ein Einsatzangebot der Planung. */
 export async function einsatzZusagen(rumpf) {
   const { status, daten } = await ruf("einsatz-zusagen", { method: "POST", body: JSON.stringify(rumpf) });

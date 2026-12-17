@@ -78,6 +78,7 @@ export const ZUORDNUNG = {
   "src/ansichten/zugangsuebergang.jsx": ["personal", "Gemeinsame Zugangscodes (B3-2)"],
   "src/ansichten/import-schicht.jsx": ["personal", "Import Schichtzyklus"],
   "src/ansichten/ki-steuerung.jsx": ["einstellung", "KI-Steuerung, Betriebsrat-Pause"],
+  "src/ansichten/entwurfsmodell-steuerung.jsx": ["einstellung", "Freigabemodell mit Entwurf: Nachweis, Einschalten, Migration"],
   "src/ansichten/betreibermeldungen.jsx": ["betreiber", "Meldungen der Überwachung"],
   "src/ansichten/lohnfreigabe-freigaben.jsx": ["betreiber", "Betreiberfreigabe des Lohnfreigaberechts"],
   "src/ansichten/resturlaub-hinweise.jsx": ["einstellung", "Resturlaub-Hinweise: Schalter in Betrieb, Band der Anwendungsschale"],

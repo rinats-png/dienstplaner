@@ -1,13 +1,15 @@
 /* P18-13 (WP-23 Option C, T9): Prüfhilfen der isolierten synthetischen Testumgebung des Entwurfsmodells (e2e/entwurf-testumgebung.mjs).
    Reine Hilfen ohne Seiteneffekt (geprüft in pruefungen/e2e-entwurf-testumgebung.test.js). Muster: e2e/module-freigabe.mjs.
 
-   Der Schalter ENTWURFSMODELL_AN ist eine Konstante im Code (server/lib/entwurfsmodell.mjs, Sollwert false, Gate G3). NUR in diesem
-   Wegwerf-Testprozess wird die Zeile `export const ENTWURFSMODELL_AN = false;` beim Laden durch `true` ersetzt:
+   Der Schalter ENTWURFSMODELL_AN ist eine Konstante im Code (server/lib/entwurfsmodell.mjs, Sollwert true seit 17.12.2026, Gate G3).
+   Steht die Zeile im Quelltext schon auf `true`, bleibt die Quelle beim Laden unverändert (der Austausch ist dann ein Durchlauf ohne
+   Wirkung). Die ältere Fassung `export const ENTWURFSMODELL_AN = false;` würde in diesem Wegwerf-Testprozess beim Laden durch `true`
+   ersetzt; so bleibt die Testumgebung auch gegen einen Rückfall der Quelle auf false lauffähig:
    - Server: `node --import e2e/uhr-vorlauf.mjs --import e2e/entwurf-testfreigabe.mjs server.mjs` — ein Lade-Haken
      (e2e/entwurf-testfreigabe-haken.mjs), registriert erst, wenn testfreigabeVoraussetzungen() erfüllt ist; sonst bricht der Start ab.
    - Oberfläche: ein eigener Bau mit e2e/entwurf-vite.config.mjs (Vite-Plugin entwurfTestfreigabeVite, derselbe Austausch). Die
      Produktions-Konfiguration vite.config.js kennt das Plugin nicht.
-   Die Quelle im Repository bleibt unverändert (false). Das Produktions-Image enthält e2e/ nicht (Dockerfile kopiert nur dist, server,
+   Die Quelle im Repository bleibt unverändert. Das Produktions-Image enthält e2e/ nicht (Dockerfile kopiert nur dist, server,
    vendor, server.mjs, package.json und einzelne Werkzeuge; .dockerignore schließt e2e/ aus), sein CMD ist `node server.mjs` ohne --import. */
 import path from "node:path";
 import { liegtUnter } from "./module-freigabe.mjs";
@@ -83,15 +85,19 @@ export function testfreigabeVoraussetzungen(env, fs) {
 }
 
 /**
- * Ersetzt in der Quelle von server/lib/entwurfsmodell.mjs die Schalterzeile `false` durch `true`. Wirft, wenn die Zeile nicht GENAU
- * einmal vorkommt (die Quelle hat sich geändert: dann lieber kein Testserver als ein falsch geladener).
+ * Liefert die Quelle von server/lib/entwurfsmodell.mjs mit eingeschaltetem Schalter. Steht die Zeile genau einmal auf `true`: unverändert
+ * (Sollstand seit 17.12.2026). Steht sie genau einmal auf `false`: ersetzt. Wirft in jedem anderen Fall (Zeile fehlt, mehrfach, beide Fassungen:
+ * die Quelle hat sich geändert, dann lieber kein Testserver als ein falsch geladener).
  * @param {string} quelle
  */
 export function schalterQuelleAnheben(quelle) {
   const text = String(quelle);
-  const n = text.split(SCHALTER_AUS).length - 1;
+  const aus = text.split(SCHALTER_AUS).length - 1;
+  const an = text.split(SCHALTER_AN).length - 1;
+  if (an === 1 && aus === 0) return text;
+  if (an > 0 && aus > 0) throw new Error("e2e/entwurf-freigabe.mjs: Die Quelle enthält den Schalter schon eingeschaltet und zugleich ausgeschaltet.");
+  const n = aus + an;
   if (n !== 1) throw new Error(`e2e/entwurf-freigabe.mjs: „${SCHALTER_AUS}“ steht ${n}-mal in der Quelle (erwartet: genau einmal).`);
-  if (text.includes(SCHALTER_AN)) throw new Error("e2e/entwurf-freigabe.mjs: Die Quelle enthält den Schalter schon eingeschaltet.");
   return text.replace(SCHALTER_AUS, () => SCHALTER_AN);
 }
 

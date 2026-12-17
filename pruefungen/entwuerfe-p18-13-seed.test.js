@@ -1,6 +1,6 @@
 /* ==========================================================================
    P18-13 (WP-23 Option C, T9): synthetischer Seed des Entwurfsmodells und die übersprungene Browser-Spec. Ohne Browser, ohne Haken.
-     A  Im Code bleibt ENTWURFSMODELL_AN false (Gate G3), die Zeile steht genau einmal da.
+     A  Im Code steht ENTWURFSMODELL_AN auf true (Sollwert seit 17.12.2026, Gate G3), die Zeile steht genau einmal da.
      E  Seed: synthetisch, markiert, Version 1 gültig, kein Entwurf; zweiter Betrieb getrennt.
      F  Die axe-Flächen der Spec sind eindeutig und nicht als Ausnahme geführt; die Spec läuft in der isolierten Testumgebung
         (Betreiberentscheidung 04.12.2026 Nr. 3), übersprungen nur ohne sie.
@@ -23,11 +23,11 @@ const QUELLE = lies("server/lib/entwurfsmodell.mjs");
 const SCHALTER_AUS = "export const ENTWURFSMODELL_AN = false;";
 const SCHALTER_AN = "export const ENTWURFSMODELL_AN = true;";
 
-describe("A: Schalter im Code aus", () => {
-  it("ENTWURFSMODELL_AN ist false, die Zeile steht genau einmal da", () => {
-    expect(E.ENTWURFSMODELL_AN).toBe(false);
-    expect(QUELLE.split(SCHALTER_AUS).length - 1).toBe(1);
-    expect(QUELLE).not.toContain(SCHALTER_AN);
+describe("A: Schalter im Code an (Sollwert seit 17.12.2026)", () => {
+  it("ENTWURFSMODELL_AN ist true, die Zeile steht genau einmal da", () => {
+    expect(E.ENTWURFSMODELL_AN).toBe(true);
+    expect(QUELLE.split(SCHALTER_AN).length - 1).toBe(1);
+    expect(QUELLE).not.toContain(SCHALTER_AUS);
   });
 });
 
