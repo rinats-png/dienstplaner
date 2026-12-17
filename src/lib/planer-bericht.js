@@ -89,6 +89,7 @@ export const BERICHT_STELLE_GRUND_TEXT = Object.freeze({
   ersatzruhe: "Die Einteilung würde den Anspruch auf Ersatzruhe verletzen.",
   sonntagsfrei: "Die Einteilung würde die Regel zu freien Sonntagen verletzen.",
   hoechstzahl: "Alle zulässigen Personen haben ihr Monatssoll und die Höchstzahl zusätzlicher Dienste erreicht.",
+  fachkraftquote: "Die Fachkraftquote ist nicht erreichbar: Es steht keine weitere Fachkraft zur Verfügung, die ohne Regelverstoß eingeteilt werden darf.",
   unbekannt: "Der Grund ließ sich nicht bestimmen.",
 });
 /** Kein Bericht: Grund (feste Kennungen des Servers, server/lib/planer-aktion.mjs BERICHT_FEHLER; „anderer_monat“ entscheidet die Oberfläche). */
@@ -205,6 +206,7 @@ function konfliktAnzeige(x, m, i) {
     });
     was.push(`Qualifikation fehlt${q.length ? `: ${q.join(", ")}` : ""}`);
   }
+  if (x.quoteFehlt === true) was.push("Fachkraftquote nicht erreicht");
   if (x.bedarfOffen === true) was.push("Bedarf nicht festgelegt");
   const warum = [];
   if (hat(BERICHT_STELLE_GRUND_TEXT, x.grund)) warum.push(BERICHT_STELLE_GRUND_TEXT[x.grund]);

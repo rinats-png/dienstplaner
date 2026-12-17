@@ -306,7 +306,7 @@ const SCH_KATEGORIE = O({ kategorie: TYP.kennung, rang: TYP.zahl, umfang: TYP.ke
   erfuellt: TYP.zahl, nichtBewertbar: TYP.zahl });
 const SCH_WEG = O({ regeln: L(TYP.kennung, 20), personen: TYP.zahl, deckt: TYP.zahl });
 const FEHLENDE_QUAL_MAX = 50;
-const SCH_KONFLIKT = O({ datum: TYP.tag, dienstId: TYP.dienst, art: TYP.kennung, fehlt: TYP.zahl, qualFehlt: TYP.wahr, bedarfOffen: TYP.wahr, ursache: TYP.kennung, regeln: L(TYP.kennung, 20),
+const SCH_KONFLIKT = O({ datum: TYP.tag, dienstId: TYP.dienst, art: TYP.kennung, fehlt: TYP.zahl, qualFehlt: TYP.wahr, quoteFehlt: TYP.wahr, bedarfOffen: TYP.wahr, ursache: TYP.kennung, regeln: L(TYP.kennung, 20),
   grund: TYP.kennung, vorgabenUnvollstaendig: TYP.wahr, wegeStatus: TYP.kennung, wege: L(SCH_WEG, WEGE_MAX),
   fehlendeQualifikationen: L(O({ qid: TYP.qual, noetig: TYP.zahl, ist: TYP.zahl }), FEHLENDE_QUAL_MAX) });
 const SCH_BERICHT = O({ ok: TYP.wahr, ym: TYP.kennung, startwert: TYP.zahlNull, massgeblich: SCH_PROBLEM, erstesProblem: J((x) => (x === null ? TYP.leer : SCH_PROBLEM)),

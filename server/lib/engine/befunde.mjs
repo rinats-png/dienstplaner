@@ -618,3 +618,33 @@ export function fachkraftLage(m, datum, dienstId) {
   return { fk, gesamt: b.anzahl, ist: Math.round(ist * 100), soll: Math.round(da.fachkraftQuote * 100),
     noetig, fehlt: Math.max(0, noetig - fk), erfuellt: fk >= noetig };
 }
+
+/**
+ * Dienstarten, an denen die Fachkraftquote WIRKT (Planer): Map Kennung → { quote, quals }. Leer, wenn das Modul nicht wirkt (`kann`), keine
+ * Qualifikation als Fachkraft gekennzeichnet ist oder keine Dienstart eine gültige Quote trägt — dann rechnet der Planer wie ohne Quote.
+ * Dieselbe Rechnung wie fachkraftLage (nur einmal je Betrieb statt je Tag und Dienst); eine ungültige Quote (außerhalb 0 bis 1) wirkt nicht,
+ * archivierte Dienstarten bietet der Planer nicht an.
+ * @param {any} m @returns {Map<any, { quote: number, quals: string[] }>}
+ */
+export function fachkraftQuoteDienste(m) {
+  const aus = new Map();
+  if (!m || !Array.isArray(m.dienstarten) || !Array.isArray(m.qualifikationen) || !kann(m, "fachkraftquote")) return aus;
+  const quals = m.qualifikationen.filter((q) => q && q.fachkraft).map((q) => q.id);
+  if (!quals.length) return aus;
+  for (const da of m.dienstarten) {
+    if (da && da.archiviert !== true && typeof da.fachkraftQuote === "number" && Number.isFinite(da.fachkraftQuote) && da.fachkraftQuote > 0 && da.fachkraftQuote <= 1) aus.set(da.id, { quote: da.fachkraftQuote, quals });
+  }
+  return aus;
+}
+/** Ist die Person Fachkraft im Sinne der Quote (gültige Nachweise einer gekennzeichneten Qualifikation)? @param {any} m @param {any} p @param {{ quals: string[] }} info */
+export const istFachkraftQuote = (m, p, info) => info.quals.some((q) => qualGueltig(m, p, q));
+/**
+ * Wie viele Fachkräfte der Besetzung `b` (Eintrag aus besetzung) zur Quote fehlen; 0 ohne wirkende Quote. Rechnung wie fachkraftLage
+ * (noetig = aufrunden(Besetzung × Quote)).
+ * @param {any} m @param {any} b @param {{ quote: number, quals: string[] } | undefined} info
+ */
+export function fachkraftQuoteLuecke(m, b, info) {
+  if (!info || !b) return 0;
+  const fk = b.personen.filter((p) => istFachkraftQuote(m, p, info)).length;
+  return Math.max(0, Math.ceil(b.anzahl * info.quote) - fk);
+}

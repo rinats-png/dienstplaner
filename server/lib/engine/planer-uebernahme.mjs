@@ -45,6 +45,7 @@ import { neuesVorgabenBudget } from "../vorgabenwirkung.mjs";
 import { PLANER_AN, planerModusWirksam, nachpruefen } from "./planer.mjs";
 import { anheftungenLesen, anheftungSperrt, ANGEHEFTET_FELD } from "./anheften.mjs";
 import { personTag, abwesenheitAm, besetzung } from "./plan.mjs";
+import { fachkraftQuoteDienste, fachkraftQuoteLuecke } from "./befunde.mjs";
 import { hindernisBefunde, stufeRang } from "./einsatz.mjs";
 import { mitTagesdatum } from "./zeit.mjs";
 import { modulPlananteil } from "../planer-modulfelder.mjs";   // W106: Randmodul ohne Importe
@@ -345,6 +346,7 @@ export function uebernahmePruefen(m, ym, vorschlag, auswahl, kontext) {
       const stand = { ...m, abweichungen: neuAb };
       const budget = neuesVorgabenBudget();
       const opt = { vorgabenBudget: budget, vorgabenAutomatisch: true };
+      const quoteInfo = fachkraftQuoteDienste(m);
       a.eintraege.forEach((e, index) => {
         const p = m.personen.find((x) => x && x.id === e.personId);
         const da = m.dienstarten.find((x) => x && x.id === e.dienstId);
@@ -364,7 +366,8 @@ export function uebernahmePruefen(m, ym, vorschlag, auswahl, kontext) {
         if (hat(ab, e.schluessel)) ohneAb[e.schluessel] = ab[e.schluessel]; else delete ohneAb[e.schluessel];
         const ohne = { ...m, abweichungen: ohneAb };
         const b = besetzung(ohne, e.datum)[da.id];
-        if (!b || !(b.diff < 0 || b.qualFehlt)) return weg("keine-luecke");
+        /* Fachkraftquote (nur mit wirkendem Modul): fehlt ohne diesen Eintrag eine Fachkraft zur Quote, besteht die Lücke auch bei voller Kopfzahl. */
+        if (!b || !(b.diff < 0 || b.qualFehlt || (quoteInfo.size > 0 && fachkraftQuoteLuecke(ohne, b, quoteInfo.get(da.id)) > 0))) return weg("keine-luecke");
         const harte = hindernisBefunde(ohne, p, e.datum, da, opt).filter((x) => x.sperrt || stufeRang(x.stufe) >= 2);
         if (harte.length) return weg("regel", [...new Set(harte.map((x) => String(x.regel)))].sort());
       });

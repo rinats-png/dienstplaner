@@ -45,6 +45,7 @@
    Nicht verdrahtet: keine Route, keine Oberfläche (späterer Schritt, siehe docs/acc45/WP-I8-nachweis.md).
    ========================================================================== */
 import { besetzung } from "./plan.mjs";
+import { fachkraftQuoteDienste, fachkraftQuoteLuecke } from "./befunde.mjs";
 import { dim_ } from "../regelwerk.mjs";
 import { lueckenUrsache, budgetNeu, LUECKEN_MAX } from "./luckenursache.mjs";
 import { nachpruefen, PLANER_GRENZE } from "./planer.mjs";
@@ -75,7 +76,7 @@ export const BERICHT_GRENZE = Object.freeze({ personenTage: 200000, stellen: 200
 export const VERTEILUNG_MINDESTGRUPPE = KLEINGRUPPE_K;
 /** Werteliste der Ursachen (luckenursache.mjs) und der Gründe offener Stellen (planer.mjs, Planbefunde einsatz.mjs). */
 export const BERICHT_URSACHEN = Object.freeze(["besetzt", "direktMoeglich", "hindernisse", "keinPersonal", "unvollstaendig", "qualifikationFehlt"]);
-export const BERICHT_GRUENDE = Object.freeze(["aufwand", "vorgabe", "verdraengung", "folgeVorwaerts", "nachtfolge", "ersatzruhe", "sonntagsfrei", "hoechstzahl", "unbekannt"]);
+export const BERICHT_GRUENDE = Object.freeze(["aufwand", "vorgabe", "verdraengung", "folgeVorwaerts", "nachtfolge", "ersatzruhe", "sonntagsfrei", "hoechstzahl", "fachkraftquote", "unbekannt"]);
 /** Kennungsmuster für Regeln und Vorgaben (kein Freitext, kein Name). */
 const KENNUNG = /^[A-Za-z0-9_.-]{1,64}$/;
 const istKennung = (x) => typeof x === "string" && KENNUNG.test(x);
@@ -284,6 +285,8 @@ function berichtRechnen(m, e, mitWunsch) {
   /* Besetzung nachrechnen: Stellen, Bedarf, Qualifikation; offene Stellen wie der Planer (diff < 0 oder Qualifikation fehlt). */
   const dIndex = new Map(m.dienstarten.map((d, i) => [d.id, i]));
   let stellen = 0, voll = 0, offenB = 0, bedarfOffen = 0, bedarf = 0, fehltSumme = 0, qualStellen = 0, qualOffen = 0;
+  /* Fachkraftquote (nur mit wirkendem Modul): wie der Planer — eine Quote unter dem Mindestanteil macht die Stelle offen; Teil der Kategorie „Qualifikation“. */
+  const quoteInfo = fachkraftQuoteDienste(m);
   const offenFrisch = new Map();
   for (const d of tage) {
     const bes = besetzung(stand, d);
@@ -296,9 +299,10 @@ function berichtRechnen(m, e, mitWunsch) {
         stellen++; bedarf += soll;
         if (b.diff >= 0) voll++; else { offenB++; fehltSumme += -b.diff; }
       }
-      if (Array.isArray(b.qual) && b.qual.length) { qualStellen++; if (b.qualFehlt) qualOffen++; }
-      if (b.diff < 0 || b.qualFehlt) {
-        offenFrisch.set(`${d}#${da.id}`, { datum: d, dienstId: da.id, fehlt: Math.max(0, -b.diff), qualFehlt: !!b.qualFehlt,
+      const qf = quoteInfo.size > 0 && fachkraftQuoteLuecke(m, b, quoteInfo.get(da.id)) > 0;
+      if ((Array.isArray(b.qual) && b.qual.length) || quoteInfo.has(da.id)) { qualStellen++; if (b.qualFehlt || qf) qualOffen++; }
+      if (b.diff < 0 || b.qualFehlt || qf) {
+        offenFrisch.set(`${d}#${da.id}`, { datum: d, dienstId: da.id, fehlt: Math.max(0, -b.diff), qualFehlt: !!b.qualFehlt, quoteFehlt: qf,
           fehlendeQualifikationen: (b.qual || []).filter((q) => !q.ok).map((q) => ({ qid: String(q.qid), noetig: q.noetig, ist: q.ist })),
           bedarfOffen: !!b.bedarfOffen });
       }
@@ -311,7 +315,7 @@ function berichtRechnen(m, e, mitWunsch) {
   for (const x of e.offen) {
     const k = `${x.datum}#${x.dienstId}`;
     const f = offenFrisch.get(k);
-    if (!f || vomPlaner.has(k) || x.fehlt !== f.fehlt || !!x.qualFehlt !== f.qualFehlt) return passtNicht("offen");
+    if (!f || vomPlaner.has(k) || x.fehlt !== f.fehlt || !!x.qualFehlt !== f.qualFehlt || !!x.quoteFehlt !== f.quoteFehlt) return passtNicht("offen");
     vomPlaner.set(k, x);
   }
 
@@ -364,8 +368,8 @@ function berichtRechnen(m, e, mitWunsch) {
     if (wegeStatus === "unvollstaendig") wegeUnvollstaendig++;
     konflikte.push({
       datum: f.datum, dienstId: f.dienstId,
-      art: f.fehlt > 0 && f.qualFehlt ? "besetzung_und_qualifikation" : f.fehlt > 0 ? "besetzung" : "qualifikation",
-      fehlt: f.fehlt, qualFehlt: f.qualFehlt, fehlendeQualifikationen: f.fehlendeQualifikationen,
+      art: f.fehlt > 0 && f.qualFehlt ? "besetzung_und_qualifikation" : f.fehlt > 0 ? "besetzung" : f.qualFehlt ? "qualifikation" : "fachkraftquote",
+      fehlt: f.fehlt, qualFehlt: f.qualFehlt, ...(f.quoteFehlt ? { quoteFehlt: true } : {}), fehlendeQualifikationen: f.fehlendeQualifikationen,
       ...(f.bedarfOffen ? { bedarfOffen: true } : {}),
       ursache, regeln, ...(typeof p.grund === "string" ? { grund: p.grund } : {}), ...(p.vorgabenUnvollstaendig ? { vorgabenUnvollstaendig: true } : {}),
       wegeStatus, wege,

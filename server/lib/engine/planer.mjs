@@ -117,6 +117,15 @@
    Ursache offener Stellen ohne Grund: lueckenUrsache zählt für den Planer nur Personen im Schichtdienst (`nurSchichtdienst`) — sonst hieße
    eine Stelle „ohne Regelhindernis besetzbar“, nur weil Leitung oder Planung an dem Tag frei sind, die keine Automatik einteilt.
 
+   Fachkraftquote je Dienstart (`fachkraftQuote`, nur mit wirkendem Modul und gekennzeichneter Fachkraft-Qualifikation; befunde.mjs
+   fachkraftQuoteDienste, dieselbe Rechnung wie fachkraftLage): Eine Besetzung unter der Quote gilt nicht als erfüllt — die Stelle ist offen
+   (`quoteFehlt: true`), zählt in der Lücke des Rangs „Besetzung“ und wird im Aufbau und Verbessern weiter gefüllt. Auswahl: solange die Fachkräfte
+   hinter der Quote der vorgesehenen Besetzung zurückbleiben, stehen Fachkräfte vor den anderen Personen (Reihenfolge der Ersatzsuche sonst
+   unverändert); fehlt bei voller Kopfzahl nur noch die Quote, kommt nur eine Fachkraft in Frage (wie bei einer fehlenden Qualifikation).
+   Nie eine Lockerung: Wer eingeteilt wird, besteht dieselbe Einsatzprüfung (ArbZG, Ruhezeit, Höchstzahl, Vorgaben). Bleibt die Quote
+   unerreichbar, nennt die offene Stelle den Grund „fachkraftquote“ (oder „hoechstzahl“, „aufwand“, „vorgabe“, wenn diese die Ursache sind).
+   Ohne wirkende Quote ist jede dieser Prüfungen ein Nichts: Ergebnis und Rechenaufwand wie vorher.
+
    Rein: keine Uhr, keine Ablage, kein Protokoll. Ergebnis ohne Namen und ohne
    Begründungstexte zu Personen; nur die Kennungen, die der Plan braucht.
    ========================================================================== */
@@ -129,7 +138,7 @@ import { lueckenUrsache, budgetNeu } from "./luckenursache.mjs";
 import { neuesVorgabenBudget, vorgabenPlanFortschreiben } from "../vorgabenwirkung.mjs";
 import { VORGABEN_WIRKUNG_GRENZE } from "../vorgaben.mjs";
 import { besetzung, personTag, kontoPrognose, sollStunden, istStunden, abwesenheitAm, qualGueltig, cache as planSpeicher } from "./plan.mjs";
-import { sonntagsArbeit } from "./befunde.mjs";
+import { sonntagsArbeit, fachkraftQuoteDienste, fachkraftQuoteLuecke, istFachkraftQuote } from "./befunde.mjs";
 import { dauer } from "../schutzpruefung.mjs";
 import { ersatzVorschlaege, hindernisBefunde, nachtJahr, stufeRang, verdraengt, folgeVorwaerts, planbefundeNeu, planbefundAufwandHoechst, planbefundAufwandMonat, PLANBEFUND_GRENZE, hindertVorschlag } from "./einsatz.mjs";
 import { verteilungAufwand, verteilungVorbereiten, verteilungBewerten, nachtZaehlen, nachtAm } from "./verteilung.mjs";
@@ -183,6 +192,8 @@ export function rangVergleich(a, b) {
     const x = a[k], y = b[k];
     if (x === null || y === null || x === undefined || y === undefined) continue;
     if (x !== y) return x - y;
+    /* Fachkraftquote (nur mit wirkender Quote im Rangvektor): nach der Besetzung, vor Muss — bei gleicher Besetzung zählt die geringere Zahl verfehlter Quoten. */
+    if (k === "besetzung" && typeof a.quote === "number" && typeof b.quote === "number" && a.quote !== b.quote) return a.quote - b.quote;
   }
   return 0;
 }
@@ -328,6 +339,34 @@ export function planeVorschlag(m, ym, opt = {}) {
      Stelle (sonst scheiterte der Vorschlag erst bei der Übernahme an der Schutzdurchsetzung, 409 DIENSTART_ARCHIVIERT).
      Nachschlagen (bestehende Einteilungen) bleibt über m.dienstarten. */
   const angeboten = m.dienstarten.filter((x) => !(x && x.archiviert === true));
+  /* Fachkraftquote (Kopf): Dienstarten mit wirkender Quote; leer ⇒ alle Hilfen unten ändern nichts. */
+  const qInfo = fachkraftQuoteDienste(m);
+  const quoteAn = qInfo.size > 0;
+  /** Fehlende Fachkräfte zur Quote an dieser Besetzung (0 ohne wirkende Quote). */
+  const quoteFehlt = (b) => (quoteAn ? fachkraftQuoteLuecke(m, b, qInfo.get(b.da.id)) : 0);
+  /** Offene Stelle: zu wenig Personen, fehlende Qualifikation oder Quote nicht erreicht. */
+  const luckeB = (b) => b.diff < 0 || b.qualFehlt || quoteFehlt(b) > 0;
+  /** Dienste eines Tags, deren Quote nicht erreicht ist. */
+  const quoteAnzahl = (bes) => Object.values(bes).reduce((s, b) => s + (quoteFehlt(b) > 0 ? 1 : 0), 0);
+  /** Lücke eines Tags für den Vergleich der Züge: erst tagesLuecke (Personen, Qualifikation), bei Gleichstand die Zahl der verfehlten Quoten
+      (ganzzahlig, lexikographisch — ein Zug, den die Lücke bisher erlaubte, bleibt erlaubt; die Quote entscheidet nur zwischen Gleichen). */
+  const lueckeTag = quoteAn ? (bes) => tagesLuecke(bes) * 4096 + quoteAnzahl(bes) : tagesLuecke;
+  /** Auswahl für eine offene Stelle (`b`: Besetzung der Stelle): Fachkräfte zuerst, solange sie hinter der Quote der vorgesehenen Besetzung
+      zurückbleiben; fehlt bei voller Kopfzahl nur die Quote, nur Fachkräfte. Die Reihenfolge innerhalb der Gruppen bleibt. */
+  const quoteAuswahl = (b, liste) => {
+    const info = quoteAn ? qInfo.get(b.da.id) : undefined;
+    if (!info) return liste;
+    const fk = b.personen.filter((x) => istFachkraftQuote(m, x, info)).length;
+    const ziel = Math.ceil(Math.max(Number.isFinite(b.soll) ? b.soll : 0, b.anzahl + 1) * info.quote);
+    /* Verlangt die Dienstart ohnehin mindestens so viele Personen mit einer Fachkraft-Qualifikation, wie die Quote braucht (mindestQual), ist die
+       Quote durch die Qualifikation gedeckt: dann keine zweite Bevorzugung (die Reihenfolge der Ersatzsuche und der Qualifikationsschritte bleibt). */
+    const gedeckt = Math.max(0, ...info.quals.map((q) => Number(b.da.mindestQual && b.da.mindestQual[q]) || 0));
+    if (fk >= ziel || (ziel <= gedeckt && !(Math.ceil(b.anzahl * info.quote) > fk))) return liste;
+    const mit = liste.filter((x) => istFachkraftQuote(m, x.person, info));
+    if (b.diff >= 0 && !b.qualFehlt && Math.ceil(b.anzahl * info.quote) > fk) return mit;
+    const dabei = new Set(mit);
+    return mit.length && mit.length < liste.length ? [...mit, ...liste.filter((x) => !dabei.has(x))] : liste;
+  };
 
   /* Aufwand: anmelden VOR der Arbeit. `reserve(n)`: die Nachprüfung eines Stands mit n eigenen Einteilungen (je Einteilung eine
      Einsatzprüfung mit der Besetzung des Tags) und die Besetzung aller Tage. */
@@ -617,7 +656,7 @@ export function planeVorschlag(m, ym, opt = {}) {
     };
     /** Füllt (d, da) wie planeMonat; mit `block` wird die gewählte Person über die folgenden Blocktage fortgesetzt. */
     /* `anteil` (nur Soll-Modus, Kopf): die Stelle gilt in diesem Durchgang als gefüllt, sobald dieser Anteil des Bedarfs besetzt ist. */
-    const zuFuellen = (b, anteil) => (anteil >= 1 ? b.diff < 0 || b.qualFehlt : b.anzahl < Math.ceil(b.soll * anteil - 1e-9));
+    const zuFuellen = (b, anteil) => (anteil >= 1 ? luckeB(b) : b.anzahl < Math.ceil(b.soll * anteil - 1e-9));
     const fuellen = (d, da, block, art, anteil = 1) => {
       /* Höchstens so viele Personen je Stelle und Durchgang (Terminierung; Soll-Modus: auch Bedarf über 12 wird in einem Durchgang gefüllt). */
       let schutz = 0;
@@ -632,7 +671,7 @@ export function planeVorschlag(m, ym, opt = {}) {
         /* Soll-Modus: fehlt nur noch eine Qualifikation (Kopfzahl erreicht), hilft nur, wer eine der fehlenden mitbringt — sonst wüchse die
            Besetzung über den Bedarf, ohne die Lücke zu schließen, und verbrauchte das Soll anderer Tage. */
         const fehlQ = sollModus && b.diff >= 0 && b.qualFehlt ? b.qual.filter((q) => !q.ok).map((q) => q.qid) : null;
-        const moeglich = ersatzVorschlaege(stand, d, da.id, ctx).filter((x) => x.moeglich && (!fehlQ || fehlQ.some((q) => qualGueltig(stand, x.person, q))));
+        const moeglich = quoteAuswahl(b, ersatzVorschlaege(stand, d, da.id, ctx).filter((x) => x.moeglich && (!fehlQ || fehlQ.some((q) => qualGueltig(stand, x.person, q)))));
         const kand = moeglich.filter((x) => darf(x.person.id, d));
         if (!kand.length) {
           if (ctx.vorgabenBudget.ausgeschoepft) gekappt.set(`${d}|${da.id}`, "vorgabe");
@@ -657,6 +696,8 @@ export function planeVorschlag(m, ym, opt = {}) {
           if (eigene.size >= PLANER_EINTEILUNGEN_HOECHST || !leisten(3 * P + 1, eigene.size + 1)) break;
           const bt = besetzung(stand, t)[da.id];
           if (!zuFuellen(bt, anteil)) break;
+          /* Fehlt am Folgetag nur die Quote, setzt eine Person ohne Fachkraft-Qualifikation den Block nicht fort. */
+          if (quoteAn && qInfo.has(da.id) && bt.diff >= 0 && !bt.qualFehlt && !istFachkraftQuote(m, p, qInfo.get(da.id))) break;
           if (!darf(p.id, t) || !einsetzbar(stand, p, t, da, jeP, (k) => leisten(k, eigene.size + 1), pbLeisten(eigene.size + 1))) break;
           if (!setzenOhneVerdraengung(p, t, da, art)) break;
         }
@@ -699,15 +740,17 @@ export function planeVorschlag(m, ym, opt = {}) {
     PB.rest -= pbReserve(r.eigene.size);
     const { durch, gesetz, muss, soll, offenV } = nachpruefen(m, r.stand, [...r.eigene.values()], nachBudget);
     const offen = [];
-    let luecke = 0;
+    let luecke = 0, quoteLuecke = 0;
     for (const d of tage) {
       const bes = besetzung(r.stand, d);
       luecke += tagesLuecke(bes);
+      if (quoteAn) quoteLuecke += quoteAnzahl(bes);
       for (const da of angeboten) {
         const b = bes[da.id];
-        if (b.diff < 0 || b.qualFehlt) {
+        const qf = quoteFehlt(b) > 0;
+        if (b.diff < 0 || b.qualFehlt || qf) {
           const g = r.gekappt.get(`${d}|${da.id}`);
-          offen.push({ datum: d, dienstId: da.id, fehlt: Math.max(0, -b.diff), qualFehlt: b.qualFehlt, ...(g ? { grund: g } : {}) });
+          offen.push({ datum: d, dienstId: da.id, fehlt: Math.max(0, -b.diff), qualFehlt: b.qualFehlt, ...(qf ? { quoteFehlt: true } : {}), ...(g ? { grund: g } : {}) });
         }
       }
     }
@@ -716,7 +759,7 @@ export function planeVorschlag(m, ym, opt = {}) {
     /* Soll ungeprüft (Budget der Vorgaben) = nicht bewertet, nie „erfüllt“. */
     /* Wunsch (WP-I7 Rest): auf demselben fertigen Stand; kein bewertbarer Wunschtag = null, nie „erfüllt“. */
     const wunsch = vw ? wunschBewerten(vw, r.stand) : null;
-    const rang = { gesetz, besetzung: luecke, muss, soll: offenV ? null : soll, verteilung: verteilung && verteilung.bewertet ? verteilung.summe : null,
+    const rang = { gesetz, besetzung: luecke, ...(quoteAn ? { quote: quoteLuecke } : {}), muss, soll: offenV ? null : soll, verteilung: verteilung && verteilung.bewertet ? verteilung.summe : null,
       wunsch: wunsch && wunsch.bewertet ? wunsch.summe : null, stabilitaet: r.eigene.size };
     return { durch, rang, offen, verteilung, wunsch };
   };
@@ -730,7 +773,7 @@ export function planeVorschlag(m, ym, opt = {}) {
     const offeneStellen = () => {
       /* aus den Besetzungen des Aufbaus (gleicher Stand: Speicher, keine neue Arbeit) bzw. nach jedem Zug der zwei geänderten Tage */
       const l = [];
-      for (const d of tage) { const bes = besetzung(stand, d); for (const da of angeboten) { const b = bes[da.id]; if (b.diff < 0 || b.qualFehlt) l.push({ d, da }); } }
+      for (const d of tage) { const bes = besetzung(stand, d); for (const da of angeboten) { const b = bes[da.id]; if (luckeB(b)) l.push({ d, da }); } }
       return l;
     };
     if (!leisten(nTage * P, eigene.size)) return { stand, eigene, jeP, gekappt: r0.gekappt, behalten };
@@ -749,7 +792,7 @@ export function planeVorschlag(m, ym, opt = {}) {
       /* Takt (Soll-Modus): die verschobene Einteilung darf den Überhang der Person nicht vergrößern. */
       const tageJe = sollModus ? eigeneTageJe(eigene) : null;
       if (tageJe && !taktHaelt(tageJe, p.id, S.d, E.datum)) continue;
-      const vorher = tagesLuecke(besetzung(stand, S.d)) + tagesLuecke(besetzung(stand, E.datum));
+      const vorher = lueckeTag(besetzung(stand, S.d)) + lueckeTag(besetzung(stand, E.datum));
       const jeP2 = { ...jeP, [p.id]: jeP[p.id] - 1 };
       let s1 = setze(stand, p.id, E.datum, undefined);
       const schritte = [{ pid: p.id, d: E.datum }];
@@ -762,9 +805,9 @@ export function planeVorschlag(m, ym, opt = {}) {
       jeP2[p.id] += 1;
       let q = null;
       const bE = besetzung(s1, E.datum)[daE.id];
-      if ((bE.diff < 0 || bE.qualFehlt) && eigene.size < PLANER_EINTEILUNGEN_HOECHST) {
-        const kand = ersatzVorschlaege(s1, E.datum, daE.id, ctx).filter((x) => x.moeglich && x.person.id !== p.id && (jeP2[x.person.id] || 0) < hoechst(x.person.id)
-          && (!tageJe || taktHaelt(tageJe, x.person.id, E.datum, undefined)));
+      if (luckeB(bE) && eigene.size < PLANER_EINTEILUNGEN_HOECHST) {
+        const kand = quoteAuswahl(bE, ersatzVorschlaege(s1, E.datum, daE.id, ctx).filter((x) => x.moeglich && x.person.id !== p.id && (jeP2[x.person.id] || 0) < hoechst(x.person.id)
+          && (!tageJe || taktHaelt(tageJe, x.person.id, E.datum, undefined))));
         const qx = kand.find((x) => vorwaerts(s1, x.person, E.datum, daE, lst, undefined, lstP, merkAuf(s1, x.person, E.datum, daE)) === null);
         if (qx) { q = qx.person; s1 = setze(s1, q.id, E.datum, daE.id); schritte.push({ pid: q.id, d: E.datum }); jeP2[q.id] = (jeP2[q.id] || 0) + 1; }
       }
@@ -772,7 +815,7 @@ export function planeVorschlag(m, ym, opt = {}) {
       const schl = new Set([...eigene.keys()].filter((k) => k !== `${p.id}|${E.datum}`));
       schl.add(`${p.id}|${S.d}`); if (q) schl.add(`${q.id}|${E.datum}`);
       const sauber = !verdraengt(bestand, s1, S.d, schl) && !verdraengt(bestand, s1, E.datum, schl);
-      const nachher = tagesLuecke(besetzung(s1, S.d)) + tagesLuecke(besetzung(s1, E.datum));
+      const nachher = lueckeTag(besetzung(s1, S.d)) + lueckeTag(besetzung(s1, E.datum));
       if (sauber && nachher < vorher) {
         stand = s1;
         Object.assign(jeP, jeP2);
@@ -781,7 +824,7 @@ export function planeVorschlag(m, ym, opt = {}) {
         if (q) eigene.set(`${q.id}|${E.datum}`, { personId: q.id, datum: E.datum, dienstId: daE.id, art: "verbessert" });
         behalten++;
         offenL = offenL.filter((x) => x.d !== S.d && x.d !== E.datum);
-        for (const d of [S.d, E.datum]) { const bes = besetzung(stand, d); for (const da of angeboten) { const b = bes[da.id]; if (b.diff < 0 || b.qualFehlt) offenL.push({ d, da }); } }
+        for (const d of [S.d, E.datum]) { const bes = besetzung(stand, d); for (const da of angeboten) { const b = bes[da.id]; if (luckeB(b)) offenL.push({ d, da }); } }
         offenL.sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : m.dienstarten.indexOf(a.da) - m.dienstarten.indexOf(b.da)));
       } else zurueck(s1);
     }
@@ -825,11 +868,14 @@ export function planeVorschlag(m, ym, opt = {}) {
           if (eigene.size >= PLANER_EINTEILUNGEN_HOECHST) { ende = true; break; }
           if (!leisten(besKosten(stand, d) + P, eigene.size + 1)) { ende = true; break; }
           const b = besetzung(stand, d)[da.id];
-          if (!(b.diff < 0 || b.qualFehlt)) break;
+          if (!luckeB(b)) break;
           const fehlQ = b.diff >= 0 && b.qualFehlt ? b.qual.filter((q) => !q.ok).map((q) => q.qid) : null;
           const fehlQAlle = b.qualFehlt ? b.qual.filter((q) => !q.ok).map((q) => q.qid) : [];
           if (!luft && !fehlQAlle.length) break;
-          const zulaessig = ersatzVorschlaege(stand, d, da.id, ctx).filter((x) => x.moeglich && (tageJe.get(x.person.id) || []).length).map((x) => x.person);
+          /* Fehlt bei voller Kopfzahl nur die Quote, übernimmt nur eine Fachkraft die Stelle. */
+          const nurQuote = quoteAn && b.diff >= 0 && !b.qualFehlt && quoteFehlt(b) > 0;
+          const zulaessig = ersatzVorschlaege(stand, d, da.id, ctx).filter((x) => x.moeglich && (tageJe.get(x.person.id) || []).length
+            && (!nurQuote || istFachkraftQuote(m, x.person, qInfo.get(da.id)))).map((x) => x.person);
           /* Zulässige Personen, die nur an ihrer Höchstzahl scheitern und eigene Einteilungen haben. */
           const anGrenze = luft ? zulaessig.filter((x) => !unter(x.id) && (!fehlQ || fehlQ.some((q) => qualGueltig(stand, x, q)))) : [];
           let gefunden = false;
@@ -846,7 +892,7 @@ export function planeVorschlag(m, ym, opt = {}) {
               if (versuche++ >= KETTEN_VERSUCHE) { ende = true; break aussen; }
               /* Kosten des Zugs vorab (wie Umbesetzen): Besetzung beider Tage vorher und nachher, Einsatzprüfungen, Bestandspersonen (4 P). */
               if (!leisten(9 * P + VERSUCHE, eigene.size + 1)) { ende = true; break aussen; }
-              const vorher = tagesLuecke(besetzung(stand, d)) + tagesLuecke(besetzung(stand, E.datum));
+              const vorher = lueckeTag(besetzung(stand, d)) + lueckeTag(besetzung(stand, E.datum));
               const jeP2 = { ...jeP, [p.id]: jeP[p.id] - 1 };
               let s1 = setze(stand, p.id, E.datum, undefined);
               const schritte = [{ pid: p.id, d: E.datum }];
@@ -869,7 +915,7 @@ export function planeVorschlag(m, ym, opt = {}) {
               const schl = new Set([...eigene.keys()].filter((k) => k !== `${p.id}|${E.datum}`));
               schl.add(`${p.id}|${d}`); schl.add(`${q.id}|${E.datum}`);
               const sauber = !verdraengt(bestand, s1, d, schl) && !verdraengt(bestand, s1, E.datum, schl);
-              const nachher = tagesLuecke(besetzung(s1, d)) + tagesLuecke(besetzung(s1, E.datum));
+              const nachher = lueckeTag(besetzung(s1, d)) + lueckeTag(besetzung(s1, E.datum));
               if (!sauber || nachher >= vorher) { zurueck(s1); continue; }
               stand = s1;
               Object.assign(jeP, jeP2);
@@ -904,7 +950,7 @@ export function planeVorschlag(m, ym, opt = {}) {
                   if (!taktHaelt(tageJe, p.id, d, E.datum) || !taktHaelt(tageJe, yp.id, E.datum, d)) continue;
                   if (versuche++ >= KETTEN_VERSUCHE) { ende = true; break tausch; }
                   if (!leisten(13 * P + 1, eigene.size + 1)) { ende = true; break tausch; }
-                  const vorher = tagesLuecke(besetzung(stand, d)) + tagesLuecke(besetzung(stand, E.datum));
+                  const vorher = lueckeTag(besetzung(stand, d)) + lueckeTag(besetzung(stand, E.datum));
                   const jeP2 = { ...jeP, [p.id]: jeP[p.id] - 1, [yp.id]: jeP[yp.id] - 1 };
                   let s1 = setze(setze(stand, p.id, E.datum, undefined), yp.id, d, undefined);
                   const schritte = [{ pid: p.id, d: E.datum }, { pid: yp.id, d }];
@@ -917,7 +963,7 @@ export function planeVorschlag(m, ym, opt = {}) {
                   const schl = new Set([...eigene.keys()].filter((k) => k !== `${p.id}|${E.datum}` && k !== `${yp.id}|${d}`));
                   schl.add(`${p.id}|${d}`); schl.add(`${yp.id}|${E.datum}`);
                   const sauber = !verdraengt(bestand, s1, d, schl) && !verdraengt(bestand, s1, E.datum, schl);
-                  const nachher = tagesLuecke(besetzung(s1, d)) + tagesLuecke(besetzung(s1, E.datum));
+                  const nachher = lueckeTag(besetzung(s1, d)) + lueckeTag(besetzung(s1, E.datum));
                   if (!sauber || nachher >= vorher) { zurueck(s1); continue; }
                   stand = s1;
                   Object.assign(jeP, jeP2);
@@ -937,7 +983,7 @@ export function planeVorschlag(m, ym, opt = {}) {
         }
         if (ende) break;
         /* Stelle jetzt besetzt: ihr Grund entfällt. */
-        if (gekappt.get(`${d}|${da.id}`) === "hoechstzahl") { const b = besetzung(stand, d)[da.id]; if (!(b.diff < 0 || b.qualFehlt)) gekappt.delete(`${d}|${da.id}`); }
+        if (gekappt.get(`${d}|${da.id}`) === "hoechstzahl") { const b = besetzung(stand, d)[da.id]; if (!luckeB(b)) gekappt.delete(`${d}|${da.id}`); }
       }
       if (ende) break;
     }
@@ -983,7 +1029,7 @@ export function planeVorschlag(m, ym, opt = {}) {
           const da = m.dienstarten.find((x) => x.id === E.dienstId), d = E.datum;
           if (!p || !q || !da) continue;
           if (tageJe && !taktHaelt(tageJe, q.id, d, undefined)) continue;   // Takt (Soll-Modus): wer übernimmt, bleibt im Takt
-          const vorher = tagesLuecke(besetzung(stand, d));
+          const vorher = lueckeTag(besetzung(stand, d));
           const jeP2 = { ...jeP, [p.id]: jeP[p.id] - 1 };
           let s1 = setze(stand, p.id, d, undefined);
           const schritte = [{ pid: p.id, d }];
@@ -999,7 +1045,7 @@ export function planeVorschlag(m, ym, opt = {}) {
           nachtAm(stand, vt, d, z2, -1);
           nachtAm(s1, vt, d, z2, 1);
           const e2 = verteilungBewerten(vt, z2);
-          if (!verdraengt(bestand, s1, d, schl) && tagesLuecke(besetzung(s1, d)) <= vorher && e2.bewertet && e2.summe < summe - 1e-9) {
+          if (!verdraengt(bestand, s1, d, schl) && lueckeTag(besetzung(s1, d)) <= vorher && e2.bewertet && e2.summe < summe - 1e-9) {
             stand = s1;
             Object.assign(jeP, jeP2);
             eigene.delete(`${p.id}|${d}`);
@@ -1120,7 +1166,7 @@ export function planeVorschlag(m, ym, opt = {}) {
           if (versuche++ >= zuege) break aussen;
           if (!leisten((E2 ? 13 : 9) * P + 1, eigene.size + 1)) break aussen;
           const tage2 = d2 !== d1 ? [d1, d2] : [d1];
-          const vorher = tage2.reduce((a, t) => a + tagesLuecke(besetzung(stand, t)), 0);
+          const vorher = tage2.reduce((a, t) => a + lueckeTag(besetzung(stand, t)), 0);
           const jeP2 = { ...jeP, [p.id]: jeP[p.id] - 1 };
           let s1 = setze(stand, p.id, d1, undefined);
           const schritte = [{ pid: p.id, d: d1 }];
@@ -1137,7 +1183,7 @@ export function planeVorschlag(m, ym, opt = {}) {
           const schl = new Set([...eigene.keys()].filter((k) => k !== `${p.id}|${d1}` && !(E2 && k === `${q.id}|${d2}`)));
           schl.add(`${q.id}|${d1}`); if (E2) schl.add(`${p.id}|${d2}`);
           const sauber = tage2.every((t) => !verdraengt(bestand, s1, t, schl));
-          const nachher = tage2.reduce((a, t) => a + tagesLuecke(besetzung(s1, t)), 0);
+          const nachher = tage2.reduce((a, t) => a + lueckeTag(besetzung(s1, t)), 0);
           if (!sauber || nachher > vorher) { zurueck(s1); continue; }
           /* Echte Bewertung des neuen Stands (nicht die rechnerische Vorabbewertung). */
           let z3 = zaehl, v3 = vSum;
@@ -1246,6 +1292,17 @@ export function planeVorschlag(m, ym, opt = {}) {
   const ursBudget = budgetNeu(), ursVorgaben = neuesVorgabenBudget(vorgabenAufwand, { aggregate: o.aggregate === true });
   const offenMitUrsache = bewertung.offen.map((/** @type {any} */ x) => {
     if (x.grund) return x;
+    /* Fachkraftquote: fehlt bei voller Kopfzahl nur sie, gibt es keine Ursache der Regelprüfung (die Stelle ist „besetzt“). Grund: die Höchstzahl,
+       wenn jede zulässige Fachkraft sie erreicht hat (Soll-Modus, wie unten), sonst die Quote selbst. */
+    if (x.quoteFehlt === true && !x.fehlt && !x.qualFehlt) {
+      if (sollModus && Number.isInteger(ursBudget.rest) && ursBudget.rest >= P) {
+        ursBudget.rest -= P;
+        const info = qInfo.get(x.dienstId);
+        const frei = info ? ersatzVorschlaege(ergebnis.stand, x.datum, x.dienstId, { ...ctx, vorgabenBudget: ursVorgaben }).filter((k) => k.moeglich && istFachkraftQuote(m, k.person, info)) : [];
+        if (frei.length && frei.every((k) => (ergebnis.jeP[k.person.id] || 0) >= hoechst(k.person.id))) return { ...x, grund: "hoechstzahl" };
+      }
+      return { ...x, grund: "fachkraftquote" };
+    }
     /** @type {any} */
     const r = lueckenUrsache(ergebnis.stand, x.datum, x.dienstId, { budget: ursBudget, vorgabenBudget: ursVorgaben, nurSchichtdienst: true });
     if (!r || r.ok === false) return { ...x, ursache: "unvollstaendig", regeln: [] };
