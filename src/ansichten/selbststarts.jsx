@@ -8,6 +8,7 @@ import { C } from "../farben.js";
 import { NUM } from "../ui/thema.js";
 import { zahl } from "../lib/format.js";
 import { fKurz } from "../lib/datum.js";
+import { RaumZugaenge } from "../komponenten/raum-zugaenge.jsx";
 import { LohnfreigabeFreigaben } from "./lohnfreigabe-freigaben.jsx";
 import { VertragsdatenKarte, RegelregisterKarte } from "./lohnfreigabe-freigaben.jsx";
 import { Identitaetsklaerung } from "./lohnfreigabe-freigaben.jsx";
@@ -199,6 +200,7 @@ export function Selbststarts({ db, akt }) {
                         {loescht === s.raum ? "Wird gelöscht …" : "Datenraum löschen"}</Btn>
                     </div>
                   </div>
+                  <RaumZugaenge raum={s.raum} />
                 </div>);
             })}
           </Card>)}
