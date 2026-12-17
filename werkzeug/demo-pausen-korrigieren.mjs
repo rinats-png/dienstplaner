@@ -22,7 +22,7 @@
    Mit Codes statt der offenen Zugänge:
      … --code-datei <Datei>      eine Zeile je Zugangscode, „#“ Kommentar; Datei nur für den Eigentümer lesbar (chmod 600)
      … --code-eingabe            Codes verdeckt am Terminal eingeben (leere Zeile beendet)
-   Weitere Angaben: --sicherung <Ordner> (Vorgabe ~/.local/share/centric-vertraulich/demo-pausen-sicherung)
+   Weitere Angaben: --sicherung <Ordner> (Vorgabe ~/.local/share/centric-demo-sicherung; Ordner 700, Dateien 600)
 
    Verhalten:
    - Je Dienstart (ohne Rufbereitschaft) wird die kleinste Pause aus 0/30/45/60 min gesetzt, die pauseGenuegt (dieselbe
@@ -104,7 +104,7 @@ export function basisPruefen(roh) {
 /** @param {string[]} argv */
 export function argumente(argv) {
   const a = { basis: null, raum: VORGABE_RAUM, ja: false, codeDatei: null, codeEingabe: false,
-    sicherung: path.join(os.homedir(), ".local", "share", "centric-vertraulich", "demo-pausen-sicherung"), hilfe: false };
+    sicherung: path.join(os.homedir(), ".local", "share", "centric-demo-sicherung"), hilfe: false };
   const wert = (i, name) => {
     if (i + 1 >= argv.length || String(argv[i + 1]).startsWith("--")) throw new Aufruffehler(`${name} braucht einen Wert.`);
     return argv[i + 1];
