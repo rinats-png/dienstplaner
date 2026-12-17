@@ -3203,6 +3203,23 @@ export function planVergleich(m, ym) {
     entfall: zeilen.filter((z) => z.richtung === "entfall").length,
     wechsel: zeilen.filter((z) => z.richtung === "wechsel").length };
 }
+/** Wie viele Monate vor dem laufenden ein Planstand (Abbild zur Freigabe) liegen bleibt. Der Vergleich „Was hat sich seit der Freigabe geändert?“
+    gilt dem laufenden und den kommenden Monaten und dem einen davor, der noch korrigiert wird; ältere Stände sind nie wieder gefragt. */
+export const PLANSTAND_MONATE_ZURUECK = 3;
+/**
+ * Begrenzt die Planstände auf die Monate, die noch gebraucht werden: der neu freigegebene Monat und alle ab (heutiger Monat − PLANSTAND_MONATE_ZURUECK).
+ * Ohne das wächst `planstaende` je Freigabe um ein Abbild (bei 200 Personen rund 51 KB) und ist nach rund 20 Monaten größer als das Kernfeld im
+ * Teilweg (1 MB, TEILE_ZU_GROSS): Dann ließe sich kein Plan mehr freigeben. Rein; die Eingabe bleibt unverändert.
+ * @param {Record<string, any> | undefined} stand @param {string} ymNeu "JJJJ-MM" @param {string} heuteTag "JJJJ-MM-TT" @param {number} [zurueck]
+ */
+export function planstaendeBegrenzen(stand, ymNeu, heuteTag, zurueck = PLANSTAND_MONATE_ZURUECK) {
+  const quelle = stand && typeof stand === "object" && !Array.isArray(stand) ? stand : {};
+  const [j, mo] = String(heuteTag).slice(0, 7).split("-").map(Number);
+  if (!Number.isInteger(j) || !Number.isInteger(mo)) return { ...quelle };
+  const n = j * 12 + (mo - 1) - zurueck;
+  const grenze = `${String(Math.floor(n / 12)).padStart(4, "0")}-${String((n % 12) + 1).padStart(2, "0")}`;
+  return Object.fromEntries(Object.entries(quelle).filter(([ym]) => ym === ymNeu || ym >= grenze));
+}
 /** Abbild der Abweichungen zum Freigabezeitpunkt — Grundlage des Vergleichs. */
 export function planAbbild(m, ym) {
   const out = {};
