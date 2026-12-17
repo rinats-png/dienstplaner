@@ -19,6 +19,13 @@
 // 6 → 4, Pflege mit Schichtfolge 100 → 98, Klinik mit Schichtfolge 140 → 137 (Stellen ohne Qualifikation 8 → 7), Klinik ohne Schichtfolge
 // Stellen ohne Qualifikation 2 → 0. Ohne Schichtfolge ist damit überall die Grenze der Kapazität erreicht (Pflege 766 − 668 = 98,
 // Klinik 963 − 834 = 129, Sicherheit 445 − 441 = 4): mehr geht nur mit mehr Personal oder mehr zugelassener Mehrarbeit.
+// Stand 17.12.2026 (Monatssoll nach Schichtmodell, monatssoll.mjs; Mehrarbeit je Betrieb, planer-mehrarbeit.mjs — ohne Einstellung 3 wie
+// zuvor): Lauf „soll“ mit Schichtfolge Sicherheit 86 → 0, Pflege 178 → 98, Klinik 224 → 136 (vorher 137); ohne Schichtfolge unverändert.
+// Lauf „umsetzen“ (Lage „folge“; planer-umsetzen.mjs, nur Vorschlag): Umsetzungen vom überbesetzten in den unterbesetzten Dienst
+// desselben Tags im Bestand — Zahl, fehlende und überzählige Besetzungen vorher → mit allen Umsetzungen, und was der Lauf „soll“ danach
+// noch offen lässt: Pflege 14 Umsetzungen (fehlt 178 → 164, über Bedarf 23 → 9; danach Lauf „soll“ 84 statt 98 offen), Klinik 27
+// (224 → 197, 41 → 14; danach 109 statt 136), Sicherheit 4 (86 → 82, 4 → 0; danach 4 statt 0 offen — eine Umsetzung bewertet nur die
+// Besetzung ihres Tags, nicht den späteren Planvorschlag; deshalb entscheidet die Planung je Zeile).
 // Lage „gross“ (nur Lauf „soll“): der Klinikbetrieb ohne Schichtfolge mit doppelter und dreifacher Größe (Personen und Bedarf). Zeigt, wie
 // weit ein Lauf mit den beiden Budgets kommt (Aufwand in Personenprüfungen, Planbefunde in Personentagen): gesetzte Einteilungen, Stellen
 // mit Grund „aufwand“, Verbrauch beider Budgets. Vergleichswerte vor den Zwischenergebnissen (inkrementelle Rechnung, planer.mjs Kopf):
@@ -28,6 +35,7 @@
 // (Dienste in Folge, Nachtfolge, freie Sonntage, Ersatzruhe) — diese führt der Ausfall-Vorschlag seit der Folgeprüfung nicht mehr als „direkt“.
 import { baueMandant } from "../src/lib/fachlogik.js";
 import { planeVorschlag, zufallAus } from "../server/lib/engine/planer.mjs";
+import { umsetzungenVorschlagen } from "../server/lib/engine/planer-umsetzen.mjs";
 import { besetzung, personTag, sollStunden, istStunden } from "../server/lib/engine/plan.mjs";
 import { ersatzKandidaten } from "../server/lib/engine/ersatzfakten.mjs";
 import { folgeHinderung } from "../server/lib/intelligence/funktionen/ausfallvorschlag.mjs";
@@ -169,6 +177,16 @@ if (istHauptmodul) {
       zeilen.push({ betrieb: art, lage: frei ? "frei" : "folge", lauf, personen: m.personen.length, ...rest });
     }
     if (!frei && planSoll && planSoll.status === "ok") zeilen.push({ betrieb: art, lage: "folge", lauf: "ausfall", ...ausfallKennzahlen(betrieb, MESS_YM, planSoll.abweichungen) });
+    if (!frei) {
+      /* Umsetzungen im Bestand (nur Vorschlag) und der Lauf „soll“ auf dem Stand mit allen Umsetzungen. */
+      const m = synthetischerBetrieb(/** @type {any} */ (art), {});
+      const u = umsetzungenVorschlagen(m, MESS_YM, { heute: MESS_HEUTE });
+      const mitU = { ...m, abweichungen: { ...m.abweichungen } };
+      for (const v of u.vorschlaege) mitU.abweichungen[`${v.personId}|${v.datum}`] = v.nachDienstId;
+      const q = planqualitaet(mitU, MESS_YM, { sollOrientiert: true });
+      zeilen.push({ betrieb: art, lage: "folge", lauf: "umsetzen", umsetzungen: u.vorschlaege.length, fehltVorher: u.fehltVorher, fehltNachher: u.fehltNachher, ueberVorher: u.ueberVorher, ueberNachher: u.ueberNachher,
+        unvollstaendig: u.unvollstaendig, danachSoll: q.nachher ? { fehlt: q.nachher.fehlt, qual: q.nachher.qual, ueber: q.nachher.ueber, gesetzt: q.gesetzt } : null });
+    }
   }
   for (const faktor of [1, 2, 3]) {
     const m = synthetischerBetrieb("klinik", { frei: true, faktor });
@@ -178,6 +196,7 @@ if (istHauptmodul) {
   if (json) console.log(JSON.stringify(zeilen, null, 1));
   else for (const z of zeilen) {
     if (z.lauf === "ausfall") { console.log(`${z.betrieb.padEnd(10)} folge ausfall | Ausfälle ${z.ausfaelle}, mit direktem Kandidaten ${z.mitDirektemKandidaten}, am Tag zulässig ${z.zulaessigAmTag}, davon Folgeverstoß ${z.davonFolgeverstoss}, nur Kandidaten mit Folgeverstoß ${z.ohneKandidatNachFolgepruefung}`); continue; }
+    if (z.lauf === "umsetzen") { console.log(`${z.betrieb.padEnd(10)} folge umsetzen | Umsetzungen ${z.umsetzungen}${z.unvollstaendig ? " (unvollständig)" : ""} | fehlt ${z.fehltVorher} -> ${z.fehltNachher} | ueber ${z.ueberVorher} -> ${z.ueberNachher} | danach Lauf soll: fehlt ${z.danachSoll ? z.danachSoll.fehlt : "-"}, qual ${z.danachSoll ? z.danachSoll.qual : "-"}, ueber ${z.danachSoll ? z.danachSoll.ueber : "-"}, gesetzt ${z.danachSoll ? z.danachSoll.gesetzt : "-"}`); continue; }
     const n = z.nachher;
     if (z.lage === "gross") { const a = z.aufwand || {}, pb = a.planbefund || {}; console.log(`${z.betrieb.padEnd(10)} gross ${z.lauf}   | Personen im Betrieb ${z.personen} | Bedarf ${z.vorher.bedarf}, fehlt ${z.vorher.fehlt} -> ${n ? n.fehlt : "-"} | gesetzt ${z.gesetzt} | Stellen mit Grund aufwand ${z.gruende.aufwand || 0} | Aufwand ${a.verbraucht}/${a.grenze} | Planbefunde ${pb.verbraucht}/${pb.grenze} | ${z.ms} ms`); continue; }
     console.log(`${z.betrieb.padEnd(10)} ${z.lage.padEnd(5)} ${z.lauf} | Bedarf ${z.vorher.bedarf}, fehlt ${z.vorher.fehlt} -> ${n ? n.fehlt : "-"} | qual ${z.vorher.qual} -> ${n ? n.qual : "-"} | leer ${z.vorher.leer} -> ${n ? n.leer : "-"} | max ${n ? n.max : "-"} | ueber ${z.vorher.ueber} -> ${n ? n.ueber : "-"} | gesetzt ${z.gesetzt} | ueberSollH ${z.ueberSollH} (Teilzeit ${z.tzUeberH}) | ${z.ms} ms | ${JSON.stringify(z.gruende)}${z.kapazitaet ? ` | Kapazität: fehlt vorher ${z.kapazitaet.fehltVorher}, bis Soll ${z.kapazitaet.bisSoll}, höchstens ${z.kapazitaet.hoechstens}` : ""}`);

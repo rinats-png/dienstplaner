@@ -28,6 +28,7 @@ import { dow } from "../regelwerk.js";
 import { planerRechte, planerZustand, vorschlagErstellenGrund, verbessernZeilen, verbessernZeilenText, verbessernWirkungText, verbessernNichtBewertetTexte, verbessernWarnungAnzeige,
   andererMonatHinweis, planerLaufText, VORSCHLAG_FEHLER } from "../lib/planer-oberflaeche.js";
 import * as SP from "../speicher.js";
+import { PlanerUmsetzungen } from "./planer-umsetzungen.jsx";
 
 /** Ereignis, mit dem eine andere Fläche diese Ansicht öffnet. */
 export const VERBESSERN_OEFFNEN = "centric:verbessern-oeffnen";
@@ -193,7 +194,7 @@ export function PlanerVerbessernAnsicht({ ym, offen = false, onOffen = () => {},
   rueckListe = { zustand: "laden", eintraege: [], text: "" }, rueck = null, status = null, ansageArt = null, ergebnisRef = null, rueckRef = null, lauf = null,
   onErstellen = () => {}, onToggle = () => {}, onAlle = () => {}, onKeine = () => {}, onPruefen = () => {}, onNbBestaetigt = () => {}, onBestaetigen = () => {},
   onAblehnen = () => {}, onVerwerfen = () => {}, onListeNeu = () => {}, onRueckPruefen = () => {}, onRueckBestaetigen = () => {}, onRueckAbbrechen = () => {},
-  onBerechnungAbbrechen = () => {} }) {
+  onBerechnungAbbrechen = () => {}, zusatz = null }) {
   const T = VERBESSERN_TEXTE;
   const monat = `${ym.slice(5, 7)}/${ym.slice(0, 4)}`;
   const gewaehlt = new Set(auswahl);
@@ -222,6 +223,9 @@ export function PlanerVerbessernAnsicht({ ym, offen = false, onOffen = () => {},
           {erstellenGrund && <p>{erstellenGrund}</p>}
           {lauf && <p role="status" data-testid="planer-verbessern-lauf">{lauf}{" "}<Btn size="sm" kind="quiet" onClick={onBerechnungAbbrechen}>{T.berechnungAbbrechen}</Btn></p>}
         </section>
+
+        {/* `zusatz`: der Abschnitt „Umsetzungen im bestehenden Plan“ (planer-umsetzungen.jsx; nur Vorschlag, eigener Zustand). */}
+        {zusatz}
 
         {liste && <section aria-label={T.liste}>
           <p><strong>{listeSatz}</strong>{" "}{liste.zaehler}</p>
@@ -480,5 +484,6 @@ export function PlanerVerbessern({ m, ym, sitz, akt, startOffen = false, freigeg
     ansageArt={ansageArt} ergebnisRef={ergebnisKopf} rueckRef={rueckKopf} lauf={lauf} onBerechnungAbbrechen={abbrechenHier}
     onErstellen={erstellen} onToggle={umschalten} onAlle={() => waehle(zeilen.map((x) => x.index))} onKeine={() => waehle([])} onPruefen={pruefen}
     onNbBestaetigt={setNbBestaetigt} onBestaetigen={bestaetigen} onAblehnen={ablehnen} onVerwerfen={() => { verwerfen(); setStatus(null); setAnsageArt(null); }}
-    onListeNeu={() => ladeListe(ym)} onRueckPruefen={rueckPruefen} onRueckBestaetigen={rueckBestaetigen} onRueckAbbrechen={() => setRueck(null)} />;
+    onListeNeu={() => ladeListe(ym)} onRueckPruefen={rueckPruefen} onRueckBestaetigen={rueckBestaetigen} onRueckAbbrechen={() => setRueck(null)}
+    zusatz={<PlanerUmsetzungen m={m} ym={ym} akt={akt} gesperrtGrund={vorschlagErstellenGrund(z)} />} />;
 }

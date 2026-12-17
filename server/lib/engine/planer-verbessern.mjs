@@ -299,7 +299,7 @@ function musterregelWirktBeimEntfernen(m, par) {
  * wenn sie d bzw. p sicher nicht treffen (gültig ab/bis, Ausnahmen, Geltung Personen/Einheit); sonst gilt die Vorgabe als wirkend.
  * @returns {{ muss: boolean, soll: boolean }}
  */
-function entfernenVorgaben(m, p, d) {
+export function entfernenVorgaben(m, p, d) {
   /* Zählregel und Musterregel: siehe oben; Blockregel immer. */
   let muss = false, soll = false;
   for (const v of aktiveVorgaben(m.vorgaben)) {
@@ -326,7 +326,7 @@ function monateUm(d) {
   return l;
 }
 /** B6: Entfernen der Einteilung von p darf in keiner Monatsansicht um d eine Ersatzruhe-Lücke erzeugen (Zuordnung verschiebt sich). */
-function ersatzruheEntfernenOk(vorher, nachher, p, d) {
+export function ersatzruheEntfernenOk(vorher, nachher, p, d) {
   const aV = sonntagsArbeit(vorher, p), aN = sonntagsArbeit(nachher, p);
   for (const [f, l] of monateUm(d)) {
     const alt = new Set(ersatzruheBefunde(vorher, p, f, l, aV).map((b) => b.datum));
