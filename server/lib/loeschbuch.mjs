@@ -872,7 +872,7 @@ async function anwenden(store, b, raum) {
 /**
  * Beim Serverstart (nach den Widerrufbüchern): jeden Raum der Ablage und die Konten freigeben bzw. bereinigen. Wirft
  * nie; nicht freigegebene Räume bleiben gesperrt (GET 503), bis das Buch prüfbar ist oder eine Ausnahme gilt.
- * @param {any} store @returns {Promise<{an: boolean, raeume: number, angewandt: number, gesperrt: number}>}
+ * @param {any} store @returns {Promise<{an: boolean, raeume: number, angewandt: number, gesperrt: number, marken?: {entfernt?: number, grund?: string}}>}
  */
 export async function loeschbuchStart(store) {
   if (!loeschbuchAn()) return { an: false, raeume: 0, angewandt: 0, gesperrt: 0 };
@@ -880,12 +880,14 @@ export async function loeschbuchStart(store) {
   try {
     raeume = [...new Set((await store.list({ prefix: "kern:" })).blobs.map((x) => String(x.key).slice(5)))];
   } catch { return { an: true, raeume: 0, angewandt: 0, gesperrt: 1 }; }
+  /* Erster Start mit eingeschaltetem Buch: die Marken der Ablage einmal verwerfen (siehe markenErsteinschaltung). */
+  const marken = await markenErsteinschaltung(store).catch(() => ({ grund: "fehler" }));
   let angewandt = 0, gesperrt = 0;
   for (const raum of [OHNE_RAUM, ...raeume]) {
     const r = await raumFreigabe(store, raum);
     if (r.frei) angewandt += r.angewandt; else gesperrt++;
   }
-  return { an: true, raeume: raeume.length, angewandt, gesperrt };
+  return { an: true, raeume: raeume.length, angewandt, gesperrt, marken };
 }
 
 /** Für Prüfungen: Speicher zurücksetzen. */
@@ -893,3 +895,124 @@ export function loeschbuchVergessen() { zwischen = null; lage.unklar = false; la
 
 /** Gibt es die Datei? (Werkzeug) */
 export async function loeschbuchDa(verz) { try { await stat(path.join(verz, LOESCHBUCH_DATEI)); return true; } catch { return false; } }
+
+/* --------------------------------------------------------------------------
+   Stand-Marken: Befund und Reparatur (Werkzeug werkzeug/loeschbuch-marken.mjs)
+
+   Eine Marke `loeschbuch:stand:<raum>` sagt der Freigabe, wie viele Einträge des Raums die Ablage schon kennt. Fehlt sie, gilt der
+   Raum als „noch nie angewandt“: die nächste Freigabe wendet alle Einträge idempotent an und legt die Marke neu an. Marken, die
+   vor der Korrektur P0 (Marke nur hochzählen, wenn vorhanden und passend) entstanden sind, können dagegen ein „vollständig
+   angewandt“ behaupten, das die Ablage nicht trägt. Vor dem ersten Einschalten werden darum alle Marken entfernt; der Start
+   baut sie mit dem Anwenden neu auf. Das Entfernen ist nur zulässig, wenn Buch und Anker in Ordnung sind und keine Marke
+   auffällt (länger als das Buch, fremdes Buch, beschädigt): das sind Befunde einer gekürzten oder ersetzten Datei, die der
+   Betreiber klären muss (INCIDENT-RUNBOOK §17) und die ein Entfernen der Marke stumm überdecken würde.
+   -------------------------------------------------------------------------- */
+
+export const LOESCHBUCH_STAND_PRAEFIX = "loeschbuch:stand:";
+const MARKE_AUFFAELLIG = ["kuerzer", "fremd", "beschaedigt"];
+
+/**
+ * Nur lesend: Zustand von Buch, Anker und Marken und die Vorhersage, wie viele Räume ein Start mit CENTRIC_LOESCHBUCH=true
+ * nicht freigäbe. Schreibt nichts (legt auch kein Buch an).
+ * @param {any} store @param {{pfeffer?: string}} [o]
+ * @returns {Promise<{buch: {ok: boolean, grund?: string, eintraege: number}, raeume: number,
+ *   marken: Array<{raum: string, status: "ok"|"alt"|"kuerzer"|"fremd"|"beschaedigt", n?: number, id?: string}>,
+ *   ohneMarke: number, auffaellig: number, raumGeloescht: string[], gesperrtVorhersage: number}>}
+ */
+export async function markenBefund(store, { pfeffer } = {}) {
+  const verz = await verzeichnis();
+  /** @type {any} */ let b = null;
+  /** @type {string|undefined} */ let grund;
+  try { b = await loeschbuchLesen(verz, { pfeffer }); } catch { grund = "buch"; }
+  /** @type {any} */ let anker = null;
+  try { anker = await ankerLesen(store); } catch { grund = grund || "anker"; }
+  if (!grund) {
+    if (!b && anker) grund = "buch-fehlt";
+    else if (b && anker && !b.ids.includes(anker.id)) grund = "buch-fremd";
+  }
+  const raeume = [...new Set((await store.list({ prefix: "kern:" })).blobs.map((x) => String(x.key).slice(5)))];
+  const alle = [OHNE_RAUM, ...raeume];
+  /** @type {Array<{raum: string, status: "ok"|"alt"|"kuerzer"|"fremd"|"beschaedigt", n?: number, id?: string}>} */
+  const marken = [];
+  for (const x of (await store.list({ prefix: LOESCHBUCH_STAND_PRAEFIX })).blobs) {
+    const raum = String(x.key).slice(LOESCHBUCH_STAND_PRAEFIX.length);
+    let s = null;
+    try { s = await store.get(x.key, { type: "json" }); } catch { /* beschädigt */ }
+    if (!istMap(s) || !ID_FORM.test(s.id) || !Number.isInteger(s.n) || s.n < 0) { marken.push({ raum, status: "beschaedigt" }); continue; }
+    /** @type {"ok"|"alt"|"kuerzer"|"fremd"} */ let status = "ok";
+    if (b) {
+      if (!b.ids.includes(s.id)) status = "fremd";
+      else if (s.id === b.id && s.n > eintraegeDesRaums(b, raum, pfeffer).length) status = "kuerzer";
+      else if (s.id !== b.id) status = "alt";
+    }
+    marken.push({ raum, status, n: s.n, id: s.id });
+  }
+  const auffaellig = marken.filter((m) => MARKE_AUFFAELLIG.includes(m.status));
+  const raumGeloescht = b ? raeume.filter((r) => eintraegeDesRaums(b, r, pfeffer).some((e) => e.art === "raum")) : [];
+  const gesperrt = grund ? alle.length
+    : new Set([...raumGeloescht, ...auffaellig.map((m) => m.raum)].filter((r) => alle.includes(r))).size;
+  return { buch: { ok: !grund, ...(grund ? { grund } : {}), eintraege: b ? b.eintraege.length : 0 }, raeume: raeume.length, marken,
+    ohneMarke: alle.filter((r) => !marken.some((m) => m.raum === r)).length, auffaellig: auffaellig.length, raumGeloescht,
+    gesperrtVorhersage: gesperrt };
+}
+
+/**
+ * Alle Stand-Marken entfernen (nur bei gestopptem Dienst; Aufruf über das Werkzeug). Nichts geschieht, wenn Buch oder Anker
+ * nicht in Ordnung sind oder eine Marke auffällt. Die entfernten Marken werden zurückgegeben (Rückweg: markenZurueck).
+ * @param {any} store @param {{pfeffer?: string}} [o]
+ * @returns {Promise<{ok: true, entfernt: number, vorher: Array<{raum: string, id: string, n: number}>}|{ok: false, grund: string}>}
+ */
+export function markenEntfernen(store, { pfeffer } = {}) {
+  return nacheinander(async () => {
+    const bf = await markenBefund(store, { pfeffer });
+    if (!bf.buch.ok) return { ok: /** @type {const} */ (false), grund: bf.buch.grund || "buch" };
+    if (bf.auffaellig) return { ok: /** @type {const} */ (false), grund: "marken-auffaellig" };
+    const vorher = bf.marken.map((m) => ({ raum: m.raum, id: /** @type {string} */ (m.id), n: /** @type {number} */ (m.n) }));
+    for (const m of bf.marken) await store.delete(LOESCHBUCH_STAND(m.raum));
+    zwischen = null;
+    return { ok: /** @type {const} */ (true), entfernt: vorher.length, vorher };
+  });
+}
+
+/**
+ * Rückweg von markenEntfernen: die gesicherten Marken wieder anlegen — nur für Räume, die noch keine Marke haben (eine neu
+ * aufgebaute Marke wird nie überschrieben). Ungültige Einträge brechen ab, bevor etwas geschrieben wird.
+ * @param {any} store @param {unknown} vorher @returns {Promise<{ok: true, angelegt: number}|{ok: false, grund: string}>}
+ */
+export function markenZurueck(store, vorher) {
+  return nacheinander(async () => {
+    if (!Array.isArray(vorher)) return { ok: /** @type {const} */ (false), grund: "form" };
+    for (const m of vorher)
+      if (!istMap(m) || typeof m.raum !== "string" || !m.raum || !ID_FORM.test(m.id) || !Number.isInteger(m.n) || m.n < 0)
+        return { ok: /** @type {const} */ (false), grund: "form" };
+    let angelegt = 0;
+    for (const m of vorher) {
+      if (await store.get(LOESCHBUCH_STAND(m.raum), { type: "json" }).catch(() => null)) continue;
+      await store.setJSON(LOESCHBUCH_STAND(m.raum), { id: m.id, n: m.n });
+      angelegt++;
+    }
+    zwischen = null;
+    return { ok: /** @type {const} */ (true), angelegt };
+  });
+}
+
+/** Die Ablage trägt, dass die Marken seit der Korrektur P0 einmal neu aufgebaut wurden (Schlüssel `loeschbuch:marken-neu`). */
+export const LOESCHBUCH_MARKEN_NEU = "loeschbuch:marken-neu";
+
+/**
+ * Erster Start mit eingeschaltetem Buch (aus loeschbuchStart): Fehlt der Vermerk der Ablage, werden alle Stand-Marken
+ * einmal entfernt (nur bei gesundem Buch und ohne auffällige Marke, sonst nichts) — die Freigaben unmittelbar danach wenden
+ * das Buch auf jeden Raum idempotent an und bauen die Marken neu auf. Danach wird der Vermerk geschrieben; er steht in der
+ * Ablage wie die Marken: Kommt eine Ablage aus der Zeit davor zurück, kommen Marken und fehlender Vermerk gemeinsam zurück und die
+ * Bereinigung läuft erneut (harmlos). Marken, die der Stand ab P0 schrieb, sind nie zu hoch; dieser Schritt räumt nur die
+ * Marken älterer Stände. Dasselbe von Hand: werkzeug/loeschbuch-marken.mjs.
+ * @param {any} store
+ * @returns {Promise<{entfernt?: number, grund?: string}>} `{}`: schon geschehen
+ */
+export async function markenErsteinschaltung(store) {
+  if (await store.get(LOESCHBUCH_MARKEN_NEU, { type: "json" }).catch(() => null)) return {};
+  const r = await markenEntfernen(store);
+  if (r.ok !== true) return { grund: r.grund };
+  await store.setJSON(LOESCHBUCH_MARKEN_NEU, { fassung: 1 });
+  return { entfernt: r.entfernt };
+}

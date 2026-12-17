@@ -302,6 +302,7 @@ Gilt nur mit `CENTRIC_LOESCHBUCH=true` (Vorgabe aus; dann gibt es diese Antwort 
 - **Sofort:** Nichts löschen, nichts von Hand ändern, den Raum nicht „durchwinken“. Die Sperre ist gewollt (fail-closed): Lieber ein
   Betrieb ohne Zugriff als eine Auslieferung gelöschter Personendaten. Keine Ausnahme setzen, bevor der Grund klar ist. Den Betrieb kurz
   informieren (Störung, keine Datenverluste).
+- **Browser:** Bei Wartezeit 2 Sekunden (eben angewandte Löschungen) wiederholt der Browser das Lesen selbst (höchstens zweimal); bei 300 Sekunden nicht, die Person sieht den Satz des Servers. Die Marken der Ablage prüft lesend `werkzeug/loeschbuch-marken.mjs --pruefen` (BETRIEBSHANDBUCH §5.4 Regel 6); es nennt auffällige Marken und sagt die Zahl gesperrter Räume voraus.
 - **Diagnose (nur lesend):**
   1. Neustartprotokoll und aktuelle Protokollzeilen ansehen: `docker compose logs --since 2h centric-dp-web | grep -i "Löschbuch"`.
   2. Liegt die Datei? `ls -l zustand/loeschungen.json` (auf dem Host das Verzeichnis `zustand/` der Anwendung). Fehlt sie oder ist sie 0 Byte groß: Grund „Buch“.
