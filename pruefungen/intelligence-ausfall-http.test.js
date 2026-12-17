@@ -7,7 +7,7 @@
    Mandantentrennung, Sicht der Rolle, Ausschluss offener Krankmeldungsfälle, Rumpf- und Häufigkeitsgrenzen.
 
    Zugesagt (Auftrag WP-I20 Rest):
-   A1  Konstante AUSFALL_AN aus (Vorgabe, nicht über die Umgebung schaltbar; nur der Parameter `an` der Prüfungen): 404 an beiden Wegen,
+   A1  Konstante AUSFALL_AN an (seit 17.12.2026; nicht über die Umgebung schaltbar; nur der Parameter `an` der Prüfungen schaltet sie aus): dann 404 an beiden Wegen,
        vor Sitzung und Rumpf.
    A2  Betrieb ohne Freigabe der Funktion F3 (Hauptschalter, Pause, Frage, Schalter): status verfuegbar false, sonst 404.
    A3  Rollen: nur Leitung und Planung; Beschäftigte, Schichtverantwortung, Betriebsrat, Betreiber, Kunde, Demo, Zugänge ohne Person 403;
@@ -143,19 +143,27 @@ afterAll(async () => { await rm(wurzel, { recursive: true, force: true }); });
 beforeEach(() => { an = true; });
 afterEach(() => { an = true; delete process.env.CENTRIC_KI_MODUS; });
 
-describe("A1 Konstante aus (Vorgabe)", () => {
-  it("die Konstante steht im Code auf false; der Weg ist abgeschaltet (config.aktiv) und der Standard-Handler antwortet 404, auch mit Umgebung und Sitzung", async () => {
-    expect(modul.AUSFALL_AN).toBe(false);
-    expect(modul.config.aktiv()).toBe(false);
+describe("A1 Konstante (Sollwert an seit 17.12.2026)", () => {
+  it("die Konstante steht im Code auf true; der Weg ist eingehängt (config.aktiv); mit dem Parameter `an` = false (Prüfung) antworten beide Wege 404, auch mit Umgebung und Sitzung", async () => {
+    expect(modul.AUSFALL_AN).toBe(true);
+    expect(modul.config.aktiv()).toBe(true);
     process.env.CENTRIC_KI_MODUS = "an";
     for (const [pfad, methode] of [["/api/ausfallvorschlag/status", "GET"], ["/api/ausfallvorschlag", "POST"]]) {
-      const a = await modul.default(new Request(`http://${WIRT}${pfad}`, { method: methode, headers: { host: WIRT, origin: `http://${WIRT}`, authorization: `Bearer ${T.lt}`, "content-type": "application/json" },
-        ...(methode === "GET" ? {} : { body: JSON.stringify(AUSFALL) }) }));
+      const a = await modul.ausfallvorschlagBehandeln(new Request(`http://${WIRT}${pfad}`, { method: methode, headers: { host: WIRT, origin: `http://${WIRT}`, authorization: `Bearer ${T.lt}`, "content-type": "application/json" },
+        ...(methode === "GET" ? {} : { body: JSON.stringify(AUSFALL) }) }), false);
       expect(a.status, pfad).toBe(404);
     }
   });
+  it("der Standard-Handler (Konstante an) bedient den Weg: ohne Sitzung 401, mit Leitung und freigegebenem Betrieb 200 verfügbar; die Umgebung ändert daran nichts", async () => {
+    delete process.env.CENTRIC_KI_MODUS;
+    const ohne = await modul.default(new Request(`http://${WIRT}/api/ausfallvorschlag/status`, { method: "GET", headers: { host: WIRT } }));
+    expect(ohne.status).toBe(401);
+    const mit = await modul.default(new Request(`http://${WIRT}/api/ausfallvorschlag/status`, { method: "GET", headers: { host: WIRT, authorization: `Bearer ${T.lt}` } }));
+    expect(mit.status).toBe(200);
+    expect(await mit.json()).toMatchObject({ verfuegbar: true });
+  });
   it("jeder Wert außer genau true schaltet nicht ein; 404 gilt auch ohne Sitzung (vor jeder Prüfung)", async () => {
-    for (const wert of [undefined, false, null, "an", "true", 1, 0, {}]) {
+    for (const wert of [false, null, "an", "true", 1, 0, {}]) {   // `undefined` greift auf die Konstante zurück (jetzt true): eigener Fall unten
       an = wert;
       for (const t of [T.lt, T.ma, T.betr, null]) {
         expect((await status(t)).http, `status ${String(wert)}`).toBe(404);
@@ -163,8 +171,11 @@ describe("A1 Konstante aus (Vorgabe)", () => {
       }
     }
   });
-  it("an (nur in der Prüfung): Weg bedient; Betriebsstand und Sitzung zählen weiter", async () => {
+  it("an (nur in der Prüfung): Weg bedient; Betriebsstand und Sitzung zählen weiter; ohne Parameter (undefined) gilt die Konstante (true)", async () => {
     expect((await status(T.lt)).http).toBe(200);
+    an = undefined;
+    expect((await status(T.lt)).http).toBe(200);
+    an = true;
     an = false;
     expect((await status(T.lt)).http).toBe(404);
   });

@@ -9,7 +9,7 @@
    Schalterebenen, Mandantentrennung, die Ablage des Standes je Person und die Sicht der Beschäftigten (nur eigene Änderungen).
 
    Zugesagt (Auftrag WP-I24, Rest):
-   H1  Konstante AENDERUNGEN_AN aus (Vorgabe, nicht über die Umgebung schaltbar; nur der Parameter `an` der Prüfungen): 404 an allen drei Wegen.
+   H1  Konstante AENDERUNGEN_AN an (seit 17.12.2026; nicht über die Umgebung schaltbar; nur der Parameter `an` der Prüfungen schaltet sie aus): dann 404 an allen drei Wegen.
    H2  Betrieb ohne Freigabe der Funktion F15 (Hauptschalter, Pause, Frage, Schalter): status verfuegbar false, sonst 404.
    H3  Rollen: Leitung und Planung die Planungssicht; Beschäftigte NUR die eigene; Schichtverantwortung, Betriebsrat, Betreiber, Kunde,
        Demo und Zugänge ohne Person 403; ohne Sitzung 401 (nie 401 für eine gültige Sitzung).
@@ -138,20 +138,28 @@ afterAll(async () => { await rm(wurzel, { recursive: true, force: true }); });
 beforeEach(() => { an = true; process.env.CENTRIC_KI_MODUS = "an"; });
 afterEach(() => { an = true; delete process.env.CENTRIC_KI_MODUS; });
 
-describe("H1 Konstante aus (Vorgabe)", () => {
-  it("die Konstante steht im Code auf false; der Weg ist abgeschaltet (config.aktiv) und der Standard-Handler antwortet 404, auch mit Umgebung und Sitzung", async () => {
-    expect(modulPlan.AENDERUNGEN_AN).toBe(false);
-    expect(modulPlan.config.aktiv()).toBe(false);
+describe("H1 Konstante (Sollwert an seit 17.12.2026)", () => {
+  it("die Konstante steht im Code auf true; der Weg ist eingehängt (config.aktiv); mit dem Parameter `an` = false (Prüfung) antworten alle drei Wege 404, auch mit Umgebung und Sitzung", async () => {
+    expect(modulPlan.AENDERUNGEN_AN).toBe(true);
+    expect(modulPlan.config.aktiv()).toBe(true);
     process.env.CENTRIC_KI_MODUS = "an";
     for (const [pfad, methode] of [["/api/planaenderungen/status", "GET"], ["/api/planaenderungen", "POST"], ["/api/planaenderungen/gesehen", "POST"]]) {
-      const a = await modulPlan.default(new Request(`http://${WIRT}${pfad}`, { method: methode, headers: { host: WIRT, origin: `http://${WIRT}`, authorization: `Bearer ${T.lt}`, "content-type": "application/json" },
-        ...(methode === "GET" ? {} : { body: JSON.stringify({ zeitraum: ZR }) }) }));
+      const a = await modulPlan.planaenderungenBehandeln(new Request(`http://${WIRT}${pfad}`, { method: methode, headers: { host: WIRT, origin: `http://${WIRT}`, authorization: `Bearer ${T.lt}`, "content-type": "application/json" },
+        ...(methode === "GET" ? {} : { body: JSON.stringify({ zeitraum: ZR }) }) }), false);
       expect(a.status, pfad).toBe(404);
     }
     expect(await speicherSchluessel()).toEqual([]);
   });
+  it("der Standard-Handler (Konstante an) bedient den Weg: ohne Sitzung 401, mit Leitung und freigegebenem Betrieb 200 verfügbar; nichts wird geschrieben", async () => {
+    const ohne = await modulPlan.default(new Request(`http://${WIRT}/api/planaenderungen/status`, { method: "GET", headers: { host: WIRT } }));
+    expect(ohne.status).toBe(401);
+    const mit = await modulPlan.default(new Request(`http://${WIRT}/api/planaenderungen/status`, { method: "GET", headers: { host: WIRT, authorization: `Bearer ${T.lt}` } }));
+    expect(mit.status).toBe(200);
+    expect(await mit.json()).toMatchObject({ verfuegbar: true });
+    expect(await speicherSchluessel()).toEqual([]);
+  });
   it("jeder Wert außer genau true schaltet nicht ein (Parameter der Prüfungen)", async () => {
-    for (const wert of [undefined, false, null, "an", "true", 1, 0, {}]) {
+    for (const wert of [false, null, "an", "true", 1, 0, {}]) {   // `undefined` greift auf die Konstante zurück (jetzt true): eigener Fall unten
       an = wert;
       for (const t of [T.lt, T.ma, null]) {
         expect((await status(t)).http, `status ${String(wert)}`).toBe(404);
@@ -161,8 +169,11 @@ describe("H1 Konstante aus (Vorgabe)", () => {
     }
     expect(await speicherSchluessel()).toEqual([]);
   });
-  it("an (nur in der Prüfung): Weg bedient; Betriebsstand und Sitzung zählen weiter", async () => {
+  it("an (nur in der Prüfung): Weg bedient; Betriebsstand und Sitzung zählen weiter; ohne Parameter (undefined) gilt die Konstante (true)", async () => {
     expect((await status(T.lt)).http).toBe(200);
+    an = undefined;
+    expect((await status(T.lt)).http).toBe(200);
+    an = true;
     an = false;
     expect((await status(T.lt)).http).toBe(404);
   });
