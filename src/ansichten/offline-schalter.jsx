@@ -187,8 +187,8 @@ function StartsaldoKarte({ sitz, akt }) {
           Gesperrt: Der Monat {sperre} ist schon abgeschlossen (oder wiedergeöffnet, exportiert, korrigiert). Die Startsalden bleiben, wie sie sind.</div>}
         {kb && !sperre && <div style={{ marginTop: 10 }}>Startsalden gelten zum {fDatum(kb)}. Das Stundenkonto zeigt sie als „mit Startsaldo“.</div>}
         {kb && (
-          <div role="region" aria-label="Startsalden je Person" tabIndex={0} style={{ maxHeight: 360, overflow: "auto", marginTop: 12 }}>
-            <table data-tabelle="startsalden" style={{ borderCollapse: "collapse", fontSize: 12.5, width: "100%" }}>
+          <div role="region" aria-label="Startsalden je Person" tabIndex={0} className="tabellenbereich" style={{ maxHeight: 360, overflow: "auto", marginTop: 12 }}>
+            <table data-tabelle="startsalden" className="raster-stapel" style={{ borderCollapse: "collapse", fontSize: 12.5, width: "100%" }}>
               <thead><tr><th style={{ textAlign: "left", padding: "4px 8px" }}>Person</th><th style={{ ...zelle, textAlign: "right" }}>Startsaldo</th>
                 <th style={{ ...zelle, textAlign: "right" }}>Stundenübertrag (bisher)</th>{darfSetzen && !sperre && <th style={zelle}>Neu eintragen (h)</th>}</tr></thead>
               <tbody>{personen.map((p) => {
@@ -198,11 +198,11 @@ function StartsaldoKarte({ sitz, akt }) {
                 const grundText = wirkung.wirkt ? "" : STARTSALDO_WIRKT_NICHT_TEXT[wirkung.grund] || "";
                 return (
                   <tr key={p.id}><td style={{ padding: "4px 8px" }}>{name(p)}</td>
-                    <td style={{ ...zelle, textAlign: "right" }}>{sa ? `${sgn(sa.stunden)} h` : "–"}{sa && !wirkung.wirkt && <div data-vermerk="startsaldo-wirkt-nicht" style={{ color: C.warn }}>wirkt nicht</div>}</td>
-                    <td style={{ ...zelle, textAlign: "right", color: sa && ue ? C.warn : undefined }}>{ue ? `${sgn(ue)} h${sa && wirkung.wirkt ? " (ersetzt)" : ""}` : "–"}</td>
-                    {darfSetzen && !sperre && !wirkung.wirkt && !sa && <td style={zelle}><span data-vermerk="startsaldo-nicht-moeglich">Nicht möglich: {grundText}</span></td>}
+                    <td data-label="Startsaldo" style={{ ...zelle, textAlign: "right" }}>{sa ? `${sgn(sa.stunden)} h` : "–"}{sa && !wirkung.wirkt && <div data-vermerk="startsaldo-wirkt-nicht" style={{ color: C.warn }}>wirkt nicht</div>}</td>
+                    <td data-label="Stundenübertrag (bisher)" style={{ ...zelle, textAlign: "right", color: sa && ue ? C.warn : undefined }}>{ue ? `${sgn(ue)} h${sa && wirkung.wirkt ? " (ersetzt)" : ""}` : "–"}</td>
+                    {darfSetzen && !sperre && !wirkung.wirkt && !sa && <td data-label="Neu eintragen (h)" style={zelle}><span data-vermerk="startsaldo-nicht-moeglich">Nicht möglich: {grundText}</span></td>}
                     {darfSetzen && !sperre && (wirkung.wirkt || sa) && (
-                      <td style={zelle}>
+                      <td data-label="Neu eintragen (h)" style={zelle}>
                         {sa && !wirkung.wirkt && <div style={{ marginBottom: 4 }}>{grundText}</div>}
                         <span style={{ display: "inline-flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
                           {wirkung.wirkt && <Inp inputMode="decimal" aria-label={`Startsaldo ${name(p)} in Stunden`} value={werte[p.id] === undefined ? "" : werte[p.id]}
@@ -316,8 +316,8 @@ function JahreswechselKarte({ sitz, akt }) {
             : "Nach der gewählten Regel wird alles übertragen."}
         </div>
         {/* Die Tabelle rollt quer (Telefon) und längs (viele Personen) und hat nichts Bedienbares: Bereich selbst fokussierbar (WCAG 2.1.1). */}
-        <div role="region" aria-label="Vorschau Jahreswechsel je Person" tabIndex={0} style={{ maxHeight: 360, overflow: "auto", marginTop: 8 }}>
-          <table data-vorschau="jahreswechsel" style={{ borderCollapse: "collapse", fontSize: 12.5, width: "100%" }}>
+        <div role="region" aria-label="Vorschau Jahreswechsel je Person" tabIndex={0} className="tabellenbereich" style={{ maxHeight: 360, overflow: "auto", marginTop: 8 }}>
+          <table data-vorschau="jahreswechsel" className="raster-stapel" style={{ borderCollapse: "collapse", fontSize: 12.5, width: "100%" }}>
             <thead><tr><th style={{ textAlign: "left", padding: "4px 8px" }}>Person</th><th style={zelle}>Saldo 31.12.{jahr - 1}</th>
               <th style={zelle}>Anfang {jahr} (geltend)</th><th style={zelle}>Anfang {jahr} (gewählt)</th><th style={zelle}>nicht übertragen</th></tr></thead>
             <tbody>{zeilen.map((z) => (
@@ -325,9 +325,9 @@ function JahreswechselKarte({ sitz, akt }) {
                 {z.nichtRechenbar ? <td colSpan={4} style={zelle}>nicht rechenbar (Vorjahr unvollständig oder nicht einsehbar)</td>
                   : z.danach === undefined ? <td colSpan={4} style={zelle}>kein Konto {jahr - 1} — Anfang {sgn(z.start)} h (Startsaldo)</td>
                     : (<>
-                      <td style={zelle}>{sgn(z.vorjahr)} h</td><td style={zelle}>{sgn(z.jetzt.anfang)} h</td>
-                      <td style={zelle}>{sgn(z.danach.anfang)} h</td>
-                      <td style={{ ...zelle, color: z.danach.nichtUebertragen ? C.warn : undefined }}>{z.danach.nichtUebertragen ? `${sgn(z.danach.nichtUebertragen)} h` : "–"}</td></>)}
+                      <td data-label={`Saldo 31.12.${jahr - 1}`} style={zelle}>{sgn(z.vorjahr)} h</td><td data-label={`Anfang ${jahr} (geltend)`} style={zelle}>{sgn(z.jetzt.anfang)} h</td>
+                      <td data-label={`Anfang ${jahr} (gewählt)`} style={zelle}>{sgn(z.danach.anfang)} h</td>
+                      <td data-label="nicht übertragen" style={{ ...zelle, color: z.danach.nichtUebertragen ? C.warn : undefined }}>{z.danach.nichtUebertragen ? `${sgn(z.danach.nichtUebertragen)} h` : "–"}</td></>)}
               </tr>))}</tbody>
           </table>
         </div>

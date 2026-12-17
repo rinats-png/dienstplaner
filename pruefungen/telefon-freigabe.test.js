@@ -58,6 +58,39 @@ describe("Telefonfreigabe: Stilregeln", () => {
   });
 });
 
+describe("Telefonfreigabe Teil 7: Betrieb, Betreiberkonsole", () => {
+  const schmal = block.split(`@media (max-width: ${UMBRUCH.schmal}px){`).slice(1).map((t) => t.split("\n}")[0]).join("\n");
+  const matrix = 'table[style*="min-width: 780px"]:has(button[aria-pressed])';
+  it("Matrix „Rollen und Rechte“ wird bis 820 px zur Karte je Recht (reine Stilregel, die Rollenfolge steht im Kopf von App.jsx)", () => {
+    expect(schmal).toContain(matrix);
+    expect(schmal).toContain("min-width:0 !important");
+    expect(schmal).toMatch(/grid-template-columns:repeat\(5, minmax\(0, 1fr\)\)/);
+    expect(schmal).toMatch(/width:44px !important; height:44px !important/);
+    const app = lies("src/App.jsx");
+    expect(app).toContain("minWidth: 780");                                  /* der Selektor passt auf die Matrix in Betrieb() */
+    for (const k of ["OL", "PL", "SP", "MA", "BR"]) expect(schmal).toContain(`"${k}"`);
+  });
+  it("Startsalden, Jahreswechsel-Vorschau und Rechnungsausgang sind gestapelte Tabellen mit Beschriftung je Zelle", () => {
+    const o = lies("src/ansichten/offline-schalter.jsx");
+    expect(o).toMatch(/data-tabelle="startsalden"/);
+    expect(o).toMatch(/data-vorschau="jahreswechsel" className="raster-stapel"/);
+    expect(o).toContain('data-label="Neu eintragen (h)"');
+    const r = lies("src/ansichten/betreiberrechnungen.jsx");
+    expect(r).toContain('className="raster-stapel"');
+    expect(r).toContain("<Scrollbereich");
+    for (const l of ["Nummer", "Mandant", "Zeitraum", "Zugänge", "Netto", "USt", "Brutto", "Fällig", "Ausgabe"]) expect(r, l).toContain(`data-label="${l}"`);
+  });
+  it("Schrittleiste der Mandantenansicht bricht bis 820 px um", () => {
+    expect(schmal).toContain('.reiterreihe:has(> div > span[style*="height: 1.5px"]){flex-wrap:wrap; overflow-x:visible;}');
+    expect(lies("src/ansichten/schrittleiste.jsx")).toContain('<span style={{ width: 24, height: 1.5,');     /* der Selektor passt auf die Verbindungslinie, schrittleiste.jsx bleibt unverändert */
+  });
+  it("Zugangscodes des neuen Mandanten: Zeile bricht um, die Rollenbezeichnung behält mindestens 180 px", () => {
+    const q = lies("src/ansichten/mandantneuanlegen.jsx");
+    expect(q).toMatch(/flexWrap: "wrap"/);
+    expect(q).toContain('flex: "1 1 180px"');
+  });
+});
+
 describe("Telefonfreigabe: Nachtrag für die Rückrechnung", () => {
   it("nimmt den Block genau einmal heraus und lässt andere Dateien unberührt", () => {
     const roh = lies("src/ui/geraete.js");

@@ -302,8 +302,8 @@ Die Zielregel des Repositorys ist `ZIEL_MINDEST` = 24 px (WCAG 2.5.8); 44 px gil
 
 Keine neue Ansicht wird zurückgenommen: Der Hinweis fällt nur nach einer bestandenen Browsermessung an allen acht Viewports (Abschnitt 9.6), und die erneute Messung liegt nicht vor. Die gerenderte Prüfung allein genügt dafür nicht. Ein Test hält die Liste in `TELEFON_ANSICHTEN` und diesen Beleg gleich:
 
-<!-- TELEFON_ANSICHTEN: meine, plan, antraege, lage, hilfe, rechtliches, boerse, pruef, uebergabe, zeitachse, einsatz, jahr, bereitschaft, notrufe, offene, aushang, wuensche, selbstplan, sonder, planstand, untergrenzen, belastung, mittel, buch, einstellungen, quals, nachweise, personal, kompetenzen, einarbeitung, verteilung, abrechnung, dienste, datenschutz, mitnahme, nachweis, belastbarkeit, start, ablauf, handbuch, folge, lenkzeiten, brauswertung -->
-<!-- TELEFON_ANSICHTEN_BETREIBER:  -->
+<!-- TELEFON_ANSICHTEN: meine, plan, antraege, lage, hilfe, rechtliches, boerse, pruef, uebergabe, zeitachse, einsatz, jahr, bereitschaft, notrufe, offene, aushang, wuensche, selbstplan, sonder, planstand, untergrenzen, belastung, mittel, buch, einstellungen, quals, nachweise, personal, kompetenzen, einarbeitung, verteilung, abrechnung, dienste, datenschutz, mitnahme, nachweis, belastbarkeit, start, ablauf, handbuch, folge, lenkzeiten, brauswertung, betrieb, module, modulplan, brmodule -->
+<!-- TELEFON_ANSICHTEN_BETREIBER: mandanten, neu, rechnungen, zweifaktor -->
 
 Ansichten ohne Hinweis: `meine`, `plan`, `antraege`, `lage`, `hilfe`, `rechtliches`, `boerse`, `pruef` (Belege Abschnitt 9.6). Betreiberkonsole: keine.
 
@@ -394,6 +394,10 @@ Ergebnis der Ablaufmessung: **312 von 312 Läufen bestanden** (39 Aufgaben x 8 V
 | `folge` | Schichtfolge | L | Tabelle der Zyklustage 424 px als benannter Scrollbereich bei 360, 390 und 430 px (sieben Tage mit 38-px-Zellen plus Wochen- und Stundenspalte passen nicht in 324 px) |
 | `lenkzeiten` | Lenkzeiten | L | gestapelte Zeilen bis 480 px; Tabelle als benannter Scrollbereich bei 740 bis 844 px |
 | `brauswertung` | Auswertung (Betriebsrat) | B | ohne Querscroll (Teil 2 gemessen, 8 von 8) |
+| `betrieb` | Betrieb (Leitung, Planung) | L (Recht und Rolle ändern, Kontobeginn und Startsaldo, Jahreswechsel, Stammdaten und Schalter, 5 Aufgaben) | Matrix „Rollen und Rechte“ bis 820 px als Karte je Recht mit fünf Schaltern (OL, PL, SP, MA, BR, je 44 x 44 px); Startsalden und Vorschau Jahreswechsel gestapelte Zeilen bis 480 px, darüber benannter Scrollbereich |
+| `module` | Wachbuch und Bereiche (Beschäftigte, Schichtverantwortung) | L (Wachbuch eintragen, Person einem Bereich zuordnen) | ohne Querscroll; Wachbuch als Blatt, Felder und Knöpfe mindestens 40 px hoch |
+| `modulplan` | Branchenmodule (Leitung, Planung) | L (je Modul eine Aufgabe, siehe 12.7) | ohne Querscroll; Felder und Knöpfe der Moduloberflächen mindestens 40 px hoch (Kästchen 24 px) |
+| `brmodule` | Branchenmodule (Betriebsrat) | L (Modulstand lesen) | ohne Querscroll |
 
 Abschnitt 9.6 und 10.3 bleiben für `meine`, `plan`, `antraege`, `lage`, `hilfe`, `rechtliches`, `boerse` und `pruef` maßgeblich; `pruef` (Untergrenzen-Raster) wurde in Teil 6 nachgebessert (T6).
 
@@ -401,9 +405,7 @@ Abschnitt 9.6 und 10.3 bleiben für `meine`, `plan`, `antraege`, `lage`, `hilfe`
 
 | Kennung | Ansicht | Grund | Aufwand bis zur Freigabe |
 |---|---|---|---|
-| `betrieb` | Betrieb (Leitung, Planung) | Konfigurationsmaske: Matrix „Rollen und Rechte“ (780 px), Startsalden und Vorschau Jahreswechsel je Person (450 px) als benannte Scrollbereiche auch am Telefon hochformat; Tarifwerk, Standorte und Schalter wurden nur gelesen, nicht je Eingabe bedient | mittel: Matrix als Kartenform je Rolle mit Umschaltern, zwei Tabellen als gestapelte Zeilen, danach Messung der Eingabeabläufe (etwa 1 bis 2 Tage); bis dahin „Bearbeiten am Rechner“ |
-| `module`, `modulplan`, `brmodule` | Branchenmodule (Heute, Planen, Prüfung für den Betriebsrat) | zwölf Module mit eigenen Formularen und Blättern; der Rundlauf zeigt keinen Befund beim Öffnen, aber die Kernaufgaben je Modul sind nicht einzeln gemessen; Eingabefelder 242 x 30 px (Label-Fläche) | groß: je Modul Aufgaben messen (zwölf Module, etwa 3 Tage) |
-| Betreiberkonsole (`TELEFON_ANSICHTEN_BETREIBER`) | Mandanten, Selbststarts, Demozugänge, Neuer Mandant, Adressänderungen, Rechnungen, Tarife, Rechner, Pakete, Meldungen, Rückmeldungen, Zwei-Faktor | Öffnen und Lesen besteht an allen acht Viewports (96 von 96 Läufen: keine Seite quer, keine Ziele unter 24 px; nur „Rechner“ mit einem Innenscroll), aber der Wegwerf-Betreiber hat leere Listen (keine Rechnungen, Tarife, Meldungen), die Schrittleiste der Mandantenansicht (724 px, Teil 2) scrollt unbenannt, und die Kernaufgaben (Mandant anlegen, Rechnung, Zwei-Faktor einrichten) sind am Telefon nicht ausgeführt. Der Hinweis bleibt daher (er nennt „alles bedienbar“) | klein bis mittel: Schrittleiste umbrechen, Läufe mit gefüllten Listen und die drei Kernaufgaben messen (etwa 1 Tag); Freigabe erst danach |
+| Betreiberkonsole, übrige acht (`selbststarts`, `demos`, `adressen`, `tarife`, `rechner`, `pakete`, `meldungen`, `rueckmeldungen`) | Selbststarts, Demozugänge, Adressänderungen, Tarife, Rechner, Pakete, Meldungen, Rückmeldungen | **Beleg fehlt, kein Funktionsmangel bekannt:** Öffnen und Lesen besteht (96 von 96 Läufen, Teil 2), ihre Eingabeabläufe (Adresse annehmen, Tarif ändern, Paket buchen, Meldung beantworten) sind am Telefon nicht ausgeführt; „Rechner“ meldete einen Innenscroll. Der Hinweis „Für Tablet und Rechner ausgelegt“ bleibt dort | klein: je Ansicht eine Aufgabe mit gefüllter Liste messen (etwa 1 Tag) |
 
 ### 12.5 Grenzen der Messung
 
@@ -415,5 +417,20 @@ Abschnitt 9.6 und 10.3 bleiben für `meine`, `plan`, `antraege`, `lage`, `hilfe`
 ### 12.6 Nachweise Teil 6
 
 - Test ohne Browser: `npm run pruefung:geraete-ablaeufe-render` (enthält `pruefungen/telefon-freigabe.test.js`; Teil der Kette `pruefung` und der CI).
-- Rückrechnung der gepinnten Datei `src/ui/geraete.js`: `pruefungen/telefon-freigabe-nachtrag.mjs` (Stilblock und Liste, jeweils genau einmal), eingehängt in `pruefungen/v4-3b-querschnitt-1.test.js` und `-2.test.js`; die Zeilenzahl der Messung stieg dort von 6693 auf 6732 (nur `geraete.js`, kein Radius).
+- Rückrechnung der gepinnten Datei `src/ui/geraete.js`: `pruefungen/telefon-freigabe-nachtrag.mjs` (Stilblock und Liste, jeweils genau einmal), eingehängt in `pruefungen/v4-3b-querschnitt-1.test.js` und `-2.test.js`; die Zeilenzahl der Messung stieg dort von 6693 auf 6732 (nur `geraete.js`, kein Radius), in Teil 7 auf 6764 (`geraete.js`, die Rechnungstabelle und die Zugangscodes der Betreiberkonsole; Rückrechnung `pruefungen/telefon-teil7-nachtrag.mjs`, kein Radius).
 - Messläufe: `werkzeug/isoliert.sh` mit `--env E2E_RUNDLAUF_FENSTER --env E2E_RUNDLAUF_STRENG` (Rundlauf) bzw. `--env E2E_WP21_ROLLEN --env E2E_WP21_AUFGABEN --env E2E_WP21_VIEWPORTS …` (`pruefungen/browser/geraete-wp21-ablaeufe.mjs`, Aufgaben `tel-…`).
+
+### 12.7 Teil 7: Betrieb, Branchenmodule, Betreiberkonsole (17.12.2026)
+
+Gemessen mit `pruefungen/browser/geraete-wp21-ablaeufe.mjs` (Aufgaben `tel-betrieb-…`, `tel-b-…`, `tel-m-…`) an **acht Viewports** (je ein eigener isolierter Lauf): **Betrieb 40 von 40**, **Betreiberkonsole 32 von 32**, **Branchenmodule 112 von 112** (zwölf Module, je Modul ein Lauf mit Eingabe, Speichern und Rückprüfung am Serverstand; Leitung 11 Aufgaben, Wachbuch als Beschäftigte, Zuordnung als Schichtverantwortung, Lesen als Betriebsrat). Keine Seite quer, keine Ziele unter 24 px, Moduloberflächen bis 560 px mindestens 40 px hoch (Kästchen 24 px), der Hinweis „Für Tablet und Rechner ausgelegt“ erscheint in den freigegebenen Ansichten nicht mehr. Bis 560 px kein Innenscroll; darüber gilt wie in 12.1 ein benannter Scrollbereich als zulässig.
+
+| Nr | Befund | Behandlung |
+|---|---|---|
+| T9 | Betrieb: Matrix „Rollen und Rechte“ 780 px in 368 px (Innenscroll); Startsalden und Vorschau Jahreswechsel scrollten innen (392 px in 324 px) | behoben: Matrix bis 820 px als Karte je Recht (reine Stilregel in `geraeteStil`, `src/App.jsx` unverändert; deshalb eine Karte je Recht mit den fünf Rollen, nicht je Rolle); beide Tabellen `raster-stapel` mit `data-label` |
+| T10 | Betreiber, Schrittleiste der Mandantenansicht (724 px) scrollte unbenannt | behoben: bis 820 px Umbruch, Verbindungslinien entfallen |
+| T11 | Betreiber, neuer Mandant mit Zugangscodes: die Rollenbezeichnung wurde auf dem Telefon auf zwei bis drei Buchstaben gequetscht, der Code war nicht zuzuordnen (Funktionsmangel) | behoben: Zeile bricht um, Bezeichnung mindestens 180 px; „Kopieren“ ohne Berechtigung löst keinen unbehandelten Fehler mehr aus |
+| T12 | Betreiber, Rechnungsausgang: Tabelle 955 px als unbenannter Innenscroll | behoben: benannter Scrollbereich, bis 480 px gestapelt (`data-label`) |
+
+Betreiberkonsole freigegeben: `mandanten` (Assistent mit Schrittleiste), `neu` (Mandant mit Zugangscodes), `rechnungen` (Rechnungslauf, Rechnung als PDF), `zweifaktor` (Einrichten mit Bestätigungscode und Wiederherstellungscodes). Nicht freigegeben bleiben die übrigen acht (12.4). Die Messung nutzt einen zweiten Betreibercode, damit die Zwei-Faktor-Einrichtung den gemeinsamen Zugang nicht sperrt. Die Schichtmodell-Pflege (Kontischicht „Als Schichtfolge übernehmen“) ist im Wegwerf-Server eingeschaltet, im Betrieb bleibt sie ein Betreiberschalter (unverändert aus).
+
+Module je Aufgabe (`tel-m-…`): Posten (Objekt, Posten, Einteilung), Bereichsplan, Pflegeniveaus, Funktionsdienst, Anlagen, Maschinenqualifikation, Bereitschaft (Stufe, Eintrag), geteilter Dienst, Rotation, Kontischicht (Assistent, Schichtmodell anlegen), Objektbericht (Einschalten mit Grundlage, Vorschau, CSV), Wachbuch (Eintrag als Beschäftigte). Die Läufe schalten die Module über die Oberfläche der Leitung ein (Betrieb, „Einschalten“); gemessen sind die elf übrigen Module in der Leitungssicht, die Sichten der Beschäftigten, der Schichtverantwortung und des Betriebsrats je mit einer Aufgabe. Nicht gemessen: echte Geräte und Vorlesesoftware (12.5).
