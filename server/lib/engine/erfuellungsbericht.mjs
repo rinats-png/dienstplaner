@@ -48,7 +48,7 @@ import { besetzung } from "./plan.mjs";
 import { dim_ } from "../regelwerk.mjs";
 import { lueckenUrsache, budgetNeu, LUECKEN_MAX } from "./luckenursache.mjs";
 import { nachpruefen, PLANER_GRENZE } from "./planer.mjs";
-import { planbefundAufwandHoechst, PLANBEFUND_GRENZE } from "./einsatz.mjs";
+import { planbefundAufwandMonat, PLANBEFUND_GRENZE } from "./einsatz.mjs";
 import { verteilungAufwand, verteilungVorbereiten, verteilungBewerten, nachtZaehlen } from "./verteilung.mjs";
 import { neuesVorgabenBudget } from "../vorgabenwirkung.mjs";
 import { aktiveVorgaben } from "../vorgaben.mjs";
@@ -239,12 +239,15 @@ function berichtRechnen(m, e, mitWunsch) {
   /* Aufwand vorab: Besetzung je Tag liest jede Person einmal (Personentage), Stellen = Tage × Dienste. */
   if (P * nTage > BERICHT_GRENZE.personenTage || m.dienstarten.length * nTage > BERICHT_GRENZE.stellen) return nein("aufwand");
   /* … Nachprüfung der eigenen Einteilungen: je Einteilung eine Einsatzprüfung (P + 1) und die Vorwärtsprüfung (2 je Folgetag), je Tag
-     die Bestandspersonen (2 P) — dieselbe Rechnung wie die Reserve des Planers; Planbefunde je Einteilung höchstens planbefundAufwandHoechst. */
+     die Bestandspersonen (2 P) — dieselbe Rechnung wie die Reserve des Planers. */
   const n = e.gesetzt.length;
   const mf = Number(m.einstellungen.maxFolge);
   const W = mf > 0 ? Math.ceil(mf) : 0;
   if (n * (P + 1 + 2 * W) + 2 * nTage * P > BERICHT_GRENZE.nachpruefung) return nein("aufwand");
-  if (n * planbefundAufwandHoechst(m, j) > BERICHT_GRENZE.planbefund) return nein("aufwand");
+  /* Planbefunde: die Nachprüfung rechnet den fertigen Plan je Person einmal (Zwischenergebnisse, planer.mjs nachpruefen) — je Einteilung
+     der Teil ohne sie, je Person der Teil des Plans, genau für diesen Monat (planbefundAufwandMonat; nie über planbefundAufwandHoechst). */
+  const pb = planbefundAufwandMonat(m, e.ym);
+  if (n * pb.jeEinteilung + Math.min(n, P) * pb.jePerson > BERICHT_GRENZE.planbefund) return nein("aufwand");
   const tage = [];
   for (let t = 1; t <= nTage; t++) tage.push(`${e.ym}-${pad2(t)}`);
 

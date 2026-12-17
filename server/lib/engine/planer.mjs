@@ -59,7 +59,20 @@
    nicht als Versuch), bei der Blockfortsetzung, im Verbessern und in der
    Nachprüfung. Die Planbefunde haben ein eigenes Budget in Personentagen
    (`planbefundAufwand`, Review #588 B-3), die Nachprüfung ist darin je
-   eigener Einteilung mit der Obergrenze eines Aufrufs reserviert.
+   eigener Einteilung mit der Obergrenze eines Aufrufs reserviert (Soll-Modus:
+   je Einteilung und je Person getrennt, siehe „Zwischenergebnisse“).
+
+   Zwischenergebnisse (inkrementelle Rechnung): Ein Stand unterscheidet sich
+   vom vorigen an genau einem Tag, und der Dienst einer Person an einem Tag
+   hängt nur von den Einteilungen desselben Tags ab. Der Planer behält deshalb
+   über die Stände hinweg (a) die Besetzung unveränderter Tage, (b) „arbeitet
+   die Person an dem Tag“ für die Planbefunde, (c) die Ersatzruhe-Befunde des
+   Stands davor je Person und Monatsansicht, solange sich ihre Arbeitstage
+   nicht ändern — nach dem Setzen einer geprüften Einteilung sind das die eben
+   gerechneten Werte mit der Einteilung —, und (d) in der Nachprüfung die
+   Werte des fertigen Plans je Person. Was vorliegt, wird nicht neu gerechnet
+   und nicht angemeldet; kein Ergebnis einer Prüfung ändert sich. Messung:
+   werkzeug/messung-planqualitaet.mjs (Lage „gross“).
 
    Aufwand (Lehren #561/#566/#572): EIN Budget je Aufruf, gezählt in
    Personenprüfungen (Besetzung eines Tags = Personen, Ersatzsuche = Personen,
@@ -96,9 +109,10 @@ import { anheftungenLesen, anheftungSperrt } from "./anheften.mjs";
 import { lueckenUrsache, budgetNeu } from "./luckenursache.mjs";
 import { neuesVorgabenBudget, vorgabenPlanFortschreiben } from "../vorgabenwirkung.mjs";
 import { VORGABEN_WIRKUNG_GRENZE } from "../vorgaben.mjs";
-import { besetzung, personTag, kontoPrognose, sollStunden, istStunden, abwesenheitAm, qualGueltig } from "./plan.mjs";
+import { besetzung, personTag, kontoPrognose, sollStunden, istStunden, abwesenheitAm, qualGueltig, cache as planSpeicher } from "./plan.mjs";
+import { sonntagsArbeit } from "./befunde.mjs";
 import { dauer } from "../schutzpruefung.mjs";
-import { ersatzVorschlaege, hindernisBefunde, nachtJahr, stufeRang, verdraengt, folgeVorwaerts, planbefundeNeu, planbefundAufwandHoechst, PLANBEFUND_GRENZE, hindertVorschlag } from "./einsatz.mjs";
+import { ersatzVorschlaege, hindernisBefunde, nachtJahr, stufeRang, verdraengt, folgeVorwaerts, planbefundeNeu, planbefundAufwandHoechst, planbefundAufwandMonat, PLANBEFUND_GRENZE, hindertVorschlag } from "./einsatz.mjs";
 import { verteilungAufwand, verteilungVorbereiten, verteilungBewerten, nachtZaehlen, nachtAm } from "./verteilung.mjs";
 import { wunschAufwand, wunschVorbereiten, wunschBewerten, wunschPerson } from "./wunsch.mjs";
 import { aktiveVorgaben } from "../vorgaben.mjs";
@@ -112,6 +126,10 @@ export const PLANER_AN = true;
 /** Obergrenzen: Aufwand (Personenprüfungen je Aufruf), Züge des Verbesserns, Blocklänge, Höchstzahl zusätzlicher Dienste je Person;
     Aufwand der Planbefunde (Personentage je Aufruf, planbefundeNeu; eigene Einheit, eigenes Budget). */
 export const PLANER_GRENZE = Object.freeze({ aufwand: 1000000, zuege: 2000, blockTage: 7, maxProPerson: 31, planbefundAufwand: PLANBEFUND_GRENZE });
+/** Höchstzahl eigener Einteilungen je Lauf: so viele Einträge nimmt eine Übernahme an (UEBERNAHME_GRENZE.eintraege, planer-uebernahme.mjs;
+    Gleichheit geprüft). Ein größerer Vorschlag ließe sich gar nicht übernehmen („auswahl-zu-gross“) — der Lauf hört deshalb dort auf, die
+    übrigen Stellen bleiben offen mit Grund „aufwand“; nach der Übernahme setzt der nächste Vorschlag auf dem übernommenen Stand auf. */
+export const PLANER_EINTEILUNGEN_HOECHST = 2000;
 /** Tauschen (WP-I7 Rest): höchstens so viele rechnerische Vorabbewertungen möglicher Übergaben und Tausche je Aufruf (deterministisch, ohne Uhr);
     dazu kostet jede Vorabbewertung Aufwand (TAUSCH_KOSTEN) und jeder Versuch den Aufwand der anderen Züge. Grenzen vorläufig, nach Messung (B-4). */
 export const TAUSCH_GRENZE = Object.freeze({ bewertungen: 20000, rechnungen: 200000 });
@@ -181,11 +199,11 @@ const leer = (m, ym, status, grund, startwert) => ({ status, grund, ym, startwer
     Vorab `leistenPlan(0)`: die Reserve der Nachprüfung im Budget der Planbefunde wird für JEDE neue Einteilung geprüft, auch wenn
     planbefundeNeu nichts anmeldet (z. B. Rufbereitschaft am Tag, Dienstwechsel ohne neuen Arbeitstag; Review #588): sonst läge der
     Verbrauch nach der Nachprüfung über der Grenze. Am Fachergebnis ändert das nichts (nur Budget leer ⇒ „aufwand“). */
-const vorwaerts = (vorher, p, d, da, leisten, stand, leistenPlan = leisten) => {
+const vorwaerts = (vorher, p, d, da, leisten, stand, leistenPlan = leisten, merk = undefined) => {
   if (!leistenPlan(0)) return "aufwand";
   const f = folgeVorwaerts(vorher, p, d, da, leisten, stand);
   if (f !== null) return f === "aufwand" ? f : "folgeVorwaerts";
-  const z = planbefundeNeu(vorher, p, d, da, leistenPlan, stand);
+  const z = planbefundeNeu(vorher, p, d, da, leistenPlan, stand, merk);
   return z === null || z === "aufwand" ? z : z.regel;
 };
 
@@ -215,6 +233,17 @@ export function nachpruefen(m, stand, eigene, vorgabenBudget, o = {}) {
      Zwischenstand ohne die alte Einteilung füllte der Pool einen Posten auf und gälte danach als verdrängt. */
   if (!o.verdraengungGeprueft) for (const d of new Set(eigene.map((e) => e.datum))) verdraengte += stand ? verdraengt(bestand, stand, d, schl) : 1;
   if (verdraengte) durch = false;
+  /* Zwischenergebnisse der Planbefunde je Person (planbefundeNeu, `merk`): Der Stand MIT der Einteilung ist für jede Einteilung derselbe
+     fertige Plan — seine Arbeitstage, die Jahresbilanz der Sonntage und die Ersatzruhe je Monatsansicht werden je Person einmal gerechnet.
+     Der Stand OHNE die Einteilung unterscheidet sich für die Person nur an diesem einen Tag (ein Tag hängt nur von den Einteilungen
+     desselben Tags ab): alle anderen Tage kommen aus dem fertigen Plan. Am Ergebnis ändert das nichts. */
+  const jePerson = new Map();
+  const merkFuer = (p, d, ohne) => {
+    let x = jePerson.get(p.id);
+    if (!x) { x = { arbeit: sonntagsArbeit(stand, p), neu: { ersatz: new Map(), sonntag: new Map() } }; jePerson.set(p.id, x); }
+    const amTag = sonntagsArbeit(ohne, p)(d), arbeit = x.arbeit;
+    return { arbeitVorher: (t) => (t === d ? amTag : arbeit(t)), neu: x.neu };
+  };
   for (const e of eigene) {
     const p = m.personen.find((x) => x.id === e.personId);
     const da = m.dienstarten.find((x) => x.id === e.dienstId);
@@ -234,7 +263,7 @@ export function nachpruefen(m, stand, eigene, vorgabenBudget, o = {}) {
     }
     /* Vorwärts und Planbefunde: kein neuer Befund ab Achtung an späteren Tagen der Person, kein neuer Planbefund (Nachtdienste in Folge,
        § 11 ArbZG) durch diese Einteilung (Aufwand reserviert der Aufrufer). */
-    if (vorwaerts(ohne, p, e.datum, da, () => true, stand) !== null) durch = false;
+    if (vorwaerts(ohne, p, e.datum, da, () => true, stand, undefined, merkFuer(p, e.datum, ohne)) !== null) durch = false;
   }
   return { durch, gesetz, muss, soll, offenV, verdraengte };
 }
@@ -246,8 +275,9 @@ const tagesLuecke = (bes) => Object.values(bes).reduce((s, b) => s + Math.max(0,
  * Eigener Planer für einen Monat (erste Scheibe). Rein; wirft nur bei Programmfehlern der Prüfwege.
  * @param {any} m Betriebsstand
  * @param {string} ym Monat JJJJ-MM
- * @param {{ freigabe?: boolean, sollOrientiert?: boolean, aggregate?: boolean, bloecke?: boolean, tauschen?: boolean, tauschRechnungen?: number, zuege?: number, startwert?: number, aufwand?: number, maxProPerson?: number, vorgabenAufwand?: number, planbefundAufwand?: number, fortschritt?: (s: { phase: string, erledigt: number, gesamt: number }) => void }} [opt]
+ * @param {{ freigabe?: boolean, sollOrientiert?: boolean, aggregate?: boolean, bloecke?: boolean, tauschen?: boolean, tauschRechnungen?: number, zuege?: number, startwert?: number, aufwand?: number, maxProPerson?: number, vorgabenAufwand?: number, planbefundAufwand?: number, fortschritt?: (s: { phase: string, erledigt: number, gesamt: number }) => void, diagnose?: (s: any) => void }} [opt]
  *   `fortschritt` (B-4, nur Anzeige): erhält Phase und Aufwandsverbrauch (höchstens etwa hundert Meldungen je Lauf); wirkt nie auf das Ergebnis.
+ *   `diagnose` (nur Prüfungen und Messung, Soll-Modus): erhält am Ende einmal `{ takt: { aufbau, ergebnis, abgelehnt } }`; wirkt nie auf das Ergebnis.
  */
 export function planeVorschlag(m, ym, opt = {}) {
   const o = opt && typeof opt === "object" ? opt : {};
@@ -301,8 +331,13 @@ export function planeVorschlag(m, ym, opt = {}) {
      Nachprüfung ist je eigener Einteilung mit der Obergrenze eines Aufrufs reserviert. Leer ⇒ nicht einteilen (Grund „aufwand“). */
   const pbGrenze = o.planbefundAufwand === undefined ? PLANER_STANDARD.planbefundAufwand : o.planbefundAufwand;
   const PB = { rest: pbGrenze, ausgeschoepft: false };
+  /* Reserve der Nachprüfung (nachpruefen). Ohne die Option sollOrientiert wie bisher je Einteilung die Obergrenze eines Aufrufs. Soll-Modus:
+     die Nachprüfung rechnet den fertigen Plan je Person nur einmal (Zwischenergebnisse) — reserviert wird je Einteilung der Teil ohne sie
+     und je Person einmal der Teil des fertigen Plans, beides genau für diesen Monat (planbefundAufwandMonat). */
   const pbHoechst = planbefundAufwandHoechst(m, y);
-  const pbLeisten = (n) => (k) => { if (PB.rest - k < n * pbHoechst) { PB.ausgeschoepft = true; return false; } PB.rest -= k; return true; };
+  const pbTeile = o.sollOrientiert === true ? planbefundAufwandMonat(m, ym) : null;
+  const pbReserve = (n) => (pbTeile ? n * pbTeile.jeEinteilung + Math.min(n, P) * pbTeile.jePerson : n * pbHoechst);
+  const pbLeisten = (n) => (k) => { if (PB.rest - k < pbReserve(n)) { PB.ausgeschoepft = true; return false; } PB.rest -= k; return true; };
   if (A.rest < reserve(0)) return { ...leer(m, ym, "aufwand", "Aufwand reicht nicht für die Nachprüfung", startwert), aufwand: { grenze, verbraucht: 0, ausgeschoepft: true } };
   /* Verteilung (WP-I7 Teil 7): Vergleichsgruppen einmal je Aufruf, Aufwand vorab angemeldet (reicht er nicht: „nicht bewertet“). Ohne
      Verteilungsvorgabe: nichts (Aufwand und Ergebnis wie vorher). */
@@ -368,6 +403,34 @@ export function planeVorschlag(m, ym, opt = {}) {
     }
   }
   const hoechst = (pid) => (hoechstJe.has(pid) ? hoechstJe.get(pid) : maxProPerson);
+  /* Takt nach dem Aufbau (Soll-Modus): Umbesetzen, Ausgleichen, Übergeben und Tauschen verschieben eigene Einteilungen zwischen Tagen und
+     Personen. Ohne Blick auf den Takt häuften sie die Dienste einer Person wieder am Monatsanfang oder -ende. Maß: der größte Überhang der
+     eigenen Einteilungen über den Anteil der Grenze (Höchstzahl mit Mehrarbeit, wie Stufe 2 des Aufbaus), der den Tagen ohne Abwesenheit
+     bis zu diesem Tag entspricht, plus TAKT_SPIELRAUM; 0 = im Takt. Ein Zug gilt nur, wenn er den Überhang keiner Person vergrößert, die
+     dabei einen Tag dazubekommt (die Stufe 3 des Aufbaus darf den Takt überschreiten; schlechter wird es danach nicht mehr). Nur eine
+     Auswahl unter zulässigen Zügen, nie eine Lockerung; ohne die Option sollOrientiert wirkungslos. */
+  const taktIdx = new Map(tage.map((d, i) => [d, i]));
+  let taktAbgelehnt = 0;
+  const taktUeberhang = (pid, tageDerPerson) => {
+    if (!sollModus || !hoechstJe.has(pid)) return 0;
+    const v = verfVor.get(pid), ges = v[nTage - 1], g = hoechstJe.get(pid);
+    const e = new Array(nTage).fill(0);
+    for (const d of tageDerPerson) if (taktIdx.has(d)) e[taktIdx.get(d)] = 1;
+    let c = 0, ueber = 0;
+    for (let j = 0; j < nTage; j++) { if (!e[j]) continue; c++; ueber = Math.max(ueber, c - (ges ? Math.ceil(g * v[j] / ges - 1e-9) + TAKT_SPIELRAUM : 0)); }
+    return ueber;
+  };
+  /** Eigene Tage je Person aus den eigenen Einteilungen (für taktHaelt; je Stand einmal gebaut). */
+  const eigeneTageJe = (eigene) => { const x = new Map(); for (const e of eigene.values()) { const l = x.get(e.personId); if (l) l.push(e.datum); else x.set(e.personId, [e.datum]); } return x; };
+  /** Bekommt die Person den Tag `plus` (und gibt `minus` ab): wird ihr Überhang nicht größer? */
+  const taktHaelt = (tageJe, pid, plus, minus) => {
+    if (!sollModus || !hoechstJe.has(pid)) return true;
+    const alt = tageJe.get(pid) || [];
+    const neu = alt.filter((d) => d !== minus); neu.push(plus);
+    if (taktUeberhang(pid, neu) <= taktUeberhang(pid, alt)) return true;
+    taktAbgelehnt++;
+    return false;
+  };
   /** Reihung MIT den gesetzten Diensten (nur Soll-Modus; nur die Reihenfolge der Kandidaten, nie die Zulässigkeit). */
   const kontoMit = (pid, daId, vz) => {
     if (!sollModus) return;
@@ -380,6 +443,71 @@ export function planeVorschlag(m, ym, opt = {}) {
 
   const basis = m.abweichungen || {};
   const hat = Object.prototype.hasOwnProperty;
+  /* Zwischenergebnisse je Tag über die Stände hinweg (inkrementelle Rechnung): Ein Stand unterscheidet sich vom vorigen nur an EINEM Tag,
+     und der Dienst einer Person an einem Tag hängt nur von den Einteilungen desselben Tags ab (personTag: Schichtfolge, Abwesenheit, eigene
+     Abweichung, Postenbesetzung des Tags). Deshalb gelten für alle anderen Tage weiter
+     - die Besetzung des Tags (Zwischenspeicher des Plans, Schlüssel `bes|Tag`) und
+     - „arbeitet die Person an dem Tag“ (Planbefunde: Sonntagsbilanz, Ersatzruhe; je Stand eine Karte Tag → Person → Wert, die Karten
+       unveränderter Tage teilen sich die Stände).
+     Ohne das läse jeder neue Stand jeden Tag jeder Person neu (der Zwischenspeicher des Plans hängt am Stand). Nur Rechenarbeit; kein
+     Ergebnis ändert sich. */
+  /** @type {WeakMap<any, Map<string, Map<any, boolean>>>} */
+  const TAG_MERK = new WeakMap();
+  const tagMerkVon = (stand) => { let t = TAG_MERK.get(stand); if (!t) { t = new Map(); TAG_MERK.set(stand, t); } return t; };
+  /** „Arbeitet p am Tag t“ auf diesem Stand, mit den Zwischenergebnissen der Tage (für planbefundeNeu, `merk.arbeitVorher`). */
+  const arbeitAuf = (stand, p) => {
+    const tm = tagMerkVon(stand);
+    let roh = null;
+    return (t) => {
+      let s = tm.get(t);
+      if (!s) { s = new Map(); tm.set(t, s); }
+      let v = s.get(p.id);
+      if (v === undefined) { if (!roh) roh = sonntagsArbeit(stand, p); v = roh(t); s.set(p.id, v); }
+      return v;
+    };
+  };
+  /* Ersatzruhe auf dem Stand DAVOR (planbefundeNeu, `merk.alt`): je Stand eine Karte Person → Monatsansicht → Tage mit Befund. Ein neuer
+     Stand erbt den Eintrag einer Person nur, wenn sie am geänderten Tag auf beiden Ständen gleich arbeitet (frisch gelesen, auch für
+     Personen, die über die Postenbesetzung des Tags betroffen sind) — sonst wird er verworfen und bei Bedarf neu gerechnet. So prüft ein
+     Kandidat, dessen Plan sich seit der letzten Prüfung nicht geändert hat, nur noch den Stand MIT der Einteilung. */
+  /** @type {WeakMap<any, Map<any, Map<string, Set<string>>>>} */
+  const ALT_MERK = new WeakMap();
+  const pVon = new Map(m.personen.map((x) => [x.id, x]));
+  const altAuf = (stand, p) => {
+    let a = ALT_MERK.get(stand);
+    if (!a) { a = new Map(); ALT_MERK.set(stand, a); }
+    let x = a.get(p.id);
+    if (!x) { x = new Map(); a.set(p.id, x); }
+    return x;
+  };
+  /* Die zuletzt geprüfte Einteilung: Wird genau sie auf genau diesem Stand gesetzt, sind ihre Ergebnisse MIT der Einteilung die Werte
+     DAVOR des neuen Stands (dieselben Abweichungen) — die nächste Prüfung derselben Person rechnet sie nicht noch einmal. */
+  let zuletzt = null;
+  const merkAuf = (stand, p, d, da) => {
+    zuletzt = { stand, pid: p.id, d, daId: da.id, neuAus: new Map() };
+    return { arbeitVorher: arbeitAuf(stand, p), alt: altAuf(stand, p), neuAus: zuletzt.neuAus };
+  };
+  const tagMerkErben = (alt, neu, d) => {
+    const a = ALT_MERK.get(alt);
+    /* Vor dem Erben der Tageskarten: der Wert am geänderten Tag auf dem alten Stand (liegt meist vor). */
+    const vorher = a && a.size ? [...a.keys()].map((id) => [id, pVon.has(id) ? arbeitAuf(alt, pVon.get(id))(d) : null]) : [];
+    const t = TAG_MERK.get(alt);
+    if (t) { const n = new Map(t); n.delete(d); TAG_MERK.set(neu, n); }
+    const von = planSpeicher(alt).map, nach = planSpeicher(neu).map;
+    for (const x of tage) { if (x === d) continue; const k = `bes|${x}`; if (von.has(k)) nach.set(k, von.get(k)); }
+    if (vorher.length) {
+      const n = new Map();
+      for (const [id, v] of vorher) if (v !== null && arbeitAuf(neu, pVon.get(id))(d) === v) n.set(id, a.get(id));
+      ALT_MERK.set(neu, n);
+    }
+  };
+  /** Aufwand des Vergleichs der Bestandspersonen nach dem Setzen im Aufbau (verdraengt: 2 P). Soll-Modus: Ein Betrieb ohne Postendienst
+      kennt keine Postenbesetzung — der Dienst einer Person hängt dann nie von anderen ab (personTag), eine Einteilung kann niemanden
+      verdrängen oder hineinziehen; der Vergleich entfällt samt Aufwand. Die Nachprüfung vergleicht weiterhin jeden Tag (fail-closed). */
+  const verdrKosten = sollModus && !m.dienstarten.some((x) => x && x.posten) ? 0 : 2 * P;
+  /** Aufwand der Besetzung eines Tags. Soll-Modus: liegt sie für diesen Stand schon vor (geerbt oder gerechnet), ist es keine neue Arbeit
+      — die vielen Durchgänge des Aufbaus lesen jeden Tag immer wieder. Sonst (und ohne die Option, wie bisher) P Personen. */
+  const besKosten = (stand, d) => (sollModus && planSpeicher(stand).map.has(`bes|${d}`) ? 0 : P);
   /** Stand mit geänderten Abweichungen; die Aggregate der Vorgaben wandern mit (nur dieser Tag wird nachgelesen). */
   const setze = (stand, pid, d, wert) => {
     const ab = { ...stand.abweichungen };
@@ -387,6 +515,12 @@ export function planeVorschlag(m, ym, opt = {}) {
     if (wert === undefined) { if (hat.call(basis, k)) ab[k] = basis[k]; else delete ab[k]; } else ab[k] = wert;
     const neu = { ...stand, abweichungen: ab };
     vorgabenPlanFortschreiben(ctx.vorgabenBudget, stand, neu, [{ personId: pid, tag: d }]);
+    tagMerkErben(stand, neu, d);
+    if (zuletzt && zuletzt.stand === stand && zuletzt.pid === pid && zuletzt.d === d && zuletzt.daId === wert && zuletzt.neuAus.size && pVon.has(pid)) {
+      const a = altAuf(neu, pVon.get(pid));
+      for (const [f, tageMitBefund] of zuletzt.neuAus) a.set(f, tageMitBefund);
+    }
+    zuletzt = null;
     return neu;
   };
   const bestand = { ...m, abweichungen: { ...basis } };
@@ -395,7 +529,7 @@ export function planeVorschlag(m, ym, opt = {}) {
   /* `lst`: Anmeldung der Vorwärtsprüfung im Aufrufbudget (reicht es nicht: nicht einsetzbar). */
   const einsetzbar = (stand, p, d, da, jeP, lst, lstP) => (jeP[p.id] || 0) < hoechst(p.id) && !anheftungSperrt(anh, p.id, d) && !personTag(stand, p, d).dienstId
     && !hindernisBefunde(stand, p, d, da, pruefOpt).some(hindertVorschlag)
-    && vorwaerts(stand, p, d, da, lst, undefined, lstP) === null;
+    && vorwaerts(stand, p, d, da, lst, undefined, lstP, merkAuf(stand, p, d, da)) === null;
 
   /* ---------- 2. Aufbauen ---------- */
   const aufbauen = () => {
@@ -440,10 +574,10 @@ export function planeVorschlag(m, ym, opt = {}) {
       if (e) kontoMit(p.id, e.dienstId, -1);
       merken(p.id, d, 0);
     };
-    /** Einteilung setzen und gegen den Bestand prüfen (Kosten 2 P vorab angemeldet); verdrängt sie jemanden, zurücknehmen. */
+    /** Einteilung setzen und gegen den Bestand prüfen (Kosten `verdrKosten` vorab angemeldet); verdrängt sie jemanden, zurücknehmen. */
     const setzenOhneVerdraengung = (p, d, da, art) => {
       neuEintrag(p, d, da, art);
-      if (!verdraengt(bestand, stand, d, eigene)) return true;
+      if (!verdrKosten || !verdraengt(bestand, stand, d, eigene)) return true;
       zuruecknehmen(p, d);
       return false;
     };
@@ -456,9 +590,10 @@ export function planeVorschlag(m, ym, opt = {}) {
       const runden = sollModus ? Math.max(12, P) : 12;
       if (sollModus && gekappt.get(`${d}|${da.id}`) === "hoechstzahl") gekappt.delete(`${d}|${da.id}`);
       while (schutz++ < runden) {
-        if (!leisten(P, eigene.size)) { gekappt.set(`${d}|${da.id}`, "aufwand"); return; }
+        if (!leisten(besKosten(stand, d), eigene.size)) { gekappt.set(`${d}|${da.id}`, "aufwand"); return; }
         const b = besetzung(stand, d)[da.id];
         if (!zuFuellen(b, anteil)) return;
+        if (eigene.size >= PLANER_EINTEILUNGEN_HOECHST) { gekappt.set(`${d}|${da.id}`, "aufwand"); return; }   // mehr nimmt keine Übernahme an
         if (!leisten(P, eigene.size + 1)) { gekappt.set(`${d}|${da.id}`, "aufwand"); return; }
         /* Soll-Modus: fehlt nur noch eine Qualifikation (Kopfzahl erreicht), hilft nur, wer eine der fehlenden mitbringt — sonst wüchse die
            Besetzung über den Bedarf, ohne die Lücke zu schließen, und verbrauchte das Soll anderer Tage. */
@@ -475,17 +610,17 @@ export function planeVorschlag(m, ym, opt = {}) {
         for (const x of kand) {
           /* Vorwärts und Planbefunde (wie planeMonat): scheitert der Kandidat, der nächste — zählt nicht als Versuch. */
           /** @type {any} */
-          const f = vorwaerts(stand, x.person, d, da, (k) => leisten(k, eigene.size + 1), undefined, pbLeisten(eigene.size + 1));
+          const f = vorwaerts(stand, x.person, d, da, (k) => leisten(k, eigene.size + 1), undefined, pbLeisten(eigene.size + 1), merkAuf(stand, x.person, d, da));
           if (f === "aufwand") { gekappt.set(`${d}|${da.id}`, "aufwand"); return; }
           if (f) { grundV = f; continue; }
           if (versuche++ >= VERSUCHE) break;
-          if (!leisten(2 * P, eigene.size + 1)) { gekappt.set(`${d}|${da.id}`, "aufwand"); return; }
+          if (!leisten(verdrKosten, eigene.size + 1)) { gekappt.set(`${d}|${da.id}`, "aufwand"); return; }
           if (setzenOhneVerdraengung(x.person, d, da, art)) { p = x.person; break; }
         }
         if (!p) { gekappt.set(`${d}|${da.id}`, versuche ? "verdraengung" : grundV); return; }
         /* Block: dieselbe Person an den folgenden Tagen, solange dort eine Lücke ist und sie einsetzbar ist (kein halber Schritt: Kosten vorab). */
         for (const t of block || []) {
-          if (!leisten(3 * P + 1, eigene.size + 1)) break;
+          if (eigene.size >= PLANER_EINTEILUNGEN_HOECHST || !leisten(3 * P + 1, eigene.size + 1)) break;
           const bt = besetzung(stand, t)[da.id];
           if (!zuFuellen(bt, anteil)) break;
           if (!darf(p.id, t) || !einsetzbar(stand, p, t, da, jeP, (k) => leisten(k, eigene.size + 1), pbLeisten(eigene.size + 1))) break;
@@ -494,7 +629,7 @@ export function planeVorschlag(m, ym, opt = {}) {
       }
     };
     const bloeckeFuellen = (anteil = 1) => {
-      const lueckeAm = (d, da) => { if (!leisten(P, eigene.size)) return false; return zuFuellen(besetzung(stand, d)[da.id], anteil); };
+      const lueckeAm = (d, da) => { if (!leisten(besKosten(stand, d), eigene.size)) return false; return zuFuellen(besetzung(stand, d)[da.id], anteil); };
       /* Nachtblöcke: zusammenhängende Tage mit Lücke im selben Nachtdienst, höchstens blockTage lang. */
       for (const da of angeboten.filter((x) => nachtAnteil(x, m.einstellungen) >= nachtschwelle(m.einstellungen))) {
         let lauf = [];
@@ -527,7 +662,7 @@ export function planeVorschlag(m, ym, opt = {}) {
   const nachBudget = neuesVorgabenBudget(vorgabenAufwand, { aggregate: o.aggregate === true });
   const bewerten = (r) => {
     A.rest -= reserve(r.eigene.size);
-    PB.rest -= r.eigene.size * pbHoechst;
+    PB.rest -= pbReserve(r.eigene.size);
     const { durch, gesetz, muss, soll, offenV } = nachpruefen(m, r.stand, [...r.eigene.values()], nachBudget);
     const offen = [];
     let luecke = 0;
@@ -577,6 +712,9 @@ export function planeVorschlag(m, ym, opt = {}) {
       const p = m.personen.find((x) => x.id === E.personId);
       const daS = S.da, daE = m.dienstarten.find((x) => x.id === E.dienstId);
       if (!p || !daE) continue;
+      /* Takt (Soll-Modus): die verschobene Einteilung darf den Überhang der Person nicht vergrößern. */
+      const tageJe = sollModus ? eigeneTageJe(eigene) : null;
+      if (tageJe && !taktHaelt(tageJe, p.id, S.d, E.datum)) continue;
       const vorher = tagesLuecke(besetzung(stand, S.d)) + tagesLuecke(besetzung(stand, E.datum));
       const jeP2 = { ...jeP, [p.id]: jeP[p.id] - 1 };
       let s1 = setze(stand, p.id, E.datum, undefined);
@@ -590,9 +728,10 @@ export function planeVorschlag(m, ym, opt = {}) {
       jeP2[p.id] += 1;
       let q = null;
       const bE = besetzung(s1, E.datum)[daE.id];
-      if (bE.diff < 0 || bE.qualFehlt) {
-        const kand = ersatzVorschlaege(s1, E.datum, daE.id, ctx).filter((x) => x.moeglich && x.person.id !== p.id && (jeP2[x.person.id] || 0) < hoechst(x.person.id));
-        const qx = kand.find((x) => vorwaerts(s1, x.person, E.datum, daE, lst, undefined, lstP) === null);
+      if ((bE.diff < 0 || bE.qualFehlt) && eigene.size < PLANER_EINTEILUNGEN_HOECHST) {
+        const kand = ersatzVorschlaege(s1, E.datum, daE.id, ctx).filter((x) => x.moeglich && x.person.id !== p.id && (jeP2[x.person.id] || 0) < hoechst(x.person.id)
+          && (!tageJe || taktHaelt(tageJe, x.person.id, E.datum, undefined)));
+        const qx = kand.find((x) => vorwaerts(s1, x.person, E.datum, daE, lst, undefined, lstP, merkAuf(s1, x.person, E.datum, daE)) === null);
         if (qx) { q = qx.person; s1 = setze(s1, q.id, E.datum, daE.id); schritte.push({ pid: q.id, d: E.datum }); jeP2[q.id] = (jeP2[q.id] || 0) + 1; }
       }
       /* Bestandspersonen an beiden Tagen unverändert (Posten: Zurücknehmen kann jemanden in die Postenbesetzung ziehen, Setzen verdrängen). */
@@ -632,6 +771,7 @@ export function planeVorschlag(m, ym, opt = {}) {
     aussen: while (versuche < zuege && summe > 1e-9) {
       const erg = verteilungBewerten(vt, zaehl);
       if (!erg.bewertet) break;
+      const tageJe = sollModus ? eigeneTageJe(eigene) : null;
       const hoch = new Set(), tiefW = new Map();
       for (const r of erg.regeln) {
         if (r.status !== "verletzt" || !(r.ueberschreitung > 0)) continue;
@@ -652,6 +792,7 @@ export function planeVorschlag(m, ym, opt = {}) {
           const p = m.personen.find((x) => String(x.id) === String(E.personId)), q = m.personen.find((x) => String(x.id) === qid);
           const da = m.dienstarten.find((x) => x.id === E.dienstId), d = E.datum;
           if (!p || !q || !da) continue;
+          if (tageJe && !taktHaelt(tageJe, q.id, d, undefined)) continue;   // Takt (Soll-Modus): wer übernimmt, bleibt im Takt
           const vorher = tagesLuecke(besetzung(stand, d));
           const jeP2 = { ...jeP, [p.id]: jeP[p.id] - 1 };
           let s1 = setze(stand, p.id, d, undefined);
@@ -741,6 +882,7 @@ export function planeVorschlag(m, ym, opt = {}) {
           for (const x of r.personen) if (x.wert === max) hoch.add(x.personId);
         }
       }
+      const tageJe = sollModus ? eigeneTageJe(eigene) : null;
       const alleE = [...eigene.values()].sort(sortE);
       const kandE = alleE.filter((e) => (vt && hoch.has(String(e.personId)) && vt.nachtIds.has(e.dienstId)) || (wOn && wpGet(String(e.personId)).tage.has(e.datum)));
       let gefunden = false;
@@ -782,6 +924,8 @@ export function planeVorschlag(m, ym, opt = {}) {
             w2 = wSum - wpGet(pid).summe - wpGet(qid).summe + wunschPerson(vw, stand, pid, up, wpGet(pid)).summe + wunschPerson(vw, stand, qid, uq, wpGet(qid)).summe;
           }
           if (!besser(v2, w2)) continue;
+          /* Takt (Soll-Modus): wer einen Tag übernimmt, bleibt im Takt (Übergabe: q bekommt d1; Tausch: q gibt dafür d2 ab, p bekommt d2 für d1). */
+          if (tageJe && !(taktHaelt(tageJe, q.id, d1, E2 ? d2 : undefined) && (!E2 || taktHaelt(tageJe, p.id, d2, d1)))) continue;
 
           if (versuche++ >= zuege) break aussen;
           if (!leisten((E2 ? 13 : 9) * P + 1, eigene.size + 1)) break aussen;
@@ -868,6 +1012,12 @@ export function planeVorschlag(m, ym, opt = {}) {
       const bt = bewerten(t);
       if (bt.durch && rangVergleich(bt.rang, bewertung.rang) < 0) { ergebnis = t; bewertung = bt; getauscht = t.behalten; }
     }
+  }
+  /* Diagnose (nur Prüfungen und Messung, wie `fortschritt` ohne Wirkung auf das Ergebnis): Überhang über den Takt je Person nach dem Aufbau
+     und im Ergebnis, dazu die Zahl der Züge, die am Takt scheiterten. */
+  if (sollModus && typeof o.diagnose === "function") {
+    const je = (r) => { const t = eigeneTageJe(r.eigene), x = {}; for (const [pid, l] of t) { const u = taktUeberhang(pid, l); if (u > 0) x[pid] = u; } return x; };
+    try { o.diagnose({ takt: { aufbau: je(aufgebaut), ergebnis: je(ergebnis), abgelehnt: taktAbgelehnt } }); } catch { /* nur Anzeige */ }
   }
   const gesetzt = [...ergebnis.eigene.values()].sort((a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : 0)
     || m.dienstarten.findIndex((x) => x.id === a.dienstId) - m.dienstarten.findIndex((x) => x.id === b.dienstId)

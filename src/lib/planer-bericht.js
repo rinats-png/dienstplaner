@@ -81,7 +81,7 @@ export const BERICHT_URSACHE_TEXT = Object.freeze({
 });
 /** Grund, den der Planer für eine offene Stelle nennt (Wertliste BERICHT_GRUENDE des Rechenkerns). */
 export const BERICHT_STELLE_GRUND_TEXT = Object.freeze({
-  aufwand: "Der Rechenaufwand reichte nicht aus, diese Stelle zu besetzen.",
+  aufwand: "Der Rechenaufwand eines Laufs reichte nicht aus, diese Stelle zu besetzen. Nach der Übernahme setzt ein weiterer Vorschlag auf dem übernommenen Stand auf.",
   vorgabe: "Eine Vorgabe des Betriebs verhindert die Einteilung.",
   verdraengung: "Eine andere Einteilung hat Vorrang.",
   folgeVorwaerts: "Die Einteilung würde an einem Folgetag eine Regel verletzen.",
