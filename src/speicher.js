@@ -2953,6 +2953,8 @@ const lohnfreigabeAntwort = async (a) => {
     const e = new Error(satzBei503(a.status, d) || d.fehler || "Das hat nicht geklappt.");
     /** @type {any} */ (e).status = a.status;
     if (d.code) /** @type {any} */ (e).code = d.code;
+    if (d.vertretung) /** @type {any} */ (e).vertretung = d.vertretung;
+    if (d.zweifaktor) /** @type {any} */ (e).zweifaktor = d.zweifaktor;
     throw e;
   }
   return d;
@@ -3146,6 +3148,21 @@ export const vertretungGegenzeichnen = (id, bestaetigung) => vertretungSenden("g
 
 export const vertretungWegBestaetigen = (id, bestaetigung) => vertretungSenden("rueckrufweg-bestaetigen", { id, ...(bestaetigung ? { bestaetigung } : {}) },
   "Der Rückrufweg konnte nicht bestätigt werden.", "Keine Antwort vom Server — ob der Rückrufweg bestätigt ist, ist offen. Bitte erneut bestätigen.");
+
+/* W8-B: Betreiber-Notwege (Rückrufweg hinterlegen, verifizierten Rückruf vermerken, Notweg Datenrettung).
+   Über lohnfreigabeAntwort, damit 401 bei falschem/fehlendem frischem 2FA-Code die Sitzung nicht beendet. */
+export async function vertretungRueckrufwegHinterlegen({ bestand, mandantId, bezug, person, zweifaktor }) {
+  return lohnfreigabeAntwort(await fetch("/api/vertretung/rueckrufweg-hinterlegen", { method: "POST", headers: kopf(),
+    body: JSON.stringify({ bestand, mandantId, bezug, person, zweifaktor }) }));
+}
+export async function vertretungRueckrufVermerken({ id, rueckrufweg, zweifaktor }) {
+  return lohnfreigabeAntwort(await fetch("/api/vertretung/rueckruf-vermerken", { method: "POST", headers: kopf(),
+    body: JSON.stringify({ id, rueckrufweg, zweifaktor }) }));
+}
+export async function korrekturBetreiberfreigabe(rumpf) {
+  return lohnfreigabeAntwort(await fetch("/api/korrektur-betreiberfreigabe", { method: "POST", headers: kopf(),
+    body: JSON.stringify(rumpf) }));
+}
 
 /* WP-I4: Plan-Probelauf einer gespeicherten Vorgabe — nur lesend (nur mit CENTRIC_VORGABEN_PROBELAUF; der Server prüft). */
 export async function vorgabenProbelauf({ id, ym }) {

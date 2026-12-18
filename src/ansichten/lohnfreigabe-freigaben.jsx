@@ -23,6 +23,7 @@ import { Card, CardHead, Btn, Pill, Field, Inp, Sel, Leer } from "../ui/baustein
 import { C } from "../farben.js";
 import { CODEFELD } from "../lib/eingabefelder.js";
 import { lade } from "../lib/download.js";
+import { VertretungBetreiberKarte, DatenrettungNotwegKarte } from "../komponenten/betreiber-notwege.jsx";
 
 const SPERRE = { leitung: "gesperrt: Adresse der Leitung", vertrag: "gesperrt: Vertragsadresse", jung: "gesperrt: jünger als 30 Tage" };
 const kurz = (k) => `${String(k).slice(0, 9)}…`;
@@ -47,7 +48,8 @@ export function LohnfreigabeFreigaben({ vorgabe, offenVorgabe, fehlerVorgabe } =
   };
   useEffect(() => { if (vorgabe === undefined) laden(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (daten === null || daten === undefined) return null;
+  const notwege = (<><VertretungBetreiberKarte api={SP} /><DatenrettungNotwegKarte api={SP} /></>);
+  if (daten === null || daten === undefined) return notwege;
   const vergaben = Array.isArray(daten.vergaben) ? daten.vergaben : [];
 
   const schliessen = () => { setOffen(null); setKontakt(""); setBezug(""); setAusweis(""); };
@@ -81,7 +83,7 @@ export function LohnfreigabeFreigaben({ vorgabe, offenVorgabe, fehlerVorgabe } =
   const kontakte = offen && Array.isArray(offen.kontakte) ? offen.kontakte : [];
   const waehlbar = kontakte.filter((x) => !x.sperre);
 
-  return (
+  return (<>
     <Card style={{ marginBottom: 20 }} data-lohnfreigabe-freigaben="">
       <CardHead right={<Pill size="sm" tone={vergaben.length ? "warn" : undefined}>{vergaben.length} offen</Pill>}>
         Recht zur Lohnfreigabe: Betreiberfreigabe</CardHead>
@@ -147,7 +149,7 @@ export function LohnfreigabeFreigaben({ vorgabe, offenVorgabe, fehlerVorgabe } =
             </>}
           </section>)}
       </div>
-    </Card>);
+    </Card>{notwege}</>);
 }
 
 /* ---- W215: Vertragsdaten und Aufbewahrungsregister ---- */
