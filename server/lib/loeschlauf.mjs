@@ -198,7 +198,7 @@ export function vorschauKennung(heute, mandantId, plan, gesperrt = []) {
  * @param {any} sicht  bestandFuerAntwort(personenAngleichen(gespeichert), s) — was GET dieser Sitzung liefert
  * @param {string} mandantId  Kennung des eigenen Betriebs (aus der Sitzung)
  * @param {string} heute  JJJJ-MM-TT (Berlin)
- * @param {{ vorschau?: true, bestaetigt?: string }} auftrag
+ * @param {{ vorschau?: true, bestaetigt?: string, kategorien?: string[] }} auftrag
  * @param {{ roh?: any, eigen?: (pid: string) => boolean, entscheidend?: ((pid: string) => boolean) | null,
  *   entscheidetAlt?: boolean }} [kette]  W151: gespeicherter Betrieb und Sitzungsangaben für die übrigen Absagen
  *   der Schreibkette (loeschlaufKettenSperre); ohne roh nur die Stempelprüfung (W149).

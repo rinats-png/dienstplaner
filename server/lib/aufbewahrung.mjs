@@ -283,7 +283,9 @@ export function fristen(m) {
 export function aufbewahrungSetzen(m, k, v) {
   const f = fristen(m);
   if ((k === "lohnunterlagenMonate" || k === "planhistorieMonate") && (v === null || v === undefined || v === "")) {
-    const { [k]: _l, ...rest } = f; void _l;
+    /** @type {Record<string, any>} */
+    const rest = { ...f };
+    delete rest[String(k)];
     return { ...m, aufbewahrung: rest };
   }
   return { ...m, aufbewahrung: { ...f, [k]: fristWert(v) } };

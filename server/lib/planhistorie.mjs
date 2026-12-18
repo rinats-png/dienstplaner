@@ -34,7 +34,7 @@ const liste = (w) => (Array.isArray(w) ? w : []);
 export const tageZahl = (eintraege) => liste(eintraege).reduce((a, e) => a + liste(e.personen).reduce((b, p) => b + liste(p.tage).length, 0), 0);
 
 /** Prüftermin: letzter Plantag plus die vorläufige Frist (Monatsende wird nicht überlaufen). */
-export function pruefTermin(bis, monate = PLANHISTORIE_AUFBEWAHRUNG.monate) {
+export function pruefTermin(bis, /** @type {number} */ monate = PLANHISTORIE_AUFBEWAHRUNG.monate) {
   const [j, m, t] = String(bis).split("-").map(Number);
   const letzter = new Date(Date.UTC(j, m - 1 + monate + 1, 0)).getUTCDate();
   return new Date(Date.UTC(j, m - 1 + monate, Math.min(t, letzter))).toISOString().slice(0, 10);
@@ -61,7 +61,7 @@ export function planhistorieOhne(eintraege, { id = null, personId = null }) {
 }
 
 /** Art. 15: die eigenen Tage je Eintrag. */
-export function planhistorieFuerPerson(eintraege, personId, monate = PLANHISTORIE_AUFBEWAHRUNG.monate) {
+export function planhistorieFuerPerson(eintraege, personId, /** @type {number} */ monate = PLANHISTORIE_AUFBEWAHRUNG.monate) {
   return nurPersonen(eintraege, (id) => id === String(personId)).map((e) => {
     const namen = new Map(liste(e.dienste));
     return { von: e.von, bis: e.bis, importiertAm: e.angelegtAm, pruefterminAufbewahrung: pruefTermin(e.bis, monate),
