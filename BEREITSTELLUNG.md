@@ -965,13 +965,21 @@ Startprotokoll `Passwörter: n abgelöste im Buch, m in der Ablage zurückgesetz
   Anmeldesperre**. Das produktive Speicherziel, seine Zugangsdaten und ein kostenpflichtiger Dienst brauchen die
   Freigabe des Betreibers; bis dahin gilt die Handkopie wie bisher (nach jedem Widerruf, mindestens täglich).
 - **Ablösebuch einschalten (`CENTRIC_ABLOESEBUCH=true`, Review W13 B1/B2) — PFLICHT vorher:**
-  `CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS=/sicherung-status/widerrufbuch-status.json` in der `.env` und der Mount
-  `/home/admin/sicherung:/sicherung-status:ro` in `compose.override.yml` (Vorlage: `deploy/compose.yml`), und der Job
-  `widerrufbuch-sicherung.sh` ist mindestens einmal gelaufen (er legt `widerrufbuch-letzte/` ab). Fehlt die Variable,
+  `CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS=/zustand/sicherung-status/widerrufbuch-status.json` in der `.env` (**kein** zusätzlicher Mount:
+  die Härtung erlaubt nur `data` und `zustand`; „Statusbereitstellung“ unten), und der Job `widerrufbuch-sicherung.sh` ist mindestens
+  einmal gelaufen (er legt die Projektion und `widerrufbuch-letzte/` im Zustandsverzeichnis ab). Fehlt die Variable,
   fehlt die Kopie oder ist sie nicht prüfbar, antwortet das Ablösebuch **503** (kein Zweitfaktor-Login, keine
   Faktoränderung) und `/gesund` meldet `widerrufbuchsicherung` kritisch — nie ein stilles Durchlassen. Zusätzlich merkt
   sich der Server die höchste gesehene Eintragszahl je Buch in der Ablage (`widerrufbuch:hoechststand`); ein Zustand
   mit weniger Einträgen gilt als Rücksprung.
+- **Statusbereitstellung (18.12.2026):** Job (`widerrufbuch-sicherung.sh`) und Probe (`widerrufbuch-probe.sh`) veröffentlichen nach jedem Lauf
+  eine **gesiegelte Projektion** ihres Status in `zustand/sicherung-status/` (`widerrufbuch-status.json`, `widerrufbuch-probe-status.json`,
+  `widerrufbuch-letzte/` mit den Kopien der Bücher und `kopien.json`). Die Projektion enthält nur Zeitstempel, Ergebnis, Schritt, Code,
+  Snapshot-Kennung, Zähler und die Kennung des Repositorys; kein Host, kein Bild, keine Pfade. Das Siegel (HMAC, Schlüssel aus
+  `CENTRIC_PFEFFER`) setzt das Werkzeug des Produktionsbildes. In der Auslieferung zählt nur, was gültig gesiegelt ist; fehlt, veraltet oder
+  verändert: fail-closed (Ablösebuch und Verlustweg 503, `/gesund` warnt mit Grund `status-siegel`, `probe-siegel`, `status-alt` …). Voraussetzung auf
+  dem Host: `CENTRIC_PROD_IMAGE` in `widerrufbuch.env` auf das Bild mit diesem Werkzeug stellen, die Skripte aktualisieren. Grenzen und
+  Ablauf: `docs/acc45/ABLOESEBUCH-STATUSBEREITSTELLUNG-1218.md`.
 - **Zurücklegen heißt VEREINIGEN, nie ersetzen.** Eine Kopie wird nie über `zustand/` kopiert, sondern bei
   gestopptem Dienst vereinigt — die Bücher enthalten nur Einschränkungen, mehr Einträge heißen nie mehr Zugang:
 

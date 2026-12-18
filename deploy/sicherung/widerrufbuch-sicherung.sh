@@ -99,10 +99,9 @@ beenden() {
   local code=$?
   trap - EXIT
   set +e
-  pfeffer_env_weg
   rm -f -- "${BACKUP_JSON:-}" 2>/dev/null
   if [[ -n "$ARBEIT" ]]; then rm -rf -- "${ARBEIT:?}/vorher" "${ARBEIT:?}/nachher" 2>/dev/null; fi
-  if [[ "$ERGEBNIS" == "gesperrt" ]]; then exit "$CODE_GESPERRT"; fi
+  if [[ "$ERGEBNIS" == "gesperrt" ]]; then pfeffer_env_weg; exit "$CODE_GESPERRT"; fi
   if [[ "$ERGEBNIS" != "ok" ]]; then
     [[ $code -eq 0 ]] && code=1
     # 3 bedeutet ausschließlich „Rücksprung erkannt“ — jede andere 3 wird 1.
@@ -113,6 +112,7 @@ beenden() {
     if [[ -n "$STATUS_DATEI" ]]; then status_schreiben "$art" "$code"; fi
     ping_senden "$ALARM_PING_URL" "/fail" "centric-widerrufbuch: $art in schritt $SCHRITT (code $code)"
   fi
+  pfeffer_env_weg   # nach der Statusbereitstellung (status_schreiben): das Siegel braucht den Pfeffer
   log_abschliessen
   exit "$code"
 }
@@ -131,6 +131,14 @@ status_schreiben() {
   [[ "$code" =~ ^[0-9]{1,3}$ ]] || code=1
   status_ablegen "$STATUS_DATEI" "$(printf '{"art":"widerrufbuch","zeit":"%s","ergebnis":"%s","schritt":"%s","code":%d,"host":"%s","letzte_erfolgreiche":"%s","snapshot_id":"%s","snapshots":%d,"buecher":%d,"eintraege_codes":%d,"eintraege_konten":%d,"fehlend":%d,"nachweis":"%s","dauer_s":%d,"bild":"%s","repo":"%s","getrennt":"%s"}' \
     "$START_ISO" "$ergebnis" "$SCHRITT" "$code" "$host" "$letzte" "$SNAPSHOT_ID" "$SNAPSHOTS" "$BUECHER_N" "$CODES_N" "$KONTEN_N" "$FEHLEND" "$NACHWEIS" "$dauer" "${CENTRIC_PROD_IMAGE##*@}" "$(repo_kennung)" "$GETRENNT")"
+  # Für den Dienst: gesiegelte Projektion im Zustandsverzeichnis (gemeinsam.sh). Nach Erfolg zusammen mit den Kopien der Bücher —
+  # scheitert das, gilt der Lauf als gescheitert (der Dienst bekäme sonst keinen frischen Status). Bei einem Fehlerstatus nur
+  # bestmöglich: der Fehlschlag selbst darf nicht an der Bereitstellung scheitern.
+  if [[ "$ergebnis" == "ok" ]]; then
+    status_veroeffentlichen widerrufbuch "$STATUS_DATEI" "$STUFE" || { SCHRITT="veroeffentlichen"; return 1; }
+  else
+    status_veroeffentlichen widerrufbuch "$STATUS_DATEI" || log "Hinweis: Fehlerstatus nicht für den Dienst veröffentlicht" >&2
+  fi
 }
 
 # restic für diesen Job: wartet begrenzt auf fremde Sperren (--retry-lock) und
@@ -187,6 +195,10 @@ log_umleiten "$LOG"
 logs_ausduennen
 log "Sicherung der Widerrufbücher beginnt (Bild ${CENTRIC_PROD_IMAGE##*@}, Host-Kennung $RESTIC_HOST)"
 ping_senden "$ALARM_PING_URL" "/start" || true
+
+# Pfeffer für das Siegel der Statusbereitstellung und die Prüfwerkzeuge: früh, damit auch ein Fehlerstatus veröffentlicht wird.
+SCHRITT="pfeffer"
+pfeffer_env_anlegen
 
 # --- 0b. eigenes Repository (Pflicht), restic-Version -------------------
 SCHRITT="konfiguration"
@@ -253,7 +265,6 @@ fi
 
 # --- 4. prüfen: Siegel, Herkunft, nichts verloren ------------------------
 SCHRITT="pruefen"
-pfeffer_env_anlegen
 PRUEF_VOL=(-v "$STUFE:/buch:ro")
 PRUEF_ARGS=(--zustand /buch)
 if ((SNAPSHOTS > 0)); then
@@ -332,8 +343,8 @@ log "Nachweis: restic check bestanden, $SNAPSHOTS Sicherungen, Snapshot $SNAPSHO
 
 # --- 8. Status und Erfolgs-Ping ------------------------------------------
 SCHRITT="fertig"
+status_schreiben "ok" 0   # schreibt die Statusdatei und veröffentlicht die gesiegelte Projektion samt Kopien (scheitert beides → Fehlerlauf)
 ERGEBNIS="ok"
-status_schreiben "ok" 0
 log "Sicherung der Widerrufbücher vollständig: Snapshot $SNAPSHOT_ID, $(($(date +%s) - START_S)) s"
 ping_senden "$ALARM_PING_URL" "" "centric-widerrufbuch ok: snapshot $SNAPSHOT_ID, $BUECHER_N buecher" ||
   log "WARNUNG: Erfolgs-Ping fehlgeschlagen — der Totmannschalter wird Alarm geben"

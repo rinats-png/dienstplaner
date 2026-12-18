@@ -212,6 +212,8 @@ const STUB_FLOCK = "#!/usr/bin/env bash\nexit 0\n";
 const STUB_STAT = "#!/usr/bin/env bash\nif [[ \"$1\" == -c && \"$2\" == '%a' ]]; then echo 600; exit 0; fi\nexec /usr/bin/stat \"$@\"\n";
 
 const STATUS = () => path.join(STATUSV, "widerrufbuch-status.json");
+/** Die gesiegelte Projektion des Jobs im Zustandsverzeichnis — die einzige Statusdatei, die der Dienst in der Auslieferung liest. */
+const PUBLIZIERT = () => path.join(ZUSTAND, "sicherung-status", "widerrufbuch-status.json");
 const statusLesen = async () => JSON.parse(await readFile(STATUS(), "utf8"));
 const snapshots = async () => (await readdir(path.join(REPO, "snapshots"))).sort();
 const stubLog = async () => (existsSync(path.join(STUB, "stub.log")) ? readFile(path.join(STUB, "stub.log"), "utf8") : "");
@@ -513,7 +515,7 @@ describe.skipIf(!BASH)("BE-3: eigener Sicherungsjob (Stub-restic, lokales Reposi
     expect((await stubLog()).split("restic backup").length).toBe(vorher);
     /* /gesund warnt; P0 (Betreiberentscheidung 3, 15.12.2026): Codes und Konten bleiben NICHT offen (503, auch nach
        Neustart), bis vereinigt und mit `widerrufstand-freigeben` freigegeben ist (nächster Fall). Nichts wird widerrufen. */
-    s = await starten({ env: { CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS: STATUS() } });
+    s = await starten({ env: { CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS: PUBLIZIERT() } });
     try {
       const g = await gesundDetail(s);
       expect(g.pruefungen.widerrufbuchsicherung.stufe).toBe("warnung");
@@ -586,7 +588,7 @@ describe.skipIf(!BASH)("BE-3: eigener Sicherungsjob (Stub-restic, lokales Reposi
     const st = await statusLesen();
     expect(st).toMatchObject({ ergebnis: "fehler", schritt: "restic-backup" });
     expect(st.letzte_erfolgreiche, "letzte erfolgreiche bleibt").toBe(zuvor.letzte_erfolgreiche);
-    const s = await starten({ env: { CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS: STATUS() } });
+    const s = await starten({ env: { CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS: PUBLIZIERT() } });
     try {
       const g = await gesundDetail(s);
       expect(g.pruefungen.widerrufbuchsicherung).toMatchObject({ stufe: "warnung", ergebnis: "fehler" });
@@ -731,6 +733,166 @@ describe.skipIf(!BASH)("BE-3: eigener Sicherungsjob (Stub-restic, lokales Reposi
       vergessen();
     }
     expect(job().code).toBe(0);
+  }, LIMIT);
+
+  /* ------------------------------------------------------------------------------------------------
+     Statusbereitstellung (18.12.2026): der Container hängt nur data und zustand ein (Härtung). Der Job legt deshalb eine
+     minimale, gesiegelte Projektion seines Status samt beglaubigter Kopien der Bücher in <Zustand>/sicherung-status/ ab.
+     ------------------------------------------------------------------------------------------------ */
+  const VERZ = () => path.join(ZUSTAND, "sicherung-status");
+  const BUCHNAMEN = ["zugang-widerrufe.json", "konto-widerrufe.json"];
+  const pruefenWerkzeug = (pfeffer = PFEFFER) => werkzeug(["sicherungsstatus-pruefen", "--ziel", VERZ()], { env: { CENTRIC_PFEFFER: pfeffer } });
+  const projektion = async (n = "widerrufbuch-status.json") => JSON.parse(await readFile(path.join(VERZ(), n), "utf8"));
+
+  it("Statusbereitstellung: gesiegelte Projektion im Zustandsverzeichnis, nur Mindestfelder, Kopien bytegleich und beglaubigt", async () => {
+    const j = job();
+    expect(j.code, j.aus).toBe(0);
+    expect(j.aus).toMatch(/SICHERUNGSSTATUS veroeffentlicht=widerrufbuch-status\.json kopien=\d lesbar=ja kopienstand=ok/);
+    const p = await projektion();
+    expect(p).toMatchObject({ projektion: 1, art: "widerrufbuch", ergebnis: "ok", schritt: "fertig", code: 0, fehlend: 0,
+      nachweis: "check+liste+rueckholung+siegel", getrennt: "repo+passwort" });
+    expect(p.siegel).toMatch(/^[0-9a-f]{64}$/);
+    for (const feld of ["host", "bild", "dauer_s", "eintraege_codes", "eintraege_konten"]) expect(p, feld).not.toHaveProperty(feld);
+    const roh = await readFile(path.join(VERZ(), "widerrufbuch-status.json"), "utf8");
+    expect(roh, "keine Pfade, kein Pfeffer").not.toContain(T);
+    expect(roh).not.toContain(PFEFFER);
+    for (const b of BUCHNAMEN)
+      expect((await readFile(path.join(VERZ(), "widerrufbuch-letzte", b))).equals(await readFile(path.join(STATUSV, "widerrufbuch", "stufe", b))), b).toBe(true);
+    const k = await projektion("widerrufbuch-letzte/kopien.json");
+    expect(Object.keys(k.kopien)).toEqual(expect.arrayContaining(BUCHNAMEN));
+    const r = pruefenWerkzeug();
+    expect(r.code, r.aus).toBe(0);
+    expect(r.aus).toMatch(/SICHERUNGSSTATUS-PRUEFUNG job=ok .* kopien=ok bereit=ja/);
+    expect(r.aus).not.toContain(PFEFFER);
+    /* Der Dienst in der Auslieferung (NODE_ENV=production) nimmt genau diese Datei an. */
+    const s = await starten({ env: { CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS: PUBLIZIERT() } });
+    try {
+      const g = await gesundDetail(s);
+      expect(g.pruefungen.widerrufbuchsicherung.stufe, JSON.stringify(g.pruefungen.widerrufbuchsicherung)).toBe("ok");
+    } finally { await s.stoppen(); }
+  }, LIMIT);
+
+  it("Statusbereitstellung: verändertes, ungesiegeltes oder mit fremdem Pfeffer gesiegeltes Statusfile wird nicht angenommen (Dienst und Werkzeug)", async () => {
+    expect(job().code).toBe(0);
+    const datei = path.join(VERZ(), "widerrufbuch-status.json");
+    const gut = await readFile(datei, "utf8");
+    try {
+      for (const [fall, inhalt] of [
+        ["Zähler verändert", gut.replace(/"snapshots":\d+/, '"snapshots":99')],
+        ["Siegel entfernt", JSON.stringify({ ...JSON.parse(gut), siegel: undefined })],
+        ["Siegel geraten", JSON.stringify({ ...JSON.parse(gut), siegel: "0".repeat(64) })],
+        ["Status der Probe an Stelle des Jobs", JSON.stringify({ ...JSON.parse(gut), art: "widerrufbuch-probe" })],
+      ]) {
+        await writeFile(datei, inhalt);
+        const r = pruefenWerkzeug();
+        expect(r.code, `${fall}\n${r.aus}`).toBe(1);
+        expect(r.aus, fall).toMatch(/job=nicht-beglaubigt/);
+        const s = await starten({ env: { CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS: PUBLIZIERT() } });
+        try {
+          const g = (await gesundDetail(s)).pruefungen.widerrufbuchsicherung;
+          expect(g.stufe, fall).toBe("warnung");
+          expect(g.text, fall).toMatch(/nicht beglaubigt/);
+        } finally { await s.stoppen(); }
+      }
+      /* Unverändert, aber der Dienst kennt einen anderen Pfeffer (andere Umgebung): ebenfalls nicht beglaubigt. */
+      await writeFile(datei, gut);
+      expect(pruefenWerkzeug().code).toBe(0);
+      const fremd = pruefenWerkzeug(PFEFFER_FREMD);
+      expect(fremd.code, fremd.aus).toBe(1);
+    } finally { await writeFile(datei, gut); }
+    expect(job().code).toBe(0);
+  }, LIMIT);
+
+  it("Statusbereitstellung: eine ältere, gültig gesiegelte Kopie an Stelle der neuen verdeckt keinen Rücksprung (Beglaubigung der Kopie)", async () => {
+    expect(job().code).toBe(0);
+    const ziel = path.join(VERZ(), "widerrufbuch-letzte", "konto-widerrufe.json");
+    const gut = await readFile(ziel);
+    const alt = await readFile(path.join(ALT, "konto-widerrufe.json"));   // älterer Stand derselben Umgebung, gültiges Siegel
+    expect(alt.equals(gut), "der ältere Stand unterscheidet sich").toBe(false);
+    try {
+      await writeFile(ziel, alt);
+      const r = pruefenWerkzeug();
+      expect(r.code, r.aus).toBe(1);
+      expect(r.aus).toMatch(/kopien=nicht-beglaubigt/);
+      const s = await starten({ env: { CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS: PUBLIZIERT() } });
+      try {
+        const g = (await gesundDetail(s)).pruefungen.widerrufbuchsicherung;
+        expect(g.stufe).toBe("warnung");
+        expect(g.text).toMatch(/Kopie konto-widerrufe\.json weicht von der Beglaubigung ab/);
+      } finally { await s.stoppen(); }
+      /* Beglaubigung entfernt: ebenfalls nicht beglaubigt (nicht „keine Kopie“). */
+      await writeFile(ziel, gut);
+      await rm(path.join(VERZ(), "widerrufbuch-letzte", "kopien.json"));
+      const ohne = pruefenWerkzeug();
+      expect(ohne.code, ohne.aus).toBe(1);
+      expect(ohne.aus).toMatch(/kopien=nicht-beglaubigt/);
+    } finally { await writeFile(ziel, gut); }
+    expect(job().code, "der nächste Lauf stellt alles wieder her").toBe(0);
+    expect(pruefenWerkzeug().code).toBe(0);
+  }, LIMIT);
+
+  it("Statusbereitstellung: ein gescheiterter Lauf veröffentlicht den Fehlerstatus, die beglaubigten Kopien bleiben", async () => {
+    expect(job().code).toBe(0);
+    const zuvor = await projektion();
+    const j = job({ STUB_RESTIC_FEHLER: "backup" });
+    expect(j.code, j.aus).not.toBe(0);
+    const p = await projektion();
+    expect(p).toMatchObject({ art: "widerrufbuch", ergebnis: "fehler", schritt: "restic-backup" });
+    expect(p.letzte_erfolgreiche, "letzte erfolgreiche bleibt").toBe(zuvor.letzte_erfolgreiche);
+    expect(pruefenWerkzeug().aus).toMatch(/kopien=ok/);
+    /* Nicht „ok“ → der Sicherungsnachweis für den Verlustweg schließt, die Warnung nennt den Schritt. */
+    const nachweis = M.ws.nachweisLage(p, await projektion("widerrufbuch-probe-status.json").catch(() => null), { jetzt: Date.now() });
+    expect(nachweis).toEqual({ ok: false, grund: "status-nicht-ok" });
+    expect(job().code).toBe(0);
+  }, LIMIT);
+
+  it("Statusbereitstellung: scheitert die Bereitstellung, scheitert der Lauf (Schritt „veroeffentlichen“) — kein stiller Erfolg", async () => {
+    expect(job().code).toBe(0);
+    const weg = `${VERZ()}.beiseite`;
+    await rm(weg, { recursive: true, force: true });
+    await cp(VERZ(), weg, { recursive: true });
+    await rm(VERZ(), { recursive: true, force: true });
+    await writeFile(VERZ(), "im Weg");
+    try {
+      const j = job();
+      expect(j.code, j.aus).not.toBe(0);
+      expect(await statusLesen()).toMatchObject({ ergebnis: "fehler", schritt: "veroeffentlichen" });
+    } finally {
+      await rm(VERZ(), { recursive: true, force: true });
+      await cp(weg, VERZ(), { recursive: true });
+      await rm(weg, { recursive: true, force: true });
+    }
+    expect(job().code).toBe(0);
+  }, LIMIT);
+
+  it("Statusbereitstellung: die Probe veröffentlicht ihre Projektion; in der Auslieferung zählt der Nachweis nur mit Siegel", async () => {
+    expect(job().code).toBe(0);
+    const r = probe();
+    expect(r.code, r.aus).toBe(0);
+    const p = await projektion("widerrufbuch-probe-status.json");
+    expect(p).toMatchObject({ projektion: 1, art: "widerrufbuch-probe", ergebnis: "ok", gegenprobe: expect.any(String), check: "read-data", getrennt: "repo+passwort" });
+    for (const feld of ["pruefsummen", "bild", "dauer_s", "vergleich"]) expect(p, feld).not.toHaveProperty(feld);
+    expect(pruefenWerkzeug().aus).toMatch(/job=ok probe=ok kopien=ok bereit=ja/);
+    const vorher = { NODE_ENV: process.env.NODE_ENV, S: process.env.CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS };
+    process.env.NODE_ENV = "production";
+    try {
+      process.env.CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS = PUBLIZIERT();
+      expect(await M.ws.z10Sicherungsnachweis(), "veröffentlichte Projektion: Nachweis erfüllt").toEqual({ ok: true });
+      /* Die Statusdatei des Hosts (ohne Siegel, außerhalb des Zustands) genügt in der Auslieferung nicht mehr. */
+      process.env.CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS = STATUS();
+      expect(await M.ws.z10Sicherungsnachweis()).toEqual({ ok: false, grund: "status-siegel" });
+      /* Probe verändert: probe-siegel. */
+      process.env.CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS = PUBLIZIERT();
+      const pd = path.join(VERZ(), "widerrufbuch-probe-status.json");
+      const gut = await readFile(pd, "utf8");
+      try {
+        await writeFile(pd, gut.replace(/"snapshots":\d+/, '"snapshots":7'));
+        expect(await M.ws.z10Sicherungsnachweis()).toEqual({ ok: false, grund: "probe-siegel" });
+      } finally { await writeFile(pd, gut); }
+    } finally {
+      process.env.NODE_ENV = vorher.NODE_ENV;
+      if (vorher.S === undefined) delete process.env.CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS; else process.env.CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS = vorher.S;
+    }
   }, LIMIT);
 });
 

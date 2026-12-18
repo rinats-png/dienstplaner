@@ -378,6 +378,8 @@ export const HOECHST_SPIEGEL = "widerrufstand-hoechststand.json";
 const SPERRE_FASSUNG = 1;
 /** Takt der laufenden Prüfung (ms). Fest, nicht einstellbar (Review B6: 10 s statt 30 s). */
 export const RUECKSPRUNG_TAKT_MS = 10000;
+/** Wartezeit vor dem zweiten, frischen Lesen, bevor ein Befund „Höchststand“ oder „Linie“ sperrt (gleichzeitiges Schreiben). */
+export const RUECKSPRUNG_NACHLESEN_MS = 300;
 /** Bücher, deren Höchststand verglichen wird (die Zugangsbücher; das Löschbuch hat seine eigene Kette). */
 export const HOECHST_ARTEN = Object.freeze(["codes", "konten"]);
 
@@ -793,14 +795,28 @@ export async function widerrufstandRuecksprungPruefen(store) {
     if (rs && rs.fehlend > 0) { widerrufstandRuecksprungSperren({ quelle: "letzte-kopie", buecher: rs.buecher, fehlend: rs.fehlend }); return; }
   }
   if (widerrufstandRuecksprung()) return;
-  const ha = await hoechstAblageLesen(store), hz = await hoechstSpiegelLesen(verz);
-  if (ha.lage === "unlesbar" || hz.lage === "unlesbar") {
+  /** @param {Record<string, any>} buecher */
+  const auswerten = async (buecher) => {
+    const ha = await hoechstAblageLesen(store), hz = await hoechstSpiegelLesen(verz);
+    if (ha.lage === "unlesbar" || hz.lage === "unlesbar") return null;
+    const { wert, konflikt } = hoechstVereinen([ha.wert, hz.wert]);
+    const passend = await zurAblage(store, buecher);
+    return { ha, hz, wert, konflikt, passend, p: hoechstPruefen(wert, passend, W.eintragZahl, W.BUECHER) };
+  };
+  let e = await auswerten(jetzt);
+  if (e && (e.konflikt.length || e.p.linie.length || e.p.fehlend > 0)) {
+    /* Gleichzeitiges Schreiben: Wurde ein Buch zwischen dem Lesen der Bücher (oben) und dem Lesen des Höchststands
+       fortgeschrieben, sieht es hier kürzer aus als der Höchststand — ein falscher Rücksprung, und die Sperre bleibt
+       auch nach einem Neustart. Ein echter Rücksprung bleibt bei einem frischen Lesen bestehen; deshalb vor dem Sperren
+       einmal kurz warten und Bücher und Höchststand frisch (ohne Gemerktes) lesen. */
+    await new Promise((fertig) => setTimeout(fertig, RUECKSPRUNG_NACHLESEN_MS));
+    e = await auswerten(await buecherOhneFehler(verz));
+  }
+  if (!e) {
     widerrufstandRuecksprungSperren({ quelle: "hoechststand-unlesbar", buecher: [], fehlend: 0 });
     return;
   }
-  const { wert, konflikt } = hoechstVereinen([ha.wert, hz.wert]);
-  const passend = await zurAblage(store, jetzt);
-  const p = hoechstPruefen(wert, passend, W.eintragZahl, W.BUECHER);
+  const { ha, hz, wert, konflikt, passend, p } = e;
   if (konflikt.length || p.linie.length) {
     widerrufstandRuecksprungSperren({ quelle: "linie", buecher: p.linie.length ? p.linie : konflikt.map((a) => W.BUECHER[a]), fehlend: 0 });
     return;

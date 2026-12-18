@@ -48,6 +48,7 @@ import { BUCH_DATEI, buchLesen } from "./widerrufbuch.mjs";
 import { KONTOBUCH_DATEI, kontobuchVereinen, kontobuchLesen, zustandRuecksprungSetzen } from "./kontowiderrufbuch.mjs";
 import { LOESCHBUCH_DATEI, loeschbuchVereinen, loeschbuchFehlend, loeschbuchLesen } from "./loeschbuch.mjs";
 import { ENTWICKLUNGSUMGEBUNGEN } from "./umgebung.mjs";
+import { ART_JOB, ART_PROBE, NICHT_BEGLAUBIGT, statusLesen, kopienPruefen } from "./sicherungsstatus.mjs";
 
 /** Der Job läuft stündlich. Drei Stunden ohne Erfolg = mindestens zwei ausgefallene Läufe. */
 export const SICHERUNG_WARNUNG_STUNDEN = 3;
@@ -166,6 +167,9 @@ export const EXIT_BEDEUTUNG = Object.freeze({ 1: "(Fehler)", 2: "(Buch beschädi
  */
 export function sicherungLage(st, { jetzt, buchGeaendertMs = null }) {
   if (!istMap(st)) return { stufe: "warnung", text: "Statusdatei nicht lesbar" };
+  if (st === NICHT_BEGLAUBIGT)
+    return { stufe: "warnung", ergebnis: "siegel", text: "Statusdatei nicht beglaubigt (Siegel fehlt oder ungültig; der Sicherungsjob des Hosts "
+      + "veröffentlicht sie mit dem Werkzeug des laufenden Bildes — BEREITSTELLUNG.md, „Statusbereitstellung“)" };
   const ergebnis = /^[a-z-]{1,20}$/.test(String(st.ergebnis)) ? String(st.ergebnis) : "unbekannt";
   const erfolg = Date.parse(st.letzte_erfolgreiche || "");
   const alterStunden = Number.isFinite(erfolg) ? Math.round(((jetzt - erfolg) / 3600000) * 10) / 10 : undefined;
@@ -211,8 +215,7 @@ export async function widerrufbuchSicherungPruefen({ jetzt = Date.now() } = {}) 
   /* B2: Kopie fehlt oder nicht prüfbar — mit aktivem Ablösebuch ein Fehler (503 dort), sonst nur bei echtem Befund. */
   if (rs.fehler && an) return { stufe: "kritisch", text: `letzte Buchsicherung nicht prüfbar (${rs.fehler}) — Ablösebuch 503` };
   if (rs.fehler && rs.fehler !== KEINE_KOPIE) return { stufe: "warnung", text: `letzte Buchsicherung nicht prüfbar (${rs.fehler})` };
-  let st = null;
-  try { st = JSON.parse(await readFile(datei, "utf8")); } catch { /* unten: nicht lesbar */ }
+  const st = await statusLesen(datei, ART_JOB);
   let buchGeaendertMs = null;
   try {
     const { zustandsVerzeichnis } = await import("./schluesselepoche.mjs");
@@ -262,6 +265,7 @@ const zeitVon = (x) => (typeof x === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}
 export function nachweisLage(st, pr, { jetzt }) {
   const nein = (grund) => ({ ok: false, grund });
   if (st === null || st === undefined) return nein("status-fehlt");
+  if (st === NICHT_BEGLAUBIGT) return nein("status-siegel");
   if (!istMap(st) || st.art !== "widerrufbuch" || typeof st.ergebnis !== "string") return nein("status-widerspruch");
   if (st.ergebnis !== "ok") return nein("status-nicht-ok");
   const zeit = zeitVon(st.zeit);
@@ -270,6 +274,7 @@ export function nachweisLage(st, pr, { jetzt }) {
     || st.fehlend !== 0 || st.nachweis !== VOLLER_NACHWEIS || !istRepo(st.repo) || st.getrennt !== GETRENNT) return nein("status-widerspruch");
   if (jetzt - zeit > SICHERUNG_WARNUNG_STUNDEN * 3600000) return nein("status-alt");
   if (pr === null || pr === undefined) return nein("probe-fehlt");
+  if (pr === NICHT_BEGLAUBIGT) return nein("probe-siegel");
   if (!istMap(pr) || pr.art !== "widerrufbuch-probe" || typeof pr.ergebnis !== "string") return nein("probe-widerspruch");
   if (pr.ergebnis !== "ok") return nein("probe-nicht-ok");
   const pz = zeitVon(pr.zeit);
@@ -295,17 +300,17 @@ let nachweisLeserFn;
 export function nachweisLeser(fn) { nachweisLeserFn = fn; }
 
 /**
- * Für Z10 und /einrichten: beide Statusdateien lesen und bewerten. Ohne CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS:
- * „status-fehlt“ (fail-closed).
- * @param {{jetzt?: number}} [o]
+ * Für Z10 und /einrichten: beide Statusdateien lesen (beglaubigt, sicherungsstatus.mjs) und bewerten. Ohne
+ * CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS: „status-fehlt“ (fail-closed).
+ * @param {{jetzt?: number, env?: Record<string, string|undefined>}} [o]
  */
-export async function z10Sicherungsnachweis({ jetzt = Date.now() } = {}) {
+export async function z10Sicherungsnachweis({ jetzt = Date.now(), env = process.env } = {}) {
   const datei = (process.env[STATUS_VARIABLE] || "").trim();
   if (!datei) return { ok: false, grund: "status-fehlt" };
   /* Der ersetzte Leser gilt nur in Prüfungen (Opus-Review W51) — im Betrieb immer die Dateien. */
-  const lies = (nachweisLeserFn && process.env.NODE_ENV === "test" ? nachweisLeserFn : null)
-    || (async (/** @type {string} */ p) => { try { return JSON.parse(await readFile(p, "utf8")); } catch { return null; } });
-  return nachweisLage(await lies(datei), await lies(path.join(path.dirname(datei), PROBE_STATUS_DATEI)), { jetzt });
+  const ersatz = nachweisLeserFn && process.env.NODE_ENV === "test" ? nachweisLeserFn : null;
+  const lies = (/** @type {string} */ p, /** @type {string} */ art) => (ersatz ? ersatz(p) : statusLesen(p, art, { env }));
+  return nachweisLage(await lies(datei, ART_JOB), await lies(path.join(path.dirname(datei), PROBE_STATUS_DATEI), ART_PROBE), { jetzt });
 }
 
 /* --------------------------------------------------------------------------
@@ -325,6 +330,8 @@ const LESER = { codes: (v) => buchLesen(v), konten: (v) => kontobuchLesen(v), lo
  */
 /** Befund „keine Kopie“: der Job lief noch nie (oder legt keine Kopie ab). Mit CENTRIC_ABLOESEBUCH=true: 503. */
 export const KEINE_KOPIE = "keine Kopie der letzten Buchsicherung";
+/** Name im Befund, wenn der Sicherungsjob selbst den Rücksprung gemeldet hat (statt eines Buchs). */
+export const JOB_MELDUNG = "Meldung des Sicherungsjobs";
 /** B2: höchste gesehene Eintragszahl je Buch, in der Ablage (nicht im Zustand) — fängt einen Rücksprung NUR des Zustands. */
 export const HOECHSTSTAND = "widerrufbuch:hoechststand";
 
@@ -359,12 +366,11 @@ export async function abloesebuchVorpruefung({ jetzt = Date.now(), env = process
     : "NODE_ENV ist development oder test: das Ablösebuch wäre nicht gebunden (im Betrieb NODE_ENV=production).");
   const datei = String(env[STATUS_VARIABLE] || "").trim();
   const variable = p("status-variable", datei !== "", datei ? `${STATUS_VARIABLE} ist gesetzt.`
-    : `${STATUS_VARIABLE} fehlt (Pfad der Statusdatei des Sicherungsjobs, Mount in compose.override.yml).`);
+    : `${STATUS_VARIABLE} fehlt (Pfad der beglaubigten Statusdatei des Sicherungsjobs im Zustandsverzeichnis, z. B. /zustand/sicherung-status/widerrufbuch-status.json).`);
   let statusOk = false, kopieOk = false;
   /** @type {{ok: true}|{ok: false, grund: string}} */ let nachweis = { ok: false, grund: "status-fehlt" };
   if (variable) {
-    /** @type {any} */ let st = null;
-    try { st = JSON.parse(await readFile(datei, "utf8")); } catch { /* unten: nicht lesbar */ }
+    const st = await statusLesen(datei, ART_JOB, { env });
     const lage = sicherungLage(st, { jetzt });
     statusOk = p("status", lage.stufe === "ok", lage.stufe === "ok"
       ? `Statusdatei des Jobs: letzte erfolgreiche Sicherung vor ${lage.alterStunden} Stunden.` : `Statusdatei des Jobs: ${lage.text}`);
@@ -373,7 +379,7 @@ export async function abloesebuchVorpruefung({ jetzt = Date.now(), env = process
       ? `Rücksprung des Zustands: ${r.fehlend} Einträge der letzten Buchsicherung fehlen in ${r.buecher.join(", ")} (widerrufbuch-vereinen).`
       : r.fehler ? `Kopie der letzten Buchsicherung nicht nutzbar: ${r.fehler} (der Job muss einmal erfolgreich gelaufen sein).`
         : "Kopie der letzten Buchsicherung vorhanden, nichts fehlt.");
-    nachweis = await z10Sicherungsnachweis({ jetzt });
+    nachweis = await z10Sicherungsnachweis({ jetzt, env });
   } else {
     p("status", false, "Statusdatei nicht prüfbar (Variable fehlt).");
     p("kopie", false, "Kopie der letzten Buchsicherung nicht prüfbar (Variable fehlt).");
@@ -392,6 +398,10 @@ async function zustandRuecksprungErheben({ nurLesen = false } = {}) {
   const datei = (process.env[STATUS_VARIABLE] || "").trim();
   if (!datei) return { fehlend: 0, buecher: [], fehler: `${STATUS_VARIABLE} fehlt` };
   const kopie = path.join(path.dirname(datei), LETZTE_KOPIE);
+  /* Beglaubigung der Kopien (sicherungsstatus.mjs): in der Auslieferung zählt nur eine Kopie, deren Prüfsumme der Host gesiegelt
+     hat — sonst ersetzte eine ältere, gültig gesiegelte Kopie die neue und verdeckte einen Rücksprung. */
+  const beglaubigung = await kopienPruefen(kopie, Object.values(BUECHER));
+  if (beglaubigung.fehler) return { fehlend: 0, buecher: [], fehler: beglaubigung.fehler };
   let fehlend = 0, kopien = 0;
   /** @type {string[]} */ const buecher = [];
   /** @type {any} */ let store = null, hoechst = null;
@@ -427,6 +437,15 @@ async function zustandRuecksprungErheben({ nurLesen = false } = {}) {
       if (f > 0) { fehlend += f; buecher.push(n); }
     }
   } catch (e) { return { fehlend: 0, buecher: [], fehler: String(/** @type {Error} */ (e).message || e).slice(0, 80) }; }
+  /* Meldung des Jobs: Hat der Sicherungsjob gegen sein Repository außer Haus einen Rücksprung erkannt (Status „ruecksprung“,
+     beglaubigt), gilt das hier wie ein Befund der Kopie. Die Kopie liegt im Zustandsverzeichnis und läge nach einem Schnappschuss
+     über Ablage UND Zustand mit zurück; der Job vergleicht dagegen mit der Sicherung außer Haus. Erst der nächste erfolgreiche
+     Lauf (nach widerrufbuch-vereinen) nimmt die Meldung zurück. */
+  const meldung = await statusLesen(datei, ART_JOB);
+  if (istMap(meldung) && meldung !== NICHT_BEGLAUBIGT && meldung.ergebnis === "ruecksprung") {
+    fehlend += Number.isInteger(meldung.fehlend) && meldung.fehlend > 0 ? meldung.fehlend : 1;
+    buecher.push(JOB_MELDUNG);
+  }
   /* Höchststand nachziehen (nur wenn nichts fehlt; nie verkleinern). */
   if (store && hoechst && !fehlend && !nurLesen) {
     const neu = { ...hoechst };

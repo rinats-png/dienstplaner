@@ -218,8 +218,9 @@ ungewöhnliche Lesezugriffe, fremde Änderungen an Rollen.
   (BETRIEBSHANDBUCH.md §5.2a, „Sperre ohne echten Rücksprung“); ohne Kopie nur der dort genannte Weg mit `--ohne-widerrufstand`.
 - **Weitere Befunde mit `CENTRIC_ABLOESEBUCH=true` (Review W13 B1/B2):** `CENTRIC_WIDERRUFBUCH_SICHERUNG_STATUS fehlt`,
   `keine Kopie der letzten Buchsicherung` oder `Kopie … nicht prüfbar` führen ebenfalls zu 503 des Ablösebuchs und
-  einem Fehler in `/gesund`. Abhilfe: Variable und Mount `/sicherung-status` setzen (BEREITSTELLUNG.md), den Job
-  `widerrufbuch-sicherung.sh` einmal laufen lassen, neu erzeugen. Ein Rücksprung NUR des Zustands wird zusätzlich über
+  einem Fehler in `/gesund`; ebenso `Beglaubigung der Kopien …` und `Statusdatei nicht beglaubigt` (Siegel fehlt, verändert oder
+  anderer Pfeffer). Abhilfe: Variable auf `/zustand/sicherung-status/widerrufbuch-status.json` setzen (kein Mount nötig, BEREITSTELLUNG.md
+  „Statusbereitstellung“), den Job `widerrufbuch-sicherung.sh` einmal laufen lassen (er veröffentlicht die Projektion neu), neu erzeugen. Ein Rücksprung NUR des Zustands wird zusätzlich über
   den Höchststand in der Ablage (`widerrufbuch:hoechststand`) erkannt.
 - **Platte voll (A1):** Scheitert beim Anmelden, Faktor- oder Passwortwechsel das Schreiben der Ablage, wird die
   Vormerkung im Buch verworfen. Ist auch das Buch nicht schreibbar, hält der Server den Verwurf im Speicher und als
