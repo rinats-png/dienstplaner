@@ -438,10 +438,25 @@ const NACHTRAG_TELEFON_1218 = [
   '  const [tab, setTab] = useState(startTab || "heute");\n'],
 ];
 
+/** Bewusste Abweichung (W5-B, 18.12.2026): Dunkelmodus-Kontrast auf getönten Monatszellen (lesbar 5,5 wie Tagesblatt)
+ *  und aria-pressed an den Zustellweg-Umschaltern in „Benachrichtigungen“. Kein Radius, keine Farbe, kein Inline-Stil.
+ *  Wird als Erstes wörtlich zurückgenommen (jede Stelle genau einmal). Prüfung: pruefungen/mobil-tab-dunkelkontrast.test.js. */
+const NACHTRAG_MOBIL_A11Y = [
+  ["color: da ? lesbar(da.farbe, 5.5) : lesbar(abwArt(t.abwesenheit.art).farbe, 5.5) }}>",
+    "color: da ? lesbar(da.farbe) : lesbar(abwArt(t.abwesenheit.art).farbe) }}>"],
+  ["<button key={weg} aria-pressed={!!an} onClick={() => akt.setzeZustellung(p.id, id, weg, !an)}",
+    "<button key={weg} onClick={() => akt.setzeZustellung(p.id, id, weg, !an)}"],
+];
+
 function rueckgerechnetMobil() {
   const stellen = TELEFON_ZUORDNUNG[MOBIL];
   let i = 0;
-  let heutig = ohneAbschnitt2(MOBIL, ohneStoerungAntrag(MOBIL, ohneZeittext(MOBIL, ohneVerwerfen1212(MOBIL, ohneAbweichend(MOBIL, ohneTausch1212(MOBIL, ohneHoechst1212(MOBIL, ohneEinzahlZeit(MOBIL, ohneAblauf1213(MOBIL, ohneKleinkram1213(MOBIL, ohneBeschaeftigung1213(ohneUrlaubsfristen(ohneStempelhinweis(MOBIL, ohneTelefonMessung(MOBIL, ohneZeitkonten(MOBIL, ohneAntragsvorschau(MOBIL, ohneTauschGegenseite(MOBIL, ohneZeitnachweis(MOBIL, ohneMeineDaten(MOBIL, ohneEigenerEinsatz(MOBIL, ohnePostfachStatus(MOBIL, ohneAntragAntwort(MOBIL, ohneTauschTelefon(MOBIL, ohneTauschUebernahme(MOBIL, lies(MOBIL)))))))))))))))))))))))));   // jüngste Änderung: vor allen älteren Nachträgen
+  let rohAktuell = lies(MOBIL);
+  for (const [neu, alt] of NACHTRAG_MOBIL_A11Y) {
+    if (rohAktuell.split(neu).length !== 2) throw new Error("Nachtrag Mobil-A11y nicht genau einmal: " + neu.slice(0, 60));
+    rohAktuell = rohAktuell.replace(neu, () => alt);
+  }
+  let heutig = ohneAbschnitt2(MOBIL, ohneStoerungAntrag(MOBIL, ohneZeittext(MOBIL, ohneVerwerfen1212(MOBIL, ohneAbweichend(MOBIL, ohneTausch1212(MOBIL, ohneHoechst1212(MOBIL, ohneEinzahlZeit(MOBIL, ohneAblauf1213(MOBIL, ohneKleinkram1213(MOBIL, ohneBeschaeftigung1213(ohneUrlaubsfristen(ohneStempelhinweis(MOBIL, ohneTelefonMessung(MOBIL, ohneZeitkonten(MOBIL, ohneAntragsvorschau(MOBIL, ohneTauschGegenseite(MOBIL, ohneZeitnachweis(MOBIL, ohneMeineDaten(MOBIL, ohneEigenerEinsatz(MOBIL, ohnePostfachStatus(MOBIL, ohneAntragAntwort(MOBIL, ohneTauschTelefon(MOBIL, ohneTauschUebernahme(MOBIL, rohAktuell))))))))))))))))))))))));   // jüngste Änderung: vor allen älteren Nachträgen
   heutig = ohneEinsatzNachweis(heutig);
   for (const [neu, alt] of NACHTRAG_TELEFON_1218) {
     if (heutig.split(neu).length !== 2) throw new Error("Nachtrag Telefon 18.12. nicht genau einmal: " + neu.slice(0, 60));
