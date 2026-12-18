@@ -3841,6 +3841,12 @@ KONTAKT_JS_SERVER = r"""  /* ── Kontaktformular (E-10): prüft hier und am S
       for (var i = 0; i < teile.length; i++) teile[i].hidden = teile[i].getAttribute("data-nur") !== a;
     }
     if (location.hash === "#demo") document.getElementById("k-art-vorfuehrung").checked = true;
+    /* „Angebot anfragen“ (Preisseite) führt mit ?anliegen=angebot hierher: als Kontaktanfrage mit Textvorschlag. */
+    if (/[?&]anliegen=angebot(&|$)/.test(location.search)) {
+      document.getElementById("k-art-kontakt").checked = true;
+      var tf = document.getElementById("k-text");
+      if (tf && !tf.value) tf.value = "Bitte senden Sie mir ein Angebot. ";
+    }
     artZeigen();
     var arten = kform.querySelectorAll("input[name=anliegen]");
     for (var j = 0; j < arten.length; j++) arten[j].addEventListener("change", artZeigen);
