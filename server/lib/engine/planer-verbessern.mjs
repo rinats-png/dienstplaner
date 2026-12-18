@@ -127,7 +127,7 @@ export const VERBESSERN_GRUENDE = Object.freeze(["abwesend", "sperre", "schutz",
 const DIENST_ARTEN = Object.freeze(["qualifikation", "fachkraft", "aufgabe"]);
 /** Arten, die eine Ersetzung nicht ändert bzw. die nie sperren (Regelsatz, Entgeltstatus, Angebot der Untersuchung, Urlaubsobergrenze);
     Unterbesetzung zählt über den Rang. Ist-Daten nicht bewertbar ist NICHT neutral (siehe oben). */
-const NEUTRALE_ARTEN = Object.freeze(["regelsatz", "entgelt", "arbeitszeitverteilung", "vorsorge", "urlaub", "besetzung"]);
+const NEUTRALE_ARTEN = Object.freeze(["regelsatz", "entgelt", "arbeitszeitverteilung", "vorsorge", "urlaub", "besetzung", "branche"]);
 /** Rechtsstufe je Befundart (A2). Ruhezeit, Sonntagsfrei und Sperre: eigene Regel in stufeVon. Unbekannte Arten: gesetz. */
 const STUFE_ART = Object.freeze({ abwesend: "gesetz", schutz: "gesetz", nachweis: "gesetz", einschraenkung: "gesetz", ersatzruhe: "gesetz", pause: "gesetz",
   folge: "muss", nachtfolge: "muss", ueberlappung: "muss", tagesgrenze: "nichtBewertbar" });

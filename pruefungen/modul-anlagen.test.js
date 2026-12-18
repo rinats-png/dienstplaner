@@ -19,6 +19,10 @@ import { REGELN, pruefeRegister } from "../src/regelregister.js";
 import { pruefeRegel } from "../src/regelbaukasten.js";
 import { branchenbestand, schreibeAls, vorlaeufigListe, schalterAn } from "./hilfen/branchenbetrieb.mjs";
 import { AnlagenUebersicht } from "../src/module/anlagen.jsx";
+import { pruefen, rechtsquelle } from "../src/lib/fachlogik.js";
+import { pruefenEinheit } from "../server/lib/engine/bereich.mjs";
+import { bestandFuerRolle } from "../server/lib/rechte.mjs";
+import { Pruefung, pruefBefunde } from "../src/ansichten/pruefung.jsx";
 
 const MO = "2026-11-02", SA = "2026-11-07", SO = "2026-11-08";
 const PRESSE = { id: "bm1", art: ANLAGE_ART, name: "Presse 1", personId: null,
@@ -177,5 +181,98 @@ describe("Oberfläche", () => {
     expect(html).toContain("Ofen");
     expect(html).toContain("nicht bewertbar");
     expect(html).not.toContain("Tor");
+  });
+});
+
+describe("ANLAGEN-BESETZUNG-01 in Planprüfung und Prüfansicht", () => {
+  const basisAnlagen = ({ an = true, pakete = ["industrie"], regelwert = null, mitLaufzeit = true, grundlage = undefined } = {}) => {
+    const m = branchenbestand({ pakete, branchenmodule: an ? schalterAn("anlagen") : {} }).mandanten[0];
+    m.dienstarten = [{ id: "F", name: "Frühdienst", kurz: "F", start: "06:00", ende: "14:00", pause: 30,
+      mindest: { mo_do: 0, fr: 0, sa: 0, so: 0 }, mindestQual: {} }];
+    m.zyklus = { wochen: 1, tage: ["-", "-", "-", "-", "-", "-", "-"] };
+    m.qualifikationen = m.qualifikationen || [];
+    m.personen = m.personen.map((p) => ({ ...p, qualifikationen: p.qualifikationen || [], geburtstag: p.geburtstag || "1990-01-01" }));
+    m.abwesenheiten = [];
+    m.abweichungen = {};
+    m.betriebsmittel = [{ id: "anl1", art: ANLAGE_ART, name: "Presse 1", personId: null,
+      mindestBesetzung: { F: 2 },
+      ...(grundlage !== undefined ? { grundlage } : {}),
+      ...(mitLaufzeit ? { laufzeit: { wochentage: [true, true, true, true, true, false, false] } } : {}) }];
+    if (regelwert) m.einstellungen = { ...m.einstellungen, regelwerte: { "ANLAGEN-BESETZUNG-01": regelwert } };
+    return m;
+  };
+  const sitzFuer = (m, rolle) => {
+    const pid = { leitung: "l1", planer: "p1", subplaner: "s1", mitarbeiter: "a1", betriebsrat: "b1" }[rolle];
+    const ms = bestandFuerRolle({ version: 9, stand: 1, mandanten: [m] }, { rolle, person: pid, betrieb: 0 }).mandanten[0];
+    return { rolle: "kunde", zugangRolle: rolle, db: { mandanten: [ms], session: { mandantId: ms.id, personId: pid, rolle } },
+      mandant: ms, person: ms.personen.find((p) => p.id === pid) || { id: pid, rolle, bereich: "e1", vorname: "T", nachname: rolle } };
+  };
+
+  it("aktives Modul + Unterbesetzung: Hinweis mit Regelkennung, Quelle (mit/ohne Grundlage) und Rechtsquelle", () => {
+    const mOhne = basisAnlagen();
+    const b = pruefen(mOhne, MO, MO).filter((x) => x.regelId === "ANLAGEN-BESETZUNG-01");
+    expect(b).toHaveLength(1);
+    expect(b[0]).toMatchObject({ art: "branche", schwere: "info", datum: MO, regelId: "ANLAGEN-BESETZUNG-01", modul: "anlagen", ebene: "betrieb" });
+    expect(b[0].quelle).toBe("Vorgabe des Betriebs, Grundlage nicht hinterlegt (vorläufig)");
+    expect(b[0].personId).toBeUndefined();
+    expect(rechtsquelle(b[0])).toMatchObject({ norm: b[0].quelle, betrieblich: true, regelId: "ANLAGEN-BESETZUNG-01" });
+
+    const mMit = basisAnlagen({ grundlage: "GB-2026-04" });
+    const bm = pruefen(mMit, MO, MO).filter((x) => x.regelId === "ANLAGEN-BESETZUNG-01");
+    expect(bm[0].quelle).toBe("Vorgabe des Betriebs, Grundlage: GB-2026-04 (vorläufig)");
+  });
+
+  it("fehlende Laufzeit: auch bei genügender Besetzung als nicht bewertbar (offen) gemeldet", () => {
+    const m = basisAnlagen({ mitLaufzeit: false });
+    m.abweichungen = { [`a1|${MO}`]: "F", [`p1|${MO}`]: "F" };
+    const b = pruefen(m, MO, MO).filter((x) => x.regelId === "ANLAGEN-BESETZUNG-01");
+    expect(b).toHaveLength(1);
+    expect(b[0]).toMatchObject({ art: "branche", schwere: "info", offen: true, titel: "Frühdienst: Anlagenbesetzung nicht bewertbar" });
+    expect(b[0].text).toMatch(/nicht bewertbar/);
+  });
+
+  it("genügende Besetzung mit Laufzeit und Wochenende ohne Laufzeit: kein Befund", () => {
+    const m = basisAnlagen();
+    m.abweichungen = { [`a1|${MO}`]: "F", [`p1|${MO}`]: "F" };
+    expect(pruefen(m, MO, MO).filter((x) => x.regelId === "ANLAGEN-BESETZUNG-01")).toEqual([]);
+    expect(pruefen(m, SO, SO).filter((x) => x.regelId === "ANLAGEN-BESETZUNG-01")).toEqual([]);
+  });
+
+  it("geprüfter Regelwert hebt den Hinweis auf warn (achtung), nie danger", () => {
+    const m = basisAnlagen({ regelwert: { quelle: "Betriebsvereinbarung 2026", fundstelle: "Abschnitt 4.2", version: "2026-10",
+      gueltigAb: "2026-01-01", gueltigBis: "2026-12-31", pruefstatus: "geprueft", stufe: "achtung",
+      geprueftAm: "2026-10-01T00:00:00.000Z", geprueftVon: "l1", geaendertAm: "2026-10-01T00:00:00.000Z", geaendertVon: "l1" } });
+    const b = pruefen(m, MO, MO).filter((x) => x.regelId === "ANLAGEN-BESETZUNG-01");
+    expect(b).toHaveLength(1);
+    expect(b[0].schwere).toBe("warn");
+  });
+
+  it("Bereichsprüfung (pruefenEinheit) enthält betriebsweite Anlagenbefunde nicht", () => {
+    const m = basisAnlagen();
+    expect(pruefenEinheit(m, "e1", MO, MO).filter((x) => x.regelId === "ANLAGEN-BESETZUNG-01")).toEqual([]);
+  });
+
+  it("Prüfansicht: Filter und Befund nur bei aktivem Modul und für berechtigte Rollen (Leitung/Planung)", () => {
+    const aktiv = sitzFuer(basisAnlagen({ grundlage: "GB-9" }), "leitung");
+    expect(pruefBefunde(aktiv, null, MO, MO).some((x) => x.regelId === "ANLAGEN-BESETZUNG-01")).toBe(true);
+    const htmlAn = renderToStaticMarkup(h(Pruefung, { sitz: aktiv, ym: "2026-11", setYm: () => {}, oeffneTag: () => {} }));
+    expect(htmlAn).toContain("Anlagenbesetzung");
+    expect(htmlAn).toContain("ANLAGEN-BESETZUNG-01");
+    expect(htmlAn).toContain("GB-9");
+
+    for (const aus of [basisAnlagen({ an: false }), basisAnlagen({ pakete: [] })]) {
+      const s = sitzFuer(aus, "leitung");
+      expect(pruefBefunde(s, null, MO, MO).filter((x) => x.regelId === "ANLAGEN-BESETZUNG-01")).toEqual([]);
+      const htmlAus = renderToStaticMarkup(h(Pruefung, { sitz: s, ym: "2026-11", setYm: () => {}, oeffneTag: () => {} }));
+      expect(htmlAus).not.toContain("Anlagenbesetzung");
+      expect(htmlAus).not.toContain("ANLAGEN-BESETZUNG-01");
+    }
+
+    for (const rolle of ["subplaner", "mitarbeiter", "betriebsrat"]) {
+      const s = sitzFuer(basisAnlagen(), rolle);
+      expect(pruefBefunde(s, null, MO, MO).filter((x) => x.regelId === "ANLAGEN-BESETZUNG-01"), rolle).toEqual([]);
+      const htmlRolle = renderToStaticMarkup(h(Pruefung, { sitz: s, ym: "2026-11", setYm: () => {}, oeffneTag: () => {} }));
+      expect(htmlRolle, rolle).not.toContain("Anlagenbesetzung");
+    }
   });
 });

@@ -120,4 +120,46 @@ test.describe("Exportwege", () => {
     await anfrage;
     expect(JSON.parse(await lies(dl)).format).toBe("centric-auskunft");
   });
+
+  test("X6 Leitung @1440: Zeitkonten als CSV (BOM, Kopfzeile, Formelschutz)", async ({ page }) => {
+    await anmelden(page, "leitung");
+    await gehe(page, "Prüfung", "Abrechnungsdaten");
+    await page.getByRole("tab", { name: "Zeitkonten" }).or(page.getByRole("radio", { name: "Zeitkonten" })).or(page.getByRole("button", { name: "Zeitkonten", exact: true })).first().click();
+    const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Zeitkonten als CSV ausgeben" }).click()]);
+    expect(dl.suggestedFilename()).toMatch(/^zeitkonten_\d{4}-\d{2}\.csv$/);
+    const csv = await lies(dl);
+    expect(csv.startsWith("\uFEFF")).toBe(true);
+    expect(csv.replace(/^\uFEFF/, "").split(/\r?\n/)[0]).toMatch(/^Nachname;Vorname;Personalnummer;Monat;/);
+    expect(csv.split(/\r?\n/).filter(Boolean).length).toBeGreaterThan(1);
+    expect(formelFrei(csv)).toBe(true);
+  });
+
+  test("X7 Beschäftigte @1440: Zeitnachweis als CSV (BOM, Kopfzeile, Formelschutz)", async ({ page }) => {
+    await anmelden(page, "mitarbeiter");
+    await gehe(page, "Heute", "Meine Schichten");
+    const [dlZn] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Zeitnachweis als CSV ausgeben" }).first().click()]);
+    expect(dlZn.suggestedFilename()).toMatch(/^zeitnachweis_.+_\d{4}-\d{2}\.csv$/);
+    const zn = await lies(dlZn);
+    expect(zn.startsWith("\uFEFF")).toBe(true);
+    expect(zn.replace(/^\uFEFF/, "").split(/\r?\n/)[0]).toMatch(/^Nachname;Vorname;Personalnummer;Datum;/);
+    expect(formelFrei(zn)).toBe(true);
+  });
+
+  test("X8 Leitung @1440: Lohnausgabe als CSV (BOM, Kopfzeile, Formelschutz)", async ({ page }) => {
+    page.on("dialog", (d) => d.accept().catch(() => {}));
+    await anmelden(page, "leitung");
+    await gehe(page, "Prüfung", "Abrechnungsdaten");
+    await page.getByRole("tab", { name: "Lohnausgabe" }).or(page.getByRole("radio", { name: "Lohnausgabe" })).or(page.getByRole("button", { name: "Lohnausgabe", exact: true })).first().click();
+    const [dl] = await Promise.all([
+      page.waitForEvent("download", (d) => /\.csv$/i.test(d.suggestedFilename())),
+      page.getByRole("button", { name: /^(Zwischenstand als CSV|Als CSV ausgeben)$/ }).click(),
+    ]);
+    expect(dl.suggestedFilename()).toMatch(/\.csv$/i);
+    const csv = await lies(dl);
+    expect(csv.startsWith("\uFEFF")).toBe(true);
+    const zeilen = csv.replace(/^\uFEFF/, "").split(/\r?\n/).filter(Boolean);
+    expect(zeilen.length).toBeGreaterThanOrEqual(1);
+    expect(zeilen[0].length).toBeGreaterThan(0);
+    expect(formelFrei(csv)).toBe(true);
+  });
 });
