@@ -55,6 +55,11 @@ export function kiSteuerungAktionen(k) {
       if (!s || !s.session || !s.mandanten || !absicht || typeof absicht !== "object") return;
       const id = s.session.mandantId;
       const neu = (d) => ({ ...d, mandanten: d.mandanten.map((m) => (m.id === id ? mitSteuerung(m, (st) => kiAbsichtAnwenden(st, absicht)) : m)) });
+      /* Absage des Servers (etwa: erst die Vertretungsfrage beantworten): die vorläufige Absicht zurücknehmen. Sonst bliebe sie im Arbeitsstand und
+         ein späterer, unabhängiger Klick schriebe sie doch noch mit (Browserprobe 18.12.2026: Einschalten ohne Antwort, dann „Nein“ schaltete ein). */
+      const m0 = s.mandanten.find((m) => m.id === id);
+      const vorher = m0 && m0.einstellungen && m0.einstellungen.kiSteuerung && typeof m0.einstellungen.kiSteuerung === "object" ? m0.einstellungen.kiSteuerung : null;
+      const zurueck = () => upd((d) => mitServerstand(d, id, vorher));
       upd((d) => neu(d));
       const pruefen = async () => {
         let stand = null, gelesen = false;
@@ -69,12 +74,14 @@ export function kiSteuerungAktionen(k) {
            „noch nicht beantwortet“, obwohl der Server die Änderung übernommen hat (Befund der Browserprobe 17.12.2026). */
         if (gelesen && kiSteuerungBestaetigt(absicht, stand)) { if (stand) upd((d) => mitServerstand(d, id, stand)); melde("Intelligence-Steuerung geändert."); return; }
         if (!gelesen) { melde("Ob der Server die Änderung übernommen hat, ließ sich nicht bestätigen. Bitte neu laden und prüfen."); return; }
-        if (stand) upd((d) => mitServerstand(d, id, stand));
+        /* Auch ohne gespeicherte Steuerung (stand leer): den vorläufigen Stand der Absicht verwerfen, sonst schriebe der nächste, unabhängige
+           Klick (etwa die Antwort auf die Vertretungsfrage) die abgewiesene Absicht doch noch mit (Browserprobe 18.12.2026). */
+        upd((d) => mitServerstand(d, id, stand));
         melde("Der Server hat die Änderung nicht übernommen. Es gilt der gespeicherte Stand; bitte neu laden und prüfen.", null);
       };
       SP.schreib(neu(s), { durch: "Leitung", sofort: true,
-        onFehler: () => melde("Die Änderung konnte nicht gespeichert werden."),
-        onKonflikt: () => melde("Der Betrieb wurde zwischenzeitlich geändert. Bitte neu laden."),
+        onFehler: () => { zurueck(); melde("Die Änderung konnte nicht gespeichert werden."); },
+        onKonflikt: () => { zurueck(); melde("Der Betrieb wurde zwischenzeitlich geändert. Bitte neu laden."); },
         onGespeichert: () => { pruefen(); } });
     },
     setzeKiPause: (aktiv) => {
