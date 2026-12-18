@@ -201,7 +201,9 @@ const VERLAUF_FELDER = ["version", "art", "am", "von", "inhalt", "geaendert", "e
     Tagen — gleiche Version, keine Mitteilung, nur Zahl (`geaendert`) und Tage (`tage`). Nie die Art einer Version. */
 export const NACHTRAG = "nachtrag";
 const ENTWURF_FELDER = ["status", "basisVersion", "entwurf", "geaendertAm", "zurPruefung"];
-const ZELLE_FELDER = ["wert", "basis", "herkunft", "am", "von"];
+/* `einheit` (wahlweise): Tageszuordnung des Diensts dieser Zelle zu einer Einheit (Springer, `einsatzbereiche`). Sie gilt erst mit der Veröffentlichung
+   des Entwurfs — im veröffentlichten Stand ändert sich vorher nichts — und fällt mit der Zelle weg. */
+const ZELLE_FELDER = ["wert", "basis", "herkunft", "am", "von", "einheit"];
 
 function pruefeVersion(ym, v) {
   const wo = `Veröffentlichung ${ym}`;
@@ -274,6 +276,10 @@ function pruefeZelle(k, z, dienste) {
   for (const f of ["wert", "basis"])
     if (z[f] !== null && !(typeof z[f] === "string" && (z[f] === "-" || dienste.has(z[f])))) return `${wo}: ${f} ist keine Dienstart des Betriebs.`;
   if (!ENTWURF_HERKUNFT.includes(z.herkunft)) return `${wo}: Herkunft unbekannt.`;
+  if (hat(z, "einheit")) {
+    if (typeof z.einheit !== "string" || z.einheit.length < 1 || z.einheit.length > 120 || z.einheit.startsWith("~")) return `${wo}: Einheit ungültig.`;
+    if (typeof z.wert !== "string" || z.wert === "-") return `${wo}: Einheit nur zu einem Dienst.`;
+  }
   if (typeof z.am !== "string" || !ZEIT.test(z.am)) return `${wo}: Zeitpunkt ungültig.`;
   if (!vonOk(z.von)) return `${wo}: nur eine Personenkennung, kein Name.`;
   return null;
@@ -346,7 +352,7 @@ export function planInhaltHash(aufgeloest) {
 }
 
 /**
- * Entwurf-Hash eines Monats: SHA-256 über die kanonisch sortierten Entwurfszellen des Monats (Schlüssel, wert, basis).
+ * Entwurf-Hash eines Monats: SHA-256 über die kanonisch sortierten Entwurfszellen des Monats (Schlüssel, wert, basis, wahlweise einheit).
  * Herkunft, Zeit und Urheber zählen nicht — sie ändern nicht, was veröffentlicht würde. Ohne Zellen: Hash der leeren Liste.
  * @param {any} m
  * @param {string} ym
@@ -356,30 +362,39 @@ export function entwurfZellenHash(m, ym) {
   const wert = (x) => (typeof x === "string" ? x : null);
   const paare = typeof ym === "string" && MONAT.test(ym)
     ? Object.keys(zellen).filter((k) => (String(k).split("|")[1] || "").startsWith(`${ym}-`)).sort()
-      .map((k) => [k, istObjekt(zellen[k]) ? wert(zellen[k].wert) : null, istObjekt(zellen[k]) ? wert(zellen[k].basis) : null])
+      .map((k) => [k, istObjekt(zellen[k]) ? wert(zellen[k].wert) : null, istObjekt(zellen[k]) ? wert(zellen[k].basis) : null,
+        /* Die Tageszuordnung wird mit veröffentlicht und gehört deshalb zum Hash — nur, wenn die Zelle eine trägt (alle übrigen Hashes bleiben gleich). */
+        ...(istObjekt(zellen[k]) && typeof zellen[k].einheit === "string" ? [zellen[k].einheit] : [])])
     : [];
   return `sha256:${sha256Hex(JSON.stringify(paare))}`;
 }
 
 /**
  * Veröffentlicht ⊕ Entwurf: ein neuer Betrieb, dessen `abweichungen` die Entwurfszellen des Monats tragen
- * (wert null → Abweichung entfernt, die Schichtfolge greift). Andere Monate bleiben unberührt; die Eingabe bleibt unverändert.
+ * (wert null → Abweichung entfernt, die Schichtfolge greift); trägt eine Zelle eine Tageszuordnung (`einheit`), steht sie in `einsatzbereiche`. Andere Monate bleiben unberührt; die Eingabe bleibt unverändert.
  * @param {any} m
  * @param {string} ym
  */
 export function entwurfUeberlagert(m, ym) {
   const abw = { ...(istObjekt(m) && istObjekt(m.abweichungen) ? m.abweichungen : {}) };
   const zellen = istObjekt(m) && istObjekt(m.entwurfAbweichungen) ? m.entwurfAbweichungen : {};
+  /** @type {Record<string, any> | null} Tageszuordnungen der Zellen (`einheit`) auf einer Kopie von `einsatzbereiche`; ohne solche Zelle bleibt das Feld unberührt */
+  let zuordnung = null;
   if (typeof ym === "string" && MONAT.test(ym)) {
     const dienste = dienstartenVon(m);
+    const einheiten = new Set((istObjekt(m) && Array.isArray(m.einheiten) ? m.einheiten : []).filter((e) => istObjekt(e) && e.pool !== true).map((e) => String(e.id)));
     for (const [k, z] of Object.entries(zellen)) {
       const tag = String(k).split("|")[1] || "";
       if (!tag.startsWith(`${ym}-`) || !istObjekt(z)) continue;
       if (z.wert === null) delete abw[k];
       else if (typeof z.wert === "string" && (z.wert === "-" || dienste.has(z.wert))) abw[k] = z.wert;
+      if (typeof z.einheit === "string" && typeof z.wert === "string" && z.wert !== "-" && dienste.has(z.wert) && einheiten.has(z.einheit)) {
+        zuordnung ||= { ...(istObjekt(m.einsatzbereiche) ? m.einsatzbereiche : {}) };
+        Object.defineProperty(zuordnung, k, { value: z.einheit, enumerable: true, writable: true, configurable: true });
+      }
     }
   }
-  return { ...(istObjekt(m) ? m : {}), abweichungen: abw };
+  return { ...(istObjekt(m) ? m : {}), abweichungen: abw, ...(zuordnung ? { einsatzbereiche: zuordnung } : {}) };
 }
 
 /**

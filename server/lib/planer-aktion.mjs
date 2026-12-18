@@ -604,11 +604,10 @@ export async function uebernahmeAusfuehren({ store, sitzung, rumpf, jetzt }) {
       const rechen = planerRechenstand(ev ? ev.sicht : m);
       if ((v.nachtraege || null) !== rechen.nachtraege) { VORSCHLAEGE.delete(v.id); return nein("seit-vorschlag-geaendert"); }
       const mr = rechen.m;
-      /* Tageszuordnung der Springerdienste (planer-uebernahme.mjs, Kopf): im Entwurfsweg nie — `einsatzbereiche` liegt außerhalb des
-         Entwurfsmodells und gälte sofort im veröffentlichten Stand; dort übernimmt die Aktion nur die Dienste (in den Entwurf). */
-      const kontextU = ev ? { ...kontext, tageszuordnung: false } : kontext;
+      /* Tageszuordnung der Springerdienste (planer-uebernahme.mjs, Kopf): im Entwurfsweg steht sie als `einheit` an der Entwurfszelle und gilt
+         erst mit der Veröffentlichung (planer-entwurfsziel.mjs); `einsatzbereiche` des veröffentlichten Stands bleibt unberührt. */
       if (!bestaetigt) {
-        const p = /** @type {any} */ (uebernahmePruefen(mr, v.ym, v.vorschlag, a.auswahl, kontextU));
+        const p = /** @type {any} */ (uebernahmePruefen(mr, v.ym, v.vorschlag, a.auswahl, kontext));
         if (!p.ok) {
           if (p.grund === "seit-vorschlag-geaendert") VORSCHLAEGE.delete(v.id);
           return nein(p.grund, abgelehntAus(p));
@@ -616,7 +615,7 @@ export async function uebernahmeAusfuehren({ store, sitzung, rumpf, jetzt }) {
         return { status: 200, ausgang: "erfolg", spur: `Planvorschlag geprüft: ${p.eintraege.length} Einteilungen`,
           daten: { ok: true, geprueft: true, geschrieben: false, anzahl: p.eintraege.length } };
       }
-      const r = /** @type {any} */ (uebernahmeAnwenden(mr, v.ym, v.vorschlag, a.auswahl, kontextU));
+      const r = /** @type {any} */ (uebernahmeAnwenden(mr, v.ym, v.vorschlag, a.auswahl, kontext));
       if (!r.ok) {
         /* Der Stand hat sich seit dem Vorschlag geändert: der Vorschlag ist verbraucht, ein neuer muss gerechnet werden. */
         if (r.grund === "seit-vorschlag-geaendert") VORSCHLAEGE.delete(v.id);

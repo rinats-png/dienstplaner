@@ -1764,7 +1764,14 @@ export function entwurfLesesicht(m, sitzung, an = ENTWURFSMODELL_AN, schichtCtx 
   if (e) aus.entwuerfe = Object.fromEntries(Object.entries(e).filter(([, v]) => istObj(v))
     .map(([ym, v]) => [ym, mitMarke(ym, nimm(v, ENTWURF_STAND_SCHICHT))]));
   /* imScopeAm ist fail-closed: ein Schlüssel ohne gültigen Tag liegt in keinem Bereich. */
+  /* Die Tageszuordnung einer Zelle (`einheit`) sieht sie nur, wenn es ihre eigene Einheit ist — sonst wie bei `einsatzbereiche` nicht, wohin. */
+  const ohneFremdeEinheit = (zelle) => {
+    if (!istObj(zelle) || typeof zelle.einheit !== "string" || (c.eigene !== null && c.eigene !== undefined && zelle.einheit === String(c.eigene))) return zelle;
+    const { einheit, ...rest } = zelle;
+    return rest;
+  };
   if (z) aus.entwurfAbweichungen = Object.fromEntries(Object.entries(z)
-    .filter(([k]) => imScopeAm(c, schluesselPerson(k), schluesselTag(k), schluesselTag(k), ["eigen", "bereich"])));
+    .filter(([k]) => imScopeAm(c, schluesselPerson(k), schluesselTag(k), schluesselTag(k), ["eigen", "bereich"]))
+    .map(([k, zelle]) => [k, ohneFremdeEinheit(zelle)]));
   return aus;
 }

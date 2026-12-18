@@ -14,6 +14,8 @@
      Modell: `monat-veroeffentlicht` (Hinweis `entwurfsweg`) — nie ein Schreiben in den veröffentlichten Stand. Ein
      Datensatz ohne Ziel (`bestand`) in einem Monat, der inzwischen eine Version hat: ebenso.
    - Nur Tage nach heute (Entwurfszellen bis heute verfallen): sonst `vergangen`.
+   - Tageszuordnung der Springerdienste (`einsatzbereiche` des Patches): als `einheit` an der Zelle; `einsatzbereiche` des Betriebs bleibt bis zur
+     Veröffentlichung unverändert (entwurfsmodell.mjs entwurfUeberlagert zeigt sie dem Planer, die Veröffentlichung des Entwurfs schreibt sie mit).
    - Änderungseinträge (`aenderungen`) entfallen im Entwurf: sichtbar wird erst die Veröffentlichung. Modulprotokoll und
      Rückgängig-Datensatz bleiben.
    Ohne ENTWURFSMODELL_AN === true oder ohne Marke im Betrieb gilt der bisherige Weg samt Sichtbarkeitssperre unverändert.
@@ -83,7 +85,7 @@ export function entwurfGrundlage(m, ym, heute) {
 
 /**
  * Den Patch des Kerns als Entwurfszellen schreiben. { ok: true, mandant } oder { ok: false, grund }.
- * @param {any} roh Rohstand ohne verfallene Zellen (entwurfGrundlage) @param {string} ym @param {{ abweichungen: Record<string, any> }} patch
+ * @param {any} roh Rohstand ohne verfallene Zellen (entwurfGrundlage) @param {string} ym @param {{ abweichungen: Record<string, any>, einsatzbereiche?: Record<string, any> }} patch
  * @param {{ herkunft: string, am: string, von: string, version: number, heute: string, zurueck?: any }} o
  * @returns {any}
  */
@@ -91,6 +93,13 @@ export function patchInEntwurf(roh, ym, patch, { herkunft, am, von, version, heu
   try {
     if (!(/** @type {string[]} */ (Object.values(KI_HERKUNFT))).includes(herkunft)) return { ok: false, grund: "anwendung-fehlgeschlagen" };
     if (!istObjekt(roh) || !istObjekt(patch) || !istObjekt(patch.abweichungen)) return { ok: false, grund: "anwendung-fehlgeschlagen" };
+    /* Tageszuordnung der Springerdienste (`einsatzbereiche` des Patches, planer-uebernahme.mjs): im Entwurf als `einheit` an der Zelle desselben
+       Schlüssels — sie gilt erst mit der Veröffentlichung. Nur zu Schlüsseln des Patches und zu Einheiten des Betriebs; `null` (Rücknahme) heißt keine. */
+    const zuordnung = patch.einsatzbereiche === undefined ? {} : patch.einsatzbereiche;
+    if (!istObjekt(zuordnung)) return { ok: false, grund: "anwendung-fehlgeschlagen" };
+    const einheiten = new Set((Array.isArray(roh.einheiten) ? roh.einheiten : []).filter((e) => istObjekt(e) && e.pool !== true).map((e) => String(e.id)));
+    for (const [k, e] of Object.entries(zuordnung))
+      if (!Object.prototype.hasOwnProperty.call(patch.abweichungen, k) || !(e === null || (typeof e === "string" && einheiten.has(e)))) return { ok: false, grund: "anwendung-fehlgeschlagen" };
     if (pruefeEntwurfsmodell(roh)) return { ok: false, grund: "entwurf-unstimmig" };
     const kopf = istObjekt(roh.entwuerfe) && istObjekt(roh.entwuerfe[ym]) ? roh.entwuerfe[ym] : null;
     if (kopf && entwurfZellenHash(roh, ym) !== kopf.entwurf) return { ok: false, grund: "entwurf-unstimmig" };
@@ -113,7 +122,7 @@ export function patchInEntwurf(roh, ym, patch, { herkunft, am, von, version, heu
       const frueher = istObjekt(zurueck) && Object.prototype.hasOwnProperty.call(zurueck, k) && istObjekt(zurueck[k]) ? zurueck[k] : null;
       if (w === bisher) delete zellen[k];
       else if (frueher && frueher.wert === w && frueher.basis === basis) setzen(k, { ...frueher });
-      else setzen(k, { wert: w, basis, herkunft, am, von });
+      else setzen(k, { wert: w, basis, herkunft, am, von, ...(typeof zuordnung[k] === "string" && typeof w === "string" && w !== "-" ? { einheit: zuordnung[k] } : {}) });
     }
     let mandant = { ...roh, entwurfAbweichungen: zellen };
     const entwuerfe = { ...(istObjekt(roh.entwuerfe) ? roh.entwuerfe : {}) };

@@ -10,7 +10,9 @@
    3. Rechte und Sicht unverändert: Schichtverantwortung, Betriebsrat und Beschäftigte übernehmen nie; die Springerin sieht die
       Tageszuordnung eines nicht veröffentlichten Monats nicht; die Auswahl nimmt keine Einheit an.
    4. Rücknahme entfernt Dienst und Zuordnung zusammen; eine inzwischen geänderte Zuordnung lehnt ab, nichts geschrieben.
-   5. Entwurfsweg (Monat mit Version): die Dienste gehen in den Entwurf, eine Tageszuordnung wird NICHT geschrieben.
+   5. Entwurfsweg (Monat mit Version): die Dienste gehen in den Entwurf, die Tageszuordnung als `einheit` an die Entwurfszelle — `einsatzbereiche` des
+      veröffentlichten Stands bleibt bis zur Veröffentlichung unberührt (Betreiberentscheidung 17.12.: veröffentlichte Pläne nie eigenmächtig geändert).
+   6. Entwurfsweg: die Rücknahme entfernt Zelle und Zuordnung zusammen; die Veröffentlichung des Entwurfs schreibt die Zuordnungen mit.
    Aufruf: TZ=UTC npx vitest run pruefungen/intelligence-planer-springer-zuordnung-aktion.test.js
    ========================================================================== */
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
@@ -225,29 +227,71 @@ describe("Tageszuordnung der Springerdienste über die Server-Aktion", { timeout
     expect(m.einstellungen.modulprotokoll.find((y) => y.art === "planer-rueckgaengig")).toMatchObject({ tageszuordnungen: springer(v).length });
   });
 
-  it("5. Entwurfsweg (Monat mit Version): die Dienste gehen in den Entwurf, eine Tageszuordnung wird nicht geschrieben", async () => {
+  /** Betrieb im Monat mit Version (Entwurfsmodell aktiv, kein Entwurf). */
+  const imEntwurfsmonat = (m) => {
+    m.einstellungen = { ...m.einstellungen, entwurfsmodell: { aktiv: true, am: "2026-11-01T08:00:00Z", von: "l1" } };
+    const inhalt = planInhaltHash(aufgeloesterMonat(m, YM));
+    m.veroeffentlichung = { [YM]: { version: 1, inhalt, am: "2026-11-20T08:00:00Z", von: "pl1", rolle: "planer", art: "veroeffentlichung",
+      verlauf: [{ version: 1, art: "veroeffentlichung", am: "2026-11-20T08:00:00Z", von: "pl1", inhalt, geaendert: 0 }] } };
+    m.freigaben = { [YM]: { stand: 1, zeit: "2026-11-20T08:00:00.000Z", durch: null } };
+    m.entwurfAbweichungen = {};
+    m.entwuerfe = {};
+  };
+
+  /* Erwartung geändert gegenüber dem Stand vor dem Entwurfs-Paket („Tageszuordnung wird nicht geschrieben“): Die Zuordnung steht jetzt als Vorschlag
+     im Entwurf (`einheit` an der Zelle); veröffentlicht ist weiter nichts. */
+  it("5. Entwurfsweg (Monat mit Version): die Dienste gehen in den Entwurf, die Zuordnung als `einheit` an die Zelle; veröffentlicht bleibt unberührt", async () => {
     Z._pruefhaken.an = true;
-    const r = await raum((m) => {
-      m.einstellungen = { ...m.einstellungen, entwurfsmodell: { aktiv: true, am: "2026-11-01T08:00:00Z", von: "l1" } };
-      const inhalt = planInhaltHash(aufgeloesterMonat(m, YM));
-      m.veroeffentlichung = { [YM]: { version: 1, inhalt, am: "2026-11-20T08:00:00Z", von: "pl1", rolle: "planer", art: "veroeffentlichung",
-        verlauf: [{ version: 1, art: "veroeffentlichung", am: "2026-11-20T08:00:00Z", von: "pl1", inhalt, geaendert: 0 }] } };
-      m.freigaben = { [YM]: { stand: 1, zeit: "2026-11-20T08:00:00.000Z", durch: null } };
-      m.entwurfAbweichungen = {};
-      m.entwuerfe = {};
-    });
+    const r = await raum(imEntwurfsmonat);
     const v = await vorschlag(r);
     expect(v.status, JSON.stringify(v).slice(0, 400)).toBe(201);
     expect(springer(v).length).toBeGreaterThan(0);
     const u = await uebernehmen(v.vorschlag, v.eintraege.map((e) => e.index), r.t.PL);
     expect(u.status, JSON.stringify(u).slice(0, 400)).toBe(200);
     const m = await gespeichert(r.name);
+    /* Veröffentlichter Stand: keine Abweichung, keine Tageszuordnung. */
     expect(hat(m, "einsatzbereiche")).toBe(false);
-    expect(Object.keys(m.entwurfAbweichungen).length).toBe(v.eintraege.length);
     expect(Object.keys(m.abweichungen || {}).filter((k) => k.slice(-10, -3) === YM)).toEqual([]);
+    /* Entwurf: je Eintrag eine Zelle; die Zellen der Springerdienste tragen die Einheit, die der Vorschlag nannte, die übrigen keine. */
+    expect(Object.keys(m.entwurfAbweichungen).length).toBe(v.eintraege.length);
+    const einheiten = Object.fromEntries(Object.entries(m.entwurfAbweichungen).filter(([, z]) => hat(z, "einheit")).map(([k, z]) => [k, z.einheit]));
+    expect(einheiten).toEqual(erwartet(v));
+    expect(Object.keys(einheiten).length).toBe(springer(v).length);
     const rs = S.R.rueckgaengigListe(m);
     expect(rs[0].ziel).toBe("entwurf");
-    expect(rs[0].eintraege.some((e) => hat(e, "einheit"))).toBe(false);
-    expect(hat(m.einstellungen.modulprotokoll.find((x) => x.art === "planer-uebernommen"), "tageszuordnungen")).toBe(false);
+    expect(Object.fromEntries(rs[0].eintraege.filter((e) => hat(e, "einheit")).map((e) => [e.schluessel, e.einheit]))).toEqual(erwartet(v));
+    expect(m.einstellungen.modulprotokoll.find((x) => x.art === "planer-uebernommen")).toMatchObject({ tageszuordnungen: springer(v).length });
+    expect(JSON.stringify(m.einstellungen.modulprotokoll)).not.toMatch(/"s\d\|/);
+  });
+
+  it("6. Entwurfsweg: die Rücknahme entfernt Zelle und Zuordnung zusammen; die Veröffentlichung des Entwurfs schreibt die Zuordnungen mit", async () => {
+    Z._pruefhaken.an = true;
+    const r = await raum(imEntwurfsmonat);
+    const v = await vorschlag(r);
+    const u = await uebernehmen(v.vorschlag, v.eintraege.map((e) => e.index), r.t.PL);
+    expect(u.status, JSON.stringify(u).slice(0, 300)).toBe(200);
+    /* Rücknahme: Entwurf wieder leer, nichts wurde veröffentlicht. */
+    const x = await post("/api/planer-rueckgaengig", { uebernahme: u.uebernahme, bestaetigt: true }, r.t.PL);
+    expect(x.status, JSON.stringify(x).slice(0, 300)).toBe(200);
+    const leer = await gespeichert(r.name);
+    expect(leer.entwurfAbweichungen).toEqual({});
+    expect(hat(leer, "einsatzbereiche")).toBe(false);
+    /* Noch einmal übernehmen und den Entwurf veröffentlichen (Planung, Prüfmodus und Bestätigung). */
+    const v2 = await vorschlag(r);
+    const u2 = await uebernehmen(v2.vorschlag, v2.eintraege.map((e) => e.index), r.t.PL);
+    expect(u2.status, JSON.stringify(u2).slice(0, 300)).toBe(200);
+    const m = await gespeichert(r.name);
+    const rumpf = { ym: YM, basisVersion: 1, entwurf: m.entwuerfe[YM].entwurf };
+    const pruef = await post("/api/plan-veroeffentlichen", rumpf, r.t.PL);
+    expect(pruef.status, JSON.stringify(pruef).slice(0, 300)).toBe(200);
+    expect(hat(await gespeichert(r.name), "einsatzbereiche")).toBe(false);
+    const ver = await post("/api/plan-veroeffentlichen", { ...rumpf, bestaetigt: true }, r.t.PL);
+    expect(ver.status, JSON.stringify(ver).slice(0, 400)).toBe(200);
+    const nach = await gespeichert(r.name);
+    expect(nach.einsatzbereiche).toEqual(erwartet(v2));
+    expect(nach.entwurfAbweichungen).toEqual({});
+    /* Mit den veröffentlichten Zuordnungen fehlt in der Bereichsrechnung nichts. */
+    expect(lage(nach).A.ueber + lage(nach).B.ueber).toBe(0);
+    expect(lage(nach).B.fehlt).toBe(0);
   });
 });

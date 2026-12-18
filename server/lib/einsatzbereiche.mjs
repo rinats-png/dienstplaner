@@ -4,7 +4,8 @@
    Betriebsfeld `einsatzbereiche`: { "Person|JJJJ-MM-TT": Einheit }. Eine Person zählt an diesem Tag in dieser
    Einheit (Springer, Aushilfe aus einer anderen Einheit) — vor Rotation und Zugehörigkeit (engine/bereich.mjs).
    Kein Dienst, keine Planänderung: Die Zuordnung wirkt nur auf Bereichswerte (Besetzung, Verlauf, Prüfung je
-   Einheit). Sie liegt bewusst außerhalb des Entwurfsmodells (P18) und gilt sofort.
+   Einheit). Sie liegt bewusst außerhalb des Entwurfsmodells (P18) und gilt sofort; nur ein Vorschlag des Planers im Monat mit Version
+   trägt sie als `einheit` an der Entwurfszelle (planer-entwurfsziel.mjs) und schreibt sie erst mit der Veröffentlichung des Entwurfs.
 
    Personenbezogen wie `abweichungen`: Plandatenfrist im Löschlauf (aufbewahrung.mjs PLAN_FELDER), bei
    Anonymisierung bleibt der Schlüssel pseudonym, Selbstauskunft nennt die eigenen Einträge.

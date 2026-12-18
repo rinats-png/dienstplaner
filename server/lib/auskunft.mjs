@@ -269,7 +269,9 @@ export function auskunftBauen(m, person, { raum, erstellt, umfang, protokoll = [
   const entwurfszellen = Object.entries(m.entwurfAbweichungen && typeof m.entwurfAbweichungen === "object" ? m.entwurfAbweichungen : {})
     .filter(([k, z]) => eigenerSchluessel(pid)(k) && z && typeof z === "object" && !Array.isArray(z))
     /* Nr. 4 (Betreiberentscheidung 04.12.2026): jede Zelle eindeutig „unveröffentlicht“ — auch ohne den Hinweis gelesen. */
-    .map(([k, z]) => ({ datum: String(k).split("|")[1], status: "unveröffentlicht", entwurf: zk(z.wert), veroeffentlicht: zk(z.basis), herkunft: zk(z.herkunft), am: zk(z.am) }))
+    .map(([k, z]) => ({ datum: String(k).split("|")[1], status: "unveröffentlicht", entwurf: zk(z.wert), veroeffentlicht: zk(z.basis), herkunft: zk(z.herkunft), am: zk(z.am),
+      /* Tageszuordnung des Entwurfsdiensts (nur, wenn die Zelle eine trägt): eigene Angabe, wie `einsatzbereiche`. */
+      ...(typeof z.einheit === "string" ? { einheit: z.einheit } : {}) }))
     .sort((a, b) => a.datum.localeCompare(b.datum));
   /* Einteilungen auf Posten (WP-19, modul-posten.mjs): nur die eigenen Einträge. */
   const postenzuordnungen = Object.entries(m.postenPlan || {}).filter(([k]) => eigenerSchluessel(pid)(k))

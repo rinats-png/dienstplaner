@@ -39,8 +39,9 @@
      Dienst, Person an dem Tag im Springerpool ohne Tageszuordnung, und Regel 1 auf dem Betrieb MIT den Zuordnungen (der Einheit fehlt ohne
      den Eintrag eine Person oder die Fachkraft zur Quote; nie über den Bedarf) — sonst `einheit-zuordnung` (atomar wie jeder Grund). Der
      Rückgängig-Datensatz merkt die Einheit (`eintraege[].einheit`); die Rücknahme entfernt die Zuordnung mit dem Dienst und nur, solange
-     sie unverändert steht. Das Protokoll nennt nur die Zahl (`tageszuordnungen`). `kontext.tageszuordnung === false` (Entwurfsweg,
-     planer-aktion.mjs: Tageszuordnungen liegen außerhalb des Entwurfsmodells und gälten sofort) übernimmt die Dienste ohne Zuordnung.
+     sie unverändert steht. Das Protokoll nennt nur die Zahl (`tageszuordnungen`). Im Entwurfsweg (planer-aktion.mjs) schreibt die Aktion die
+     Zuordnung als `einheit` an die Entwurfszelle (planer-entwurfsziel.mjs): sie gilt erst mit der Veröffentlichung. `kontext.tageszuordnung === false`
+     übernimmt die Dienste ohne Zuordnung.
      Ein Vorschlag ohne `tageszuordnungen` wird wie bisher übernommen (Patch allein `abweichungen`).
 
    Rein und deterministisch: keine Uhr (Zeit aus `kontext.jetzt`, Tagesdatum der Regeln über mitTagesdatum), kein Zufall, keine Ablage;

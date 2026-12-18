@@ -31,7 +31,10 @@ nur die eigenen.
 
 **Offene Schnittstelle zu P18 (W7, Entwurfsmodell):** Die Tageszuordnung bleibt bewusst außerhalb des Entwurfsmodells. Sie
 gilt sofort und wird nicht mit einem Planentwurf veröffentlicht oder verworfen. Ob sie später mit den `abweichungen`
-entwurfsfähig wird, entscheidet sich nach P18; bis dahin wird nichts umgebaut.
+entwurfsfähig wird, entscheidet sich nach P18; bis dahin wird nichts umgebaut. Einzige Ausnahme (17.12.2026): Übernimmt die Planung einen
+Planvorschlag in den Entwurf eines Monats mit Version, steht die vorgeschlagene Zuordnung eines Springerdiensts als `einheit` an der
+Entwurfszelle (Vorschlag, nicht wirksam) und wird erst mit der Veröffentlichung des Entwurfs in `einsatzbereiche` geschrieben; der
+veröffentlichte Stand ändert sich vorher nicht.
 
 ## Schritte (je einzeln auslieferbar)
 

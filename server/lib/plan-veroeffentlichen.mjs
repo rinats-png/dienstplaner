@@ -152,7 +152,7 @@ function berechnen(m, r, { sitzung, heute }, an) {
   /* P18-5 c: tatsächliche Mitwirkung — wirksame Zellen mit Herkunft aus einem übernommenen Vorschlag. */
   const mitwirkend = Object.entries(kuenftig).filter(([, z]) => istObjekt(z) && MITWIRKUNG_HERKUNFT.includes(z.herkunft));
   const mitwirkung = { zahl: mitwirkend.length, personen: new Set(mitwirkend.map(([k]) => k.slice(0, k.lastIndexOf("|")))) };
-  return { ym, version, v, nachher, abweichungen: ueberlagert.abweichungen, diff, konflikte, stammdatenGeaendert, mitwirkung };
+  return { ym, version, v, nachher, abweichungen: ueberlagert.abweichungen, einsatzbereiche: ueberlagert.einsatzbereiche, diff, konflikte, stammdatenGeaendert, mitwirkung };
 }
 
 /**
@@ -192,6 +192,8 @@ function veroeffentlichterBetrieb(m, b, { am, sitzung, basisStand, heute }) {
   let mandant = {
     ...mitteilungenAnhaengen(m, mitteilungen),
     abweichungen: b.abweichungen,
+    /* Tageszuordnungen der Entwurfszellen (`einheit`, planer-entwurfsziel.mjs) werden mit dem Plan wirksam. */
+    ...(b.einsatzbereiche !== m.einsatzbereiche ? { einsatzbereiche: b.einsatzbereiche } : {}),
     entwurfAbweichungen: Object.fromEntries(Object.entries(zellen).filter(([k]) => !tagDes(k).startsWith(`${ym}-`))),
     entwuerfe,
     veroeffentlichung: { ...(istObjekt(m.veroeffentlichung) ? m.veroeffentlichung : {}),
