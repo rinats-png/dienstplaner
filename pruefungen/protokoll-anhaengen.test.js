@@ -172,7 +172,7 @@ describe("Handler", () => {
     expect((await hole(an, "LT")).anhaengen).toEqual(["protokoll"]);
     expect((await hole(an, "PL")).anhaengen).toEqual(["protokoll"]);
     expect((await hole(an, "A1")).anhaengen).toBeUndefined();
-    expect((await hole(an, "LT")).eintraege).toBeUndefined();   // der Antragsschalter bleibt unabhängig
+    expect((await hole(an, "LT")).eintraege).toEqual(["personen"]);   // der Antragsschalter bleibt unabhängig (T-05: personen immer mit Teilweg)
     expect(await hole({ CENTRIC_TEILSPEICHERUNG: undefined }, "LT")).toBeUndefined();
   });
 

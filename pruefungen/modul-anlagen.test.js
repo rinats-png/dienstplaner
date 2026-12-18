@@ -114,6 +114,19 @@ describe("Befunde (A3 a: Hinweis, sperrt nie; inaktives Modul: keine)", () => {
     expect(r.parameter.anforderungen).toEqual([{ art: "anzahl", min: 3 }]);
     expect(r).toMatchObject({ pruefstatus: "provisional", hoechsteStufe: "hinweis" });
   });
+  it("Grundlage mehrerer Anlagen über 240 Zeichen wird sicher gekürzt; nicht-ganzzahlige Mindestbesetzung zählt nicht", () => {
+    const m = betrieb();
+    m.betriebsmittel = [
+      { ...PRESSE, id: "a1", mindestBesetzung: { S: 1 }, grundlage: "G".repeat(160) },
+      { ...PRESSE, id: "a2", mindestBesetzung: { S: 1 }, grundlage: "H".repeat(160) },
+      { ...PRESSE, id: "a3", mindestBesetzung: { S: 1.5 }, grundlage: "I".repeat(20) },
+    ];
+    expect(anlagenBedarf(m, MO, "S").summe).toBe(2);
+    const b = anlagenBefunde(m, MO, "S", leute(0), { auswerten, module: AKTIV_LISTE });
+    expect(b).toHaveLength(1);
+    expect(b[0].quelle.endsWith(" (vorläufig)")).toBe(true);
+    expect(b[0].quelle.length).toBeLessThanOrEqual(240 + " (vorläufig)".length);
+  });
 });
 
 describe("Schreibweg (Server)", () => {

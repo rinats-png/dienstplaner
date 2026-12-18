@@ -27,7 +27,7 @@ import { createHash } from "node:crypto";
 import { BETRIEB } from "./sicht.mjs";
 import { MONATSFELDER, monatVon } from "./scherben.mjs";
 import { synchron, TAKT } from "./nachgeben.mjs";
-import { planNachtragAn, antragSegmentweiseAn } from "./schalter.mjs";
+import { teilwegAn, planNachtragAn, antragSegmentweiseAn } from "./schalter.mjs";
 import { istFest } from "./fest.mjs";
 
 export const TEILWEG_FORMAT = 1;
@@ -87,8 +87,13 @@ export const NUR_SERVER = Object.freeze([
 export const KERNFELDER = Object.freeze(Object.keys(BETRIEB)
   .filter((f) => !MONATSFELDER.includes(f) && !NUR_SERVER.includes(f)));
 
-/** Listenfelder, die der Teilweg je Eintrag (Kennung) ändert statt als ganze Liste (nur mit CENTRIC_ANTRAG_SEGMENTWEISE). */
-export const EINTRAG_FELDER = Object.freeze(["anfragen"]);
+/** Listenfelder, die der Teilweg je Eintrag (Kennung) ändert statt als ganze Liste:
+ *  `personen` immer mit CENTRIC_TEILSPEICHERUNG (T-05, reiche Personalakten über 1 MB),
+ *  `anfragen` zusätzlich nur mit CENTRIC_ANTRAG_SEGMENTWEISE (E-K1). */
+export const EINTRAG_FELDER = Object.freeze(["anfragen", "personen"]);
+export const EINTRAG_IMMER = Object.freeze(["personen"]);
+/** Aktive Eintragsfelder nach Schaltern (Reihenfolge fest). */
+export const erlaubteEintragFelder = () => (antragSegmentweiseAn() ? EINTRAG_FELDER : teilwegAn() ? EINTRAG_IMMER : []);
 /** Grenzen der Eintragsänderungen je Anfrage. */
 export const EINTRAG_GRENZEN = Object.freeze({ jeFeld: 100, eintragBytes: 32 * 1024 });
 const EINTRAG = new Set(["id", "alt", "neu"]);
@@ -173,8 +178,9 @@ function eintraegeFormFehler(e, kern) {
   const f = (grund, status = 422, code = "TEILE_UNGUELTIG") => ({ status, code, grund });
   if (e === undefined) return null;
   if (!e || typeof e !== "object" || Array.isArray(e)) return f("eintraege ist kein Objekt.");
+  const erlaubt = erlaubteEintragFelder();
   for (const feld of Object.keys(e)) {
-    if (!EINTRAG_FELDER.includes(feld)) return f(`Das Feld ${feld.slice(0, 40)} ändert sich nicht je Eintrag.`);
+    if (!erlaubt.includes(feld)) return f(`Das Feld ${feld.slice(0, 40)} ändert sich nicht je Eintrag.`);
     if (Object.prototype.hasOwnProperty.call(kern, feld)) return f(`Das Feld ${feld} kommt je Eintrag oder ganz, nicht beides.`);
     const liste = e[feld];
     if (!Array.isArray(liste) || !liste.length) return f(`Einträge von ${feld}: keine Liste.`);
@@ -213,7 +219,10 @@ export function teileFormFehler(r, sitzung) {
   if (groesse(r) > TEILE_GRENZEN.rumpfBytes) return f("Zu viele Änderungen auf einmal — bitte in Schritten speichern.", 413, "TEILE_ZU_GROSS");
   /* W189 (F31 b): `nachtrag` (Grund je vergangener Zelle) nur mit CENTRIC_PLAN_NACHTRAG; die Form prüft daten.mjs. */
   for (const k of Object.keys(r)) if (!OBEN.has(k) && !(k === "nachtrag" && planNachtragAn())) return f(`Unbekanntes Feld ${k.slice(0, 40)}.`);
-  if (r.eintraege !== undefined && !antragSegmentweiseAn()) return f("Unbekanntes Feld eintraege.");
+  if (r.eintraege !== undefined && !antragSegmentweiseAn()
+    && (!teilwegAn() || !r.eintraege || typeof r.eintraege !== "object" || Array.isArray(r.eintraege)
+      || Object.prototype.hasOwnProperty.call(r.eintraege, "anfragen")))
+    return f("Unbekanntes Feld eintraege.");
   if (r.format !== TEILWEG_FORMAT) return f("Unbekanntes Format.");
   if (typeof r.epoche !== "string" || !/^[0-9a-f]{8,64}$/.test(r.epoche)) return f("Epoche fehlt.");
   if (r.anfrage !== undefined && (typeof r.anfrage !== "string" || !ANFRAGE.test(r.anfrage))) return f("Ungültige Anfragekennung.");

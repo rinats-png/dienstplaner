@@ -148,7 +148,7 @@ describe("Form und Schalter", () => {
   });
   it.each([
     ["kein Objekt", { format: 1, epoche: "abcdef0123456789", eintraege: [] }],
-    ["unbekanntes Feld", { format: 1, epoche: "abcdef0123456789", eintraege: { personen: [e(null, NEU1)] } }],
+    ["unbekanntes Feld", { format: 1, epoche: "abcdef0123456789", eintraege: { abwesenheiten: [e(null, NEU1)] } }],
     ["leere Liste", basis([])],
     ["beides null", basis([{ id: "r-x0000001", alt: null, neu: null }])],
     ["alt fehlt", basis([{ id: NEU1.id, neu: NEU1 }])],
@@ -257,8 +257,8 @@ describe("Handler: Fähigkeit, Gleichwertigkeit, Konflikt, Protokoll", () => {
   it("GET meldet die Fähigkeit nur mit dem Schalter (genau true)", async () => {
     const lesen = (umg) => gezaehlt({ umgebung: { CENTRIC_TEILPUT_INKREMENTELL: undefined, ...umg } }, mitAntraegen(), async (api) => { const g = await api.lesen("LT"); api.__teile = g.teile; });
     const hole = async (umg) => { let t; await gezaehlt({ umgebung: { CENTRIC_TEILPUT_INKREMENTELL: undefined, ...umg } }, mitAntraegen(), async (api) => { t = (await api.lesen("LT")).teile; }); return t; };
-    expect((await hole({ CENTRIC_TEILSPEICHERUNG: "true", CENTRIC_ANTRAG_SEGMENTWEISE: "true" })).eintraege).toEqual(["anfragen"]);
-    for (const w of [undefined, "1", "TRUE", " true"]) expect((await hole({ CENTRIC_TEILSPEICHERUNG: "true", CENTRIC_ANTRAG_SEGMENTWEISE: w })).eintraege, String(w)).toBeUndefined();
+    expect((await hole({ CENTRIC_TEILSPEICHERUNG: "true", CENTRIC_ANTRAG_SEGMENTWEISE: "true" })).eintraege).toEqual(["anfragen", "personen"]);
+    for (const w of [undefined, "1", "TRUE", " true"]) expect((await hole({ CENTRIC_TEILSPEICHERUNG: "true", CENTRIC_ANTRAG_SEGMENTWEISE: w })).eintraege, String(w)).not.toContain("anfragen");
     expect(lesen).toBeTypeOf("function");
   });
 

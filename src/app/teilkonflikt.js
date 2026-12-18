@@ -131,11 +131,11 @@ export function logMischen(basis, meins, fremd) {
   return [...neuMein.filter((e) => !da.has(String(e.id))), ...fremd].slice(0, 300);
 }
 
-/* E-K1 (CENTRIC_ANTRAG_SEGMENTWEISE): Listenfelder, die der Server je Eintrag (Kennung) prüft und die die Oberfläche je Eintrag
-   schickt, sobald er die Fähigkeit `teile.eintraege` meldet. Der Erwartungswert ist der Stand genau dieses Eintrags (`alt`).
-   Ist er inzwischen anders, gewinnt der Stand des Servers (409, `konflikt.eintraege`): Die eigene Änderung an diesem Eintrag fällt
-   weg — eine Entscheidung der Planung wird nie still überschrieben, auch nicht auf ausdrücklichen Wunsch dieser Oberfläche. */
-export const EINTRAG_FELDER = Object.freeze(["anfragen"]);
+/* E-K1 (CENTRIC_ANTRAG_SEGMENTWEISE) / T-05 (`personen` über 1 MB): Listenfelder, die der Server je Eintrag (Kennung) prüft und die
+   Oberfläche je Eintrag schickt, sobald er die Fähigkeit `teile.eintraege` meldet. Der Erwartungswert ist der Stand genau dieses
+   Eintrags (`alt`). Ist er inzwischen anders, gewinnt der Stand des Servers (409, `konflikt.eintraege`): Die eigene Änderung an diesem
+   Eintrag fällt weg — eine fremde Änderung wird nie still überschrieben, auch nicht auf ausdrücklichen Wunsch dieser Oberfläche. */
+export const EINTRAG_FELDER = Object.freeze(["anfragen", "personen"]);
 const EINTRAG_ID = /^[A-Za-z0-9_.:-]{1,80}$/;
 const EINTRAG_GRENZEN = Object.freeze({ jeFeld: 100, eintragBytes: 32 * 1024 });
 const eintragId = (feld, id) => `e:${feld}:${id}`;
@@ -436,8 +436,10 @@ function deltaRoh(zustand, lokal) {
       anhaenge.push(...r.liste);
       continue;
     }
-    /* E-K1: Anträge je Eintrag — Anlegen, Ändern und Entfernen einzelner Einträge, nie die ganze Liste. */
-    if (EINTRAG_FELDER.includes(feld) && Array.isArray(zustand.eintraege) && zustand.eintraege.includes(feld)) {
+    /* E-K1 / T-05: Anträge immer je Eintrag (wenn der Server es meldet); Personen je Eintrag, sobald das Feld über der
+       Kernfeldgrenze (1 MB) liegt — kleinere Betriebe bleiben bei `kern:personen` (3-Wege-Merge je Eigenschaft). */
+    if (EINTRAG_FELDER.includes(feld) && Array.isArray(zustand.eintraege) && zustand.eintraege.includes(feld)
+      && (feld !== "personen" || bytes(a) > GRENZEN.kernfeldBytes || bytes(b) > GRENZEN.kernfeldBytes)) {
       if (b === undefined || b === null) return { voll: `loeschen:${feld}` };
       const r = eintragsDelta(feld, a, b);
       if ("voll" in r) return { voll: r.voll };
@@ -644,7 +646,7 @@ function eintragsKonflikte(delta, konflikt) {
  * @param {{feld: string, alt: any, meins: any, aktuell: any}} v
  */
 export function eintragHinweisText(v) {
-  const dran = v.feld === "anfragen" ? "Der Antrag" : "Der Eintrag";
+  const dran = v.feld === "anfragen" ? "Der Antrag" : v.feld === "personen" ? "Die Person" : "Der Eintrag";
   const schluss = " Deine Änderung wurde nicht gespeichert; der Stand des Servers ist übernommen.";
   if (v.aktuell === null) return `${dran} wurde inzwischen zurückgezogen oder entfernt.${schluss}`;
   if (v.alt === null) return `${dran} ist bereits gespeichert (vielleicht von einem anderen Gerät).${schluss}`;
@@ -653,7 +655,8 @@ export function eintragHinweisText(v) {
     const wer = v.aktuell.durch ? ` (${String(v.aktuell.durch).slice(0, 80)})` : "";
     return `${dran} wurde inzwischen ${st === "genehmigt" ? "genehmigt" : "abgelehnt"}${wer}.${schluss}`;
   }
-  return `${dran} wurde inzwischen geändert.${schluss} Bitte prüfe ihn und versuche es bei Bedarf noch einmal.`;
+  const pronomen = v.feld === "personen" ? "sie" : "ihn";
+  return `${dran} wurde inzwischen geändert.${schluss} Bitte prüfe ${pronomen} und versuche es bei Bedarf noch einmal.`;
 }
 
 /**
@@ -955,7 +958,7 @@ export function neuAufsetzen(zustand, antwort, lokal) {
     const jetzt = liste.find((x) => objekt(x) && x.id === z.id) || null;
     if (gleich(jetzt, z.neu)) continue;
     if (gleich(jetzt, z.alt) && !unklar.has(eintragId(z.feld, z.id))) { ueberlagern.eintraege.push(z); continue; }
-    if (z.alt === null && jetzt !== null && z.neu !== null && jetzt.personId === z.neu.personId && jetzt.status === z.neu.status) continue;   // eigene Anlage, vom Server normalisiert
+    if (z.feld === "anfragen" && z.alt === null && jetzt !== null && z.neu !== null && jetzt.personId === z.neu.personId && jetzt.status === z.neu.status) continue;   // eigene Anlage, vom Server normalisiert
     hinweise.push(eintragHinweisText({ feld: z.feld, alt: z.alt, meins: z.neu, aktuell: jetzt }));
   }
   /* T-04: ausstehende Protokolleinträge bleiben ausstehend, soweit der frische Stand ihre Kennung nicht schon hat (kein Konflikt möglich). */
