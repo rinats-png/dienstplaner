@@ -20,7 +20,7 @@ const antrag = (id, personId, extra = {}) => ({ id, personId, status: "offen", t
 const A0 = antrag("r-alt00001", "a1");
 const betrieb = (anfragen = [A0]) => ({ id: "m1", name: "Haus", personen: [{ id: "a1", vorname: "Ana", nachname: "Alt" }], abwesenheiten: [],
   abweichungen: {}, erfassung: {}, anfragen });
-const getAntwort = (m, mitFaehigkeit = true) => ({ bestand: { mandanten: [m] }, etag: 7,
+const getAntwort = (m, mitFaehigkeit = true, rolle = "mitarbeiter") => ({ bestand: { session: { mandantId: "m1", rolle }, mandanten: [m] }, etag: 7,
   teile: { format: 1, epoche: "e0e0e0e0", versionen: { "kern:anfragen": V("a"), "kern:abwesenheiten": V("b"), "kern:personen": V("c") },
     ...(mitFaehigkeit ? { eintraege: ["anfragen"] } : {}) } });
 const mitSitzung = (m) => ({ version: 9, session: { mandantId: "m1", personId: "a1" }, mandanten: [m] });
@@ -84,6 +84,40 @@ describe("Delta und Rumpf", () => {
       const a = S.teileAnwenden({ mandanten: [betrieb()] }, "m1", r);
       expect(a.virtuell.mandanten[0].anfragen.map((x) => x.id)).toEqual([neu.id, A0.id]);
     } finally { for (const [k, v] of [["CENTRIC_TEILSPEICHERUNG", vorher.s], ["CENTRIC_ANTRAG_SEGMENTWEISE", vorher.a]]) if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  });
+});
+
+describe("L-01: lokaler Protokolleintrag der Oberfläche (App.jsx mUpd) zwingt nicht in den Voll-PUT", () => {
+  const eintrag = { id: "l-1", zeit: "03.12.2026, 09:00:00", text: "Antrag gestellt" };
+  const mitProtokoll = (liste) => { const b = mitListe(liste); b.mandanten[0] = { ...b.mandanten[0], protokoll: [eintrag] }; return b; };
+  it("Beschäftigte (Protokoll nicht in der Sicht, Basis leer): Delta trägt nur den Antrag, kein Rückfall `feld:protokoll`", () => {
+    const neu = antrag("r-neu00001", "a1");
+    const r = T.deltaBilden(start(), T.mandantAus(mitProtokoll([neu, A0]), "m1"));
+    expect(start().rolle).toBe("mitarbeiter");
+    expect(r.voll).toBeUndefined();
+    expect(r.delta).toEqual({ kern: {}, zellen: [], eintraege: [{ feld: "anfragen", id: neu.id, alt: null, neu }] });
+    expect(JSON.stringify(r.delta)).not.toContain("protokoll");
+  });
+  it("wer das Protokoll sieht (Basis hat es): ein lokaler Protokolleintrag bleibt ein Rückfall, nie still verworfen", () => {
+    const z = T.teilwegStart(getAntwort({ ...betrieb(), protokoll: [] }, true, "leitung"), "m1");
+    expect(T.deltaBilden(z, { ...betrieb([A0]), protokoll: [eintrag] })).toEqual({ voll: "feld:protokoll" });
+  });
+  it("Antrag über den Teilweg (POST mit eintraege.anfragen, kein Voll-PUT) und 409 TEILE_KONFLIKT sauber behandelt", async () => {
+    const neu = antrag("r-neu00001", "a1");
+    const ok = attrappe();
+    const r = await lauf(start(), mitProtokoll([neu, A0]), ok);
+    expect(r.ergebnis).toBe("gespeichert");
+    expect(ok.log.posts).toHaveLength(1);
+    expect(ok.log.posts[0].eintraege.anfragen).toEqual([{ id: neu.id, alt: null, neu }]);
+    expect(ok.log.posts[0].kern).toBeUndefined();
+    const abgelehnt = { ...A0, status: "abgelehnt", antwort: "Nicht möglich", durch: "Lea Leitung", entschieden: "03.12.2026, 10:00:00" };
+    const srv = attrappe({ posts: [konflikt({ feld: "anfragen", id: A0.id, aktuell: abgelehnt }), { status: 200, daten: { ok: true, versionen: {} } }] });
+    const k = await lauf(start(), mitProtokoll([neu]), srv);   // neuer Antrag und Zurückziehen von A0, den die Leitung schon abgelehnt hat
+    expect(k.ergebnis).toBe("gespeichert");
+    expect(srv.log.posts).toHaveLength(2);
+    expect(k.hinweise).toHaveLength(1);
+    expect(k.bestand.mandanten[0].anfragen.find((x) => x.id === A0.id).status).toBe("abgelehnt");
+    expect(k.bestand.mandanten[0].anfragen.some((x) => x.id === neu.id)).toBe(true);
   });
 });
 
