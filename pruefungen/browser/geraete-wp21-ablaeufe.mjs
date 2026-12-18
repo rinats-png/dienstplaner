@@ -323,9 +323,14 @@ async function antragEntscheiden(c) {
   await c.tippe(gen, "Genehmigen");
   /* entschieden ist der Antrag, wenn er aus der Liste der offenen verschwindet (die Meldung steht nur drei Sekunden und kann auf dem
      Wegwerf-Server vor dem Warten schon wieder weg sein); bei mehrstufiger Genehmigung genuegt "Mitgezeichnet" */
-  const ende = Date.now() + 15000; let weniger = false;
-  while (Date.now() < ende) { if ((await gen.count()) < n) { weniger = true; break; } await pg.waitForTimeout(300); }
-  if (!weniger) await c.sicht("Mitgezeichnet", { warte: 1500 }).catch(() => { throw new Error("Antrag bleibt nach „Genehmigen“ offen"); });
+  const ende = Date.now() + 15000; let weniger = false, mitgezeichnet = false;
+  const mg = pg.getByText("Mitgezeichnet", { exact: false }).locator("visible=true").first();
+  while (Date.now() < ende) {
+    if ((await gen.count()) < n) { weniger = true; break; }
+    if (await mg.count()) { mitgezeichnet = true; break; }
+    await pg.waitForTimeout(300);
+  }
+  if (!weniger && !mitgezeichnet) throw new Error("Antrag bleibt nach „Genehmigen“ offen");
   await c.messe("entschieden");
 }
 async function uebergabe(c) {
