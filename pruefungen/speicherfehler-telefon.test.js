@@ -45,12 +45,12 @@ describe("B-P3: Speicherfehler-Leiste auch in der Telefonschale", () => {
     expect(app.match(/<Konfliktfenster /g), "genau eine Konfliktfenster-Stelle").toHaveLength(1);
     expect(app).toMatch(/const nichtGespeichertLeiste = \(\s*<NichtGespeichert lage=\{nichtGespeichert\}/);
     expect(app).toMatch(/const konfliktBlock = konflikt \? \(\s*<Konfliktfenster lage=\{konflikt\}/);
-    const aufruf = app.match(/<MobilSchale [\s\S]*?aufRechner=\{[^}]*\}\s*\/>/);
+    const aufruf = app.match(/<MobilSchale [\s\S]*?aufRechner=\{[\s\S]*?\}\s*\/>/);
     expect(aufruf, "Aufruf der MobilSchale").toBeTruthy();
     expect(aufruf[0]).toMatch(/hinweise=\{<><Offlineleiste lage=\{offline\} m=\{sitz\.mandant\} ym=\{ym\} \/>\{nichtGespeichertLeiste\}<\/>\}/);
     /* Telefonschale: das Konfliktfenster nach der Schale; Rechneransicht: Leiste im Hauptbereich nach der Offlineleiste. */
     const mobil = app.slice(app.indexOf("if (zeigeMobil) return ("), app.indexOf("if (zeigeMobil) return (") + 1200);
-    expect(mobil).toMatch(/aufRechner=\{\(\) => setRechnerAnsicht\(true\)\} \/>\s*<\/div>\s*\{konfliktBlock\}/);
+    expect(mobil).toMatch(/aufRechner=\{\(ziel\) => \{ setRechnerAnsicht\(true\); if \(typeof ziel === \"string\"\) setView\(ziel\); \}\} \/>\s*<\/div>\s*\{konfliktBlock\}/);
     expect(app).toMatch(/<main className="bereich"[\s\S]*?<Offlineleiste lage=\{offline\} m=\{sitz\.mandant\} ym=\{ym\} \/>\s*\{nichtGespeichertLeiste\}/);
     expect(app.match(/\{konfliktBlock\}/g), "Konfliktfenster in beiden Schalen").toHaveLength(2);
   });
