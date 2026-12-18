@@ -351,8 +351,11 @@ export function bestandBereinigen(b, bestand, raum, { raeumen, anonymisiere, pfe
       jeTag.set(String(e.tag), vor ? new Set([...vor].filter((c) => s.has(c))) : s);
     }
     for (const tag of [...jeTag.keys()].sort()) {
-      if (String(m.aufbewahrung?.zuletztGeraeumt || "") >= tag) continue;
       const sperre = jeTag.get(tag);
+      const standTag = String(m.aufbewahrung?.zuletztGeraeumt || "");
+      const standSperre = Array.isArray(m.aufbewahrung?.zuletztGesperrt)
+        ? m.aufbewahrung.zuletztGesperrt.filter((c) => OHNE_CODES.includes(c)) : [];
+      if (standTag > tag || (standTag === tag && standSperre.every((c) => sperre.has(c)))) continue;
       /* F23 (a), W183: mit CENTRIC_LOESCHWEG_KONTROLLIERT dieselbe Standortlöschung wie der ursprüngliche Lauf (Prüfvermerk am
          Tag des Eintrags, Prüfsumme neu gebunden). Ohne Schalter bytegleich wie bisher. */
       const sk = standortKontrolliert === true ? { standortKontrolliert: true } : {};

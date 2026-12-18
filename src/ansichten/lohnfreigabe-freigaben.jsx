@@ -389,21 +389,26 @@ export function VertragsdatenKarte({ vorgabe, detailVorgabe, fehlerVorgabe } = {
   if (daten === null || daten === undefined) return null;
   const vertraege = Array.isArray(daten.vertraege) ? daten.vertraege : [];
   const fehler = m.fehler || fehlerVorgabe || null;
+  const detailZusammen = (d) => d && { ...d.vertrag, laufzeit: d.laufzeit, preisankuendigung: d.preisankuendigung, erklaerungen: d.erklaerungen, buchungen: d.buchungen, zahlung: d.zahlung, fristen: d.fristen };
+  const detailNachladen = async (v) => {
+    try { const d = await SP.vertragLesenEinzeln(v.raum, v.mandantId); setDetail(d ? detailZusammen(d) : v); }
+    catch { setDetail(v); }
+  };
   const oeffnen = async (v) => {
     m.setFehler(null);
-    try { const d = await SP.vertragLesenEinzeln(v.raum, v.mandantId); setDetail(d && { ...d.vertrag, laufzeit: d.laufzeit, preisankuendigung: d.preisankuendigung, erklaerungen: d.erklaerungen, buchungen: d.buchungen, zahlung: d.zahlung, fristen: d.fristen }); setWechsel({ nach: "", am: heute(), beginn: "", ende: "", vermerk: "" }); }
+    try { setDetail(detailZusammen(await SP.vertragLesenEinzeln(v.raum, v.mandantId))); setWechsel({ nach: "", am: heute(), beginn: "", ende: "", vermerk: "" }); }
     catch (e) { m.setFehler(e.message); }
   };
   const anlegen = () => m.mitCode(async (c) => {
     const r = await SP.vertragAendern({ aktion: "anlegen", raum: neu.raum.trim(), mandantId: neu.mandantId.trim(),
       ...(neu.ref.trim() ? { kaufmaennischeRef: neu.ref.trim() } : {}), zweifaktor: c });
-    setNeu({ raum: "", mandantId: "", ref: "" }); setDetail(r.vertrag); m.setHinweis("Vertragsdatensatz angelegt."); await laden();
+    setNeu({ raum: "", mandantId: "", ref: "" }); await detailNachladen(r.vertrag); m.setHinweis("Vertragsdatensatz angelegt."); await laden();
   });
   const setzen = () => m.mitCode(async (c) => {
     const r = await SP.vertragAendern({ aktion: "wechseln", raum: detail.raum, mandantId: detail.mandantId, nach: wechsel.nach, am: wechsel.am,
       vermerk: wechsel.vermerk.trim(), ...(wechsel.nach === "aktiv" && detail.status === "testbetrieb" ? { vertragsbeginn: wechsel.beginn } : {}),
       ...(wechsel.nach === "gekuendigt" ? { vertragsendeAm: wechsel.ende } : {}), zweifaktor: c });
-    setDetail(r.vertrag); setWechsel({ nach: "", am: heute(), beginn: "", ende: "", vermerk: "" }); m.setHinweis(`Status: ${STATUS_TEXT[r.vertrag.status]}.`); await laden();
+    await detailNachladen(r.vertrag); setWechsel({ nach: "", am: heute(), beginn: "", ende: "", vermerk: "" }); m.setHinweis(`Status: ${STATUS_TEXT[r.vertrag.status]}.`); await laden();
   });
   const moeglich = detail ? FOLGE[detail.status] || [] : [];
   return (
@@ -494,8 +499,13 @@ export function RegelregisterKarte({ vorgabe, vorschauVorgabe, antragVorgabe, fe
     setVorschau(r.vorschau);
   });
   const eintragen = () => m.mitCode(async (c) => {
-    const r = await SP.regelregisterAendern({ aktion: "aendern", antrag: antrag(), vorschauHash: vorschau.hash, zweifaktor: c });
-    setVorschau(null); setA(LEER_ANTRAG); m.setHinweis(`Fassung ${r.version.nr} eingetragen, gültig ab ${r.version.gueltigAb}. Sie wirkt nicht auf den Löschlauf.`); await laden();
+    try {
+      const r = await SP.regelregisterAendern({ aktion: "aendern", antrag: antrag(), vorschauHash: vorschau.hash, zweifaktor: c });
+      setVorschau(null); setA(LEER_ANTRAG); m.setHinweis(`Fassung ${r.version.nr} eingetragen, gültig ab ${r.version.gueltigAb}. Sie wirkt nicht auf den Löschlauf.`); await laden();
+    } catch (e) {
+      if (e && (e.code === "VORSCHAU_ABWEICHEND" || e.code === "VORSCHAU_FEHLT")) setVorschau(null);
+      throw e;
+    }
   });
   const bereit = a.name && a.gueltigAb && a.begruendung.trim().length >= 20;
   return (

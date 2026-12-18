@@ -22,7 +22,8 @@ export function KontaktEintrag({ e, senden, neu }) {
     setFehler(null);
     try {
       const r = await senden({ aktion: "kontakt", id: e.id, ...rumpf });
-      if (r.status === 200) await neu(); else setFehler("Nicht gespeichert.");
+      if (r.status === 200) await neu();
+      else setFehler((r.daten && (r.daten.text || r.daten.fehler)) || "Nicht gespeichert.");
     } catch { setFehler("Nicht gespeichert."); }
   };
   const zeilen = [["Name", e.name], ["Betrieb", e.betrieb], ["Antwort an", e.mail], ["Telefon", e.tel], ["Branche", e.branche],

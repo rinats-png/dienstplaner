@@ -255,7 +255,7 @@ export function Rechtstext({ id }) {
  * verwendet, damit es nur eine Darstellung gibt.
  */
 export function Rechtliches({ start = "impressum", eingebettet = false, flaeche = false }) {
-  const [offen, setOffen] = useState(start);
+  const [offen, setOffen] = useState(() => (RECHTSTEXTE.find((t) => t.id === start) || RECHTSTEXTE[0]).id);
   const inhalt = useRef(null);
 
   /* Beim Wechsel nach oben — sonst steht man mitten im neuen Text. */

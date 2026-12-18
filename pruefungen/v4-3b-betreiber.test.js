@@ -351,6 +351,36 @@ const NACHTRAG_TARIFTEXT = {
   ],
 };
 
+/* Nachtrag W9-B (Rollennamen-Eingabe): `.trim()` erst auf onBlur statt während onChange, damit mehrteilige Rollenbezeichnungen
+   mit Leerzeichen tippbar sind. Keine Änderung an Radius, Farbe, Inline-Stil oder Übergängen. Rückwärts angewandt byte-gleich. */
+const NACHTRAG_ROLLENNAMEN = {
+  datei: "src/ansichten/preisgestaltung.jsx",
+  stellen: [
+    [
+      "                onChange={(e) => {\n" +
+      "                  const wert = e.target.value;\n" +
+      "                  const alt = { ...(m.rollennamen || {}) };\n" +
+      "                  if (wert.trim()) alt[r.id] = wert; else delete alt[r.id];\n" +
+      "                  akt.setzeMandantFeld(m.id, \"rollennamen\", alt);\n" +
+      "                }}\n" +
+      "                onBlur={(e) => {\n" +
+      "                  const roh = e.target.value;\n" +
+      "                  const wert = roh.trim();\n" +
+      "                  if (wert === roh) return;\n" +
+      "                  const alt = { ...(m.rollennamen || {}) };\n" +
+      "                  if (wert) alt[r.id] = wert; else delete alt[r.id];\n" +
+      "                  akt.setzeMandantFeld(m.id, \"rollennamen\", alt);\n" +
+      "                }} /></Field>))}",
+      "                onChange={(e) => {\n" +
+      "                  const wert = e.target.value.trim();\n" +
+      "                  const alt = { ...(m.rollennamen || {}) };\n" +
+      "                  if (wert) alt[r.id] = wert; else delete alt[r.id];\n" +
+      "                  akt.setzeMandantFeld(m.id, \"rollennamen\", alt);\n" +
+      "                }} /></Field>))}",
+    ],
+  ],
+};
+
 /* Nachtrag Konsolendurchgang 13.12.: Anlagedialog ohne Zugangsversprechen, Zugangsdatei mit echten Zeilenumbrüchen, lange
    Namen und Adressen in „Selbststarts“ umbrechen (390 px). Nur Text, overflowWrap und umbrechende Zeilen der Anlage (390 px), kein Radius, keine Farbe. */
 const NACHTRAG_KONSOLE_1213 = [
@@ -415,7 +445,7 @@ function rueckgerechnet(datei) {
   if (datei === FARBE.datei) t = t.replace(FARBE.nachher, FARBE.vorher);
   if (datei === NACHTRAG_PILOT.datei)
     for (const [neu, alt] of NACHTRAG_PILOT.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
-  for (const n of [NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_RETTUNG]) if (datei === n.datei)
+  for (const n of [NACHTRAG_W14, ...NACHTRAG_KONSOLE_1213, NACHTRAG_LISTE, NACHTRAG_S34A, NACHTRAG_EINMAL, ...NACHTRAG_STOER, NACHTRAG_TARIFTEXT, NACHTRAG_ROLLENNAMEN, NACHTRAG_W89, NACHTRAG_S7, NACHTRAG_ANLEGEN, NACHTRAG_RECHNER, NACHTRAG_DETAIL, NACHTRAG_MANDANTEN, NACHTRAG_W52_LAGE, NACHTRAG_W55, NACHTRAG_W71, NACHTRAG_W72, NACHTRAG_RECHNUNGSKNOPF, NACHTRAG_RETTUNG]) if (datei === n.datei)
     for (const [neu, alt] of n.stellen) if (t.split(neu).length === 2) t = t.replace(neu, () => alt);
   t = ohneW215(datei, t);   // W215: zuerst zurück, danach greifen die älteren Nachträge wie bisher
   return { text: t, ersetzt: i };

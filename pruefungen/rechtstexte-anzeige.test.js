@@ -48,4 +48,17 @@ describe("Rechtstexte: Anzeigeliste", () => {
     if (RECHTSTEXTE_ZURUECKGEHALTEN.length) expect(app).toContain("bis zur rechtlichen Prüfung hier nicht angezeigt");
     else expect(app).not.toContain("bis zur rechtlichen Prüfung hier nicht angezeigt");
   });
+
+  it('bei zurückgehaltener oder unbekannter start-Kennung trägt der Rückfalltext aria-current="page"', () => {
+    const startId = RECHTSTEXTE_ZURUECKGEHALTEN.length ? RECHTSTEXTE_ZURUECKGEHALTEN[0].id : "unbekannt";
+    for (const props of [{ start: startId }, { start: startId, flaeche: true }]) {
+      const html = renderToStaticMarkup(h(Rechtliches, props));
+      const aktuell = [...html.matchAll(/<button[^>]*aria-current="page"[^>]*>([\s\S]*?)<\/button>/g)];
+      expect(aktuell, JSON.stringify(props)).toHaveLength(1);
+      expect(aktuell[0][1], JSON.stringify(props)).toContain(RECHTSTEXTE[0].titel);
+      expect(html, JSON.stringify(props)).toContain(ueberschrift(RECHTSTEXTE[0]));
+    }
+    const fenster = renderToStaticMarkup(h(RechtFenster, { start: startId, onClose() {} }));
+    expect([...fenster.matchAll(/aria-current="page"/g)]).toHaveLength(1);
+  });
 });

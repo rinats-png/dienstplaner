@@ -277,6 +277,56 @@ const ohneBlaetterbar = (datei, t) => {
   }, t);
 };
 
+/** W7-B (18.12.2026, 6d9c7a2aa): Vertretungsfall-Hinweistext und optionales Feld rueckrufweg (maxLength={40}) bei Rückruf.
+ *  Nur Text, Logik und ein Feld; keine Form-/Farbwerte, keine Inline-Stile. Rückrechnung setzt jede Stelle genau einmal zurück;
+ *  SHA-256-Basis und Attributbasis (51) bleiben unverändert. */
+const W7B_VERLUSTWEG = [
+  [
+    '          <div>Offen bis {zeitText(fall.gueltigBis) || `${fall.vertretung ? 48 : ANTRAG_STUNDEN} Stunden nach dem Antrag`}. Nenne die Fallnummer{" "}\n'
+      + '            {fall.vertretung\n'
+      + '              ? "der Leitung und der hinterlegten Vertretung (oder zwei Vertretungen, falls keine weitere Leitung vorhanden ist), wenn du dich ausweist. Freigegeben wird frühestens 24 Stunden nach dem Antrag. Das Abschlusstoken gilt "\n'
+      + '              : "den beiden Leitungen, wenn du dich bei ihnen ausweist. Das Abschlusstoken bekommst du von der zweiten Leitung persönlich oder am Telefon und löst es danach hier ein; es gilt "}\n'
+      + '            {TOKEN_MINUTEN} Minuten{fall.vertretung ? "; nach der zweiten Freigabe bekommst du es persönlich oder am Telefon und löst es hier ein." : "."}</div>',
+    '          <div>Offen bis {zeitText(fall.gueltigBis) || `${ANTRAG_STUNDEN} Stunden nach dem Antrag`}. Nenne die Fallnummer den beiden Leitungen,\n'
+      + '            wenn du dich bei ihnen ausweist. Das Abschlusstoken bekommst du von der zweiten Leitung persönlich oder am Telefon\n'
+      + '            und löst es danach hier ein; es gilt {TOKEN_MINUTEN} Minuten.</div>',
+  ],
+  [
+    'const LEER = { zugangscode: "", code: "", fall: "", personalnummer: "", verfahren: "", aktenzeichen: "", rueckrufweg: "", grund: "" };',
+    'const LEER = { zugangscode: "", code: "", fall: "", personalnummer: "", verfahren: "", aktenzeichen: "", grund: "" };',
+  ],
+  [
+    '    setF((x) => ({ ...x, zugangscode: "", code: "", personalnummer: "", rueckrufweg: "" }));      // Misserfolg: Einmalwerte und Nummer leeren',
+    '    setF((x) => ({ ...x, zugangscode: "", code: "", personalnummer: "" }));      // Misserfolg: Einmalwerte und Nummer leeren',
+  ],
+  [
+    '          {f.verfahren === "rueckruf" && (\n'
+      + '            <ui.Field label="Kennung des Rückrufwegs (im Vertretungsfall)" hint="Nur erforderlich, wenn der Rückruf im Vertretungsfall über einen vorab hinterlegten Kontaktweg lief.">\n'
+      + '              <ui.Inp {...EINMAL} maxLength={40} value={f.rueckrufweg} onChange={setze("rueckrufweg")} /></ui.Field>)}\n',
+    "",
+  ],
+];
+const ohneW7bVerlustweg = (datei, t) => {
+  if (datei !== VERLUST) return t;
+  return W7B_VERLUSTWEG.reduce((x, [neu, alt]) => {
+    if (x.split(neu).length !== 2) throw new Error("W7-B-Nachtrag in verlustweg.jsx nicht genau einmal: " + neu.slice(0, 60));
+    return x.replace(neu, () => alt);
+  }, t);
+};
+
+/** W12-C (18.12.2026): Bei zurückgehaltener oder unbekannter start-ID initialisiert Rechtliches auf RECHTSTEXTE[0].id
+ *  (wie Rechtstext), damit der aktive Nav-Button aria-current="page" trägt. Keine Stile, keine neuen Attribute. */
+const W12C_RECHT_START = [
+  '  const [offen, setOffen] = useState(() => (RECHTSTEXTE.find((t) => t.id === start) || RECHTSTEXTE[0]).id);\n',
+  '  const [offen, setOffen] = useState(start);\n',
+];
+const ohneW12cRechtStart = (datei, t) => {
+  if (datei !== RECHT) return t;
+  const [neu, alt] = W12C_RECHT_START;
+  if (t.split(neu).length !== 2) throw new Error("W12-C-Nachtrag in rechtstexte.jsx nicht genau einmal");
+  return t.replace(neu, () => alt);
+};
+
 /** Heutiger Quelltext einer Datei mit den alten Werten der Tabellen zurückgesetzt. Der Hinweis der Rollenwahl
  *  (anmeldung.jsx, vorher "0 8px 8px 0") trägt die Stufe in den zwei Langformen der rechten Ecken: Die Kurzform
  *  "0 var(…) var(…) 0" begänne nicht mit var( und zählte im Inventar weiter als Literal (RE_FORM_LITERAL). */
@@ -284,7 +334,7 @@ const RE_STUFE = /borderTopRightRadius: "var\(--v4-r-([a-z]+)\)", borderBottomRi
 function rueckgerechnet(datei, tabelle = EINSTIEG_ZUORDNUNG, farben = FARB_ZUORDNUNG) {
   const stellen = tabelle[datei] || [];
   let i = 0;
-  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneKleinkram1213(datei, ohneDemoHinweis1213(datei, ohneAnmeldefokus1218(datei, ohneW4bUxTeilweg(datei, lies(datei)))))))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
+  let text = ohneSchriftNachtrag(ohneImeNachtrag(datei, ohneAnwNachtrag(datei, ohneC3Landmarke(datei, ohneBlaetterbar(datei, ohneZugangstoer(datei, ohneLuecken1212(datei, ohneKleinkram1213(datei, ohneDemoHinweis1213(datei, ohneAnmeldefokus1218(datei, ohneW4bUxTeilweg(datei, ohneW7bVerlustweg(datei, ohneW12cRechtStart(datei, lies(datei)))))))))))))).replace(RE_STUFE, (m, oben, unten, inhalt) => {
     if (oben) {
       const a = stellen[i++], b = stellen[i++];
       return a && b && a.stufe === oben && b.stufe === unten ? `borderRadius: "0 ${a.alt}px ${b.alt}px 0"` : m;
@@ -400,7 +450,7 @@ describe("V4-3b Einstieg: Messung", () => {
        autoCapitalize, inputMode, role, aria-*, placeholder, disabled, required, pattern, maxLength, minLength,
        tabIndex, onSubmit, onKeyDown), auf der Basis b9ab081a mit git show gemessen und hier fest eingetragen. */
     for (const [d, [n, summe]] of Object.entries(ATTRIBUTE_BASIS)) {
-      const a = attributeIn(ohneImeNachtrag(d, ohneZugangstoer(d, lies(d))));   // IME-sicheres Enter (W3) genau einmal zurück, v4-rahmen-nachtrag.mjs
+      const a = attributeIn(ohneImeNachtrag(d, ohneZugangstoer(d, ohneW7bVerlustweg(d, lies(d)))));   // IME-sicheres Enter (W3) und W7-B-Nachtrag genau einmal zurück
       expect(a, d).toHaveLength(n);
       expect(sha256(JSON.stringify(a)), `${d}: Attribute gleich der Basis`).toBe(summe);
     }

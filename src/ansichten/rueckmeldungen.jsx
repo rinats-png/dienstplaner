@@ -181,13 +181,17 @@ function Bearbeiten({ b, e, senden, neu }) {
   const [status, setStatus] = useState(e.status);
   const [antwort, setAntwort] = useState("");
   const [fehler, setFehler] = useState(null);
+  const [laeuft, setLaeuft] = useState(false);
   const speichern = async (ev) => {
-    ev.preventDefault(); setFehler(null);
+    ev.preventDefault();
+    if (laeuft) return;
+    setLaeuft(true); setFehler(null);
     try {
       const r = await senden({ aktion: "bearbeiten", raum: b.raum, mandantId: String(b.mandantId), id: e.id, status,
         ...(antwort.trim() ? { antwort } : {}) });
       if (r.status === 200) { setAntwort(""); await neu(); } else setFehler((r.daten && r.daten.fehler) || "Nicht gespeichert.");
     } catch { setFehler("Nicht gespeichert."); }
+    finally { setLaeuft(false); }
   };
   return (
     <form onSubmit={speichern} style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8, alignItems: "flex-start" }}>
@@ -196,7 +200,7 @@ function Bearbeiten({ b, e, senden, neu }) {
       </select>
       <textarea className="inp" aria-label="Antwort" placeholder="Antwort (optional)" rows={2} maxLength={2000} value={antwort}
         onChange={(x) => setAntwort(x.target.value)} style={{ flex: 1, minWidth: 220, resize: "vertical" }} />
-      <Btn size="sm" type="submit">Speichern</Btn>
+      <Btn size="sm" type="submit" disabled={laeuft}>Speichern</Btn>
       {fehler && <span role="alert" style={{ color: C.danger, fontSize: 12.5 }}>{fehler}</span>}
     </form>);
 }
