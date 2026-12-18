@@ -3376,7 +3376,7 @@ export const notizenZu = (m, schluessel) => ((m.notizen || {})[schluessel] || []
 /* ------------------------------- Bereitschaft ---------------------------- */
 /** Wer ist wann in Rufbereitschaft — und wer ist Rückfallebene? */
 export function bereitschaftsplan(m, ab, tage = 14) {
-  const rb = m.dienstarten.filter((d) => d.rufbereitschaft);
+  const rb = m.dienstarten.filter((d) => d.form === "ruf");
   if (!rb.length) return null;
   const out = [];
   for (let i = 0; i < tage; i++) {
@@ -3681,8 +3681,8 @@ export const aufenthaltVon = (id) => AUFENTHALT.find((x) => x.id === id) || AUFE
 export function bereitschaftHinweise(da) {
   const aus = [];
   if (!da || (da.form !== "ruf" && da.form !== "bereitschaft")) return aus;
-  const abruf = Number(da.abrufMinuten);
-  const anteil = Number(da.einsatzAnteil);
+  const abruf = da.abrufMinuten === null || da.abrufMinuten === undefined || da.abrufMinuten === "" ? NaN : Number(da.abrufMinuten);
+  const anteil = da.einsatzAnteil === null || da.einsatzAnteil === undefined || da.einsatzAnteil === "" ? NaN : Number(da.einsatzAnteil);
 
   if (da.form === "ruf" && da.aufenthalt === "arbeitsplatz")
     aus.push({ schwere: "warn",
