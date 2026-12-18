@@ -762,6 +762,8 @@ function Einstieg() {
         /* W3: Pflicht ohne eingerichteten Faktor — Einrichtung aufklappen statt eines Codefelds ohne Code (anmeldeFaktorLage). */
         const lage = anmeldeFaktorLage(e);
         setFehler(lage.text); setLaeuft(false);
+        /* Der Knopf war während der Prüfung gesperrt und verliert dabei den Fokus: nach einer Abweisung zurück ins Codefeld (Wiederholen ohne Maus). */
+        if (!lage.codeFeld) setTimeout(() => { const feld = document.getElementById("code"); if (feld) feld.focus(); }, 0);
         if (lage.codeFeld) { setZfNoetig(true); setZfCode(""); }
         if (lage.einrichtungOffen) setZfVerwalten(true); });
   };
