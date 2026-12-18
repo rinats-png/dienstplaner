@@ -103,6 +103,10 @@ export function vollVorbereiten(z, lokal, antwort) {
     }
     const b = wertVon(basis, feld), m = wertVon(l, feld), fr = wertVon(f, feld);
     const meins = !T.gleich(m, b), fremd = !T.gleich(fr, b);
+    if (meins && fremd && !T.gleich(m, fr) && T.LOGFELDER.includes(feld) && Array.isArray(m) && Array.isArray(fr)) {
+      neu[feld] = T.logMischen(b, m, fr);   // Protokoll: beide Sitzungen behalten ihre Einträge, keine Frage
+      continue;
+    }
     if (meins && fremd && !T.gleich(m, fr)) {
       /* B-TW1: zusammenführbar → je Eintrag und Eigenschaft (gleiche Regel wie nach 409 und in neuAufsetzen). */
       const r = T.MISCHBAR.includes(feld) ? T.eintraegeMischen(b, m, fr, z.unklar.includes(`k:${feld}`)) : null;
