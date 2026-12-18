@@ -106,6 +106,24 @@ function VerfallFeststellen({ posten, reif, person, akt }) {
     </div>);
 }
 
+/**
+ * Warum eine bereits vergangene Frist (trotz dokumentiertem Hinweis) nicht gezählt hat, etwa „Rechtzeitigkeit nicht prüfbar: Arbeitstage je Woche
+ * unbekannt“. Ohne diese Zeile zeigt der Posten nur die nächste mögliche Frist, und die Leitung sieht nicht, warum „Verfall feststellen“ fehlt.
+ * Nur die jüngste solche Frist; „Kein Hinweis dokumentiert“ allein ist keine eigene Zeile wert.
+ * Angaben zur Arbeitsunfähigkeit sieht nur die Leitung (wie bei den Prüfpunkten).
+ * @param {any} p Posten @param {boolean} [leitung]
+ * @returns {string | null}
+ */
+const gruendeVon = (x, leitung) => x.gruende.filter((g) => typeof g === "string" && g && g !== "Kein Hinweis dokumentiert."
+  && (leitung || !/arbeitsunfähig/i.test(g)));
+export function uebergangenGrund(p, leitung = true) {
+  const kette = Array.isArray(p && p.kette) ? p.kette : [];
+  const nahe = kette.filter((x) => x && x.ergebnis === "uebertragen" && typeof x.frist === "string" && Array.isArray(x.gruende)
+    && gruendeVon(x, leitung).length).pop();
+  if (!nahe) return null;
+  return `Frist ${datumVon(nahe.frist)} hat nicht gezählt: ${gruendeVon(nahe, leitung).join(" ")}`;
+}
+
 function PostenListe({ r, leitung, fuerLeitung, verfall = null }) {
   const offen = r.posten.filter((p) => p.rest !== 0);
   if (!offen.length) return <div style={text()}>Kein offener Resturlaub.</div>;
@@ -125,6 +143,7 @@ function PostenListe({ r, leitung, fuerLeitung, verfall = null }) {
           </div>
           {fuerLeitung && p.naechsteFrist && p.naechsteFrist.fehlt.length > 0 && (
             <div style={{ ...text(), marginTop: 4 }}>Offen: {p.naechsteFrist.fehlt.join(" ")}</div>)}
+          {fuerLeitung && uebergangenGrund(p, leitung) && <div style={{ ...text(), marginTop: 4 }} data-frist-uebergangen="">{uebergangenGrund(p, leitung)}</div>}
           {fuerLeitung && p.pruefen.length > 0 && (
             <ul style={{ ...text(), color: C.warn, margin: "4px 0 0", paddingLeft: 18 }} aria-label="Zur Prüfung">
               {pruefTexte(p.pruefen, leitung).map((t) => <li key={t}>{t}</li>)}</ul>)}

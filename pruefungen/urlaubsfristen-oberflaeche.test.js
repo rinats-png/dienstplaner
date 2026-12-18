@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { UrlaubsfristenKarte, UrlaubsfristenUebersicht, EigenerUrlaub, ereignisAus } from "../src/ansichten/urlaubsfristen.jsx";
+import { UrlaubsfristenKarte, UrlaubsfristenUebersicht, EigenerUrlaub, ereignisAus, uebergangenGrund } from "../src/ansichten/urlaubsfristen.jsx";
 import { EREIGNIS_FORMEN } from "../server/lib/urlaubsfristen.mjs";
 
 beforeAll(() => { vi.useFakeTimers(); vi.setSystemTime(new Date("2026-11-15T10:00:00Z")); });
@@ -63,6 +63,28 @@ describe("Resturlaub und Fristen: Oberfläche", () => {
       /* ohne Kenntnisnahme (Hinweis allein genügt nicht) und ohne Hinweis: kein Knopf */
       expect(karte("leitung", mit([aufteilung, h]))).not.toContain("Verfall feststellen");
       expect(karte("leitung", mit([aufteilung]))).not.toContain("Verfall feststellen");
+    } finally { vi.setSystemTime(new Date("2026-11-15T10:00:00Z")); }
+  });
+  it("Hinweis und Kenntnisnahme liegen vor, die Rechtzeitigkeit ist aber nicht prüfbar (keine Arbeitstage hinterlegt): die Leitung sieht den Grund, nicht nur die nächste Frist", () => {
+    vi.setSystemTime(new Date("2027-01-10T10:00:00Z"));
+    try {
+      const aufteilung = ereignis("a2", "aufteilung", { jahr: 2026, tage: { mindest: 20, vertrag: 10 } });
+      const h = ereignis("h2", "hinweis", { kanal: "mitteilung", aufforderung: true, belehrung: true, text: "Hinweistext",
+        posten: [{ jahr: 2026, art: null, tage: 20, fristEnde: "2026-12-31" }], am: "2026-09-01T08:00:00.000Z" });
+      const k = ereignis("k2", "kenntnisnahme", { hinweisId: "h2", weg: "app", datum: "2026-09-02", am: "2026-09-02T08:00:00.000Z" });
+      const m = betrieb([aufteilung, h, k], { ab: 2026, tilgung: "fruehesteFrist", hinweisVorlaufTage: 92, regeln: {} });
+      const l = karte("leitung", m);
+      expect(l).not.toContain("Verfall feststellen");
+      expect(l).toContain("Frist 31.12.2026 hat nicht gezählt");
+      expect(l).toContain("Arbeitstage je Woche unbekannt");
+      expect(karte("planer", m)).toContain("Arbeitstage je Woche unbekannt");
+      const mit = betrieb([aufteilung, h, k], { ab: 2026, tilgung: "fruehesteFrist", hinweisVorlaufTage: 92, regeln: {} });
+      mit.personen[0].arbeitszeitverteilung = [{ ab: "2020-01-01", tage: [1, 2, 3, 4, 5] }];
+      expect(karte("leitung", mit)).not.toContain("hat nicht gezählt");
+      expect(karte("leitung", mit)).toContain("Verfall feststellen");
+      expect(uebergangenGrund({ kette: [{ ergebnis: "uebertragen", frist: "2026-12-31", gruende: ["Kein Hinweis dokumentiert."] }] })).toBeNull();
+      expect(uebergangenGrund({ kette: [{ ergebnis: "uebertragen", frist: "2026-12-31", gruende: ["Arbeitsunfähig zur Frist; sie endete am 01.02.2027."] }] }, false)).toBeNull();
+      expect(uebergangenGrund(null)).toBeNull();
     } finally { vi.setSystemTime(new Date("2026-11-15T10:00:00Z")); }
   });
   it("Planung: Konto liegt bei der Leitung — neutraler Vermerk, keine Zahlen, keine Fristen, kein Grund", () => {
