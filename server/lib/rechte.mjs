@@ -91,6 +91,7 @@ import { ausschreibungDerEinheit, eintragDerEinheit, bestandSichtBetreiber, best
   NUR_LEITUNG_FELDER, siehtLeitungsfelder } from "./sicht.mjs";
 import { urlaubsfelderWertFehler, URLAUB_UNGUELTIG_CODE, JAHRESANSPRUCH_FELD } from "./urlaubsanspruch.mjs";
 import { ENTWURFSMODELL_AN } from "./entwurfsmodell.mjs";
+import { ANHANG_GRENZEN } from "./teilweg.mjs";
 
 /* Die Rechtetabelle. Wortgleich zu MATRIX_STD in src/App.jsx — Änderungen
    dort müssen hier nachgezogen werden. */
@@ -2803,6 +2804,12 @@ function zusammenfuehrenKern(gespeichert, uebermitteltRoh, sitzung, optionen = {
         if (best.grund) return { verweigert: best.grund, ...(best.code ? { code: best.code } : {}) };
         geschickt = { ...geschickt, bestaetigungen: best.liste };
       }
+      /* Betriebsprotokoll (R-04): auch im vollen Schreibumfang nur anhängen (wie im Teilweg T-04 und bei der Schichtverantwortung). */
+      if (optionen.loeschlauf !== true && hat(geschickt, "protokoll")) {
+        const prot = protokollVollZusammen(ort.betrieb, geschickt, sitzung);
+        if (prot.grund) return { verweigert: prot.grund };
+        geschickt = { ...geschickt, protokoll: prot.liste };
+      }
       /* Selbstplanung, „nicht übernommen" (Review K1): nur Person, Tag, Dienst
          und eine Grund-Kennung — nie ein Befundtext. Unbekannte Gründe werden
          „befund", Ungültiges fällt weg (selbstplanung.mjs). */
@@ -3418,6 +3425,44 @@ function anhaengen(feld, alt, neu, { neuerEintrag = () => null, aenderung = () =
       return { grund: `${feld}: Bestehende Einträge lassen sich nicht löschen.` };
   }
   return { liste: [...neue, ...altL.map((e) => (kennungGueltig(e.id) && ersetzt.get(String(e.id))) || e)] };
+}
+
+/**
+ * Betriebsprotokoll im vollen Schreibumfang (R-04): nur anhängen, wie im Teilweg (T-04) und bei der
+ * Schichtverantwortung. Bestehende Einträge bleiben unveränderlich und lassen sich nicht löschen
+ * (weder ersetzen noch vorn/in der Mitte entfernen). Eine Kürzung am Ende (z. B. 200er-Grenze der
+ * Oberfläche) behält die gespeicherten End-Einträge; gekappt wird erst nach dem Anhängen auf
+ * ANHANG_GRENZEN.behalten (300).
+ * @param {any} altM gespeicherter Betrieb
+ * @param {any} neuM übermittelter Betrieb
+ * @param {any} sitzung
+ * @returns {{ liste?: any[], grund?: string }}
+ */
+export function protokollVollZusammen(altM, neuM, sitzung) {
+  const altRoh = altM && typeof altM === "object" ? altM.protokoll : undefined;
+  const neuRoh = neuM && typeof neuM === "object" ? neuM.protokoll : undefined;
+  if (Array.isArray(altRoh) && altRoh === neuRoh) return { liste: altRoh };
+  let neuAngehaengt = 0;
+  const r = anhaengen("protokoll", altRoh, neuRoh, {
+    kuerzen: true,
+    neuerEintrag: (e) => {
+      if (typeof e.text !== "string" || !e.text || e.text.length > ANHANG_GRENZEN.textZeichen) return null;
+      const zeit = e.zeit === undefined ? jetztText() : e.zeit;
+      if (typeof zeit !== "string" || !zeit || zeit.length > ANHANG_GRENZEN.zeitZeichen) return null;
+      const sauber = { id: e.id, zeit, text: e.text };
+      if (e.durch !== undefined) {
+        if (typeof e.durch !== "string" || e.durch.length > 200) return null;
+        if (e.durch) sauber.durch = e.durch;
+      }
+      neuAngehaengt += 1;
+      return sauber;
+    },
+  });
+  if (r.grund) return { grund: r.grund };
+  const liste = neuAngehaengt > 0 && r.liste.length > ANHANG_GRENZEN.behalten
+    ? r.liste.slice(0, ANHANG_GRENZEN.behalten)
+    : r.liste;
+  return { liste };
 }
 
 /* --------------------------------------------------------------------------
