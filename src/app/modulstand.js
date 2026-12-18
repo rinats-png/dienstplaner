@@ -32,7 +32,13 @@ export function modulstandBeobachten(nachladen, anmelden = beiGespeichert, melde
   /* W188 X1: Plandaten jenseits der Frist hat der Server nicht übernommen — Meldung, dann den gespeicherten Stand nachladen, damit die
      verworfene Zeile nicht lokal als gespeichert stehen bleibt (nachladen übernimmt nur ohne ausstehende Arbeit; sonst beim nächsten Mal). */
   if (typeof melde === "function") hinweisAnmelden((h) => {
-    if (!h || !(h.fristVerworfen > 0)) return;
+    if (!h) return;
+    /* E-K1: Anträge, bei denen der Stand des Servers gilt — die Sätze nennen es, der gespeicherte Stand wird nachgeladen. */
+    if (Array.isArray(h.saetze) && h.saetze.length) {
+      try { melde(h.saetze.join(" ")); } catch { /* Anzeige */ }
+      setTimeout(() => { nachladen((s) => s); }, 0);
+    }
+    if (!(h.fristVerworfen > 0)) return;
     try { melde(speicherhinweisText(h)); } catch { /* Anzeige */ }
     setTimeout(() => { nachladen((s) => s); }, 0);
   });

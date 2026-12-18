@@ -60,7 +60,7 @@ import { raumLage, ersteinrichtungVermerken, neueZugaengeErlaubt, KUNDENRAUM_TEX
 import { herkunftsloseFeedsWiderrufen } from "../lib/feedwiderruf.mjs";
 import { kontoLesen, kontoLesenStreng, kontoSchreiben, kontoAendern, alleKonten, kontoVereinzeln, raumUebersicht }
   from "../lib/konten.mjs";
-import { demoAn, teilwegAn, teilputInkrementellAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, bestandStromAn, bestandFensterAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
+import { demoAn, teilwegAn, teilputInkrementellAn, antragSegmentweiseAn, abschlussSegmentweiseAn, abschlussOhneSperreAn, stempelSegmentweiseAn, bestandStromAn, bestandFensterAn, schichtmodellPflegeAn, schichtmodellWirkungWirksam,
   lohnartenEditorAn, lohnSchalterFuer, mehrarbeitWahlAn, zuschlagsbasisAn, klaerungAn,
   zweiteFreigabeAn, zweiteFreigabeFuer, stornoFuer, folgemonateFuer, lohnStichtagRoh, ausnahmeGesetzlichAn, lohnfreigabePersonAn,
   modulBerichtigungAn, tarifwechselAn, loeschwegKontrolliertAn, planNachtragAn, klaerungsfristAn, brGeltungServerAn, brZustaendigkeitVorbereitungAn, regelregisterSchreibenAn, klaerungsberichtAn, vertragsdatenAn, zeitmodellZwei, zeitPlausibilitaetAn, einsatzAuswertungAn, vorgabenProbelaufAn, leitstandHinweiseAn, altplanVorschauAn, importAn, planmusterAn } from "../lib/schalter.mjs";
@@ -107,7 +107,7 @@ import { standortLoeschen } from "../lib/standortloeschung.mjs";
 import { nachgeben, inHaeppchen, jsonStrom, jsonBytesSchritte } from "../lib/nachgeben.mjs";
 import { ANTWORTPUFFER, antwortPlatzPruefen, jsonGepuffert } from "../lib/antwortpuffer.mjs";
 import { fensterAusAnfrage, sichtImFenster, monatAusSicht, monateDerSicht, FENSTER_ETAG_ENDUNG } from "../lib/lesefenster.mjs";
-import { TEILWEG_FORMAT, teileFormFehler, teileAnwenden, teileVersionenSchritte, sichtBetrieb, beruehrteVersionenSchritte, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen } from "../lib/teilweg.mjs";
+import { TEILWEG_FORMAT, EINTRAG_FELDER, teileFormFehler, teileAnwenden, teileVersionenSchritte, sichtBetrieb, beruehrteVersionenSchritte, rumpfAbdruck, anfragePruefen, anfrageMerken, anfragenAufraeumen } from "../lib/teilweg.mjs";
 import { bestandLesen, bestandLesenStreng, bestandLesenGeteilt, jsonBytes, bestandKernLesenStreng, bestandLesenAuswahlStreng, bestandSchreiben, teileSchreiben, raumBelegt, unterRaumsperre, unveraenderteScherben,
   bestandSchnappschussAuswahl, standUnveraendert, SPERRE_ZEITGRENZE, SPERRE_GESTOPPT, BESTAND_UNLESBAR, wirkungsbeginnBeobachten, KORREKTUR_SPEICHER, platzFuerGanzenStand, bestandGrossFuerZweimal, schreibKontext, schreiberBetrieb } from "../lib/bestand.mjs";
 import { geoUrteil, bestandStandorteFehler, bestandDienstartOrtFehler } from "../lib/geo.mjs";
@@ -2491,7 +2491,9 @@ async function behandeln(req, context, ctx) {
       const teileG = teilwegNutzbar(s) && mit.epoche ? await (async () => {
         const roh = eigenerMandant(angeglichenG, s);
         return roh && typeof roh.id === "string"
-          ? { format: TEILWEG_FORMAT, epoche: mit.epoche, versionen: await inHaeppchen(teileVersionenSchritte(sichtG, roh.id)) } : undefined;
+          ? { format: TEILWEG_FORMAT, epoche: mit.epoche, versionen: await inHaeppchen(teileVersionenSchritte(sichtG, roh.id)),
+            /* E-K1: Fähigkeit „Einträge je Kennung“ (nur mit CENTRIC_ANTRAG_SEGMENTWEISE); ohne sie schickt die Oberfläche ganze Listen. */
+            ...(antragSegmentweiseAn() ? { eintraege: [...EINTRAG_FELDER] } : {}) } : undefined;
       })() : undefined;
       /* WP-48.8: Das Fenster gilt nur, wenn die Antwort Versionen über ALLE Segmente trägt (teileG); sonst der volle Bestand
          ohne `fenster`. Der ETag einer Fensterantwort ist für den Voll-PUT ungültig (409 statt Monate zu verlieren). */
@@ -2761,7 +2763,8 @@ async function behandeln(req, context, ctx) {
           }
           if (a.konflikt) {
             await protokoll("schreiben", ks, "konflikt",
-              `Teilweg: ${a.konflikt.kern.length} Kernfeld(er), ${a.konflikt.zellen.length} Zelle(n)`, wer);
+              `Teilweg: ${a.konflikt.kern.length} Kernfeld(er), ${a.konflikt.zellen.length} Zelle(n)`
+              + (a.konflikt.eintraege ? `, ${a.konflikt.eintraege.length} Antrag/Anträge (${a.konflikt.eintraege.map((x) => x.id).join(", ").slice(0, 200)})` : ""), wer);
             return antwort({ fehler: "konflikt", code: "TEILE_KONFLIKT",
               text: "Jemand anderes hat inzwischen dieselben Angaben geändert. Es wurde nichts geändert.",
               konflikt: a.konflikt, epoche: jetzt.epoche, versionen: await inHaeppchen(teileVersionenSchritte(sichtT, teilMandant)) }, 409);
@@ -3642,6 +3645,12 @@ async function behandeln(req, context, ctx) {
         await protokoll("schreiben", ks, "erfolg",
           `${erg.geschrieben} Stücke · ${s.rolle}`
           + (erg.zusammengefuehrt ? ` · zusammengeführt: ${erg.zusammengefuehrt.join(", ")}` : ""), wer);
+        /* E-K1: Anträge je Eintrag — eine Zeile je Anfrage mit Kennung und Vorgang (gestellt, zurückgezogen, Statuswechsel,
+           geändert), nie Namen, Zeiträume oder Texte. Nachvollziehbar wie die Zeilen des Speicherns über den ganzen Stand. */
+        if (teilweg && rumpf && rumpf.eintraege && rumpf.eintraege.anfragen) {
+          await protokoll("schreiben", ks, "antrag", rumpf.eintraege.anfragen.map((z) => `${z.id}: ${z.alt === null ? "gestellt" : z.neu === null ? "zurückgezogen"
+            : z.alt.status !== z.neu.status ? `${z.alt.status}→${z.neu.status}` : "geändert"}`).join(", ").slice(0, 400), wer);
+        }
         /* WP-48.4: Pflichtprotokoll des Löschlaufs der Leitung (zusätzlich zu den Zeilen der Kette, die der heutige
            Weg auch schreibt) — nur Zahlen, keine Person, kein Tag. */
         if (loeschweg) await protokoll("loeschlauf", ks, "erfolg", `Leitung: ${loeschBericht}${loeschGesperrt
@@ -3655,6 +3664,13 @@ async function behandeln(req, context, ctx) {
           const sichtN = bestandFuerAntwort(personenAngleichen(zuSchreiben), s);
           teilAntwort = { ok: true, etag: erg.stand, epoche: erg.epoche || teilEpoche,
             versionen: await inHaeppchen(beruehrteVersionenSchritte(sichtN, teilMandant, teilBeruehrt)), zusammengefuehrt: false,
+            /* E-K1: die Einträge so, wie sie nach der Kette gespeichert sind (die Kette normalisiert, z. B. leere Felder). Die Oberfläche
+               setzt ihre Basis auf diese Fassung — sonst träfe die nächste Änderung desselben Antrags auf einen scheinbaren Konflikt. */
+            ...(rumpf.eintraege ? { eintraege: Object.fromEntries(Object.entries(rumpf.eintraege).map(([feld, liste]) => {
+              const mN = sichtBetrieb(sichtN, teilMandant);
+              const aktuell = new Map((mN && Array.isArray(mN[feld]) ? mN[feld] : []).filter((x) => x && typeof x === "object").map((x) => [x.id, x]));
+              return [feld, liste.map((z) => ({ id: z.id, wert: aktuell.has(z.id) ? aktuell.get(z.id) : null }))];
+            })) } : {}),
             ...(stempelVerworfen ? { fristVerworfen: stempelVerworfen, hinweis: `${stempelVerworfen} Einträge jenseits der Aufbewahrungsfrist waren schon gelöscht und wurden aus der älteren Kopie nicht übernommen. Bitte neu laden.` } : {}) };
           await anfrageMerken(store, s.bestand, teilSitzung, rumpf.anfrage, teilAbdruck, teilAntwort).catch(async (e) => {
             await protokoll("fehler", ks, "teilanfrage-vermerk", String(e && e.message || e).slice(0, 200)).catch(() => {});

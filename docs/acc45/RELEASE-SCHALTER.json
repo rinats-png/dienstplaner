@@ -102,6 +102,14 @@
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs"
     },
+    "CENTRIC_EINLADUNG_STAPEL": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (Stapeleinladung der Leitung: POST /api/einladung/stapel, Warteschlange server/lib/einladung-stapel.mjs, Takt in server.mjs; nur genau true; aus: Weg 404, Takt ruht, gespeicherte Stapel bleiben unberührt)"
+    },
+    "CENTRIC_ANTRAG_SEGMENTWEISE": {
+      "klasse": "schalter-aus",
+      "quelle": "server/lib/schalter.mjs (E-K1: Anträge im Teil-PUT je Eintrag, Fähigkeit teile.eintraege; wirkt nur mit CENTRIC_TEILSPEICHERUNG, leichter Weg nur zusätzlich mit CENTRIC_TEILPUT_INKREMENTELL; nur genau true; aus: Anträge als ganze Liste wie bisher)"
+    },
     "CENTRIC_BESTAND_FENSTER": {
       "klasse": "schalter-aus",
       "quelle": "server/lib/schalter.mjs (WP-48.8: Lesefenster GET /api/bestand?von=&bis= und GET /api/bestand/monat/JJJJ-MM, server/lib/lesefenster.mjs; nur mit CENTRIC_TEILSPEICHERUNG und nur für Rollen des Teilwegs; nur genau true)"

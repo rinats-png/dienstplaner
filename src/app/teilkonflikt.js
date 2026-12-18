@@ -109,6 +109,15 @@ const kernId = (feld) => `k:${feld}`;
     eigener Prüfung ihrer Semantik (offene Entscheidung E-K1, docs/acc45/WP48-KONFLIKT-ARCHITEKTUR.md 9). */
 export const MISCHBAR = Object.freeze(["personen"]);
 
+/* E-K1 (CENTRIC_ANTRAG_SEGMENTWEISE): Listenfelder, die der Server je Eintrag (Kennung) prüft und die die Oberfläche je Eintrag
+   schickt, sobald er die Fähigkeit `teile.eintraege` meldet. Der Erwartungswert ist der Stand genau dieses Eintrags (`alt`).
+   Ist er inzwischen anders, gewinnt der Stand des Servers (409, `konflikt.eintraege`): Die eigene Änderung an diesem Eintrag fällt
+   weg — eine Entscheidung der Planung wird nie still überschrieben, auch nicht auf ausdrücklichen Wunsch dieser Oberfläche. */
+export const EINTRAG_FELDER = Object.freeze(["anfragen"]);
+const EINTRAG_ID = /^[A-Za-z0-9_.:-]{1,80}$/;
+const EINTRAG_GRENZEN = Object.freeze({ jeFeld: 100, eintragBytes: 32 * 1024 });
+const eintragId = (feld, id) => `e:${feld}:${id}`;
+
 /** Persönliche Anzeigeeinstellungen einer Person (Teilmenge von EIGENE_PERSON und SELBST_FELDER des Servers; der
     Gleichlauftest erzwingt das). Getrennt benannt von Stammdaten; entschieden wird trotzdem nie still. */
 export const PERSOENLICHE_EINSTELLUNGEN = Object.freeze(["kontrastmodus", "feldmodus", "thema", "dichte", "tour",
@@ -329,8 +338,10 @@ export function teilwegStart(antwort, mandantId) {
   if (!objekt(t.versionen)) return null;
   const m = mandantAus(antwort.bestand, mandantId);
   if (!m) return null;
+  const eintraege = Array.isArray(t.eintraege) ? t.eintraege.filter((f) => EINTRAG_FELDER.includes(f)) : [];
   return { format: TEILWEG_FORMAT, epoche: t.epoche, mandantId, basis: m, versionen: { ...t.versionen },
-    phase: "bereit", unterwegs: null, unklar: [], konflikte: [], wahl: {}, mischen: [], ausstehendBeiNeuLaden: null };
+    phase: "bereit", unterwegs: null, unklar: [], konflikte: [], wahl: {}, mischen: [], ausstehendBeiNeuLaden: null,
+    ...(eintraege.length ? { eintraege } : {}) };
 }
 
 export function mandantAus(bestand, mandantId) {
@@ -368,6 +379,7 @@ function deltaRoh(zustand, lokal) {
   if (lokal === basis) return { leer: true };
   const kern = {};
   const zellen = [];
+  const eintraege = [];
   const felder = new Set([...Object.keys(basis), ...Object.keys(lokal)]);
   for (const feld of [...felder].sort()) {
     if (UEBERGEHEN.has(feld) || NUR_SERVER_SPIEGEL.includes(feld)) continue;
@@ -386,27 +398,75 @@ function deltaRoh(zustand, lokal) {
       continue;
     }
     if (gleich(a, b)) continue;
+    /* E-K1: Anträge je Eintrag — Anlegen, Ändern und Entfernen einzelner Einträge, nie die ganze Liste. */
+    if (EINTRAG_FELDER.includes(feld) && Array.isArray(zustand.eintraege) && zustand.eintraege.includes(feld)) {
+      if (b === undefined || b === null) return { voll: `loeschen:${feld}` };
+      const r = eintragsDelta(feld, a, b);
+      if ("voll" in r) return { voll: r.voll };
+      eintraege.push(...r.liste);
+      continue;
+    }
     /* Ein Kernfeld geht nur mit bekannter Basisversion (der Server rechnet sie über die Sicht der Rolle). */
     const v = zustand.versionen[`kern:${feld}`];
     if (typeof v !== "string") return { voll: `feld:${feld}` };
     if (b === undefined || b === null) return { voll: `loeschen:${feld}` };
     kern[feld] = { basis: v, wert: b };
   }
-  if (!zellen.length && !Object.keys(kern).length) return { leer: true };
+  if (!zellen.length && !Object.keys(kern).length && !eintraege.length) return { leer: true };
   if (zellen.length > GRENZEN.zellen || Object.keys(kern).length > GRENZEN.kernfelder) return { voll: "zu-gross" };
-  const delta = { kern, zellen };
+  if (eintraege.length > EINTRAG_GRENZEN.jeFeld) return { voll: "zu-gross" };
+  const delta = { kern, zellen, ...(eintraege.length ? { eintraege } : {}) };
   /* Dieselben Grenzen wie die Formprüfung des Servers (teilweg.mjs teileFormFehler): Was er mit 413/422
      abwiese, geht gar nicht erst über den Teilweg — sonst bliebe es als Sackgasse ausstehend. */
   if (zuTief(delta, GRENZEN.tiefe)) return { voll: "zu-tief" };
   for (const z of zellen) if (bytes(z.neu) > GRENZEN.zellwertBytes || bytes(z.alt) > GRENZEN.zellwertBytes) return { voll: "zu-gross" };
   for (const t of Object.values(kern)) if (bytes(t.wert) > GRENZEN.kernfeldBytes) return { voll: "zu-gross" };
+  for (const x of eintraege) if (bytes(x.neu) > EINTRAG_GRENZEN.eintragBytes || bytes(x.alt) > EINTRAG_GRENZEN.eintragBytes) return { voll: "zu-gross" };
   if (bytes(delta) + RUMPF_HUELLE > GRENZEN.rumpfBytes) return { voll: "zu-gross" };
   return { delta };
 }
 
+/**
+ * Änderungen einer Liste mit Kennungen gegenüber der Basis, je Eintrag: { feld, id, alt, neu } (alt/neu null: es gibt ihn nicht).
+ * Neue Einträge zuerst und in umgekehrter Reihenfolge — der Server legt jeden vorn an, so bleibt die lokale Reihenfolge.
+ * @returns {{ liste: Array<{feld: string, id: string, alt: any, neu: any}> } | { voll: string }}
+ */
+function eintragsDelta(feld, a, b) {
+  const la = a === undefined || a === null ? [] : a;
+  if (!Array.isArray(la) || !Array.isArray(b)) return { voll: `form:${feld}` };
+  const karte = (l) => {
+    const m = new Map();
+    for (const x of l) {
+      if (!objekt(x) || typeof x.id !== "string" || !EINTRAG_ID.test(x.id) || m.has(x.id)) return null;
+      m.set(x.id, x);
+    }
+    return m;
+  };
+  const ma = karte(la), mb = karte(b);
+  if (!ma || !mb) return { voll: `eintrag:${feld}` };
+  const neue = [], geaendert = [], weg = [];
+  for (const x of b) {
+    if (!ma.has(x.id)) neue.push({ feld, id: x.id, alt: null, neu: x });
+    else if (!gleich(ma.get(x.id), x)) geaendert.push({ feld, id: x.id, alt: ma.get(x.id), neu: x });
+  }
+  for (const x of la) if (!mb.has(x.id)) weg.push({ feld, id: x.id, alt: x, neu: null });
+  return { liste: [...neue.reverse(), ...geaendert, ...weg] };
+}
+
+/** Eine Liste mit einer Eintragsänderung (anlegen vorn, ändern an Ort und Stelle, entfernen) — wie der Server. */
+function eintragAnwenden(liste, z) {
+  const l = Array.isArray(liste) ? liste.slice() : [];
+  const i = l.findIndex((x) => objekt(x) && x.id === z.id);
+  if (z.neu === null) { if (i >= 0) l.splice(i, 1); }
+  else if (i >= 0) l[i] = z.neu;
+  else l.unshift(z.neu);
+  return l;
+}
+
 /** Segmentkennungen eines Deltas. */
 export function segmente(delta) {
-  return [...Object.keys(delta.kern || {}).map(kernId), ...(delta.zellen || []).map((z) => zellId(z.feld, z.k))];
+  return [...Object.keys(delta.kern || {}).map(kernId), ...(delta.zellen || []).map((z) => zellId(z.feld, z.k)),
+    ...(delta.eintraege || []).map((z) => eintragId(z.feld, z.id))];
 }
 
 /**
@@ -441,6 +501,10 @@ export function rumpfBauen(zustand, delta, { durch, neueKennung, sitzung, nachtr
   const rumpf = { format: TEILWEG_FORMAT, epoche: zustand.epoche, anfrage, ...(durch ? { durch: String(durch).slice(0, 200) } : {}) };
   if (Object.keys(delta.kern).length) rumpf.kern = delta.kern;
   if (delta.zellen.length) rumpf.zellen = delta.zellen;
+  if (delta.eintraege && delta.eintraege.length) {
+    rumpf.eintraege = {};
+    for (const z of delta.eintraege) (rumpf.eintraege[z.feld] = rumpf.eintraege[z.feld] || []).push({ id: z.id, alt: z.alt, neu: z.neu });
+  }
   /* W196 (F31 b): Gründe des Plan-Nachtrags — nur, wenn die Oberfläche sie nach 409 ABWEICHUNG_VERGANGEN erfragt hat (das gibt
      es nur mit CENTRIC_PLAN_NACHTRAG; sonst kennt der Server das Feld nicht). Ohne sie bleibt der Rumpf wie bisher. */
   if (objekt(nachtrag) && Object.keys(nachtrag).length) rumpf.nachtrag = nachtrag;
@@ -456,6 +520,89 @@ function basisMit(basis, delta) {
     if (!kopiert.has(z.feld)) { neu[z.feld] = objekt(basis[z.feld]) ? { ...basis[z.feld] } : {}; kopiert.add(z.feld); }
     if (z.neu === null) delete neu[z.feld][z.k];
     else neu[z.feld][z.k] = z.neu;
+  }
+  for (const z of delta.eintraege || []) neu[z.feld] = eintragAnwenden(neu[z.feld], z);
+  return neu;
+}
+
+/**
+ * Die Basis auf die Fassung des Servers setzen: die Einträge, so wie sie nach dem Speichern gespeichert sind (die Kette
+ * normalisiert, z. B. leere Felder) bzw. wie sie bei einem Konflikt aktuell sind. Nur so passt `alt` der nächsten Änderung.
+ * @param {Array<{feld: string, id: string, wert: any}>} fassung
+ */
+function basisMitFassung(basis, fassung) {
+  const neu = { ...basis };
+  for (const f of fassung) neu[f.feld] = eintragAnwenden(neu[f.feld], { id: f.id, neu: f.wert === undefined ? null : f.wert });
+  return neu;
+}
+
+/**
+ * Die Einträge, deren Erwartungswert beim Server nicht mehr stimmt: 409 `konflikt.eintraege`, soweit es eigene Einträge dieses
+ * Deltas sind (alles andere wird übergangen).
+ * @returns {Array<{feld: string, id: string, alt: any, meins: any, aktuell: any}>}
+ */
+function eintragsKonflikte(delta, konflikt) {
+  const aus = [];
+  for (const k of Array.isArray(konflikt && konflikt.eintraege) ? konflikt.eintraege : []) {
+    if (!k || typeof k.feld !== "string" || typeof k.id !== "string") continue;
+    const eigen = (delta.eintraege || []).find((x) => x.feld === k.feld && x.id === k.id);
+    if (!eigen) continue;
+    aus.push({ feld: k.feld, id: k.id, alt: eigen.alt, meins: eigen.neu, aktuell: k.aktuell === undefined ? null : k.aktuell });
+  }
+  return aus;
+}
+
+/**
+ * Verständlicher Satz zu einem verworfenen Eintrag (Konflikt: der Server hat gewonnen).
+ * @param {{feld: string, alt: any, meins: any, aktuell: any}} v
+ */
+export function eintragHinweisText(v) {
+  const dran = v.feld === "anfragen" ? "Der Antrag" : "Der Eintrag";
+  const schluss = " Deine Änderung wurde nicht gespeichert; der Stand des Servers ist übernommen.";
+  if (v.aktuell === null) return `${dran} wurde inzwischen zurückgezogen oder entfernt.${schluss}`;
+  if (v.alt === null) return `${dran} ist bereits gespeichert (vielleicht von einem anderen Gerät).${schluss}`;
+  const st = v.aktuell && v.aktuell.status;
+  if (v.feld === "anfragen" && (st === "genehmigt" || st === "abgelehnt") && (!v.alt || v.alt.status !== st)) {
+    const wer = v.aktuell.durch ? ` (${String(v.aktuell.durch).slice(0, 80)})` : "";
+    return `${dran} wurde inzwischen ${st === "genehmigt" ? "genehmigt" : "abgelehnt"}${wer}.${schluss}`;
+  }
+  return `${dran} wurde inzwischen geändert.${schluss} Bitte prüfe ihn und versuche es bei Bedarf noch einmal.`;
+}
+
+/**
+ * Nach dem Speichern: den lokalen Eintrag auf die Fassung des Servers setzen, aber nur, wenn er noch genau dem Gesendeten
+ * entspricht (eine Eingabe währenddessen bleibt; sie wird gegen die neue Basis als nächste Änderung geschickt).
+ * @param {Array<{feld: string, id: string, gesendet: any, wert: any}>} aufgenommen
+ */
+export function eintraegeNachSpeichern(lokal, aufgenommen) {
+  if (!objekt(lokal)) return lokal;
+  let neu = lokal;
+  for (const f of aufgenommen) {
+    const liste = Array.isArray(neu[f.feld]) ? neu[f.feld] : null;
+    const i = liste ? liste.findIndex((x) => objekt(x) && x.id === f.id) : -1;
+    if (i < 0 || !gleich(liste[i], f.gesendet) || gleich(liste[i], f.wert)) continue;
+    if (neu === lokal) neu = { ...lokal };
+    neu[f.feld] = eintragAnwenden(liste, { id: f.id, neu: f.wert });
+  }
+  return neu;
+}
+
+/**
+ * Den lokalen Stand mit den Fassungen des Servers abgleichen: verworfene Einträge ganz auf den Stand des Servers setzen
+ * (eine spätere Änderung desselben Eintrags aus dem alten Stand dürfte sonst die Entscheidung überschreiben).
+ * @returns {any} neuer lokaler Stand (oder derselbe, wenn sich nichts ändert)
+ */
+export function eintraegeSetzen(lokal, fassung) {
+  if (!objekt(lokal) || !fassung.length) return lokal;
+  let neu = lokal;
+  for (const f of fassung) {
+    const liste = Array.isArray(neu[f.feld]) ? neu[f.feld] : null;
+    if (!liste) continue;
+    const i = liste.findIndex((x) => objekt(x) && x.id === f.id);
+    const wert = f.wert === undefined ? null : f.wert;
+    if (i >= 0 ? gleich(liste[i], wert) : wert === null) continue;
+    if (neu === lokal) neu = { ...lokal };
+    neu[f.feld] = eintragAnwenden(liste, { id: f.id, neu: wert });
   }
   return neu;
 }
@@ -478,7 +625,16 @@ export function antwortVerarbeiten(zustand, antwort) {
   const ohne = { ...zustand, unterwegs: null, phase: "bereit" };
   if (status === 200 && d.ok) {
     const ids = new Set(segmente(u.delta));
-    return { ergebnis: "gespeichert", zustand: { ...ohne, basis: basisMit(zustand.basis, u.delta),
+    /* E-K1: Einträge in der Fassung des Servers (normalisiert): Basis, und — solange der lokale Eintrag noch dem Gesendeten
+       entspricht — auch der lokale Stand (eintraegeNachSpeichern). */
+    const aufgenommen = [];
+    if (objekt(d.eintraege)) for (const z of u.delta.eintraege || []) {
+      const liste = Array.isArray(d.eintraege[z.feld]) ? d.eintraege[z.feld] : [];
+      const x = z.neu === null ? null : liste.find((y) => y && y.id === z.id);
+      if (x && x.wert !== undefined && x.wert !== null) aufgenommen.push({ feld: z.feld, id: z.id, gesendet: z.neu, wert: x.wert });
+    }
+    return { ergebnis: "gespeichert", aufgenommen,
+      zustand: { ...ohne, basis: basisMitFassung(basisMit(zustand.basis, u.delta), aufgenommen),
       /* Nur die Versionen der eben geschriebenen Kernfelder: Deren Basiswert ist jetzt der gesendete. */
       versionen: versionenMit(zustand.versionen, d.versionen, new Set(Object.keys(u.delta.kern || {}))),
       epoche: typeof d.epoche === "string" && d.epoche ? d.epoche : zustand.epoche,
@@ -487,13 +643,22 @@ export function antwortVerarbeiten(zustand, antwort) {
   if (status === 409 && d.code === "NEU_LADEN")
     return { ergebnis: "neuLaden", zustand: { ...ohne, phase: "neuLaden", ausstehendBeiNeuLaden: u.delta } };
   if (status === 409 && d.code === "TEILE_KONFLIKT" && objekt(d.konflikt)) {
-    const k = konfliktUebernehmen(ohne, u.delta, d);
+    let k = konfliktUebernehmen(ohne, u.delta, d);
+    /* E-K1: Einträge, deren Erwartungswert nicht mehr stimmt — der Stand des Servers gilt, die eigene Änderung daran fällt weg. */
+    const verworfen = eintragsKonflikte(u.delta, d.konflikt);
+    if (verworfen.length) {
+      const fassung = verworfen.map((v) => ({ feld: v.feld, id: v.id, wert: v.aktuell }));
+      const weg = new Set(verworfen.map((v) => eintragId(v.feld, v.id)));
+      k = { ...k, basis: basisMitFassung(k.basis, fassung), unklar: k.unklar.filter((x) => !weg.has(x)) };
+    }
     /* Zusammenführbare Kernfelder: erst mischungAnwenden auf den jüngsten lokalen Stand (teilweg-steuerung.js). */
-    if (k.mischen.length) return { ergebnis: "mischen", zustand: k };
+    if (k.mischen.length) return { ergebnis: "mischen", zustand: k, verworfen };
+    /* Nur Einträge betroffen: die Oberfläche setzt sie lokal auf den Stand des Servers; der Rest geht weiter hinaus. */
+    if (verworfen.length && !k.konflikte.length) return { ergebnis: "verworfen", zustand: k, verworfen };
     /* Ein Konflikt, der keines der eigenen Segmente nennt, ist nicht deutbar: nicht still wiederholen
        (das liefe endlos in denselben 409), sondern neu laden lassen. */
     if (!k.konflikte.length) return { ergebnis: "neuLaden", zustand: { ...ohne, phase: "neuLaden", ausstehendBeiNeuLaden: u.delta } };
-    return { ergebnis: "konflikt", zustand: k };
+    return { ergebnis: "konflikt", zustand: k, verworfen };
   }
   if (antwort && antwort.netz) {
     /* Ausgang unklar: Das Delta bleibt ausstehend (lokal steht es ja noch), die Kennung bleibt für eine
@@ -657,12 +822,13 @@ export function neuAufsetzen(zustand, antwort, lokal) {
   const alt = deltaRoh(zustand, lokal);
   if ("voll" in alt) return neuLaden({ voll: alt.voll });
   const offen = "delta" in alt ? alt.delta : { kern: {}, zellen: [] };
+  const hinweise = [];
   if (frisch.epoche !== zustand.epoche) {
     if (!segmente(offen).length && !unklar.size) return { ergebnis: "aufgesetzt", zustand: frisch, lokal: frisch.basis };
     return neuLaden(offen);
   }
   const fragen = [];
-  const ueberlagern = { kern: {}, zellen: [] };
+  const ueberlagern = { kern: {}, zellen: [], eintraege: [] };
   /* Unklare Segmente OHNE ausstehende Änderung (etwa: gesendet, Ausgang unklar, dann lokal zurückgenommen):
      Der lokale Wert ist die Absicht. Weicht der frische Wert ab, wird daraus eine Frage — sonst ginge die
      Rücknahme still verloren, wenn die erste Sendung doch angekommen war. */
@@ -695,6 +861,16 @@ export function neuAufsetzen(zustand, antwort, lokal) {
       fragen.push({ id, art: "kern", feld, meins, fremd: jetzt });
     }
   }
+  /* E-K1: ausstehende Einträge. Steht der Eintrag schon auf meinem Wert, ist es erledigt; ist er noch auf meinem Erwartungswert
+     (und der Ausgang nicht unklar), bleibt die Änderung ausstehend; sonst gilt der Stand des Servers (Hinweis, keine Frage). */
+  for (const z of offen.eintraege || []) {
+    const liste = Array.isArray(frisch.basis[z.feld]) ? frisch.basis[z.feld] : [];
+    const jetzt = liste.find((x) => objekt(x) && x.id === z.id) || null;
+    if (gleich(jetzt, z.neu)) continue;
+    if (gleich(jetzt, z.alt) && !unklar.has(eintragId(z.feld, z.id))) { ueberlagern.eintraege.push(z); continue; }
+    if (z.alt === null && jetzt !== null && z.neu !== null && jetzt.personId === z.neu.personId && jetzt.status === z.neu.status) continue;   // eigene Anlage, vom Server normalisiert
+    hinweise.push(eintragHinweisText({ feld: z.feld, alt: z.alt, meins: z.neu, aktuell: jetzt }));
+  }
   for (const z of offen.zellen) {
     const jetzt = wertIn(frisch.basis[z.feld], z.k);
     if (gleich(jetzt, z.neu)) continue;
@@ -722,7 +898,7 @@ export function neuAufsetzen(zustand, antwort, lokal) {
   }
   fragen.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return { ergebnis: fragen.length ? "konflikt" : "aufgesetzt", lokal: basisMit(frisch.basis, ueberlagern),
-    zustand: { ...frisch, konflikte: fragen, phase: fragen.length ? "konflikt" : "bereit" } };
+    zustand: { ...frisch, konflikte: fragen, phase: fragen.length ? "konflikt" : "bereit" }, ...(hinweise.length ? { hinweise } : {}) };
 }
 
 /* ------------------------------------------------------------------------ */

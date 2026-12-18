@@ -92,7 +92,7 @@ const SITZUNGSWEGE = new Set(["/api/einladung", "/api/einladung/liste", "/api/ei
  * Sitzung, Bremse, Bestand und M1 für die Wege der Leitung.
  * @returns {Promise<{antwort: Response}|{s: any, k: string, bestand: any, wer: object}>}
  */
-async function leitungSitzung(req, ablage, art, bremsArt, jePerson = false) {
+export async function leitungSitzung(req, ablage, art, bremsArt, jePerson = false) {
   const s = (await arbeitssitzungLesen(req, { store: ablage })).sitzung;
   if (!s) return { antwort: antwort({ fehler: "Nicht angemeldet." }, 401) };
   const k = kennung(req, s);

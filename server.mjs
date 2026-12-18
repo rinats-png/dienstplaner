@@ -50,6 +50,8 @@ import { spurFristLauf } from "./server/lib/spurfrist.mjs";
 import { eingangFristLauf } from "./server/lib/kontakt-eingang.mjs";
 import { zustand, oeffentlich, detailErlaubt, detailInhalt, ueberwachungStarten } from "./server/lib/gesund.mjs";
 import { nachfassen, zustellungAufraeumen } from "./server/lib/versand.mjs";
+import { stapelLauf } from "./server/lib/einladung-stapel.mjs";
+import { einladungStapelAn } from "./server/lib/schalter.mjs";
 import { pushBetriebBeobachten } from "./server/lib/push-betrieb.mjs";
 import { ereignis } from "./server/lib/gesund-zaehler.mjs";
 import { voruebergehend } from "./server/lib/bestand.mjs";
@@ -1025,6 +1027,23 @@ if ((process.env.CENTRIC_ZUSTELL_TAKT || "an").trim().toLowerCase() !== "aus") {
     finally { nachfassenLaeuft = false; }
   };
   setInterval(takt, 60_000).unref();
+}
+
+/* ---------------------------------------------------------------------------
+   Stapeleinladung (lib/einladung-stapel.mjs): Die Warteschlange der Leitung arbeitet im Takt ab und setzt nach einem
+   Neustart von selbst fort (der Zustand liegt in der Ablage). Der Schalter wird je Durchgang gelesen
+   (CENTRIC_EINLADUNG_STAPEL, nur genau true); aus: ein Durchgang tut nichts. Höchstens ein Durchgang zugleich.
+   --------------------------------------------------------------------------- */
+{
+  let stapelLaeuft = false;
+  const stapelTakt = async () => {
+    if (stapelLaeuft || !einladungStapelAn()) return;
+    stapelLaeuft = true;
+    try { await stapelLauf(getStore({ name: "centric", consistency: "strong" }), { bis: Date.now() + 25_000 }); }
+    catch (e) { console.error("Stapeleinladung fehlgeschlagen:", e && e.message ? e.message : e); }
+    finally { stapelLaeuft = false; }
+  };
+  setInterval(stapelTakt, 10_000).unref();
 }
 
 /* Sauber aufhören: keine neuen Verbindungen, laufende zu Ende, dann Schluss.

@@ -65,6 +65,13 @@ export const teilwegAn = () => process.env.CENTRIC_TEILSPEICHERUNG === "true";
    zusammen mit CENTRIC_TEILSPEICHERUNG; aus: Teilweg unverändert, kein Lauf. Nur genau `true`.
    Eingeschaltet wird erst nach Lastabnahme und gesonderter Freigabe (Plan §4, C7). */
 export const teilputInkrementellAn = () => teilwegAn() && process.env.CENTRIC_TEILPUT_INKREMENTELL === "true";
+/* ANTRÄGE IM SEGMENTWEG (E-K1, Auftrag 18.12.2026) — Vorgabe AUS. CENTRIC_ANTRAG_SEGMENTWEISE: Der Teil-PUT nimmt Änderungen an
+   Anträgen (Kernfeld `anfragen`: stellen, zurückziehen, mitzeichnen, entscheiden) je EINTRAG (`eintraege`) statt als ganze Liste:
+   Jeder Eintrag wird gegen den erwarteten Stand genau dieses Eintrags geprüft (kein Überschreiben einer fremden Entscheidung, kein
+   Konflikt wegen eines anderen Antrags). Eine Anfrage, die nur Anträge ändert, läuft bei CENTRIC_TEILPUT_INKREMENTELL auf dem leichten
+   Weg (Kern und Randmonate statt des ganzen Bestands). Wirkt nur zusammen mit CENTRIC_TEILSPEICHERUNG; aus: Anträge gehen wie bisher
+   als ganze Liste hinaus (Fähigkeit `teile.eintraege` fehlt im GET, ein Rumpf mit `eintraege` wird abgewiesen). Nur genau `true`. */
+export const antragSegmentweiseAn = () => teilwegAn() && process.env.CENTRIC_ANTRAG_SEGMENTWEISE === "true";
 /* ZEIT-B Stufe 1 (Plan § 6.4): Zeitmodell 2 für NEUE Stempel nur bei genau "2" (keine Trimmung, keine Kleinschreibung;
    "1", "true", " 2", "2 ", leer = Modell 1). Gelesen bei jeder Anfrage. Ein Ende folgt dem Modell seines Beginns (R-S2),
    nicht diesem Schalter. Vor dem Einschalten: Vorbedingungen in docs/acc45/RELEASE-UNFERTIG.json (zeitmodell-2). */
@@ -110,6 +117,13 @@ export const leitstandHinweiseAn = () => process.env.CENTRIC_LEITSTAND_HINWEISE 
                  Gelesen bei jeder Anfrage.
    -------------------------------------------------------------------------- */
 export const einladungNachweisOhneGesamt = () => process.env.CENTRIC_EINLADUNG_NACHWEIS_OHNE_GESAMT === "true";
+
+/* Stapeleinladung (Auftrag 18.12.2026; lib/einladung-stapel.mjs, POST /api/einladung/stapel): Die Leitung wählt mehrere oder
+   alle Personen ohne Zugang; der Server arbeitet die Einladungen als Warteschlange im Takt der Bremse `einladung` ab (die
+   Schlange hält das Budget ein, die Bremse wird nie ausgelöst) und schickt die Links per E-Mail. In Demo- und Testräumen
+   ohne CENTRIC_TESTRAUM_MAIL=ja läuft nur eine Vorschau. Nur genau `true`; Vorgabe AUS (den Weg gibt es nicht, 404).
+   Rückweg: Schalter aus; angelegte Stapel bleiben in der Ablage liegen, tun aber nichts. */
+export const einladungStapelAn = () => process.env.CENTRIC_EINLADUNG_STAPEL === "true";
 
 /* I.10 (Betreiberentscheidung 12.12.2026: verbindlich): Neuer Zugang (Einladung) für eine Person, deren früherer Zugang
    einen zweiten Faktor hatte, braucht den Zugangscode und frischen Code aus der App einer weiteren Leitung, falls es eine

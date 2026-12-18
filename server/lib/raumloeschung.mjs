@@ -338,6 +338,9 @@ export async function raumLoeschen(store, sitzungen, raum, opt = undefined) {
   /* S1 (fruehere-kennungen.mjs): früher vergebene Personenkennungen gehören zum Raum. */
   await praefixWeg(`fruehere-kennungen:${encodeURIComponent(raum)}:`);
 
+  /* Stapeleinladung (einladung-stapel.mjs): Zustand der Warteschlange der Leitung gehört zum Raum. */
+  await praefixWeg(`einladungsstapel:${encodeURIComponent(raum)}:`);
+
   /* 4b. V21: Einladungen des Raums. Ein offenes Token ist ein Zugang in Wartestellung: Blieb es liegen, ließ es sich nach
      einer Neuanlage unter demselben Namen (gleiche Betriebs- und Personenkennung, Frist sieben Tage) noch einlösen.
      Zuerst die Token (am Inhalt erkannt, auch ohne Listeneintrag), dann je Eintrag Vermerke und Laufnummer, der Eintrag

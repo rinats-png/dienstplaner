@@ -25,7 +25,7 @@ import { createHash } from "node:crypto";
 import { BETRIEB } from "./sicht.mjs";
 import { MONATSFELDER, monatVon } from "./scherben.mjs";
 import { synchron, TAKT } from "./nachgeben.mjs";
-import { planNachtragAn } from "./schalter.mjs";
+import { planNachtragAn, antragSegmentweiseAn } from "./schalter.mjs";
 import { istFest } from "./fest.mjs";
 
 export const TEILWEG_FORMAT = 1;
@@ -85,7 +85,13 @@ export const NUR_SERVER = Object.freeze([
 export const KERNFELDER = Object.freeze(Object.keys(BETRIEB)
   .filter((f) => !MONATSFELDER.includes(f) && !NUR_SERVER.includes(f)));
 
-const OBEN = new Set(["format", "epoche", "anfrage", "durch", "kern", "zellen"]);
+/** Listenfelder, die der Teilweg je Eintrag (Kennung) ändert statt als ganze Liste (nur mit CENTRIC_ANTRAG_SEGMENTWEISE). */
+export const EINTRAG_FELDER = Object.freeze(["anfragen"]);
+/** Grenzen der Eintragsänderungen je Anfrage. */
+export const EINTRAG_GRENZEN = Object.freeze({ jeFeld: 100, eintragBytes: 32 * 1024 });
+const EINTRAG = new Set(["id", "alt", "neu"]);
+const EINTRAG_ID = /^[A-Za-z0-9_.:-]{1,80}$/;
+const OBEN = new Set(["format", "epoche", "anfrage", "durch", "kern", "zellen", "eintraege"]);
 const ZELLE = new Set(["feld", "k", "alt", "neu"]);
 const KERNTEIL = new Set(["basis", "wert"]);
 const SCHLUESSEL = /^([^|]{1,64})\|(\d{4})-(\d{2})-(\d{2})$/;
@@ -115,6 +121,41 @@ function datumGueltig(j, m, t) {
 }
 
 /**
+ * Form der Eintragsänderungen: { feld: [{ id, alt, neu }] } — alt = erwarteter Stand des Eintrags (null: es gibt ihn noch nicht),
+ * neu = gewünschter Stand (null: Eintrag entfällt). Nie dasselbe Feld zugleich als ganzes Kernfeld; keine doppelte Kennung.
+ * @returns {null | { grund: string, status: number, code: string }}
+ */
+function eintraegeFormFehler(e, kern) {
+  const f = (grund, status = 422, code = "TEILE_UNGUELTIG") => ({ status, code, grund });
+  if (e === undefined) return null;
+  if (!e || typeof e !== "object" || Array.isArray(e)) return f("eintraege ist kein Objekt.");
+  for (const feld of Object.keys(e)) {
+    if (!EINTRAG_FELDER.includes(feld)) return f(`Das Feld ${feld.slice(0, 40)} ändert sich nicht je Eintrag.`);
+    if (Object.prototype.hasOwnProperty.call(kern, feld)) return f(`Das Feld ${feld} kommt je Eintrag oder ganz, nicht beides.`);
+    const liste = e[feld];
+    if (!Array.isArray(liste) || !liste.length) return f(`Einträge von ${feld}: keine Liste.`);
+    if (liste.length > EINTRAG_GRENZEN.jeFeld) return f("Zu viele Einträge auf einmal — bitte in Schritten speichern.", 413, "TEILE_ZU_GROSS");
+    const gesehen = new Set();
+    for (const z of liste) {
+      if (!z || typeof z !== "object" || Array.isArray(z)) return f(`Eintrag von ${feld}: Form ungültig.`);
+      for (const k of Object.keys(z)) if (!EINTRAG.has(k)) return f(`Eintrag von ${feld}: unbekannte Angabe ${k.slice(0, 40)}.`);
+      if (typeof z.id !== "string" || !EINTRAG_ID.test(z.id)) return f(`Eintrag von ${feld}: Kennung ungültig.`);
+      if (!("alt" in z) || !("neu" in z)) return f(`Eintrag von ${feld}: alt und neu sind Pflicht (null = es gibt den Eintrag nicht).`);
+      if (z.alt === null && z.neu === null) return f(`Eintrag von ${feld}: keine Änderung.`);
+      for (const w of [z.alt, z.neu]) {
+        if (w === null) continue;
+        if (typeof w !== "object" || Array.isArray(w)) return f(`Eintrag von ${feld}: Form ungültig.`);
+        if (w.id !== z.id) return f(`Eintrag von ${feld}: die Kennung im Eintrag weicht ab.`);
+        if (groesse(w) > EINTRAG_GRENZEN.eintragBytes) return f("Eintrag zu groß.", 413, "TEILE_ZU_GROSS");
+      }
+      if (gesehen.has(z.id)) return f(`Eintrag von ${feld} doppelt übergeben.`);
+      gesehen.add(z.id);
+    }
+  }
+  return null;
+}
+
+/**
  * Prüft die Form eines Teil-Rumpfs (4.2). Gibt null oder { status, code, grund } zurück.
  * Der Betrieb kommt nie aus dem Rumpf, nur aus der Sitzung.
  * @param {any} r
@@ -128,6 +169,7 @@ export function teileFormFehler(r, sitzung) {
   if (groesse(r) > TEILE_GRENZEN.rumpfBytes) return f("Zu viele Änderungen auf einmal — bitte in Schritten speichern.", 413, "TEILE_ZU_GROSS");
   /* W189 (F31 b): `nachtrag` (Grund je vergangener Zelle) nur mit CENTRIC_PLAN_NACHTRAG; die Form prüft daten.mjs. */
   for (const k of Object.keys(r)) if (!OBEN.has(k) && !(k === "nachtrag" && planNachtragAn())) return f(`Unbekanntes Feld ${k.slice(0, 40)}.`);
+  if (r.eintraege !== undefined && !antragSegmentweiseAn()) return f("Unbekanntes Feld eintraege.");
   if (r.format !== TEILWEG_FORMAT) return f("Unbekanntes Format.");
   if (typeof r.epoche !== "string" || !/^[0-9a-f]{8,64}$/.test(r.epoche)) return f("Epoche fehlt.");
   if (r.anfrage !== undefined && (typeof r.anfrage !== "string" || !ANFRAGE.test(r.anfrage))) return f("Ungültige Anfragekennung.");
@@ -152,7 +194,10 @@ export function teileFormFehler(r, sitzung) {
   const zellen = r.zellen === undefined ? [] : r.zellen;
   if (!Array.isArray(zellen)) return f("zellen ist keine Liste.");
   if (zellen.length > TEILE_GRENZEN.zellen) return f("Zu viele Zellen auf einmal — bitte in Schritten speichern.", 413, "TEILE_ZU_GROSS");
-  if (!felder.length && !zellen.length) return f("Keine Änderung übergeben.");
+  const eintraegeFehler = eintraegeFormFehler(r.eintraege, kern);
+  if (eintraegeFehler) return f(eintraegeFehler.grund, eintraegeFehler.status, eintraegeFehler.code);
+  const nEintraege = r.eintraege === undefined ? 0 : Object.values(r.eintraege).reduce((n, l) => n + l.length, 0);
+  if (!felder.length && !zellen.length && !nEintraege) return f("Keine Änderung übergeben.");
   const gesehen = new Set();
   for (const z of zellen) {
     if (!z || typeof z !== "object" || Array.isArray(z)) return f("Zelle: Form ungültig.");
@@ -325,7 +370,36 @@ export function teileAnwenden(sicht, mandantId, delta) {
     else neu[z.feld][z.k] = z.neu;
     monate.add(z.k.split("|")[1].slice(0, 7));
   }
-  if (konfliktKern.length || konfliktZellen.length) return { konflikt: { kern: konfliktKern, zellen: konfliktZellen } };
+  /* Einträge (CENTRIC_ANTRAG_SEGMENTWEISE): je Kennung gegen den erwarteten Stand genau dieses Eintrags. Passt `alt`, wird
+     angelegt (vorn), ersetzt (an Ort und Stelle) oder entfernt; steht der Eintrag schon auf `neu`, ist es eine Wiederholung
+     ohne Wirkung. Sonst hat inzwischen jemand anderes diesen Eintrag geändert: Konflikt mit dem aktuellen Eintrag. */
+  const konfliktEintraege = [];
+  for (const [feld, liste] of Object.entries(delta.eintraege || {})) {
+    let ziel = Array.isArray(m[feld]) ? m[feld] : [];
+    const index = new Map();
+    ziel.forEach((x, i) => { if (x && typeof x === "object" && typeof x.id === "string" && !index.has(x.id)) index.set(x.id, i); });
+    let kopie = null;
+    for (const z of liste) {
+      const i = index.has(z.id) ? index.get(z.id) : -1;
+      const aktuell = i >= 0 ? ziel[i] : null;
+      if (!gleich(z.alt, aktuell)) {
+        if (!gleich(z.neu, aktuell)) konfliktEintraege.push({ feld, id: z.id, aktuell });
+        continue;
+      }
+      if (gleich(z.neu, aktuell)) continue;
+      if (!kopie) { kopie = ziel.slice(); ziel = kopie; }
+      if (z.neu === null) kopie.splice(i, 1);
+      else if (i >= 0) kopie[i] = z.neu;
+      else kopie.unshift(z.neu);
+      /* Die Plätze verschieben sich bei Anlegen und Entfernen: Index neu aufbauen (je Eintrag höchstens EINTRAG_GRENZEN.jeFeld). */
+      index.clear();
+      kopie.forEach((x, j) => { if (x && typeof x === "object" && typeof x.id === "string" && !index.has(x.id)) index.set(x.id, j); });
+    }
+    if (kopie) neu[feld] = kopie;
+    if (!beruehrt.kern.includes(feld)) beruehrt.kern.push(feld);
+  }
+  if (konfliktKern.length || konfliktZellen.length || konfliktEintraege.length)
+    return { konflikt: { kern: konfliktKern, zellen: konfliktZellen, ...(konfliktEintraege.length ? { eintraege: konfliktEintraege } : {}) } };
   beruehrt.monate = [...monate].sort();
   return { virtuell: { ...sicht, mandanten: sicht.mandanten.map((x) => (x === m ? neu : x)) }, beruehrt };
 }

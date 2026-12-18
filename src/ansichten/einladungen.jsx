@@ -5,6 +5,7 @@ import { Scrollbereich } from "../ui/scrollbereich.jsx";
 import { C } from "../farben.js";
 import { ROLLENBEZEICHNUNG } from "../lib/rollen.js";
 import { vergebbareRollen } from "../../server/lib/rollenvergabe.mjs";
+import { EinladungenStapel } from "./einladungen-stapel.jsx";
 
 /* ==========================================================================
    EINLADUNGEN (WP-18)
@@ -307,7 +308,7 @@ export function Einladungen({ sitz, api = SP, personId = null }) {
 
   const link = ergebnis && typeof window !== "undefined" ? einladungsLink(window.location.origin, ergebnis.einladung) : null;
 
-  return (
+  return (<>
     <Card style={{ marginTop: 16 }} data-einladung-person={einzeln ? String(personId) : undefined}>
       <CardHead>{einzeln ? "Zugang dieser Person" : "Zugang einladen"}</CardHead>
       <div style={{ padding: "16px 24px 20px" }}>
@@ -364,7 +365,9 @@ export function Einladungen({ sitz, api = SP, personId = null }) {
         neu={einzeln ? 0 : liste.neuEingeloest} onWiderrufen={widerrufen}
         onSperren={api.zugangSperren ? sperren : null} laeuft={laeuft} />}
       </div>
-    </Card>);
+    </Card>
+    {!einzeln && <EinladungenStapel api={api} />}
+  </>);
 }
 
 /* --------------------------------------------------------------------------
